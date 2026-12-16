@@ -38,6 +38,7 @@ const keys = { down: new Set<string>(), pressed: new Set<string>() };
 const contacts: { alive: boolean; center: THREE.Vector3 }[] = [];
 const labels: Record<string, string> = { streak: 'X', callinWarthog: 'Z', fire: 'LMB', aim: 'RMB', stim: 'Q' };
 const look = { x: 0, y: 0 };
+const underfoot = vi.fn(() => false);
 const log = { parked: [] as { feet: THREE.Vector3; exposed: boolean }[], carried: [] as THREE.Vector3[], unparked: 0, teleported: 0 };
 const player = {
   position: new THREE.Vector3(), alive: true, sensitivity: 0.002, lookScale: 1, invertY: false, grounded: true,
@@ -67,6 +68,7 @@ beforeAll(async () => {
       renderer: { domElement: { clientHeight: 900, style: {} } },
     },
     world: { bounds: new THREE.Box3(new THREE.Vector3(-100, -1, -100), new THREE.Vector3(100, 30, 100)), nav: { nearest: () => false } },
+    progression: { driveables: { crushUnderTracks: underfoot } },
     enemies: { alive: contacts, query: () => 0, vehicles: null },
     events: { on: () => () => undefined },
   });
@@ -338,7 +340,55 @@ describe('arm input', () => {
   });
 });
 
+describe('vehicle contact', () => {
+  it('identifies the actual supporting roof while stomping and settles after it folds', () => {
+    const roof = physics.addStaticBox(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(2, 1.5, 4), null, 'metal');
+    physics.flushQueries();
+    try {
+      const w = frame.walker;
+      w.feet.y = 12;
+      w.grounded = false;
+      underfoot.mockClear();
+      keys.pressed.add('slide');
+      frames(1);
+      keys.pressed.clear();
+      expect(w.stomping).toBe(true);
+      expect(underfoot).not.toHaveBeenCalled();
+      for (let i = 0; i < 60 && !w.grounded; i++) frames(1);
+      expect(w.feet.y).toBeCloseTo(3, 2);
+      expect(underfoot).toHaveBeenCalledWith(w.feet, w.legYaw, expect.objectContaining({ frame: 'stomp', support: roof.handle }));
+    } finally {
+      physics.world.removeCollider(roof, true);
+      physics.flushQueries();
+    }
+    frames(50);
+    expect(frame.walker.feet.y).toBeCloseTo(0, 2);
+  });
+});
+
 describe('the way out and re-boarding', () => {
+  it('keeps an ejected chassis moving, lands it under gravity and parks at the end of its skid', () => {
+    frame.board(new THREE.Vector3(), 0, Infinity, false, { ...defaultLoadout(), engine: 'engineAfterburner' });
+    keys.down.add('jump');
+    keys.down.add('dash');
+    frames(18);
+    const w = frame.walker;
+    expect(w.jetMode).toBe(true);
+    const from = w.feet.clone();
+    frame.leave();
+    keys.down.clear();
+    expect(player.position.y).toBeGreaterThan(from.y);
+    expect(w.jetMode).toBe(false);
+    frames(6);
+    expect(w.feet.z).toBeLessThan(from.z - 4);
+    expect(w.velocity.y).toBeLessThan(0);
+    frames(160);
+    expect(w.grounded).toBe(true);
+    expect(w.feet.y).toBeCloseTo(0, 2);
+    expect(w.speed).toBe(0);
+    expect(frame.parked).toBe(true);
+  });
+
   it('never resumes a rush or buffered input when climbing back in', () => {
     keys.pressed.add('dash');
     frames(1);
@@ -347,9 +397,15 @@ describe('the way out and re-boarding', () => {
     keys.pressed.add('dash');
     frames(1);
     keys.pressed.clear();
+    const releaseSpeed = frame.walker.speed;
     frame.leave();
+    frames(5);
+    expect(frame.walker.speed).toBeGreaterThan(0);
+    expect(frame.walker.speed).toBeLessThan(releaseSpeed);
     frame.enter();
     frames(12);
+    expect(frame.walker.charging).toBe(0);
+    frames(45);
     expect(frame.walker.charges).toBe(1);
     expect(frame.walker.speed).toBe(0);
     expect(frame.walker.charging).toBe(0);

@@ -1,13 +1,15 @@
 import { MathUtils, Vector3 } from 'three';
 
 const UP = new Vector3(0, 1, 0);
-const APPROACH = 0.14;
-const REACTION = 0.56;
+const APPROACH = 0.5;
+const REACTION = 1.95;
+export const REACTION_SCALE = 0.15;
+export const ENTRY = 0.085;
 const smooth = (u: number) => MathUtils.smoothstep(u, 0, 1);
 
 export type CameraClear = (from: Vector3, to: Vector3) => boolean;
 
-/** One straight, already known path. Owns its vectors because hit slots are recycled.
+/** One already known path, optionally curved. Owns its vectors because hit slots are recycled.
  * The caller owns the clock, the effect, and the one actual impact. All times are seconds. */
 export class BulletCam {
   readonly direction: Vector3;
@@ -33,7 +35,7 @@ export class BulletCam {
     this.side = this.direction.clone().cross(UP).normalize();
     this.up = this.side.clone().cross(this.direction);
     this.side.multiplyScalar(hand);
-    this.cut = MathUtils.clamp(0.18 + this.distance * 0.013, 0.26, 0.55);
+    this.cut = MathUtils.clamp(0.53 + this.distance * 0.017, 0.65, 1.05);
     this.contact = this.cut + APPROACH;
     this.duration = this.contact + REACTION;
   }
@@ -47,15 +49,16 @@ export class BulletCam {
       const a = cam.sample(0).eye.clone();
       const b = cam.sample(cam.cut - 1e-6).eye.clone();
       const c = cam.sample(cam.cut).eye.clone();
+      const hit = cam.sample(cam.contact).eye.clone();
       const d = cam.sample(cam.duration).eye.clone();
-      if (clear(a, b) && clear(a, point) && clear(b, point) && clear(c, d) && clear(c, point) && clear(d, point))
+      if (clear(a, b) && clear(a, point) && clear(b, point) && clear(c, hit) && clear(hit, d)
+        && clear(c, point) && clear(hit, point) && clear(d, point))
         return cam.sample(0);
     }
     return null;
   }
 
-  /** Live combat has already resolved the hit. Track across the path so the victim
-   * stays out of frame until the cut to the real reaction. Match the arriving
+  /** The macro shot and the impact angle are separate camera moves. Match the arriving
    * slope of gravity-driven projectiles with a quadratic through both endpoints. */
   static replay(start: Vector3, point: Vector3, terminal: Vector3, radius: number, clear: CameraClear): BulletCam | null {
     const distance = start.distanceTo(point);
@@ -68,15 +71,17 @@ export class BulletCam {
       const cam = new BulletCam(start, point, sign);
       cam.radius = radius;
       cam.arc = arc;
-      const end = cam.sample(cam.duration).eye.clone();
+      const approach = cam.sample(cam.cut).eye.clone();
       const impact = cam.sample(cam.contact).eye.clone();
-      if (!clear(impact, end) || !clear(impact, point) || !clear(end, point)) continue;
+      const end = cam.sample(cam.duration).eye.clone();
+      if (!clear(approach, impact) || !clear(impact, end) || !clear(approach, point)
+        || !clear(impact, point) || !clear(end, point)) continue;
       const previous = cam.sample(0).eye.clone();
       if (!clear(previous, cam.bullet)) continue;
       const steps = Math.max(2, Math.ceil(Math.sqrt(Math.abs(arc) / 0.08)));
       let valid = true;
       for (let i = 1; i <= steps; i++) {
-        cam.sample((cam.contact - 1e-6) * i / steps);
+        cam.sample((cam.cut - 1e-6) * i / steps);
         if (!clear(previous, cam.eye) || !clear(cam.eye, cam.bullet)) { valid = false; break; }
         previous.copy(cam.eye);
       }
@@ -90,35 +95,43 @@ export class BulletCam {
   sample(seconds: number): this {
     const t = MathUtils.clamp(seconds, 0, this.duration);
     const { direction, side, up, point, bullet, eye, look } = this;
-    if (this.radius && t < this.contact) {
+    // The path tracks the nose. Both lenses see the same position at the cut,
+    // and the projectile keeps moving through the surface instead of parking on it.
+    const long = this.radius > 1;
+    const lead = long ? 1.46 : 0.9;
+    const approach = MathUtils.clamp((t - this.cut) / APPROACH, 0, 1);
+    const age = Math.max(0, t - this.contact);
+    const left = t < this.cut
+      ? MathUtils.lerp(this.distance - Math.max(0.55, this.radius), lead, t / this.cut)
+      : lead * (1 - approach) * (1 - 0.45 * approach) - Math.min(age, ENTRY) * lead * 0.55 / APPROACH;
+    const v = 1 - left / this.distance;
+    bullet.copy(point).addScaledVector(direction, -left);
+    bullet.y += this.arc * v * (1 - v);
+    this.tangent.copy(direction).addScaledVector(UP, this.arc * (1 - 2 * v) / this.distance).normalize();
+    if (t < this.cut && this.radius) {
       const r = this.radius;
-      const u = t / this.contact;
-      const travel = MathUtils.lerp(Math.max(0.7, r), this.distance - Math.max(0.38, 0.72 * r), u);
-      const v = travel / this.distance;
-      bullet.copy(point).addScaledVector(direction, travel - this.distance);
-      bullet.y += this.arc * v * (1 - v);
-      this.tangent.copy(direction).addScaledVector(UP, this.arc * (1 - 2 * v) / this.distance).normalize();
+      const u = t / this.cut;
       eye.copy(bullet).addScaledVector(side, r).addScaledVector(up, 0.18 * r)
-        .addScaledVector(direction, (-0.42 + 0.32 * u) * r);
-      look.copy(bullet).addScaledVector(direction, 0.12 * r);
+        .addScaledVector(direction, (-0.56 + 0.32 * u) * r);
+      look.copy(bullet).addScaledVector(direction, long ? -0.24 * r : 0.025 * r);
       this.fov = 43 - 4 * smooth(u);
     } else if (t < this.cut) {
       const u = t / this.cut;
-      const left = MathUtils.lerp(this.distance - 0.55, 0.92, u);
-      bullet.copy(point).addScaledVector(direction, -left);
       eye.copy(bullet).addScaledVector(direction, -0.165 - 0.075 * u)
         .addScaledVector(side, 0.089 - 0.022 * u).addScaledVector(up, 0.041);
       look.copy(bullet).addScaledVector(direction, 0.19);
       this.fov = 45 - 5 * smooth(u);
     } else {
-      const approach = Math.min(1, (t - this.cut) / APPROACH);
-      const fall = smooth((t - this.contact) / REACTION);
-      bullet.copy(point).addScaledVector(direction, -0.92 * (1 - approach));
-      eye.copy(point).addScaledVector(direction, -1.06 - 0.19 * fall)
-        .addScaledVector(side, 1.28 + 0.19 * fall).addScaledVector(up, 0.025 + 0.09 * fall);
-      look.copy(point).addScaledVector(direction, -0.39 + 0.34 * smooth(approach) + 0.21 * fall)
-        .addScaledVector(up, 0.055 - 0.18 * fall);
-      this.fov = 40 + 9 * fall;
+      const fall = smooth(age / REACTION);
+      const close = smooth(approach);
+      const recoil = Math.sin(Math.PI * Math.min(1, age / 0.25));
+      const wide = long ? 1.68 : 1;
+      eye.copy(point).addScaledVector(direction, (-0.99 + 0.45 * close - 0.27 * fall) * wide)
+        .addScaledVector(side, (1.19 - 0.34 * close) * wide + 0.72 * fall + 0.035 * recoil)
+        .addScaledVector(up, 0.07 + 0.12 * fall);
+      look.copy(point).addScaledVector(direction, (-0.43 + 0.35 * close) * wide + 0.26 * fall)
+        .addScaledVector(up, 0.02 - 0.16 * fall + 0.012 * recoil);
+      this.fov = 42 - 7 * close + 13 * fall;
     }
     return this;
   }

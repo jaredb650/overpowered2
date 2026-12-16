@@ -450,14 +450,16 @@ interface LayerSlot {
   lastActive: number;
   priority: number;
   hasFresh: boolean;
-  minFreshByte: number;
-  maxFreshByte: number;
+  /** One bit per texel. Disjoint UV islands often span nearly the entire layer. */
+  freshMask: Uint32Array;
+  floorMask: Uint32Array;
   lastDecayAt: number;
   /** Floor contact captured in UV space. Each texel holds target coverage, freshness and ticks remaining. */
   floor: Uint8Array | null;
   floorTick: number;
 }
 
+const MASK_WORDS = Math.ceil(BLOOD_MAP_SIZE * BLOOD_MAP_SIZE / 32);
 const LAYER_BYTES = BLOOD_MAP_SIZE * BLOOD_MAP_SIZE * 2;
 // 2.4 seconds to saturate, plus up to 1.7 seconds to wick up from the floor. Fits in one byte.
 const SOAK_HZ = 60;
@@ -518,7 +520,7 @@ export class BloodSurfacePool {
 
   private readonly slots: LayerSlot[] = Array.from({ length: BLOOD_MAP_LAYERS }, () => ({
     owner: null, dirty: false, lastActive: -1, priority: 0, hasFresh: false,
-    minFreshByte: LAYER_BYTES, maxFreshByte: -1, lastDecayAt: 0, floor: null, floorTick: -1,
+    freshMask: new Uint32Array(MASK_WORDS), floorMask: new Uint32Array(MASK_WORDS), lastDecayAt: 0, floor: null, floorTick: -1,
   }));
   private readonly ownerLayer = new Map<object, number>();
   /** Only sleepers opt in. Keep a private copy between eviction and
@@ -659,20 +661,31 @@ export class BloodSurfacePool {
       this.evict(pick, now);
     }
     const slot = this.slots[pick]!;
-    if (slot.floorTick >= 0) slot.floor!.fill(0);
+    if (slot.floorTick >= 0) {
+      slot.floor!.fill(0);
+      slot.floorMask.fill(0);
+    }
     slot.floorTick = -1;
     slot.owner = owner;
     slot.lastActive = now;
     slot.priority = priority;
     slot.hasFresh = false;
-    slot.minFreshByte = LAYER_BYTES;
-    slot.maxFreshByte = -1;
+    slot.freshMask.fill(0);
     slot.lastDecayAt = this.decayClock;
     slot.dirty = true;
     this.data.fill(0, pick * LAYER_BYTES, (pick + 1) * LAYER_BYTES);
     const saved = this.waiting.get(owner);
     if (saved) {
-      unpackPaint(saved, this.data, pick * LAYER_BYTES, BLOOD_MAP_SIZE, now, slot);
+      // Restored layers bypass the stamp helpers. Rebuild the wet mask once, on restoration.
+      const bounds = { minFreshByte: LAYER_BYTES, maxFreshByte: -1, hasFresh: false };
+      const base = pick * LAYER_BYTES;
+      unpackPaint(saved, this.data, base, BLOOD_MAP_SIZE, now, bounds);
+      slot.hasFresh = bounds.hasFresh;
+      for (let i = bounds.minFreshByte; i <= bounds.maxFreshByte; i += 2) {
+        if (!this.data[base + i]) continue;
+        const pixel = i >>> 1;
+        slot.freshMask[pixel >>> 5]! |= 1 << (pixel & 31);
+      }
       this.waiting.delete(owner);
       this.requested.delete(owner as PaintOwner);
       // Submit the restored layer through the ordinary upload allowance.
@@ -723,8 +736,7 @@ export class BloodSurfacePool {
     slot.reveal = undefined;
     slot.priority = 0;
     slot.hasFresh = false;
-    slot.minFreshByte = LAYER_BYTES;
-    slot.maxFreshByte = -1;
+    slot.freshMask.fill(0);
     slot.lastDecayAt = this.decayClock;
     slot.dirty = true;
     this.data.fill(0, layer * LAYER_BYTES, (layer + 1) * LAYER_BYTES);
@@ -745,8 +757,7 @@ export class BloodSurfacePool {
       s.lastActive = -1;
       s.priority = 0;
       s.hasFresh = false;
-      s.minFreshByte = LAYER_BYTES;
-      s.maxFreshByte = -1;
+      s.freshMask.fill(0);
       s.lastDecayAt = 0;
     }
     this.decayClock = 0;
@@ -767,8 +778,7 @@ export class BloodSurfacePool {
     const dst = this.slots[dstLayer]!;
     dst.dirty = true;
     dst.hasFresh = src.hasFresh;
-    dst.minFreshByte = src.minFreshByte;
-    dst.maxFreshByte = src.maxFreshByte;
+    dst.freshMask.set(src.freshMask);
     dst.lastDecayAt = src.lastDecayAt;
   }
 
@@ -844,13 +854,12 @@ export class BloodSurfacePool {
     if (targetG > this.data[o + 1]!) {
       this.data[o + 1] = targetG;
       changed = true;
-      const gOff = local + 1;
+      const pixel = local >>> 1;
       if (!slot.hasFresh) {
         slot.hasFresh = true;
         slot.lastDecayAt = this.decayClock;
       }
-      if (gOff < slot.minFreshByte) slot.minFreshByte = gOff;
-      if (gOff > slot.maxFreshByte) slot.maxFreshByte = gOff;
+      slot.freshMask[pixel >>> 5]! |= 1 << (pixel & 31);
     }
     return changed;
   }
@@ -868,13 +877,12 @@ export class BloodSurfacePool {
     if (g > this.data[o + 1]!) {
       this.data[o + 1] = g;
       changed = true;
-      const gOff = local + 1;
+      const pixel = local >>> 1;
       if (!slot.hasFresh) {
         slot.hasFresh = true;
         slot.lastDecayAt = this.decayClock;
       }
-      if (gOff < slot.minFreshByte) slot.minFreshByte = gOff;
-      if (gOff > slot.maxFreshByte) slot.maxFreshByte = gOff;
+      slot.freshMask[pixel >>> 5]! |= 1 << (pixel & 31);
     }
     return changed;
   }
@@ -1326,6 +1334,7 @@ export class BloodSurfacePool {
         f[i] = target;
         f[i + 1] = fresh * wick * 255;
         const delay = Math.max(0, height * 1.4 + edge * 0.9);
+        slot.floorMask[ti >>> 5]! |= 1 << (ti & 31);
         f[i + 2] = SATURATE_TICKS + Math.round(delay * SOAK_HZ);
         changed = true;
       }
@@ -1340,21 +1349,30 @@ export class BloodSurfacePool {
     if (elapsed < 2) return;
     const f = slot.floor!;
     slot.floorTick = -1;
-    for (let i = 0, local = 0; i < f.length; i += 3, local += 2) {
-      if (!f[i + 2]) continue;
-      const left = Math.max(0, f[i + 2]! - elapsed);
-      f[i + 2] = left;
-      if (left > 0) slot.floorTick = tick;
-      if (left >= SATURATE_TICKS) continue;
-      const t = 1 - left / SATURATE_TICKS;
-      const soak = t * t * (3 - 2 * t);
-      if (this.stampMax(slot, base, local, f[i]! * soak, f[i + 1]! * soak)) slot.dirty = true;
+    for (let word = 0; word < MASK_WORDS; word++) {
+      let active = slot.floorMask[word]!;
+      if (!active) continue;
+      // Clear the lowest set bit after each visit. New stamps can extend an existing timer.
+      for (let bits = active; bits; bits &= bits - 1) {
+        const bit = bits & -bits;
+        const pixel = word * 32 + 31 - Math.clz32(bit);
+        const i = pixel * 3;
+        const left = Math.max(0, f[i + 2]! - elapsed);
+        f[i + 2] = left;
+        if (!left) active &= ~bit;
+        if (left >= SATURATE_TICKS) continue;
+        const t = 1 - left / SATURATE_TICKS;
+        const soak = t * t * (3 - 2 * t);
+        if (this.stampMax(slot, base, pixel * 2, f[i]! * soak, f[i + 1]! * soak)) slot.dirty = true;
+      }
+      slot.floorMask[word] = active;
+      if (active) slot.floorTick = tick;
     }
   }
 
   /**
    * Gradually dulls the bright fresh arterial sheen (`G` channel) once active pumping stops.
-   * Staggered 2 layers per frame (at 60 FPS) with per-layer elapsed tracking and tight `[minFreshByte, maxFreshByte]` bounds.
+   * Staggered 2 layers per frame (at 60 FPS) with per-layer elapsed tracking and a mask of wet texels.
    */
   decayFreshness(dt: number): void {
     if (dt <= 0) return;
@@ -1365,7 +1383,7 @@ export class BloodSurfacePool {
       const layer = this.decayCursor;
       this.decayCursor = (layer + 1) & (BLOOD_MAP_LAYERS - 1);
       const slot = this.slots[layer]!;
-      if (!slot.owner || !slot.hasFresh || slot.minFreshByte > slot.maxFreshByte) {
+      if (!slot.owner || !slot.hasFresh) {
         slot.lastDecayAt = this.decayClock;
         continue;
       }
@@ -1375,25 +1393,22 @@ export class BloodSurfacePool {
       slot.lastDecayAt += step / 4;
 
       const base = layer * LAYER_BYTES;
-      const hi = slot.maxFreshByte;
-      let newMin = LAYER_BYTES;
-      let newMax = -1;
-      let changed = false;
-      for (let i = slot.minFreshByte; i <= hi; i += 2) {
-        const g = this.data[base + i]!;
-        if (g === 0) continue;
-        const next = g > step ? g - step : 0;
-        this.data[base + i] = next;
-        changed = true;
-        if (next > 0) {
-          if (i < newMin) newMin = i;
-          if (i > newMax) newMax = i;
+      slot.hasFresh = false;
+      for (let word = 0; word < MASK_WORDS; word++) {
+        let active = slot.freshMask[word]!;
+        if (!active) continue;
+        for (let bits = active; bits; bits &= bits - 1) {
+          const bit = bits & -bits;
+          const pixel = word * 32 + 31 - Math.clz32(bit);
+          const i = base + pixel * 2 + 1;
+          const next = Math.max(0, this.data[i]! - step);
+          this.data[i] = next;
+          if (!next) active &= ~bit;
         }
+        slot.freshMask[word] = active;
+        if (active) slot.hasFresh = true;
       }
-      slot.minFreshByte = newMin;
-      slot.maxFreshByte = newMax;
-      slot.hasFresh = newMax >= newMin;
-      if (changed) slot.dirty = true;
+      slot.dirty = true;
     }
   }
 

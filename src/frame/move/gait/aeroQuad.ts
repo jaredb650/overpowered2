@@ -72,14 +72,6 @@ export const AERO_QUAD_GAIT: GaitPlugin = {
     const W = FRAME.walk;
     const v = s.velocity;
 
-    if (s.charging > 0) {
-      s.charging -= h;
-      const speed = s.charging > 0 ? FRAME.charge.speed * s.dashScale : W.forward * s.speedScale;
-      v.x = s.chargeDir.x * speed;
-      v.z = s.chargeDir.z * speed;
-      return true;
-    }
-    if (s.stomping) return true;
 
     if (s.aeroHovering) {
       // Sustained 14 m/s omnidirectional level air-glide while splayed horizontally.

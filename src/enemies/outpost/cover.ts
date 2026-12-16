@@ -84,6 +84,9 @@ export interface SpotQuery {
   bearingSlack: number;
   /** Must be able to fire on the threat from it. */
   needShot: boolean;
+  /** When relocating, don't put the same failed position back on the shortlist. */
+  exclude?: CoverSpot | null;
+  needShelter?: boolean;
   /** Stay this far from other claimed spots. */
   spacing: number;
   /** Who is asking, so a man can keep the spot he has. */
@@ -366,22 +369,27 @@ export class CoverMap {
     return !this.physics.raycastInto(_from, _dir, d - 0.1, CG.World, _hit);
   }
 
-  /** Real rays against the real threat. Three at most. */
-  read(spot: CoverSpot, threat: THREE.Vector3, out: SpotReading): SpotReading {
+  /** Recheck movable or destructible cover against the latest known bearing. */
+  protectedFrom(spot: CoverSpot, threat: THREE.Vector3): boolean {
     const p = spot.position;
-    out.hidden = !this.clear(p.x, p.y + CROUCH_Y, p.z, threat);
+    return !this.clear(p.x, p.y + CROUCH_Y, p.z, threat);
+  }
+
+  read(spot: CoverSpot, threat: THREE.Vector3, out: SpotReading, preferRight = false): SpotReading {
+    const p = spot.position;
+    out.hidden = this.protectedFrom(spot, threat);
     out.side = 0;
     out.canShoot = this.clear(p.x, p.y + STAND_Y, p.z, threat);
     if (out.canShoot) return out;
-    const l = spot.leanLeft;
-    if (l && this.clear(l.x, l.y + STAND_Y, l.z, threat)) {
-      out.side = -1;
+    const first = preferRight ? spot.leanRight : spot.leanLeft;
+    if (first && this.clear(first.x, first.y + STAND_Y, first.z, threat)) {
+      out.side = preferRight ? 1 : -1;
       out.canShoot = true;
       return out;
     }
-    const r = spot.leanRight;
-    if (r && this.clear(r.x, r.y + STAND_Y, r.z, threat)) {
-      out.side = 1;
+    const other = preferRight ? spot.leanLeft : spot.leanRight;
+    if (other && this.clear(other.x, other.y + STAND_Y, other.z, threat)) {
+      out.side = preferRight ? -1 : 1;
       out.canShoot = true;
     }
     return out;
@@ -577,7 +585,7 @@ export class CoverMap {
         if (!list) continue;
         for (let i = 0; i < list.length; i++) {
           const s = list[i]!;
-          if (s.claimedBy !== 0 && s.claimedBy !== q.uid) continue;
+          if (s === q.exclude || (s.claimedBy !== 0 && s.claimedBy !== q.uid)) continue;
           const px = s.position.x - q.anchor.x, pz = s.position.z - q.anchor.z;
           if (px * px + pz * pz > r2 || (!q.anyFloor && Math.abs(s.position.y - q.anchor.y) > 2.5)) continue;
           if (avoidThin && isCoverThinFrom(s, q.threat.x, q.threat.z)) continue;
@@ -608,7 +616,7 @@ export class CoverMap {
       const s = best[i]!;
       if (avoidThin && this.isFirstWallThin(_outer, s.position)) continue;
       this.read(s, q.threat, reading);
-      if (q.needShot && !reading.canShoot) continue;
+      if ((q.needShot && !reading.canShoot) || (q.needShelter && !reading.hidden)) continue;
       const score = bestScore[i]! + (reading.hidden ? 3 : -3) + (reading.canShoot ? (avoidThin ? 14 : 2) : 0);
       if (score > top) {
         top = score;

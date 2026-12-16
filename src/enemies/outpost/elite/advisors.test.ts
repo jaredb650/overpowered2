@@ -277,7 +277,7 @@ function world(places: [number, number][] = [[0, 5]]) {
     player,
     telegraphs: { glint: vi.fn() },
     enemies: { knockdown: vi.fn() },
-    director: {},
+    director: { clearLine: () => true },
   };
   const outpost = {
     commanderDisabled: false,

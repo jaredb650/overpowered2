@@ -31,7 +31,7 @@ import {
 } from '../../world/map/proving/plan';
 import { DRIVE_VEHICLES, VEHICLE_ASKED } from './data';
 import { canHijackVehicles, HIJACK_MAP, type DriveVehicleDef, type DriveVehicleId } from './types';
-import { TrackCrush, underTracks } from './impact';
+import { TrackCrush, underTracks, type Footprint } from './impact';
 import { releasePanels } from './panels';
 import { DriveableVehicle, type DriveSpawnOptions } from './vehicle';
 import { mountOfVehicle } from '../../enemies/aiWorld';
@@ -353,18 +353,19 @@ export class DriveableManager {
     return caught;
   }
 
-  /** Both friendly and hostile tanks can roll over exposed, lighter chassis. */
-  crushUnderTracks(at: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }, hostile = false): boolean {
+  /** Tracks and walking frames crush light chassis. Only a direct stomp breaks armour. */
+  crushUnderTracks(at: THREE.Vector3, yaw: number, tank: Footprint, hostile = false): boolean {
     let contact = false;
     for (const scrap of this.crushed) {
       const { root } = scrap.effect;
       if (underTracks(at, yaw, tank, root.position, root.rotation.y, scrap.hull)) scrap.effect.press(at, yaw, tank);
     }
     for (const v of this.vehicles) {
-      if (!v.alive || v.remoteHidden || v.isRemoteDriven || v.coopParkedReplica || v.def.mass >= 8
+      if (!v.alive || v.remoteHidden || v.isRemoteDriven || v.coopParkedReplica || (v.def.mass >= 8 && tank.frame !== 'stomp')
         || v.def.category === 'jet' || v.def.category === 'helicopter' || !v.phys.grounded) continue;
       if ((v.occupied || v.occupiedSeatCount) && (!hostile || !v.occupied)) continue;
-      if (!underTracks(at, yaw, tank, v.position, v.yaw, v.def)) continue;
+      const onRoof = tank.support !== undefined && v.matchesHull(tank.support);
+      if (!underTracks(at, yaw, tank, v.position, v.yaw, v.def, onRoof)) continue;
       const root = v.model.root;
       v.health = 0;
       if (v.occupied) {
@@ -380,7 +381,7 @@ export class DriveableManager {
       effect.press(at, yaw, tank);
       this.crushed.push({ effect, hull: v.def, age: 0 });
       contact = true;
-      this.ctx.audio.play('metal_groan', { position: v.position, pitch: 0.7 });
+      if (!tank.frame) this.ctx.audio.play('metal_groan', { position: v.position, pitch: 0.7 });
     }
     return contact;
   }

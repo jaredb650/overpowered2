@@ -67,7 +67,7 @@ export const ABOVE_BREAK = 1;
 
 /**
  * How low the sight alone may take him: the level's floor, and never down to the morale at which this Dread breaks him
- * (`morale.ts brokenBar`: Dread lifts every bar, so at full Dread a man breaks at 42, above both floors).
+ * (`morale.ts brokenBar`: Dread lifts every bar, so at full Dread a man breaks at 40, above both floors).
  */
 export const fireFloor = (level: FireLevel, dread = 0): number =>
   Math.max(level === 2 ? FIRE.thermiteFloor : FIRE.floor, brokenBar(dread) + ABOVE_BREAK);

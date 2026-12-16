@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { EmitterHandle, LoopHandle, PlayerSystem } from '../../core/contracts';
 import { rand } from '../../core/math';
-import { TrackCrush } from '../../vehicles/drive/impact';
+import { TrackCrush, type Footprint } from '../../vehicles/drive/impact';
 import { releasePanels } from '../../vehicles/drive/panels';
 import type { WreckDef } from './data';
 import type { VehicleSystem } from './index';
@@ -152,14 +152,14 @@ export class Wreck {
   flattened = false;
   private crush?: TrackCrush;
 
-  press(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): void {
+  press(center: THREE.Vector3, yaw: number, tank: Footprint): void {
     if (this.keep || this.carried) return;
-    this.flatten();
+    this.flatten(!tank.frame);
     this.crush ??= new TrackCrush(this.sys.ctx, this.root, center);
     this.crush.press(center, yaw, tank);
   }
 
-  flatten(): void {
+  flatten(playGroan = true): void {
     if (this.flattened || this.keep || this.carried) return;
     this.flattened = true;
     this.unblock();
@@ -169,7 +169,7 @@ export class Wreck {
     this.velXZ.set(0, 0);
     this.root.position.y = this.restY;
     this.root.rotation.set(0, this.rest.y, 0);
-    this.sys.ctx.audio.play('metal_groan', { position: this.root.position, pitch: 0.65 });
+    if (playGroan) this.sys.ctx.audio.play('metal_groan', { position: this.root.position, pitch: 0.65 });
   }
 
   /** Sends the whole wreck tumbling across the ground (a Distraint Frame charge or backhand). */

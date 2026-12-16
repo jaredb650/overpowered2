@@ -2391,6 +2391,7 @@ export class DamageModel {
 
   private lethal(e: Enemy, d: DamageInfo, res: DamageResult, region: GoreRegion, severNow: boolean, blast: BlastRoll | null = null): DamageResult {
     res.killed = true;
+    this.w.ctx.bulletCam?.beforeDeath(e, d);
     // A vaporizing kill burns the whole of him: no limb is thrown off first, to lie there bleeding.
     if (severNow && !d.vaporize) this.spendLimb(e, region, d, res, true);
     this.kill(e, d, region, res, blast);

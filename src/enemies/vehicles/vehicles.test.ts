@@ -12,6 +12,7 @@ import { bulletDamage, directDamage, splashDamage, THERMITE_SEAR_GAP } from './a
 import { CHOPPER, HUMVEE, SOFT_FIRE_AT, TANK, TRUCK, type GroundDef, type PartDef, type VehicleDef } from './data';
 import { Driver, type RoutePoint } from './drive';
 import { VehicleSystem } from './index';
+import { GroundVehicle } from './ground';
 import { Vehicle, type PartState } from './vehicle';
 
 const part = (def: VehicleDef, id: string): PartDef => def.parts.find(p => p.id === id)!;
@@ -24,6 +25,41 @@ describe('armour', () => {
       expect(bulletDamage(TANK, p, 420, 'lance')).toBe(0);
       expect(bulletDamage(TANK, p, 13, 'door_gun')).toBe(0);
     }
+  });
+
+  it('crushes soft hulls on foot and folds the tank under the landing foot even when its roof is above the road', () => {
+    const hull = (def: GroundDef, x: number) => Object.assign(Object.create(GroundVehicle.prototype), {
+      def, alive: true, position: new THREE.Vector3(x, 0, 0), drive: { yaw: 0 },
+      model: { root: new THREE.Group() }, take: vi.fn(),
+    });
+    const tank = hull(TANK, 0), other = hull(TANK, 6), truck = hull(TRUCK, 0);
+    const sys = Object.assign(Object.create(VehicleSystem.prototype) as VehicleSystem, {
+      live: [tank, other, truck], wrecks: [], colliders: new Map([[93, { owner: tank }]]),
+    });
+    const at = new THREE.Vector3();
+    const pad = { halfWidth: 1.62, halfLength: 1.62 };
+    sys.crushUnderTracks(at, 0, { ...pad, frame: 'step' });
+    expect(truck.take).toHaveBeenCalledOnce();
+    expect(tank.take).not.toHaveBeenCalled();
+    at.y = TANK.roof;
+    expect(sys.crushUnderTracks(at, 0, { ...pad, frame: 'stomp', support: 94 })).toBe(false);
+    expect(sys.crushUnderTracks(at, 0, { ...pad, frame: 'stomp', support: 93 })).toBe(true);
+    expect(tank.take).toHaveBeenCalledWith(Infinity, null, 'frame_stomp', tank.position);
+    expect(other.take).not.toHaveBeenCalled();
+  });
+
+  it('a piercing wave damages each ground vehicle only once across successive contacts', () => {
+    const take = vi.fn();
+    const tank = Object.assign(Object.create(GroundVehicle.prototype), {
+      uid: 1, alive: true, def: TANK, take,
+      nearest(_at: THREE.Vector3, out: { distance: number }) { out.distance = 1; },
+    });
+    const sys = Object.assign(Object.create(VehicleSystem.prototype) as VehicleSystem, {
+      live: [tank], wrecks: [], extras: [],
+    });
+    const struck = new Set<number>();
+    for (let i = 0; i < 12; i++) sys.frameBlow(new THREE.Vector3(), 2, 420, null, 'frame_sword_wave', struck);
+    expect(take).toHaveBeenCalledOnce();
   });
 
   it('bullets do nothing to a chopper, except the door gun on its thin skin', () => {

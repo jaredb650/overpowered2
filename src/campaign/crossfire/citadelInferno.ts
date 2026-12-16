@@ -13,14 +13,66 @@
 import * as THREE from 'three';
 import type { Ctx, ExplosionKind } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
+import { FIRE_NOISE, INCANDESCENCE } from '../../fx/gpu/combustion';
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
 const _pos = new THREE.Vector3();
 
+// The central column, vent jets, ground pools and crown share a program and a world clock.
+const INFERNO_VERT = /* glsl */ `
+uniform float uTime;
+uniform float uKind;
+varying vec3 vLocal;
+varying float vHeight;
+${FIRE_NOISE}
+void main() {
+  vec3 p = position;
+  vHeight = uKind == 1.0 ? length(uv - 0.5) * 2.0 : uv.y;
+  if (uKind < 0.5) {
+    float t = p.y * 0.26 - uTime * 4.0;
+    float bend = uv.y * (0.35 + 0.085 * p.y);
+    p.xz += vec2(sin(t), cos(t * 1.3)) * bend;
+    p.xz *= 0.72 + 0.65 * fireNoise(position * 0.3 + t * 0.41);
+  } else if (uKind > 1.5) {
+    p *= 0.75 + 0.48 * fireFbm(p * 0.34 - vec3(0.0, uTime, 0.0));
+  }
+  vLocal = p;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}
+`;
+
+const INFERNO_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uKind;
+uniform float uHeat;
+uniform float uOpacity;
+varying vec3 vLocal;
+varying float vHeight;
+${FIRE_NOISE}
+${INCANDESCENCE}
+void main() {
+  bool plume = uKind < 0.5;
+  bool pool = uKind == 1.0;
+  vec3 p = vLocal * (plume ? vec3(0.42, 0.14, 0.42) : vec3(0.39));
+  p.y -= uTime * (plume ? 3.5 : 1.25);
+  float roll = fireFbm(p);
+  float fold = fireFbm(p * 2.64 + roll * 4.5);
+  float n = (roll - 0.5) * 1.55 + (fold - 0.5) * 0.96;
+  float margin = plume || pool ? vHeight : 0.5 + 0.05 * vLocal.y;
+  float fuel = 0.76 - margin + n;
+  float a = smoothstep(-0.15, 0.35, fuel) * uOpacity;
+  if (plume || pool) a *= 1.0 - smoothstep(0.68, 1.0, margin);
+  if (a < 0.005) discard;
+  float heat = 0.63 - margin * 0.69 + n + uHeat;
+  vec3 c = incandescence(heat);
+  gl_FragColor = vec4(c, a);
+}
+`;
+
 interface FlamePlumePart {
   mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  mat: THREE.ShaderMaterial;
   baseOpacity: number;
   baseScaleY: number;
   baseScaleXZ: number;
@@ -68,10 +120,11 @@ const STAGGERED_COOKOFFS: readonly PendingCookoff[] = [
 ];
 
 export class CitadelInfernoSpectacle {
+  private readonly clock = { value: 0 };
   private root: THREE.Group | null = null;
   private readonly plumes: FlamePlumePart[] = [];
-  private readonly groundPools: { mat: THREE.MeshBasicMaterial; baseOpacity: number; mesh: THREE.Mesh }[] = [];
-  private crownBall: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } | null = null;
+  private readonly groundPools: { mat: THREE.ShaderMaterial; baseOpacity: number; mesh: THREE.Mesh }[] = [];
+  private crownBall: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
 
@@ -100,7 +153,6 @@ export class CitadelInfernoSpectacle {
   ignite(center: THREE.Vector3): void {
     this.clear();
     this._active = true;
-    this.elapsed = 0;
     this.jetCd = 0;
     this.smokeCd = 0;
     this.lightCd = 0;
@@ -140,6 +192,26 @@ export class CitadelInfernoSpectacle {
     this.buildVolumetricRig();
   }
 
+  private fireMaterial(kind: 'plume' | 'pool' | 'crown', color: number, opacity: number): THREE.ShaderMaterial {
+    const tint = new THREE.Color(color);
+    const material = new THREE.ShaderMaterial({
+      vertexShader: INFERNO_VERT,
+      fragmentShader: INFERNO_FRAG,
+      uniforms: {
+        uTime: this.clock,
+        uKind: { value: kind === 'plume' ? 0 : kind === 'pool' ? 1 : 2 },
+        uHeat: { value: 0.55 * tint.g + 0.38 * (tint.r - 1) },
+        uOpacity: { value: opacity },
+      },
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    material.forceSinglePass = true;
+    this.materials.push(material);
+    return material;
+  }
+
   private addFlameCone(
     parent: THREE.Object3D,
     radiusBottom: number,
@@ -156,23 +228,15 @@ export class CitadelInfernoSpectacle {
     tiltX = 0,
     tiltZ = 0,
   ): void {
-    const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 10, 1, true);
+    const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 16, 16, true);
     geo.translate(0, height * 0.5, 0);
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
+    const mat = this.fireMaterial('plume', color, opacity);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y, z);
     mesh.rotation.set(tiltX, phase, tiltZ);
     parent.add(mesh);
 
     this.geometries.push(geo);
-    this.materials.push(mat);
     this.plumes.push({
       mesh,
       mat,
@@ -193,7 +257,7 @@ export class CitadelInfernoSpectacle {
     root.name = 'halcyon.citadel.inferno';
     root.position.copy(this.center);
 
-    // Central vault volcanic flame spire (3 counter-rotating additive shells towering up to 84 m!)
+    // Central vault volcanic flame spire (3 counter-rotating shells towering up to 84 m!)
     this.addFlameCone(root, 7.2, 2.0, 56, 0xfff0a8, 0.88, 0, 1.0, 0, 0.2, 9.5, 1.8);
     this.addFlameCone(root, 12.2, 3.6, 72, 0xff6e1a, 0.72, 0, 0.6, 0, 1.7, 7.4, -1.3);
     this.addFlameCone(root, 17.0, 5.4, 84, 0xc8240a, 0.48, 0, 0.4, 0, 3.3, 5.8, 0.9);
@@ -215,50 +279,29 @@ export class CitadelInfernoSpectacle {
     // Scorching molten napalm ground fire sea blanketing the entire HQ plaza
     const outerPoolGeo = new THREE.CircleGeometry(28.5, 24);
     outerPoolGeo.rotateX(-Math.PI / 2);
-    const outerPoolMat = new THREE.MeshBasicMaterial({
-      color: 0xe6380a,
-      transparent: true,
-      opacity: 0.62,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const outerPoolMat = this.fireMaterial('pool', 0xe6380a, 0.62);
     const outerPool = new THREE.Mesh(outerPoolGeo, outerPoolMat);
     outerPool.position.y = 0.28;
     root.add(outerPool);
     this.geometries.push(outerPoolGeo);
-    this.materials.push(outerPoolMat);
     this.groundPools.push({ mesh: outerPool, mat: outerPoolMat, baseOpacity: 0.62 });
 
     const innerPoolGeo = new THREE.CircleGeometry(19.5, 24);
     innerPoolGeo.rotateX(-Math.PI / 2);
-    const innerPoolMat = new THREE.MeshBasicMaterial({
-      color: 0xffa62b,
-      transparent: true,
-      opacity: 0.74,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const innerPoolMat = this.fireMaterial('pool', 0xffa62b, 0.74);
     const innerPool = new THREE.Mesh(innerPoolGeo, innerPoolMat);
     innerPool.position.y = 0.42;
     root.add(innerPool);
     this.geometries.push(innerPoolGeo);
-    this.materials.push(innerPoolMat);
     this.groundPools.push({ mesh: innerPool, mat: innerPoolMat, baseOpacity: 0.74 });
 
     // Rising billowing fireball crown bursting upward from the cracked concrete roof
-    const crownGeo = new THREE.IcosahedronGeometry(9.5, 1);
-    const crownMat = new THREE.MeshBasicMaterial({
-      color: 0xff7b1f,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const crownGeo = new THREE.IcosahedronGeometry(9.5, 6);
+    const crownMat = this.fireMaterial('crown', 0xff7b1f, 0.85);
     const crownMesh = new THREE.Mesh(crownGeo, crownMat);
     crownMesh.position.set(0, 8, 0);
     root.add(crownMesh);
     this.geometries.push(crownGeo);
-    this.materials.push(crownMat);
     this.crownBall = { mesh: crownMesh, mat: crownMat };
 
     scene.add(root);
@@ -268,6 +311,7 @@ export class CitadelInfernoSpectacle {
   update(dt: number): void {
     if (!this._active || dt <= 0) return;
     this.elapsed += dt;
+    this.clock.value = this.elapsed;
 
     // 1. Fire staggered secondary vault/buttress cook-off explosions across the HQ
     for (let i = this.queue.length - 1; i >= 0; i--) {
@@ -308,7 +352,7 @@ export class CitadelInfernoSpectacle {
       const xzScale = surge * (0.90 + waveB * 0.18) * (0.85 + sustain * 0.15);
       p.mesh.scale.set(xzScale * p.baseScaleXZ, Math.max(0.2, yScale * p.baseScaleY), xzScale * p.baseScaleXZ);
       p.mesh.rotation.y += p.spinSpeed * dt;
-      p.mat.opacity = clamp(p.baseOpacity * sustain * (0.82 + waveA * 0.18), 0.15, 0.96);
+      p.mat.uniforms.uOpacity!.value = clamp(p.baseOpacity * sustain * (0.82 + waveA * 0.18), 0.15, 0.96);
     }
 
     for (let i = 0; i < this.groundPools.length; i++) {
@@ -316,7 +360,7 @@ export class CitadelInfernoSpectacle {
       const pulse = 0.94 + Math.sin(this.elapsed * (6.2 + i * 2.5)) * 0.08;
       const expand = clamp(0.3 + this.elapsed * 1.4, 0.3, 1.08);
       pool.mesh.scale.set(expand * pulse, 1, expand * pulse);
-      pool.mat.opacity = clamp(pool.baseOpacity * sustain * pulse, 0.2, 0.9);
+      pool.mat.uniforms.uOpacity!.value = clamp(pool.baseOpacity * sustain * pulse, 0.2, 0.9);
     }
 
     // Rising mushrooming fireball crown over first 4.2 seconds
@@ -331,7 +375,7 @@ export class CitadelInfernoSpectacle {
         this.crownBall.mesh.scale.set(s * 1.15, s * 0.88, s * 1.15);
         this.crownBall.mesh.rotation.y += dt * 1.4;
         this.crownBall.mesh.rotation.x += dt * 0.7;
-        this.crownBall.mat.opacity = clamp((1 - ct) * 0.88, 0, 0.88);
+        this.crownBall.mat.uniforms.uOpacity!.value = clamp((1 - ct) * 0.88, 0, 0.88);
       }
     }
 
@@ -382,6 +426,7 @@ export class CitadelInfernoSpectacle {
   clear(): void {
     this._active = false;
     this.elapsed = 0;
+    this.clock.value = 0;
     this.queue.length = 0;
     this.plumes.length = 0;
     this.groundPools.length = 0;

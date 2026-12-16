@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { humanoidRig, HumanoidBone as B } from '../../../../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, GameEvents, PhysicsSystem, RayHit } from '../../../../core/contracts';
 import { EventBus } from '../../../../core/events';
+import type { AiWorld } from '../../../aiWorld';
 import { Enemy } from '../../../Enemy';
 import type { EnemyManager } from '../../../EnemyManager';
 import { TROOPS } from '../plan';
@@ -87,6 +88,7 @@ function makeMockEnv() {
       sparks: vi.fn(),
       smoke: vi.fn(),
       muzzleFlash: vi.fn(),
+      beam: vi.fn(), ring: vi.fn(), dust: vi.fn(),
       embers: vi.fn(),
     },
     physics: {
@@ -359,6 +361,54 @@ describe('Stage 3F — Item 9, the Cyborg', () => {
     expect(chestOnly.hitsLanded).toBe(0);
     expect(chestOnly.finalState.coreOpen).toBe(false);
     expect(chestOnly.finalState.parts.core.hp).toBe(250);
+  });
+
+  it('marks the final round ahead of a moving target and keeps that mark after a dodge', () => {
+    const { ctx, sys } = makeMockEnv();
+    const e = sys.spawn(new THREE.Vector3(0, 0, 10))!;
+    const cannon = e.attacks.find(a => a.name === 'item9_cannon')!;
+    const player = { chest: new THREE.Vector3(0, 1.3, 0), velocity: new THREE.Vector3(6, 0, 0), evasion: 0 };
+    const w = { ctx, player } as unknown as AiWorld;
+    e.dist = 10;
+    e.damageMul = 1;
+    e.attackWindup = cannon.windup;
+    e.attackClock = 0.37;
+    cannon.begin!(e, w);
+    cannon.windupTick!(e, w, 0.01);
+    const mark = e.aimPoint.clone();
+    expect(mark.x).toBeGreaterThan(2);
+    expect(ctx.fx.beam).toHaveBeenCalled();
+    player.chest.x = -5;
+    e.attackClock = e.attackWindup - 0.05;
+    cannon.windupTick!(e, w, 0.01);
+    expect(e.aimPoint).toEqual(mark);
+    cannon.fire(e, w, 2);
+    const round = vi.mocked(ctx.combat.spawnProjectile).mock.calls[0]![0];
+    expect(round.damage).toBe(26);
+    expect(round.velocity!.clone().normalize().dot(mark.sub(round.origin).normalize())).toBeCloseTo(1, 5);
+    sys.damagePart(e, 'rightArm', 500);
+    cannon.fire(e, w, 2);
+    expect(ctx.combat.spawnProjectile).toHaveBeenCalledTimes(1);
+    sys.reset();
+  });
+
+  it('a jumped landing leaves Item 9 unable to turn or attack for a full second', () => {
+    const { ctx, sys } = makeMockEnv();
+    const e = sys.spawn(new THREE.Vector3())!;
+    const leap = e.attacks.find(a => a.name === 'item9_leap')!;
+    const w = { ctx, player: ctx.player } as unknown as AiWorld;
+    ctx.player.position.set(0, 1.3, 1);
+    e.attackStage = 1;
+    e.airborne = false;
+    leap.activeTick!(e, w, 0.02);
+    expect(ctx.player.takeDamage).not.toHaveBeenCalled();
+    expect(sys.getUnit(e)!.overrun).toBeGreaterThan(1);
+    e.behaviours[0]!.frame!(e, w, 0.02);
+    expect([e.face, e.mode]).toEqual(['lock', 'hold']);
+    expect(e.attacks.every(a => !a.requires!(e))).toBe(true);
+    sys.update(1.2);
+    expect(sys.getUnit(e)!.overrun).toBe(0);
+    sys.reset();
   });
 
   it('live Item9System registers builder, emits Overtime/Item9Talk events, crawls on leg loss, and hunts by sound on head loss', () => {

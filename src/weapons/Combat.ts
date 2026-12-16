@@ -121,6 +121,8 @@ interface RayState {
   end: THREE.Vector3;
   hits: HitSlot[];
   result: CombatShotResult;
+  /** First corpse touched on this ray. hitCorpses can continue to a distant wall. */
+  corpseAt?: number;
   /** Penetration left on the shot in progress. */
   budget: Budget;
   exit: THREE.Vector3;
@@ -684,6 +686,7 @@ export class Combat implements CombatSystem {
     this.rayDepth = depth + 1;
     const st = this.stack[depth]!;
     st.origin.copy(origin);
+    st.corpseAt = undefined;
     st.dir.copy(dir).normalize();
     st.from.copy(spec.tracerFrom ?? origin);
     const r = st.result;
@@ -703,6 +706,8 @@ export class Combat implements CombatSystem {
       this.rayDepth = depth;
     }
     r.end.copy(st.end);
+    if (depth === 0 && spec.team === 'player')
+      this.ctx.bulletCam?.followRay(spec.source, origin, dir, st.end, st.corpseAt);
     return r;
   }
 
@@ -1081,6 +1086,7 @@ export class Combat implements CombatSystem {
       const d = this.nextDamage();
       d.amount = damage;
       d.type = spec.type ?? (spec.source === 'shotgun' || spec.source === 'deuce' || spec.source === 'thresher' ? 'pellet' : 'bullet');
+      st.corpseAt ??= st.origin.distanceTo(hit.point);
       d.point.copy(hit.point);
       d.dir.copy(st.dir);
       d.force = spec.force ?? 0;
@@ -1148,6 +1154,7 @@ export class Combat implements CombatSystem {
       this.fireRay(from, dir, spec);
       return;
     }
+    c.bulletCam?.followRay(spec.source, from, dir, head);
     if (spec.tracer) c.fx.tracer(spec.tracerFrom ?? from, head, spec.tracer);
     const o = this.strikeOptions(spec.type ?? 'bullet', spec.source);
     o.force = spec.force ?? 0;

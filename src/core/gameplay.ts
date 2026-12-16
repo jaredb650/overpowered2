@@ -1200,7 +1200,7 @@ export interface VehicleTargets {
   /** Distraint Frame charge against vehicles: destroys & tosses soft vehicles, staggers tanks. */
   frameCharge?(at: THREE.Vector3, dir: THREE.Vector3): 'soft' | 'tank' | null;
   /** Distraint Frame stomp or backhand against nearby vehicles & wrecks. */
-  frameBlow?(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string): number;
+  frameBlow?(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string, struck?: Set<number>): number;
   /** Finds the nearest live enemy vehicle within `maxDist` m that the player can hijack right now. */
   findHijackable?(point: THREE.Vector3, maxDist: number): HijackableVehicle | null;
   /** Looks up a live enemy vehicle by id and writes its current world anchor given a local hull offset (for Gaff rope). */
@@ -1210,7 +1210,7 @@ export interface VehicleTargets {
   /** Ejects enemy crew cleanly (updating wave queues safely), retires the enemy vehicle, and returns its transform for takeover. */
   hijack?(vehicleId: number, localDriver?: boolean): HijackClaim | null;
   /** Crush lighter vehicles and wrecks under a moving tank. */
-  crushUnderTracks?(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): boolean;
+  crushUnderTracks?(center: THREE.Vector3, yaw: number, tank: import('../vehicles/drive/impact').Footprint): boolean;
   pushWrecks?(center: THREE.Vector3, radius: number, velocity: THREE.Vector3, mass: number): number;
   /** Resolves a high-speed ram or kamikaze collision between a player vehicle and live enemy vehicles. */
   vehicleRam?(center: THREE.Vector3, radius: number, velocity: THREE.Vector3, mass: number, source: string): { hit: boolean; armored: boolean; killed: boolean; point: THREE.Vector3 } | null;

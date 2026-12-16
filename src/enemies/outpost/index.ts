@@ -52,6 +52,7 @@ import { airtime } from './chatter/rules';
 import { Comms, snapDead } from './comms';
 import { CoverMap, type CoverSpot, type SpotReading } from './cover';
 import { Mind, type CrowdLink, type CrowdPlayer, type Note } from './crowd';
+import { GrenadeResponse } from './danger';
 import { CALLSIGNS, defaultDoctrine, fireRules, MAX_SQUAD, ROLE_OF, ROLES, type Doctrine } from './doctrine';
 import { DroppedWeapons } from './dropped';
 import { EliteSystem } from './elite';
@@ -186,6 +187,7 @@ export class Outpost {
   readonly intel: Intel;
   readonly comms: Comms;
   readonly dread = new Dread();
+  private readonly grenadeResponse = new GrenadeResponse();
   /** Four-state stealth AI brain, active only when `setStealthMode(true)` is enabled. */
   readonly stealth = new StealthDirector();
   /** The Commander's lever. Changes take effect on the next decision that reads them. */
@@ -671,6 +673,7 @@ export class Outpost {
     this.vehicles.reset();
     resetAirRadio();
     this.dread.reset();
+    this.grenadeResponse.reset();
     this.dropped.clear();
     this.gateUsedAt.clear();
     this.nextFixAt = 0;
@@ -913,6 +916,7 @@ export class Outpost {
     this.executions.update();
     this.captives.update(dt);
     this.routesLeft = ROUTES_PER_FRAME;
+    if (!this.guest()) this.grenadeResponse.update(this);
 
     const otRoom = this.overtimeActive && this.platoon.graph.built ? this.platoon.graph.roomAt(w.player.position) : null;
     const otRoomBounds = otRoom && otRoom.isIndoorRoom ? otRoom.bounds : null;
@@ -1208,7 +1212,7 @@ export class Outpost {
       if (spot) spot.claimedBy = s.e.uid;
     } else {
       if (s.spot && s.spot !== spot && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
-      if (s.spot !== spot) s.burstsAtSpot = 0;
+      if (s.spot !== spot) s.burstsAtSpot = s.noShotSince = s.fireSide = 0;
       s.spot = spot;
       if (spot) spot.claimedBy = s.e.uid;
     }
@@ -1248,13 +1252,14 @@ export class Outpost {
     if (this.walkTo(s, s.dest, this.intel)) {
       if (delayed) {
         if (s.spot && s.spot !== pending && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
-        if (s.spot !== pending) s.burstsAtSpot = 0;
+        if (s.spot !== pending) s.burstsAtSpot = s.fireSide = 0;
         s.spot = pending;
         s.canShoot = false;
         s.noShotSince = 0;
         if (pending) pending.claimedBy = s.e.uid;
       }
       s.task = 'move';
+      s.e.thinkAt = 0;
     } else {
       if (pending !== null) {
         if (pending.claimedBy === s.e.uid) pending.claimedBy = 0;
@@ -1656,7 +1661,11 @@ export class Outpost {
 
   /** Somebody else has it pinned, which is all a flank needs. */
   pinnedByAnother(asking: OutpostSquad, now: number): boolean {
-    for (const q of this.squads) if (q !== asking && q.layingFire(now)) return true;
+    for (const q of this.squads) {
+      if (q === asking || !q.layingFire(now) || q.threat.distanceToSquared(asking.threat) > 16 ** 2) continue;
+      if (this.crowd && this.quarryOf(q) !== this.quarryOf(asking)) continue;
+      return true;
+    }
     return false;
   }
 
@@ -1751,17 +1760,21 @@ export class Outpost {
       this.faceHose(s, now);
       if (e.pressure > 0.25) s.morale -= FEAR.underFire * e.pressure * MORALE_TICK * s.rankDef.fear;
       const inFrame = this.w.player.mount === 'frame';
-      if (inFrame && e.dist < 40 && e.hasLos) this.scare(s, FEAR.monsterClose * 1.45 * MORALE_TICK * (1 + dread / 40));
-      else if (e.dist < MONSTER_RANGE && e.hasLos) this.scare(s, FEAR.monsterClose * MORALE_TICK * (1 + dread / 50));
+      // An open ray behind a guard's back isn't a sighting.
+      if (s.sees && e.hasLos) {
+        if (inFrame && e.dist < 40) this.scare(s, FEAR.monsterClose * 1.45 * MORALE_TICK * (1 + dread / 40));
+        else if (e.dist < MONSTER_RANGE) this.scare(s, FEAR.monsterClose * MORALE_TICK * (1 + dread / 50));
+      }
       if (now - s.scaredAt > RECOVER_AFTER) {
         const lead = s.squad.leader;
-        const near = lead !== null && lead !== s && lead.e.position.distanceToSquared(e.position) < 225;
+        const near = lead !== null && lead !== s && lead.fighting && lead.state !== 'panicked' && lead.e.position.distanceToSquared(e.position) < 225;
         const ceiling = moraleCeiling(s.baseMorale, dread);
         if (s.morale < ceiling) s.morale = Math.min(ceiling, s.morale + recoverRate(near) * MORALE_TICK);
       }
       const was = s.state;
       s.state = this.moraleOfficers ? this.moraleOfficers.moraleStateOf(s, dread) : moraleState(s.morale, dread);
-      this.captives.judge(s, now);
+      // A break has its own decision (including the chance to hold out). Never roll both on one tick.
+      if (s.state !== 'broken') this.captives.judge(s, now);
       if (s.state === was || !s.fighting) continue;
       if (s.state === 'broken') {
         // Rarely, and by rank, he refuses to break: said, and kept to.
@@ -1799,7 +1812,7 @@ export class Outpost {
     const d = e.position.distanceTo(hose.pos);
     if (d > FIRE.sightRange) return;
     // He has the player in sight (perception.ts `sees`), or his squad did a moment ago: he knows what is coming.
-    const sees = s.sees || e.hasLos;
+    const sees = s.sees && e.hasLos;
     if (!sees && now - s.squad.seenAt >= 3) return;
     s.fireLevel = hose.level;
     const determined = this.determined(s);

@@ -15,6 +15,7 @@
  *  - Does not touch any fear-of-fire rules (`chatter/fire.ts` / `fireFear.ts`).
  */
 import * as THREE from 'three';
+import { panel, shell } from '../plating';
 import { HumanoidBone as B, humanoidRig, type RigDef } from '../../../../characters/rig';
 import { CG, type CharacterInstance, type Ctx } from '../../../../core/contracts';
 import type { EnemyInstance, KillEvent } from '../../../../core/gameplay';
@@ -106,7 +107,7 @@ const HOSE_BAND = 0x454b52;
 
 /** Industrial metal palette for tanks and lance (zero emissive). */
 const TANK_BODY = 0x4d565e;
-const TANK_STRIPE = 0x6d6755;
+const TANK_STRIPE = 0xb4945d;
 const TANK_STEEL = 0x2d333a;
 const TANK_VALVE = 0x7e858c;
 const LANCE_BARREL = 0x282d34;
@@ -208,29 +209,25 @@ export function buildFlameTrooperParts(ctx?: Ctx): FlameTrooperParts {
 
   // 1. Quilted grey fire-retardant coat (chest, collar, shoulders, harness straps) — covers trooper cuirass & cyan chest bar.
   const chestB = new ModelBuilder();
-  // Main heavy insulated jacket shell over chest & upper back.
-  chestB.box(0.39, 0.36, 0.30, COAT_MAIN, { at: [0, 0.08, 0.005] });
-  // Alternating horizontal quilted baffle ridges across front and sides.
+  shell(chestB, [[-.105,.184,.153,0],[.02,.213,.164,0],[.19,.241,.17,0],[.27,.204,.136,0],[.314,.129,.113,0]], COAT_MAIN);
   for (let i = 0; i < 4; i++) {
-    const y = -0.04 + i * 0.082;
-    const tone = i % 2 === 0 ? COAT_LIGHT : COAT_SHADE;
-    chestB.box(0.405, 0.048, 0.312, tone, { at: [0, y, 0.006] });
+    const y = -.094 + i * .082, r = .202 + i * .011;
+    shell(chestB, [[y,r,.157,.008],[y+.018,r+.009,.17,.008],[y+.061,r+.014,.17,.008],[y+.079,r+.006,.16,.008]],
+      i % 2 ? COAT_MAIN : COAT_SHADE);
   }
-  // Vertical storm placket down the front closure.
-  chestB.box(0.068, 0.35, 0.022, COAT_TRIM, { at: [0, 0.08, 0.162] });
-  // High insulated fireproof collar wrapping neck base cleanly.
-  chestB.cyl(0.128, 0.146, 0.105, 10, COAT_SHADE, { at: [0, 0.275, 0.005] });
-  // Quilted shoulder yokes (top sits ~1.535 m in world, cleanly below tank crowns).
-  for (const s of [-1, 1] as const) {
-    chestB.box(0.15, 0.088, 0.255, COAT_LIGHT, { at: [s * 0.185, 0.228, 0.005], rot: [0, 0, -s * 0.14] });
-    // Dark tank-pack harness straps over shoulders and down chest.
-    chestB.box(0.046, 0.37, 0.335, WEBBING, { at: [s * 0.125, 0.095, 0.002] });
+  shell(chestB, [[.232,.181,.161,.006],[.27,.179,.158,.006],[.331,.15,.137,.006]], COAT_TRIM);
+  for (const side of [-1,1]) {
+    const rot: [number, number, number] = [0,side*.36,-side*.14];
+    panel(chestB,[[-.024,-.16],[.024,-.16],[.026,.151],[.016,.186],[-.02,.195]],.023,.005,WEBBING,
+      {at:[side*.128,.082,.139],rot});
+    for (const y of [.03,.166]) {
+      panel(chestB,[[-.031,-.024],[.031,-.024],[.031,.023],[-.031,.023]],.012,.003,TANK_VALVE,
+        {at:[side*(.132+(y-.08)*.14),y,.165],rot});
+    }
   }
-  // Horizontal chest harness strap + central steel buckle.
-  chestB.box(0.415, 0.044, 0.325, WEBBING, { at: [0, 0.065, 0.004] });
-  chestB.box(0.08, 0.056, 0.024, TANK_VALVE, { at: [0, 0.065, 0.172] });
-  // Back cradle backing plate enclosing the trooper's small baked radio pack (y: -0.08..0.24, z: -0.14..-0.23).
-  chestB.box(0.35, 0.44, 0.105, TANK_STEEL, { at: [0, 0.10, -0.185] });
+  panel(chestB,[[-.036,-.082],[.036,-.082],[.036,.217],[0,.262],[-.036,.217]],.012,.004,COAT_TRIM,{at:[0,0,.177]});
+  for (const y of [-.04,.04,.12,.20]) chestB.cyl(.009,.009,.012,8,TANK_VALVE,{at:[0,y,.191],rot:[Math.PI/2,0,0]});
+  panel(chestB,[[-.18,-.118],[.18,-.118],[.18,.186],[.12,.279],[-.12,.279],[-.18,.186]],.097,.014,TANK_STEEL,{at:[0,0,-.227]});
   const chestCoat = makeGroup(chestB, mats.cloth).group;
   chestCoat.name = 'flamer_chest_coat';
 
@@ -298,28 +295,23 @@ export function buildFlameTrooperParts(ctx?: Ctx): FlameTrooperParts {
 
   // 4. Quilted waist / spine section + heavy fire belt.
   const spineB = new ModelBuilder();
-  spineB.box(0.365, 0.19, 0.275, COAT_SHADE, { at: [0, 0.03, 0.004] });
-  spineB.box(0.375, 0.052, 0.285, COAT_LIGHT, { at: [0, 0.06, 0.004] });
-  spineB.box(0.388, 0.054, 0.30, WEBBING, { at: [0, -0.035, 0.004] });
-  spineB.box(0.064, 0.06, 0.024, TANK_VALVE, { at: [0, -0.035, 0.158] });
-  // Spare pressure canister / igniter pouch on left hip.
-  spineB.box(0.056, 0.11, 0.078, COAT_TRIM, { at: [0.205, -0.04, 0.02] });
+  shell(spineB, [[-.071,.184,.151,0],[.061,.194,.156,0],[.148,.183,.14,0]],COAT_SHADE);
+  shell(spineB, [[-.061,.2,.16,0],[.013,.202,.168,0]], WEBBING);
+  panel(spineB,[[-.05,-.049],[.05,-.049],[.05,.012],[-.05,.012]],.018,.004,TANK_VALVE,{at:[0,0,.162]});
   const spineCoat = makeGroup(spineB, mats.cloth).group;
   spineCoat.name = 'flamer_spine_coat';
 
   // 5. Split quilted coat skirt panels on hips (reaches mid-thigh without blocking leg animation).
   const hipsB = new ModelBuilder();
-  hipsB.box(0.375, 0.13, 0.28, COAT_MAIN, { at: [0, 0.01, 0] });
-  // Front-left / front-right split coat flaps.
-  for (const s of [-1, 1] as const) {
-    hipsB.box(0.165, 0.26, 0.042, COAT_MAIN, { at: [s * 0.105, -0.145, 0.142], rot: [-0.08, s * 0.08, 0] });
-    hipsB.box(0.172, 0.045, 0.048, COAT_LIGHT, { at: [s * 0.105, -0.195, 0.148], rot: [-0.08, s * 0.08, 0] });
-    // Side hip flaps.
-    hipsB.box(0.046, 0.26, 0.21, COAT_SHADE, { at: [s * 0.195, -0.14, -0.005], rot: [0, 0, s * 0.09] });
+  shell(hipsB, [[-.233,.242,.17,-.015],[-.193,.236,.174,-.012],[-.053,.213,.17,0],[.086,.188,.148,0]], COAT_MAIN);
+  shell(hipsB, [[-.222,.245,.175,-.015],[-.206,.243,.178,-.015]], COAT_TRIM);
+  for (const side of [-1,1]) {
+    const rot: [number, number, number] = [0,.42*side,0];
+    panel(hipsB,[[-.077,.012],[.071,.012],[.094,-.214],[.056,-.26],[-.061,-.245]],.026,.008,COAT_SHADE,
+      {at:[side*.105,0,.131],rot});
+    panel(hipsB,[[-.074,-.176],[.079,-.176],[.082,-.198],[-.072,-.198]],.008,.002,TANK_STRIPE,
+      {at:[side*.118,0,.157],rot});
   }
-  // Rear quilted coat tail.
-  hipsB.box(0.34, 0.27, 0.045, COAT_MAIN, { at: [0, -0.15, -0.145], rot: [0.09, 0, 0] });
-  hipsB.box(0.35, 0.05, 0.05, COAT_SHADE, { at: [0, -0.22, -0.152], rot: [0.09, 0, 0] });
   const hipsSkirt = makeGroup(hipsB, mats.cloth).group;
   hipsSkirt.name = 'flamer_hips_skirt';
 
@@ -342,28 +334,25 @@ export function buildFlameTrooperParts(ctx?: Ctx): FlameTrooperParts {
 
   // 7. Welder's hood with narrow horizontal slot (on B.head, bone world Y = 1.62 m -> crown at 1.62 + 0.222 = 1.842 m).
   const hoodB = new ModelBuilder();
-  // Heavy fireproof shroud completely wrapping the trooper's head and cyan visor.
-  hoodB.cyl(0.118, 0.134, 0.225, 10, HOOD_SHELL, { at: [0, 0.085, -0.004] });
-  // Rounded crown cap (top at local y = 0.222 -> world 1.842 m, within 0.5 % of plain trooper 1.85 m!).
-  hoodB.solid(new THREE.SphereGeometry(0.118, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52), HOOD_SHELL, {
-    at: [0, 0.172, -0.004],
-    scale: [1, 0.42, 1.06],
-  });
-  // Angled welder's steel faceplate shield at the front (set forward to z = 0.138 so zero underlying mask pokes through).
-  hoodB.box(0.195, 0.235, 0.046, HOOD_PLATE, { at: [0, 0.078, 0.138], rot: [-0.07, 0, 0] });
-  // Top visor brow lip & chin blast bib.
-  hoodB.box(0.205, 0.032, 0.072, HOOD_SHELL, { at: [0, 0.186, 0.125], rot: [0.16, 0, 0] });
-  hoodB.box(0.195, 0.075, 0.056, COAT_SHADE, { at: [0, -0.058, 0.104], rot: [0.22, 0, 0] });
-  // Side ear-shroud flanges / cheek plates angled back cleanly.
-  for (const s of [-1, 1] as const) {
-    hoodB.box(0.034, 0.215, 0.15, HOOD_PLATE, { at: [s * 0.112, 0.078, 0.058], rot: [0, s * 0.20, 0] });
-    hoodB.cyl(0.022, 0.022, 0.026, 8, TANK_STEEL, { at: [s * 0.126, 0.082, 0.038], rot: [0, 0, Math.PI / 2] });
+  // Pressed steel brow and smoked slot over a pleated respirator.
+  shell(hoodB,[[-.041,.158,.134,-.012],[.04,.145,.134,-.01],[.154,.138,.136,0],[.195,.117,.11,0],[.224,.067,.069,0]], HOOD_SHELL);
+  const face = [[-.114,.161],[-.079,.201],[.079,.201],[.114,.161],[.095,.048],[.05,-.04],[-.05,-.04],[-.095,.048]] as const;
+  panel(hoodB, face,.044,.009,HOOD_PLATE,{at:[0,0,.111],rot:[-.095,0,0]});
+  panel(hoodB,[[-.113,.157],[-.092,.179],[.092,.179],[.113,.157],[.087,.078],[-.087,.078]],.022,.005,
+    HOOD_SLOT_FRAME,{at:[0,0,.153],rot:[-.09,0,0]});
+  panel(hoodB,[[-.089,.141],[.089,.141],[.079,.103],[-.079,.103]],.01,.002,HOOD_SLOT_GLASS,{at:[0,0,.168]});
+  panel(hoodB,[[-.09,.152],[.09,.152],[.107,.164],[-.107,.164]],.013,.002,TANK_STRIPE,{at:[0,0,.17]});
+  for (let i = 0; i < 5; i++) {
+    const x = (i - 2)*.018;
+    hoodB.cyl(.006,.006,.062-Math.abs(x)*.46,6,HOOD_SLOT_FRAME,{at:[x,.025,.161],rot:[-.095,0,-x*4]});
   }
-  // Narrow horizontal welder's viewing slot: dark bevelled frame + recessed matte smoked-glass slit (ZERO emissive!).
-  hoodB.box(0.162, 0.046, 0.022, HOOD_SLOT_FRAME, { at: [0, 0.104, 0.161], rot: [-0.07, 0, 0] });
-  hoodB.box(0.138, 0.018, 0.014, HOOD_SLOT_GLASS, { at: [0, 0.104, 0.169], rot: [-0.07, 0, 0] });
-  // Rear quilted neck cape tucking down toward the back tanks.
-  hoodB.box(0.22, 0.115, 0.052, COAT_SHADE, { at: [0, -0.04, -0.108], rot: [-0.15, 0, 0] });
+  for (const side of [-1,1]) {
+    hoodB.cyl(.05,.048,.056,10,WEBBING,{at:[side*.098,.015,.101],rot:[Math.PI/2,side*.74,0]});
+    hoodB.cyl(.044,.044,.023,12,TANK_STRIPE,{at:[side*.121,.015,.127],rot:[Math.PI/2,side*.74,0]});
+    hoodB.cyl(.034,.034,.026,12,TANK_STEEL,{at:[side*.123,.015,.13],rot:[Math.PI/2,side*.74,0]});
+    hoodB.cyl(.044,.044,.036,10,TANK_STEEL,{at:[side*.133,.115,.011],rot:[0,0,Math.PI/2]});
+    hoodB.cyl(.021,.021,.039,8,TANK_VALVE,{at:[side*.135,.115,.011],rot:[0,0,Math.PI/2]});
+  }
   const hood = makeGroup(hoodB, mats.cloth).group;
   hood.name = 'flamer_welders_hood';
 
@@ -700,7 +689,11 @@ export const FLAME_TROOPER_ATTACK: AttackDef = {
     muzzleOf(e, _muzzle);
     flameTargetOf(e, w, _dir);
     _dir.sub(_muzzle).normalize();
-    e.aimDir.lerp(_dir, 1 - Math.exp(-3 * dt)).normalize();
+    // Walk the stream across a doorway, then reverse. Crossing behind his
+    // leading edge buys a gap instead of fighting a continuous tracking beam.
+    const sweep = Math.sin(e.attackClock * 4.4) * .23 * e.side;
+    _dir.applyAxisAngle(UP, sweep);
+    e.aimDir.lerp(_dir, 1 - Math.exp(-6 * dt)).normalize();
   },
   fire(e, w, index) {
     if (index === 0) e.attackLoop = w.ctx.audio.startLoop('burner_flame_loop', { position: e.center });

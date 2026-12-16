@@ -153,6 +153,9 @@ function meleeOn(
     const facing = (Math.sin(e.yaw) * dx + Math.cos(e.yaw) * dz) / d;
     if (facing < arc) return false;
   }
+  // A corner or closing door can come between them during the wind-up, including a second co-op target.
+  _target.copy(p.position).y += 1;
+  if (!w.cosmetic && !w.director.clearLine(e.center, _target)) return false;
   if (!w.cosmetic && w.ctx.coop?.world?.dodged(target, e.position, reach)) return false;
   target.takeDamage({ amount: damage * e.damageMul, from: e.position, type: 'melee', source });
   if (knock > 0 && d > 0.01) {
@@ -188,7 +191,7 @@ export function melee(t: MeleeTuning): AttackDef {
   return {
     name: t.name,
     range: [0, t.reach + 0.4],
-    los: false,
+    los: true,
     token: 'melee',
     cooldown: t.cooldown ?? [0.9, 1.5],
     windup: t.windup,

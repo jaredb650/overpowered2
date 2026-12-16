@@ -47,7 +47,7 @@ export type VehicleWeaponKind =
   | 'bomb'
   | 'none';
 
-export type VehicleMountGun = 'hybrid' | 'm134' | 'vulcan';
+export type VehicleMountGun = 'hybrid' | 'm134' | 'vulcan' | 'hmg' | 'mainGun' | 'cupola';
 
 export type VehicleSpecialId =
   | 'autoTurret'

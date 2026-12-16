@@ -155,6 +155,7 @@ describe('a hit spoils his aim', () => {
   it('steadies within a third of a second', () => {
     const { manager, spawn, ctx } = world();
     const e = spawn('gunner');
+    e.attackReadyAt = Infinity; // Only advance recovery. This fixture has no attack visuals.
     manager.applyDamage(e, round('rivet', 'armR', { amount: 4 }));
     expect(e.shaken).toBe(1);
     let frames = 0;

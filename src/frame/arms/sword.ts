@@ -5,7 +5,7 @@
  *       1) Wide horizontal right-to-left slash (150° arc / 8.5 m reach / 340 dmg)
  *       2) Reverse diagonal rising slash (150° arc / 8.5 m reach / 380 dmg)
  *       3) Heavy overhead finisher (170° arc / 9.0 m reach / 520 dmg + shockwave)
- *     Each slash triggers a forward melee-booster lunge (`u.lungeImpulse?.(fwd, 26, 0.22)`), swings the 3D arm
+ *     Each slash closes on a visible target, checks contact at the blade crossing and swings the arm
  *     via `u.arm.setPose`, ignites the 5.2 m blade via `u.arm.setActive(1)`, and passes `slicePlaneNormal` +
  *     `severMult: 3.0` (capped at 4 slices per swing to protect frame rate).
  *   - Hold (>= 0.45 s) & Release: switches based on tap `1`/`2` mode:
@@ -42,9 +42,9 @@ export const PLASMA_SWORD = {
   /** Hold duration in seconds before release triggers the charged stance attack. */
   holdThreshold: 0.45,
   /** Cadence between combo hits 1->2 and 2->3 (seconds). */
-  comboCadence: 0.38,
+  comboCadence: 0.31,
   /** Recovery window after the 3rd heavy finisher hit (seconds). */
-  finisherRecovery: 0.85,
+  finisherRecovery: 0.54,
   /** Idle duration before combo index resets to hit 1 (seconds). */
   comboResetWindow: 1.4,
   /** Cap plane-slice gore kills per swing to protect frame rate. */
@@ -65,9 +65,9 @@ export const PLASMA_SWORD = {
       reach: 8.5,
       arc: 150 * DEG,
       force: 110,
-      lungeSpeed: 26,
-      lungeDuration: 0.22,
-      recovery: 0.38,
+      lungeSpeed: 36,
+      lungeDuration: 0.10,
+      recovery: 0.31,
       shockwave: false,
     },
     {
@@ -76,9 +76,9 @@ export const PLASMA_SWORD = {
       reach: 8.5,
       arc: 150 * DEG,
       force: 125,
-      lungeSpeed: 26,
-      lungeDuration: 0.22,
-      recovery: 0.38,
+      lungeSpeed: 36,
+      lungeDuration: 0.10,
+      recovery: 0.31,
       shockwave: false,
     },
     {
@@ -87,9 +87,9 @@ export const PLASMA_SWORD = {
       reach: 9.0,
       arc: 170 * DEG,
       force: 175,
-      lungeSpeed: 28,
-      lungeDuration: 0.24,
-      recovery: 0.85,
+      lungeSpeed: 38,
+      lungeDuration: 0.12,
+      recovery: 0.54,
       shockwave: true,
     },
   ] as readonly [ComboStepSpec, ComboStepSpec, ComboStepSpec],
@@ -121,6 +121,7 @@ interface PlasmaWave {
   slicesLeft: number;
   fxAccum: number;
   readonly struck: Set<number>;
+  readonly vehicles: Set<number>;
 }
 
 const MAX_WAVES = 4;
@@ -130,6 +131,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _origin = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
 const _to = new THREE.Vector3();
 const _planeNormal = new THREE.Vector3();
 const _startDir = new THREE.Vector3();
@@ -168,6 +170,8 @@ export class SwordArmGun implements FrameArmGun {
   overheated = false;
 
   private queued: SwordMode | 'tap' | null = null;
+  private readonly attackDir = new THREE.Vector3();
+  private contact: ComboStepSpec | null = null;
   private holding = false;
   private holdTime = 0;
   private cooldown = 0;
@@ -189,6 +193,7 @@ export class SwordArmGun implements FrameArmGun {
     slicesLeft: PLASMA_SWORD.maxSlicesPerSwing,
     fxAccum: 0,
     struck: new Set<number>(),
+    vehicles: new Set<number>(),
   }));
 
   constructor(private readonly ctx: Ctx) {}
@@ -221,7 +226,7 @@ export class SwordArmGun implements FrameArmGun {
     // Mode toggle (tap 1 left / 2 right): CLEAVE <-> IMPALE.
     if (u.cyclePressed) {
       this.mode = this.mode === 'CLEAVE' ? 'IMPALE' : 'CLEAVE';
-      audio.play('reload_bolt', { pitch: this.mode === 'IMPALE' ? 1.18 : 0.92, volume: 0.82 });
+      audio.play('frame_latch', { pitch: this.mode === 'IMPALE' ? 1.06 : 0.94, volume: 0.82 });
       this.ctx.hud?.callout?.(
         this.mode === 'IMPALE' ? 'PLASMA SWORD // IMPALE LUNGE' : 'PLASMA SWORD // WAVE CLEAVE',
       );
@@ -235,6 +240,12 @@ export class SwordArmGun implements FrameArmGun {
     }
     if (this.swingAnim > 0) {
       this.swingAnim = Math.max(0, this.swingAnim - dt);
+    }
+
+    if (this.contact && this.swingDuration - this.swingAnim + 1e-6 >= this.contact.lungeDuration) {
+      const step = this.contact;
+      this.contact = null;
+      this.strike(u, step, energyMult);
     }
 
     // Cool down heat when not actively holding a charge.
@@ -262,10 +273,15 @@ export class SwordArmGun implements FrameArmGun {
 
       if (this.holding && u.held) {
         this.holdTime += dt;
+        if (this.holdTime > 0.1) {
+          this.startChargeAudio();
+          const charge = clamp(this.holdTime / PLASMA_SWORD.holdThreshold);
+          this.chargeLoop?.setVolume(0.22 + 0.47 * charge, 0.055);
+          this.chargeLoop?.setPitch(0.96 + 0.09 * charge, 0.085);
+        }
         if (this.holdTime >= PLASMA_SWORD.holdThreshold && !this.chargeNotified) {
           this.chargeNotified = true;
-          audio.play('railgun_ready', { pitch: this.mode === 'IMPALE' ? 1.12 : 0.96, volume: 0.85 });
-          this.startChargeAudio();
+          audio.play('frame_ready', { pitch: this.mode === 'IMPALE' ? 1.12 : 0.96, volume: 0.85 });
         }
       } else if (this.holding && !u.held) {
         const heldFor = this.holdTime;
@@ -275,7 +291,7 @@ export class SwordArmGun implements FrameArmGun {
         this.stopChargeAudio();
 
         // Snapshot the chosen move on release, even if the mode changes before recovery ends.
-        if (this.cooldown <= 0.19 && !this.queued) {
+        if (this.cooldown <= PLASMA_SWORD.comboCadence && !this.queued) {
           this.queued = heldFor >= PLASMA_SWORD.holdThreshold ? this.mode : 'tap';
         }
       }
@@ -284,7 +300,7 @@ export class SwordArmGun implements FrameArmGun {
         this.queued = null;
         if (attack === 'IMPALE') this.executeImpale(u, energyMult);
         else if (attack === 'CLEAVE') this.executeWaveCleave(u, energyMult);
-        else this.executeComboSlash(u, energyMult);
+        else this.executeComboSlash(u);
       }
     }
 
@@ -308,7 +324,7 @@ export class SwordArmGun implements FrameArmGun {
       ? 'VENTING'
       : this.holding && this.holdTime >= PLASMA_SWORD.holdThreshold
         ? `${this.mode} CHARGED`
-        : this.mode;
+        : this.queued === 'tap' ? 'QUEUED' : this.comboStep === 2 ? 'FINISHER' : this.mode;
     row.name = `${button} PLASMA SWORD [${tag}] // ${cycleKey}`;
     row.ammo = Math.round(PLASMA_SWORD.maxHeat - this.heatValue);
     row.max = PLASMA_SWORD.maxHeat;
@@ -318,6 +334,8 @@ export class SwordArmGun implements FrameArmGun {
 
   silence(): void {
     this.queued = null;
+    this.contact = null;
+    this.swingAnim = 0;
     this.holding = this.chargeNotified = false;
     this.holdTime = this.comboResetTimer = this.comboStep = 0;
     this.stopChargeAudio();
@@ -340,22 +358,66 @@ export class SwordArmGun implements FrameArmGun {
     this.heatValue = Math.min(PLASMA_SWORD.maxHeat, this.heatValue + amount);
     if (this.heatValue >= PLASMA_SWORD.maxHeat) {
       this.overheated = true;
-      this.ctx.audio?.play?.('steam_burst', { volume: 0.85, pitch: 0.92 });
+      this.ctx.audio?.play?.('frame_vent', { volume: 0.85, pitch: 0.92 });
       this.ctx.hud?.callout?.('PLASMA SWORD OVERHEATED');
     }
   }
 
-  private executeComboSlash(u: ArmUpdateContext, energyMult: number): void {
-    const step = PLASMA_SWORD.combo[this.comboStep]!;
-    const { audio, camera, enemies, fx, hud, physics, world, render, combat } = this.ctx;
+  private blocked(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    _rayDir.subVectors(to, from);
+    const range = _rayDir.length();
+    return range > 0.01 && this.ctx.physics.raycastInto(from, _rayDir.divideScalar(range), range,
+      CG.World | CG.Barrier, _rayHit);
+  }
 
+  private executeComboSlash(u: ArmUpdateContext): void {
+    const step = PLASMA_SWORD.combo[this.comboStep];
+    const { enemies, audio } = this.ctx;
     this.resolveOrigin(u, _origin);
     flatForward(u.sight.aim, _fwd);
-    _right.set(-_fwd.z, 0, _fwd.x).normalize();
+    this.attackDir.copy(_fwd);
+    const maxTravel = step.lungeSpeed * step.lungeDuration;
+    const range = step.reach + maxTravel;
+    // Bias towards the reticle, but never dash through a nearer opponent.
+    const count = enemies.query(_origin, range, _enemies);
+    let best = Infinity;
+    let travel = 0;
+    for (let i = 0; i < count; i++) {
+      const e = _enemies[i]!;
+      if (!e.alive) continue;
+      _to.subVectors(e.center, _origin);
+      const ahead = _to.dot(_fwd);
+      const dist = Math.hypot(_to.x, _to.z);
+      if (ahead <= 0 || ahead < dist * 0.87 || _to.lengthSq() > range * range) continue;
+      const score = dist + (dist - ahead) * 5;
+      if (score >= best || this.blocked(_origin, e.center)) continue;
+      best = score;
+      flatForward(_to, this.attackDir);
+      travel = clamp(dist - 3.1, 0, maxTravel);
+    }
+    _enemies.length = 0;
+    // An unassisted swing is a short step. Keep the full rush for an actual target.
+    if (best === Infinity) travel = 0.8;
+    // Arrive on the crossing frame even at point blank. A short step should never
+    // kick the chassis to maximum boost speed for one frame and immediately brake.
+    if (travel > 0) u.lungeImpulse?.(this.attackDir, travel / step.lungeDuration, step.lungeDuration);
+    this.contact = step;
+    this.lastSwingKind = step.index;
+    this.swingDuration = step.shockwave ? 0.46 : PLASMA_SWORD.comboCadence;
+    this.swingAnim = this.swingDuration;
+    this.cooldown = step.recovery;
+    this.comboStep = ((this.comboStep + 1) % 3) as 0 | 1 | 2;
+    this.comboResetTimer = PLASMA_SWORD.comboResetWindow;
+    this.addHeat(PLASMA_SWORD.comboHeat);
+    audio.play('frame_blade', { pitch: step.shockwave ? 0.92 : step.index ? 0.98 : 1.03, volume: 0.92 });
+  }
 
-    // Leave room to follow through on a surviving target. Kills and misses carry through.
-    let travel = step.lungeSpeed * step.lungeDuration;
-
+  private strike(u: ArmUpdateContext, step: ComboStepSpec, energyMult: number): void {
+    const { audio, camera, enemies, fx, hud, physics, world, render, combat } = this.ctx;
+    // Re-query from the body's real location after the lunge and collision sweeps.
+    this.resolveOrigin(u, _origin);
+    _fwd.copy(this.attackDir);
+    _right.set(-_fwd.z, 0, _fwd.x);
     const sideSign = u.side === 'left' ? 1 : -1;
     swordPlane(step.index, sideSign);
 
@@ -377,6 +439,7 @@ export class SwordArmGun implements FrameArmGun {
         if (dot < cosHalf) continue;
       }
 
+      if (this.blocked(_origin, e.center)) continue;
       const sliceNormal = slicesLeft > 0 ? _planeNormal.clone() : undefined;
       const dmg: DamageInfo = {
         amount: damage,
@@ -392,16 +455,10 @@ export class SwordArmGun implements FrameArmGun {
       };
       const res = enemies.applyDamage(e, dmg);
       struck++;
-      if (!res?.killed && e.alive && Math.abs(_to.dot(_right)) < 2.8) {
-        const ahead = _to.dot(_fwd);
-        if (ahead > 0) travel = Math.min(travel, Math.max(0, ahead - 3.1));
-      }
       if (sliceNormal && res?.killed) slicesLeft--;
       fx?.sparks?.(e.center, _fwd, 10, '#66eeff');
     }
     _enemies.length = 0;
-
-    if (travel > 0) u.lungeImpulse?.(_fwd.clone(), step.lungeSpeed, travel / step.lungeSpeed);
 
     // Damage vehicles, map explosives, and bat enemy grenades in the slash arc.
     _at.copy(_origin).addScaledVector(_fwd, step.reach * 0.55);
@@ -411,7 +468,7 @@ export class SwordArmGun implements FrameArmGun {
     if (landed) {
       hud?.hitMarker?.('body');
       this.ctx.time?.hitStop?.(step.shockwave ? 0.065 : 0.035);
-      audio?.play?.('metal_clang', { pitch: step.shockwave ? 0.67 : 0.94, volume: 0.7 });
+      audio?.play?.('frame_slice', { pitch: step.shockwave ? 0.93 : 1, volume: step.shockwave ? 1.08 : 0.89 });
     }
     combat?.batGrenade?.(_origin, _fwd, step.reach);
 
@@ -431,25 +488,12 @@ export class SwordArmGun implements FrameArmGun {
       fx?.ring?.(_at, UP, '#66f0ff', step.reach * 1.1);
       fx?.slam?.(_at, 1.8);
       physics?.radialImpulse?.(_at, step.reach, step.force);
-      audio?.play?.('slam_impact', { volume: 0.85, pitch: 0.92 });
     }
-
-    audio?.play?.('sword_swing', { pitch: 0.72 - step.index * 0.08, volume: 0.95 });
-    audio?.play?.('railgun_beam', { pitch: 1.35 - step.index * 0.12, volume: 0.45 });
 
     if (landed && u.recoilMult > 0) {
       camera?.addTrauma?.((step.shockwave ? 0.36 : 0.18) * u.recoilMult);
       camera?.kick?.(0.014 * u.recoilMult, (step.index === 1 ? -0.022 : 0.022) * sideSign * u.recoilMult);
     }
-
-    // Advance 3-hit combo state & animation.
-    this.lastSwingKind = step.index;
-    this.swingDuration = step.index === 2 ? 0.46 : 0.30;
-    this.swingAnim = this.swingDuration;
-    this.cooldown = step.recovery;
-    this.comboStep = ((this.comboStep + 1) % 3) as 0 | 1 | 2;
-    this.comboResetTimer = PLASMA_SWORD.comboResetWindow;
-    this.addHeat(PLASMA_SWORD.comboHeat);
 
     u.onNews?.('sword', [step.index, _origin.x, _origin.y, _origin.z, _fwd.x, _fwd.y, _fwd.z, sideSign]);
   }
@@ -458,7 +502,9 @@ export class SwordArmGun implements FrameArmGun {
     const { audio, camera, fx, render } = this.ctx;
 
     this.resolveOrigin(u, _origin);
-    _fwd.copy(u.sight.aim);
+    // The camera is above the blade. Converge on the reticle instead of firing a parallel ray into the ground.
+    _fwd.subVectors(u.sight.point, _origin);
+    if (_fwd.dot(u.sight.aim) < 1) _fwd.copy(u.sight.aim);
     if (_fwd.lengthSq() < 1e-6) _fwd.set(0, 0, -1);
     _fwd.normalize();
     _right.crossVectors(_fwd, UP);
@@ -474,7 +520,7 @@ export class SwordArmGun implements FrameArmGun {
     }
     slot ??= this.waves[0]!;
     slot.active = true;
-    slot.pos.copy(_origin).addScaledVector(_fwd, 1.8);
+    slot.pos.copy(_origin);
     slot.prev.copy(slot.pos);
     slot.dir.copy(_fwd);
     slot.right.copy(_right);
@@ -483,12 +529,12 @@ export class SwordArmGun implements FrameArmGun {
     slot.slicesLeft = PLASMA_SWORD.maxSlicesPerSwing;
     slot.fxAccum = 0;
     slot.struck.clear();
+    slot.vehicles.clear();
 
     fx?.slash?.(slot.pos, UP, _right, 2.2, PLASMA_SWORD.cleave.width, 'wave');
     fx?.ring?.(slot.pos, _fwd, '#66f2ff', PLASMA_SWORD.cleave.width);
     render?.lights?.flash?.(slot.pos, 0x66f2ff, 14, 16, 0.22);
-    audio?.play?.('railgun_fire', { pitch: 1.25, volume: 0.9 });
-    audio?.play?.('sword_swing', { pitch: 0.56, volume: 1.0 });
+    audio.play('frame_cleave');
 
     if (u.recoilMult > 0) {
       camera?.addTrauma?.(0.32 * u.recoilMult);
@@ -513,17 +559,9 @@ export class SwordArmGun implements FrameArmGun {
     flatForward(u.sight.aim, _fwd);
     _right.set(-_fwd.z, 0, _fwd.x).normalize();
 
-    // High-speed 18 m forward jet-lunge stab.
-    u.lungeImpulse?.(_fwd.clone(), I.lungeSpeed, I.lungeDuration);
-
-    // Respect solid walls along the 18 m impale corridor.
-    let maxReach: number = I.range;
-    if (physics?.raycastInto && physics.raycastInto(_origin, _fwd, I.range, CG.World, _rayHit)) {
-      maxReach = Math.max(2.0, _rayHit.distance);
-    } else if (physics?.raycast) {
-      const hit = physics.raycast(_origin, _fwd, I.range, CG.World);
-      if (hit) maxReach = Math.max(2.0, hit.distance);
-    }
+    const maxReach = physics.raycastInto(_origin, _fwd, I.range, CG.World | CG.Barrier, _rayHit)
+      ? _rayHit.distance : I.range;
+    let travel = Math.min(I.lungeSpeed * I.lungeDuration, Math.max(0, maxReach - 1.5));
 
     const damage = Math.round(I.damage * energyMult);
     const halfW2 = I.corridorHalfWidth * I.corridorHalfWidth;
@@ -539,11 +577,11 @@ export class SwordArmGun implements FrameArmGun {
       const dy = e.center.y - _origin.y;
       const dz = e.center.z - _origin.z;
       const proj = dx * _fwd.x + dy * _fwd.y + dz * _fwd.z;
-      if (proj < -0.5 || proj > maxReach + 1.0) continue;
+      if (proj < -0.5 || proj > maxReach) continue;
       const px = dx - _fwd.x * proj;
       const py = dy - _fwd.y * proj;
       const pz = dz - _fwd.z * proj;
-      if (px * px + py * py + pz * pz > halfW2) continue;
+      if (px * px + py * py + pz * pz > halfW2 || this.blocked(_origin, e.center)) continue;
 
       const sliceNormal = slicesLeft > 0 ? _right.clone() : undefined;
       const dmg: DamageInfo = {
@@ -561,11 +599,13 @@ export class SwordArmGun implements FrameArmGun {
       };
       const res = enemies.applyDamage(e, dmg);
       struck++;
+      if (!res?.killed && e.alive) travel = Math.min(travel, Math.max(0, proj - 3.1));
       if (sliceNormal && res?.killed) slicesLeft--;
       fx?.sparks?.(e.center, _fwd, 14, '#ffbb44');
     }
     _enemies.length = 0;
 
+    if (travel > 0) u.lungeImpulse?.(_fwd, I.lungeSpeed, travel / I.lungeSpeed);
     const endPt = _at.copy(_origin).addScaledVector(_fwd, maxReach);
     world?.objects?.damageExplosivesInRadius?.(endPt, 4.5, damage, 'frame_sword_impale');
     const vehicles = enemies?.vehicles?.frameBlow?.(endPt, 4.5, damage, _fwd, 'frame_sword_impale') ?? 0;
@@ -582,9 +622,8 @@ export class SwordArmGun implements FrameArmGun {
     render?.lights?.flash?.(endPt, 0xffaa38, 16, 16, 0.24);
     render?.post?.radialBlur?.(0.35, 0.24);
 
-    audio?.play?.('dash', { pitch: 0.72, volume: 1.0 });
-    audio?.play?.('railgun_fire', { pitch: 0.92, volume: 0.95 });
-    audio?.play?.('slam_impact', { pitch: 0.85, volume: 0.8 });
+    audio.play('frame_impale');
+    if (struck || vehicles) audio.play('frame_slice', { pitch: 0.95, volume: 0.78 });
 
     if (u.recoilMult > 0) {
       camera?.addTrauma?.(0.45 * u.recoilMult);
@@ -619,18 +658,8 @@ export class SwordArmGun implements FrameArmGun {
       }
 
       w.prev.copy(w.pos);
-      let actualDist = stepDist;
-      let hitWall = false;
-      if (physics?.raycastInto && physics.raycastInto(w.prev, w.dir, stepDist, CG.World, _rayHit)) {
-        actualDist = _rayHit.distance;
-        hitWall = true;
-      } else if (physics?.raycast) {
-        const hit = physics.raycast(w.prev, w.dir, stepDist, CG.World);
-        if (hit) {
-          actualDist = hit.distance;
-          hitWall = true;
-        }
-      }
+      const hitWall = physics.raycastInto(w.prev, w.dir, stepDist, CG.World | CG.Barrier, _rayHit);
+      const actualDist = hitWall ? _rayHit.distance : stepDist;
 
       w.pos.copy(w.prev).addScaledVector(w.dir, actualDist);
       w.travelled += actualDist;
@@ -650,7 +679,7 @@ export class SwordArmGun implements FrameArmGun {
         const pz = dz - w.dir.z * proj;
         // Generous vertical envelope (2.4 m) + 4.5 m wide horizontal crescent.
         const horizDist2 = px * px + pz * pz;
-        if (horizDist2 > halfW2 || Math.abs(py) > 2.4) continue;
+        if (horizDist2 > halfW2 || Math.abs(py) > 2.4 || this.blocked(w.prev, e.center)) continue;
 
         w.struck.add(e.uid);
         const sliceNormal = w.slicesLeft > 0 ? UP.clone() : undefined;
@@ -672,10 +701,13 @@ export class SwordArmGun implements FrameArmGun {
         fx?.sparks?.(e.center, w.dir, 10, '#66eeff');
       }
       _enemies.length = 0;
-      if (hitAny) hud?.hitMarker?.('body');
 
       world?.objects?.damageExplosivesInRadius?.(w.pos, halfW, w.damage * 0.5, 'frame_sword_wave');
-      enemies?.vehicles?.frameBlow?.(w.pos, halfW, w.damage, w.dir, 'frame_sword_wave');
+      const vehicles = enemies.vehicles?.frameBlow?.(w.pos, halfW, w.damage, w.dir, 'frame_sword_wave', w.vehicles);
+      if (hitAny || vehicles) {
+        hud?.hitMarker?.('body');
+        this.ctx.audio.play('frame_slice', { position: w.pos, volume: 0.72 });
+      }
 
       w.fxAccum += dt;
       if (w.fxAccum >= 0.04) {
@@ -698,31 +730,40 @@ export class SwordArmGun implements FrameArmGun {
     const modeNum = this.mode === 'IMPALE' ? 1 : 0;
 
     if (this.swingAnim > 0) {
-      const t = 1 - clamp(this.swingAnim / Math.max(0.05, this.swingDuration));
-      // Release crosses the target. Carry through quickly, brake and return to ready.
-      const cut = 1 - (1 - clamp(t / 0.39)) ** 3;
-      const recover = clamp((t - 0.36) / 0.64);
-      const weight = 1 - recover * recover * (3 - 2 * recover);
-      const reach = -(0.56 + 0.17 * cut) * weight;
-      if (this.lastSwingKind === 0) {
-        u.arm.setPose?.((-0.18 + 1.08 * cut) * sideSign * weight, -0.09 * weight, -0.95 * sideSign * weight, reach);
-      } else if (this.lastSwingKind === 1) {
-        u.arm.setPose?.((0.2 - 1.03 * cut) * sideSign * weight, (-0.15 + 0.61 * cut) * weight, 0.7 * sideSign * weight, reach);
-      } else if (this.lastSwingKind === 2) {
-        u.arm.setPose?.(-0.12 * sideSign * weight, (-0.12 - 0.52 * cut) * weight, 0.12 * sideSign * weight, reach);
+      const elapsed = this.swingDuration - this.swingAnim;
+      const step = this.lastSwingKind === 3 ? undefined : PLASMA_SWORD.combo[this.lastSwingKind];
+      const crossing = step?.lungeDuration ?? 0.10;
+      // Accelerate through centre, linger at full extension, then ease back to guard.
+      const cut = THREE.MathUtils.smoothstep(elapsed, 0.025, 2 * crossing - 0.025);
+      const weight = 1 - THREE.MathUtils.smoothstep(elapsed, 1.65 * crossing, this.swingDuration);
+      const reach = -Math.sin(Math.PI * cut) * 0.94 - 0.16 * weight;
+      const yaw = this.lastSwingKind === 0 ? -1.08 + 1.65 * cut
+        : this.lastSwingKind === 1 ? 0.58 - 1.72 * cut : -0.24;
+      const pitch = this.lastSwingKind === 2 ? 0.74 - 1.56 * cut
+        : this.lastSwingKind === 1 ? -0.42 + 0.73 * cut : -0.09;
+      if (this.lastSwingKind === 3) {
+        u.arm.setPose?.(-0.21 * sideSign * weight, 0, 0, -1.35 * weight);
       } else {
-        u.arm.setPose?.(0, 0, 0, -1.25 * weight);
+        const roll = this.lastSwingKind === 0 ? -1.14 : this.lastSwingKind === 1 ? 0.85 : 0.12;
+        u.arm.setPose?.(yaw * sideSign * weight, pitch * weight, roll * sideSign * weight, reach);
       }
-      u.arm.setActive?.(1, modeNum);
+      const fade = THREE.MathUtils.smoothstep(elapsed, this.swingDuration - 0.095, this.swingDuration);
+      const glow = this.queued || this.holding ? 1 : 1 - 0.85 * fade;
+      u.arm.setActive?.(glow, modeNum);
       return;
     }
 
     if (this.holding && !this.overheated) {
       const chargeProg = clamp(this.holdTime / PLASMA_SWORD.holdThreshold);
       const draw = clamp(this.holdTime / 0.095);
-      const angle = this.comboStep === 0 ? -0.76 : this.comboStep === 1 ? 0.73 : -0.12;
-      const lift = this.comboStep === 2 ? 0.82 : this.comboStep === 1 ? -0.28 : 0.08;
-      u.arm.setPose?.(angle * draw * sideSign, lift * draw, -0.42 * sideSign * draw, 0.28 * chargeProg);
+      const brace = THREE.MathUtils.smoothstep(chargeProg, 0.45, 1);
+      const angle = this.comboStep === 0 ? -1.08 : this.comboStep === 1 ? 0.58 : -0.24;
+      const lift = this.comboStep === 2 ? 0.74 : this.comboStep === 1 ? -0.42 : -0.09;
+      const roll = this.comboStep === 0 ? -1.14 : this.comboStep === 1 ? 0.85 : 0.12;
+      const yaw = THREE.MathUtils.lerp(angle, modeNum ? -0.21 : -1.08, brace);
+      const bank = THREE.MathUtils.lerp(roll, modeNum ? 0 : -1.14, brace);
+      u.arm.setPose?.(yaw * draw * sideSign, THREE.MathUtils.lerp(lift, -0.09, brace) * draw,
+        bank * sideSign * draw, 0.28 * chargeProg);
       u.arm.setActive?.(0.35 + chargeProg * 0.65, modeNum);
       return;
     }
@@ -740,8 +781,8 @@ export class SwordArmGun implements FrameArmGun {
   }
 
   private startChargeAudio(): void {
-    if (this.chargeLoop) return;
-    this.chargeLoop = this.ctx.audio?.startLoop?.('railgun_charge_loop', { pitch: 0.95, volume: 0.35 }) ?? null;
+    if (this.chargeLoop?.alive) return;
+    this.chargeLoop = this.ctx.audio?.startLoop?.('frame_blade_loop', { pitch: 0.95, volume: 0.35 }) ?? null;
   }
 
   private stopChargeAudio(): void {
@@ -764,18 +805,18 @@ export const SWORD_PLUGIN: ArmPlugin = {
     _play.volume = 0.85;
     if (tag === 11) {
       ctx.fx?.beam?.(_origin, _fwd, 'lance', 0.45, 0.22);
-      ctx.audio?.play?.('railgun_fire', _play);
+      ctx.audio?.play?.('frame_impale', _play);
     } else if (tag === 10) {
       _right.crossVectors(_fwd, UP).normalize();
       ctx.fx?.slash?.(_origin, UP, _right, 2.2, PLASMA_SWORD.cleave.width, 'wave');
-      ctx.audio?.play?.('railgun_fire', _play);
+      ctx.audio?.play?.('frame_cleave', _play);
     } else {
       _right.set(-_fwd.z, 0, _fwd.x).normalize();
       const step = PLASMA_SWORD.combo[tag];
       if (!step) return;
       swordPlane(tag, values[7] === -1 ? -1 : 1);
       ctx.fx?.slash?.(_origin, _planeNormal, _startDir, step.arc, step.reach, tag === 2 ? 'finisher' : tag === 1 ? 'heavy' : 'sweep');
-      ctx.audio?.play?.('sword_swing', _play);
+      ctx.audio?.play?.('frame_blade', _play);
     }
   },
 };

@@ -374,7 +374,7 @@ describe('Stage 3N wire formats (ottroop + otgun)', () => {
         [103, 2, 1],                                  // optic (eye glow active)
         [104, 3, 1, 7],                               // linked (berserk, pair 7)
         [105, 4, 3],                                  // weapons (loader + carrying)
-        [106, 5, packItem9State(['working', 'damaged', 'destroyed', 'working', 'damaged'], true, true, false)],
+        [106, 5, packItem9State(['working', 'damaged', 'destroyed', 'working', 'damaged'], true, true, false) | (7 << 13)],
         [107, 6, 1, 12.5, 0.25, -8.75],               // air liaison (designator beam)
       ],
     };

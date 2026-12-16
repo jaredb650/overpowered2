@@ -258,9 +258,7 @@ export class FramePuppet implements DroppedFrame {
         fx.chips(feet, 0x6f6a63, Math.round(28 * k));
         render.decals?.add('crack', feet, UP, 11 * k, 0);
         physics.radialImpulse(_v.copy(feet).setY(feet.y + 0.5), FRAME.stomp.radius * k, 90 * k);
-        audio.play('titan_stomp', { position: feet, pitch: 0.85 });
-        audio.play('slam_impact', { position: feet, pitch: 0.55 });
-        audio.play('explosion_debris', { position: feet, volume: 0.7 * k });
+        audio.play('frame_stomp', { position: feet, pitch: 1.06 - 0.11 * k, volume: 0.72 + 0.28 * k });
         camera.addTrauma(Math.max(0, (0.55 + 0.45 * k) * (1 - player.position.distanceTo(feet) / 40)));
         break;
       }
@@ -269,22 +267,22 @@ export class FramePuppet implements DroppedFrame {
         const at = v.length >= 3 ? _at.set(v[0]!, v[1]!, v[2]!) : feet;
         fx.ring(_v.copy(at).setY(at.y + 0.8), UP, '#ffaa40', 5.2);
         this.dustRing(at, 3.2, 12, 1.8);
-        audio.play('enemy_swing', { position: at, pitch: 0.48, volume: 0.9 });
-        audio.play('slam_impact', { position: at, pitch: 0.75, volume: 0.7 });
+        audio.play('frame_dive', { position: at, pitch: 0.93, volume: 0.9 });
+        audio.play('frame_punch', { position: at, pitch: 0.95, volume: 0.7 });
         break;
       }
       case 'repulsor': {
         const at = v.length >= 3 ? _at.set(v[0]!, v[1]!, v[2]!) : feet;
         fx.ring(_v.copy(at).setY(at.y + 0.6), UP, '#55d8ff', 10.5);
         this.dustRing(at, 4.5, 16, 2.0);
-        audio.play('steam_burst', { position: at, pitch: 0.65, volume: 0.9 });
+        audio.play('frame_vent', { position: at, pitch: 0.92, volume: 0.9 });
         break;
       }
       case 'boostKick': {
         const at = v.length >= 3 ? _at.set(v[0]!, v[1]!, v[2]!) : feet;
         fx.slam(at, 3.2);
         fx.ring(_v.copy(at).setY(at.y + 1.4), UP, '#ff7733', 9.0);
-        audio.play('titan_stomp', { position: at, pitch: 0.95, volume: 0.9 });
+        audio.play('frame_stomp', { position: at, pitch: 0.95, volume: 0.9 });
         break;
       }
       case 'expansion': {
@@ -487,8 +485,9 @@ export class FramePuppet implements DroppedFrame {
       return;
     }
     this.body.place(this.body.places.jets, _at);
-    this.jetLoop ??= audio.startLoop('flame_loop', { fadeIn: 0.05, pitch: 0.55, position: _at });
+    if (!this.jetLoop?.alive) this.jetLoop = audio.startLoop('frame_thrust_loop', { fadeIn: 0.12, pitch: 0.96, position: _at });
     this.jetLoop?.setPosition(_at);
+    this.jetLoop?.setPitch(this.flags & MECH_JET_MODE ? 1.045 : 0.96, 0.18);
     this.flameIn -= dt;
     if (this.flameIn > 0) return;
     this.flameIn = 0.05;
@@ -505,7 +504,7 @@ export class FramePuppet implements DroppedFrame {
     const s = Math.sin(this.legYaw);
     _at.set(feet.x + c * side * 1.05 - s * 0.4, feet.y, feet.z - s * side * 1.05 - c * 0.4);
     const k = clamp(this.walk, 0.4, 1);
-    audio.play('juggernaut_step', { position: _at, pitch: 0.7, volume: 0.9 * k, pitchJitter: 0.05 });
+    audio.play('frame_step', { position: _at, volume: 0.9 * k });
     if (!this.body.contacts(this.stride, previous, at => fx.dust(at, UP, 0.82 * k))) fx.dust(_at, UP, 1.1 * k);
     camera.addTrauma(Math.max(0, 0.12 * k * (1 - player.position.distanceTo(feet) / 25)));
   }

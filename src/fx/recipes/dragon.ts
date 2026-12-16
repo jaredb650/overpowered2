@@ -77,7 +77,7 @@ export function dragonBreath(core: FxCore, position: THREE.Vector3, dir: THREE.V
     const life = rand(0.24, 0.44) * (0.85 + 0.3 * u);
     const s0 = rand(0.16, 0.28) * (0.7 + 0.6 * u);
     const s1 = s0 * rand(2.4, 3.6);
-    smoke.begin(col, 0.98, birth, life, s0, s1, 4.0, 2.4, 0.06, SmokeMode.Fire);
+    smoke.begin(col, 0.98, birth, life, s0, s1, 4.0, 2.4, 0.06, SmokeMode.Jet);
     smoke.add(
       px, py, pz,
       dx * speed + _t.x * jx + _b.x * jy,

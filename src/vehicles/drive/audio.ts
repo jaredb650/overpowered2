@@ -43,6 +43,17 @@ export class VehicleAudioController {
   private drift: LoopHandle | null = null;
   private turret: LoopHandle | null = null;
 
+  private surfaceRolling = false;
+  private surface: LoopHandle | null = null;
+  private burst: LoopHandle | null = null;
+  private burstLeft = 0;
+  private burstAge = 0;
+  private turretHold = 0;
+  private lastVertical = 0;
+  private braking = false;
+  private onGas = false;
+  private boostHeld = false;
+  private cueCooldown = 0;
   private active = false;
   private coolingDown = false;
   private spool = 0;
@@ -68,6 +79,35 @@ export class VehicleAudioController {
     };
   }
 
+  /** Renew only on a confirmed discharge, so heat, empty magazines and
+   * releasing the trigger all end the same continuous burst. */
+  warthogPulse(): void {
+    if (this.burstLeft <= 0) {
+      this.ctx.audio?.play?.('warthog_attack', { volume: 0.96 });
+      this.burstAge = 0;
+    }
+    if (!this.burst?.alive) {
+      this.burst = this.ctx.audio?.startLoop?.('warthog_burst_loop', { volume: 0.88, pitch: 0.89, fadeIn: 0.018 }) ?? null;
+    }
+    this.burstLeft = 0.116;
+  }
+
+  private cutBurst(tail: boolean): void {
+    this.burst?.stop(0.055);
+    if (tail && this.burst) this.ctx.audio?.play?.('warthog_runout', { volume: 0.46 + 0.32 * clamp(this.burstAge * 2) });
+    this.burst = null;
+    this.burstLeft = 0;
+  }
+
+  /** Leave the pilot mix even when the engine keeps running after bailout. */
+  releaseRide(): void {
+    this.cutBurst(false);
+    this.surface?.stop(0.12);
+    this.surface = null;
+    this.turretHold = this.lastVertical = this.cueCooldown = 0;
+    this.onGas = this.braking = this.boostHeld = false;
+  }
+
   /** Engage engine ignition and begin smooth turbine/motor spin-up. */
   start(pos: THREE.Vector3, vtolMode = true): void {
     this.active = true;
@@ -82,6 +122,7 @@ export class VehicleAudioController {
 
   /** Begin smooth audible engine spin-down (instead of an abrupt audio pop). */
   shutdown(): void {
+    this.releaseRide();
     this.active = false;
     if (this.spool > 0.05) {
       this.coolingDown = true;
@@ -100,6 +141,7 @@ export class VehicleAudioController {
 
   /** Immediately silence and release all loops (on destroy / dispose). */
   stopAll(): void {
+    this.releaseRide();
     this.active = false;
     this.coolingDown = false;
     this.spool = 0;
@@ -143,6 +185,13 @@ export class VehicleAudioController {
     lanceCharge: number,
   ): void {
     if (!this.active && !this.coolingDown) return;
+
+    if (this.burstLeft > 0) {
+      this.burstLeft -= dt;
+      this.burstAge += dt;
+      this.burst?.setPitch(0.89 + 0.13 * clamp(this.burstAge * 6), 0.024);
+      if (this.burstLeft <= 0) this.cutBurst(true);
+    }
 
     const isJet = this.def.category === 'jet';
     const isHeli = this.def.category === 'helicopter';
@@ -199,6 +248,51 @@ export class VehicleAudioController {
     const speedFrac = clamp(phys.speed / Math.max(1, this.def.boostSpeed), 0, 1.15);
     const normSpeed = clamp(phys.speed / Math.max(1, this.def.maxSpeed), 0, 1.35);
 
+    // Only the occupant hears the contact layer. Moving away from a surface
+    // fades the road out, and a fast descent compresses the suspension once.
+    const rolling = isGeared && phys.grounded;
+    const flying = isJet || isHeli || isHover || (isGeared && !phys.grounded);
+    const wantsSurface = occupied && this.active && (rolling || flying) && phys.speed > (this.surface ? 2 : 4);
+    if (wantsSurface) {
+      if (!this.surface?.alive || rolling !== this.surfaceRolling) {
+        this.surface?.stop(0.1);
+        this.surfaceRolling = rolling;
+        this.surface = this.ctx.audio?.startLoop?.(rolling ? 'veh_roll_loop' : 'veh_airflow_loop',
+          { volume: 0.01, fadeIn: 0.1 }) ?? null;
+      }
+      const load = rolling ? normSpeed * 0.48 : speedFrac * speedFrac * 0.63 + Math.abs(phys.rollRate) * 0.04;
+      this.surface?.setVolume(clamp(load, 0.01, 0.72), 0.1);
+      this.surface?.setPitch(0.64 + normSpeed * 0.61, 0.08);
+    } else if (this.surface) {
+      this.surface.stop(0.15);
+      this.surface = null;
+    }
+    if (occupied && this.active) {
+      const heavy = isTracked || this.def.id === 'bastion';
+      const stopping = (isTracked || isGeared) && phys.grounded && phys.speed > 5 &&
+        (!!input?.handbrake || (input?.throttle ?? 0) * (phys.velocity.x * Math.sin(phys.yaw) + phys.velocity.z * Math.cos(phys.yaw)) < -2);
+      this.cueCooldown = Math.max(0, this.cueCooldown - dt);
+      if (phys.grounded && this.lastVertical < -3.6 && phys.crashImpact < 7) {
+        this.ctx.audio?.play?.('veh_landing', { volume: clamp(-this.lastVertical / 12, 0.32, 1), pitch: heavy ? 0.74 : 1 });
+      }
+      if (this.cueCooldown <= 0) {
+        if (this.boostHeld && !phys.boosting) {
+          this.ctx.audio?.play?.('veh_boost_release', { volume: 0.66, pitch: isJet ? 0.75 : 1.08 });
+          this.cueCooldown = 0.35;
+        } else if (stopping && !this.braking) {
+          this.ctx.audio?.play?.('veh_brake', { volume: heavy ? 0.82 : 0.54, pitch: heavy ? 0.76 : 1.16 });
+          this.cueCooldown = 0.36;
+        } else if (isGeared && this.onGas && throttleAmt < 0.1 && normSpeed > 0.5) {
+          this.ctx.audio?.play?.('veh_overrun', { volume: 0.62, pitch: this.def.category === 'moto' ? 1.31 : 0.92 });
+          this.cueCooldown = 0.46;
+        }
+      }
+      this.lastVertical = phys.grounded ? 0 : phys.velocity.y;
+      this.onGas = (input?.throttle ?? 0) > 0.25;
+      this.boostHeld = phys.boosting;
+      this.braking = stopping;
+    }
+
     this.gearCooldown = Math.max(0, this.gearCooldown - dt);
 
     if (isGeared && this.active) {
@@ -217,7 +311,7 @@ export class VehicleAudioController {
             pitch: this.def.category === 'moto' ? 1.24 : this.def.id === 'quad' ? 1.08 : 0.92,
           });
         }
-      } else if (targetGear < this.gear) {
+      } else if (targetGear < this.gear && normSpeed < GEAR_THRESHOLDS[this.gear - 2]! - 0.045) {
         this.gear = targetGear;
       }
       const prevTh = this.gear <= 1 ? 0 : GEAR_THRESHOLDS[this.gear - 2]!;
@@ -271,7 +365,7 @@ export class VehicleAudioController {
       );
       this.rpm = damp(this.rpm, repulsor, 6.5, dt);
     } else {
-      const target = this.active ? clamp(0.15 + speedFrac * 0.72 + throttleAmt * 0.22 + (phys.boosting ? 0.22 : 0), 0.1, 1.15) : 0;
+      const target = this.active ? clamp(0.15 + speedFrac * 0.72 + (isTracked ? 0.26 * steerAmt : 0) + throttleAmt * 0.22 + (phys.boosting ? 0.22 : 0), 0.1, 1.15) : 0;
       this.rpm = damp(this.rpm, target, this.active ? 5.5 : 2.0, dt);
       this.afterburner = damp(this.afterburner, 0, 4.0, dt);
     }
@@ -280,7 +374,9 @@ export class VehicleAudioController {
     const spoolPitch = 0.46 + 0.54 * this.spool;
     const basePitch = (this.def.enginePitchIdle + (this.def.enginePitchMax - this.def.enginePitchIdle) * this.rpm)
       * spoolPitch * this.doppler * (phys.abandonedFall ? 1.16 : 1);
-    const masterGain = this.def.engineVolume * this.spool * distGain * (occupied ? 1.0 : 0.88);
+    // Leave headroom for impacts and transient cues between the sustained layers.
+    const engineMix = !occupied ? 0.88 : this.burstLeft > 0 ? 0.32 : isJet || isHeli ? 0.54 : 0.69;
+    const masterGain = this.def.engineVolume * this.spool * distGain * engineMix;
 
     if (this.primary?.alive) {
       this.primary.setPosition(_pt);
@@ -291,7 +387,7 @@ export class VehicleAudioController {
     if (this.secondary?.alive) {
       this.secondary.setPosition(_pt);
       if (isTracked) {
-        const trackFrac = clamp(phys.speed / Math.max(1, this.def.maxSpeed), 0, 1.2);
+        const trackFrac = clamp(normSpeed + Math.abs(phys.yawRate) * 0.27, 0, 1.2);
         this.secondary.setPitch(clamp((0.72 + trackFrac * 0.72) * this.doppler, 0.4, 2.0), 0.06);
         this.secondary.setVolume(trackFrac > 0.04 ? clamp(masterGain * (0.2 + trackFrac * 0.68), 0.001, 1.1) : 0.001, 0.08);
       } else if (isJet) {
@@ -347,7 +443,8 @@ export class VehicleAudioController {
     }
 
     // 6. Heavy turret hydraulic traverse hum on Aegis tank & Bastion guntruck when slewing.
-    const shouldTurret = occupied && turretTurning && (this.def.id === 'aegis' || this.def.id === 'bastion');
+    this.turretHold = turretTurning ? 0.115 : Math.max(0, this.turretHold - dt);
+    const shouldTurret = occupied && this.turretHold > 0 && (this.def.id === 'aegis' || this.def.id === 'bastion');
     if (shouldTurret) {
       if (!this.turret?.alive) {
         this.turret = this.ctx.audio?.startLoop?.('tank_turret_loop', {
@@ -361,6 +458,7 @@ export class VehicleAudioController {
         this.turret.setVolume(0.36, 0.06);
       }
     } else if (this.turret) {
+      if (occupied && this.turret.alive) this.ctx.audio?.play?.('tank_turret_stop', { volume: 0.44 });
       this.turret.stop(0.12);
       this.turret = null;
     }

@@ -78,7 +78,10 @@ export function thinkBehaviours(e: Enemy, w: AiWorld): void {
   const current = e.behaviour;
   const committed = current !== null && w.now < e.behaviourUntil;
   let best: Behaviour | null = current;
-  let bestScore = current ? current.score(e, w) + (committed ? 10 : 0.08) : -Infinity;
+  const score = current?.score(e, w) ?? 0;
+  // One-shot moves consume their trigger on entry. Keep them through ordinary changes of mind,
+  // but let forced states (disarmed, incapacitated, burning, etc.) interrupt immediately.
+  let bestScore = Math.max(committed ? 2.5 : 0, score > 0 ? score + 0.08 : 0);
   for (let i = 0; i < list.length; i++) {
     const b = list[i]!;
     if (b === current) continue;
@@ -111,6 +114,7 @@ export function thinkAttacks(e: Enemy, w: AiWorld): void {
     if (w.now < (e.attackCooldowns.get(a) ?? 0)) continue;
     if (e.dist < a.range[0] || e.dist > a.range[1]) continue;
     if (a.los && !e.hasLos) continue;
+    if (a.token && !w.director.available(e, a.token)) continue;
     if (a.requires && !a.requires(e)) continue;
     const weight = (a.weight ?? 1) * (0.75 + Math.random() * 0.5);
     if (weight > bestWeight) {

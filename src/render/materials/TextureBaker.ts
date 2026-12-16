@@ -83,6 +83,33 @@ export class TextureBaker {
     return this.finish(scratch, size, height, normalStrength, extraMode);
   }
 
+  /** Submit the map's surface programs together, then draw in size order with one shared scratch target. */
+  async bakeBatch<T extends string>(
+    batch: { name: T; size: number; strength: number; mode: 0 | 1 | 2 }[],
+    save: (name: T, result: BakedSet) => void,
+  ): Promise<void> {
+    if (!batch.length) return;
+    batch.sort((a, b) => b.size - a.size);
+    const passes = batch.map(s => surfacePass(s.name));
+    const previous = this.renderer.getRenderTarget();
+    try {
+      // All passes use the same MRT format. Restore the target before yielding to other loading work.
+      const target = this.scratchFor(batch[0]!.size);
+      const ready = passes.map(pass => pass.compile(this.renderer, target));
+      this.renderer.setRenderTarget(previous);
+      await Promise.all(ready);
+      for (let i = 0; i < batch.length; i++) {
+        const { name, size, strength, mode } = batch[i]!;
+        const scratch = this.scratchFor(size);
+        passes[i]!.render(this.renderer, scratch);
+        save(name, this.finish(scratch, size, size, strength, mode));
+      }
+    } finally {
+      this.renderer.setRenderTarget(previous);
+      for (const pass of passes) pass.dispose();
+    }
+  }
+
   /** Heights to normals, and the two finished textures. */
   private finish(scratch: THREE.WebGLRenderTarget, size: number, height: number, normalStrength: number, extraMode: 0 | 1 | 2): BakedSet {
     const out = new THREE.WebGLRenderTarget(size, height, {
@@ -128,7 +155,8 @@ void main() {
 }`, {}));
     const t0 = performance.now();
     // All at once: the browser compiles them side by side, so the wait is the slowest one's and not their sum.
-    await Promise.all(passes.map(pass => pass.compile(this.renderer, scratch)));
+    // Queue the final normal pass too. Compiling it after drawing the sheet can stall behind every bake draw.
+    await Promise.all([this.normalPass.compile(this.renderer, scratch), ...passes.map(pass => pass.compile(this.renderer, scratch))]);
     const t1 = performance.now();
     passes.forEach((pass, i) => {
       // The first part clears what the scratch target last held; the rest draw over it.

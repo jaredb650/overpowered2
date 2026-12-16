@@ -2,15 +2,11 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../core/math';
 
 /**
- * Procedural puff atlas, 2x2 cells, built once at startup.
+ * Procedural 512 × 512 puff atlas, built once at startup.
  *
- *   R  density: reaches 0 before the cell edge, usable as a height field
- *   G  x slope of that height field, B  y slope (faux lighting)
- *   A  fine noise for edge erosion
- *
- * The top row is billows, a heap of sphere caps, for smoke. The bottom row is torn ridged noise, for
- * flame. Sprites are drawn by thresholding R, and a thresholded bilinear field stays a sharp curve at
- * any magnification, so these cells hold up full screen.
+ * Upper cells hold billow density, XY slope and grain for smoke and the lens effect.
+ * The lower half is a continuous flow field for fire. The shader moves two samples
+ * through it at different speeds, shaping the silhouette separately from the heat.
  */
 const CELL = 256;
 const SIZE = CELL * 2;
@@ -63,24 +59,28 @@ function billow(height: Float32Array, seed: number, noise: ReturnType<typeof mak
   }
 }
 
-/** Ridged noise warping the radius: a torn outline for flame. */
-function torn(height: Float32Array, seed: number, noise: ReturnType<typeof makeNoise>): void {
+/** RG displaces the flow, B carries folded turbulence, A the finer eddies inside it. */
+function convection(out: Uint8Array, noise: ReturnType<typeof makeNoise>): void {
   for (let y = 0; y < CELL; y++) {
-    for (let x = 0; x < CELL; x++) {
-      const u = (x + 0.5) / CELL - 0.5;
-      const v = (y + 0.5) / CELL - 0.5;
-      const r = Math.hypot(u, v) * 2;
-      let ridge = 0;
-      let amp = 0.55;
-      let f = 3;
-      for (let o = 0; o < 4; o++) {
-        const n = noise(u * f + seed + 9, v * f + seed, 256);
-        ridge += (1 - Math.abs(n * 2 - 1)) * amp;
-        amp *= 0.5;
-        f *= 2.1;
-      }
-      const h = 1 - r * 1.28 + (ridge - 0.55) * 0.62;
-      height[y * CELL + x] = Math.max(0, Math.min(1, h * 1.25));
+    for (let x = 0; x < SIZE; x++) {
+      const u = x / 32, v = y / 32;
+      const dx = noise(u, v, 256) - 0.5;
+      const dy = noise(u + 51, v + 17, 256) - 0.5;
+      // Rotate between octaves to hide the grid. Warp the small folds around the large ones.
+      const a = 1.6 * u - 1.2 * v + 1.4 * dx;
+      const b = 1.2 * u + 1.6 * v + 1.4 * dy;
+      const roll = noise(a + 29, b, 256);
+      const curl = noise(a, b + 79, 256);
+      const c = 1.6 * a - 1.2 * b + 1.3 * curl;
+      const d = 1.2 * a + 1.6 * b + 1.3 * roll;
+      const fold = noise(c, d, 256);
+      const fine = noise(2.1 * c + fold, 2.1 * d + curl, 256);
+      const grain = noise(4.3 * c, 4.3 * d, 256);
+      const o = ((y + CELL) * SIZE + x) * 4;
+      out[o] = (0.65 * (dx + 0.5) + 0.35 * curl) * 255;
+      out[o + 1] = (0.65 * (dy + 0.5) + 0.35 * roll) * 255;
+      out[o + 2] = (0.5 * roll + 0.28 * fold + 0.15 * fine + 0.07 * grain) * 255;
+      out[o + 3] = (0.55 * fold + 0.3 * fine + 0.15 * grain) * 255;
     }
   }
 }
@@ -90,12 +90,10 @@ export function buildPuffAtlas(): THREE.DataTexture {
   const out = new Uint8Array(SIZE * SIZE * 4);
   const height = new Float32Array(CELL * CELL);
 
-  for (let cell = 0; cell < 4; cell++) {
-    const ox = (cell & 1) * CELL;
-    const oy = (cell >> 1) * CELL;
+  for (let cell = 0; cell < 2; cell++) {
+    const ox = cell * CELL;
     const seed = 11 + cell * 37;
-    if (cell < 2) billow(height, seed, noise);
-    else torn(height, seed, noise);
+    billow(height, seed, noise);
 
     for (let y = 0; y < CELL; y++) {
       for (let x = 0; x < CELL; x++) {
@@ -103,7 +101,7 @@ export function buildPuffAtlas(): THREE.DataTexture {
         const hx = height[y * CELL + Math.min(CELL - 1, x + 1)]! - height[y * CELL + Math.max(0, x - 1)]!;
         const hy = height[Math.min(CELL - 1, y + 1) * CELL + x]! - height[Math.max(0, y - 1) * CELL + x]!;
         const detail = noise(x * 0.07 + seed, y * 0.07, 256) * 0.6 + noise(x * 0.16, y * 0.16 + seed, 256) * 0.4;
-        const o = ((oy + y) * SIZE + ox + x) * 4;
+        const o = (y * SIZE + ox + x) * 4;
         out[o] = h * 255;
         out[o + 1] = Math.max(0, Math.min(255, 128 + hx * 1400));
         out[o + 2] = Math.max(0, Math.min(255, 128 + hy * 1400));
@@ -111,6 +109,8 @@ export function buildPuffAtlas(): THREE.DataTexture {
       }
     }
   }
+
+  convection(out, noise);
 
   const tex = new THREE.DataTexture(out, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.minFilter = THREE.LinearMipmapLinearFilter;

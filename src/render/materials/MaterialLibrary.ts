@@ -139,6 +139,20 @@ export class WorldMaterials implements MaterialLibrary {
     }
   }
 
+  async prepareWorld(names: Iterable<string>): Promise<void> {
+    const sets = new Set<SetName>();
+    for (const name of names) {
+      // Special map materials (signs, foliage, etc.) have their own builders.
+      const set = MATERIALS[name as WorldMaterialName]?.set;
+      if (set && !this.sets.has(set)) sets.add(set);
+    }
+    const batch = Array.from(sets, name => {
+      const s = SETS[name];
+      return { name, size: Math.round(s.size * this.sizeScale), strength: s.bump * this.sizeScale, mode: s.extraMode ?? 0 };
+    });
+    await this.baker.bakeBatch(batch, (name, result) => this.sets.set(name, result));
+  }
+
   private set(name: SetName): BakedSet {
     let set = this.sets.get(name);
     if (!set) {

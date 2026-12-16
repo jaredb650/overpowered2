@@ -13,12 +13,13 @@ describe('bullet camera blocking', () => {
     from.setScalar(9);
     point.setScalar(9);
     expect(cam.sample(cam.contact).bullet.distanceTo(end)).toBeCloseTo(0);
-    expect(cam.sample(cam.duration + 1).bullet.distanceTo(end)).toBeCloseTo(0);
+    expect(cam.sample(cam.contact + 0.04).bullet.clone().sub(end).dot(cam.direction)).toBeGreaterThan(0);
+    expect(cam.sample(cam.duration + 1).point.distanceTo(end)).toBeCloseTo(0);
   });
 
   it('switches shoulders when the wide shot is obstructed and declines if neither fits', () => {
     const left = BulletCam.plan(start, end, (a, b) => Math.max(a.x, b.x) < 1)!;
-    expect(left.sample(left.contact).eye.x).toBeLessThan(-1);
+    expect(left.sample(left.contact).eye.x).toBeLessThan(-0.8);
     expect(BulletCam.plan(start, end, (a, b) => Math.abs(a.x) + Math.abs(b.x) < 1)).toBeNull();
   });
 
@@ -39,6 +40,17 @@ describe('bullet camera blocking', () => {
       expect(p.clone().sub(start).cross(cam.direction).length()).toBeLessThan(1e-6);
       remaining = p.distanceTo(end);
     }
+  });
+
+  it.each([0.22, 1.9])('keeps the tip continuous through the live angle change at radius %f', radius => {
+    const cam = BulletCam.replay(start, end, end.clone().sub(start).normalize(), radius, open)!;
+    const before = cam.sample(cam.cut - 1e-6).bullet.clone();
+    expect(cam.sample(cam.cut).bullet.distanceTo(before)).toBeLessThan(0.0001);
+    expect(cam.contact - cam.cut).toBeCloseTo(0.5);
+    expect(cam.duration - cam.contact).toBeGreaterThan(1.8);
+    expect(cam.sample(cam.contact).bullet.distanceTo(end)).toBeCloseTo(0);
+    const close = cam.sample(cam.contact - 0.03).eye.clone();
+    expect(cam.sample(cam.contact).eye.distanceTo(close)).toBeLessThan(0.03);
   });
 
   it.each([5, 16, 60])('frames the round and the contact at %i m on a 4:3 display', distance => {

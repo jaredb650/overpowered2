@@ -29,7 +29,7 @@ import { GunnerSeat, type SeatPlan, type SeatRig } from '../seat';
 import { VehicleVision } from '../vision';
 import { VehicleAudioController, type VehicleAudioTelemetry } from './audio';
 import { driveDefinition } from './data';
-import { HYBRID_HMG_AGL, VULCAN_AA } from './guns';
+import { AEGIS_MAIN, AEGIS_CUPOLA, HYBRID_HMG_AGL, ROOF_HMG, VULCAN_AA } from './guns';
 import { buildVehicleModel, syncTracks, type VehicleModelRig } from './models';
 import { mountOfVehicle, type OrdnanceEventKind } from '../../enemies/aiWorld';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
@@ -103,6 +103,9 @@ function classifyVehicleDamage(damage: PlayerDamage): VehicleDamageKind {
 
 const MOUNT_SPECS: Readonly<Record<VehicleMountGun, GunSpec>> = {
   hybrid: HYBRID_HMG_AGL,
+  hmg: ROOF_HMG,
+  mainGun: AEGIS_MAIN,
+  cupola: AEGIS_CUPOLA,
   m134: M134,
   vulcan: VULCAN_AA,
 };
@@ -206,6 +209,7 @@ export class DriveableVehicle {
   private wasBoosting = false;
   private wasAbandonedFall = false;
   private prevTurretYaw = 0;
+  private prevTurretPitch = 0;
   private readonly engineAudio: VehicleAudioController;
   /** Occupant IDs per seat (`'local'` for local player, peer/AI IDs for co-op passengers & gunners). */
   private readonly seatOccupants: (string | null)[];
@@ -676,6 +680,7 @@ export class DriveableVehicle {
     if (usesMount && spec.mountGun) {
       this.activeMountGun = this.getOrBuildMountGun(spec.mountGun);
       this.activeMountGun.snap(wrapAngle(this.aimYaw - Math.PI), this.aimPitch);
+      this.pointMount(spec, 0);
       if (spec.holdRToggleSecondary) {
         this.activeMountGun.setActive(1, this.secondarySelected ? 1 : 0);
       }
@@ -932,6 +937,8 @@ export class DriveableVehicle {
     // Keep aircraft engine roaring while an abandoned chopper/jet spirals down; otherwise smoothly spin down!
     if (wasRemote || (!airborneExit && this.occupiedSeatCount === 0)) {
       this.engineAudio.shutdown();
+    } else {
+      this.engineAudio.releaseRide();
     }
     crewExitCb?.();
   }
@@ -1202,7 +1209,8 @@ export class DriveableVehicle {
     this.tires.update(this.ctx, this.phys);
     this.poseContractor(dt);
 
-    const turretTurning = Math.abs(wrapAngle(this.turretYaw - this.prevTurretYaw)) > 0.006;
+    const turretTurning = Math.hypot(wrapAngle(this.turretYaw - this.prevTurretYaw), this.turretPitch - this.prevTurretPitch) > dt * 0.26;
+    this.prevTurretPitch = this.turretPitch;
     this.prevTurretYaw = this.turretYaw;
 
     if (occupied && this.seat) {
@@ -1375,16 +1383,14 @@ export class DriveableVehicle {
         _eye.y = Math.max(_eye.y, camGround + 0.75);
       }
     } else if (this.activeMountGun) {
-      // Calibrated Desert-Raid-style 1P 3D gun mount! Camera sits cleanly behind the ring/holo sight!
-      _pivot.set(spec.muzzleOffset[0], spec.muzzleOffset[1], spec.muzzleOffset[2])
-        .applyQuaternion(_quat)
-        .add(this.phys.position);
+      const main = spec.mountGun === 'mainGun';
+      const commander = spec.mountGun === 'cupola';
       const camYaw = wrapAngle(this.aimYaw - Math.PI);
-      this.activeMountGun.point(_pivot, camYaw, this.aimPitch, dt);
-
       _right.set(Math.cos(camYaw), 0, -Math.sin(camYaw));
       _camUp.crossVectors(_right, _aim).normalize();
-      _eye.copy(_pivot).addScaledVector(_camUp, 0.29).addScaledVector(_aim, -0.78);
+      _eye.copy(this.activeMountGun.root.position).addScaledVector(_camUp, main ? 0.66 : commander ? 0.397 : 0.29)
+        .addScaledVector(_aim, main ? -1.04 : commander ? -0.82 : -0.78);
+      if (main) _eye.addScaledVector(_right, 0.34);
     } else {
       // Clean 1P cockpit / killstreak cam / thermal / MBT / mortar / fighter sight (zero clipping!).
       _eye.set(spec.fpEye[0], spec.fpEye[1], spec.fpEye[2])
@@ -1916,6 +1922,23 @@ export class DriveableVehicle {
     };
   }
 
+  /** Place the visible mount before the first shot, including a shot on the
+   * same frame as a camera or seat change. The camera reads this same pivot. */
+  private pointMount(spec: VehicleSeatSpec, dt: number): void {
+    const gun = this.activeMountGun;
+    if (!gun) return;
+    _quat.setFromEuler(_euler.set(this.phys.pitch, this.phys.yaw, this.phys.roll));
+    if (spec.mountGun === 'mainGun' || spec.mountGun === 'cupola') {
+      const main = spec.mountGun === 'mainGun';
+      _pivot.set(0, main ? 2.36 : 3.38, -0.15).applyQuaternion(_quat).add(this.phys.position);
+      _right.set(main ? 0 : -0.55, 0, main ? 1.65 : -0.52).applyAxisAngle(_up, this.aimYaw);
+      _pivot.add(_right);
+    } else {
+      _pivot.fromArray(spec.muzzleOffset).applyQuaternion(_quat).add(this.phys.position);
+    }
+    gun.point(_pivot, wrapAngle(this.aimYaw - Math.PI), this.aimPitch, dt);
+  }
+
   private stepWeapons(dt: number, occupied: boolean): void {
     for (let i = 0; i < this.def.seats.length; i++) {
       const spec = this.def.seats[i]!;
@@ -1927,6 +1950,7 @@ export class DriveableVehicle {
     if (!occupied || this.handWeaponsActive) return;
 
     const spec = this.activeSeatSpec;
+    this.pointMount(spec, dt);
     const prim = this.primaryState[this._seatIndex]!;
     const sec = this.secondaryState[this._seatIndex];
 
@@ -2057,7 +2081,7 @@ export class DriveableVehicle {
   }
 
   private resolveMuzzlePosition(spec: VehicleWeaponSpec, isSecondary: boolean): void {
-    if (this.activeMountGun) {
+    if (this.activeMountGun && !(isSecondary && this.def.id === 'aegis')) {
       this.activeMountGun.muzzle(_muzzle);
       return;
     }
@@ -2069,7 +2093,7 @@ export class DriveableVehicle {
       return;
     }
     if (this.activeSeatSpec.usesTurret) {
-      this.model.muzzles.main.getWorldPosition(_muzzle);
+      (isSecondary && this.def.id === 'aegis' ? this.model.muzzles.coax : this.model.muzzles.main).getWorldPosition(_muzzle);
       return;
     }
     if (this.activeSeatSpec.usesSubTurret) {
@@ -2171,7 +2195,14 @@ export class DriveableVehicle {
 
     // Animate close-up 1P mounted 3D gun barrel spin & recoil!
     if (this.activeMountGun) {
-      this.activeMountGun.recoil(clamp(spec.recoilKick * 2.4, 0.015, 0.09));
+      if (this.activeSeatSpec.mountGun === 'mainGun') {
+        if (!isSecondary) this.activeMountGun.recoil(0.38);
+      } else if (this.activeSeatSpec.mountGun === 'cupola') {
+        if (!isSecondary) {
+          this.activeMountGun.turn(0.69);
+          this.activeMountGun.recoil(0.043);
+        }
+      } else this.activeMountGun.recoil(clamp(spec.recoilKick * 2.4, 0.015, 0.09));
       if (this.activeSeatSpec.mountGun === 'm134' || this.activeSeatSpec.mountGun === 'vulcan') {
         this.activeMountGun.turn(0.75);
       }
@@ -2356,7 +2387,8 @@ export class DriveableVehicle {
     if (m.kind !== 'bomb') {
       this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, spec.muzzleFlash);
     }
-    this.ctx.audio?.play(m.audio, {
+    if (this.occupied && m.audio === 'warthog_attack') this.engineAudio.warthogPulse();
+    else this.ctx.audio?.play(m.audio, {
       ...(this.occupied ? {} : { position: _muzzle }),
       volume:
         m.kind === 'cannon' || m.kind === 'bomb' || m.kind === 'atgm' || m.audio === 'aircraft_missile_fire'
@@ -2381,7 +2413,7 @@ export class DriveableVehicle {
 
     // 1. Check for high-value 40mm Smart-AGL targets (enemy vehicles, bosses, or tight clusters >= 2) at 14..68 m!
     let aglTargetPos: THREE.Vector3 | null = null;
-    if (this.autoAglCooldown <= 0) {
+    if (this.def.seats[1]?.mountGun === 'hybrid' && this.autoAglCooldown <= 0) {
       let bestScore = 0;
       // Prefer enemy vehicles in mid-range first.
       this.ctx.enemies?.vehicles?.paintable?.(_paintTargets);
@@ -3169,6 +3201,8 @@ export class DriveableVehicle {
       if (!this.exitLocked) parts.push('E EXIT');
       return parts.join(' // ');
     }
+    if (spec.mountGun === 'hmg') return 'LMB FIRE // RMB ZOOM // R RELOAD // F SEAT // C VIEW // E EXIT';
+    if (spec.mountGun === 'cupola') return 'LMB ROTARY // RMB TOW // R RELOAD // F SEAT // E EXIT';
     if (spec.holdRToggleSecondary && spec.secondary) {
       const parts: string[] = ['LMB FIRE'];
       if (spec.aimZooms) parts.push('RMB ZOOM');
@@ -3297,7 +3331,7 @@ export class DriveableVehicle {
     if (this.seat) this.exit(true);
     this.stopEngine();
     for (const gun of this.mountGuns.values()) {
-      this.ctx.render?.scene?.remove(gun.root);
+      gun.dispose();
     }
     this.mountGuns.clear();
     if (!keepShell) releasePanels(this.model.root);

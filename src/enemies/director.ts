@@ -18,8 +18,9 @@ const _rayHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(
 
 /** Raycasts per frame shared by all enemies. Each one costs a WASM crossing and allocations in the wrapper. */
 const LOS_PER_FRAME = 8;
-/** Enemies refresh sight at most this often, and a stale answer is fine for a few frames. */
+/** Ordinary sight interval. Nearby and engaged enemies get another look sooner within the same ray budget. */
 const LOS_INTERVAL = 0.25;
+const CLOSE_SIGHT_INTERVAL = 0.13;
 /** Spacing between voices, so a crowd sounds like a crowd and not a choir. */
 const BARK_GAP = 0.45;
 
@@ -72,10 +73,17 @@ export class Director {
     this.volleyGap = volleyGap;
   }
 
+  /** Check before ranking attacks. A busy slot needn't rule out an attack of another kind. */
+  available(e: Enemy, token: AttackToken): boolean {
+    if (token === 'ranged') return e.holdsRanged || (this.rangedHeld < this.rangedLimit && this.w.now >= this.nextVolleyAt);
+    if (token === 'melee') return e.holdsMelee || this.meleeFree;
+    return true;
+  }
+
   acquire(e: Enemy, token: AttackToken): boolean {
+    if (!this.available(e, token)) return false;
     if (token === 'ranged') {
       if (e.holdsRanged) return true;
-      if (this.rangedHeld >= this.rangedLimit || this.w.now < this.nextVolleyAt) return false;
       this.rangedHeld++;
       this.nextVolleyAt = this.w.now + this.volleyGap;
       e.holdsRanged = true;
@@ -83,8 +91,6 @@ export class Director {
     }
     if (token === 'melee') {
       if (e.holdsMelee) return true;
-      // The slot frees the moment a swing ends, so a crowd would otherwise chain hits with no gap between them.
-      if (this.meleeHeld >= this.meleeLimit || this.w.now < this.nextSwingAt) return false;
       this.meleeHeld++;
       this.nextSwingAt = this.w.now + this.swingGap;
       e.holdsMelee = true;
@@ -110,7 +116,7 @@ export class Director {
 
   /** True when another enemy could step in. Melee waiters circle instead of stacking on the player. */
   get meleeFree(): boolean {
-    return this.meleeHeld < this.meleeLimit;
+    return this.meleeHeld < this.meleeLimit && this.w.now >= this.nextSwingAt;
   }
 
   makeSquad(size: number, bearing: number): Squad {
@@ -129,7 +135,7 @@ export class Director {
     this.losLeft = LOS_PER_FRAME;
   }
 
-  /** Spends the frame's sight budget round-robin, nearest stale enemies first in practice because of think rates. */
+  /** Round robin even under load. Looking away from a nearby enemy shouldn't turn off its eyes. */
   updateSight(alive: readonly Enemy[]): void {
     const n = alive.length;
     if (n === 0) return;
@@ -139,7 +145,9 @@ export class Director {
       const e = alive[this.losCursor]!;
       // On the host, Targeting.select owns this result. A ray to the host would replace a guest's sight.
       if (e.quarry && this.w.ctx.coop?.world) continue;
-      if (now - e.losAt < LOS_INTERVAL * (e.lod + 1)) continue;
+      const interval = e.dist <= 12 || e.attack || e.pressure > 0.25 ? CLOSE_SIGHT_INTERVAL
+        : e.dist <= 32 ? LOS_INTERVAL : LOS_INTERVAL * (e.lod + 1);
+      if (now - e.losAt < interval) continue;
       this.losLeft--;
       e.losAt = now;
       e.hasLos = this.hasSight(e);

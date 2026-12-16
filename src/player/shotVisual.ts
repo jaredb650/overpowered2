@@ -21,6 +21,20 @@ export const radius: Record<Shape, number> = {
   round: 0.22, pellet: 0.29, slug: 0.21, flechette: 0.32, sabot: 0.53, shell: 0.52, stake: 1.6, spear: 1.9,
 };
 
+// Distance from the model origin to the point that touches the surface first.
+const nose: Record<Shape, number> = {
+  round: 0.037, pellet: 0.011, slug: 0.024, flechette: 0.068, sabot: 0.1258, shell: 0.125, stake: 0.49, spear: 0.6,
+};
+
+export interface FollowUp {
+  kind: Shape;
+  dir: THREE.Vector3;
+  origin: THREE.Vector3;
+  stop: number;
+  plane: number;
+  launch: number;
+}
+
 const forward = new THREE.Vector3(0, 0, 1);
 
 function model(kind: Shape): THREE.Group {
@@ -69,6 +83,8 @@ function model(kind: Shape): THREE.Group {
 export class ShotVisual {
   private readonly pool = new Map<Shape, THREE.Group>();
   private readonly fans = new Map<Shape, { capacity: number; group: THREE.Group }>();
+  private readonly volleys = new Map<Shape, THREE.Group>();
+  private readonly salvo = new THREE.Group();
   private readonly pose = new THREE.Object3D();
   private readonly matrix = new THREE.Matrix4();
 
@@ -90,7 +106,7 @@ export class ShotVisual {
     let group = this.pool.get(kind);
     if (!spread.length) {
       if (!group) this.pool.set(kind, group = model(kind));
-      group.position.copy(cam.bullet);
+      group.position.copy(cam.bullet).addScaledVector(cam.tangent, -nose[kind]);
       group.quaternion.setFromUnitVectors(forward, cam.tangent);
       return group;
     }
@@ -107,7 +123,7 @@ export class ShotVisual {
       this.fans.set(kind, fan = { capacity, group: this.batch(kind, capacity) });
     }
     group = fan.group;
-    group.position.copy(cam.bullet);
+    group.position.copy(cam.bullet).addScaledVector(cam.tangent, -nose[kind]);
     const pieces = group.children as THREE.InstancedMesh[];
     for (let i = 0; i < count; i++) {
       const dir = i ? spread[i - 1] : cam.tangent;
@@ -115,7 +131,7 @@ export class ShotVisual {
       // Keep the actual angular pattern. Stagger neighbors along their paths
       // to separate overlapping silhouettes without consuming gameplay RNG.
       this.pose.position.subVectors(dir, cam.direction).multiplyScalar(0.85 + fraction * 1.95);
-      if (i) this.pose.position.addScaledVector(dir, -((i * 0.618) % 1) * (0.045 + fraction * 0.14));
+      if (i) this.pose.position.addScaledVector(dir, -((i * 0.618) % 1) * (0.045 + fraction * 0.14) * (1 - fraction ** 6));
       this.pose.updateMatrix();
       for (const mesh of pieces) mesh.setMatrixAt(i, this.matrix.multiplyMatrices(this.pose.matrix, mesh.userData.local));
     }
@@ -124,5 +140,43 @@ export class ShotVisual {
       mesh.instanceMatrix.needsUpdate = true;
     }
     return group;
+  }
+
+  /** Each entry comes from a fired ray, including every pellet. Travel quickly
+   * to the edge of the close-up, then cross the last meter in slow motion.
+   * A miss continues past the subject instead of snapping onto the body. */
+  follow(rounds: FollowUp[], seconds: number): THREE.Group {
+    this.salvo.clear();
+    let kept = 0;
+    for (const shot of rounds) {
+      const age = seconds - shot.launch;
+      const start = Math.max(0, shot.plane - 1.32);
+      const travel = age < 0.08 ? start * age / 0.08 : start + (age - 0.08) * 2.55;
+      if (travel > Math.min(shot.stop + nose[shot.kind] * 2, shot.plane + 2.5)) continue;
+      rounds[kept++] = shot;
+      let group = this.volleys.get(shot.kind);
+      if (!group) {
+        this.volleys.set(shot.kind, group = this.batch(shot.kind, 256));
+      }
+      const pieces = group.children as THREE.InstancedMesh[];
+      if (!group.parent) {
+        for (const mesh of pieces) mesh.count = 0;
+        this.salvo.add(group);
+      }
+      const index = pieces[0].count;
+      if (index >= pieces[0].instanceMatrix.count) continue;
+      this.pose.position.copy(shot.origin).addScaledVector(shot.dir, travel - nose[shot.kind]);
+      this.pose.quaternion.setFromUnitVectors(forward, shot.dir);
+      this.pose.updateMatrix();
+      for (const mesh of pieces) {
+        mesh.setMatrixAt(index, this.matrix.multiplyMatrices(this.pose.matrix, mesh.userData.local));
+        mesh.count++;
+      }
+    }
+    rounds.length = kept;
+    for (const group of this.salvo.children) {
+      for (const mesh of group.children as THREE.InstancedMesh[]) mesh.instanceMatrix.needsUpdate = true;
+    }
+    return this.salvo;
   }
 }

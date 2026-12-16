@@ -20,6 +20,7 @@ import {
   type CapturedHitZoneId,
   type RemoteFrameState,
 } from '../../enemies/outpost/overtime/bosses/capturedFrame';
+import { poseProvost } from '../../enemies/outpost/overtime/combatPose';
 import {
   createProvostDroneAirframe,
   dressMpDetailChar,
@@ -102,6 +103,7 @@ export class OvertimeBosses implements WorldModule {
   private readonly dressedRooks = new Set<number>();
   private readonly dressedDetails = new Set<number>();
   private provostDressedUid = 0;
+  private poseLeft = 0;
   private provostRig: ProvostVisualRig | null = null;
   private cuffSyncAt = 0;
   private cuffLeftAtSync = 0;
@@ -400,6 +402,7 @@ export class OvertimeBosses implements WorldModule {
     this.stats.provostRecv++;
     const prev = this.provostState;
     this.provostState = snap;
+    this.poseLeft = snap?.actionLeft ?? 0;
     const now = performance.now();
     this.cuffSyncAt = now;
     this.cuffLeftAtSync = snap?.cuff ? Math.max(0, snap.cuff.left) : 0;
@@ -521,6 +524,8 @@ export class OvertimeBosses implements WorldModule {
       rep.bossSegments = segs;
       if (this.provostRig?.coatOff !== s.coatOff) this.provostRig = syncProvostBody(rep, this.w.ctx, s.coatOff);
       setProvostLauncherBroken(rep.char, s.launcherBroken);
+      poseProvost(rep.char, s.action, this.poseLeft, s.coatOff);
+      this.poseLeft = Math.max(0, this.poseLeft - dt);
       if (this.provostRig) {
         const level = s.action === 'batonTell' ? 1.0 : s.action === 'batonSwing' ? 0.92 : s.coatOff ? 0.45 : 0.22;
         setProvostCrackle(this.provostRig, level, this.w.ctx.time.elapsed);

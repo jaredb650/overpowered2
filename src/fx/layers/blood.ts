@@ -600,7 +600,7 @@ if (vStrand.z < -2.5) {
     }
   }
 }
-bAlpha *= vLook.y;
+bAlpha *= vLook.y * opacity;
 if (bAlpha < 0.008) discard;
 float bTone = vLook.x;
 if (vStrand.z >= 0.0) {

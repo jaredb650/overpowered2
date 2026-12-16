@@ -35,6 +35,8 @@ import { DRONE } from '../../airlift';
 import type { Outpost } from '../../index';
 import type { Door } from '../../squad';
 import type { Soldier } from '../../soldier';
+import { panel, shell } from '../plating';
+import { poseProvost } from '../combatPose';
 import type { OvertimeHooks } from '../loop';
 import {
   BOSSES,
@@ -660,6 +662,44 @@ function restoreHiddenProps(char: CharacterInstance): void {
   }
 }
 
+// The Marshal keeps the black peak and silver rank even when he sheds the coat.
+function marshalInsignia(char: CharacterInstance, m: ModelMaterials, tunic: boolean): void {
+  const navy = 0x192433, silver = 0xc8d8df, brass = 0xdbaa5d;
+  const cap = new ModelBuilder();
+  shell(cap, [[.092,.148,.154,.01],[.116,.153,.161,.008],[.139,.145,.155,.008]], navy);
+  shell(cap, [[.126,.151,.162,.008],[.134,.151,.162,.008]], silver);
+  shell(cap, [[-.009,.122,.094,.002],[.005,.149,.104,0],[.013,.14,.092,0]], navy,
+    {at:[0,.101,.125],rot:[.18,0,0]});
+  panel(cap, [[-.036,.022],[0,.04],[.036,.022],[.03,-.011],[0,-.035],[-.03,-.011]],.009,.003,navy,{at:[0,.155,.16]});
+  for (const y of [.148,.167]) {
+    panel(cap, [[-.023,.006],[0,.017],[.023,.006],[.023,-.003],[0,.006],[-.023,-.003]],.005,.001,brass,{at:[0,y,.174]});
+  }
+  char.attachProp(B.head,m.group(cap,m.nearby),true);
+  const breast = new ModelBuilder();
+  for (const sign of [-1,1]) {
+    const at: [number,number,number] = [sign*.147,.193,.129];
+    panel(breast,[[-.021,.047],[.021,.047],[.019,-.028],[0,-.046],[-.019,-.028]],.012,.003,navy,
+      {at,rot:[-.2,sign*.48,-sign*.25]});
+    for (let n=0;n<2;n++) breast.cyl(.009,.009,.008,5,brass,
+      {at:[sign*(.156+n*.005),.18+n*.024,.148],rot:[1.4,sign*.48,0]});
+    const pad = new ModelBuilder();
+    shell(pad,[[-.07,.108,.11,0],[-.044,.123,.13,0],[.047,.125,.128,0],[.097,.079,.085,0]],navy);
+    shell(pad,[[-.051,.125,.132,0],[-.04,.128,.133,0]],silver);
+    for (const y of [.012,.033,.054]) shell(pad,[[y,.128,.13,0],[y+.009,.128,.13,0]],brass);
+    const board=m.group(pad,m.nearby);
+    board.rotation.z=sign*.24;
+    char.attachProp(sign>0?B.upperArmL:B.upperArmR,board,true);
+  }
+  if (!tunic) {
+    // Fluted warrant badge on the left lapel.
+    panel(breast,[[-.032,.036],[.032,.036],[.027,-.012],[0,-.04],[-.027,-.012]],.01,.002,brass,
+      {at:[.112,.086,.151],rot:[0,.32,0]});
+    breast.cyl(.021,.021,.013,8,navy,{at:[.119,.094,.166],rot:[Math.PI/2,.32,0]});
+    breast.cyl(.011,.011,.015,5,silver,{at:[.122,.094,.171],rot:[Math.PI/2,.32,0]});
+  }
+  char.attachProp(B.chest,m.group(breast,m.nearby),true);
+}
+
 /** Dresses a humanoid character as The Provost Marshal (`1.95 m` tall). Pool-safe: restores scale & props on `releaseHook`. */
 export function dressProvostChar(char: CharacterInstance, ctx?: Ctx | null): ProvostVisualRig {
   const existing = provostRigs.get(char);
@@ -669,9 +709,10 @@ export function dressProvostChar(char: CharacterInstance, ctx?: Ctx | null): Pro
 
   // Baked SDF Provost Marshal (`ot_provost_coat` / `ot_provost_tunic`): full sculpted greatcoat or dark duty tunic,
   // white Sam Browne, white MP helmet & tall jackboots are already baked in at 1.96 m (`scale: 1.10`).
-  // Attach only the live crackling shock baton (`handR`) and sleek breakable forearm line-launcher (`foreArmL`).
+  // Rank, baton and breakable line launcher are separate rigid pieces.
   if (char.archetype === 'ot_provost_coat' || char.archetype === 'ot_provost_tunic') {
     const isCoatOff = char.archetype === 'ot_provost_tunic';
+    marshalInsignia(char, m, isCoatOff);
     char.root.scale.setScalar(1);
     const { group: batonGroup, arc: batonArc, arcMats: batonArcMats } = buildShockBaton(m);
     const { group: launcherGroup, remnant: launcherRemnant, muzzle: launcherMuzzle } = buildBakedLineLauncher(m);
@@ -1103,6 +1144,8 @@ export class ProvostBrain {
   confiscateCd = 2.8;
   lineSwingCd = 4.0;
   /** Baton combo step (0, 1, 2) and hits landed in current combo (for SENTENCE full-combo 100 armour strip). */
+  // The shoulder line commits at the tell. A player who gets behind it can punish all three swings.
+  batonYaw: number | null = null;
   batonSwingIndex = 0;
   batonComboHits = 0;
   batonNextSwingAt = 0;
@@ -1148,6 +1191,8 @@ export class ProvostBrain {
 
   /** Telemetry & event sink for tests and live hooks. */
   readonly events: ProvostActionEvent[] = [];
+  // Damage and cuff breaks can enqueue events between simulation steps.
+  private delivered = 0;
   now = 0;
 
   constructor(ordinal = 1) {
@@ -1255,7 +1300,9 @@ export class ProvostBrain {
     if (this.health <= 0 || rawAmount <= 0) {
       return { dealt: 0, segmentBroke: false, launcherBroke: false, killed: false };
     }
-    let capped = Math.min(rawAmount, PROVOST_MAX_HIT);
+    const exposed = this.action === 'respool' || (this.action === 'batonSwing'
+      && this.batonSwingIndex === PROVOST.baton.swings && this.batonComboHits === 0);
+    let capped = Math.min(rawAmount * (exposed ? 1.5 : 1), PROVOST_MAX_HIT);
     let launcherBroke = false;
 
     // SENTENCE: left forearm/arm hits break the line launcher permanently
@@ -1430,7 +1477,8 @@ export class ProvostBrain {
   }
 
   /** Starts Baton combo (tell >= 0.5 s). */
-  startBaton(): void {
+  startBaton(yaw: number | null = null): void {
+    this.batonYaw = yaw;
     const tell = Math.max(PROVOST.minTell, PROVOST.baton.crackle);
     this.action = 'batonTell';
     this.actionClock = tell;
@@ -1507,7 +1555,7 @@ export class ProvostBrain {
 
     // 2. Confiscation within 3.0 m if player holds a firearm and fairness lock allows
     if (
-      flatDist <= PROVOST.confiscation.range
+      hasLos && flatDist <= PROVOST.confiscation.range
       && Math.abs(dy) <= 2.0
       && playerHoldingGun
       && this.confiscateCd <= 0
@@ -1519,9 +1567,9 @@ export class ProvostBrain {
     }
 
     // 3. Baton 3-swing combo within 2.6 m
-    if (flatDist <= PROVOST.baton.reach + 0.15 && Math.abs(dy) <= 2.0 && this.batonCd <= 0) {
+    if (hasLos && flatDist <= PROVOST.baton.reach + 0.15 && Math.abs(dy) <= 2.0 && this.batonCd <= 0) {
       this.batonCd = this.coatOff ? 1.55 : 2.1;
-      this.startBaton();
+      this.startBaton(Math.atan2(playerPos.x - bossPos.x, playerPos.z - bossPos.z));
       return this.action;
     }
 
@@ -1568,7 +1616,6 @@ export class ProvostBrain {
       onActionEvent?: (ev: ProvostActionEvent) => void;
     },
   ): void {
-    const prevCount = this.events.length;
     this.now += dt;
     this.batonCd = Math.max(0, this.batonCd - dt);
     this.cuffShotCd = Math.max(0, this.cuffShotCd - dt);
@@ -1622,10 +1669,9 @@ export class ProvostBrain {
       this.stepDrones(dt, io);
     }
 
-    if (io.onActionEvent) {
-      for (let i = prevCount; i < this.events.length; i++) {
-        io.onActionEvent(this.events[i]!);
-      }
+    while (this.delivered < this.events.length) {
+      const event = this.events[this.delivered++]!;
+      io.onActionEvent?.(event);
     }
   }
 
@@ -1735,7 +1781,7 @@ export class ProvostBrain {
         this.actionClock -= dt;
         if (this.actionClock <= 0) {
           const dist = Math.hypot(io.playerPos.x - io.bossPos.x, io.playerPos.z - io.bossPos.z);
-          if (dist <= PROVOST.confiscation.range + 0.35 && io.playerHoldingGun && this.canTake() && this.recordTake('confiscation')) {
+          if (io.hasLos && dist <= PROVOST.confiscation.range + 0.35 && io.playerHoldingGun && this.canTake() && this.recordTake('confiscation')) {
             const away = new THREE.Vector3(io.playerPos.x - io.bossPos.x, 0, io.playerPos.z - io.bossPos.z);
             if (away.lengthSq() < 1e-4) away.set(1, 0, 0);
             else away.normalize();
@@ -1786,7 +1832,10 @@ export class ProvostBrain {
     const dy = Math.abs(io.playerPos.y - io.bossPos.y);
     let armourStrip = 0;
 
-    if (flatDist <= PROVOST.baton.reach && dy <= 2.1) {
+    const forward = this.batonYaw === null ? flatDist
+      : (io.playerPos.x - io.bossPos.x) * Math.sin(this.batonYaw) + (io.playerPos.z - io.bossPos.z) * Math.cos(this.batonYaw);
+    const hit = io.hasLos && flatDist <= PROVOST.baton.reach && forward >= flatDist * 0.22 && dy <= 2.1;
+    if (hit) {
       this.batonComboHits++;
       if (this.coatOff && idx === PROVOST.baton.swings - 1 && this.batonComboHits >= PROVOST.baton.swings) {
         armourStrip = PROVOST.sentence.armourStrip; // 100
@@ -1797,7 +1846,7 @@ export class ProvostBrain {
         this.applyCuffs();
       }
     }
-    this.events.push({ type: 'batonSwing', at: this.now, damage: dmg, armourStrip });
+    this.events.push({ type: 'batonSwing', at: this.now, damage: hit ? dmg : 0, armourStrip });
   }
 
   private stepSnatch(dt: number, io: Parameters<ProvostBrain['step']>[1]): void {
@@ -2212,6 +2261,7 @@ export interface ProvostNetSnapshot {
   readonly coatOff: boolean;
   readonly launcherBroken: boolean;
   readonly action: ProvostActionState;
+  readonly actionLeft?: number;
   readonly sight?: [number, number, number, number, number, number];
   readonly tether?: [number, number, number, number, number, number];
   readonly cuff?: {
@@ -2362,7 +2412,8 @@ export class ProvostMarshalManager {
     // Whitcombe + Provost charge-sheet exchange using real run numbers
     const kills = Math.max(this.killsRecorded, this.ctx.progression?.kills ?? 0);
     const prisoners = Math.max(this.prisonersRecorded, this.o?.prisoners ?? 0);
-    this.sayComms('WHITCOMBE', this.ordinal > 1 ? PROVOST_LINES.whitcombeReplacement : PROVOST_LINES.whitcombeIntro);
+    this.sayComms('WHITCOMBE', this.ordinal > 1 ? PROVOST_LINES.whitcombeReplacement : PROVOST_LINES.whitcombeIntro,
+      this.ordinal > 1 ? 'ot.provost.replacement' : 'ot.provost.intro');
     this.sayComms('PROVOST MARSHAL', buildChargeSheetLine(kills, prisoners, this.ordinal));
     this.ctx.events.emit('overtime:boss', {
       kind: 'provost',
@@ -2391,7 +2442,7 @@ export class ProvostMarshalManager {
     const def = createProvostEnemyDef(
       brain,
       () => {
-        this.sayComms('PROVOST MARSHAL', PROVOST_LINES.death);
+        this.sayComms('PROVOST MARSHAL', PROVOST_LINES.death, 'ot.provost.death');
         this.ctx.events.emit('overtime:boss', { kind: 'provost', ordinal: this.ordinal, state: 'dead', part: null, segment: brain.segment });
         this.releasePlayerIfCarried();
         this.cleanupDrones();
@@ -2415,6 +2466,7 @@ export class ProvostMarshalManager {
     e.displayName = 'THE PROVOST MARSHAL';
     e.bossSegments = brain.hudSegments();
     e.scriptedNpc = true; // Driven directly by ProvostMarshalManager so zero legacy Juggernaut/Titan/Trooper attacks fire!
+    e.mode = 'hold';
     e.dummy = !aiOn;
 
     syncProvostBody(e, this.ctx, false);
@@ -2524,7 +2576,6 @@ export class ProvostMarshalManager {
     if (broke) {
       this.cuffedPeerId = null;
       this.cuffedSlot = -1;
-      this.sayComms('PROVOST MARSHAL', PROVOST_LINES.cuffBroken);
     }
     this.onCuffChanged?.();
     return broke;
@@ -2710,7 +2761,6 @@ export class ProvostMarshalManager {
           this.cuffedPeerId = null;
           this.cuffedSlot = -1;
           this.ctx.hud.callout?.('CUFFS BROKEN');
-          this.sayComms('PROVOST MARSHAL', PROVOST_LINES.cuffBroken);
           this.onCuffChanged?.();
         } else {
           this.ctx.hud.callout?.(`CUFFED — MELEE (${brain.cuff.pressesLeft} LEFT)`);
@@ -2812,7 +2862,10 @@ export class ProvostMarshalManager {
       this.onCuffChanged?.();
     }
 
-    // 5. Boss ground locomotion when not reeling/swinging/staggered/respooling
+    // Route around cover with the normal nav field. In sight the manager owns the
+    // footwork and publishes velocity for the gait without moving him twice.
+    boss.mode = brain.action === 'idle' && !hasLos ? 'flow' : 'hold';
+    if (boss.mode === 'hold') boss.velocity.set(0, 0, 0);
     if (
       brain.action !== 'stagger'
       && brain.action !== 'respool'
@@ -2822,18 +2875,24 @@ export class ProvostMarshalManager {
       const dx = _playerPos.x - boss.position.x;
       const dz = _playerPos.z - boss.position.z;
       const flat = Math.hypot(dx, dz);
-      boss.yaw = Math.atan2(dx, dz);
-      const canAdvance = brain.action === 'idle' || brain.action === 'batonTell' || brain.action === 'batonSwing';
+      const striking = brain.action === 'batonTell' || brain.action === 'batonSwing';
+      boss.yaw = striking && brain.batonYaw !== null ? brain.batonYaw
+        : brain.action === 'cuffTell' || brain.action === 'cuffFly' ? Math.atan2(brain.cuffDir.x, brain.cuffDir.z)
+        : Math.atan2(dx, dz);
+      const canAdvance = hasLos && (brain.action === 'idle' || brain.action === 'batonTell');
       const desiredStop = PROVOST.baton.reach * 0.78;
       if (canAdvance && flat > desiredStop) {
         const pace = brain.action === 'batonTell' ? 0.55 : 1.0;
         const step = Math.min(flat - desiredStop, brain.speed * pace * dt);
-        const nx = dx / flat;
-        const nz = dz / flat;
+        const cut = brain.segmentIndex > 0 && !striking && hasLos && flat > 5 && flat < 15
+          ? Math.sin(brain.now * 2.4) * 0.58 : 0;
+        const nx = Math.sin(boss.yaw + cut);
+        const nz = Math.cos(boss.yaw + cut);
         _scratchA.set(boss.position.x, boss.position.y + 1.0, boss.position.z);
         _scratchB.set(nx, 0, nz);
         const wall = this.ctx.physics?.raycast(_scratchA, _scratchB, step + 0.6, CG.World);
         if (!wall) {
+          if (dt > 0) boss.velocity.set(nx * step / dt, 0, nz * step / dt);
           boss.position.x += nx * step;
           boss.position.z += nz * step;
           const g = this.ctx.world?.nav?.groundHeight?.(boss.position.x, boss.position.y + 1.2, boss.position.z);
@@ -2851,27 +2910,40 @@ export class ProvostMarshalManager {
   }
 
   private onBrainEvent(ev: ProvostActionEvent, boss: Enemy): void {
+    const cue = (flags: Record<string, boolean>, important = false) =>
+      this.o?.overtimeNet?.bossCue('provost', flags, important);
     switch (ev.type) {
+      case 'cuffBroken':
+        cue({ cuffBroken: true }, true);
+        break;
+      case 'cuffShotMiss':
+        cue({ respool: true }, true);
+        this.ctx.hud.callout?.('LINE MISSED — MARSHAL EXPOSED');
+        break;
+      case 'lineSwingTell':
+        cue({ segSentence: true, moveLineSwing: true });
+        break;
+      case 'droneKilled':
+        cue({ segArrest: true, droneDown: true }, true);
+        break;
       case 'cuffTell':
         this.ctx.audio.play('cuff_click', { position: boss.position });
-        this.sayComms('PROVOST MARSHAL', PROVOST_LINES.cuffShot);
+        cue({ moveCuffShot: true });
         break;
       case 'confiscateTell':
-        this.sayComms('PROVOST MARSHAL', PROVOST_LINES.confiscation);
-        this.ctx.hud.callout?.('PROVOST: "THAT IS EVIDENCE."');
+        cue({ moveConfiscation: true });
+        this.ctx.hud.callout?.('DISARM — GET CLEAR');
         break;
       case 'cuffApplied':
         this.ctx.audio.play('cuff_click', { position: this.ctx.player.position });
         this.ctx.hud.callout?.('CUFFED — PRESS MELEE TWICE TO BREAK FREE');
-        this.sayComms('PROVOST MARSHAL', PROVOST_LINES.cuffLanded);
+        cue({ cuffed: true }, true);
         break;
       case 'snatchStart':
         this.ctx.audio.play('liftdrone_snatch', { position: this.ctx.player.position });
-        this.sayComms('PROVOST MARSHAL', PROVOST_LINES.snatchStart);
+        cue({ moveSnatch: true }, true);
         break;
       case 'segmentBreak':
-        if (ev.segment === 'arrest') this.sayComms('PROVOST MARSHAL', PROVOST_LINES.arrestPhase);
-        if (ev.segment === 'sentence') this.sayComms('PROVOST MARSHAL', PROVOST_LINES.sentencePhase);
         this.ctx.events.emit('overtime:boss', {
           kind: 'provost',
           ordinal: this.ordinal,
@@ -2881,9 +2953,10 @@ export class ProvostMarshalManager {
         });
         break;
       case 'launcherBroken':
-        this.sayComms('PROVOST MARSHAL', PROVOST_LINES.launcherBroken);
+        cue({ segSentence: true, launcherArm: false, launcherBroken: true }, true);
         break;
       case 'batonTell':
+        cue({ moveBaton: true });
         this.ctx.fx.sparks(boss.center, _up, 10, 0xc2f4ff);
         break;
       default:
@@ -2951,16 +3024,16 @@ export class ProvostMarshalManager {
   }
 
   private isPlayerHoldingGun(): boolean {
-    const w = this.ctx.weapons as unknown as { current?: string } | undefined;
-    const cur = w?.current;
-    return Boolean(cur && cur !== 'sword' && cur !== 'knife' && cur !== 'melee');
+    const cur = this.ctx.weapons?.current;
+    return Boolean(cur && WEAPONS[cur]?.mode !== 'melee');
   }
 
-  private sayComms(speaker: string, text: string): void {
+  private sayComms(speaker: string, text: string, clip?: string): void {
     // `Comms.relay`'s own order: the words, no man on the map, then who is heard.
     const comms = (this.o as unknown as { comms?: Pick<Outpost['comms'], 'relay'> } | null)?.comms;
     if (comms?.relay) {
-      comms.relay(text, null, speaker);
+      if (clip) comms.relay(text, null, speaker, clip, true);
+      else comms.relay(text, null, speaker);
     } else {
       this.ctx.hud.feed(`${speaker}: ${text}`, '#dbe6f0');
     }
@@ -3013,6 +3086,7 @@ export class ProvostMarshalManager {
 
   private syncVisuals(dt: number, boss: Enemy, brain: ProvostBrain, targetPlayer: Ctx['player'] = this.ctx.player): void {
     this.ensureFxMeshes();
+    poseProvost(boss.char, brain.action, brain.actionClock, brain.coatOff);
     const rig = provostRigs.get(boss.char);
     if (rig) {
       const targetCrackle =
@@ -3149,6 +3223,7 @@ export class ProvostMarshalManager {
       coatOff: brain.coatOff,
       launcherBroken: brain.launcherBroken,
       action: brain.action,
+      actionLeft: r2(brain.actionClock),
       ...(sight ? { sight } : {}),
       ...(tether ? { tether } : {}),
       ...(cuff ? { cuff } : {}),

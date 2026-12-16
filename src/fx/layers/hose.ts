@@ -65,7 +65,6 @@ float vnoise(vec2 p) {
 }
 
 void main() {
-  float x = abs(vS.x);
   float look = floor(vS.w + 0.5);
   float fuel = mod(look, 3.0);
   float k = clamp(vS.z / 1.15, 0.0, 1.0);
@@ -74,6 +73,8 @@ void main() {
     + vnoise(vec2(vS.y * 1.9 - uTime * 6.0, vS.x * 3.1 + uTime * 2.3)) * 0.3
     + vnoise(vec2(vS.y * 4.3, vS.x * 6.0 - uTime * 9.0)) * 0.15;
 
+  // Keep the liquid continuous at the source. The hot thread wanders and frays downstream.
+  float x = abs(vS.x + (n - 0.5) * (0.12 + 0.54 * k));
   if (fuel > 0.5 && fuel < 1.5) {
     // Gel thickener: heavier, lumpier dark-crimson and burnt-amber viscous rope that stays opaque and cohesive.
     float lump = vnoise(vec2(vS.y * 0.52, 2.3)) * 0.65 + vnoise(vec2(vS.y * 1.4 - uTime * 3.0, 5.1)) * 0.35;
@@ -107,13 +108,13 @@ void main() {
     gl_FragColor = vec4(col * a, a * 0.52);
   } else {
     // Plain napalm: a smooth rope at the nozzle that tears at the edges as it ages and breaks up.
-    float edge = mix(0.9, 0.55, k) + (n - 0.5) * mix(0.35, 1.1, k);
+    float edge = mix(0.9, 0.50, k) + (n - 0.5) * mix(0.48, 1.35, k);
     float a = 1.0 - smoothstep(edge - mix(0.18, 0.3, k), edge, x);
     if (a <= 0.004) discard;
 
-    float core = 1.0 - smoothstep(0.0, mix(0.55, 0.12, k), x + (0.5 - n) * 0.25);
+    float core = 1.0 - smoothstep(0.0, mix(0.55, 0.12, k), x + (0.5 - n) * 0.39);
     vec3 col = mix(uOrange, uAmber, smoothstep(0.35, 0.7, n));
-    col = mix(col, uRed, smoothstep(0.55, 1.0, k) * (1.0 - n));
+    col = mix(col, uRed, smoothstep(0.12, 0.68, k) * (1.0 - n));
     col = mix(col, uYellow, core);
     // The liquid itself, white hot down the middle of the fresh stretch.
     col += vec3(4.0, 3.2, 2.0) * core * core * (1.0 - k) * (1.0 - k);

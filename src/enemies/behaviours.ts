@@ -55,7 +55,7 @@ export function advance(pace = 1, weave = 0.28): Behaviour {
 export function press(radius: number, pace = 0.6): Behaviour {
   return {
     name: 'press',
-    score: (e, w) => (e.dist < radius + 2.5 && e.attackPhase === 'idle' && !e.holdsMelee && !w.director.meleeFree ? 1 : 0),
+    score: (e, w) => (e.hasLos && e.dist < radius + 2.5 && e.attackPhase === 'idle' && !e.holdsMelee && !w.director.meleeFree ? 1 : 0),
     enter(e) {
       e.face = 'player';
       e.pace = pace;
@@ -70,7 +70,7 @@ export function press(radius: number, pace = 0.6): Behaviour {
 export function surround(radius: number, pace = 0.75): Behaviour {
   return {
     name: 'surround',
-    score: (e, w) => (e.dist < radius + 3 && e.attackPhase === 'idle' && !e.holdsMelee && !w.director.meleeFree ? 1 : 0),
+    score: (e, w) => (e.hasLos && e.dist < radius + 3 && e.attackPhase === 'idle' && !e.holdsMelee && !w.director.meleeFree ? 1 : 0),
     enter(e) {
       e.mode = 'orbit';
       e.orbitRadius = radius;
@@ -123,7 +123,7 @@ export function engage(band: Band, pace = 0.7): Behaviour {
 export function backOff(band: Band, pace = 0.8): Behaviour {
   return {
     name: 'backOff',
-    score: (e) => (e.dist < band.backOff ? 1.4 : 0),
+    score: (e) => (e.hasLos && e.dist < band.backOff ? 1.4 : 0),
     // Long enough to read as giving ground, so it never stutters between this and holding the line.
     commit: 1.2,
     enter(e) {
@@ -144,8 +144,15 @@ export function flank(radius: number, pace = 1): Behaviour {
     name: 'flank',
     commit: 3.5,
     score(e, w) {
-      if (e.squad === null || e.squad.size < 2 || !e.inView || e.dist > radius * 2.4) return 0;
-      return w.now < e.lastDodgeAt + 6 ? 0 : 1.15;
+      if (!e.squad || e.squad.size < 2 || !e.inView || !e.hasLos || e.dist > radius * 2.4 || w.now < e.lastDodgeAt + 6) return 0;
+      // Spawn size doesn't tell us who is still in the fight. Leave someone on the original line.
+      let covered = false;
+      for (const ally of w.enemies.alive) {
+        if (ally === e || ally.squad !== e.squad || !ally.alive || ally.downed || ally.frozen > 0 || ally.entrance !== 'none') continue;
+        if (ally.behaviour?.name === 'flank') return 0;
+        if (ally.hasLos && ally.dist <= radius * 2.4 && ally.quarry === e.quarry) covered = true;
+      }
+      return covered ? 1.15 : 0;
     },
     enter(e, w) {
       e.lastDodgeAt = w.now;
@@ -155,7 +162,13 @@ export function flank(radius: number, pace = 1): Behaviour {
       e.slotAngle = back + e.side * rand(0.7, 1.3);
     },
     think(e, w) {
-      if (slotPoint(e, w, radius, _p)) {
+      // Step around the ring instead of cutting across its middle. Keep the last waypoint on lost sight.
+      if (!e.hasLos) return;
+      const bearing = bearingFromPlayer(e, w);
+      const angle = bearing + clamp(wrapAngle(e.slotAngle - bearing), -0.8, 0.8);
+      const p = w.player.position;
+      _p.set(p.x + Math.sin(angle) * radius, p.y, p.z + Math.cos(angle) * radius);
+      if (w.ctx.world.nav.nearest(_p, 7, _p)) {
         e.moveTarget.copy(_p);
         e.mode = 'point';
       } else e.mode = 'flow';
@@ -228,7 +241,13 @@ export function dodge(impulse: number, cooldown: number, reactTime = 0.1): Behav
       e.lastDodgeAt = w.now;
       _dir.subVectors(e.position, w.player.position).setY(0).normalize();
       let side = Math.random() < 0.5 ? 1 : -1;
-      if (!canWalk(e, w, _dir.z * side, -_dir.x * side, 2.5)) side = -side;
+      if (!canDodge(e, w, side)) {
+        side = -side;
+        if (!canDodge(e, w, side)) {
+          e.behaviourUntil = w.now;
+          return;
+        }
+      }
       e.push.x += _dir.z * side * impulse;
       e.push.z += -_dir.x * side * impulse;
       e.char.anim.play('stagger', 2.2);
@@ -238,12 +257,21 @@ export function dodge(impulse: number, cooldown: number, reactTime = 0.1): Behav
   };
 }
 
+function canDodge(e: Enemy, w: AiWorld, side: number): boolean {
+  const dx = _dir.z * side, dz = -_dir.x * side;
+  if (!canWalk(e, w, dx, dz, 2.5) || !w.director.spendRay()) return false;
+  _p.copy(e.center);
+  _p.x += dx * 2.5;
+  _p.z += dz * 2.5;
+  return w.director.clearLine(e.center, _p);
+}
+
 /** Keeps a long weapon alive: retreat by the real route when the player closes in. */
 export function keepAway(distance: number, pace = 1): Behaviour {
   return {
     name: 'keepAway',
     commit: 0.8,
-    score: (e) => (e.dist < distance ? 1.3 : 0),
+    score: (e) => (e.hasLos && e.dist < distance ? 1.3 : 0),
     enter(e) {
       e.mode = 'flee';
       e.face = 'move';
@@ -281,7 +309,7 @@ export function shieldWall(): Behaviour {
     think(e, w) {
       const off = Math.abs(wrapAngle(Math.atan2(w.player.position.x - e.position.x, w.player.position.z - e.position.z) - e.yaw));
       e.pace = off > 1 ? 0.25 : 0.8;
-      e.mode = e.dist < 3.2 ? 'hold' : 'flow';
+      e.mode = e.hasLos && e.dist < 3.2 ? 'hold' : 'flow';
     },
   };
 }

@@ -106,11 +106,11 @@ a voice `direction`; Whitcombe's follows his mood (`WHITCOMBE_DIRECTION`). The f
 - Co-op: the desk raises `overtime:theatre` (round, troops read, line id, stamp) on the host; `TheatreDesk.play` shows a guest the
   same. Sending it is the co-op piece's.
 
-**Item 9's voice** (`enemies/outpost/overtime/item9Talk.ts`, `Item9Talk`; nothing makes one yet, his builder will): his lines go out
+**Item 9's voice** (`enemies/outpost/overtime/item9Talk.ts`, `Item9Talk`): his lines go out
 as relayed chatter (`comms:line`, row -1, a clip key and voice `i9`), so bubbles, the voice bus and co-op's chatter relay carry them.
 It follows `overtime:troop` (arrival: the General clears him on the net, "Yes, sir. Is my desk still there?", "No.", then his
 greeting; death: his dying line, then the General's "Item 9 is lost...") and `overtime:limb` (damaged, each limb destroyed, the core
-opening at two limbs, mending). His builder calls `say(id, kind)` for hunting, leaping, the cannon, a rocket on the shield, the past
+opening at the first lost limb, mending). His builder calls `say(id, kind)` for hunting, leaping, the cannon, a rocket on the shield, the past
 and downing a player (a hunting line from a man with no head is a listening one), and `cut(id)` when he is hit. After 40 s alive with
 both arms the General asks his status once. Pools are dealt like decks; chosen lines keep a gap per kind and 1.2 s after any line.
 
@@ -236,3 +236,25 @@ All 6 first-batch troops + Air Liaison register in `src/enemies/outpost/overtime
 
 - Wire modules in `src/net/world/`: `overtime.ts` (1N choice/air/late-join), `overtimeTroops.ts` (3N all 7 troops + `otgun`), `overtimeStrikes.ts` (5N seed-driven marks + host-only damage), `overtimeBosses.ts` (4N Frame pose/parts + Provost cuffs/friend-rescue + slow-mo notice gate), `overtimeMachines.ts` (6N multi-heli + jets), `overtimeTankDrop.ts` (7N plane/canopies/pallet `<= 1 m` sync), and `credit.ts` attribution rules.
 - All 9 Overtime browser co-op proofs registered in `tools/scripts/coop-all.mjs` (`overtime-choice`, `overtime-air`, `overtime-late`, `chatter-overtime`, `overtime-troops`, `overtime-strikes`, `overtime-bosses`, `overtime-machines`, `overtime-tankdrop`). Details in `docs/notes/overtime-3n5n.md` and `docs/notes/overtime-467n.md`.
+
+
+## Overtime combat and character pass
+
+The round table, appearance odds, elite troops and health pools are unchanged. The new armour rides the existing skeletons.
+`combatPose.ts` drives the hands and body with the humanoid animation solver on both host and guest.
+
+- **Item 9** circles between bursts. The red line marks where the third round will land. Reverse after the line stops
+  tracking, or break the cannon arm to force a rush. A missed leap locks his turning for 1.15 seconds. Use that time to hit
+  the white reactor on his back after breaking any limb. A closed optic means he can only chase sound.
+- **Flame Trooper** sweeps the stream across the doorway. The raised tanks remain vulnerable from behind.
+  **Air Liaison** keeps the tall aerial, pennant and bright designator. His strike rules are unchanged.
+- **Captured Frame** plants for a 144-degree arm sweep when it cannot jump. The orange sector fills over 0.7 seconds.
+  Get outside it, use cover or break the last arm. Jump at touchdown to clear the stomp. At half hull the four missiles
+  come in two pairs 0.55 seconds apart. Breaking the pod cancels the second pair.
+- **Provost Marshal** commits to a direction before three swings. Move behind him or break sight. He takes 50% more
+  damage while winding the line back in after a miss and recovering from a completely missed combo. The per-hit cap
+  still applies. Later stages add lateral footwork.
+
+The 30 Rook and 16 Marshal rule clips use the saved Breeze speakers `overtime_rook` and `overtime_provost`.
+The rule selects the actor so co-op keeps the existing voice indexes. Whitcombe and Item 9 still use `gwhit` and `i9`.
+The Marshal's charge sheet uses the actual run totals as text. The recorded calls cover the surrounding exchange.

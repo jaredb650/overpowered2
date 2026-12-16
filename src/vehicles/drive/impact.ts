@@ -2,13 +2,19 @@ import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import { ownPanel, updatePanel } from './panels';
 
-interface Footprint { halfWidth: number; halfLength: number }
+export interface Footprint {
+  halfWidth: number;
+  halfLength: number;
+  frame?: 'step' | 'stomp';
+  /** A hull roof underfoot may be several metres above the road. */
+  support?: number;
+}
 
 /** Separating axes of both footprints. A side-by-side pass or an overpass isn't a crush. */
 export function underTracks(at: THREE.Vector3, yaw: number, tank: Footprint,
-  other: THREE.Vector3, heading: number, hull: Footprint): boolean {
+  other: THREE.Vector3, heading: number, hull: Footprint, onRoof = false): boolean {
   const x = other.x - at.x, z = other.z - at.z;
-  if (Math.abs(other.y - at.y) > 1.1 || x * x + z * z > 144) return false;
+  if ((!onRoof && Math.abs(other.y - at.y) > 1.1) || x * x + z * z > 144) return false;
   const c = Math.abs(Math.cos(yaw - heading)), s = Math.abs(Math.sin(yaw - heading));
   const tx = Math.cos(yaw), tz = Math.sin(yaw), hx = Math.cos(heading), hz = Math.sin(heading);
   return Math.abs(x * tx - z * tz) < tank.halfWidth + c * hull.halfWidth + s * hull.halfLength
@@ -96,7 +102,10 @@ export class TrackCrush {
         const contact = smooth(length - Math.abs(along), -0.86 - 0.16 * y, 0.48);
         const span = 1 - smooth(edge, width - 0.12, width + 1.05);
         const tread = 1 - smooth(Math.abs(edge - width * 0.77), 0.23, 0.74);
-        const force = contact * span * (0.78 + 0.22 * tread);
+        // A foot punches a single broad dent. The stomp buckles the surrounding roof too.
+        const force = tank.frame === 'stomp'
+          ? 1 - smooth(Math.hypot(Math.max(0, edge - width), Math.max(0, Math.abs(along) - length)), 0.45, 2.4)
+          : contact * span * (tank.frame ? 1 : 0.78 + 0.22 * tread);
         const increase = force - load[i];
         if (increase < 0.003) continue;
         load[i] = force;

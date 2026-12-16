@@ -333,6 +333,8 @@ export type WorldMaterialName =
   | 'emissiveCyan' | 'emissiveMagenta' | 'emissiveOrange' | 'emissiveRed' | 'emissiveWhite' | 'lava' | 'plaster' | 'carpet' | 'emissiveDim' | 'screen';
 
 export interface MaterialLibrary {
+  /** Prepare the procedural textures used by the map and its debris while the CPU bakes occlusion. */
+  prepareWorld?(names: Iterable<string>): Promise<void>;
   /** Shared PBR world material. World-space UVs at 1 unit = 1 meter, per the tiling in the texture set. */
   world(name: WorldMaterialName): THREE.Material;
   /** Injects the engine's lighting (light volume, fog) into a custom MeshStandardMaterial. Call before first use. */

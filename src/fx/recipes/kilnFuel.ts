@@ -61,7 +61,7 @@ export function kilnHose(core: FxCore, chain: Float32Array, count: number): void
       }
       if (age > 0.14 && Math.random() < dt * 2.2) {
         const size = 0.3 + age * 0.45;
-        s.begin(Math.random() < 0.5 ? GEL_SMOKE : GEL_SMOKE_LIGHT, 0.52, b, rand(1.3, 2.1), size, size * rand(2.0, 2.8), 1.1, 1.3, 0.24, SmokeMode.Lit);
+        s.begin(Math.random() < 0.5 ? GEL_SMOKE : GEL_SMOKE_LIGHT, 0.52, b, rand(1.3, 2.1), size, size * rand(2.0, 2.8), 1.1, 1.3, 0.24, SmokeMode.Soot);
         s.add(chain[o]! + rand(-0.1, 0.1), chain[o + 1]! + 0.1, chain[o + 2]! + rand(-0.1, 0.1), rand(-0.3, 0.3), rand(0.4, 1.0), rand(-0.3, 0.3), rand(-0.8, 0.8));
       }
     } else if (fuel === FUEL.thermite) {
@@ -81,7 +81,7 @@ export function kilnHose(core: FxCore, chain: Float32Array, count: number): void
       }
       if (age > 0.18 && Math.random() < dt * 1.4) {
         const size = 0.22 + age * 0.4;
-        s.begin(THERMITE_FUME, 0.38, b, rand(1.0, 1.7), size, size * rand(2.2, 3.0), 1.1, 1.5, 0.2, SmokeMode.Lit);
+        s.begin(THERMITE_FUME, 0.38, b, rand(1.0, 1.7), size, size * rand(2.2, 3.0), 1.1, 1.5, 0.2, SmokeMode.Soot);
         s.add(chain[o]! + rand(-0.08, 0.08), chain[o + 1]! + 0.15, chain[o + 2]! + rand(-0.08, 0.08), rand(-0.35, 0.35), rand(0.8, 1.6), rand(-0.35, 0.35), rand(-1, 1));
       }
     }
@@ -154,7 +154,7 @@ export function kilnPatch(core: FxCore, position: THREE.Vector3, normal: THREE.V
     }
     if (Math.random() < dt * 2.4 * heat * (0.6 + radius)) {
       const size = rand(0.45, 0.78) * (0.75 + radius * 0.35);
-      s.begin(Math.random() < 0.5 ? GEL_SMOKE : GEL_SMOKE_LIGHT, 0.55, b, rand(1.6, 2.6), size, size * rand(2.0, 2.7), 1, 1.5, 0.24, SmokeMode.Lit);
+      s.begin(Math.random() < 0.5 ? GEL_SMOKE : GEL_SMOKE_LIGHT, 0.55, b, rand(1.6, 2.6), size, size * rand(2.0, 2.7), 1, 1.5, 0.24, SmokeMode.Soot);
       s.add(
         position.x + normal.x * 0.25 + rand(-radius * 0.5, radius * 0.5),
         position.y + normal.y * 0.25 + 0.55,
@@ -203,7 +203,7 @@ export function kilnPatch(core: FxCore, position: THREE.Vector3, normal: THREE.V
     // Pale silver-white oxide fume rising off the reaction.
     if (Math.random() < dt * 1.8 * heat * (0.5 + radius)) {
       const size = rand(0.32, 0.56) * (0.7 + radius * 0.35);
-      s.begin(THERMITE_FUME, 0.4, b, rand(1.3, 2.2), size, size * rand(2.0, 2.8), 1, 1.7, 0.2, SmokeMode.Lit);
+      s.begin(THERMITE_FUME, 0.4, b, rand(1.3, 2.2), size, size * rand(2.0, 2.8), 1, 1.7, 0.2, SmokeMode.Soot);
       s.add(position.x + normal.x * 0.28, position.y + normal.y * 0.28 + 0.6, position.z + normal.z * 0.28, rand(-0.3, 0.3), rand(1.0, 1.9), rand(-0.3, 0.3), rand(-1, 1));
     }
     // Harsh white-gold jittering glare on surrounding walls and floor.

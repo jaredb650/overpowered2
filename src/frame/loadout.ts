@@ -244,7 +244,7 @@ const GRENADE = {
 };
 const SWORD = {
   name: 'Plasma Energy Sword',
-    does: 'Tap for two cuts and an overhead finisher. Hold 0.45 s to charge. Use 1 (left) or 2 (right) to switch between Wave Cleave (28 m) and Impale Lunge (18 m).',
+    does: 'Tap to close distance and chain two cuts into an overhead finisher. Hold 0.45 s to charge. Use 1 (left) or 2 (right) to switch between Wave Cleave (28 m) and Impale Lunge (18 m).',
   lore: 'Reclassified as an industrial brush-cutter to bypass the Council melee moratorium.',
 };
 const BUNKER = {
@@ -536,7 +536,7 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
   },
   engineAfterburner: {
     id: 'engineAfterburner', slot: 'engine', name: 'Afterburner',
-    does: 'Normal hop. Hold Shift in the air to fold into 48 m/s jet mode (7 s fuel, arms locked forward); stomp from jet mode dive-bombs at ×1.5.',
+    does: 'Hold Shift in the air for 48 m/s jet flight (7 s fuel). Release to coast, counter-steer to brake, or stomp from flight for a ×1.5 dive-bomb.',
     lore: 'Approved as a ground vehicle under a footnote nobody has read.',
     engine: { speed: 1, drive: 'afterburner', dash: 1, fuelScale: 7 / 2.3 },
   },

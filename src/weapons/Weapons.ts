@@ -2161,7 +2161,7 @@ export class Weapons implements WeaponSystem, Guard {
   private bufferPress(dt: number): void {
     const { input } = this.ctx;
     // A press stays live for as long as the button is held, so a click during a reload fires on its first legal frame.
-    if (input.pressed('fire')) this.pressBuffer = TUNING.pressBuffer;
+    if (this.ctx.bulletCam?.takePress() || input.pressed('fire')) this.pressBuffer = TUNING.pressBuffer;
     else if (this.pressBuffer > 0 && !input.isDown('fire') && !this.reloadInterrupting) this.pressBuffer -= dt;
   }
 

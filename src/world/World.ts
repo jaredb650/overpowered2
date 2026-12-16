@@ -135,7 +135,15 @@ export class World implements WorldSystem {
     ctx.physics.step(1 / 60);
 
     const t1 = performance.now();
-    await kit.vox.bake(kit.geo, f => report(0.27 + f * 0.13, 'Weathering steel'));
+    // Include the debris pools: a first-use bake there would block behind the scene shader queue.
+    const surfaces = new Set<Mat>([...this.objects.walls.debris.mats, ...this.objects.props.debris.mats]);
+    for (const geo of [kit.geo, spec.fragile]) {
+      if (geo) for (const b of geo.buckets.values()) if (b.ni > 0) surfaces.add(b.mat);
+    }
+    await Promise.all([
+      ctx.render.materials?.prepareWorld?.(surfaces),
+      kit.vox.bake(kit.geo, f => report(0.27 + f * 0.13, 'Weathering steel')),
+    ]);
     this.report.bakeMs = Math.round(performance.now() - t1);
 
     const group = kit.geo.finish(this.material);

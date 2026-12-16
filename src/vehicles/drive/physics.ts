@@ -337,6 +337,11 @@ export function stepVehiclePhysics(
     : Math.hypot(state.velocity.x, state.velocity.z);
 }
 
+// Ease out of boost without discarding the extra speed on the first normal throttle tick.
+function accelerate(speed: number, accel: number, limit: number, dt: number): number {
+  return speed > limit ? damp(speed, limit, 2.3, dt) : Math.min(limit, speed + accel * dt);
+}
+
 function stepGroundChassis(
   def: DriveVehicleDef,
   state: VehiclePhysicsState,
@@ -365,6 +370,8 @@ function stepGroundChassis(
   const topFwd = state.boosting ? def.boostSpeed : def.maxSpeed;
   const topRev = def.maxReverse;
 
+  const pace = clamp(Math.abs(vFwd) / def.maxSpeed, 0, 1);
+  const slide = handbrake && !isTracked && Math.abs(steer) > 0.15 && vFwd > 7;
   // Longitudinal drive / braking / coast drag (airborne preserves momentum cleanly!).
   let accelCmd = 0;
   if (locked) {
@@ -373,15 +380,19 @@ function stepGroundChassis(
   } else if (!state.grounded) {
     vFwd = damp(vFwd, 0, 0.22, dt);
   } else if (handbrake && !isTracked) {
-    vFwd = damp(vFwd, 0, 1.8, dt);
+    // A powered slide carries speed through the corner. Straight pulls still stop hard.
+    if (slide) vFwd = damp(vFwd, 0, throttle > 0 ? 0.38 : 0.94, dt);
+    else vFwd = Math.sign(vFwd) * Math.max(0, Math.abs(vFwd) - def.brake * 1.34 * dt);
   } else if (throttle > 0.02) {
     if (vFwd < -0.5) {
       accelCmd = def.brake;
     } else {
       const boostMult = state.boosting ? 1.65 : 1;
-      accelCmd = def.accel * boostMult * throttle;
+      accelCmd = def.accel * boostMult * throttle * (1 + (isTracked ? 0.1 : 0.22) * (1 - pace) ** 2);
     }
-    vFwd = Math.min(topFwd, vFwd + accelCmd * dt);
+    const next = accelerate(vFwd, accelCmd, topFwd, dt);
+    accelCmd = (next - vFwd) / dt;
+    vFwd = next;
   } else if (throttle < -0.02) {
     if (vFwd > 0.5) {
       accelCmd = -def.brake;
@@ -390,35 +401,29 @@ function stepGroundChassis(
     }
     vFwd = Math.max(-topRev, vFwd + accelCmd * dt);
   } else {
-    vFwd = damp(vFwd, 0, occupied ? 1.9 : riderlessCoast(def), dt);
-  }
-
-  // Steering & drift dynamics (moto gets speed-sensitive steering stabilization so it's crisp yet never twitchy at 150 km/h!).
-  const targetSteer = -steer * (isMoto ? 0.36 : 0.54);
-  state.steerAngle = damp(state.steerAngle, targetSteer, isMoto ? 9.5 : 11, dt);
-
-  let targetYawRate = 0;
-  if (!locked) {
-    if (isTracked) {
-      const speedEase = 1 - clamp(Math.abs(vFwd) / (def.maxSpeed * 1.4), 0, 0.35);
-      targetYawRate = -steer * def.turnRate * speedEase;
-    } else if (isMoto) {
-      const airControl = state.grounded ? 1 : 0.2;
-      const speedFactor = clamp(Math.abs(vFwd) / 4.5, 0, 1);
-      // Speed-sensitive curve: agile low-speed carving, composed high-speed sweepers.
-      const hiSpeedDamp = 1 - clamp((Math.abs(vFwd) - 16) / (def.boostSpeed * 1.25), 0, 0.48);
-      const dirSign = vFwd >= -0.35 ? 1 : -1;
-      const driftBoost = state.grounded && handbrake && Math.abs(vFwd) > 7 ? 1.25 : 1;
-      targetYawRate = -steer * def.turnRate * speedFactor * hiSpeedDamp * dirSign * driftBoost * airControl;
-    } else {
-      const airControl = state.grounded ? 1 : 0.25;
-      const speedFactor = clamp(Math.abs(vFwd) / 5.5, 0, 1);
-      const dirSign = vFwd >= -0.35 ? 1 : -1;
-      const driftBoost = state.grounded && handbrake && Math.abs(vFwd) > 7 ? 1.42 : 1;
-      targetYawRate = -steer * def.turnRate * speedFactor * dirSign * driftBoost * airControl;
+    if (!occupied) vFwd = damp(vFwd, 0, riderlessCoast(def), dt);
+    else {
+      const drag = (isTracked ? 1.12 : isMoto ? 0.44 : 0.33) * Math.abs(vFwd) + (isTracked ? 2.4 : 1.4);
+      vFwd = Math.sign(vFwd) * Math.max(0, Math.abs(vFwd) - drag * dt);
     }
   }
-  state.yawRate = damp(state.yawRate, targetYawRate, isMoto ? 8.0 : handbrake ? 6.5 : 10.5, dt);
+
+  // Quick at parking speed, progressively less sensitive as the chassis winds up.
+  const steeringLock = 1 - (isMoto ? 0.39 : 0.34) * pace * pace;
+  const targetSteer = -steer * (isMoto ? 0.36 : 0.54) * steeringLock;
+  state.steerAngle = damp(state.steerAngle, targetSteer, 14, dt);
+
+  let targetYawRate = 0;
+  if (!locked && isTracked) {
+    targetYawRate = -steer * def.turnRate * (1.13 - 0.42 * pace);
+  } else if (!locked) {
+    const direction = clamp(vFwd / (isMoto ? 3.8 : 4.8), -1, 1);
+    const authority = slide && state.grounded ? (isMoto ? 1.13 : 1.24) : steeringLock;
+    targetYawRate = -steer * def.turnRate * direction * authority * (state.grounded ? 1 : 0.22);
+  }
+  const catching = targetYawRate * state.yawRate < 0 || Math.abs(steer) < 0.05;
+  const response = isTracked ? 9 : catching ? 17 : slide ? 8 : isMoto ? 11 : 13;
+  state.yawRate = damp(state.yawRate, targetYawRate, response, dt);
   state.yaw += state.yawRate * dt;
 
   const nfx = Math.sin(state.yaw);
@@ -426,13 +431,19 @@ function stepGroundChassis(
   const nlx = Math.cos(state.yaw);
   const nlz = -Math.sin(state.yaw);
 
-  state.drifting = state.grounded && !isTracked && handbrake && Math.hypot(vFwd, vSide) > 8 && Math.abs(steer) > 0.15;
+  state.drifting = state.grounded && slide;
   const grip = locked ? 18 : !state.grounded ? 0.5 : state.drifting ? def.driftGrip : def.lateralGrip;
 
   const worldVx = vFwd * fx + vSide * lx;
   const worldVz = vFwd * fz + vSide * lz;
-  const newFwd = worldVx * nfx + worldVz * nfz;
-  const newSide = damp(worldVx * nlx + worldVz * nlz, 0, grip, dt);
+  let newFwd = worldVx * nfx + worldVz * nfz;
+  const side = worldVx * nlx + worldVz * nlz;
+  const newSide = damp(side, 0, grip, dt);
+  // Redirect part of the scrubbed speed into the turn. Never add kinetic energy.
+  if (state.grounded && newFwd > 3 && !isTracked && !locked) {
+    const recovery = state.drifting ? 0.78 : 0.46;
+    newFwd = Math.sqrt(newFwd * newFwd + recovery * (side * side - newSide * newSide));
+  }
 
   state.velocity.x = newFwd * nfx + newSide * nlx;
   state.velocity.z = newFwd * nfz + newSide * nlz;
@@ -544,11 +555,11 @@ function stepHoverBike(
   const topFwd = state.boosting ? def.boostSpeed : def.maxSpeed;
   if (throttle > 0.02) {
     const mult = state.boosting ? 1.55 : 1;
-    vFwd = Math.min(topFwd, vFwd + def.accel * mult * throttle * dt);
+    vFwd = accelerate(vFwd, def.accel * mult * throttle, topFwd, dt);
   } else if (throttle < -0.02) {
     vFwd = Math.max(-def.maxReverse, vFwd + def.accel * 0.8 * throttle * dt);
   } else {
-    vFwd = damp(vFwd, 0, occupied ? 1.4 : RIDERLESS_COAST.hover, dt);
+    vFwd = damp(vFwd, 0, occupied ? 0.64 : RIDERLESS_COAST.hover, dt);
   }
 
   const turnMult = 0.55 + 0.45 * clamp(Math.abs(vFwd) / 14, 0, 1);
@@ -683,10 +694,10 @@ function stepHelicopter(
   const targetVy = climb * def.climbRate;
   state.velocity.y = damp(state.velocity.y, targetVy, driveActive ? 5.5 : 4.2, dt);
 
-  const topSpeed = state.boosting ? def.boostSpeed : def.maxSpeed;
+  const topSpeed = (state.boosting ? def.boostSpeed : def.maxSpeed) / Math.max(1, Math.hypot(throttle, strafe));
   const desiredVx = (fx * throttle + lx * -strafe) * topSpeed;
   const desiredVz = (fz * throttle + lz * -strafe) * topSpeed;
-  const response = driveActive ? (Math.abs(throttle) > 0.05 || Math.abs(strafe) > 0.05 ? 2.8 : 2.0) : 2.6;
+  const response = driveActive ? (Math.abs(throttle) > 0.05 || Math.abs(strafe) > 0.05 ? 3.65 : 2.8) : 2.6;
   state.velocity.x = damp(state.velocity.x, desiredVx, response, dt);
   state.velocity.z = damp(state.velocity.z, desiredVz, response, dt);
 
@@ -838,8 +849,9 @@ function stepJet(
     const nlx = Math.cos(state.yaw);
     const nlz = -Math.sin(state.yaw);
 
-    const desiredVx = (nfx * throttle + nlx * -steer) * vtolMax;
-    const desiredVz = (nfz * throttle + nlz * -steer) * vtolMax;
+    const planar = vtolMax / Math.max(1, Math.hypot(throttle, steer));
+    const desiredVx = (nfx * throttle + nlx * -steer) * planar;
+    const desiredVz = (nfz * throttle + nlz * -steer) * planar;
     state.velocity.x = damp(state.velocity.x, desiredVx, 3.0, dt);
     state.velocity.z = damp(state.velocity.z, desiredVz, 3.0, dt);
     state.airThrottle = damp(state.airThrottle, Math.max(0.2, Math.abs(throttle) * 0.6), 4, dt);
@@ -870,12 +882,11 @@ function stepJet(
     }
 
     const minThrottle = cobraActive ? 0.26 : 0.45;
-    const targetThrottle = (state.boosting || dumpBurnActive)
-      ? 1.0
-      : cobraActive
-        ? (maneuverActive ? 0.28 : 0.34)
-        : clamp(state.airThrottle + throttle * 0.85 * dt, minThrottle, 1.0);
-    state.airThrottle = damp(state.airThrottle, targetThrottle, cobraActive ? 8.5 : 5, dt);
+    // The input is a rate. Damping a per-frame delta a second time made W/S
+    // barely respond on high-refresh displays.
+    if (state.boosting || dumpBurnActive) state.airThrottle = damp(state.airThrottle, 1, 5, dt);
+    else if (cobraActive) state.airThrottle = damp(state.airThrottle, maneuverActive ? 0.28 : 0.34, 8.5, dt);
+    else state.airThrottle = clamp(state.airThrottle + throttle * 0.55 * dt, minThrottle, 1);
 
     // Combine mouse aim heading + A/D keyboard banking smoothly in one place!
     let yawDiff = 0;

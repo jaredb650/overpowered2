@@ -57,7 +57,11 @@ void main() {
   gl_Position = c;
 
   float q = aS.w * k;
-  vColor = aC.rgb * aS.z * (1.0 - q * q);
+  // Grazing edges carry the pressure front. Leave a clear view through the middle.
+  vec3 radial = mat3(viewMatrix) * mix(position, aEdgeB, aSide.x);
+  float facing = abs(dot(radial, normalize(mix(va, vb, aSide.x).xyz)));
+  float rim = 1.0 - smoothstep(0.05, 0.68, facing);
+  vColor = aC.rgb * aS.z * (1.0 - q * q) * (0.12 + 0.88 * rim);
   vX = aSide.y;
 }
 `;

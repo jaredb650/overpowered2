@@ -7,8 +7,8 @@
 export type MoraleState = 'steady' | 'shaken' | 'panicked' | 'broken';
 
 const SHAKEN_AT = 60;
-const PANICKED_AT = 35;
-const BROKEN_AT = 12;
+const PANICKED_AT = 32;
+const BROKEN_AT = 10;
 /** How far full Dread lifts every bar. */
 const DREAD_LIFT = 0.3;
 
@@ -55,7 +55,7 @@ export const FEAR = {
   /** Seeing a man who surrendered get shot. */
   execution: 20,
   /** Share of max health lost in one hit, times this. */
-  wound: 55,
+  wound: 52,
   limbLost: 30,
   /** Per second at full pressure from rounds going past. */
   underFire: 5,
@@ -64,7 +64,7 @@ export const FEAR = {
   /** The last magazine going. */
   dry: 18,
   /** Per second with the monster inside MONSTER_RANGE. */
-  monsterClose: 7,
+  monsterClose: 6.5,
   /** On every survivor of a squad that lost RAPID_SHARE of its men inside RAPID_SECONDS. */
   rapidLosses: 55,
   /**
@@ -105,14 +105,14 @@ export const RAPID_SHARE = 0.6;
 
 /** Morale back per second when nothing bad has happened for RECOVER_AFTER seconds. */
 const RECOVER_RATE = 2;
-export const RECOVER_AFTER = 6;
+export const RECOVER_AFTER = 5;
 /** With a living leader in voice range. */
 const LEADER_BONUS = 1.5;
 
 export const recoverRate = (leaderNear: boolean): number => RECOVER_RATE * (leaderNear ? LEADER_BONUS : 1);
 
 /** Morale never climbs back past this. A man who has seen what the player does stays changed for as long as Dread is up. */
-export const moraleCeiling = (base: number, dread: number): number => base - dread * 0.35;
+export const moraleCeiling = (base: number, dread: number): number => base - dread * 0.32;
 
 /** Multiplies the miss radius. A frightened man shoots badly, and a panicking one barely aims. */
 export const AIM_BY_STATE: Record<MoraleState, number> = { steady: 1, shaken: 1.7, panicked: 3.2, broken: 4 };

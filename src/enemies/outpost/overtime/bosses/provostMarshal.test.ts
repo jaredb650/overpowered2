@@ -328,6 +328,39 @@ describe('Stage 4B — The Provost Marshal (BOSSES.provost)', () => {
       expect(PROVOST_SWING_TELL).toBeGreaterThanOrEqual(0.5);
     });
 
+    it.each(['behind', 'cover'])('evading all three swings exposes the Marshal (%s)', escape => {
+      const brain = new ProvostBrain(1);
+      const io = {
+        bossPos: new THREE.Vector3(), playerPos: new THREE.Vector3(0, 0, 2),
+        playerHealth: 100, playerHoldingGun: false, hasLos: true,
+        findSafeDropSpot: () => new THREE.Vector3(),
+        onPlayerDamage: () => { throw new Error('hit outside the swing'); },
+      };
+      brain.batonCd = 0;
+      brain.step(0.02, io);
+      expect(brain.action).toBe('batonTell');
+      if (escape === 'behind') io.playerPos.z = -2;
+      else io.hasLos = false;
+      for (let n = 0; n < 80; n++) brain.step(0.02, io);
+      expect(brain.batonSwingIndex).toBe(3);
+      expect(brain.cuff.active).toBe(false);
+      expect(brain.applyDamage(80).dealt).toBe(120);
+      expect(brain.applyDamage(200).dealt).toBe(240);
+    });
+
+    it('delivers stage breaks that happened between steps exactly once', () => {
+      const brain = new ProvostBrain(1);
+      const heard: string[] = [];
+      for (let i = 0; i < 9; i++) brain.applyDamage(240);
+      for (let n = 0; n < 5; n++) brain.step(0.02, {
+        bossPos: new THREE.Vector3(), playerPos: new THREE.Vector3(0, 0, 5),
+        playerHealth: 100, playerHoldingGun: false, hasLos: false,
+        findSafeDropSpot: () => new THREE.Vector3(),
+        onActionEvent: ev => heard.push(ev.type),
+      });
+      expect(heard.filter(type => type === 'segmentBreak')).toHaveLength(1);
+    });
+
     it('Baton: 3 swings in 1.4 s (18, 18, 30) within 2.6 m, 3rd cuffs; SENTENCE does 40 x3 + strips 100 armor', () => {
       const brain = new ProvostBrain(1);
       const bossPos = new THREE.Vector3(0, 0, 0);

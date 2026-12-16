@@ -109,7 +109,7 @@ export class Debris {
   private readonly hear: RadialListener = (c, r, s, band) => this.blast(c, r, s, band);
 
   /** `mats` are the materials this pool throws; the walls' own four by default. */
-  constructor(private readonly ctx: Ctx, private readonly material: (m: Mat) => THREE.Material, private readonly mats: readonly DebrisMat[] = MATS) {
+  constructor(private readonly ctx: Ctx, private readonly material: (m: Mat) => THREE.Material, readonly mats: readonly DebrisMat[] = MATS) {
     this.root.name = 'debris';
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();

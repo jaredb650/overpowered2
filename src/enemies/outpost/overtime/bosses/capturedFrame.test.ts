@@ -510,6 +510,66 @@ describe('Stage 4A — Arrival, 6 breakable parts, damage cap, and HUD bar', () 
 // ---------------------------------------------------------------------------------------------------------------------------
 
 describe('Stage 4A — Four announced weapons tuned for players on foot (<= 80 max hit)', () => {
+  it.each(['front', 'behind', 'wall', 'disarmed'])('locks the sweep arc on windup and resolves it once (%s)', scenario => {
+    const h = makeMockHarness({ raycastWall: () => scenario === 'wall' ? { distance: 2 } : null });
+    const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
+    const pad = marksFor('killhouse')!.mechPads[0]!;
+    frame.spawnImmediate(pad, 0);
+    frame.parts.leftLeg = 0;
+    const step = () => frame.update(1 / 60);
+    for (let i = 0; i < 420 && frame.attack !== 'sweep'; i++) {
+      h.playerPos.copy(frame.position).z -= 6;
+      step();
+    }
+    expect(frame.attack).toBe('sweep');
+    expect(frame.getWireSnapshot(1).ring).toBeDefined();
+    if (scenario === 'behind') h.playerPos.copy(frame.position).z += 6;
+    if (scenario === 'disarmed') {
+      for (const arm of ['leftArm', 'rightArm'] as const) {
+        for (let i = 0; i < 4; i++) frame.direct(frame.colliderFor(arm)!, frame.position, 225, 'rocket', 'rocket');
+      }
+    }
+    for (let i = 0; i < 61; i++) step();
+    expect(h.playerDamage).toHaveBeenCalledTimes(scenario === 'front' ? 1 : 0);
+    expect(frame.getWireSnapshot(1).ring).toBeUndefined();
+    frame.dispose();
+    h.cleanup();
+  });
+
+  it.each([0, 1.4])('a stomp only catches grounded players (feet at %s m)', height => {
+    const h = makeMockHarness();
+    const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
+    const pad = marksFor('killhouse')!.mechPads[0]!;
+    frame.spawnImmediate(pad, 0);
+    h.playerPos.set(pad.x, pad.y + height, pad.z - 4);
+    frame.startJetJumpTo(pad, true);
+    for (let i = 0; i < 160 && frame.attack === 'stomp'; i++) frame.update(1 / 60);
+    expect(h.playerDamage).toHaveBeenCalledTimes(height === 0 ? 1 : 0);
+    frame.dispose();
+    h.cleanup();
+  });
+
+  it.each([true, false])('splits a damaged Frame volley and lets a broken pod cancel the second pair (%s)', interrupt => {
+    const h = makeMockHarness();
+    const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
+    const pad = marksFor('killhouse')!.mechPads[0]!;
+    frame.spawnImmediate(pad, 0);
+    frame.hull = frame.maxHull / 2;
+    frame.parts.leftArm = frame.parts.rightArm = 0;
+    h.playerPos.set(pad.x, pad.y, pad.z - 28);
+    for (let i = 0; i < 480 && !h.fired.length; i++) frame.update(1 / 60);
+    expect(h.fired).toHaveLength(2);
+    if (interrupt) {
+      for (let i = 0; i < 3; i++) frame.direct(frame.colliderFor('missilePod')!, frame.position, 225, 'rocket', 'rocket');
+    }
+    for (let i = 0; i < 24; i++) frame.update(1 / 60);
+    expect(h.fired).toHaveLength(2);
+    for (let i = 0; i < 20; i++) frame.update(1 / 60);
+    expect(h.fired).toHaveLength(interrupt ? 2 : 4);
+    frame.dispose();
+    h.cleanup();
+  });
+
   it('enforces exact tell timings, radii, and <= 80 damage cap across all four weapons + arm sweep', () => {
     const w = BOSSES.capturedFrame.weapons;
     expect(w.rotary.tell).toBeCloseTo(0.65, 2);

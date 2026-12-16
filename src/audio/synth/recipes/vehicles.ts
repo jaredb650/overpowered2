@@ -9,6 +9,97 @@ import { r } from '../recipe';
 const ENGINE = { mix: 'loop3d', loop: true, over: { volume: 0.5, maxVoices: 8, family: 'engine', familyMax: 10, near: 6, far: 120, send: 0.1 } } as const;
 
 export const vehicles = [
+  // A single continuous, phase-locked rasp. Short irregular pulses excite the
+  // low chest note and two brighter bands, independent of the game frame rate.
+  r('warthog_burst_loop_synth', { dur: 1, seam: 0.08, loop: true, mix: 'loop3d',
+    over: { volume: 0.95, priority: 9, maxVoices: 2, near: 26, far: 400, send: 0.23 } }, s => {
+    const train = new Float32Array(Math.ceil(s.sr * 1.08));
+    for (let i = 0; i < 60; i++) {
+      const at = Math.round(s.sr * (i / 54 + s.r(0, 0.00085)));
+      const gain = s.r(0.72, 1) * (i % 3 ? 0.85 : 1);
+      for (let j = 0; j < s.sr * 0.016 && at + j < train.length; j++) {
+        const t = j / s.sr;
+        train[at + j] = gain * Math.exp(-t * 246) * (0.45 + s.r(-1, 1));
+      }
+    }
+    s.samples(train).bp(105, 1.6).drive(5).out(0.92);
+    s.samples(train).bp(490, 1.1).drive(4).out(0.64);
+    s.samples(train).bp(1880, 0.85).drive(2.8).out(0.42);
+    s.osc('sawtooth', 54).lp(780).drive(1.6).out(0.22);
+    s.noise('brown').lp(360).gain(1.4).am(s.lfo(54, 0.76)).out(0.54);
+    s.noise('pink').bp(1450, 0.7).am(s.lfo(54, 0.82)).out(0.36);
+  }),
+  r('warthog_attack', { dur: 0.42, mix: 'blastSmall',
+    over: { volume: 0.94, priority: 9, near: 30, far: 410, maxVoices: 3, airDelay: false, duck: undefined } }, s => {
+    thump(s, 65, 0.23, 1, 3.1);
+    s.noise('pink', 0.32).bp([[0, 2300], [0.09, 520], [0.3, 195]], 0.72).drive(3.2).env(perc(0.28, 1, 0.001)).out(0.86);
+    s.osc('sawtooth', [[0, 39], [0.074, 54]], 0.24).lp(850).env(perc(0.2, 0.48, 0.004)).out();
+  }),
+  r('warthog_runout', { dur: 0.94, mix: 'machine', over: { volume: 0.78, priority: 8, near: 24, far: 330, send: 0.35 } }, s => {
+    s.noise('pink', 0.87).bp([[0, 660], [0.5, 260]], 0.86).drive(2.1).env(perc(0.8, 1, 0.002)).out();
+    s.osc('sawtooth', [[0, 54], [0.19, 41], [0.55, 16]], 0.55).lp(700).env(perc(0.48, 0.54, 0.002)).out();
+    s.osc('sine', [[0, 1240], [0.58, 230]], 0.62).env(perc(0.54, 0.086, 0.01)).out();
+    s.at(0.09, () => thump(s, 66, 0.46, 0.44, 1.8));
+  }),
+  r('veh_roll_loop', { dur: 1.2, loop: true, mix: 'loop3d', over: { volume: 0.62, priority: 5, maxVoices: 2 } }, s => {
+    s.noise('brown').bp(116, 1.3).am(s.wander(6, 0.36)).drive(2.4).out(0.82);
+    s.noise('pink').bp(530, 0.78).am(s.wander(15, 0.4)).out(0.65);
+    s.grains(1.5, () => 55, 0.003).bp(970, 1.45).out(0.21);
+  }),
+  r('veh_airflow_loop', { dur: 1.5, loop: true, mix: 'loop3d', over: { volume: 0.68, priority: 5, maxVoices: 2 } }, s => {
+    s.noise('brown').bp(127, 1.1).am(s.wander(3, 0.52)).drive(2).out(0.86);
+    s.noise('pink').bp(780, 0.9).am(s.wander(7, 0.26)).out(0.84);
+    s.noise('white').bp(2440, 4).am(s.wander(4, 0.4)).out(0.09);
+  }),
+  r('veh_landing', { dur: 0.52, n: 2, mix: 'machine', over: { volume: 0.86, priority: 7, near: 9, far: 95 } }, s => {
+    thump(s, 67, 0.19, 0.95, 2.8);
+    s.noise('brown', 0.38).lp(680).drive(3).env(perc(0.34, 0.84, 0.003)).out();
+    s.at(0.038, () => clank(s, 390, 0.45, 0.08));
+    s.at(0.146, () => thump(s, 92, 0.15, 0.43, 2));
+  }),
+  r('veh_brake', { dur: 0.48, n: 2, mix: 'machine', over: { volume: 0.64, priority: 6, near: 7, far: 58 } }, s => {
+    s.noise('pink', 0.4).bp([[0, 2120], [0.38, 540]], 1.3).env(perc(0.38, 1, 0.012)).out();
+    s.noise('white', 0.31).bp(3260, 2).env(perc(0.25, 0.36, 0.01)).out();
+    s.at(0.02, () => clank(s, 280, 0.26, 0.075));
+  }),
+  r('veh_overrun', { dur: 0.44, n: 3, mix: 'machine', over: { volume: 0.69, priority: 6, near: 10, far: 95 } }, s => {
+    for (const time of [0, s.r(0.055, 0.085), s.r(0.14, 0.21)]) s.at(time, () => {
+      const gain = 1 - time * 3;
+      thump(s, s.r(84, 117), 0.115, gain, 2.8);
+      s.noise('pink', 0.11).bp(590, 0.9).drive(3).env(perc(0.095, gain, 0.002)).out(0.7);
+    });
+  }),
+  r('veh_boost_release', { dur: 0.64, mix: 'machine', over: { volume: 0.74, priority: 6, near: 12, far: 120 } }, s => {
+    s.noise('pink', 0.58).bp([[0, 2090], [0.12, 1300], [0.54, 320]], 1.4).am(s.lfo([[0, 22], [0.52, 7]], 0.69)).env(perc(0.54, 1, 0.008)).out();
+    s.osc('triangle', [[0, 470], [0.45, 135]], 0.5).env(perc(0.44, 0.13, 0.005)).out();
+  }),
+  // Distant passes have a finite tail and occupy just one spatial voice.
+  r('warthog_pass', { dur: 1.22, mix: 'blastSmall', over: { volume: 0.86, priority: 8, near: 36, far: 430,
+    maxVoices: 3, send: 0.38, duck: undefined } }, s => {
+    const rate = [[0, 59], [0.36, 53], [0.68, 48], [1.17, 31]] as const;
+    const envelope = swell(0.012, 0.88, 0.36, 0.89);
+    s.osc('sawtooth', rate, 0.94).lp(700).drive(2.2).env(envelope).out(0.46);
+    s.noise('pink', 0.98).bp(885, 0.92).am(s.lfo(rate, 0.93)).drive(2.3).env(envelope).out(0.7);
+    s.noise('brown', 1.18).lp(320).drive(2.2).env(swell(0.11, 1.18, 0.67, 0.86)).out();
+    thump(s, 63, 0.32, 0.86, 2.4);
+  }),
+  r('jackal_engine_loop_synth', { ...ENGINE, dur: 1.5, seam: 0.18 }, s => {
+    s.osc('sawtooth', 64).lp(490).am(s.lfo(16, 0.51)).drive(2.3).out(0.48);
+    s.osc('triangle', 96).am(s.lfo(32, 0.35)).out(0.37);
+    s.osc('sine', 48).am(s.wander(9, 0.23)).out(0.53);
+    s.noise('brown').lp(355).am(s.lfo(32, 0.72)).drive(2.1).out(0.6);
+    s.noise('pink').bp(870, 1.34).am(s.lfo(64, 0.67)).out(0.49);
+  }),
+  r('warthog_engine_loop_synth', { ...ENGINE, dur: 1.5, seam: 0.22,
+    over: { ...ENGINE.over, volume: 0.65, priority: 7, far: 320 } }, s => {
+    // Two slightly detuned fans, with a low shudder under the air noise.
+    for (const hz of [314, 318]) {
+      s.osc('sine', hz).am(s.wander(4, 0.12)).out(0.09);
+      s.noise('pink').bp(hz * 2, 4.2).am(s.wander(8, 0.24)).out(0.36);
+    }
+    s.noise('brown').lp(355).am(s.lfo(13, 0.17)).drive(2.4).out(0.89);
+    s.noise('pink').bp(1780, 1.6).am(s.wander(20, 0.15)).out(0.3);
+  }),
   // A big diesel at a fast idle: a firing cycle you can count, a rattle on top of it, and a low note under it.
   r('truck_engine_loop', { ...ENGINE, dur: 1 }, s => {
     s.osc('sawtooth', 45).lp(360).am(s.lfo(15, 0.46)).drive(1.6).out(0.5);

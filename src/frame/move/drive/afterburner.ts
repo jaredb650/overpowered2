@@ -4,7 +4,7 @@
  * - Fighter-jet mode: holding Shift while airborne (or jumping + holding Shift) locks arms forward and flies at 48 m/s
  *   with turn rate capped at 70°/s, climbing/diving with `intent.viewPitch`, on a 7.0 s fuel tank.
  * - Pressing crouch/stomp from jet mode executes a ×1.5 dive-bomb stomp.
- * - Releasing Shift or running out of fuel exits jet mode smoothly into a controlled hover-fall.
+ * - Releasing Shift or running out of fuel exits jet mode into a steerable ballistic arc.
  */
 import * as THREE from 'three';
 import { clamp, wrapAngle } from '../../../core/math';
@@ -21,7 +21,6 @@ const REFILL_GROUND_TIME = 3.5;
 const REFILL_GROUND_DELAY = 0.25;
 const REFILL_AIR_TIME = 5.0;
 const REFILL_AIR_DELAY = 0.6;
-const HOVER_FALL_SECONDS = 1.6;
 const DIVE_STOMP_MULT = 1.5;
 
 const _wish = new THREE.Vector3();
@@ -30,7 +29,7 @@ interface AfterburnerState {
   headingYaw: number;
   headingPitch: number;
   sinceJet: number;
-  hoverFall: number;
+  coasting: boolean;
   diveBomb: boolean;
   prevJetKey: boolean;
 }
@@ -44,7 +43,7 @@ function stateOf(s: MoveState): AfterburnerState {
       headingYaw: s.viewYaw,
       headingPitch: 0,
       sinceJet: REFILL_AIR_DELAY,
-      hoverFall: 0,
+      coasting: false,
       diveBomb: false,
       prevJetKey: false,
     };
@@ -59,7 +58,7 @@ function enterJetMode(s: MoveState, st: AfterburnerState, intent: WalkerIntent):
   // Give a brief positive climb angle when igniting right off the deck so ground rays do not re-snap on tick 0.
   st.headingPitch = s.clearance() < 1.5 && rawPitch >= -0.05 ? Math.max(rawPitch, 0.25) : rawPitch;
   st.sinceJet = 0;
-  st.hoverFall = 0;
+  st.coasting = false;
   st.diveBomb = false;
   s.jetMode = true;
   s.armsLockedForward = true;
@@ -70,12 +69,12 @@ function enterJetMode(s: MoveState, st: AfterburnerState, intent: WalkerIntent):
   s.said.charged = true;
 }
 
-function exitJetMode(s: MoveState, st: AfterburnerState, hoverFall: boolean): void {
+function exitJetMode(s: MoveState, st: AfterburnerState, coast: boolean): void {
   s.jetMode = false;
   s.armsLockedForward = false;
   s.flying = false;
   s.jetting = false;
-  st.hoverFall = hoverFall && !s.grounded && !s.stomping ? HOVER_FALL_SECONDS : 0;
+  st.coasting = coast && !s.grounded && !s.stomping;
 }
 
 export const AFTERBURNER_DRIVE: DrivePlugin = {
@@ -178,7 +177,7 @@ export const AFTERBURNER_DRIVE: DrivePlugin = {
     if (s.grounded) {
       s.onGround += h;
       st.sinceJet += h;
-      st.hoverFall = 0;
+      st.coasting = false;
       if (s.onGround > REFILL_GROUND_DELAY) {
         s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_GROUND_TIME) * s.fuelRegenScale * h);
       }
@@ -192,7 +191,7 @@ export const AFTERBURNER_DRIVE: DrivePlugin = {
 
     if (s.stomping) {
       s.boost = 0;
-      st.hoverFall = 0;
+      st.coasting = false;
       v.y = st.diveBomb ? -FRAME.stomp.speed * 1.25 : -FRAME.stomp.speed;
       s.jetting = false;
       s.flying = false;
@@ -206,14 +205,7 @@ export const AFTERBURNER_DRIVE: DrivePlugin = {
       s.boost = 0;
       s.jetting = false;
       s.flying = false;
-      if (!s.grounded) {
-        if (st.hoverFall > 0) {
-          st.hoverFall = Math.max(0, st.hoverFall - h);
-          v.y += (-6.5 - v.y) * (1 - Math.exp(-5 * h));
-        } else {
-          v.y -= FRAME.gravity * h;
-        }
-      }
+      if (!s.grounded) v.y -= FRAME.gravity * h;
     }
 
     st.prevJetKey = intent.jet;
@@ -246,14 +238,20 @@ export const AFTERBURNER_DRIVE: DrivePlugin = {
       return true;
     }
 
-    // Controlled hover-fall transition after leaving jet mode: smoothly bleed horizontal speed from 48 m/s.
-    if (!s.grounded && !s.stomping && st.hoverFall > 0) {
-      const damp = Math.exp(-3.8 * h);
+    // Carry the jet vector until touchdown. Air control can bank or brake, but
+    // pushing along the flight path cannot add another engine's worth of thrust.
+    if (!s.grounded && !s.stomping && st.coasting) {
+      const damp = Math.exp(-FRAME.airDrag * h);
       v.x *= damp;
       v.z *= damp;
       s.wish(intent, _wish);
-      v.x += _wish.x * 2.2 * h;
-      v.z += _wish.z * 2.2 * h;
+      const limit = _wish.length();
+      if (limit > 0) {
+        _wish.divideScalar(limit);
+        const along = v.dot(_wish);
+        const impulse = Math.min((along < 0 ? 34 : 16) * h, Math.max(0, limit - along));
+        v.addScaledVector(_wish, impulse);
+      }
       return true;
     }
 

@@ -1,6 +1,6 @@
 # Bullet Cam for Overpowered 2
 
-**Bullet Cam in solo play.** A confirmed finishing shot gets a close tracking shot and a cut to the real impact. Hold fire to continue a burst as the body reacts. Release to stop. A fresh trigger press during flight goes straight to the reaction and hands the input to the weapon. Jump, dash or reload returns to first person immediately. Switch **Bullet camera** off in Controls and view. Reduced motion defaults it off.
+**Bullet Cam in solo play.** A confirmed finishing shot gets a close tracking shot and a cut to the real impact. Hold fire to continue a burst as the body reacts. Release to stop. A fresh trigger press during flight jumps to the final approach and buffers the press for the weapon. Jump, dash or reload returns to first person immediately. Switch **Bullet camera** off in Controls and view. Reduced motion defaults it off.
 
 ## What Max Payne 3 does
 
@@ -32,25 +32,28 @@ Open `/?sandbox=bulletcam` on the game server. **Space** stages another take. Ho
 
 The [camera path](../../src/player/bulletCam.ts) is independent of rendering and damage. The [sandbox](../../src/sandbox/bulletcam.ts) uses OP2's room, soldier, viewmodel, combat, effects, sound and physics. It stages a single ray with explicit demo parameters. The default uses a powerful hit to show the collapse. The other takes can leave the soldier standing. This page doesn't consume an actual magazine or decide whether a wave has ended.
 
-### Timing to try
+### Playback timing
 
-These are OP2 values. At 16 m the whole sequence lasts about **1.14 seconds** at normal playback.
+These are OP2 values. At 16 m the sequence lasts about **3.25 seconds** at normal playback. The demo adds a 55 ms lead-in.
 
 | Beat | Duration | Direction |
 | --- | ---: | --- |
-| Launch | 55 ms | Show the real first-person flash. Keep the report at normal pitch. |
-| Chase | 260–550 ms | Add 13 ms per meter to 180 ms and clamp. Narrow vertical FOV from 45° to 40°. Keep the horizon level, smear the edges, and let the target grow. |
-| Approach | 140 ms | Cut with 0.92 m left. The round crosses the frame. Clear the speed effect so the impact is sharp. |
-| Reaction | 560 ms | Hide the round at contact. Let the world advance at 36% and widen to 49°. Return directly to the original view. |
+| Chase | 650–1,050 ms | Follow the round from the side. The demo uses a trailing lens. |
+| Approach | 500 ms | Cut with 0.9 m left for a round or 1.46 m for a spear or stake. Move closer as the nose approaches the target. |
+| Reaction | 1,950 ms | Show contact, ease the camera back and widen to 48°. Run world time at up to 15% and live player time at up to 23%. |
 
 In the first-person baseline, the soldier was small enough that the first joint to move was hard to read. The side view separated the approaching round from the body. Adding the flash before the cut connected the shot to the player's hands. The first version clipped the start of the approach on narrow displays. Leading the side camera closer to the incoming round fixed the 4:3 projection tests. The heavy take also shows a limit of close-ups. Debris can cover the pose. Adjust the camera or shorten the hold before adding more effects.
 
 ## Live game design
 
-**Confirm the ending.** The [director](../../src/player/bulletDirector.ts) checks the lethal hit against the wave clear on the same update or the next. [Waves](../../src/enemies/waves.ts) check pending spawns before declaring a clear. Physical projectiles can arrive after that check. In a solo campaign the last enemy counts, as does an identified [mission squad clear](../../src/campaign/host.ts) with no other living enemy within 18 meters. Another kill in the meantime invalidates the candidate. Co-op, PvP, seats, cutscenes, machines, bosses, shots under five meters, steep or obstructed camera paths, and wave breaks that remove bodies stay in first person.
+**Check the local fight.** The [director](../../src/player/bulletDirector.ts) can select the last immediate threat while a wave continues. [Nearby enemies](../../src/enemies/bulletThreat.ts) within 12 meters count even behind cover. A soldier who sees you, is attacking you, or saw you or fired within the last 1.5 seconds counts from farther away. Other enemies use line of sight and attack state. Hearing a shot and shared squad reports alone do not count. New threats interrupt the reaction. This check never clears a wave or awards its bonus.
+
+Wave clears and marked mission endings still qualify, including a final target taken by surprise at a distance. The check accepts the next simulation step for projectiles arriving after the wave update. Co-op, PvP, seats, cutscenes, machines, bosses, shots under five meters, steep or obstructed paths and wave breaks that remove bodies stay in first person.
 
 **Record the load.** The [weapon](../../src/weapons/Weapons.ts) brackets the actual volley. Copy the lethal point before combat recycles it. Capture the other pellet directions on both sides of the lethal pellet. [Visuals](../../src/player/shotVisual.ts) use the fitted ammunition, including single needles, flechette fans, buckshot and slug conversions. The close-up compresses spread and staggers the neighboring projectiles to keep the silhouettes readable. The Gaff, stakes and shells supply their launch position and final direction on a direct kill, even if the player has since switched weapons. A quadratic arc matches those endpoints and the terminal slope. Curved paths are a visual approximation. Splash damage, delayed damage and bank shots do not get a fabricated straight flight.
 
-**Cut on contact.** Combat resolves once on its original tick, including the sound, score and damage. For 400–690 ms of real time, hold the resulting scene and track beside the projectile, keeping the already-hit enemy beyond the edge of the shot. Test both sides for clearance. Cut to the actual reaction and run player and world clocks at up to 44% for 560 ms. Automatic fire uses normal cadence, ammo, recoil and hit detection. The director never requests another shot. The demo above can show a longer approach because its one stationary actor can wait for the ray.
+**Show contact.** Save the victim’s pose and gear before the death animation or ragdoll takes over. The macro view and the close-up share a continuous tip position. Hold the pose and suppress impact particles until the nose reaches the hit point, then show the actual reaction. Short projectiles remain visible for the first 85 ms of entry. The effect is a replay. Score, hit detection and damage resolve on their original tick.
+
+**Keep the burst visible.** Each follow-up uses the fired ray’s origin, direction and stop, including the first corpse it struck. Instances replace normal tracers in this view. The camera slows their final travel for readability, so the visual can trail the underlying hit. Misses can pass the falling body. The weapon still controls cadence, ammunition and recoil.
 
 **Return control.** Only the draw borrows the game lens. Restore the camera, viewmodel visibility and tracer layer even when drawing throws. Pause, death, damage and run changes release the director's own time request and restore the HUD. The flight and reaction run for a fixed duration regardless of firing. Longer player-controlled slow motion remains a demo experiment.

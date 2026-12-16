@@ -1316,7 +1316,7 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
         this.strafeBurstLeft = 9;
         this.strafeBurstCd = 0;
         this.strikeCooldown = 4.6;
-        this.ctx.audio?.play?.('gunship_gun', { position: this.position, volume: 0.85, pitch: 0.72 });
+        this.ctx.audio?.play?.('warthog_pass', { position: this.position, volume: 0.85, pitch: 1 });
       }
       return;
     }

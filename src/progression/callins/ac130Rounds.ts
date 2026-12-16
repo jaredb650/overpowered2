@@ -50,6 +50,8 @@ const LOOKS: Readonly<Record<RoundKind | 'flare', Look>> = {
 /** The laser is a line, drawn as a long thin spark from the sensor to the spot. */
 const LASER = { minPx: 1.3, r: 9, g: 1.2, b: 0.8 };
 
+const isLive = (s: Spark): boolean => s.live;
+
 interface Spark {
   live: boolean;
   kind: SparkKind;
@@ -318,6 +320,9 @@ export class Ac130Rounds {
   }
 
   update(dt: number): void {
+    // Reading clientHeight can force a layout after HUD writes. Skip it on idle frames,
+    // including the frame after the final instance was cleared.
+    if (this.mesh.count === 0 && this.coneMesh.count === 0 && !this.laserOn && !this.bomb.live && !this.sparks.some(isLive)) return;
     const camera = this.ctx.render.camera;
     const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(this.ctx.render.renderer.domElement.clientHeight, 1);
     let count = 0;

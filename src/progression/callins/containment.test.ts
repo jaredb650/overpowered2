@@ -86,6 +86,24 @@ function land(ship: THREE.Vector3, fire: (b: Battery) => void): { kind: ImpactKi
   return landed!;
 }
 
+it('avoids layout reads for idle effects and clears the last visible instance', () => {
+  let reads = 0;
+  const canvas = { get clientHeight() { reads++; return 900; } };
+  const render = { ...ctx.render, renderer: { domElement: canvas }, scene: new THREE.Scene() };
+  const fx = new Ac130Rounds({ ...ctx, render } as unknown as Ctx, { group: () => new THREE.Group() } as unknown as ModelMaterials);
+  fx.update(DT);
+  expect(reads).toBe(0);
+  fx.flash(V(0, 0, -10), 1, DT * 2, 1, 1, 1, 1);
+  fx.update(DT);
+  const mesh = render.scene.getObjectByName('ac130.rounds') as THREE.InstancedMesh;
+  expect(mesh.count).toBeGreaterThan(0);
+  fx.update(DT);
+  expect(mesh.count).toBe(0);
+  const before = reads;
+  fx.update(DT);
+  expect(reads).toBe(before);
+});
+
 describe('the gunship over invisible containment', () => {
   const { radius, altitude } = AC130.orbit;
 

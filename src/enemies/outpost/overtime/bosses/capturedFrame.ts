@@ -50,7 +50,9 @@ export const MAX_HULL_HIT = Math.round(CFG.hull * CFG.hitCap);
 export const PAD_INNER_MARGIN = 1.75;
 /** Close-range arm sweep damage (fallback when legs cannot jump or stomp is on cooldown). */
 export const ARM_SWEEP_DAMAGE = 55;
-export const ARM_SWEEP_TELL = 0.55;
+export const ARM_SWEEP_TELL = 0.7;
+const SWEEP_HALF_ARC = Math.PI * 0.4;
+const SALVO_GAP = 0.55;
 /** Climb-out duration after hull hits 0 (strictly <= 2.0 s). */
 export const ROOK_CLIMB_OUT_S = 1.2;
 /** Boss death slow-motion duration when Rook is killed or captured (seconds, real time). */
@@ -684,11 +686,15 @@ function buildHeroOverlay(materials: ModelMaterials, storesNumber: string): Hero
 }
 
 /** Builds a flat world-space ground warning ring for the 3.0 s arrival and jet-stomp landing tells. */
-function buildWarningRing(): { group: THREE.Group; fill: THREE.Mesh; matOuter: THREE.MeshBasicMaterial; matFill: THREE.MeshBasicMaterial; dispose(): void } {
+function buildWarningRing() {
   const group = new THREE.Group();
   const outerGeo = new THREE.RingGeometry(0.86, 1.0, 36);
   outerGeo.rotateX(-Math.PI / 2);
   const matOuter = new THREE.MeshBasicMaterial({ color: '#ff5024', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+  const sector = new THREE.RingGeometry(0.95, 1, 40, 1, Math.PI / 2 - SWEEP_HALF_ARC, 2 * SWEEP_HALF_ARC);
+  const sectorFill = new THREE.CircleGeometry(1, 40, Math.PI / 2 - SWEEP_HALF_ARC, 2 * SWEEP_HALF_ARC);
+  sector.rotateX(-Math.PI / 2);
+  sectorFill.rotateX(-Math.PI / 2);
   const outer = new THREE.Mesh(outerGeo, matOuter);
   group.add(outer);
 
@@ -696,7 +702,8 @@ function buildWarningRing(): { group: THREE.Group; fill: THREE.Mesh; matOuter: T
   fillGeo.rotateX(-Math.PI / 2);
   const matFill = new THREE.MeshBasicMaterial({ color: '#ff8a24', transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
   const fill = new THREE.Mesh(fillGeo, matFill);
-  fill.position.y = -0.01;
+  // This offset is scaled by the 11–12 m radius. Keep the fill above the floor.
+  fill.position.y = -0.001;
   group.add(fill);
   group.visible = false;
 
@@ -705,7 +712,15 @@ function buildWarningRing(): { group: THREE.Group; fill: THREE.Mesh; matOuter: T
     fill,
     matOuter,
     matFill,
+    sweep(yaw: number | null) {
+      outer.geometry = yaw === null ? outerGeo : sector;
+      fill.geometry = yaw === null ? fillGeo : sectorFill;
+      group.rotation.y = yaw ?? 0;
+      group.scale.setScalar(yaw === null ? CFG.weapons.stomp.radius : CFG.closeIn);
+    },
     dispose() {
+      sector.dispose();
+      sectorFill.dispose();
       outerGeo.dispose();
       fillGeo.dispose();
       matOuter.dispose();
@@ -770,6 +785,7 @@ export interface CapturedFrameOptions {
   readonly pads?: readonly MechPad[];
   readonly occupiedPads?: () => ReadonlySet<string>;
   readonly onRookSpawn?: (frame: CapturedFrame, pos: THREE.Vector3) => Enemy | null;
+  readonly onRadio?: (flags: Record<string, boolean>, important?: boolean) => void;
   readonly onBossEvent?: (state: 'arrived' | 'part' | 'pilotOut', part: FramePart | null) => void;
   readonly roll?: () => number;
   /** Co-op guest mirror mode: renders host state and forwards shots instead of running local AI or damage. */
@@ -789,6 +805,8 @@ export interface RemoteFrameState {
   readonly hull: number;
   readonly parts: [number, number, number, number, number, number];
   readonly attack: CapturedAttackKind;
+  readonly sweepClock?: number;
+  readonly sweepYaw?: number;
   readonly kneeling: boolean;
   readonly jumpInAir: boolean;
   readonly hatchOpen: number;
@@ -837,6 +855,9 @@ export class CapturedFrame implements ExtraTarget {
   rookSoldier: Soldier | null = null;
   rookOutcome: 'none' | 'dead' | 'captured' = 'none';
   climbOutLeft = 0;
+  private pilotCallIn = 2.2;
+  private pilotHurt = false;
+  private pilotYielded = false;
   /** Guest mirror: replicated W.O. Rook uid & last synced health for the compact HUD bar. */
   remoteRookUid = 0;
   remoteRookHp: number = CFG.pilot.health;
@@ -877,6 +898,10 @@ export class CapturedFrame implements ExtraTarget {
   private strafeDir = 1;
   private strafeFlipIn = 3.5;
   private attackClock = 0;
+  private sweepYaw = 0;
+  private missilesFired = 0;
+  private splitVolley = false;
+  private readonly radio?: (flags: Record<string, boolean>, important?: boolean) => void;
   private rotaryShotIn = 0;
   private rotaryCooldown = 1.6;
   private cannonCooldown = 3.2;
@@ -909,6 +934,7 @@ export class CapturedFrame implements ExtraTarget {
     this.occupiedPads = opts.occupiedPads ?? (() => new Set());
     this.onRookSpawn = opts.onRookSpawn;
     this.onBossEvent = opts.onBossEvent;
+    this.radio = opts.onRadio;
     this.onRemoteHit = opts.onRemoteHit;
     this.roll = opts.roll ?? Math.random;
 
@@ -1041,7 +1067,7 @@ export class CapturedFrame implements ExtraTarget {
     this.torsoYaw = yaw;
 
     this.warningRing.group.position.set(pad.x, pad.y + 0.08, pad.z);
-    this.warningRing.group.scale.setScalar(CFG.weapons.stomp.radius);
+    this.warningRing.sweep(null);
     this.warningRing.fill.scale.setScalar(0.05);
     this.warningRing.group.visible = true;
 
@@ -1100,6 +1126,8 @@ export class CapturedFrame implements ExtraTarget {
     this.rookSoldier = null;
     this.rookOutcome = 'none';
     this.climbOutLeft = 0;
+    this.pilotCallIn = 2.2;
+    this.pilotHurt = this.pilotYielded = false;
     this.canopyBlown = false;
     this.canopyBlowElapsed = 0;
     this.hatchOpenBlend = 0;
@@ -1140,6 +1168,23 @@ export class CapturedFrame implements ExtraTarget {
     }
 
     if (this.phase === 'pilotOnFoot') {
+      const rook = this.rookEnemy;
+      if (rook?.alive && this.radio && !this.pilotYielded) {
+        this.pilotCallIn -= dt;
+        if (this.rookSoldier?.surrendered) {
+          this.pilotYielded = true;
+          this.radio({ surrendering: true }, true);
+        } else if (!this.rookSoldier || this.rookSoldier.fighting) {
+          if (!this.pilotHurt && rook.health <= rook.maxHealth * 0.35) {
+            this.pilotHurt = true;
+            this.pilotCallIn = 15;
+            this.radio({ onFoot: true, lowHp: true }, true);
+          } else if (this.pilotCallIn <= 0) {
+            this.pilotCallIn = 15;
+            this.radio({ onFoot: true });
+          }
+        }
+      }
       this.collapseBlend = damp(this.collapseBlend, 1, 5, dt);
       this.syncVisuals(dt);
       this.emitWreckSmoke(dt, 0.38);
@@ -1167,7 +1212,7 @@ export class CapturedFrame implements ExtraTarget {
     this.closeCooldown = Math.max(0, this.closeCooldown - dt);
 
     // Smooth torso tracking toward target player.
-    this.torsoYaw = dampAngle(this.torsoYaw, aimYaw, 4.2, dt);
+    this.torsoYaw = dampAngle(this.torsoYaw, this.attack === 'sweep' ? this.sweepYaw : aimYaw, 4.2, dt);
 
     // Office window-raking kneel or both-legs-broken forced kneel.
     const wantKneel = this.brokenLegs >= 2 || (
@@ -1176,6 +1221,7 @@ export class CapturedFrame implements ExtraTarget {
       && !this.jumpInAir
       && shouldKneelForOfficeWindows(this.currentPad, target)
     );
+    if (wantKneel && !this.kneeling && this.brokenLegs < 2) this.radio?.({ officeMap: true });
     this.kneeling = wantKneel;
     this.kneelBlend = damp(this.kneelBlend, wantKneel ? 1 : 0, 5.5, dt);
 
@@ -1210,11 +1256,11 @@ export class CapturedFrame implements ExtraTarget {
       }
 
       if (!this.jumpInAir) {
-        this.updatePadLocomotion(dt, toX, toZ, dist);
+        if (this.attack !== 'sweep') this.updatePadLocomotion(dt, toX, toZ, dist);
         if (this.attack === 'rotary') this.updateRotary(dt, target);
         else if (this.attack === 'cannon') this.updateCannon(dt, target);
         else if (this.attack === 'missiles') this.updateMissiles(dt, target);
-        else if (this.attack === 'sweep') this.updateArmSweep(dt, target);
+        else if (this.attack === 'sweep') this.updateArmSweep(dt);
         else if (target.alive) this.chooseAttack(dist, target);
       }
     }
@@ -1324,10 +1370,17 @@ export class CapturedFrame implements ExtraTarget {
       }
       if (this.parts.leftArm > 0 || this.parts.rightArm > 0) {
         this.attack = 'sweep';
+        this.radio?.({ weaponStomp: true });
+        this.sweepYaw = Math.atan2(this.position.x - target.x, this.position.z - target.z);
+        this.warningRing.sweep(this.sweepYaw);
+        this.warningRing.group.position.copy(this.position);
+        this.warningRing.group.position.y += 0.08;
+        this.warningRing.fill.scale.setScalar(0.1);
+        this.warningRing.group.visible = true;
         this.attackClock = 0;
         this.closeCooldown = 4.5;
         this.ctx.audio.play('enemy_swing', { position: this.position, pitch: 0.45, volume: 0.9 });
-        this.ctx.hud.feed('CAPTURED FRAME — ARM SWEEP!', '#ffae33');
+        this.ctx.hud.feed('CAPTURED FRAME — ARM SWEEP · GET BEHIND IT!', '#ffae33');
         return;
       }
     }
@@ -1335,9 +1388,12 @@ export class CapturedFrame implements ExtraTarget {
     // 2. Shoulder Missile Pod (4 arcing missiles; works even over walls/skylights when LOF is blocked!).
     if (this.parts.missilePod > 0 && this.missileCooldown <= 0 && dist < 110) {
       this.attack = 'missiles';
+      this.radio?.({ weaponMissiles: true });
+      this.splitVolley = this.hull <= this.maxHull / 2;
+      this.missilesFired = 0;
       this.attackClock = 0;
       this.ctx.audio.play('missile_incoming', { position: this.position, pitch: 1.05, volume: 0.75 });
-      this.ctx.hud.feed('CAPTURED FRAME — MISSILE POD HATCHES OPEN!', '#ff6a28');
+      this.ctx.hud.feed(this.splitVolley ? 'CAPTURED FRAME — TWO MISSILE SALVOS!' : 'CAPTURED FRAME — MISSILE POD HATCHES OPEN!', '#ff6a28');
       return;
     }
 
@@ -1346,6 +1402,7 @@ export class CapturedFrame implements ExtraTarget {
     // 3. Heavy Cannon (0.9 s laser tell -> 70 dmg, 6.5 m radius).
     if (this.parts.rightArm > 0 && this.cannonCooldown <= 0 && dist < 120) {
       this.attack = 'cannon';
+      this.radio?.({ weaponCannon: true });
       this.attackClock = 0;
       this.cannonAim.set(target.x, target.y + 1.35, target.z);
       this.ctx.audio.play('sniper_charge', { position: this.armMuzzleWorld(true, _p), pitch: 0.74, volume: 0.9 });
@@ -1356,6 +1413,7 @@ export class CapturedFrame implements ExtraTarget {
     // 4. Rotary Gun (0.65 s spin-up whine tell -> 1.45 s sweeping burst, 9 dmg/round).
     if (this.parts.leftArm > 0 && this.rotaryCooldown <= 0 && dist < 105) {
       this.attack = 'rotary';
+      this.radio?.({ weaponRotary: true });
       this.attackClock = 0;
       this.rotaryShotIn = 0;
       this.ctx.audio.play('minigun_spinup', { position: this.armMuzzleWorld(false, _p), pitch: 0.88, volume: 0.85 });
@@ -1468,7 +1526,7 @@ export class CapturedFrame implements ExtraTarget {
     // Open all 4 hatches visibly over the 0.5 s tell!
     this.hatchOpenBlend = clamp(this.attackClock / w.tell);
     this.overlay.hatchGlow.visible = true;
-    if (this.attackClock < w.tell) return;
+    if (this.attackClock < w.tell + (this.missilesFired ? SALVO_GAP : 0)) return;
 
     const podWorld = this.body.place(FRAME_PLACES.shoulders[0], _p);
     this.ctx.audio.play('enemy_rocket_fire', { position: podWorld, pitch: 1.06, volume: 0.92 });
@@ -1494,8 +1552,11 @@ export class CapturedFrame implements ExtraTarget {
     }
 
     const dmg = Math.min(MAX_FRAME_ATTACK_HIT, w.damage);
-    for (let i = 0; i < w.count; i++) {
-      const fan = (i - (w.count - 1) * 0.5) * 0.22;
+    // Reacquire between pairs. Destroying the pod during the pause cancels the second pair.
+    const count = this.splitVolley ? w.count / 2 : w.count;
+    for (let n = 0; n < count; n++) {
+      const i = this.missilesFired + n;
+      const fan = (n - (count - 1) * 0.5) * 0.22;
       _dir.set(aimX - podWorld.x, aimY - podWorld.y, aimZ - podWorld.z).normalize();
       _dir.applyAxisAngle(_up, fan);
       _dir.y = clamp(_dir.y + 0.44 + (i % 2) * 0.08, 0.22, 0.82);
@@ -1518,14 +1579,33 @@ export class CapturedFrame implements ExtraTarget {
       });
     }
 
+    this.missilesFired += count;
+    if (this.missilesFired < w.count) return;
     this.attack = 'none';
     this.missileCooldown = 10.5 + this.roll() * 2.0;
     this.overlay.hatchGlow.visible = false;
   }
 
-  private updateArmSweep(dt: number, target: { x: number; y: number; z: number; alive: boolean }): void {
+  private clearImpactPath(from: THREE.Vector3, to: THREE.Vector3, d: number): boolean {
+    if (d < 0.2) return true;
+    // Trace from the victim so a shin collider cannot hide a wall behind it.
+    _p.copy(to);
+    _p.y += 1;
+    _dir.subVectors(from, to).normalize();
+    const blocked = this.ctx.physics.raycastInto(_p, _dir, d, CG.World, _rayHit);
+    return !blocked || this.zones.some(zone => zone.collider === _rayHit.collider);
+  }
+
+  private updateArmSweep(dt: number): void {
+    const before = this.attackClock;
     this.attackClock += dt;
+    if (before >= ARM_SWEEP_TELL) {
+      if (this.attackClock >= ARM_SWEEP_TELL + 0.35) this.attack = 'none';
+      return;
+    }
+    this.warningRing.fill.scale.setScalar(clamp(this.attackClock / ARM_SWEEP_TELL, 0.1, 1));
     if (this.attackClock < ARM_SWEEP_TELL) return;
+    this.warningRing.group.visible = false;
 
     const reach = CFG.closeIn;
     this.ctx.fx.ring(_p.set(this.position.x, this.position.y + 1.2, this.position.z), _up, '#ff9838', reach * 0.75);
@@ -1535,21 +1615,23 @@ export class CapturedFrame implements ExtraTarget {
     for (const p of players) {
       if (!p.alive) continue;
       const d = Math.hypot(p.position.x - this.position.x, p.position.z - this.position.z);
-      if (d <= reach && Math.abs(p.position.y - this.position.y) <= 3.5) {
+      const forward = (this.position.x - p.position.x) * Math.sin(this.sweepYaw)
+        + (this.position.z - p.position.z) * Math.cos(this.sweepYaw);
+      if (d <= reach && forward >= d * Math.cos(SWEEP_HALF_ARC)
+        && Math.abs(p.position.y - this.position.y) <= 2.5 && this.clearImpactPath(this.position, p.position, d)) {
         p.takeDamage({ amount: dmg, from: this.position, type: 'crush', source: 'captured_frame_sweep' });
         _dir.set(p.position.x - this.position.x, 0.35, p.position.z - this.position.z).normalize().multiplyScalar(15);
         p.push(_dir);
         if (p === this.ctx.player) this.ctx.camera.addTrauma(0.55);
       }
     }
-    void target;
-    this.attack = 'none';
   }
 
   /** Initiates a jet jump from the current pad onto `dest` (always a valid `MechPad`!). */
   startJetJumpTo(dest: MechPad, isCloseStomp: boolean): void {
     if (!this.canJump) return;
     this.attack = 'stomp';
+    this.radio?.(isCloseStomp ? { weaponStomp: true } : { unseen: true, reposition: true });
     this.attackClock = 0;
     this.jumpElapsed = 0;
     this.jumpInAir = false;
@@ -1563,12 +1645,12 @@ export class CapturedFrame implements ExtraTarget {
 
     // Show landing ring tell immediately at destination pad!
     this.warningRing.group.position.set(dest.x, dest.y + 0.08, dest.z);
-    this.warningRing.group.scale.setScalar(CFG.weapons.stomp.radius);
+    this.warningRing.sweep(null);
     this.warningRing.fill.scale.setScalar(0.1);
     this.warningRing.group.visible = true;
 
     this.ctx.audio.play('steam_burst', { position: this.position, pitch: 0.82, volume: 0.85 });
-    this.ctx.hud.feed(isCloseStomp ? 'CAPTURED FRAME — JET STOMP!' : 'CAPTURED FRAME — JUMPING TO NEW PAD', '#ffae33');
+    this.ctx.hud.feed(isCloseStomp ? 'CAPTURED FRAME — JUMP THE IMPACT!' : 'CAPTURED FRAME — JUMPING TO NEW PAD', '#ffae33');
   }
 
   private updateJetJump(dt: number, target: { x: number; y: number; z: number }): void {
@@ -1627,7 +1709,7 @@ export class CapturedFrame implements ExtraTarget {
     for (const p of players) {
       if (!p.alive) continue;
       const d = Math.hypot(p.position.x - at.x, p.position.z - at.z);
-      if (d <= stomp.radius && Math.abs(p.position.y - at.y) <= 3.5) {
+      if (d <= stomp.radius && Math.abs(p.position.y - at.y) <= 1.05 && this.clearImpactPath(at, p.position, d)) {
         const falloff = clamp(1 - d / (stomp.radius + 2), 0.45, 1);
         const dmg = Math.min(MAX_FRAME_ATTACK_HIT, stomp.damage * falloff);
         p.takeDamage({ amount: dmg, from: at, type: 'crush', source: 'captured_frame_stomp' });
@@ -1764,6 +1846,7 @@ export class CapturedFrame implements ExtraTarget {
         this.parts.canopy = Math.max(0, this.parts.canopy - partDealt);
         const afterStage = this.canopyStage;
         if (afterStage > beforeStage) {
+          this.radio?.({ canopyCrack: true, [`canopyStage${afterStage}`]: true }, true);
           audio.play('glass_break', { position: point, pitch: 0.95, volume: 0.85 });
           fx.chips(point, 0xa8d8ee, 14);
         }
@@ -1829,6 +1912,7 @@ export class CapturedFrame implements ExtraTarget {
         break;
       case 'leftLeg':
       case 'rightLeg':
+        this.radio?.({ partLeg: true, partBreak: true, [this.brokenLegs === 1 ? 'brokenLeg1' : 'brokenLeg2']: true }, true);
         if (this.brokenLegs >= 2) {
           this.kneeling = true;
           hud.feed('CAPTURED FRAME — BOTH LEGS CRIPPLED · IMMOBILISED', '#ffc14a');
@@ -1838,6 +1922,10 @@ export class CapturedFrame implements ExtraTarget {
         break;
       case 'canopy':
         break;
+    }
+    if (this.attack === 'sweep' && this.parts.leftArm <= 0 && this.parts.rightArm <= 0) {
+      this.warningRing.group.visible = false;
+      this.attack = 'none';
     }
     this.onBossEvent?.('part', part);
   }
@@ -2016,7 +2104,13 @@ export class CapturedFrame implements ExtraTarget {
       const pitch = this.phase === 'active'
         ? clamp(Math.atan2((target.y + 1.2) - _p.y, Math.max(2, Math.hypot(target.x - _p.x, target.z - _p.z))), -0.65, 0.45)
         : -0.4;
-      gun.point(_p, this.torsoYaw, pitch, dt || 1 / 60);
+      if (this.attack === 'sweep') {
+        // Pull back, cross the marked sector at impact, then ease the arms back to guard.
+        const t = this.attackClock - ARM_SWEEP_TELL;
+        const draw = clamp(this.attackClock / 0.35);
+        const arc = Math.sin(clamp(t / 0.16, -1, 1) * Math.PI / 2) * draw * clamp((0.35 - t) / 0.19);
+        gun.point(_p, this.torsoYaw + arc * SWEEP_HALF_ARC, pitch - 0.36 * draw, dt || 1 / 60);
+      } else gun.point(_p, this.torsoYaw, pitch, dt || 1 / 60);
     }
 
     this.paintCenter.set(this.position.x, this.position.y + 4.0 - this.kneelBlend * 1.2, this.position.z);
@@ -2153,6 +2247,7 @@ export class CapturedFrame implements ExtraTarget {
         Math.ceil(this.parts.canopy),
       ],
       attack: this.attack,
+      ...(this.attack === 'sweep' ? { sweepClock: Math.round(this.attackClock * 100) / 100, sweepYaw: this.sweepYaw } : {}),
       kneeling: this.kneeling,
       jumpInAir: this.jumpInAir,
       hatchOpen: Math.round(this.hatchOpenBlend * 100) / 100,
@@ -2185,6 +2280,7 @@ export class CapturedFrame implements ExtraTarget {
       this.parts[key] = clamp(s.parts[i] ?? 0, 0, CFG.parts[key]);
     }
     this.attack = s.attack;
+    this.attackClock = s.sweepClock ?? 0;
     this.kneeling = s.kneeling;
     this.jumpInAir = s.jumpInAir;
     this.hatchOpenBlend = clamp(s.hatchOpen, 0, 1);
@@ -2194,7 +2290,7 @@ export class CapturedFrame implements ExtraTarget {
 
     if (s.ring) {
       this.warningRing.group.position.set(s.ring[0], s.ring[1], s.ring[2]);
-      this.warningRing.group.scale.setScalar(CFG.weapons.stomp.radius);
+      this.warningRing.sweep(s.attack === 'sweep' ? s.sweepYaw ?? s.torsoYaw : null);
       this.warningRing.fill.scale.setScalar(clamp(s.ring[3], 0.05, 1));
       this.warningRing.group.visible = true;
     } else {
@@ -2257,6 +2353,7 @@ export class CapturedFrame implements ExtraTarget {
   /** Co-op guest: smooth interpolation and visual FX update each frame. */
   animateRemote(dt: number): void {
     if (!this.remoteMode || !this.netSynced || this.phase === 'idle') return;
+    if (this.attack === 'sweep') this.attackClock += dt;
     const rate = 18;
     const dist = this.position.distanceTo(this.netTargetPos);
     if (dist > 14) {
@@ -2518,6 +2615,7 @@ export class CapturedFrameController {
         return s;
       },
       onRookSpawn: (frame, pos) => this.spawnRookFor(frame, pos),
+      onRadio: (flags, important) => this.outpost?.overtimeNet?.bossCue('capturedFrame', flags, important),
       onBossEvent: (state, part) => {
         this.ctx.events.emit('overtime:boss', {
           kind: 'capturedFrame',

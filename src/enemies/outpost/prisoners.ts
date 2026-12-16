@@ -35,8 +35,8 @@ const HIT_GRACE = 2.5;
 const ISOLATED = 14;
 const LOST_SHARE = 0.34;
 const BADLY_HURT = 0.45;
-/** Share of a failed look that keeps him from trying again soon. */
-const AFTER_NO = 3;
+/** After deciding to stay in the fight, give it time to turn around. */
+const AFTER_NO = 4;
 
 /** Metres an ally's gunfire counts as a rescue, how fresh it must be, and how close his own gun must be to go for it. */
 const RESCUE_RANGE = 24;
@@ -173,17 +173,21 @@ export class Prisoners {
   /** A man takes stock. Runs on the morale tick. */
   judge(s: Soldier, now: number): void {
     const { o } = this;
-    if (!s.fighting || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
+    if (!s.fighting || s.holdout || s.refused || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
     if (o.moraleOfficers?.isProtected(s)) return;
     s.judgeAt = now + JUDGE_EVERY;
-    if (now - s.hitAt < HIT_GRACE || this.signs(s) < s.rankDef.signs) return;
+    if (now - s.hitAt < HIT_GRACE) return;
+    const signs = this.signs(s);
+    if (signs < s.rankDef.signs) return;
+    // If the decision is marginal, give the teammate still fighting for him a chance.
+    if (signs === s.rankDef.signs && s.state === 'shaken' && this.friendsFiring(s, now)) return;
     if (chance(this.willingness(s))) o.collapse(s, 'surrender');
     else s.judgeAt = now + AFTER_NO;
   }
 
   /** His nerve has gone. Whether he stops or keeps running depends on what he can see. */
   fateOf(s: Soldier, now: number): 'surrender' | 'flee' {
-    const ready = this.o.doctrine.surrender && now - s.hitAt >= HIT_GRACE && this.signs(s) >= s.rankDef.signs - 1;
+    const ready = !s.refused && this.o.doctrine.surrender && now - s.hitAt >= HIT_GRACE && this.signs(s) >= s.rankDef.signs - 1;
     return ready && chance(this.willingness(s)) ? 'surrender' : 'flee';
   }
 
@@ -217,7 +221,7 @@ export class Prisoners {
   private friendsFiring(s: Soldier, now: number): boolean {
     const r2 = RESCUE_RANGE * RESCUE_RANGE;
     for (const m of this.o.soldiers) {
-      if (m.fighting && now - m.firedAt < RESCUE_FRESH && m.e.position.distanceToSquared(s.e.position) < r2) return true;
+      if (m !== s && m.fighting && now - m.firedAt < RESCUE_FRESH && m.e.position.distanceToSquared(s.e.position) < r2) return true;
     }
     return false;
   }

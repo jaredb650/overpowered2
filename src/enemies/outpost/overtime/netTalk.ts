@@ -158,6 +158,8 @@ const ANSWER_TRIES = 24;
 
 export class OvertimeNet {
   private now = 0;
+  private nextBossCue = 0;
+  private provostIntro = 0;
   private round = 0;
   private readonly jobs: Job[] = [];
   private theatreHeard = false;
@@ -201,7 +203,8 @@ export class OvertimeNet {
   }
 
   reset(): void {
-    this.now = this.round = this.take = 0;
+    this.now = this.round = this.take = this.nextBossCue = 0;
+    this.provostIntro++;
     this.jobs.length = 0;
     this.theatreHeard = false;
     this.netAt = Infinity;
@@ -274,6 +277,8 @@ export class OvertimeNet {
       return;
     }
     this.round = round;
+    this.nextBossCue = 0;
+    this.provostIntro++;
     this.theatreHeard = false;
     this.palletShot.clear();
     this.netAt = this.voice.roll() < NET_CHANCE ? this.now + this.gap(NET_FROM) : Infinity;
@@ -407,42 +412,51 @@ export class OvertimeNet {
     return -1;
   }
 
-  /** Stage 4W: Captured Frame (W.O. Rook) and Provost Marshal boss net callouts & squad reactions. */
+  /** Moves share airtime. A lost system or a stage change can cut a move short. */
+  bossCue(kind: BossKind, flags: Record<string, boolean>, important = false): number {
+    if (!this.isActive() || (!important && this.now < this.nextBossCue)) return -1;
+    const frame = kind === 'capturedFrame';
+    const seconds = this.voice.special?.(frame ? 'otFrameBoss' : 'otProvostBoss', { [kind]: true, ...flags },
+      frame ? { speaker: 'W.O. Rook', squad: 'Frame' } : { speaker: 'Provost Marshal', squad: 'Provost' }) ?? -1;
+    if (seconds > 0) this.nextBossCue = this.now + Math.max(3.5, seconds + STEP);
+    return seconds;
+  }
+
   private bossEvent(e: NetEvents['overtime:boss']): void {
     if (e.kind === 'capturedFrame') {
-      if (e.state === 'arrived') {
-        const flags: Record<string, boolean> = { capturedFrame: true, arrived: true };
-        if (e.ordinal >= 3) flags.twoFrames = true;
-        const s = this.saySpecialOrTrooper('otFrameBoss', flags, { speaker: 'W.O. Rook', squad: 'Frame' });
-        this.later(Math.max(STEP, s > 0 ? s + STEP : STEP), () => this.trooperSay('otFrameSquad', { any: true }, { capturedFrame: true, near: true }), ANSWER_TRIES);
-      } else if (e.state === 'part') {
-        const flags: Record<string, boolean> = { capturedFrame: true, partBreak: true };
-        if (e.part) {
-          if (e.part === 'leftLeg' || e.part === 'rightLeg') flags.partLeg = true;
-          else flags[`part${cap(e.part)}`] = true;
-        }
-        this.saySpecialOrTrooper('otFrameBoss', flags, { speaker: 'W.O. Rook', squad: 'Frame' });
-      } else if (e.state === 'pilotOut') {
-        const s = this.saySpecialOrTrooper('otFrameBoss', { capturedFrame: true, pilotOut: true, hullZero: true }, { speaker: 'W.O. Rook', squad: 'Frame' });
-        this.later(Math.max(STEP, s > 0 ? s + STEP : STEP), () => this.trooperSay('otFrameSquad', { any: true }, { capturedFrame: true, pilotOut: true }), ANSWER_TRIES);
+      if (e.state === 'arrived' || e.state === 'pilotOut') {
+        const arrival = e.state === 'arrived';
+        const seconds = this.bossCue(e.kind, arrival ? { arrived: true } : { pilotOut: true, hullZero: true }, true);
+        this.later(Math.max(0, seconds) + STEP, () => this.trooperSay('otFrameSquad', { any: true },
+          { capturedFrame: true, [arrival ? 'near' : 'pilotOut']: true }), ANSWER_TRIES);
+      } else if (e.state === 'part' && e.part && e.part !== 'canopy' && !e.part.endsWith('Leg')) {
+        // Leg count and canopy stage are known to the individual Frame.
+        this.bossCue(e.kind, { partBreak: true, [`part${cap(e.part)}`]: true }, true);
       } else if (e.state === 'dead' || e.state === 'captured') {
-        this.trooperSay('otFrameSquad', { any: true }, { capturedFrame: true, [e.state === 'dead' ? 'bossDead' : 'bossCaptured']: true });
+        const dead = e.state === 'dead';
+        const seconds = this.bossCue(e.kind, { [dead ? 'killed' : 'captured']: true }, true);
+        this.later(Math.max(0, seconds) + STEP, () => this.trooperSay('otFrameSquad', { any: true },
+          { capturedFrame: true, [dead ? 'bossDead' : 'bossCaptured']: true }), ANSWER_TRIES);
       }
       return;
     }
-    // Provost Marshal
+
+    const intro = ++this.provostIntro;
     if (e.state === 'arrived') {
-      const flags: Record<string, boolean> = { provost: true, arrived: true, [e.ordinal === 1 ? 'firstAppearance' : 'repeatAppearance']: true };
-      const s = this.saySpecialOrTrooper('otProvostBoss', flags, {
-        speaker: 'Provost Marshal', squad: 'Provost', slots: { killsWords: 'multiple', prisonersWords: 'several' },
+      // Leave room for Whitcombe. The actual run counts are displayed by the manager.
+      const delay = e.ordinal === 1 ? 7.9 : 5;
+      this.nextBossCue = this.now + delay;
+      this.later(delay, () => {
+        if (this.provostIntro !== intro) return 0;
+        const seconds = this.bossCue('provost', { segmentChange: true, segCaution: true }, true);
+        this.later(Math.max(0, seconds) + STEP, () => this.trooperSay('otProvostSquad', { any: true },
+          { provost: true, detail: true }), ANSWER_TRIES);
+        return seconds;
       });
-      this.later(Math.max(STEP, s > 0 ? s + STEP : STEP), () => this.trooperSay('otProvostSquad', { any: true }, { provost: true, detail: true }), ANSWER_TRIES);
     } else if (e.state === 'segment' && e.segment) {
-      this.saySpecialOrTrooper('otProvostBoss', { provost: true, segmentChange: true, [`seg${cap(e.segment)}`]: true }, {
-        speaker: 'Provost Marshal', squad: 'Provost',
-      });
+      this.bossCue('provost', { segmentChange: true, [`seg${cap(e.segment)}`]: true }, true);
     } else if (e.state === 'dead') {
-      this.trooperSay('otProvostSquad', { any: true }, { provost: true, bossDead: true });
+      this.later(3.5, () => this.trooperSay('otProvostSquad', { any: true }, { provost: true, bossDead: true }), ANSWER_TRIES);
     }
   }
 

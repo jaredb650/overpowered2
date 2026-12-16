@@ -33,7 +33,7 @@ describe('Item 9 talks', () => {
     expect(heard[3]!.radio).toBe(false);
   });
 
-  it('says each limb as it goes, opens the core at two, mends when left alone, and dies with the General logging it', () => {
+  it('says each limb as it goes, announces the first opening immediately, mends when left alone, and dies with the General logging it', () => {
     const { events, heard, run, talk } = setup();
     events.emit('overtime:troop', { troop: 'item9', id: 1, state: 'arrived' });
     run(20);
@@ -51,7 +51,7 @@ describe('Item 9 talks', () => {
     run(10);
     // (The General's status check may fall in here once the arm is mended: it has its own test.)
     expect(heard.map(h => h.clip).filter(c => !c?.startsWith('ot.net.item9.status.'))).toEqual([
-      'ot.item9.limbHurt.1', 'ot.item9.leftArm.1', 'ot.item9.head.1', 'ot.item9.coreOpen.1', 'ot.item9.bySound.1', 'ot.item9.mending.1',
+      'ot.item9.limbHurt.1', 'ot.item9.leftArm.1', 'ot.item9.coreOpen.1', 'ot.item9.head.1', 'ot.item9.bySound.1', 'ot.item9.mending.1',
       'ot.item9.dying.1', 'ot.net.item9.lost.1',
     ]);
     expect(talk.say(1, 'hunt')).toBe(false);

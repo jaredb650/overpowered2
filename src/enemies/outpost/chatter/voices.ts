@@ -112,8 +112,10 @@ export function clipKey(row: number, slots: Readonly<Record<string, string>>): s
  * {range}) swapped for the one value the pass rendered.
  */
 export function clipFor(row: number, slots: Readonly<Record<string, string>>, voice: number): string | null {
-  const v = VOICES[voice];
-  if (row < 0 || !v) return null;
+  // Named pilots and officers keep the same voice on the host and guests, regardless of the radio operator.
+  const role = RULES[row]?.concept;
+  const v = role === 'otFrameBoss' ? 'rook' : role === 'otProvostBoss' ? 'prov' : VOICES[voice];
+  if (!v || !RULES[row]) return null;
   const exact = `${clipKey(row, slots)}.${v}`;
   if (VOICED.clips.has(exact)) return exact;
   let lean: Record<string, string> | null = null;
@@ -131,7 +133,8 @@ export function clipFor(row: number, slots: Readonly<Record<string, string>>, vo
 
 /** The file for a relayed clip key (without voice suffix), or null if none was rendered. */
 export function relayClip(key: string | null | undefined, voice: number): string | null {
-  const v = VOICES[voice];
+  const v = key === 'ot.provost.death' ? 'prov'
+    : key === 'ot.provost.intro' || key === 'ot.provost.replacement' ? 'gwhit' : VOICES[voice];
   if (!key || !v) return null;
   const exact = `${key}.${v}`;
   return VOICED.clips.has(exact) ? exact : null;

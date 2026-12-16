@@ -8,7 +8,10 @@ import { hear, sense } from './perception';
 import { AIRBORNE, CAMPING, HEAVY_ARMOR, RUNNING } from './planner';
 import { OutpostSquad } from './squad';
 import { kinds, makeWorld, man } from './chatter/testKit';
-import type { CoverSpot } from './cover';
+import { CoverMap, type CoverSpot, type SpotReading } from './cover';
+import { GrenadeResponse } from './danger';
+import { Prisoners } from './prisoners';
+import { moraleState } from './morale';
 
 vi.mock('../attacks', async original => ({ ...(await original<object>()), shout: vi.fn() }));
 afterEach(() => vi.restoreAllMocks());
@@ -31,12 +34,213 @@ function field() {
   for (const s of soldiers) {
     s.mag = 10;
     s.reserve = 2;
-    Object.assign(s.e, { hasLos: true, pressure: 0, behaviour: hold, moveTarget: point(0, 0),
+    Object.assign(s.e, { hasLos: true, pressure: 0, behaviour: hold, moveTarget: point(0, 0), entrance: 'none', attackReadyAt: 0,
       char: { anim: { setPosture: vi.fn(), reload: vi.fn(), setCarry: vi.fn() } } });
     Object.assign(s.e.def, { turn: 10, eyeHeight: 1.7, speed: 3 });
   }
   return { ...t, q, a, b, c };
 }
+
+function cover(x: number): CoverSpot {
+  return { id: 1, position: new THREE.Vector3(x, 0, 0), claimedBy: 0, low: 1, tall: 1, thin: 0, thick: 1,
+    leanLeft: new THREE.Vector3(x - 1, 0, 0), leanRight: new THREE.Vector3(x + 1, 0, 0) };
+}
+
+describe('squad initiative', () => {
+  it('cancels stale search orders on contact without giving away sight or overriding an emergency', () => {
+    const { a, b, c, o, q, w } = field();
+    Object.assign(o, { squadPlanning: true, order: Outpost.prototype.order });
+    q.drill = 'search';
+    q.thinkAt = w.now + 1;
+    const next = cover(20);
+    o.order(a, point(18, 0), cover(18), 1, 0);
+    o.order(b, next.position, next, 1, 0.4);
+    o.order(c, point(5, 3), null, 2, 0, 2, 1.35);
+    a.sees = true;
+    b.nextPeekAt = w.now + 4;
+    q.report(a, w.player.chest, true);
+    expect(q.thinkAt).toBeLessThan(w.now + 0.2);
+    expect(a.hasOrder || b.hasOrder).toBe(false);
+    expect(a.spot).toBeNull();
+    expect(next.claimedBy).toBe(0);
+    expect(a.attention.coverUntil).toBeGreaterThan(w.now);
+    expect(b.sees).toBe(false);
+    expect(b.nextPeekAt).toBeLessThan(w.now + 0.5);
+    expect(c.hasOrder).toBe(true);
+  });
+
+  it('aims for the nearest predicted exit, then abandons it on a witnessed reversal', () => {
+    const { a, b, c, q, w, o } = field();
+    Object.assign(o, { doors: [{ x: 14, z: 0 }, { x: 24, z: 0 }], doorTaken: () => false, squadPlanning: true,
+      cover: { pick: () => null }, routes: { find: () => true }, order: Outpost.prototype.order });
+    Object.assign(w.ctx, { world: { nav: { nearest: () => true } } });
+    a.team = c.team = 0;
+    b.team = 1;
+    b.sees = true;
+    o.track.velocity.x = 10;
+    q.report(a, point(0, 0), true);
+    const squad = q as unknown as { enter(id: string, now: number): void; stepCutOff(now: number): number };
+    const opening = vi.spyOn(q, 'opening');
+    squad.enter('cutOff', w.now);
+    expect(b.dest.x).toBe(24);
+    expect(squad.stepCutOff(w.now)).toBe(0);
+    w.now += 0.5;
+    o.track.velocity.x = -10;
+    q.report(a, point(3, 0), true);
+    expect(squad.stepCutOff(w.now)).toBe(2);
+    expect(b.hasOrder).toBe(false);
+    expect(opening).not.toHaveBeenCalled();
+  });
+
+  it.each(['cancelled', 'released', 'timed out'])('only follows a confirmed throw with a rush (%s)', outcome => {
+    const { a, b, c, q, w } = field();
+    a.grenades = b.grenades = 1;
+    c.grenades = 0;
+    a.task = 'move';
+    b.e.position.z = -1;
+    q.report(a, point(0, 10), true);
+    const squad = q as unknown as { enter(id: string, now: number): void; stepThrow(now: number): number; leaveDrill(): void };
+    const opening = vi.spyOn(q, 'opening');
+    squad.enter('frag', w.now);
+    expect(b.throwKind).toBe('frag');
+    expect(squad.stepThrow(w.now)).toBe(0);
+    if (outcome === 'released') b.grenades--;
+    if (outcome !== 'timed out') b.throwKind = null;
+    expect(squad.stepThrow(w.now + 3)).toBe(outcome === 'released' ? 1 : 2);
+    squad.leaveDrill();
+    expect(b.throwKind).toBeNull();
+    expect(opening).toHaveBeenCalledTimes(outcome === 'released' ? 1 : 0);
+  });
+
+  it('tries the other edge of cover after a hit and checks that the new edge is clear', () => {
+    const { a, q, o, w } = field();
+    const raycastInto = vi.fn((from: THREE.Vector3) => from.x === 0);
+    Object.assign(o, { cover: new CoverMap({ raycastInto } as unknown as typeof w.ctx.physics), fireFrom: Outpost.prototype.fireFrom });
+    a.spot = cover(0);
+    a.sees = true;
+    q.seenAt = w.now;
+    a.stage = 'hide';
+    a.hitAt = w.now - 1;
+    a.fireSide = -1;
+    hold.think!(a.e, w);
+    expect(a.fireSide).toBe(1);
+    expect(a.e.moveTarget.x).toBe(1);
+    a.stage = 'hide';
+    a.fireSide = -1;
+    raycastInto.mockImplementation(from => from.x >= 0);
+    hold.think!(a.e, w);
+    expect(a.fireSide).toBe(-1);
+  });
+
+  it('moves from exposed cover only for a reachable replacement with shelter and a shot', () => {
+    const { a, q, o, w } = field();
+    const old = cover(0), better = cover(5);
+    a.spot = old;
+    old.claimedBy = a.e.uid;
+    q.seenAt = w.now;
+    const pick = vi.fn((_query: unknown, reading: SpotReading) => {
+      Object.assign(reading, { hidden: true, canShoot: true, side: 1 });
+      return better;
+    });
+    const find = vi.fn(() => false);
+    Object.assign(o, { order: Outpost.prototype.order, fireFrom: Outpost.prototype.fireFrom,
+      routes: { find }, cover: { protectedFrom: () => false, pick } });
+    const squad = q as unknown as { fixFiringLines(now: number): void };
+    squad.fixFiringLines(w.now);
+    expect(pick.mock.calls[0]![0]).toMatchObject({ exclude: old, needShot: true, needShelter: true });
+    expect(a.spot).toBe(old);
+    find.mockReturnValue(true);
+    w.now += 1.5;
+    q.seenAt = w.now;
+    squad.fixFiringLines(w.now);
+    expect(a.spot).toBe(better);
+    expect(old.claimedBy).toBe(0);
+    expect(a.fireSide).toBe(1);
+  });
+
+  it('uses a protected lull to reload a nearly empty magazine while a partner covers', () => {
+    const { a, b, q, o, w } = field();
+    Object.assign(o, { cover: { protectedFrom: () => true } });
+    a.spot = cover(0);
+    a.buddy = b;
+    a.stage = 'hide';
+    a.nextPeekAt = w.now + 5;
+    a.mag = 2;
+    a.reserve = 1;
+    q.seenAt = w.now;
+    hold.think!(a.e, w);
+    expect(a.reloadUntil).toBe(0);
+    a.reserve = 2;
+    hold.think!(a.e, w);
+    expect(a.reloadUntil).toBeGreaterThan(w.now);
+    expect(b.attention.coverUntil).toBe(a.reloadUntil);
+  });
+
+  it('notices a frag, avoids hazards and keeps the escape order when the squad replans', () => {
+    const { a, b, c, w, o } = field();
+    const danger = new GrenadeResponse();
+    const frag = new THREE.Vector3(0, 0.1, -5);
+    const clearLine = vi.fn(() => true);
+    Object.assign(w.director, { spendRay: () => true, clearLine });
+    const hazardAt = vi.fn(() => false);
+    Object.assign(w.ctx, { world: { nav: { nearest: () => true }, objects: { hazardAt } },
+      combat: { listPlayerGrenades: (out: object[]) => {
+        Object.assign(out[0]!, { position: frag, speed: 1, fuse: 2 });
+        return 1;
+      } } });
+    Object.assign(o, { order: Outpost.prototype.order });
+    b.silent = true;
+    c.fate = 'surrender';
+    danger.update(o);
+    expect(a.hasOrder).toBe(false);
+    w.now += 0.2;
+    frag.z = 3.5;
+    clearLine.mockReturnValueOnce(false);
+    danger.update(o);
+    expect(a.hasOrder).toBe(false);
+    expect(a.e.attackReadyAt).toBe(0);
+    w.now += 0.2;
+    hazardAt.mockReturnValueOnce(true);
+    danger.update(o);
+    expect(a.dest.z).toBeLessThan(0);
+    expect(a.e.attackReadyAt).toBeGreaterThan(w.now);
+    expect(hazardAt).toHaveBeenCalledTimes(2);
+    expect(b.hasOrder || c.hasOrder).toBe(false);
+    o.order(a, point(0, 3), null, 1, 0);
+    expect(a.dest.z).toBeLessThan(0);
+  });
+});
+
+describe('resolve', () => {
+  it('keeps the margin between being shaken, panicking and breaking as dread rises', () => {
+    for (const dread of [0, 50, 100]) {
+      const lift = 0.3 * dread;
+      expect(moraleState(33 + lift, dread)).toBe('shaken');
+      expect(moraleState(11 + lift, dread)).toBe('panicked');
+      expect(moraleState(10 + lift, dread)).toBe('broken');
+    }
+  });
+
+  it('postpones a marginal surrender while a friend fights, then reconsiders when support stops', () => {
+    const { a, b, o, q, w } = field();
+    const prisoners = new Prisoners(w, o);
+    Object.assign(o, { hostile: 3, peakHostile: 3, collapse: vi.fn(), doctrine: { surrender: true } });
+    q.strength = 6;
+    a.state = 'shaken';
+    a.mag = a.reserve = 0;
+    a.e.health = 20;
+    b.firedAt = w.now;
+    expect(prisoners.signs(a)).toBe(a.rankDef.signs);
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    prisoners.judge(a, w.now);
+    expect(o.collapse).not.toHaveBeenCalled();
+    a.firedAt = w.now + 3;
+    prisoners.judge(a, w.now + 3);
+    expect(o.collapse).toHaveBeenCalledExactlyOnceWith(a, 'surrender');
+    a.refused = true;
+    expect(prisoners.fateOf(a, w.now + 5)).toBe('flee');
+  });
+});
 
 describe('attention and memory', () => {
   it('looks at a glimpse before reporting and loses live sight immediately, retaining confidence', () => {

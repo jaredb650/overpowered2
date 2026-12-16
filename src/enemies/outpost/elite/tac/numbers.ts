@@ -170,7 +170,7 @@ export const ADAPT = {
   smokeEvery: 9,
   /** Zigzag amplitude and period when closing on a sniper. */
   zigzag: 1.35,
-  zigzagPeriod: 2.1,
+  zigzagPeriod: 1.7,
   /** Air support: indoors and apart for this long after a call. */
   airHide: 18,
   /** Shields angled this far off square, swapping side this often. */

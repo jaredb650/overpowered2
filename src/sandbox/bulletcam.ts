@@ -7,7 +7,7 @@ import { Game, createCtx } from '../core/Game';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Waves } from '../enemies/waves';
 import { HumanoidBone } from '../characters/rig';
-import { BulletCam } from '../player/bulletCam';
+import { BulletCam, ENTRY, REACTION_SCALE } from '../player/bulletCam';
 import { makeRound } from '../player/bulletVisual';
 
 const V = THREE.Vector3;
@@ -122,7 +122,7 @@ export default async function bulletcam(params: URLSearchParams) {
     }
     const cam = shot.sample(elapsed);
     if (elapsed >= cam.contact) {
-      time.pushScale(SCALE, 0.36 * rate, 0, 0, true);
+      time.pushScale(SCALE, REACTION_SCALE * rate, 0, 0, true);
       impact();
     }
     if (elapsed >= cam.duration) return finish();
@@ -131,7 +131,7 @@ export default async function bulletcam(params: URLSearchParams) {
     seat.yaw = Math.atan2(-delta.x, -delta.z);
     seat.pitch = Math.atan2(delta.y, Math.hypot(delta.x, delta.z));
     round.position.copy(cam.bullet).addScaledVector(dir, -0.037);
-    round.visible = !hit;
+    round.visible = elapsed < cam.contact + ENTRY;
   };
   render.beforeDraw!.add(() => {
     if (!shot || elapsed < 0) return;

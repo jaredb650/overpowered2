@@ -29,7 +29,7 @@ import { Airframe } from '../../progression/callins/airframe';
 import { GroundProbe } from '../../progression/callins/ground';
 import { hitText } from '../../progression/data';
 import { ModelMaterials } from '../../progression/modelkit';
-import { underTracks } from '../../vehicles/drive/impact';
+import { underTracks, type Footprint } from '../../vehicles/drive/impact';
 import { canHijackVehicles } from '../../vehicles/drive/types';
 import { Gun, type GunSpec } from '../../vehicles/guns';
 import { Skyline } from '../../vehicles/skyline';
@@ -1057,13 +1057,15 @@ export class VehicleSystem implements VehicleTargets {
   }
 
   /** A Frame stomp or backhand against nearby vehicles (and light wrecks if `dir` is given). */
-  frameBlow(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string): number {
+  frameBlow(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string, struck?: Set<number>): number {
     let hit = 0;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const v = this.live[i]!;
       if (!v.alive || !(v instanceof GroundVehicle)) continue;
+      if (struck?.has(v.uid)) continue;
       v.nearest(at, _near);
       if (_near.distance > radius) continue;
+      struck?.add(v.uid);
       const before = this.wrecks.length;
       v.take(damage, _near.part, source, at);
       hit++;
@@ -1199,17 +1201,25 @@ export class VehicleSystem implements VehicleTargets {
     return { kind, position, yaw, velocity, healthFraction, airframe, groundRoot: v instanceof GroundVehicle ? v.modelRoot : undefined };
   }
 
-  crushUnderTracks(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): boolean {
+  crushUnderTracks(center: THREE.Vector3, yaw: number, tank: Footprint): boolean {
     let contact = false;
-    for (const v of this.live) {
-      if (!(v instanceof GroundVehicle) || !v.alive || v.def.armoured) continue;
-      if (underTracks(center, yaw, tank, v.position, v.drive.yaw, v.def)) {
-        v.take(Infinity, null, 'aegis_ram', v.position);
+    // Save the root before destruction transfers the colliders and may throw the turret clear.
+    const support = tank.support === undefined ? undefined : this.colliders.get(tank.support)?.owner;
+    const roof = support instanceof GroundVehicle ? support.modelRoot : undefined;
+    const stomp = tank.frame === 'stomp';
+    const source = stomp ? 'frame_stomp' : tank.frame ? 'frame_crush' : 'aegis_ram';
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const v = this.live[i];
+      if (!(v instanceof GroundVehicle) || !v.alive || (v.def.armoured && !stomp)) continue;
+      if (underTracks(center, yaw, tank, v.position, v.drive.yaw, v.def, support === v)) {
+        v.take(Infinity, null, source, v.position);
+        contact = true;
       }
     }
     for (const w of this.wrecks) {
-      if (w.keep || w.carried || w.halfWidth > VEHICLES.truck.halfWidth) continue;
-      if (underTracks(center, yaw, tank, w.root.position, w.root.rotation.y, w)) {
+      if (w.keep || w.carried || (!stomp && w.halfWidth > VEHICLES.truck.halfWidth)) continue;
+      const onRoof = w.root === roof || (tank.support !== undefined && w.colliders.some(c => c.handle === tank.support));
+      if (underTracks(center, yaw, tank, w.root.position, w.root.rotation.y, w, onRoof)) {
         if (!w.flattened) contact = true;
         w.press(center, yaw, tank);
       }

@@ -28,6 +28,8 @@ export const FRAME = {
   podAhead: 0.9,
   /** Heavier than the player's 32 only in feel: the fall from a hover reads as weight. */
   gravity: 22,
+  /** Horizontal drag per second when coasting without thrust. */
+  airDrag: 0.48,
   walk: {
     forward: 7, back: 5.6, side: 6.3,
     /** A full stride still has weight. Stop within a metre on release. */

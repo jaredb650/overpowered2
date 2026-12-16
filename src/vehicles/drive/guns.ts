@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { ModelBuilder } from '../../progression/modelkit';
 import type { GunSpec } from '../guns';
+import { HMG } from '../emplacement';
 
 const IRON = '#323942';
 const GUNMETAL = '#48525e';
@@ -193,4 +194,136 @@ export const VULCAN_AA: GunSpec = {
   muzzle: [0, 0.04, -1.72],
   follow: 22,
   return: 28,
+};
+
+// The hood, collar and tube occupy different depths so recoil reads against the
+// stationary armour. Keep the upper third of the silhouette below the sight.
+const FIELD = '#59604b';
+const EDGE = '#858976';
+const DARK = '#242b28';
+const SIGNAL = '#e6ab4d';
+
+function collar(b: ModelBuilder, z: number, radius: number, width: number, color: string): void {
+  b.cyl(radius, radius, width, 32, color, { at: [0, 0, z], rot: ALONG_Z });
+}
+
+function cheeks(b: ModelBuilder, wide: boolean): void {
+  const x = wide ? 0.51 : 0.315;
+  for (const s of [-1, 1]) {
+    const angle = s * 0.26;
+    b.box(0.32, 0.34, 0.71, FIELD, { at: [s * x, -0.09, -0.12], rot: [0, 0, angle] });
+    b.box(0.33, 0.046, 0.74, EDGE, { at: [s * (x - 0.047), 0.083, -0.12], rot: [0, 0, angle] });
+    b.box(0.31, 0.042, 0.71, FIELD, { at: [s * (x - 0.055), 0.1, -0.12], rot: [0, 0, angle] });
+    for (let i = 0; i < 5; i++) {
+      b.box(0.128, 0.02, 0.028, DARK, { at: [s * (x - 0.065), 0.12, -0.35 + i * 0.065], rot: [0, 0, angle] });
+    }
+    for (const dz of [-0.42, 0.16]) {
+      b.cyl(0.025, 0.027, 0.022, 6, TITANIUM, { at: [s * (x + 0.042), 0.15, dz], rot: [0, 0, angle] });
+    }
+    b.box(0.055, 0.026, 0.24, SIGNAL, { at: [s * (x + 0.028), 0.149, -0.22], rot: [0, 0, angle] });
+  }
+}
+
+export const AEGIS_MAIN: GunSpec = {
+  name: 'aegis_main',
+  build(b) {
+    cheeks(b, true);
+    collar(b, -0.08, 0.342, 0.62, DARK);
+    for (let i = 0; i < 5; i++) collar(b, -0.27 - i * 0.082, 0.316 - i * 0.018, 0.055, i === 0 ? EDGE : GUNMETAL);
+    collar(b, -0.64, 0.23, 0.04, TITANIUM);
+    b.cyl(0.033, 0.043, 1.12, 12, GUNMETAL, { at: [-0.43, 0.045, -0.97], rot: ALONG_Z });
+    b.cyl(0.05, 0.05, 0.14, 12, GRIP, { at: [-0.43, 0.045, -1.52], rot: ALONG_Z });
+  },
+  moving(b) {
+    collar(b, -2.75, 0.131, 4.68, GRIP);
+    for (const [z, len, radius] of [
+      [-1.23, 1.37, 0.179],
+      [-2.3, 0.72, 0.207],
+      [-3.73, 2.03, 0.145],
+    ] as const) {
+      collar(b, z, radius, len, FIELD);
+      for (const side of [-1, 1]) {
+        const end = z + side * (len / 2 - 0.042);
+        collar(b, end, radius + 0.015, 0.083, DARK);
+        collar(b, end + 0.025, radius + 0.016, 0.014, EDGE);
+        b.box(0.025, 0.038, len, EDGE, { at: [side * radius * 0.65, radius * 0.72, z] });
+      }
+    }
+    collar(b, -2.44, 0.211, 0.065, SIGNAL);
+    collar(b, -4.42, 0.15, 0.14, SIGNAL);
+    collar(b, -4.59, 0.15, 0.05, SIGNAL);
+    collar(b, -5, 0.168, 0.44, GUNMETAL);
+    collar(b, -5.18, 0.18, 0.048, GRIP);
+    b.box(0.135, 0.072, 0.26, DARK, { at: [0, 0.166, -5] });
+    b.box(0.09, 0.022, 0.018, TITANIUM, { at: [0, 0.17, -4.86] });
+  },
+  muzzle: [0, 0, -5.25],
+  follow: 32,
+  return: 6.8,
+};
+
+export const AEGIS_CUPOLA: GunSpec = {
+  name: 'aegis_cupola',
+  build(b) {
+    cheeks(b, false);
+    for (const side of [-1, 1]) {
+      b.box(0.16, 0.21, 0.46, IRON, { at: [side * 0.3, -0.064, 0.39] });
+      b.box(0.116, 0.03, 0.42, FIELD, { at: [side * 0.3, 0.054, 0.39] });
+      for (let i = 0; i < 6; i++) b.box(0.1, 0.019, 0.022, GRIP, { at: [side * 0.3, 0.072, 0.22 + i * 0.058] });
+      b.cyl(0.034, 0.042, 0.44, 12, TITANIUM, { at: [side * 0.187, 0.05, 0.37], rot: ALONG_Z });
+    }
+    b.box(0.32, 0.25, 0.6, DARK, { at: [0, 0, 0.065] });
+    b.box(0.275, 0.04, 0.5, GUNMETAL, { at: [0, 0.14, 0.06] });
+    b.box(0.19, 0.012, 0.4, IRON, { at: [0, 0.162, 0.06] });
+    for (let i = 0; i < 7; i++) b.box(0.14, 0.014, 0.019, TITANIUM, { at: [0, 0.175, -0.11 + i * 0.046] });
+    for (const s of [-1, 1]) {
+      b.box(0.058, 0.08, 0.15, GRIP, { at: [s * 0.116, 0.172, 0.218] });
+      b.glow(new THREE.BoxGeometry(0.024, 0.012, 0.008), '#80f5c7', 1.6, { at: [s * 0.116, 0.19, 0.295] });
+    }
+    b.cyl(0.125, 0.125, 1.12, 18, FIELD, { at: [-0.375, -0.015, -0.86], rot: ALONG_Z });
+    for (const z of [-1.37, -0.83, -0.54]) {
+      b.cyl(0.135, 0.135, 0.063, 18, IRON, { at: [-0.375, -0.015, z], rot: ALONG_Z });
+    }
+    collar(b, -0.285, 0.156, 0.23, GUNMETAL);
+    collar(b, -0.4, 0.164, 0.048, EDGE);
+  },
+  moving(b) {
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      b.cyl(0.024, 0.024, 1.53, 12, i % 2 ? TITANIUM : GUNMETAL, {
+        at: [Math.cos(a) * 0.071, Math.sin(a) * 0.071, -0.955],
+        rot: ALONG_Z,
+      });
+    }
+    for (const z of [-0.48, -0.87, -1.54]) {
+      collar(b, z, 0.111, 0.114, DARK);
+      collar(b, z + 0.038, 0.115, 0.02, EDGE);
+    }
+    collar(b, -1.49, 0.114, 0.03, SIGNAL);
+  },
+  muzzle: [0, 0, -1.73],
+  follow: 25,
+  return: 19,
+};
+
+// Keep the same silhouette as the single-feed emplacement in close-up.
+export const ROOF_HMG: GunSpec = {
+  ...HMG,
+  name: 'roof_hmg',
+  build(b) {
+    HMG.build(b);
+    b.box(0.166, 0.018, 0.39, IRON, { at: [0, 0.154, 0.106] });
+    for (const side of [-1, 1]) {
+      b.box(0.019, 0.015, 0.5, TITANIUM, { at: [side * 0.083, 0.147, 0.075] });
+      for (const z of [-0.12, 0.02, 0.24]) b.cyl(0.011, 0.011, 0.006, 6, GRIP, { at: [side * 0.066, 0.165, z] });
+    }
+    for (let i = 0; i < 9; i++) b.box(0.09, 0.01, 0.012, GRIP, { at: [0, 0.165, -0.043 + i * 0.027] });
+    b.box(0.22, 0.21, 0.36, OLIVE, { at: [-0.316, -0.063, 0.024] });
+    b.box(0.235, 0.022, 0.374, FIELD, { at: [-0.316, 0.049, 0.024] });
+    for (let i = 0; i < 6; i++) {
+      const y = 0.093 + 0.041 * Math.sin(i * 0.55);
+      b.cyl(0.016, 0.017, 0.122, 10, BRASS, { at: [-0.135 - i * 0.038, y, 0.036], rot: ALONG_Z });
+      b.cyl(0.019, 0.019, 0.043, 10, IRON, { at: [-0.135 - i * 0.038, y, 0.047], rot: ALONG_Z });
+    }
+  },
 };

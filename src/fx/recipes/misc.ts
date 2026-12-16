@@ -214,7 +214,7 @@ export function flame(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3,
     const lead = rand(0, speed * dt);
     const r = Math.random();
     const color = r < 0.25 ? FIRE.yellow : r < 0.6 ? FIRE.amber : FIRE.orange;
-    s.begin(color, 1, b, life, 0.11, rand(0.42, 0.72), 1.7, 3.2, 0.05, SmokeMode.Fire);
+    s.begin(color, 1, b, life, 0.11, rand(0.42, 0.72), 1.7, 3.2, 0.05, SmokeMode.Jet);
     s.add(
       x + dir.x * lead, y + dir.y * lead, z + dir.z * lead,
       dir.x * speed + rand(-1.3, 1.3), dir.y * speed + rand(-0.9, 1.3), dir.z * speed + rand(-1.3, 1.3),
@@ -239,7 +239,7 @@ export function jet(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, c
     const speed = rand(12, 16);
     const r = Math.random();
     const color = r < 0.45 ? FIRE.yellow : r < 0.8 ? FIRE.amber : FIRE.orange;
-    s.begin(color, 1, b, rand(0.13, 0.22), 0.05, rand(0.15, 0.26), 2.2, 1.5, 0.05, SmokeMode.Fire);
+    s.begin(color, 1, b, rand(0.13, 0.22), 0.05, rand(0.15, 0.26), 2.2, 1.5, 0.05, SmokeMode.Jet);
     s.add(x, y, z, dir.x * speed + rand(-0.6, 0.6), dir.y * speed + rand(-0.6, 0.6), dir.z * speed + rand(-0.6, 0.6), rand(-3, 3));
   }
 }
@@ -422,7 +422,7 @@ export function burnPuff(core: FxCore, x: number, y: number, z: number, size: nu
   const s = core.smoke;
   const life = rand(0.3, 0.55);
   const r = Math.random();
-  s.begin(r < 0.3 ? FIRE.amber : r < 0.75 ? FIRE.orange : FIRE.red, 1, b, life, size * 0.6, size, 2, 4.2, 0.05, SmokeMode.Fire);
+  s.begin(r < 0.3 ? FIRE.amber : r < 0.75 ? FIRE.orange : FIRE.red, 1, b, life, size * 0.6, size, 2, 4.2, 0.05, SmokeMode.Flame);
   // Spread up a body, so a burning enemy is on fire and not standing next to one small flame.
   s.add(x + rand(-0.28, 0.28), y + rand(-0.75, 0.6), z + rand(-0.28, 0.28), rand(-0.4, 0.4), rand(1, 2.6), rand(-0.4, 0.4), rand(-3, 3));
 }

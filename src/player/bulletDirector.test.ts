@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { BoxGeometry, MeshBasicMaterial, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { Ctx, GameEvents } from '../core/contracts';
 import type { EnemyInstance, KillEvent } from '../core/gameplay';
 import { EventBus } from '../core/events';
 import { GameTime } from '../core/time';
 import { WEAPONS } from '../weapons/data';
-import { BulletCam } from './bulletCam';
+import { BulletCam, REACTION_SCALE } from './bulletCam';
 import { BulletDirector } from './bulletDirector';
 import { shapeOf, ShotVisual } from './shotVisual';
 
@@ -64,12 +64,12 @@ describe('solo final shot', () => {
     expect(render.camera.position.length()).toBe(0);
     expect(render.viewScene.visible).toBe(true);
     expect(render.camera.fov).toBe(90);
-    for (let i = 0; i < 90; i++) { time.tick(1 / 60); director.advance(); }
+    for (let i = 0; i < 240; i++) { time.tick(1 / 60); director.advance(); }
     expect(director.draw()).toBe(false);
     expect(time.scale).toBeCloseTo(0.8);
   });
 
-  it('resumes the weapon clock immediately for a new burst without emitting another shot', () => {
+  it('buffers one press through the full approach and lets the weapon run faster than the reaction', () => {
     const { fire, clear, director, pressed, events, time } = setup();
     const shots = vi.fn();
     events.on('weapon:fired', shots);
@@ -77,8 +77,14 @@ describe('solo final shot', () => {
     expect(director.advance()).toBe(true);
     expect(time.playerDt).toBe(0);
     pressed.add('fire');
-    expect(director.advance()).toBe(false);
-    expect(time.playerDt).toBeCloseTo(time.realDt * 0.44);
+    expect(director.advance()).toBe(true);
+    expect(director.takePress()).toBe(false);
+    pressed.clear();
+    for (let i = 0; i < 32; i++) { time.tick(1 / 60); director.advance(); }
+    expect(time.dt).toBeCloseTo(time.realDt * REACTION_SCALE);
+    expect(time.playerDt).toBeCloseTo(time.realDt * 0.23);
+    expect(director.takePress()).toBe(true);
+    expect(director.takePress()).toBe(false);
     expect(director.draw()).toBe(true);
     expect(shots).not.toHaveBeenCalled();
     pressed.add('jump');
@@ -112,6 +118,56 @@ describe('solo final shot', () => {
     clear();
     expect(director.draw()).toBe(false);
     expect(time.scale).toBe(1);
+  });
+
+  it('shows the last local kill without wave:clear, then returns control if a guard acquires the player', () => {
+    const { c, director, events, render, time } = setup();
+    const guard = { uid: 8, alive: true, position: new Vector3(32, 0, 0), hasLos: false };
+    Object.assign(c.enemies, { alive: [guard], remaining: 12 });
+    const geometry = new BoxGeometry();
+    const dispose = vi.spyOn(geometry, 'dispose');
+    const root = new Object3D();
+    const target = { ...enemy, alive: true, position: new Vector3(0, 0, -9),
+      char: { root, bakePose: () => geometry, skinMaterial: new MeshBasicMaterial() } } as unknown as EnemyInstance;
+    director.beginVolley(WEAPONS.smg, from);
+    director.beforeDeath(target, kill.damage);
+    events.emit('enemy:killed', { ...kill, enemy: target });
+    director.endVolley();
+    director.resolve();
+    render.render.mockImplementationOnce(() => expect(root.visible).toBe(false));
+    expect(director.draw()).toBe(true);
+    expect(root.visible).toBe(true);
+    for (let i = 0; i < 80; i++) { time.tick(1 / 60); director.advance(); }
+    guard.hasLos = true;
+    director.resolve();
+    expect(director.draw()).toBe(false);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(time.scale).toBe(1);
+  });
+
+  it('draws follow-ups as separate moving rounds from the real shot paths', () => {
+    const { director, time, fire, clear, render } = setup();
+    fire(); clear();
+    for (let i = 0; i < 85; i++) { time.tick(1 / 60); director.advance(); }
+    const line = new Object3D();
+    line.name = 'fx.lines';
+    render.scene.add(line);
+    for (let i = 0; i < 2; i++) {
+      director.beginVolley(WEAPONS.smg, from);
+      director.followRay('smg', from, dir, point);
+      director.endVolley();
+      time.tick(0.04);
+      director.advance();
+    }
+    render.render.mockImplementationOnce(() => {
+      expect(line.visible).toBe(false);
+      const pieces = render.scene.children[1].children[0].children;
+      expect(pieces.length).toBeGreaterThan(1);
+      expect(pieces.every(mesh => 'count' in mesh && mesh.count === 2)).toBe(true);
+    });
+    director.draw();
+    expect(line.visible).toBe(true);
+    expect(render.scene.children).toEqual([line]);
   });
 
   it('matches a campaign squad clear to the actual victim', () => {
@@ -159,7 +215,7 @@ describe('projectile presentation', () => {
 
   it('follows a curved path and rejects impossible camera angles', () => {
     const cam = BulletCam.replay(from, point, new Vector3(0, -0.2, -1), 1.6, () => true)!;
-    expect(cam.sample(cam.contact * 0.5).bullet.y).toBeGreaterThan(2);
+    expect(cam.sample(cam.cut * 0.5).bullet.y).toBeGreaterThan(2);
     expect(cam.sample(cam.contact).bullet.distanceTo(point)).toBeCloseTo(0);
     expect(BulletCam.replay(from, point, dir, 1.6, () => false)).toBeNull();
     expect(BulletCam.replay(from, from, dir, 1.6, () => true)).toBeNull();

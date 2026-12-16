@@ -85,6 +85,13 @@ changes what is available on the next think.
 
 ## Decisions worth knowing
 
+- **Sight and reaction time.** The director shares eight sight checks per frame in round-robin order. Enemies
+  within 12 m, attacking or under pressure can look again after 0.13 s. Others within 32 m use 0.25 s. Beyond
+  that, distant enemies check less often. Co-op targeting owns sight to the selected player.
+- **Movement and attacks.** A dodge checks both floor and clearance. One flanker can circle while a squadmate
+  has eyes on the same player. Losing sight leaves the flanker heading for the last waypoint. A forced state
+  can interrupt a committed move. Attack selection considers only free slots, with the same limits and delays
+  between attacks. A regular melee attack needs sight to start and a clear path at impact for each target.
 - **Contact deals no damage.** Every hit the player takes is a telegraphed attack. A running player shoulders light bodies
   aside and staggers them, and at a sprint knocks them off their feet along the run, and they get up again: the body check
   (`checkStrength`, `DamageModel.bodyCheck`). Its strength is how fast the player closes on the body, from nothing at

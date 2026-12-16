@@ -80,6 +80,31 @@ function world(weapon: string, mods: string[] = [], dist = 10) {
 }
 
 describe('the flamethrower, through the real morale tick', () => {
+  it('requires actual detection before close proximity or fire frightens a guard', () => {
+    const { scared, tick } = world('kiln', [], 4);
+    scared.sees = false;
+    scared.e.dist = 4;
+    expect(scared.e.hasLos).toBe(true);
+    tick(1);
+    expect(scared.morale).toBe(100);
+    expect(scared.fireLevel).toBe(0);
+    scared.sees = true;
+    tick(1);
+    expect(scared.morale).toBeLessThan(100);
+    expect(scared.fireLevel).toBe(1);
+  });
+
+  it('makes only the break decision on the tick a man breaks', () => {
+    const { o, scared, tick } = world('harrow');
+    const fate = vi.spyOn(o.captives, 'fateOf');
+    scared.morale = 0;
+    tick(0.25);
+    expect(scared.state).toBe('broken');
+    expect(o.captives.judge).not.toHaveBeenCalledWith(scared, 0.25);
+    expect(fate).toHaveBeenCalledExactlyOnceWith(scared, 0.25);
+    expect(o.collapse).toHaveBeenCalledExactlyOnceWith(scared, 'flee');
+  });
+
   it('costs a man who sees it morale; a rifle costs nothing', () => {
     const fire = world('kiln');
     const rifle = world('harrow');

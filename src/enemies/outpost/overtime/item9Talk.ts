@@ -1,8 +1,5 @@
 /**
- * Item 9's own voice (the approved Overtime script, section 5) and his exchanges with the General on the net. Item 9 is not built
- * yet: this is ready for his builder to make one of and call. It already follows the events the plan gives him (`overtime:limb`,
- * `overtime:troop`), so the limb, core, death and arrival lines need nothing more than those events and a body to speak from.
- *
+ * Item 9 and the General use the same limb state transitions as the combat system.
  * His lines go out as relayed chatter (`comms:line`, row -1, a clip key and his voice), so the bubble, the voice bus and co-op's
  * chatter relay carry them like any trooper's: `<id>.i9.mp3` under `audio/chatter`. The General's replies on the net are radio lines
  * in his voice (`.gwhit`). A hit cuts Item 9 off mid-word, like everyone (`cut`). Every pool is dealt like a deck: no line again
@@ -15,7 +12,7 @@ import type { CommsLine } from '../events';
 import { airtime } from '../chatter/rules';
 import { VOICE_INDEX } from '../chatter/voices';
 import { item9Lines, ITEM9_NET, netStepId, otLine, spokenText, type Item9Kind, type OtLine } from '../../commander/overtimeLines';
-import type { Item9Part } from './plan';
+import { TROOPS, type Item9Part } from './plan';
 
 /** Seconds before the same kind may be said again. Limb and death lines are events, said every time. */
 export const ITEM9_KIND_GAP: Readonly<Record<Item9Kind, number>> = {
@@ -144,6 +141,10 @@ export class Item9Talk {
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const p = this.pending[i]!;
       if (this.now < p.at) continue;
+      if (p.kind === 'coreOpen' && this.talking?.id === p.id && this.now < this.talking.until) {
+        p.at = this.talking.until + 0.4;
+        continue;
+      }
       this.pending.splice(i, 1);
       if (p.kind) this.say(p.id, p.kind);
       else if (p.net) this.netStep(p.net, p.id);
@@ -187,7 +188,7 @@ export class Item9Talk {
     u.destroyed.add(part);
     this.say(id, kind);
     const limbs = [...u.destroyed].filter(p => p !== 'core').length;
-    if (limbs === 2) {
+    if (limbs === TROOPS.item9.numbers.coreOpensAfter) {
       const t = this.talking;
       this.pending.push({ at: (t && t.id === id ? t.until : this.now) + 0.4, kind: 'coreOpen', net: null, id });
     }

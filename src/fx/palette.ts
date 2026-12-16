@@ -58,7 +58,7 @@ export const BLOOD = {
 /** Where a burst sits between the two. */
 export const BLOOD_TONE = { venous: 0.06, wound: 0.22, arterial: 1 };
 
-/** Flat layers of a fireball, coolest outside. Only the heart and the core may clip to white. */
+/** Heat progression from the cool outer lobes to the white-hot core. */
 export const FIRE = {
   red: hot(0xff1a00, 1.12),
   orange: hot(0xff5a00, 1.15),

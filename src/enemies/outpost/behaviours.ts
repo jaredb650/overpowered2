@@ -168,7 +168,9 @@ function hide(e: Enemy, w: AiWorld, s: Soldier): void {
 function peek(e: Enemy, w: AiWorld, s: Soldier): void {
   const spot = s.spot!;
   const o = w.enemies.outpost!;
-  o.cover.read(spot, s.aim, _reading);
+  // After taking a hit, try the other edge first. Both still have to pass the sight check.
+  const switchSide = w.now - s.hitAt < 5 || e.pressure > 0.25;
+  o.cover.read(spot, s.aim, _reading, switchSide ? s.fireSide < 0 : s.fireSide > 0);
   o.fireFrom(s, spot, _reading);
   const panicked = s.state === 'panicked';
   if (!s.canShoot && !panicked) {
@@ -270,7 +272,16 @@ function startReload(e: Enemy, w: AiWorld, s: Soldier): void {
   }
   w.ctx.audio.play('smg_reload', { position: e.center, volume: 0.45 });
   w.enemies.outpost!.comms.say('reloading', s, null, { noQueue: true });
-  if (s.spot) hide(e, w, s);
+  if (s.spot && s.task === 'hold') hide(e, w, s);
+}
+
+/** Use a lull behind cover for a partial reload. Keep the last spare and never leave a partner uncovered. */
+function canTopUp(s: Soldier, now: number): boolean {
+  if (!s.spot || s.stage !== 'hide' || s.weapon !== 'primary' || s.reserve < 2 || s.mag > s.def.mag * 0.2 ||
+      s.sees || s.foe?.alive || s.throwKind || s.e.attack || s.hasOrder || s.attention.coverUntil > now ||
+      s.elite || s.squad.directed || s.squad.outpost.overtimeActive || s.e.pressure > s.rankDef.pinnedAt) return false;
+  if (s.squad.inContact && !coverPartner(s)) return false;
+  return s.squad.outpost.cover.protectedFrom(s.spot, s.squad.threat);
 }
 
 /** At a spot or on the spot: peek, fire, duck, reload. Everything a fight mostly is. */
@@ -325,7 +336,7 @@ const hold: Behaviour = {
     e.face = s.sees && !s.foe?.alive && !s.blind ? 'player' : 'lock';
     finishReload(s, now);
     if (s.reloadUntil > 0) return;
-    if (s.mag <= 0) {
+    if (s.mag <= 0 || canTopUp(s, now)) {
       startReload(e, w, s);
       return;
     }
@@ -353,7 +364,7 @@ const hold: Behaviour = {
       pose(e, s.role === 'shield' ? 'stand' : s.state === 'panicked' ? 'cower' : 'crouch');
       return;
     }
-    if (e.pressure > s.rankDef.pinnedAt) {
+    if (e.pressure > s.rankDef.pinnedAt || (s.stage === 'peek' && now - s.hitAt < 0.32 && e.pressure > 0.3 && e.dist > 5 && !s.elite)) {
       if (s.stage === 'peek') hide(e, w, s);
       return;
     }
@@ -410,7 +421,7 @@ const hold: Behaviour = {
       }
     }
     if (s.stage === 'hide') {
-      if (now >= s.nextPeekAt) peek(e, w, s);
+      if (now >= s.nextPeekAt || (s.sees && e.dist < 4 && s.state !== 'panicked')) peek(e, w, s);
     } else if (now >= s.peekUntil) hide(e, w, s);
   },
   frame(e, w, dt) {
@@ -452,6 +463,8 @@ const move: Behaviour = {
       }
     }
     finishReload(s, w.now);
+    // A long move can outlast the magazine. His claimed spot is the destination, not cover he's in yet.
+    if (s.mag <= 0 && !s.reloadUntil && !s.silent && !s.throwKind && !e.attack && !s.elite) startReload(e, w, s);
     s.aim.copy(s.foe?.alive ? s.foe.center : s.sees ? w.player.chest : s.squad.threat);
     let canFireMoving = s.sees && s.def.firesOnTheMove;
     if (canFireMoving && o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad) {
@@ -464,7 +477,7 @@ const move: Behaviour = {
         canFireMoving = false;
       }
     }
-    s.exposed = canFireMoving;
+    s.exposed = canFireMoving && !s.reloadUntil && s.mag > 0;
     // Keep watching a nearby contact while sidestepping. Running to a distant order still leads with the feet.
     const watching = s.sees && !s.silent && (e.attack || (canFireMoving && e.dist < 14 && s.urgency < 2));
     e.face = watching && !s.foe?.alive ? 'player' : e.attack ? 'lock' : 'move';

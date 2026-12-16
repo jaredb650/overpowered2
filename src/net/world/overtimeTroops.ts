@@ -25,6 +25,7 @@ import {
 import {
   dressFlameTrooperReplica, setFlameTrooperTanksVisible, snapshotFlameTroopers,
 } from '../../enemies/outpost/overtime/troops/flameTrooper';
+import { poseItem9 } from '../../enemies/outpost/overtime/combatPose';
 import {
   buildItem9Body, createItem9State, ITEM9_PARTS, syncItem9Visuals,
   type Item9State, type Item9VisualRig,
@@ -74,7 +75,7 @@ export type OtTroopCode = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  *  - `2` optic: `state` = 0 eye off, 1 eye glow active (40 m through-wall)
  *  - `3` linked: `state` = 0 linked (cyan), 1 berserk (red), 2 dead (dark); `a` = pairId
  *  - `4` weapons: `state` = bit0 role (0 gunner, 1 loader) | bit1 carrying (2 = carrying, 0 = deployed)
- *  - `5` item9: `state` = 5 x 2-bit limb states (leftArm, rightArm, legs, head, core) | (coreOpen<<10) | (shield<<11) | (charge<<12)
+ *  - `5` item9: `state` = 5 x 2-bit limb states (leftArm, rightArm, legs, head, core) | (coreOpen<<10) | (shield<<11) | (charge<<12) | (move<<13)
  *  - `6` airLiaison: `state` = 0 idle, 1 designating; when 1, `a, b, c` = quantized beam target (x, y, z)
  */
 export type TroopRow =
@@ -155,7 +156,7 @@ function validVec3(raw: unknown): raw is readonly [number, number, number] {
     && raw.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10_000);
 }
 
-const MAX_STATE_BY_KIND: readonly number[] = [1, 1, 1, 2, 3, 0x1fff, 1];
+const MAX_STATE_BY_KIND: readonly number[] = [1, 1, 1, 2, 3, 0xffff, 1];
 
 function cleanRow(raw: unknown): TroopRow | null {
   if (!Array.isArray(raw) || raw.length < 3 || raw.length > 6) return null;
@@ -534,6 +535,7 @@ export class OvertimeTroops implements WorldModule {
               e.maim.legs = 0;
               e.center.y = e.position.y + 0.45;
             }
+            poseItem9(e.char, rec.item9State, (rec.state >>> 13) & 7);
             syncItem9Visuals(rec.item9Rig, rec.item9State, elapsed, dt);
           }
           break;
@@ -622,7 +624,7 @@ export class OvertimeTroops implements WorldModule {
     if (manager?.item9) {
       for (const it of manager.item9.snapshot()) {
         const bits = packItem9State(it.limbs, it.coreOpen, it.shieldActive, it.charging);
-        out.set(it.uid, [it.uid, 5, bits]);
+        out.set(it.uid, [it.uid, 5, bits | (it.move << 13)]);
       }
     }
     // 6: Air Liaison
@@ -900,7 +902,7 @@ export class OvertimeTroops implements WorldModule {
       }
       case 5: // Item 9
         swapEnemyArchetype(e, ctx, 'ot_item9', { clearPlates: true });
-        rec.item9Rig = buildItem9Body(e.char);
+        rec.item9Rig = buildItem9Body(e.char, ctx);
         rec.item9State = createItem9State();
         break;
       case 6: // Air Liaison

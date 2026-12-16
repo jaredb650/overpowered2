@@ -226,6 +226,7 @@ export function sense(s: Soldier, w: AiWorld, dt: number, options?: PerceptionOp
     }
     s.attention.until = 0;
     s.sees = true;
+    if (!e.quarry || e.quarry === w.ctx.player) s.playerSeenAt = w.now;
     if (!s.silent && !s.throwKind && !s.foe?.alive) s.aim.copy(p.chest);
     s.knownAt = w.now;
     if (!options?.suppressSquadReport) s.squad.report(s, p.chest, true);

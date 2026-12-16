@@ -172,6 +172,8 @@ export class Walker implements MoveState {
   private dashX = 0;
   private dashZ = 0;
   private stuck = 0;
+  /** Rapier handle of the highest surface actually supporting a foot. */
+  support: number | undefined;
   private groundNormalY = 1;
   private gaitPlugin: GaitPlugin = GAIT_REGISTRY.walker;
   private drivePlugin: DrivePlugin = DRIVE_REGISTRY.jets;
@@ -233,6 +235,7 @@ export class Walker implements MoveState {
 
   /** Stands it on `feet`, facing `yaw`, with everything full. */
   place(feet: THREE.Vector3, yaw: number): void {
+    this.support = undefined;
     this.feet.copy(feet);
     this.safe.copy(feet);
     this.velocity.set(0, 0, 0);
@@ -257,12 +260,15 @@ export class Walker implements MoveState {
   }
 
   /** Cancel pending actions on disembark, preserving the resources of the parked chassis. */
-  releaseControls(): void {
+  releaseControls(disembark = false): void {
     this.dashDirX = this.dashDirZ = 0;
     this.jumpBuffer = this.ledgeGrace = this.dashBuffer = this.dashAge = 0;
     this.charging = this.lungeLeft = 0;
     this.jetHeld = this.assaultBoosting = this.jetMode = this.armsLockedForward = false;
-    this.velocity.x = this.velocity.z = 0;
+    this.jetting = this.flying = this.hovering = this.aeroHovering = false;
+    this.stomping = this.stompTargeted = false;
+    this.boost = 0;
+    if (!disembark) this.velocity.x = this.velocity.z = 0;
   }
 
   /** Stops an active charge dead (e.g. slamming a tank or crawler) and holds the legs in recovery. */
@@ -293,12 +299,37 @@ export class Walker implements MoveState {
     return this.body.castRay(_o, DOWN, LOOK_DOWN, this.ray) ? Math.max(0, this.ray.toi - 0.05) : LOOK_DOWN;
   }
 
-  update(dt: number, intent: WalkerIntent): void {
+  private clearEvents(): void {
     const s = this.said;
     s.steps = s.landed = s.bumped = s.turned = s.shift = 0;
     s.stomped = -1;
     s.charged = s.lifted = s.rescued = s.swept = s.repulsorPulsed = false;
     s.stompMult = 1;
+  }
+
+  /** An empty frame loses propulsion, slides into cover and settles on the same terrain as a piloted one. */
+  coast(dt: number): void {
+    this.clearEvents();
+    const ticks = Math.max(1, Math.ceil(dt / TICK - 1e-6));
+    const h = dt / ticks;
+    for (let i = 0; i < ticks; i++) {
+      const grounded = this.grounded;
+      const speed = this.speed;
+      if (grounded && speed === 0) break;
+      const drag = grounded ? Math.max(0, 1 - FRAME.walk.decel * h / speed) : Math.exp(-FRAME.airDrag * h);
+      this.velocity.x *= drag;
+      this.velocity.z *= drag;
+      if (!grounded) this.velocity.y -= FRAME.gravity * h;
+      this.slide(h, true);
+      const startY = this.feet.y;
+      this.rise(h);
+      this.ground(grounded, startY);
+      this.lost();
+    }
+  }
+
+  update(dt: number, intent: WalkerIntent): void {
+    this.clearEvents();
     Object.assign(this.intent, intent);
     this.intent.jetPressed = intent.jetPressed || (intent.jet && !this.jetHeld);
     this.jetHeld = intent.jet;
@@ -346,7 +377,7 @@ export class Walker implements MoveState {
     const wasGrounded = this.grounded;
     this.slide(h, lunging);
     this.rise(h);
-    this.ground(wasGrounded);
+    this.ground(wasGrounded, startY);
     if (wasGrounded && this.grounded) this.said.shift += this.feet.y - startY;
     this.stepping(h);
     // Hand control back at walking speed. Decelerating from peak thrust with the ordinary
@@ -610,16 +641,17 @@ export class Walker implements MoveState {
       return;
     }
     if (this.drivePlugin.airMove?.(this, h, intent)) return;
-    if (this.gaitPlugin.walk?.(this, h, intent, this.groundNormalY)) return;
-    const W = FRAME.walk;
+    // All leg types carry the full impulse into their own braking curve.
     if (this.charging > 0) {
-      this.charging -= h;
-      const speed = this.charging > 0 ? FRAME.charge.speed * this.dashScale : W.forward;
+      this.charging = Math.max(0, this.charging - h);
+      const speed = FRAME.charge.speed * this.dashScale;
       v.x = this.chargeDir.x * speed;
       v.z = this.chargeDir.z * speed;
       return;
     }
     if (this.stomping) return;
+    if (this.gaitPlugin.walk?.(this, h, intent, this.groundNormalY)) return;
+    const W = FRAME.walk;
     if (this.recover > 0) _wish.set(0, 0, 0);
     else this.wish(intent, _wish);
     const control = this.grounded || this.jetting ? 1 : W.air;
@@ -723,25 +755,29 @@ export class Walker implements MoveState {
    * walking (it walks down stairs), or a hair under them in the air. Landing is meeting it on the way down; on the way up a
    * foot that catches a ledge lifts the Frame onto it and the climb goes on.
    */
-  private ground(wasGrounded: boolean): void {
+  private ground(wasGrounded: boolean, startY: number): void {
     const step = this.gaitPlugin.stepHeight;
     const minWalkY = this.gaitPlugin.minWalkY;
     const v = this.velocity;
-    const reach = step + 0.05 + (wasGrounded ? step + 0.1 : 0.05);
+    // A fall from sustained flight can cover more than a full step in one physics tick.
+    const castHeight = Math.max(step, startY - this.feet.y) + 0.05;
+    const reach = castHeight + (wasGrounded ? step + 0.1 : 0.05);
     const c = Math.cos(this.legYaw);
     const sn = Math.sin(this.legYaw);
     const r = FRAME.foot;
     let top = -Infinity;
+    this.support = undefined;
     let bestNormalY = 1;
     for (let i = 0; i < 5; i++) {
       // Middle, ahead, behind, left, right, in the legs' frame.
       const a = i === 0 ? 0 : r;
       const along = i === 1 ? -a : i === 2 ? a : 0;
       const across = i === 3 ? -a : i === 4 ? a : 0;
-      _o.set(this.feet.x + c * across + sn * along, this.feet.y + step + 0.05, this.feet.z - sn * across + c * along);
+      _o.set(this.feet.x + c * across + sn * along, this.feet.y + castHeight, this.feet.z - sn * across + c * along);
       if (!this.body.castRay(_o, DOWN, reach, this.ray) || this.ray.toi < 0.01 || this.ray.normal.y < minWalkY) continue;
       if (this.ray.point.y > top) {
         top = this.ray.point.y;
+        this.support = this.ray.collider?.handle;
         bestNormalY = this.ray.normal.y;
       }
     }

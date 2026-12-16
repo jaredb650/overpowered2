@@ -1073,6 +1073,9 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Melee:** `enemy_swing` x3, `enemy_lunge` x2, `enemy_blade` x3
 - **Specials:** `riot_shield_hit` x3, `riot_shield_break`, `warden_shield_up`, `warden_shield_loop`, `warden_buff`, `bomber_beep`, `bomber_tank_hiss_loop`, `burner_flame_loop`, `enemy_spawn`, `armor_plate_off` x3, `leaper_pounce`, `leaper_cling`
 - **Machines:** `drone_rotor_loop`, `drone_gun` x3, `drone_alert`, `drone_crash`, `skitter_legs_loop`, `skitter_step` x4, `skitter_chirp` x3, `skitter_explode` x2
+- The Jackal engine, Warthog engine and sustained Warthog burst use mono WAV loops mixed from ElevenLabs and the game synth. While samples load, the same controls drive `jackal_engine_loop_synth`, `warthog_engine_loop_synth` and `warthog_burst_loop_synth`.
+- The Warthog uses `warthog_attack`, `warthog_burst_loop` and `warthog_runout` in the pilot seat. AI and called-in passes play `warthog_pass`. The Warthog and Jackal use `warthog_engine_loop` and `jackal_engine_loop`.
+- Vehicle motion adds `veh_roll_loop` or `veh_airflow_loop` for the rider, with `veh_landing`, `veh_brake`, `veh_overrun` and `veh_boost_release` on transitions.
 - **Vehicles (`synth/recipes/vehicles.ts`):** `truck_engine_loop`, `tank_engine_loop`, `tank_tracks_loop`, `tank_turret_loop`, `tank_turret_stop`, `tank_lay`, `tank_cannon` x2, `track_snap`, `mounted_gun` x3, `gunship_gun` x3, `gunship_rotor_loop`, `gunship_turbine_loop`, `heli_rotor_loop`, `heli_turbine_loop`, `ac130_prop_loop`, `mortar_whistle` x3, `mortar_tube` x2, `lights_out`, `gunship_stricken`, `vehicle_horn`, `vehicle_fuel_leak`, `vehicle_explode` x2, `wreck_land` x2, `moto_engine_loop`, `quad_engine_loop`, `hover_engine_loop`, `jet_engine_loop`, `jet_turbine_whine_loop`, `jet_afterburner_loop`, `veh_drift_loop`, `veh_boost_whoosh` x2, `veh_afterburner_ignite` x2, `veh_vtol_shift`, `veh_gear_shift` x2, `veh_flare_pop` x2, `veh_crash_heavy` x2, `veh_board`, `veh_seat_click`, `bomb_release` x2, `bomb_whistle_loop`
 - **Vehicle combat & damage samples (`sfx/vehicles`, 2026-11-24):** `veh_hit_light` (10 takes, bullets / minor damage / minor bumps, `playerHurt` level 0.30), `veh_hit_heavy` (3 takes, explosions / missiles / heavy damage / big crashes, `playerHurt` level 0.42), `veh_destroyed` (4 takes, total vehicle destruction — player vehicle blown up or enemy vehicle destroyed, `blast` level 0.45, near 32 m / far 520 m, fallback `vehicle_explode`), `aircraft_missile_fire` (44.1 kHz mono MP3, measured loudness 0.2493, `gunHeavy` level 0.27 — aircraft homing missile rail ignition & whoosh), `tank_cannon` (owner's `tank_cannon__4_.mp3`, 44.1 kHz mono MP3, measured loudness 0.2807, `blast` level 0.44, near 22 m / far 420 m — overrides the synth recipe)
 - **The prisoner drone (`synth/recipes/vehicles.ts`, played by `enemies/outpost/airlift.ts`):** synthesized stand-ins, to swap for real ones: `liftdrone_rotor_loop` (four small props at a high buzz and a motor whine, 3D with Doppler, so it bends as it dives past), `liftdrone_snatch` x2 (the line snapping taut on the snatch: a whip crack, a twang and a clank), `cuff_click` x2 (cuffs closing, once a wrist; the hook taking him plays it at 0.7)
@@ -2107,3 +2110,17 @@ and a valve release (`bastion_step`). The canopy and shield lock with `bastion_l
 recorded metal deformation and machine impacts. The rotary uses the spatial spin recordings and one
 `bastion_rotary` per muzzle flash, pitched down from the dry Trommel round. The canopy releases before
 `bastion_eject` and the vehicle blast follows once the pilot is clear.
+
+### Frame audio
+
+Run `python3 tools/audio/frame_sounds.py` with NumPy, SciPy and ffmpeg to rebuild the 37 mono mixes in
+`public/audio/sfx/frame`. The eight ElevenLabs sources are in `tools/audio/frame`. No API key or network
+is needed to rebuild. The four motors use crossfaded 22.05 kHz PCM loops. The one-shots are 44.1 kHz
+MP3s with their internal timing preserved. Single takes use the measured loudness in `src/audio/frame.ts`.
+The bank matches multi-take packs on decode. The footstep combines initial ground contact, linkage
+movement after 42–78 ms and a short valve release. Repeated plants rotate through five takes.
+
+- Boarding and controls use `frame_boot`, `frame_eject`, `frame_latch` and `frame_lock`.
+- The occupied chassis runs `frame_core_loop` under `frame_servo_loop` and alternating `frame_step` plants. `frame_boost` lights the jets, `frame_thrust_loop` follows horizontal speed and climb, and `frame_coast` winds down on release.
+- A powered descent uses `frame_dive` and `frame_stomp`. An ordinary landing uses `frame_land`. Vehicle hulls fold with `frame_crush`, armor rings with `frame_armor`, gauntlets hit with `frame_punch` and pressure releases with `frame_vent`.
+- The sword uses `frame_blade` for the moving edge and `frame_slice` for confirmed hits. Holding builds the arc level of `frame_blade_loop` until `frame_ready`. The two releases use `frame_cleave` and `frame_impale`.

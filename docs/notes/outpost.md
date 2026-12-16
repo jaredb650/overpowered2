@@ -128,6 +128,15 @@ the wounded and the Elite teams keep their own behaviour.
 - **Contact.** A spotter can warn a nearby teammate facing away. The listener turns and braces but still needs
   to see the player. After a break in contact, the last observer can call the loss. At a fresh trail's end, up to
   two free soldiers check opposite sides while someone stays back. A squad checks each trail once.
+- **Search and pursuit.** A fresh sighting interrupts an ordinary search. The spotter can cover the others
+  as they move. A squad predicts a runner's destination from the last observed velocity and checks nearby
+  exits. A successful cut-off needs someone near the exit who can see the runner. A reversal or lost
+  contact ends the attempt. A squad follows a grenade in only once the thrower has released it.
+- **Cover and danger.** A soldier under fire tries the other side of cover on the next peek. If the wall no
+  longer protects him, he looks for a reachable spot with shelter and a firing line. During a protected lull
+  he can reload a nearly empty magazine if he has at least two spares and another soldier can cover an active
+  engagement. Ordinary soldiers can scatter from a nearby player grenade they see or hear. A wall blocks
+  detection. They check the floor, hazards, movement limits and other grenades before committing.
 - **Conversation.** The speaker nods and a nearby free teammate can look over. An interruption ends the gesture.
   A delayed answer needs a live caller and a speaker who can still answer. A spotter who loses the player during a
   question can say so. The rear warning, loss and reply use the existing recorded pools across the four voices.
@@ -228,7 +237,7 @@ Each morale tick the players holding the Kiln are listed (`Hoses`: the host from
 thermite) while he sees him (`sees`) or his squad did in the last 3 s.
 - **Sight.** Seeing the hose costs `seen` 2.4 morale a second, `close` 5 inside its reach (13 m), times 1.6 with thermite, times the
   rank's `fear`. The sight alone stops at `fireFloor`: 24 (thermite 14), and never lower than one point above the morale at
-  which this Dread breaks a man (`brokenBar`: 12 + 0.3 x Dread, so 43 at full Dread), so it never breaks him: breaking takes what always broke men,
+  which this Dread breaks a man. At full Dread the break threshold is 40 and the floor is 41. He can still break from
   watching them burn and die. Watching a man burn with thermite on him (`burnRate` above 1) is 1.6 times `burnFear`.
 - **Distance.** A frightened man (not determined) will not go inside `KEEP` 14 m of the hose: `Outpost.order` stops an order his
   squad gives while it plans its own drills (`squadPlanning`, set around `OutpostSquad.think`) at that line (`keepOut`, the point
@@ -252,7 +261,18 @@ A squad has a grade from `rollGrade(level)`, its leader sits a step above, and b
 
 ## Surrender and prisoners
 
-A man weighs five signs: squad half gone, nobody within 14 m, the side down to a third of its recent peak, out of ammunition, badly hurt. He needs 2, 3, 4 or 5 by rank, then rolls `gives`. Steady men never look, and nobody decides within 2.5 s of being hit. Broken men get one sign's grace. Otherwise they run.
+With no Dread, soldiers become shaken at 60 morale, panic at 32 and break at 10. Each point of Dread raises
+all three thresholds by 0.3. Close proximity costs morale only after detection. After five quiet seconds,
+morale can recover faster near a fighting leader who has kept their nerve.
+
+A soldier counts five signs of defeat. These are losing half the squad, having nobody within 14 m, the side
+falling to a third of its recent strength, running out of ammunition and being badly hurt. Facing a flamethrower
+adds a sixth sign. Rank sets the minimum at two, three, four or five. A shaken soldier at exactly that minimum
+waits if a teammate within 24 m fired in the last two seconds. Steady soldiers skip the check. A hit prevents
+surrender for 2.5 s. After choosing to fight on, a soldier waits four seconds before reconsidering.
+
+Breaking triggers one decision. The soldier can surrender with one fewer sign, flee or make a last stand.
+A holdout or a prisoner whose surrender was refused keeps that decision.
 
 | What happens | Result |
 |---|---|

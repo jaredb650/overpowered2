@@ -143,7 +143,7 @@ export class ShieldArmGun implements FrameArmGun {
       if (this.lockoutTimer <= 0) {
         this.overheated = false;
         this.heatValue = 0;
-        audio?.play?.('railgun_ready', { pitch: 1.15, volume: 0.65 });
+        audio?.play?.('frame_ready', { pitch: 1.08, volume: 0.65 });
       } else if (u.pressed) {
         audio?.play?.('weapon_dry', { pitch: 0.72 });
       }
@@ -155,7 +155,7 @@ export class ShieldArmGun implements FrameArmGun {
     // Mode switch when idle; Shield Bash pulse when actively guarding!
     if (u.cyclePressed && !u.held) {
       this.mode = this.mode === 'STANDARD' ? 'BUCKLER' : 'STANDARD';
-      audio?.play?.('reload_bolt', { pitch: this.mode === 'BUCKLER' ? 1.18 : 0.88, volume: 0.82 });
+      audio?.play?.('frame_latch', { pitch: this.mode === 'BUCKLER' ? 1.06 : 0.94, volume: 0.82 });
       this.ctx.hud?.callout?.(
         this.mode === 'BUCKLER' ? 'ENERGY SHIELD // BUCKLER (0.7s PG)' : 'ENERGY SHIELD // STANDARD (80% DR)',
       );
@@ -164,10 +164,10 @@ export class ShieldArmGun implements FrameArmGun {
     if (u.held) {
       const wasActive = this.active;
       this.active = true;
+      this.startHumAudio();
       if (!wasActive) {
         this.perfectTimer = spec.perfectWindow;
-        audio?.play?.('railgun_ready', { pitch: 1.28, volume: 0.72 });
-        this.startHumAudio();
+        audio?.play?.('frame_ready', { pitch: 1.08, volume: 0.72 });
         u.arm.muzzle(_origin);
         u.onNews?.('shield', [1, _origin.x, _origin.y, _origin.z]);
       } else {
@@ -257,8 +257,7 @@ export class ShieldArmGun implements FrameArmGun {
     fx?.ring?.(_at, _fwd, '#66eeff', B.reach * 1.15);
     fx?.sparks?.(_at, _fwd, 26, '#99f6ff');
     render?.lights?.flash?.(_at, 0x55e8ff, 12, 14, 0.16);
-    audio?.play?.('slam_impact', { pitch: 1.05, volume: 0.9 });
-    audio?.play?.('metal_clang', { pitch: 1.35, volume: 0.85 });
+    audio?.play?.('frame_armor', { pitch: 0.96, volume: 1.02 });
 
     if (u.recoilMult > 0) {
       camera?.addTrauma?.(0.28 * u.recoilMult);
@@ -342,8 +341,7 @@ export class ShieldArmGun implements FrameArmGun {
     this.overheated = true;
     this.heatValue = ENERGY_SHIELD.maxHeat;
     this.lockoutTimer = ENERGY_SHIELD.overheatLockout;
-    this.ctx.audio?.play?.('steam_burst', { volume: 0.9, pitch: 0.88 });
-    this.ctx.audio?.play?.('railgun_fizzle', { volume: 0.7, pitch: 0.82 });
+    this.ctx.audio?.play?.('frame_vent', { volume: 0.9, pitch: 0.88 });
     this.ctx.hud?.callout?.('ENERGY SHIELD OVERHEATED — VENTING');
   }
 
@@ -356,8 +354,8 @@ export class ShieldArmGun implements FrameArmGun {
   }
 
   private startHumAudio(): void {
-    if (this.humLoop) return;
-    this.humLoop = this.ctx.audio?.startLoop?.('railgun_charge_loop', { pitch: 0.62, volume: 0.18 }) ?? null;
+    if (this.humLoop?.alive) return;
+    this.humLoop = this.ctx.audio?.startLoop?.('frame_blade_loop', { pitch: 0.88, volume: 0.21 }) ?? null;
   }
 
   private stopHumAudio(): void {
@@ -381,11 +379,11 @@ export const SHIELD_PLUGIN: ArmPlugin = {
       ctx.fx?.ring?.(_at, _fwd, '#66eeff', ENERGY_SHIELD.bash.reach);
       ctx.fx?.sparks?.(_at, _fwd, 20, '#99f6ff');
       _play.volume = 0.85;
-      ctx.audio?.play?.('slam_impact', _play);
+      ctx.audio?.play?.('frame_armor', _play);
     } else {
       ctx.fx?.sparks?.(_at, _fwd.set(0, 1, 0), 10, '#66eeff');
       _play.volume = 0.6;
-      ctx.audio?.play?.('railgun_ready', _play);
+      ctx.audio?.play?.('frame_ready', _play);
     }
   },
 };

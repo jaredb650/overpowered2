@@ -141,6 +141,7 @@ export class Warthog implements Strike {
   private shell(): void {
     const { audio, combat, fx } = this.kit.ctx;
     const i = this.fired++;
+    if (i === 0) audio.play('warthog_pass', { position: this.center, volume: 0.85 });
     const along = (i / (W.shells - 1) - 0.5) * W.length;
     const across = roll(this.rng, -W.scatter, W.scatter);
     _aim.copy(this.center).addScaledVector(this.heading, along);

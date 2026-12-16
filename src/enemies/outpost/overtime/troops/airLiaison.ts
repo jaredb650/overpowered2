@@ -4,7 +4,7 @@
  * Built on the `trooper` body (seats from round 12+, 1/squad, 1 alive / 2 from round 20, never rounds 1–10):
  *  - Tactical back radio pack with a tall `2.0 m` whip aerial (`aerial: 2`) and a small high-vis signal pennant
  *    near the crown so he reads unmistakably at 25 m in Kill House light.
- *  - Boxy laser target designator held to his right eye projecting a crisp red designator beam whenever he is
+ *  - Twin-lens laser target designator held to his right eye projecting a crisp red designator beam whenever he is
  *    actively marking a player (or posed in preview/Test Range).
  *  - Stays back at standoff range with line of sight rather than rushing into CQB (no edits to `squad.ts`,
  *    `planner.ts`, or `cover.ts`).
@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { HumanoidBone as B, humanoidRig } from '../../../../characters/rig';
 import { CG, type CharacterInstance, type Ctx, type PhysicsSystem } from '../../../../core/contracts';
 import type { KillEvent } from '../../../../core/gameplay';
+import { panel, shell } from '../plating';
 import { ModelBuilder } from '../../../../progression/modelkit';
 import type { Behaviour } from '../../../brain';
 import type { Enemy } from '../../../Enemy';
@@ -63,7 +64,7 @@ export const AIR_LIAISON_ROLE: RoleDef = {
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// Visual kit palette & geometry (back radio pack, 2.0 m whip aerial + pennant, boxy eye designator + red beam)
+// Visual kit palette & geometry (back radio pack, 2.0 m whip aerial + pennant, eye-mounted designator + red beam)
 // ---------------------------------------------------------------------------------------------------------------------------
 
 const PACK_OLIVE = 0x3b4731;
@@ -87,7 +88,7 @@ const BEAM_RED = 0xff2214;
 const WHIP_BASE_X = 0.115;
 const WHIP_BASE_Y = 0.22;
 const WHIP_BASE_Z = -0.235;
-/** Local coordinates of the boxy designator emitter aperture on `B.head`. */
+/** Local coordinates of the twin-lens designator emitter aperture on `B.head`. */
 const DESIG_X = -0.056;
 const DESIG_Y = 0.088;
 const DESIG_Z = 0.142;
@@ -195,7 +196,7 @@ function buildGroup(b: ModelBuilder, solidMat: THREE.Material, glowMat: THREE.Ma
  *  - `packGroup` (`B.chest`): rugged military field radio pack, handset, harness straps, telemetry dials.
  *  - `aerialGroup` (`B.chest`): tall `2.0 m` whip aerial (`aerial: 2`) rising cleanly above the pack.
  *  - `pennantGroup` (`B.chest`): crisp high-vis red-ochre/white tactical signal pennant near the whip crown.
- *  - `designatorGroup` (`B.head`): boxy laser target designator held to his right eye + headset boom mic.
+ *  - `designatorGroup` (`B.head`): twin-lens laser target designator held to his right eye + headset boom mic.
  *  - `beamGroup`: world/head-space crisp red laser beam shaft + target dot (toggled on when marking).
  */
 export function buildAirLiaisonParts(ctx?: Ctx): AirLiaisonParts {
@@ -203,11 +204,15 @@ export function buildAirLiaisonParts(ctx?: Ctx): AirLiaisonParts {
 
   // 1. Back field radio pack + shoulder webbing + handset on B.chest
   const packB = new ModelBuilder();
-  // Main olive tactical PRC radio housing on upper back
-  packB.box(0.34, 0.44, 0.17, PACK_OLIVE, { at: [0, 0.08, -0.215] });
-  // Lower battery brick & protective bumper rails
-  packB.box(0.355, 0.13, 0.185, PACK_DARK, { at: [0, -0.09, -0.215] });
-  packB.box(0.365, 0.035, 0.19, PACK_TRIM, { at: [0, 0.28, -0.215] });
+  // Cast radio case with chamfered corners, shock rails and rear cooling fins.
+  panel(packB, [[-.17,-.094],[-.17,.234],[-.119,.28],[.119,.28],[.17,.234],[.17,-.094],[.14,-.13],[-.14,-.13]],
+    .16,.008,PACK_OLIVE,{at:[0,0,-.29]});
+  shell(packB,[[-.155,.135,.082,-.215],[-.135,.19,.099,-.215],[-.045,.19,.099,-.215],[-.028,.17,.092,-.215]],PACK_DARK,{},10);
+  for (const sign of [-1,1]) {
+    packB.cyl(.025,.022,.347,8,PACK_TRIM,{at:[sign*.154,.086,-.285]});
+    packB.cyl(.026,.026,.062,8,PENNANT_STRIPE,{at:[sign*.154,.173,-.285]});
+  }
+  for (let i=0;i<6;i++) packB.cyl(.009,.009,.21,6,PACK_DARK,{at:[0,.012+i*.026,-.30],rot:[0,0,Math.PI/2]});
   // Frequency dial panel & knurled tuning knobs on top plate
   packB.box(0.18, 0.04, 0.12, PACK_DARK, { at: [-0.04, 0.315, -0.21] });
   packB.cyl(0.018, 0.018, 0.035, 8, PACK_TRIM, { at: [-0.10, 0.33, -0.19] });
@@ -264,22 +269,26 @@ export function buildAirLiaisonParts(ctx?: Ctx): AirLiaisonParts {
   // Dark sleeve clamped round the whip
   pennantB.cyl(0.016, 0.016, 0.16, 8, PENNANT_SLEEVE, { at: [tipX, penY, tipZ] });
   // Tapered triangular field pennant streaming back-right (~0.30 m long, 0.15 m hoist)
-  // Built in stepped cloth panels so the triangular flag silhouette reads crisply from every angle!
-  pennantB.box(0.014, 0.15, 0.085, PENNANT_RED, { at: [tipX + 0.01, penY, tipZ - 0.052], rot: [0, -0.22, 0] });
-  pennantB.box(0.014, 0.125, 0.085, PENNANT_STRIPE, { at: [tipX + 0.026, penY, tipZ - 0.130], rot: [0, -0.26, 0] });
-  pennantB.box(0.014, 0.09, 0.085, PENNANT_RED, { at: [tipX + 0.044, penY, tipZ - 0.205], rot: [0, -0.22, 0] });
-  pennantB.box(0.012, 0.048, 0.070, PENNANT_RED, { at: [tipX + 0.060, penY, tipZ - 0.272], rot: [0, -0.18, 0] });
+  const flag = { at: [tipX, penY, tipZ], rot: [0,1.35,0] } as const;
+  panel(pennantB, [[0,.078],[.315,.012],[0,-.078]],.006,.001,PENNANT_RED,flag);
+  panel(pennantB, [[.074,.063],[.129,.051],[.129,-.042],[.074,-.057]],.01,.001,PENNANT_STRIPE,
+    {at:[tipX-.002,penY,tipZ], rot: [0,1.35,0]});
   const pennantGroup = buildGroup(pennantB, mats.matte, mats.glow, 'liaison_pennant');
 
-  // 4. Boxy laser target designator held to his right eye + comms headset on B.head
+  // 4. Twin-lens laser target designator held to his right eye + comms headset on B.head
   const desigB = new ModelBuilder();
-  // Main boxy housing right over right eye (-X, +Z)
-  desigB.box(0.145, 0.105, 0.21, DESIG_BODY, { at: [DESIG_X, DESIG_Y, DESIG_Z] });
-  // Olive protective rubberized bumper shroud around housing
-  desigB.box(0.155, 0.025, 0.17, DESIG_SHROUD, { at: [DESIG_X, DESIG_Y + 0.052, DESIG_Z - 0.005] });
-  desigB.box(0.155, 0.022, 0.17, DESIG_SHROUD, { at: [DESIG_X, DESIG_Y - 0.052, DESIG_Z - 0.005] });
-  // Side handgrip / wrist strap bracket on outer temple edge
-  desigB.box(0.032, 0.085, 0.11, STRAP_DARK, { at: [DESIG_X - 0.082, DESIG_Y - 0.01, DESIG_Z - 0.01] });
+  // Joined monocular pods, scalloped brow and captive rings. Retain the beam anchor.
+  for (const sign of [-1,1]) {
+    const x = DESIG_X + sign*.032;
+    const y = DESIG_Y + (sign > 0 ? .006 : -.004);
+    desigB.cyl(.04,.055,.157,10,DESIG_BODY,{at:[x,y,DESIG_Z+.009],rot:[Math.PI/2,0,0]});
+    for (let i=0;i<3;i++) desigB.cyl(.044,.046,.011,12,i===1 ? PACK_TRIM : DESIG_SHROUD,
+      {at:[x,y,DESIG_Z+.05+i*.019],rot:[Math.PI/2,0,0]});
+  }
+  panel(desigB,[[-.091,.003],[-.069,.052],[.05,.063],[.079,.04],[.057,.036],[-.055,.033],[-.078,-.005]],
+    .128,.003,DESIG_SHROUD,{at:[DESIG_X,DESIG_Y,DESIG_Z-.068]});
+  desigB.cyl(.038,.038,.06,10,STRAP_DARK,{at:[-.127,.083,.087],rot:[0,0,Math.PI/2]});
+  desigB.cyl(.022,.022,.065,10,PACK_TRIM,{at:[-.13,.083,.087],rot:[0,0,Math.PI/2]});
   // Rubber eye-cup pressing cleanly back toward the brow
   desigB.cyl(0.032, 0.038, 0.055, 10, STRAP_DARK, {
     at: [DESIG_X + 0.006, DESIG_Y, DESIG_Z - 0.11],
@@ -394,7 +403,7 @@ export interface DressAirLiaisonOptions {
 }
 
 /**
- * Fits the Air Liaison's back radio pack, `2.0 m` whip aerial + pennant, and boxy eye designator onto `char`.
+ * Fits the Air Liaison's back radio pack, `2.0 m` whip aerial + pennant, and eye-mounted designator onto `char`.
  * Attached with `untilReset = true` so props stay on the corpse and clean up automatically when pooled.
  */
 export function dressAirLiaisonChar(char: CharacterInstance | null | undefined, ctx?: Ctx, opts?: DressAirLiaisonOptions): AirLiaisonParts {

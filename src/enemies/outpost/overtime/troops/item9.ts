@@ -38,6 +38,8 @@ import { ENEMIES, type EnemyDef } from '../../../data';
 import type { Enemy } from '../../../Enemy';
 import type { EnemyManager } from '../../../EnemyManager';
 import { leapTo } from '../../../movement';
+import { loanArmor } from './loanArmor';
+import { LoanMove, poseItem9 } from '../combatPose';
 import { Item9Talk } from '../item9Talk';
 import {
   ITEM9_CHANCE,
@@ -76,18 +78,18 @@ const SENSOR_RANGE = 68;
 /** Minimum / maximum distance (m) for Item 9's 12 m leap attack. */
 const LEAP_MIN_DIST = 5.5;
 const LEAP_MAX_DIST = ITEM9_NUMBERS.leap + 2.0;
-const LEAP_COOLDOWN = 5.2;
+const LEAP_COOLDOWN = 4.3;
 const LEAP_FLIGHT = 0.62;
 /** Right arm cannon tuning: visible charge telegraph then 3-round burst. */
 const CANNON_RANGE_MIN = 2.2;
 const CANNON_RANGE_MAX = 42;
 const CANNON_CHARGE_SECONDS = 0.62;
 const CANNON_SHOT_GAP = 0.13;
-const CANNON_SHOT_DAMAGE = 11;
-const CANNON_SHOT_SPEED = 54;
+const CANNON_SHOT_DAMAGE = 13;
+const CANNON_SHOT_SPEED = 72;
 /** Close-quarters melee fallback once rightArm cannon is destroyed (or target is within arm's reach). */
 const MELEE_REACH = 2.35;
-const MELEE_DAMAGE = 18;
+const MELEE_DAMAGE = 25;
 /** Seconds a heard sound lingers as Item 9's active hunt target after his head is destroyed. */
 const SOUND_MEMORY_SECONDS = 12;
 
@@ -653,6 +655,7 @@ export interface Item9VisualRig {
   readonly shieldArcMat: THREE.MeshBasicMaterial;
   readonly shieldFrameMat: THREE.MeshStandardMaterial;
   readonly chargeMat: THREE.MeshStandardMaterial;
+  readonly blind?: THREE.Mesh;
   readonly shutterL: THREE.Group;
   readonly shutterR: THREE.Group;
   readonly coreHitMesh: THREE.Mesh;
@@ -1003,7 +1006,7 @@ function addLightLine(
  * Attaches Item 9's complete custom cyborg chassis onto a character's 17-bone humanoid rig
  * (`untilReset = true` so `Character.reset()` strips everything on pool reuse).
  */
-export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
+export function buildItem9Body(char: CharacterInstance, ctx?: Ctx): Item9VisualRig {
   const M = getSharedMaterials();
   const parts: Record<Item9Part, Item9PartVisuals> = {
     leftArm: makePartLight(),
@@ -1022,10 +1025,9 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
     return g;
   };
 
-  // Baked SDF Item 9 (`ot_item9`): keep the sculpted anatomical-mechanical cyborg mesh visible and mount ONLY
-  // flush dynamic HUD/gameplay overlays (5 part status lights, dorsal core shutters + hit cylinder, pulse shield arc,
-  // cannon muzzle charge ring & muzzle locator).
+  // Keep the skinned chassis and mount rigid armour and interactive systems on its bones.
   if (char.archetype === 'ot_item9') {
+    loanArmor(attach, ctx);
     const sc = 1.22;
     if (char.mesh) char.mesh.visible = true;
     char.root.scale.setScalar(1);
@@ -1045,12 +1047,20 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
     const eyeHalo = new THREE.Mesh(new THREE.SphereGeometry(0.020 * sc, 10, 8), eyeHaloMat);
     eyeHalo.position.set(-0.040 * sc, 0.088 * sc, 0.129 * sc);
     headG.add(eyeHalo);
+    // The fixed red lens in the skin needs an opaque shutter when he goes blind.
+    const blind = addCyl(headG, .044, .05, .062, 10, M.dark, -.047, .104, .162, Math.PI / 2);
+    blind.visible = false;
 
     // 2. Chest: dorsal reactor core cylinder (`rayKit` hittable) + heavy twin hinged armor shutters
     const chestG = attach(B.chest, 'chest');
+    // Keep his stores number and old payroll pass on opposite sides of the new cuirass.
+    addBox(chestG, .119, .072, .006, M.stencilPlate, -.117, .215, .285, -.02, -.235, -.18);
+    addBox(chestG, .013, .105, .008, M.lanyard, .094, .077, .284, -.06, .235, -.12);
+    addBox(chestG, .024, .024, .012, M.clip, .09, .04, .29);
+    addBox(chestG, .066, .092, .007, M.badgeCard, .087, -.012, .291, -.06, .23, -.09);
     const coreMount = new THREE.Group();
     coreMount.name = 'item9_backCore';
-    coreMount.position.set(0, (1.365 - 1.25) * sc, -0.242 * sc);
+    coreMount.position.set(0, (1.365 - 1.25) * sc, -0.276 * sc);
     const coreInnerMat = new THREE.MeshStandardMaterial({
       color: 0x26323d,
       emissive: LIGHT_WHITE.clone(),
@@ -1066,15 +1076,15 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
 
     const shutterL = new THREE.Group();
     shutterL.name = 'item9_coreShutterL';
-    shutterL.position.set(0.052 * sc, 0, -0.008 * sc);
-    const shutterMat = new THREE.MeshStandardMaterial({ color: 0x222a34, roughness: 0.38, metalness: 0.75 });
-    addBox(shutterL, 0.048 * sc, 0.18 * sc, 0.016 * sc, shutterMat, -0.024 * sc, 0, -0.032 * sc);
+    shutterL.position.set(-0.068 * sc, 0, -0.072 * sc);
+    const shutterMat = new THREE.MeshStandardMaterial({ color: 0x677583, roughness: 0.48, metalness: 0.5 });
+    addBox(shutterL, 0.066 * sc, 0.21 * sc, 0.022 * sc, shutterMat, 0.033 * sc, 0, 0);
     coreMount.add(shutterL);
 
     const shutterR = new THREE.Group();
     shutterR.name = 'item9_coreShutterR';
-    shutterR.position.set(-0.052 * sc, 0, -0.008 * sc);
-    addBox(shutterR, 0.048 * sc, 0.18 * sc, 0.016 * sc, shutterMat, 0.024 * sc, 0, -0.032 * sc);
+    shutterR.position.set(0.068 * sc, 0, -0.072 * sc);
+    addBox(shutterR, 0.066 * sc, 0.21 * sc, 0.022 * sc, shutterMat, -0.033 * sc, 0, 0);
     coreMount.add(shutterR);
     chestG.add(coreMount);
 
@@ -1087,7 +1097,7 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
 
     const shieldGroup = new THREE.Group();
     shieldGroup.name = 'item9_pulseShield';
-    shieldGroup.position.set(0.11, -0.16, 0.16);
+    shieldGroup.position.set(0.08, -0.19, 0.22);
     shieldGroup.visible = false;
     const shieldArcMat = new THREE.MeshBasicMaterial({
       color: SHIELD_CYAN.clone(),
@@ -1115,7 +1125,8 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
       rib.position.set(-0.08, 0.12 + ry, -0.22);
       shieldGroup.add(rib);
     }
-    fArmL.add(shieldGroup);
+    // The field faces the player even when the emitter arm swings into a punch.
+    chestG.add(shieldGroup);
 
     // 4. Right arm: cannon charge-up ring aligned with baked heavy twin-barrel burst cannon + muzzle Object3D
     const fArmR = attach(B.foreArmR, 'foreArmR');
@@ -1134,7 +1145,7 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
       metalness: 0.4,
       toneMapped: false,
     });
-    const chargeRing = new THREE.Mesh(new THREE.TorusGeometry(0.048 * sc, 0.007 * sc, 8, 18), chargeMat);
+    const chargeRing = new THREE.Mesh(new THREE.TorusGeometry(0.049 * sc, 0.009 * sc, 8, 18), chargeMat);
     chargeRing.rotation.x = Math.PI / 2;
     chargeRing.position.set(0, -(flen + 0.19) * sc, -0.016 * sc);
     cannonG.add(chargeRing);
@@ -1144,11 +1155,14 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
     cannonMuzzle.position.set(0, -(flen + 0.25) * sc, -0.016 * sc);
     cannonG.add(cannonMuzzle);
     fArmR.add(cannonG);
+    for (const side of [-1, 1]) {
+      addLightLine(cannonG, parts.rightArm, .012, .215, .012, side * .09, -.225, .092);
+    }
 
     // 5. Legs: flush outer-thigh capacitor strips tracking `parts.legs` status
     for (const side of [1, -1] as const) {
       const thighG = attach(side === 1 ? B.thighL : B.thighR, side === 1 ? 'thighL' : 'thighR');
-      addLightLine(thighG, parts.legs, 0.010 * sc, 0.22 * sc, 0.012 * sc, side * 0.098 * sc, -0.21 * sc, -0.016 * sc);
+      addLightLine(thighG, parts.legs, .012, .17, .012, side * .113, -.202, .13, 0, side * .28, 0);
     }
 
     return {
@@ -1158,6 +1172,7 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
       shieldArcMat,
       shieldFrameMat,
       chargeMat,
+      blind,
       shutterL,
       shutterR,
       coreHitMesh,
@@ -1578,10 +1593,12 @@ export function syncItem9Visuals(rig: Item9VisualRig, state: Item9State, elapsed
     }
   }
 
+  if (rig.blind) rig.blind.visible = !state.alive || state.parts.head.state === 'destroyed';
+
   // 2. Smoothly swing back core armour shutters open once `coreOpen === true`
   const targetOpen = state.coreOpen ? 1 : 0;
   rig.coreOpenVisual += (targetOpen - rig.coreOpenVisual) * Math.min(1, dt * 8);
-  const openAngle = rig.coreOpenVisual * 0.78; // ~45 deg splayed open
+  const openAngle = rig.coreOpenVisual * 1.48;
   rig.shutterL.rotation.y = openAngle;
   rig.shutterR.rotation.y = -openAngle;
 
@@ -1633,7 +1650,8 @@ interface LiveItem9 {
   leapCooldown: number;
   sparkClock: number;
   huntTalkClock: number;
-  coreOpenTalkDelay: number;
+  /** On a miss he has to carry his weight past the target before turning. */
+  overrun: number;
   lastLimbSparks: number;
 }
 
@@ -1653,14 +1671,26 @@ export function getActiveItem9System(): Item9System | null {
   return activeItem9System;
 }
 
+function moveOf(u: LiveItem9): LoanMove {
+  const e = u.enemy;
+  if (u.overrun > 0) return LoanMove.Recover;
+  switch (e.attack?.name) {
+    case 'item9_cannon': return e.attackPhase === 'recover' ? LoanMove.Recover : LoanMove.Aim;
+    case 'item9_leap': return e.attackPhase === 'windup' ? LoanMove.Coil : e.airborne ? LoanMove.Flight : LoanMove.Land;
+    case 'item9_melee': return e.attackPhase === 'windup' && e.attackClock < e.attackWindup - .10
+      ? LoanMove.Draw : e.attackPhase === 'recover' ? LoanMove.Recover : LoanMove.Strike;
+    default: return LoanMove.Hunt;
+  }
+}
+
 function makeItem9Def(behaviours: Behaviour[], attacks: AttackDef[]): EnemyDef {
   return {
     ...ENEMIES.husk,
     id: 'husk',
     name: 'Item 9',
     hp: ITEM9_TOTAL_PART_HP,
-    speed: 4.15,
-    accel: 4.8,
+    speed: 5.6,
+    accel: 9,
     turn: 5.2,
     radius: 0.44,
     eyeHeight: 1.92,
@@ -1696,7 +1726,7 @@ function buildItem9Behaviours(lookup: (e: Enemy) => LiveItem9 | undefined): Beha
       e.face = 'player';
       e.pace = 1;
     },
-    frame(e, w) {
+    frame(e) {
       const unit = lookup(e);
       if (!unit || !unit.state.alive) {
         e.mode = 'hold';
@@ -1708,9 +1738,14 @@ function buildItem9Behaviours(lookup: (e: Enemy) => LiveItem9 | undefined): Beha
 
       e.pace = legsAlive ? 1.0 : e.def.crawlPace;
 
+      if (unit.overrun > 0 || (e.attack?.name === 'item9_leap' && e.attackPhase === 'active')) {
+        e.mode = 'hold';
+        e.face = 'lock';
+        return;
+      }
       if (!headAlive) {
         // Head destroyed -> hunts by sound only and can be led/decoyed by noise!
-        if (unit.hasHuntTarget && w.now - unit.soundAt <= SOUND_MEMORY_SECONDS) {
+        if (unit.hasHuntTarget) {
           const d = Math.hypot(unit.huntTarget.x - e.position.x, unit.huntTarget.z - e.position.z);
           if (d > 1.4) {
             e.mode = 'point';
@@ -1727,16 +1762,20 @@ function buildItem9Behaviours(lookup: (e: Enemy) => LiveItem9 | undefined): Beha
         return;
       }
 
-      // Head intact -> shortest path to the player, ignoring squad cover/flanks!
-      const d = e.dist;
-      if (cannonAlive && d < 12 && e.hasLos && legsAlive) {
-        // Steady implacable advance while firing
-        e.mode = 'flow';
-        e.pace = 0.72;
-        e.face = 'player';
-      } else {
-        e.mode = 'flow';
-        e.face = 'player';
+      e.face = 'player';
+      e.mode = 'flow';
+      if (!legsAlive) return;
+      if (!cannonAlive) {
+        // With the cannon gone he runs you down. On the draw, plant and commit.
+        e.pace = 1.52;
+      } else if (e.dist < 15 && e.dist > 4 && e.hasLos && !e.attack) {
+        e.mode = 'orbit';
+        e.orbitRadius = 7;
+        e.pace = .94;
+      }
+      if (e.attack?.name === 'item9_melee') {
+        e.mode = 'hold';
+        if (e.attackPhase !== 'windup' || e.attackClock > e.attackWindup * .55) e.face = 'lock';
       }
     },
   };
@@ -1750,13 +1789,14 @@ function buildItem9Attacks(
   const armCannonBurst: AttackDef = {
     name: 'item9_cannon',
     range: [CANNON_RANGE_MIN, CANNON_RANGE_MAX],
-    los: true,
+    // A blinded unit can still fire at a sound. The target check below owns sight.
+    los: false,
     token: 'ranged',
     windup: CANNON_CHARGE_SECONDS,
     active: CANNON_SHOT_GAP,
     shots: ITEM9_NUMBERS.burst,
     recover: 0.45,
-    cooldown: [2.1, 3.0],
+    cooldown: [1.55, 2.15],
     moveMul: 0.45,
     weight: 4,
     requires(e) {
@@ -1764,34 +1804,52 @@ function buildItem9Attacks(
       if (!u || !u.state.alive) return false;
       // Works even when legs are destroyed (crawling across floor still shooting!)
       if (u.state.parts.rightArm.state === 'destroyed') return false;
-      // When head is destroyed, only fires if close to the sound/target
-      if (u.state.parts.head.state === 'destroyed' && (!u.hasHuntTarget || e.dist > 14)) return false;
-      return true;
+      if (u.overrun > 0) return false;
+      if (u.state.parts.head.state === 'destroyed') return u.hasHuntTarget && u.huntTarget.distanceTo(e.position) <= 14;
+      // His optic can pursue through one wall, but the burst needs a clear lane.
+      return e.hasLos;
     },
     begin(e, w) {
       const u = lookup(e);
-      if (u) u.rig.chargeVisual = 0.25;
+      if (u) u.rig.chargeVisual = .1;
+      e.aimPoint.copy(w.player.chest);
       onTalk(e, 'charge');
       w.ctx.audio.play('sniper_charge', { position: e.center, volume: 0.55, pitch: 0.85 });
     },
-    windupTick(e, _w, dt) {
-      const u = lookup(e);
-      if (u) u.rig.chargeVisual = clamp(u.rig.chargeVisual + dt / CANNON_CHARGE_SECONDS, 0.2, 1);
-    },
-    fire(e, w) {
+    windupTick(e, w) {
       const u = lookup(e);
       if (!u || u.state.parts.rightArm.state === 'destroyed') return;
-      u.rig.chargeVisual = 0.95;
+      u.rig.chargeVisual = clamp(e.attackClock / e.attackWindup);
+      // The last round goes to the mark. Changing direction after the lock beats it.
+      if (u.state.parts.head.state === 'destroyed') return;
+      if (e.attackWindup - e.attackClock > .18) {
+        const lead = Math.min(.6, .18 + CANNON_SHOT_GAP * 2 + e.dist / CANNON_SHOT_SPEED);
+        e.aimPoint.copy(w.player.chest).addScaledVector(w.player.velocity, lead);
+      }
+      if (u.rig.chargeVisual > .42) {
+        u.rig.cannonMuzzle.getWorldPosition(_v1);
+        w.ctx.fx.beam(_v1, e.aimPoint, 'laser', .025, .05);
+      }
+    },
+    fire(e, w, index) {
+      const u = lookup(e);
+      if (!u || u.state.parts.rightArm.state === 'destroyed') return;
+      const blind = u.state.parts.head.state === 'destroyed';
+      if (blind && !u.hasHuntTarget) return;
+      const finisher = !blind && index === ITEM9_NUMBERS.burst - 1;
+      u.rig.chargeVisual = .95;
 
       // Fire one round of the 3-round burst from the arm cannon muzzle
       u.rig.cannonMuzzle.getWorldPosition(_v1);
       if (_v1.lengthSq() < 1e-4) muzzleOf(e, _v1);
 
-      if (u.state.parts.head.state === 'destroyed') {
+      if (finisher) {
+        _v2.subVectors(e.aimPoint, _v1).normalize();
+      } else if (blind) {
         // Blinded: fires toward last heard sound position
         _v2.copy(u.huntTarget).setY(u.huntTarget.y + 1.0).sub(_v1).normalize();
       } else {
-        aimAtPlayer(w, _v1, _v2, CANNON_SHOT_SPEED, 0.55, 0.28, 3.2, e);
+        aimAtPlayer(w, _v1, _v2, CANNON_SHOT_SPEED, .8, .20, 1.65, e);
       }
 
       w.ctx.combat.spawnProjectile({
@@ -1800,7 +1858,8 @@ function buildItem9Attacks(
         shooter: e,
         origin: _v1,
         velocity: _v3.copy(_v2).multiplyScalar(CANNON_SHOT_SPEED),
-        damage: grazed(w, CANNON_SHOT_DAMAGE * e.damageMul),
+        damage: grazed(w, (finisher ? 26 : CANNON_SHOT_DAMAGE) * e.damageMul),
+        tracer: finisher ? 'heavy' : undefined,
         source: 'item9_cannon',
         trail: 'sparks',
         lifetime: 2.2,
@@ -1811,6 +1870,7 @@ function buildItem9Attacks(
     end(e) {
       const u = lookup(e);
       if (u) u.rig.chargeVisual = 0;
+      e.orbitDir *= -1;
     },
   };
 
@@ -1819,18 +1879,18 @@ function buildItem9Attacks(
     range: [LEAP_MIN_DIST, LEAP_MAX_DIST],
     los: true,
     token: 'melee',
-    windup: 0.36,
-    active: LEAP_FLIGHT + 0.05,
+    windup: .48,
+    active: LEAP_FLIGHT + .18,
     recover: 0.35,
     cooldown: [LEAP_COOLDOWN, LEAP_COOLDOWN + 1.5],
     moveMul: 0.15,
-    weight: 3,
+    weight: 7,
     requires(e) {
       const u = lookup(e);
       if (!u || !u.state.alive) return false;
       if (u.state.parts.legs.state === 'destroyed') return false;
       if (u.state.parts.head.state === 'destroyed') return false;
-      if (u.leapCooldown > 0 || e.airborne) return false;
+      if (u.leapCooldown > 0 || u.overrun > 0 || e.airborne) return false;
       return true;
     },
     begin(e, w) {
@@ -1840,7 +1900,8 @@ function buildItem9Attacks(
     },
     fire(e, w) {
       const u = lookup(e);
-      if (!u || u.state.parts.legs.state === 'destroyed') return;
+      if (!u || u.state.parts.legs.state === 'destroyed' || u.state.parts.head.state === 'destroyed') return;
+      if (!w.director.clearLine(e.center, w.player.chest)) return;
       leadLanding(e, w, LEAP_FLIGHT * 0.55, 2.2, _v1);
       // Clamp leap reach to exactly `TROOPS.item9.numbers.leap` (12 m)
       _v2.subVectors(_v1, e.position);
@@ -1852,6 +1913,7 @@ function buildItem9Attacks(
         const gy = w.ctx.world.nav.groundHeight(_v1.x, _v1.y + 2, _v1.z);
         if (!Number.isNaN(gy)) _v1.y = gy;
       }
+      w.ctx.fx.ring(_v1, _up, '#89deff', MELEE_REACH + .85);
       leapTo(e, _v1, LEAP_FLIGHT);
       u.leapCooldown = LEAP_COOLDOWN;
       e.attackStage = 1;
@@ -1863,7 +1925,12 @@ function buildItem9Attacks(
       // Heavy metallic landing impact
       w.ctx.fx.sparks(e.position, _up, 12, 0xffd28a);
       w.ctx.audio.play('metal_clang', { position: e.position, volume: 0.85, pitch: 0.65 });
-      meleeConnect(e, w, MELEE_REACH + 0.4, -1, 14, 'item9_leap', 5);
+      const u = lookup(e);
+      if (!u || u.state.parts.legs.state === 'destroyed') return;
+      w.ctx.fx.ring(e.position, _up, '#89deff', MELEE_REACH + .85);
+      w.ctx.fx.dust(e.position, _up, 1.1);
+      const hit = meleeConnect(e, w, MELEE_REACH + .85, -1, 30, 'item9_leap', 8, 1.05);
+      u.overrun = hit ? .24 : 1.15;
     },
   };
 
@@ -1881,14 +1948,17 @@ function buildItem9Attacks(
     requires(e) {
       const u = lookup(e);
       if (!u || !u.state.alive) return false;
-      // Always available at close range, especially once rightArm cannon is destroyed
-      return true;
+      if (u.overrun > 0) return false;
+      return u.state.parts.head.state !== 'destroyed' || (u.hasHuntTarget && u.huntTarget.distanceTo(e.position) < 3);
     },
     begin(e, w) {
       w.ctx.audio.play('enemy_swing', { position: e.center, volume: 0.65, pitch: 0.82 });
     },
     fire(e, w) {
-      meleeConnect(e, w, MELEE_REACH, 0.15, MELEE_DAMAGE, 'item9_melee', 4.5);
+      const u = lookup(e);
+      if (!u || (u.state.parts.head.state === 'destroyed' && !u.hasHuntTarget)) return;
+      const hit = meleeConnect(e, w, MELEE_REACH, .36, MELEE_DAMAGE, 'item9_melee', 6);
+      if (!hit) u.overrun = .83;
       w.ctx.audio.play('metal_clang', { position: e.center, volume: 0.7, pitch: 0.9 });
     },
   };
@@ -1966,6 +2036,7 @@ export class Item9System {
     coreOpen: boolean;
     shieldActive: boolean;
     charging: boolean;
+    move: LoanMove;
   }[] {
     const out: {
       uid: number;
@@ -1973,6 +2044,7 @@ export class Item9System {
       coreOpen: boolean;
       shieldActive: boolean;
       charging: boolean;
+      move: LoanMove;
     }[] = [];
     for (const u of this.units.values()) {
       if (!u.state.alive || !u.enemy.alive || u.enemy.uid !== u.uid) continue;
@@ -1988,6 +2060,7 @@ export class Item9System {
         coreOpen: u.state.coreOpen,
         shieldActive: u.state.shieldActive > 0,
         charging: u.rig.chargeVisual > 0.15,
+        move: moveOf(u),
       });
     }
     return out;
@@ -2022,7 +2095,7 @@ export class Item9System {
 
     swapEnemyArchetype(e, this.ctx, 'ot_item9', { clearPlates: true });
     const state = createItem9State();
-    const rig = buildItem9Body(e.char);
+    const rig = buildItem9Body(e.char, this.ctx);
     const unit: LiveItem9 = {
       enemy: e,
       uid: e.uid,
@@ -2035,7 +2108,7 @@ export class Item9System {
       leapCooldown: 1.5,
       sparkClock: 0.3,
       huntTalkClock: rand(12, 18),
-      coreOpenTalkDelay: -1,
+      overrun: 0,
       lastLimbSparks: 0,
     };
 
@@ -2112,28 +2185,22 @@ export class Item9System {
         this.interceptIncomingExplosives(u);
       }
 
-      // 2. Leap cooldown & delayed coreOpen voice cue
-      if (u.leapCooldown > 0) u.leapCooldown = Math.max(0, u.leapCooldown - dt);
-      if (u.coreOpenTalkDelay > 0) {
-        u.coreOpenTalkDelay -= dt;
-        if (u.coreOpenTalkDelay <= 0) {
-          u.coreOpenTalkDelay = -1;
-          this.talk.say(u.uid, 'coreOpen');
-        }
-      }
+      u.leapCooldown = Math.max(0, u.leapCooldown - dt);
+      u.overrun = Math.max(0, u.overrun - dt);
 
       // 3. Optical 1-wall tracking (when head works) vs sound-only mode (when head destroyed)
       const headWorking = u.state.parts.head.state !== 'destroyed';
       if (headWorking && physics) {
         _v1.copy(e.position).setY(e.position.y + (u.state.parts.legs.state === 'destroyed' ? 0.55 : 1.92));
         const sight = canItem9See(_v1, player.eye, physics, true, ITEM9_NUMBERS.wallsSeen);
+        e.hasLos = sight.sees && sight.walls === 0;
         if (sight.sees) {
-          e.hasLos = true;
           u.huntTarget.copy(player.position);
           u.hasHuntTarget = true;
           u.sawTargetAt = this.elapsed;
         }
       } else if (!headWorking) {
+        if (this.elapsed - u.soundAt > SOUND_MEMORY_SECONDS) u.hasHuntTarget = false;
         e.hasLos = false;
       }
 
@@ -2157,6 +2224,7 @@ export class Item9System {
         this.emitDestroyedSparks(u);
       }
 
+      poseItem9(e.char, u.state, moveOf(u));
       // 7. Sync glowing light lines, back core shutters, pulse shield mesh, & cannon charge coil
       syncItem9Visuals(u.rig, u.state, this.elapsed, dt);
     }
@@ -2259,9 +2327,9 @@ export class Item9System {
       }
     }
 
-    if (outcome.coreJustOpened) {
-      // `item9Talk.ts` auto-queues `coreOpen` at 2 limbs; since `coreOpensAfter === 1`, announce on 1st limb break!
-      u.coreOpenTalkDelay = 0.7;
+    if (outcome.coreJustOpened && !outcome.killed) {
+      this.ctx.hud?.feed?.('ITEM 9 · BACK CORE EXPOSED', '#83e8ff');
+      this.ctx.audio.play('steam_burst', { position: e.center, pitch: 1.22, volume: .65 });
     }
 
     if (outcome.killed) {
@@ -2290,8 +2358,8 @@ export class Item9System {
     if (part === 'legs') {
       // Cannot leap any longer; drags himself across the floor while still able to fire `rightArm`.
       e.maim.legs = 0;
-      e.airborne = false;
-      e.ballistic = false;
+      // Keep gravity on if a player knocks the legs out in midair.
+      if (e.airborne) e.flightLeft = 0;
     } else if (part === 'head') {
       // Optical sensor dead -> switches to sound-only hunting
       e.hasLos = false;

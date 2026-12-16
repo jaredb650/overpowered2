@@ -12,27 +12,9 @@
  */
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep, TAU } from '../../core/math';
+import { FIRE_NOISE, INCANDESCENCE } from '../gpu/combustion';
 import { FrameGrab } from '../layers/frameGrab';
 import { ORDER } from '../layers/shared';
-
-const NOISE_GLSL = /* glsl */ `
-float mbHash(vec3 p) { return fract(sin(dot(p, vec3(17.1, 113.7, 53.3))) * 43758.5453); }
-float mbNoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(mbHash(i), mbHash(i + vec3(1.0, 0.0, 0.0)), f.x),
-        mix(mbHash(i + vec3(0.0, 1.0, 0.0)), mbHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-    mix(mix(mbHash(i + vec3(0.0, 0.0, 1.0)), mbHash(i + vec3(1.0, 0.0, 1.0)), f.x),
-        mix(mbHash(i + vec3(0.0, 1.0, 1.0)), mbHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
-    f.z
-  );
-}
-float mbFbm(vec3 p) {
-  return mbNoise(p) * 0.55 + mbNoise(p * 2.07) * 0.30 + mbNoise(p * 4.21) * 0.15;
-}
-`;
 
 // ---------------------------------------------------------------------------------------------
 // Stage 1: Crisp world-space bloom flash core (no full-screen white-out)
@@ -97,7 +79,7 @@ void main() {
   float fresnel = 1.0 - clamp(abs(dot(N, V)), 0.0, 1.0);
   // Strong compression warp right behind the sharp leading rim, softer spherical lens inside.
   float rimBand = smoothstep(0.32, 0.92, fresnel);
-  float groundBoost = smoothstep(0.18, 0.0, vLocalY) * 0.45;
+  float groundBoost = (1.0 - smoothstep(0.0, 0.18, vLocalY)) * 0.45;
   float mask = clamp((rimBand * 0.92 + fresnel * 0.22 + groundBoost * rimBand) * uPower, 0.0, 1.0);
   if (mask <= 0.005) discard;
   vec2 uv = gl_FragCoord.xy / uGrabRes;
@@ -140,7 +122,7 @@ uniform float uProgress;
 varying vec3 vN;
 varying vec3 vV;
 varying vec3 vLocal;
-${NOISE_GLSL}
+${FIRE_NOISE}
 void main() {
   vec3 N = normalize(vN);
   vec3 V = normalize(vV);
@@ -149,17 +131,17 @@ void main() {
   float razorEdge = smoothstep(0.66, 0.96, f);
   float rimShell = pow(f, 2.35);
   // Turbulent condensed atmospheric mist streaks stretched radially over the dome.
-  float vapor = mbFbm(vLocal * 5.2 + vec3(0.0, -uTime * 2.4, uProgress * 3.0));
-  float mistMod = mix(0.65, 1.32, smoothstep(0.28, 0.72, vapor));
+  float vapor = fireFbm(vLocal * 5.2 + vec3(0.0, -uTime * 2.4, uProgress * 3.0));
+  float mistMod = mix(0.13, 0.94, smoothstep(0.24, 0.76, vapor));
   // Bright Mach-stem ground contact band where the wave shears dust off the floor.
-  float groundCollar = smoothstep(0.16, 0.0, vLocal.y) * smoothstep(0.0, 0.03, vLocal.y + 0.02);
-  float opacity = clamp((rimShell * 0.58 + razorEdge * 0.78 + groundCollar * 0.42) * mistMod * uPower, 0.0, 0.94);
+  float groundCollar = (1.0 - smoothstep(0.0, 0.16, vLocal.y)) * smoothstep(0.0, 0.03, vLocal.y + 0.02);
+  float opacity = clamp((rimShell * 0.39 + razorEdge * 0.64 + groundCollar * 0.32) * mistMod * uPower, 0.0, 0.94);
   if (opacity <= 0.004) discard;
   vec3 iceVapor = vec3(0.90, 0.96, 1.0) * (1.25 + razorEdge * 1.9);
   vec3 warmShear = vec3(1.0, 0.80, 0.52) * (1.5 + razorEdge * 1.4);
   vec3 col = mix(iceVapor, warmShear, clamp(groundCollar * 0.85 + (1.0 - uProgress) * 0.35, 0.0, 1.0));
   // Thin HDR highlight along the sharpest outer rim so bloom catches the leading edge cleanly.
-  col += vec3(0.95, 0.98, 1.0) * pow(f, 6.0) * 2.8 * uPower;
+  col += vec3(0.95, 0.98, 1.0) * pow(f, 8.0) * 1.55 * uPower;
   gl_FragColor = vec4(col, opacity);
 }
 `;
@@ -177,12 +159,12 @@ varying vec3 vV;
 varying vec3 vLocal;
 varying float vLump;
 varying float vInner;
-${NOISE_GLSL}
+${FIRE_NOISE}
 void main() {
   // Torus lies in XZ plane (rotated -PI/2 on X in geometry setup).
   float ang = atan(position.z, position.x);
   vec3 q = vec3(cos(ang) * 3.4, position.y * 4.2 - uRoll, sin(ang) * 3.4);
-  float lump = mbFbm(q + vec3(uTime * 0.35, 0.0, -uTime * 0.25));
+  float lump = fireFbm(q + vec3(uTime * 0.35, 0.0, -uTime * 0.25));
   vLump = lump;
   vec3 p = position + normal * (lump - 0.42) * uPuff;
   // Flatten the bottom cleanly along the ground plane.
@@ -200,6 +182,8 @@ void main() {
 const TORUS_FRAG = /* glsl */ `
 uniform float uAlpha;
 uniform float uFireGlow;
+uniform float uRoll;
+${FIRE_NOISE}
 varying vec3 vN;
 varying vec3 vV;
 varying vec3 vLocal;
@@ -210,7 +194,9 @@ void main() {
   vec3 V = normalize(vV);
   float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
   float topLight = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-  float billow = smoothstep(0.24, 0.74, vLump);
+  vec3 p = vLocal * vec3(13.0, 5.0, 13.0);
+  float dust = fireFbm(p - vec3(0.0, uRoll, 0.0) + vLump * 2.8);
+  float billow = smoothstep(0.24, 0.74, 0.38 * vLump + 0.62 * dust);
   vec3 shadowDust = vec3(0.18, 0.16, 0.14);
   vec3 midDust = vec3(0.38, 0.33, 0.28);
   vec3 litDust = vec3(0.58, 0.52, 0.44);
@@ -218,8 +204,10 @@ void main() {
   c = mix(c, litDust, pow(topLight, 1.6) * 0.55);
   // Warm fireball light bouncing onto the inner face of the rolling dust wall early on.
   c += vec3(1.0, 0.44, 0.12) * uFireGlow * (vInner * 0.85 + 0.15) * (0.4 + 0.6 * billow);
-  float edgeSoft = smoothstep(0.04, 0.46, ndv);
-  float a = clamp(uAlpha * edgeSoft * mix(0.65, 1.0, billow), 0.0, 0.92);
+  // Thin the dust on both sides of the ring before the mesh silhouette.
+  float edge = abs(length(vLocal.xz) - 1.0);
+  float cover = 1.0 - smoothstep(0.05, 0.25, edge + (0.5 - dust) * 0.28);
+  float a = uAlpha * cover * smoothstep(0.04, 0.46, ndv) * (0.23 + 0.54 * billow);
   if (a <= 0.005) discard;
   gl_FragColor = vec4(c, a);
 }
@@ -236,15 +224,16 @@ varying vec3 vLocal;
 varying vec3 vN;
 varying vec3 vV;
 varying float vLump;
-${NOISE_GLSL}
+${FIRE_NOISE}
 void main() {
   vec3 p = position;
   // Churning thermal convection rolling upward and outward across the squat mound.
   vec3 q = p * 2.35 + vec3(0.0, -uTime * 1.45, 0.0);
-  float lump = mbFbm(q);
+  float lump = fireFbm(q);
   vLump = lump;
   float basePin = smoothstep(0.0, 0.14, p.y);
-  p += normal * (lump - 0.44) * uBoil * basePin;
+  // Displace along the radius so duplicate vertices at the lathe seam stay together.
+  p += normalize(p) * (lump - 0.44) * uBoil * basePin * 1.6;
   p.y = max(p.y, 0.0);
   vLocal = p;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -261,35 +250,26 @@ varying vec3 vLocal;
 varying vec3 vN;
 varying vec3 vV;
 varying float vLump;
-float mbBayer(vec2 p) {
-  vec2 i = mod(floor(p), 4.0);
-  float v = mod(i.x * 2.0 + i.y * 3.0, 4.0)
-          + mod(i.x + i.y * 2.0, 2.0) * 4.0
-          + mod(i.x * 3.0 + i.y, 3.0) * 2.0;
-  return fract(v / 11.0);
-}
+uniform float uTime;
+${FIRE_NOISE}
+${INCANDESCENCE}
 void main() {
-  if (uFade < 1.0 && mbBayer(gl_FragCoord.xy) > uFade) discard;
   float h = clamp(vLocal.y, 0.0, 1.0);
-  float crease = smoothstep(0.30, 0.68, vLump);
-  // Incandescent yellow-white core cools through hot orange and deep ember into warm charcoal-ash smoke.
-  vec3 whiteHot = vec3(1.0, 0.93, 0.72) * 8.5;
-  vec3 orangeFire = vec3(1.0, 0.36, 0.05) * 4.8;
-  vec3 ember = vec3(0.42, 0.09, 0.025) * 1.6;
-  vec3 charcoal = vec3(0.18, 0.17, 0.175);
-  vec3 dirtyCrown = vec3(0.32, 0.31, 0.32);
-
-  float cool = clamp(1.0 - uHeat, 0.0, 1.0);
-  vec3 fire = mix(whiteHot, orangeFire, smoothstep(0.0, 0.34, cool));
-  fire = mix(fire, ember, smoothstep(0.30, 0.78, cool));
-
-  vec3 smoke = mix(charcoal, dirtyCrown, h * 0.55 + (1.0 - crease) * 0.25);
-  // Fire glows hottest in deep churning folds and near the wide lower belly; crown goes sooty first.
-  float fireMask = clamp((1.0 - crease) * (1.0 - cool * 0.85) * (1.15 - h * 0.55) + uHeat * 0.42 * (1.0 - h * 0.4), 0.0, 1.0);
-  vec3 c = mix(smoke, fire, fireMask);
-  float rim = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.2);
-  c += vec3(0.95, 0.38, 0.10) * rim * (0.55 * uHeat + 0.03);
-  gl_FragColor = vec4(c, 1.0);
+  vec3 p = vLocal * 6.4 - vec3(0.0, uTime * 3.5, 0.0);
+  float roll = fireFbm(p + 2.3 * vLump);
+  float fold = fireFbm(p * 3.7 + vec3(roll, vLump, roll) * 5.5);
+  float pocket = (0.49 - vLump) * 1.3 + (roll - 0.5) * 1.25 + (fold - 0.5) * 0.78;
+  float heat = 1.58 * uHeat - 0.34 - 0.52 * h + pocket * min(1.0, 0.38 + 2.0 * uHeat);
+  float rim = 1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
+  float lit = 0.26 + h * 0.44 + vLump * 0.94 - roll * 0.5 + 0.38 * fold;
+  vec3 ash = vec3(0.18, 0.155, 0.145) * lit * lit;
+  vec3 c = mix(ash, incandescence(heat), smoothstep(-0.09, 0.23, heat));
+  c += vec3(0.74, 0.21, 0.048) * rim * rim * uHeat;
+  // Tear holes around the cooler crown first, then erode the cloud into the air.
+  float mass = 1.04 - rim * 0.68 - h * 0.35 + 1.4 * (roll - 0.5) + 0.82 * (fold - 0.5);
+  float a = smoothstep(0.0, 0.42, mass - 1.25 * (1.0 - uFade)) * uFade;
+  if (a < 0.005) discard;
+  gl_FragColor = vec4(c, a);
 }
 `;
 
@@ -308,7 +288,7 @@ function createSquatColumnGeometry(): THREE.BufferGeometry {
   ];
   const pts = profile.map(([x, y]) => new THREE.Vector2(x, y));
   const curve = new THREE.SplineCurve(pts);
-  const geo = new THREE.LatheGeometry(curve.getPoints(28), 32);
+  const geo = new THREE.LatheGeometry(curve.getPoints(36), 56);
   geo.computeVertexNormals();
   return geo;
 }

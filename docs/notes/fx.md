@@ -28,7 +28,7 @@ The one layer that is not a ring: `hose` (`layers/hose.ts`), the Kiln's napalm s
 - Spawn at full size and full colour. `core.birth` pre-rolls one frame, so frame one is an open burst and not a dot.
 - Chips are opaque, leave by shrinking, and a burst's life is fixed, so it ends on one frame.
 - 4-segment gems, unrotated cubes. Exact counts and colours per explosion, in the table at the top of `recipes/explosions.ts`.
-- Colour is per particle. A fireball is three flat-coloured layers from one origin. The cel bands inside a lobe are spatial, not colour over life.
+- A fireball has three layers from one origin. The core burns out first and the outer lobes break apart last.
 - Gravity -20, life ladder 0.07 / 0.25 / 1 / 1-2 s, wireframe shock sphere at about 75% of blast radius.
 - Trail beats in `emitters.ts` run on `realDt`, so SLOWMO packs them 4x denser and rings coil.
 
@@ -38,9 +38,17 @@ The one layer that is not a ring: `hose` (`layers/hose.ts`), the Kiln's napalm s
 - **Chips draw in the transparent pass** (with depth writes), after the smoke and fog. Fire does not write depth, so this is what keeps chips visible on top of the fireball. They lose MSAA.
 - **Velocity dome** rejects the corners of the original's box. With big Hellfire chips the raw box is a visible rectangle.
 - **Blast warp** (`uEject`): chip flight time runs ahead for the first few frames, so chips leave the origin faster than they travel later. Closed-form, so bounces still work.
-- **Numbers that moved from the spec.** Counts and colours of chips are exact. These are not: explosion chip speed is 1.3x, non-Hellfire explosion chips are 1.5x size. Both were tuned by eye against the renderer. Revert in the recipes if the owner prefers the exact originals. Blood no longer follows the spec at all, see below.
-- **Smoke does not fade.** It erodes: a rising threshold eats the sprite from the outline inward, the same "exit by shrinking" as chips.
-- **Fire is cel-painted.** Each lobe is a torn outline with flat bands stepping toward yellow at its core. It came out of the same rule as the chips, and it reads as hot at any distance without going soft.
+- **Explosion debris** moves at 1.45 times the base speed before reach scaling. The chip size multipliers are 0.92 for standard bursts, 0.15 for Hellfire's larger gems and 0.24 for the nuke. The smaller fragments leave gaps for the flash and sparks.
+- **Smoke erodes** from the outline inward. Combustion smoke also thins over the last fifth of its life.
+
+## Fire and explosions
+
+`gpu/atlas.ts` packs two smoke sprites above a continuous 512 × 256 flow field. In `layers/smoke.ts`, two samples move through that field at different speeds. The first distorts the second, so a flame can roll and split even when its source stands still. Particle age comes from the same world clock as motion. Fire, smoke and glow still fit in one draw.
+
+- `Fire` stretches expanding lobes along their travel and cools the folds to soot. A standard burst lasts 0.28 s, with the hottest layer gone in 0.135 s. `Backlit` catches the flash in the smoke behind it. `Soot` draws drifting smoke and dust without the flash.
+- `Energy` keeps each recipe's colours for plasma, Lance combos, enemy fire, acid and finishers. Check the lingering particles as well as the opening flash when adding a palette.
+- `Flame` holds the base near the burning surface while the tip rises. `Jet` follows the projected flow direction. The Kiln's continuous ribbon uses its own moving texture in `layers/hose.ts`.
+- `gpu/combustion.ts` supplies the heat ramp and the 3D noise used on the large meshes in `recipes/megaBlastWave.ts` and `campaign/crossfire/citadelInferno.ts`. The noise follows the mesh in object space as the camera moves around it.
 
 ## Blood (the owner's taste overrides the first game here)
 
@@ -275,12 +283,11 @@ Cap behaviour, from a browser run: 12,000 chips in one call clamps to 9,000 live
 
 - **Floor only.** Particles collide with one floor height sampled at the burst origin. They pass through walls, where depth hides them, and a chip that flies off a ledge stops in mid-air at the origin's floor height, or sinks into a ramp that rises away from the origin.
 - **Smoke is not depth sorted.** Spawn order is the sort order. Overlapping puffs from different bursts can layer wrongly, which is hard to see with thin smoke.
-- **Fire is opaque.** That is the punch, but a blast within about 6 m fills the view for roughly 0.25 s. Smoke behind it is thin, and the view is clear by about 1 s.
+- **Close fireballs can fill the view.** The near fade cuts out quads as the camera enters them. Check close blasts from the player camera as well as from outside the radius.
 - **Chips have no MSAA**, because they draw in the transparent pass.
-- **The cel-painted fire is a style call** that goes beyond the brief, and it sits against a PBR world. It is the biggest single look decision here, so the owner should see it. To soften it, raise the `soft` argument in `fireball()` and drop the band code in `layers/smoke.ts`.
 - **Not visually verified:** the shock-front distortion on its own (it runs inside explosions, heat shimmer was checked), `muzzle-flame`, and dash streaks from a first-person view. The sandbox camera is 9 m away, and the streaks are built around the eye.
 - **`sparkTrail` is subtle** past about 10 m.
-- **The shock sphere is louder than the original.** Against the dark map it reads as a clear white dome for its 0.1-0.15 s, not the spec's subliminal 25%, even after being cut from 0.55 to 0.22. Lower `shockColor` in `core.ts` or `uLinePx` in `layers/shock.ts` to taste.
+- **Shock visibility depends on the view angle.** The wireframe is brightest around the rim and faint across the centre. Tune the recipe opacity in `shockSphere` and the rim falloff in `layers/shock.ts`.
 - **A world-space flash near a viewmodel** relies on the 3 m rule in `recipes/muzzle.ts`. An enemy firing from under 3 m away has its flash drawn in the view scene, which looks right but ignores world depth.
 - **A strand can stop in mid-air** when the wall ahead of a jet is narrower than the jet, because the landing test uses that wall's plane. The stain then fails the decal depth test and nothing is left behind. Rare, and it was never worth a second ray.
 - **Blood in near-total darkness is hard to see,** on purpose. So is everything else there.

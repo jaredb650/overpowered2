@@ -75,7 +75,7 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
     maxAltitude: 0,
     ramSpeed: 5.5,
     ramDamage: 145,
-    engineLoop: 'truck_engine_loop',
+    engineLoop: 'jackal_engine_loop',
     enginePitchIdle: 0.92,
     enginePitchMax: 1.72,
     engineVolume: 0.65,
@@ -489,6 +489,7 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
       {
         id: 'driver',
         name: 'MAIN GUNNER',
+        mountGun: 'mainGun',
         role: 'driver',
         hudMode: 'tank',
         fpEye: [0.55, 2.75, 1.9],
@@ -550,6 +551,7 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
       {
         id: 'commander',
         name: 'COMMANDER AA CUPOLA',
+        mountGun: 'cupola',
         role: 'commander',
         hudMode: 'aa',
         fpEye: [0.55, 3.05, -0.25],
@@ -1160,7 +1162,7 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
     maxAltitude: 100,
     ramSpeed: 12,
     ramDamage: 460,
-    engineLoop: 'jet_engine_loop',
+    engineLoop: 'warthog_engine_loop',
     engineLayerLoop: 'jet_afterburner_loop',
     enginePitchIdle: 0.84,
     enginePitchMax: 1.62,
@@ -1183,20 +1185,20 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
         primary: {
           name: '30MM GAU-8 AVENGER',
           kind: 'cannon',
-          damage: 152,
+          damage: 228,
           interval: 0.042,
           magSize: 420,
           reloadSeconds: 3.4,
           speed: 310,
           gravity: 0.6,
           spread: 0.011,
-          blastRadius: 3.8,
-          blastDamage: 135,
+          blastRadius: 4.1,
+          blastDamage: 180,
           explosionKind: 'shell',
           muzzleFlash: 'autocannon',
-          audio: 'autocannon_fire',
-          audioPitch: 0.72,
-          recoilKick: 0.011,
+          audio: 'warthog_attack',
+          audioPitch: 1,
+          recoilKick: 0.015,
           trauma: 0.06,
           boresight: true,
         },
@@ -1672,11 +1674,19 @@ export function driveDefinition(id: DriveVehicleId, kind?: VehicleKind): DriveVe
   if (cached) return cached;
   const hull = VEHICLES[kind];
   let seats = base.seats;
-  if (kind === 'truck' || kind === 'humvee') {
-    // The troop carrier has one roof station, no rear flak turret.
-    seats = [base.seats[0]!, { ...DRIVE_VEHICLES.jackal.seats[1]!, muzzleOffset: PINTLE[kind] }];
+  if (kind === 'truck' || kind === 'humvee' || kind === 'tank') {
+    // These roof stations have one feed, including the pintle on a captured tank.
+    const roof = DRIVE_VEHICLES.jackal.seats[1]!;
+    seats = [base.seats[0]!, {
+      id: 'gunner', name: 'ROOF GUNNER', role: 'gunner', hudMode: 'emplacement', mountGun: 'hmg',
+      primary: { ...roof.primary, name: 'M2 .50 CAL' },
+      fpEye: PINTLE[kind], chaseOffset: [0, PINTLE[kind][1] + 0.4, 0], chaseDist: 6.2,
+      chasePitchBias: 0.12, muzzleOffset: PINTLE[kind], usesTurret: kind !== 'tank', usesSubTurret: kind === 'tank',
+      pitchMin: -0.32, pitchMax: 0.88, turretSlew: Infinity, aimZooms: true, zoomFov: 40,
+    }];
   }
   const def = { ...base, name: hull.name, shortName: hull.name, seats,
+    engineLoop: kind === 'humvee' ? 'truck_engine_loop' : base.engineLoop,
     halfWidth: hull.halfWidth, halfLength: hull.halfLength, halfHeight: hull.roof / 2 };
   capturedDefs.set(kind, def);
   return def;

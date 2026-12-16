@@ -226,6 +226,51 @@ describe('WalkMesh & BloodSurfacePool', () => {
     expect(pool.paintRun(-1, 0, 0, 0, 0, 1, 1, 1)).toBe(false);
   });
 
+  it('decays copied stains across mask boundaries and leaves a reused layer clean', () => {
+    const pool = new BloodSurfacePool();
+    const owner = {};
+    const src = pool.acquire(owner, 1, 0), dst = pool.acquire({}, 1, 0);
+    // Adjacent texels 31 and 32 straddle a mask word. The final texel sets the sign bit of the last word.
+    for (const x of [0, 31, 32, 255]) pool.paintStreak(src, x / 255, 1, x / 255, 1, 0.75, 1, 1);
+    pool.copyLayer(src, dst);
+    pool.release(owner);
+    expect(pool.acquire({}, 1, 1)).toBe(src);
+    pool.decayFreshness(1);
+    for (const x of [0, 31, 32, 255]) {
+      expect(pool.sampleUv(dst, x / 256, 1)[1]).toBeCloseTo(251 / 255, 6);
+      expect(pool.sampleUv(src, x / 256, 1)).toEqual([0, 0]);
+    }
+    pool.decayFreshness(70);
+    expect(pool.sampleUv(dst, 1, 1)[1]).toBe(0);
+    expect(pool.sampleUv(dst, 1, 1)[0]).toBeGreaterThan(0);
+  });
+
+  it('advances overlapping floor stains once per tick and clears pending contact on reuse', () => {
+    const mesh = buildWalkMesh(makeSeamedModel())!;
+    const pool = new BloodSurfacePool();
+    const owner = {}, layer = pool.acquire(owner, 1, 0);
+    const { bones } = makeMockChar(mesh, pool);
+    const bind = bones.map(b => b.position.clone());
+    const paint = (amount: number) => pool.paintFloorSoak(layer, mesh, bones, bind, 2, 1, amount, 1);
+    expect(paint(0.3)).toBe(true);
+    expect(paint(0.8)).toBe(true);
+    pool.decayFreshness(1);
+    pool.flush();
+    const partial = pool.sampleUv(layer, 0.25, 0.25)[0];
+    expect(partial).toBeGreaterThan(0);
+    pool.flush();
+    expect(pool.sampleUv(layer, 0.25, 0.25)[0]).toBe(partial);
+    pool.decayFreshness(4);
+    pool.flush();
+    expect(pool.sampleUv(layer, 0.25, 0.25)[0]).toBeGreaterThan(partial);
+    expect(paint(1)).toBe(true);
+    pool.release(owner);
+    expect(pool.acquire({}, 1, 1)).toBe(layer);
+    pool.decayFreshness(5);
+    pool.flush();
+    expect(pool.sampleUv(layer, 0.25, 0.25)).toEqual([0, 0]);
+  });
+
   it('allocates up to BLOOD_MAP_LAYERS, evicts lowest-priority oldest layer, and decays freshness without erasing coverage', () => {
     const pool = new BloodSurfacePool();
     const evicted: object[] = [];

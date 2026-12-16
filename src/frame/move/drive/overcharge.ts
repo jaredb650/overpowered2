@@ -44,7 +44,7 @@ export const OVERCHARGE_DRIVE: DrivePlugin = {
   airMove(s: MoveState, h: number): boolean {
     if (s.charging <= 0) return false;
     s.charging = Math.max(0, s.charging - h);
-    const speed = s.charging > 0 ? CHARGE_SPEED : FRAME.walk.forward * s.speedScale;
+    const speed = CHARGE_SPEED;
     s.velocity.x = s.chargeDir.x * speed;
     s.velocity.z = s.chargeDir.z * speed;
     return true;

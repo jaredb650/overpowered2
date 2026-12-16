@@ -243,7 +243,12 @@ export class Frame {
   private trampleClock = 0;
   private readonly trampleTimes = new Map<number, number>();
   private wasStomping = false;
+  // Reach past the capsule skin, so the walker can fold a truck that stopped its forward sweep.
+  private readonly footprint: import('../vehicles/drive/impact').Footprint = {
+    halfWidth: FRAME.body.radius + 0.12, halfLength: FRAME.body.radius + 0.12,
+  };
   private readonly struck = new Set<number>();
+  private coreLoop: LoopHandle | null = null;
   private jetLoop: LoopHandle | null = null;
   private servo: LoopHandle | null = null;
   private servoQuiet = 0;
@@ -398,7 +403,7 @@ export class Frame {
       this.camSide3P = this._shoulderSide * CAM_3P_SIDE;
     }
     if (this.occupied) {
-      this.ctx.audio.play('weapon_dry', { pitch: on ? 1.25 : 0.9, volume: 0.45 });
+      this.ctx.audio.play('frame_latch', { pitch: on ? 1.05 : 0.96, volume: 0.45 });
       this.pose(0);
       if (this.seat) {
         if (on) this.applyThirdPersonCamera(0, this.seat);
@@ -419,7 +424,7 @@ export class Frame {
     if (this._shoulderSide === side) return;
     this._shoulderSide = side;
     if (this.occupied && this._thirdPerson) {
-      this.ctx.audio.play('veh_seat_click', { pitch: side > 0 ? 1.08 : 0.94, volume: 0.55 });
+      this.ctx.audio.play('frame_latch', { pitch: side > 0 ? 1.08 : 0.94, volume: 0.55 });
       if (this.seat) this.panel(this.seat);
     }
   }
@@ -430,6 +435,8 @@ export class Frame {
   }
 
   /** True while holding `C`/`Ctrl` mid-air with Pile-Driver legs to paint an angled slam target. */
+  get striking(): boolean { return this.melee.active; }
+
   get slamAiming(): boolean {
     return this._slamAiming;
   }
@@ -517,9 +524,9 @@ export class Frame {
     }
     if (!quiet) {
       const { audio, hud, camera } = this.ctx;
-      audio.play('metal_groan', { pitch: 0.62, volume: 0.95 });
-      audio.play('steam_burst', { pitch: 0.7, volume: 0.85 });
-      audio.play('tank_turret_stop', { pitch: 0.65, volume: 0.9 });
+      audio.play('frame_land', { pitch: 0.96, volume: 0.8 });
+      audio.play('frame_vent', { pitch: 0.92, volume: 0.85 });
+      audio.play('frame_latch', { pitch: 0.92, volume: 0.9 });
       hud.callout?.(weapon === 'howitzer105' ? '105MM HOWITZER INSTALLED' : '40MM AUTOCANNON INSTALLED');
       camera?.addTrauma?.(0.35);
     }
@@ -559,9 +566,9 @@ export class Frame {
     if (!this.net) return;
     this.tellIn -= dt;
     if (this.tellIn > 0) return;
-    this.tellIn = 0.5;
-    this.told = true;
     const w = this.walker;
+    this.tellIn = w.grounded && w.speed === 0 ? 0.5 : TELL_EVERY;
+    this.told = true;
     const flags = MECH_PARKED | (this.stats.gait === 'treads' ? MECH_TREADS : 0);
     _to.set(-Math.sin(w.viewYaw), -0.35, -Math.cos(w.viewYaw)).multiplyScalar(20).add(this.eye);
     this.net.pose([w.feet.x, w.feet.y, w.feet.z, w.legYaw, w.viewYaw, w.stride, 0, 0, 0, _to.x, _to.y, _to.z, flags, ...kitIds(this.kitNow)]);
@@ -588,7 +595,7 @@ export class Frame {
     this.sapperLeft = seconds;
     this.sapperBeepIn = 0;
     this.sapperSide = side ?? (Math.random() < 0.5 ? -1 : 1);
-    this.ctx.audio.play('metal_clang', { pitch: 1.4, volume: 0.7 });
+    this.ctx.audio.play('frame_armor', { pitch: 1.08, volume: 0.7 });
     this.ctx.hud.feed('CHARGE ON LEG — STOMP OR BACKHAND', FRAME_COLOR);
   }
 
@@ -596,7 +603,7 @@ export class Frame {
   clearSapper(): boolean {
     if (this.sapperLeft < 0) return false;
     this.sapperLeft = -1;
-    this.ctx.audio.play('metal_clang', { pitch: 0.9, volume: 0.8 });
+    this.ctx.audio.play('frame_armor', { pitch: 0.9, volume: 0.8 });
     this.ctx.hud.feed('SAPPER CHARGE KNOCKED FREE', '#7ee787');
     return true;
   }
@@ -646,7 +653,7 @@ export class Frame {
     this.deploy(feet, yaw, loadout);
     this.boot = playBoot ? 0 : 1;
     this.enter(seconds);
-    if (playBoot) this.ctx.audio.play('steam_burst', { pitch: 0.7, volume: 0.8 });
+    if (playBoot) this.ctx.audio.play('frame_vent', { pitch: 0.92, volume: 0.8 });
   }
 
   /** Climb into the already-deployed parked Frame, preserving its health, position, and weapon state. */
@@ -687,8 +694,7 @@ export class Frame {
       viaGrapple: false,
       position: this.walker.feet.clone(),
     });
-    audio.play('metal_groan', { pitch: 0.7 });
-    audio.play('tank_turret_stop', { pitch: 0.7 });
+    audio.play('frame_boot');
   }
 
   /**
@@ -707,7 +713,7 @@ export class Frame {
       : this.ctx.hud.marker(_at.copy(f).setY(f.y + 4.5).clone(), 'DISTRAINT FRAME', FRAME_COLOR);
     this.kneelState = { feet: f, yaw, done, unprompt: null, unmark, standing: -1 };
     this.poseKneeling(1);
-    this.ctx.audio.play('steam_burst', { position: f, pitch: 0.65, volume: 0.8 });
+    this.ctx.audio.play('frame_vent', { position: f, pitch: 0.92, volume: 0.8 });
   }
 
   /**
@@ -732,7 +738,7 @@ export class Frame {
     fx.chips(from, 0x8a9aa8, 22);
     audio.play('glass_break', { volume: 1 });
     audio.play('explosion_debris', { volume: 0.9 });
-    audio.play('titan_stomp', { pitch: 0.7 });
+    audio.play('frame_stomp', { pitch: 0.92 });
     camera.addTrauma(0.9);
     render.post.radialBlur(0.65, 0.5);
     player.teleport(from);
@@ -782,14 +788,18 @@ export class Frame {
     this.interactGuard = INTERACT_GUARD;
     this.findExitSpot(_at);
     player.teleport(_at, this.walker.viewYaw);
+    if (!this.walker.grounded) {
+      _v.copy(this.walker.velocity).multiplyScalar(0.62);
+      _v.y = Math.max(3, _v.y + 4);
+      player.push(_v);
+    }
     if (this.deployed && this.health > 0) {
       this.poseParked();
       this.showParkedMarker();
       this.tellIn = 0;
       this.sayParked(0);
       if (!quiet) {
-        audio.play('steam_burst', { volume: 0.75, pitch: 0.75 });
-        audio.play('metal_groan', { pitch: 0.85, volume: 0.65 });
+        audio.play('frame_eject');
       }
     } else {
       this.hideMeshes();
@@ -952,7 +962,7 @@ export class Frame {
       const planted = this.body.contacts(w.stride, previous, at => this.ctx.fx.dust(at, UP, k * 0.82));
       if (planted && !w.said.steps) {
         this.sink(FRAME.feel.stepDip * k * 0.56);
-        this.ctx.audio.play('juggernaut_step', { pitch: 0.84, volume: 0.49 * k, pitchJitter: 0.04 });
+        this.ctx.audio.play('frame_step', { pitch: 0.98, volume: 0.57 * k });
       }
     }
     this.frame.setFromAxisAngle(UP, w.legYaw + Math.PI);
@@ -1028,8 +1038,8 @@ export class Frame {
       ks.unprompt = null;
       ks.unmark?.();
       ks.unmark = null;
-      this.ctx.audio.play('metal_groan', { pitch: 0.72, volume: 0.9 });
-      this.ctx.audio.play('steam_burst', { pitch: 0.65, volume: 0.85 });
+      this.ctx.audio.play('frame_latch', { pitch: 0.95, volume: 0.9 });
+      this.ctx.audio.play('frame_vent', { pitch: 0.92, volume: 0.85 });
       const { feet, yaw, done } = ks;
       this.clearKneel();
       this.board(feet, yaw, Infinity, true);
@@ -1064,7 +1074,7 @@ export class Frame {
       const done = ej.done;
       this.ejectState = null;
       this.ctx.player.teleport(ej.to);
-      this.ctx.audio.play('slam_impact', { volume: 0.8 });
+      this.ctx.audio.play('frame_land', { volume: 0.8 });
       this.ctx.camera.addTrauma(0.55);
       done();
     }
@@ -1076,7 +1086,7 @@ export class Frame {
     this.sapperBeepIn -= dt;
     if (this.sapperBeepIn <= 0) {
       this.sapperBeepIn = lerp(0.1, 0.42, clamp(this.sapperLeft / 5));
-      this.ctx.audio.play('aa_lock', { pitch: 1.35, volume: 0.8 });
+      this.ctx.audio.play('frame_lock', { pitch: 1.06, volume: 0.8 });
     }
     if (this.sapperLeft <= 0) {
       this.sapperLeft = -1;
@@ -1094,6 +1104,22 @@ export class Frame {
 
   /** Parked empty on the map: cool/reload weapons passively, show board prompt when near, E climbs back in. */
   private updateParked(dt: number): void {
+    const w = this.walker;
+    if (!w.grounded || w.speed > 0) {
+      w.coast(dt);
+      this.markerPos.copy(w.feet).y += 6.4;
+      this.promptPos.copy(w.feet).y += 2.6;
+      if (w.grounded) {
+        this.crushVehicles(false);
+        if (w.speed === 0) this.tellIn = 0;
+        if (w.said.landed > 3) {
+          this.ctx.audio.play('frame_land', { position: w.feet });
+          this.dustRing(w.feet, 2.6, 8, 1.3);
+          this.dip = -Math.min(0.65, w.said.landed * 0.025);
+        }
+      }
+    }
+    this.dip *= Math.exp(-10 * dt);
     this.guns.idleUpdate(dt);
     this.poseParked();
     this.damageEffects(dt);
@@ -1117,7 +1143,7 @@ export class Frame {
   private poseParked(): void {
     const w = this.walker;
     this.body.setPoseState(0, 0, this.crackStage, this.parts.limpSide, !this.parts.podOnline);
-    this.body.pose(w.feet, w.legYaw, w.viewYaw, 0, 0, 0, 0, false, this.eye, {
+    this.body.pose(w.feet, w.legYaw, w.viewYaw, 0, 0, this.dip, 0, false, this.eye, {
       parked: true, jets: false, cracks: this.crackStage, treads: this.stats.gait === 'treads',
       hoverHeight: this.stats.hoverHeight,
       expansion: this.guns.expansionVisual,
@@ -1160,6 +1186,11 @@ export class Frame {
       _v.set(dx / dist, 0, dz / dist);
       // 1. No wall between the mech center and the exit spot.
       if (physics.raycastInto(_origin, _v, dist + 0.6, CG.World, _hit)) continue;
+      if (!this.walker.grounded) {
+        _cand.set(feet.x + dx, feet.y + 0.9, feet.z + dz);
+        if (!physics.raycastInto(_cand, UP, 2.1, CG.World, _hit)) return out.copy(_cand);
+        continue;
+      }
       // 2. Solid floor underneath within step range.
       _cand.set(feet.x + dx, feet.y + 2.8, feet.z + dz);
       if (physics.raycastInto(_cand, DOWN, 6.0, CG.World, _hit)) {
@@ -1173,6 +1204,7 @@ export class Frame {
         }
       }
     }
+    if (!this.walker.grounded) return out.copy(feet).addScaledVector(UP, 1);
     if (world.nav.nearest(feet, 8, out)) return out;
     return out.set(feet.x + c * 3.2, feet.y, feet.z - s * 3.2);
   }
@@ -1221,7 +1253,7 @@ export class Frame {
         this.focus = this.guns.acquireFocus(sight, this.stats.lockRangeMult);
         if (!this.focus) this.focusMiss = 0.55;
       }
-      audio.play('veh_seat_click', { pitch: this.focus ? 1.32 : 0.84, volume: 0.55 });
+      audio.play('frame_lock', { pitch: this.focus ? 1.06 : 0.94, volume: 0.55 });
     }
     const contact = this.focus;
     if (!contact) return;
@@ -1384,7 +1416,7 @@ export class Frame {
         this._slamHoldTime = 0;
         it.slamAiming = false;
         if (this._slamValid && w.startTargetedStomp(this._slamTarget)) {
-          audio.play('metal_clang', { pitch: 1.25, volume: 0.7 });
+          audio.play('frame_armor', { pitch: 1.08, volume: 0.7 });
         } else {
           this.hideSlamVisuals();
         }
@@ -1482,12 +1514,29 @@ export class Frame {
     this.dipV -= depth * FRAME.feel.spring * Math.E;
   }
 
+  private crushVehicles(stomp: boolean): void {
+    const w = this.walker;
+    const footprint = this.footprint;
+    footprint.frame = stomp ? 'stomp' : 'step';
+    footprint.support = w.support;
+    const local = this.ctx.progression?.driveables?.crushUnderTracks(w.feet, w.legYaw, footprint);
+    const enemy = this.ctx.enemies.vehicles?.crushUnderTracks?.(w.feet, w.legYaw, footprint);
+    if (local === true || enemy === true) {
+      // Wake a stationary empty frame for one more ground probe after its support collapses.
+      if (!this.occupied && w.speed === 0) w.grounded = false;
+      this.ctx.audio.play('frame_crush', { position: w.feet, pitch: stomp ? 0.94 : 1 });
+      if (this.occupied) this.ctx.camera.addTrauma(stomp ? 0.38 : 0.18);
+    }
+  }
+
   private feel(dt: number): void {
     const F = FRAME.feel;
     const w = this.walker;
     const s = w.said;
     const { audio, camera } = this.ctx;
     this.dip = clamp(this.dip - s.shift, -2, 1.5);
+    const walking = w.speed > 0 || this.intent.moveX || this.intent.moveZ || s.bumped;
+    if (w.grounded && (walking || s.landed > 0 || s.stomped >= 0)) this.crushVehicles(s.stomped >= 0);
     if (s.steps > 0) this.footfall();
     if (s.swept) this.swept();
     if (s.repulsorPulsed) this.repulsorPulsed();
@@ -1497,18 +1546,16 @@ export class Frame {
       this.sink(Math.min(F.landDipMax, s.landed * F.landDip));
       camera.addTrauma(0.15 + 0.45 * k);
       camera.kick(0.02 + 0.03 * k, 0, 0);
-      audio.play('land_hard', { pitch: 0.5, volume: 0.6 + 0.4 * k });
-      audio.play('juggernaut_slam', { pitch: 0.8, volume: 0.5 * k });
+      audio.play('frame_land', { pitch: 1.08 - 0.18 * k, volume: 0.6 + 0.4 * k });
       this.dustRing(w.feet, 2.6, 8, 0.8 + k);
     }
     if (w.stomping && !this.wasStomping) {
-      audio.play('slam_start', { pitch: 0.6 });
+      audio.play('frame_dive');
       this.ctx.render.post.radialBlur(0.35, 0.4);
     }
     this.wasStomping = w.stomping;
     if (s.lifted) {
-      audio.play('flame_ignite', { pitch: 0.7 });
-      audio.play('steam_burst', { pitch: 0.6, volume: 0.9 });
+      if (!s.charged) audio.play('frame_boost', { pitch: 1.05, volume: 0.75 });
       camera.addTrauma(0.3);
       camera.kick(0.025, 0, 0);
       this.sink(0.35);
@@ -1531,8 +1578,8 @@ export class Frame {
     world.objects?.damageExplosivesInRadius?.(at, 10, 140, 'frame_stomp');
     fx.ring(_v.copy(at).setY(at.y + 0.6), UP, '#55d8ff', 10.5);
     this.dustRing(at, 4.5, 16, 2.0);
-    audio.play('steam_burst', { position: at, pitch: 0.65, volume: 1 });
-    audio.play('slam_impact', { position: at, pitch: 0.9, volume: 0.85 });
+    audio.play('frame_vent', { position: at, pitch: 0.92, volume: 1 });
+    audio.play('frame_boost', { position: at, pitch: 0.95, volume: 0.85 });
     camera.addTrauma(0.42);
     this.sink(0.24);
   }
@@ -1548,8 +1595,8 @@ export class Frame {
     world.objects?.damageExplosivesInRadius?.(at, 5, 110, 'frame_stomp');
     fx.ring(_v.copy(at).setY(at.y + 0.8), UP, '#ffaa40', 5.2);
     this.dustRing(at, 3.2, 12, 1.8);
-    audio.play('enemy_swing', { pitch: 0.48, volume: 1 });
-    audio.play('slam_impact', { pitch: 0.75, volume: 0.8 });
+    audio.play('frame_dive', { pitch: 0.93, volume: 0.75 });
+    audio.play('frame_punch', { volume: 0.8 });
     camera.addTrauma(0.4);
     this.sink(0.28);
   }
@@ -1567,8 +1614,7 @@ export class Frame {
     this.sink(F.stepDip * k);
     camera.kick(F.stepKick * k, 0, side * 0.004);
     camera.addTrauma(F.stepTrauma * k);
-    audio.play('land_hard', { pitch: 0.48, volume: 0.45 + 0.35 * k, pitchJitter: 0.04 });
-    audio.play('juggernaut_step', { pitch: 0.7, volume: 0.6 * k, pitchJitter: 0.05 });
+    audio.play('frame_step', { pitch: 0.99 + 0.015 * side, volume: 0.52 + 0.38 * k });
     if (!this.body.hasPads) fx.dust(_at, UP, 1.1 * k);
     if (crush(enemies, _at) > 0) audio.play('gib_squelch', { position: _at });
     world.objects?.damageExplosivesInRadius?.(_at, 2.4, 60, 'frame_stomp');
@@ -1595,10 +1641,7 @@ export class Frame {
     fx.chips(at, 0x6f6a63, Math.round(28 * k * ringScale));
     render.decals?.add('crack', at, UP, 11 * k * ringScale, rand(0, Math.PI * 2));
     physics.radialImpulse(_v.copy(at).setY(at.y + 0.5), S.radius * k * ringScale, 90 * k * powerScale);
-    audio.play('titan_stomp', { pitch: 0.85 });
-    audio.play('land_hard', { pitch: 0.42 });
-    audio.play('slam_impact', { pitch: 0.55 });
-    audio.play('explosion_debris', { volume: 0.7 * k });
+    audio.play('frame_stomp', { pitch: 1.06 - 0.11 * k, volume: 0.72 + 0.28 * k });
     this.ctx.events?.emit?.('vehicle:ordnance', {
       vehicleId: 'frame',
       kind: 'stomp',
@@ -1638,9 +1681,16 @@ export class Frame {
   private jets(dt: number): void {
     const w = this.walker;
     const { audio, camera, fx } = this.ctx;
+    const load = clamp(w.speed / 40);
+    // Load changes the vibration level more than the speed of the power plant.
+    if (!this.coreLoop?.alive) this.coreLoop = audio.startLoop('frame_core_loop', { fadeIn: 0.42, volume: 0.22 });
+    this.coreLoop?.setPitch(0.98 + load * 0.09, 0.26);
+    this.coreLoop?.setVolume(0.22 + load * 0.15, 0.22);
     const lit = (w.jetting && !w.grounded) || w.assaultBoosting;
     if (lit) {
-      this.jetLoop ??= audio.startLoop('flame_loop', { fadeIn: 0.05, pitch: w.assaultBoosting ? 0.72 : 0.55, volume: 1 });
+      if (!this.jetLoop?.alive) this.jetLoop = audio.startLoop('frame_thrust_loop', { fadeIn: 0.12, pitch: 0.96, volume: 0.56 });
+      this.jetLoop?.setPitch(0.96 + 0.085 * load + clamp(w.velocity.y / 500, -0.025, 0.025), 0.18);
+      this.jetLoop?.setVolume(0.56 + 0.38 * load, 0.13);
       camera.addTrauma(w.assaultBoosting ? 0.1 : 0.06);
       this.flameIn -= dt;
       if (this.flameIn <= 0) {
@@ -1650,6 +1700,7 @@ export class Frame {
         fx.smoke(_at.setY(_at.y - 1.5), 0x9a9690, 1.6, 1.2);
       }
     } else if (this.jetLoop) {
+      if (!w.stomping) audio.play('frame_coast', { volume: 0.36 + load * 0.53 });
       this.jetLoop.stop(0.25);
       this.jetLoop = null;
     }
@@ -1659,16 +1710,17 @@ export class Frame {
   private servos(dt: number): void {
     const turned = this.walker.said.turned;
     const { audio } = this.ctx;
-    if (turned > 1e-4) {
-      this.servo ??= audio.startLoop('tank_turret_loop', { fadeIn: 0.06, volume: 0.55, pitch: 0.85 });
-      this.servo.setPitch(0.75 + clamp(turned / Math.max(dt, 1e-3) / FRAME.turn.rate) * 0.35, 0.05);
+    const effort = clamp(turned / Math.max(dt, 1e-3) / FRAME.turn.rate);
+    if (effort > 0.045) {
+      if (!this.servo?.alive) this.servo = audio.startLoop('frame_servo_loop', { fadeIn: 0.08, volume: 0.28 });
+      this.servo.setPitch(0.94 + effort * 0.12, 0.09);
+      this.servo.setVolume(0.19 + 0.47 * effort, 0.06);
       this.servoQuiet = 0.12;
     } else if (this.servo) {
       this.servoQuiet -= dt;
       if (this.servoQuiet > 0) return;
       this.servo.stop(0.1);
       this.servo = null;
-      audio.play('tank_turret_stop', { volume: 0.6, pitch: 0.8 });
     }
   }
 
@@ -1711,8 +1763,7 @@ export class Frame {
     }
     if (s.charged) {
       this.struck.clear();
-      audio.play('titan_charge', { pitch: 1.2, volume: 0.8 });
-      audio.play('dash', { pitch: 0.6 });
+      audio.play('frame_boost', { pitch: w.jetMode ? 0.94 : 1.02 });
       if (!this.seat?.zoomed) {
         render.post.radialBlur(0.24, 0.22);
         camera.fovPunch(this._thirdPerson ? 3 : 5, 0.32);
@@ -1726,7 +1777,7 @@ export class Frame {
         _at.copy(w.feet).addScaledVector(_v, FRAME.body.radius + 0.6);
         _at.y += 1;
         if (shove(enemies, _at, _v, this.struck, w.feet) > 0) {
-          audio.play('hit_punch', { pitch: 0.6 });
+          audio.play('frame_punch', { pitch: 0.96 });
           audio.play('bone_crack');
           camera.addTrauma(0.25);
         }
@@ -1734,15 +1785,13 @@ export class Frame {
         const hit = enemies.vehicles?.frameCharge?.(_at, _v);
         if (hit === 'tank') {
           w.stopCharge(0.8);
-          audio.play('metal_clang', { pitch: 0.55, volume: 1 });
-          audio.play('land_hard', { pitch: 0.42 });
+          audio.play('frame_crush', { pitch: 0.93 });
           fx.chips(_at, 0xffa040, 24);
           camera.addTrauma(0.8);
           camera.kick(0.06, 0, 0);
           this.sink(0.3);
         } else if (hit === 'soft') {
-          audio.play('metal_clang', { pitch: 0.7, volume: 0.9 });
-          audio.play('explosion_debris', { volume: 0.8 });
+          audio.play('frame_armor', { pitch: 0.94, volume: 0.9 });
           fx.chips(_at, 0xffa040, 18);
           camera.addTrauma(0.5);
           this.sink(0.18);
@@ -1753,9 +1802,7 @@ export class Frame {
       _at.copy(w.feet).addScaledVector(_v.copy(w.chargeDir), FRAME.body.radius);
       _at.y += 2;
       world.objects?.damageExplosivesInRadius?.(_at, 3.2, 220, 'frame_charge');
-      audio.play('land_hard', { pitch: 0.45 });
-      audio.play('metal_clang', { pitch: 0.6 });
-      audio.play('concrete_crumble');
+      audio.play('frame_land', { pitch: 0.94 });
       fx.chips(_at, 0x8a8580, 16);
       fx.dust(_at, _v.negate(), 2);
       camera.addTrauma(0.7);
@@ -1765,7 +1812,7 @@ export class Frame {
     const event = this.melee.step(dt, input.pressed('melee'), input.isDown('melee'), w.assaultBoosting);
     if (event === 'start') {
       this.net?.news('swing', [this.melee.index]);
-      audio.play('reload_bolt', { pitch: this.melee.heavy ? 0.52 : 0.76, volume: 0.52 });
+      audio.play('frame_latch', { pitch: this.melee.heavy ? 0.91 : 1.02, volume: 0.52 });
     } else if (event === 'kick') {
       w.stopCharge(0.5);
       this.clearSapper();
@@ -1779,12 +1826,11 @@ export class Frame {
       fx.slam(_at, 3.4);
       fx.ring(_at, UP, '#ff7733', 9.0);
       fx.sparks(_at, _v, 28, '#ffbb55');
-      audio.play('titan_stomp', { pitch: 0.95, volume: 1 });
-      audio.play('slam_impact', { pitch: 0.65, volume: 1 });
+      audio.play('frame_stomp', { pitch: 0.95, volume: 1 });
       if (kicked > 0 || vHit > 0) {
         this.ctx.time.hitStop(0.055);
         this.ctx.hud.hitMarker('body');
-        audio.play('hit_punch', { pitch: 0.48, volume: 1 });
+        audio.play('frame_punch', { pitch: 0.91, volume: 0.74 });
         audio.play('bone_crack');
       }
       render.post.radialBlur(0.5, 0.35);
@@ -1802,7 +1848,7 @@ export class Frame {
       const ahead = _at.clone().addScaledVector(_v, 3.2);
       const punted = this.ctx.combat.puntEnemyGrenades?.(ahead, FRAME.backhand.reach + 1.5, w.feet, 40) ?? 0;
       if (punted > 0) {
-        audio.play('metal_clang', { pitch: 1.15, volume: 0.9 });
+        audio.play('frame_armor', { pitch: 1.08, volume: 0.9 });
         this.ctx.hud.callout?.('GRENADE PUNTED');
       }
       world.objects?.damageExplosivesInRadius?.(ahead, FRAME.backhand.reach, 110, 'frame_backhand');
@@ -1814,14 +1860,12 @@ export class Frame {
         const point = n > 0 ? this.contact : ahead;
         this.ctx.hud.hitMarker('body');
         this.ctx.time.hitStop(heavy ? 0.068 : 0.038);
-        audio.play('hit_punch', { pitch: heavy ? 0.43 : 0.59, volume: 1 });
-        audio.play('metal_clang', { pitch: heavy ? 0.58 : 0.79, volume: 0.78 });
+        audio.play(vHit ? 'frame_armor' : 'frame_punch', { pitch: heavy ? 0.91 : 1.02, volume: heavy ? 1.1 : 0.9 });
         fx.sparks(point, _right, heavy ? 28 : 14, '#ffcc66');
         render.lights.flash(point, '#ffad55', heavy ? 12 : 7, 9, 0.09);
         if (heavy) {
           fx.slam(point, 1.65);
           fx.ring(point, UP, '#ffad55', 5.4);
-          audio.play('slam_impact', { pitch: 0.76, volume: 0.86 });
         }
         this.sink(heavy ? 0.21 : 0.09);
         camera.addTrauma((heavy ? 0.46 : 0.25) * recoil);
@@ -1946,7 +1990,7 @@ export class Frame {
       _v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw));
       _at.addScaledVector(_v, 2.2);
       fx.sparks(_at, _v, shield.perfect ? 18 : 8, shield.perfect ? '#99f6ff' : '#44ccff');
-      audio.play('metal_clang', { pitch: shield.perfect ? 1.7 : 1.35, volume: shield.perfect ? 0.9 : 0.55 });
+      audio.play('frame_armor', { pitch: shield.perfect ? 1.1 : 1, volume: shield.perfect ? 0.9 : 0.55 });
       if (shield.perfect && damage.type === 'explosive' && damage.from) {
         _to.subVectors(damage.from, _at).normalize().multiplyScalar(58);
         this.ctx.combat.spawnProjectile({
@@ -1989,7 +2033,7 @@ export class Frame {
     }
 
     if (res.blocked) {
-      audio.play('metal_clang', { pitch: rand(1.45, 1.85), volume: 0.24 });
+      audio.play('frame_armor', { pitch: rand(1.02, 1.1), volume: 0.24 });
       camera.addTrauma(0.015);
       return true;
     }
@@ -2006,15 +2050,14 @@ export class Frame {
       hud.feed('REAR REACTOR HIT', FRAME_COLOR);
     } else if (res.dealt >= 40 || damage.type === 'explosive' || damage.type === 'crush') {
       audio.play('veh_hit_heavy', { pitch: rand(0.9, 1.06), volume: 0.92 });
-      audio.play('metal_groan', { pitch: rand(0.7, 0.95), volume: 0.55 });
       camera.addTrauma(clamp(res.dealt / 180, 0.12, 0.42));
       render.post.chromatic(0.22, 0.14);
     } else {
-      audio.play('veh_hit_light', { pitch: rand(0.92, 1.08), volume: 0.72 });
+      audio.play('frame_armor', { pitch: rand(0.92, 1.08), volume: 0.72 });
       camera.addTrauma(0.035);
     }
     if (res.broke === 'leftLeg' || res.broke === 'rightLeg') {
-      audio.play('metal_groan', { pitch: 0.55, volume: 0.9 });
+      audio.play('frame_crush', { pitch: 0.91, volume: 0.9 });
       audio.play('explosion_debris', { volume: 0.65 });
       camera.addTrauma(0.65);
       hud.feed(res.broke === 'leftLeg' ? 'LEFT LEG CRIPPLED' : 'RIGHT LEG CRIPPLED', FRAME_COLOR);
@@ -2055,7 +2098,7 @@ export class Frame {
     fx.sparks(_at, UP, 32, '#ffaa40');
     audio.play('veh_destroyed', wasOccupied ? { volume: 1 } : { position: _at, volume: 1 });
     audio.play('explosion_debris', { position: _at, volume: 1 });
-    audio.play('metal_groan', { position: _at, pitch: 0.55, volume: 1 });
+    audio.play('frame_crush', { position: _at, pitch: 0.91 });
     camera.addTrauma(0.9);
     hud.feed(wasOccupied ? 'DISTRAINT 4 DESTROYED // EMERGENCY EJECT' : 'DISTRAINT 4 DESTROYED', '#ff4a3a');
 
@@ -2076,7 +2119,7 @@ export class Frame {
   /** Releases seat ownership and active audio loops without hiding a still-deployed parked mech. */
   private releaseSeat(): void {
     this.seat = null;
-    this.walker.releaseControls();
+    this.walker.releaseControls(true);
     this.focus = null;
     this.focusMiss = 0;
     this.camClearance = Infinity;
@@ -2084,7 +2127,13 @@ export class Frame {
     this.clearSlamAim();
     if (this.ctx.player.interceptor === this.intercept) this.ctx.player.interceptor = null;
     this.guns.silence();
+    for (const [gun] of this.armPlaces()) {
+      gun.setPoseOffset(0, 0, 0);
+      gun.setActive(0);
+    }
     this.sensor.clear();
+    this.coreLoop?.stop(0.23);
+    this.coreLoop = null;
     this.jetLoop?.stop(0.2);
     this.jetLoop = null;
     this.servo?.stop(0.1);

@@ -100,7 +100,7 @@ export class BunkerArmGun implements FrameArmGun {
       const wasCooling = this.cooldown > 0;
       this.cooldown = Math.max(0, this.cooldown - dt);
       if (wasCooling && this.cooldown === 0) {
-        audio?.play?.('reload_shell_in', { volume: 0.72, pitch: 0.7 });
+        audio?.play?.('frame_latch', { volume: 0.72, pitch: 0.92 });
       }
     }
 
@@ -122,19 +122,19 @@ export class BunkerArmGun implements FrameArmGun {
       this.holding = true;
       this.holdTime = 0;
       this.armedNotified = false;
-      audio?.play?.('reload_bolt', { pitch: 0.68, volume: 0.65 });
+      audio?.play?.('frame_latch', { pitch: 0.92, volume: 0.65 });
     }
 
     if (this.holding && u.held) {
       this.holdTime += dt;
-      if (this.holdTime >= 0.14 && !this.chargeLoop) {
+      if (this.holdTime >= 0.14) {
         this.startChargeAudio();
       }
       const ratio = clamp(this.holdTime / PILE_BUNKER.chargeThreshold);
-      this.chargeLoop?.setPitch(0.55 + ratio * 0.65, 0.05);
+      this.chargeLoop?.setPitch(0.93 + ratio * 0.14, 0.05);
       if (!this.armedNotified && this.holdTime >= PILE_BUNKER.chargeThreshold) {
         this.armedNotified = true;
-        audio?.play?.('railgun_ready', { pitch: 0.78, volume: 0.9 });
+        audio?.play?.('frame_ready', { pitch: 0.92, volume: 0.9 });
       }
     } else if (this.holding && !u.held) {
       const heldFor = this.holdTime;
@@ -240,8 +240,7 @@ export class BunkerArmGun implements FrameArmGun {
     u.arm.setActive?.(0.45);
     fx?.ring?.(_tip, _fwd, '#ffbb66', 3.4);
     fx?.sparks?.(_tip, _fwd, 18, '#ffcc77');
-    if (struck || vehicles) audio?.play?.('hit_punch', { pitch: 0.65, volume: 0.95 });
-    audio?.play?.('metal_clang', { pitch: 0.9, volume: 0.75 });
+    audio?.play?.(struck || vehicles ? 'frame_punch' : 'frame_latch', { volume: 0.95 });
 
     if ((struck || vehicles) && u.recoilMult > 0) {
       camera?.addTrauma?.(0.24 * u.recoilMult);
@@ -325,10 +324,8 @@ export class BunkerArmGun implements FrameArmGun {
     render?.post?.radialBlur?.(0.38, 0.24);
     render?.post?.chromatic?.(0.45, 0.18);
 
-    audio?.play?.('railgun_fire', { pitch: 0.56, volume: 1.1 });
-    audio?.play?.('slam_impact', { pitch: 0.62, volume: 1.05 });
-    audio?.play?.('metal_clang', { pitch: 0.68, volume: 0.95 });
-    audio?.play?.('steam_burst', { pitch: 0.85, volume: 0.8 });
+    audio?.play?.('frame_punch', { pitch: 0.92, volume: 1.1 });
+    audio?.play?.('frame_vent', { delay: 0.075, volume: 0.74 });
 
     if (u.recoilMult > 0) {
       camera?.addTrauma?.(D.trauma * u.recoilMult);
@@ -375,8 +372,8 @@ export class BunkerArmGun implements FrameArmGun {
   }
 
   private startChargeAudio(): void {
-    if (this.chargeLoop) return;
-    this.chargeLoop = this.ctx.audio?.startLoop?.('railgun_charge_loop', { pitch: 0.55, volume: 0.32 }) ?? null;
+    if (this.chargeLoop?.alive) return;
+    this.chargeLoop = this.ctx.audio?.startLoop?.('frame_servo_loop', { pitch: 0.93, volume: 0.55 }) ?? null;
   }
 
   private stopChargeAudio(): void {
@@ -399,6 +396,6 @@ export const BUNKER_PLUGIN: ArmPlugin = {
     ctx.fx?.sparks?.(_tip, _fwd, charged ? 36 : 16, '#ffaa44');
     _play.position = _tip;
     _play.volume = charged ? 1.0 : 0.78;
-    ctx.audio?.play?.(charged ? 'slam_impact' : 'hit_punch', _play);
+    ctx.audio?.play?.(charged ? 'frame_punch' : 'frame_latch', _play);
   },
 };

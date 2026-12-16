@@ -15,7 +15,7 @@ const STRIDE = 6;
 /** Napalm smoke is darker and warmer than regular smoke: oily charcoal, lit from above without crushing to black. */
 const SOOT = hot(0x70665c, 0.9);
 const SOOT_LIGHT = hot(0x8c8278, 0.92);
-const GLOW = hot(0xff5a14, 0.5);
+const GLOW = hot(0xff7014, 0.34);
 const LIGHT = 0xff7a30;
 
 /** Fire sprites a second per chain point, smoke per point once it is old enough, drops falling off it. */
@@ -58,12 +58,12 @@ export function hose(core: FxCore, chain: Float32Array, count: number): void {
       const y = chain[o + 1]! + (chain[q + 1]! - chain[o + 1]!) * t;
       const z = chain[o + 2]! + (chain[q + 2]! - chain[o + 2]!) * t;
       const size = 0.16 + age * 0.75;
-      s.begin(fireColor(), 1, b, rand(0.18, 0.34), size * 0.6, size * rand(1.2, 1.7), 3, 3, 0.05, SmokeMode.Fire);
+      s.begin(fireColor(), 1, b, rand(0.18, 0.34), size * 0.6, size * rand(1.2, 1.7), 3, 3, 0.05, SmokeMode.Flame);
       s.add(x + rand(-0.04, 0.04), y + rand(-0.04, 0.04), z + rand(-0.04, 0.04), rand(-0.5, 0.5), rand(0.3, 1.2), rand(-0.5, 0.5), rand(-4, 4));
     }
     if (age > 0.22 && Math.random() < dt * SOOT_RATE * (age + 0.4)) {
       const size = 0.25 + age * 0.5;
-      s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.5, b, rand(1.1, 1.9), size, size * rand(2.2, 3), 1.2, 1.4, 0.22, SmokeMode.Lit);
+      s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.5, b, rand(1.1, 1.9), size, size * rand(2.2, 3), 1.2, 1.4, 0.22, SmokeMode.Soot);
       s.add(chain[o]! + rand(-0.1, 0.1), chain[o + 1]! + 0.15, chain[o + 2]! + rand(-0.1, 0.1), rand(-0.4, 0.4), rand(0.6, 1.4), rand(-0.4, 0.4), rand(-1, 1));
     }
     if (age > 0.12 && Math.random() < dt * DRIP_RATE) {
@@ -97,7 +97,7 @@ export function napalmSplash(core: FxCore, position: THREE.Vector3, normal: THRE
       rand(0.02, 0.04));
   }
   const size = rand(0.3, 0.5);
-  core.smoke.begin(fireColor(), 1, b, rand(0.18, 0.3), size * 0.6, size * 1.4, 3, 3, 0.05, SmokeMode.Fire);
+  core.smoke.begin(fireColor(), 1, b, rand(0.18, 0.3), size * 0.6, size * 1.4, 3, 3, 0.05, SmokeMode.Flame);
   core.smoke.add(x + normal.x * 0.1, y + normal.y * 0.1, z + normal.z * 0.1, normal.x * 1.5, normal.y * 1.5 + 0.8, normal.z * 1.5, rand(-3, 3));
 }
 
@@ -118,22 +118,22 @@ export function napalm(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
     const d = Math.sqrt(Math.random()) * radius * 0.85;
     const c = Math.cos(a) * d;
     const e = Math.sin(a) * d;
-    const size = rand(0.26, 0.48) * (0.55 + 0.45 * heat) * (0.75 + radius * 0.3);
-    s.begin(fireColor(), 1, b, rand(0.35, 0.7), size * 0.5, size, 2, wall ? 3.2 : 4.4, 0.05, SmokeMode.Fire);
+    const size = rand(0.33, 0.54) * (0.55 + 0.45 * heat) * (0.75 + radius * 0.3);
+    s.begin(fireColor(), 1, b, rand(0.35, 0.7), size * 0.5, size, 2, wall ? 3.2 : 4.4, 0.05, SmokeMode.Flame);
     s.add(
       position.x + _t.x * c + _b.x * e + normal.x * 0.1,
-      position.y + _t.y * c + _b.y * e + normal.y * 0.1 + size * 0.2,
+      position.y + _t.y * c + _b.y * e + normal.y * 0.055,
       position.z + _t.z * c + _b.z * e + normal.z * 0.1,
       normal.x * 0.5 + rand(-0.25, 0.25), rand(0.5, 1.3), normal.z * 0.5 + rand(-0.25, 0.25), rand(-3, 3),
     );
   }
   if (Math.random() < dt * 4 * heat) {
-    s.begin(GLOW, 1, b, rand(0.3, 0.45), radius * 1.6, radius * 1.9, 1, 0, 0.2, SmokeMode.Glow);
+    s.begin(GLOW, 1, b, rand(0.3, 0.45), radius * 1.23, radius * 1.45, 1, 0, 0.2, SmokeMode.Glow);
     s.add(position.x + normal.x * 0.12, position.y + normal.y * 0.12, position.z + normal.z * 0.12, 0, 0, 0);
   }
   if (Math.random() < dt * 1.2 * heat * (0.5 + radius)) {
     const size = rand(0.35, 0.6) * (0.7 + radius * 0.4);
-    s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.46, b, rand(1.4, 2.2), size, size * rand(1.8, 2.5), 1, 1.6, 0.22, SmokeMode.Lit);
+    s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.46, b, rand(1.4, 2.2), size, size * rand(1.8, 2.5), 1, 1.6, 0.22, SmokeMode.Soot);
     s.add(position.x + normal.x * 0.3, position.y + normal.y * 0.3 + 0.7, position.z + normal.z * 0.3, rand(-0.3, 0.3), rand(0.8, 1.6), rand(-0.3, 0.3), rand(-1, 1));
   }
   if (wall && Math.random() < dt * 1.5 * heat) {

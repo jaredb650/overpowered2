@@ -208,15 +208,17 @@ describe('Afterburner (afterburner)', () => {
     run(w, 0.6, { ...idle(), chargeHeld: true, viewYaw: w.viewYaw, viewPitch: 0.45 });
     expect(w.feet.y).toBeGreaterThan(yBeforeClimb + 5);
 
-    // Releasing Shift exits jetMode, unlocks arms, and transitions into a controlled hover-fall (bleeding speed).
+    // Releasing Shift exits jetMode, unlocks arms, and preserves the climb under gravity.
+    const speed = w.speed, climb = w.velocity.y;
     const fuelOnRelease = w.fuel;
     expect(fuelOnRelease).toBeLessThan(7.0);
     run(w, 0.5, { ...idle(), chargeHeld: false, viewYaw: w.viewYaw });
     expect(w.jetMode).toBe(false);
     expect(w.armsLockedForward).toBe(false);
     expect(w.flying).toBe(false);
-    expect(w.speed).toBeLessThan(20);
-    expect(w.velocity.y).toBeGreaterThan(-12);
+    expect(w.speed).toBeCloseTo(speed * Math.exp(-FRAME.airDrag * 0.5), 2);
+    expect(w.speed).toBeGreaterThan(speed * 0.75);
+    expect(w.velocity.y).toBeCloseTo(climb - FRAME.gravity * 0.5, 2);
 
     // Landing and waiting refills the 7.0 s jet fuel tank.
     run(w, 6.0, idle());
@@ -228,6 +230,34 @@ describe('Afterburner (afterburner)', () => {
     expect(w.grounded).toBe(false);
     expect(w.jetMode).toBe(true);
     expect(w.armsLockedForward).toBe(true);
+  });
+
+  it('preserves momentum across frame rates, with steering and stronger counter-thrust braking', () => {
+    floor();
+    const coast = (hz: number, moveZ = 0, moveX = 0) => {
+      const w = makeWalker('afterburner');
+      run(w, 0.6, { ...idle(), jet: true, chargeHeld: true, viewPitch: 0.5 });
+      for (let i = 0; i < hz / 2; i++) w.update(1 / hz, { ...idle(), moveZ, moveX });
+      return w;
+    };
+    const free = coast(30);
+    expect(coast(120).speed).toBeCloseTo(free.speed, 3);
+    expect(coast(60, -1).speed).toBeLessThan(free.speed - 12);
+    expect(coast(60, 0, 1).velocity.x).toBeGreaterThan(6);
+    expect(coast(60, 1).speed).toBeCloseTo(free.speed, 3);
+  });
+
+  it('catches the ground after a high-altitude ejection even when a tick travels further than a leg step', () => {
+    floor();
+    const w = makeWalker('afterburner');
+    w.feet.y = 0.2;
+    w.grounded = false;
+    w.velocity.set(7, -105, 0);
+    w.coast(DT);
+    expect(w.grounded).toBe(true);
+    expect(w.feet.y).toBeCloseTo(0, 3);
+    expect(w.said.landed).toBeGreaterThan(105);
+    expect(w.speed).toBeGreaterThan(6);
   });
 
   it('executes a 1.5x dive-bomb stomp when stomping from jet mode', () => {
@@ -283,6 +313,7 @@ describe('Overcharge Engine (overcharge)', () => {
       peakSpeed = Math.max(peakSpeed, w.speed);
     });
     expect(peakSpeed).toBeCloseTo(26, 0.5);
+    expect(w.speed).toBeCloseTo(26, 1);
     // 26 m/s × 0.7 s ≈ 18.2 m travel.
     expect(z0 - w.feet.z).toBeGreaterThan(16.5);
     expect(z0 - w.feet.z).toBeLessThan(19.5);

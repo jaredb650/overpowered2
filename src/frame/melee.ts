@@ -66,7 +66,7 @@ export class FrameMelee {
     lateral.set(Math.cos(yaw) * this.side, 0, -Math.sin(yaw) * this.side);
     const normal = this.heavy ? lateral : this.side === 1 ? up : down;
     ctx.fx.slash(at, normal, this.heavy ? up : lateral, FRAME.backhand.arc, FRAME.backhand.reach, this.heavy ? 'finisher' : 'sweep');
-    ctx.audio.play('enemy_swing', { position: at, pitch: this.heavy ? 0.38 : 0.55, volume: 0.86 });
+    ctx.audio.play('frame_dive', { position: at, pitch: this.heavy ? 0.93 : 1.07, volume: 0.59 });
   }
 
   /** Layer over this tick's fresh aim. Never feed the animation into the gun tracking or shot solution. */

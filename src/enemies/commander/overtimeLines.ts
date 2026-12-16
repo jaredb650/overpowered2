@@ -148,7 +148,7 @@ export const authorisedStamp = (code: string): string => `AUTHORISED · THEATRE 
 /** Item 9: a routine notice the first time one is in a wave. A chip says `ITEM 9 ATTACHED` after that. */
 const ITEM9_NOTICE: Keyed = {
   attached: 'Notice: a conversion unit, Item 9, is attached this round.',
-  limbs: 'Read his limbs. A dark light is destroyed. Two dark opens the core on his back. Left alone, he repairs.',
+  limbs: 'Watch the lights. Break one limb to expose the core on his back. The chest is armoured.',
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -249,8 +249,8 @@ const ITEM9_LINES: Readonly<Record<Item9Kind, readonly (readonly [string, string
     ['You don\'t have to run. I\'ll get there either way.'],
     ['I\'m not angry. They took that part out first.'],
   ],
-  leap: [['Excuse me.', 'brief and apologetic, under his breath'], ['Mind out, please.', 'brief and apologetic']],
-  charge: [['Charging. Sorry.', 'matter-of-fact, a little apologetic']],
+  leap: [['Excuse me.', 'brief and apologetic, under his breath'], ['Mind out, please.', 'brief and apologetic'], ['You should move.', 'polite, almost a whisper']],
+  charge: [['Charging. Sorry.', 'matter-of-fact, a little apologetic'], ['I know where you stop.', 'very calm, precise']],
   shieldRocket: [['Not that, please. The arm does that. I\'m not sure how.']],
   limbHurt: [['That\'s the warranty.', 'a small wince, still polite'], ['Ow. Sorry. I still say ow. It\'s a habit.', 'a small wince, then polite']],
   leftArm: [['That was the shield arm. I\'d rather you didn\'t use rockets now. You will, though.']],
@@ -258,7 +258,7 @@ const ITEM9_LINES: Readonly<Record<Item9Kind, readonly (readonly [string, string
   legs: [['Those were the legs. I\'ll be along. Slowly.']],
   head: [['I can\'t see you any more. I can hear you, though. You breathe quite loudly.']],
   bySound: [['Hello? I used to hear a whole floor typing. I can hear you.', 'quiet, listening, unhurried']],
-  coreOpen: [['That\'s two. The back\'s open now. Please don\'t.', 'quiet, a little pleading, still polite']],
+  coreOpen: [["My back is open. Don't make me turn around.", 'quiet, a little pleading, still polite']],
   mending: [['Thank you for waiting. I\'ll just put this back.'], ['Re-seating. Bear with me.']],
   past: [
     ['I used to be in payroll. Third floor. I had a plant.', 'quiet and wistful'],

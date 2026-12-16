@@ -237,6 +237,20 @@ describe('sample packs', () => {
   const packs = [...CATALOG.values()].filter(d => d.files);
   const credits = readFileSync(join(__dirname, '../../docs/CREDITS.md'), 'utf8');
 
+  it('ships the complete Frame sample bank with lossless motor loops and varied contacts', () => {
+    const frame = [...CATALOG.values()].filter(d => d.id.startsWith('frame_'));
+    const files = frame.flatMap(d => d.files ?? [d.file!]);
+    const dir = join(__dirname, '../../public/audio/sfx/frame');
+    expect(files.sort()).toEqual(readdirSync(dir).map(file => 'frame/' + file).sort());
+    expect(lookup('frame_step')!.files!.length).toBeGreaterThanOrEqual(5);
+    for (const sound of frame) {
+      expect(sound.kind, sound.id).toBe('sample');
+      expect(sound.loop, sound.id).toBe(sound.id.endsWith('_loop'));
+      if (sound.loop) expect(sound.file).toMatch(/\.wav$/);
+      expect(sound.pitchJitter, sound.id).toBeLessThanOrEqual(0.03);
+    }
+  });
+
   it('keeps every droplet take in its size pack close to recorded pitch', () => {
     for (const [size, count] of [['small', 7], ['medium', 7], ['large', 6]] as const) {
       const pack = lookup(`impact_decal_drop_${size}`)!;
@@ -1211,6 +1225,31 @@ describe.skipIf(!report)('real renders', () => {
   it('covers every synthesized id', () => {
     const expected = [...CATALOG.values()].filter(d => d.kind === 'synth').map(d => d.id).sort();
     expect(synths.map(l => l.id).sort()).toEqual(expected);
+  });
+
+  it('decodes every Frame take and keeps the motor loops continuous', () => {
+    for (const sound of CATALOG.values()) {
+      if (!sound.id.startsWith('frame_')) continue;
+      const line = report!.lines.find(l => l.id === sound.id)!;
+      expect(line.stats, sound.id).toHaveLength(sound.files?.length ?? 1);
+      for (const stats of line.stats) {
+        expect(stats.peak, sound.id).toBeLessThan(1);
+        expect(stats.rms, sound.id).toBeGreaterThan(0.002);
+        if (sound.loop) expect(stats.seam, sound.id).toBeLessThan(6);
+      }
+    }
+  });
+
+  it('decodes continuous Jackal and Warthog loops with procedural fallbacks', () => {
+    for (const id of ['warthog_burst_loop', 'warthog_engine_loop', 'jackal_engine_loop']) {
+      const sound = lookup(id)!;
+      expect(sound).toMatchObject({ kind: 'sample', loop: true });
+      expect(lookup(sound.fallback!)).toMatchObject({ kind: 'synth', loop: true });
+      const stats = report!.lines.find(l => l.id === id)!.stats[0]!;
+      expect(stats.seam, id).toBeLessThan(6);
+      expect(stats.peak, id).toBeLessThan(1);
+      expect(stats.rms, id).toBeGreaterThan(0.05);
+    }
   });
 
   it('passes every recipe check', () => {

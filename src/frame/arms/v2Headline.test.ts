@@ -377,7 +377,8 @@ describe('Plasma Energy Sword (sword)', () => {
     sword.update(0.23, h.makeUpdate());
     tap();
     expect(h.damages).toHaveLength(1);
-    sword.update(0.16, h.makeUpdate());
+    sword.update(0.08, h.makeUpdate());
+    sword.update(0.11, h.makeUpdate());
     expect(h.damages.map(d => d.info.amount)).toEqual([340, 380]);
     sword.update(0.23, h.makeUpdate());
     tap();
@@ -397,18 +398,20 @@ describe('Plasma Energy Sword (sword)', () => {
     gun.update(0.05, h.makeUpdate({ side: 'left', button: 'LMB', cycleKey: '1', pressed: true, held: true }));
     gun.update(0.05, h.makeUpdate({ side: 'left', button: 'LMB', cycleKey: '1', held: false }));
 
+    expect(h.damages).toHaveLength(0);
+    gun.update(0.1, h.makeUpdate({ side: 'left' }));
     expect(h.damages).toHaveLength(6);
     expect(h.damages[0]!.info.amount).toBe(PLASMA_SWORD.combo[0].damage);
     expect(h.damages[0]!.info.severMult).toBe(PLASMA_SWORD.severMult);
     const slicedCount = h.damages.filter(d => d.info.slicePlaneNormal !== undefined).length;
     expect(slicedCount).toBe(PLASMA_SWORD.maxSlicesPerSwing);
     expect(h.lunges).toHaveLength(1);
-    expect(h.lunges[0]!.speed).toBe(26);
-    expect(h.lunges[0]!.duration).toBeCloseTo(0.22, 4);
+    expect(h.lunges[0]!.duration).toBeCloseTo(0.1, 4);
+    expect(h.lunges[0]!.speed * 0.1).toBeCloseTo(Math.hypot(5, 0.4) - 3.1, 4);
     expect(h.poses.length).toBeGreaterThan(0);
     expect(h.actives.some(a => a.amount === 1)).toBe(true);
 
-    // Wait combo cadence (0.38 s) and place a sturdy enemy for Hit 2 & Hit 3 damage escalation.
+    // Wait combo cadence and place a sturdy enemy for Hit 2 & Hit 3 damage escalation.
     const boss = makeEnemy(99, 0, -5.0, { health: 5000 });
     enemies.push(boss);
     h.damages.length = 0;
@@ -417,6 +420,7 @@ describe('Plasma Energy Sword (sword)', () => {
     // Hit 2 -> 380 dmg.
     gun.update(0.05, h.makeUpdate({ side: 'left', pressed: true, held: true }));
     gun.update(0.05, h.makeUpdate({ side: 'left', held: false }));
+    gun.update(0.12, h.makeUpdate({ side: 'left' }));
     expect(h.damages).toHaveLength(1);
     expect(h.damages[0]!.info.amount).toBe(380);
 
@@ -424,8 +428,28 @@ describe('Plasma Energy Sword (sword)', () => {
     gun.update(0.4, h.makeUpdate({ side: 'left' }));
     gun.update(0.05, h.makeUpdate({ side: 'left', pressed: true, held: true }));
     gun.update(0.05, h.makeUpdate({ side: 'left', held: false }));
+    gun.update(0.12, h.makeUpdate({ side: 'left' }));
     expect(h.damages).toHaveLength(2);
     expect(h.damages[1]!.info.amount).toBe(520);
+  });
+
+  it('closes a gap before contact, can miss a moving target and never hits through cover', () => {
+    for (const wallZ of [undefined, -2]) {
+      const target = makeEnemy(1, 0, -12, { health: 1600 });
+      const h = makeHarness({ enemies: [target], wallZ });
+      const sword = new SwordArmGun(h.ctx);
+      sword.update(0.016, h.makeUpdate({ pressed: true }));
+      const lunge = h.lunges[0]!;
+      const feet = lunge.dir.clone().multiplyScalar(lunge.speed * lunge.duration);
+      expect(feet.z).toBeCloseTo(wallZ ? -0.8 : -3.6);
+      if (wallZ) target.center.z = -5;
+      sword.update(0.1, h.makeUpdate({ feet }));
+      expect(h.damages).toHaveLength(wallZ ? 0 : 1);
+      sword.update(0.22, h.makeUpdate({ feet, pressed: true }));
+      target.center.x = 20;
+      sword.update(0.12, h.makeUpdate({ feet }));
+      expect(h.damages).toHaveLength(wallZ ? 0 : 1);
+    }
   });
 
   it('launches piercing Wave Cleave on >= 0.45 s charge release and scales damage by energyMult', () => {
@@ -474,7 +498,7 @@ describe('Plasma Energy Sword (sword)', () => {
 
     expect(h.lunges).toHaveLength(1);
     expect(h.lunges[0]!.speed).toBe(46);
-    expect(h.lunges[0]!.duration).toBeCloseTo(0.32, 4);
+    expect(h.lunges[0]!.duration * 46).toBeCloseTo(14 - 3.1, 4);
     expect(h.damages).toHaveLength(1);
     expect(h.damages[0]!.info.amount).toBe(Math.round(PLASMA_SWORD.impale.damage * 1.25));
   });

@@ -99,6 +99,14 @@ Local takeovers pass the original ground model or helicopter airframe to `Drivea
 its frame back when the captured vehicle is disposed. `HIJACK_MAP` selects driving controls. The captured kind selects
 the body, dimensions and stations. The hull keeps its velocity and remaining fraction of health.
 
+The Jackal carries the hybrid roof mount, including the Jackal in Desert Raid. Captured trucks, scout cars and tanks
+use a single .50 with zoom. The Aegis has separate first-person models for its main gun and commander station.
+The Warthog pilot hears one sustained burst while shots are leaving the plane. A bailout cuts the burst immediately
+and leaves the abandoned engine running.
+
+On wheels, easing off the throttle lets the vehicle coast. Hold the handbrake with steering and throttle to slide,
+then release it to regain grip. A straight handbrake pull stops much faster. Jet throttle changes by elapsed time.
+
 The quad and motorcycle drivers can use slot 6 in either camera view. The chase camera looks over the shoulder,
 but shots originate at the saddle so firing over a wall still requires a clear line from the rider.
 

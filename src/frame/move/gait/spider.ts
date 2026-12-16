@@ -62,14 +62,6 @@ export const SPIDER_GAIT: GaitPlugin = {
   walk(s: MoveState, h: number, intent: WalkerIntent): boolean {
     const W = FRAME.walk;
     const v = s.velocity;
-    if (s.charging > 0) {
-      s.charging -= h;
-      const speed = s.charging > 0 ? FRAME.charge.speed * s.dashScale : W.forward * s.speedScale;
-      v.x = s.chargeDir.x * speed;
-      v.z = s.chargeDir.z * speed;
-      return true;
-    }
-    if (s.stomping) return true;
     if (s.recover > 0) _wish.set(0, 0, 0);
     else s.wish(intent, _wish);
     const control = s.grounded || s.jetting ? 1 : W.air;

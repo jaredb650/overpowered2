@@ -13,6 +13,7 @@ import { player } from './synth/recipes/player';
 import { enemyGear, voices } from './synth/recipes/enemies';
 import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
 import { vehicles } from './synth/recipes/vehicles';
+import { frameSounds } from './frame';
 import { world } from './synth/recipes/world';
 import { stealth } from './synth/recipes/stealth';
 import { trimFor } from './synth/render';
@@ -579,12 +580,26 @@ const ragdollSamples: SoundDef[] = [
   ),
 ];
 
+// Keep the generated layer and its procedural fallback on the same mix profile.
+// The WAVs contain the finished blend, so each loop still takes just one voice.
+function vehicleLoop(id: string, loud: number): SoundDef {
+  const recipe = vehicles.find(r => r.id === `${id}_synth`)!;
+  const mix = { ...MIX[recipe.mix], ...recipe.over };
+  return {
+    ...mix, id, kind: 'sample', loop: true, file: `vehicles/${id}.wav`,
+    volume: mix.volume * trimFor(loud), fallback: recipe.id,
+  };
+}
+
 /**
  * Recorded vehicle impact & aircraft missile launch audio (sfx/vehicles, the owner's own recordings).
  * `veh_hit_light` (10 takes) and `veh_hit_heavy` (3 takes) sit on `playerHurt` at priority 8–9 so incoming hits and
  * crashes cut cleanly through engines, gunfire, and dogfight chaos when you're inside a vehicle.
  */
 const vehicleSamples: SoundDef[] = [
+  vehicleLoop('warthog_burst_loop', 0.27452),
+  vehicleLoop('warthog_engine_loop', 0.23378),
+  vehicleLoop('jackal_engine_loop', 0.24536),
   {
     ...MIX.playerHurt,
     priority: 8,
@@ -1865,7 +1880,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].ma
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );

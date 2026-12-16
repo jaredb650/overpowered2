@@ -401,6 +401,22 @@ describe('vehicle handoff and hull damage', () => {
     expect(v.model.root.parent).toBeNull();
   });
 
+  it('walks over soft vehicles, but only a stomp directly overlapping a tank can crush it', () => {
+    const { mgr } = setup();
+    const at = new THREE.Vector3();
+    const light = mgr.spawn('jackal', at, 0);
+    const tank = mgr.spawn('aegis', at, Math.PI / 2);
+    const step = { halfWidth: 1.5, halfLength: 1, frame: 'step' } as const;
+    const stomp = { ...step, frame: 'stomp' } as const;
+    expect(mgr.crushUnderTracks(at, 0, step)).toBe(true);
+    expect([light.alive, tank.alive]).toEqual([false, true]);
+    expect(mgr.crushUnderTracks(new THREE.Vector3(0, 0, 5), 0, stomp)).toBe(false);
+    expect(mgr.crushUnderTracks(new THREE.Vector3(0, 4, 0), 0, stomp)).toBe(false);
+    expect(mgr.crushUnderTracks(at, 0, stomp)).toBe(true);
+    expect(tank.alive).toBe(false);
+    mgr.clear();
+  });
+
   it('lets hostile tracks crush a ridden light vehicle and releases the seat and damage interceptor', () => {
     const { ctx, mgr, push } = setup();
     const bike = mgr.spawn('moto', new THREE.Vector3(), 0);
@@ -668,6 +684,118 @@ describe('AAA Driveable Vehicles (13-Vehicle Fleet)', () => {
     }
     expect(launched).toBe(true);
     expect(maxY).toBeGreaterThan(4.6);
+  });
+
+  it('keeps the main gun and cupola visible only in their own first-person view', () => {
+    const h = makeDriveHarness();
+    const tank = new DriveableVehicle(h.ctx, h.materials, h.seats, vi.fn(), 'aegis', new THREE.Vector3(36, 0, 12), 0);
+    tank.board();
+    h.justPressed.add('slide');
+    h.held.add('fire');
+    tank.update(1 / 60);
+    const main = h.ctx.render.scene.getObjectByName('aegis_main')!;
+    expect(main.visible).toBe(true);
+    expect(main.position.x).toBeCloseTo(36);
+    expect(tank.model.turret?.visible).toBe(false);
+    const slide = main.children[1]!;
+    expect(h.spawnProjectile.mock.calls[0]![0].origin.x).toBeCloseTo(36);
+    h.held.clear();
+    h.justPressed.clear();
+    tank.update(1 / 60);
+    expect(slide.position.z).toBeGreaterThan(0.25);
+    for (let i = 0; i < 36; i++) tank.update(1 / 60);
+    expect(slide.position.z).toBeLessThan(0.01);
+    tank.switchSeat(1);
+    h.held.add('fire');
+    tank.update(1 / 60);
+    const cupola = h.ctx.render.scene.getObjectByName('aegis_cupola')!;
+    expect(cupola.visible).toBe(true);
+    expect(cupola.children[1]!.rotation.z).toBeGreaterThan(0);
+    expect(main.visible).toBe(false);
+    tank.switchSeat(0, true);
+    expect(cupola.visible).toBe(false);
+    expect(tank.model.turret?.visible).toBe(true);
+    tank.dispose();
+    expect(main.parent).toBeNull();
+    expect(cupola.parent).toBeNull();
+  });
+
+  it.each(['humvee', 'truck', 'tank'] as const)('uses only a single .50 on a captured %s roof', kind => {
+    const h = makeDriveHarness();
+    const mgr = new DriveableManager(h.ctx, h.materials, h.seats, vi.fn());
+    const vehicle = mgr.completeHijack(kind, new THREE.Vector3(), 0, new THREE.Vector3(), 1, true)!;
+    vehicle.switchSeat(1);
+    expect(vehicle.activeSeatSpec.mountGun).toBe('hmg');
+    expect(vehicle.activeSeatSpec.secondary).toBeUndefined();
+    expect(vehicle.activeSeatSpec.holdRToggleSecondary).toBeFalsy();
+    h.held.add('reload');
+    for (let i = 0; i < 15; i++) vehicle.update(1 / 30);
+    expect(vehicle.secondaryModeSelected).toBe(false);
+    h.held.clear();
+    h.held.add('fire');
+    vehicle.update(1 / 30);
+    expect(h.fireRay).toHaveBeenCalled();
+    expect(h.spawnProjectile).not.toHaveBeenCalled();
+    expect(h.ctx.render.scene.getObjectByName('roof_hmg')?.visible).toBe(true);
+    mgr.clear();
+  });
+
+  it('carries boost speed into coasting and gives the Jackal distinct braking and drift responses', () => {
+    const def = DRIVE_VEHICLES.jackal;
+    const simulate = (throttle: number, steer: number, handbrake: boolean, ticks = 30) => {
+      const st = createPhysicsState(new THREE.Vector3(), 0, new THREE.Vector3(0, 0, def.boostSpeed));
+      const input = { ...emptyInput(), throttle, steer, handbrake };
+      for (let i = 0; i < ticks; i++) stepVehiclePhysics(def, st, input, 1 / 60, undefined, undefined, true);
+      return st;
+    };
+    expect(simulate(1, 0, false, 1).speed).toBeGreaterThan(def.boostSpeed * 0.95);
+    const coast = simulate(0, 0, false);
+    const stop = simulate(0, 0, true);
+    const slide = simulate(1, 1, true);
+    expect(coast.speed).toBeGreaterThan(def.boostSpeed * 0.72);
+    expect(stop.speed).toBeLessThan(coast.speed - 5);
+    expect(slide.drifting).toBe(true);
+    expect(slide.speed).toBeGreaterThan(stop.speed);
+    expect(slide.speed).toBeLessThan(def.boostSpeed);
+    expect(Math.abs(slide.yaw)).toBeGreaterThan(Math.abs(simulate(1, 1, false).yaw));
+  });
+
+  it('changes jet throttle at the same rate at 30 and 120 Hz', () => {
+    const advance = (hz: number) => {
+      const st = createPhysicsState(new THREE.Vector3(0, 120, 0), 0);
+      st.vtolMode = false;
+      st.groundY = 0;
+      st.airThrottle = 0.5;
+      const input = { ...emptyInput(), throttle: 1 };
+      for (let i = 0; i < hz / 2; i++) stepVehiclePhysics(DRIVE_VEHICLES.raptor, st, input, 1 / hz, undefined, undefined, true);
+      return st.airThrottle;
+    };
+    expect(advance(30)).toBeCloseTo(advance(120), 4);
+    expect(advance(120)).toBeGreaterThan(0.7);
+  });
+
+  it('plays one continuous Warthog burst per trigger hold and stops it on release or exit', () => {
+    const h = makeDriveHarness();
+    const jet = new DriveableVehicle(h.ctx, h.materials, h.seats, vi.fn(), 'warthog', new THREE.Vector3(0, 35, 0), 0);
+    jet.board();
+    h.held.add('fire');
+    const step = (n: number) => { for (let i = 0; i < n; i++) jet.update(1 / 60); };
+    step(35);
+    expect(h.spawnProjectile.mock.calls.length).toBeGreaterThan(6);
+    expect(h.spawnProjectile.mock.calls[0]![0]).toMatchObject({ damage: 228, explosion: { damage: 180 } });
+    const bursts = () => h.startLoop.mock.calls.flatMap(([id], i) => id === 'warthog_burst_loop' ? [h.startLoop.mock.results[i]!.value] : []);
+    expect(bursts()).toHaveLength(1);
+    expect(bursts()[0].stop).not.toHaveBeenCalled();
+    h.held.clear();
+    step(12);
+    expect(bursts()[0].stop).toHaveBeenCalledOnce();
+    expect(h.audioPlay.mock.calls.filter(([id]) => id === 'warthog_runout')).toHaveLength(1);
+    h.held.add('fire');
+    step(8);
+    expect(bursts()).toHaveLength(2);
+    jet.exit(true);
+    expect(bursts()[1].stop).toHaveBeenCalledOnce();
+    jet.dispose();
   });
 
   it('Jackal accelerates, drifts, runs [Q] auto-turret, and mounts 3D Hybrid Gun in Seat 2 1P', () => {

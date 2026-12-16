@@ -87,6 +87,8 @@ export class Soldier {
   alertUntil = 0;
   /** Last time he had a fix of his own. */
   knownAt = -99;
+  /** Own visual contact only. Hearing a shot also updates knownAt. */
+  playerSeenAt = -99;
   senseAt = 0;
 
   task: Task = 'hold';
@@ -129,6 +131,7 @@ export class Soldier {
   fireSide = 0;
   canShoot = false;
   noShotSince = 0;
+  checkCoverAt = 0;
   nextPeekAt = 0;
   peekUntil = 0;
   /** Weapon up and able to fire. */
@@ -281,7 +284,7 @@ export class Soldier {
     this.notice = 0;
     this.sees = false;
     this.alertUntil = 0;
-    this.knownAt = -99;
+    this.knownAt = this.playerSeenAt = -99;
     this.senseAt = 0;
     this.task = 'hold';
     this.route.clear();
@@ -298,7 +301,7 @@ export class Soldier {
     this.stage = 'hide';
     this.fireSide = 0;
     this.canShoot = false;
-    this.noShotSince = 0;
+    this.noShotSince = this.checkCoverAt = 0;
     this.nextPeekAt = this.peekUntil = 0;
     this.exposed = this.blind = this.suppressing = false;
     this.watch.set(0, 0, 0);

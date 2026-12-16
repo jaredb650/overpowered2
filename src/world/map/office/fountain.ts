@@ -51,6 +51,15 @@ const surface = /* glsl */`
     #include <colorspace_fragment>
   }`;
 
+// All instances share the same spray. Only the phase changes between frames.
+const sprayPath = Array.from({ length: F.jets * 60 }, (_, i) => {
+  const a = TAU * (i % F.jets) / F.jets;
+  return {
+    x: Math.cos(a), z: Math.sin(a), offset: i * 0.618034,
+    radial: Math.sin(i * 17), side: Math.cos(i * 37), height: 0.28 + 0.21 * Math.sin(i),
+  };
+});
+
 export class Fountain {
   readonly root = new THREE.Group();
   washing = false;
@@ -58,7 +67,7 @@ export class Fountain {
   private readonly waves = ripples();
   private readonly clock = { value: 0 };
   private readonly stepAt = new THREE.Vector3(0, 0, 2);
-  private readonly drops = new THREE.BufferAttribute(new Float32Array(3 * F.jets * 60), 3);
+  private readonly drops = new THREE.BufferAttribute(new Float32Array(3 * sprayPath.length), 3);
   private readonly prints: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
   private lastStep = new THREE.Vector3();
   private index = 0;
@@ -152,11 +161,12 @@ export class Fountain {
     }
     if (r > 55) return;
     for (let i = 0; i < this.drops.count; i++) {
-      const a = TAU * (i % F.jets) / F.jets, phase = (t * 1.84 + i * 0.618034) % 1;
+      const path = sprayPath[i]!;
+      const phase = (t * 1.84 + path.offset) % 1;
       const h = 4 * phase * (1 - phase);
-      const radial = F.landing + phase * 0.66 * Math.sin(i * 17);
-      const side = Math.cos(i * 37) * phase * 0.58;
-      this.drops.setXYZ(i, radial * Math.cos(a) - side * Math.sin(a), h * (0.28 + 0.21 * Math.sin(i)), radial * Math.sin(a) + side * Math.cos(a));
+      const radial = F.landing + phase * 0.66 * path.radial;
+      const side = path.side * phase * 0.58;
+      this.drops.setXYZ(i, radial * path.x - side * path.z, h * path.height, radial * path.z + side * path.x);
     }
     this.drops.needsUpdate = true;
   }
