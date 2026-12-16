@@ -372,6 +372,10 @@ export class ProcurementScreen implements Screen {
     }
     this.stage.update(dt);
     this.body.update(dt);
+    if (ACTIVE.def.training) {
+      this.phase.set(this.ctx.weapons.fitted?.has('smgAp') ? 'AP fitted. Choose Back to the fight.' : 'Training   /   Mods → SMG → AP rounds → Buy');
+      return;
+    }
     const waves = this.ctx.waves;
     const left = Math.max(0, Math.ceil(waves.nextWaveIn));
     const rest = this.ctx.coop?.world?.team.rest;

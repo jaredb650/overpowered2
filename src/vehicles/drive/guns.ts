@@ -262,6 +262,13 @@ export const AEGIS_MAIN: GunSpec = {
   return: 6.8,
 };
 
+// Fixed left/right pairs. Stagger the lower barrels outboard so the player
+// can see all four tips from behind the sight. Flash order alternates sides.
+export const CUPOLA_BARRELS = [
+  [-0.18, 0.185, -2.04], [0.18, 0.185, -2.04],
+  [-0.607, 0.09, -2.04], [0.607, 0.09, -2.04],
+] as const;
+
 export const AEGIS_CUPOLA: GunSpec = {
   name: 'aegis_cupola',
   build(b) {
@@ -280,28 +287,41 @@ export const AEGIS_CUPOLA: GunSpec = {
       b.box(0.058, 0.08, 0.15, GRIP, { at: [s * 0.116, 0.172, 0.218] });
       b.glow(new THREE.BoxGeometry(0.024, 0.012, 0.008), '#80f5c7', 1.6, { at: [s * 0.116, 0.19, 0.295] });
     }
-    b.cyl(0.125, 0.125, 1.12, 18, FIELD, { at: [-0.375, -0.015, -0.86], rot: ALONG_Z });
-    for (const z of [-1.37, -0.83, -0.54]) {
-      b.cyl(0.135, 0.135, 0.063, 18, IRON, { at: [-0.375, -0.015, z], rot: ALONG_Z });
+    // Armoured side pods with separate sockets for the four slides.
+    for (const side of [-1, 1]) {
+      b.box(0.528, 0.255, 0.38, DARK, { at: [side * 0.396, 0.006, -0.36] });
+      b.box(0.526, 0.042, 0.41, FIELD, { at: [side * 0.396, 0.135, -0.36], rot: [0, 0, -side * 0.18] });
+      b.box(0.038, 0.266, 0.46, OLIVE, { at: [side * 0.665, 0.004, -0.31] });
+      for (let i = 0; i < 5; i++) {
+        b.box(0.098, 0.011, 0.024, GRIP, { at: [side * 0.422, 0.154, -0.24 - i * 0.057], rot: [0, 0, -side * 0.18] });
+      }
     }
-    collar(b, -0.285, 0.156, 0.23, GUNMETAL);
-    collar(b, -0.4, 0.164, 0.048, EDGE);
+    for (const [x, y] of CUPOLA_BARRELS) {
+      b.cyl(0.089, 0.096, 0.27, 16, IRON, { at: [x, y, -0.56], rot: ALONG_Z });
+      b.cyl(0.093, 0.093, 0.036, 16, EDGE, { at: [x, y, -0.67], rot: ALONG_Z });
+    }
+    b.cyl(0.112, 0.112, 1.12, 18, FIELD, { at: [-0.692, -0.104, -0.58], rot: ALONG_Z });
+    for (const z of [-1.08, -0.53, -0.09]) {
+      b.cyl(0.121, 0.121, 0.063, 18, IRON, { at: [-0.692, -0.104, z], rot: ALONG_Z });
+    }
   },
   moving(b) {
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      b.cyl(0.024, 0.024, 1.53, 12, i % 2 ? TITANIUM : GUNMETAL, {
-        at: [Math.cos(a) * 0.071, Math.sin(a) * 0.071, -0.955],
-        rot: ALONG_Z,
-      });
+    for (const [x, y, tip] of CUPOLA_BARRELS) {
+      const ring = (z: number, radius: number, length: number, color: string) =>
+        b.cyl(radius, radius, length, 16, color, { at: [x, y, z], rot: ALONG_Z });
+      ring(-1.28, 0.043, 1.41, TITANIUM);
+      ring(-0.88, 0.066, 0.52, GUNMETAL);
+      for (let i = 0; i < 6; i++) ring(-0.77 - i * 0.052, 0.071, 0.024, IRON);
+      ring(-1.11, 0.071, 0.042, SIGNAL);
+      ring(-1.33, 0.051, 0.068, IRON);
+      ring(tip + 0.126, 0.062, 0.244, IRON);
+      ring(tip + 0.213, 0.066, 0.035, EDGE);
+      for (const dz of [0.063, 0.105, 0.147]) ring(tip + dz, 0.064, 0.019, GRIP);
+      ring(tip + 0.018, 0.068, 0.036, GUNMETAL);
+      ring(tip, 0.044, 0.006, '#0c1114');
     }
-    for (const z of [-0.48, -0.87, -1.54]) {
-      collar(b, z, 0.111, 0.114, DARK);
-      collar(b, z + 0.038, 0.115, 0.02, EDGE);
-    }
-    collar(b, -1.49, 0.114, 0.03, SIGNAL);
   },
-  muzzle: [0, 0, -1.73],
+  muzzle: CUPOLA_BARRELS[0],
   follow: 25,
   return: 19,
 };

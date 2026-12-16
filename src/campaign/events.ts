@@ -21,6 +21,8 @@ export interface MissionResult {
 
 /** On every page. With no mission it does nothing at all, so the swarm pays for one empty call a frame. */
 export interface CampaignSystem extends GameSystem {
+  /** Present only in the solo training contract. */
+  readonly training?: import('./meridian/panel').TrainingPanel;
   /** True while the page is running a mission. */
   readonly active: boolean;
   /** A parked player may be watching a film instead of operating a seat. */

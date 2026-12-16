@@ -206,8 +206,9 @@ export class MainMenu implements Screen {
     const first = isFirstLaunch();
     const training = () => choice(solo, 'Training', () => this.play(mode(TRAINING)), {
       caption: first ? 'Start here' : undefined,
-      title: 'Learn the basics', description: 'Start a guided practice session. Learn to move, aim and fight at your own pace.',
-      tip: 'Recommended for new players. You can leave at any time.',
+      title: 'Meridian training', description: 'Run the skyline, master your kit and pilot a Distraint Frame. Resume your last drill or use the course index to jump in anywhere.',
+      tip: first ? 'Recommended for new players. Pause at any time for a hint, a retry or a different drill.'
+        : 'Pause for the course index and field manual. Try weapons, implants and Frame builds without losing your place.',
     });
     if (first) training();
     choice(solo, 'Campaign', () => this.enter(campaign), {

@@ -1,3 +1,4 @@
+import type { SolidPose } from './solidMotion';
 import type { Vector3 } from 'three';
 
 /** One point relative to the current fitted geometry. A far snapshot only
@@ -32,4 +33,5 @@ export interface FoldPose {
   points: Int16Array;
   /** Only present when a live branch takes a still-tearing strip. */
   seams?: Float32Array;
+  solid?: SolidPose;
 }

@@ -706,11 +706,29 @@ describe('AAA Driveable Vehicles (13-Vehicle Fleet)', () => {
     for (let i = 0; i < 36; i++) tank.update(1 / 60);
     expect(slide.position.z).toBeLessThan(0.01);
     tank.switchSeat(1);
+    const origins: THREE.Vector3[] = [];
+    h.spawnProjectile.mockImplementation(({ origin }) => {
+      const mount = h.ctx.render.scene.getObjectByName('aegis_cupola')!;
+      origins.push(mount.worldToLocal(origin.clone()));
+    });
     h.held.add('fire');
     tank.update(1 / 60);
     const cupola = h.ctx.render.scene.getObjectByName('aegis_cupola')!;
     expect(cupola.visible).toBe(true);
-    expect(cupola.children[1]!.rotation.z).toBeGreaterThan(0);
+    const barrels = cupola.children[1]!;
+    tank.update(1 / 60);
+    expect(barrels.position.z).toBeGreaterThan(0);
+    for (let i = 0; i < 21; i++) {
+      tank.update(1 / 60);
+      expect(barrels.rotation.z).toBe(0);
+    }
+    expect(origins).toHaveLength(5);
+    expect(origins[0]!.x).toBeLessThan(origins[1]!.x);
+    expect(origins[2]!.x).toBeLessThan(origins[3]!.x);
+    expect(origins[0]!.y).toBeGreaterThan(origins[2]!.y);
+    expect(origins[4]!.x).toBeCloseTo(origins[0]!.x);
+    expect(tank.model.cupola!.parent).toBe(tank.model.subTurret);
+    expect(tank.model.cupola!.rotation.z).toBe(0);
     expect(main.visible).toBe(false);
     tank.switchSeat(0, true);
     expect(cupola.visible).toBe(false);

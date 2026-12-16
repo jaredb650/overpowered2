@@ -72,6 +72,7 @@ import { rankInsides } from '../characters/insideCap';
 import { OpenDepth } from '../characters/anatomy/open';
 import { mulberry32 } from '../core/math';
 import { WoundKind } from '../characters/anatomy/wounds';
+import { Organ } from '../characters/anatomy/organId';
 import type { OrganKind, RibKind } from './organs';
 import { leavesCapsules, MESS, messBudget, MessField } from './mess';
 import { releaseShardContact } from './restProps';
@@ -2989,12 +2990,14 @@ export class Gore implements GoreSystem {
     for (const organ of step.organs) {
       const kind: OrganKind = organ === 'near' || organ === 'far' ? 'lung' : organ;
       const side = organ === 'far' ? !left : left;
+      const injuries = char.organInjuries;
       char.takeOrgan?.(kind, side);
       // What came out of it: a piece of it, a bit smaller than the whole one a blow-out throws.
       if (step.bore > 0 && organ !== 'near') continue;
       randomInCone(damage.dir, 0.4, _v4).multiplyScalar(rand(2.5, 4.5));
       _v4.y += rand(0.8, 1.8);
-      this.chunks.spawn(kind, out.x, out.y, out.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[kind] * scale * rand(0.55, 0.8), undefined, 9);
+      const piece = this.chunks.spawn(kind, out.x, out.y, out.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[kind] * scale * rand(0.55, 0.8), undefined, 9);
+      piece?.inertia?.inherit(injuries, side);
     }
     for (let i = 0; i < (step.bore > 0 ? 6 : 3); i++) {
       randomInCone(damage.dir, 0.5, _v4).multiplyScalar(rand(3, 6.5));
@@ -5078,6 +5081,7 @@ export class Gore implements GoreSystem {
         thrownOut() ? (at, out) => this.throwOf('ribs', at, out, rnd) : undefined,
       );
     }
+    let leftLung = !((char.organsGone ?? 0) & (1 << Organ.lungL));
     for (const organ of plan.organs) {
       _v3.copy(hips).lerp(chest, ORGAN_AT[organ]);
       _v3.x += (rnd() - 0.5) * 0.12 * scale;
@@ -5086,7 +5090,9 @@ export class Gore implements GoreSystem {
       _v2.y += 1 + rnd() * 3;
       if (thrownOut()) this.throwOf('organ', _v3, _v2, rnd, 1.6);
       _q.setFromAxisAngle(_v4.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), rnd() * 6.28);
-      this.chunks.spawn(organ, _v3.x, _v3.y, _v3.z, _v2.x, _v2.y, _v2.z, ORGAN_SIZE[organ] * scale, _q, 9);
+      const piece = this.chunks.spawn(organ, _v3.x, _v3.y, _v3.z, _v2.x, _v2.y, _v2.z, ORGAN_SIZE[organ] * scale, _q, 9);
+      piece?.inertia?.inherit(char.organInjuries, leftLung);
+      if (organ === 'lung') leftLung = false;
     }
     for (let i = 0; i < plan.ropes; i++) {
       _v3.copy(hips).lerp(chest, 0.3);
@@ -5172,6 +5178,7 @@ export class Gore implements GoreSystem {
     randomInCone(dir, 0.3, _v4).multiplyScalar(3 + rnd() * 2);
     _v4.y += 1.2;
     const loose = this.chunks.spawn(organ, exit.x, exit.y, exit.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[organ] * scale, undefined, 9);
+    loose?.inertia?.inherit(char.organInjuries, side === 'L');
     if (Gore4.liquid && loose && !damage.vaporize && !damage.source.startsWith('execute_') && !this.fire.sooted(char))
       this.pours.parting.join(char.bones[bone]!, loose, exit, dir, 0.035 * scale);
     // And it is gone from the chest it came out of: the lung on the side the round left by.
@@ -5794,6 +5801,7 @@ export class Gore implements GoreSystem {
     let lungIdx = 0;
     for (let i = 0; i < plan.organs.length; i++) {
       const organ = plan.organs[i]!;
+      const left = lungIdx === 0 && !!(plan.skipOrgans & (1 << Organ.lungL));
       const delay = 0.03 + i * 0.045;
       let anatRight = 0;
       let anatFwd = 0.015 * scale;
@@ -5840,6 +5848,7 @@ export class Gore implements GoreSystem {
           _q.setFromEuler(new THREE.Euler(rx, ry, rz));
           this.chunks.char = burn;
           const piece = this.chunks.spawn(organ, p.x, p.y, p.z, vel.x, vel.y, vel.z, ORGAN_SIZE[organ] * scale, _q, spin);
+          piece?.inertia?.inherit(e.injuries, left);
           if (pulls && piece) {
             const anchor = host.ragBones?.[host.anchorBone] ?? host.mesh;
             this.pours.parting.join(anchor, piece, p, _v2, 0.037 * scale);

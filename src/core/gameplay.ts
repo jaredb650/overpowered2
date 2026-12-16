@@ -1558,6 +1558,7 @@ declare module './contracts' {
     'perk:end': { id: PerkId | PowerupId };
     'callin:ready': { id: CallInId };
     'callin:used': { id: CallInId; position: THREE.Vector3 };
+    'nuke:detonated': { position: THREE.Vector3 };
     /** Co-op, on the host: another player called one in. Not `callin:used`, which is this player's own hand, score and report. */
     'callin:teammate': { id: CallInId; slot: number; position: THREE.Vector3 };
     'combo:changed': { combo: number };

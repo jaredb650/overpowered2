@@ -13,6 +13,7 @@ import { drynessAt, reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK, writeFacePose, type FacePose } from './anatomy/teeth';
+import { writeSliceOrgans, type OrganSpan } from './anatomy/sliceOrgans';
 import { FacePart, Organ, Part } from './anatomy/build';
 import { brokenFaceGeometry, FACE_GEAR, lensCentre, lensContact, wornFaceGear } from './anatomy/faceGear';
 import { fractureHeight } from './anatomy/cranialProfile';
@@ -1533,7 +1534,7 @@ export class Character implements CharacterInstance {
   setBloodMapLayer(layer: number, active = 0, soak = 0): void {
     const o = this.extras + EXTRA_BLOOD_MAP * 4;
     if (!this.a.interior || layer <= 0) {
-      if (this.data[o] === 0 && this.data[o + 1] === 0 && this.data[o + 2] === 0 && this.data[o + 3] === 0) return;
+      if (this.data[o] === 0 && this.data[o + 1] === 0 && this.data[o + 2] === 0) return;
       // When the pool reclaims a nearby body's map, ease in the previously hidden fallback patches.
       if (this.data[o] > 0 && DevFlags.bloodFlow && this.lod < FAR_LOD) {
         this.data[this.extras + EXTRA_PARAMS * 4] = 0;
@@ -1542,7 +1543,6 @@ export class Character implements CharacterInstance {
       this.data[o] = 0;
       this.data[o + 1] = 0;
       this.data[o + 2] = 0;
-      this.data[o + 3] = 0;
       this.skeletonDirty = true;
       return;
     }
@@ -1805,6 +1805,13 @@ export class Character implements CharacterInstance {
   takeOrgan(organ: 'lung' | 'heart' | 'liver' | 'stomach', left = false): void {
     this.removeAnatomy(organ === 'lung' ? (left ? Organ.lungL : Organ.lungR) : Organ[organ]);
   }
+
+  private get fittedSurface(): THREE.BufferGeometry | undefined {
+    const patch = this.inside?.children.find(c => c.name === 'torn-surface') as THREE.SkinnedMesh | undefined;
+    return patch?.geometry;
+  }
+
+  get organInjuries(): CharacterInstance['organInjuries'] { return this.fittedSurface?.userData.injuries; }
 
   get woundCells() { return this.book.cells; }
 
@@ -2394,6 +2401,12 @@ export class Character implements CharacterInstance {
     const table = interiorSliceTable(srcGeo);
     if (!table || table.index.length === 0) return null;
 
+    // Keep the cheap model on far cuts. On a near cut an injured organ
+    // replaces its shared copy only if the regular culling rules accept it.
+    const patch = opts?.far ? undefined : this.fittedSurface;
+    const lined = patch?.userData.linedOrgans ?? 0;
+    let replace = 0;
+
     // Pass 1: mark live vertices & remap only surviving triangles into compact [0..liveCount) arrays.
     const tVerts = table.verts;
     const tIdx = table.index;
@@ -2429,11 +2442,17 @@ export class Character implements CharacterInstance {
         }
       }
       if (collapsed >= 0.5 || culledW >= 0.5 || extCulledW > 0.25) continue;
+      if (lined && part === Part.organ && (lined & (1 << sub))) {
+        replace |= 1 << sub;
+        continue;
+      }
       live[k] = 1;
     }
 
+    const sections = replace ? (patch!.userData.organSpans as OrganSpan[]).filter(s => replace & (1 << s.id)) : undefined;
     const idxLen = tIdx.length;
-    if (intKeep.length < idxLen) intKeep = new Uint32Array(idxLen);
+    const capacity = idxLen + (sections?.reduce((n,s) => n + s.length, 0) ?? 0);
+    if (intKeep.length < capacity) intKeep = new Uint32Array(capacity);
     const keep = intKeep;
     let write = 0;
     let liveCount = 0;
@@ -2450,7 +2469,9 @@ export class Character implements CharacterInstance {
       keep[write++] = sb;
       keep[write++] = sc;
     }
-    if (write === 0 || liveCount === 0) return null;
+    const baseCount = liveCount;
+    if (sections) for (const s of sections) liveCount += s.count;
+    if (liveCount === 0) return null;
 
     // Pass 2: transform only the compact surviving vertices.
     const pos = new Float32Array(liveCount * 3);
@@ -2564,6 +2585,7 @@ export class Character implements CharacterInstance {
       col[d3 + 2] = b > 1 ? 1 : b;
     }
 
+    if (sections) write = writeSliceOrgans(patch!, sections, bm, baseCount, write, keep, pos, nor, col, parts, outSi, outSw);
     if (planeList.length > 0) {
       let filtered = 0;
       for (let i = 0; i < write; i += 3) {
@@ -2941,7 +2963,7 @@ export class SeveredPart implements SeveredLimb {
    * A recycled layer must stop being sampled even on a frozen skeleton. */
   setBloodMapLayer(layer: number): void {
     const i = this.extras + EXTRA_BLOOD_MAP * 4;
-    this.data.fill(0, i, i + 4);
+    this.data.fill(0, i, i + 3);
     this.data[i] = this.a.interior ? layer : 0;
     this.skeletonDirty = true;
   }

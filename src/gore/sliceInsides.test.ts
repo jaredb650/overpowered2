@@ -522,6 +522,54 @@ describe('katana slice internals (Step 1)', () => {
     c.root.removeFromParent();
   });
 
+  it('bakes a retained injury through a close cut and excludes its lining exactly once when it spills', () => {
+    const c = spawnTrooper(1, 2);
+    c.setLod(0, true);
+    const ray = new THREE.Raycaster(new THREE.Vector3(-0.048, 1.39, 0.5), new THREE.Vector3(0,0,-1));
+    const hit = ray.intersectObject(new THREE.Mesh(c.mesh.geometry, c.mesh.material))[0]!;
+    const point = hit.point, normal = hit.face!.normal;
+
+    const options = { keepSkinning: true };
+    const base = c.bakeInteriorPose(options)!;
+    const far = c.bakeInteriorPose({ far: true })!;
+    for (let i = 0; i < 5; i++) c.wound({
+      kind: 0, family: 2, bone: B.chest, point: point.clone().add(c.root.position),
+      dir: normal.clone().negate(), surface: { point, normal, mask: 1, part: -1 },
+      depth: 0.054, radius: 0.024, ragged: 0.57,
+    });
+    const injuries = c.organInjuries!;
+    expect(injuries.some(i => i.id === Organ.lungR)).toBe(true);
+    const bits = injuries.reduce((mask, injury) => mask | (1 << injury.id), 0);
+    const retained = c.bakeInteriorPose(options)!;
+    const hidden = c.bakeInteriorPose({ ...options, skipOrgans: bits })!;
+    const farAfter = c.bakeInteriorPose({ far: true })!;
+    const geo = (c.root.getObjectByName('torn-surface') as THREE.SkinnedMesh).geometry;
+    const spans = geo.userData.organSpans as import('../characters/anatomy/sliceOrgans').OrganSpan[];
+    expect(farAfter.index!.count).toBe(far.index!.count);
+    expect(retained.index!.count).not.toBe(base.index!.count);
+    expect(retained.index!.count - hidden.index!.count).toBe(spans.reduce((n,s) => n+s.length,0));
+    expect(retained.attributes.position.count - hidden.attributes.position.count).toBe(spans.reduce((n,s) => n+s.count,0));
+    const offset = hidden.attributes.position.count;
+    const { position, normal: normals, color, skinWeight, skinIndex } = retained.attributes;
+    for (let i = offset; i < position.count; i++) {
+      expect(position.getZ(i)).toBeGreaterThan(1.6);
+      expect(new THREE.Vector3().fromBufferAttribute(normals,i).length()).toBeCloseTo(1,4);
+      expect(color.getZ(i)).toBeLessThan(0.5);
+      expect(skinIndex.getX(i)).toBe(B.chest);
+      expect(skinWeight.getX(i)).toBe(1);
+    }
+    for (const id of retained.index!.array) if (id >= position.count) throw Error('Bad fitted index');
+    const clipped = c.bakeInteriorPose({ ...options, planePoint: new THREE.Vector3(1,1.39,2), planeNormal: normal })!;
+    expect(clipped.index!.count).toBeLessThanOrEqual(retained.index!.count);
+    c.takeOrgan('lung', false);
+    const taken = c.bakeInteriorPose(options)!;
+    expect(retained.index!.count - taken.index!.count).toBe(spans.find(s => s.id === Organ.lungR)!.length);
+    for (const g of [base,far,retained,hidden,farAfter,clipped,taken]) g.dispose();
+    c.reset();
+    expect(c.organInjuries?.length ?? 0).toBe(0);
+    c.root.removeFromParent();
+  });
+
   it('strips already-taken organs and spilled organs/brain from bakeInteriorPose so nothing duplicates', () => {
     const c = spawnHusk();
     const base = c.bakeInteriorPose()!;

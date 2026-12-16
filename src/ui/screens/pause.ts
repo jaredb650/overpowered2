@@ -2,6 +2,7 @@
  * Pause. Esc resumes. After the player's own Esc the browser hands the mouse back only on a click or a key (Esc is not one), so
  * then the menu goes and a one-line prompt waits for the next click or key (Hud.ts `awaitTouch`); Esc there opens this again.
  */
+import type { TrainingPanel } from '../../campaign/meridian/panel';
 import { MISSION_ID } from '../../campaign/select';
 import { Label, Shown, div, span } from '../dom';
 import type { Hud } from '../Hud';
@@ -27,17 +28,23 @@ export class PauseScreen implements Screen {
   private armedAt = -Infinity;
   private checkpoint: ReturnType<typeof menuButton> | null = null;
 
+  private readonly skip = menuButton('Skip this drill', () => this.training?.()?.skip());
   private quit = menuButton('Quit to menu', () => this.leave());
 
-  constructor(private readonly hud: Hud, private readonly isCoop: () => boolean = () => false, private readonly isCoopHost: () => boolean = () => false) {
+  constructor(private readonly hud: Hud, private readonly isCoop: () => boolean = () => false, private readonly isCoopHost: () => boolean = () => false, private readonly training?: () => TrainingPanel | undefined) {
     this.restart = menuButton(MISSION_ID ? 'Restart mission' : 'Restart run', () => this.hud.startRun());
     this.items = [
       menuButton('Resume', () => this.hud.resume(true)),
+      ...(MISSION_ID === 'retraining' ? [
+        menuButton('Course index', () => training?.()?.open(this.el, this.nav, () => this.open(this.nav))),
+        menuButton('Field manual & trials', () => training?.()?.open(this.el, this.nav, () => this.open(this.nav), true)),
+        this.skip,
+      ] : []),
       menuButton('Guide', () => this.hud.screens.show('guide')),
       menuButton('Settings', () => this.hud.screens.show('settings')),
       menuButton('Mech loadout', () => this.hud.screens.show('frame')),
       ...(MISSION_ID ? [this.checkpoint = menuButton('Restart from checkpoint', () => this.hud.restartCheckpoint())] : []),
-      this.restart,
+      ...(MISSION_ID === 'retraining' ? [] : [this.restart]),
       this.quit,
     ];
     const hint = span('pz-hint');
@@ -56,7 +63,11 @@ export class PauseScreen implements Screen {
     this.hintShown.set(false);
   }
 
+  private nav!: Nav;
+
   open(nav: Nav): void {
+    this.nav = nav;
+    this.skip.el.querySelector('.mi-t')!.textContent = this.training?.()?.trial ? 'Return to course' : 'Skip this drill';
     const coop = this.isCoop();
     this.title.textContent = coop ? 'Co-op menu · world live' : 'Paused';
     this.restart.el.style.display = coop ? 'none' : '';
@@ -64,7 +75,7 @@ export class PauseScreen implements Screen {
     const guest = coop && !this.isCoopHost();
     if (this.checkpoint) {
       this.checkpoint.el.style.display = guest ? 'none' : '';
-      this.checkpoint.el.querySelector('.mi-t')!.textContent = coop ? 'Checkpoint (whole team)' : 'Restart from checkpoint';
+      this.checkpoint.el.querySelector('.mi-t')!.textContent = coop ? 'Checkpoint (whole team)' : this.training?.() ? 'Retry this drill' : 'Restart from checkpoint';
     }
     this.armedAt = -Infinity;
     this.label();

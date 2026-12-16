@@ -545,7 +545,7 @@ class Progression implements ProgressionSystem {
     for (const id of fitted) this.wasFitted.add(id);
     wearOnViewmodel(this.ctx, this.loadout.ofClass('gun'));
     this.syncDeps();
-    if (save) saveWorn(fitted);
+    if (save && !ACTIVE.def.training) saveWorn(fitted);
   }
 
   /** Hardware and Maker Set bonuses read the fitted implants AND the fitted brain chips: both are re-read here. */

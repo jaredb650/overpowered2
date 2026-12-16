@@ -9,7 +9,7 @@ import type { ModId, WeaponId, WeaponSystem } from '../../core/gameplay';
 import { paysFor } from '../defense/data';
 import { ACTIVE } from '../select';
 import { ELITE_KILL_BONUS, isEliteId } from '../../enemies/outpost/elite/plan';
-import { BOSS_PAY, killPayIn, priceOf, SHOP_ANYTIME, SHOP_FREE, SHOP_ON, SUPPLY_ARMOR, SUPPLY_BREAK, wavePayIn, type SupplyId } from './data';
+import { BOSS_PAY, killPayIn, MOD_WARES, priceOf, SHOP_ANYTIME, SHOP_FREE, SHOP_ON, SUPPLY_ARMOR, SUPPLY_BREAK, wavePayIn, type SupplyId } from './data';
 import { MOVE } from '../../player/tuning';
 import type { Loadout } from '../../progression/implants';
 import { ChipRack } from '../chips';
@@ -205,6 +205,8 @@ export class CrucibleShop {
       w.fitMod(act.id, true);
     }
     this.credits -= priceOf(offer.ware, this.free);
+    // Training pauses the world inside Procurement. Keep the required purchase affordable even before the menu closes.
+    if (ACTIVE.def.training && !w.mods.has('smgAp') && this.credits < MOD_WARES.smgAp.price) this.earn(1000);
     return null;
   }
 

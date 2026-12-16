@@ -33,6 +33,9 @@ export interface DamageCell {
   /** Broken radial links, or longitudinal stations for a line cut.
    * Surface in the low byte, deeper layer in the high byte. */
   breaks: number;
+  /** Missing inner and outer solid sectors in the original skin fit. */
+  chips?: number;
+  undercut?: number;
 }
 
 // Work needed to remove each successive layer. An ordinary contact spends
@@ -176,8 +179,10 @@ export class DamageMemory {
     for (const c of this.cells) {
       out[i++] = c.cx; out[i++] = c.cy; out[i++] = c.cz;
       out[i++] = c.nx; out[i++] = c.ny; out[i++] = c.nz;
-      out[i++] = c.regions; out[i++] = c.bone; out[i++] = +c.surface;
-      out[i++] = c.kind; out[i++] = c.radius; out[i++] = c.depth;
+      // These two fields used one and three bits. A further twenty each
+      // keep the same stride and remain exact in a Float32 snapshot.
+      out[i++] = c.regions; out[i++] = c.bone; out[i++] = +c.surface | ((c.chips ?? 0) << 1);
+      out[i++] = c.kind | ((c.undercut ?? 0) << 3); out[i++] = c.radius; out[i++] = c.depth;
       // The old 0..3 tear stage occupies the low two bits. All 18 bits
       // together remain exact in a float. Old snapshots start fully linked.
       out[i++] = c.hits; out[i++] = c.loss; out[i++] = c.slot; out[i++] = c.tear | (c.breaks << 2);
@@ -195,12 +200,14 @@ export class DamageMemory {
         const c: DamageCell = {
           cx: source[i]!, cy: source[i + 1]!, cz: source[i + 2]!,
           nx: source[i + 3]!, ny: source[i + 4]!, nz: source[i + 5]!,
-          regions: source[i + 6]!, bone: source[i + 7]!, surface: !!source[i + 8],
-          kind: source[i + 9]! as WoundKindId, radius: source[i + 10]!, depth: source[i + 11]!,
+          regions: source[i + 6]!, bone: source[i + 7]!, surface: !!(source[i + 8]! & 1),
+          kind: (source[i + 9]! & 7) as WoundKindId, radius: source[i + 10]!, depth: source[i + 11]!,
           hits: source[i + 12]!, loss: source[i + 13]!, slot: source[i + 14]!,
           visible: source[i + 14]! >= 0, tear: source[i + 15]! & 3, breaks: source[i + 15]! >>> 2,
           cloth: 1, skin: 1, muscle: 1, boneIntegrity: 1, fracture: 0,
         };
+        if (source[i + 8]! >= 2) c.chips = source[i + 8]! >>> 1;
+        if (source[i + 9]! >= 8) c.undercut = source[i + 9]! >>> 3;
         erode(c, c.loss);
         this.cells.push(c);
       }

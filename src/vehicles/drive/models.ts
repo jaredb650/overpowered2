@@ -16,6 +16,7 @@ import { warthogModel } from '../../progression/callins/warthog';
 import type { CapturedAirframe } from '../../progression/callins/airframe';
 import type { VehicleKind } from '../../campaign/types';
 import { CHIN_GUN, GUNSHIP_AIRFRAME, gunshipTailGroup, groundHull, readGroundHull, PINTLE, PINTLE_GUN, TURRET_RING, TRUNNION, CANNON_MUZZLE } from '../../enemies/vehicles/models';
+import { AEGIS_CUPOLA } from './guns';
 import { M134, type GunSpec } from '../guns';
 import { UTILITY_AIRFRAME } from '../utilityModel';
 import { jetSkin, swingWing } from '../jetSkins';
@@ -32,6 +33,7 @@ export interface VehicleModelRig {
   readonly barrel: THREE.Group | null;
   readonly barrelBaseZ: number;
   readonly subTurret: THREE.Group | null;
+  readonly cupola?: THREE.Group | null;
   readonly tracks?: readonly (readonly [THREE.Object3D, THREE.Object3D])[];
   readonly wheelsFront: THREE.Object3D[];
   readonly wheelsRear: THREE.Object3D[];
@@ -557,10 +559,10 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
   turret.add(subTurret);
   const sb = new VehicleBuilder();
   sb.cyl(0.48, 0.54, 0.32, 16, OLIVE_DARK, { at: [0, 0.16, 0] }, 'armor');
-  sb.box(0.32, 0.26, 0.56, GUNMETAL, { at: [0, 0.44, 0.1] }, 'metal');
-  sb.cyl(0.045, 0.055, 1.45, 10, STEEL, { at: [0, 0.46, 0.92], rot: ALONG_Z }, 'metal');
-  sb.cyl(0.11, 0.11, 1.05, 12, OLIVE, { at: [0.34, 0.52, 0.25], rot: ALONG_Z }, 'armor'); // TOW launcher
   subTurret.add(sb.build(materials));
+  const cupola = exteriorMount(materials, AEGIS_CUPOLA);
+  cupola.position.y = 0.46;
+  subTurret.add(cupola);
 
   // 120mm Smoothbore Main Cannon (elevates & recoils inside turret!)
   const barrel = new THREE.Group();
@@ -581,7 +583,7 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
 
   const mMain = makeMarker(barrel, 0, 0, 5.25);
   const mCoax = makeMarker(barrel, 0.46, 0.04, 1.5);
-  const mRoof = makeMarker(subTurret, 0, 0.46, 1.7);
+  const mRoof = makeMarker(cupola, ...AEGIS_CUPOLA.muzzle);
   return {
     root,
     body,
@@ -589,6 +591,7 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
     barrel,
     barrelBaseZ: 1.65,
     subTurret,
+    cupola,
     wheelsFront: [],
     wheelsRear: [],
     rotorMain: null,
@@ -1509,7 +1512,7 @@ function exteriorMount(materials: ModelMaterials, spec: GunSpec): THREE.Group {
     spec.build(b);
     spec.moving(b);
     tpl = materials.group(b);
-    if (spec === M134) upgradeModelToPbrArmor(tpl, materials, 'metal');
+    if (spec === M134 || spec === AEGIS_CUPOLA) upgradeModelToPbrArmor(tpl, materials, 'metal');
     tpl.rotation.y = Math.PI;
     tpl.scale.setScalar(spec.scale ?? 1);
     cache.set(spec, tpl);
@@ -2275,6 +2278,7 @@ function cloneVehicleRig(tpl: VehicleModelRig): VehicleModelRig {
     barrel: getOpt(tpl.barrel),
     barrelBaseZ: tpl.barrelBaseZ,
     subTurret: getOpt(tpl.subTurret),
+    cupola: getOpt(tpl.cupola),
     tracks: tpl.tracks?.map(([a, b]) => [get(a), get(b)] as const),
     wheelsFront: tpl.wheelsFront.map(get),
     wheelsRear: tpl.wheelsRear.map(get),

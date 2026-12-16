@@ -424,13 +424,15 @@ export function revealCut(deps: RevealDeps, char: CharacterInstance, pieces: Rev
     _w.copy(low).addScaledVector(up, 0.06 * scale).addScaledVector(out, sign * 0.05 * scale);
     _v.copy(out).multiplyScalar(sign * rand(0.6, 1.2)).addScaledVector(up, rand(0.6, 1.2));
     _rot.setFromAxisAngle(_l.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), Math.random() * 6.28);
-    chunks.spawn(kind, _w.x, _w.y, _w.z, _v.x, _v.y, _v.z, ORGAN_SIZE[kind] * scale * rand(0.7, 0.85), _rot, 6);
+    const piece = chunks.spawn(kind, _w.x, _w.y, _w.z, _v.x, _v.y, _v.z, ORGAN_SIZE[kind] * scale * rand(0.7, 0.85), _rot, 6);
+    piece?.inertia?.inherit(char.organInjuries);
   }
   // And a lung out of the opened chest, between the two tops.
   along(0.75, _w);
   _v.copy(out).multiplyScalar(rand(-0.4, 0.4)).addScaledVector(up, rand(0.3, 0.8));
   _v.addScaledVector(damage.dir, 0.6);
-  chunks.spawn('lung', _w.x, _w.y, _w.z, _v.x, _v.y, _v.z, ORGAN_SIZE.lung * scale * 0.7, undefined, 5);
+  const lung = chunks.spawn('lung', _w.x, _w.y, _w.z, _v.x, _v.y, _v.z, ORGAN_SIZE.lung * scale * 0.7, undefined, 5);
+  lung?.inertia?.inherit(char.organInjuries);
   // Meat torn out along the edges.
   for (let i = 0; i < 5; i++) {
     along(0.15 + i * 0.18, _w);

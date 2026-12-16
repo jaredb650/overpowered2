@@ -564,7 +564,7 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
         pitchMax: 1.05,
         turretSlew: Infinity,
         primary: {
-          name: '20MM AA ROTARY',
+          name: '20MM QUAD AA',
           kind: 'hmg',
           damage: 58,
           interval: 0.07,
@@ -576,7 +576,7 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
           blastRadius: 1.8,
           blastDamage: 42,
           explosionKind: 'shell',
-          muzzleFlash: 'rotary',
+          muzzleFlash: 'autocannon',
           audio: 'hmg_shot',
           audioPitch: 1.24,
           recoilKick: 0.007,

@@ -212,6 +212,20 @@ describe('buying', () => {
     expect(r.weapons.owned.has('deuce')).toBe(false);
   });
 
+  it('keeps the Meridian AP lesson affordable after an unrelated purchase without leaving the pod', () => {
+    const previous = { ...ACTIVE };
+    try {
+      Object.assign(ACTIVE, pickContract('retraining', 'annex'));
+      breakAfter(2, MOD_WARES.suppressor.price);
+      expect(shop.buy({ kind: 'mod', id: 'suppressor' })).toBeNull();
+      expect(shop.credits).toBeGreaterThanOrEqual(MOD_WARES.smgAp.price);
+      expect(shop.buy({ kind: 'mod', id: 'smgAp' })).toBeNull();
+      expect(r.weapons.fitted.has('smgAp')).toBe(true);
+    } finally {
+      Object.assign(ACTIVE, previous);
+    }
+  });
+
   it('buys a mod fitted, then fits and takes it off free, and never mid-wave', () => {
     breakAfter(1, 2000);
     expect(shop.buy({ kind: 'mod', id: 'suppressor' })).toBeNull();

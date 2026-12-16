@@ -86,7 +86,7 @@ export class Screens {
     this.nav = new Nav(ctx);
     this.gunStage = new GunStage(ctx);
     this.loadingScreen = adoptLoading();
-    this.pauseScreen = new PauseScreen(hud, () => !!ctx.coop, () => !!ctx.coop?.hosting);
+    this.pauseScreen = new PauseScreen(hud, () => !!ctx.coop, () => !!ctx.coop?.hosting, () => ctx.campaign?.training);
     this.shopScreen = new ShopScreen(ctx, hud);
     this.screens = {
       loading: this.loadingScreen,

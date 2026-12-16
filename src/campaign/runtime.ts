@@ -26,6 +26,7 @@ interface GameHandle {
 }
 
 interface MissionDirector {
+  readonly training?: CampaignSystem['training'];
   update(dt: number): void;
   ensureBuilt?(): void;
   clear?(): void;
@@ -204,6 +205,8 @@ export class Campaign implements CampaignSystem {
     this.host.enlist(body, tag);
   }
 
+  get training() { return this.director?.training; }
+
   get returning(): boolean {
     return this.opening === 'redeploy';
   }
@@ -293,7 +296,7 @@ export class Campaign implements CampaignSystem {
     } else {
       this.vehicles = 0;
       this.result = null;
-      this.runner.start(START_BEAT);
+      this.runner.start(this.training ? this.training.start(START_BEAT) : START_BEAT);
     }
   }
 

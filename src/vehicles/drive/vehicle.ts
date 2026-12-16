@@ -29,7 +29,7 @@ import { GunnerSeat, type SeatPlan, type SeatRig } from '../seat';
 import { VehicleVision } from '../vision';
 import { VehicleAudioController, type VehicleAudioTelemetry } from './audio';
 import { driveDefinition } from './data';
-import { AEGIS_MAIN, AEGIS_CUPOLA, HYBRID_HMG_AGL, ROOF_HMG, VULCAN_AA } from './guns';
+import { AEGIS_MAIN, AEGIS_CUPOLA, CUPOLA_BARRELS, HYBRID_HMG_AGL, ROOF_HMG, VULCAN_AA } from './guns';
 import { buildVehicleModel, syncTracks, type VehicleModelRig } from './models';
 import { mountOfVehicle, type OrdnanceEventKind } from '../../enemies/aiWorld';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
@@ -414,6 +414,11 @@ export class DriveableVehicle {
   get isCountermeasureActive(): boolean {
     if (this.flareRemaining > 0) return true;
     return this.specialActive && (this.def.special.id === 'flares' || this.def.special.id === 'smoke');
+  }
+
+  /** Has the current seat actually discharged its primary? */
+  get primaryCooling(): boolean {
+    return this.occupied && this.primaryState[this._seatIndex]!.cooldown > 0;
   }
 
   get seatIndex(): number {
@@ -1388,8 +1393,8 @@ export class DriveableVehicle {
       const camYaw = wrapAngle(this.aimYaw - Math.PI);
       _right.set(Math.cos(camYaw), 0, -Math.sin(camYaw));
       _camUp.crossVectors(_right, _aim).normalize();
-      _eye.copy(this.activeMountGun.root.position).addScaledVector(_camUp, main ? 0.66 : commander ? 0.397 : 0.29)
-        .addScaledVector(_aim, main ? -1.04 : commander ? -0.82 : -0.78);
+      _eye.copy(this.activeMountGun.root.position).addScaledVector(_camUp, main ? 0.66 : commander ? 0.475 : 0.29)
+        .addScaledVector(_aim, main ? -1.04 : commander ? -1.02 : -0.78);
       if (main) _eye.addScaledVector(_right, 0.34);
     } else {
       // Clean 1P cockpit / killstreak cam / thermal / MBT / mortar / fighter sight (zero clipping!).
@@ -2179,7 +2184,13 @@ export class DriveableVehicle {
     this.heat = Math.min(1, this.heat + heatPer * heatScale);
     if (this.heat >= 1) this.overheated = true;
 
-    this.resolveMuzzlePosition(spec, isSecondary);
+    if (!isSecondary && this.activeSeatSpec.mountGun === 'cupola' && this.model.cupola) {
+      // Only the flash and tracer advance. The four barrels stay in their sockets.
+      const tip = CUPOLA_BARRELS[(m.magSize - rt.ammo - 1) % CUPOLA_BARRELS.length]!;
+      (this.activeMountGun?.root ?? this.model.cupola).localToWorld(_muzzle.fromArray(tip));
+    } else {
+      this.resolveMuzzlePosition(spec, isSecondary);
+    }
 
     // Fixed boresight weapons (Harrier GAU-12, Warthog GAU-8, Gravity Bombs) fire straight along aircraft nose!
     if (spec.boresight && this.def.category === 'jet') {
@@ -2198,10 +2209,7 @@ export class DriveableVehicle {
       if (this.activeSeatSpec.mountGun === 'mainGun') {
         if (!isSecondary) this.activeMountGun.recoil(0.38);
       } else if (this.activeSeatSpec.mountGun === 'cupola') {
-        if (!isSecondary) {
-          this.activeMountGun.turn(0.69);
-          this.activeMountGun.recoil(0.043);
-        }
+        if (!isSecondary) this.activeMountGun.recoil(0.065);
       } else this.activeMountGun.recoil(clamp(spec.recoilKick * 2.4, 0.015, 0.09));
       if (this.activeSeatSpec.mountGun === 'm134' || this.activeSeatSpec.mountGun === 'vulcan') {
         this.activeMountGun.turn(0.75);
@@ -2964,6 +2972,12 @@ export class DriveableVehicle {
       }
     }
 
+    if (this.model.cupola) {
+      const pitch = this.activeSeatSpec.mountGun === 'cupola' ? this.turretPitch
+        : remoteGunnerSpec?.mountGun === 'cupola' ? this.remoteGunnerPitch : 0;
+      this.model.cupola.rotation.set(pitch, Math.PI, 0, 'YXZ');
+    }
+
     for (const wf of wheelsFront) {
       wf.rotation.order = wf.rotation.z === 0 ? 'YXZ' : 'YZX';
       wf.rotation.y = this.phys.steerAngle;
@@ -3202,7 +3216,7 @@ export class DriveableVehicle {
       return parts.join(' // ');
     }
     if (spec.mountGun === 'hmg') return 'LMB FIRE // RMB ZOOM // R RELOAD // F SEAT // C VIEW // E EXIT';
-    if (spec.mountGun === 'cupola') return 'LMB ROTARY // RMB TOW // R RELOAD // F SEAT // E EXIT';
+    if (spec.mountGun === 'cupola') return 'LMB QUAD AA // RMB TOW // R RELOAD // F SEAT // E EXIT';
     if (spec.holdRToggleSecondary && spec.secondary) {
       const parts: string[] = ['LMB FIRE'];
       if (spec.aimZooms) parts.push('RMB ZOOM');

@@ -758,16 +758,16 @@ export const CONTRACTS: readonly ContractDef[] = [
     training: true,
     briefing: {
       ref: 'Form 7742-R',
-      subject: 'The contractor, selected for retraining',
+      subject: 'Meridian • Contractor qualification',
       body: [
-        'You have been selected for retraining. The reasons are on file. The file is not available to you.',
-        'Attendance is voluntary. You are free to leave at any time, through the door behind you. You are highly encouraged not to.',
-        'Live subjects are provided. They have been processed for your convenience.',
+        'Your new body is ready. The Bureau requests a demonstration before it signs for delivery.',
+        'Follow the blue line from the print hall to the upper decks. Your place is saved at each drill.',
+        'Pause for the course index. Replacements are available for all equipment, personnel and contractors.',
       ],
       terms: [
-        ['Site', 'The Retraining Annex'],
-        ['Subjects', 'Held, and some not'],
-        ['Duration', 'Brief, if you are'],
+        ['Site', 'Meridian Annex'],
+        ['Divisions', 'Mobility · Combat · Fleet'],
+        ['Format', '14 chapters · self-paced'],
         ['Attendance', 'Voluntary'],
       ],
     },

@@ -650,6 +650,8 @@ export interface CharacterInstance {
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
   /** Bitmask of organs already thrown out of this body (`1 << Organ.<name>`). */
   readonly organsGone?: number;
+  /** Last fitted interior. A delayed spill keeps the values from the cut. */
+  readonly organInjuries?: readonly import('../characters/anatomy/organId').OrganInjury[];
   readonly faceFit?: FaceFit;
   /** Read-only bind-space damage used to fit the remaining material in a facial opening. */
   readonly woundCells?: readonly Readonly<import('../characters/anatomy/damageMemory').DamageCell>[];

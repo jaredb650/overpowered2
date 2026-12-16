@@ -1,10 +1,11 @@
 /** Retraining's skeleton: clean names, the stations in order, and a bot that ends every beat, from the top and from any station. */
 import { describe, expect, it } from 'vitest';
-import type { GameEvents } from '../../core/contracts';
+import { ACTIONS } from '../../input/bindings';
+import { DRIVE_VEHICLE_ORDER } from '../../vehicles/drive/data';
+import { CHAPTERS, COURSE } from '../meridian/course';
 import { isFirstLaunch, markPlayed, markRetrainingSeen, SEEN_KEY } from '../../contracts/firstLaunch';
 import { MissionRunner } from '../runner';
 import { FakeHost } from '../testkit';
-import type { Trigger } from '../types';
 import { validateMission } from '../validate';
 import { SHACKS, TOWN, TOWN_HOUSES, TOWN_SUBJECTS } from '../../world/map/annex/plan';
 import { RETRAINING } from './retraining';
@@ -12,27 +13,7 @@ import { RETRAINING_LINES } from './retraining.lines';
 
 const FRAME = 1 / 30;
 
-const ORDER = [
-  'intake', 'crouch', 'slide', 'dash', 'wallrun', 'chimney', 'slam', 'rocket',
-  'jet', 'lane', 'armour', 'shop', 'ap', 'grenade', 'stim', 'blade', 'energy', 'sonar', 'kata',
-  'surrender', 'question', 'release', 'capture', 'balcony', 'nuke', 'after',
-];
-
-/** Does what the trigger waits for: stands in its zone, raises its signal or event, takes the men off a tag. */
-function satisfy(t: Trigger, host: FakeHost, run: MissionRunner): void {
-  if ('zone' in t) {
-    const z = run.zone(t.zone);
-    host.feet = { x: (z.min[0] + z.max[0]) / 2, y: (z.min[1] + z.max[1]) / 2, z: (z.min[2] + z.max[2]) / 2 };
-  } else if ('signal' in t) {
-    if (t.signal !== 'never') run.signal(t.signal);
-  } else if ('event' in t) {
-    host.bus.emit(t.event as keyof GameEvents, { ...(t.where ?? {}) } as never);
-  } else if ('cleared' in t || 'left' in t) {
-    const tags = 'left' in t ? [t.tag] : typeof t.cleared === 'string' ? [t.cleared] : t.cleared;
-    for (const tag of tags) for (let i = run.left(tag); i > 0; i--) run.unitGone(tag, true, 'smg');
-  } else if ('all' in t) for (const part of t.all) satisfy(part, host, run);
-  else if ('any' in t) satisfy(t.any[0]!, host, run);
-}
+const ORDER = COURSE.map(d => d.id);
 
 function playThrough(from?: string): string[] {
   const host = new FakeHost();
@@ -43,8 +24,7 @@ function playThrough(from?: string): string[] {
     const beat = run.beat!;
     if (beats[beats.length - 1] !== beat.id) beats.push(beat.id);
     if (beat.id === 'after') break;
-    host.doorDone?.();
-    if (beat.until) satisfy(beat.until, host, run);
+    run.signal('qualified');
     run.update(FRAME);
   }
   return beats;
@@ -54,7 +34,9 @@ describe('Retraining', () => {
   it('has no dangling names, and every line it says exists', () => {
     expect(validateMission(RETRAINING)).toEqual([]);
     const ids = new Set(RETRAINING_LINES.map(l => l.id));
-    const said = JSON.stringify(RETRAINING.beats).match(/mission\.council\.tut\.[\w.]+/g) ?? [];
+    const said = JSON.stringify(RETRAINING.beats).match(/mission\.council\.meridian\.[\w.]+/g) ?? [];
+    expect(said).toHaveLength(COURSE.length);
+    expect(said).toHaveLength(ids.size - 2); // The exit and replacement lines are event-driven.
     for (const id of said) expect(ids.has(id), id).toBe(true);
   });
 
@@ -64,8 +46,26 @@ describe('Retraining', () => {
 
   it('starts cold at every checkpointed station', () => {
     const checkpoints = RETRAINING.beats.filter(b => b.checkpoint).map(b => b.id);
-    expect(checkpoints).toEqual(['intake', 'dash', 'rocket', 'lane', 'blade', 'sonar', 'surrender', 'balcony']);
-    for (const id of checkpoints) expect(playThrough(id)[0]).toBe(id);
+    expect(checkpoints).toEqual(ORDER);
+    for (const [i, id] of checkpoints.entries()) {
+      const host = new FakeHost();
+      const run = new MissionRunner(RETRAINING, host);
+      run.start(id);
+      run.down();
+      run.redeploy();
+      expect(run.beat?.id).toBe(id);
+      expect(run.beat?.checkpoint?.loadout).toEqual(COURSE[i]!.kit);
+      expect(playThrough(id)).toEqual(ORDER.slice(i));
+    }
+  });
+
+  it('covers each chapter and driveable, with a single drill per ID and real binding names', () => {
+    expect([...new Set(COURSE.map(d => d.chapter))]).toEqual(CHAPTERS.map((_, i) => i));
+    expect(new Set(ORDER).size).toBe(ORDER.length);
+    expect(new Set(COURSE.flatMap(d => d.ride ?? []))).toEqual(new Set(DRIVE_VEHICLE_ORDER));
+    for (const d of COURSE) {
+      for (const [, action] of (d.instruction + d.tip).matchAll(/\{(\w+)\}/g)) expect(ACTIONS, d.id).toContain(action);
+    }
   });
 
   it('places all 20 shantytown subjects inside town bounds and clear of buildings', () => {

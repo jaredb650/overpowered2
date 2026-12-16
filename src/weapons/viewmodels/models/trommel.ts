@@ -1,7 +1,7 @@
 /**
  * The Trommel: a 7.62 mm rotary cannon carried at the hip, and what key 8 holds since the Buzzsaw's rework (its id is still
- * `buzzsaw`). Six barrels as thick as a wrist in a cluster twice the width of the old one, clamped by a heavy muzzle ring
- * where the saw disc was, turning in a deep slab-sided housing with a drive motor in its flank. A steel can of 7.62 mm on
+ * `buzzsaw`). Six barrels as thick as a wrist in a cluster twice the width of the old one, ending in a long steel shroud,
+ * turning in a deep slab-sided housing with a drive motor in its flank. A steel can of 7.62 mm on
  * the left feeds it through a chute of fat links. Nothing on it is toothed and nothing on it is red.
  *
  * It shakes: `clip` hammers the whole gun about while rounds are leaving, on top of the recoil spring, and the can and
@@ -30,6 +30,7 @@ const R_BORE = 0.01;
 /** Where the cluster starts, and how far the muzzles are ahead of that: a long gatling cannon (owner, 2026-11-15, was 0.46). */
 const NOSE = -0.19;
 const LENGTH = 0.74;
+const SHROUD_OVERHANG = 0.035;
 /** Half width of the housing. */
 const HALF = 0.064;
 /** Radians a second at full spin. Under a third of a barrel a frame at 60 Hz, so it reads as turning and not as a strobe. */
@@ -170,8 +171,10 @@ function barrels(m: Mesher): void {
     // Central spindle, as thick as one of the old gun's barrels.
     m.use(F.steel);
     m.lathe([[0.012, 0.0, 0], [0.012, zf + 0.044, 0]], 14);
-    // The muzzle ring: a heavy clamp the six collars sit in, where the saw disc used to be. Plain round steel.
+    // A smooth open shroud around the stock cluster, with the ring recessed behind the lip.
+    const shroudLength = 0.15;
     m.use(F.steelDark);
+    m.at([0, 0, zf - SHROUD_OVERHANG + shroudLength / 2], null, () => m.pipe(0.069, 0.064, shroudLength, 48));
     m.at([0, 0, zf + 0.03], null, () => m.front(circle(0, 0, 0.0655, 40), 0.03, { bevel: 0.0026, holes: ring(R_CLUSTER, 0.0178, 0, 16), smooth: 30 }));
     m.use(F.steel);
     m.at([0, 0, zf + 0.0152], [Math.PI, 0, 0], () => hexBolt(m, 0.0085, F.steel));
@@ -705,7 +708,7 @@ function buildTrommel(kit: Kit): Model {
     m.side(poly([[-0.0035, 0.002], [0.0035, 0.002], [0.002, -0.009, 0.002], [0.0038, -0.0205, 0.0015], [0.0005, -0.0215, 0.001], [-0.0035, -0.0095, 0.003]], 0.001), 0.0068, { bevel: 0.0007 });
   });
   const model = new Model(m, kit.mats, { glows: { status: [0xffb43a, 5] }, screens: { ammo: [176, 96] } });
-  model.socket('muzzle', [0, AXIS + R_CLUSTER, NOSE - LENGTH]);
+  model.socket('muzzle', [0, AXIS + R_CLUSTER, NOSE - LENGTH - SHROUD_OVERHANG]);
   model.socket('eject', [HALF + 0.006, 0.04, -0.1]);
   model.socket('muzzle3', [Math.cos(Math.PI / 6) * B3_C, AXIS + Math.sin(Math.PI / 6) * B3_C, NOSE - LENGTH - 0.035]);
   model.hand('gripR', [0.018, -0.058, 0.07], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);

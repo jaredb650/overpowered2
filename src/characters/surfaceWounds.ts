@@ -1,6 +1,8 @@
 import { DevFlags } from '../core/devflags';
 import { Gore5 } from '../core/gore5';
 import { Gore4 } from '../core/gore4';
+import { Gore8 } from '../core/gore8';
+import { partSolids } from './anatomy/solidDamage';
 import { Gore6 } from '../core/gore6';
 import { HumanoidBone as B } from './rig';
 import { cutsSolid, lineLoad, MaterialCuts, type SectionCuts } from './anatomy/cutField';
@@ -239,6 +241,10 @@ export class SurfaceWoundBook extends WoundBook {
     this.contact = this.struck = memory ? owner : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
+    if (Gore8.solid && cell && this.torn && partSolids(this.cells, cell, wound, sweep, travel)) {
+      if (!this.refit) this.lineRefit = true;
+      this.refit = true;
+    }
     if (line || this.incisions) this.score(cell, line || count === this.count);
     if (returning && !this.refit) this.refit = this.lineRefit = true;
     this.retainPunctures();
@@ -471,14 +477,19 @@ export class SurfaceWoundBook extends WoundBook {
       if (cell.slot < 0) continue;
       const a = this.first + cell.slot * step;
       const code = Math.floor(d[a + 11]!);
+      // Growing through the original size ceiling can coincide with a
+      // change of interior detail. Keep the measured owner on the new
+      // mesh instead of exposing an older, smaller copy of the opening.
+      const developed = Gore8.solid && cell.surface && cell.hits >= 3 && cell.tear > 0;
       cell.tear = code >> TEAR_SHIFT;
       // A lone split uses the existing surface shader. Moving the creation
       // of THREE meshes earlier changes UUID draws during a multi-hit event.
-      if (!enabled || cell.hits < 2 || !canTear(d, a, code, 0.06)) continue;
+      if (!enabled || cell.hits < 2 || !canTear(d, a, code, developed ? 0.084 : 0.06)) continue;
       const stage = Math.min(3, cell.hits - 1);
       if (stage <= cell.tear) continue;
       d[a + 11] += (stage - cell.tear) << TEAR_SHIFT;
       cell.tear = stage;
+      if (cell.radius > 0.06 && !this.refit) this.lineRefit = true;
       this.torn = this.refit = true;
     }
   }

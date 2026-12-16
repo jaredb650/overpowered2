@@ -1,3 +1,4 @@
+import type { SolidMotion } from './solidMotion';
 import { Matrix3, Quaternion, Vector3 as V, type BufferAttribute, type InterleavedBufferAttribute } from 'three';
 import { Gore5 } from '../../core/gore5';
 import type { DamageCell } from './damageMemory';
@@ -323,13 +324,14 @@ export function separateFibres(c: FibreContact): boolean {
 
 export function stepFibres(fibres: readonly FibreMotion[], contacts: readonly FibreContact[] | undefined,
     n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number, dry = 0,
-    seams?: readonly FibreSeam[]): void {
+    seams?: readonly FibreSeam[], solid?: SolidMotion): void {
   let active = false;
   for (const f of fibres) {
     f.changed = f.begin(n, inv, change, spin, down, reset, impulse, dt, dry);
     active ||= f.active;
   }
-  if (!active) return;
+  solid?.begin(n, inv, change, spin, down, reset, impulse, dt, dry);
+  if (!active && !solid?.active) return;
   const count = Math.max(1, Math.min(8, Math.ceil(dt * 120 - 1e-7)));
   const h = Math.min(1 / 120, dt / count);
   for (let i = 0; i < count; i++) {
@@ -337,5 +339,6 @@ export function stepFibres(fibres: readonly FibreMotion[], contacts: readonly Fi
     if (contacts) for (const c of contacts) separateFibres(c);
     for (const f of fibres) if (f.active) f.finish(n, h);
     if (seams) for (const seam of seams) seam.step(h, dry);
+    if (solid?.active) solid.step(h, dry);
   }
 }

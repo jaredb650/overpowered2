@@ -506,7 +506,7 @@ export class Nuke implements Strike {
     if (!this.kit.cosmetic) {
       this.kit.ctx.world?.objects?.nukeSweep?.(this.zero, 360, HOLDFAST ? HARBOUR_FRONT : undefined);
       this.kit.ctx.campaign?.signal?.('nuke:detonated');
-      (this.kit.ctx.events as unknown as { emit?: (type: string, payload: unknown) => void })?.emit?.('nuke:detonated', { position: this.zero.clone() });
+      this.kit.ctx.events?.emit?.('nuke:detonated', { position: this.zero.clone() });
     }
   }
 

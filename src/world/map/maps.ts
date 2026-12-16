@@ -217,9 +217,11 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
     const AN = ANNEX_BOUNDS;
     return {
       id: 'annex',
-      bounds: box(AN.x0, -8, AN.z0, AN.x1, 48, AN.z1),
-      // 470 m long at 2.4 m is under the volume's 200 cells.
-      lightBounds: box(AN.x0, -6, AN.z0, AN.x1, 30, AN.z1),
+      bounds: box(AN.x0, -10, AN.z0, AN.x1, 150, AN.z1),
+      atmosphere: 'harbour',
+      ambientFloor: [0.14, 0.18, 0.245],
+      fogDensity: 0.0048,
+      lightBounds: box(AN.x0, -6, AN.z0, AN.x1, 54, AN.z1),
       lightCell: 2.4,
       minimapExtent: Math.max(-AN.z0, AN.z1) / 2 + 20,
       navHub: ANNEX_HUB,
@@ -227,7 +229,7 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
       nav: { mutual: true, levels: [0] },
       stages: ANNEX_STAGES,
       author: authorAnnex,
-      readyLabel: 'Issuing the contractor',
+      readyLabel: 'Printing your contractor',
     };
   },
 
