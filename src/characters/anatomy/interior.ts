@@ -268,6 +268,7 @@ const VERT_MAIN = /* glsl */ `
 `;
 
 const FRAG_PARS = /* glsl */ `
+${Gore6.readability && DevFlags.compression ? '#define OP2_CLOSE_SPOT true' : ''}
 #define OP2_LOOSE ${Part.tear}
 #ifdef OP2_RESPONSE
 uniform float uImprintTime;

@@ -31,6 +31,7 @@ export const Gore6 = {
   organs: Gore4.viscera && on('organs6'),
   contact: Gore5.contact && on('contact6'),
   clarity: Gore5.contact && on('contact6') && on('clarity6'),
+  readability: Gore5.contact && on('contact6') && on('readability6'),
   liquid: Gore5.liquid && on('liquid6'),
   transfer: Gore4.transfer && on('transfer6'),
   sling: Gore4.transfer && Gore5.liquid && on('transfer6') && on('liquid6') && on('sling6'),

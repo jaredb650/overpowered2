@@ -204,6 +204,10 @@ uniform sampler2D tAtlasB;
 uniform highp sampler2DArray tBloodMap;
 #endif
 #ifdef OP2_SKINNED
+#ifndef OP2_FAR
+// The intact surface must respond exactly like its wounded twin. Elites already have a lamp ceiling.
+${Gore6.readability && DevFlags.compression ? '#define OP2_CLOSE_SPOT (uMost <= 0.0)' : ''}
+#endif
 uniform highp sampler2D boneTexture;
 uniform int uExtraBase;
 ${WOUND_COMMON}

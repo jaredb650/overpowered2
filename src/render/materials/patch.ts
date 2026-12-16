@@ -226,7 +226,18 @@ function lightLoopChunk(): string {
   const end = chunk.indexOf('#endif', chunk.indexOf('#pragma unroll_loop_end', start)) + '#endif'.length;
   // The weapon light is one spotlight, dark or out of its cone for most pixels: skip the BRDF there, as the point loop does.
   const call = chunk.indexOf('RE_Direct(', chunk.indexOf('#if ( NUM_SPOT_LIGHTS > 0 )'));
-  const spot = `${chunk.slice(end, call)}if ( directLight.visible ) ${chunk.slice(call)}`;
+  const spot = `${chunk.slice(end, call)}
+  #ifdef OP2_CLOSE_SPOT
+    // Tight, linear-falloff beams near the eye only. Leave the wide headlamp and the Sump lamp alone.
+    if ( directLight.visible && OP2_CLOSE_SPOT && spotLight.coneCos > 0.9 && spotLight.decay == 1.0 ) {
+      float peak = max(directLight.color.r, max(directLight.color.g, directLight.color.b));
+      float excess = max(0.0, peak - 10.0);
+      // Preserve the beam's colour and slope up to 10, then approach 13 before the surface reflects it.
+      float nearEye = 1.0 - smoothstep(2.25, 4.0, dot(spotLight.position, spotLight.position));
+      directLight.color *= 1.0 - nearEye * excess * excess / (max(peak, 10.0) * (excess + 3.0));
+    }
+  #endif
+  if ( directLight.visible ) ${chunk.slice(call)}`;
   return `${chunk.slice(0, start)}${POINT_LIGHT_LOOP}${spot}`;
 }
 
