@@ -8,4 +8,5 @@ export const Recovery = {
   reach: on('wristContact'),
   feet: on('footLoad'),
   brace: on('armLoad'),
+  rise: on('riseLoad'),
 };

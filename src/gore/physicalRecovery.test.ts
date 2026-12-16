@@ -8,6 +8,7 @@ import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem } from './index';
 import type { Rag } from './rag';
+import { MuscleState, type LimbStrength } from './muscles';
 import { TestDummy } from './testDummy';
 
 const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
@@ -17,6 +18,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   dispose = undefined;
+  MuscleState.onLift = null;
   vi.restoreAllMocks();
 });
 
@@ -43,9 +45,9 @@ async function stage(hz = 60) {
   }
   for (let i = 0; i < 30; i++) walk();
   c.root.updateMatrixWorld(true);
-  function drop(heading = 1) {
+  function drop(heading = 1, strength?: LimbStrength, hurt = 0.6) {
     physics.flushQueries();
-    expect(gore.knockdown(c, { topple: v(0, 0, 2 * heading), lie: 0.35, rise: 1.6, hurt: 0.6 })).toBe(true);
+    expect(gore.knockdown(c, { topple: v(0, 0, 2 * heading), lie: 0.35, rise: 1.6, hurt, strength })).toBe(true);
     const rag = (gore as unknown as { owned: Map<TestDummy, { rag: Rag }> }).owned.get(c)!.rag;
     return { rag, reflex: rag.muscle!.reflex! };
   }
@@ -93,5 +95,63 @@ describe('asymmetric landing', () => {
     expect(right.ledgeAt).toBeLessThan(0);
     expect(left.yieldAt).toBeGreaterThanOrEqual(left.ledgeAt);
     expect(right.yieldAt - left.yieldAt).toBeGreaterThan(0.03);
+  });
+});
+
+describe('pressing off real supports', () => {
+  it.each([30, 60, 120])('loses the floor during a push at %i Hz, lands again and gets up on the same rag', async hz => {
+    const { physics, gore, c, floor, drop, frame } = await stage(hz);
+    physics.addStaticBox(v(0, -1.65, 0), v(12, 0.5, 12), null, 'concrete');
+    const { rag, reflex } = drop(1, undefined, 0.1);
+    for (let i = 0; i < hz * 4 && !(reflex.phase === 'struggle' && reflex.progress >= 0.3 && reflex.lift.force > 50); i++) frame();
+    expect(reflex.phase).toBe('struggle');
+    expect(reflex.lift.force).toBeGreaterThan(50);
+    expect(reflex.lift.base).toBe(floor);
+    const tries = reflex.tries;
+    physics.world.removeCollider(floor, true);
+    let lifted = 0;
+    MuscleState.onLift = () => {
+      lifted++;
+    };
+    for (let i = 0; i < Math.ceil(hz * 0.19); i++) {
+      frame();
+      expect(rag.active).toBe(true);
+      expect(gore.downed(c)).toBeTruthy();
+      expect(reflex.ready).toBe(false);
+      expect(reflex.lift.force).toBe(0);
+    }
+    expect(lifted).toBe(0);
+    expect(reflex.phase).toBe('fall');
+    expect(reflex.startU).toBe(0);
+    for (let i = 0; i < hz * 7 && gore.downed(c); i++) frame();
+    expect(gore.downed(c)).toBeNull();
+    expect(reflex.tries).toBeGreaterThan(tries);
+    expect(lifted).toBeGreaterThan(0);
+    expect(c.root.position.y).toBeCloseTo(-1.15, 2);
+  });
+
+  it('keeps the free hand down longer when the other is occupied', async () => {
+    const { c, drop, frame } = await stage();
+    const use = vi.spyOn(c.anim, 'poseGetUpAt');
+    const busy = vi.spyOn(c.anim, 'rightHandBusy', 'get').mockReturnValue(true);
+    const { reflex } = drop(-1, undefined, 0.1);
+    for (let f = 0; f < 240 && !reflex.tries; f++) frame();
+    expect(busy).toHaveBeenCalled();
+    expect(reflex.tries).toBe(1);
+    expect(use.mock.calls[0]![3]).toBe(-1);
+  });
+
+  it.each([1, -1])('uses the healthy arm as the long post when the arm on side %i is weak', async side => {
+    const { gore, c, drop, frame } = await stage();
+    const use = vi.spyOn(c.anim, 'poseGetUpAt');
+    const { reflex } = drop(-1, { armL: side > 0 ? 0.1 : 1, armR: side < 0 ? 0.1 : 1, trunk: 1, neck: 1, legL: 1, legR: 1 }, 0.1);
+    let moment = 0;
+    for (let f = 0; f < 360 && gore.downed(c); f++) {
+      frame();
+      if (reflex.lift.force > 50 && reflex.lift.base) moment = Math.max(moment, -side * reflex.lift.across);
+    }
+    expect(use.mock.calls[0]![3]).toBe(side);
+    expect(moment).toBeGreaterThan(0.005);
+    expect(gore.downed(c)).toBeNull();
   });
 });

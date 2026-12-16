@@ -1415,6 +1415,8 @@ export class MuscleState {
    * between them. An explicit impulse with a cap, like the hold on the hips, and never a joint torque.
    */
   private lift(l: ReflexLift, dt: number): void {
+    // The supporting surface may be removed between the last sample and this substep.
+    if (l.base && (!l.base.isValid() || !l.base.isEnabled() || l.base.isSensor())) return;
     const hips = this.rag.parts[0]!;
     const chest = l.chest !== hips ? l.chest : null;
     const half = this.totalMass * 0.5;
@@ -1425,6 +1427,7 @@ export class MuscleState {
       chest.body.translation(chest.p);
       _d.copy(l.chestAt).applyQuaternion(chest.q).add(chest.p);
       top = liftForce(chest, _d.y, l.chestY, l, half);
+      if (l.across) _d.add(_a.set(l.across, 0, 0).applyQuaternion(chest.q));
     }
     const sum = up + top;
     if (sum <= 0) return;

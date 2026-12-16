@@ -136,6 +136,8 @@ export async function survey(hz: number) {
                 progress: number;
                 slump: number;
                 tries: number;
+                lead: number;
+                post: number;
                 startU: number;
                 stage?: { left: number; confidence: number; unloaded: number };
               }
@@ -152,6 +154,8 @@ export async function survey(hz: number) {
             progress: trace ? Math.round(100 * trace.progress) : undefined,
             key: trace?.startU,
             tries: trace?.tries,
+            lead: trace?.lead,
+            post: trace ? Math.round(100 * trace.post) : undefined,
             side: trace?.stage ? Math.round(100 * trace.stage.left) : undefined,
             settled: trace?.stage ? Math.round(100 * trace.stage.confidence) : undefined,
             unsupported: trace?.stage ? Math.round(1000 * trace.stage.unloaded) : undefined,

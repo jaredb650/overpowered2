@@ -32,6 +32,10 @@ export default async function recovery(page, { outDir }) {
     detail: !!env.DETAIL,
     shelf: env.SHELF?.split(',').map(Number),
     drop: +(env.DROP ?? -1),
+    height: +(env.HEIGHT ?? 0),
+    hurt: env.HURT === undefined ? undefined : Number(env.HURT),
+    weak: +(env.WEAK ?? 0),
+    lean: +(env.LEAN ?? 0),
     lie: env.LIE ? Number(env.LIE) : undefined,
   };
   const { images, ...result } = await page.evaluate(async o => {
@@ -79,7 +83,7 @@ export default async function recovery(page, { outDir }) {
         vertices.push([b, ...point.toArray().map(u => Math.round(u * 10000))]);
       }
     }
-    c.root.position.set(0, 0, 4);
+    c.root.position.set(0, o.height, 4);
     for (let i = 0; i < 30; i++) {
       c.anim.setLocomotion({ speed: 0, moveX: 0, moveZ: 1, aimYaw: 0, aimPitch: 0, grounded: true });
       c.anim.update(1 / 60, 0);
@@ -109,8 +113,11 @@ export default async function recovery(page, { outDir }) {
         topple: guard ? undefined : normal.clone().multiplyScalar(clutch ? 1.7 : 2),
         lie: o.lie ?? (clutch ? 1.5 : 0.35),
         rise: 1.6,
-        hurt: clutch ? 0.8 : guard ? 0.9 : 0.6,
-        strength: clutch ? { trunk: 0.6, armR: 1, armL: 1, legR: 1, legL: 1, neck: 1 } : undefined,
+        hurt: o.hurt ?? (clutch ? 0.8 : guard ? 0.9 : 0.6),
+        strength:
+          clutch || o.weak
+            ? { trunk: clutch ? 0.6 : 1, armR: o.weak < 0 ? 0.15 : 1, armL: o.weak > 0 ? 0.15 : 1, legR: 1, legL: 1, neck: 1 }
+            : undefined,
         wound: clutch ? { bone: 1, point: new V(0, 0, 0.12).applyMatrix4(c.bones[1].matrixWorld) } : undefined,
       });
       if (!ok) throw Error('no physical actor');
@@ -135,6 +142,11 @@ export default async function recovery(page, { outDir }) {
         const angular = o.take === 'fold' ? new V(0, 0, -10) : new V(13, 0, 0);
         angular.applyQuaternion(chest.rotation());
         rag.partFor(o.take === 'fold' ? 5 : 4).body.setAngvel(angular, true);
+      }
+      if (o.lean && f === Math.abs(o.lean) && rag.active) {
+        const chest = rag.partFor(2);
+        const axis = new V(0, Math.sign(o.lean), 0).applyQuaternion(chest.q);
+        for (const a of rag.parts) a.body.setAngvel(axis.clone().multiplyScalar(11), true);
       }
       if (shelf && f === o.drop) {
         physics.world.removeCollider(shelf.collider, true);
@@ -170,6 +182,13 @@ export default async function recovery(page, { outDir }) {
         effort: reflex?.effort,
         lift: reflex?.lift.force,
         tries: reflex?.tries,
+        lead: reflex?.lead,
+        progress: reflex?.progress,
+        span: reflex?.lift.across,
+        floor: reflex?.groundY,
+        extra: reflex?.rolled,
+        occupied: c.anim.rightHandBusy,
+        contacts: !!reflex?.stage?.base,
         pressure: reflex?.stage && [reflex.stage.L.arm, reflex.stage.R.arm],
         arms: reflex?.arms?.map(a => [a.side, a.yieldAt, a.ledgeAt]),
         brace: reflex?.stage?.confidence,

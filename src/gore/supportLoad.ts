@@ -12,6 +12,9 @@ import type { Rag } from './rag';
 const temp = new Vector3();
 let sensor: RAPIER.Collider | undefined;
 let world: RAPIER.World | undefined;
+let exclude: Rag | undefined;
+let base: RAPIER.Collider | undefined;
+let best = 0;
 let impulse = 0,
   x = 0,
   y = 0,
@@ -36,8 +39,15 @@ function readFace(manifold: RAPIER.TempContactManifold, flipped: boolean): void 
   }
 }
 function readPair(other: RAPIER.Collider): void {
-  if (!((other.collisionGroups() >>> 16) & CG.World) || other.isSensor()) return;
+  const group = other.collisionGroups() >>> 16;
+  if (!(group & CG.World) && !(exclude && group & CG.Ragdoll && exclude.contactBone(other) < 0)) return;
+  if (other.isSensor()) return;
+  const before = impulse;
   world!.contactPair(sensor!, other, readFace);
+  if (exclude && impulse - before > best) {
+    base = other;
+    best = impulse - before;
+  }
 }
 
 export function stepWeight(rag: Rag): number {
@@ -53,15 +63,20 @@ export class SurfaceLoad {
   y = 0;
   z = 0;
 
-  read(rag: Rag, bone: number, weight: number): number {
+  base?: RAPIER.Collider;
+
+  read(rag: Rag, bone: number, weight: number, piles = false): number {
     this.force = 0;
+    this.base = undefined;
     const shape = rag.contactShape(bone);
     if (!shape || rag.physics.stepped === false) return 0;
-    impulse = x = y = z = 0;
+    impulse = x = y = z = best = 0;
+    exclude = piles ? rag : undefined;
     world = rag.physics.world;
     sensor = shape;
     world.contactPairsWith(shape, readPair);
-    sensor = world = undefined;
+    this.base = base;
+    exclude = base = sensor = world = undefined;
     if (!(impulse > 1e-6)) return 0;
     this.x = x / impulse;
     this.y = y / impulse;
@@ -110,20 +125,51 @@ export class FootLoad {
 export class SideLoad {
   readonly palm = new SurfaceLoad();
   readonly forearm = new SurfaceLoad();
+  readonly knee = new SurfaceLoad();
+  readonly sole = new SurfaceLoad();
   arm = 0;
+  leg = 0;
+  armShare = 0;
+  legShare = 0;
 
   constructor(readonly side: 1 | -1) {}
 
-  readArm(rag: Rag, weight: number): void {
+  readArm(rag: Rag, weight: number, piles = false): void {
     this.arm =
-      this.palm.read(rag, this.side > 0 ? H.handL : H.handR, weight) +
-      this.forearm.read(rag, this.side > 0 ? H.foreArmL : H.foreArmR, weight);
+      this.palm.read(rag, this.side > 0 ? H.handL : H.handR, weight, piles) +
+      this.forearm.read(rag, this.side > 0 ? H.foreArmL : H.foreArmR, weight, piles);
+  }
+
+  sample(rag: Rag, weight: number, dt: number): void {
+    this.readArm(rag, weight, true);
+    this.leg =
+      this.knee.read(rag, this.side > 0 ? H.shinL : H.shinR, weight, true) +
+      this.sole.read(rag, this.side > 0 ? H.footL : H.footR, weight, true);
+    this.armShare = damp(this.armShare, smoothstep(0.005, 0.19, this.arm), 20, dt);
+    this.legShare = damp(this.legShare, smoothstep(0.008, 0.25, this.leg), 20, dt);
   }
 }
 
 export class GroundLoad {
   readonly L = new SideLoad(1);
   readonly R = new SideLoad(-1);
+  private readonly core = new SurfaceLoad();
+  private readonly limbs = [
+    this.L.palm,
+    this.L.forearm,
+    this.R.palm,
+    this.R.forearm,
+    this.L.knee,
+    this.L.sole,
+    this.R.knee,
+    this.R.sole,
+  ];
+  private readonly other = [H.hips, H.chest, H.spine, H.thighL, H.thighR, H.upperArmL, H.upperArmR];
+  base?: RAPIER.Collider;
+  confidence = 0;
+  unloaded = 0;
+  left = 0.5;
+  drive = 0;
 
   at(side: number): SideLoad {
     return side > 0 ? this.L : this.R;
@@ -132,5 +178,54 @@ export class GroundLoad {
   readArms(rag: Rag, weight: number): void {
     this.L.readArm(rag, weight);
     this.R.readArm(rag, weight);
+  }
+
+  /** Only while trying to rise. Other bodies can be braced against in a pile.
+   * The nearest limb of this very chain never counts as external support. */
+  sample(rag: Rag, dt: number): void {
+    if (rag.physics.stepped === false) return;
+    const weight = stepWeight(rag);
+    const { L, R } = this;
+    L.sample(rag, weight, dt);
+    R.sample(rag, weight, dt);
+    const limbs = L.arm + R.arm + L.leg + R.leg;
+    let total = limbs;
+    this.base = undefined;
+    let peak = 0;
+    for (const patch of this.limbs) {
+      if (patch.force > peak) {
+        peak = patch.force;
+        this.base = patch.base;
+      }
+    }
+    // A body on its back can sit up on its pelvis before the first palm
+    // finds purchase. Only search beyond the limbs when they carry little.
+    if (limbs < 0.08)
+      for (const bone of this.other) {
+        const f = this.core.read(rag, bone, weight, true);
+        total += f;
+        if (f > peak) {
+          peak = f;
+          this.base = this.core.base;
+        }
+        if (total >= 0.08) break;
+      }
+    this.unloaded = this.base ? 0 : this.unloaded + dt;
+    // Motors already carry much of the limb weight at full extension.
+    // Unloading a planted knee during the push is expected. Only a loss of
+    // all support should remove the entire lift.
+    this.confidence = damp(this.confidence, this.base ? 1 : 0, this.base ? 34 : 12, dt);
+    this.drive = this.base ? this.confidence * (0.88 + 0.12 * smoothstep(0, 0.002, limbs)) : 0;
+    this.left = clamp(0.5 + 0.5 * (L.armShare - R.armShare));
+  }
+
+  /** Lead with the capable leg. The opposite arm stays planted longer in
+   * both authored get-ups. A genuinely even choice keeps the seeded variation. */
+  lead(armL: number, armR: number, legL: number, legR: number, fallback: number): number {
+    const { L, R } = this;
+    const post = (armR - armL) * 1.3 + R.armShare * armR - L.armShare * armL;
+    const step = (legL - legR) * 1.5 + 0.52 * (L.legShare * legL - R.legShare * legR);
+    const bias = post + step;
+    return Math.abs(bias) < 0.14 ? fallback : Math.sign(bias);
   }
 }

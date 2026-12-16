@@ -1488,6 +1488,10 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.poseGetUpAt(kind, 0, hips);
   }
 
+  get rightHandBusy(): boolean {
+    return this.grip !== null && !this.armGoneR;
+  }
+
   poseGetUpAt(kind: GetUpKind, u: number, hips: THREE.Vector3, flip?: number): void {
     this.refreshPlan();
     this.clipFlip = flip ?? (Math.random() < 0.5 ? 1 : -1);
@@ -3418,7 +3422,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       qEuler(this.bones[H.head]!.quaternion, p.head * 0.55 + hd.x * 0.7, hd.y * 0.7, hd.z * 0.7);
     }
 
-    const armed = this.grip !== null && !this.armGoneR;
+    const armed = this.rightHandBusy;
     for (const h of this.hands) {
       if (!h.limb || this.hidden(h.side > 0 ? H.upperArmL : H.upperArmR)) continue;
       const leading = h.side === flip;

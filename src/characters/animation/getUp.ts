@@ -230,6 +230,8 @@ declare module '../../core/contracts' {
      * left out, it is mirrored at random, as `poseGetUpStart` is.
      */
     poseGetUpAt?(kind: GetUpKind, u: number, hips: THREE.Vector3, flip?: number): void;
+    /** The get-up pose keeps the right hand occupied, leaving the left arm to post. */
+    readonly rightHandBusy?: boolean;
     /** On the floor to stay. A body handed back to this animator takes up its crawl and does not get up. */
     readonly prone?: boolean;
     /** The crawl gait has settled onto the ground, including pauses between pulls. */

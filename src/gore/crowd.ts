@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import { HumanoidBone as H } from '../characters/rig';
 import type { CharacterInstance } from '../core/contracts';
 import { Gore6 } from '../core/gore6';
+import { Recovery } from '../core/recovery';
 import { clamp } from '../core/math';
 import type { KnockdownOptions } from './muscles';
 import type { Rag, RagPart } from './rag';
@@ -51,6 +52,9 @@ class Bearing {
 }
 
 const trunk = [H.chest, H.upperArmL, H.upperArmR, H.hips, H.head];
+// The abdomen belongs to the hips but has a separate collider. A body
+// landing across a push-up can load only this second shape.
+const prone = [H.chest, H.spine, H.hips, H.upperArmL, H.upperArmR, H.head];
 const normal = new Vector3(), point = new Vector3(), push = new Vector3();
 const shape = { distance: 0, point1: new Vector3(), point2: new Vector3(), normal1: new Vector3(), normal2: new Vector3() };
 const velocity = new Vector3(), other = new Vector3();
@@ -62,10 +66,18 @@ const reaction: NonNullable<KnockdownOptions['react']> = {
 // the load once and never add a second impulse to a pair it simulated.
 let load = 0;
 function measured(m: RAPIER.TempContactManifold, flipped: boolean): void {
+  contactLoad(m, flipped, false);
+}
+function measuredFall(m: RAPIER.TempContactManifold, flipped: boolean): void {
+  contactLoad(m, flipped, true);
+}
+function contactLoad(m: RAPIER.TempContactManifold, flipped: boolean, rising: boolean): void {
   if (!m.numSolverContacts()) return;
   let total = 0;
   for (let i = 0; i < m.numContacts(); i++) {
-    if (m.contactDist(i) <= 0.005) total += m.contactImpulse(i);
+    // Rapier also resolves fast contacts across the distance crossed in
+    // a substep. Only a positive solver impulse transfers that load.
+    if (rising || m.contactDist(i) <= 0.005) total += m.contactImpulse(i);
   }
   if (total <= load || !m.solverContactPoint(0, point)) return;
   m.normal(normal);
@@ -90,9 +102,16 @@ function overlap(a: RagPart, b: RagPart, reduced: number, relay: boolean): numbe
   return Math.min(2, closing) * reduced * (arm ? 0.48 : 0.68);
 }
 
-function resolved(from: Rag, a: RagPart, b: RagPart, dt: number): number {
+function patch(rag: Rag, part: RagPart, bone: number): RAPIER.Collider | undefined {
+  if (part.bone === bone) return part.body.collider(0);
+  return bone === H.spine ? rag.contactShape(bone) : undefined;
+}
+
+function resolved(from: Rag, to: Rag, a: RagPart, b: RagPart, dt: number, i: number, j: number, rising: boolean): number {
+  const ca = patch(from, a, i), cb = patch(to, b, j);
+  if (!ca || !cb) return 0;
   load = 0;
-  from.physics.world.contactPair(a.body.collider(0), b.body.collider(0), measured);
+  from.physics.world.contactPair(ca, cb, rising ? measuredFall : measured);
   if (load <= 0) return 0;
   // Reconstruct the approach before the solver arrested it. A slow body can
   // also bear down on a shoulder under a substantial share of its weight.
@@ -251,15 +270,17 @@ export class CrowdContacts {
     for (let i = 0; i < parts.length; i += 2) {
       const aBone = parts[i]!, bBone = parts[i + 1]!;
       const a = from.partFor(aBone), b = to.partFor(bBone);
-      if (a.bone !== aBone || b.bone !== bBone) continue;
+      if ((a.bone !== aBone && aBone !== H.spine) || (b.bone !== bBone && bBone !== H.spine)) continue;
       this.remaining--;
       let impulse = 0;
       if (filtered) {
         impulse = Math.min(room, reduced * dt * 5.5, 0.16 * overlap(a, b, reduced, true));
         if (normal.dot(pair.normal) < 0.5) continue;
       } else {
+        const ca = patch(from, a, aBone), cb = patch(to, b, bBone);
+        if (!ca || !cb) continue;
         load = 0;
-        from.physics.world.contactPair(a.body.collider(0), b.body.collider(0), measured);
+        from.physics.world.contactPair(ca, cb, Recovery.rise && to.muscle?.reflex ? measuredFall : measured);
         impulse = load;
       }
       if (impulse <= best) continue;
@@ -285,15 +306,16 @@ export class CrowdContacts {
     const reduced = 1 / (1 / from.mass + 1 / to.mass);
     let best = 0;
     let source = -1, receiver = -1;
-    for (const i of trunk) {
+    const candidates = Recovery.rise && support && !filtered && to.muscle?.reflex ? prone : trunk;
+    for (const i of candidates) {
       const a = from.partFor(i);
-      if (a.bone !== i) continue;
-      for (const j of trunk) {
+      if (a.bone !== i && i !== H.spine) continue;
+      for (const j of candidates) {
         const b = to.partFor(j);
-        if (b.bone !== j || a.p.distanceToSquared(b.p) > (0.78 * scale) ** 2) continue;
+        if ((b.bone !== j && j !== H.spine) || a.p.distanceToSquared(b.p) > (0.78 * scale) ** 2) continue;
         if (this.remaining <= 0) break;
         this.remaining--;
-        let impulse = filtered ? overlap(a, b, reduced, !!relay) : resolved(from, a, b, dt);
+        let impulse = filtered ? overlap(a, b, reduced, !!relay) : resolved(from, to, a, b, dt, i, j, candidates === prone);
         if (relay) impulse = Math.min(impulse, relay.carried * normal.dot(relay.dir));
         if (impulse <= best || impulse < 0.066 * reduced) continue;
         // Require the stumbling body to be travelling into the contact.
