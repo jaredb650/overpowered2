@@ -10,6 +10,7 @@ import { IslandMesh } from './islandMesh';
 import { IslandMotion } from './islandMotion';
 import { extractIsland } from './islandSurface';
 import { flashMaterial, heatAtRoots, heatMaterial, peelHeatEnabled } from './peelHeat';
+import { PeelContact } from './peelContact';
 import { PeelMesh } from './peelMesh';
 import { PeelMotion, type ContactPlane } from './peelMotion';
 import { extractSurface, type SurfaceFrame } from './peelSurface';
@@ -32,6 +33,7 @@ interface Patch extends Source {
   support: [Receiver, Receiver];
   planes: [ContactPlane | undefined, ContactPlane | undefined];
   motion: PeelMotion;
+  contact?: PeelContact;
   surface: PeelMesh;
   ink: number;
 }
@@ -249,18 +251,19 @@ export class PeelField {
   /** Move ownership of live roots before the parent hides the branch. */
   follow(who: CharacterInstance, piece: SeveredLimb, bone: number): void {
     if (!this.pending && !this.pieces.length && !this.candidate && !this.lifted.length) return;
-    const move = (s: Source | LiftSource) => {
+    const move = (s: Source | LiftSource, contact?: PeelContact) => {
       if (s.who !== who || (who.epoch ?? 0) !== s.epoch) return;
       for (let joint = who.bones[s.frame.bone]; joint; joint = joint.parent as typeof joint) {
         if (joint !== who.bones[bone]) continue;
         s.who = piece;
         s.epoch = s.who.epoch ?? 0;
+        contact?.follow(piece);
         return;
       }
     };
     if (this.pending) move(this.pending);
     if (this.candidate) move(this.candidate);
-    for (const p of this.pieces) if (p.motion.held) move(p);
+    for (const p of this.pieces) if (p.motion.held) move(p, p.contact);
     for (const p of this.lifted) if (p.motion.held) move(p);
   }
 
@@ -309,7 +312,8 @@ export class PeelField {
       this.remove(index);
     }
     this.ctx.render.scene.add(surface.mesh);
-    this.pieces.push({ ...src, motion, surface, planes: [undefined, undefined], support: [receiver(), receiver()],
+    const contact = Gore6.hem ? new PeelContact(this.ctx, who, frame.bone).fit(cut) : undefined;
+    this.pieces.push({ ...src, motion, surface, contact, planes: [undefined, undefined], support: [receiver(), receiver()],
       ink: unit((1 - src.dry) * (1 - burn) * (cut.rigid ? 0.13 : 0.22)) });
   }
 
@@ -499,7 +503,7 @@ export class PeelField {
       }
       const on = !!m.held && pose(p.who, p.frame.bone);
       if (on && thermal) heatAtRoots(m, p.who);
-      if (m.update(dt, on ? current : undefined, p.planes)) {
+      if (m.update(dt, on ? current : undefined, p.planes, Gore6.hem ? p.contact : undefined)) {
         this.stamp(p, 0);
         this.stamp(p, 1);
         p.surface.sync(m);

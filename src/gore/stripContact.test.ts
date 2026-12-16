@@ -7,7 +7,10 @@ import { WoundKind } from '../characters/anatomy/wounds';
 import type { Ctx } from '../core/contracts';
 import { Gore6 } from '../core/gore6';
 import { Family } from './damageFamily';
+import { PeelContact } from './peelContact';
 import { PeelField } from './peelField';
+import { PeelMotion } from './peelMotion';
+import { ROWS, node } from './peelSurface';
 import { Splinter } from './splinter';
 import { StripContact } from './stripContact';
 import { registerImpactPlate } from './surface';
@@ -231,5 +234,133 @@ describe('posed contacts on fracture strips', () => {
         field.clear();
       }
     } finally { Gore6.catch = prior; }
+  });
+});
+
+const identity = new Matrix4();
+function panel(hinge: V, speed?: V, rigid = false) {
+  const m = new PeelMotion({ hinge, side: new V(1, 0, 0), down: new V(0, -1, 0), normal: new V(0, 0, 1),
+    width: 0.028, length: 0.04, precise: true, bone: B.chest }, identity, 0, rigid, 1, 0);
+  if (speed) {
+    m.held = 0;
+    m.split = ROWS;
+    m.away = m.age = 0.19;
+    for (const v of m.velocity) v.copy(speed);
+  }
+  return m;
+}
+
+function fold(rate: number, pitch: number, rigid = false) {
+  const a = body(B.footL), foot = a.bones[B.footL]!, c = new PeelContact({} as Ctx, a, B.chest);
+  foot.position.y = 0.06;
+  a.root.updateMatrixWorld(true);
+  const m = panel(new V(0.01, 0.169, 0.131), new V(0, -1.1, 0.16), rigid);
+  m.update(H, undefined, undefined, c);
+  for (let i = 1; i <= rate / 10; i++) {
+    foot.rotation.x = -pitch * i / rate;
+    foot.updateMatrixWorld(true);
+    const pose = foot.matrixWorld.clone();
+    m.update(1 / rate, undefined, undefined, c);
+    expect(foot.matrixWorld).toEqual(pose);
+    expect(m.leaves.every(l => !l.contact)).toBe(true);
+  }
+  return m;
+}
+
+describe('posed contacts on clothing', () => {
+  it.each([false, true])('folds over a toe and rides a turning heel without making a floor mark, stiff = %s', rigid => {
+    const still = fold(120, 0, rigid), turned = fold(120, 3, rigid);
+    expect(still.leaves[0].centre.y).toBeGreaterThan(0.098);
+    expect(turned.centre.y - still.centre.y).toBeGreaterThan(0.024);
+    // The leading column turns from vertical to nearly parallel to the toe.
+    expect(Math.abs(still.p[8]!.y - still.p[0]!.y)).toBeLessThan(0.018);
+    expect(turned.velocity.every(v => v.length() <= 9.001)).toBe(true);
+  });
+
+  it.each([20, 30, 60, 240])('uses the same moving surface at %i Hz', hz => {
+    const ref = fold(120, 2.7), m = fold(hz, 2.7);
+    for (let i = 0; i < m.p.length; i++) expect(m.p[i]!.distanceTo(ref.p[i]!)).toBeLessThan(1e-5);
+  });
+
+  it('holds the four roots while a moving hand interrupts the free edge, then lets the edge unfold', () => {
+    const a = body(B.handL), hand = a.bones[B.handL]!, c = new PeelContact({} as Ctx, a, B.chest);
+    const m = panel(new V(0, 0, 0)), free = panel(new V(0, 0, 0));
+    let max = 0;
+    for (let i = 0; i < 66; i++) {
+      hand.position.set(0.02, 0.014, 0.125 - 0.067 * Math.sin(Math.PI * Math.min(1, i / 24)));
+      hand.updateMatrixWorld(true);
+      m.update(H, identity, undefined, c);
+      free.update(H, identity);
+      const tip = node(1, ROWS - 1, 1);
+      max = Math.max(max, free.p[tip]!.distanceTo(m.p[tip]!));
+      expect(m.held).toBe(3);
+      for (const k of [0, 1, 10, 11]) expect(m.p[k]).toEqual(free.p[k]);
+    }
+    expect(max).toBeGreaterThan(0.008);
+    expect(m.centre.distanceTo(free.centre)).toBeLessThan(0.006);
+  });
+
+  it('catches a single side on a thin moving plate and slides with it until removal', () => {
+    const a = body(B.chest), c = new PeelContact({} as Ctx, a, B.chest);
+    const plate = new Mesh(new BoxGeometry(0.026, 0.16, 0.002), material);
+    plate.position.set(0.023, 0.08, 0.201);
+    a.bones[B.chest]!.add(plate);
+    registerImpactPlate(plate, 1);
+    a.root.updateMatrixWorld(true);
+    const m = panel(new V(0, 0.1, 0.224), new V());
+    const random = vi.spyOn(Math, 'random');
+    try {
+      m.update(H, undefined, undefined, c);
+      plate.position.add(new V(0, 0.006, 0.032));
+      a.root.updateMatrixWorld(true);
+      const pose = plate.matrixWorld.clone();
+      m.update(H, undefined, undefined, c);
+      expect(random).not.toHaveBeenCalled();
+      expect(plate.matrixWorld).toEqual(pose);
+    } finally { random.mockRestore(); }
+    expect(m.p[11]!.z).toBeGreaterThan(0.235);
+    expect(m.leaves[0].centre.z).toBeCloseTo(0.224, 6);
+    expect(m.leaves[1].centre.y).toBeGreaterThan(m.leaves[0].centre.y);
+    plate.removeFromParent();
+    m.update(H, undefined, undefined, c);
+    expect(Reflect.get(c, 'count')).toBe(0);
+    expect(m.leaves[1].centre.z).toBeGreaterThan(0.23);
+  });
+
+  it('falls off a removed surface even after resting on it past the floor sleep delay', () => {
+    const a = body(B.chest), c = new PeelContact({} as Ctx, a, B.chest);
+    const plate = new Mesh(new BoxGeometry(0.3, 0.003, 0.26), material);
+    plate.position.set(0, 0.1, 0.2);
+    a.bones[B.chest]!.add(plate);
+    registerImpactPlate(plate, 1);
+    a.root.updateMatrixWorld(true);
+    const m = panel(new V(0, 0.16, 0.18), new V(0, -0.6, 0));
+    for (let i = 0; i < 150; i++) m.update(H, undefined, undefined, c);
+    expect(m.centre.y).toBeGreaterThan(0.1);
+    expect(m.rest).toBeLessThan(0.23);
+    plate.removeFromParent();
+    for (let i = 0; i < 20; i++) m.update(H, undefined, undefined, c);
+    expect(m.centre.y).toBeLessThan(0.05);
+  });
+
+  it('does no work asleep, discards old poses on wake and skips a recycled carrier', () => {
+    const a = body(B.handL), c = new PeelContact({} as Ctx, a, B.chest), hand = a.bones[B.handL]!;
+    const m = panel(new V(0, -0.02, 0.086), new V());
+    m.update(H, undefined, undefined, c);
+    m.rest = 1;
+    const scan = vi.spyOn(c, 'scan');
+    expect(m.update(0.2, undefined, undefined, c)).toBe(false);
+    expect(scan).not.toHaveBeenCalled();
+    hand.position.z = 0.17;
+    hand.updateMatrixWorld(true);
+    m.rest = 0;
+    m.update(H, undefined, undefined, c);
+    expect(m.centre.z).toBeCloseTo(0.086, 6);
+    expect(scan).toHaveBeenCalledOnce();
+    a.epoch++;
+    hand.position.z = 0.113;
+    hand.updateMatrixWorld(true);
+    m.update(H, undefined, undefined, c);
+    expect(m.centre.z).toBeCloseTo(0.086, 6);
   });
 });

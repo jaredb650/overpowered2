@@ -9,6 +9,7 @@ import { DevFlags } from '../core/devflags';
 import { WoundKind } from '../characters/anatomy/wounds';
 import { Family } from './damageFamily';
 import { PeelField } from './peelField';
+import { PeelContact } from './peelContact';
 import { PeelMotion } from './peelMotion';
 import { PeelMesh } from './peelMesh';
 import { extractSurface, ROWS, type SurfaceFrame } from './peelSurface';
@@ -138,6 +139,28 @@ function environment() {
 }
 
 describe('nearby outfit field', () => {
+  it('checks clothing contacts only when enabled, off the hit frame and on the current branch', () => {
+    const scan = vi.spyOn(PeelContact.prototype, 'scan');
+    const follow = vi.spyOn(PeelContact.prototype, 'follow');
+    for (const enabled of [false, true]) {
+      flag(Gore6, 'hem', enabled);
+      const { actor, field, step, scene, render } = environment();
+      const part = body(scene);
+      field.hit(actor, hit());
+      expect(scan).not.toHaveBeenCalled();
+      step();
+      expect(field.count).toBe(1);
+      expect(scan).toHaveBeenCalledTimes(+enabled);
+      field.follow(actor as unknown as CharacterInstance, part as unknown as SeveredLimb, 1);
+      expect(follow).toHaveBeenCalledTimes(+enabled);
+      if (enabled) expect(follow.mock.calls[0]![0]).toBe(part);
+      render.dynamicResolution.starved = true;
+      step();
+      expect(field.count).toBe(0);
+      expect(scan).toHaveBeenCalledTimes(+enabled);
+    }
+  });
+
   it('waits a frame, spends a site only on success, cleans up and respects ownership', () => {
     const { actor, field, step, mesh, pieces } = environment();
     const h = hit();

@@ -1,6 +1,7 @@
 /** Two strips cut from one surface. The paired centre nodes coincide
  * until the join breaks, starting at the unsupported end. */
 import { Matrix4, Vector3 as V } from 'three';
+import type { PeelContact } from './peelContact';
 import type { PeelHeat } from './peelHeat';
 import { NODES, ROWS, node, type SurfaceFrame } from './peelSurface';
 
@@ -34,8 +35,8 @@ export class PeelMotion {
   private readonly hinge = new V();
   readonly origin = new V();
   heat?: PeelHeat;
-  private readonly width: number;
-  private readonly length: number;
+  readonly width: number;
+  readonly length: number;
   private readonly stepVector = new V();
   private readonly root = new V();
   private readonly lastNormal = new V();
@@ -183,7 +184,7 @@ export class PeelMotion {
 
   /** Fixed substeps interpolate the four roots along the actual moving
    * bone. A tracking discontinuity lets go instead of stretching a streak. */
-  update(dt: number, m: Matrix4 | undefined, ground?: readonly (ContactPlane | undefined)[]): boolean {
+  update(dt: number, m: Matrix4 | undefined, ground?: readonly (ContactPlane | undefined)[], contact?: PeelContact): boolean {
     for (const l of this.leaves) l.contact = 0;
     if (!(dt > 0)) return false;
     for (const l of this.leaves) l.last.copy(l.centre);
@@ -212,7 +213,8 @@ export class PeelMotion {
     const count = Math.floor((this.time + 1e-9) / H);
     if (!count) return false;
     this.time -= count * H;
-    let peak = 0;
+    const active = contact?.scan(this, count * H) ? contact : undefined;
+    let peak = 0, carried = false;
     for (let s = 1; s <= count; s++) {
       const frac = Math.min(1, (s * H - old) / Math.min(dt, 0.10));
       this.age += H;
@@ -250,7 +252,7 @@ export class PeelMotion {
         }
         p.addScaledVector(v, H);
       }
-      let strain = 0;
+      let strain = 0, contacts = 0;
       for (let pass = 0; pass < 4; pass++) {
         for (const l of this.links) {
           if (l.seam >= 0 && l.seam + this.split >= ROWS) continue;
@@ -272,6 +274,10 @@ export class PeelMotion {
           const p = this.p[i]!;
           const gap = delta.subVectors(p, this.stepVector).dot(axis);
           if (gap < 0.0019 && delta.lengthSq() < (this.width * 2 + this.length) ** 2) p.addScaledVector(axis, 0.0019 - gap);
+        }
+        if (active) {
+          if (!pass) contacts = active.sweep(this, this.prior, 1 / (count + 1 - s));
+          if (contacts) active.project(this, contacts, !pass);
         }
       }
       if (this.held && this.age > 0.07) {
@@ -300,8 +306,15 @@ export class PeelMotion {
         }
         peak = Math.max(peak, v.lengthSq());
       }
+      // A free side balanced on a posed part has no floor anchor to
+      // wake it when that part moves away. Keep just that patch live.
+      if (s === count && contacts) {
+        const left = (1 << (2 * ROWS)) - 1;
+        carried = !!((contacts & left) && !(this.held & 1) && !this.leaves[0].contact ||
+          (contacts & ~left) && !(this.held & 2) && !this.leaves[1].contact);
+      }
     }
-    this.rest = peak < 0.07 ** 2 ? this.rest + dt : 0;
+    this.rest = !carried && peak < 0.07 ** 2 ? this.rest + dt : 0;
     this.average();
     for (let j = 0; j < 4; j++) this.bound[j]!.copy(this.next[j]!);
     this.root.copy(this.hinge);

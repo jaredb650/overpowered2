@@ -24,4 +24,4 @@ Tests exercise both material types from 20 through 120 Hz, partial interruption,
 
 ## Limits
 
-One new fit per frame and at most four meshes on the highest setting, two on medium and one on the next setting. Lowest quality and a starved renderer suppress the detail. The nearest side uses a local tangent guard and floor probes. It can still clip a different body part or pass through a vertical obstacle. The original wound and material loss stay with the body. The loose meshes are short-lived, local detail and are not saved as separate persistent objects.
+One new fit per frame and at most four meshes on the highest setting, two on medium and one on the next setting. Lowest quality and a starved renderer suppress the detail. The nearest side uses a local tangent guard, floor probes and [up to four nearby body or gear contacts](hem.md). Crowded overlaps and thin vertical obstacles can still clip. The original wound and material loss stay with the body. The loose meshes are short-lived, local detail and are not saved as separate persistent objects.

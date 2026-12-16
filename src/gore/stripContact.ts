@@ -45,12 +45,12 @@ function capsule(from: V, to: V, r: number): number {
 }
 
 // Intersect the swept corner with the first face of a thin worn plate.
-function plate(centre: V, extent: V): number {
+function plate(centre: V, extent: V, pad = skin): number {
   start.sub(centre);
   p.sub(centre);
   let enter = 0, leave = 1, face = -1, sign = 0;
   for (let i = 0; i < 3; i++) {
-    const s = start.getComponent(i), e = p.getComponent(i), h = extent.getComponent(i) + skin;
+    const s = start.getComponent(i), e = p.getComponent(i), h = extent.getComponent(i) + pad;
     if ((s > h && e > h) || (s < -h && e < -h)) return 0;
     if (Math.abs(s - e) < 1e-10) continue;
     const side = s > e ? 1 : -1;
@@ -60,7 +60,7 @@ function plate(centre: V, extent: V): number {
   }
   if (face < 0 || enter > leave) return 0;
   n.setScalar(0).setComponent(face, sign);
-  return extent.getComponent(face) + skin - p.getComponent(face) * sign;
+  return extent.getComponent(face) + pad - p.getComponent(face) * sign;
 }
 
 // Keep the four smallest gaps, even if the toe follows a stack of
@@ -127,25 +127,59 @@ class Receiver {
     oldInv.copy(this.before).conjugate();
     inv.copy(this.turn).conjugate();
   }
+
+  /** Sweep a cloth sample in this surface's old and new frames. Express
+   * sliding as a displacement, including motion about a moving joint. */
+  sweep(previous: V, current: V, pad: number, normal: V, slip: V): number {
+    start.subVectors(previous, this.old).applyQuaternion(oldInv);
+    p.subVectors(current, this.centre).applyQuaternion(inv);
+    path.subVectors(p, start);
+    const travel2 = path.lengthSq();
+    // The fitted boot capsule uses 93% of the measured half-width as
+    // its vertical radius. Restore the broader sides under a flat panel.
+    if (this.radius && (this.bone === B.footL || this.bone === B.footR)) {
+      const side = Math.min(1, Math.abs(p.x - this.from.x) / this.radius);
+      pad += 0.07 * this.radius * side * side;
+    }
+    const depth = this.radius ? capsule(this.from, this.to, this.radius + pad - skin) : plate(this.from, this.to, pad);
+    // Neighbouring proxy volumes can overlap the original skin. Let an
+    // already buried sample clear naturally instead of launching it.
+    if (depth <= 0 || (depth > pad && (depth - pad) ** 2 > travel2)) return 0;
+    normal.copy(n).applyQuaternion(this.turn);
+    slip.subVectors(p, start).applyQuaternion(this.turn).projectOnPlane(normal);
+    return depth;
+  }
 }
 
-/** A strip borrows four nearby posed surfaces. Its own shaft remains
- * open until it has cleared the socket, even at very low playback rates.
- * No query from the wound path and no impulses back onto the carriers. */
-export class StripContact {
-  private readonly slots = choices.map(() => new Receiver());
-  private count = 0;
-  private readonly epoch: number | undefined;
+function distance2(at: V, first: V, second?: V): number {
+  const d = at.distanceToSquared(first);
+  return second ? Math.min(d, at.distanceToSquared(second)) : d;
+}
+
+function gap2(centre: V): number {
+  p.subVectors(centre, delta);
+  const u = Math.min(1, Math.max(0, p.dot(axis) / Math.max(1e-9, axis.lengthSq())));
+  return p.addScaledVector(axis, -u).lengthSq();
+}
+
+/** Rigid fragments and both sides of a torn patch use the same four
+ * nearby posed surfaces. Never query the world or move the carriers. */
+export abstract class PosedContacts {
+  protected readonly slots = choices.map(() => new Receiver());
+  protected count = 0;
+  private epoch: number | undefined;
   private other?: EnemyInstance;
   private cursor = 0;
   private sampled = 0;
-  private readonly origin = new V();
-  private readonly turn = new Quaternion();
-  private readonly normal = new V();
-  private readonly lever = new V();
-  private readonly motion = new V();
-  constructor(private readonly ctx: Ctx, private readonly owner: Host, private socket: number) {
+  constructor(private readonly ctx: Ctx, private owner: Host, private socket: number) {
     this.epoch = owner.epoch;
+  }
+
+  follow(owner: Host): void {
+    this.owner = owner;
+    this.epoch = owner.epoch;
+    this.other = undefined;
+    for (const s of this.slots) s.node = undefined;
   }
 
   private borrow(choice: typeof choices[number]): void {
@@ -161,7 +195,7 @@ export class StripContact {
     r.bind(choice);
   }
 
-  private body(host: Host, m: Splinter, reach: number): void {
+  private body(host: Host, centre: V, reach: number, socketRadius: number, second?: V): void {
     const rig = host.rig ?? host.a?.rig;
     if (!host.mesh?.visible || !host.mesh.parent?.visible || rig?.bones[B.footR]?.name !== 'footR') return;
     // Only the source is guaranteed to have its measured anatomy resident.
@@ -193,10 +227,9 @@ export class StripContact {
       axis.copy(b).applyMatrix4(world);
       delta.copy(a).applyMatrix4(world);
       axis.sub(delta);
-      p.subVectors(m.centre, delta);
-      const u = Math.min(1, Math.max(0, p.dot(axis) / Math.max(1e-9, axis.lengthSq())));
-      const gap = p.addScaledVector(axis, -u).length() - r * world.getMaxScaleOnAxis();
-      if (host === this.owner && i === this.socket && gap > m.radius + skin) this.socket = -1;
+      const d = gap2(centre);
+      const gap = Math.sqrt(second ? Math.min(d, gap2(second)) : d) - r * world.getMaxScaleOnAxis();
+      if (host === this.owner && i === this.socket && gap > socketRadius + skin) this.socket = -1;
       if (gap <= reach && (host !== this.owner || i !== this.socket)) offer(bone, i, r, gap, host.epoch);
       if (gap > reach + 0.34) continue;
       for (let j = 0; j < Math.min(bone.children.length, 8) && gear; j++) {
@@ -213,35 +246,34 @@ export class StripContact {
         if (!box || box.isEmpty()) continue;
         box.getCenter(a);
         box.getSize(b).multiplyScalar(0.5);
-        const distance = p.copy(a).applyMatrix4(mesh.matrixWorld).distanceTo(m.centre) -
+        const distance = Math.sqrt(distance2(p.copy(a).applyMatrix4(mesh.matrixWorld), centre, second)) -
           b.length() * mesh.matrixWorld.getMaxScaleOnAxis();
         if (distance <= reach) offer(mesh, i, 0, distance, host.epoch);
       }
     }
   }
 
-  scan(m: Splinter, dt: number): boolean {
+  protected select(age: number, dt: number, centre: V, reach: number, socketRadius: number, second?: V): boolean {
     this.count = 0;
     // An interruption can wake a grounded strip long after its last
     // solved pose. Never sweep a boot through those missing frames.
-    if (m.age - this.sampled > dt + 0.009) for (const s of this.slots) s.node = undefined;
-    this.sampled = m.age;
+    if (age - this.sampled > dt + 0.009) for (const s of this.slots) s.node = undefined;
+    this.sampled = age;
     // Inspect a fixed slice of the existing live list. Retain the nearest
     // visible neighbour across slices without touching the gameplay grid.
     const live = this.ctx.enemies?.alive;
     const old = this.other;
     let best = old && old.alive && !old.scriptedNpc && old.char !== this.owner && old.char.root.visible
-      ? old.center.distanceToSquared(m.centre) : Infinity;
+      ? distance2(old.center, centre, second) : Infinity;
     if (best > 1.6 ** 2) { best = 1.6 ** 2; this.other = undefined; }
     if (live?.length) for (let i = 0; i < Math.min(live.length, 6); i++) {
       const e = live[this.cursor++ % live.length]!;
       if (e.char === this.owner || !e.alive || e.scriptedNpc || !e.char.root.visible) continue;
-      const d = e.center.distanceToSquared(m.centre);
+      const d = distance2(e.center, centre, second);
       if (d < best) { this.other = e; best = d; }
     }
-    const reach = m.radius + 0.085 + dt * (m.velocity.length() + 1.1);
-    if (this.owner.epoch === this.epoch) this.body(this.owner, m, reach);
-    if (this.other) this.body(this.other.char, m, reach);
+    if (this.owner.epoch === this.epoch) this.body(this.owner, centre, reach, socketRadius, second);
+    if (this.other) this.body(this.other.char, centre, reach, socketRadius, second);
     // Free discarded identities first so a new, closer candidate never
     // steals motion history from a retained one later in the order.
     for (const s of this.slots) if (s.node) {
@@ -257,6 +289,20 @@ export class StripContact {
     }
     for (let i = this.count; i < this.slots.length; i++) this.slots[i]!.node = undefined;
     return this.count > 0;
+  }
+}
+
+/** The strip's own shaft stays open until it has cleared the socket. */
+export class StripContact extends PosedContacts {
+  private readonly origin = new V();
+  private readonly turn = new Quaternion();
+  private readonly normal = new V();
+  private readonly lever = new V();
+  private readonly motion = new V();
+
+  scan(m: Splinter, dt: number): boolean {
+    const reach = m.radius + 0.085 + dt * (m.velocity.length() + 1.1);
+    return this.select(m.age, dt, m.centre, reach, m.radius);
   }
 
   begin(m: Splinter): void {

@@ -1,7 +1,7 @@
 import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, Matrix4, Mesh, Quaternion, Sphere,
   Uint8BufferAttribute, Vector3 as V, type Material } from 'three';
 import { mulberry32 } from '../core/math';
-import { ROWS, node, type SurfaceCut } from './peelSurface';
+import { backing, ROWS, node, type SurfaceCut } from './peelSurface';
 import { HeatedFinish, peelHeatEnabled, type PeelHeat } from './peelHeat';
 import type { PeelMotion } from './peelMotion';
 
@@ -170,7 +170,7 @@ export class PeelMesh {
       // already in world space, including the lining and torn edges.
       if (Math.round(a.code * 255) >= 4) this.quat.setXYZW(i, turn.x, turn.y, turn.z, turn.w);
       else this.quat.setXYZW(i, 0, 0, 0, 1);
-      p.addScaledVector(v, -(rigid ? 0.0037 : 0.0021) * (1 - a.u * 0.39));
+      p.addScaledVector(v, -backing(rigid, a.u));
       this.position.setXYZ(other, p.x, p.y, p.z);
       this.normal.setXYZ(other, -v.x, -v.y, -v.z);
       this.quat.setXYZW(other, 0, 0, 0, 1);

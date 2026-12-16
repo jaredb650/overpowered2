@@ -6,6 +6,7 @@ import { nearbyTriangles } from '../characters/anatomy/bindPatches';
 
 export const ROWS = 5;
 export const NODES = 4 * ROWS;
+export const backing = (rigid: boolean, u: number) => (rigid ? 0.0037 : 0.0021) * (1 - u * 0.39);
 export const node = (band: number, row: number, col: number) => 2 * (band * ROWS + row) + col;
 export interface SurfaceFrame {
   /** Centre of the short edge which initially holds the material. */
