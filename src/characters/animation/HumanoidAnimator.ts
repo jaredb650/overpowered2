@@ -373,7 +373,7 @@ type Plan = 'biped' | 'hop' | 'crawl' | 'writhe';
 
 /**
  * Compiled snapshot plan for `probing = true` (`update(dt, lod, true)`): discovers every primitive, Vector2, Vector3, and
- * Quaternion on the animator and its owned sub-records (two levels deep) once, then saves and restores them into
+ * Quaternion on the animator and its owned sub-records once, then saves and restores them into
  * pre-allocated flat buffers with zero per-probe allocations, zero `Object.keys()`, and zero `.clone()` calls.
  */
 class ProbePlan {
@@ -407,7 +407,8 @@ class ProbePlan {
           && !(value instanceof THREE.Object3D) && !(value instanceof Limb) && !(value instanceof Sway)
           && !ArrayBuffer.isView(value) && !(value instanceof Map) && !(value instanceof Set)
         ) {
-          walk(value as Record<string, unknown>, depth - 1);
+          // ImpactChain owns one extra level of springs under each side.
+          walk(value as Record<string, unknown>, value instanceof ImpactChain ? depth : depth - 1);
         }
       }
     };
@@ -1135,7 +1136,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private transmit(region: GoreRegion, size: number, side: number, dx: number, dz: number, kind?: ContactProfile['kind']): boolean {
     if (!Gore4.propagation || size <= 0 || !this.canTransmit()) return false;
     if (!this.chain) {
-      this.chain = new ImpactChain();
+      this.chain = new ImpactChain(Gore6.bilateral);
       // An earlier velocity probe may have compiled the plan before a hit.
       this.probePlan = null;
     }
@@ -2443,7 +2444,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       spineQ.multiply(qEuler(qB, 0.105 * belly.pressure + 0.035 * down.forward,
         0.057 * down.side, -0.054 * down.side));
       chestQ.multiply(qEuler(qB, 0.052 * ribs.forward + 0.08 * up.pressure,
-        (0.058 - 0.16 * ribs.forward) * ribs.side + 0.078 * up.side, -0.105 * ribs.side - 0.074 * up.side));
+        chain.ribTurn + 0.078 * up.side, -0.105 * ribs.side - 0.074 * up.side));
       headPitch += 0.155 * chin.forward + 0.22 * elbow.pressure;
       headYaw += 0.15 * chin.side - 0.11 * ribs.side + 0.13 * down.side;
       headRoll -= 0.105 * chin.side;
@@ -2538,7 +2539,23 @@ export class HumanoidAnimator implements CharacterAnimation {
       if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(...pole).applyQuaternion(this.chestQ);
       const supporting = armed && h.side > 0 && this.grip!.foregrip && !this.armGoneL && this.planBlend <= 0.5;
       const holding = armed && (h.side < 0 || supporting);
-      if (chain && give) {
+      const path = h.side > 0 ? chain?.left : chain?.right;
+      if (path && give) {
+        // Tuck the contacted elbow down and back. As the shoulder unloads,
+        // sweep it out to brace. Only free hands can leave their targets.
+        const { collar, forearm, elbow, wrist } = path;
+        const fold = Math.min(1.35, collar.pressure + 0.67 * forearm.pressure) * give;
+        const open = elbow.pressure * give;
+        h.pole.x += h.side * (0.17 * fold + 0.84 * open);
+        h.pole.y += 0.5 * open - 0.64 * fold;
+        h.pole.z += 0.22 * collar.forward * give;
+        if (!holding) {
+          const trail = wrist.pressure * give;
+          h.target.x += h.side * (0.15 * trail + 0.027 * fold) * s;
+          h.target.y += (0.046 * open + 0.079 * trail) * s;
+          h.target.z += ((0.069 * collar.forward + 0.086 * forearm.forward) * give + 0.19 * trail) * s;
+        }
+      } else if (chain && give) {
         const { collar, forearm, elbow, wrist } = chain;
         const take = Math.max(0, collar.pressure + h.side * collar.side) * 0.5 * give;
         const local = Math.max(0, forearm.pressure + h.side * forearm.side) * 0.5;
@@ -2588,7 +2605,10 @@ export class HumanoidAnimator implements CharacterAnimation {
       } else if (lod <= 1 || this.chain) {
         // A near pose may have left this wrist bent before a change in LOD.
         h.limb.relaxEnd();
-        if (lod <= 1 && chain && give) qEuler(h.limb.c.quaternion, Math.min(0.48, 0.56 * chain.prop.pressure) * give, 0, -0.25 * chain.prop.side * give);
+        if (lod <= 1 && chain && give) {
+          const palm = path?.palm ?? chain.prop;
+          qEuler(h.limb.c.quaternion, Math.min(0.48, 0.56 * palm.pressure) * give, 0, -0.25 * palm.side * give);
+        }
       }
       if (press > 0) {
         // Rotate the palm onto the vest instead of retaining its grip pose.
@@ -2601,7 +2621,10 @@ export class HumanoidAnimator implements CharacterAnimation {
         if (!plant.wall) this.palmDown(h, reach);
         h.limb.c.quaternion.slerp(plant.grip, reach);
       }
-      this.swingArm(h, chain ? 1 - reach : 1);
+      // Spend some of the swing in the elbow solve while it is loaded.
+      // Leave the underlying spring untouched for an interrupting gesture.
+      const swing = path && give ? 1 - 0.32 * give * clamp(path.elbow.pressure + path.collar.pressure) : 1;
+      this.swingArm(h, chain ? (1 - reach) * swing : 1);
     }
     const fours = this.posture.fours;
     // Faster while a pinned hand is out of reach (it would hang off the floor), slow otherwise (under the breath).
@@ -2859,8 +2882,19 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (this.chain?.active) {
       // The wrists carry the rigid prop down. Its far end keeps travelling
       // as they brake. Solve both palms against this one target, before IK.
-      const { wrist, prop } = this.chain;
+      const { wrist, prop, left, right } = this.chain;
       const grip = this.posture.carryWeight * (1 - this.guardW) * (1 - this.dazeW);
+      if (left && right && this.grip!.foregrip && !this.armGoneL && !this.balancePlant) {
+        // Rock around the resisting hand. Equal bends leave the shared
+        // dip below in charge. One wrist can brake while the other folds.
+        const free = grip * (1 - this.clutchW);
+        const front = left.wrist.pressure - 0.22 * left.palm.pressure;
+        const rear = right.wrist.pressure - 0.22 * right.palm.pressure;
+        const span = clamp(this.grip!.foregrip.z / s, 0.115, 0.28);
+        const rock = clamp(0.28 * (front - rear), -0.25, 0.25) * free;
+        wy += span * Math.min(0, rock);
+        pitch += rock;
+      }
       wx += (0.105 * wrist.side - 0.085 * prop.side) * grip;
       wy -= 0.115 * wrist.pressure * grip;
       wz -= 0.043 * wrist.pressure * grip;
@@ -3220,8 +3254,8 @@ export class HumanoidAnimator implements CharacterAnimation {
         vC.x += f.side * 0.45 * compression;
       }
       if (this.chain?.active) {
-        const { knee, down } = this.chain;
-        const local = Math.max(0, knee.pressure + f.side * knee.side) * 0.5;
+        const { down } = this.chain;
+        const local = Math.max(0, this.chain.kneeLoad(f.side));
         vC.x += f.side * (0.39 * local + 0.17 * down.pressure) * (1 - 0.5 * this.moveBlend);
       }
       limb.solve(vA, this.pelvisQ, vB, vC);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Gore4 } from '../../core/gore4';
+import { Gore6 } from '../../core/gore6';
 import { archetypeById, rigFor } from '../archetypes';
 import { HumanoidBone as H, type GoreRegion } from '../rig';
 import { HumanoidAnimator } from './HumanoidAnimator';
@@ -86,11 +87,94 @@ describe('linked response', () => {
   });
 });
 
-const defaultMode = Gore4.propagation;
-beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0.4); });
-afterEach(() => { vi.restoreAllMocks(); Gore4.propagation = defaultMode; });
+describe('separate loads on the two sides', () => {
+  it.each([30, 60, 120, 240])('keeps the struck wrist ahead of the far wrist at %i Hz', hz => {
+    const chain = new ImpactChain();
+    chain.push('armL', 1, 1, -0.96, -0.28);
+    const near = chain.left!, far = chain.right!;
+    const links = [near.collar, near.ribs, chain.down, near.wrist, far.wrist, far.palm];
+    const peaks = links.map(() => ({ at: 0, value: 0 }));
+    for (let n = 1; n <= hz; n++) {
+      chain.step(1 / hz);
+      links.forEach((link, k) => {
+        if (peaks[k]!.value < link.pressure) peaks[k] = { at: n / hz, value: link.pressure };
+      });
+      expect(far.collar.pressure).toBe(0);
+    }
+    for (const [k, goal] of [0.025, 0.065, 0.105, 0.125, 0.19, 0.24].entries()) {
+      expect(Math.abs(peaks[k]!.at - goal)).toBeLessThan(0.022);
+    }
+    expect(peaks[3]!.value).toBeGreaterThan(0.52);
+    expect(peaks[4]!.value).toBeGreaterThan(0.19);
+    expect(chain.active).toBe(false);
+    for (const link of links) expect(link.pressure).toBe(0);
+  });
 
-function actor(armed = false) {
+  it('limits the shared response without stealing the opposite impulse or losing the turning couple', () => {
+    for (const sign of [-1, 1]) {
+      const chain = new ImpactChain(), legacy = new ImpactChain(false);
+      for (const c of [chain, legacy]) {
+        c.push('armL', 1.25, 1, 0, -sign);
+        c.push('armR', 1.25, -1, 0, sign);
+        c.step(2 * dt);
+      }
+      expect(chain.left!.collar.pressure).toBeGreaterThan(1.18);
+      expect(chain.left!.collar.pressure).toBe(chain.right!.collar.pressure);
+      expect(chain.collar.pressure).toBeLessThanOrEqual(1.35);
+      chain.step(2 * dt); legacy.step(2 * dt);
+      expect(chain.ribs.side).toBeCloseTo(0, 9);
+      expect(chain.ribs.forward).toBeCloseTo(0, 9);
+      expect(chain.ribTurn * sign).toBeGreaterThan(0.12);
+      expect(legacy.ribTurn).toBe(0);
+      for (let i = 0; i < 44; i++) {
+        for (const link of order) expect(chain[link].pressure).toBe(legacy[link].pressure);
+        chain.step(dt); legacy.step(dt);
+      }
+    }
+  });
+
+  it('preserves the first forearm and shoulder as the other hand is struck', () => {
+    const a = new ImpactChain(), b = new ImpactChain();
+    for (const c of [a, b]) {
+      c.push('handR', 1.25, -1, 0.85, -0.5);
+      c.step(3 * dt);
+    }
+    b.push('handL', 1.25, 1, -0.85, 0.5);
+    expect(b.left!.forearm.pressure).toBe(0);
+    for (let i = 0; i < 15; i++) {
+      a.step(dt); b.step(dt);
+      for (const k of ['forearm', 'collar', 'ribs'] as const) {
+        expect(a.right![k]).toEqual(b.right![k]);
+      }
+      if (i === 2) {
+        expect(b.left!.collar.forward).toBeGreaterThan(0.2);
+        expect(b.right!.wrist.forward).toBeLessThan(-0.1);
+      }
+    }
+  });
+
+  it('distinguishes the compressed knee from weight passing across the stance', () => {
+    const c = new ImpactChain();
+    c.push('shinR', 1.2, -1, 1, 0);
+    c.step(2 * dt);
+    expect(c.kneeLoad(-1)).toBeGreaterThan(1.15);
+    expect(c.kneeLoad(1)).toBe(0);
+    expect(c.kneeTransfer).toBeGreaterThan(0.5);
+    c.push('footL', 1.2, 1, -1, 0);
+    c.step(2 * dt);
+    expect(c.kneeLoad(1)).toBeGreaterThan(1.15);
+    expect(c.kneeLoad(-1)).toBeGreaterThan(0.6);
+    expect(c.kneeTransfer).toBeLessThan(0);
+    c.clear();
+    expect(c.kneeTransfer).toBe(0);
+  });
+});
+
+const defaultMode = Gore4.propagation, bilateral = Gore6.bilateral;
+beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0.4); });
+afterEach(() => { vi.restoreAllMocks(); Gore4.propagation = defaultMode; Gore6.bilateral = bilateral; });
+
+function actor(armed = false, gone = new Set<GoreRegion>()) {
   const def = archetypeById('trooper'), rig = rigFor(def);
   const root = new THREE.Group();
   const bones = rig.bones.map(b => {
@@ -99,7 +183,7 @@ function actor(armed = false) {
     return bone;
   });
   rig.bones.forEach((b, i) => (b.parent >= 0 ? bones[b.parent]! : root).add(bones[i]!));
-  const anim = new HumanoidAnimator(bones, rig, def, root, new Set<GoreRegion>(), () => false);
+  const anim = new HumanoidAnimator(bones, rig, def, root, gone, bone => gone.has(rig.bones[bone]!.region));
   if (armed) anim.setGrip({ socketPos: new THREE.Vector3(0, -0.09, 0), socketRot: new THREE.Quaternion(), foregrip: new THREE.Vector3(0, 0, 0.22) });
   const step = (n = 1, lod = 0) => {
     for (let i = 0; i < n; i++) {
@@ -138,6 +222,95 @@ describe('transmission on the rendered humanoid', () => {
     expect(late).toBeGreaterThan(early * 2);
     expect(gap).toBeLessThan(0.015);
     expect(on.root.position.length()).toBe(0);
+  });
+
+  it('rocks a shared grip around the resisting hand through a stagger, then recovers without a new clock or draw', () => {
+    const earlier = actor(true), moving = actor(true);
+    const rng = vi.mocked(Math.random).mockClear();
+    let gap = 0, front = 0, rear = 0;
+    for (let i = 0; i < 70; i++) {
+      for (const body of [earlier, moving]) {
+        Gore6.bilateral = body === moving;
+        if (i === 0 || i === 6) {
+          if (i === 6) body.anim.play('stagger');
+          body.strike(i === 0 ? H.upperArmL : H.upperArmR);
+        }
+        body.step();
+      }
+      const support = moving.bones[H.handL]!.localToWorld(new THREE.Vector3(0, -0.09, 0));
+      const local = moving.bones[H.handR]!.worldToLocal(support);
+      gap = Math.max(gap, Math.hypot(local.x, local.y + 0.09));
+      const difference = (k: number) => earlier.p(k).distanceTo(moving.p(k));
+      if (i < 6) front = Math.max(front, difference(H.handL));
+      if (i > 6) rear = Math.max(rear, difference(H.handR));
+      expect(moving.root.position).toEqual(earlier.root.position);
+      if (i > 55) for (const k of [H.handL, H.handR, H.head, H.footR]) expect(difference(k)).toBeLessThan(1e-6);
+    }
+    expect(front).toBeGreaterThan(0.01);
+    expect(rear).toBeGreaterThan(0.02);
+    expect(gap).toBeLessThan(0.015);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('leaves the shared random stream alone on the moving flinch and stagger path', () => {
+    // Isolate the animator from the impact sounds that a physical fall can trigger.
+    const previous = actor(true), current = actor(true);
+    const rng = vi.mocked(Math.random).mockClear();
+    let offset = 0;
+    for (let tick = 0; tick < 120; tick++) {
+      for (const body of [previous, current]) {
+        Gore6.bilateral = body === current;
+        body.root.position.z += 1.45 * dt;
+        body.anim.setLocomotion({ speed: 1.45, moveX: 0, moveZ: 1, aimYaw: 0, aimPitch: 0, grounded: true });
+        if (tick === 20 || tick === 26) {
+          const bone = tick === 20 ? H.upperArmL : H.upperArmR;
+          if (tick === 26) body.anim.play('stagger');
+          const direction = new THREE.Vector3(tick === 20 ? -0.85 : 0.85, 0, -1).normalize();
+          body.anim.flinch(bone, direction, 1.25, body.p(bone));
+        }
+        body.anim.update(dt, 0);
+        body.root.updateMatrixWorld(true);
+      }
+      if (tick >= 26) offset = Math.max(offset, current.p(H.handR).distanceTo(previous.p(H.handR)));
+    }
+    expect(offset).toBeGreaterThan(0.01);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('leaves a free arm’s swing intact when a scene interrupts an animated flinch', () => {
+    const current = actor(), original = actor();
+    for (const body of [current, original]) {
+      Gore6.bilateral = body === current;
+      body.anim.flinch(H.upperArmL, dir, 1.05, body.p(H.foreArmL));
+      body.step(5);
+    }
+    expect(current.p(H.handL).distanceTo(original.p(H.handL))).toBeGreaterThan(0.03);
+    for (const body of [current, original]) body.anim.scriptPosture(postureShape('bound'));
+    for (let i = 0; i < 30; i++) {
+      current.step(); original.step();
+      for (const k of [H.handL, H.handR, H.head]) expect(current.p(k).distanceTo(original.p(k))).toBeLessThan(1e-6);
+    }
+  });
+
+  it('gives a scene both hands after an interruption and ignores a missing limb', () => {
+    const a = actor(true), b = actor(true);
+    for (const body of [a, b]) {
+      Gore6.bilateral = body === a;
+      body.strike(H.foreArmR);
+      body.step(5);
+      body.strike(H.foreArmL);
+      body.anim.scriptPosture(postureShape('bound'));
+      body.step();
+      body.strike(H.handR);
+      body.step(8);
+    }
+    for (const k of [H.handL, H.handR, H.head, H.footR]) expect(a.p(k).distanceTo(b.p(k))).toBeLessThan(1e-6);
+    const missing = new Set<GoreRegion>(['handL']);
+    const c = actor(true, missing), rest = actor(true, missing);
+    Gore6.bilateral = true;
+    c.strike(H.handL);
+    c.step(12); rest.step(12);
+    expect(c.p(H.handR).distanceTo(rest.p(H.handR))).toBeLessThan(1e-6);
   });
 
   it('replays a velocity probe made before and during the first two impacts without consuming either', () => {
@@ -207,11 +380,18 @@ describe('transmission on the rendered humanoid', () => {
   });
 
   it('leaves the authored pose, a reload and the support hand in control', () => {
-    for (const mode of ['scripted', 'reload', 'action']) {
+    for (const mode of ['scripted', 'reload', 'action', 'shield', 'blades', 'move']) {
       const a = actor(true), b = actor(true);
       for (const body of [a, b]) {
         if (mode === 'scripted') body.anim.scriptPosture(postureShape('bound'));
         if (mode === 'action') body.anim.play('attackHeavy');
+        if (mode === 'shield') body.anim.setShield(new THREE.Quaternion());
+        if (mode === 'blades') body.anim.setStance('blades');
+        if (mode === 'move') {
+          const key = { hips: [0, 0.89, 0], rot: [0, 0, 0], spine: [0, 0.1, 0],
+            fl: { p: [0.12, 0.08, 0] }, fr: { p: [-0.12, 0.08, 0] } } as const;
+          body.anim.playMove({ name: 'hold', fadeIn: 0.1, fadeOut: 0.1, keys: [{ ...key, t: 0 }, { ...key, t: 1 }] });
+        }
         if (mode === 'reload') {
           body.anim.setCarry({ reload: { kind: 'mag', at: [0, 0, 0] } });
           expect(body.anim.reload(1)).toBe(true);

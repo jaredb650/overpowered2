@@ -55,11 +55,42 @@ class Link {
   }
 }
 
+/** One side can still be unfolding while a new contact compresses the
+ * other. Only the delayed weight of the trunk reaches the unstruck arm. */
+class LimbPath {
+  readonly forearm = new Link(44);
+  readonly collar = new Link(40);
+  readonly knee = new Link(37);
+  readonly ribs = new Link(51);
+  readonly elbow = new Link(49);
+  readonly wrist = new Link(44);
+  readonly palm = new Link(35);
+
+  step(dt: number, down: Link, up: Link): void {
+    this.knee.follow(dt);
+    this.forearm.follow(dt);
+    this.collar.follow(dt, this.forearm.pressure, this.forearm.side, this.forearm.forward);
+    this.ribs.follow(dt, this.collar.pressure, this.collar.side, this.collar.forward);
+    const { collar, elbow, wrist } = this;
+    // A fast fold off this shoulder, then a wider catch as the mass
+    // arrives from above or below. A new fold can meet an old catch.
+    elbow.follow(dt, Math.min(LIMIT, 0.85 * collar.pressure + 0.52 * down.pressure + up.pressure),
+      clamp(0.85 * collar.side + 0.52 * down.side + up.side, -LIMIT, LIMIT),
+      clamp(0.85 * collar.forward + 0.52 * down.forward + up.forward, -LIMIT, LIMIT));
+    wrist.follow(dt, elbow.pressure, elbow.side, elbow.forward);
+    this.palm.follow(dt, wrist.pressure, wrist.side, wrist.forward);
+  }
+
+  clear(): void {
+    this.forearm.clear(); this.collar.clear(); this.knee.clear(); this.ribs.clear();
+    this.elbow.clear(); this.wrist.clear(); this.palm.clear();
+  }
+}
+
 /**
  * One network per reacting animator. A hit only changes a local velocity.
  * The two paths through the trunk are one-way, so the hips can lead or trail
  * the ribs without either feeding its own movement back into the other.
- * Keep links directly on the instance for HumanoidAnimator's probe snapshot.
  */
 export class ImpactChain {
   readonly collar = new Link(40);
@@ -74,7 +105,38 @@ export class ImpactChain {
   readonly elbow = new Link(49);
   readonly wrist = new Link(44);
   readonly prop = new Link(35);
+  readonly left?: LimbPath;
+  readonly right?: LimbPath;
   private life = 0;
+
+  constructor(bilateral = true) {
+    if (bilateral) {
+      this.left = new LimbPath();
+      this.right = new LimbPath();
+    }
+  }
+
+  /** Opposing fore-aft loads on opposite shoulders turn the ribs in
+   * the same direction even when their net translation is zero. */
+  get ribTurn(): number {
+    const { left, right, ribs } = this;
+    if (!left || !right) return (0.058 - 0.16 * ribs.forward) * ribs.side;
+    return 0.058 * ribs.side + 0.11 * clamp(right.ribs.forward - left.ribs.forward, -LIMIT, LIMIT);
+  }
+
+  /** A glancing contact can twist the other way without changing knees. */
+  kneeLoad(side: number): number {
+    const path = side > 0 ? this.left : this.right;
+    return path ? path.knee.pressure : 0.5 * (this.knee.pressure + side * this.knee.side);
+  }
+
+  /** The part of the load pushed sideways across the stance. Keep each
+   * knee's contribution before the shared pressure hits its ceiling. */
+  get kneeTransfer(): number {
+    const { left, right } = this;
+    if (!left || !right) return 0;
+    return 0.5 * ((left.knee.side - left.knee.pressure) + (right.knee.side + right.knee.pressure));
+  }
 
   get active(): boolean { return this.life > 0; }
 
@@ -87,10 +149,21 @@ export class ImpactChain {
     // The side of contact still leads on a glancing blow. A broadside
     // transfers more of its actual direction across the body.
     const across = clamp(direct * (1 - 0.4 * Math.abs(dx)) + dx * 0.55, -1, 1);
-    const source = leg ? this.knee : region === 'abdomen' ? this.belly : region === 'head' ? this.chin
-      : arm && !region.startsWith('arm') ? this.forearm : this.collar;
-    source.kick(amount, across, dz);
+    // The mass of the whole body still takes one bounded resultant. Record
+    // the load locally too, before saturation or cancellation in the trunk.
+    const source = leg ? 'knee' : region === 'abdomen' ? 'belly' : region === 'head' ? 'chin'
+      : arm && !region.startsWith('arm') ? 'forearm' : 'collar';
+    this[source].kick(amount, across, dz);
     this.life = 0.8;
+    if (!this.left || !this.right || source === 'chin' || source === 'belly') return;
+    if (arm || leg) {
+      const path = direct > 0 ? this.left : this.right;
+      path[source].kick(amount, across, dz);
+    } else {
+      const fraction = clamp(0.5 * (1 + direct));
+      if (fraction > 0) this.left.collar.kick(amount * fraction, across, dz);
+      if (fraction < 1) this.right.collar.kick(amount * (1 - fraction), across, dz);
+    }
   }
 
   step(dt: number): void {
@@ -99,7 +172,7 @@ export class ImpactChain {
     this.life -= dt;
     const n = Math.ceil(180 * dt);
     const h = dt / n;
-    const { collar, chin, knee, belly, forearm, ribs, hips, down, up, elbow, wrist, prop } = this;
+    const { collar, chin, knee, belly, forearm, ribs, hips, down, up, elbow, wrist, prop, left, right } = this;
     for (let i = 0; i < n; i++) {
       chin.follow(h);
       forearm.follow(h);
@@ -110,6 +183,8 @@ export class ImpactChain {
       hips.fromBoth(h, belly, knee);
       down.follow(h, ribs.pressure, ribs.side, ribs.forward);
       up.follow(h, hips.pressure, hips.side, hips.forward);
+      left?.step(h, down, up);
+      right?.step(h, down, up);
       elbow.fromBoth(h, down, up);
       wrist.follow(h, elbow.pressure, elbow.side, elbow.forward);
       prop.follow(h, wrist.pressure, wrist.side, wrist.forward);
@@ -118,6 +193,7 @@ export class ImpactChain {
 
   clear(): void {
     this.life = 0;
+    this.left?.clear(); this.right?.clear();
     this.collar.clear(); this.chin.clear(); this.forearm.clear();
     this.knee.clear(); this.belly.clear();
     this.ribs.clear(); this.hips.clear(); this.down.clear(); this.up.clear();

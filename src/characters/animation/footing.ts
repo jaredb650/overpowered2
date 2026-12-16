@@ -106,17 +106,16 @@ export class Footing {
 
     // Separate, bounded pulses. The knees take direct contacts first.
     // The hips take a low hit or the delayed load coming through the ribs.
-    const knee = chain?.knee, hips = chain?.hips, down = chain?.down;
+    const hips = chain?.hips, down = chain?.down;
     const low = hips?.pressure ?? 0, high = down?.pressure ?? 0;
-    const local = knee?.pressure ?? 0, side = knee?.side ?? 0;
     const trunk = (0.32 * low + 0.55 * high) * (0.55 + 0.45 * this.hurt);
-    const transfer = 0.18 * (hips?.side ?? 0) - 0.22 * (down?.side ?? 0);
+    const transfer = (chain?.kneeTransfer ?? 0) + 0.18 * (hips?.side ?? 0) - 0.22 * (down?.side ?? 0);
     // A dangling leg holds the blow longer. It spends it against the floor
     // when weight returns. Reversing the blow leaves the other knee moving.
     this.shockL = Math.max(this.shockL * Math.exp(-dt * (1.6 + l * 3.5)),
-      clamp(0.5 * (local + side) + trunk + transfer));
+      clamp((chain?.kneeLoad(1) ?? 0) + trunk + transfer));
     this.shockR = Math.max(this.shockR * Math.exp(-dt * (1.6 + r * 3.5)),
-      clamp(0.5 * (local - side) + trunk - transfer));
+      clamp((chain?.kneeLoad(-1) ?? 0) + trunk - transfer));
     const yieldL = clamp(this.shockL + 0.83 * this.left) * w;
     const yieldR = clamp(this.shockR + 0.83 * this.right) * w;
     this.bendL = damp(this.bendL, yieldL * this.pressureL, 18, dt);

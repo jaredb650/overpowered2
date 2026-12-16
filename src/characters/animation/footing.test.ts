@@ -61,6 +61,33 @@ describe('load under each foot', () => {
     expect(a.shift).toBeCloseTo(-b.shift, 6);
   });
 
+  it('keeps a single angled step and lets both knees compress when struck together', () => {
+    for (const pair of [false, true]) {
+      const now = new Footing(), earlier = new Footing();
+      const chain = new ImpactChain(), original = new ImpactChain(false);
+      now.hit(0, 0, 0); earlier.hit(0, 0, 0);
+      for (const response of [chain, original]) {
+        response.push('legL', 1.1, 1, -0.6, -0.8);
+        if (pair) response.push('legR', 1.1, -1, 0.6, -0.8);
+      }
+      let extra = 0;
+      for (let i = 0; i < 48; i++) {
+        chain.step(dt); original.step(dt);
+        now.step(dt, chain, true, true, 1);
+        earlier.step(dt, original, true, true, 1);
+        if (pair) {
+          expect(now.bendL).toBeCloseTo(now.bendR, 9);
+          extra = Math.max(extra, now.drop - earlier.drop);
+        } else {
+          expect(now.bendL).toBeCloseTo(earlier.bendL, 9);
+          expect(now.bendR).toBeCloseTo(earlier.bendR, 9);
+          expect(now.shift).toBeCloseTo(earlier.shift, 9);
+        }
+      }
+      if (pair) expect(extra).toBeGreaterThan(0.003);
+    }
+  });
+
   it('uses the physical weight split between two planted feet even with equally injured legs', () => {
     const a = new Footing(), b = new Footing();
     a.hit(0.75, 0.75, 0.3);
