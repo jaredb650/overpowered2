@@ -1,3 +1,5 @@
+import { Gore7 } from '../../core/gore7';
+import { followFrame, packMounted } from './mountedMotion';
 import { Gore6 } from '../../core/gore6';
 import { MaterialLinks, type MovingPatch } from './materialLinks';
 import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
@@ -25,6 +27,7 @@ export interface VolumeState {
   born: number;
   u: Float32Array;
   v: Float32Array;
+  mounted?: Float32Array;
   release?: Float32Array;
   charged?: boolean;
 }
@@ -229,6 +232,7 @@ function trim(s: VolumeShape, m: VolumeState, mask: number, hidden?: Uint8Array)
     if (!(mask & (1 << b)) || hidden?.[b]) {
       m.u.fill(0, j * width, (j + 1) * width);
       m.v.fill(0, j * width, (j + 1) * width);
+      if (m.mounted) m.mounted.fill(0, j * width * 1.5, (j + 1) * width * 1.5);
       if (m.charged) m.release!.fill(0, j * width, (j + 1) * width);
     } else if (m.u[j * width + 3]) any = true;
   }
@@ -334,6 +338,7 @@ export class BodyVolumes {
     const m = this.storage[region] ??= {
       region, hot: false, born: now, clock: now, u: new Float32Array(size), v: new Float32Array(size),
     };
+    m.mounted?.fill(0);
     if (m.charged) { m.release!.fill(0); m.charged = false; }
     this.active.push(m);
     this.grid[region] = m;
@@ -389,6 +394,11 @@ export class BodyVolumes {
       if (m.hot && solve(this.shapes[m.region], m, this.cuts?.sections[m.region], this.bones)) parted = true;
     }
     this.links.end();
+    const body = this.grid[0];
+    if (Gore7.mounted && body?.hot) {
+      const motion = body.mounted ??= new Float32Array(body.u.length * 1.5);
+      followFrame(motion, body.u, this.shapes[0].scale);
+    }
     return parted;
   }
 
@@ -445,6 +455,9 @@ export class BodyVolumes {
     this.advance(now, mask);
     const m = this.prepare(s, now, mask, cells, wear);
     m.hot = true;
+    // The first rendered contact may precede the first 120 Hz solve. The
+    // frame has already moved, but the attached mass is still at rest.
+    if (Gore7.mounted && s.region === 0) m.mounted ??= new Float32Array(m.u.length * 1.5);
     if (this.links) for (const other of this.shapes) {
       if (other !== s && (other.mask & mask)) this.prepare(other, now, mask, cells, false);
     }
@@ -526,6 +539,9 @@ export class BodyVolumes {
       if (plane) for (let i = 0; i < plane.length; i++) {
         if (plane[i] && u[4 * i + 3]) this.data[base + 4 * i + 3] = this.planes.write(plane[i], section.junction?.[i]);
       }
+      // composeShape has already faded the moving part when there is a
+      // permanent deformation. Otherwise the header fades both together.
+      if (s.region === 0 && m?.hot && m.mounted) packMounted(this.data, base, m.mounted, m.u, rest ? fade : 1);
     }
   }
 
@@ -534,7 +550,8 @@ export class BodyVolumes {
     for (const m of this.active) {
       const s = this.shapes[m.region];
       if (!m.hot || !(s.mask & mask) || !fresh(m, now)) continue;
-      const copy = { ...m, u: m.u.slice(), v: m.v.slice(), release: m.charged ? m.release!.slice() : undefined };
+      const copy = { ...m, u: m.u.slice(), v: m.v.slice(), mounted: m.mounted?.slice(),
+        release: m.charged ? m.release!.slice() : undefined };
       if (trim(s, copy, mask)) (result ??= []).push(copy);
     }
     return result;
@@ -552,6 +569,18 @@ export class BodyVolumes {
       m.born = saved.born;
       m.u.set(saved.u);
       m.v.set(saved.v);
+      if (Gore7.mounted && saved.region === 0) {
+        const motion = m.mounted ??= new Float32Array(m.u.length * 1.5);
+        if (saved.mounted?.length === motion.length) motion.set(saved.mounted);
+        else {
+          // Older snapshots had only the outer grid. Resume at its pose.
+          for (let i = 0, j = 0; i < m.u.length; i += 4, j += 6) {
+            motion[j] = m.u[i];
+            motion[j + 1] = m.u[i + 1];
+            motion[j + 2] = m.u[i + 2];
+          }
+        }
+      }
       if (saved.charged && saved.release?.length === m.u.length && Gore6.traverse) {
         (m.release ??= new Float32Array(m.u.length)).set(saved.release);
         m.charged = true;

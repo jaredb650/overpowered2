@@ -166,7 +166,8 @@ export function layStrata(m: Surface, c: DamageCell, add: Vertex, strip: Strip, 
               6, flex * (broken ? 1 : 0.54), edge === 0 ? 0.86 + 0.14 * pattern : 0.14 + 0.27 * pattern);
           };
           const first = v(-1);
-          if (!k) spans?.push({ key: `fascia${j}`, first, rows: steps + 1, width: 3, side: broken ? side : 0 });
+          if (!k) spans?.push({ key: `fascia${j}`, seam: broken ? 'fascia' : undefined, grain: pattern,
+            first, rows: steps + 1, width: 3, side: broken ? side : 0 });
           v(0); v(1);
           if (last !== -1) strip(last, first, 3);
           last = first;
@@ -197,7 +198,8 @@ export function layStrata(m: Surface, c: DamageCell, add: Vertex, strip: Strip, 
         const layer = j === 3 && seed > 0.38 ? 5 : 4;
         const flex = spans && !split ? 1.44 * t * (1 - t) : free;
         const first = add(at(x, v - w, z), layer, flex, seed * 0.74);
-        if (!k) spans?.push({ key: `band${j}`, first, rows: 5, width: 3, side: split ? side : 0 });
+        if (!k) spans?.push({ key: `band${j}`, seam: split ? 'band' : undefined, grain: seed,
+          first, rows: 5, width: 3, side: split ? side : 0 });
         const ridge = spans ? Math.min(0.0047, w * r * (0.87 + 0.38 * seed)) : 0.0034;
         add(at(x - free * 0.04, v, z + ridge), layer, flex, seed);
         add(at(x, v + w, z), layer, flex, seed * 0.56);

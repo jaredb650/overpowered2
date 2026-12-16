@@ -17,6 +17,8 @@ import { layStrata, writeStrata } from './strata';
 import { boneSections, BoneSection } from './boneSections';
 import { bindStrips, type Strip } from './fractureStrip';
 import { Gore5 } from '../../core/gore5';
+import { Gore7 } from '../../core/gore7';
+import { fitGrain } from './fibreGrain';
 import { Gore6 } from '../../core/gore6';
 import { bladeSections } from './kerf';
 import { splitAt } from './tissueField';
@@ -742,7 +744,7 @@ class TearBuilder {
         return r;
       },
       (root, p, mat, t, shade) => this.vertex(root, p, mat, t, shade, owner),
-      (a, b, width) => this.strip(a, b, width), spans, settled);
+      (a, b, width) => this.strip(a, b, width), spans, settled, Gore7.ties && owner > 0);
     if (spans.length) this.edges.push({ centre, normal, bone: c.bone, cell: c, hits: c.hits, slot: c.slot,
       start: first, end: this.count, spans });
     if (Gore6.cutting && this.interior) {
@@ -826,6 +828,9 @@ class TearBuilder {
     const n = this.count, p = vertices.position.subarray(0, n * 3);
     const position = new THREE.Float32BufferAttribute(p, 3);
     geometry.setAttribute('position', position);
+    if (Gore7.grain) for (const edge of this.edges) {
+      if (edge.spans) for (const span of edge.spans) fitGrain(vertices.tint, span);
+    }
     geometry.setAttribute('aTint', new THREE.Uint8BufferAttribute(vertices.tint.subarray(0, n * 4), 4));
     geometry.setAttribute('aFibre', new THREE.Float32BufferAttribute(vertices.fibre.subarray(0, n * 3), 3));
     geometry.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(vertices.bones.subarray(0, n * 4), 4));

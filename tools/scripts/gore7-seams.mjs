@@ -1,0 +1,105 @@
+// Replay two adjacent openings or several contacts on one measured surface.
+// Uses the same held Range pose and actual front triangle lookup as the old-site check.
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import * as steady from './lib/steady.mjs';
+import { fitRange, before as range } from './gore6-punctures.mjs';
+export async function before(page) {
+  if (!process.env.SHEET) await steady.install(page, { seed: 221 });
+  await range(page);
+}
+export default async function seams(page, { outDir }) {
+  // Studio may be in another checkout. Its clock owns the page's request
+  // tracker, so let that same instance finish loading the Range.
+  const clock = process.env.SHEET
+    ? await import(pathToFileURL(resolve('tools/scripts/lib/steady.mjs')).href)
+    : steady;
+  await clock.ready(page, { until: "!!window.__lab && window.__op2?.game.state === 'playing'", grace: 18 });
+  await page.evaluate(() => {
+    let seed = 572;
+    Math.random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+    const { ctx } = window.__op2;
+    ctx.time.elapsed = ctx.time.playerElapsed = ctx.time.realElapsed = 1;
+    ctx.time.frame = 60;
+  });
+  await fitRange(page);
+  const opt = {
+    x: +(process.env.X ?? -0.048), y: +(process.env.Y ?? 1.39),
+    family: +(process.env.FAMILY ?? 1), motion: !!process.env.MOTION,
+    gap: +(process.env.GAP ?? 0), radius: +(process.env.R ?? 0.013),
+    setback: +(process.env.DIST ?? 0.285), yaw: +(process.env.YAW ?? -0.035),
+    n: +(process.env.N ?? 4), hz: +(process.env.HZ ?? 120), spacing: +(process.env.STEPS ?? 26),
+    tail: +(process.env.TAIL ?? 28), film: !!process.env.FILM, sheet: !!process.env.SHEET,
+    start: +(process.env.START ?? 0),
+  };
+  const { frames, ...report } = await page.evaluate(async o => {
+    const { c, ctx, r, camera, locate, hit, axis, side, place, V } = window.__fit;
+    const { captureEdges } = await import('/src/characters/anatomy/looseMaterial.ts');
+    // Freeze the same bind pose even when optional actors finish loading
+    // at different times and consume a different number of idle pose draws.
+    c.skeleton.pose();
+    c.root.position.set(0, 0, 5.15);
+    c.root.quaternion.identity();
+    c.root.updateMatrixWorld(true);
+    c.skeletonDirty = true;
+    axis.set(0, 0, 1).transformDirection(window.__fit.bone.matrixWorld);
+    side.set(1, 0, 0).transformDirection(window.__fit.bone.matrixWorld);
+    const a = locate(o.x, o.y, 1), b = locate(o.x + o.gap, o.y + 0.002, 1);
+    const target = place(new V(...a.slice(0, 3))).addScaledVector(side, o.gap / 2);
+    camera.position.copy(target).addScaledVector(axis, o.setback).addScaledVector(side, o.yaw);
+    camera.position.y += 0.024;
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    const surface = r.renderer.domElement, gl = r.renderer.getContext();
+    const frames = [], samples = [], poses = [], chain = new Uint8Array(c.bones.length).fill(1);
+    let calls = 0;
+    const random = Math.random;
+    Math.random = () => { calls++; return random(); };
+    let tick = 0;
+    const step = () => {
+      const touch = tick % o.spacing === 0 && tick < o.n * o.spacing;
+      ctx.time.elapsed += 1 / o.hz;
+      if (touch) hit(...(o.gap && tick / o.spacing % 2 ? b : a), o.radius, o.family);
+      r.render();
+      const folds = captureEdges(c.inside, chain) ?? [];
+      if (touch) poses.push(folds.map(s => s.layout));
+      const geo = c.inside?.getObjectByName('torn-surface')?.geometry;
+      let travel;
+      if (o.motion) {
+        const body = c.book.bulk?.grid?.[0];
+        let peak = 0, slip = 0;
+        if (body) {
+          const { u, mounted } = body;
+          for (let i = 0, j = 0; i < u.length; i += 4, j += 6) {
+            peak = Math.max(peak, Math.hypot(u[i], u[i + 1], u[i + 2]));
+            if (mounted) slip = Math.max(slip, Math.hypot(mounted[j] - u[i], mounted[j + 1] - u[i + 1], mounted[j + 2] - u[i + 2]));
+          }
+        }
+        travel = { peak, slip };
+      }
+      samples.push({ tick, travel, calls, draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles,
+        points: geo?.attributes.position.count, error: gl.getError(),
+        sites: c.book.cells.map(p => [p.hits, p.radius, p.loss, p.breaks]),
+        seams: folds.flatMap(f => f.seams ? [Array.from(f.seams)] : []) });
+      if (o.film && tick >= o.start) frames.push(surface.toDataURL('image/jpeg', 0.976).split(',')[1]);
+      tick++;
+    };
+    if (o.sheet) {
+      while (tick <= o.start) step();
+      for (const item of document.querySelectorAll('body > :not(canvas)')) if (!item.contains(surface)) item.style.display = 'none';
+      requestAnimationFrame(function update() { step(); requestAnimationFrame(update); });
+    } else {
+      const end = (o.n - 1) * o.spacing + o.tail;
+      while (tick < end) step();
+      Math.random = random;
+    }
+    return { frames, samples, poses, camera: [...camera.position.toArray(), ...camera.quaternion.toArray()],
+      width: surface.width, height: surface.height, query: location.search, lost: gl.isContextLost() };
+  }, opt);
+  for (const [i, image] of frames.entries()) {
+    writeFileSync(join(outDir, String(i + opt.start).padStart(4, '0') + '.jpg'), Buffer.from(image, 'base64'));
+  }
+  if (report.lost || report.samples.some(s => s.error)) throw Error('Range drawing failed');
+  return { opt, ...report };
+}

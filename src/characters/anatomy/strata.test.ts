@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Gore4 } from '../../core/gore4';
+import { Gore7 } from '../../core/gore7';
 import { Gore5 } from '../../core/gore5';
 import { BoneSection } from './boneSections';
 import { Part } from './build';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { EXTRA_ALL, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { nearbyTriangles } from './bindPatches';
-import { stepEdges } from './looseMaterial';
+import { captureEdges, restoreEdges, stepEdges } from './looseMaterial';
 import { fitTears } from './tears';
 import { newWoundSpec, WoundRegion } from './wounds';
 
@@ -511,6 +512,56 @@ describe('the bridge between openings', () => {
       expect(rows(copy, 6)).toHaveLength(33);
       expect(copy.geometry().attributes.position!.array).toEqual(rest);
     }
+  });
+
+  it('loads a new seam during motion, passes it to a live piece and never stitches it back on restore', () => {
+    const s = pair(0.5), chain = Uint8Array.of(1);
+    function gap(s: Sample) {
+      const pos = s.geometry().attributes.position!, ids = rows(s, 9);
+      return new THREE.Vector3().fromBufferAttribute(pos, ids[27]!)
+        .distanceTo(new THREE.Vector3().fromBufferAttribute(pos, ids[57]!));
+    }
+    function copy() {
+      const other = sample();
+      other.data.set(s.data);
+      other.book.load(s.book.save());
+      other.show();
+      return other;
+    }
+    const d = gap(s), count = s.geometry().attributes.position!.count;
+    expect(d).toBeGreaterThan(0.01);
+    advance(s, 0.5);
+    expect(gap(s)).toBeLessThan(0.00001);
+    const piece = copy(), poses = captureEdges(s.inside, chain);
+    expect(poses?.some(p => p.seams?.length)).toBe(true);
+    expect(captureEdges(s.inside)?.every(p => !p.seams)).toBe(true);
+    restoreEdges(piece.inside, poses, true);
+    advance(piece, 0.5);
+    expect(gap(piece)).toBeLessThan(0.00001);
+    const saved = s.geometry().attributes.position!.array.slice();
+    s.book.refit = true;
+    s.show();
+    advance(s, 0.5);
+    expect(gap(s)).toBeLessThan(0.00001);
+    for (let i = 1; i <= 24; i++) advance(piece, 0.5 + i / 60);
+    expect(gap(piece)).toBeGreaterThan(d * 0.7);
+    expect(captureEdges(piece.inside, chain)?.some(p => p.seams)).toBe(false);
+    expect(s.geometry().attributes.position!.count).toBe(count);
+    expect(s.geometry().attributes.position!.array).toEqual(saved);
+    const asleep = copy();
+    restoreEdges(asleep.inside, captureEdges(s.inside));
+    advance(asleep, 240);
+    expect(gap(asleep)).toBeGreaterThan(d * 0.7);
+  });
+
+  it('keeps the immediate separation with the comparison switch off', () => {
+    const value = Gore7.seams;
+    try {
+      Gore7.seams = false;
+      const s = pair(0.5);
+      advance(s, 0.5);
+      expect(captureEdges(s.inside, Uint8Array.of(1))?.some(p => p.seams)).toBe(false);
+    } finally { Gore7.seams = value; }
   });
 
   it('fits both sides of a central opening and never spans an intervening gap', () => {

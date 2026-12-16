@@ -155,6 +155,45 @@ describe('regional tissue volumes', () => {
     expect(Math.min(...support)).toBeLessThan(0.5);
   });
 
+  it('keeps the first contact from teleporting the soft layer and resumes old poses without a kick', () => {
+    const a = fixture(), b = fixture();
+    a.hit(0);
+    const snap = a.book.save(0);
+    const frame = snap.bulk!.find(m => m.region === 0)!;
+    expect(frame.mounted?.some(Boolean)).toBe(false);
+    expect(a.data.slice(base, base + body.anchoring.length * 4).some((x, i) => (i & 3) === 3 && x > 1)).toBe(true);
+    delete frame.mounted;
+    b.book.load(snap, 0);
+    b.tick(0);
+    expect(b.data.slice(base, base + body.anchoring.length * 4).some((x, i) => (i & 3) === 3 && x > 1)).toBe(false);
+    expect(b.max(3)).toBeCloseTo(a.max(3), 7);
+  });
+
+  it('transfers mounted motion once and retires it with the near torso', () => {
+    const a = fixture(), b = fixture();
+    a.hit(0);
+    a.tick(0.05);
+    const now = a.book.save(0.05);
+    const bodyFrame = now.bulk!.find(m => m.region === 0)!;
+    expect(bodyFrame.mounted?.some(Boolean)).toBe(true);
+    expect(now.bulk!.some(m => m.region !== 0 && m.mounted)).toBe(false);
+    const copy = bodyFrame.mounted!.slice();
+    b.book.load(now, 0.05);
+    a.hit(0.067);
+    b.hit(0.067);
+    a.tick(0.117);
+    b.tick(0.117);
+    expect(bodyFrame.mounted).toEqual(copy);
+    expect(b.data.slice(at)).toEqual(a.data.slice(at));
+    expect(a.data.slice(base, base + body.anchoring.length * 4).some((x, i) => (i & 3) === 3 && x > 1)).toBe(true);
+    b.tick(0.13, false);
+    expect(b.book.save(0.13).bulk).toBeUndefined();
+    b.book.load(now, 1);
+    b.tick(1);
+    expect(b.book.save(1).bulk).toBeUndefined();
+    expect(b.data.slice(base, base + body.anchoring.length * 4).some((x, i) => (i & 3) === 3 && x > 1)).toBe(false);
+  });
+
   it('restarts a short bake from both samples, discards stale motion and resets pooled uploads', () => {
     const a = fixture(), b = fixture();
     a.hit(0);

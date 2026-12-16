@@ -19,6 +19,9 @@ import { EYE_UNIT, GAPE, JAW_UNIT, ROW } from './teeth';
 import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { Gore7 } from '../../core/gore7';
+import { ORGAN_COORDS, ORGAN_SURFACE } from './organSurface';
+import { GRAIN_UV, GRAIN_MATERIAL } from './fibreGrain';
 import { Gore6 } from '../../core/gore6';
 import { RESPONSE_BEGIN, RESPONSE_FRAGMENT, RESPONSE_INNER, RESPONSE_INNER_FIND, RESPONSE_INNER_VERTEX,
   RESPONSE_VERTEX, RESPONSE_VERTEX_BEGIN } from './materialResponse';
@@ -99,6 +102,7 @@ uniform int uExtraBase;
 ${WOUND_COMMON}
 ${RESPONSE_VERTEX}
 ${WOUND_REGION}
+${Gore7.mounted ? '#define OP2_MOUNTED\nfloat op2Follow = 0.0;' : ''}
 ${(Gore4.tissue || (Gore4.contact && DevFlags.compression)) && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
 ${OPEN_COMMON}
 ${CLING}
@@ -150,6 +154,7 @@ const VERT_MAIN = /* glsl */ `
   int code = int(aTint.a + 0.5);
   vPart = code & 7;
   vSub = code >> 3;
+  ${Gore7.vessels ? ORGAN_COORDS : ''}
   ${RESPONSE_VERTEX_BEGIN}
   int op2Count = int(op2Extra(OP2_INFO).x);
   ${CUT_LINING}
@@ -166,8 +171,24 @@ const VERT_MAIN = /* glsl */ `
   // The near wall and its folded scraps must follow the cup while under load.
   // Leave the underlying structure in place during the outward swell.
   if (vWoundNear > 0.0) {
-    vec3 ignored = vec3(0.0);
-    transformed += op2Cavity(position, normal, 0.0, ignored);
+    vec3 insideTilt = vec3(0.0);
+    #ifdef OP2_MOUNTED
+    // Keep the frame, skull, removed organs and material at the rim on
+    // their old motion. The two lungs and the gut have the most freedom.
+    if (vPart == ${Part.gut}) op2Follow = 0.90;
+    if (vPart == ${Part.organ} && vSub >= ${Organ.lungL} && vSub <= ${Organ.stomach}) {
+      op2Follow = vSub <= ${Organ.lungR} ? 0.93 : vSub == ${Organ.heart} ? 0.56 : 0.79;
+    }
+    #endif
+    transformed += op2Cavity(position, normal, 0.0, insideTilt);
+    #ifdef OP2_MOUNTED
+    // The tether bends the glossy face as well as its silhouette. Project
+    // its gradient onto the tangent plane before the skin rotation.
+    if (op2Follow > 0.0) {
+      vec3 slope = insideTilt - normal * dot(insideTilt, normal);
+      vBindN = normalize(normal + slope * min(1.0, 0.24 / max(0.0001, length(slope))));
+    }
+    #endif
   }
   #endif
   // Collapsed to one point until the joint it belongs to has gone.
@@ -270,6 +291,9 @@ const VERT_MAIN = /* glsl */ `
 const FRAG_PARS = /* glsl */ `
 ${Gore6.readability && DevFlags.compression ? '#define OP2_CLOSE_SPOT true' : ''}
 #define OP2_LOOSE ${Part.tear}
+#ifdef OP2_APERTURE
+uniform float uCavityBounce;
+#endif
 #ifdef OP2_RESPONSE
 uniform float uImprintTime;
 #endif
@@ -338,6 +362,12 @@ float sHole = 1.0;
 ${RESPONSE_BEGIN}
 #ifdef OP2_TORN_SURFACES
 float sRecess = 0.0;
+#ifdef OP2_APERTURE
+float sReturn = 0.0;
+// The inverse rotation is the transpose for a rigid bone. The
+// interpolated basis approximates it where two bones share a face.
+vec3 eyeBind = (vViewPosition * normalMatrix) * mat3(vSk0, vSk1, vSk2);
+#endif
 #ifdef OP2_CUT_BANKS
 float sSlit = 0.0;
 #ifdef OP2_WICKING
@@ -414,6 +444,28 @@ if (vWoundNear > 0.0) {
           sExposed = max(sExposed, loss.z * (1.0 - smoothstep(0.47, 1.12, r)));
         }
         #endif
+      }
+    }
+    #endif
+    #ifdef OP2_APERTURE
+    // A shallow contact can reveal a much deeper surface. Trace back to
+    // the measured mouth, independently of how far the damage reached.
+    // Stay on this body region and never open or remove another layer.
+    if (uCavityBounce > 0.0 && vPart != ${Part.tear} && (code >> OP2_TEAR_SHIFT) > 0 && ((code >> 3) & vRegion) != 0 &&
+        along > 0.012 && along < 0.24) {
+      float rim = radius + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP;
+      float facing = -dot(eyeBind, axis);
+      if (rim > 0.016 && facing > 0.0001) {
+        vec3 ray = eyeBind / facing;
+        vec3 atMouth = vBind - t0.xyz + ray * along;
+        float r2 = rim * rim;
+        float view = dot(atMouth, atMouth) / r2;
+        float distance2 = along * along * dot(ray, ray);
+        float transmission = (1.0 - smoothstep(0.15, 1.32, view)) *
+          smoothstep(0.016, 0.035, rim) * (r2 / (r2 + 0.13 * distance2));
+        // Overlapping contacts describe one aperture. Do not add a light
+        // per hit or brighten the whole body in a sustained burst.
+        sReturn = max(sReturn, transmission);
       }
     }
     #endif
@@ -670,7 +722,9 @@ if (vPart == ${Part.tear}) {
     sAir = 0.86;
     sRough = 0.79 - 0.49 * wet;
   } else if (vSub >= 3) {
-    float fibre = texture2D(tDetail, vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9)).a;
+    vec2 op2Grain = vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9);
+    ${Gore7.grain ? GRAIN_UV : ''}
+    float fibre = texture2D(tDetail, op2Grain).a;
     float ridges = smoothstep(0.23, 0.81, fibre * 0.6 + micro.r * 0.4);
     float highlight = smoothstep(0.51, 0.83, micro.a * 0.65 + macro.a * 0.35);
     if (vSub == 3) {
@@ -743,6 +797,7 @@ if (vPart == ${Part.tear}) {
     sAlb *= 0.58 + 0.58 * vFibre.y;
     sHeight = (fibre - 0.5) * 0.0017 + (macro.a - 0.5) * 0.0006;
     sRough = vSub == 6 ? 0.23 : mix(0.28, 0.43, 1.0 - highlight);
+    ${Gore7.grain ? GRAIN_MATERIAL : ''}
     #ifdef OP2_WICKING
     if ((vSub == 13 || vSub == 10) && sLoad > 0.0) {
       float reach = t + (macro.r - 0.5) * 0.38 + (micro.b - 0.5) * 0.16 + 0.22 * sLoad;
@@ -889,6 +944,7 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
   sAlb = mix(sAlb, vec3(0.3, 0.02, 0.02), eye * step(0.5, vTint.g) * smoothstep(0.9, 0.98, 1.0 - abs(micro.a * 2.0 - 1.0)) * 0.6);
   sRough = mix(0.15 + micro.a * 0.14, 0.08, eye);
   sHeight = ((macro.a - 0.5) * 0.008 + (micro.a - 0.5) * 0.0012) * (1.0 - eye);
+  ${Gore7.vessels ? ORGAN_SURFACE : ''}
   if (vSub == ${Organ.brain}) {
     float warp = stumpNoise(vBind * 22.0 + 3.0);
     float crease = brainGroove(vBind, warp);
@@ -1000,6 +1056,19 @@ const FRAG_AO = /* glsl */ `
   // to black, and a wound has to read as flesh wherever it is. Coming from the eye, it shapes what it falls on and gives
   // wet things a shine.
   float op2Hole = (1.0 - sAir) * op2Raw;
+  #ifdef OP2_APERTURE
+  if (sReturn > 0.0) {
+    // Screen-space AO also darkens our baked recess. Restore a little
+    // return through the opening, preserving dry, burnt and shadowed folds.
+    float reveal = uCavityBounce * sReturn * op2Hole * (1.0 - 0.65 * sDry) * (1.0 - 0.76 * min(sLight, 1.0));
+    float wrap = 0.37 + 0.63 * op2Facing;
+    float ridge = smoothstep(0.19, 0.84, 0.55 * micro.a + 0.45 * macro.r);
+    vec3 bounce = material.diffuseColor * vec3(1.0, 0.59, 0.47) * (isBone ? 0.35 : 1.0);
+    float wet = pow(op2Facing, 12.0) * (0.32 + 0.68 * ridge);
+    reflectedLight.indirectDiffuse += bounce * (1.8 * reveal * wrap * (0.55 + 0.57 * ridge));
+    reflectedLight.indirectSpecular += vec3(0.13, 0.052, 0.047) * wet * reveal * (1.0 - sDry);
+  }
+  #endif
   #ifdef OP2_WICKING
   if (sWindow > 0.0 && vPart != ${Part.tear}) {
     // Keep the return diffuse so the lamp never produces a flat white
@@ -1043,12 +1112,16 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
     if (heatEnabled()) material.defines.OP2_RESPONSE_HEAT = 1;
   }
   if (DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
+  if (Gore7.aperture && material.defines?.OP2_STRATA && DevFlags.recessLight) material.defines.OP2_APERTURE = 1;
   if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
   material.onBeforeCompile = shader => {
     shader.uniforms.tDetail = { value: detail };
     shader.uniforms.uExtraBase = { value: extraBase };
     shader.uniforms.uFill = { value: 0.6 };
+    if (material.defines?.OP2_APERTURE) {
+      shader.uniforms.uCavityBounce = { get value() { return ctx.render.ambientOcclusion ? 3 : 0; } };
+    }
     if (material.defines?.OP2_TEAR_HEAT) shader.uniforms.uHeatTime = { get value() { return ctx.time.elapsed; } };
     if (material.defines?.OP2_RESPONSE) shader.uniforms.uImprintTime = { get value() { return ctx.time.elapsed; } };
     shader.vertexShader = shader.vertexShader

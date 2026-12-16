@@ -1,4 +1,5 @@
 import { Vector3 as V } from 'three';
+import { SWEEP_LIMIT, SWEEP_RATE } from './traverse';
 import { Gore6 } from '../../core/gore6';
 import type { DamageCell } from './damageMemory';
 import type { FibreSpan } from './fibreMotion';
@@ -17,7 +18,7 @@ type Strip = (a: number, b: number, width: number) => void;
  * comes from the animated collision rig. Skip a ledge or missing support
  * independently on either side. No tube across a gap between body parts. */
 export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, half: V, fit: (at: V) => T | null,
-    add: Add<T>, strip: Strip, spans: FibreSpan[], settled = false): void {
+    add: Add<T>, strip: Strip, spans: FibreSpan[], settled = false, movingFront = false): void {
   const reverse = orderLine(half);
   const width = new V().crossVectors(normal, half).normalize();
   const run = half.clone().normalize(), at = new V();
@@ -38,7 +39,11 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
     };
     samples.push({ left: edge(-1), right: edge(1), r });
   }
-  const packet = (i: number) => (reverse ? 1 - i / steps : i / steps) * 0.049;
+  const fraction = (i: number) => reverse ? 1 - i / steps : i / steps;
+  const packet = (i: number) => fraction(i) * 0.049;
+  // The skin and pressure grid use a length-dependent front. Use the same
+  // frame for the last tie, even when the fitted banks are stored in reverse.
+  const sweep = movingFront && !settled ? Math.min(SWEEP_LIMIT, half.length() * SWEEP_RATE) : 0;
   // Keep the same sampled silhouette as a moving cut, but share the
   // settled columns along each bank. A broken station still interrupts it.
   const shared = settled ? [new Map<number, number>(), new Map<number, number>()] : undefined;
@@ -168,7 +173,8 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
         const first = v(-1);
         v(0); v(1);
         if (j) strip(last, first, 3);
-        else spans.push({ key: 'tie/' + zone, first, rows: n + 1, width: 3, side: split ? side : 0, delay: packet(i) });
+        else spans.push({ key: 'tie/' + zone, grain: seed, first, rows: n + 1, width: 3, side: split ? side : 0,
+          delay: packet(i), seam: sweep && split ? 'blade' : undefined, arrival: fraction(i) * sweep });
         last = first;
       }
     }

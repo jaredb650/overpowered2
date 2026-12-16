@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ClothStrip, ROWS, type Hem } from './garment';
 import type { DamageCell } from './damageMemory';
 import { FibreMotion, fitContacts, stepFibres, type FibreContact, type FibreSpan } from './fibreMotion';
+import { FibreSeam, fitSeams } from './fibreSeam';
+import { Gore7 } from '../../core/gore7';
 import { Gore6 } from '../../core/gore6';
 import { Gore4 } from '../../core/gore4';
 import { DevFlags } from '../../core/devflags';
@@ -27,6 +29,7 @@ interface Spring extends LooseEdge {
   strips?: ClothStrip[];
   fibres?: FibreMotion[];
   contacts?: FibreContact[];
+  seams?: FibreSeam[];
   last: THREE.Vector3;
   movement: THREE.Vector3;
   deflection: THREE.Vector3;
@@ -90,6 +93,11 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
       if (!free && !edge.hems?.length) continue;
     }
     const contacts = fibres && fitContacts(fibres);
+    const seams = Gore7.seams && fibres && edge.cell
+      ? fitSeams(edge.cell, fibres, source, struck, old?.fibres, old?.seams) : undefined;
+    // Leave the new rest geometry untouched until the first motion step.
+    // A same-tick refit must still present an already moving join.
+    if (seams) for (const seam of seams) if (seam.started) seam.write(position!, normal!, edge.normal);
     const strips = edge.hems?.map(hem => {
       const oldStrip = old?.strips?.find(s => Math.cos(s.azimuth - hem.azimuth) > 0.91);
       const strip = oldStrip ?? new ClothStrip();
@@ -99,9 +107,9 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
     });
     if (old) {
       if (edge.slot === struck && edge.hits > old.hits) old.impulse = 1;
-      springs.push(Object.assign(old, edge, { strips, fibres, contacts }));
+      springs.push(Object.assign(old, edge, { strips, fibres, contacts, seams }));
     } else {
-      springs.push({ ...edge, strips, fibres, contacts, last: new THREE.Vector3(), movement: new THREE.Vector3(),
+      springs.push({ ...edge, strips, fibres, contacts, seams, last: new THREE.Vector3(), movement: new THREE.Vector3(),
         basis: new THREE.Matrix3(), turn: new THREE.Matrix3(),
         deflection: new THREE.Vector3(), velocity: new THREE.Vector3(), impulse: +(edge.slot === struck), valid: false });
     }
@@ -143,7 +151,8 @@ export function captureEdges(inside: THREE.SkinnedMesh | null, chain?: Uint8Arra
     let at = 0;
     for (const f of s.fibres) at = f.bend(points, at, false, !!chain);
     if (s.strips) for (const h of s.strips) at = h.bend(points, at, false, !!chain);
-    poses.push({ bone: s.bone, slot: cell.slot, x: cell.cx, y: cell.cy, z: cell.cz, layout: fit, points });
+    const seams = chain && s.seams ? FibreSeam.capture(s.seams, s.fibres) : undefined;
+    poses.push({ bone: s.bone, slot: cell.slot, x: cell.cx, y: cell.cy, z: cell.cz, layout: fit, points, seams });
   }
   return poses.length ? poses : undefined;
 }
@@ -167,6 +176,8 @@ export function restoreEdges(inside: THREE.SkinnedMesh | null, poses?: readonly 
       at = strip.bend(saved.points, at, true, live);
       strip.write(p);
     }
+    s.seams = live && Gore7.seams && saved.seams ? FibreSeam.restore(saved.seams, s.fibres, c, state.source) : undefined;
+    if (s.seams) for (const seam of s.seams) seam.write(p, normals, s.normal);
     s.carried = true;
     s.impulse = 0;
     p.needsUpdate = normals.needsUpdate = true;
@@ -257,9 +268,21 @@ export function stepEdges(inside: THREE.SkinnedMesh, now: number, settling = fal
       if (carried && !impulse) continue;
       state.parked = false;
       const dry = age && c ? drynessAt(matrices, extras, now, c.regions, c.cx, c.cy, c.cz, c.nx, c.ny, c.nz) : 0;
-      stepFibres(edge.fibres, edge.contacts, edge.normal, rotation, velocityChange, spin, down, reset && !carried, impulse, dt, dry);
+      // A long pause can finish a transient tear. Never replay one on an old, refitted body.
+      if (edge.seams && reset && !impulse && !carried && gap >= 0.12 && !edge.fibres.some(f => f.neighbourHit)) edge.seams = undefined;
+      stepFibres(edge.fibres, edge.contacts, edge.normal, rotation, velocityChange, spin, down, reset && !carried, impulse, dt, dry, edge.seams);
       for (const fibre of edge.fibres) {
         if (fibre.changed && fibre.write(p, normals, source, restNormals!)) bent = true;
+      }
+      if (edge.seams) {
+        let keep = 0;
+        for (const seam of edge.seams) if (!seam.done) {
+          seam.write(p, normals, edge.normal);
+          edge.seams[keep++] = seam;
+          bent = true;
+        }
+        if (keep) edge.seams.length = keep;
+        else edge.seams = undefined;
       }
       if (edge.strips) for (const strip of edge.strips) {
         if (strip.step(p, edge.normal, rotation, velocityChange, reset && !carried, impulse, dt, dry)) changed = true;
