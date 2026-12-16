@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
+import { Gore6 } from '../../core/gore6';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { FIRE } from '../palette';
 import { ORDER, type FxUniforms } from './shared';
@@ -193,6 +194,16 @@ if (vS.w < -0.5) {
   float ridge = sin(uv.y * 23.0 + fine * 5.0 + uv.x * 2.1);
   density += 0.105 * ridge * coarse;
   float field = min(min(0.01 - d, vS.y - 0.18 * fine), density - vS.z * (0.80 + 0.52 * vS.z));
+  ${Gore6.liquid ? `// A stretched interior opens first. The sheet's two strands
+  // and the rolling lip gather the freed material. Keep perforations
+  // fixed in the strip's coordinates while it shears past the camera.
+  float draw = (1.0 - vEnd.y) * (1.0 - 0.70 * lip);
+  float web = smoothstep(0.02, 0.64, 1.0 - abs(vS.x));
+  float neck = density - draw * (0.35 + 0.39 * web - 0.13 * coarse);
+  field = min(field, neck);
+  float roll = (1.0 - smoothstep(0.0, 0.105, abs(neck - 0.045))) * draw;
+  lip = max(lip, roll);
+  density *= 1.0 - 0.31 * draw * web;` : ''}
   float aa = clamp(fwidth(field), 0.016, 0.14);
   bhShape = smoothstep(-aa, aa, field);
   bhThick = clamp(0.08 + 0.52 * density + 0.43 * lip, 0.0, 1.0);
@@ -204,6 +215,7 @@ if (vS.w < -0.5) {
   bhCapS = 0.0;
   bhCapE = lip * 0.78;
   bhX = 0.38 * vS.x + 0.86 * (coarse - 0.5) + 0.21 * ridge;
+  ${Gore6.liquid ? `bhX += (fine - 0.5) * (0.38 * draw + 1.39 * roll);` : ''}
 } else if (vS.w < 0.0) {
   // Ligaments pinch from the middle. The rounded mass at either end
   // stays attached until the two parcels are handed to the particle layer.

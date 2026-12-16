@@ -5,6 +5,7 @@ import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
 import { inkOf } from './liquidFlight';
+import { FilmStretch } from './filmStretch';
 import { clamp, smoothstep } from '../core/math';
 import type { FxCore } from './core';
 import { crossing, type BloodWall, type Landing } from './layers/blood';
@@ -50,6 +51,7 @@ class Parcel {
 }
 
 class Finger {
+  readonly film = Gore6.liquid ? new FilmStretch(SECTIONS, DRAG) : undefined;
   readonly tip = new Parcel();
   readonly root = new Parcel();
   readonly bend = new THREE.Vector3();
@@ -191,6 +193,7 @@ export class LiquidSheets {
       f.trace = i === 1 || (close && (i === 3 || i === 6));
       f.struck = f.free = false;
       s.limit(f);
+      if (i && Gore6.liquid) f.film?.fit(s.fingers[i - 1]!, f, 0);
     }
     this.stats.live++;
     this.stats.launched++;
@@ -240,6 +243,10 @@ export class LiquidSheets {
         s.limit(f);
         this.stats.redirected++;
       }
+      if (touched && Gore6.liquid) for (let i = 1; i < s.count; i++) {
+        const prev = s.fingers[i - 1]!, f = s.fingers[i]!;
+        if (!f.free && !prev.free && (prev.struck || f.struck)) f.film?.fit(prev, f, s.age);
+      }
       // A grazing hit gets one of the remaining marks, never another slot.
       if (touched && spare && !hasTrace) {
         spare.trace = false;
@@ -287,11 +294,16 @@ export class LiquidSheets {
         const progress = load + (1 - load) * f.split;
         if (progress >= 1) continue;
         const fade = smoothstep(0.16, 0.49, eye.distanceTo(f.tip.p));
+        const film = Gore6.liquid && s.count === FINGERS ? f.film : undefined;
+        const travel = film?.distance(age) ?? 0;
         for (let j = 0; j < SECTIONS; ++j) {
           const a = prev.path[j]!, b = f.path[j]!;
           side.subVectors(b, a).normalize();
           if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
-          hose.filmPair(a, b, side, !j, j / (SECTIONS - 1), progress, -1 - f.seed, fade, 1);
+          // The film branch has no end-cap attribute. Carry local area
+          // loss in its place, without more triangles or uploads.
+          const intact = film ? 1 - film.open(j, travel) : 1;
+          hose.filmPair(a, b, side, !j, j / (SECTIONS - 1), progress, -1 - f.seed, fade, intact);
         }
         this.stats.films++;
       }
