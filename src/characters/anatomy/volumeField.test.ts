@@ -9,7 +9,7 @@ import { parseModel } from '../model';
 import { HumanoidBone as B } from '../rig';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { measureBody } from './build';
-import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
+import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
 import { MaterialLinks, type MovingPatch } from './materialLinks';
 import { BodyVolumes, VOLUME_LIFE, type VolumeState } from './volumeField';
 import { HEAD_PAIRS, HEAD_REGION, VOLUME_TEXELS } from './volumeShape';
@@ -49,6 +49,8 @@ describe('regional tissue volumes', () => {
     expect(anatomy.volumes).toHaveLength(6);
     const s = anatomy.volumes![5]!;
     expect(s.offset + s.words).toBe(VOLUME_TEXELS);
+    expect(EXTRA_ROAD).toBe(EXTRA_VOLUME + VOLUME_TEXELS);
+    expect(EXTRA_DRAW).toBe(EXTRA_ROAD + 2);
     let max = 0;
     for (const f of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
       if (!f.endsWith('.bin')) continue;
@@ -331,7 +333,7 @@ describe('skull, wrists and ankles', () => {
     bulk.cuts.sections[HEAD_REGION] = { region: HEAD_REGION, edge: new Uint8Array(0),
       pressure: new Uint8Array(0), plane };
     for (let i = 0; i < m.u.length; i++) if ((i & 3) !== 3) m.u[i] = 0.018 * head.scale * Math.sin(i);
-    data.fill(456, EXTRA_DRAW * 4);
+    data.fill(456, EXTRA_ROAD * 4);
     bulk.resume(0, [m], head.mask, []);
     bulk.update(0, true, head.mask);
     const begin = at + head.offset * 4;
@@ -349,8 +351,8 @@ describe('skull, wrists and ankles', () => {
       expect(data[base + 4 * HEAD_PAIRS + (i >> 5)]).toBe(-plane[n]!);
     }
     bulk.clear();
-    expect(data.slice(at, -8).some(Boolean)).toBe(false);
-    expect(data.slice(-8).every(n => n === 456)).toBe(true);
+    expect(data.slice(at, EXTRA_ROAD * 4).some(Boolean)).toBe(false);
+    expect(data.slice(EXTRA_ROAD * 4).every(n => n === 456)).toBe(true);
   });
 
   it('propagates from a regular facial contact to the neck and separates without the trunk disk', () => {

@@ -40,9 +40,18 @@ export const IMPRINT_FINISH = /* glsl */ `
 if (imprintSlot >= 0) {
   vec4 mark = op2Extra(${EXTRA_IDENTITY} + imprintSlot);
   int family = int(mark.z);
+  #ifdef OP2_RESPONSE
+  // Broad residues have their own selector so a later conventional
+  // contact can chip them locally and still keep its familiar profile.
+  #ifdef OP2_RESPONSE_HEAT
+  if (family >= ${Family.blast}) family = 0;
+  #else
+  if (family >= ${Family.blast} && family != ${Family.heat}) family = 0;
+  #endif
+  #endif
   if (family != 0) {
     float age = max(0.0, uImprintTime - mark.w);
-    float repeatHit = fract(mark.z) * (8.0 / 3.0);
+    float repeatHit = floor(fract(mark.z) * 8.0) / 3.0;
     vec3 a = imprintAxis;
     vec3 b = normalize(cross(a, abs(a.y) < 0.9 ? vec3(0.,1.,0.) : vec3(1.,0.,0.)));
     vec3 t = b * mark.x + cross(a, b) * mark.y;
@@ -117,6 +126,7 @@ if (imprintSlot >= 0) {
       tint = mix(vec3(0.045,0.003,0.009), vec3(0.54,0.165,0.078) + vec3(0.34) * sweep, peak);
       rise = peak * (0.001 + 0.0018 * lead) - score * 0.0017;
       polish = 0.14;
+    #ifndef OP2_RESPONSE
     } else if (family == ${Family.blast}) {
       // Radial fans: scorched heels and pale shredded ends settle back
       // behind a short wave of heat.
@@ -131,6 +141,8 @@ if (imprintSlot >= 0) {
       rise = (peeled * 0.003 - fan * 0.002) * dust * smoothstep(0.16,0.55,r);
       sGlow += vec3(1.25,0.21,0.028) * peeled * dust * (1.0 - smoothstep(0.08,0.41,age));
       polish = 0.88;
+    #endif
+    #ifndef OP2_RESPONSE_HEAT
     } else if (family == ${Family.heat}) {
       // An advancing crust separates into islands. The ridges curl up,
       // lose their heat, then leave a permanent rough charcoal shell.
@@ -145,6 +157,8 @@ if (imprintSlot >= 0) {
       rise = crust * (0.0025 * (1.0 - split * 2.0) + rim * 0.003);
       sGlow += vec3(2.2,0.4,0.035) * hot;
       polish = 0.95;
+    #endif
+    #ifndef OP2_RESPONSE
     } else if (family == ${Family.energy}) {
       // A bright fork runs away from an ionised glass core. The same
       // tracks go dark and reflective when the discharge dies.
@@ -176,6 +190,7 @@ if (imprintSlot >= 0) {
       tint = mix(tint,vec3(0.39,0.22,0.106), scuff * 0.63);
       rise = span * lane * (0.002 - tread * 0.005);
       polish = 0.84;
+    #endif
     }
     float cover = clamp(mask * fading, 0.0, 1.0);
     if (family != ${Family.heat} && family != ${Family.energy} && family != ${Family.blast}) cover *= 1.0 - wCooked;

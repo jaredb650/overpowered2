@@ -14,6 +14,7 @@ import { Gore6 } from '../../core/gore6';
 import { Family } from '../../gore/damageFamily';
 import { VOLUME_TEXELS } from './volumeShape';
 import { volumeVertex } from './volumeVertex';
+import { RESPONSE_FRAME, RESPONSE_VERTEX_BEGIN, RESPONSE_VERTEX_FIND } from './materialResponse';
 import { TISSUE_PATCHES, TISSUE_TEXELS } from './tissueField';
 import { BALLOON_PEAK, CavitationTuning } from '../../gore/cavitation';
 
@@ -87,7 +88,10 @@ export const EXTRA_ALL = EXTRA_REOPEN + 1 + REOPEN_SITES * 2;
 export const EXTRA_BEND = EXTRA_ALL + TISSUE_PATCHES * TISSUE_TEXELS;
 export const EXTRA_VOLUME = EXTRA_BEND + MAX_WOUNDS / 4;
 const bulk = Gore5.bulk && Gore5.tissue;
-export const EXTRA_DRAW = EXTRA_VOLUME + (bulk ? VOLUME_TEXELS : 0);
+/** A loaded scrape after a vehicle hit. The final two texels are exactly
+ * the room left on the largest skeleton, including caps. */
+export const EXTRA_ROAD = EXTRA_VOLUME + (bulk ? VOLUME_TEXELS : 0);
+export const EXTRA_DRAW = EXTRA_ROAD + (Gore6.identity ? 2 : 0);
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
@@ -141,8 +145,8 @@ export function fireOpenAt(d: Float32Array, extras: number, x: number, y: number
   return open;
 }
 /**
- * One size for every rig (32×32 = 1024 texels). Fits humanoid (37 bones), quadruped hound (41 bones),
- * and 22-bone Misprint (46 bones) plus fire, wounds, wear and blood map with ample room to spare.
+ * One size for every rig. With caps the largest has 54 bones. All 1024
+ * texels are used when both volume displacement and road contact are on.
  */
 export const BONE_TEXTURE_SIZE = 32;
 
@@ -157,6 +161,9 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_WOUND_BASE ${EXTRA_WOUNDS}
 #define OP2_WOUND_TEXELS ${WOUND_TEXELS}
 #define OP2_INFO ${EXTRA_INFO}
+#define OP2_STAMP ${EXTRA_IDENTITY}
+#define OP2_ROAD ${EXTRA_ROAD}
+#define OP2_FIRE_HEAT ${EXTRA_FIRE + 1}
 #define OP2_HOLE ${K.hole}
 #define OP2_CHANNEL ${WoundRegion.channel * 8}
 #define OP2_CRANIAL ${WoundRegion.cranial * 8}
@@ -191,6 +198,7 @@ float op2Split(int bits, vec3 off, vec3 axis) {
 #define OP2_GRAZE ${K.graze}
 #define OP2_DENT ${K.dent}
 #define OP2_SEAR ${K.sear}
+${RESPONSE_FRAME}
 #define OP2_STAIN_RADII ${STAIN_RADII.toFixed(3)}
 #define OP2_STAIN_MARGIN ${STAIN_MARGIN.toFixed(3)}
 #ifdef OP2_PUNCTURE_LINING
@@ -340,6 +348,7 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
   int op2Count = int(op2Extra(OP2_INFO).x);
   float op2Wet = op2Extra(${EXTRA_PARAMS}).x;
   int op2Bit = op2Region();
+  ${RESPONSE_VERTEX_BEGIN}
   float tornSink = 0.0;
   ${Gore6.cutting ? 'float crease = 0.0; vec3 creasePush = vec3(0.0), creaseTilt = vec3(0.0);' : ''}
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
@@ -361,6 +370,7 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
     if ((code & OP2_CHANNEL) != 0) t1.xyz = vec3(0.0);
     float dist = op2Slot(transformed, t0, t1, axis, along, off, radius);
     float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
+    ${RESPONSE_VERTEX_FIND}
     if (kind == OP2_CRATER || kind == OP2_DENT || kind == OP2_EXIT) {
       // Wider than the hole, so the surface is already falling away where the tear begins.
       float span = t1.w * ((code & OP2_CRANIAL) != 0 ? 1.44 : 1.7);
@@ -410,6 +420,9 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
     }
   }
   ${Gore6.cutting ? 'op2Push += creasePush; op2Tilt += creaseTilt;' : ''}
+  #ifdef OP2_RESPONSE
+  op2Push += forcePush;
+  #endif
 }
 `;
 

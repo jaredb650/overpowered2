@@ -28,6 +28,7 @@ import { clamp, lerp, rand, randomInCone, randomUnit } from '../core/math';
 import { WEAPONS } from '../weapons/data';
 import { BloodField, BloodTuning, puffOf } from './blood';
 import { CrowdContacts } from './crowd';
+import { RoadDrag } from './roadDrag';
 import { Tracks } from './tracks';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
@@ -742,6 +743,7 @@ export class Gore implements GoreSystem {
   private gibsThisFrame = 0;
   private readonly impacts: ImpactEvents;
   private readonly impactMeta: ImpactMeta = {};
+  private readonly roadDrag = new RoadDrag();
   /** Pre-allocated sliding ragdoll descriptors exposed to audio each frame (zero per-frame heap allocation). */
   private readonly slidePool: RagdollSlide[] = Array.from({ length: 16 }, () => ({
     id: 0, position: new THREE.Vector3(), speed: 0, material: 'flesh', wet: false,
@@ -6904,6 +6906,7 @@ export class Gore implements GoreSystem {
       if (b.holding) this.fallen(b, now);
       if (dt > 0 && stepped) {
         rag.measure(dt, t.calmSpeed, t.calmSpin);
+        if (b.char.roadContact && WoundTuning.level > 0) this.roadDrag.update(b.char, rag, this.ctx);
         rag.muscle?.sampleReflex(dt);
         rag.muscle?.sampleSeize(dt);
       }

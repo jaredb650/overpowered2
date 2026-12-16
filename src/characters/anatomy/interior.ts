@@ -17,6 +17,9 @@ import { FacePart, Organ, Part } from './build';
 import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
+import { RESPONSE_BEGIN, RESPONSE_FRAGMENT, RESPONSE_INNER, RESPONSE_INNER_FIND, RESPONSE_INNER_VERTEX,
+  RESPONSE_VERTEX, RESPONSE_VERTEX_BEGIN } from './materialResponse';
 import { BoneSection } from './boneSections';
 import { KERF_DISCARD } from './kerf';
 import { HEAT_LAYER, HEAT_VERTEX, heatEnabled } from './heat';
@@ -90,7 +93,9 @@ flat varying int vRegion;
 
 const VERT_SKIN_PARS = /* glsl */ `
 uniform int uExtraBase;
+#define OP2_LOOSE ${Part.tear}
 ${WOUND_COMMON}
+${RESPONSE_VERTEX}
 ${WOUND_REGION}
 ${(Gore4.tissue || (Gore4.contact && DevFlags.compression)) && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
 ${OPEN_COMMON}
@@ -106,12 +111,20 @@ const VERT_MAIN = /* glsl */ `
   vSk0 = skinMatrix[0].xyz; vSk1 = skinMatrix[1].xyz; vSk2 = skinMatrix[2].xyz;
   vRegion = op2Region();
   vWoundNear = -1.0;
+  int code = int(aTint.a + 0.5);
+  vPart = code & 7;
+  vSub = code >> 3;
+  ${RESPONSE_VERTEX_BEGIN}
   int op2Count = int(op2Extra(OP2_INFO).x);
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= op2Count) break;
     vec4 t0 = op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS);
     vWoundNear = max(vWoundNear, t0.w + 0.32 - op2Run(position - t0.xyz));
+    ${RESPONSE_INNER_VERTEX}
   }
+  #ifdef OP2_RESPONSE
+  transformed += forcePush;
+  #endif
   #ifdef OP2_PRESS_INSIDE
   // The near wall and its folded scraps must follow the cup while under load.
   // Leave the underlying structure in place during the outward swell.
@@ -120,9 +133,6 @@ const VERT_MAIN = /* glsl */ `
     transformed += op2Cavity(position, normal, 0.0, ignored);
   }
   #endif
-  int code = int(aTint.a + 0.5);
-  vPart = code & 7;
-  vSub = code >> 3;
   // Collapsed to one point until the joint it belongs to has gone.
   if (vPart == ${Part.shard} && ((int(op2Extra(OP2_INFO).z) >> (code >> 3)) & 1) == 0) transformed = vec3(0.0);
 
@@ -219,6 +229,10 @@ const VERT_MAIN = /* glsl */ `
 `;
 
 const FRAG_PARS = /* glsl */ `
+#define OP2_LOOSE ${Part.tear}
+#ifdef OP2_RESPONSE
+uniform float uImprintTime;
+#endif
 ${TISSUE_NOISE}
 #define OP2_COAL_MEAT ${COAL.meat.toFixed(3)}
 #define OP2_COAL_BONE ${COAL.bone.toFixed(3)}
@@ -246,6 +260,7 @@ uniform float uHeatTime;
 uniform highp sampler2D boneTexture;
 uniform int uExtraBase;
 ${WOUND_COMMON}
+${RESPONSE_FRAGMENT}
 ${OPEN_COMMON}
 ${OPEN_PATCHES}
 ${CLING}
@@ -280,6 +295,7 @@ float sCore = 1.0;
 float sGore = 0.0, sChannel = 0.0;
 // Whether this is under a hole at all. Nothing here is fitted so closely that it never comes through the skin.
 float sHole = 1.0;
+${RESPONSE_BEGIN}
 #ifdef OP2_TORN_SURFACES
 float sRecess = 0.0;
 #ifdef OP2_CUT_BANKS
@@ -302,6 +318,7 @@ if (vWoundNear > 0.0) {
     int code = int(t2.w);
     float ragged = fract(t2.w);
     int kind = code & 7;
+    ${RESPONSE_INNER_FIND}
     if (kind == OP2_BURN || kind == OP2_GRAZE || kind == OP2_DENT) continue;
     float depth = length(t2.xyz);
     vec3 axis = t2.xyz / max(depth, 1e-4);
@@ -839,6 +856,7 @@ if (vPart == ${Part.bone} && vSub == ${BoneSection.code}) {
 }
 #endif
 #endif
+${RESPONSE_INNER}
 sAlb *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.58, 0.44, 0.44), sDry), (isBone ? 0.4 : 1.0) * (1.0 - sChar));
 sRough = mix(sRough, max(sRough, 0.62), sDry * (1.0 - sChar));
 diffuseColor.rgb = sAlb;
@@ -923,6 +941,10 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
   if (Gore4.anatomy && DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_STRATA: 1 };
   if (Gore4.tissue && Gore5.fracture && material.defines?.OP2_STRATA) material.defines.OP2_SECTIONS = 1;
   if (heatEnabled() && material.defines?.OP2_STRATA) material.defines.OP2_TEAR_HEAT = 1;
+  if (Gore6.identity && Gore4.identity && material.defines?.OP2_STRATA && ctx.render.qualityLevel !== 0) {
+    material.defines.OP2_RESPONSE = 1;
+    if (heatEnabled()) material.defines.OP2_RESPONSE_HEAT = 1;
+  }
   if (DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
@@ -931,6 +953,7 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
     shader.uniforms.uExtraBase = { value: extraBase };
     shader.uniforms.uFill = { value: 0.6 };
     if (material.defines?.OP2_TEAR_HEAT) shader.uniforms.uHeatTime = { get value() { return ctx.time.elapsed; } };
+    if (material.defines?.OP2_RESPONSE) shader.uniforms.uImprintTime = { get value() { return ctx.time.elapsed; } };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <skinning_pars_vertex>', `#include <skinning_pars_vertex>\n${VERT_SKIN_PARS}`)

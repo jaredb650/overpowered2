@@ -53,6 +53,13 @@ void main() {
   vec2 q = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c) * size;
 
   bool flame = aR.w == 3.0;
+  bool vapour = aR.w == 5.0;
+  if (vapour) {
+    // A narrow rising column opening out as it cools. Rotate the
+    // turbulence inside the column, leaving its axis upright.
+    q = corner * size * vec2(0.42 + 0.17 * k, 1.06);
+    q.x += q.y * 0.17 * s;
+  }
   if (flame) {
     // Fast fire pulls into tongues along its motion instead of flying as round balls.
     vec3 moving = mat3(viewMatrix) * vel;
@@ -65,8 +72,9 @@ void main() {
 
   vec4 view = viewMatrix * vec4(pos, 1.0);
   // Fades as the camera enters it: clip invisible close-up quads in the vertex shader to save fillrate.
-  float near = clamp((-view.z - 0.4) / 1.6, 0.0, 1.0);
+  float near = vapour ? smoothstep(0.13, 0.54, -view.z) : clamp((-view.z - 0.4) / 1.6, 0.0, 1.0);
   float alpha = aC.a * near;
+  if (vapour) alpha *= 1.0 - k * 0.75;
   if (near <= 0.004 || alpha <= 0.004) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
@@ -116,7 +124,14 @@ void main() {
     if (a <= 0.004) discard;
   } else {
     // Half a texel inset keeps the bilinear footprint inside the cell.
-    vec2 uv = vCell + (0.004 + vUv * 0.492);
+    vec2 st = vUv;
+    if (vErode.z > 4.5) {
+      float curl = sin(8.0 * st.y + 6.8 * vRot.x + 6.0 * thr);
+      st.x += curl * 0.121;
+      st.y += (st.x - 0.5) * vRot.y * 0.38;
+      if (any(lessThan(st, vec2(0.0))) || any(greaterThan(st, vec2(1.0)))) discard;
+    }
+    vec2 uv = vCell + (0.004 + st * 0.492);
     vec4 t = texture2D(uAtlas, uv);
     float density = t.r + (t.a - 0.5) * 0.1 * (1.0 - t.r);
     a = smoothstep(thr, thr + vErode.y, density);
@@ -141,7 +156,7 @@ void main() {
     }
   }
 
-  a *= vColor.a * softFade(vViewZ, 0.5);
+  a *= vColor.a * softFade(vViewZ, vErode.z > 4.5 ? 0.041 : 0.5);
   gl_FragColor = vec4(col * a, isGlow ? 0.0 : a);
   ${OUTPUT_FRAG}
 }
@@ -158,6 +173,8 @@ export enum SmokeMode {
   Fire = 3,
   /** Dust rolling off a hot front, briefly lit from inside. */
   Backlit = 4,
+  /** Small, short-lived vents rising directly off a hot seam. */
+  Vapour = 5,
 }
 
 export class SmokeLayer {
@@ -236,7 +253,7 @@ export class SmokeLayer {
     this.s1 = size1;
   }
 
-  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, spin = 0): void {
+  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, spin = 0, rotation?: number): void {
     const ring = this.ring;
     const d = ring.data;
     const o = ring.alloc(this.birth + this.life);
@@ -256,7 +273,7 @@ export class SmokeLayer {
     d[o + 13] = this.s1;
     d[o + 14] = this.drag;
     d[o + 15] = this.buoyancy;
-    d[o + 16] = Math.random() * 6.2832;
+    d[o + 16] = rotation ?? Math.random() * 6.2832;
     d[o + 17] = spin;
     d[o + 18] = this.soft;
     d[o + 19] = this.mode;

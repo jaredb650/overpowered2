@@ -566,6 +566,8 @@ export interface CharacterInstance {
   addWound(boneIndex: number, worldPoint: THREE.Vector3, radius: number): void;
   /** Damages the body itself. Near wounds merge into one bigger wound. Survives into ragdolls, corpses and limbs. */
   wound(hit: WoundHit): void;
+  /** Optional, local-only surface wear while sliding after a vehicle contact. */
+  readonly roadContact?: import('../characters/anatomy/roadContact').RoadContact;
   /**
    * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
    * along the round's path `dir` (world), the part struck balloons round that path out to `girth` (metres, the bump's

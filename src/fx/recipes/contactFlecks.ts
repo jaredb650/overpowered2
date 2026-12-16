@@ -1,12 +1,16 @@
 import { Vector3 } from 'three';
 import type { WoundHit } from '../../core/contracts';
+import { Gore6 } from '../../core/gore6';
+import { heatEnabled } from '../../characters/anatomy/heat';
 import { Family } from '../../gore/damageFamily';
 import type { FxCore } from '../core';
 import { hot } from '../layers/shared';
 import type { ChipShape } from '../layers/chips';
+import { SmokeMode } from '../layers/smoke';
 
 const fibre = hot(0xd1a88c), ash = hot(0x412f29), clay = hot(0x805449), rubber = hot(0x342830);
 const torn = hot(0x93372a), grit = hot(0x937965), ember = hot(0xff5015, 2.5), arc = hot(0x5bddff, 2.7);
+const vapour = hot(0xc1e6ff), glass = hot(0x538fbf), scale = hot(0x9f9080);
 const n = new Vector3(), t = new Vector3(), b = new Vector3(), p = new Vector3(), v = new Vector3();
 const pieces = [0, 2, 8, 3, 5, 7, 11, 6, 7, 10] as const;
 export const MAX_FLECKS = 56;
@@ -29,7 +33,10 @@ export class ContactFlecks {
     if (distance > 24 * 24) return;
     if (this.frame !== now) { this.frame = now; this.used = 0; }
     const close = distance < 8 * 8;
-    const count = Math.min(close ? pieces[f] : Math.ceil(pieces[f] * 0.45), (close ? MAX_FLECKS : 22) - this.used);
+    const local = Gore6.identity && f >= Family.blast && (f !== Family.heat || heatEnabled());
+    const detail = fx.ctx.render?.qualityLevel !== 0 && !fx.ctx.render?.dynamicResolution?.starved;
+    const max = local ? (detail ? (f === Family.blast ? 6 : 4) : 2) : pieces[f];
+    const count = Math.min(close ? max : Math.ceil(max * 0.45), (close ? MAX_FLECKS : 22) - this.used);
     if (count < 1) return;
     this.used += count;
     const at = hit.point;
@@ -54,7 +61,45 @@ export class ContactFlecks {
       v.copy(n).multiplyScalar(0.17 + 0.7 * x);
       let shape: ChipShape = 'shard', color = fibre;
       let life = 0.14 + z * 0.07, delay = 0.017, size = 0.005 + x * 0.004, gravity = -11;
-      switch (f) {
+      if (local) {
+        // Follow the same sequence as the surface. Use the existing
+        // rings and the local seed, including the mist atlas rotation.
+        if (f === Family.energy) {
+          if (detail && fx.smoke && i < 2) {
+            fx.smoke.begin(vapour, 0.37, now + 0.041 + i * 0.125, 0.44 + y * 0.22,
+              0.012, 0.096 + z * 0.056, 4.6, 1.54, 0.44, SmokeMode.Vapour)
+              .add(p.x,p.y,p.z,v.x * 0.4,0.27 + v.y * 0.37,v.z * 0.4,1.6 * u,z * 6.2832);
+            continue;
+          }
+          color = i % 2 ? glass : vapour;
+          delay += x * 0.09;
+          size *= 0.67;
+          v.addScaledVector(t, u * 0.83).addScaledVector(b, w * 0.83);
+        } else if (f === Family.heat) {
+          // Lift one plate at a time, black side up, after the fold crests.
+          shape = 'plate';
+          color = i % 2 ? ash : scale;
+          delay += 0.082 + 0.077 * i;
+          life += 0.24;
+          v.multiplyScalar(0.32).addScaledVector(b, w * 0.14).y += 0.45;
+          gravity = -2.8;
+        } else if (f === Family.vehicle) {
+          // Rubber and lifted fibres part to either side of the rub.
+          const side = i % 2 ? 1 : -1;
+          p.copy(at).addScaledVector(n, 0.008).addScaledVector(t, radius * (x * 1.68 - 0.71))
+            .addScaledVector(b, side * radius * 0.61);
+          color = i % 2 ? rubber : grit;
+          delay += 0.063 * x;
+          size *= 0.75;
+          v.multiplyScalar(0.6).addScaledVector(t, 0.95).addScaledVector(b, side * 0.43);
+        } else {
+          shape = 'plate';
+          color = i % 3 ? ash : fibre;
+          v.addScaledVector(t, u * 1.48).addScaledVector(b, w * 1.48);
+          delay += 0.053 * y;
+          life += 0.07;
+        }
+      } else switch (f) {
         case Family.rapid:
           v.addScaledVector(b, w * 0.66);
           color = i ? clay : fibre;

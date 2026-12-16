@@ -11,7 +11,9 @@ import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
-import { HEAT_RIM, heatEnabled } from './anatomy/heat';
+import { Gore6 } from '../core/gore6';
+import { RESPONSE_BEGIN, RESPONSE_FIND, RESPONSE_FRAGMENT, RESPONSE_SKIN, RESPONSE_VERTEX, ROAD_SKIN } from './anatomy/materialResponse';
+import { HEAT_BUCKLE, HEAT_RIM, HEAT_SCALES, heatEnabled } from './anatomy/heat';
 import { REOPEN_MASK, REOPEN_FINISH } from './anatomy/aging';
 import { IMPRINT_BEGIN, IMPRINT_FIND, IMPRINT_FINISH } from './anatomy/identitySurface';
 import { CONTACT_FOLD, IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
@@ -71,6 +73,7 @@ const VERT_WOUND_PARS = /* glsl */ `
 #ifdef OP2_WEARS
 uniform int uExtraBase;
 ${WOUND_COMMON}
+${RESPONSE_VERTEX}
 ${WEAR_VERTEX}
 ${CHAR_LOOK ? BURN_SHRINK_VERTEX : ''}
 ${WOUND_REGION}
@@ -102,6 +105,8 @@ const VERT_MAIN = /* glsl */ `
 vWear = op2Wear();
 vRegion = op2Region();
 ${CHAR_LOOK ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
+#define OP2_RESPONSE_PARAMS ${EXTRA_PARAMS}
+${HEAT_BUCKLE}
 ${OPENS ? `// Where the skin is open (anatomy/glsl.ts, OPEN_COMMON): is an opening near, and the skin drawn in at a stripped band.
 vOpenNear = op2OpenNear(position, aEdge * 0.01 + 0.03);
 #ifdef OP2_FAR
@@ -201,6 +206,7 @@ uniform highp sampler2DArray tBloodMap;
 uniform highp sampler2D boneTexture;
 uniform int uExtraBase;
 ${WOUND_COMMON}
+${RESPONSE_FRAGMENT}
 #endif
 #if defined(OP2_WOUNDS) || (defined(OP2_FAR) && defined(OP2_SKINNED))
 #define OP2_WEARS
@@ -653,6 +659,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     vec4 fireAt = op2Extra(${EXTRA_FIRE});
     if (fireAt.w > 0.5) n = n * 0.42 + clamp(distance(vBind, fireAt.xyz) / OP2_FIRE_REACH, 0.0, 1.0) * 0.72;
     ${BURN_SURFACE}
+    ${HEAT_SCALES}
     #ifdef OP2_TEAR_HEAT
     if (vapor == 0.0) {
       rimDose = smoothstep(-0.23, 0.46, behind);
@@ -778,6 +785,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     // meat, from the soot line (gore/fire.ts FireTuning.sootFrom, char 0.5) on, as gore makes its pieces dry.
     float wCooked = ${BURN_AWAY ? 'smoothstep(0.35, 0.55, min(burn, 1.0))' : '0.0'};
     ${IMPRINT_BEGIN}
+    ${RESPONSE_BEGIN}
     for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
       if (i >= wounds) break;
       int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
@@ -803,6 +811,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       #endif
       float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
       if (past > t0.w) continue;
+      ${RESPONSE_FIND}
       ${IMPRINT_FIND}
       // Fire and the energy blade seal what they burn: no blood stain round a sear or burn.
       if (kind != OP2_DENT && kind != OP2_BURN && kind != OP2_SEAR) {
@@ -1099,9 +1108,11 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sWoundH -= pit * 0.012;
     }
     ${IMPRINT_FINISH}
+    ${RESPONSE_SKIN}
     ${REOPEN_FINISH}
     ${HEAT_RIM}
   }
+  ${ROAD_SKIN}
   #endif
 
   if (frost > 0.001) {
@@ -1407,6 +1418,10 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
   if (o.wounds && !o.far && Gore4.identity) material.defines = { ...material.defines, OP2_IMPRINT: 1 };
+  if (Gore6.identity && material.defines?.OP2_IMPRINT && ctx.render.qualityLevel !== 0) {
+    material.defines.OP2_RESPONSE = 1;
+    if (heatEnabled()) material.defines.OP2_RESPONSE_HEAT = 1;
+  }
   if (o.wounds && !o.far && Gore4.aging) material.defines = { ...material.defines, OP2_REOPEN: 1 };
   if (o.wounds && !o.far && CAVITY && Gore4.contact && DevFlags.compression) material.defines = { ...material.defines, OP2_CONTACT: 1 };
   if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };

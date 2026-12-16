@@ -1095,6 +1095,8 @@ export class Character implements CharacterInstance {
     return this.book.lastPromoted;
   }
 
+  get roadContact() { return this.book.road; }
+
   cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1, merged = false): boolean {
     const bone = this.bones[boneIndex];
     if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return false;

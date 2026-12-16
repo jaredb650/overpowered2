@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { ARCHETYPES, rigFor } from '../../src/characters/archetypes';
 import { parseModel } from '../../src/characters/model';
 import { measureBody } from '../../src/characters/anatomy/build';
-import { EXTRA_DRAW, BONE_TEXTURE_SIZE } from '../../src/characters/anatomy/glsl';
+import { EXTRA_DRAW, EXTRA_ROAD, EXTRA_VOLUME, BONE_TEXTURE_SIZE } from '../../src/characters/anatomy/glsl';
+import { VOLUME_TEXELS } from '../../src/characters/anatomy/volumeShape';
+
+assert.equal(EXTRA_ROAD, EXTRA_VOLUME + VOLUME_TEXELS);
+assert.equal(EXTRA_DRAW, EXTRA_ROAD + 2);
 
 const root = 'public/assets/characters/';
 const manifest = JSON.parse(readFileSync(root + 'manifest.json', 'utf8'));

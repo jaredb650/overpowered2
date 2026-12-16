@@ -8,7 +8,8 @@ import type { Object3D, Vector3 } from 'three';
 import { Family, type DamageFamily } from '../gore/damageFamily';
 import { BodyVolumes, type VolumeState } from './anatomy/volumeField';
 import { VOLUME_TEXELS, type VolumeShape } from './anatomy/volumeShape';
-import { EXTRA_ALL, EXTRA_IDENTITY, EXTRA_VOLUME, EXTRA_WOUNDS } from './anatomy/glsl';
+import { EXTRA_ALL, EXTRA_IDENTITY, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS } from './anatomy/glsl';
+import { RoadContact } from './anatomy/roadContact';
 import { canLoad, cutSpokes, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
 import { crossCut, incision, sameCut } from './anatomy/incision';
@@ -18,14 +19,15 @@ import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKi
 const EMPTY: readonly DamageCell[] = [];
 type SurfaceSnapshot = ReturnType<WoundBook['save']> & {
   damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[]; cuts?: SectionCuts[];
+  road?: Float32Array;
 };
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
 export class SurfaceWoundBook extends WoundBook {
-  constructor(private readonly texels: Float32Array, private readonly first: number, onCount: (count: number) => void,
-      private readonly anatomy?: { readonly volumes?: readonly VolumeShape[] }, private readonly hidden?: Uint8Array,
+  constructor(private readonly texels: Float32Array, private readonly first: number, private readonly upload: (count: number) => void,
+      private readonly anatomy?: { readonly volumes?: readonly VolumeShape[]; readonly bindPositions?: readonly Vector3[] }, private readonly hidden?: Uint8Array,
       private readonly bones?: readonly Object3D[]) {
-    super(texels, first, onCount);
+    super(texels, first, upload);
   }
 
   private damage?: DamageMemory;
@@ -61,6 +63,20 @@ export class SurfaceWoundBook extends WoundBook {
     this.bulk?.chainChanged(now, this.cells, restored);
   }
   private identity?: Float32Array;
+  road?: RoadContact;
+
+  private roadMark(): RoadContact | undefined {
+    if (this.road) return this.road;
+    const at = this.first + (EXTRA_ROAD - EXTRA_WOUNDS) * 4;
+    if (!Gore6.identity || !this.anatomy?.bindPositions || at + 8 > this.texels.length) return;
+    return this.road = new RoadContact(this.texels.subarray(at, at + 8), this.anatomy.bindPositions, () => this.upload(this.count));
+  }
+
+  private restoreRoad(saved?: Float32Array, chain?: Uint8Array): void {
+    this.road?.data.fill(0);
+    this.road = undefined;
+    if (saved && (!chain || chain[Math.floor(saved[7]!) - 1])) this.roadMark()?.data.set(saved);
+  }
 
   /** A view into the skeleton's existing upload. The snapshot prefix stops
    * before the transient cavity, so save and adopt the used records explicitly. */
@@ -97,6 +113,10 @@ export class SurfaceWoundBook extends WoundBook {
     const i = this.lastSlot;
     const marks = family ? this.marks() : this.identity;
     if (marks) imprint(marks, this.texels, this.first, this.count, i, family, now, travel);
+    if (family === Family.vehicle && marks && Gore6.identity) {
+      const road = this.roadMark();
+      if (road) road.until = now + 3.5;
+    }
     const cell = memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
     const shapes = this.anatomy?.volumes;
     let sweep = false;
@@ -167,6 +187,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   override clear(): void {
     super.clear();
+    this.restoreRoad();
     this.tissue?.clear();
     this.bulk?.clear();
     this.scope = -1;
@@ -209,6 +230,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.scope = -1;
     this.identity?.fill(0);
     if (from instanceof SurfaceWoundBook && from.identity) this.marks()?.set(from.identity);
+    this.restoreRoad(from instanceof SurfaceWoundBook ? from.road?.data : undefined, chain);
     this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
     this.cuts = undefined;
     if (this.bulk) this.bulk.cuts = undefined;
@@ -232,6 +254,7 @@ export class SurfaceWoundBook extends WoundBook {
   override save(now?: number): SurfaceSnapshot {
     const saved: SurfaceSnapshot = super.save();
     if (this.identity && this.count) saved.identity = this.identity.slice(0, this.count * 4);
+    if (this.road && this.road.bone >= 0) saved.road = this.road.data.slice();
     if (this.damage) saved.damage = this.damage.save();
     if (this.cuts) {
       const cuts = this.cuts.save();
@@ -253,6 +276,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.scope = -1;
     this.identity?.fill(0);
     if (saved.identity) this.marks()?.set(saved.identity);
+    this.restoreRoad(saved.road);
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
     this.cuts = Gore6.tissue && Gore6.cutting && saved.cuts && this.anatomy?.volumes
       ? new MaterialCuts(this.anatomy.volumes, saved.cuts) : undefined;
