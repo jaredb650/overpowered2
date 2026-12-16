@@ -86,7 +86,11 @@ export class Film {
   // Units of liquid a clean glove could lift. A report of the same
   // growing pool contributes only the newly wetted area.
   private ink = 0;
-  dose: { remaining: number } | null = null;
+  dose: {
+    remaining: number;
+    covers?(local: Vector3): boolean | undefined;
+    plant?(p: Vector3, fx: number, fz: number): number;
+  } | null = null;
   get remaining(): number { return this.dose ? this.dose.remaining : this.ink; }
   set remaining(v: number) {
     if (this.dose) this.dose.remaining = v;
@@ -128,6 +132,8 @@ export class Film {
     delta.subVectors(p, this.p);
     const depth = delta.dot(this.n);
     if (Math.abs(depth) > floorSkin) return false;
+    const wet = this.support && this.dose?.covers?.(p);
+    if (wet != null) return wet;
     delta.addScaledVector(this.n, -depth);
     if (this.half) delta.addScaledVector(this.axis, -Math.max(-this.half, Math.min(this.half, this.axis.dot(delta))));
     return delta.lengthSq() < this.radius ** 2;
@@ -333,13 +339,14 @@ export class WetContacts {
 
   /** Only for clean feet. Never expose secondary films to wetAt(), so
    * neither splashes nor slides nor the same walker can reset themselves. */
-  boot(who: object, x: number, y: number, z: number): number {
+  boot(who: object, x: number, y: number, z: number, fx = 0, fz = 0): number {
     if (this.ctx.time.elapsed >= this.activeUntil) return 0;
     const f = this.find(this.owners.get(who) ?? 0, pos.set(x, y, z), UP, null, pools, this.motion ? 0.035 : 0.08);
     if (!f) return 0;
     const fresh = Math.min(1, (f.until - this.ctx.time.elapsed) / 2);
-    const steps = Math.max(1, Math.min(4, Math.floor(12 * f.remaining * fresh)));
-    f.remaining = 0;
+    const take = this.motion ? f.dose?.plant?.(pos, fx, fz) ?? f.remaining : f.remaining;
+    const steps = Math.max(1, Math.min(4, Math.floor(12 * take * fresh)));
+    f.remaining -= take;
     this.relays++;
     return steps;
   }

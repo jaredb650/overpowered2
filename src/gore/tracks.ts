@@ -128,7 +128,7 @@ export class Tracks {
     }
     if (walker.until !== undefined && this.ctx.time.elapsed >= walker.until) walker.left = 0;
     if (walker.left <= 0) {
-      const steps = this.blood.contacts?.boot(who, x, y, z);
+      const steps = this.blood.contacts?.boot(who, x, y, z, fx, fz);
       if (steps) {
         this.wet(walker, steps);
         if (walker === this.me) this.footSound(steps, false);
@@ -155,7 +155,7 @@ export class Tracks {
     if (!w) {
       // Most feet are never wet: a walker is only kept once it has stepped in blood.
       if (!this.inSpill(x, y, z)) {
-        const steps = this.blood.contacts?.boot(who, x, y, z);
+        const steps = this.blood.contacts?.boot(who, x, y, z, fx, fz);
         if (!steps) return;
         w = { left: 0, leftFoot: true };
         this.wet(w, steps);

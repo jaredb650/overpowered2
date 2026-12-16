@@ -68,12 +68,31 @@ export class SheetRunoff {
   readonly flights: LiquidFlights;
   readonly pools: LiquidPools;
   private readonly surface = new FixedSurface();
+  private readonly overflow: Stain = { at: 0, floor: 0, captured: false, live: false, position: new Vector3(),
+    normal: new Vector3(), velocity: new Vector3(), size: 0, how: 'drop' };
 
   constructor(private readonly core: FxCore, private readonly takeProbe: (limit?: number) => boolean) {
     this.flights = new LiquidFlights(core, this.stock, takeProbe, this.receive);
-    this.pools = new LiquidPools(core, this.stock, this.flights, takeProbe);
+    this.pools = new LiquidPools(core, this.stock, this.flights, takeProbe, this.overLip);
     this.flow = new SurfaceFlow(core, takeProbe, this.impression, this.stock, this.flights, this.pools);
   }
+
+  /** A full bank can turn down the same box. Use the regular wall
+   * contact, so its thin wake, hanging tip and fall share one owner. */
+  private readonly overLip = (now: number, c: Collider, p: Vector3, n: Vector3, ink: number, seed: number): boolean => {
+    if (Math.abs(n.y) > 0.001) return false;
+    const s = this.overflow;
+    s.at = now;
+    s.position.copy(p);
+    s.normal.copy(n);
+    s.velocity.copy(DOWN);
+    s.size = sizeOf(ink);
+    s.beadSeed = seed;
+    this.surface.hold(c);
+    const accepted = this.land(now, s, this.surface, ink, HOPS - 1, now + 2.0);
+    this.surface.collider = null;
+    return !!accepted;
+  };
 
   get active(): boolean {
     return !!(this.stats.live || this.flow.stats.live || this.flights.stats.live || this.pools.stats.live);

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
+import { mulberry32 } from '../core/math';
+import { BED_ARCHIVE, BED_COUNT, BED_SIZE, type PoolField } from './poolField';
 import type { DecalSound } from './decalSound';
 import type { CraterSet, CraterTier, DecalKind, DecalSystem } from '../core/contracts';
 import type { MaterialPatcher, ShaderHook } from './materials/patch';
@@ -15,6 +18,18 @@ import {
 import {
   DECAL_FRAG_MAIN, DECAL_FRAG_PARS, DECAL_LIGHT, DECAL_METALNESS, DECAL_NORMAL, DECAL_ROUGHNESS, DECAL_VERT_MAIN, DECAL_VERT_PARS,
 } from './decalShader.glsl';
+
+// Three creates two UUIDs per texture from Math.random. Keep allocation
+// synchronous and isolated so this option cannot perturb a seeded run.
+const fieldIds = mulberry32(0x62af7e13);
+function poolTexture(): THREE.DataTexture {
+  const previous = Math.random;
+  try {
+    Math.random = fieldIds;
+    const height = BED_SIZE * (BED_COUNT + BED_ARCHIVE);
+    return new THREE.DataTexture(new Uint8Array(BED_SIZE * height * 2), BED_SIZE, height, THREE.RGFormat);
+  } finally { Math.random = previous; }
+}
 
 const _contact = new THREE.Vector3();
 const _across = new THREE.Vector3();
@@ -207,10 +222,12 @@ declare module '../core/contracts' {
       style?: 'pour' | 'death',
       quietSeed?: number,
     ): number;
+    /** Preserve a static reservoir's last silhouette when its cells retire. */
+    settlePool?(handle: number): void;
     /** Same handle throughout a moving local pool's lifetime. No position
      * checks ownership, a zero length hides the slot on support removal. */
     shapePool?(handle: number, p?: THREE.Vector3, n?: THREE.Vector3, axis?: THREE.Vector3,
-      length?: number, width?: number, strike?: boolean, pull?: number): boolean;
+      length?: number, width?: number, strike?: boolean, pull?: number, field?: PoolField): boolean;
     /**
      * Resizes an existing pool in-place to `diameter` metres and refreshes its wetness timestamp `wetTime`.
      * Set `ripple = true` only when a drop or stream lands inside an existing pour pool; death pools never ripple.
@@ -257,6 +274,10 @@ export class Decals implements DecalSystem {
   private readonly poolGen = new Uint32Array(RING_CAPACITY.blood);
   private poolGenSeq = 0;
   private readonly poolFlow = DevFlags.poolFlow;
+  private readonly beds = this.poolFlow && Gore6.liquid && DevFlags.liquidSheets
+    ? poolTexture() : null;
+  private readonly oldBeds = new Int32Array(BED_ARCHIVE);
+  private archiveAt = 0;
   private readonly recentPools = new Int32Array(40).fill(-1);
   private poolCursor = 0;
   private readonly wakes = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -332,6 +353,12 @@ export class Decals implements DecalSystem {
     if (DevFlags.plateWear && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_PLATE_WEAR: 1 };
     if (DevFlags.wetLandings) material.defines = { ...material.defines, OP2_WET_LANDINGS: 1 };
     if (this.poolFlow) material.defines = { ...material.defines, OP2_POOL_FLOW: 1 };
+    if (this.beds) {
+      material.defines = { ...material.defines, OP2_POOL_FIELD: 1 };
+      this.beds.minFilter = this.beds.magFilter = THREE.LinearFilter;
+      this.beds.needsUpdate = true;
+      material.addEventListener('dispose', () => this.beds!.dispose());
+    }
     const bloodMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     const scorchMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     this.sheetA.value = atlas.albedo;
@@ -343,6 +370,7 @@ export class Decals implements DecalSystem {
     const own = {
       opDecalA: this.sheetA, opDecalS: this.sheetS, opBloodMap: bloodMap, opScorchMap: scorchMap, opDepth: this.depth, opProj: this.proj,
       opWorldTime: this.time, opFade: this.fade, opCraterA: this.craterMap, opCraterRect: { value: craterRects },
+      opPoolField: { value: this.beds },
       opPoolWake: { value: this.wakes }, opPoolDir: { value: this.wakeDirs }, opWakeUntil: this.wakeUntil,
     };
     const hook: ShaderHook = shader => {
@@ -1241,7 +1269,7 @@ export class Decals implements DecalSystem {
    * original outline seed and clock, and never link it to an unrelated
    * world-space neighbour through the neck cache of ordinary pour pools. */
   shapePool(handle: number, p?: THREE.Vector3, n?: THREE.Vector3, axis?: THREE.Vector3,
-    length = 0, width = 0, strike = false, pull = 0): boolean {
+    length = 0, width = 0, strike = false, pull = 0, field?: PoolField): boolean {
     const at = handle & 0x3fff, gen = handle >>> 14, r = this.bloodRing;
     if (!gen || at >= r.live || this.poolGen[at] !== gen) return false;
     if (!p) return true;
@@ -1268,9 +1296,51 @@ export class Decals implements DecalSystem {
       this.data[d + 1] = this.now;
     }
     this.data[d + 3] = lipOf(cell, width / 0.70);
+    if (field && this.beds) {
+      // Only live tracked reservoirs bind tiles. Restore a conventional
+      // stain before returning a tile, so a later owner cannot animate it.
+      this.data[d + 2] = this.data[d + 2]! % 8;
+      this.data[d + 3] = -1 - field.slot;
+      // A negative tile offset is never interpreted as a neck when
+      // this mark eventually collapses into the coarse dry floor map.
+      m[o + 11] = -(field.x0 + 64 * field.z1);
+      if (field.dirty) {
+        this.beds.image.data!.set(field.pixels, field.slot * field.pixels.length);
+        field.dirty = false;
+        this.beds.needsUpdate = true;
+      }
+    }
     if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = i;
     else r.flush = Math.max(r.flush, r.live);
     return true;
+  }
+
+  /** Keep the exact wet perimeter for a small ring of set stains.
+   * Reclaim only a still-owned slot, returning that older stain to its
+   * procedural silhouette before copying the new one. */
+  settlePool(handle: number): void {
+    if (!this.beds || !this.shapePool(handle)) return;
+    const r = this.bloodRing, slot = r.base + (handle & 0x3fff);
+    const d = slot * 4 + 3, from = -1 - this.data[d]!;
+    if (from < 0 || from >= BED_COUNT) return;
+    const to = BED_COUNT + this.archiveAt;
+    const old = this.oldBeds[this.archiveAt]!;
+    if (this.shapePool(old)) {
+      const i = r.base + (old & 0x3fff), o = i * 16;
+      const m = this.matrices;
+      m[o + 11] = 0;
+      this.data[i * 4 + 3] = lipOf(CELL.pool, Math.hypot(m[o + 4]!, m[o + 5]!, m[o + 6]!));
+      if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = i;
+      else r.flush = Math.max(r.flush, r.live);
+    }
+    const stride = BED_SIZE * BED_SIZE * 2;
+    this.beds.image.data!.copyWithin(to * stride, from * stride, (from + 1) * stride);
+    this.beds.needsUpdate = true;
+    this.data[d] = -1 - to;
+    this.oldBeds[this.archiveAt] = handle;
+    this.archiveAt = (this.archiveAt + 1) % BED_ARCHIVE;
+    if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = slot;
+    else r.flush = Math.max(r.flush, r.live);
   }
 
   /**
@@ -1497,6 +1567,8 @@ export class Decals implements DecalSystem {
     this.armourOf.fill(null);
     this.slotCell.fill(0);
     this.poolGen.fill(0);
+    this.oldBeds.fill(0);
+    this.archiveAt = 0;
     this.recentPools.fill(-1);
     this.wakeUntil.value = 0;
     for (const wake of this.wakes) wake.w = 0;

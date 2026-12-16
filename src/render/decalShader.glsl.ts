@@ -12,6 +12,7 @@
  * A blast's mark (kind 6) is a picture on the crater atlas (`craterAtlas.ts`): `aDecal.x` is its place there, and the
  * fraction (/ 0.9) how strongly its embers glow while it is fresh.
  */
+import { BED_ARCHIVE, BED_COUNT, BED_SIZE, BED_STEP } from './poolField';
 import { MapTuning } from './BloodMap';
 import { CRATER_ATLAS } from './craterAtlas';
 import { CRATER_FADE, CRATER_GLOW } from './craters';
@@ -79,6 +80,16 @@ if (opKindV == 1.0 && opCell >= ${f(CELL.pool)} && opCell < ${f(CELL.pool + 3)})
   // The procedural pools have no atlas rectangle. Reuse it for two necks.
   // Plane vertices have z=0, so the normal column's w cannot move a vertex.
   vOpRect = opNecks(instanceMatrix[2].w);
+  #ifdef OP2_POOL_FIELD
+  if (aDecal.w < 0.0) {
+    // Top faces use local X and -Z. The unmirrored quad bounds just
+    // the wet cells. Rect holds its first corner and signed tile scale.
+    float corner = -instanceMatrix[2].w;
+    vec2 atlas = vec2(${f(BED_SIZE)}, ${f(BED_SIZE * (BED_COUNT + BED_ARCHIVE))});
+    vec2 start = vec2(mod(corner, 64.0), floor(corner / 64.0) + 1.0 - (1.0 + aDecal.w) * ${f(BED_SIZE)});
+    vOpRect = vec4(start / atlas, vec2(1.0, -1.0) * vOpSize / (${f(BED_STEP)} * atlas));
+  }
+  #endif
   vOpWake = vec4(0.0);
   if (opWorldTime < opWakeUntil && opWorldTime - aDecal.y < ${f(POOL_WET_SECONDS)}) {
     float newest = ${f(WAKE_SECONDS)};
@@ -105,6 +116,9 @@ const detail = [(CELL.detail % SHEET.smallCols) / SHEET.smallCols, Math.floor(CE
 export const DECAL_FRAG_PARS = /* glsl */ `
 uniform sampler2D opDecalA;
 uniform sampler2D opDecalS;
+#ifdef OP2_POOL_FIELD
+uniform sampler2D opPoolField;
+#endif
 uniform sampler2D opBloodMap;
 uniform sampler2D opScorchMap;
 uniform sampler2D opCraterA;
@@ -351,6 +365,37 @@ if (opKind > 5.5) {
   vec2 dmy = dFdy(m);
   vec2 mFw = abs(dmx) + abs(dmy);
   float near = 1.0 - smoothstep(0.08, 0.3, max(mFw.x, mFw.y));
+  #ifdef OP2_POOL_FIELD
+  if (opPourPool && vOpDecal.w < 0.0) {
+    vec2 uvField = vOpRect.xy + opP * vOpRect.zw;
+    vec2 texel = vec2(0.72 / ${f(BED_SIZE)}, -0.72 / ${f(BED_SIZE * (BED_COUNT + BED_ARCHIVE))});
+    vec2 profile = texture2D(opPoolField, uvField).rg;
+    // A centred difference spans several screen pixels on close-ups.
+    // This keeps the glint travelling across the crest at cell boundaries.
+    vec2 a = texture2D(opPoolField, uvField - vec2(texel.x, 0.0)).rg;
+    vec2 b = texture2D(opPoolField, uvField + vec2(texel.x, 0.0)).rg;
+    vec2 c = texture2D(opPoolField, uvField - vec2(0.0, texel.y)).rg;
+    vec2 d = texture2D(opPoolField, uvField + vec2(0.0, texel.y)).rg;
+    profile = profile * 0.52 + (a + b + c + d) * 0.12;
+    vec2 grain = opDetailGrad(m, dmx, dmy).rg;
+    float field = profile.r - 0.36 + near * (grain.y - 0.5) * 0.15;
+    float aa = max(fwidth(field), 0.01);
+    float cover = clamp(field / aa + 0.5, 0.0, 1.0);
+    // Use coverage for the meniscus, and actual local depth for the
+    // interior normal. A wiped patch leaves a shallow, duller skin.
+    float wet = smoothstep(0.03, 0.36, profile.g);
+    vec2 head = vec2(0.68, 0.90);
+    vec2 slope = vec2(dot(a - b, head), dot(c - d, head));
+    if (cover < 0.004 || texelFetch(opPoolField, ivec2(uvField * vec2(textureSize(opPoolField, 0))), 0).r == 1.0) discard;
+    opCrack = grain.r * near;
+    opLip = wet * (1.0 - smoothstep(0.0, 0.32, field));
+    opRim = 1.0 - smoothstep(0.0, 0.60, field);
+    opThick = mix(0.14, 0.98, smoothstep(0.0, 0.67, profile.g)) * cover;
+    opPoolDepth = wet * smoothstep(0.16, 0.74, profile.g);
+    opTilt = slope * near * wet * (0.19 + 0.31 * opLip);
+    opA = vec4(1.0, 1.0, 1.0, cover * mix(0.54, 0.995, wet));
+  } else
+  #endif
   if (opPourPool) {
     // Cohesive pour & death pools: deep dark-red thick center, mirror-like wet surface, raised meniscus rim (lipOf).
     // fract(vOpDecal.x) encodes pool mode: <0.35 pour (no ripple), 0.35..0.68 pour (active drop/stream ripple), >0.68 death pool (lobed, never ripples).
@@ -726,6 +771,15 @@ if (opBlood) {
     reflectedLight.indirectSpecular *= mix(0.22, mix(0.24, 1.75, smoothstep(0.08, 0.38, opPourSheen)), opPourWet);
     vec3 opPourSpec = reflectedLight.directSpecular * mix(1.0, mix(2.2, 3.2, max(opLip, opPourSheen * 0.8)), opPourWet);
     reflectedLight.directSpecular = opPourSpec / (1.0 + max(opPourSpec - vec3(0.45), vec3(0.0)) * 1.15 + opLight * 0.25);
+    #ifdef OP2_POOL_FIELD
+    if (vOpDecal.w < 0.0) {
+      // A thin displaced skin is much less reflective than a loaded
+      // crest. Keep the wet glint from bleaching the entire trough.
+      float gloss = 0.13 + 0.87 * smoothstep(0.18, 0.83, opThick);
+      reflectedLight.indirectSpecular *= gloss * 0.64;
+      reflectedLight.directSpecular *= gloss / (1.0 + (5.5 - 3.0 * opLip) * reflectedLight.directSpecular);
+    }
+    #endif
   } else {
     // A wet floor mirrors the whole sky at a low angle and blood would go pale with it: ordinary stains keep glints, not the sheen.
     reflectedLight.indirectSpecular *= 0.4;

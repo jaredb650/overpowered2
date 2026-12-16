@@ -2,13 +2,16 @@ import { Quaternion, Vector3 } from 'three';
 import { CG, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
 import { clamp, smoothstep } from '../core/math';
+import { BED_COUNT, BED_STEP } from '../render/poolField';
 import type { FxCore } from './core';
-import type { Collider, Inventory, LiquidFlights, Probe } from './liquidFlight';
+import { HOPS, type Collider, type Inventory, type LiquidFlights, type Probe } from './liquidFlight';
+import { PoolBed } from './poolBed';
 import { FixedSurface } from './stains';
 
-const up = new Vector3(0, 1, 0);
+const up = new Vector3(0, 1, 0), down = new Vector3(0, -1, 0), eye = new Vector3();
 const pos = new Vector3(), normal = new Vector3(), axis = new Vector3(), impulse = new Vector3();
 const local = new Vector3(), localAxis = new Vector3(), half = new Vector3();
 const across = new Vector3(), direction = new Vector3();
@@ -17,11 +20,24 @@ const inverse = new Quaternion(), rotation = new Quaternion();
 /** One dose object per pool lifetime. Old contacts can hold a reference
  * after eviction without ever being able to spend a later pool's ink. */
 class Dose {
-  constructor(private readonly stock: Inventory, public ink: number) {}
+  bed?: PoolBed;
+  constructor(private readonly stock: Inventory, public ink: number, private readonly support: FixedSurface) {}
+  covers(p: Vector3): boolean | undefined { return this.bed?.covers(p); }
+  plant(p: Vector3, fx: number, fz: number): number {
+    if (!this.bed || this.ink <= 0.48) return this.ink;
+    inverse.copy(this.support.rotation).invert();
+    local.subVectors(p, this.support.center).applyQuaternion(inverse);
+    direction.set(fx, 0, fz).applyQuaternion(inverse);
+    direction.y = 0;
+    if (direction.lengthSq() < 1e-6) direction.set(0, 0, 1);
+    this.bed.press(local, direction.normalize());
+    return 0.48;
+  }
   get remaining(): number { return this.ink; }
   set remaining(value: number) {
     if (!(value >= 0 && value < this.ink)) return;
     this.stock.picked += this.ink - value;
+    this.bed?.scale(value / this.ink);
     this.ink = value;
   }
 }
@@ -69,14 +85,41 @@ class Pool {
 export class LiquidPools {
   private readonly slots = Array.from({ length: 20 }, () => new Pool());
   private readonly hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
-  readonly stats = { live: 0, formed: 0, merged: 0, carried: 0, lifted: 0, splashes: 0, supplied: 0 };
+  // A receiving pool can itself call raycastInto while merging.
+  private readonly lipHit: RayHit = { ...this.hit, point: new Vector3(), normal: new Vector3() };
+  private readonly beds: PoolBed[] = [];
+  private cursor = 0;
+  readonly stats = { live: 0, formed: 0, merged: 0, carried: 0, lifted: 0, splashes: 0, supplied: 0,
+    fields: 0, scans: 0, confined: 0, displaced: 0, plants: 0, seams: 0, drains: 0, drained: 0 };
 
   constructor(private readonly core: FxCore, private readonly stock: Inventory,
-    private readonly flights: LiquidFlights, private readonly takeProbe: Probe) {}
+    private readonly flights: LiquidFlights, private readonly takeProbe: Probe,
+    private readonly overLip: (now: number, c: Collider, p: Vector3, n: Vector3, ink: number, seed: number) => boolean) {}
+
+  private enabled(): boolean {
+    const { render, physics } = this.core.ctx;
+    return Gore4.liquid && Gore5.liquid && Gore6.liquid && DevFlags.liquidSheets && DevFlags.poolFlow && !this.core.stains.capturing &&
+      (render.qualityLevel ?? 0) >= 2 && !render.dynamicResolution?.starved && !!physics.world?.intersectionsWithShape;
+  }
+
+  private field(r: Pool, now: number): void {
+    if (r.dose.bed || r.dose.ink < 0.105 || !this.enabled()) return;
+    eye.setFromMatrixPosition(this.core.ctx.render.camera.matrixWorld);
+    across.copy(r.local).applyQuaternion(r.support.rotation).add(r.support.center);
+    if (eye.distanceToSquared(across) > 49) return;
+    let bed = this.beds.find(b => !b.active);
+    if (!bed) {
+      if (this.beds.length >= BED_COUNT) return;
+      this.beds.push(bed = new PoolBed(this.beds.length));
+    }
+    bed.start(now, r.local, r.half, r.seed, r.dose.ink, r.support);
+    r.dose.bed = bed;
+    this.stats.fields++;
+  }
 
   /** Merge only on the same physical face. A seam between two moving
    * panels remains a seam even while the two boxes touch. */
-  collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider, carried = false): boolean {
+  collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider, carried = false, fromEdge?: PoolBed): boolean {
     const { decals } = this.core.ctx.render;
     if (!decals.shapePool || !decals.placePool || ink < 0.012 || n.y < 0.6 ||
         c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return false;
@@ -86,6 +129,8 @@ export class LiquidPools {
     c.translation(pos);
     local.subVectors(p, pos).applyQuaternion(inverse);
     local.y = half.y;
+    local.x = clamp(local.x, -half.x, half.x);
+    local.z = clamp(local.z, -half.z, half.z);
     localAxis.copy(v).applyQuaternion(inverse);
     localAxis.y = 0;
     const speed = localAxis.length();
@@ -99,6 +144,7 @@ export class LiquidPools {
       }
       if (r.until < oldest.until) oldest = r;
       if (r.support.collider !== c || now >= r.until || !r.half.equals(half) ||
+          (r.dose.bed && !r.dose.bed.fits(local)) ||
           r.local.distanceToSquared(local) > (r.extent() + Math.min(0.12, Math.sqrt(ink) * 0.11)) ** 2 ||
           !decals.shapePool(r.handle)) continue;
       direction.subVectors(local, r.local);
@@ -119,6 +165,7 @@ export class LiquidPools {
         if (r.axis.dot(direction) < 0) direction.negate();
         r.axis.lerp(direction, share * 0.64).normalize();
       }
+      r.dose.bed?.add(now, local, ink);
       r.previous.copy(r.center);
       r.local.lerp(local, share);
       r.initial = r.radius;
@@ -128,10 +175,16 @@ export class LiquidPools {
       r.until = now + 8;
       r.aspect = 1.16 + 0.21 * Math.min(1, speed);
       r.pull = 0.88;
+      this.field(r, now);
+      if (r.dose.bed) {
+        r.dose.bed.join(fromEdge);
+        r.dose.bed.drainAt = fromEdge ? Infinity : now + 0.10;
+      }
       this.update(r, now, true);
       this.stats.merged++;
       return true;
     }
+    if (fromEdge && !free) return false;
     const r = free ?? oldest;
     if (!free) this.retire(r);
     r.support.hold(c);
@@ -146,7 +199,12 @@ export class LiquidPools {
     r.seed = seed;
     r.carried = carried;
     if (carried) this.stats.carried++;
-    r.dose = new Dose(this.stock, ink);
+    r.dose = new Dose(this.stock, ink, r.support);
+    this.field(r, now);
+    if (fromEdge && r.dose.bed) {
+      r.dose.bed.join(fromEdge);
+      r.dose.bed.drainAt = Infinity;
+    }
     r.peak = ink;
     r.aspect = 1.08 + 0.41 * Math.min(1, speed);
     r.pull = 0.4 + Math.min(0.5, speed);
@@ -164,34 +222,54 @@ export class LiquidPools {
     const swell = 1 + 0.085 * Math.sin(2 * Math.PI * t) * (1 - t);
     r.radius = (r.initial + (r.extent() - r.initial) * t) * swell;
     const stretch = Math.sqrt(r.aspect + (1 - r.aspect) * 0.78 * t);
-    const length = 2 * r.radius * stretch, width = 2 * r.radius / stretch;
+    let length = 2 * r.radius * stretch, width = 2 * r.radius / stretch;
     const h = r.half;
-    // Keep the entire decal on the support even at a corner. A narrow
-    // ledge stores more depth instead of spilling a quad across the gap.
+    // Small, distant and overflow spots keep the conservative ellipse.
+    // The detailed path clips cells to the face and spends a wet edge.
     local.copy(r.previous).lerp(r.local, t);
     const clearance = Math.min(length * 0.65, h.x, h.z);
     local.x = clamp(local.x, -h.x + clearance, h.x - clearance);
     local.z = clamp(local.z, -h.z + clearance, h.z - clearance);
-    r.center.copy(local);
+    const bed = r.dose.bed;
+    bed?.refresh();
+    r.center.copy(bed?.center ?? local);
     r.pose();
-    if (!render.decals.shapePool?.(r.handle, pos, normal, axis, length, width, pulse, r.pull * (1 - 0.68 * t))) {
+    if (bed) {
+      axis.set(1, 0, 0).applyQuaternion(r.support.rotation);
+      length = bed.length * 0.70;
+      width = bed.width * 0.70;
+    }
+    if (!render.decals.shapePool?.(r.handle, pos, normal, axis, length, width, pulse, r.pull * (1 - 0.68 * t), bed)) {
       this.retire(r, true);
       return;
     }
     // A repeated report moves the same dose, never grants a new one.
     // The earlier transfer path only knows single-use impressions.
     const shared = Gore6.transfer;
+    const pickup = shared && bed ? bed.radius : r.radius;
     if (Gore4.transfer && DevFlags.wetTransfer && gore?.sheetDeposit && r.dose.ink >= 0.08 &&
-        (!r.reported || (shared && (pulse || t === 1 || Math.abs(r.reported - r.radius) > 0.009)))) {
-      gore.sheetDeposit(pos, normal, r.radius, r.dose.ink, r.support.collider, r.dose);
+        (!r.reported || (shared && (pulse || t === 1 || Math.abs(r.reported - pickup) > 0.009)))) {
+      gore.sheetDeposit(pos, normal, pickup, r.dose.ink, r.support.collider, r.dose);
       if (!r.reported) this.stats.supplied++;
-      r.reported = r.radius;
+      r.reported = pickup;
     }
     r.growing = t < 1;
     r.was = r.dose.ink;
   }
 
+  private releaseBed(r: Pool): void {
+    const b = r.dose.bed;
+    if (!b) return;
+    b.split();
+    b.active = false;
+    r.dose.bed = undefined;
+  }
+
   private retire(r: Pool, invalid = false): void {
+    if (r.dose.bed) {
+      this.releaseBed(r);
+      if (!invalid && !r.carried) this.core.ctx.render.decals.settlePool?.(r.handle);
+    }
     if (invalid || r.carried) this.core.ctx.render.decals.shapePool?.(r.handle, pos);
     this.stock.residue += r.dose.ink;
     r.dose.ink = 0;
@@ -199,9 +277,50 @@ export class LiquidPools {
     this.stats.live--;
   }
 
+  /** At an outlet check the actual surface beyond the edge. A flush
+   * neighbour takes its share directly. An open drop uses a swept
+   * flight, so a moving shelf can catch it on the way down. */
+  private drain(now: number, r: Pool, b: PoolBed): boolean {
+    const ink = b.offer(now);
+    if (ink < 0.024 || !this.takeProbe()) return false;
+    const { rotation: q, center } = r.support, h = this.lipHit;
+    const edge = b.edge;
+    if (b.outward.x) edge.x = b.outward.x * r.half.x;
+    else edge.z = b.outward.z * r.half.z;
+    direction.copy(b.outward).applyQuaternion(q);
+    across.copy(edge).applyQuaternion(q).add(center).addScaledVector(direction, BED_STEP * 0.72);
+    pos.copy(across);
+    pos.y += 0.014;
+    const found = this.core.ctx.physics.raycastInto(pos, down, 0.042, CG.World, h);
+    b.drainAt = now + 0.12;
+    if (found) {
+      if (!h.collider || h.collider === r.support.collider || h.point.y > across.y + 0.002 || h.normal.y < 0.6 ||
+          !this.collect(now, h.point, h.normal, direction, ink, r.seed, h.collider, false, b)) return false;
+      this.stats.seams++;
+    } else {
+      pos.copy(edge).applyQuaternion(q).add(center);
+      if (!this.overLip(now, r.support.collider!, pos, direction, ink, r.seed)) {
+        impulse.copy(direction).multiplyScalar(0.15);
+        impulse.y -= 0.14;
+        if (!this.flights.release(now, across, impulse, ink, r.seed, 1.42, HOPS, now + 1.1)) return false;
+      }
+      this.stats.drains++;
+    }
+    b.debit(now);
+    r.dose.ink -= ink;
+    this.stats.drained += ink;
+    return true;
+  }
+
   sync(now: number): void {
-    const { decals } = this.core.ctx.render;
-    for (const r of this.slots) {
+    const { decals, camera } = this.core.ctx.render;
+    const enabled = this.enabled();
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    let scans = 0;
+    const start = this.cursor;
+    for (let i = 0; i < this.slots.length; i++) {
+      const index = (i + start) % this.slots.length;
+      const r = this.slots[index]!;
       const s = r.support, c = s.collider;
       if (!c) continue;
       if (!decals.shapePool?.(r.handle) || !c.isValid() || !c.isEnabled() ||
@@ -215,6 +334,7 @@ export class LiquidPools {
       if (moved) {
         if (!r.carried) this.stats.carried++;
         r.carried = true;
+        r.dose.bed?.move(now, rotation);
         s.center.copy(pos);
         s.rotation.copy(rotation);
       }
@@ -229,7 +349,33 @@ export class LiquidPools {
         r.initial = r.radius;
         r.previous.copy(r.center);
       }
-      if (moved || lifted || r.growing) this.update(r, now, lifted);
+      const bed = r.dose.bed;
+      let changed = false;
+      if (bed) {
+        this.stats.plants += bed.presses;
+        bed.presses = 0;
+        if (r.dose.ink < 0.012) {
+          this.releaseBed(r);
+          changed = true;
+        } else if (enabled) {
+          r.pose();
+          if (eye.distanceToSquared(pos) <= 49) {
+            if (scans < 2 && now >= bed.scanAt && this.takeProbe()) {
+              bed.survey(now, this.core.ctx.physics, s);
+              this.stats.scans++;
+              this.stats.displaced += bed.displaced;
+              bed.displaced = 0;
+              this.cursor = (index + 1) % this.slots.length;
+              scans++;
+            }
+            const confined = bed.confined;
+            changed = bed.advance(now);
+            if (!confined && bed.confined) this.stats.confined++;
+            if (r.dose.ink > 0.08 && this.drain(now, r, bed)) changed = true;
+          }
+        }
+      }
+      if (moved || lifted || r.growing || changed) this.update(r, now, lifted);
     }
   }
 
@@ -241,9 +387,17 @@ export class LiquidPools {
       if (!r.support.collider || r.dose.ink < 0.075 || now < r.pausedUntil || now >= r.until ||
           !r.support.valid() || !this.core.ctx.render.decals.shapePool?.(r.handle)) continue;
       r.pose();
+      const bed = r.dose.bed;
+      if (bed) {
+        if (pos.distanceToSquared(point) > (radius + bed.radius) ** 2) continue;
+        const s = r.support;
+        local.subVectors(point, s.center).applyQuaternion(inverse.copy(s.rotation).invert());
+        if (!bed.nearest(local, pos)) continue;
+        pos.applyQuaternion(s.rotation).add(s.center);
+      }
       direction.subVectors(pos, point);
       const d = direction.length();
-      if (d >= radius || direction.dot(normal) > 0.035 || d > 0.08 && (!this.takeProbe(4) ||
+      if (d >= radius || direction.dot(normal) > 0.035 || d > (bed ? 0.02 : 0.08) && (!this.takeProbe(4) ||
           this.core.ctx.physics.raycastInto(point, direction.normalize(), d - 0.015, CG.World, this.hit))) continue;
       const energy = Math.min(1, strength * 0.25) * (1 - d * d / (radius * radius));
       if (energy < 0.16) continue;
@@ -254,6 +408,7 @@ export class LiquidPools {
       impulse.setLength(0.54 + 1.32 * energy).addScaledVector(normal, 0.65 + 1.72 * energy);
       pos.addScaledVector(normal, 0.006);
       if (!this.flights.release(now, pos, impulse, ink, r.seed, 1.38, 1, now + 1.6)) return;
+      r.dose.bed?.scale(1 - ink / r.dose.ink);
       r.dose.ink -= ink;
       r.axis.copy(impulse).projectOnPlane(normal).normalize().applyQuaternion(inverse.copy(r.support.rotation).invert());
       r.aspect = 1.20 + energy;
@@ -270,7 +425,8 @@ export class LiquidPools {
 
   get ink(): number {
     let total = 0;
-    for (const r of this.slots) if (r.support.collider) total += r.dose.ink;
+    // Sum physical cells for diagnostics, independently of the dose.
+    for (const r of this.slots) if (r.support.collider) total += r.dose.bed?.ink ?? r.dose.ink;
     return total;
   }
 
@@ -278,5 +434,6 @@ export class LiquidPools {
     for (const r of this.slots) if (r.support.collider) this.retire(r, true);
     const s = this.stats;
     s.live = s.formed = s.merged = s.carried = s.lifted = s.splashes = s.supplied = 0;
+    s.fields = s.scans = s.confined = s.displaced = s.plants = s.seams = s.drains = s.drained = this.cursor = 0;
   }
 }

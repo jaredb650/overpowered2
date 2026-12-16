@@ -1,5 +1,5 @@
 import { MeshStandardMaterial, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Ctx, MaterialLibrary } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
@@ -66,6 +66,20 @@ async function fixture(bottom = 0.6) {
 }
 
 describe('a sheet drop meeting the world', () => {
+  it('leaves the boot random stream identical with or without the pool texture', () => {
+    const original = DevFlags.poolFlow;
+    const rng = vi.spyOn(Math, 'random');
+    onTestFinished(() => { DevFlags.poolFlow = original; });
+    const boot = (enabled: boolean) => {
+      DevFlags.poolFlow = enabled;
+      rng.mockClear();
+      new Decals({ apply: (m: MeshStandardMaterial) => m } as unknown as MaterialPatcher, {} as BakedSet);
+      expect(Math.random).toBe(rng);
+      return rng.mock.calls.length;
+    };
+    expect(boot(true)).toEqual(boot(false));
+  });
+
   it('moves the contact to the lip, peels one drop, and lets one boot lift only its actual landing', async () => {
     const f = await fixture();
     const rng = vi.spyOn(Math, 'random');
@@ -679,7 +693,10 @@ describe('one finite load through the air, moving supports and pickup', () => {
     expect(f.liquid.balance().issued).toBeCloseTo(0.66);
   });
 
-  it('lifts at the drawn center when the edge of a ledge has forced the pool inward', async () => {
+  it.each([false, true])('lifts at the drawn center on a narrow ledge (poolFlow=%s)', async enabled => {
+    const prior = DevFlags.poolFlow;
+    DevFlags.poolFlow = enabled;
+    onTestFinished(() => { DevFlags.poolFlow = prior; });
     const f = await fixture();
     const ledge = f.physics.addStaticBox(v(0, 0.4, 1), v(0.4, 0.1, 0.4), null, 'concrete');
     f.physics.step(1 / 60);
@@ -689,7 +706,15 @@ describe('one finite load through the air, moving supports and pickup', () => {
     checked(f, 0.55);
     const m = f.decals.mesh.instanceMatrix.array, o = f.decals.base('blood') * 16;
     const center = m[o + 12]!;
-    expect(center).toBeLessThan(0.27);
+    if (enabled) {
+      // The wet band reaches the lip and spends part of the load.
+      expect(center).toBeLessThan(0.395);
+      expect(pools.stats.drains).toBeGreaterThan(0);
+      expect(f.liquid.balance().pooled).toBeLessThan(0.86);
+    } else {
+      expect(center).toBeLessThan(0.27);
+      expect(pools.stats.drains).toBe(0);
+    }
     pools.pressure(0.56, v(center, 0.53, 1), v(-1), 0.09, 4);
     expect(pools.stats.splashes).toBe(1);
     expect(f.liquid.balance().error).toBeCloseTo(0, 9);
@@ -827,5 +852,162 @@ describe('secondary liquid contacts and overload', () => {
     checked(f, 1.2, 0.15);
     expect(f.liquid.balance()).toMatchObject({ issued: 0.38, lost: 0.38, air: 0, pooled: 0 });
     expect(f.decals.live('blood')).toBe(0);
+  });
+});
+
+describe('finite spreading on the actual receiver', () => {
+  const up = v(0, 1);
+  function deposit(f: Fixture, p: Vector3, ink: number, c = f.floor, now = 0) {
+    const { stock, pools } = f.liquid.runoff;
+    stock.issued += ink;
+    expect(pools.collect(now, p, up, v(), ink, 0.38, c)).toBe(true);
+  }
+
+  it('fills a narrow channel, leaves the far bank dry and resumes when the gate opens', async () => {
+    const f = await fixture(), { pools } = f.liquid.runoff;
+    const west = f.physics.addStaticBox(v(-0.058, 0.035, 1), v(0.009, 0.035, 0.45), null, 'concrete');
+    f.physics.addStaticBox(v(0.058, 0.035, 1), v(0.009, 0.035, 0.45), null, 'concrete');
+    f.physics.step(1 / 60);
+    const roll = vi.spyOn(Math, 'random');
+    deposit(f, v(0, 0, 1), 1.4);
+    checked(f, 1.8);
+    expect(pools.stats.confined).toBe(1);
+    expect(f.wet.find(0, v(0, 0, 1.15), up, f.floor)).not.toBeNull();
+    expect(f.wet.boot({}, -0.075, 0, 1)).toBe(0);
+    expect(f.wet.boot({}, 0.075, 0, 1)).toBe(0);
+    expect(f.liquid.balance().pooled).toBeCloseTo(1.4, 12);
+    f.physics.world.removeCollider(west, false);
+    f.physics.step(1 / 60);
+    checked(f, 2.8, 1.82);
+    expect(f.wet.find(0, v(-0.075, 0, 1), up, f.floor)).not.toBeNull();
+    expect(f.wet.boot({}, 0.075, 0, 1)).toBe(0);
+    expect(roll).not.toHaveBeenCalled();
+  });
+
+  it('sends a quiet field downhill when its carrier tilts', async () => {
+    const f = await fixture(), { pools } = f.liquid.runoff;
+    const top = v(0, 0.51, 1);
+    const base = v(0, 0.46, 1);
+    const a = f.physics.addStaticBox(base, v(0.38, 0.05, 0.18), null, 'concrete');
+    f.physics.step(1 / 60);
+    deposit(f, top, 0.94, a);
+    checked(f, 2);
+    expect(pools.stats.drains).toBe(0);
+    a.setRotation(new Quaternion().setFromAxisAngle(v(1), 0.39));
+    f.physics.step(1 / 60);
+    checked(f, 4, 2.02);
+    expect(pools.stats.carried).toBe(1);
+    expect(pools.stats.drains).toBeGreaterThan(0);
+    expect(f.liquid.balance().issued).toBe(0.94);
+  });
+
+  it('gives a flush neighbour its own finite cells before the two panels separate', async () => {
+    const f = await fixture(), { pools } = f.liquid.runoff;
+    const a = f.physics.addStaticBox(v(-0.25, 0.42, 1), v(0.25, 0.06, 0.40), null, 'concrete');
+    const b = f.physics.addStaticBox(v(0.25, 0.42, 1), v(0.25, 0.06, 0.40), null, 'concrete');
+    f.physics.step(1 / 60);
+    deposit(f, v(-0.038, 0.48, 1), 1.32, a);
+    checked(f, 1.75);
+    expect(pools.stats.seams).toBeGreaterThan(0);
+    expect(pools.stats.drains).toBe(0);
+    const left = f.wet.find(0, v(-0.075, 0.48, 1), up, a);
+    const right = f.wet.find(0, v(0.035, 0.48, 1), up, b);
+    expect(left!.remaining + right!.remaining).toBeCloseTo(1.32, 12);
+    expect(right!.remaining).toBeCloseTo(pools.stats.drained, 12);
+    const before = left!.remaining;
+    b.setTranslation(v(1.05, 0.42, 1));
+    f.physics.step(1 / 60);
+    f.tick(1.76);
+    f.wet.update();
+    expect(f.wet.boot({}, 0.035, 0.48, 1)).toBe(0);
+    expect(f.wet.boot({}, 0.835, 0.48, 1)).toBeGreaterThan(0);
+    expect(left!.remaining).toBe(before);
+    expect(f.liquid.balance().error).toBeCloseTo(0, 12);
+  });
+
+  it.each([7, 120])('feeds a supported wall run and a lower tray at %i Hz, with no extra source', async hz => {
+    const f = await fixture(), { pools, stats, flights } = f.liquid.runoff;
+    const ledge = f.physics.addStaticBox(v(-0.28, 0.80, 1), v(0.28, 0.065, 0.40), null, 'concrete');
+    f.physics.step(1 / 60);
+    const rng = vi.spyOn(Math, 'random');
+    deposit(f, v(-0.040, 0.865, 1), 1.23, ledge);
+    checked(f, 4.5, 0, hz);
+    expect(pools.stats.drains).toBeGreaterThan(0);
+    expect(stats.runs).toBeGreaterThan(0);
+    expect(flights.stats.landed).toBeGreaterThan(0);
+    expect(f.liquid.balance().residue).toBeGreaterThan(0);
+    expect(f.liquid.balance().lost).toBe(0);
+    expect(f.liquid.balance().issued).toBeCloseTo(1.23);
+    expect(f.wet.find(0, v(0.036, 0, 1), up, f.floor)).not.toBeNull();
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('a sliding box pushes out a wet band and a planted sole lifts part of what remains', async () => {
+    const f = await fixture(), { pools } = f.liquid.runoff;
+    const bar = f.physics.addStaticBox(v(-0.4, 0.05, 1), v(0.028, 0.05, 0.14), null, 'concrete');
+    f.physics.step(1 / 60);
+    deposit(f, v(0, 0, 1), 1.5);
+    checked(f, 0.7);
+    for (let i = 0; i < 8; i++) {
+      bar.setTranslation(v(-0.22 + i * 0.03, 0.05, 1));
+      f.physics.step(1 / 60);
+      f.tick(0.8 + i / 15);
+      expect(f.liquid.balance().error).toBeCloseTo(0, 11);
+    }
+    expect(pools.stats.displaced).toBeGreaterThan(12);
+    expect(f.wet.boot({}, -0.01, 0, 1)).toBe(0);
+    const rng = vi.spyOn(Math, 'random');
+    expect(f.wet.boot({}, 0.056, 0, 1, 0, 1)).toBe(4);
+    checked(f, 2, 1.30);
+    expect(pools.stats.plants).toBe(1);
+    expect(f.liquid.balance().picked).toBeCloseTo(0.48);
+    expect(f.liquid.balance().pooled).toBeCloseTo(1.02);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('limits simultaneous beds, shares the six checks, and retires into stable decal slots', async () => {
+    const f = await fixture(), { pools } = f.liquid.runoff;
+    const slab = vi.spyOn(f.physics.world, 'intersectionsWithShape');
+    const ray = vi.spyOn(f.physics, 'raycastInto');
+    for (let i = 0; i < 12; ++i) deposit(f, v((i % 4 - 1.5) * 0.58, 0, 1 + Math.floor(i / 4) * 0.6), 0.28);
+    for (let i = 0; i <= 125; i++) {
+      f.tick(i / 60);
+      expect(slab.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(slab.mock.calls.length + ray.mock.calls.length).toBeLessThanOrEqual(6);
+      slab.mockClear();
+      ray.mockClear();
+    }
+    expect(pools.stats.fields).toBe(8);
+    const data = f.decals.mesh.geometry.getAttribute('aDecal');
+    const slot = f.decals.base('blood');
+    expect(data.getW(slot)).toBe(-1);
+    f.tick(8.1);
+    expect(pools.stats.live).toBe(0);
+    expect(f.liquid.balance().error).toBeCloseTo(0, 10);
+    expect(data.getW(slot)).toBeLessThan(-8);
+    deposit(f, v(0, 0, 1), 0.46, f.floor, 8.2);
+    f.tick(8.3);
+    expect(data.getW(slot + 12)).toBe(-1);
+    expect(data.getW(slot)).toBeLessThan(-8);
+    f.liquid.clear();
+    expect(f.wet.boot({}, 0, 0, 1)).toBe(0);
+  });
+
+  it('skips surface work during capture, at a distance, low quality or resolution starvation', async () => {
+    for (const reason of ['low', 'capture', 'starved', 'far']) {
+      const f = await fixture(), { pools } = f.liquid.runoff;
+      if (reason === 'far') {
+        f.render.camera.position.z = 11;
+        f.render.camera.updateMatrixWorld();
+      }
+      if (reason === 'low') f.render.qualityLevel = 1;
+      if (reason === 'capture') f.stains.capturing = true;
+      if (reason === 'starved') f.render.dynamicResolution.starved = true;
+      deposit(f, v(0, 0, 1), 0.61);
+      checked(f, 1.0);
+      expect(pools.stats.fields).toBe(0);
+      expect(pools.stats.scans).toBe(0);
+      expect(f.liquid.balance().pooled).toBeCloseTo(0.61);
+    }
   });
 });
