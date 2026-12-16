@@ -14,6 +14,8 @@ import { DRAW_CUTS } from './incision';
 import { mulberry32 } from '../../core/math';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
+import { boneSections, BoneSection } from './boneSections';
+import { Gore5 } from '../../core/gore5';
 import { splitAt } from './tissueField';
 import { ROWS, type Hem } from './garment';
 import { EXTRA_BEND, EXTRA_WOUNDS } from './glsl';
@@ -26,6 +28,13 @@ const STEPS = 20;
 const V = THREE.Vector3;
 const geometryIds = mulberry32(0x3838d149);
 const lineMeshes = new WeakSet<THREE.SkinnedMesh>();
+const sectionSources = new WeakMap<THREE.SkinnedMesh, THREE.BufferGeometry>();
+
+/** The near interior can switch detail while the outer skin stays put. */
+export function needsSectionFit(inside: THREE.SkinnedMesh): boolean {
+  const source = sectionSources.get(inside);
+  return !!source && source !== inside.geometry;
+}
 
 interface Mouth {
   centre: THREE.Vector3;
@@ -206,6 +215,7 @@ function fitScar(g: THREE.BufferGeometry, cell: DamageCell, hidden: Uint8Array |
 }
 
 class TearBuilder {
+  constructor(private readonly interior?: THREE.BufferGeometry) {}
   readonly edges: LooseEdge[] = [];
   private readonly position: number[] = [];
   private readonly tint: number[] = [];
@@ -409,6 +419,18 @@ class TearBuilder {
       const hems = this.garment(m, all, roots);
       this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot,
         start, end: this.position.length / 3, hems, spans, cell });
+      if (this.interior && cell && cell.fracture > 0) {
+        // Rigid end faces share the mesh and draw, outside every spring span.
+        boneSections(this.interior, m, cell, (p, cortex, shade) => {
+          const id = this.position.length / 3;
+          this.position.push(p.x, p.y, p.z);
+          this.bones.push(cell.bone, 0, 0, 0);
+          this.weights.push(1, 0, 0, 0);
+          this.tint.push(168, 150, 115, Part.bone | (BoneSection.code << 3));
+          this.fibre.push(cortex, shade, cell.slot);
+          return id;
+        }, (a, b, c) => this.index.push(a, b, c));
+      }
     }
   }
 
@@ -468,7 +490,7 @@ class TearBuilder {
 /** Newest distinct patches first. All openings still take part in the shader and edge test. */
 export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array,
                              cells?: readonly DamageCell[], edges?: LooseEdge[],
-                             lines?: readonly DamageCell[]): THREE.BufferGeometry | null {
+                             lines?: readonly DamageCell[], interior?: THREE.BufferGeometry): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   const pins: Mouth[] = [];
@@ -490,7 +512,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     pins[i] = { centre, outward, radius, stage, region, cell };
     mouths.push(pins[i]!);
   }
-  const mesh = new TearBuilder();
+  const mesh = new TearBuilder(Gore5.fracture && Gore4.tissue ? interior : undefined);
   const live = mouths.slice(0, MAX_PATCHES);
   const pairs = Gore4.tissue && cells && live.length > 1 ? matchBridges(live, cells) : undefined;
   for (const m of live) mesh.add(g, m, mouths, hidden, pairs?.get(m));
@@ -515,7 +537,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
 export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, book: SurfaceWoundBook, data: Float32Array,
                          first: number, close: boolean, hidden?: Uint8Array): void {
   const cells = Gore4.anatomy ? book.cells : undefined;
-  if (cells) writeStrata(data, first, cells);
+  const fractured = cells && writeStrata(data, first, cells);
   if (Gore4.tissue && (!book.hasPatches || book.refit)) {
     // A recycled slot must not inherit a binding from a retired opening.
     const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
@@ -526,21 +548,25 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
   if (!book.hasPatches && inside.children.length === 0) return;
   let patch = inside.children.find(o => o.name === 'torn-surface') as THREE.SkinnedMesh | undefined;
   if (patch) patch.visible = close;
-  if (!book.hasPatches || (close && book.refit)) {
+  if (!book.hasPatches || (close && (book.refit || needsSectionFit(inside)))) {
     const edges: LooseEdge[] = [];
     const onlyLines = !!book.incisions && !book.torn && !book.archived;
-    const isolate = onlyLines || book.lineRefit;
+    const refitSections = !book.refit && book.hasPatches;
+    const isolate = onlyLines || book.lineRefit || refitSections;
     const previous = Math.random;
     let g: THREE.BufferGeometry | null;
     // Three's geometry IDs normally advance the gameplay random stream.
     // Only the new draws and refits get private IDs.
     try {
       if (isolate) Math.random = geometryIds;
-      g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions) : null;
+      g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
+        fractured ? inside.geometry : undefined) : null;
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;
     if (patch) patch.geometry.dispose();
+    if (g && fractured) sectionSources.set(inside, inside.geometry);
+    else sectionSources.delete(inside);
     if (!g) { bindEdges(inside); patch?.removeFromParent(); return; }
     if (patch && !onlyLines && lineMeshes.has(patch)) {
       // The first ordinary torn surface would have constructed a mesh now.
@@ -549,7 +575,7 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     }
     if (patch) { patch.geometry = g; bindEdges(inside, patch, edges, struck); return; }
     try {
-      if (onlyLines) Math.random = geometryIds;
+      if (onlyLines || refitSections) Math.random = geometryIds;
       patch = new THREE.SkinnedMesh(g, inside.material);
     } finally { Math.random = previous; }
     if (onlyLines) lineMeshes.add(patch);

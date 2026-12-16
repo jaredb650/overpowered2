@@ -1,0 +1,121 @@
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Character, SeveredPart, type ArchetypeData } from '../Character';
+import { archetypeById, rigFor } from '../archetypes';
+import { insideBodies } from '../insideCap';
+import { parseModel } from '../model';
+import { HumanoidBone as B } from '../rig';
+import { buildInterior, measureBody, Part } from './build';
+import { BoneSection } from './boneSections';
+import { WoundKind, WoundRegion } from './wounds';
+
+const raw = readFileSync('public/assets/characters/trooper.bin');
+const model = parseModel(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+const def = archetypeById('trooper'), rig = rigFor(def), material = new THREE.MeshBasicMaterial();
+const bones = model.meta.skeleton, children: number[][] = bones.map(() => []);
+bones.forEach((s, i) => { if (s.parent >= 0) children[s.parent]!.push(i); });
+const bindPositions = bones.map(s => new THREE.Vector3(...s.pos));
+const measure = measureBody(model, rig, bindPositions);
+const a: ArchetypeData = {
+  id: def.id, def, rig, model, material, woundMaterial: material, woundDiscardMaterial: material,
+  farMaterial: material, interiorMaterial: material, backingMaterial: material, time: { elapsed: 0 },
+  bindPositions, children, boneCount: bones.length,
+  bindInverses: bindPositions.map(p => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z)),
+  interior: buildInterior(model, rig, bindPositions, 17, 1, measure),
+  interiorFar: buildInterior(model, rig, bindPositions, 17, 0.5, measure),
+  acquireLimb: () => new SeveredPart(a),
+};
+const start = insideBodies.length;
+afterEach(() => { insideBodies.length = start; });
+
+// Bind-space samples of the shipped Trooper skin. The second lands on
+// two separate bones driven by the same transform.
+function contact(bone: number, point: THREE.Vector3, normal: THREE.Vector3) {
+  return { kind: WoundKind.hole, bone, point, dir: normal.clone().negate(), radius: 0.0125,
+    depth: 0.05, ragged: 0.4, surface: { point, normal, part: -1, mask: WoundRegion.legL } };
+}
+const thigh = contact(B.thighL, new THREE.Vector3(0.088, 0.5912, 0.07879042),
+  new THREE.Vector3(-0.1218499, -0.2088948, 0.9703172).normalize());
+const shin = contact(B.shinL, new THREE.Vector3(0.1, 0.1416, 0.05594917),
+  new THREE.Vector3(-0.2580973, -0.0476689, 0.9649422).normalize());
+
+function read(root: THREE.Object3D) {
+  const mesh = root.getObjectByName('torn-surface') as THREE.SkinnedMesh | undefined;
+  const points: number[] = [];
+  let centres = 0, bridge = 0, faces = 0;
+  if (mesh) {
+    const { position, aTint, aFibre } = mesh.geometry.attributes;
+    const code = Part.bone | (BoneSection.code << 3);
+    for (let i = 0; i < position!.count; i++) {
+      if (aTint!.getW(i) !== code) continue;
+      points.push(position!.getX(i), position!.getY(i), position!.getZ(i));
+      if (aFibre!.getX(i) === 0) centres++;
+      if (aFibre!.getX(i) === Math.fround(BoneSection.bridge)) bridge++;
+    }
+    const idx = mesh.geometry.index!.array;
+    for (let i = 0; i < idx.length; i += 3) if (aTint!.getW(idx[i]!) === code) faces++;
+  }
+  return { points, centres, bridge, faces };
+}
+
+function repeat(hit: typeof thigh) {
+  const c = new Character(a);
+  c.reset();
+  c.root.updateMatrixWorld(true);
+  c.setLod(0, true);
+  for (let i = 0; i < 6; i++) c.wound(hit);
+  return c;
+}
+
+describe('Trooper hard layer continuity', () => {
+  it('refits on both interior detail changes and comes back from a distant bake with the same faces', () => {
+    const c = repeat(thigh);
+    const small = read(c.root);
+    expect(small.centres).toBe(2);
+    expect(small.bridge).toBe(3);
+    expect(c.inside!.geometry).toBe(a.interiorFar);
+    c.openPatch(B.chest, bindPositions[B.chest]!, 0.05);
+    expect(c.inside!.geometry).toBe(a.interior);
+    const full = read(c.root);
+    expect(full.centres).toBe(2);
+    expect(full.bridge).toBe(3);
+    expect(full.faces).toBeGreaterThan(small.faces);
+    const random = vi.spyOn(Math, 'random');
+    try {
+      c.allowFullInside(false);
+      expect(read(c.root)).toEqual(small);
+      c.allowFullInside(true);
+      expect(read(c.root)).toEqual(full);
+      expect(random.mock.calls).toHaveLength(0);
+    } finally { random.mockRestore(); }
+    c.setLod(2);
+    const snap = c.snapshot();
+    c.reset();
+    expect(read(c.root).points).toHaveLength(0);
+    c.restore(snap);
+    c.setLod(0, true);
+    expect(read(c.root)).toEqual(full);
+  });
+
+  it('keeps the two shafts separate on a detached leg and only retires its own bridges', () => {
+    const c = repeat(shin);
+    const held = read(c.root);
+    expect(held.centres).toBe(4);
+    expect(held.bridge).toBe(6);
+    const leg = c.spawnSevered(B.shinL);
+    c.hideLimb(B.shinL);
+    expect(read(c.root).points).toHaveLength(0);
+    expect(read(leg.root)).toEqual(held);
+    leg.wound(shin);
+    const broken = read(leg.root);
+    expect(broken.bridge).toBe(0);
+    expect(broken.centres).toBe(4);
+    c.restoreLimb(B.shinL);
+    expect(read(c.root)).toEqual(held);
+    c.wound(shin);
+    expect(read(c.root)).toEqual(broken);
+    leg.release();
+    expect(read(leg.root).points).toHaveLength(0);
+  });
+});

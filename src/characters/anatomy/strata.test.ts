@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Gore4 } from '../../core/gore4';
+import { Gore5 } from '../../core/gore5';
+import { BoneSection } from './boneSections';
+import { Part } from './build';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { EXTRA_ALL, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { nearbyTriangles } from './bindPatches';
@@ -550,6 +553,146 @@ describe('the bridge between openings', () => {
     } finally {
       draws.mockRestore();
       Gore4.tissue = saved;
+    }
+  });
+});
+
+describe('fitted bone sections', () => {
+  function shaft(x = 0, z = -0.04, owner = 0, layer: number = Part.bone) {
+    const g = new THREE.CylinderGeometry(0.009, 0.009, 0.22, 8, 2, true).translate(x, 0, z);
+    const n = g.attributes.position!.count;
+    g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(new Uint8Array(n * 4).fill(owner), 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => +(i % 4 === 0)), 4));
+    g.setAttribute('aTint', new THREE.Uint8BufferAttribute(new Uint8Array(n * 4).fill(layer), 4));
+    return g;
+  }
+
+  function fracture(geom: THREE.BufferGeometry = shaft(), hits = 6) {
+    const s = sample();
+    s.inside.geometry = geom;
+    for (let i = 0; i < hits; i++) s.hit();
+    return s;
+  }
+
+  function sections(s: Sample) {
+    const ids = rows(s, BoneSection.code), g = s.geometry(), indices = g.index!.array;
+    const p = g.attributes.position!, tags = g.attributes.aTint!, f = g.attributes.aFibre!;
+    const groups = new Map<number, number>();
+    const points = ids.map(i => new THREE.Vector3().fromBufferAttribute(p, i));
+    for (const i of ids) {
+      expect(tags.getW(i) & 7).toBe(Part.bone);
+      expect(f.getZ(i)).toBe(s.book.cells[0]!.slot);
+      expect(g.attributes.skinWeight!.getX(i)).toBe(1);
+      expect(g.attributes.skinIndex!.getX(i)).toBe(s.book.cells[0]!.bone);
+      groups.set(i, i);
+    }
+    for (let j = 0; j < indices.length; j += 3) {
+      const a = indices[j]!, b = indices[j + 1]!, c = indices[j + 2]!;
+      if (!groups.has(a)) continue;
+      const t = new THREE.Triangle().setFromAttributeAndIndices(p as THREE.BufferAttribute, a, b, c);
+      expect(t.getArea()).toBeGreaterThan(1e-12);
+      for (const k of [b, c]) {
+        expect(groups.has(k)).toBe(true);
+        const before = groups.get(k)!;
+        if (before !== groups.get(a)) for (const [id, group] of groups) if (group === before) groups.set(id, groups.get(a)!);
+      }
+    }
+    return { points, groups: new Set(groups.values()).size, gap: Math.min(...points.map(p => Math.abs(p.y))) };
+  }
+
+  it('keeps one connected shaft bridge before it parts into two jagged, recessed faces', () => {
+    const s = fracture(shaft(), 5);
+    expect(s.sub(BoneSection.code)).toBe(0);
+    s.hit();
+    const first = sections(s);
+    expect(first.groups).toBe(1);
+    expect(first.gap).toBeLessThan(0.004);
+    expect(first.points.length).toBeLessThan(200);
+    s.hit();
+    const last = sections(s);
+    expect(last.groups).toBe(2);
+    expect(last.gap).toBeGreaterThan(0.015);
+    expect(last.points.length).toBeLessThan(first.points.length);
+    const f = s.geometry().attributes.aFibre!;
+    const outer = rows(s, BoneSection.code, 1);
+    const tips = outer.filter(i => f.getY(i) > 0.7 && s.geometry().attributes.position!.getY(i) > 0);
+    const heights = tips.map(i => s.geometry().attributes.position!.getY(i));
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.004);
+    expect(rows(s, BoneSection.code, 0)).toHaveLength(2);
+    expect(s.inside.children).toHaveLength(1);
+  });
+
+  it('fits roots to the real shell and preserves a rigid local section across poses, restore and adoption', () => {
+    const a = fracture(shaft(0.005, -0.057));
+    const ref = sections(a).points;
+    expect(ref.length).toBeGreaterThan(0);
+    const roots = rows(a, BoneSection.code, 1).filter(i => a.geometry().attributes.aFibre!.getY(i) < 0.6);
+    const p = a.geometry().attributes.position!;
+    for (const i of roots) {
+      const radius = Math.hypot(p.getX(i) - 0.005, p.getZ(i) + 0.057);
+      expect(radius).toBeGreaterThan(0.0083);
+      expect(radius).toBeLessThan(0.00901);
+    }
+    advance(a, 0);
+    a.bone.position.set(-0.21, 0.1, 0.6);
+    a.bone.rotation.set(0.6, -0.7, 1.1);
+    advance(a, 1 / 60);
+    expect(sections(a).points).toEqual(ref);
+    const patch = a.inside.children[0] as THREE.SkinnedMesh;
+    const index = rows(a, BoneSection.code)[0]!;
+    expect(patch.getVertexPosition(index, new THREE.Vector3()).distanceTo(ref[0]!.clone()
+      .applyMatrix4(a.bone.matrixWorld))).toBeLessThan(0.00001);
+    for (const adopt of [false, true]) {
+      const copy = fracture(a.inside.geometry, 0);
+      copy.data.set(a.data);
+      if (adopt) copy.book.adopt(a.book);
+      else copy.book.load(a.book.save());
+      copy.show();
+      expect(sections(copy).points).toEqual(ref);
+      copy.hit();
+      expect(sections(copy).groups).toBe(2);
+      expect(sections(a).groups).toBe(1);
+    }
+  });
+
+  it('leaves unsupported or hidden surfaces clear, including a shell outside the recorded depth', () => {
+    for (const g of [shaft(0.1), shaft(0, -0.13), shaft(0, -0.04, 1), shaft(0, -0.04, 0, Part.muscle)]) {
+      expect(fracture(g).sub(BoneSection.code)).toBe(0);
+    }
+    const s = fracture();
+    s.book.refit = true;
+    fitTears(s.inside, s.skin, s.book, s.data, EXTRA_WOUNDS * 4, true, new Uint8Array([1]));
+    expect(s.inside.children).toHaveLength(0);
+  });
+
+  it('refits only on a change of interior and consumes no extra random draws, even when switching detail', () => {
+    const old = Gore5.fracture;
+    const draws = vi.spyOn(Math, 'random');
+    try {
+      Gore5.fracture = false;
+      const previous = fracture();
+      const baseline = draws.mock.calls.length;
+      expect(previous.sub(BoneSection.code)).toBe(0);
+      draws.mockClear();
+      Gore5.fracture = true;
+      const s = fracture();
+      expect(draws.mock.calls.length).toBe(baseline);
+      const original = s.geometry(), next = shaft(0.001, -0.067);
+      draws.mockClear();
+      s.show(false); s.show();
+      expect(s.geometry()).toBe(original);
+      s.inside.geometry = next;
+      s.show();
+      expect(s.geometry()).not.toBe(original);
+      expect(draws.mock.calls).toHaveLength(0);
+      const { points } = sections(s);
+      expect(points.length).toBeGreaterThan(0);
+      expect(Math.max(...points.map(p => p.z))).toBeLessThan(-0.055);
+      s.book.clear(); s.show();
+      expect(s.inside.children).toHaveLength(0);
+    } finally {
+      draws.mockRestore();
+      Gore5.fracture = old;
     }
   });
 });

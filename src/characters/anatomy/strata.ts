@@ -3,6 +3,7 @@
  * limbs. No camera-facing cards or extra draw calls. */
 import * as THREE from 'three';
 import { Gore4 } from '../../core/gore4';
+import { Gore5 } from '../../core/gore5';
 import { EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { MAX_WOUNDS, WoundRegion } from './wounds';
 import type { DamageCell } from './damageMemory';
@@ -15,11 +16,13 @@ const clamp = THREE.MathUtils.clamp;
 
 /** One spare texel per wound after the transient cavities. Rebuilt on restore,
  * never copied as a substitute for the source cells. A fresh or recycled slot
- * must not inherit a neighbour's tunnel through the muscle. */
-export function writeStrata(data: Float32Array, first: number, cells: readonly DamageCell[]): void {
-  if (!Gore4.anatomy) return;
+ * must not inherit a neighbour's tunnel through the muscle. Return whether
+ * a hard section needs fitting, without scanning the book a second time. */
+export function writeStrata(data: Float32Array, first: number, cells: readonly DamageCell[]): boolean {
+  if (!Gore4.anatomy) return false;
   const base = first + (EXTRA_STRATA - EXTRA_WOUNDS) * 4;
-  if (base + MAX_WOUNDS * 4 > data.length) return;
+  if (base + MAX_WOUNDS * 4 > data.length) return false;
+  let fractured = false;
   data.fill(0, base, base + MAX_WOUNDS * 4);
   for (const cell of cells) {
     if (cell.slot < 0 || !cell.surface || cell.regions & WoundRegion.cranial) continue;
@@ -30,11 +33,13 @@ export function writeStrata(data: Float32Array, first: number, cells: readonly D
       if (Gore4.tissue && (cell.breaks & 255)) data[o + 3] = 1 + (cell.breaks & 255);
       continue;
     }
+    if (cell.fracture > 0) fractured = true;
     data[o] = 1 - cell.muscle;
     data[o + 1] = cell.fracture;
     data[o + 2] = cell.boneIntegrity;
     data[o + 3] = 1 + (Gore4.tissue ? cell.breaks : 0);
   }
+  return fractured && Gore4.tissue && Gore5.fracture;
 }
 
 interface Surface {

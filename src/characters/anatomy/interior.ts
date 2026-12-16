@@ -16,6 +16,8 @@ import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
 import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
+import { Gore5 } from '../../core/gore5';
+import { BoneSection } from './boneSections';
 import { DevFlags } from '../../core/devflags';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
@@ -332,11 +334,28 @@ if (vWoundNear > 0.0) {
         if (vPart == ${Part.muscle} && cut < 0.28 + 0.61 * loss.x) discard;
         if (isBone && loss.x > 0.24 && cut < 1.10) {
           sExposed = max(sExposed, loss.x * smoothstep(1.10, 0.68, cut));
-          float splinter = abs(dot(vBind, vec3(14.3, 115.0, 27.0)) + 0.56 * micro.r - 0.27 * macro.r);
-          float crack = smoothstep(0.19, 0.02, abs(fract(splinter) - 0.5));
-          float gap = sqrt(loss.y) * (0.68 + 0.18 * crack + 0.09 * (1.0 - loss.z));
-          if (loss.y > 0.0 && cut < gap) discard;
-          sBroken = max(sBroken, (1.0 - loss.z) * (crack + 0.42 * smoothstep(0.13, 0.0, abs(cut - gap))));
+          #ifdef OP2_SECTIONS
+          if (vPart == ${Part.bone} && (vSub == 0 || vSub == ${BoneSection.code})) {
+            // Match boneSections.radiusOf before the moving muscle expands.
+            // Another opening can cross a section. Never cut away its own ends.
+            if (loss.y > 0.0 && !(vSub == ${BoneSection.code} && int(vFibre.z + 0.5) == i)) {
+              vec3 side = normalize(cross(abs(axis.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0), axis));
+              vec2 q = abs(vec2(dot(off, side), dot(off, cross(side, axis))));
+              float octagon = max(max(q.x, q.y), 0.70710678 * (q.x + q.y));
+              float bore = (t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP) * (${BoneSection.base} + ${BoneSection.growth} * sqrt(loss.y));
+              if (octagon * octagon + max(0.0, dist * dist - dot(off, off)) < bore * bore) discard;
+            }
+            float seam = abs(macro.r + 0.28 * micro.a - 0.62);
+            sBroken = max(sBroken, (1.0 - loss.z) * 0.53 * (1.0 - smoothstep(0.004, 0.041, seam)));
+          } else
+          #endif
+          {
+            float splinter = abs(dot(vBind, vec3(14.3, 115.0, 27.0)) + 0.56 * micro.r - 0.27 * macro.r);
+            float crack = smoothstep(0.19, 0.02, abs(fract(splinter) - 0.5));
+            float gap = sqrt(loss.y) * (0.68 + 0.18 * crack + 0.09 * (1.0 - loss.z));
+            if (loss.y > 0.0 && cut < gap) discard;
+            sBroken = max(sBroken, (1.0 - loss.z) * (crack + 0.42 * smoothstep(0.13, 0.0, abs(cut - gap))));
+          }
         }
         if ((vPart == ${Part.organ} || vPart == ${Part.gut}) && loss.y > 0.74 && cut < 0.46 * loss.y &&
             along < depth * 0.97) discard;
@@ -743,6 +762,19 @@ if (sExposed > 0.0) {
   sRecess *= 1.0 - 0.59 * sExposed;
   sChannel = max(sChannel, 0.85 * sExposed);
 }
+#ifdef OP2_SECTIONS
+if (vPart == ${Part.bone} && vSub == ${BoneSection.code}) {
+  // Begin in the uncut bone's finish. Leave pale ridges on the new shell
+  // around a darker, recessed core, even where the two materials overlap.
+  float fresh = max(1.0 - vFibre.x, smoothstep(0.0, 0.23, abs(vFibre.y - ${BoneSection.root}))) * (1.0 - sChar);
+  float pores = smoothstep(0.34, 0.68, micro.a * 0.64 + macro.r * 0.36);
+  vec3 core = mix(vec3(0.055, 0.005, 0.004), vec3(0.30, 0.063, 0.024), pores);
+  vec3 shell = mix(vec3(0.22, 0.104, 0.055), vec3(0.66, 0.47, 0.29), pores);
+  sAlb = mix(sAlb, mix(core, shell, vFibre.x) * (0.41 + 0.71 * vFibre.y), fresh);
+  sHeight += (pores - 0.5) * 0.0014 * fresh;
+  sLight = max(sLight, 0.74 * fresh);
+}
+#endif
 #endif
 sAlb *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.58, 0.44, 0.44), sDry), (isBone ? 0.4 : 1.0) * (1.0 - sChar));
 sRough = mix(sRough, max(sRough, 0.62), sDry * (1.0 - sChar));
@@ -818,6 +850,7 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
   // Both sides: a sleeve of muscle is hollow, and through a hole in it the far side of it is what is seen.
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   if (Gore4.anatomy && DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_STRATA: 1 };
+  if (Gore4.tissue && Gore5.fracture && material.defines?.OP2_STRATA) material.defines.OP2_SECTIONS = 1;
   if (DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };

@@ -20,7 +20,7 @@ import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
 import { stepEdges } from './anatomy/looseMaterial';
-import { fitTears } from './anatomy/tears';
+import { fitTears, needsSectionFit } from './anatomy/tears';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
 import { createAnimator, type PooledAnimation } from './animation/index';
@@ -1390,7 +1390,12 @@ export class Character implements CharacterInstance {
   allowFullInside(full: boolean): void {
     if (full === this.fullInside) return;
     this.fullInside = full;
-    if (this.inside) this.inside.geometry = insideGeometry(this.a, this.lod, this.opens, this.book, full);
+    if (this.inside) {
+      this.inside.geometry = insideGeometry(this.a, this.lod, this.opens, this.book, full);
+      if (this.lod === 0 && needsSectionFit(this.inside)) {
+        fitTears(this.inside, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, true, this.hidden);
+      }
+    }
   }
 
   /** Past `insideLod` a hole is a few pixels of dark, which the backing alone gives it. */
