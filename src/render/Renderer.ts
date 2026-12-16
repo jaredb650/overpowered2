@@ -31,6 +31,7 @@ import { PropBatcher } from './PropBatcher';
 import { PlateMotion } from './PlateMotion';
 import { stabProjection, ViewOccluderBatch } from './viewOccluder';
 import { paintedPlate } from '../characters/plateFinish';
+import { gearMaterial } from '../gore/gearBlood';
 import { warmFrameGrab } from '../fx/layers/frameGrab';
 
 type ListMode = 'all' | 'opaque' | 'decals' | 'transparent' | 'shadowStatic' | 'shadowDynamic' | 'xray' | 'occluder';
@@ -83,6 +84,24 @@ const OCCLUDER_MASK = (1 << OCCLUDER_LAYER) | (Gore6.occlusion ? 1 << DECAL_LAYE
 const NOOP_MATRIX_WORLD = (): void => {};
 const PROTO_UPDATE_MATRIX_WORLD = THREE.Object3D.prototype.updateMatrixWorld;
 const EMPTY_OBJECTS: readonly THREE.Object3D[] = [];
+
+// Only shader features matter on these compile-only meshes. The plate uses
+// the real finish with a placeholder uniform, leaving every GearSlot free.
+function contactPins(ctx: Ctx, geometry: THREE.BufferGeometry, tex: THREE.Texture) {
+  const plate = gearMaterial(ctx);
+  plate.userData.gear = { tex, size: new THREE.Vector2(1, 1) };
+  const batch = new THREE.InstancedMesh(geometry, plate, 1);
+  const single: THREE.Mesh = new THREE.Mesh(geometry, plate);
+  batch.add(single);
+  // ysplit.ts's gash, helmet interior and strands, in order of first use.
+  const split = [
+    new THREE.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ side: THREE.BackSide }),
+    new THREE.MeshPhysicalMaterial({ clearcoat: 1 }),
+  ];
+  return { batch, single, split };
+}
+
 /**
  * Restores world depth on uncovered victim pixels after rendering world -> victim depth -> viewmodel inside the
  * single MSAA sceneTarget: anywhere the viewmodel beat the prepass depth keeps its [0, VIEW_DEPTH_MAX] depth,
@@ -347,6 +366,7 @@ export class Renderer implements RenderSystem {
   }
 
   private readonly warmedOccluders = new WeakSet<THREE.Object3D>();
+  private pendingSplit?: THREE.Mesh;
 
   /**
    * The victim may wear unbatched kit only seen in the depth prepass. Start
@@ -354,8 +374,11 @@ export class Renderer implements RenderSystem {
    * the same camera layers and target as drawViewOccluderDepth.
    */
   warmViewOccluder(root: THREE.Object3D): void {
-    if (this.warmedOccluders.has(root)) return;
-    this.warmedOccluders.add(root);
+    const fresh = !this.warmedOccluders.has(root);
+    // The same actor may have been focused before the player drew the sword.
+    const split = this.pendingSplit && this.ctx?.weapons.current === 'sword' && DevFlags.executions &&
+      this.qualityLevel > 0 && !this.dynamicResolution.starved ? this.pendingSplit : null;
+    if (!fresh && !split) return;
     const { renderer } = this;
     const keepTarget = renderer.getRenderTarget();
     const cam = this.occluderCam;
@@ -364,8 +387,15 @@ export class Renderer implements RenderSystem {
       this.ensureViewOccTargets();
       cam.layers.mask = OCCLUDER_MASK;
       renderer.setRenderTarget(this.sceneTarget);
-      void renderer.compileAsync(root, cam, this.scene).catch(() => {});
-      void this.viewOccDepthFix?.compile(renderer, this.depthCopy).catch(() => {});
+      if (fresh) {
+        this.warmedOccluders.add(root);
+        void renderer.compileAsync(root, cam, this.scene).catch(() => {});
+        void this.viewOccDepthFix?.compile(renderer, this.depthCopy).catch(() => {});
+      }
+      if (split) {
+        renderer.compile(split, this.camera, this.scene);
+        this.pendingSplit = undefined;
+      }
     } finally {
       cam.layers.mask = keepMask;
       renderer.setRenderTarget(keepTarget);
@@ -727,6 +757,7 @@ export class Renderer implements RenderSystem {
     let warmSkinned: THREE.SkinnedMesh | null = null;
     const warmInsts: THREE.InstancedMesh[] = [];
     const warmView: THREE.Mesh[] = [];
+    let contacts: ReturnType<typeof contactPins> | undefined;
     const doPerms = includePermutations && !this.permutationsWarmed;
     if (doPerms) {
       warmGeo = new THREE.BufferGeometry();
@@ -766,11 +797,21 @@ export class Renderer implements RenderSystem {
       // A close hit puts instanced drops and a vertex-coloured film on the
       // hands. Their materials already exist here, but the view has its own
       // lights. Reuse the two dummy meshes without adding them to the rig.
-      const warmReturns = Gore6.warm && Gore6.firstPerson && DevFlags.warmContacts && DevFlags.vmBlood
-        && DevFlags.closeSpatter && DevFlags.returnSpray && this.qualityLevel > 0 && !this.dynamicResolution.starved
+      const background = DevFlags.warmContacts && this.qualityLevel > 0 && !this.dynamicResolution.starved
         && this.renderer.extensions.has('KHR_parallel_shader_compile');
+      const warmReturns = background && Gore6.warm && Gore6.firstPerson && DevFlags.vmBlood
+        && DevFlags.closeSpatter && DevFlags.returnSpray;
+      // Campaign casts already prepare their own wet plates in GearBlood.warm.
+      if (background && Gore6.gearWarm && this.ctx && !this.ctx.campaign?.warmup) {
+        contacts = contactPins(this.ctx, warmGeo, warmTex);
+        warmInsts.push(contacts.batch);
+      }
       warmGroup = new THREE.Group();
-      for (const mat of this.warmPinMats) {
+      // compile() visits every material in an array. Sharing the first three
+      // basic pins across the three mesh types saves six UUID allocations,
+      // exactly the two meshes and four materials used for the extra links.
+      const pins = contacts ? [this.warmPinMats.slice(0, 3), ...this.warmPinMats.slice(3)] : this.warmPinMats;
+      for (const mat of pins) {
         const mesh = new THREE.Mesh(warmGeo, mat);
         warmGroup.add(mesh);
         const inst = new THREE.InstancedMesh(warmGeo, mat, 1);
@@ -806,6 +847,19 @@ export class Renderer implements RenderSystem {
         // poll and wait for them. The rig only needs them on first contact.
         this.renderer.setRenderTarget(this.sceneTarget);
         for (const mesh of warmView) this.renderer.compile(mesh, this.viewCamera, this.viewScene);
+      }
+      if (contacts) {
+        const { batch, single, split } = contacts;
+        // The batch and the individual depth draw share world lights. Submit
+        // only those two programs, without drawing or polling for completion.
+        this.renderer.setRenderTarget(this.sceneTarget);
+        this.renderer.compile(batch, this.camera, this.scene);
+        // compile() reads geometry attributes, never uploads them. Reuse
+        // this plain mesh on first sword focus, outside the loading path.
+        single.removeFromParent();
+        single.material = split;
+        this.warmPinMats.push(batch.material, ...split);
+        this.pendingSplit = single;
       }
       if (doPerms) this.permutationsWarmed = true;
       if (doShadows) this.shadowsWarmed = true;

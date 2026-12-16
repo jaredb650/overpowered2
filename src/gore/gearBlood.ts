@@ -78,7 +78,8 @@ const GEAR_METAL = /* glsl */ `
 #include <metalnessmap_fragment>
 metalnessFactor *= 1.0 - gearBlood * 0.92;`;
 
-function gearMaterial(ctx: Ctx | null): THREE.MeshStandardMaterial {
+/** The renderer also uses this exact finish for a compile-only plate, without reserving a slot. */
+export function gearMaterial(ctx: Ctx | null): THREE.MeshStandardMaterial {
   // The plate's own material (armor.ts plateMaterial), with the blood over it.
   const m = paintedPlate();
   m.name = 'gear-blood';

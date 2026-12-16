@@ -27,6 +27,7 @@ export const Gore6 = {
   streams: on('streams6'),
   occlusion: on('occlusion6'),
   warm: on('warm6'),
+  gearWarm: on('gearWarm6'),
   support: Gore5.support && on('support6'),
   identity: Gore4.identity && on('identity6'),
   firstPerson: Gore5.firstPerson && on('firstPerson6'),

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import { Renderer } from './Renderer';
+import { MaterialPatcher, type PatcherUniforms } from './materials/patch';
 import { ViewOccluderBatch } from './viewOccluder';
 import { QUALITY } from './quality';
 
@@ -28,6 +29,17 @@ function fixture(level = 3, starved = false, parallel = true) {
     filterList(list: { opaque: { object: THREE.Mesh }[]; transparent: unknown[]; transmissive: unknown[] }): void;
   };
   return { renderer, privateRenderer, scene, viewScene, viewCamera, occluderCam, compileAsync, compile, setRenderTarget, render, info };
+}
+
+function openWorld(level = 3, starved = false, parallel = true) {
+  const f = fixture(level, starved, parallel);
+  const patcher = new MaterialPatcher({} as PatcherUniforms);
+  const weapons = { current: 'smg' };
+  const campaign: { warmup?: object } = {};
+  Object.assign(f.renderer, {
+    ctx: { render: f.renderer, weapons, campaign }, patcher, materials: { patch: patcher.apply.bind(patcher) },
+  });
+  return { ...f, weapons, campaign };
 }
 
 describe('First impact', () => {
@@ -108,6 +120,121 @@ describe('First impact', () => {
     expect(setRenderTarget).toHaveBeenLastCalledWith(null);
     await renderer.compileScene(true);
     expect(compile).toHaveBeenCalledTimes(3);
+  });
+
+  it('submits the batched and loose wet plate together, then only the three split programs on sword focus', async () => {
+    const { renderer, weapons, scene, compile, compileAsync, setRenderTarget, render } = openWorld();
+    let loose: THREE.Mesh | undefined;
+    const released = vi.fn();
+    let required = 0;
+    compileAsync.mockImplementation(async () => { await Promise.resolve(); required++; });
+    compile.mockImplementation((root, camera, target) => {
+      if (target !== scene) return;
+      expect(camera).toBe(renderer.camera);
+      expect(root.parent).toBeNull();
+      if (!loose) {
+        expect(required).toBe(2);
+        const batch = root as THREE.InstancedMesh;
+        expect(batch).toBeInstanceOf(THREE.InstancedMesh);
+        expect(batch.instanceColor).toBeNull();
+        const plate = batch.material as THREE.MeshStandardMaterial;
+        expect(plate.customProgramCacheKey()).toBe('op2::op2-gear-blood');
+        expect(plate.side).toBe(THREE.DoubleSide);
+        expect(plate.vertexColors).toBe(true);
+        expect(plate.userData.gear.tex.image.width).toBe(1);
+        loose = batch.children[0] as THREE.Mesh;
+        expect(loose.material).toBe(plate);
+        expect(loose.geometry).toBe(batch.geometry);
+        expect(loose.geometry.hasAttribute('normal')).toBe(true);
+        batch.addEventListener('dispose', released);
+        batch.geometry.addEventListener('dispose', released);
+      } else {
+        expect(root).toBe(loose);
+        const [gash, lining, strand] = loose.material as THREE.Material[];
+        expect(gash).toMatchObject({ clearcoat: 1, side: THREE.DoubleSide, vertexColors: true });
+        expect(lining).toMatchObject({ type: 'MeshStandardMaterial', side: THREE.BackSide });
+        expect(strand).toMatchObject({ clearcoat: 1, side: THREE.FrontSide, vertexColors: false });
+      }
+    });
+    await renderer.compileScene(true);
+    await renderer.compileScene(true);
+    expect(loose).toBeDefined();
+    expect(released).toHaveBeenCalledTimes(2);
+    expect(compile).toHaveBeenCalledTimes(3);
+    expect(scene.children).toHaveLength(0);
+    const root = new THREE.Group();
+    renderer.warmViewOccluder(root);
+    weapons.current = 'sword';
+    Object.assign(renderer.dynamicResolution, { starved: true });
+    renderer.warmViewOccluder(root);
+    expect(compile).toHaveBeenCalledTimes(3);
+    Object.assign(renderer.dynamicResolution, { starved: false });
+    Object.assign(renderer, { quality: QUALITY[0] });
+    renderer.warmViewOccluder(root);
+    expect(compile).toHaveBeenCalledTimes(3);
+    Object.assign(renderer, { quality: QUALITY[3] });
+    renderer.warmViewOccluder(root);
+    renderer.warmViewOccluder(new THREE.Group());
+    expect(compile).toHaveBeenCalledTimes(4);
+    expect(setRenderTarget).toHaveBeenLastCalledWith(null);
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it('retains every required permutation and the random stream before and after boot', async () => {
+    const sample = async (enabled: boolean) => {
+      const { renderer, scene, compileAsync, compile } = openWorld();
+      const previous = Gore6.gearWarm;
+      Gore6.gearWarm = enabled;
+      const random = vi.spyOn(Math, 'random');
+      const variants: string[] = [];
+      let atSubmit = 0;
+      compileAsync.mockImplementation(async root => {
+        if (root !== scene) return;
+        atSubmit = random.mock.calls.length;
+        root.traverse(o => {
+          if (!(o instanceof THREE.Mesh)) return;
+          const mode = o instanceof THREE.SkinnedMesh ? 'skin' : o instanceof THREE.InstancedMesh ? (o.instanceColor ? 'coloured' : 'batch') : 'plain';
+          for (const m of [o.material].flat()) {
+            variants.push([mode, m.type, m.side, m.transparent, m.vertexColors, m.flatShading, !!m.map, !!m.bumpMap,
+              !!m.roughnessMap, m.clearcoat, m.customProgramCacheKey()].join('|'));
+          }
+        });
+      });
+      try {
+        await renderer.compileScene(true);
+        expect(atSubmit).toBeGreaterThan(0);
+        expect(compile.mock.calls.filter(c => c[2] === scene)).toHaveLength(enabled ? 1 : 0);
+        return { atSubmit, after: random.mock.calls.length, variants: variants.sort() };
+      } finally {
+        random.mockRestore();
+        Gore6.gearWarm = previous;
+      }
+    };
+    expect(await sample(true)).toEqual(await sample(false));
+  });
+
+  it('leaves campaign plate preparation, low quality and synchronous drivers alone', async () => {
+    for (const [level, starved, parallel, cast] of [[0, false, true, false], [3, true, true, false],
+      [2, false, false, false], [3, false, true, true]] as const) {
+      const { renderer, scene, weapons, campaign, compile } = openWorld(level, starved, parallel);
+      if (cast) campaign.warmup = { characters: new Set(['trooper']) };
+      weapons.current = 'sword';
+      await renderer.compileScene(true);
+      renderer.warmViewOccluder(new THREE.Group());
+      expect(compile.mock.calls.filter(c => c[2] === scene)).toHaveLength(0);
+    }
+  });
+
+  it('does not prepare equipment when contact preparation is disabled', async () => {
+    const { renderer, weapons, compile } = openWorld();
+    const previous = DevFlags.warmContacts;
+    try {
+      DevFlags.warmContacts = false;
+      await renderer.compileScene(true);
+      weapons.current = 'sword';
+      renderer.warmViewOccluder(new THREE.Group());
+      expect(compile).not.toHaveBeenCalled();
+    } finally { DevFlags.warmContacts = previous; }
   });
 
   it('skips reduced quality, disabled effects, overloaded and synchronous drivers', async () => {
