@@ -30,7 +30,7 @@ export default async function balance(page, h) {
   const side = process.env.BALANCE_SIDE === '1', hud = take === 'play' || process.env.BALANCE_HUD === '1';
   if (!['play', 'fall', 'walk', 'stand'].includes(take)) throw Error('Unknown BALANCE_TAKE');
   await h.sleep(768); // Finish the range's async setup before starting the measured clock.
-  const setup = await page.evaluate(async ({ take, side, hud, probe, first, seed, audit }) => {
+  const setup = await page.evaluate(async ({ take, side, hud, probe, first, seed, audit, inspectSupport, ledge, boots, restore }) => {
     const { HumanoidBone: H } = await import('/src/characters/rig.ts');
     const { ctx, game } = window.__op2, lab = window.__lab;
     const { enemies, player, gore, render } = ctx;
@@ -77,12 +77,39 @@ export default async function balance(page, h) {
     for (let i = 0; i < 32; i++) step();
     ctx.fx.clear();
     state = seed;
-    const e = lab.spawner.place('trooper', new V(0, 0, 3.7), 'off');
+    let tread;
+    if (ledge) {
+      // Two real half-platforms. The left catch starts on a solid landing.
+      // Pull the tread away mid-step to compare the transfer under identical hits.
+      const code = await (await fetch('/src/fx/liquid.ts')).text();
+      const T = await import(code.match(/from "([^"]*\/three\.js[^"]*)"/)[1]);
+      const slab = (x, color) => {
+        const m = new T.Mesh(new T.BoxGeometry(1.5, 0.64, 2.9), new T.MeshStandardMaterial({ color, roughness: 0.61 }));
+        m.position.set(x, 0.32, 3.7);
+        m.castShadow = m.receiveShadow = true;
+        render.scene.add(m);
+        const collider = ctx.physics.addStaticBox(m.position, new V(0.75, 0.32, 1.45), null, 'metal');
+        return {m, collider};
+      };
+      slab(-0.722, 0x556777);
+      tread = slab(0.79, 0x895934);
+      ctx.physics.flushQueries();
+      player.teleport(boots ? new V(0.6, 0.06, 5.82) : new V(0.25, 0.06, 6.95), boots ? 0.267 : 0);
+      player.pitch = boots ? -0.33 : -0.100;
+      ctx.camera.setBaseFov(boots ? 38 : 51);
+    }
+    const e = lab.spawner.place('trooper', new V(0, ledge ? 0.64 : 0, 3.7), 'off');
     e.yaw = 0;
     if (take !== 'stand') e.mode = 'point';
     e.moveTarget.set(0, 0, 10);
     e.pace = 1.45 / e.def.speed;
     const c = e.char, anim = c.anim;
+    if (ledge) {
+      // This temporary pair of slabs is outside the static Range nav bake.
+      // Give the animated control the same initial walkable surface.
+      const ground = anim.groundAt;
+      anim.groundAt = (x, y, z) => Math.abs(x) < 1.46 && Math.abs(z - 3.7) < 1.4 ? 0.64 : ground?.(x, y, z);
+    }
     const pos = bone => c.bones[bone].getWorldPosition(new V());
     for (let i = 0; i < 48; i++) step();
     const trace = [], hits = [];
@@ -105,6 +132,29 @@ export default async function balance(page, h) {
         legL: e.limbHp.get('legL'), legR: e.limbHp.get('legR'), physical: e.physical,
         level: r.killed ? 'killed' : enemies.model.found.level, point: point.toArray() });
     };
+    // Optional independent read. Keep it off when timing the real game.
+    const support = (rag, drive) => {
+      if (!inspectSupport || !rag?.active) return;
+      const world = rag.physics.world;
+      const loads = [H.footL, H.footR, H.shinL, H.shinR].map(b => {
+        const shape = rag.contactShape(b);
+        if (!shape) return 0;
+        let up = 0;
+        world.contactPairsWith(shape, other => {
+          if (other.isSensor() || !((other.collisionGroups() >>> 16) & 1)) return;
+          world.contactPair(shape, other, (m, flipped) => {
+            const dot = m.normal().y * (flipped ? 1 : -1);
+            if (dot <= 0.5) return;
+            for (let i = 0; i < m.numContacts(); i++) up += m.contactImpulse(i)*dot;
+          });
+        });
+        return Math.round(up * 1000 / (rag.mass * rag.gravity * -world.gravity.y * world.timestep));
+      });
+      const feet = drive?.footLoad;
+      return { loads, reel: drive?.stand?.reeling, swing: drive?.swing.slice(), floor: drive?.floor.slice(),
+        share: feet?.left, confidence: feet?.confidence,
+        offsetX: feet?.dx, offsetZ: feet?.dz, err: rag.muscle?.balance.err, tilt: rag.muscle?.balance.tilt };
+    };
     const rag0 = gore.owned.get(c)?.rag;
     const read = () => {
       const rag = gore.owned.get(c)?.rag, drive = rag?.muscle?.collapse;
@@ -118,9 +168,18 @@ export default async function balance(page, h) {
         shinL: pos(H.shinL).toArray(), shinR: pos(H.shinR).toArray(), gap: rag?.active ? rag.jointGap() : undefined,
         counter: take === 'stand' && anim.counterstep ? { ...anim.counterstep } : undefined,
         catch: take === 'stand' ? [anim.catchSide,anim.catchDelay,anim.catchHold,!!anim.carry,anim.moveBlend] : undefined,
+        support: support(rag, drive),
         plants: anim.feet.map(f => f.planted), load: foot && { ...foot, stepL: { ...foot.stepL }, stepR: { ...foot.stepR } } });
     };
     game.frame = () => {
+      if (tread && n >= first + 6 && n < first + 12) {
+        tread.m.position.y = 0.32 - (n - first - 5) * 0.11;
+        tread.collider.setTranslation(tread.m.position);
+      }
+      if (restore && tread && n >= first + 60 && n < first + 70) {
+        tread.m.position.y = -0.34 + (n - first - 59) * 0.066;
+        tread.collider.setTranslation(tread.m.position);
+      }
       if (play) {
         if (n === first || n === first + 2 || n === first + 16 || n === first + 24) {
           ctx.input.simulate('fire', n === first || n === first + 16);
@@ -142,7 +201,9 @@ export default async function balance(page, h) {
     return { started: true, take, side, hud, first, seed, query: location.search, physical: e.physical, start: e.position.toArray(),
       hp: e.health, phase: anim.phase, pools: Object.fromEntries(e.limbHp) };
   }, { take, side, hud, probe, first: Number(process.env.BALANCE_FIRST ?? 16), seed: Number(process.env.BALANCE_SEED ?? 33),
-    audit: probe && process.env.BALANCE_AUDIT === '1' });
+    audit: probe && process.env.BALANCE_AUDIT === '1', inspectSupport: probe && process.env.BALANCE_SUPPORT === '1',
+    ledge: take === 'stand' && process.env.BALANCE_LEDGE === '1',
+    boots: process.env.BALANCE_BOOTS === '1', restore: process.env.BALANCE_RESTORE === '1' });
   if (!probe) return setup;
   await recordTicks(page, h.outDir, 160);
   return { ...setup, ...await page.evaluate(() => window.balanceReport()) };

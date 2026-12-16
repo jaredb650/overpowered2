@@ -20,6 +20,8 @@ export class Footing {
   private pressureL = 0;
   private pressureR = 0;
   private physical = -1;
+  private measured = 0.5;
+  private confidence = 0;
   serial = 0;
   private balanceX = 0;
   private balanceZ = 0;
@@ -56,7 +58,9 @@ export class Footing {
 
   /** How far along the line from right to left ankle the physical capture
    * point lies. Consumed on the following frame, never projected twice. */
-  weight(share: number, x = 0, z = 0): void {
+  weight(share: number, x = 0, z = 0, measured = 0.5, confidence = 0): void {
+    this.measured = measured;
+    this.confidence = confidence;
     this.physical = clamp(share);
     this.balanceX = x;
     this.balanceZ = z;
@@ -73,10 +77,15 @@ export class Footing {
     const share = this.physical < 0 ? 0.5 : this.physical;
     const physical = this.physical >= 0;
     this.physical = -1;
-    const l = left ? (right ? share : 1) : 0;
-    const r = right ? (left ? 1 - share : 1) : 0;
-    this.pressureL = damp(this.pressureL, l, 32, dt);
-    this.pressureR = damp(this.pressureR, r, 32, dt);
+    // Animation tells us which leg is trying to land. Contact tells us when
+    // it actually takes the weight. Consume the reading just once.
+    const trust = physical ? this.confidence * 0.9 : 0;
+    const l = (left ? (right ? share : 1) : 0) * (1 - trust) + this.measured * trust;
+    const r = (right ? (left ? 1 - share : 1) : 0) * (1 - trust) + (1 - this.measured) * trust;
+    this.confidence = 0;
+    const rate = 32 + 62 * trust;
+    this.pressureL = damp(this.pressureL, l, rate, dt);
+    this.pressureR = damp(this.pressureR, r, rate, dt);
 
     // Separate, bounded pulses. The knees take direct contacts first.
     // The hips take a low hit or the delayed load coming through the ribs.
@@ -153,7 +162,7 @@ export class Footing {
     this.serial = this.balanceX = this.balanceZ = this.driftX = this.driftZ = 0;
     this.lean = this.pitch = this.debtX = this.debtZ = this.springX = this.springZ = 0;
     this.life = this.left = this.right = this.hurt = 0;
-    this.shockL = this.shockR = this.pressureL = this.pressureR = 0;
+    this.shockL = this.shockR = this.pressureL = this.pressureR = this.confidence = 0;
     this.physical = -1;
     this.bendL = this.bendR = this.shift = this.drop = this.roll = this.turn = this.across = this.forward = 0;
   }
@@ -167,6 +176,9 @@ declare module '../../core/contracts' {
     loadLegs?(left: number, right: number, hurt: number): boolean;
     readonly adjustingFooting?: boolean;
     /** Capture point projected between the physical ankles, 1 at the left. */
-    weightOnLeft?(share: number, x?: number, z?: number): void;
+    weightOnLeft?(share: number, x?: number, z?: number, measured?: number, confidence?: number): void;
+    /** Lead side of an active standing correction. The rear foot waits for a real plant. */
+    readonly catchingStep?: number;
+    stepLoaded?(supported: boolean, rear: boolean): void;
   }
 }

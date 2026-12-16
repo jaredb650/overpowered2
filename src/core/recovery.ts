@@ -6,4 +6,5 @@ export const Recovery = {
   contact: on('selfContact'),
   sockets: on('jointContact'),
   reach: on('wristContact'),
+  feet: on('footLoad'),
 };
