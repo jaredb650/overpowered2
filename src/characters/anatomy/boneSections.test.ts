@@ -7,7 +7,7 @@ import { insideBodies } from '../insideCap';
 import { parseModel } from '../model';
 import { HumanoidBone as B } from '../rig';
 import { buildInterior, measureBody, Part } from './build';
-import { EXTRA_ALL } from './glsl';
+import { EXTRA_ALL, EXTRA_VOLUME } from './glsl';
 import { BoneSection } from './boneSections';
 import { WoundKind, WoundRegion } from './wounds';
 
@@ -21,7 +21,7 @@ const measure = measureBody(model, rig, bindPositions);
 const a: ArchetypeData = {
   id: def.id, def, rig, model, material, woundMaterial: material, woundDiscardMaterial: material,
   farMaterial: material, interiorMaterial: material, backingMaterial: material, time: { elapsed: 0 },
-  bindPositions, children, boneCount: bones.length,
+  bindPositions, children, boneCount: bones.length, volumes: measure.volumes,
   bindInverses: bindPositions.map(p => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z)),
   interior: buildInterior(model, rig, bindPositions, 17, 1, measure),
   interiorFar: buildInterior(model, rig, bindPositions, 17, 0.5, measure),
@@ -125,6 +125,39 @@ describe('Trooper hard layer continuity', () => {
     a.time.elapsed = 0.5;
     leg.skeleton.update();
     expect(data[at + 3]).toBe(0);
+    leg.release();
+  });
+
+  it('a new separation carries only its own rows of the moving volume', () => {
+    const c = new Character(a);
+    c.reset();
+    c.root.updateMatrixWorld(true);
+    c.setLod(0, true);
+    c.wound(shin);
+    c.wound(thigh);
+    a.time.elapsed = 1 / 60;
+    c.skeleton.update();
+    const s = measure.volumes![3]!;
+    const off = a.boneCount * 16 + (EXTRA_VOLUME + s.offset + 1 + s.y) * 4, row = 4 * s.x * s.z;
+    const before = c.skeleton.boneMatrices!.slice(off, off + row * s.y);
+    const leg = c.spawnSevered(B.shinL) as SeveredPart;
+    c.hideLimb(B.shinL);
+    leg.skeleton.update();
+    const detached = leg.skeleton.boneMatrices!.slice(off, off + row * s.y);
+    for (let i = 0; i < s.y; i++) {
+      const start = i * row, end = start + row;
+      if (s.bones[i] === B.shinL) expect(detached.slice(start, end)).toEqual(before.slice(start, end));
+      else expect(detached.slice(start, end).some(Boolean)).toBe(false);
+    }
+    a.time.elapsed = 2 / 60;
+    leg.skeleton.update();
+    c.skeleton.update();
+    for (let i = 0; i < s.y; i++) {
+      const start = off + i * row, end = start + row;
+      const onLeg = s.bones[i] === B.shinL;
+      expect(c.skeleton.boneMatrices!.slice(start, end).some(Boolean)).toBe(!onLeg);
+      expect(leg.skeleton.boneMatrices!.slice(start, end).some(Boolean)).toBe(onLeg);
+    }
     leg.release();
   });
 

@@ -13,7 +13,7 @@ export async function before(page) {
 
 export default async function sheet(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { samples, images } = await page.evaluate(({ all }) => {
+  const { samples, images } = await page.evaluate(({ all, profile }) => {
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
     const camera = r.camera, V = ctx.player.eye.constructor;
     const frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
@@ -33,7 +33,12 @@ export default async function sheet(page, { outDir }) {
     const target = bone.localToWorld(new V(0.038, 1.424, 0.156).sub(c.a.bindPositions[2]));
     const axis = new V(0, 0, 1).transformDirection(bone.matrixWorld);
     camera.position.copy(target).addScaledVector(axis, 0.256).add(new V(0.052, 0.033, 0));
-    camera.fov = 31;
+    if (profile) {
+      const side = new V(1, 0, 0).transformDirection(bone.matrixWorld);
+      camera.position.copy(target).addScaledVector(axis, 0.229).addScaledVector(side, 0.182);
+      camera.position.y += 0.061;
+    }
+    camera.fov = profile ? 26 : 31;
     camera.lookAt(target);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -46,13 +51,13 @@ export default async function sheet(page, { outDir }) {
       [0.104, 1.424, 0.15521, 0.0488, 0.10069, 0.99372],
     ];
     const samples = [], images = [], start = ctx.time.elapsed;
-    const schedule = new Map([[6, 0], [14, 1], [22, 2], [30, 3], [90, 0], [105, 2], [120, 1], [129, 3]]);
+    const schedule = profile ? new Map([[12, 1], [60, 1], [66, 2], [73, 3], [78, 0], [108, 1]]) : new Map([[6, 0], [14, 1], [22, 2], [30, 3], [90, 0], [105, 2], [120, 1], [129, 3]]);
     for (let i = 0; i < 180; i++) {
       ctx.time.elapsed = start + i / 120;
       const site = schedule.get(i);
       if (site != null) {
         const p = marks[site], point = new V().fromArray(p), normal = new V().fromArray(p, 3).normalize();
-        c.wound({ kind: 0, bone: 2, point, dir: normal.clone().negate(), radius: 0.0125, depth: 0.05,
+        c.wound({ kind: 0, bone: 2, family: profile ? 2 : undefined, point, dir: normal.clone().negate(), radius: 0.0125, depth: 0.05,
           ragged: 0.4, surface: { point, normal, part: -1, mask: 1 } });
       }
       r.render();
@@ -65,14 +70,27 @@ export default async function sheet(page, { outDir }) {
         if (!p) return null;
         return +(p.p[0].z * p.radius * 1000).toFixed(6);
       });
-      samples.push({ i, site, offsets, splits: c.book.cells.map(c => c.breaks), hits: c.book.cells.map(c => c.hits),
+      const active = c.book.bulk?.active[0];
+      let layers;
+      if (active) {
+        const s = c.book.bulk.shapes[active.region];
+        layers = Array.from({ length: s.z }, (_, k) => {
+          let max = 0;
+          for (let j = 0; j < s.y; j++) for (let x = 0; x < s.x; x++) {
+            const n = 4 * ((j * s.z + k) * s.x + x);
+            max = Math.max(max, Math.hypot(active.u[n], active.u[n + 1], active.u[n + 2]));
+          }
+          return +(max * 1000).toFixed(6);
+        });
+      }
+      samples.push({ i, site, offsets, layers, splits: c.book.cells.map(c => c.breaks), hits: c.book.cells.map(c => c.hits),
         draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles });
-      if (all || [0, 6, 14, 22, 30, 32, 35, 89, 90, 92, 95, 108, 121, 129, 140, 179].includes(i)) {
+      if (all || (profile && [12, 14, 20, 61, 66, 78, 83].includes(i)) || [0, 6, 14, 22, 30, 32, 35, 89, 90, 92, 95, 108, 121, 129, 140, 179].includes(i)) {
         images.push([i, r.renderer.domElement.toDataURL('image/webp', 0.96).split(',')[1]]);
       }
     }
     return { samples, images };
-  }, { all: Boolean(process.env.SHEET_ALL) });
+  }, { all: Boolean(process.env.SHEET_ALL), profile: Boolean(process.env.SHEET_SIDE) });
   for (const [i, data] of images) writeFileSync(join(outDir, String(i).padStart(3, '0') + '.webp'), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'sheet.json'), JSON.stringify(samples));
   return { frames: images.length, peak: Math.max(...samples.map(s => s.offsets.filter(n => n !== null).length)),

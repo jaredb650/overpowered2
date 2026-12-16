@@ -10,6 +10,8 @@ import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { VOLUME_TEXELS } from './volumeShape';
+import { volumeVertex } from './volumeVertex';
 import { TISSUE_PATCHES, TISSUE_TEXELS } from './tissueField';
 import { BALLOON_PEAK, CavitationTuning } from '../../gore/cavitation';
 
@@ -81,7 +83,9 @@ export const REOPEN_SITES = 4;
 export const EXTRA_ALL = EXTRA_REOPEN + 1 + REOPEN_SITES * 2;
 /** Transient offsets follow all copied records. Never bake a moving frame. */
 export const EXTRA_BEND = EXTRA_ALL + TISSUE_PATCHES * TISSUE_TEXELS;
-export const EXTRA_DRAW = EXTRA_BEND + MAX_WOUNDS / 4;
+export const EXTRA_VOLUME = EXTRA_BEND + MAX_WOUNDS / 4;
+const bulk = Gore5.bulk && Gore5.tissue;
+export const EXTRA_DRAW = EXTRA_VOLUME + (bulk ? VOLUME_TEXELS : 0);
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
@@ -730,13 +734,16 @@ vec3 op2Disk(int base, float ring, float f, int broken) {
   if ((broken & 255) != 0) ring = mix(ring, 1.0, op2SplitAt(broken, f) * smoothstep(0.0, 0.30, ring));
   return mix(op2Extra(base).xyz, mix(a, b, fract(f)), ring);
 }
-vec3 op2Tissue(vec3 p, float plate, inout vec3 tilt) {
+${bulk ? volumeVertex(EXTRA_VOLUME) : ''}
+vec3 op2Tissue(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
+  ${bulk ? 'vec3 carried = vec3(0.0);' : ''}
   vec3 push = vec3(0.0), slope = vec3(0.0);
   float total = 0.0;
   for (int j = 0; j < ${TISSUE_PATCHES}; j++) {
     int base = ${EXTRA_ALL} + j * ${TISSUE_TEXELS};
     vec4 root = op2Extra(base);
     if (root.w <= 0.0) ${Gore5.tissue ? 'break' : 'continue'};
+    ${bulk ? 'if (j == 0) carried = op2Volume(p, nrm, plate, tilt);' : ''}
     vec3 d = (p - root.xyz) / root.w;
     if (dot(d,d) >= 2.0) continue;
     vec4 normalAndLinks = op2Extra(base + 1);
@@ -767,7 +774,9 @@ vec3 op2Tissue(vec3 p, float plate, inout vec3 tilt) {
   float share = 1.0 / max(${Gore5.tissue ? '1e-6' : '1.0'}, total);
   tilt += slope * share;
   push *= share;
-  return push * min(1.0, 0.027 / max(length(push), 1e-6));
+  ${bulk ? `push += carried;
+  return push * min(1.0, 0.030 / max(length(push), 1e-6));` :
+  'return push * min(1.0, 0.027 / max(length(push), 1e-6));'}
 }
 #endif
 ${Gore4.contact && DevFlags.compression ? '#define OP2_PRESS' : ''}
@@ -855,7 +864,7 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   }
   #endif
   #ifdef OP2_TISSUE
-  push += op2Tissue(p, plate, tilt);
+  push += op2Tissue(p, nrm, plate, tilt);
   #endif
   return push;
 }

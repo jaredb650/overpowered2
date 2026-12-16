@@ -1,0 +1,48 @@
+import { BODY_X, BODY_Y, BODY_Z, BODY_WORDS, LIMB_X, LIMB_Y, LIMB_Z, LIMB_WORDS } from './volumeShape';
+
+/** Sample the material frame before skinning. Trilinear derivatives give
+ * the normal correction without another texture lookup. */
+export const volumeVertex = (first: number) => /* glsl */ `
+vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
+  int region = op2Region();
+  if (region == 31) return vec3(0.0);
+  bool torso = region == 1;
+  int limb = region == 2 ? 0 : region == 4 ? 1 : region == 8 ? 2 : 3;
+  int start = ${first} + (torso ? 0 : ${BODY_WORDS} + limb * ${LIMB_WORDS});
+  vec4 h = op2Extra(start);
+  if (h.w <= 0.0) return vec3(0.0);
+  ivec3 dim = torso ? ivec3(${BODY_X}, ${BODY_Y}, ${BODY_Z}) : ivec3(${LIMB_X}, ${LIMB_Y}, ${LIMB_Z});
+  vec3 hi = vec3(dim - 1);
+  float y = (p.y - h.x) * h.y;
+  float fy = clamp(y, 0.0, hi.y);
+  float weight = h.w * (1.0 - smoothstep(0.0, 0.68, abs(y - fy)));
+  if (weight <= 0.0) return vec3(0.0);
+  int j = min(int(fy), dim.y - 2);
+  fy -= float(j);
+  vec4 lo = op2Extra(start + 1 + j), up = op2Extra(start + 2 + j);
+  vec4 row = mix(lo, up, fy);
+  vec2 local = (p.xz - row.xy) * row.zw + hi.xz * 0.5;
+  vec2 uv = clamp(local, vec2(0.0), hi.xz);
+  vec2 outside = abs(uv - local);
+  weight *= (1.0 - smoothstep(0.08, 1.0, max(outside.x, outside.y))) * (1.0 - 0.68 * plate);
+  if (weight <= 0.0) return vec3(0.0);
+  ivec2 cell = min(ivec2(uv), dim.xz - 2);
+  vec2 f = uv - vec2(cell);
+  int stepY = dim.x * dim.z;
+  int o = start + 1 + dim.y + j * stepY + cell.y * dim.x + cell.x;
+  vec3 a = op2Extra(o).xyz, b = op2Extra(o + 1).xyz;
+  vec3 c = op2Extra(o + dim.x).xyz, d = op2Extra(o + dim.x + 1).xyz;
+  vec3 e = op2Extra(o + stepY).xyz, g = op2Extra(o + stepY + 1).xyz;
+  vec3 l = op2Extra(o + stepY + dim.x).xyz, m = op2Extra(o + stepY + dim.x + 1).xyz;
+  vec3 front = mix(a, b, f.x), back = mix(c, d, f.x);
+  vec3 frontUp = mix(e, g, f.x), backUp = mix(l, m, f.x);
+  vec3 base = mix(front, back, f.y), upper = mix(frontUp, backUp, f.y);
+  vec3 dx = mix(mix(b - a, d - c, f.y), mix(g - e, m - l, f.y), fy);
+  vec3 dz = mix(back - front, backUp - frontUp, fy);
+  vec2 drift = (p.xz - row.xy) * (up.zw - lo.zw) - (up.xy - lo.xy) * row.zw;
+  vec3 dy = upper - base + dx * drift.x + dz * drift.y;
+  vec3 slope = vec3(dot(dx, nrm) * row.z, dot(dy, nrm) * h.y, dot(dz, nrm) * row.w);
+  tilt -= clamp(slope, vec3(-0.24), vec3(0.24)) * weight;
+  return mix(base, upper, fy) * weight;
+}
+`;

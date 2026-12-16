@@ -23,6 +23,8 @@ import { TEETH } from './teeth';
 import { mulberry32 } from '../../core/math';
 import type { FaceFit } from '../../core/contracts';
 import type { LoadedModel } from '../model';
+import { Gore5 } from '../../core/gore5';
+import { fitVolumes, type VolumeShape } from './volumeShape';
 import { HumanoidBone as B, type RigDef } from '../rig';
 
 export const Part = { muscle: 1, bone: 2, organ: 3, gut: 4, shard: 5, tooth: 6, tear: 7 } as const;
@@ -380,6 +382,8 @@ function sliceAt(slices: readonly Slice[], y0: number, y1: number, y: number): S
 export interface BodyMeasure {
   /** Flesh radius by `HumanoidBone` index: the four segments of each side. 0 for everything else. */
   flesh: Float32Array;
+  slices?: Slice[];
+  volumes?: readonly VolumeShape[];
 }
 
 export function measureBody(model: LoadedModel, rig: RigDef, bind: readonly THREE.Vector3[]): BodyMeasure {
@@ -395,7 +399,11 @@ export function measureBody(model: LoadedModel, rig: RigDef, bind: readonly THRE
   seg(B.upperArmR, B.foreArmR, 0.05); seg(B.foreArmR, B.handR, 0.04);
   seg(B.thighL, B.shinL, 0.08); seg(B.shinL, B.footL, 0.055);
   seg(B.thighR, B.shinR, 0.08); seg(B.shinR, B.footR, 0.055);
-  return { flesh };
+  if (!Gore5.bulk || !Gore5.tissue) return { flesh };
+  const y0 = bind[B.hips]!.y - 0.12 * scale, y1 = bind[B.neck]!.y + 0.02 * scale;
+  const slices = torsoSlices(pos, owner, y0, y1, 12);
+  const volumes = fitVolumes(bind, flesh, scale, y0, y1, y => sliceAt(slices, y0, y1, y));
+  return { flesh, slices, volumes };
 }
 
 /** The trunk's flesh, lofted through the cross-sections of the skin. Thin over the ribs, thick over the belly. */
@@ -1084,7 +1092,7 @@ export function buildInterior(model: LoadedModel, rig: RigDef, bind: readonly TH
   const head = at(B.head);
   const y0 = hips[1] - 0.12 * scale;
   const y1 = neck[1] + 0.02 * scale;
-  const slices = torsoSlices(pos, owner, y0, y1, 12);
+  const slices = measure.slices ?? torsoSlices(pos, owner, y0, y1, 12);
   addTrunk(g, slices, y0, y1, hips, spine, chest, neck, scale);
   addCage(g, slices, y0, y1, chest, neck, scale);
   addSpine(g, hips, chest, neck, head, slices, y0, y1, scale);

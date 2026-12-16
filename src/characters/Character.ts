@@ -78,6 +78,7 @@ export interface ArchetypeData {
   interiorFar?: THREE.BufferGeometry | null;
   /** Each limb segment's flesh radius by humanoid bone (anatomy/build.ts, `measureBody`): how thick a limb is where it is stripped. */
   flesh?: Float32Array | null;
+  readonly volumes?: readonly import('./anatomy/volumeShape').VolumeShape[];
   /** Surface-walking topology for Overgrowth-style dynamic blood dripping (null for machines or UV-less models). */
   walkMesh?: WalkMesh | null;
   /** Shared pooled DataArrayTexture for dynamic character blood stains. */
@@ -933,7 +934,7 @@ export class Character implements CharacterInstance {
     this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
-    });
+    }, a, this.hidden);
     this.worn = new WearBook(this.data, this.extras + EXTRA_WEAR * 4, most => {
       this.data[this.extras + EXTRA_INFO * 4 + 3] = most;
       this.skeletonDirty = true;
@@ -2677,7 +2678,7 @@ export class SeveredPart implements SeveredLimb {
     this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
-    });
+    }, a);
     this.worn = new WearBook(this.data, this.extras + EXTRA_WEAR * 4, most => {
       this.data[this.extras + EXTRA_INFO * 4 + 3] = most;
       this.skeletonDirty = true;

@@ -346,6 +346,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       get interior() { return getInterior(); },
       get interiorFar() { return getInteriorFar(); },
       get flesh() { return getMeasure()?.flesh ?? null; },
+      get volumes() { return getMeasure()?.volumes; },
       get walkMesh() { return getWalkMesh(); },
       bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
       free: [], active: new Set(), freeLimbs: [], activeLimbs: [],

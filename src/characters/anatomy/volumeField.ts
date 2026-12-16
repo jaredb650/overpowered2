@@ -1,0 +1,238 @@
+import type { Vector3 } from 'three';
+import { Family, type DamageFamily } from '../../gore/damageFamily';
+import type { DamageCell } from './damageMemory';
+import { regionOfBone, type VolumeShape } from './volumeShape';
+import { WoundKind, type WoundSpec } from './wounds';
+
+const STEP = 1 / 120;
+export const VOLUME_LIFE = 0.32;
+const SLOTS = 2;
+const clamp = (a: number, max: number) => Math.min(max, Math.max(0, a));
+
+/** Velocities are metres per fixed step. The fourth displacement component
+ * is remaining support. Zero disconnects every incident edge and cell. */
+export interface VolumeState {
+  region: number;
+  clock: number;
+  born: number;
+  u: Float32Array;
+  v: Float32Array;
+}
+
+function cap(a: Float32Array, n: number, limit: number): void {
+  const q = a[n] ** 2 + a[n + 1] ** 2 + a[n + 2] ** 2;
+  if (q <= limit * limit) return;
+  const factor = limit / Math.sqrt(q);
+  a[n] *= factor;
+  a[n + 1] *= factor;
+  a[n + 2] *= factor;
+}
+
+/** The same trilinear basis distributes a contact and samples the resulting
+ * motion. Material removed at older sites weakens pressure and shear here
+ * even after those sites leave the detailed surface simulation. */
+function deposit(s: VolumeShape, m: VolumeState, c: DamageCell, amount: number, loss: number,
+    slide = 0, travel?: Vector3): void {
+  const y = clamp((c.cy - s.base) * s.invHeight, s.y - 1);
+  const j = Math.min(Math.floor(y), s.y - 2), fy = y - j;
+  const row = j * 4, r = s.rows;
+  const cx = r[row] * (1 - fy) + r[row + 4] * fy;
+  const cz = r[row + 1] * (1 - fy) + r[row + 5] * fy;
+  const dx = r[row + 2] * (1 - fy) + r[row + 6] * fy;
+  const dz = r[row + 3] * (1 - fy) + r[row + 7] * fy;
+  const x = clamp((c.cx - cx) * dx + (s.x - 1) * 0.5, s.x - 1);
+  const z = clamp((c.cz - cz) * dz + (s.z - 1) * 0.5, s.z - 1);
+  const i = Math.min(Math.floor(x), s.x - 2), fx = x - i;
+  const k = Math.min(Math.floor(z), s.z - 2), fz = z - k;
+  const inv = 1 / (Math.max(fx, 1 - fx) * Math.max(fy, 1 - fy) * Math.max(fz, 1 - fz));
+  // Oblique contacts shear the grid along the surviving surface. Strip
+  // the normal component from travel so a frontal contact keeps its depth.
+  const along = travel ? travel.x * c.nx + travel.y * c.ny + travel.z * c.nz : 0;
+  const inward = amount - slide * along;
+  const ix = c.nx * inward + (travel?.x ?? 0) * slide;
+  const iy = c.ny * inward + (travel?.y ?? 0) * slide;
+  const iz = c.nz * inward + (travel?.z ?? 0) * slide;
+  const { u, v } = m;
+  for (let t = 0; t < 8; t++) {
+    const a = t & 1, b = t >> 1 & 1, d = t >> 2;
+    const n = (((j + d) * s.z + k + b) * s.x + i + a) * 4;
+    if (!u[n + 3]) continue;
+    const w = (a ? fx : 1 - fx) * (b ? fz : 1 - fz) * (d ? fy : 1 - fy) * inv;
+    if (loss) u[n + 3] = Math.min(u[n + 3], 1 - loss * w);
+    if (!amount) continue;
+    const drive = w * (0.5 + 0.5 * u[n + 3]);
+    u[n] += drive * ix;
+    u[n + 1] += drive * iy;
+    u[n + 2] += drive * iz;
+    v[n] += drive * ix * 1.12;
+    v[n + 1] += drive * iy * 1.12;
+    v[n + 2] += drive * iz * 1.12;
+    cap(u, n, 0.018 * s.scale);
+    cap(v, n, 0.009 * s.scale);
+  }
+}
+
+/** Fixed-step linearized elasticity about the animated bind pose. Shear
+ * travels along edges. Pressure resists volume change across all eight
+ * corners at once. Both terms exchange equal and opposite momentum. */
+function solve(s: VolumeShape, m: VolumeState): void {
+  const { u, v } = m, { links, corners: g, anchoring } = s;
+  for (let t = 0; t < links.length; t += 2) {
+    const a = links[t], b = links[t + 1], k = 0.058 * Math.min(u[a + 3], u[b + 3]);
+    for (let d = 0; d < 3; d++) {
+      const force = (u[b + d] - u[a + d]) * k;
+      v[a + d] += force;
+      v[b + d] -= force;
+    }
+  }
+  for (let t = 0; t < g.length; t += 32) {
+    let strain = 0, support = 1;
+    for (let h = t; h < t + 32; h += 4) {
+      const a = g[h];
+      support = Math.min(support, u[a + 3]);
+      strain += g[h + 1] * u[a] + g[h + 2] * u[a + 1] + g[h + 3] * u[a + 2];
+    }
+    if (!support) continue;
+    const pressure = -0.23 * strain * support;
+    for (let h = t; h < t + 32; h += 4) {
+      const a = g[h];
+      v[a] += g[h + 1] * pressure;
+      v[a + 1] += g[h + 2] * pressure;
+      v[a + 2] += g[h + 3] * pressure;
+    }
+  }
+  for (let n = 0; n < u.length; n += 4) {
+    const spring = anchoring[n >> 2];
+    for (let d = n; d < n + 3; d++) {
+      v[d] = (v[d] - u[d] * spring) * 0.903;
+      u[d] += v[d];
+    }
+    cap(u, n, 0.018 * s.scale);
+  }
+}
+
+function trim(s: VolumeShape, m: VolumeState, mask: number, hidden?: Uint8Array): boolean {
+  let any = false;
+  const width = 4 * s.x * s.z;
+  for (let j = 0; j < s.y; j++) {
+    const b = s.bones[j];
+    if (!(mask & (1 << b)) || hidden?.[b]) {
+      m.u.fill(0, j * width, (j + 1) * width);
+      m.v.fill(0, j * width, (j + 1) * width);
+    } else if (m.u[j * width + 3]) any = true;
+  }
+  return any;
+}
+
+function fresh(m: VolumeState, now: number): boolean {
+  return now >= m.clock - 1e-8 && now >= m.born && now - m.born < VOLUME_LIFE;
+}
+
+export class BodyVolumes {
+  // Reuse storage per struck region. Never step more than two at a time.
+  private readonly storage: VolumeState[] = [];
+  private readonly active: VolumeState[] = [];
+  constructor(private readonly shapes: readonly VolumeShape[], private readonly data: Float32Array,
+      private readonly first: number, private readonly hidden?: Uint8Array) {}
+
+  private take(region: number, now: number): VolumeState {
+    if (this.active.length === SLOTS) {
+      this.drop(this.active[0].born <= this.active[1].born ? 0 : 1);
+    }
+    const size = this.shapes[region].anchoring.length * 4;
+    const m = this.storage[region] ??= {
+      region, born: now, clock: now, u: new Float32Array(size), v: new Float32Array(size),
+    };
+    this.active.push(m);
+    return m;
+  }
+
+  private drop(i: number): void {
+    const s = this.shapes[this.active[i].region], at = this.first + s.offset * 4;
+    this.data.fill(0, at, at + (1 + s.y + s.anchoring.length) * 4);
+    this.active[i] = this.active[this.active.length - 1];
+    this.active.pop();
+  }
+
+  clear(): void {
+    while (this.active.length) this.drop(this.active.length - 1);
+  }
+
+  private advance(now: number, mask: number): void {
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      const m = this.active[i], s = this.shapes[m.region];
+      if (!fresh(m, now) || !trim(s, m, mask, this.hidden)) { this.drop(i); continue; }
+      while (m.clock + STEP <= now + 1e-8) {
+        solve(s, m);
+        m.clock += STEP;
+      }
+    }
+  }
+
+  hit(now: number, c: DamageCell, w: WoundSpec, family: DamageFamily, cells: readonly DamageCell[],
+      mask: number, travel?: Vector3): void {
+    const region = regionOfBone(c.bone), s = this.shapes[region];
+    if (!s || !(mask & (1 << c.bone)) || this.hidden?.[c.bone]) return;
+    this.advance(now, mask);
+    let m: VolumeState | undefined;
+    for (const other of this.active) if (other.region === region) m = other;
+    if (!m) {
+      m = this.take(region, now);
+      m.clock = now;
+      m.u.fill(0);
+      m.v.fill(0);
+      for (let n = 3; n < m.u.length; n += 4) m.u[n] = 1;
+      trim(s, m, mask, this.hidden);
+    }
+    m.born = now;
+    for (const site of cells) {
+      if (!site.surface || regionOfBone(site.bone) !== region || !(mask & (1 << site.bone)) || this.hidden?.[site.bone]) continue;
+      const loss = (1 - site.skin) * 0.14 + (1 - site.muscle) * 0.5 + (site.breaks ? 0.1 : 0);
+      if (loss) deposit(s, m, site, 0, loss);
+    }
+    const energy = family === Family.heavy || family === Family.blast || family === Family.vehicle ? 1.35 :
+      family === Family.edge || family === Family.spread ? 0.7 : 1;
+    const force = Math.min(0.006, 0.0016 + w.radius * 0.056 + w.depth * 0.006) * energy * s.scale;
+    const edge = family === Family.edge || w.kind === WoundKind.gash;
+    deposit(s, m, c, force * (w.kind === WoundKind.exit ? -0.58 : edge ? 0.53 : 1), 0,
+      force * (edge ? 0.94 : 0.43), travel);
+  }
+
+  update(now: number, close: boolean, mask: number): void {
+    if (!close) return this.clear();
+    this.advance(now, mask);
+    for (const m of this.active) {
+      const s = this.shapes[m.region], at = this.first + s.offset * 4;
+      this.data[at] = s.base;
+      this.data[at + 1] = s.invHeight;
+      this.data[at + 3] = clamp((VOLUME_LIFE - (now - m.born)) / 0.065, 1);
+      this.data.set(s.rows, at + 4);
+      this.data.set(m.u, at + 4 + s.rows.length);
+    }
+  }
+
+  capture(now: number, mask: number): VolumeState[] | undefined {
+    let result: VolumeState[] | undefined;
+    for (const m of this.active) {
+      const s = this.shapes[m.region];
+      if (!(s.mask & mask) || !fresh(m, now)) continue;
+      const copy = { ...m, u: m.u.slice(), v: m.v.slice() };
+      if (trim(s, copy, mask)) (result ??= []).push(copy);
+    }
+    return result;
+  }
+
+  resume(now: number, state: readonly VolumeState[], mask: number): void {
+    for (const saved of state) {
+      const s = this.shapes[saved.region];
+      if (!s || !(s.mask & mask) || !fresh(saved, now) || saved.u.length !== s.anchoring.length * 4 ||
+          saved.v.length !== saved.u.length || this.active.some(m => m.region === saved.region)) continue;
+      const m = this.take(saved.region, now);
+      m.clock = saved.clock;
+      m.born = saved.born;
+      m.u.set(saved.u);
+      m.v.set(saved.v);
+      trim(s, m, mask, this.hidden);
+    }
+  }
+}
