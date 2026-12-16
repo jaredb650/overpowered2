@@ -7,6 +7,7 @@ const on = (k: string) => enabled && query?.get(k) !== '0';
 /** Reload with gore12=0 to keep the previous checkpoint's behaviour. */
 export const Gore12 = {
   budget: on('budget12'),
+  warm: Gore6.warm && on('warm12'),
   fresh: on('fresh12'),
   readable: Gore6.readability && on('light12'),
   wake: Gore6.liquid && Gore6.landing && on('wake12'),

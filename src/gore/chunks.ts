@@ -11,7 +11,7 @@ import { Gore12 } from '../core/gore12';
 import { DevFlags } from '../core/devflags';
 import { OrganDetail } from './organDetail';
 import { Organ } from '../characters/anatomy/organId';
-import { intersectSection, openLoose, reopenSection } from './organReopen';
+import { intersectSection, openLoose, prepareLoose, reopenSection } from './organReopen';
 import type { DamageInfo } from '../core/contracts';
 import { coating, laminate } from './visorChips';
 import { membrane } from './membrane';
@@ -371,6 +371,7 @@ export class ChunkField {
   readonly organPieces: readonly OrganPiece[] = this.aliveOrgans;
   private organContacts?: OrganContacts;
   private readonly details: OrganDetail[] = [];
+  private spare?: OrganDetail;
   private readonly chosen: Chunk[] = [];
   private readonly ranks = new Float64Array(4);
   private readonly squeeze = Gore6.squeeze ? new OrganSqueeze() : undefined;
@@ -1064,6 +1065,23 @@ export class ChunkField {
     f.w = Math.max(weight, f.w - dt * 8);
   }
 
+  /** Run one contact behind the loading screen. Keep the reusable draw
+   * buffers off-scene until their first real use. The provisional cut,
+   * constraints and motion are dropped before the game can see them. */
+  warmSection(): void {
+    if (!this.ready || this.spare || this.details.length || this.aliveList.length ||
+        !Gore12.warm || !Gore12.fresh || !Gore11.reopen || !Gore4.viscera ||
+        !DevFlags.warmContacts || !this.sectionLimit()) return;
+    const common = this.meshes.get('lung')!;
+    const section = prepareLoose(common, SHAPE_ID.lung);
+    if (!section) return;
+    const spare = new OrganDetail(common.material);
+    spare.bind(section, common, 0);
+    spare.step(1 / 120, this.slots.get('lung')![0]!, false);
+    spare.clear();
+    this.spare = spare;
+  }
+
   private sectionLimit(): number {
     const r = this.ctx.render, q = r.qualityLevel ?? 0;
     return !Gore11.shape || r.dynamicResolution?.starved || q < 2 ? 0 : q === 3 ? 4 : 2;
@@ -1124,7 +1142,8 @@ export class ChunkField {
       if (!c.detail) {
         let d = this.details.find(s => !s.section);
         if (!d) {
-          d = new OrganDetail(common.material);
+          d = this.spare ?? new OrganDetail(common.material);
+          this.spare = undefined;
           this.details.push(d);
           render.scene.add(d.mesh);
         }

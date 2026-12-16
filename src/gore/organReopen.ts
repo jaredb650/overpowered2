@@ -111,6 +111,15 @@ function subtract(shape: CutMaterial['shape'], p: Vector3, axis: Vector3, streng
   return sectionFromCut(cut);
 }
 
+/** Prepare the real welded mesh and a single representative cut for
+ * the loading screen. No world body, shared pose or random calls. */
+export function prepareLoose(mesh: InstancedMesh, id: number): OrganSection | undefined {
+  const shape = looseVolume(mesh.geometry, id);
+  original.fromArray(shape.points, 0);
+  direction.copy(original).normalize().negate();
+  return subtract(shape, original, direction, 0.39);
+}
+
 /** A hit on an intact loose piece has no mounted material to inherit.
  * Work in the exact coordinates of its shared draw until it has a cut. */
 export function openLoose(mesh: InstancedMesh, slot: number, id: number, point: Vector3,

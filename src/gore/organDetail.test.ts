@@ -69,6 +69,45 @@ async function scene() {
 }
 
 describe('retained pieces use the original body and a bounded draw pool', () => {
+  it('prepares a single hidden draw with no world, injury or gameplay random changes', async () => {
+    const { render, spawn, tick, field } = await scene();
+    field.ensure();
+    const count = render.scene.children.length;
+    const lungMesh = field['meshes'].get('lung')!;
+    const matrix = lungMesh.instanceMatrix.array.slice();
+    const random = vi.spyOn(Math, 'random');
+    render.qualityLevel = 1;
+    field.warmSection();
+    expect(field['spare']).toBeUndefined();
+    render.qualityLevel = 3;
+    render.dynamicResolution.starved = true;
+    field.warmSection();
+    expect(field['spare']).toBeUndefined();
+    render.dynamicResolution.starved = false;
+    field.warmSection();
+    const spare = field['spare']!;
+    expect(spare.mesh.visible).toBe(false);
+    expect(spare.flex).toBeUndefined();
+    expect(spare.section).toBeUndefined();
+    field.warmSection();
+    expect(field['spare']).toBe(spare);
+    expect(render.scene.children).toHaveLength(count);
+    expect(lungMesh.instanceMatrix.array).toEqual(matrix);
+    expect(field.bodies).toBe(0);
+    expect(field.organPieces).toHaveLength(0);
+    expect(random).not.toHaveBeenCalled();
+    const other = spawn('heart');
+    tick();
+    expect(field['spare']).toBeUndefined();
+    expect(other.detail).toBe(spare);
+    expect(spare.section).toBe(other.inertia!.section);
+    expect(spare.mesh.geometry.drawRange.count).toBe(24);
+    expect(spare.mesh.visible).toBe(true);
+    field.clear();
+    field.warmSection();
+    expect(field['spare']).toBeUndefined();
+  });
+
   it('limits the lamp response to a central, close wet piece and fades it away on turning', async () => {
     const { render, spawn, tick, field } = await scene();
     const wetFocus = new THREE.Vector4(0, 0, 0, 0);
