@@ -1747,6 +1747,7 @@ export class MuscleState {
     const drive = this.collapse;
     if (!drive?.alive) return false;
     const held = clamp(drive.support);
+    drive.handSupport?.offFeet();
     drive.alive = false;
     drive.stand = null;
     drive.pinned = false;
@@ -1780,6 +1781,7 @@ export class MuscleState {
     const drive = this.collapse;
     if (!drive?.alive || !drive.stand) return false;
     drive.cap = clamp(drive.support, 0.3, 1);
+    drive.handSupport?.offFeet();
     drive.stand = null;
     drive.pinned = false;
     drive.aimed = false;
@@ -2025,6 +2027,7 @@ export class MuscleState {
    * built: there is no switch to see.
    */
   private fallOver(drive: CollapseDrive, lost: BalanceLost, tell = true): void {
+    drive.handSupport?.offFeet();
     const parts = this.rag.parts;
     const g = this.rag.gravity;
     for (let i = 0; i < parts.length; i++) {
@@ -2841,9 +2844,9 @@ export class MuscleState {
     }
     if (chest) this.pull(chest.part, chest.at, drive.pinAt[feet.length]!, drive.pinV[feet.length]!, this.totalMass * s.chestHold, MuscleTuning.hipRate, MuscleTuning.hipDamping, chest.part.mass, a, a * (1 - stand.yielded), dt);
     const plant = drive.handSupport;
-    if (plant && stand.since > 0 && (plant.phase === 'reach' || plant.phase === 'hold')) {
+    if (plant && stand.since > 0 && plant.spring > 0) {
       const mass = plant.fore.mass * 0.62;
-      const weight = a * plant.fore.muscle!.strength * (1 - stand.yielded);
+      const weight = a * plant.fore.muscle!.strength * (1 - stand.yielded) * plant.spring;
       this.pull(plant.fore, plant.offset, plant.wrist, plant.velocity, mass, 68, 1, mass, weight, weight, dt);
     }
   }

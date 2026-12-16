@@ -2137,7 +2137,13 @@ export class HumanoidAnimator implements CharacterAnimation {
       z += (0.009 * hips.forward + 0.017 * down.forward) * share;
     }
     const plant = this.balancePlant;
-    if (plant) {
+    if (plant?.wall) {
+      const { towardX, towardZ, push } = plant.wall;
+      const lean = (0.014 * plant.load - 0.035 * push) * L;
+      x += towardX * lean;
+      z += towardZ * lean;
+      y -= 0.031 * plant.load * L;
+    } else if (plant) {
       x += plant.side * plant.load * L * 0.013;
       y -= plant.load * L * 0.034;
     }
@@ -2193,7 +2199,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     roll += this.posture.roll + this.brace.z;
     twist += this.brace.y;
     const support = this.balancePlant;
-    if (support) {
+    if (support?.wall) {
+      // Shoulder takes the load first. As the elbow opens, turn away over the planted feet.
+      const { towardX, towardZ, push } = support.wall;
+      const lean = 0.065 * support.blend + 0.135 * support.load - 0.16 * push;
+      roll -= towardX * lean;
+      bend += towardZ * lean * 0.65;
+      twist -= support.side * (0.16 * support.blend + 0.07 * support.load - 0.24 * push);
+      headPitch += 0.12 * support.load;
+      headRoll += towardX * 0.1 * support.load;
+    } else if (support) {
       bend += 0.13 * support.blend + 0.12 * support.load;
       roll -= support.side * (0.14 * support.blend + 0.12 * support.load);
       twist -= support.side * 0.13 * support.blend;
@@ -2471,11 +2486,15 @@ export class HumanoidAnimator implements CharacterAnimation {
       const reach = plant?.blend ?? 0;
       if (plant) {
         const yaw = this.yaw, c = Math.cos(yaw), sn = Math.sin(yaw);
-        const dx = plant.point.x - this.root.position.x, dz = plant.point.z - this.root.position.z;
-        vB.set(dx * c - dz * sn, plant.point.y - this.root.position.y + PALM_DROP * this.L + plant.lift, dx * sn + dz * c);
-        vB.addScaledVector(plantFingers(h.side, vC), -PALM_ALONG * this.L);
+        const target = plant.wall?.wrist ?? plant.point;
+        const dx = target.x - this.root.position.x, dz = target.z - this.root.position.z;
+        vB.set(dx * c - dz * sn, target.y - this.root.position.y, dx * sn + dz * c);
+        if (!plant.wall) {
+          vB.y += PALM_DROP * this.L + plant.lift;
+          vB.addScaledVector(plantFingers(h.side, vC), -PALM_ALONG * this.L);
+        }
         h.target.lerp(vB, reach);
-        h.pole.lerp(vC.set(h.side * 0.6, -0.05, -1), reach);
+        h.pole.lerp(plant.wall ? vC.set(h.side * 0.8, -0.85, -0.75) : vC.set(h.side * 0.6, -0.05, -1), reach);
       }
       const extension = supporting ? this.support.length * this.posture.carryWeight * (1 - press) * (1 - reach) : 0;
       h.limb.solve(shoulder, this.chestQ, h.target, h.pole, extension);
@@ -2506,7 +2525,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       }
       if (fours > 0.001 && !armed && !(h.side > 0 && this.shieldRot)) this.palmDown(h, Math.min(1, fours / PLANT_LAND));
       if (plant) {
-        this.palmDown(h, reach);
+        if (!plant.wall) this.palmDown(h, reach);
         h.limb.c.quaternion.slerp(plant.grip, reach);
       }
       this.swingArm(h, chain ? 1 - reach : 1);

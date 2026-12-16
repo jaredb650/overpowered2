@@ -1,10 +1,11 @@
-/** One free arm of a living, stumbling body. Look for a ledge, reach, then
- * wait for the actual lower arm to take weight before folding over it.
+/** One free arm of a living, stumbling body. Look for a ledge or wall, reach,
+ * then wait for the actual arm to take weight before folding over it.
  * The existing arm motors drive the reach. Only Rapier supplies resistance. */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { HumanoidBone as H } from '../characters/rig';
 import { CG, type BalancePlant, type RayHit } from '../core/contracts';
+import { Gore5 } from '../core/gore5';
 import { clamp, smoothstep } from '../core/math';
 import type { CollapseDrive } from './muscles';
 import type { Rag, RagPart } from './rag';
@@ -18,12 +19,14 @@ const to = new THREE.Vector3();
 const local = new THREE.Quaternion();
 const hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), surface: 'concrete', distance: 0, collider: null };
 
-/** A side collision with the front of the box cannot bear any weight. */
+/** Require the contacted face. A side collision cannot load the top and vice versa. */
 let reaction = 0;
+let wallNormal: THREE.Vector3 | undefined;
 function measure(manifold: RAPIER.TempContactManifold, flipped: boolean): void {
-  const up = manifold.normal(ray).y * (flipped ? 1 : -1);
-  if (up < 0.8) return;
-  for (let i = 0; i < manifold.numContacts(); i++) reaction += up * manifold.contactImpulse(i);
+  manifold.normal(ray);
+  const along = (wallNormal ? ray.dot(wallNormal) : ray.y) * (flipped ? 1 : -1);
+  if (along < (wallNormal ? 0.95 : 0.8)) return;
+  for (let i = 0; i < manifold.numContacts(); i++) reaction += along * manifold.contactImpulse(i);
 }
 
 function able(part: RagPart): boolean {
@@ -33,10 +36,30 @@ function able(part: RagPart): boolean {
 
 type Loss = 'impact' | 'arm' | 'edge' | 'miss' | 'travel' | 'pose';
 
+class WallBrace {
+  readonly normal: THREE.Vector3;
+  towardX = 0;
+  towardZ = 0;
+  push = 0;
+  sink = 0;
+  absorbed = 0;
+
+  constructor(readonly wrist: THREE.Vector3, readonly hand: RAPIER.Collider, normal: THREE.Vector3) {
+    this.normal = normal.clone();
+  }
+
+  face(drive: CollapseDrive): void {
+    to.copy(this.normal).applyQuaternion(local.copy(drive.facing).invert());
+    this.towardX = -to.x;
+    this.towardZ = -to.z;
+  }
+}
+
 export class HandSupport implements BalancePlant {
   side: 1 | -1 = 1;
   readonly point = new THREE.Vector3();
   readonly wrist = new THREE.Vector3();
+  wall?: WallBrace;
   readonly velocity = new THREE.Vector3();
   private readonly start = new THREE.Vector3();
   fore!: RagPart;
@@ -77,6 +100,7 @@ export class HandSupport implements BalancePlant {
       const length = fore.anchor.length() + hand.position.length();
       // One sample leading the shoulder and one on the flank. Include some
       // of its travel during the reach without ever aiming through a wall.
+      let collider: RayHit['collider'] = null;
       for (let j = 0; j < 2; j++) {
         ray.copy(upper.p).addScaledVector(left, side * (j ? 0.32 : 0.1) * scale)
           .addScaledVector(front, (j ? 0.1 : 0.29) * scale)
@@ -84,32 +108,56 @@ export class HandSupport implements BalancePlant {
         if (!rag.physics.raycastInto(ray, down, length + 0.095 * scale, CG.World, hit) ||
             hit.normal.y < 0.985 || hit.distance < 0.13 * scale || hit.point.y < drive.ghost.y + 0.76 * scale ||
             !hit.collider || hit.collider.isSensor() || hit.collider.parent()?.isFixed() === false) continue;
-        const collider = hit.collider;
+        const top = hit.collider;
         this.point.copy(hit.point);
         to.subVectors(this.point, upper.p);
         to.y += 0.06 * scale;
         const d = to.length();
         if (d > length + 0.13 * scale || rag.physics.raycastInto(upper.p, to.divideScalar(d), d, CG.World, hit)) continue;
-        this.reach = length;
-        this.fore = fore;
-        this.offset = hand.position;
-        this.start.copy(this.offset).applyQuaternion(fore.q).add(fore.p);
-        this.wrist.copy(this.start);
-        // Rapier merged the hand into the forearm at takeover. Seat the
-        // knuckles on that actual capsule without changing shape or inertia.
-        capsule.rotationWrtParent(local);
-        ray.set(...shape.to).sub(to.set(...shape.from)).normalize();
-        this.grip.setFromUnitVectors(ray, to.set(0, 1, 0).applyQuaternion(local));
-        this.side = side;
-        this.collider = collider;
-        return true;
+        collider = top;
+        break;
       }
+      if (!collider) {
+        if (!Gore5.support || drive.stand?.told) continue;
+        // Probe from the moving shoulder, leading the near hand out and ahead.
+        // Ignore a parallel wall, a face behind the back or a reach across the body.
+        ray.copy(drive.drift).divideScalar(speed).addScaledVector(left, side * (0.3 + Math.abs(across))).addScaledVector(front, 0.18).normalize();
+        if (!rag.physics.raycastInto(upper.p, ray, length + 0.16 * scale, CG.World, hit)
+          || Math.abs(hit.normal.y) > 0.08 || hit.distance < 0.23 * scale
+          || -hit.normal.dot(drive.drift) < 0.47 * scale || hit.normal.dot(front) > 0.25
+          || hit.normal.dot(left) * side > 0.24 || !hit.collider || hit.collider.isSensor()
+          || hit.collider.parent()?.isFixed() === false) continue;
+        collider = hit.collider;
+        this.point.copy(hit.point);
+        this.wall = new WallBrace(this.wrist, capsule, hit.normal);
+      }
+      this.reach = length;
+      this.fore = fore;
+      this.offset = hand.position;
+      this.start.copy(this.offset).applyQuaternion(fore.q).add(fore.p);
+      this.wrist.copy(this.start);
+      // Rapier merged the hand into the forearm at takeover. Seat the
+      // knuckles on that actual capsule without changing shape or inertia.
+      capsule.rotationWrtParent(local);
+      ray.set(...shape.to).sub(to.set(...shape.from)).normalize();
+      this.grip.setFromUnitVectors(ray, to.set(0, 1, 0).applyQuaternion(local));
+      this.side = side;
+      this.collider = collider;
+      return true;
     }
     return false;
   }
 
-  /** Recheck a sliding target on the same top, including removal of that collider. */
+  /** Recheck a sliding target on the same face, including removal of that collider. */
   private present(rag: Rag, scale: number): boolean {
+    if (this.wall) {
+      const { normal } = this.wall;
+      ray.copy(this.point).addScaledVector(normal, 0.055 * scale);
+      return rag.physics.raycastInto(ray, to.copy(normal).negate(), 0.07 * scale, CG.World, hit)
+        && hit.collider === this.collider && hit.normal.dot(normal) > 0.995
+        && !!hit.collider && !hit.collider.isSensor() && hit.collider.parent()?.isFixed() !== false
+        && Math.abs(hit.distance - 0.055 * scale) < 0.012 * scale;
+    }
     ray.copy(this.point);
     ray.y += 0.055 * scale;
     return rag.physics.raycastInto(ray, down, 0.07 * scale, CG.World, hit)
@@ -117,12 +165,138 @@ export class HandSupport implements BalancePlant {
       && Math.abs(hit.point.y - this.point.y) < 0.012 * scale;
   }
 
+  /** Let the arm fold for a beat, then skid in the plane of the face. */
+  private slide(wall: WallBrace, drive: CollapseDrive, scale: number, dt: number): void {
+    const sink = smoothstep(0.02, 0.235, this.age) * 0.14 * scale;
+    to.copy(drive.drift).clampLength(0, 1.35 * scale).multiplyScalar(smoothstep(0.035, 0.15, this.age) * dt);
+    to.y -= sink - wall.sink;
+    wall.sink = sink;
+    this.point.add(to.addScaledVector(wall.normal, -to.dot(wall.normal)));
+  }
+
+  private reachWall(wall: WallBrace, dt: number, scale: number): void {
+    const n = wall.normal;
+    this.velocity.copy(this.wrist);
+    // Head-on, the fingers lead the wrist. Leave room for the merged
+    // capsule to swing into place before the last few centimetres of travel.
+    const approach = this.phase === 'reach' ? 1 - smoothstep(0.135, 0.27, this.age) : 0;
+    const clearance = 0.035 + 0.045 * wall.towardZ + 0.125 * approach * Math.max(0, wall.towardZ);
+    this.wrist.copy(this.point).addScaledVector(n, clearance * scale);
+    if (this.phase === 'reach') {
+      const extension = smoothstep(0.028, 0.185 + 0.012 * wall.towardZ, this.age);
+      const y = this.wrist.y;
+      this.wrist.lerp(this.start, 1 - extension);
+      this.wrist.y = this.start.y + (y - this.start.y) * smoothstep(0, 0.16, this.age)
+        + Math.sin(extension * Math.PI) * 0.055 * scale;
+    }
+    this.velocity.sub(this.wrist).multiplyScalar(-1 / dt).clampLength(0, 5 * scale);
+    // Limit the closing speed. Let the joints and the actual hand capsule stop the arm.
+    this.velocity.addScaledVector(n, Math.max(0, -this.velocity.dot(n) - (2.4 - 1.15 * wall.towardZ) * scale));
+  }
+
   private release(loss: Loss | null): void {
+    if (!loss && this.wall?.push) {
+      // Peel back from the physical wrist, wherever friction left it.
+      this.start.copy(this.offset).applyQuaternion(this.fore.q).add(this.fore.p);
+      this.wrist.copy(this.start);
+    }
     this.loss = loss;
     this.collider = null;
     this.outgoing = this.blend;
     this.age = this.impulse = 0;
     this.phase = 'release';
+  }
+
+  /** On success the arm needs a little help coming off a high-friction face.
+   * Interruptions drop the spring immediately, including midway through withdrawal. */
+  get spring(): number {
+    if (this.phase === 'reach' || this.phase === 'hold') return 1;
+    return this.phase === 'release' && !this.loss ? this.wall?.push ?? 0 : 0;
+  }
+
+  /** A stand can be taken away between samples. Drop the target only.
+   * The next controller inherits all the joints and their motion. */
+  offFeet(): void {
+    if (!this.wall || this.phase === 'done') return;
+    this.release(this.loss ?? 'impact');
+    this.blend = this.load = this.wall.push = 0;
+    this.phase = 'done';
+  }
+
+  private usable(rag: Rag): boolean {
+    const fore = this.fore;
+    return !!fore.parent && able(fore.parent) && able(fore)
+      && rag.partFor(this.side > 0 ? H.foreArmL : H.foreArmR) === fore
+      && (!this.wall || rag.handCollider(this.side > 0 ? H.handL : H.handR) === this.wall.hand);
+  }
+
+  private bear(rag: Rag, drive: CollapseDrive, dt: number, scale: number): void {
+    const wall = this.wall;
+    const stand = drive.stand!;
+    const fore = this.fore;
+    this.impulse = 0;
+    if (stand.since <= dt + 1e-6 && this.blend > 0) return this.release('impact');
+    if (!this.usable(rag)) return this.release('arm');
+    if (wall && !stand.reeling) return this.release(null);
+    if (fore.parent!.p.distanceTo(this.point) > this.reach + 0.19 * scale ||
+        (wall && (wall.towardZ < -0.35 || wall.towardX * this.side < -0.35))) return this.release('travel');
+
+    if (this.phase === 'hold') {
+      if (wall) this.slide(wall, drive, scale, dt);
+      else {
+        const slip = smoothstep(0.03, 0.15, this.age) * Math.min(0.92, 1.25 * scale / Math.max(0.1, drive.drift.length()));
+        this.point.addScaledVector(drive.drift, slip * dt);
+      }
+    }
+    if (!this.present(rag, scale)) return this.release('edge');
+
+    reaction = 0;
+    if (this.phase === 'hold' || this.age > 0.11) {
+      wallNormal = wall?.normal;
+      if (wall) rag.physics.world.contactPair(wall.hand, this.collider!, measure);
+      else {
+        const body = fore.body;
+        for (let i = 0, n = body.numColliders(); i < n; i++) rag.physics.world.contactPair(body.collider(i), this.collider!, measure);
+      }
+    }
+    this.impulse = reaction;
+    if (this.phase === 'reach') {
+      this.blend = smoothstep(0, 0.16, this.age);
+      if (!wall) this.lift = 0.18 * scale * (1 - smoothstep(0.135, 0.255, this.age));
+      // During the swing the same capsule can brush the wall at hip height.
+      // Wait for the hand to arrive in the patch the shoulder is reaching for.
+      const arrived = wall
+        ? this.age >= 0.185 + 0.06 * wall.towardZ
+          && to.copy(this.offset).applyQuaternion(fore.q).add(fore.p).distanceTo(this.point) < 0.21 * scale
+        : this.blend > 0.85;
+      if (!arrived || reaction <= 0) {
+        if (this.age > 0.36) this.release('miss');
+        return;
+      }
+      this.phase = 'hold';
+      this.age = 0;
+    }
+    this.blend = 1;
+    this.lift = 0;
+    this.gap = reaction > 0 ? 0 : this.gap + dt;
+    if (wall) {
+      wall.absorbed += reaction;
+      // A free stumble's moving animation target should not keep tugging
+      // it into the wall. Rapier has already supplied this impulse to
+      // the body. Brake only the target, never its owner's steering.
+      if (!stand.led && reaction > 0) {
+        const brake = clamp(-drive.drift.dot(wall.normal), 0, reaction / rag.info.mass);
+        drive.drift.x += wall.normal.x * brake;
+        drive.drift.z += wall.normal.z * brake;
+      }
+      const pressure = clamp(wall.absorbed / (5 * scale));
+      this.load = pressure * smoothstep(0, 0.105, this.age) * (1 - smoothstep(0.125, 0.25, this.age));
+      if (reaction > 0) wall.push = pressure * smoothstep(0.115, 0.265, this.age);
+    } else this.load = smoothstep(0, 0.085, this.age) * (1 - smoothstep(0.095, 0.215, this.age));
+    // A sliding hand can unload for two 30 Hz frames as weight changes feet.
+    // The face itself must still be there on every one of those frames.
+    if (this.gap > (wall ? 0.075 : 0.065)) this.release('miss');
+    else if (this.age >= (wall ? 0.27 : 0.215) || !stand.reeling) this.release(null);
   }
 
   sample(rag: Rag, drive: CollapseDrive, dt: number): BalancePlant | null {
@@ -146,53 +320,28 @@ export class HandSupport implements BalancePlant {
       this.phase = 'done';
       return null;
     }
-    if (this.phase !== 'release') {
-      const fore = rag.partFor(this.side > 0 ? H.foreArmL : H.foreArmR);
-      const upper = fore.parent;
-      this.impulse = 0;
-      if (stand.since <= dt + 1e-6 && this.blend > 0) this.release('impact');
-      else if (!upper || !able(upper) || !able(fore)) this.release('arm');
-      else if (upper.p.distanceTo(this.point) > this.reach + 0.19 * scale) this.release('travel');
-      else {
-        // Hold briefly, then let the moving shoulder drag the hand along the top.
-        if (this.phase === 'hold') {
-          const slip = smoothstep(0.03, 0.15, this.age) * Math.min(0.92, 1.25 * scale / Math.max(0.1, drive.drift.length()));
-          this.point.addScaledVector(drive.drift, slip * dt);
-        }
-        if (!this.present(rag, scale)) this.release('edge');
-        else {
-          reaction = 0;
-          if (this.phase === 'hold' || this.age > 0.11) {
-            const body = fore.body;
-            for (let i = 0, n = body.numColliders(); i < n; i++) rag.physics.world.contactPair(body.collider(i), this.collider!, measure);
-          }
-          this.impulse = reaction;
-          if (this.phase === 'reach') {
-            this.blend = smoothstep(0, 0.16, this.age);
-            this.lift = 0.18 * scale * (1 - smoothstep(0.135, 0.255, this.age));
-            if (this.blend > 0.85 && reaction > 0) {
-              this.phase = 'hold';
-              this.age = 0;
-            } else if (this.age > 0.36) this.release('miss');
-          }
-          if (this.phase === 'hold') {
-            this.blend = 1;
-            this.lift = 0;
-            this.gap = reaction > 0 ? 0 : this.gap + dt;
-            this.load = smoothstep(0, 0.085, this.age) * (1 - smoothstep(0.095, 0.215, this.age));
-            if (this.gap > 0.065) this.release('miss');
-            else if (this.age >= 0.215 || !stand.reeling) this.release(null);
-          }
-        }
-      }
-    }
+    const wall = this.wall;
+    wall?.face(drive);
+    if (this.phase !== 'release') this.bear(rag, drive, dt, scale);
+    else if (wall && !this.loss && stand.since <= dt + 1e-6) this.release('impact');
+    else if (this.spring && !this.usable(rag)) this.release('arm');
     if (this.phase === 'release') {
       const t = clamp(this.age / (this.loss ? 0.12 : 0.18));
       this.load = Math.max(0, this.load - dt * 8);
       this.blend = this.outgoing * (1 - smoothstep(0, 1, t));
-      this.lift = 0.1 * scale * Math.sin(t * Math.PI);
+      if (wall) {
+        wall.push = Math.max(0, wall.push - dt * 6);
+        if (this.spring) {
+          this.velocity.copy(this.wrist);
+          const pull = smoothstep(0, 0.77, t) * scale;
+          this.wrist.copy(this.start).addScaledVector(wall.normal, 0.18 * pull);
+          this.wrist.y -= 0.065 * pull;
+          this.velocity.sub(this.wrist).multiplyScalar(-1 / dt).clampLength(0, 2.2 * scale);
+        }
+      } else this.lift = 0.1 * scale * Math.sin(t * Math.PI);
       if (t >= 1) this.phase = 'done';
-    } else {
+    } else if (wall) this.reachWall(wall, dt, scale);
+    else {
       // Clear the lip before moving sideways, then press down. Pin the wrist
       // through the existing bounded limb spring, just as for a catch step.
       this.velocity.copy(this.wrist);

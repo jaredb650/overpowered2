@@ -495,6 +495,13 @@ export interface BalancePlant {
   readonly blend: number;
   readonly load: number;
   readonly lift: number;
+  /** Wall only. Wrist in world space, direction into the wall in the actor's frame. */
+  readonly wall?: {
+    readonly wrist: THREE.Vector3;
+    readonly towardX: number;
+    readonly towardZ: number;
+    readonly push: number;
+  };
 }
 
 export interface CharacterAnimation {
