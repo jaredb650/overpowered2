@@ -3,6 +3,7 @@
  * pilot stepped up behind, two turbines on the shoulders, stub wings carrying the rocket pods, and a turret under the
  * chin. Nose along +Z, as every airframe here. The chin gun itself is in guns.ts, because it moves.
  */
+import { bubble, foil, pipe } from './aero';
 import * as THREE from 'three';
 import { plate } from '../progression/callins/ac130Model';
 import type { AirframeSpec, RotorSpec } from '../progression/callins/airframe';
@@ -15,7 +16,6 @@ const SKIN = '#3e4a54';
 const PANEL = '#4d5a65';
 const DARK = '#262e35';
 const STEEL = '#1d2228';
-const GLASS = '#0b1216';
 
 const ALONG_Z: readonly [number, number, number] = [Math.PI / 2, 0, 0];
 
@@ -32,15 +32,35 @@ function fuselage(b: ModelBuilder): void {
     { z: 7, w: 0.16, top: -0.34, bottom: -0.72 },
   ]), SKIN);
   // The stepped canopy is the one thing that says "two men in a line", so it is drawn large and dark.
-  b.solid(hull([
-    { z: 2.1, w: 0.6, top: 1.62, bottom: 0.7 },
-    { z: 3.4, w: 0.58, top: 1.5, bottom: 0.56 },
-    { z: 3.8, w: 0.54, top: 1.14, bottom: 0.4 },
-    { z: 5.3, w: 0.44, top: 0.84, bottom: 0.04 },
-    { z: 6.2, w: 0.2, top: 0.2, bottom: -0.3 },
-  ]), GLASS);
-  for (const z of [2.9, 4.6]) b.box(1.3, 0.05, 0.05, PANEL, { at: [0, z < 4 ? 1.6 : 0.97, z] });
-  b.box(0.05, 0.06, 3.9, PANEL, { at: [0, 1.28, 3.9], rot: [0.26, 0, 0] });
+  bubble(
+    b,
+    [
+      [1.74, 0.45, 1.17, 0.71],
+      [2.34, 0.66, 1.71, 0.54],
+      [3.4, 0.62, 1.58, 0.4],
+      [3.88, 0.55, 1.21, 0.25],
+      [4.63, 0.54, 1.08, 0.07],
+      [5.3, 0.46, 0.82, -0.05],
+      [6.2, 0.22, 0.19, -0.3],
+    ],
+    '#173141',
+    [1, 2, 3, 5],
+    0.045,
+  );
+  b.solid(
+    pipe(
+      [
+        [0, 1.71, 2.34],
+        [0, 1.58, 3.4],
+        [0, 1.21, 3.88],
+        [0, 1.08, 4.63],
+        [0, 0.82, 5.3],
+        [0, 0.19, 6.2],
+      ],
+      0.035,
+    ),
+    PANEL,
+  );
   // Sensor ball on the nose, with the one cold light on the front of the aircraft.
   b.solid(new THREE.SphereGeometry(0.33, 12, 8), DARK, { at: [0, -0.86, 6.45] });
   b.glow(new THREE.CircleGeometry(0.15, 10), '#7fd8ff', 2.4, { at: [0, -0.84, 6.78] });
@@ -63,7 +83,16 @@ function engines(b: ModelBuilder): void {
 
 function wings(b: ModelBuilder): void {
   for (const s of [1, -1]) {
-    b.box(2.6, 0.13, 1.35, PANEL, { at: [s * 2.05, 0.16, 0.8], rot: [0, 0, s * -0.08] });
+    foil(
+      b,
+      s,
+      [
+        [0.55, 1.81, -0.1, 0.28, 0.27],
+        [3.08, 1.34, 0.13, 0.09, 0.14],
+        [3.39, 1.21, 0.19, 0.04, 0.08],
+      ],
+      [PANEL, SKIN, DARK, '#89a5ab'],
+    );
     b.box(0.09, 0.42, 0.9, SKIN, { at: [s * 3.34, 0.02, 0.8] });
     for (const x of [1.72, 2.86]) {
       b.box(0.1, 0.34, 0.6, DARK, { at: [s * x, -0.1, 0.82] });

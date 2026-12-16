@@ -1738,8 +1738,8 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
       const wantSweep = clamp((this.speed - 36) / 36, 0, 1);
       this.wingSweep = damp(this.wingSweep, wantSweep, 3.5, dt);
       const ang = this.wingSweep * 0.72;
-      this.rig.wingsLeft.rotation.y = -ang;
-      this.rig.wingsRight.rotation.y = ang;
+      this.rig.wingsLeft.rotation.y = ang;
+      this.rig.wingsRight.rotation.y = -ang;
     }
     if (this.rig.nozzles) {
       const baseDefl = clamp(-(this.pitch + this.aceAoaPitch * 0.75) * 0.45, -0.52, 0.52);

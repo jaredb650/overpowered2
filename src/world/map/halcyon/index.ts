@@ -14,6 +14,7 @@
  * level almost the entire installation from the B-1B Lancer while combined-arms forces storm through
  * the blasted breaches below.
  */
+import { dressParked } from './parked';
 import * as THREE from 'three';
 import type { SpawnPoint } from '../../../core/contracts';
 import type { StructuralClusterSpec, StructuralNodeSpec } from '../../destruction';
@@ -747,6 +748,7 @@ function buildParkedArmorCluster(id: string, name: string, variant: string, x: n
     { id: 'turret', pos: pt(isTank ? 0.2 : 0.4, 2.25, 0), half: [isTank ? 2.1 : 1.3, 0.55, isTank ? 1.25 : 0.95], mat: 'steelDark', color: 0x3b4435, hp: 200, tier: 1, anchored: false, kind: 'tower', yaw, impactRadius: 7, materialClass: 'metal' },
     { id: 'fuel_ammo', pos: pt(-2.2, 1.35, 0), half: [1.0, 0.65, 1.1], mat: 'paintRed', color: 0x9e3424, hp: 110, tier: 0, anchored: false, kind: 'hazard', yaw, hazardRadius: 10, hazardDamage: 240, keyNode: true, materialClass: 'metal' },
   ];
+  dressParked(nodes, variant);
   return {
     id,
     tag: id,
@@ -813,6 +815,7 @@ function buildParkedAircraftCluster(id: string, name: string, variant: string, x
     { id: 'tail', pos: pt(isFighter ? -4.8 : -4.4, 2.75, 0), half: [1.1, 1.25, 0.22], mat: 'steelDark', color: 0x4d5661, hp: 120, tier: 0, anchored: false, kind: 'tower', yaw, materialClass: 'metal' },
     { id: 'jp8_tank', pos: pt(1.2, 1.1, 0), half: [1.3, 0.65, 0.95], mat: 'paintRed', color: 0xb83022, hp: 90, tier: 0, anchored: false, kind: 'hazard', yaw, hazardRadius: 12, hazardDamage: 280, keyNode: true, materialClass: 'metal' },
   ];
+  dressParked(nodes, variant);
   return {
     id,
     tag: id,

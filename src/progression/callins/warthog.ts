@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { EmitterHandle } from '../../core/contracts';
 import { smoothstep } from '../../core/math';
+import { jetSkin } from '../../vehicles/jetSkins';
 import { ModelBuilder, type ModelMaterials } from '../modelkit';
 import { CALLINS, WARTHOG as W } from '../data';
 import { GroundStrip } from './ground';
@@ -23,51 +24,26 @@ const ALL_AT = 3.4;
 const GONE_AT = 8.8;
 const NOSE_OFFSET = 7.6;
 
-/** A-10 from primitives, 17 m long and nose along +Z. The gun is what the plane is built around, so it sticks out. */
+/** A-10 using the shared flight skin, 17 m long and nose along +Z. The gun is what the plane is built around, so it sticks out. */
 export function warthogModel(materials: ModelMaterials): THREE.Group {
   const b = new ModelBuilder();
-  const grey = '#59626c';
+  jetSkin('warthog', { core: b });
   const dark = '#3a424b';
   const light = '#79838e';
-
-  // Fuselage: a long tapered tube in four sections.
-  b.cyl(0.95, 1.1, 5, 10, grey, { at: [0, 0, 1.5], rot: [Math.PI / 2, 0, 0] });
-  b.cyl(0.62, 0.95, 4, 10, grey, { at: [0, 0.1, 5.8], rot: [Math.PI / 2, 0, 0] });
-  b.cyl(1.1, 0.62, 5.4, 10, grey, { at: [0, 0.05, -3.5], rot: [Math.PI / 2, 0, 0] });
-  b.cyl(0.62, 0.3, 2.4, 10, dark, { at: [0, 0.1, -7.2], rot: [Math.PI / 2, 0, 0] });
-  // Cockpit.
-  b.solid(new THREE.SphereGeometry(0.62, 8, 6), '#1b232b', { at: [0, 0.82, 4.3], scale: [0.86, 0.72, 1.5] });
   // Nose gun: seven barrels under the chin, offset left as on the real aircraft.
   b.cyl(0.2, 0.26, 1.6, 8, dark, { at: [0.12, -0.28, 7.7], rot: [Math.PI / 2, 0, 0] });
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
     b.cyl(0.035, 0.035, 2.3, 4, '#23282e', { at: [0.12 + Math.cos(a) * 0.13, -0.28 + Math.sin(a) * 0.13, 8.3], rot: [Math.PI / 2, 0, 0] });
   }
-  // Long, straight, thick wing.
   for (const s of [1, -1]) {
-    b.box(8.4, 0.2, 2.6, grey, { at: [s * 4.6, -0.45, 0.5], rot: [0, 0, s * 0.03] });
-    b.box(2.2, 0.17, 1.9, light, { at: [s * 9.6, -0.28, 0.35], rot: [0, s * 0.1, s * 0.14] });
-    // Landing-gear pods and pylons full of ordnance.
-    b.box(0.52, 0.5, 2.6, dark, { at: [s * 2.6, -0.82, 0.8] });
     for (const x of [4.2, 5.8, 7.4]) {
       b.box(0.1, 0.3, 0.6, dark, { at: [s * x, -0.7, 0.8] });
       b.cyl(0.14, 0.14, 2.3, 6, light, { at: [s * x, -0.98, 0.9], rot: [Math.PI / 2, 0, 0] });
       b.solid(new THREE.ConeGeometry(0.14, 0.4, 6), '#a03018', { at: [s * x, -0.98, 2.25], rot: [Math.PI / 2, 0, 0] });
     }
-    // Twin engines high on the rear fuselage: the silhouette that makes it a Warthog.
-    b.cyl(0.72, 0.72, 3.1, 12, dark, { at: [s * 1.45, 1.05, -3.2], rot: [Math.PI / 2, 0, 0] });
-    b.cyl(0.74, 0.74, 0.3, 12, light, { at: [s * 1.45, 1.05, -1.7], rot: [Math.PI / 2, 0, 0] });
-    b.cyl(0.46, 0.62, 0.8, 12, '#1a1e23', { at: [s * 1.45, 1.05, -5.1], rot: [Math.PI / 2, 0, 0] });
-    b.box(0.32, 0.55, 2.2, grey, { at: [s * 0.86, 0.68, -3.0], rot: [0, 0, s * 0.45] });
-    b.glow(new THREE.CircleGeometry(0.44, 12), '#ff9b4a', 2.4, { at: [s * 1.45, 1.05, -5.5], rot: [0, Math.PI, 0] });
-    // Twin tail.
-    b.box(0.14, 2.7, 1.8, grey, { at: [s * 2.85, 0.5, -7.5] });
-    b.box(0.16, 0.4, 0.7, dark, { at: [s * 2.85, 1.95, -7.9] });
+    b.glow(new THREE.CircleGeometry(0.32, 20), '#ff9b4a', 2.4, { at: [s * 1.49, 1.07, -5.3], rot: [0, Math.PI, 0] });
   }
-  b.box(6.0, 0.14, 1.6, grey, { at: [0, 0.18, -7.6] });
-  // Nav lights keep it readable against a dark sky.
-  b.glow(new THREE.SphereGeometry(0.12, 6, 4), '#ff2020', 6, { at: [10.7, -0.13, 0.3] });
-  b.glow(new THREE.SphereGeometry(0.12, 6, 4), '#20ff60', 6, { at: [-10.7, -0.13, 0.3] });
   return materials.group(b);
 }
 

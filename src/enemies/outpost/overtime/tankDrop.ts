@@ -25,7 +25,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, ExplosionKind } from '../../../core/contracts';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../../core/gameplay';
 import { clamp, wrapAngle } from '../../../core/math';
-import { plate } from '../../../progression/callins/ac130Model';
+import { transportSkin } from '../../../progression/callins/ac130Model';
 import { Airframe, EngineSound, type AirframeSpec, type EngineSoundPlan, type RotorSpec } from '../../../progression/callins/airframe';
 import { ModelBuilder, ModelMaterials } from '../../../progression/modelkit';
 import type { Enemy } from '../../Enemy';
@@ -113,22 +113,10 @@ const CARGO_LIGHT = '#666e64';
 const CARGO_DARK = '#2e342f';
 const CARGO_BELLY = '#3c423c';
 const CARGO_STEEL = '#20252a';
-const CARGO_GLASS = '#0d1216';
 const CARGO_STRIPE = '#c79b2e';
 const CARGO_ENGINES = [6.4, 12.2, -6.4, -12.2] as const;
 const CARGO_ENGINE_Y = 1.86;
 const CARGO_HUB_Z = 6.1;
-
-function cargoTube(
-  b: ModelBuilder, frontR: number, backR: number, frontZ: number, backZ: number, frontY: number, backY: number, color: string, seg = 16,
-): void {
-  const dz = frontZ - backZ;
-  const dy = frontY - backY;
-  b.cyl(frontR, backR, Math.hypot(dz, dy), seg, color, {
-    at: [0, (frontY + backY) / 2, (frontZ + backZ) / 2],
-    rot: [Math.PI / 2 - Math.atan2(dy, dz), 0, 0],
-  });
-}
 
 function cargoBlades(b: ModelBuilder): void {
   b.solid(new THREE.ConeGeometry(0.42, 1.05, 10), CARGO_DARK, { at: [0, 0, 0.3], rot: [Math.PI / 2, 0, 0] });
@@ -142,22 +130,10 @@ export const CARGO_AIRFRAME: AirframeSpec<CargoMount> = {
   name: 'tank_drop_cargo',
   scale: 1.25,
   build(b) {
-    // Fuselage: transport body without gun ports or nose sensor turrets.
-    cargoTube(b, 2.25, 2.25, 8.2, -3.2, 0, 0, CARGO_GREY);
-    cargoTube(b, 1.75, 2.25, 11.2, 8.2, -0.12, 0, CARGO_GREY);
-    cargoTube(b, 0.95, 1.75, 13.0, 11.2, -0.42, -0.12, CARGO_GREY);
-    b.solid(new THREE.SphereGeometry(1, 12, 8), CARGO_DARK, { at: [0, -0.44, 13.0], scale: [0.95, 0.9, 1.6] });
-    // Upswept tail boom & lowered open rear cargo ramp.
-    cargoTube(b, 2.25, 1.38, -3.2, -9.6, 0, 0.85, CARGO_GREY);
-    cargoTube(b, 1.38, 0.62, -9.6, -13.2, 0.85, 1.65, CARGO_GREY);
-    cargoTube(b, 0.62, 0.18, -13.2, -15.0, 1.65, 2.05, CARGO_DARK);
+    transportSkin(b, CARGO_GREY, CARGO_LIGHT, CARGO_DARK, CARGO_STRIPE);
     // Open cargo bay interior glow & lowered rear loading ramp door.
     b.box(3.2, 0.24, 4.4, CARGO_BELLY, { at: [0, -1.6, -7.8], rot: [-0.28, 0, 0] });
     b.glow(new THREE.PlaneGeometry(2.8, 2.2), '#ffbe66', 2.2, { at: [0, -0.35, -5.6], rot: [0, Math.PI, 0] });
-    // Flight deck windows.
-    b.box(2.9, 0.75, 2.2, CARGO_LIGHT, { at: [0, 1.5, 10.2], rot: [0.18, 0, 0] });
-    b.box(2.5, 0.42, 0.1, CARGO_GLASS, { at: [0, 1.46, 11.28], rot: [0.5, 0, 0] });
-    for (const s of [1, -1]) b.box(0.1, 0.4, 1.3, CARGO_GLASS, { at: [s * 1.44, 1.46, 10.4] });
     b.box(0.9, 0.4, 7.0, CARGO_LIGHT, { at: [0, 2.32, -5.4] });
     // Main gear sponsons.
     for (const s of [1, -1]) {
@@ -165,14 +141,6 @@ export const CARGO_AIRFRAME: AirframeSpec<CargoMount> = {
       b.solid(new THREE.SphereGeometry(0.78, 10, 6), CARGO_BELLY, { at: [s * 2.28, -1.32, 4.2], scale: [0.72, 1, 1.3] });
       b.solid(new THREE.SphereGeometry(0.78, 10, 6), CARGO_BELLY, { at: [s * 2.28, -1.32, -2.0], scale: [0.72, 1, 1.5] });
     }
-    // High swept wings, tall tail fin, tailplane, and high-visibility cargo identification bands.
-    const span = 20.2;
-    b.solid(plate([[-span, 2.5], [0, 3.8], [span, 2.5], [span, 0.3], [0, -1.8], [-span, 0.3]], 0.46), CARGO_GREY, { at: [0, 2.72, 0], rot: [Math.PI / 2, 0, 0] });
-    b.box(3.4, 0.85, 6.0, CARGO_GREY, { at: [0, 2.3, 1.0] });
-    for (const s of [1, -1]) b.box(1.1, 0.5, 2.6, CARGO_STRIPE, { at: [s * 15.8, 2.52, 1.1] });
-    b.solid(plate([[-8.8, 1.8], [-14.2, 1.8], [-16, 9.6], [-13.8, 9.6]], 0.34), CARGO_GREY, { at: [0.17, 0, 0], rot: [0, -Math.PI / 2, 0] });
-    b.box(0.42, 0.8, 2.6, CARGO_STRIPE, { at: [0, 7.2, -13.9] });
-    b.solid(plate([[-8.3, -14.2], [0, -11.4], [8.3, -14.2], [8.3, -15.8], [0, -16.2], [-8.3, -15.8]], 0.2), CARGO_GREY, { at: [0, 2.72, 0], rot: [Math.PI / 2, 0, 0] });
     // Four turboprop nacelles.
     for (const x of CARGO_ENGINES) {
       b.cyl(0.74, 0.8, 4.7, 12, CARGO_GREY, { at: [x, CARGO_ENGINE_Y, 3.35], rot: [Math.PI / 2, 0, 0] });

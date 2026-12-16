@@ -8,6 +8,7 @@
  * Mk-84 / Mk-82 / parachute-retarded bombs dropped by B-1 Lancers and A-10 Warthogs.
  */
 import * as THREE from 'three';
+import { jetParts } from '../../vehicles/jetParts';
 import { HumanoidBone, type GoreRegion } from '../../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, EmitterHandle } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
@@ -155,15 +156,14 @@ export class DogfightWreckageSystem {
 
   // Shared procedural meshes & materials
   private readonly unitBox = new THREE.BoxGeometry(1, 1, 1);
-  private readonly noseConeGeo = new THREE.ConeGeometry(0.75, 2.6, 6);
   private readonly domeGeo = new THREE.SphereGeometry(2.0, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
   private readonly dragChuteGeo = new THREE.SphereGeometry(0.95, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
   private readonly shroudGeo = new THREE.CylinderGeometry(0.018, 0.018, 1, 4, 1, true);
   private readonly bombBodyGeo = new THREE.CylinderGeometry(0.24, 0.3, 2.3, 8);
   private readonly bombNoseGeo = new THREE.ConeGeometry(0.24, 0.65, 8);
 
-  private readonly charMetalMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.88, metalness: 0.35 });
-  private readonly hotEdgeMat = new THREE.MeshBasicMaterial({ color: 0xff6b24 });
+  private readonly charMetalMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x97908a, roughness: 0.88, metalness: 0.35 });
+  private readonly skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.3 });
   private readonly seatMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.75, metalness: 0.4 });
   private readonly canopyOrangeMat = new THREE.MeshStandardMaterial({
     color: 0xff6e1a,
@@ -180,7 +180,7 @@ export class DogfightWreckageSystem {
   private readonly shroudMat = new THREE.MeshStandardMaterial({ color: 0x23272c, roughness: 0.9 });
   private readonly bombMat = new THREE.MeshStandardMaterial({ color: 0x3b4432, roughness: 0.65, metalness: 0.4 });
   private readonly bombYellowBandMat = new THREE.MeshBasicMaterial({ color: 0xf4c430 });
-  private readonly hullMats = new Map<AiJetKind, THREE.MeshStandardMaterial>();
+  private readonly parts = new Map<AiJetKind, ReturnType<typeof jetParts>>();
 
   constructor(
     private readonly ctx: Ctx,
@@ -188,18 +188,8 @@ export class DogfightWreckageSystem {
     private readonly cb: WreckageCallbacks,
     private readonly surfaceMode: 'ocean' | 'desert' = 'ocean',
   ) {
-    this.noseConeGeo.rotateX(Math.PI / 2);
     this.bombBodyGeo.rotateX(Math.PI / 2);
     this.bombNoseGeo.rotateX(Math.PI / 2);
-  }
-
-  private getHullMat(kind: AiJetKind, color: number): THREE.MeshStandardMaterial {
-    let mat = this.hullMats.get(kind);
-    if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.42 });
-      this.hullMats.set(kind, mat);
-    }
-    return mat;
   }
 
   get activeChunkCount(): number {
@@ -228,59 +218,48 @@ export class DogfightWreckageSystem {
     roll: number,
   ): void {
     this.shatteredJets++;
-    const prof = jetPartProfile(kind);
-    const hullMat = this.getHullMat(kind, prof.color);
+    let parts = this.parts.get(kind);
+    if (!parts) {
+      parts = jetParts(kind);
+      this.parts.set(kind, parts);
+    }
     const baseQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
-
-    const cs = prof.chunkScale;
-    const specs: Array<{
-      offset: [number, number, number];
-      scale: [number, number, number];
-      burst: [number, number, number];
-      burning: boolean;
-      isNose?: boolean;
-    }> = [
-      // 1. Flaming Center Fuselage Core
-      { offset: [0, 0, -0.5 * cs], scale: [prof.hullW, 1.25 * cs, prof.hullLen * 0.62], burst: [rand(-5, 5), rand(2, 7), rand(-5, 5)], burning: true },
-      // 2. Torn Left Wing
-      { offset: [-prof.wingSpan * 0.45, 0, -0.4 * cs], scale: [prof.wingSpan * 0.68, 0.24 * cs, prof.wingChord], burst: [-rand(14, 24), rand(4, 12), rand(-6, 6)], burning: true },
-      // 3. Torn Right Wing
-      { offset: [prof.wingSpan * 0.45, 0, -0.4 * cs], scale: [prof.wingSpan * 0.68, 0.24 * cs, prof.wingChord], burst: [rand(14, 24), rand(4, 12), rand(-6, 6)], burning: false },
-      // 4. Blown-off Vertical Tail / Stabilizer
-      { offset: [0, prof.tailH * 0.45, -prof.hullLen * 0.55], scale: [0.3 * cs, prof.tailH, 1.9 * cs], burst: [rand(-8, 8), rand(10, 19), -rand(10, 18)], burning: false },
-      // 5. Shattered Nose / Cockpit Section
-      { offset: [0, 0.1 * cs, prof.hullLen * 0.52], scale: [1.1 * cs, 1.0 * cs, 1.2 * cs], burst: [rand(-6, 6), rand(7, 15), rand(10, 19)], burning: false, isNose: true },
-      // 6. Left Engine Nacelle / Armor Chunk
-      { offset: [-1.1 * cs, -0.3 * cs, -1.6 * cs], scale: [0.85 * cs, 0.75 * cs, 2.2 * cs], burst: [-rand(9, 17), -rand(2, 7), -rand(6, 14)], burning: true },
-      // 7. Jagged Hull Plate Shard
-      { offset: [1.0 * cs, 0.4 * cs, 0.6 * cs], scale: [1.3 * cs, 0.18 * cs, 2.1 * cs], burst: [rand(10, 20), rand(8, 18), rand(-8, 8)], burning: false },
-    ];
-
-    for (const s of specs) {
+    // The network event carries velocity, so a guest can reconstruct the sweep without a new packet field.
+    const sweep = clamp((vel.length() - 36) / 36, 0, 1) * .72;
+    const height = { harrier: 1.45, hornet: 1.46, raptor: 1.42, warthog: 1.65, lancer: 2.48 }[kind];
+    const bursts: Record<string, [number, number, number]> = {
+      core: [rand(-5, 5), rand(2, 7), rand(-5, 5)],
+      starboard: [-rand(14, 24), rand(4, 12), rand(-6, 6)],
+      port: [rand(14, 24), rand(4, 12), rand(-6, 6)],
+      tail: [rand(-8, 8), rand(10, 19), -rand(10, 18)],
+      nose: [rand(-6, 6), rand(7, 15), rand(10, 19)],
+      engineR: [-rand(9, 17), -rand(2, 7), -rand(6, 14)],
+      engineL: [rand(10, 20), rand(8, 18), rand(-8, 8)],
+    };
+    for (const part of parts) {
       if (this.chunks.length >= MAX_WRECK_CHUNKS) {
         const old = this.chunks.shift()!;
         this.disposeChunk(old);
       }
 
-      const grp = new THREE.Group();
-      const bodyMesh = new THREE.Mesh(s.isNose ? this.noseConeGeo : this.unitBox, s.burning ? this.charMetalMat : hullMat);
-      bodyMesh.scale.set(s.scale[0], s.scale[1], s.scale[2]);
-      grp.add(bodyMesh);
-
-      // Glowing molten break seam along one edge so shattered pieces read vividly against the sky!
-      if (s.burning) {
-        const ember = new THREE.Mesh(this.unitBox, this.hotEdgeMat);
-        ember.scale.set(s.scale[0] * 0.65, Math.max(0.18, s.scale[1] * 0.55), s.scale[2] * 0.45);
-        grp.add(ember);
-      }
-
-      _v.set(s.offset[0], s.offset[1], s.offset[2]).applyQuaternion(baseQuat).add(pos);
-      grp.position.copy(_v);
+      const burning = part.name === 'core' || part.name === 'starboard' || part.name === 'engineR';
+      const grp = new THREE.Mesh(part.geometry, burning ? this.charMetalMat : this.skinMat);
+      grp.name = kind + '-' + part.name;
+      grp.position.copy(part.center);
       grp.quaternion.copy(baseQuat);
+      if (part.pivot) {
+        grp.position.applyAxisAngle(_up, part.pivot * sweep);
+        grp.position.x += part.pivot * 2.45;
+        grp.position.y += .28;
+        grp.position.z += 1.45;
+        grp.rotateY(part.pivot * sweep);
+      }
+      grp.position.y += height;
+      grp.position.applyQuaternion(baseQuat).add(pos);
       this.ctx.render?.scene?.add(grp);
 
-      _v2.set(s.burst[0], s.burst[1], s.burst[2]).applyQuaternion(baseQuat).add(vel);
-      const emitter = s.burning
+      _v2.fromArray(bursts[part.name]).applyQuaternion(baseQuat).add(vel);
+      const emitter = burning
         ? (this.ctx.fx?.attachEmitter?.(grp, 'burning', new THREE.Vector3(0, 0.2, 0), 7.0) ?? null)
         : null;
 
@@ -289,7 +268,7 @@ export class DogfightWreckageSystem {
         vel: _v2.clone(),
         spin: new THREE.Vector3(rand(-6.5, 6.5), rand(-5.5, 5.5), rand(-7.5, 7.5)),
         life: rand(6.0, 8.5),
-        burning: s.burning,
+        burning,
         smokeCd: rand(0, 0.08),
         bounced: false,
         emitter,
@@ -879,21 +858,20 @@ export class DogfightWreckageSystem {
   dispose(): void {
     this.reset();
     this.unitBox.dispose();
-    this.noseConeGeo.dispose();
     this.domeGeo.dispose();
     this.dragChuteGeo.dispose();
     this.shroudGeo.dispose();
     this.bombBodyGeo.dispose();
     this.bombNoseGeo.dispose();
     this.charMetalMat.dispose();
-    this.hotEdgeMat.dispose();
+    this.skinMat.dispose();
     this.seatMat.dispose();
     this.canopyOrangeMat.dispose();
     this.canopyStripeMat.dispose();
     this.shroudMat.dispose();
     this.bombMat.dispose();
     this.bombYellowBandMat.dispose();
-    for (const mat of this.hullMats.values()) mat.dispose();
-    this.hullMats.clear();
+    for (const parts of this.parts.values()) for (const part of parts) part.geometry.dispose();
+    this.parts.clear();
   }
 }

@@ -1,12 +1,12 @@
 /**
- * High-detail procedural PBR 3D models for all 10 player-driveable vehicles.
+ * High-detail procedural PBR 3D models for the player-driveable fleet.
  *
  * Conventions (matching src/enemies/vehicles/models.ts & loft.ts):
  *   - Nose along +Z, Up along +Y, Left along +X.
  *   - Every model sits on y = 0 at rest (wheels/tracks/skids grounded; Viper skiff floats on repulsors).
  *   - Uses VehicleBuilder (`textures.ts`) for cached 512x512 procedural PBR maps (riveted armor panels,
  *     brushed metal/diamond plate, deep knobby tire treads, woven carbon, glossy tinted canopies) while
- *     preserving every vehicle's exact silhouette, rotating steered wheels, independent turrets, recoiling
+ *     retaining rotating steered wheels, independent turrets, recoiling
  *     barrels, spinning rotors, hydraulic outriggers, emissive lights/afterburners, and visible articulated
  *     rider sockets (`riders.ts`) ready for solo & multi-seat co-op!
  */
@@ -18,6 +18,8 @@ import type { VehicleKind } from '../../campaign/types';
 import { CHIN_GUN, GUNSHIP_AIRFRAME, gunshipTailGroup, groundHull, readGroundHull, PINTLE, PINTLE_GUN, TURRET_RING, TRUNNION, CANNON_MUZZLE } from '../../enemies/vehicles/models';
 import { M134, type GunSpec } from '../guns';
 import { UTILITY_AIRFRAME } from '../utilityModel';
+import { jetSkin, swingWing } from '../jetSkins';
+import { bubble, foil, shell, pipe } from '../aero';
 import { hull } from '../loft';
 import { VehicleBuilder, upgradeModelToPbrArmor } from './textures';
 import { buildRiderRig, type RiderRig } from './riders';
@@ -148,6 +150,16 @@ function makeWheelGroup(materials: ModelMaterials, radius: number, width: number
   return group;
 }
 
+// Follow the tire shoulder with a rolled lip, leaving an open wheel well.
+function fender(b: VehicleBuilder, x: number, y: number, z: number, r: number, width: number, paint: string) {
+  const arc = new THREE.Shape();
+  arc.absarc(0, 0, r + 0.05, 0.46, Math.PI - 0.46, false);
+  arc.absarc(0, 0, r, Math.PI - 0.46, 0.46, true);
+  arc.closePath();
+  const cover = new THREE.ExtrudeGeometry(arc, { depth: width, curveSegments: 10, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
+  b.solid(cover, paint, {at:[x-width/2,y,z],rot:[0,Math.PI/2,0]});
+}
+
 function collectMeshes(root: THREE.Object3D): THREE.Object3D[] {
   const list: THREE.Object3D[] = [];
   root.traverse(o => {
@@ -197,8 +209,22 @@ function buildJackal(materials: ModelMaterials): VehicleModelRig {
     b.glow(new THREE.BoxGeometry(0.32, 0.12, 0.06), '#fff1c1', 3.2, { at: [s * 0.64, 1.08, 2.52] });
     b.glow(new THREE.BoxGeometry(0.24, 0.1, 0.06), '#ff3b30', 2.6, { at: [s * 0.86, 1.12, -2.54] });
     // Flared desert fenders + fender bolt lips
-    b.box(0.28, 0.14, 1.12, SAND_DARK, { at: [s * 1.14, 1.18, 1.58] }, 'armor');
-    b.box(0.28, 0.14, 1.12, SAND_DARK, { at: [s * 1.14, 1.22, -1.48] }, 'armor');
+    fender(b, s * 1.15, 0.56, 1.58, 0.63, 0.54, SAND_DARK);
+    fender(b, s * 1.17, 0.59, -1.48, 0.67, 0.54, SAND_DARK);
+    b.solid(
+      pipe(
+        [
+          [s * 0.93, 0.89, 1.01],
+          [s * 1.21, 0.68, 0.73],
+          [s * 1.21, 0.68, -0.65],
+          [s * 0.94, 0.9, -0.94],
+        ],
+        0.052,
+      ),
+      STEEL,
+      {},
+      'metal',
+    );
     // Visible desert coilover suspension shocks inside wheel arches
     b.cyl(0.055, 0.055, 0.52, 10, SPRING_YELLOW, { at: [s * 0.96, 0.9, 1.58], rot: [0, 0, s * 0.24] }, 'armor');
     b.cyl(0.055, 0.055, 0.52, 10, SPRING_YELLOW, { at: [s * 0.96, 0.92, -1.48], rot: [0, 0, s * 0.22] }, 'armor');
@@ -209,7 +235,7 @@ function buildJackal(materials: ModelMaterials): VehicleModelRig {
     b.box(0.22, 0.12, 0.06, GUNMETAL, { at: [s * 1.12, 1.52, 0.52] }, 'metal');
   }
   // Open-air armored cockpit tub, interior dashboard, steering wheel & twin bucket seats
-  b.box(1.96, 0.56, 1.45, SAND_LIGHT, { at: [0, 1.12, -0.05] }, 'armor');
+  b.box(1.96, 0.39, 1.45, SAND_LIGHT, { at: [0, 1.01, -0.05] }, 'armor');
   b.box(1.68, 0.36, 0.34, '#20252b', { at: [0, 1.42, 0.44] }, 'carbon'); // dashboard cowl
   b.glow(new THREE.BoxGeometry(0.42, 0.1, 0.04), '#38e8ff', 2.2, { at: [0.42, 1.46, 0.28] }); // digital cluster
   b.cyl(0.032, 0.032, 0.28, 8, STEEL, { at: [0.42, 1.46, 0.38], rot: [1.15, 0, 0] }, 'metal'); // steering column
@@ -220,8 +246,19 @@ function buildJackal(materials: ModelMaterials): VehicleModelRig {
   }
   for (const s of [-1, 1]) {
     // Rear roll-cage struts & diamond-plate side step bars
-    b.cyl(0.055, 0.055, 1.05, 10, CHROME, { at: [s * 0.92, 1.74, -0.78], rot: [0.18, 0, 0] }, 'metal');
-    b.cyl(0.05, 0.05, 1.72, 10, CHROME, { at: [s * 0.86, 1.82, -1.52], rot: [0.76, 0, 0] }, 'metal');
+    b.solid(
+      shell(
+        [
+          [-0.67, 0.065, 1.31, 0.87],
+          [-0.29, 0.085, 1.22, 0.81],
+          [0.47, 0.067, 1.38, 0.86],
+        ],
+        0.42,
+      ),
+      SAND_DARK,
+      { at: [s * 0.95, 0, 0] },
+    );
+    b.cyl(0.035, 0.035, 0.38, 12, STEEL, { at: [s * 1.04, 1.27, 0.19], rot: ALONG_Z });
     b.box(0.18, 0.07, 1.75, STEEL, { at: [s * 1.1, 0.66, 0.05] }, 'metal');
   }
   // Rear truck bed + spare desert tire + jerrycan + ammo crate + twin nitro exhaust pipes
@@ -240,15 +277,43 @@ function buildJackal(materials: ModelMaterials): VehicleModelRig {
 
   // Front windshield, A-pillars, roof rails & amber lightbar (hidden in 1P driver view for zero clipping)
   const fpB = new VehicleBuilder();
-  fpB.box(1.78, 0.42, 0.08, GLASS, { at: [0, 1.66, 0.68], rot: [-0.42, 0, 0] }, 'canopy');
-  fpB.box(1.84, 0.06, 0.1, GUNMETAL, { at: [0, 1.85, 0.59], rot: [-0.42, 0, 0] }, 'metal');
+  fpB.solid(
+    shell(
+      [
+        [0.25, 0.85, 2.1, 2.04],
+        [0.32, 0.92, 2.06, 1.91],
+        [0.63, 0.96, 1.58, 1.36],
+        [0.68, 0.89, 1.47, 1.38],
+      ],
+      0.44,
+    ),
+    GLASS,
+    {},
+    'canopy',
+  );
   for (const s of [-1, 1]) {
-    fpB.cyl(0.055, 0.055, 1.05, 10, CHROME, { at: [s * 0.92, 1.72, 0.45], rot: [-0.38, 0, 0] }, 'metal');
-    fpB.cyl(0.055, 0.055, 1.38, 10, CHROME, { at: [s * 0.92, 2.16, -0.18], rot: ALONG_Z }, 'metal');
+    fpB.solid(
+      pipe(
+        [
+          [s * 0.96, 1.19, 0.73],
+          [s * 0.94, 1.73, 0.55],
+          [s * 0.92, 2.13, 0.26],
+          [s * 0.92, 2.16, -0.68],
+          [s * 0.93, 2.05, -0.97],
+          [s * 0.99, 1.19, -1.9],
+        ],
+        0.065,
+        20,
+      ),
+      GUNMETAL,
+      {},
+      'metal',
+    );
+    fpB.cyl(0.055, 0.055, 1.1, 12, GUNMETAL, { at: [s * 0.93, 1.64, -0.77] });
   }
-  fpB.cyl(0.055, 0.055, 1.84, 10, CHROME, { at: [0, 2.16, 0.46], rot: ALONG_X }, 'metal');
+  fpB.cyl(0.055, 0.055, 1.84, 10, CHROME, { at: [0, 2.16, 0.26], rot: ALONG_X }, 'metal');
   fpB.cyl(0.055, 0.055, 1.84, 10, CHROME, { at: [0, 2.16, -0.82], rot: ALONG_X }, 'metal');
-  fpB.glow(new THREE.BoxGeometry(1.36, 0.09, 0.1), '#ffbe3b', 3.4, { at: [0, 2.24, 0.46] });
+  fpB.glow(new THREE.BoxGeometry(1.36, 0.09, 0.1), '#ffbe3b', 3.4, { at: [0, 2.24, 0.26] });
   const fpHideGroup = fpB.build(materials);
   body.add(fpHideGroup);
 
@@ -388,12 +453,32 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
   ]), OLIVE, {}, 'armor');
   // Reactive armor (ERA) side skirts, textured tracks & glacis bricks
   for (const s of [-1, 1]) {
-    b.box(0.74, 0.86, 6.85, STEEL, { at: [s * 1.62, 0.54, -0.05] }, 'tread');
+    // A continuous belt around two end wheels, with separate road wheels visible through it.
+    for (const y of [0.07, 1.03]) {
+      b.box(0.71, 0.1, 5.94, TYRE, { at: [s * 1.62, y, 0] }, 'tread');
+      for (let i = -10; i <= 10; i++) b.box(0.75, 0.13, 0.12, STEEL, { at: [s * 1.62, y, i * 0.29] }, 'tread');
+    }
+    for (const end of [-1, 1]) {
+      b.cyl(0.48, 0.48, 0.7, 24, TYRE, { at: [s * 1.62, 0.55, end * 2.94], rot: ALONG_X }, 'tread');
+      b.cyl(0.32, 0.32, 0.76, 18, OLIVE_DARK, { at: [s * 1.62, 0.55, end * 2.94], rot: ALONG_X }, 'armor');
+      for (let i = -5; i <= 5; i++) {
+        const a = i * 0.3;
+        b.box(
+          0.75,
+          0.132,
+          0.107,
+          STEEL,
+          { at: [s * 1.62, 0.55 + 0.48 * Math.sin(a), end * (2.94 + 0.48 * Math.cos(a))], rot: [-end * a, 0, 0] },
+          'tread',
+        );
+      }
+      b.solid(new THREE.TorusGeometry(0.12, 0.04, 6, 12), RIM, { at: [s * 1.16, 0.98, end * 3.78] }, 'metal');
+    }
     b.box(0.18, 0.72, 6.95, OLIVE_DARK, { at: [s * 1.98, 0.96, -0.05] }, 'armor'); // side skirt
     for (let i = 0; i < 6; i++) {
       const z = -2.65 + i * 1.06;
-      b.cyl(0.42, 0.42, 0.62, 16, GUNMETAL, { at: [s * 1.62, 0.42, z], rot: ALONG_X }, 'metal');
-      b.cyl(0.22, 0.22, 0.68, 12, OLIVE_LIGHT, { at: [s * 1.62, 0.42, z], rot: ALONG_X }, 'armor');
+      b.cyl(0.42, 0.42, 0.7, 20, GUNMETAL, { at: [s * 1.62, 0.51, z], rot: ALONG_X }, 'metal');
+      b.cyl(0.22, 0.22, 0.76, 16, OLIVE_LIGHT, { at: [s * 1.62, 0.51, z], rot: ALONG_X }, 'armor');
       b.box(0.12, 0.46, 0.82, OLIVE_LIGHT, { at: [s * 2.06, 1.02, z] }, 'armor'); // ERA block
       b.box(0.14, 0.05, 0.78, OLIVE_DARK, { at: [s * 2.07, 1.24, z] }, 'metal'); // ERA mounting rail
     }
@@ -446,6 +531,19 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
     for (let k = 0; k < 3; k++) {
       tb.cyl(0.06, 0.06, 0.34, 10, GUNMETAL, { at: [s * 1.52, 0.84, 0.45 + k * 0.22], rot: [0.55, 0, s * -0.45] }, 'metal');
     }
+    tb.solid(
+      shell(
+        [
+          [-1.82, 0.19, 0.81, 0.37],
+          [-1.3, 0.28, 1, 0.19],
+          [0.53, 0.23, 0.96, 0.22],
+          [1.47, 0.1, 0.71, 0.31],
+        ],
+        0.49,
+      ),
+      OLIVE_DARK,
+      { at: [s * 1.37, 0, 0] },
+    );
     tb.box(0.08, 0.22, 1.85, AMBER, { at: [s * 1.68, 0.64, -0.35] }, 'armor');
   }
   // Antenna whips
@@ -521,49 +619,119 @@ function buildKestrel(materials: ModelMaterials): VehicleModelRig {
   root.add(body);
 
   const b = new VehicleBuilder();
-  // Sleek stealth tandem-cockpit fuselage
-  b.solid(hull([
-    { z: -6.8, w: 0.24, top: 1.85, bottom: 1.35 },
-    { z: -3.2, w: 0.56, top: 2.05, bottom: 1.12 },
-    { z: -1.4, w: 1.05, top: 2.48, bottom: 0.72 },
-    { z: 1.5, w: 0.96, top: 2.38, bottom: 0.68 },
-    { z: 3.1, w: 0.64, top: 1.65, bottom: 0.74 },
-    { z: 4.15, w: 0.34, top: 1.18, bottom: 0.84 },
-  ]), CHARCOAL, {}, 'armor');
-  // Glossy armored golden-tint stepped tandem canopy + canopy frame bows
-  b.solid(hull([
-    { z: 0.25, w: 0.68, top: 2.62, bottom: 1.95 },
-    { z: 1.75, w: 0.62, top: 2.48, bottom: 1.78 },
-    { z: 2.95, w: 0.44, top: 1.72, bottom: 1.32 },
-  ]), CANOPY, {}, 'canopy');
-  b.box(1.28, 0.06, 0.08, STEEL, { at: [0, 2.48, 1.72] }, 'metal'); // canopy frame bow
-  b.box(0.06, 0.07, 2.6, STEEL, { at: [0, 2.52, 1.48], rot: [0.22, 0, 0] }, 'metal'); // spine bow
-  // Nose TADS thermal targeting turret ball
-  b.box(0.54, 0.46, 0.52, STEEL, { at: [0, 1.02, 4.18] }, 'metal');
+  b.solid(
+    shell(
+      [
+        [-6.86, 0.18, 1.88, 1.42],
+        [-4.34, 0.39, 1.97, 1.26],
+        [-2.83, 0.62, 2.17, 0.97],
+        [-1.4, 1, 2.46, 0.69],
+        [0.72, 1.03, 2.42, 0.68],
+        [1.89, 0.87, 2.11, 0.65],
+        [3.1, 0.64, 1.57, 0.74],
+        [4.17, 0.29, 1.14, 0.84],
+      ],
+      0.74,
+    ),
+    CHARCOAL,
+  );
+  bubble(
+    b,
+    [
+      [-0.06, 0.47, 2.46, 1.65],
+      [0.67, 0.69, 2.81, 1.52],
+      [1.28, 0.74, 2.76, 1.44],
+      [1.89, 0.68, 2.48, 1.32],
+      [2.52, 0.59, 2.12, 1.25],
+      [3.03, 0.46, 1.81, 1.19],
+      [3.61, 0.26, 1.34, 0.96],
+    ],
+    CANOPY,
+    [1, 3, 5],
+  );
+  b.sphere(0.3, STEEL, { at: [0, 1.02, 4.18] }, 'metal');
   b.glow(new THREE.CircleGeometry(0.14, 12), OPTIC, 3.4, { at: [0, 1.02, 4.46] });
   // Twin turbine engine nacelles, intakes, weapon wings & crimson stripes
   for (const s of [-1, 1]) {
-    b.solid(hull([
-      { z: -2.0, w: 0.42, top: 2.52, bottom: 1.78 },
-      { z: 0.75, w: 0.46, top: 2.56, bottom: 1.76 },
-    ]), SLATE, { at: [s * 1.15, 0, 0] }, 'armor');
-    b.cyl(0.28, 0.28, 0.14, 14, '#111519', { at: [s * 1.15, 2.16, 0.78], rot: ALONG_Z }, 'metal'); // intake mouth
-    b.box(0.14, 0.22, 3.2, CRIMSON, { at: [s * 1.06, 1.52, 0.35] }, 'armor');
-    // Swept stub weapon wings
-    b.box(2.35, 0.18, 1.28, SLATE, { at: [s * 2.15, 1.48, 0.45], rot: [0, s * -0.14, s * -0.1] }, 'armor');
+    b.solid(
+      shell([
+        [-2.22, 0.29, 2.41, 1.94],
+        [-1.53, 0.46, 2.54, 1.73],
+        [0.38, 0.48, 2.59, 1.72],
+        [0.91, 0.36, 2.5, 1.82],
+      ]),
+      SLATE,
+      { at: [s * 1.11, 0, 0] },
+    );
+    b.solid(new THREE.TorusGeometry(0.293, 0.049, 7, 20), RIM, { at: [s * 1.11, 2.16, 0.92] }, 'metal');
+    b.cyl(0.28, 0.28, 0.09, 20, TYRE, { at: [s * 1.11, 2.16, 0.902], rot: ALONG_Z });
+    foil(
+      b,
+      s,
+      [
+        [0.78, 1.55, -0.54, 1.65, 0.31],
+        [3.07, 0.81, -0.48, 1.34, 0.16],
+        [3.36, 0.76, -0.46, 1.29, 0.12],
+      ],
+      [SLATE, RIM, CHARCOAL, CRIMSON],
+    );
     // 70mm Hydra 19-tube Rocket Pods + dual Hellfire rails on wingtips
     b.cyl(0.32, 0.34, 1.85, 16, GUNMETAL, { at: [s * 2.25, 1.16, 0.62], rot: ALONG_Z }, 'metal');
     b.glow(new THREE.CircleGeometry(0.24, 12), '#ff9e3b', 2.2, { at: [s * 2.25, 1.16, 1.56] });
     b.cyl(0.12, 0.12, 1.95, 10, CRIMSON, { at: [s * 3.15, 1.16, 0.55], rot: ALONG_Z }, 'armor');
     // Landing skids / rugged gear struts
-    b.cyl(0.06, 0.06, 4.2, 10, STEEL, { at: [s * 1.25, 0.12, 0.2], rot: ALONG_Z }, 'metal');
-    b.box(0.08, 0.72, 0.12, STEEL, { at: [s * 1.05, 0.42, 1.25], rot: [0, 0, s * 0.35] }, 'metal');
-    b.box(0.08, 0.72, 0.12, STEEL, { at: [s * 1.05, 0.42, -0.85], rot: [0, 0, s * 0.35] }, 'metal');
+    b.solid(
+      pipe(
+        [
+          [s * 1.25, 0.21, -1.97],
+          [s * 1.25, 0.12, -1.69],
+          [s * 1.25, 0.12, 1.92],
+          [s * 1.25, 0.17, 2.31],
+          [s * 1.25, 0.36, 2.66],
+        ],
+        0.065,
+      ),
+      STEEL,
+      {},
+      'metal',
+    );
+    for (const z of [-0.85, 1.25])
+      b.solid(
+        pipe(
+          [
+            [s * 1.25, 0.12, z],
+            [s * 1.17, 0.41, z],
+            [s * 0.66, 1.05, z],
+          ],
+          0.08,
+        ),
+        RIM,
+        {},
+        'metal',
+      );
+    foil(
+      b,
+      s,
+      [
+        [0, -5.17, -6.43, 1.72, 0.17],
+        [1.37, -5.92, -6.48, 1.66, 0.08],
+      ],
+      [SLATE, RIM, CHARCOAL, CRIMSON],
+    );
   }
-  // Vertical tail fin & horizontal stabilizers
-  b.box(0.18, 2.2, 1.25, CHARCOAL, { at: [0, 2.38, -6.4], rot: [-0.26, 0, 0] }, 'armor');
-  b.box(0.2, 0.48, 1.18, CRIMSON, { at: [0, 3.08, -6.58], rot: [-0.26, 0, 0] }, 'armor');
-  b.box(2.6, 0.12, 0.68, SLATE, { at: [0, 1.72, -5.85] }, 'armor');
+  foil(
+    b,
+    1,
+    [
+      [1.34, -5.36, -6.89, 0, 0.33],
+      [2.26, -5.95, -7.04, 0, 0.22],
+      [3.12, -6.46, -7.22, 0, 0.16],
+      [3.42, -6.63, -7.23, 0, 0.09],
+    ],
+    [CHARCOAL, SLATE, STEEL, CRIMSON],
+    Math.PI / 2,
+  );
+  b.cyl(0.12, 0.15, 0.46, 14, RIM, { at: [0.08, 2.88, -6.58], rot: ALONG_X });
   // Rotor mast housing & swashplate collar
   b.cyl(0.24, 0.36, 0.72, 14, GUNMETAL, { at: [0, 2.86, 0.15] }, 'metal');
   b.cyl(0.42, 0.42, 0.1, 14, CHROME, { at: [0, 3.06, 0.15] }, 'metal');
@@ -670,24 +838,69 @@ function buildViper(materials: ModelMaterials): VehicleModelRig {
     { z: 2.38, w: 0.22, top: 0.68, bottom: 0.52 },
   ]), CRIMSON, {}, 'armor');
   // Woven carbon spine saddle + glossy sculpted windscreen + HUD dash + twin handlebars
-  b.box(0.46, 0.22, 1.42, CARBON, { at: [0, 1.06, -0.58] }, 'carbon');
-  b.box(0.52, 0.32, 0.58, GLASS, { at: [0, 1.24, 0.78], rot: [-0.62, 0, 0] }, 'canopy');
+  b.solid(
+    shell([
+      [-1.54, 0.13, 1.17, 0.83],
+      [-1.19, 0.37, 1.23, 0.88],
+      [-0.55, 0.3, 1.19, 0.94],
+      [0.26, 0.18, 1.23, 0.95],
+    ]),
+    CARBON,
+    {},
+    'carbon',
+  );
+  bubble(
+    b,
+    [
+      [0.35, 0.28, 1.51, 1.06],
+      [0.56, 0.34, 1.52, 1.02],
+      [1.08, 0.32, 1.29, 0.93],
+      [1.53, 0.19, 1.03, 0.79],
+    ],
+    GLASS,
+    [0],
+    0.018,
+  );
   b.glow(new THREE.BoxGeometry(0.28, 0.06, 0.04), CYAN, 2.8, { at: [0, 1.22, 0.54] });
   for (const s of [-1, 1]) {
     // Swept forward stabilization outrigger fins + twin 20mm pulse blasters
-    b.solid(hull([
-      { z: -1.35, w: 0.2, top: 0.78, bottom: 0.42 },
-      { z: 0.65, w: 0.22, top: 0.82, bottom: 0.36 },
-      { z: 2.08, w: 0.14, top: 0.68, bottom: 0.48 },
-    ]), CARBON, { at: [s * 0.72, 0, 0] }, 'carbon');
-    b.box(0.08, 0.1, 2.55, CRIMSON_BRIGHT, { at: [s * 0.88, 0.66, 0.35] }, 'armor');
+    b.solid(
+      hull([
+        { z: -1.35, w: 0.2, top: 0.78, bottom: 0.42 },
+        { z: 0.65, w: 0.22, top: 0.82, bottom: 0.36 },
+        { z: 2.08, w: 0.14, top: 0.68, bottom: 0.48 },
+      ]),
+      CARBON,
+      { at: [s * 0.72, 0, 0] },
+      'carbon',
+    );
+    b.solid(
+      shell([
+        [-1.71, 0.06, 0.85, 0.64],
+        [-0.82, 0.18, 0.92, 0.58],
+        [0.7, 0.18, 0.83, 0.56],
+        [1.91, 0.04, 0.68, 0.55],
+      ]),
+      CRIMSON_BRIGHT,
+      { at: [s * 0.79, 0, 0] },
+    );
+    for (let i = 0; i < 5; i++) b.box(0.15, 0.05, 0.047, STEEL, { at: [s * 0.79, 0.904, -0.8 + i * 0.12], rot: [0.22, s * 0.25, 0] }, 'metal');
     b.cyl(0.055, 0.065, 1.15, 12, TITANIUM, { at: [s * 0.72, 0.64, 2.12], rot: ALONG_Z }, 'metal');
     b.glow(new THREE.CircleGeometry(0.06, 10), CYAN, 3.8, { at: [s * 0.72, 0.64, 2.71] });
     // Handlebar grips & foot stirrups
     b.cyl(0.032, 0.032, 0.46, 10, TITANIUM, { at: [s * 0.36, 1.16, 0.36], rot: [0, s * -0.32, Math.PI / 2] }, 'metal');
     b.box(0.18, 0.05, 0.32, TITANIUM, { at: [s * 0.44, 0.62, -0.05] }, 'metal');
     // Swept rear twin stabilizer tailfins
-    b.box(0.07, 0.56, 0.86, CRIMSON_BRIGHT, { at: [s * 0.56, 1.08, -1.65], rot: [-0.35, 0, s * -0.28] }, 'armor');
+    foil(
+      b,
+      s,
+      [
+        [0.9, -0.66, -1.93, -0.19, 0.19],
+        [1.48, -1.87, -2.25, -0.19, 0.06],
+      ],
+      [CRIMSON_BRIGHT, TITANIUM, CARBON, CARBON],
+      1.24,
+    );
     // Rear twin jet thruster nozzles
     b.cyl(0.18, 0.22, 0.48, 14, TITANIUM, { at: [s * 0.26, 0.68, -2.14], rot: ALONG_Z }, 'metal');
     b.glow(new THREE.CircleGeometry(0.16, 12), CYAN, 3.6, { at: [s * 0.26, 0.68, -2.39], rot: [0, Math.PI, 0] });
@@ -768,17 +981,59 @@ function buildBastion(materials: ModelMaterials): VehicleModelRig {
     b.box(1.56, 0.05, 0.14, STEEL, { at: [0, 1.94 - i * 0.04, 3.16 + i * 0.22], rot: [0.22, 0, 0] }, 'metal');
   }
   // Massive welded V-shaped steel Ramming Plow at the nose!
-  b.box(1.75, 1.05, 0.24, PLATE, { at: [0.8, 0.96, 4.35], rot: [0.18, -0.34, 0] }, 'metal');
-  b.box(1.75, 1.05, 0.24, PLATE, { at: [-0.8, 0.96, 4.35], rot: [0.18, 0.34, 0] }, 'metal');
-  b.box(0.32, 1.1, 0.34, HAZARD, { at: [0, 0.98, 4.62], rot: [0.18, 0, 0] }, 'armor');
+  b.solid(
+    shell(
+      [
+        [4.01, 1.08, 1.51, 0.56],
+        [4.56, 0.3, 1.54, 0.39],
+        [4.78, 0.14, 1.46, 0.36],
+      ],
+      0.45,
+    ),
+    HAZARD,
+  );
   for (const s of [-1, 1]) {
+    b.solid(
+      shell(
+        [
+          [-0.15, 0.86, 1.53, 0.54],
+          [0.06, 0.86, 1.51, 0.41],
+          [0.18, 0.85, 0.62, 0.36],
+        ],
+        0.31,
+      ),
+      PLATE,
+      { at: [s * 0.82, 0, 4.37], rot: [0, s * 0.33, 0] },
+    );
+    for (let j = 0; j < 5; j++) {
+      b.cyl(0.046, 0.046, 0.12, 8, RIM, { at: [s * (0.37 + j * 0.276), 0.57, 4.71 - j * 0.096], rot: ALONG_Z });
+      b.box(0.09, 0.78, 0.08, OCHRE_DARK, { at: [s * (0.37 + j * 0.276), 0.99, 4.61 - j * 0.096], rot: [-0.11, s * 0.33, 0] });
+    }
+    fender(b, s * 1.46, 0.68, 2.65, 0.76, 0.58, OCHRE_DARK);
+    for (const z of [-1.25, -2.85]) fender(b, s * 1.49, 0.68, z, 0.76, 0.58, OCHRE_DARK);
+    for (const z of [-3.51, -2.6, -1.69, -0.78, 0.13]) {
+      b.solid(
+        shell(
+          [
+            [-0.39, 0.061, 2.27, 1.52],
+            [-0.28, 0.104, 2.35, 1.48],
+            [0.31, 0.104, 2.35, 1.48],
+            [0.4, 0.06, 2.27, 1.52],
+          ],
+          0.46,
+        ),
+        OCHRE,
+        { at: [s * 1.61, 0, z] },
+      );
+      b.box(0.09, 0.085, 0.34, STEEL, { at: [s * 1.71, 2.2, z] }, 'metal');
+    }
     b.glow(new THREE.BoxGeometry(0.36, 0.16, 0.08), '#fff0b8', 3.2, { at: [s * 0.98, 1.56, 4.12] });
     // Heavy steel exhaust stacks behind cab
     b.cyl(0.11, 0.12, 2.15, 12, GUNMETAL, { at: [s * 1.56, 2.15, 0.65] }, 'metal');
     // Armored weapon deck side-walls + resupply medical/ammo lockers
     b.box(0.24, 1.35, 4.6, OCHRE_DARK, { at: [s * 1.48, 1.72, -1.65] }, 'armor');
-    b.box(0.08, 0.24, 4.4, HAZARD, { at: [s * 1.62, 1.68, -1.65] }, 'armor');
-    b.glow(new THREE.BoxGeometry(0.1, 0.42, 0.72), GREEN, 2.6, { at: [s * 1.62, 1.98, -0.65] });
+    b.box(0.08, 0.1, 4.4, HAZARD, { at: [s * 1.706, 1.68, -1.65] }, 'armor');
+    b.glow(new THREE.BoxGeometry(0.05, 0.18, 0.48), GREEN, 2.6, { at: [s * 1.72, 1.98, -0.65] });
     // Bumper twin HMGs
     b.cyl(0.05, 0.06, 1.0, 10, STEEL, { at: [s * 0.84, 1.48, 4.45], rot: ALONG_Z }, 'metal');
   }
@@ -789,9 +1044,25 @@ function buildBastion(materials: ModelMaterials): VehicleModelRig {
 
   // Slotted armored windshield visor + cab beacon (hidden in 1P so driver & gunner views never clip!)
   const fpB = new VehicleBuilder();
-  fpB.box(2.38, 0.34, 0.1, GLASS, { at: [0, 2.34, 2.52], rot: [-0.26, 0, 0] }, 'canopy');
+  fpB.box(1.99, 0.66, 0.1, GLASS, { at: [0, 2.34, 2.86], rot: [-0.79, 0, 0] }, 'canopy');
   for (let i = -2; i <= 2; i++) {
-    fpB.box(0.06, 0.38, 0.14, PLATE, { at: [i * 0.48, 2.34, 2.56], rot: [-0.26, 0, 0] }, 'metal');
+    fpB.box(0.06, 0.73, 0.14, PLATE, { at: [i * 0.48, 2.34, 2.9], rot: [-0.79, 0, 0] }, 'metal');
+  }
+  for (const s of [-1, 1]) {
+    fpB.solid(
+      shell(
+        [
+          [1.26, 0.07, 2.33, 1.91],
+          [1.49, 0.09, 2.42, 1.85],
+          [2.23, 0.09, 2.36, 1.85],
+          [2.61, 0.06, 2.16, 1.92],
+        ],
+        0.49,
+      ),
+      GLASS,
+      { at: [s * 1.38, 0, 0] },
+      'canopy',
+    );
   }
   fpB.glow(new THREE.CylinderGeometry(0.18, 0.24, 0.22, 12), GREEN, 3.0, { at: [0, 2.94, 1.75] });
   const fpHideGroup = fpB.build(materials);
@@ -944,14 +1215,63 @@ function buildQuad(materials: ModelMaterials): VehicleModelRig {
   b.box(0.46, 0.28, 0.56, GUNMETAL, { at: [0, 0.62, 0.12] }, 'metal'); // V-twin engine casing
   b.box(1.16, 0.05, 0.62, STEEL, { at: [0, 0.48, -0.05] }, 'metal'); // diamond-plate footboards
   // Sculpted angular fenders, tank shroud & fuel cap
-  b.box(1.18, 0.16, 0.82, OLIVE, { at: [0, 0.86, 0.68], rot: [0.1, 0, 0] }, 'armor');
-  b.box(1.18, 0.16, 0.85, OLIVE, { at: [0, 0.88, -0.72], rot: [-0.08, 0, 0] }, 'armor');
-  b.box(0.56, 0.34, 0.72, TAN, { at: [0, 0.96, 0.24] }, 'armor');
+  for (const s of [-1, 1]) {
+    fender(b, s * 0.62, 0.38, 0.78, 0.45, 0.5, OLIVE);
+    fender(b, s * 0.62, 0.4, -0.78, 0.47, 0.54, OLIVE);
+    b.solid(
+      pipe(
+        [
+          [s * 0.45, 0.51, 1.19],
+          [s * 0.54, 0.81, 1.24],
+          [s * 0.41, 0.96, 1.2],
+          [s * 0.12, 0.96, 1.18],
+        ],
+        0.03,
+      ),
+      STEEL,
+      {},
+      'metal',
+    );
+  }
+  b.solid(
+    shell(
+      [
+        [-1.22, 0.36, 0.96, 0.59],
+        [-0.73, 0.5, 1.01, 0.51],
+        [-0.18, 0.36, 0.9, 0.54],
+        [0.5, 0.51, 0.99, 0.48],
+        [1.15, 0.42, 0.95, 0.65],
+      ],
+      0.56,
+    ),
+    OLIVE,
+  );
+  b.solid(
+    shell([
+      [-0.22, 0.16, 0.98, 0.79],
+      [0.19, 0.31, 1.14, 0.77],
+      [0.4, 0.29, 1.14, 0.78],
+      [0.68, 0.22, 0.94, 0.82],
+    ]),
+    TAN,
+  );
   b.cyl(0.055, 0.055, 0.04, 10, CHROME, { at: [0, 1.14, 0.34] }, 'metal'); // machined fuel cap
   // Two-up ribbed rider + rear passenger saddle + steel front/rear utility racks
-  b.box(0.5, 0.18, 1.08, '#1f2328', { at: [0, 0.94, -0.45] }, 'carbon');
-  b.box(0.92, 0.08, 0.42, STEEL, { at: [0, 1.02, -1.04] }, 'metal');
-  b.box(0.84, 0.08, 0.34, STEEL, { at: [0, 1.0, 0.96] }, 'metal');
+  b.solid(
+    shell([
+      [-1, 0.19, 1.12, 0.84],
+      [-0.71, 0.27, 1.1, 0.79],
+      [-0.23, 0.25, 1.01, 0.84],
+      [0.14, 0.15, 1.08, 0.86],
+    ]),
+    TYRE,
+    {},
+    'carbon',
+  );
+  for (const z of [-1, 0.93]) {
+    for (let i = -2; i <= 2; i++) b.cyl(0.025, 0.025, 0.93, 10, STEEL, { at: [0, 1.045, z + i * 0.082], rot: ALONG_X });
+    for (const s of [-1, 1]) b.cyl(0.026, 0.026, 0.41, 10, RIM, { at: [s * 0.44, 1.028, z], rot: ALONG_Z });
+  }
   b.box(0.88, 0.2, 0.07, GUNMETAL, { at: [0, 0.76, 1.14] }, 'metal'); // front bull-bar
   // Steering column, handlebars, grips, handguards & suspension A-arm shocks
   b.cyl(0.035, 0.04, 0.48, 10, STEEL, { at: [0, 1.12, 0.6], rot: [-0.32, 0, 0] }, 'metal');
@@ -1043,17 +1363,75 @@ function buildMoto(materials: ModelMaterials): VehicleModelRig {
   b.box(0.32, 0.42, 0.78, GUNMETAL, { at: [0, 0.62, 0.05] }, 'metal');
   b.cyl(0.11, 0.11, 0.28, 12, '#48525d', { at: [0, 0.68, 0.22], rot: [0.42, 0, 0] }, 'metal'); // front V-twin cyl
   b.cyl(0.11, 0.11, 0.28, 12, '#48525d', { at: [0, 0.68, -0.06], rot: [-0.42, 0, 0] }, 'metal'); // rear V-twin cyl
-  b.box(0.36, 0.26, 0.64, CRIMSON, { at: [0, 0.95, 0.25], rot: [-0.14, 0, 0] }, 'armor'); // sculpted fuel tank
-  b.cyl(0.045, 0.045, 0.03, 10, CHROME, { at: [0, 1.09, 0.32] }, 'metal'); // tank cap
-  b.box(0.34, 0.16, 0.88, '#1b1f25', { at: [0, 0.9, -0.44], rot: [0.06, 0, 0] }, 'carbon'); // woven two-up saddle
-  b.box(0.32, 0.3, 0.52, FAIRING, { at: [0, 1.04, 0.76], rot: [-0.36, 0, 0] }, 'armor'); // aggressive nose cowl
-  b.box(0.28, 0.24, 0.06, GLASS, { at: [0, 1.24, 0.76], rot: [-0.58, 0, 0] }, 'canopy'); // tinted fly-screen
-  b.box(0.22, 0.07, 0.38, CRIMSON, { at: [0, 0.84, 0.92], rot: [-0.24, 0, 0] }, 'armor'); // front mudguard
+  b.solid(
+    shell(
+      [
+        [-0.19, 0.12, 0.98, 0.84],
+        [0.04, 0.21, 1.069, 0.78],
+        [0.28, 0.24, 1.11, 0.76],
+        [0.51, 0.19, 1.06, 0.81],
+        [0.62, 0.12, 0.99, 0.84],
+      ],
+      0.86,
+    ),
+    CRIMSON,
+  );
+  b.cyl(0.045, 0.045, 0.03, 14, CHROME, { at: [0, 1.11, 0.32] });
+  b.solid(
+    shell([
+      [-1.14, 0.08, 1.11, 1],
+      [-0.84, 0.18, 1.06, 0.85],
+      [-0.38, 0.19, 0.97, 0.78],
+      [0.09, 0.13, 0.99, 0.81],
+    ]),
+    TYRE,
+    {},
+    'carbon',
+  );
+  b.solid(
+    shell([
+      [0.53, 0.09, 1.15, 0.86],
+      [0.71, 0.21, 1.23, 0.89],
+      [0.95, 0.18, 1.13, 0.95],
+      [1.03, 0.1, 1.06, 0.99],
+    ]),
+    FAIRING,
+  );
+  bubble(
+    b,
+    [
+      [0.53, 0.12, 1.36, 1.09],
+      [0.66, 0.15, 1.33, 1.07],
+      [0.91, 0.12, 1.12, 1],
+    ],
+    GLASS,
+    [0],
+    0.012,
+  );
+  fender(b, 0, 0.42, 0.96, 0.47, 0.23, CRIMSON);
+  for (const s of [-1, 1]) {
+    b.solid(
+      pipe(
+        [
+          [s * 0.16, 0.6, -0.58],
+          [s * 0.21, 0.77, -0.2],
+          [s * 0.21, 0.73, 0.22],
+          [s * 0.11, 1, 0.55],
+        ],
+        0.036,
+      ),
+      RIM,
+      {},
+      'metal',
+    );
+    b.cyl(0.138, 0.138, 0.063, 16, STEEL, { at: [s * 0.17, 0.57, 0.03], rot: ALONG_X });
+    b.cyl(0.093, 0.093, 0.067, 16, RIM, { at: [s * 0.18, 0.57, 0.03], rot: ALONG_X });
+  }
   b.cyl(0.045, 0.045, 0.34, 10, SPRING_YELLOW, { at: [0, 0.64, -0.44], rot: [0.65, 0, 0] }, 'armor'); // rear mono-shock
   // Raked inverted telescopic front forks, swingarm, twin exhausts, footpegs & handlebars
   for (const s of [-1, 1]) {
-    b.cyl(0.036, 0.032, 0.92, 12, CHROME, { at: [s * 0.14, 0.78, 0.78], rot: [0.42, 0, 0] }, 'metal');
-    b.cyl(0.044, 0.044, 0.38, 12, SPRING_YELLOW, { at: [s * 0.14, 0.96, 0.68], rot: [0.42, 0, 0] }, 'armor'); // gold fork uppers
+    b.cyl(0.036, 0.032, 0.92, 12, CHROME, { at: [s * 0.14, 0.78, 0.78], rot: [-0.42, 0, 0] }, 'metal');
+    b.cyl(0.044, 0.044, 0.38, 12, SPRING_YELLOW, { at: [s * 0.14, 0.96, 0.68], rot: [-0.42, 0, 0] }, 'armor'); // gold fork uppers
     b.box(0.05, 0.08, 0.72, GUNMETAL, { at: [s * 0.16, 0.44, -0.56] }, 'metal'); // rear swingarm
     b.cyl(0.045, 0.055, 0.62, 12, STEEL, { at: [s * 0.2, 0.64, -0.78], rot: [Math.PI / 2 - 0.18, 0, 0] }, 'metal');
     b.cyl(0.036, 0.036, 0.08, 10, CHROME, { at: [s * 0.2, 0.7, -1.09], rot: [Math.PI / 2 - 0.18, 0, 0] }, 'metal');
@@ -1264,6 +1642,32 @@ function buildValkyrie(materials: ModelMaterials, captured?: VehicleKind): Vehic
   };
 }
 
+/** Common oleos, bracing, tires and wheel hubs, all under the existing gear visibility switch. */
+function flightGear(materials: ModelMaterials, kind: 'harrier' | 'warthog' | 'raptor' | 'hornet') {
+  const b = new VehicleBuilder();
+  const height = { harrier: 1.45, warthog: 1.65, raptor: 1.42, hornet: 1.46 }[kind];
+  function leg(x: number, z: number, radius: number, dual = false) {
+    const y = radius - height;
+    b.cyl(0.072, 0.062, -y - 0.22, 12, STEEL, { at: [x, (y - 0.22) / 2, z] });
+    b.cyl(0.051, 0.051, 0.44, 12, CHROME, { at: [x, y + 0.26, z] });
+    b.cyl(0.036, 0.036, 0.82, 10, RIM, { at: [x, y + 0.55, z - 0.24], rot: [-0.68, 0, 0] });
+    b.cyl(0.06, 0.06, dual ? 0.4 : 0.2, 12, GUNMETAL, { at: [x, y, z], rot: ALONG_X });
+    for (const offset of dual ? [-0.135, 0.135] : [0]) {
+      const at = [x + offset, y, z] as const;
+      b.solid(new THREE.TorusGeometry(radius * 0.69, radius * 0.31, 8, 20), TYRE, { at, rot: [0, Math.PI / 2, 0] }, 'tread');
+      b.cyl(radius * 0.49, radius * 0.49, 0.13, 16, RIM, { at, rot: ALONG_X });
+      b.cyl(radius * 0.29, radius * 0.29, 0.15, 12, BOLT, { at, rot: ALONG_X });
+    }
+  }
+  leg(0, kind === 'harrier' ? 2.1 : kind === 'warthog' ? 3.5 : 3.2, 0.22, kind === 'hornet');
+  if (kind === 'harrier') leg(0, -1.2, .28, true);
+  else for (const s of [-1, 1]) {
+    if (kind === 'warthog') leg(s * 1.8, .3, .3);
+    else leg(s * 1.15, -1.2, .26);
+  }
+  return b.build(materials);
+}
+
 // =============================================================================
 // 9. HARRIER — VTOL Jump-Jet Fighter (Swept Wings + Swivel Nozzles + Ordnance)
 // =============================================================================
@@ -1274,44 +1678,18 @@ function buildHarrier(materials: ModelMaterials): VehicleModelRig {
   root.add(body);
 
   const b = new VehicleBuilder();
-  const JET_GREY = '#4f5b67';
   const DARK_GREY = '#2c343d';
-  const LIGHT_GREY = '#7a8895';
 
-  // Sleek tapered fuselage + ejection seat headrest & cockpit glare-shield
-  b.solid(hull([
-    { z: -5.4, w: 0.24, top: 0.42, bottom: -0.22 },
-    { z: -2.4, w: 0.78, top: 0.82, bottom: -0.58 },
-    { z: 0.8, w: 0.94, top: 0.88, bottom: -0.66 },
-    { z: 3.4, w: 0.68, top: 0.56, bottom: -0.52 },
-    { z: 5.6, w: 0.14, top: -0.06, bottom: -0.28 },
-  ]), JET_GREY, {}, 'armor');
+  const canopyB = new VehicleBuilder();
+  jetSkin('harrier', { core: b, glass: canopyB });
   b.box(0.42, 0.54, 0.22, DARK_GREY, { at: [0, 0.92, 1.34], rot: [-0.15, 0, 0] }, 'carbon'); // ejection seat back
   b.box(0.24, 0.12, 0.16, '#eab308', { at: [0, 1.18, 1.32] }, 'armor'); // ejection headrest pull loop
   b.glow(new THREE.BoxGeometry(0.26, 0.1, 0.04), '#46ff9a', 2.4, { at: [0, 0.82, 2.52] }); // cockpit HUD glass
 
-  // Bubble fighter canopy (tagged in separate group so 1P cockpit never clips glass!)
-  const canopyB = new VehicleBuilder();
-  canopyB.solid(hull([
-    { z: 0.6, w: 0.56, top: 1.32, bottom: 0.78 },
-    { z: 2.2, w: 0.52, top: 1.42, bottom: 0.68 },
-    { z: 3.4, w: 0.34, top: 0.95, bottom: 0.45 },
-  ]), GLASS, {}, 'canopy');
-  canopyB.box(0.05, 0.06, 2.5, DARK_GREY, { at: [0, 1.36, 1.9], rot: [0.16, 0, 0] }, 'metal');
-  canopyB.box(1.06, 0.06, 0.08, DARK_GREY, { at: [0, 1.34, 2.24] }, 'metal'); // front canopy arch
   const canopyGroup = canopyB.build(materials);
   body.add(canopyGroup);
 
-  // Side Pegasus turbofan intakes, compressor fan faces & 4 vectored-thrust VTOL nozzles
   for (const s of [-1, 1]) {
-    b.box(0.56, 0.92, 2.4, DARK_GREY, { at: [s * 0.98, 0.12, 1.1] }, 'armor');
-    b.box(0.46, 0.78, 0.15, '#0d1014', { at: [s * 0.98, 0.12, 2.32] }, 'metal');
-    b.cyl(0.2, 0.2, 0.06, 14, CHROME, { at: [s * 0.98, 0.12, 2.26], rot: ALONG_Z }, 'metal'); // turbofan spinner
-    // High swept anhedral delta wings + flap actuator fairings
-    b.box(4.2, 0.15, 2.4, JET_GREY, { at: [s * 2.55, 0.42, -0.35], rot: [0, s * -0.46, s * -0.14] }, 'armor');
-    b.box(1.4, 0.12, 1.2, LIGHT_GREY, { at: [s * 4.55, 0.18, -1.55], rot: [0, s * -0.52, s * -0.16] }, 'armor');
-    // Tailplanes
-    b.box(1.9, 0.11, 1.1, JET_GREY, { at: [s * 1.1, 0.14, -4.6], rot: [0, s * -0.35, s * -0.12] }, 'armor');
     // Underwing ordnance pylons: Mk-82 bombs & Sidewinder missiles
     for (const wx of [1.85, 3.15]) {
       b.box(0.1, 0.28, 0.65, DARK_GREY, { at: [s * wx, 0.18, -0.35] }, 'metal');
@@ -1322,21 +1700,11 @@ function buildHarrier(materials: ModelMaterials): VehicleModelRig {
     for (const nz of [0.45, -1.25]) {
       b.cyl(0.22, 0.26, 0.42, 14, STEEL, { at: [s * 0.96, -0.32, nz], rot: [0.35, 0, s * 0.25] }, 'metal');
     }
-    // Wingtip nav lights
-    b.glow(new THREE.SphereGeometry(0.1, 8, 8), s > 0 ? '#ff2020' : '#24ff6a', 5, { at: [s * 5.2, 0.08, -1.9] });
   }
-  // Vertical stabilizer fin + GAU-12 ventral gun pod
-  b.box(0.16, 2.25, 1.85, JET_GREY, { at: [0, 1.48, -4.35], rot: [-0.32, 0, 0] }, 'armor');
-  b.box(0.18, 0.45, 0.72, '#46ff9a', { at: [0, 2.42, -4.72] }, 'armor');
   b.cyl(0.16, 0.18, 2.2, 12, STEEL, { at: [0, -0.72, 1.45], rot: ALONG_Z }, 'metal');
-  // Landing gear oleo struts + knobby tires
-  b.box(0.14, 0.92, 0.16, STEEL, { at: [0, -0.95, 2.1] }, 'metal');
-  b.box(0.16, 0.88, 0.22, STEEL, { at: [0, -0.92, -1.2] }, 'metal');
-  b.cyl(0.24, 0.24, 0.18, 16, TYRE, { at: [0, -1.32, 2.1], rot: ALONG_X }, 'tread');
-  b.cyl(0.28, 0.28, 0.24, 16, TYRE, { at: [0, -1.3, -1.2], rot: ALONG_X }, 'tread');
-  b.cyl(0.12, 0.12, 0.2, 12, CHROME, { at: [0, -1.32, 2.1], rot: ALONG_X }, 'metal');
-  b.cyl(0.15, 0.15, 0.26, 12, CHROME, { at: [0, -1.3, -1.2], rot: ALONG_X }, 'metal');
   body.add(b.build(materials));
+  const landingGear = flightGear(materials, 'harrier');
+  body.add(landingGear);
 
   const boostGlow: THREE.Object3D[] = [];
   const vtolGlow: THREE.Object3D[] = [];
@@ -1386,6 +1754,7 @@ function buildHarrier(materials: ModelMaterials): VehicleModelRig {
     rotorTail: null,
     outriggers: [],
     boostGlow,
+    landingGear,
     vtolGlow,
     resupplyRing: null,
     fpHideParts: [canopyGroup],
@@ -1409,17 +1778,8 @@ function buildWarthog(materials: ModelMaterials): VehicleModelRig {
   jet.scale.setScalar(0.68);
   body.add(jet);
 
-  // Textured PBR landing gear pods so it rests cleanly on the Badlands tarmac!
-  const gb = new VehicleBuilder();
-  gb.cyl(0.24, 0.24, 0.18, 16, TYRE, { at: [0, -1.42, 3.5], rot: ALONG_X }, 'tread');
-  gb.cyl(0.12, 0.12, 0.2, 12, CHROME, { at: [0, -1.42, 3.5], rot: ALONG_X }, 'metal');
-  for (const s of [-1, 1]) {
-    gb.cyl(0.3, 0.3, 0.22, 16, TYRE, { at: [s * 1.8, -1.38, 0.3], rot: ALONG_X }, 'tread');
-    gb.cyl(0.15, 0.15, 0.24, 12, CHROME, { at: [s * 1.8, -1.38, 0.3], rot: ALONG_X }, 'metal');
-    gb.box(0.14, 0.72, 0.18, STEEL, { at: [s * 1.8, -1.0, 0.3] }, 'metal');
-  }
-  gb.box(0.14, 0.78, 0.16, STEEL, { at: [0, -1.04, 3.5] }, 'metal');
-  body.add(gb.build(materials));
+  const landingGear = flightGear(materials, 'warthog');
+  body.add(landingGear);
 
   const boostGlow: THREE.Object3D[] = [];
   const vtolGlow: THREE.Object3D[] = [];
@@ -1467,6 +1827,7 @@ function buildWarthog(materials: ModelMaterials): VehicleModelRig {
     rotorTail: null,
     outriggers: [],
     boostGlow,
+    landingGear,
     vtolGlow,
     resupplyRing: null,
     fpHideParts: [jet],
@@ -1486,66 +1847,21 @@ function buildRaptor(materials: ModelMaterials): VehicleModelRig {
   root.add(body);
 
   const b = new VehicleBuilder();
-  const RAM_BASE = '#4f5a66';
   const RAM_DARK = '#343d47';
-  const RAM_LIGHT = '#758392';
-  const GOLD_GLASS = '#7a5a1a';
 
-  // Sleek chined stealth diamond fuselage (+Z nose to +6.45 m, wide twin-engine rear deck)
-  b.solid(hull([
-    { z: -4.9, w: 1.08, top: 0.54, bottom: -0.34 },
-    { z: -2.2, w: 1.38, top: 0.68, bottom: -0.46 },
-    { z: 0.9, w: 1.32, top: 0.72, bottom: -0.48 },
-    { z: 3.6, w: 0.76, top: 0.44, bottom: -0.34 },
-    { z: 5.4, w: 0.34, top: 0.12, bottom: -0.18 },
-    { z: 6.45, w: 0.06, top: -0.02, bottom: -0.08 },
-  ]), RAM_BASE, {}, 'armor');
-  // Chined fuselage stealth bevel ridges & dorsal spine RAM panels
-  b.box(1.55, 0.14, 5.4, RAM_DARK, { at: [0, 0.66, -1.5] }, 'armor');
-  b.box(0.88, 0.1, 3.6, RAM_LIGHT, { at: [0, 0.72, -1.6] }, 'armor');
+  const canopyB = new VehicleBuilder();
+  jetSkin('raptor', { core: b, glass: canopyB });
   b.box(0.42, 0.48, 0.22, RAM_DARK, { at: [0, 0.82, 1.55], rot: [-0.18, 0, 0] }, 'carbon'); // ejection seat
   b.glow(new THREE.BoxGeometry(0.28, 0.1, 0.04), '#38e8ff', 2.8, { at: [0, 0.74, 2.75] }); // stealth HUD glass
 
-  // Frameless gold-tinted stealth bubble canopy (hidden in 1P cockpit!)
-  const canopyB = new VehicleBuilder();
-  canopyB.solid(hull([
-    { z: 0.75, w: 0.56, top: 1.18, bottom: 0.68 },
-    { z: 2.25, w: 0.52, top: 1.36, bottom: 0.58 },
-    { z: 3.75, w: 0.32, top: 0.84, bottom: 0.38 },
-  ]), GOLD_GLASS, {}, 'canopy');
   const canopyGroup = canopyB.build(materials);
   body.add(canopyGroup);
 
-  for (const s of [-1, 1]) {
-    // Angled stealth caret engine intakes
-    b.box(0.74, 0.64, 2.85, RAM_DARK, { at: [s * 1.12, 0.04, 1.25], rot: [0, s * 0.14, s * 0.24] }, 'armor');
-    b.box(0.62, 0.52, 0.14, '#0c0f13', { at: [s * 1.16, 0.04, 2.66], rot: [0, s * 0.22, s * 0.24] }, 'metal');
-    // Signature F-22 diamond trapezoidal wings (swept-back LE + forward-swept TE)
-    b.box(3.9, 0.12, 2.45, RAM_BASE, { at: [s * 2.55, 0.12, -0.55], rot: [0, s * 0.58, 0] }, 'armor');
-    b.box(2.15, 0.1, 1.45, RAM_LIGHT, { at: [s * 3.72, 0.11, -1.55], rot: [0, s * -0.22, 0] }, 'armor');
-    // Swept-back diamond horizontal stabilators
-    b.box(2.1, 0.09, 1.22, RAM_DARK, { at: [s * 1.85, 0.06, -4.35], rot: [0, s * 0.52, 0] }, 'armor');
-    // Signature canted outward twin V-tails (~26 deg cant)
-    b.box(0.13, 2.1, 1.85, RAM_BASE, { at: [s * 1.32, 1.12, -3.75], rot: [-0.36, 0, s * -0.44] }, 'armor');
-    b.box(0.14, 0.32, 0.85, '#38e8ff', { at: [s * 1.72, 1.98, -4.18], rot: [0, 0, s * -0.44] }, 'armor');
-    // Wingtip nav lights
-    b.glow(new THREE.SphereGeometry(0.09, 8, 8), s > 0 ? '#ff2020' : '#24ff6a', 4.8, { at: [s * 4.78, 0.12, -1.78] });
-  }
   // Right-wing root internal 20mm M61A2 Vulcan gun port fairing
-  b.box(0.24, 0.16, 1.45, STEEL, { at: [0.85, 0.36, 2.95] }, 'metal');
+  b.box(0.24, 0.16, 1.45, STEEL, { at: [0.67, 0.23, 2.75] }, 'metal');
   body.add(b.build(materials));
 
-  // Retractable tricycle landing gear (tucks away cleanly once airborne!)
-  const gearB = new VehicleBuilder();
-  gearB.box(0.12, 0.92, 0.14, STEEL, { at: [0, -0.9, 3.2] }, 'metal');
-  gearB.cyl(0.22, 0.22, 0.16, 16, TYRE, { at: [0, -1.26, 3.2], rot: ALONG_X }, 'tread');
-  gearB.cyl(0.11, 0.11, 0.18, 12, CHROME, { at: [0, -1.26, 3.2], rot: ALONG_X }, 'metal');
-  for (const s of [-1, 1]) {
-    gearB.box(0.14, 0.88, 0.16, STEEL, { at: [s * 1.32, -0.88, -1.2] }, 'metal');
-    gearB.cyl(0.26, 0.26, 0.2, 16, TYRE, { at: [s * 1.32, -1.22, -1.2], rot: ALONG_X }, 'tread');
-    gearB.cyl(0.13, 0.13, 0.22, 12, CHROME, { at: [s * 1.32, -1.22, -1.2], rot: ALONG_X }, 'metal');
-  }
-  const landingGear = gearB.build(materials);
+  const landingGear = flightGear(materials, 'raptor');
   body.add(landingGear);
 
   // Animated 2D Rectangular Thrust-Vectoring Exhaust Nozzles + Twin Blue-White Afterburners!
@@ -1555,10 +1871,49 @@ function buildRaptor(materials: ModelMaterials): VehicleModelRig {
     const noz = new THREE.Group();
     noz.position.set(s * 0.56, 0.08, -4.95);
     const nb = new VehicleBuilder();
-    nb.box(0.68, 0.42, 0.72, STEEL, { at: [0, 0, -0.22] }, 'metal');
-    nb.box(0.56, 0.28, 0.18, '#151920', { at: [0, 0, -0.54] }, 'metal');
-    nb.box(0.66, 0.08, 0.46, GUNMETAL, { at: [0, 0.21, -0.34] }, 'metal');
-    nb.box(0.66, 0.08, 0.46, GUNMETAL, { at: [0, -0.21, -0.34] }, 'metal');
+    nb.solid(
+      shell(
+        [
+          [-0.61, 0.33, 0.16, -0.16],
+          [-0.39, 0.42, 0.22, -0.22],
+          [0.18, 0.44, 0.29, -0.29],
+        ],
+        0.35,
+      ),
+      STEEL,
+      {},
+      'metal',
+    );
+    nb.solid(
+      shell(
+        [
+          [-0.63, 0.29, 0.11, -0.11],
+          [-0.56, 0.31, 0.14, -0.14],
+        ],
+        0.28,
+      ),
+      '#10171e',
+      {},
+      'metal',
+    );
+    for (const side of [-1, 1]) {
+      for (let i = -2; i <= 2; i++) {
+        nb.solid(
+          shell(
+            [
+              [-0.71, 0.067, 0.033, -0.033],
+              [-0.39, 0.071, 0.066, -0.066],
+              [0.04, 0.078, 0.04, -0.04],
+            ],
+            0.42,
+            12,
+          ),
+          i % 2 ? RIM : GUNMETAL,
+          { at: [i * 0.145, side * 0.206, -0.024], rot: [-side * 0.132, 0, 0] },
+          'metal',
+        );
+      }
+    }
     noz.add(nb.build(materials));
 
     const aft = new THREE.Mesh(
@@ -1616,43 +1971,17 @@ function buildHornet(materials: ModelMaterials): VehicleModelRig {
   root.add(body);
 
   const b = new VehicleBuilder();
-  const NAVY_TOP = '#7a8694';
-  const NAVY_BOT = '#95a0ab';
   const NAVY_DARK = '#343c46';
-  const SQN_GOLD = '#f4c430';
 
-  // Sleek Super Hornet fuselage + black nose anti-glare strip
-  b.solid(hull([
-    { z: -4.8, w: 0.88, top: 0.56, bottom: -0.38 },
-    { z: -1.8, w: 1.08, top: 0.72, bottom: -0.5 },
-    { z: 1.4, w: 0.94, top: 0.72, bottom: -0.46 },
-    { z: 3.9, w: 0.58, top: 0.38, bottom: -0.34 },
-    { z: 6.1, w: 0.1, top: -0.02, bottom: -0.14 },
-  ]), NAVY_TOP, {}, 'armor');
-  b.box(0.56, 0.08, 2.2, NAVY_DARK, { at: [0, 0.46, 3.85], rot: [0.16, 0, 0] }, 'armor'); // nose anti-glare
+  const canopyB = new VehicleBuilder();
+  jetSkin('hornet', { core: b, glass: canopyB });
   b.box(0.42, 0.5, 0.22, NAVY_DARK, { at: [0, 0.86, 1.55], rot: [-0.15, 0, 0] }, 'carbon'); // ejection seat
   b.glow(new THREE.BoxGeometry(0.26, 0.1, 0.04), '#6ec6ff', 2.6, { at: [0, 0.78, 2.7] });
 
-  // Framed Naval aviator bubble canopy (hidden in 1P!)
-  const canopyB = new VehicleBuilder();
-  canopyB.solid(hull([
-    { z: 0.65, w: 0.52, top: 1.24, bottom: 0.68 },
-    { z: 2.25, w: 0.5, top: 1.38, bottom: 0.6 },
-    { z: 3.55, w: 0.32, top: 0.88, bottom: 0.42 },
-  ]), GLASS, {}, 'canopy');
-  canopyB.box(1.02, 0.06, 0.08, NAVY_DARK, { at: [0, 1.34, 2.22] }, 'metal');
-  canopyB.box(0.06, 0.06, 2.6, NAVY_DARK, { at: [0, 1.34, 1.92], rot: [0.15, 0, 0] }, 'metal');
   const canopyGroup = canopyB.build(materials);
   body.add(canopyGroup);
 
   for (const s of [-1, 1]) {
-    // Trademark F/A-18E sweeping Leading-Edge Extensions (LEX) flaring back into wing root!
-    b.box(1.12, 0.1, 3.4, NAVY_BOT, { at: [s * 0.96, 0.34, 1.65], rot: [0, s * 0.24, 0] }, 'armor');
-    // Rectangular angular "Rhino" Super Hornet engine intakes tucked under LEX
-    b.box(0.68, 0.62, 2.9, NAVY_DARK, { at: [s * 1.04, -0.08, 0.35] }, 'armor');
-    b.box(0.56, 0.5, 0.14, '#0c0f13', { at: [s * 1.04, -0.08, 1.82], rot: [0, s * 0.18, 0] }, 'metal');
-    // Broad swept-back carrier wings
-    b.box(4.25, 0.13, 1.92, NAVY_TOP, { at: [s * 2.85, 0.24, -0.75], rot: [0, s * 0.3, 0] }, 'armor');
     // Wingtip Sidewinder rails + slim AIM-9 white missiles
     b.box(0.12, 0.12, 1.75, NAVY_DARK, { at: [s * 4.92, 0.24, -1.45] }, 'metal');
     b.cyl(0.06, 0.06, 1.95, 10, '#e6ecf2', { at: [s * 5.04, 0.24, -1.35], rot: ALONG_Z }, 'armor');
@@ -1662,33 +1991,13 @@ function buildHornet(materials: ModelMaterials): VehicleModelRig {
       b.cyl(0.13, 0.13, 1.85, 12, '#dfe6ed', { at: [s * wx, -0.16, -0.78], rot: ALONG_Z }, 'armor');
       b.solid(new THREE.ConeGeometry(0.13, 0.34, 10), NAVY_DARK, { at: [s * wx, -0.16, 0.3], rot: ALONG_Z }, 'armor', true);
     }
-    // Swept-back horizontal tailplanes
-    b.box(2.05, 0.1, 1.15, NAVY_BOT, { at: [s * 1.78, 0.06, -4.35], rot: [0, s * 0.44, 0] }, 'armor');
-    // Iconic outward-canted twin vertical tail fins (~20 deg cant) + gold squadron stripe!
-    b.box(0.14, 2.25, 1.65, NAVY_TOP, { at: [s * 1.15, 1.25, -3.55], rot: [-0.28, 0, s * -0.34] }, 'armor');
-    b.box(0.16, 0.32, 0.92, SQN_GOLD, { at: [s * 1.48, 2.15, -3.88], rot: [0, 0, s * -0.34] }, 'armor');
-    // Twin closely-spaced F414 circular exhaust nozzles
-    b.cyl(0.32, 0.36, 0.65, 14, STEEL, { at: [s * 0.44, 0.08, -5.05], rot: ALONG_Z }, 'metal');
-    // Wingtip nav lights
-    b.glow(new THREE.SphereGeometry(0.09, 8, 8), s > 0 ? '#ff2020' : '#24ff6a', 4.6, { at: [s * 5.05, 0.32, -1.4] });
   }
   // Nose-mounted M61A1 Vulcan port + carrier arrestor tailhook
-  b.box(0.22, 0.14, 0.65, STEEL, { at: [0, 0.34, 4.9] }, 'metal');
+  b.box(0.22, 0.14, 0.65, STEEL, { at: [0, 0.17, 4.9] }, 'metal');
   b.box(0.08, 0.08, 1.65, STEEL, { at: [0, -0.36, -4.45], rot: [0.14, 0, 0] }, 'metal');
   body.add(b.build(materials));
 
-  // Retractable carrier tricycle landing gear (twin nose wheels!)
-  const gearB = new VehicleBuilder();
-  gearB.box(0.14, 0.94, 0.16, STEEL, { at: [0, -0.92, 3.25] }, 'metal');
-  for (const nw of [-0.14, 0.14]) {
-    gearB.cyl(0.21, 0.21, 0.12, 14, TYRE, { at: [nw, -1.28, 3.25], rot: ALONG_X }, 'tread');
-  }
-  for (const s of [-1, 1]) {
-    gearB.box(0.16, 0.92, 0.18, STEEL, { at: [s * 1.38, -0.92, -1.05] }, 'metal');
-    gearB.cyl(0.27, 0.27, 0.22, 16, TYRE, { at: [s * 1.38, -1.24, -1.05], rot: ALONG_X }, 'tread');
-    gearB.cyl(0.13, 0.13, 0.24, 12, CHROME, { at: [s * 1.38, -1.24, -1.05], rot: ALONG_X }, 'metal');
-  }
-  const landingGear = gearB.build(materials);
+  const landingGear = flightGear(materials, 'hornet');
   body.add(landingGear);
 
   const boostGlow: THREE.Object3D[] = [];
@@ -1745,30 +2054,12 @@ function buildLancer(materials: ModelMaterials): VehicleModelRig {
   root.add(body);
 
   const b = new VehicleBuilder();
-  const GUNSHIP = '#353d46';
   const DARK_SLATE = '#21272f';
   const TRIM_GREY = '#556270';
   const BAY_INTERIOR = '#15191f';
-  const AMBER = '#f59e0b';
 
-  // Long supersonic blended-wing-body strategic bomber fuselage (-13.5 m tailcone to +14.3 m needle radome = 27.8 m hull, 28.2 m w/ dump pipe!)
-  b.solid(hull([
-    { z: -13.5, w: 0.48, top: 0.68, bottom: -0.26 },
-    { z: -9.5, w: 1.55, top: 1.05, bottom: -0.62 },
-    { z: -4.2, w: 2.35, top: 1.24, bottom: -0.84 },
-    { z: 0.4, w: 2.75, top: 1.32, bottom: -0.94 },
-    { z: 5.2, w: 1.92, top: 1.28, bottom: -0.86 },
-    { z: 9.6, w: 1.26, top: 0.92, bottom: -0.64 },
-    { z: 12.2, w: 0.62, top: 0.36, bottom: -0.34 },
-    { z: 14.3, w: 0.08, top: -0.02, bottom: -0.14 },
-  ]), GUNSHIP, {}, 'armor');
-
-  // Blended wing-box carry-through fairing, dorsal avionics spine & aerial refueling slipway
-  b.box(5.35, 0.48, 7.2, DARK_SLATE, { at: [0, 0.24, 0.35] }, 'armor');
-  b.box(1.42, 0.24, 12.8, TRIM_GREY, { at: [0, 1.24, -1.6] }, 'armor');
-  b.box(0.92, 0.16, 2.2, DARK_SLATE, { at: [0, 1.32, 6.0] }, 'metal'); // UARRSI aerial refueling port
-  b.box(0.54, 0.28, 3.8, DARK_SLATE, { at: [0, 0.96, -10.4] }, 'armor'); // dorsal ECM spine fairing
-
+  const canopyB = new VehicleBuilder();
+  jetSkin('lancer', { core: b, glass: canopyB });
   // Recessed triple internal rotary bomb-bay cavity + rotary launcher drums (visible when belly doors swing open!)
   b.box(1.66, 0.22, 7.6, BAY_INTERIOR, { at: [0, -0.88, 2.3] }, 'metal');
   for (const bayZ of [4.9, 2.3, -0.3]) {
@@ -1778,34 +2069,6 @@ function buildLancer(materials: ModelMaterials): VehicleModelRig {
   // Ventral nose M61 Vulcan rotary cannon fairing
   b.cyl(0.17, 0.21, 3.3, 12, STEEL, { at: [0, -0.82, 8.65], rot: ALONG_Z }, 'metal');
   b.box(0.56, 0.26, 2.4, DARK_SLATE, { at: [0, -0.74, 7.8] }, 'armor');
-
-  // Symmetrical airframe features: SMCS mini-canards, paired rectangular 4-engine nacelles, and cruciform tailplanes
-  for (const s of [-1, 1]) {
-    // Iconic B-1B forward SMCS (Structural Mode Control System) nose ride-control mini-canards
-    b.box(1.55, 0.10, 0.88, TRIM_GREY, { at: [s * 1.28, -0.16, 10.65], rot: [0, s * 0.48, s * -0.26] }, 'armor');
-
-    // Paired rectangular underslung twin-engine nacelles (4 large F101 turbofans in twin boxes!)
-    b.box(2.15, 1.12, 7.2, DARK_SLATE, { at: [s * 2.65, -0.68, -4.2] }, 'armor');
-    b.box(2.22, 0.16, 6.4, TRIM_GREY, { at: [s * 2.65, -0.12, -4.1] }, 'armor'); // nacelle top pylon blend
-    // Variable-geometry supersonic intake ramp & twin dark intake cavities with center splitter vane
-    b.box(1.92, 0.86, 0.24, '#0a0d11', { at: [s * 2.65, -0.68, -0.58] }, 'metal');
-    b.box(0.16, 0.94, 1.1, GUNMETAL, { at: [s * 2.65, -0.68, -0.62] }, 'metal'); // center intake splitter
-    b.box(1.98, 0.14, 0.85, TRIM_GREY, { at: [s * 2.65, -0.18, -0.35], rot: [0.22, 0, 0] }, 'armor'); // overhanging intake lip
-    // 2 large F101 turkey-feather turbofan exhaust nozzles per nacelle (4 engines total!)
-    for (const nx of [-0.52, 0.52]) {
-      b.cyl(0.42, 0.48, 1.25, 14, STEEL, { at: [s * 2.65 + nx, -0.68, -8.25], rot: ALONG_Z }, 'metal');
-      b.cyl(0.34, 0.38, 0.35, 12, '#14181e', { at: [s * 2.65 + nx, -0.68, -8.82], rot: ALONG_Z }, 'metal');
-    }
-
-    // High-mounted swept-back cruciform all-moving horizontal stabilators on vertical fin
-    b.box(4.4, 0.16, 1.95, GUNSHIP, { at: [s * 2.35, 2.28, -11.95], rot: [0, s * 0.54, 0] }, 'armor');
-    b.box(4.1, 0.08, 0.28, TRIM_GREY, { at: [s * 2.35, 2.34, -11.15], rot: [0, s * 0.54, 0] }, 'armor');
-  }
-
-  // Tall swept B-1B single vertical stabilizer fin + top ECM pod & amber beacon (reaches world y ≈ 6.80 m!)
-  b.box(0.28, 3.65, 3.15, GUNSHIP, { at: [0, 2.02, -10.85], rot: [-0.38, 0, 0] }, 'armor');
-  b.box(0.32, 0.24, 1.45, AMBER, { at: [0, 4.18, -11.95] }, 'armor'); // top fin cap & strobe (4.18 + 0.12 + 2.48 = 6.78 m)
-  b.box(0.34, 0.42, 1.95, DARK_SLATE, { at: [0, 1.45, -12.45] }, 'armor'); // rudder actuator fairing
 
   // Fuel-dump vent pipe at extreme tailcone (extends to z = -13.90 m -> exact 28.20 m airframe length!)
   b.cyl(0.16, 0.22, 1.1, 12, STEEL, { at: [0, 0.26, -13.35], rot: ALONG_Z }, 'metal');
@@ -1854,21 +2117,6 @@ function buildLancer(materials: ModelMaterials): VehicleModelRig {
   const landingGear = gearB.build(materials);
   body.add(landingGear);
 
-  // Recessed 4-pane strategic bomber flight deck canopy with dark mullions & eyebrow roof (hidden in 1P!)
-  const canopyB = new VehicleBuilder();
-  canopyB.solid(hull([
-    { z: 6.55, w: 1.24, top: 1.66, bottom: 1.08 },
-    { z: 8.65, w: 1.08, top: 1.72, bottom: 0.94 },
-    { z: 10.15, w: 0.72, top: 1.18, bottom: 0.66 },
-  ]), GLASS, {}, 'canopy');
-  // 4-pane strategic windshield framing: center post, left/right corner mullions, upper eyebrow brow & side escape hatches
-  canopyB.box(0.11, 0.62, 0.14, DARK_SLATE, { at: [0, 1.44, 9.72], rot: [-0.52, 0, 0] }, 'metal');
-  for (const s of [-1, 1]) {
-    canopyB.box(0.11, 0.64, 0.14, DARK_SLATE, { at: [s * 0.66, 1.44, 9.32], rot: [-0.46, s * 0.25, 0] }, 'metal');
-    canopyB.box(0.10, 0.56, 0.16, DARK_SLATE, { at: [s * 1.04, 1.46, 8.02] }, 'metal');
-  }
-  canopyB.box(1.78, 0.12, 2.05, GUNSHIP, { at: [0, 1.72, 7.65] }, 'armor');
-  canopyB.box(1.52, 0.08, 0.12, DARK_SLATE, { at: [0, 1.64, 8.72] }, 'metal');
   const canopyGroup = canopyB.build(materials);
   body.add(canopyGroup);
 
@@ -1877,18 +2125,7 @@ function buildLancer(materials: ModelMaterials): VehicleModelRig {
     const pivot = new THREE.Group();
     pivot.position.set(side * 2.45, 0.28, 1.45);
     const wb = new VehicleBuilder();
-    // Inboard heavy wing box (pivots backward cleanly along -Z on high-speed Mach sweep)
-    wb.box(6.2, 0.24, 2.75, GUNSHIP, { at: [side * 3.15, 0, -1.05], rot: [0, side * 0.30, 0] }, 'armor');
-    // Outboard tapered supercritical supersonic wing section
-    wb.box(4.75, 0.18, 1.75, TRIM_GREY, { at: [side * 8.20, -0.04, -2.72], rot: [0, side * 0.34, 0] }, 'armor');
-    // Wingtip fairing reaching local x = ±10.95 (world x = ±13.40 -> ~26.8 m unswept, ±8.19 -> ~16.4 m swept!)
-    wb.box(0.85, 0.14, 1.05, DARK_SLATE, { at: [side * 10.38, -0.05, -3.52], rot: [0, side * 0.34, 0] }, 'armor');
-    // Leading-edge slat accent stripe & underwing flap track canoes
-    wb.box(9.4, 0.10, 0.28, AMBER, { at: [side * 5.2, 0.09, -0.95], rot: [0, side * 0.32, 0] }, 'armor');
-    for (const fx of [2.8, 5.2, 7.6]) {
-      wb.box(0.24, 0.20, 1.15, DARK_SLATE, { at: [side * fx, -0.14, -fx * 0.33 - 1.35] }, 'metal');
-    }
-    wb.glow(new THREE.SphereGeometry(0.12, 8, 8), side > 0 ? '#ff2020' : '#24ff6a', 5.4, { at: [side * 10.83, -0.05, -3.65] });
+    swingWing(wb, side);
     pivot.add(wb.build(materials));
     body.add(pivot);
     return pivot;

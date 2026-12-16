@@ -316,8 +316,8 @@ export function getVehicleMaterials(base: ModelMaterials): VehicleMaterialSet {
   const set: VehicleMaterialSet = {
     armor: new THREE.MeshStandardMaterial({
       vertexColors: true,
-      metalness: 0.42,
-      roughness: 0.56,
+      metalness: 0.27,
+      roughness: 0.91,
       map: armorTex?.map ?? null,
       bumpMap: armorTex?.bump ?? null,
       bumpScale: 0.032,
@@ -341,8 +341,8 @@ export function getVehicleMaterials(base: ModelMaterials): VehicleMaterialSet {
     }),
     canopy: new THREE.MeshStandardMaterial({
       vertexColors: true,
-      metalness: 0.9,
-      roughness: 0.12,
+      metalness: 0.58,
+      roughness: 0.2,
       emissive: new THREE.Color('#0c1c28'),
       emissiveIntensity: 0.45,
     }),
@@ -360,6 +360,27 @@ export function getVehicleMaterials(base: ModelMaterials): VehicleMaterialSet {
   return set;
 }
 
+// Both builders merge non-indexed triangles. A whole triangle needs the same projection
+// axis, even where interpolated vertex normals roll over a curved shoulder.
+function projectUvs(g: THREE.BufferGeometry, scale: number) {
+  const p = g.getAttribute('position');
+  const uv = new THREE.Float32BufferAttribute(new Float32Array(p.count * 2), 2);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p,i);
+    b.fromBufferAttribute(p,i+1).sub(a);
+    c.fromBufferAttribute(p,i+2).sub(a);
+    const normal = b.cross(c);
+    const x = Math.abs(normal.x), y = Math.abs(normal.y), z = Math.abs(normal.z);
+    for (let j=i; j<i+3; j++) {
+      const u = x > y && x >= z ? p.getZ(j) : p.getX(j);
+      const v = y >= x && y >= z ? p.getZ(j) : p.getY(j);
+      uv.setXY(j,u*scale,v*scale);
+    }
+  }
+  g.setAttribute('uv',uv);
+}
+
 /**
  * Generates distortion-free box-projected UVs from vertex positions & normals, applies vertex color,
  * and ensures non-indexed smooth/crisp normals for seamless geometry merging.
@@ -373,31 +394,8 @@ function preparePart(
 ): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo;
   if (!smooth || !g.getAttribute('normal')) g.computeVertexNormals();
-  const pos = g.getAttribute('position');
-  const nrm = g.getAttribute('normal');
-  const count = pos.count;
-
-  // Box-projected UVs scaled in world/object meters so panels & rivets match across every part!
-  const uvs = new Float32Array(count * 2);
-  for (let i = 0; i < count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const nx = Math.abs(nrm.getX(i));
-    const ny = Math.abs(nrm.getY(i));
-    const nz = Math.abs(nrm.getZ(i));
-    if (ny >= nx && ny >= nz) {
-      uvs[i * 2] = x * uvScale;
-      uvs[i * 2 + 1] = z * uvScale;
-    } else if (nx >= nz) {
-      uvs[i * 2] = z * uvScale;
-      uvs[i * 2 + 1] = y * uvScale;
-    } else {
-      uvs[i * 2] = x * uvScale;
-      uvs[i * 2 + 1] = y * uvScale;
-    }
-  }
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  const count = g.getAttribute('position').count;
+  projectUvs(g, uvScale);
 
   _col.set(color).multiplyScalar(boost);
   const colors = new Float32Array(count * 3);
@@ -451,7 +449,7 @@ export class VehicleBuilder {
     color: THREE.ColorRepresentation,
     p: Placement = {},
     surface: VehicleSurface = 'armor',
-    smooth = false,
+    smooth = true,
   ): this {
     this.buckets[surface].push(preparePart(placeGeo(geo, p), color, 1, UV_SCALE[surface], smooth));
     return this;
@@ -552,30 +550,7 @@ export function upgradeModelToPbrArmor(
     const pos = g.getAttribute('position');
     if (!pos) return;
     if (!g.getAttribute('normal')) g.computeVertexNormals();
-    const nrm = g.getAttribute('normal');
-    if (!g.getAttribute('uv')) {
-      const count = pos.count;
-      const uvs = new Float32Array(count * 2);
-      for (let i = 0; i < count; i++) {
-        const x = pos.getX(i);
-        const y = pos.getY(i);
-        const z = pos.getZ(i);
-        const nx = Math.abs(nrm.getX(i));
-        const ny = Math.abs(nrm.getY(i));
-        const nz = Math.abs(nrm.getZ(i));
-        if (ny >= nx && ny >= nz) {
-          uvs[i * 2] = x * uvScale;
-          uvs[i * 2 + 1] = z * uvScale;
-        } else if (nx >= nz) {
-          uvs[i * 2] = z * uvScale;
-          uvs[i * 2 + 1] = y * uvScale;
-        } else {
-          uvs[i * 2] = x * uvScale;
-          uvs[i * 2 + 1] = y * uvScale;
-        }
-      }
-      g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    }
+    if (!g.getAttribute('uv')) projectUvs(g, uvScale);
     mesh.material = mat;
     mesh.castShadow = true;
     mesh.receiveShadow = true;

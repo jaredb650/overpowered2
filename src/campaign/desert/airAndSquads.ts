@@ -29,6 +29,7 @@ import {
 } from '../../progression/callins/airframe';
 import { warthogModel } from '../../progression/callins/warthog';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
+import { bubble, foil, pipe } from '../../vehicles/aero';
 import { hull } from '../../vehicles/loft';
 import { DESERT_Z, MAIN_GATE } from '../../world/map/desert/plan';
 import type { CampaignHud } from '../hud';
@@ -101,7 +102,6 @@ const OLIVE_PANEL = '#5b6143';
 const DARK_OLIVE = '#3b402e';
 const CABIN_INT = '#2a2d24';
 const STEEL = '#222628';
-const GLASS = '#10181d';
 const ALONG_Z: readonly [number, number, number] = [Math.PI / 2, 0, 0];
 const MAIN_ROTOR_RADIUS = 7.6;
 
@@ -148,12 +148,32 @@ function buildDesertGunship(b: ModelBuilder): void {
     { z: 4.9, w: 0.78, top: 0.18, bottom: -0.88 },
     { z: 5.9, w: 0.34, top: -0.26, bottom: -0.68 },
   ]), TAN_HULL);
-  b.solid(hull([
-    { z: 2.45, w: 1.08, top: 1.06, bottom: 0.08 },
-    { z: 3.65, w: 0.96, top: 0.88, bottom: -0.02 },
-    { z: 4.55, w: 0.68, top: 0.28, bottom: -0.28 },
-  ]), GLASS);
-  b.box(0.06, 1.1, 0.06, OLIVE_PANEL, { at: [0, 0.42, 4.1], rot: [0.72, 0, 0] });
+  bubble(
+    b,
+    [
+      [2.44, 1.18, 1.08, -0.31],
+      [3.25, 1.16, 1.14, -0.32],
+      [3.92, 1.03, 0.93, -0.38],
+      [4.58, 0.85, 0.5, -0.4],
+      [5.18, 0.51, 0.04, -0.5],
+    ],
+    '#183241',
+    [0, 2],
+    0.05,
+  );
+  b.solid(
+    pipe(
+      [
+        [0, 1.1, 2.44],
+        [0, 1.15, 3.25],
+        [0, 0.94, 3.92],
+        [0, 0.52, 4.58],
+        [0, 0.05, 5.18],
+      ],
+      0.043,
+    ),
+    OLIVE_PANEL,
+  );
 
   // Chin FLIR sensor ball & under-nose turret housing.
   b.solid(new THREE.SphereGeometry(0.32, 10, 8), STEEL, { at: [0, -0.92, 5.2] });
@@ -162,7 +182,16 @@ function buildDesertGunship(b: ModelBuilder): void {
 
   // Stub wings with twin desert-olive rocket pods on each flank.
   for (const s of [1, -1]) {
-    b.box(2.5, 0.14, 1.32, OLIVE_PANEL, { at: [s * 2.35, 0.18, 0.45], rot: [0, 0, s * -0.09] });
+    foil(
+      b,
+      s,
+      [
+        [1.08, 1.43, -0.43, 0.29, 0.26],
+        [3.33, 0.94, -0.14, 0.1, 0.14],
+        [3.61, 0.86, -0.12, 0.08, 0.09],
+      ],
+      [OLIVE_PANEL, TAN_HULL, DARK_OLIVE, TAN_HULL],
+    );
     b.box(0.09, 0.44, 0.9, TAN_HULL, { at: [s * 3.58, 0.04, 0.45] });
     for (const x of [2.15, 3.18]) {
       b.box(0.11, 0.34, 0.62, DARK_OLIVE, { at: [s * x, -0.08, 0.48] });

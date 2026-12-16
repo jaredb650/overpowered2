@@ -515,7 +515,7 @@ export class FastRopeHeli extends Vehicle {
     this.sys.airburst(this.position);
     this.sys.callout(point, 'MID-AIR DETONATION');
     const wreck = this.sys.wreckUtility(this);
-    this.sys.shatterAirborne(wreck, this.position, this.vel);
+    this.sys.shatterAirborne(wreck, this.position, this.vel, 'utility');
     this.sys.bury(this, wreck, source, point);
   }
 

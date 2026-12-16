@@ -36,6 +36,9 @@
  *
  * Cost: every shape is one instanced mesh with a shared material; no lights. Clocks: `update(dt)` only.
  */
+import { ModelBuilder } from '../progression/modelkit';
+import { AC130_AIRFRAME } from '../progression/callins/ac130Model';
+import { jetSkin } from '../vehicles/jetSkins';
 import * as THREE from 'three';
 import type { S2CStreakEvent } from '../net/pvpWire';
 import {
@@ -198,6 +201,8 @@ export class PvpStreakFx {
   private readonly sentries: PvpBatch;
   private readonly sentryGuns: PvpBatch;
   private readonly flyers: PvpBatch;
+  private readonly warthogs: PvpBatch;
+  private readonly gunships: PvpBatch;
   private readonly pods: PvpBatch;
   private readonly outlines: PvpBatch;
   private readonly heat: PvpBatch;
@@ -252,13 +257,23 @@ export class PvpStreakFx {
     const gun = geo(new THREE.ExtrudeGeometry(gunShape, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1, steps: 1 }));
     gun.translate(0, 0, -0.15);
     gun.rotateY(Math.PI / 2);
-    // An aircraft from below: nose, swept wings, tailplane. Nose to -Z.
-    const plane = new THREE.Shape();
-    plane.moveTo(0, -1); plane.lineTo(0.1, -0.5); plane.lineTo(0.9, 0.1); plane.lineTo(0.9, 0.3); plane.lineTo(0.14, 0.2); plane.lineTo(0.12, 0.7); plane.lineTo(0.4, 0.9); plane.lineTo(0.4, 1);
-    plane.lineTo(-0.4, 1); plane.lineTo(-0.4, 0.9); plane.lineTo(-0.12, 0.7); plane.lineTo(-0.14, 0.2); plane.lineTo(-0.9, 0.3); plane.lineTo(-0.9, 0.1); plane.lineTo(-0.1, -0.5);
-    plane.closePath();
-    const flyer = geo(new THREE.ExtrudeGeometry(plane, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1, steps: 1 }));
-    flyer.rotateX(Math.PI / 2);
+    // The instance transforms expect a two-unit airframe facing -Z.
+    const aircraft = mat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68, metalness: .24 }), 'pvp-airframe');
+    const airBatch = (kind: 'hornet' | 'warthog' | 'ac130', length: number) => {
+      const b = new ModelBuilder();
+      if (kind === 'ac130') {
+        AC130_AIRFRAME.build(b);
+        for (const rotor of AC130_AIRFRAME.rotors) {
+          const blades = new ModelBuilder();
+          rotor.build(blades);
+          b.solid(blades.solidGeometry()!, '#393f46', { at: rotor.at });
+        }
+      } else jetSkin(kind, { core: b });
+      const g = geo(b.solidGeometry()!);
+      const k = 2 / length;
+      g.rotateY(Math.PI).scale(k,k,k);
+      return new PvpBatch(g, aircraft, 12, 'pvp-streak-' + kind, false);
+    };
     const pod = geo(lathe([[0.001, 0], [0.4, 0.05], [0.6, 0.3], [0.55, 1.2], [0.3, 1.5], [0.001, 1.55]], 10));
     const shell = geo(new THREE.CapsuleGeometry(0.42, 1.0, 3, 8));
     const dome = geo(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2));
@@ -271,13 +286,15 @@ export class PvpStreakFx {
     this.drones = new PvpBatch(drone, steel, 8, 'pvp-streak-drones', false);
     this.sentries = new PvpBatch(sentry, steel, 8, 'pvp-streak-sentries', false);
     this.sentryGuns = new PvpBatch(gun, steel, 8, 'pvp-streak-sentry-guns', false);
-    this.flyers = new PvpBatch(flyer, steel, 12, 'pvp-streak-aircraft', false);
+    this.flyers = airBatch('hornet', 11.6);
+    this.warthogs = airBatch('warthog', 17);
+    this.gunships = airBatch('ac130', 31);
     this.pods = new PvpBatch(pod, steel, 8, 'pvp-streak-pods', false);
     this.outlines = new PvpBatch(shell, ghost, 64, 'pvp-streak-outlines', true);
     this.heat = new PvpBatch(shell, warm, 64, 'pvp-streak-heat', true);
     this.domes = new PvpBatch(dome, light, 2, 'pvp-streak-jammer', true);
     this.reticles = new PvpBatch(reticle, mark, 32, 'pvp-streak-reticles', true);
-    for (const b of [this.beams, this.rings, this.blastBatch, this.drones, this.sentries, this.sentryGuns, this.flyers, this.pods, this.outlines, this.heat, this.domes, this.reticles]) {
+    for (const b of [this.beams, this.rings, this.blastBatch, this.drones, this.sentries, this.sentryGuns, this.flyers, this.warthogs, this.gunships, this.pods, this.outlines, this.heat, this.domes, this.reticles]) {
       this.root.add(b.mesh);
     }
     this.outlines.mesh.renderOrder = 850;
@@ -552,7 +569,7 @@ export class PvpStreakFx {
     if (players) players.setRecon(this.reconActive);
 
     const b = this.beams, r = this.rings;
-    for (const batch of [b, r, this.blastBatch, this.drones, this.sentries, this.sentryGuns, this.flyers, this.pods, this.outlines, this.heat, this.domes, this.reticles]) batch.begin();
+    for (const batch of [b, r, this.blastBatch, this.drones, this.sentries, this.sentryGuns, this.flyers, this.warthogs, this.gunships, this.pods, this.outlines, this.heat, this.domes, this.reticles]) batch.begin();
 
     this.reconPulse = Math.max(0, this.reconPulse - dt);
     let white = 0;
@@ -651,7 +668,7 @@ export class PvpStreakFx {
             _q.setFromEuler(_e.set(0, Math.atan2(-s.dir.x, -s.dir.z), 0));
             for (let i = 0; i < (hog ? 1 : 2); i++) {
               const off = (i - 0.5) * (hog ? 0 : 16);
-              this.flyers.add(x + s.dir.x * k - s.dir.z * off, y + (hog ? 38 : 60), z + s.dir.z * k + s.dir.x * off, _q, hog ? 9 : 7, 7, hog ? 9 : 7);
+              (hog ? this.warthogs : this.flyers).add(x + s.dir.x * k - s.dir.z * off, y + (hog ? 38 : 60), z + s.dir.z * k + s.dir.x * off, _q, hog ? 9 : 7, 7, hog ? 9 : 7);
             }
           }
           break;
@@ -701,11 +718,11 @@ export class PvpStreakFx {
             // The server's gunship: drawn where it is, nose along the circle it turns about the mark.
             const a = Math.atan2(s.hull.z - z, s.hull.x - x);
             _q.setFromEuler(_e.set(0, -a, 0.35, 'YXZ'));
-            this.flyers.add(s.hull.x, s.hull.y, s.hull.z, _q, 16, 12, 16);
+            this.gunships.add(s.hull.x, s.hull.y, s.hull.z, _q, 16, 12, 16);
           } else {
             const a = t * 0.16 + s.id;
             _q.setFromEuler(_e.set(0, -a, 0.35, 'YXZ'));
-            this.flyers.add(x + Math.cos(a) * 85, y + 95, z + Math.sin(a) * 85, _q, 16, 12, 16);
+            this.gunships.add(x + Math.cos(a) * 85, y + 95, z + Math.sin(a) * 85, _q, 16, 12, 16);
           }
           break;
         }
@@ -794,7 +811,7 @@ export class PvpStreakFx {
       }
     }
 
-    for (const batch of [b, r, this.blastBatch, this.drones, this.sentries, this.sentryGuns, this.flyers, this.pods, this.outlines, this.heat, this.domes, this.reticles]) batch.end();
+    for (const batch of [b, r, this.blastBatch, this.drones, this.sentries, this.sentryGuns, this.flyers, this.warthogs, this.gunships, this.pods, this.outlines, this.heat, this.domes, this.reticles]) batch.end();
   }
 
   /** What the frame costs. */

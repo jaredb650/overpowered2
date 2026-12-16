@@ -5,6 +5,7 @@
  *
  * Gun line, nose to tail, as on the real ship: 25mm Gatling, 40mm Bofors, 105mm howitzer.
  */
+import { foil, pipe, shell } from '../../vehicles/aero';
 import * as THREE from 'three';
 import type { ModelBuilder } from '../modelkit';
 import type { AirframeSpec, Point, RotorSpec } from './airframe';
@@ -29,15 +30,6 @@ const SIN_D = Math.sin(DEPRESSION);
 /** A point `d` along a barrel that leaves the side at `x`, `y`. */
 const along = (x: number, y: number, d: number): readonly [number, number] => [x + COS_D * d, y - SIN_D * d];
 
-function tube(b: ModelBuilder, frontR: number, backR: number, frontZ: number, backZ: number, frontY: number, backY: number, color: string, seg = 16): void {
-  const dz = frontZ - backZ;
-  const dy = frontY - backY;
-  b.cyl(frontR, backR, Math.hypot(dz, dy), seg, color, {
-    at: [0, (frontY + backY) / 2, (frontZ + backZ) / 2],
-    rot: [Math.PI / 2 - Math.atan2(dy, dz), 0, 0],
-  });
-}
-
 export function plate(points: readonly (readonly [number, number])[], thickness: number): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(points[0]![0], points[0]![1]);
@@ -46,19 +38,128 @@ export function plate(points: readonly (readonly [number, number])[], thickness:
   return new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
 }
 
+// Shared transport skin, with the cargo fleet's high visibility tips or the gunship's subdued paint.
+export function transportSkin(b: ModelBuilder, base: string, light: string, dark: string, tip: string): void {
+  const finish = [base, light, dark, tip] as const;
+  b.solid(
+    shell(
+      [
+        [-15, 0.2, 2.21, 1.82],
+        [-13.2, 0.62, 2.22, 0.98],
+        [-9.6, 1.36, 2.21, -0.56],
+        [-5.1, 2.07, 2.22, -1.87],
+        [-3.2, 2.2, 2.2, -2.2],
+        [6.7, 2.2, 2.2, -2.2],
+        [8.2, 2.2, 2.2, -2.2],
+        [10.5, 1.96, 1.64, -2.01],
+        [11.9, 1.59, 1.06, -1.86],
+        [13, 0.97, 0.55, -1.43],
+      ],
+      0.94,
+      32,
+    ),
+    base,
+  );
+  b.solid(
+    shell(
+      [
+        [13, 0.97, 0.55, -1.43],
+        [13.87, 0.86, 0.37, -1.29],
+        [14.45, 0.44, -0.04, -0.92],
+        [14.64, 0.09, -0.44, -0.59],
+      ],
+      1,
+    ),
+    dark,
+  );
+  b.solid(
+    shell(
+      [
+        [8.43, 1.39, 2.09, 0.42],
+        [10.3, 1.66, 2.03, 0.25],
+        [11.64, 1.33, 1.47, 0.36],
+        [12.38, 1.06, 0.93, 0.27],
+      ],
+      0.51,
+    ),
+    GLASS,
+  );
+  b.solid(
+    shell(
+      [
+        [8.15, 1.14, 2.23, 1.5],
+        [9.95, 1.47, 2.16, 1.87],
+        [10.81, 1.32, 1.91, 1.78],
+      ],
+      0.48,
+    ),
+    light,
+  );
+  for (const s of [-1, 1]) {
+    for (const x of s < 0 ? [0.94] : [0, 0.94])
+      b.solid(
+        pipe(
+          [
+            [s * x, 1.99, 10.38],
+            [s * x, 1.52, 11.61],
+            [s * x * 0.92, 0.87, 12.37],
+          ],
+          0.062,
+        ),
+        light,
+      );
+    for (const z of [-2.6, -0.3, 2.02, 4.33, 6.63, 8.87]) {
+      b.cyl(0.24, 0.24, 0.1, 16, light, { at: [s * 2.16, 0.45, z], rot: [0, 0, Math.PI / 2] });
+      b.cyl(0.17, 0.17, 0.11, 16, GLASS, { at: [s * 2.17, 0.45, z], rot: [0, 0, Math.PI / 2] });
+    }
+    foil(
+      b,
+      s,
+      [
+        [0, 3.8, -1.81, 2.41, 0.76],
+        [6.5, 3.5, -1.64, 2.44, 0.64],
+        [12.3, 3.31, -0.67, 2.45, 0.49],
+        [19.35, 2.67, 0.26, 2.51, 0.29],
+        [20.2, 2.45, 0.37, 2.54, 0.21],
+      ],
+      finish,
+    );
+    foil(
+      b,
+      s,
+      [
+        [0, -10.74, -16.08, 2.55, 0.46],
+        [7.83, -13.79, -15.96, 2.62, 0.22],
+        [8.34, -14.13, -15.8, 2.63, 0.14],
+      ],
+      finish,
+    );
+  }
+  b.solid(
+    shell([
+      [-2.66, 1.06, 2.26, 1.73],
+      [-0.49, 1.89, 2.84, 1.64],
+      [2.7, 1.76, 2.78, 1.66],
+      [4.7, 1.08, 2.21, 1.76],
+    ]),
+    base,
+  );
+  foil(
+    b,
+    1,
+    [
+      [1.81, -7.83, -14.39, 0, 0.62],
+      [4.6, -10.51, -15.07, 0, 0.43],
+      [8.73, -13.22, -15.87, 0, 0.24],
+      [9.66, -13.82, -15.98, 0, 0.18],
+    ],
+    finish,
+    Math.PI / 2,
+  );
+}
+
 function fuselage(b: ModelBuilder): void {
-  tube(b, 2.2, 2.2, 8.2, -3.2, 0, 0, GREY);
-  tube(b, 1.75, 2.2, 11.2, 8.2, -0.12, 0, GREY);
-  tube(b, 0.95, 1.75, 13, 11.2, -0.42, -0.12, GREY);
-  b.solid(new THREE.SphereGeometry(1, 12, 8), DARK, { at: [0, -0.44, 13], scale: [0.95, 0.9, 1.6] });
-  // The upswept tail, the loading ramp's underside, and what is left of the cone behind it.
-  tube(b, 2.2, 1.35, -3.2, -9.6, 0, 0.8, GREY);
-  tube(b, 1.35, 0.62, -9.6, -13.2, 0.8, 1.6, GREY);
-  tube(b, 0.62, 0.18, -13.2, -15, 1.6, 2, DARK);
-  // Flight deck: the stepped brow and the windows that give the nose its face.
-  b.box(2.9, 0.75, 2.2, LIGHT, { at: [0, 1.5, 10.2], rot: [0.18, 0, 0] });
-  b.box(2.5, 0.42, 0.1, GLASS, { at: [0, 1.46, 11.28], rot: [0.5, 0, 0] });
-  for (const s of [1, -1]) b.box(0.1, 0.4, 1.3, GLASS, { at: [s * 1.44, 1.46, 10.4] });
+  transportSkin(b,GREY,LIGHT,BELLY,DARK);
   // Satcom hump and the long equipment fairing along the spine.
   b.box(0.9, 0.4, 7, LIGHT, { at: [0, 2.32, -5.4] });
   b.solid(new THREE.SphereGeometry(0.7, 10, 6), LIGHT, { at: [0, 2.2, 7], scale: [1, 0.55, 1.5] });
@@ -72,16 +173,6 @@ function fuselage(b: ModelBuilder): void {
     b.solid(new THREE.SphereGeometry(0.78, 10, 6), BELLY, { at: [s * 2.25, -1.32, 4.1], scale: [0.72, 1, 1.3] });
     b.solid(new THREE.SphereGeometry(0.78, 10, 6), BELLY, { at: [s * 2.25, -1.32, -1.9], scale: [0.72, 1, 1.5] });
   }
-}
-
-function wings(b: ModelBuilder): void {
-  // Drawn flat in plan and laid down, so a tapered wing is one extrusion and not a stack of boxes.
-  const span = 20.2;
-  b.solid(plate([[-span, 2.5], [0, 3.8], [span, 2.5], [span, 0.3], [0, -1.8], [-span, 0.3]], 0.46), GREY, { at: [0, 2.72, 0], rot: [Math.PI / 2, 0, 0] });
-  b.box(3.4, 0.85, 6, GREY, { at: [0, 2.3, 1] });
-  // Fin and tailplane.
-  b.solid(plate([[-8.8, 1.8], [-14.2, 1.8], [-16, 9.6], [-13.8, 9.6]], 0.34), GREY, { at: [0.17, 0, 0], rot: [0, -Math.PI / 2, 0] });
-  b.solid(plate([[-8.3, -14.2], [0, -11.4], [8.3, -14.2], [8.3, -15.8], [0, -16.2], [-8.3, -15.8]], 0.2), GREY, { at: [0, 2.72, 0], rot: [Math.PI / 2, 0, 0] });
 }
 
 const ENGINES = [6.4, 12.2, -6.4, -12.2] as const;
@@ -185,7 +276,6 @@ export const AC130_AIRFRAME: AirframeSpec<Ac130Mount> = {
   scale: 1.8,
   build(b) {
     fuselage(b);
-    wings(b);
     for (const x of ENGINES) nacelle(b, x);
     gunLine(b);
     stores(b);

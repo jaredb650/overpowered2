@@ -15,6 +15,7 @@ import { plate } from '../../progression/callins/ac130Model';
 import type { AirframeSpec, RotorSpec } from '../../progression/callins/airframe';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
 import type { GunSpec } from '../../vehicles/guns';
+import { bubble, foil, pipe, shell } from '../../vehicles/aero';
 import { hull } from '../../vehicles/loft';
 import { UTILITY_AIRFRAME } from '../../vehicles/utilityModel';
 import type { VehicleKind } from '../../campaign/types';
@@ -49,8 +50,17 @@ export const PINTLE: Readonly<Record<'humvee' | 'truck' | 'tank', readonly [numb
 const WHEEL_RADIUS = { humvee: 0.52, truck: 0.62 } as const;
 
 function wheel(b: ModelBuilder, radius: number, width: number, x: number): void {
-  b.cyl(radius, radius, width, 14, TYRE, { at: [x, 0, 0], rot: ALONG_X });
+  b.cyl(radius, radius, width, 24, TYRE, { at: [x, 0, 0], rot: ALONG_X });
   b.cyl(radius * 0.56, radius * 0.56, width + 0.05, 10, IRON, { at: [x, 0, 0], rot: ALONG_X });
+  b.cyl(radius * 0.37, radius * 0.37, width + 0.064, 16, DRAB_DARK, { at: [x, 0, 0], rot: ALONG_X });
+  b.cyl(radius * 0.19, radius * 0.19, width + 0.082, 12, BOLT, { at: [x, 0, 0], rot: ALONG_X });
+  for (let i = 0; i < 18; i++) {
+    const a = (i * Math.PI) / 9;
+    b.box(width * 0.76, radius * 0.086, radius * 0.14, STEEL, {
+      at: [x + width * (i % 2 ? 0.13 : -0.13), Math.cos(a) * radius * 0.99, Math.sin(a) * radius * 0.99],
+      rot: [a, 0, 0],
+    });
+  }
   // Lugs and bolts, or a turning wheel looks like a stopped one.
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
@@ -77,7 +87,6 @@ function scoutBody(b: ModelBuilder): void {
   for (const s of [1, -1]) {
     b.box(0.07, 0.72, 0.07, IRON, { at: [s * 0.86, 1.02, 2.6] });
     b.box(0.3, 0.14, 0.05, HAZARD, { at: [s * 0.74, 0.68, 2.67] });
-    b.glow(new THREE.CircleGeometry(0.09, 8), '#ffd9a0', 2.6, { at: [s * 0.7, 1.2, 2.5] });
   }
   b.box(1.82, 0.05, 0.05, IRON, { at: [0, 1.36, 2.6] });
   // Cab: doors, a raked screen, a flat roof with the ring in it.
@@ -94,6 +103,50 @@ function scoutBody(b: ModelBuilder): void {
     { z: 0.82, w: 1.03, top: 1.92, bottom: 1.6 },
   ]), DRAB_LIGHT);
   b.box(1.82, 0.36, 0.05, GLASS, { at: [0, 1.76, 0.84], rot: [-0.28, 0, 0] });
+  b.solid(
+    pipe(
+      [
+        [-0.92, 1.52, 0.94],
+        [-0.94, 1.97, 0.8],
+        [0, 2.02, 0.77],
+        [0.94, 1.97, 0.8],
+        [0.92, 1.52, 0.94],
+      ],
+      0.044,
+    ),
+    DRAB_DARK,
+  );
+  b.box(0.048, 0.39, 0.065, IRON, { at: [0, 1.76, 0.88], rot: [-0.28, 0, 0] });
+  for (const s of [-1, 1]) {
+    b.solid(
+      pipe(
+        [
+          [s * 1.08, 0.9, 0.93],
+          [s * 1.22, 1.18, 1.16],
+          [s * 1.22, 1.22, 1.74],
+          [s * 1.14, 1.09, 2.29],
+        ],
+        0.087,
+      ),
+      DRAB_DARK,
+    );
+    b.solid(
+      pipe(
+        [
+          [s * 1.04, 0.9, -0.74],
+          [s * 1.22, 0.68, -0.56],
+          [s * 1.22, 0.68, 0.68],
+          [s * 1.04, 0.92, 0.84],
+        ],
+        0.064,
+      ),
+      IRON,
+    );
+    b.box(0.1, 0.05, 0.22, STEEL, { at: [s * 1.11, 1.47, 0.18] });
+    b.cyl(0.13, 0.13, 0.1, 18, IRON, { at: [s * 0.73, 1.19, 2.47], rot: ALONG_Z });
+    b.glow(new THREE.CircleGeometry(0.092, 16), '#ffd9a0', 2.2, { at: [s * 0.73, 1.19, 2.53] });
+    for (let i = 0; i < 5; i++) b.box(0.57, 0.047, 0.046, DRAB_DARK, { at: [s * 0.38, 1.59 - i * 0.017, 1.1 + i * 0.13], rot: [0.22, 0, 0] });
+  }
   // The open bed the gunner stands in.
   for (const s of [1, -1]) b.box(0.1, 0.52, 1.86, DRAB, { at: [s * 1.05, 1.26, -1.62] });
   b.box(2.1, 0.5, 0.1, DRAB, { at: [0, 1.26, -2.5] });
@@ -144,13 +197,51 @@ function truckBody(b: ModelBuilder): void {
     b.box(0.34, 0.08, 4.8, IRON, { at: [s * 0.95, 1.8, -1.5] });
   }
   b.box(2.5, 0.7, 0.08, DRAB, { at: [0, 1.68, 0.98] });
-  b.solid(hull([
-    { z: -3.75, w: 1.32, top: 3.24, bottom: 1.98 },
-    { z: -1.5, w: 1.34, top: 3.26, bottom: 1.98 },
-    { z: 1, w: 1.32, top: 3.24, bottom: 1.98 },
-  ]), CANVAS);
-  for (let i = 0; i < 5; i++) b.box(2.72, 0.05, 0.05, CANVAS_DARK, { at: [0, 3.27, -3.3 + i * 1.05] });
-  for (const s of [1, -1]) for (let i = 0; i < 5; i++) b.box(0.05, 1.04, 0.05, CANVAS_DARK, { at: [s * 1.36, 2.62, -3.3 + i * 1.05] });
+  // Canvas sags between hoops. Open at the rear so the bed and benches remain visible.
+  const ribs = Array.from({ length: 11 }, (_, i) => {
+    const sag = i % 2 ? 0.093 : 0;
+    return [-3.84 + i * 0.477, 1.31 - sag * 0.34, 3.28 - sag, 1.99] as const;
+  });
+  const canvas = shell(ribs, 0.45);
+  const walls = canvas.index!.array.slice(0, 10*24*6);
+  canvas.setIndex([...walls, ...walls.slice().reverse()]);
+  b.solid(canvas,CANVAS);
+  for (const [z] of ribs.filter((_, i) => i % 2 === 0)) {
+    b.solid(
+      pipe(
+        [
+          [-1.31, 2, z],
+          [-1.33, 2.71, z],
+          [-1.19, 3.14, z],
+          [-0.82, 3.27, z],
+          [0.82, 3.27, z],
+          [1.19, 3.14, z],
+          [1.33, 2.71, z],
+          [1.31, 2, z],
+        ],
+        0.039,
+        20,
+      ),
+      CANVAS_DARK,
+    );
+  }
+  for (const s of [-1, 1]) {
+    b.cyl(0.091, 0.1, 2.14, 14, IRON, { at: [s * 1.23, 2.37, 1.09] });
+    b.cyl(0.124, 0.124, 0.56, 14, STEEL, { at: [s * 1.23, 2.82, 1.09] });
+    b.solid(
+      pipe(
+        [
+          [s * 1.18, 1.66, 1.44],
+          [s * 1.42, 1.21, 1.61],
+          [s * 1.42, 1.21, 2.11],
+          [s * 1.2, 1.44, 2.34],
+        ],
+        0.058,
+      ),
+      IRON,
+    );
+    b.box(0.12, 0.058, 0.23, IRON, { at: [s * 1.26, 1.9, 1.72] });
+  }
   b.cyl(0.14, 0.14, 2.6, 8, CANVAS_DARK, { at: [0, 3.26, -3.9], rot: ALONG_X });
   // Tailgate, dropped, with a step for the man who is not young any more.
   b.box(2.42, 0.08, 0.62, DRAB, { at: [0, 1.22, -4.34], rot: [-0.24, 0, 0] });
@@ -163,7 +254,16 @@ function trackGear(b: ModelBuilder, side: number): void {
   const x = side * 1.56;
   b.box(0.66, 0.1, 7.4, TYRE, { at: [x, 1.42, 0] });
   b.box(0.66, 0.1, 7.1, TYRE, { at: [x, 0.05, 0] });
-  for (const z of [3.42, -3.42]) b.cyl(0.72, 0.72, 0.66, 14, TYRE, { at: [x, 0.73, z], rot: ALONG_X });
+  for (const end of [-1, 1]) {
+    const z = end * 3.42;
+    b.cyl(0.72, 0.72, 0.66, 22, TYRE, { at: [x, 0.73, z], rot: ALONG_X });
+    b.cyl(0.47, 0.47, 0.71, 18, DRAB_DARK, { at: [x, 0.73, z], rot: ALONG_X });
+    b.cyl(0.23, 0.23, 0.76, 14, IRON, { at: [x, 0.73, z], rot: ALONG_X });
+    for (let i = -4; i <= 4; i++) {
+      const a = i * 0.36;
+      b.box(0.72, 0.154, 0.087, IRON, { at: [x, 0.73 + 0.714 * Math.sin(a), z + end * 0.714 * Math.cos(a)], rot: [-end * a, 0, 0] });
+    }
+  }
 }
 
 function roadWheels(b: ModelBuilder, side: number): void {
@@ -200,6 +300,23 @@ function tankHull(b: ModelBuilder): void {
     for (let i = 0; i < 6; i++) {
       b.box(0.06, 0.74, 1.24, i % 2 ? DRAB : DRAB_LIGHT, { at: [s * 1.92, 1.2, -3.1 + i * 1.26], rot: [0, 0, s * 0.03] });
       b.box(0.07, 0.03, 1.24, DRAB_DARK, { at: [s * 1.93, 1.52, -3.1 + i * 1.26] });
+    }
+    b.solid(
+      pipe(
+        [
+          [s * 1.27, 1.69, -2.34],
+          [s * 1.72, 1.68, -1.18],
+          [s * 1.7, 1.67, 1.7],
+          [s * 1.32, 1.63, 3.43],
+        ],
+        0.045,
+      ),
+      IRON,
+    );
+    for (let i = 0; i < 6; i++) {
+      const z = -3.1 + i * 1.26;
+      b.box(0.09, 0.11, 0.86, IRON, { at: [s * 1.96, 1.43, z] });
+      for (const offset of [-0.38, 0.38]) b.cyl(0.04, 0.04, 0.12, 8, BOLT, { at: [s * 1.96, 1.43, z + offset], rot: ALONG_X });
     }
     b.box(0.08, 0.1, 0.5, HAZARD, { at: [s * 1.94, 1.24, 3.2] });
     b.box(0.14, 0.2, 0.05, '#ffd9a0', { at: [s * 0.98, 1.3, 3.54] });
@@ -261,6 +378,49 @@ function tankBarrel(b: ModelBuilder): void {
   for (const s of [1, -1]) b.box(0.1, 0.16, 0.3, STEEL, { at: [s * 0.2, 0, 5.4] });
 }
 
+export function parkedArmor(tank: boolean, turret: boolean): THREE.BufferGeometry {
+  const b = new ModelBuilder();
+  if (turret) {
+    tankTurret(b);
+    b.cyl(0.116, 0.16, 3.18, 14, IRON, { at: [0, 0.52, 3.12], rot: ALONG_Z });
+    const scale = tank ? 0.94 : 0.59;
+    return b.solidGeometry()!.scale(scale,.9,scale).translate(0,-.43,0);
+  }
+  if (tank) {
+    tankHull(b);
+    for (const s of [-1,1]) {
+      trackGear(b,s);
+      roadWheels(b,s);
+      treads(b,s,0);
+    }
+    return b.solidGeometry()!.scale(.95,.95,.85).translate(0,-.95,0);
+  }
+  b.solid(
+    shell(
+      [
+        [-3.2, 1.28, 1.89, 0.66],
+        [-2.65, 1.46, 1.98, 0.42],
+        [1.71, 1.45, 1.97, 0.42],
+        [2.85, 1.38, 1.43, 0.61],
+        [3.2, 1.24, 1.19, 0.92],
+      ],
+      0.46,
+    ),
+    DRAB,
+  );
+  b.box(2.12, 0.31, 0.11, GLASS, { at: [0, 1.75, 2.24], rot: [-1.11, 0, 0] });
+  for (const s of [-1, 1]) {
+    for (const z of [-2.28, -0.77, 0.77, 2.28]) {
+      const w = new ModelBuilder();
+      wheel(w, 0.61, 0.44, s * 1.46);
+      b.solid(w.solidGeometry()!, TYRE, { at: [0, 0.61, z] });
+      b.cyl(0.29, 0.29, 0.09, 12, IRON, { at: [s * 1.71, 0.61, z], rot: ALONG_X });
+      b.box(0.13, 0.38, 1.4, DRAB_LIGHT, { at: [s * 1.44, 1.37, z] });
+    }
+  }
+  return b.solidGeometry()!.translate(0,-.95,0);
+}
+
 export const PINTLE_GUN: GunSpec = {
   name: 'pintle',
   build: b => {
@@ -313,14 +473,31 @@ function gunshipHull(b: ModelBuilder): void {
     { z: 5.7, w: 0.3, top: -0.32, bottom: -0.74 },
   ]), DRAB);
   // Two men side by side behind a single wraparound of glass: heavier and blunter than the player's Harrow, on purpose.
-  b.solid(hull([
-    { z: 1.8, w: 0.86, top: 1.3, bottom: 0.2 },
-    { z: 3.1, w: 0.88, top: 1.02, bottom: -0.06 },
-    { z: 4.2, w: 0.68, top: 0.56, bottom: -0.3 },
-    { z: 5.12, w: 0.28, top: 0, bottom: -0.54 },
-  ]), GLASS);
-  b.box(0.05, 0.05, 2.6, DRAB_DARK, { at: [0, 1.0, 3.3], rot: [0.42, 0, 0] });
-  for (const s of [1, -1]) b.box(0.05, 0.66, 0.05, DRAB_DARK, { at: [s * 0.74, 0.5, 3.0], rot: [0.5, 0, s * 0.2] });
+  bubble(
+    b,
+    [
+      [1.57, 0.7, 1.24, 0.24],
+      [2.12, 0.92, 1.45, 0.07],
+      [3.1, 0.9, 1.12, -0.17],
+      [4.2, 0.68, 0.56, -0.32],
+      [5.12, 0.28, 0, -0.54],
+    ],
+    '#182c37',
+    [1, 2],
+    0.046,
+  );
+  b.solid(
+    pipe(
+      [
+        [0, 1.43, 2.12],
+        [0, 1.13, 3.1],
+        [0, 0.57, 4.2],
+        [0, 0, 5.12],
+      ],
+      0.038,
+    ),
+    DRAB_DARK,
+  );
   b.solid(new THREE.SphereGeometry(0.26, 10, 8), STEEL, { at: [0, -0.72, 5.36] });
   b.glow(new THREE.CircleGeometry(0.1, 8), '#ff4030', 2.6, { at: [0, -0.72, 5.63] });
   // Plated flanks with a side door nobody will ever use.
@@ -349,7 +526,16 @@ function gunshipEngines(b: ModelBuilder): void {
 function gunshipWings(b: ModelBuilder): void {
   for (const s of [1, -1]) {
     // Stub wings drooping to a pair of pods each: the shape that says this thing came to shoot.
-    b.box(2.5, 0.14, 1.3, DRAB_DARK, { at: [s * 2.12, -0.24, 0.76], rot: [0, 0, s * 0.14] });
+    foil(
+      b,
+      s,
+      [
+        [0.84, 1.72, -0.17, -0.1, 0.24],
+        [3.16, 1.22, 0.14, -0.37, 0.14],
+        [3.39, 1.13, 0.19, -0.4, 0.09],
+      ],
+      [DRAB_DARK, DRAB_LIGHT, DRAB, HAZARD],
+    );
     b.box(0.09, 0.5, 1, DRAB, { at: [s * 3.34, -0.5, 0.76] });
     for (const x of [1.76, 2.92]) {
       b.box(0.1, 0.36, 0.56, IRON, { at: [s * x, -0.42 - (x - 1.76) * 0.14, 0.84] });
@@ -367,7 +553,7 @@ function gunshipWings(b: ModelBuilder): void {
 }
 
 /** Boom, fin and tailplane, apart from the body so a shot tail can come off. */
-function gunshipTail(b: ModelBuilder): void {
+export function gunshipTail(b: ModelBuilder): void {
   b.solid(hull([
     { z: -6.9, w: 0.14, top: 1.42, bottom: 1.1 },
     { z: -3.2, w: 0.3, top: 1.46, bottom: 0.76 },
@@ -375,6 +561,7 @@ function gunshipTail(b: ModelBuilder): void {
   ]), DRAB);
   b.solid(plate([[-5.7, 1.3], [-7.1, 1.3], [-7.8, 3.2], [-6.9, 3.2]], 0.14), DRAB_LIGHT, { at: [0.07, 0, 0], rot: [0, -Math.PI / 2, 0] });
   b.box(2.8, 0.08, 0.7, DRAB_DARK, { at: [0, 1.26, -5.6] });
+  b.cyl(0.11, 0.13, 0.42, 12, IRON, { at: [0.08, 2.5, -7.4], rot: ALONG_X });
   b.box(0.2, 0.3, 0.05, HAZARD, { at: [0.15, 2.5, -7.1] });
   b.box(0.06, 0.5, 0.1, IRON, { at: [0, 0.86, -6.4] });
 }
@@ -558,6 +745,56 @@ export class Fleet {
   readonly burnt: THREE.MeshStandardMaterial;
   private readonly gunshipBody: THREE.Group;
   private readonly gunshipTail: THREE.Group;
+  private fragments?: THREE.BufferGeometry[];
+  private utilityRotor?: THREE.BufferGeometry;
+
+  /** Replace the absent main rotor, torn tail, belly gear and cowling with loose parts.
+   * The fleet owns these meshes just like its other shared wreck templates. */
+  airborneFragments(kind: 'gunship' | 'utility' = 'gunship'): THREE.Mesh[] {
+    if (!this.fragments) {
+      const hub = new ModelBuilder(), tail = new ModelBuilder(), wheelSet = new ModelBuilder();
+      const cowl = new ModelBuilder(), blade = new ModelBuilder();
+      hub.cyl(0.34, 0.41, 0.32, 16, IRON).cyl(0.14, 0.19, 0.84, 12, STEEL);
+      for (let i = 0; i < 5; i++) {
+        const a = i * Math.PI * 0.4;
+        hub.cyl(0.083, 0.11, 0.58, 8, BOLT, { at: [0.49 * Math.sin(a), 0, 0.49 * Math.cos(a)], rot: [Math.PI / 2, a, 0] });
+      }
+      gunshipTail(tail);
+      for (const a of [0.36, 1.93]) tail.box(0.054, 1.91, 0.17, STEEL, { at: [0.22, 2.5, -7.4], rot: [a, 0, 0] });
+      wheel(wheelSet, 0.33, 0.21, 0);
+      wheelSet.cyl(0.06, 0.08, 0.85, 10, IRON, { at: [0.13, 0.34, -0.15], rot: [-0.42, 0, 0] });
+      cowl.solid(
+        shell([
+          [-1, 0.19, 0.23, -0.21],
+          [-0.7, 0.38, 0.38, -0.3],
+          [0.58, 0.45, 0.41, -0.36],
+          [0.82, 0.35, 0.35, -0.32],
+        ]),
+        DRAB_LIGHT,
+      );
+      cowl.cyl(0.28, 0.28, 0.09, 18, STEEL, { at: [0, 0, 0.84], rot: ALONG_Z });
+      cowl.solid(new THREE.TorusGeometry(0.28, 0.04, 6, 18), IRON, { at: [0, 0, 0.89] });
+      foil(
+        blade,
+        1,
+        [
+          [0, 0.19, -0.24, 0, 0.11],
+          [2.45, 0.16, -0.25, 0.04, 0.078],
+          [2.79, 0.06, -0.29, 0.11, 0.05],
+        ],
+        [IRON, BOLT, STEEL, HAZARD],
+      );
+      this.fragments = [hub,tail,wheelSet,cowl,blade].map(b => b.solidGeometry()!.center());
+    }
+    // The Packmule wreck keeps its boom. Only the tail rotor comes off.
+    if (kind === 'utility' && !this.utilityRotor) {
+      const rotor = new ModelBuilder();
+      UTILITY_AIRFRAME.rotors[1].build(rotor);
+      this.utilityRotor = rotor.solidGeometry()!.center();
+    }
+    return this.fragments.map((g, i) => new THREE.Mesh(i === 1 && kind === 'utility' ? this.utilityRotor! : g, this.burnt));
+  }
+
   private utilityBody: THREE.Group | null = null;
 
   constructor(private readonly materials: ModelMaterials, private readonly scene: THREE.Scene) {

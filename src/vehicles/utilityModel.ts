@@ -5,6 +5,7 @@
  * The cabin is built from real boxes and not a lofted shell, because the player sits inside it: outward faces are all a
  * loft has, and from inside those are culled, so the walls would vanish and leave the gun floating in the sky.
  */
+import { bubble, pipe } from './aero';
 import * as THREE from 'three';
 import { plate } from '../progression/callins/ac130Model';
 import type { AirframeSpec, RotorSpec } from '../progression/callins/airframe';
@@ -19,7 +20,6 @@ const DARK = '#2a3034';
 const INSIDE = '#23292e';
 const FLOOR = '#30373c';
 const STEEL = '#1e2328';
-const GLASS = '#0c1317';
 
 const ALONG_Z: readonly [number, number, number] = [Math.PI / 2, 0, 0];
 const BLADE_RADIUS = 8.2;
@@ -63,12 +63,47 @@ function nose(b: ModelBuilder): void {
     { z: 4.7, w: 0.88, top: 0.2, bottom: -0.92 },
     { z: 5.5, w: 0.42, top: -0.28, bottom: -0.72 },
   ]), SKIN);
-  b.solid(hull([
-    { z: 2.6, w: 1.14, top: 1.08, bottom: 0.08 },
-    { z: 3.7, w: 1.04, top: 0.92, bottom: -0.02 },
-    { z: 4.45, w: 0.8, top: 0.3, bottom: -0.3 },
-  ]), GLASS);
-  b.box(0.05, 1.1, 0.05, PANEL, { at: [0, 0.42, 4.05], rot: [0.75, 0, 0] });
+  bubble(
+    b,
+    [
+      [2.53, 1.22, 1.08, -0.4],
+      [3.15, 1.21, 1.09, -0.38],
+      [3.77, 1.12, 0.9, -0.4],
+      [4.28, 0.94, 0.53, -0.42],
+      [4.89, 0.61, 0.08, -0.48],
+    ],
+    '#193342',
+    [0, 2],
+    0.05,
+  );
+  b.solid(
+    pipe(
+      [
+        [0, 1.07, 2.55],
+        [0, 1.1, 3.15],
+        [0, 0.92, 3.77],
+        [0, 0.54, 4.28],
+        [0, 0.08, 4.89],
+      ],
+      0.046,
+    ),
+    PANEL,
+  );
+  for (const s of [-1, 1]) {
+    b.solid(
+      pipe(
+        [
+          [s * 1.29, -0.75, -2],
+          [s * 1.48, -0.78, -1.82],
+          [s * 1.48, -0.78, 1.76],
+          [s * 1.29, -0.74, 1.98],
+        ],
+        0.046,
+      ),
+      STEEL,
+    );
+    b.cyl(0.25, 0.25, 0.21, 16, DARK, { at: [s * 0.86, 1.37, 1.48], rot: ALONG_Z });
+  }
 }
 
 function back(b: ModelBuilder): void {

@@ -23,6 +23,7 @@ import type { ExplosionSpec, MissileTarget } from '../../core/gameplay';
 import { clamp, dampAngle, rand, TAU, wrapAngle } from '../../core/math';
 import { groups } from '../../physics/Physics';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
+import { shell } from '../../vehicles/aero';
 import { EXPLOSIONS } from '../../weapons/data';
 import { PANS } from '../../world/map/holdfast/plan';
 import type { ExtraTarget, VehicleSystem } from './index';
@@ -1470,27 +1471,68 @@ export class OldMother implements ExtraTarget {
     const b = new ModelBuilder();
     switch (spec.kind) {
       case 'paintedHull':
-        b.solid(chamferBox(hx * 2, hy * 2, hz * 2, 0.08), '#353a3f')
-          .box(hx * 2 + 0.06, hy * 0.65, hz * 1.85, '#e09a26', { at: [0, hy * 0.22, 0] })
-          .box(hx * 2 + 0.08, hy * 0.45, hz * 1.55, index % 2 === 0 ? '#23879c' : '#b83c6a', { at: [0, -hy * 0.35, 0] });
+        b.solid(
+          shell(
+            [
+              [-hz, hx * 0.48, hy * 0.58, -hy * 0.51],
+              [-hz * 0.72, hx, hy, -hy],
+              [hz * 0.55, hx, hy * 0.95, -hy],
+              [hz, hx * 0.4, hy * 0.27, -hy * 0.65],
+            ],
+            0.42,
+            12,
+          ),
+          '#353a3f',
+        );
+        for (const s of [-1, 1]) {
+          b.box(0.09, hy * 0.46, hz * 1.44, '#e09a26', { at: [s * hx, hy * 0.22, 0] });
+          b.box(0.1, hy * 0.3, hz * 1.31, index % 2 === 0 ? '#23879c' : '#b83c6a', { at: [s * hx, -hy * 0.27, 0] });
+          for (const z of [-0.61, 0.32, 0.6]) b.cyl(0.055, 0.055, hy * 1.67, 8, '#25292f', { at: [s * hx, 0, z * hz] });
+        }
         break;
       case 'deckSlab':
-        b.solid(chamferBox(hx * 2, hy * 2, hz * 2, 0.06), '#464b50')
-          .box(hx * 1.6, hy * 2 + 0.06, hz * 0.25, '#2b2e33', { at: [0, 0, -hz * 0.45] })
-          .box(hx * 1.6, hy * 2 + 0.06, hz * 0.25, '#2b2e33', { at: [0, 0, hz * 0.45] });
+        for (const s of [-1, 1]) b.box(0.24, hy * 1.65, hz * 1.84, '#343b40', { at: [s * hx * 0.59, 0, 0] });
+        for (let j = -5; j <= 5; j++) {
+          const offset = Math.sin(index + j) * 0.13;
+          b.box(hx * (1.65 + offset), 0.16, 0.27, '#5c6266', {
+            at: [offset * hx, hy * 0.72, j * hz * 0.17],
+            rot: [0, offset * 0.24, j === 5 ? 0.18 : 0],
+          });
+        }
         break;
       case 'bridge':
-        b.solid(chamferBox(hx * 2, hy * 2, hz * 2, 0.1), '#3b4146')
-          .glow(new THREE.BoxGeometry(hx * 1.4, 0.24, 0.14), '#ff8c2c', 2.4, { at: [0, hy * 0.25, hz + 0.02] });
+        b.solid(
+          shell(
+            [
+              [-hz, 0.73 * hx, 0.65 * hy, -hy],
+              [-0.57 * hz, hx, hy, -hy],
+              [0.64 * hz, hx, hy, -0.81 * hy],
+              [hz, 0.68 * hx, 0.33 * hy, -0.45 * hy],
+            ],
+            0.54,
+            12,
+          ),
+          '#3b4146',
+        );
+        for (const s of [-1, 0, 1])
+          b.box(hx * 0.48, hy * 0.44, 0.19, '#131c20', { at: [s * hx * 0.51, hy * 0.54, 0.88 * hz], rot: [-0.48, 0, 0] });
         break;
       case 'tread':
-        b.solid(chamferBox(hx * 1.8, hy * 1.5, hz * 2, 0.08), '#23262a')
-          .cyl(hy * 0.85, hy * 0.85, hx * 2.1, 8, '#3a342e', { at: [0, -hy * 0.1, -hz * 0.52], rot: [0, 0, Math.PI / 2] })
-          .cyl(hy * 0.85, hy * 0.85, hx * 2.1, 8, '#3a342e', { at: [0, -hy * 0.1, hz * 0.52], rot: [0, 0, Math.PI / 2] })
-          .box(hx * 1.9, 0.28, hz * 1.7, '#b57b22', { at: [0, hy * 0.65, 0] });
+        for (const end of [-1, 1]) {
+          b.cyl(hy * 0.88, hy * 0.88, hx * 1.74, 18, '#23262a', { at: [0, 0, end * hz * 0.6], rot: [0, 0, Math.PI / 2] });
+          b.cyl(hy * 0.59, hy * 0.59, hx * 1.86, 14, '#544b3e', { at: [0, 0, end * hz * 0.6], rot: [0, 0, Math.PI / 2] });
+          for (let i = -3; i <= 3; i++) {
+            const a = i * 0.44;
+            b.box(hx * 1.84, 0.22, 0.14, '#393d41', {
+              at: [0, hy * 0.91 * Math.sin(a), end * (hz * 0.6 + hy * 0.91 * Math.cos(a))],
+              rot: [-end * a, 0, 0],
+            });
+          }
+          for (let i = -4; i <= 4; i++) b.box(hx * 1.84, 0.17, 0.27, '#393d41', { at: [0, end * 0.92 * hy, i * hz * 0.14] });
+        }
         break;
       case 'turret':
-        b.solid(chamferBox(hx * 2, hy * 1.8, hz * 1.8, 0.1), '#495344')
+        b.cyl(hx * 0.72, hx, hy * 1.75, 12, '#495344')
           .cyl(0.14, 0.17, hz * 1.9, 8, '#1e2125', { at: [-0.36, 0.12, hz * 0.85], rot: [Math.PI / 2, 0, 0] })
           .cyl(0.14, 0.17, hz * 1.6, 8, '#1e2125', { at: [0.36, 0.12, hz * 0.72], rot: [Math.PI / 2, 0, 0.18] });
         break;
@@ -1499,17 +1541,38 @@ export class OldMother implements ExtraTarget {
           .cyl(hx * 1.25, hx * 1.25, 0.35, 10, '#443a32', { at: [0, -hy * 0.55, 0] });
         break;
       case 'shroud':
-        b.solid(chamferBox(hx * 2, hy * 2, hz * 2, 0.1), '#3b4046')
+        b.solid(
+          shell(
+            [
+              [-hz, hx * 0.61, hy * 0.63, -hy],
+              [-hz * 0.44, hx, hy, -hy],
+              [hz, hx * 0.86, hy * 0.77, -hy * 0.66],
+            ],
+            0.58,
+            14,
+          ),
+          '#3b4046',
+        )
           .box(hx * 1.6, 0.38, 0.16, '#d98f22', { at: [0, 0.25, -hz - 0.02] })
           .glow(new THREE.BoxGeometry(hx * 1.4, hy * 1.2, 0.14), '#ff6a18', 2.8, { at: [0, -0.1, hz + 0.02] });
         break;
       case 'cutterJaw':
-        b.cyl(hy * 0.95, hy * 0.95, hx * 2, 10, '#383c41', { rot: [0, 0, Math.PI / 2] })
-          .solid(chamferBox(hx * 0.7, 0.65, 0.34, 0.05), '#a85a24', { at: [-hx * 0.45, hy * 0.9, 0.2] })
-          .solid(chamferBox(hx * 0.7, 0.65, 0.34, 0.05), '#787e85', { at: [hx * 0.45, -hy * 0.85, -0.2] });
+        b.cyl(hy * 0.76, hy * 0.76, hx * 1.95, 20, '#383c41', { rot: [0, 0, Math.PI / 2] });
+        for (let row = 0; row < 6; row++) {
+          const x = hx * (row - 2.5) * 0.33;
+          b.cyl(hy * 0.81, hy * 0.81, 0.14, 16, '#20252b', { at: [x, 0, 0], rot: [0, 0, Math.PI / 2] });
+          for (let tooth = 0; tooth < 6; tooth++) {
+            const a = (tooth * Math.PI) / 3 + row * 0.38;
+            b.solid(chamferBox(hx * 0.18, hy * 0.39, 0.26, 0.035), row % 2 ? '#a85a24' : '#787e85', {
+              at: [x, hy * 0.87 * Math.cos(a), hy * 0.87 * Math.sin(a)],
+              rot: [a + 0.3, 0, 0],
+            });
+          }
+        }
         break;
       case 'beam':
-        b.solid(chamferBox(hx * 1.6, hy * 1.6, hz * 2, 0.06), '#3a3e43')
+        b.box(0.16, hy * 1.6, hz * 2, '#3a3e43')
+          .box(hx * 1.9, 0.16, hz * 2, '#574636', { at: [0, -hy * 0.75, 0] })
           .box(hx * 1.9, 0.16, hz * 1.9, '#574636', { at: [0, hy * 0.75, 0] });
         break;
     }

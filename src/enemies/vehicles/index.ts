@@ -1326,23 +1326,13 @@ export class VehicleSystem implements VehicleTargets {
   }
 
   /** Shatters an overkilled airborne helicopter into flaming tumbling hull chunks that rain onto the desert floor. */
-  shatterAirborne(wreck: Wreck, at: THREE.Vector3, baseVel: THREE.Vector3): void {
+  shatterAirborne(wreck: Wreck, at: THREE.Vector3, baseVel: THREE.Vector3, kind: 'utility' | 'gunship' = 'gunship'): void {
     const { fx, render } = this.ctx;
     const groundY = this.groundUnder(at);
     // Drop main scorched fuselage onto the desert floor from altitude with tumbling momentum.
     wreck.toss(_a.set(baseVel.x * 0.45 + rand(-6, 6), rand(2, 6), baseVel.z * 0.45 + rand(-6, 6)));
-    // Spawn 5 fiery spinning debris chunks (rotor hub, tail boom, wing stub, engine cowling, armored panel).
-    const chunkMat = new THREE.MeshStandardMaterial({ color: 0x25282c, roughness: 0.9, metalness: 0.35 });
-    const sizes: readonly [number, number, number][] = [
-      [1.8, 0.35, 0.7],
-      [0.6, 0.55, 2.4],
-      [1.2, 0.22, 1.1],
-      [0.85, 0.85, 1.3],
-      [2.6, 0.12, 0.35],
-    ];
-    for (let i = 0; i < sizes.length; i++) {
-      const [sx, sy, sz] = sizes[i]!;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), chunkMat);
+    for (const mesh of this.fleet.airborneFragments(kind)) {
+      const sy = mesh.geometry.boundingBox!.max.y * 2;
       mesh.position.copy(at);
       render.scene.add(mesh);
       fx.attachEmitter(mesh, 'fireTrail', new THREE.Vector3(0, 0, 0), 5.5);
