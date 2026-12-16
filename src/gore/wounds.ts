@@ -189,12 +189,17 @@ export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 
 }
 
 /** What can take a wound: a body, or a limb that has left one. */
-interface Flesh {
+export interface Flesh {
   wound(hit: WoundHit): void;
   cavitate?: CharacterInstance['cavitate'];
   readonly faceFit?: CharacterInstance['faceFit'];
   readonly bones: readonly THREE.Object3D[];
   readonly mesh?: THREE.SkinnedMesh;
+  readonly skinMaterial?: THREE.Material;
+  readonly woundCells?: CharacterInstance['woundCells'];
+  readonly epoch?: number;
+  readonly burn?: number;
+  readonly dryAt?: (surface: SurfaceImpact) => number;
   readonly lastWoundPromoted?: boolean;
 }
 
@@ -233,8 +238,10 @@ export class WoundPlanner {
   private family: DamageFamily = Family.none;
   private readonly travel = new THREE.Vector3();
   private cast = false;
+  private scripted = false;
 
   private beginContact(d: DamageInfo, machine: boolean): void {
+    this.scripted = d.source?.startsWith('execute_') === true;
     this.family = Gore4.identity && WoundTuning.level > 0 && !machine && d.amount > 0
       && !d.stab && !d.sliceOpts && !d.headBurst && !d.deathSeize && (!d.surface || d.surface.part === -1)
       ? damageFamily(d) : Family.none;
@@ -268,6 +275,7 @@ export class WoundPlanner {
     private readonly isMachine: (char: CharacterInstance) => boolean,
     /** Told about each joint that goes, so a ragdoll already running can open it. */
     private readonly onBreak: (char: CharacterInstance, bone: number) => void,
+    private readonly onLoss?: (who: Flesh, hit: WoundHit) => void,
   ) {}
 
   private cut(
@@ -303,6 +311,7 @@ export class WoundPlanner {
     // their own surface treatments but don't multiply the particle burst.
     if (this.family && !this.cast) {
       this.cast = true;
+      if (!this.scripted) this.onLoss?.(on, _hit);
       this.ctx.fx?.castFlecks?.(_hit);
     }
     _hit.family = undefined;

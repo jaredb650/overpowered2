@@ -1,0 +1,319 @@
+import { Matrix4, Vector3 as V } from 'three';
+import { WoundKind } from '../characters/anatomy/wounds';
+import { CG, type CharacterInstance, type Ctx, type RadialBand, type RayHit, type SeveredLimb, type WoundHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
+import { Family } from './damageFamily';
+import { PeelMesh } from './peelMesh';
+import { PeelMotion, type ContactPlane } from './peelMotion';
+import { extractSurface, type SurfaceFrame } from './peelSurface';
+import { wetFields } from './wetBindings';
+import type { Support } from './wetContact';
+import type { Flesh } from './wounds';
+
+interface Source {
+  who: Flesh;
+  key?: object;
+  dry: number;
+  epoch: number;
+  frame: SurfaceFrame;
+  force: number;
+  bias: number;
+}
+interface Patch extends Source {
+  support: [Receiver, Receiver];
+  planes: [ContactPlane | undefined, ContactPlane | undefined];
+  motion: PeelMotion;
+  surface: PeelMesh;
+  ink: number;
+}
+interface Receiver {
+  printed?: boolean;
+  wave?: number;
+  local: V;
+  localNormal: V;
+  plane: ContactPlane;
+  carrier: Support | null;
+  supported: boolean;
+  sleep: number;
+}
+
+function receiver(): Receiver {
+  return { plane: { point: new V(), normal: new V(), velocity: new V() }, local: new V(), localNormal: new V(),
+    carrier: null, supported: false, sleep: 0 };
+}
+
+const current = new Matrix4(), inverse = new Matrix4(), n = new V(), point = new V(), dir = new V();
+const down = new V(0, -1, 0), probe: RayHit = { point: new V(), normal: new V(), distance: 0, collider: null, surface: 'concrete' };
+const lateral = new V(), travel = new V();
+const unit = (v: number) => Math.max(0, Math.min(1, v));
+function pose(who: Flesh, bone: number): boolean {
+  const joint = who.bones?.[bone], m = who.mesh?.skeleton?.boneInverses?.[bone];
+  if (!joint || !joint.visible || !m || !who.mesh?.visible || !who.mesh.parent?.visible) return false;
+  current.multiplyMatrices(joint.matrixWorld, m);
+  return current.determinant() > 0.002;
+}
+
+/** Chips of the real outfit and their wet backing, independent of hit
+ * testing. A pending fit always yields to a new nearby contact. */
+export class PeelField {
+  private readonly pieces: Patch[] = [];
+  private pending: Source | undefined;
+  private queuedAt = -1;
+  private spent = new WeakSet<object>();
+  private cursor = 0;
+  private probes = 0;
+  constructor(private readonly ctx: Ctx) {}
+
+  get count(): number { return this.pieces.length; }
+
+  private detail(): number {
+    if (!Gore6.fabric || !Gore6.tissue || !DevFlags.tornSurfaces || !DevFlags.underSkin ||
+        !DevFlags.layeredWounds || DevFlags.insideCap < 1) return 0;
+    const render = this.ctx.render;
+    return render?.dynamicResolution?.starved ? 0 : render?.qualityLevel ?? 0;
+  }
+
+  hit(who: Flesh, hit: WoundHit): void {
+    const quality = this.detail();
+    if (!quality || !hit.family || !who.mesh || !hit.point || !(hit.radius > 0 && hit.depth > 0) || hit.bone < 0 || hit.bone > 16 ||
+        hit.bone === 3 || hit.bone === 4 || !this.ctx.render.camera) return;
+    const eye = this.ctx.render.camera.position;
+    const distance = eye.distanceToSquared(hit.point);
+    if (distance > (quality < 2 ? 3.4 : 6.8) ** 2) return;
+    const heavy = hit.family === Family.heavy || hit.family === Family.blast;
+    const edge = hit.kind === WoundKind.gash && hit.family === Family.edge && hit.along && (hit.length ?? 0) > 0.047;
+    const load = Math.min(1.72, hit.radius * 15 + hit.depth * 3.6 + (heavy || edge ? 0.41 : 0.12));
+    const epoch = who.epoch ?? 0;
+    let repeat = false;
+    for (const piece of this.pieces) {
+      const m = piece.motion;
+      if (piece.who !== who || piece.epoch !== epoch || m.age < 0.030) continue;
+      const reach = (piece.frame.width + hit.radius + 0.038) ** 2;
+      let bands = 0;
+      for (let b = 0; b < 2; b++) {
+        const centre = m.leaves[b]!.centre;
+        if (centre.distanceToSquared(hit.point) <= reach) bands |= 1 << b;
+      }
+      if (!bands) continue;
+      repeat = true;
+      dir.copy(hit.travel ?? hit.dir).normalize();
+      m.strike(hit.point, dir, load, false, bands);
+    }
+    if (repeat || !who.skinMaterial || hit.kind > WoundKind.gash || !pose(who, hit.bone)) return;
+    const surface = hit.surface?.part === -1 ? hit.surface : undefined;
+    inverse.copy(current).invert();
+    if (surface) {
+      point.copy(surface.point);
+      n.copy(surface.normal).normalize();
+    } else {
+      point.copy(hit.point).applyMatrix4(inverse);
+      n.copy(hit.dir).negate().transformDirection(inverse);
+    }
+    let radius = hit.radius, key: object | undefined;
+    // A tight cluster spends the material only once. A recycled record
+    // gets a distinct identity even when the character object is pooled.
+    const cells = who.woundCells;
+    if (cells?.length) {
+      let best = Math.max(radius * 1.5, 0.04) ** 2;
+      for (const c of cells) {
+        if (c.bone !== hit.bone || !c.visible || c.surface !== !!surface ||
+            n.x * c.nx + n.y * c.ny + n.z * c.nz > -0.35) continue;
+        const d = (c.cx - point.x) ** 2 + (c.cy - point.y) ** 2 + (c.cz - point.z) ** 2;
+        if (d < best) {
+          best = d;
+          key = c;
+          radius = Math.max(hit.radius, c.radius + c.tear * 0.002);
+        }
+      }
+    }
+    if (key && this.spent.has(key)) return;
+    if (!edge && (radius < (heavy ? 0.021 : 0.024) || !surface && radius < 0.031)) return;
+    if (!(n.lengthSq() > 0.9)) return;
+    if (this.pending && this.pending.force >= load) return;
+    if (edge) dir.copy(hit.along!).transformDirection(inverse).projectOnPlane(n);
+    else dir.set(1, 0.18 * Math.sin(point.x * 83 + point.y * 93), 0).projectOnPlane(n);
+    if (dir.lengthSq() < 0.05) dir.set(0, 0, 1).projectOnPlane(n);
+    if (dir.lengthSq() < 0.05) return;
+    dir.normalize();
+    lateral.crossVectors(dir, n).normalize();
+    if (lateral.y > 0) { dir.negate(); lateral.negate(); }
+    const side = Math.sin(105 * point.x + 83 * point.y - 59 * point.z);
+    const width = edge ? Math.min(0.046, hit.length! * (0.18 + 0.06 * Math.abs(side))) : Math.min(0.037, radius * 0.61);
+    const length = Math.min(0.053, radius * (edge ? 1.42 : 1.13));
+    const hinge = point.clone().addScaledVector(lateral, -radius * 1.03)
+      .addScaledVector(dir, edge ? width * 0.55 * side : width * 0.12 * side);
+    const dry = surface && Gore6.aging && DevFlags.dryFlesh ? unit(who.dryAt?.(surface) ?? 0) : 0;
+    this.pending = { who, epoch, key, dry, force: load, bias: side, frame: {
+      side: dir.clone(), down: lateral.clone(), normal: n.clone(), hinge, width, length, bone: hit.bone, precise: !!surface,
+    } };
+    this.queuedAt = this.ctx.time.frame;
+  }
+
+  /** Move ownership of live roots before the parent hides the branch. */
+  follow(who: CharacterInstance, piece: SeveredLimb, bone: number): void {
+    if (!this.pending && !this.pieces.length) return;
+    const move = (s: Source) => {
+      if (s.who !== who || (who.epoch ?? 0) !== s.epoch) return;
+      for (let joint = who.bones[s.frame.bone]; joint; joint = joint.parent as typeof joint) {
+        if (joint !== who.bones[bone]) continue;
+        s.who = piece;
+        s.epoch = s.who.epoch ?? 0;
+        return;
+      }
+    };
+    if (this.pending) move(this.pending);
+    for (const p of this.pieces) if (p.motion.held) move(p);
+  }
+
+  blast(center: V, radius: number, strength: number, band?: RadialBand): void {
+    if (!this.pieces.length || !(radius > 0 && strength > 0)) return;
+    for (const p of this.pieces) {
+      let d = radius, bands = 0;
+      for (let b = 0; b < 2; b++) {
+        if (band && p.support[b]!.wave === band.id) continue;
+        const leaf = p.motion.leaves[b]!;
+        const dist = leaf.centre.distanceTo(center);
+        if (dist >= radius || (band && (dist < band.inner || dist > band.outer))) continue;
+        bands |= 1 << b;
+        p.support[b]!.wave = band?.id;
+        if (dist < d) { d = dist; dir.subVectors(leaf.centre, center); }
+      }
+      if (!bands) continue;
+      const kick = Math.min(2.8, Math.sqrt(strength) * 0.31) * Math.sqrt(1 - d / radius);
+      if (kick > 0.12) p.motion.strike(center, dir.normalize(), kick, true, bands);
+    }
+  }
+
+  private release(src: Source, max: number): void {
+    const { who, frame, force, bias } = src;
+    if ((who.epoch ?? 0) !== src.epoch || !who.mesh || !who.skinMaterial || !pose(who, frame.bone)) return;
+    if (point.copy(frame.hinge).applyMatrix4(current).distanceToSquared(this.ctx.render.camera.position) > 7.2 ** 2) return;
+    const cut = extractSurface(who.mesh.geometry, frame);
+    if (!cut) return;
+    if (src.key) this.spent.add(src.key);
+    const motion = new PeelMotion(frame, current, cut.offset, cut.rigid, force, bias);
+    const surface = new PeelMesh(cut, who.skinMaterial, motion, who.burn ?? 0);
+    if (this.pieces.length >= max) {
+      let index = this.pieces.findIndex(p => p.motion.rest > 0.22 || p.motion.away > 0.85);
+      if (index < 0) index = 0;
+      this.remove(index);
+    }
+    this.ctx.render.scene.add(surface.mesh);
+    this.pieces.push({ ...src, motion, surface, planes: [undefined, undefined], support: [receiver(), receiver()],
+      ink: unit((1 - src.dry) * (1 - (who.burn ?? 0)) * (cut.rigid ? 0.13 : 0.22)) });
+  }
+
+  private ground(p: Patch, b: number, dt: number): ContactPlane | undefined {
+    const m = p.motion, f = p.support[b]!, plane = f.plane;
+    const physics = this.ctx.physics;
+    if (!physics?.raycastInto) return;
+    plane.velocity.setScalar(0);
+    if (f.carrier) {
+      f.carrier.update();
+      if (!f.carrier.live) { f.supported = false; f.carrier = null; m.rest = 0; }
+      else {
+        point.copy(f.local).applyMatrix4(f.carrier.matrixWorld);
+        plane.velocity.subVectors(point, plane.point).multiplyScalar(1 / dt).clampLength(0, 8);
+        plane.point.copy(point);
+        plane.normal.copy(f.localNormal).transformDirection(f.carrier.matrixWorld);
+        if (plane.normal.y < 0.45) { f.supported = false; f.carrier = null; m.rest = 0; }
+      }
+    }
+    const held = m.held & (1 << b);
+    if (held && m.age < 0.10) return;
+    const leaf = m.leaves[b]!;
+    if (!held && leaf.off < 0) f.sleep = 0;
+    f.sleep -= dt;
+    if (f.sleep <= 0 && this.probes > 0 && !(held && m.rest > 0.23 && !f.carrier)) {
+      this.probes--;
+      // Look forward far enough for the next round of probes. A free
+      // strip and the one still pinned can be over different floors.
+      const origin = point.copy(leaf.centre);
+      origin.y += 0.108;
+      f.sleep = m.rest > 0.23 ? 0.2 : held ? 0.09 : 0;
+      const had = f.supported;
+      const reach = Math.max(0.46, 0.19 + Math.min(0.1, dt) * 20);
+      if (physics.raycastInto(origin, down, reach, CG.World | CG.Debris, probe) && probe.normal.y > 0.45 &&
+          probe.distance > 0.025 && (probe.distance >= 0.086 || had)) {
+        plane.normal.copy(probe.normal);
+        plane.point.copy(probe.point);
+        f.carrier = probe.collider && Gore6.transfer ? wetFields.get(physics)?.anchor(probe.collider) ?? null : null;
+        if (f.carrier) {
+          f.local.copy(plane.point).applyMatrix4(f.carrier.inverse);
+          f.localNormal.copy(plane.normal).transformDirection(f.carrier.inverse);
+        }
+        f.supported = true;
+      } else {
+        if (had) m.rest = 0;
+        f.supported = false;
+        f.carrier = null;
+      }
+    }
+    return f.supported ? plane : undefined;
+  }
+
+  private stamp(p: Patch, b: number): void {
+    const m = p.motion, f = p.support[b]!, plane = f.plane, leaf = m.leaves[b]!;
+    if (!Gore6.transfer || !f.supported || f.printed || p.ink < 0.046 || leaf.contact < 0.86 || !this.ctx.render.decals?.rub) return;
+    const wet = wetFields.get(this.ctx.physics);
+    if (!wet) return;
+    travel.subVectors(leaf.centre, leaf.last).projectOnPlane(plane.normal);
+    if (travel.lengthSq() < 1e-7) travel.copy(m.side).projectOnPlane(plane.normal);
+    if (travel.lengthSq() < 1e-7) return;
+    travel.normalize();
+    const amount = Math.min(m.rigid ? 0.065 : 0.11, p.ink);
+    f.printed = true;
+    p.ink -= amount;
+    const half = Math.min(0.031, p.frame.width * 0.58), r = Math.min(0.019, p.frame.length * 0.45);
+    this.ctx.render.decals.rub(leaf.point, plane.normal, travel, half * 2, 2 * r, amount * 4, f.carrier, true);
+    if (wet.impression(wet.id(f), leaf.point, plane.normal, travel, half, r, amount, f.carrier)) wet.deposits++;
+  }
+
+  update(dt: number): void {
+    if ((!this.pending && !this.pieces.length) || !(dt > 0)) return;
+    const detail = this.detail();
+    if (!detail) { this.clear(); return; }
+    const cap = detail > 2 ? 4 : detail > 1 ? 2 : 1;
+    if (this.pending && this.ctx.time.frame !== this.queuedAt) {
+      const source = this.pending;
+      this.pending = undefined;
+      this.release(source, cap);
+    }
+    while (this.pieces.length > cap) this.remove(0);
+    this.probes = detail >= 3 ? 4 : 2;
+    const eye = this.ctx.render.camera.position;
+    const size = this.pieces.length;
+    for (let i = 0; i < size; i++) {
+      const p = this.pieces[(i + this.cursor) % size]!;
+      p.planes[0] = this.ground(p, 0, dt);
+      p.planes[1] = p.motion.held === 3 ? p.planes[0] : this.ground(p, 1, dt);
+    }
+    this.cursor = size ? (this.cursor + Math.ceil(cap / 2)) % size : 0;
+    for (let i = size - 1; i >= 0; i--) {
+      const p = this.pieces[i]!, m = p.motion;
+      if (m.away > 5.2 || m.age > 18 || m.leaves.every(l => l.centre.distanceToSquared(eye) > 9.6 ** 2) ||
+          m.held && (p.who.epoch ?? 0) !== p.epoch) {
+        this.remove(i);
+        continue;
+      }
+      const on = !!m.held && pose(p.who, p.frame.bone);
+      if (m.update(dt, on ? current : undefined, p.planes)) {
+        this.stamp(p, 0);
+        this.stamp(p, 1);
+        p.surface.sync(m);
+      }
+    }
+  }
+
+  private remove(i: number): void {
+    this.pieces[i]!.surface.dispose();
+    this.pieces.splice(i, 1);
+  }
+  clear(): void {
+    this.pending = undefined;
+    this.spent = new WeakSet();
+    this.cursor = 0;
+    while (this.pieces.length) this.remove(this.pieces.length - 1);
+  }
+}

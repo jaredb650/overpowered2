@@ -115,6 +115,11 @@ if (vOpenNear > 0.0) transformed += op2SkinPinch(position, vRegion, aMat.g, 0.0)
   float code = floor(aMat.a * 255.0 + 0.5);
   float kind = mod(code, 4.0);
   vMatV = vec4(aMat.rgb, step(3.5, code));
+  #if defined(OP2_ATLAS) && !defined(USE_SKINNING) && !defined(USE_INSTANCING)
+  // Codes 252..255 are extracted outfit strips. Their vertex colour
+  // carries the stain, while the two low bits keep the material class.
+  vMatV.w += step(251.5, code);
+  #endif
   vDetailW = vec4(kind < 0.5, kind > 0.5 && kind < 1.5, kind > 1.5 && kind < 2.5, kind > 2.5);
   vBind = position;
   vBindN = normal;
@@ -568,6 +573,15 @@ if (vMatV.w > 0.5) {
   if (sEmis > 0.0) sMetal = 0.0;
   sN = normalize(tb.xyz * 2.0 - 1.0);
   sRough = tb.a;
+  #if !defined(USE_SKINNING) && !defined(USE_INSTANCING)
+  if (vMatV.w > 1.5) {
+    float soak = 1.0 - vColorAO.g;
+    sAlb = sAlb * vColorAO.rgb + vec3(0.027, 0.0006, 0.0006) * soak * vColorAO.r;
+    sRough = mix(sRough, 0.39, soak);
+    sMetal *= 1.0 - soak * 0.64;
+    sEmis = 0.0;
+  }
+  #endif
 }
 #endif
 

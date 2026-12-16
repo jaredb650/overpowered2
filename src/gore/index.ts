@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
+import { PeelField } from './peelField';
 import { roundTrauma } from './headTrauma';
 import { supported } from './support';
 import { placeRecovery } from '../characters/bodyCollision';
@@ -747,6 +748,7 @@ export class Gore implements GoreSystem {
   }));
   private readonly activeSlides: RagdollSlide[] = [];
   private readonly wounds: WoundPlanner;
+  private readonly fabric: PeelField;
   /** Next body to look at for its level of detail. One a frame is plenty for things that lie still. */
   private lodAt = 0;
   private lastKnock = -1;
@@ -787,7 +789,9 @@ export class Gore implements GoreSystem {
     this.pours = new PourField(ctx);
     this.chunks = new ChunkField(ctx, this.blood, this.impacts, this.trail);
     this.chunks.ensure();
-    this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone));
+    this.fabric = new PeelField(ctx);
+    this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone),
+      (who, hit) => this.fabric.hit(who, hit));
     this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail);
     this.ropes = new RopeField(ctx, this.blood, this.chunks.organPieces);
     if (Gore4.viscera) this.tracks.onPlant = (x, y, z) => this.ropes.press(x, y, z);
@@ -990,6 +994,7 @@ export class Gore implements GoreSystem {
     this.pendingSliceSpills.length = 0;
     this.trail.clear();
     this.chunks.dismiss();
+    this.fabric.clear();
     this.sliced.dismiss();
     this.ropes.clear();
     this.pours.clear();
@@ -3336,6 +3341,7 @@ export class Gore implements GoreSystem {
     }
     if (oldest && count >= GoreTuning.maxLimbsPerArchetype) this.removeLimb(oldest);
     const piece = char.spawnSevered(bone);
+    this.fabric.follow(char, piece, bone);
     if (!piece.root.parent) this.ctx.render.scene.add(piece.root);
     return piece;
   }
@@ -6629,6 +6635,7 @@ export class Gore implements GoreSystem {
    * same goes for an enemy the blast killed a moment ago in this very frame.
    */
   blast(center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
+    this.fabric.blast(center, radius, strength, band);
     // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few: the fireball covers the change.
     const inner = band ? band.inner : 0;
     for (let n = 0; n < 6 && this.farBodies.length > 0; n++) {
@@ -7032,6 +7039,7 @@ export class Gore implements GoreSystem {
     this.blood.update(dt);
     this.tracks.update(dt);
     this.chunks.update(dt);
+    this.fabric.update(dt);
     this.sliced.update(dt);
     this.katana.update();
     // After the ragdolls have posed their bodies: an arm kept in a tunnel through a head is laid there again.
@@ -7498,6 +7506,7 @@ export class Gore implements GoreSystem {
     this.tracks.clear();
     this.pendingSliceSpills.length = 0;
     this.chunks.clear();
+    this.fabric.clear();
     this.sliced.clear();
     this.katana.clear();
     this.breaks.clear();

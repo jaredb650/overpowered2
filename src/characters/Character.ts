@@ -2835,6 +2835,11 @@ export class SeveredPart implements SeveredLimb {
     this.skeletonDirty = true;
   }
 
+  /** The same unskinned outfit material the original body's torn strips use. */
+  get skinMaterial(): THREE.Material {
+    return this.a.material;
+  }
+
   /** The material a baked copy of this piece is drawn with (gore/far.ts), as a body's. */
   get farMaterial(): THREE.Material {
     return this.a.farMaterial;
