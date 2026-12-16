@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONTACT_FRAGMENT } from '../contactVisibility';
 import type { MaterialLibrary } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import { Gore6 } from '../../core/gore6';
@@ -152,6 +153,7 @@ vSide = mat3(viewMatrix) * aSide;
 
 const BLOOD_FRAG_PARS = /* glsl */ `
 uniform float uTime;
+${CONTACT_FRAGMENT}
 uniform vec3 uThin;
 uniform vec3 uCore;
 uniform vec3 uBacklit;
@@ -204,6 +206,9 @@ if (vS.w < -0.5) {
   float roll = (1.0 - smoothstep(0.0, 0.105, abs(neck - 0.045))) * draw;
   lip = max(lip, roll);
   density *= 1.0 - 0.31 * draw * web;` : ''}
+  #ifdef OP2_FRESH_CONTACT
+    field -= op2Parting() * (0.75 + 0.37 * fine);
+  #endif
   float aa = clamp(fwidth(field), 0.016, 0.14);
   bhShape = smoothstep(-aa, aa, field);
   bhThick = clamp(0.08 + 0.52 * density + 0.43 * lip, 0.0, 1.0);
@@ -236,6 +241,9 @@ if (vS.w < -0.5) {
   bhThick = sqrt(max(0.0, 1.0 - bhR2)) * (0.42 + 0.58 * r);
   bhTint = mix(uThin, uCore * 0.32, smoothstep(0.1, 0.81, bhThick));
   bhAlpha = bhShape * (0.86 + 0.14 * bhThick);
+  #ifdef OP2_FRESH_CONTACT
+    bhAlpha *= 1.0 - 0.78 * op2Parting();
+  #endif
 } else if (bhPour) {
   // Pour stream / hanging bead / falling drop: smooth dark venous liquid cylinder or teardrop with subtle surface ripple.
   float bhMicro = (bhNoise(vec2(vS.y * 2.2 - uTime * 3.0, 2.7)) - 0.5) * 0.07;

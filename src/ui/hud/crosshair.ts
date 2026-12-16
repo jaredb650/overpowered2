@@ -261,8 +261,8 @@ export type HitKind = 'body' | 'head' | 'kill' | 'armor' | 'armorThrough' | 'arm
 const stroke = (r: number, len: number, w: number) =>
   [45, 135, 225, 315].map(a => turned(poly(`${-w},${-r - len} ${w},${-r - len} ${w},${-r} ${-w},${-r}`), a)).join('');
 
-const HITS: Record<HitKind, { shape: string; life: number; scale: number }> = {
-  body: { shape: stroke(8, 9, 1.4), life: 0.15, scale: 1.45 },
+const HITS: Record<HitKind, { shape: string; closeShape?: string; life: number; scale: number }> = {
+  body: { shape: stroke(8, 9, 1.4), closeShape: stroke(14, 9, 1.4), life: 0.15, scale: 1.45 },
   armor: { shape: stroke(8, 7, 2.2) + '<path fill-rule="evenodd" d="M-6 -6H6V6H-6Z M-4.4 -4.4V4.4H4.4V-4.4Z" transform="rotate(45)"/>', life: 0.16, scale: 1.4 },
   armorThrough: { shape: stroke(8, 7, 2.2) + '<path fill-rule="evenodd" d="M-6 -6H6V6H-6Z M-4.4 -4.4V4.4H4.4V-4.4Z" transform="rotate(45)"/><path class="tick" d="M-2 -2H2V2H-2Z" transform="rotate(45)"/>', life: 0.18, scale: 1.45 },
   armorBroken: { shape: stroke(10, 13, 2.6) + '<path fill-rule="evenodd" d="M-8 -8H8V8H-8Z M-6 -6V6H6V-6Z" transform="rotate(45)"/>', life: 0.26, scale: 1.8 },
@@ -272,17 +272,26 @@ const HITS: Record<HitKind, { shape: string; life: number; scale: number }> = {
 
 class HitMarker {
   readonly el: HTMLElement;
+  private readonly shape: HTMLElement;
+  private readonly closeShape?: HTMLElement;
   private t = 0;
   private active = false;
   private q = -1;
   private op = '0';
   constructor(readonly kind: HitKind) {
-    this.el = div(`hm hm-${kind}`, markup(svgWrap(HITS[kind].shape)));
+    const { shape, closeShape } = HITS[kind];
+    this.shape = markup(svgWrap(shape));
+    if (closeShape) this.closeShape = markup(svgWrap(closeShape));
+    this.el = div(`hm hm-${kind}`, this.shape);
     this.el.style.opacity = '0';
     this.el.style.display = 'none';
   }
 
-  fire(): void {
+  fire(close = false): void {
+    // Leave the same length of white tick around a nearby moving mark.
+    // The aim reticle and the confirmation's clock stay independent.
+    const shape = close && this.closeShape ? this.closeShape : this.shape;
+    if (this.el.firstChild !== shape) this.el.replaceChildren(shape);
     this.t = 0;
     if (!this.active) {
       this.active = true;
@@ -621,7 +630,7 @@ export class Crosshair {
       this.hits.armor.cut();
       this.hits.armorThrough.cut();
     }
-    this.hits[kind].fire();
+    this.hits[kind].fire(kind === 'body' && this.ctx.fx?.contactAtCenter === true);
   }
 
   damaged(amount: number, from: THREE.Vector3 | undefined): void {

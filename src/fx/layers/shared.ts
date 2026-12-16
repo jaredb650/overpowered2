@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONTACT_SITES } from '../contactVisibility';
 
 /**
  * Uniform objects shared by every FX material, so one write per frame reaches them all.
@@ -20,6 +21,9 @@ export interface FxUniforms {
   uDepth: { value: THREE.Texture | null };
   uDepthRes: { value: THREE.Vector2 };
   uNearFar: { value: THREE.Vector2 };
+  uContactSites: { value: Float32Array };
+  uContactDepth: { value: Float32Array };
+  uContactCount: { value: number };
 }
 
 export function makeUniforms(): FxUniforms {
@@ -36,6 +40,9 @@ export function makeUniforms(): FxUniforms {
     uDepth: { value: null },
     uDepthRes: { value: new THREE.Vector2(1280, 720) },
     uNearFar: { value: new THREE.Vector2(0.1, 1000) },
+    uContactSites: { value: new Float32Array(CONTACT_SITES * 4) },
+    uContactDepth: { value: new Float32Array(4) },
+    uContactCount: { value: 0 },
   };
 }
 

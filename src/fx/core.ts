@@ -25,6 +25,8 @@ import { Splashback } from './splashback';
 import { LiquidSheets } from './liquid';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
+import { ContactVisibility } from './contactVisibility';
 
 /**
  * One frame of pre-roll. The first game's particles got a physics step before their first render, so
@@ -71,6 +73,7 @@ export class FxCore {
   readonly slugImpacts = new ImpactHistory(8);
   readonly augerImpacts = new ImpactHistory(8);
   readonly uniforms: FxUniforms;
+  readonly contacts?: ContactVisibility;
   readonly chips: ChipLayer;
   readonly blood: BloodLayer;
   readonly stains = new StainQueue();
@@ -151,6 +154,15 @@ export class FxCore {
     for (let i = 0; i < EVENT_CAP; i++) this.events.push({ at: 0, live: false, x: 0, y: 0, z: 0, value: 0 });
     const u = (this.uniforms = makeUniforms());
     const atlas = buildPuffAtlas();
+    if (Gore6.contact && DevFlags.compression && ctx.render.beforeDraw) {
+      const contacts = this.contacts = new ContactVisibility(u);
+      ctx.render.beforeDraw.add(() => {
+        if (!contacts.active) return;
+        const r = ctx.render;
+        const { width, height } = r.dynamicResolution?.scale === 1 ? r.renderer.domElement : r.renderSize?.() ?? r.renderer.domElement;
+        contacts.project(r.camera, width, height, this.bloodNow);
+      });
+    }
 
     this.chips = new ChipLayer(scene, u);
     this.blood = new BloodLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
@@ -462,6 +474,7 @@ export class FxCore {
   clear(): void {
     this.blastLoad = this.glassShards = 0;
     this.impacts.clear();
+    this.contacts?.clear();
     this.slugImpacts.clear();
     this.augerImpacts.clear();
     this.activeImpactTag = 0;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONTACT_FRAGMENT } from '../contactVisibility';
 import { COMMON_VERT, OUTPUT_FRAG, SOFT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { quad } from '../gpu/shapes';
@@ -111,6 +112,8 @@ varying vec2 vRot;
 varying vec3 vErode;
 varying float vViewZ;
 ${SOFT_FRAG}
+#define OP2_CONTACT_VIEW
+${CONTACT_FRAGMENT}
 
 void main() {
   float thr = vErode.x;
@@ -157,12 +160,18 @@ void main() {
   }
 
   a *= vColor.a * softFade(vViewZ, vErode.z > 4.5 ? 0.041 : 0.5);
+  #ifdef OP2_FRESH_CONTACT
+    // Only the first-person wisp. Smoke in the world still blocks the view.
+    if (vErode.z < -0.5) a *= 1.0 - 0.93 * op2Parting();
+  #endif
   gl_FragColor = vec4(col * a, isGlow ? 0.0 : a);
   ${OUTPUT_FRAG}
 }
 `;
 
 export enum SmokeMode {
+  /** Lit billows in front of the player. */
+  ViewWisp = -1,
   /** Billows lit from above. Smoke and dust. */
   Lit = 0,
   /** One unlit colour. Mist. */

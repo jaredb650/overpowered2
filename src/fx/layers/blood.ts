@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONTACT_FRAGMENT } from '../contactVisibility';
 import type { MaterialLibrary } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import { Gore5 } from '../../core/gore5';
@@ -248,6 +249,9 @@ if (bSplash && aC.z < -2.5) {
 }` : ''}
 vLook = vec4(aC.x, bOpacity, bK, bMist ? bShear : bFatness);
 vSide = mat3(viewMatrix) * bSide;
+${Gore6.contact && DevFlags.compression ? `// Splash quads don't use a strand normal. Their fractional shape
+// code gives how strongly they are being drawn to one side of a hit.
+if (bSplash) vSide.x = fract(-aC.z) * 4.0 * smoothstep(0.05, 0.42, bShear);` : ''}
 `;
 
 const VERT_PROJECT = /* glsl */ `
@@ -260,6 +264,7 @@ varying vec4 vStrand;
 varying vec4 vLook;
 varying vec3 vSide;
 
+${CONTACT_FRAGMENT}
 uniform vec3 uVenous;
 uniform vec3 uArterial;
 uniform float uLift;
@@ -398,6 +403,15 @@ if (vStrand.z < -2.5) {
     webField = webField * (1.0 - release * (1.0 - lip)) +
       release * 1.65 * lip * (1.0 - lip) * breakup * tendrilLife;
   }` : ''}
+  #ifdef OP2_FRESH_CONTACT
+    // q.x follows the flight vector. Stretch each lobe from its trailing
+    // edge to a torn leading lip. Sparse beads carry across the soft side.
+    float neck = q.x + 0.59 * warp.x + 0.21 * (spoke - 0.5) + 0.17 * (pinch - 0.5);
+    float tear = vSide.x * (1.0 - smoothstep(-0.07, 0.26, neck));
+    float open = op2Parting(1.44 * warp);
+    webField *= (1.0 - tear) * (1.0 - open * (0.64 + 0.23 * pinch));
+    webField += tear * (1.0 - tear) * 1.69 * crownEnv * breakup * tendrilLife;
+  #endif
   float webThresh = 0.26 + 0.36 * k;
   float webAlpha = smoothstep(webThresh, webThresh + 0.04, webField);
   // Crisp detached cellular splatter droplets flung outward and hanging after the tendrils snap (3 scales for organic spray).
@@ -412,7 +426,13 @@ if (vStrand.z < -2.5) {
   float dFine = bloodDrops(qDrop2, 0.54 - 0.20 * k, 0.88, 0.94 - 0.28 * k);
   float dSpec = bloodDrops(qDrop3, 0.58 - 0.22 * k, 0.92, 0.88 - 0.24 * k);
   float dropAlpha = max(max(dMed, dFine), dSpec) * dEnv * smoothstep(0.0, 0.40, rem);
+  #ifdef OP2_FRESH_CONTACT
+    dropAlpha *= (1.0 - 0.81 * tear) * (1.0 - open * 0.55);
+  #endif
   bAlpha = clamp(max(webAlpha, dropAlpha), 0.0, 1.0) * smoothstep(0.0, 0.22, rem);
+  #ifdef OP2_FRESH_CONTACT
+    bAlpha *= 1.0 - 0.88 * open;
+  #endif
   bLiquid = max(webField, dropAlpha * 0.82);
   bCore = clamp(bLiquid * 1.35, 0.0, 1.0);
 } else if (vStrand.z < -1.5) {
@@ -444,6 +464,9 @@ if (vStrand.z < -2.5) {
   float env = 1.0 - smoothstep(0.04, 0.96, rWarp);
   // Velvety smoky aerosol folds: dense curling ridges feathering smoothly into wispy atmospheric vapor.
   float density = env * (billow * 1.50 - 0.18) - (0.10 + 0.40 * k);
+  #ifdef OP2_FRESH_CONTACT
+    density -= op2Parting() * (0.95 + 0.48 * fbmFine);
+  #endif
   float mist = smoothstep(0.0, 0.50 + 0.22 * k, density);
   float softAlpha = mist * (0.34 + 0.66 * mist);
   float fade = smoothstep(0.0, 0.82, rem);
@@ -473,6 +496,9 @@ if (vStrand.z < -2.5) {
   float wakeEnv = (1.0 - smoothstep(0.15, 0.88, ax)) * smoothstep(0.0, 0.14, bU) * (1.0 - smoothstep(0.28, 0.72, bU));
   float wake = smoothstep(0.30 + 0.34 * k, 0.78, wakeEnv * (0.35 + 0.95 * wakeNoise)) * 0.28;
   bAlpha = clamp(max(drops * 0.96, wake), 0.0, 1.0) * smoothstep(0.0, 0.45, rem);
+  #ifdef OP2_FRESH_CONTACT
+    bAlpha *= 1.0 - op2Parting() * 0.86;
+  #endif
   bCore = clamp(drops * 0.78 + wake * 0.42, 0.0, 1.0);
 } else {
   // Strand branch: cheap fine-speck path (vLook.w < 0.01) or 4 distinct shapes picked from seed.
@@ -901,7 +927,7 @@ export class BloodLayer {
    * A sharp liquid blood splash web & tendrils (`aC.z = -2`): jagged branching fluid filaments that tear
    * outward on frame 1 and pinch via surface tension into crisp scattered droplets. One record.
    */
-  splash(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity = 1, delay = 0, sheet: boolean | 'crown' = false): void {
+  splash(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity = 1, delay = 0, sheet: boolean | 'crown' = false, fan = 0): void {
     const ring = this.ring;
     const d = ring.data;
     const birth = this.birth + delay;
@@ -916,7 +942,7 @@ export class BloodLayer {
     d[o + 7] = life;
     d[o + 8] = this.tone;
     d[o + 9] = half;
-    d[o + 10] = sheet === 'crown' ? -4 : sheet ? -3 : -2;
+    d[o + 10] = (sheet === 'crown' ? -4 : sheet ? -3 : -2) - fan * 0.25;
     d[o + 11] = -opacity;
     d[o + 12] = this.gravity * 0.22;
     d[o + 13] = drag;

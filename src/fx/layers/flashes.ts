@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONTACT_FRAGMENT } from '../contactVisibility';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { quad } from '../gpu/shapes';
@@ -107,6 +108,11 @@ void main() {
   float dc = shape(vUv, max(vCore.x, 0.001));
   float ac = 1.0 - smoothstep(-aa, aa * 0.5, dc);
   vec3 col = mix(vColor, vec3(vCore.y), ac);
+  #ifdef OP2_FRESH_CONTACT
+    // Pull the glare back from a fresh break, keeping the star's outline.
+    float open = op2Parting();
+    col *= mix(1.0, 0.006, open * (2.0 - open));
+  #endif
   gl_FragColor = vec4(col * a, 0.0);
   ${OUTPUT_FRAG}
 }
@@ -130,7 +136,7 @@ export class FlashLayer {
     this.ring.lifeAt = 7;
     const material = new THREE.ShaderMaterial({
       vertexShader: VERT,
-      fragmentShader: FRAG,
+      fragmentShader: name === 'fx.muzzleView' ? '#define OP2_CONTACT_VIEW\n' + CONTACT_FRAGMENT + FRAG : FRAG,
       uniforms: { ...uniforms },
       transparent: true,
       depthWrite: false,

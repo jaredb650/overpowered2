@@ -708,6 +708,13 @@ export interface SeveredLimb {
   release(): void;
 }
 
+/** The portion of a character or limb needed to follow a contact after recoil. */
+export interface WoundAttachment {
+  readonly bones: readonly THREE.Object3D[];
+  readonly mesh?: THREE.SkinnedMesh;
+  readonly epoch?: number;
+}
+
 /** One wound, in world space. `WoundKind` in `characters/anatomy/wounds.ts` lists the kinds. */
 export interface WoundHit {
   kind: number;
@@ -1175,8 +1182,10 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
-  /** Local fibres, grit or embers, consumed during the call. */
-  castFlecks?(hit: WoundHit): void;
+  /** Local fibres, grit or embers. The hit is temporary. The optional attachment follows recoil. */
+  castFlecks?(hit: WoundHit, body?: WoundAttachment): void;
+  /** A nearby mark is being made under the centre of the screen on this tick. */
+  readonly contactAtCenter?: boolean;
   /** Shards across the disappearing pane, in its own frame. */
   glassBreak?(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void;
   /**

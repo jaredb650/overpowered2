@@ -319,6 +319,11 @@ export function bloodPuff(
     return;
   }
 
+  // Fan the wide, non-landing layers out to either side of a fresh
+  // contact. The direct needles, tracked liquid and booked drops keep
+  // their true paths. Leave all sizes, clocks and random draws alone.
+  const fan = DevFlags.liquidSheets ? core.contacts?.fanAt(position, core.bloodNow) ?? 0 : 0;
+  const lift = Math.abs(fan);
   if (kind === 'blowout') {
     // Torso blowout: huge directional arterial liquid rupture + billowing exit cloud erupting out the cavity.
     const bScale = clamp(scale, 1.0, 2.1) * mult;
@@ -326,22 +331,26 @@ export function bloodPuff(
     // Drive the lower-frequency mist to either side of it, with the
     // same record count and random draws as the fallback.
     const spread = moving ? 1 / Math.max(0.28, Math.hypot(dir.x, dir.z)) : 0;
-    b.splash(position.x + dir.x * 0.12, position.y + dir.y * 0.12, position.z + dir.z * 0.12, dir.x * 5.6 * spreadMult, dir.y * 5.6 * spreadMult + 0.65, dir.z * 5.6 * spreadMult, (moving ? 0.55 : 0.82) * bScale, moving ? 0.23 : 0.44, 4.0, moving ? 0.68 : 0.96, 0);
+    b.splash(position.x + dir.x * 0.12, position.y + dir.y * 0.12, position.z + dir.z * 0.12,
+      dir.x * 5.6 * spreadMult + dir.z * fan * 6.4, dir.y * 5.6 * spreadMult + 0.65 + lift * 4.6, dir.z * 5.6 * spreadMult - dir.x * fan * 6.4,
+      (moving ? 0.55 : 0.82) * bScale, moving ? 0.23 : 0.44, 4.0, moving ? 0.68 : 0.96, 0, false, lift);
     for (let i = 0; i < 3; i++) {
       const spd = rand(4.0, 8.2) * spreadMult;
+      const side = (i === 1 ? 1 : -1) * fan * (11 - 1.35 * i);
       b.setTone(i === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.venous);
       b.splash(
         position.x + (dir.x * rand(0.16, 0.54) + rand(-0.22, 0.22)) * spreadMult,
         position.y + (dir.y * rand(0.10, 0.38) + rand(-0.16, 0.22)) * spreadMult,
         position.z + (dir.z * rand(0.16, 0.54) + rand(-0.22, 0.22)) * spreadMult,
-        dir.x * spd + rand(-2.4, 2.4) * spreadMult, dir.y * spd + rand(-0.4, 1.8) * spreadMult, dir.z * spd + rand(-2.4, 2.4) * spreadMult,
+        dir.x * spd + rand(-2.4, 2.4) * spreadMult + dir.z * side, dir.y * spd + rand(-0.4, 1.8) * spreadMult + lift * (i - 1) * 3.5,
+        dir.z * spd + rand(-2.4, 2.4) * spreadMult - dir.x * side,
         rand(0.56, 0.98) * bScale * (moving ? 0.72 : 1), rand(0.36, 0.58) * (moving ? 0.67 : 1),
-        rand(3.8, 5.2), rand(0.86, 0.96) * (moving ? 0.72 : 1), i * 0.010,
+        rand(3.8, 5.2), rand(0.86, 0.96) * (moving ? 0.72 : 1), i * 0.010, false, lift,
       );
     }
     for (let i = 0; i < 8; i++) {
       const spd = rand(2.8, 7.2) * spreadMult;
-      const side = spread * (i % 2 === 0 ? 1 : -1) * (3.6 - i * 0.24);
+      const side = (spread + 1.35 * lift) * (i % 2 === 0 ? 1 : -1) * (3.6 - i * 0.24);
       b.setTone(i < 2 ? BLOOD_TONE.venous : i < 5 ? BLOOD_TONE.wound : BLOOD_TONE.arterial);
       b.puff(
         position.x + (dir.x * rand(0.18, 0.82) + rand(-0.30, 0.30)) * spreadMult,
@@ -377,12 +386,13 @@ export function bloodPuff(
   const camera = (sheet || crown) && Gore5.contact && DevFlags.compression && core.ctx?.render?.camera;
   const peel = camera ? clamp((9 - camera.position.distanceTo(position)) / 5, 0, 1) : 0;
   const load = crown ? peel : 0;
-  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5),
+  const side = fan * (kind === 'bullet' ? 2.2 : 5.6);
+  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5) + dir.z * side, 0.35 - dir.y * v + lift * 1.85, -dir.z * (v * 1.15) + rand(-0.5, 0.5) - dir.x * side,
     half * fanScale * (moving ? 0.76 : 1), life * (moving ? 0.42 : 0.72), PUFF.drag * 0.9, moving ? 0.55 : 0.94, 0,
-    load > 0 ? 'crown' : sheet);
+    load > 0 ? 'crown' : sheet, lift);
   b.setTone(BLOOD_TONE.wound);
-  b.puff(x, y + half * 0.16 * peel, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35),
-    0.38 + peel * 0.95 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35),
+  b.puff(x, y + half * 0.16 * peel, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35) - dir.z * side * 0.67,
+    0.38 + peel * 0.95 - dir.y * (v * 0.85) + lift, -dir.z * (v * 0.85) + rand(-0.35, 0.35) + dir.x * side * 0.67,
     half * (sheet ? 1.02 : 1.18), life * (sheet ? 0.82 : 1.25), PUFF.drag * 0.70,
     mistOpacity * (sheet ? 0.68 - 0.23 * peel : 1 - 0.49 * load), 0.006 + 0.01 * peel);
 
@@ -415,11 +425,11 @@ export function bloodPuff(
         b.setTone(i === 0 ? BLOOD_TONE.wound : BLOOD_TONE.venous);
         // Peel the two lobes apart in world space, leaving a sightline
         // through the middle as the first sheet breaks.
-        const side = sheet ? (i === 0 ? -3.4 : 3.4) : 0;
+        const side = sheet ? (i === 0 ? -1 : 1) * (3.4 + 4 * lift) : 0;
         b.splash(
           x + rand(-0.16, 0.16), y + rand(-0.12, 0.16), z + rand(-0.16, 0.16),
           -dir.x * (v * 0.95) + rand(-1.6, 1.6) + dir.z * side, 0.45 + rand(-0.4, 0.9), -dir.z * (v * 0.95) + rand(-1.6, 1.6) - dir.x * side,
-          half * rand(0.98, 1.32) * (sheet ? 0.78 : 1), life * rand(0.75, 1.0), 4.8, 0.92, 0.008 * (i + 1), sheet,
+          half * rand(0.98, 1.32) * (sheet ? 0.78 : 1), life * rand(0.75, 1.0), 4.8, 0.92, 0.008 * (i + 1), sheet, lift,
         );
         b.puff(
           x + rand(-0.18, 0.18), y + rand(-0.14, 0.18), z + rand(-0.18, 0.18),

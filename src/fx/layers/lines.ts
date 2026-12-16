@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONTACT_FRAGMENT } from '../contactVisibility';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { quad } from '../gpu/shapes';
@@ -98,6 +99,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${CONTACT_FRAGMENT}
 varying vec3 vColor;
 varying vec3 vUv;
 varying float vCore;
@@ -122,6 +124,9 @@ void main() {
   vec3 col = mix(vColor, vec3(vCore), core);
   // A bolt's light is in its head: the tail dies away in brightness, not just in width.
   if (vUv.z > 1.5) col *= y * y * (0.35 + 0.65 * y) * vFlick;
+  #ifdef OP2_FRESH_CONTACT
+    if (vUv.z > 0.5) col *= 1.0 - 0.99 * op2Parting();
+  #endif
   gl_FragColor = vec4(col * a, 0.0);
   ${OUTPUT_FRAG}
 }

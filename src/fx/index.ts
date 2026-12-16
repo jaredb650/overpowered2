@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
   BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
-  SliceFxKind, SurfaceKind, TracerKind, WoundHit,
+  SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
 import { FxCore } from './core';
 import { ContactFlecks } from './recipes/contactFlecks';
@@ -128,8 +128,13 @@ class Fx implements FxSystem {
     impact(this.core, position, normal, surface, scale);
   }
 
-  castFlecks(hit: WoundHit): void {
+  castFlecks(hit: WoundHit, body?: WoundAttachment): void {
+    if (body) this.core.contacts?.strike(hit, body, this.ctx.render.camera.position, this.core.bloodNow);
     this.flecks.cast(this.core, hit);
+  }
+
+  get contactAtCenter(): boolean {
+    return this.core?.contacts?.atCenter(this.ctx.render.camera, this.core.bloodNow) ?? false;
   }
 
   glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {

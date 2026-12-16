@@ -416,7 +416,8 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
 
   if (f.wisp > 0) {
     const s = core.smoke;
-    s.begin(SMOKE.light, 0.26, core.birth, rand(0.4, 0.7), f.wisp, f.wisp * 3.2, 3.5, 0.9, 0.2, SmokeMode.Lit);
+    const mode = inView && core.contacts ? SmokeMode.ViewWisp : SmokeMode.Lit;
+    s.begin(SMOKE.light, 0.26, core.birth, rand(0.4, 0.7), f.wisp, f.wisp * 3.2, 3.5, 0.9, 0.2, mode);
     s.add(x + dir.x * 0.1, y + dir.y * 0.1, z + dir.z * 0.1, dir.x * 2.2, dir.y * 2.2 + 0.2, dir.z * 2.2, rand(-1, 1));
   }
   if (f.sparks > 0) {

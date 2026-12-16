@@ -312,7 +312,7 @@ export class WoundPlanner {
     if (this.family && !this.cast) {
       this.cast = true;
       if (!this.scripted) this.onLoss?.(on, _hit);
-      this.ctx.fx?.castFlecks?.(_hit);
+      this.ctx.fx?.castFlecks?.(_hit, this.scripted ? undefined : on);
     }
     _hit.family = undefined;
     _hit.travel = undefined;
