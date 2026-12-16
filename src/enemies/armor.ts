@@ -1,7 +1,7 @@
 /**
  * Armour plates: separate pieces with their own pools that sit over regions and shoot off when spent.
  * A plate takes the hit in full and shows it. Loose pieces use a cheap ballistic arc with no physics body.
- * A few repeatedly struck slabs can hang up on the wearer and skim the floor before the pool retires them.
+ * A few damaged pieces can hang up on the wearer and strike other bodies before the pool retires them.
  *
  * They are bolted on over the baked armour, so they have to read as a heavier second layer of the same suit: curved
  * to the body, chamfered, ribbed and bolted, in the suit's own paint. The mesh is built once per spec and shared.
@@ -639,7 +639,7 @@ export class PlateDebris {
     // Preserve the exact throw draws even if this one catches. Only already
     // broken pieces can spend a slot on the more expensive support checks.
     if (wearer && this.tetherCount < 4) {
-      const tether = PlateTether.catch(plate, wearer, this.ctx);
+      const tether = PlateTether.catch(plate, wearer, this.ctx, flight, this.tetherCount);
       if (tether) {
         this.tetherCount++;
         flight.tether = tether;
