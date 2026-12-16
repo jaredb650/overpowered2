@@ -1,4 +1,5 @@
 import { BODY_X, BODY_Y, BODY_Z, BODY_WORDS, HEAD_OFFSET, HEAD_PAIRS, HEAD_X, HEAD_Y, HEAD_Z, LIMB_X, LIMB_Y, LIMB_Z, LIMB_WORDS } from './volumeShape';
+import { MOUNTED_VERTEX } from './mountedMotion';
 import { Gore6 } from '../../core/gore6';
 
 /** See cutField.sideOf. For a split cell, reconstruct each side from its
@@ -61,6 +62,7 @@ ${Gore6.tissue ? `vec3 op2HeadNode(int base, int n, float unit) {
   vec2 xz = (vec2(float(bits & 4095), float(bits >> 12)) - 2048.0) * unit;
   return vec3(xz.x, point.y, xz.y);
 }` : ''}
+${MOUNTED_VERTEX}
 vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   int region = op2Region();
   if (region == 31) return vec3(0.0);
@@ -111,10 +113,10 @@ vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   } else` : ''} {
     int o = baseNode + node;
     low = op2Extra(o);
-    a = low.xyz; b = op2Extra(o + 1).xyz;
-    c = op2Extra(o + dim.x).xyz; d = op2Extra(o + dim.x + 1).xyz;
-    e = op2Extra(o + stepY).xyz; g = op2Extra(o + stepY + 1).xyz;
-    l = op2Extra(o + stepY + dim.x).xyz; m = op2Extra(o + stepY + dim.x + 1).xyz;
+    a = op2Node(low); b = op2Node(op2Extra(o + 1));
+    c = op2Node(op2Extra(o + dim.x)); d = op2Node(op2Extra(o + dim.x + 1));
+    e = op2Node(op2Extra(o + stepY)); g = op2Node(op2Extra(o + stepY + 1));
+    l = op2Node(op2Extra(o + stepY + dim.x)); m = op2Node(op2Extra(o + stepY + dim.x + 1));
   }
   float scaleSlope = 1.0;
   ${Gore6.tissue && Gore6.cutting ? divided(first) : ''}

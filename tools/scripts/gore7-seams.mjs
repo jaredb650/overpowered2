@@ -20,6 +20,7 @@ export default async function seams(page, { outDir }) {
   await fitRange(page);
   const opt = {
     x: +(process.env.X ?? -0.048), y: +(process.env.Y ?? 1.39),
+    family: +(process.env.FAMILY ?? 1), motion: !!process.env.MOTION,
     gap: +(process.env.GAP ?? 0), radius: +(process.env.R ?? 0.013),
     setback: +(process.env.DIST ?? 0.285), yaw: +(process.env.YAW ?? -0.035),
     n: +(process.env.N ?? 4), hz: +(process.env.HZ ?? 120), spacing: +(process.env.STEPS ?? 26),
@@ -53,12 +54,25 @@ export default async function seams(page, { outDir }) {
     const step = () => {
       const touch = tick % o.spacing === 0 && tick < o.n * o.spacing;
       ctx.time.elapsed += 1 / o.hz;
-      if (touch) hit(...(o.gap && tick / o.spacing % 2 ? b : a), o.radius);
+      if (touch) hit(...(o.gap && tick / o.spacing % 2 ? b : a), o.radius, o.family);
       r.render();
       const folds = captureEdges(c.inside, chain) ?? [];
       if (touch) poses.push(folds.map(s => s.layout));
       const geo = c.inside?.getObjectByName('torn-surface')?.geometry;
-      samples.push({ tick, calls, draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles,
+      let travel;
+      if (o.motion) {
+        const body = c.book.bulk?.grid?.[0];
+        let peak = 0, slip = 0;
+        if (body) {
+          const { u, mounted } = body;
+          for (let i = 0, j = 0; i < u.length; i += 4, j += 6) {
+            peak = Math.max(peak, Math.hypot(u[i], u[i + 1], u[i + 2]));
+            if (mounted) slip = Math.max(slip, Math.hypot(mounted[j] - u[i], mounted[j + 1] - u[i + 1], mounted[j + 2] - u[i + 2]));
+          }
+        }
+        travel = { peak, slip };
+      }
+      samples.push({ tick, travel, calls, draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles,
         points: geo?.attributes.position.count, error: gl.getError(),
         sites: c.book.cells.map(p => [p.hits, p.radius, p.loss, p.breaks]),
         seams: folds.flatMap(f => f.seams ? [Array.from(f.seams)] : []) });

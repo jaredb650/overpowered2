@@ -101,6 +101,7 @@ uniform int uExtraBase;
 ${WOUND_COMMON}
 ${RESPONSE_VERTEX}
 ${WOUND_REGION}
+${Gore7.mounted ? '#define OP2_MOUNTED\nfloat op2Follow = 0.0;' : ''}
 ${(Gore4.tissue || (Gore4.contact && DevFlags.compression)) && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
 ${OPEN_COMMON}
 ${CLING}
@@ -168,8 +169,24 @@ const VERT_MAIN = /* glsl */ `
   // The near wall and its folded scraps must follow the cup while under load.
   // Leave the underlying structure in place during the outward swell.
   if (vWoundNear > 0.0) {
-    vec3 ignored = vec3(0.0);
-    transformed += op2Cavity(position, normal, 0.0, ignored);
+    vec3 insideTilt = vec3(0.0);
+    #ifdef OP2_MOUNTED
+    // Keep the frame, skull, removed organs and material at the rim on
+    // their old motion. The two lungs and the gut have the most freedom.
+    if (vPart == ${Part.gut}) op2Follow = 0.90;
+    if (vPart == ${Part.organ} && vSub >= ${Organ.lungL} && vSub <= ${Organ.stomach}) {
+      op2Follow = vSub <= ${Organ.lungR} ? 0.93 : vSub == ${Organ.heart} ? 0.56 : 0.79;
+    }
+    #endif
+    transformed += op2Cavity(position, normal, 0.0, insideTilt);
+    #ifdef OP2_MOUNTED
+    // The tether bends the glossy face as well as its silhouette. Project
+    // its gradient onto the tangent plane before the skin rotation.
+    if (op2Follow > 0.0) {
+      vec3 slope = insideTilt - normal * dot(insideTilt, normal);
+      vBindN = normalize(normal + slope * min(1.0, 0.24 / max(0.0001, length(slope))));
+    }
+    #endif
   }
   #endif
   // Collapsed to one point until the joint it belongs to has gone.
