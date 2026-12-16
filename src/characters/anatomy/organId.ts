@@ -27,6 +27,9 @@ export interface OrganSection {
   readonly faces: Uint16Array;
   readonly lining: Uint8Array;
   readonly material?: CutMaterial;
+  /** A cut made on a loose piece can hand the same clipped cells to its
+   * solver immediately. Mounted wounds only fit these after separation. */
+  readonly cells?: Uint16Array;
 }
 
 /** The shape is the immutable numerical fit shared by this archetype.

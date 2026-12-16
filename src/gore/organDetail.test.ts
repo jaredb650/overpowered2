@@ -5,7 +5,7 @@ import { parseModel } from '../characters/model';
 import { buildInterior } from '../characters/anatomy/build';
 import { DamageMemory } from '../characters/anatomy/damageMemory';
 import { cutOrgan } from '../characters/anatomy/organCut';
-import { sectionFromCut } from '../characters/anatomy/organMaterial';
+import { liningCells, sectionFromCut, solverCells } from '../characters/anatomy/organMaterial';
 import { looseVolume, organVolumes } from '../characters/anatomy/organVolume';
 import { newWoundSpec, WoundKind, WoundRegion } from '../characters/anatomy/wounds';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -355,6 +355,8 @@ describe('new openings on intact loose pieces', () => {
     expect(other.alive && target.alive).toBe(true);
     const detail = target.detail!, s = detail.section!, m = s.material!;
     expect(m.cuts).toBe(1);
+    expect(s.cells).toEqual(solverCells(liningCells(s), s.lining.length));
+    expect(detail.flex!.cells).toBe(s.cells);
     expect(m.loss).toBeGreaterThan(0);
     expect(m.field.every(Number.isFinite)).toBe(true);
     // Every edge has one oppositely wound neighbour, including the
@@ -480,6 +482,8 @@ describe('repeated contacts with retained sections', () => {
       const next = p.detail!.section!.material!;
       expect(p.detail!.mesh).toBe(mesh);
       expect(next.cuts).toBe(k);
+      const section = p.detail!.section!;
+      expect(section.cells).toEqual(solverCells(liningCells(section), section.lining.length));
       expect(next.loss).toBeGreaterThan(was.loss);
       expect(next.field.every((x,i) => x <= was.field[i]!)).toBe(true);
       expect(p.restedAt).toBe(-1);

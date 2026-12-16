@@ -36,7 +36,24 @@ export function sectionFromCut(cut: OrganCut): OrganSection | undefined {
     collapseAt(material, v.fromArray(vertices, 3*i)).divide(material.shape.bounds).toArray(points, 3*i);
     depth[i] = Math.round(127 * lining[i]);
   }
-  return { points, faces: new Uint16Array(triangles), lining: depth, material };
+  return { points, faces: new Uint16Array(triangles), lining: depth, material, cells: cut.cells };
+}
+
+/** Keep all surface edges but spread the solver's cell budget over the
+ * whole wall. Negative entries encode interior anchors until the final
+ * surface vertex count is known. */
+export function solverCells(cells: Uint16Array | number[], vertices: number): Uint16Array {
+  const count = Math.min(2400, cells.length / 4);
+  if (cells instanceof Uint16Array && cells.length === count * 4) return cells;
+  const out = new Uint16Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const k = 4 * Math.floor(i * cells.length / out.length);
+    for (let j = 0; j < 4; j++) {
+      const id = cells[k+j]!;
+      out[4*i+j] = id < 0 ? vertices + ~id : id;
+    }
+  }
+  return out;
 }
 
 const plus = new Uint16Array(4), minus = new Uint16Array(4);

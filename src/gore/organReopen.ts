@@ -3,6 +3,8 @@ import { looseVolume } from '../characters/anatomy/organVolume';
 import { polygonizeOrgan } from '../characters/anatomy/organCut';
 import { SECTION_VERTICES, type CutMaterial, type OrganSection } from '../characters/anatomy/organId';
 import { materialPoint, sectionFromCut } from '../characters/anatomy/organMaterial';
+import { Gore11 } from '../core/gore11';
+import { Gore12 } from '../core/gore12';
 import { clamp } from '../core/math';
 
 const tmp = new Vector3(), hit = new Vector3(), normal = new Vector3();
@@ -106,7 +108,7 @@ function subtract(shape: CutMaterial['shape'], p: Vector3, axis: Vector3, streng
     field[i] = d < 0 ? Math.min(-1e-6,d) : Math.max(1e-6,d);
   }
   if (!lost) return;
-  const cut = polygonizeOrgan(shape, field, true, (m?.cuts ?? 0) + 1);
+  const cut = polygonizeOrgan(shape, field, true, (m?.cuts ?? 0) + 1, Gore12.budget && Gore11.flex);
   if (!cut || cut.loss <= (m?.loss ?? 0) + 0.0001 || cut.loss > 0.64) return;
   return sectionFromCut(cut);
 }

@@ -10,8 +10,8 @@ import { archetypeById, rigFor } from '../archetypes';
 import { parseModel } from '../model';
 import { buildInterior, Organ } from './build';
 import { DamageMemory } from './damageMemory';
-import { cutOrgan, type OrganCut } from './organCut';
-import { liningCells, materialPoint } from './organMaterial';
+import { cutOrgan, polygonizeOrgan, type OrganCut } from './organCut';
+import { liningCells, materialPoint, solverCells } from './organMaterial';
 import { volume6 } from './tetra';
 import { organVolumes, type OrganVolume } from './organVolume';
 import { newWoundSpec, WoundKind, WoundRegion } from './wounds';
@@ -76,6 +76,10 @@ describe('cuts through fitted soft anatomy', () => {
         p.set(shape.points, n * 3);
         const clipped = liningCells({material:m, points:new Float32Array(cut.vertices),
           faces:new Uint16Array(cut.triangles), lining:new Uint8Array(n)});
+        expect(cut.cells).toBeUndefined();
+        const loose = polygonizeOrgan(shape, m.field, true, 1, true)!;
+        expect(loose.cells!.length).toBeLessThanOrEqual(2400 * 4);
+        expect(loose.cells).toEqual(solverCells(clipped, n));
         const volume = (t: Uint16Array, keep: boolean) => {
           let sum = 0;
           for (let i = 0; i < t.length; i += 4) {

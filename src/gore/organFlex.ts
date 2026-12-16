@@ -1,6 +1,6 @@
 import { Quaternion, Vector3, Vector4, type InstancedMesh } from 'three';
 import type { OrganSection } from '../characters/anatomy/organId';
-import { collapseAt, liningCells } from '../characters/anatomy/organMaterial';
+import { collapseAt, liningCells, solverCells } from '../characters/anatomy/organMaterial';
 import { volume6, projectVolume } from '../characters/anatomy/tetra';
 import type { OrganPiece } from './organPressure';
 
@@ -43,18 +43,8 @@ export class OrganFlex {
 
   static fit(section: OrganSection, scale: Vector3): OrganFlex | undefined {
     if (!section.material) return;
-    const cells = liningCells(section);
+    const cells = section.cells ?? solverCells(liningCells(section), section.lining.length);
     if (!cells.length) return;
-    if (cells.length > 4 * 2400) {
-      // Keep every lining vertex and edge. Share the volume budget
-      // across the full wall when a large channel crosses the core.
-      const reduced = new Uint16Array(4 * 2400);
-      for (let i = 0; i < 2400; i++) {
-        const k = 4 * Math.floor(i * cells.length / reduced.length);
-        for (let j = 0; j < 4; j++) reduced[4*i+j] = cells[k+j]!;
-      }
-      return new OrganFlex(section, scale, reduced);
-    }
     return new OrganFlex(section, scale, cells);
   }
 
