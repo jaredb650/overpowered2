@@ -1,6 +1,7 @@
 // Animation Studio trigger on /?map=range (desk, slip, intercept, stairs)
 // or /?contract=crucible&map=office&autostart=1&dev=1 (door).
 // tools/shot.mjs runs exactly the same fixture with a 16 ms contact trace.
+import { recordTicks } from './lib/checkpointFilm.mjs';
 import * as steady from './lib/steady.mjs';
 
 const probe = !process.env.OP2_SHEET;
@@ -27,7 +28,7 @@ export default async function support(page, helpers) {
     await helpers.sleep(64);
   }
   const mode = process.env.SUPPORT_SCENE ?? 'desk';
-  if (!['desk', 'slip', 'intercept', 'stairs', 'door'].includes(mode)) throw Error('Unknown SUPPORT_SCENE');
+  if (!['desk', 'slip', 'intercept', 'stairs', 'bridge', 'door'].includes(mode)) throw Error('Unknown SUPPORT_SCENE');
   const side = process.env.SUPPORT_SIDE === '1';
   const clean = process.env.SUPPORT_CLEAN === '1' || side;
   const wet = process.env.SUPPORT_WET === '1';
@@ -104,12 +105,13 @@ export default async function support(page, helpers) {
       return;
     }
     if (!lab) throw Error('The Range fixture requires the lab');
-    const stairs = mode === 'stairs';
+    const stairs = mode === 'stairs', bridge = mode === 'bridge';
     const base = stairs ? 1.08 : 0;
     const eye = stairs ? side ? new V(-4.33, 0.1, 7.8) : new V(-1.95, 0.05, 10.8)
       : side ? new V(2.65, 0.08, 10.24) : new V(-0.31, 0.05, 9.22);
     const target = stairs ? new V(0, 1.68, 7.95) : side ? new V(0.03, 1.4, 7.9) : new V(0.48, 0.86, 7.36);
-    look(eye, target, clean ? (stairs ? 54 : 59) : 0);
+    if (bridge && clean) look(new V(1.58, 0.12, 8.46), new V(0.35, 1.15, 7.43), 38);
+    else look(eye, target, clean ? (stairs ? 54 : 59) : 0);
     const receiver = lab.spawner.place('trooper', new V(0, 0, 7), 'off');
     const incoming = stairs || mode === 'intercept' ? lab.spawner.place('trooper', new V(0, 0, 5.4), 'off') : null;
     receiver.yaw = 0;
@@ -132,7 +134,18 @@ export default async function support(page, helpers) {
         cube(render.scene, 0xcbb376, [2.36, 0.025, 0.055], [0, h - 0.011, z + d / 2 - 0.025]);
       }
     }
-    if (!stairs) {
+    if (bridge) {
+      const table = (z, depth, y, color) => {
+        const at = new V(0.68, y - 0.05, z);
+        physics.addStaticBox(at, new V(0.25,0.05,depth/2), null, 'metal');
+        cube(render.scene, color, [0.5,0.10,depth], at.toArray());
+        for (const end of [-1,1]) {
+          cube(render.scene, 0x354151, [0.39,y-0.1,0.06], [0.68,(y-0.1)/2,z + end*(depth/2-0.08)]);
+        }
+      };
+      table(6.77, 1.4, 1.032, 0x527993);
+      table(7.96, 0.87, 0.992, 0xd6a35e);
+    } else if (!stairs) {
       const R = physics.R;
       moving = physics.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(home.x, home.y, home.z));
       const part = (color, size, at) => {
@@ -206,7 +219,7 @@ export default async function support(page, helpers) {
         const film = gore.blood.contacts;
         trace.push({
           ms: Math.round(1000 * (ctx.time.elapsed - start)), phase: p?.phase, loss: p?.loss, spring: p?.spring, impulse: p?.impulse,
-          load: p?.load, target: p?.point.toArray(), contact: entry ? Math.round(1000 * (entry.at - start)) : undefined,
+          shifted: bridge && p?.transferred, load: p?.load, target: p?.point.toArray(), contact: entry ? Math.round(1000 * (entry.at - start)) : undefined,
           contactImpulse: entry?.bearing?.total, strength: gore.downed(c)?.strength, same: gore.owned.get(c)?.rag === rag,
           back: gore.handedBack(c), standing: gore.downed(c)?.standing, incoming: other?.center.toArray(), hips: rag.center.toArray(),
           shoulder: c.bones[H.upperArmL].getWorldPosition(new V()).toArray(), hand: hand.toArray(), gap: rag.active ? rag.jointGap() : undefined,
@@ -230,7 +243,7 @@ export default async function support(page, helpers) {
         await helpers.shot('frame-' + i * 10);
       }
       await steady.frames(page, 65);
-    } else await steady.frames(page, 145);
+    } else await recordTicks(page, helpers.outDir, 145);
     result.trace = await page.evaluate(() => window.supportTrace);
   }
   return result;

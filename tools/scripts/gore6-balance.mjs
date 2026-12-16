@@ -1,5 +1,6 @@
 // Animation Studio trigger for /?map=range. The probe version runs the same game
 // on the same clock and records the skeleton, damage and the standing drive.
+import { recordTicks } from './lib/checkpointFilm.mjs';
 import * as steady from './lib/steady.mjs';
 
 const probe = !process.env.OP2_SHEET;
@@ -138,7 +139,7 @@ export default async function balance(page, h) {
   }, { take, side, hud, probe, first: Number(process.env.BALANCE_FIRST ?? 16), seed: Number(process.env.BALANCE_SEED ?? 33),
     audit: probe && process.env.BALANCE_AUDIT === '1' });
   if (!probe) return setup;
-  await steady.frames(page, 160);
+  await recordTicks(page, h.outDir, 160);
   return { ...setup, ...await page.evaluate(() => window.balanceReport()) };
 }
 

@@ -7,6 +7,7 @@ import { HumanoidBone as H } from '../characters/rig';
 import { CG, type BalancePlant, type RayHit } from '../core/contracts';
 import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
+import { Gore9 } from '../core/gore9';
 import { clamp, smoothstep } from '../core/math';
 import type { CollapseDrive } from './muscles';
 import type { Rag, RagPart } from './rag';
@@ -21,6 +22,7 @@ const local = new THREE.Quaternion();
 const delta = new THREE.Quaternion();
 const moved = new THREE.Vector3();
 const relative = new THREE.Vector3();
+const onward = new THREE.Vector3(), target = new THREE.Vector3();
 const hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), surface: 'concrete', distance: 0, collider: null };
 
 /** Require the contacted face. A side collision cannot load the top and vice versa. */
@@ -134,6 +136,9 @@ export class HandSupport implements BalancePlant {
   private palm?: RAPIER.Collider;
   private flank = false;
   private absorbed = 0;
+  /** One more plant, only after a real palm reaction on the old face. */
+  transferred = false;
+  private transferSpeed?: THREE.Vector3;
   readonly grip = new THREE.Quaternion();
 
   private find(rag: Rag, drive: CollapseDrive, scale: number): boolean {
@@ -231,6 +236,48 @@ export class HandSupport implements BalancePlant {
       && Math.abs(hit.point.y - this.point.y) < 0.012 * scale;
   }
 
+  /** An edge crossing can be a small vault to the next surface. Keep the
+   * same arm, drive and solver island. The fresh face must produce its
+   * own impulse before the body may put its weight back on the palm. */
+  private nextTop(rag: Rag, drive: CollapseDrive, scale: number): boolean {
+    if (!Gore9.brace || !Gore6.support || this.transferred || this.wall || this.phase !== 'hold' ||
+        !this.palm || !this.surface || this.absorbed < 0.36*scale || !drive.stand?.reeling || drive.stand.told) return false;
+    onward.set(relative.x, 0, relative.z);
+    if (onward.lengthSq() < (0.22 * scale)**2) return false;
+    onward.normalize();
+    for (let i = 0; i < 3; i++) {
+      // Try a landing far enough past the end that the whole palm fits.
+      ray.copy(this.point).addScaledVector(onward, (0.155 + i*0.053)*scale);
+      ray.y += 0.13*scale;
+      if (!rag.physics.raycastInto(ray, down, 0.235*scale, CG.World, hit) ||
+          hit.collider === this.collider || hit.normal.y < 0.98 || hit.distance < 0.081*scale ||
+          !solidFace(hit.collider, true, scale)) continue;
+      const face = hit.collider;
+      target.copy(hit.point);
+      // The heel of the palm must land on the same top. A railing, sensor,
+      // or an obscured edge is a miss, even if the fingertips can reach it.
+      ray.addScaledVector(onward, -0.078*scale);
+      if (!rag.physics.raycastInto(ray, down, 0.235*scale, CG.World, hit) || hit.collider !== face ||
+          hit.normal.y < 0.98 || Math.abs(hit.point.y-target.y) > 0.009*scale) continue;
+      const shoulder = this.fore.parent!.p;
+      to.subVectors(target, shoulder);
+      to.y += 0.062*scale;
+      const d = to.length();
+      if (d < 1e-4 || d > this.reach + 0.1*scale ||
+          rag.physics.raycastInto(shoulder, to.divideScalar(d), d, CG.World, hit)) continue;
+      this.start.copy(this.wrist);
+      this.transferSpeed = this.velocity.clone().clampLength(0, 1.45*scale);
+      this.point.copy(target);
+      this.collider = face;
+      this.surface = new SupportFrame(face);
+      this.transferred = true;
+      this.phase = 'reach';
+      this.age = this.impulse = this.load = this.gap = this.absorbed = 0;
+      return true;
+    }
+    return false;
+  }
+
   /** Let the arm fold for a beat, then skid in the plane of the face. */
   private slide(wall: WallBrace, scale: number, dt: number): void {
     const sink = smoothstep(0.02, 0.235, this.age) * 0.14 * scale;
@@ -324,7 +371,10 @@ export class HandSupport implements BalancePlant {
         this.point.z += relative.z * slip * dt;
       }
     }
-    if (!this.present(rag, scale)) return this.release('edge');
+    if (!this.present(rag, scale)) {
+      if (!this.nextTop(rag, drive, scale)) this.release('edge');
+      return;
+    }
 
     reaction = 0;
     if (this.phase === 'hold' || this.age > 0.11) {
@@ -338,8 +388,11 @@ export class HandSupport implements BalancePlant {
     }
     this.impulse = reaction;
     if (this.phase === 'reach') {
-      this.blend = smoothstep(0, 0.16, this.age);
-      if (!wall) {
+      this.blend = this.transferred ? 1 : smoothstep(0, 0.16, this.age);
+      if (this.transferred) {
+        // Below a full reach. Keep the shoulder over the loaded leg.
+        this.lift = 0.062*scale * Math.sin(Math.PI * smoothstep(0, 0.187, this.age));
+      } else if (!wall) {
         // The slope of smoothstep peaks at 1.5. A 180 mm descent in
         // 200 ms stays below the 1.4 m/s wrist bound even at its peak.
         // A faster target can pull the elbow apart on the landing step.
@@ -351,7 +404,7 @@ export class HandSupport implements BalancePlant {
       const arrived = wall
         ? this.age >= 0.185 + 0.06 * wall.towardZ
           && to.copy(this.offset).applyQuaternion(fore.q).add(fore.p).distanceTo(this.point) < 0.21 * scale
-        : this.blend > 0.85;
+        : this.transferred ? this.age >= 0.141 : this.blend > 0.85;
       if (!arrived || reaction <= 0) {
         if (this.age > 0.36) this.release('miss');
         return;
@@ -377,7 +430,7 @@ export class HandSupport implements BalancePlant {
       if (reaction > 0) wall.push = pressure * smoothstep(0.115, 0.265, this.age);
     } else {
       this.absorbed += reaction;
-      const pressure = this.flank ? clamp(this.absorbed / (3 * scale)) : 1;
+      const pressure = this.flank || this.transferred ? clamp(this.absorbed / (3 * scale)) : 1;
       this.load = pressure * smoothstep(0, 0.085, this.age) * (1 - smoothstep(0.095, 0.215, this.age));
     }
     // A sliding hand can unload for two 30 Hz frames as weight changes feet.
@@ -433,13 +486,18 @@ export class HandSupport implements BalancePlant {
       // through the existing bounded limb spring, just as for a catch step.
       this.velocity.copy(this.wrist);
       this.wrist.set(this.side * 0.011, 0.064, -0.05).multiplyScalar(scale).applyQuaternion(drive.facing).add(this.point);
-      this.wrist.y += this.lift;
-      if (this.phase === 'reach') {
+      if (this.phase === 'reach' && this.transferSpeed) {
+        const duration = 0.173, u = clamp(this.age / duration);
+        this.wrist.lerp(this.start, 1 - smoothstep(0, 1, u));
+        this.wrist.addScaledVector(this.transferSpeed, duration * u * (1-u)*(1-u));
+        this.wrist.y += this.lift;
+      } else if (this.phase === 'reach') {
+        this.wrist.y += this.lift;
         const sideways = this.flank ? smoothstep(0.09, 0.2, this.age) : smoothstep(0.06, 0.17, this.age);
         this.wrist.x += (this.start.x - this.wrist.x) * (1 - sideways);
         this.wrist.z += (this.start.z - this.wrist.z) * (1 - sideways);
         this.wrist.y += (this.start.y - this.wrist.y) * (1 - smoothstep(0, this.flank ? 0.14 : 0.105, this.age));
-      }
+      } else this.wrist.y += this.lift;
       this.velocity.sub(this.wrist).multiplyScalar(-1 / dt).clampLength(0, 5 * scale);
       // Let the spring finish the descent. Driving through the top at full
       // speed separated the elbow and shoulder anchors on a single step.
