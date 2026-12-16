@@ -10,8 +10,10 @@ import { isBlunt } from '../mattock';
 import { clamp, damp, lerp, mulberry32, smoothstep, wrapAngle } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
+import { Gore5 } from '../../core/gore5';
 import { GearResponse } from './gearResponse';
 import { GearResidue } from './gearResidue';
+import { bakeSkids } from './gearSkid';
 import { enqueueIdle } from '../../core/idleBudget';
 import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../../core/contracts';
 import type { CallInId, DamageResult, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordLoad, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
@@ -181,6 +183,7 @@ function bakeReach(def: ViewDef, hard: THREE.Material): void {
       reach[r + 1] = clearByte(Math.sqrt(near2));
     }
     mesh.geometry.setAttribute('aBlood', new THREE.BufferAttribute(reach, 2, true));
+    if (Gore5.firstPerson && mesh.parent === model.root) bakeSkids(mesh.geometry, false);
   }
 }
 const _mInv = new THREE.Matrix4();
@@ -421,6 +424,10 @@ export class Rig implements ViewmodelRig {
 
     this.armR = new Arm(kit, 1);
     this.armL = new Arm(kit, -1);
+    if (Gore5.firstPerson) {
+      bakeSkids(this.armR.mesh.geometry, true);
+      bakeSkids(this.armL.mesh.geometry, true);
+    }
     this.root.add(this.armR.mesh, this.armL.mesh);
     this.execHands = new ExecHands(kit, this.armR, this.armL, SHOULDER_R, SHOULDER_L, POLE_R, POLE_L, () => this.def);
     this.root.add(this.execHands.root);
@@ -1053,11 +1060,14 @@ export class Rig implements ViewmodelRig {
     if (check && this.response && !this.execHands?.owns && !this.ctx.coop?.world?.notMine()) {
       this.response.spray(this.bloodClock, _bd, amount, spread);
     }
-    this.spatterView(_bd, amount, blade, random, spread);
+    // A fatal return has an instant coat. Only the coarse pieces need flight time in that case.
+    const returning = Gore5.firstPerson && check && DevFlags.closeSpatter && DevFlags.returnSpray
+      && from.distanceToSquared(this.ctx.player.eye) < 3.1 ** 2;
+    this.spatterView(_bd, amount, blade, random, spread, returning);
   }
 
   /** The same, from a direction in the view's own space (-Z ahead, +X right). */
-  spatterView(dir: THREE.Vector3, amount: number, blade = false, random = Math.random, spread = 0): void {
+  spatterView(dir: THREE.Vector3, amount: number, blade = false, random = Math.random, spread = 0, returning = false): void {
     if (!DevFlags.vmBlood || !(amount > 0.004)) return;
     const T = VmBloodTuning;
     const now = this.bloodClock;
@@ -1089,7 +1099,7 @@ export class Rig implements ViewmodelRig {
         _be.z -= 1;
         _be.normalize();
       }
-      gear?.deposit(def.model.root, _bd, amount, now + spread * 0.65);
+      gear?.deposit(def.model.root, _bd, amount, now + spread * 0.65, undefined, returning ? now : undefined);
       coat.add(_be.x, _be.y, _be.z, amount, now, blade ? T.evenShareMelee : T.evenShare, random, blade ? 1 : 0, spread);
     }
     const share = amount * (blade ? T.handsMelee : T.hands);
@@ -1102,7 +1112,7 @@ export class Rig implements ViewmodelRig {
       // receives the last few droplets after the other two surfaces.
       const load = spread > 0 ? amount * (i === 1 ? 0.88 : 0.58) : share;
       const flight = spread > 0 ? spread + (i === 1 ? 0.012 : 0.032) : 0;
-      gear?.deposit(arms[i]!.mesh, _bd, load, now + flight * 0.65, arms[i]!.bones[HAND_BONE]);
+      gear?.deposit(arms[i]!.mesh, _bd, load, now + flight * 0.65, arms[i]!.bones[HAND_BONE], returning ? now : undefined);
       this.handCoats[i]!.add(_be.x, _be.y, _be.z, load, now, T.evenShare, random, 0, flight);
     }
   }
