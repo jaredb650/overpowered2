@@ -1,4 +1,5 @@
 import { Matrix4, Ray, Triangle, Vector3, type InstancedMesh } from 'three';
+import { looseVolume } from '../characters/anatomy/organVolume';
 import { polygonizeOrgan } from '../characters/anatomy/organCut';
 import { SECTION_VERTICES, type CutMaterial, type OrganSection } from '../characters/anatomy/organId';
 import { materialPoint, sectionFromCut } from '../characters/anatomy/organMaterial';
@@ -10,9 +11,9 @@ const ray = new Ray(), matrix = new Matrix4();
 const start = new Vector3(), direction = new Vector3(), original = new Vector3();
 const posed = new Float32Array(3 * SECTION_VERTICES);
 
-function seat(p: Vector3, data: ArrayLike<number>, knee: number): void {
-  normal.fromArray(data);
-  const h = p.dot(normal) + data[3]!;
+function seat(p: Vector3, data: ArrayLike<number>, k: number, knee: number): void {
+  normal.fromArray(data, k);
+  const h = p.dot(normal) + data[k+3]!;
   if (h >= knee || normal.lengthSq() < 0.5) return;
   const t = clamp(0.5 + 0.5*h/knee);
   tmp.copy(p).addScaledVector(normal, -p.dot(normal));
@@ -21,38 +22,44 @@ function seat(p: Vector3, data: ArrayLike<number>, knee: number): void {
 
 /** Evaluate the same bend and both contact planes as deformOrgan only
  * after a broad phase hit. A hole between two lobes remains empty. */
-function pose(mesh: InstancedMesh, count: number): void {
+function pose(mesh: InstancedMesh, count: number, slot: number): void {
   const g = mesh.geometry.attributes;
   const low = g.aOrganLow!.array, high = g.aOrganHigh!.array;
-  const across = low[3]! < 0;
-  const m = mesh.instanceMatrix.array;
+  const off = 4*slot, across = low[off+3]! < 0;
+  mesh.getMatrixAt(slot, matrix);
+  const m = matrix.elements;
   const k = Math.max(0.002, 0.17 * Math.hypot(m[4], m[5], m[6]));
-  matrix.fromArray(m).setPosition(0,0,0);
+  const x = m[12], y0 = m[13], z = m[14];
+  matrix.setPosition(0,0,0);
   for (let i = 0; i < count; i++) {
     a.fromBufferAttribute(g.position!, i);
     const y = across ? a.x : a.y;
     const lag = y < 0 ? low : high;
-    const u = y * Math.abs(lag[3]!);
-    const bend = 0.5 * lag[across ? 0 : 1]! * Math.abs(u) * u;
+    const u = y * Math.abs(lag[off+3]!);
+    const bend = 0.5 * lag[off + (across ? 0 : 1)]! * Math.abs(u) * u;
     const width = 1 / Math.sqrt(Math.max(0.12, 1 + 3 * bend));
-    a.multiplyScalar(width).addScaledVector(b.fromArray(lag), u*y);
+    a.multiplyScalar(width).addScaledVector(b.fromArray(lag, off), u*y);
     if (across) a.x = y * (1 + bend);
     else a.y = y * (1 + bend);
     a.applyMatrix4(matrix);
-    seat(a, g.aOrganSide!.array, k);
-    seat(a, g.aOrganSeat!.array, k);
-    a.x += m[12]; a.y += m[13]; a.z += m[14];
+    if (g.aOrganSide) seat(a, g.aOrganSide.array, off, k);
+    if (g.aOrganSeat) seat(a, g.aOrganSeat.array, off, k);
+    a.x += x; a.y += y0; a.z += z;
     a.toArray(posed, 3*i);
   }
 }
 
-export function intersectSection(mesh: InstancedMesh, s: OrganSection, from: Vector3, dir: Vector3,
-    max: number, material?: Vector3): number {
-  if (!mesh.visible) return -1;
+/** A shared uncut instance supplies its own triangles. A cut uses its
+ * current soft wall and maps the result back through the crossing keys. */
+export function intersectSection(mesh: InstancedMesh, s: OrganSection | undefined, from: Vector3, dir: Vector3,
+    max: number, material?: Vector3, slot = 0): number {
+  if (!mesh.visible || slot >= mesh.count) return -1;
+  const count = s?.lining.length ?? mesh.geometry.attributes.position!.count;
+  if (count > SECTION_VERTICES) return -1;
   ray.set(from, dir);
-  pose(mesh, s.lining.length);
+  pose(mesh, count, slot);
   let triangle = -1;
-  const f = s.faces;
+  const f = s?.faces ?? mesh.geometry.index!.array;
   for (let i = 0; i < f.length; i += 3) {
     a.fromArray(posed, f[i]! * 3);
     b.fromArray(posed, f[i+1]! * 3);
@@ -65,10 +72,15 @@ export function intersectSection(mesh: InstancedMesh, s: OrganSection, from: Vec
     if (material) Triangle.getBarycoord(hit, a, b, c, bary);
   }
   if (triangle < 0) return -1;
-  if (material && s.material) {
+  if (material && s?.material) {
     materialPoint(s.material, f[triangle]!, material).multiplyScalar(bary.x);
     material.addScaledVector(materialPoint(s.material, f[triangle+1]!, b), bary.y);
     material.addScaledVector(materialPoint(s.material, f[triangle+2]!, c), bary.z);
+  } else if (material) {
+    const pos = mesh.geometry.attributes.position!;
+    material.fromBufferAttribute(pos, f[triangle]!).multiplyScalar(bary.x);
+    material.addScaledVector(b.fromBufferAttribute(pos, f[triangle+1]!), bary.y);
+    material.addScaledVector(c.fromBufferAttribute(pos, f[triangle+2]!), bary.z);
   }
   return max;
 }
@@ -76,7 +88,12 @@ export function intersectSection(mesh: InstancedMesh, s: OrganSection, from: Vec
 /** Subtract from the existing signed distances. All cuts use the same
  * field, including previously exposed material on the far side. */
 export function deepen(m: CutMaterial, p: Vector3, axis: Vector3, strength: number): OrganSection | undefined {
-  const { points, grain, radius } = m.shape, field = m.field.slice();
+  return subtract(m.shape, p, axis, strength, m);
+}
+
+function subtract(shape: CutMaterial['shape'], p: Vector3, axis: Vector3, strength: number, m?: CutMaterial): OrganSection | undefined {
+  const { points, grain, radius } = shape;
+  const field = m ? m.field.slice() : new Float32Array(points.length/3).fill(Infinity);
   const width = radius * (0.14 + 0.115 * strength);
   const depth = radius * (0.24 + 0.58 * strength);
   let lost = false;
@@ -89,9 +106,21 @@ export function deepen(m: CutMaterial, p: Vector3, axis: Vector3, strength: numb
     field[i] = d < 0 ? Math.min(-1e-6,d) : Math.max(1e-6,d);
   }
   if (!lost) return;
-  const cut = polygonizeOrgan(m.shape, field, true, m.cuts + 1);
-  if (!cut || cut.loss <= m.loss + 0.0001 || cut.loss > 0.64) return;
+  const cut = polygonizeOrgan(shape, field, true, (m?.cuts ?? 0) + 1);
+  if (!cut || cut.loss <= (m?.loss ?? 0) + 0.0001 || cut.loss > 0.64) return;
   return sectionFromCut(cut);
+}
+
+/** A hit on an intact loose piece has no mounted material to inherit.
+ * Work in the exact coordinates of its shared draw until it has a cut. */
+export function openLoose(mesh: InstancedMesh, slot: number, id: number, point: Vector3,
+    dir: Vector3, strength: number): OrganSection | undefined {
+  if (dir.lengthSq() < 1e-6) return;
+  start.copy(point).addScaledVector(dir, -0.006);
+  if (intersectSection(mesh, undefined, start, dir, 0.038, original, slot) < 0) return;
+  mesh.getMatrixAt(slot, matrix);
+  direction.copy(dir).transformDirection(matrix.invert());
+  return subtract(looseVolume(mesh.geometry, id), original, direction, strength);
 }
 
 export function reopenSection(mesh: InstancedMesh, s: OrganSection, scale: Vector3, point: Vector3,

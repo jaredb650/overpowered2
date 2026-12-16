@@ -72,8 +72,13 @@ export class OrganDetail {
       this.position.setXYZ(i, v.x, v.y, v.z);
       if (section.material) materialPoint(section.material, i, v).divide(section.material.shape.bounds).multiply(this.scale);
       this.damage.setXYZW(i, v.x, v.y, v.z, -1 - lining[i]! / 127);
-      const j = ((section.material?.keys[i] ?? i) * 37) % palette.count;
-      this.color.setXYZ(i, palette.getX(j), palette.getY(j), palette.getZ(j));
+      if (section.material?.shape.colors) {
+        materialPoint(section.material, i, v, section.material.shape.colors);
+        this.color.setXYZ(i, v.x, v.y, v.z);
+      } else {
+        const j = ((section.material?.keys[i] ?? i) * 37) % palette.count;
+        this.color.setXYZ(i, palette.getX(j), palette.getY(j), palette.getZ(j));
+      }
     }
     this.flex = Gore11.flex ? OrganFlex.fit(section, this.scale) : undefined;
     if (previous && old && this.flex) this.flex.carry(old, previous, section, this.position.array as Float32Array);

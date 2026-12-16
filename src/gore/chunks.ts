@@ -9,7 +9,8 @@ import { Gore6 } from '../core/gore6';
 import { Gore11 } from '../core/gore11';
 import { Gore12 } from '../core/gore12';
 import { OrganDetail } from './organDetail';
-import { intersectSection, reopenSection } from './organReopen';
+import { Organ } from '../characters/anatomy/organId';
+import { intersectSection, openLoose, reopenSection } from './organReopen';
 import type { DamageInfo } from '../core/contracts';
 import { coating, laminate } from './visorChips';
 import { membrane } from './membrane';
@@ -302,6 +303,8 @@ const KIT_BOX: Partial<Record<Exclude<ChunkKind, CutKind>, number>> = {
   cranium: 0.42, jaw: 0.3, brain: 0.3, eye: 0.17, ribsUL: 0.055, ribsLL: 0.055, ribsUR: 0.055, ribsLR: 0.055, sternum: 0.035, spine: 0.045,
 };
 const ORGAN_SET: ReadonlySet<ChunkKind> = new Set(ORGANS);
+// Both loose lungs use the same shared mesh and material response.
+const SHAPE_ID: Record<OrganKind, number> = { lung: Organ.lungL, liver: Organ.liver, heart: Organ.heart, stomach: Organ.stomach };
 const SOFT_PIECES: ReadonlySet<ChunkKind> = new Set([...ORGANS, 'meat', 'viscera', 'brain', 'eye']);
 const WET_CHUNK = { wet: true };
 const DRY_CHUNK = { wet: false };
@@ -1026,13 +1029,31 @@ export class ChunkField {
     }
   }
 
+  private sectionLimit(): number {
+    const r = this.ctx.render, q = r.qualityLevel ?? 0;
+    return !Gore11.shape || r.dynamicResolution?.starved || q < 2 ? 0 : q === 3 ? 4 : 2;
+  }
+
+  /** Give an uncut loose piece its first material field only when we
+   * can afford to show the result. A directional injury without a mesh
+   * must never be mistaken for a pristine surface. */
+  private freshMesh(c: Chunk): THREE.InstancedMesh | undefined {
+    if (!Gore12.fresh || !Gore11.reopen || !c.inertia || c.inertia.section || c.dry ||
+        this.ctx.viewmodel?.execHands?.execActive) return;
+    let free = this.sectionLimit();
+    if (!free || this.ctx.render.camera.position.distanceToSquared(c.p) > 36) return;
+    for (const d of this.details) if (d.section && --free === 0) return;
+    const mesh = this.meshes.get(c.kind)!;
+    if (mesh.visible && c.slot < mesh.count && mesh.geometry.attributes.aOrganDamage?.getW(c.slot) === 0) return mesh;
+  }
+
   /** Keep the closest fitted surfaces. Hysteresis prevents two nearly
    * equal distances exchanging a mesh every frame. Loss of detail never
    * changes the owning body, pose, pressure, age or retained shape. */
   private updateSections(dt: number): void {
     const { render } = this.ctx, { chosen, ranks } = this;
     const q = render.qualityLevel ?? 0;
-    const limit = !Gore11.shape || render.dynamicResolution?.starved || q < 2 ? 0 : q === 3 ? 4 : 2;
+    const limit = this.sectionLimit();
     chosen.length = 0;
     if (limit) for (const c of this.aliveOrgans) {
       if (!c.inertia?.section || c.slot >= this.meshes.get(c.kind)!.count) continue;
@@ -1238,8 +1259,8 @@ export class ChunkField {
   bursts = 0;
 
   /**
-   * The nearest organ a ray meets within `maxDist`, as its distance, or -1. `hit` then holds it for `burstHit`. Organs
-   * are a few dozen spheres at most.
+   * The nearest organ a ray meets within `maxDist`, or -1. Test a loose
+   * bound before looking up a view or evaluating any posed vertices.
    */
   raycastOrgan(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
     let best = maxDist;
@@ -1248,14 +1269,18 @@ export class ChunkField {
     for (let i = 0; i < organs.length; i++) {
       const c = organs[i]!;
       const detail = Gore11.reopen && c.detail?.section?.material && c.detail.mesh.visible ? c.detail : undefined;
-      const r = detail ? 2.25 * Math.max(c.hx, c.hy, c.hz) + 0.025 : c.bulk * 1.1;
+      const proxy = c.bulk * 1.1;
+      const r = detail || Gore12.fresh && Gore11.reopen ? Math.max(proxy, 2.25 * Math.max(c.hx, c.hy, c.hz) + 0.025) : proxy;
       const mx = c.p.x - origin.x, my = c.p.y - origin.y, mz = c.p.z - origin.z;
       const along = mx * dir.x + my * dir.y + mz * dir.z;
-      if (along < (detail ? -r : 0) || along - r > best) continue;
+      if (along < -r || along - r > best) continue;
       const off2 = mx * mx + my * my + mz * mz - along * along;
       if (off2 > r * r) continue;
-      const t = detail ? intersectSection(detail.mesh, detail.section!, origin, dir, best) : along - Math.sqrt(r * r - off2);
-      if (detail && t < 0) continue;
+      const mesh = detail?.mesh ?? this.freshMesh(c);
+      if (!mesh && (along < 0 || off2 > proxy * proxy)) continue;
+      const t = mesh ? intersectSection(mesh, detail?.section, origin, dir, best, undefined, detail ? 0 : c.slot)
+        : along - Math.sqrt(proxy * proxy - off2);
+      if (mesh && t < 0) continue;
       if (t < best) {
         best = Math.max(0, t);
         this.hit = c;
@@ -1271,7 +1296,7 @@ export class ChunkField {
     return this.hit;
   }
 
-  /** Moderate hits can open an already fitted piece twice more. The
+  /** Moderate hits can open a fresh or already fitted piece twice. The
    * terminal burst remains the fallback for forceful contacts, exhausted
    * material, cooked pieces, old saves and low detail. */
   burstHit(handle: unknown, dir: THREE.Vector3, damage?: DamageInfo, point?: THREE.Vector3): boolean {
@@ -1279,15 +1304,18 @@ export class ChunkField {
     if (!c || !ORGAN_SET.has(c.kind) || this.slots.get(c.kind)?.[c.slot] !== c) return false;
     if (!c.alive) return true;
     const view = c.detail;
-    if (Gore11.reopen && view?.section?.material && c.inertia && !c.dry && point && damage &&
+    if (Gore11.reopen && c.inertia && !c.dry && point && damage &&
         !damage.gib && (damage.type === 'bullet' || damage.type === 'pellet') && damage.amount > 0 && damage.amount < 90) {
       const strength = Math.min(1, damage.amount / 70);
-      const next = reopenSection(view.mesh, view.section, view.scale, point, dir, strength);
+      const shared = view ? undefined : this.freshMesh(c);
+      const next = view?.section?.material ? reopenSection(view.mesh, view.section, view.scale, point, dir, strength)
+        : shared ? openLoose(shared, c.slot, SHAPE_ID[c.kind as OrganKind], point, dir, strength) : undefined;
       if (next?.material) {
         c.inertia.section = next;
         c.inertia.mark(next.material);
-        view.bind(next, this.meshes.get(c.kind)!, c.slot);
-        view.flex?.disturb(dir, -1.7);
+        if (view) view.bind(next, this.meshes.get(c.kind)!, c.slot);
+        else this.updateSections(0);
+        c.detail?.flex?.disturb(dir, -1.7);
         c.wobV += 2.4;
         const kick = 0.64 + 1.6 * strength;
         this.kick(c, c.v.x + dir.x*kick, c.v.y + dir.y*kick + 0.43, c.v.z + dir.z*kick);

@@ -255,6 +255,86 @@ describe('a clipped piece has its own soft interior after separation', () => {
   });
 });
 
+describe('new openings on intact loose pieces', () => {
+  it.each(['lung','heart','liver','stomach'] as const)('uses the visible %s instance, including its pose and colour', async kind => {
+    const { field, spawn, tick, render } = await scene();
+    vi.spyOn(Math, 'random').mockImplementation(mulberry32(511));
+    const other = spawn(kind, -1, null), target = spawn(kind, 1, null);
+    target.body?.setAngvel(v(), true);
+    tick(3);
+    const common = field['meshes'].get(kind)!;
+    const before = common.instanceMatrix.array.slice(16, 32);
+    expect(target.slot).toBe(1);
+    expect(target.detail).toBeUndefined();
+    expect(field['details']).toHaveLength(0);
+    const dir = v(-0.12, -0.03, -1).normalize();
+    const from = target.p.clone().addScaledVector(dir, -0.5);
+    const range = field.raycastOrgan(from, dir, 1);
+    expect(range).toBeGreaterThan(0.18);
+    expect(range).toBeLessThan(0.5);
+    expect(field.organHit).toBe(target);
+    expect(field.raycastOrgan(from, dir, range - 0.001)).toBe(-1);
+    const point = from.addScaledVector(dir, range);
+    const damage = { type: 'bullet' as const, amount: 44, point, dir, force: 1, source: 'range' };
+    field.burstHit(target, dir, damage, point);
+    expect(other.detail).toBeUndefined();
+    expect(other.alive && target.alive).toBe(true);
+    const detail = target.detail!, s = detail.section!, m = s.material!;
+    expect(m.cuts).toBe(1);
+    expect(m.loss).toBeGreaterThan(0);
+    expect(m.field.every(Number.isFinite)).toBe(true);
+    // Every edge has one oppositely wound neighbour, including the
+    // seam where a new opening meets the old welded exterior.
+    const edges = new Set<number>(), n = s.lining.length;
+    for (let i = 0; i < s.faces.length; ++i) {
+      const a = s.faces[i]!, b = s.faces[i%3 === 2 ? i-2 : i+1]!;
+      if (a === b || a >= n || b >= n) throw Error('Invalid edge');
+      edges.add(a*n+b);
+    }
+    expect(edges.size).toBe(s.faces.length);
+    expect([...edges].every(k => edges.has((k % n)*n + Math.floor(k/n)))).toBe(true);
+    expect(detail.mesh.instanceMatrix.array).toEqual(before);
+    expect(common.instanceMatrix.array[16]).toBe(0);
+    expect(detail.flex!.volume.length).toBeGreaterThan(0);
+    const original = common.geometry.getAttribute('color');
+    const color = detail.mesh.geometry.getAttribute('color');
+    let matches = 0;
+    for (let i = 0; i < m.keys.length; ++i) {
+      const key = m.keys[i]!, j = Math.floor(key/m.field.length);
+      if (j >= original.count || key % m.field.length !== j) continue;
+      if (original.getX(j) === color.getX(i) && original.getY(j) === color.getY(i) && original.getZ(j) === color.getZ(i)) matches++;
+    }
+    expect(matches).toBeGreaterThan(80);
+    tick(3);
+    expect(detail.flex?.steps).toBeGreaterThan(0);
+    render.qualityLevel = 1;
+    tick();
+    expect(target.detail).toBeUndefined();
+    expect(common.geometry.getAttribute('aOrganDamage').getW(target.slot)).toBeCloseTo(m.loss);
+    render.qualityLevel = 3;
+    tick();
+    expect(target.detail!.section).toBe(s);
+    field.clear();
+    expect(target.inertia?.section).toBeUndefined();
+  });
+
+  it('keeps the burst if all detailed views are occupied', async () => {
+    const { field, spawn, tick, render } = await scene();
+    render.qualityLevel = 2;
+    spawn('heart', -1);
+    spawn('heart', -2);
+    const p = spawn('liver', 1, null);
+    tick(1);
+    const dir = v(0,0,-1), origin = p.p.clone().add(v(0,0,0.4));
+    const d = field.raycastOrgan(origin, dir, 1);
+    expect(field.organHit).toBe(p);
+    const point = origin.addScaledVector(dir,d);
+    field.burstHit(p, dir, { amount: 24, type: 'bullet', point, dir, force: 1, source: 'range' }, point);
+    expect(field.bursts).toBe(1);
+    expect(field['details']).toHaveLength(2);
+  });
+});
+
 describe('repeated contacts with retained sections', () => {
   it('lets a ray through a through-cut and hits the surviving rim on the same pose', async () => {
     const { field, spawn, tick } = await scene();

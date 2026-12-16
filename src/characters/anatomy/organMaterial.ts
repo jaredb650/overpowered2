@@ -4,11 +4,12 @@ import { Organ, SECTION_INDICES, SECTION_VERTICES, type CutMaterial, type OrganS
 
 /** Original material coordinate of a retained crossing, before collapse,
  * skinning, inertia or contact with a support. */
-export function materialPoint(m: CutMaterial, i: number, out: Vector3): Vector3 {
-  const p = m.shape.points, key = m.keys[i]!, n = m.field.length;
+export function materialPoint(m: CutMaterial, i: number, out: Vector3, p = m.shape.points): Vector3 {
+  const key = m.keys[i]!, n = m.field.length;
   const a = Math.floor(key / n), b = key % n;
   const t = a === b ? 0 : m.field[a]! / (m.field[a]! - m.field[b]!);
-  const x = 3 * a, y = 3 * b;
+  // Tints repeat down a radial column. Positions include every level.
+  const x = 3 * a % p.length, y = 3 * b % p.length;
   return out.set(p[x] * (1 - t) + p[y] * t, p[x+1] * (1 - t) + p[y+1] * t, p[x+2] * (1 - t) + p[y+2] * t);
 }
 
