@@ -113,10 +113,16 @@ export default async function recovery(page, { outDir }) {
     const normal = new V(Math.sin((o.heading * Math.PI) / 4), 0, Math.cos((o.heading * Math.PI) / 4));
     let shelf, roof;
     if (o.shelf || o.roof) {
-      const code = await (await fetch('/src/fx/liquid.ts')).text();
-      const T = await import(code.match(/from "([^"]*\/three\.js[^"]*)"/)[1]);
+      // Use the Range's own constructors in both Vite and the packaged game.
+      // A deployed bundle has no source modules to fetch.
+      let Mesh, BoxGeometry;
+      render.scene.traverse(object => {
+        if (!Mesh && object.type === 'Mesh' && !object.isInstancedMesh && !object.isSkinnedMesh) Mesh = object.constructor;
+        if (object.geometry?.type === 'BoxGeometry') BoxGeometry = object.geometry.constructor;
+      });
+      if (!Mesh || !BoxGeometry) throw Error('Range fixture needs a mesh and a box in the scene');
       const block = (x, y, z, w, h, d) => {
-        const m = new T.Mesh(new T.BoxGeometry(w, h, d), render.materials.world('concrete'));
+        const m = new Mesh(new BoxGeometry(w, h, d), render.materials.world('concrete'));
         m.position.set(x, y, 4 + z);
         m.castShadow = m.receiveShadow = true;
         render.scene.add(m);
