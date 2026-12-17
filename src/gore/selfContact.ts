@@ -41,12 +41,15 @@ for (let i = 4; i < 16; i++)
 export function socketGroups(bone: number, uid: number): number {
   const tag = tags[uid % tags.length]!;
   if (shoulder(bone)) return groups(ARM | tag, 0xffff);
+  // Forearms and gloves also touch the corners of the vest. The ordinary
+  // bit keeps the chest's broad capsule active for them as well.
+  if (bone >= H.foreArmL && bone <= H.handR) return groups(NORMAL | ARM, 0xffff);
   if (bone === H.head) return groups(HEAD | tag, 0xffff);
   if (bone === H.neck) return groups(NORMAL, ~(HEAD | tag));
   if (bone === H.chest) return groups(CHEST, ~(ARM | tag));
   return ORDINARY;
 }
 
-/** Inner ribcage. Only a shoulder can reach it without hitting the outer shell first. */
+/** The rounded vest catches the sleeves and hands where the world capsule curves away. */
 export const RIB_GROUPS = groups(NORMAL, ARM);
 export const CHIN_GROUPS = groups(NORMAL, CHEST);

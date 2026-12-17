@@ -577,10 +577,23 @@ export class MessField {
     return true;
   };
 
+  /** The wake check uses the entire sweep. The physics solver sees the
+   * intermediate poses when a frame has more than one step. */
+  doorsBeforeStep(fraction = 1): void {
+    this.wakeByPanels();
+    if (fraction === 1 && !this.door.split) return;
+    const { elapsed } = this.ctx.time;
+    if (!this.door.split && (!Gore6.support || this.door.guidingUntil < elapsed)) return;
+    for (const panel of movingPanels(this.ctx.physics)) {
+      if (panel.at === elapsed) this.door.sample(panel, fraction);
+    }
+    this.door.split = fraction < 1;
+  }
+
   /** The Office poses its leaves before the physics step. Wake a body
    * against the new face before the next pose can overrun the same limb.
    * All substeps and the post-step pass share a single wake allowance. */
-  doorsBeforeStep(): void {
+  private wakeByPanels(): void {
     const { elapsed, dt } = this.ctx.time;
     const t = MessTuning;
     if ((!Gore6.support && !Gore6.aging) || elapsed === this.doorsAt || !t.push || dt <= 0 || dt > 0.06) return;
@@ -1410,7 +1423,8 @@ export class MessField {
     this.pending.length = 0;
     this.props?.clear();
     this.bearingCursor = 0;
-    this.doorsAt = -1;
+    this.doorsAt = this.door.guidingUntil = -1;
+    this.door.split = false;
     this.rests.length = 0;
     this.blockedScratch.clear();
     this.shapes = 0;

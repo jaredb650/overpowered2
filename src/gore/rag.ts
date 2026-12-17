@@ -586,7 +586,7 @@ export class Rag {
     return this.restShapes[i]!;
   }
 
-  /** Solver-only surface inside the main chest. Never baked into the sleeping body. */
+  /** Solver-only contact surfaces. Never baked into the sleeping body. */
   private ribs?: RAPIER.Collider;
   private chin?: RAPIER.Collider;
 
@@ -748,7 +748,9 @@ export class Rag {
         const hit = defs[b]!.hit;
         if (!hit) continue;
         // What the body rests on. Its mass is still the share of the hit capsule's volume, so a foot keeps its weight.
-        const shape = (RagTuning.heelFeet ? defs[b]!.collider : undefined) ?? hit;
+        const palm = defs[b]!.name === 'handL' || defs[b]!.name === 'handR';
+        const fitted = palm ? sockets : RagTuning.heelFeet;
+        const shape = (fitted ? defs[b]!.collider : undefined) ?? hit;
         const stump = source.hasStandIn?.(b) === true;
         // Capsule ends in this body's frame, through the bone that owns them. A partial-head stand-in gets a compact
         // stump collider so the missing top of the skull does not lever against the floor.
@@ -780,14 +782,18 @@ export class Rag {
         const collider = world.createCollider(col, part.body);
         this.boneShapes[b] = collider;
         if (sockets && b === H.chest && !stump && (owner[H.upperArmL] || owner[H.upperArmR])) {
-          // Leave space around the shoulder sockets. On a standard rig this spans 30 cm
-          // across the ribs, inside the 44 cm outer capsule. Scale to the narrower of the
-          // chest and the shoulder spacing, including for broad and short characters.
-          const inner = Math.min(radius * 0.91, 0.7 * defs[H.upperArmL]!.offset[0]);
-          const ribs = R.ColliderDesc.capsule(len * 0.14, inner)
+          // A rounded vest leaves a pocket under the shoulder pivot while keeping
+          // the elbow out of the front and back corners on an oblique landing.
+          const shoulder = defs[H.upperArmL]!.offset;
+          const width = Math.min(radius * 1.2, shoulder[0] * 0.82);
+          const height = Math.min(radius * 0.91, shoulder[1] * 0.54);
+          const depth = Math.min(radius, shoulder[0] * 0.76);
+          const corner = Math.min(height, depth, width) * 0.49;
+          const ribs = R.ColliderDesc.roundCuboid(height - corner, width - corner, depth - corner, corner)
             .setRotation(_q)
-            .setTranslation((_a.x + _b.x) / 2, (_a.y + _b.y) / 2, (_a.z + _b.z) / 2)
+            .setTranslation((_a.x + _b.x) / 2, shoulder[1] * 0.36, (_a.z + _b.z) / 2)
             .setMass(0).setFriction(0.32)
+            .setFrictionCombineRule(R.CoefficientCombineRule.Min)
             .setActiveCollisionTypes(R.ActiveCollisionTypes.DYNAMIC_DYNAMIC)
             .setCollisionGroups(collisionGroups).setSolverGroups(RIB_GROUPS);
           this.ribs = world.createCollider(ribs, part.body);

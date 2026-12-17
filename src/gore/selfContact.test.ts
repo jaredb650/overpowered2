@@ -1,9 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
+import { DoorSweep, RestSupport } from './restSupport';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import { HumanoidBone as H } from '../characters/rig';
 import { Physics } from '../physics/Physics';
-import { BodyFilter, pairKey, Rag } from './rag';
+import { BodyFilter, pairKey, Rag, RagTuning } from './rag';
 import { TestDummy } from './testDummy';
 
 let physics: Physics;
@@ -20,9 +21,9 @@ afterEach(() => {
   actors.length = 0;
 });
 
-function body(x = 0, folded = false): Rag {
+function body(x = 0, folded = false, height = 0): Rag {
   const c = new TestDummy(rigFor(archetypeById('trooper')));
-  c.root.position.x = x;
+  c.root.position.set(x, height, 0);
   if (folded) {
     c.bones[H.upperArmL]!.rotation.set(-0.25, 0, -0.86);
     c.bones[H.foreArmL]!.rotation.set(-1.15, 0, 0);
@@ -138,5 +139,68 @@ describe('physical upper body contacts', () => {
     expect(rag.mass).toBeCloseTo(mass, 4);
     expect(rag.partFor(H.chest).body.numColliders()).toBe(3);
     expect(rag.contactShape(H.chest)!.isValid()).toBe(true);
+  });
+});
+
+describe('support beside a joint', () => {
+  it('keeps the weight on a palm when there is no torso contact', () => {
+    const rag = body(0, false, 1);
+    const palm = rag.contactShape(H.handL)!;
+    const pad = rag.source.rig.bones[H.handL]!.collider!;
+    const hit = rag.source.rig.bones[H.handL]!.hit!;
+    expect(pad.radius).toBeGreaterThan(hit.radius);
+    expect(palm.radius()).toBeCloseTo(pad.radius * RagTuning.colliderScale, 5);
+    const at = new Vector3().copy(palm.translation());
+    const up = new Vector3(0, palm.halfHeight(), 0).applyQuaternion(palm.rotation());
+    at.y -= Math.abs(up.y) + palm.radius() + 0.047;
+    const ledge = physics.addStaticBox(at, new Vector3(0.09, 0.05, 0.14), null, 'concrete');
+    try {
+      for (const part of rag.parts) part.body.setLinvel({ x: 0, y: -0.6, z: 0 }, true);
+      step(rag);
+      const support = RestSupport.capture(rag);
+      expect(support?.collider.handle).toBe(ledge.handle);
+      expect(support?.moved()).toBe(false);
+      ledge.setTranslation(at.add(new Vector3(0, -0.1, 0)));
+      expect(support?.moved()).toBe(true);
+    } finally {
+      physics.world.removeCollider(ledge, true);
+    }
+  });
+
+  it.each([0, 0.55])('samples the hinge arc and restores the final pose with the origin at %s m', offset => {
+    const pivot = new Vector3(5, 0, -1);
+    const up = new Vector3(0, 1, 0);
+    const before = 0.4,
+      yaw = -0.6;
+    const place = (angle: number) => new Vector3(offset, 1.25, 0).applyAxisAngle(up, angle).add(pivot);
+    const collider = physics.addStaticBox(
+      place(yaw),
+      new Vector3(0.55, 1.25, 0.04),
+      new Quaternion().setFromAxisAngle(up, yaw),
+      'concrete',
+    );
+    const panel = { collider, pivot, before, yaw, width: 1.1, height: 2.5, depth: 0.08, at: 6, solid: () => true };
+    const end = collider.translation(),
+      rotation = collider.rotation();
+    const sweep = new DoorSweep();
+    const sample = (_dt: number, u = 1) => {
+      sweep.sample(panel, u);
+      const angle = before + (yaw - before) * u;
+      expect(place(angle).distanceTo(collider.translation())).toBeLessThan(1e-5);
+      const normal = new Vector3(0, 0, 1).applyQuaternion(collider.rotation());
+      expect(normal.distanceTo(new Vector3(Math.sin(angle), 0, Math.cos(angle)))).toBeLessThan(1e-5);
+      seen.push(u);
+    };
+    const seen: number[] = [];
+    physics.preStep.add(sample);
+    try {
+      physics.step(1 / 20);
+      expect(seen).toEqual([1 / 3, 2 / 3, 1]);
+      expect(collider.translation()).toEqual(end);
+      expect(collider.rotation()).toEqual(rotation);
+    } finally {
+      physics.preStep.delete(sample);
+      physics.world.removeCollider(collider, true);
+    }
   });
 });

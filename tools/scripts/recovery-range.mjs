@@ -29,7 +29,8 @@ export default async function recovery(page, { outDir }) {
     sheet: !!env.OP2_SHEET,
     armed: !!env.ARMED,
     follow: +(env.FOLLOW ?? 0.28),
-    detail: !!env.DETAIL,
+    detail: !!env.DETAIL || !!env.MESH,
+    mesh: !!env.MESH,
     shelf: env.SHELF?.split(',').map(Number),
     roof: env.ROOF?.split(',').map(Number),
     drop: +(env.DROP ?? -1),
@@ -70,7 +71,8 @@ export default async function recovery(page, { outDir }) {
     c.setLod(0, true);
     render.scene.add(c.root);
     if (!o.armed) for (const prop of c.props) if (prop.bone === 10) prop.object.visible = false;
-    const vertices = [];
+    const vertices = [],
+      torso = [];
     if (o.detail) {
       const geo = c.mesh.geometry,
         skin = geo.getAttribute('skinIndex'),
@@ -82,6 +84,20 @@ export default async function recovery(page, { outDir }) {
         if (b > 10 || weight.getX(i) < 0.97) continue;
         point.fromBufferAttribute(cur, i).applyMatrix4(c.mesh.bindMatrix).applyMatrix4(c.mesh.skeleton.boneInverses[b]);
         vertices.push([b, ...point.toArray().map(u => Math.round(u * 10000))]);
+      }
+      // Rigid chest triangles in chest space. Used only for checking penetration after the run.
+      if (o.mesh) {
+        const ids = geo.index;
+        const vertex = i => (ids ? ids.getX(i) : i);
+        const count = ids?.count ?? cur.count;
+        const chosen = i => skin.getX(i) === 2 && weight.getX(i) >= 0.97;
+        for (let i = 0; i < count; i += 3) {
+          if (!chosen(vertex(i)) || !chosen(vertex(i + 1)) || !chosen(vertex(i + 2))) continue;
+          for (let j = i; j < i + 3; j++) {
+            point.fromBufferAttribute(cur, vertex(j)).applyMatrix4(c.mesh.bindMatrix).applyMatrix4(c.mesh.skeleton.boneInverses[2]);
+            torso.push(point.toArray().map(u => Math.round(u * 10000)));
+          }
+        }
       }
     }
     c.root.position.set(0, o.height, 4);
@@ -221,6 +237,7 @@ export default async function recovery(page, { outDir }) {
     return {
       images,
       vertices,
+      torso,
       initial,
       track,
       config: o,

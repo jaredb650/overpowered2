@@ -791,7 +791,7 @@ export class Gore implements GoreSystem {
   private stood = 0;
   private slamRng = 0x51a7c0de;
   private slamPaint = mulberry32(SLAM_PAINT_SEED);
-  private readonly onPreStep = (dt: number): void => this.preStep(dt);
+  private readonly onPreStep = (dt: number, fraction = 1): void => this.preStep(dt, fraction);
   private readonly onRadial = (center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void =>
     this.blast(center, radius, strength, band);
 
@@ -2836,8 +2836,8 @@ export class Gore implements GoreSystem {
     l.sinkFrom = l.piece.root.position.y;
   }
 
-  private preStep(dt: number): void {
-    this.mess.doorsBeforeStep();
+  private preStep(dt: number, fraction: number): void {
+    this.mess.doorsBeforeStep(fraction);
     const { bodies, limbs } = this;
     for (let i = 0; i < bodies.length; i++) {
       const rag = bodies[i]!.rag;

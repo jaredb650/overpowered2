@@ -65,7 +65,7 @@ function contact(rag: Rag, bone: number) {
   });
   return Math.round(1000 * y);
 }
-export async function survey(hz: number) {
+export async function survey(hz: number, withSurface = false) {
   const physics = await Physics.create(),
     scene = new THREE.Scene();
   const ctx = makeCtx({ physics, render: { scene, decals: { add() {}, splat() {}, clear() {} } } as unknown as Ctx['render'] });
@@ -160,6 +160,16 @@ export async function survey(hz: number) {
             settled: trace?.stage ? Math.round(100 * trace.stage.confidence) : undefined,
             unsupported: trace?.stage ? Math.round(1000 * trace.stage.unloaded) : undefined,
             ...depth,
+            // Optional large attachment for evaluating captured rigid vertices
+            // in chest space. It never participates in the simulation.
+            local: withSurface
+              ? c.bones.slice(0, 11).map(b =>
+                  c.bones[B.chest]!.matrixWorld.clone()
+                    .invert()
+                    .multiply(b.matrixWorld)
+                    .elements.map(v => Math.round(v * 1e5)),
+                )
+              : undefined,
             floor,
             gap: Math.round(rag.jointGap() * 1000),
             lift: Math.round(reflex?.lift.force ?? 0),

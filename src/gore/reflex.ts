@@ -1265,7 +1265,16 @@ export class Reflex {
         // Release the locked shoulder. The elbow slips outward as it gives,
         // leaving space for the torso to come down onto the forearm.
         _dir.copy(_left).multiplyScalar(arm.side * 0.88).addScaledVector(_up, -0.42).addScaledVector(_front, 0.2);
+        // On the low side of a roll, reaching outward in chest space can
+        // drive a straight arm into the ground. Slide that elbow along it.
+        _dir.y = clamp(_dir.y, -0.16, 0.04);
         this.aim(arm, _dir.normalize(), bend + 0.36);
+      } else if (Recovery.rise && this.stage && this.kind === 'supine') {
+        // A palm posted behind the hip can still hold the shoulders up.
+        // Let the upper arm open sideways and let the forearm fold free.
+        _dir.copy(_left).multiplyScalar(arm.side * 0.86).addScaledVector(_up, -0.52).addScaledVector(_front, 0.06);
+        _dir.y = Math.max(_dir.y, -0.19);
+        this.aim(arm, _dir.normalize(), bend + 0.2);
       } else if (e) e.pose.setFromAxisAngle(e.hingeAxis, clamp(-bend, e.lo, e.hi));
     }
   }
@@ -1293,7 +1302,7 @@ export class Reflex {
           if (Recovery.contact && Recovery.reach && region === 'abdomen') {
             const offset = _d.subVectors(_b, chest.p).dot(_left);
             const crossing = smoothstep(0.035, 0.1, Math.abs(offset));
-            _b.addScaledVector(_left, arm.side * lerp(0.05, 0.024, crossing));
+            _b.addScaledVector(_left, arm.side * lerp(0.05, 0.012, crossing));
             _b.addScaledVector(_up, -Math.sign(offset) * arm.side * 0.044 * crossing);
           } else _b.addScaledVector(_left, arm.side * 0.05);
         }
@@ -1350,7 +1359,7 @@ export class Reflex {
       const chest = arm.shoulder.parent!;
       // The arm crossing the midline has a longer lever and more resistance
       // from the ribs than the hand on the near side.
-      const cross = smoothstep(0, 0.11, -arm.side * arm.goal.x);
+      const cross = smoothstep(0, 0.08, -arm.side * arm.goal.x);
       const rate = 33 + 14 * cross;
       const damping = 1.6 * rate;
       fore.body.translation(_origin);
@@ -1484,7 +1493,12 @@ export class Reflex {
       if (this.phase !== 'fall') {
         const clutch = STRENGTH_PASS && m.role === 'arm' && this.phase === 'lying' && this.clutches(part);
         m.gain = fighting && (m.role === 'arm' || m.role === 'leg') ? t.pushGain : clutch ? 1.25 : 1;
-        if (this.slump >= 0 && Recovery.rise && this.stage && m.role === 'arm') {
+        if (Recovery.rise && this.stage?.base && this.kind === 'supine' && fighting && this.slump < 0 && m.role === 'spine') {
+          // Against a loaded hip the spine can brake the last part of a sit-up.
+          // Keep the full fall and slip response if the support vanishes.
+          m.gain += 0.66 * smoothstep(0.6, 0.95, this.progress) * this.stage.drive;
+        }
+        if (fighting && this.slump >= 0 && Recovery.rise && this.stage && m.role === 'arm') {
           m.gain = lerp(t.pushGain, 1, smoothstep(0, 0.12, this.slump));
         } else if (fighting && this.post !== 0 && m.role === 'arm') {
           const side = this.rag.info.bind[part.bone * 3]! > 0 ? 1 : -1;
@@ -1519,7 +1533,10 @@ export class Reflex {
     // As a share of the strength they push with, so the lift is all there with arms and legs at it.
     const limbs = Math.min(arms > 0 ? armDrive / arms / t.struggle.arm : 0, legs > 0 ? legDrive / legs / t.struggle.leg : 0);
     const shake = 1 + t.wobble * this.hurt * Math.sin(this.age * t.wobbleRate + this.seed) * Math.sin(this.age * t.wobbleRate * 0.31);
-    lift.force = t.assistMax * rag.mass * -GRAVITY * g * clamp(Math.min(1, effort / t.assistFull) * limbs * shake * (1 - sag));
+    // The post slips first. The body can still fold through the longer
+    // slump, but it has lost its leverage as soon as the elbow opens.
+    const release = Recovery.rise && this.stage && this.slump >= 0 ? Math.max(sag, smoothstep(0, 0.09, this.slump)) : sag;
+    lift.force = t.assistMax * rag.mass * -GRAVITY * g * clamp(Math.min(1, effort / t.assistFull) * limbs * shake * (1 - release));
     if (Recovery.rise && this.stage) {
       lift.base = this.stage.base;
       lift.force *= this.stage.drive;

@@ -495,15 +495,25 @@ describe('dead, it keeps its shape (the owner\'s "abstract pile")', () => {
   }
 });
 
-/** How deep two parts of a chain are inside each other, in metres (0 when apart): their colliders as segments and radii. */
+/** How deep two parts are inside each other, in metres (0 when apart). */
 function overlap(a: Rag['parts'][number], b: Rag['parts'][number]): number {
-  const segs = (p: Rag['parts'][number]) => {
+  let deep = 0;
+  const segs = (p: Rag['parts'][number], other: Rag['parts'][number]) => {
     const out: { a: THREE.Vector3; b: THREE.Vector3; r: number }[] = [];
     const bt = p.body.translation();
     const br = p.body.rotation();
     const bq = new THREE.Quaternion(br.x, br.y, br.z, br.w);
     for (let i = 0; i < p.body.numColliders(); i++) {
       const c = p.body.collider(i);
+      if (c.shapeType() === physics.R.ShapeType.RoundCuboid) {
+        // The shoulder surface has curved corners. Test the complete shape
+        // against every opposing collider, including other shoulder surfaces.
+        for (let j = 0; j < other.body.numColliders(); j++) {
+          const hit = c.contactCollider(other.body.collider(j), 0);
+          if (hit) deep = Math.max(deep, -hit.distance);
+        }
+        continue;
+      }
       const lt = c.translationWrtParent()!;
       const lr = c.rotationWrtParent()!;
       const q = new THREE.Quaternion(lr.x, lr.y, lr.z, lr.w).premultiply(bq);
@@ -514,8 +524,8 @@ function overlap(a: Rag['parts'][number], b: Rag['parts'][number]): number {
     }
     return out;
   };
-  let deep = 0;
-  for (const x of segs(a)) for (const y of segs(b)) deep = Math.max(deep, x.r + y.r - Math.sqrt(segmentDistSq(x.a, x.b, y.a, y.b)));
+  const left = segs(a, b), right = segs(b, a);
+  for (const x of left) for (const y of right) deep = Math.max(deep, x.r + y.r - Math.sqrt(segmentDistSq(x.a, x.b, y.a, y.b)));
   return deep;
 }
 

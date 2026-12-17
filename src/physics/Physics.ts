@@ -41,7 +41,7 @@ export class Physics implements PhysicsSystem {
   readonly R = RAPIER;
   world!: RAPIER.World;
   /** Run before every sub-step, with the timestep. Used for ragdoll joint limits. */
-  readonly preStep = new Set<(dt: number) => void>();
+  readonly preStep = new Set<(dt: number, fraction?: number) => void>();
 
   /** Told about every radialImpulse before it is applied, so frozen corpses can wake and take it. */
   readonly radialListeners = new Set<RadialListener>();
@@ -103,7 +103,7 @@ export class Physics implements PhysicsSystem {
     const h = Math.min(this.accumulator / substeps, longest);
     this.world.timestep = h;
     for (let i = 0; i < substeps; i++) {
-      for (const hook of this.preStep) hook(h);
+      for (const hook of this.preStep) hook(h, (i + 1) / substeps);
       this.world.step();
     }
     this.accumulator = 0;
