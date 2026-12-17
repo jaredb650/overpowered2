@@ -3095,8 +3095,11 @@ export class Weapons implements WeaponSystem, Guard {
     const port = this.v.copy(this.muzzleAt);
     c.viewmodel.ejectPort(port);
     this.right.crossVectors(player.forward, UP).normalize();
-    const out = this.w.copy(player.velocity).addScaledVector(this.right, 2.6).addScaledVector(UP, 2.4);
-    c.fx.shellCasing(port, out, def.casing!);
+    // The handheld 105 animates its own brass through the open door. Keep
+    // the landing sound on that side without spawning another case.
+    const sideEject = def.id === 'howitzer';
+    const out = this.w.copy(player.velocity).addScaledVector(this.right, sideEject ? -5 : 2.6).addScaledVector(UP, sideEject ? 1.3 : 2.4);
+    c.fx.shellCasing(port, out, def.casing!, sideEject);
   }
 
   private fillShot(def: WeaponDef, damage: number): ShotSpec {
@@ -3452,6 +3455,7 @@ export class Weapons implements WeaponSystem, Guard {
   private shootHowitzer(def: WeaponDef): void {
     const c = this.ctx;
     const t = TUNING.howitzer;
+    c.audio.play('howitzer_eject', { delay: 0.052 });
     const m = this.modifiers;
     const p = this.fillProjectile('shell', def, t.speed, def.damage * m.damage, 'howitzer');
     p.gravity = t.gravity;

@@ -1251,12 +1251,12 @@ export interface FxSystem extends GameSystem {
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
   /** The AUGER's 20 mm shot stopped by the world: the slug's burst at 1.6 times with steel sparks, a pale ring and a short light (fx/recipes/augerImpact.ts). */
   augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void;
-  shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon'): void;
+  shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon', soundOnly?: boolean): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Wireframe shock ring, the original's signature accent. */
   ring(position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size?: number, style?: 'pressure'): void;
   /** Supersonic Mach condensation / pressure ring along a heavy shell's trajectory (105mm howitzer). */
-  vaporRing?(position: THREE.Vector3, dir: THREE.Vector3, scale?: number): void;
+  vaporRing?(position: THREE.Vector3, dir: THREE.Vector3, scale?: number, tracerLength?: number): void;
   /** Dragon's breath magnesium shotgun blast: fire tongue, wide bouncing spark shower, and room flash. */
   dragonBreath?(position: THREE.Vector3, dir: THREE.Vector3): void;
   sparks(position: THREE.Vector3, dir: THREE.Vector3, count: number, color?: THREE.ColorRepresentation): void;

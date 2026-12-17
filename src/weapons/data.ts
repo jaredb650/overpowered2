@@ -714,7 +714,10 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.45, damage: 580, spread: 0, severMult: 3.5, force: 180,
     muzzle: 'autocannon', muzzlePattern: 'howitzer', tracer: 'heavy', casing: 'cannon',
     sounds: [{ id: 'howitzer_shot', volume: 1.25 }],
-    reloadFoley: [[0.12, 'reload_bolt'], [0.55, 'reload_shell_in'], [0.84, 'metal_clang']],
+    reloadFoley: [
+      [0.12, 'howitzer_open'], [0.461, 'howitzer_insert'], [0.673, 'howitzer_pivot'],
+      [0.709, 'howitzer_ram'], [0.84, 'howitzer_lock'],
+    ],
     drawSound: 'weapon_draw_heavy',
     recoil: 1.5, kick: 0.085, shake: 0.55, fovPunch: 4.5, killStop: HEAVY_KILL_STOP, slow: 0.72,
     ads: { zoom: 0.42, time: 0.22 },

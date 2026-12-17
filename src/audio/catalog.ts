@@ -1066,6 +1066,13 @@ const gunShots: SoundDef[] = [
   shot('autocannon_boom', 'guns/autocannon_boom.mp3', 'gun', 0.43, 0.568, { send: 0.22 }),
   // The 105 mm Howitzer (mech, AC-130, and shoulder-fired): heavy artillery report on top of the gun ladder.
   shot('howitzer_shot', 'guns/howitzer_shot.mp3', 'gunHeavy', 0.48, 0.378, { send: 0.32, near: 20, far: 260, pitchJitter: 0.03 }),
+  // Handheld 105 mechanical cues, measured after the final mono mix.
+  shot('howitzer_eject', 'guns/howitzer_eject.mp3', 'foley', 0.19, 0.162),
+  shot('howitzer_open', 'guns/howitzer_open.mp3', 'foley', 0.135, 0.1754),
+  shot('howitzer_insert', 'guns/howitzer_insert.mp3', 'foley', 0.13, 0.276),
+  shot('howitzer_pivot', 'guns/howitzer_pivot.mp3', 'foley', 0.115, 0.2145),
+  shot('howitzer_ram', 'guns/howitzer_ram.mp3', 'foley', 0.155, 0.2099),
+  shot('howitzer_lock', 'guns/howitzer_lock.mp3', 'foley', 0.165, 0.2337),
   // The Stakegun (2026-11-15): its shot, the string drawn back after each shot and on a reload (foley, at the pump's
   // level), and an exploding bolt's countdown beep, 3D.
   shot('stakegun_shot', 'guns/stakegun_shot.mp3', 'gun', 0.39, 0.191, { send: 0.22 }),

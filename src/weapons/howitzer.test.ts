@@ -53,9 +53,10 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
   let spawned: ProjectileSpec[];
   let rings: number;
   let vaporRings: number;
+  let tails: number[];
   let sparks: number;
   let lightFlashes: number;
-  let casings: string[];
+  let casings: { kind: string; soundOnly: boolean }[];
   let muzzleFlashes: string[];
 
   beforeEach(async () => {
@@ -63,6 +64,7 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
     spawned = [];
     rings = 0;
     vaporRings = 0;
+    tails = [];
     sparks = 0;
     lightFlashes = 0;
     casings = [];
@@ -72,9 +74,14 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
     r.ctx.fx = new Proxy(origFx, {
       get: (t, k) => {
         if (k === 'ring') return () => { rings++; };
-        if (k === 'vaporRing') return () => { vaporRings++; };
+        if (k === 'vaporRing') return (_at: THREE.Vector3, _dir: THREE.Vector3, _scale: number, tail = 0) => {
+          vaporRings++;
+          if (tail > 0) tails.push(tail);
+        };
         if (k === 'sparks') return () => { sparks++; };
-        if (k === 'shellCasing') return (_p: THREE.Vector3, _v: THREE.Vector3, kind: string) => { casings.push(kind); };
+        if (k === 'shellCasing') return (_p: THREE.Vector3, _v: THREE.Vector3, kind: string, soundOnly = false) => {
+          casings.push({ kind, soundOnly });
+        };
         if (k === 'muzzleFlash') return (_p: THREE.Vector3, _d: THREE.Vector3, kind: string) => { muzzleFlashes.push(kind); };
         return Reflect.get(t, k);
       },
@@ -183,25 +190,29 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
 
     // Shot feedback, muzzle FX, brass cannon casing, and recoil shove.
     expect(muzzleFlashes).toEqual(['autocannon']);
-    expect(casings).toEqual(['cannon']);
+    expect(casings).toEqual([{ kind: 'cannon', soundOnly: true }]);
     expect(rings).toBeGreaterThanOrEqual(1);
     expect(vaporRings).toBeGreaterThanOrEqual(1);
     expect(sparks).toBeGreaterThanOrEqual(2); // muzzle sparks + rear backblast sparks
     expect(lightFlashes).toBeGreaterThanOrEqual(1);
     expect(r.record.sounds).toContain('howitzer_shot');
+    expect(r.record.sounds).toContain('howitzer_eject');
     const expectedShove = r.ctx.player.grounded
       ? TUNING.howitzer.push * TUNING.howitzer.groundPush
       : TUNING.howitzer.push;
     expect(r.ctx.player.velocity.z).toBeCloseTo(expectedShove, 2);
 
-    // Breech is now empty; auto-reload plays bolt/shell/clang foley and chambers a fresh 105mm round.
+    // Breech is now empty; auto-reload plays the mechanical cues and chambers a fresh 105mm round.
     expect(r.weapons.ammo('howitzer').mag).toBe(0);
     r.run(2.5);
+    expect(tails.length).toBeGreaterThan(1);
+    expect(Math.max(...tails)).toBeLessThanOrEqual(6);
     expect(r.weapons.ammo('howitzer').mag).toBe(1);
     expect(r.weapons.ammo('howitzer').reserve).toBe(7);
-    expect(r.record.sounds).toContain('reload_bolt');
-    expect(r.record.sounds).toContain('reload_shell_in');
-    expect(r.record.sounds).toContain('metal_clang');
+    expect(r.record.sounds.filter(id => id.startsWith('howitzer_'))).toEqual([
+      'howitzer_shot', 'howitzer_eject', 'howitzer_open', 'howitzer_insert',
+      'howitzer_pivot', 'howitzer_ram', 'howitzer_lock',
+    ]);
   });
 
   it('unlocks in Procurement before round 10, appears in caches, and stays out of Mission 1 & 2 loadouts', () => {
@@ -237,7 +248,7 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
     expect(creditRule('howitzer')).toBe('player');
   });
 
-  it('builds a massive procedural artillery viewmodel with hydraulic spring recoil, sliding-wedge breech reload, and restingModel support', () => {
+  it('keeps the shoulder stock fixed through recoil, side ejection, loading and lockup', () => {
     const prevDoc = globalThis.document;
     const fakeCtx = {
       fillStyle: '',
@@ -255,71 +266,108 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
       const def = howitzerDef(kit);
       const { model } = def;
 
-      for (const socket of ['muzzle', 'eject', 'gripR', 'gripL', 'crankHold', 'shellHold', 'shellRam']) {
+      for (const socket of ['muzzle', 'eject', 'gripR', 'gripL', 'latch', 'feed', 'push']) {
         expect(model.sockets[socket], `socket ${socket}`).toBeDefined();
       }
-      for (const part of ['barrel', 'springs', 'wedge', 'crank', 'shell', 'spent', 'trigger']) {
+      for (const part of ['barrel', 'door', 'breech', 'sleeve', 'rammer', 'lock', 'shell', 'spent', 'trigger']) {
         expect(model.parts[part], `part ${part}`).toBeDefined();
       }
       expect(model.glows.reticle).toBeDefined();
       expect(model.glows.breech).toBeDefined();
       expect(model.screens.range).toBeDefined();
-      // Muzzle extends all the way out past z = -1.3 for true 105 mm artillery length.
-      expect(model.sockets.muzzle!.position.z).toBeLessThan(-1.3);
+      // The flash follows the end of the extended brake, including during recoil.
+      const muzzle = model.sockets.muzzle!;
+      expect(muzzle.position.z).toBeLessThan(-2.5);
       // Zero roll/twist on fire recoil.
       expect(def.recoil.roll).toBe(0);
 
-      // Animate fire recoil: massive barrel slams back >= 0.14 m along +Z while twin coil springs compress synchronously.
       const a = new Anim();
-      const barrel = model.parts.barrel!;
-      const springs = model.parts.springs!;
-      const barrelRestZ = barrel.position.z;
-      a.parts = model.parts;
       a.model = model;
-      a.mag = 1;
-      a.reserve = 8;
+      a.parts = model.parts;
+      a.mag = a.magSize = 1;
       a.draw = 1;
-      a.reload = -1;
-      a.sinceFire = 0.05;
-      def.animate!(a);
-      expect(barrel.position.z).toBeGreaterThan(barrelRestZ + 0.14);
-      expect(springs.scale.z).toBeLessThan(0.75);
+      const { barrel, door, breech, sleeve, lock, spent, shell } = model.parts;
+      const restZ = barrel!.position.z;
+      const lockY = lock!.position.y;
+      const pose = (reload: number, sinceFire = 5) => {
+        model.resetParts();
+        a.left.begin(def.left);
+        a.reload = reload;
+        a.sinceFire = sinceFire;
+        def.animate(a);
+      };
+      expect(muzzle.parent).toBe(barrel);
+      expect(model.sockets.latch!.parent).toBe(door);
+      expect(shell!.parent).toBe(breech);
+      expect(model.sockets.feed!.parent).toBe(shell);
+      pose(-1, 0.05);
+      expect(barrel!.position.z - restZ).toBeGreaterThan(0.24);
+      const tip = muzzle.getWorldPosition(new THREE.Vector3());
+      expect(tip.z).toBeCloseTo(new THREE.Box3().setFromObject(barrel!).min.z, 3);
       def.readout!(a);
 
-      // Stage 1 reload (p = 0.20): crank swings down, sliding-wedge breech drops straight down, spent brass kicks back!
-      model.resetParts();
-      const wedgeRestY = model.parts.wedge!.position.y;
-      const spentRestZ = model.parts.spent!.position.z;
+      // Even without a reload the shot ejects once and the door snaps shut.
       a.mag = 0;
-      a.sinceFire = 5;
-      a.reload = 0.20;
-      def.animate!(a);
-      expect(model.parts.crank!.rotation.x).toBeLessThan(-1.2);
-      expect(model.parts.wedge!.position.y).toBeLessThan(wedgeRestY - 0.11);
-      expect(model.parts.spent!.visible).toBe(true);
-      expect(model.parts.spent!.position.z).toBeGreaterThan(spentRestZ + 0.12);
+      pose(-1, 0.09);
+      expect(door!.rotation.z).toBeGreaterThan(1.6);
+      expect(sleeve!.rotation.z).toBeCloseTo(Math.PI);
+      expect(breech!.rotation.y).toBeCloseTo(0);
+      expect(spent!.visible).toBe(true);
+      expect(spent!.position.x).toBeLessThan(-0.12);
+      pose(-1, 0.21);
+      expect(door!.rotation.z).toBeCloseTo(0);
+      expect(sleeve!.rotation.z).toBeCloseTo(0);
+      pose(-1, 0.35);
+      expect(spent!.visible).toBe(false);
 
-      // Stage 2 reload (p = 0.52): wedge stays open while fresh 105 mm HE shell is lined up & ramming forward into the chamber.
-      model.resetParts();
-      a.reload = 0.52;
-      def.animate!(a);
-      expect(model.parts.wedge!.position.y).toBeLessThan(wedgeRestY - 0.12);
-      expect(model.parts.shell!.visible).toBe(true);
-      expect(model.parts.spent!.visible).toBe(false);
-      def.readout!(a);
+      // At the automatic reload delay the first cycle finishes independently.
+      pose(0.04, TUNING.autoReloadDelay + 0.04 * WEAPONS.howitzer.reloadTime);
+      expect(door!.rotation.z).toBeCloseTo(0);
+      pose(0.2);
+      expect(lock!.position.y).toBeGreaterThan(lockY + 0.04);
+      expect(door!.rotation.z).toBeGreaterThan(1.8);
+      expect(breech!.rotation.y).toBeCloseTo(0);
+      expect(shell!.visible).toBe(false);
 
-      // Stage 3 reload (p = 0.88): crank & sliding wedge slammed back up into lock.
-      model.resetParts();
-      a.reload = 0.88;
-      def.animate!(a);
-      expect(Math.abs(model.parts.wedge!.position.y - wedgeRestY)).toBeLessThan(0.01);
-      expect(Math.abs(model.parts.crank!.rotation.x)).toBeLessThan(0.1);
+      // The open end swings out. The aligned shell slides along the bore,
+      // stays seated as the breech returns, then the door closes separately.
+      pose(0.455);
+      expect(barrel!.position.z).toBe(restZ);
+      expect(spent!.visible).toBe(false);
+      expect(shell!.visible).toBe(true);
+      expect(breech!.rotation.y).toBeLessThan(-1);
+      expect(shell!.position.x).toBeCloseTo(0);
+      expect(shell!.position.z).toBeGreaterThan(0.85);
+      pose(0.61);
+      expect(shell!.position.z).toBeCloseTo(0.409);
+      expect(breech!.rotation.y).toBeLessThan(-1);
+      const rammer = model.parts.rammer!;
+      const parked = rammer.position.z;
+      pose(0.709);
+      expect(rammer.position.z).toBeLessThan(parked);
+      const contact = rammer.position.z;
+      const base = shell!.position.z;
+      pose(0.75);
+      expect(sleeve!.rotation.z).toBeCloseTo(Math.PI);
+      expect(shell!.position.z).toBeLessThan(base);
+      expect(base - shell!.position.z).toBeCloseTo(contact - rammer.position.z);
+      pose(0.8);
+      expect(base - shell!.position.z).toBeGreaterThan(0.17);
+      expect(breech!.rotation.y).toBeCloseTo(0);
+      expect(door!.rotation.z).toBeGreaterThan(1.8);
+      const seated = rammer.position.z;
+      pose(0.94);
+      expect(rammer.position.z).toBeCloseTo(seated);
+      expect(door!.rotation.z).toBeCloseTo(0);
+      expect(lock!.position.y).toBeCloseTo(lockY);
+      expect(spent!.visible).toBe(false);
+      expect(new THREE.Box3().setFromObject(model.root).max.z).toBeGreaterThan(0.8);
 
-      // Gunstage / preview helper builds cleanly with massive artillery bounds (~1.7 m long).
+      // Gunstage uses the same extended shoulder assembly.
       const rest = restingModel('howitzer', def);
       const box = new THREE.Box3().setFromObject(rest.root);
       const size = box.getSize(new THREE.Vector3());
-      expect(size.z).toBeGreaterThan(1.55);
+      expect(size.z).toBeGreaterThan(2.7);
       expect(size.x).toBeGreaterThan(0.24);
       expect(size.y).toBeGreaterThan(0.32);
     } finally {

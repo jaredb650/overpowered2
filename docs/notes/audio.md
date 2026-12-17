@@ -892,6 +892,11 @@ since a pull is three of it in a tenth of a second; `send` 0.08 as the other sup
 own recording (trimmed of leading silence, 44.1 kHz stereo MP3 at 192 kbps, 1.97 s, measured loudness 0.342), on `gunHeavy` at
 0.22 on the ladder (`send` 0.22, `maxVoices` 4) — fuller than the Gimlet's under-barrel `launcher_thump` (0.19).
 
+**Handheld howitzer mechanics** (ElevenLabs Sound Effects v2, `sfx/guns/`). The extractor and quick door cycle
+(`howitzer_eject`) follow the existing shot by 52 ms. On reload, `howitzer_open` marks the hatch opening,
+`howitzer_insert` seats the canister and `howitzer_pivot` follows the breech swinging back into line.
+The hydraulic push (`howitzer_ram`) plays while the hatch is still open. The latch closes with `howitzer_lock`.
+
 **The Howitzer's shot** (2026-11-22, `guns/howitzer_shot.mp3`): `howitzer_shot` is the 105 mm artillery report shared by the Mech's
 105 mm siege cannon, the AC-130's 105 mm gun (`g105` and `wp`), and the shoulder-fired Howitzer. 44.1 kHz stereo MP3, 2.0 s, measured
 loudness 0.378, on `gunHeavy` at 0.48 on the ladder (`send` 0.32, `near` 20 m, `far` 260 m, `pitchJitter` 0.03).

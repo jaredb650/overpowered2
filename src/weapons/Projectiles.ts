@@ -2704,9 +2704,13 @@ export class Projectiles {
         if (p.ringClock >= 0.024 && moved) {
           const steps = Math.min(3, Math.floor(p.ringClock / 0.024));
           const ringScale = Math.max(1.2, (p.size || 1) * 0.68);
+          const stride = p.lastTrail.distanceTo(p.position) / steps;
           for (let k = 1; k <= steps; k++) {
             at.lerpVectors(p.lastTrail, p.position, k / steps);
-            if (fx.vaporRing) fx.vaporRing(at, p.velocity, ringScale);
+            // Clip the hot core to the sampled flight path, clear of the shooter's eye.
+            const distance = p.traveled - (steps - k) * stride;
+            const tail = Math.max(0, Math.min(stride, 6, distance - 2));
+            if (fx.vaporRing) fx.vaporRing(at, p.velocity, ringScale, tail);
             else fx.ring(at, p.velocity, 0xfff4d6, 2.4 * ringScale);
           }
           p.ringClock -= steps * 0.024;

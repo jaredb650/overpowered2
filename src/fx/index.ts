@@ -16,8 +16,8 @@ import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { FxCore } from './core';
 import { ContactFlecks } from './recipes/contactFlecks';
 import { EmitterPool } from './emitters';
-import { hotInto, type Rgb } from './layers/shared';
-import { CHIP } from './palette';
+import { hot, hotInto, type Rgb } from './layers/shared';
+import { CHIP, SPARK } from './palette';
 import {
   bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray,
   flurryPieceLand, flurryReleasePuff, flurryRibbonStain, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray,
@@ -65,6 +65,9 @@ declare module '../core/contracts' {
 
 const _c: Rgb = { r: 0, g: 0, b: 0 };
 const _eye = new THREE.Vector3();
+const _tail = new THREE.Vector3();
+const SHELL_CORE = hot(0xffb13d, 3.6);
+const SHELL_FRONT = hot(0xffd486, 1.85);
 const _vdir = new THREE.Vector3();
 
 const CASINGS = {
@@ -189,14 +192,16 @@ class Fx implements FxSystem {
     augerImpact(this.core, position, normal, surface);
   }
 
-  shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: CasingKind): void {
+  shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: CasingKind, soundOnly = false): void {
     const core = this.core;
     const f = CASINGS[kind];
     const { x, y, z } = position;
     const floor = core.floorAt(x, y, z);
     const g = -20;
-    const c = core.chips.begin('casing', f.color, core.birth, 1.8, g, floor, f.bounce, 0.55, 0.8);
-    c.add(x, y, z, velocity.x, velocity.y, velocity.z, f.size, rand(-28, 28), rand(-28, 28), rand(-28, 28));
+    if (!soundOnly) {
+      const c = core.chips.begin('casing', f.color, core.birth, 1.8, g, floor, f.bounce, 0.55, 0.8);
+      c.add(x, y, z, velocity.x, velocity.y, velocity.z, f.size, rand(-28, 28), rand(-28, 28), rand(-28, 28));
+    }
 
     // Motion is on the GPU, but the arc is known exactly, so the sound can be booked now.
     const h = y - floor;
@@ -229,7 +234,7 @@ class Fx implements FxSystem {
     misc.ring(this.core, position, dir, color, size, style);
   }
 
-  vaporRing(position: THREE.Vector3, dir: THREE.Vector3, scale = 1): void {
+  vaporRing(position: THREE.Vector3, dir: THREE.Vector3, scale = 1, tracerLength = 0): void {
     const core = this.core;
     const s = Math.max(scale, 0.25);
     const lenSq = dir.lengthSq();
@@ -238,6 +243,20 @@ class Fx implements FxSystem {
     const { x, y, z } = position;
     const { x: nx, y: ny, z: nz } = _vdir;
     const now = core.now;
+    // The handheld 105 keeps the soft condensation front, with a sharper
+    // incandescent ring expanding inside it and sparks falling behind the shell.
+    if (tracerLength > 0) {
+      _tail.copy(position).addScaledVector(_vdir, -tracerLength);
+      core.lines.beam(_tail, position, SHELL_CORE, 0.115, now, 0.064, 3.8, 2);
+      core.waves.add(x, y, z, nx, ny, nz, core.vaporRingOuter, 0.43, now, 0.215, 1.52 * s, 0.28, 1, -0.18);
+      core.trailRings.add(x, y, z, nx, ny, nz, SHELL_FRONT, 0.65, now, 0.125, 0.91 * s, 0.105, 0.58, 0.6);
+      const sparks = core.streaks.begin(SPARK.yellow, core.birth, 0.145, -6, -1e6, 0.032, 1.4, 2.5);
+      for (let i = 0; i < 3; i++) {
+        const kick = rand(16, 28);
+        sparks.add(x, y, z, -nx * kick + rand(-5, 5), -ny * kick + rand(-5, 5), -nz * kick + rand(-5, 5), 0.026);
+      }
+      return;
+    }
     // The broad front fades as a thinner trailing fold catches up.
     core.waves.add(x, y, z, nx, ny, nz, core.vaporRingOuter, 0.19, now, 0.17, 1.16 * s, 0.33, 1, -0.22);
     core.trailRings.add(x, y, z, nx, ny, nz, core.vaporRingInner, 0.12, now, 0.11, 0.72 * s, 0.42, 1, -0.31);

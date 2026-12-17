@@ -27,7 +27,7 @@ First-person weapons, arms and off-hand items. `src/weapons/viewmodels/**`, sand
 - **Weapon mod viewmodels added across existing guns:**
   - **Rifles:** `gimlet.ts` (long DMR free-float barrel/rail, flared magwell), `harrow.ts` (short barrel, 3-chamber brake, 40-round extended mag, flared magwell), `flail.ts` (MG42-inspired Heavy silhouette, open-frame enhanced stock, articulated belt).
   - **Shotguns:** `shotgun.ts` (sawed-off barrel & stock, greased pump bolt), `deuce.ts` (long barrel extensions for both dual and quad configurations).
-  - **Launchers:** `rocket.ts` (extended launch tube, WP canister + white warhead nose, laser designator pod), `mgl.ts` (RGL long barrel, match trigger, zero-roll crane-swing cylinder reload), `howitzer.ts` (cluster fuze kit).
+  - **Launchers:** `rocket.ts` (extended launch tube, WP canister + white warhead nose, laser designator pod), `mgl.ts` (RGL long barrel, match trigger, zero-roll crane-swing cylinder reload), `howitzer.ts` (automatic side ejection on fire, hand-opened door, swing-out chamber and visible hydraulic ram on reload, fixed shoulder arch and twin exhausts, offset ring sight, overhead recoil piston, cluster fuze kit).
   - **Key 4 & Pistols:** `autocannon.ts` (fluted long barrel with a seven-port flat brake, recoiling with the barrel, `muzzleLong`), `ultramag.ts` (low-deck `openReflex` + sculpted magwell), `judge.ts` (extended barrel & compensator), plus the shared ballistic **Riot Shield (`models/shield.ts`)** mounted on all four pistols and raised via RMB behind a narrow armoured viewing slit.
 
 ## Flail viewmodel
