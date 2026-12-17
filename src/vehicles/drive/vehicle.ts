@@ -1935,8 +1935,10 @@ export class DriveableVehicle {
     _quat.setFromEuler(_euler.set(this.phys.pitch, this.phys.yaw, this.phys.roll));
     if (spec.mountGun === 'mainGun' || spec.mountGun === 'cupola') {
       const main = spec.mountGun === 'mainGun';
-      _pivot.set(0, main ? 2.36 : 3.38, -0.15).applyQuaternion(_quat).add(this.phys.position);
-      _right.set(main ? 0 : -0.55, 0, main ? 1.65 : -0.52).applyAxisAngle(_up, this.aimYaw);
+      const scale = this.model.body.scale.x;
+      gun.root.scale.setScalar(scale);
+      _pivot.set(0, main ? 2.42 : 3.38, -0.15).multiplyScalar(scale).applyQuaternion(_quat).add(this.phys.position);
+      _right.set(main ? 0 : -0.55, 0, main ? 1.65 : -0.52).multiplyScalar(scale).applyAxisAngle(_up, this.aimYaw);
       _pivot.add(_right);
     } else {
       _pivot.fromArray(spec.muzzleOffset).applyQuaternion(_quat).add(this.phys.position);
@@ -2351,7 +2353,7 @@ export class DriveableVehicle {
         pitch: m.audioPitch,
       });
     } else {
-      // High-velocity 120mm tank cannon, 20mm/25mm/30mm autocannon/AA flak, Hydra rockets, or Plasma bolts!
+      // 105mm howitzer, 20mm/25mm/30mm autocannon/AA flak, Hydra rockets, or Plasma bolts!
       _vel.copy(_dir).multiplyScalar(m.speed);
       const isCannon = m.kind === 'cannon';
       const isRocket = m.kind === 'rocket';
@@ -3242,7 +3244,7 @@ export class DriveableVehicle {
     } else if (this.def.category === 'moto') {
       parts.push('SPACE DRIFT // Q WHEELIE');
     } else if (this.def.id === 'aegis') {
-      parts.push('R APFSDS/HE // Q IR SMOKE');
+      parts.push('R HE/AP // Q IR SMOKE');
     } else if (this.def.id === 'jackal') {
       parts.push('SPACE DRIFT // Q AUTO-TURRET');
     } else {

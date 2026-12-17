@@ -869,7 +869,7 @@ export class AiFriendlyVehicle implements FriendlyGroundTarget {
     this.shotsFired++;
 
     if (this.kind === 'aegis') {
-      // 120mm main battle tank cannon!
+      // 105mm howitzer
       this.fireCd = rand(2.6, 3.4);
       this.recoil = 0.55;
       fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon');

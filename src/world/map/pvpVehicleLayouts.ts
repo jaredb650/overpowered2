@@ -710,7 +710,7 @@ const holdfast: LayoutSpec = {
   ],
   vehiclePads: [
     // The assault's armour lands on the Flats; its gunship sits on the LZ.
-    pad('a_aegis', 'aegis', 'a', 60, 0, 118, NORTH),
+    pad('a_aegis', 'aegis', 'a', 60, 0, 116.5, NORTH),
     pad('a_jackal', 'jackal', 'a', 100, 0, 118, NORTH),
     pad('a_quad', 'quad', 'a', 20, 0, 118, NORTH),
     pad('a_frame', 'frame', 'a', 124, 0, 106, NORTH),

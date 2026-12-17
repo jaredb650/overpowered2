@@ -15,6 +15,7 @@ import { ModelMaterials } from '../../progression/modelkit';
 import type { SeatRig } from '../seat';
 import { DRIVE_VEHICLE_ORDER, DRIVE_VEHICLES } from './data';
 import { BADLANDS_MOTOR_POOL, DriveableManager } from './manager';
+import { AEGIS_MAIN } from './guns';
 import { buildVehicleModel } from './models';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
 import type { DriveVehicleId, VehicleInput } from './types';
@@ -723,6 +724,40 @@ describe('AAA Driveable Vehicles (13-Vehicle Fleet)', () => {
     }
     expect(launched).toBe(true);
     expect(maxY).toBeGreaterThan(4.6);
+  });
+
+  it('keeps the Aegis world and gunner muzzles just beyond the howitzer brake', () => {
+    const rig = buildVehicleModel('aegis', makeMaterials());
+    const barrel = rig.barrel!;
+    const muzzle = rig.muzzles.main;
+    expect(muzzle.parent).toBe(barrel);
+    expect(muzzle.position.z).toBeCloseTo(-AEGIS_MAIN.muzzle[2]);
+    rig.root.updateMatrixWorld(true);
+    const tip = new THREE.Box3().setFromObject(barrel).max.z;
+    const gap = muzzle.getWorldPosition(new THREE.Vector3()).z - tip;
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(0.05);
+  });
+
+  it('loads the Aegis howitzer with HE and switches to flatter, harder-hitting AP on reload', () => {
+    const h = makeDriveHarness();
+    const tank = new DriveableVehicle(h.ctx, h.materials, h.seats, vi.fn(), 'aegis', new THREE.Vector3(), 0);
+    tank.board();
+    h.held.add('fire');
+    tank.update(1 / 60);
+    const he = h.spawnProjectile.mock.calls[0]![0];
+    expect(he).toMatchObject({ source: 'aegis_cannon', kind: 'shell', explosion: { radius: 10.5 } });
+    h.held.clear();
+    h.justPressed.add('reload');
+    tank.update(1 / 60);
+    h.justPressed.clear();
+    for (let i = 0; i < 130; i++) tank.update(1 / 60);
+    h.held.add('fire');
+    tank.update(1 / 60);
+    const ap = h.spawnProjectile.mock.calls[1]![0];
+    expect(ap.gravity).toBeLessThan(he.gravity);
+    expect(ap.damage).toBeGreaterThan(he.damage);
+    expect(ap.explosion.radius).toBeLessThan(he.explosion.radius);
   });
 
   it('keeps the main gun and cupola visible only in their own first-person view', () => {

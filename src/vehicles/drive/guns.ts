@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { ModelBuilder } from '../../progression/modelkit';
+import type { VehicleBuilder } from './textures';
 import type { GunSpec } from '../guns';
 import { HMG } from '../emplacement';
 
@@ -198,10 +199,10 @@ export const VULCAN_AA: GunSpec = {
 
 // The hood, collar and tube occupy different depths so recoil reads against the
 // stationary armour. Keep the upper third of the silhouette below the sight.
-const FIELD = '#59604b';
-const EDGE = '#858976';
-const DARK = '#242b28';
-const SIGNAL = '#e6ab4d';
+const FIELD = '#344252';
+const EDGE = '#c9cdc6';
+const DARK = '#202731';
+const SIGNAL = '#ff7123';
 
 function collar(b: ModelBuilder, z: number, radius: number, width: number, color: string): void {
   b.cyl(radius, radius, width, 32, color, { at: [0, 0, z], rot: ALONG_Z });
@@ -224,6 +225,33 @@ function cheeks(b: ModelBuilder, wide: boolean): void {
   }
 }
 
+export const HOWITZER_MUZZLE = 5.22;
+
+// The exterior faces +Z and the first-person mount faces -Z. Keep the
+// recoiling tube, recuperators and open-sided brake identical in both.
+export function aegisHowitzer(b: ModelBuilder | VehicleBuilder, forward: 1 | -1) {
+  const band = (z: number, radius: number, length: number, color: string) =>
+    b.cyl(radius, radius, length, 16, color, { at: [0, 0, forward * z], rot: ALONG_Z });
+  band(2.66, 0.165, 4.46, GRIP);
+  band(1.04, 0.263, 1.22, '#c9cdc6');
+  for (const z of [0.7, 1.52, 1.72]) band(z, 0.278, 0.11, IRON);
+  band(1.89, 0.216, 0.25, TITANIUM);
+  band(2.78, 0.188, 1.46, IRON);
+  band(3.01, 0.226, 0.53, GUNMETAL);
+  for (const z of [2.74, 3.28]) band(z, 0.237, 0.08, TITANIUM);
+  band(4.23, 0.181, 0.22, '#ff7123');
+  band(4.42, 0.19, 0.08, IRON);
+  for (const side of [-1, 1]) {
+    b.cyl(0.072, 0.072, 1.18, 10, GUNMETAL, { at: [side * 0.265, -0.09, forward * 1.06], rot: ALONG_Z });
+    b.box(0.61, 0.075, 0.72, IRON, { at: [0, side * 0.193, forward * 4.83] });
+  }
+  for (const z of [4.53, 4.83, 5.13]) {
+    b.box(0.57, 0.34, 0.12, GUNMETAL, { at: [0, 0, forward * z] });
+  }
+  band(5.04, 0.154, 0.32, GRIP);
+  band(5.206, 0.119, 0.014, '#080b10');
+}
+
 export const AEGIS_MAIN: GunSpec = {
   name: 'aegis_main',
   build(b) {
@@ -235,29 +263,9 @@ export const AEGIS_MAIN: GunSpec = {
     b.cyl(0.05, 0.05, 0.14, 12, GRIP, { at: [-0.43, 0.045, -1.52], rot: ALONG_Z });
   },
   moving(b) {
-    collar(b, -2.75, 0.131, 4.68, GRIP);
-    for (const [z, len, radius] of [
-      [-1.23, 1.37, 0.179],
-      [-2.3, 0.72, 0.207],
-      [-3.73, 2.03, 0.145],
-    ] as const) {
-      collar(b, z, radius, len, FIELD);
-      for (const side of [-1, 1]) {
-        const end = z + side * (len / 2 - 0.042);
-        collar(b, end, radius + 0.015, 0.083, DARK);
-        collar(b, end + 0.025, radius + 0.016, 0.014, EDGE);
-        b.box(0.025, 0.038, len, EDGE, { at: [side * radius * 0.65, radius * 0.72, z] });
-      }
-    }
-    collar(b, -2.44, 0.211, 0.065, SIGNAL);
-    collar(b, -4.42, 0.15, 0.14, SIGNAL);
-    collar(b, -4.59, 0.15, 0.05, SIGNAL);
-    collar(b, -5, 0.168, 0.44, GUNMETAL);
-    collar(b, -5.18, 0.18, 0.048, GRIP);
-    b.box(0.135, 0.072, 0.26, DARK, { at: [0, 0.166, -5] });
-    b.box(0.09, 0.022, 0.018, TITANIUM, { at: [0, 0.17, -4.86] });
+    aegisHowitzer(b, -1);
   },
-  muzzle: [0, 0, -5.25],
+  muzzle: [0, 0, -HOWITZER_MUZZLE],
   follow: 32,
   return: 6.8,
 };

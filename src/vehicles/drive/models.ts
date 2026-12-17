@@ -16,7 +16,7 @@ import { warthogModel } from '../../progression/callins/warthog';
 import type { CapturedAirframe } from '../../progression/callins/airframe';
 import type { VehicleKind } from '../../campaign/types';
 import { CHIN_GUN, GUNSHIP_AIRFRAME, gunshipTailGroup, groundHull, readGroundHull, PINTLE, PINTLE_GUN, TURRET_RING, TRUNNION, CANNON_MUZZLE } from '../../enemies/vehicles/models';
-import { AEGIS_CUPOLA } from './guns';
+import { AEGIS_CUPOLA, aegisHowitzer, HOWITZER_MUZZLE } from './guns';
 import { M134, type GunSpec } from '../guns';
 import { UTILITY_AIRFRAME } from '../utilityModel';
 import { jetSkin, swingWing } from '../jetSkins';
@@ -430,75 +430,111 @@ function buildJackal(materials: ModelMaterials): VehicleModelRig {
 }
 
 // =================================================================================================
-// 2. AEGIS — Main Battle Tank (65-ton Sloped Composite Hull + ERA Bricks + 120mm Recoiling Turret)
+// 2. AEGIS — split-track assault chassis
 // =================================================================================================
 
-function buildAegis(materials: ModelMaterials): VehicleModelRig {
-  const OLIVE = '#4d5a46';
-  const OLIVE_LIGHT = '#62715a';
-  const OLIVE_DARK = '#364031';
-  const AMBER = '#f59e0b';
-  const OPTIC = '#38bdf8';
+const AEGIS_PLATE = '#c9cdc6';
+const AEGIS_FRAME = '#344252';
+const AEGIS_MARK = '#ff7123';
+const AEGIS_LENS = '#49dcff';
 
+function aegisTrack(b: VehicleBuilder, side: number, front: boolean) {
+  const x = side * 1.58;
+  const z = front ? 1.85 : -1.85;
+  // Each belt wraps two sprockets with a recessed road wheel between them.
+  for (const y of [0.07, 0.95]) {
+    b.box(0.8, 0.1, 2.2, TYRE, { at: [x, y, z] }, 'tread');
+    for (let i = -4; i <= 4; i++) {
+      b.box(0.84, 0.13, 0.13, GUNMETAL, { at: [x, y, z + i * 0.245] }, 'tread');
+    }
+  }
+  for (const end of [-1, 1]) {
+    for (let i = -5; i <= 5; i++) {
+      const a = i * Math.PI / 10;
+      b.box(0.84, 0.13, 0.1, GUNMETAL, {
+        at: [x, 0.51 + 0.44 * Math.sin(a), z + end * (1.1 + 0.44 * Math.cos(a))],
+        rot: [-end * a, 0, 0],
+      }, 'tread');
+    }
+  }
+  for (const offset of [-1.1, 0, 1.1]) {
+    const wheelZ = z + offset;
+    b.cyl(0.44, 0.44, 0.8, 20, TYRE, { at: [x, 0.51, wheelZ], rot: ALONG_X }, 'tread');
+    b.cyl(0.31, 0.31, 0.83, 12, RIM, { at: [x, 0.51, wheelZ], rot: ALONG_X });
+    b.cyl(0.24, 0.24, 0.85, 10, STEEL, { at: [x, 0.51, wheelZ], rot: ALONG_X });
+    b.cyl(0.12, 0.14, 0.88, 8, offset ? RIM : AEGIS_MARK, { at: [x, 0.51, wheelZ], rot: ALONG_X });
+  }
+  // Overhanging prow, cut back at the central suspension joint.
+  b.solid(hull([
+    { z: -1.58, w: 0.4, top: 1.38, bottom: 0.91 },
+    { z: -1.12, w: 0.54, top: 1.68, bottom: 0.57 },
+    { z: 0.74, w: 0.54, top: 1.61, bottom: 0.57 },
+    { z: 1.74, w: 0.49, top: 1.32, bottom: 0.78 },
+    { z: 1.85, w: 0.39, top: 1.21, bottom: 1.01 },
+  ]), front ? AEGIS_PLATE : AEGIS_FRAME, { at: [x, 0, z], rot: [0, front ? 0 : Math.PI, 0] });
+  const outer = side * 2.125;
+  b.box(0.035, 0.27, 1.62, STEEL, { at: [outer, 1.1, z] }, 'metal');
+  for (let i = 0; i < 3; i++) {
+    b.box(0.05, 0.28, 0.15, AEGIS_MARK, { at: [outer, 1.1, z + 0.09 + i * 0.25], rot: [0.38, 0, 0] });
+  }
+  if (front) {
+    b.box(0.74, 0.19, 0.18, STEEL, { at: [x, 1.17, 3.63] }, 'metal');
+    b.glow(new THREE.BoxGeometry(0.58, 0.068, 0.04), AEGIS_LENS, 2.6, { at: [x, 1.18, 3.73] });
+  } else {
+    b.box(0.62, 0.14, 1.48, TYRE, { at: [x, 1.62, -1.76] }, 'metal');
+    for (let i = 0; i < 6; i++) {
+      b.box(0.58, 0.08, 0.12, RIM, { at: [x, 1.7, -2.36 + i * 0.24], rot: [0.36, 0, 0] }, 'metal');
+    }
+    b.glow(new THREE.BoxGeometry(0.44, 0.07, 0.04), '#ff381c', 2, { at: [x, 1.13, -3.7] });
+  }
+}
+
+function buildAegis(materials: ModelMaterials): VehicleModelRig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
   const b = new VehicleBuilder();
-  // Sloped lower & upper glacis composite tank hull
   b.solid(hull([
-    { z: -3.55, w: 1.75, top: 1.62, bottom: 0.56 },
-    { z: -2.4, w: 1.88, top: 1.74, bottom: 0.52 },
-    { z: 1.65, w: 1.88, top: 1.72, bottom: 0.52 },
-    { z: 3.15, w: 1.76, top: 1.42, bottom: 0.62 },
-    { z: 3.68, w: 1.56, top: 1.12, bottom: 0.88 },
-  ]), OLIVE, {}, 'armor');
-  // Reactive armor (ERA) side skirts, textured tracks & glacis bricks
+    { z: -3.48, w: 1.29, top: 1.59, bottom: 0.69 },
+    { z: -2.4, w: 1.42, top: 1.72, bottom: 0.46 },
+    { z: 1.48, w: 1.42, top: 1.72, bottom: 0.46 },
+    { z: 3.28, w: 1.07, top: 1.06, bottom: 0.79 },
+  ]), AEGIS_FRAME);
+  b.solid(hull([
+    { z: 1.42, w: 0.84, top: 1.75, bottom: 1.46 },
+    { z: 3.36, w: 0.55, top: 1.12, bottom: 0.89 },
+  ]), AEGIS_PLATE);
+  b.box(0.27, 0.04, 2.02, AEGIS_MARK, { at: [0, 1.44, 2.39], rot: [0.314, 0, 0] });
+  b.box(0.81, 0.17, 0.45, STEEL, { at: [0, 1.69, 1.93] }, 'metal');
+  b.glow(new THREE.BoxGeometry(0.64, 0.065, 0.04), AEGIS_LENS, 2, { at: [0, 1.71, 2.16] });
   for (const s of [-1, 1]) {
-    // A continuous belt around two end wheels, with separate road wheels visible through it.
-    for (const y of [0.07, 1.03]) {
-      b.box(0.71, 0.1, 5.94, TYRE, { at: [s * 1.62, y, 0] }, 'tread');
-      for (let i = -10; i <= 10; i++) b.box(0.75, 0.13, 0.12, STEEL, { at: [s * 1.62, y, i * 0.29] }, 'tread');
-    }
-    for (const end of [-1, 1]) {
-      b.cyl(0.48, 0.48, 0.7, 24, TYRE, { at: [s * 1.62, 0.55, end * 2.94], rot: ALONG_X }, 'tread');
-      b.cyl(0.32, 0.32, 0.76, 18, OLIVE_DARK, { at: [s * 1.62, 0.55, end * 2.94], rot: ALONG_X }, 'armor');
-      for (let i = -5; i <= 5; i++) {
-        const a = i * 0.3;
-        b.box(
-          0.75,
-          0.132,
-          0.107,
-          STEEL,
-          { at: [s * 1.62, 0.55 + 0.48 * Math.sin(a), end * (2.94 + 0.48 * Math.cos(a))], rot: [-end * a, 0, 0] },
-          'tread',
-        );
-      }
-      b.solid(new THREE.TorusGeometry(0.12, 0.04, 6, 12), RIM, { at: [s * 1.16, 0.98, end * 3.78] }, 'metal');
-    }
-    b.box(0.18, 0.72, 6.95, OLIVE_DARK, { at: [s * 1.98, 0.96, -0.05] }, 'armor'); // side skirt
-    for (let i = 0; i < 6; i++) {
-      const z = -2.65 + i * 1.06;
-      b.cyl(0.42, 0.42, 0.7, 20, GUNMETAL, { at: [s * 1.62, 0.51, z], rot: ALONG_X }, 'metal');
-      b.cyl(0.22, 0.22, 0.76, 16, OLIVE_LIGHT, { at: [s * 1.62, 0.51, z], rot: ALONG_X }, 'armor');
-      b.box(0.12, 0.46, 0.82, OLIVE_LIGHT, { at: [s * 2.06, 1.02, z] }, 'armor'); // ERA block
-      b.box(0.14, 0.05, 0.78, OLIVE_DARK, { at: [s * 2.07, 1.24, z] }, 'metal'); // ERA mounting rail
-    }
-    // Front tow shackles, tow cable & armored headlights
-    b.box(0.24, 0.24, 0.42, GUNMETAL, { at: [s * 1.15, 1.02, 3.68] }, 'metal');
-    b.glow(new THREE.BoxGeometry(0.28, 0.14, 0.08), '#ffe9b0', 3.0, { at: [s * 1.38, 1.42, 3.22] });
-    // Rear engine deck louvered vents & glowing turbine grilles
-    b.box(0.95, 0.14, 1.65, STEEL, { at: [s * 0.72, 1.76, -2.35] }, 'metal');
-    for (let v = 0; v < 4; v++) {
-      b.box(0.84, 0.04, 0.16, '#14181c', { at: [s * 0.72, 1.84, -2.9 + v * 0.36] }, 'metal');
-    }
-    b.glow(new THREE.BoxGeometry(0.62, 0.22, 0.08), '#ff6b35', 2.4, { at: [s * 0.88, 1.22, -3.56] });
+    aegisTrack(b, s, true);
+    aegisTrack(b, s, false);
+    b.cyl(0.32, 0.32, 0.8, 10, STEEL, { at: [s * 1.61, 1.12, 0], rot: ALONG_X });
+    b.cyl(0.21, 0.21, 0.1, 10, AEGIS_MARK, { at: [s * 2, 1.12, 0], rot: ALONG_X });
+    b.cyl(0.13, 0.13, 0.12, 8, TYRE, { at: [s * 2, 1.12, 0], rot: ALONG_X });
+    // Turbine outlets align with the two boost plumes.
+    b.cyl(0.37, 0.31, 0.42, 10, RIM, { at: [s * 0.88, 1.22, -3.42], rot: ALONG_Z });
+    b.cyl(0.26, 0.26, 0.05, 10, TYRE, { at: [s * 0.88, 1.22, -3.63], rot: ALONG_Z });
+    b.glow(new THREE.TorusGeometry(0.19, 0.035, 5, 12), '#ff6321', 2.4, { at: [s * 0.88, 1.22, -3.66] });
   }
-  // Front hazard stripe & driver armored periscope visor
-  b.box(2.8, 0.12, 0.06, AMBER, { at: [0, 1.34, 3.24], rot: [-0.36, 0, 0] }, 'armor');
-  b.box(0.66, 0.16, 0.22, GUNMETAL, { at: [0, 1.74, 2.22] }, 'metal');
-  b.glow(new THREE.BoxGeometry(0.56, 0.09, 0.08), OPTIC, 2.8, { at: [0, 1.74, 2.34] });
-  body.add(b.build(materials));
+  // Twin cooling fans behind the turret ring, recessed under crossbars.
+  for (const s of [-1, 1]) {
+    const x = s * 0.49;
+    b.cyl(0.43, 0.46, 0.13, 12, RIM, { at: [x, 1.66, -2.91] });
+    b.cyl(0.37, 0.37, 0.08, 12, TYRE, { at: [x, 1.7, -2.91] });
+    for (let i = -2; i <= 2; i++) {
+      b.box(0.78 - i * i * 0.06, 0.04, 0.052, GUNMETAL, { at: [x, 1.75, -2.91 + i * 0.14] }, 'metal');
+    }
+    b.box(0.14, 0.41, 0.09, AEGIS_MARK, { at: [s * 0.31, 1.12, -3.49], rot: [0, 0, -s * 0.43] });
+  }
+  b.cyl(1.12, 1.25, 0.17, 16, STEEL, { at: [0, 1.77, -0.15] });
+  // Stretch only the chassis lengthwise so the turret stays round as it slews.
+  body.scale.setScalar(1.12);
+  const chassis = b.build(materials);
+  chassis.scale.z = 1.07;
+  body.add(chassis);
 
   // Turbine overdrive rear glow
   const boostGlow: THREE.Object3D[] = [];
@@ -506,7 +542,7 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
     const fb = new ModelBuilder();
     fb.glow(new THREE.ConeGeometry(0.24, 1.1, 8), '#ff8c38', 4.2, { at: [0, 0, -0.5], rot: [-Math.PI / 2, 0, 0] });
     const g = materials.group(fb);
-    g.position.set(s * 0.88, 1.22, -3.65);
+    g.position.set(s * 0.88, 1.22, -3.65 * chassis.scale.z);
     g.visible = false;
     body.add(g);
     boostGlow.push(g);
@@ -518,39 +554,42 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
   body.add(turret);
   const tb = new VehicleBuilder();
   tb.solid(hull([
-    { z: -2.25, w: 1.42, top: 1.02, bottom: 0.02 },
-    { z: -0.9, w: 1.68, top: 1.12, bottom: 0.02 },
-    { z: 0.85, w: 1.56, top: 1.06, bottom: 0.02 },
-    { z: 1.95, w: 0.96, top: 0.78, bottom: 0.12 },
-  ]), OLIVE_LIGHT, {}, 'armor');
-  // Turret bustle rack, stowage pack, smoke dischargers & glossy cyan thermal sight box
-  tb.box(2.3, 0.45, 0.78, GUNMETAL, { at: [0, 0.62, -2.38] }, 'metal');
-  tb.box(1.9, 0.32, 0.56, OLIVE_DARK, { at: [0, 0.66, -2.36] }, 'carbon');
-  tb.box(0.56, 0.36, 0.62, STEEL, { at: [0.88, 1.16, 0.95] }, 'metal');
-  tb.box(0.46, 0.24, 0.08, GLASS, { at: [0.88, 1.18, 1.24] }, 'canopy');
-  tb.glow(new THREE.BoxGeometry(0.42, 0.14, 0.06), OPTIC, 3.2, { at: [0.88, 1.18, 1.29] });
+    { z: -2.39, w: 0.96, top: 0.94, bottom: 0.32 },
+    { z: -1.52, w: 1.38, top: 1.15, bottom: 0.08 },
+    { z: 0.55, w: 1.25, top: 1.15, bottom: 0.08 },
+    { z: 1.58, w: 0.68, top: 0.89, bottom: 0.22 },
+  ]), AEGIS_FRAME);
+  // Split cheek armour leaves a deep notch for the elevating howitzer.
   for (const s of [-1, 1]) {
-    for (let k = 0; k < 3; k++) {
-      tb.cyl(0.06, 0.06, 0.34, 10, GUNMETAL, { at: [s * 1.52, 0.84, 0.45 + k * 0.22], rot: [0.55, 0, s * -0.45] }, 'metal');
+    const x = s * 1.17;
+    tb.solid(hull([
+      { z: -2.16, w: 0.34, top: 1.11, bottom: 0.47 },
+      { z: -1.28, w: 0.61, top: 1.24, bottom: 0.18 },
+      { z: 0.46, w: 0.61, top: 1.19, bottom: 0.18 },
+      { z: 1.75, w: 0.48, top: 0.84, bottom: 0.22 },
+      { z: 2.17, w: 0.31, top: 0.59, bottom: 0.39 },
+    ]), AEGIS_PLATE, { at: [x, 0, 0] });
+    tb.box(0.055, 0.28, 1.58, STEEL, { at: [s * 1.78, 0.69, -0.39] }, 'metal');
+    for (let i = 0; i < 5; i++) {
+      tb.box(0.075, 0.24, 0.084, RIM, { at: [s * 1.78, 0.69, -0.96 + i * 0.19], rot: [0.36, 0, 0] }, 'metal');
     }
-    tb.solid(
-      shell(
-        [
-          [-1.82, 0.19, 0.81, 0.37],
-          [-1.3, 0.28, 1, 0.19],
-          [0.53, 0.23, 0.96, 0.22],
-          [1.47, 0.1, 0.71, 0.31],
-        ],
-        0.49,
-      ),
-      OLIVE_DARK,
-      { at: [s * 1.37, 0, 0] },
-    );
-    tb.box(0.08, 0.22, 1.85, AMBER, { at: [s * 1.68, 0.64, -0.35] }, 'armor');
+    tb.box(0.27, 0.045, 1.36, AEGIS_MARK, { at: [x, 1.02, 1.1], rot: [0.265, 0, 0] });
+    tb.box(0.53, 0.21, 0.2, STEEL, { at: [x, 0.57, 2.09] }, 'metal');
+    tb.glow(new THREE.BoxGeometry(0.41, 0.065, 0.025), AEGIS_LENS, 2.6, { at: [x, 0.58, 2.2] });
+    // Raised smoke launchers at the back of each shoulder.
+    for (let i = 0; i < 3; i++) {
+      const atX = s * (0.97 + i * 0.2);
+      tb.cyl(0.096, 0.096, 0.46, 10, STEEL, { at: [atX, 1.26, -1.54], rot: [0.52, 0, -s * 0.24] });
+      tb.cyl(0.072, 0.072, 0.05, 10, TYRE, { at: [atX + s * 0.055, 1.46, -1.43], rot: [0.52, 0, -s * 0.24] });
+    }
+    tb.box(0.97, 0.54, 0.39, STEEL, { at: [s * 0.55, 0.65, -2.39] }, 'metal');
+    for (let i = 0; i < 3; i++) {
+      tb.box(0.84, 0.08, 0.09, RIM, { at: [s * 0.55, 0.5 + i * 0.15, -2.59], rot: [-0.38, 0, 0] }, 'metal');
+    }
+    tb.box(0.14, 0.44, 0.06, AEGIS_MARK, { at: [s * 1.13, 0.79, -2.17] });
   }
-  // Antenna whips
-  tb.cyl(0.02, 0.03, 2.2, 8, STEEL, { at: [1.15, 2.0, -1.85] }, 'metal');
-  tb.cyl(0.02, 0.03, 1.8, 8, STEEL, { at: [-1.15, 1.8, -1.85] }, 'metal');
+  tb.box(0.56, 0.35, 0.64, STEEL, { at: [0.65, 1.26, 0.38] }, 'metal');
+  tb.glow(new THREE.BoxGeometry(0.43, 0.12, 0.025), AEGIS_LENS, 3, { at: [0.65, 1.31, 0.71] });
   turret.add(tb.build(materials));
 
   // Commander Cupola + 20mm AA Autocannon + TOW ATGM tube
@@ -558,22 +597,21 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
   subTurret.position.set(-0.55, 1.14, -0.52);
   turret.add(subTurret);
   const sb = new VehicleBuilder();
-  sb.cyl(0.48, 0.54, 0.32, 16, OLIVE_DARK, { at: [0, 0.16, 0] }, 'armor');
+  sb.cyl(0.48, 0.54, 0.32, 16, AEGIS_FRAME, { at: [0, 0.16, 0] }, 'armor');
   subTurret.add(sb.build(materials));
   const cupola = exteriorMount(materials, AEGIS_CUPOLA);
   cupola.position.y = 0.46;
   subTurret.add(cupola);
 
-  // 120mm Smoothbore Main Cannon (elevates & recoils inside turret!)
+  // 105 mm howitzer and coaxial machine gun share a recoil cradle.
   const barrel = new THREE.Group();
-  barrel.position.set(0, 0.58, 1.65);
+  barrel.position.set(0, 0.64, 1.65);
   turret.add(barrel);
   const bb = new VehicleBuilder();
-  bb.box(0.86, 0.54, 0.62, GUNMETAL, { at: [0, 0, 0.1] }, 'metal'); // mantlet
-  bb.cyl(0.11, 0.14, 4.9, 16, OLIVE_DARK, { at: [0, 0, 2.55], rot: ALONG_Z }, 'metal');
-  bb.cyl(0.19, 0.19, 0.82, 16, GUNMETAL, { at: [0, 0, 2.1], rot: ALONG_Z }, 'armor'); // bore evacuator
-  bb.box(0.3, 0.28, 0.52, STEEL, { at: [0, 0, 4.95] }, 'metal'); // muzzle brake
-  bb.cyl(0.032, 0.035, 1.25, 10, STEEL, { at: [0.46, 0.04, 0.85], rot: ALONG_Z }, 'metal'); // coax barrel
+  bb.cyl(0.45, 0.45, 1.16, 12, STEEL, { at: [0, 0, 0], rot: ALONG_X });
+  bb.cyl(0.34, 0.4, 0.64, 12, GUNMETAL, { at: [0, 0, 0.27], rot: ALONG_Z });
+  aegisHowitzer(bb, 1);
+  bb.cyl(0.046, 0.062, 1.25, 10, STEEL, { at: [0.46, 0.04, 0.85], rot: ALONG_Z });
   barrel.add(bb.build(materials));
 
   // Seat 1 commander peeking from cupola hatch when manned
@@ -581,7 +619,7 @@ function buildAegis(materials: ModelMaterials): VehicleModelRig {
     buildRiderRig(materials, { seatIndex: 1, parent: subTurret, at: [0, 0.04, -0.26], posture: 'cockpit', scale: 0.88 }),
   ];
 
-  const mMain = makeMarker(barrel, 0, 0, 5.25);
+  const mMain = makeMarker(barrel, 0, 0, HOWITZER_MUZZLE);
   const mCoax = makeMarker(barrel, 0.46, 0.04, 1.5);
   const mRoof = makeMarker(cupola, ...AEGIS_CUPOLA.muzzle);
   return {

@@ -65,9 +65,9 @@ export const BADLANDS_TERMINAL_VEHICLES: readonly BadlandsVehicleChoice[] = [
   {
     id: 'aegis',
     tab: 'ground',
-    name: 'AEGIS MAIN BATTLE TANK',
+    name: 'AEGIS HEAVY BATTLE TANK',
     role: 'Heavy Armor · 2 Seats',
-    weapons: '120mm APFSDS / HE-Frag · Coaxial MG · Commander 20mm AA & TOW-X',
+    weapons: '105mm Howitzer HE / AP · Coaxial MG · Commander 20mm AA & TOW-X',
     highlight: 'Neutral-steer tracked armor built to brawl enemy tank columns',
     stageLabel: 'STAGE ON PAD',
     boardLabel: 'DEPLOY & DRIVE',
