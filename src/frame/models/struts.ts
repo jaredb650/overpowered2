@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../../core/math';
 import type { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import { FRAME } from '../data';
+import { KICK_LIFT } from '../strike';
 import { bearing, grille, shell } from './armor';
 import {
   ACROSS, AMBER, BRASS, DARK, GUNMETAL, IRON, OBSIDIAN, PLATE, STEEL,
@@ -260,17 +261,24 @@ function articulate(group: THREE.Group, hub: THREE.Group, legs: Linkage[], hipsY
             + 0.63 * fold * (extra?.speed ? clamp(extra.speed / 12) : 0) + 0.19 * trim * s);
         foot.rotation.set(-0.23 * lift - 0.37 * fold - 0.61 * jet - (lead ? 0 : 0.36 * rush),
           -s * (quad ? (f < 0 ? 0.64 : 2.5) : 0.15) + hips * 0.34, 0);
-        if (s > 0 && f < 0 && (knee || boot)) {
-          // Lift the knee clear first. Rotate the sole into the target on extension.
+        if ((knee || boot) && s > 0 && f < 0) {
+          // Extend sideways from the hip. The turning chassis brings the heel through the sight.
           const rest = 1 - knee - boot;
           foot.position.multiplyScalar(rest);
-          foot.position.x += (quad ? 2.34 : 1.38) * knee + (quad ? 1.96 : 1.28) * boot;
-          foot.position.y += (quad ? 1.82 : 2.17) * knee + (quad ? 1.78 : 2.12) * boot;
-          // In the tall pilot cab, carry the top of the boot above the instrument sill.
-          if (extra?.inside) foot.position.y += 0.92 * boot + 0.36 * knee;
-          foot.position.z -= (quad ? 1.77 : 0.92) * knee + (quad ? 4.84 : 4.18) * boot;
-          foot.rotation.x = foot.rotation.x * rest - 0.44 * knee + 1.22 * boot;
-          foot.rotation.y *= rest;
+          foot.position.x += (quad ? 2.72 : 2.33) * knee + (a + b + hx - 0.16) * boot;
+          foot.position.y += (quad ? 1.63 : 1.94) * knee + (quad ? 2.17 : 2.54) * boot;
+          if (extra?.inside) foot.position.y += 0.82 * boot;
+          foot.position.z += (quad ? -0.65 : 0.41) * knee - (quad ? 1.29 : 0.71) * boot;
+          foot.rotation.x = foot.rotation.x * rest - 0.58 * knee + 0.22 * boot;
+          foot.rotation.y = foot.rotation.y * rest - 0.55 * knee - 0.21 * boot;
+          foot.rotation.z = 0.34 * knee + 1.21 * boot;
+        } else if (pose?.lift) {
+          // The support leg folds under the seat. Quad rear pads trail outside the front links.
+          const tuck = pose.lift / KICK_LIFT;
+          foot.position.x = lerp(foot.position.x, s * (quad ? 1.93 : 1.46), tuck);
+          foot.position.y = lerp(foot.position.y, f > 0 ? 1.68 : 1.24, tuck);
+          foot.position.z = lerp(foot.position.z, quad ? (f > 0 ? 2.64 : -0.62) : 1.87, tuck);
+          foot.rotation.x -= 0.81 * tuck;
         }
         if (sweep > 0) {
           foot.position.multiplyScalar(1 + sweep * 0.18).applyAxisAngle(vertical, sweep * 0.53);

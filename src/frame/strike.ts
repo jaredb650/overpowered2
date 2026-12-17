@@ -4,6 +4,7 @@ import type { ArmSide } from './loadout';
 
 export type ArmStrike = 'slash' | 'return' | 'split' | 'wave' | 'impale' | 'jab' | 'pile' | 'guard' | 'bash';
 export const ease = (x: number) => { const t = clamp(x); return t * t * (3 - 2 * t); };
+export const KICK_LIFT = 1.32;
 const inverse = new Quaternion(), local = new Vector3();
 
 /** One performance shared by the waist bearing, suspension, shoulders and booster pack.
@@ -20,12 +21,16 @@ export class StrikePose {
   spread = 0;
   knee = 0;
   boot = 0;
+  turn = 0;
+  lift = 0;
+  advance = 0;
   thrust = 0;
   private weight = 0;
   private armSide = 0;
 
   clear(): void {
     this.right = this.forward = this.height = this.twist = this.pitch = this.bank = 0;
+    this.turn = this.lift = this.advance = 0;
     this.hips = this.brace = this.spread = this.knee = this.boot = this.thrust = this.weight = this.armSide = 0;
   }
 
@@ -68,32 +73,46 @@ export class StrikePose {
     this.thrust = (hammer ? 0.95 : 0.61) * drive;
   }
 
-  kick(knee: number, boot: number, recoil: number, catchWeight: number): void {
+  /** The hips carry the full turn. The shoulders wind first, lag the heel, then pull the chassis around. */
+  roundhouse(t: number, contact: number, landed: boolean): void {
     this.clear();
-    this.knee = knee;
-    this.boot = boot;
-    this.thrust = boot;
-    this.hips = -0.17 * knee + 0.32 * boot;
-    this.twist = 0.41 * knee - 0.48 * boot;
-    this.pitch = -0.29 * knee + 0.46 * boot + 0.13 * recoil - 0.24 * catchWeight;
-    this.bank = 0.24 * knee + 0.19 * boot - 0.11 * catchWeight;
-    this.forward = -0.27 * knee + 0.67 * boot - 0.24 * recoil + 0.16 * catchWeight;
-    this.right = -0.4 * knee - 0.17 * boot;
-    this.height = -0.46 * knee - 0.09 * boot - 0.46 * catchWeight;
-    this.brace = 0.54 * (knee + boot) + 0.32 * catchWeight;
-    this.spread = 0.28 * (knee + boot + catchWeight);
+    const after = t - contact;
+    const load = ease(t / 0.068);
+    const fire = ease((t / contact - 0.42) / 0.58);
+    const extend = ease((t / contact - 0.39) / 0.46);
+    const pull = ease((after - (landed ? 0.068 : 0.103)) / 0.126);
+    const unfold = ease((after - 0.194) / 0.125);
+    const recover = ease((after - 0.334) / 0.156);
+    const plant = ease((after - 0.234) / 0.1) * (1 - recover);
+    const recoil = landed ? ease(after / 0.045) * (1 - ease((after - 0.045) / 0.092)) : 0;
+    const coil = load * (1 - fire);
+    const knee = this.knee = load * (1 - extend) + pull * (1 - unfold);
+    const boot = this.boot = extend * (1 - pull);
+    const flight = ease((t - 0.045) / 0.14) * (1 - ease((after - 0.085) / 0.216));
+    // Extend outside the silhouette before the hips turn the heel across the sight.
+    // A hit checks the rotation briefly. A miss carries straight into the spin.
+    const through = ease((after - (landed ? 0.036 : 0)) / (landed ? 0.31 : 0.28));
+    this.turn = -0.51 * coil + 0.91 * fire + 0.55 * ease(after / 0.076) + (Math.PI * 2 - 1.46) * through;
+    this.lift = KICK_LIFT * flight;
+    this.advance = (1.62 * fire + 0.48 * through - 0.34 * recoil) * (1 - ease((after - 0.093) / 0.31));
+    this.twist = -0.39 * coil - 0.64 * boot + 0.56 * pull * (1 - unfold) + 0.19 * plant;
+    this.pitch = -0.34 * coil + 0.32 * boot + 0.12 * recoil - 0.27 * plant;
+    this.bank = 0.2 * coil + 0.64 * boot - 0.33 * pull * (1 - unfold) - 0.17 * plant;
+    this.height = -0.48 * coil - 0.59 * plant;
+    this.spread = 0.34 * plant;
+    this.thrust = 0.48 * knee + boot;
   }
 
   /** Re-anchor both arm pivots after twisting the torso. The gun tracker never sees this transform. */
   apply(torso: Group, left: Group, right: Group, yaw: number, inside = false): void {
-    if (!this.weight && !this.spread && !this.twist && !this.height) return;
+    if (!this.weight && !this.spread && !this.twist && !this.height && !this.turn) return;
     inverse.copy(torso.quaternion).invert();
     left.position.sub(torso.position).applyQuaternion(inverse);
     right.position.sub(torso.position).applyQuaternion(inverse);
-    torso.rotation.y += this.twist;
+    torso.rotation.y += this.turn + this.twist;
     torso.rotation.x += this.pitch;
     torso.rotation.z += this.bank;
-    local.set(this.right, this.height, -this.forward).applyAxisAngle(up, yaw);
+    local.set(this.right, this.height + this.lift, -this.forward - this.advance).applyAxisAngle(up, yaw);
     torso.position.add(local);
     left.position.applyQuaternion(torso.quaternion).add(torso.position);
     right.position.applyQuaternion(torso.quaternion).add(torso.position);

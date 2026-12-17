@@ -191,7 +191,7 @@ The drive strip under the reticle shows speed, fuel, charges and time to the nex
 - T uses the sonar binding while seated. Tracking selects a visible contact within 155 m and drops beyond 180 m, scaled by optics.
   It never fires either arm or switches contacts. Steering the mouse lets the pilot lead a moving target.
 
-**Animation.** `FrameMotion` reads velocity, stride, turn rate and drive state. It blends launch, flight, descent, braking and landing. The pilot and co-op puppet aim the arms, then apply the current `StrikePose` to the torso and both shoulders before `finishGear` poses the hips, feet and engines. The weapon tracker keeps its own aim. A kick chambers the front right leg and loads the supporting side. Treads, wheels and the hover hull rock back and ram forward on their suspension.
+**Animation.** `FrameMotion` reads velocity, stride, turn rate and drive state. It blends launch, flight, descent, braking and landing. The pilot and co-op puppet aim the arms, then apply the current `StrikePose` to the torso and both shoulders before `finishGear` poses the hips, feet and engines. The weapon tracker keeps its own aim. A boost kick chambers the right leg, tucks the other pads and swings the heel through the sight. Treads, wheels and the hover hull bank and sweep their leading edge around. The short hop and spin are visual. The cockpit stays on target and the arms brace at the canopy edges.
 
 **The seat & hull** (`seat.ts`). A `GunnerSeat` with plan `framePlan()`: tone `frame`, `exposed`, `noWayOut: false`, `seconds: Infinity`,
 `aimZooms: false`. `player.interceptor` routes every hit while piloted into `Frame.health` (`4000 HP`): small arms take `0.18x`,
@@ -216,7 +216,7 @@ Pressing `E` runs a multi-raycast `findExitSpot()` beside the mech and parks it 
 | Stomp from lower | 0.55x ring, damage, and push |
 | Charge | Anyone within 3.2 m of front/hull, once per charge: 240, flung at 1150 |
 | Gauntlets (F) | Left hook, right cross and two-arm hammer. The first two deal 340 damage, the hammer deals 510. Each covers 190° to 7.2 m and clears a 4 m circle around the legs. |
-| Boost Kick (F during boost) | The boot connects at 160 ms in a 650 ms move. The 7.5 m forward wedge deals 550 damage to troops and 420 to enemy vehicles. It throws bodies, vehicles, wrecks and empty driveables. The hit test follows sight yaw and excludes centres behind the pilot. |
+| Boost Kick (F during boost) | A flying roundhouse connects at 160 ms in a 650 ms turn. The 16 m forward semicircle deals 550 damage to troops and 420 to enemy vehicles. It throws bodies, vehicles, wrecks and empty driveables. The sweep follows sight yaw and excludes centres behind the pilot. Hits check the spin briefly. Misses carry straight through. |
 | Foot / walking | Planted foot crushes within 2.0 m (450, gib); walking continuously tramples within 1.85 m (160 every 0.45 s) |
 
 ## Co-op: the Frame on other screens

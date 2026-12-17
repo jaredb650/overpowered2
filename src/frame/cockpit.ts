@@ -659,7 +659,13 @@ export class StandIn {
     }
     this.activeEngine?.pose(m.dt, jets, m.flying, m.hovering, jetMode, m.stride, inside, m);
     const kick = Math.min(1, (strike?.knee ?? 0) + (strike?.boot ?? 0));
-    this.legs.rotation.y = this.gearYaw + wrapAngle(this.viewYaw - this.gearYaw) * kick;
+    this.legs.rotation.y = this.gearYaw + wrapAngle(this.viewYaw - this.gearYaw) * kick + (strike?.turn ?? 0);
+    if (strike && (strike.lift || strike.advance)) {
+      // The short jump is visual. The swept walker and the pilot's aim stay in their own reference frame.
+      this.legs.position.x -= Math.sin(this.viewYaw) * strike.advance;
+      this.legs.position.z -= Math.cos(this.viewYaw) * strike.advance;
+      this.legs.position.y += strike.lift * (inside ? 0.39 : 1);
+    }
     this.activeLegs?.pose(m.stride, m.walk, this.gearSink + (strike?.height ?? 0), this.kneel, this.collapse,
       this.limpSide, !!o?.parked, jetMode, m);
   }

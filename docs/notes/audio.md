@@ -2113,8 +2113,8 @@ recorded metal deformation and machine impacts. The rotary uses the spatial spin
 
 ### Frame audio
 
-Run `python3 tools/audio/frame_sounds.py` with NumPy, SciPy and ffmpeg to rebuild the 37 mono mixes in
-`public/audio/sfx/frame`. The eight ElevenLabs sources are in `tools/audio/frame`. No API key or network
+Run `python3 tools/audio/frame_sounds.py` with NumPy, SciPy and ffmpeg to rebuild the 41 mono mixes in
+`public/audio/sfx/frame`. The twelve ElevenLabs sources are in `tools/audio/frame`. No API key or network
 is needed to rebuild. The four motors use crossfaded 22.05 kHz PCM loops. The one-shots are 44.1 kHz
 MP3s with their internal timing preserved. Single takes use the measured loudness in `src/audio/frame.ts`.
 The bank matches multi-take packs on decode. The footstep combines initial ground contact, linkage
@@ -2122,5 +2122,8 @@ movement after 42–78 ms and a short valve release. Repeated plants rotate thro
 
 - Boarding and controls use `frame_boot`, `frame_eject`, `frame_latch` and `frame_lock`.
 - The occupied chassis runs `frame_core_loop` under `frame_servo_loop` and alternating `frame_step` plants. `frame_boost` lights the jets, `frame_thrust_loop` follows horizontal speed and climb, and `frame_coast` winds down on release.
-- A powered descent uses `frame_dive` and `frame_stomp`. An ordinary landing uses `frame_land`. Vehicle hulls fold with `frame_crush`, armor rings with `frame_armor`, gauntlets hit with `frame_punch` and pressure releases with `frame_vent`.
-- The sword uses `frame_blade` for the moving edge and `frame_slice` for confirmed hits. Holding builds the arc level of `frame_blade_loop` until `frame_ready`. The two releases use `frame_cleave` and `frame_impale`.
+- A powered descent uses `frame_dive` and `frame_stomp`. An ordinary landing uses `frame_land`. Vehicle hulls fold with `frame_crush`, armor rings with `frame_armor`, remote strikes use `frame_punch` and pressure releases with `frame_vent`.
+- The pilot hears one foreground impact on contact. `frame_roundhouse` marks the boost kick, `frame_knuckle` the lighter blows, `frame_breaker` the hammer and heavy hull hits, and `frame_shear` the sword. Their attacks play at full speed through hit stop and have dedicated voice limits separate from machinery.
+- The sword uses `frame_blade` for the moving edge. Holding builds the arc level of `frame_blade_loop` until `frame_ready`. The two releases use `frame_cleave` and `frame_impale`. Later contacts along a single wave use positional `frame_slice` takes.
+
+When testing in a shared checkout, set `OP2_AUDIO_REPORT` to your own fresh `audio-report.json` from `tools/scripts/audio-report.mjs`. The script writes it alongside the screenshot selected by `--out`.

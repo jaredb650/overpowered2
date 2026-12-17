@@ -510,7 +510,7 @@ describe("another player's Frame", () => {
     const boot = r.ctx.render.scene.getObjectByName('skid.RF')!;
     puppet.news('boostKick', [5, 0, -10, 0]);
     for (let i = 0; i < 10; i++) puppet.update(1 / 60);
-    expect(boot.position.z).toBeLessThan(-3);
+    expect(boot.getWorldPosition(new THREE.Vector3()).z).toBeLessThan(-14);
     for (let i = 0; i < 36; i++) puppet.update(1 / 60);
     expect(boot.position.z).toBeGreaterThan(-1);
     puppet.news('sword', [0, 1]);

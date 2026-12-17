@@ -66,6 +66,7 @@ import { soldierOf } from './outpost/soldier';
 import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
 import { inTheAir } from '../weapons/melee/kickFlight';
+import { KICK_MAX_SPEED } from '../frame/kick';
 import { isKickKill } from '../weapons/melee/kickKill';
 import {
   kickGoreRoll, limbsOf, packKickGore, packKickWire, rollKickGore, rollSplatGore, splatSpeedOfForce, tearsOnKill,
@@ -2581,7 +2582,10 @@ export class DamageModel {
     }
 
     // The Frame kick and Bellows launch the whole ragdoll on each peer. A hit impulse alone only moves one part.
-    if ((d.source === 'frame_kick' || isPunt(d)) && !gibbed && !sliced) ctx.gore.fling?.(e.char, _puntPush.copy(d.dir).multiplyScalar(force), 0.1);
+    if ((d.source === 'frame_kick' || isPunt(d)) && !gibbed && !sliced) {
+      ctx.gore.fling?.(e.char, _puntPush.copy(d.dir).multiplyScalar(force), 0.1,
+        d.source === 'frame_kick' ? KICK_MAX_SPEED : undefined);
+    }
 
     if (res) res.headshot = headshot;
 

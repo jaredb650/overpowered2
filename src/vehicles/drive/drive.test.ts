@@ -404,15 +404,15 @@ describe('vehicle handoff and hull damage', () => {
 
   it('launches light and tracked vehicles together and leaves the vehicle behind untouched', () => {
     const { mgr } = setup();
-    const light = mgr.spawn('quad', new THREE.Vector3(-3, 0, -5), 0);
-    const heavy = mgr.spawn('aegis', new THREE.Vector3(3, 0, -6), 0);
+    const light = mgr.spawn('quad', new THREE.Vector3(-13, 0, -5), 0);
+    const heavy = mgr.spawn('aegis', new THREE.Vector3(3, 0, -14), 0);
     const behind = mgr.spawn('quad', new THREE.Vector3(0, 0, 4), 0);
     expect(mgr.frameKick(new THREE.Vector3(), new THREE.Vector3(0, 0, -1))).toBe(2);
     expect(light.velocity.z).toBeLessThan(heavy.velocity.z);
     expect(heavy.velocity.z).toBeLessThan(-10);
     for (let i = 0; i < 12; i++) mgr.update(1 / 60, true);
     expect(light.position.z).toBeLessThan(-9);
-    expect(heavy.position.z).toBeLessThan(-8);
+    expect(heavy.position.z).toBeLessThan(-16);
     expect(light.position.y).toBeGreaterThan(1);
     expect(heavy.position.y).toBeGreaterThan(0.5);
     expect(behind.position.toArray()).toEqual([0, 0, 4]);

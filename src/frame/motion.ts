@@ -119,10 +119,10 @@ export function braceHull(hull: Group, m: Partial<FrameMotion> | undefined, trav
   const knee = strike?.knee ?? 0, boot = strike?.boot ?? 0;
   const air = m?.air ?? 0;
   const nose = 0.21 * knee + 0.125 * boot + 0.18 * (m?.climb ?? 0) - 0.2 * (m?.fall ?? 0);
-  hull.position.x = (strike?.right ?? 0) * 0.46;
-  hull.position.z = (0.36 * knee - travel * boot) - (strike?.forward ?? 0) * 0.33;
+  hull.position.x = (strike?.right ?? 0) * 0.46 + travel * boot;
+  hull.position.z = 0.36 * knee - (strike?.forward ?? 0) * 0.33;
   hull.position.y += 0.56 * knee + 0.36 * boot + 0.28 * air;
   hull.rotation.y += (strike?.hips ?? 0) * 0.46;
   hull.rotation.x += nose + (strike?.pitch ?? 0) * 0.09;
-  hull.rotation.z += (m?.bank ?? 0) * (0.25 + air * 0.38) + (strike?.bank ?? 0) * 0.32;
+  hull.rotation.z += (m?.bank ?? 0) * (0.25 + air * 0.38) + (strike?.bank ?? 0) * 0.32 + 0.19 * boot;
 }

@@ -37,7 +37,7 @@ import {
 import { resolvePalette } from './models/palette';
 import { routeOpenSeatHit } from './openSeat';
 import { FrameMelee, type MeleeEvent } from './melee';
-import { kickBurst } from './kick';
+import { KICK_BLAST, kickBurst } from './kick';
 import { FrameParts } from './parts';
 import type { Sight } from './arms/types';
 import {
@@ -1598,7 +1598,7 @@ export class Frame {
     this.body.triggerPulse();
     this.net?.news('repulsor', [at.x, at.y, at.z]);
     this.clearSapper();
-    repulsorPulse(enemies, at);
+    if (repulsorPulse(enemies, at) > 0) audio.play('frame_breaker', { pitch: 0.89 });
     world.objects?.damageExplosivesInRadius?.(at, 10, 140, 'frame_stomp');
     fx.ring(_v.copy(at).setY(at.y + 0.6), UP, '#55d8ff', 10.5);
     this.dustRing(at, 4.5, 16, 2.0);
@@ -1615,12 +1615,12 @@ export class Frame {
     this.body.triggerSweep();
     this.net?.news('sweep', [at.x, at.y, at.z]);
     this.clearSapper();
-    legSweep(enemies, at);
+    const struck = legSweep(enemies, at);
     world.objects?.damageExplosivesInRadius?.(at, 5, 110, 'frame_stomp');
     fx.ring(_v.copy(at).setY(at.y + 0.8), UP, '#ffaa40', 5.2);
     this.dustRing(at, 3.2, 12, 1.8);
     audio.play('frame_dive', { pitch: 0.93, volume: 0.75 });
-    audio.play('frame_punch', { volume: 0.8 });
+    if (struck > 0) audio.play('frame_knuckle', { pitch: 0.94 });
     camera.addTrauma(0.4);
     this.sink(0.28);
   }
@@ -1654,11 +1654,12 @@ export class Frame {
     const k = height >= S.big ? 1 : S.small;
     this.net?.news('stomp', [height]);
     this.clearSapper();
-    stomp(enemies, at, height, ringScale, powerScale);
+    const struck = stomp(enemies, at, height, ringScale, powerScale);
     const punted = this.ctx.combat.puntEnemyGrenades?.(at, S.radius * k * ringScale, at) ?? 0;
     if (punted > 0) this.ctx.hud.callout?.('GRENADE PUNTED');
     world.objects?.damageExplosivesInRadius?.(at, S.radius * k * ringScale, 160 * k * powerScale, 'frame_stomp');
-    enemies.vehicles?.frameBlow?.(at, S.radius * k * ringScale, 240 * k * powerScale, null, 'frame_stomp');
+    const vehicles = enemies.vehicles?.frameBlow?.(at, S.radius * k * ringScale, 240 * k * powerScale, null, 'frame_stomp');
+    if (struck || vehicles) audio.play('frame_breaker', { pitch: 0.94 });
     fx.slam(at, 3.2 * k * ringScale);
     this.dustRing(at, 2.4 * k * ringScale, 10, 2.4 * k * ringScale);
     this.dustRing(at, 5.2 * k * ringScale, 16, 3 * k * ringScale);
@@ -1800,13 +1801,14 @@ export class Frame {
         _v.set(w.velocity.x / speed, 0, w.velocity.z / speed);
         _at.copy(w.feet).addScaledVector(_v, FRAME.body.radius + 0.6);
         _at.y += 1;
-        if (shove(enemies, _at, _v, this.struck, w.feet) > 0) {
-          audio.play('frame_punch', { pitch: 0.96 });
+        const shoved = shove(enemies, _at, _v, this.struck, w.feet);
+        if (shoved > 0) {
           audio.play('bone_crack');
           camera.addTrauma(0.25);
         }
         world.objects?.damageExplosivesInRadius?.(_at, FRAME.body.radius + 1.5, 180, 'frame_charge');
         const hit = enemies.vehicles?.frameCharge?.(_at, _v);
+        if (hit || shoved) audio.play(hit ? 'frame_breaker' : 'frame_knuckle', { pitch: 0.96 });
         if (hit === 'tank') {
           w.stopCharge(0.8);
           audio.play('frame_crush', { pitch: 0.93 });
@@ -1815,7 +1817,6 @@ export class Frame {
           camera.kick(0.06, 0, 0);
           this.sink(0.3);
         } else if (hit === 'soft') {
-          audio.play('frame_armor', { pitch: 0.94, volume: 0.9 });
           fx.chips(_at, 0xffa040, 18);
           camera.addTrauma(0.5);
           this.sink(0.18);
@@ -1846,14 +1847,14 @@ export class Frame {
       _v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw));
       const vHit = (enemies.vehicles?.frameKick?.(w.feet, _v) ?? 0)
         + (this.ctx.progression.driveables?.frameKick?.(w.feet, _v) ?? 0);
-      _at.copy(w.feet).addScaledVector(_v, 4.1).y += 1.8;
-      world.objects?.damageExplosivesInRadius?.(_at, 3.4, 280, 'frame_charge');
+      _at.copy(w.feet).addScaledVector(_v, KICK_BLAST).y += 2;
+      world.objects?.damageExplosivesInRadius?.(_at, KICK_BLAST, 280, 'frame_charge');
       kickBurst(this.ctx, w.feet, w.viewYaw);
       this.melee.landed = kicked > 0 || vHit > 0;
       if (this.melee.landed) {
         this.ctx.time.hitStop(0.062);
         this.ctx.hud.hitMarker('body');
-        audio.play(vHit ? 'frame_armor' : 'frame_punch', { pitch: 0.88, volume: 1.1 });
+        audio.play('frame_roundhouse');
         camera.addTrauma(0.38);
         camera.kick(0.026, 0, -0.016);
         this.sink(0.19);
@@ -1883,7 +1884,7 @@ export class Frame {
         const point = n > 0 ? this.contact : ahead;
         this.ctx.hud.hitMarker('body');
         this.ctx.time.hitStop(heavy ? 0.068 : 0.038);
-        audio.play(vHit ? 'frame_armor' : 'frame_punch', { pitch: heavy ? 0.91 : 1.02, volume: heavy ? 1.1 : 0.9 });
+        audio.play(heavy || vHit ? 'frame_breaker' : 'frame_knuckle', { pitch: heavy ? 0.88 : side < 0 ? 1.05 : 0.97 });
         fx.sparks(point, _right, heavy ? 28 : 14, '#ffcc66');
         render.lights.flash(point, '#ffad55', heavy ? 12 : 7, 9, 0.09);
         if (heavy) {

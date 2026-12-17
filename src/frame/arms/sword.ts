@@ -113,6 +113,7 @@ export const PLASMA_SWORD = {
 
 interface PlasmaWave {
   active: boolean;
+  landed: boolean;
   readonly pos: THREE.Vector3;
   readonly prev: THREE.Vector3;
   readonly dir: THREE.Vector3;
@@ -187,6 +188,7 @@ export class SwordArmGun implements FrameArmGun {
 
   private readonly waves: PlasmaWave[] = Array.from({ length: MAX_WAVES }, () => ({
     active: false,
+    landed: false,
     pos: new THREE.Vector3(),
     prev: new THREE.Vector3(),
     dir: new THREE.Vector3(),
@@ -474,7 +476,7 @@ export class SwordArmGun implements FrameArmGun {
     if (landed) {
       hud?.hitMarker?.('body');
       this.ctx.time?.hitStop?.(step.shockwave ? 0.065 : 0.035);
-      audio?.play?.('frame_slice', { pitch: step.shockwave ? 0.93 : 1, volume: step.shockwave ? 1.08 : 0.89 });
+      audio?.play?.('frame_shear', { pitch: step.shockwave ? 0.9 : step.index ? 0.98 : 1.06 });
     }
     combat?.batGrenade?.(_origin, _fwd, step.reach);
 
@@ -526,6 +528,7 @@ export class SwordArmGun implements FrameArmGun {
     }
     slot ??= this.waves[0]!;
     slot.active = true;
+    slot.landed = false;
     slot.pos.copy(_origin);
     slot.prev.copy(slot.pos);
     slot.dir.copy(_fwd);
@@ -631,7 +634,7 @@ export class SwordArmGun implements FrameArmGun {
     render?.post?.radialBlur?.(0.35, 0.24);
 
     audio.play('frame_impale');
-    if (struck || vehicles) audio.play('frame_slice', { pitch: 0.95, volume: 0.78 });
+    if (struck || vehicles) audio.play('frame_shear', { pitch: 0.86 });
 
     if (u.recoilMult > 0) {
       camera?.addTrauma?.(0.45 * u.recoilMult);
@@ -716,7 +719,9 @@ export class SwordArmGun implements FrameArmGun {
       const vehicles = enemies.vehicles?.frameBlow?.(w.pos, halfW, w.damage, w.dir, 'frame_sword_wave', w.vehicles);
       if (hitAny || vehicles) {
         hud?.hitMarker?.('body');
-        this.ctx.audio.play('frame_slice', { position: w.pos, volume: 0.72 });
+        if (!w.landed) this.ctx.audio.play('frame_shear', { pitch: 0.94 });
+        else this.ctx.audio.play('frame_slice', { position: w.pos, volume: 0.72 });
+        w.landed = true;
       }
 
       w.fxAccum += dt;

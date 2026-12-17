@@ -195,6 +195,20 @@ describe('trunk openings', () => {
   });
 });
 
+it('carries the Frame kick through death as one whole-body throw above the normal fling limit', () => {
+  const { manager, gore, spawn } = world();
+  const fling = vi.fn(() => true);
+  Object.assign(gore, { fling });
+  const target = spawn('trooper');
+  const dir = new THREE.Vector3(0, 0.45, -1).normalize();
+  const hit = manager.applyDamage(target, {
+    type: 'crush', source: 'frame_kick', point: target.center.clone(), dir, amount: 550, force: 2950, gib: false,
+  });
+  expect(hit.killed).toBe(true);
+  expect(fling).toHaveBeenCalledOnce();
+  expect(fling).toHaveBeenCalledWith(target.char, dir.clone().multiplyScalar(2950), 0.1, 56);
+});
+
 describe('a guest draws its own hit with nothing decided', () => {
   it('wounds at the size the host will, and takes no health, armour or life', () => {
     const host = world(), guest = world();

@@ -130,6 +130,7 @@ export function stomp(enemies: EnemySystem, at: THREE.Vector3, height: number, r
   const k = height >= S.big ? 1 : S.small;
   const radius = S.radius * k * ringScale;
   const n = Math.min(enemies.query(at, radius, _hits) || 0, _hits.length);
+  let struck = 0;
   for (let i = 0; i < n; i++) {
     const e = _hits[i]!;
     if (!e.alive) continue;
@@ -144,9 +145,10 @@ export function stomp(enemies: EnemySystem, at: THREE.Vector3, height: number, r
     blow.force = (knocked ? S.knockForce * (k < 1 ? 0.8 : 1) : S.knockForce * 0.3) * powerScale;
     blow.gib = d < 3.5 * k * ringScale;
     enemies.applyDamage(e, blow);
+    struck++;
     blow.gib = false;
   }
-  return n;
+  return struck;
 }
 
 /** Spider Legs landing replacement: 360° 5 m knockdown sweep around the chassis. */
@@ -357,11 +359,12 @@ export function boostKick(enemies: EnemySystem, at: THREE.Vector3, yaw: number):
     blow.source = 'frame_kick';
     blow.amount = 550;
     blow.point.copy(e.center);
-    blow.dir.subVectors(e.center, at).setY(0).multiplyScalar(0.075).add(_v).setY(0.64).normalize();
-    blow.force = 1850;
+    // Fan out on the horizontal plane, then set elevation. Distant targets get the same airtime.
+    blow.dir.subVectors(e.center, at).setY(0).multiplyScalar(0.055).add(_v).normalize().setY(0.45).normalize();
+    blow.force = 2950;
     blow.gib = false;
     const result = enemies.applyDamage(e, blow);
-    if (!result.killed && !result.blocked) enemies.knockdown?.(e, blow.dir, 21);
+    if (!result.killed && !result.blocked) enemies.knockdown?.(e, blow.dir, 39);
     struck++;
   }
   return struck;

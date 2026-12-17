@@ -243,7 +243,7 @@ export class BunkerArmGun implements FrameArmGun {
     u.arm.setActive?.(0.45);
     fx?.ring?.(_tip, _fwd, '#ffbb66', 3.4);
     fx?.sparks?.(_tip, _fwd, 18, '#ffcc77');
-    audio?.play?.(struck || vehicles ? 'frame_punch' : 'frame_latch', { volume: 0.95 });
+    audio?.play?.(this.landed ? 'frame_knuckle' : 'frame_latch', { volume: 0.95 });
 
     if ((struck || vehicles) && u.recoilMult > 0) {
       camera?.addTrauma?.(0.24 * u.recoilMult);
@@ -328,7 +328,7 @@ export class BunkerArmGun implements FrameArmGun {
     render?.post?.radialBlur?.(0.38, 0.24);
     render?.post?.chromatic?.(0.45, 0.18);
 
-    audio?.play?.('frame_punch', { pitch: 0.92, volume: 1.1 });
+    audio?.play?.(this.landed ? 'frame_breaker' : 'frame_latch', { pitch: 0.92, volume: 1.1 });
     audio?.play?.('frame_vent', { delay: 0.075, volume: 0.74 });
 
     if (u.recoilMult > 0) {

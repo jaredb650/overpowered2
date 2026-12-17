@@ -89,24 +89,28 @@ export class FrameMelee {
     }
     const { contact, recovery } = this.beat;
     const t = this.age;
+    if (this.kick) {
+      pose.roundhouse(t, contact, this.landed);
+      const { knee, boot, turn, twist } = pose;
+      if (inside) {
+        // The stabilised cab sees the arms brace at its edges. Orbiting the mounts around
+        // a fixed eye would sweep the undersides of the guns through the windscreen.
+        left.rotateOnWorldAxis(up, 0.48 * boot + 0.13 * knee);
+        right.rotateOnWorldAxis(up, -0.61 * boot - 0.24 * knee);
+        left.rotateX(0.23 * knee - 0.16 * boot);
+        right.rotateX(-0.13 * knee + 0.26 * boot);
+        return;
+      }
+      pose.apply(torso, left, right, yaw);
+      left.rotateOnWorldAxis(up, turn + twist + 0.94 * boot - 0.49 * knee);
+      right.rotateOnWorldAxis(up, turn + twist - 1.23 * boot + 0.42 * knee);
+      left.rotateX(0.43 * knee + 0.19 * boot);
+      right.rotateX(-0.37 * knee + 0.14 * boot);
+      return;
+    }
     const load = ease(t / (contact * 0.54));
     const fire = ease((t / contact - 0.57) / 0.43);
     const after = t - contact;
-    if (this.kick) {
-      // Catch the recoil with the opposite shoulder. Chamber again before the pad drops.
-      const retract = ease((after - (this.landed ? 0.095 : 0.135)) / 0.15);
-      const knee = load * (1 - fire) + 0.69 * retract * (1 - ease((after - 0.22) / 0.13));
-      const recoil = this.landed ? ease(after / 0.055) * (1 - ease((after - 0.055) / 0.12)) : 0;
-      const boot = fire * (1 - retract) * (1 - recoil * 0.12);
-      const plant = ease((after - 0.24) / 0.09) * (1 - ease((after - 0.33) / 0.16));
-      pose.kick(knee, boot, recoil, plant);
-      pose.apply(torso, left, right, yaw);
-      left.rotation.x += 0.38 * knee - 0.24 * boot;
-      left.rotation.y += -0.39 * knee + 0.84 * boot;
-      right.rotation.x += -0.32 * knee + 0.48 * boot;
-      right.rotation.y += -0.48 * knee - 0.63 * boot;
-      return;
-    }
     const heavy = this.heavy, hook = this.index === 0;
     const settle = 1 - ease((after - 0.09) / (recovery - contact - 0.09));
     const cock = load * (1 - fire);

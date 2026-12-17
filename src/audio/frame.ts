@@ -21,6 +21,15 @@ function pack(name: string, count: number, level: number, fallback: string): Sou
   };
 }
 
+/** Pilot feedback. Keep the attack transient at full speed through hit stop and out of the motor voice pool. */
+function contact(name: string, level: number, loud: number, fallback: string): SoundDef {
+  return {
+    ...MIX.player, id: 'frame_' + name, kind: 'sample', file: 'frame/' + name + '.mp3',
+    loop: false, keepStart: true, fallback, volume: level / loud, pitchJitter: 0.024,
+    priority: 8, critical: true, exempt: true, maxVoices: 2, perFrame: 1, send: 0.12,
+  };
+}
+
 function motor(name: string, level: number, loud: number): SoundDef {
   return {
     ...MIX.loop3d, id: 'frame_' + name + '_loop', kind: 'sample', loop: true,
@@ -30,6 +39,10 @@ function motor(name: string, level: number, loud: number): SoundDef {
 }
 
 export const frameSounds: SoundDef[] = [
+  contact('roundhouse', 0.38, 0.211, 'impact_concrete'),
+  contact('knuckle', 0.30, 0.240, 'impact_concrete'),
+  contact('breaker', 0.34, 0.217, 'impact_metal'),
+  contact('shear', 0.32, 0.342, 'metal_clang'),
   take('boot', 0.137, 0.250),
   take('eject', 0.15, 0.318),
   take('latch', 0.088, 0.258),

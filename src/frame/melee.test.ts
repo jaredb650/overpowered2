@@ -36,6 +36,28 @@ describe('Frame melee timing', () => {
     expect(m.stance.boot).toBe(0);
   });
 
+  it('chambers, checks a connected heel, turns through a miss and lands facing forward', () => {
+    const m = new FrameMelee();
+    const sample = (time: number, landed = false) => {
+      m.startKick();
+      m.step(time);
+      m.landed = landed;
+      const torso = new THREE.Group();
+      m.pose(torso, new THREE.Group(), new THREE.Group(), 0);
+      return { ...m.stance, facing: torso.getWorldDirection(new THREE.Vector3()) };
+    };
+    expect(sample(0.065).height).toBeLessThan(-0.4);
+    expect(sample(0.12).turn).toBeLessThan(0.8);
+    expect(sample(0.16).lift).toBeGreaterThan(1);
+    const hit = sample(0.24, true), miss = sample(0.24);
+    expect(miss.turn).toBeGreaterThan(hit.turn + 0.5);
+    expect(hit.advance).toBeLessThan(miss.advance);
+    expect(sample(0.31).turn).toBeGreaterThan(Math.PI);
+    expect(sample(0.49).height).toBeLessThan(-0.5);
+    expect(sample(0.649).facing.z).toBeCloseTo(1);
+    expect(sample(0.65).turn).toBe(0);
+  });
+
   it('cannot accidentally turn a held attack into a boost kick or carry a queued attack across a reset', () => {
     const melee = new FrameMelee();
     expect(melee.step(0, false, true, true)).toBeNull();

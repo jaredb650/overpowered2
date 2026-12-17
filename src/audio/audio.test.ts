@@ -251,6 +251,16 @@ describe('sample packs', () => {
     }
   });
 
+  it('keeps confirmed Frame hits audible during hit stop and outside the machinery voice limit', () => {
+    for (const name of ['roundhouse', 'breaker', 'knuckle', 'shear']) {
+      const hit = lookup('frame_' + name)!;
+      expect(hit).toMatchObject({ keepStart: true, exempt: true, critical: true, perFrame: 1 });
+      expect(hit.family).toBeUndefined();
+      expect(hit.priority).toBeGreaterThan(lookup('frame_thrust_loop')!.priority);
+      expect(lookup(hit.fallback!)?.kind).toBe('synth');
+    }
+  });
+
   it('keeps every droplet take in its size pack close to recorded pitch', () => {
     for (const [size, count] of [['small', 7], ['medium', 7], ['large', 6]] as const) {
       const pack = lookup(`impact_decal_drop_${size}`)!;

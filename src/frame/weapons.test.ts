@@ -325,18 +325,21 @@ describe('the stomp', () => {
 });
 
 describe('the blows', () => {
-  it('launches the whole forward wedge, excluding targets beside, behind, above and beyond the boot', () => {
-    const { enemies, blows } = crowd([[0, -0.5], [3.8, -5], [-3.8, -5], [0, 0.4], [4.1, -1], [0, -8], [0, -4]]);
+  it('launches the forward half-disc out to 16 m, excluding centres beside, behind, above and beyond it', () => {
+    const { enemies, blows } = crowd([[0, -0.5], [14, -1], [-14, -1], [0, 0.4], [4.1, -1], [0, -16], [0, -4],
+      [0, -16.1], [9, 0], [0, -12]]);
     enemies.alive[6]!.center.y = 10;
-    expect(boostKick(enemies, new THREE.Vector3(), 0)).toBe(3);
-    expect([...blows.keys()].map(e => e.uid)).toEqual([0, 1, 2]);
+    enemies.alive[9]!.center.y = 6;
+    expect(boostKick(enemies, new THREE.Vector3(), 0)).toBe(6);
+    expect([...blows.keys()].map(e => e.uid)).toEqual([0, 1, 2, 4, 5, 9]);
     for (const d of blows.values()) {
-      expect(d).toMatchObject({ source: 'frame_kick', gib: false, amount: 550, force: 1850 });
+      expect(d).toMatchObject({ source: 'frame_kick', gib: false, amount: 550, force: 2950 });
       expect(d.dir.y).toBeGreaterThan(0.32);
-      expect(d.dir.z).toBeLessThan(-0.8);
+      expect(d.dir.z).toBeLessThan(-0.7);
     }
     blows.clear();
-    expect(boostKick(enemies, new THREE.Vector3(), -Math.PI / 2)).toBe(1);
+    expect(boostKick(enemies, new THREE.Vector3(), -Math.PI / 2)).toBe(3);
+    expect([...blows.keys()].map(e => e.uid)).toEqual([1, 4, 8]);
     expect(blows.get(enemies.alive[4]!)!.dir.x).toBeGreaterThan(0.8);
   });
 

@@ -260,7 +260,7 @@ export class ShieldArmGun implements FrameArmGun {
     fx?.ring?.(_at, _fwd, '#66eeff', B.reach * 1.15);
     fx?.sparks?.(_at, _fwd, 26, '#99f6ff');
     render?.lights?.flash?.(_at, 0x55e8ff, 12, 14, 0.16);
-    audio?.play?.('frame_armor', { pitch: 0.96, volume: 1.02 });
+    audio?.play?.(this.landed ? 'frame_breaker' : 'frame_dive', { pitch: 1.06 });
 
     if (u.recoilMult > 0) {
       camera?.addTrauma?.(0.28 * u.recoilMult);

@@ -164,6 +164,31 @@ def impacts():
         layer('destruction/metal_plate_destroyed_1', .65, 1.12, .14, .49, 1.03, (80, 4200), .01, .5))
 
 
+def contacts():
+    # Original ElevenLabs single hits in tools/audio/frame. Keep the initial crack dry
+    # and on frame zero. Let the weight arrive under it, then the hardware rattle.
+    mix('roundhouse', 1.02,
+        layer('generated/roundhouse', 1.12, .93),
+        layer('generated/knuckle', .63, 1.13, .004, length=.28, band=(115, 5600)),
+        layer('stomp_impact_4', .91, .85, .012, band=(34, 255)),
+        layer('generated/breaker', .62, .73, .042, band=(165, 8200)),
+        layer('generated/valve', .27, .58, .078, band=(570, 8200), tail=.4))
+    mix('knuckle', .53,
+        layer('generated/knuckle', 1, .96),
+        layer('auger/auger_impact_armor_2', .56, 1.1, .008, band=(275, 8500)),
+        layer('generated/ram', .46, .95, .043, .148, length=.42, tail=.27))
+    mix('breaker', .86,
+        layer('generated/breaker', 1, .93),
+        layer('generated/plate', .71, .85, .004, band=(230, 9700)),
+        layer('stomp_impact_1', .68, .97, .013, .018, .55, (39, 240)),
+        layer('generated/ram', .49, .74, .073, .148, length=.53, tail=.29))
+    mix('shear', .72,
+        layer('generated/shear', 1, .88),
+        layer('generated/knuckle', .55, 1.14, .003, band=(53, 540)),
+        layer('katana/katana_hit_machine_2', .51, 1.03, .009, band=(280, 8800)),
+        layer('generated/arc', .31, .79, .038, .83, .47, (340, 8600), .009, .36))
+
+
 def thrust():
     mix('boost', .88, layer('guns/autocannon_seat', .46, .86),
         layer('vehicles/aircraft_missile_fire', .96, .91, .019, length=.81, tail=.56),
@@ -215,5 +240,6 @@ if __name__ == '__main__':
     OUT.mkdir(exist_ok=True)
     chassis()
     impacts()
+    contacts()
     thrust()
     sword()

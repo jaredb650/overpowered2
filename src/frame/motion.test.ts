@@ -14,7 +14,7 @@ const engines = ['engineStandard', 'engineJet', 'engineRotor', 'engineOvercharge
   'engineAssault', 'engineRedline', 'engineDiesel'] as const;
 
 describe('Frame motion', () => {
-  it('plants the support foot or rocks the hull on the contact frame for every leg and drive pairing', () => {
+  it('swings the heel or banked hull across the sight in midair for every leg and drive pairing', () => {
     const ctx = { render: { materials: { patch: (m: THREE.Material) => m } } } as unknown as Ctx;
     const body = new StandIn(new ModelMaterials(ctx), new THREE.Scene());
     const melee = new FrameMelee();
@@ -26,30 +26,48 @@ describe('Frame motion', () => {
       expect(kit.legs).toBe(leg);
       expect(kit.engine).toBe(drive);
       body.setLoadout(kit);
-      body.pose(feet, 0.8, 0, 0, 0, 0, 0, false, eye, { dt: 1 / 60, deferGear: true, hoverHeight: stats.hoverHeight });
-      body.place(body.places.leftArm, left.position);
-      body.place(body.places.rightArm, right.position);
+      const aim = () => {
+        body.pose(feet, 0.8, 0, 0, 0, 0, 0, false, eye, { dt: 1 / 60, deferGear: true, hoverHeight: stats.hoverHeight });
+        body.place(body.places.leftArm, left.position);
+        body.place(body.places.rightArm, right.position);
+        left.quaternion.identity();
+        right.quaternion.identity();
+      };
+      aim();
       const from = left.position.clone(), other = right.position.clone();
       melee.startKick();
       expect(melee.step(0.16)).toBe('kickImpact');
       melee.pose(body.torso, left, right, 0);
       body.finishGear(melee.stance);
-      expect(body.torso.rotation.x).toBeGreaterThan(0.25);
+      expect(body.torso.rotation.z).toBeGreaterThan(0.45);
       expect(left.position.distanceTo(from)).toBeGreaterThan(0.45);
       expect(right.position.distanceTo(other)).toBeGreaterThan(0.45);
-      expect(body.legs.rotation.y).toBeCloseTo(0);
+      expect(body.legs.rotation.y).toBeCloseTo(0.91);
+      expect(body.legs.position.y).toBeGreaterThan(1);
       const active = body.legs.children.find(c => c.visible)!;
       if (body.hasPads) {
         const boot = active.getObjectByName('skid.RF')!;
-        expect(boot.position.z, leg).toBeLessThan(-3);
-        expect(boot.rotation.x).toBeGreaterThan(1);
-        expect(boot.position.y).toBeGreaterThan(1.5);
-        expect(active.getObjectByName('skid.LF')!.position.y).toBeCloseTo(0.36);
+        const heel = boot.getWorldPosition(new THREE.Vector3());
+        expect(heel.z, leg).toBeLessThan(-4.7);
+        expect(heel.x, leg).toBeGreaterThan(1.5);
+        expect(heel.y, leg).toBeGreaterThan(3);
+        expect(boot.rotation.z).toBeGreaterThan(1);
+        expect(active.getObjectByName('skid.LF')!.position.y).toBeGreaterThan(1);
       } else {
-        expect(active.children.some(c => c.position.z < -0.8 && c.rotation.x > 0.1), leg).toBe(true);
+        expect(active.children.some(c => c.position.x > 0.7 && c.rotation.z > 0.3), leg).toBe(true);
       }
       body.legs.updateMatrixWorld(true);
       active.traverse(c => { if (!c.matrixWorld.elements.every(Number.isFinite)) throw Error(leg + '/' + drive); });
+      aim();
+      melee.landed = true;
+      expect(melee.step(0.09)).toBeNull();
+      melee.pose(body.torso, left, right, 0);
+      body.finishGear(melee.stance);
+      if (body.hasPads) {
+        const heel = active.getObjectByName('skid.RF')!.getWorldPosition(new THREE.Vector3());
+        expect(heel.x, leg).toBeLessThan(-0.8);
+        expect(heel.y, leg).toBeGreaterThan(2.5);
+      }
     }
   });
 

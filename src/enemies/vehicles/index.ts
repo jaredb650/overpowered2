@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Mark, VehicleKind, VehicleOrder } from '../../campaign/types';
-import { inKick } from '../../frame/kick';
+import { inKick, KICK_BLAST } from '../../frame/kick';
 import { ON_RANGE } from '../../core/devflags';
 import { MISSION_ID } from '../../campaign/select';
 import { ACTIVE } from '../../contracts/select';
@@ -1078,8 +1078,8 @@ export class VehicleSystem implements VehicleTargets {
     }
     // Scripted targets own their own armour and movement. Keep their blast sphere ahead of the toes.
     for (const x of this.extras) {
-      _a.copy(feet).addScaledVector(forward, 4.1).y += 1.9;
-      hit += x.frameBlow?.(_a, 3.4, 420, forward, 'frame_charge') ?? 0;
+      _a.copy(feet).addScaledVector(forward, KICK_BLAST).y += 2;
+      hit += x.frameBlow?.(_a, KICK_BLAST, 420, forward, 'frame_charge') ?? 0;
     }
     return hit;
   }

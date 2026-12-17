@@ -431,12 +431,14 @@ describe('Plasma Energy Sword (sword)', () => {
     gun.update(0.12, h.makeUpdate({ side: 'left' }));
     expect(h.damages).toHaveLength(2);
     expect(h.damages[1]!.info.amount).toBe(520);
+    expect(h.played.filter(id => id === 'frame_shear')).toHaveLength(3);
   });
 
   it('closes a gap before contact, can miss a moving target and never hits through cover', () => {
     for (const wallZ of [undefined, -2]) {
       const target = makeEnemy(1, 0, -12, { health: 1600 });
       const h = makeHarness({ enemies: [target], wallZ });
+      vi.spyOn(h.ctx.enemies.vehicles!, 'frameBlow').mockReturnValue(0);
       const sword = new SwordArmGun(h.ctx);
       sword.update(0.016, h.makeUpdate({ pressed: true }));
       const lunge = h.lunges[0]!;
@@ -449,6 +451,7 @@ describe('Plasma Energy Sword (sword)', () => {
       target.center.x = 20;
       sword.update(0.12, h.makeUpdate({ feet }));
       expect(h.damages).toHaveLength(wallZ ? 0 : 1);
+      expect(h.played.filter(id => id === 'frame_shear')).toHaveLength(wallZ ? 0 : 1);
     }
   });
 
@@ -474,6 +477,7 @@ describe('Plasma Energy Sword (sword)', () => {
       gun.update(0.02, h.makeUpdate({ side: 'left', energyMult: 1.2 }));
     }
     expect(gun.activeWaves).toBe(0);
+    expect(h.played.filter(id => id === 'frame_shear')).toHaveLength(1);
     expect(h.damages).toHaveLength(3);
     for (const d of h.damages) {
       expect(d.info.amount).toBe(Math.round(PLASMA_SWORD.cleave.damage * 1.2));
@@ -501,6 +505,7 @@ describe('Plasma Energy Sword (sword)', () => {
     expect(h.lunges[0]!.duration * 46).toBeCloseTo(14 - 3.1, 4);
     expect(h.damages).toHaveLength(1);
     expect(h.damages[0]!.info.amount).toBe(Math.round(PLASMA_SWORD.impale.damage * 1.25));
+    expect(h.played).toContain('frame_shear');
   });
 });
 
@@ -524,6 +529,7 @@ describe('Hydraulic Pile Bunker (bunker)', () => {
     vi.spyOn(h.ctx.enemies.vehicles!, 'frameBlow').mockReturnValue(0);
     gun.update(0.7, h.makeUpdate({ pressed: true }));
     expect(marker).toHaveBeenCalledTimes(2);
+    expect(h.played.filter(id => id === 'frame_breaker' || id === 'frame_knuckle')).toEqual(['frame_breaker', 'frame_knuckle']);
     expect(h.traumas).toHaveLength(2);
   });
 
@@ -657,6 +663,7 @@ describe('Armored Energy Shield (shield)', () => {
     expect(h.damages).toHaveLength(1);
     expect(h.damages[0]!.info.amount).toBe(ENERGY_SHIELD.bash.damage);
     expect(h.damages[0]!.info.force).toBe(ENERGY_SHIELD.bash.force);
+    expect(h.played).toContain('frame_breaker');
     expect(gun.heatValue).toBeGreaterThanOrEqual(heatBefore + ENERGY_SHIELD.bash.heatCost);
   });
 });

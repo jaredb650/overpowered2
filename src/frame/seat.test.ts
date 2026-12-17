@@ -40,6 +40,7 @@ const labels: Record<string, string> = { streak: 'X', callinWarthog: 'Z', fire: 
 const look = { x: 0, y: 0 };
 const underfoot = vi.fn(() => false);
 const vehicleKick = vi.fn(() => 1);
+const played: string[] = [];
 const log = { parked: [] as { feet: THREE.Vector3; exposed: boolean }[], carried: [] as THREE.Vector3[], unparked: 0, teleported: 0 };
 const player = {
   position: new THREE.Vector3(), alive: true, sensitivity: 0.002, lookScale: 1, invertY: false, grounded: true,
@@ -60,6 +61,7 @@ beforeAll(async () => {
   const ctx = stub<Ctx>({
     physics,
     campaign,
+    audio: { play: (id: string) => played.push(id) },
     player,
     input: {
       frameLook: look, isDown: (a: string) => keys.down.has(a), pressed: (a: string) => keys.pressed.has(a), labelFor: (a: string) => labels[a] ?? a,
@@ -82,6 +84,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   frame.clear();
+  played.length = 0;
   campaign.runner.mission.id = '';
   contacts.length = 0;
   keys.down.clear();
@@ -114,6 +117,7 @@ describe('gauntlet combo', () => {
       expect(frame.walker.boosting).toBe(false);
       frames(9);
       expect(vehicleKick).not.toHaveBeenCalled();
+      expect(played).not.toContain('frame_roundhouse');
       expect(underfoot).not.toHaveBeenCalled();
       expect(frame.hasSapper).toBe(true);
       frames(1);
@@ -123,9 +127,21 @@ describe('gauntlet combo', () => {
       frames(50);
       expect(vehicleKick).toHaveBeenCalledOnce();
       expect(rig.seat!.status).not.toContain('BOOST KICK');
+      expect(played.filter(id => id === 'frame_roundhouse')).toHaveLength(1);
     } finally {
       frame.net = null;
     }
+  });
+
+  it('plays only the air sweep when a boost kick misses', () => {
+    vehicleKick.mockReturnValueOnce(0);
+    keys.pressed.add('dash');
+    keys.pressed.add('melee');
+    frames(1);
+    keys.pressed.clear();
+    frames(40);
+    expect(played).toContain('frame_blade');
+    expect(played).not.toContain('frame_roundhouse');
   });
 
   it.each(['engineRotor', 'engineAssault', 'engineAfterburner', 'engineJet', 'engineDiesel', 'engineOvercharge',
