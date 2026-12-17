@@ -40,20 +40,30 @@ describe('weapon-specific killing hits', () => {
   it('keeps fitted openings in the mix and scales up to full bursts with rifle energy', () => {
     const hit = (source: string, amount: number, roll: number) =>
       headOutcome(amount, false, 'trooper', roll, 'bullet', headImpact({ source, type: 'bullet' }));
-    expect(hit('harrow', 60, 0.2)).toBe('hole');
-    expect(hit('harrow', 60, 0.6)).toBe('partial');
-    expect(hit('harrow', 60, 0.81)).toBe('burst');
+    expect(hit('harrow', 60, 0.1)).toBe('hole');
+    expect(hit('harrow', 60, 0.2)).toBe('partial');
+    expect(hit('harrow', 60, 0.92)).toBe('burst');
     expect(hit('shear', 38, 0.81)).toBe('partial');
-    expect(hit('awl', 180, 0.6)).toBe('burst');
-    expect(hit('mattock', 300, 0.4)).toBe('burst');
+    expect(hit('awl', 180, 0.6)).toBe('partial');
+    expect(hit('awl', 180, 0.85)).toBe('burst');
+    expect(hit('mattock', 300, 0.72)).toBe('burst');
     expect(hit('smg', 25, 0.99)).toBe('hole');
     expect(hit('judge', 60, 0.81)).toBe('hole');
-    expect(headOutcome(60, true, 'skitter', 0.6, 'bullet', 'rifle')).toBe('burst');
+    expect(headOutcome(60, true, 'skitter', 0.6, 'bullet', 'rifle')).toBe('hole');
+  });
+
+  it('favours partial destruction over both small wounds and total loss', () => {
+    for (const [impact, amount, pellets] of [['rifle', 60, 0], ['heavyRifle', 180, 0], ['buck', 26, 4], ['slug', 300, 0]] as const) {
+      const outcomes = Array.from({ length: 1000 }, (_, i) =>
+        headOutcome(amount, true, 'trooper', i / 1000, pellets ? 'pellet' : 'bullet', impact, pellets));
+      expect(outcomes.filter(o => o === 'partial').length).toBeGreaterThan(550);
+      expect(outcomes.filter(o => o === 'burst').length).toBeLessThan(340);
+    }
   });
 
   it('distinguishes a clustered blast, an isolated pellet, darts and shell fragments', () => {
     const hit = (n: number, source = 'shotgun', load?: 'flechette') =>
-      headOutcome(22, n >= 2, 'trooper', 0.5, 'pellet', headImpact({ source, type: 'pellet', load }), n);
+      headOutcome(22, n >= 2, 'trooper', 0.8, 'pellet', headImpact({ source, type: 'pellet', load }), n);
     expect(hit(1)).toBe('hole');
     expect(hit(2)).toBe('partial');
     expect(hit(4)).toBe('burst');

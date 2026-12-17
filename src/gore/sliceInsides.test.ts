@@ -301,6 +301,43 @@ describe('headgear on fitted characters', () => {
   });
 });
 
+describe('partial ballistic breaks on a posed Trooper', () => {
+  it.each([
+    ['harrow', 0.061, 0.01], ['awl', 0, 0.058], ['shotgun', -0.048, 0.014], ['harrow', -0.025, -0.064],
+  ] as const)('keeps the original head through the fall for %s at %f, %f', (source, x, y) => {
+    const c = spawnTrooper();
+    const fit = c.faceFit!, head = c.bones[B.head]!;
+    c.root.rotateY(1.1);
+    c.root.updateMatrixWorld(true);
+    const point = new THREE.Vector3(x, fit.eyeY + y, fit.front).applyMatrix4(head.matrixWorld);
+    const dir = new THREE.Vector3(0, 0, -1).transformDirection(head.matrixWorld);
+    const hit = makeDamage(point, dir, { type: source === 'shotgun' ? 'pellet' : 'bullet',
+      source, amount: source === 'shotgun' ? 26 : 60, bone: B.head, region: 'head' });
+    try {
+      gore.wound(c, hit, 1);
+      gore.headshot(c, hit, undefined, 'partial');
+      stepSeconds(0.48);
+      expect(c.severed.has('head')).toBe(false);
+      expect(c.hasStandIn(B.head)).toBe(false);
+      const snapshot = gore.faces.snapshot(c)!;
+      const sections = snapshot.cuts.filter(k => k.section);
+      if (y < 0) {
+        expect(sections).toHaveLength(0);
+        expect(snapshot.hinge).toBe(1);
+        expect(head.getObjectByName('wound:jaw')).toBeDefined();
+      } else {
+        expect(sections).toHaveLength(1);
+        const normal = sections[0]!.half.clone().normalize();
+        expect(x ? normal.x * Math.sign(x) : normal.y).toBeGreaterThan(0.55);
+        expect(head.getObjectByName('wound:section')).toBeDefined();
+      }
+    } finally {
+      gore.clear();
+      c.root.removeFromParent();
+    }
+  });
+});
+
 describe('katana slice internals (Step 1)', () => {
   it('classifies waist, chest, diagonal, head, neck, and limb slices and plans exact spill counts/kinds', () => {
     const c = spawnHusk();

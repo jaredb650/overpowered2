@@ -937,6 +937,22 @@ describe('facial trauma', () => {
     }
   });
 
+  it('releases a loose eye once when the final ballistic break takes away its socket', () => {
+    const { c, effects, head, hit, step, find, spawn } = setup();
+    hit(left);
+    step();
+    expect(find('eye')).toBeDefined();
+    const point = left.clone().applyMatrix4(head.matrixWorld);
+    const dir = new V(0, 0, -1).transformDirection(head.matrixWorld);
+    expect(effects.breakOnKill(c, { point, dir, amount: 26, force: 0, type: 'pellet',
+      source: 'shotgun', bone: B.head }, 'buck', false)).toBe(true);
+    step();
+    step();
+    expect(find('eye')).toBeUndefined();
+    expect(find('socket' + FacePart.leftEye)).toBeUndefined();
+    expect(spawn.mock.calls.filter(args => args[0] === 'part:eyeball')).toHaveLength(1);
+  });
+
   it('releases an eye hit twice outside the simulation budget and returns with an empty socket', () => {
     const { hit, step, find, camera, spawn } = setup();
     camera.position.z = 50;

@@ -26,15 +26,15 @@ export function roundTrauma(type: DamageInfo['type'], heavy: boolean, amount: nu
   if (impact === 'buck') {
     if (!heavy || pellets < 2) return 'hole';
     const load = Math.min(1, Math.max(0, (amount * pellets - 40) / 60 + (pellets - 2) * 0.15));
-    attached = 0.24 - load * 0.18;
-    burst = 0.34 + load * 0.38;
+    attached = 0.23 - load * 0.14;
+    burst = 0.08 + load * 0.16;
   } else if (impact === 'slug' || impact === 'heavyRifle') {
     attached = 0.09;
-    burst = impact === 'slug' || amount >= 250 ? 0.72 : 0.58;
+    burst = impact === 'slug' || amount >= 250 ? 0.33 : 0.19;
   } else if (impact === 'rifle') {
     const force = Math.min(1, Math.max(0, (amount - 25) / 40));
-    attached = 0.49 - 0.25 * force;
-    burst = 0.11 + 0.19 * force;
+    attached = 0.37 - 0.21 * force;
+    burst = 0.03 + 0.07 * force;
   } else {
     const extreme = amount >= 150;
     const volley = type === 'pellet';
@@ -42,5 +42,7 @@ export function roundTrauma(type: DamageInfo['type'], heavy: boolean, amount: nu
     burst = volley ? 0.05 : extreme ? 0.08 : heavy ? 0.03 : 0.01;
   }
   if (roll < attached) return 'hole';
-  return fitted && roll < 1 - burst ? 'partial' : 'burst';
+  // A rig without a fitted head keeps its surface wound on a partial roll.
+  if (roll >= 1 - burst) return 'burst';
+  return fitted ? 'partial' : impact ? 'hole' : 'burst';
 }

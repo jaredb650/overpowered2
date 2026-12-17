@@ -4313,13 +4313,10 @@ export class Gore implements GoreSystem {
     else this.blood.spray(at, _up, 10, 11, 0.32, 0.12);
   }
 
-  /**
-   * A killing round that took only part of the head (`docs/notes/stumps.md`): both the neck's skin and the head's
-   * skin fold away (so bodies with a neck skinned to the neck bone never poke through low cuts) and one of the five
-   * generic partial stumps (`src/gore/stumps`) takes its place on the head bone, following the ragdoll, coming off with
-   * the head if severed later, and clearing on pool reset.
-   */
-  private partialHead(char: CharacterInstance, neck: number, damage: DamageInfo): PartialStumpKind {
+  /** Keep fitted ballistic breaks on the original head (null kind).
+   * Other partials fold away the head and neck skin and mount a generic
+   * stump on the head bone until severing or pool reset. */
+  private partialHead(char: CharacterInstance, neck: number, damage: DamageInfo): PartialStumpKind | null {
     const { fx } = this.ctx;
     const info = rigInfo(char.rig);
     const headBone = info.children[neck]![0] ?? neck;
@@ -4330,6 +4327,17 @@ export class Gore implements GoreSystem {
     head.getWorldQuaternion(_q).invert();
     const along = _v.copy(damage.dir).applyQuaternion(_q);
     const localY = head.worldToLocal(_v2.copy(at)).y;
+    const impact = headImpact(damage);
+    if (impact && this.faces.breakOnKill(char, damage, impact, this.owned.get(char)?.down === null)) {
+      // The fitted section throws its own shell and tissue on the next
+      // update. A second stock burst would obscure the surviving face.
+      if (DevFlags.boneShards) fx.boneFlecks?.(at, damage.dir, impact === 'buck' ? 13 : 8);
+      this.blood.splatterAlong(at, damage.dir, 4, 8, impact === 'buck' ? 0.68 : 0.26);
+      this.ctx.audio.play('skull_fragments', { position: at, volume: 0.87, pitchJitter: 0.1 });
+      this.ctx.audio.play('blood_squish', { position: at, volume: 0.76, pitchJitter: 0.1, delay: 0.04 });
+      char.setBloodiness(Math.max(char.bloodiness ?? 0, 0.3));
+      return null;
+    }
     const fit = this.fitForChar(char);
     const already = char.hasStandIn?.(headBone) === true;
     const { kind, mirror } = choosePartialStump(along, localY, fit.head[1] * fit.scale, damage, already);
@@ -4344,7 +4352,6 @@ export class Gore implements GoreSystem {
     }
     // Drive fragments through the far side. Pellets fan the same five pieces
     // apart. Keep the smaller backspurt on the entry side of the wound.
-    const impact = headImpact(damage);
     const buck = impact === 'buck';
     _v3.copy(damage.dir).multiplyScalar(impact ? 1 : -0.6).addScaledVector(_up, impact ? 0.24 : 1).normalize();
     for (const [pieceKind, size] of PARTIAL_PIECES) {
@@ -6359,7 +6366,7 @@ export class Gore implements GoreSystem {
         if (volley ? volley === threshold : target.damage[dmgSlot]! >= lasts) {
           target.damage[dmgSlot] = 0;
           const fitted = HEAD_PARTIAL_ENABLED && canStump(char) && target.partialHeadKind !== 'spike';
-          const result = target.partialHeadAt >= 0
+          const result = target.partialHeadKind !== null
             ? (fitted && Math.random() < 0.35 ? 'partial' : 'burst')
             : roundTrauma(damage.type, true, damage.amount, fitted, Math.random(), headImpact(damage), volley);
           if (result !== 'hole') this.headshot(char, damage, undefined, result);
