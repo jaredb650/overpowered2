@@ -21,7 +21,7 @@ afterEach(() => {
   actors.length = 0;
 });
 
-function body(x = 0, folded = false, height = 0): Rag {
+function body(x = 0, folded = false, height = 0, root: number = H.hips): Rag {
   const c = new TestDummy(rigFor(archetypeById('trooper')));
   c.root.position.set(x, height, 0);
   if (folded) {
@@ -30,8 +30,8 @@ function body(x = 0, folded = false, height = 0): Rag {
   }
   c.root.updateMatrixWorld(true);
   const rag = new Rag(physics, c, {
-    chainRoot: H.hips,
-    mask: new Uint8Array(c.rig.bones.length).fill(1),
+    chainRoot: root,
+    mask: new Uint8Array(c.rig.bones.length).fill(1, root, root === H.hips ? c.rig.bones.length : H.thighL),
     seeds: null,
     ...BodyFilter,
     restitution: 0.05,
@@ -87,8 +87,12 @@ describe('physical upper body contacts', () => {
     expect(rag.jointGap()).toBeLessThan(0.05);
   });
 
-  it.each([H.upperArmL, H.upperArmR, H.head])('catches a forceful fold against the chest on bone %i', bone => {
-    const rag = body();
+  // A sliced upper body can start at a merged spine or at the chest itself.
+  const folds = [H.hips, H.spine, H.chest].flatMap(root =>
+    [H.upperArmL, H.upperArmR, H.head].map(bone => ({ root, bone })),
+  );
+  it.each(folds)('catches a forceful fold against the chest on bone $bone, root $root', ({ root, bone }) => {
+    const rag = body(0, false, 0, root);
     const part = rag.partFor(bone);
     const chest = rag.partFor(H.chest).body;
     chest.lockTranslations(true, false);

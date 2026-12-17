@@ -722,7 +722,9 @@ export class Rag {
       }
     }
 
-    const sockets = Recovery.sockets && build.chainRoot === H.hips && !!owner[H.chest] && humanChain(rig);
+    // An upper section can start at the spine or chest. What matters is
+    // whether the chest still has its own rigid body in this chain.
+    const sockets = Recovery.sockets && !!this.partOf[H.chest] && humanChain(rig);
     const collisionGroups = groups(build.membership, build.collidesWith);
 
     let fastSeed = false;
@@ -1012,8 +1014,9 @@ export class Rag {
       part.shape = null;
     }
     if (part.muscle) part.muscle.broken = true;
-    if (Recovery.sockets && bone === H.head && part.parent.bone === H.chest && !this.chin &&
-        this.build.chainRoot === H.hips && humanChain(this.source.rig)) this.guardFace(part);
+    if (Recovery.sockets && bone === H.head && part.parent.bone === H.chest && !this.chin && humanChain(this.source.rig)) {
+      this.guardFace(part);
+    }
   }
 
   /** Works out how to pose the chain root from its body, and moves the source root onto it. */

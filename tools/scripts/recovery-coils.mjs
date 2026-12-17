@@ -9,6 +9,7 @@ export default async function coils(page, { outDir }) {
   const e = process.env;
   const config = {
     take: e.TAKE ?? 'loose',
+    level: +(e.LEVEL ?? 1.035),
     actor: e.ACTOR ?? 'trooper',
     n: +(e.N ?? 182),
     hz: +(e.HZ ?? 60),
@@ -80,7 +81,7 @@ export default async function coils(page, { outDir }) {
       c.root.position.set(0, 0, 4);
       c.root.updateMatrixWorld(true);
       if (take === 'split') {
-        const p = point(0, 1.035, 0);
+        const p = point(0, o.level, 0);
         gore.slice(c, p, new V(0.1, 1, 0.08).normalize(), {
           amount: 200,
           type: 'slash',
@@ -173,6 +174,13 @@ export default async function coils(page, { outDir }) {
       track.push({
         f,
         cost,
+        halves:
+          take === 'split'
+            ? gore.sliced.halves.flatMap(h => {
+                const r = h.rag;
+                return r?.active ? [{ root: r.build.chainRoot, bones: r.parts.map(p => p.bone), vest: !!r.ribs }] : [];
+              })
+            : undefined,
         organs: gore.chunks.aliveOrgans.length,
         ropes: field.ropes
           .filter(r => r.alive)
