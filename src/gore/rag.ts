@@ -1013,7 +1013,10 @@ export class Rag {
       part.twist = RagTuning.brokenCone;
       part.shape = null;
     }
-    if (part.muscle) part.muscle.broken = true;
+    if (part.muscle) {
+      part.muscle.broken = true;
+      this.muscle?.reflex?.checkPost();
+    }
     if (Recovery.sockets && bone === H.head && part.parent.bone === H.chest && !this.chin && humanChain(this.source.rig)) {
       this.guardFace(part);
     }

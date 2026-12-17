@@ -28,6 +28,8 @@ export default async function recovery(page, { outDir }) {
     actor: env.ACTOR ?? 'trooper',
     sheet: !!env.OP2_SHEET,
     armed: !!env.ARMED,
+    lost: env.LOST ?? '',
+    unarmed: !!env.UNARMED,
     follow: +(env.FOLLOW ?? 0.28),
     detail: !!env.DETAIL || !!env.MESH,
     mesh: !!env.MESH,
@@ -69,6 +71,7 @@ export default async function recovery(page, { outDir }) {
     time.frame = 180;
     const c = ctx.characters.spawn(o.actor);
     c.setLod(0, true);
+    if (o.unarmed) c.anim.disarm();
     render.scene.add(c.root);
     if (!o.armed) for (const prop of c.props) if (prop.bone === 10) prop.object.visible = false;
     const vertices = [],
@@ -129,6 +132,11 @@ export default async function recovery(page, { outDir }) {
         const [at, lift, height, z = 0] = o.roof;
         roof = { at, lift, add: () => block(0, height + 0.1, z, 3.5, 0.2, 5.3) };
       }
+    }
+    if (o.lost) {
+      const side = o.lost.endsWith('L') ? 1 : -1;
+      const point = pos(side === 1 ? 5 : 8);
+      gore.sever(c, o.lost, { amount: 25, type: 'slash', point, dir: new V(side, 0, 0), force: 0, source: 'test' });
     }
     const initial = c.bones.map(b => b.matrixWorld.toArray());
     const alive = ['fall', 'clutch', 'guard', 'rise'].includes(o.take);
@@ -215,6 +223,8 @@ export default async function recovery(page, { outDir }) {
         lift: reflex?.lift.force,
         tries: reflex?.tries,
         lead: reflex?.lead,
+        single: reflex?.single,
+        planted: reflex?.planted,
         progress: reflex?.progress,
         span: reflex?.lift.across,
         floor: reflex?.groundY,

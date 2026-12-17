@@ -34,7 +34,7 @@ async function stage(hz = 60) {
   const c = new TestDummy(rig);
   scene.add(c.root);
   c.root.updateMatrixWorld(true);
-  (c as { anim: unknown }).anim = new HumanoidAnimator(c.bones, rig, def, c.root, c.severed, () => false);
+  (c as { anim: unknown }).anim = new HumanoidAnimator(c.bones, rig, def, c.root, c.severed, b => c['hidden'][b] === 1);
   dispose = () => {
     gore.clear();
     physics.world.free();
@@ -186,4 +186,130 @@ describe('room to rise', () => {
       expect(c.root.position.y).toBeCloseTo(0, 2);
     },
   );
+});
+
+function loseArm({ c, gore }: Awaited<ReturnType<typeof stage>>, side: number) {
+  const point = v().setFromMatrixPosition(c.bones[side > 0 ? H.upperArmL : H.upperArmR]!.matrixWorld);
+  gore.sever(c, side > 0 ? 'armL' : 'armR', { amount: 25, type: 'slash', point, dir: v(side, 0, 0), force: 0, source: 'test' });
+}
+
+describe('recovering with one usable arm', () => {
+  const situations = [30, 60, 120].flatMap(hz => [1, -1].flatMap(side => [1, -1].map(heading => ({ hz, side, heading }))));
+  it.each(situations)('uses the remaining post on side $side in fall $heading at $hz Hz', async ({ hz, side, heading }) => {
+    const scene = await stage(hz);
+    const { gore, c, drop, frame } = scene;
+    loseArm(scene, -side);
+    const use = vi.spyOn(c.anim, 'poseGetUpAt');
+    const begin = vi.spyOn(c.anim, 'getUp');
+    const { rag, reflex } = drop(heading, undefined, 0.08);
+    const palm = side > 0 ? H.handL : H.handR;
+    const fore = side > 0 ? H.foreArmL : H.foreArmR;
+    let lift = 0,
+      force = 0,
+      moment = 0,
+      peak = 0,
+      before = 0;
+    MuscleState.onLift = f => {
+      peak = Math.max(peak, f);
+    };
+    for (let i = 0; i < hz * 5 && gore.downed(c); i++) {
+      frame();
+      if (!rag.active) break;
+      if (reflex.phase === 'struggle' || reflex.startU > 0) {
+        const pressure = reaction(rag, palm) + reaction(rag, fore) + reaction(rag, side > 0 ? H.upperArmL : H.upperArmR);
+        if (pressure > 0.01) force += pressure;
+        if (reflex.lift.force > 50) {
+          lift++;
+          if (!force) before++;
+          moment = Math.max(moment, reflex.lift.across * side);
+        }
+      }
+    }
+    expect(before).toBe(0);
+    expect(reflex.tries).toBeGreaterThan(0);
+    expect(use.mock.calls[0]?.[3]).toBe(-side);
+    expect(lift).toBeGreaterThan(0);
+    expect(peak).toBeGreaterThan(0);
+    expect(peak).toBeLessThanOrEqual(0.528 + 1e-6);
+    expect(moment).toBeGreaterThan(0.006);
+    expect(force).toBeGreaterThan(0.01);
+    expect(begin.mock.calls[0]?.[3]).toBeGreaterThan(0);
+    expect(gore.downed(c)).toBeNull();
+  });
+
+  it.each(['fracture', 'sever'] as const)(
+    'abandons a loaded arm on %s and retries on the same body with the free side',
+    async injury => {
+      const scene = await stage();
+      const { c, gore, drop, frame } = scene;
+      const { rag, reflex } = drop(-1, undefined, 0.08);
+      const begin = vi.spyOn(c.anim, 'getUp');
+      for (let i = 0; i < 240 && reflex.lift.force < 80; i++) frame();
+      expect(reflex.lift.force).toBeGreaterThan(50);
+      const tries = reflex.tries;
+      const side = reflex.lift.across > 0 ? 1 : -1;
+      if (injury === 'fracture') rag.breakJoint(side > 0 ? H.foreArmL : H.foreArmR);
+      else loseArm(scene, side);
+      expect(reflex.lift.force).toBe(0);
+      const lift = vi.fn();
+      MuscleState.onLift = lift;
+      frame();
+      expect(lift).not.toHaveBeenCalled();
+      MuscleState.onLift = null;
+      expect(reflex.lift.force).toBe(0);
+      expect(reflex.phase).toBe('lying');
+      expect(reflex.startU).toBe(0);
+      expect(reflex.effort).toBe(0);
+      expect(rag.active).toBe(true);
+      expect(begin).not.toHaveBeenCalled();
+      let shifted = false;
+      for (let i = 0; i < 420 && gore.downed(c); i++) {
+        frame();
+        if (reflex.lift.force > 50 && -side * reflex.lift.across > 0.002) shifted = true;
+      }
+      expect(reflex.tries).toBeGreaterThan(tries);
+      expect(shifted).toBe(true);
+      expect(begin).toHaveBeenCalledTimes(1);
+      expect(gore.downed(c)).toBeNull();
+    },
+  );
+
+  it.each(['busy', 'weak', 'gone'] as const)('leaves the lift off when the last arm is %s', async reason => {
+    const scene = await stage();
+    const { c, gore, drop, frame } = scene;
+    loseArm(scene, 1);
+    if (reason === 'gone') loseArm(scene, -1);
+    if (reason === 'busy') vi.spyOn(c.anim, 'rightHandBusy', 'get').mockReturnValue(true);
+    const begin = vi.spyOn(c.anim, 'getUp');
+    const { reflex } = drop(-1, reason === 'weak' ? { armL: 1, armR: 0.1, trunk: 1, neck: 1, legL: 1, legR: 1 } : undefined, 0.08);
+    let effort = 0;
+    MuscleState.onLift = f => {
+      effort += f;
+    };
+    for (let i = 0; i < 360 && gore.downed(c); i++) frame();
+    expect(gore.downed(c)).toBeNull();
+    expect(reflex.tries).toBe(0);
+    expect(effort).toBe(0);
+    expect(begin.mock.calls[0]?.[3]).toBe(0);
+  });
+
+  it('drops the remaining post immediately if the last elbow breaks during handoff', async () => {
+    const scene = await stage();
+    const { c, gore, drop, frame } = scene;
+    loseArm(scene, -1);
+    const begin = vi.spyOn(c.anim, 'getUp');
+    const { reflex, rag } = drop(-1, undefined, 0.08);
+    for (let i = 0; i < 315 && reflex.phase !== 'gather'; i++) frame();
+    expect(reflex.startU).toBeGreaterThan(0);
+    expect(reflex.lift.force).toBeGreaterThan(0);
+    rag.breakJoint(H.foreArmL);
+    expect(reflex.lift.force).toBe(0);
+    frame();
+    expect(reflex.phase).toBe('lying');
+    expect(reflex.startU).toBe(0);
+    expect(reflex.lift.force).toBe(0);
+    for (let i = 0; i < 300 && gore.downed(c); i++) frame();
+    expect(begin.mock.calls[0]?.[3]).toBe(0);
+    expect(gore.downed(c)).toBeNull();
+  });
 });

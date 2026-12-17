@@ -9,5 +9,6 @@ export const Recovery = {
   feet: on('footLoad'),
   brace: on('armLoad'),
   rise: on('riseLoad'),
+  single: on('singleArm'),
   coils: on('coils'),
 };

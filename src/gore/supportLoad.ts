@@ -219,6 +219,17 @@ export class GroundLoad {
     this.left = clamp(0.5 + 0.5 * (L.armShare - R.armShare));
   }
 
+  /** Lying on the back often puts the point of the elbow on the floor
+   * while the wrist is still up. The distal end of the upper arm can take
+   * that contact. Exclude the shoulder and the middle of the sleeve. */
+  elbow(rag: Rag, side: number): boolean {
+    const upper = side > 0 ? H.upperArmL : H.upperArmR;
+    const fore = side > 0 ? H.foreArmL : H.foreArmR;
+    if (!rag.mask[fore] || this.core.read(rag, upper, stepWeight(rag), true) < 0.008) return false;
+    const range = rag.source.rig.height * 0.073;
+    return temp.set(this.core.x, this.core.y, this.core.z).distanceToSquared(rag.partFor(fore).p) < range * range;
+  }
+
   /** Lead with the capable leg. The opposite arm stays planted longer in
    * both authored get-ups. A genuinely even choice keeps the seeded variation. */
   lead(armL: number, armR: number, legL: number, legR: number, fallback: number): number {
