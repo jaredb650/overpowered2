@@ -160,7 +160,9 @@ const START: BladePose = {
 export const FALL_SEIZE = { kind: 'headshot', side: 1, skipTonic: true, intensity: 0.8 } as const;
 /** He keels over: to his left side and a little forward, so the open head stays in sight. */
 export const KILL_SPEC: KillSpec = {
-  type: 'melee', region: 'chest', at: 'collar', dir: [1, 0, -0.05], force: 22, over: 100, seize: FALL_SEIZE,
+  // Carry the roll past the bracing glove at release. Moving the last
+  // authored pose instead also steers the tracking camera and player.
+  type: 'melee', region: 'chest', at: 'collar', dir: [1, 0, -0.05], force: Recovery.sockets ? 30 : 22, over: 100, seize: FALL_SEIZE,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -778,10 +780,8 @@ const scene: ExecScene = {
     { t: SPLIT, shape: JOLT, rate: 24 },
     { t: 1.02, shape: HUNG, rate: 8 },
     { t: KNEES_GIVE, shape: { ...KNELT, bend: 0.18, head: 0.06, roll: -0.03, tremble: 1.2, quake: 1.3, breath: 1 }, rate: 12 },
-    // The hips sway left (+X). Negative Z roll brings the shoulders with
-    // them before the new palm contact can catch a forward fall.
-    { t: 1.46, shape: { ...KNELT, bend: 0.04, head: -0.04, roll: Recovery.sockets ? -0.17 : 0.17,
-      sway: Recovery.sockets ? 0.05 : 0, tremble: 1.0, quake: 1.0, breath: 0.8 }, rate: 5 },
+    // Swaying over to his left as his strength goes: the way he will keel.
+    { t: 1.46, shape: { ...KNELT, bend: 0.04, head: -0.04, roll: 0.17, tremble: 1.0, quake: 1.0, breath: 0.8 }, rate: 5 },
   ],
   cues,
   kill: KILL_SPEC,
