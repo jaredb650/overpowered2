@@ -9,6 +9,7 @@ import { Gore6 } from '../core/gore6';
 import { Gore11 } from '../core/gore11';
 import { Gore12 } from '../core/gore12';
 import { DevFlags } from '../core/devflags';
+import type { HeadImpact } from './headTrauma';
 import { OrganDetail } from './organDetail';
 import { Organ } from '../characters/anatomy/organId';
 import { intersectSection, openLoose, prepareLoose, reopenSection } from './organReopen';
@@ -583,14 +584,18 @@ export class ChunkField {
    * A head coming apart: the kit's nine pieces start where they sit in the head (`turn` is the head's facing, `r` its
    * radius) and fly out from its centre together, pushed on along `dir`.
    */
-  burstHead(center: THREE.Vector3, turn: THREE.Quaternion, r: number, dir: THREE.Vector3): void {
+  burstHead(center: THREE.Vector3, turn: THREE.Quaternion, r: number, dir: THREE.Vector3, impact?: HeadImpact): void {
     this.ensure();
+    // Same kit and draw budget. Buckshot drives a wide cone while a fast
+    // rifle round carries the far wall downrange ahead of the softer pieces.
+    const spread = impact === 'buck' ? 1.75 : impact === 'rifle' ? 1.12 : 1;
+    const drive = !impact ? 1 : impact === 'buck' ? 1.25 : impact === 'rifle' ? 1.85 : 2.35;
     for (const k of this.kit) {
       const p = _p.copy(k.at).applyQuaternion(turn);
       const out = _o.copy(p).normalize();
       p.multiplyScalar(r).add(center);
-      const pop = (k.kind === 'brain' ? 2.2 : 3.4) * (0.85 + Math.random() * 0.3);
-      const push = k.kind === 'brain' ? 2.5 : 3.5;
+      const pop = (k.kind === 'brain' ? 2.2 : 3.4) * spread * (0.85 + Math.random() * 0.3);
+      const push = (k.kind === 'brain' ? 2.5 : 3.5) * drive;
       _rot.copy(turn).multiply(k.q);
       this.spawn(
         k.kind, p.x, p.y, p.z,

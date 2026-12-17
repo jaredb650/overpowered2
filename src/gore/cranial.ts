@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { HumanoidBone as B } from '../characters/rig';
 import { fractureHeight } from '../characters/anatomy/cranialProfile';
+import type { HeadImpact } from './headTrauma';
 import type { FaceFit } from '../core/contracts';
 import { cutMesh, weldTable, type CutSide } from './cut';
 import { layCranialRim, trimCranialRim } from './cranialMaterial';
@@ -103,6 +104,28 @@ export function cranialCut(f: FaceFit, entry: THREE.Vector3, exit: THREE.Vector3
   const half = new V().subVectors(exit, entry).multiplyScalar(0.5);
   half.setLength(half.length() + OVERHANG * s);
   return { centre, half, radius: Math.min(0.031 * s, exitR * (repeated ? 0.5 : 0.39)), section: false };
+}
+
+/** The part that gives way on a fatal crossing. Pick a side from the
+ * track's closest approach to the vault, so turning the victim or shooting
+ * from behind cannot mirror the missing temple. Keep the skull base. */
+export function ballisticSection(f: FaceFit, contact: THREE.Vector3, path: THREE.Vector3, impact: HeadImpact): CranialCut {
+  const s = f.scale;
+  const vault = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
+  const offset = contact.clone().sub(vault).divideScalar(s);
+  const across = offset.clone().projectOnPlane(path);
+  const broad = impact === 'buck' || impact === 'slug';
+  // A crossing near the middle lifts the roof. A lateral one takes the
+  // temple and cheek on the struck side. Buckshot scoops towards the face.
+  const normal = new V(
+    across.x + 0.36 * offset.x,
+    THREE.MathUtils.clamp(0.031 + across.y * 0.68, 0.022, 0.093),
+    0.65 * across.z + (broad ? 0.36 : 0.14) * offset.z,
+  ).normalize();
+  const inset = impact === 'rifle' ? 0.013 : impact === 'buck' ? 0.006 : 0.001;
+  const depth = inset + Math.min(0.012, Math.max(0, across.length() - 0.052) * 0.35);
+  return { centre: vault.addScaledVector(normal, depth * s), roll: cutRoll(normal, path),
+    half: normal.multiplyScalar((broad ? 0.056 : 0.036) * s), radius: 0.176 * s, section: true };
 }
 
 /** A second pass down the same opening widens it. Keep the previous axis so

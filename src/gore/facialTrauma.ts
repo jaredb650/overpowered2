@@ -13,7 +13,8 @@ import { releaseChips } from './visorChips';
 import { CranialMaterial, type RimWear } from './cranialMaterial';
 import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
-import { breakShell, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
+import type { HeadImpact } from './headTrauma';
+import { ballisticSection, breakShell, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
 import { CrownSpill, SPILLED } from './crownSpill';
 import { HeadBleed, type HeadBloodFields } from './headBleed';
 import { SkullFlap } from './skullFlap';
@@ -75,6 +76,13 @@ export function faceContact(f: FaceFit, point: THREE.Vector3, radius: number): n
   if (x > 0.053 * s + radius * 0.4 || dy > 0.025 * s + radius * 0.25 || dy < -0.055 * s) return 0;
   if (dy <= -0.015 * s && radius >= 0.021 * s) return MOUTH | JAW | (x < 0.032 * s ? TONGUE : 0);
   return MOUTH | (x < 0.029 * s && radius >= 0.025 * s && dy < 0.009 * s ? TONGUE : 0);
+}
+
+/** Anchor at the back of the socket. The brow can be gone while a deeper
+ * attachment still supports the strand. */
+function lostSocket(f: Face, x: number): boolean {
+  world.set(x, f.fit.eyeY, f.fit.eyeZ);
+  return f.cuts.some(c => c.section && sectionDistance(c, world) > 0);
 }
 
 interface Lip {
@@ -158,6 +166,99 @@ export class FacialTrauma {
   hasSection(char: CharacterInstance): boolean {
     const face = this.faces.get(char);
     return !!face && face.epoch === epochOf(char) && face.cuts.some(c => c.section);
+  }
+
+  /** Promote the hit already recorded this frame. Keep the original skin,
+   * loose features and neck. Only the broken section leaves the skeleton. */
+  breakOnKill(char: CharacterInstance, d: DamageInfo, impact: HeadImpact, corpse: boolean): boolean {
+    const fit = char.faceFit;
+    if (!fit || !char.openCranium || !DevFlags.underSkin || WoundTuning.level === 0 ||
+        char.hasStandIn?.(B.head) || (d.surface && d.surface.part >= 0)) return false;
+    const head = char.bones[B.head]!;
+    head.updateWorldMatrix(true, false);
+    inverse.copy(head.matrixWorld).invert();
+    entry.copy(d.point).applyMatrix4(inverse);
+    const frame = this.ctx.time.frame ?? this.ctx.time.elapsed;
+    let f = this.faces.get(char);
+    if (f && f.epoch !== epochOf(char)) { this.forget(char); f = undefined; }
+    // A broken dental arch on a low strike should not also remove the roof.
+    // Drop the jaw on a central hit, or leave it on the opposite hinge.
+    const s = fit.scale;
+    if (entry.y < fit.eyeY - 0.031 * s && entry.z > fit.eyeZ - 0.014 * s &&
+        f?.lastFrame === frame && (f.features & MOUTH)) {
+      if (!(f.features & JAW) && !((char.organsGone ?? 0) & JAW)) {
+        f.features |= JAW;
+        f.dirty = true;
+        f.impulse.copy(d.dir);
+        this.breakJaw(f, entry.x, (impact === 'rifle' ? 0.039 : 0.05) * s, false);
+        world.set(entry.x * 0.45, fit.mouthY - 0.015 * s, fit.front).applyMatrix4(head.matrixWorld);
+        char.openPatch?.(B.head, world, 0.066 * s, OpenDepth.toBone);
+        char.breakFaceGear?.(MASK);
+        if (this.bleeding) {
+          f.bleed ??= new HeadBleed(this.ctx, this.bleeding, char);
+          f.bleed.queue(entry, vel.copy(d.dir).transformDirection(inverse).negate(), 0.86, corpse);
+        }
+      }
+      return true;
+    }
+    const cut = ballisticSection(fit, entry, vel.copy(d.dir).transformDirection(inverse), impact);
+    // The first shell is queued until update. Replace its unrendered cut
+    // in place rather than tearing off two overlapping skull caps.
+    const fresh = f?.lastFrame === frame && f.pendingShell;
+    const slot = fresh ? f!.cuts.indexOf(fresh) : f ? cutSlot(f.cuts, cut, fit.scale) : 0;
+    if (slot < 0 || slot >= MAX_CUTS || !char.openCranium(cut.centre, cut.half, cut.radius, true, slot, cut.roll)) {
+      return this.hasSection(char);
+    }
+    f ??= this.make(char);
+    f.impulse.copy(d.dir);
+    f.lastFrame = frame;
+    const previous = f.flaps.length;
+    f.flaps = f.flaps.filter(site => (!fresh || site.soft) && sectionDistance(cut, site.root) <= 0);
+    if (f.flaps.length < previous && f.hinges.size) f.tearing = true;
+    if (f.hinge && sectionDistance(cut, jawSupport(world, fit, f.hinge)) > 0) {
+      f.hinge = 0;
+      f.pendingJaw = true;
+    }
+    if (fresh || !f.cuts.some(c => c.section)) f.pendingShell = cut;
+    if (fresh || slot === f.cuts.length) {
+      this.addFlaps(f, cut, 0.043 * fit.scale, f.flaps.filter(site => site.soft).length, slot);
+    }
+    this.recordCut(f, cut, slot);
+    char.breakFaceGear?.(FACE_GEAR);
+    if (this.bleeding) {
+      f.bleed ??= new HeadBleed(this.ctx, this.bleeding, char);
+      f.bleed.queue(cut.centre, cut.half, 1, corpse, cut);
+    }
+    return true;
+  }
+
+  private breakJaw(f: Face, x: number, radius: number, both: boolean): void {
+    const s = f.fit.scale;
+    f.char.markFacePart?.(FacePart.jaw);
+    // An eccentric break leaves the opposite branch carrying the weight.
+    const oneSide = !both && Math.abs(x) > 0.014 * s && radius < 0.042 * s;
+    f.hinge = oneSide ? -Math.sign(x) : 0;
+    f.bias[FacePart.jaw] = THREE.MathUtils.clamp((Math.abs(x) + radius - 0.035 * s) / (0.064 * s), 0, 1);
+    f.pendingJaw = !f.hinge;
+  }
+
+  private addFlaps(f: Face, cut: CranialCut, radius: number, peeled: number, replacing = -1): void {
+    const s = f.fit.scale;
+    if (f.spillSlot < 0) f.spillSlot = f.cuts.length;
+    for (const site of flapSites(f.char.mesh, cut, s, radius)) {
+      if (f.flaps.length - peeled >= MAX_PLATES) break;
+      if (f.cuts.some((c, i) => i !== replacing && c.section && sectionDistance(c, site.root) > 0)) continue;
+      if (f.flaps.every(other => other.root.distanceTo(site.root) > Math.max(0.047 * s, other.width + site.width))) f.flaps.push(site);
+    }
+  }
+
+  private recordCut(f: Face, cut: CranialCut, slot: number): void {
+    f.cuts[slot] = cut;
+    f.cranialDirty = f.dirty = true;
+    f.pendingBrain = cut;
+    f.lips = f.lips.filter(l => cut.section
+      ? sectionDistance(cut, l.point) < -l.radius
+      : l.point.distanceTo(local) > l.radius);
   }
 
   /** The animated pieces can extend well beyond the skin. Only test visible,
@@ -368,20 +469,9 @@ export class FacialTrauma {
       if (cut.section && !f.cuts.length) f.pendingShell = cut;
       if (f.spillSlot >= 0) f.disturbed = true;
       if (cut.section && slot === f.cuts.length) {
-        if (f.spillSlot < 0) f.spillSlot = slot;
-        for (const site of flapSites(char.mesh, cut, s, Math.max(entryR, exiting ? wounds.exitRadius * 0.54 : 0))) {
-          if (f.flaps.length - peeled >= MAX_PLATES) break;
-          if (f.cuts.some(c => c.section && sectionDistance(c, site.root) > 0)) continue;
-          if (f.flaps.every(other => other.root.distanceTo(site.root) > Math.max(0.047 * s, other.width + site.width))) f.flaps.push(site);
-        }
+        this.addFlaps(f, cut, Math.max(entryR, exiting ? wounds.exitRadius * 0.54 : 0), peeled);
       }
-      f.cuts[slot] = cut;
-      f.cranialDirty = f.dirty = true;
-      f.pendingBrain = cut;
-      // Remove the old circular exit when it becomes part of a larger tear.
-      f.lips = f.lips.filter(l => cut.section
-        ? sectionDistance(cut, l.point) < -l.radius
-        : l.point.distanceTo(local) > l.radius);
+      this.recordCut(f, cut, slot);
     }
     // Missing eyes that have already fallen free stay missing.
     features &= ~((char.organsGone ?? 0) & ~f.features);
@@ -406,13 +496,7 @@ export class FacialTrauma {
     f.features |= features;
     if (fresh & TONGUE && !(f.features & JAW)) char.markFacePart?.(FacePart.gape);
     if (fresh & JAW) {
-      char.markFacePart?.(FacePart.jaw);
-      const both = (near & far & JAW) && entry.x * local.x < 0;
-      // An eccentric break leaves the opposite branch carrying the weight.
-      const oneSide = !both && Math.abs(at.x) > 0.014 * s && r < 0.042 * s;
-      f.hinge = oneSide ? -Math.sign(at.x) : 0;
-      f.bias[FacePart.jaw] = THREE.MathUtils.clamp((Math.abs(at.x) + r - 0.035 * s) / (0.064 * s), 0, 1);
-      f.pendingJaw = !f.hinge;
+      this.breakJaw(f, at.x, r, !!(near & far & JAW) && entry.x * local.x < 0);
     } else if (f.hinge) {
       const hinge = f.hinge;
       const support = jawSupport(world, fit, hinge);
@@ -512,7 +596,15 @@ export class FacialTrauma {
       const tongue = id === 0;
       if (!(f.features & (1 << id)) || f.strands.has(id)) continue;
       const x = (id === FacePart.leftEye ? 1 : -1) * fit.eyeX;
-      if (!tongue) wall('wound:socket' + id, true, x, fit.eyeY, fit.brow - 0.017 * s, fit.eyeZ);
+      if (!tongue) {
+        const name = 'wound:socket' + id;
+        if (lostSocket(f, x)) {
+          const old = f.group.getObjectByName(name);
+          if (old instanceof THREE.Mesh) { old.removeFromParent(); old.geometry.dispose(); }
+          continue;
+        }
+        wall(name, true, x, fit.eyeY, fit.brow - 0.017 * s, fit.eyeZ);
+      }
       if (f.released & (1 << id)) continue;
       const base = tongue
         ? new V(0, fit.mouthY - 0.017 * s, Math.max(fit.mouthZ - 0.008 * s, Math.min(fit.front - 0.012 * s, fit.mouthZ + 0.021 * s)))
@@ -657,6 +749,14 @@ export class FacialTrauma {
       }
       f.head.updateWorldMatrix(true, false);
       const matrix = f.head.matrixWorld;
+      // Wait for all pellets before checking the final rim. An eye can
+      // hang from a broken socket, but never from a missing one.
+      if (f.dirty && f.cuts.length && (f.features & BOTH_EYES & ~f.released)) {
+        for (const id of EYES) {
+          if (!(f.features & ~f.released & (1 << id))) continue;
+          if (lostSocket(f, id === FacePart.leftEye ? fit.eyeX : -fit.eyeX)) f.pendingEyes |= 1 << id;
+        }
+      }
       if (f.pendingJaw || f.pendingEyes || f.pendingBrain || f.tearing) this.release(f, fit, char);
       world.setFromMatrixPosition(matrix);
       f.distance = this.ctx.render.camera.position.distanceToSquared(world);

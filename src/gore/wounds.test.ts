@@ -218,6 +218,17 @@ describe('local head trauma', () => {
     expect(body.hits.at(-1)!.channel).toBeUndefined();
   });
 
+  it('opens the far side wider for a rifle than for the same entry from a revolver', () => {
+    const { body, planner } = setup();
+    const point = place(body, B.head, 0, 0.08, 0.1);
+    planner.onBody(body, damage({ source: 'judge', bone: B.head, point }), 1);
+    const [entry, exit] = body.hits;
+    body.hits.length = 0;
+    planner.onBody(body, damage({ source: 'harrow', bone: B.head, point }), 1);
+    expect(body.hits[0]!.radius).toBeCloseTo(entry!.radius, 6);
+    expect(body.hits[1]!.radius).toBeGreaterThan(exit!.radius * 1.2);
+  });
+
   it('narrows the exit on a short crossing and leaves a stopped round with just an entry', () => {
     const { body, planner } = setup();
     const shot = (x: number) => damage({ source: 'harrow', bone: B.head, point: place(body, B.head, x, 0.08, 0.055) });

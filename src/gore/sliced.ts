@@ -31,7 +31,9 @@ import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type P
 import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
 import { buildSliceWalkMesh, SliceSeamBleed, type SliceBloodGroup, type SliceWalkMesh } from './sliceSeamBleed';
 import { CleaveBuild, CleaveHold, cleavedPlates, CleaveTuning, disposeSplits, splitGeometry, type CleaveDeps, type CleaveFrame, type PlateSplits } from './cleave';
-import { isClaymoreSource, isInstantChopSlice, isKatanaSource } from '../audio/severSound';
+import { planArteries, type SliceArtery } from './sliceArtery';
+import type { SpurtField } from './spurt';
+import { isBladeExecution, isClaymoreSource, isInstantChopSlice, isKatanaSource } from '../audio/severSound';
 
 const HB = HumanoidBone;
 
@@ -96,6 +98,10 @@ interface SliceRigSnapshot {
   scale: number;
 }
 
+function swordCut(damage: DamageInfo): boolean {
+  return !damage.vaporize && (isKatanaSource(damage.source) || isClaymoreSource(damage.source) || isBladeExecution(damage.source));
+}
+
 interface HeldCutRecord {
   point: THREE.Vector3;
   normal: THREE.Vector3;
@@ -138,6 +144,7 @@ class HeldSlice {
    * stumps at once hide the pieces sliding apart); every piece when unset.
    */
   stumps = Infinity;
+  arteries = false;
   postSprayAt = 0;
   postSprayFired = false;
   released = false;
@@ -414,6 +421,7 @@ export class Half implements BurningPiece {
   pullsFilm = false;
   body: RAPIER.RigidBody | null = null;
   emitter: EmitterHandle | null = null;
+  artery: SliceArtery | null = null;
   /** Real clipped internal anatomy child mesh (skeleton, organs, bowel, skull/jaw/teeth) when open-cavity slicing ran. */
   interior: THREE.InstancedMesh | null = null;
   /** Shared delayed spill trigger fired once when `releaseAt` elapses. */
@@ -2037,7 +2045,7 @@ export class SliceField {
   /** Fired when a half is permanently removed so surface blood can release any slice blood layer. */
   onRemove: ((half: Half) => void) | null = null;
 
-  constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly impacts: ImpactEvents, private readonly trail: GibTrail | null = null) {
+  constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly impacts: ImpactEvents, private readonly trail: GibTrail | null = null, private readonly spurts?: SpurtField) {
     this.cavityWall();
     this.seamBleed = new SliceSeamBleed(blood);
     this.seamBleed.onEvictGroup = (group) => {
@@ -2048,6 +2056,14 @@ export class SliceField {
         }
       }
     };
+  }
+
+  private startArtery(h: Half): void {
+    const a = h.artery;
+    if (!a || a.id || !this.spurts || h.dry || h.sear) return;
+    a.id = a.primary
+      ? this.spurts.start(h.mesh, a.offset, a.axis, h.mesh, 2.45, 1.32, 0.095, 1.94)
+      : this.spurts.start(h.mesh, a.offset, a.axis, h.mesh, 1.55, 1.14, 0.095, 1.73);
   }
 
   /** Acquires a pooled cut-seam blood layer for an eligible organic victim (skipping machines, vaporized, and cold burnt corpses). */
@@ -2665,6 +2681,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     else charForward.normalize();
 
     if (instant) {
+      if (this.spurts && swordCut(damage)) {
+        planArteries(pieces, [{ point, normal: n }], scale, b => snap.bonesWorld[b]);
+        for (const h of pieces) this.startArtery(h);
+      }
       // Claymore / instant-chop path: no delayed hold, no anime slide-apart, no temporary seam ribbon.
       // Launch both dynamic halves immediately on frame 0 with chunky chopping force, angular tumble,
       // arterial spray, and organ spill; hand off to full articulated ragdolls right after GoreSystem.slice
@@ -2843,6 +2863,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       sprayAt,
       char.organInjuries,
     );
+    held.arteries = !flurry && swordCut(damage);
     if (flurry) {
       held.externalHold = true;
       held.maxCuts = flurry.maxCuts;
@@ -3403,6 +3424,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
     const { R } = this.ctx.physics;
     const t = SliceTuning;
+    if (this.spurts && held.arteries && held.fxKind === 'blood' && held.stumps > 0) {
+      planArteries(live, held.cuts, held.scale, b => held.snap.bonesWorld[b]);
+    }
     const spurts = held.stumps >= live.length ? null : new Set(live.slice().sort((a, b) => boxVolume(b.side) - boxVolume(a.side)).slice(0, held.stumps));
     if (held.carryVelocity && held.fxKind === 'blood') {
       this.ctx.fx.beginFlurryStains?.(held.center, live.length);
@@ -3496,6 +3520,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
           h.trailUntil = now + trailSecs;
           this.trail.feed(h.ribbon, h, _v.copy(h.side.capCenter).applyQuaternion(h.q).add(h.p), h.slide);
         }
+      } else if (h.artery) {
+        this.startArtery(h);
       } else if (!h.emitter && held.fxKind === 'blood' && !h.dry && h.vapor < 0 && (!spurts || spurts.has(h))) {
         h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'stumpSpray', h.side.capCenter, 3.2) ?? null;
       } else if (!h.emitter && held.machine) {
@@ -3562,7 +3588,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
 
     // A katana execution's lines have sprayed their own beat (`sprayStep`): no second pulse on them as they part.
-    if (held.fxKind === 'blood' && t.postReleaseSpraySeconds > 0 && !held.closed) {
+    if (held.fxKind === 'blood' && t.postReleaseSpraySeconds > 0 && !held.closed && !live.some(h => h.artery)) {
       held.postSprayAt = now + t.postReleaseSpraySeconds * 0.5;
     } else {
       held.postSprayFired = true;
@@ -4217,6 +4243,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const made2 = this.halves.slice(made);
     this.enforce();
     const kept2 = made2.filter(h => this.halves.includes(h));
+    if (this.spurts && !held && swordCut(damage)) {
+      planArteries(kept2, job.planes, char.rig.height / 1.85, b => char.bones[b]?.matrixWorld);
+    }
     if (bleedGroup) {
       for (const h of kept2) this.seamBleed.attachHalf(bleedGroup, h, -1, job.surfaces?.get(h.side));
       this.seamBleed.releaseIfEmpty(bleedGroup);
@@ -4284,6 +4313,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       char.organsGone ?? 0, now + hold, now + hold - lead, char.organInjuries,
     );
     held.closed = true;
+    held.arteries = swordCut(damage);
     held.bleedGroup = bleedGroup;
     held.stumps = 4;
     held.sprayStep = Math.max(0, spray.step ?? 0);
@@ -4489,6 +4519,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       return half;
     };
     const halves: [Half, Half] = [make(0), make(1)];
+    if (this.spurts && swordCut(damage)) planArteries(halves, [plane], scale, b => snap.bonesWorld[b]);
     const seed = this.spillSerial++;
     this.cleave = new CleaveHold(halves, frame, {
       scene: this.ctx.render.scene,
@@ -5077,6 +5108,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const anchorObj = ragBones[prep.anchorBone] ?? ragBones[prep.chainRoot]!;
     // Re-anchor hanging gut ropes seamlessly onto the live cavity bone.
     this.onReanchor?.(h.mesh, anchorObj, ragRoot);
+    if (h.artery?.id) this.spurts?.reanchor(h.artery.id, anchorObj, ragRoot, prep.boneInverses[prep.anchorBone]!);
 
     // Re-attach stump blood spray (or Knee Flurry arterial blood trail) onto the live cavity bone at the exact cut cap center.
     if (h.emitter) {
@@ -5615,7 +5647,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         body.setLinvel(h.slide, true);
         if (h.spin.lengthSq() > 0) body.setAngvel(h.spin, true);
         if (h.limbs) this.releaseLimbs(h);
-        if (!h.emitter && !h.scrap && !h.dry && h.vapor < 0) {
+        if (h.artery) this.startArtery(h);
+        else if (!h.emitter && !h.scrap && !h.dry && h.vapor < 0) {
           h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'stumpSpray', h.side.capCenter, 3.2) ?? null;
         } else if (!h.emitter && h.scrap) {
           h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'sparkTrail', h.side.capCenter, 2.2) ?? null;

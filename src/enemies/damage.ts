@@ -34,7 +34,7 @@ import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxC
 import { peelFrame } from '../gore/peelBuild';
 import { isClaymoreSource, isBladeExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { BREAKAWAY_VISOR, kitMesh, markKitImpact, markPlateMesh } from '../gore/surface';
-import { roundTrauma } from '../gore/headTrauma';
+import { headImpact, roundTrauma, type HeadImpact } from '../gore/headTrauma';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { isBladeThrust } from '../gore/stabHole';
 import { bladeSoak } from '../gore/bladeGash';
@@ -471,7 +471,7 @@ const REGION_BONE: Record<GoreRegion, number> = {
 const END_PARENT: Partial<Record<GoreRegion, GoreRegion>> = { handL: 'forearmL', handR: 'forearmR', footL: 'shinL', footR: 'shinR' };
 const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', forearmR: 'armR', shinL: 'legL', shinR: 'legR', handL: 'armL', handR: 'armR', footL: 'legL', footR: 'legR' };
 
-/** A killing round of this much damage or more is a severe headshot. Below it he keeps his head, with a hole in it. */
+/** Default severity threshold. Rifle and shotgun profiles also use the weapon and pellet count. */
 const HEAD_BURST_DAMAGE = 40;
 /** Sources that qualify for a severe head hit, regardless of falloff or AP scaling. */
 const HEAD_BURSTERS: ReadonlySet<string> = new Set([
@@ -481,10 +481,11 @@ const isStompSource = (source: string | undefined): boolean => source === 'stomp
 const JUDGE_BURST_RANGE = 8;
 
 /** A severe projectile hit can still leave an attached, wounded head. Preserve scripted and melee outcomes. */
-export function headOutcome(round: number, heavy: boolean, enemy: string, roll = Math.random(), type: DamageType = 'bullet'): HeadOutcome {
-  if (!heavy && round < HEAD_BURST_DAMAGE) return 'hole';
+export function headOutcome(round: number, heavy: boolean, enemy: string, roll = Math.random(), type: DamageType = 'bullet',
+  impact?: HeadImpact, pellets = 0): HeadOutcome {
+  if (!heavy && round < HEAD_BURST_DAMAGE && !(impact && type === 'bullet')) return 'hole';
   const fitted = Object.hasOwn(STUMP_FITS, enemy);
-  if (type === 'bullet' || type === 'pellet') return roundTrauma(type, heavy, round, fitted, roll);
+  if (type === 'bullet' || type === 'pellet') return roundTrauma(type, heavy, round, fitted, roll, impact, pellets);
   return fitted && roll < 0.5 ? 'partial' : 'burst';
 }
 /**
@@ -1394,7 +1395,7 @@ export class DamageModel {
     out.shatter = false;
     out.heavyHead = region === 'head' && !AREA_TYPES.has(d.type) && this.heavyHead(e, d);
     out.headOutcome = region === 'head' && !AREA_TYPES.has(d.type) && !e.def.machine
-      ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id, Math.random(), d.type))
+      ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id, Math.random(), d.type, headImpact(d), this.headVolley))
       : undefined;
     out.wound = 0;
     out.kickGore = this.kickGoreOf(e, d);
@@ -2513,7 +2514,7 @@ export class DamageModel {
     } else if (headshot && !e.def.machine && !e.shieldPinned) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.
       // Head stomps and explicitly scripted bursts bypass the random wound roll.
-      const outcome = isStompSource(d.source) || d.headBurst ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id, Math.random(), d.type));
+      const outcome = isStompSource(d.source) || d.headBurst ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id, Math.random(), d.type, headImpact(d), this.headVolley));
       found.headOutcome = outcome;
       const burst = outcome !== 'hole';
       const down = e.rising > 0 || e.downed || body?.floored === true;

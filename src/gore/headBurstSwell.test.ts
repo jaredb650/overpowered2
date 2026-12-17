@@ -4,7 +4,7 @@
  * a second round meanwhile neither bursts it again nor cuts it off; the slider at 0 bursts it at once, as it always did.
  */
 import * as THREE from 'three';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HumanoidBone as H, humanoidRig } from '../characters/rig';
 import type { AudioSystem, Ctx, DamageInfo, PlayOptions } from '../core/contracts';
 import { Physics } from '../physics/Physics';
@@ -286,6 +286,22 @@ describe('every head burst swells, whatever burst it (owner, 2026-12-03)', () =>
     gore.releaseChar(d);
     run(CavitationTuning.headBeat + 0.1);
     expect(bursts).toHaveLength(1);
+  });
+
+  it.each([
+    ['harrow', 'bullet', 'rifle'], ['shotgun', 'pellet', 'buck'], ['mattock', 'bullet', 'slug'],
+  ] as const)('keeps the %s fragment pattern through the swelling beat', (source, type, profile) => {
+    const c = body();
+    const burst = vi.spyOn(gore.chunks, 'burstHead');
+    try {
+      gore.headshot(c, { ...awl(c, source), type }, undefined, 'burst');
+      expect(gore.headGoing(c)).toBe(true);
+      runUntil(ctx.time.elapsed + CavitationTuning.headBeat + 0.03);
+      expect(burst).toHaveBeenCalledTimes(1);
+      expect(burst.mock.calls[0]![4]).toBe(profile);
+    } finally {
+      burst.mockRestore();
+    }
   });
 
   it('does not reroll an attached head when trailing pellets hit the same frame', () => {

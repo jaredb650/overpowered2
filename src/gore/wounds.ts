@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { WoundKind } from '../characters/anatomy/wounds';
+import { headImpact } from './headTrauma';
 import { fittedStrips, type FittedStrips } from '../characters/anatomy/fractureStrip';
 import { HumanoidBone as B } from '../characters/rig';
 import { isDart, type CharacterInstance, type Ctx, type DamageInfo, type SurfaceImpact, type WoundHit } from '../core/contracts';
@@ -375,7 +376,7 @@ export class WoundPlanner {
     return out.set(0, 0, -1);
   }
 
-  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean, surface?: SurfaceImpact, cavity = 0, trauma = 0): void {
+  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean, surface?: SurfaceImpact, cavity = 0, trauma = 0, blowout = false): void {
     const limb = isArmBone(bone) || isLegBone(bone);
     const smallCap = bite.entry <= 0.013 && bite.exit <= 0.018 ? 0.052 * size : undefined;
     if (surface && surface.part !== -1) return;
@@ -417,7 +418,10 @@ export class WoundPlanner {
       const span = _channel.length() / size;
       if (span < 0.04) return;
       const spread = clamp((span - 0.04) / 0.15, 0, 1);
-      exitR = size * Math.min(0.061, entry + (0.009 + exit * 0.36) * (0.5 + 0.5 * trauma) * (0.42 + 0.58 * spread));
+      // A long rifle or slug channel carries away a broader section of the
+      // far wall. Keep grazing hits small and leave the entrance unchanged.
+      const flare = blowout ? 0.021 * spread * trauma : 0;
+      exitR = size * Math.min(blowout ? 0.078 : 0.061, entry + (0.009 + exit * 0.36) * (0.5 + 0.5 * trauma) * (0.42 + 0.58 * spread) + flare);
       _hit.channel = _channel;
     }
     this.cut(on, WoundKind.exit, bone, _q, _n, exitR, torn ? depth : bite.depth * 0.7, torn ? 0.91 : bite.ragged, 0, undefined, exitSurface);
@@ -678,7 +682,7 @@ export class WoundPlanner {
       const pelletRound = d.type === 'bullet' && CAVITY[d.source] === undefined && PELLET_CAVITY[d.source] !== undefined;
       const trauma = d.type === 'bullet' && bone === B.head && !machine && !d.vaporize && !isDart(d.load)
         && WoundTuning.level > 0 && isHumanoidRig(info.rig) ? clamp(severity, 0.15, 1) : 0;
-      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, pelletRound ? 0 : cavityOf(d.type, d.source, d.load), trauma);
+      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, pelletRound ? 0 : cavityOf(d.type, d.source, d.load), trauma, trauma > 0 && !!headImpact(d));
       if (pelletRound && !machine) this.pelletCavity(char, info, d, bone, point, size);
       if (!machine) this.strain(char, info, bone, d.amount * bite.breaks, size);
     }

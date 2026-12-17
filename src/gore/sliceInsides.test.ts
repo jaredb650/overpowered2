@@ -301,6 +301,43 @@ describe('headgear on fitted characters', () => {
   });
 });
 
+describe('partial ballistic breaks on a posed Trooper', () => {
+  it.each([
+    ['harrow', 0.061, 0.01], ['awl', 0, 0.058], ['shotgun', -0.048, 0.014], ['harrow', -0.025, -0.064],
+  ] as const)('keeps the original head through the fall for %s at %f, %f', (source, x, y) => {
+    const c = spawnTrooper();
+    const fit = c.faceFit!, head = c.bones[B.head]!;
+    c.root.rotateY(1.1);
+    c.root.updateMatrixWorld(true);
+    const point = new THREE.Vector3(x, fit.eyeY + y, fit.front).applyMatrix4(head.matrixWorld);
+    const dir = new THREE.Vector3(0, 0, -1).transformDirection(head.matrixWorld);
+    const hit = makeDamage(point, dir, { type: source === 'shotgun' ? 'pellet' : 'bullet',
+      source, amount: source === 'shotgun' ? 26 : 60, bone: B.head, region: 'head' });
+    try {
+      gore.wound(c, hit, 1);
+      gore.headshot(c, hit, undefined, 'partial');
+      stepSeconds(0.48);
+      expect(c.severed.has('head')).toBe(false);
+      expect(c.hasStandIn(B.head)).toBe(false);
+      const snapshot = gore.faces.snapshot(c)!;
+      const sections = snapshot.cuts.filter(k => k.section);
+      if (y < 0) {
+        expect(sections).toHaveLength(0);
+        expect(snapshot.hinge).toBe(1);
+        expect(head.getObjectByName('wound:jaw')).toBeDefined();
+      } else {
+        expect(sections).toHaveLength(1);
+        const normal = sections[0]!.half.clone().normalize();
+        expect(x ? normal.x * Math.sign(x) : normal.y).toBeGreaterThan(0.55);
+        expect(head.getObjectByName('wound:section')).toBeDefined();
+      }
+    } finally {
+      gore.clear();
+      c.root.removeFromParent();
+    }
+  });
+});
+
 describe('katana slice internals (Step 1)', () => {
   it('classifies waist, chest, diagonal, head, neck, and limb slices and plans exact spill counts/kinds', () => {
     const c = spawnHusk();
@@ -644,6 +681,89 @@ describe('katana slice internals (Step 1)', () => {
     gore.sliced.onSpill = origSpill;
   });
 
+  it('opens two arterial streams at the posed spine only on parting, then carries both pulses onto the ragdolls', () => {
+    gore.clear();
+    const c = spawnTrooper(1, 0.3);
+    c.root.rotation.y = 1.12;
+    c.root.updateMatrixWorld(true);
+    const spine = c.bones[B.spine]!;
+    const point = spine.localToWorld(new THREE.Vector3(0, 0.04, 0));
+    const n = new THREE.Vector3(-0.2, 1, 0.18).normalize();
+    const halves = gore.sliced.cut(c, point, n, makeDamage(point));
+    stepSeconds(0.18);
+    expect(gore.spurts.pumping).toBe(0);
+    stepSeconds(0.07);
+    const pair = halves.filter(h => h.artery);
+    expect(pair).toHaveLength(2);
+    expect(gore.spurts.pumping).toBe(2);
+    for (const h of pair) {
+      const a = h.artery!;
+      const socket = a.offset.clone().add(h.side.origin);
+      expect(socket.clone().sub(point).dot(n)).toBeCloseTo(0, 5);
+      const back = spine.worldToLocal(socket);
+      expect(back.x).toBeCloseTo(0.009, 2);
+      expect(back.z).toBeCloseTo(-0.024, 2);
+      expect(a.axis.dot(n) * (a.primary ? -1 : 1)).toBeGreaterThan(0.5);
+      expect(h.emitter).toBeNull();
+    }
+    const ids = pair.map(h => h.artery!.id);
+    expect(new Set(ids).size).toBe(2);
+    const move = vi.spyOn(gore.spurts, 'reanchor');
+    try {
+      stepSeconds(0.22);
+      expect(gore.spurts.pumping).toBe(2);
+      for (const h of pair) {
+        expect(h.ragRoot).toBeTruthy();
+        expect(move).toHaveBeenCalledWith(h.artery!.id, h.ragBones![h.anchorBone], h.ragRoot, expect.any(THREE.Matrix4));
+      }
+      expect(pair.map(h => h.artery!.id)).toEqual(ids);
+      stepSeconds(1.34);
+      expect(gore.spurts.pumping).toBe(1);
+      stepSeconds(1.1);
+      expect(gore.spurts.pumping).toBe(0);
+    } finally {
+      move.mockRestore();
+      gore.clear();
+      c.root.removeFromParent();
+    }
+  });
+
+  it('starts instantly on a claymore, waits on an execution, and skips a neck cut and unrelated damage', () => {
+    for (const [source, y, delay, count] of [
+      ['greatsword', 1.07, 0, 2], ['execute_katanaRise', 1.12, 0.32, 2],
+      ['sword', 1.56, 0, 0], ['other', 1.07, 0, 0],
+    ] as const) {
+      gore.clear();
+      const c = spawnHusk();
+      const p = new THREE.Vector3(0, y, 0);
+      gore.sliced.cut(c, p, new THREE.Vector3(0, 1, 0), makeDamage(p, undefined,
+        { source, sliceOpts: delay ? { hold: delay } : undefined }));
+      expect(gore.spurts.pumping, source).toBe(delay ? 0 : count);
+      if (delay) {
+        stepSeconds(delay - 0.05);
+        expect(gore.spurts.pumping).toBe(0);
+      }
+      stepSeconds(0.32);
+      expect(gore.spurts.pumping, source).toBe(count);
+      gore.clear();
+      expect(gore.spurts.live).toBe(0);
+      c.root.removeFromParent();
+    }
+  });
+
+  it('uses at most one arterial pair after a follow-up cut replaces the held geometry', () => {
+    gore.clear();
+    const p = new THREE.Vector3(0, 1.07, 0);
+    gore.slice(spawnHusk(), p, new THREE.Vector3(0, 1, 0), makeDamage(p));
+    const handle = gore.sliced.lastHeldSlice();
+    const other = new THREE.Vector3(0, 1.31, 0);
+    expect(gore.addSliceCut(handle, other, new THREE.Vector3(-0.27, 1, 0).normalize(), makeDamage(other))).toBe(true);
+    expect(gore.spurts.pumping).toBe(0);
+    stepSeconds(0.54);
+    expect(gore.spurts.pumping).toBe(2);
+    gore.clear();
+  });
+
   it('skips wet spill on machine, vaporize, and burnt-through bodies', () => {
     const burntPlan = planSliceSpill('waist', 0, { burn: FireTuning.sootFrom });
     expect(burntPlan.organs).toEqual([]);
@@ -689,6 +809,7 @@ describe('katana slice internals (Step 1)', () => {
 
     stepSeconds(0.25);
     expect(spills.length).toBe(0);
+    expect(gore.spurts.pumping).toBe(0);
 
     gore.sliced.onSpill = orig;
     cVapor.root.removeFromParent();
