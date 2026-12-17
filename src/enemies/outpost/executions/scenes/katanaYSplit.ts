@@ -26,6 +26,7 @@
  * his middle plane, so the edge leads it all the way.
  */
 import * as THREE from 'three';
+import { Recovery } from '../../../../core/recovery';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
 import { bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
@@ -159,7 +160,9 @@ const START: BladePose = {
 export const FALL_SEIZE = { kind: 'headshot', side: 1, skipTonic: true, intensity: 0.8 } as const;
 /** He keels over: to his left side and a little forward, so the open head stays in sight. */
 export const KILL_SPEC: KillSpec = {
-  type: 'melee', region: 'chest', at: 'collar', dir: [1, 0, -0.05], force: 22, over: 100, seize: FALL_SEIZE,
+  // Carry the roll past the bracing glove at release. Moving the last
+  // authored pose instead also steers the tracking camera and player.
+  type: 'melee', region: 'chest', at: 'collar', dir: [1, 0, -0.05], force: Recovery.sockets ? 30 : 22, over: 100, seize: FALL_SEIZE,
 };
 
 // ---------------------------------------------------------------------------------------------

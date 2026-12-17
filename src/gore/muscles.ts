@@ -18,6 +18,9 @@ import type { FallPose } from '../characters/animation/fall';
 import type { CharacterAnimation, CharacterInstance } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { Recovery } from '../core/recovery';
+import { FootLoad } from './supportLoad';
+import { humanChain } from './selfContact';
 import { clamp, lerp, mulberry32, smoothstep } from '../core/math';
 import type { JointRole } from '../characters/rig';
 import { GRAVITY, OWN_BLAST } from '../physics/Physics';
@@ -612,6 +615,7 @@ export class JointMuscle {
 
 /** A body that is still trying to stand. Runs the animator against a ghost root and hands joints their targets. */
 export class CollapseDrive {
+  footLoad?: FootLoad;
   time = 0;
   pace = 1;
   stumbled = false;
@@ -1078,6 +1082,7 @@ export class MuscleState {
       this.collapse.footY.length = 0;
       this.collapse.aimFloor.length = 0;
       this.collapse.swing.length = 0;
+      this.collapse.footLoad = undefined;
       this.collapse.floorRay.fill(NaN);
     }
 
@@ -1347,7 +1352,10 @@ export class MuscleState {
         this.holdHips(drive, dt);
         if (drive.stand) this.pinBody(drive, drive.stand, dt);
       }
-    } else if (this.reflex && this.reflex.lift.force > 0) this.lift(this.reflex.lift, dt);
+    } else if (this.reflex) {
+      if (this.reflex.lift.force > 0) this.lift(this.reflex.lift, dt);
+      this.reflex.guideHands(dt);
+    }
   }
 
   /**
@@ -1407,6 +1415,8 @@ export class MuscleState {
    * between them. An explicit impulse with a cap, like the hold on the hips, and never a joint torque.
    */
   private lift(l: ReflexLift, dt: number): void {
+    // The supporting surface may be removed between the last sample and this substep.
+    if (l.base && (!l.base.isValid() || !l.base.isEnabled() || l.base.isSensor())) return;
     const hips = this.rag.parts[0]!;
     const chest = l.chest !== hips ? l.chest : null;
     const half = this.totalMass * 0.5;
@@ -1417,6 +1427,7 @@ export class MuscleState {
       chest.body.translation(chest.p);
       _d.copy(l.chestAt).applyQuaternion(chest.q).add(chest.p);
       top = liftForce(chest, _d.y, l.chestY, l, half);
+      if (l.across) _d.add(_a.set(l.across, 0, 0).applyQuaternion(chest.q));
     }
     const sum = up + top;
     if (sum <= 0) return;
@@ -1950,15 +1961,32 @@ export class MuscleState {
     const tip = Math.sqrt(h / (WEIGHT * rag.gravity));
     const ox = (balance.speed.x - drive.drift.x * carried) * tip;
     const oz = (balance.speed.z - drive.drift.z * carried) * tip;
-    // The footing pass reads the same capture point before the scalar test
-    // loses its direction. _a still holds the last ankle, twice its offset
-    // from the midpoint spans the stance. No new impulses or solver queries.
-    if (feet.length === 2 && drive.anim.adjustingFooting) {
+    // The line between the ankles is still the basis for projecting the
+    // capture point. Move the support under it toward the loaded sole only
+    // while correcting a hit. Keep the regular gait and guests untouched.
+    const adjusting = drive.anim.adjustingFooting;
+    const lead = drive.anim.catchingStep;
+    let load: FootLoad | undefined;
+    if (Recovery.feet && feet.length === 2 && !told && !drive.teleported && dt <= s.slowFrame &&
+        (adjusting || lead || stand?.reeling) && humanChain(rag.source.rig)) {
+      load = drive.footLoad ??= new FootLoad();
+      load.sample(rag, fx, fz, dt);
+      if (lead) {
+        const l = load.L.force > 0.008, r = load.R.force > 0.008;
+        drive.anim.stepLoaded?.(lead > 0 ? l : r, lead > 0 ? r : l);
+      }
+    } else drive.footLoad = undefined;
+    if (feet.length === 2 && adjusting) {
       const side = feet[1]!.part.muscle!.limb === 'legL' ? 2 : -2;
       const dx = (_a.x - fx) * side, dz = (_a.z - fz) * side;
       const span = Math.max(dx * dx + dz * dz, 0.01 * scale * scale);
-      drive.anim.weightOnLeft?.(clamp(0.5 + ((x + ox - fx) * dx + (z + oz - fz) * dz) / span),
-        (x+ox-fx) / rag.info.rig.height, (z+oz-fz) / rag.info.rig.height);
+      const share = clamp(0.5 + ((x + ox - fx) * dx + (z + oz - fz) * dz) / span);
+      drive.anim.weightOnLeft?.(share, (x + ox - fx - (load?.dx ?? 0)) / rag.info.rig.height,
+        (z + oz - fz - (load?.dz ?? 0)) / rag.info.rig.height, load?.left, load?.confidence);
+    }
+    if (load) {
+      fx += load.dx;
+      fz += load.dz;
     }
     balance.err = Math.hypot(x + ox - fx, z + oz - fz) / ((stand ? s.stepReach : t.stepReach) * scale);
     balance.height = h / this.standCom;

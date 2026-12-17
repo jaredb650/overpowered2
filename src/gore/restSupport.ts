@@ -4,6 +4,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { CG } from '../core/contracts';
+import { Recovery } from '../core/recovery';
 import type { PanelMotion } from './panelMotion';
 import type { Rag } from './rag';
 
@@ -43,24 +44,30 @@ export class RestSupport {
     let best: RAPIER.Collider | null = null;
     let remaining = 8;
     pressure = 0;
-    for (const part of rag.parts) {
-      if (part.parent && rag.info.rig.bones[part.bone]?.joint?.role !== 'spine') continue;
-      const b = part.body;
-      for (let i = 0, n = b.numColliders(); i < n && remaining > 0; i++) {
-        const c = b.collider(i);
-        world.contactPairsWith(c, other => {
-          if (remaining <= 0 || other.isSensor()) return;
-          const mask = other.collisionGroups() >>> 16;
-          if (!(mask & CG.World)) {
-            // Fixed ragdolls already notify the heap when they wake.
-            const owner = other.parent();
-            if (!(mask & CG.Ragdoll) || !owner?.isDynamic() || rag.parts.some(p => p.body === owner)) return;
-          }
-          const before = pressure;
-          remaining--;
-          world.contactPair(c, other, read);
-          if (pressure > before) best = other;
-        });
+    // A folded arm or a thigh can carry the chest clear of a platform. Try
+    // the trunk first, then spend any unused contact budget on the limbs.
+    const passes = Recovery.contact ? 2 : 1;
+    for (let pass = 0; pass < passes && !best && remaining > 0; pass++) {
+      for (const part of rag.parts) {
+        const trunk = !part.parent || rag.info.rig.bones[part.bone]?.joint?.role === 'spine';
+        if (trunk !== (pass === 0)) continue;
+        const b = part.body;
+        for (let i = 0, n = b.numColliders(); i < n && remaining > 0; i++) {
+          const c = b.collider(i);
+          world.contactPairsWith(c, other => {
+            if (remaining <= 0 || other.isSensor()) return;
+            const mask = other.collisionGroups() >>> 16;
+            if (!(mask & CG.World)) {
+              // Fixed ragdolls already notify the heap when they wake.
+              const owner = other.parent();
+              if (!(mask & CG.Ragdoll) || !owner?.isDynamic() || rag.parts.some(p => p.body === owner)) return;
+            }
+            const before = pressure;
+            remaining--;
+            world.contactPair(c, other, read);
+            if (pressure > before) best = other;
+          });
+        }
       }
     }
     return best ? new RestSupport(best) : null;
@@ -92,6 +99,35 @@ export class DoorSweep {
   private panel!: PanelMotion;
   private readonly guided = new WeakMap<Rag, { door: RAPIER.Collider; until: number }>();
   remaining = 0;
+  split = false;
+  guidingUntil = -1;
+  private readonly poses = new WeakMap<PanelMotion, { at: number; p: Vector3; q: Quaternion }>();
+
+  /** A leaf may pivot at its origin or half a panel away. Rotate its actual
+   * center about the recorded hinge so both whole and cut panels track it.
+   * Always restore the exact authored transform on the last step. */
+  sample(panel: PanelMotion, fraction: number): void {
+    const { collider, pivot, yaw, before, at } = panel;
+    if (!Recovery.contact || !collider.isValid() || !collider.isEnabled() || collider.isSensor()) return;
+    let pose = this.poses.get(panel);
+    if (fraction === 1) {
+      if (pose?.at === at) {
+        collider.setTranslation(pose.p);
+        collider.setRotation(pose.q);
+      }
+      return;
+    }
+    if (!pose) this.poses.set(panel, (pose = { at: -1, p: new Vector3(), q: new Quaternion() }));
+    if (pose.at !== at) {
+      pose.at = at;
+      collider.translation(pose.p);
+      collider.rotation(pose.q);
+    }
+    const half = (before - yaw) * (1 - fraction) * 0.5;
+    rotation.set(0, Math.sin(half), 0, Math.cos(half));
+    collider.setTranslation(center.subVectors(pose.p, pivot).applyQuaternion(rotation).add(pivot));
+    collider.setRotation(rotation.multiply(pose.q));
+  }
 
   place(panel: PanelMotion): void {
     this.panel = panel;
@@ -148,7 +184,8 @@ export class DoorSweep {
     }
     rag.shove(normal.copy(this.dir).multiplyScalar(speed * rag.mass));
     rag.applyImpulse(nearest.bone, this.at, normal.copy(this.dir).multiplyScalar(0.43 * speed * nearest.mass));
-    this.guided.set(rag, { door: this.panel.collider, until: this.panel.at + 0.85 });
+    this.guidingUntil = this.panel.at + 0.85;
+    this.guided.set(rag, { door: this.panel.collider, until: this.guidingUntil });
   }
 
   /** Static leaves are posed in discrete jumps. Follow only a leaf that
@@ -159,11 +196,14 @@ export class DoorSweep {
     const { collider, at, pivot, yaw, before } = this.panel;
     if (!watch || watch.door !== collider || watch.until < at || rag.pushed) return;
     const rate = Math.abs(yaw - before) / dt;
+    // Let a fast latch carry the leading arm. Only the subsequent motion
+    // follows the sweeping face. The initial push is still limited to 4.5.
+    const limit = Recovery.contact ? 5.25 : 4.5;
     let speed = 0;
     for (const part of rag.parts) {
       if (this.remaining <= 0) break;
       const along = ((part.p.x - pivot.x) * this.dir.z - (part.p.z - pivot.z) * this.dir.x) * this.sign;
-      const target = Math.min(4.5, rate * Math.max(0, along));
+      const target = Math.min(limit, rate * Math.max(0, along));
       if (target <= speed) continue;
       this.remaining--;
       const gap = target * dt;
@@ -178,7 +218,7 @@ export class DoorSweep {
     center.divideScalar(rag.mass).setY(0);
     const along = center.dot(this.dir);
     const tangent2 = Math.max(0, center.lengthSq() - along * along);
-    const room = Math.sqrt(Math.max(0, 4.5 ** 2 - tangent2));
+    const room = Math.sqrt(Math.max(0, limit ** 2 - tangent2));
     const want = Math.min(room, speed) - along;
     if (want > 0) rag.shove(normal.copy(this.dir).multiplyScalar(Math.min(want, 2) * rag.mass));
   }

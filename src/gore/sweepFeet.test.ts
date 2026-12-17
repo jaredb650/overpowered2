@@ -102,6 +102,11 @@ describe('feet kicked out from under him (leg sweep, ledge hook)', () => {
     }
     // The upper body goes the other way.
     expect(impulses.get(B.chest)!.x).toBeLessThan(0);
+    // A couple about the pelvis can turn the body without a net lift or slam.
+    const total = v(0, 0, 0);
+    for (const impulse of impulses.values()) total.add(impulse);
+    expect(impulses.get(B.hips)!.y).toBeGreaterThan(0);
+    expect(total.y).toBeCloseTo(0, 6);
     let headUnder = Infinity;
     let peak = -Infinity;
     run(c, 2.5, t => {

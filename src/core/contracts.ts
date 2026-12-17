@@ -457,8 +457,9 @@ export interface PhysicsSystem extends GameSystem {
    * `band.outer` metres out, with the falloff of the whole `radius`. Absent on a stubbed physics.
    */
   radialBand?(center: THREE.Vector3, radius: number, strength: number, band: RadialBand): void;
-  /** Run before every sub-step with the timestep. Ragdoll joint limits live here. */
-  readonly preStep: Set<(dt: number) => void>;
+  /** Run before every sub-step. When a frame is split, the second argument
+   * is the fraction of the frame reached by the end of this step. */
+  readonly preStep: Set<(dt: number, fraction?: number) => void>;
   /** Told about every radialImpulse before it is applied, so frozen corpses can wake up and take it. */
   readonly radialListeners: Set<RadialListener>;
   /**

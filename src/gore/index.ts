@@ -36,6 +36,7 @@ import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
+import { Recovery } from '../core/recovery';
 import { dryContact, dryStep, LooseFilm, filmHasSet } from './aging';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
@@ -791,7 +792,7 @@ export class Gore implements GoreSystem {
   private stood = 0;
   private slamRng = 0x51a7c0de;
   private slamPaint = mulberry32(SLAM_PAINT_SEED);
-  private readonly onPreStep = (dt: number): void => this.preStep(dt);
+  private readonly onPreStep = (dt: number, fraction = 1): void => this.preStep(dt, fraction);
   private readonly onRadial = (center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void =>
     this.blast(center, radius, strength, band);
 
@@ -1769,13 +1770,24 @@ export class Gore implements GoreSystem {
     if (_v.lengthSq() < 1e-8) return false;
     _v.normalize();
     const B = HumanoidBone;
+    // Turn about the pelvis before the nearest palm can take the full load.
+    // The extra rotation is a couple. Its impulses cancel, preserving the
+    // horizontal drift, and the downward push no longer accelerates the fall.
+    let pelvis = 0, upper = 0;
+    if (Recovery.brace && counter) for (const part of rag.parts) {
+      if (part.bone === B.hips) pelvis = part.mass;
+      else if (part.bone === B.chest || part.bone === B.neck || part.bone === B.head) upper += part.mass;
+    }
+    const pivot = pelvis > 0 ? upper / pelvis : 0;
+    const turn = pivot > 0 ? counter * 0.75 : 0;
     for (const part of rag.parts) {
       const b = part.bone;
       let k = 0;
       let down = 0;
       if (b === B.shinL || b === B.shinR || b === B.footL || b === B.footR) k = speed;
       else if (b === B.thighL || b === B.thighR) k = speed * thigh;
-      else if (b === B.chest || b === B.neck || b === B.head) { k = -counter; down = counter * 0.5; }
+      else if (b === B.chest || b === B.neck || b === B.head) { k = -counter - turn; down = counter * 0.5; }
+      else if (b === B.hips) { k = turn * pivot; down = -counter * 0.5 * pivot; }
       if (k === 0 && down === 0) continue;
       _v2.copy(_v).multiplyScalar(k * part.mass);
       _v2.y -= down * part.mass;
@@ -2223,6 +2235,7 @@ export class Gore implements GoreSystem {
     _v.set(_v2.x - (start.x * c + start.z * s), reflex.groundY, _v2.z - (-start.x * s + start.z * c));
     const height = char.rig.height * (reflex.kind === 'crawl' ? 0.36 : 1);
     if (!placeRecovery(this.ctx.physics, _v2, height, _v)) {
+      reflex.blocked();
       b.down!.retryAt = this.ctx.time.elapsed + 0.25;
       return;
     }
@@ -2835,8 +2848,8 @@ export class Gore implements GoreSystem {
     l.sinkFrom = l.piece.root.position.y;
   }
 
-  private preStep(dt: number): void {
-    this.mess.doorsBeforeStep();
+  private preStep(dt: number, fraction: number): void {
+    this.mess.doorsBeforeStep(fraction);
     const { bodies, limbs } = this;
     for (let i = 0; i < bodies.length; i++) {
       const rag = bodies[i]!.rag;
@@ -3758,12 +3771,23 @@ export class Gore implements GoreSystem {
     const spine = char.bones[HumanoidBone.spine]!;
     spine.updateWorldMatrix(true, false);
     const scale = char.rig.height / 1.85;
-    // A loop out of the hole, its two ends a little inside it and spread across the belly, so it hangs as a heavy U.
     _v4.copy(at).addScaledVector(dir, 0.02);
     spine.worldToLocal(_v4);
-    _v3.copy(_v4).add(_v2.set(0.15 * scale, -0.03 * scale, 0));
-    _v4.x -= 0.13 * scale;
-    this.ropes.hang(spine, _v4, char.root, scale, _v3);
+    if (this.ropes.coils) {
+      // Seat both ends just inside the same opening, including side hits.
+      _v2.set(_v4.z, 0, -_v4.x);
+      if (_v2.lengthSq() < 1e-6) _v2.set(1, 0, 0);
+      _v2.normalize();
+      _v4.x += _v2.z * 0.026 * scale;
+      _v4.z -= _v2.x * 0.026 * scale;
+      _v3.copy(_v4).addScaledVector(_v2, 0.056 * scale);
+      _v3.y -= 0.012 * scale;
+      _v4.addScaledVector(_v2, -0.052 * scale);
+    } else {
+      _v3.copy(_v4).add(_v2.set(0.15 * scale, -0.03 * scale, 0));
+      _v4.x -= 0.13 * scale;
+    }
+    this.ropes.hang(spine, _v4, char.root, scale, _v3, { character: char });
     // `dir` may be one of the scratch vectors just used: the spray goes out and down whatever it was.
     this.blood.spray(at, _down, 6, 2, 0.6, 0.08);
     // Intestines spilling out of an opened belly: wet squish and splash right from the gut.

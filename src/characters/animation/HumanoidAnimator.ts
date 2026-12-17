@@ -11,6 +11,7 @@ import type { AnimAction, BalancePlant, CharacterAnimation, LocomotionInput } fr
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
 import { Gore9 } from '../../core/gore9';
+import { Recovery } from '../../core/recovery';
 import { Gore6 } from '../../core/gore6';
 import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
@@ -18,7 +19,7 @@ import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { clearTorso, Limb, SupportGrip } from './ik';
 import { ContactWave, ImpactRecovery, rootYaw, type ContactProfile } from './impact';
 import { ImpactChain } from './propagation';
-import { Counterstep } from './counterstep';
+import { Counterstep, soleHeight } from './counterstep';
 import { Footing, type Correction, type SwingOffset } from './footing';
 import type { FallPose } from './fall';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
@@ -325,6 +326,8 @@ export interface WeaponGrip {
 }
 
 interface Foot {
+  /** Non-negative when a missed plant left this foot on an alternate foothold. */
+  returnDelay: number;
   planted: boolean;
   /** Ankle position in the movement frame. */
   pos: THREE.Vector3;
@@ -787,7 +790,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.neckLevel = Math.PI / 2 - Math.atan2(bones[H.head]!.position.z, Math.max(1e-4, bones[H.head]!.position.y));
     const leg = (side: 1 | -1, t: number, s: number, f: number, phaseOffset: number): Foot => ({
       planted: true, pos: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), yaw: 0, fromYaw: 0, t: 1, dur: 0.3, pitch: 0,
-      side, limb: new Limb(bones[t]!, bones[s]!, bones[f]!, new THREE.Vector3(0, 0, 1)), hipOffset: bones[t]!.position.clone(), phaseOffset, lastPsi: phaseOffset, ground: 0, liftPitch: 0, roll: 0,
+      side, limb: new Limb(bones[t]!, bones[s]!, bones[f]!, new THREE.Vector3(0, 0, 1)), hipOffset: bones[t]!.position.clone(), phaseOffset, lastPsi: phaseOffset, returnDelay: -1, ground: 0, liftPitch: 0, roll: 0,
     });
     this.feet = [leg(1, H.thighL, H.shinL, H.footL, 0), leg(-1, H.thighR, H.shinR, H.footR, 0.5)];
     const arm = (side: 1 | -1, u: number, f: number, h: number): Hand => ({
@@ -1320,8 +1323,14 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   get adjustingFooting(): boolean { return !!this.footing?.active; }
 
-  weightOnLeft(share: number, x = 0, z = 0): void {
-    this.footing?.weight(share,x,z);
+  weightOnLeft(share: number, x = 0, z = 0, measured?: number, confidence?: number): void {
+    this.footing?.weight(share, x, z, measured, confidence);
+  }
+
+  get catchingStep(): number { return this.counterstep?.lead ?? 0; }
+
+  stepLoaded(supported: boolean, rear: boolean): void {
+    if (this.counterstep) this.counterstep.supported = supported ? 1 : rear ? -1 : -2;
   }
 
   /** Only an already moving humanoid can redirect an ordinary stride.
@@ -1479,6 +1488,10 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.poseGetUpAt(kind, 0, hips);
   }
 
+  get rightHandBusy(): boolean {
+    return this.grip !== null && !this.armGoneR;
+  }
+
   poseGetUpAt(kind: GetUpKind, u: number, hips: THREE.Vector3, flip?: number): void {
     this.refreshPlan();
     this.clipFlip = flip ?? (Math.random() < 0.5 ? 1 : -1);
@@ -1504,6 +1517,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       f.planted = true;
       f.t = 1;
       f.roll = 0;
+      f.returnDelay = -1;
       f.ground = this.root.position.y;
     }
     this.lastRoot.copy(this.root.position);
@@ -1897,7 +1911,14 @@ export class HumanoidAnimator implements CharacterAnimation {
         vA.z += (Math.cos(yaw) * z - Math.sin(yaw) * x) * this.L;
         // A corrective step is optional. Decline a missing floor, an obstacle
         // or a large drop instead of pinning the ankle at an unreachable height.
-        const floor = balanced && this.groundAt && lod <= 1 ? this.groundAt(vA.x, this.frame.y + 1, vA.z) : undefined;
+        // The navigation mesh can outlive a broken tread or miss a moving one.
+        // Use the same current support query as the trailing step where available.
+        let floor: number | undefined;
+        if (balanced && lod <= 1) {
+          floor = Recovery.feet && this.stepSupport && lod === 0
+            ? this.stepSupport(vA.x, this.frame.y, vA.z)
+            : this.groundAt?.(vA.x, this.frame.y + 1, vA.z);
+        }
         if (floor === undefined || (Number.isFinite(floor) && Math.abs(floor - this.frame.y) < 0.10 * this.L)) {
           this.liftTo(lead, vA, (balanced ? 0.16 : 0.2) * Math.sqrt(this.L / 1.85), lod, floor);
           if (balanced) this.catchHold = lead.dur + 0.16;
@@ -1911,7 +1932,18 @@ export class HumanoidAnimator implements CharacterAnimation {
       if (lod || !this.toeRoll || this.reel > 0 || this.balancePlant || !this.canBraceCollision()) recovery.clear();
       else if (hitDt > 0) {
         recovery.step(hitDt, this.feet[0]!.planted && this.feet[1]!.planted);
-        if (recovery.ready) {
+        if (recovery.retry && !moving && this.stepSupport) {
+          const front = this.feet[recovery.lead > 0 ? 0 : 1]!;
+          const rear = this.feet[recovery.lead > 0 ? 1 : 0]!;
+          this.homeFoot(front, vA);
+          const y = recovery.replant(vA, rear.pos, this.L, this.yaw, this.frame.y, this.stepSupport);
+          if (Number.isFinite(y)) {
+            this.liftTo(front, vA, 0.19 * Math.sqrt(this.L / 1.85), lod, y);
+            front.returnDelay = 0;
+            this.catchHold = front.dur + 0.14;
+            catching = front;
+          }
+        } else if (recovery.ready) {
           const rear = this.feet[recovery.lead > 0 ? 1 : 0]!;
           this.homeFoot(rear, vA);
           const y = recovery.choose(vA, this.L, this.yaw, this.frame.y, this.stepSupport);
@@ -1938,7 +1970,18 @@ export class HumanoidAnimator implements CharacterAnimation {
         const yawErr = Math.abs(wrap(this.yaw - f.yaw));
         const busy = this.catchHold > 0 || (this.action !== null && this.action.t < 0.8);
         if (!busy && other.planted && (off > this.L * 0.075 || yawErr > 0.5) && off >= this.homeOffset(other)) {
-          this.liftTo(f, vA, 0.3 * Math.sqrt(this.L / 1.85) * (1 + this.weight * 0.6), lod);
+          let y: number | undefined;
+          if (f.returnDelay >= 0 && this.stepSupport && lod === 0) {
+            // Avoid stepping straight back over the same edge. Recheck only while idle.
+            f.returnDelay = Math.max(0, f.returnDelay - dt);
+            if (f.returnDelay > 0) continue;
+            y = soleHeight(vA.x, vA.z, this.L, this.yaw, this.frame.y, f.side, this.stepSupport);
+            if (!Number.isFinite(y)) {
+              f.returnDelay = 0.23;
+              continue;
+            }
+          }
+          this.liftTo(f, vA, 0.3 * Math.sqrt(this.L / 1.85) * (1 + this.weight * 0.6), lod, y);
         }
       }
       f.lastPsi = psi;
@@ -1992,6 +2035,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private liftTo(f: Foot, to: THREE.Vector3, dur: number, lod: number, floor?: number): void {
     f.planted = false;
+    f.returnDelay = -1;
     this.footing?.swing(f.side).begin();
     f.from.copy(f.pos);
     f.to.copy(to);
@@ -3378,7 +3422,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       qEuler(this.bones[H.head]!.quaternion, p.head * 0.55 + hd.x * 0.7, hd.y * 0.7, hd.z * 0.7);
     }
 
-    const armed = this.grip !== null && !this.armGoneR;
+    const armed = this.rightHandBusy;
     for (const h of this.hands) {
       if (!h.limb || this.hidden(h.side > 0 ? H.upperArmL : H.upperArmR)) continue;
       const leading = h.side === flip;

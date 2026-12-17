@@ -132,6 +132,9 @@ export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): R
     {
       name: handName, parent: baseIndex + 1, offset: v(side * 0.08 * r, -0.25 * r, 0.02), region: separateEnds ? handName : foreRegion, severable: separateEnds, ragdoll: 'merge',
       hit: { from: v(0, 0, 0), to: v(side * 0.02, -0.1, 0.02), radius: 0.05 * s },
+      // The glove wraps the wrist on both sides. Center its short contact
+      // pad on the palm. The longer hit target still reaches the outer fingers.
+      collider: { from: v(0, -0.019, 0), to: v(0, -0.09, 0.024), radius: 0.06 * s },
     },
   ];
   const leg = (side: 1 | -1, thighName: string, shinName: string, footName: 'footL' | 'footR', upperRegion: GoreRegion, lowerRegion: GoreRegion, baseIndex: number): BoneDef[] => [

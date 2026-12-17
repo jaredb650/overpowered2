@@ -8,12 +8,14 @@
  */
 import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
+import { Recovery } from '../core/recovery';
+import { RopeBend } from './ropeBend';
 import { membrane } from './membrane';
 import { OrganMotion } from './organMotion';
 import { RopeContact } from './ropeContact';
 import { nearDetail, softDetail } from './organSurfaces';
 import type { OrganPiece } from './organPressure';
-import { CG, type Ctx, type RayHit } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type RayHit } from '../core/contracts';
 import { clamp, mulberry32, smoothstep } from '../core/math';
 import type { BloodField } from './blood';
 
@@ -71,6 +73,8 @@ for (let q = 0; q < RADIAL; q++) {
 export interface HangOptions {
   /** When true, initialize all points coiled tightly inside the cavity behind the anchor and pay out smoothly. */
   coiled?: boolean;
+  /** A loop on a moving body before the switch to full physics. */
+  character?: CharacterInstance;
   /** One opposing cavity in a free separation. The original end stays
    * anchored when the opposing one lets go. */
   opposite?: { mesh: THREE.Object3D; side: { capCenter: THREE.Vector3; capNormal: THREE.Vector3 } };
@@ -112,6 +116,8 @@ export class Rope {
   readonly exit = new THREE.Vector3();
   readonly otherExit = new THREE.Vector3();
   contact?: RopeContact;
+  bend?: RopeBend;
+  character?: CharacterInstance;
   pull = 0;
   releasedAt = -1;
   interrupted = false;
@@ -187,10 +193,13 @@ export class RopeField {
   private warmFrames = 0;
 
   private readonly detail: boolean;
+  readonly coils: boolean;
   private remainder = 0;
 
   constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly organs: readonly OrganPiece[] = []) {
     this.detail = softDetail(ctx);
+    this.coils = this.detail && Recovery.coils;
+    if (this.coils) for (const r of this.ropes) r.bend = new RopeBend(RopeTuning.points);
   }
 
   /** Builds the one mesh. At load, so the first gib does not compile a program. */
@@ -295,6 +304,7 @@ export class RopeField {
     r.restAt = -1;
     r.target = null;
     r.owner = null;
+    r.character = undefined;
     r.looped = false;
     r.groundAt = 0;
     r.floors.fill(-1e4);
@@ -324,6 +334,7 @@ export class RopeField {
     this.ensure();
     const r = this.take(scale);
     const rnd = mulberry32(seed);
+    r.bend?.reset(seed);
     const dt = 1 / 60;
     const tight = opts?.coilRadius !== undefined;
     const radBase = opts?.coilRadius ?? r.segment * 0.9;
@@ -334,16 +345,23 @@ export class RopeField {
       r.payOutDuration = opts.payOut;
       r.payOutAge = 0;
     }
+    const bend = r.bend?.shape;
+    const pitch = tight ? Math.min(r.segment, radBase * 0.59) : r.segment;
     let a = rnd() * 6.28;
     for (let i = 0; i < RopeTuning.points; i++) {
       // A loose coil, so it unrolls as it flies (or tight inside a belly cavity when `coilRadius` is given).
       a += 1.1 + rnd() * 0.5;
       const frac = i / (RopeTuning.points - 1);
       const rad = tight ? radBase * (0.35 + 0.65 * frac) : radBase;
-      const x = at.x + Math.cos(a) * rad, y = at.y + (rnd() - 0.5) * ySpan, z = at.z + Math.sin(a) * rad;
-      // Its lead end leaves faster than its tail, so it strings out in flight and comes down laid across what is there,
-      // not as a coil that lands in a heap (a heap cannot drape over anything).
-      const s = tight ? 0.65 + 0.55 * frac + (rnd() - 0.5) * 0.1 : 0.55 + 0.9 * frac + (rnd() - 0.5) * 0.16;
+      const x = at.x + (bend ? bend[i * 3]! * pitch : Math.cos(a) * rad);
+      const y = at.y + (bend ? bend[i * 3 + 1]! * pitch : (rnd() - 0.5) * ySpan);
+      const z = at.z + (bend ? bend[i * 3 + 2]! * pitch : Math.sin(a) * rad);
+      // The leading end still runs ahead so a fast strand can drape across a ledge.
+      const s = bend
+        ? 0.71 + 0.57 * frac + (rnd() - 0.5) * 0.13
+        : tight
+          ? 0.65 + 0.55 * frac + (rnd() - 0.5) * 0.1
+          : 0.55 + 0.9 * frac + (rnd() - 0.5) * 0.16;
       r.x[i * 3] = x;
       r.x[i * 3 + 1] = y;
       r.x[i * 3 + 2] = z;
@@ -371,8 +389,10 @@ export class RopeField {
     const r = this.take(scale);
     r.target = target;
     r.owner = owner;
+    r.character = r.bend ? opts?.character : undefined;
     r.offset.copy(offset);
     r.looped = endOffset !== undefined;
+    r.bend?.reset(r.serial, r.looped || !!opts?.opposite, !opts?.coiled);
     if (endOffset) {
       r.endOffset.copy(endOffset);
       // A loop has slack to spare: it sags low and heavy between its two ends instead of hanging as two straight strands.
@@ -453,6 +473,43 @@ export class RopeField {
       r.segment = r.startSegment;
       r.payOutDuration = opts.payOut ?? 0.26;
       r.payOutAge = 0;
+    } else if (r.bend && endOffset) {
+      _p.copy(endOffset).applyMatrix4(target.matrixWorld);
+      if (r.character) {
+        // Start with room for both seats. The remaining length feeds out
+        // over the next few frames without moving either end in the wound.
+        const span = _p.distanceTo(_a) / (r.segment * (P - 1));
+        r.startSegment = r.segment *= clamp(span * 1.65, 0.34, 1);
+        r.payOutDuration = 0.23;
+      }
+      _t.subVectors(_p, _a).setY(0);
+      if (_t.lengthSq() < 1e-6) _t.set(1, 0, 0);
+      _t.normalize();
+      _b.set(-_t.z, 0, _t.x);
+      const path = r.bend.shape;
+      for (let i = 0; i < P; i++) {
+        const u = i / (P - 1);
+        const side = path[i * 3]! - path[0]! * (1 - u) - path[(P - 1) * 3]! * u;
+        _goal
+          .copy(_a)
+          .lerp(_p, u)
+          .addScaledVector(_t, side * r.segment)
+          .addScaledVector(_b, path[i * 3 + 2]! * r.segment);
+        _goal.y = Math.max(floorMin, _goal.y + path[i * 3 + 1]! * r.segment);
+        _goal.toArray(r.x, i * 3);
+      }
+      r.px.set(r.x);
+    } else if (r.bend) {
+      // The upper links hang straight. Leave a loose bend in the last links
+      // until gravity or the movement of the anchor draws them out.
+      for (let j = 0; j < P; j++) {
+        _p.fromArray(r.bend.shape, j * 3)
+          .multiplyScalar(r.segment)
+          .add(_a);
+        if (j) _p.y = Math.max(floorMin, _p.y);
+        _p.toArray(r.x, j * 3);
+      }
+      r.px.set(r.x);
     } else {
       for (let i = 0; i < P; i++) {
         // Out of the wound and down, the way it falls; a loop comes back up to where it went in.
@@ -517,6 +574,7 @@ export class RopeField {
       }
       r.target = newTarget;
       r.owner = newOwner;
+      r.character = undefined;
       r.anchorX = NaN;
       r.anchorY = NaN;
       r.anchorZ = NaN;
@@ -557,6 +615,7 @@ export class RopeField {
       r.pull = 0;
       r.releasedAt = -1;
       r.owner = null;
+      r.character = undefined;
       r.target = null;
       if (r.motion) r.motion.released = r.looped ? 'both' : 'first';
       r.looped = false;
@@ -692,6 +751,7 @@ export class RopeField {
       this.blood.burst(r.last, _down, 0.45 * r.thick);
     }
     r.owner = r.target = r.other = r.otherOwner = null;
+    r.character = undefined;
     r.contact?.reset();
     r.alive = false;
     this.dirty = r.dirty = true;
@@ -777,6 +837,7 @@ export class RopeField {
       if (r.owner && r.owner.parent === null) {
         // The body has gone (sunk, released, pooled): its strand goes with it.
         r.owner = r.target = r.other = r.otherOwner = null;
+        r.character = undefined;
         r.contact?.reset();
         r.alive = false;
         r.dirty = true;
@@ -955,6 +1016,7 @@ export class RopeField {
       }
       r.motion?.pull(h, x, r.segment);
       contact?.prepare(r);
+      if (contact) r.bend?.relax(r, h);
       if (r.target && this.detail && r.exit.lengthSq()) {
         _goal.copy(r.exit).transformDirection(r.target.matrixWorld);
       } else _goal.setScalar(0);
@@ -1010,6 +1072,7 @@ export class RopeField {
         }
         if (contact) {
           if (it === 1 || it === 4) contact.fold(r, it === 4);
+          if (r.character && r.bend && (it === 1 || it === t.iterations - 1)) r.bend.deflect(r, r.character, t.radius * r.thick);
           if (it === 0 || it === 3 || it === t.iterations - 1) contact.constrain(r, h, it === 0, it === t.iterations - 1, this.blood.contacts);
         }
         if (terrain) for (let i = 0; i < P; i++) {
@@ -1161,6 +1224,7 @@ export class RopeField {
       const fade = loose ? 1 - clamp((now - r.born - t.linger) / t.shrink) : 1;
       const close = r.motion?.released ? smoothstep(0, 0.14, now - r.born) : 1;
       const x = r.x;
+      const emergence = r.character ? 0.56 + 0.44 * r.segment / r.targetSegment : 1;
       // Parallel transport keeps each ring turned like the one before it, so the tube does not twist.
       if (folds) _n.copy(r.orientation);
       else _n.set(0, 0, 0);
@@ -1181,6 +1245,7 @@ export class RopeField {
         _b.crossVectors(_t, _n);
         // Pinched between points; a loose strand's ends taper shut.
         let end = loose ? Math.min(1, Math.min(i, RINGS - 1 - i) / 2 + 0.35) : Math.min(1, (RINGS - 1 - i) / 2 + 0.35);
+        if (r.bend) end = 0.52 + 0.48 * end;
         if (close < 1 && (i < 2 || r.motion?.released === 'both')) end = 1 + (end - 1) * close;
         // Round sharp bends between the fixed end and the next fold.
         // Restore the support plane below, after changing the section.
@@ -1194,7 +1259,7 @@ export class RopeField {
         const centre = _p.dot(_normal);
         if (r.contact?.active && !mid && j > 0 && j < P - 1) {
           _a.fromArray(x, o - 3).add(_bump.fromArray(x, o + 3)).multiplyScalar(0.5);
-          _p.lerp(_a, 0.39);
+          _p.lerp(_a, r.bend ? 0.26 : 0.39);
         } else if (folds && mid && !r.contact?.active) {
           const a = 3 * Math.max(0, j - 1), b = 3 * Math.min(P - 1, j + 2);
           _p.x += (2 * _p.x - x[a]! - x[b]!) * 0.045;
@@ -1204,7 +1269,8 @@ export class RopeField {
         const swell = folds
           ? 0.94 + 0.087 * Math.sin(i * 0.72 + k * 1.9) + 0.052 * Math.cos(i * 1.36 + k) - (mid ? 0.067 : 0)
           : mid ? 0.62 : 0.88 + 0.3 * Math.abs(Math.sin(j * 2.3 + k));
-        let radius = t.radius * r.thick * fade * (r.looped ? 1 : end) * swell;
+        const fold = r.bend ? (mid ? -0.056 : 0.047) + 0.035 * Math.cos(i * 2.7 + r.serial) : 0;
+        let radius = t.radius * r.thick * fade * (r.looped ? 1 : end) * (swell + fold) * emergence;
         // The distal cuff draws thin before the seat slips. Follow its
         // recoil with a brief swollen fold that runs back up the strand.
         if (r.other || r.releasedAt >= 0) {
@@ -1287,6 +1353,7 @@ export class RopeField {
     this.remainder = 0;
     for (const r of this.ropes) {
       r.owner = r.target = r.other = r.otherOwner = null;
+      r.character = undefined;
       r.contact?.reset();
       r.alive = false;
       r.dirty = true;
