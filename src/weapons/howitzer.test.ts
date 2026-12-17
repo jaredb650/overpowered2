@@ -269,12 +269,12 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
       for (const socket of ['muzzle', 'eject', 'gripR', 'gripL', 'latch', 'feed', 'push']) {
         expect(model.sockets[socket], `socket ${socket}`).toBeDefined();
       }
-      for (const part of ['barrel', 'door', 'breech', 'sleeve', 'rammer', 'lock', 'shell', 'spent', 'trigger']) {
+      for (const part of ['barrel', 'door', 'breech', 'cradle', 'sleeve', 'rammer', 'lock', 'shell', 'spent', 'trigger']) {
         expect(model.parts[part], `part ${part}`).toBeDefined();
       }
       expect(model.glows.reticle).toBeDefined();
       expect(model.glows.breech).toBeDefined();
-      expect(model.screens.range).toBeDefined();
+      expect(model.screens.range).toBeUndefined();
       // The flash follows the end of the extended brake, including during recoil.
       const muzzle = model.sockets.muzzle!;
       expect(muzzle.position.z).toBeLessThan(-2.5);
@@ -292,6 +292,8 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
       const pose = (reload: number, sinceFire = 5) => {
         model.resetParts();
         a.left.begin(def.left);
+        a.gunR.set(0, 0, 0);
+        a.gunP.set(0, 0, 0);
         a.reload = reload;
         a.sinceFire = sinceFire;
         def.animate(a);
@@ -300,11 +302,12 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
       expect(model.sockets.latch!.parent).toBe(door);
       expect(shell!.parent).toBe(breech);
       expect(model.sockets.feed!.parent).toBe(shell);
-      pose(-1, 0.05);
-      expect(barrel!.position.z - restZ).toBeGreaterThan(0.24);
+      pose(-1, 0.048);
+      expect(barrel!.position.z - restZ).toBeCloseTo(0.508, 4);
+      expect(new THREE.Box3().setFromObject(barrel!).max.z).toBeLessThan(-0.32);
       const tip = muzzle.getWorldPosition(new THREE.Vector3());
       expect(tip.z).toBeCloseTo(new THREE.Box3().setFromObject(barrel!).min.z, 3);
-      def.readout!(a);
+      expect(def.readout).toBeUndefined();
 
       // Even without a reload the shot ejects once and the door snaps shut.
       a.mag = 0;
@@ -314,7 +317,14 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
       expect(breech!.rotation.y).toBeCloseTo(0);
       expect(spent!.visible).toBe(true);
       expect(spent!.position.x).toBeLessThan(-0.12);
+      // The barrel is already extending during ejection and reaches the stop
+      // while the hatch is still open.
+      expect(barrel!.position.z - restZ).toBeCloseTo(0.301, 3);
+      pose(-1, 0.144);
+      expect(barrel!.position.z).toBeCloseTo(restZ, 3);
+      expect(door!.rotation.z).toBeGreaterThan(0);
       pose(-1, 0.21);
+      expect(barrel!.position.z).toBe(restZ);
       expect(door!.rotation.z).toBeCloseTo(0);
       expect(sleeve!.rotation.z).toBeCloseTo(0);
       pose(-1, 0.35);
@@ -331,6 +341,13 @@ describe('Shoulder-Fired 105mm Howitzer (Slot 3)', () => {
 
       // The open end swings out. The aligned shell slides along the bore,
       // stays seated as the breech returns, then the door closes separately.
+      for (const progress of [0.324, 0.455, 0.52, 0.6, 0.67, 0.709, 0.75, 0.8]) {
+        pose(progress);
+        expect(a.gunR.y).toBeCloseTo(0);
+        expect(sleeve!.rotation.z).toBeCloseTo(Math.PI);
+        if (progress <= 0.6) expect(model.parts.cradle!.rotation.z).toBeLessThan(-2);
+        if (progress >= 0.709) expect(model.parts.cradle!.rotation.z).toBeCloseTo(0);
+      }
       pose(0.455);
       expect(barrel!.position.z).toBe(restZ);
       expect(spent!.visible).toBe(false);

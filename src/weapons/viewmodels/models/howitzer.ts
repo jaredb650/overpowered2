@@ -9,7 +9,7 @@ import type { Finish, Mesher, V3 } from '../kit/mesher';
 import { Model } from '../kit/model';
 import { circle, poly, slotRow } from '../kit/shapes';
 import { HANDS } from '../poses';
-import { drawCount, pullTrigger } from './common';
+import { pullTrigger } from './common';
 
 const AXIS = 0.182;
 const EYE: V3 = [-0.233, 0.373, -0.105];
@@ -18,7 +18,7 @@ const PIVOT_Z = -0.3;
 const ROUND_BASE = 0.409; // Relative to the vertical breech pin.
 const RAM_STROKE = 0.176;
 const RAM_CLEARANCE = 0.033;
-const TRAVEL = 0.254;
+const TRAVEL = 0.508;
 const LIP = -2.503;
 const ceramic = { ...F.anodizedGrey, color: 0xd4c9ab, rough: 0.48, metal: 0.12 };
 const oxide = { ...F.enamelRed, color: 0xe05421 };
@@ -41,13 +41,15 @@ function collar(m: Mesher, finish: Finish, z: number, length: number, r: number,
 function forwardFrame(m: Mesher): void {
   // Only the far side carries a cheek plate. Leave the slide open on the left.
   m.at([0, AXIS, 0], null, () => {
+    // The barrel slides over this liner without entering the loading port.
+    collar(m, F.barrelBlack, -0.612, 0.58, 0.059, 0.0525, 32);
     collar(m, F.blued, -0.49, 0.338, 0.081, 0.063);
     for (const z of [-0.617, -0.58, -0.543]) collar(m, F.steelDark, z, 0.015, 0.087, 0.079);
   });
   for (const z of [-0.36, -1.082]) {
     m.at([0, AXIS, z], null, () => {
-      collar(m, F.steelDark, 0, 0.074, 0.121, 0.082, 12);
-      collar(m, oxide, -0.038, 0.014, 0.11, 0.083, 12);
+      collar(m, F.steelDark, 0, 0.074, 0.121, 0.084, 12);
+      collar(m, oxide, -0.038, 0.014, 0.11, 0.084, 12);
     });
   }
   m.use(slate);
@@ -71,9 +73,9 @@ function forwardFrame(m: Mesher): void {
   m.tube([[0.095, 0.078, -0.405], [0.135, 0.071, -0.47], [0.134, 0.098, -0.79],
     [0.122, 0.12, -0.877], [0.09, 0.152, -0.92]], 0.008, { seg: 10, samples: 18 });
   m.at([0, 0.319, 0], null, () => {
-    collar(m, F.carbon, -0.513, 0.41, 0.05, 0.027);
-    for (const z of [-0.338, -0.666, -0.718]) collar(m, F.steel, z, 0.03, 0.055, 0.027);
-    collar(m, oxide, -0.696, 0.018, 0.052, 0.027);
+    collar(m, F.carbon, -0.614, 0.612, 0.05, 0.027);
+    for (const z of [-0.338, -0.868, -0.92]) collar(m, F.steel, z, 0.03, 0.055, 0.027);
+    collar(m, oxide, -0.898, 0.018, 0.052, 0.027);
     m.use(F.blued);
     m.at([0, 0, -0.311], null, () => m.cyl(0.03, 0.009, 16));
     m.use(F.steel);
@@ -90,24 +92,24 @@ function forwardFrame(m: Mesher): void {
 function cannon(m: Mesher): void {
   m.part('barrel', [0, AXIS, 0], () => {
     // At full travel the inner tube still ends ahead of the loading port.
-    const rear = -0.605;
+    const rear = -0.351 - TRAVEL;
     const nose = LIP + 0.268;
-    collar(m, F.barrel, (rear + nose) / 2, rear - nose, 0.062, 0.0525, 32);
-    collar(m, F.barrelBlack, -1.201, 0.544, 0.078, 0.061, 16);
-    // The bright band stays visible between the guides over the full stroke.
-    collar(m, F.steel, -0.974, 0.068, 0.079, 0.077);
-    collar(m, oxide, -0.97, 0.036, 0.08, 0.078);
+    collar(m, F.barrel, (rear + nose) / 2, rear - nose, 0.062, 0.060, 32);
+    collar(m, F.barrelBlack, -1.455, 0.544, 0.078, 0.061, 16);
+    // The bright band passes through the forward guide and stops short of the rear sleeve.
+    collar(m, F.steel, -1.228, 0.068, 0.079, 0.077);
+    collar(m, oxide, -1.224, 0.036, 0.08, 0.078);
     // A travelling crosshead connects the tube to the single overhead recuperator.
-    block(m, F.steelDark, [0, 0.097, -1.438], [0.084, 0.136, 0.085], 0.012);
+    block(m, F.steelDark, [0, 0.097, -1.692], [0.084, 0.136, 0.085], 0.012);
     m.at([0, 0.137, 0], null, () => {
-      collar(m, F.chrome, -1.004, 0.86, 0.026, 0.012);
-      collar(m, F.blued, -1.438, 0.104, 0.043, 0.011, 12);
-      collar(m, oxide, -1.473, 0.022, 0.046, 0.038);
+      collar(m, F.chrome, -1.261, 0.854, 0.026, 0.012);
+      collar(m, F.blued, -1.692, 0.104, 0.043, 0.011, 12);
+      collar(m, oxide, -1.727, 0.022, 0.046, 0.038);
     });
-    collar(m, F.steelDark, -1.438, 0.095, 0.104, 0.077, 12);
-    collar(m, F.barrelBlack, -1.568, 0.163, 0.088, 0.061, 12);
+    collar(m, F.steelDark, -1.692, 0.095, 0.104, 0.077, 12);
+    collar(m, F.barrelBlack, -1.822, 0.163, 0.088, 0.061, 12);
     collar(m, F.steelDark, LIP + 0.344, 0.091, 0.076, 0.061, 16);
-    m.part('clusterBand', [0, 0, -1.545], () => {
+    m.part('clusterBand', [0, 0, -1.799], () => {
       for (const z of [-0.032, 0, 0.032]) collar(m, F.yellow, z, 0.016, 0.092, 0.084, 12);
     });
     // Wide, swept muzzle with two open side windows and a recessed crown.
@@ -254,35 +256,32 @@ function grips(m: Mesher): void {
 
 function sight(m: Mesher): void {
   m.at(EYE, null, () => {
-    // Offset, single-plane collimator with a floating horseshoe and a pointed index.
-    block(m, F.steelDark, [0.113, -0.07, 0], [0.15, 0.026, 0.059], 0.005);
-    block(m, F.anodized, [0.052, -0.054, 0], [0.025, 0.043, 0.049], 0.005);
-    block(m, slate, [0.163, -0.082, 0], [0.061, 0.055, 0.085], 0.006);
-    for (const x of [0.094, 0.127]) {
-      m.at([x, -0.07, 0.03], null, () => {
+    // Compact offset ring on a narrow cantilever. Keep the bore below the aiming point.
+    block(m, F.steelDark, [0.097, -0.056, 0], [0.143, 0.018, 0.043], 0.004);
+    block(m, F.anodized, [0.031, -0.037, 0], [0.018, 0.044, 0.032], 0.004);
+    block(m, slate, [0.163, -0.076, 0], [0.061, 0.068, 0.065], 0.006);
+    for (const x of [0.066, 0.11]) {
+      m.at([x, -0.056, 0.022], null, () => {
         m.use(F.blued);
-        m.cyl(0.008, 0.005, 6);
+        m.cyl(0.006, 0.005, 6);
         m.use(F.steel);
-        m.cyl(0.0035, 0.006, 10);
+        m.cyl(0.0025, 0.006, 10);
       });
     }
-    collar(m, F.blued, 0, 0.028, 0.062, 0.053, 40);
-    collar(m, ceramic, -0.009, 0.023, 0.067, 0.06, 12);
-    collar(m, F.steel, 0.014, 0.003, 0.056, 0.053, 40);
-    m.glass(() => m.at([0, 0, -0.008], null, () => m.cyl(0.054, 0.001, 40, 0)));
+    collar(m, F.blued, 0, 0.016, 0.035, 0.031, 40);
+    collar(m, ceramic, -0.005, 0.013, 0.038, 0.034, 12);
+    collar(m, F.steel, 0.008, 0.002, 0.033, 0.031, 40);
+    m.glass(() => m.at([0, 0, -0.004], null, () => m.cyl(0.032, 0.001, 40, 0)));
     m.glow('reticle', () => {
-      m.lathe([[0.012, 0.001, 0], [0.01275, 0.001, 0]], 36,
+      m.lathe([[0.0075, 0.001, 0], [0.0081, 0.001, 0]], 36,
         { a0: -0.24, a1: Math.PI + 0.24, chamfer: 0 });
       m.mirror(() => {
-        m.front(poly([[0, 0], [0.0048, -0.004], [0.0048, -0.0054], [0, -0.0013]]), 0.0003, { bevel: 0 });
-        block(m, F.white, [0.021, 0, 0], [0.009, 0.0006, 0.0004], 0);
+        m.front(poly([[0, 0], [0.0032, -0.0026], [0.0032, -0.0037], [0, -0.0011]]), 0.0003, { bevel: 0 });
+        block(m, F.white, [0.014, 0, 0], [0.006, 0.0006, 0.0004], 0);
       });
-      for (let i = 0; i < 3; i++) block(m, F.white, [0, -0.011 - 0.005 * i, 0], [0.006 - i * 0.002, 0.0006, 0.0003], 0);
+      for (let i = 0; i < 3; i++) block(m, F.white, [0, -0.007 - 0.0035 * i, 0], [0.004 - i * 0.001, 0.0006, 0.0003], 0);
     });
-    m.at([-0.065, -0.012, 0], [0, -Math.PI / 2, 0], () => knurl(m, 0.014, 0.019, F.steelDark, 20));
-    block(m, F.anodized, [0, -0.067, 0], [0.09, 0.032, 0.051], 0.006);
-    m.at([0, -0.067, 0.026], null, () => m.screen('range', 0.069, 0.02));
-    for (const x of [-0.037, 0.037]) block(m, oxide, [x, -0.066, 0.026], [0.003, 0.017, 0.002], 0);
+    m.at([-0.037, -0.006, 0], [0, -Math.PI / 2, 0], () => knurl(m, 0.008, 0.009, F.steelDark, 20));
   });
 }
 
@@ -293,16 +292,22 @@ function swingBreech(m: Mesher): void {
     collar(m, slate, 0.086, 0.162, 0.076, 0.057, 16);
     collar(m, F.steel, 0.025, 0.031, 0.081, 0.057, 16);
     collar(m, oxide, 0.132, 0.026, 0.078, 0.074, 16);
-    m.use(F.steelDark);
-    m.lathe([[0.065, 0.422, 0], [0.073, 0.422], [0.073, 0.158],
-      [0.065, 0.158], [0.065, 0.422, 0]], 18, { a0: -Math.PI / 2, a1: Math.PI / 2 });
-    // The sleeve covers the cutout during the swing and opens for ramming and ejection.
-    m.part('sleeve', [0, 0, 0], () => {
-      m.use(F.blued);
-      m.lathe([[0.057, 0.415, 0], [0.064, 0.415], [0.064, 0.167], [0.057, 0.167], [0.057, 0.415, 0]],
-        20, { a0: Math.PI / 2, a1: 1.5 * Math.PI });
+    // Roll the window toward the player as the breech swings out.
+    m.part('cradle', [0, 0, 0], () => {
+      m.use(F.steelDark);
+      m.lathe([[0.065, 0.422, 0], [0.073, 0.422], [0.073, 0.158],
+        [0.065, 0.158], [0.065, 0.422, 0]], 18, { a0: -Math.PI / 2, a1: Math.PI / 2 });
+      // The inner sleeve retracts under the outer wall to expose the round.
+      m.part('sleeve', [0, 0, 0], () => {
+        m.use(F.blued);
+        m.lathe([[0.057, 0.415, 0], [0.064, 0.415], [0.064, 0.167], [0.057, 0.167], [0.057, 0.415, 0]],
+          20, { a0: Math.PI / 2, a1: 1.5 * Math.PI });
+      });
+      for (const y of [-0.069, 0.069]) {
+        block(m, F.steel, [0, y, 0.291], [0.016, 0.009, 0.253]);
+        block(m, oxide, [-0.009, y, 0.291], [0.003, 0.008, 0.212], 0.001);
+      }
     });
-    for (const y of [-0.069, 0.069]) block(m, F.steel, [0, y, 0.291], [0.016, 0.009, 0.253]);
     m.use(F.anodized);
     m.lathe([[0.068, 0.441, 0], [0.082, 0.441], [0.082, 0.415],
       [0.058, 0.415], [0.058, 0.429], [0.068, 0.441, 0]], 28);
@@ -353,7 +358,6 @@ function build(kit: Kit): Model {
   swingBreech(m);
   const model = new Model(m, kit.mats, {
     glows: { reticle: [0xff6327, 3.4], breech: [0x6ef2fa, 2.1], fuze: [0xffb22b, 2.5] },
-    screens: { range: [144, 42] },
   });
   model.socket('muzzle', [0, 0, LIP], [0, 0, 0], 'barrel');
   model.socket('eject', [-0.132, AXIS, 0.016]);
@@ -402,7 +406,7 @@ function load(a: Anim, p: number): void {
   lock!.position.y += 0.046 * hold(p, 0.089, 0.12, 0.819, 0.848);
   const swing = outCubic(seg(p, 0.204, 0.324)) - inOut(seg(p, 0.603, 0.684));
   const catchStop = p >= 0.324 ? thud(seg(p, 0.324, 0.405)) : 0;
-  breech!.rotation.y = -1.085 * swing + 0.025 * catchStop;
+  breech!.rotation.y = -1.32 * swing + 0.025 * catchStop;
   a.glow('breech', p > 0.84 ? 1 + snap : 0.03);
 
   // The shell inherits the chamber's frame. Lift it fully behind the mouth,
@@ -420,21 +424,19 @@ function load(a: Anim, p: number): void {
   // hand shuts the door. Hold the piston against the primer until firing.
   const drive = inOut(seg(p, 0.709, 0.786));
   const impact = p >= 0.786 ? thud(seg(p, 0.786, 0.841)) : 0;
-  a.parts.sleeve!.rotation.z += Math.PI * hold(p, 0.629, 0.685, 0.827, 0.895);
+  a.parts.cradle!.rotation.z = -2.36 * swing;
+  a.parts.sleeve!.rotation.z += Math.PI * hold(p, 0.175, 0.314, 0.827, 0.895);
   ram(a, inOut(seg(p, 0.684, 0.709)), drive, 'shell');
-  const showRam = hold(p, 0.605, 0.695, 0.818, 0.943);
-  a.gunR.y += 0.365 * showRam;
-  a.gunP.x -= 0.084 * showRam;
   a.gunP.z -= 0.018 * impact;
   a.gunR.x -= 0.014 * impact;
 
   const present = hold(p, 0.012, 0.238, 0.833, 1);
   const offer = hold(p, 0.158, 0.342, 0.604, 0.696);
   const seat = bump(p, 0.546, 0.629);
-  a.gunP.x += 0.042 * offer - 0.093 * present + 0.016 * seat;
+  // Keep the muzzle forward. Shift the receiver just enough to clear the stock.
+  a.gunP.x += 0.067 * present - 0.078 * offer + 0.016 * seat;
   a.gunP.y += 0.028 * present - catchStop * 0.009 + snap * 0.014;
-  a.gunP.z -= 0.219 * present + 0.144 * offer + 0.014 * seat;
-  a.gunR.y += 0.43 * present - 0.206 * offer;
+  a.gunP.z -= 0.177 * present + 0.186 * offer + 0.014 * seat;
   a.gunR.z -= 0.205 * present - 0.04 * snap;
   a.gunR.x -= 0.054 * offer;
 
@@ -460,11 +462,12 @@ function animate(a: Anim): void {
   a.glow('reticle', 0.07 + 0.93 * inOut(seg(a.aim, 0.56, 1)));
   if (t < 0.32) eject(a, t);
   else if (a.mag > 0 && a.reload < 0) ram(a, 1, 1, 'shell');
-  if (t < 0.868) {
+  if (t < 0.393) {
+    // Reverse at peak recoil and hit the forward stop before the hatch closes.
     const drive = outCubic(seg(t, 0, 0.048));
-    const returnStroke = inOut(seg(t, 0.124, 0.784));
-    const strike = t >= 0.784 ? thud(seg(t, 0.784, 0.868)) : 0;
-    a.parts.barrel!.position.z += TRAVEL * (drive - returnStroke) + 0.006 * strike;
+    const returnStroke = inOut(seg(t, 0.048, 0.144));
+    const strike = t >= 0.144 ? thud(seg(t, 0.144, 0.184)) : 0;
+    a.parts.barrel!.position.z += TRAVEL * (drive - returnStroke);
     const brace = hold(t, 0.009, 0.084, 0.098, 0.338);
     a.gunR.x += 0.048 * brace - 0.008 * strike;
     a.gunP.z += 0.025 * brace;
@@ -492,6 +495,5 @@ export function howitzerDef(kit: Kit): ViewDef {
     heatPerShot: 0.18,
     mods: { howitzerCluster: { part: 'clusterFuze', also: ['clusterBand', 'clusterShell'] } },
     animate,
-    readout: a => drawCount(a, 'range', 1, 5, '#80edf7'),
   };
 }
