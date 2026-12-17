@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 
 /** Dedicated layer for source meshes currently drawn by an `InstancedMesh` batch. Kept off layer 0 (main/shadows). */
-export const BATCHED_PROP_LAYER = 5;
+export const BATCHED_PROP_LAYER = 6;
 
 const INITIAL_CAPACITY = 64;
 /** Slightly above `MoonShadows`'s `DYNAMIC_HALF = 34` so nearby off-camera props still cast dynamic shadows. */
@@ -25,8 +25,6 @@ interface Bucket {
   dirty: boolean;
   hasNearShadow: boolean;
   hasInFrustum: boolean;
-  /** Number of consecutive frames this bucket had zero instances (for pruning stale LOD/material combos if needed). */
-  idleFrames: number;
 }
 
 const _frustum = new THREE.Frustum();
@@ -62,30 +60,48 @@ export class PropBatcher {
     if (this.registered.has(mesh)) return;
     this.registered.add(mesh);
     mesh.userData.autoBatch = true;
-    this.sources.push(mesh);
   }
 
-  /** Unregisters a disposed mesh so dynamic spawns (e.g. vehicles) never accumulate in `sources`. */
+  /** A piece of equipment becomes an independent mesh (for example, a torn-off panel). */
   unregister(mesh: THREE.Mesh): void {
     if (!this.registered.delete(mesh)) return;
-    const idx = this.sources.indexOf(mesh);
-    if (idx >= 0) {
-      const last = this.sources.pop()!;
-      if (idx < this.sources.length) this.sources[idx] = last;
-    }
-    if (!mesh.layers.isEnabled(0)) mesh.layers.set(0);
+    delete mesh.userData.autoBatch;
+    this.restore(mesh);
   }
 
-  /**
-   * Packs all visible registered meshes currently inside `scene` into per-(geometry, material, castShadow)
-   * `InstancedMesh` buckets. Call right after `scene.updateMatrixWorld()` and before shadow/opaque passes.
-   */
-  sync(scene: THREE.Scene, camera: THREE.Camera): void {
-    if (this.sources.length === 0) return;
+  private restore(mesh: THREE.Mesh): void {
+    if (mesh.layers.isEnabled(BATCHED_PROP_LAYER)) {
+      mesh.layers.disable(BATCHED_PROP_LAYER);
+      mesh.layers.enable(0);
+    }
+  }
 
+  /** Keep strong references for just one frame. A discarded weapon can otherwise
+   * retain an entire character rig after it leaves the world. */
+  beginFrame(): void {
+    for (const mesh of this.sources) this.restore(mesh);
+    this.sources.length = 0;
+  }
+
+  collect(obj: THREE.Object3D): void {
+    if (this.registered.has(obj as THREE.Mesh)) this.sources.push(obj as THREE.Mesh);
+  }
+
+  /** Boot compiles outside the normal visible-matrix traversal. */
+  sync(scene: THREE.Scene, camera: THREE.Camera): void {
+    this.beginFrame();
+    scene.traverseVisible(o => this.collect(o));
+    this.syncCollected(scene, camera);
+  }
+
+  /** Pack props collected during the visible-matrix pass, after late pose changes. */
+  syncCollected(scene: THREE.Scene, camera: THREE.Camera, casters?: THREE.Object3D[]): void {
     // Reset counts on previously active buckets.
     for (let i = 0; i < this.activeBuckets.length; i++) {
       const b = this.activeBuckets[i]!;
+      b.mesh.visible = false;
+      b.mesh.count = 0;
+      b.mesh.castShadow = false;
       b.prevCount = b.count;
       b.count = 0;
       b.dirty = false;
@@ -93,6 +109,7 @@ export class PropBatcher {
       b.hasInFrustum = false;
     }
     this.activeBuckets.length = 0;
+    if (!this.sources.length) return;
 
     // Build frustum + camera world position once for per-instance culling.
     _projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -104,16 +121,9 @@ export class PropBatcher {
       const m = sources[i]!;
       const mat = m.material;
       // Only batch single opaque undeformed materials; leave anything else on layer 0 for normal rendering.
-      if (Array.isArray(mat) || !mat || mat.transparent || !m.geometry || m.userData.deformed) {
-        if (!m.layers.isEnabled(0)) m.layers.set(0);
-        continue;
-      }
-
-      if (!isEffectivelyVisibleIn(m, scene)) {
-        // Restore layer 0 when detached from world scene (e.g. reused in a menu backdrop or cloned).
-        if (!m.layers.isEnabled(0)) m.layers.set(0);
-        continue;
-      }
+      if (Array.isArray(mat) || !mat || mat.transparent || !m.geometry || m.userData.deformed) continue;
+      // beforeDraw can detach, hide or release a prop after collection.
+      if (!this.registered.has(m) || !isEffectivelyVisibleIn(m, scene)) continue;
 
       // Suppress individual rendering on layer 0 (opaque + shadow) while leaving XRAY_LAYER (4) untouched.
       if (m.layers.isEnabled(0)) {
@@ -177,28 +187,19 @@ export class PropBatcher {
       bucket.count++;
     }
 
-    // Finalize every bucket: hide empty ones, upload only populated slices that actually moved.
-    for (const bucket of this.buckets.values()) {
-      if (bucket.count === 0) {
-        if (bucket.mesh.visible) {
-          bucket.mesh.count = 0;
-          bucket.mesh.visible = false;
-          bucket.mesh.castShadow = false;
-          bucket.mesh.userData.shadowOnly = false;
-        }
-        bucket.prevCount = 0;
-        bucket.idleFrames++;
-      } else {
-        bucket.idleFrames = 0;
-        bucket.mesh.count = bucket.count;
-        bucket.mesh.visible = true;
-        bucket.mesh.castShadow = bucket.castShadow && bucket.hasNearShadow;
-        bucket.mesh.userData.shadowOnly = !bucket.hasInFrustum;
-        if (bucket.dirty || bucket.count !== bucket.prevCount) {
-          bucket.mesh.instanceMatrix.clearUpdateRanges();
-          bucket.mesh.instanceMatrix.addUpdateRange(0, bucket.count * 16);
-          bucket.mesh.instanceMatrix.needsUpdate = true;
-        }
+    // Only revisit batches used this frame, regardless of how many LODs and
+    // equipment combinations appeared earlier in the run.
+    for (const bucket of this.activeBuckets) {
+      const mesh = bucket.mesh;
+      mesh.count = bucket.count;
+      mesh.visible = true;
+      mesh.castShadow = bucket.castShadow && bucket.hasNearShadow;
+      if (mesh.castShadow) casters?.push(mesh);
+      mesh.userData.shadowOnly = !bucket.hasInFrustum;
+      if (bucket.dirty || bucket.count !== bucket.prevCount) {
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, bucket.count * 16);
+        mesh.instanceMatrix.needsUpdate = true;
       }
     }
   }
@@ -219,7 +220,7 @@ export class PropBatcher {
     this.group.add(mesh);
     const bucket: Bucket = {
       geometry, material, castShadow, mesh, capacity, count: 0, prevCount: 0, dirty: true,
-      hasNearShadow: false, hasInFrustum: false, idleFrames: 0,
+      hasNearShadow: false, hasInFrustum: false,
     };
     this.buckets.set(key, bucket);
     return bucket;
@@ -251,6 +252,7 @@ export class PropBatcher {
   }
 
   dispose(): void {
+    this.beginFrame();
     for (const bucket of this.buckets.values()) {
       this.group.remove(bucket.mesh);
       bucket.mesh.dispose();

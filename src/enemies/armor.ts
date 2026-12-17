@@ -11,6 +11,7 @@ import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.j
 import { PlateFlakes } from './plateFlakes';
 import { Gore6 } from '../core/gore6';
 import { crackFinishEnabled, stressFinish } from '../characters/plateStress';
+import { updatePackedNormals } from '../render/geometryNormals';
 import { paintedPlate } from '../characters/plateFinish';
 import { armorShell, plateSurface } from './armorShell';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
@@ -1375,7 +1376,7 @@ export function deformPlateLocal(
     posAttr.needsUpdate = true;
     if (colAttr) colAttr.needsUpdate = true;
     if (lensStart !== undefined) toCreasedNormals(geo, 0.85);
-    else geo.computeVertexNormals();
+    else updatePackedNormals(geo);
     if (debris?.finish && geo.userData.shellFinish && cache.baseCol) {
       cache.finish = debris.finish;
       cache.finish.strike(mesh, localPoint, _defLocalN, cache.baseCol, material ?? mesh.material);

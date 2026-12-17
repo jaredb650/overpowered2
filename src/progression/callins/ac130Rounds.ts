@@ -310,11 +310,12 @@ export class Ac130Rounds {
   }
 
   update(dt: number): void {
-    // Reading clientHeight can force a layout after HUD writes. Skip it on idle frames,
-    // including the frame after the final instance was cleared.
+    // Draw the frame that clears the last instance, then skip the idle pool.
     if (this.mesh.count === 0 && this.coneMesh.count === 0 && !this.laserOn && !this.bomb.live && !this.sparks.some(isLive)) return;
-    const camera = this.ctx.render.camera;
-    const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(this.ctx.render.renderer.domElement.clientHeight, 1);
+    const { camera, cssHeight, renderer } = this.ctx.render;
+    // Avoid a synchronous layout after HUD writes, including while rounds are in flight.
+    const height = typeof cssHeight === 'number' ? cssHeight : renderer.domElement.clientHeight;
+    const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(height, 1);
     let count = 0;
     this.coneCount = 0;
     for (const s of this.sparks) {

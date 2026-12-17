@@ -171,20 +171,23 @@ function collar(s: Soup, spec: LimbSpec): void {
     return v3(Math.sin(a) * r, y, Math.cos(a) * r);
   };
   const angles = Array.from({ length: nu }, (_, j) => (j / nu) * Math.PI * 2);
-  loft(s, [0, 0.3, 0.62, 1].map(t => angles.map(a => point(a, mix(LIMB_FOOT, plain(a) + lo, t), 0))), skin);
+  const base = angles.map(plain);
+  const edge = angles.map(a => tornEdge(spec, a));
+  loft(s, [0, 0.3, 0.62, 1].map(t => angles.map((a, j) => point(a, mix(LIMB_FOOT, base[j]! + lo, t), 0))), skin);
   const n = Math.max(3, Math.ceil((hi + 0.004 - lo) / step) + 1);
   const outer: THREE.Vector3[] = [], inner: THREE.Vector3[] = [], keep: number[] = [];
   for (let i = 0; i < n; i++) {
-    for (const a of angles) {
-      const y = plain(a) + lo + i * step;
-      const e = tornEdge(spec, a);
+    for (let j = 0; j < nu; j++) {
+      const a = angles[j]!, e = edge[j]!;
+      const y = base[j]! + lo + i * step;
+      const up = clamp01((y - base[j]!) / 0.03);
       // A tongue peels away from the meat as it rises, and thins toward its tip.
       let curl = 0;
       for (const f of spec.tongues) {
+        if (!f.curl) continue;
         const d = Math.abs(wrap(a - f.a)) / f.w;
-        if (d < 1 && f.curl) curl += f.curl * (1 - d * d) * clamp01((y - plain(a)) / 0.03) ** 1.6 * 0.012;
+        if (d < 1) curl += f.curl * (1 - d * d) * up ** 1.6 * 0.012;
       }
-      const up = clamp01((y - plain(a)) / 0.03);
       const lip = curl + Math.max(0, y - (e - 0.008)) * 0.14;
       outer.push(point(a, y, -lip));
       inner.push(point(a, y, SKIN * (1 - 0.45 * up) - lip));
@@ -367,7 +370,18 @@ function muscles(s: Soup, spec: LimbSpec): void {
     // Rows only carry the sheet's lean: its torn edge is cut across them, as ragged as its columns are close.
     const step = q.step * 1.5;
     let lo = Infinity, hi = -Infinity;
-    for (let j = 0; j < nu * 3; j++) { const e = edge((j / (nu * 3)) * Math.PI * 2); lo = Math.min(lo, e); hi = Math.max(hi, e); }
+    // Every third outline sample is a column of the sheet. The profile is
+    // constant up that column, including its bundle assignment.
+    const ends = new Float64Array(nu), bulges = new Float64Array(nu);
+    for (let j = 0; j < nu * 3; j++) {
+      const a = (j / (nu * 3)) * Math.PI * 2;
+      const e = edge(a);
+      lo = Math.min(lo, e); hi = Math.max(hi, e);
+      if (j % 3 === 0) {
+        ends[j / 3] = e;
+        bulges[j / 3] = 0.05 * Math.sin(wrap(a - starts[belly(a)]!) * count * 0.5);
+      }
+    }
     const y0 = Math.min(lo - 0.006, spec.rise - 0.03);
     const n = Math.max(3, Math.ceil((hi + 0.003 - y0) / step) + 1);
     const outer: THREE.Vector3[] = [], inner: THREE.Vector3[] = [], keep: number[] = [];
@@ -378,13 +392,13 @@ function muscles(s: Soup, spec: LimbSpec): void {
         const x = Math.sin(a) * r0, z = Math.cos(a) * r0;
         const up = clamp01((y - plane(x, z)) / 0.05);
         // Not a pipe: each belly bulges, and what stands past the tear leans its own way and thins.
-        const swell = 1 + 0.16 * noise(a * 1.9 + sd, y * 24, 1.9) + 0.07 * noise(a * 5.3 + sd, y * 30, 7.7) + 0.05 * Math.sin((wrap(a - starts[belly(a)]!)) * count * 0.5);
+        const swell = 1 + 0.16 * noise(a * 1.9 + sd, y * 24, 1.9) + 0.07 * noise(a * 5.3 + sd, y * 30, 7.7) + bulges[j]!;
         const lean = noise(a * 2.2 + sd, 7.7, 4.1) * 0.016 * up ** 1.4;
         const t = thick * (1 - 0.62 * up);
         const rr = r0 * swell + lean;
         outer.push(v3(ox + Math.sin(a) * (rr + t / 2), y, oz + Math.cos(a) * (rr + t / 2)));
         inner.push(v3(ox + Math.sin(a) * (rr - t / 2), y, oz + Math.cos(a) * (rr - t / 2)));
-        keep.push(edge(a) - y);
+        keep.push(ends[j]! - y);
       }
     }
     const meat: Painter = (p, o) => {

@@ -252,7 +252,10 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
 
   it('launches out of Old Mother wreck along a ~16m parabolic jump-jet arc and transitions cleanly into active combat on touchdown', () => {
     const m = makeMockCtx();
-    const rival = new RivalFrame(m.ctx, null);
+    const light = RivalFrame.makeJetLight();
+    m.scene.add(light);
+    const rival = new RivalFrame(m.ctx, null, light);
+    expect(light.intensity).toBe(0);
     const origin = new THREE.Vector3(-94, 6.2, -16);
     const landAt = new THREE.Vector3(-70, 0, -4);
     const facingYaw = 0.55;
@@ -274,6 +277,9 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     for (let i = 0; i < 20; i++) {
       m.ctx.time.elapsed += 0.05;
       rival.update(0.05);
+      expect(light.parent).toBe(m.scene);
+      expect(light.intensity).toBeGreaterThan(0);
+      expect(light.position.distanceTo(rival.position)).toBeLessThan(6);
       maxY = Math.max(maxY, rival.position.y);
       minY = Math.min(minY, rival.position.y);
       expect(rival.position.y).toBeGreaterThanOrEqual(0);
@@ -294,6 +300,8 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     }
     expect(rival.phase).toBe('active');
     expect(rival.alive).toBe(true);
+    expect(light.intensity).toBe(0);
+    expect(light.parent).toBe(m.scene);
     expect(touchdownPos).not.toBeNull();
     expect(touchdownPos!.y).toBe(0);
     expect(touchdownPos!.x).toBeCloseTo(landAt.x, 2);
@@ -310,6 +318,7 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     expect(rival.health).toBeLessThan(hpBefore);
 
     rival.dispose();
+    expect(light.parent).toBeNull();
   });
 
   it('shears the firing arm, parks its collider and restores both weapons on checkpoint restart', () => {

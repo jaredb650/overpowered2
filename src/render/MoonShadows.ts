@@ -155,6 +155,8 @@ export class MoonShadows {
     const keep = renderer.getRenderTarget();
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    // The normal attribute participates in Three's program key, even for depth-only draws.
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(12), 4));
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
     const warmScene = new THREE.Scene();

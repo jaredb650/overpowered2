@@ -25,6 +25,7 @@ import { Gore8 } from '../core/gore8';
 import { Gore6 } from '../core/gore6';
 import { HumanoidBone } from './rig';
 import { forgetPose, prepareSkinRay, raySkin } from '../gore/surface';
+import { insideBodies } from './insideCap';
 import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
 import { ELITE_SURFACE, fitElite, refitElite } from './elite/kit';
 
@@ -235,7 +236,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     scene.add(group);
     // Near a soldier, even displaying the interaction prompt requests a separate
     // unlit pass. Compile all the skin and kit variants together before play.
-    if (cast) this.ctx.render.warmViewOccluder?.(group);
+    // Outside scripted missions, defer allocating the depth targets until a prompt appears.
+    this.ctx.render.warmViewOccluder?.(group, !cast);
     body.inside!.onAfterRender = () => {
       body.inside!.onAfterRender = () => {};
       queueMicrotask(() => {
@@ -655,7 +657,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const p = this.models.get(archetype);
     if (!e || !p) return false;
     if (e.active.size > 0 || e.activeLimbs.length > 0) return false;
-    for (const c of e.free) c.skeleton.dispose();
+    for (const c of e.free) {
+      const i = insideBodies.indexOf(c);
+      if (i >= 0) insideBodies.splice(i, 1);
+      c.skeleton.dispose();
+    }
     for (const l of e.freeLimbs) l.skeleton.dispose();
     e.disposeAnatomy();
     e.interiorMaterial?.dispose();

@@ -150,6 +150,7 @@ export function buildSlabs(trunk: THREE.BufferGeometry, char: CharacterInstance,
   const W = new THREE.Vector3();
   const q = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
+  const distance = new Float64Array(count);
 
   for (const site of SITES) {
     const y0 = hipsY + (chestY - hipsY) * site.level + site.rise * s;
@@ -214,16 +215,16 @@ export function buildSlabs(trunk: THREE.BufferGeometry, char: CharacterInstance,
       }
       return o;
     };
+    // The noisy outline depends on the site and vertex, not on which triangle
+    // references it. Keep double precision for the two boundary tests.
+    for (let i = 0; i < count; i++) {
+      const j = i * 3;
+      distance[i] = farOf(pos[j]!, pos[j + 1]!, pos[j + 2]!, nor[j]!, nor[j + 1]!, nor[j + 2]!);
+    }
     for (let t = 0; t < index.length; t += 3) {
-      let near = 9;
-      let worst = 0;
-      for (let c = 0; c < 3; c++) {
-        const v = index[t + c]!;
-        const f = farOf(pos[v * 3]!, pos[v * 3 + 1]!, pos[v * 3 + 2]!, nor[v * 3]!, nor[v * 3 + 1]!, nor[v * 3 + 2]!);
-        near = Math.min(near, f);
-        worst = Math.max(worst, f);
-      }
-      if (near < 1.25 && worst < 9) patch.index.push(use(index[t]!), use(index[t + 1]!), use(index[t + 2]!));
+      const v0 = index[t]!, v1 = index[t + 1]!, v2 = index[t + 2]!;
+      const f0 = distance[v0]!, f1 = distance[v1]!, f2 = distance[v2]!;
+      if (Math.min(f0, f1, f2) < 1.25 && Math.max(f0, f1, f2) < 9) patch.index.push(use(v0), use(v1), use(v2));
     }
     if (patch.index.length < 9) continue;
     refine(patch, SlabTuning.split);

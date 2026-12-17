@@ -162,7 +162,9 @@ export class Foreclosure {
   private wreck: ReturnType<typeof downedPackmule> | null = null;
   private wreckCover: RAPIER.Collider | null = null;
   private awaitingWreck = false;
-  private wreckLight: THREE.PointLight | null = null;
+  private readonly wreckLight = new THREE.PointLight(0xff6b22, 0, 15, 1.65);
+  private readonly engineLight = OldMother.makeEngineLight();
+  private readonly jetLight = RivalFrame.makeJetLight();
   private wreckSmoke: EmitterHandle | null = null;
   private doorGun: Emplacement | null = null;
   private builtWorld = false;
@@ -253,6 +255,9 @@ export class Foreclosure {
     private readonly ui: CampaignHud,
   ) {
     this.materials = new ModelMaterials(ctx);
+    // Three keys every lit program on the visible light count. Keep the same
+    // three slots through shader warmup, the wreck, the Pans and every jump.
+    ctx.render.scene.add(this.wreckLight, this.engineLight, this.jetLight);
 
     // Build Slip Boot HUD bar
     const bootPctEl = span('fc-pct', '0%');
@@ -388,13 +393,13 @@ export class Foreclosure {
     this.builtWorld = true;
     this.evacuation = new MarketEvacuation(this.ctx, this.vehicles);
     this.flak = new FlakTower(this.ctx, this.vehicles);
-    this.crawler = new OldMother(this.ctx, this.vehicles);
+    this.crawler = new OldMother(this.ctx, this.vehicles, this.engineLight);
     this.crawler.setSeizeHook(() => {
       const f = this.frame;
       if (f) f.breach = true;
       this.ctx.camera.addTrauma(0.95);
     });
-    this.rivalFrame = new RivalFrame(this.ctx, this.vehicles);
+    this.rivalFrame = new RivalFrame(this.ctx, this.vehicles, this.jetLight);
     this.rivalFrame.onEjected = pos => {
       this.spawnHarbourmasterAt(pos);
     };
@@ -1054,9 +1059,7 @@ export class Foreclosure {
     group.position.set(...at);
     group.visible = false;
     this.ctx.render.scene.add(group);
-    this.wreckLight = new THREE.PointLight(0xff6b22, 0, 15, 1.65);
     this.wreckLight.position.set(at[0] - 1.4, at[1] + 2.8, at[2] + 0.8);
-    this.ctx.render.scene.add(this.wreckLight);
   }
 
   private showSlipWreck(on: boolean): void {
@@ -1066,7 +1069,7 @@ export class Foreclosure {
     this.awaitingWreck = on && !!host.courier?.visible;
     if (this.awaitingWreck) return;
     group.visible = on;
-    if (this.wreckLight) this.wreckLight.intensity = on ? 24 : 0;
+    this.wreckLight.intensity = on ? 24 : 0;
     if (on && !this.wreckSmoke) {
       this.wreckSmoke = this.ctx.fx.attachEmitter(hull, 'fireTrail', undefined, 900);
       // The tilted cabin is real cover against the north ramp. Stay clear of the seat and the Frame pad.
@@ -1532,7 +1535,7 @@ export class Foreclosure {
     this.evacuation?.update(dt, this.runner.beat?.id);
 
     if (this.awaitingWreck) this.showSlipWreck(true);
-    if (this.wreckLight && this.wreckLight.intensity > 0) {
+    if (this.wreckLight.intensity > 0) {
       this.wreckLight.intensity = 24 + Math.sin(this.ctx.time.elapsed * 9.3) * 4 + rand(-2, 2);
     }
 

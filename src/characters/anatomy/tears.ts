@@ -958,7 +958,7 @@ function pinSections(g: THREE.BufferGeometry, book: SurfaceWoundBook, data: Floa
 
 /** One extra draw on a torn near body. Parent visibility, culling and skeleton are the interior's. */
 export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, book: SurfaceWoundBook, data: Float32Array,
-                         first: number, close: boolean, hidden?: Uint8Array): void {
+                         first: number, close: boolean, hidden?: Uint8Array, anatomy = inside.geometry): void {
   const cells = Gore4.anatomy ? book.cells : undefined;
   const fractured = cells && writeStrata(data, first, cells, close ? book.incisions : undefined);
   if (close && cells && Gore6.cutting && book.retraced) {
@@ -995,9 +995,11 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     // Only the new draws and refits get private IDs.
     try {
       if (isolate) Math.random = geometryIds;
+      // Detached limbs share attributes but have a filtered draw index. Keep the
+      // original anatomy for fitting cuts and organ sections in bind space.
       const fits = keepFits(book);
       g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
-        fractured ? inside.geometry : undefined, book.materialCuts, fits, book.retainedSites, inside.geometry) : null;
+        fractured ? anatomy : undefined, book.materialCuts, fits, book.retainedSites, anatomy) : null;
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;

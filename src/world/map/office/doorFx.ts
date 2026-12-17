@@ -78,6 +78,14 @@ export class DoorFx {
   constructor(private ctx: Ctx, private root: THREE.Group, private wood: THREE.Material) {
     this.chips.name = 'Door • splinters';
     this.dust.name = 'Door • sawdust';
+    // Allocate instanceColor before shader warmup so the first hit uses the same program.
+    this.chips.setColorAt(0, colour.setHex(chipColors[0]!));
+    this.chips.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    // Loose boards only exist after a breach. Compile their material on the
+    // shared shard geometry, which already has position and normal attributes.
+    const board = new THREE.Mesh(this.chips.geometry, wood);
+    board.visible = false;
+    root.add(board);
     for (const m of [this.chips, this.dust]) {
       m.count = 0;
       m.frustumCulled = false;
@@ -141,7 +149,16 @@ export class DoorFx {
         geometry.computeBoundingBox();
         const bounds = geometry.boundingBox!;
         const p = bounds.getCenter(new V()), half = bounds.getSize(new V()).multiplyScalar(0.5);
-        geometry.translate(-p.x, -p.y, -p.z);
+        // Centre the unuploaded vertices once. A translation leaves normals
+        // unchanged, so avoid a second normal pass and a second bounds scan.
+        const points = geometry.getAttribute('position').array as Float32Array;
+        for (let k = 0; k < points.length; k += 3) {
+          points[k] = points[k]! - p.x;
+          points[k + 1] = points[k + 1]! - p.y;
+          points[k + 2] = points[k + 2]! - p.z;
+        }
+        bounds.min.sub(p);
+        bounds.max.sub(p);
         // Clear the remaining skin so a tumbling piece cannot catch inside its own newly cut hole.
         p.applyQuaternion(q).add(pivot).addScaledVector(impulse, 0.108);
         const v = new V().subVectors(p, impact).normalize().multiplyScalar(blast ? 4 : 0.85)
@@ -152,7 +169,7 @@ export class DoorFx {
         const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q)
           .setLinvel(v.x, v.y, v.z).setCcdEnabled(true).setAngularDamping(0.7)
           .setAngvel({ x: (this.rand() - 0.5) * speed, y: (this.rand() - 0.5) * speed, z: (this.rand() - 0.5) * speed }));
-        const hull = R.ColliderDesc.convexHull(geometry.getAttribute('position').array as Float32Array)
+        const hull = R.ColliderDesc.convexHull(points)
           ?? R.ColliderDesc.cuboid(half.x * 0.86, half.y * 0.94, 0.04);
         world.createCollider(hull
           .setDensity(460).setRestitution(0.23).setFriction(0.8).setCollisionGroups(groups(CG.Debris, CG.World | CG.Debris)), body);

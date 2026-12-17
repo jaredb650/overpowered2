@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { updatePackedNormals } from '../../../render/geometryNormals';
 
 export const THICKNESS = 0.081;
 export const HINGES = [0.1875, 0.8125];
@@ -201,7 +202,7 @@ export class Timber {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.userData.solidIndices = indices.length;
     g.setIndex(indices.concat(detail));
-    g.computeVertexNormals();
+    updatePackedNormals(g);
     return g;
   }
 }

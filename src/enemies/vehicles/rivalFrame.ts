@@ -199,7 +199,6 @@ export class RivalFrame implements ExtraTarget {
   private cannonGlow!: THREE.Mesh;
   private missilePod!: THREE.Group;
   private jetFlames!: THREE.Group;
-  private jetLight!: THREE.PointLight;
   private ejectPod!: THREE.Group;
 
   // AI movement & attack timers
@@ -247,7 +246,16 @@ export class RivalFrame implements ExtraTarget {
   private wreckSmokeIn = 0;
   private hudUnmark: (() => void) | null = null;
 
-  constructor(private readonly ctx: Ctx, private readonly vehicles: VehicleSystem | null) {
+  static makeJetLight(): THREE.PointLight {
+    return new THREE.PointLight(0xff7820, 0, 42, 1.5);
+  }
+
+  constructor(
+    private readonly ctx: Ctx,
+    private readonly vehicles: VehicleSystem | null,
+    private readonly jetLight = RivalFrame.makeJetLight(),
+  ) {
+    if (!jetLight.parent) ctx.render.scene.add(jetLight);
     this.materials = new ModelMaterials(ctx);
     this.buildModel();
     this.root.visible = false;
@@ -1347,6 +1355,7 @@ export class RivalFrame implements ExtraTarget {
     this.root.position.copy(this.position);
     this.root.rotation.set(0, this.legYaw, 0);
     this.torso.rotation.y = wrapAngle(this.torsoYaw - this.legYaw);
+    if (this.jetFlames.visible) this.jetFlames.localToWorld(this.jetLight.position.set(0, -1.2, -0.3));
 
     this.paintCenter.set(this.position.x, this.position.y + 3.9, this.position.z);
     // Keep the tracked label above the shoulder pod even from the far end of the pans.
@@ -1502,9 +1511,6 @@ export class RivalFrame implements ExtraTarget {
       .glow(new THREE.ConeGeometry(0.24, 1.8, 8), '#fff2b2', 5.0, { at: [-0.62, -0.95, -0.15], rot: [Math.PI + 0.24, 0, 0] })
       .glow(new THREE.ConeGeometry(0.24, 1.8, 8), '#fff2b2', 5.0, { at: [0.62, -0.95, -0.15], rot: [Math.PI + 0.24, 0, 0] });
     this.jetFlames.add(mat.group(jetB));
-    this.jetLight = new THREE.PointLight(0xff7820, 0, 42, 1.5);
-    this.jetLight.position.set(0, -1.2, -0.3);
-    this.jetFlames.add(this.jetLight);
     this.torso.add(this.jetFlames);
 
     // Dorsal 4-tube Shoulder Missile Pod (peaks at y = 6.2 m world height).
@@ -1585,6 +1591,7 @@ export class RivalFrame implements ExtraTarget {
 
   dispose(): void {
     this.hide();
+    this.jetLight.removeFromParent();
     this.vehicles?.removeExtra(this);
     this.hudUnmark?.();
     this.hudUnmark = null;

@@ -83,7 +83,6 @@ const OCCLUDER_LAYER = 5;
 const OCCLUDER_MASK = (1 << OCCLUDER_LAYER) | (Gore6.occlusion ? 1 << DECAL_LAYER : 0);
 const NOOP_MATRIX_WORLD = (): void => {};
 const PROTO_UPDATE_MATRIX_WORLD = THREE.Object3D.prototype.updateMatrixWorld;
-const EMPTY_OBJECTS: readonly THREE.Object3D[] = [];
 
 // Only shader features matter on these compile-only meshes. The plate uses
 // the real finish with a placeholder uniform, leaving every GearSlot free.
@@ -184,6 +183,7 @@ export class Renderer implements RenderSystem {
   /** The part of them in use, which dynamic resolution moves. */
   private width = 2;
   private height = 2;
+  cssHeight = 1;
   private readonly depthRegion = new THREE.Box2(new THREE.Vector2(), new THREE.Vector2());
   private quality: QualityPreset;
   readonly softwareRendering: boolean;
@@ -375,10 +375,10 @@ export class Renderer implements RenderSystem {
    * those compiles and the depth fix in the background once per root, using
    * the same camera layers and target as drawViewOccluderDepth.
    */
-  warmViewOccluder(root: THREE.Object3D): void {
+  warmViewOccluder(root: THREE.Object3D, materialsOnly = false): void {
     const fresh = !this.warmedOccluders.has(root);
     // The same actor may have been focused before the player drew the sword.
-    const split = this.pendingSplit && this.ctx?.weapons.current === 'sword' && DevFlags.executions &&
+    const split = !materialsOnly && this.pendingSplit && this.ctx?.weapons.current === 'sword' && DevFlags.executions &&
       !this.dynamicResolution.starved ? this.pendingSplit : null;
     if (!fresh && !split) return;
     const { renderer } = this;
@@ -386,13 +386,13 @@ export class Renderer implements RenderSystem {
     const cam = this.occluderCam;
     const keepMask = cam.layers.mask;
     try {
-      this.ensureViewOccTargets();
+      if (!materialsOnly) this.ensureViewOccTargets();
       cam.layers.mask = OCCLUDER_MASK;
       renderer.setRenderTarget(this.sceneTarget);
       if (fresh) {
-        this.warmedOccluders.add(root);
+        if (!materialsOnly) this.warmedOccluders.add(root);
         void renderer.compileAsync(root, cam, this.scene).catch(() => {});
-        void this.viewOccDepthFix?.compile(renderer, this.depthCopy).catch(() => {});
+        if (!materialsOnly) void this.viewOccDepthFix?.compile(renderer, this.depthCopy).catch(() => {});
       }
       if (split) {
         renderer.compile(split, this.camera, this.scene);
@@ -588,6 +588,7 @@ export class Renderer implements RenderSystem {
   private readonly resize = (): void => {
     const cssW = Math.max(innerWidth, 1);
     const cssH = Math.max(innerHeight, 1);
+    this.cssHeight = cssH;
     // The canvas is the preset's pixel budget, not the screen: Retina would otherwise ask an M1 for 5 megapixels.
     // The page compositor stretches it to the display in one step, and each pixel of the final pass stays lined up
     // with the image it reads. Only whole ratios are allowed. At 1.8x, say, the bilinear stretch sharpens and
@@ -1182,7 +1183,8 @@ export class Renderer implements RenderSystem {
     this.listMode = dynamic ? 'shadowDynamic' : 'shadowStatic';
     if (dynamic) {
       if (this.visibleDynamicShadowCasters.length > 0) {
-        this.renderSubset(this.scene, camera, EMPTY_OBJECTS, this.visibleDynamicShadowCasters, this.worldStatic);
+        // Keep the shader key consistent with warmup and the full-scene fallback.
+        this.renderSubset(this.scene, camera, this.visibleWorldLights, this.visibleDynamicShadowCasters, this.worldStatic);
       }
     } else {
       this.renderer.render(this.scene, camera);
@@ -1240,6 +1242,7 @@ export class Renderer implements RenderSystem {
   /** Collects visible lights and dynamic shadow casters under a node with a custom `updateMatrixWorld` override. */
   private collectSubtreeDynamic(obj: THREE.Object3D, lightsOut: THREE.Object3D[], castersOut: THREE.Object3D[] | null): void {
     if (!obj.visible) return;
+    if (castersOut && obj.userData.autoBatch) this.propBatcher.collect(obj);
     if ((obj as THREE.Light).isLight) lightsOut.push(obj);
     if (castersOut !== null && obj.castShadow && obj.userData.staticShadow !== true && (obj as THREE.Mesh).isMesh) {
       castersOut.push(obj);
@@ -1265,12 +1268,15 @@ export class Renderer implements RenderSystem {
       if (force) obj.matrixWorldNeedsUpdate = true;
       return;
     }
-    if (obj === this.worldStatic) return;
+    // Prop transforms are already in world space. syncCollected() emits their current
+    // shadow casters after updating the instances.
+    if (obj === this.worldStatic || obj === this.propBatcher.group) return;
     if (obj.updateMatrixWorld !== PROTO_UPDATE_MATRIX_WORLD) {
       obj.updateMatrixWorld(force);
       this.collectSubtreeDynamic(obj, lightsOut, castersOut);
       return;
     }
+    if (castersOut && obj.userData.autoBatch) this.propBatcher.collect(obj);
     if ((obj as THREE.Light).isLight) lightsOut.push(obj);
     if (castersOut !== null && obj.castShadow && obj.userData.staticShadow !== true && (obj as THREE.Mesh).isMesh) {
       castersOut.push(obj);
@@ -1331,6 +1337,9 @@ export class Renderer implements RenderSystem {
     if (flat) {
       for (let i = 0, l = objects.length; i < l; i++) {
         const o = objects[i]!;
+        // Dynamic casters are collected individually, including every child.
+        // A batched gun's muzzle socket needn't trigger a full scene traversal.
+        if (this.listMode === 'shadowDynamic' && !o.layers.test(cam.layers)) continue;
         if (o.children.length > 0) { flat = false; break; }
         tmp.push(o);
       }
@@ -1385,16 +1394,11 @@ export class Renderer implements RenderSystem {
     renderer.info.reset();
     if (camera.parent === null) camera.updateMatrixWorld();
     if (viewCamera.parent === null) viewCamera.updateMatrixWorld();
+    this.propBatcher.beginFrame();
     this.updateSceneMatrices(scene, this.visibleWorldLights, this.visibleDynamicShadowCasters);
     // What must sit exactly on something that moved this frame (a charge on a body or a vehicle) is put there now.
     for (const settle of this.beforeDraw) settle();
-    this.propBatcher.sync(scene, camera);
-    for (let i = 0, l = this.propBatcher.group.children.length; i < l; i++) {
-      const batch = this.propBatcher.group.children[i]!;
-      if (batch.visible && batch.castShadow && batch.userData.staticShadow !== true && !this.visibleDynamicShadowCasters.includes(batch)) {
-        this.visibleDynamicShadowCasters.push(batch);
-      }
-    }
+    this.propBatcher.syncCollected(scene, camera, this.visibleDynamicShadowCasters);
     this.updateSceneMatrices(viewScene, this.visibleViewLights, null);
     engine.opCamToWorld.value.copy(camera.matrixWorld);
     engine.opTime.value = time;

@@ -343,6 +343,8 @@ export interface MaterialLibrary {
 
 export interface RenderSystem extends GameSystem {
   renderer: THREE.WebGLRenderer;
+  /** CSS viewport height cached on resize, independent of drawing-buffer resolution. */
+  readonly cssHeight?: number;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   /** World position and weight of a close wet surface in the local beam. */
@@ -395,9 +397,9 @@ export interface RenderSystem extends GameSystem {
   /**
    * Compiles, off the frame, the shaders an execution's view-occluder pass will draw `root` with (once per root), so the
    * scene's first frame with the hands up does not stall on them. Executions call it when a man is focused and as a scene
-   * starts.
+   * starts. At boot a temporary group can warm just the materials without allocating execution targets.
    */
-  warmViewOccluder?(root: THREE.Object3D): void;
+  warmViewOccluder?(root: THREE.Object3D, materialsOnly?: boolean): void;
   drawCalls(): number;
   triangles(): number;
 }

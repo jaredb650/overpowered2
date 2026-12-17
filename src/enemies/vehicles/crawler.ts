@@ -355,7 +355,6 @@ export class OldMother implements ExtraTarget {
   private engineCoreGroup!: THREE.Group;
   private engineGlow!: THREE.Mesh;
   private engineFlame!: THREE.Mesh;
-  private engineLight!: THREE.PointLight;
   private thrusterFlames!: THREE.Group;
   private readonly wheels: THREE.Object3D[] = [];
 
@@ -388,7 +387,16 @@ export class OldMother implements ExtraTarget {
   private alarmLoop: LoopHandle | null = null;
   private onSeizeHook: (() => void) | null = null;
 
-  constructor(private readonly ctx: Ctx, private readonly vehicles: VehicleSystem | null) {
+  static makeEngineLight(): THREE.PointLight {
+    return new THREE.PointLight(0xff6818, 0, 50, 1.6);
+  }
+
+  constructor(
+    private readonly ctx: Ctx,
+    private readonly vehicles: VehicleSystem | null,
+    private readonly engineLight = OldMother.makeEngineLight(),
+  ) {
+    if (!engineLight.parent) ctx.render.scene.add(engineLight);
     this.mortarRingGeo.rotateX(-Math.PI / 2);
     this.mortarFillGeo.rotateX(-Math.PI / 2);
 
@@ -1689,6 +1697,7 @@ export class OldMother implements ExtraTarget {
   private syncWorld(): void {
     this.root.position.copy(this.position);
     this.root.rotation.set(0, this.yaw, 0);
+    this.localToWorld(0, CRAWLER.deckY + 3.8, -12.6, this.engineLight.position);
     _q.setFromAxisAngle(_up, this.yaw);
     this.localToWorld(0, 3.0, 0, _p);
     this.hullCollider.setTranslation(_p);
@@ -1958,11 +1967,6 @@ export class OldMother implements ExtraTarget {
 
     this.root.add(this.engineCoreGroup);
 
-    // Intense orange PointLight attached to the stern reactor so the whole rear glows across the Salt Pans.
-    this.engineLight = new THREE.PointLight(0xff6818, 0, 50, 1.6);
-    this.engineLight.position.set(0, CRAWLER.deckY + 3.8, -12.6);
-    this.root.add(this.engineLight);
-
     // Rear Auxiliary Boost Thruster Flame Cones (active during Phase 2 lunges).
     this.thrusterFlames = new THREE.Group();
     this.thrusterFlames.position.set(0, 2.4, -14.2);
@@ -1996,5 +2000,6 @@ export class OldMother implements ExtraTarget {
     this.ctx.physics.world.removeCollider(this.hullCollider, true);
     for (const b of this.boxes) this.ctx.physics.world.removeCollider(b.collider, true);
     this.root.removeFromParent();
+    this.engineLight.removeFromParent();
   }
 }

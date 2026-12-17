@@ -61,6 +61,28 @@ function archetype(): ArchetypeData {
 }
 
 describe('whole-body blood on the skin', () => {
+  it('keeps both inner meshes lazy for surface blood, and builds just the selected level for a new hole', () => {
+    const a = archetype();
+    a.fleshy = true;
+    let full = 0, far = 0;
+    Object.defineProperties(a, {
+      interior: { get() { full++; return a.model.lods[0]; } },
+      interiorFar: { get() { far++; return a.model.lods[1]; } },
+    });
+    a.interiorMaterial = a.backingMaterial = a.material;
+    const c = new Character(a);
+    c.setBloodiness(0.7);
+    c.setBloodMapLayer(1);
+    expect(c.bloodiness).toBeCloseTo(0.7);
+    expect([full, far]).toEqual([0, 0]);
+    c.root.updateMatrixWorld(true);
+    const point = c.bones[B.chest]!.getWorldPosition(new THREE.Vector3());
+    expect(c.openPatch(B.chest, point, 0.1)).toBe(true);
+    expect(full).toBeGreaterThan(0);
+    expect(far).toBe(0);
+    c.reset();
+  });
+
   it('counts each hit immediately but only draws what has soaked in on the world clock', () => {
     const a = archetype();
     a.interior = new THREE.BufferGeometry();

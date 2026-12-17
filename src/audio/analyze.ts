@@ -114,9 +114,10 @@ export function loudness(channels: readonly Float32Array[], sampleRate: number):
   const hpCoef = Math.exp((-2 * Math.PI * 90) / sampleRate);
   const shelfCoef = 1 - Math.exp((-2 * Math.PI * 1800) / sampleRate);
   let loudest = 0;
+  // Keep only the outgoing 50 ms of squared samples, even for long stereo loops.
+  const squares = new Float32Array(window);
   for (const data of channels) {
-    let lp1 = 0, lp2 = 0, shelf = 0, sum = 0;
-    const squares = new Float32Array(data.length);
+    let lp1 = 0, lp2 = 0, shelf = 0, sum = 0, slot = 0;
     for (let i = 0; i < data.length; i++) {
       lp1 = lp1 * hpCoef + data[i]! * (1 - hpCoef);
       const a = data[i]! - lp1;
@@ -125,9 +126,10 @@ export function loudness(channels: readonly Float32Array[], sampleRate: number):
       shelf += (b - shelf) * shelfCoef;
       const v = b + (b - shelf) * 0.6;
       const sq = v * v;
-      squares[i] = sq;
       sum += sq;
-      if (i >= window) sum -= squares[i - window]!;
+      if (i >= window) sum -= squares[slot]!;
+      squares[slot] = sq;
+      if (++slot === window) slot = 0;
       if (sum > loudest) loudest = sum;
     }
   }

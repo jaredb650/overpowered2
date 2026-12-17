@@ -162,6 +162,23 @@ describe('CrawlerState (Old Mother)', () => {
 });
 
 describe('OldMother active combat, exposed Stern Engine & chain detonation', () => {
+  it('keeps the warmed reactor light in the scene through deck and hide', () => {
+    const m = makeMockCtx();
+    const light = OldMother.makeEngineLight();
+    m.scene.add(light);
+    const mother = new OldMother(m.ctx, null, light);
+    expect(light.intensity).toBe(0);
+    mother.enterDeck(true);
+    expect(light.parent).toBe(m.scene);
+    expect(light.intensity).toBeGreaterThan(0);
+    expect(light.position.distanceTo(mother.root.localToWorld(new THREE.Vector3(0, CRAWLER.deckY + 3.8, -12.6)))).toBeLessThan(1e-6);
+    mother.hide();
+    expect(light.intensity).toBe(0);
+    expect(light.parent).toBe(m.scene);
+    mother.dispose();
+    expect(light.parent).toBeNull();
+  });
+
   it('stays dangerous in Phase 2 (drag) with thruster lunges, mortar rings, steam vents, and hull casemates', () => {
     const m = makeMockCtx();
     const mother = new OldMother(m.ctx, null);
