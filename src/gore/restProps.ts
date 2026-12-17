@@ -4,6 +4,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import type { PhysicsSystem } from '../core/contracts';
 import { Gore6 } from '../core/gore6';
+import { Recovery } from '../core/recovery';
 import type { Rag } from './rag';
 
 type Collider = RAPIER.Collider;
@@ -123,6 +124,17 @@ export class RestProps {
         best = speedGain;
         this.point.copy(hit.point2);
         this.impulse.copy(hit.normal1).multiplyScalar(best * rag.mass);
+        if (!inert && Recovery.contact) {
+          // The prop keeps its trajectory here. A glancing face can also drag the
+          // part along it, limited by friction and the shared speed budget.
+          v.addScaledVector(hit.normal1, -closing);
+          const slip = v.length();
+          if (slip > 1e-5) {
+            const grip = Math.min(c.friction(), other.friction());
+            this.impulse.addScaledVector(v, best * rag.mass * Math.min(1 / closing, grip / slip));
+            this.impulse.clampLength(0, 4.2 * rag.mass);
+          }
+        }
       }
       this.candidates.length = 0;
       if (struck) {

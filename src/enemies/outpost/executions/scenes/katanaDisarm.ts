@@ -51,6 +51,7 @@
  *   `api.throatSpray`, no blood or lensBlood; the kill burns him away where he stands.
  */
 import * as THREE from 'three';
+import { Recovery } from '../../../../core/recovery';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
 import { bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
@@ -902,7 +903,9 @@ const scene: ExecScene = {
   cues,
   kill: {
     // THE FALL (`RAGDOLL`, in the tail): limp, nudged forward and a little to his left, falling where his weight takes him.
-    type: 'slash', region: 'chest', at: 'collar', dir: [0.35, 0, 1], force: KILL_FORCE, over: 100, seize: FALL_SEIZE,
+    // Let the collar dip so the hands can catch the landing without pitching over them.
+    type: 'slash', region: 'chest', at: 'collar', dir: Recovery.sockets ? [0.35, -0.3, 1] : [0.35, 0, 1],
+    force: KILL_FORCE, over: 100, seize: FALL_SEIZE,
   },
   // The fatal blow at `KILL`, the fall a second after the player is let go: he is the scene's (alive, doomed) till then.
   ragdollAt: RAGDOLL,

@@ -1,0 +1,9 @@
+# Checkpoint 7 · Releasing a prepared pose into physics
+
+The complete suite caught six differences after [fitting palms and shoulders](fit.md). The previous 607 focused tests missed them. I reproduced the failures in the five affected files and verified that all 76 checks in those files passed with the original rig and behavior. The limits on the existing tests are unchanged.
+
+- A fast leg sweep could leave the torso propped on an outstretched palm. The collar and pelvis now turn together. The extra sideways impulses are equal and opposite. The vertical ones cancel as well, which the [sweep test](../../../src/gore/sweepFeet.test.ts) now verifies. Both the low sweep and the trip over a ledge still have to finish within the original bounds.
+- A glancing board woke a body after five minutes, then slid past it with no friction along the face. The game preserves the board's trajectory for gameplay. [RestProps](../../../src/gore/restProps.ts) now transfers limited drag on that first contact. The limit is the lower friction of the two shapes, subject to the existing speed cap. Passive pieces keep normal solver recoil.
+- Three execution exits needed the pose or direction of motion matched to the actual glove and jacket. In the split, the last lean had the opposite sign to the sideways fall. Hip and shoulders now go together. In the disarm the collar dips toward the ground. In the threaded-arm pose the trunk and legs pitch further apart on release. Camera, event times, player input and the strike before each exit are unchanged.
+
+TypeScript and 210 tests across 10 files passed, including the original six failures. Reproduce the smaller regression set with `npx vitest run --no-fs-module-cache src/gore/{sweepFeet,longRest}.test.ts src/enemies/outpost/executions/scenes/{katanaDisarm.fall,katanaYSplit,boneSpear}.test.ts` in Bash. The browser switch `?recovery=0` keeps the earlier releases for comparison.

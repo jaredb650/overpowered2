@@ -36,6 +36,7 @@ import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
+import { Recovery } from '../core/recovery';
 import { dryContact, dryStep, LooseFilm, filmHasSet } from './aging';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
@@ -1769,13 +1770,24 @@ export class Gore implements GoreSystem {
     if (_v.lengthSq() < 1e-8) return false;
     _v.normalize();
     const B = HumanoidBone;
+    // Turn about the pelvis before the nearest palm can take the full load.
+    // The extra rotation is a couple. Its impulses cancel, preserving the
+    // horizontal drift, and the downward push no longer accelerates the fall.
+    let pelvis = 0, upper = 0;
+    if (Recovery.brace && counter) for (const part of rag.parts) {
+      if (part.bone === B.hips) pelvis = part.mass;
+      else if (part.bone === B.chest || part.bone === B.neck || part.bone === B.head) upper += part.mass;
+    }
+    const pivot = pelvis > 0 ? upper / pelvis : 0;
+    const turn = pivot > 0 ? counter * 0.75 : 0;
     for (const part of rag.parts) {
       const b = part.bone;
       let k = 0;
       let down = 0;
       if (b === B.shinL || b === B.shinR || b === B.footL || b === B.footR) k = speed;
       else if (b === B.thighL || b === B.thighR) k = speed * thigh;
-      else if (b === B.chest || b === B.neck || b === B.head) { k = -counter; down = counter * 0.5; }
+      else if (b === B.chest || b === B.neck || b === B.head) { k = -counter - turn; down = counter * 0.5; }
+      else if (b === B.hips) { k = turn * pivot; down = -counter * 0.5 * pivot; }
       if (k === 0 && down === 0) continue;
       _v2.copy(_v).multiplyScalar(k * part.mass);
       _v2.y -= down * part.mass;

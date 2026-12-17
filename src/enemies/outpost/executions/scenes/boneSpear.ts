@@ -35,6 +35,7 @@
  *   scene's test holds it clear.
  */
 import * as THREE from 'three';
+import { Recovery } from '../../../../core/recovery';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import type { PostureShape } from '../../../../characters/animation/postures';
 import type { BreakGore } from '../../../../gore/breaks';
@@ -856,7 +857,10 @@ function cue(api: SceneApi, name: string): void {
         if (!b || seen.has(b)) return;
         seen.add(b);
         const lv = b.linvel();
-        b.setLinvel({ x: lv.x + _a.x * back, y: lv.y + up, z: lv.z + _a.z * back }, true);
+        // The threaded arm now meets the helmet and jacket. Keep enough pitch
+        // between the legs and trunk to roll onto the back without more lift.
+        const pitchScale = Recovery.sockets ? 1.2 : 1;
+        b.setLinvel({ x: lv.x + _a.x * back * pitchScale, y: lv.y + up, z: lv.z + _a.z * back * pitchScale }, true);
         if (pitch !== 0) {
           const av = b.angvel();
           b.setAngvel({ x: av.x + _b.x * pitch, y: av.y + _b.y * pitch, z: av.z + _b.z * pitch }, true);

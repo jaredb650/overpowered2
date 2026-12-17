@@ -26,6 +26,7 @@
  * his middle plane, so the edge leads it all the way.
  */
 import * as THREE from 'three';
+import { Recovery } from '../../../../core/recovery';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
 import { bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
@@ -777,8 +778,10 @@ const scene: ExecScene = {
     { t: SPLIT, shape: JOLT, rate: 24 },
     { t: 1.02, shape: HUNG, rate: 8 },
     { t: KNEES_GIVE, shape: { ...KNELT, bend: 0.18, head: 0.06, roll: -0.03, tremble: 1.2, quake: 1.3, breath: 1 }, rate: 12 },
-    // Swaying over to his left as his strength goes: the way he will keel.
-    { t: 1.46, shape: { ...KNELT, bend: 0.04, head: -0.04, roll: 0.17, tremble: 1.0, quake: 1.0, breath: 0.8 }, rate: 5 },
+    // The hips sway left (+X). Negative Z roll brings the shoulders with
+    // them before the new palm contact can catch a forward fall.
+    { t: 1.46, shape: { ...KNELT, bend: 0.04, head: -0.04, roll: Recovery.sockets ? -0.17 : 0.17,
+      sway: Recovery.sockets ? 0.05 : 0, tremble: 1.0, quake: 1.0, breath: 0.8 }, rate: 5 },
   ],
   cues,
   kill: KILL_SPEC,
