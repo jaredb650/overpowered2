@@ -218,8 +218,13 @@ describe('the cleave', () => {
     const before = bloodCalls.length;
     step(30);
     expect(bloodCalls.length).toBe(before);
+    expect(gore.spurts.pumping).toBe(0);
     gore.partCleave(1);
     expect(bloodCalls.length).toBeGreaterThan(before + 3);
+    step(2);
+    expect(gore.spurts.pumping).toBe(2);
+    step(30);
+    expect(gore.spurts.pumping).toBe(2);
   });
 
   it('is cut afresh with no precut, and the energy blade holds it without burning it away first', () => {

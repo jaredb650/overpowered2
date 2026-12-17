@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { headImpact } from '../gore/headTrauma';
 import { headOutcome } from './damage';
 import { STUMP_FITS } from '../gore/stumps';
 
@@ -32,5 +33,31 @@ describe('what a killing round does to a head', () => {
   it('never chooses a partial model for an unfitted enemy', () => {
     expect(headOutcome(40, false, 'skitter', 0.1)).toBe('hole');
     expect(headOutcome(40, false, 'skitter', 0.96)).toBe('burst');
+  });
+});
+
+describe('weapon-specific killing hits', () => {
+  it('keeps fitted openings in the mix and scales up to full bursts with rifle energy', () => {
+    const hit = (source: string, amount: number, roll: number) =>
+      headOutcome(amount, false, 'trooper', roll, 'bullet', headImpact({ source, type: 'bullet' }));
+    expect(hit('harrow', 60, 0.2)).toBe('hole');
+    expect(hit('harrow', 60, 0.6)).toBe('partial');
+    expect(hit('harrow', 60, 0.81)).toBe('burst');
+    expect(hit('shear', 38, 0.81)).toBe('partial');
+    expect(hit('awl', 180, 0.6)).toBe('burst');
+    expect(hit('mattock', 300, 0.4)).toBe('burst');
+    expect(hit('smg', 25, 0.99)).toBe('hole');
+    expect(hit('judge', 60, 0.81)).toBe('hole');
+    expect(headOutcome(60, true, 'skitter', 0.6, 'bullet', 'rifle')).toBe('burst');
+  });
+
+  it('distinguishes a clustered blast, an isolated pellet, darts and shell fragments', () => {
+    const hit = (n: number, source = 'shotgun', load?: 'flechette') =>
+      headOutcome(22, n >= 2, 'trooper', 0.5, 'pellet', headImpact({ source, type: 'pellet', load }), n);
+    expect(hit(1)).toBe('hole');
+    expect(hit(2)).toBe('partial');
+    expect(hit(4)).toBe('burst');
+    expect(hit(4, 'mattock', 'flechette')).toBe('hole');
+    expect(hit(4, 'rocket')).toBe('hole');
   });
 });

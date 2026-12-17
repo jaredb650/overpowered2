@@ -13,6 +13,7 @@ import type { ChunkField } from './chunks';
 import type { BoneCrossing, CutSide } from './cut';
 import type { OrganKind } from './organs';
 import type { RopeField } from './rope';
+import type { SliceArtery } from './sliceArtery';
 import type { SpurtField } from './spurt';
 
 export const PeelTuning = {
@@ -346,7 +347,7 @@ export function ribCrossings(char: CharacterInstance, point: THREE.Vector3, norm
 /** What a revealed cut hands `revealCut`: the piece low on him (the base of a peel) and the ones off it. */
 export interface RevealPieces {
   /** The piece that stays low: a peel's base, else the lowest piece. Its cut face is the opened belly. */
-  readonly base: { readonly mesh: THREE.Object3D; readonly side: CutSide; readonly dry: boolean };
+  readonly base: { readonly mesh: THREE.Object3D; readonly side: CutSide; readonly dry: boolean; readonly artery?: SliceArtery | null };
   readonly tops: readonly { readonly mesh: THREE.Object3D; readonly side: CutSide; readonly dry: boolean }[];
   /** A point at the low end of the cut, the way out of the opening (square to the cut, level), and up along the cut. */
   readonly low: THREE.Vector3;
@@ -399,8 +400,8 @@ export function revealCut(deps: RevealDeps, char: CharacterInstance, pieces: Rev
   }
   let calls = 0;
   const base = pieces.base;
-  // The fountain: out of the opened belly, up.
-  if (!base.dry) {
+  // A full bisection already has a pair of streams timed to separation.
+  if (!base.dry && !base.artery) {
     spurts.start(base.mesh, base.side.capCenter, _l.copy(base.side.capNormal).addScaledVector(up, 1.5), base.mesh,
       PeelTuning.fountain.seconds, PeelTuning.fountain.power);
     calls++;

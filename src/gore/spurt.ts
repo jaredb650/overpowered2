@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
 import { clamp } from '../core/math';
-import { BLOOD_STRIDE } from '../fx/layers/hose';
+import { BLOOD_STRIDE, bloodHoseWidth } from '../fx/layers/hose';
 import type { BloodField } from './blood';
 
 export const SpurtTuning = {
@@ -69,6 +69,7 @@ class Spurt {
   started = 0;
   ends = 0;
   power = 1;
+  bore = 1;
   acc = 0;
   /** Glob ring: x y z vx vy vz age alive push. */
   readonly globs = new Float32Array(SpurtTuning.globs * G);
@@ -202,7 +203,7 @@ export class SpurtField {
    * it leaves the scene the spurt stops. `power` scales the push: 1 a limb, more for a neck. Returns a handle id for
    * damping (hand clutching a wound) or stopping (dressed/cauterised).
    */
-  start(target: THREE.Object3D, offset: THREE.Vector3, axis: THREE.Vector3, owner: THREE.Object3D, seconds: number, power = 1, leanScale = 0.8): number {
+  start(target: THREE.Object3D, offset: THREE.Vector3, axis: THREE.Vector3, owner: THREE.Object3D, seconds: number, power = 1, leanScale = 0.8, bore = 1): number {
     let s = this.spurts.find(o => !o.alive);
     if (!s) {
       s = this.spurts[0]!;
@@ -220,6 +221,7 @@ export class SpurtField {
     s.started = this.ctx.time.elapsed;
     s.ends = s.started + seconds;
     s.power = power;
+    s.bore = bore;
     // Lead the first pulse immediately. Subsequent samples keep a fixed spacing in time.
     s.acc = 1;
     s.head = s.nextCheck = 0;
@@ -271,6 +273,19 @@ export class SpurtField {
         s.emitting = false;
         return;
       }
+    }
+  }
+
+  /** Keep the current pulse and airborne chain through a cut mesh's handoff
+   * to a skinned ragdoll. Its inverse bind maps mesh space into this bone. */
+  reanchor(id: number, target: THREE.Object3D, owner: THREE.Object3D, inverseBind: THREE.Matrix4): void {
+    for (const s of this.spurts) {
+      if (!s.alive || !s.emitting || s.serial !== id) continue;
+      s.offset.applyMatrix4(inverseBind);
+      s.axis.transformDirection(inverseBind);
+      s.target = target;
+      s.owner = owner;
+      return;
     }
   }
 
@@ -475,7 +490,7 @@ export class SpurtField {
     }
   }
 
-  private putPoint(x: number, y: number, z: number, age: number, serial: number, push: number): boolean {
+  private putPoint(x: number, y: number, z: number, age: number, serial: number, push: number, bore: number): boolean {
     const c = this.chain;
     const o = this.putCount * STRIDE;
     let split = false;
@@ -504,7 +519,9 @@ export class SpurtField {
     c[o + 3] = age;
     c[o + 4] = serial * 0.35;
     c[o + 5] = this.putFirst || split ? 1 : 0;
-    c[o + 6] = push;
+    // The hose accepts a negative physical diameter. Give a severed aorta
+    // more volume without speeding the pulse until the strand tears apart.
+    c[o + 6] = bore === 1 ? push : -bloodHoseWidth(age, push) * bore;
     this.putLx = x;
     this.putLy = y;
     this.putLz = z;
@@ -704,7 +721,7 @@ export class SpurtField {
       this.putPdy = 0;
       this.putPdz = 0;
       let activeGlobs = 0;
-      if (s.emitting) this.putPoint(s.nozzle.x, s.nozzle.y, s.nozzle.z, 0, s.fired, curPush);
+      if (s.emitting) this.putPoint(s.nozzle.x, s.nozzle.y, s.nozzle.z, 0, s.fired, curPush, s.bore);
       for (let k = 1; k <= t.globs; k++) {
         const i = (s.head - k + t.globs) % t.globs;
         const g = i * G;
@@ -721,7 +738,7 @@ export class SpurtField {
           s.globs[g + 2]!,
           s.globs[g + 6]!,
           s.fired - k,
-          s.globs[g + 8]!,
+          s.globs[g + 8]!, s.bore,
         );
         if (split && !farSpurt && s.dropAcc >= 1) {
           // Where the rope tears between pulses, shed a real flying blood drop.

@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
 import { PeelField } from './peelField';
-import { roundTrauma } from './headTrauma';
+import { headImpact, roundTrauma, type HeadImpact } from './headTrauma';
 import { supported } from './support';
 import { placeRecovery } from '../characters/bodyCollision';
 import { ARCHETYPES } from '../characters/archetypes';
@@ -808,11 +808,11 @@ export class Gore implements GoreSystem {
     this.fabric = new PeelField(ctx);
     this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone),
       (who, hit, before) => this.fabric.hit(who, hit, before));
-    this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail);
+    this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
+    this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail, this.spurts);
     this.ropes = new RopeField(ctx, this.blood, this.chunks.organPieces);
     if (Gore4.viscera) this.tracks.onPlant = (x, y, z) => this.ropes.press(x, y, z);
     this.ropes.ensure();
-    this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
     this.pours.onWetSpot = (x, y, z, r) => this.blood.addWetSpot(x, y, z, r);
     this.pours.strings.release = (at, velocity) => this.blood.shed(at, velocity, 1.08);
@@ -882,6 +882,7 @@ export class Gore implements GoreSystem {
     this.sliced.inView = (at, radius) => this.mess.sees(at, radius);
     this.sliced.onDrop = owner => {
       this.ropes.drop(owner);
+      this.spurts.forget(owner);
       this.pours.parting.forget(owner);
     };
     this.sliced.onReanchor = (oldOwner, newTarget, newOwner) => {
@@ -4192,11 +4193,11 @@ export class Gore implements GoreSystem {
       }
     }
     if (this.swellHead(char, neck, damage, at)) return;
-    this.burstHeadNow(char, neck, damage.dir);
+    this.burstHeadNow(char, neck, damage.dir, headImpact(damage));
   }
 
   /** Heads swelling to burst: each bursts at `at` on the world clock (`update`). */
-  private readonly headsGoing: { char: CharacterInstance; neck: number; at: number; dir: THREE.Vector3 }[] = [];
+  private readonly headsGoing: { char: CharacterInstance; neck: number; at: number; dir: THREE.Vector3; impact?: HeadImpact }[] = [];
   private readonly headSwellOut: HeadSwell = { height: 0, width: 0, girth: 0, reach: 0 };
 
   /** Whether this body's head is swelling to burst: it counts as gone to any later round, and bursts once. */
@@ -4225,7 +4226,7 @@ export class Gore implements GoreSystem {
     if (!char.cavitate(headBone, _v3, dir, undefined, swell.height, swell.width, swell.reach, swell.girth, 'body', CavitationTuning.headSlow)) return false;
     // The skin tears open on the side the hit came from, its rim racing out as the head swells (the owner, 2026-12-03).
     char.tearHead?.(headBone, _v3, r);
-    this.headsGoing.push({ char, neck, at: this.ctx.time.elapsed + CavitationTuning.headBeat, dir: dir.clone() });
+    this.headsGoing.push({ char, neck, at: this.ctx.time.elapsed + CavitationTuning.headBeat, dir: dir.clone(), impact: headImpact(damage) });
     return true;
   }
 
@@ -4257,7 +4258,7 @@ export class Gore implements GoreSystem {
       const body = this.owned.get(h.char);
       if (body && reclaimed(body)) continue;
       if (!h.char.root.parent || h.char.severed.has('head')) continue;
-      this.burstHeadNow(h.char, h.neck, h.dir);
+      this.burstHeadNow(h.char, h.neck, h.dir, h.impact);
     }
   }
 
@@ -4267,7 +4268,7 @@ export class Gore implements GoreSystem {
       const h = this.headsGoing[i]!;
       if (h.char !== char) continue;
       this.headsGoing.splice(i, 1);
-      if (!char.severed.has('head')) this.burstHeadNow(char, h.neck, h.dir);
+      if (!char.severed.has('head')) this.burstHeadNow(char, h.neck, h.dir, h.impact);
     }
   }
 
@@ -4277,7 +4278,7 @@ export class Gore implements GoreSystem {
   }
 
   /** The burst itself: pieces, blood, the stump, and the head's part of the ragdoll cut away. */
-  private burstHeadNow(char: CharacterInstance, neck: number, dir: THREE.Vector3): void {
+  private burstHeadNow(char: CharacterInstance, neck: number, dir: THREE.Vector3, impact?: HeadImpact): void {
     const { fx } = this.ctx;
     const info = rigInfo(char.rig);
     const headBone = info.children[neck]![0] ?? neck;
@@ -4293,12 +4294,13 @@ export class Gore implements GoreSystem {
       for (let i = 0; i < info.count; i++) if (_mask[i] === 1) body.skip[i] = 1;
     }
     fx.headBurst(at, dir);
-    // A prone head faces wherever the body lies; standing, the body's facing is close enough for nine pieces in flight.
-    char.root.getWorldQuaternion(_q);
+    // Follow the moving skull through the swell, even during a tumble.
+    (impact ? char.bones[headBone]! : char.root).getWorldQuaternion(_q);
     // The hit radius sits inside the skin, and a helmet bigger still: the pieces are a little over it.
-    this.chunks.burstHead(at, _q, r * 1.15, dir);
+    this.chunks.burstHead(at, _q, r * 1.15, dir, impact);
     for (let i = 0; i < 3; i++) {
-      scatter(dir, 4, 4, 7, _v);
+      if (impact && impact !== 'buck') scatter(dir, 8, 2.6, 3.5, _v);
+      else scatter(dir, 4, 4, 7, _v);
       this.chunks.spawn('meat', at.x, at.y, at.z, _v.x, _v.y, _v.z, rand(0.03, 0.05));
     }
     this.hideNeck(char, neck);
@@ -4307,7 +4309,8 @@ export class Gore implements GoreSystem {
     // One fan past the body and a sheet on the wall behind stand for most of what was nine separate stains.
     this.blood.fan(at, dir, 1.5);
     this.blood.splatterAlong(at, dir, 5, 8, 0.6);
-    this.blood.spray(at, _up, 10, 11, 0.32, 0.12);
+    if (impact) this.blood.spray(at, dir, 10, 11, impact === 'buck' ? 0.78 : 0.25, 0.12);
+    else this.blood.spray(at, _up, 10, 11, 0.32, 0.12);
   }
 
   /**
@@ -4339,13 +4342,22 @@ export class Gore implements GoreSystem {
       const owned = this.owned.get(char);
       if (owned?.rag?.active) owned.rag.lockStandIn(headBone);
     }
-    // Back out of the wound the way the round came, and up: what it blew out of the head.
-    _v3.copy(damage.dir).negate().multiplyScalar(0.6).add(_up).normalize();
+    // Drive fragments through the far side. Pellets fan the same five pieces
+    // apart. Keep the smaller backspurt on the entry side of the wound.
+    const impact = headImpact(damage);
+    const buck = impact === 'buck';
+    _v3.copy(damage.dir).multiplyScalar(impact ? 1 : -0.6).addScaledVector(_up, impact ? 0.24 : 1).normalize();
     for (const [pieceKind, size] of PARTIAL_PIECES) {
-      scatter(_v3, 2.5, 2, 3, _v);
+      if (impact) scatter(_v3, buck ? 4.6 : 6.8, buck ? 4.1 : 1.8, buck ? 4.2 : 2.4, _v);
+      else scatter(_v3, 2.5, 2, 3, _v);
       randomUnit(_v2);
       _q.setFromUnitVectors(_up, _v2);
       this.chunks.spawn(pieceKind, at.x, at.y, at.z, _v.x, _v.y, _v.z, r * size, _q, 14);
+    }
+    if (impact) {
+      if (DevFlags.boneShards) fx.boneFlecks?.(at, _v3, buck ? 13 : 8);
+      this.blood.splatterAlong(at, _v3, buck ? 5 : 3, 8, buck ? 0.68 : 0.26);
+      _v3.copy(damage.dir).multiplyScalar(-0.6).add(_up).normalize();
     }
     fx.bloodHit(at, _v3, 1.4);
     fx.bloodPuff?.(at, damage.dir, 0.9, 1.55, 'headburst');
@@ -6349,7 +6361,7 @@ export class Gore implements GoreSystem {
           const fitted = HEAD_PARTIAL_ENABLED && canStump(char) && target.partialHeadKind !== 'spike';
           const result = target.partialHeadAt >= 0
             ? (fitted && Math.random() < 0.35 ? 'partial' : 'burst')
-            : roundTrauma(damage.type, true, damage.amount, fitted, Math.random());
+            : roundTrauma(damage.type, true, damage.amount, fitted, Math.random(), headImpact(damage), volley);
           if (result !== 'hole') this.headshot(char, damage, undefined, result);
         }
       } else if (b >= 0 && target.damage[dmgSlot]! >= lasts) {

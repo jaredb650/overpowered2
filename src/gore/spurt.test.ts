@@ -109,6 +109,24 @@ function makeHarness(opts?: {
 }
 
 describe('SpurtField pulse slugs, drops, mist, and floor strokes', () => {
+  it('gives a wide vessel a cohesive pulse without accelerating the globs, and resets bore on reuse', () => {
+    const h = makeHarness();
+    const start = (bore?: number) => h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(1, 0, 0), h.root, 2.45, 1.32, 0.095, bore);
+    start(1.94);
+    h.step(1 / 60);
+    const width = -h.hoseFrames.at(-1)!.chain[6]!;
+    expect(width).toBeGreaterThan(0.075);
+    for (let i = 0; i < 9; i++) h.step(1 / 60);
+    const { chain, count } = h.hoseFrames.at(-1)!;
+    expect(count).toBeGreaterThan(4);
+    for (let i = 1; i < count; i++) expect(chain[i * BLOOD_STRIDE + 5]).toBe(0);
+    expect(-chain[6]!).toBeLessThan(width * 0.7);
+    h.spurt.clear();
+    start();
+    h.step(1 / 60);
+    expect(h.hoseFrames.at(-1)!.chain[6]).toBeGreaterThan(0);
+  });
+
   it('keeps neck wound slug <= 5 cm, slug/neck >= 1.8, >= 70% slug width at mid-life, and ~40% near the end', () => {
     const h = makeHarness();
     const duration = 4.0;
