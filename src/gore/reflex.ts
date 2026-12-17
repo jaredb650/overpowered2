@@ -657,6 +657,12 @@ export class Reflex {
         this.slump = 0;
         this.setback = 'hit';
         this.pushed = false;
+        for (const part of this.rag.parts) {
+          const m = part.muscle!;
+          if (m.role !== 'arm' && m.role !== 'leg') continue;
+          m.gain = 1;
+          if (m.role === 'arm') m.drive = Math.min(m.drive, ReflexTuning.slumpArm);
+        }
       }
     }
     this.seize?.cancel(0.25);
@@ -1153,7 +1159,14 @@ export class Reflex {
     const facing = _front.dot(_fall);
     const height = chest.p.y - this.groundY;
     const tipped = 1 - clamp(_up.y);
-    const brace = clamp(Math.max(1 - smoothstep(t.braceLow, t.braceHigh, height), tipped * 0.8));
+    // A backward catch needs more lead time because the shoulder cannot
+    // reach straight behind. Predict the next tenth of a second of descent.
+    // Only the actual load under the arm can start the elbow bending.
+    const backward = Recovery.brace && KNOCK_PASS && this.plank && facing < -0.7 && _front.dot(this.fallDir) < 0
+      && !this.knockout && this.dying < 0 && !this.seize && humanChain(this.rag.source.rig)
+      ? smoothstep(0.7, 0.95, -facing) : 0;
+    const prediction = backward * clamp(-chest.v.y * 0.1, 0, 0.2 * this.rag.source.rig.height);
+    const brace = clamp(Math.max(1 - smoothstep(t.braceLow, t.braceHigh, height - prediction), tipped * 0.8));
     const w = this.age * t.flailRate + this.seed;
     const forward = clamp(facing * 0.5 + 0.5);
     // Thrown, the first thing anybody does is cover their face. Knocked cold, nothing does anything.
@@ -1620,7 +1633,7 @@ export class Reflex {
     lift.damping = t.assistDamping;
     // Both arms can drive the trunk straight past the seated key. Slow the
     // last part of that rise while the hands come clear of the floor.
-    if (this.stage && this.kind === 'supine' && !this.single) lift.damping += 3 * smoothstep(0.48, 0.92, this.progress);
+    if (Recovery.rise && this.stage && this.kind === 'supine' && !this.single) lift.damping += 3 * smoothstep(0.48, 0.92, this.progress);
     // As a share of the strength they push with, so the lift is all there with arms and legs at it.
     const limbs = Math.min(arms > 0 ? armDrive / arms / t.struggle.arm : 0, legs > 0 ? legDrive / legs / t.struggle.leg : 0);
     const shake = 1 + t.wobble * this.hurt * Math.sin(this.age * t.wobbleRate + this.seed) * Math.sin(this.age * t.wobbleRate * 0.31);

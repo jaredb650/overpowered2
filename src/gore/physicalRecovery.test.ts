@@ -8,6 +8,7 @@ import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem } from './index';
 import type { Rag } from './rag';
+import { ReflexTuning } from './reflex';
 import { MuscleState, type LimbStrength } from './muscles';
 import { TestDummy } from './testDummy';
 
@@ -51,9 +52,9 @@ async function stage(hz = 60) {
     const rag = (gore as unknown as { owned: Map<TestDummy, { rag: Rag }> }).owned.get(c)!.rag;
     return { rag, reflex: rag.muscle!.reflex! };
   }
-  function frame() {
+  function frame(living = true) {
     ctx.time.tick(1 / hz);
-    if (!gore.downed(c)) walk();
+    if (living && !gore.downed(c)) walk();
     physics.step(ctx.time.dt);
     gore.update();
     c.root.updateMatrixWorld(true);
@@ -274,6 +275,34 @@ describe('recovering with one usable arm', () => {
     },
   );
 
+  it('releases the trapped side and makes one fresh attempt when a load pins the torso', async () => {
+    const scene = await stage();
+    const { c, gore, drop, frame } = scene;
+    loseArm(scene, -1);
+    const begin = vi.spyOn(c.anim, 'getUp');
+    const { reflex, rag } = drop(1, undefined, 0.08);
+    for (let i = 0; i < 240 && !(reflex.phase === 'struggle' && reflex.lift.force > 50); i++) frame();
+    expect(reflex.kind).toBe('prone');
+    expect(reflex.lift.force).toBeGreaterThan(50);
+    // A fallen panel blocks the first press. Let the solver carry the load
+    // and remove it only after the elbow has given way.
+    const physics = scene.physics;
+    const panel = physics.addStaticBox(v(0, 0.52, 0), v(4, 0.16, 4), null, 'concrete');
+    physics.flushQueries();
+    const roll = vi.spyOn(rag.muscle!, 'roll');
+    for (let i = 0; i < 120 && reflex.fails === 0; i++) frame();
+    expect(reflex.fails).toBe(1);
+    expect(begin).not.toHaveBeenCalled();
+    physics.world.removeCollider(panel, true);
+    roll.mockClear();
+    for (let i = 0; i < 360 && gore.downed(c); i++) frame();
+    expect(roll).toHaveBeenCalled();
+    expect(reflex.tries).toBe(2);
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(begin.mock.calls[0]?.[3]).toBeGreaterThan(0);
+    expect(gore.downed(c)).toBeNull();
+  });
+
   it.each(['busy', 'weak', 'gone'] as const)('leaves the lift off when the last arm is %s', async reason => {
     const scene = await stage();
     const { c, gore, drop, frame } = scene;
@@ -291,6 +320,28 @@ describe('recovering with one usable arm', () => {
     expect(reflex.tries).toBe(0);
     expect(effort).toBe(0);
     expect(begin.mock.calls[0]?.[3]).toBe(0);
+  });
+
+  it('releases the last arm before the first substep of a fatal interruption', async () => {
+    const scene = await stage();
+    const { c, gore, drop, frame } = scene;
+    loseArm(scene, -1);
+    const begin = vi.spyOn(c.anim, 'getUp');
+    const { reflex, rag } = drop(1, undefined, 0.08);
+    for (let i = 0; i < 240 && !(reflex.phase === 'struggle' && reflex.progress > 0.32); i++) frame();
+    const arm = rag.partFor(H.foreArmL).muscle!;
+    expect(arm.gain).toBeGreaterThan(1);
+    expect(reflex.lift.force).toBeGreaterThan(0);
+    const lift = vi.fn();
+    MuscleState.onLift = lift;
+    gore.ragdoll(c);
+    expect(reflex.lift.force).toBe(0);
+    expect(arm.gain).toBe(1);
+    expect(arm.drive).toBeLessThanOrEqual(ReflexTuning.slumpArm);
+    // The living owner no longer advances the animation after death.
+    for (let f = 0; f < 36; f++) frame(false);
+    expect(lift).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
   });
 
   it('drops the remaining post immediately if the last elbow breaks during handoff', async () => {
