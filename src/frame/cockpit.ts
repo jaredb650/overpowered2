@@ -231,6 +231,7 @@ export class StandIn {
   private engineCache: Partial<Record<DriveKind, EngineVisual | null>> = {};
   private activeEngine: EngineVisual | null = null;
   private readonly expansions: ExpansionVisuals;
+  get finish(): FramePalette { return this.palette; }
   private palette: FramePalette = BUREAU_PALETTE;
   private paletteSig: string = paletteKey(BUREAU_PALETTE);
   private hoverClock = 0;

@@ -83,7 +83,7 @@ export type MechKind =
   | 'sweep'
   | 'grenade' | 'sword' | 'bunker' | 'flamer' | 'plasma' | 'rail' | 'shield'
   | 'twinGrenade' | 'orbit' | 'arcNeedle' | 'plasmaMissiles' | 'shoulderGatling'
-  | 'expansion' | 'boostKick' | 'repulsor';
+  | 'expansion' | 'boostKick' | 'repulsor' | 'wreck';
 /** Append-only wire order. Never insert, reorder or remove. */
 export const MECH_KINDS: readonly MechKind[] = [
   'shell', 'missile', 'stomp', 'smoke', 'swing',
@@ -92,7 +92,7 @@ export const MECH_KINDS: readonly MechKind[] = [
   'sweep',
   'grenade', 'sword', 'bunker', 'flamer', 'plasma', 'rail', 'shield',
   'twinGrenade', 'orbit', 'arcNeedle', 'plasmaMissiles', 'shoulderGatling',
-  'expansion', 'boostKick', 'repulsor',
+  'expansion', 'boostKick', 'repulsor', 'wreck',
 ];
 
 /**

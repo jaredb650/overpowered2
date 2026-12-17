@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../core/math';
 import { Hub } from '../../net/fakeHub';
 import {
-  C2S_FIRE, C2S_INPUT, C2S_VOTE, PVP_BUTTON, S2C_HIT_CONFIRM, S2C_MATCH_STATE, S2C_PICKUP_STATE, S2C_SNAPSHOT, S2C_VOTE_STATE, WIRE_BRAIN_CHIPS, WIRE_CAPSULES, WIRE_NO_SLOT,
+  C2S_FIRE, C2S_INPUT, C2S_VEHICLE_REQ, C2S_VOTE, PVP_BUTTON, S2C_HIT_CONFIRM, S2C_MATCH_STATE, S2C_PICKUP_STATE, S2C_SNAPSHOT, S2C_VOTE_STATE, WIRE_BRAIN_CHIPS, WIRE_CAPSULES, WIRE_NO_SLOT,
   type C2SMessage, type S2CMatchState, type S2CMessage, type S2CSnapshot,
 } from '../../net/pvpWire';
 import { PVP_BRAIN_CHIPS, PVP_DISABLED_FEATURES, PVP_PLAYER_MAX_HP, PVP_STRAFE_RUNS, PVP_ZERO_SLOWMO, pvpModdedStats } from '../balance';
@@ -26,7 +26,7 @@ import { PVP_P2P_MAX_PLAYERS, PvpMatchAuthority, PvpP2pClient, PvpP2pHost, creat
 import { PvpPickupVisuals } from '../pickups';
 import { PVP_TIME_SCALE, PvpStreakFx, assertPvpRealTime, enforcePvpRealTime } from '../streaks';
 import {
-  PVP_KILL_FLAG, PVP_NO_SLOT, PVP_PLAYER_FLAG, type PvpCapsuleKind, type PvpDeathCamInfo, type PvpKillEvent, type PvpMapLayout, type PvpModeId,
+  PVP_KILL_FLAG, PVP_NO_SLOT, PVP_PLAYER_FLAG, PVP_VEHICLE_FLAG, type PvpCapsuleKind, type PvpDeathCamInfo, type PvpKillEvent, type PvpMapLayout, type PvpModeId,
   type PvpObjectiveState, type PvpPickupState, type PvpPlayerSnapshot, type PvpScoreboardRow, type PvpTeam, type Vec3,
 } from '../types';
 import { PvpVehicleReplicas, vehiclePromptFor } from '../vehicles';
@@ -990,6 +990,19 @@ describe('PvpHud (hud.ts)', () => {
 describe('PvpVehicleReplicas (vehicles.ts)', () => {
   const vehicle = (over: Record<string, unknown> = {}) => ({ id: 3, kind: 'jackal' as const, team: 1 as PvpTeam, flags: 0, hp: 900, pos: [20, 0, 0] as [number, number, number], vel: [10, 0, 0] as [number, number, number], quat: [0, 0, 0, 1] as [number, number, number, number], turretYaw: 0, turretPitch: 0, ...over });
 
+  it.each([false, true])('reports one wreck across the event and snapshot (event first %s)', eventFirst => {
+    let breaks = 0;
+    const r = new PvpVehicleReplicas(new THREE.Scene(), { localSlot: 0, request() {}, engine: { onDestroyed: () => breaks++ } });
+    const snap = (flags: number) => r.applySnapshot({ ...snapshot(flags + 1, 1000 + flags * 100, []), vehicles: [vehicle({ kind: 'frame', flags })] });
+    const event = () => r.applyEvent({ op: 70, event: 'destroy', vehicle: 3, kind: 'frame', team: 1, slot: 0, seat: 0, pos: [20, 0, 0], timerMs: 0 });
+    snap(0);
+    if (eventFirst) event();
+    snap(PVP_VEHICLE_FLAG.destroyed);
+    if (!eventFirst) event();
+    expect(breaks).toBe(1);
+    r.dispose();
+  });
+
   it('moves a vehicle between snapshots, says what E would do, and asks the server for it', () => {
     const asks: string[] = [];
     const prompts: string[] = [];
@@ -1255,6 +1268,38 @@ describe('PvpMatchAuthority (p2pHost.ts): the eight modes', () => {
     expect(auth.join('   ')).toEqual({ error: 'bad_name' });
     expect(auth.players.size).toBe(PVP_P2P_MAX_PLAYERS);
     expect(auth.info()).toMatchObject({ players: 8, maxPlayers: 8, mode: 'tdm', mapId: 'test_arena', tickRate: 30 });
+  });
+
+  it('lets Quick Host pilots duel from both arms, break stance and boost sideways', () => {
+    const positions: Vec3[] = [[0, 0, 0], [0, 0, -22]];
+    const layout: PvpMapLayout = {
+      ...ARENA, vehiclesEnabled: true,
+      vehiclePads: positions.map((pos, i) => ({ pos, id: 'bay' + i, yaw: i * Math.PI, vehicle: 'frame', team: 0, respawnSec: 3 })),
+    };
+    const { auth, a, b } = rig('tdm', { layout });
+    Object.assign(auth.players.get(a)!.loadout.frameLoadout, { leftArm: 'rotaryL', rightArm: 'cannonR' });
+    const shots = new Set<string>();
+    const poses: S2CSnapshot[] = [];
+    auth.emit = (_slot, msg) => {
+      if (msg.op === S2C_SNAPSHOT) poses.push(msg);
+      if (msg.op === S2C_HIT_CONFIRM) shots.add(msg.source);
+    };
+    for (const [i, slot] of [a, b].entries()) {
+      put(auth, slot, positions[i]);
+      auth.handle(slot, { op: C2S_VEHICLE_REQ, action: 'enter', vehicle: i, seat: 0 });
+      expect(auth.players.get(slot)?.vehicle).toBe(i);
+    }
+    auth.handle(a, inputOf(auth, positions[0], PVP_BUTTON.fire | PVP_BUTTON.alt));
+    auth.handle(b, inputOf(auth, positions[1], 0, Math.PI));
+    run(auth, 2.5);
+    expect(shots).toContain('frame_light');
+    expect(shots).toContain('frame_heavy');
+    expect(poses.some(s => s.vehicles[1].flags & PVP_VEHICLE_FLAG.staggered)).toBe(true);
+    const dash = inputOf(auth, positions[0], PVP_BUTTON.dash);
+    if (dash.op === C2S_INPUT) dash.moveX = 1;
+    auth.handle(a, dash);
+    run(auth, 0.2);
+    expect(poses.at(-1)!.vehicles[0].pos[0]).toBeGreaterThan(4);
   });
 
   it('rules on a shot against where the target was when the shooter saw them, and no further back than 250 ms', () => {

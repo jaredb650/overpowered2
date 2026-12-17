@@ -20,6 +20,7 @@ import type { EnemyManager } from '../enemies/EnemyManager';
 import { MAX_ALIVE } from '../enemies/waves';
 import { TUNING, WEAPON_ORDER } from '../weapons/data';
 import { inPlay } from '../weapons/families';
+import { FRAME_DUEL } from '../frame/data';
 import { AimOverlay } from './overlay';
 import { ANIM } from '../player/moveAnim';
 import { MOVE } from '../player/tuning';
@@ -72,6 +73,8 @@ export class Lab {
   private tookMouse = false;
   private steps = 0;
   private statusClock = 0;
+  private readonly duel = ON_RANGE && FRAME_DUEL;
+  private waitingForPilot = true;
 
   constructor(private readonly ctx: Ctx, private readonly game: Game) {
     applyFlags(this.settings);
@@ -173,6 +176,7 @@ export class Lab {
     ctx.events.on('game:state', e => {
       if (e.to !== 'playing' || e.from === 'paused') return;
       if (ON_RANGE) ctx.waves.reset?.();
+      this.waitingForPilot = true;
       this.applyPlayer();
     });
     // Settings > Disable cheats: close the panel and put every cheat back, as a page load would.
@@ -204,7 +208,7 @@ export class Lab {
   }
 
   private applyPlayer(): void {
-    this.ctx.player.modifiers.invulnerable = this.settings.god;
+    this.ctx.player.modifiers.invulnerable = this.settings.god && !this.duel;
     if (this.settings.arsenal) this.giveAll();
   }
 
@@ -473,7 +477,14 @@ export class Lab {
       this.updateTime();
       // Held every frame, not set once: a restart, a mission's loadout, a checkpoint redeploy and the end of Berserk all
       // put the player and the guns back to neutral.
-      if (settings.god) ctx.player.modifiers.invulnerable = true;
+      if (this.duel && !ctx.coop) {
+        // The range normally grants invulnerability. Leave the stored lab preference untouched.
+        ctx.player.modifiers.invulnerable = false;
+        if (this.waitingForPilot && ctx.progression.pilotedWalker && ctx.input.locked) {
+          this.waitingForPilot = false;
+          this.spawner.capturedFrame('on', new THREE.Vector3(0, 0, -9));
+        }
+      } else if (settings.god) ctx.player.modifiers.invulnerable = true;
       // Progression rewrites the modifiers every frame, after weapons have read them.
       if (settings.arsenal) {
         this.giveAll();

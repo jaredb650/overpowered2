@@ -19,10 +19,12 @@
  *                the Salt Flats (~1.8 s), signaling `'harbour:ejected'` and invoking `onEjected(pos)`.
  */
 import * as THREE from 'three';
+import { FrameWreckage } from '../../frame/wreckage';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, ExplosionKind, LoopHandle } from '../../core/contracts';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand, wrapAngle } from '../../core/math';
+import { FrameBalance, frameImpact } from '../../frame/duel';
 import { shell } from '../../frame/models/armor';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import { EXPLOSIONS } from '../../weapons/data';
@@ -171,9 +173,11 @@ export class RivalFrame implements ExtraTarget {
   legYaw = 0;
   torsoYaw = 0;
   attack: RivalAttackKind = 'none';
-  staggerLeft = 0;
+  readonly balance = new FrameBalance(RIVAL_FRAME.staggerDuration, 3.15);
+  get staggerLeft(): number { return this.balance.stagger; }
 
   private readonly materials: ModelMaterials;
+  private readonly wreckage: FrameWreckage;
   private readonly zones: HitZone[] = [];
   private readonly byHandle = new Map<number, HitZone>();
   private readonly highlightList: THREE.Object3D[] = [];
@@ -215,7 +219,9 @@ export class RivalFrame implements ExtraTarget {
   private attackClock = 0;
   private stage: 1 | 2 | 3 = 1;
   private recovery = 0;
-  private staggerGuard = 0;
+  private sidestep = 0;
+  private evadeIn = 0;
+  private recoveryDuration = 0;
   private ventIn = 0;
   private missileIndex = 0;
   private ramCooldown = 0;
@@ -257,6 +263,7 @@ export class RivalFrame implements ExtraTarget {
   ) {
     if (!jetLight.parent) ctx.render.scene.add(jetLight);
     this.materials = new ModelMaterials(ctx);
+    this.wreckage = new FrameWreckage(ctx, this.materials);
     this.buildModel();
     this.root.visible = false;
     ctx.render.scene.add(this.root);
@@ -282,6 +289,13 @@ export class RivalFrame implements ExtraTarget {
     const self = this;
     this.paintTarget = {
       center: this.paintCenter,
+      ownsCollider: collider => this.byHandle.has(collider.handle),
+      duel: () => ({
+        name: 'IRONCLAD',
+        cue: this.cue().split(' / ').pop()!,
+        strain: this.balance.strain,
+        open: Math.max(this.balance.open, this.recovery / (this.recoveryDuration || 1)),
+      }),
       get alive() {
         return self.alive;
       },
@@ -342,7 +356,9 @@ export class RivalFrame implements ExtraTarget {
     this.stage = 1;
     this.ramCooldown = 0;
     this.recovery = 0;
-    this.staggerGuard = 0;
+    this.balance.reset();
+    this.wreckage.clear();
+    this.evadeIn = this.sidestep = 0;
     this.ventIn = 0;
     this.vents.visible = false;
     this.jetFlames.rotation.x = 0;
@@ -352,7 +368,6 @@ export class RivalFrame implements ExtraTarget {
     this.health = this.maxHealth;
     this.attack = 'none';
     this.attackClock = 0;
-    this.staggerLeft = 0;
     this.stridePhase = 0;
     this.lastStepIndex = 0;
     this.rotarySpin = 0;
@@ -446,6 +461,7 @@ export class RivalFrame implements ExtraTarget {
   }
 
   update(dt: number): void {
+    this.wreckage.update(dt);
     if (this.phase === 'idle') return;
     this.rotary.update(this.ctx, dt);
     this.cannon.update(this.ctx, dt);
@@ -469,7 +485,8 @@ export class RivalFrame implements ExtraTarget {
     // Active combat AI
     const { player } = this.ctx;
     this.lastPosition.copy(this.position);
-    this.staggerGuard = Math.max(0, this.staggerGuard - dt);
+    this.balance.tick(dt);
+    this.evadeIn = Math.max(0, this.evadeIn - dt);
     // Recover systems faster under pressure without shortening dodge windows.
     // Once disarmed she closes the gap with her jets instead of circling idle.
     const rearm = dt * (1 + (this.stage - 1) * 0.16);
@@ -497,7 +514,6 @@ export class RivalFrame implements ExtraTarget {
     if (this.attack === 'none' && this.staggerLeft <= 0 && this.recovery <= 0) this.advanceStage();
     if (this.staggerLeft > 0 || this.recovery > 0) {
       const stagger = this.staggerLeft > 0;
-      this.staggerLeft = Math.max(0, this.staggerLeft - dt);
       this.recovery = Math.max(0, this.recovery - dt);
       const recoil = Math.sin(this.staggerLeft / RIVAL_FRAME.staggerDuration * Math.PI);
       const brace = clamp(this.recovery / 0.45);
@@ -547,12 +563,26 @@ export class RivalFrame implements ExtraTarget {
 
   private recover(seconds: number): void {
     this.attack = 'none';
-    this.recovery = seconds;
+    this.recovery = this.recoveryDuration = seconds;
     this.vents.visible = true;
     this.ctx.audio.play('steam_burst', { position: this.position, pitch: 0.9, volume: 0.65 });
   }
 
   private updateLocomotion(dt: number, toPlayerX: number, toPlayerZ: number, dist: number): void {
+    // Burn sideways out of sustained fire, but never move the endpoint of a telegraphed attack.
+    if (!this.evadeIn && this.jumpCooldown > 0 && !(this.cannonBroken && this.rotaryBroken) && this.balance.strain >= 0.32 && (this.attack === 'none' || this.attack === 'rotary')) {
+      this.sidestep = 0.42;
+      this.evadeIn = 4.8;
+      this.strafeDir *= -1;
+      this.strafeFlipIn = 2;
+      this.ctx.audio.play('frame_boost', { position: this.position, volume: 0.9 });
+      this.ctx.fx.dust(this.position, _up, 2.5);
+    }
+    if (this.sidestep > 0) {
+      this.sidestep = Math.max(0, this.sidestep - dt);
+      this.jetFlames.visible = this.sidestep > 0;
+      this.jetLight.intensity = 28 * Math.sin(this.sidestep / 0.42 * Math.PI);
+    }
     this.strafeFlipIn -= dt;
     if (this.strafeFlipIn <= 0) {
       this.strafeFlipIn = rand(3.2, 6.2);
@@ -579,8 +609,9 @@ export class RivalFrame implements ExtraTarget {
     // Slow slightly while firing heavy weapons so legs feel planted & weighty.
     const speedScale = this.attack === 'cannon' ? 0.35 : this.attack === 'rotary' ? 0.65 : 1.0;
     const pace = speedScale * (this.stage === 3 ? 1.23 : 1);
-    moveX *= pace;
-    moveZ *= pace;
+    const thrust = 26 * Math.sin(this.sidestep / 0.42 * Math.PI);
+    moveX = moveX * pace + rightX * thrust;
+    moveZ = moveZ * pace + rightZ * thrust;
 
     const prevX = this.position.x;
     const prevZ = this.position.z;
@@ -621,6 +652,7 @@ export class RivalFrame implements ExtraTarget {
   }
 
   private chooseAttack(dist: number): void {
+    if (this.sidestep > 0) return;
     if (this.stage === 3 && this.ramCooldown <= 0 && dist < RIVAL_FRAME.ramReach + 5 && this.startRam(dist)) return;
     if (this.jumpCooldown <= 0) {
       this.startJumpAttack();
@@ -703,10 +735,11 @@ export class RivalFrame implements ExtraTarget {
     if (this.attackClock < RIVAL_FRAME.cannonWindup - 0.32) {
       const dist = muzzle.distanceTo(player.eye);
       const flight = clamp(dist / RIVAL_FRAME.cannonSpeed, 0.1, 1.2);
+      const velocity = this.ctx.progression?.pilotedWalker?.velocity ?? player.velocity;
       this.cannonAim.set(
-        player.eye.x + player.velocity.x * flight * 0.65,
-        Math.max(0.8, player.eye.y + player.velocity.y * flight * 0.25),
-        player.eye.z + player.velocity.z * flight * 0.65,
+        player.eye.x + velocity.x * flight * 0.65,
+        Math.max(0.8, player.eye.y + velocity.y * flight * 0.25),
+        player.eye.z + velocity.z * flight * 0.65,
       );
     }
 
@@ -888,7 +921,7 @@ export class RivalFrame implements ExtraTarget {
   // A seated pilot's body rides 1.6 m below the 5.2 m cockpit (Frame.update).
   private targetHeight(): number {
     const player = this.ctx.player;
-    return player.position.y - (player.parked ? 3.6 : 0);
+    return this.ctx.progression?.pilotedWalker?.feet.y ?? player.position.y - (player.parked ? 3.6 : 0);
   }
 
   private releaseLane(): void {
@@ -1123,6 +1156,8 @@ export class RivalFrame implements ExtraTarget {
     hud.feed('IRONCLAD FRAME CRITICAL — HARBOURMASTER EJECTING!', '#ffc14a');
 
     // Blow canopy off & pose the hollowed-out kneeling mech wreck.
+    this.wreckage.dent(this.torso, cockpitWorld, 1);
+    this.wreckage.burst(this.position, TEAL_LIGHT, BRASS_GOLD);
     this.canopy.visible = false;
     this.applyKneelingWreckPose();
     this.parkColliders();
@@ -1235,7 +1270,7 @@ export class RivalFrame implements ExtraTarget {
     // The broad main hull is thick. Either joint and the narrow visor take full hits.
     const plated = zone.id === 'torso' || zone.id === 'legs';
     const mult = zone.mult * (heavy ? 1 : 0.45) * (plated ? 0.48 : 1);
-    this.applyDamage(amount * mult, zone, point, false);
+    this.applyDamage(amount * mult, zone, point, frameImpact(source, amount));
     return true;
   }
 
@@ -1245,7 +1280,8 @@ export class RivalFrame implements ExtraTarget {
     if (!this.alive) return true;
     const isHowitzer = source === 'frame_howitzer';
     const mult = zone.mult * (isHowitzer ? 1.35 : 1.15);
-    this.applyDamage(amount * mult, zone, point, isHowitzer || amount >= RIVAL_FRAME.staggerThreshold);
+    const impact = isHowitzer || amount >= RIVAL_FRAME.staggerThreshold ? 1 : frameImpact(source, amount);
+    this.applyDamage(amount * mult, zone, point, impact);
     return true;
   }
 
@@ -1263,7 +1299,7 @@ export class RivalFrame implements ExtraTarget {
     // shears it, but wide splash doesn't silently destroy both weapons.
     const joint = isHowitzer && this.zones.find(z => (z.id === 'rotary' || z.id === 'cannon')
       && !this.armFor(z)?.broken && z.center.distanceToSquared(center) < 2.1 * 2.1);
-    this.applyDamage(dealt, joint || torso, center, d < 4 && dealt >= RIVAL_FRAME.staggerThreshold);
+    this.applyDamage(dealt, joint || torso, center, d < 4 && dealt >= RIVAL_FRAME.staggerThreshold ? 1 : frameImpact(spec.source, dealt));
     return 1;
   }
 
@@ -1276,7 +1312,20 @@ export class RivalFrame implements ExtraTarget {
     if (!this.alive || source === 'frame_howitzer') return 0;
     const torso = this.zones[0]!;
     if (torso.center.distanceTo(at) > radius + 2.8) return 0;
-    this.applyDamage(damage * 1.15, torso, at, damage >= 180);
+    // Catch a live rush on the heel or the pile driver. Early swings only build pressure.
+    const counter = this.attack === 'ram' && this.attackClock >= RIVAL_FRAME.ramWindup
+      && (source === 'frame_kick' || source === 'frame_bunker_charged');
+    if (counter) {
+      this.releaseLane();
+      this.ramCooldown = RIVAL_FRAME.ramCooldown;
+      this.jetFlames.rotation.x = 0;
+      this.jetFlames.visible = false;
+      this.jetLight.intensity = 0;
+      this.recover(1.85);
+      this.ctx.hud.floatText(this.position, 'RAM COUNTER', '#97fff5');
+      this.ctx.fx.slam(this.position, 2.5);
+    }
+    this.applyDamage(damage * (counter ? 1.8 : 1.15), torso, at, counter ? 0 : frameImpact(source, damage));
     return 1;
   }
 
@@ -1294,7 +1343,7 @@ export class RivalFrame implements ExtraTarget {
     return zone.id === 'rotary' ? this.rotary : zone.id === 'cannon' ? this.cannon : undefined;
   }
 
-  private applyDamage(amount: number, zone: HitZone, point: THREE.Vector3, triggerStagger: boolean): void {
+  private applyDamage(amount: number, zone: HitZone, point: THREE.Vector3, impact: number): void {
     if (!this.alive || amount <= 0) return;
     const { audio, fx, hud, render } = this.ctx;
     const arm = this.armFor(zone);
@@ -1313,7 +1362,11 @@ export class RivalFrame implements ExtraTarget {
         this.recover(1.15);
       }
     }
+    const before = this.health;
     this.health = Math.max(0, this.health - amount);
+    if (this.health > 0 && Math.ceil(before * 3 / this.maxHealth) > Math.ceil(this.health * 3 / this.maxHealth)) {
+      this.wreckage.dent(this.torso, point, 0.56);
+    }
     const killed = this.health <= 0;
 
     fx.chips(point, crit ? 0xff4420 : 0xffaa40, crit ? 14 : 8);
@@ -1326,12 +1379,14 @@ export class RivalFrame implements ExtraTarget {
     }
 
     // Heavy hits (105mm Howitzer direct hits, big blasts, Frame charges/stomps) stagger her!
-    if (triggerStagger && this.attack !== 'jump' && this.attack !== 'ram' && this.staggerGuard <= 0) {
+    if (!severed && this.balance.hit(impact, this.attack === 'jump' || this.attack === 'ram')) {
       // Let the pilot recover between repeated siege shells. A committed jet move
       // always reaches the telegraphed spot unless the hull is destroyed.
-      this.staggerGuard = 3.8 + (this.stage - 1) * 0.7;
+      this.balance.guard += (this.stage - 1) * 0.7;
+      this.sidestep = 0;
+      this.jetFlames.visible = false;
+      this.jetLight.intensity = 0;
       this.vents.visible = true;
-      this.staggerLeft = RIVAL_FRAME.staggerDuration;
       this.attack = 'none';
       this.cannonGlow.visible = false;
       fx.chips(point, 0xff9830, 26);

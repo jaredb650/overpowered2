@@ -911,6 +911,32 @@ export class FrameGuns {
     shellImpact(this.ctx, kind, point, normal, dir);
   }
 
+  /** Read the nearest visible opposing suit to the sight without steering it or changing a missile paint. */
+  duelContact(): MissileTarget | null {
+    const v = this.ctx.enemies.vehicles;
+    if (!v?.paintable || !this.sight) return null;
+    const n = v.paintable(this.paintables);
+    let best: MissileTarget | null = null;
+    let angle = 0.46;
+    for (let i = 0; i < n; i++) {
+      const t = this.paintables[i]!;
+      if (!t.duel || !t.alive) continue;
+      const eye = this.sight.view.position;
+      const at = _v.copy(t.center);
+      at.y += t.aimLift ?? 0;
+      const off = angleOff(eye, this.sight.aim, at, 180 * this.lockRangeMultRef, Math.cos(angle));
+      if (off < 0) continue;
+      const dir = _w.subVectors(at, eye);
+      const reach = dir.length() - (t.paintRadius ?? 0.6);
+      const wall = reach > 0 ? this.ctx.physics.raycast(eye, dir.normalize(), reach, CG.World | CG.Barrier) : null;
+      if (wall && !(wall.collider && t.ownsCollider?.(wall.collider))) continue;
+      best = t;
+      angle = off;
+    }
+    this.paintables.length = 0;
+    return best;
+  }
+
   /** Tap once to select the visible contact nearest the reticle. Never switch targets on the pilot. */
   acquireFocus(sight: Sight, rangeScale: number): MissileTarget | null {
     this.sight = sight;
@@ -920,7 +946,7 @@ export class FrameGuns {
     for (const contact of contacts) {
       if (!best || contact.angle < best.angle) best = contact;
     }
-    return best?.target ?? null;
+    return best?.target ?? this.duelContact();
   }
 
   /** Everyone near the sight with a clear line to them, enemies and then vehicles: the Quiver's rule, from the cockpit. */
@@ -950,7 +976,8 @@ export class FrameGuns {
     const dist = dir.length();
     dir.divideScalar(dist);
     const wall = this.ctx.physics.raycast(sight.view.position, dir, dist, CG.World);
-    if (wall && wall.distance < dist - (target.paintRadius ?? 0.6)) return;
+    if (wall && wall.distance < dist - (target.paintRadius ?? 0.6)
+      && !(wall.collider && target.ownsCollider?.(wall.collider))) return;
     const k = this.inView.length;
     const slot = this.pool[k] ?? (this.pool[k] = { target, angle });
     slot.target = target;

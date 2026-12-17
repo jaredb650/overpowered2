@@ -6,8 +6,9 @@ import type { SeatPlan } from '../vehicles/seat';
 
 const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
 
-/** `?frame=1`: the player starts every run in a Frame (the Test Range is where it is meant to be tried). */
-export const FRAME_ASKED = query?.get('frame') === '1';
+export const FRAME_DUEL = query?.get('map') === 'range' && query?.get('duel') === '1';
+/** Start aboard a Frame on request or for the range duel. */
+export const FRAME_ASKED = FRAME_DUEL || query?.get('frame') === '1';
 /** Full pilot look. Use `?frameturn=limited` for the original mechanical traverse. */
 export const FRAME_TURN_FREE = query?.get('frameturn') !== 'limited';
 

@@ -253,6 +253,14 @@ export class GunnerHud implements SeatPanel {
   private readonly fReserve: Meter;
   private readonly fBoosting: Flag;
   private readonly fFocus: Label;
+  private readonly duelShown: Shown;
+  private readonly rivalName: Label;
+  private readonly rivalCue: Label;
+  private readonly rivalBar: Meter;
+  private readonly rivalOpen: Flag;
+  private readonly strainShown: Shown;
+  private readonly strainLabel: Label;
+  private readonly strainBar: Meter;
   private readonly fLocked: Flag;
   private readonly fHullBox: Shown;
   private readonly fHullHp: Num;
@@ -387,6 +395,18 @@ export class GunnerHud implements SeatPanel {
     const boost = span('gn-drive-boost');
     const reserve = div('gn-drive-fill');
     const focus = div('gn-focus');
+    const name = span('gn-rival-name'), cue = span('gn-rival-cue'), impact = div('gn-impact-fill');
+    const duel = div('gn-duel', name, cue, div('gn-impact-track', impact));
+    this.duelShown = new Shown(duel, 'grid');
+    this.rivalName = new Label(name);
+    this.rivalCue = new Label(cue);
+    this.rivalBar = new Meter(impact);
+    this.rivalOpen = new Flag(duel, 'open');
+    const strainLabel = span('gn-key'), strainFill = div('gn-impact-fill');
+    const strain = div('gn-strain', strainLabel, div('gn-impact-track', strainFill));
+    this.strainShown = new Shown(strain, 'block');
+    this.strainBar = new Meter(strainFill);
+    this.strainLabel = new Label(strainLabel);
     const driveEl = div('gn-drive', drive, speed, boost, div('gn-drive-track', reserve));
     this.fDrive = new Label(drive);
     this.fSpeed = new Label(speed);
@@ -411,7 +431,7 @@ export class GunnerHud implements SeatPanel {
       mechSvg,
       div('gn-hull-meta',
         div('gn-hull-head', span('gn-key', 'HULL'), fHullHp),
-        div('gn-hull-bar', fHullFill),
+        div('gn-hull-bar', fHullFill), strain,
       ),
     );
     const bootLabel = div('gn-boot-line');
@@ -471,7 +491,7 @@ export class GunnerHud implements SeatPanel {
       mslWarnEl,
       div('gn-top', label, div('gn-time', div('gn-tbar', timeFill), seconds), hull, legs),
       hullEl,
-      driveEl, focus,
+      driveEl, focus, duel,
       hullWarn,
       this.bootEl,
       vehEl,
@@ -915,6 +935,17 @@ export class GunnerHud implements SeatPanel {
     this.fHullBox.set(h !== null);
     this.fLocked.set(!!h?.focus?.startsWith('LOCK'));
     this.fFocus.set(h?.focus ?? '');
+    const rival = h?.duel;
+    this.duelShown.set(!!rival);
+    if (rival) {
+      this.rivalName.set(rival.name);
+      this.rivalCue.set(rival.cue);
+      this.rivalBar.set(rival.open || rival.strain);
+      this.rivalOpen.set(rival.open > 0);
+    }
+    this.strainShown.set(!!(rival || h?.strain || h?.stagger));
+    this.strainBar.set(h?.stagger || h?.strain || 0);
+    this.strainLabel.set(h?.stagger ? 'STAGGERED' : 'STRAIN');
     this.fDrive.set(h?.drive ?? '');
     this.fSpeed.set(h ? `${h.speed ?? 0} M/S` : '');
     this.fBoost.set(h?.boost ?? '');

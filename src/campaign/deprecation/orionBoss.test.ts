@@ -331,6 +331,12 @@ describe('OrionBoss (ORION-0 / AEGIS-0 Multi-Stage 12 m Mech Boss)', () => {
       ),
     ).toBe(true);
 
+    const targets: Parameters<typeof boss.paintable>[0] = [];
+    boss.paintable(targets);
+    expect(targets[0]?.duel?.().cue).toContain('REAR CORE');
+    expect(targets[0]?.duel?.().open).toBeGreaterThan(0.8);
+    expect(boss.frameBlow(boss.position, 22, 280, null, 'frame_howitzer')).toBe(0);
+
     // Rear Reactor Core takes 2.5x crit damage while staggered!
     const hpStag = boss.health;
     boss.shot(reactorCol, boss.position, 400, 'frame_40mm');

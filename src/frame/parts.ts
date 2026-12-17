@@ -61,6 +61,9 @@ export interface FrameHullHud {
   boost?: string;
   boosting?: boolean;
   focus?: string;
+  duel?: import('./duel').DuelReadout;
+  strain?: number;
+  stagger?: number;
   hp: number;
   max: number;
   leftLeg: number;

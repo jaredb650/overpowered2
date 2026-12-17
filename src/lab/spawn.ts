@@ -544,6 +544,13 @@ export class LabSpawner {
     // StandIn faces -Z at yaw 0: yaw pointing toward the player is atan2(pos.x - player.x, pos.z - player.z).
     const yaw = Math.atan2(pos.x - player.position.x, pos.z - player.position.z);
     const ctrl = getStandaloneFrameController(this.ctx, this.enemies);
+    // The centre of the range is a clear floor between the low walls and ramps. Use all of it for a duel.
+    if (ACTIVE.map === 'range' && this.ctx.progression.pilotedWalker && Math.hypot(pos.x, pos.z) <= 11 && pos.y < 0.5) {
+      const f = ctrl.spawnLab({ id: 'range-centre', level: 'ground', x: 0, y: 0, z: 0, radius: 13 }, yaw, ordinal, ai === 'on');
+      f.position.set(pos.x, 0, pos.z);
+      f.update(0);
+      return f;
+    }
     return ctrl.spawnLab({ x: pos.x, y: pos.y, z: pos.z }, yaw, ordinal, ai === 'on');
   }
 

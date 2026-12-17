@@ -44,6 +44,7 @@ import {
   armsOf, defaultLoadout, frameStats, KIT_LENGTH, kitFrom, LEGACY_KIT_LENGTH, LEGACY_V1_KIT_LENGTH, paintOf,
   type ArmKind, type ArmSide,
 } from './loadout';
+import { FrameWreckage } from './wreckage';
 import { resolvePalette } from './models/palette';
 import {
   MECH_AIRBORNE, MECH_CHARGING, MECH_REDLINE, MECH_STOMP,
@@ -91,6 +92,7 @@ export class FramePuppet implements DroppedFrame {
   /** Live on the map (either piloted or parked empty). */
   deployed = false;
   private readonly body: StandIn;
+  private readonly wreckage: FrameWreckage;
   private readonly rack: ArmRack;
   /** What each arm carries, from the pilot's last pose. */
   private leftKind: ArmKind = 'rotary';
@@ -129,6 +131,7 @@ export class FramePuppet implements DroppedFrame {
   constructor(private readonly ctx: Ctx, materials: ModelMaterials) {
     const { scene } = ctx.render;
     this.body = new StandIn(materials, scene);
+    this.wreckage = new FrameWreckage(ctx, materials);
     this.rack = new ArmRack(materials, scene, [['left', 'rotary'], ['right', 'cannon40']]);
     this.rounds = new Ac130Rounds(ctx, materials);
     this.rounds.onImpact = (kind, point, normal, dir) => shellImpact(ctx, kind, point, normal, dir);
@@ -226,6 +229,13 @@ export class FramePuppet implements DroppedFrame {
     const { audio, camera, fx, physics, player, render } = ctx;
     const feet = this.walker.feet;
     switch (kind) {
+      case 'wreck':
+        if (!this.deployed) return;
+        this.wreckage.suit(this.body, this.gunOf('left').root, this.gunOf('right').root, feet, this.viewYaw);
+        fx.explosion(_at.copy(feet).setY(feet.y + 2.6), { kind: 'rocket', radius: FRAME.hull.explodeRadius, scale: 2.2 });
+        audio.play('veh_destroyed', { position: feet });
+        this.empty();
+        break;
       case 'shell': {
         const round = ROUND_KINDS[v[0]!];
         if (v.length < 8 || (round !== 'g40' && round !== 'ap' && round !== 'flak' && round !== 'g105')) return;
@@ -339,6 +349,7 @@ export class FramePuppet implements DroppedFrame {
 
   /** Gone, whoever was in it: the player left the match, or a new run. Shells in the air are dropped. */
   clear(): void {
+    this.wreckage.clear();
     this.empty();
     this.rounds.clear();
   }
@@ -372,6 +383,7 @@ export class FramePuppet implements DroppedFrame {
   }
 
   update(dt: number): void {
+    this.wreckage.update(this.ctx.time.dt ?? dt);
     // Shells already in the air land whether or not anyone is still in it.
     this.rounds.update(this.ctx.time.dt);
     if (!this.deployed) return;

@@ -427,6 +427,22 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     rival.dispose();
   });
 
+  it('lets a boost kick intercept the committed ram and expose the visor', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    rival.spawn(new THREE.Vector3(-86, 0, -5));
+    rival.health = rival.maxHealth * 0.25;
+    for (let i = 0; i < 24; i++) rival.update(0.05);
+    expect(rival.attack).toBe('ram');
+    expect(rival.frameBlow(rival.position.clone().setY(4), 6, 420, null, 'frame_kick')).toBe(1);
+    expect(rival.cue()).toContain('HIT VISOR');
+    expect(m.warnings.releaseLane).toHaveBeenCalledWith(2);
+    for (let i = 0; i < 25; i++) rival.update(0.05);
+    expect(rival.cue()).toContain('OPEN');
+    expect(m.playerDamage).toHaveLength(0);
+    rival.dispose();
+  });
+
   it('ejects away from the stationary Frame and keeps a clear landing at each corner', () => {
     const m = makeMockCtx();
     const rival = new RivalFrame(m.ctx, null);

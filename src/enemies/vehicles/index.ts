@@ -195,6 +195,9 @@ export class VehicleSystem implements VehicleTargets {
   readonly manager: EnemyManager;
   readonly colliders = new Map<number, PartState>();
   readonly extras: ExtraTarget[] = [];
+  // A travelling melee wave can overlap a large boss across many simulation steps.
+  private readonly extraStrikeIds = new WeakMap<ExtraTarget, number>();
+  private nextStrikeId = -1;
   readonly live: Vehicle[] = [];
   readonly wrecks: Wreck[] = [];
   readonly choppers: EnemyChopper[] = [];
@@ -1079,7 +1082,7 @@ export class VehicleSystem implements VehicleTargets {
     // Scripted targets own their own armour and movement. Keep their blast sphere ahead of the toes.
     for (const x of this.extras) {
       _a.copy(feet).addScaledVector(forward, KICK_BLAST).y += 2;
-      hit += x.frameBlow?.(_a, KICK_BLAST, 420, forward, 'frame_charge') ?? 0;
+      hit += x.frameBlow?.(_a, KICK_BLAST, 420, forward, 'frame_kick') ?? 0;
     }
     return hit;
   }
@@ -1110,7 +1113,20 @@ export class VehicleSystem implements VehicleTargets {
         }
       }
     }
-    for (const x of this.extras) hit += x.frameBlow?.(at, radius, damage, dir, source) ?? 0;
+    for (const x of this.extras) {
+      if (!x.frameBlow) continue;
+      let id = this.extraStrikeIds.get(x);
+      if (id !== undefined && struck?.has(id)) continue;
+      const count = x.frameBlow(at, radius, damage, dir, source);
+      if (count && struck) {
+        if (id === undefined) {
+          id = this.nextStrikeId--;
+          this.extraStrikeIds.set(x, id);
+        }
+        struck.add(id);
+      }
+      hit += count;
+    }
     return hit;
   }
 

@@ -29,6 +29,7 @@ import { ACTIVE, isMapId } from '../contracts/select';
 import type { Ctx, DamageInfo, GameState, SeatView } from '../core/contracts';
 import type { WeaponId } from '../core/gameplay';
 import type { TimeGate } from '../core/time';
+import { FrameWreckage } from '../frame/wreckage';
 import { StandIn } from '../frame/cockpit';
 import { ArmRack } from '../frame/arms';
 import { FRAME } from '../frame/data';
@@ -49,7 +50,7 @@ import type { PvpDeathBurst } from './hitboxes';
 import { loadLoadout, loadoutMods, saveLoadout } from './loadout';
 import { getPvpMapLayout } from './mapLayouts';
 import type { PvpP2pHost } from './p2pHost';
-import { PVP_NO_SLOT, type PvpCapsuleKind, type PvpKillEvent, type PvpLoadout, type PvpMapLayout, type PvpModeId, type PvpTeam } from './types';
+import { PVP_NO_SLOT, PVP_VEHICLE_FLAG, type PvpCapsuleKind, type PvpKillEvent, type PvpLoadout, type PvpMapLayout, type PvpModeId, type PvpTeam } from './types';
 import { parsePvpRequest, pvpBrowserSearch, pvpJoinSearch, pvpQuickHostSearch, type PvpRequest } from './urls';
 import type { PvpVehicleEngine, PvpVehicleKind, PvpVehicleView } from './vehicles';
 import { bladeNotShot } from '../weapons/bayonet';
@@ -192,6 +193,8 @@ export class PvpBridge {
   private readonly drivePos = new THREE.Vector3();
   private readonly unlisten: (() => void)[] = [];
   private materials: ModelMaterials | null = null;
+  private wreckage?: FrameWreckage;
+  private frameAlert = 0;
   private overlay: PvpLoadoutScreen | null = null;
   private overlayHost: HTMLElement | null = null;
   private gateEl: HTMLElement | null = null;
@@ -347,6 +350,7 @@ export class PvpBridge {
     if (!session) return;
     const { ctx } = this;
     const dt = ctx.time.realDt;
+    this.wreckage?.update(dt);
     const playing = this.game.state === 'playing';
     this.bodies = 0;
     this.firedFor += dt;
@@ -382,7 +386,7 @@ export class PvpBridge {
       // In a seat the body is the vehicle's: the look is the seat's own (`ride`), and the server moves the rest.
       state.yaw = wrap(this.lookYaw);
       state.pitch = this.lookPitch;
-      const at = this.host ? this.drivePos : seated.vehicle.position;
+      const at = this.host && seated.vehicle.kind !== 'frame' ? this.drivePos : seated.vehicle.position;
       this.pos[0] = at.x; this.pos[1] = at.y; this.pos[2] = at.z;
       this.vel[0] = this.vel[1] = this.vel[2] = 0;
     } else {
@@ -765,6 +769,11 @@ export class PvpBridge {
       onLocalSeat: (vehicle, seat) => { if (this.seated) this.seated = { vehicle, seat }; },
       onLocalExit: () => this.leaveSeat(),
       onDestroyed: vehicle => {
+        if (vehicle.kind === 'frame') {
+          const wreckage = this.wreckage ??= new FrameWreckage(this.ctx, this.materials ??= new ModelMaterials(this.ctx));
+          if (vehicle.model?.userData.breakFrame) vehicle.model.userData.breakFrame(wreckage, vehicle);
+          else wreckage.burst(vehicle.position, '#555b63', '#eca447');
+        }
         this.ctx.fx.explosion(vehicle.position, { radius: 6, kind: 'shell', scale: 1.4 });
         if (this.ctx.audio.has('vehicle_explode')) this.ctx.audio.play('vehicle_explode', { position: vehicle.position });
       },
@@ -794,14 +803,21 @@ export class PvpBridge {
           [rack.gun('right', arms.right), body.places.rightArm]] as const;
         const feet = new THREE.Vector3(), eye = new THREE.Vector3(), pivot = new THREE.Vector3();
         const velocity = new THREE.Vector3(), inverse = new THREE.Quaternion();
-        let stride = 0;
+        let stride = 0, buckle = 0;
+        group.userData.breakFrame = (debris: FrameWreckage, vehicle: PvpVehicleView) => {
+          const yaw = new THREE.Euler().setFromQuaternion(vehicle.quaternion, 'YXZ').y;
+          debris.disassemble(body, mounts[0][0].root, mounts[1][0].root, vehicle.position, yaw);
+        };
         group.userData.poseFrame = (vehicle: PvpVehicleView, dt: number) => {
           const parked = !vehicle.occupied;
           velocity.copy(vehicle.velocity).applyQuaternion(inverse.copy(vehicle.quaternion).invert());
           const speed = parked ? 0 : Math.hypot(velocity.x, velocity.z);
           const walk = Math.min(1, speed / FRAME.walk.forward);
           stride += speed * dt / THREE.MathUtils.lerp(FRAME.stride.slow, FRAME.stride.full, walk);
-          const yaw = vehicle.turretYaw, pitch = parked ? -0.35 : vehicle.turretPitch;
+          const broken = !!(vehicle.flags & PVP_VEHICLE_FLAG.staggered);
+          buckle = THREE.MathUtils.damp(buckle, broken ? 0.68 : 0, broken ? 16 : 8, dt);
+          body.setPoseState(buckle, 0, 0, 0, false);
+          const yaw = vehicle.turretYaw, pitch = parked ? -0.35 : vehicle.turretPitch - buckle;
           body.pose(feet, 0, yaw, stride, walk, 0, 0, false, eye, {
             parked, dt, speed, aimPitch: pitch, hoverHeight: stats.hoverHeight, velocity,
           });
@@ -837,6 +853,7 @@ export class PvpBridge {
     this.drivePos.copy(vehicle.position);
     this.driveYaw = this.state.yaw;
     this.driveSpeed = 0;
+    this.frameAlert = 0;
     ctx.weapons.setHolstered(true);
     ctx.player.park(_v.copy(vehicle.position));
     this.ride(0, true);
@@ -876,7 +893,13 @@ export class PvpBridge {
       this.lookPitch = Math.max(-1.3, Math.min(1.3, this.lookPitch - look.y * k * (ctx.player.invertY ? -1 : 1)));
     }
     const def = v.kind === 'frame' ? null : DRIVE_VEHICLES[v.kind];
-    const at = this.host && seated.seat === 0 ? this.drive(dt, playing, def) : v.position;
+    const at = this.host && def && seated.seat === 0 ? this.drive(dt, playing, def) : v.position;
+    const alert = def ? 0 : v.flags & (PVP_VEHICLE_FLAG.staggered | PVP_VEHICLE_FLAG.strained);
+    if (alert && this.frameAlert !== alert) {
+      const broken = !!(alert & PVP_VEHICLE_FLAG.staggered);
+      this.session?.hud?.notice(broken ? 'STAGGERED' : 'HIGH STRAIN', true, broken ? 0.68 : 1);
+    }
+    this.frameAlert = alert;
     const back = Math.max(6, v.halfLength * 2.6), up = v.halfHeight * 2 + 1.6;
     const cp = Math.cos(this.lookPitch);
     _d.set(-Math.sin(this.lookYaw) * cp, Math.sin(this.lookPitch), -Math.cos(this.lookYaw) * cp);
@@ -1067,6 +1090,7 @@ export class PvpBridge {
     if (this.seated || this.dead) ctx.camera.setSeat(null);
     this.seated = null;
     this.dead = false;
+    this.wreckage?.clear();
     this.session?.dispose();
     this.session = null;
     this.host?.close();

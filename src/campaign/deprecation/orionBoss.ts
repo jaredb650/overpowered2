@@ -8,6 +8,7 @@
  *   -> crippled_core (10->0%, EMP Nova + Neural Core) -> dead
  */
 import * as THREE from 'three';
+import { FrameWreckage } from '../../frame/wreckage';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, DestructionManagerLike, ExplosionKind, LoopHandle, RayHit } from '../../core/contracts';
 import { CG } from '../../core/contracts';
@@ -362,6 +363,7 @@ export class OrionBoss implements ExtraTarget {
   attack: OrionAttackKind = 'none';
 
   private readonly materials: ModelMaterials;
+  private readonly wreckage: FrameWreckage;
   private readonly conduits: [GridConduitMesh, GridConduitMesh, GridConduitMesh];
   private readonly zones: OrionHitZone[] = [];
   private readonly byHandle = new Map<number, OrionHitZone>();
@@ -432,6 +434,7 @@ export class OrionBoss implements ExtraTarget {
     this.arena = { ...DEFAULT_ORION_ARENA, ...arena };
     this.callbacks = callbacks;
     this.materials = new ModelMaterials(ctx);
+    this.wreckage = new FrameWreckage(ctx, this.materials);
     this.model = new OrionModel(this.materials, ctx.render.scene);
     this.root = this.model.root;
     this.model.setVisible(false);
@@ -471,6 +474,21 @@ export class OrionBoss implements ExtraTarget {
       const self = this;
       this.paintTargets.set(spec.id, {
         center,
+        ownsCollider: collider => this.byHandle.has(collider.handle),
+        duel: () => ({
+          name: 'ORION-0',
+          cue: this.reactorExposed ? 'OPEN · REAR CORE'
+            : this.attack === 'jet_charge' ? 'RAM · COUNTER'
+            : this.attack === 'shockwave_slam' || this.attack === 'plasma_ring' ? 'WAVE · JET UP'
+            : this.attack === 'cleaver_sweep' ? 'BLADE · BACK OFF'
+            : this.attack === 'missile_salvo' ? 'SALVO · BREAK AWAY'
+            : this.attack === 'thermal_beam' || this.attack === 'spire_beams' ? 'BEAM · STRAFE'
+            : this.coreExposed ? 'HIT NEURAL CORE'
+            : this.shieldActive ? 'BREAK RELAYS'
+            : this.invulnerable ? 'CUT CONDUITS' : 'HIT HULL',
+          strain: this.attack === 'jet_charge' ? clamp(this.attackClock / ORION_CONFIG.chargeWindup) : 0,
+          open: this.staggerLeft / ORION_CONFIG.staggerDuration,
+        }),
         get alive() {
           return self.isTargetPaintable(spec.id);
         },
@@ -840,6 +858,7 @@ export class OrionBoss implements ExtraTarget {
   // ---- Per-Frame Update (Zero Hot-Path Allocations) --------------------------------------------------------------
 
   update(dt: number): void {
+    this.wreckage.update(dt);
     if (dt <= 0) return;
     const time = this.ctx.time.elapsed;
 
@@ -1220,6 +1239,8 @@ export class OrionBoss implements ExtraTarget {
     this.parkAllColliders();
 
     _v0.copy(this.position).setY(this.position.y + 5.5);
+    this.wreckage.dent(this.model.torso, _v0, 1);
+    this.wreckage.burst(this.position, '#657487', '#89c7cc', 1.65);
     this.ctx.fx.explosion(_v0, { radius: 20, kind: 'shell', scale: 3.2 });
     this.ctx.fx.ring(_v0, _up, '#aefaff', 34);
     this.ctx.fx.ring(_v0, _up, '#22ecff', 52);
@@ -1625,6 +1646,10 @@ export class OrionBoss implements ExtraTarget {
 
   // ---- Stage 2 Attacks: Jet-Charge (Column Stagger!), Shockwave Slam, Hunter-Killer Drones, Cleaver Sweep --------
 
+  private get playerFeetY(): number {
+    return this.ctx.progression?.pilotedWalker?.feet.y ?? this.ctx.player.position.y;
+  }
+
   private updateJetCharge(dt: number, time: number): void {
     this.attackClock += dt;
     if (this.attackClock < ORION_CONFIG.chargeWindup) {
@@ -1690,7 +1715,7 @@ export class OrionBoss implements ExtraTarget {
     const player = this.ctx.player;
     if (!this.chargeHitPlayer && player.alive) {
       const pd = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
-      if (pd <= 5.8 && player.position.y < 7.5) {
+      if (pd <= 5.8 && this.playerFeetY < 7.5) {
         this.chargeHitPlayer = true;
         player.takeDamage({
           amount: ORION_CONFIG.chargeDamage,
@@ -1784,7 +1809,7 @@ export class OrionBoss implements ExtraTarget {
 
       const player = this.ctx.player;
       const d = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
-      if (player.alive && d <= ORION_CONFIG.slamRingRadius && player.position.y < 2.2) {
+      if (player.alive && d <= ORION_CONFIG.slamRingRadius && this.playerFeetY < 2.2) {
         const falloff = clamp(1 - d / (ORION_CONFIG.slamRingRadius + 3), 0.45, 1);
         player.takeDamage({
           amount: ORION_CONFIG.slamDamage * falloff,
@@ -1837,7 +1862,7 @@ export class OrionBoss implements ExtraTarget {
 
     const player = this.ctx.player;
     const d = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
-    if (player.alive && d <= ORION_CONFIG.cleaverReach && player.position.y < 8.5) {
+    if (player.alive && d <= ORION_CONFIG.cleaverReach && this.playerFeetY < 8.5) {
       player.takeDamage({
         amount: ORION_CONFIG.cleaverDamage,
         from: this.position,
@@ -1954,7 +1979,7 @@ export class OrionBoss implements ExtraTarget {
   private updatePlasmaRingWave(dt: number): void {
     this.plasmaRingRadius += ORION_CONFIG.plasmaRingSpeed * dt;
     const player = this.ctx.player;
-    if (!this.plasmaRingHitPlayer && player.alive && player.position.y < 2.4) {
+    if (!this.plasmaRingHitPlayer && player.alive && this.playerFeetY < 2.4) {
       const d = Math.hypot(player.position.x - this.plasmaRingOrigin.x, player.position.z - this.plasmaRingOrigin.z);
       if (Math.abs(d - this.plasmaRingRadius) <= 2.2) {
         this.plasmaRingHitPlayer = true;
@@ -2065,7 +2090,8 @@ export class OrionBoss implements ExtraTarget {
   }
 
   frameBlow(at: THREE.Vector3, radius: number, damage: number, _dir?: THREE.Vector3 | null, source = 'frame_melee'): number {
-    if (!this.alive) return 0;
+    // The shell already applied a radial blast. Its wider infantry shove is not a second hit.
+    if (!this.alive || source === 'frame_howitzer') return 0;
     const clamped = bossHit(true, damage);
 
     if (this.stage === 'crippled_core') {
@@ -2481,6 +2507,7 @@ export class OrionBoss implements ExtraTarget {
   }
 
   private resetCommonState(): void {
+    this.wreckage.clear();
     this.attack = 'none';
     this.attackClock = 0;
     this.staggerLeft = 0;
@@ -2525,6 +2552,7 @@ export class OrionBoss implements ExtraTarget {
   }
 
   dispose(): void {
+    this.wreckage.clear();
     this.stopLoops();
     this.vehicles?.removeExtra(this);
     this.hudUnmark?.();

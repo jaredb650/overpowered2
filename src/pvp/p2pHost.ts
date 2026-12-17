@@ -27,6 +27,8 @@
  *     side whose bomb is planted there and `timerMs` its fuse; a line of chat from nobody (`WIRE_NO_SLOT`) is a notice.
  *   - what a player was just handed (a power weapon) shows as the weapon in their own snapshot record.
  */
+import { armsOf } from '../frame/loadout';
+import { PvpFrameCombat } from './frameCombat';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { BUILD } from '../net/build';
 import {
@@ -41,7 +43,7 @@ import type { NetRoom } from '../net/room';
 import { DRIVE_VEHICLES } from '../vehicles/drive/data';
 import { WEAPONS } from '../weapons/data';
 import {
-  PVP_BRAIN_CHIPS, PVP_CAPSULES, PVP_FRAME, PVP_KATA_HALF_ANGLE, PVP_KATA_MIN_CHARGE, PVP_KATANA, PVP_METALSTORM_BURST, PVP_PICKUP_TIERS, PVP_PLAYER_MAX_HP, PVP_SCORE, PVP_STREAKS, PVP_VITALS, PVP_WEAPON_STATS,
+  PVP_BRAIN_CHIPS, PVP_CAPSULES, PVP_FRAME, PVP_FRAME_ARM_CLASS, PVP_KATA_HALF_ANGLE, PVP_KATA_MIN_CHARGE, PVP_KATANA, PVP_METALSTORM_BURST, PVP_PICKUP_TIERS, PVP_PLAYER_MAX_HP, PVP_SCORE, PVP_STREAKS, PVP_VITALS, PVP_WEAPON_STATS,
   PVP_STRAFE_HEADING_M, PVP_STRAFE_RUNS, applyPvpDamage, computePvpDamage, computePvpSplashDamage, pvpChipWaitSec, pvpModdedStats, pvpPelletDirs, pvpShellSpread, pvpShotRounds,
   pvpVehicleWeapon, strafeBlastAt, strafeBlastsDue, type PvpWeaponStats,
 } from './balance';
@@ -286,7 +288,13 @@ interface Point { id: number; owner: PvpTeam; capturer: PvpTeam; progress: numbe
 interface Flag { team: 1 | 2; home: V3; pos: V3; carrier: number; timerMs: number }
 interface Shell { owner: number; team: PvpTeam; source: PvpDamageSourceId; stats: PvpWeaponStats; pos: V3; vel: V3; gravity: number; life: number; fuse: number; seq: number; mult: number; floor: number; flown: number }
 interface Run { id: number; streak: PvpStreakId; owner: number; team: PvpTeam; pos: V3; dir: [number, number]; liveAt: number; endAt: number; nextAt: number; step: number; live: boolean }
-interface Vehicle { id: number; pad: number; kind: PvpVehicleSnapshot['kind']; team: PvpTeam; hp: number; pos: V3; vel: V3; yaw: number; pitch: number; crew: number[]; destroyed: boolean; respawnAt: number }
+interface Vehicle {
+  frame?: { drive: PvpFrameCombat; x: number; z: number; ready: [number, number] };
+  id: number; pad: number; kind: PvpVehicleSnapshot['kind']; team: PvpTeam; hp: number;
+  pos: V3; vel: V3; yaw: number; pitch: number; crew: number[]; destroyed: boolean; respawnAt: number;
+}
+
+const frameControls = () => ({ drive: new PvpFrameCombat(), x: 0, z: 0, ready: [0, 0] as [number, number] });
 
 const _hit: PvpBodyHit = { zone: 'torso', dist: 0 };
 const _pellets = new Float32Array(64 * 3);
@@ -460,8 +468,12 @@ export class PvpMatchAuthority {
     this.vehicles = [];
     if (L.vehiclesEnabled) {
       (L.vehiclePads ?? []).slice(0, 24).forEach((pad, i) => {
-        if (pad.vehicle === 'frame') return;
-        this.vehicles.push({ id: i, pad: i, kind: pad.vehicle, team: pad.team, hp: DRIVE_VEHICLES[pad.vehicle].maxHealth, pos: copy3(pad.pos), vel: [0, 0, 0], yaw: pad.yaw, pitch: 0, crew: new Array<number>(DRIVE_VEHICLES[pad.vehicle].seats.length).fill(-1), destroyed: false, respawnAt: 0 });
+        const def = pad.vehicle === 'frame' ? null : DRIVE_VEHICLES[pad.vehicle];
+        this.vehicles.push({
+          id: i, pad: i, kind: pad.vehicle, team: pad.team, hp: def?.maxHealth ?? PVP_FRAME.hp,
+          frame: def ? undefined : frameControls(), pos: copy3(pad.pos), vel: [0, 0, 0], yaw: pad.yaw, pitch: 0,
+          crew: new Array<number>(def?.seats.length ?? 1).fill(-1), destroyed: false, respawnAt: 0,
+        });
       });
     }
     for (const p of this.players.values()) this.spawn(p);
@@ -703,9 +715,16 @@ export class PvpMatchAuthority {
       p.weaponId = m.weaponId;
       if (p.handed === m.weaponId) p.handed = null;
     }
-    // The driver's report is the vehicle's.
+    // Frame movement and interruption are resolved by the authority. Other vehicles report their position.
     const v = p.vehicle >= 0 ? this.vehicles.find(x => x.id === p.vehicle) : undefined;
-    if (v && p.seat === 0) {
+    if (v?.frame && p.seat === 0) {
+      v.frame.x = m.moveX;
+      v.frame.z = m.moveZ;
+      v.yaw = p.yaw;
+      v.pitch = p.pitch;
+      p.pos = copy3(v.pos);
+      p.vel = copy3(v.vel);
+    } else if (v && p.seat === 0) {
       v.pos = copy3(p.pos);
       v.vel = copy3(p.vel);
       v.yaw = p.yaw;
@@ -805,7 +824,7 @@ export class PvpMatchAuthority {
       if (victim < 0) {
         // Not a body: perhaps a hull.
         const v = this.vehicleOnRay(origin, dx, dy, dz, d, p);
-        if (v) this.hurtVehicle(v, stats.damage * stats.vehicleMult * mult, p, w, m.seq);
+        if (v) this.hurtVehicle(v.vehicle, stats.damage * stats.vehicleMult * mult, p, w, m.seq);
         continue;
       }
       const t = tally.get(victim) ?? { head: 0, torso: 0, limb: 0, dist: d };
@@ -1181,7 +1200,7 @@ export class PvpMatchAuthority {
         } else if (run.streak === 'distraint_drop') {
           this.blast(run.pos, owner, 'distraint_drop', { splashRadius: 6, splashDamage: 200 }, 1, 0);
           const id = 100 + (run.id % 27);
-          this.vehicles.push({ id, pad: -1, kind: 'frame', team: run.team, hp: PVP_FRAME.hp, pos: copy3(run.pos), vel: [0, 0, 0], yaw: 0, pitch: 0, crew: [-1], destroyed: false, respawnAt: 0 });
+          this.vehicles.push({ id, pad: -1, kind: 'frame', frame: frameControls(), team: run.team, hp: PVP_FRAME.hp, pos: copy3(run.pos), vel: [0, 0, 0], yaw: 0, pitch: 0, crew: [-1], destroyed: false, respawnAt: 0 });
           this.vehicleEvent('spawn', this.vehicles[this.vehicles.length - 1], WIRE_NO_SLOT, 0, 0);
         } else if (run.streak === 'tactical_nuke') {
           for (const o of [...this.players.values()]) {
@@ -1286,23 +1305,25 @@ export class PvpMatchAuthority {
     this.vehicleEvent('enter', v, p.slot, seat, 0);
   }
 
-  private vehicleOnRay(o: readonly number[], dx: number, dy: number, dz: number, max: number, by: AuthPlayer): Vehicle | null {
+  private vehicleOnRay(o: readonly number[], dx: number, dy: number, dz: number, max: number, by: AuthPlayer): { vehicle: Vehicle; distance: number } | null {
     let best: Vehicle | null = null, bestT = max;
     for (const v of this.vehicles) {
-      if (v.destroyed || (v.team !== 0 && !this.ffa && v.team === by.team)) continue;
+      if (v.destroyed || v.id === by.vehicle || (v.team !== 0 && !this.ffa && v.team === by.team)) continue;
       const r = v.kind === 'frame' ? 2.2 : Math.max(DRIVE_VEHICLES[v.kind].halfWidth, DRIVE_VEHICLES[v.kind].halfLength * 0.7);
-      const x = o[0] - v.pos[0], y = o[1] - (v.pos[1] + 1), z = o[2] - v.pos[2];
+      const x = o[0] - v.pos[0], y = o[1] - (v.pos[1] + (v.frame ? 2.6 : 1)), z = o[2] - v.pos[2];
       const b = x * dx + y * dy + z * dz, c = x * x + y * y + z * z - r * r, h = b * b - c;
       if (h < 0) continue;
       const t = -b - Math.sqrt(h);
       if (t >= 0 && t < bestT) { best = v; bestT = t; }
     }
-    return best;
+    return best ? { vehicle: best, distance: bestT } : null;
   }
 
   private hurtVehicle(v: Vehicle, damage: number, by: AuthPlayer | null, source: PvpDamageSourceId, seq: number): void {
     if (v.destroyed || !(damage > 0)) return;
     if (by && v.team !== 0 && !this.ffa && v.team === by.team) return;
+    if (by?.vehicle === v.id && source.startsWith('frame_')) return;
+    if (v.frame && by) damage = v.frame.drive.damage(damage, source, v.yaw, v.pos[0] - by.pos[0], v.pos[2] - by.pos[2]);
     v.hp = Math.max(0, v.hp - damage);
     const dead = v.hp <= 0;
     if (by && !by.bot) this.emit(by.slot, { op: S2C_HIT_CONFIRM, seq, victim: v.id, source, zone: 'torso', damage: Math.round(Math.min(65_535, damage)), flags: PVP_HIT_FLAG.vehicle | (dead ? PVP_HIT_FLAG.kill : 0) }, false);
@@ -1319,29 +1340,84 @@ export class PvpMatchAuthority {
       this.earn(by, points, false);
     }
     const pad = v.pad >= 0 ? this.layout.vehiclePads?.[v.pad] : undefined;
-    v.respawnAt = pad ? this.timeMs + pad.respawnSec * 1000 : Infinity;
+    v.respawnAt = this.timeMs + (pad?.respawnSec ?? 8) * 1000;
     this.vehicleEvent('destroy', v, by ? by.slot : WIRE_NO_SLOT, 0, 0);
     if (pad) this.vehicleEvent('respawn_timer', v, WIRE_NO_SLOT, 0, pad.respawnSec * 1000);
     this.boardDirty = true;
   }
 
-  private stepVehicles(): void {
+  private stepFrame(v: Vehicle, frame: NonNullable<Vehicle['frame']>, dt: number): void {
+    const p = v.crew[0] >= 0 ? this.players.get(v.crew[0]) : undefined;
+    const drive = frame.drive;
+    drive.step(dt, v.yaw, p ? frame.x : 0, p ? frame.z : 0, !!p && !!(p.buttons & PVP_BUTTON.dash));
+    const speed = Math.hypot(drive.vx, drive.vz);
+    const at = v.pos;
+    v.vel[0] = v.vel[2] = 0;
+    if (speed > 0.01) {
+      const wall = this.world.raycast?.([at[0], at[1] + 1.8, at[2]], [drive.vx / speed, 0, drive.vz / speed], speed * dt + 1.7);
+      const x = at[0] + drive.vx * dt, z = at[2] + drive.vz * dt;
+      const floor = this.world.raycast?.([x, at[1] + 1.3, z], [0, -1, 0], 4);
+      if (wall == null && floor !== null) {
+        at[0] = x; at[2] = z;
+        if (floor !== undefined) at[1] += 1.3 - floor;
+        v.vel[0] = drive.vx; v.vel[2] = drive.vz;
+      }
+    }
+    if (!p?.alive) return;
+    p.pos = copy3(at);
+    p.vel = copy3(v.vel);
+    if (drive.balance.stagger || !(p.buttons & (PVP_BUTTON.fire | PVP_BUTTON.alt))) return;
+    const arms = armsOf(p.loadout.frameLoadout);
+    for (const i of [0, 1] as const) {
+      if (!(p.buttons & (i ? PVP_BUTTON.alt : PVP_BUTTON.fire)) || this.timeMs < frame.ready[i]) continue;
+      const source = PVP_FRAME_ARM_CLASS[i ? arms.left : arms.right];
+      const stats = PVP_WEAPON_STATS[source];
+      frame.ready[i] = this.timeMs + 60000 / stats.rpm;
+      const cp = Math.cos(p.pitch);
+      const dir: V3 = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
+      const origin: V3 = [at[0], at[1] + 3.4, at[2]];
+      if (stats.projectileSpeed) {
+        this.shells.push({ owner: p.slot, team: p.team, source, stats, pos: origin,
+          vel: [dir[0] * stats.projectileSpeed, dir[1] * stats.projectileSpeed, dir[2] * stats.projectileSpeed],
+          gravity: 0, life: 5, fuse: 0, seq: 0, mult: 1, floor: at[1], flown: 0 });
+        continue;
+      }
+      const range = stats.maxRange || 400;
+      let d = this.world.raycast?.(origin, dir, range) ?? range;
+      let hit: AuthPlayer | null = null, zone: PvpHitZone = 'torso';
+      for (const o of this.players.values()) {
+        if (!o.alive || o.vehicle >= 0 || (!this.ffa && o.team === p.team) || o === p) continue;
+        if (!intersectPlayerHitbox(...origin, ...dir, d, ...o.pos, o.yaw, stanceOf(o.flags), _hit)) continue;
+        hit = o; d = _hit.dist; zone = _hit.zone;
+      }
+      const target = this.vehicleOnRay(origin, ...dir, d, p);
+      if (target) this.hurtVehicle(target.vehicle, stats.damage * stats.vehicleMult, p, source, 0);
+      else if (hit) this.hurt(hit, p, source, zone, computePvpDamage(source, d, zone), stats.armorPiercing, dir, 0, 0);
+    }
+  }
+
+  private stepVehicles(dt: number): void {
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
       const v = this.vehicles[i];
       if (v.destroyed) {
         if (this.timeMs < v.respawnAt) continue;
         const pad = v.pad >= 0 ? this.layout.vehiclePads?.[v.pad] : undefined;
-        if (!pad || v.kind === 'frame') { this.vehicles.splice(i, 1); continue; }
+        if (!pad) { this.vehicles.splice(i, 1); continue; }
         v.destroyed = false;
-        v.hp = DRIVE_VEHICLES[v.kind].maxHealth;
+        if (v.kind === 'frame') {
+          v.frame = frameControls();
+          v.hp = PVP_FRAME.hp;
+        } else v.hp = DRIVE_VEHICLES[v.kind].maxHealth;
         v.pos = copy3(pad.pos);
+        v.vel = [0, 0, 0];
+        v.pitch = 0;
         v.yaw = pad.yaw;
         v.team = pad.team;
         this.vehicleEvent('spawn', v, WIRE_NO_SLOT, 0, 0);
         continue;
       }
       // A seat's gun fires from its crewman's buttons and aim.
-      if (v.kind === 'frame') continue;
+      if (v.kind === 'frame') { this.stepFrame(v, v.frame!, dt); continue; }
       for (let seat = 0; seat < v.crew.length; seat++) {
         const p = v.crew[seat] >= 0 ? this.players.get(v.crew[seat]) : undefined;
         if (!p || !(p.buttons & PVP_BUTTON.fire) || this.timeMs < p.seatFireAt) continue;
@@ -1362,7 +1438,7 @@ export class PvpMatchAuthority {
         }
         const target = hit ? null : this.vehicleOnRay(origin, dir[0], dir[1], dir[2], d, p);
         if (hit) this.hurt(hit, p, source, zone, computePvpDamage('vehicle_mg', d, zone, { stats }), stats.armorPiercing, dir, 0, 0);
-        else if (target) this.hurtVehicle(target, spec.damage, p, source, 0);
+        else if (target) this.hurtVehicle(target.vehicle, spec.damage, p, source, 0);
         if (stats.splashRadius > 0 && d < 600) this.blast([origin[0] + dir[0] * d, origin[1] + dir[1] * d, origin[2] + dir[2] * d], p, source, stats, 1, 0, hit ? hit.slot : -1);
       }
     }
@@ -1401,7 +1477,7 @@ export class PvpMatchAuthority {
     }
     this.stepShells(dt);
     this.stepRuns();
-    this.stepVehicles();
+    this.stepVehicles(dt);
     this.stepPads(dtMs);
     if (this.phase === 'live') this.stepMode(dtMs);
 
@@ -1440,6 +1516,15 @@ export class PvpMatchAuthority {
             if (!o.alive || o.vehicle >= 0 || (o.slot === s.owner && s.flown < 3) || (o.slot !== s.owner && !this.ffa && o.team === s.team)) continue;
             if (!intersectPlayerHitbox(s.pos[0], s.pos[1], s.pos[2], dx, dy, dz, travel, o.pos[0], o.pos[1], o.pos[2], o.yaw, stanceOf(o.flags), _hit)) continue;
             direct = o; zone = _hit.zone; travel = _hit.dist; stop = true;
+          }
+        }
+        if (owner && s.source.startsWith('frame_')) {
+          const target = this.vehicleOnRay(s.pos, dx, dy, dz, travel, owner);
+          if (target) {
+            travel = target.distance;
+            direct = null;
+            stop = true;
+            this.hurtVehicle(target.vehicle, s.stats.damage * s.stats.vehicleMult, owner, s.source, s.seq);
           }
         }
         s.pos = [s.pos[0] + dx * travel, s.pos[1] + dy * travel, s.pos[2] + dz * travel];
@@ -1982,7 +2067,7 @@ export class PvpMatchAuthority {
     return this.vehicles.map(v => {
       const h = v.yaw / 2;
       return {
-        id: v.id, kind: v.kind, team: v.team, flags: (v.destroyed ? PVP_VEHICLE_FLAG.destroyed : 0) | (v.hp < 0.25 * (v.kind === 'frame' ? PVP_FRAME.hp : DRIVE_VEHICLES[v.kind].maxHealth) ? PVP_VEHICLE_FLAG.burning : 0),
+        id: v.id, kind: v.kind, team: v.team, flags: (v.destroyed ? PVP_VEHICLE_FLAG.destroyed : v.frame?.drive.flags ?? 0) | (v.hp < 0.25 * (v.kind === 'frame' ? PVP_FRAME.hp : DRIVE_VEHICLES[v.kind].maxHealth) ? PVP_VEHICLE_FLAG.burning : 0),
         hp: Math.min(65_535, Math.round(v.hp)), pos: v.pos, vel: v.vel, quat: [0, Math.sin(h), 0, Math.cos(h)] as [number, number, number, number], turretYaw: 0, turretPitch: v.pitch,
       };
     });

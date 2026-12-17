@@ -149,7 +149,7 @@
 .gn.tone-frame .gn-arms { left: 8rem; bottom: 9rem; gap: 0.5rem; }
 .gn.tone-frame .gn-read { right: 8rem; bottom: 9rem; }
 .gn.tone-frame .gn-wammo { font-size: 2rem; }
-.gn.tone-frame .gn-top { top: 6.2rem; }
+.gn.tone-frame .gn-top { top: 11rem; }
 .gn-drive, .gn-focus { display: none; }
 .gn.tone-frame .gn-drive {
   position: absolute; top: calc(50% + 8.2rem); left: 50%; transform: translateX(-50%);
@@ -168,6 +168,23 @@
   display: block; position: absolute; left: 50%; top: calc(50% - 7.2rem); transform: translateX(-50%);
   color: #97f4ff; background: #06131bcc; padding: .2rem .85rem; font-size: 1.2rem; letter-spacing: .08em;
 }
+.gn-duel {
+  position: absolute; bottom: calc(50% + 8rem); left: 50%; transform: translateX(-50%);
+  min-width: 24rem; padding: .45rem .8rem .55rem; grid-template-columns: auto auto; align-items: center;
+  gap: .28rem 1.35rem; color: #ffc16e; font-size: 1.14rem; letter-spacing: .065em; white-space: nowrap;
+  background: linear-gradient(90deg, #151b23da, #08111cf2); border-inline: .2rem solid currentColor;
+}
+.gn-rival-name { font: 1.45rem/1 var(--display); color: #fff; }
+.gn-rival-cue { text-align: right; }
+.gn-impact-track { grid-column: 1/-1; height: .48rem; background: #7e899756; position: relative; }
+.gn-impact-track::after {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - .13rem), #10141e calc(10% - .13rem) 10%);
+}
+.gn-impact-fill { height: 100%; background: currentColor; transform-origin: 0 50%; }
+.gn-duel.open { color: #95fff5; box-shadow: 0 0 1.1rem #64f8f455; }
+.gn-strain { color: #ffac52; }
+.gn-strain .gn-key { color: inherit; }
 .gn.tone-frame .gn-reticle.tracking { --gn: #79f4ff; filter: drop-shadow(0 0 .35rem #0bbdda); }
 .gn.tone-frame .gn-hint { padding-inline: 4rem; line-height: 1.45; color: #f7efecde; }
 .gn-hull { display: none; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.7rem; width: 26rem; margin: 0.45rem auto 0; }

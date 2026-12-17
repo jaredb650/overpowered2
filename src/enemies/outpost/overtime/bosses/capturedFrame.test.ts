@@ -371,6 +371,24 @@ describe('Stage 4A — Arrival, 6 breakable parts, damage cap, and HUD bar', () 
     h.cleanup();
   });
 
+  it('interrupts a cannon tell under sustained pressure and opens the armor once', () => {
+    const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
+    frame.spawnImmediate(marksFor('killhouse')!.mechPads[0]!, 0);
+    frame.attack = 'cannon';
+    const round = () => frame.applyHit('hull', 100, frame.position, 'frame_rotary', true).hullDealt;
+    const braced = round();
+    expect(frame.balance.strain).toBeGreaterThan(0);
+    for (let i = 0; i < 28; i++) round();
+    expect(frame.attack).toBe('none');
+    expect(frame.balance.open).toBe(1);
+    expect(round()).toBeGreaterThan(3 * braced);
+    expect(frame.frameBlow(frame.position, 22, 1000, null, 'frame_howitzer')).toBe(0);
+    for (let i = 0; i < 73; i++) frame.update(1 / 60);
+    expect(round()).toBe(braced);
+    expect(frame.balance.strain).toBe(0);
+    frame.dispose();
+  });
+
   it('arrives by jet onto a marks.ts pad >= 25 m from any player with a 3.0 s ground warning ring', () => {
     const khPads = marksFor('killhouse')!.mechPads;
     const offPads = marksFor('office')!.mechPads;

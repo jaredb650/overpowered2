@@ -5,6 +5,23 @@ and full vehicle disembark/re-board (`E`). Files: `src/frame/`.
 
 **Try it:** `/?map=range&frame=1`. Every run starts in a Frame at the player's spawn. Add `&frameturn=limited` for the original 80° traverse.
 
+For a live duel, open `/?map=range&duel=1` and click into the game. You start in your equipped Frame.
+Rook spawns across the range. This drill turns off invulnerability for the run and leaves the saved preference alone.
+
+### Fighting another Frame
+
+- Tap **T** to track a visible suit. The amber segments above the sight show enemy strain. Keep connecting hits to fill them.
+  Heavy impacts can cut off a burst or a cannon windup. The cyan countdown marks the opening. Hit Rook's canopy or Ironclad's visor.
+- Check your own strain under **HULL**. Break contact to recover. A full bar drops tracking and interrupts your weapons and drive
+  for 0.56 seconds. You can still look and use your expansion. Both pilots get a short recovery period before they can stagger again.
+- Press **Shift** with only **A** or **D** as a shot arrives. The first 170 ms of the lateral boost can turn one crossing round
+  into a glancing hit. Jet over a ground shockwave. Against Ironclad, catch a moving ram with a boost kick or charged pile driver.
+- On destruction the chassis folds, weapons and plates tumble loose, and hot fragments cook off. Scrap is cosmetic and stays
+  until reset or replacement by newer debris. The player can leave two full loads of debris. Boss ejections still lead into their mission objectives.
+
+PvP uses its own health and weapon tuning. Both hosts support lateral boosts, directional armor and a brief weapon interruption.
+Face incoming fire with the front plate and maneuver for a shot at the enemy's rear.
+
 | Key | Does |
 |---|---|
 | WASD | Move relative to the sight. Standard legs reach 7 m/s forward in 0.24 s, strafe at 6.3 m/s and reverse at 5.6 m/s. Release to stop in 0.15 s from full forward speed. |

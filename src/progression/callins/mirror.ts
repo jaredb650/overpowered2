@@ -260,7 +260,7 @@ export class CallinMirror {
 
   mechNews(slot: number, kind: MechKind, values: readonly number[]): void {
     const frame = this.hangars[slot]?.framed;
-    if (frame?.occupied) frame.news(kind, values);
+    if (frame?.deployed && (frame.occupied || kind === 'wreck')) frame.news(kind, values);
   }
 
   /** Decoys out from under an aircraft, as anti-air draws them for the player's own (antiAir.ts `flared`). */

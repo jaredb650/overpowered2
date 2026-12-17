@@ -264,6 +264,10 @@ class Progression implements ProgressionSystem {
   }
 
   /** Sensing the player must not construct an unused Frame on the first tick. */
+  get pilotedWalker() {
+    return this.frameOccupied ? this.frame.walker : undefined;
+  }
+
   get frameOccupied(): boolean {
     return this.callInsManager.frameOccupied;
   }

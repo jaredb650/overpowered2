@@ -34,10 +34,12 @@ import {
   armPart, armsOf, DEFAULT_FRAME_LOADOUT, defaultLoadout, frameStats, kitIds, normalizeLoadout, paintOf, shouldersOf,
   type ArmKind, type ArmSide, type FrameLoadout, type FrameStats,
 } from './loadout';
+import { FrameWreckage } from './wreckage';
 import { resolvePalette } from './models/palette';
 import { routeOpenSeatHit } from './openSeat';
 import { FrameMelee, type MeleeEvent } from './melee';
 import { KICK_BLAST, kickBurst } from './kick';
+import { antiFrameDamage, FrameBalance, pilotImpact } from './duel';
 import { FrameParts } from './parts';
 import type { Sight } from './arms/types';
 import {
@@ -224,6 +226,7 @@ export class Frame {
   /** True while Old Mother is breaching the hull prior to canopy eject. */
   breach = false;
   private readonly body: StandIn;
+  private readonly wreckage: FrameWreckage;
   private readonly sensor = new FrameCockpitSensor();
   /** The arm guns, built per side and kind as the loadout wants them (arms.ts). */
   private readonly rack: ArmRack;
@@ -274,6 +277,10 @@ export class Frame {
   private _thirdPerson = false;
   /** Active over-the-shoulder camera side: `+1` = right shoulder (default), `-1` = left shoulder. */
   private _shoulderSide: 1 | -1 = 1;
+  readonly balance = new FrameBalance(0.56, 1.8);
+  private dodge = 0;
+  private scanIn = 0;
+  private opponent: MissileTarget | null = null;
   private focus: MissileTarget | null = null;
   private focusMiss = 0;
   private camClearance = Infinity;
@@ -314,6 +321,7 @@ export class Frame {
     const { scene } = ctx.render;
     this.walker = new Walker(ctx.physics, ctx.world.bounds?.min?.y ?? -Infinity);
     this.body = new StandIn(materials, scene);
+    this.wreckage = new FrameWreckage(ctx, materials);
     // The standard Frame's guns and Foreclosure's howitzer now; any other only when a loadout first wears it.
     this.rack = new ArmRack(materials, scene, [['left', 'rotary'], ['right', 'cannon40'], ['right', 'howitzer105']]);
     // Each arm is whichever gun its side carries now.
@@ -643,6 +651,9 @@ export class Frame {
     this.boot = 1;
     this.guns.reset();
     this.fit(loadout);
+    this.balance.reset();
+    this.dodge = this.scanIn = 0;
+    this.opponent = null;
     this.parts.reset();
     this.walker.speedScale = 1;
     this.walker.place(feet, yaw);
@@ -840,6 +851,7 @@ export class Frame {
 
   /** A new run: out and gone, nothing left on the map or in the air. */
   clear(): void {
+    this.wreckage.clear();
     this.clearKneel();
     this.clearSlamAim();
     this._thirdPerson = false;
@@ -894,6 +906,9 @@ export class Frame {
   }
 
   update(dt: number): void {
+    this.wreckage.update(this.ctx.time.dt ?? dt);
+    this.balance.tick(dt);
+    this.dodge = Math.max(0, this.dodge - dt);
     if (this.interactGuard > 0) this.interactGuard = Math.max(0, this.interactGuard - dt);
     if (this.ejectState) this.updateEject(dt);
     if (this.kneelState) {
@@ -934,6 +949,8 @@ export class Frame {
     }
     this.parts.tick(dt);
     this.tickSapper(dt);
+    if (!this.seat) return;
+    const staggered = this.balance.stagger > 0;
     const { input, player, camera } = this.ctx;
     // E disembarks cleanly like a vehicle, leaving the mech parked on the map.
     if (!seat.noWayOut && this.interactGuard <= 0 && input.pressed('interact') && !this.interactionReserved?.()) {
@@ -943,7 +960,7 @@ export class Frame {
     if (input.pressed('streak')) this.toggleThirdPerson();
     if (this._thirdPerson && (input.pressed('callinWarthog') || input.pressed('callinChopper'))) this.toggleShoulder();
     const w = this.walker;
-    w.speedScale = this.parts.speedScale * this.stats.walk * this.guns.walkSpeedMult;
+    w.speedScale = this.parts.speedScale * this.stats.walk * this.guns.walkSpeedMult * (staggered ? 0.22 : 1);
     w.jumpScale = this.stats.jump;
     w.dashScale = this.stats.dash;
     w.strafeScale = this.stats.strafe;
@@ -955,7 +972,7 @@ export class Frame {
     it.moveX = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
     it.moveZ = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
     const sensitivity = player.sensitivity * player.lookScale;
-    this.trackFocus(dt, seat, sensitivity);
+    if (!staggered) this.trackFocus(dt, seat, sensitivity);
     it.viewYaw = seat.yaw - input.frameLook.x * sensitivity;
     it.jet = input.isDown('jump');
     it.jetPressed = input.pressed('jump');
@@ -963,11 +980,16 @@ export class Frame {
     it.chargeHeld = input.isDown('dash') && !this.melee.kicking;
     it.viewPitch = clamp(seat.pitch - input.frameLook.y * sensitivity * (player.invertY ? -1 : 1), seat.plan.pitchMin, seat.plan.pitchMax);
     this.updateSlamAimInput(dt, seat, it);
+    if (staggered) {
+      it.jet = it.jetPressed = it.charge = it.chargeHeld = false;
+      it.stomp = false;
+    }
     const previous = w.stride;
     const boosting = w.boosting;
     w.update(dt, it);
     const canKick = !w.stomping && (boosting || w.boosting || (w.hovering && it.chargeHeld));
-    const event = this.melee.step(dt, input.pressed('melee'), input.isDown('melee'), canKick);
+    if (w.said.charged && Math.abs(it.moveX) > 0 && !it.moveZ) this.dodge = 0.17;
+    const event = this.melee.step(dt, !staggered && input.pressed('melee'), !staggered && input.isDown('melee'), canKick);
     if (event === 'kick') w.kickBrake();
     this.feel(dt);
     this.pose(dt);
@@ -982,7 +1004,8 @@ export class Frame {
     this.updateSlamVisuals(dt, seat);
     this.aimGuns(dt, seat);
     const energyMult = this.stats.energyChargeMult * (w.redlineBuff > 0 ? 1.25 : 1);
-    this.guns.update(dt, this._thirdPerson ? this.gunSight3P : seat, {
+    if (staggered) this.guns.idleUpdate(dt);
+    else this.guns.update(dt, this._thirdPerson ? this.gunSight3P : seat, {
       recoilMult: this.stats.recoilScale,
       energyMult,
       lockRangeMult: this.stats.lockRangeMult,
@@ -991,6 +1014,11 @@ export class Frame {
       lungeImpulse: (dir, speed, dur) => w.addLungeImpulse(dir, speed, dur ?? 0.25),
       clearSapper: () => this.clearSapper(),
     });
+    this.scanIn -= dt;
+    if (this.scanIn <= 0 && !this.focus) {
+      this.opponent = this.guns.duelContact();
+      this.scanIn = 0.1;
+    }
     if (this.net) this.say(dt, seat);
     if (input.pressed('weaponLast') || input.pressed('stim')) {
       if (!this.guns.triggerExpansion(w.feet, w.viewYaw, () => this.clearSapper(), () => w.restoreDrive())) {
@@ -1286,8 +1314,9 @@ export class Frame {
     if (!contact.alive || look > 0.16 || this._slamAiming || this.walker.jetMode
         || range < 2 || range > 180 * this.stats.lockRangeMult
         || _to.dot(seat.aim) < range * 0.52
-        || physics.raycastInto(sight.view.position, _v.copy(_to).divideScalar(range),
-          Math.max(0, range - (contact.paintRadius ?? 0.6)), CG.World | CG.Barrier, _hit)) {
+        || (physics.raycastInto(sight.view.position, _v.copy(_to).divideScalar(range),
+          Math.max(0, range - (contact.paintRadius ?? 0.6)), CG.World | CG.Barrier, _hit)
+          && !(_hit.collider && contact.ownsCollider?.(_hit.collider)))) {
       this.focus = null;
       return;
     }
@@ -1934,6 +1963,10 @@ export class Frame {
       : w.maxCharges === 0 ? `${Math.round(snap.reserve * 100)}%`
       : w.redlineBuff > 0 ? `SURGE ${w.redlineBuff.toFixed(1)}s`
       : `${w.charges}/${w.maxCharges}${refill}`;
+    const opponent = this.focus ?? this.opponent;
+    if (opponent?.alive) snap.duel = opponent.duel?.();
+    snap.strain = this.balance.strain;
+    snap.stagger = this.balance.open;
     snap.focus = this.focus ? `LOCK  ${Math.round(this.focus.center.distanceTo(w.feet))} M`
       : this.focusMiss > 0 ? 'NO CONTACT' : '';
     const tag = (m: ArmMount): string => {
@@ -2001,7 +2034,21 @@ export class Frame {
       localAhead = (dx * fxDir + dz * fzDir) / horiz;
     }
 
-    let amount = damage.amount;
+    const source = damage.source ?? '';
+    let amount = antiFrameDamage(source, damage.amount);
+    // A lateral ignition can graze one incoming round. A rush straight into the muzzle cannot.
+    if (this.dodge > 0 && w.boosting && damage.type !== 'crush' && damage.type !== 'melee' && damage.from && pilotImpact(source, amount) > 0) {
+      _v.subVectors(damage.from, w.feet).setY(0).normalize();
+      if (w.speed > 5 && Math.abs(_v.dot(w.velocity)) < w.speed * 0.6) {
+        this.dodge = 0;
+        this.balance.strain = Math.max(0, this.balance.strain - 0.36);
+        fx.sparks(_at.copy(w.feet).addScaledVector(_v, 1.7).setY(w.feet.y + 3.4), _v, 14, '#94eeff');
+        audio.play('frame_armor', { pitch: 1.25 });
+        hud.callout?.('GLANCING HIT');
+        amount *= 0.18;
+      }
+    }
+    if (this.balance.stagger > 0 && pilotImpact(source, amount) > 0) amount *= 1.4;
     if (!w.grounded && this.stats.airborneDamageMult !== 1) {
       amount *= this.stats.airborneDamageMult;
     }
@@ -2061,6 +2108,22 @@ export class Frame {
       camera.addTrauma(0.015);
       return true;
     }
+    const force = pilotImpact(source, amount);
+    if (!res.killed && this.balance.hit(force)) {
+      this.focus = null;
+      this.melee.reset();
+      this.guns.silence();
+      this.clearSlamAim();
+      w.releaseControls();
+      if (damage.from && this.stats.gait !== 'heavy') {
+        _v.subVectors(w.feet, damage.from).setY(0);
+        w.addLungeImpulse(_v, 11, 0.19);
+      }
+      this.sink(0.37);
+      camera.kick(0.04, 0, localAhead < 0 ? -0.03 : 0.03);
+      audio.play('frame_breaker', { pitch: 0.78 });
+      hud.callout?.('STAGGERED');
+    }
     if (res.cracked) {
       audio.play('glass_break', { pitch: 1.15, volume: 0.7 });
       camera.kick(0.02, rand(-0.015, 0.015), 0);
@@ -2111,6 +2174,8 @@ export class Frame {
     this.parts.hp = 0;
     this.clearParkedUi();
 
+    this.wreckage.suit(this.body, this.leftGun.root, this.rightGun.root, this.walker.feet, this.walker.viewYaw);
+    if (this.told) this.net?.news('wreck');
     _at.copy(this.walker.feet);
     _at.y += 2.6;
     combat.explode(_at, {
@@ -2144,7 +2209,8 @@ export class Frame {
   private releaseSeat(): void {
     this.seat = null;
     this.walker.releaseControls(true);
-    this.focus = null;
+    this.focus = this.opponent = null;
+    this.scanIn = this.dodge = 0;
     this.focusMiss = 0;
     this.camClearance = Infinity;
     this.unbindViewKey();

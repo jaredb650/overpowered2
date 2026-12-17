@@ -29,6 +29,7 @@ import { CG } from '../../core/contracts';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, lerp, rand, smoothstep, TAU, wrapAngle } from '../../core/math';
 import { SPINUP_RAMP } from '../../audio/minigun';
+import { FrameWreckage } from '../../frame/wreckage';
 import { ModelMaterials } from '../../progression/modelkit';
 import { shockwave } from '../../enemies/bosses';
 import type { EnemyManager } from '../../enemies/EnemyManager';
@@ -301,6 +302,7 @@ export class CommanderBoss implements ExtraTarget {
   staggerLeft = 0;
 
   private readonly materials: ModelMaterials;
+  private readonly wreckage: FrameWreckage;
   private readonly zones: BossHitZone[] = [];
   private readonly byHandle = new Map<number, BossHitZone>();
   private readonly paintCenter = new THREE.Vector3();
@@ -371,6 +373,7 @@ export class CommanderBoss implements ExtraTarget {
   ) {
     this.callbacks = callbacks;
     this.materials = new ModelMaterials(ctx);
+    this.wreckage = new FrameWreckage(ctx, this.materials);
     this.officer = new CommanderOfficerModel(this.materials);
     this.suit = new CommanderSuitModel(this.materials);
 
@@ -583,11 +586,13 @@ export class CommanderBoss implements ExtraTarget {
     }
     this.zones.length = 0;
     this.byHandle.clear();
+    this.wreckage.clear();
     this.officer.dispose();
     this.suit.dispose();
   }
 
   private resetCommon(): void {
+    this.wreckage.clear();
     this.clock = 0;
     this.engaged = false;
     this.recovery = 0;
@@ -661,6 +666,7 @@ export class CommanderBoss implements ExtraTarget {
   update(dt: number): void {
     if (this.stage === 'hidden') return;
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
+    this.wreckage.update(clampedDt);
     this.clock += clampedDt;
     this.stageClock += clampedDt;
 
@@ -1828,6 +1834,8 @@ export class CommanderBoss implements ExtraTarget {
     if (!this.exploded && t >= explodeAt) {
       this.exploded = true;
       this.suit.getCockpitWorldCenter(_v0);
+      this.wreckage.dent(this.suit.root, _v0, 0.85);
+      this.wreckage.burst(this.position, '#576453', '#e7aa4d', 0.65);
       fx.explosion(_v0, { radius: 5, kind: 'rocket', scale: 1.2 });
       fx.chips(_v0, 0xff9430, 42);
       fx.embers(_v0, 32, 3.8);

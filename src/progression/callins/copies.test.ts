@@ -10,7 +10,7 @@ import { noop } from '../../core/stubs';
 import { AirliftCopy } from '../../enemies/outpost/airlift';
 import { FramePuppet, MECH_POSE, MECH_POSE_KIT } from '../../frame/puppet';
 import { defaultLoadout, fitPart, kitIds } from '../../frame/loadout';
-import { MECH_FIRING, MECH_FIRING_RIGHT } from '../../frame/seat';
+import { MECH_FIRING, MECH_FIRING_RIGHT, MECH_PARKED } from '../../frame/seat';
 import { ROUND_KINDS } from './ac130Rounds';
 import { makeRange, type Range } from '../../weapons/testkit';
 import { AIRSTRIKE, CALLINS, FRAME_DROP, ORBITAL, WARTHOG } from '../data';
@@ -442,6 +442,21 @@ describe('the mirror', () => {
     expect(m.copies(1)).toHaveLength(1);
     m.news(1, { n: 4, k: 'down' });
     expect(m.copies(1)).toHaveLength(0);
+  });
+
+  it.each([0, MECH_PARKED])('leaves one cosmetic wreck even after the pose clears (flags %s)', flags => {
+    const m = mirror();
+    const scrap = () => r.ctx.render.scene.children.filter(o => o.name === 'frame.salvage').length;
+    m.mech(2, [0, 0, -10, 0, 0, 0, 0, 0, 0, 0, 2, -60, flags]);
+    run(m, 0.1);
+    m.mechNews(2, 'wreck', []);
+    m.mechNews(2, 'wreck', []);
+    m.mech(2, null);
+    run(m, 0.1);
+    expect(m.inFrame(2)).toBe(false);
+    expect(scrap()).toBe(14);
+    m.clear();
+    expect(scrap()).toBe(0);
   });
 
   it("the AA sentry comes down on the caller's mark, and the Frame's pod on the caller's spot facing the caller's way", () => {

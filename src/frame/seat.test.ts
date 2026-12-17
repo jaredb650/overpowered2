@@ -60,6 +60,7 @@ beforeAll(async () => {
   physics.flushQueries();
   const ctx = stub<Ctx>({
     physics,
+    time: { dt: DT },
     campaign,
     audio: { play: (id: string) => played.push(id) },
     player,
@@ -99,6 +100,55 @@ beforeEach(() => {
 const frames = (n: number) => {
   for (let i = 0; i < n; i++) frame.update(DT);
 };
+
+describe('mech duels', () => {
+  it('blocks a second stagger during recovery, and ignores ordinary infantry fire for strain', () => {
+    frames(2);
+    player.interceptor!({ amount: 90, type: 'bullet', source: 'rifle' });
+    expect(frame.balance.strain).toBe(0);
+    const hit = () => player.interceptor!({ amount: 300, type: 'crush', source: 'rival_ram' });
+    hit();
+    expect(frame.balance.open).toBe(1);
+    keys.down.add('fire');
+    keys.pressed.add('dash');
+    frames(2);
+    keys.pressed.clear();
+    expect(frame.walker.boosting).toBe(false);
+    frames(34);
+    hit();
+    expect(frame.balance.stagger).toBe(0);
+    frames(112);
+    hit();
+    expect(frame.balance.open).toBe(1);
+  });
+
+  it('grazes only the first shell across a fresh lateral boost', () => {
+    frames(2);
+    keys.down.add('right');
+    keys.pressed.add('dash');
+    frames(1);
+    keys.pressed.clear();
+    frames(3);
+    expect(frame.walker.boosting).toBe(true);
+    const hit = () => player.interceptor!({ amount: 50, type: 'explosive', source: 'captured_frame_cannon', from: new THREE.Vector3(0, 4, -42) });
+    const before = frame.health;
+    hit();
+    const graze = before - frame.health;
+    hit();
+    expect(before - frame.health - graze).toBeGreaterThan(graze * 4);
+  });
+
+  it('tells other pilots about destruction only once, never on a quiet reset', () => {
+    const events: string[] = [];
+    frame.net = { pose() {}, news: kind => events.push(kind) };
+    try {
+      frames(3);
+      player.interceptor!({ amount: 10000, type: 'explosive', source: 'tank' });
+      frame.clear();
+      expect(events.filter(e => e === 'wreck')).toHaveLength(1);
+    } finally { frame.net = null; }
+  });
+});
 
 describe('gauntlet combo', () => {
   it('converts a new boost into one forward impact on extension, with no free crush during the draw', () => {
@@ -307,6 +357,31 @@ describe('the view', () => {
     frames(1);
     expect(seat.frameHud?.focus).toBe('');
     expect(seat.yaw).toBeLessThan(-0.45);
+  });
+
+  it('keeps a protruding canopy in sight and releases on intervening cover', () => {
+    frames(2);
+    const shell = physics.addStaticBox(new THREE.Vector3(0, 5, -34), new THREE.Vector3(1, 1, 0.5), null, 'metal');
+    const target = { alive: true, center: new THREE.Vector3(0, 5, -38), paintRadius: 2.8,
+      ownsCollider: (collider: { handle: number }) => collider.handle === shell.handle };
+    contacts.push(target);
+    physics.flushQueries();
+    try {
+      keys.pressed.add('sonar');
+      frames(1);
+      keys.pressed.clear();
+      frames(3);
+      expect(rig.seat!.frameHud?.focus).toContain('LOCK');
+      const wall = physics.addStaticBox(new THREE.Vector3(0, 5, -12), new THREE.Vector3(2, 2, 1), null, 'concrete');
+      physics.flushQueries();
+      try {
+        frames(1);
+        expect(rig.seat!.frameHud?.focus).toBe('');
+      } finally { physics.world.removeCollider(wall, false); }
+    } finally {
+      physics.world.removeCollider(shell, false);
+      physics.flushQueries();
+    }
   });
 
   it('breaks lock on cover and does not reacquire or snap to a second target', () => {

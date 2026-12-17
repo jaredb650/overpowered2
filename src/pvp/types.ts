@@ -274,7 +274,7 @@ export interface PvpPlayerSnapshot {
 }
 
 /** The bits of `PvpVehicleSnapshot.flags` (a uint8). */
-export const PVP_VEHICLE_FLAG = { destroyed: 1, boosting: 2, firing: 4, special: 8, burning: 16, airborne: 32 } as const;
+export const PVP_VEHICLE_FLAG = { destroyed: 1, boosting: 2, firing: 4, special: 8, burning: 16, airborne: 32, staggered: 64, strained: 128 } as const;
 
 export interface PvpVehicleSnapshot {
   /** 0..127, the vehicle's slot on the server. */

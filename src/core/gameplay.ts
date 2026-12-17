@@ -503,6 +503,10 @@ export interface SmartAimView {
  * stands. `center` must be a live vector that follows the target.
  */
 export interface MissileTarget {
+  /** Optional fire-control telemetry on an enemy walker. */
+  duel?(): import('../frame/duel').DuelReadout;
+  /** An articulated weapon or canopy may project beyond the nominal paint radius. */
+  ownsCollider?(collider: RAPIER.Collider): boolean;
   readonly center: THREE.Vector3;
   readonly alive: boolean;
   readonly isBoss?: boolean;
@@ -1312,6 +1316,8 @@ export interface StreakProgress {
 }
 
 export interface ProgressionSystem extends GameSystem {
+  /** No lazy model creation when a gunner checks whether the target is piloting. */
+  readonly pilotedWalker?: Pick<import('../frame/controller').Walker, 'feet' | 'velocity'>;
   readonly driveables?: import('../vehicles/drive/manager').DriveableManager;
   readonly score: number;
   readonly kills: number;

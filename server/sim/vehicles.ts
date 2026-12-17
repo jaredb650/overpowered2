@@ -22,6 +22,7 @@
  * Bandwidth: a vehicle is 33 bytes in a snapshot. Past 8 vehicles a client is sent the ones that matter to it: its own,
  * then the occupied, moving or burning ones nearest to it, and the parked ones one a snapshot, each in its turn.
  */
+import { PvpFrameCombat } from '../../src/pvp/frameCombat';
 import { armsOf, type FrameLoadout } from '../../src/frame/loadout';
 import { PVP_BUTTON, type PvpVehicleEventKind } from '../../src/net/pvpWire';
 import {
@@ -51,7 +52,7 @@ export const ABANDON_SEC = 45;
 /** Vehicles a player boards or hijacks with no hold. */
 const OPEN_VEHICLES: readonly VehicleKindId[] = ['quad', 'moto'];
 /** What a walking Frame is, to the code that moves vehicles. */
-const FRAME_BODY = { halfWidth: 1.7, halfHeight: 2.6, halfLength: 1.7, maxSpeed: 9, accel: 18, turnRate: 2.4 } as const;
+const FRAME_BODY = { halfWidth: 1.7, halfHeight: 2.6, halfLength: 1.7, maxSpeed: 9, turnRate: 2.4 } as const;
 const AA_RANGE_M = 220;
 /** Damage a second an AA turret does to an aircraft in its sights, by its kind. */
 const AA_DPS: Readonly<Record<string, number>> = { flak: 90, sam: 60, ciws: 160 };
@@ -155,6 +156,7 @@ export interface ServerVehicle {
   cooldown: [number, number][];
   /** A Frame's parts: the claiming player's own. */
   frameLoadout: FrameLoadout | null;
+  duel: PvpFrameCombat | null;
   /** Who is prying the driver out, and since when. */
   hijack: { slot: number; startMs: number } | null;
   /** Server time each player was last run over by it, so one pass is one hit. */
@@ -207,7 +209,7 @@ export class VehicleSystem {
       firing: false, boosting: false, vy: 0, lastActiveMs: -1e9, lastDamagedMs: -1e9, emptySinceMs: this.host.timeMs,
       halfWidth: def ? def.halfWidth : FRAME_BODY.halfWidth, halfHeight: def ? def.halfHeight : FRAME_BODY.halfHeight,
       halfLength: def ? def.halfLength : FRAME_BODY.halfLength, cooldown: Array.from({ length: seats }, () => [0, 0] as [number, number]),
-      frameLoadout: null, hijack: null, ramAt: new Map(),
+      frameLoadout: null, duel: kind === 'frame' ? new PvpFrameCombat() : null, hijack: null, ramAt: new Map(),
       snap: { id, kind, team: 0, flags: 0, hp: 0, pos: [0, 0, 0], vel: [0, 0, 0], quat: [0, 0, 0, 1], turretYaw: 0, turretPitch: 0 },
     };
     return v;
@@ -425,6 +427,10 @@ export class VehicleSystem {
       const facing = (-hit.dir[0] * -Math.sin(v.yaw) + -hit.dir[2] * -Math.cos(v.yaw)) / len;
       mult = facing > 0.5 ? def.armor.front : facing < -0.5 ? def.armor.rear : def.armor.side;
     }
+    if (v.duel) {
+      amount = v.duel.damage(amount, hit.source, v.yaw, hit.dir[0], hit.dir[2]);
+      v.boosting = v.duel.boosting;
+    }
     v.hp -= amount * mult;
     v.lastDamagedMs = this.host.timeMs;
     if (v.hp > 0) return false;
@@ -615,27 +621,33 @@ export class VehicleSystem {
     }
 
     // Everything that stays on the ground: wheels, tracks, bikes, hover skiffs and the Frame.
-    const body = def ?? { maxSpeed: FRAME_BODY.maxSpeed, boostSpeed: FRAME_BODY.maxSpeed * 1.4, maxReverse: FRAME_BODY.maxSpeed * 0.6, accel: FRAME_BODY.accel, brake: FRAME_BODY.accel * 1.5, turnRate: FRAME_BODY.turnRate, hoverHeight: 0 };
-    const hurt = v.hp < v.maxHp * 0.3 ? 0.7 : 1;
-    const want = throttle >= 0 ? throttle * (v.boosting ? body.boostSpeed : body.maxSpeed) * hurt : throttle * body.maxReverse;
-    const slowing = Math.abs(want) < Math.abs(v.speed) || Math.sign(want) !== Math.sign(v.speed);
-    v.speed = toward(v.speed, want, (slowing ? body.brake : body.accel) * dt);
-    if (v.category === 'frame') {
-      // A Frame turns its whole body to where the pilot looks.
-      if (driver) v.yaw = wrap(v.yaw + clamp(wrap(driver.yaw - v.yaw), -body.turnRate * dt, body.turnRate * dt));
+    let mx: number, mz: number;
+    if (v.duel) {
+      const turn = FRAME_BODY.turnRate * dt;
+      if (driver) v.yaw = wrap(v.yaw + clamp(wrap(driver.yaw - v.yaw), -turn, turn));
+      v.duel.step(dt, driver?.yaw ?? v.yaw, steer, throttle, !!driver && !!(driver.buttons & PVP_BUTTON.dash));
+      v.boosting = v.duel.boosting;
+      mx = v.duel.vx * dt;
+      mz = v.duel.vz * dt;
+      v.speed = -v.duel.vx * Math.sin(v.yaw) - v.duel.vz * Math.cos(v.yaw);
     } else {
-      // Tracks and hover pads turn on the spot; wheels need to be rolling, and steer the other way in reverse.
+      const body = def!;
+      const hurt = v.hp < v.maxHp * 0.3 ? 0.7 : 1;
+      const want = throttle >= 0 ? throttle * (v.boosting ? body.boostSpeed : body.maxSpeed) * hurt : throttle * body.maxReverse;
+      const slowing = Math.abs(want) < Math.abs(v.speed) || Math.sign(want) !== Math.sign(v.speed);
+      v.speed = toward(v.speed, want, (slowing ? body.brake : body.accel) * dt);
+      // Tracks and hover pads turn on the spot. Wheels need to roll and steer the other way in reverse.
       const pivot = v.category === 'tracked' || v.category === 'hover';
       const grip = pivot ? 1 : clamp(Math.abs(v.speed) / 6, 0, 1) * (v.speed < 0 ? -1 : 1);
       v.yaw = wrap(v.yaw - steer * body.turnRate * grip * dt);
+      const f = aimDir(v.yaw, 0);
+      mx = f[0] * v.speed * dt;
+      mz = f[2] * v.speed * dt;
     }
-    const f = aimDir(v.yaw, 0);
-    let mx = f[0] * v.speed * dt, mz = f[2] * v.speed * dt;
-    if (v.category === 'frame' && driver) { mx += -f[2] * steer * body.maxSpeed * 0.6 * dt; mz += f[0] * steer * body.maxSpeed * 0.6 * dt; }
     const ml = Math.hypot(mx, mz);
     if (ml > 1e-4) {
       if (this.blocked(v, mx / ml, 0, mz / ml, ml + v.halfLength)) {
-        if (Math.abs(v.speed) > 14) this.selfDamage(v, Math.abs(v.speed) * 10);
+        if (!v.duel && Math.abs(v.speed) > 14) this.selfDamage(v, Math.abs(v.speed) * 10);
         v.speed = 0;
         mx = mz = 0;
       }
@@ -644,7 +656,7 @@ export class VehicleSystem {
       // A step up taller than the wheels can take is a wall.
       if (ground !== null && ground - py <= 1.3) { v.pos[0] = nx; v.pos[2] = nz; } else v.speed = 0;
     }
-    const floor = (this.groundAt(v.pos[0], v.pos[2], v.pos[1] + 2.4) ?? b.y0) + (body.hoverHeight > 0 ? Math.min(body.hoverHeight, 1.2) : 0);
+    const floor = (this.groundAt(v.pos[0], v.pos[2], v.pos[1] + 2.4) ?? b.y0) + clamp(def?.hoverHeight ?? 0, 0, 1.2);
     if (v.pos[1] > floor + 0.05) {
       v.vy -= GRAVITY * dt;
       v.pos[1] = Math.max(floor, v.pos[1] + v.vy * dt);
@@ -695,7 +707,7 @@ export class VehicleSystem {
       const actor = slot >= 0 ? this.host.actor(slot) : null;
       if (!actor || !actor.alive) continue;
       const fire = (actor.buttons & PVP_BUTTON.fire) !== 0, alt = (actor.buttons & PVP_BUTTON.alt) !== 0;
-      if (!fire && !alt) continue;
+      if ((!fire && !alt) || v.duel?.balance.stagger) continue;
       if (!def) {
         // A Frame: the right arm on fire, the left on alt.
         const arms = armsOf(v.frameLoadout ?? actor.loadout.frameLoadout);
@@ -854,7 +866,8 @@ export class VehicleSystem {
     const s = v.snap;
     s.id = v.id; s.kind = v.kind; s.team = v.team;
     s.flags = (v.destroyed ? PVP_VEHICLE_FLAG.destroyed : 0) | (v.boosting ? PVP_VEHICLE_FLAG.boosting : 0) | (v.firing ? PVP_VEHICLE_FLAG.firing : 0)
-      | (v.hp < v.maxHp * 0.3 && !v.destroyed ? PVP_VEHICLE_FLAG.burning : 0) | (v.airborne ? PVP_VEHICLE_FLAG.airborne : 0);
+      | (v.hp < v.maxHp * 0.3 && !v.destroyed ? PVP_VEHICLE_FLAG.burning : 0) | (v.airborne ? PVP_VEHICLE_FLAG.airborne : 0)
+      | (v.destroyed ? 0 : v.duel?.flags ?? 0);
     s.hp = Math.max(0, Math.min(65535, Math.ceil(v.hp)));
     s.pos[0] = v.pos[0]; s.pos[1] = v.pos[1]; s.pos[2] = v.pos[2];
     s.vel[0] = v.vel[0]; s.vel[1] = v.vel[1]; s.vel[2] = v.vel[2];

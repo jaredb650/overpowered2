@@ -1927,6 +1927,35 @@ describe('vehicles and Distraint Frames', () => {
     expect(heli.hp).toBe(now);
   });
 
+  it('boosts across the sight and interrupts both arms during a PvP armor break', () => {
+    const { system, add, run, shots, shells } = rig('frontline', null);
+    const id = system.spawnFrame([100, 0, 0], 0, 1, 0, defaultFrame());
+    const frame = system.get(id)!;
+    const pilot = add(0, 1, [101, 0, 0]), enemy = add(1, 2, [100, 0, -60]);
+    system.enter(pilot.slot, id);
+    pilot.buttons = PVP_BUTTON.dash;
+    pilot.moveX = 1;
+    run(0.2);
+    expect(frame.pos[0]).toBeGreaterThan(104);
+    expect(frame.boosting).toBe(true);
+    const hit = () => system.damage(id, 220, { attacker: enemy.slot, source: 'frame_heavy', point: [0, 0, 0], dir: [0, 0, 1], armorPiercing: true });
+    hit();
+    expect(frame.maxHp - frame.hp).toBeCloseTo(220 * 0.78);
+    hit(); hit();
+    expect(frame.boosting).toBe(false);
+    expect(frame.duel?.balance.stagger).toBeGreaterThan(0);
+    const before = frame.hp;
+    hit();
+    expect(before - frame.hp).toBeCloseTo(220 * 1.45);
+    pilot.buttons |= PVP_BUTTON.fire | PVP_BUTTON.alt;
+    run(0.5);
+    expect(shots.length + shells.length).toBe(0);
+    expect(frame.pos[2]).toBeGreaterThan(0);
+    run(0.4);
+    expect(shots.length + shells.length).toBeGreaterThan(1);
+    expect(frame.duel?.balance.stagger).toBe(0);
+  });
+
   it('drops a Frame a streak called, which fights with its arms and is worth more to destroy', () => {
     const { system, events, shots, shells, scores, add, run } = rig('frontline', null);
     const id = system.spawnFrame([100, 0, 0], 0, 1, 0, defaultFrame());
