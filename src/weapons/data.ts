@@ -806,6 +806,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // A cannon at the shoulder (owner, 2026-12-03): kick 0.045, shake 0.06 and punch 4 until then.
     recoil: 1, kick: 0.065, shake: 0.085, fovPunch: 5.5,
   },
+  fists: {
+    ...BASE, id: 'fists', name: 'FISTS', slot: 5, mode: 'melee',
+    magSize: 0, reserve: 0, maxReserve: 0, reloadTime: 0, drawTime: 0.14,
+    interval: 0.18, damage: 18, canSever: false, force: 46, headshotMult: 1.4,
+    muzzle: 'smg', tracer: 'bullet',
+    sounds: [], reloadFoley: [], drawSound: 'gear_rustle',
+    recoil: 0, kick: 0, shake: 0.012,
+  },
   sword: {
     ...BASE, id: 'sword', name: 'SWORD', slot: 5, mode: 'melee',
     magSize: 0, reserve: 0, maxReserve: 0, reloadTime: 0, drawTime: 0.14,

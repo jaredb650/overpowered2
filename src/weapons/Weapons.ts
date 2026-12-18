@@ -445,7 +445,7 @@ export class Weapons implements WeaponSystem, Guard {
       projectile: (kind, def, speed, damage, trail) => this.fillProjectile(kind, def, speed, damage, trail),
       interval: def => this.interval(def),
     });
-    for (const id of STARTING_LOADOUT) this.own(id);
+    this.issueWeapons(STARTING_LOADOUT);
     this.issueMods();
     this.dropped = new DroppedGuns(ctx, this);
   }
@@ -456,6 +456,12 @@ export class Weapons implements WeaponSystem, Guard {
       this.grantMod(id);
       this.fitMod(id, true);
     }
+  }
+
+  private issueWeapons(weapons: readonly WeaponId[]): void {
+    for (const id of weapons) this.own(id);
+    // PvP only accepts the katana on key 5. Keep its loadout and first draw in sync with the server.
+    if (!this.ctx.pvp?.active) this.own('fists');
   }
 
   /** Adds a weapon, and only that one: a family member is its own unlock. Returns true when the weapon is new. */
@@ -522,7 +528,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.stopEverything();
     this.owned.clear();
     this.slotLast.clear();
-    for (const id of STARTING_LOADOUT) this.own(id);
+    this.issueWeapons(STARTING_LOADOUT);
     for (const id of WEAPON_ORDER) {
       const s = this.slots[id];
       s.cooldown = 0;
@@ -1036,9 +1042,9 @@ export class Weapons implements WeaponSystem, Guard {
     this.stopEverything();
     this.owned.clear();
     this.slotLast.clear();
-    for (const id of weapons) this.own(id);
+    this.issueWeapons(weapons);
     if (grenadeCount !== undefined) this.grenades = grenadeCount;
-    const first = weapons[0]!;
+    const first = weapons[0] ?? 'fists';
     const gun = weapons.find(id => WEAPONS[id].mode !== 'melee') ?? first;
     this.current = first;
     this.lastWeapon = weapons[1] ?? first;
@@ -1062,8 +1068,8 @@ export class Weapons implements WeaponSystem, Guard {
         s.ammo.maxReserve = s.def.maxReserve;
       }
     }
-    // A key draws the first weapon the loadout names on it, so a mission that hands out the autocannon gets the
-    // autocannon on 4, not the Sabot that now comes first there.
+    // Start key 5 on bare hands. Other keys draw the first weapon the loadout names on each.
+    if (this.owned.has('fists')) this.slotLast.set(WEAPONS.fists.slot, 'fists');
     for (const id of weapons) if (!this.slotLast.has(WEAPONS[id].slot)) this.slotLast.set(WEAPONS[id].slot, id);
     this.preRestrictWeapon = null;
     if (this._allowedSlot !== null) {
@@ -1088,6 +1094,7 @@ export class Weapons implements WeaponSystem, Guard {
    * the last gun (unless `allowLast` is true for boss confiscation, where it switches to melee while the gun lies nearby).
    */
   part(id: WeaponId, allowLast = false): GunKit | null {
+    if (id === 'fists') return null;
     if (!allowLast && !keepsAGun(this.owned, id)) return null;
     const fallback = [this.lastGun, this.lastWeapon, ...this.owned].find(o => o !== id && this.owned.has(o) && WEAPONS[o].mode !== 'melee')
       ?? (allowLast ? [...this.owned].find(o => o !== id && this.owned.has(o)) : undefined);
@@ -1325,6 +1332,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   parryMelee(from: THREE.Vector3): boolean {
+    if (this.current === 'fists') return this.sword.blockPunch(from);
     return this.bayonetUp && this.bayonet.checkMelee(from);
   }
 
@@ -1544,7 +1552,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.updateDrySwap(dt);
 
     if (this.kicker.active) {
-      // After a ground knee lands, F is read again early, into the Sparta kick or the roundhouse (Kick.canStart says when).
+      // Read the next press during recovery if the previous strike opened a follow-up.
       if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart) {
         this.startKick();
         if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();

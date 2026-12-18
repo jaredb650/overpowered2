@@ -32,7 +32,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * times 0.4 and seconds times 0.5: a bang dead ahead at 3 m goes from 0.96 for 5.3 s to 0.38 for 1.2 s.
  */
 export const GLARE_SHUTTERS = { strength: 0.4, seconds: 0.5 } as const;
-const MELEE_SRC = /^(sword|greatsword|knife|crowbar|shovel|baton|kick|stomp|slideTackle|legSweep|diveKick|sideKick|flyingKnee|roundhouse|tornado|backKick|wallKick)/;
+const MELEE_SRC = /^(sword|greatsword|fists|knife|crowbar|shovel|baton|kick|stomp|slideTackle|legSweep|diveKick|sideKick|flyingKnee|roundhouse|tornado|backKick|wallKick)/;
 /** True for the player's own swings and kicks (what the Hydraulic Arm flings). */
 export const isMeleeSource = (source: string): boolean => MELEE_SRC.test(source);
 

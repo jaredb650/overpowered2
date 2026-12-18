@@ -672,15 +672,16 @@ function shockWall(core: FxCore, x: number, y: number, z: number, R: number, flo
 /**
  * The flying knee's shockwave (`KNEE_BOOM`): one ease-out refracting pressure wall centred on the contact point
  * (0 to ~4.5 m across in 0.12 s, fading out by 0.25 s) plus 2 dust rings racing out along the floor when the hit is
- * within 1.2 m of the floor. Visual only; layered on top of `kickBurst`.
+ * within 1.2 m of the floor. The spinning heel leaves the floor dust off.
  */
-export function kneeBoom(core: FxCore, position: THREE.Vector3): void {
+export function kneeBoom(core: FxCore, position: THREE.Vector3, floorDust = true): void {
   const { x, y, z } = position;
   const floor = core.floorAt(x, y, z);
   const K = KNEE_BOOM;
   // Real-time clock: the shockwave blasts out violently over 0.12 s even while world time is snapped to 0.01x.
   const bReal = core.realNow - 0.006;
   core.realWalls.addEaseOut(x, y, z, bReal, K.expand, K.life, K.reach, floor, K.opacity, K.refraction, K.start, K.warmth);
+  if (!floorDust) return;
   const b = core.now - 0.006;
   const above = y - floor;
   if (floor <= -1e5 || above > K.floorMax || above < -0.3) return;

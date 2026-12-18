@@ -3117,7 +3117,7 @@ export class Player implements PlayerSystem {
     this.dropT = 0;
     // Remember which kind of dive started even if the weapon changes during the fall.
     const current = (this.ctx as { weapons?: { current?: string } }).weapons?.current;
-    this.dropKind = typeof current === 'string' && isMelee(current) ? 'blade' : 'slam';
+    this.dropKind = typeof current === 'string' && current !== 'fists' && isMelee(current) ? 'blade' : 'slam';
     this.v.y = Math.min(this.v.y, -T.dropKillSpeed);
     this.dropArms = true;
     this.arms(DROP_ARMS);
@@ -3770,7 +3770,9 @@ export class Player implements PlayerSystem {
     if (!this.alive || this.modifiers.invulnerable || (this.parked && !this.exposed) || this.parkGrace > 0) return;
     if (this.interceptor?.(damage)) return;
     if (this.shotBlocker?.(damage)) return;
-    if (damage.type === 'melee' && damage.from && this.ctx.weapons?.parryMelee?.(damage.from)) return;
+    const closeHit = damage.type === 'melee'
+      || (this.ctx.weapons?.current === 'fists' && (damage.type === 'slash' || damage.type === 'contact'));
+    if (closeHit && damage.from && this.ctx.weapons?.parryMelee?.(damage.from)) return;
     const amount = damage.amount * this.modifiers.damageTaken;
     if (amount <= 0) return;
     this.lastDamageT = 0;

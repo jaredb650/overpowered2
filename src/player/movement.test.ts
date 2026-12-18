@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { TAU, wrapAngle } from '../core/math';
 import { BOTS } from './testkit/bots';
 import { LANES } from './testkit/course';
 import { createHeadlessGame, type HeadlessGame } from './testkit/headless';
@@ -249,6 +250,58 @@ describe('level view', () => {
     frames(180);
     expect(game.camera.fov).toBeLessThanOrEqual(VIEW.baseFov + VIEW.fovSpeedAdd + 0.01);
     expect(game.camera.fov).toBeGreaterThan(VIEW.baseFov + VIEW.fovSpeedAdd - 1);
+  });
+
+  it.each([TAU, -TAU])('spins the view %f radians without reversing or interfering with mouse look', turn => {
+    const { camera, ctx, player, input } = game;
+    const cam = ctx.render.camera;
+    for (const fps of [30, 60, 144]) {
+      camera.reset();
+      place(LANES.strafe, 0.1, 0, 1.2);
+      const yaw = player.yaw;
+      camera.turn(-0.026, turn, 0.29, 'spin');
+      let previous = 0;
+      let travel = 0;
+      for (let frame = 0; frame < Math.ceil(0.29 * fps) + 2; frame++) {
+        if (frame === 3) input.simulateLook(12, 0);
+        game.frame(1 / fps);
+        expect(player.yaw).toBeCloseTo(yaw - (frame >= 3 ? 12 * player.sensitivity : 0), 10);
+        const offset = cam.rotation.y - player.yaw;
+        const delta = wrapAngle(offset - previous);
+        expect(delta * Math.sign(turn)).toBeGreaterThanOrEqual(-1e-8);
+        travel += delta;
+        previous = offset;
+      }
+      expect(travel).toBeCloseTo(turn, 8);
+      expect(cam.rotation.y).toBeCloseTo(player.yaw, 10);
+    }
+  });
+
+  it('loads past a full turn, then snaps back to live aim during extension', () => {
+    const { camera, ctx, player, input } = game;
+    const extra = THREE.MathUtils.degToRad(30);
+    const offset = () => wrapAngle(ctx.render.camera.rotation.y - player.yaw);
+    for (const fps of [30, 60, 144]) {
+      camera.reset();
+      place(LANES.strafe, 0.1, 0, 1.2);
+      camera.turn(-0.026, TAU + extra, 0.34, 'spin', 0.29);
+      const windingUp = Math.ceil(0.23 * fps);
+      frames(windingUp, fps);
+      expect(offset()).toBeGreaterThan(extra * 0.6);
+      frames(Math.floor(0.29 * fps) - windingUp, fps);
+      game.frame(0.29 - Math.floor(0.29 * fps) / fps);
+      expect(offset()).toBeCloseTo(extra, 8);
+      // The view stays loaded as the heel starts moving. Most of the return comes in the second half.
+      input.simulateLook(12, 0);
+      game.frame(0.025);
+      expect(player.yaw).toBeCloseTo(1.2 - 12 * player.sensitivity, 10);
+      expect(offset()).toBeGreaterThan(extra * 0.5);
+      expect(offset()).toBeLessThan(extra);
+      game.frame(0.025);
+      expect(offset()).toBeCloseTo(0, 8);
+      frames(3, fps);
+      expect(offset()).toBeCloseTo(0, 8);
+    }
   });
 
   it('sends mouse look to the camera in the same frame at exactly sensitivity per pixel', () => {

@@ -985,6 +985,20 @@ describe('a friend\'s kick, drawn here (kicks-and-parkour 3.10, melee:fx kind ki
     expect(flashes).toHaveLength(0);
   });
 
+  it('keeps a teammate’s spinning back kick clear of both dust layers', async () => {
+    const r = await makeRange();
+    const burst = vi.fn();
+    const boom = vi.fn();
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => k === 'kneeBoom' ? boom : k === 'kickBurst' ? burst : Reflect.get(t, k) });
+    const a = v(0, 0.7, -1.4);
+    const b = v(0, 0, -1);
+    new Watcher(r.ctx, friend()).meleeFx({ kind: 'kickBurst', a, b, c: v(0, 0, 0), x: 19, y: 2, look: 'light' });
+    r.ctx.fx = fx;
+    expect(burst).toHaveBeenCalledWith(a, b, 19, false);
+    expect(boom).toHaveBeenCalledWith(a, false);
+  });
+
   it('on the host, spares the bodies its own kick tracker follows; a guest spares nothing', async () => {
     const r = await makeRange();
     const punts: unknown[][] = [];

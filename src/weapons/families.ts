@@ -14,7 +14,7 @@ const query = typeof location === 'undefined' ? null : new URLSearchParams(locat
 // Every selection in the campaign editor must be reachable, even on a shared number key.
 const custom = CUSTOM_STARTER !== null;
 
-/** `?families=0` leaves every number key with its first weapon only, as before families existed. */
+/** `?families=0` keeps the original weapon on each key. Bare hands are always available alongside the katana. */
 export const FAMILIES_ON = custom || query?.get('families') !== '0';
 
 /** Number keys in the order the wheel walks them: the order their first weapon appears in WEAPON_ORDER. */
@@ -39,7 +39,7 @@ export function inPlay(id: WeaponId): boolean {
 const BY_SLOT = new Map<number, readonly WeaponId[]>();
 for (const slot of SLOT_ORDER) {
   const all = WEAPON_ORDER.filter(id => WEAPONS[id].slot === slot && (MELEE_FOUR_ON || !MELEE_FOUR.has(id)));
-  BY_SLOT.set(slot, FAMILIES_ON ? all : all.slice(0, 1));
+  BY_SLOT.set(slot, FAMILIES_ON ? all : all.slice(0, slot === WEAPONS.fists.slot ? 2 : 1));
 }
 // `?slot8=old`: key 8 is the Buzzsaw alone, as it was, even where the lab's arsenal hands out every gun.
 if (SLOT8_OLD && !custom) BY_SLOT.set(WEAPONS.buzzsaw.slot, ['buzzsaw']);

@@ -12,7 +12,7 @@
 //             (no viewmodels/kicks), the move's length comes from melee/Kick.ts and the camera is left still.
 //
 // The move's cues (viewmodels/kicks) are played on the page's world camera: `cam` through the game camera's own kick
-// spring, `fov` as the game's FOV punch, `camY` as the game camera's lift (CameraRig.liftShape), `camTurn` as its held turn (same shape), and a `hit` cue with
+// spring, `fov` as the game's FOV punch, `camY` as the game camera's lift, `camTurn` as its held turn or full spin, and a `hit` cue with
 // `afterHit` that long after the hit, as Kick plays them. Shake and sounds are not drawn (the sheet is silent and steady).
 const IMPORTS = ['/src/weapons/viewmodels/kicks/index.ts', '/src/weapons/melee/kickData.ts', '/src/player/moveMath.ts', '/src/player/tuning.ts', '/src/player/CameraRig.ts'];
 
@@ -37,9 +37,11 @@ export default async function kickSheet(page, h) {
     let springStep;
     let VIEW;
     let liftShape = null;
+    let spinYaw;
     try {
       const [kicks, data, math, tuning, rigMod] = await Promise.all(imports.map(p => import(p)));
       liftShape = rigMod.liftShape ?? null;
+      spinYaw = rigMod.spinYaw;
       def = kicks.KICK_DEFS[move];
       if (!def) throw new Error(`KICK must be a KickMove, one of ${Object.keys(kicks.KICK_DEFS).join(', ')}`);
       T = data.timesOf(move);
@@ -82,7 +84,10 @@ export default async function kickSheet(page, h) {
     const later = [];
     const play = q => {
       if (q.camY && liftShape) lifts.push({ metres: q.camY[0], left: q.camY[1], duration: q.camY[1] });
-      if (q.camTurn && liftShape) turns.push({ p: q.camTurn[0], y: q.camTurn[1], left: q.camTurn[2], duration: q.camTurn[2] });
+      if (q.camTurn && liftShape) {
+        const [p, y, duration, mode, peakAt = duration] = q.camTurn;
+        turns.push({ p, y, left: duration, duration, spin: mode === 'spin', peakAt });
+      }
       if (q.cam) {
         kp.x += q.cam[0];
         ky.x += q.cam[1];
@@ -146,9 +151,11 @@ export default async function kickSheet(page, h) {
         for (const h of turns) {
           if (h.left <= 0) continue;
           h.left = Math.max(0, h.left - dt);
-          const k = liftShape(1 - h.left / h.duration);
+          if (h.left === 0) continue;
+          const elapsed = h.duration - h.left;
+          const k = liftShape(elapsed / h.peakAt);
           tp += h.p * k;
-          ty += h.y * k;
+          ty += h.spin ? spinYaw(h.y, elapsed, h.peakAt, h.duration) : h.y * k;
         }
         cam.rotation.set(base.p + kp.x + tp, base.y + ky.x + ty, base.r + kr.x, 'YXZ');
         let lift = 0;

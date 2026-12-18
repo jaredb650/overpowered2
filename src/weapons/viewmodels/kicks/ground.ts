@@ -8,7 +8,8 @@
  */
 import * as THREE from 'three';
 import type { KickMove } from '../../../core/gameplay';
-import { GROUND_SIDE_KICK, KICK, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, STOMP, timesOf } from '../../melee/kickData';
+import { TAU } from '../../../core/math';
+import { AXE_KICK, SPINNING_BACK_KICK, GROUND_SIDE_KICK, KICK, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, STOMP, timesOf } from '../../melee/kickData';
 import { bend, DRIVES, driveAnim, ease as smooth } from './drive';
 import { followArc, LEG_REACH, SHIN, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut } from './types';
@@ -17,10 +18,10 @@ export { GROUND_SIDE_TIMES } from './drive';
 
 export type GroundMove =
   | 'kick' | 'groundKnee' | 'groundSideKick' | 'backKick' | 'roundhouseL' | 'roundhouseR' | 'slideTackle' | 'legSweepL' | 'legSweepR'
-  | 'hopOver' | 'stomp';
+  | 'hopOver' | 'stomp' | 'axeKick' | 'spinningBackKick';
 
 export const DONE: KickMove[] = [
-  'groundKnee', 'groundSideKick', 'kick', 'backKick', 'roundhouseL', 'roundhouseR', 'slideTackle', 'legSweepL', 'legSweepR', 'hopOver',
+  'groundKnee', 'groundSideKick', 'axeKick', 'spinningBackKick', 'kick', 'backKick', 'roundhouseL', 'roundhouseR', 'slideTackle', 'legSweepL', 'legSweepR', 'hopOver',
 ];
 
 /** Tuned by eye from the camera, view space (x right, y up, -z ahead, eye at the origin), except `slideTackle` (`body`). */
@@ -676,7 +677,48 @@ const sweepCues = (dir: 1 | -1): Cue[] => {
 /** Law 8's caps for the sweep's own camera (`SWEEP_CAM`); every other move keeps 0.08 pitch and 0.18 yaw. */
 const SWEEP_CAPS = { camPitch: 0.18, camYaw: 0.44 } as const;
 
+// Raise outside the sightline, unfold above the target and cut down the middle with the back of the heel.
+const axeAnim: KickAnim = (f, out) => {
+  const k = AXE_KICK;
+  const t = f.t;
+  const lift = smooth(t / (k.chamberEnd - 0.022));
+  const open = smooth((t - 0.042) / 0.118);
+  const chop = clamp01((t - k.chamberEnd) / (k.impactAt - k.chamberEnd)) ** 2.2;
+  const through = smooth((t - k.impactAt) / 0.105);
+  const give = f.hitT < 0 ? 0 : Math.sin(Math.PI * clamp01(f.hitT / 0.086));
+  const fold = smooth((t - 0.325) / (k.duration - 0.325));
+  const leg = out.R;
+  const height = -0.76 + 0.98 * lift - 0.31 * chop - 0.55 * through + 0.17 * give - 0.27 * fold;
+  leg.ankle.set(0.24 + 0.13 * Math.sin(lift * Math.PI) - 0.04 * lift - 0.175 * chop + 0.17 * fold,
+    height, -0.49 - 0.39 * lift - 0.15 * chop + 0.14 * through + 0.47 * fold);
+  const straight = open * (1 - fold);
+  _ch.set(0.08, 0.86 - straight * (1.2 + height), 0.12 + 0.83 * straight).normalize();
+  _out.set(0.13, -0.68 - height * 0.62, 0.62 + 0.16 * straight).normalize();
+  leg.toe.set(0.32, 0.42 + 0.52 * straight, -0.85 + 1.27 * straight);
+  bend(leg, _ch, _out);
+  out.L.visible = false;
+  out.dip = smooth(t / 0.095) * (1 - smooth((t - 0.335) / 0.155));
+};
+
+// Look past the target at full chamber. The heel and view meet the aim together.
+const BACK_KICK_YAW = TAU + THREE.MathUtils.degToRad(30);
+
 export const DEFS: KickDefs<GroundMove> = {
+  axeKick: def(axeAnim, [
+    { at: 0, camTurn: [0.036, -0.025, 0.29], camY: [0.048, 0.31], sound: ['gear_rustle', 0.5, 1.1] },
+    { at: AXE_KICK.chamberEnd, cam: [0, 0.012, 0], sound: ['kick_swing', 1.1, 1.16], fov: [2.8, 0.16] },
+    { at: AXE_KICK.impactAt, cam: [-0.04, 0, 0.026], camY: [-0.055, 0.19] },
+    { at: 'hit', shake: AXE_KICK.shake, sound: ['head_thud', 0.92, 0.96] },
+  ], { kind: 'axe', leg: 'R', face: 'heel',
+    slow: { holdMax: 0.05, extendMax: 0.05, path: 0.35, peakSpeed: 14, recoilWithin: 0.14 } }),
+  spinningBackKick: def(driveAnim('spinningBackKick'), [
+    { at: 0, camTurn: [-0.026, BACK_KICK_YAW, SPINNING_BACK_KICK.impactAt, 'spin', SPINNING_BACK_KICK.chamberEnd],
+      camY: [-0.052, 0.4], sound: ['gear_rustle', 0.8, 0.82] },
+    { at: 0.15, cam: [0, 0, -0.05], fov: [-2, 0.16] },
+    { at: SPINNING_BACK_KICK.chamberEnd, cam: [0, 0, 0.014], sound: ['kick_swing', 1.25, 0.76], fov: [6, 0.19] },
+    { at: 'hit', cam: [0.05, 0, 0.032], shake: SPINNING_BACK_KICK.shake, sound: ['hit_punch', 1.1, 0.72] },
+  ], { kind: 'thrust', leg: 'R', face: 'heel', camYaw: BACK_KICK_YAW,
+    slow: { holdMax: 0.12, extendMax: 0.06, path: 0.55, peakSpeed: 14, recoilWithin: 0.23 } }),
   kick: def(driveAnim('kick'), [
     { at: 0, sound: ['kick_swing', 1, 1, 0.05], cam: [0.010, 0, -0.010] },
     { at: timesOf('kick').chamberEnd + 0.01, cam: [-0.024, 0.016, -0.024], fov: [3.2, 0.12] },

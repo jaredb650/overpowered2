@@ -27,7 +27,7 @@ import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance
 import { MODS, moddedDef } from './mods';
 import { ENERGY, KATANA_RICOCHET } from './melee/data';
 import { KICK_RULES } from './melee/kickData';
-import { deflectFx } from './melee/show';
+import { deflectFx, kickBurstFx } from './melee/show';
 import { FLURRY_SINK, StabHold, pullFx, stabCorpseAt, stabLivingAt } from './melee/stabSink';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
@@ -96,6 +96,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   knife: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   crowbar: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   shovel: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
+  fists: { kind: 'melee', sees: 'empty hands, punch gesture and swing sound' },
   baton: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   judge: { kind: 'rounds', sees: `${BULLET}; a fanned shot goes to the head it locked` },
   rivet: { kind: 'rounds', sees: BULLET },
@@ -698,7 +699,8 @@ export class Watcher {
     if (!row) return;
     WATCHED.kicks++;
     const spare = this.ctx.coop?.hosting ? this.spareKicked : undefined;
-    const thrown = this.ctx.gore.punt?.(e.a, e.b, e.y, R.cosHalf, e.x, R.near, R.edge, row[1], undefined, spare) ?? 0;
+    const cone = e.look === 'spinningBackKick' ? R.spinCosHalf : R.cosHalf;
+    const thrown = this.ctx.gore.punt?.(e.a, e.b, e.y, cone, e.x, R.near, R.edge, row[1], undefined, spare) ?? 0;
     WATCHED.kickPunts += thrown;
     this.shooter.muzzle(this.muzzleAt);
     this.say('kick_swing', 1, 1, 0, 0.05);
@@ -709,15 +711,13 @@ export class Watcher {
   }
 
   /**
-   * A friend's hard kick landing on a man (`melee:fx` kind `kickBurst`): the same impact burst their screen drew, at the contact
-   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). When `y >= 1` (flying knee),
-   * also draws the `kneeBoom` shockwave at `a` and plays `knee_land` positionally there (never flashes this player's screen).
+   * A friend's hard kick draws the same effect as the kicker sees. Both shockwave variants
+   * also play the positional impact sound here, without flashing this player's screen.
    */
   private kickBurst(e: MeleeFx): void {
     WATCHED.kickBursts++;
-    this.ctx.fx.kickBurst?.(e.a, e.b, e.x);
+    kickBurstFx(this.ctx, e.a, e.b, e.x, e.y);
     if (e.y >= 1) {
-      this.ctx.fx.kneeBoom?.(e.a);
       const o = this.heard;
       o.position = e.a;
       o.volume = 1;

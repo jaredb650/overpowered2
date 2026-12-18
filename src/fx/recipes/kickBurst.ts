@@ -2,12 +2,13 @@
  * A really hard kick landing on a man (owner, 2026-12-06: something on screen that says "damn, this guy got hit really hard"):
  * a burst of air and dust at the contact point, blown on along the kick.
  *
- *   kickBurst(core, point, dir, speed): boolean
+ *   kickBurst(core, point, dir, speed, budget?, dust?): boolean
  *
  * - `point`: where the boot (or knee) met him. `dir`: the way the kick throws him (unit length, need not be flat).
  * - `speed`: how fast the kick throws him, m/s (enemies/damage.ts `kickThrowSpeed`): the burst is sized by it, `speed / 18`
  *   clamped to 0.7 to 1.5. Which kicks get one is the kick's call (weapons/melee/kickBurst.ts `kickBursts`).
  *
+ * With dust off the spinning back kick keeps the air ring and grit so the target stays visible.
  * What it draws, all cold grey and white (the world is cold blue; the warm colours are the player's guns' and the blood's):
  * - a dense pale pop at the contact, open on the first frame and gone in a fifth of a second;
  * - a fast puff of dust and grit-dust blown out along the kick, braked hard by the air, in a narrow cone;
@@ -86,7 +87,7 @@ const _d = new THREE.Vector3();
 export const kickBurstScale = (speed: number): number =>
   clamp(speed / KICK_BURST.refSpeed, KICK_BURST.minScale, KICK_BURST.maxScale);
 
-export function kickBurst(core: FxCore, point: THREE.Vector3, dir: THREE.Vector3, speed: number, budget: KickBurstBudget = BUDGET): boolean {
+export function kickBurst(core: FxCore, point: THREE.Vector3, dir: THREE.Vector3, speed: number, budget: KickBurstBudget = BUDGET, dust = true): boolean {
   const now = core.now;
   const frame = budget.frame;
   if (frame.now !== now) {
@@ -118,21 +119,21 @@ export function kickBurst(core: FxCore, point: THREE.Vector3, dir: THREE.Vector3
   const s = core.smoke;
 
   // The pop: one pale knot, open at once and gone in a fifth of a second.
-  {
-    const end = 0.55 * k;
-    s.begin(POP, 0.6, b, 0.2, end * 0.55, end, 9, 0, 0.45, SmokeMode.Lit);
+  if (dust) {
+    const popSize = 0.55 * k;
+    s.begin(POP, 0.6, b, 0.2, popSize * 0.55, popSize, 9, 0, 0.45, SmokeMode.Lit);
     s.add(x, y, z, dx * 2.5 * k, dy * 2.5 * k, dz * 2.5 * k, rand(-1, 1));
-  }
-  // The puff: dust blown on along the kick in a narrow cone, braked hard, each knot a few milliseconds after the last.
-  for (let i = 0; i < KICK_BURST.dust; i++) {
-    const grow = rand(0.7, 1.3);
-    const a = rand(0, 6.2832);
-    const cone = rand(0.05, 0.42);
-    const ca = Math.cos(a) * cone, sa = Math.sin(a) * cone;
-    const v = KICK_BURST.dustSpeed * k * rand(0.55, 1.3);
-    const end = 0.6 * k * grow;
-    s.begin(DUST[i % 3]!, 0.34 / (0.5 + grow * 0.5), b + i * 0.006, KICK_BURST.dustLife * rand(0.75, 1.25), end * 0.3, end, 7, 0.15, 0.55, SmokeMode.Lit);
-    s.add(x, y, z, (dx + _t.x * ca + _b.x * sa) * v, (dy + _t.y * ca + _b.y * sa) * v, (dz + _t.z * ca + _b.z * sa) * v, rand(-1.2, 1.2));
+    // The puff: dust blown on along the kick in a narrow cone, braked hard, each knot a few milliseconds after the last.
+    for (let i = 0; i < KICK_BURST.dust; i++) {
+      const grow = rand(0.7, 1.3);
+      const a = rand(0, 6.2832);
+      const cone = rand(0.05, 0.42);
+      const ca = Math.cos(a) * cone, sa = Math.sin(a) * cone;
+      const v = KICK_BURST.dustSpeed * k * rand(0.55, 1.3);
+      const end = 0.6 * k * grow;
+      s.begin(DUST[i % 3]!, 0.34 / (0.5 + grow * 0.5), b + i * 0.006, KICK_BURST.dustLife * rand(0.75, 1.25), end * 0.3, end, 7, 0.15, 0.55, SmokeMode.Lit);
+      s.add(x, y, z, (dx + _t.x * ca + _b.x * sa) * v, (dy + _t.y * ca + _b.y * sa) * v, (dz + _t.z * ca + _b.z * sa) * v, rand(-1.2, 1.2));
+    }
   }
   // The ring of air: a thin disc square to the kick, eased out to its radius in 0.12 s on normal kicks.
   // Under extreme slow-mo (0.01x flying-knee beat), run a real-time water-like refraction hoop paired with a

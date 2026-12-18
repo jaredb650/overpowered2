@@ -13,7 +13,7 @@ import type { EnemyId } from '../core/gameplay';
 import { rigInfo } from '../gore/rigInfo';
 import { makeCtx } from '../sandbox/harness';
 import { FLYING_KILL_SOURCES, packKickWire, unpackKickGore, unpackSplatFromWire, wallSplatterSize } from '../weapons/melee/kickGore';
-import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
+import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, KICK, KICK_RULES, SPINNING_BACK_KICK, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
 import { enlist, Soldier } from './outpost/soldier';
@@ -68,6 +68,7 @@ function world(wallZ: number | null = null) {
       flings.push({ char: c, velocity: impulse.clone().divideScalar(rigInfo(c.rig).mass), keep });
       return true;
     }),
+    rebound: vi.fn(),
     aloft: vi.fn((_c: CharacterInstance, lie: number) => alofts.push(lie)),
     carry: vi.fn((c: CharacterInstance, pull: (p: THREE.Vector3, v: THREE.Vector3) => void) => {
       const d = downs.get(c);
@@ -169,6 +170,66 @@ describe('plan 3.14: the ground knee and the launch after it', () => {
     expect(v.y).toBeGreaterThanOrEqual(8.0);
     expect(v.y).toBeLessThanOrEqual(8.8);
     expect(flat(v)).toBeLessThan(1.5);
+  });
+
+  it('keeps a live target on his feet through repeated lead jabs to the head', () => {
+    const w = world();
+    const e = w.spawn();
+    const dir = new THREE.Vector3(0, 0, -1);
+    for (let i = 0; i < 2; i++) w.manager.applyDamage(e, hit('fists', dir, 46, 18, { region: 'head', bone: B.head, headshotMult: 1.4 }));
+    expect(e.alive).toBe(true);
+    expect(w.knocks).toHaveLength(0);
+  });
+
+  it('puffs at the impact of blunt hits in proportion to force, skipping edges and bullets', () => {
+    const w = world();
+    const dust = vi.fn();
+    w.ctx.fx = new Proxy(w.ctx.fx, { get: (obj, k) => k === 'dust' ? dust : Reflect.get(obj, k) });
+    const dir = new THREE.Vector3(0, 0, -1);
+    w.manager.applyDamage(w.spawn(), hit('fists', dir, 46));
+    expect(dust).toHaveBeenCalledWith(new THREE.Vector3(0, 1.1, -2), expect.anything(), expect.any(Number));
+    w.manager.applyDamage(w.spawn(), hit('kick', dir, 260));
+    w.manager.applyDamage(w.spawn(), hit('frame_kick', dir, 2950, 550, { type: 'crush' }));
+    w.manager.applyDamage(w.spawn(), hit('sword', dir, 55, 5, { type: 'slash' }));
+    w.manager.applyDamage(w.spawn(), hit('smg', dir, 55, 5, { type: 'bullet' }));
+    expect(dust).toHaveBeenCalledTimes(3);
+    expect(dust.mock.calls[1]![2]).toBeGreaterThan(dust.mock.calls[0]![2]);
+    expect(dust.mock.calls[2]![2]).toBeGreaterThan(dust.mock.calls[1]![2]);
+  });
+
+  it('the axe staggers standing targets, spikes a ragdoll and arms a single bounce for the heel thrust', () => {
+    const w = world();
+    const standing = w.spawn();
+    const axe = () => hit('kickAxe', new THREE.Vector3(0, -1, -0.08), 185, 14, { region: 'head' });
+    w.manager.applyDamage(standing, axe());
+    expect(standing.stagger).toBeGreaterThan(0);
+    expect(w.knocks).toHaveLength(0);
+    expect(w.gore.rebound).not.toHaveBeenCalled();
+    const e = w.spawn('trooper', -2.4);
+    w.down(e, 2, false);
+    w.manager.applyDamage(e, axe());
+    expect(w.flings[0]!.velocity.y).toBeLessThan(-15);
+    expect(w.gore.rebound).toHaveBeenCalledWith(e.char, expect.any(Number));
+    w.manager.applyDamage(e, hit('kickSpin', new THREE.Vector3(0, 0, -1), SPINNING_BACK_KICK.force));
+    expect(w.flings[1]!.velocity.z).toBeCloseTo(-19);
+    expect(w.flings[1]!.velocity.y).toBeCloseTo(4.2);
+    expect(w.gore.rebound).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits the back kick launch and contact dust even at full approach speed, on a kill or a surviving target', () => {
+    for (const killing of [false, true]) {
+      const w = world();
+      const e = w.spawn();
+      w.down(e, 1, false);
+      if (killing) e.health = 1;
+      const dust = vi.fn();
+      w.ctx.fx = new Proxy(w.ctx.fx, { get: (obj, k) => k === 'dust' ? dust : Reflect.get(obj, k) });
+      w.manager.applyDamage(e, hit('kickSpin', new THREE.Vector3(0, 0, -1), SPINNING_BACK_KICK.force * 1.75));
+      const launch = killing ? w.ragdolls.find(r => r.throw)?.throw : w.flings[0]?.velocity;
+      expect(launch?.length()).toBeCloseTo(23);
+      expect(launch?.y).toBeGreaterThan(0);
+      expect(dust).toHaveBeenCalledWith(expect.anything(), expect.anything(), 0.24);
+    }
   });
 
   it('a Sparta kick on a man in the air flings him 18 m/s or more flat, and holds him aloft 1.2 s', () => {

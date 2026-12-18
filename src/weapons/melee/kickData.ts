@@ -591,9 +591,28 @@ export const GROUND_KNEE = {
   kickScale: 1.4,
   throw: { away: 0.6, up: 6.0, topple: 0.6 } as KickThrow,
   heavy: false,
-  /** After a hit, F is read again from `earlyFrom` to `earlyUntil` seconds after the hit, into the Sparta kick or the roundhouse only. */
+  /** After a hit the axe kick opens immediately, the push and roundhouse at `earlyFrom`. All close at `earlyUntil`. */
   earlyFrom: 0.12,
   earlyUntil: 0.45,
+} as const;
+
+// Hit-confirmed ground chain. Leave enough life on a fresh trooper for the heel thrust.
+export const AXE_KICK = {
+  duration: 0.49, chamberEnd: 0.19, impactAt: 0.24, liveEnd: 0.31, cooldown: 0.08,
+  reach: 2.85, halfWidth: 0.48, verticalReach: 3.25,
+  damage: 14, force: 185, hitStop: 0.065, killStop: 0.085, shake: 0.44,
+  spike: 19, rebound: 7.8, stagger: 0.42, followUntil: 0.48,
+} as const;
+
+export const SPINNING_BACK_KICK = {
+  duration: 0.64, chamberEnd: 0.29, impactAt: 0.34, liveEnd: 0.415, cooldown: 0.11,
+  // Plant through the turn, then glide straight into the extension, leaving room for a close target.
+  slideAt: 0.20, slideDistance: 0.8, stopShort: 0.46,
+  reach: 3.8, halfWidth: 0.25, verticalReach: 1.42,
+  damage: 100, force: 370, hitStop: 0.085, killStop: 0.1, shake: 0.64,
+  // Keep the lift so the target clears the boot, even at the slower forward speed.
+  throw: { away: 19, up: 4.2, topple: 3.6 }, throwCap: 23,
+  dustScale: 0.24,
 } as const;
 
 /** On the ground, W: a chambered, powerful side kick that keeps run speed when open and paces into a homing target. Source `kickSide`. */
@@ -657,6 +676,8 @@ export const KICK_SOURCE_OF: Readonly<Record<KickMove, string>> = {
   boostKick: 'kickBoost',
   hopOver: 'kickHop',
   groundKnee: 'kickKnee',
+  axeKick: 'kickAxe',
+  spinningBackKick: 'kickSpin',
   groundSideKick: 'kickSide',
   springOff: '',
 };
@@ -681,6 +702,8 @@ export const KICK_BASE_FORCE: Readonly<Record<string, number>> = {
   kickLedge: LEDGE_KICK.force,
   kickBoost: BOOST_KICK.force,
   kickKnee: GROUND_KNEE.force,
+  kickAxe: AXE_KICK.force,
+  kickSpin: SPINNING_BACK_KICK.force,
   kickSide: GROUND_SIDE_KICK.force,
 };
 
@@ -732,7 +755,7 @@ export const KICK_RULES = {
    * `impulsePer` x the move's speed below x the speed scale. Nothing refills, nothing bounces.
    */
   corpse: {
-    hip: 0.7, sweepDrop: 1.2, rangeAdd: 0.4, cosHalf: 0.64, near: 1.0, edge: 1.0, impulsePer: 100, maxBodies: 8,
+    hip: 0.7, sweepDrop: 1.2, rangeAdd: 0.4, cosHalf: 0.64, spinCosHalf: 0.985, near: 1.0, edge: 1.0, impulsePer: 100, maxBodies: 8,
     soundVolume: 0.8, downedShare: 0.7,
     /** m/s a body is thrown, and its lift, by move. */
     throws: {
@@ -740,7 +763,7 @@ export const KICK_RULES = {
       slideTackle: [12, 0.3], legSweepL: [6, 0.6], legSweepR: [6, 0.6],
       diveKick: [12, 0.25], tornadoL: [11, 0.25], tornadoR: [11, 0.25], wallKickL: [11, 0.25], wallKickR: [11, 0.25],
       vaultKick: [11, 0.25], flyingSideKick: [14, 0.15], dashKick: [13, 0.15], flyingKnee: [32, 0.12], boostKick: [17, 0.12],
-      groundKnee: [4, 0.9], groundSideKick: [11, 0.20],
+      groundKnee: [4, 0.9], spinningBackKick: [16, 0.22], groundSideKick: [11, 0.20],
     } as Readonly<Partial<Record<KickMove, readonly [number, number]>>>,
   },
 } as const;
@@ -787,6 +810,8 @@ const TIMES: Readonly<Record<KickMove, KickTimes>> = {
   ledgeKick: times(LEDGE_KICK.duration, LEDGE_KICK.chamberEnd, LEDGE_KICK.impactAt, LEDGE_KICK.liveEnd),
   boostKick: times(BOOST_KICK.duration, BOOST_KICK.chamberEnd, BOOST_KICK.impactAt, BOOST_KICK.liveEnd),
   hopOver: times(HOP_OVER.duration, 0, HOP_OVER.impactAt, HOP_OVER.impactAt),
+  axeKick: times(AXE_KICK.duration, AXE_KICK.chamberEnd, AXE_KICK.impactAt, AXE_KICK.liveEnd),
+  spinningBackKick: times(SPINNING_BACK_KICK.duration, SPINNING_BACK_KICK.chamberEnd, SPINNING_BACK_KICK.impactAt, SPINNING_BACK_KICK.liveEnd),
   groundKnee: times(GROUND_KNEE.duration, GROUND_KNEE.chamberEnd, GROUND_KNEE.impactAt, GROUND_KNEE.liveEnd),
   groundSideKick: times(GROUND_SIDE_KICK.duration, GROUND_SIDE_KICK.chamberEnd, GROUND_SIDE_KICK.impactAt, GROUND_SIDE_KICK.liveEnd),
   springOff: times(SPRING_OFF.duration, 0, 0, 0),
@@ -838,6 +863,8 @@ export const LEG_REACH: Readonly<Record<KickMove, number>> = {
   kick: 1.0,
   backKick: 1.0,
   groundKnee: 0.55,
+  axeKick: 1.0,
+  spinningBackKick: 1.0,
   groundSideKick: 1.0,
   roundhouseL: 1.0,
   roundhouseR: 1.0,

@@ -6,6 +6,7 @@ import type { ViewDef } from '../def';
 import { autocannonDef, sabotDef } from './autocannon';
 import { awlDef } from './awl';
 import { augerDef } from './auger';
+import { fistsDef } from './fists';
 import { batonDef } from './baton';
 import { crowbarDef } from './crowbar';
 import { deuceDef } from './deuce';
@@ -59,6 +60,7 @@ const DEF_FACTORIES: Record<string, (kit: Kit) => ViewDef> = {
   shotgun: shotgunDef,
   rocket: rocketDef,
   autocannon: autocannonDef,
+  fists: fistsDef,
   sword: swordDef,
   greatsword: greatswordDef,
   judge: judgeDef,

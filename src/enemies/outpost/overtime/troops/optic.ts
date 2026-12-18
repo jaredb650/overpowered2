@@ -708,6 +708,7 @@ const WEAPON_PHRASES: Readonly<Record<WeaponId, string>> = {
   knife: 'a knife',
   crowbar: 'a crowbar',
   shovel: 'a shovel',
+  fists: 'bare hands',
   baton: 'a baton',
   judge: 'the revolver',
   rivet: 'the pistol',

@@ -66,6 +66,8 @@ export interface KickMetrics {
   readonly leg: 'L' | 'R';
   /** Law 1. Hip to ankle at `chamberEnd` (NaN for a knee); the knee's rise from the start; the knee in the picture. */
   readonly fold: number;
+  /** The striking joint's downward travel from the chamber to impact (metres). */
+  readonly drop: number;
   readonly kneeRise: number;
   readonly kneeSeen: boolean;
   /** Law 2. Seconds round `chamberEnd` the striking point moves under 1 m/s. */
@@ -210,7 +212,8 @@ export function measure(move: KickMove): KickMetrics {
   const T = timesOf(move);
   const law = def.law;
   const knee = law.kind === 'knee';
-  const swing = law.kind === 'swing';
+  const axe = law.kind === 'axe';
+  const swing = law.kind === 'swing' || axe;
   const limits = law.slow ?? {
     holdMax: LAW_LIMITS.holdMax, extendMax: LAW_LIMITS.extendMax, path: swing ? LAW_LIMITS.pathSwing : LAW_LIMITS.pathThrust,
     peakSpeed: LAW_LIMITS.peakSpeed, recoilWithin: LAW_LIMITS.recoilWithin,
@@ -234,6 +237,7 @@ export function measure(move: KickMove): KickMetrics {
   const ci = (law.chamberLeg ?? law.leg) === 'L' ? 0 : 1;
   const C = missRun.pts[ci]!;
   const fold = knee ? NaN : v(M[HIP]!, iCh, _a).distanceTo(v(M[ANKLE]!, iCh, _b));
+  const drop = S[iCh * 3 + 1]! - S[iImp * 3 + 1]!;
   const kneeRise = v(C[KNEE]!, iCh, _a).y - v(C[KNEE]!, 0, _b).y;
   const kneeSeen = inPicture(v(C[KNEE]!, iCh, _a), 1, LAW_LIMITS.kneeMargin);
 
@@ -252,7 +256,8 @@ export function measure(move: KickMove): KickMetrics {
   // Law 3: the extension, from the hold's end to full reach. A thrust's reach is how far the point has gone from the chamber;
   // a swing's is how straight the leg is.
   const winEnd = Math.min(n - 1, Math.max(iLive, iImp + Math.round(0.1 * RATE)));
-  const reachAt = (i: number): number => swing
+  // An axe kick is already straight overhead. Its heel reaches farthest forward as it passes through the target.
+  const reachAt = (i: number): number => axe ? S[holdEnd * 3 + 2]! - S[i * 3 + 2]! : swing
     ? v(M[HIP]!, i, _a).distanceTo(v(M[ANKLE]!, i, _b))
     : v(S, i, _a).distanceTo(v(S, holdEnd, _b));
   let maxReach = 0;
@@ -283,9 +288,13 @@ export function measure(move: KickMove): KickMetrics {
   // Law 4.
   let lead = Infinity;
   const mid = Math.round(holdEnd + (iFull - holdEnd) / 2);
-  for (let i = mid; i <= iFull; i++) lead = Math.min(lead, _a.subVectors(v(S, i, _b), v(R, i, _c)).dot(_line));
+  for (let i = mid; i <= iFull; i++) {
+    _a.subVectors(v(S, i, _b), v(R, i, _c));
+    lead = Math.min(lead, axe ? -_a.z : _a.dot(_line));
+  }
   if (!Number.isFinite(lead)) lead = NaN;
-  const face = faceAngle(M, iImp, law.face, law.leg, strike);
+  const face = axe ? v(M[TOE]!, iImp, _a).negate().angleTo(strike) * 180 / Math.PI
+    : faceAngle(M, iImp, law.face, law.leg, strike);
 
   // Law 5.
   const impactError = iFull / RATE - T.impactAt;
@@ -398,7 +407,7 @@ export function measure(move: KickMove): KickMetrics {
 
   return {
     move, kind: law.kind, leg: law.leg,
-    fold, kneeRise, kneeSeen,
+    fold, drop, kneeRise, kneeSeen,
     hold, extendTime, extendPath, peakSpeed, speedUp,
     lead, face,
     impactError, loadHit, loadMiss, impactOnScreen,
@@ -449,7 +458,10 @@ export function lawFailures(m: KickMetrics): string[] {
   if (m.kind === 'stomp') return out;
   const strike = m.kind !== 'step';
   if (strike) {
-    if (m.kind !== 'knee') need(m.fold <= L.fold, `1 fold ${f2(m.fold)} > ${L.fold}`);
+    if (m.kind === 'axe') {
+      need(m.fold >= 0.82, `1 straight leg ${f2(m.fold)} < 0.82`);
+      need(m.drop >= 0.28, `1 heel drop ${f2(m.drop)} < 0.28`);
+    } else if (m.kind !== 'knee') need(m.fold <= L.fold, `1 fold ${f2(m.fold)} > ${L.fold}`);
     need(m.kneeRise >= L.kneeRise, `1 kneeRise ${f2(m.kneeRise)} < ${L.kneeRise}`);
     need(m.kneeSeen, '1 kneeSeen: the knee is not in the picture at chamberEnd');
     const X = m.limits;
@@ -464,7 +476,7 @@ export function lawFailures(m: KickMetrics): string[] {
     need(m.loadHit >= L.loadMin && m.loadHit <= L.loadMax, `5 load on a hit ${f2(m.loadHit)} not ${L.loadMin}..${L.loadMax}`);
     need(m.loadMiss <= L.missLoad, `5 load on a miss ${f2(m.loadMiss)} > 0`);
     need(m.impactOnScreen, '5 impactOnScreen: the striking point is outside the middle 70 % at impactAt');
-    if (m.kind === 'swing') {
+    if (m.kind === 'swing' || m.kind === 'axe') {
       need(m.follow >= L.follow, `6 follow ${f2(m.follow)} < ${L.follow}`);
       need(m.offPlane <= L.offPlane, `7 offPlane ${f2(m.offPlane)} > ${L.offPlane}`);
     } else {

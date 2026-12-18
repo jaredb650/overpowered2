@@ -24,6 +24,7 @@ const LOOKS: Record<string, [Kit, Stance]> = {
   minigun: [[{ model: 'minigun', socket: 'handR' }], 'heavy'],
   pistol: [[{ model: 'pistol', socket: 'handR' }], 'pistol'],
   sniperRifle: [[{ model: 'sniperRifle', socket: 'handR' }], 'rifle'],
+  fists: [[], 'blades'],
   blade: [[{ model: 'blade', socket: 'handR' }], 'blades'],
   flamer: [[{ model: 'flamer', socket: 'handR' }], 'rifle'],
 };
@@ -31,6 +32,7 @@ const LOOKS: Record<string, [Kit, Stance]> = {
 export const AKIMBO_TAG = '-ak';
 /** Weapon id to prop. Anything new and unlisted is drawn as the SMG. */
 export function propFor(weapon: string): keyof typeof LOOKS {
+  if (weapon === 'fists') return 'fists';
   if (/^(shotgun|thresher|deuce|bodkin|billhook|mattock)/.test(weapon)) return 'shotgun';
   if (/^(rocket|quiver|mgl|sabot|auger|howitzer|satchel)/.test(weapon)) return 'launcher';
   if (/^(autocannon|piledriver|buzzsaw|metalstorm)/.test(weapon)) return 'minigun';

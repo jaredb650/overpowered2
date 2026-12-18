@@ -146,8 +146,8 @@ describe('locks', () => {
     expect(SHOP_CONTRACTS).not.toContain('dogfight');
   });
 
-  it('lists every player weapon: the caches\' guns for sale, the issued ones as issued, each with a price, a wave and a line', () => {
-    expect(new Set(listedWeapons())).toEqual(new Set(WEAPON_ORDER.filter(inPlay)));
+  it('lists every weapon except bare hands: the caches\' guns for sale, the issued ones as issued, each with a price, a wave and a line', () => {
+    expect(new Set(listedWeapons())).toEqual(new Set(WEAPON_ORDER.filter(id => id !== 'fists' && inPlay(id))));
     expect(listedWeapons()).toContain('piledriver');
     expect(listedWeapons()).toContain('kiln');
     for (const id of CACHE_ORDER.filter(id => !STARTING_WEAPONS.includes(id))) expect(issued(WEAPON_WARES[id]!)).toBe(false);

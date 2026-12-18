@@ -153,6 +153,8 @@ const MOVES: Record<string, Reward> = {
   kickLedge: reward('LEDGE KICK', 150),
   kickBoost: reward('BOOST KICK', 125),
   kickHop: reward('STEPPING STONE', 150),
+  kickAxe: reward('AXE KICK', 125),
+  kickSpin: reward('SPINNING BACK KICK', 175),
   kickKnee: reward('KNEE STRIKE', 100),
   kickSide: reward('SIDEKICK', 100),
   wallSplat: reward('WALLPAPER', 175),
@@ -182,6 +184,7 @@ const MOVES: Record<string, Reward> = {
   greatsword_flurry: reward('STEEL STORM', 125),
   knife: reward('SHANKED', 75),
   knife_stab: reward('DEEP CUT', 100),
+  fists: reward('KNOCKOUT', 75),
   baton: reward('NIGHT SHIFT', 75),
   baton_stab: reward('GUT CHECK', 100),
   crowbar: reward('PRY BAR', 75),
@@ -308,7 +311,7 @@ const WEAPON_KILLS: Record<WeaponId, string> = {
   autoraffica: 'BURST FIRE', tacker: 'TACKED', sprig: 'SPRIG KILL', lance: 'PLASMA BURN',
   autoclave: 'BLOWN AWAY', buzzsaw: 'SAWDUST', piledriver: 'PILEDRIVEN', metalstorm: 'HAILSTORM',
   kiln: 'WELL DONE', stakegun: 'NAILED IT', gaff: 'HARPOONED',
-  sword: 'KATANA CUT', greatsword: 'CLAYMORE CUT', shovel: 'SPADE WORK', knife: 'SHANKED', baton: 'NIGHT SHIFT', crowbar: 'PRY BAR',
+  fists: 'KNOCKOUT', sword: 'KATANA CUT', greatsword: 'CLAYMORE CUT', shovel: 'SPADE WORK', knife: 'SHANKED', baton: 'NIGHT SHIFT', crowbar: 'PRY BAR',
 };
 
 export function basicKill(source: string): string {

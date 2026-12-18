@@ -313,7 +313,7 @@ describe('katana reach', () => {
 });
 
 describe('the four beside it', () => {
-  it('are switched off: key 5 is the katana alone', () => {
+  it('are switched off: key 5 cycles between fists and the katana', () => {
     hold('sword');
     for (const id of ['knife', 'crowbar', 'shovel', 'baton'] as const) r.weapons.give(id);
     const seen: WeaponId[] = [];
@@ -322,7 +322,7 @@ describe('the four beside it', () => {
       r.run(0.4);
       seen.push(r.weapons.current);
     }
-    expect(seen).toEqual(['sword', 'sword']);
+    expect(seen).toEqual(['fists', 'sword']);
   });
 
   it('the knife: short, and three times the cut from behind', () => {

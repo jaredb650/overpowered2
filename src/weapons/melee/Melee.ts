@@ -28,7 +28,7 @@ import {
   BLADE_OLD, BODY_RADIUS, CLAYMORE, CLAYMORE_SWING_PEAK, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, FULL_CHARGE_EPS, FULL_CHARGE_SWING_SPEED,
   HEAVY_CHARGE_LUNGE, HEAVY_CHARGE_SECONDS, HEAVY_RHYTHM_GRACE, HEAVY_RHYTHM_START, HOLD_THRESHOLD, KATANA,
   KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, KATANA_STAB_HEADSHOT_MULT,
-  MELEE, PARRY_INSTANT_CHARGE_SECONDS, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
+  MELEE, PUNCHES, KATANA_PARRY, PARRY_INSTANT_CHARGE_SECONDS, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
 } from './data';
 import { CLAYMORE_FLIP } from './claymoreFlip';
 import { MeleeShow } from './show';
@@ -173,6 +173,8 @@ export class Melee {
   private id: MeleeId = 'sword';
   private def: MeleeDef = MELEE.sword;
   private state: State = 'idle';
+  private fistParry = 0;
+  private queuedPunch: MeleeSwing | null = null;
   private timer = 0;
   private length = 0;
   private clock = 0;
@@ -567,6 +569,8 @@ export class Melee {
 
   cancel(): void {
     this.flipQueued = false;
+    this.fistParry = 0;
+    this.queuedPunch = null;
     if (this.state === 'load') {
       this.ctx.viewmodel.load?.(null);
       this.ctx.viewmodel.setCharge(0);
@@ -630,6 +634,7 @@ export class Melee {
   /** Runs every frame for the clock and the pull, whether or not a blade is out. */
   tick(dt: number): void {
     this.clock += dt;
+    if (this.fistParry > 0) this.fistParry = Math.max(0, this.fistParry - dt);
     const holdingAim = this.greatBlade && this.aimHeld && this.ctx.input.isDown('aim');
     this.parry.update(dt, holdingAim);
     if (this.parryChargeLeft > 0) this.parryChargeLeft = Math.max(0, this.parryChargeLeft - dt);
@@ -667,14 +672,14 @@ export class Melee {
     return t < this.length * this.def.liveFraction || this.lungeTarget !== null || (this.pulled && (this.timer < this.length || this.hitCount === 0));
   }
 
-  /** The guard is up: right click held >= GUARD_HOLD_THRESHOLD (katana drawn or Claymore equipped). */
+  /** Fists cover immediately. The katana and Claymore raise guard after GUARD_HOLD_THRESHOLD. */
   get guarding(): boolean {
-    return this.state === 'guard' && this.isBladeReady;
+    return this.state === 'guard' && (this.id === 'fists' || this.isBladeReady);
   }
 
   /** A parry window is open: either quick-tap RMB parry or click-in-guard LMB parry. */
   get parrying(): boolean {
-    return this.isBladeReady && this.parry.active;
+    return this.id === 'fists' ? this.fistParry > 0 : this.isBladeReady && this.parry.active;
   }
 
   /** Returns true on the first shot parried by the current click so parry feel/sound fire once per click. */
@@ -743,6 +748,7 @@ export class Melee {
     const firePressed = input.pressed('fire');
     const aimPressed = input.pressed('aim');
 
+    if (this.id === 'fists') return this.updateFists(dt, firePressed, aimPressed);
     if (this.greatBlade) {
       this.updateKatana(dt, firePressed, aimPressed);
       if (this.claymore) {
@@ -800,6 +806,95 @@ export class Melee {
         this.state = 'idle';
         break;
     }
+  }
+
+  /** A tap always jabs. Hold direction is sampled on the press, even when buffering through recovery. */
+  private updateFists(dt: number, firePressed: boolean, aimPressed: boolean): void {
+    const { input, viewmodel } = this.ctx;
+    const guarding = input.isDown('aim');
+    const down = input.isDown('fire');
+    if (this.state === 'swing') {
+      this.timer += dt;
+      this.landSwing();
+      if (this.timer >= this.length) {
+        this.finishSwingState();
+        this.state = 'idle';
+      }
+    }
+
+    if (this.state === 'guard' && !guarding) {
+      viewmodel.setCharge(0);
+      viewmodel.swing('parryWhiff', 0.12);
+      this.state = 'idle';
+    }
+    if ((aimPressed || guarding) && (this.state !== 'swing' || this.landed)) {
+      if (this.state !== 'guard') {
+        this.clearFireHold();
+        this.queuedPunch = null;
+        this.beginAttack('guard', 0);
+        viewmodel.swing('windup', 0.14);
+        viewmodel.setCharge(1);
+        this.ctx.audio.play('gear_rustle', { volume: 0.55 });
+      }
+      if (aimPressed || firePressed) this.fistParry = KATANA_PARRY.parryWindow;
+      return;
+    }
+
+    if (firePressed) {
+      this.fireHeld = true;
+      this.fireHoldTime = 0;
+      this.fireHoldDir = this.readLoadDir();
+    }
+    if (this.fireHeld) {
+      if (down) {
+        this.fireHoldTime += dt;
+        if (this.state === 'idle') {
+          if (!this.fireHoldPreview && this.fireHoldTime >= 0.05) {
+            this.fireHoldPreview = true;
+            viewmodel.load?.(this.fireHoldDir);
+          }
+          if (this.fireHoldTime >= HOLD_THRESHOLD) this.state = 'load';
+        }
+      } else {
+        this.queuedPunch = this.fireHoldTime >= HOLD_THRESHOLD ? PUNCHES[this.fireHoldDir] : this.def.chain[0]!;
+        this.clearFireHold();
+      }
+    }
+    if (this.queuedPunch && this.state !== 'swing') {
+      const blow = this.queuedPunch;
+      this.queuedPunch = null;
+      this.fistParry = 0;
+      this.beginSwing(blow);
+    }
+  }
+
+  /** Melee damage only. Never open the blades' projectile lookahead or bullet guard. */
+  blockPunch(from: THREE.Vector3): boolean {
+    if (this.id !== 'fists' || (!this.guarding && !this.parrying)) return false;
+    const { player, enemies, viewmodel, audio, hud } = this.ctx;
+    if (!guardCovers(this.vA.subVectors(player.position, from).normalize(), player.forward, false)) return false;
+    const perfect = this.parrying;
+    this.fistParry = 0;
+    viewmodel.swing('block', 0.16);
+    audio.play('hit_punch', { pitch: perfect ? 1.25 : 0.8 });
+    this.combat.feel.stop(perfect ? 0.06 : 0.018, true);
+    if (perfect) {
+      hud.callout?.('PARRY');
+      // Enemy melee supplies the attacker's feet. Never stun an unrelated target on the far side of the player.
+      const n = enemies.query(from, 1.5, this.list);
+      let attacker: EnemyInstance | undefined;
+      let best = 0.65 ** 2;
+      for (let i = 0; i < n; i++) {
+        const e = this.list[i]!;
+        const dist = e.position.distanceToSquared(from);
+        if (e.alive && !e.machine && !e.isBoss && dist < best) {
+          best = dist;
+          attacker = e;
+        }
+      }
+      if (attacker) enemies.afflict(attacker, 'daze', 0.65);
+    }
+    return true;
   }
 
   /**
@@ -1145,7 +1240,7 @@ export class Melee {
     }
   }
 
-  /** Clears katana LMB hold tracking; optionally drops any pre-threshold load anticipation pose on the viewmodel. */
+  /** Clears LMB hold tracking; optionally drops any pre-threshold load anticipation pose on the viewmodel. */
   private clearFireHold(clearPreview = true): void {
     this.fireHeld = false;
     this.fireHoldTime = 0;
@@ -2627,7 +2722,7 @@ export class Melee {
     const point = hit ? hit.point : near;
     const o = this.combat.strikeOptions(type, source);
     if (this.drawingSlash) o.trick = 'draw';
-    else if (this.swing.move === 'heavyThrust') o.trick = this.claymore ? 'claymoreThrust' : 'thrust';
+    else if (this.greatBlade && this.swing.move === 'heavyThrust') o.trick = this.claymore ? 'claymoreThrust' : 'thrust';
     o.force = force ?? swing.force ?? row.force;
     // The flurry holds him on the blade (FLURRY_SINK): stabs 1 to N-1 push nothing, and the last lets a man it does not kill go
     // toward the player, the way the blade comes out. A kill is held and thrown off by the pull-out (flurryPull).
@@ -2657,7 +2752,7 @@ export class Melee {
     // The push goes along the blade, so a sideways cut throws the body sideways. For blade thrusts it follows the blade's
     // own line (`flD` for a flurry aim, `forward` for a crosshair fallback, else `ray`), so when a stab crosses an arm into
     // the torso both holes are bored along the exact same line.
-    const push = swing.thrust && this.greatBlade
+    const push = swing.thrust && (this.greatBlade || this.id === 'fists')
       ? this.push.copy(flurryHit && this.flD.dot(dir) > 0.5 ? this.flD : crosshairHit ? c.player.forward : ray)
       : this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
     // Through both: a flurry stab whose line crosses an arm before reaching the torso bores the arm too; a single stab that
@@ -2754,6 +2849,7 @@ export class Melee {
     } else {
       // The first game's stack for a blade: a blade, a blade and a body, every one of them on every enemy touched.
       c.audio.play(d.flesh, { position: point, pitchJitter: 0.04 });
+      if (this.id === 'fists' && first) this.show.sound(d.flesh, 1, point);
       if (type === 'slash' && res.killed) c.audio.play('flesh_slice', { position: point });
     }
     if (type === 'slash') {
@@ -2954,6 +3050,12 @@ export class Melee {
     if (!wall) return;
     const row = WEAPONS[this.id];
     c.world.objects?.damageExplosive(wall.collider, row.damage * this.swing.mult * this.meleeMult(), this.id, wall.point);
+    if (this.id === 'fists') {
+      c.fx.dust?.(wall.point, wall.normal, 0.4);
+      c.audio.play(d.wall, { position: wall.point, volume: 0.6 });
+      this.meet('hard');
+      return;
+    }
     const decalScale = this.id === 'knife' ? 0.5 : this.claymore ? 1.35 : 1;
     const size = d.wallDecal === 'slash' ? rand(0.9, 1.3) * decalScale : rand(0.35, 0.5);
     c.render.decals.add(d.wallDecal, wall.point, wall.normal, size, Math.atan2(this.sweepDir.y, this.sweepDir.x));

@@ -144,6 +144,8 @@ function trace(mask: Uint8Array): string {
 }
 
 function bake(id: WeaponId, def = buildDef(kit, id)): string {
+  // Bare hands have no weapon mesh to project.
+  if (id === 'fists') return "{ width: 32, height: 30, d: 'M32 15 34 12 38 12 38 6 40 4 44 4 44 12 45 12 45 3 47 1 51 1 51 12 52 12 52 4 56 4 58 6 58 13 59 13 59 7 62 7 64 9 64 19 60 25 60 31 39 31 39 26 32 20ZM35 14 35 18 42 18 46 22 46 16 44 14Z' }";
   if (!def) throw new Error(`No model for ${id}`);
   const { mask, width, height } = project(id, def);
   const path = trace(mask);

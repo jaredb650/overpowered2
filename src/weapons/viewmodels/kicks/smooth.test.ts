@@ -177,6 +177,51 @@ describe('contact and recovery across the kick set', () => {
     });
   }
 
+  it('enters from the right, chambers left of centre, then drives the spinning heel straight at the aim', () => {
+    const move = 'spinningBackKick';
+    const { chamberEnd, impactAt } = timesOf(move);
+    const leg = (t: number) => pose(move, t, -1, 0, 0).R;
+    const chamber = leg(chamberEnd).ankle;
+    const end = leg(impactAt).ankle;
+    expect(leg(0.08).ankle.x).toBeGreaterThan(0.5);
+    expect(knee(leg(0.08)).x).toBeGreaterThan(0);
+    expect(chamber.x).toBeLessThan(-0.08);
+    const windup = leg(chamberEnd - 0.08).ankle;
+    expect(windup.x).toBeLessThan(-0.08);
+    expect(chamber.y - windup.y).toBeGreaterThan(0.05);
+    expect(chamber.z - windup.z).toBeGreaterThan(0.12);
+    for (let i = 0; i <= 36; i++) {
+      const p = leg(i * chamberEnd / 36);
+      expect(knee(p).x).toBeLessThan(p.ankle.x);
+    }
+    expect(-end.z).toBeGreaterThan(1.5);
+    expect(Math.abs(end.x)).toBeLessThan(0.03);
+    const drive = new THREE.Line3(chamber, end);
+    for (let i = 1; i < 12; i++) {
+      const ankle = leg(chamberEnd + (impactAt - chamberEnd) * i / 12).ankle;
+      expect(drive.closestPointToPoint(ankle, true, new THREE.Vector3()).distanceTo(ankle)).toBeLessThan(0.005);
+    }
+  });
+
+  it('keeps the spinning back kick knee facing with the toes through the fold, thrust and return', () => {
+    const move = 'spinningBackKick';
+    const { duration, impactAt } = timesOf(move);
+    for (const aim of [-0.35, 0, 0.45]) {
+      for (const hit of [false, true]) {
+        for (let i = 0; i <= 128; i++) {
+          const t = i * duration / 128;
+          const leg = pose(move, t, hit && t >= impactAt ? t - impactAt : -1, 0, aim).R;
+          const joint = knee(leg);
+          const shin = joint.clone().sub(leg.ankle);
+          // Viewed down the shin, the kneecap and toes should face the same way.
+          const front = joint.sub(leg.hip).projectOnPlane(shin);
+          const toes = leg.toe.clone().projectOnPlane(shin);
+          expect(front.angleTo(toes), `aim ${aim} at ${t}s`).toBeLessThan(Math.PI / 4);
+        }
+      }
+    }
+  });
+
   it('the flying side kick drives further through a hit than the standing version', () => {
     function followThrough(move: 'groundSideKick' | 'flyingSideKick'): number {
       const { impactAt } = timesOf(move);

@@ -184,7 +184,7 @@ describe('main menu navigation', () => {
       'Rifles', 'Shotguns', 'Pistols', 'Precision', 'Explosives', 'Heavy', 'Special', 'Melee',
     ]);
     const ids = (group: FakeElement) => group.all('.cl-weapon').map(button => button.dataset.weapon);
-    expect(groups.flatMap(ids).sort()).toEqual(WEAPON_ORDER.filter(inPlay).sort());
+    expect(groups.flatMap(ids).sort()).toEqual(WEAPON_ORDER.filter(id => id !== 'fists' && inPlay(id)).sort());
     expect(ids(groups.at(-1)!)).toEqual(['sword', 'greatsword']);
     const focusedId = () => nav.items[nav.index]!.el.dataset.weapon;
     key('ArrowRight');

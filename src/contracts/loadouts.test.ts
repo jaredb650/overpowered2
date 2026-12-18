@@ -66,12 +66,12 @@ describe('starting loadouts', () => {
 
   it('actually issues the small kit on construction and reset, and clears acquired guns', async () => {
     const range = await makeRange();
-    expect([...range.weapons.owned]).toEqual(survivalLoadout('crucible'));
+    expect([...range.weapons.owned]).toEqual([...survivalLoadout('crucible'), 'fists']);
     range.weapons.give('quiver');
     range.reset();
-    expect([...range.weapons.owned]).toEqual(survivalLoadout('crucible'));
+    expect([...range.weapons.owned]).toEqual([...survivalLoadout('crucible'), 'fists']);
     expect(range.weapons.current).toBe('smg');
-    uniqueSlots([...range.weapons.owned]);
+    uniqueSlots([...range.weapons.owned].filter(id => id !== 'fists'));
   });
 
   it('keeps every accepted Defense selection to one primary, one pistol and the Sword', () => {
@@ -84,7 +84,7 @@ describe('starting loadouts', () => {
 
   it('leaves every non-issued weapon reachable in caches when the shops are disabled', () => {
     for (const contract of SHOP_CONTRACTS) {
-      const reachable = new Set([...survivalLoadout(contract), ...CACHE_ORDER]);
+      const reachable = new Set<WeaponId>(['fists', ...survivalLoadout(contract), ...CACHE_ORDER]);
       for (const id of WEAPON_ORDER.filter(inPlay)) expect(reachable.has(id), `${contract}: ${id}`).toBe(true);
     }
   });

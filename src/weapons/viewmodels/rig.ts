@@ -1842,6 +1842,8 @@ export class Rig implements ViewmodelRig {
     const off = this.offhand;
     const bladeHeight = (def.id === 'sword' || def.id === 'greatsword') && (a.swing === 'load' || a.swing === 'heavyOverhead')
       ? this.gun.position.y : 0;
+    // The long punches and Claymore arcs can bring the solver's sliding shoulder into view.
+    const anchorSleeve = def.id === 'greatsword' || def.id === 'fists';
     const rightOk = shown && this.resolveHand(a.right, def.model, _a, _qa);
     const heldR = this.held;
     const mv = this.move;
@@ -1877,7 +1879,7 @@ export class Rig implements ViewmodelRig {
       this.armR.applyPose();
       const shoulder = bladeShoulder(SHOULDER_R, bladeHeight, armOrigin);
       const grip = heldR * (1 - ww);
-      this.armR.solve(_a, _qa, shoulder, POLE_R, grip, null, def.id === 'greatsword',
+      this.armR.solve(_a, _qa, shoulder, POLE_R, grip, null, anchorSleeve,
         check?.bend(this.bloodClock + dt, 1, grip));
     }
 
@@ -1954,7 +1956,7 @@ export class Rig implements ViewmodelRig {
       this.armL.applyPose();
       const shoulder = bladeShoulder(SHOULDER_L, bladeHeight, armOrigin);
       const grip = heldL * (1 - ow) * (1 - mw);
-      this.armL.solve(_b, _qb, shoulder, POLE_L, grip, null, def.id === 'greatsword' || bladeGrip,
+      this.armL.solve(_b, _qb, shoulder, POLE_L, grip, null, anchorSleeve || bladeGrip,
         check?.bend(this.bloodClock + dt, -1, grip));
     }
   }

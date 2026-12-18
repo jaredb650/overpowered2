@@ -115,7 +115,7 @@ their saves reload the page mid-capture. These are scripted stills, not a human 
 | `arms.ts` | One skinned mesh per arm: sleeve, bracer, glove, 19 bones, two-bone IK |
 | `offhand.ts` | Left hand's own life: grenade, walkie, designator, sonar tap, stim injection |
 | `legs.ts` | First-person legs: three rigid pieces a leg (meshes, `place()`), the slide and vault poses, and the kick driver (builds each kick's `KickFrame`, calls its pose, places the legs, takes the gun's `dip`) |
-| `kicks/` | Every kick's pose, cues and law spec, one file a family (kicks-and-parkour plan 4.2): `ground.ts` (Sparta, ground side kick, ground knee, back kick, roundhouse, slide tackle, sweep, hop, stomp), `air.ts` (dive, side kick, flying knee, tornado, boost kick, spring-off), `parkour.ts` (wall kick, dash, vault and ledge kicks). `types.ts` (`LegPose`, `KickFrame`, `KickOut`, `Cue`, `KickDef`), `solve.ts` (`kneeOf`, `hipOf`, curve helpers), `index.ts` (`KICK_DEFS`), `metrics.ts` and `laws.test.ts` (the nine laws, measured). No mesh, `Kit` or rig import in the folder |
+| `kicks/` | Every kick's pose, cues and law spec, one file a family (kicks-and-parkour plan 4.2): `ground.ts` (Sparta, ground side kick, ground knee, axe kick, spinning back kick, back kick, roundhouse, slide tackle, sweep, hop, stomp), `air.ts` (dive, side kick, flying knee, tornado, boost kick, spring-off), `parkour.ts` (wall kick, dash, vault and ledge kicks). `types.ts` (`LegPose`, `KickFrame`, `KickOut`, `Cue`, `KickDef`), `solve.ts` (`kneeOf`, `hipOf`, curve helpers), `index.ts` (`KICK_DEFS`), `metrics.ts` and `laws.test.ts` (the nine laws, measured). No mesh, `Kit` or rig import in the folder |
 | `poses.ts`, `curves.ts`, `spring.ts` | Finger poses, timing curves, exact closed-form springs |
 | `kit/mesher.ts` | Procedural hard-surface builder. A part's whole surface is one buffer. Normals go through the inverse transpose, so `sheared(zPerY)` (a leaning prism with a straight Z bore) shades true |
 | `kit/materials.ts` | The one shader for every opaque surface, the decal atlas, perk looks, light band |
@@ -304,6 +304,21 @@ The procedural glove's palm faces **-Y**, its armoured back is **+Y**, and its f
 **Pistols** (`model.pistolSupport(name, contact, part?)`, `HANDS.pistolSupport`): a thumbs-forward two-handed grip. `contact` is the middle of the left palm, about 1 cm out from the left grip panel at the firing hand's height (the Judge and Rivet use `[-0.03, -0.07, 0.062]`, the wider Ultramag `[-0.034, -0.072, 0.07]`, the Autoraffica `[-0.031, -0.072, 0.062]`). The palm faces right onto the panel and the firing hand's fingers, the fingers go forward and down at 27 degrees and wrap the firing hand's fingers under the trigger guard, the thumb lies straight forward along the frame under the slide. The old pistol socket was a teacup: palm up under the butt, fingers across under the grip, wrist bent 66 degrees back. The firing hand keeps `gripR` and `HANDS.grip` on every gun.
 
 **Vertical fore grips** (`model.foregrip(name, nearSideContact, part?)`, `HANDS.foregrip`): thumb up (+Y in gun space), fingers forward (-Z), palm into the grip (+X). The Autocannon, Trommel, original Buzzsaw, Piledriver, rockets, Quiver and Lance share it.
+
+**Ground kick chain.** The axe kick in `kicks/ground.ts` raises the extended right leg and drops the back
+of the heel. The motion checks measure extension at the top, heel drop, angle at impact and follow-through.
+The spinning back kick in `kicks/drive.ts` enters from the right and chambers left of the crosshair with
+the knee tucked inside the heel. The heel draws back 15 cm and rises 7 cm as the spin slows. The boot turns with
+the shin as the leg opens and folds back up.
+The camera eases 30° past a full left spin at the end of the chamber, then snaps right over the
+50 ms extension. The return is fastest two thirds of the way through the stroke and settles at
+impact, with the ankle 1.57 m in front of the camera.
+
+**Fists** (`models/fists.ts`) use the normal arm solver and two moving wrist sockets. Each new action starts
+from the last visible wrist poses, including a short hold that becomes a jab or a punch interrupted by guard.
+The striking hand turns over late and reaches full extension at the gameplay impact time. The opposite glove
+stays at the cheek through the first part of recovery. A hit gives slightly at the elbow and a miss carries
+through before the hand returns to stance. The block reaction plays over the held guard.
 
 **The sword**: both palms press the same side of the hilt and both thumbs point at the blade, so the two hands wrap it in opposite senses; the left socket had been the right one mirrored across the hilt, palms on opposite sides, which put the left forearm on the right of the hand.
 

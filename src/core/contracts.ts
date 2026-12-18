@@ -975,6 +975,8 @@ export interface GoreSystem extends GameSystem {
    * lands. Called every frame it is held, and once with a short `lie` as it is let go.
    */
   aloft?(char: CharacterInstance, lie: number): void;
+  /** Return a downward throw upward once, when physics actually arrests its fall. */
+  rebound?(char: CharacterInstance, speed: number): void;
   /** Where a body gore has is (its hips), written to `out`: a character, dead or down, or a corpse hit. False if there is none. */
   centerOf?(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean;
   /** Mass-weighted linear velocity of a ragdoll body gore owns, written to `out`. False if none or inactive. */
@@ -1236,15 +1238,15 @@ export interface FxSystem extends GameSystem {
   /**
    * A really hard kick landing on a man (fx/recipes/kickBurst.ts): a pop, a puff of cold dust blown on along `dir`, a ring of air
    * square to it and a few bits of grit at `position`, sized by the throw `speed` (m/s). False when its caps drew nothing.
-   * Optional so a stand-in need not have it.
+   * With dust off only the air ring and grit remain.
    */
-  kickBurst?(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean;
+  kickBurst?(position: THREE.Vector3, dir: THREE.Vector3, speed: number, dust?: boolean): boolean;
   /**
    * Flying-knee shockwave (fx/recipes/explosions.ts `KNEE_BOOM`): a violently expanding wall of refracting air
    * (0 to ~4.5 m across in 0.12 s, fading out by 0.25 s) centred on the contact point, plus 2 floor dust rings when
-   * within 1.2 m of the floor. Visual only; layered on top of `kickBurst`.
+   * within 1.2 m of the floor. The spinning back kick uses the wave alone with floor dust off.
    */
-  kneeBoom?(position: THREE.Vector3): void;
+  kneeBoom?(position: THREE.Vector3, floorDust?: boolean): void;
   /** One frame of a fire extinguisher's jet from the nozzle to what it plays on (fx/recipes/foam.ts). */
   foam?(from: THREE.Vector3, to: THREE.Vector3): void;
   /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
@@ -1630,9 +1632,10 @@ export interface CameraRig extends GameSystem {
   /**
    * The view turned `pitch` and `yaw` radians (+ up, + left) and back over `seconds`, in the same shape as `lift`: a held
    * turn that follows a move (the leg sweep's swing with the boot), where `kick` snaps back within a tenth of a second.
-   * View only: the aim does not move. Optional so stand-in rigs need not carry it.
+   * With 'spin', reach yaw at peakAt seconds (default: the end). Any travel beyond ±2π unwinds over the
+   * remaining time. The player's aim stays independent.
    */
-  turn?(pitch: number, yaw: number, seconds: number): void;
+  turn?(pitch: number, yaw: number, seconds: number, yawMode?: 'spin', peakAt?: number): void;
   /** Continuous FOV override for scopes; null restores it. */
   setZoom(fov: number | null): void;
   /**

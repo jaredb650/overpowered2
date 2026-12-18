@@ -1741,6 +1741,11 @@ export class Gore implements GoreSystem {
     return null;
   }
 
+  rebound(char: CharacterInstance, speed: number): void {
+    const rag = this.owned.get(char)?.rag;
+    if (rag?.active) rag.rebound = speed;
+  }
+
   /**
    * A body that is down, alive and held off the floor: it is in the air again as far as its reflexes know, so it does not
    * gather itself to get up in the hand, and once it lands it lies `lie` seconds before it starts up. Called every frame it
@@ -1996,6 +2001,7 @@ export class Gore implements GoreSystem {
     // A loose limb's `info` is the whole body's: it is as heavy as its own chain.
     const mass = Math.max(1, whole ? Math.max(target.info.mass, rag.mass) : rag.mass);
     const speed = Math.min((force * DevFlags.force) / mass, max) * rag.throwScale;
+    rag.rebound = 0;
     const velocity = _flingV.copy(impulse).multiplyScalar(speed / force);
     // On its feet (stumbling, or dying there) it leaves them with the throw.
     if (rag.muscle?.collapse && !rag.muscle.collapse.alive) {

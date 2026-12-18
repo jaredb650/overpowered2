@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx, SlashKind } from '../../core/contracts';
-import type { MeleeFx } from '../../core/gameplay';
+import type { KickMove, MeleeFx } from '../../core/gameplay';
 
 const _back = new THREE.Vector3();
 
@@ -13,6 +13,16 @@ const _back = new THREE.Vector3();
 export function deflectFx(ctx: Ctx, at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean, halves = true): void {
   ctx.fx.sparks(at, _back.copy(incoming).negate(), parry ? 24 : 10, 0xfff2cc);
   if (halves) ctx.fx.bulletHalves?.(at, incoming, parry);
+}
+
+/** The kickBurst event's y selects the effect for both the kicker and spectators. */
+const KICK_FX = { burst: 0, flyingKnee: 1, spinningBackKick: 2 } as const;
+
+export function kickBurstFx(ctx: Ctx, point: THREE.Vector3, dir: THREE.Vector3, speed: number, kind: number): void {
+  // The heel launches straight down the sightline. Keep the pressure wave but leave the centre clear.
+  const dust = kind !== KICK_FX.spinningBackKick;
+  ctx.fx.kickBurst?.(point, dir, speed, dust);
+  if (kind === KICK_FX.flyingKnee || kind === KICK_FX.spinningBackKick) ctx.fx.kneeBoom?.(point, dust);
 }
 
 export class MeleeShow {
@@ -104,15 +114,10 @@ export class MeleeShow {
     this.tell('kick', origin, dir, null, impulse, range, move);
   }
 
-  /**
-   * A hard kick's impact burst at `point` along `dir`, its man thrown at `speed` m/s: every screen draws it
-   * (fx/recipes/kickBurst.ts). When `boom` is true (flying knee), also layers the `kneeBoom` shockwave on every screen
-   * (`y = 1` on the wire) and plays positional `knee_land` on remote peers.
-   */
-  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number, boom = false): void {
-    this.ctx.fx.kickBurst?.(point, dir, speed);
-    if (boom) this.ctx.fx.kneeBoom?.(point);
-    this.tell('kickBurst', point, dir, null, speed, boom ? 1 : 0, 'light');
+  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number, move: KickMove): void {
+    const kind = move === 'flyingKnee' || move === 'spinningBackKick' ? KICK_FX[move] : KICK_FX.burst;
+    kickBurstFx(this.ctx, point, dir, speed, kind);
+    this.tell('kickBurst', point, dir, null, speed, kind, 'light');
   }
 
   private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string, uid?: number): void {

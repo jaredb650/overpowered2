@@ -162,6 +162,7 @@ const RETICLES: Record<WeaponId, Reticle> = {
     arms: [tick(26, 0.9, 12), poly('12,-1.5 40,-1.5 40,1.5 12,1.5'), turned(tick(26, 0.9, 12), 180), poly('-12,-1.5 -40,-1.5 -40,1.5 -12,1.5')],
     gap: 0, kick: 9, speedGap: 2,
   },
+  fists: { core: DOT, arms: ['', ARC_E, '', ARC_W], gap: -8, kick: 0, speedGap: 0 },
   sword: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: 0, kick: 0, speedGap: 0 },
   // Giant two-handed claymore: wider sweeping arcs framing the central diamond.
   greatsword: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: 8, kick: 0, speedGap: 0 },

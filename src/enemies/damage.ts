@@ -73,7 +73,7 @@ import {
   unpackKickGore, unpackSplatFromWire, type KickGore, type KickSplatGore,
 } from '../weapons/melee/kickGore';
 import { applyWallSplatDamage, KickKills, paintWallSplatter, readSplatBodyState } from './kickKills';
-import { BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
+import { AXE_KICK, SPINNING_BACK_KICK, BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
@@ -91,7 +91,7 @@ const SHIELD_BREAK_SECONDS = 2.4;
  */
 const KICK_SOURCES: ReadonlySet<string> = new Set([
   'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideTackle', 'legSweep', 'roundhouse', 'tornado', 'wallKick',
-  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickSide',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickSide', 'kickAxe', 'kickSpin',
 ]);
 /** The hop's plant (plan 3.8), a body meeting a wall (3.12) and a flying body meeting a man (3.11). */
 export const HOP_SOURCE = 'kickHop';
@@ -122,6 +122,7 @@ const KICK_THROW: Readonly<Record<string, { away: number; up: number; topple: nu
   kickVault: VAULT_KICK.throw,
   kickBoost: BOOST_KICK.throw,
   kickKnee: GROUND_KNEE.throw,
+  kickSpin: SPINNING_BACK_KICK.throw,
   kickSide: GROUND_SIDE_KICK.throw,
   // Pushed off the ledge's top (1.4 to 2.6 m in): the Sparta throw, harder. Hooked at the lip: `LEDGE_HOOK`.
   kickLedge: { away: LEDGE_KICK.pushThrow.away * LEDGE_KICK.pushScale, up: LEDGE_KICK.pushThrow.up * LEDGE_KICK.pushScale, topple: 2.8 * LEDGE_KICK.pushScale },
@@ -148,7 +149,7 @@ function standingThrow(d: Pick<DamageInfo, 'source' | 'region' | 'bone'>): { awa
 /** Kicks with a cap of their own (plan 3.9, 3.13 C24). */
 const KICK_THROW_CAP: Readonly<Record<string, number>> = {
   kickBoost: BOOST_KICK.throwCap, slideTackle: KICK_RULES.juggle.cap, flyingKnee: FLYING_KNEE.throwCap, sideKick: FLYING_SIDE_KICK.throwCap,
-  kickDash: DASH_KICK.throwCap, kickVault: VAULT_KICK.throwCap,
+  kickSpin: SPINNING_BACK_KICK.throwCap, kickDash: DASH_KICK.throwCap, kickVault: VAULT_KICK.throwCap,
 };
 /**
  * The throw follows the force (plan 3.1), so it is the same on every screen: the kick's force over its base force, 1 to 1.75.
@@ -197,14 +198,14 @@ function floorThrow(source: string): readonly [number, number] | null {
 /** Kicks that send a man in the air across the room (plan 3.13). The ground knee pops him again instead. */
 const JUGGLE_SOURCES: ReadonlySet<string> = new Set([
   'kick', 'roundhouse', 'tornado', 'diveKick', 'sideKick', 'wallKick', 'kickDash', 'kickVault', 'kickBoost', 'flyingKnee',
-  'kickSide',
+  'kickSide', 'kickSpin', 'kickAxe',
 ]);
 /** Grounded kicks whose hit on a man in the air is the launch of owner item 14 (plan 3.14), not a juggle. */
 const LAUNCH_SOURCES: ReadonlySet<string> = new Set(['kick', 'roundhouse']);
 /** The ground knee pops a man up (the combo set-up). The flying knee blasts him backward instead (owner, 2026-12-05). */
 const POP_SOURCES: ReadonlySet<string> = new Set(['kickKnee']);
 /** The juggle's cap (plan 3.13), or a kick's own when it throws harder: the flying knee's blast. */
-const juggleCap = (source: string): number => (source === 'flyingKnee' ? FLYING_KNEE.throwCap : KICK_RULES.juggle.cap);
+const juggleCap = (source: string): number => (source === 'flyingKnee' ? FLYING_KNEE.throwCap : source === 'kickSpin' ? SPINNING_BACK_KICK.throwCap : KICK_RULES.juggle.cap);
 /** A body thrown by a bowl hit (plan 3.11): its speed, from the hit's force, so every screen has the same. */
 function bowlSpeedOf(force: number): number {
   const b = KICK_RULES.bowl;
@@ -229,6 +230,11 @@ const _kickThrow = new THREE.Vector3();
 /** Scratch for a flying kick's kill (`kickGoreDeath`). */
 const _kgDir = new THREE.Vector3();
 const _kgVel = new THREE.Vector3();
+const FRAME_BLUNT: ReadonlySet<string> = new Set([
+  'frame_kick', 'frame_backhand', 'frame_shield_bash', 'frame_stomp', 'frame_foot', 'frame_charge', 'frame_bunker_charged',
+]);
+const _bluntNormal = new THREE.Vector3();
+const _bluntPoint = new THREE.Vector3();
 const _kgLimbV = new THREE.Vector3();
 const _kgLimbs: GoreRegion[] = [];
 const _kgHit: DamageInfo = { amount: 0, type: 'melee', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '', bone: 0, region: 'chest' };
@@ -1306,7 +1312,16 @@ export class DamageModel {
 
   /** `enemy:hit`, for a hit decided or guessed here. A hit only shown (a teammate's) is not this player's news. */
   private emitHit(e: Enemy, d: DamageInfo, res: DamageResult): void {
-    if (!this.told && !res.doomed) this.m.emitHit(e, d, res);
+    if (res.doomed) return;
+    // At the contact on every screen, including a stopped blow. Kicks report the joint centre, punches the surface.
+    if (d.type === 'melee' || (d.type === 'crush' && FRAME_BLUNT.has(d.source))) {
+      _bluntNormal.copy(d.dir).negate().normalize();
+      _bluntPoint.copy(d.point);
+      if (isKickSource(d.source)) _bluntPoint.addScaledVector(_bluntNormal, d.region === 'head' ? 0.1 : 0.18);
+      const dust = d.source === 'kickSpin' ? SPINNING_BACK_KICK.dustScale : clamp(d.force / 350, 0.26, 0.82);
+      this.w.ctx.fx.dust?.(_bluntPoint, _bluntNormal, dust);
+    }
+    if (!this.told) this.m.emitHit(e, d, res);
   }
 
   /**
@@ -2884,6 +2899,7 @@ export class DamageModel {
     this.m.ragdollOptions.limp = limp;
     this.m.ragdollOptions.seize = seize;
     ctx.gore.ragdoll(e.char, this.m.ragdollOptions);
+    if (d?.source === 'kickAxe' && cap > 0 && _kickThrow.y < 0) ctx.gore.rebound?.(e.char, AXE_KICK.rebound);
     if (cap > 0 && d?.source === 'flyingKnee') ctx.fx.kneeTrail?.(e.char);
     // Killed by the sweep or the hook: his feet go out from under him as a living man's would (`feetOut`).
     const feet = cap > 0 && d ? feetOutOf(d) : null;
@@ -2956,6 +2972,15 @@ export class DamageModel {
     }
     if (KICK_SOURCES.has(d.source)) {
       const scale = kickScale(d.source);
+      if (d.source === 'kickAxe' && !e.downed) {
+        // A standing opponent reels under the heel and stays available for the next strike.
+        if (profile) {
+          this.stagger(e, AXE_KICK.stagger, d.dir, 0.62, bone, profile.reel);
+          this.found.level = 'stagger';
+          this.found.strength = 0.62;
+        }
+        return;
+      }
       if (e.downed) {
         // In the air: the juggle or the launch (plan 3.13, 3.14), the whole body thrown.
         if (this.juggled(e, d)) return;
@@ -3136,6 +3161,11 @@ export class DamageModel {
     const early = r.level === 'felled' && (this.w.now < e.reactAt || e.rising > 0);
     const must = this.m.outpost?.wounds.mustFall(e) || (throws && e.maim.legs > 0);
     if (must) mustFall(r, d);
+    else if (d.source === 'fists' && d.force <= WEAPONS.fists.force) {
+      // A lead jab snaps the head back and leaves room for another punch. Heavy blows use the normal knockdown roll.
+      r.level = 'flinch';
+      r.knockout = r.tripped = false;
+    }
     const told = this.told;
     if (told) {
       // The host's body did this, so this one does: its own dice above only kept its shock in step.
@@ -3758,7 +3788,7 @@ export class DamageModel {
     // a vault kick's kill on a trooper caught mid-stumble slid 11 m/s instead of 22 (2026-12-05).
     const down = gore.downed(e.char);
     if (down && !down.standing) {
-      if (inTheAir(gore, e.char)) {
+      if (d.source === 'kickSpin' || inTheAir(gore, e.char)) {
         const cap = this.airThrow(d, hx, hz, out);
         if (cap > 0) return cap;
       }
@@ -3789,6 +3819,10 @@ export class DamageModel {
   private airThrow(d: DamageInfo, hx: number, hz: number, out: THREE.Vector3): number {
     const J = KICK_RULES.juggle;
     const src = d.source;
+    if (src === 'kickAxe') {
+      out.set(0, -AXE_KICK.spike, 0);
+      return AXE_KICK.spike;
+    }
     if (POP_SOURCES.has(src)) {
       const t = KICK_THROW[src]!;
       const s = kickScale(src);
@@ -3797,7 +3831,10 @@ export class DamageModel {
     }
     let flat: number;
     let up: number;
-    if (LAUNCH_SOURCES.has(src)) {
+    if (src === 'kickSpin') {
+      flat = SPINNING_BACK_KICK.throw.away * forceRatio(d);
+      up = SPINNING_BACK_KICK.throw.up;
+    } else if (LAUNCH_SOURCES.has(src)) {
       flat = (src === 'kick' ? J.spartaFlat : J.roundFlat) * forceRatio(d, J.launchForce);
       up = src === 'kick' ? J.spartaUp : J.roundUp;
     } else if (JUGGLE_SOURCES.has(src)) {
@@ -3815,17 +3852,20 @@ export class DamageModel {
     const gore = this.w.ctx.gore;
     const src = d.source;
     if (!JUGGLE_SOURCES.has(src) && !POP_SOURCES.has(src)) return false;
-    if (!gore.fling || !inTheAir(gore, e.char)) return false;
+    if (!gore.fling || (src !== 'kickSpin' && !inTheAir(gore, e.char))) return false;
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     const hx = hLen > 1e-4 ? d.dir.x / hLen : -Math.sin(e.yaw);
     const hz = hLen > 1e-4 ? d.dir.z / hLen : -Math.cos(e.yaw);
-    if (this.airThrow(d, hx, hz, _juggle) <= 0) return false;
+    const cap = this.airThrow(d, hx, hz, _juggle);
+    if (cap <= 0) return false;
     // The blow lands on the body as any hit on a man down does (its wound, its cost, its cry), then the whole of him goes.
     _kickDir.copy(d.dir);
     if (_kickDir.lengthSq() > 1e-6) _kickDir.normalize();
     this.hitWhileDown(e, d, d.bone ?? B.chest, 0, 0, _kickDir);
-    // Up to the kick's own cap where it is over gore's usual 30 (the flying knee's 45).
-    gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), 0.1, Math.max(30, juggleCap(src)));
+    // The spinning heel keeps its own limit even when the target survives the combo.
+    const max = src === 'kickSpin' ? cap : Math.max(30, cap);
+    const flung = gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), src === 'kickAxe' ? 0 : 0.1, max);
+    if (flung && src === 'kickAxe') gore.rebound?.(e.char, AXE_KICK.rebound);
     gore.aloft?.(e.char, KICK_RULES.juggle.aloft);
     if (src === 'flyingKnee') this.w.ctx.fx.kneeTrail?.(e.char);
     this.found.level = 'thrown';

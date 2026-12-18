@@ -27,6 +27,7 @@ import { MOVE } from '../../player/tuning';
 import { isMeleeSource } from '../../progression/hardware';
 import { arcTimeOf } from './kickArc';
 import {
+  AXE_KICK, SPINNING_BACK_KICK,
   BACK_KICK,
   FEET_OUT,
   DIVE_KICK,
@@ -2163,8 +2164,8 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
     expect(f.p.jetFuel).toBeCloseTo(0.2, 5);
   });
 
-  it('ground knee: steps in, strikes up (y 0.9 or more), and opens the early second press into the Sparta kick or roundhouse only', () => {
-    for (const [keys, ok] of [[['forward'], true], [[], true], [['right'], true], [['back'], false]] as const) {
+  it('ground knee: steps in, strikes up (y 0.9 or more), and opens the early second press into a push, roundhouse or axe kick', () => {
+    for (const [keys, follow] of [[['forward'], 'kick'], [[], 'kick'], [['right'], 'roundhouseR'], [['back'], 'axeKick']] as const) {
       const f = fresh();
       const man = r.enemies.add(0, -1.5, 1e6);
       r.player.velocity.set(0, 0, 4);
@@ -2179,12 +2180,109 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
       r.run(0.21);
       for (const k of keys) r.input.simulate(k, true);
       const kicker = (r.weapons as unknown as { kicker: { canStart: boolean } }).kicker;
-      expect(kicker.canStart, keys.join('+') || 'none').toBe(ok);
+      expect(kicker.canStart, keys.join('+') || 'none').toBe(true);
       press('melee');
       for (const k of keys) r.input.simulate(k, false);
-      expect(f.moves.length).toBe(ok ? 2 : 1);
-      if (ok) expect(f.moves[1]).toBe(keys[0] === 'right' ? 'roundhouseR' : 'kick');
+      expect(f.moves).toEqual(['groundKnee', follow]);
     }
+  });
+
+  it('S, S, W on contact catches a high juggle then drives down a long narrow lane without the flying knee time effect', () => {
+    const f = fresh();
+    const man = r.enemies.add(0, -1.5);
+    const boom = vi.fn();
+    const burst = vi.fn();
+    const fx = r.ctx.fx;
+    const coop = r.ctx.coop;
+    const variants: number[] = [];
+    (r.ctx as { coop?: unknown }).coop = { hosting: true };
+    const off = r.ctx.events.on('melee:fx', (e: MeleeFx) => { if (e.kind === 'kickBurst') variants.push(e.y); });
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => k === 'kneeBoom' ? boom : k === 'kickBurst' ? burst : Reflect.get(t, k) });
+    pressWith(['back']);
+    r.run(GROUND_KNEE.impactAt + 0.12);
+    const hips = new THREE.Vector3(0, 3.7, -1.8);
+    const gore = r.ctx.gore;
+    r.ctx.gore = {
+      downed: (ch: CharacterInstance) => ch === man.char ? { standing: false, landed: false, groundY: 0 } : null,
+      centerOf: (ch: CharacterInstance, out: THREE.Vector3) => ch === man.char && !!out.copy(hips),
+    } as unknown as Ctx['gore'];
+    try {
+      pressWith(['back']);
+      r.run(AXE_KICK.impactAt + 0.12);
+      expect(man.hits[1]?.source).toBe('kickAxe');
+      expect(man.hits[1]?.dir.y).toBeLessThan(-0.97);
+      hips.y = 1.8;
+      const far = r.enemies.add(0, -3.7);
+      const flank = r.enemies.add(1.1, -0.8);
+      pressWith(['forward']);
+      expect(f.moves).toEqual(['groundKnee', 'axeKick', 'spinningBackKick']);
+      r.run(SPINNING_BACK_KICK.chamberEnd - 0.025);
+      expect(man.hits).toHaveLength(2);
+      expect(boom).not.toHaveBeenCalled();
+      r.run(0.25);
+      expect(man.hits[2]?.source).toBe('kickSpin');
+      expect(far.hits[0]?.source).toBe('kickSpin');
+      expect(flank.hits).toHaveLength(0);
+      expect(boom).toHaveBeenCalledWith(expect.anything(), false);
+      expect(burst).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.any(Number), false);
+      expect(variants).toEqual([2, 2]);
+      expect(r.record.sounds).not.toContain('knee_first_hit');
+      expect(r.ctx.time.dt).toBeGreaterThan(0.01);
+    } finally {
+      off();
+      (r.ctx as { coop?: unknown }).coop = coop;
+      r.ctx.gore = gore;
+      r.ctx.fx = fx;
+    }
+  });
+
+  it('plants during the turn, slides forward once and leaves space for a close opponent', () => {
+    for (const depth of [0.9, 1.9]) {
+      const f = fresh();
+      const step = vi.fn();
+      f.p.kickLunge = step;
+      r.enemies.add(0, -depth, 1e6);
+      pressWith(['back']);
+      r.run(GROUND_KNEE.impactAt + 0.12);
+      pressWith(['back']);
+      r.run(AXE_KICK.impactAt + 0.12);
+      step.mockClear();
+      pressWith(['forward']);
+      const k = SPINNING_BACK_KICK;
+      r.run(k.slideAt - 0.04);
+      expect(f.moves.at(-1)).toBe('spinningBackKick');
+      expect(step).toHaveBeenCalledExactlyOnceWith(0, -1, 0, k.impactAt, 0);
+      r.run(k.impactAt - k.slideAt + 0.08);
+      expect(step).toHaveBeenCalledTimes(2);
+      const [x, z, speed, time, exit] = step.mock.calls[1]!;
+      expect([x, z, exit]).toEqual([0, -1, 0]);
+      expect(time).toBeGreaterThan(0);
+      expect(time).toBeLessThanOrEqual(k.impactAt - k.slideAt);
+      const maxTravel = Math.min(depth - k.stopShort, k.slideDistance);
+      // Crossing slideAt between frames can cost up to one tick of travel.
+      expect(speed * time).toBeGreaterThan(maxTravel - 0.1);
+      expect(speed * time).toBeLessThanOrEqual(maxTravel + 1e-6);
+    }
+  });
+
+  it('misses and expired links keep the ordinary S and W moves', () => {
+    const f = fresh();
+    pressWith(['back']);
+    r.run(0.25);
+    pressWith(['back']);
+    expect(f.moves).toEqual(['groundKnee']);
+    r.run(0.4);
+    const man = r.enemies.add(0, -1.5);
+    pressWith(['back']);
+    r.run(0.25);
+    man.alive = false;
+    pressWith(['back']);
+    r.run(AXE_KICK.impactAt + 0.04);
+    pressWith(['forward']);
+    expect(f.moves.at(-1)).toBe('axeKick');
+    r.run(0.6);
+    pressWith(['forward']);
+    expect(f.moves.at(-1)).toBe('groundSideKick');
   });
 
   it('the knock-up chain: a man in the air is homed from 9 m by the dive kick and juggled x1.5; a grounded Sparta launches x1.75', () => {

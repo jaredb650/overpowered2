@@ -403,6 +403,12 @@ describe('air assassination: the finishers', () => {
     expect(boss.alive).toBe(true);
   });
 
+  it('takes the unarmed grab-and-slam route with bare hands', () => {
+    diveOnto('fists');
+    expect(game.player.dropKind).toBe('slam');
+    expect(hits[0]?.source).toBe('air_assassinate_slam');
+  });
+
   it('a gun out is the grab-and-slam: lethal, a boss takes 900, and the men beside him are shoved, nobody further', () => {
     reset();
     const p = game.player;

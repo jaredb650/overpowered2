@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import type { CameraRig, Ctx, SeatView } from '../core/contracts';
-import { clamp, damp, lerp, rand, smoothstep } from '../core/math';
+import { clamp, damp, lerp, rand, smoothstep, TAU } from '../core/math';
 import { adsZoomFov } from '../weapons/adsZoom';
 import { ANIM } from './moveAnim';
 import { settle, springStep, type SpringState } from './moveMath';
@@ -22,6 +22,17 @@ const MAX_PUNCHES = 8;
 const LIFT_IN = 0.25;
 /** A lift's share of its height at `k` (0 to 1) of its time: 0, eased up to 1 at `LIFT_IN`, eased back to 0 at the end. */
 export const liftShape = (k: number): number => (k < LIFT_IN ? smoothstep(0, LIFT_IN, k) : 1 - smoothstep(LIFT_IN, 1, k));
+/** Fastest two thirds of the way through, at rest at both ends. */
+const snap = (t: number): number => t * t * t * (4 - 3 * t);
+
+/** Mirror the snap on the way in so the spin peaks in speed early and eases into the chamber.
+ * Only the overshoot unwinds on the strike. */
+export function spinYaw(yaw: number, elapsed: number, peakAt: number, duration: number): number {
+  if (peakAt === duration) return yaw * smoothstep(0, duration, elapsed);
+  if (elapsed <= peakAt) return yaw * (1 - snap(1 - clamp(elapsed / peakAt)));
+  const t = clamp((elapsed - peakAt) / (duration - peakAt));
+  return lerp(yaw, Math.sign(yaw) * TAU, snap(t));
+}
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3();
 const FORWARD = new THREE.Vector3();
@@ -53,8 +64,8 @@ export class CameraRigSystem implements CameraRig {
   private lifts: Punch[] = Array.from({ length: MAX_PUNCHES }, () => ({ degrees: 0, left: 0, duration: 1 }));
   /** The summed height of the lifts this frame, metres. */
   private liftY = 0;
-  /** Held turns (`turn`), each `pitch`/`yaw` radians in the lift's shape, and their sum this frame. */
-  private turns = Array.from({ length: 4 }, () => ({ pitch: 0, yaw: 0, left: 0, duration: 1 }));
+  /** Additive, view-only turns on the player clock. */
+  private turns = Array.from({ length: 4 }, () => ({ pitch: 0, yaw: 0, left: 0, duration: 1, spin: false, peakAt: 1 }));
   private turnP = 0;
   private turnY = 0;
 
@@ -172,7 +183,7 @@ export class CameraRigSystem implements CameraRig {
     slot.duration = slot.left;
   }
 
-  turn(pitch: number, yaw: number, seconds: number): void {
+  turn(pitch: number, yaw: number, seconds: number, yawMode?: 'spin', peakAt = seconds): void {
     let slot = this.turns[0]!;
     for (const p of this.turns) {
       if (p.left <= 0) {
@@ -183,20 +194,24 @@ export class CameraRigSystem implements CameraRig {
     }
     slot.pitch = pitch;
     slot.yaw = yaw;
+    slot.spin = yawMode === 'spin';
     slot.left = Math.max(1e-3, seconds);
     slot.duration = slot.left;
+    slot.peakAt = slot.spin ? clamp(peakAt, 1e-3, slot.duration) : slot.duration;
   }
 
-  /** The held turns' sums now (in the lift's shape), into `turnP` and `turnY`, and their clocks run. */
+  /** A spin finishes at the original bearing. Remove its offset on that frame. */
   private stepTurns(dt: number): void {
     let p = 0;
     let y = 0;
     for (const t of this.turns) {
       if (t.left <= 0) continue;
       t.left = Math.max(0, t.left - dt);
-      const k = liftShape(1 - t.left / t.duration);
+      if (t.left === 0) continue;
+      const elapsed = t.duration - t.left;
+      const k = liftShape(elapsed / t.peakAt);
       p += t.pitch * k;
-      y += t.yaw * k;
+      y += t.spin ? spinYaw(t.yaw, elapsed, t.peakAt, t.duration) : t.yaw * k;
     }
     this.turnP = p;
     this.turnY = y;

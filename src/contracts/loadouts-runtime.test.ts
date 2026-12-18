@@ -11,7 +11,7 @@ describe.each([
   '?contract=crucible', '?contract=outpost', '?contract=outpost&families=0', '?contract=crucible&slot4=old', '?map=range',
   '?contract=defense', '?contract=campaign', '?contract=foreclosure', '?map=killhouse',
 ])('runtime start on %s', search => {
-  it('equips and resets the actual issued kit, with only one member on each key', async () => {
+  it('equips and resets the issued kit with one item per key plus bare hands', async () => {
     vi.stubGlobal('location', { search });
     const { makeRange } = await import('../weapons/testkit');
     const { ACTIVE } = await import('./select');
@@ -21,7 +21,7 @@ describe.each([
     const { listedWeapons, issued } = await import('./shop/rules');
     const start = survivalLoadout(ACTIVE.def.id);
     const range = await makeRange();
-    expect([...range.weapons.owned]).toEqual(start);
+    expect([...range.weapons.owned]).toEqual([...start, 'fists']);
     expect(range.weapons.current).toBe(start[0]);
     if (start.includes('gimlet')) expect([...range.weapons.fitted]).toEqual(expect.arrayContaining(['gimletAcog', 'gimletCan']));
     expect([...range.weapons.fitted]).toContain('smgLight');
@@ -38,7 +38,7 @@ describe.each([
     expect([...range.weapons.fitted]).toContain('smgLight');
     range.weapons.give('quiver');
     range.reset();
-    expect([...range.weapons.owned]).toEqual(start);
+    expect([...range.weapons.owned]).toEqual([...start, 'fists']);
     expect(range.weapons.current).toBe(start[0]);
     if (start.includes('gimlet')) expect([...range.weapons.fitted]).toEqual(expect.arrayContaining(['gimletAcog', 'gimletCan']));
     expect([...range.weapons.fitted]).toContain('smgLight');
@@ -93,7 +93,7 @@ it('deploys a custom campaign kit with its exact attachments and cycles shared k
   vi.stubGlobal('location', { search: '?contract=campaign&starter=custom:harrow,harrowMag,harrowHolo:flail,flailBox:knife:greatsword' });
   const { makeRange } = await import('../weapons/testkit');
   const { familyOfSlot } = await import('../weapons/families');
-  expect(familyOfSlot(5)).toEqual(['sword', 'greatsword']);
+  expect(familyOfSlot(5)).toEqual(['fists', 'sword', 'greatsword']);
   const { missionForDeployment } = await import('../campaign/starter');
   const { OUTPOST } = await import('../campaign/missions/outpost');
   const { GameHost } = await import('../campaign/host');
@@ -101,12 +101,15 @@ it('deploys a custom campaign kit with its exact attachments and cycles shared k
   const mission = missionForDeployment(OUTPOST);
   const host = new GameHost(range.ctx, {} as CampaignHud);
   host.deploy(null, mission.loadout);
-  expect([...range.weapons.owned]).toEqual(['harrow', 'flail', 'greatsword']);
+  expect([...range.weapons.owned]).toEqual(['harrow', 'flail', 'greatsword', 'fists']);
   expect(range.weapons.fitted).toEqual(new Set(['harrowMag', 'harrowHolo', 'flailBox']));
   expect(range.weapons.current).toBe('harrow');
   range.tap('weapon1');
   range.run(0.6);
   expect(range.weapons.current).toBe('flail');
+  range.tap('weapon5');
+  range.run(0.6);
+  expect(range.weapons.current).toBe('fists');
   range.tap('weapon5');
   range.run(0.6);
   expect(range.weapons.current).toBe('greatsword');

@@ -6,6 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { KickMove } from '../../../core/gameplay';
+import { TAU } from '../../../core/math';
+import { SPINNING_BACK_KICK } from '../../melee/kickData';
 import { KICK_DEFS, KICK_DONE } from './index';
 import { LAW_LIMITS, formatMetrics, lawFailures, measure } from './metrics';
 
@@ -26,16 +28,20 @@ describe('the nine laws of a kick', () => {
     }
   });
 
-  it('law 8\'s camera caps are 0.08 rad pitch and 0.18 yaw for every move but those whose law spec sets their own (the flying knee: 0.45 pitch; the leg sweep: 0.18 pitch, 0.44 yaw; the wall kick: 0.14 pitch, 0.34 yaw)', () => {
+  it('law 8 applies camera caps per move, allowing a full yaw only on the spinning back kick', () => {
+    const peakYaw = TAU + 30 * Math.PI / 180;
     for (const move of ALL) {
       const m = measure(move);
       const sweep = move === 'legSweepL' || move === 'legSweepR';
       const wall = move === 'wallKickL' || move === 'wallKickR';
       expect(m.camPitchLimit, move).toBe(move === 'flyingKnee' ? 0.45 : sweep ? 0.18 : wall ? 0.14 : LAW_LIMITS.camPitch);
-      expect(m.camYawLimit, move).toBe(sweep ? 0.44 : wall ? 0.34 : LAW_LIMITS.camYaw);
+      expect(m.camYawLimit, move).toBe(move === 'spinningBackKick' ? peakYaw : sweep ? 0.44 : wall ? 0.34 : LAW_LIMITS.camYaw);
     }
     expect(LAW_LIMITS.camPitch).toBe(0.08);
     expect(LAW_LIMITS.camYaw).toBe(0.18);
+    const spin = KICK_DEFS.spinningBackKick.cues.find(q => q.camTurn);
+    expect(spin?.at).toBe(0);
+    expect(spin?.camTurn?.slice(1)).toEqual([peakYaw, SPINNING_BACK_KICK.impactAt, 'spin', SPINNING_BACK_KICK.chamberEnd]);
     // The owner's knee: a 6 degree dip, 8 up on the drive, 10 more following the man: 0.42 rad, inside its own cap...
     const owner = (6 + 8 + 10) * Math.PI / 180;
     const pitchLine = (m: ReturnType<typeof measure>) => lawFailures(m).filter(l => l.startsWith('8 cam pitch'));
@@ -69,6 +75,13 @@ describe('the nine laws of a kick', () => {
     const tl = KICK_DEFS.wallKickL.cues.find(q => q.camTurn)!.camTurn!;
     const tr = KICK_DEFS.wallKickR.cues.find(q => q.camTurn)!.camTurn!;
     expect(tl[1]).toBeCloseTo(-tr[1], 9);
+  });
+
+  it('requires the axe to start extended and actually descend through the target', () => {
+    const axe = measure('axeKick');
+    expect(axe.kind).toBe('axe');
+    expect(lawFailures({ ...axe, fold: 0.5 })).toEqual([expect.stringContaining('straight leg')]);
+    expect(lawFailures({ ...axe, drop: 0 })).toEqual([expect.stringContaining('heel drop')]);
   });
 
   it('the stomp is kept as it is: in no family\'s DONE list', () => {

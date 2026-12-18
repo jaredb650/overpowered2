@@ -52,7 +52,7 @@ describe('Claymore weapon data, family & shop', () => {
 
   it('lives on key 5 beside the Katana and unlocks in the Crucible shop', () => {
     expect(inPlay('greatsword')).toBe(true);
-    expect(familyOfSlot(5)).toEqual(['sword', 'greatsword']);
+    expect(familyOfSlot(5)).toEqual(['fists', 'sword', 'greatsword']);
     const ware = WEAPON_WARES.greatsword;
     expect(ware).toBeDefined();
     expect(ware!.price).toBeGreaterThan(0);

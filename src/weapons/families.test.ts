@@ -18,8 +18,8 @@ describe('family table', () => {
     expect(familyOfSlot(6)).toEqual(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
     expect(familyOfSlot(7)).toEqual(['lance', 'autoclave']);
     expect(familyOfSlot(0)).toEqual(['stakegun', 'gaff']);
-    // Key 5: the katana and the claymore greatsword. The four swung beside them are switched off (`?melee=four` brings them back).
-    expect(familyOfSlot(5)).toEqual(['sword', 'greatsword']);
+    // Key 5: fists, the katana and the claymore greatsword. The four swung beside them are switched off (`?melee=four` brings them back).
+    expect(familyOfSlot(5)).toEqual(['fists', 'sword', 'greatsword']);
     for (const id of ['knife', 'crowbar', 'shovel', 'baton'] as WeaponId[]) expect(inPlay(id), id).toBe(false);
     expect(inPlay('sword')).toBe(true);
     expect(inPlay('greatsword')).toBe(true);
@@ -72,9 +72,10 @@ describe('family table', () => {
     expect(pressSlot(4, 'autocannon', all, undefined)).toBe('sabot');
     expect(pressSlot(7, 'lance', all, undefined)).toBe('autoclave');
     expect(pressSlot(0, 'stakegun', all, undefined)).toBe('gaff');
-    // Key 5 cycles between the katana and the claymore greatsword (the other four stay off).
+    // Key 5 cycles through fists, katana and claymore (the other four stay off).
     expect(pressSlot(5, 'sword', all, undefined)).toBe('greatsword');
-    expect(pressSlot(5, 'greatsword', all, undefined)).toBe('sword');
+    expect(pressSlot(5, 'greatsword', all, undefined)).toBe('fists');
+    expect(pressSlot(5, 'fists', all, undefined)).toBe('sword');
   });
 
   it('another slot\'s key draws the member last held there', () => {
@@ -111,9 +112,9 @@ describe('families in the weapon system', () => {
   });
   const settle = () => r.run(0.4);
 
-  it('a run starts with one weapon per key, not the rest of each family', () => {
+  it('a run starts with fists alongside the issued kit', () => {
     r.reset();
-    expect([...r.weapons.owned].sort()).toEqual(['rivet', 'shotgun', 'smg', 'sword']);
+    expect([...r.weapons.owned].sort()).toEqual(['fists', 'rivet', 'shotgun', 'smg', 'sword']);
     expect(r.weapons.owned.has('autocannon')).toBe(false);
   });
 
@@ -134,9 +135,9 @@ describe('families in the weapon system', () => {
     }
   });
 
-  it('a mission loadout brings what it names and nothing else', () => {
+  it('a mission loadout always leaves bare hands available', () => {
     r.weapons.setLoadout(['smg', 'shotgun'], 0);
-    expect([...r.weapons.owned].sort()).toEqual(['shotgun', 'smg']);
+    expect([...r.weapons.owned].sort()).toEqual(['fists', 'shotgun', 'smg']);
   });
 
   it('a loadout that names the autocannon keeps it, and its key draws it first', () => {

@@ -133,6 +133,18 @@ describe('the flying knee\'s shockwave (kneeBoom)', () => {
     expect(counts(core).smoke).toBe(34);
   });
 
+  it('keeps the spinning heel rings and grit without a smoke cloud even close to the floor', () => {
+    const { core } = makeCore(0);
+    const at = new THREE.Vector3(0, 0.7, -2);
+    kneeBoom(core, at, false);
+    kickBurst(core, at, FWD, 19, makeKickBurstBudget(), false);
+    expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(1);
+    const c = counts(core);
+    expect(c.waves).toBe(1);
+    expect(c.chips).toBeGreaterThan(0);
+    expect(c.smoke).toBe(0);
+  });
+
   it('skips floor dust rings when the contact point is more than 1.2 m above the floor', () => {
     const { core } = makeCore(0);
     kneeBoom(core, new THREE.Vector3(0, 1.8, -2));

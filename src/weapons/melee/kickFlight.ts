@@ -34,7 +34,7 @@ const JUGGLE = KICK_RULES.juggle;
 export const STANDING_HIPS = 1.0;
 
 /** Moves that do not throw flat, and so never splat a body on a wall (plan 3.12). The flying knee blasts flat: it splats. */
-const NO_SPLAT: ReadonlySet<KickMove> = new Set<KickMove>(['groundKnee', 'legSweepL', 'legSweepR', 'hopOver', 'stomp']);
+const NO_SPLAT: ReadonlySet<KickMove> = new Set<KickMove>(['groundKnee', 'axeKick', 'legSweepL', 'legSweepR', 'hopOver', 'stomp']);
 
 const _hips = new THREE.Vector3();
 /**

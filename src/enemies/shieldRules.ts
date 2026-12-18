@@ -146,6 +146,7 @@ export const SHIELD_WEAPON_RULES: Readonly<Record<WeaponId, ShieldWeaponRule>> =
   knife: { kind: 'nothing' },
   crowbar: { kind: 'nothing' },
   shovel: { kind: 'nothing' },
+  fists: { kind: 'nothing' },
   baton: { kind: 'nothing' },
 
   // --- BYPASS ---
@@ -256,11 +257,11 @@ export type ResolvedShieldOutcome =
 
 const KICK_SHIELD_SOURCES = new Set([
   'kick', 'diveKick', 'sideKick', 'flyingKnee', 'legSweep', 'roundhouse', 'tornado', 'wallKick', 'backKick', 'groundKnee',
-  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickSide',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickSide', 'kickAxe', 'kickSpin',
 ]);
 
 const HEAVY_KICK_SOURCES = new Set([
-  'diveKick', 'sideKick', 'tornado', 'wallKick', 'kickDash', 'kickVault', 'kickBoost',
+  'diveKick', 'sideKick', 'tornado', 'wallKick', 'kickDash', 'kickVault', 'kickBoost', 'kickSpin',
 ]);
 
 /** Maps a DamageInfo.source string (including melee variants like `sword_stab`) to its WeaponId when present. */

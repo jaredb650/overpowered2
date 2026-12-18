@@ -124,6 +124,11 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: `${SLOT4_OLD ? '' : 'The upgrade: '}20 mm shell kills everything within ${TUNING.autocannon.radius} m, clips of ${def.autocannon.magSize}`,
     note: `${SLOT4_OLD ? '' : 'Comes in a weapon cache. Press 4 again to swap with the Sabot. '}Right click scopes. Bosses take ${TUNING.autocannon.bossDamage} a shell.`,
   },
+  fists: {
+    name: 'Fists', key: '5',
+    role: 'Tap for a quick left jab. Hold and release for a right cross.',
+    note: 'Hold with A or D for hooks, W for an overhand right, S for an uppercut. Right click guards melee. Time it to parry. Bullets get through.',
+  },
   sword: {
     name: 'Sword', key: '5',
     role: BLADE_OLD
@@ -432,6 +437,7 @@ export const MOVEMENT_GUIDE: readonly { action?: Action; keys?: string; name: st
   { keys: 'W + A or D', name: 'Air strafe', body: 'In the air, strafe and turn the mouse the same way to gain speed, up to about 27 m/s.' },
   { action: 'jump', name: 'Double jump', body: 'Jump again in the air. Your speed swings toward the keys you hold.' },
   { action: 'dash', name: 'Dash', body: `${MOVE.dashCharges} charges, ${MOVE.dashRecharge} s each. A burst in the direction of your keys that also stops a fall. Jump out of it to keep more speed.` },
+  { action: 'melee', name: 'Knee combo', body: 'Hold back and kick. Kick again on contact to drop your heel. When it lands, hold forward and kick to launch them.' },
   { action: 'slide', name: 'Slide', body: 'Boosts on entry and runs faster downhill. Jump out and keep the speed.' },
   { action: 'slide', name: 'Ground slam', body: 'Drop hard in midair. Jump on a short slam to bounce. After a big drop, dash to stand up early.' },
   { action: 'jump', name: 'Vault', body: 'Run at low cover and jump close to it. Tap jump or dash on the way over to launch from the far side.' },
@@ -450,6 +456,7 @@ const SOURCE_NAMES: Readonly<Record<string, string>> = {
   airstrike: 'Airstrike', warthog: 'Warthog', orbital: 'Orbital Lance', black_sun: 'Black Sun', nuke: 'Tactical Nuke',
   ac130_25mm: 'AC-130 25mm', ac130_40mm: 'AC-130 40mm', ac130_105mm: 'AC-130 105mm', ac130_hellfire: 'AC-130 Hellfire',
   sentry: 'AA Sentry', chain_storm: 'Chain Storm', chain_reaction: 'Chain Reaction', skyfall: 'Skyfall', slam: 'Ground slam',
+  kickKnee: 'Ground knee', kickAxe: 'Axe kick', kickSpin: 'Spinning back kick',
   grenade: 'Frag', sword_finisher: 'Sword finisher', sword_deflect: 'Deflected shot', sword_ricochet: 'Ricocheted shot', sword_parry: 'Parried shot', drop_pod: 'Drop pod',
   sword_stab: 'Sword stab', sword_heavy: 'Heavy slash', sword_cleave: 'Cleave', sword_tornado: 'Tornado', sword_wave: 'Flying slash', sword_flurry: 'Flurry',
   greatsword_stab: 'Claymore thrust', greatsword_heavy: 'Claymore chop', greatsword_cleave: 'Executioner cleave', greatsword_tornado: 'Whirlwind', greatsword_wave: 'Cleave wave', greatsword_flurry: 'Impale rush',

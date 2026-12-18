@@ -61,7 +61,7 @@ export const KATANA_STAB_HEADSHOT_MULT = 2.4;
  */
 export const BLADE_OLD = typeof location !== 'undefined' && new URLSearchParams(location.search).get('blade') === 'old';
 
-export type MeleeId = 'sword' | 'greatsword' | 'knife' | 'crowbar' | 'shovel' | 'baton';
+export type MeleeId = 'fists' | 'sword' | 'greatsword' | 'knife' | 'crowbar' | 'shovel' | 'baton';
 
 export interface MeleeSwing {
   /** The viewmodel clip this swing plays. Each model reads `light1`..`light3` and `heavy` as its own. */
@@ -195,7 +195,35 @@ const katana: MeleeDef = {
   flesh: 'katana_flesh_hit', machine: 'katana_hit_machine', armourSound: 'katana_hit_armor', wall: 'katana_hit_wall', wallDecal: 'slash', sparks: 12,
 };
 
+// Reuse the directional load channels. On fists the neutral channel is a cross and back is an uppercut.
+const punch: MeleeSwing = {
+  move: 'light1', seconds: 0.18, impact: 0.36, mult: 1, sweep: [1, 0], thrust: true,
+  reach: 1.42, arc: 0.54, width: 0.17, shake: 0.06, hitStop: 0.012, killStop: 0.034,
+  kick: [-0.008, -0.005, 0], fov: 0.4, sound: 'club_swing', pitch: 1.52,
+};
+const powerPunch: MeleeSwing = {
+  ...punch, move: 'heavyUp', seconds: 0.29, impact: 0.34, mult: 2, reach: 1.66, force: 114,
+  shake: 0.14, hitStop: 0.024, killStop: 0.054, pitch: 1.12, fov: 1.6, kick: [-0.018, 0.015, 0.01],
+};
+const hook: MeleeSwing = {
+  ...powerPunch, thrust: false, reach: 1.32, seconds: 0.33, arc: 1.74, width: 0.32, force: 142, mult: 2.25,
+};
+export const PUNCHES: Record<SwordLoad, MeleeSwing> = {
+  up: powerPunch,
+  left: { ...hook, move: 'heavyLeft', sweep: [1, 0.12], kick: [-0.01, -0.033, -0.017] },
+  right: { ...hook, move: 'heavyRight', sweep: [-1, 0.12], kick: [-0.01, 0.033, 0.017] },
+  overhead: { ...powerPunch, move: 'heavyOverhead', seconds: 0.37, mult: 2.7, force: 165,
+    sweep: [-0.34, -1], thrust: false, arc: 1.55, width: 0.3, kick: [-0.04, 0.014, 0.012] },
+  thrust: { ...powerPunch, move: 'heavyThrust', seconds: 0.35, mult: 2.45, force: 155,
+    sweep: [0, 1], thrust: false, reach: 1.34, arc: 1.6, width: 0.3, kick: [0.04, 0, -0.012] },
+};
+
 export const MELEE: Record<MeleeId, MeleeDef> = {
+  fists: {
+    chain: [punch], comboWindow: 0, liveFraction: 0.25, step: 0.42, stepSpeed: 6, pointBlank: 0.36,
+    type: 'melee', heads: true, slices: false, flesh: 'hit_punch', machine: 'impact_metal',
+    armourSound: 'impact_armor', wall: 'hit_punch', wallDecal: 'crack', sparks: 0,
+  },
   sword: katana,
 
   // Giant two-handed Highland Claymore: slower, wider chopping arcs, heavy armour-cleaving blows, instant chop-apart on contact.
@@ -631,7 +659,7 @@ export const CLAYMORE = {
 
 /** Which of the weapon ids are swung. */
 export function isMelee(id: WeaponId | string): id is MeleeId {
-  return id === 'sword' || id === 'greatsword' || id === 'knife' || id === 'crowbar' || id === 'shovel' || id === 'baton';
+  return id === 'fists' || id === 'sword' || id === 'greatsword' || id === 'knife' || id === 'crowbar' || id === 'shovel' || id === 'baton';
 }
 
 /**

@@ -72,9 +72,10 @@ export interface Cue {
   readonly camY?: readonly [number, number];
   /**
    * A held turn of the view: `[pitch, yaw, seconds]` radians (as `cam`), there in the first quarter of `seconds` and eased
-   * back over the rest (CameraRig.turn), so the view follows a move instead of snapping back as `cam` does. Law 8 counts it.
+   * back over the rest (CameraRig.turn). For a spin the optional fifth value sets the time of peak yaw
+   * in seconds. Any overshoot unwinds to one full turn by the end. Law 8 counts the peak.
    */
-  readonly camTurn?: readonly [number, number, number];
+  readonly camTurn?: readonly [pitch: number, yaw: number, seconds: number, mode?: 'spin', peakAt?: number];
   readonly camJitter?: readonly [number, number, number];
   readonly fov?: readonly [number, number];
   readonly shake?: number;
@@ -82,11 +83,12 @@ export interface Cue {
 }
 
 /** What kind of strike a move is, for the laws (5.2). A `step` is held only to laws 6, 8 and 9; a `stomp` to none. */
-export type LawKind = 'thrust' | 'swing' | 'knee' | 'stomp' | 'step';
+export type LawKind = 'thrust' | 'swing' | 'axe' | 'knee' | 'stomp' | 'step';
 
 /**
  * The part that strikes (5.1, law 4). `sole`, `heel` and `blade` are measured by the sole's normal (in each the sole faces
- * the target), `instep` by the top of the foot, `knee` by the thigh's line through the knee.
+ * the target). The straight-leg axe kick strikes with the back of the heel, opposite the toes.
+ * Measure `instep` by the top of the foot and `knee` by the thigh's line through the knee.
  */
 export type StrikeFace = 'sole' | 'heel' | 'blade' | 'instep' | 'knee';
 

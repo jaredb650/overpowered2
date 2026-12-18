@@ -508,6 +508,8 @@ export class Rag {
   private lofted = false;
   /** Landed last frame, at full gravity: takes the dial on this one. */
   private landed = false;
+  /** Armed by a spike, consumed by the first upward collision impulse or superseded by another throw. */
+  rebound = 0;
   /** The chain's vertical momentum at the last `measure`. NaN with nothing to compare it to yet. */
   private lift = NaN;
   private momentum = 0;
@@ -631,6 +633,7 @@ export class Rag {
     this.lofted = RagTuning.gravityScale < 1 && (lofted ?? Math.abs(rise) > RagTuning.loftSpeed);
     this.gravity = this.lofted ? 1 : RagTuning.gravityScale;
     this.landed = false;
+    this.rebound = 0;
     this.hasPrevMomentum = false;
     this.thudVector = 0;
     this.thudDir.set(0, 0, 0);
@@ -1732,6 +1735,20 @@ export class Rag {
     // A landing is the floor taking a fall away. Read from the whole chain's loss of momentum, gravity alone slowing a rising
     // body in a long frame, or a round against its motion, counted as one and slowed it to the dial in mid-air.
     this.landed = this.lofted && !this.pushed && py - this.lift > RagTuning.landThud * mass;
+    if (this.rebound > 0 && mass > 0) {
+      // Wait through foot contacts until the trunk has slowed. A missed floor over a drop must not bounce in mid-air.
+      if (this.lift < -3 * mass && py > -5 * mass && py - this.lift > 1.5 * mass) {
+        const up = this.rebound * this.throwScale;
+        for (const part of parts) {
+          part.body.linvel(part.v);
+          part.v.multiplyScalar(0.08).setY(up);
+          part.body.setLinvel(part.v, true);
+        }
+        this.muscle?.reflex?.thrown();
+        this.invalidateVelocity();
+        this.rebound = 0;
+      } else if (!this.pushed && py >= -mass) this.rebound = 0;
+    }
     this.lift = py;
     this.pushed = false;
     this.thud = this.momentum - momentum;

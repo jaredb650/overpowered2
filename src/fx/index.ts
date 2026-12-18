@@ -170,14 +170,14 @@ class Fx implements FxSystem {
     glassBreak(this.core, center, rotation, half);
   }
 
-  kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean {
-    const drawn = kickBurst(this.core, position, dir, speed);
+  kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number, dust = true): boolean {
+    const drawn = kickBurst(this.core, position, dir, speed, undefined, dust);
     if (drawn) this.core.liquid?.pressure(position, dir, 0.88, speed * 0.22);
     return drawn;
   }
 
-  kneeBoom(position: THREE.Vector3): void {
-    kneeBoom(this.core, position);
+  kneeBoom(position: THREE.Vector3, floorDust = true): void {
+    kneeBoom(this.core, position, floorDust);
   }
 
   foam(from: THREE.Vector3, to: THREE.Vector3): void {

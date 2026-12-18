@@ -71,9 +71,19 @@ the press).
 - **In the air** (gore has him, not landed, hips 1.35 m or more over his floor): the air kicks home on him by his hips (2 m
   further, preferred) and strike x1.5 damage, x1.3 force, callout `JUGGLE`; a grounded Sparta kick or roundhouse x1.75,
   x1.5, `LAUNCH`, the legs aimed up at him (`kickAim`).
-- **Ground knee:** steps in 6 m/s for 0.12 s (toward a man within 3.2 m, at most 7, stopping 1.05 m short) and ends at rest;
-  strike 0.96 up. From 0.12 to 0.45 s of game time after its hit, F is read again (`canStart`; `Weapons.update` passes the
-  press while the knee runs), into the Sparta kick or the roundhouse only.
+- **Ground knee and follow-ups.** Hold S and press F to step in and pop the target up. Keep holding S and tap F
+  again within 0.45 s of landing the knee for an axe kick. The old straight and roundhouse follow-ups still open
+  0.12 s after contact. An axe kick drives an airborne body down at 19 m/s and arms one bounce when the body
+  hits the floor. A standing target takes the blow to the head and staggers for 0.42 s.
+- **Spinning back kick.** Switch to W and tap F within 0.48 s of the axe hit. The camera turns 390° left
+  by 0.29 s, then snaps 30° right to meet the player's current aim at impact (0.34 s). The player can
+  still aim during the turn. The player plants, then slides forward up to 0.8 m from 0.20 s until impact.
+  The slide shortens to leave 0.46 m to a close target. The heel reaches 3.8 m from the new position.
+  The base launch is 19 m/s forward and 4.2 m/s up, with total throw speed capped at 23 m/s. The hit
+  keeps the air ring, grit and pressure wave. Two small puffs mark contact and leave the launch visible.
+  A miss leaves
+  the ordinary kicks in place. At rest the sequence deals
+  50, 14 and 100 base damage, so a fresh 70 HP trooper can take all three hits.
 - **Back kick on a backward dash:** K1's call beyond the plan: the dash would carry the body 2.3 m off before the boot
   lands at 0.09 s, past any chaser, so the kick turns the dash into a 3 m/s skid until just after the hit
   (`BACK_KICK.skid`), then the body goes on backward at max(8.5, max(speed before the dash, 18)), hit or miss.
@@ -105,7 +115,9 @@ the press).
   view only): 0.095 down and 0.39 toward the sweep from 0.09 s for 0.48 s, fullest at 0.21 s as the boot crosses the middle.
   The spring kicks (`cam`) snap back in about 0.1 s, so 25 degrees of them only jerked the view (first try, seen in the
   video). Law 8 counts `camTurn` and has a per-move yaw cap now (`LawSpec.camYaw`, as `camPitch`); the sweep's caps are 0.18
-  pitch and 0.44 yaw, every other move keeps 0.08 and 0.18. `tools/scripts/kick-sheet.mjs` plays `camTurn` too.
+  pitch and 0.44 yaw. Only the spinning back kick allows yaw past 2π. Its `camTurn` cue uses `'spin'`
+  and a fifth value for the time of peak yaw. The remaining time takes the overshoot back to center.
+  `tools/scripts/kick-sheet.mjs` uses the same camera curve as the game.
 - **The dash kick never runs through him** (owner, 2026-12-05). Before the boot lands the dash closes no nearer than
   `DASH_KICK.holdShort` 1.15 m to the man it homes on (`Kick.holdShort`: this frame's speed toward him cut to what reaches
   that distance, the speed across kept, the lunge ended). He is thrown at its own cap `DASH_KICK.throwCap` 26 m/s (throw 16
@@ -140,6 +152,7 @@ the press).
   pop, a puff of dust blown on along the throw, a ring of air square to it (1.5 m across at 18 m/s, in 0.12 s) and a few bits
   of grit at the contact, sized by the throw speed (x0.7 to x1.5). No blood. At most 4 a frame and 8 alive. In co-op the kicker
   sends `melee:fx` kind `kickBurst` (contact, way, throw speed) and every screen draws the same (watch.ts `kickBurst`).
+  The spinning back kick sends `y = 2` for the air ring, grit and `kneeBoom` without burst or floor dust.
   The kick's `melee:fx` kind `kick` goes out at impact, before an arc kick's boot has reached anyone, so the burst is its own
   message sent from the hit.
 - **Co-op fixes** (review of K2+K3): a guest's kick replayed on the host punts no body the host's own `KickFlight` follows
@@ -556,7 +569,7 @@ hits at 20 fps, damage numbers and reuse. Smoke follows the actual curved positi
 |---|---|
 | `data.ts` | Every number. `WEAPONS`, `TUNING`, `SWORD`, `EXPLOSIONS`, `HIT_STOP`. Tune here; the code reads this and nothing else |
 | `Weapons.ts` | Input to shots: fire modes, reload, scope, grenades, ammo fallbacks. All on `time.playerDt` |
-| `melee/` | Key 5, the katana and the four beside it. `Melee.ts` swings all of them (chain, step, the katana's dashes, its stab, its combo moves and flying slash, guard, slices); `sweep.ts` is what a swing touches, pure geometry; `combo.ts` reads the katana's combo inputs; `data.ts` is `MELEE` and `KATANA`, every swing and reach |
+| `melee/` | Key 5 covers fists, the katana, the Claymore and four optional weapons. `Melee.ts` swings all of them (chain, step, the katana's dashes, its stab, its combo moves and flying slash, guard, slices); `sweep.ts` is what a swing touches, pure geometry; `combo.ts` reads the katana's combo inputs; `data.ts` is `MELEE` and `KATANA`, every swing and reach |
 | `Combat.ts` | Hit resolution: rays, `strike` (the one door to `enemies.applyDamage`), blasts, the blast queue |
 | `Projectiles.ts`, `ProjectileVisuals.ts` | Swept projectiles, 256 pool, oldest out. One InstancedMesh per shape |
 | `Flames.ts` | The Burner's fire (invisible bodies in fx.flame, 160 pool) and the Kiln's napalm: globs on a 72 ring, the hose chain, burning patches (24 pool) |
@@ -728,7 +741,7 @@ One change outside this system: `Player.rideGround` in `src/player/Player.ts` ad
 | 2 | Shotgun | **Deuce**, double-barrel | The third on the key. Two shells, a barrel every 0.3 s: 8 pellets of 26 a barrel (208, to the pump's 138), a wider cone (0.075 to 0.05), full damage to 9 m and 0.3 of it by 26. Right click fires both (`altBoth`). Breaks open to reload, 1.5 s. Its own cache, the third (wave 6). See "The Deuce". Mods: quad barrels, speed loader |
 | 3 | Rocket | **Quiver**, four-tube box launcher | Hold to paint up to four marks, let go and four guided missiles leave a tube apart; right click braids all four in a helix onto the fixed aim point. See "The Quiver". The Rocket's right click is its laser sight, see "The Rocket's laser" |
 | 4 | **Sabot**, slim anti-armour sniper rifle | Autocannon, shoulder-fired 20 mm cannon: the upgrade | The Sabot is first on the key and comes from the start: hitscan, 600 damage, no blast, through plates and through a Riot's shield, budget 5 m, bodies at 0.12 m each; 5 darts, one every 0.45 s. The autocannon fires an explosive `shell` from a clip of 3, one every 0.45 s (0.3 until 2026-12-03, owner: 2.2 a second where it was 3.3), and carries 42 more (84 at most; the Sabot 30 and 60, both doubled on 2026-11-15). Each shell shoves the player back along the shot, `TUNING.autocannon.push` (7 m/s) in the air and `groundPush` (0.6) of it along the floor on the ground. It has no `base`: a weapon cache brings it, the second one, after wave 4 (`CACHE_ORDER`), and its feed line says "PRESS 4 AGAIN". Each has its own reticle (see "Scope") |
-| 5 | Sword | **Claymore** (`greatsword`); (**Shiv**, **Prybar**, **Spade**, **Cosh**: switched off) | Key 5 carries the katana (`sword`) and the giant two-handed Scottish Highland Claymore greatsword (`greatsword`, shop wave 4, $900). The Claymore shares the katana's combat framework tuned slower, wider, longer-reaching, and harder-hitting, with instant chop-apart bisection on contact (no delayed anime slide-apart). The other four stay off unless `?melee=four`. See "Key 5" |
+| 5 | Fists | **Sword**, **Claymore** (`greatsword`); (**Shiv**, **Prybar**, **Spade**, **Cosh**: switched off) | Bare hands come first. Press 5 again to cycle through the katana (`sword`) and the giant two-handed Scottish Highland Claymore greatsword (`greatsword`, shop wave 4, $900). The Claymore shares the katana's combat framework tuned slower, wider, longer-reaching, and harder-hitting, with instant chop-apart bisection on contact (no delayed anime slide-apart). The other four stay off unless `?melee=four`. See "Key 5" |
 | 6 | Judge | **Rivet**, pistol | 30 damage as fast as the trigger (9.5 a second), 15 rounds, out in 0.1 s. Headshots times 3. Half damage past 55 m, and no limbs. The Judge is six slow verdicts, this is the gun that is already up. A plain pistol: right click aims (`ads` 0.34, 0.15 s). Its right-click burst went to the Autoraffica on 2026-11-15 (`altBurst` is gone). The Judge's headshot ricochet is off (no `headHops`); its right click is the fanning, see "The Judge's fanning" |
 | 6 | Judge | **Ultramag**, heavy pistol | The third on the key, and the hardest-hitting pistol: 150 damage (the Judge 120), headshots times 2.5, 7 rounds, one every 0.36 s, 1.3 s to reload. `force` 120, near the Sabot's 140, so a hit staggers most men and a kill is thrown. ADS. Its own cache, the seventh (wave 14); in the shop, 1,200 after wave 4 (2026-11-17). See "The Ultramag" |
 | 6 | Judge | **Autoraffica**, machine pistol | The fourth on the key (2026-11-15): three rounds of 24 a pull at 1200 a minute (`pullBurst`: 0.05 s apart, then 0.3 s), 21 in the magazine, 1.1 s to reload. Headshots times 3, half damage from 30 to 65 m, no limbs, a light round to a plate. Always suppressed: the can is the gun. ADS. Hold R for the smart aim. Its own cache, the ninth (wave 18). See "The Autoraffica" |
@@ -1169,7 +1182,15 @@ What it leaves alone: a dash, a slide, a wall run, a climb, a vault and a slam, 
 
 **Claymore (key 5).** Tap for three linked cuts. Hold to charge a directional heavy. Press R for a half-second one-handed twirl, even if the blade is already clean. R after impact queues the twirl until the swing ends. A new attack or guard takes priority. The twirl is cosmetic and leaves combo, charge and damage rules alone. Only the Claymore coat clears, 190 ms into the clip. Interrupting it earlier keeps the blood. See `melee/claymoreFlip.ts` and `melee/claymoreFlip.test.ts`.
 
-**Key 5.** One class, `melee/Melee.ts`, swings all six weapons; `equip(id)` picks the row of `MELEE` it reads. `MELEE_FOUR_ON` in `families.ts` is off by default (katana and Claymore); `?melee=four` brings the four back. What a swing touches is `melee/sweep.ts`:
+**Bare hands** are always available outside PvP, even with an empty loadout. PvP keeps the katana on key 5. Press 5 to draw them and press again to cycle to an owned blade. Each key remembers the last weapon you held there. Fists cost no money or loadout slot and cannot be dropped.
+
+- Tap left click for a left jab in any direction. It takes 0.18 s and can buffer a second tap during recovery.
+- Hold left click for at least 0.12 s and release to punch. The direction at the press selects the punch. Neutral throws a right cross, A and D throw left and right hooks, W throws an overhand right and S throws an uppercut.
+- A jab pauses for 12 ms on contact and a power punch for 24 ms. On a kill those pauses are 34 and 54 ms.
+- Hold right click to cover frontal melee hits. The first 0.2 s can parry one hit and briefly daze the attacker. Left click from guard opens another parry window. Shots and blasts pass through.
+- Blunt hits raise a puff of dust at the point of contact. The force of the hit sets its size. The same effect covers kicks, clubs and direct Frame blows.
+
+**Key 5.** `melee/Melee.ts` runs the family. `equip(id)` selects the `MELEE` row and `PUNCHES` holds the five heavy punch definitions. Add `?melee=four` to include the four optional weapons. `melee/sweep.ts` determines what each swing touches.
 
 - *The slab.* A swing's plane holds the eye, the crosshair's line and the direction the blade crosses the screen (`sweep`), so every swing passes through what the crosshair is on. Inside the plane the blade covers `arc` radians centred on the crosshair, out to `reach` meters; out of the plane it is `width` thick either side. A thrust is a cone of `arc` along the crosshair. A body is an upright capsule (its feet, its height, its row's `radius` times 0.85), and `reach` is measured from the eye to the body's surface. Where it is struck is the point of its axis nearest the plane, and of those the nearest the crosshair, so a cut lands where the player aims; a ray from the eye at that point finds the bone and region. A body whose surface is within `pointBlank` (about 0.5 m) and not behind the eye is struck by any swing.
 - *Reaching down.* A body wholly under the slab (a Skitter at the feet, a man on the floor) is met by the same swing aimed lower, at the top of the body, by no more than `REACH_DOWN` (0.8 rad). Its reach does not grow, nothing behind or above is reached by it, and a swing at a standing man is the same with it or without it. Without it every flat swing of the five passed over a Skitter at a walking look. A body that is `downed` is `DOWNED_HEIGHT` (0.6 m) tall to a swing, not its standing height.

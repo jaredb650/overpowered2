@@ -26,7 +26,7 @@ export type WeaponId =
   // Family members: they share a slot key with a base weapon. See src/weapons/families.ts.
   | 'harrow' | 'rivet' | 'sabot' | 'quiver' | 'thresher'
   // Key 5 beside the sword: knife, crowbar, shovel, baton. Swung by the same code, src/weapons/melee.
-  | 'knife' | 'crowbar' | 'shovel' | 'baton'
+  | 'fists' | 'knife' | 'crowbar' | 'shovel' | 'baton'
   // The heavy machine gun and stacked-barrel volley gun beside the rotary cannon on key 8.
   | 'piledriver' | 'metalstorm'
   // The double-barrel on key 2 and the heavy pistol on key 6 (docs/proposals/weapons-update.md section 8), and the machine
@@ -568,7 +568,7 @@ export type KickMove =
   /** Over a stunned or kneeling man (a step, not a strike). */
   | 'hopOver'
   /** On the ground with S: a knee that pops him up. */
-  | 'groundKnee'
+  | 'groundKnee' | 'axeKick' | 'spinningBackKick'
   /** On the ground with W: a chambered standing side kick. */
   | 'groundSideKick'
   /** Animation only: the spring off a body after a landed kick. */
