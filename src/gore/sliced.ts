@@ -30,6 +30,7 @@ import { flareCut, lineCavity, PeelTuning, ribCrossings } from './peel';
 import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type PeelFrame, type PeelInsides } from './peelBuild';
 import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
 import { buildSliceWalkMesh, SliceSeamBleed, type SliceBloodGroup, type SliceWalkMesh } from './sliceSeamBleed';
+import { SliceStrands } from './sliceStrands';
 import { CleaveBuild, CleaveHold, cleavedPlates, CleaveTuning, disposeSplits, splitGeometry, type CleaveDeps, type CleaveFrame, type PlateSplits } from './cleave';
 import { planArteries, type SliceArtery } from './sliceArtery';
 import type { SpurtField } from './spurt';
@@ -2042,6 +2043,7 @@ export class SliceField {
   onReanchor: ((oldOwner: THREE.Object3D, newTarget: THREE.Object3D, newOwner: THREE.Object3D) => void) | null = null;
   /** Dynamic, progressive Overgrowth-style cut-seam bleeding and clothing/body staining pool. */
   readonly seamBleed: SliceSeamBleed;
+  private readonly strands = new SliceStrands();
   /** Fired when a half is permanently removed so surface blood can release any slice blood layer. */
   onRemove: ((half: Half) => void) | null = null;
 
@@ -2153,7 +2155,7 @@ export class SliceField {
       return this.seamSootMat;
     }
     this.seamBloodMat ??= new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.38, 0.01, 0.016),
+      vertexColors: true,
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -16,
@@ -2163,23 +2165,40 @@ export class SliceField {
   }
 
   /** Builds a crisp world-space cut-seam ribbon lifted slightly off the held body's skin. */
-  private seamGeometry(segments: readonly number[], normal: THREE.Vector3, width: number): THREE.BufferGeometry | null {
+  private seamGeometry(segments: readonly number[], normal: THREE.Vector3, kind: SliceFxKind): THREE.BufferGeometry | null {
     const segCount = Math.floor(segments.length / 9);
     if (segCount === 0) return null;
     const pos: number[] = [];
     const nor: number[] = [];
-    const lift = 0.0042;
+    // Only the centre of a bloody slice needs bridging. The two torn lips live on the pieces.
+    const width = kind === 'blood' ? 0.0036 : kind === 'vaporize' ? 0.011 : 0.009;
+    const lift = kind === 'blood' ? 0.0018 : 0.0042;
     ribbon(segments, 0, segCount, normal, width, lift, pos, nor);
     if (pos.length < 9) return null;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    if (kind === 'blood') {
+      const color = new Float32Array(pos.length);
+      for (let i = 0; i < segCount; i++) {
+        // A glint along one wall of the slit, broken up by the angle of the surface.
+        const glint = 0.38 + 0.31 * Math.abs(segments[i * 9 + 7]!);
+        for (let k = 0; k < 6; k++) {
+          const j = (i * 6 + k) * 3;
+          const red = k === 0 || k === 3 || k === 5 ? 0.04 : glint;
+          color[j] = red;
+          color[j + 1] = red * 0.016;
+          color[j + 2] = red * 0.024;
+        }
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    }
     geo.computeBoundingSphere();
     return geo;
   }
 
   private makeSeamMesh(segments: readonly number[], normal: THREE.Vector3, kind: SliceFxKind, prepared?: THREE.BufferGeometry): THREE.Mesh | null {
-    const geo = prepared ?? this.seamGeometry(segments, normal, kind === 'vaporize' ? 0.011 : 0.009);
+    const geo = prepared ?? this.seamGeometry(segments, normal, kind);
     if (!geo) return null;
     const mesh = new THREE.Mesh(geo, this.seamMaterialFor(kind));
     mesh.name = 'gore.sliceSeam';
@@ -2793,6 +2812,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
 
       // Immediate heavy blood/spark eruption on contact (no delayed seam hiss).
+      if (fxKind === 'blood') this.strands.connect(pieces, instantCuts[0]!, 'chop');
       fx.sliceLinePuff?.(segments, cutDir, n, fxKind);
       fx.sliceSeamSpray?.(segments, n, fxKind, 1.35);
       const at = _o.copy(cutPoint);
@@ -3587,6 +3607,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
     }
 
+    // Wait for the final pieces: a follow-up cut may have replaced either side of the first.
+    if (held.fxKind === 'blood' && !held.carryVelocity) {
+      for (const cut of held.cuts) {
+        if (!cut.lineOnly) this.strands.connect(live, cut, held.cuts.length === 1 ? 'slice' : 'stack');
+      }
+    }
     // A katana execution's lines have sprayed their own beat (`sprayStep`): no second pulse on them as they part.
     if (held.fxKind === 'blood' && t.postReleaseSpraySeconds > 0 && !held.closed && !live.some(h => h.artery)) {
       held.postSprayAt = now + t.postReleaseSpraySeconds * 0.5;
@@ -3794,7 +3820,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
       if (job.finished && !job.failed && job.ribbons && job.segments && job.ribbons.length < job.segments.length) {
         const j = job.ribbons.length;
-        job.ribbons.push(this.seamGeometry(job.segments[j]!, job.planes[j]!.normal.clone().normalize(), 0.009));
+        job.ribbons.push(this.seamGeometry(job.segments[j]!, job.planes[j]!.normal.clone().normalize(), 'blood'));
       }
     }
     for (let i = this.peelJobs.length - 1; i >= 0; i--) {
@@ -4243,6 +4269,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const made2 = this.halves.slice(made);
     this.enforce();
     const kept2 = made2.filter(h => this.halves.includes(h));
+    if (!held && sliceFxKindOf(machine, damage.vaporize, burn) === 'blood') {
+      for (const plane of job.planes) this.strands.connect(kept2, plane, job.planes.length === 1 ? 'slice' : 'stack');
+    }
     if (this.spurts && !held && swordCut(damage)) {
       planArteries(kept2, job.planes, char.rig.height / 1.85, b => char.bones[b]?.matrixWorld);
     }
@@ -4323,7 +4352,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const lines: HeldCutRecord[] = [];
     const add = (point: THREE.Vector3, normal: THREE.Vector3, segments: number[], lineOnly: boolean, plane = -1): void => {
       if (segments.length < 9) return;
-      const prepared = plane >= 0 && fxKind !== 'vaporize' ? job.ribbons?.[plane] : null;
+      const prepared = plane >= 0 && fxKind === 'blood' ? job.ribbons?.[plane] : null;
       if (prepared) job.ribbons![plane] = null;
       const n = normal.clone().normalize();
       const slide = computeSlideDir(n, damage.dir, new THREE.Vector3());
@@ -4520,6 +4549,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     };
     const halves: [Half, Half] = [make(0), make(1)];
     if (this.spurts && swordCut(damage)) planArteries(halves, [plane], scale, b => snap.bonesWorld[b]);
+    if (!vaporize && !halves[0].dry) this.strands.connect(halves, plane, 'cleave');
     const seed = this.spillSerial++;
     this.cleave = new CleaveHold(halves, frame, {
       scene: this.ctx.render.scene,
@@ -4769,6 +4799,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.enforce();
     // Its own three, not the list from where it stood before: the cap may have taken older pieces out of it.
     const keptPeel = [baseHalf, topA, topB].filter(h => this.halves.includes(h));
+    if (topA.cutFace && !topA.dry) this.strands.connect(peel.tops, { point, normal: n });
     if (bleedGroup) {
       for (const h of keptPeel) this.seamBleed.attachHalf(bleedGroup, h);
       this.seamBleed.releaseIfEmpty(bleedGroup);
@@ -5716,6 +5747,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       // A peel's pieces are frozen together, once all of them lie calm: the base frozen first would let the tops go.
       if (h.vapor < 0 && h.ragAt === 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.settle(h);
     }
+    this.strands.update(this.ctx.render.scene, dt);
     this.seamBleed.update(dt);
   }
 
@@ -5824,6 +5856,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   }
 
   private remove(h: Half): void {
+    this.strands.remove(h);
     this.seamBleed.removeHalf(h);
     this.onRemove?.(h);
     // A peel's joints and its loose arms go before its body does: the world would drop them with the body, leaving the
@@ -6147,6 +6180,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
   /** Every piece sinks away now: the floor is being cleared. */
   dismiss(): void {
+    this.strands.clear();
     for (const held of this.held) this.disposeHeldSeams(held);
     this.held.length = 0;
     for (const h of this.halves) {
@@ -6245,6 +6279,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   }
 
   clear(): void {
+    this.strands.clear();
     const world = this.ctx.physics.world;
     for (let i = 0; i < this.siblingJoints.length; i++) {
       const j = this.siblingJoints[i]!.joint;

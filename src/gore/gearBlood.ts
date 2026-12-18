@@ -7,14 +7,16 @@
  * the body's blood paints under its face is painted on the plate too: a small map of its own in the plate's local x, y
  * (`GEAR_MAP` texels across), drawn by a copy of the plate material as wet, glossy dark red lying on the paint. A streak that
  * runs past its bottom edge drops a drip off the edge and goes on down the body below. Up to `GEAR_SLOTS` plates hold blood at
- * once; a plate gets its slot (and its own material, so its own batch) at its first blood and gives it back with the body.
+ * once. A sword line seeds runs on the plate itself. A sliced body passes the wet material and its runs to the attached
+ * plate copy until it detaches.
  */
 import * as THREE from 'three';
 import { paintedPlate, plateFinish } from '../characters/plateFinish';
 import type { Ctx } from '../core/contracts';
+import { mulberry32 } from '../core/math';
 
-/** Texels across and down a plate's map (a 34 x 30 cm carrier: about 5 mm a texel). */
-export const GEAR_MAP = 64;
+/** A 34 cm carrier needs about 2.7 mm per texel for separate fine trickles. */
+export const GEAR_MAP = 128;
 /** Plates holding blood at once. A plate past the cap stays clean, as before. */
 export const GEAR_SLOTS = 12;
 
@@ -25,6 +27,16 @@ export interface BloodGearInfo {
   depth: number;
 }
 
+interface CutRun {
+  x: number;
+  y: number;
+  age: number;
+  reach: number;
+  speed: number;
+  width: number;
+  phase: number;
+}
+
 export class GearSlot {
   readonly data = new Uint8Array(GEAR_MAP * GEAR_MAP * 2);
   readonly tex: THREE.DataTexture;
@@ -32,6 +44,8 @@ export class GearSlot {
   owner: THREE.Mesh | null = null;
   original: THREE.Material | THREE.Material[] | null = null;
   dirty = false;
+  readonly runs: CutRun[] = [];
+  onPiece = false;
   w = 0.3;
   h = 0.3;
 
@@ -143,6 +157,7 @@ export class GearBlood {
       if (mesh.material !== s.material) {
         s.original = mesh.material;
         s.data.fill(0);
+        s.runs.length = 0;
         s.dirty = true;
         mesh.material = s.material;
       }
@@ -171,7 +186,80 @@ export class GearBlood {
     if (s.owner.material === s.material && s.original) s.owner.material = s.original;
     s.owner = null;
     s.original = null;
+    s.runs.length = 0;
+    s.onPiece = false;
     this.free.push(s);
+  }
+
+  /** The plate is copied onto the held pieces. Its wet map stays with that copy until it comes off. */
+  transfer(s: GearSlot, clone: THREE.Mesh): void {
+    if (s.owner && s.original) s.owner.material = s.original;
+    s.owner = clone;
+    s.onPiece = true;
+  }
+
+  /** Start on the actual face cut by the blade. Projecting the body under a raised plate leaves a dry gap. */
+  cut(s: GearSlot, segments: readonly number[], normal: THREE.Vector3): void {
+    const inv = new THREE.Matrix4().copy(s.owner!.matrixWorld).invert();
+    const n = normal.clone().transformDirection(inv);
+    const axis = new THREE.Vector3(-n.y, n.x, 0).normalize();
+    const seed = segments.length * 7919 + s.runs.length;
+    const rng = mulberry32(seed);
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    const starts = new Map<number, THREE.Vector3>();
+    const pitch = 0.033;
+    for (let i = 0; i < segments.length; i += 9) {
+      a.fromArray(segments, i).applyMatrix4(inv);
+      b.fromArray(segments, i + 3).applyMatrix4(inv);
+      const u = axis.dot(a), v = axis.dot(b);
+      if (Math.abs(u - v) < 1e-5) continue;
+      // Pick the outermost crossing in each column, so a buckle and the plate beneath share a stream.
+      for (let k = Math.floor(Math.min(u, v) / pitch); k * pitch <= Math.max(u, v); k++) {
+        // Share the jittered position across every triangle that crosses this interval.
+        const t = ((k + 0.1 + hash(k, seed) * 0.8) * pitch - u) / (v - u);
+        if (t < 0 || t > 1) continue;
+        const z = a.z + (b.z - a.z) * t;
+        if (z > (starts.get(k)?.z ?? -Infinity)) starts.set(k, a.clone().lerp(b, t));
+      }
+    }
+    for (const { x, y } of starts.values()) {
+      if (s.runs.length >= 48) break;
+      const size = 0.16 + rng() * 0.84;
+      const width = 0.0016 + size * 0.0042;
+      s.runs.push({
+        x, y, age: -rng() * 0.16, phase: rng() * Math.PI * 2,
+        reach: 0.009 + size * size * 0.27, speed: 0.07 + size * 0.24, width,
+      });
+      // A few tiny flecks at the torn edge break up the shoulders of the longer runs.
+      for (let j = 0; j < 5; j++) {
+        const dx = x + (rng() - 0.5) * 0.032;
+        const dy = y + (rng() - 0.7) * 0.023;
+        this.paintLine(s, dx, dy, dx, dy, width * rng(), 0.2 + rng() * 0.5, 0.6);
+      }
+    }
+  }
+
+  private runCuts(s: GearSlot, dt: number): void {
+    const m = s.owner!.matrixWorld.elements;
+    // World down tangent to the plate, in its current frame. Old paint stays put as the chest turns.
+    const gx = -m[1]!, gy = -m[5]!;
+    for (let i = s.runs.length - 1; i >= 0; i--) {
+      const r = s.runs[i]!;
+      r.age += dt;
+      if (r.age <= 0) continue;
+      const step = Math.min(r.reach, Math.min(dt, r.age) * r.speed);
+      const wobble = 0.12 * Math.sin(r.phase + r.age * 21);
+      const x = r.x + step * (gx - gy * wobble), y = r.y + step * (gy + gx * wobble);
+      const width = r.width * (0.87 + 2.3 * Math.exp(-r.age * 19) + 0.33 * Math.sin(r.phase + r.age * 35));
+      this.paintLine(s, r.x, r.y, x, y, width, 0.95, 1);
+      r.x = x;
+      r.y = y;
+      r.reach -= step;
+      if (r.reach <= 0 || r.age > 1.15 || Math.abs(x) > s.w / 2 || Math.abs(y) > s.h / 2) {
+        this.paintLine(s, x, y, x, y, r.width * 1.85, 1, 1);
+        s.runs.splice(i, 1);
+      }
+    }
   }
 
   /**
@@ -252,10 +340,12 @@ export class GearBlood {
     return n;
   }
 
-  /** Uploads the maps that changed this frame (8 KB each). */
-  flush(): void {
+  /** Uploads the maps that changed this frame (32 KB each). */
+  flush(dt = 0): void {
     this.uploaded = 0;
     for (const s of this.slots) {
+      if (s.onPiece && !s.owner?.parent) this.release(s);
+      if (s.runs.length && dt > 0) this.runCuts(s, dt);
       if (!s.dirty || !s.owner) continue;
       s.dirty = false;
       s.tex.needsUpdate = true;

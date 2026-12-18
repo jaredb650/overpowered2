@@ -26,7 +26,7 @@ import {
   type WalkMesh,
 } from '../characters/anatomy/bloodSurface';
 import type { CharacterInstance, Ctx } from '../core/contracts';
-import { clamp, rand, SeededRandom } from '../core/math';
+import { clamp, mulberry32, rand, SeededRandom } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import { Gore12 } from '../core/gore12';
 import { Gore6 } from '../core/gore6';
@@ -343,6 +343,8 @@ interface SurfaceDroplet {
   /** 1 while it runs under a plate's face (painted on the plate), else 0; and how many steps it ran on one. */
   onGear: number;
   gearSteps: number;
+  /** Sword lines cross the actual plate separately, so their cloth trails stay on the cloth. */
+  fromCut: boolean;
 }
 
 function makeEmitter(): BleedEmitter {
@@ -400,7 +402,7 @@ function makeDroplet(): SurfaceDroplet {
   return {
     active: false, bodyIdx: -1, tier: 1, tri: -1, prevTri: -1,
     b0: 0, b1: 0, b2: 0, volume: 0, speed: 0, width: 1.5, fresh: 1,
-    wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1, onGear: 0, gearSteps: 0,
+    wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1, onGear: 0, gearSteps: 0, fromCut: false,
   };
 }
 
@@ -1342,7 +1344,21 @@ export class SurfaceBloodField {
     const bodyIdx = this.byChar.get(char);
     let layer: number;
     if ((bodyIdx !== undefined && pool.layerOf(char) >= 0) || (Gore6.aging && pool.remembered(char))) {
-      if (bodyIdx !== undefined) this.dropTrack(bodyIdx, false);
+      if (bodyIdx !== undefined) {
+        // attachPlates clones the mesh with its wet material. Keep that slot alive while the cut is held.
+        for (const ref of this.bodies[bodyIdx]!.gear) {
+          const slot = ref.slot;
+          if (!slot) continue;
+          for (const half of halves) {
+            const copy = half.mesh.children.find(m => m instanceof THREE.Mesh && m.material === slot.material);
+            if (!(copy instanceof THREE.Mesh)) continue;
+            this.gear.transfer(slot, copy);
+            ref.slot = null;
+            break;
+          }
+        }
+        this.dropTrack(bodyIdx, false);
+      }
       layer = pool.transfer(char, track.token, 2, now);
     } else {
       if (bodyIdx !== undefined) this.dropTrack(bodyIdx, true);
@@ -1598,7 +1614,50 @@ export class SurfaceBloodField {
     this.activeSliceTracks = Math.max(0, this.activeSliceTracks - 1);
   }
 
-  private spawnDroplet(bodyIdx: number, tri: number, bary: Float32Array, tier: BloodTier, fresh: number): void {
+  bleedPlateCut(char: CharacterInstance, plate: THREE.Mesh, segments: readonly number[], normal: THREE.Vector3): void {
+    if (!plate.userData.bloodGear) return;
+    const body = this.ensureTrack(char, 3);
+    if (!body?.track.near) return;
+    const ref = body.track.gear.find(g => g.mesh === plate);
+    if (!ref) return;
+    const slot = this.gearSlot(ref);
+    if (slot) this.gear.cut(slot, segments, normal);
+  }
+
+  /** Let fresh cuts run while the victim is still moving. These leave the same UV stains the pieces inherit,
+   * without claiming a wound emitter or triggering a spurt. Space the starts on the visible surface. */
+  bleedCutLine(char: CharacterInstance, segments: readonly number[], bones: Int32Array, eye: THREE.Vector3): void {
+    const body = this.ensureTrack(char, 3);
+    if (!body || !body.track.near) return;
+    const { track, idx } = body;
+    const mesh = track.mesh!;
+    const rng = mulberry32(bones.length * 7919 + this.dropletsSpawned);
+    const starts: THREE.Vector3[] = [];
+    const candidates = Array.from(bones.keys());
+    let room = SurfaceBloodTuning.bodyDrops;
+    for (const d of this.droplets) if (d.active && d.bodyIdx === idx) room--;
+    while (candidates.length && starts.length < Math.min(7, room)) {
+      const k = Math.floor(rng() * candidates.length);
+      const i = candidates[k]!;
+      candidates[k] = candidates[candidates.length - 1]!;
+      candidates.pop();
+      const o = i * 9;
+      const mid = _v.fromArray(segments, o).lerp(_worldPos.fromArray(segments, o + 3), 0.5);
+      const normal = _worldPos.fromArray(segments, o + 6);
+      if (Math.abs(normal.y) > 0.84 || normal.dot(_localOff.subVectors(eye, mid).normalize()) < 0.32) continue;
+      if (starts.some(p => p.distanceToSquared(mid) < 0.056 ** 2)) continue;
+      const b = bones[i]!;
+      const bone = char.bones[b], bind = track.bindPositions![b];
+      if (!bone || !bind) continue;
+      const local = _localOff.copy(mid).applyMatrix4(_inv.copy(bone.matrixWorld).invert()).add(bind);
+      const tri = findNearestTri(mesh, b, local.x, local.y, local.z, _bary);
+      if (tri < 0) continue;
+      starts.push(mid.clone());
+      this.spawnDroplet(idx, tri, _bary, 1, 1, rng);
+    }
+  }
+
+  private spawnDroplet(bodyIdx: number, tri: number, bary: Float32Array, tier: BloodTier, fresh: number, cutRng?: () => number): void {
     let slot: SurfaceDroplet | null = null;
     for (let i = 0; i < this.droplets.length; i++) {
       const k = (this.dropCursor + i) % this.droplets.length;
@@ -1618,24 +1677,37 @@ export class SurfaceBloodField {
     slot.tier = tier;
     slot.tri = tri;
     slot.prevTri = -1;
-    // Slight barycentric jitter so consecutive rivulets take slightly different paths down the torso/legs.
-    let b0 = Math.max(0.05, bary[0]! + this.flowRange(-0.18, 0.18));
-    let b1 = Math.max(0.05, bary[1]! + this.flowRange(-0.18, 0.18));
-    let b2 = Math.max(0.05, bary[2]! + this.flowRange(-0.18, 0.18));
-    const sum = b0 + b1 + b2;
-    slot.b0 = b0 / sum;
-    slot.b1 = b1 / sum;
-    slot.b2 = b2 / sum;
-    slot.volume = this.flowRange(spec.dropVolume[0], spec.dropVolume[1]);
-    slot.speed = this.flowRange(spec.dropSpeed[0], spec.dropSpeed[1]);
-    slot.width = this.flowRange(spec.dropWidth[0], spec.dropWidth[1]);
+    slot.fromCut = !!cutRng;
+    if (cutRng) {
+      // Begin exactly on the line. The quicker streams carry more blood and go farther.
+      const size = cutRng();
+      slot.b0 = bary[0]!; slot.b1 = bary[1]!; slot.b2 = bary[2]!;
+      slot.width = 0.6 + size * 0.48;
+      slot.speed = 0.17 + size * 0.36 + cutRng() * 0.1;
+      slot.volume = 0.96 + size * 0.32;
+      slot.wobble = cutRng() * Math.PI * 2;
+      slot.age = -cutRng() * 0.09;
+      slot.maxAge = 0.55 + size * 0.68;
+    } else {
+      // Slight barycentric jitter so consecutive rivulets take slightly different paths down the torso/legs.
+      let b0 = Math.max(0.05, bary[0]! + this.flowRange(-0.18, 0.18));
+      let b1 = Math.max(0.05, bary[1]! + this.flowRange(-0.18, 0.18));
+      let b2 = Math.max(0.05, bary[2]! + this.flowRange(-0.18, 0.18));
+      const sum = b0 + b1 + b2;
+      slot.b0 = b0 / sum;
+      slot.b1 = b1 / sum;
+      slot.b2 = b2 / sum;
+      slot.volume = this.flowRange(spec.dropVolume[0], spec.dropVolume[1]);
+      slot.speed = this.flowRange(spec.dropSpeed[0], spec.dropSpeed[1]);
+      slot.width = this.flowRange(spec.dropWidth[0], spec.dropWidth[1]);
+      slot.wobble = this.flowRange(0, Math.PI * 2);
+      slot.age = 0;
+      slot.maxAge = DevFlags.bloodFlow
+        ? (tier === 3 ? this.flowRange(9, 14) : tier === 2 ? this.flowRange(7, 11) : this.flowRange(4, 7))
+        : (tier === 3 ? this.flowRange(5.5, 9.0) : tier === 2 ? this.flowRange(4.0, 7.0) : this.flowRange(2.2, 4.0));
+    }
     slot.fresh = fresh;
-    slot.wobble = this.flowRange(0, Math.PI * 2);
     slot.stuck = 0;
-    slot.age = 0;
-    slot.maxAge = DevFlags.bloodFlow
-      ? (tier === 3 ? this.flowRange(9, 14) : tier === 2 ? this.flowRange(7, 11) : this.flowRange(4, 7))
-      : (tier === 3 ? this.flowRange(5.5, 9.0) : tier === 2 ? this.flowRange(4.0, 7.0) : this.flowRange(2.2, 4.0));
     slot.detachedDropSize = tier === 3 ? 1.25 : tier === 2 ? 1.0 : 0.72;
     slot.dripAt = -1;
     slot.onGear = 0;
@@ -1803,7 +1875,7 @@ export class SurfaceBloodField {
 
     // 4. Upload only dirty layers to GPU.
     pool.flush(flow ? SurfaceBloodTuning.uploadsPerFrame : BLOOD_MAP_LAYERS, now);
-    this.gear.flush();
+    this.gear.flush(stepDt);
   }
 
   /** Two prints per ordinary reach, on the nearest side of the actual
@@ -2163,6 +2235,7 @@ export class SurfaceBloodField {
       return;
     }
     d.age += dt;
+    if (d.age < 0) return;
     if (d.age >= d.maxAge || d.volume <= 0.05) {
       d.active = false;
       this.ends.spent++;
@@ -2340,7 +2413,7 @@ export class SurfaceBloodField {
       triBarycentric(mesh, tri, npx, npy, npz, _nbary);
       const inside = _nbary[0]! >= 0 && _nbary[1]! >= 0 && _nbary[2]! >= 0;
 
-      const minW = flow ? 0.74 : 1.05;
+      const minW = d.fromCut ? 0.6 : flow ? 0.74 : 1.05;
       const taperRate = flow ? 2.8 : 0.25;
       const paintFresh = flow ? Math.max(0.85, d.fresh) : d.fresh;
       // Swell at low points and leave finer threads between beads. The
@@ -2356,7 +2429,7 @@ export class SurfaceBloodField {
         const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
         if (run) pool.paintRun(track.layer, u0, v0, u1, v1, radius, cov * deposit, paintFresh);
         else pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
-        if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, npx, npy, npz, cov);
+        if (!d.fromCut && track.gearCount > 0) this.gearStreak(track, d, px, py, pz, npx, npy, npz, cov);
         if (d.parcel?.ready) return;
         d.b0 = _nbary[0]!;
         d.b1 = _nbary[1]!;
@@ -2390,7 +2463,7 @@ export class SurfaceBloodField {
       const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
       if (run) pool.paintRun(track.layer, u0, v0, u1, v1, radius, cov * deposit, paintFresh);
       else pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
-      if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, cov);
+      if (!d.fromCut && track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, cov);
       if (d.parcel?.ready) return;
       d.volume -= segDist * (flow ? 0.5 : 0.42);
       d.width = Math.max(minW, d.width - segDist * taperRate);

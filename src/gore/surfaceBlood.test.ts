@@ -586,6 +586,48 @@ describe('blood from the wounds: the soak', () => {
   });
 });
 
+describe('bleeding along a live sword cut', () => {
+  it('grows several downhill trails from the line and leaves their roots on the cloth', () => {
+    DevFlags.bloodFlow = true;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(buildWalkMesh(makeModel(false))!, pool);
+    const segments = [-0.18, -0.09, 0, 0.09, 0.18].flatMap(x => [x - 0.02, 1.5, FRONT, x + 0.02, 1.5, FRONT, 0, 0, 1]);
+    h.field.bleedCutLine(c, segments, new Int32Array(5), new THREE.Vector3(0, 1.5, 3));
+    expect(h.field.activeEmittersOn(c)).toBe(0);
+    expect(h.field.activeDroplets).toBe(5);
+    h.run(0.15);
+    const early = frontCover(pool, c.layer - 1);
+    expect(early.maxX - early.minX).toBeGreaterThan(0.32);
+    expect(early.highY).toBeCloseTo(1.5, 1);
+    h.run(0.4);
+    const late = frontCover(pool, c.layer - 1);
+    expect(late.lowY).toBeLessThan(early.lowY - 0.08);
+    expect(late.n).toBeGreaterThan(early.n * 2);
+    expect(late.highY).toBeCloseTo(early.highY, 2);
+    h.field.forget(c);
+    expect(h.field.activeDroplets).toBe(0);
+  });
+
+  it('bends new paint on a turning plate toward world down and leaves the original stain in place', () => {
+    const gear = new GearBlood(null);
+    const plate = new THREE.Mesh();
+    const slot = gear.acquire(plate, { w: 0.34, h: 0.3, depth: 0.05 })!;
+    gear.cut(slot, [-0.14, 0.09, 0.05, 0.14, 0.09, 0.05, 0, 0, 1], new THREE.Vector3(0, 1, 0));
+    for (let i = 0; i < 12; i++) gear.flush(1 / 60);
+    const run = slot.runs.find(r => r.reach > 0.05)!;
+    const { x, y } = run;
+    expect(y).toBeLessThan(0.09);
+    plate.rotation.z = Math.PI / 2;
+    plate.updateMatrixWorld();
+    for (let i = 0; i < 6; i++) gear.flush(1 / 60);
+    expect(run.x).toBeLessThan(x - 0.01);
+    expect(Math.abs(run.y - y)).toBeLessThan(0.005);
+    expect(gear.coverageAt(slot, x, y)).toBeGreaterThan(0);
+    expect(gear.coverageAt(slot, run.x, run.y)).toBeGreaterThan(0);
+  });
+});
+
 describe('blood from the wounds: the streaks', () => {
   it('run straight down a standing body, below the wound, as thin lines', () => {
     DevFlags.bloodFlow = true;

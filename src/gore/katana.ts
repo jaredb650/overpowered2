@@ -2,7 +2,7 @@
  * Gore for the katana executions (docs/proposals/katana-executions.md, piece E3). Single player only: nothing here is
  * sent, and nothing in co-op calls it.
  *
- * - `cutLine`: a thin line where a plane meets a living man's skin on the side facing the camera, with three slow drips.
+ * - `cutLine`: a thin line on the visible body and plates, with surface trickles and three slow free drips.
  *   He is not hurt. The energy blade's (`glow`) is an orange seam and drips nothing.
  * - `throatSpray`: a cut throat. A wide, flat fan of blood out of the front of his neck in beats, an arterial rope that
  *   goes on from the ragdoll, a sheet on a wall and drops on the floor. Hands at his throat squeeze it between the fingers.
@@ -18,6 +18,7 @@ import { rand } from '../core/math';
 import { BloodTuning, type BloodField } from './blood';
 import { rigInfo } from './rigInfo';
 import type { SpurtField } from './spurt';
+import type { SurfaceBloodField } from './surfaceBlood';
 import { epochOf } from './sliced';
 
 export const KatanaGoreTuning = {
@@ -374,7 +375,10 @@ export class KatanaGore {
   /** Each later heartbeat of a pulsing throat, for the blood down his front (gore/index.ts `pour`). */
   onPulse: ((char: CharacterInstance) => void) | null = null;
 
-  constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly spurts: SpurtField) {}
+  constructor(
+    private readonly ctx: Ctx, private readonly blood: BloodField, private readonly spurts: SpurtField,
+    private readonly surface: SurfaceBloodField,
+  ) {}
 
   /** Cut lines drawn now, over every man. For checks. */
   get lineCount(): number {
@@ -494,7 +498,9 @@ export class KatanaGore {
       const hits = planeSegments(pos.array, idx?.array ?? null, (idx?.count ?? pos.count) / 3,
         point, n, eye, t.facing, segments, g.getAttribute('normal')?.array ?? null);
       g.dispose();
-      if (hits) attach(plate, segments, Array.from({ length: hits }, (_, i) => i), true);
+      if (!hits) continue;
+      attach(plate, segments, Array.from({ length: hits }, (_, i) => i), true);
+      if (!glow && !noBlood) this.surface.bleedPlateCut(char, plate, segments, n);
     }
     if (!line.parts.length) return;
     this.lines.push(line);
@@ -507,6 +513,7 @@ export class KatanaGore {
       return;
     }
     if (!count) return;
+    this.surface.bleedCutLine(char, this.segs, owner, eye);
     // Three slow drips off the line's lower edge, spread along it.
     const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => this.segs[a * 9 + 1]! + this.segs[a * 9 + 4]! - this.segs[b * 9 + 1]! - this.segs[b * 9 + 4]!);
     // The lower half of the segments, ordered round the line, give the three points.

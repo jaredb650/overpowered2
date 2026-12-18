@@ -175,6 +175,22 @@ describe('the cleave', () => {
     hold.halves.forEach((h, i) => world(h).forEach((q, k) => expect(q.distanceTo(rest[i]![k]!)).toBeLessThan(1e-5)));
   });
 
+  it('only bridges the part the blade has actually opened, and clears the strands with the scene', () => {
+    const hold = cleave(spawn());
+    step(2);
+    expect(scene.getObjectByName('gore.sliceStrands')).toBeUndefined();
+    hold.open({ depth: 1.25, slit: 0.008, top: 0.045, yaw: 0.06 });
+    step(1);
+    const mesh = scene.getObjectByName('gore.sliceStrands') as THREE.Mesh;
+    const g = mesh.geometry;
+    expect(g.drawRange.count).toBeGreaterThan(0);
+    let low = Infinity;
+    for (let i = 0; i < g.drawRange.count; i++) low = Math.min(low, g.getAttribute('position').getY(g.index!.getX(i)));
+    expect(low).toBeGreaterThan(1.21);
+    gore.clear();
+    expect(mesh.parent).toBeNull();
+  });
+
   it('rocks back and gives down under a blow, both halves together and still whole, and comes back', () => {
     const c = spawn();
     const hold = cleave(c);

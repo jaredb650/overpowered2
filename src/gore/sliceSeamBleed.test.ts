@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import { parseModel } from '../characters/model';
 import { buildInterior, measureBody } from '../characters/anatomy/build';
-import { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
+import { BloodSurfacePool, buildWalkMesh } from '../characters/anatomy/bloodSurface';
 import { Character, type ArchetypeData } from '../characters/Character';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
@@ -65,6 +65,7 @@ function buildTrooperArchetype(time: { elapsed: number }, pool: BloodSurfacePool
     interiorFar,
     flesh: measure.flesh,
     bloodPool: pool,
+    walkMesh: buildWalkMesh(model),
     interiorMaterial: null,
     backingMaterial: null,
     time,
@@ -192,6 +193,41 @@ describe('SliceSeamBleed — dynamic progressive cut-seam bleeding', () => {
     // Unstained UV elsewhere must remain clean at t = 0.0 s.
     const [cleanR] = sb.sampleUv(dstLayer, 0.02, 0.02);
     expect(cleanR).toBe(0);
+  });
+
+  it('starts at the live blade hit, then carries the cloth and plate stains onto the held pieces', () => {
+    const c = spawnTrooper();
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.05), new THREE.MeshStandardMaterial());
+    const plain = plate.material;
+    plate.userData.bloodGear = { w: 0.34, h: 0.3, depth: 0.05 };
+    c.bones[0]!.add(plate);
+    plate.position.copy(c.bones[0]!.worldToLocal(new THREE.Vector3(0, 1.24, 0.24)));
+    const point = new THREE.Vector3(0, 1.33, 0);
+    const normal = new THREE.Vector3(0, 1, 0);
+    gore.cutLine(c, point, normal, true, [plate]);
+    expect(plate.material).toBe(plain);
+    expect(bloodPool.layerOf(c)).toBe(-1);
+    gore.cutLine(c, point, normal, false, [plate]);
+    const gear = gore.surfaceBlood.gear;
+    const slot = gear.slots.find(s => s.owner === plate)!;
+    stepSim(0.15);
+    const early = gear.covered(slot);
+    expect(early).toBeGreaterThan(0);
+    const halves = gore.sliced.cut(c, point, normal, makeDamage(point));
+    const sb = gore.sliced.seamBleed;
+    expect(sb.sumCoverage(sb.layerOf(halves[0]!))).toBeGreaterThan(0);
+    const copy = plate.clone();
+    halves[0]!.mesh.add(copy);
+    expect(gore.surfaceBlood.handoffToSlice(c, halves)).toBe(true);
+    expect(plate.material).toBe(plain);
+    expect(slot.owner).toBe(copy);
+    expect(gear.covered(slot)).toBe(early);
+    stepSim(0.22);
+    expect(gear.covered(slot)).toBeGreaterThan(early);
+    copy.removeFromParent();
+    stepSim(1 / 60);
+    expect(slot.owner).toBeNull();
+    expect(slot.runs).toHaveLength(0);
   });
 
   it('3. spawns immediate emergent drips by t = 0.20 s (during pre-separation kinematic hold)', () => {

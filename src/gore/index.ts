@@ -818,7 +818,7 @@ export class Gore implements GoreSystem {
     this.pours.strings.release = (at, velocity) => this.blood.shed(at, velocity, 1.08);
     this.pours.parting.release = (at, velocity) => this.blood.shed(at, velocity, 1.65);
     this.blood.isPouring = owner => this.surfaceBlood.isRunningFor(owner) || this.pours.isPouringFor(owner);
-    this.katana = new KatanaGore(ctx, this.blood, this.spurts);
+    this.katana = new KatanaGore(ctx, this.blood, this.spurts, this.surfaceBlood);
     this.katana.onPulse = char => this.pour(char);
     this.breaks = new BreakGore(ctx, this.blood, this.chunks);
     this.faces = new FacialTrauma(ctx, this.chunks, () => this.stumpPatch(), this.sliced, {

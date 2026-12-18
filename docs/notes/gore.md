@@ -1037,17 +1037,19 @@ made in the same build by taking `spray` off the kill and the precut): `gore.sli
 the whole kill frame about 10 ms old, about 14 ms held (medians, noisy: 9 to 26 ms), the rest being the first draw of the
 pieces' insides. The precut's frames in the pause peak at 19 to 33 ms either way. Without `spray` a many-plane cut is as before (no insides, the let-go above).
 
-**The cut line** (`Gore.cutLine(char, point, normal, glow)`). His body is baked as he stands; every triangle the plane
-crosses that faces the camera (its vertex normals towards `render.camera`, `facing` 0.05) gives a segment, and each segment a
-ribbon 8 mm across (`line.width`) lying on its triangle 3 mm off the skin, across the plane. The segments ride the bone they
-lie nearest (joint to child joint), one mesh a bone, placed on the bone each frame and again just before it is drawn, so a line
-across an arm goes with the arm. A ribbon and not a wound: a gash wound's stain reaches 4 cm and more round it, and a
-wound slot is one of the body's 32. Dark wet red (`MeshStandardMaterial`, 0.2/0.004/0.006, roughness 0.22); three drip
-points spread along the lower half of the line, each dripping every 0.85 s for 2.6 s, started 0.3 s apart (`blood.dripFrom`).
-`glow`: an orange seam (an unlit colour of 2.4/0.75/0.14, over 1 so the bloom takes it), six sparks, no drips; a body burnt
-through or a machine drips nothing either. He is not hurt: no wound, no damage, no blood on his body. Six lines a man at
-most (`perMan`), 24 in all, the oldest going; they go when he is sliced, burnt away or given back to the pool. Cost: one bake
-of his pose and one pass over his triangles.
+**The cut line** (`Gore.cutLine`). A katana or claymore scoring pass leaves an 8 mm ribbon along the intersection
+of the blade plane with the posed body and the plates it crosses. Each section follows its nearest bone or plate.
+The limit is six lines per character and 24 overall. The oldest lines go first.
+
+As each steel cut lands, `SurfaceBloodField.bleedCutLine` starts up to seven fine trickles on visible sections of the line.
+They start at different times and follow gravity across the moving surface, leaving the trail in the body's blood map.
+The existing three free drips still fall from the lower half. The effect deals no damage and uses no wound slots.
+Machines, the energy blade and bodies burnt through stay dry.
+
+The raised chest plate has its own intersections. `GearBlood.cut` places irregularly spaced beads on the outermost
+crossings. Each new step follows world down projected onto the plate, so turning the plate bends the trail.
+During Thousand Cuts, the first lines have time to run while the later ones are forming. The pieces inherit the stains
+and the copied plate keeps its moving trickles until it comes off. The spray and release still follow the scene's cues.
 
 **The torn belly** (`Gore.tearOpen(char, from, to, damage)`). Built as `blowOut` builds its own, on the layer under the
 skin: three craters along the line a third of its length apart (`tearPlan`), each of radius 0.15 of the length (3 to 6 cm,
@@ -2194,24 +2196,21 @@ cuts at the collar; `GEAR_PLATE=1` gives him the rifleman's front plate and helm
 What it does now:
 
 - **Plates carry blood** (`gore/gearBlood.ts`). A slab plate is fitted with `userData.bloodGear` (its width, height, depth).
-  A tracked body finds such plates on its bones (`findGear`, at most 2), and every soak repaint and every streak step under a
-  plate's face (`toGear`: inside its width and height, in front of his back) is painted on the plate too, in its own 64 x 64
-  map in the plate's x, y (about 5 mm a texel on the 34 x 30 cm carrier): the soak with the same downhill reach, the streak
-  1.15 times its body width. A streak that runs past the plate's bottom edge drops a drip off the edge (`ends.gearDrips`, no
+  A tracked body finds up to two such plates on its bones. The plate has its own 128 x 128 map in local x and y
+  (about 2.7 mm a texel across the 34 cm carrier). It takes sword cuts directly. For other wounds, `toGear` projects
+  the soak and streaks under the face onto it. The soak has the same downhill reach and the streak is 1.15 times its
+  body width. A streak that runs past the plate's bottom edge drops a drip off the edge (`ends.gearDrips`, no
   random draw) and goes on down the body below, as before. The plate wears a copy of its material that draws the map as a
   wet, glossy dark red film on the paint (0.1 thin to 0.052 thick red, roughness 0.3 to 0.12, metal off). Up to 12 plates
   hold blood at once (`GEAR_SLOTS`; each its own material, so its own batch in `PropBatcher`); a plate past that stays clean.
-  The slot and the plate's own material go back when the body's blood is dropped, and `fitPlates` puts the plain material
-  back on a pooled plate. One SMG round, 12 s on: 7 of 7 streaks now run on the plate's face, 6 drip off its bottom edge and go
-  on down; about 460 of the map's 4096 texels have blood.
+  When the body leaves, the original plate recovers its plain material. A copy attached to a slice keeps the blood
+  slot until it detaches. In the original 64 x 64 SMG trial, seven streaks ran over the plate and six dripped off it.
 - **Hard kit on the body** (painted metal and rubber: the baked vest, pauldrons, buckles; `characters/material.ts`,
   `OP2_BLOOD_FLOW`): blood lies on it as a film of the same dark red (0.1) instead of a tint of the paint, a thin soak covers it
   to 0.96 instead of 0.85, its wet roughness is 0.2 where thin, and it gets a little more of the warm fill (0.16 thin) so it does
   not just mirror the sky. Cloth still soaks it in darker; dark cloth (webbing, straps, the belt) keeps a floor of 0.085 red.
-- Not done: the helmet (a worn prop, `HELMET.worn`) and the Brute's and Juggernaut's sleeve plates take no blood; the katana's
-  cuts spend and knock off the front plate, so they fall back to the baked vest. Cost not re-measured (one map upload of 8 KB
-  per plate that changed, a few rectangle stamps per streak step under a plate). Co-op: nothing new on the wire; each screen
-  paints its own plates from the wounds it already gets.
+- The worn helmet and the Brute's and Juggernaut's sleeve plates still have no blood map. Each changed plate
+  uploads 32 KB. In co-op each screen paints its own plates from the hits it already receives.
 
 Test: `surfaceBlood.test.ts`, "blood on a plate worn over the body" (a streak set off above a plate runs down its face, drips
 off its bottom edge and carries on down the body below; the plate gets its own material back).
@@ -3860,7 +3859,7 @@ When a humanoid with internal anatomy (`a.interior` / `a.interiorFar`) is sliced
 ### Katana multi-slash grace window & three-beat anime slice FX (Step 3)
 
 - **Three-beat anime slice sequence (applies to BOTH single-slash and multi-slash kills):**
-  1. **Beat 1 (`t = 0`, killing slash & every follow-up slash):** Computes the exact 360° outer-skin intersection chord (`planeSegments(..., facing = -2)`), immediately mounts a crisp cut-seam ribbon (`9 mm` wide, `4.2 mm` lift; glowing `11 mm` amber for energy-blade `vaporize`, scorched for `sooted`, hot spark seam for `machine`) while holding all cut pieces kinematic (`pin: true`, zero drift), and emits a line-shaped cut-puff particle burst (`fx.sliceLinePuff`) directly along the blade chord.
+  1. **Beat 1** starts on the killing slash and each follow-up. `planeSegments(..., facing = -2)` traces the whole outer surface. A narrow ribbon bridges the closed cut while the pieces stay pinned and `fx.sliceLinePuff` fires along the blade path. The blood ribbon is `3.6 mm` wide with a `1.8 mm` lift. Scorch and machine seams stay `9 mm` wide and the amber energy-blade seam stays `11 mm` wide.
   2. **Beat 2 (pre-separation telegraph at `sprayAt = releaseAt - sprayLeadSeconds`, once per held body):** While all stacked pieces are still frozen together, pressurized arterial blood spray jets + crimson mist (`fx.sliceSeamSpray`) erupt outward from every stacked cut seam accompanied by the dedicated `katana_slice_spray` hiss SFX (`public/audio/sfx/katana/katana_slice_spray_1.mp3`, mono 44.1 kHz MP3, volume `0.30`, `perFrame: 2`, `pitchJitter: 0.07`). Non-blood targets (`machine`, `vaporize`, `sooted`) emit variant spark/ember/ash pops and skip `katana_slice_spray` and wet blood spills.
   3. **Beat 3 (`releaseAt`):** Immediately disposes all temporary seam ribbons (`activeSeamCount === 0`, zero floating lines), switches all pieces dynamic with distinct per-piece separation vectors across all cut planes, fires deduplicated per-region (`abdomen`, `chest`, `head`) organ/gut/brain spills with coiled cavity `payOut` (plus deferred `stumpSpray` + a brief `postReleaseSpraySeconds` follow-through spray pulse), and hands off `>= 2`-bone pieces to live `Rag` ragdolls after `slideSeconds` (`0.16 s`).
 - **Smart multi-slash grace window (`SliceTuning` + `Gore` + `Melee.ts`):**
@@ -3868,6 +3867,12 @@ When a humanoid with internal anatomy (`a.interior` / `a.interiorFar`) is sliced
   - Active combo grace: when the player swings or queues another katana slash within melee reach, `gore.extendHeldSlices` extends single-cut held bodies to `comboHoldSeconds = 0.42 s`.
   - Follow-up stacking: katana slashes (not stabs/flurry thrusts) query `gore.queryHeldSlices` and stack additional planes via `gore.addSliceCut` (deduped per swing via `struckHeld`, purely local with zero co-op wire traffic), resetting remaining grace to `followupGraceSeconds = 0.38 s` (`multiSprayLeadSeconds = 0.14 s`), capped at `maxStackedCuts = 4` (hitting 4 cuts triggers Beat 2 immediately) and `maxHoldSeconds = 1.5 s`. Near-duplicate planes (`minPlaneCos = 0.978`, `minPlaneOffset = 0.045`) and post-`sprayAt` cuts are rejected; intersecting X-slashes across open cavities preserve BackSide crimson lining (`cutMesh`) and clipped real interiors (`cutInterior`).
 - **Sandbox & tests:** `/?sandbox=gore&scenario=slicemulti&arch=trooper` (add `&audio=1` for real WebAudio, `&slow=0.25` for 4× slow-mo) showcases a 4-slash trooper combo (`cut1..cut4` ~`3–8 ms` per cut); `src/gore/multiSlash.test.ts` covers all 3 beats, grace extension/caps, spill deduplication, non-blood variants, `Melee` integration, cleanup, and 1/2/3/4-cut benchmarks.
+
+### Katana and claymore cut edges and blood strands
+
+`buildSliceWalkMesh` stores the distance to the cut on the connected outer surface in `aSliceRim`. The character shader uses the material weights and the original weave to draw frayed cloth, a raised skin edge and small nicks in armor. These details stay on each piece as it moves and fade under fresh blood.
+
+`SliceStrands` matches vertices along opposite cut edges in the original pose. A widening gap stretches the blood between them, including on immediate claymore chops and the opening portion of a scripted bisection. Sliding faces stay clear. The strands follow each piece through the ragdoll handoff, thin at different rates and retract over `78 ms` after breaking. All visible strands share one draw call.
 
 ### Katana slice cut-muscle interior fill & gap sealing
 

@@ -244,6 +244,74 @@ describe('Step 3 — Katana multi-slash & three-beat anime slice FX', () => {
     c.root.removeFromParent();
   });
 
+  it('keeps a fine slit during the hold, then stretches and snaps threads across a vertical opening', () => {
+    gore.clear();
+    const c = spawnTrooper(2);
+    const pt = new THREE.Vector3(2, 1.3, 0);
+    const normal = new THREE.Vector3(1, 0, 0);
+    const halves = gore.sliced.cut(c, pt, normal, makeDamage(pt, new THREE.Vector3(0, -1, 0)));
+    const seam = scene.getObjectByName('gore.sliceSeam') as THREE.Mesh;
+    const pos = seam.geometry.getAttribute('position');
+    const width = new THREE.Vector3().fromBufferAttribute(pos, 0).distanceTo(new THREE.Vector3().fromBufferAttribute(pos, 1));
+    expect(width).toBeCloseTo(0.0036, 5);
+    expect(halves.some(h => h.side.geometry.hasAttribute('aSliceRim'))).toBe(true);
+    const strands = () => scene.getObjectByName('gore.sliceStrands') as THREE.Mesh | undefined;
+    stepSeconds(0.2);
+    expect(strands()).toBeUndefined();
+    stepSeconds(0.08);
+    expect(seam.parent).toBeNull();
+    const threads = strands()!;
+    expect(threads.geometry.drawRange.count).toBeGreaterThan(0);
+    const span = () => {
+      const g = threads.geometry;
+      const box = new THREE.Box3();
+      const p = new THREE.Vector3();
+      for (let i = 0; i < g.drawRange.count; i++) {
+        box.expandByPoint(p.fromBufferAttribute(g.getAttribute('position'), g.index!.getX(i)));
+      }
+      return box.max.x - box.min.x;
+    };
+    const start = span();
+    stepSeconds(0.08);
+    expect(span()).toBeGreaterThan(start + 0.02);
+    stepSeconds(0.45);
+    expect(strands()).toBeUndefined();
+    c.root.removeFromParent();
+  });
+
+  it('follows the instant claymore chop across the rag handoff and clears the mesh on dismissal', () => {
+    gore.clear();
+    const c = spawnTrooper();
+    const pt = new THREE.Vector3(0, 1.3, 0);
+    const damage = makeDamage(pt, new THREE.Vector3(0, -1, 0), { source: 'greatsword_cleave', force: 400 });
+    const halves = gore.sliced.cut(c, pt, new THREE.Vector3(1, 0, 0), damage);
+    expect(gore.sliced.heldCount).toBe(0);
+    expect(gore.sliced.activeSeamCount).toBe(0);
+    stepSeconds(1 / 60);
+    const mesh = scene.getObjectByName('gore.sliceStrands') as THREE.Mesh;
+    expect(mesh.geometry.drawRange.count).toBeGreaterThan(0);
+    stepSeconds(2 / 60);
+    expect(halves.some(h => h.skinMesh)).toBe(true);
+    expect(mesh.parent).toBe(scene);
+    expect(mesh.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+    gore.sliced.dismiss();
+    expect(mesh.parent).toBeNull();
+    c.root.removeFromParent();
+  });
+
+  it('does not string blood between faces sliding along the blade', () => {
+    gore.clear();
+    const c = spawnTrooper();
+    const pt = new THREE.Vector3(0, 1.25, 0);
+    const damage = makeDamage(pt, new THREE.Vector3(1, 0, 0), { sliceOpts: { part: 0.1, slide: 2 } });
+    gore.sliced.cut(c, pt, new THREE.Vector3(0, 1, 0), damage);
+    for (let frame = 0; frame < 36; frame++) {
+      stepSeconds(1 / 60);
+      expect(scene.getObjectByName('gore.sliceStrands')).toBeUndefined();
+    }
+    c.root.removeFromParent();
+  });
+
   it('extends grace window on active combo and resets remaining grace on follow-up cuts up to maxHoldSeconds', () => {
     gore.clear();
     resetSpies();
@@ -446,6 +514,7 @@ describe('Step 3 — Katana multi-slash & three-beat anime slice FX', () => {
       expect(audioCalls.filter(a => a.id === 'katana_slice_spray').length, tc.label).toBe(0);
       expect(spills.length, tc.label).toBe(0);
       expect(gore.sliced.activeSeamCount, tc.label).toBe(0);
+      expect(scene.getObjectByName('gore.sliceStrands'), tc.label).toBeUndefined();
       c.root.removeFromParent();
     }
 

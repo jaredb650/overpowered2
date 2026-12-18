@@ -57,7 +57,6 @@ function soundsAndHits(strokes: readonly Stroke[], kill: KillSpec): Cue[] {
       cues.push({ t, blood: s.plane.at, dir: [x, y + 0.32, 0.33], amount: last ? 1.65 : 0.75 },
         { t, sound: last ? 'claymore_chop_bisect' : 'claymore_flesh_hit', at: s.plane.at, pitch: last ? 0.91 : 1.02, volume: last ? 1.55 : 1.35 });
       if (last) cues.push({ t, sound: s.effect === 'crush' ? 'stomp_crunch' : 'exec_chop_break', at: s.plane.at, volume: 0.62 });
-      if (s.effect === 'line') cues.push({ t, mark: 'sternum', type: 'slash', severity: 0.94, dir: s.sweep });
     }
     if (last && y < -0.65) cues.push({ t: t + 0.025, sound: 'claymore_cleave_land', volume: 1.04, pitch: 0.87 });
   }

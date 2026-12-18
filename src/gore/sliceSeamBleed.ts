@@ -789,6 +789,23 @@ export function buildSliceWalkMesh(
     }
   }
 
+  // The outside lip follows the original cut even after the rag bends. Use the actual plane distance
+  // (the droplet walkers' generous edge tolerance would turn whole tiny triangles red). Only reach
+  // vertices connected to the cut. A missing/zero attribute on a scrap means no lip.
+  const rim = new Float32Array(vertCount);
+  for (let i = 0; i < vertCount; i++) {
+    const pid = _vPosId[i]!;
+    if (pid < 0 || _pDist[pid]! > MAX_SOAK_DIST) continue;
+    const j = i * 3;
+    let d = MAX_SOAK_DIST;
+    for (let p = 0; p < nPlanes; p++) {
+      const gap = pos[j]! * pnx[p]! + pos[j + 1]! * pny[p]! + pos[j + 2]! * pnz[p]! - poff[p]!;
+      d = Math.min(d, Math.abs(gap));
+    }
+    rim[i] = MAX_SOAK_DIST - d;
+  }
+  geo.setAttribute('aSliceRim', new THREE.BufferAttribute(rim, 1));
+
   // Gather compact list of near-seam triangles for fast soaking-front passes.
   let soakCount = 0;
   for (let t = 0; t < triCount; t++) {
@@ -921,15 +938,16 @@ function findStepDown(
 // ---------------------------------------------------------------------------
 
 const SLICE_VERT_PARS = /* glsl */ `
-varying vec2 vSliceBloodUv;`;
+attribute float aSliceRim;
+varying vec3 vSliceBlood;`;
 
 const SLICE_VERT_MAIN = /* glsl */ `
-vSliceBloodUv = uv;`;
+vSliceBlood = vec3(uv, ${MAX_SOAK_DIST} - aSliceRim);`;
 
 const SLICE_FRAG_PARS = /* glsl */ `
 uniform highp sampler2DArray tSliceBlood;
 uniform float uSliceBloodLayer;
-varying vec2 vSliceBloodUv;`;
+varying vec3 vSliceBlood;`;
 
 /**
  * Matches `OP2_BLOOD_FLOW` (`src/characters/material.ts`) and `gearBlood.ts` wet-film language:
@@ -940,7 +958,34 @@ varying vec2 vSliceBloodUv;`;
  */
 const SLICE_FRAG_CHAR = /* glsl */ `
 {
-  vec2 sb = texture(tSliceBlood, vec3(vSliceBloodUv, uSliceBloodLayer)).rg;
+  vec2 sb = texture(tSliceBlood, vec3(vSliceBlood.xy, uSliceBloodLayer)).rg;
+  // A thin dark incision, a wet bevel and broken threads on the two real edges. Sample the
+  // character's own weave and grain so the tear stays put as the pieces turn and blood soaks in.
+  float mm = vSliceBlood.z * 1000.0;
+  if (mm < 9.0) {
+    float cloth = vDetailW.y;
+    float hard = vDetailW.z + vDetailW.w;
+    // Millimetre nicks within larger tears, independent of the UV islands on a sleeve.
+    vec3 tooth = sin(vBind.xyz * vec3(403.0, 538.0, 371.0) + vBind.yzx * 199.0);
+    float grain = clamp(0.5 + dot(tooth, vec3(0.28)) + (micro.g - 0.5) * 1.35, 0.0, 1.0);
+    float fray = smoothstep(0.54, 0.96, grain) * cloth;
+    float width = 3.7 + (grain - 0.5) * 2.3 + 2.3 * fray - 0.45 * hard;
+    float lip = 1.0 - smoothstep(0.35, 1.4, abs(mm - width));
+    float wet = 1.0 - smoothstep(width - 0.6, width + 0.55, mm);
+    float core = 1.0 - smoothstep(0.4, 2.3, mm);
+    vec3 exposed = mix(vec3(0.46, 0.017, 0.014), vec3(0.048, 0.001, 0.003), core);
+    vec3 fibre = sAlb * 1.55 + vec3(0.32, 0.29, 0.26);
+    vec3 rim = mix(vec3(0.68, 0.18, 0.10), mix(vec3(0.085, 0.009, 0.013), fibre, fray), cloth);
+    rim = mix(rim, vec3(0.34, 0.37, 0.40) * grain, hard);
+    float fresh = (1.0 - sCoal) * (1.0 - smoothstep(0.08, 0.9, sb.r));
+    sAlb = mix(sAlb, exposed, wet * fresh);
+    sAlb = mix(sAlb, rim, lip * fresh * (0.5 + 0.5 * grain));
+    sGlow += (rim * lip * grain * 0.32 + exposed * wet * 0.32) * fresh;
+    sWoundH += (lip * (0.0011 + fray * 0.0012) - core * 0.0018) * fresh;
+    sRough = mix(sRough, 0.18, wet * fresh);
+    sMetal *= 1.0 - wet * fresh;
+    sBare = max(sBare, wet * fresh * 0.64);
+  }
   float bCov = sb.r;
   if (bCov > 0.01) {
     float bFresh = sb.g;
@@ -973,7 +1018,7 @@ const SLICE_FRAG_CHAR = /* glsl */ `
 const SLICE_FRAG_FALLBACK = /* glsl */ `
 #include <color_fragment>
 {
-  vec2 sb = texture(tSliceBlood, vec3(vSliceBloodUv, uSliceBloodLayer)).rg;
+  vec2 sb = texture(tSliceBlood, vec3(vSliceBlood.xy, uSliceBloodLayer)).rg;
   float sbDamp = smoothstep(0.02, 0.36, sb.r);
   float sbThick = smoothstep(0.30, 0.80, sb.r);
   vec3 sbCol = mix(vec3(0.14, 0.004, 0.005), mix(vec3(0.09, 0.002, 0.003), vec3(0.26, 0.008, 0.009), sb.g * 0.7), sbThick);
