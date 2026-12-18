@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Overpowered 2 — Play the free browser demo</title>
+    <meta
+      name="description"
+      content="An over-the-top first-person shooter with destructible environments, survival, online co-op and PvP. Try the free Overpowered 2 demo in your desktop browser."
+    />
+    <meta name="theme-color" content="#0c0e10" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="/src/landing/page.ts"></script>
+  </head>
+  <body id="top">
+    <svg hidden aria-hidden="true">
+      <defs>
+        <symbol id="heart" viewBox="0 0 24 24">
+          <path
+            d="M20.5 5.4a5.37 5.37 0 0 0-7.6 0l-.9.95-.9-.95a5.37 5.37 0 0 0-7.6 7.6L12 21l8.5-8a5.37 5.37 0 0 0 0-7.6Z"
+          />
+        </symbol>
+        <symbol id="copy" viewBox="0 0 24 24">
+          <path
+            d="m10 13.5 4-4M13.6 15.75l-3.9 3.95a4.54 4.54 0 0 1-6.4-6.45l3.93-3.94m3.14-1.08 3.89-3.93a4.54 4.54 0 0 1 6.41 6.45l-3.93 3.93"
+          />
+        </symbol>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17M13 5l7 7-7 7" /></symbol>
+        <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+        <symbol id="monitor" viewBox="0 0 24 24">
+          <rect x="2" y="3" width="20" height="14" rx="1" />
+          <path d="M8 21h8m-4-4v4" />
+        </symbol>
+        <symbol id="zoom" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></symbol>
+        <symbol id="mail" viewBox="0 0 24 24">
+          <rect x="2" y="4" width="20" height="16" rx="1" />
+          <path d="m3 6 9 7 9-7" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <header>
+      <a class="logo" href="#top" aria-label="Overpowered 2">OP<b>2</b></a>
+      <nav aria-label="Main">
+        <a href="#gameplay">Gameplay</a>
+        <a href="#modes" id="modes-link">Game modes</a>
+        <a href="#newsletter" data-newsletter hidden>Newsletter</a>
+        <a href="#support" class="heart" data-support hidden
+          ><svg><use href="#heart" /></svg>Support</a
+        >
+      </nav>
+    </header>
+    <main>
+      <section class="cover" aria-labelledby="title">
+        <div class="image">
+          <img src="./shots/cover.webp" width="1920" height="1080" fetchpriority="high" alt="" />
+        </div>
+        <div class="intro">
+          <div class="label"><i></i>In active development</div>
+          <div class="lock">
+            <h1 id="title" aria-label="Overpowered 2">Overpowered<b>2</b></h1>
+          </div>
+          <p>An over-the-top first-person shooter where the battlefield comes apart around you.</p>
+          <div class="cta">
+            <a id="demo" class="btn play" href="../"
+              ><svg viewBox="0 0 24 24"><path d="M5 2.5v19L21 12Z" /></svg>Play the demo</a
+            >
+            <button class="mini" id="share" hidden>
+              <svg><use href="#copy" /></svg><span aria-live="polite">Copy demo link</span>
+            </button>
+          </div>
+          <div class="hint">
+            <svg><use href="#monitor" /></svg
+            ><span id="requirements">Free in your browser <b></b> Keyboard &amp; mouse</span>
+          </div>
+          <aside class="notice">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9.5" />
+              <path d="M12 11v5m0-9v.25" />
+            </svg>
+            <div>
+              <p>
+                <strong>This demo is a work in progress.</strong> It may not run smoothly on every system or
+                browser.
+              </p>
+              <p>
+                With reporting on, the demo records and sends performance metrics and crash data to help me
+                optimize the game and fix bugs.
+              </p>
+              <div class="controls">
+                <span>Manage reporting in <b>Settings → Privacy</b></span
+                ><span><kbd>F8</kbd> Report a bug in-game</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="gameplay" class="stories" aria-labelledby="gameplay-title">
+        <div class="caption">
+          <i></i>
+          <h2 id="gameplay-title">Gameplay</h2>
+          <hr />
+          <span>In-game screenshots</span>
+        </div>
+        <div class="gallery">
+          <article>
+            <button class="shot" aria-haspopup="dialog">
+              <img
+                src="./shots/survival.jpg"
+                loading="lazy"
+                width="1920"
+                height="1080"
+                alt="Firing a machine gun into a wave of enemies at sunset"
+              /><span
+                ><svg><use href="#zoom" /></svg
+              ></span>
+            </button>
+            <h3>Survive the waves</h3>
+            <p>
+              Fight through escalating waves of enemies with the speed of an old-school arena shooter and the
+              precision of modern gunplay.
+            </p>
+          </article>
+          <article>
+            <button class="shot" aria-haspopup="dialog">
+              <img
+                src="./shots/melee.jpg"
+                loading="lazy"
+                width="1920"
+                height="1080"
+                alt="First-person sword combat in a neon-lit corridor"
+              /><span
+                ><svg><use href="#zoom" /></svg
+              ></span>
+            </button>
+            <h3>Fight dirty</h3>
+            <p>
+              Get in close with melee combos inspired by fighting games. Detailed gore and hit reactions give each
+              strike weight.
+            </p>
+          </article>
+          <article>
+            <button class="shot" aria-haspopup="dialog">
+              <img
+                src="./shots/mech.jpg"
+                loading="lazy"
+                width="1920"
+                height="1080"
+                alt="An armored mech under fire in the street"
+              /><span
+                ><svg><use href="#zoom" /></svg
+              ></span>
+            </button>
+            <h3>Unleash destruction</h3>
+            <p>
+              Tear through destructible environments with heavy weapons, armored vehicles, aircraft and mech suits.
+            </p>
+          </article>
+        </div>
+        <section class="modes" id="modes" aria-label="Game modes">
+          <article>
+            <svg viewBox="0 0 24 24">
+              <circle cx="9" cy="7" r="3.5" />
+              <path
+                d="M2 20v-1.5a5.5 5.5 0 0 1 5.5-5.5h3a5.5 5.5 0 0 1 5.5 5.5V20M16 4a3.5 3.5 0 0 1 0 6.5M18 13.5a5.5 5.5 0 0 1 4 5.3V20"
+              />
+            </svg>
+            <div>
+              <h3>Online co-op</h3>
+              <p>Play survival and story missions with up to three friends in your browser.</p>
+            </div>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 1v6m0 10v6M1 12h6m10 0h6" />
+              <circle cx="12" cy="12" r="1" fill="currentColor" />
+            </svg>
+            <div>
+              <h3>PvP multiplayer</h3>
+              <p>Face off in Team Deathmatch, Capture the Flag and more.</p>
+            </div>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24">
+              <path d="M2 4q5-1.7 10 1.5Q17 2.3 22 4v15q-5-1.7-10 1.5Q7 17.3 2 19zm10 1.5v15" />
+            </svg>
+            <div>
+              <h3>Story campaign <span>WIP</span></h3>
+              <p>Do the Council’s dirty work in the opening missions of the campaign.</p>
+            </div>
+          </article>
+        </section>
+      </section>
+
+      <section class="info" aria-label="Follow and support" hidden>
+        <article id="newsletter" data-newsletter hidden>
+          <div class="inline">
+            <svg><use href="#mail" /></svg>
+            <h2>Get game updates</h2>
+          </div>
+          <p>I’ll send you a link when I drop a new demo build and let you know when the game launches.</p>
+          <form class="join" method="post">
+            <input
+              class="email"
+              type="email"
+              name="email"
+              autocomplete="email"
+              placeholder="Your email address"
+              aria-label="Email address"
+              aria-describedby="consent"
+              required
+              maxlength="254"
+            />
+            <button class="btn">
+              Sign up<svg><use href="#arrow" /></svg>
+            </button>
+          </form>
+          <p class="note" id="consent">Occasional emails. Unsubscribe anytime.</p>
+          <p class="note" id="signup-status" role="status"></p>
+        </article>
+        <article id="support" data-support hidden>
+          <div class="inline">
+            <svg><use href="#heart" /></svg>
+            <h2>Support development</h2>
+          </div>
+          <p>
+            I’m making Overpowered 2 solo. If you had fun with the demo, a tip buys me more time to work on the
+            game.
+          </p>
+          <a class="btn tip" target="_blank" rel="noopener noreferrer"
+            >Tip via Stripe<svg><use href="#external" /></svg
+          ></a>
+          <p class="note">One-time tip. No pre-order, perks, early access or future copy.</p>
+        </article>
+      </section>
+    </main>
+    <footer>
+      <a href="#top" class="logo desk" aria-label="Overpowered 2">OP<b>2</b></a
+      >© 2026 Overpowered 2
+      <div class="end">
+        <button id="privacy" aria-haspopup="dialog" hidden>Privacy</button
+        ><a class="mini" href="#top"
+          >Back to top<svg style="transform: rotate(-90deg)"><use href="#arrow" /></svg
+        ></a>
+      </div>
+    </footer>
+    <dialog id="viewer" aria-label="In-game screenshot">
+      <img alt="" />
+      <form method="dialog"><button class="close" aria-label="Close screenshot">×</button></form>
+    </dialog>
+    <dialog id="manual-copy" aria-labelledby="copy-title">
+      <h2 id="copy-title">Copy demo link</h2>
+      <p>Copy this link and open it in a desktop browser.</p>
+      <input aria-label="Demo link" readonly />
+      <form method="dialog"><button class="btn">Done</button></form>
+    </dialog>
+    <dialog id="confirmation" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">Overpowered 2 updates</h2>
+      <p role="status">
+        Confirm your email to receive occasional demo and release news. You can unsubscribe anytime.
+      </p>
+      <form method="dialog">
+        <button class="btn" type="button">Confirm my email</button>
+        <button class="close" aria-label="Close confirmation">×</button>
+      </form>
+    </dialog>
+    <dialog id="privacy-details" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Privacy</h2>
+      <p>
+        The demo’s reporting tools only run in the game. With reporting enabled, the game sends performance data
+        such as frame times, device and browser details, and gameplay information to help me optimize it and fix
+        bugs.
+      </p>
+      <p>
+        Manage performance and crash reports under <strong>Settings → Privacy</strong>. Both options must be on to
+        send crash diagnostics or submit a bug report with <strong>F8</strong>. A screenshot is optional.
+      </p>
+      <p data-newsletter hidden>
+        When you sign up, I use Resend to confirm your email and send Overpowered 2 news. Unconfirmed requests
+        expire after 24 hours. You can unsubscribe in any update.
+      </p>
+      <p data-support hidden>
+        Stripe handles payments on its own checkout page. Tipping doesn’t sign you up for email updates.
+      </p>
+      <form method="dialog"><button class="btn">Close</button></form>
+    </dialog>
+  </body>
+</html>

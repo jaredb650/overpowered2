@@ -1,0 +1,40 @@
+# Overpowered 2 landing page
+
+Open `/landing/` on the usual Vite server. The Pages build includes the same path in `dist/landing/index.html`. The root URL still launches the demo, including existing multiplayer invites. The page has its own entry point and loads no game or reporting code. A phone can copy the demo link for a desktop browser.
+
+The four images in [shots](./shots/) are in-game captures. The hero is a WebP encode of the explosion shot. The other three are the original JPEGs. The wear texture is used only on the heading.
+
+## Launch the page
+
+The existing Pages workflow publishes from `dev`. Review the landing changes separately from other work in this checkout before publishing. No new accounts or repository variables are needed for the page and demo link.
+
+Tips and the newsletter work independently. The production build uses the approved public Payment Link by default. The newsletter stays hidden until its Worker URL is configured. Build again after changing repository variables. Never put an API key in a `VITE_` variable.
+
+## Tips
+
+Support opens a Stripe-hosted [customer-chosen Payment Link](https://docs.stripe.com/payment-links/create) for a one-time tip for the free demo already available to play. [Stripe’s rules for tips](https://support.stripe.com/questions/requirements-for-accepting-tips-or-donations?locale=en-GB) apply. Playing, sharing and newsletter signup are independent of payments.
+
+- **Development** — Set `VITE_OP2_TIP_URL` to a sandbox Payment Link in the ignored `.env.development.local` file. Run `npm run dev` and open `/landing/`. The development server hides support when the setting is missing or isn’t a sandbox URL.
+- **Production** — Review [the default public link](../tools/build/stripe.ts) before publishing. A production build, including one previewed locally, opens **real checkout**. To rotate the link, update the default or set the GitHub Actions variable `VITE_OP2_TIP_URL` to another live Payment Link. An empty variable uses the default. Set it to `off` and rebuild to hide support. Builds reject sandbox URLs, other hosts and links containing parameters.
+- **Operations** — Use the Stripe Dashboard for successful and failed payment records, refunds and payout settings. Check the [hosted confirmation and receipt settings](https://docs.stripe.com/payment-links/post-payment). Keep the same terms in the checkout description and on the landing page.
+
+> Enjoyed the free Overpowered 2 demo? A one-time tip helps me spend more time developing the game. No pre-order, perks, early access, key or future copy.
+
+The static site never handles payment details or grants anything after checkout. If payment-dependent behavior is added later, verify [Stripe webhook events](https://docs.stripe.com/checkout/fulfillment) on a server before acting on a payment.
+
+## Newsletter
+
+The public form lives at [overpowered2.com/landing/#newsletter](https://overpowered2.com/landing/#newsletter). The Pages repository variable `VITE_OP2_NEWSLETTER_URL` selects the separate `op2-newsletter` Worker. The Worker uses a private D1 binding, the verified sender `updates@news.overpowered2.com`, and a Worker secret named `RESEND_API_KEY`. The public configuration template leaves account-specific IDs blank. Keep production credentials outside the repository.
+
+The only automatic message is a confirmation request. A signup starts a 24-hour window. The Worker stores a pending address and a token hash in D1. Opening the link displays a prompt. Only an explicit confirmation can add a contact to the [Resend segment](https://resend.com/docs/dashboard/contacts/manage-segments). The Worker respects global opt-outs, deletes completed pending rows and retains a consent receipt keyed by Resend contact ID. Expired requests are purged hourly. A failed provider sync can be retried from the same link. Keep email click tracking off for confirmation links.
+
+### Provisioning a new environment
+
+1. Authorize Resend, the domain’s DNS provider and Cloudflare Workers with D1. Choose a sender and a valid business name and address for broadcasts. Verify a [sending subdomain](https://resend.com/docs/dashboard/domains/introduction) such as `news.overpowered2.com` using the DNS records Resend supplies. Preserve the website’s existing DNS records.
+2. Create an **OP2 Updates** segment. In [the Worker configuration](../tools/newsletter/wrangler.jsonc) set `FROM` to the verified sender and `SEGMENT_ID` to its segment ID. Check `LANDING_URL` against the public page. Its origin is the only browser origin allowed to call the Worker.
+3. From `tools/newsletter/`, create a dedicated D1 database with `npx wrangler d1 create op2-newsletter`. Set the binding’s `database_id` to the returned ID. Apply [the schema](../tools/newsletter/schema.sql) with `npx wrangler d1 execute op2-newsletter --remote --file=schema.sql`.
+4. Run `npx wrangler deploy --dry-run` to verify the bindings. When authorized, deploy with `npx wrangler deploy` and set `RESEND_API_KEY` via the secure prompt from `npx wrangler secret put RESEND_API_KEY`. Use a dedicated [Resend key](https://resend.com/docs/dashboard/api-keys/introduction) with permission to send mail and manage contacts and segments. Keep it out of GitHub Pages, Vite and chat.
+5. Set `VITE_OP2_NEWSLETTER_URL` to the HTTPS origin of the Worker. The form posts to `/signup` and `/confirm` on that origin. Verify with an approved test inbox before public promotion. Check that opening a link alone creates no contact, confirming twice creates just one contact, and unsubscribing prevents re-enrollment. The IP rate limit and 15-minute address cooldown help control abuse. Monitor sending quotas and bounces.
+6. When a build is ready, send a [Resend Broadcast](https://resend.com/guides/email/send-newsletter-from-your-own-domain) manually to **OP2 Updates**. Include the sender information, reason for receiving the email and unsubscribe link required by [Resend](https://resend.com/legal/acceptable-use). For deletion requests, also remove any pending request and the consent receipt for that contact.
+
+Run `npm test -- --no-fs-module-cache tools/newsletter/worker.test.js` from the repository root for offline signup and confirmation tests.

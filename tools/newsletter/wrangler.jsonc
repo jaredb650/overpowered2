@@ -1,0 +1,19 @@
+{
+  "name": "op2-newsletter",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "vars": {
+    "LANDING_URL": "https://overpowered2.com/landing/",
+    "FROM": "Overpowered 2 <updates@news.overpowered2.com>",
+    "SEGMENT_ID": ""
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "op2-newsletter", "database_id": "" }
+  ],
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "2120613", "simple": { "limit": 6, "period": 60 } }
+  ],
+  "triggers": { "crons": ["17 * * * *"] }
+}

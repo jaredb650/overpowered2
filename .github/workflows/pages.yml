@@ -31,6 +31,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Test newsletter signup and confirmation offline
+        run: npm test -- --no-fs-module-cache tools/newsletter/worker.test.js
       - name: Test release assets, version IDs and startup recovery
         run: npm test -- --no-fs-module-cache src/core/frameHealth.test.ts src/ui/performance.test.ts src/core/perfDevice.test.ts src/core/time.test.ts src/render/quality.test.ts src/render/DynamicResolution.test.ts tools/build tools/performance tools/music/worker server/__tests__/buildId.test.ts src/audio/music.test.ts src/audio/campaignMusic.test.ts src/core/chunkRetry.test.ts src/core/fetchAsset.test.ts
       - name: Test Mission 1 dialogue, skillshot rewards and co-op kill credit
@@ -54,6 +56,8 @@ jobs:
           OP2_PUSH_BEFORE: ${{ github.event.before }}
           OP2_PRIVATE_MAPS: '1'
           VITE_MUSIC_BASE_URL: ${{ vars.VITE_MUSIC_BASE_URL }}
+          VITE_OP2_NEWSLETTER_URL: ${{ vars.VITE_OP2_NEWSLETTER_URL }}
+          VITE_OP2_TIP_URL: ${{ vars.VITE_OP2_TIP_URL }}
       - name: Separate debug maps from Pages
         env:
           MAP_KEY: ${{ secrets.OP2_MAP_KEY }}
@@ -72,6 +76,7 @@ jobs:
       - name: Check the published files
         run: |
           test -f dist/index.html
+          test -f dist/landing/index.html
           test -z "$(find dist -name '*.map' -print -quit)"
           test ! -e dist/soundtrack
           diff -qr public/audio/voice dist/audio/voice
