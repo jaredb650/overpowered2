@@ -31,6 +31,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Test the admin API offline
+        run: npm ci --ignore-scripts --prefix tools/admin && npm test --prefix tools/admin
       - name: Test newsletter signup and confirmation offline
         run: npm test -- --no-fs-module-cache tools/newsletter/worker.test.js
       - name: Test release assets, version IDs and startup recovery
@@ -77,6 +79,7 @@ jobs:
         run: |
           test -f dist/index.html
           test -f dist/landing/index.html
+          test -f dist/admin/index.html
           test -z "$(find dist -name '*.map' -print -quit)"
           test ! -e dist/soundtrack
           diff -qr public/audio/voice dist/audio/voice

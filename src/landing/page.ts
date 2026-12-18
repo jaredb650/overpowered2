@@ -110,27 +110,36 @@ function setupNewsletter(endpoint: URL) {
     submit.disabled = email.readOnly = false;
   };
 
-  // An email scanner opening the link must never subscribe the recipient.
-  const match = /^#confirm=([a-f0-9]{64})$/.exec(location.hash);
-  if (!match) return;
-  history.replaceState(null, '', location.pathname + location.search);
-  const dialog = document.querySelector<HTMLDialogElement>('#confirmation')!;
-  const message = dialog.querySelector('p')!;
-  const confirm = dialog.querySelector<HTMLButtonElement>('.btn')!;
-  confirm.onclick = async () => {
-    confirm.disabled = true;
-    message.textContent = 'Confirming…';
-    const result = await post('/confirm', { token: match[1] });
-    if (result === 204 || result === 410 || result === 409) {
-      confirm.hidden = true;
-      if (result === 204) message.textContent = 'You’re on the list. Thanks for playing!';
-      if (result === 410) message.textContent = 'This link has expired or was already used. Sign up again to request a new one.';
-      if (result === 409) message.textContent = 'This address previously opted out. It will stay unsubscribed.';
-      dialog.querySelector<HTMLButtonElement>('.close')!.focus();
-    } else {
-      message.textContent = 'Couldn’t confirm right now. Please try again in a minute.';
-      confirm.disabled = false;
-    }
-  };
-  dialog.showModal();
+  // Also handle a link pasted into the tab that requested the email.
+  window.addEventListener('hashchange', openConfirmation);
+  openConfirmation();
+
+  function openConfirmation() {
+    // An email scanner opening the link must never subscribe the recipient.
+    const match = /^#confirm=([a-f0-9]{64})$/.exec(location.hash);
+    if (!match) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    const dialog = document.querySelector<HTMLDialogElement>('#confirmation')!;
+    const message = dialog.querySelector('p')!;
+    const confirm = dialog.querySelector<HTMLButtonElement>('.btn')!;
+    if (confirm.disabled && !confirm.hidden) return;
+    confirm.disabled = confirm.hidden = false;
+    message.textContent = 'Confirm your email to receive occasional demo and release news. You can unsubscribe anytime.';
+    confirm.onclick = async () => {
+      confirm.disabled = true;
+      message.textContent = 'Confirming…';
+      const result = await post('/confirm', { token: match[1] });
+      if (result === 204 || result === 410 || result === 409) {
+        confirm.hidden = true;
+        if (result === 204) message.textContent = 'You’re on the list. Thanks for playing!';
+        if (result === 410) message.textContent = 'This link has expired or was already used. Sign up again to request a new one.';
+        if (result === 409) message.textContent = 'This address previously opted out. It will stay unsubscribed.';
+        dialog.querySelector<HTMLButtonElement>('.close')!.focus();
+      } else {
+        message.textContent = 'Couldn’t confirm right now. Please try again in a minute.';
+        confirm.disabled = false;
+      }
+    };
+    dialog.showModal();
+  }
 }

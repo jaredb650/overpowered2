@@ -40,7 +40,7 @@ export default defineConfig(({ command, mode }) => ({
   build: {
     target: 'es2022', chunkSizeWarningLimit: 4000, sourcemap: pages ? (process.env.OP2_PRIVATE_MAPS === '1' ? 'hidden' : false) : true, copyPublicDir: !pages,
     rolldownOptions: {
-      input: [resolve(root, 'index.html'), resolve(root, 'landing/index.html')],
+      input: [resolve(root, 'index.html'), resolve(root, 'landing/index.html'), resolve(root, 'admin/index.html')],
       // Rapier includes the complete WASM binary. Keep its cache key independent of edits to Physics.ts.
       output: { codeSplitting: { groups: [{ name: 'rapier', test: /@dimforge[/\\]rapier3d-compat/ }] } },
     },
