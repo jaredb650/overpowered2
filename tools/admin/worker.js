@@ -80,7 +80,7 @@ function broadcast(env, draft) {
     segment_id: env.SEGMENT_ID, from: env.FROM, subject: draft.subject,
     html: '<main style="max-width:560px;margin:auto;padding:24px;font:16px/1.55 Arial,sans-serif">' +
       '<h1>OVERPOWERED <span style="color:#ed5415">2</span></h1><p>' + lines(draft.body) +
-      '</p><p><a href="https://overpowered2.com/">Play the browser demo</a></p><hr>' +
+      '</p><p><a href="https://overpowered2.com/play/">Play the browser demo</a></p><hr>' +
       '<p style="font-size:13px">You signed up for Overpowered 2 updates. ' +
       '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a><br>' + esc(draft.sender) + '<br>' + lines(draft.address) + '</p></main>',
   };

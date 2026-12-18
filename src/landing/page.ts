@@ -1,4 +1,10 @@
 import { isPhone } from '../core/phone';
+import { legacyGameLink } from './links';
+
+declare const __DEMO__: boolean;
+
+const invite = legacyGameLink(new URL(location.href));
+if (invite) location.replace(invite);
 
 const demo = document.querySelector<HTMLAnchorElement>('#demo')!;
 const share = document.querySelector<HTMLButtonElement>('#share')!;
@@ -6,7 +12,8 @@ const shareText = share.querySelector('span')!;
 const manual = document.querySelector<HTMLDialogElement>('#manual-copy')!;
 
 // The standalone preview also works when opened from the filesystem.
-if (location.protocol === 'file:') demo.href = 'https://overpowered2.com/';
+if (location.protocol === 'file:') demo.href = 'https://overpowered2.com/play/';
+else if (!__DEMO__ || import.meta.env.DEV) demo.href = '../';
 if (isPhone()) {
   demo.hidden = true;
   share.className = 'btn play';

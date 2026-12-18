@@ -9,6 +9,7 @@ import { copyPagesAssets, indexCharacters } from './tools/build/assets.ts';
 import { tsImport } from 'tsx/esm/api';
 import { publicReleases } from './tools/build/releases.ts';
 import { stripeTipUrl } from './tools/build/stripe.ts';
+import { publicPages } from './tools/build/pages.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const pages = process.env.OP2_DEMO_BUILD === '1' || process.env.GITHUB_ACTIONS === 'true';
@@ -45,7 +46,7 @@ export default defineConfig(({ command, mode }) => ({
       output: { codeSplitting: { groups: [{ name: 'rapier', test: /@dimforge[/\\]rapier3d-compat/ }] } },
     },
   },
-  plugins: [{
+  plugins: [pages && publicPages(), {
     name: 'op2-early-diagnostics',
     apply: 'build',
     transformIndexHtml(_html, context) {

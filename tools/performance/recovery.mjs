@@ -34,11 +34,11 @@ try {
       return route.fulfill({status: response.status, headers: Object.fromEntries(response.headers)});
     }
     if (url.origin !== site || (blockEntry && url.pathname.endsWith('.js'))) return route.abort();
-    const path = resolve(root, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
+    const path = resolve(root, '.' + (url.pathname.endsWith('/') ? url.pathname + 'index.html' : decodeURIComponent(url.pathname)));
     if (!path.startsWith(root + sep) || !existsSync(path)) return route.fulfill({status:404});
     return route.fulfill({path});
   });
-  await page.goto(site);
+  await page.goto(site + '/play/');
   await page.getByText('Game failed to start', {exact:false}).waitFor();
   await received(e => e.kind === 'fatal' && e.code === 'CODE_CHUNK_FAILED');
   blockEntry = false;

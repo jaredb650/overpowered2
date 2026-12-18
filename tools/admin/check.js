@@ -88,6 +88,7 @@ test('two simultaneous sends submit one escaped broadcast with an unsubscribe li
   assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409]);
   assert.equal(requests.length, 2);
   assert.equal(requests[0].body.segment_id, 'updates');
+  assert.ok(requests[0].body.html.includes('href="https://overpowered2.com/play/"'));
   assert.match(requests[0].body.html, /&lt;img src=x&gt;<br>Hello &amp; welcome/);
   assert.match(requests[0].body.html, /{{{RESEND_UNSUBSCRIBE_URL}}}/);
   assert.equal(requests[1].url, 'https://api.resend.com/broadcasts/' + id + '/send');

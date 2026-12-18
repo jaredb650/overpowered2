@@ -77,7 +77,9 @@ jobs:
           retention-days: 30
       - name: Check the published files
         run: |
-          test -f dist/index.html
+          grep -q 'id="demo".*href="./play/"' dist/index.html
+          grep -q 'id="game"' dist/play/index.html
+          grep -q '<base href="../"' dist/play/index.html
           test -f dist/landing/index.html
           test -f dist/admin/index.html
           test -z "$(find dist -name '*.map' -print -quit)"

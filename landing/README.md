@@ -1,6 +1,8 @@
 # Overpowered 2 landing page
 
-Open `/landing/` on the usual Vite server. The Pages build includes the same path in `dist/landing/index.html`. The root URL still launches the demo, including existing multiplayer invites. The page has its own entry point and loads no game or reporting code. A phone can copy the demo link for a desktop browser.
+On [overpowered2.com](https://overpowered2.com/), the homepage is the landing page. Play the demo and Copy demo link both point to [the browser game](https://overpowered2.com/play/). Existing co-op invites, PvP invites and saved game URLs at the root forward to the game with their parameters intact. The old `/landing/` page still handles bookmarks and newsletter confirmations. Neither landing address loads the game or performance reporting.
+
+The usual Vite server keeps the game at `/` for local development and the page at `/landing/`. Use `OP2_DEMO_BUILD=1 npm run build` for the published layout. The admin dashboard is a separate entry point.
 
 The four images in [shots](./shots/) are in-game captures. The hero is a WebP encode of the explosion shot. The other three are the original JPEGs. The wear texture is used only on the heading.
 
@@ -24,7 +26,7 @@ The static site never handles payment details or grants anything after checkout.
 
 ## Newsletter
 
-The public form lives at [overpowered2.com/landing/#newsletter](https://overpowered2.com/landing/#newsletter). The Pages repository variable `VITE_OP2_NEWSLETTER_URL` selects the separate `op2-newsletter` Worker. The Worker uses a private D1 binding, the verified sender `updates@news.overpowered2.com`, and a Worker secret named `RESEND_API_KEY`. The public configuration template leaves account-specific IDs blank. Keep production credentials outside the repository.
+The public form lives at [overpowered2.com/#newsletter](https://overpowered2.com/#newsletter). The Pages repository variable `VITE_OP2_NEWSLETTER_URL` selects the separate `op2-newsletter` Worker. The Worker uses a private D1 binding, the verified sender `updates@news.overpowered2.com`, and a Worker secret named `RESEND_API_KEY`. The public configuration template leaves account-specific IDs blank. Keep production credentials outside the repository.
 
 The only automatic message is a confirmation request. A signup starts a 24-hour window. The Worker stores a pending address and a token hash in D1. Opening the link displays a prompt. Only an explicit confirmation can add a contact to the [Resend segment](https://resend.com/docs/dashboard/contacts/manage-segments). The Worker respects global opt-outs, deletes completed pending rows and retains a consent receipt keyed by Resend contact ID. Expired requests are purged hourly. A failed provider sync can be retried from the same link. Keep email click tracking off for confirmation links.
 

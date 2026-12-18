@@ -11,7 +11,7 @@ const dist = resolve(env.OP2_DIST || 'dist');
 const seconds = Number(env.OP2_SECONDS || 20);
 const viewport = { width: Number(env.OP2_WIDTH || 1280), height: Number(env.OP2_HEIGHT || 720) };
 const scenario = SCENARIOS.crucible;
-if (!existsSync(resolve(dist, 'index.html'))) throw Error('Build the demo first or point OP2_DIST at the extracted Pages build.');
+if (!existsSync(resolve(dist, 'play/index.html'))) throw Error('Build the demo first or point OP2_DIST at the extracted Pages build.');
 if (!(seconds >= 3 && seconds <= 180)) throw Error('OP2_SECONDS must be between 3 and 180.');
 
 async function check(name) {
@@ -35,7 +35,7 @@ async function check(name) {
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin !== site) return route.abort();
-      const path = resolve(dist, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+      const path = resolve(dist, '.' + decodeURIComponent(url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname));
       if (!path.startsWith(dist + sep) || !existsSync(path)) return route.fulfill({ status: 404 });
       return route.fulfill({ path });
     });
@@ -45,7 +45,7 @@ async function check(name) {
       localStorage.setItem('op2.settings.v1', JSON.stringify({ music: 0, quality }));
     }, env.OP2_QUALITY === undefined ? undefined : Number(env.OP2_QUALITY));
     const start = Date.now();
-    await page.goto(site + scenario.url + '&drs=1', { waitUntil: 'domcontentloaded' });
+    await page.goto(site + '/play' + scenario.url + '&drs=1', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__op2?.game?.state === 'playing' || document.querySelector('.op2-error'), null, { timeout: 120000 });
     const bootMs = Date.now() - start;
     const failure = await page.evaluate(() => document.querySelector('.op2-error')?.textContent);
