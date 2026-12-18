@@ -1,16 +1,13 @@
 /**
- * Fills the sound bank without getting in the way of the boot or the frame.
- *
- * Decoding and rendering run on browser threads. What lands on the main thread is the glue: building each
- * recipe's graph, trimming, normalizing, measuring. All of it is cut into small jobs that run in idle time, so
- * audio fits into the gaps between the world builder's steps and between frames instead of competing with them.
- * Nothing waits for the bank. A sound that is not ready yet is skipped, and asking for it moves it to the front.
+ * Decode samples and render recipes while the world builds. Work in short batches so the loading
+ * screen keeps painting. If the boot wait expires, finish in idle time and promote requested cues.
  */
 import { loudness } from './analyze';
 import { renderRank, sampleDefs, type SoundDef } from './catalog';
 import type { Mixer } from './mixer';
 import { ROOM_IDS } from './reverb';
-import { fetchAsset } from '../core/fetchAsset';
+import { BUILD } from '../net/build';
+import { sampleReader } from './sampleData';
 import { finishVariant, startVariant, trimFor, type RawRender } from './synth/render';
 
 /** Per-id live state. */
@@ -42,9 +39,10 @@ const TAIL_FLOOR = 0.001;
 
 /** Offline renders at once. Each is a browser thread, and this is someone's laptop. */
 const RENDER_THREADS = 2;
+const BOOT_RENDER_THREADS = 4;
 const DECODE_THREADS = 4;
-/** Longest wait for an idle gap. Long while the world builds, because every job then delays the boot. */
-const BOOT_PATIENCE_MS = 250;
+/** Yield between batches during loading. After boot, only use spare frame time. */
+const BOOT_BATCH_MS = 6;
 const PLAY_PATIENCE_MS = 240;
 const URGENT_PATIENCE_MS = 64;
 /** Run another job in the same gap only if the browser promises this much of it is left. */
@@ -61,7 +59,7 @@ export interface BankStats {
   loadMs: number;
   /** Main-thread time spent on loading so far. */
   mainMs: number;
-  /** Time spent during the boot in jobs the browser had no idle time for. Only this can delay the world build. */
+  /** Main-thread time spent in batches before leaving the loading screen. */
   forcedBootMs: number;
   /** The longest single job, which is the worst a frame can be delayed by. */
   longestMs: number;
@@ -72,12 +70,12 @@ export interface BankStats {
 export class SoundBank {
   private readonly jobs: (() => void)[] = [];
   private readonly renders: RenderTask[] = [];
-  /** Samples not yet fetched, in the order the decoders take them (`want` moves one forward). */
+  /** Samples waiting for a decoder, in priority order. */
   private readonly samples: SoundDef[] = [];
   private inFlight = 0;
   private pending = 0;
   private scheduled = false;
-  private patience = BOOT_PATIENCE_MS;
+  private booting = true;
   private started = 0;
   private finished: (() => void) | null = null;
 
@@ -92,7 +90,7 @@ export class SoundBank {
     private readonly baseUrl: string,
   ) {}
 
-  /** Resolves when every sound has loaded. */
+  /** Resolves when every sound has been attempted, including failed downloads. */
   start(): Promise<void> {
     this.started = performance.now();
     // The rooms go first: every sound after them passes through one.
@@ -101,8 +99,9 @@ export class SoundBank {
     const samples = this.samples;
     samples.push(...sampleDefs());
     this.pending += samples.length;
+    const read = sampleReader(this.baseUrl, import.meta.env?.PROD ? BUILD : undefined);
     const decoder = async () => {
-      while (samples.length > 0) await this.decode(samples.shift()!);
+      while (samples.length > 0) await this.decode(samples.shift()!, read);
     };
     for (let i = 0; i < DECODE_THREADS; i++) void decoder();
 
@@ -122,7 +121,7 @@ export class SoundBank {
 
   /** The boot is over, so the only thing left to protect is the frame. */
   bootDone(): void {
-    this.patience = PLAY_PATIENCE_MS;
+    this.booting = false;
   }
 
   /**
@@ -156,12 +155,12 @@ export class SoundBank {
     this.jobs.push(job);
   }
 
-  private async decode(def: SoundDef): Promise<void> {
+  private async decode(def: SoundDef, read: ReturnType<typeof sampleReader>): Promise<void> {
     const files = def.files ?? [def.file!];
     const decoded: AudioBuffer[] = [];
     for (const file of files) {
       try {
-        decoded.push(await this.ac.decodeAudioData(await fetchAsset(`${this.baseUrl}audio/sfx/${file}`, r => r.arrayBuffer())));
+        decoded.push(await this.ac.decodeAudioData(await read(file)));
       } catch (err) {
         console.warn(`[audio] sample failed: ${file}`, err);
       }
@@ -189,10 +188,15 @@ export class SoundBank {
     this.stats.samples++;
   }
 
-  private schedule(patience = this.patience, afterFrame = false): void {
-    if (this.scheduled && patience >= this.patience) return;
+  private schedule(patience = PLAY_PATIENCE_MS, afterFrame = false): void {
+    if (this.scheduled && (this.booting || patience >= PLAY_PATIENCE_MS)) return;
     this.scheduled = true;
-    if (afterFrame && typeof requestAnimationFrame === 'function') {
+    if (this.booting) {
+      // Repeated nested timers are clamped to 4 ms. Yield to the browser without paying
+      // that delay for every batch of completed decodes on browsers with the task scheduler.
+      if (typeof globalThis.scheduler?.postTask === 'function') void scheduler.postTask(this.pump);
+      else setTimeout(this.pump, 0);
+    } else if (afterFrame && typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => whenIdle(this.pump, patience));
     } else {
       whenIdle(this.pump, patience);
@@ -204,19 +208,23 @@ export class SoundBank {
     const forced = !deadline || deadline.didTimeout;
     const began = performance.now();
     while (this.step()) {
-      if (forced || deadline.timeRemaining() < GAP_MS || performance.now() - began >= 2.5) break;
+      if (this.booting) {
+        if (performance.now() - began >= BOOT_BATCH_MS) break;
+      } else if (forced || deadline.timeRemaining() < GAP_MS || performance.now() - began >= 2.5) break;
     }
-    if (forced && this.patience === BOOT_PATIENCE_MS) this.stats.forcedBootMs += performance.now() - began;
+    if (this.booting) this.stats.forcedBootMs += performance.now() - began;
     if (this.pending === 0) this.finish();
-    else if (this.jobs.length > 0 || (this.renders.length > 0 && this.inFlight < RENDER_THREADS)) {
-      this.schedule(this.patience, forced && this.patience !== BOOT_PATIENCE_MS);
+    else if (this.jobs.length > 0 || (this.renders.length > 0 && this.inFlight < this.renderLimit)) {
+      this.schedule(PLAY_PATIENCE_MS, forced && !this.booting);
     }
   };
+
+  private get renderLimit(): number { return this.booting ? BOOT_RENDER_THREADS : RENDER_THREADS; }
 
   /** One job. Ready results go first, so finished work reaches the mix before new work starts. */
   private step(): boolean {
     const job = this.jobs.shift();
-    const task = job || this.inFlight >= RENDER_THREADS ? undefined : this.renders.shift();
+    const task = job || this.inFlight >= this.renderLimit ? undefined : this.renders.shift();
     if (!job && !task) return false;
     const began = performance.now();
     try {

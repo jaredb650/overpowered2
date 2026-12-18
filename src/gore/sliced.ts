@@ -3621,6 +3621,29 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
   }
 
+  /**
+   * Cache the rig's UV seam welds while the borrowed body is intact. Run one unattached precut
+   * to grow the shared cutting and blood-flow scratch buffers, without spawning a hit or a ragdoll.
+   */
+  warmCut(char: CharacterInstance, first: boolean): void {
+    if (this.welds.has(char.rig)) return;
+    if (!first) {
+      const bind = char.bakePose(true);
+      this.welds.set(char.rig, weldTable(bind));
+      bind.dispose();
+      return;
+    }
+    char.root.updateMatrixWorld(true);
+    const point = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.spine]!.matrixWorld);
+    const job = this.newJob(char, [{ point, normal: new THREE.Vector3(0.2, 1, 0.1) }], false);
+    try {
+      while (!job.finished) this.stepJob(job);
+      for (const piece of job.pieces) buildSliceWalkMesh(piece, job.planes);
+    } finally {
+      job.dispose();
+    }
+  }
+
   /** The weld table of this body's rig (one point on the surface for a UV seam's split vertices), made once a rig. */
   private weldFor(char: CharacterInstance, geometry: THREE.BufferGeometry): Int32Array {
     let weld = this.welds.get(char.rig);
@@ -5333,7 +5356,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       { mesh: this.meshFor(side, skin, 0) },
       { mesh: new THREE.Mesh(side.geometry, burn.materials), isBurn: true },
     ];
-    if (SliceTuning.insides && !this.warmedInsides) {
+    const wet = this.seamBleed.warmSkin(skin);
+    meshes.push({ mesh: this.meshFor(side, wet, 0) });
+    if (!this.warmedInsides) {
       this.warmedInsides = true;
       const makeDummy = () => {
         const g = new THREE.BufferGeometry();
@@ -5351,10 +5376,22 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         m.setColorAt(0, burnTint(_tint, 0, 0, 0));
         meshes.push({ mesh: m, disposeGeo: g });
       };
-      addWarmMat(this.cavityWall());
-      addWarmMat(this.interiorMat());
-      addWarmMat(this.interiorFrontMat());
-      addWarmMat(this.skullInnerMat());
+      const inside = [this.cavityWall(), this.interiorMat(), this.interiorFrontMat(), this.skullInnerMat()];
+      if (SliceTuning.insides) for (const mat of inside) addWarmMat(mat);
+      if (SliceTuning.ragdoll) {
+        // When the pieces part they switch from instanced to skinned drawing. Both variants
+        // must see the world lights and HDR target, including the cut-seam blood shader.
+        const g = makeDummy();
+        g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(12), 4));
+        g.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
+        const mats = [wet, this.cap(), ...inside];
+        mats.forEach((_, i) => g.addGroup(0, 3, i));
+        const rag = new THREE.SkinnedMesh(g, mats);
+        const bone = new THREE.Bone();
+        rag.add(bone);
+        rag.bind(new THREE.Skeleton([bone]));
+        meshes.push({ mesh: rag, disposeGeo: g });
+      }
     }
     for (const item of meshes) {
       const { mesh, disposeGeo, isBurn } = item;
@@ -5365,6 +5402,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         queueMicrotask(() => {
           mesh.removeFromParent();
           (mesh as Partial<THREE.InstancedMesh>).dispose?.();
+          if (mesh instanceof THREE.SkinnedMesh) mesh.skeleton.dispose();
           disposeGeo?.dispose();
           if (isBurn) for (const m of burn.materials) m.dispose();
         });

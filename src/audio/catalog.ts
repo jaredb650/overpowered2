@@ -1921,5 +1921,8 @@ export function synthCount(): number {
 }
 
 export function sampleDefs(): SoundDef[] {
-  return [...CATALOG.values()].filter(d => d.kind === 'sample');
+  // Make the opening fight audible even if the boot wait expires on a slow connection.
+  const first = /^(menu_select|player_|slide_ground|smg_|pistol_|rivet_|shotgun_|pump_|kick_|katana_|claymore_|sword_|enemy_|bullet_|bulltet_|blood_|armour_|headshot_|parkour_)/;
+  const rank = (d: SoundDef) => first.test(d.id) ? 0 : d.fallback ? 2 : 1;
+  return [...CATALOG.values()].filter(d => d.kind === 'sample').sort((a, b) => rank(a) - rank(b));
 }

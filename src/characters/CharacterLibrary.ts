@@ -266,34 +266,22 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     this.idleWarmQueue.push(id);
     if (this.idleWarmScheduled) return;
     this.idleWarmScheduled = true;
-    const drain = () => {
-      const step = () => {
-        while (this.idleWarmQueue.length > 0) {
-          const nextId = this.idleWarmQueue[0]!;
-          const entry = this.entries.get(nextId);
-          if (!entry || entry.warmedAnatomy) {
-            this.idleWarmQueue.shift();
-            continue;
-          }
-          // Run one small anatomy stage per idle slice so no single callback spikes a frame.
-          if (entry.warmAnatomyStep()) this.idleWarmQueue.shift();
-          break;
+    const step = () => {
+      while (this.idleWarmQueue.length > 0) {
+        const nextId = this.idleWarmQueue[0]!;
+        const entry = this.entries.get(nextId);
+        if (!entry || entry.warmedAnatomy) {
+          this.idleWarmQueue.shift();
+          continue;
         }
-        if (this.idleWarmQueue.length > 0) enqueueIdle(step);
-        else this.idleWarmScheduled = false;
-      };
-      enqueueIdle(step);
-    };
-    if (this.ctx.game?.state !== 'boot') {
-      drain();
-      return;
-    }
-    const off = this.ctx.events.on('game:state', e => {
-      if (e.to !== 'boot') {
-        off();
-        drain();
+        // Run one small anatomy stage per idle slice so no single callback spikes a frame.
+        if (entry.warmAnatomyStep()) this.idleWarmQueue.shift();
+        break;
       }
-    });
+      if (this.idleWarmQueue.length > 0) enqueueIdle(step);
+      else this.idleWarmScheduled = false;
+    };
+    enqueueIdle(step);
   }
 
   private async loadOne(id: string): Promise<void> {
@@ -320,8 +308,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const interiorMaterial = under ? createInteriorMaterial(this.ctx, this.detail!, n * 4) : fleshy ? createInteriorMaterialLegacy(this.ctx, this.detail!, n * 4) : null;
     const backingMaterial = fleshy ? createBackingMaterial(n * 4, this.detail!) : null;
 
-    // Lazy anatomy builders so boot only constructs the single archetype needed to compile wound shaders,
-    // while remaining archetypes trickle in during browser idle time after boot exits (or on first demand).
+    // Models outside the boot cast (such as lab-only characters) can still build anatomy on demand.
     let measureBuilt = false;
     let measureCache: ReturnType<typeof measureBody> | null = null;
     const getMeasure = () => {
@@ -432,21 +419,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       acquireLimb: () => this.acquireLimb(entry),
     };
     this.entries.set(id, entry);
-    // A fixed mission cast can skip background work for unused models entirely. Keep their
-    // lazy getters intact for the dev panel. Other modes still trickle the full cast in.
+    // Jobs like fitting an interior can take longer than a whole frame even in an idle callback.
     const plan = this.ctx.campaign?.warmup;
-    if (plan) {
-      if (plan.characters.has(id)) entry.warmAnatomy();
+    if (plan || this.ctx.game?.state === 'boot') {
+      if (!plan || plan.characters.has(id)) entry.warmAnatomy();
       return;
-    }
-    // Either first-wave body can be hit before the idle queue reaches
-    // its skin. Prime only intact near geometry and the shared data an
-    // opening can expose. Capped meshes and other LODs stay on the queue.
-    if (firstWave) {
-      if (DevFlags.preciseHits) prepareSkinRay(model.lods[0]!, model.lodsWithCaps[0]);
-      getInterior();
-      getInteriorFar();
-      getWalkMesh();
     }
     this.scheduleIdleWarm(id);
   }

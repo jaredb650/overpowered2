@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { commitId } from './server/buildId.ts';
 import { availableParallelism, setPriority } from 'node:os';
 import { copyPagesAssets, indexCharacters } from './tools/build/assets.ts';
+import { tsImport } from 'tsx/esm/api';
 import { publicReleases } from './tools/build/releases.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -48,10 +49,13 @@ export default defineConfig({
   }, {
     name: 'op2-assets',
     apply: 'build',
-    writeBundle({ dir }) {
+    async writeBundle({ dir }) {
       if (!dir) throw new Error('Expected a build output directory');
       if (pages) copyPagesAssets(resolve(root, 'public'), dir);
       indexCharacters(resolve(dir, 'assets/characters'));
+      // Only production builds need the catalog and its game-side TypeScript imports.
+      const { packSounds } = await tsImport('./tools/build/soundPacks.ts', import.meta.url);
+      packSounds(resolve(dir, 'audio/sfx'));
     },
   }],
   optimizeDeps: { entries: ['index.html'], exclude: ['@dimforge/rapier3d-compat'] },

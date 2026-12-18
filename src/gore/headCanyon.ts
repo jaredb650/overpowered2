@@ -11,6 +11,7 @@
  * The halves go on moving with the body they are on, standing, falling and lying, until they have been still a while.
  */
 import * as THREE from 'three';
+import { foldMesh } from './stumps/separationSurface';
 import { CG, type CharacterInstance, type Ctx, type RayHit } from '../core/contracts';
 import { HumanoidBone as B } from '../characters/rig';
 import { registerFarPropGeometry } from '../characters/Character';
@@ -314,6 +315,13 @@ export class HeadCanyonField {
     const g = soup.geometry();
     g.setAttribute('aRest', new THREE.BufferAttribute((g.getAttribute('position').array as Float32Array).slice(), 3));
     const dummy = new THREE.Mesh(g, stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look, rest: true }, this.patch()));
+    // A torn limb uses this same grain in the post-decal pass. Its transparent material
+    // selects another program, so draw both variants on the same throwaway geometry.
+    if ((this.ctx.render.qualityLevel ?? 0) >= 2) {
+      const fold = foldMesh(this.patch(), g);
+      fold.frustumCulled = false;
+      dummy.add(fold);
+    }
     dummy.position.y = -500;
     dummy.frustumCulled = false;
     dummy.onAfterRender = () => {

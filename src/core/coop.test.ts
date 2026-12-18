@@ -31,6 +31,43 @@ describe('co-op flag and single-player lifecycle', () => {
     expect(c.physics.step).not.toHaveBeenCalled();
     expect(c.hud.update).toHaveBeenCalledOnce();
   });
+  it('prepares the starting kit and melee during the map build and waits for audio before joining', async () => {
+    const c = context(true);
+    const g = new Game(c);
+    const order: string[] = [];
+    let finish!: () => void;
+    Object.assign(c.audio, { ready: new Promise<void>(resolve => { finish = resolve; }) });
+    Object.assign(c.weapons, { owned: new Set(['smg', 'sword']) });
+    c.world.build = async (_, prepare) => {
+      await prepare!();
+      order.push('map');
+    };
+    c.viewmodel.warm = id => { order.push(id); };
+    c.render.compileScene = async () => { order.push('compile'); };
+    c.render.render = () => { order.push('draw'); };
+    const boot = init(g);
+    await vi.waitFor(() => expect(order).toContain('draw'));
+    expect(order).toEqual(['smg', 'sword', 'fists', 'greatsword', 'map', 'compile', 'draw']);
+    expect(c.coop!.init).not.toHaveBeenCalled();
+    finish();
+    await boot;
+    expect(c.coop!.init).toHaveBeenCalledOnce();
+  });
+  it('allows play when the audio device or a request never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const c = context(true);
+      Object.assign(c.audio, { ready: new Promise<void>(() => {}) });
+      const boot = init(new Game(c));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(c.coop!.init).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(4000);
+      await boot;
+      expect(c.coop!.init).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('finishes mission preparation before the first draw and keeps it out of restarts', async () => {
     const c = context();
     const g = new Game(c);

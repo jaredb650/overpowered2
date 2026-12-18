@@ -1219,6 +1219,11 @@ export class SliceSeamBleed {
     return this.groupByHalf.get(half) ?? null;
   }
 
+  /** Compile the same skin as a fresh cut without reserving a victim or touching its pixels. */
+  warmSkin(baseSkin: THREE.Material): THREE.Material {
+    return this.materialFor(baseSkin, 0);
+  }
+
   /** Gets or lazily caches the sliced-skin material clone for `(baseSkin, layer)`. */
   private materialFor(baseSkin: THREE.Material, layer: number): THREE.Material {
     let arr = this.matCache.get(baseSkin);

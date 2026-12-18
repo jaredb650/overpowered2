@@ -22,7 +22,6 @@ import {
   type RadialBand, type SlicePlate, type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
-import { enqueueIdle } from '../core/idleBudget';
 import { isLimbRound, limbCut } from './limbDamage';
 import { clamp, lerp, rand, randomInCone, randomUnit } from '../core/math';
 import { WEAPONS } from '../weapons/data';
@@ -4744,50 +4743,31 @@ export class Gore implements GoreSystem {
     return out.set(((x * c - z * s) / l) * speed, (up[0] + (up[1] - up[0]) * rnd()) * Math.sqrt(this.gibPower), ((x * s + z * c) / l) * speed);
   }
 
-  /**
-   * Borrow spare characters to prepare the mission cast or one of each shader
-   * for open-ended modes. Return each one pristine before play.
-   */
+  /** Prepare the cast before play. Even a single limb or body kit can take longer than a frame. */
   async warm(paint?: () => Promise<void>): Promise<void> {
-    // The blood rope every flying piece now trails: compiled here, not on the first gib.
     this.spurts.warm();
     if (this.ctx.game?.state === 'boot') this.chunks.warmSection();
-    // Individual cuts can outlast an entire frame even inside requestIdleCallback.
-    // For a known cast, finish just those cuts behind the loading screen.
     const cast = this.ctx.campaign?.warmup?.characters;
     if (cast) this.surfaceBlood.gear.warm();
-    const deferRest = !cast && this.ctx.game?.state === 'boot';
-    if (DevFlags.tornStumps && !deferRest) {
-      if (cast && paint) {
+    if (DevFlags.tornStumps) {
+      if (paint) {
         for (const joint of LIMB_JOINTS) {
           warmLimbStumpsForJoint(joint);
           await paint();
         }
       } else warmLimbStumps();
     }
-    if (!deferRest) this.whip.warm();
+    this.whip.warm();
     const library = this.ctx.characters;
     if (!library?.archetypes) return;
     let warmed = false;
     let warmedMachine = false;
-    const deferred: string[] = [];
     for (const id of cast ?? library.archetypes()) {
       if (this.kits.has(id)) continue;
-      if (deferRest) {
-        if (machines.has(id)) {
-          if (warmedMachine) { deferred.push(id); continue; }
-        } else if (warmed) {
-          deferred.push(id);
-          continue;
-        }
-      }
       const kind = this.warmArchetype(id, !warmed, !warmedMachine);
       if (kind === 'flesh') warmed = true;
       else if (kind === 'machine') warmedMachine = true;
-      if (cast && paint) await paint();
-    }
-    if (deferred.length > 0 || (deferRest && DevFlags.tornStumps)) {
-      this.scheduleIdleWarm(deferred, deferRest && DevFlags.tornStumps);
+      await paint?.();
     }
   }
 
@@ -4806,6 +4786,7 @@ export class Gore implements GoreSystem {
     let kit: TorsoKit | null = null;
     if (flesh) {
       kind = 'flesh';
+      if (this.ctx.game?.state === 'boot') this.sliced.warmCut(char, warmFleshShader);
       kit = this.kitFor(char);
       if (canStump(char)) {
         const fit = this.fitForChar(char);
@@ -4847,118 +4828,6 @@ export class Gore implements GoreSystem {
     char.release();
     if (kit) this.cutLimbs(id, kit);
     return kind;
-  }
-
-  private scheduleIdleWarm(queue: string[], warmStumps: boolean): void {
-    let started = false;
-    const begin = () => {
-      if (started) return;
-      started = true;
-      enqueueIdle(() => this.whip.warm());
-      if (warmStumps) {
-        for (const joint of LIMB_JOINTS) {
-          enqueueIdle(() => warmLimbStumpsForJoint(joint));
-        }
-      }
-      for (const id of queue) {
-        enqueueIdle(() => {
-          if (this.kits.has(id)) return;
-          const library = this.ctx.characters;
-          if (!library) return;
-          let char: CharacterInstance;
-          try {
-            char = library.spawn(id);
-          } catch {
-            return;
-          }
-          const flesh = canCrawl(char);
-          let kit: TorsoKit | null = null;
-          let fit: ReturnType<Gore['fitForChar']> | null = null;
-          if (flesh) {
-            kit = this.kitFor(char);
-            if (canStump(char)) fit = this.fitForChar(char);
-          } else if (isMachine(char)) {
-            char.rig.bones.forEach((def, bone) => { if (bone > 0 && def.severable) char.hideLimb(bone); });
-            this.wreckFor(char);
-          }
-          char.release();
-          if (fit) {
-            const stumpFit = fit;
-            const patch = this.stumpPatch();
-            for (const stumpKind of STUMP_KINDS) {
-              enqueueIdle(() => {
-                stumpGeometry(stumpKind, stumpFit);
-                stumpFarGeometry(stumpKind, stumpFit);
-              });
-            }
-            enqueueIdle(() => {
-              stumpMaterial({ neck: stumpFit.neckColor, head: stumpFit.headColor, look: stumpFit.look }, patch);
-            });
-          }
-          // Defer limb cutting to one limb per idle slice so no single callback spikes a frame.
-          if (kit && kit.limbs.length === 0) {
-            this.enqueueIdleCutLimbs(id, kit);
-          }
-        });
-      }
-    };
-    if (this.ctx.game?.state !== 'boot') {
-      begin();
-      return;
-    }
-    const off = this.ctx.events.on('game:state', e => {
-      if (e.to !== 'boot') {
-        off();
-        begin();
-      }
-    });
-  }
-
-  private enqueueIdleCutLimbs(id: string, kit: TorsoKit): void {
-    const library = this.ctx.characters;
-    if (!library) return;
-    let trunk: Set<number> | null = null;
-    const limbsOut: TorsoKit['limbs'] = [];
-    enqueueIdle(() => {
-      if (kit.limbs.length > 0) return;
-      const started = performance.now();
-      try {
-        const bare = library.spawn(id);
-        for (const b of TRUNK_EXITS) bare.hideLimb(b);
-        const g = bare.bakePose(true);
-        trunk = triangleSet(g);
-        g.dispose();
-        bare.release();
-      } catch {
-        trunk = null;
-      }
-      this.limbMs += performance.now() - started;
-      KIT_LIMBS.forEach((bones, li) => {
-        enqueueIdle(() => {
-          if (kit.limbs.length > 0) return;
-          const t0 = performance.now();
-          let parts: TorsoKit['limbs'][number] = [];
-          try {
-            if (!trunk) throw new Error('no trunk');
-            const char = library.spawn(id);
-            for (const b of TRUNK_EXITS) if (b !== bones[0]) char.hideLimb(b);
-            parts = buildLimb(char, bones, trunk);
-            parts.forEach((part, k) => this.chunks.register(
-              `part:${id}:${li}:${k}`, part.side.geometry, [char.skinMaterial, this.sliced.flesh],
-              _v.copy(part.side.max).sub(part.side.min).multiplyScalar(0.5), PARTS_PER_SHAPE,
-            ));
-            char.release();
-          } catch {
-            // Stub library or unavailable body: bursts into meat as before.
-          }
-          limbsOut[li] = parts;
-          this.limbMs += performance.now() - t0;
-          if (li === KIT_LIMBS.length - 1 && kit.limbs.length === 0) {
-            for (let j = 0; j < KIT_LIMBS.length; j++) kit.limbs.push(limbsOut[j] ?? []);
-          }
-        });
-      });
-    });
   }
 
   /** What cutting every archetype's limbs took at load, ms, for the notes. */

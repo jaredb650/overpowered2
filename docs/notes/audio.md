@@ -1210,20 +1210,20 @@ Priorities are in `MIX` in `mix.ts`, with the bands written out there.
 
 ## How it loads
 
-Nothing blocks the boot, and nothing has to wait for a sound.
+The effects bank starts when the audio device opens, alongside map construction. The loading screen waits up to
+four more seconds for effects after the first hidden draw. Music and dialogue have their own loaders. The browser
+can still require a user gesture to start playback.
 
-1. The first `AudioContext` in a page blocks the main thread while the browser starts its audio service: 1.0 to 1.5 s here. The
-   constructor calls `enumerateDevices()`, which starts that same service without blocking, and the context is made when it answers
-   (or after 6 s). The context then takes under 10 ms. Until then every public method is a safe no-op that remembers music state,
-   volumes and unlock.
-2. `SoundBank` (`bank.ts`) does the rest as small jobs in `requestIdleCallback`: rooms first, then 75 sample ids, then 513 recipe variants
-   in `renderRank` order: every id's first variant in a tier before spares, tiers by what a run reaches first.
-3. Jobs that find no idle time run anyway after 250 ms during the boot and 60 ms after it, so loading always finishes.
-4. A sound played before it has rendered is skipped and jumps the queue. `stats().missed` counts these. A sample asked for
-   before its file decoded (it plays its `fallback`, or nothing) goes to the front of the files still to fetch, with every sample
-   that shares its first word right behind it (`bank.ts` `want`, test `bank.test.ts`): the katana's first sound (its draw) brings
-   all 31 `katana_*` packs forward instead of leaving them after about 250 other files. Before 2026-12-05 only recipes moved, and
-   on a slow load every katana cut played the synth `limb_sever` (the clip in `tools/scripts/katana-clip.mjs`, `KAT_SLOWNET`).
+1. The constructor calls `enumerateDevices()` to start the browser's audio service without blocking. It creates
+   the context when that answers or after six seconds. Until then the engine remembers volumes, music and unlock.
+2. Built games fetch `audio/sfx/packs.json` and content-hashed packs made by `tools/build/soundPacks.ts`.
+   The first pack has priority for movement, starting weapons and melee. Each decoder gets a fresh copy of the
+   original encoded bytes. Dev games and missing packs use individual files. A stalled index gets 2.5 seconds,
+   and a stalled pack gets 15 seconds, before reverting to individual requests.
+3. During loading, `SoundBank` yields between short batches of reverb setup, decoding and recipe work.
+   `sampleDefs` orders the samples and `renderRank` orders the synth variants. The load wait covers both.
+4. After a timeout, unfinished jobs use idle time. An unavailable effect can play its fallback or be skipped.
+   `want` prioritizes the requested cue and related samples. Check `stats().missed` for skipped voices.
 
 ## Tuning knobs
 
@@ -1245,7 +1245,7 @@ Nothing blocks the boot, and nothing has to wait for a sound.
 | How long the track name shows | `SHOWN` in `ui/hud/nowplaying.ts` |
 | A track's loudness, ceiling, master EQ | `master` in its song file under `tools/music/songs`, then render it again |
 | Largest MP3 a track may be | `MAX_BYTES`, `MAX_KBPS` in `tools/music/render.ts` |
-| Load speed against load cost | `RENDER_THREADS`, `DECODE_THREADS`, `*_PATIENCE_MS` in `bank.ts`. Order: `RENDER_TIERS` in `catalog.ts` |
+| Load speed against load cost | `RENDER_THREADS`, `DECODE_THREADS`, `*_PATIENCE_MS` in `bank.ts`. Order: `sampleDefs` and `RENDER_TIERS` in `catalog.ts` |
 | Casing density, hit marker spacing | `CASING_GAP`, `MARKER_GAP` in `reactions.ts` |
 | How heavy each round lands, body hit levels and spacing | `hitWeight`, `bodyHitLevels`, `HIT_GAP` in `reactions.ts`. Voices: `BODY_HIT` and the three packs in `catalog.ts`, `machine_clang`'s `over` |
 | Rounds into the dead | `corpseSound` and `CORPSE_KNOCK_GAP` in `gore/index.ts`. Voices: `corpse_body` and `corpse_punch` in `catalog.ts` |

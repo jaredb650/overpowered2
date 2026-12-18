@@ -47,13 +47,17 @@ describe('SoundBank: a sample asked for before it loaded', () => {
     expect(new Set(started.slice(0, katana.length))).toEqual(new Set(katana));
   });
 
-  it('without a want, the catalogue order (the katana late in it) is kept', async () => {
+  it('fetches both blades, movement and the starting gun before late-game vehicles without waiting for a miss', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { bank: b } = bank();
+    const { bank: b, sounds } = bank();
     void b.start();
     await settle();
-    const firstKatana = fetched.findIndex(u => u.includes('/katana/'));
-    expect(fetched.length).toBeGreaterThan(300);
-    expect(firstKatana).toBeGreaterThan(100);
+    const later = fetched.indexOf('/audio/sfx/warthog_flyby.wav');
+    expect(later).toBeGreaterThan(0);
+    const early = fetched.slice(0, later);
+    for (const id of ['katana_draw', 'katana_flesh_hit', 'claymore_flesh_hit', 'smg_shot', 'player_jump', 'kick_impact']) {
+      const def = sounds.get(id)!.def;
+      for (const file of def.files ?? [def.file!]) expect(early).toContain('/audio/sfx/' + file);
+    }
   });
 });

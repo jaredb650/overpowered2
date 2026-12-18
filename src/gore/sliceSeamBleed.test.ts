@@ -25,6 +25,7 @@ import { noop } from '../core/stubs';
 import type { Ctx, DamageInfo } from '../core/contracts';
 import { createGoreSystem, type Gore } from './index';
 import { FireTuning } from './fire';
+import { cutMesh } from './cut';
 import { SLICE_BLOOD_LAYERS } from './sliceSeamBleed';
 
 let physics: Physics;
@@ -145,6 +146,36 @@ afterEach(() => {
 });
 
 describe('SliceSeamBleed — dynamic progressive cut-seam bleeding', () => {
+  it('prepares both wet skin programs and welds without spawning a hit or consuming a blood layer', async () => {
+    const c = spawnTrooper();
+    const field = gore.sliced;
+    const geometry = c.bakePose(true);
+    const cut = cutMesh(geometry, new THREE.Vector3(0, 1.08, 0), new THREE.Vector3(0, 1, 0));
+    const before = [...scene.children];
+    field.warmCut(c, true);
+    const bake = vi.spyOn(c, 'bakePose');
+    field.warmCut(c, true);
+    expect(bake).not.toHaveBeenCalled();
+    expect(field.count).toBe(0);
+    field.warm(cut.above[0]!, c.skinMaterial);
+    const added = scene.children.filter(o => !before.includes(o)) as THREE.Mesh[];
+    const skin = field.seamBleed.warmSkin(c.skinMaterial);
+    const wet = added.filter(o => Array.isArray(o.material) && o.material.includes(skin));
+    expect(wet.some(o => o instanceof THREE.InstancedMesh)).toBe(true);
+    const rag = wet.find(o => o instanceof THREE.SkinnedMesh) as THREE.SkinnedMesh;
+    expect(rag.geometry.groups).toHaveLength(6);
+    const dispose = vi.spyOn(rag.skeleton, 'dispose');
+    expect(field.seamBleed.activeLayers).toBe(0);
+    expect(field.seamBleed.activePieces).toBe(0);
+    for (const o of added) (o.onAfterRender as () => void)();
+    await Promise.resolve();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(scene.children).toEqual(before);
+    geometry.dispose();
+    for (const piece of [...cut.above, ...cut.below]) piece.geometry.dispose();
+    c.root.removeFromParent();
+  });
+
   it('1. starts completely clean at t = 0.0 s on an unwounded trooper without mutating shared skinMaterial', () => {
     const origHook = sharedSkinMat.onBeforeCompile;
     const origKey = sharedSkinMat.customProgramCacheKey;

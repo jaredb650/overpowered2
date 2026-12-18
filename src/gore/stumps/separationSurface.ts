@@ -16,7 +16,7 @@ const cosine = Array.from({ length: STEPS }, (_, i) => Math.cos(i * 2 * Math.PI 
 const sine = Array.from({ length: STEPS }, (_, i) => Math.sin(i * 2 * Math.PI / STEPS));
 const girth = [1.24, 1.03, 0.73, 0.73, 0.94, 1.15, 1.32, 1.29, 0.95, 0.69, 0.69, 1.14, 1.18];
 
-function create(patch?: StumpPatch): Mesh {
+export function foldMesh(patch?: StumpPatch, geometry?: BufferGeometry): Mesh {
   const original = Math.random;
   try {
     Math.random = ids;
@@ -29,7 +29,7 @@ function create(patch?: StumpPatch): Mesh {
       out.blending = NoBlending;
       return out;
     };
-    return new Mesh(new BufferGeometry(), stumpMaterial({ neck: 0xffffff, head: 0xffffff, limb: true, rest: true }, isolated));
+    return new Mesh(geometry ?? new BufferGeometry(), stumpMaterial({ neck: 0xffffff, head: 0xffffff, limb: true, rest: true }, isolated));
   } finally { Math.random = original; }
 }
 
@@ -40,7 +40,7 @@ export class FoldSurface {
   private dirty = false;
 
   constructor(limit: number, patch?: StumpPatch) {
-    const m = this.mesh = create(patch);
+    const m = this.mesh = foldMesh(patch);
     m.name = 'stump:fold';
     m.frustumCulled = false;
     m.receiveShadow = true;

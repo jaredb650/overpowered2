@@ -1517,6 +1517,8 @@ export interface AudioPlayHandle {
 }
 
 export interface AudioSystem extends GameSystem {
+  /** Settles when the effects bank has finished preparing samples, rooms and synthesized sounds. */
+  readonly ready?: Promise<void>;
   /** Plays a sound by its id, e.g. 'smg_fire'. Unknown ids log once and do nothing. */
   play(id: string, options?: PlayOptions): void;
   /** Starts a one-shot and returns its scheduled audio-clock start time and a stop handle, or null if it could not start. */

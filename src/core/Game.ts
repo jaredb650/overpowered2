@@ -11,7 +11,7 @@ import { cheatsOn, onCheats } from './cheats';
 import { importRetry } from './chunkRetry';
 import { clockDue, drawGate, proofSwitches } from './proofmode';
 import type { Ctx, GameEvents, GameState, GameSystem } from './contracts';
-import './gameplay';
+import type { WeaponId } from './gameplay';
 import type { Regroup, Room } from '../net';
 import { forgetRoom, handoffUsed, reconnectMatch, resumeFailed, resumedLobby, resumedMatch, roomToRejoin } from '../net/session';
 import { diagnostics } from './diagnostics';
@@ -114,35 +114,52 @@ export class Game {
     onProgress(BOOT.world, 'Surveying the site');
     await breathe();
     const plan = c.campaign?.warmup;
+    let prepared = false;
     const prepareArmy = async () => {
+      if (!plan) onProgress(BOOT.army, 'Waking the army', { to: BOOT.shaders, seconds: 2 });
       diagnostics?.mark('characters');
       await c.characters.load?.();
       diagnostics?.mark('effects');
       await c.gore.warm?.(breathe);
-      if (plan) {
-        c.enemies.prepareMap?.();
-        for (const id of plan.weapons) {
-          await breathe();
-          c.viewmodel.warm?.(id);
-        }
+      if (plan) c.enemies.prepareMap?.();
+      // A direct launch can skip every menu idle callback. Prepare the starting kit and melee weapons.
+      const weapons = plan?.weapons ?? new Set<WeaponId>([...(c.weapons.owned ?? []), 'fists', 'sword', 'greatsword']);
+      for (const id of weapons) {
+        await breathe();
+        c.viewmodel.warm?.(id);
       }
+      prepared = true;
     };
     await c.world.build?.((f, label) => {
       // World's fractions follow its steps, not the clock, and its last step takes the light bake.
       if (f < WORLD_LIGHT_STEP) onProgress(BOOT.world + (f / WORLD_LIGHT_STEP) * (BOOT.light - BOOT.world), label);
       else if (f < 1) onProgress(BOOT.light, label, { to: BOOT.army, seconds: LIGHT_SECONDS });
-    }, plan ? prepareArmy : undefined);
-    onProgress(BOOT.army, plan ? 'Preparing the briefing' : 'Waking the army');
+    }, prepareArmy);
+    if (!prepared) await prepareArmy(); // Stand-in worlds may skip the map-ready callback.
+    if (plan) onProgress(BOOT.army, 'Preparing the briefing');
     await breathe();
-    if (!plan) await prepareArmy();
     c.fx.warm?.();
+    onProgress(BOOT.shaders, 'Preparing combat effects');
     diagnostics?.progress('shaders');
     await c.render.compileScene?.(true);
     // A real draw uploads the buffers and fills the static shadow cache. Keep it behind
     // the loading screen so a direct deployment doesn't pay for it in the opening shot.
-    if (plan && !this.proof) {
+    if (!this.proof) {
       c.render.render();
       await breathe();
+    }
+    if (c.audio.ready) {
+      // Audio has been running alongside the world build. A stalled browser decoder or network
+      // request must never hold a player (or the other members of a co-op lobby) indefinitely.
+      onProgress(BOOT.sounds, 'Preparing sound effects', { to: 0.99, seconds: SOUND_WAIT_MS / 1000 });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([c.audio.ready, new Promise<void>(done => { timer = setTimeout(done, SOUND_WAIT_MS); })]);
+      } catch (error) {
+        console.warn('[audio] continuing without sound effects', error);
+      } finally {
+        clearTimeout(timer);
+      }
     }
     diagnostics?.mark('connection');
     await c.coop?.init();
@@ -406,7 +423,8 @@ function tickOnProofClock(hz: number, step: (now: number) => void): boolean {
 }
 
 /** Where each boot stage starts on the loading bar, sized from measured timings so the bar moves at a steady rate. */
-const BOOT = { physics: 0.02, render: 0.06, audio: 0.24, gameplay: 0.27, systems: 0.28, world: 0.44, light: 0.72, army: 0.93 };
+const BOOT = { physics: 0.02, render: 0.06, audio: 0.24, gameplay: 0.27, systems: 0.28, world: 0.44, light: 0.65, army: 0.78, shaders: 0.92, sounds: 0.97 };
+const SOUND_WAIT_MS = 4000;
 /** World's progress value for its light bake, and how long that takes after multi-worker baking. Under load the bar waits at the end. */
 const WORLD_LIGHT_STEP = 0.87;
 const LIGHT_SECONDS = 1.6;
