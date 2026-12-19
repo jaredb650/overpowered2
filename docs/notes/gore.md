@@ -1711,13 +1711,17 @@ frame, every rib broken at random near each end, so the six fragments fit back t
 and at the breaks, ribs about 2 cm by 1.2 cm so they read on the floor. Scaled to the body and widened to its chest (up to
 1.4 times), they spawn in place and burst; each rests on a box of 0.8 of its own bounds, so it lies on the floor, not in it.
 
-**Loose flesh** (`buildFlesh`): meat is a soft lumpy blob with a ragged flap or two, dark red to pink with fat and sinew
-streaks, smooth-shaded and wet; gut a pale bent sausage; bone a splinter, marrow red at the break. Bursts throw mostly small
-meat now (3 to 10 cm, most near 3), six of them with a broken trunk, so the pieces, ribs and organs carry the read.
+**Loose flesh** (`buildFlesh`) includes soft, torn meat with streaks of fat and sinew, folded sections of
+small bowel and bone splinters with red marrow at the break. A broken trunk throws six small pieces of
+meat (3 to 10 cm, most near 3), leaving the ribs and organs visible.
 
-**Guts** use Verlet strands with 11 points 11.5 cm apart, drawn together as one tube mesh (`RopeField`).
-A loose strand probes the floor under several points each frame, lies for 30 s and shrinks away. A hanging loop
-uses 1.25 times the ordinary length. Before and after solving, a strand bursts at its last good position if any
+**Guts** use 11 Verlet points per strand, drawn together as one tube mesh (`RopeField`). At human scale
+the loose guide is 1.15 m long and a two-ended guide is about 63 cm. The rendered tube doubles back across
+the guide in overlapping folds. A belly opening pays out over 0.22 s from two seats 11.5 cm apart.
+The narrower small bowel continues into a short, pouched colon on the return side. A burst assigns the
+colon to one strand. Loose fragments use the same small bowel surface (`bowel.ts`).
+A loose strand probes the floor under several points each frame, lies for 30 s and shrinks away.
+Before and after solving, a strand bursts at its last good position if any
 link exceeds 2.8 times its rest length or the whole strand exceeds 1.55 times its fully extended length.
 Invalid coordinates and sudden anchor jumps over 75 cm also break it.
 

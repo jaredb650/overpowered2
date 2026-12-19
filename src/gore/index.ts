@@ -54,6 +54,7 @@ import { epochOf, SliceField, type Half, type SliceSpillEvent } from './sliced';
 import type { CleaveHold } from './cleave';
 import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
+import { BOWEL_SCALE } from './bowel';
 import { RopeField } from './rope';
 import { PourField, type DeathBleedKind } from './pour';
 import { SpurtField } from './spurt';
@@ -3184,7 +3185,7 @@ export class Gore implements GoreSystem {
       // Guts out of both halves: the top half drags its own behind it as it crawls.
       const scale = char.rig.height / 1.85;
       this.ropes.hang(piece.bones[bone]!, _v5.set(0, -0.02 * scale, 0.04 * scale), piece.root, scale);
-      this.ropes.hang(char.bones[0]!, _v5.set(0, 0.1 * scale, 0.05 * scale), char.root, scale * 0.8);
+      this.ropes.hang(char.bones[0]!, _v5.set(0, 0.1 * scale, 0.05 * scale), char.root, scale * 0.8, undefined, { colon: true });
     }
 
     const regions: GoreRegion[] = [];
@@ -3787,21 +3788,16 @@ export class Gore implements GoreSystem {
     const scale = char.rig.height / 1.85;
     _v4.copy(at).addScaledVector(dir, 0.02);
     spine.worldToLocal(_v4);
-    if (this.ropes.coils) {
-      // Seat both ends just inside the same opening, including side hits.
-      _v2.set(_v4.z, 0, -_v4.x);
-      if (_v2.lengthSq() < 1e-6) _v2.set(1, 0, 0);
-      _v2.normalize();
-      _v4.x += _v2.z * 0.026 * scale;
-      _v4.z -= _v2.x * 0.026 * scale;
-      _v3.copy(_v4).addScaledVector(_v2, 0.056 * scale);
-      _v3.y -= 0.012 * scale;
-      _v4.addScaledVector(_v2, -0.052 * scale);
-    } else {
-      _v3.copy(_v4).add(_v2.set(0.15 * scale, -0.03 * scale, 0));
-      _v4.x -= 0.13 * scale;
-    }
-    this.ropes.hang(spine, _v4, char.root, scale, _v3, { character: char });
+    // Seat both ends across the opening, including side hits. Save the direction before reusing scratch.
+    _v5.copy(dir).negate();
+    _v2.set(_v4.z, 0, -_v4.x);
+    if (_v2.lengthSq() < 1e-6) _v2.set(1, 0, 0);
+    _v2.normalize();
+    const half = 0.05 * scale * BOWEL_SCALE;
+    _v3.copy(_v4).addScaledVector(_v2, half);
+    _v3.y -= 0.02 * scale * BOWEL_SCALE;
+    _v4.addScaledVector(_v2, -half);
+    this.ropes.hang(spine, _v4, char.root, scale, _v3, { character: char, coiled: true, spillDir: _v5, payOut: 0.22 });
     // `dir` may be one of the scratch vectors just used: the spray goes out and down whatever it was.
     this.blood.spray(at, _down, 6, 2, 0.6, 0.08);
     // Intestines spilling out of an opened belly: wet squish and splash right from the gut.
@@ -5027,7 +5023,7 @@ export class Gore implements GoreSystem {
       _v2.set(rnd() - 0.5, 0.3, rnd() - 0.5).addScaledVector(blastDir, 1).normalize().multiplyScalar(launch * (0.2 + rnd() * 0.2));
       _v2.y += 1.5;
       if (thrownOut()) this.throwOf('gut', _v3, _v2, rnd, 1.6);
-      this.ropes.spill(_v3, _v2, scale, plan.seed + i);
+      this.ropes.spill(_v3, _v2, scale, plan.seed + i, { colon: i === 0 });
     }
   }
 
@@ -5680,6 +5676,7 @@ export class Gore implements GoreSystem {
       else spillDir.normalize();
       this.ropes.hang(half.mesh, _v5, half.mesh, scale * (0.58 + rnd() * 0.18), undefined, {
         coiled: true,
+        colon: i === 1,
         // Borrow the first fold for the pull across both moving seats.
         // pullsFilm excludes scripted executions and dry / seared pieces.
         opposite: i === 0 && upper.pullsFilm && lower.pullsFilm ? lower : undefined,

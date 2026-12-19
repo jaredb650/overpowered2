@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, mulberry32 } from '../core/math';
+import { BOWEL_SCALE, bowelProfile } from './bowel';
 
 export type OrganKind = 'lung' | 'liver' | 'heart' | 'stomach';
 export type RibKind = 'ribsUL' | 'ribsLL' | 'ribsUR' | 'ribsLR' | 'sternum' | 'spine';
@@ -353,11 +354,41 @@ export function buildFlesh(): Map<'meat' | 'viscera' | 'bone', THREE.BufferGeome
     else if (streak < -0.92) c.lerp(SINEW, 0.6);
     // Small and many: 96 of them are drawn every frame, so fewer vertices than an organ.
   }, 2));
-  // Gut: a short bent sausage, pale and pink, bloodied.
-  out.set('viscera', blob(29, 0.15, p => {
-    const t = p.x;
-    p.set(p.x * 1.6, p.y * 0.42 + t * t * 0.45, p.z * 0.42);
-  }, (p, k, c) => c.copy(MEAT_PINK).lerp(SINEW, k * 0.4).lerp(MEAT_RAW, Math.abs(Math.sin(p.x * 9)) > 0.8 ? 0.5 : 0), 2));
+  // A short section folded back twice. Lift the returning limb clear of the first at the crossing.
+  // At the usual 7 cm instance scale the tube is about 2 cm across.
+  const fold = new THREE.CatmullRomCurve3([
+    [-0.95, -0.3, -0.36], [-0.48, -0.17, -0.54], [-0.32, 0.19, -0.18],
+    [-0.63, 0.23, 0.33], [-0.98, 0.02, 0.28], [-0.88, -0.23, -0.02],
+    [-0.36, -0.29, -0.05], [0.24, -0.18, 0.39], [0.72, 0.04, 0.44],
+    [0.85, 0.27, 0.07], [0.52, 0.28, -0.25], [0.1, 0.13, -0.15],
+    [0.06, -0.17, -0.48], [0.46, -0.26, -0.65], [1, -0.17, -0.42],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  const size = 0.72 * BOWEL_SCALE;
+  const gut = new THREE.TubeGeometry(fold, 56, 0.21, 7);
+  const wall = gut.getAttribute('position');
+  const colors = new Float32Array(wall.count * 3);
+  const folds = new Float32Array(wall.count * 3);
+  for (let i = 0; i < wall.count; i++) {
+    const ring = Math.floor(i / 8);
+    const angle = (i % 8) * Math.PI * 2 / 7;
+    const radius = bowelProfile(ring, angle, 29, _c);
+    _t.set(Math.cos(angle), ring * 0.5, Math.sin(angle)).toArray(folds, i * 3);
+    _n.fromBufferAttribute(gut.getAttribute('normal'), i);
+    _p.fromBufferAttribute(wall, i).addScaledVector(_n, 0.21 * (radius - 1));
+    wall.setXYZ(i, _p.x, _p.y, _p.z);
+    _c.toArray(colors, i * 3);
+  }
+  gut.deleteAttribute('uv');
+  gut.setAttribute('aFold', new THREE.BufferAttribute(folds, 3));
+  gut.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  // Share the first vertex across each ring's UV seam so the normals wrap smoothly.
+  const indices = gut.getIndex()!;
+  for (let i = 0; i < indices.count; i++) {
+    const j = indices.getX(i);
+    if (j % 8 === 7) indices.setX(i, j - 7);
+  }
+  gut.computeVertexNormals();
+  out.set('viscera', gut.center().scale(size, size, size));
   // Bone: a splinter, thick at the break and sharp at the far end, marrow red where it snapped.
   const bone = new THREE.CylinderGeometry(0.25, 0.4, 2.2, 7, 3);
   const pos = bone.getAttribute('position');

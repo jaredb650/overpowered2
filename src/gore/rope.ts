@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
 import { Recovery } from '../core/recovery';
 import { RopeBend } from './ropeBend';
+import { BOWEL_SCALE, bowelProfile, colonProfile } from './bowel';
 import { membrane } from './membrane';
 import { OrganMotion } from './organMotion';
 import { RopeContact } from './ropeContact';
@@ -22,10 +23,12 @@ import type { BloodField } from './blood';
 export const RopeTuning = {
   max: 14,
   points: 11,
-  /** Metres between points on a 1.85 m body: a strand about 1.2 m long. */
+  /** Metres between points on a 1.85 m body: a 1.15 m guide for a loose strand. */
   segment: 0.115,
-  /** Thick enough to read at 10 m: a loop of bowel is about this, swollen. */
+  /** Collision envelope covers the sideways turns of the whole fold. */
   radius: 0.04,
+  /** Small bowel, about 2.7 cm across the average section. */
+  wallRadius: 0.013 * BOWEL_SCALE,
   /** Relative to the fully paid-out strand. Check local tears as well as distributed stretch. */
   maxLinkStretch: 2.8,
   maxStretch: 1.55,
@@ -44,6 +47,7 @@ export const RopeTuning = {
   trailFor: 8,
   /** A hanging loop's length against a strand's, and how far it sways, in metres a second squared at its bottom. */
   loopSlack: 1.25,
+  woundSegment: 0.09 * BOWEL_SCALE * 0.61,
   sway: 0.6,
   /**
    * Draping (the gore update, free guts). A loose strand that comes down across something that stands `snagStep` metres
@@ -59,9 +63,33 @@ export const RopeTuning = {
 
 const folds = Gore4.viscera;
 const RADIAL = folds ? 9 : 7;
-/** Two rings a point: one full, one pinched between, so it reads as bowel and not as a hose. */
-const RINGS = RopeTuning.points * 2 - 1;
-const VERTS = RINGS * RADIAL;
+// Each control gives a fractional point on the simulated strand and two offsets in cm.
+// Doubling back along the guide makes hairpins. Depth separates the passes at a crossing.
+const HANG_FOLDS = [
+  [0, 0, 0], [0.5, -2, 5], [1.2, 2, 8], [1.8, 9, 9], [1.8, 14, 6],
+  [0.9, 12, 4], [0.8, 5, 3], [1.8, -4, 4], [2.4, -3, 9], [2.3, 3, 11],
+  [1.8, 6, 13], [2.1, 10, 12], [2.6, 7, 8], [3.1, 3, 6], [4.2, -4, 5],
+  [4.9, -4, 7], [5, 5, 9], [5.9, 6, 11], [6.9, -1, 11], [7.5, -9, 7],
+  [7.3, -12, 3], [6.9, -6, 2], [7.5, 4, 4],
+  // The much broader colon loops outside the fine coils and returns to the other seat.
+  [7.4, 5, 4], [7.1, 6, 6], [7, 9, 9], [7.3, 11, 10],
+  [7.8, 10, 8], [8.3, 7, 8], [8.7, 7, 10], [9.2, 7, 8], [9.6, 3, 5], [10, 0, 0],
+] as const;
+const FREE_FOLDS = [
+  [0, 0, 0], [0.7, -1, 0], [1.4, 3, 0], [2, 7, 0], [2.5, 5, 0],
+  [2.6, 0, 0], [2.1, -3, 0], [1.8, -7, 0], [2.2, -10, 1], [3, -6, 3],
+  [3.4, 1, 1], [4, 3, 0], [5, -2, 0], [5.7, -6, 0], [6.2, -3, 0],
+  [6.4, 4, 0], [6.9, 7, 0], [7.2, 3, 0], [6.8, -2, 2], [6.5, -7, 3],
+  [7, -10, 1], [7.5, -7, 0], [7.9, -5, 0], [8.1, -1, 0], [8.3, 3, 0],
+  [8.6, 6, 0], [8.9, 7, 0], [9.1, 5, 0], [9.2, 1, 0], [9.4, -3, 0],
+  [9.6, -4, 0], [9.8, -3, 0], [10, 0, 0],
+] as const;
+const STEPS = 4;
+const COLON_START = 22 * STEPS;
+const COLON_WIDTH = 1.75;
+const FOLDED_RINGS = (HANG_FOLDS.length - 1) * STEPS + 1;
+const controls = HANG_FOLDS.map(() => new THREE.Vector3());
+const centres = Array.from({ length: FOLDED_RINGS }, () => new THREE.Vector3());
 const RING_COS = new Float32Array(RADIAL);
 const RING_SIN = new Float32Array(RADIAL);
 for (let q = 0; q < RADIAL; q++) {
@@ -71,6 +99,7 @@ for (let q = 0; q < RADIAL; q++) {
 }
 
 export interface HangOptions {
+  colon?: boolean;
   /** When true, initialize all points coiled tightly inside the cavity behind the anchor and pay out smoothly. */
   coiled?: boolean;
   /** A loop on a moving body before the switch to full physics. */
@@ -89,6 +118,7 @@ export interface HangOptions {
 }
 
 export interface SpillOptions {
+  colon?: boolean;
   /** Tighter initial coil radius in metres (defaults to `segment * 0.9`). */
   coilRadius?: number;
   /** Seconds over which segment length ramps from 0.18x to 1.0x as it unspools (default 0 = immediate). */
@@ -110,6 +140,9 @@ export class Rope {
   readonly offset = new THREE.Vector3();
   /** Both ends held: a loop of gut hanging out of a wound, not a strand with a free end. */
   looped = false;
+  woundLoop = false;
+  colon = false;
+  readonly outward = new THREE.Vector3();
   readonly endOffset = new THREE.Vector3();
   other: THREE.Object3D | null = null;
   otherOwner: THREE.Object3D | null = null;
@@ -182,12 +215,67 @@ function transport(t: THREE.Vector3, n: THREE.Vector3): void {
  */
 const DRAPE_ON = CG.World | CG.Ragdoll;
 
+// Bend a single continuous tube around the existing guide. No extra bodies, probes or per-frame allocations.
+function foldedPath(r: Rope): void {
+  const loop = r.looped && !r.other;
+  const folds = loop ? HANG_FOLDS : FREE_FOLDS;
+  // Scale the authored offsets with the tube and the amount paid out.
+  const cm = 0.01 * 0.72 * BOWEL_SCALE * r.thick * r.segment / r.targetSegment;
+  const flip = r.serial % 2 ? 1 : -1;
+  const x = r.x;
+  if (loop) {
+    _b.subVectors(r.endOffset, r.offset).transformDirection(r.target!.matrixWorld);
+    _sd.copy(r.outward).transformDirection(r.target!.matrixWorld);
+  }
+  for (let i = 0; i < folds.length; i++) {
+    const [u, side, depth] = folds[i]!;
+    const j = Math.min(Math.floor(u), RopeTuning.points - 2);
+    const p = controls[i]!.fromArray(x, j * 3).lerp(_a.fromArray(x, (j + 1) * 3), u - j);
+    if (!loop) {
+      // Across the local run on the floor, lifting only the strand that crosses over.
+      // Blend toward a vertical drape's horizontal fold as the run steepens.
+      _t.fromArray(x, Math.min(j + 2, RopeTuning.points - 1) * 3)
+        .sub(_a.fromArray(x, Math.max(0, j - 1) * 3)).normalize();
+      _b.set(-_t.z + Math.abs(_t.y), 0, _t.x).multiplyScalar(flip);
+      _sd.set(0, 1 - Math.abs(_t.y), _t.y);
+    }
+    if (loop && i > 0 && i < folds.length - 1) {
+      // Resist swinging back through the thighs. Use only the horizontal component
+      // of the exit direction so this cannot lift a loop away from a prone body.
+      _t.set(_sd.x, 0, _sd.z);
+      const behind = _a.fromArray(x, 0).sub(p).dot(_t);
+      if (behind > 0) p.addScaledVector(_t, behind);
+    }
+    p.addScaledVector(_b, side * cm).addScaledVector(_sd, depth * cm);
+    if (loop && i > 0 && i < folds.length - 1) {
+      const floor = Math.min(r.floors[j]!, r.floors[j + 1]!);
+      const width = r.colon && i * STEPS >= COLON_START ? COLON_WIDTH : 1;
+      p.y = Math.max(p.y, floor + RopeTuning.wallRadius * r.thick * 1.2 * width);
+    }
+  }
+  // Quadratic arcs meet halfway between controls. This rounds sharp reversals
+  // without overshooting the floor, and leaves both pinned ends exactly in place.
+  centres[0]!.copy(controls[0]!);
+  centres[FOLDED_RINGS - 1]!.copy(controls[controls.length - 1]!);
+  for (let i = 1; i < FOLDED_RINGS - 1; i++) {
+    const j = Math.round(i / STEPS);
+    const t = i / STEPS - j + 0.5;
+    const a = 0.5 * (1 - t) ** 2, b = 0.5 * t * t;
+    centres[i]!.copy(controls[j]!).multiplyScalar(1 - a - b)
+      .addScaledVector(controls[Math.max(0, j - 1)]!, a)
+      .addScaledVector(controls[Math.min(controls.length - 1, j + 1)]!, b);
+  }
+}
+
 export class RopeField {
   private readonly ropes: Rope[] = Array.from({ length: RopeTuning.max }, () => new Rope());
   private serial = 0;
   private mesh: THREE.Mesh | null = null;
   private pos: Float32Array | null = null;
   private nor: Float32Array | null = null;
+  private profile: Float32Array | null = null;
+  private readonly rings: number;
+  private readonly vertices: number;
   private dirty = false;
   /** Frames to keep the empty mesh visible at load so WebGL compiles both main and shadow programs before hiding. */
   private warmFrames = 0;
@@ -199,18 +287,22 @@ export class RopeField {
   constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly organs: readonly OrganPiece[] = []) {
     this.detail = softDetail(ctx);
     this.coils = this.detail && Recovery.coils;
+    // The comparison mode keeps the lightweight two-ring mesh.
+    this.rings = this.coils ? FOLDED_RINGS : RopeTuning.points * 2 - 1;
+    this.vertices = this.rings * RADIAL;
     if (this.coils) for (const r of this.ropes) r.bend = new RopeBend(RopeTuning.points);
   }
 
   /** Builds the one mesh. At load, so the first gib does not compile a program. */
   ensure(): void {
     if (this.mesh) return;
-    const n = RopeTuning.max * VERTS;
+    const n = RopeTuning.max * this.vertices;
     const pos = (this.pos = new Float32Array(n * 3));
     const nor = (this.nor = new Float32Array(n * 3));
     const col = new Float32Array(n * 3);
     const surface = folds ? new Float32Array(n * 4) : null;
     const index: number[] = [];
+    const profile = (this.profile = this.coils ? new Float32Array(n) : null);
     // Pale and pink, so it reads on dark concrete and metal; the blood is in stripes, not all over.
     const pale = new THREE.Color(0xf0b0a6);
     const dark = new THREE.Color(0xa0485a);
@@ -218,26 +310,33 @@ export class RopeField {
     const c = new THREE.Color();
     for (let r = 0; r < RopeTuning.max; r++) {
       const rnd = mulberry32(17 + r * 31);
-      const base = r * VERTS;
-      for (let i = 0; i < RINGS; i++) {
+      const base = r * this.vertices;
+      for (let i = 0; i < this.rings; i++) {
         for (let j = 0; j < RADIAL; j++) {
           const v = base + i * RADIAL + j;
-          // Pinched rings darker, and a stripe of blood down one side that wanders round it.
-          c.copy(pale).lerp(dark, i % 2 === 1 ? 0.55 : rnd() * 0.25);
-          if (Math.abs(((j + i * 0.3) % RADIAL) - 2) < 1.1 && rnd() < 0.8) c.lerp(blood, 0.45 + rnd() * 0.3);
-          if (surface) {
-            // Offset the seam per pooled strand, and coil it gently.
-            const phase = Math.PI * 2 * j / RADIAL + 0.12 * i + 1.73 * r;
-            surface[v * 4] = Math.cos(phase);
-            surface[v * 4 + 1] = 1.04 * i + 3.71 * r;
-            surface[v * 4 + 2] = Math.sin(phase);
-            c.copy(pale).lerp(dark, 0.37 + 0.3 * Math.abs(Math.cos(phase * 0.5)) + 0.21 * rnd());
-            if (Math.sin(phase) < -0.45) c.lerp(blood, 0.36 + rnd() * 0.24);
+          if (profile && surface) {
+            profile[v] = bowelProfile(i, j * Math.PI * 2 / RADIAL, r * 1.7, c);
+            surface[v * 4] = RING_COS[j]!;
+            surface[v * 4 + 1] = i * 0.64 + 3.71 * r;
+            surface[v * 4 + 2] = RING_SIN[j]!;
+          } else {
+            // Pinched rings darker, and a stripe of blood down one side that wanders round it.
+            c.copy(pale).lerp(dark, i % 2 === 1 ? 0.55 : rnd() * 0.25);
+            if (Math.abs(((j + i * 0.3) % RADIAL) - 2) < 1.1 && rnd() < 0.8) c.lerp(blood, 0.45 + rnd() * 0.3);
+            if (surface) {
+              // Offset the seam per pooled strand, and coil it gently.
+              const phase = Math.PI * 2 * j / RADIAL + 0.12 * i + 1.73 * r;
+              surface[v * 4] = Math.cos(phase);
+              surface[v * 4 + 1] = 1.04 * i + 3.71 * r;
+              surface[v * 4 + 2] = Math.sin(phase);
+              c.copy(pale).lerp(dark, 0.37 + 0.3 * Math.abs(Math.cos(phase * 0.5)) + 0.21 * rnd());
+              if (Math.sin(phase) < -0.45) c.lerp(blood, 0.36 + rnd() * 0.24);
+            }
           }
           col[v * 3] = c.r;
           col[v * 3 + 1] = c.g;
           col[v * 3 + 2] = c.b;
-          if (i === RINGS - 1) continue;
+          if (i === this.rings - 1) continue;
           const k = (j + 1) % RADIAL;
           const a = base + i * RADIAL + j, b = base + i * RADIAL + k, d = base + (i + 1) * RADIAL + k, e = base + (i + 1) * RADIAL + j;
           index.push(a, b, e, b, d, e);
@@ -253,14 +352,11 @@ export class RopeField {
     g.setDrawRange(0, 6);
     const { render } = this.ctx;
     const m = new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: 0.2, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15, side: THREE.DoubleSide,
+      vertexColors: true, roughness: 0.33, metalness: 0, clearcoat: 0.74, clearcoatRoughness: 0.21, side: THREE.DoubleSide,
       // A little of its own pink, so it reads on dark floors from across a room.
-      emissive: new THREE.Color(0x4a1414),
+      emissive: new THREE.Color(0x2d090b),
     });
-    if (folds) {
-      m.emissive.setHex(0x2e070b);
-      membrane(m, true);
-    }
+    if (folds) membrane(m, true);
     const mat = render.materials?.patch ? render.materials.patch(m) ?? m : m;
     const mesh = (this.mesh = new THREE.Mesh(g, mat));
     mesh.matrixAutoUpdate = false;
@@ -273,12 +369,34 @@ export class RopeField {
     render.scene.add(mesh);
   }
 
-  private take(scale: number): Rope {
+  // The colour and profile only change when a slot switches between a strand
+  // of small bowel and one that continues into the colon.
+  private setColon(r: Rope, colon: boolean): void {
+    if (!this.profile || r.colon === colon) return;
+    r.colon = colon;
+    const slot = this.ropes.indexOf(r);
+    const col = this.mesh!.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const color = new THREE.Color();
+    const profile = colon ? colonProfile : bowelProfile;
+    const start = slot * this.vertices + COLON_START * RADIAL;
+    for (let i = COLON_START; i < this.rings; i++) {
+      for (let j = 0; j < RADIAL; j++) {
+        const v = slot * this.vertices + i * RADIAL + j;
+        this.profile![v] = profile(i, j * Math.PI * 2 / RADIAL, slot * 1.7, color);
+        col.setXYZ(v, color.r, color.g, color.b);
+      }
+    }
+    col.addUpdateRange(start * 3, (this.rings - COLON_START) * RADIAL * 3);
+    col.needsUpdate = true;
+  }
+
+  private take(scale: number, colon: boolean): Rope {
     let r = this.ropes.find(o => !o.alive);
     if (!r) {
       r = this.ropes[0]!;
       for (const o of this.ropes) if (o.serial < r.serial) r = o;
     }
+    this.setColon(r, colon);
     r.alive = true;
     r.serial = ++this.serial;
     r.orientation.setScalar(0);
@@ -295,9 +413,9 @@ export class RopeField {
       // The age travels through reanchoring and release. Only a fresh
       // strand changes this attribute, including when a slot is reused.
       const birth = this.mesh!.geometry.getAttribute('aFold') as THREE.BufferAttribute;
-      const start = this.ropes.indexOf(r) * VERTS;
-      for (let i = start; i < start + VERTS; i++) birth.setW(i, r.born);
-      birth.addUpdateRange(start * 4, VERTS * 4);
+      const start = this.ropes.indexOf(r) * this.vertices;
+      for (let i = start; i < start + this.vertices; i++) birth.setW(i, r.born);
+      birth.addUpdateRange(start * 4, this.vertices * 4);
       birth.needsUpdate = true;
     }
     r.checkAt = r.born + 0.5;
@@ -306,6 +424,7 @@ export class RopeField {
     r.owner = null;
     r.character = undefined;
     r.looped = false;
+    r.woundLoop = false;
     r.groundAt = 0;
     r.floors.fill(-1e4);
     r.segment = RopeTuning.segment * scale;
@@ -332,7 +451,7 @@ export class RopeField {
   /** A loose strand, coiled at `at` and thrown at `v` m/s. */
   spill(at: THREE.Vector3, v: THREE.Vector3, scale = 1, seed = 1, opts?: SpillOptions): void {
     this.ensure();
-    const r = this.take(scale);
+    const r = this.take(scale, opts?.colon ?? false);
     const rnd = mulberry32(seed);
     r.bend?.reset(seed);
     const dt = 1 / 60;
@@ -386,22 +505,26 @@ export class RopeField {
     opts?: HangOptions,
   ): void {
     this.ensure();
-    const r = this.take(scale);
+    const r = this.take(scale, opts?.colon ?? !!endOffset);
+    target.updateWorldMatrix(true, false);
     r.target = target;
     r.owner = owner;
     r.character = r.bend ? opts?.character : undefined;
     r.offset.copy(offset);
     r.looped = endOffset !== undefined;
+    r.woundLoop = r.looped && !!opts?.coiled;
     r.bend?.reset(r.serial, r.looped || !!opts?.opposite, !opts?.coiled);
     if (endOffset) {
       r.endOffset.copy(endOffset);
-      // A loop has slack to spare: it sags low and heavy between its two ends instead of hanging as two straight strands.
-      r.segment *= RopeTuning.loopSlack;
+      r.outward.set(0, 0, 1);
+      if (opts?.spillDir && opts.spillDir.lengthSq() > 1e-6) {
+        r.outward.copy(opts.spillDir).transformDirection(_invMat.copy(target.matrixWorld).invert());
+      }
+      // The guide spans the sag. The folded surface carries the remaining length.
+      r.segment = r.woundLoop ? RopeTuning.woundSegment * scale : r.segment * RopeTuning.loopSlack;
       r.targetSegment = r.segment;
       r.startSegment = r.segment;
-      r.thick *= 1.15;
     }
-    target.updateWorldMatrix(true, false);
     _a.copy(offset).applyMatrix4(target.matrixWorld);
     const P = RopeTuning.points;
     _p.set(_a.x, _a.y + 0.4, _a.z);
@@ -565,6 +688,7 @@ export class RopeField {
       if (r.target && r.exit.lengthSq() > 0) r.exit.transformDirection(r.target.matrixWorld).transformDirection(_invMat);
       if (r.looped && !r.other) {
         if (r.target) {
+          r.outward.transformDirection(r.target.matrixWorld).transformDirection(_invMat);
           _b.copy(r.endOffset).applyMatrix4(r.target.matrixWorld);
         } else {
           const e = (P - 1) * 3;
@@ -1016,8 +1140,10 @@ export class RopeField {
       }
       r.motion?.pull(h, x, r.segment);
       contact?.prepare(r);
-      if (contact) r.bend?.relax(r, h);
-      if (r.target && this.detail && r.exit.lengthSq()) {
+      // The compact wound loop already doubles back in foldedPath. Let gravity set its sag.
+      const woundLoop = r.looped && r.woundLoop;
+      if (contact && !woundLoop) r.bend?.relax(r, h);
+      if (!woundLoop && r.target && this.detail && r.exit.lengthSq()) {
         _goal.copy(r.exit).transformDirection(r.target.matrixWorld);
       } else _goal.setScalar(0);
       if (r.other) {
@@ -1071,7 +1197,7 @@ export class RopeField {
           }
         }
         if (contact) {
-          if (it === 1 || it === 4) contact.fold(r, it === 4);
+          if (!woundLoop && (it === 1 || it === 4)) contact.fold(r, it === 4);
           if (r.character && r.bend && (it === 1 || it === t.iterations - 1)) r.bend.deflect(r, r.character, t.radius * r.thick);
           if (it === 0 || it === 3 || it === t.iterations - 1) contact.constrain(r, h, it === 0, it === t.iterations - 1, this.blood.contacts);
         }
@@ -1198,7 +1324,7 @@ export class RopeField {
   private draw(now: number): void {
     this.dirty = false;
     this.warmFrames = 0;
-    const pos = this.pos!, nor = this.nor!;
+    const pos = this.pos!, nor = this.nor!, profile = this.profile;
     const t = RopeTuning;
     const P = t.points;
     let liveCount = 0;
@@ -1215,9 +1341,9 @@ export class RopeField {
       r.dirty = false;
       if (k < minDirty) minDirty = k;
       if (k > maxDirty) maxDirty = k;
-      const base = k * VERTS * 3;
+      const base = k * this.vertices * 3;
       if (!r.alive) {
-        pos.fill(0, base, base + VERTS * 3);
+        pos.fill(0, base, base + this.vertices * 3);
         continue;
       }
       const loose = r.target === null;
@@ -1225,14 +1351,22 @@ export class RopeField {
       const close = r.motion?.released ? smoothstep(0, 0.14, now - r.born) : 1;
       const x = r.x;
       const emergence = r.character ? 0.56 + 0.44 * r.segment / r.targetSegment : 1;
+      if (profile) foldedPath(r);
+      const path = r.looped && !r.other ? HANG_FOLDS : FREE_FOLDS;
       // Parallel transport keeps each ring turned like the one before it, so the tube does not twist.
       if (folds) _n.copy(r.orientation);
       else _n.set(0, 0, 0);
-      for (let i = 0; i < RINGS; i++) {
-        const j = i >> 1;
-        const mid = i % 2 === 1;
+      for (let i = 0; i < this.rings; i++) {
+        // Sample strain, contact and pressure at the underlying guide, even on a returning fold.
+        const k0 = Math.floor(i / STEPS);
+        const u = profile ? path[k0]![0] + (path[Math.min(k0 + 1, path.length - 1)]![0] - path[k0]![0]) * (i % STEPS) / STEPS : i / 2;
+        const j = Math.floor(u);
+        const mid = u !== j;
         const o = j * 3;
-        if (mid) {
+        if (profile) {
+          _p.copy(centres[i]!);
+          _t.subVectors(centres[Math.min(this.rings - 1, i + 1)]!, centres[Math.max(0, i - 1)]!);
+        } else if (mid) {
           _p.set((x[o]! + x[o + 3]!) * 0.5, (x[o + 1]! + x[o + 4]!) * 0.5, (x[o + 2]! + x[o + 5]!) * 0.5);
           _t.set(x[o + 3]! - x[o]!, x[o + 4]! - x[o + 1]!, x[o + 5]! - x[o + 2]!);
         } else {
@@ -1244,7 +1378,7 @@ export class RopeField {
         if (folds && i === 0 && !this.detail) r.orientation.copy(_n);
         _b.crossVectors(_t, _n);
         // Pinched between points; a loose strand's ends taper shut.
-        let end = loose ? Math.min(1, Math.min(i, RINGS - 1 - i) / 2 + 0.35) : Math.min(1, (RINGS - 1 - i) / 2 + 0.35);
+        let end = loose ? Math.min(1, Math.min(i, this.rings - 1 - i) / 2 + 0.35) : Math.min(1, (this.rings - 1 - i) / 2 + 0.35);
         if (r.bend) end = 0.52 + 0.48 * end;
         if (close < 1 && (i < 2 || r.motion?.released === 'both')) end = 1 + (end - 1) * close;
         // Round sharp bends between the fixed end and the next fold.
@@ -1256,25 +1390,26 @@ export class RopeField {
           _normal.copy(seats[j]!.normal);
           if (mid && seats[j + 1]!.normal.dot(_normal) > 0) _normal.add(seats[j + 1]!.normal).normalize();
         }
-        const centre = _p.dot(_normal);
-        if (r.contact?.active && !mid && j > 0 && j < P - 1) {
+        const centre = profile
+          ? _a.fromArray(x, o).lerp(_bump.fromArray(x, Math.min(j + 1, P - 1) * 3), u - j).dot(_normal)
+          : _p.dot(_normal);
+        if (!profile && r.contact?.active && !mid && j > 0 && j < P - 1) {
           _a.fromArray(x, o - 3).add(_bump.fromArray(x, o + 3)).multiplyScalar(0.5);
           _p.lerp(_a, r.bend ? 0.26 : 0.39);
-        } else if (folds && mid && !r.contact?.active) {
+        } else if (!profile && folds && mid && !r.contact?.active) {
           const a = 3 * Math.max(0, j - 1), b = 3 * Math.min(P - 1, j + 2);
           _p.x += (2 * _p.x - x[a]! - x[b]!) * 0.045;
           _p.y += (2 * _p.y - x[a + 1]! - x[b + 1]!) * 0.045;
           _p.z += (2 * _p.z - x[a + 2]! - x[b + 2]!) * 0.045;
         }
-        const swell = folds
+        const swell = profile ? 1 : folds
           ? 0.94 + 0.087 * Math.sin(i * 0.72 + k * 1.9) + 0.052 * Math.cos(i * 1.36 + k) - (mid ? 0.067 : 0)
           : mid ? 0.62 : 0.88 + 0.3 * Math.abs(Math.sin(j * 2.3 + k));
-        const fold = r.bend ? (mid ? -0.056 : 0.047) + 0.035 * Math.cos(i * 2.7 + r.serial) : 0;
-        let radius = t.radius * r.thick * fade * (r.looped ? 1 : end) * (swell + fold) * emergence;
+        let radius = t.wallRadius * r.thick * fade * (r.looped ? 1 : end) * swell * emergence;
         // The distal cuff draws thin before the seat slips. Follow its
         // recoil with a brief swollen fold that runs back up the strand.
         if (r.other || r.releasedAt >= 0) {
-          const tip = RINGS - 1 - i;
+          const tip = 2 * (P - 1 - u);
           const age = now - r.releasedAt;
           if (r.other) radius *= 1 - 0.68 * r.pull * Math.exp(-0.16 * (tip - 2) ** 2);
           else if (age < 0.32) {
@@ -1286,8 +1421,8 @@ export class RopeField {
         if (r.motion) {
           const { stretch, wave, support } = r.motion;
           const strain = mid ? stretch[j]! : 0.5 * (stretch[Math.max(0, j - 1)]! + stretch[Math.min(P - 2, j)]!);
-          const rest = mid ? 0.5 * (support[j]! + support[j + 1]!) : support[j]!;
-          const pulse = mid ? 0.5 * (wave[j]! + wave[j + 1]!) : wave[j]!;
+          const rest = mid ? support[j]! + (support[j + 1]! - support[j]!) * (u - j) : support[j]!;
+          const pulse = mid ? wave[j]! + (wave[j + 1]! - wave[j]!) * (u - j) : wave[j]!;
           // Project the current support into the ring as the strand rolls.
           const ny = _normal.dot(_n), by = _normal.dot(_b), ty = _normal.dot(_t);
           const pressure = rest * 0.2 + pulse;
@@ -1298,37 +1433,32 @@ export class RopeField {
           radius /= Math.sqrt((1 - d * d - e * e) * (1 + strain));
           if (rest > 0) {
             const a = ny * (1 + d) + by * e, b = by * (1 - d) + ny * e;
-            const height = radius * Math.sqrt(a * a + b * b);
+            const height = radius * Math.sqrt(a * a + b * b) * (profile ? (r.colon && i >= COLON_START ? 2.05 : 1.14) : 1);
             // Land on the contact frame, then keep the underside planted
             // while the section spreads. Ease off a receding support.
             const floor = mid ? 0.5 * (r.floors[j]! + r.floors[j + 1]!) : r.floors[j]!;
             const bottom = centre - t.radius * r.thick * 1.2;
             const seat = resting || Math.abs(bottom - floor) < 0.001 ? 1 : rest;
-            _p.addScaledVector(_normal, seat * (bottom + height - _p.dot(_normal)));
+            // Lower the narrower tube onto its support, retaining the raised crossings.
+            if (profile) _p.addScaledVector(_normal, seat * (height - t.radius * r.thick * 1.2));
+            _p.addScaledVector(_normal, seat * (profile ? Math.max(0, bottom + height - _p.dot(_normal)) : bottom + height - _p.dot(_normal)));
           }
         }
         for (let q = 0; q < RADIAL; q++) {
           const c = RING_COS[q]!, s = RING_SIN[q]!;
-          const v = base + (i * RADIAL + q) * 3;
-          if (d || e) {
-            const dc = d * c + e * s, ds = e * c - d * s;
-            pos[v] = _p.x + (_n.x * (c + dc) + _b.x * (s + ds)) * radius;
-            pos[v + 1] = _p.y + (_n.y * (c + dc) + _b.y * (s + ds)) * radius;
-            pos[v + 2] = _p.z + (_n.z * (c + dc) + _b.z * (s + ds)) * radius;
-            // Inverse transpose of the same map, renormalized.
-            const a = c - dc, b = s - ds, inv = 1 / Math.sqrt(a * a + b * b);
-            nor[v] = (_n.x * a + _b.x * b) * inv;
-            nor[v + 1] = (_n.y * a + _b.y * b) * inv;
-            nor[v + 2] = (_n.z * a + _b.z * b) * inv;
-            continue;
-          }
-          const nx = _n.x * c + _b.x * s, ny = _n.y * c + _b.y * s, nz = _n.z * c + _b.z * s;
-          pos[v] = _p.x + nx * radius;
-          pos[v + 1] = _p.y + ny * radius;
-          pos[v + 2] = _p.z + nz * radius;
-          nor[v] = nx;
-          nor[v + 1] = ny;
-          nor[v + 2] = nz;
+          const vertex = k * this.vertices + i * RADIAL + q;
+          const v = vertex * 3;
+          const width = radius * (profile ? profile[vertex]! : 1);
+          const dc = d * c + e * s, ds = e * c - d * s;
+          pos[v] = _p.x + (_n.x * (c + dc) + _b.x * (s + ds)) * width;
+          pos[v + 1] = _p.y + (_n.y * (c + dc) + _b.y * (s + ds)) * width;
+          pos[v + 2] = _p.z + (_n.z * (c + dc) + _b.z * (s + ds)) * width;
+          // Inverse transpose of the squash, plus the slope into each crease.
+          const slope = profile && i > 0 && i < this.rings - 1 ? (profile[vertex - RADIAL]! - profile[vertex + RADIAL]!) * 0.85 : 0;
+          const a = c - dc, b = s - ds, inv = 1 / Math.sqrt(a * a + b * b + slope * slope);
+          nor[v] = (_n.x * a + _b.x * b + _t.x * slope) * inv;
+          nor[v + 1] = (_n.y * a + _b.y * b + _t.y * slope) * inv;
+          nor[v + 2] = (_n.z * a + _b.z * b + _t.z * slope) * inv;
         }
       }
     }
@@ -1336,10 +1466,10 @@ export class RopeField {
     const g = mesh.geometry;
     mesh.visible = liveCount > 0;
     mesh.castShadow = liveCount > 0;
-    g.setDrawRange(0, liveCount > 0 ? (maxAlive + 1) * (RINGS - 1) * RADIAL * 6 : 0);
+    g.setDrawRange(0, liveCount > 0 ? (maxAlive + 1) * (this.rings - 1) * RADIAL * 6 : 0);
     if (minDirty <= maxDirty) {
-      const offset = minDirty * VERTS * 3;
-      const count = (maxDirty - minDirty + 1) * VERTS * 3;
+      const offset = minDirty * this.vertices * 3;
+      const count = (maxDirty - minDirty + 1) * this.vertices * 3;
       const posAttr = g.getAttribute('position') as THREE.BufferAttribute;
       const norAttr = g.getAttribute('normal') as THREE.BufferAttribute;
       posAttr.addUpdateRange(offset, count);
