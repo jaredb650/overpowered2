@@ -3312,6 +3312,7 @@ export class Weapons implements WeaponSystem, Guard {
     c.bulletCam?.beginVolley(def, eye);
     for (let i = 0; i < count; i++) {
       const dir = cone > 0 ? randomInSpread(fwd, cone, def.ellipse, this.dir, random) : fwd;
+      c.bulletCam?.ray(dir);
       const res = this.combat.fireRay(eye, dir, shot);
       this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
     }
@@ -4193,6 +4194,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (lock) this.combat.fireAtHead(eye, lock.enemy, shot);
     else {
       const dir = cone > 0 ? randomInSpread(c.player.forward, cone, def.ellipse, this.dir, random) : c.player.forward;
+      c.bulletCam?.ray(dir);
       const res = this.combat.fireRay(eye, dir, shot);
       this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
     }

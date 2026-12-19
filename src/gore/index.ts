@@ -1073,7 +1073,7 @@ export class Gore implements GoreSystem {
     return hit;
   }
 
-  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false): CorpseHit | null {
+  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false, pellet = false): CorpseHit | null {
     let best = maxDist;
     let bestHandle: DeadBody | LooseLimb | null = null;
     let bestBone = -1;
@@ -1086,6 +1086,7 @@ export class Gore implements GoreSystem {
     const dz = dir.z;
     const out = corpseRing[corpseAt = (corpseAt + 1) % corpseRing.length]!;
     out.surface = undefined;
+    out.body = undefined;
     if (this.farBodies.length > 0) this.standOnRay(ox, oy, oz, dx, dy, dz, maxDist);
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i]!;
@@ -1160,7 +1161,7 @@ export class Gore implements GoreSystem {
       }
     }
     // An organ on the floor is shot before what lies behind it: it bursts (`damageCorpse`).
-    const organ = this.chunks.raycastOrgan(origin, dir, best);
+    const organ = this.chunks.raycastOrgan(origin, dir, best, pellet ? this.ctx.time.elapsed : undefined);
     const slice = this.sliced.raycast(origin, dir, organ >= 0 ? organ : best, out.point, out.normal);
     if (slice) {
       out.surface = undefined;
@@ -1183,6 +1184,7 @@ export class Gore implements GoreSystem {
     if (!bestHandle) return attached ? out : null;
     out.distance = best;
     out.handle = bestHandle;
+    if (bestHandle instanceof DeadBody) out.body = bestHandle.char;
     out.bone = bestBone;
     out.region = bestHandle.info.rig.bones[bestBone]!.region;
     return out;
@@ -3388,6 +3390,7 @@ export class Gore implements GoreSystem {
     }
     if (oldest && count >= GoreTuning.maxLimbsPerArchetype) this.removeLimb(oldest);
     const piece = char.spawnSevered(bone);
+    piece.root.userData.detachedFrame = this.ctx.time.frame;
     this.fabric.follow(char, piece, bone);
     if (!piece.root.parent) this.ctx.render.scene.add(piece.root);
     return piece;

@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from 'three';
+import { Box3, MathUtils, Vector3 } from 'three';
 
 const UP = new Vector3(0, 1, 0);
 const APPROACH = 0.5;
@@ -23,10 +23,13 @@ export class BulletCam {
   fov = 0;
   private radius = 0;
   private arc = 0;
+  private focus?: Vector3;
+  private pullback = 0;
   readonly tangent = new Vector3();
   private readonly side: Vector3;
   private readonly up: Vector3;
-  private readonly distance: number;
+  readonly distance: number;
+  travel = 0;
 
   private constructor(start: Vector3, point: Vector3, hand: number) {
     this.point = point.clone();
@@ -60,7 +63,7 @@ export class BulletCam {
 
   /** The macro shot and the impact angle are separate camera moves. Match the arriving
    * slope of gravity-driven projectiles with a quadratic through both endpoints. */
-  static replay(start: Vector3, point: Vector3, terminal: Vector3, radius: number, clear: CameraClear): BulletCam | null {
+  static replay(start: Vector3, point: Vector3, terminal: Vector3, radius: number, clear: CameraClear, contacts: readonly Vector3[] = []): BulletCam | null {
     const distance = start.distanceTo(point);
     if (!Number.isFinite(distance) || distance < 5 || Math.abs(point.y - start.y) > distance * 0.96) return null;
     const run = Math.hypot(point.x - start.x, point.z - start.z);
@@ -71,6 +74,15 @@ export class BulletCam {
       const cam = new BulletCam(start, point, sign);
       cam.radius = radius;
       cam.arc = arc;
+      if (contacts.length) {
+        // Look down the incoming rays so a raised arm cannot hide the entire
+        // chest. Fit the vertical spread even when the lethal hit is an outlier.
+        const bounds = new Box3().expandByPoint(point);
+        for (const p of contacts) bounds.expandByPoint(p);
+        cam.focus = bounds.getCenter(new Vector3());
+        const span = bounds.getSize(new Vector3());
+        cam.pullback = Math.max(1.05, Math.abs(span.y) * 1.55 + 0.48, Math.hypot(span.x, span.z) + 0.55);
+      }
       const approach = cam.sample(cam.cut).eye.clone();
       const impact = cam.sample(cam.contact).eye.clone();
       const end = cam.sample(cam.duration).eye.clone();
@@ -101,10 +113,16 @@ export class BulletCam {
     const lead = long ? 1.46 : 0.9;
     const approach = MathUtils.clamp((t - this.cut) / APPROACH, 0, 1);
     const age = Math.max(0, t - this.contact);
+    // Stay on the same clock through contact. Ease out of the extreme
+    // slow motion, matching the approach speed at the surface.
+    const ramp = Math.min(age, 0.4);
+    const past = this.radius ? age * lead * 0.55 / APPROACH + 5 * ramp * (2 * age - ramp)
+      : Math.min(age, ENTRY) * lead * 0.55 / APPROACH;
     const left = t < this.cut
       ? MathUtils.lerp(this.distance - Math.max(0.55, this.radius), lead, t / this.cut)
-      : lead * (1 - approach) * (1 - 0.45 * approach) - Math.min(age, ENTRY) * lead * 0.55 / APPROACH;
-    const v = 1 - left / this.distance;
+      : lead * (1 - approach) * (1 - 0.45 * approach) - past;
+    this.travel = this.distance - left;
+    const v = this.travel / this.distance;
     bullet.copy(point).addScaledVector(direction, -left);
     bullet.y += this.arc * v * (1 - v);
     this.tangent.copy(direction).addScaledVector(UP, this.arc * (1 - 2 * v) / this.distance).normalize();
@@ -125,6 +143,15 @@ export class BulletCam {
       const fall = smooth(age / REACTION);
       const close = smooth(approach);
       const recoil = Math.sin(Math.PI * Math.min(1, age / 0.25));
+      if (this.focus) {
+        eye.copy(this.focus).addScaledVector(direction, -this.pullback - 0.65 * (1 - close) - 0.28 * fall)
+          .addScaledVector(side, 0.24 + 0.48 * (1 - close) + 0.7 * fall + 0.025 * recoil)
+          .addScaledVector(up, 0.075 + 0.12 * fall);
+        look.copy(this.focus).addScaledVector(direction, -0.36 * (1 - close) + 0.18 * fall)
+          .addScaledVector(up, -0.16 * fall + 0.012 * recoil);
+        this.fov = 43 - 5 * close + 10 * fall;
+        return this;
+      }
       const wide = long ? 1.68 : 1;
       eye.copy(point).addScaledVector(direction, (-0.99 + 0.45 * close - 0.27 * fall) * wide)
         .addScaledVector(side, (1.19 - 0.34 * close) * wide + 0.72 * fall + 0.035 * recoil)

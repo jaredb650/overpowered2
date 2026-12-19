@@ -26,11 +26,16 @@ const nose: Record<Shape, number> = {
   round: 0.037, pellet: 0.011, slug: 0.024, flechette: 0.068, sabot: 0.1258, shell: 0.125, stake: 0.49, spear: 0.6,
 };
 
-export interface FollowUp {
-  kind: Shape;
+export interface PelletRay {
   dir: THREE.Vector3;
   origin: THREE.Vector3;
   stop: number;
+  /** Distance to the featured body, even if the pellet kept going. */
+  contact?: number;
+}
+
+export interface FollowUp extends PelletRay {
+  kind: Shape;
   plane: number;
   launch: number;
 }
@@ -79,7 +84,7 @@ function model(kind: Shape): THREE.Group {
 }
 
 /** A Mattock can fire 140 darts. Batch by piece so the whole fan costs
- * the same draw calls as a single dart. All positions are local to the lethal ray. */
+ * the same draw calls as a single dart. Each instance follows its own world-space ray. */
 export class ShotVisual {
   private readonly pool = new Map<Shape, THREE.Group>();
   private readonly fans = new Map<Shape, { capacity: number; group: THREE.Group }>();
@@ -102,7 +107,7 @@ export class ShotVisual {
     return group;
   }
 
-  place(kind: Shape, cam: BulletCam, spread: readonly THREE.Vector3[], fraction: number): THREE.Group {
+  place(kind: Shape, cam: BulletCam, spread: readonly PelletRay[], showLead = true): THREE.Group {
     let group = this.pool.get(kind);
     if (!spread.length) {
       if (!group) this.pool.set(kind, group = model(kind));
@@ -123,20 +128,30 @@ export class ShotVisual {
       this.fans.set(kind, fan = { capacity, group: this.batch(kind, capacity) });
     }
     group = fan.group;
-    group.position.copy(cam.bullet).addScaledVector(cam.tangent, -nose[kind]);
     const pieces = group.children as THREE.InstancedMesh[];
-    for (let i = 0; i < count; i++) {
-      const dir = i ? spread[i - 1] : cam.tangent;
+    let visible = 0;
+    for (let i = showLead ? 0 : 1; i < count; i++) {
+      const ray = spread[i - 1];
+      const dir = ray ? ray.dir : cam.tangent;
+      if (ray) {
+        // Synchronize entry with the wound reveal. Misses and cover use
+        // the lead pellet's travel distance along their own rays.
+        const travel = ray.contact === undefined ? cam.travel
+          : cam.travel <= cam.distance ? ray.contact * (cam.travel / cam.distance)
+          : ray.contact + (cam.travel - cam.distance);
+        if (travel > ray.stop) continue;
+        this.pose.position.copy(ray.origin).addScaledVector(dir, travel);
+      } else {
+        this.pose.position.copy(cam.bullet);
+      }
+      this.pose.position.addScaledVector(dir, -nose[kind]);
       this.pose.quaternion.setFromUnitVectors(forward, dir);
-      // Keep the actual angular pattern. Stagger neighbors along their paths
-      // to separate overlapping silhouettes without consuming gameplay RNG.
-      this.pose.position.subVectors(dir, cam.direction).multiplyScalar(0.85 + fraction * 1.95);
-      if (i) this.pose.position.addScaledVector(dir, -((i * 0.618) % 1) * (0.045 + fraction * 0.14) * (1 - fraction ** 6));
       this.pose.updateMatrix();
-      for (const mesh of pieces) mesh.setMatrixAt(i, this.matrix.multiplyMatrices(this.pose.matrix, mesh.userData.local));
+      for (const mesh of pieces) mesh.setMatrixAt(visible, this.matrix.multiplyMatrices(this.pose.matrix, mesh.userData.local));
+      visible++;
     }
     for (const mesh of pieces) {
-      mesh.count = count;
+      mesh.count = visible;
       mesh.instanceMatrix.needsUpdate = true;
     }
     return group;
@@ -152,7 +167,7 @@ export class ShotVisual {
       const age = seconds - shot.launch;
       const start = Math.max(0, shot.plane - 1.32);
       const travel = age < 0.08 ? start * age / 0.08 : start + (age - 0.08) * 2.55;
-      if (travel > Math.min(shot.stop + nose[shot.kind] * 2, shot.plane + 2.5)) continue;
+      if (travel > shot.stop) continue;
       rounds[kept++] = shot;
       let group = this.volleys.get(shot.kind);
       if (!group) {

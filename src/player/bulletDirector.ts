@@ -7,7 +7,7 @@ import { threatensPlayer, underThreat } from '../enemies/bulletThreat';
 import { messBudget } from '../gore/mess';
 import type { WeaponDef } from '../weapons/data';
 import { BulletCam, ENTRY, REACTION_SCALE } from './bulletCam';
-import { radius, shapeOf, ShotVisual, type FollowUp, type ProjectileShape, type Shape } from './shotVisual';
+import { radius, shapeOf, ShotVisual, type FollowUp, type PelletRay, type ProjectileShape, type Shape } from './shotVisual';
 
 const SCALE = 'bulletCam';
 const HANDS = 'bulletCamHands';
@@ -26,7 +26,8 @@ interface Finish {
   point: Vector3;
   dir: Vector3;
   kind: Shape;
-  spread: Vector3[];
+  spread: PelletRay[];
+  stop?: number;
 }
 
 /** Presentation only. Never dispatch combat, roll damage, or synthesize trigger input. */
@@ -41,7 +42,7 @@ export class BulletDirector {
   private readonly hideUntilHit: Object3D[] = [];
   private readonly hidden: Object3D[] = [];
   private readonly origin = new Vector3();
-  private readonly rays: Vector3[] = [];
+  private readonly rays: (PelletRay & { hits: Map<number, number> })[] = [];
   private count = 0;
   private lethalIndex = -1;
   private encounter = -1;
@@ -141,7 +142,18 @@ export class BulletDirector {
    * including rays fired after the body has started falling. */
   followRay(source: string, origin: Vector3, dir: Vector3, end: Vector3, corpseAt?: number): void {
     const live = this.live;
-    if (!live || !this.volley || this.volley.id !== source || this.followUps.length >= 256) return;
+    if (!this.volley || this.volley.id !== source) return;
+    if (!live) {
+      // Combat resolves the ray after the kill event, and reuses its hit vectors.
+      const ray = this.rays[this.count - 1];
+      if (ray) {
+        ray.origin.copy(origin);
+        ray.dir.copy(dir).normalize();
+        ray.stop = Math.min(corpseAt ?? Infinity, origin.distanceTo(end));
+      }
+      return;
+    }
+    if (this.followUps.length >= 256) return;
     const delta = this.offset.subVectors(live.shot.point, origin);
     const plane = delta.dot(dir);
     const stop = Math.min(corpseAt ?? Infinity, origin.distanceTo(end));
@@ -150,14 +162,39 @@ export class BulletDirector {
   }
 
   ray(dir: Vector3): void {
-    if (this.live || !this.volley || this.volley.pellets <= 1) return;
-    (this.rays[this.count++] ??= new Vector3()).copy(dir);
+    if (this.live || !this.volley) return;
+    const ray = this.rays[this.count++] ??= {
+      origin: new Vector3(), dir: new Vector3(), stop: Infinity, hits: new Map<number, number>(),
+    };
+    ray.hits.clear();
+    ray.origin.copy(this.origin);
+    ray.dir.copy(dir).normalize();
+    ray.stop = Infinity;
+  }
+
+  /** A piercing pellet can cross several enemies before the killing pellet
+   * identifies which body the camera will follow. Keep each entry distance. */
+  pelletHit(source: string, uid: number, point: Vector3): void {
+    if (this.live || this.volley?.id !== source || !this.count) return;
+    const ray = this.rays[this.count - 1];
+    if (!ray.hits.has(uid)) ray.hits.set(uid, ray.origin.distanceTo(point));
+  }
+
+  /** Later pellets can hit the newly dead target, debris, or another body. */
+  pelletBodyHit(source: string, root: Object3D, point: Vector3): void {
+    if (this.pending?.pose?.original === root) this.pelletHit(source, this.pending.uid, point);
   }
 
   endVolley(): void {
     if (this.pending && this.lethalIndex >= 0 && this.volley) {
-      for (let i = 0; i < this.count; i++)
-        if (i !== this.lethalIndex) this.pending.spread.push(this.rays[i].clone());
+      const stop = this.rays[this.lethalIndex].stop;
+      if (Number.isFinite(stop)) this.pending.stop = stop;
+      for (let i = 0; i < this.count; i++) {
+        if (i === this.lethalIndex) continue;
+        const { origin, dir, stop, hits } = this.rays[i];
+        const entry = hits.get(this.pending.uid);
+        this.pending.spread.push({ origin: origin.clone(), dir: dir.clone(), stop, contact: entry });
+      }
     }
     this.volley = undefined;
   }
@@ -193,15 +230,19 @@ export class BulletDirector {
     if (underThreat(c)) { this.discardPending(); return; }
     if (clear && messBudget().clearAtBreak) { this.discardPending(); return; }
     const delta = new Vector3();
+    const contacts: Vector3[] = [];
+    for (const ray of shot.spread) {
+      if (ray.contact !== undefined) contacts.push(ray.origin.clone().addScaledVector(ray.dir, ray.contact));
+    }
     const cam = BulletCam.replay(shot.start, shot.point, shot.dir, radius[shot.kind],
-      (a, b) => !c.physics.sweepCapsule(a, 0.1, 0, delta.subVectors(b, a)));
+      (a, b) => !c.physics.sweepCapsule(a, 0.1, 0, delta.subVectors(b, a)), contacts);
     if (!cam) { this.discardPending(); return; }
     this.pending = null;
     // The impact emitters have already been populated on the killing step.
     // Keep their clocks and visibility intact outside the borrowed draw.
     for (const part of c.render.scene.children) {
       if (part.name === 'fx.blood' && part instanceof Mesh && !Array.isArray(part.material)) this.spray = part.material;
-      if (/^fx\.(blood|puffs|streaks|flashes|chips|hose|smoke|vapor)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
+      if (part.userData.detachedFrame === shot.frame || /^fx\.(blood|bloodHose|puffs|streaks|flashes|chips|hose|smoke|vapor)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
     }
     this.live = { shot, cam, seconds: 0 };
     this.hud = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#ui .hud') : null;
@@ -259,8 +300,13 @@ export class BulletDirector {
     cam.sample(seconds);
     const flying = seconds < cam.contact;
     const long = shot.kind === 'stake' || shot.kind === 'spear';
-    const model = seconds <= cam.contact || (!long && seconds < cam.contact + ENTRY)
-      ? this.visual.place(shot.kind, cam, shot.spread, Math.min(seconds / cam.contact, 1)) : null;
+    // The lead projectile can be spent while its neighbors are still flying.
+    // A penetrating lead also keeps its flight until its own recorded stop.
+    const stop = shot.stop ?? cam.distance;
+    const showLead = stop > cam.distance + 1e-5 ? cam.travel <= stop
+      : seconds <= cam.contact || (!long && seconds < cam.contact + ENTRY);
+    const model = showLead || shot.spread.length
+      ? this.visual.place(shot.kind, cam, shot.spread, showLead) : null;
     const burst = this.followUps.length ? this.visual.follow(this.followUps, seconds) : null;
     const lines = this.lines ??= render.scene.getObjectByName('fx.lines');
     const spray = this.spray;

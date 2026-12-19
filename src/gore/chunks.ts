@@ -691,7 +691,9 @@ export class ChunkField {
     c.alive = true;
     c.aliveIdx = this.aliveList.length;
     this.aliveList.push(c);
-    this.kindAlive.set(kind, (this.kindAlive.get(kind) ?? 0) + 1);
+    const active = this.kindAlive.get(kind) ?? 0;
+    if (!active) tinted.userData.detachedFrame = this.ctx.time.frame;
+    this.kindAlive.set(kind, active + 1);
     if (ORGAN_SET.has(kind)) {
       c.organIdx = this.aliveOrgans.length;
       this.aliveOrgans.push(c);
@@ -1322,13 +1324,15 @@ export class ChunkField {
    * The nearest organ a ray meets within `maxDist`, or -1. Test a loose
    * bound before looking up a view or evaluating any posed vertices.
    */
-  raycastOrgan(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
+  raycastOrgan(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, ignoreBornAt?: number): number {
     let best = maxDist;
     this.hit = null;
     this.hitGeneration = -1;
     const organs = this.aliveOrgans;
     for (let i = 0; i < organs.length; i++) {
       const c = organs[i]!;
+      // Simultaneous pellets must not be intercepted by a piece ejected by this blast.
+      if (c.born === ignoreBornAt) continue;
       const detail = Gore11.reopen && c.detail?.section?.material && c.detail.mesh.visible ? c.detail : undefined;
       const proxy = c.bulk * 1.1;
       const r = detail || Gore12.fresh && Gore11.reopen ? Math.max(proxy, 2.25 * Math.max(c.hx, c.hy, c.hz) + 0.025) : proxy;
