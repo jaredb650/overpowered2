@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
-  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, MuzzleOptions, SlashKind,
+  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, GlassRegion, MuzzleKind, MuzzleOptions, SlashKind,
   RayHit, SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
 import type { Rag } from '../gore/rag';
@@ -166,8 +166,8 @@ class Fx implements FxSystem {
     return this.core?.contacts?.atCenter(this.ctx.render.camera, this.core.bloodNow) ?? false;
   }
 
-  glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {
-    glassBreak(this.core, center, rotation, half);
+  glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3, impact?: THREE.Vector3, region?: GlassRegion): void {
+    glassBreak(this.core, center, rotation, half, impact, region);
   }
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number, dust = true): boolean {

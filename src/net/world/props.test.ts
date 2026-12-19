@@ -184,7 +184,13 @@ describe('barrels and props are one world in co-op', () => {
     const blocked = (s: Side) => s.r.physics.raycast(V(10, 1.5, -8), V(0, 0, 1), 6) !== null;
     expect(all.map(blocked)).toEqual([true, true, true]);
     // A guest's round through the pane: gone at once for the shooter.
-    a.objects.damageExplosive(a.r.physics.raycast(V(10, 1.5, -8), V(0, 0, 1), 6)!.collider, 20, 'smg');
+    const hit = a.r.physics.raycast(V(10.7, 1.8, -8), V(0, 0, 1), 6)!;
+    const glassBreak = vi.fn();
+    const fx = a.ctx.fx;
+    a.ctx.fx = { ...fx, glassBreak };
+    a.objects.damageExplosive(hit.collider, 20, 'smg', hit.point);
+    a.ctx.fx = fx;
+    expect(glassBreak).toHaveBeenCalledWith(V(10, 1.5, -5), expect.anything(), expect.anything(), hit.point);
     expect(whole(a)[0]).toBe(false);
     run(0.1);
     for (const s of all) s.r.physics.flushQueries();
@@ -201,6 +207,67 @@ describe('barrels and props are one world in co-op', () => {
     expect(all.map(s => whole(s)[1])).toEqual([false, false, false]);
     expect(host.booms.map(x => x.by)).toEqual([game.guests[1]!.lobby.you]);
     expect(b.booms).toHaveLength(0);
+    game.dispose();
+  });
+
+  it('sends a real opening to both the host and a late joiner, then drops the remaining glass', async () => {
+    const { game, all, run, host, a, b } = await table(2, false);
+    a.seat.world.begin();
+    game.relay.flush();
+    const shot = (s: Side, x: number) => s.r.physics.raycast(V(x, 1.6, -8), V(0, 0, 1), 6);
+    const hit = shot(a, 10.15)!;
+    a.objects.damageExplosive(hit.collider, 25, 'smg', hit.point);
+    expect(shot(a, 10.15)).toBeNull();
+    expect(shot(a, 10.75)!.collider).toBe(hit.collider);
+    run(0.15);
+    expect(shot(host, 10.15)).toBeNull();
+    expect(shot(b, 10.15)).not.toBeNull();
+    b.seat.world.begin();
+    game.relay.flush();
+    expect(all.map(s => s.r.record.sounds.filter(id => id === 'glass_break').length)).toEqual([1, 1, 0]);
+    for (const s of all) {
+      expect(shot(s, 10.15)).toBeNull();
+      expect(s.objects.isBreakableGlass(shot(s, 10.75)!.collider)).toBe(true);
+      expect(whole(s)[0]).toBe(true);
+    }
+    const second = shot(b, 9.85)!;
+    b.objects.damageExplosive(second.collider, 25, 'smg', second.point);
+    run(0.15);
+    for (const s of all) {
+      s.r.physics.flushQueries();
+      expect(shot(s, 10.75)).toBeNull();
+      expect(s.objects.props.glassHoles()).toEqual([]);
+    }
+    game.dispose();
+  });
+
+  it('restores the solid collider after a rejected puncture', async () => {
+    const { game, run, a } = await table();
+    const ray = () => a.r.physics.raycast(V(10, 1.5, -8), V(0, 0, 1), 6);
+    a.r.player.position.set(0, 0, 900);
+    const hit = ray()!;
+    a.objects.damageExplosive(hit.collider, 25, 'smg', hit.point);
+    expect(ray()).toBeNull();
+    run(3.5);
+    expect(ray()!.collider).toBe(hit.collider);
+    expect(a.objects.props.glassHoles()).toEqual([]);
+    game.dispose();
+  });
+
+  it('resets the damaged pane and lets a shotgun blow the fresh pane out in one hit', async () => {
+    const { game, host } = await table(1);
+    const ray = () => host.r.physics.raycast(V(10, 1.5, -8), V(0, 0, 1), 6);
+    const first = ray()!;
+    host.objects.damageExplosive(first.collider, 25, 'smg', first.point);
+    expect(ray()).toBeNull();
+    const damaged = host.objects.props.props[0]!.pierced!.mesh;
+    host.objects.props.reset();
+    host.r.physics.flushQueries();
+    expect(damaged.parent).toBeNull();
+    const second = ray()!;
+    host.objects.damageExplosive(second.collider, 25, 'shotgun', second.point);
+    expect(whole(host)[0]).toBe(false);
+    expect(host.objects.props.glassHoles()).toEqual([]);
     game.dispose();
   });
 
@@ -330,7 +397,12 @@ describe('barrels and props are one world in co-op', () => {
     a.seat.world.begin();
     game.relay.flush();
     stand(a, 17.8, 26);
+    const glassBreak = vi.fn();
+    const fx = a.ctx.fx;
+    a.ctx.fx = { ...fx, glassBreak };
     expect(a.objects.shatterGlass(nodes[1]!.staticCollider, V(17.8, 1, 25), 'player_rush', 0.6)).toBe(true);
+    a.ctx.fx = fx;
+    expect(glassBreak).toHaveBeenCalledWith(V(10, 1.4, 25), expect.anything(), expect.anything(), V(17.8, 1, 25));
     expect(nodes[1]!.staticCollider).toBeNull();
     expect(nodes[0]!.staticCollider).not.toBeNull();
     run(0.2);
@@ -341,6 +413,30 @@ describe('barrels and props are one world in co-op', () => {
     game.relay.flush();
     expect(nodes.every(n => n.staticCollider === null)).toBe(true);
     expect(all.map(s => s.r.record.sounds.filter(id => id === 'glass_break').length)).toEqual([1, 1, 0]);
+    game.dispose();
+  });
+
+  it('opens a hole in a batched skylight, then clears the remainder on a slam', async () => {
+    const { game, all, run, a, host } = await table();
+    const nodes = all.map(s => s.objects.destruction.addCluster({
+      id: 'pierced-skylight', kind: 'test', batched: true, nodes: [
+        { id: 'roof', pos: [10, 4, 7], half: [2, 0.03, 1], mat: 'glass', hp: 15, tier: 0, anchored: true, kind: 'slab' },
+      ],
+    }).nodes[0]!);
+    for (const s of all) s.r.physics.flushQueries();
+    const above = (s: Side, x: number) => s.r.physics.raycast(V(x, 6, 7), V(0, -1, 0), 3);
+    const at = above(a, 10.45)!;
+    a.objects.damageExplosive(at.collider, 25, 'smg', at.point);
+    run(0.15);
+    for (const s of all) {
+      expect(above(s, 10.45)).toBeNull();
+      expect(above(s, 9)!.surface).toBe('glass');
+      expect(s.objects.destruction.brokenPanes()).toEqual([]);
+      expect(s.objects.destruction.glassHoles()).toHaveLength(1);
+    }
+    expect(host.objects.shatterGlass(nodes[0]!.staticCollider, V(9, 4, 7), 'slam')).toBe(true);
+    run(0.15);
+    expect(nodes.every(node => !node.staticCollider && !node.pierced && node.state === 'gone')).toBe(true);
     game.dispose();
   });
 

@@ -63,6 +63,12 @@ function buildGallery(): Record<string, Effect> {
     g[`impact-${k}`] = { fire: s => s.fx.impact(s.target.clone().setY(0.02), UP, k) };
     g[`wall-${k}`] = { fire: s => s.fx.impact(v(0, 1.6, -3.98), v(0, 0, 1), k) };
   }
+  g['glass-pane'] = {
+    fire: s => s.fx.glassBreak(v(0, 1.55, 0), new THREE.Quaternion(), v(1.85, 1.4, 0.012), v(-0.7, 1.85, 0.012)),
+  };
+  g['glass-skylight'] = {
+    fire: s => s.fx.glassBreak(v(0, 3.2, 0), new THREE.Quaternion(), v(1.6, 0.025, 1.3), v(0.5, 3.225, 0.15)),
+  };
 
   g.bloodJet = { fire: s => s.fx.bloodJet(s.target.clone().setY(1.3), v(0.6, 0.35, 0.2).normalize()) };
   g.bloodJetUp = { fire: s => s.fx.bloodJet(s.target.clone().setY(1.5), UP) };

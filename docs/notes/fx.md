@@ -12,12 +12,21 @@ the world (`Renderer.backdrop`), and these layers live in the world scene and re
 | Class | Draw calls | Cap | What it is |
 |---|---|---|---|
 | `chips` | 6, one per shape | 15,500 | Opaque faceted chips. Exact ballistics with up to 4 floor bounces |
+| `glass` | 1 | 1,024 | Transparent triangles and quads cut from the pane at impact |
 | `blood` | 1 | 2,048 | Lit strands, directional droplet cones (`mist`), billowing oxblood aerosol (`puff`) and torn liquid webs (`splash`). See Blood below |
 | `streaks` | 1 | 5,000 | Sparks, debris streaks, embers. Screen-aligned slivers along the velocity |
 | `smoke` | 1 | 2,000 | Smoke, dust, mist, fire. Premultiplied, so fire and smoke share a draw call |
 | `puffs` | 1 | 1,500 | Soft exhaust, cooling trails and small smoke puffs using the shared turbulence atlas |
 
-That is 25,200, inside the 30k budget. Each ring evicts oldest-out by overwriting. Idle rings hide their mesh, so an idle frame costs a few comparisons and zero draw calls. All layers together are at most 20 draw calls.
+These rings hold 27,072 particles within the 30k budget. Each ring overwrites its oldest records first. Idle rings hide their mesh and cost zero draw calls.
+
+### Breaking windows
+
+`recipes/glass.ts` projects the world-space impact onto the pane and cuts wedges from there to the frame. The cuts get wider with distance. The entry side determines which way most pieces fly. A break without contact data starts at the centre. On a full break collision and navigation open immediately, while `layers/glass.ts` releases the outer pieces over the next few frames on the world clock. The faces share a floor height and only simulate floor contact. Office props also throw a few physical shards through `Debris`.
+
+A fresh pane can lose a patch to a direct small-arms hit under 55 damage. The hit must meet the usual break threshold and leave at least 12 cm between the cut and the frame. `world/glassPane.ts` uses the same outline for the visible edge, the Rapier mesh and both stages of flying glass. Shots through the gap pass through. The next hit strong enough to break the remaining glass clears the pane. The nav block stays until then.
+
+The fine spray and delayed chips at floor contact share 44 chips per pane and 240 per frame. Try `/?sandbox=fx&effect=glass-pane&dist=3.4` or `/?sandbox=fx&effect=glass-skylight&dist=4&look=2.6`.
 
 Short-lived shapes have their own small rings: `flashes`, `muzzle`, `muzzleView`, `trailRings`, `waves`, `shock`, `lines` (tracers, bolts and beams), `vapor` (the torn air behind a fast round, 96 records), `arcs`, `slashes`, `shimmer`, `lens`, `walls` (the travelling walls of blast waves, below).
 
@@ -141,6 +150,7 @@ The contract is in `src/core/contracts.ts`. Additions on top of the original int
 
 ```ts
 fx.chips(pos, color, count, hellfire?)       // the original createExplosion
+fx.glassBreak?(center, rotation, half, impact?, region?)
 fx.beam(from, to, 'rail'|'lance'|'laser'|'sniper'|'heal', width?, seconds?)
 fx.arc(from, to, color?, seconds?, width?)
 fx.slash(center, normal, startDir, arc, radius, 'light'|'heavy'|'sweep'|'finisher')
