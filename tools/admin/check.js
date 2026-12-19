@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { generateKeyPair, SignJWT } from 'jose';
+import { renderNewsletter } from '../../admin/newsletter.js';
 import { makeAdmin } from './worker.js';
 
 const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -45,7 +46,7 @@ const draft = { subject: 'New demo', body: '<img src=x>\nHello & welcome', sende
 test('only the public client ID is exposed. Every private route requires authentication', async () => {
   const call = fixture();
   assert.deepEqual(await (await call('config', undefined, '')).json(), { clientId: 'app' });
-  for (const path of ['audience', 'tips', 'drafts', 'save', 'send', 'remove', 'records', 'screenshot', 'triage', 'delete-record']) {
+  for (const path of ['audience', 'tips', 'drafts', 'mail-settings', 'save', 'send', 'review', 'test', 'delete-draft', 'history', 'delivery', 'remove', 'records', 'screenshot', 'triage', 'delete-record']) {
     const r = await call(path, undefined, '');
     assert.equal(r.status, 401);
     assert.match(r.headers.get('Cache-Control'), /no-store/);
@@ -76,32 +77,125 @@ test('draft changes require a current revision and sending requires explicit con
   assert.equal((await call('save', row)).status, 409);
   assert.equal((await call('send', { ...row, confirm: 'SEND' })).status, 409);
 });
-test('two simultaneous sends submit one escaped broadcast with an unsubscribe link', async () => {
-  const call = fixture();
-  const row = await (await call('save', draft)).json();
-  const id = crypto.randomUUID();
+const optedIn = { id: 'active', email: 'player@example.com', unsubscribed: false };
+function campaignsMock(options = {}) {
   const requests = [];
+  const id = crypto.randomUUID();
+  const contacts = [optedIn, { id: 'former', unsubscribed: true }, { id: 'unknown' }];
   global.fetch = async (url, init) => {
+    if (url.startsWith('https://api.resend.com/segments/updates/contacts?')) return Response.json({ data: contacts });
+    if (init.method === 'GET' && url.endsWith('/broadcasts/' + id)) return Response.json({ status: 'sent' });
+    if (init.method === 'GET' && url.includes('/recipients?type=bounced')) return Response.json({ data: [{ email: 'bounced@example.com', bounce_type: 'permanent' }] });
     requests.push({ url, body: JSON.parse(init.body) });
-    return Response.json({ id });
+    return options.fail && url.endsWith('/send') ? Response.error() : Response.json({ id });
   };
-  const attempts = await Promise.all([1, 2].map(() => call('send', { ...row, confirm: 'SEND' })));
+  return { requests, id, contacts };
+}
+test('the rendered draft, final review, broadcast and history agree, even on duplicate sends', async () => {
+  const call = fixture();
+  const row = await (await call('save', { ...draft, name: 'Internal note', preheader: 'Patch time', headline: 'Hot off the press', cover: 'mech' })).json();
+  const { requests, id } = campaignsMock();
+  const review = await (await call('review', row)).json();
+  assert.equal(review.count, 1);
+  assert.equal(review.html, renderNewsletter(row).html);
+  assert.equal(requests.length, 0);
+  const attempts = await Promise.all([1, 2].map(() => call('send', { ...row, confirm: 'SEND', tag: review.tag })));
   assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409]);
   assert.equal(requests.length, 2);
-  assert.equal(requests[0].body.segment_id, 'updates');
-  assert.ok(requests[0].body.html.includes('href="https://overpowered2.com/play/"'));
-  assert.match(requests[0].body.html, /&lt;img src=x&gt;<br>Hello &amp; welcome/);
-  assert.match(requests[0].body.html, /{{{RESEND_UNSUBSCRIBE_URL}}}/);
+  const out = requests[0].body;
+  assert.equal(out.segment_id, 'updates');
+  assert.equal(out.name, 'Internal note');
+  for (const field of ['html', 'subject', 'text', 'from']) assert.equal(out[field], review[field]);
+  assert.ok(out.html.includes('href="https://overpowered2.com/play/"'));
+  assert.match(out.html, /&lt;img src=x&gt;<br>Hello &amp; welcome/);
+  assert.match(out.html, /newsletter\/wordmark.png/);
+  assert.match(out.html, /newsletter\/mech.jpg/);
+  assert.match(out.html, /Hot off the press/);
+  assert.match(out.html, /Patch time/);
+  assert.doesNotMatch(out.html, /Internal note/);
+  for (const part of [out.html, out.text]) {
+    assert.match(part, /{{{RESEND_UNSUBSCRIBE_URL}}}/);
+    assert.match(part, /Example address/);
+  }
   assert.equal(requests[1].url, 'https://api.resend.com/broadcasts/' + id + '/send');
-  assert.equal((await (await call('drafts')).json())[0].state, 'submitted');
+  const sent = (await (await call('drafts')).json())[0];
+  assert.equal(sent.state, 'submitted');
+  assert.equal(sent.snapshot, undefined);
+  assert.deepEqual(await (await call('history', row)).json(), review);
+  assert.equal((await (await call('delivery', row)).json()).bounced[0].type, 'permanent');
+  assert.equal((await call('delete-draft', { ...row, confirm: 'DELETE' })).status, 409);
 });
 test('an ambiguous delivery result locks the draft against resubmission', async () => {
   const call = fixture();
-  global.fetch = async url => url.endsWith('/send') ? Response.error() : Response.json({ id: crypto.randomUUID() });
   const row = await (await call('save', draft)).json();
-  assert.equal((await call('send', { ...row, confirm: 'SEND' })).status, 502);
-  assert.equal((await call('send', { ...row, confirm: 'SEND' })).status, 409);
+  campaignsMock({ fail: true });
+  const { tag } = await (await call('review', row)).json();
+  assert.equal((await call('send', { ...row, tag, confirm: 'SEND' })).status, 502);
+  assert.equal((await call('send', { ...row, tag, confirm: 'SEND' })).status, 409);
   assert.equal((await (await call('drafts')).json())[0].state, 'check Resend');
+});
+test('formatting escapes HTML, blocks injected attributes and leaves unsupported links inert', async () => {
+  const call = fixture();
+  for (const patch of [{ category: '<img>' }, { cover: '__proto__' }, { cover: ['none'] }, { action: 'constructor' },
+    { name: 'Bad\nheader' }, { headline: '{{{contact.first_name}}}' }, { preheader: 'x'.repeat(151) }]) {
+    assert.equal((await call('save', { ...draft, ...patch })).status, 400);
+  }
+  const { html, text } = renderNewsletter({ ...draft, cover: 'none', action: 'none',
+    body: '## **Update**\n- Better [demo](https://example.com/?a=1&b=2)\n- [x](javascript:alert)\n\n<img onerror="bad">',
+    preheader: '"><script>bad</script>', address: 'A & B\nNext line' });
+  assert.match(html, /<h2 .*<strong>Update<\/strong>/);
+  assert.match(html, /<li /);
+  assert.match(html, /href="https:\/\/example.com\/\?a=1&amp;b=2"/);
+  assert.doesNotMatch(html, /href="javascript|<script>|<img onerror|\.jpg|\/play\//);
+  assert.match(text, /- Better demo \(https:\/\/example.com\/\?a=1&b=2\)/);
+  assert.match(html, /A &amp; B<br>Next line/);
+});
+test('the test path sends one owner copy with inert unsubscribe, even with a forged destination', async () => {
+  const call = fixture();
+  const { requests } = campaignsMock();
+  const row = await (await call('save', { ...draft, address: '' })).json();
+  assert.equal((await call('review', row)).status, 409);
+  assert.equal((await call('test', row)).status, 400);
+  const input = { ...row, to: ['other@example.com'], confirm: 'TEST' };
+  assert.equal((await call('test', input, await sign({ email: 'other@example.com' }))).status, 401);
+  assert.equal((await call('test', input)).status, 200);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://api.resend.com/emails');
+  const { subject, html, text, to } = requests[0].body;
+  assert.deepEqual(to, [claims.email]);
+  assert.equal(subject, '[Test] ' + draft.subject);
+  assert.doesNotMatch(html + text, /RESEND_UNSUBSCRIBE_URL/);
+  assert.equal(html, renderNewsletter(row, true).html);
+  assert.ok((await (await call('drafts')).json())[0].tested);
+  assert.equal((await (await call('save', row)).json()).tested, null);
+  assert.equal((await call('test', input)).status, 409);
+});
+test('changed recipients, no eligible recipients and drafts changed after review block sending', async () => {
+  const call = fixture();
+  const { requests, contacts } = campaignsMock();
+  const row = await (await call('save', draft)).json();
+  const { tag } = await (await call('review', row)).json();
+  contacts[0] = { ...optedIn, email: 'someone-else@example.com' };
+  assert.equal((await call('send', { ...row, tag, confirm: 'SEND' })).status, 409);
+  contacts.shift();
+  const empty = await (await call('review', row)).json();
+  assert.equal(empty.count, 0);
+  assert.equal((await call('send', { ...row, tag: empty.tag, confirm: 'SEND' })).status, 409);
+  contacts.unshift(optedIn);
+  const changed = await (await call('save', { ...row, cover: 'melee' })).json();
+  assert.equal((await call('send', { ...row, tag, confirm: 'SEND' })).status, 409);
+  assert.equal((await call('send', { ...changed, tag, confirm: 'SEND' })).status, 409);
+  assert.equal(requests.length, 0);
+});
+test('a draft can be deleted only after confirmation for the current revision', async () => {
+  const call = fixture();
+  const row = await (await call('save', draft)).json();
+  assert.equal((await (await call('mail-settings')).json()).address, draft.address);
+  const updated = await (await call('save', row)).json();
+  assert.equal((await call('delete-draft', updated)).status, 400);
+  assert.equal((await call('delete-draft', { ...row, confirm: 'DELETE' })).status, 409);
+  assert.equal((await call('delete-draft', { ...updated, confirm: 'DELETE' })).status, 200);
+  assert.deepEqual(await (await call('drafts')).json(), []);
 });
 test('Stripe returns only paid live tips from this link and no donor data', async () => {
   const call = fixture();

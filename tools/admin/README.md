@@ -4,13 +4,23 @@ Pages hosts an unlisted admin interface. Its static HTML is public. No credentia
 
 ## Maintaining the Worker
 
-Use Node 22.13+ and run `npm ci --ignore-scripts` and `npm test` here. The tests use local signing keys, in-memory SQLite and mocked providers. Bundle `worker.js` as a browser-targeted ES module with esbuild, including the pinned jose dependency. Deploy that module separately from Pages, using the Workers compatibility date from the newsletter configuration. Update the existing Worker with its bindings intact. A Pages push alone only updates the frontend.
+Use Node 22.13+ and run `npm ci --ignore-scripts` and `npm test` here. The tests use local signing keys, in-memory SQLite and mocked providers. Bundle `worker.js` as a browser-targeted ES module with esbuild, including the pinned jose dependency and [shared email renderer](../../admin/newsletter.js). Deploy that module separately from Pages, using the Workers compatibility date from the newsletter configuration. Update the existing Worker with its bindings intact. A Pages push alone only updates the frontend.
 
 - Bind `DB` to the newsletter D1 database and apply the idempotent [draft and triage schema](schema.sql) after the [signup schema](../newsletter/schema.sql). Bind `LIMIT` to a separate per-IP rate limiter of 90 requests per minute.
 - Bind `REPORTS` directly to the private `op2-performance` R2 bucket used by the [demo collector](../performance/README.md). Keep the bucket private. The public app and admin frontend require no bucket credentials or collector read key.
 - Set `GOOGLE_CLIENT_ID` to the public web client ID. Use the signup Worker's `FROM` and `SEGMENT_ID`. Set `TIP_LINK_ID` to the Stripe Payment Link ID that matches the public tip URL.
 - Keep `ADMIN_EMAIL`, `RESEND_API_KEY` and `STRIPE_READ_KEY` in Worker secrets. Use a restricted live Stripe key with read access to Checkout Sessions, Payment Intents and Charges. Payment Links read access is useful to verify the link ID. No Stripe writes are needed.
 - Keep preview URLs and request logging disabled. Check that unauthenticated reads and writes return 401 from the site origin and requests from other origins fail.
+
+For an existing database created before the branded editor, inspect `PRAGMA table_info(newsletter_drafts)` and apply only missing columns from [the upgrade](upgrade-newsletters.sql) before deploying the Worker. New installations use the full schema directly. Publish both halves of the same revision. Keep assets in [the public newsletter folder](../../public/newsletter/) available at their original URLs for past recipients.
+
+## Composing and sending
+
+Open Newsletter and choose Write update. Campaign names stay internal. The subject and optional preview text appear in the inbox. The headline defaults to the subject. Choose an existing gameplay capture, an update type and an optional action button. The editor supports `**bold**`, `## Heading`, `- list items` and `[label](https://example.com/)`. Blank lines separate paragraphs. The desktop, phone and plain text views update as you type. Preview links are inert. The scriptless frame allows same-origin access so the editor can restore the scroll position.
+
+Save a draft to keep it. Tests and reviews also save the latest edits first. Send test requires confirmation and always uses the authenticated owner's configured address. The test has a subject prefix and a disabled unsubscribe notice. Use it to check the receiving mail client's font, color and image handling. New campaigns reuse the latest complete sender and postal address. Both fields are required for broadcasts.
+
+Review shows the server-rendered HTML and plain text. Sending requires typing SEND. A change to the reviewed message, revision or eligible membership before submission requires a new review. Resend decides final membership at delivery time. The Worker records the reviewed email and eligible count when claiming the revision. History shows that saved version and can fetch the current provider status and up to 100 bounced addresses. No recipient list is copied into the snapshot. A duplicate starts a fresh draft. Only unchanged, unsent drafts can be deleted.
 
 ## Operating the list
 

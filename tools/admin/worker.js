@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { campaign } from './campaigns.js';
 import { reports } from './reports.js';
 
 const google = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -36,10 +37,10 @@ async function api(url, key, method = 'GET', body) {
 const resend = (env, path, method, body) => api('https://api.resend.com' + path, env.RESEND_API_KEY, method, body);
 const contactsPath = env => '/segments/' + env.SEGMENT_ID + '/contacts';
 
-async function audience(env) {
+async function contacts(env, complete = false) {
   const contacts = [];
   let more = false;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; complete || i < 20; i++) {
     if (i) await new Promise(r => setTimeout(r, 550));
     const after = i ? '&after=' + encodeURIComponent(contacts.at(-1).id) : '';
     const page = await resend(env, contactsPath(env) + '?limit=100' + after);
@@ -47,9 +48,15 @@ async function audience(env) {
     more = !!page.has_more;
     if (!more || !page.data.length) break;
   }
+  if (complete && more) throw problem(502, 'Could not verify the complete subscriber list.');
+  return { contacts, more };
+}
+
+async function audience(env) {
+  const result = await contacts(env);
   const pending = await env.DB.prepare('SELECT COUNT(*) AS n FROM pending WHERE expires_at > ?').bind(now()).first();
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM confirmations WHERE confirmed_at > ?').bind(now() - 30 * day).first();
-  return { contacts, more, pending: pending.n, confirmed: recent.n };
+  return { ...result, pending: pending.n, confirmed: recent.n };
 }
 
 // Fetch only this demo's live payments. No emails, billing addresses or card details reach the UI.
@@ -74,64 +81,6 @@ export async function tips(env) {
   return { configured: true, rows, more };
 }
 
-const esc = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-const lines = s => esc(s).replace(/\r?\n/g, '<br>');
-function broadcast(env, draft) {
-  return {
-    segment_id: env.SEGMENT_ID, from: env.FROM, subject: draft.subject,
-    html: '<main style="max-width:560px;margin:auto;padding:24px;font:16px/1.55 Arial,sans-serif">' +
-      '<h1>OVERPOWERED <span style="color:#ed5415">2</span></h1><p>' + lines(draft.body) +
-      '</p><p><a href="https://overpowered2.com/play/">Play the browser demo</a></p><hr>' +
-      '<p style="font-size:13px">You signed up for Overpowered 2 updates. ' +
-      '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a><br>' + esc(draft.sender) + '<br>' + lines(draft.address) + '</p></main>',
-  };
-}
-
-async function saveDraft(env, input) {
-  const fields = ['subject', 'body', 'sender', 'address'];
-  const values = fields.map(k => typeof input[k] === 'string' ? input[k].trim() : '');
-  if (!values[0] || !values[1] || values.some((v, i) => v.length > [140, 12000, 120, 360][i] || v.includes('{{{')) ||
-    /[\r\n]/.test(values[0] + values[2])) throw problem(400, 'Check the subject, message and sender fields.');
-  const id = input.id || crypto.randomUUID();
-  if (!uuid(id) || (input.id && !Number.isInteger(input.revision))) throw problem(400, 'Invalid draft.');
-  const row = await env.DB.prepare(input.id
-    ? "UPDATE newsletter_drafts SET subject=?,body=?,sender=?,address=?,updated=?,revision=revision+1 WHERE id=? AND revision=? AND state='draft' RETURNING *"
-    : "INSERT INTO newsletter_drafts (subject,body,sender,address,updated,id) VALUES (?,?,?,?,?,?) RETURNING *")
-    .bind(...values, now(), id, ...(input.id ? [input.revision] : [])).first();
-  if (!row) throw problem(409, 'Draft changed. Refresh and review the latest version.');
-  return row;
-}
-
-async function send(env, input) {
-  if (input.confirm !== 'SEND' || !uuid(input.id) || !Number.isInteger(input.revision)) throw problem(400, 'Confirmation required.');
-  // Only the exact revision reviewed can be sent, and only once, including concurrent clicks.
-  const row = await env.DB.prepare(`UPDATE newsletter_drafts SET state='sending',updated=?
-    WHERE id=? AND revision=? AND state='draft' AND sender<>'' AND address<>'' RETURNING *`)
-    .bind(now(), input.id, input.revision).first();
-  if (!row) throw problem(409, 'Check the sender address, draft status and revision before sending.');
-  const update = (state, id = null) => env.DB.prepare('UPDATE newsletter_drafts SET state=?,broadcast=?,updated=? WHERE id=?')
-    .bind(state, id, now(), row.id).run();
-  let created;
-  try {
-    // A failed create can only leave a draft at Resend. It cannot send an email.
-    created = await resend(env, '/broadcasts', 'POST', broadcast(env, row));
-    if (!uuid(created.id)) throw Error('Missing draft ID');
-  } catch {
-    await update('draft');
-    throw problem(502, 'Could not create the broadcast. Your draft is saved.');
-  }
-  await update('sending', created.id);
-  try {
-    await resend(env, '/broadcasts/' + created.id + '/send', 'POST', {});
-    await update('submitted', created.id);
-  } catch {
-    // An upstream timeout may follow a successful send. Never retry it automatically.
-    await update('check Resend', created.id);
-    throw problem(502, 'Delivery status uncertain. Check Resend before sending anything else.');
-  }
-  return { submitted: true };
-}
-
 async function handle(path, env, input) {
   switch (path) {
     case '/records':
@@ -140,9 +89,15 @@ async function handle(path, env, input) {
     case '/delete-record': return reports(path, env, input);
     case '/audience': return audience(env);
     case '/tips': return tips(env);
-    case '/drafts': return (await env.DB.prepare('SELECT * FROM newsletter_drafts ORDER BY updated DESC LIMIT 100').all()).results;
-    case '/save': return saveDraft(env, input);
-    case '/send': return send(env, input);
+    case '/drafts':
+    case '/mail-settings':
+    case '/save':
+    case '/delete-draft':
+    case '/history':
+    case '/delivery':
+    case '/test':
+    case '/review':
+    case '/send': return campaign(path, env, input, { contacts, resend, uuid });
     case '/remove':
       if (!uuid(input.id) || input.confirm !== 'REMOVE') throw problem(400, 'Confirmation required.');
       await resend(env, '/contacts/' + input.id + '/segments/' + env.SEGMENT_ID, 'DELETE');
@@ -167,7 +122,7 @@ export function makeAdmin(keys = google) {
       if (path === '/config' && req.method === 'GET') return reply({ clientId: env.GOOGLE_CLIENT_ID || '' });
       if (!(await env.LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'unknown' })).success) return reply({ error: 'Try again in one minute.' }, 429);
       if (!await authorize(req.headers.get('Authorization'), env, keys)) return reply({ error: 'Owner sign-in required.' }, 401);
-      const post = ['/save', '/send', '/remove', '/records', '/screenshot', '/triage', '/delete-record'].includes(path);
+      const post = ['/save', '/send', '/test', '/review', '/history', '/delivery', '/delete-draft', '/remove', '/records', '/screenshot', '/triage', '/delete-record'].includes(path);
       if (req.method !== (post ? 'POST' : 'GET')) return reply({error:'Method not allowed.'}, 405);
       let input;
       if (post) {

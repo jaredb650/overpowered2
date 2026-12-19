@@ -7,7 +7,10 @@ CREATE TABLE IF NOT EXISTS newsletter_drafts (
   revision INTEGER NOT NULL DEFAULT 1,
   updated INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT 'draft',
-  broadcast TEXT
+  broadcast TEXT,
+  design TEXT,
+  snapshot TEXT,
+  tested INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS report_triage (

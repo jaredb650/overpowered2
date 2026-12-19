@@ -1,18 +1,16 @@
+import { createCampaigns } from './campaigns.js';
 import { createReports } from './reports.js';
 
 const $ = selector => document.querySelector(selector);
 const api = 'https://op2-admin.jaredb650.workers.dev';
-const editor = $('#editor');
-const preview = $('#preview');
 const number = n => n.toLocaleString();
 const date = value => new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-let credential, drafts = [], audience, current, dirty = false, busy = false;
+let credential, audience;
 const notice = message => { $('#notice').textContent = message; };
 
 function logout() {
   credential = null;
-  dirty = false;
-  preview.close();
+  campaigns.clear();
   reports.clear();
   $('main').hidden = true;
   window.google?.accounts.id.disableAutoSelect();
@@ -20,10 +18,6 @@ function logout() {
 }
 $('#logout').onclick = logout;
 window.addEventListener('pageshow', e => { if (e.persisted) logout(); });
-window.addEventListener('beforeunload', e => {
-  if (dirty) { e.preventDefault(); e.returnValue = true; }
-});
-
 async function request(route, data) {
   const headers = credential ? { Authorization: 'Bearer ' + credential } : {};
   if (data) headers['Content-Type'] = 'application/json';
@@ -44,7 +38,7 @@ async function signIn({ credential: token }) {
   $('#access').textContent = 'Checking access…';
   credential = token;
   try {
-    drafts = await request('/drafts');
+    campaigns.setDrafts(await request('/drafts'));
   } catch (e) {
     credential = null;
     $('#access').textContent = e.message;
@@ -55,7 +49,6 @@ async function signIn({ credential: token }) {
   // Only the verified token's expiry is used here. The API enforces authentication separately.
   const { exp } = JSON.parse(atob(token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')));
   setTimeout(logout, Math.max(0, exp * 1000 - Date.now()));
-  displayDrafts();
   await refresh(false);
 }
 
@@ -128,101 +121,7 @@ function tab(name) {
 }
 for (const link of document.querySelectorAll('[data-tab]')) link.onclick = () => tab(link.dataset.tab);
 
-function displayDrafts() {
-  table('#drafts', ['Subject', 'Updated', 'Status', ''], drafts.map(d => [
-    d.subject, date(d.updated * 1000), d.state, button(d.state === 'draft' ? 'Edit' : 'View', () => edit(d)),
-  ]), 'No newsletters yet. Write an update to get started.');
-}
-
-function edit(draft) {
-  if (busy || (dirty && !confirm('Discard unsaved edits?'))) return;
-  dirty = false;
-  current = draft;
-  const locked = draft && draft.state !== 'draft';
-  tab('news');
-  $('#drafts').hidden = true;
-  editor.hidden = false;
-  $('#edit-title').textContent = locked ? 'Newsletter history' : draft ? 'Edit draft' : 'New update';
-  $('#editor-status').textContent = '';
-  for (const field of editor.querySelectorAll('input, textarea')) {
-    field.value = draft?.[field.name] || '';
-    field.readOnly = !!locked;
-  }
-  $('#save').hidden = $('#review').hidden = !!locked;
-  if (!locked) editor.elements.subject.focus();
-}
-function closeDraft() {
-  dirty = false;
-  current = null;
-  editor.reset();
-  editor.hidden = true;
-  $('#drafts').hidden = false;
-}
-$('#new').onclick = () => edit(null);
-$('#back').onclick = () => { if (!busy && (!dirty || confirm('Discard unsaved edits?'))) closeDraft(); };
-editor.oninput = () => { dirty = true; $('#editor-status').textContent = 'Unsaved changes'; };
-editor.onsubmit = async e => {
-  e.preventDefault();
-  if (busy) return;
-  const review = e.submitter === $('#review');
-  const values = Object.fromEntries(new FormData(editor));
-  if (review && (!values.sender.trim() || !values.address.trim())) {
-    $('#editor-status').textContent = 'Add a sender and business mailing address to review this newsletter.';
-    return;
-  }
-  busy = true;
-  for (const el of editor.elements) el.disabled = true;
-  try {
-    if (dirty || !current) {
-      current = await request('/save', { ...values, id: current?.id, revision: current?.revision });
-      drafts = [current, ...drafts.filter(item => item.id !== current.id)];
-      displayDrafts();
-      dirty = false;
-    }
-    $('#editor-status').textContent = 'Draft saved.';
-    if (review) {
-      await loadAudience();
-      if (!audience.contacts.some(c => !c.optedOut) && !audience.more) throw Error('Draft saved. No active subscribers yet.');
-      $('#subject').textContent = current.subject;
-      $('#message').textContent = current.body;
-      $('#signature').textContent = current.sender + '\n' + current.address;
-      $('#recipients').textContent = 'OP2 Updates · ' + $('#active').textContent + ' active subscribers. Membership can change before delivery.';
-      $('#confirm').value = '';
-      $('#send').disabled = true;
-      $('#send-status').textContent = '';
-      preview.showModal();
-    }
-  } catch (error) { $('#editor-status').textContent = error.message; }
-  finally {
-    busy = false;
-    for (const el of editor.elements) el.disabled = false;
-  }
-};
-$('#cancel').onclick = () => preview.close();
-preview.oncancel = e => { if (busy) e.preventDefault(); };
-$('#confirm').oninput = () => { $('#send').disabled = $('#confirm').value !== 'SEND'; };
-$('#send').onclick = async () => {
-  if (busy || !current || dirty || $('#confirm').value !== 'SEND') return;
-  busy = true;
-  $('#cancel').disabled = $('#send').disabled = $('#confirm').disabled = true;
-  $('#send-status').textContent = 'Submitting to Resend…';
-  try {
-    await request('/send', { id: current.id, revision: current.revision, confirm: $('#confirm').value });
-    notice('Submitted to Resend. Open delivery reports to track the broadcast.');
-  } catch (error) { notice(error.message + ' Check delivery reports before trying again.'); }
-  finally {
-    preview.close();
-    closeDraft();
-    $('#confirm').disabled = $('#cancel').disabled = false;
-    busy = false;
-    await loadDrafts();
-  }
-};
-
-async function loadDrafts() {
-  try { drafts = await request('/drafts'); displayDrafts(); }
-  catch (e) { $('#drafts').textContent = e.message; }
-}
+const campaigns = createCampaigns({ $, request, table, button, date, notice, tab });
 
 function showPeople() {
   if (!audience) return;
@@ -273,7 +172,7 @@ async function loadTips() {
 async function refresh(includeDrafts = true) {
   $('#reload').disabled = true;
   await Promise.all([
-    includeDrafts && loadDrafts(),
+    includeDrafts && campaigns.reload(),
     loadAudience().catch(e => {
       audience = null;
       $('#active').textContent = $('#pending').textContent = '—';
@@ -287,12 +186,11 @@ async function refresh(includeDrafts = true) {
       $('#payments').textContent = e.message;
     }),
   ]);
+  campaigns.syncAudience();
   $('#reload').disabled = false;
 }
 $('#reload').onclick = () => {
   if (!$('#records').hidden) return reports.refresh();
-  if (busy || (dirty && !confirm('Discard unsaved edits and refresh?'))) return;
-  closeDraft();
   notice('');
   refresh();
 };

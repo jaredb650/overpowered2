@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="strict-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://op2-admin.jaredb650.workers.dev https://accounts.google.com/gsi/; img-src 'self' data: https://*.googleusercontent.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src 'self' https://accounts.google.com/gsi/; connect-src 'self' https://op2-admin.jaredb650.workers.dev https://accounts.google.com/gsi/; img-src 'self' https://overpowered2.com data: https://*.googleusercontent.com">
   <title>Overpowered 2 · Admin</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./admin.css">
+  <link rel="stylesheet" href="./campaigns.css">
   <script type="module" src="./admin.js"></script>
 </head>
 <body>
@@ -52,20 +53,11 @@
     <p role="status" id="notice"></p>
     <section id="news" class="tab">
       <div class="heading"><h2>Newsletters</h2><a href="https://resend.com/broadcasts" target="_blank" rel="noreferrer">Delivery reports ↗</a></div>
+      <div id="campaign-filter">
+        <input type="search" id="campaign-search" aria-label="Find a campaign" placeholder="Search name or subject">
+        <select id="campaign-state" aria-label="Campaign status"><option value="">All campaigns</option><option value="draft">Drafts</option><option value="sent">Send history</option></select>
+      </div>
       <div id="drafts">Loading…</div>
-      <form id="editor" hidden autocomplete="off">
-        <div class="heading"><h2 id="edit-title">New update</h2><button type="button" id="back">Back to list</button></div>
-        <label>Subject<input name="subject" maxlength="140" required placeholder="A new demo build is ready"></label>
-        <label>Message<textarea name="body" rows="10" maxlength="12000" required placeholder="What’s new in the game?"></textarea></label>
-        <p>Each email includes a link to the demo and an unsubscribe link. Use plain text.</p>
-        <div class="footer-fields">
-          <label>Sender or studio name<input name="sender" maxlength="120"></label>
-          <label>Business mailing address<textarea name="address" maxlength="360" rows="2"></textarea></label>
-        </div>
-        <p>Both footer fields are visible to recipients and required to send. You can save without them.</p>
-        <div class="actions"><button id="save">Save draft</button><button id="review" class="primary">Review &amp; send</button></div>
-        <p id="editor-status" role="status"></p>
-      </form>
     </section>
     <section id="people" class="tab" hidden>
       <div class="heading"><h2>Subscribers</h2><input type="search" id="filter" aria-label="Filter by email" placeholder="Search by email"></div>
@@ -104,6 +96,61 @@
       <p id="record-info"></p>
       <p>Visit IDs change on reload. Results cover reporting visits only. Keep exports private. They include matching records and any report text, without screenshots.</p>
     </section>
+    <section id="composer" hidden>
+      <form id="editor" autocomplete="off">
+        <div class="compose-bar">
+          <button id="back" type="button">← Campaigns</button>
+          <h1 id="edit-title">New campaign</h1>
+          <span id="editor-status" role="status"></span>
+          <button id="jump" type="button">Preview ↓</button>
+          <button id="save" type="submit">Save draft</button>
+          <button id="test" type="submit">Send test</button>
+          <button id="review" type="submit" class="primary">Review &amp; send</button>
+        </div>
+        <div class="workspace">
+          <div class="writing">
+            <div class="mail-section">
+              <h2>Inbox</h2>
+              <label>Campaign name <small>Private</small><input name="name" maxlength="120" placeholder="Optional internal name"></label>
+              <label>Subject line<input name="subject" maxlength="140" required placeholder="What’s new in Overpowered 2?"></label>
+              <label>Preview text<input name="preheader" maxlength="150" placeholder="Defaults to the first line of your message"></label>
+            </div>
+            <div class="mail-section">
+              <h2>Email</h2>
+              <div class="mail-pair">
+                <label>Update type<select name="category"></select></label>
+                <label>Gameplay cover<select name="cover"></select></label>
+              </div>
+              <label>Headline<input name="headline" maxlength="140" placeholder="Defaults to the subject line"></label>
+              <label for="copy">Message</label>
+              <div class="format" role="group" aria-label="Format selection">
+                <button type="button" data-format="bold">Bold</button>
+                <button type="button" data-format="heading">Heading</button>
+                <button type="button" data-format="list">• List</button>
+                <button type="button" data-format="link">Link</button>
+              </div>
+              <textarea id="copy" name="body" rows="9" maxlength="12000" required placeholder="Write your update. Leave a blank line between paragraphs."></textarea>
+              <label>Action button<select name="action"></select></label>
+              <p id="target-url"></p>
+            </div>
+            <div class="mail-section">
+              <h2>Sender &amp; footer</h2>
+              <label>Studio or sender name<input name="sender" maxlength="120" placeholder="Overpowered 2"></label>
+              <label>Business mailing address<textarea name="address" maxlength="360" rows="2" placeholder="Required for broadcasts"></textarea></label>
+              <p>Both appear below the unsubscribe link. New drafts reuse the latest saved footer.</p>
+            </div>
+            <div class="mail-section">
+              <h2>Audience</h2>
+              <p id="audience-note"></p>
+              <p id="test-note"></p>
+              <p id="tested"></p>
+              <button id="delete-draft" type="button" hidden>Delete draft</button>
+            </div>
+          </div>
+          <div id="live-preview" class="mail-preview"></div>
+        </div>
+      </form>
+    </section>
   </main>
   <dialog id="record-dialog" aria-labelledby="detail-title">
     <div class="heading"><h2 id="detail-title"></h2><button id="close-detail" autofocus>Close</button></div>
@@ -119,18 +166,39 @@
     <p id="timeline-range"></p>
     <div id="timeline"></div>
   </dialog>
-  <dialog id="preview" aria-labelledby="review-title">
-    <h2 id="review-title">Review newsletter</h2>
-    <div class="letter">
-      <strong id="subject"></strong>
-      <p id="message"></p>
-      <span>Play the browser demo</span>
-      <hr> You signed up for Overpowered 2 updates. <u>Unsubscribe</u>
-      <p id="signature"></p>
+  <template id="preview-template">
+    <div class="preview-tools">
+      <h2>Preview</h2>
+      <div class="modes" role="group" aria-label="Email preview format">
+        <button type="button" data-mode="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" data-mode="mobile" aria-pressed="false">Phone</button>
+        <button type="button" data-mode="text" aria-pressed="false">Plain text</button>
+      </div>
     </div>
-    <p id="recipients"></p>
-    <label>Type SEND to email the entire subscribed list<input autocomplete="off" id="confirm"></label>
-    <div class="actions"><button id="cancel">Keep editing</button><button class="primary" disabled id="send">Send newsletter</button></div>
+    <div class="envelope">
+      <small class="mail-from"></small>
+      <div class="mail-subject"></div>
+      <small class="mail-preheader"></small>
+    </div>
+    <div class="viewport">
+      <iframe sandbox="allow-same-origin" referrerpolicy="no-referrer" title="Newsletter preview"></iframe>
+      <pre hidden></pre>
+    </div>
+  </template>
+  <dialog id="preview" aria-labelledby="review-title">
+    <div class="preview-tools"><h2 id="review-title">Review newsletter</h2><button id="cancel">Keep editing</button></div>
+    <div id="final-preview" class="mail-preview"></div>
+    <div id="send-details">
+      <p id="recipients"></p>
+      <div id="confirm-row">
+        <label for="confirm">Type SEND to confirm</label><input autocomplete="off" id="confirm">
+        <button class="primary" disabled id="send">Send newsletter</button>
+      </div>
+    </div>
+    <div id="history-details" hidden>
+      <p id="history-info"></p><button id="delivery">Check delivery</button>
+      <p id="delivery-result" role="status"></p><div id="bounces"></div>
+    </div>
     <p role="status" id="send-status"></p>
   </dialog>
 </body>
