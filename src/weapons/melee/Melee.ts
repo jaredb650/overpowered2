@@ -709,11 +709,8 @@ export class Melee {
     const first = !this.landed;
     this.landed = true;
     if (first) {
-      // The camera reacts as the blow lands, not on the click: the swing's kick, and its punch of the view.
-      const c = this.ctx;
-      const swing = this.swing;
-      if (swing.fov) c.camera.fovPunch(swing.fov, 0.14);
-      c.camera.kick(swing.kick[0], swing.kick[1], swing.kick[2]);
+      // A punch carries its release lean through air. Save the jolt for actual contact.
+      if (this.id !== 'fists') this.swingKick();
       this.landFx();
     }
     // The flurry strikes once a stab, at each stab (jabs), not for as long as it is live.
@@ -1290,6 +1287,13 @@ export class Melee {
     this.unsink();
   }
 
+  private swingKick(): void {
+    const { kick, fov } = this.swing;
+    const camera = this.ctx.camera;
+    if (fov) camera.fovPunch(fov, 0.14);
+    camera.kick(kick[0], kick[1], kick[2]);
+  }
+
   /** The blade met something: the viewmodel drags it, once a swing (Rig.contact). */
   private meet(kind: 'flesh' | 'kill' | 'hard'): void {
     const fleshy = kind === 'flesh' || kind === 'kill';
@@ -1301,6 +1305,7 @@ export class Melee {
       return;
     }
     this.touched = true;
+    if (this.id === 'fists') this.swingKick();
     if (fleshy) this.touchedBlood = true;
     this.ctx.viewmodel.contact?.(kind);
   }

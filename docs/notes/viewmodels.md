@@ -325,14 +325,16 @@ impact, with the ankle 1.57 m in front of the camera.
 
 **Fists** (`models/fists.ts`) use two moving wrist sockets. Every tap throws a left jab.
 The lead wrist rests 16.6 cm left of centre and the rear wrist 15.1 cm right.
-A jab leaves guard directly. Held punches draw the striking hand out to the side while the free
-hand moves into guard. The shoulder leads the wrist and the free forearm rolls in to cover the cheek.
+A jab leaves guard directly. Held punches draw the striking wrist back while the opposite glove
+reaches 8.2 cm beyond guard. On release the striking shoulder reaches full lift halfway to contact.
+The wrist accelerates through the last half as the free forearm rolls in to cover the cheek.
 On a miss the glove keeps its incoming speed and direction through the damage frame. A body hit
-compresses the elbow and checks the glove before the turn continues. Plate and wall hits stop
+folds the elbow over 28 ms. On a charged hit the glove gives 10.4 cm before the shoulder
+drives it back into the target. Plate and wall hits stop
 the turn where contact occurred.
 
 The shoulder draws back first, then the forearm folds and the wrist arcs home. The wrist starts
-returning 12% of the way from impact to clip end on a jab, 21% on hooks, 24% on the cross, 27% on the
+returning 12% of the way from impact to clip end on a jab, 21% on hooks, 30% on the cross, 27% on the
 uppercut and 32% on the overhand to finish its downward cut. The return eases all the way to clip end.
 Depth weighting
 keeps the glove's projected travel smooth as it gets closer to the camera. The free glove holds

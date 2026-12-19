@@ -36,9 +36,9 @@ interface Stroke {
 
 function hook(side: -1 | 1): Stroke {
   return {
-    left: side < 0, lift: 0.52, retract: 0.21, load: [side * 0.221, -0.123, -0.332, 0.62, side * 0.82, -side * 1.38],
+    left: side < 0, lift: 0.52, retract: 0.21, load: [side * 0.212, -0.148, -0.308, 0.45, side * 0.82, -side * 1.38],
     contact: [side * 0.081, 0.005, -0.628, 0.038, side * 1.34, -side * 1.48],
-    arc: [side * 0.098, 0.073, -0.073], through: [-side * 0.248, 0.023, 0.079, 0.075, side * 0.39, side * 0.34],
+    arc: [side * 0.098, 0.073, -0.073], through: [-side * 0.272, 0.023, 0.079, 0.075, side * 0.39, side * 0.34],
     returnArc: [side * 0.029, -0.041, -0.005],
   };
 }
@@ -46,18 +46,18 @@ function hook(side: -1 | 1): Stroke {
 const STROKES = {
   light1: { left: true, lift: 0.13, retract: 0.12, load: LEAD, contact: [-0.009, -0.018, -0.811, 0.28, -0.39, 0.09],
     arc: [-0.031, 0.005, 0.052], through: [0.068, 0.019, -0.086, 0, -0.05, -0.1], returnArc: [-0.008, -0.022, 0.025] },
-  heavyUp: { left: false, lift: 0.33, retract: 0.24, load: [0.184, -0.134, -0.302, 0.82, 0.35, -1.15],
-    contact: [-0.032, -0.007, -0.883, 0.25, 0.47, 0.11], arc: [0.046, 0.024, -0.012],
-    through: [-0.092, 0.017, 0.072, -0.03, 0.24, 0.22], returnArc: [0.014, -0.032, 0.006] },
+  heavyUp: { left: false, lift: 0.33, retract: 0.30, load: [0.19, -0.162, -0.277, 0.58, 0.54, -1.15],
+    contact: [-0.032, -0.007, -0.883, 0.25, 0.47, 0.11], arc: [0.046, 0.024, -0.034],
+    through: [-0.125, 0.019, 0.036, -0.03, 0.24, 0.22], returnArc: [0.014, -0.032, 0.006] },
   heavyLeft: hook(-1), heavyRight: hook(1),
   // Rise outside the guard, then cut down through centre. Keep the forearm nearly level at
   // contact so the nearer elbow doesn't project above the knuckles.
-  heavyOverhead: { left: false, lift: 0.21, retract: 0.32, load: [0.206, -0.086, -0.341, 0.88, 0.48, -0.83],
+  heavyOverhead: { left: false, lift: 0.21, retract: 0.32, load: [0.201, -0.06, -0.296, 1.04, 0.48, -0.83],
     contact: [0.035, 0.004, -0.79, 0.035, 0.56, 0.08], arc: [0.065, 0.164, -0.037],
     through: [-0.174, -0.127, 0.105, -0.065, 0.22, 0.12], returnArc: [0.032, -0.024, -0.018] },
-  heavyThrust: { left: false, lift: 0.17, retract: 0.27, load: [0.188, -0.172, -0.334, 0.66, 0.28, -1.59],
+  heavyThrust: { left: false, lift: 0.17, retract: 0.27, load: [0.19, -0.177, -0.289, 0.48, 0.28, -1.59],
     contact: [0.019, -0.057, -0.605, 1.14, 0.35, -2.46], arc: [-0.026, -0.055, -0.046],
-    through: [-0.113, 0.163, 0.052, -0.25, 0.38, 0.32], returnArc: [0.032, 0.027, 0.014] },
+    through: [-0.125, 0.181, 0.052, -0.25, 0.38, 0.32], returnArc: [0.032, 0.027, 0.014] },
 } as const satisfies Partial<Record<SwordMove, Stroke>>;
 
 const LOAD: Record<SwordLoad, Stroke> = {
@@ -90,16 +90,16 @@ function boxing(model: Model): (a: Anim) => void {
     const punching = stroke && !loading;
     const guard = a.swing === 'windup' && a.charge > 0;
     const block = a.parry < 0 ? 0 : Math.sin(Math.PI * a.parry);
-    const ready = inOut(loading ? seg(u, 0, 0.09) : a.swing ? seg(u, 0, 0.76) : seg(settle, 0, 0.12));
+    const ready = inOut(loading ? seg(u, 0, 0.095) : a.swing ? seg(u, 0, 0.76) : seg(settle, 0, 0.12));
 
     // Shoulder starts the throw, wrist accelerates late, knuckles turn over last.
     const impact = Math.max(0.01, a.impact);
     const t = seg(u, 0, impact);
     const quick = stroke === STROKES.light1;
     const overhead = stroke === STROKES.heavyOverhead;
-    const speed = quick ? 1.18 : 1.42; // slope of drive at contact
+    const speed = quick ? 1.18 : overhead ? 1.6 : 1.85; // slope of drive at contact
     const drive = t * t * (1 + (2 - speed) * (1 - t));
-    const turn = inOut(seg(t, overhead ? 0.32 : 0.09, 1));
+    const turn = inOut(seg(t, overhead ? 0.4 : 0.09, 1));
     const arc = 4 * drive * (1 - drive);
     const after = seg(u, a.impact, 1);
     const recover = inOut(seg(after, stroke?.retract ?? 0, 1));
@@ -112,7 +112,9 @@ function boxing(model: Model): (a: Anim) => void {
     const hard = hit && a.contactKind === 'hard';
     const recoverySeconds = Math.max(0.001, a.swingSeconds * (1 - a.impact));
     const free = hit ? Math.max(0, after - a.contact / recoverySeconds) : after;
-    const give = hit ? Math.sin(Math.PI * seg(a.contact, 0, hard ? 0.064 : 0.094)) : 0;
+    // Let the elbow fold quickly, then drive the knuckles back into the target.
+    const give = hit ? inOut(seg(a.contact, 0, 0.028)) * (1 - inOut(seg(a.contact, 0.028, hard ? 0.085 : 0.076))) : 0;
+    const press = hit && !hard && !quick ? inOut(seg(a.contact, 0.028, 0.083)) : 0;
     const carry = hard || quick ? 0 : Math.max(0, after - free - 0.065);
     const span = quick ? 0.29 : 0.39;
     const travel = seg(free + carry, 0, span);
@@ -126,7 +128,7 @@ function boxing(model: Model): (a: Anim) => void {
     const tuck = cover * (1 - releaseCover);
     const roll = inOut(seg(t, 0.06, 0.77)) * (1 + 0.35 * follow * (1 - recover)) * (1 - releaseCover);
     const extend = inOut(seg(t, 0.14, 0.82)) * (1 - inOut(seg(after, quick ? 0.09 : 0.18, 0.87)));
-    const shoulder = inOut(seg(t, 0, 0.67)) * (1 - inOut(seg(after, quick ? 0.05 : 0.13, 0.78)));
+    const shoulder = inOut(seg(t, 0, quick ? 0.67 : 0.51)) * (1 - inOut(seg(after, quick ? 0.05 : 0.13, 0.78)));
 
     for (const glove of gloves) {
       const { left, wrist, rest, pose, start } = glove;
@@ -153,7 +155,7 @@ function boxing(model: Model): (a: Anim) => void {
           const tangent = stroke.contact[i]! - start[i]! - 4 * stroke.arc[i]!;
           pose[i] = pose[i]! + momentum * tangent + arc * stroke.arc[i]!;
         }
-        pose[2] = pose[2]! + give * (hard ? 0.131 : 0.068);
+        pose[2] = pose[2]! + give * (hard ? 0.14 : quick ? 0.068 : 0.104) - 0.046 * press;
         // Blend x/z and y/z in the camera plane. Linear camera-space travel
         // would squeeze most of the visible return into the last few frames.
         if (recover > 0) {
@@ -165,8 +167,13 @@ function boxing(model: Model): (a: Anim) => void {
           }
           pose[3] = pose[3]! + 0.19 * back;
         }
-        glove.align += (overhead ? 1 : 0.88) * extend;
+        glove.align += (overhead ? 1 : 0.88) * extend * (1 - 0.22 * give);
         glove.lift += stroke.lift * shoulder;
+      } else if (loading && !striking) {
+        // Reach out with the opposite shoulder as the punching side winds back.
+        pose[2] = pose[2]! - 0.082 * ready;
+        pose[1] = pose[1]! + 0.019 * ready;
+        glove.lift += 0.12 * ready;
       } else if (punching) {
         // Turn the covering forearm in and draw the glove back against the cheek.
         pose[0] = pose[0]! - side * (0.044 * tuck + 0.018 * roll);

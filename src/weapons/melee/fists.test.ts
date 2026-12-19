@@ -88,6 +88,29 @@ describe('bare hands', () => {
     ]);
   });
 
+  it.each(['left', 'right'] as const)('reserves the %s hook kick for the first collision in a crowd', side => {
+    const kick = vi.spyOn(r.ctx.camera, 'kick');
+    const fov = vi.spyOn(r.ctx.camera, 'fovPunch');
+    const swing = PUNCHES[side];
+    const hook = () => {
+      r.input.simulate(side, true);
+      r.input.simulate('fire', true);
+      r.run(0.25);
+      r.input.simulate('fire', false);
+      r.run(0.45);
+    };
+    hook();
+    expect(kick.mock.calls).toEqual([swing.lean]);
+    expect(fov).not.toHaveBeenCalled();
+    kick.mockClear();
+    const targets = [r.enemies.add(-0.12, -1), r.enemies.add(0.12, -1)];
+    hook();
+    for (const target of targets) expect(target.hits).toHaveLength(1);
+    expect(kick.mock.calls).toEqual([swing.lean, swing.kick]);
+    expect(Math.sign(swing.kick[1])).toBe(side === 'left' ? -1 : 1);
+    expect(fov.mock.calls).toEqual([[2.8, 0.14]]);
+  });
+
   it('buffers a second jab in recovery and clears a held punch on switch', () => {
     const target = r.enemies.add(0, -1.15);
     r.tap('fire');

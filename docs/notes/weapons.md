@@ -1190,6 +1190,7 @@ What it leaves alone: a dash, a slide, a wall run, a climb, a vault and a slam, 
 
 - Every tap of left click throws a left jab. Each jab takes 0.18 s and can buffer the next tap during recovery.
 - Hold left click for at least 0.12 s and release to punch. The direction at the press selects the punch. Neutral throws a right cross, A and D throw left and right hooks, W throws an overhand right and S throws an uppercut.
+- Charged swings lean into the wind-up. Only the first collision per punch kicks the camera and widens the field of view for 140 ms (1° on a jab, 2.8° on a charged blow). Hooks kick in opposite directions, the overhand pitches down and the uppercut pitches up.
 - A jab pauses for 12 ms on contact and a power punch for 24 ms. On a kill those pauses are 34 and 54 ms. A wall checks the fist and gives a lighter shake. Body hits, armour and walls have separate impact sounds, with a deeper hit for charged punches.
 - Hold right click to cover frontal melee hits. The first 0.2 s can parry one hit and briefly daze the attacker. Left click from guard opens another parry window. Shots and blasts pass through.
 - Blunt hits raise a puff of dust at the point of contact. The force of the hit sets its size. The same effect covers kicks, clubs and direct Frame blows.

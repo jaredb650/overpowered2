@@ -157,6 +157,29 @@ describe('bare-handed punches', () => {
     },
   );
 
+  it.each(['up', 'left', 'right', 'overhead', 'thrust'] as const)(
+    '%s winds the shoulders apart, folds on flesh and drives back in', load => {
+      const { left, right, pose, punch, a } = hands();
+      const swing = PUNCHES[load];
+      const [wrist, cover] = load === 'left' ? [left, right] : [right, left];
+      const arm = load === 'left' ? a.left : a.right;
+      pose({ swing: 'load', load, swingP: 0.16, contactKind: 'flesh' });
+      expect(wrist.position.z - cover.position.z).toBeGreaterThan(0.04);
+      punch(swing, swing.impact! * 0.4);
+      const lift = arm.shoulderLift;
+      punch(swing, swing.impact!, 0);
+      expect(lift).toBeGreaterThan(0.85 * arm.shoulderLift);
+      const depth = wrist.position.z;
+      const alignment = arm.alignForearm;
+      punch(swing, swing.impact! + 0.028 / swing.seconds, 0.028);
+      expect(wrist.position.z - depth).toBeGreaterThan(0.09);
+      expect(arm.alignForearm).toBeLessThan(0.85 * alignment);
+      const folded = wrist.position.z;
+      punch(swing, swing.impact! + 0.07 / swing.seconds, 0.07);
+      expect(wrist.position.z).toBeLessThan(folded - 0.055);
+    },
+  );
+
   it('drives the jab straight out of guard without a backwards twitch', () => {
     const { left, punch } = hands();
     let last = left.position.x / -left.position.z;
