@@ -8,9 +8,10 @@ function footstep(id: string, build: Recipe['build'], volume = 0.26): Recipe {
 }
 
 export const player = [
-  // Keep the air and contact in movement fallbacks without pitched whistles during loading.
+  // Thruster burst. A short rising pitch under the air says "acceleration" without a word.
   r('dash', { dur: 0.48, n: 3, mix: 'player', over: { volume: 0.55, pitchJitter: 0.06 }, expect: { attackMs: [0, 14] } }, s => {
     whoosh(s, { from: 1500, to: 340, dur: 0.44, q: 0.75, peakAt: 0.04, level: 1.2 });
+    s.osc('sawtooth', [[0, 130], [0.13, 420], [0.3, 180]], 0.32).lp(1600).env(perc(0.25, 0.42, 0.002)).out();
     s.noise('white', 0.06).hp(2800).env(perc(0.02, 0.5)).out();
     thump(s, 90, 0.08, 0.5, 2);
   }),

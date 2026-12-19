@@ -491,11 +491,11 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'ragdoll_scrape_metal_loop',
     ['ragdoll_scrape_metal_loop_1.mp3', 'ragdoll_scrape_metal_loop_2.mp3'],
-    'flesh', 0.14, 'wallrun_loop_synth', { ...RAGDOLL_SCRAPE, send: 0.09 }, true,
+    'flesh', 0.14, 'wallrun_loop', { ...RAGDOLL_SCRAPE, send: 0.09 }, true,
   ),
   ragdollLoop('ragdoll_scrape_dirt_loop', 'ragdoll_scrape_dirt_loop.mp3', 'flesh', 0.12, 0.152, 'slide_loop', RAGDOLL_SCRAPE),
   ragdollLoop('ragdoll_scrape_wet_loop', 'ragdoll_scrape_wet_loop.mp3', 'flesh', 0.12, 0.0546, 'slide_loop', RAGDOLL_SCRAPE),
-  ragdollLoop('mech_ragdoll_scrape_loop', 'mech_ragdoll_scrape_loop.mp3', 'machine', 0.15, 0.1878, 'wallrun_loop_synth', { ...RAGDOLL_SCRAPE, send: 0.1 }),
+  ragdollLoop('mech_ragdoll_scrape_loop', 'mech_ragdoll_scrape_loop.mp3', 'machine', 0.15, 0.1878, 'wallrun_loop', { ...RAGDOLL_SCRAPE, send: 0.1 }),
 
   // Surface- and velocity-tiered body / limb / head impacts (7 IDs, 27 files).
   ragdollPack(

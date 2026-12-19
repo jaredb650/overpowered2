@@ -1052,7 +1052,7 @@ to the synth gore at load.
 
 ## Movement and combat recordings
 
-The 52 cues in `src/audio/action.ts` play ElevenLabs samples from `public/audio/sfx/action/`.
+The 47 cues in `src/audio/action.ts` play ElevenLabs samples from `public/audio/sfx/action/`.
 They inherit spatial settings, priorities and voice limits from the recipes below. The bank matches the
 numbered takes at load. For a single take, divide its target level by its measured 50 ms loudness.
 
@@ -1062,11 +1062,14 @@ plays `slam_bounce`. The airborne cues have no pitched oscillator even during lo
 keep their separate dive. The concrete footstep trio, ordinary jump, landing, tracked slide recording
 and weapon-specific gun recordings are unchanged.
 
+Dash and wall runs use the original synthesized sounds, including the wall kick, hand contact and wall
+footsteps. Ground steps and the slide jump keep the recordings.
+
 Each sample has a procedural fallback for loading and failed downloads. The following names refer to
 the fallback entries. Strip the final `_synth` for the corresponding gameplay cue.
 
-- **Fast fall and launch** — `slam_start_synth`, `slam_fall_loop_synth`, `slam_impact_synth`, `slam_bounce_synth`, `dash_synth`, `double_jump_synth`, `jump_pad_synth`, `land_hard_synth`, `speed_wind_loop_synth`
-- **Slides and wall runs** — `slide_start_synth`, `slide_loop_synth`, `slide_stop_synth`, `slide_jump_synth`, `wallrun_start_synth`, `wallrun_loop_synth`, `wallrun_slip_synth`, `wall_kick_synth`
+- **Fast fall and launch** — `slam_start_synth`, `slam_fall_loop_synth`, `slam_impact_synth`, `slam_bounce_synth`, `double_jump_synth`, `jump_pad_synth`, `land_hard_synth`, `speed_wind_loop_synth`
+- **Slides** — `slide_start_synth`, `slide_loop_synth`, `slide_stop_synth`, `slide_jump_synth`
 - **Body and surfaces** — `mantle_synth`, `vault_over_synth`, `gear_rustle_synth`, `hand_plant_synth`, `boot_scuff_synth`, `footstep_metal_synth`, `footstep_grate_synth`, `footstep_dirt_synth`, `footstep_glass_synth`
 - **Incoming fire** — `enemy_smg_synth`, `enemy_pistol_synth`, `enemy_shotgun_synth`, `enemy_rocket_fire_synth`, `sniper_fire_synth`, `ricochet_synth`, `revolver_ricochet_synth`, `bullet_flyby_synth`
 - **Hit feedback** — `hit_marker_synth`, `hit_marker_head_synth`, `hit_marker_kill_synth`, `hit_marker_armor_synth`, `player_hurt_synth`, `player_hurt_heavy_synth`

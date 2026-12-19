@@ -247,10 +247,18 @@ describe('movement and combat samples', () => {
     }
   });
 
+  it('uses the original dash and wall-run recipes at their original levels', () => {
+    expect(lookup('dash')).toMatchObject({ kind: 'synth', volume: 0.55, recipe: { n: 3 } });
+    expect(lookup('wallrun_loop')).toMatchObject({ kind: 'synth', loop: true, volume: 0.32 });
+    for (const id of ['wallrun_start', 'wallrun_slip', 'wall_kick']) {
+      expect(lookup(id), id).toMatchObject({ kind: 'synth', loop: false });
+    }
+  });
+
   it('uses sampled fast fall, contact and rebound, and varies repeated shots', () => {
     expect(lookup('slam_fall_loop')).toMatchObject({ kind: 'sample', loop: true });
     expect(lookup('slam_bounce')).toMatchObject({ kind: 'sample', loop: false });
-    for (const id of ['slam_start', 'slam_impact', 'dash', 'enemy_smg', 'enemy_pistol', 'enemy_shotgun', 'ricochet']) {
+    for (const id of ['slam_start', 'slam_impact', 'enemy_smg', 'enemy_pistol', 'enemy_shotgun', 'ricochet']) {
       expect(lookup(id)?.files?.length, id).toBeGreaterThanOrEqual(3);
     }
   });

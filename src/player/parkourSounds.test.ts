@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CATALOG, lookup } from '../audio/catalog';
-import type { AudioSystem, Ctx, LoopHandle, LoopOptions, PlayOptions } from '../core/contracts';
+import type { AudioSystem, Ctx, LoopHandle, LoopOptions, PlayOptions, SurfaceKind } from '../core/contracts';
 import { makeCtx } from '../sandbox/harness';
 import { ANIM } from './moveAnim';
 import { MovementFeedback } from './feedback';
@@ -100,7 +100,7 @@ function makeFakePlayer() {
     wallFatigue: 0,
     wallSurface: 'metal',
     wallNormal,
-    groundSurface: 'concrete' as const,
+    groundSurface: 'concrete' as SurfaceKind,
     stridePhase: 0,
     speed: 0,
     mantling: false,
@@ -214,7 +214,7 @@ describe('parkour sounds', () => {
       player.stridePhase++;
       player.wallFatigue = 0.5;
       step(20);
-      expect(plays.map(p => p.id)).toEqual(['wallrun_start', 'hand_plant', 'footstep_metal', 'wallrun_slip']);
+      expect(plays.map(p => p.id)).toEqual(['wallrun_start', 'hand_plant_synth', 'footstep_metal_synth', 'wallrun_slip']);
       clear();
     }
     ctx.events.emit('player:wallrun', { active: true });
@@ -222,6 +222,16 @@ describe('parkour sounds', () => {
     player.wallRunning = false;
     step(15);
     expect(plays.map(p => p.id)).toEqual(['wallrun_start']);
+  });
+
+  it('keeps the wall kick and its scuff distinct from recorded ground steps', () => {
+    const { ctx, player, step, plays } = makeHarness();
+    ctx.events.emit('player:jumped', { double: false, wall: true });
+    player.grounded = true;
+    player.groundSurface = 'metal';
+    player.stridePhase++;
+    step(1);
+    expect(plays.map(p => p.id)).toEqual(['wall_kick', 'boot_scuff_synth', 'footstep_metal']);
   });
 
   it('keeps the slide jump distinct and leaves the slam impact to its own sound', () => {
@@ -232,7 +242,7 @@ describe('parkour sounds', () => {
     step(2);
     ctx.events.emit('player:landed', { impact: 45, slam: true });
     expect(plays.map(o => o.id)).toEqual(['slide_jump']);
-    for (const id of ['slide_jump', 'wallrun_slip']) expect(lookup(id)?.kind).toBe('sample');
+    expect(lookup('slide_jump')?.kind).toBe('sample');
   });
 
   it('plays wall climb once per pull step (3 pulls, not every frame)', () => {

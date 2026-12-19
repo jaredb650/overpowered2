@@ -19,21 +19,16 @@ const cues = [
   take('slam_fall_loop', 0.073, 0.2846),
   pack('slam_impact', 0.260, 3),
   take('slam_bounce', 0.125, 0.2747),
-  pack('dash', 0.148, 3),
   take('double_jump', 0.113, 0.2781),
   take('jump_pad', 0.165, 0.2977),
   take('land_hard', 0.143, 0.2657),
   take('speed_wind_loop', 0.093, 0.2886),
 
-  // Slides and wall runs
+  // Slides
   take('slide_start', 0.102, 0.3280),
   take('slide_loop', 0.062, 0.2312),
   take('slide_stop', 0.084, 0.3528),
   take('slide_jump', 0.100, 0.3548),
-  take('wallrun_start', 0.106, 0.2436),
-  take('wallrun_loop', 0.069, 0.1241),
-  take('wallrun_slip', 0.084, 0.2665),
-  take('wall_kick', 0.115, 0.2805),
 
   // Body and surfaces
   take('mantle', 0.082, 0.2908),
