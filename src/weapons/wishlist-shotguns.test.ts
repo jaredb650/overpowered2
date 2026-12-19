@@ -16,6 +16,7 @@ import type { VmMaterials } from './viewmodels/kit/materials';
 import { billhookDef } from './viewmodels/models/billhook';
 import { deuceDef } from './viewmodels/models/deuce';
 import { shotgunDef } from './viewmodels/models/shotgun';
+import { thresherDef } from './viewmodels/models/thresher';
 import { dressModel, restingModel } from './viewmodels/rest';
 import { dragonBreath } from '../fx/recipes/dragon';
 import type { FxCore } from '../fx/core';
@@ -48,6 +49,47 @@ function makeKit(): Kit {
   } as unknown as VmMaterials;
   return new Kit(mats);
 }
+
+describe('Shotgun ghost rings', () => {
+  it.each([
+    ['Breacher', shotgunDef], ['Thresher', thresherDef], ['Billhook', billhookDef],
+  ] as const)('%s has an open aperture and a continuous support down to the receiver or handle', (_, build) => {
+    const def = build(makeKit());
+    const { root, parts } = def.model;
+    dressModel(root, def, new Set());
+    root.updateMatrixWorld(true);
+    const rear = new THREE.Vector3(...def.rear!);
+    const ray = new THREE.Raycaster(rear.clone(), new THREE.Vector3(0, 0, -1), 0, 0.13);
+    ray.ray.origin.z += 0.10;
+    expect(ray.intersectObject(parts.rearSight!)).toHaveLength(0);
+    // Sample down the centre so protective ears can't stand in for a missing stem.
+    const meshes: THREE.Mesh[] = [];
+    root.traverseVisible(o => { if (o instanceof THREE.Mesh) meshes.push(o); });
+    for (let mm = 4; mm <= 30; mm += 0.5) {
+      ray.ray.origin.y = rear.y - mm / 1000;
+      expect(ray.intersectObjects(meshes, false).length, `${def.id} at ${mm} mm`).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the pump ring on both barrels and the suppressor below the sight line past the bead', () => {
+    const def = shotgunDef(makeKit());
+    const { root, parts } = def.model;
+    for (const barrel of [null, 'shotgunChoke', 'shotgunSawedOff'] as const) {
+      const mods = new Set<ModId>(['shotgunCan']);
+      if (barrel) mods.add(barrel);
+      dressModel(root, def, mods);
+      root.updateMatrixWorld(true);
+      expect(parts.rearSight!.visible).toBe(true);
+      const irons = barrel === 'shotgunSawedOff' ? def.mods!.shotgunSawedOff! : def;
+      const rear = new THREE.Vector3(...irons.rear!);
+      const dir = new THREE.Vector3(...irons.sight!).sub(rear).normalize();
+      expect(new THREE.Raycaster(rear, dir).intersectObject(parts.can!)).toHaveLength(0);
+      mods.add('shotgunDot');
+      dressModel(root, def, mods);
+      expect(parts.rearSight!.visible).toBe(false);
+    }
+  });
+});
 
 describe('Billhook SPAS-12 hero viewmodel and mods', () => {
   it('builds with all iconic parts, sockets, reflex sight hiding rear irons, extended tube, and non-overlapping light + laser', () => {
@@ -258,7 +300,7 @@ describe('Pump Shotgun sawed-off and greased bolt', () => {
     expect(size.z).toBeGreaterThan(0.32);
     expect(size.x).toBeGreaterThan(0.055);
     expect(size.y).toBeGreaterThan(0.065);
-    // Top of the eccentric can stays below both full (0.058) and sawn-off (0.054) sight beads.
+    // Top of the eccentric can stays below both sight beads.
     expect(gunCanBox.max.y).toBeLessThan(0.052);
 
     const muzzleCan = root.getObjectByName('muzzleCan')!;
@@ -607,8 +649,7 @@ describe('Shell-by-shell exact-count shotgun reload', () => {
     expect(r.record.sounds).toContain('deuce_close');
   });
 
-  it('offers the pistol reflex sight on every shotgun (Pump, Thresher, Deuce, Billhook)', async () => {
-    const { thresherDef } = await import('./viewmodels/models/thresher');
+  it('offers the pistol reflex sight on every shotgun (Pump, Thresher, Deuce, Billhook)', () => {
     const kit = makeKit();
     const checks = [
       ['shotgunDot', 'shotgun', shotgunDef(kit)],

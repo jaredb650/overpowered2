@@ -7,15 +7,16 @@ import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
 import { circle, curve, poly, rect, slot, type V2 } from '../kit/shapes';
-import { hexX, knurl, screw, screwX, screwY } from '../kit/details';
+import { hexX, knurl, screw, screwX } from '../kit/details';
 import { hold, inOut, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { MATTOCK_GREASE } from '../../mods';
 import { EMPTY_RACK, PUMP, RELOAD } from '../../mattock';
 import { HANDS } from '../poses';
 import { drawCount, pullTrigger } from './common';
+import { BLUE, lockingRing, sideMount } from './shotgunParts';
 import { TORCH } from './light';
-import { LAM_EMIT_Z, LASER_GLOW, lamSocket } from './laser';
+import { LASER_GLOW, lamSocket } from './laser';
 import { OPTIC_GLOWS, openReflex } from './optics';
 
 /** The barrel's axis over the tube's. */
@@ -39,7 +40,6 @@ const BAND = -0.548;
 const PUMP_Z = -0.37;
 
 // Oil-blue stampings, heat-browned trigger housing and dark, slightly plum phenolic furniture.
-const BLUE: Finish = { ...F.blued, color: 0x424650, rough: 0.37, metal: 0.78, wear: 0.42 };
 const BROWN_STEEL: Finish = { ...F.steelDark, color: 0x68524a };
 const PLUM: Finish = { ...F.polymer, color: 0x3e3031, rough: 0.39, wear: 0.065 };
 const GRIP: Finish = { ...F.polymerStipple, color: 0x372f30, rough: 0.54, wear: 0.085 };
@@ -468,19 +468,6 @@ function bandAt(m: Mesher, z: number): void {
   });
 }
 
-/** Rolled grooves on a locking collar. Keep the ribs part of the surface
- * so the lands catch the light even when viewed almost end-on. */
-function lockingRing(m: Mesher, z: number, radius: number, length: number, teeth = 32): void {
-  m.use(F.steelDark);
-  m.surface(teeth * 3, 3, (u, v, out) => {
-    const a = u * Math.PI * 2;
-    const shoulder = v === 0 || v === 1;
-    const r = radius - (shoulder ? 0.0018 : Math.round(u * teeth * 3) % 3 === 0 ? 0.00095 : 0);
-    const dz = (v < 0.5 ? -1 : 1) * (length / 2 - (shoulder ? 0 : 0.0016));
-    out.set(r * Math.cos(a), r * Math.sin(a), z + dz);
-  }, { wrapU: true });
-}
-
 /** Full-length extension with a threaded union and a dished steel cap.
  * The narrow tie sits behind the sight band, clear of every muzzle device. */
 function tubeExt(m: Mesher): void {
@@ -782,42 +769,6 @@ function forendSlick(m: Mesher): void {
   m.mirror(() => screwX(m, 0.0316, 0.002, 0.078, 1, 0.0036, BLUE));
 }
 
-/** Cylindrical lamp and laser clamped to opposite flats of the barrel band.
- * Both have a recessed lens and a rubber tail switch. */
-function sideMount(m: Mesher, laser: boolean): void {
-  const side = laser ? 1 : -1;
-  const r = laser ? 0.0105 : 0.012;
-  m.part(laser ? 'lam' : 'light', [side * 0.042, 0.023, BAND - 0.03], () => {
-    m.use(F.blued);
-    m.at([-side * 0.012, 0, 0.013], null, () => m.side(slot(-0.004, 0, 0.009, 0, 0.0075), 0.014, { bevel: 0.001 }));
-    m.use(BLUE);
-    m.lathe([[0, 0.034], [r - 0.002, 0.034], [r, 0.031], [r, -0.02], [r - 0.002, -0.023]], 24, { chamfer: 0.0006 });
-    m.use(F.steelDark);
-    m.lathe([[r, 0.023], [r + 0.002, 0.022], [r + 0.002, 0.008], [r, 0.007]], 24, { chamfer: 0.0005 });
-    screwX(m, side * (r + 0.0018), 0, 0.015, side, 0.0032, F.blued);
-    m.use(F.rubber);
-    m.at([0, 0, 0.034], null, () => m.cyl(r - 0.003, 0.004, 18, 0.001));
-    if (laser) {
-      m.use(F.steelDark);
-      m.lathe([[r, -0.012], [0.0116, -0.014], [0.0116, -0.021], [0.008, -0.026],
-        [0.008, LAM_EMIT_Z], [0.005, LAM_EMIT_Z], [0.005, -0.034], [0, -0.034]], 24, { chamfer: 0.0005 });
-      screwX(m, 0.0103, 0, -0.006, 1, 0.0033);
-      screwY(m, 0, 0.0103, -0.006, 0.0033);
-      m.glass(() => m.at([0, 0, -0.035], null, () => m.cyl(0.0049, 0.0005, 16, 0)));
-      m.glow('laser', () => m.at([0, 0, LAM_EMIT_Z + 0.0004], null, () => m.cyl(0.0013, 0.0004, 12, 0)));
-    } else {
-      m.use(F.steelDark);
-      m.lathe([[r, -0.016], [0.0155, -0.023], [0.0155, -0.04], [0.014, -0.043],
-        [0.012, -0.043], [0.012, -0.04]], 28, { chamfer: 0.0005 });
-      lockingRing(m, -0.032, 0.0168, 0.012, 24);
-      m.use(F.chrome);
-      m.lathe([[0.012, -0.04], [0.005, -0.035], [0, -0.035]], 24);
-      m.glow('torch', () => m.at([0, 0, -0.036], null, () => m.cyl(0.0045, 0.001, 16, 0)));
-      m.glass(() => m.at([0, 0, -0.041], null, () => m.cyl(0.012, 0.0005, 24, 0)));
-    }
-  });
-}
-
 function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['mods']>['mattockDot'] } {
   const m = kit.mesher();
   m.bevel = 0.0016;
@@ -879,8 +830,8 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   for (const load of LOADS) m.part(`shell_${load}`, [0, -0.06, -0.06], () => shell23(m, MARK[load]));
 
   // Light and laser on the band's flanks, ahead of the forend's travel.
-  sideMount(m, false);
-  sideMount(m, true);
+  sideMount(m, [-0.042, 0.023, BAND - 0.03], false);
+  sideMount(m, [0.042, 0.023, BAND - 0.03], true);
 
   const model = new Model(m, kit.mats, {
     glows: { sight: [0x9cff3a, 6], dot: OPTIC_GLOWS.dot, torch: TORCH, laser: LASER_GLOW },

@@ -1,32 +1,33 @@
 /**
  * The Billhook: SPAS-12-inspired semi-auto combat shotgun.
  *
- * Boxy stamped-steel parkerized receiver with recessed right-side ejection port and hooked reciprocating charging handle,
+ * Rounded stamped-steel parkerized receiver with recessed right-side ejection port and hooked reciprocating charging handle,
  * wide flat-topped perforated steel barrel heat shield over a heavy blued 12-gauge barrel, chunky ribbed combat forend,
  * fat 8-shell tubular magazine (extensible to 11 past the muzzle via `billhookTube`), ergonomic stippled pistol grip, and
  * signature perforated top-folding metal skeleton stock with the curved arm-brace J-hook at the butt.
  *
  * Mods: `billhookDot` (open reflex sight on the top rail, hiding the rear ghost-ring iron), `billhookLam` (right-mounted
  * red laser aiming module), `billhookLight` (left-mounted weapon light), `billhookTube` (11-shell extended tube + clamp).
+ * Slugs, flechettes and incendiaries change both the shell in the window and the reload shell.
  */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
-import type { Mesher } from '../kit/mesher';
-import { poly, rect } from '../kit/shapes';
-import { knurl, rail, rivet, screwX, screwY } from '../kit/details';
+import type { Mesher, V3 } from '../kit/mesher';
+import { poly, rect, slot, slotRow } from '../kit/shapes';
+import { screw, screwX } from '../kit/details';
 import { bump, hold, inOut, outCubic, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { drawCount, pullTrigger, shell12 } from './common';
-import { TORCH, weaponLight } from './light';
-import { OPTIC_GLOWS, openReflex } from './optics';
+import { TORCH } from './light';
+import { OPTIC_GLOWS } from './optics';
+import { LASER_GLOW, lamSocket } from './laser';
+import { aperture, BLUE, DART, DRAGON, loadBand, lockingRing, PARK, reflex, section, sideMount } from './shotgunParts';
 
 const BORE = 0.032;
 const TUBE = -0.002;
 const REC_W = 0.0225;
-const REC_TOP = 0.056;
-const REC_REAR = 0.072;
 const REC_FRONT = -0.175;
 const RAIL_TOP = 0.0638;
 const MUZZLE = -0.685;
@@ -38,351 +39,279 @@ const BOLT_TRAVEL = 0.064;
 const SHELLS = [0.08, 0.24, 0.4, 0.56, 0.72] as const;
 const FETCH = 0.11;
 
+const PHOSPHATE = { ...F.parkerized, color: 0x535654, rough: 0.46, metal: 0.46, wear: 0.33 };
+const NYLON = { ...F.polymerStipple, color: 0x303134, rough: 0.55, wear: 0.14 };
+
+const STAMPED = { ...F.parkerized, color: 0x656765, rough: 0.41, metal: 0.54, wear: 0.38 };
+
 function receiver(m: Mesher): void {
-  // Heavy boxy stamped-steel receiver: beveled upper shoulders, flat top deck, stepped front collar.
-  m.use(F.anodized);
-  const body = poly([
-    [-REC_W, -0.019], [REC_W, -0.019], [REC_W, 0.044, 0.003],
-    [0.017, REC_TOP, 0.004], [-0.017, REC_TOP, 0.004], [-REC_W, 0.044, 0.003],
-  ], 0.002);
-  // Rear solid section behind the ejection port (z = +0.072 .. -0.022).
-  m.at([0, 0, (REC_REAR - 0.022) / 2], null, () => m.front(body, REC_REAR + 0.022, { bevel: 0.0018 }));
-  // Front solid throat ahead of the ejection port (z = -0.116 .. -0.175).
-  m.at([0, 0, (-0.116 + REC_FRONT) / 2], null, () => m.front(body, -0.116 - REC_FRONT, { bevel: 0.0018 }));
-  // Mid section spanning the ejection port (z = -0.022 .. -0.116): left wall, top roof, lower floor open on +X.
-  const portLen = 0.116 - 0.022 + 0.004;
-  const portZ = (-0.022 - 0.116) / 2;
-  const portSection = poly([
-    [-REC_W, -0.019], [REC_W, -0.019], [REC_W, 0.014], [0.012, 0.014], [0.012, 0.045],
-    [REC_W, 0.045], [0.017, REC_TOP, 0.003], [-0.017, REC_TOP, 0.003], [-REC_W, 0.044, 0.003],
-  ], 0.0012);
-  m.at([0, 0, portZ], null, () => m.front(portSection, portLen, { bevel: 0.0012, capFront: false, capBack: false }));
-
-  // Dark ejection port cavity floor & subtle angled brass deflector behind the port.
+  // Raised action cover with radiused shoulders and a separate trigger housing.
+  m.use(PHOSPHATE);
+  m.loft([section(-181, 21, 51, 38), section(-171, 23, 56, 37, 0.52),
+    section(-145, 23, 59, 37, 0.51), section(21, 23, 59, 37, 0.51),
+    section(47, 22, 56, 36), section(71, 20, 50, 32)], { capStart: true, capEnd: true });
+  m.loft([section(8, 22, 53, -14, 0.45), section(42, 23, 55, -13, 0.51),
+    section(60, 22, 49, -8), section(79, 21, 47, 4), section(89, 16, 43, 19)], { capEnd: true });
+  const cheek = poly([[REC_FRONT, 0.04], [-0.165, 0.049], [0.031, 0.049],
+    [0.059, 0.037], [0.055, 0.001], [0.026, -0.012], [-0.093, -0.012],
+    [-0.112, -0.017], [-0.169, -0.017], [REC_FRONT, -0.009]], 0.006, 2);
+  m.at([0.019, 0, 0], null, () => m.side(cheek, 0.007, { bevel: 0.0015,
+    holes: [rect(-0.118, 0.014, -0.014, 0.044, 0.008)] }));
+  m.at([-0.019, 0, 0], null, () => m.side(cheek, 0.007, { bevel: 0.0015,
+    holes: [slot(-0.147, 0.032, -0.099, 0.032, 0.0075)] }));
+  m.use(NYLON);
+  m.side(poly([[-0.132, -0.009], [-0.124, -0.021], [-0.036, -0.023],
+    [0.037, -0.036], [0.082, -0.015], [0.077, 0.013], [0.025, 0.005],
+    [0.012, -0.005]], 0.006, 2), 0.042, { bevel: 0.002 });
   m.use(F.black);
-  m.at([0.008, 0.03, portZ], null, () => m.box(0.01, 0.029, 0.092, 0));
-  m.use(F.steelDark);
-  m.at([REC_W + 0.002, 0.032, -0.015], null, () => m.side(poly([
-    [-0.006, -0.009], [0.008, -0.009], [0.006, 0.012], [-0.004, 0.009],
-  ], 0.001), 0.0045, { bevel: 0.0008 }));
-
-  // Sculpted side armour ribs and cross-pins along the receiver flanks.
-  m.use(F.parkerized);
-  m.at([-REC_W - 0.001, 0.016, -0.048], null, () => m.box(0.0025, 0.042, 0.215, 0.0012));
-  m.at([REC_W + 0.001, -0.002, -0.048], null, () => m.box(0.0025, 0.024, 0.215, 0.0012));
-  m.use(F.bureauRed);
-  m.at([-REC_W - 0.0025, 0.031, -0.05], null, () => m.box(0.0008, 0.003, 0.145, 0.0002));
+  m.at([0, 0.011, -0.072], null, () => m.box(0.016, 0.057, 0.2, 0.003));
+  m.use(BLUE);
+  m.at([0, -0.016, -0.063], null, () => m.top(rect(-0.021, -0.107, 0.021, 0.109, 0.009), 0.012,
+    { holes: [rect(-0.013, -0.087, 0.013, -0.002, 0.008)], bevel: 0.0018 }));
   m.mirror(() => {
-    screwX(m, REC_W + 0.002, 0.006, -0.01, 1, 0.0024, F.steelDark);
-    screwX(m, REC_W + 0.002, -0.006, -0.095, 1, 0.0024, F.steelDark);
-    screwX(m, REC_W + 0.002, 0.004, -0.15, 1, 0.0024, F.steelDark);
+    for (const z of [-0.154, -0.013, 0.032]) screwX(m, REC_W, -0.002, z, 1, 0.0036, F.steelDark);
   });
-
-  // Iconic large SPAS-12 right-side bolt-release / carrier-latch button ahead of the trigger guard.
-  m.use(F.steel);
-  m.at([REC_W + 0.003, -0.007, -0.056], null, () => m.box(0.0048, 0.011, 0.026, 0.001));
+  // Load witness window above the counter and a matching shell in the hand.
+  m.at([-0.012, 0.032, -0.092], null, () => {
+    shell12(m);
+    marks(m, 'Window');
+  });
+  // Stepped counter bezel keyed into the bottom lip of the receiver.
+  m.at([-0.023, 0.005, -0.088], [0, -Math.PI / 2, 0], () => {
+    m.use(BLUE);
+    m.front(poly([[-0.066, 0.011], [0.065, 0.011], [0.057, -0.011], [-0.056, -0.011]], 0.004),
+      0.006, { bevel: 0.0013 });
+    m.use(F.black);
+    m.front(rect(-0.049, -0.007, 0.049, 0.007, 0.002), 0.007, { bevel: 0.0007 });
+    m.at([0, 0, 0.0036], null, () => m.screen('ammo', 0.092, 0.0095));
+    for (const z of [-0.055, 0.055]) m.at([z, 0, 0.003], null, () => screw(m, 0.002));
+  });
+  m.use(BLUE);
+  m.at([-0.0226, 0.032, -0.123], null, () => m.side(slot(-0.024, 0, 0.024, 0, 0.0105), 0.002,
+    { holes: [slot(-0.024, 0, 0.024, 0, 0.0075)], bevel: 0.00045 }));
+  m.at([-0.0226, 0.03, -0.042], [0, -Math.PI / 2, 0], () => m.decal('crucible', 0.067, 0.009, 0xc1beb0));
+  m.at([-0.0226, 0.019, -0.04], [0, -Math.PI / 2, 0], () => m.decal('cal12', 0.045, 0.006, 0xa4a6a6));
   m.use(F.steelDark);
-  for (let i = 0; i < 4; i++) {
-    m.at([REC_W + 0.0056, -0.007, -0.064 + i * 0.0052], null, () => m.box(0.001, 0.0085, 0.0016, 0));
-  }
-
-  // Left-flank recessed shell-counter readout screen (8 shells standard, 11 with extended tube).
+  m.at([0.023, -0.003, -0.066], null, () => m.side(slot(-0.012, 0, 0.012, 0, 0.006), 0.006, { bevel: 0.001 }));
   m.use(F.black);
-  m.at([-REC_W - 0.0024, 0.014, -0.056], null, () => m.box(0.0012, 0.014, 0.098, 0.0004));
-  m.at([-REC_W - 0.0032, 0.014, -0.056], [0, -Math.PI / 2, 0], () => m.screen('ammo', 0.092, 0.0095));
-
-  // Under-receiver loading port trough and silver shell lifter ramp.
-  m.use(F.black);
-  m.at([0, -0.0205, -0.098], null, () => m.box(0.025, 0.002, 0.098, 0));
-  m.use(F.steel);
-  m.at([0, -0.019, -0.096], [0.06, 0, 0], () => m.box(0.018, 0.0026, 0.072, 0.0006));
-
-  // Top Picatinny optic rail across the receiver roof.
-  m.at([0, REC_TOP + 0.0005, 0], null, () => rail(m, 0.056, -0.142, 0.0212, F.steelDark));
-
-  // Rear protective ghost-ring iron sight (auto-hidden via `irons: 'rearSight'` when `billhookDot` is fitted).
-  m.part('rearSight', [0, RAIL_TOP, 0.036], () => {
-    m.use(F.anodized);
-    m.at([0, 0.0035, 0], null, () => m.box(0.028, 0.007, 0.024, 0.0012));
-    // Twin angled protective ears flanking the aperture ring.
-    m.mirror(() => m.at([0.0115, 0.0125, 0], null, () => m.side(poly([
-      [0.01, -0.007], [-0.01, -0.007], [-0.007, 0.013, 0.002], [0.007, 0.013, 0.002],
-    ], 0.001), 0.0038, { bevel: 0.0007 })));
-    m.use(F.steelDark);
-    m.at([0, 0.0162, 0], null, () => m.pipe(0.0086, 0.006, 0.012, 24));
-    m.mirror(() => screwX(m, 0.0148, 0.0035, 0.002, 1, 0.002, F.steel));
+  for (let i = 0; i < 6; i++) m.at([0.026, -0.003, -0.076 + i * 0.004], null, () => m.side(slot(0, -0.003, 0, 0.003, 0.0008, 3), 0.0008, { bevel: 0.00025 }));
+  // Swept safety paddle and hinge boss on the shooter's side.
+  m.at([-0.023, 0.017, 0.021], null, () => {
+    m.use(BLUE);
+    m.side(poly([[-0.026, 0.013], [-0.022, 0.003], [-0.004, -0.006],
+      [0.008, -0.006], [0.009, 0.006], [-0.012, 0.01]], 0.004, 2), 0.006, { bevel: 0.001 });
+    screwX(m, -0.003, 0, 0, -1, 0.004);
+    m.use(F.bureauRed);
+    m.at([0, 0.015, -0.006], [0, Math.PI / 2, 0], () => m.cyl(0.0024, 0.002, 12, 0));
   });
+  m.use(BLUE);
+  m.side(poly([[-0.104, 0.056], [-0.088, 0.063], [0.047, 0.063], [0.057, 0.051]], 0.002), 0.019, { bevel: 0.0012 });
+  aperture(m, 0.08, 0.036, 0.019, 0.0022, PHOSPHATE);
+}
+
+function marks(m: Mesher, at: 'Window' | 'Shell'): void {
+  for (const [id, color] of [['slug', F.steel], ['dragon', DRAGON], ['dart', DART]] as const) {
+    m.part(id + at, [0, 0, 0], () => loadBand(m, color));
+  }
 }
 
 function grip(m: Mesher): void {
-  // Ergonomic black polymer SPAS-12 combat pistol grip with finger swells and stippled side panels.
-  m.use(F.polymer);
-  m.side(poly([
-    [0.03, -0.018], [0.076, -0.018, 0.004], [0.114, -0.108, 0.006],
-    [0.072, -0.118, 0.006], [0.044, -0.045, 0.006], [0.03, -0.026],
-  ], 0.003), 0.031, { bevel: 0.0032 });
-  // Stippled side grip scales and heel cap.
-  m.use(F.polymerStipple);
-  m.mirror(() => m.at([0.0156, 0, 0], null, () => m.side(poly([
-    [0.044, -0.034], [0.074, -0.032], [0.105, -0.102, 0.004], [0.076, -0.109, 0.004], [0.052, -0.048],
-  ], 0.002), 0.0022, { bevel: 0.0008 })));
-  m.use(F.steelDark);
-  m.at([0, -0.114, 0.093], [0.22, 0, 0], () => m.box(0.033, 0.006, 0.044, 0.0015));
-
-  // Heavy squared-off combat trigger guard with cross-bolt safety.
-  m.use(F.anodized);
-  const guardOut = poly([
-    [-0.038, -0.018], [-0.044, -0.032, 0.004], [-0.032, -0.054, 0.006],
-    [0.036, -0.054, 0.006], [0.046, -0.024, 0.004], [0.046, -0.018],
-  ], 0.002);
-  const guardHole = poly([
-    [-0.032, -0.021], [-0.036, -0.032, 0.004], [-0.026, -0.047, 0.004],
-    [0.03, -0.047, 0.004], [0.039, -0.023, 0.003], [0.039, -0.021],
-  ], 0.002);
-  m.side(guardOut, 0.014, { bevel: 0.0012, holes: [guardHole] });
-  // Red-ringed cross-bolt fire selector/safety behind the trigger bow.
+  m.at([0, 0, 0], [-Math.PI / 2, 0, 0], () => {
+    m.use(NYLON);
+    m.loft([section(-122, 17, -61, -114), section(-115, 20, -55, -117),
+      section(-109, 19, -55, -111), section(-95, 18, -52, -105),
+      section(-76, 19, -45, -103), section(-58, 19, -38, -96),
+      section(-41, 18, -34, -90), section(-30, 17, -29, -84),
+      section(-20, 19, -22, -86), section(0, 21, -11, -83)], { capStart: true, capEnd: true });
+    m.use(F.rubber);
+    m.loft([section(-127, 16, -62, -112), section(-124, 20, -56, -116),
+      section(-119, 20, -56, -116)], { capStart: true, capEnd: true });
+  });
+  m.mirror(() => {
+    m.use(F.rubber);
+    m.at([0.016, 0, 0], null, () => m.side(poly([[0.039, -0.031], [0.066, -0.113],
+      [0.106, -0.113], [0.077, -0.04], [0.057, -0.031]], 0.009), 0.0075, { bevel: 0.002 }));
+    m.use(NYLON);
+    for (let i = 0; i < 5; i++) m.at([0.0196, -0.059 - i * 0.01, 0.064 + i * 0.0036], null,
+      () => m.side(slot(-0.009, 0, 0.015, -0.004, 0.002, 3), 0.002, { bevel: 0.0007 }));
+  });
+  m.use(BLUE);
+  m.side(poly([[-0.044, -0.016], [-0.036, -0.049, 0.011], [-0.021, -0.056, 0.009],
+    [0.028, -0.056, 0.009], [0.049, -0.015]], 0.004), 0.015, {
+    holes: [rect(-0.031, -0.049, 0.032, -0.022, 0.012)], bevel: 0.0013 });
   m.use(F.bureauRed);
-  m.at([0, -0.026, 0.036], [0, Math.PI / 2, 0], () => m.cyl(0.0046, 0.018, 12, 0.0005));
-  m.use(F.steel);
-  m.at([0, -0.026, 0.036], [0, Math.PI / 2, 0], () => m.cyl(0.0038, 0.022, 12, 0.0006));
+  m.at([0, -0.026, 0.027], [0, Math.PI / 2, 0], () => {
+    m.cyl(0.005, 0.019, 14, 0.0006);
+    m.use(F.steelDark);
+    m.cyl(0.004, 0.023, 14, 0.0006);
+  });
 }
 
-/**
- * Iconic SPAS-12 top-folding perforated steel skeleton stock & curved arm-brace J-hook, extended rearward in combat
- * configuration so the top receiver rail and reflex sight stay completely clear while showcasing the unmistakable silhouette.
- */
+/** Stamped cheek channel, diagonal tension rods and the curved arm hook. */
 function stock(m: Mesher): void {
-  // Heavy top-folding hinge knuckle block + cross-pivot steel pin at the rear of the receiver.
-  m.use(F.steelDark);
-  m.at([0, 0.042, REC_REAR + 0.008], null, () => m.box(0.042, 0.026, 0.024, 0.002));
-  m.use(F.steel);
-  m.at([0, 0.047, REC_REAR + 0.011], [0, Math.PI / 2, 0], () => m.cyl(0.0068, 0.05, 16, 0.0008));
-
-  // Twin stamped-steel skeleton side rails sweeping back from the hinge to the buttplate.
-  m.use(F.parkerized);
-  const railSide = poly([
-    [REC_REAR + 0.012, 0.052], [REC_REAR + 0.012, 0.034],
-    [0.348, 0.014, 0.004], [0.348, 0.034, 0.004],
-  ], 0.002);
-  m.mirror(() => m.at([0.0165, 0, 0], null, () => m.side(railSide, 0.0055, { bevel: 0.0009 })));
-
-  // Lower diagonal stamped-steel skeleton brace struts framing the stock triangle.
-  const lowerStrut = poly([
-    [REC_REAR + 0.004, 0.004], [REC_REAR + 0.004, -0.012],
-    [0.348, -0.068, 0.004], [0.348, -0.052, 0.004],
-  ], 0.002);
-  m.mirror(() => m.at([0.0145, 0, 0], null, () => m.side(lowerStrut, 0.005, { bevel: 0.0008 })));
-
-  // Perforated flat top bridge spanning the upper rails with 6 real rectangular cutout slots.
-  m.use(F.anodized);
-  m.at([0, 0.038, 0.214], [0.062, 0, 0], () => {
-    const holes: ReturnType<typeof rect>[] = [];
-    for (let i = 0; i < 6; i++) {
-      const z = -0.104 + i * 0.041;
-      holes.push(rect(-0.0088, z - 0.012, 0.0088, z + 0.012, 0.0025));
-    }
-    m.at([0, 0, 0], [-Math.PI / 2, 0, 0], () => {
-      m.front(rect(-0.0185, -0.128, 0.0185, 0.128, 0.002), 0.0042, { bevel: 0.0007, holes });
+  m.use(BLUE);
+  m.at([0, 0.041, 0.079], [0, Math.PI / 2, 0], () => m.cyl(0.019, 0.052, 24, 0.0016));
+  m.mirror(() => {
+    // The folded channel widens at the locking hinge and at the heel.
+    m.use(PHOSPHATE);
+    const holes = Array.from({ length: 5 }, (_, i) => {
+      const z = 0.128 + i * 0.042;
+      const y = 0.04 - (z - 0.079) * 0.111;
+      return poly([[z - 0.017, y + 0.01], [z + 0.016, y + 0.0065],
+        [z + 0.01, y - 0.0095], [z - 0.017, y - 0.006]], 0.004, 2);
+    });
+    m.at([0.019, 0, 0], null, () => m.side(poly([[0.069, 0.046], [0.087, 0.058],
+      [0.328, 0.031], [0.349, 0.03], [0.35, -0.021], [0.309, 0.001], [0.127, 0.018],
+      [0.094, -0.001], [0.068, 0.006]], 0.006, 2), 0.005, { bevel: 0.001, holes }));
+    m.use(STAMPED);
+    m.at([0.022, 0.041, 0.21], null, () => m.side(slot(-0.11, 0.012, 0.115, -0.013, 0.002, 3), 0.003, { bevel: 0.0007 }));
+    m.at([0.024, 0.041, 0.079], [0, Math.PI / 2, 0], () => {
+      m.lathe([[0.008, 0.003], [0.012, 0.003], [0.013, 0.002], [0.013, -0.003]], 20);
+      m.use(F.blued);
+      m.lathe([[0, 0.003], [0.0078, 0.003], [0.0078, 0]], 16);
+    });
+    screwX(m, 0.027, 0.041, 0.079, 1, 0.0055);
+    m.use(BLUE);
+    m.at([0.022, 0.012, 0.085], null, () => m.side(slot(-0.007, 0.009, 0.011, 0, 0.006), 0.007,
+      { bevel: 0.001 }));
+    screwX(m, 0.0255, 0.012, 0.094, 1, 0.0035, STAMPED);
+    // Lower strut under tension between the hinge lug and the hook pivot.
+    m.at([0.016, -0.023, 0.215], [0.296, 0, 0], () => {
+      m.use(BLUE);
+      m.lathe([[0.007, 0.136], [0.007, 0.104], [0.005, 0.097], [0.005, -0.085],
+        [0.007, -0.089], [0.007, -0.128]], 12);
     });
   });
-
-  // Rear steel buttplate & ribbed rubber recoil pad.
+  m.use(PHOSPHATE);
+  m.at([0, 0.043, 0.213], [0.111, 0, 0], () => m.top(rect(-0.021, -0.129, 0.021, 0.135, 0.005), 0.004,
+    { holes: slotRow(0, -0.093, 0, 0.109, 6, 0.009, 0.021), bevel: 0.0009 }));
+  m.use(BLUE);
+  m.loft([section(329, 15, 26, -57, 0.55, 3), section(339, 22, 32, -74, 0.49, 3),
+    section(352, 23, 32, -78, 0.5, 3)], { capStart: true });
+  m.use(F.rubber);
+  m.loft([section(352, 23, 32, -78, 0.5, 3), section(356, 24, 34, -82, 0.54, 3),
+    section(366, 23, 33, -81, 0.54, 3), section(371, 19, 29, -77, 0.64, 3)], { capEnd: true });
+  m.use(NYLON);
+  for (let i = -5; i <= 5; i++) m.at([0, -0.024 + i * 0.0085, 0.371 - i * 0.0005], null,
+    () => m.box(0.028 - i * i * 0.00045, 0.0035, 0.003, 0.0007));
   m.use(F.steelDark);
-  m.at([0, -0.018, 0.348], null, () => m.box(0.038, 0.106, 0.012, 0.002));
+  m.at([0, -0.064, 0.338], [0, Math.PI / 2, 0], () => m.cyl(0.009, 0.049, 20, 0.001));
+  m.use(BLUE);
+  m.tube([[0, -0.064, 0.338], [0, -0.091, 0.325], [0, -0.112, 0.301],
+    [0, -0.119, 0.264], [0, -0.11, 0.229], [0, -0.094, 0.209]], 0.008, { samples: 20, seg: 10 });
   m.use(F.rubber);
-  m.at([0, -0.018, 0.362], null, () => m.box(0.039, 0.108, 0.018, 0.004));
-  m.mirror(() => m.at([0.0195, -0.018, 0.348], [0, Math.PI / 2, 0], () => rivet(m, 0.002)));
-
-  // Signature SPAS-12 curved steel arm-brace J-hook pivoting from the buttplate toe & sweeping forward under the stock!
-  m.use(F.steel);
-  m.at([0, -0.066, 0.34], [0, Math.PI / 2, 0], () => m.cyl(0.006, 0.044, 14, 0.0008));
-  m.use(F.parkerized);
-  const hookProfile = poly([
-    [0.342, -0.062], [0.342, -0.075], [0.312, -0.116, 0.018], [0.252, -0.124, 0.02],
-    [0.214, -0.102, 0.014], [0.222, -0.09, 0.004], [0.256, -0.109, 0.012],
-    [0.304, -0.102, 0.012], [0.328, -0.066, 0.006],
-  ], 0.002);
-  m.side(hookProfile, 0.028, { bevel: 0.0016 });
-  // Dark rubber sleeve pad on the hook's curved underside.
-  m.use(F.rubber);
-  m.at([0, -0.114, 0.268], [0, 0, 0], () => m.box(0.031, 0.009, 0.048, 0.0025));
+  m.tube([[0, -0.11, 0.303], [0, -0.118, 0.275], [0, -0.116, 0.245], [0, -0.105, 0.22], [0, -0.093, 0.209]],
+    0.0105, { samples: 16, seg: 12 });
+  m.at([0, -0.093, 0.209], [0.95, 0, 0], () => m.lathe([[0.0095, 0.006], [0.0107, 0.004],
+    [0.0107, 0], [0.0096, -0.003], [0, -0.005]], 16));
+  m.mirror(() => screwX(m, 0.0245, -0.064, 0.338, 1, 0.005, PHOSPHATE));
 }
 
 function barrelAndShroud(m: Mesher): void {
-  // Heavy blued 12-gauge combat barrel running from receiver to muzzle.
   m.at([0, BORE, 0], null, () => {
     m.use(F.barrel);
-    m.lathe([
-      [0.0142, REC_FRONT, 0], [0.0142, -0.215], [0.0124, -0.228],
-      [0.012, MUZZLE + 0.044], [0.0146, MUZZLE + 0.04], [0.0146, MUZZLE + 0.004],
-      [0.0132, MUZZLE, 0.0008], [0.0096, MUZZLE, 0],
-    ], 24);
-    // Deep black 12-gauge bore cavity + ported cylinder-choke gas slots near the crown.
+    m.lathe([[0.017, -0.17], [0.017, -0.212], [0.014, -0.224], [0.014, -0.658],
+      [0.0155, -0.662], [0.0155, -0.68], [0.014, MUZZLE], [0.01, MUZZLE]], 26);
     m.use(F.black);
-    m.lathe([[0.0096, MUZZLE, 0], [0.0093, MUZZLE + 0.034, 0], [0, MUZZLE + 0.0345, 0]], 18);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.25;
-      m.at([Math.cos(a) * 0.0142, Math.sin(a) * 0.0142, MUZZLE + 0.022], [0, 0, a], () => m.box(0.0018, 0.0036, 0.016, 0.0003));
+    m.lathe([[0.01, MUZZLE], [0.0095, -0.681], [0.0095, -0.637], [0, -0.637]], 20);
+    // Folded jacket. The broad side vents sit above the slide and the
+    // transverse slots in the crown expose the blued barrel from the hip.
+    m.use(STAMPED);
+    m.at([0, 0, -0.372], null, () => {
+      m.at([0, 0.025, 0], null, () => m.top(rect(-0.017, -0.194, 0.017, 0.194, 0.003), 0.003,
+        { holes: slotRow(0, -0.167, 0, 0.167, 11, 0.012, 0.014, 0), bevel: 0.00065 }));
+      const vents = Array.from({ length: 11 }, (_, i) => {
+        const z = (i - 5) * 0.0334;
+        return rect(z - 0.011, 0.002, z + 0.011, 0.017, 0.0045, 1);
+      });
+      m.mirror(() => {
+        m.at([0.022, 0, 0], null, () => m.side(poly([[-0.194, -0.005], [-0.172, -0.014],
+          [0.194, -0.014], [0.194, 0.022], [-0.194, 0.022]], 0.004, 2), 0.003, { holes: vents, bevel: 0.0007 }));
+        m.front(poly([[0.015, 0.0265], [0.019, 0.026], [0.0235, 0.022],
+          [0.0235, 0.019], [0.0205, 0.019], [0.015, 0.024]], 0.0007, 2), 0.388, { bevel: 0.0005 });
+        m.at([0.023, -0.002, 0], null, () => m.side(slot(-0.17, 0, 0.173, 0, 0.0017, 3), 0.003, { bevel: 0.0006 }));
+      });
+    });
+    m.use(BLUE);
+    for (const z of [-0.186, -0.558]) {
+      m.at([0, 0.005, z], null, () => m.front(rect(-0.024, -0.021, 0.024, 0.022, 0.008, 2), 0.013, { bevel: 0.001 }));
+      m.mirror(() => screwX(m, 0.024, 0, z, 1, 0.0037));
     }
-    // Machined steel thread-protector collar ring right behind the ported choke.
-    m.use(F.steel);
-    m.lathe([[0.0148, MUZZLE + 0.042, 0], [0.015, MUZZLE + 0.037], [0.0148, MUZZLE + 0.035, 0]], 24);
-  });
-
-  // Wide boxy SPAS-12 perforated barrel heat shield with real open cooling slots exposing the barrel inside!
-  // U-channel arched profile in XY around the barrel bore.
-  const shieldBridge = poly([
-    [-0.0215, 0.014], [-0.0215, 0.044, 0.004], [-0.0145, 0.0545, 0.004],
-    [0.0145, 0.0545, 0.004], [0.0215, 0.044, 0.004], [0.0215, 0.014],
-    [0.0172, 0.014], [0.0172, 0.041, 0.003], [0.0118, 0.0498, 0.003],
-    [-0.0118, 0.0498, 0.003], [-0.0172, 0.041, 0.003], [-0.0172, 0.014],
-  ], 0.001);
-  m.use(F.parkerized);
-  // 13 spaced U-channel cooling bridges (open 14 mm slots between every bridge show the barrel).
-  for (let i = 0; i < 13; i++) {
-    const z = -0.194 - i * 0.0315;
-    m.at([0, 0, z], null, () => m.front(shieldBridge, 0.0155, { bevel: 0.0008 }));
-  }
-  // Longitudinal side shroud rails and central sight rib tying the cooling bridges into a rigid boxy jacket.
-  m.use(F.anodized);
-  m.mirror(() => m.at([0.0202, 0.0175, -0.382], null, () => m.box(0.0044, 0.008, 0.415, 0.0009)));
-  m.at([0, 0.0535, -0.382], null, () => m.box(0.0135, 0.0045, 0.415, 0.0009));
-  // Subtle cooling-vent side rivets along the lower shroud rail.
-  m.mirror(() => {
-    for (let i = 0; i < 4; i++) screwX(m, 0.0226, 0.0175, -0.22 - i * 0.11, 1, 0.0018, F.steel);
-  });
-
-  // Heavy protective front sight ramp, twin sight ears, and glowing green-amber front post bead.
-  m.at([0, BORE, -0.618], null, () => {
-    m.use(F.anodized);
-    m.lathe([[0.0124, 0.014, 0], [0.0154, 0.012], [0.0154, -0.012], [0.0124, -0.014, 0]], 20);
-    m.at([0, 0.022, 0], null, () => m.box(0.014, 0.022, 0.022, 0.0014));
-    m.mirror(() => m.at([0.0085, 0.035, 0], null, () => m.side(poly([
-      [0.011, -0.012], [-0.009, -0.012], [-0.007, 0.014, 0.002], [0.006, 0.014, 0.002],
-    ], 0.001), 0.0032, { bevel: 0.0006 })));
-    m.use(F.steelDark);
-    m.at([0, 0.036, -0.001], null, () => m.box(0.0032, 0.013, 0.006, 0.0005));
-    // Glowing front sight dot sitting at world y = BORE + 0.0425 = 0.0745.
-    m.glow('sight', () => m.at([0, 0.0425, 0.0024], null, () => m.cyl(0.0015, 0.0018, 10, 0)));
+    m.at([0, 0, -0.618], null, () => {
+      m.lathe([[0.014, 0.02], [0.0175, 0.015], [0.0175, -0.011], [0.014, -0.015]], 24);
+      m.side(poly([[0.022, 0.013], [0.007, 0.034], [-0.007, 0.034], [-0.012, 0.013]], 0.002), 0.014, { bevel: 0.0015 });
+      m.mirror(() => m.at([0.007, 0.036, 0], [0, 0, -0.16], () => m.side(slot(0, -0.007, 0, 0.01, 0.004), 0.003, { bevel: 0.0007 })));
+      m.at([0, 0.037, 0], [-Math.PI / 2, 0, 0], () => m.cyl(0.0025, 0.011, 14, 0.0005));
+      m.glow('sight', () => m.at([0, 0.0425, 0], null, () => m.cyl(0.0018, 0.005, 12, 0)));
+    });
   });
 }
 
+/** A deeply ribbed slide with a flared hand stop and a separate moulded
+ * lip running under the vents. The rib peaks sweep back at the heel. */
 function forend(m: Mesher): void {
-  // Chunky ribbed SPAS-12 black polymer combat forend wrapping the lower tube (non-pumping in semi-auto).
-  const core = poly([
-    [-0.023, -0.025, 0.005], [0.023, -0.025, 0.005], [0.0255, -0.01, 0.004],
-    [0.0255, 0.012, 0.003], [0.018, 0.0165, 0.002], [-0.018, 0.0165, 0.002],
-    [-0.0255, 0.012, 0.003], [-0.0255, -0.01, 0.004],
-  ], 0.002);
-  m.use(F.polymer);
-  m.at([0, 0, -0.32], null, () => m.front(core, 0.265, { bevel: 0.0025 }));
-
-  // 9 aggressive transverse rubberized grip ribs wrapping the belly & flanks of the forend.
-  const rib = poly([
-    [-0.0248, -0.0272, 0.005], [0.0248, -0.0272, 0.005], [0.0274, -0.01, 0.004],
-    [0.0274, 0.008, 0.003], [-0.0274, 0.008, 0.003], [-0.0274, -0.01, 0.004],
-  ], 0.002);
-  m.use(F.rubber);
-  for (let i = 0; i < 9; i++) {
-    const z = -0.21 - i * 0.0275;
-    m.at([0, 0, z], null, () => m.front(rib, 0.012, { bevel: 0.0015 }));
+  const rib = (z: number, width: number, depth: number): V3[] => {
+    const half = [[0, 15], [22, 15], [width - 3, 11], [width, 6], [width, -7],
+      [width - 2, -depth * 0.65], [width * 0.67, 2 - depth], [width * 0.36, -depth], [0, -depth]];
+    return [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [-x, y])].reverse()
+      .map(([x, y]): V3 => [x / 1000, y / 1000, (z + y * 0.12) / 1000]);
+  };
+  const ribs = [rib(-475, 24, 24), rib(-468, 33, 35), rib(-460, 35, 36), rib(-452, 34, 31)];
+  for (let i = 0; i < 11; i++) {
+    const z = -449 + i * 21;
+    const w = 32 - 1.5 * Math.sin(i * Math.PI / 10);
+    ribs.push(rib(z, w - 5, 22), rib(z + 6, w - 5, 22), rib(z + 9, w, 28), rib(z + 18, w, 28));
   }
-
-  // Front stainless/dark gas-port collar & mode-selector ring right ahead of the forend.
-  m.at([0, TUBE, -0.462], null, () => {
-    m.use(F.steelDark);
-    m.lathe([[0.015, 0.012, 0], [0.0195, 0.01], [0.0195, -0.01], [0.015, -0.012, 0]], 20);
-    m.use(F.steel);
-    m.at([0, -0.019, 0], null, () => m.box(0.014, 0.005, 0.014, 0.001));
+  ribs.push(rib(-218, 28, 23), rib(-211, 33, 30), rib(-201, 34, 31), rib(-187, 25, 19));
+  m.use(NYLON);
+  m.loft(ribs, { capStart: true, capEnd: true });
+  m.mirror(() => {
+    m.use(F.polymer);
+    m.at([0.026, 0, 0], null, () => m.side(poly([[-0.472, -0.002], [-0.464, 0.022],
+      [-0.439, 0.027], [-0.222, 0.027], [-0.19, 0.016], [-0.188, 0.002]], 0.005),
+      0.012, { bevel: 0.002 }));
+    m.use(F.rubber);
+    m.at([0.032, 0.017, -0.331], null, () => m.side(slot(-0.103, 0, 0.103, 0, 0.004, 4), 0.002, { bevel: 0.0006 }));
+    screwX(m, 0.034, -0.003, -0.462, 1, 0.004, PHOSPHATE);
   });
+  m.use(BLUE);
+  m.at([0, -0.034, -0.461], null, () => m.top(rect(-0.013, -0.009, 0.013, 0.008, 0.004), 0.009, { bevel: 0.001 }));
 }
 
 function tubeAndClamps(m: Mesher): void {
-  // Base 8-shell under-barrel tubular magazine.
   m.at([0, TUBE, 0], null, () => {
     m.use(F.blued);
-    m.lathe([[0.0144, REC_FRONT, 0], [0.0144, -0.612, 0]], 22);
-    // Standard short knurled magazine tube cap (hidden via `hides: 'tubeCap'` when `billhookTube` is fitted).
-    m.part('tubeCap', [0, 0, 0], () => {
+    m.lathe([[0.0144, REC_FRONT], [0.0144, -0.456], [0.019, -0.461], [0.019, -0.469],
+      [0.0144, -0.472], [0.0144, -0.612]], 24);
+    for (const extended of [false, true]) m.part(extended ? 'tubeExt' : 'tubeCap', [0, 0, 0], () => {
+      const end = extended ? TUBE_EXT_END : TUBE_END;
+      m.use(BLUE);
+      if (extended) {
+        m.lathe([[0.0144, -0.612], [0.0162, -0.614], [0.0162, -0.635],
+          [0.0148, -0.638], [0.0148, -0.661], [0.0168, -0.664], [0.0168, -0.676],
+          [0.0152, -0.68], [0.0152, end + 0.035], [0.014, end + 0.032], [0.014, end + 0.023]], 22, { chamfer: 0 });
+        m.use(STAMPED);
+        m.lathe([[0.0166, -0.667], [0.017, -0.668], [0.017, -0.672], [0.0166, -0.673]], 20);
+        lockingRing(m, -0.624, 0.0173, 0.014, 20);
+        m.use(PARK);
+        m.at([0, 0, -0.648], null, () => {
+          m.front(slot(0, 0, 0, BORE - TUBE, 0.018, 10), 0.013, { bevel: 0.0008 });
+          m.mirror(() => screwX(m, 0.018, 0.017, 0, 1, 0.0033));
+        });
+      }
       m.use(F.steelDark);
-      m.at([0, 0, -0.622], null, () => knurl(m, 0.0172, 0.018, F.steelDark, 24, 0.0006));
-      m.lathe([
-        [0.0144, -0.612, 0], [0.0175, -0.614], [0.0175, -0.632, 0],
-        [0.0148, TUBE_END], [0, TUBE_END, 0],
-      ], 22);
-      m.use(F.steel);
-      m.at([0, -0.003, TUBE_END - 0.003], null, () => m.cyl(0.0038, 0.006, 10, 0.0006));
+      m.lathe([[0.0144, end + 0.023], [0.017, end + 0.021], [0.017, end + 0.005],
+        [0.014, end + 0.001], [0.011, end], [0.009, end + 0.002], [0, end + 0.002]], 24);
+      lockingRing(m, end + 0.013, 0.0182, 0.012, 20);
+      m.at([0, 0, end + 0.002], [0, Math.PI, 0], () => screw(m, 0.004, BLUE));
     });
   });
-
-  // Heavy figure-8 barrel-to-magazine clamp collar at z = -0.585 with twin side accessory rail stubs.
-  const figure8 = poly([
-    [-0.019, -0.02, 0.005], [0.019, -0.02, 0.005], [0.021, -0.002, 0.004],
-    [0.0175, 0.015, 0.003], [0.02, 0.032, 0.005], [0.0155, 0.048, 0.005],
-    [-0.0155, 0.048, 0.005], [-0.02, 0.032, 0.005], [-0.0175, 0.015, 0.003], [-0.021, -0.002, 0.004],
-  ], 0.002);
-  m.use(F.anodized);
+  m.use(BLUE);
   m.at([0, 0, -0.585], null, () => {
-    m.front(figure8, 0.024, { bevel: 0.0014 });
-    m.mirror(() => {
-      screwX(m, 0.0205, 0.015, 0, 1, 0.0025, F.steel);
-      // Short side accessory rail lug for light (-X) and laser (+X).
-      m.use(F.steelDark);
-      m.at([0.0225, 0.014, 0], null, () => m.box(0.005, 0.014, 0.032, 0.0008));
-    });
-  });
-
-  // Extended 11-shell magazine tube mod (`billhookTube`, hides `tubeCap`): extends prominently past the muzzle!
-  m.part('tubeExt', [0, 0, 0], () => {
-    m.at([0, TUBE, 0], null, () => {
-      // Heavy knurled coupling nut joining the extension onto the factory tube at z = -0.612.
-      m.use(F.steelDark);
-      m.at([0, 0, -0.614], null, () => knurl(m, 0.0178, 0.02, F.steelDark, 26, 0.0007));
-      m.lathe([[0.0144, -0.602, 0], [0.0176, -0.604], [0.0176, -0.624], [0.0146, -0.626, 0]], 22);
-      // Extended blued steel tube protruding past the barrel muzzle to -0.766.
-      m.use(F.blued);
-      m.lathe([[0.0144, -0.624, 0], [0.0144, -0.766, 0]], 22);
-      // Ribbed steel extended end cap with protective bumper ring at -0.785.
-      m.use(F.steelDark);
-      m.at([0, 0, -0.773], null, () => knurl(m, 0.0172, 0.014, F.steelDark, 24, 0.0006));
-      m.lathe([
-        [0.0144, -0.764, 0], [0.0172, -0.766], [0.0172, -0.78, 0],
-        [0.0142, TUBE_EXT_END], [0, TUBE_EXT_END, 0],
-      ], 22);
-      m.use(F.brass);
-      m.at([0, 0, -0.758], null, () => m.lathe([[0.0148, 0.0018, 0], [0.015, 0], [0.0148, -0.0018, 0]], 22));
-    });
-    // Forward support clamp locking the extended tube to the barrel right behind the muzzle collar.
-    m.use(F.parkerized);
-    m.at([0, 0, -0.666], null, () => {
-      m.front(figure8, 0.018, { bevel: 0.0012 });
-      m.mirror(() => screwX(m, 0.0202, 0.015, 0, 1, 0.0023, F.steel));
-    });
-  });
-}
-
-/** Right-side tactical laser aiming module (`billhookLam`), opposite the left-side weapon light. */
-function laserModule(m: Mesher): void {
-  m.part('lam', [0.025, 0.014, -0.585], () => {
-    // Clamp bracket gripping the right rail stub.
-    m.use(F.anodized);
-    m.at([0.003, 0, 0], null, () => m.box(0.008, 0.018, 0.044, 0.0012));
-    // Sculpted aluminum laser housing pod extending outboard on +X.
-    m.at([0.014, 0, -0.004], null, () => {
-      m.box(0.019, 0.022, 0.062, 0.0022);
-      // Windage & elevation adjustment turrets.
-      m.use(F.steel);
-      screwY(m, 0, 0.0114, 0.006, 0.0024, F.steel);
-      screwX(m, 0.0098, 0, 0.006, 1, 0.0024, F.steel);
-      // Rear rubber activation pad.
-      m.use(F.rubber);
-      m.at([0, 0, 0.032], null, () => m.box(0.013, 0.015, 0.004, 0.001));
-      // Front black bezel, lens glass, and glowing red laser diode.
-      m.use(F.black);
-      m.at([0, 0, -0.0315], null, () => m.cyl(0.0066, 0.0036, 18, 0.0005));
-      m.glass(() => m.at([0, 0, -0.0334], null, () => m.cyl(0.0052, 0.0006, 18, 0)));
-      m.glow('laser', () => m.at([0, 0, -0.0338], null, () => m.cyl(0.0013, 0.0003, 10, 0)));
-    });
+    m.front(slot(0, TUBE, 0, BORE, 0.019, 12), 0.019, { bevel: 0.0012 });
+    m.mirror(() => screwX(m, 0.019, 0.015, 0, 1, 0.0035));
+    m.tube([[-0.01, -0.017, 0], [0.01, -0.017, 0], [0.014, -0.03, 0.004], [-0.014, -0.03, 0.004]],
+      0.0015, { closed: true, samples: 16, seg: 7 });
   });
 }
 
@@ -395,33 +324,20 @@ function buildBillhook(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   barrelAndShroud(m);
   forend(m);
   tubeAndClamps(m);
-  laserModule(m);
-
-  // Low-profile open reflex sight (`billhookDot`) on a slim rail clamp riser over the receiver Picatinny rail.
-  m.part('rmrBase', [0, RAIL_TOP, -0.048], () => {
-    m.use(F.anodized);
-    m.at([0, 0.0022, 0], null, () => m.box(0.028, 0.0052, 0.044, 0.001));
-    m.mirror(() => screwX(m, 0.0146, 0.0022, 0.004, 1, 0.0022, F.steelDark));
-  });
-  const dotLook = openReflex(m, [0, RAIL_TOP + 0.0042, -0.048], {
-    name: 'rmr', scale: 1.18, relief: 0.25, finish: F.anodized, accent: F.steelDark,
-  });
-
-  // Left-side weapon light (`billhookLight`), mounted opposite `billhookLam` so both stack cleanly with zero collision.
-  weaponLight(m, [-0.0345, 0.014, -0.585], -Math.PI / 2);
-
-  // Reciprocating semi-auto steel bolt carrier & signature hooked charging handle.
+  const dotLook = reflex(m, RAIL_TOP, -0.048, 0.005, BLUE, F.steelDark);
+  sideMount(m, [-0.035, 0.014, -0.595], false);
+  sideMount(m, [0.035, 0.014, -0.595], true);
   m.part('bolt', [0.002, BORE - 0.001, -0.068], () => {
     m.use(F.steel);
-    m.box(0.028, 0.025, 0.082, 0.0015);
+    m.at([0.011, 0, 0], null, () => m.side(rect(-0.054, -0.018, 0.059, 0.016, 0.008), 0.012, { bevel: 0.002 }));
     m.use(F.steelDark);
-    m.at([0.0142, 0.003, -0.004], null, () => m.box(0.0016, 0.008, 0.052, 0.0005));
-    // Hooked SPAS-12 charging handle jutting cleanly to the right (+X).
-    m.use(F.anodized);
-    m.at([0.024, 0, -0.018], null, () => {
-      m.box(0.022, 0.009, 0.011, 0.0014);
-      m.at([0.01, 0, 0.006], [0, Math.PI / 2, 0], () => knurl(m, 0.0062, 0.012, F.steelDark, 14, 0.0005));
-    });
+    m.at([0.017, 0.006, 0], null, () => m.side(slot(-0.046, 0, 0.021, 0, 0.002), 0.001, { bevel: 0.0004 }));
+    m.use(BLUE);
+    m.tube([[0.014, 0, -0.018], [0.029, 0, -0.018], [0.038, 0, -0.012], [0.039, 0, -0.003]],
+      0.005, { samples: 10, seg: 10 });
+    m.at([0.039, 0, -0.006], null, () => m.lathe([[0, 0.009], [0.005, 0.009],
+      [0.0072, 0.007], [0.0072, 0.004], [0.006, 0.003], [0.006, -0.005],
+      [0.0072, -0.006], [0.0072, -0.009], [0.006, -0.011], [0, -0.011]], 16, { chamfer: 0 }));
   });
 
   // Curved steel trigger.
@@ -434,20 +350,20 @@ function buildBillhook(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   });
 
   // 12-gauge shell carried by the off-hand during reload.
-  m.part('shell', [0, -0.032, -0.105], () => shell12(m, F.red));
+  m.part('shell', [0, -0.032, -0.105], () => { shell12(m); marks(m, 'Shell'); });
 
   const model = new Model(m, kit.mats, {
-    glows: { sight: [0x9cff3a, 6], dot: OPTIC_GLOWS.dot, laser: [0xff3020, 7], torch: TORCH },
+    glows: { sight: [0x9cff3a, 6], dot: OPTIC_GLOWS.dot, laser: LASER_GLOW, torch: TORCH },
     screens: { ammo: [240, 22] },
   });
   model.socket('muzzle', [0, BORE, MUZZLE - 0.004]);
   model.socket('eject', [REC_W + 0.004, BORE + 0.002, -0.068]);
-  model.socket('lam', [0.014, 0, -0.038], [0, 0, 0], 'lam');
+  lamSocket(model);
   model.hand('gripR', [0.019, -0.064, 0.074], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.support('gripL', [-0.002, -0.026, -0.32]);
   model.hand('shellHold', [-0.017, 0.0, -0.03], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'shell');
   model.hand('boltHold', [0.034, -0.004, -0.018], [0, -0.9, 0.4], [-0.25, -0.35, -0.9], 'bolt');
-  return { model, dotLook: { ...dotLook, also: 'rmrBase' } };
+  return { model, dotLook };
 }
 
 function clip(a: Anim): void {
@@ -553,6 +469,9 @@ export function billhookDef(kit: Kit): ViewDef {
     animate: clip,
     readout: a => drawCount(a, 'ammo', 2, a.magSize, '#ff8c2a'),
     mods: {
+      billhookSlug: { part: 'slugWindow', also: 'slugShell' },
+      billhookDragon: { part: 'dragonWindow', also: 'dragonShell' },
+      billhookFlechette: { part: 'dartWindow', also: 'dartShell' },
       billhookDot: dotLook,
       billhookLam: { part: 'lam', laser: 'lam' },
       billhookLight: { part: 'light' },
