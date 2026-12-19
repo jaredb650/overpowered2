@@ -324,9 +324,12 @@ The camera eases 30° past a full left spin at the end of the chamber, then snap
 impact, with the ankle 1.57 m in front of the camera.
 
 **Fists** (`models/fists.ts`) use two moving wrist sockets. Taps alternate a left jab and a quick right.
-The five loaded punches carry the striking glove from the edge, through the aim point at the damage frame,
-to the far side. The free hand covers the cheek and clears the path as the shoulder turns. A hit compresses
-the elbow before the follow-through. Plate and wall hits stop the turn. The hand returns on a separate arc.
+The shoulder leads the wrist on both taps and all five loaded punches. On a miss the glove keeps its
+incoming speed and direction through the damage frame, then slows over 29% of the remaining clip on
+taps or 39% on loaded swings. The free hand covers the cheek and clears the path as the shoulder turns.
+A body hit compresses the elbow and checks the glove before a loaded swing carries across to the far
+side. Plate and wall hits stop the turn where contact occurred. The shoulder draws back first, then
+the wrist loops home and settles after a small dip (12 mm on taps, 19 mm on loaded swings).
 
 `HandCtl.shoulderLift` raises the sleeve anchor in metres. `alignForearm` blends the elbow onto the
 knuckle line using `Arm.solve`'s forearm direction. The hook brings the elbow level with the glove,

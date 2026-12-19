@@ -21,10 +21,41 @@ function hands() {
 
 describe('bare-handed punches', () => {
   for (const [load, minDepth, lead] of [
-    [null, 0.8, true], ['up', 0.88, false], ['left', 0.62, true], ['right', 0.62, false],
+    [null, 0.8, true], [null, 0.8, false], ['up', 0.88, false], ['left', 0.62, true], ['right', 0.62, false],
     ['overhead', 0.77, false], ['thrust', 0.6, false],
   ] as const) {
-    const swing = load ? PUNCHES[load] : jab;
+    const swing = load ? PUNCHES[load] : lead ? jab : MELEE.fists.chain[1]!;
+    it(`${swing.move} leads with the shoulder, coasts through a miss and settles after the pullback`, () => {
+      const { left, right, pose, punch, a } = hands();
+      const wrist = lead ? left : right;
+      const arm = lead ? a.left : a.right;
+      const rest = wrist.position.clone();
+      if (load) pose({ swing: 'load', load, swingP: 0.16 });
+      const start = wrist.position.clone();
+      const impact = swing.impact!;
+      punch(swing, impact * 0.4);
+      const lift = arm.shoulderLift;
+      const early = wrist.position.distanceTo(start);
+      const step = 0.0001;
+      punch(swing, impact - step);
+      const before = wrist.position.clone();
+      punch(swing, impact);
+      const contact = wrist.position.clone();
+      expect(lift / arm.shoulderLift).toBeGreaterThan(0.6);
+      expect(early / contact.distanceTo(start)).toBeLessThan(0.5);
+      punch(swing, impact + step);
+      const incoming = contact.clone().sub(before);
+      const outgoing = wrist.position.clone().sub(contact);
+      expect(incoming.length() / (step * swing.seconds)).toBeGreaterThan(4);
+      expect(outgoing.distanceTo(incoming)).toBeLessThan(incoming.length() * 0.02);
+
+      punch(swing, impact + (1 - impact) * 0.9);
+      expect(wrist.position.z).toBeGreaterThan(rest.z + 0.005);
+      expect(wrist.position.distanceTo(rest)).toBeLessThan(0.035);
+      punch(swing, 1);
+      expect(wrist.position.distanceTo(rest)).toBeLessThan(1e-6);
+    });
+
     it(`${swing.move} extends on the hit frame, keeps the other glove high and recovers`, () => {
       const { left, right, pose, punch } = hands();
       const l = left.position.clone();
@@ -62,6 +93,19 @@ describe('bare-handed punches', () => {
       expect(arm.alignForearm).toBe(0);
     },
   );
+
+  it('brakes a hook on flesh and preserves travel already made before a late wall hit', () => {
+    const { right, pose, punch } = hands();
+    const swing = PUNCHES.right;
+    pose({ swing: 'load', load: 'right', swingP: 0.16 });
+    const u = swing.impact! + 0.02 / swing.seconds;
+    punch(swing, u);
+    const miss = right.position.clone();
+    punch(swing, u, 0.02);
+    expect(right.position.x).toBeGreaterThan(miss.x + 0.06);
+    pose({ contactKind: 'hard', contact: 0 });
+    expect(right.position.distanceTo(miss)).toBeLessThan(1e-6);
+  });
 
   it('checks a hook against a hard surface and brings the elbow back with a guard cancel', () => {
     const { a, left, pose, punch } = hands();
