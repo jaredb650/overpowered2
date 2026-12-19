@@ -44,8 +44,6 @@ function hook(side: -1 | 1): Stroke {
 const STROKES = {
   light1: { left: true, lift: 0.13, load: LEAD, contact: [-0.009, -0.018, -0.811, 0.28, -0.39, 0.09],
     arc: [-0.069, 0.033, 0.068], through: [0.068, 0.019, -0.086, 0, -0.05, -0.1], returnArc: [-0.023, -0.091, 0.025] },
-  light2: { left: false, lift: 0.16, load: REAR, contact: [-0.014, -0.025, -0.824, 0.25, 0.43, -0.06],
-    arc: [0.086, 0.057, 0.066], through: [-0.092, -0.012, -0.086, 0, 0.09, 0.1], returnArc: [0.046, -0.086, 0.028] },
   heavyUp: { left: false, lift: 0.33, load: [0.285, -0.113, -0.271, 0.82, 0.35, -1.15],
     contact: [-0.032, -0.007, -0.883, 0.25, 0.47, 0.11], arc: [0.09, 0.056, 0.021],
     through: [-0.414, 0.037, 0.309, -0.03, 0.68, 0.22], returnArc: [0.052, -0.114, 0.006] },
@@ -95,7 +93,7 @@ function boxing(model: Model): (a: Anim) => void {
     // Shoulder starts the throw, wrist accelerates late, knuckles turn over last.
     const impact = Math.max(0.01, a.impact);
     const t = seg(u, 0, impact);
-    const quick = stroke === STROKES.light1 || stroke === STROKES.light2;
+    const quick = stroke === STROKES.light1;
     const overhead = stroke === STROKES.heavyOverhead;
     const speed = quick ? 1.18 : 1.42; // slope of drive at contact
     const drive = t * t * (1 + (2 - speed) * (1 - t));

@@ -126,7 +126,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   },
   fists: {
     name: 'Fists', key: '5',
-    role: 'Tap to jab. Keep tapping for a left-right combo. Hold and release for a power cross.',
+    role: 'Tap for a left jab. Hold and release for a power cross.',
     note: 'Hold with A or D for hooks, W for an overhand right, S for an uppercut. Right click guards melee. Time it to parry. Bullets get through.',
   },
   sword: {
