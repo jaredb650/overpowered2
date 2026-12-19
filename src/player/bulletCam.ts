@@ -29,7 +29,8 @@ export class BulletCam {
   private readonly distance: number;
 
   private constructor(start: Vector3, point: Vector3, private readonly hand: number,
-    private readonly radius: number, private readonly arc: number, private readonly chestOffset: number) {
+    private readonly radius: number, private readonly arc: number, private readonly chestOffset: number,
+    private readonly length: number) {
     this.point = point.clone();
     this.distance = point.distanceTo(start);
     this.direction = point.clone().sub(start).normalize();
@@ -42,8 +43,11 @@ export class BulletCam {
   }
 
   /** Match the arriving slope of gravity-driven projectiles with a quadratic through both endpoints. */
-  static replay(start: Vector3, point: Vector3, terminal: Vector3, radius: number, clear: CameraClear,
+  static replay(start: Vector3, point: Vector3, terminal: Vector3,
+    framing: number | { range: number; length: number }, clear: CameraClear,
     hand: 1 | -1 = 1, chestY = point.y): BulletCam | null {
+    const radius = typeof framing === 'number' ? framing : framing.range;
+    const length = typeof framing === 'number' ? 0 : framing.length;
     const distance = start.distanceTo(point);
     if (!Number.isFinite(distance) || distance < 5 || Math.abs(point.y - start.y) > distance * 0.96) return null;
     const run = Math.hypot(point.x - start.x, point.z - start.z);
@@ -51,7 +55,7 @@ export class BulletCam {
     const arc = point.y - start.y - slope * run;
     if (!Number.isFinite(arc) || Math.abs(arc) > distance) return null;
     for (const sign of [hand, -hand]) {
-      const cam = new BulletCam(start, point, sign, radius, arc, MathUtils.clamp(chestY - point.y, -0.55, 1.2));
+      const cam = new BulletCam(start, point, sign, radius, arc, MathUtils.clamp(chestY - point.y, -0.55, 1.2), length);
       // Sweep both arcs, including the swing behind the round and the kick at contact.
       // Never sweep across the hard cut. Allow a tighter bend for long models.
       const steps = Math.max(5, Math.ceil(Math.sqrt((Math.abs(arc) + radius) / 0.06)));
@@ -107,7 +111,10 @@ export class BulletCam {
       eye.copy(bullet).addScaledVector(side, range * Math.sin(angle))
         .addScaledVector(direction, -range * Math.cos(angle))
         .addScaledVector(up, r * (0.24 - 0.09 * swing));
-      look.copy(bullet).addScaledVector(direction, r * (long ? -0.18 + 0.24 * swing : -0.165 + 0.67 * swing * swing));
+      // Keep the heel of long rounds in frame through the swing, then reveal the target.
+      const extra = Math.max(0, this.length - 0.34 * r);
+      const offset = r * (long ? -0.18 + 0.24 * swing : -0.165 + 0.67 * swing * swing);
+      look.copy(bullet).addScaledVector(direction, offset - extra * (0.5 + 1.05 * swing));
       this.fov = 38 + 6 * swing;
       this.drift = this.hand * (1 - 0.78 * swing);
     } else {
@@ -117,12 +124,14 @@ export class BulletCam {
       // On a low hit, back up and lead higher to keep the collapse in view.
       // Head shots need less headroom and more space below the strike.
       const low = Math.max(0, this.chestOffset);
-      const wide = (long ? 1.68 : 1) + low * 0.82;
+      // Leave room behind the impact for the incoming shaft or shell. Ease out with the fall.
+      const tail = Math.max(0, this.length - 0.1) * (1 - fall);
+      const wide = (long ? 1.68 : 1) + low * 0.82 + tail * 0.75;
       eye.copy(point).addScaledVector(direction, (-1.14 + 0.45 * close - 0.65 * fall - 0.14 * kick) * wide)
         .addScaledVector(side, (1.15 - 0.28 * close) * wide + 0.57 * fall + 0.055 * kick)
         .addScaledVector(up, 0.03 + 0.09 * close - 0.35 * fall + 0.045 * kick)
         .addScaledVector(UP, low * 0.56);
-      look.copy(point).addScaledVector(direction, (-0.43 + 0.39 * close) * wide + 0.31 * fall)
+      look.copy(point).addScaledVector(direction, (-0.43 + 0.39 * close) * wide + 0.31 * fall - tail * (0.48 - 0.24 * close))
         .addScaledVector(up, 0.05 + 0.045 * close - 0.55 * fall + 0.018 * kick)
         .addScaledVector(UP, this.chestOffset * (0.48 + 0.24 * fall));
       this.fov = 43 - 4 * close + 12 * fall + 4 * kick + 8 * low;

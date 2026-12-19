@@ -1139,7 +1139,8 @@ export class Projectiles {
     if (!world) {
       const res = combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
       if (res.killed && p.team === 'player' && !p.cosmetic && !p.throughWall && (p.kind === 'stake' || p.kind === 'shell')) {
-        this.ctx.bulletCam?.projectile(p.kind, p.spawnOrigin, point, dir, enemy);
+        const kind = p.kind === 'stake' ? 'stake' : p.source === 'howitzer' ? 'howitzer' : p.flak ? 'flak' : 'shell';
+        this.ctx.bulletCam?.projectile(kind, p.spawnOrigin, point, dir, enemy);
       }
       return res;
     }

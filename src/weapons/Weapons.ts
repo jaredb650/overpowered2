@@ -3236,7 +3236,7 @@ export class Weapons implements WeaponSystem, Guard {
     const planned = mattock && def.fling && !lock && !def.raufoss && !this.altLoaded.has(def.id) ? mattock.plan(eye, fwd, cone, random, pellets, def.ellipse) : 0;
     const gib = shot.gib ?? false;
     let next = 1;
-    c.bulletCam?.beginVolley(def, eye);
+    c.bulletCam?.beginVolley(def, eye, def.raufoss || this.altLoaded.has(def.id));
     for (let i = 0; i < pellets; i++) {
       // Barrels together: each one's share of the pellets leaves it, with its own flash, report and shove.
       if (two && next < barrels && i >= (pellets * next) / barrels) this.secondBarrel(def, two, barrel + next, next++);

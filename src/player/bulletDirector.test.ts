@@ -219,11 +219,11 @@ describe('projectile presentation', () => {
   it('reads the modified load, including single darts and slug conversions', () => {
     expect(shapeOf(WEAPONS.shotgun)).toBe('pellet');
     expect(shapeOf({ ...WEAPONS.shotgun, load: 'flechette' })).toBe('flechette');
-    expect(shapeOf({ ...WEAPONS.tacker, load: 'needle' })).toBe('flechette');
+    expect(shapeOf({ ...WEAPONS.tacker, load: 'needle' })).toBe('needle');
     expect(shapeOf({ ...WEAPONS.billhook, pellets: 1 })).toBe('slug');
-    expect(shapeOf({ ...WEAPONS.mattock, pellets: 1, slug: true })).toBe('slug');
+    expect(shapeOf({ ...WEAPONS.mattock, pellets: 1, slug: true })).toBe('mattockSlug');
     expect(shapeOf(WEAPONS.sabot)).toBe('sabot');
-    expect(shapeOf(WEAPONS.smg)).toBe('round');
+    expect(shapeOf(WEAPONS.smg)).toBe('pistol');
   });
 
   it('batches dark lead shot and alpha-blended condensation in the same fan', () => {
@@ -237,7 +237,7 @@ describe('projectile presentation', () => {
     const wake = fan.getObjectByName('bullet.vapor') as InstancedMesh;
     expect(wake.count).toBe(2);
     expect(wake.material).toMatchObject({ transparent: true, depthWrite: false, blending: NormalBlending });
-    const round = visual.place('round', cam, [], 0);
+    const round = visual.place('rifle', cam, [], 0);
     expect(round.getObjectByName('bullet.vapor')).toBeDefined();
     expect(round.children.every(piece => (piece as InstancedMesh).material instanceof MeshStandardMaterial
       || piece.name === 'bullet.vapor')).toBe(true);

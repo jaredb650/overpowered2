@@ -7,7 +7,8 @@ import { threatensPlayer, underThreat } from '../enemies/bulletThreat';
 import { messBudget } from '../gore/mess';
 import type { WeaponDef } from '../weapons/data';
 import { BulletCam, ENTRY, STRETCH } from './bulletCam';
-import { radius, shapeOf, ShotVisual, type FollowUp, type ProjectileShape, type Shape } from './shotVisual';
+import type { RoundFinish } from './bulletVisual';
+import { models, shapeOf, ShotVisual, type FollowUp, type ProjectileShape, type Shape } from './shotVisual';
 
 const SCALE = 'bulletCam';
 const HANDS = 'bulletCamHands';
@@ -26,6 +27,7 @@ interface Finish {
   point: Vector3;
   dir: Vector3;
   kind: Shape;
+  finish?: RoundFinish;
   hand: 1 | -1;
   chestY: number;
   spread: Vector3[];
@@ -36,6 +38,7 @@ export class BulletDirector {
   enabled = true;
   private pending: Finish | null = null;
   private volley?: WeaponDef;
+  private finish?: RoundFinish;
   private pose?: Pose;
   private buffered = false;
   private readonly followUps: FollowUp[] = [];
@@ -72,7 +75,7 @@ export class BulletDirector {
       if (!def || d.source !== def.id || d.throughWall || d.trick === 'bank'
         || (d.type !== 'bullet' && d.type !== 'pellet')) return;
       this.lethalIndex = this.count - 1;
-      this.record(shapeOf(def), this.origin, d.point, d.dir, enemy);
+      this.record(shapeOf(def), this.origin, d.point, d.dir, enemy, this.finish);
     });
     events.on('wave:clear', () => { this.clearFrame = time.frame; });
     events.on('wave:start', () => this.cancel());
@@ -134,10 +137,11 @@ export class BulletDirector {
     return true;
   }
 
-  beginVolley(def: WeaponDef, start: Vector3): void {
+  beginVolley(def: WeaponDef, start: Vector3, raufoss = def.raufoss): void {
     this.volley = undefined;
     if (!this.eligible() || def.load === 'flash' || def.load === 'rubber') return;
     this.volley = def;
+    this.finish = raufoss ? 'raufoss' : def.load;
     this.origin.copy(start);
     this.count = 0;
     this.lethalIndex = -1;
@@ -152,7 +156,9 @@ export class BulletDirector {
     const plane = delta.dot(dir);
     const stop = Math.min(corpseAt ?? Infinity, origin.distanceTo(end));
     if (plane < 0 || stop < plane - 2.5 || delta.addScaledVector(dir, -plane).lengthSq() > 9) return;
-    this.followUps.push({ kind: shapeOf(this.volley), origin: origin.clone(), dir: dir.clone(), stop, plane, launch: live.seconds });
+    this.followUps.push({
+      kind: shapeOf(this.volley), finish: this.finish, origin: origin.clone(), dir: dir.clone(), stop, plane, launch: live.seconds,
+    });
   }
 
   ray(dir: Vector3): void {
@@ -172,7 +178,7 @@ export class BulletDirector {
     if (!this.live && this.eligible()) this.record(kind, start, point, dir, enemy);
   }
 
-  private record(kind: Shape, start: Vector3, point: Vector3, dir: Vector3, enemy: EnemyInstance): void {
+  private record(kind: Shape, start: Vector3, point: Vector3, dir: Vector3, enemy: EnemyInstance, finish?: RoundFinish): void {
     if (enemy.machine || enemy.isBoss) return;
     this.discardPending();
     const pose = this.pose?.uid === enemy.uid ? this.pose : undefined;
@@ -181,7 +187,7 @@ export class BulletDirector {
     // from hiding the strike. The planner still tries the other side around cover.
     const hand = dir.x * Math.cos(enemy.yaw) - dir.z * Math.sin(enemy.yaw) < 0 ? -1 : 1;
     this.pending = {
-      kind, pose, hand, chestY: enemy.center.y, uid: enemy.uid, frame: this.ctx.time.frame,
+      kind, finish, pose, hand, chestY: enemy.center.y, uid: enemy.uid, frame: this.ctx.time.frame,
       start: start.clone(), point: point.clone(), dir: dir.clone(), spread: [],
     };
   }
@@ -205,7 +211,7 @@ export class BulletDirector {
     if (underThreat(c)) { this.discardPending(); return; }
     if (clear && messBudget().clearAtBreak) { this.discardPending(); return; }
     const delta = new Vector3();
-    const cam = BulletCam.replay(shot.start, shot.point, shot.dir, radius[shot.kind],
+    const cam = BulletCam.replay(shot.start, shot.point, shot.dir, models[shot.kind],
       (a, b) => !c.physics.sweepCapsule(a, 0.1, 0, delta.subVectors(b, a)), shot.hand, shot.chestY);
     if (!cam) { this.discardPending(); return; }
     this.pending = null;
@@ -278,7 +284,7 @@ export class BulletDirector {
     const flying = seconds < cam.contact;
     const long = shot.kind === 'stake' || shot.kind === 'spear';
     const model = seconds <= cam.contact || (!long && seconds < cam.contact + ENTRY)
-      ? this.visual.place(shot.kind, cam, shot.spread, seconds) : null;
+      ? this.visual.place(shot.kind, cam, shot.spread, seconds, shot.finish) : null;
     const burst = this.followUps.length ? this.visual.follow(this.followUps, seconds) : null;
     const drift = render.post.bulletDrift;
     const spray = this.spray;

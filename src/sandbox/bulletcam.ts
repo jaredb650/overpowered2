@@ -1,4 +1,5 @@
 /** /?sandbox=bulletcam  ·  Space plays again, hold Ctrl to stretch, Enter skips.
+ * Try &weapon=ultramag&mod=ultramagHyper. Repeat mod for attachments.
  * Staged in the Test Range. The demo can delay its one shot until contact because
  * the soldier is held still. Live play uses a confirmed result (docs/proposals/bullet-cam.md). */
 import * as THREE from 'three';
@@ -8,7 +9,9 @@ import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Waves } from '../enemies/waves';
 import { HumanoidBone } from '../characters/rig';
 import { BulletCam, ENTRY, STRETCH } from '../player/bulletCam';
-import { radius, ShotVisual } from '../player/shotVisual';
+import { WEAPONS } from '../weapons/data';
+import { moddedDef, MOD_ORDER, MODS } from '../weapons/mods';
+import { models, shapeOf, ShotVisual } from '../player/shotVisual';
 
 const V = THREE.Vector3;
 const SCALE = 'bulletCamDemo';
@@ -27,12 +30,23 @@ export default async function bulletcam(params: URLSearchParams) {
   const start = new V(0, 0, 13);
   const end = new V(0, 0, 13 - distance);
   const visual = new ShotVisual();
+  // Stage a single ray so different calibers can be compared on the same path.
+  const base = Object.values(WEAPONS).find(w => w.id === params.get('weapon')
+    && !w.round && !w.bellows && (w.mode === 'auto' || w.mode === 'semi' || w.mode === 'spin')) ?? WEAPONS.harrow;
+  ctx.weapons.give(base.id);
+  const mods = params.getAll('mod');
+  for (const id of MOD_ORDER) {
+    if (!mods.includes(id) || MODS[id].weapon !== base.id || MODS[id].patch.round) continue;
+    ctx.weapons.grantMod?.(id);
+    ctx.weapons.fitMod?.(id);
+  }
+  const weapon = moddedDef(base.id, ctx.weapons.fitted ?? new Set());
+  const kind = shapeOf(weapon);
   const rings = render.scene.getObjectByName('fx.trailRings');
   const ringLayers = rings?.layers.mask;
   let round: THREE.Group | undefined;
   document.getElementById('ui')!.style.visibility = 'hidden';
-  ctx.weapons.give('harrow');
-  ctx.weapons.switchTo('harrow');
+  ctx.weapons.switchTo(weapon.id);
   player.teleport(start, 0);
   player.pitch = -0.3 / distance;
   const variant = params.get('take');
@@ -58,7 +72,7 @@ export default async function bulletcam(params: URLSearchParams) {
     hit = true;
     target.scriptedNpc = target.dummy = false;
     ctx.combat.fireRay(origin, dir, {
-      team: 'player', source: 'harrow', damage: variant === 'plate' || variant === 'front' ? 60 : 160,
+      team: 'player', source: weapon.id, damage: variant === 'plate' || variant === 'front' ? 60 : 160,
       force: 20, armorPiercing: variant !== 'plate',
     });
   }
@@ -92,11 +106,11 @@ export default async function bulletcam(params: URLSearchParams) {
     dir.setFromMatrixPosition(bone.matrixWorld).add(new V(0, 0.045, 0)).sub(origin).normalize();
     target.scriptedNpc = false;
     const contact = enemies.raycast(origin, dir, distance + 2, true);
-    ctx.audio.play('harrow2_shot', { unaffectedByTime: true });
+    if (weapon.sounds.length) ctx.audio.play(weapon.sounds[0].id, { unaffectedByTime: true });
     ctx.viewmodel.fire();
-    ctx.fx.muzzleFlash(ctx.viewmodel.muzzle(new V()), dir, 'carbine');
+    ctx.fx.muzzleFlash(ctx.viewmodel.muzzle(new V()), dir, weapon.muzzle);
     if (contact && contact.enemy === target && !params.has('baseline')) {
-      shot = BulletCam.replay(origin, contact.point, dir, radius.round, clear, params.has('left') ? -1 : 1, target.center.y);
+      shot = BulletCam.replay(origin, contact.point, dir, models[kind], clear, params.has('left') ? -1 : 1, target.center.y);
     }
     if (!shot) return impact();
     rings?.layers.disableAll();
@@ -134,7 +148,7 @@ export default async function bulletcam(params: URLSearchParams) {
     delta.subVectors(cam.look, cam.eye);
     seat.yaw = Math.atan2(-delta.x, -delta.z);
     seat.pitch = Math.atan2(delta.y, Math.hypot(delta.x, delta.z));
-    round = visual.place('round', cam, [], elapsed);
+    round = visual.place(kind, cam, [], elapsed, weapon.load);
     if (!round.parent) render.scene.add(round);
     round.visible = elapsed < cam.contact + ENTRY;
   };
