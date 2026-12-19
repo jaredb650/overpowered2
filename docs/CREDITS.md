@@ -72,6 +72,11 @@ All nine cues were encoded as mono 44.1 kHz MP3 at 160 kbit/s.
 
 The casing impacts in `public/audio/sfx/casings` were generated on 2026-12-12 with ElevenLabs Sound Generation v2 under the
 owner’s account. Individual contacts were isolated, layered, level-matched and encoded as mono 44.1 kHz 160 kbit/s MP3s.
+The nine Piledriver reload cues in `public/audio/sfx/guns/piledriver_*.mp3` layer existing Flail, autocannon,
+Judge, rocket launcher, Harrow, pump shotgun and Mattock recordings from this project. The owner's Flail
+charging recordings keep their original pitch. The mix uses slower mechanical layers underneath and separate
+brass rattles. The cues are mono 44.1 kHz MP3 at 160 kbit/s.
+
 
 - `casing_drop_pistol_1.mp3`, `casing_drop_pistol_2.mp3`, `casing_drop_pistol_3.mp3`, `casing_drop_pistol_4.mp3`
 - `casing_drop_rifle_1.mp3`, `casing_drop_rifle_2.mp3`, `casing_drop_rifle_3.mp3`, `casing_drop_rifle_4.mp3`

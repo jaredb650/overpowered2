@@ -250,6 +250,7 @@ describe('the heavy machine gun', () => {
     expect(fired).toBeLessThanOrEqual(Math.ceil(2 / hmg.interval) + 1);
     expect(r.combat.bursts.stats.bursts).toBe(0);
     expect(r.record.sounds.filter(id => id === 'hmg_shot').length).toBe(fired);
+    expect(r.record.tracers[0]!.kind).toBe('piledriver');
   });
 
   it('goes through an inner wall and the men behind it, losing some of its damage on the way', () => {

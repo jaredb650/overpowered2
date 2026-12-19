@@ -10,7 +10,8 @@ import { SMOKE, SPARK } from '../palette';
 import type { HeatSlugKind } from './heatSlug';
 import { augerTracer } from './augerTracer';
 import { wake, wakeMuzzle } from './sabot';
-import { isSupersonic, supersonic } from './supersonic';
+import { PILEDRIVER_BRAKE } from '../../weapons/piledriver';
+import { SUPERSONIC, isSupersonic, supersonic } from './supersonic';
 
 interface MuzzleFx {
   color: Rgb;
@@ -259,6 +260,7 @@ const BRAKES = {
   figure8: { back: [0.018, 0.052], half: 0.025, length: 0.58, width: 0.096, life: 0.047 },
   comp: { back: [0.019], half: 0.016, length: 0.23, width: 0.05, life: 0.044 },
   sabotBrake: { back: [0.035], half: 0.062, length: 1.14, width: 0.17, life: 0.062 },
+  piledriver: { ...PILEDRIVER_BRAKE, length: 0.915, width: 0.128, life: 0.052 },
   awl50: { back: [0.028, 0.074], half: 0.046, length: 1.22, width: 0.178, life: 0.064 },
   hmg: { back: [0.023, 0.056, 0.089], half: 0.047, length: 0.84, width: 0.117, life: 0.05 },
   autocannon: { back: [0.03, 0.07, 0.11, 0.15, 0.19], half: 0.072, length: 1.32, width: 0.19, life: 0.068 },
@@ -297,6 +299,8 @@ function vent(core: FxCore, layer: FlashLayer, brake: Brake, color: Rgb, world: 
   x: number, y: number, z: number, scale: number, birth: number): void {
   const j = BRAKES[brake];
   const comp = brake === 'comp';
+  // The rig socket is in model metres. FOV compensation applies to flame size only.
+  const portScale = brake === 'piledriver' ? 1 : scale;
   const count = j.back.length;
   for (let i = count - 1; i >= 0; i--) {
     const front = (count - 1 - i) / Math.max(1, count - 1);
@@ -306,7 +310,7 @@ function vent(core: FxCore, layer: FlashLayer, brake: Brake, color: Rgb, world: 
       const up = comp ? 1.24 : brake === 'figure8' ? (i ? 0.39 : -0.24) : 0.05;
       _jet.copy(_right).multiplyScalar(side).addScaledVector(_axis, 0.03 + front * 0.45)
         .addScaledVector(_up, up + rand(-0.075, 0.075)).normalize();
-      _side.set(x, y, z).addScaledVector(_axis, -j.back[i]! * scale).addScaledVector(_right, side * j.half * scale);
+      _side.set(x, y, z).addScaledVector(_axis, -j.back[i]! * portScale).addScaledVector(_right, side * j.half * portScale);
       layer.petal(_side.x, _side.y, _side.z, _jet.x, _jet.y, _jet.z, color, reach * rand(0.86, 1.14),
         j.width * scale, birth + delay, j.life - delay, 1.48, 0.5, count > 3 ? 2.5 : 4);
     }
@@ -390,7 +394,8 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
   if (follow) core.viewFlashes.begin(core, opts, px, py, pz);
   const brake = brakeOf(kind, opts?.pattern);
   const heavy = kind === 'autocannon' || kind === 'hmg' || kind.startsWith('mattock') || kind === 'auger';
-  const faceScale = inView ? Math.min(1, (heavy ? 0.51 : 0.34) / f.size) : 1;
+  const cap = inView ? Math.min(1, (heavy ? 0.51 : 0.34) / f.size) : 1;
+  const faceScale = brake === 'piledriver' ? cap * 1.12 : cap;
   stack(layer, f, px, py, pz, dx, dy, dz, birth, scale * faceScale);
 
   if (brake) {
@@ -580,6 +585,8 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
   carbine: { color: hot(0xffcb83, 1.8), width: 0.011, speed: 700, length: 12, core: 3.5, minPx: 0.85 },
   pistol: { color: hot(0xffc381, 1.5), width: 0.006, speed: 480, length: 5, core: 3, minPx: 0.7 },
   // 12 km/s: a 240 m shot crosses in 20 ms, a frame or so, so the dart reads as instant and every segment past each wall lands together.
+  piledriver: SUPERSONIC.piledriver.bolt,
+  piledriverRaufoss: SUPERSONIC.piledriverRaufoss.bolt,
   sabot: { color: hot(0x9fd0ff, 3.4), width: 0.05, speed: 12000, length: 120, core: 9, minPx: 2 },
   // The Awl's and every long barrel's are drawn by recipes/supersonic.ts (a bolt and torn air); these rows are not used.
   scout: { color: hot(0xd6e1eb, 1.5), width: 0.006, speed: 900, length: 24, core: 3, minPx: 0.6 },
@@ -632,7 +639,7 @@ export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width:
 // Conventional rounds in bullet time leave a short, cold wake. Energy weapons,
 // incendiaries and the Auger's authored vortex keep their distinct effects.
 const BALLISTIC = new Set<LineTracerKind>([
-  'bullet', 'heavy', 'enemy', 'carbine', 'pistol', 'scout', 'scoutLong', 'snipe', 'sabot',
+  'bullet', 'heavy', 'enemy', 'carbine', 'pistol', 'scout', 'scoutLong', 'piledriver', 'piledriverRaufoss', 'snipe', 'sabot',
   'ap', 'hp', 'plusP', 'flechette', 'needle', 'mattockBuck', 'mattockDart', 'mattockSlug',
 ]);
 const MIST = hot(0xd4dcea, 0.9);

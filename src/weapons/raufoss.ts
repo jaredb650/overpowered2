@@ -56,7 +56,7 @@ export class Raufoss {
     shot.burst = shot.blastRadius = undefined;
     shot.struck = list;
     // Its own tracer, fat and hot, so a Raufoss belt reads as one at a glance.
-    shot.tracer = 'raufoss';
+    shot.tracer = shot.source === 'piledriver' ? 'piledriverRaufoss' : 'raufoss';
     const res = this.combat.fireRay(origin, dir, shot);
     shot.struck = undefined;
 

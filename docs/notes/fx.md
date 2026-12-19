@@ -424,6 +424,12 @@ refresh, limit change, the buffer writes and no allocation).
 
 The owner did not like the "perfect line" tracers of the long barrels, and found bullet dust cartoony next to the 105.
 
+**Piledriver.** The `piledriver` and `piledriverRaufoss` tracers use the Awl's moving bolt and nose.
+They travel at 890 m/s with 0.23 s of widening vapour and 0.135 s of air distortion per point.
+The Raufoss belt has a wider amber streak. The standard belt continues the wake past penetrated walls.
+The `piledriver` muzzle pattern uses the recoiling crown and the same three paired port positions as the model.
+The central ignition is 12% larger than the shared HMG flash. Smoke and sparks drift free.
+
 **The fast rifle round (`recipes/supersonic.ts`).** `scout` (the Awl's ball) and `scoutLong` (every long barrel: `gimletLong`,
 `shearLong`, `awlBarrel`) were the Sabot's wake made thinner: a needle, a sheath and a vapour thread, three ruled lines laid muzzle
 to impact in one frame and held up to 0.9 s, plus a dotted string of smoke wisps. They are now:

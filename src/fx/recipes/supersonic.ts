@@ -19,10 +19,10 @@ import { hot, type Rgb } from '../layers/shared';
  * Everything is written once, when the shot is fired, into three fixed rings; nothing is allocated and nothing is touched again.
  * A shot that goes on past a wall is one shot: its later pieces start when the bolt gets there.
  */
-export type SupersonicKind = Extract<TracerKind, 'scout' | 'scoutLong'>;
+export type SupersonicKind = Extract<TracerKind, 'scout' | 'scoutLong' | 'piledriver' | 'piledriverRaufoss'>;
 
 export function isSupersonic(kind: TracerKind): kind is SupersonicKind {
-  return kind === 'scout' || kind === 'scoutLong';
+  return kind === 'scout' || kind === 'scoutLong' || kind === 'piledriver' || kind === 'piledriverRaufoss';
 }
 
 interface BoltFx {
@@ -44,7 +44,22 @@ interface SupersonicFx {
   shimmer: { radius: number; linger: number; strength: number } | null;
 }
 
+// At eight rounds a second the wake should break up before a third one stacks over it.
+const heavyBall: SupersonicFx = {
+  bolt: { speed: 890, length: 11, width: 0.017, color: hot(0xffdfae, 2.4), core: 6, minPx: 1.15 },
+  nose: { length: 0.84, width: 0.032, color: hot(0xfff3db, 2.3), core: 8, minPx: 1.8 },
+  vapor: { linger: 0.23, width: 0.022, wander: 0.074, alpha: 0.45, color: hot(0xd6e0ea, 0.9), heat: hot(0xffd7a3, 1.6) },
+  shimmer: { radius: 0.046, linger: 0.135, strength: 0.45 },
+};
+
 export const SUPERSONIC: Record<SupersonicKind, SupersonicFx> = {
+  piledriver: heavyBall,
+  piledriverRaufoss: {
+    ...heavyBall,
+    bolt: { ...heavyBall.bolt, width: 0.027, color: hot(0xff9b37, 3.6), core: 8 },
+    nose: { ...heavyBall.nose, width: 0.048, color: hot(0xffcf6b, 3.4) },
+    vapor: { ...heavyBall.vapor, heat: hot(0xff8422, 2.1) },
+  },
   scout: {
     bolt: { speed: 950, length: 10, width: 0.009, color: hot(0xffe8cc, 1.8), core: 4, minPx: 0.9 },
     nose: { length: 0.7, width: 0.02, color: hot(0xffe2b8, 1.4), core: 5, minPx: 1.4 },

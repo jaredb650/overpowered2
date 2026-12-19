@@ -5,6 +5,7 @@
  * units because the 60x spread between an SMG shot and a Hellfire rocket is the feel worth protecting.
  * Feel.shake converts them to camera trauma.
  */
+import { PILEDRIVER_RELOAD as PD } from './piledriver';
 import type { AmmoLoad, ExplosionKind, MuzzleKind, MuzzlePattern, SurfaceKind, TracerKind } from '../core/contracts';
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { Ellipse } from '../core/math';
@@ -428,6 +429,19 @@ function flailReload(partial: boolean): ReloadCue[] {
     [0.165, 'flail_box_out'], [0.335, 'flail_box_lift'], [0.478, 'flail_box_in'],
     [0.522, 'flail_belt_in'], [0.679, 'flail_cover_close'],
     [0.798, 'flail_charge_back'], [0.856, 'flail_charge_forward'],
+  );
+  return cues;
+}
+
+// Lead each contact by the measured transient in its recording.
+function piledriverReload(partial: boolean): ReloadCue[] {
+  const cues: ReloadCue[] = [[PD.latch - 0.026 / PD.seconds, 'piledriver_cover_open']];
+  if (partial) cues.push([0.116, 'piledriver_belt_out']);
+  cues.push(
+    [PD.detach - 0.04 / PD.seconds, 'piledriver_box_out'], [0.334, 'piledriver_box_lift'],
+    [PD.seat - 0.03 / PD.seconds, 'piledriver_box_in'], [PD.lay - 0.215 / PD.seconds, 'piledriver_belt_in'],
+    [PD.slam - 0.04 / PD.seconds, 'piledriver_cover_close'],
+    [PD.rear - 0.13 / PD.seconds, 'piledriver_charge_back'], [PD.home - 0.12 / PD.seconds, 'piledriver_charge_forward'],
   );
   return cues;
 }
@@ -1050,12 +1064,13 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   // stagger a Brute with its second round and not with every one. Its own unlock, as every weapon is.
   piledriver: {
     ...BASE, id: 'piledriver', name: 'PILEDRIVER', slot: 8, base: 'buzzsaw', mode: 'auto',
-    magSize: 50, reserve: 100, maxReserve: 150, reloadTime: 3, drawTime: 0.4,
+    magSize: 50, reserve: 100, maxReserve: 150, reloadTime: PD.seconds, drawTime: 0.4,
     interval: 0.12, damage: 90, spread: 0.004, severMult: 5, force: 48, headshotMult: 2,
     penetration: 2.4, bodyCost: 0.3, gib: 0.04, slow: 0.72, killStop: 0.03, impactScale: 1.8,
-    muzzle: 'hmg', tracer: 'heavy', casing: 'cannon',
+    muzzle: 'hmg', muzzlePattern: 'piledriver', tracer: 'piledriver', casing: 'cannon',
     sounds: [{ id: 'hmg_shot', pitchJitter: 0.03 }],
-    reloadFoley: [[0.05, 'reload_mag_out'], [0.5, 'reload_mag_in'], [0.8, 'piledriver_charge']], drawSound: 'weapon_draw_heavy',
+    reloadFoley: piledriverReload(false), tacticalReload: { scale: 1, foley: piledriverReload(true) },
+    drawSound: 'weapon_draw_heavy',
     recoil: 1, kick: 0.016, shake: 0.045, fovPunch: 1.3,
     climb: { pitch: 0.0028, yaw: 0.0016 },
     // Hold R for Raufoss and back (owner, 2026-11-16), so right click aims down the ladder again.

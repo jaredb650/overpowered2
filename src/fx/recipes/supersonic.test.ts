@@ -121,3 +121,12 @@ it('uses cold vapor for ordinary bullet-time shots and keeps energy weapons dist
   tracer(core, from, to, 'carbine');
   expect(live(core.lines.ring, core.now)).toBe(2);
 });
+
+it.each(['piledriver', 'piledriverRaufoss'] as const)('gives %s a travelling bolt and a wake short enough for automatic fire', kind => {
+  const { core } = makeCore();
+  tracer(core, new THREE.Vector3(), new THREE.Vector3(0, 0, -50), kind);
+  expect(live(core.lines.ring, core.now)).toBe(2);
+  expect(live(core.vapor.ring, core.now)).toBe(1);
+  expect(live(core.shimmer.wake, core.now)).toBe(1);
+  expect(SUPERSONIC[kind].vapor.linger).toBeLessThan(0.24);
+});
