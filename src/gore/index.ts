@@ -1244,7 +1244,7 @@ export class Gore implements GoreSystem {
       return;
     }
     const body = this.adopt(char);
-    this.beginCollapse(body, options?.duration ?? MuscleTuning.collapseSeconds, options?.velocity, options?.twitch, options?.hit, options?.strength);
+    this.beginCollapse(body, options);
   }
 
   /** How many bodies may die on their feet at once. */
@@ -1292,7 +1292,7 @@ export class Gore implements GoreSystem {
         // Legacy ghost-pinned fallback: most of the round into where its feet are heading.
         rag.applyImpulse(hit.bone, hit.point, _v.copy(hit.dir).multiplyScalar(hit.force * (1 - MuscleTuning.carryShare)));
         drive.carry(hit.dir, dv);
-        muscle.jolt(hit.bone, hit.point, hit.dir, joltOf(hit.force, info.mass));
+        this.killingRound(muscle, hit, info.mass, options?.burst);
         char.anim.holdWound?.(hit.bone, hit.point, seconds);
       }
       drive.away.set(hit.dir.x, 0, hit.dir.z).normalize();
@@ -1318,7 +1318,15 @@ export class Gore implements GoreSystem {
     }
   }
 
-  private beginCollapse(body: DeadBody, duration: number, velocity?: THREE.Vector3, twitch?: number, hit?: CollapseOptions['hit'], strength?: LimbStrength): void {
+  private killingRound(muscle: MuscleState, hit: NonNullable<CollapseOptions['hit']>, mass: number, continued = false): void {
+    const drive = muscle.collapse;
+    const burst = drive?.bullet(continued);
+    muscle.jolt(hit.bone, hit.point, hit.dir, joltOf(hit.force, mass), burst);
+    if (drive && burst) drive.flinch(hit.bone, hit.dir, MuscleTuning.burstFlinch * joltOf(hit.force, HUMAN_MASS), hit.point);
+  }
+
+  private beginCollapse(body: DeadBody, options?: CollapseOptions): void {
+    const { duration = MuscleTuning.collapseSeconds, velocity, twitch, hit, strength } = options ?? {};
     const { char, info } = body;
     // Short of GoreTuning.maxSimTime, with time left over to land.
     const seconds = clamp(duration, 0.3, 5);
@@ -1371,7 +1379,7 @@ export class Gore implements GoreSystem {
       body.holding = true;
     }
     // Under DynamicBalancer, real r x J + localized partShock own the impact whip; legacy random jolt() would fight it.
-    if (hit && !hasBalancer) muscle.jolt(hit.bone, hit.point, hit.dir, joltOf(hit.force, info.mass));
+    if (hit && !hasBalancer) this.killingRound(muscle, hit, info.mass, options?.burst);
   }
 
   knockdown(char: CharacterInstance, options?: KnockdownOptions): boolean {
@@ -1633,11 +1641,11 @@ export class Gore implements GoreSystem {
           const st = StandTuning;
           if (stumble.stand.led && st.limbSlack > 0) muscle?.slacken(i.bone, Math.min(st.limbSlackMost, st.limbSlack + st.limbSlackPerDv * dv));
           stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
-          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
+          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass), options.react?.burst);
         } else if (stumble && force > 0) {
           this.push(rag, i.bone, i.point, _v.copy(i.impulse).multiplyScalar(1 - MuscleTuning.carryShare), GoreTuning.bodyLift, i.torque);
           stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
-          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
+          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass), options.react?.burst);
         } else {
           this.push(rag, i.bone, i.point, i.impulse, GoreTuning.bodyLift, i.torque);
           if (force > 0) muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
@@ -6189,8 +6197,10 @@ export class Gore implements GoreSystem {
             const jolt = joltOf(force, target.info.mass);
             muscle?.struck(impactStrength(force, target.info.mass));
             muscle?.kick(damage.dir, impactStrength(force, target.info.mass) * MuscleTuning.corpseImpact);
-            muscle?.jolt(hit.bone, hit.point, damage.dir, jolt);
-            muscle?.collapse?.flinch(hit.bone, damage.dir, MuscleTuning.collapseFlinch * joltOf(force, HUMAN_MASS), hit.point);
+            const burst = !!drive && !drive.alive && damage.type === 'bullet' && target.frameHitCount === 1 && drive.bullet();
+            muscle?.jolt(hit.bone, hit.point, damage.dir, jolt, burst);
+            const flinch = burst ? MuscleTuning.burstFlinch : MuscleTuning.collapseFlinch;
+            drive?.flinch(hit.bone, damage.dir, flinch * joltOf(force, HUMAN_MASS), hit.point);
           }
         }
       }

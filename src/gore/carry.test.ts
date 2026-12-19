@@ -144,6 +144,75 @@ describe('dying carries the shots', () => {
     expect(drive.ghost.x).toBeGreaterThan(42.1);
   });
 
+  it('only joins separate rounds close together, and a head hit cuts the reaction short', () => {
+    const c = spawnLiving();
+    const dir = v(0, 0, -1);
+    gore.collapse(c, { duration: 1.4, hit: { bone: B.chest, point: at(c, B.chest), dir, force: 16 } });
+    const body = (gore as unknown as { owned: Map<TestDummy, { rag: Rag }> }).owned.get(c)!;
+    const muscle = body.rag.muscle!;
+    const drive = muscle.collapse!;
+    const shoot = (bone: number, type: 'pellet' | 'bullet') => {
+      const point = at(c, bone);
+      gore.damageCorpse({ handle: body, bone, point, region: bone === B.head ? 'head' : 'chest', normal: v(0, 0, 1), distance: 5 },
+        { amount: 5, type, source: 'test', point, dir, force: 12 });
+    };
+    shoot(B.chest, 'bullet');
+    for (let f = 0; f < 8; f++) frame(c);
+    shoot(B.chest, 'pellet');
+    for (let f = 0; f < 5; f++) frame(c);
+    shoot(B.chest, 'bullet');
+    for (let f = 0; f < 5; f++) frame(c);
+    expect(drive.brace).toBe(0);
+    shoot(B.chest, 'bullet');
+    frame(c);
+    expect(drive.brace).toBeGreaterThan(0);
+    shoot(B.head, 'bullet');
+    expect(muscle.collapse).toBeNull();
+  });
+
+  it('reads successive chest hits across the kill, then releases on the original fall clock', () => {
+    const c = spawnLiving();
+    const dir = v(0, 0, -1);
+    const chest = (x: number) => c.bones[B.chest]!.localToWorld(v(x, 0.12, 0.12));
+    gore.knockdown(c, { stumble: { seconds: 1, budget: 0.8, led: true, keep: true } });
+    for (let f = 0; f < 5; f++) frame(c);
+    const body = (gore as unknown as { owned: Map<TestDummy, { rag: Rag }> }).owned.get(c)!;
+    const muscle = body.rag.muscle!;
+    const drive = muscle.collapse!;
+    gore.collapse(c, { duration: 1, burst: true, hit: { bone: B.chest, point: chest(0.14), dir, force: 16 } });
+    expect(muscle.collapse).toBe(drive);
+    expect(drive.shoulder).toBe(1);
+    const shoot = (x: number) => {
+      const point = chest(x);
+      gore.damageCorpse({ handle: body, bone: B.chest, point, region: 'chest', normal: v(0, 0, 1), distance: 5 },
+        { amount: 12, type: 'bullet', source: 'flail', point, dir, force: 16 });
+    };
+    for (let f = 1; f <= 55; f++) {
+      frame(c);
+      if (f === 5) {
+        expect(drive.brace).toBeGreaterThan(0);
+        shoot(-0.14);
+        expect(drive.shoulder).toBe(-1);
+        shoot(0.14);
+        expect(drive.shoulder).toBe(-1);
+      }
+      if (f === 10) {
+        shoot(0);
+        expect(drive.shoulder).toBe(1);
+      }
+      if (f === 15) {
+        expect(at(c, B.head).y - at(c, B.hips).y).toBeGreaterThan(0.3);
+        shoot(0);
+        expect(drive.shoulder).toBe(-1);
+      }
+      if (f > 15 && f % 5 === 0) shoot(0);
+      if (f === 36) expect(drive.brace).toBe(0);
+    }
+    expect(muscle.collapse).toBeNull();
+    for (let f = 0; f < 90; f++) frame(c);
+    expect(at(c, B.hips).y).toBeLessThan(0.3);
+  });
+
   it('a kill on a body catching its balance dies on its feet from where it was, with no jump', () => {
     const { c, hips, pop, standing } = killStanding(0, 12);
     expect(gore.owns(c)).toBe(true);

@@ -16,7 +16,7 @@ import { countsAsHeadshot, type ArmourOutcome, type DamageResult, type KillEvent
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
 import { FACTIONS, type FactionRules } from '../contracts/data';
 import { ACTIVE } from '../contracts/select';
-import { KNOCK_PASS, MASS_PASS, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type KnockdownOptions, type LimbStrength } from '../gore/muscles';
+import { inBulletBurst, KNOCK_PASS, MASS_PASS, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type KnockdownOptions, type LimbStrength } from '../gore/muscles';
 import {
   fencingSideFromHit, rollHeadshotSeize, rollKoPosture, rollShockSeize, rollSpineSeize, SeizeTuning,
   type KoPosture, type SeizeOptions,
@@ -702,7 +702,8 @@ function seedUnit(seed: number, salt: number): number {
 }
 
 /** The one `React` (`KnockdownOptions.react`), filled for the hit being handled. */
-function reactOf(bone: number, d: DamageInfo, blocked: boolean, flinch: number, hold: number, guard: number, delay = 0): React {
+function reactOf(bone: number, d: DamageInfo, blocked: boolean, flinch: number, hold: number, guard: number, burst: boolean, delay = 0): React {
+  _react.burst = burst;
   _react.bone = bone;
   _react.dir.copy(d.dir);
   _react.point.copy(d.point);
@@ -2843,6 +2844,7 @@ export class DamageModel {
   /** Shot dead standing up: it takes a moment to go, and goes on taking rounds on the way. */
   private collapse(e: Enemy, d: DamageInfo, region: GoreRegion, force: number, slowly: boolean, twitch: number | undefined): void {
     const o = this.m.collapseOptions;
+    o.burst = d.type === 'bullet' && inBulletBurst(this.w.now - e.lastBulletAt);
     o.duration = slowly ? rand(BLEED_COLLAPSE_MIN, BLEED_COLLAPSE_MAX) : rand(COLLAPSE_MIN, COLLAPSE_MAX);
     o.twitch = twitch;
     deathVelocity(e, o.velocity, this.w.now);
@@ -2913,6 +2915,7 @@ export class DamageModel {
   /** Non-lethal hits always answer, on the same frame. This is the first game's biggest missing feel. */
   private react(e: Enemy, d: DamageInfo, region: GoreRegion, amount: number, res: DamageResult, throws = false): void {
     this.reactBody(e, d, region, amount, res, throws);
+    if (!res.blocked && amount > 0 && d.type === 'bullet') e.lastBulletAt = this.w.now;
     // Wait for the actual stagger / KO choice. A guest showing somebody else's hit never emits enemy:hit.
     if (e.alive && (burnHuman(e) || isEliteId(e.id))) this.w.ctx.events.emit('enemy:pained', { enemy: e, damage: d, result: res });
   }
@@ -3196,6 +3199,7 @@ export class DamageModel {
     }
     const blast = d.type === 'explosive';
     const slash = d.type === 'slash';
+    const burst = !armoured && amount > 0 && d.type === 'bullet' && inBulletBurst(this.w.now - e.lastBulletAt);
     const hasWounds = Boolean(this.m.outpost?.wounds.bodyOf(e));
     if (r.level === 'flinch' && e.physical) {
       // On its muscles and still fighting (stage 4a): the round lands on the body, costs it what it took of its health, and
@@ -3210,7 +3214,7 @@ export class DamageModel {
       }
       const ledForce = slash ? force * SLASH_STAND_FORCE : force;
       const ledCost = clamp(amount / e.maxHealth) * (slash ? SLASH_STAND_COST : 1);
-      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d, armoured, flinch, hold, guard, CLUTCH.delay));
+      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d, armoured, flinch, hold, guard, burst, CLUTCH.delay));
       if (!armoured) this.cryOut(e);
       return;
     }
@@ -3306,7 +3310,7 @@ export class DamageModel {
         this.stagger(e, seconds, _v.normalize(), r.strength, bone, 0);
       } else this.stagger(e, seconds, d.dir, r.strength, bone, profile.reel);
       e.shock *= SHOCK_AFTER_STAGGER;
-      const react = reactOf(bone, d, armoured, flinch, hold, guard);
+      const react = reactOf(bone, d, armoured, flinch, hold, guard, burst);
       const share = clamp(amount / e.maxHealth);
       const ledForce = slash ? force * SLASH_STAND_FORCE : force;
       const ledCost = share * (slash ? SLASH_STAND_COST : 1);
@@ -3379,7 +3383,7 @@ export class DamageModel {
     }
     // A trip goes the way it was running, which the stagger above left in `reel`.
     const stumbleDir = r.tripped ? e.reel : this.towardWeakLeg(e, d.dir);
-    const react = follow ? reactOf(bone, d, armoured, flinch, hold, guard) : undefined;
+    const react = follow ? reactOf(bone, d, armoured, flinch, hold, guard, burst) : undefined;
     let took = false;
     if (r.level === 'fall') took = this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce, react);
     else if (r.strength >= STAND_FROM) took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, standForce, react);
