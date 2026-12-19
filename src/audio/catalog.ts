@@ -902,6 +902,15 @@ const gunShots: SoundDef[] = [
   shot('kiln_vent', 'guns/kiln_vent.mp3', 'foley', 0.105, 0.2905),
   shot('kiln_tank', 'guns/kiln_tank.mp3', 'foley', 0.127, 0.2724),
   shot('kiln_valve', 'guns/kiln_valve.mp3', 'foley', 0.099, 0.3318),
+  shot('flail_cover_open', 'guns/flail_cover_open.mp3', 'foley', 0.112, 0.3233),
+  shot('flail_belt_out', 'guns/flail_belt_out.mp3', 'foley', 0.079, 0.3557),
+  shot('flail_box_out', 'guns/flail_box_out.mp3', 'foley', 0.112, 0.2586),
+  shot('flail_box_lift', 'guns/flail_box_lift.mp3', 'foley', 0.075, 0.2513),
+  shot('flail_box_in', 'guns/flail_box_in.mp3', 'foley', 0.133, 0.3586),
+  shot('flail_belt_in', 'guns/flail_belt_in.mp3', 'foley', 0.098, 0.4215),
+  shot('flail_cover_close', 'guns/flail_cover_close.mp3', 'foley', 0.142, 0.4369),
+  shot('flail_charge_back', 'guns/flail_charge_back.mp3', 'foley', 0.228, 0.2126),
+  shot('flail_charge_forward', 'guns/flail_charge_forward.mp3', 'foley', 0.302, 0.2785),
   // Recorded reload & bolt foley (owner, 2026-11-23): Gimlet, Harrow, Awl, and 12-gauge shell insertion, levelled on the foley mix
   // to match synth reload foley (~0.125).
   shot('shotgun_shell_in', 'guns/shotgun_shell_in.mp3', 'foley', 0.115, 0.172, { pitchJitter: 0.05 }),

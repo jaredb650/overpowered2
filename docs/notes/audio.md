@@ -723,10 +723,17 @@ launcher's shot (the owner's `glShot.mp3`, a real 192 kbit/s stereo MP3): mixed 
 from 0.5 s and cut at 0.7 s, peaks under -1 dB, 160 kbit/s. On the `gun` mix at 0.19 on the ladder (loudness 0.27), over the bare
 Gimlet's 0.155 and under the shotguns' 0.2 to 0.25: one heavy round where the rifle is many light ones.
 
-**The Flail's sounds** (2026-11-17, no files of its own yet). Its shot is `gimlet_shot` at pitch 0.9, the same 5.56 report a
-step heavier; its draw `weapon_draw_heavy`. The belt-fed reload is existing foley: `revolver_open` (feed cover up), `reload_mag_out`
-(box off), `reload_mag_in` (box on), `reload_shell_in` (belt laid on the tray), `revolver_close` (cover down), `reload_bolt` (the
-charging handle). The stand-in shot was later replaced by the owner's own `flail_shot` (`flailShot.mp3` 2026-11-27, then `flail2Sound.wav` 2026-12-03; see the list under "Progress and UI").
+**The Flail's sounds** (2026-12-18). The draw uses `weapon_draw_heavy` and the shot uses the owner's `flail_shot`
+(`flailShot.mp3` on 2026-11-27, replaced by `flail2Sound.wav` on 2026-12-03). The reload uses seven ElevenLabs
+samples for the cover, belt and box, plus two charging cues layered from the owner's recordings.
+
+`flail_cover_open` releases the latch. Only a partial reload plays `flail_belt_out` as the left hand gathers the loose links.
+`flail_box_out`, `flail_box_lift` and `flail_box_in` follow the box swap. The links in `flail_belt_in` settle on the tray
+just before `flail_cover_close`. The two recordings line up separately for the pull and release, at their original pitch.
+`flail_charge_back` starts at 79.8% and hits the rear stop 129 ms later. `flail_charge_forward` starts at 85.6%
+and hits home 121 ms later. The return plays at 0.302 on the foley mix, about 2.4 dB above the pull at 0.228.
+Both reloads take 2.8 s with the standard box and 3.1 s with the large box. The local player and co-op observers
+use the same cue fractions from `flailReload` in `weapons/data.ts`.
 
 **The autocannon's new shot** (2026-12-03, the owner's `autocannonNewShot.wav`). `autocannon_boom` (`guns/autocannon_boom.mp3`)
 replaces `autocannon_blast` on the autocannon (`WEAPONS.autocannon.sounds`); other players hear it from the same row through the

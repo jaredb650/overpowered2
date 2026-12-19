@@ -12,6 +12,7 @@ export const BELT_PATH = [
 ] as const;
 export const LINK_NAMES = BELT_PATH.map((_, i) => 'link' + i);
 export const WINDOW_LINKS = ['window0', 'window1', 'window2', 'window3'] as const;
+export const CHARGE_TRAVEL = 0.108;
 
 function belt(a: Anim, feed: number): void {
   const p = a.reload;
@@ -66,7 +67,7 @@ function belt(a: Anim, feed: number): void {
 function reload(a: Anim): void {
   const p = a.reload;
   const parts = a.parts;
-  // Six contacts, on the existing foley fractions. A quicker close leaves room for the rebound.
+  // A quick close leaves room for the cover to rebound.
   const up = outCubic(seg(p, 0.057, 0.132));
   const down = inQuad(seg(p, 0.636, 0.69));
   const stop = bump(p, 0.69, 0.737);
@@ -89,22 +90,23 @@ function reload(a: Anim): void {
   box.rotation.x -= 0.22 * away;
   box.rotation.z += 0.13 * sweep;
 
-  const pull = inQuad(seg(p, 0.791, 0.84)) * (1 - outCubic(seg(p, 0.846, 0.89)));
-  parts.charge!.position.z += 0.053 * pull;
+  // Load the spring, hold against the rear stop, then accelerate into the front stop.
+  const rearStop = 0.842, home = 0.897;
+  const draw = seg(p, 0.782, rearStop);
+  const pull = draw * draw * (2 - draw) * (1 - inQuad(seg(p, 0.879, home)));
+  const slam = bump(p, home, 0.925);
+  parts.charge!.position.z += CHARGE_TRAVEL * pull;
   parts.slide!.position.z += 0.036 * pull;
 
   // Lift the left side into view by raising and drawing in the whole gun, with no twist.
-  const present = hold(p, 0, 0.114, 0.871, 1);
+  const present = hold(p, 0, 0.114, 0.91, 1);
   const weight = hold(p, 0.17, 0.31, 0.4, 0.49);
   const catchBox = bump(p, 0.4, 0.49);
-  // Centre the model briefly to show the right glove, keeping the horizon level.
-  const handoff = hold(p, 0.677, 0.801, 0.858, 0.997);
-  a.gunP.x -= 0.033 * present + 0.014 * weight + 0.203 * handoff;
-  a.gunP.y -= 0.043 * handoff;
+  a.gunP.x -= 0.033 * present + 0.014 * weight;
   a.gunP.y += 0.033 * present + 0.013 * weight - 0.017 * catchBox + 0.01 * seat - 0.013 * stop;
-  a.gunP.z -= 0.031 * present - 0.015 * pull - 0.006 * seat;
+  a.gunP.z -= 0.031 * present - 0.006 * seat + 0.005 * slam;
   a.gunR.x += 0.015 * present + 0.03 * bump(p, 0.06, 0.17) + 0.046 * weight
-    - 0.032 * catchBox + 0.022 * seat - 0.047 * stop - 0.035 * pull + 0.014 * bump(p, 0.87, 0.974);
+    - 0.032 * catchBox + 0.022 * seat - 0.047 * stop - 0.012 * slam;
 
   const h = a.left;
   const partial = a.mag > 0;
@@ -127,16 +129,18 @@ function reload(a: Anim): void {
   h.shape(HANDS.pinch, hold(p, 0.49, 0.52, 0.592, 0.624));
   h.shape(HANDS.cup, hold(p, 0.603, 0.642, 0.694, 0.732));
 
-  // The left glove takes the weight as the right leaves the grip. Arc clear of the side on both passes.
+  // Once the handle bottoms out the glove stays at the rear, opens and peels away to the right.
   const r = a.right;
-  r.fingerRate = 46;
-  const reach = bump(p, 0.743, 0.8);
-  const release = bump(p, 0.853, 0.962);
-  r.to('chargeHold', hold(p, 0.743, 0.8, 0.853, 0.962));
-  r.nudge.x += 0.064 * reach + 0.053 * release;
-  r.nudge.y += 0.026 * reach - 0.024 * release;
-  r.shape(HANDS.relaxed, hold(p, 0.736, 0.759, 0.904, 0.962));
-  r.shape(HANDS.crank, hold(p, 0.767, 0.798, 0.844, 0.88));
+  r.fingerRate = 60;
+  const reach = bump(p, 0.725, 0.78);
+  const release = hold(p, 0.862, 0.894, 0.899, 0.964);
+  r.to(p < rearStop ? 'chargeHold' : 'chargeRelease', hold(p, 0.725, 0.78, 0.883, 0.971));
+  r.nudge.x += 0.047 * reach + 0.059 * release;
+  r.nudge.y += 0.038 * reach + 0.018 * release;
+  r.nudge.z += 0.025 * release;
+  r.shape(HANDS.relaxed, hold(p, 0.718, 0.747, 0.921, 0.971));
+  r.shape(HANDS.crank, hold(p, 0.755, 0.782, 0.859, 0.877));
+  r.shape(HANDS.open, 0.65 * hold(p, 0.86, 0.878, 0.893, 0.927));
 }
 
 export function animateFlail(a: Anim): void {

@@ -48,8 +48,10 @@ The 200-round case grows sideways and has its own outer grip (`boxHoldExt`).
 A partial reload takes the loose belt away with the box. An empty reload goes straight to the box. On the return the
 `beltHold` socket follows the leading link up and over the tray. The incoming belt uses the available reserve until the
 inventory changes at completion. The lid contact follows the hinge without rotating the wrist through the full arc.
-The left glove returns to `gripL` while the right reaches across to `chargeHold` on the right side. The model shifts
-left briefly to keep that contact visible without rolling. Both variants follow the existing reload clock and foley.
+The left glove braces the handguard at `gripL`. The gun stays in the same lateral position while the right glove hooks
+`chargeHold` and pulls it back 10.8 cm. At the rear stop the wrist switches to `chargeRelease`, fixed to the receiver.
+The fingers open and the glove moves clear. The handle accelerates home from 87.9% to 89.7% of the reload, with a
+brief forward jolt as it stops. Both box sizes use the same fractions.
 For captures see `tools/scripts/flail-shots.mjs`,
 `flail-box-shots.mjs` (set `FLAIL_RELOAD=1` for the box hold), `flail-feel.mjs` and `flail-live.mjs`.
 

@@ -62,6 +62,11 @@ owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trim
 shell insert; the owner's `ks23OpenBreech.wav`, `ks23CloseBreech.mp3`, `ks23InsertShell.wav` and `ks23ImprovedShot.wav`, 2026-12-02)
 in `public/audio/sfx/guns` are owner-supplied sounds, trimmed, mixed down to mono, faded and encoded to 44.1 kHz MP3 (the shot also
 soft-clipped a little to sit as loud as the owner asked through the master limiter).
+The Flail's cover, belt and box sounds in `public/audio/sfx/guns` were generated with ElevenLabs Sound Generation v2
+on 2026-12-18. The owner supplied `racking_big_gun__1_.mp3` and `beefy_crunchy_racking_a_machine_gun__3_.mp3` for
+`flail_charge_back` and `flail_charge_forward`. Both recordings were split and layered at their original pitch.
+All nine cues were encoded as mono 44.1 kHz MP3 at 160 kbit/s.
+
 The casing impacts in `public/audio/sfx/casings` were generated on 2026-12-12 with ElevenLabs Sound Generation v2 under the
 owner’s account. Individual contacts were isolated, layered, level-matched and encoded as mono 44.1 kHz 160 kbit/s MP3s.
 

@@ -1,5 +1,6 @@
 /** The Flail, the light machine gun last on key 1: its numbers, its boxes, its one sight, its shop rows and their locks. */
 import { beforeEach, describe, expect, it } from 'vitest';
+import { lookup } from '../audio/catalog';
 import type { ModId } from '../core/gameplay';
 import { CACHE_ORDER } from '../progression/data';
 import { MOD_WARES, WEAPON_WARES, modWares, weaponWares } from '../contracts/shop/data';
@@ -45,10 +46,27 @@ describe('the Flail on paper', () => {
     expect(f.drawTime).toBeGreaterThan(WEAPONS.harrow.drawTime);
     expect(f.ads!.time).toBeGreaterThan(WEAPONS.harrow.ads!.time);
     expect(f.reloadTime).toBeGreaterThan(2 * WEAPONS.harrow.reloadTime);
-    // Its foley is a belt-fed reload in order: cover up, box off, box on, belt laid, cover down, the handle.
-    expect(f.reloadFoley.map(([, id]) => id)).toEqual(['revolver_open', 'reload_mag_out', 'reload_mag_in', 'reload_shell_in', 'revolver_close', 'reload_bolt']);
-    const at = f.reloadFoley.map(([t]) => t);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it.each([
+    { large: false, remaining: 0 }, { large: false, remaining: 7 },
+    { large: true, remaining: 0 }, { large: true, remaining: 7 },
+  ])('plays the belt and box sounds in order (large: $large, rounds left: $remaining)', ({ large, remaining }) => {
+    draw();
+    if (large) fit('flailBox');
+    r.weapons.ammo('flail').mag = remaining;
+    r.record.sounds.length = 0;
+    r.tap('reload');
+    r.run((large ? 3.1 : 2.8) - 0.05);
+    expect(r.weapons.reloading).toBe(true);
+    r.run(0.1);
+    expect(r.weapons.reloading).toBe(false);
+    expect(r.record.sounds).toEqual([
+      'flail_cover_open', ...(remaining ? ['flail_belt_out'] : []),
+      'flail_box_out', 'flail_box_lift', 'flail_box_in', 'flail_belt_in', 'flail_cover_close',
+      'flail_charge_back', 'flail_charge_forward',
+    ]);
+    for (const id of r.record.sounds) expect(lookup(id)).toMatchObject({ kind: 'sample', file: `guns/${id}.mp3` });
   });
 
   it('holds 100 in its box, and 200 in the large one', () => {

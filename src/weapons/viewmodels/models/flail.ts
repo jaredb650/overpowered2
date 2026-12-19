@@ -11,7 +11,7 @@ import { OPTIC_GLOWS, acog, acogShade, holoSight, redDot } from './optics';
 import { LASER_GLOW, RIFLE_LAM_RANGE, lamSocket, weaponLam } from './laser';
 import { bakeModAo } from './modAo';
 import { BORE, DARK, IRONS, MUZZLE, MUZZLE_HEAVY, NICKEL, PAINT, POST, STEEL, flailFront } from './flailDesign';
-import { BELT_PATH, LINK_NAMES, WINDOW_LINKS, animateFlail } from './flailMotion';
+import { BELT_PATH, CHARGE_TRAVEL, LINK_NAMES, WINDOW_LINKS, animateFlail } from './flailMotion';
 
 const TOP = 0.078;
 const HINGE = -0.165;
@@ -439,8 +439,13 @@ export function flailDef(kit: Kit): ViewDef {
   model.grasp('boxHold', [-0.034, -0.042, 0.01], [1, 0, 0], [0.16, 0.16, -0.97], 'box');
   model.grasp('boxHoldExt', [HARD_BOX.x - HARD_BOX.w / 2 - 0.005, -0.042, 0.01], [1, 0, 0], [0.16, 0.16, -0.97], 'box');
   model.grasp('beltHold', [-0.049, 0.001, 0.009], [0.8, -0.48, -0.18], [0.6, 0.22, -0.78], 'leader');
-  // The knuckles face out. The curled fingertips make contact, leaving the palm clear of the side panel.
-  model.grasp('chargeHold', [0.072, -0.002, 0.02], [-0.8, -0.35, -0.4], [-0.32, 0.05, -0.95], 'charge');
+  // Hook the index finger under the knob with the knuckles up, clear of the side panel.
+  const grip = model.grasp('chargeHold', [0.077, 0.01, 0.008], [-0.45, -0.87, -0.25], [-0.43, -0.09, -0.9], 'charge');
+  // Same wrist transform at full travel, fixed to the receiver so the spring can run free of the hand.
+  const rear = model.socket('chargeRelease', [0, 0, 0]);
+  rear.position.copy(grip.position).add(model.parts.charge!.position);
+  rear.position.z += CHARGE_TRAVEL;
+  rear.quaternion.copy(grip.quaternion);
   return {
     id: 'flail', model, pos: [0.161, -0.142, -0.413], rot: [0.017, 0.115, 0],
     sight: [0, IRONS, POST], rear: [0, IRONS, HINGE + LID - 0.03], relief: 0.88,

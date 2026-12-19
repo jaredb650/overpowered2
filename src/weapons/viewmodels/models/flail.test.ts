@@ -186,9 +186,32 @@ describe('Flail viewmodel', () => {
         expect(steps(a)).not.toContain('chargeHold');
         expect(steps(a).at(-1)).toBe('gripL');
         expect(a.left.weights[a.left.steps - 1]).toBe(1);
-        expect(a.right.names.slice(0, a.right.steps)).toContain('chargeHold');
+        expect(a.right.names.slice(0, a.right.steps)).toContain(p <= 0.84 ? 'chargeHold' : 'chargeRelease');
       }
       expect(reloadAt(0.98, { mods }).right.steps).toBe(0);
+    }
+  });
+
+  it('holds the gun steady as the right hand pulls, releases and lets the handle slam home', () => {
+    const start = reloadAt(0.78);
+    const home = start.parts.charge!.position.z;
+    const rear = reloadAt(0.845);
+    const travel = rear.parts.charge!.position.z - home;
+    expect(travel).toBeGreaterThan(0.09);
+    const { chargeHold, chargeRelease } = def.model.sockets;
+    const separation = () => chargeHold!.getWorldPosition(new THREE.Vector3())
+      .distanceTo(chargeRelease!.getWorldPosition(new THREE.Vector3()));
+    expect(separation()).toBeLessThan(0.001);
+    expect(reloadAt(0.878).parts.charge!.position.z).toBeCloseTo(home + travel);
+    expect(reloadAt(0.888).parts.charge!.position.z).toBeGreaterThan(home + travel / 2);
+    const shut = reloadAt(0.898);
+    expect(shut.parts.charge!.position.z).toBeCloseTo(home, 5);
+    expect(separation()).toBeCloseTo(travel, 5);
+    expect(shut.right.names[0]).toBe('chargeRelease');
+    expect(shut.right.nudge.x).toBeGreaterThan(0.04);
+    for (const pose of [rear, shut]) {
+      expect(pose.gunP.x).toBeCloseTo(start.gunP.x, 5);
+      expect(pose.gunP.y).toBeCloseTo(start.gunP.y, 5);
     }
   });
 
@@ -227,7 +250,7 @@ describe('Flail viewmodel', () => {
     expect(def.model.parts.cover!.rotation.x).toBeCloseTo(0, 6);
     a = reloadAt(0.845);
     expect(def.model.parts.charge!.position.z).toBeGreaterThan(restZ + 0.02);
-    expect(a.right.names.slice(0, a.right.steps)).toContain('chargeHold');
+    expect(a.right.names.slice(0, a.right.steps)).toContain('chargeRelease');
     reloadAt(-1);
   });
 });

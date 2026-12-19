@@ -327,7 +327,7 @@ export interface WeaponDef {
   /** A spun gun's barrage and drive loops are heard at this pitch, under what its rate sets: the Trommel's 12 mm rechamber. */
   loopPitch?: number;
   reloadFoley: readonly ReloadCue[];
-  /** Faster magazine-only reload when at least one round remains in the chamber (skips bolt/slide operation). */
+  /** Reload with rounds remaining. Most guns skip the bolt or slide. The Flail gathers the old belt at full duration. */
   tacticalReload?: {
     readonly scale: number;
     readonly foley: readonly ReloadCue[];
@@ -407,6 +407,18 @@ export function breakLoad(inserts: number): Pick<WeaponDef, 'reloadTime' | 'relo
   for (let i = 1; i <= inserts; i++) cues.push([(BREAK.open + BREAK.insert * i) / t, 'deuce_shell_in']);
   cues.push([(t - 0.3) / t, 'deuce_close']);
   return { reloadTime: t, reloadFoley: cues };
+}
+
+// The charging samples take 129 and 121 ms to hit the rear and front stops at 0.842 and 0.897 in flailMotion.ts.
+function flailReload(partial: boolean): ReloadCue[] {
+  const cues: ReloadCue[] = [[0.054, 'flail_cover_open']];
+  if (partial) cues.push([0.122, 'flail_belt_out']);
+  cues.push(
+    [0.165, 'flail_box_out'], [0.335, 'flail_box_lift'], [0.478, 'flail_box_in'],
+    [0.522, 'flail_belt_in'], [0.679, 'flail_cover_close'],
+    [0.798, 'flail_charge_back'], [0.856, 'flail_charge_forward'],
+  );
+  return cues;
 }
 
 const MAG_RELOAD: readonly ReloadCue[] = [[0.05, 'reload_mag_out'], [0.55, 'reload_mag_in'], [0.82, 'reload_bolt']];
@@ -534,8 +546,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     falloff: { from: 50, to: 120, floor: 0.7 },
     muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'flail_shot', pitchJitter: 0.03 }],
-    // Cover up, old box off, new box on, belt on the tray, cover down, the handle: viewmodels/models/flail.ts times its clip by these.
-    reloadFoley: [[0.07, 'revolver_open'], [0.17, 'reload_mag_out'], [0.49, 'reload_mag_in'], [0.6, 'reload_shell_in'], [0.69, 'revolver_close'], [0.84, 'reload_bolt']],
+    reloadFoley: flailReload(false),
+    tacticalReload: { scale: 1, foley: flailReload(true) },
     drawSound: 'weapon_draw_heavy',
     // A heavy gun in the hands (owner, 2026-12-03: "a bullet emitter with no recoil"). Each round shoves and kicks about as hard
     // as a Harrow round (was recoil 0.85, kick 0.003, shake 0.008, fovPunch 0.3), and a held burst builds a rumble

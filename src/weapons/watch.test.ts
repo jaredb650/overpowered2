@@ -814,6 +814,8 @@ describe('a friend\'s shots, drawn here', () => {
     { weapon: 'harrow', mods: ['harrowMagwell'], fromEmpty: false, boost: 1.25 },
     { weapon: 'gimlet', mods: [], fromEmpty: true, boost: 1 },
     { weapon: 'gimlet', mods: ['gimletMagwell'], fromEmpty: false, boost: 1 },
+    { weapon: 'flail', mods: [], fromEmpty: true, boost: 1 },
+    { weapon: 'flail', mods: ['flailBox'], fromEmpty: false, boost: 1.25 },
   ] as const)('replays $weapon reload cues at the shooter’s times (empty: $fromEmpty, rate: $boost)', ({ weapon, mods, fromEmpty, boost }) => {
     for (const mod of mods) { r.weapons.grantMod(mod); r.weapons.fitMod(mod); }
     draw(weapon);
