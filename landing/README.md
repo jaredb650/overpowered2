@@ -4,7 +4,9 @@ On [overpowered2.com](https://overpowered2.com/), the homepage is the landing pa
 
 The usual Vite server keeps the game at `/` for local development and the page at `/landing/`. Use `OP2_DEMO_BUILD=1 npm run build` for the published layout. The admin dashboard is a separate entry point.
 
-The four images in [shots](./shots/) are in-game captures. The hero is a WebP encode of the explosion shot. The other three are the original JPEGs. The wear texture is used only on the heading.
+Play opens an optional newsletter and support dialog before launching the demo. Skip and play requires no email or payment. Direct demo links and multiplayer invites bypass the dialog. The two signup forms use the same confirmation flow.
+
+The four [screenshots](./shots/) are in-game captures. The [silent video loops](./footage/) reuse gameplay recorded for Action, Strike, Crasher and the Frame duel. Only the hero starts on page load. Hover or focus a gameplay card to preview its clip, or open it to watch the full clip and switch to the original screenshot. Reduced motion and data saver disable automatic playback. Keep each video under the 5 MB Pages check, with its MP4 index at the front for streaming.
 
 ## Launch the page
 

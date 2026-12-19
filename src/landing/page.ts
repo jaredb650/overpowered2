@@ -1,5 +1,6 @@
 import { isPhone } from '../core/phone';
 import { legacyGameLink } from './links';
+import { setupMotion } from './motion';
 
 declare const __DEMO__: boolean;
 
@@ -36,19 +37,6 @@ share.onclick = async () => {
   }
 };
 
-const viewer = document.querySelector<HTMLDialogElement>('#viewer')!;
-const full = viewer.querySelector('img')!;
-for (const shot of document.querySelectorAll<HTMLButtonElement>('.shot')) {
-  shot.onclick = () => {
-    const image = shot.querySelector('img')!;
-    full.alt = image.alt;
-    full.src = image.src;
-    viewer.showModal();
-  };
-}
-viewer.onclick = event => {
-  if (event.target === viewer || event.target === full) viewer.close();
-};
 const privacy = document.querySelector<HTMLButtonElement>('#privacy')!;
 privacy.hidden = false;
 privacy.onclick = () => document.querySelector<HTMLDialogElement>('#privacy-details')!.showModal();
@@ -65,20 +53,38 @@ function publicUrl(value?: string) {
 // Vite selects and validates the public sandbox or live link before bundling.
 const checkout = import.meta.env.VITE_OP2_TIP_URL;
 const newsletter = publicUrl(import.meta.env.VITE_OP2_NEWSLETTER_URL);
+const beforePlay = document.querySelector<HTMLDialogElement>('#before-play')!;
+const proceed = document.querySelector<HTMLAnchorElement>('#continue')!;
 if (checkout) {
-  document.querySelector<HTMLAnchorElement>('.tip')!.href = checkout;
+  for (const tip of document.querySelectorAll<HTMLAnchorElement>('.tip')) tip.href = checkout;
   for (const element of document.querySelectorAll<HTMLElement>('[data-support]')) element.hidden = false;
 }
 if (newsletter) {
   for (const element of document.querySelectorAll<HTMLElement>('[data-newsletter]')) element.hidden = false;
+  const form = document.querySelector('#newsletter .join')!.cloneNode(true) as HTMLFormElement;
+  const field = form.querySelector('input')!;
+  field.setAttribute('aria-describedby', 'prompt-consent');
+  field.placeholder = 'Email address';
+  document.getElementById('prompt-form')!.append(form);
   setupNewsletter(newsletter);
 }
 if (newsletter || checkout) {
+  if (!newsletter) beforePlay.setAttribute('aria-labelledby', 'support-title');
+  proceed.href = demo.href;
+  demo.setAttribute('aria-haspopup', 'dialog');
+  demo.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    beforePlay.showModal();
+  };
+  proceed.onclick = () => beforePlay.close();
   document.querySelector<HTMLElement>('.info')!.hidden = false;
   document.getElementById('modes-link')!.hidden = true;
   if (newsletter && checkout) document.querySelector('nav a')!.classList.add('desk');
   else document.querySelector('.info article:not([hidden])')!.classList.add('solo');
 }
+
+if (!invite) setupMotion();
 
 function setupNewsletter(endpoint: URL) {
   async function post(path: string, body: Record<string, string>) {
@@ -94,28 +100,34 @@ function setupNewsletter(endpoint: URL) {
     }
   }
 
-  const form = document.querySelector<HTMLFormElement>('.join')!;
-  const email = form.querySelector('input')!;
-  const submit = form.querySelector('button')!;
-  const status = document.querySelector('#signup-status')!;
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled = email.readOnly = true;
-    status.textContent = 'Sending…';
-    const result = await post('/signup', { email: email.value.trim() });
-    if (result === 202) {
-      form.reset();
-      status.textContent = 'Check your inbox for a confirmation link. You can play while you wait.';
-    } else if (result === 429) {
-      status.textContent = 'Too many requests. Please wait a minute and try again.';
-    } else if (result === 400) {
-      status.textContent = 'Check your email address and try again.';
-    } else {
-      status.textContent = 'Couldn’t send the confirmation. Please try again later.';
-    }
-    submit.disabled = email.readOnly = false;
-  };
+  for (const form of document.querySelectorAll<HTMLFormElement>('.join')) {
+    const email = form.querySelector('input')!;
+    const submit = form.querySelector('button')!;
+    const status = form.closest('dialog, article')!.querySelector('[role=status]')!;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = email.readOnly = true;
+      status.textContent = 'Sending…';
+      const result = await post('/signup', { email: email.value.trim() });
+      if (result === 202) {
+        form.reset();
+        document.getElementById('before-title')!.textContent = 'Check your inbox';
+        for (const id of ['prompt-copy', 'prompt-form', 'prompt-consent']) document.getElementById(id)!.hidden = true;
+        beforePlay.querySelector('.signup-result')!.textContent = 'Confirm your email using the link I sent. You can play while you wait.';
+        proceed.querySelector('span')!.textContent = 'Play the demo';
+        if (!beforePlay.contains(form)) status.textContent = 'Check your inbox for a confirmation link. You can play while you wait.';
+        if (beforePlay.open) proceed.focus();
+      } else if (result === 429) {
+        status.textContent = 'Too many requests. Please wait a minute and try again.';
+      } else if (result === 400) {
+        status.textContent = 'Check your email address and try again.';
+      } else {
+        status.textContent = 'Couldn’t send the confirmation. Please try again later.';
+      }
+      submit.disabled = email.readOnly = false;
+    };
+  }
 
   // Also handle a link pasted into the tab that requested the email.
   window.addEventListener('hashchange', openConfirmation);

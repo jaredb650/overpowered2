@@ -6,11 +6,11 @@
     <title>Overpowered 2 — Play the free browser demo</title>
     <meta
       name="description"
-      content="An over-the-top first-person shooter with destructible environments, survival, online co-op and PvP. Try the free Overpowered 2 demo in your desktop browser."
+      content="A no-holds-barred first-person shooter. Maximum action. Maximum violence. Maximum destruction. Play the free Overpowered 2 demo in your desktop browser."
     />
     <meta name="theme-color" content="#0c0e10" />
     <link rel="canonical" href="https://overpowered2.com/" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="/src/landing/page.ts"></script>
   </head>
@@ -33,7 +33,8 @@
           <rect x="2" y="3" width="20" height="14" rx="1" />
           <path d="M8 21h8m-4-4v4" />
         </symbol>
-        <symbol id="zoom" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></symbol>
+        <symbol id="play-icon" viewBox="0 0 24 24"><path d="M5 2.5v19L21 12Z" /></symbol>
+        <symbol id="pause-icon" viewBox="0 0 24 24"><path d="M6 4h3v16H6zM15 4h3v16h-3z" /></symbol>
         <symbol id="mail" viewBox="0 0 24 24">
           <rect x="2" y="4" width="20" height="16" rx="1" />
           <path d="m3 6 9 7 9-7" />
@@ -51,21 +52,28 @@
           ><svg><use href="#heart" /></svg>Support</a
         >
       </nav>
+      <div class="scroll-line" aria-hidden="true"></div>
     </header>
     <main>
       <section class="cover" aria-labelledby="title">
         <div class="image">
           <img src="./shots/cover.webp" width="1920" height="1080" fetchpriority="high" alt="" />
+          <video muted loop playsinline preload="none" aria-hidden="true"></video>
         </div>
         <div class="intro">
           <div class="label"><i></i>In active development</div>
           <div class="lock">
             <h1 id="title" aria-label="Overpowered 2">Overpowered<b>2</b></h1>
           </div>
-          <p>An over-the-top first-person shooter where the battlefield comes apart around you.</p>
+          <p class="subtitle">A no-holds-barred first-person shooter.</p>
+          <div class="maxima">
+            <span>Maximum action<b>.</b></span>
+            <span>Maximum violence<b>.</b></span>
+            <span>Maximum destruction<b>.</b></span>
+          </div>
           <div class="cta">
             <a id="demo" class="btn play" href="../play/"
-              ><svg viewBox="0 0 24 24"><path d="M5 2.5v19L21 12Z" /></svg>Play the demo</a
+              ><svg><use href="#play-icon" /></svg>Play the demo</a
             >
             <button class="mini" id="share" hidden>
               <svg><use href="#copy" /></svg><span aria-live="polite">Copy demo link</span>
@@ -96,6 +104,10 @@
             </div>
           </aside>
         </div>
+        <button id="reel" hidden aria-label="Play gameplay reel">
+          <span class="reel-track" aria-hidden="true"></span>
+          <svg aria-hidden="true"><use href="#play-icon" /></svg>
+        </button>
       </section>
 
       <section id="gameplay" class="stories" aria-labelledby="gameplay-title">
@@ -103,20 +115,20 @@
           <i></i>
           <h2 id="gameplay-title">Gameplay</h2>
           <hr />
-          <span>In-game screenshots</span>
+          <span>In-game footage</span>
         </div>
         <div class="gallery">
           <article>
-            <button class="shot" aria-haspopup="dialog">
+            <button class="shot" data-clip="survival" aria-label="Watch survival gameplay" aria-haspopup="dialog">
               <img
                 src="./shots/survival.jpg"
                 loading="lazy"
                 width="1920"
                 height="1080"
                 alt="Firing a machine gun into a wave of enemies at sunset"
-              /><span
-                ><svg><use href="#zoom" /></svg
-              ></span>
+              />
+              <video muted loop playsinline preload="none" aria-hidden="true"></video>
+              <span><svg><use href="#play-icon" /></svg></span>
             </button>
             <h3>Survive the waves</h3>
             <p>
@@ -125,16 +137,16 @@
             </p>
           </article>
           <article>
-            <button class="shot" aria-haspopup="dialog">
+            <button class="shot" data-clip="melee" aria-label="Watch melee gameplay" aria-haspopup="dialog">
               <img
                 src="./shots/melee.jpg"
                 loading="lazy"
                 width="1920"
                 height="1080"
                 alt="First-person sword combat in a neon-lit corridor"
-              /><span
-                ><svg><use href="#zoom" /></svg
-              ></span>
+              />
+              <video muted loop playsinline preload="none" aria-hidden="true"></video>
+              <span><svg><use href="#play-icon" /></svg></span>
             </button>
             <h3>Fight dirty</h3>
             <p>
@@ -143,16 +155,16 @@
             </p>
           </article>
           <article>
-            <button class="shot" aria-haspopup="dialog">
+            <button class="shot" data-clip="vehicles" aria-label="Watch vehicle and mech gameplay" aria-haspopup="dialog">
               <img
                 src="./shots/mech.jpg"
                 loading="lazy"
                 width="1920"
                 height="1080"
                 alt="An armored mech under fire in the street"
-              /><span
-                ><svg><use href="#zoom" /></svg
-              ></span>
+              />
+              <video muted loop playsinline preload="none" aria-hidden="true"></video>
+              <span><svg><use href="#play-icon" /></svg></span>
             </button>
             <h3>Unleash destruction</h3>
             <p>
@@ -248,9 +260,32 @@
         ></a>
       </div>
     </footer>
-    <dialog id="viewer" aria-label="In-game screenshot">
-      <img alt="" />
-      <form method="dialog"><button class="close" aria-label="Close screenshot">×</button></form>
+    <dialog id="before-play" aria-labelledby="before-title">
+      <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+      <div class="label"><i></i>Before you play</div>
+      <section data-newsletter hidden>
+        <h2 id="before-title" tabindex="-1" autofocus>Get game updates</h2>
+        <p id="prompt-copy">I’ll email you when the next demo drops and when the game launches.</p>
+        <div id="prompt-form"></div>
+        <p class="note" id="prompt-consent">Occasional emails. Unsubscribe anytime.</p>
+        <p class="signup-result" role="status"></p>
+      </section>
+      <section class="support-row" data-support hidden>
+        <div>
+          <h3 id="support-title">Support development</h3>
+          <p class="note">One-time tip for a solo dev. No pre-order, perks or future copy.</p>
+        </div>
+        <a class="tip" target="_blank" rel="noopener noreferrer">
+          <svg><use href="#heart" /></svg>Tip via Stripe<svg><use href="#external" /></svg>
+        </a>
+      </section>
+      <a id="continue" class="btn"><span>Skip and play</span><svg><use href="#play-icon" /></svg></a>
+    </dialog>
+    <dialog id="viewer" aria-label="Gameplay footage">
+      <video muted loop playsinline controls preload="none"></video>
+      <img alt="" hidden />
+      <button class="mini" id="switch-view">View screenshot</button>
+      <form method="dialog"><button class="close" aria-label="Close viewer">×</button></form>
     </dialog>
     <dialog id="manual-copy" aria-labelledby="copy-title">
       <h2 id="copy-title">Copy demo link</h2>
