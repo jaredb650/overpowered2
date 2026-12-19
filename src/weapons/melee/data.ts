@@ -199,23 +199,24 @@ const katana: MeleeDef = {
 const punch: MeleeSwing = {
   move: 'light1', seconds: 0.18, impact: 0.36, mult: 1, sweep: [1, 0], thrust: true,
   reach: 1.42, arc: 0.54, width: 0.17, shake: 0.06, hitStop: 0.012, killStop: 0.034,
-  kick: [-0.012, -0.01, -0.004], fov: 0.8, sound: 'fist_swing', pitch: 1.25,
+  kick: [-0.016, -0.012, -0.005], fov: 1, sound: 'fist_swing', pitch: 1.25,
 };
 const powerPunch: MeleeSwing = {
   ...punch, move: 'heavyUp', seconds: 0.29, impact: 0.34, mult: 2, reach: 1.66, force: 114,
-  shake: 0.14, hitStop: 0.024, killStop: 0.054, pitch: 0.86, fov: 2, lean: [0.006, -0.011, -0.008], kick: [-0.022, 0.024, 0.014],
+  shake: 0.14, hitStop: 0.024, killStop: 0.054, pitch: 0.86, fov: 2.8,
+  lean: [0.009, -0.015, -0.009], kick: [-0.031, 0.026, 0.014],
 };
 const hook: MeleeSwing = {
   ...powerPunch, thrust: false, reach: 1.32, seconds: 0.33, arc: 1.74, width: 0.32, force: 142, mult: 2.25,
 };
 export const PUNCHES: Record<SwordLoad, MeleeSwing> = {
   up: powerPunch,
-  left: { ...hook, move: 'heavyLeft', sweep: [1, 0.12], lean: [0, 0.014, 0.009], kick: [-0.01, -0.033, -0.017] },
-  right: { ...hook, move: 'heavyRight', sweep: [-1, 0.12], kick: [-0.01, 0.033, 0.017] },
+  left: { ...hook, move: 'heavyLeft', sweep: [1, 0.12], lean: [0, 0.014, 0.009], kick: [-0.01, -0.042, -0.019] },
+  right: { ...hook, move: 'heavyRight', sweep: [-1, 0.12], kick: [-0.01, 0.042, 0.019] },
   overhead: { ...powerPunch, move: 'heavyOverhead', seconds: 0.37, mult: 2.7, force: 165,
-    sweep: [-0.34, -1], thrust: false, arc: 1.55, width: 0.3, lean: [0.016, -0.01, -0.01], kick: [-0.04, 0.014, 0.012] },
+    sweep: [-0.34, -1], thrust: false, arc: 1.55, width: 0.3, lean: [0.016, -0.01, -0.01], kick: [-0.05, 0.016, 0.012] },
   thrust: { ...powerPunch, move: 'heavyThrust', seconds: 0.35, mult: 2.45, force: 155,
-    sweep: [0, 1], thrust: false, reach: 1.34, arc: 1.6, width: 0.3, lean: [-0.016, -0.009, 0.006], kick: [0.04, 0, -0.012] },
+    sweep: [0, 1], thrust: false, reach: 1.34, arc: 1.6, width: 0.3, lean: [-0.016, -0.009, 0.006], kick: [0.048, 0, -0.012] },
 };
 
 export const MELEE: Record<MeleeId, MeleeDef> = {
