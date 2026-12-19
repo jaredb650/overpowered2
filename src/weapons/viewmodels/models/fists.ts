@@ -2,7 +2,7 @@ import type { SwordLoad, SwordMove } from '../../../core/gameplay';
 import type { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { packPose } from '../arms';
-import { inOut, outQuad, seg } from '../curves';
+import { inOut, seg } from '../curves';
 import type { Anim, ViewDef } from '../def';
 
 // Wrist targets in view space. The lead glove sits slightly farther out. Curl the fingertips all the way
@@ -90,31 +90,40 @@ function boxing(model: Model): (a: Anim) => void {
     const block = a.parry < 0 ? 0 : Math.sin(Math.PI * a.parry);
     const ready = inOut(loading ? seg(u, 0, 0.09) : a.swing ? seg(u, 0, 0.76) : seg(settle, 0, 0.12));
 
-    // Save the fast part of the arc for contact. The forearm leads, then the knuckles turn over.
-    const t = seg(u, 0, Math.max(0.01, a.impact));
+    // Shoulder starts the throw, wrist accelerates late, knuckles turn over last.
+    const impact = Math.max(0.01, a.impact);
+    const t = seg(u, 0, impact);
     const quick = stroke === STROKES.light1 || stroke === STROKES.light2;
-    const drive = t * t * (1 + (quick ? 0.55 : 1.05) * (1 - t));
-    const turn = inOut(seg(t, 0.21, 1));
+    const speed = quick ? 1.18 : 1.42; // slope of drive at contact
+    const drive = t * t * (1 + (2 - speed) * (1 - t));
+    const turn = inOut(seg(t, 0.27, 1));
     const arc = 4 * drive * (1 - drive);
     const after = seg(u, a.impact, 1);
-    const recover = inOut(seg(after, quick ? 0.22 : 0.4, 1));
+    const recover = inOut(seg(after, quick ? 0.29 : 0.41, 0.92));
     const back = 4 * recover * (1 - recover);
-    // Catch the glove on the actual hit frame. The elbow buckles, then the shoulder
-    // carries a power punch across the body. A solid wall stops that turn altogether.
+    const overshoot = inOut(seg(after, 0.72, 0.9)) * (1 - inOut(seg(after, 0.9, 1)));
+
+    // Keep the path up to the actual collision, even for a late hit. Flesh checks
+    // the elbow before the shoulder resumes its turn. Plate kicks the wrist back.
     const hit = a.contact >= 0;
     const hard = hit && a.contactKind === 'hard';
     const recoverySeconds = Math.max(0.001, a.swingSeconds * (1 - a.impact));
     const free = hit ? Math.max(0, after - a.contact / recoverySeconds) : after;
     const give = hit ? Math.sin(Math.PI * seg(a.contact, 0, hard ? 0.064 : 0.094)) : 0;
     const carry = hard || quick ? 0 : Math.max(0, after - free - 0.065);
-    const travel = outQuad(seg(free + carry, 0, quick ? 0.32 : hard ? 0.35 : 0.39));
-    const follow = (travel - (hard ? 0.09 * give : 0)) * (1 - recover);
+    const span = quick ? 0.29 : 0.39;
+    const travel = seg(free + carry, 0, span);
+    const follow = (inOut(travel) - (hard ? 0.09 * give : 0)) * (1 - recover);
+    // Continue the incoming tangent of the bowed stroke, fading it as the glove
+    // sweeps across. Convert from units of windup to units of follow-through.
+    const coast = seg(free, 0, span);
+    const momentum = coast * (1 - coast) ** 3 * speed * span * (1 - impact) / impact * (1 - recover);
     const cover = inOut(t);
     const releaseCover = inOut(seg(after, quick ? 0.26 : 0.45, 0.94));
     const tuck = cover * (1 - releaseCover);
-    const roll = quick || hard ? 0 : inOut(seg(after, 0, 0.34)) * (1 - releaseCover);
-
+    const roll = quick ? 0 : inOut(seg(hard ? free : after, 0, 0.34)) * (1 - releaseCover);
     const extend = inOut(seg(t, 0.14, 0.82)) * (1 - recover);
+    const shoulder = inOut(seg(t, 0, 0.67)) * (1 - inOut(seg(after, quick ? 0.18 : 0.29, 0.83)));
 
     for (const glove of gloves) {
       const { left, wrist, rest, pose, start } = glove;
@@ -138,12 +147,17 @@ function boxing(model: Model): (a: Anim) => void {
       }
       if (striking && punching) {
         for (let i = 0; i < 3; i++) {
-          pose[i] = pose[i]! + arc * stroke.arc[i]! + back * stroke.returnArc[i]!;
+          const tangent = stroke.contact[i]! - start[i]! - 4 * stroke.arc[i]!;
+          pose[i] = pose[i]! + momentum * tangent + arc * stroke.arc[i]! + back * stroke.returnArc[i]!;
         }
         pose[2] = pose[2]! + give * (hard ? 0.131 : 0.068) * (1 - recover);
-        pose[3] = pose[3]! + 0.19 * back;
+        // The wrist dips and comes a little too close before settling into guard.
+        const dip = overshoot * (quick ? 0.012 : 0.019);
+        pose[1] = pose[1]! - dip;
+        pose[2] = pose[2]! + dip;
+        pose[3] = pose[3]! + 0.19 * back - 3 * dip;
         glove.align += 0.88 * extend;
-        glove.lift += stroke.lift * extend;
+        glove.lift += stroke.lift * shoulder;
       } else if (punching) {
         // The opposite shoulder rolls back with the turn. Keep the glove at the cheek through the counter window.
         pose[0] = pose[0]! + (left ? -1 : 1) * (0.097 * tuck + 0.093 * roll);
