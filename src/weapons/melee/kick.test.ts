@@ -401,7 +401,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
 });
 
 describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Tornado, Wall, Back)', () => {
-  it('Dive Kick: magnets toward a midair target, blasts chest when the feet reach him, bounces up keeping speed, and refreshes air kick for chaining', () => {
+  it('Dive Kick: homes in, pushes off the chest on contact and refreshes the air kick for chaining', () => {
     setup('smg');
     const kickCalls: KickMove[] = [];
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
@@ -436,9 +436,11 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     expect(target.hits[0]!.source).toBe('diveKick');
     expect(target.hits[0]!.amount).toBe(DIVE_KICK.damage);
     expect(callout).toHaveBeenCalledWith('DIVE KICK');
-    // Player bounces cleanly UP off the enemy's chest and keeps going the way it went (no rebound, C7).
-    expect(r.player.velocity.y).toBeGreaterThanOrEqual(DIVE_KICK.bounceUp - 0.1);
-    expect(r.player.velocity.z).toBeLessThan(-5);
+    // Push away from the off-axis contact, even though the camera still faces straight ahead.
+    const away = r.player.position.clone().sub(target.center).setY(0).normalize();
+    expect(r.player.velocity.y).toBeCloseTo(DIVE_KICK.bounceUp);
+    expect(r.player.velocity.dot(away)).toBeCloseTo(6);
+    expect(r.player.velocity.clone().setY(0).normalize().dot(away)).toBeCloseTo(1, 5);
 
     // Wait out dive kick + cooldown while STILL airborne — enemy bounce refreshed our air kick!
     r.run(DIVE_KICK.duration + DIVE_KICK.cooldown + 0.05);
@@ -448,6 +450,35 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     expect(kickCalls).toEqual(['diveKick', 'diveKick']);
     // Second dive kick with no enemy lurches forward as a 3rd dash.
     expect(r.player.velocity.z).toBeLessThan(-14);
+  });
+
+  it.each([30, 60, 144])('Dive Kick stays on the near side and rebounds on close hits at %i fps', fps => {
+    for (const [distance, speed, health] of [[0.65, 0, 1], [1.3, 28, 1000], [4, 0, 1000]] as const) {
+      const f = fresh();
+      air(1.5);
+      r.player.velocity.z = -speed;
+      const man = r.enemies.add(0, -distance, health);
+      press('melee');
+      flyUntil(DIVE_KICK.duration, () => man.hits.length > 0, true, fps);
+      expect(man.hits, `from ${distance} m at ${speed} m/s`).toHaveLength(1);
+      expect(r.player.position.z).toBeGreaterThan(-distance);
+      expect(r.player.velocity.z).toBeCloseTo(Math.max(DIVE_KICK.bounceBack, speed));
+      expect(r.player.velocity.y).toBeCloseTo(DIVE_KICK.bounceUp);
+      const impactZ = r.player.position.z;
+      flyUntil(0.1, () => false, true, fps);
+      expect(r.player.position.z).toBeGreaterThan(impactZ);
+      expect(f.contacts.n).toBe(1);
+    }
+  });
+
+  it('Dive Kick still pushes back if a free lurch meets an enemy directly underneath', () => {
+    fresh();
+    air(0.4);
+    press('melee');
+    const man = r.enemies.add(0, 0, 1000);
+    r.run(DIVE_KICK.impactAt + 0.02);
+    expect(man.hits).toHaveLength(1);
+    expect(r.player.velocity.toArray()).toEqual([expect.closeTo(0), DIVE_KICK.bounceUp, DIVE_KICK.bounceBack]);
   });
 
   it('Dive Kick without enemy acts as a once-per-airtime 3rd-dash forward lurch and resets on landing or wall-run', () => {
@@ -1538,14 +1569,14 @@ function noopGore(): Ctx['gore'] {
 }
 
 /** Moves the stub by its velocity (with gravity in the air) for up to `seconds`, until `until` is true. */
-function flyUntil(seconds: number, until: () => boolean, gravity = true): void {
-  const dt = 1 / 60;
+function flyUntil(seconds: number, until: () => boolean, gravity = true, fps = 60): void {
+  const dt = 1 / fps;
   for (let i = 0; i < Math.round(seconds / dt) && !until(); i++) {
     const pl = r.player;
     if (gravity && !pl.grounded) pl.velocity.y -= MOVE.gravity * dt;
     pl.position.addScaledVector(pl.velocity, dt);
     pl.eye.set(pl.position.x, pl.position.y + 1.6, pl.position.z);
-    r.run(dt);
+    r.run(dt, fps);
   }
 }
 

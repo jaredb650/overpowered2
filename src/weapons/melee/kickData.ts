@@ -100,6 +100,8 @@ export const DIVE_KICK = {
   lurchLift: 2.8,
   /** Upward bounce velocity off an enemy's chest on dive-kick impact (m/s). */
   bounceUp: 7.6,
+  /** Minimum speed away from the enemy on contact, before counting the player's run-up (m/s). */
+  bounceBack: 5.4,
   reach: 2.85,
   minDot: 0.2,
   damage: 65,
