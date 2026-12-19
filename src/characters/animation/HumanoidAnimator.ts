@@ -13,6 +13,7 @@ import { Gore4 } from '../../core/gore4';
 import { Gore9 } from '../../core/gore9';
 import { Recovery } from '../../core/recovery';
 import { Gore6 } from '../../core/gore6';
+import { balanceTraits } from '../../gore/balanceTraits';
 import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
@@ -45,6 +46,7 @@ const vA = new THREE.Vector3();
 const vB = new THREE.Vector3();
 const vC = new THREE.Vector3();
 const _reach: Correction = { x: 0, z: 0, lift: 0 };
+const _catchAim = new THREE.Vector2();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const qEuler = (out: THREE.Quaternion, x: number, y: number, z: number) => out.setFromEuler(euler.set(x, y, z, 'YXZ'));
@@ -566,6 +568,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly machine: boolean;
   stepSupport?: import('./recoveryStep').SupportHeight;
   balancePlant: BalancePlant | null = null;
+  needsSupport = false;
 
   private readonly feet: Foot[];
   private readonly hands: Hand[];
@@ -1017,7 +1020,7 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.posture.scriptedPose || this.posture.prone || this.posture.fours > 0.01 || this.posture.selfClock >= 0 ||
         this.mover?.clip || this.clipKind || (this.action && this.action.kind !== 'stagger') ||
         this.stance === 'blades' || this.reloading || this.guardW > 0.1 || this.dazeW > 0.1 ||
-        (this.clutchHand === side && this.clutchW > 0.1)) return false;
+        (!this.needsSupport && this.clutchHand === side && this.clutchW > 0.1)) return false;
     if (side > 0 ? this.shieldRot || this.armGoneL : this.grip || this.armGoneR) return false;
     return !this.hidden(side > 0 ? H.handL : H.handR);
   }
@@ -1157,7 +1160,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     return true;
   }
 
-  braceImpact(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3, profile?: ContactProfile): void {
+  braceImpact(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3, profile?: ContactProfile, impactSpeed?: number): void {
     if (!DevFlags.flinch || magnitude <= 0 || this.hidden(bone) || this.plan !== 'biped') return;
     const region = this.rig.bones[bone]?.region ?? 'chest';
     const size = magnitude * (1.4 - this.weight * 0.9);
@@ -1206,7 +1209,11 @@ export class HumanoidAnimator implements CharacterAnimation {
           this.hitStep <= 0 && !this.airborne && this.moveBlend < 0.2 && this.stepAside === 0 && !this.action &&
           !this.carry && this.reel <= 0 && this.feet[0]!.planted && this.feet[1]!.planted && dx * dx + dz * dz > 0.22) {
         this.catchSide = Math.abs(dx) > 0.22 ? Math.sign(dx) : Math.sign(leadSide);
-        this.catchStep.set(dx + 0.22 * this.catchSide, dz).normalize().multiplyScalar(clamp(size * 0.099, 0.084, 0.123));
+        // First estimate before the solver has seen this impulse. The next
+        // support sample can shorten or redirect it until mid-swing.
+        const reach = impactSpeed === undefined ? clamp(size * 0.099, 0.084, 0.123)
+          : clamp(0.069 + impactSpeed * 0.125, 0.084, 0.17);
+        this.catchStep.set(dx + 0.22 * this.catchSide, dz).normalize().multiplyScalar(reach);
         if (Gore9.step && this.lastLod === 0 && this.canBraceCollision() && this.toeRoll && !DevFlags.balancer) {
           if (!this.counterstep) {
             this.counterstep = new Counterstep();
@@ -1328,6 +1335,27 @@ export class HumanoidAnimator implements CharacterAnimation {
   }
 
   get catchingStep(): number { return this.counterstep?.lead ?? 0; }
+
+  predictBalance(dx: number, dz: number, vx: number, vz: number, loadLeft: number, dt: number): void {
+    const recovery = this.counterstep;
+    if (dt <= 0 || !Number.isFinite(dx + dz + vx + vz + loadLeft + dt)) return;
+    // A full stagger has its own gait. Feed its existing swing planner as
+    // soon as the legs start moving, without starting a standing counterstep.
+    if (this.reel > 0 && this.moveBlend > 0.25 && Gore9.step && this.toeRoll &&
+        this.canBraceCollision() && !this.footing?.active && this.lastLod === 0) {
+      const demand = clamp((Math.hypot(dx, dz) / this.L - 0.045) * 8);
+      if (demand > 0.1) {
+        if (!this.footing) {
+          this.footing = new Footing();
+          this.probePlan = null;
+        }
+        this.footing.hit(0, 0, demand);
+        this.footing.weight(loadLeft, dx / this.L, dz / this.L);
+      }
+    }
+    if (!recovery?.lead || recovery.used) return;
+    recovery.predict(dx, dz, vx, vz, clamp(loadLeft), dt, this.L, balanceTraits(this.root).latency);
+  }
 
   stepLoaded(supported: boolean, rear: boolean): void {
     if (this.counterstep) this.counterstep.supported = supported ? 1 : rear ? -1 : -2;
@@ -1846,9 +1874,10 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.cant = damp(this.cant, this.cantTo, 7, dt);
     this.shieldBreakFor = Math.max(0, this.shieldBreakFor - dt);
     this.shieldBreakW = damp(this.shieldBreakW, this.shieldBreakFor > 0 ? 1 : 0, this.shieldBreakFor > 0 ? 18 : 5.5, dt);
+    const supporting = this.balancePlant?.side === this.clutchHand;
     if (this.clutchIn > 0) this.clutchIn -= hitDt;
-    else this.clutchFor = Math.max(0, this.clutchFor - hitDt);
-    this.clutchW = damp(this.clutchW, this.clutchFor > 0 && this.clutchIn <= 0 ? 1 : 0, CLUTCH_RATE, hitDt);
+    else if (!supporting) this.clutchFor = Math.max(0, this.clutchFor - hitDt);
+    this.clutchW = damp(this.clutchW, !supporting && this.clutchFor > 0 && this.clutchIn <= 0 ? 1 : 0, CLUTCH_RATE, hitDt);
     this.hurtW = damp(this.hurtW, this.hurt, HurtShape.rate, dt);
     this.limpW = damp(this.limpW, this.limp, HurtShape.rate, dt);
     // Badly hurt, a hand keeps going back to the last wound.
@@ -1874,8 +1903,46 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.counterstep?.clear();
   }
 
+  /** Resolve in the animator's frame. Retain the original impulse as the
+   * fallback if physical tracking stops or the displacement is small. */
+  private catchTarget(f: Foot, recovery?: Counterstep): void {
+    if (recovery) recovery.target(_catchAim, this.catchStep.x, this.catchStep.y, balanceTraits(this.root).skill);
+    else if (this.catchSide) _catchAim.copy(this.catchStep);
+    else _catchAim.set(0, this.stepAside);
+    const yaw = this.yaw, c = Math.cos(yaw), s = Math.sin(yaw);
+    this.homeFoot(f, vA);
+    vA.x += (c * _catchAim.x + s * _catchAim.y) * this.L;
+    vA.z += (c * _catchAim.y - s * _catchAim.x) * this.L;
+  }
+
+  /** One early correction, bounded by the remaining swing time. Rebase
+   * the start of the smoothstep so the boot stays at its current point. */
+  private steerCatch(recovery: Counterstep): void {
+    const f = this.feet[recovery.lead > 0 ? 0 : 1]!;
+    if (f.planted || f.t < 0.15 || f.t > 0.56 || recovery.redirected || recovery.used || recovery.urgency < 0.18) return;
+    this.catchTarget(f, recovery);
+    const distance = Math.hypot(vA.x - f.to.x, vA.z - f.to.z);
+    if (distance < 0.026 * this.L) return;
+    recovery.redirected = true;
+    vA.lerpVectors(f.to, vA, Math.min(1, (1 - f.t) * f.dur * 0.88 / distance));
+    const y = this.stepSupport && Recovery.feet
+      ? soleHeight(vA.x, vA.z, this.L, this.yaw, this.frame.y, f.side, this.stepSupport)
+      : this.groundAt?.(vA.x, this.frame.y + 1, vA.z) ?? this.frame.y;
+    if (!(Math.abs(y - f.ground) < this.L * 0.025)) return;
+    vA.y = y + this.ankleY;
+    const u = smooth(f.t);
+    f.from.addScaledVector(vB.subVectors(vA, f.to), -u / (1 - u));
+    f.to.copy(vA);
+    f.ground = y;
+  }
+
   private stepGait(dt: number, lod: number, hitDt: number): void {
-    const moving = this.speed > 0.25 * Math.sqrt(this.L / 1.85);
+    const recovery = this.counterstep;
+    // A shove can carry the owner's position through the walk threshold
+    // while the AI is still standing. A commanded stride takes over as usual.
+    const carried = recovery?.lead && (recovery.tracking || recovery.age === 0) &&
+      this.speedIn < 0.2 && this.speed <= 1.05 && !this.treadmill;
+    const moving = !carried && this.speed > 0.25 * Math.sqrt(this.L / 1.85);
     const norm = this.speed / Math.sqrt(9.8 * this.legLength);
     const run = clamp((norm - 0.65) / 0.5) * (1 - this.weight * 0.6);
     this.runBlend = damp(this.runBlend, run, 6, dt);
@@ -1897,6 +1964,19 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     let catching: Foot | null = null;
     const balanced = this.catchDelay > 0;
+    let duration = 0.16;
+    let predictive = false;
+    if (recovery?.lead && !lod && hitDt > 0 && !this.balancePlant && this.canBraceCollision()) {
+      recovery.aim(this.yaw);
+      if (balanced && recovery.urgency > 0) {
+        const traits = balanceTraits(this.root);
+        predictive = true;
+        const delay = (0.056 - 0.024 * recovery.urgency) * traits.latency;
+        this.catchDelay = Math.max(0, delay - recovery.age);
+        if (this.catchDelay <= hitDt) this.catchSide = recovery.selectLead(traits.side);
+        duration = (0.16 - 0.023 * recovery.urgency) / traits.skill;
+      } else if (!balanced && this.catchHold > 0) this.steerCatch(recovery);
+    }
     if (balanced) this.catchDelay = Math.max(0, this.catchDelay - hitDt);
     if (this.catchHold > 0) this.catchHold = Math.max(0, this.catchHold - hitDt);
     if ((this.stepAside !== 0 || (this.catchSide !== 0 && hitDt > 0 && this.catchDelay === 0)) && !moving) {
@@ -1904,30 +1984,26 @@ export class HumanoidAnimator implements CharacterAnimation {
       if (lead.planted) {
         if (this.catchSide) catching = lead;
         const yaw = this.yaw;
-        this.homeFoot(lead, vA);
-        const x = this.catchSide ? this.catchStep.x : 0;
-        const z = this.catchSide ? this.catchStep.y : this.stepAside;
-        vA.x += (Math.cos(yaw) * x + Math.sin(yaw) * z) * this.L;
-        vA.z += (Math.cos(yaw) * z - Math.sin(yaw) * x) * this.L;
+        this.catchTarget(lead, predictive ? recovery : undefined);
         // A corrective step is optional. Decline a missing floor, an obstacle
         // or a large drop instead of pinning the ankle at an unreachable height.
         // The navigation mesh can outlive a broken tread or miss a moving one.
         // Use the same current support query as the trailing step where available.
         let floor: number | undefined;
         if (balanced && lod <= 1) {
-          floor = Recovery.feet && this.stepSupport && lod === 0
-            ? this.stepSupport(vA.x, this.frame.y, vA.z)
-            : this.groundAt?.(vA.x, this.frame.y + 1, vA.z);
+          if (Recovery.feet && this.stepSupport && lod === 0) {
+            floor = predictive ? soleHeight(vA.x, vA.z, this.L, yaw, this.frame.y, lead.side, this.stepSupport)
+              : this.stepSupport(vA.x, this.frame.y, vA.z);
+          } else floor = this.groundAt?.(vA.x, this.frame.y + 1, vA.z);
         }
         if (floor === undefined || (Number.isFinite(floor) && Math.abs(floor - this.frame.y) < 0.10 * this.L)) {
-          this.liftTo(lead, vA, (balanced ? 0.16 : 0.2) * Math.sqrt(this.L / 1.85), lod, floor);
+          this.liftTo(lead, vA, (balanced ? duration : 0.2) * Math.sqrt(this.L / 1.85), lod, floor);
           if (balanced) this.catchHold = lead.dur + 0.16;
         }
       }
       if (balanced && !this.catchHold) this.counterstep?.clear();
       this.stepAside = this.catchSide = 0;
     }
-    const recovery = this.counterstep;
     if (recovery?.lead) {
       if (lod || !this.toeRoll || this.reel > 0 || this.balancePlant || !this.canBraceCollision()) recovery.clear();
       else if (hitDt > 0) {

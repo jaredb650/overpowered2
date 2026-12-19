@@ -180,5 +180,7 @@ declare module '../../core/contracts' {
     /** Lead side of an active standing correction. The rear foot waits for a real plant. */
     readonly catchingStep?: number;
     stepLoaded?(supported: boolean, rear: boolean): void;
+    /** World capture offset from the support midpoint (m), drift-relative velocity (m/s), and left load share. */
+    predictBalance?(dx: number, dz: number, vx: number, vz: number, loadLeft: number, dt: number): void;
   }
 }

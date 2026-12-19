@@ -12,6 +12,7 @@ import { constrainPose } from '../characters/animation/poseCollision';
 import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
 import { mayAim, StandTuning } from '../gore/stand';
+import { assignBalanceTraits } from '../gore/balanceTraits';
 import type { BurnMode, DamageResult, EnemyId, EnemyInstance, EnemyRayHit, EnemySystem, WeaponId } from '../core/gameplay';
 import { chance, clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
@@ -489,6 +490,7 @@ export class EnemyManager implements EnemySystem {
     const archetypeId = ready ? wanted : (def.fallbackArchetype ?? 'husk');
     const char = ctx.characters.spawn(archetypeId);
     e.uid = ++this.uid;
+    assignBalanceTraits(char.root, e.uid);
     e.id = id;
     e.def = def;
     e.char = char;

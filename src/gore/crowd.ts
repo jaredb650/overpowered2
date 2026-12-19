@@ -144,6 +144,9 @@ function respond(rag: Rag, bone: number, impulse: number, filtered: boolean, sup
   const dv = Math.min(support && !filtered ? 1 : 0.82, impulse / rag.mass);
   if (support && !filtered && dv >= 0.7) rag.carryFall();
   drive.stand.hit(dv, 0);
+  // Only the first contact seeds travel. Continued pressure goes through
+  // bear() below and cannot restart the same catch every solver step.
+  drive.stance?.hit(reaction.dir, dv);
   rag.muscle!.slacken(bone, clamp(0.18 + dv * 0.68, 0, 0.64));
   reaction.bone = bone;
   reaction.flinch = clamp(0.42 + dv * 1.45, 0, 1.05);

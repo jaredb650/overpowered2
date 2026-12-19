@@ -69,7 +69,7 @@ function take(mode: Take, { speed = 3.2, height = 0, stop = -0.24, support = tru
   const chest = (i: number) => actors[i]!.rag.partFor(H.chest).body.collider(0);
   const distance = () => chest(1).contactCollider(chest(2), 1)?.distance ?? Infinity;
   const start = actors[2] ? distance() : Infinity;
-  let crossing = Infinity;
+  let crossing = Infinity, catchSpeed = 0;
   const curve: number[] = [];
   let lost = -1, first = -1, maxBent = 0, extra = 0;
   const buckle = mid.anim.buckleLeg.bind(mid.anim);
@@ -94,6 +94,7 @@ function take(mode: Take, { speed = 3.2, height = 0, stop = -0.24, support = tru
       gore.prePhysics(dt);
       physics.step(dt);
       gore.update();
+      catchSpeed = Math.max(catchSpeed, mid.rag.muscle?.collapse?.stance?.speed ?? 0);
       if (calls[2]![0] === frame) crossing = distance();
       for (const a of actors) a.c.root.updateMatrixWorld(true);
       curve.push(mid.c.bones[H.chest]!.getWorldPosition(new Vector3()).z);
@@ -108,7 +109,7 @@ function take(mode: Take, { speed = 3.2, height = 0, stop = -0.24, support = tru
     const same = owned.get(mid.c)?.rag === mid.rag;
     if (process.env.LOG) console.log(mode, { hz, height, speed, support, first, lost, maxBent, calls, standing, gap, low,
       strength, start, crossing, peak: Math.max(...curve) });
-    return { calls, standing, interrupted, gap, curve, same, low, strength, start, crossing, impulseZ, lost, first, maxBent, extra };
+    return { calls, catchSpeed, standing, interrupted, gap, curve, same, low, strength, start, crossing, impulseZ, lost, first, maxBent, extra };
   } finally {
     Gore4.balance = prior;
     Gore6.support = before;
@@ -121,6 +122,8 @@ it('transfers a stumble to a bracing neighbour, then into the next shoulder only
   const old = take('off');
   const run = take('stumble');
   expect(old.calls).toEqual([[], [], []]);
+  expect(old.catchSpeed).toBe(0);
+  expect(run.catchSpeed).toBeGreaterThan(0.1);
   expect(run.calls[0]).toHaveLength(1);
   expect(run.calls[1]).toEqual([...run.calls[0]!, ...run.calls[2]!]);
   expect(run.calls[2]).toHaveLength(1);

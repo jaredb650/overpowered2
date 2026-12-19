@@ -1421,6 +1421,7 @@ export class Gore implements GoreSystem {
         stand.led = true;
         stand.told = stumble!.told === true;
         stand.keep = stumble!.keep === true;
+        if (!stand.told && DevFlags.alwaysOn && isHumanoidRig(rigInfo(char.rig)) && !isMachine(char)) drive.trackStance();
         drive.leadAt.copy(drive.ghost);
         drive.leadYaw = yaw;
         // Taken with no hit (stage 4b): at full strength, nothing loosened, where it looks as its animation does.
@@ -1660,6 +1661,10 @@ export class Gore implements GoreSystem {
     const b = this.owned.get(char);
     const drive = b?.down && b.rag?.active ? b.rag.muscle?.collapse : null;
     return drive?.alive && drive.stand?.led ? drive : null;
+  }
+
+  stanceTravel(char: CharacterInstance, dt: number, pushedX: number, pushedZ: number, step: THREE.Vector3): void {
+    this.ledDrive(char)?.stance?.travel(dt, pushedX, pushedZ, step);
   }
 
   steer(char: CharacterInstance, at: THREE.Vector3, yaw: number, reeling: boolean): void {
@@ -6648,6 +6653,7 @@ export class Gore implements GoreSystem {
       stand.hit(share * StandTuning.blastDv, 0);
       stand.budget -= share * StandTuning.blastCost;
       if (stand.budget > StandTuning.spent) {
+        rag.muscle?.collapse?.stance?.hit(_v.copy(rag.center).sub(center).normalize(), share * StandTuning.blastDv);
         rag.radialImpulse(center, radius, strength * StandTuning.blastPush);
         return;
       }

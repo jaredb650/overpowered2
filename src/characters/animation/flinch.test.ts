@@ -137,6 +137,100 @@ describe('recovering from a physics-led hit', () => {
     }
   });
 
+  it.each([30, 60, 120])('steps earlier and farther with the unloaded foot only on a large forecast at %i Hz', hz => {
+    const run = (distance: number) => {
+      const b = body('trooper');
+      const landings: number[] = [];
+      b.anim.onFootstep = (_x, _y, z) => landings.push(z);
+      b.anim.braceImpact(H.chest, FRONT, 1.05, shoulder(b, 1), { kind: 'bullet', lateral: 0.1 });
+      let elapsed = 0;
+      while (!landings.length && elapsed < 0.32) {
+        b.anim.predictBalance(0, -distance, 0, -distance * 2, 0.92, 1 / hz);
+        b.anim.update(1 / hz, 0);
+        elapsed += 1 / hz;
+      }
+      return { side: b.anim.catchingStep, z: landings[0]!, elapsed };
+    };
+    const light = run(0.04), heavy = run(0.31);
+    expect(light.side).toBe(1);
+    expect(heavy.side).toBe(-1);
+    expect(heavy.elapsed).toBeLessThan(light.elapsed);
+    expect(heavy.z).toBeLessThan(light.z - 0.07);
+  });
+
+  it('steers once in flight, keeps the original tread at a ledge and leaves the probe reversible', () => {
+    function run(steer: boolean, blocked: boolean) {
+      const b = body('trooper');
+      const plants: number[] = [];
+      b.anim.onFootstep = x => plants.push(x);
+      b.anim.braceImpact(H.chest, FRONT, 1.05, shoulder(b, 1), { kind: 'bullet', lateral: 0.1 });
+      for (let i = 0; i < 15; i++) {
+        if (blocked && i === 4) b.anim.stepSupport = () => NaN;
+        b.anim.predictBalance(steer && i >= 4 ? 0.35 : 0, -0.29, 0, 0, 0.1, DT);
+        b.anim.update(DT, 0, true);
+        b.step(1);
+      }
+      expect(plants).toHaveLength(1);
+      return plants[0]!;
+    }
+    const straight = run(false, false);
+    expect(run(true, false)).toBeGreaterThan(straight + 0.035);
+    expect(run(true, true)).toBeCloseTo(straight);
+  });
+
+  it('keeps a shove in world space across a turn and transfers only after the new sole takes weight', () => {
+    const b = body('trooper');
+    b.root.rotation.y = Math.PI / 2;
+    b.step(60);
+    const plants: THREE.Vector3[] = [];
+    b.anim.onFootstep = (x, y, z) => plants.push(new THREE.Vector3(x, y, z));
+    b.anim.braceImpact(H.chest, FRONT, 1.05, shoulder(b, 1), { kind: 'bullet' });
+    for (let i = 0; i < 32; i++) {
+      // Despite loading the right leg, a lateral step to the right must use it.
+      if (i < 8) b.root.position.z += 0.017;
+      // The first solver sample arrives one frame after the shove.
+      if (i) b.anim.predictBalance(0, 0.34, 0, 0.3, 0.05, DT);
+      b.anim.stepLoaded(i >= 14, false);
+      b.step(1);
+      if (i === 13) {
+        expect(b.anim.catchingStep).toBe(-1);
+        expect(plants).toHaveLength(1);
+        expect(plants[0]!.z).toBeGreaterThan(0.34);
+      }
+    }
+    expect(plants).toHaveLength(2);
+    expect(plants[1]!.z).toBeGreaterThan(0);
+    expect(plants[1]!.z).toBeLessThan(plants[0]!.z - 0.14);
+  });
+
+  it('routes an unstable moving stagger into the stride planner without a standing catch', () => {
+    const b = body('trooper');
+    b.anim.stumble(FRONT, 0.7, H.chest);
+    for (let i = 0; i < 10; i++) {
+      b.root.position.z -= 2 * DT;
+      b.anim.setLocomotion({ speed: 0, moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, grounded: true });
+      b.anim.update(DT, 0);
+      b.anim.predictBalance(0.23, -0.19, 0.7, -0.3, 0.8, DT);
+    }
+    expect(b.anim.adjustingFooting).toBe(true);
+    expect(b.anim.catchingStep).toBe(0);
+    b.step(120);
+    expect(b.anim.adjustingFooting).toBe(false);
+  });
+
+  it('returns control to the walking gait even with fresh balance samples', () => {
+    const b = body('trooper');
+    b.anim.braceImpact(H.chest, FRONT, 1.05, shoulder(b, 1), { kind: 'bullet' });
+    expect(b.anim.catchingStep).toBe(1);
+    b.anim.setLocomotion({ speed: 0.8, moveX: 0, moveZ: 1, aimYaw: 0, aimPitch: 0, grounded: true });
+    for (let i = 0; i < 6; i++) {
+      b.root.position.z += 0.8 * DT;
+      b.anim.predictBalance(0, 0.34, 0, 0.3, 0.05, DT);
+      b.anim.update(DT, 0);
+    }
+    expect(b.anim.catchingStep).toBe(0);
+  });
+
   it('a sustained load catches with the trailing foot only after the first has landed', () => {
     for (const mode of ['repeat','reverse','burst','ledge','script','reset']) {
       const b = body('trooper');
@@ -559,6 +653,28 @@ describe('a hit on a body that stays on its feet', () => {
 
 describe('a hand to the wound, and a hurt posture', () => {
   const dist = (b: Body, bone: number, to: THREE.Vector3) => worldP(b, bone).distanceTo(to);
+
+  it('borrows a wound hand for balance, then resumes the hold without taking the primary grip', () => {
+    const b = body('trooper');
+    b.anim.setGrip({ socketPos: new THREE.Vector3(0, -0.09, 0), socketRot: new THREE.Quaternion(), foregrip: new THREE.Vector3(0, 0, 0.22) });
+    b.step(30);
+    b.anim.holdWound(H.chest, shoulder(b, 1), 0.75);
+    b.step(15);
+    expect(b.anim.woundHand).toBe(H.handL);
+    expect(b.anim.canPlantHand(1)).toBe(false);
+    b.anim.needsSupport = true;
+    expect(b.anim.canPlantHand(1)).toBe(true);
+    expect(b.anim.canPlantHand(-1)).toBe(false);
+    b.anim.balancePlant = { side: 1, blend: 1, load: 0.5, lift: 0, point: new THREE.Vector3(0.4, 1, 0.3), grip: new THREE.Quaternion() };
+    b.step(35);
+    expect(b.anim.woundHand).toBe(-1);
+    b.anim.balancePlant = null;
+    b.anim.needsSupport = false;
+    b.step(15);
+    expect(b.anim.woundHand).toBe(H.handL);
+    b.step(30);
+    expect(b.anim.woundHand).toBe(-1);
+  });
 
   it('puts the palm against a frontal chest hold and retires the contact for a scene', () => {
     const b = body('trooper');

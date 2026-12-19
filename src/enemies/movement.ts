@@ -392,9 +392,10 @@ export function updateMovement(e: Enemy, w: AiWorld, dt: number, alive: readonly
   e.push.z *= rate;
   e.reel.multiplyScalar(Math.exp(-REEL_DECAY * dt));
 
-  const stepX = (e.velocity.x + e.push.x + e.reel.x) * dt;
-  const stepZ = (e.velocity.z + e.push.z + e.reel.z) * dt;
-  moveOnGround(e, w, stepX, stepZ, dt, speed);
+  const pushedX = e.push.x + e.reel.x, pushedZ = e.push.z + e.reel.z;
+  travel.set((e.velocity.x + pushedX) * dt, 0, (e.velocity.z + pushedZ) * dt);
+  if (e.physical) w.ctx.gore.stanceTravel?.(e.char, dt, pushedX, pushedZ, travel);
+  moveOnGround(e, w, travel.x, travel.z, dt, speed);
   updateFacing(e, w, dt);
 }
 

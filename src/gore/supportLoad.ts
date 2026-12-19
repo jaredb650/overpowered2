@@ -176,8 +176,10 @@ export class GroundLoad {
   }
 
   readArms(rag: Rag, weight: number): void {
-    this.L.readArm(rag, weight);
-    this.R.readArm(rag, weight);
+    // A fall onto another body can stop a palm before the floor does.
+    // Include that upward impulse, still excluding this chain's own limbs.
+    this.L.readArm(rag, weight, true);
+    this.R.readArm(rag, weight, true);
   }
 
   /** Only while trying to rise. Other bodies can be braced against in a pile.
