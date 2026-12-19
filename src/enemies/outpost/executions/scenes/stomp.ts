@@ -3,31 +3,25 @@
  * Universal grounded head-stomp finisher for ALL downed enemies — physics ragdolls (`goreDown` from Sparta kicks / blasts),
  * rising enemies, collapsed enemies (`downed`), and scripted floored/crawling enemies (`floor`).
  *
- * Smooth, fluid, brutal choreography (0.84 s total):
- *   - 0.00..0.20 s  Magnet & Frame: player glides smoothly beside the victim's live skull, weapon holsters out of frame,
- *                   camera pitches cleanly down (~65 deg) to frame his head squarely under the right boot.
- *   - 0.10..0.32 s  High Bent-Knee Chamber: real first-person leg/boot viewmodel (`viewmodel.kick('stomp', ...)`) hoists
- *                   the knee sharply upward/forward with the flat-soled boot tucked tight over his skull, pausing for a
- *                   crisp loaded apex beat (0.28..0.32 s) with a subtle upward camera lift as weight shifts overhead.
- *   - 0.32..0.38 s  Explosive Downward Push Kick & Head Burst: knee snaps violently from acute flexion to extended,
- *                   stamping the flat boot sole straight onto the skull at `KILL` (0.38 s); camera plunges & shakes,
- *                   `stomp_hit` crunches with `stomp_snap` cracking on top, and `execute_stomp` bursts the head (`gore.headshot(..., 'burst')`).
- *   - 0.61..0.84 s  Smooth Exit: knee re-bends as boot retracts, camera eases back to standing eye height & level pitch,
- *                   weapon draws back up.
+ * At 0.10 s the boot starts rising as the camera frames the head. The four variations change
+ * the lead leg, lift, pause and recovery. All land at 0.38 s with the same camera plunge, sound
+ * and head burst. The weapon returns at 0.61 s and the player is free at 0.84 s.
  */
 import * as THREE from 'three';
+import type { ViewmodelRig } from '../../../../core/gameplay';
+import { STOMP_FINISHERS, STOMP_FINISHER_TIMING } from '../../../../weapons/viewmodels/kicks/ground';
 import { victimPoint, type ExecScene, type SceneApi } from '../scene';
 
 // ---------------------------------------------------------------------------------------------
 // Times (seconds from the start)
 // ---------------------------------------------------------------------------------------------
 
-/** Right knee begins hoisting into a tight high bent-knee chamber over his skull. */
+/** The striking knee begins hoisting into a tight high bent-knee chamber over his skull. */
 export const WINDUP = 0.10;
-/** Duration passed to `viewmodel.kick('stomp', ...)`: chamber apex 0.273..0.316 s (u=0.24..0.30), slam lands at 0.381 s (u=0.39), stowed at 0.82 s. */
-export const KICK_DURATION = 0.72;
+/** Duration passed to `viewmodel.kick('stomp', ...)`: each variation lands at KILL, stowed at 0.82 s. */
+export const KICK_DURATION = STOMP_FINISHER_TIMING.duration;
 /** Extended boot sole slams flat onto the skull (u=0.389) and triggers the head burst kill. */
-export const KILL = 0.38;
+export const KILL = WINDUP + STOMP_FINISHER_TIMING.impactAt;
 /** Boot retracts with knee re-bend and the player's own gun starts back up. */
 export const DRAW = 0.61;
 /** Total scene duration (player freed back into combat). */
@@ -40,10 +34,31 @@ export const DROP = 0.12;
 const UP = new THREE.Vector3(0, 1, 0);
 const _at = new THREE.Vector3();
 
+// Draw once at windup, independently for each player. Keep the last stomp out of the first draw after a refill.
+const stomps = new WeakMap<ViewmodelRig, { remaining: number[]; last: number }>();
+
+function nextStomp(rig: ViewmodelRig): number {
+  let bag = stomps.get(rig);
+  if (!bag) {
+    bag = { remaining: [], last: -1 };
+    stomps.set(rig, bag);
+  }
+  const pool = bag.remaining;
+  const refill = pool.length === 0;
+  if (refill) {
+    for (let i = 0; i < STOMP_FINISHERS.length; i++) if (i !== bag.last) pool.push(i);
+  }
+  const index = Math.floor(Math.random() * pool.length);
+  const chosen = pool.splice(index, 1)[0]!;
+  if (refill && bag.last !== -1) pool.push(bag.last);
+  bag.last = chosen;
+  return chosen;
+}
+
 function cue(api: SceneApi, name: string): void {
   const { ctx } = api;
   if (name === 'windup') {
-    ctx.viewmodel.kick?.('stomp', KICK_DURATION);
+    ctx.viewmodel.kick?.('stomp', KICK_DURATION, nextStomp(ctx.viewmodel));
     return;
   }
   if (name === 'impact') {

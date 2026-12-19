@@ -6,7 +6,7 @@
  * - Full real-Outpost runs on both `floor` and `downed` (`goreDown` physics ragdoll):
  *   - Strict 3D look-at activation (level/upward rejected, downward 3D cone accepted).
  *   - Ragdoll preservation: `gore.giveBack`, `setPosture`, `blendFrom`, and ragdoll `position`/`yaw` are NEVER overwritten.
- *   - Boot animation `viewmodel.kick('stomp', KICK_DURATION)` fires at `WINDUP`.
+ *   - Boot animation `viewmodel.kick('stomp', KICK_DURATION, variant)` fires at `WINDUP`.
  *   - `stomp_hit`, `bloodHit`, `bloodJet`, shake, kick, `execute_stomp` head kill fire at `KILL`.
  *   - Weapon holster/draw lifecycle and player unpark at `LENGTH`.
  */
@@ -24,7 +24,7 @@ import type { Outpost } from '../../index';
 import { Executions, isSound } from '../index';
 import { allowedScenes, pickScene } from '../pick';
 import { SCENES } from '../registry';
-import { checkScene, victimPoint, type Cue, type PickFacts } from '../scene';
+import { checkScene, victimPoint, type Cue, type PickFacts, type SceneApi } from '../scene';
 import { Kit } from '../../../../weapons/viewmodels/kit/kit';
 import { Legs } from '../../../../weapons/viewmodels/legs';
 import stomp, { DIST, DRAW, DROP, KICK_DURATION, KILL, LENGTH, WINDUP } from './stomp';
@@ -100,25 +100,47 @@ describe('the stomp scene: contract, times, weight & pool', () => {
     expect(flags.stomped).toBe(true);
   });
 
-  it('drives a bent-knee curb stomp chamber that explosively extends into a downward push kick at KILL', () => {
+  it('plays all four stomps once per shuffle without repeating across shuffles', () => {
+    const kick = vi.fn<(move: KickMove, duration: number, variant: number) => void>();
+    const api = { ctx: { viewmodel: { kick } } } as unknown as SceneApi;
+    for (let i = 0; i < 40; i++) stomp.hooks!.cue!(api, 'windup');
+    const variants = kick.mock.calls.map(([, , variant]) => variant);
+    expect(variants).toHaveLength(40);
+    for (let i = 0; i < variants.length; i += 4) {
+      expect(variants.slice(i, i + 4).sort()).toEqual([0, 1, 2, 3]);
+      if (i) expect(variants[i]).not.toBe(variants[i - 1]);
+    }
+  });
+
+  it.each([
+    { variant: 0, foot: 'R', apexX: 0.015 },
+    { variant: 1, foot: 'L', apexX: -0.065 },
+    { variant: 2, foot: 'R', apexX: 0.135 },
+    { variant: 3, foot: 'L', apexX: 0.04 },
+  ])('stomp $variant coils the $foot leg, lands at KILL and retracts below frame', ({ variant, foot, apexX }) => {
     const mat = new THREE.MeshStandardMaterial();
     const mats = new Proxy({}, { get: () => mat });
     const legs = new Legs(new Kit(mats as never));
-    const thighR = legs.root.children[3]!;
-    const shinR = legs.root.children[4]!;
-    const bootR = legs.root.children[5]!;
+    const first = foot === 'R' ? 3 : 0;
+    const thigh = legs.root.children[first]!;
+    const shin = legs.root.children[first + 1]!;
+    const boot = legs.root.children[first + 2]!;
+    const otherBoot = legs.root.children[foot === 'R' ? 2 : 5]!;
 
     const sampleAt = (u: number) => {
-      legs.kick('stomp', KICK_DURATION);
+      legs.kick('stomp', KICK_DURATION, variant);
       legs.update(null, 0, KICK_DURATION * u);
-      const hip = thighR.position.clone();
-      const knee = shinR.position.clone();
-      const ankle = bootR.position.clone();
+      expect(boot.visible).toBe(true);
+      expect(otherBoot.visible).toBe(false);
+      const hip = thigh.position.clone();
+      const knee = shin.position.clone();
+      const ankle = boot.position.clone();
+      const sole = new THREE.Vector3(0, -0.112, -0.07).applyQuaternion(boot.quaternion).add(ankle);
       const vT = hip.clone().sub(knee).normalize();
       const vS = ankle.clone().sub(knee).normalize();
       const kneeDeg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(vT.dot(vS), -1, 1)));
       const thCapDot = knee.clone().sub(hip).normalize().dot(knee.clone().negate().normalize());
-      return { hip, knee, ankle, reach: ankle.distanceTo(hip), kneeDeg, thCapDot };
+      return { hip, knee, ankle, sole, reach: ankle.distanceTo(hip), kneeDeg, thCapDot };
     };
 
     // Deep hoist tuck (u=0.12) & coiled apex (u=0.29): genuine acute knee bend (<< 90°), knee rising above boot.
@@ -130,6 +152,7 @@ describe('the stomp scene: contract, times, weight & pool', () => {
     const hold = sampleAt(0.52);
     const retract = sampleAt(0.85);
 
+    expect(apex.ankle.x).toBeCloseTo(apexX, 2);
     expect(tuck.kneeDeg).toBeLessThan(65);
     expect(apex.kneeDeg).toBeLessThan(80);
     expect(apex.reach).toBeLessThan(0.56);
@@ -142,6 +165,9 @@ describe('the stomp scene: contract, times, weight & pool', () => {
     expect(impact.kneeDeg).toBeGreaterThan(145);
     expect(impact.kneeDeg - apex.kneeDeg).toBeGreaterThan(75);
     expect(impact.ankle.z).toBeLessThan(apex.ankle.z - 0.28);
+    expect(Math.abs(impact.sole.x)).toBeLessThan(0.06);
+    expect(impact.sole.y).toBeCloseTo(-0.1, 2);
+    expect(impact.sole.z).toBeLessThan(-1.07);
     expect(hold.kneeDeg).toBeGreaterThan(150);
 
     // Retraction re-bends the knee cleanly low (below screen center) without popping back up into view.

@@ -541,71 +541,70 @@ const hopAnim: KickAnim = (f, out) => {
   out.dip = dipAt(f.t, 0.05, plant + 0.61 * (f.duration - plant), f.duration, 0.6);
 };
 
-/** Lift high, then plant on the actual contact tick. The loaded heel settles under the player's
- * weight and rolls out diagonally. The knee stays bent instead of snapping across the hip line. */
-// The execution uses the original normalized curve. The heel lands at 39% of the 720 ms shot.
+/** Seconds from the execution's windup cue, shared with its kill and audio timeline. */
+export const STOMP_FINISHER_TIMING = { duration: 0.72, impactAt: 0.28 } as const;
+
+/** Execution only. Author in right-leg space and reflect the whole joint chain for left-foot leads.
+ * Times are fractions of the boot animation. Every path converges on the same plant under the camera. */
+export const STOMP_FINISHERS = [
+  // Original straight drop.
+  { ...POSES.finisher, side: 1, apex: 0.24, drive: 0.30, release: 0.70, twist: 0 },
+  // Short left lift, heel angled in, quick pull back out to the side.
+  {
+    ...POSES.finisher, side: -1, apex: 0.21, drive: 0.27, release: 0.62, twist: -0.13,
+    liftMid: [0.17, -0.38, -0.70], poised: [0.065, -0.016, -0.66],
+    poleChamber: [0.19, 1, 0.16], toePoised: [-0.22, 0.82, -0.52], retractMid: [0.23, -0.46, -0.75],
+  },
+  // Flare the right knee wide, drive diagonally in and turn the boot under load.
+  {
+    ...POSES.finisher, side: 1, apex: 0.25, drive: 0.285, release: 0.67, twist: -0.27,
+    liftMid: [0.28, -0.32, -0.65], poised: [0.135, 0.048, -0.64],
+    poleChamber: [0.32, 1, 0.16], toePoised: [-0.30, 0.86, -0.42], retractMid: [0.22, -0.39, -0.71],
+  },
+  // Bring the left knee high across centre, pause, then leave the boot planted a beat longer.
+  {
+    ...POSES.finisher, side: -1, apex: 0.235, drive: 0.31, release: 0.735, twist: 0.17,
+    liftMid: [0.065, -0.29, -0.66], poised: [-0.04, 0.096, -0.60],
+    poleChamber: [-0.08, 1, 0.16], toePoised: [0.07, 0.92, -0.38], retractMid: [0.08, -0.46, -0.74],
+  },
+] as const;
+
 const finisherStomp: KickAnim = (f, out) => {
+  const P = STOMP_FINISHERS[f.variant] ?? STOMP_FINISHERS[0];
   const u = f.u;
-  out.L.visible = false;
-  const P = POSES.finisher;
-  let hx = P.hip[0]!, hy = P.hip[1]!, hz = P.hip[2]!;
-  let px = P.poleChamber[0]!, py = P.poleChamber[1]!, pz = P.poleChamber[2]!;
-  if (u < 0.24) {
-    const lin = u / 0.24;
-    const t = lin * lin * (3 - 2 * lin);
-    along(P.start, P.liftMid, P.poised, t, _a);
-    hx = mix(P.hip[0]!, P.hipChamber[0]!, t);
-    hy = mix(P.hip[1]!, P.hipChamber[1]!, t);
-    hz = mix(P.hip[2]!, P.hipChamber[2]!, t);
-    px = mix(P.poleCrush[0]!, P.poleChamber[0]!, t);
-    py = mix(P.poleCrush[1]!, P.poleChamber[1]!, t);
-    pz = mix(P.poleCrush[2]!, P.poleChamber[2]!, t);
-    lerp3(P.toeStart, P.toePoised, t, _toe);
-  } else if (u < 0.30) {
-    const t = (u - 0.24) / 0.06;
-    const coil = Math.sin(t * Math.PI * 0.5);
-    _a.set(P.poised[0]!, P.poised[1]! + 0.008 * coil, P.poised[2]! + 0.014 * coil);
-    hx = P.hipChamber[0]!;
-    hy = P.hipChamber[1]! + 0.006 * coil;
-    hz = P.hipChamber[2]!;
-    _toe.set(P.toePoised[0]!, P.toePoised[1]!, P.toePoised[2]!);
-  } else if (u < 0.39) {
-    const lin = (u - 0.30) / 0.09;
-    const t = Math.pow(lin, 1.75);
-    const peakY = P.poised[1]! + 0.008;
-    const peakZ = P.poised[2]! + 0.014;
-    _a.set(mix(P.poised[0]!, P.crush[0]!, t), mix(peakY, P.crush[1]!, t), mix(peakZ, P.crush[2]!, t));
-    hx = mix(P.hipChamber[0]!, P.hipCrush[0]!, t);
-    hy = mix(P.hipChamber[1]! + 0.006, P.hipCrush[1]!, t);
-    hz = mix(P.hipChamber[2]!, P.hipCrush[2]!, t);
-    px = mix(P.poleChamber[0]!, P.poleCrush[0]!, t);
-    py = mix(P.poleChamber[1]!, P.poleCrush[1]!, t);
-    pz = mix(P.poleChamber[2]!, P.poleCrush[2]!, t);
-    lerp3(P.toePoised, P.toeCrush, t, _toe);
-  } else if (u < 0.70) {
-    const t = (u - 0.39) / 0.31;
-    const grind = Math.sin(f.time * 165) * 0.012 * (1 - t);
-    _a.set(P.crush[0]! + grind, P.crush[1]! - 0.030 * Math.sin(t * Math.PI), P.crush[2]! - 0.020 * (1 - t));
-    hx = P.hipCrush[0]!;
-    hy = P.hipCrush[1]!;
-    hz = P.hipCrush[2]!;
-    px = P.poleCrush[0]!;
-    py = P.poleCrush[1]!;
-    pz = P.poleCrush[2]!;
-    _toe.set(P.toeCrush[0]!, P.toeCrush[1]!, P.toeCrush[2]!);
+  const impact = STOMP_FINISHER_TIMING.impactAt / STOMP_FINISHER_TIMING.duration;
+  if (u < impact) {
+    const lift = smooth(u / P.apex);
+    const coil = Math.sin(clamp01((u - P.apex) / (P.drive - P.apex)) * Math.PI * 0.5);
+    const drive = clamp01((u - P.drive) / (impact - P.drive)) ** 1.75;
+    along(P.start, P.liftMid, P.poised, lift, _a);
+    _a.y += 0.008 * coil;
+    _a.z += 0.014 * coil;
+    _a.lerp(_tmp.fromArray(P.crush), drive);
+    lerp3(P.hip, P.hipChamber, lift, _h);
+    _h.y += 0.006 * coil;
+    _h.lerp(_tmp.fromArray(P.hipCrush), drive);
+    lerp3(P.poleCrush, P.poleChamber, lift * (1 - drive), _pole);
+    lerp3(P.toeStart, P.toePoised, lift, _toe).lerp(_tmp.fromArray(P.toeCrush), drive);
   } else {
-    const t = (u - 0.70) / 0.30;
-    const e = Math.pow(t, 1.3);
-    along(P.crush, P.retractMid, P.stow, e, _a);
-    hx = mix(P.hipCrush[0]!, P.hip[0]!, e);
-    hy = mix(P.hipCrush[1]!, P.hip[1]!, e);
-    hz = mix(P.hipCrush[2]!, P.hip[2]!, e);
-    px = P.poleCrush[0]!;
-    py = P.poleCrush[1]!;
-    pz = P.poleCrush[2]!;
-    lerp3(P.toeCrush, P.toeStart, e, _toe);
+    const hold = clamp01((u - impact) / (P.release - impact));
+    const retract = clamp01((u - P.release) / (1 - P.release)) ** 1.3;
+    const load = Math.sin(hold * Math.PI);
+    along(P.crush, P.retractMid, P.stow, retract, _a);
+    _a.x += Math.sin(f.time * 165) * 0.012 * (1 - hold);
+    _a.y -= 0.030 * load;
+    _a.z -= 0.020 * (1 - hold);
+    lerp3(P.hipCrush, P.hip, retract, _h);
+    _pole.fromArray(P.poleCrush);
+    lerp3(P.toeCrush, P.toeStart, retract, _toe);
+    _toe.x += P.twist * load;
   }
-  setLeg(out.R, _h.set(hx, hy, hz), _a, _pole.set(px, py, pz), _toe);
+  _h.x *= P.side;
+  _a.x *= P.side;
+  _pole.x *= P.side;
+  _toe.x *= P.side;
+  out.L.visible = out.R.visible = false;
+  setLeg(P.side === 1 ? out.R : out.L, _h, _a, _pole, _toe);
   out.dip = dipOf(u, 0.66);
 };
 
