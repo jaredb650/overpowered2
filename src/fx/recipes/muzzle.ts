@@ -573,7 +573,17 @@ interface TracerFx {
 /** The Heat Slug's three are not a line with a tail: recipes/heatSlug.ts draws them. */
 export type LineTracerKind = Exclude<TracerKind, HeatSlugKind>;
 
-export const TRACERS: Record<LineTracerKind, TracerFx> = {
+interface PelletWake {
+  color: Rgb;
+  heat: Rgb;
+  speed: number;
+  width: number;
+  life: number;
+  alpha: number;
+  wander: number;
+}
+
+export const TRACERS = {
   bullet: { color: hot(0xffbd72, 1.6), width: 0.007, speed: 520, length: 8, core: 3, minPx: 0.75 },
   heavy: { color: hot(0xffab57, 2.2), width: 0.018, speed: 340, length: 12, core: 4, minPx: 1.1 },
   hellfire: { color: hot(0xff5a10, 3), width: 0.036, speed: 340, length: 12, core: 4.5, minPx: 1.6 },
@@ -604,37 +614,21 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
   raufoss: { color: hot(0xffc860, 4.2), width: 0.05, speed: 400, length: 26, core: 9, minPx: 2 },
   // The Tacker's shredder needles: a hair-thin white-hot steel streak, four times the pistol tracer's speed and five its length.
   needle: { color: hot(0xf2f6ff, 3.8), width: 0.0055, speed: 1900, length: 30, core: 8, minPx: 0.8 },
-  // The Mattock's, one a load, so the player sees where each pellet of a blast goes (owner, 2026-12-04: subtle, a rifle
-  // tracer's weight). Each is a quick streak and a faint path (`MATTOCK_TRAILS`). The shared `bullet` and `flechette` stay as
-  // the pump, Thresher, Deuce and Billhook have them. Buckshot: thin, quick warm streaks.
-  mattockBuck: { color: hot(0xffbf70, 1.9), width: 0.011, speed: 440, length: 6, core: 3.5, minPx: 0.8 },
-  // Flechettes: finer, faster, cold needles.
-  mattockDart: { color: hot(0xe8f0ff, 2.1), width: 0.006, speed: 640, length: 9, core: 5, minPx: 0.7 },
-  // The slug: drawn by recipes/mattockSlug.ts (a fat hot streak, a white-hot head, heat, smoke and bent air); this row is not used.
-  mattockSlug: { color: hot(0xffa848, 3), width: 0.03, speed: 380, length: 12, core: 5, minPx: 1.5 },
-  // The rubber round: a short, slow, dull grey puck.
-  mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.011, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
-  // The flash shell: a short white streak, ahead of its burst.
-  mattockFlash: { color: hot(0xfff2d8, 2.6), width: 0.01, speed: 380, length: 9, core: 6, minPx: 1.2 },
+  // One travelling ribbon per pellet. The hot core cools into translucent, drifting
+  // fragments that outlive the muzzle flash. Keep the 140-dart swarm particularly fine.
+  mattockBuck: { color: hot(0xffd1a0), heat: hot(0xffae56, 2.4), speed: 440, width: 0.01, life: 0.23, alpha: 0.46, wander: 0.18 },
+  mattockDart: { color: hot(0xe1eaff), heat: hot(0xc7dbff, 1.8), speed: 640, width: 0.005, life: 0.18, alpha: 0.34, wander: 0.12 },
+  mattockSlug: { color: hot(0xff9a50, 1.05), heat: hot(0xff7a24, 3.8), speed: 380, width: 0.045, life: 0.52, alpha: 0.68, wander: 0.205 },
+  mattockRubber: { color: hot(0xb7c3cc), heat: hot(0xb7c3cc, 0.8), speed: 240, width: 0.011, life: 0.2, alpha: 0.46, wander: 0.14 },
+  mattockFlash: { color: hot(0xfff2d8), heat: hot(0xfff2d8, 3), speed: 380, width: 0.01, life: 0.21, alpha: 0.6, wander: 0.15 },
+  mattockDragon: { color: hot(0xff862c), heat: hot(0xff5614, 4.2), speed: 220, width: 0.017, life: 0.25, alpha: 0.54, wander: 0.23 },
   // The AUGER's 20 mm shot is drawn by recipes/augerTracer.ts (braided helical vapor trail, Mach rings, refraction wake);
   // this row is unused. Its fragments stay short dull-orange hot-metal streaks with a faint 0.18 s path.
   auger: { color: hot(0xffd9a0, 3.2), width: 0.045, speed: 9000, length: 60, core: 8, minPx: 2 },
   augerSpall: { color: hot(0xff8a3a, 1.6), width: 0.01, speed: 300, length: 1.2, core: 3, minPx: 0.7 },
-};
+} satisfies Record<LineTracerKind, TracerFx | PelletWake>;
 
-/**
- * The Mattock's pellet paths: a faint line from the muzzle to where each pellet landed, drawn at once and narrowing away over
- * `life` s (LineLayer `beam`), under its streak. Its pellets are rays that land the frame they are fired, under a flash that
- * fills the middle of the screen for 60 to 80 ms (`mattock` above): a streak racing out is over before the flash clears, the
- * path is still there, a fan of lines to every hit. One line a pellet from the shared ring, nothing made a shot.
- */
-export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width: number; life: number; core: number; minPx: number }>> = {
-  mattockBuck: { color: hot(0xffc890, 0.45), width: 0.006, life: 0.2, core: 2, minPx: 0.6 },
-  mattockDart: { color: hot(0xdde8ff, 0.42), width: 0.0035, life: 0.18, core: 2, minPx: 0.5 },
-  mattockRubber: { color: hot(0xb7c3cc, 0.35), width: 0.005, life: 0.18, core: 1.5, minPx: 0.6 },
-  mattockFlash: { color: hot(0xfff2d8, 0.6), width: 0.005, life: 0.2, core: 2, minPx: 0.6 },
-  augerSpall: { color: hot(0xff9a4a, 0.5), width: 0.005, life: 0.18, core: 1.5, minPx: 0.5 },
-};
+const SPALL_TRAIL = hot(0xff9a4a, 0.5);
 
 // Conventional rounds in bullet time leave a short, cold wake. Energy weapons,
 // incendiaries and the Auger's authored vortex keep their distinct effects.
@@ -663,8 +657,14 @@ export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kin
     return;
   }
   const f = TRACERS[kind];
+  if ('wander' in f) {
+    // Vary breakup across a blast without drawing from gameplay's spread RNG.
+    const seed = to.x * 7 + to.y * 13 + to.z * 3 + core.now;
+    const speed = kind === 'mattockSlug' ? f.speed : f.speed * (1 + 0.12 * Math.sin(seed * 4.7));
+    core.vapor.add(from, to, core.birth, speed, f.life, f.color, f.alpha, f.width, f.wander, f.heat, seed, 0, true);
+    return;
+  }
   core.lines.tracer(from, to, f.color, f.width, core.birth, f.speed, f.length, f.core, f.minPx);
-  const trail = MATTOCK_TRAILS[kind];
-  if (trail) core.lines.beam(from, to, trail.color, trail.width, core.birth, trail.life, trail.core, trail.minPx);
+  if (kind === 'augerSpall') core.lines.beam(from, to, SPALL_TRAIL, 0.005, core.birth, 0.18, 1.5, 0.5);
   if (kind === 'sabot' || kind === 'snipe') wake(core, from, to, kind);
 }

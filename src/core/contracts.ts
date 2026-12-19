@@ -1179,8 +1179,8 @@ export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' |
   // The AUGER's harmonica brake: the flash thrown out of both sides.
   | 'auger';
 export type TracerKind = 'piledriver' | 'piledriverRaufoss' | 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost'
-  // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell.
-  | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash'
+  // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell and Dragon's breath.
+  | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash' | 'mattockDragon'
   // The AUGER's (docs/proposals/auger.md): the fat pale-amber 20 mm shot and its fragments' short dull-orange streaks.
   | 'auger' | 'augerSpall';
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';

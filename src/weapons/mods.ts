@@ -171,7 +171,7 @@ export const dragonOf = (gun: (typeof DRAGON_GUNS)[number]): ModId => `${gun}Dra
 function dragon(gun: (typeof DRAGON_GUNS)[number]): ModDef {
   return {
     id: dragonOf(gun), weapon: gun, name: "Dragon's breath", slot: 'ammo',
-    patch: { load: 'dragon', tracer: 'dragon' },
+    patch: { load: 'dragon', tracer: gun === 'mattock' ? 'mattockDragon' : 'dragon' },
   };
 }
 

@@ -1,25 +1,13 @@
 /**
- * The Mattock: a giga pump shotgun (KS-23 inspired; docs/proposals/mattock.md). Built bulkier than the pump in every
- * direction: a fat 23 mm barrel with cooling flutes at the breech and a plain chamfered crown, a magazine tube nearly as
- * thick under it tied by a barrel band with a sling loop, a tall slab receiver with milled windows and a real ejection port
- * the bolt shows through, a deep grooved forend on twin action bars, a raked pistol grip, and the KS-23's own stock: one steel
- * rod running straight back to a big crescent rubber pad.
- *
- * Its mods are parts: the walnut stock (a wooden stock with its own wrist) in the rod stock's and pistol grip's place, the
- * ribbed and slick forends, the greased pump's chrome bars, the slab muzzle brake, the flat duckbill choke or the slim Pound of Flesh choke, the sawn-off and choked long barrels, the
- * extended tube, the reflex sight, light and laser. The shells are solid brass; the ones in the magazine show through the
- * receiver's windows and wear the fitted load's mark at the mouth (slug steel, rubber blue, dragon's breath red, flechette
- * white, flash yellow; buckshot plain). The shell in the hand on a reload is the same.
- *
- * Its clip never rolls or twists the gun: the forend runs straight back and forward along the tube (weapons/mattock.ts `PUMP`),
- * and a reload tips the muzzle up to show the loading port underneath.
+ * MATTOCK. The KS-23M's rolled receiver, moulded furniture and single-rod stock
+ * around the game's oversized barrel, magazine and interchangeable loads.
  */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
-import { circle, curve, ngon, poly, rect, type V2 } from '../kit/shapes';
-import { hexX, knurl, rail, rivet, screwX } from '../kit/details';
+import { circle, curve, ngon, poly, rect, slot, type V2 } from '../kit/shapes';
+import { hexX, knurl, rail, screw, screwX } from '../kit/details';
 import { hold, inOut, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { MATTOCK_GREASE } from '../../mods';
@@ -50,8 +38,11 @@ const BAND = -0.548;
 /** Where the forend sits at rest, along the tube. */
 const PUMP_Z = -0.37;
 
-/** The side plates: brushed steel a step lighter than the parkerized slab, so the flanks read as two pieces. */
-const PLATE: Finish = { color: 0x5d6168, rough: 0.4, metal: 1, wear: 0.35, kind: F.steel.kind };
+// Oil-blue stampings, heat-browned trigger housing and dark, slightly plum phenolic furniture.
+const BLUE: Finish = { ...F.blued, color: 0x424650, rough: 0.37, metal: 0.78, wear: 0.42 };
+const BROWN_STEEL: Finish = { ...F.steelDark, color: 0x68524a };
+const PLUM: Finish = { ...F.polymer, color: 0x3e3031, rough: 0.39, wear: 0.065 };
+const GRIP: Finish = { ...F.polymerStipple, color: 0x372f30, rough: 0.54, wear: 0.085 };
 
 /** The 23 mm hull: solid drawn brass, as the real gun's, warm and a little rough from handling. */
 const BRASS: Finish = { color: 0xb8904c, rough: 0.36, metal: 1, wear: 0.08 };
@@ -91,94 +82,169 @@ export function shell23(m: Mesher, mark: Finish | null = null): void {
   }
 }
 
-function receiver(m: Mesher): void {
-  // The slab: a tall block, a long ramp down at the front onto the barrel and tube, and the loading port's mouth underneath.
-  const outline = poly([
-    [0.07, -0.03], [0.078, 0.032, 0.012], [0.068, 0.08, 0.01], [-0.165, 0.08, 0.006], [-0.192, 0.062, 0.004],
-    [-0.192, -0.026, 0.004], [-0.15, -0.034, 0.006], [-0.03, -0.034, 0.003], [0.02, -0.03, 0.004],
-  ], 0.002);
-  const port = rect(-0.14, 0.03, -0.035, 0.072, 0.004);
-  m.use(F.parkerized);
-  // The left of it solid, the right a wall with the ejection port cut through, so the bolt shows in the cavity behind.
-  m.at([-0.007, 0, 0], null, () => m.side(outline, 0.042, { bevel: 0.0022 }));
-  m.at([0.0205, 0, 0], null, () => m.side(outline, 0.013, { bevel: 0.0016, holes: [port] }));
-  // Dark steel side plates screwed over each flank, the left with two milled windows.
-  const plate = poly([[0.058, -0.02], [0.064, 0.026, 0.01], [0.054, 0.07, 0.008], [-0.172, 0.07, 0.003], [-0.178, -0.02, 0.003]], 0.0018);
-  m.use(PLATE);
-  m.at([-0.0292, 0, 0], null, () => m.side(plate, 0.0026, {
-    bevel: 0.0007,
-    holes: [poly([[-0.02, 0.0375], [-0.085, 0.0375], [-0.088, 0.0605], [-0.024, 0.0605]], 0.004), poly([[-0.1, 0.0375], [-0.16, 0.0375], [-0.163, 0.0605], [-0.104, 0.0605]], 0.004)],
-  }));
-  // The right plate: the ejection port, and under its front a small window onto the magazine (the shop's side shows the load).
-  m.at([0.0292, 0, 0], null, () => m.side(plate, 0.0026, { bevel: 0.0007, holes: [rect(-0.143, 0.027, -0.032, 0.075, 0.005), rect(-0.146, -0.012, -0.088, 0.013, 0.004)] }));
-  // The windows show the shells in the magazine (`windowShells`).
-  m.use(F.black);
-  // Port's inner walls, dark, so the hole has depth.
-  m.at([0.016, 0.051, -0.0875], null, () => m.box(0.0012, 0.04, 0.103, 0.0002));
-  m.mirror(() => {
-    for (const z of [0.042, -0.07, -0.16]) screwX(m, 0.0306, -0.008, z, 1, 0.0028);
-    screwX(m, 0.0306, 0.061, 0.04, 1, 0.0024);
-  });
-  // A heavy cross pin through the front of the receiver and the trigger group's two pins.
-  m.mirror(() => {
-    m.at([0.031, 0.012, -0.182], [0, Math.PI / 2, 0], () => { m.use(F.steel); m.cyl(0.0046, 0.004, 14, 0.0006); });
-    m.at([0.031, -0.02, 0.006], [0, Math.PI / 2, 0], () => { m.use(F.steel); m.cyl(0.0028, 0.003, 10, 0.0004); });
-    m.at([0.031, -0.02, 0.04], [0, Math.PI / 2, 0], () => { m.use(F.steel); m.cyl(0.0028, 0.003, 10, 0.0004); });
-  });
-  // The loading port's lip underneath: a dark mouth the shells go up through.
-  m.use(F.black);
-  m.at([0, -0.0335, -0.095], null, () => m.box(0.028, 0.002, 0.09, 0.0006));
-  m.use(F.steelDark);
-  m.at([0, -0.0345, -0.095], null, () => m.side(rect(-0.05, -0.0025, 0.05, 0.0025, 0.002), 0.036, { bevel: 0.0008, holes: [] }));
-  // Top rail for the reflex sight, behind a short hump the sight line looks over.
-  m.use(F.parkerized);
-  m.at([0, 0.08, -0.07], null, () => rail(m, 0.04, -0.15, 0.024, F.anodized));
-  // Ammo strip on the left flank, in the rear window's frame.
-  m.at([-0.0308, 0.03, -0.065], [0, -Math.PI / 2, 0], () => {
-    m.use(F.black);
-    m.prism(rect(-0.052, -0.0055, 0.052, 0.0055, 0.0012), 0.0008, { bevel: 0 });
-    m.at([0, 0, 0.0006], null, () => m.screen('ammo', 0.098, 0.0092));
-  });
-  // Slide release, knurled, behind the trigger guard on the left.
-  m.at([-0.0305, -0.012, -0.012], [0, Math.PI / 2, 0], () => knurl(m, 0.006, 0.005, F.steelDark, 14, 0.0005));
-  // Open notch rear sight on the rail's back end (hidden when the reflex sight is fitted).
-  m.part('rearSight', [0, 0.0835, 0.045], () => {
-    // Two ears either side of the notch (each a convex piece, so nothing fills the notch), on a low base to the notch's floor.
+/** A rolled roof over straight flanks. The last few sections turn down into the grip socket. */
+function shoulder(m: Mesher): void {
+  // Cross sections in mm, ordered from the barrel back to the wrist. The narrow flats at
+  // the spring of the arch keep the highlight running unbroken along the rolled edge.
+  const section = (z: number, half: number, floor: number, spring: number, top: number) => {
+    const points: [number, number, number][] = [];
+    const point = (x: number, y: number) => points.push([x / 1000, y / 1000, z / 1000]);
+    point(-half + 7, floor);
+    point(half - 7, floor);
+    point(half - 2, floor + 2);
+    point(half, floor + 3);
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI * i / 16;
+      point(half * Math.cos(a), spring + (top - spring) * Math.sin(a));
+    }
+    point(-half, floor + 3);
+    point(-half + 2, floor + 2);
+    return points;
+  };
+  m.use(BLUE);
+  m.loft([
+    section(-192, 27, 54, 58, 76), section(-189, 29.85, 54, 58, 79),
+    section(-180, 29.85, 54, 58, 79), section(0, 29.85, 54, 58, 79),
+  ], { capStart: true });
+  m.loft([
+    section(0, 29.85, -24, 58, 79), section(15, 30, -24, 58, 78.8),
+    section(37, 29.8, -24, 52, 75.5), section(52, 29.6, -23, 45, 69),
+    section(72, 28, -22, 32, 57), section(79, 27, -21, 27, 52),
+  ], { capEnd: true });
+  // Pressed ferrule and radiused heel. The walnut stock replaces this transition too.
+  m.part('heel', [0, 0, 0], () => {
     m.use(F.steelDark);
-    m.at([0, 0.0035, 0], null, () => m.box(0.032, 0.007, 0.008, 0.0008));
-    m.mirror(() => m.at([0.0095, 0, 0], null, () => m.front(poly([[-0.006, 0], [0.0065, 0], [0.0065, 0.009, 0.002], [-0.006, 0.012, 0.001]], 0.0006), 0.008, { bevel: 0.0007 })));
-    m.use(F.anodized);
-    m.at([0, -0.001, 0.004], null, () => m.box(0.03, 0.004, 0.02, 0.001));
+    m.loft([
+      section(50, 29, -22, 46, 70), section(54, 31, -24, 45, 70),
+      section(57, 31, -24, 43, 68), section(60, 29, -23, 40, 65),
+    ], { capStart: true, capEnd: true });
+    m.use(PLUM);
+    m.loft([
+      section(56, 30, -23, 43, 68), section(63, 30, -23, 39, 65),
+      section(78, 29, -23, 30, 57), section(93, 26, -24, 19, 43),
+      section(101, 23, -28, 9, 30), section(105, 20, -30, 1, 19),
+      section(108, 16, -31, -3, 12), section(110, 11, -33, -9, 4),
+      section(111, 9, -35, -15, -7),
+    ], { capEnd: true });
+    m.mirror(() => screwX(m, 0.029, 0.001, 0.077, 1, 0.0045, F.blued));
+    // The tang follows the curve over the wrist. Its slotted fastener faces the player.
+    m.use(BROWN_STEEL);
+    m.side(poly([[0.056, 0.066], [0.058, 0.069], [0.078, 0.059, 0.014], [0.092, 0.046, 0.006],
+      [0.093, 0.04], [0.079, 0.046]], 0.002), 0.015, { bevel: 0.0014 });
+    m.at([0, 0.056, 0.082], [-0.82, 0, -0.45], () => {
+      m.use(F.steelDark);
+      m.cyl(0.0048, 0.002, 16, 0.0007);
+      m.use(F.black);
+      m.at([0, 0, 0.001], null, () => m.box(0.007, 0.001, 0.0002, 0));
+    });
   });
-  // Trigger guard, a heavy loop.
-  m.use(F.steelDark);
-  const out = poly([[-0.034, -0.03], [-0.04, -0.044, 0.008], [-0.026, -0.064, 0.01], [0.032, -0.064, 0.01], [0.05, -0.034, 0.005], [0.05, -0.03]], 0.002);
-  const inner = poly([[-0.029, -0.032], [-0.032, -0.043, 0.006], [-0.022, -0.0585, 0.006], [0.028, -0.0585, 0.006], [0.043, -0.034, 0.004], [0.043, -0.032]], 0.002);
-  m.at([0, 0, 0.004], null, () => m.side(out, 0.016, { bevel: 0.0016, holes: [inner] }));
 }
 
-/**
- * The pistol grip: stippled polymer raked back under the receiver's heel, finger grooves, a steel cap. Its own part
- * (`pistolGrip`), hidden by the walnut stock, which has a wrist of its own; the firing hand's socket rides on it, so the walnut
- * stock's `alsoMoves` puts the hand on its wrist.
- */
+function receiver(m: Mesher): void {
+  shoulder(m);
+  // The port and the shell windows are cut into the walls themselves. A dark web
+  // behind the bolt is all that shows through the open port at full stroke.
+  const wall = poly([
+    [0.001, -0.024], [0.001, 0.058], [-0.191, 0.058], [-0.191, 0.027, 0.005],
+    [-0.146, 0.022, 0.005], [-0.146, -0.018, 0.005], [-0.127, -0.024, 0.009],
+  ], 0.004);
+  const port = rect(-0.142, 0.025, -0.032, 0.054, 0.007);
+  m.use(F.black);
+  m.side(wall, 0.027, { bevel: 0.001 });
+  m.use(BLUE);
+  m.at([-0.0215, 0, 0], null, () => m.side(wall, 0.017, { bevel: 0.0008, holes: [
+    slot(-0.151, 0.046, -0.097, 0.046, 0.008), slot(-0.073, 0.046, -0.022, 0.046, 0.008),
+  ] }));
+  m.at([0.0215, 0, 0], null, () => m.side(wall, 0.017, { bevel: 0.0008,
+    holes: [port, slot(-0.128, 0.002, -0.085, 0.002, 0.007)],
+  }));
+  // Swaged lower rails with a recessed counter on the near side.
+  m.mirror(() => {
+    m.use(BLUE);
+    m.at([0.03, 0, 0], null, () => m.side(rect(-0.14, -0.019, 0.007, -0.01, 0.004), 0.006, { bevel: 0.002 }));
+    screwX(m, 0.0299, -0.01, 0.026, 1, 0.0038, F.steel);
+    screwX(m, 0.0299, 0.032, -0.158, 1, 0.0038, F.steel);
+  });
+  m.at([-0.03, 0.009, -0.08], [0, -Math.PI / 2, 0], () => {
+    m.use(F.blued);
+    m.prism(rect(-0.057, -0.01, 0.057, 0.01, 0.006), 0.006, { bevel: 0.002 });
+    m.use(F.black);
+    m.at([0, 0, 0.003], null, () => m.box(0.101, 0.012, 0.001, 0.0004));
+    m.at([0, 0, 0.0036], null, () => m.screen('ammo', 0.098, 0.0092));
+  });
+  m.at([-0.0301, 0.026, 0.009], [0, -Math.PI / 2, 0], () => m.decal('mattock', 0.068, 0.01, 0xcebea2));
+  m.at([-0.0301, 0.016, 0.014], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.049, 0.0055, 0xa7a9a6));
+  m.at([0.0301, 0.011, -0.023], [0, Math.PI / 2, 0], () => m.decal('crucible', 0.065, 0.009, 0xbcc1c5));
+  // Magazine socket at the shoulder, then the rolled mouth and dished loading gate underneath.
+  m.use(F.blued);
+  m.at([0, 0, -0.193], null, () => {
+    m.lathe([[0.021, 0.054], [0.024, 0.047], [0.024, -0.005], [0.021, -0.012],
+      [0.021, -0.039], [TUBE_R, -0.042]], 24);
+    m.use(BLUE);
+    m.front(rect(-0.027, -0.02, 0.027, 0.037, 0.011), 0.016, { bevel: 0.002 });
+    m.mirror(() => screwX(m, 0.027, 0.013, 0, 1, 0.0035, F.steelDark));
+  });
+  m.use(F.steelDark);
+  m.at([0, -0.025, 0], null, () => m.top(rect(-0.025, -0.144, 0.025, 0.042, 0.012), 0.009, {
+    bevel: 0.0015, holes: [rect(-0.017, -0.137, 0.017, -0.043, 0.009)],
+  }));
+  m.use(F.black);
+  m.at([0, -0.024, -0.09], null, () => m.box(0.035, 0.002, 0.095, 0));
+  m.use(F.steelDark);
+  m.at([0, -0.025, -0.089], null, () => m.top(rect(-0.014, -0.043, 0.014, 0.043, 0.008), 0.003, {
+    bevel: 0.0007, holes: [slot(0, -0.032, 0, 0.016, 0.005)],
+  }));
+  // A low saddle lets the sight sit on the arch without a full length rail.
+  m.part('rearSight', [0, 0.0835, 0.045], () => {
+    m.use(F.blued);
+    m.at([0, -0.007, -0.01], null, () => {
+      m.front(poly([[-0.014, -0.009], [-0.01, 0.006], [0.01, 0.006], [0.014, -0.009]], 0.002), 0.036, { bevel: 0.0015 });
+    });
+    m.at([0, -0.007, 0.008], null, () => screw(m, 0.003, F.steelDark));
+    m.use(F.steelDark);
+    m.at([0, 0.0005, 0], null, () => m.box(0.032, 0.005, 0.01, 0.001));
+    m.mirror(() => {
+      m.use(F.steelDark);
+      m.front(poly([[0.0036, 0], [0.016, 0], [0.015, 0.007], [0.0115, 0.011], [0.004, 0.011]], 0.001), 0.008, { bevel: 0.0006 });
+      m.use(F.white);
+      m.at([0.007, 0.0079, 0.004], null, () => m.cyl(0.0011, 0.0003, 10, 0));
+    });
+  });
+  // Rounded guard with a broad root, the release tucked behind it.
+  m.use(BROWN_STEEL);
+  const guard = poly([[-0.056, -0.028], [-0.039, -0.04, 0.012], [-0.031, -0.065, 0.017],
+    [0.026, -0.065, 0.017], [0.04, -0.037, 0.016], [0.058, -0.024], [0.01, -0.024]], 0.003);
+  m.side(guard, 0.016, { bevel: 0.0012, holes: [rect(-0.032, -0.06, 0.031, -0.031, 0.014)] });
+  m.use(F.blued);
+  m.side(poly([[0.039, -0.029], [0.047, -0.044], [0.055, -0.047], [0.05, -0.03]], 0.0015), 0.012);
+  screwX(m, -0.008, -0.034, -0.037, -1, 0.003);
+}
+
+/** Curved, flared bakelite grip. The walnut alternative carries the hand on its wrist. */
 function grip(m: Mesher): void {
   m.part('pistolGrip', [0, 0, 0], () => {
-    const back = curve([[0.098, -0.03], [0.105, -0.07], [0.118, -0.11], [0.126, -0.148]], 5);
-    const front = curve([[0.086, -0.15], [0.078, -0.12], [0.07, -0.1], [0.072, -0.088], [0.064, -0.07], [0.066, -0.058], [0.058, -0.04], [0.054, -0.03]], 6);
-    m.use(F.polymerStipple);
-    m.side([...back, [0.127, -0.154], [0.088, -0.156], ...front], 0.036, { bevel: 0.006, smooth: 44 });
-    m.use(F.steelDark);
-    m.at([0, -0.157, 0.107], [-0.18, 0, 0], () => m.box(0.034, 0.005, 0.044, 0.0014));
-    m.use(F.polymer);
-    m.mirror(() => m.at([0.0182, -0.09, 0.094], [-0.27, 0, 0], () => m.box(0.0016, 0.05, 0.024, 0.0005)));
+    const back = curve([[0.079, 0.012], [0.101, -0.005], [0.107, -0.035], [0.128, -0.077], [0.142, -0.117], [0.146, -0.15]], 5);
+    const front = curve([[0.085, -0.145], [0.09, -0.134], [0.08, -0.092], [0.066, -0.057], [0.053, -0.04], [0.039, -0.022]], 5);
+    m.use(PLUM);
+    m.side([...back, [0.142, -0.154], [0.089, -0.151], ...front], 0.042, { bevel: 0.009, smooth: 45 });
+    m.mirror(() => {
+      m.use(GRIP);
+      for (let i = 0; i < 5; i++) {
+        const z = 0.095 + i * 0.008;
+        m.tube([[0.0206, -0.134, z + 0.006], [0.0206, -0.103, z], [0.0206, -0.068, z - 0.014]],
+          0.0016, { seg: 7, samples: 6, caps: true });
+      }
+      screwX(m, 0.022, -0.093, 0.108, 1, 0.0055, F.steelDark);
+    });
+    m.use(F.rubber);
+    m.at([0, -0.15, 0.116], [0.07, 0, 0], () => m.box(0.041, 0.009, 0.062, 0.004, 0.009));
   });
 }
 
 /** Where the stock's rod leaves its mount behind the grip, and where it meets the pad, in (z, y). */
 const ROD_FROM: V2 = [0.128, -0.047];
 const ROD_TO: V2 = [0.386, -0.058];
-const ROD_R = 0.0058;
+const ROD_R = 0.0065;
 
 /**
  * The base stock, the KS-23's (the owner's reference, configuration 2): one straight round steel rod running back from a
@@ -198,7 +264,7 @@ function rodStock(m: Mesher): void {
       // The collar, then the rod, chamfered at both ends: the profile walks from the pad end (+Z) to the mount (-Z).
       m.use(F.steelDark);
       m.lathe([[0, 0.012, 0], [ROD_R + 0.0026, 0.012], [ROD_R + 0.0026, -0.004], [ROD_R + 0.0012, -0.006], [0, -0.006, 0]], 18, { chamfer: 0.0007 });
-      m.use(F.steel);
+      m.use(BLUE);
       m.lathe([[0, len + 0.004, 0], [ROD_R - 0.0008, len + 0.004], [ROD_R, len + 0.002], [ROD_R, 0.002], [0, 0.002, 0]], 18, { chamfer: 0.0006 });
       // Where it meets the pad: a steel flange and its nut.
       m.use(F.steelDark);
@@ -212,11 +278,14 @@ function rodStock(m: Mesher): void {
     ], 0.004, 4);
     m.use(F.rubber);
     m.side(pad, 0.05, { bevel: 0.008, smooth: 50 });
-    // A steel insert moulded into the pad's face, where the rod's flange bolts on, and three grip ribs across the back.
+    // A steel insert moulded into the pad's face, where the rod's flange bolts on, and grip ribs across the back.
     m.use(F.steelDark);
     m.side(poly([[0.3835, -0.03, 0.004], [0.389, -0.032, 0.004], [0.389, -0.088, 0.004], [0.3835, -0.09, 0.004]], 0.002), 0.03, { bevel: 0.0012 });
     m.use(F.polymer);
-    for (const y of [-0.025, -0.06, -0.095]) m.at([0, y, 0.4185], null, () => m.box(0.04, 0.003, 0.004, 0.001));
+    for (let i = -6; i <= 6; i++) {
+      const dy = i * 0.011;
+      m.at([0, -0.06 + dy, 0.419 + dy * dy * 1.7], null, () => m.box(0.038, 0.0035, 0.005, 0.0014));
+    }
   });
 }
 
@@ -247,28 +316,35 @@ function walnutStock(m: Mesher): void {
 
 /** A tall front post on a ramp, its bead lit, standing on the barrel at `z`. */
 function frontPost(m: Mesher, z: number): void {
+  m.at([0, 0, z], null, () => {
+    m.use(F.blued);
+    m.lathe([[0.021, 0.027], [0.024, 0.023], [0.024, -0.014], [0.021, -0.017]], 28, { chamfer: 0.0008 });
+  });
   m.at([0, BARREL_R - 0.001, z], null, () => {
     m.use(F.steelDark);
-    m.side(poly([[0.026, 0], [-0.012, 0], [-0.016, 0.012, 0.003], [-0.006, 0.021, 0.002], [0.004, 0.021, 0.002], [0.006, 0.01, 0.004]], 0.0012), 0.0085, { bevel: 0.0008 });
-    m.glow('sight', () => m.at([0, 0.0215, -0.001], null, () => m.cyl(0.0026, 0.004, 12, 0)));
+    m.side(poly([[0.026, 0], [-0.012, 0], [-0.016, 0.012, 0.003], [-0.006, 0.019, 0.002], [0.004, 0.019, 0.002], [0.006, 0.01, 0.004]], 0.0012), 0.0085, { bevel: 0.0008 });
+    m.at([0, 0.0223, 0], null, () => {
+      m.use(F.blued);
+      m.cyl(0.0045, 0.009, 16, 0.0006);
+      m.glow('sight', () => m.cyl(0.0026, 0.01, 12, 0));
+    });
   });
 }
 
 /**
- * A barrel from the receiver to `muzzle`, in the bore's frame: the tube, its breech fins, a plain chamfered crown and big bore
- * as part `crown` (hidden under the brake), and the front post at `post`.
+ * The barrel steps down from a reinforced chamber to a long uninterrupted swell.
+ * All three lengths share the same shoulder and seat for the magazine band.
  */
 function barrelRun(m: Mesher, muzzle: number, crown: string, post: number): void {
   m.use(F.barrel);
-  m.lathe([[BARREL_R + 0.0012, -0.186, 0], [BARREL_R + 0.0012, -0.24], [BARREL_R, -0.246], [BARREL_R - 0.0012, muzzle + 0.012, 0]], 28);
-  // Cooling flutes: a ring of fins at the breech.
+  m.lathe([
+    [0.026, -0.186], [0.026, -0.208], [0.0245, -0.211], [0.0245, -0.25],
+    [BARREL_R, -0.287], [BARREL_R, muzzle + 0.04], [BARREL_R - 0.0012, muzzle + 0.012],
+  ], 32, { chamfer: 0.0008 });
   m.use(F.barrelBlack);
-  for (let i = 0; i < 7; i++) {
-    const z = -0.254 - i * 0.0105;
-    m.at([0, 0, z], null, () => m.lathe([[BARREL_R + 0.0005, 0.003, 0], [BARREL_R + 0.0032, 0.0022], [BARREL_R + 0.0032, -0.0022], [BARREL_R + 0.0005, -0.003, 0]], 28, { chamfer: 0.0006 }));
-  }
+  m.lathe([[0.025, -0.192], [0.0278, -0.193], [0.0278, -0.202], [0.025, -0.204]], 32, { chamfer: 0.001 });
   m.part(crown, [0, 0, 0], () => {
-    m.use(F.barrel);
+    m.use(F.steelDark);
     m.lathe([[BARREL_R - 0.0012, muzzle + 0.012, 0], [BARREL_R + 0.0004, muzzle + 0.01], [BARREL_R + 0.0004, muzzle + 0.002], [BARREL_R - 0.003, muzzle], [BORE_R + 0.002, muzzle, 0]], 28, { chamfer: 0.0008 });
     m.use(F.black);
     m.lathe([[BORE_R + 0.002, muzzle, 0], [BORE_R, muzzle + 0.003], [BORE_R, muzzle + 0.06, 0], [0, muzzle + 0.0605, 0]], 22);
@@ -296,14 +372,25 @@ function tubeBody(m: Mesher, end: number): void {
 function bandAt(m: Mesher, z: number): void {
   m.use(F.parkerized);
   m.at([0, 0, z], null, () => {
-    const outer = poly([
-      [-0.026, -0.022], [0.026, -0.022], [0.0268, BORE - 0.006, 0.01], [0.02, BORE + 0.026, 0.012], [-0.02, BORE + 0.026, 0.012], [-0.0268, BORE - 0.006, 0.01],
-    ], 0.004);
-    m.front(outer, 0.024, { bevel: 0.0022, holes: [circle(0, BORE, BARREL_R + 0.0002, 26), circle(0, TUBE, TUBE_R + 0.0002, 24)] });
+    // A figure-eight band hugs the two cylinders. The flats between them take the light and laser.
+    const outer: V2[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI * i / 16;
+      outer.push([0.0265 * Math.cos(a), BORE + 0.0265 * Math.sin(a)]);
+    }
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI * i / 16;
+      outer.push([-0.023 * Math.cos(a), -0.023 * Math.sin(a)]);
+    }
+    m.front(outer, 0.021, { bevel: 0.0013, holes: [circle(0, BORE, BARREL_R, 28), circle(0, TUBE, TUBE_R, 26)] });
+    m.use(BLUE);
+    m.at([0, 0.023, -0.014], null, () => m.box(0.053, 0.016, 0.038, 0.0025));
     m.mirror(() => hexX(m, 0.027, 0.023, 0, 1, 0.0032, F.steelDark));
-    // Sling loop hanging off the left side.
-    m.use(F.steel);
-    m.at([-0.03, -0.01, 0], [0, Math.PI / 2, 0], () => m.side(rect(-0.012, -0.012, 0.012, 0.004, 0.006), 0.004, { bevel: 0.0008, holes: [rect(-0.0085, -0.0085, 0.0085, 0.0005, 0.0035)] }));
+    m.use(F.blued);
+    m.at([0, -0.023, 0], null, () => m.box(0.013, 0.011, 0.012, 0.003));
+    m.use(F.steelDark);
+    m.tube([[-0.012, -0.026, 0], [0.012, -0.026, 0], [0.016, -0.039, 0.005], [-0.016, -0.039, 0.005]],
+      0.0018, { closed: true, samples: 20, seg: 8 });
   });
 }
 
@@ -524,10 +611,10 @@ function poundChoke(m: Mesher): void {
 function windowShells(m: Mesher): void {
   for (const load of LOADS) {
     m.part(`window_${load}`, [0, 0, 0], () => {
-      // Far enough in that the rim stays behind the side plate: only the body shows, in the windows.
-      m.at([-0.016, 0.049, -0.006], null, () => shell23(m, MARK[load]));
-      m.at([-0.016, 0.049, -0.084], null, () => shell23(m, MARK[load]));
-      m.at([0.016, 0.0005, -0.074], null, () => shell23(m, MARK[load]));
+      // Far enough in that the rim stays behind the receiver wall: only the body shows, in the windows.
+      m.at([-0.015, 0.046, -0.006], null, () => shell23(m, MARK[load]));
+      m.at([-0.015, 0.046, -0.084], null, () => shell23(m, MARK[load]));
+      m.at([0.015, 0.002, -0.063], null, () => shell23(m, MARK[load]));
     });
   }
 }
@@ -536,8 +623,8 @@ function windowShells(m: Mesher): void {
 function pump(m: Mesher): void {
   m.part('pump', [0, TUBE, PUMP_Z], () => {
     // Twin action bars back into the receiver, and the collar round the tube.
-    m.use(F.steel);
-    m.mirror(() => m.at([0.0205, 0.004, 0.155], null, () => m.box(0.0028, 0.01, 0.16, 0.0007)));
+    m.use(F.steelDark);
+    m.mirror(() => m.at([0.021, 0.004, 0.155], null, () => m.box(0.0028, 0.014, 0.16, 0.0007)));
     m.use(F.steelDark);
     m.at([0, 0, 0.098], null, () => m.lathe([[TUBE_R, 0.005, 0], [TUBE_R + 0.004, 0.005], [TUBE_R + 0.004, -0.005], [TUBE_R, -0.005, 0]], 24));
     m.part('forendStd', [0, 0, 0], () => forendGrooved(m));
@@ -546,7 +633,7 @@ function pump(m: Mesher): void {
     // Greased pump: chrome bars over the steel ones and a brass collar.
     m.part('greaseBars', [0, 0, 0], () => {
       m.use(F.chrome);
-      m.mirror(() => m.at([0.0209, 0.004, 0.155], null, () => m.box(0.0032, 0.0108, 0.162, 0.0007)));
+      m.mirror(() => m.at([0.0209, 0.004, 0.155], null, () => m.box(0.004, 0.0148, 0.162, 0.0007)));
       m.use(F.brass);
       m.at([0, 0, 0.098], null, () => m.lathe([[TUBE_R + 0.0004, 0.0054, 0], [TUBE_R + 0.0046, 0.0054], [TUBE_R + 0.0046, -0.0054], [TUBE_R + 0.0004, -0.0054, 0]], 24));
     });
@@ -573,27 +660,49 @@ function uSection(r: number, ri: number, top: number): V2[] {
   return pts;
 }
 
-/** The plain forend: black stippled polymer, deep and long, nine grooves round it. */
+/** Moulded handguard. A high saddle around the magazine falls away under the
+ * barrel. The grip swells at the rear stop and blends into a long smooth nose. */
 function forendGrooved(m: Mesher): void {
-  const top = 0.0205;
-  const rib = uSection(0.0355, TUBE_R + 0.0008, top);
-  const groove = uSection(0.0322, TUBE_R + 0.0008, top);
-  m.use(F.polymerStipple);
-  const n = 10;
-  const len = 0.22;
-  const pitch = len / n;
-  for (let i = 0; i < n; i++) {
-    const zc = len / 2 - pitch * (i + 0.5);
-    m.at([0, 0, zc], null, () => m.front(rib, pitch - 0.006, { bevel: 0.0016, smooth: 40 }));
-    if (i < n - 1) m.at([0, 0, zc - pitch / 2], null, () => m.front(groove, 0.0072, { bevel: 0.0005, smooth: 40 }));
-  }
-  // End caps: a flared finger stop at the front.
-  m.at([0, 0, -len / 2 - 0.004], null, () => m.front(uSection(0.039, TUBE_R + 0.0008, top + 0.0015), 0.009, { bevel: 0.0022, smooth: 40 }));
-  m.use(F.polymer);
-  m.mirror(() => m.at([0.035, 0.008, 0], null, () => m.box(0.0018, 0.012, len - 0.02, 0.0005)));
+  const ring = (z: number, w: number, bottom: number) => {
+    const pts: [number, number, number][] = [];
+    const point = (x: number, y: number) => pts.push([x / 1000, y / 1000, z / 1000]);
+    // Follow the barrel seat from the right, then wrap around the palm.
+    point(w, 19);
+    point(w - 2, 27);
+    point(22, 31);
+    point(18, 30);
+    point(11, 23);
+    point(0, 21);
+    point(-11, 23);
+    point(-18, 30);
+    point(-22, 31);
+    point(-w + 2, 27);
+    point(-w, 19);
+    for (let i = 0; i <= 12; i++) {
+      const a = Math.PI * i / 12;
+      point(-w * Math.cos(a), -9 - (bottom - 9) * Math.sin(a));
+    }
+    return pts;
+  };
+  m.use(GRIP);
+  m.loft([
+    ring(-161, 26, 26), ring(-159, 29, 30), ring(-151, 30, 31),
+    ring(-67, 30, 31), ring(-53, 32, 34), ring(-40, 34, 36),
+    ring(73, 34, 36), ring(82, 36, 38), ring(87, 39, 41),
+    ring(98, 39, 41), ring(103, 36, 38), ring(105, 32, 34),
+  ], { capStart: true, capEnd: true });
+  m.use(PLUM);
+  m.mirror(() => {
+    // Tapered ribs moulded into the sides, with a smooth strip below the barrel.
+    for (let i = 0; i < 12; i++) {
+      const z = 0.072 - 0.01 * i;
+      m.at([0.034, 0, z], null, () => m.side(slot(0, -0.012, 0, 0.021, 0.0027, 4), 0.004, { bevel: 0.0015 }));
+    }
+    m.at([0.03, 0.006, -0.112], null, () => m.side(slot(-0.035, 0, 0.035, 0, 0.0012), 0.0016, { bevel: 0.0006 }));
+  });
 }
 
-/** Ribbed forend (`mattockRibbed`): heavy steel, longer, square fins along it and bolts through the flanks. */
+/** Ribbed forend (`mattockRibbed`): heavy steel, square fins along it and bolts through the flanks. */
 function forendRibbed(m: Mesher): void {
   const top = 0.021;
   const body = uSection(0.035, TUBE_R + 0.0008, top);
@@ -636,6 +745,7 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
 
   // Reflex sight on a riser over the rail.
   m.part('rmrBase', [0, 0.0845, -0.075], () => {
+    m.at([0, -0.007, 0], null, () => rail(m, 0.04, -0.04, 0.024));
     m.use(F.anodized);
     m.at([0, 0.0024, 0], null, () => m.box(0.03, 0.0056, 0.046, 0.001));
     m.mirror(() => screwX(m, 0.0156, 0.0024, 0.004, 1, 0.0022, F.steelDark));
@@ -643,18 +753,19 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   const dotLook = openReflex(m, [0, 0.0895, -0.075], { name: 'rmr', scale: 1.22, relief: 0.25, finish: F.anodized, accent: F.steelDark });
 
   // The bolt, seen through the port: rides with the forend.
-  m.part('bolt', [0.0182, BORE - 0.004, -0.088], () => {
+  m.part('bolt', [0.019, BORE - 0.008, -0.088], () => {
     m.use(F.steel);
-    m.box(0.012, 0.036, 0.1, 0.0016);
+    m.box(0.013, 0.034, 0.11, 0.003);
     m.use(F.steelDark);
-    for (let i = 0; i < 8; i++) m.at([0.0062, 0, -0.035 + i * 0.01], null, () => m.box(0.0012, 0.026, 0.004, 0.0003));
-    m.use(F.chrome);
-    m.at([0.0058, 0.012, -0.046], null, () => m.box(0.0016, 0.006, 0.012, 0.0004));
+    m.at([0.0065, -0.007, -0.003], null, () => m.side(slot(-0.045, 0, 0.038, 0, 0.0018), 0.001, { bevel: 0.0004 }));
+    m.use(F.blued);
+    m.at([0.007, 0.009, -0.035], null, () => m.side(rect(-0.02, -0.004, 0.02, 0.004, 0.002), 0.003, { bevel: 0.001 }));
+    screwX(m, 0.0085, 0.009, -0.024, 1, 0.002, F.steel);
     m.part('greaseBolt', [0, 0, 0], () => {
       m.use(F.chrome);
-      m.at([0.0004, 0, 0], null, () => m.box(0.0122, 0.0364, 0.101, 0.0016));
+      m.at([0.0014, 0, 0], null, () => m.box(0.014, 0.0364, 0.111, 0.0016));
       m.use(F.brass);
-      for (let i = 0; i < 6; i++) m.at([0.0066, 0, -0.03 + i * 0.012], [0.35, 0, 0], () => m.box(0.0012, 0.026, 0.0036, 0.0003));
+      for (let i = 0; i < 6; i++) m.at([0.0086, 0, -0.03 + i * 0.012], [0.35, 0, 0], () => m.box(0.0012, 0.026, 0.0036, 0.0003));
     });
   });
   m.part('trigger', [0, -0.03, 0.006], () => {
@@ -685,7 +796,8 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   // On the near flank of the deep forend, a little forward of its middle, so the hand shows round it at the hip.
   model.support('pumpL', [-0.016, -0.033, -0.04], 'pump');
   model.hand('shellHold', [-0.02, -0.008, 0.01], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'shell_buck');
-  return { model, dotLook: { ...dotLook, also: 'rmrBase' } };
+  // Barrel mods also change the sight point, but only the optic replaces the rear notch.
+  return { model, dotLook: { ...dotLook, also: 'rmrBase', hides: 'rearSight' } };
 }
 
 /** The load the gun has in it, by its fitted ammo mod. */
@@ -778,7 +890,6 @@ export function mattockDef(kit: Kit): ViewDef {
   return {
     id: 'mattock',
     model,
-    irons: 'rearSight',
     pos: [0.15, -0.122, -0.4],
     rot: [0.03, 0.08, 0],
     // ADS: the post's bead through the notch.
@@ -816,7 +927,7 @@ export function mattockDef(kit: Kit): ViewDef {
       },
       mattockGrease: { part: 'greaseBars', also: 'greaseBolt' },
       // The wooden stock has its own wrist: the pistol grip comes off, and the firing hand moves onto the wrist.
-      mattockWalnut: { part: 'walnutStock', hides: ['rodStock', 'pistolGrip'], alsoMoves: [{ part: 'pistolGrip', y: 0.02, z: 0.012 }] },
+      mattockWalnut: { part: 'walnutStock', hides: ['rodStock', 'pistolGrip', 'heel'], alsoMoves: [{ part: 'pistolGrip', y: 0.02, z: 0.012 }] },
       mattockRibbed: { part: 'forendRibbed', hides: 'forendStd' },
       mattockSlick: { part: 'forendSlick', hides: 'forendStd' },
       mattockLight: { part: 'light' },

@@ -350,6 +350,7 @@ function makeDecals(): { texture: THREE.CanvasTexture; regions: Record<string, R
   place('autoraffica', 448, 56, text('AUTORAFFICA', STENCIL, 3));
   // The light machine gun on key 1: a short strip, as it is all the atlas has left under the last row.
   place('flail', 176, 26, text('FLAIL', '800 22px "Courier New", monospace', 5));
+  place('mattock', 240, 26, text('MATTOCK  23 MM', '800 21px "Courier New", monospace', 3));
   // The Ultramag's Hyper Mag name plate, tucked into the gap the fifth row left at its right end, so nothing else moves.
   {
     const cursor = [x, y, rowH] as const;

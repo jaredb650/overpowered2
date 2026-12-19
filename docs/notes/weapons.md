@@ -1828,22 +1828,12 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   guest's slug).
   The wave checks the nearest height on each body, including for vertical shots. Cover also blocks knockdown, daze
   and bowling past the endpoint. See `weapons/slugBlast.test.ts` and `tools/scripts/slug-blast.mjs`.
-- **Slug tracer** (2026-12-04, owner: "make the tracer more impressive than just a line"): its own recipe,
-  `fx/recipes/mattockSlug.ts` (`SLUG_TRACER`, `docs/notes/fx.md`): a 0.085 m hot-orange streak with a 0.075 m white-hot head at
-  380 m/s, a warm heat path that narrows away over 0.52 s, a subtle bent-air tube (strength 0.1) that hangs 0.52 s, pressure hoops
-  of bent air every 3 m, a grey smoke trail and up to three warm pressure rings (at 3.5, 9 and 15 m). The `mattockSlug` row in
-  `TRACERS` is no longer drawn; the other loads keep their streaks and paths.
-- **Pellet tracers** (2026-12-04, owner: to see where each pellet of a blast goes): every Mattock load its own look, Mattock-only
-  kinds in `fx/recipes/muzzle.ts` `TRACERS` (the pump, Thresher, Deuce and Billhook keep the shared `bullet` and `flechette`):
-  `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (now its own recipe, see "Slug tracer" above; was one heavier warm
-  streak), `mattockRubber` (short dull grey), `mattockFlash` (short white); dragon's breath keeps the shared `dragon`, which
-  reads. Each also lays a faint path from the muzzle to the hit that narrows away over 0.18 to 0.3 s (`MATTOCK_TRAILS`, the
-  line layer's `beam`). The pellets land the frame they are fired, under a flash that fills the screen's middle for 60 to
-  80 ms, so a racing streak alone (or the shared `flechette`) was gone before the flash cleared, even slowed to 230 m/s; the
-  path is what reads, a fan of lines to every hit. The line ring went 512 to 1,024 (`fx/core.ts`: 140 darts draw 280 lines),
-  allocated once. Cost on the packed crowd, run alone: buckshot slowest frame 44.6 / 39.2 ms at 6 / 10 m (before 44.7 /
-  39.3), darts 61.6 / 48 (60.7 / 49.4), slug 24.3 / 23.3 (23.2 / 21.6). Other screens draw them from the shooter's modded row;
-  the co-op matrix's Mattock cases pass (488 checks).
+- The slug adds a white-hot head, heat distortion, smoke and pressure rings to the drifting wake. See
+  `fx/recipes/mattockSlug.ts` and `docs/notes/fx.md`.
+- The Mattock's **pellet tracers** use one travelling ribbon per pellet in `fx/layers/vapor.ts`. The bright head sheds a curved,
+  broken trail over 0.18 to 0.52 seconds. The endpoint and time seed the visual breakup without taking a draw from the spread
+  generator. `TRACERS` in `fx/recipes/muzzle.ts` sets the heat, drift and tint for each load, including `mattockDragon`.
+  The 512-slot pool fits the 420 darts from a triple flechette blast. The other shotguns keep their shared tracers.
 - **Pound of Flesh choke** (`mattockPound`, 2026-12-04, owner: the duckbill's opposite, "a pound of flesh"): a muzzle device
   (excludes the brake and the duckbill), stacking with a barrel and a load. `MATTOCK_POUND`: the cone x0.12 (0.0168 rad; 0.012
   behind the long barrel, its `adjust` runs after the barrels' in `MOD_ORDER`), the falloff's start and end x1.5 and its floor

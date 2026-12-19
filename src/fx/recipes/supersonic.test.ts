@@ -130,3 +130,23 @@ it.each(['piledriver', 'piledriverRaufoss'] as const)('gives %s a travelling bol
   expect(live(core.shimmer.wake, core.now)).toBe(1);
   expect(SUPERSONIC[kind].vapor.linger).toBeLessThan(0.24);
 });
+
+it('draws a moving, torn wake for each Mattock pellet without overlaying a straight beam', () => {
+  const { core } = makeCore();
+  const from = new THREE.Vector3(0, 1, 0);
+  const to = new THREE.Vector3(0, 1, -20);
+  const v = core.vapor.ring;
+  for (const kind of ['mattockBuck', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockDragon'] as const) {
+    tracer(core, from, to, kind);
+  }
+  for (let i = 0; i < 420; i++) tracer(core, from, to.setX(i / 100), 'mattockDart');
+  expect(live(core.lines.ring, core.now)).toBe(0);
+  expect(live(v, core.now)).toBe(425);
+  for (let i = 0; i < 425; i++) {
+    const o = i * v.stride;
+    expect(v.data[o + 12]).toBeGreaterThan(0); // travelling head
+    expect(v.data[o + 15]).toBeLessThan(0); // pellet breakup
+  }
+  expect(v.data[5 * v.stride + 14]).not.toBe(v.data[6 * v.stride + 14]);
+  expect(live(v, core.now + 0.6)).toBe(0);
+});

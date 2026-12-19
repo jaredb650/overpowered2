@@ -186,7 +186,6 @@ export class FxCore {
     this.waves = new RingLayer(scene, u, 48, 96, 'fx.waves');
     this.realWaves = new RingLayer(scene, { ...u, uTime: u.uTimeReal }, 48, 8, 'fx.realWaves');
     this.shock = new ShockLayer(scene, u);
-    // 1,024: a Mattock blast of 140 darts draws 280 (a streak and a path a dart, recipes/muzzle.ts `trail`).
     this.lines = new LineLayer(scene, u, 1024);
     this.realLines = new LineLayer(scene, { ...u, uTime: u.uTimeReal }, 32);
     this.vapor = new VaporLayer(scene, u);
