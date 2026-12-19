@@ -13,6 +13,7 @@ import { Gore6 } from '../core/gore6';
 import { crackFinishEnabled, stressFinish } from '../characters/plateStress';
 import { updatePackedNormals } from '../render/geometryNormals';
 import { paintedPlate } from '../characters/plateFinish';
+import { bakedHelmetShards, HELMET_WALL } from './helmetShards';
 import { armorShell, plateSurface } from './armorShell';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { rand, TAU } from '../core/math';
@@ -127,9 +128,7 @@ function darkenHex(hex: number, factor: number): number {
 }
 
 /** Full-face Brute helmet. Cross sections in millimetres relative to the visor, +Z forward. */
-function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
-  const { body, rib, edge, bolt, stripe } = paint;
-  const iron = 0x28272b, rubber = 0x111218, glass = 0x090c13;
+function bruteProfile() {
   const point = (x: number, y: number, z: number) => [x / 1000, y / 1000, z / 1000];
   // A broad, almost flat face with clipped temples and a rounded nape.
   const ring = (y: number, width: number, front: number, back: number, rake = 0) => {
@@ -137,13 +136,6 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
     return [...half, ...half.slice(1, -1).reverse().map(([x, z]) => [-x, z])].map(([x, z]) =>
       point(x * width, y + rake * Math.abs(x), z * (z > 0 ? front : back)));
   };
-  const band = (lower: number[][], upper: number[][], color: number, face = color) => {
-    for (let i = 0; i < lower.length; i++) {
-      const j = (i + 1) % lower.length;
-      b.quad(lower[i], lower[j], upper[j], upper[i], i < 2 || i >= lower.length - 2 ? face : color);
-    }
-  };
-
   // The jaw steps back under the visor. The peaked brow projects over the glass.
   const hem = ring(-112, 110, 147, 116, 22);
   const jaw = ring(-93, 133, 176, 139, 16);
@@ -155,6 +147,20 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
   const dome = ring(81, 144, 160, 151);
   const crown = ring(129, 102, 111, 112);
   const top = ring(146, 63, 68, 71);
+  return { point, ring, hem, jaw, cheek, chin, brow, peak, brim, dome, crown, top };
+}
+
+function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
+  const { body, rib, edge, bolt, stripe } = paint;
+  const iron = 0x28272b, rubber = 0x111218, glass = 0x090c13;
+  const { point, ring, hem, jaw, cheek, chin, brow, peak, brim, dome, crown, top } = bruteProfile();
+  const band = (lower: number[][], upper: number[][], color: number, face = color) => {
+    for (let i = 0; i < lower.length; i++) {
+      const j = (i + 1) % lower.length;
+      b.quad(lower[i], lower[j], upper[j], upper[i], i < 2 || i >= lower.length - 2 ? face : color);
+    }
+  };
+
   band(hem, jaw, iron);
   band(jaw, cheek, body, rib);
   band(cheek, chin, edge);
@@ -267,97 +273,69 @@ export function isHelmetPlate(spec: PlateSpec): boolean {
 
 const shardCache = new WeakMap<PlateSpec, Map<number, readonly ShardVariant[]>>();
 
-/** Jagged azimuthal cut along a helmet dome, shared by adjacent shards so pieces mate cleanly. */
-function helmetCutAngle(cutIdx: number, count: number, t: number): number {
-  const base = (cutIdx / count) * TAU + 0.35;
-  const jag = (Math.sin(t * 9.3 + cutIdx * 2.1) * 0.14 + Math.cos(t * 15.7 + cutIdx * 1.3) * 0.08) * (0.25 + 0.75 * t);
-  return base + jag;
-}
-
-/** Builds 2–3 jagged curved dome shards with painted outer shell, darker matte liner underside, and fractured walls. */
-function buildHelmetShards(spec: PlateSpec, count: number): ShardVariant[] {
-  const [w, h, depth] = spec.size;
-  const rx = Math.max(w * 0.52, 0.13);
-  const ry = Math.max(h * 0.56, 0.14);
-  const rz = Math.max(w * 0.55, 0.14);
-  const thick = Math.max(0.016, Math.min(depth * 0.35, 0.03));
-  const ix = Math.max(0.65, 1 - thick / rx);
-  const iy = Math.max(0.65, 1 - thick / ry);
-  const iz = Math.max(0.65, 1 - thick / rz);
-
-  const { body, rib, edge, stripe } = spec.paint;
-  const liner = darkenHex(body, 0.24);
-  const fracture = darkenHex(edge, 0.45);
-
-  const SEG_A = 4;
-  const SEG_P = 4;
-  const variants: ShardVariant[] = [];
-
-  for (let k = 0; k < count; k++) {
+/** Take four panels per fragment from the same cross sections as the live Brute.
+ * The two-way split runs between the eyes. With three, the face comes off whole. */
+function bruteShards(paint: PlatePaint, count: number, lostLens: boolean): ShardVariant[] {
+  const { hem, jaw, chin, brow, brim, dome, crown } = bruteProfile();
+  const rings = [hem, jaw, chin, brow, brim, dome, crown];
+  const steps = count === 2 ? [0, 1, 5, 8, 11, 14, 17, 21] : [19, 21, 0, 1, 3, 5, 7, 9, 11, 13, 15, 17];
+  const { body, rib, edge, bolt, stripe } = paint;
+  const liner = 0x111218, steel = 0x28272b;
+  const top = [0, 0.148, 0];
+  const inset = ([x, y, z]: number[]) => {
+    const k = 1 - HELMET_WALL / Math.hypot(x, y, z);
+    return [x * k, y * k, z * k];
+  };
+  return Array.from({ length: count }, (_, part) => {
     const b = new PlateBuilder();
-    const outerGrid: number[][][] = [];
-    const innerGrid: number[][][] = [];
-
-    for (let j = 0; j <= SEG_P; j++) {
-      const t = j / SEG_P;
-      const a0 = helmetCutAngle(k, count, t);
-      const a1 = helmetCutAngle(k + 1, count, t);
-      const outerRow: number[][] = [];
-      const innerRow: number[][] = [];
-      for (let i = 0; i <= SEG_A; i++) {
-        const s = i / SEG_A;
-        const a = a0 + (a1 - a0) * s;
-        const crownPhi = 0.12 + 0.04 * Math.sin(a * 3 + k);
-        const brimPhi = Math.PI * 0.58 + 0.06 * Math.cos(a * 2 - 0.5) + (j === SEG_P ? 0.03 * Math.sin(s * 7.1 + k) : 0);
-        const phi = crownPhi + (brimPhi - crownPhi) * t;
-        const sp = Math.sin(phi);
-        const cp = Math.cos(phi);
-        const sa = Math.sin(a);
-        const ca = Math.cos(a);
-        const ox = rx * sp * sa;
-        const oy = ry * cp;
-        const oz = rz * sp * ca;
-        outerRow.push([ox, oy, oz]);
-        innerRow.push([ox * ix, oy * iy, oz * iz]);
+    for (let i = 4 * part; i < 4 * part + 4; i++) {
+      const u = steps[i], v = steps[(i + 1) % steps.length];
+      const front = u === 0 || v === 0;
+      const colors = [steel, front ? rib : body, front ? 0x090c13 : steel, edge, body, body];
+      for (let j = 0; j < rings.length - 1; j++) {
+        if (front && j === 2 && lostLens) continue;
+        const lo = rings[j], hi = rings[j + 1];
+        b.quad(lo[u], lo[v], hi[v], hi[u], colors[j]);
       }
-      outerGrid.push(outerRow);
-      innerGrid.push(innerRow);
-    }
-
-    for (let j = 0; j < SEG_P; j++) {
-      for (let i = 0; i < SEG_A; i++) {
-        const o00 = outerGrid[j]![i]!;
-        const o10 = outerGrid[j]![i + 1]!;
-        const o11 = outerGrid[j + 1]![i + 1]!;
-        const o01 = outerGrid[j + 1]![i]!;
-        const outerCol = j === SEG_P - 1 ? edge : j === 0 ? rib : (j === SEG_P - 2 && i === 1 ? stripe : body);
-        b.quad(o00, o01, o11, o10, outerCol);
-
-        // Darker matte liner underside (wound inward).
-        const i00 = innerGrid[j]![i]!;
-        const i10 = innerGrid[j]![i + 1]!;
-        const i11 = innerGrid[j + 1]![i + 1]!;
-        const i01 = innerGrid[j + 1]![i]!;
-        b.quad(i00, i10, i11, i01, liner);
+      b.tri(crown[u], crown[v], top, body);
+      if (front) {
+        const s = u === 0 ? 1 : -1;
+        if (!lostLens) {
+          b.quad([s * 0.005, -0.008, 0.175], [s * 0.07, 0.001, 0.167], [s * 0.07, 0.014, 0.167], [s * 0.005, 0.005, 0.175], 0xff3015);
+        }
+        for (const x of [0.012, 0.039]) {
+          const vent = (x: number, y: number) => [s * x, y, 0.19 + 0.135 * y - 0.14 * x];
+          b.quad(vent(x, -0.076), vent(x + 0.011, -0.076), vent(x + 0.011, -0.038), vent(x, -0.038), liner);
+        }
+        // The stripe splits only when the visor does.
+        if (count === 2 || s > 0) {
+          const left = count === 3 || s < 0 ? -0.012 : 0;
+          const right = s > 0 ? 0.012 : 0;
+          const rail = [[0.033, 0.199], [0.082, 0.165], [0.134, 0.115], [0.157, 0]];
+          for (let j = 1; j < rail.length; j++) {
+            const a = rail[j - 1], c = rail[j];
+            b.quad([left, ...a], [right, ...a], [right, ...c], [left, ...c], stripe);
+          }
+        }
+      }
+      if (u === 5 || u === 17) {
+        const s = u === 5 ? 1 : -1;
+        const rim = (a: number) => [s * 0.158, -0.016 + 0.06 * Math.cos(a), 0.012 + 0.06 * Math.sin(a)];
+        for (let j = 0; j < 6; j++) b.tri(rim(j * TAU / 6), rim((j + 1) * TAU / 6), [s * 0.171, -0.016, 0.012], j % 3 ? edge : bolt);
       }
     }
-
-    // Closed fracture walls along left/right jagged meridian splits, crown, and brim.
-    for (let j = 0; j < SEG_P; j++) {
-      b.quad(outerGrid[j]![0]!, innerGrid[j]![0]!, innerGrid[j + 1]![0]!, outerGrid[j + 1]![0]!, fracture);
-      b.quad(outerGrid[j]![SEG_A]!, outerGrid[j + 1]![SEG_A]!, innerGrid[j + 1]![SEG_A]!, innerGrid[j]![SEG_A]!, fracture);
+    for (const end of [4 * part, (4 * part + 4) % steps.length]) {
+      const seam = [...rings.map(r => r[steps[end]]), top];
+      for (let j = 1; j < seam.length; j++) {
+        if (j === 3) continue; // No steel across the visor slit.
+        const a = seam[j - 1], c = seam[j];
+        b.quad(a, c, inset(c), inset(a), steel);
+      }
     }
-    for (let i = 0; i < SEG_A; i++) {
-      b.quad(outerGrid[0]![i]!, outerGrid[0]![i + 1]!, innerGrid[0]![i + 1]!, innerGrid[0]![i]!, fracture);
-      b.quad(outerGrid[SEG_P]![i]!, innerGrid[SEG_P]![i]!, innerGrid[SEG_P]![i + 1]!, outerGrid[SEG_P]![i + 1]!, edge);
-    }
-
     const { geometry, centroid } = b.buildCentered();
-    const midA = ((k + 0.5) / count) * TAU + 0.35;
-    const dir = new THREE.Vector3(Math.sin(midA), 0.35, Math.cos(midA)).normalize();
-    variants.push({ geometry, offset: centroid, dir });
-  }
-  return variants;
+    const dir = centroid.clone().setY(0).normalize().setY(0.35).normalize();
+    return { geometry, offset: centroid, dir };
+  });
 }
 
 /** Crooked fracture seam curves across a plate in normalized (u, v) in [-1, 1]. */
@@ -430,7 +408,7 @@ function platePatches(count: number, wide: boolean): PatchBounds[] {
 function buildPlateShards(spec: PlateSpec, count: number): ShardVariant[] {
   const [w, h, depth] = spec.size;
   const { sleeve, surface } = plateSurface(spec);
-  const thick = Math.max(0.015, Math.min(depth * 0.45, 0.032));
+  const thick = isHelmetPlate(spec) ? HELMET_WALL : Math.max(0.015, Math.min(depth * 0.45, 0.032));
   const { body, rib, edge, stripe } = spec.paint;
   const core = darkenHex(body, 0.32);
   const fracture = darkenHex(edge, 0.42);
@@ -516,7 +494,7 @@ function buildPlateShards(spec: PlateSpec, count: number): ShardVariant[] {
 }
 
 /** Cached jagged shard variants per PlateSpec and piece count (2–3 for helmets, 2–6 for armor plates / riot shields). */
-export function plateShards(spec: PlateSpec, count: number): readonly ShardVariant[] {
+export function plateShards(spec: PlateSpec, count: number, lostLens = false): readonly ShardVariant[] {
   const helmet = isHelmetPlate(spec);
   const clamped = helmet ? Math.max(2, Math.min(3, Math.round(count))) : Math.max(2, Math.min(6, Math.round(count)));
   let byCount = shardCache.get(spec);
@@ -524,10 +502,11 @@ export function plateShards(spec: PlateSpec, count: number): readonly ShardVaria
     byCount = new Map();
     shardCache.set(spec, byCount);
   }
-  let shards = byCount.get(clamped);
+  const key = lostLens ? -clamped : clamped;
+  let shards = byCount.get(key);
   if (!shards) {
-    shards = helmet ? buildHelmetShards(spec, clamped) : buildPlateShards(spec, clamped);
-    byCount.set(clamped, shards);
+    shards = spec.shape === 'helmet' ? bruteShards(spec.paint, clamped, lostLens) : buildPlateShards(spec, clamped);
+    byCount.set(key, shards);
   }
   return shards;
 }
@@ -610,10 +589,9 @@ export class PlateDebris {
    */
   launch(plate: Plate, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE, wearer?: Enemy): void {
     const { mesh } = plate;
-    mesh.getWorldPosition(this.pos);
+    mesh.updateWorldMatrix(true, false);
+    mesh.matrixWorld.decompose(this.pos, this.quat, this.scale);
     this.finish?.loosen(mesh);
-    mesh.getWorldQuaternion(this.quat);
-    mesh.getWorldScale(this.scale);
     mesh.parent?.remove(mesh);
 
     if (shatterChance > 0 && Math.random() < shatterChance) {
@@ -660,12 +638,14 @@ export class PlateDebris {
     for (const f of this.active) f.tether?.strike(wearer, hit);
   }
 
-  /** Spawns 2–3 helmet dome shards or 2–4 jagged plate shards exploding outward from the broken plate. */
+  /** Spawns 2–3 helmet fragments or 2–4 jagged plate shards exploding outward from the broken plate. */
   private shatter(plate: Plate, dir: THREE.Vector3): void {
     const { spec, mesh } = plate;
     const helmet = isHelmetPlate(spec);
     const count = helmet ? (Math.random() < 0.5 ? 2 : 3) : 2 + Math.floor(Math.random() * 3);
-    const shards = plateShards(spec, count);
+    const bake = helmet && mesh.geometry.userData.helmetShards;
+    const lostLens = spec.shape === 'helmet' && mesh.geometry.drawRange.count === mesh.geometry.userData.lensStart;
+    const shards = bake ? bakedHelmetShards(bake, count) : plateShards(spec, count, lostLens);
     const mat = plateMaterial(this.ctx);
 
     let sx = this.scale.x || 1;
@@ -673,7 +653,7 @@ export class PlateDebris {
     let sz = this.scale.z || 1;
 
     // For worn props or custom meshes whose geometry bounds differ from spec.size, adapt shard scale gently.
-    if (plate.worn && mesh.geometry?.getAttribute('position')) {
+    if (!bake && plate.worn && mesh.geometry?.getAttribute('position')) {
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       const bb = mesh.geometry.boundingBox;
       if (bb && !bb.isEmpty()) {

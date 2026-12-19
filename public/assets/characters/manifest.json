@@ -183,25 +183,25 @@
   },
   "trooperHelmet": {
    "file": "trooperHelmet.bin",
-   "bytes": 66964,
+   "bytes": 69176,
    "triangles": 2400,
    "kind": "prop"
   },
   "gunnerHelmet": {
    "file": "gunnerHelmet.bin",
-   "bytes": 61292,
+   "bytes": 63436,
    "triangles": 2400,
    "kind": "prop"
   },
   "rocketeerHelmet": {
    "file": "rocketeerHelmet.bin",
-   "bytes": 62136,
+   "bytes": 64512,
    "triangles": 2400,
    "kind": "prop"
   },
   "riotHelmet": {
    "file": "riotHelmet.bin",
-   "bytes": 66820,
+   "bytes": 69076,
    "triangles": 2394,
    "kind": "prop"
   },
@@ -417,7 +417,7 @@
   },
   "mpHelmet": {
    "file": "mpHelmet.bin",
-   "bytes": 66208,
+   "bytes": 68484,
    "triangles": 2396,
    "kind": "prop"
   },
@@ -585,55 +585,55 @@
   },
   "eliteHelmetTrooper": {
    "file": "eliteHelmetTrooper.bin",
-   "bytes": 88492,
+   "bytes": 90576,
    "triangles": 3200,
    "kind": "prop"
   },
   "eliteHelmetSmg": {
    "file": "eliteHelmetSmg.bin",
-   "bytes": 85204,
+   "bytes": 87292,
    "triangles": 3200,
    "kind": "prop"
   },
   "eliteHelmetLmg": {
    "file": "eliteHelmetLmg.bin",
-   "bytes": 86548,
+   "bytes": 88824,
    "triangles": 3200,
    "kind": "prop"
   },
   "eliteHelmetGunner": {
    "file": "eliteHelmetGunner.bin",
-   "bytes": 83980,
+   "bytes": 86220,
    "triangles": 3200,
    "kind": "prop"
   },
   "eliteHelmetBrute": {
    "file": "eliteHelmetBrute.bin",
-   "bytes": 87044,
+   "bytes": 89272,
    "triangles": 3190,
    "kind": "prop"
   },
   "eliteHelmetRocketeer": {
    "file": "eliteHelmetRocketeer.bin",
-   "bytes": 85360,
+   "bytes": 87544,
    "triangles": 3200,
    "kind": "prop"
   },
   "eliteHelmetRiot": {
    "file": "eliteHelmetRiot.bin",
-   "bytes": 88032,
+   "bytes": 90124,
    "triangles": 3200,
    "kind": "prop"
   },
   "eliteHelmetFlamer": {
    "file": "eliteHelmetFlamer.bin",
-   "bytes": 82836,
+   "bytes": 84984,
    "triangles": 3196,
    "kind": "prop"
   },
   "eliteHelmetAdvisor": {
    "file": "eliteHelmetAdvisor.bin",
-   "bytes": 78676,
+   "bytes": 80848,
    "triangles": 3198,
    "kind": "prop"
   }

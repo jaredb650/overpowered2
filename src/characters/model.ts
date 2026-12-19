@@ -96,6 +96,12 @@ export function parseModel(buf: ArrayBuffer): LoadedModel {
   }
   edge = new THREE.BufferAttribute(longestEdges(attributes.position.array as Float32Array, lodData), 1);
   const lods = lodData.map(l => make(l));
+  const cuts = view(buf, base, meta, 'helmetShards', Uint16Array, 2);
+  if (cuts) {
+    // Both LODs and dented geometry clones share the pristine prop's break patterns.
+    const bake = { cuts, position, normal, aColor, aMat };
+    for (const g of lods) g.userData.helmetShards = bake;
+  }
   const lodsWithCaps = capIndices?.length
     ? lodData.map(l => {
       const merged = capIndices instanceof Uint32Array ? new Uint32Array(l.length + capIndices.length) : new Uint16Array(l.length + capIndices.length);

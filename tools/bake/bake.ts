@@ -20,6 +20,7 @@ import { OUT_DIR, writeModel } from './write';
 import { Sk } from './parts/skeleton';
 import { BUILDERS } from './archetypes/index';
 import { PROPS, type PropDef } from './props';
+import { helmetShards } from './helmetShards';
 
 interface Quality {
   /** Voxel edge in meters at modelling scale. */
@@ -282,6 +283,7 @@ async function bakeProp(id: string, def: PropDef, q: Quality): Promise<void> {
   const bytes = writeModel(meta, {
     position, normal, color, material, ...(unwrapped ? { uv } : {}),
     lod0: indexArray(finalIdx, wide), lod1: indexArray(lod1, wide),
+    ...(/helmet/i.test(id) ? { helmetShards: helmetShards(id, position, color, finalIdx) } : {}),
   });
   console.log(`  ${finalIdx.length / 3} tris, ${nv} verts, ${(bytes / 1024) | 0} KB, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
