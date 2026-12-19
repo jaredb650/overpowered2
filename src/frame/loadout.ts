@@ -224,7 +224,7 @@ const VULCAN30 = {
 };
 const BEAM = {
   name: 'Red Beam',
-  does: 'Hold 1.6 s to charge (walk slows to 60%), release for a 1.0 s, 1.4 m red beam out to 180 m through 3 walls. Vaporizes targets; 9 s cooldown.',
+  does: 'Hold 1.6 s to charge (walk slows to 60%), release for a 2.0 s, 4.2 m red beam out to 180 m through 3 walls. Vaporizes targets; 9 s cooldown.',
   lore: 'Listed under "surface preparation" in the ledger. Nothing left on the surface afterwards.',
 };
 const CLUSTER = {

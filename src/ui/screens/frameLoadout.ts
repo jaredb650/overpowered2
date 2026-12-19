@@ -178,7 +178,7 @@ const ARM_SPECS: Readonly<Record<ArmKind, readonly PartStatRow[]>> = {
   ],
   beam: [
     { label: 'Charge', value: '1.6 s (60% walk) · 9.0 s cooldown' },
-    { label: 'Beam', value: '1.0 s · 1.4 m wide · 180 m range' },
+    { label: 'Beam', value: '2.0 s · 4.2 m wide · 180 m range' },
     { label: 'Special', value: 'Pierces 3 walls · Vaporizes targets' },
   ],
   cluster: [

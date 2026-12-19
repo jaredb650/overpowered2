@@ -68,7 +68,7 @@ The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link kn
 | `cannonL/R` | **40 mm Autocannon** | 10-shell mag, 0.28 s cadence, 3.8 s reload; HE / AP / FLAK cycled on tap `1`/`2` independently per arm. |
 | `howitzerL/R` | **105 mm Howitzer** | 1-shell breech, 3.1 s auto-reload; monolithic shell with 22 m shockwave knockdown. |
 | `vulcan30L/R` | **30 mm Rotary Cannon** | 3 barrels in rounded triangle; 0.35 s spin-up, 14 rds/s; ~5.0 s continuous fire to overheat, 2.5 s vent; HE / AP / FLAK cycled on tap `1`/`2`. |
-| `beamL/R` | **Red Beam** | Hold 1.6 s to charge (walk ×0.6); release fires 1.0 s continuous 1.4 m beam to 180 m piercing 3 walls, 900 dmg to bosses, 9.0 s cooldown. |
+| `beamL/R` | **Red Beam** | Hold 1.6 s to charge (walk ×0.6); release fires 2.0 s continuous 4.2 m beam to 180 m piercing 3 walls, 900 dmg to bosses, 9.0 s cooldown. |
 | `clusterL/R` | **Bomblet Cannon** | 1-shell breech, 3.6 s reload; bursts 7 m short of first enemy/wall, throwing 28 wall-bouncing bomblets across ~14 m × 9 m. |
 | `shotgunL/R` | **Mech Shotgun** | 6-shell tube, 0.42 s semi-auto, 26 heavy pellets in 5.5° cone, 85 dmg/pellet to 25 m, interruptible shell-by-shell reload. |
 | `grenadeL/R` | **60 mm Grenade Launcher** | 6-round rotary drum, 0.52 s cadence, 2.9 s reload. Tap `1`/`2` switches **HE** (7.5 m, 290 dmg + concussive impulse) and **NAPALM** (8.5 m burning zone for 10 s + 42 DPS + 150 direct impact). |

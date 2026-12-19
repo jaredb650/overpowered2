@@ -5,14 +5,14 @@
  *   - Visible red glow builds at the muzzle, charge hum climbs in pitch, walk speed slows to 60%.
  *   - Early release before full charge fires nothing and retains half the accumulated charge for 2.0 s
  *     (decays smoothly after 2.0 s if not resumed).
- *   - Release at full charge fires a continuous 1.0 s, 1.4 m thick red beam out to 180 m, piercing up to
+ *   - Release at full charge fires a continuous 2.0 s, 4.2 m thick red beam out to 180 m, piercing up to
  *     3 walls (stopping on the 4th wall or terrain thicker than 3 m).
  *   - Vaporizes regular enemies touched by the core beam (`vaporize: true` -> `Gore.vaporize`), sets fire
- *     to survivors near the ~2.4 m outer beam edge (`enemies.afflict(..., 'burn', ...)`), and deals 900
+ *     to survivors near the ~3.8 m outer beam edge (`enemies.afflict(..., 'burn', ...)`), and deals 900
  *     damage to bosses via `bossHit` (once per boss per beam fire).
- *   - 9.0 s cooldown after the 1.0 s beam ends.
- *   - Emits `u.onNews?.('beam', [mx, my, mz, ex, ey, ez, 1.0])` on fire so co-op teammates render the full
- *     1.0 s thick red beam via `remoteNews`.
+ *   - 9.0 s cooldown after the 2.0 s beam ends.
+ *   - Emits `u.onNews?.('beam', [mx, my, mz, ex, ey, ez, 2.0])` on fire so co-op teammates render the full
+ *     2.0 s thick red beam via `remoteNews`.
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type DamageInfo, type LoopHandle, type PlayOptions } from '../../core/contracts';
@@ -23,12 +23,10 @@ import {
   emitRedBeamChargeFx,
   emitRedBeamLightsAndShimmer,
   emitRedBeamWallPierce,
+  FRAME_BEAM_RADIUS,
   hideRedBeamSlot,
   poseRedBeamChargeOrb,
-  poseRedBeamSlot,
-  RED_BEAM_RADIUS,
-  redBeamGirth,
-  redBeamPower,
+  poseFrameBeam,
   releaseRedBeamSlot,
   spawnTimedRedBeam,
   type RedBeamSlot,
@@ -48,15 +46,15 @@ export const RED_BEAM = {
   /** Charge decay rate per second once the 2.0 s retention window expires. */
   decayRate: 1.25,
   /** Continuous firing beam duration (seconds). */
-  duration: 1.0,
-  /** Cooldown duration after the 1.0 s beam ends (seconds). */
+  duration: 2.0,
+  /** Cooldown duration after the 2.0 s beam ends (seconds). */
   cooldown: 9.0,
-  /** Beam radius in metres (1.4 m diameter). */
-  radius: RED_BEAM_RADIUS,
+  /** Beam radius in metres (4.2 m diameter). */
+  radius: FRAME_BEAM_RADIUS,
   /** Additional torso half-width allowance for core beam vaporization (matches Lance beam). */
   bodyAllowance: 0.35,
   /** Outer radiant scorch radius where survivors are set on fire (metres). */
-  edgeScorchRadius: 2.4,
+  edgeScorchRadius: FRAME_BEAM_RADIUS + 1.7,
   /** Maximum beam reach (metres). */
   range: 180,
   /** Maximum number of walls the beam can pierce before stopping on the next wall. */
@@ -67,7 +65,7 @@ export const RED_BEAM = {
   vaporizeDamage: 9999,
   /** Seconds of fire affliction applied to survivors at the outer beam edge. */
   burnSeconds: 4.5,
-  /** Interval between beam damage/FX ticks during the 1.0 s beam (seconds). */
+  /** Interval between beam damage/FX ticks during the 2.0 s beam (seconds). */
   tickInterval: 0.08,
   /** Charge thresholds that play rising audio stage ticks (last is full charge). */
   marks: [0.25, 0.5, 0.75, 1.0] as readonly number[],
@@ -114,9 +112,9 @@ export class RedBeamClock {
   charging = false;
   /** Seconds left in the 2.0 s early-release half-charge retention window. */
   holdLeft = 0;
-  /** True during the 1.0 s continuous beam fire. */
+  /** True during the 2.0 s continuous beam fire. */
   firing = false;
-  /** Seconds elapsed in the current 1.0 s beam. */
+  /** Seconds elapsed in the current 2.0 s beam. */
   beamElapsed = 0;
   /** Seconds remaining in the 9.0 s post-beam cooldown. */
   cooldown = 0;
@@ -465,7 +463,7 @@ export class RedBeamArmGun implements FrameArmGun {
       audio.play('railgun_fizzle', { volume: 0.65, pitch: 0.9 });
     }
 
-    // Beam fire transition: start the 1.0 s continuous mega-beam.
+    // Beam fire transition: start the 2.0 s continuous mega-beam.
     if (c.firedNow) {
       this.stopChargeAudio();
       this.beginBeam(u);
@@ -627,7 +625,7 @@ export class RedBeamArmGun implements FrameArmGun {
     _dir.copy(u.sight.aim).normalize();
     traceBeamSegments(this.ctx.physics, u.sight.view.position, _dir, RED_BEAM.range, RED_BEAM.maxWalls, this.trace);
 
-    // Co-op: notify teammates so `remoteNews` renders the full 1.0 s thick red beam on their screens.
+    // Send the firing duration with the endpoints for remote playback.
     u.onNews?.('beam', [
       _muzzle.x, _muzzle.y, _muzzle.z,
       this.trace.end.x, this.trace.end.y, this.trace.end.z,
@@ -640,9 +638,10 @@ export class RedBeamArmGun implements FrameArmGun {
     this.beamLoop = audio.startLoop?.('lance_beam_loop', { pitch: 0.82, volume: 0.9 }) ?? null;
     this.rumbleLoop = audio.startLoop?.('orbital_beam_loop', { pitch: 0.62, volume: 0.95, fadeIn: 0.03 }) ?? null;
 
+    this.ctx.fx.ring?.(_muzzle, _dir, '#ff2a1a', 8, 'pressure');
     u.arm.recoil(0.55);
     if (u.recoilMult > 0) {
-      camera.addTrauma?.(0.65 * u.recoilMult);
+      camera.addTrauma?.(0.95 * u.recoilMult);
       camera.kick?.(0.045 * u.recoilMult, rand(-0.01, 0.01) * u.recoilMult);
       camera.fovPunch?.(6 * u.recoilMult, 0.25);
     }
@@ -654,15 +653,12 @@ export class RedBeamArmGun implements FrameArmGun {
   private stepBeam(dt: number, u: ArmUpdateContext): void {
     const { camera, render } = this.ctx;
     const progress = this.clock.beamProgress;
-    const power = redBeamPower(progress);
-    const girth = redBeamGirth(progress);
 
     u.arm.muzzle(_muzzle);
     _dir.copy(u.sight.aim).normalize();
     traceBeamSegments(this.ctx.physics, u.sight.view.position, _dir, RED_BEAM.range, RED_BEAM.maxWalls, this.trace);
 
-    this.ensureSlot();
-    poseRedBeamSlot(this.fxSlot, this.ctx, _muzzle, this.trace.end, power, girth, this.trace.hitFinalWall);
+    const power = poseFrameBeam(this.ensureSlot(), this.ctx, _muzzle, this.trace.end, progress, this.trace.hitFinalWall);
 
     this.beamLoop?.setVolume(0.45 + 0.55 * power, 0.05);
     this.rumbleLoop?.setVolume(0.95 * power, 0.05);
@@ -674,8 +670,10 @@ export class RedBeamArmGun implements FrameArmGun {
       this.beamTick(u, power);
     }
     if (u.recoilMult > 0) {
-      camera.addTrauma?.(0.42 * power * u.recoilMult);
-      render?.post?.chromatic?.(0.22 * power, 0.08);
+      // Let the release kick land, then hammer the cockpit in time with the beam ticks.
+      const pulse = clamp(this.tickIn / RED_BEAM.tickInterval);
+      camera.addTrauma?.((0.54 + 0.18 * pulse) * Math.min(1, power) * u.recoilMult);
+      render?.post?.chromatic?.(0.12 * power, 0.08);
     }
   }
 
@@ -712,7 +710,7 @@ export class RedBeamArmGun implements FrameArmGun {
         fx.sparks?.(_hitPt, UP, 6, 0xff4422);
         fx.embers?.(_hitPt, 4, 0.7);
       } else {
-        // Outer ~2.4 m edge scorch: ignite survivors with fire.
+        // Outer ~3.8 m edge scorch: ignite survivors with fire.
         enemies.afflict?.(e, 'burn', RED_BEAM.burnSeconds);
         fx.embers?.(e.center, 3, 0.8);
       }
@@ -736,7 +734,7 @@ export class RedBeamArmGun implements FrameArmGun {
     }
     enemies.vehicles?.frameBlow?.(this.trace.end, 2.5, 45, _dir, 'frame_beam');
 
-    emitRedBeamLightsAndShimmer(c, _muzzle, this.trace.end, power);
+    emitRedBeamLightsAndShimmer(c, _muzzle, this.trace.end, power, RED_BEAM.radius);
     u.arm.recoil(0.28);
     if (u.recoilMult > 0) {
       camera.kick?.(rand(0.005, 0.012) * power * u.recoilMult, rand(-0.006, 0.006) * power * u.recoilMult);
