@@ -644,6 +644,15 @@ export class Reflex {
       if (Recovery.contact && (this.phase === 'struggle' || this.pushed)) {
         // An extended elbow can still hold the chest up after the lift stops. Let
         // the arms yield immediately instead of driving into the next get-up key.
+        // The old push gain and gravity compensation would otherwise last
+        // through the next physics step, even after the lift is gone.
+        for (const part of this.rag.parts) {
+          const m = part.muscle!;
+          if (m.role !== 'arm' && m.role !== 'leg') continue;
+          m.gain = 1;
+          if (m.role === 'arm') m.drive = Math.min(m.drive, ReflexTuning.slumpArm);
+          part.body.setGravityScale(this.rag.gravity, false);
+        }
         this.slump = 0;
         this.knocked = true;
         this.pushed = false;
@@ -1340,12 +1349,15 @@ export class Reflex {
     const alone = active && this.availableArms() < 2;
     const rise = active && Recovery.rise && this.stage?.base && !this.anim.prone && this.canPush()
       ? prepareRise(this.lie - this.time, chest.v.length(), chest.w.length(), this.hurt, traits) : 0;
+    // Keep the post opposite the leading leg, as in the push that follows.
+    // Prefer the loaded side before falling back to handedness.
+    const postingSide = rise > 0 ? -this.leadSide(-traits.side) : traits.side;
     let clutching = false;
     for (let i = 0; i < this.arms.length; i++) {
       const arm = this.arms[i]!;
       const able = (active ? arm.available : arm.shoulder.muscle!.strengthTo) >= t.reachFrom;
       arm.clutch = felt && able && (both || !clutching) && wound !== null && wound !== arm.shoulder && wound !== arm.elbow;
-      const post = able ? rise * (alone || arm.side === traits.side ? 0.7 : 0.35) : 0;
+      const post = able ? rise * (alone || arm.side === postingSide ? 0.7 : 0.35) : 0;
       if (arm.clutch) {
         clutching = true;
         _b.copy(this.woundAt).applyQuaternion(wound!.q).add(wound!.p);
@@ -1580,7 +1592,7 @@ export class Reflex {
       }
       // A working muscle carries its own weight, as in a collapse, or an arm on the floor cannot lift itself off it.
       // Falling, the legs keep theirs: feet need it on the floor to tip over. The arms and head keep `fallCarry` of it.
-      const carry = this.phase === 'fall' ? t.fallCarry : 1;
+      const carry = this.phase === 'fall' ? t.fallCarry : this.dying >= 0 && this.knocked ? 0 : 1;
       if (m.role === 'arm' || m.role === 'head' || (m.role === 'leg' && this.phase !== 'fall')) {
         part.body.setGravityScale(g * (1 - carry * m.drive), false);
       } else if (m.role === 'leg' && this.phase === 'fall' && !seizeActive) {
