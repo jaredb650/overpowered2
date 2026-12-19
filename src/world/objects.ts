@@ -453,7 +453,7 @@ export class Objects implements WorldObjects {
     if (!collider) return false;
     let broke = false;
     if (this.props.isGlass(collider)) {
-      broke = this.props.hit(collider, 999, source);
+      broke = this.props.hit(collider, 999, source, hitPoint);
     } else if (this.destruction.isGlass(collider)) {
       broke = this.destruction.shatterPane(collider, hitPoint, source);
     }
@@ -476,7 +476,7 @@ export class Objects implements WorldObjects {
     if (!e) {
       if (this.doors?.hit(collider, amount, source, hitPoint)) return false;
       if (this.colliderHitHandler?.(collider, amount, source)) return false;
-      if (!this.props.hit(collider, amount, source)) {
+      if (!this.props.hit(collider, amount, source, hitPoint)) {
         if (!this.destruction.damageCollider(collider, amount, source, hitPoint)) {
           this.walls.hit(collider, amount, source);
         }
@@ -548,8 +548,8 @@ export class Objects implements WorldObjects {
   // ---- co-op: a guest's hits on the host, and the host's word on a guest (net/world/props.ts) -------------------
 
   /** Host: a guest's round, blade or flame on explosive or prop `id`, from where that guest stands. */
-  hostHit(set: 'x' | 'b', id: number, amount: number, source: string, from: THREE.Vector3): void {
-    if (set === 'b') return this.props.hitById(id, amount, source, from);
+  hostHit(set: 'x' | 'b', id: number, amount: number, source: string, from: THREE.Vector3, at?: THREE.Vector3): void {
+    if (set === 'b') return this.props.hitById(id, amount, source, from, at);
     const e = this.explosives[id];
     if (e) this.hurt(e, amount, source);
   }

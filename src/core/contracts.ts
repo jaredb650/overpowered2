@@ -1222,6 +1222,12 @@ export interface MuzzleOptions {
   externalLight?: boolean;
 }
 
+/** Pane-local outline of the plug that came out. With a frame, emit only the surviving annulus. */
+export interface GlassRegion {
+  rim: readonly THREE.Vector2[];
+  frame?: readonly THREE.Vector2[];
+}
+
 export interface FxSystem extends GameSystem {
   /** Primes soft-depth defines and empty ring warm-ups during load so FX shaders compile off the main thread. */
   warm?(): void;
@@ -1236,7 +1242,7 @@ export interface FxSystem extends GameSystem {
   /** A nearby mark is being made under the centre of the screen on this tick. */
   readonly contactAtCenter?: boolean;
   /** Shards across the disappearing pane, in its own frame. */
-  glassBreak?(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void;
+  glassBreak?(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3, impact?: THREE.Vector3, region?: GlassRegion): void;
   /**
    * A really hard kick landing on a man (fx/recipes/kickBurst.ts): a pop, a puff of cold dust blown on along `dir`, a ring of air
    * square to it and a few bits of grit at `position`, sized by the throw `speed` (m/s). False when its caps drew nothing.

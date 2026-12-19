@@ -273,29 +273,4 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   }
 }
 
-const _glassPoint = new THREE.Vector3();
-const _glassSpeed = new THREE.Vector3();
-const GLASS_SHADE = hot(0x6899b9, 0.85);
-
-/** Scatter a sheet across its two longer axes. Removed glass has no face left to carry a crack. */
-export function glassBreak(core: FxCore, center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {
-  const normal = half.x < half.y && half.x < half.z ? 0 : half.y < half.z ? 1 : 2;
-  const u = (normal + 1) % 3, v = (normal + 2) % 3;
-  const w = half.getComponent(u), h = half.getComponent(v);
-  const n = core.takeGlassShards(Math.min(44, Math.ceil(12 + 24 * w * h)));
-  if (!n) return;
-  const floor = core.floorAt(center.x, center.y, center.z);
-  const pieces = core.chips.begin('shard', CHIP.glass, core.birth, 1.1, -19, floor, 0.26, 0.61, 0.45);
-  for (let i = 0; i < n; i++) {
-    const x = 2 * (i + Math.random()) / n - 1;
-    const y = 2 * ((i * 0.618034 + Math.random() * 0.22) % 1) - 1;
-    const pos = _glassPoint.setComponent(u, x * w).setComponent(v, y * h).setComponent(normal, 0).applyQuaternion(rotation).add(center);
-    const vel = _glassSpeed.setComponent(u, x * 0.6).setComponent(v, y * 0.65)
-      .setComponent(normal, (i % 2 ? 1 : -1) * rand(0.4, 4.3)).applyQuaternion(rotation);
-    pieces.setColor(i % 3 ? CHIP.glass : GLASS_SHADE);
-    pieces.setLife(rand(0.68, 1.36));
-    pieces.add(pos.x, pos.y, pos.z, vel.x, vel.y + rand(0, 1.65), vel.z, rand(0.018, 0.068),
-      rand(-15, 15), rand(-16, 16), rand(-11, 11));
-    if (i % 9 === 0) core.flashes.star(pos.x, pos.y, pos.z, POP_COLD, 0.12, core.now + rand(0, 0.065), 0.055, 4, 0.2, 0.62, 0.45, 6);
-  }
-}
+export { glassBreak } from './glass';

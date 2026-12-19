@@ -16,6 +16,7 @@
  *    the state the host's waves put it in (`clock`, every `CLOCK_MS` and at once when the reactor changes).
  */
 import * as THREE from 'three';
+import type { GlassMark, GlassUpdate } from '../../world/glassPane';
 import type { PropLink, PropState } from '../../world/breakables';
 import type { DoorState } from '../../world/map/office/doors';
 import type { Objects } from '../../world/objects';
@@ -33,7 +34,7 @@ import { validVec, type Vec } from './wire';
  */
 export type PropEvent = {
   t: 'prop'; op: 'door' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild';
-  pane?: string; panes?: string[];
+  pane?: string; panes?: string[]; holes?: GlassUpdate[];
   side?: number; doors?: DoorState[]; rush?: boolean; moving?: number[];
   now?: number; reactor?: string;
   set?: 'x' | 'b'; id?: number; amount?: number; source?: string; at?: Vec; r?: number; v?: Vec; p?: Vec; q?: number[];
@@ -68,6 +69,12 @@ const validPanes = (v: unknown): v is string[] =>
 const ints = (list: unknown): number[] | null =>
   (Array.isArray(list) && list.length <= LIST && list.every(n => Number.isInteger(n) && n >= 0 && n < 1e6) ? list as number[] : null);
 const nums = (list: unknown, n: number): list is number[] => Array.isArray(list) && list.length === n && list.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5);
+
+function glassUpdates(rows: unknown): GlassUpdate[] {
+  if (!Array.isArray(rows) || rows.length > LIST) return [];
+  return rows.filter(row => Array.isArray(row) && row.length === 2 && nums(row[1], 4)
+    && (typeof row[0] === 'string' ? row[0].length <= 256 : Number.isInteger(row[0]) && row[0] >= 0));
+}
 
 export class Props implements WorldModule, PropLink {
   /** For the proofs and the tests. */
@@ -119,6 +126,7 @@ export class Props implements WorldModule, PropLink {
         this.guesses.set('pane' + pane, performance.now());
       },
       broke: pane => this.brokenGlass.push(pane),
+      pierced: (key, mark) => this.pierced(key, mark),
     };
     if (objects.doors) objects.doors.link = {
       guest: this.guest,
@@ -142,7 +150,17 @@ export class Props implements WorldModule, PropLink {
 
   // ---- PropLink: what the objects tell the wire ----------------------------------------------------------------
 
-  hit(set: 'x' | 'b', id: number, amount: number, source: string): void {
+  pierced(id: number | string, mark: GlassMark): void {
+    this.tell({ t: 'prop', op: 'pane', holes: [[id, mark]] });
+  }
+
+  hit(set: 'x' | 'b', id: number, amount: number, source: string, at?: THREE.Vector3): void {
+    // Do not sum spatially distinct glass hits into a single heavy hit.
+    if (at && this.w.ready) {
+      this.stats.hits++;
+      this.tell({ t: 'prop', op: 'hit', set, id, at: at.toArray() as Vec, amount: Math.min(MOST, amount), source: source.slice(0, 32) });
+      return;
+    }
     const key = `${set}${id}|${source}`;
     const held = this.outbox.get(key);
     if (held) held.amount += amount;
@@ -272,7 +290,8 @@ export class Props implements WorldModule, PropLink {
     if (!o) return;
     const props: PropState = o.props.state();
     this.stats.states++;
-    this.tell({ t: 'prop', op: 'state', x: o.deadExplosives(), b: props.dead, chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()) }, id);
+    const holes = [...o.props.glassHoles(), ...(o.destruction?.glassHoles() ?? [])];
+    this.tell({ t: 'prop', op: 'state', holes, x: o.deadExplosives(), b: props.dead, chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()) }, id);
     this.clock(id);
   }
 
@@ -326,7 +345,8 @@ export class Props implements WorldModule, PropLink {
       const at = !Number.isInteger(id) ? undefined : value.set === 'x' ? o.explosives[id!]?.pos : value.set === 'b' ? o.props.props[id!]?.p : undefined;
       if (!at || at.distanceTo(body) > REACH || ++allowance.hits > HITS_PER_SECOND) return void this.stats.refused++;
       this.stats.got++;
-      this.as(from, () => o.hostHit(value.set!, id!, amount, source, body));
+      const contact = validVec(value.at) ? this.spot.set(...value.at) : undefined;
+      this.as(from, () => o.hostHit(value.set!, id!, amount, source, body, contact));
     } else if (value.op === 'blast') {
       if (!validVec(value.at) || typeof value.r !== 'number' || !(value.r > 0 && value.r <= 60) || ++allowance.blasts > BLASTS_PER_SECOND) return void this.stats.refused++;
       const at = this.spot.set(...value.at);
@@ -356,6 +376,11 @@ export class Props implements WorldModule, PropLink {
         return;
       }
       case 'pane': {
+        for (const [key, mark] of glassUpdates(value.holes)) {
+          this.guesses.delete((typeof key === 'number' ? 'b' : 'pane') + key);
+          if (typeof key === 'number') o.props.adoptHole(key, mark, true);
+          else o.destruction?.adoptHole(key, mark, true);
+        }
         if (!validPanes(value.panes)) return;
         for (const key of value.panes) this.guesses.delete('pane' + key);
         o.destruction?.adoptPanes(value.panes, false);
@@ -399,8 +424,13 @@ export class Props implements WorldModule, PropLink {
         this.stats.states++;
         this.guesses.clear();
         o.adoptExplosives(x);
-        if (validPanes(value.panes)) o.destruction?.adoptPanes(value.panes, true);
-        o.props.adopt({ dead: b, chairs, moving: ints(value.moving) ?? [] });
+        const holes = new Map(glassUpdates(value.holes));
+        if (validPanes(value.panes)) o.destruction?.adoptPanes(value.panes, true, holes);
+        o.props.adopt({ dead: b, chairs, moving: ints(value.moving) ?? [] }, holes);
+        for (const [key, mark] of holes) {
+          if (typeof key === 'number') o.props.adoptHole(key, mark, false);
+          else o.destruction?.adoptHole(key, mark, false);
+        }
         return;
       }
     }
