@@ -42,11 +42,11 @@ const cues = [
   pack('footstep_glass', 0.041, 4),
 
   // Incoming fire
-  pack('enemy_smg', 0.121, 3),
-  pack('enemy_pistol', 0.125, 3),
-  pack('enemy_shotgun', 0.170, 3),
-  take('enemy_rocket_fire', 0.180, 0.2905),
-  take('sniper_fire', 0.245, 0.2717),
+  pack('enemy_smg', 0.235, 3),
+  pack('enemy_pistol', 0.280, 3),
+  pack('enemy_shotgun', 0.420, 3),
+  take('enemy_rocket_fire', 0.330, 0.2905),
+  take('sniper_fire', 0.400, 0.2717),
   pack('ricochet', 0.092, 3),
   take('revolver_ricochet', 0.144, 0.2716),
   pack('bullet_flyby', 0.110, 3),
@@ -80,6 +80,7 @@ export function actionSamples(recipes: readonly Recipe[]): SoundDef[] {
     const recipe = byId.get(cue.id)!;
     return {
       ...MIX[recipe.mix], ...recipe.over, ...cue, kind: 'sample', loop: recipe.loop,
+      id: recipe.mix === 'enemyGun' ? cue.id + '_close' : cue.id,
       keepStart: true, fallback: cue.id + '_synth',
     };
   });

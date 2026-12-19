@@ -25,6 +25,21 @@ The three loops are crossfaded 16-bit PCM WAVs. All files use 44.1 kHz.
 - **Hit feedback** — `hit_marker.mp3`, `hit_marker_head.mp3`, `hit_marker_kill.mp3`, `hit_marker_armor.mp3`, `player_hurt.mp3`, `player_hurt_heavy.mp3`
 - **Weapon handling** — `weapon_draw.mp3`, `weapon_draw_heavy.mp3`, `weapon_holster.mp3`, `weapon_dry.mp3`, `fire_select.mp3`, `reload_mag_out.mp3`, `reload_mag_in.mp3`, `reload_bolt.mp3`, `reload_shell_in.mp3`, `revolver_cock.mp3`, `grenade_pin.mp3`, `grenade_throw.mp3`
 
+## Enemy gunfire
+
+The 24 mono takes in `public/audio/sfx/gunfire/` use the movement and combat recordings above
+and the owner's Harrow and Flail shots. `tools/audio/enemy_fire.py` mixes the rifle and adds
+outdoor reflections to the distant takes.
+
+- `elite_flail_shot_far_1.mp3`, `elite_flail_shot_far_2.mp3`, `elite_flail_shot_far_3.mp3`
+- `enemy_pistol_far_1.mp3`, `enemy_pistol_far_2.mp3`, `enemy_pistol_far_3.mp3`
+- `enemy_rifle_close_1.mp3`, `enemy_rifle_close_2.mp3`, `enemy_rifle_close_3.mp3`
+- `enemy_rifle_far_1.mp3`, `enemy_rifle_far_2.mp3`, `enemy_rifle_far_3.mp3`
+- `enemy_rocket_fire_far_1.mp3`, `enemy_rocket_fire_far_2.mp3`, `enemy_rocket_fire_far_3.mp3`
+- `enemy_shotgun_far_1.mp3`, `enemy_shotgun_far_2.mp3`, `enemy_shotgun_far_3.mp3`
+- `enemy_smg_far_1.mp3`, `enemy_smg_far_2.mp3`, `enemy_smg_far_3.mp3`
+- `sniper_fire_far_1.mp3`, `sniper_fire_far_2.mp3`, `sniper_fire_far_3.mp3`
+
 ## Original music
 
 Written for this game. Each track is composed as code and rendered by the project's own offline synthesizer (`tools/music`). Every

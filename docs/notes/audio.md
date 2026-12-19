@@ -1050,6 +1050,33 @@ to the synth gore at load.
 | `sword_flesh` | 3 | `limb_sever` |
 | `blood_spill` | 3 | `blood_spurt` |
 
+## Enemy gunfire
+
+The listener's distance from the muzzle selects the sound on each machine. Ordinary small arms
+crossfade from 22 to 50 m. Their close reports play at full strength through 19 m. Distant takes
+have a softer attack and scattered outdoor reflections, with a shorter tail on automatic weapons.
+The mixer adds directional panning, air filtering and the local room. Fast bursts play immediately
+so later rounds cannot steal delayed voices before they start. Rockets and sniper shots keep
+speed-of-sound delay beyond 40 m on both sides of their blend.
+
+| Gameplay cue | Close | Distant | Blend | Fade ends |
+| --- | --- | --- | --- | --- |
+| `enemy_pistol` | `enemy_pistol_close` | `enemy_pistol_far` | 22–50 m | 420 m |
+| `enemy_smg` | `enemy_smg_close` | `enemy_smg_far` | 22–50 m | 420 m |
+| `enemy_rifle` | `enemy_rifle_close` | `enemy_rifle_far` | 22–50 m | 420 m |
+| `enemy_shoot` | `enemy_shoot_close` | `enemy_rifle_far` | 22–50 m | 420 m |
+| `enemy_shotgun` | `enemy_shotgun_close` | `enemy_shotgun_far` | 22–50 m | 420 m |
+| `elite_flail_shot` | `elite_flail_shot_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `mounted_gun` | `mounted_gun_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `gunship_gun` | `gunship_gun_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `bastion_rotary` | `bastion_rotary_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `enemy_rocket_fire` | `enemy_rocket_fire_close` | `enemy_rocket_fire_far` | 26–60 m | 500 m |
+| `sniper_fire` | `sniper_fire_close` | `sniper_fire_far` | 32–72 m | 600 m |
+
+Outpost rifles and carbines use the rifle pack. The Outpost belt-fed gun plays one Flail report per
+round at the muzzle. The rotary gun keeps its continuous `enemy_minigun_loop` through the burst.
+Run `python3 tools/audio/enemy_fire.py` with NumPy and ffmpeg to rebuild the 24 mono takes.
+
 ## Movement and combat recordings
 
 The 47 cues in `src/audio/action.ts` play ElevenLabs samples from `public/audio/sfx/action/`.
@@ -1179,7 +1206,7 @@ recipe names and variant counts for fallback playback. The game uses the recordi
 - **Waves:** `wave_start`, `wave_start_hard`, `wave_clear`, `wave_tick`, `boss_alarm`, `boss_intro`, `boss_death`
 - **Score:** `combo_tick` (pass `pitch` for rising combos), `combo_tier`, `combo_break`, `multikill`, `style_bonus`, `score_tick`, `highscore`, `game_over`
 - **Sonar & Thermal chips:** `sonar_ping`, `thermal_activate` (owner's `thermalActivate.mp3`, 44.1 kHz mono MP3, measured loudness 0.1682, `reward` level 0.22 — played when toggling the Thermal visor on/off)
-- **Elite Troops (3D, `enemies/outpost/elite`):** `elite_minigun_spinup`, `elite_minigun_spin_loop`, `elite_minigun_spindown` (the owner's three minigun spin recordings, `guns/minigun_spin*.mp3`, on the 3D loop mix, gain 1.15, near 10 m, far 130 m: the Heavy Gunner's warning; the same files and fallbacks as the player's 2D `minigun_spin*`), `elite_flail_shot` (the owner's `flail_shot` file on the enemy gun mix, level 0.30, near 10 m, far 140 m: the Elite Machine Gunner). The minigun's roar is `enemy_minigun_loop`.
+- **Elite Troops (3D, `enemies/outpost/elite`):** `elite_minigun_spinup`, `elite_minigun_spin_loop`, `elite_minigun_spindown` (the owner's three minigun spin recordings, `guns/minigun_spin*.mp3`, on the 3D loop mix, gain 1.15, near 10 m, far 130 m: the Heavy Gunner's warning; the same files and fallbacks as the player's 2D `minigun_spin*`), `elite_flail_shot` (the owner's `flail_shot` file on the enemy gun mix, level 0.36 through 22 m with the distant pack above). The minigun's roar is `enemy_minigun_loop`.
 - **Flail LMG:** `flail_shot` (owner's `flail2Sound.wav`, 2026-12-03: stereo WAV averaged to mono, 0.1 ms lead-in cut, 30 ms fade at the end, 0.98 s, peaks -1.5 dB, 44.1 kHz 160 kbit/s MP3; measured loudness 0.400, `gun` level 0.34. The old `flailShot.mp3` measured 0.266, not the 0.385 the catalog had, so it played at 0.34 × 0.266 / 0.385 = 0.235; the owner found that too quiet, so the new one plays at the full 0.34, +3.2 dB)
 - **Hit markers:** `hit_marker`, `hit_marker_head`, `hit_marker_kill`, `hit_marker_armor`
 - **UI (ui bus, never slowed):** `ui_hover`, `ui_click`, `ui_back`, `ui_tick`, `ui_toggle`, `ui_slider`, `ui_error`, `ui_open`, `ui_close`, `ui_type`, `ui_confirm`

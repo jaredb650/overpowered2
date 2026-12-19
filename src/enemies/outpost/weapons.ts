@@ -113,8 +113,6 @@ interface GunSpec {
   /** Null lets it fire regardless of the director's slots: a base of fire is no use if it has to wait its turn. */
   token: AttackToken;
   pitch?: number;
-  /** A sound that lasts as long as the burst. */
-  loop?: string;
   /** Who may fire it. Every long gun is `canFire`. */
   requires?: (e: Enemy) => boolean;
   /** Radians per second a belt-fed gun can swing. Set, the stream walks across the ground, and getting out of the lane is the answer to it. */
@@ -175,9 +173,7 @@ function soldierGun(t: GunSpec): AttackDef {
         s.foe!.shotAt(_muzzle, t.damage * e.damageMul, t.miss * nerve, e.id);
         _dir.subVectors(s.foe!.center, _muzzle).normalize();
         w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle, muzzleSocket(e));
-        if (t.loop) {
-          if (index === 0) e.attackLoop = w.ctx.audio.startLoop(t.loop, { position: e.center });
-        } else w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
+        w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
         e.char.anim.play('shoot', 1.4);
         return;
       }
@@ -198,9 +194,7 @@ function soldierGun(t: GunSpec): AttackDef {
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle, muzzleSocket(e));
       o.suppression.round(_muzzle, _dir, e.hasLos);
-      if (t.loop) {
-        if (index === 0) e.attackLoop = w.ctx.audio.startLoop(t.loop, { position: e.center });
-      } else w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
+      w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
       e.char.anim.play('shoot', 1.4);
     },
   };
@@ -208,7 +202,7 @@ function soldierGun(t: GunSpec): AttackDef {
 
 const rifle = soldierGun({
   name: 'rifle', range: [1.5, 96], shots: 3, gap: 0.1, damage: 7, speed: 88, windup: 0.26, cooldown: [0.5, 1.05], miss: 1,
-  sound: 'enemy_smg', muzzle: 'enemy', moveMul: 0.65, token: 'ranged', requires: e => canFire(e) && withinFootRange(e, 64),
+  sound: 'enemy_rifle', muzzle: 'enemy', moveMul: 0.65, token: 'ranged', requires: e => canFire(e) && withinFootRange(e, 64),
 });
 
 /**
@@ -217,7 +211,7 @@ const rifle = soldierGun({
  */
 const machineGun = soldierGun({
   name: 'machinegun', range: [2, 132], shots: 34, gap: 0.085, damage: 4.2, speed: 96, windup: 0.55, cooldown: [0.6, 1.2], miss: 1.15,
-  sound: 'enemy_minigun_loop', muzzle: 'minigun', moveMul: 0.12, token: null, loop: 'enemy_minigun_loop', traverse: 1.15,
+  sound: 'elite_flail_shot', muzzle: 'minigun', moveMul: 0.12, token: null, traverse: 1.15,
   requires: e => canFire(e) && withinFootRange(e, 84),
 });
 
@@ -234,7 +228,7 @@ export const backup = soldierGun({
 
 const carbine = soldierGun({
   name: 'carbine', range: [2, 36], shots: 2, gap: 0.15, damage: 7, speed: 74, windup: 0.36, cooldown: [1, 1.8], miss: 1.1,
-  sound: 'enemy_pistol', pitch: 0.8, muzzle: 'enemy', moveMul: 0.6, token: 'ranged',
+  sound: 'enemy_rifle', pitch: 1.09, muzzle: 'enemy', moveMul: 0.6, token: 'ranged',
 });
 
 /** Pump, pause, boom. Close in it is the worst thing in the building, and the pause is the only way out of it. */

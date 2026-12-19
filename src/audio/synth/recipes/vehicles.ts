@@ -150,10 +150,10 @@ export const vehicles = [
     for (let i = 0; i < 9; i++) s.at(0.05 + i * 0.09 + s.r(0, 0.03), () => clank(s, s.r(480, 1200), 0.4 - i * 0.03, 0.05));
   }),
   // Heavy machine gun: slower and lower than anything a man carries, so a mount is known by ear.
-  r('mounted_gun', { dur: 0.42, n: 3, mix: 'enemyGun', over: { volume: 0.56, maxVoices: 4, near: 12, far: 190, send: 0.26, family: undefined }, expect: { attackMs: [0, 6] } }, s => {
+  r('mounted_gun_close', { dur: 0.42, n: 3, mix: 'enemyGun', over: { volume: 1.15, maxVoices: 4, near: 24, far: 500, send: 0.26, family: undefined }, expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, { crack: 0.9, crackHp: 1800, body: 700, bodyDecay: 0.075, sub: 0.6, subFreq: 92, subDecay: 0.09, drive: 3.4 });
   }),
-  r('gunship_gun', { dur: 0.36, n: 3, mix: 'enemyGun', over: { volume: 0.6, maxVoices: 5, near: 20, far: 320, send: 0.3, family: undefined, airDelay: true }, expect: { attackMs: [0, 6] } }, s => {
+  r('gunship_gun_close', { dur: 0.36, n: 3, mix: 'enemyGun', over: { volume: 1.25, maxVoices: 5, near: 26, far: 500, send: 0.3, family: undefined }, expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, { crack: 1, crackHp: 1400, body: 480, bodyDecay: 0.06, sub: 0.7, subFreq: 74, subDecay: 0.08, drive: 4 });
   }),
   // Five heavy blades at eighteen slaps a second. The thump carries a long way, and the slap is what tells you which way it is turning.

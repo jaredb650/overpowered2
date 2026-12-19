@@ -169,7 +169,7 @@ const samples: SoundDef[] = [
   // that job here, for every caller. The sound really begins at 0.80 s, so the old skip also lost the attack
   // (0.71 peak, cut down to 0.46). Do not pass `offset` to this id: the trimmed buffer starts on the attack.
   sample('enemy_headshot3.mp3', 'gore', 0.375, { ...HEADSHOT_LAYER, maxVoices: 2 }),
-  sample('enemy_shoot.mp3', 'enemyGun', 0.075),
+  shot('enemy_shoot_close', 'enemy_shoot.mp3', 'enemyGun', 0.235, 0.786),
 
   sample('walkietalkie_fire.mp3', 'stinger', 0.35, { duck: undefined }),
   sample('airstrike_activate.mp3', 'stinger', 0.5, { duck: [0.3, 2] }),
@@ -1153,8 +1153,8 @@ const gunShots: SoundDef[] = [
   { ...shot('trommel_shot', 'guns/trommel_shot.mp3', 'gun', TROMMEL.level, TROMMEL.loud, { send: 0.2, maxVoices: 9, perFrame: 8, pitchJitter: 0 }), fallback: 'minigun_fire' },
   { ...shot('trommel_shot_last', 'guns/trommel_shot_last.mp3', 'gun', TROMMEL.level, 0.3121, { send: 0.12, maxVoices: 2, pitchJitter: 0 }), fallback: 'minigun_fire' },
   // The Bastion fires a single spatial round per muzzle flash, with room for the previous tails.
-  shot('bastion_rotary', 'guns/trommel_shot.mp3', 'enemyGun', 0.25, TROMMEL.loud, {
-    near: 13, far: 110, maxVoices: 5, perFrame: 1, priority: 7, pitchJitter: 0.04,
+  shot('bastion_rotary_close', 'guns/trommel_shot.mp3', 'enemyGun', 0.29, TROMMEL.loud, {
+    near: 23, far: 500, maxVoices: 5, perFrame: 1, priority: 7, pitchJitter: 0.04,
   }),
   // Every rotary gun's spin (audio/minigun.ts), the owner's recordings, mono and on one gain so they keep their recorded
   // balance: the spin-up's peak plays 7 dB under one dry round's (the owner: the spin was "way louder than the shots").
@@ -1166,7 +1166,7 @@ const gunShots: SoundDef[] = [
   enemySpin('minigun_spin_loop', true),
   enemySpin('minigun_spindown', false),
   // The Elite Machine Gunner's: the Flail's own report, out in the world.
-  { ...shot('elite_flail_shot', 'guns/flail_shot.mp3', 'enemyGun', 0.3, 0.4, { maxVoices: 5, near: 10, far: 140 }), fallback: 'enemy_smg' },
+  { ...shot('elite_flail_shot_close', 'guns/flail_shot.mp3', 'enemyGun', 0.36, 0.4, { maxVoices: 5, near: 22 }), fallback: 'enemy_smg_synth' },
 ];
 
 /**
@@ -1860,7 +1860,39 @@ function distance(id: string, close: string, far: string, from: number, to: numb
   return { ...MIX[mix], id, kind: 'distance', loop: false, distance: { close, far, from, to } };
 }
 
+// Baked outdoor reflections keep even a long burst to one voice per round outside the blend.
+// Only isolated shots get propagation delay. A fast gun could steal its own pending shots before they start.
+function gunfirePack(id: string, level: number, fallback: string, over: Partial<MixProfile>): SoundDef {
+  return {
+    ...MIX.enemyGun, ...over, id, kind: 'sample', loop: false, volume: level / 0.3, keepStart: true, fallback,
+    files: [1, 2, 3].map(i => `gunfire/${id}_${i}.mp3`),
+  };
+}
+
+const farGun = { near: 46, far: 420, send: 0.14, priority: 4 };
+const gunfire: SoundDef[] = [
+  gunfirePack('enemy_rifle_close', 0.30, 'enemy_smg_synth', {}),
+  gunfirePack('enemy_rifle_far', 0.14, 'enemy_smg_synth', farGun),
+  gunfirePack('enemy_smg_far', 0.11, 'enemy_smg_synth', farGun),
+  gunfirePack('enemy_pistol_far', 0.125, 'enemy_pistol_synth', farGun),
+  gunfirePack('enemy_shotgun_far', 0.19, 'enemy_shotgun_synth', farGun),
+  gunfirePack('elite_flail_shot_far', 0.18, 'enemy_smg_synth', { ...farGun, near: 55, far: 500, maxVoices: 5 }),
+  gunfirePack('enemy_rocket_fire_far', 0.17, 'enemy_rocket_fire_synth', {
+    near: 55, far: 500, send: 0.2, priority: 7, family: undefined, airDelay: true,
+  }),
+  gunfirePack('sniper_fire_far', 0.2, 'sniper_fire_synth', {
+    near: 65, far: 600, send: 0.24, priority: 8, family: undefined, airDelay: true,
+  }),
+];
+
 const distances: SoundDef[] = [
+  ...['enemy_pistol', 'enemy_smg', 'enemy_rifle', 'enemy_shotgun'].map(id =>
+    distance(id, id + '_close', id + '_far', 22, 50, 'enemyGun')),
+  distance('enemy_shoot', 'enemy_shoot_close', 'enemy_rifle_far', 22, 50, 'enemyGun'),
+  ...['elite_flail_shot', 'bastion_rotary', 'mounted_gun', 'gunship_gun'].map(id =>
+    distance(id, id + '_close', 'elite_flail_shot_far', 26, 60, 'enemyGun')),
+  distance('enemy_rocket_fire', 'enemy_rocket_fire_close', 'enemy_rocket_fire_far', 26, 60, 'enemyGun'),
+  distance('sniper_fire', 'sniper_fire_close', 'sniper_fire_far', 32, 72, 'enemyGun'),
   // Close crack inside 18 m, equal-power crossfade across 18..45 m, pure distant boom beyond 45 m.
   distance('grenade_explode', 'grenade_explode_close', 'grenade_explode_far', 18, 45),
 ];
@@ -1872,7 +1904,7 @@ const recipes: Recipe[] = [
 
 function synth(recipe: Recipe): SoundDef {
   // Keep the recipe id (and therefore its render seed) stable behind the sample.
-  const id = actionIds.has(recipe.id) ? recipe.id + '_synth' : recipe.id;
+  const id = actionFallbacks.has(recipe.id + '_synth') ? recipe.id + '_synth' : recipe.id;
   return { ...MIX[recipe.mix], ...recipe.over, id, kind: 'synth', loop: recipe.loop, recipe };
 }
 
@@ -1938,12 +1970,12 @@ const aliases: Record<string, string> = {
 };
 
 const action = actionSamples(recipes);
-const actionIds = new Set(action.map(d => d.id));
+const actionFallbacks = new Set(action.map(d => d.fallback));
 const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...action, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...action, ...gunfire, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
