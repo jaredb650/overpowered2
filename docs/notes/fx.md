@@ -489,6 +489,10 @@ and 11 cm for an Awl with the .50 conversion. Only concrete gets the wider pale 
 dents on a stop and shows a puncture on both faces when pierced. Timber sheds splinters while
 destructible doors keep their own fracture system. Glass cracks grow with the square root of scale.
 
+The Office wall colliders extend 6 cm past the paint to cover the trim. `world/wallFinish.ts` projects bullet
+impacts along the shot onto each visible face while penetration still uses the full collider. Drywall throws
+pale chips and leaves a parallax hole with a 55% wider exit. Exterior panels use the metal finish.
+
 Nearby hits share a 0.9 m dust budget for 0.6 s. Only hits inside 5.5 cm widen the mark, up to 20%.
 Each overlap adds up to 3 mm of offset along the surface at normal scale, capped at 15 mm. Each world keeps its
 own impact history and clears it on reset. Soil uses a separate `bulletDirt` divot.

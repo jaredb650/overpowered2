@@ -5,6 +5,7 @@
 import { isOfficeDay } from '../../../contracts/officeTime';
 import type { SurfaceKind } from '../../../core/contracts';
 import { FACE, type Mat } from '../../kit/geo';
+import { wallFinishes } from '../../wallFinish';
 import type { Kit } from '../../kit/kit';
 import type { MapPlan, MapSpec } from '../spec';
 import { B, type Hole, type Rect, type Rgb, SKIN, T_IN, type WallLine } from './plan';
@@ -134,8 +135,15 @@ export class Builder {
       for (const [v0, v1] of spans) {
         if (v1 - v0 < 0.01) continue;
         const cy = (v0 + v1) / 2, hy = (v1 - v0) / 2, hu = (u1 - u0) / 2;
-        if (alongX) this.k.collide(um, cy, w.at, hu, hy, t + SKIN, 'concrete');
-        else this.k.collide(w.at, cy, um, t + SKIN, hy, hu, 'concrete');
+        const collider = alongX
+          ? this.k.collide(um, cy, w.at, hu, hy, t + SKIN, 'concrete')
+          : this.k.collide(w.at, cy, um, t + SKIN, hy, hu, 'concrete');
+        const finish = look.mat === 'plaster' ? 'drywall' : look.mat === 'panel' ? 'metal' : 'concrete';
+        wallFinishes.set(collider, {
+          axis: alongX ? 'z' : 'x', center: w.at, half: t, padding: SKIN,
+          from: u0, to: u1, bottom: v0, top: v1,
+          positive: out > 0 ? 'metal' : finish, negative: out < 0 ? 'metal' : finish,
+        });
         const inFace = alongX ? (out > 0 ? FACE.nz : FACE.pz) : (out > 0 ? FACE.nx : FACE.px);
         const outFace = alongX ? (out > 0 ? FACE.pz : FACE.nz) : (out > 0 ? FACE.px : FACE.nx);
         const ends = FACE.py | FACE.ny | (alongX ? FACE.px | FACE.nx : FACE.pz | FACE.nz);

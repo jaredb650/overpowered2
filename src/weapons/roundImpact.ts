@@ -1,3 +1,5 @@
+import type { Vector3 } from 'three';
+import { wallContact } from '../world/wallFinish';
 import type { Ctx, ImpactSurface, RayHit } from '../core/contracts';
 import type { ShotSpec } from '../core/gameplay';
 
@@ -36,8 +38,10 @@ export function bulletScale(shot: Round, scale: number): number {
   }
 }
 
-/** Destructible doors cut their own holes. Structural timber shares a physics material with soil. */
-export function bulletSurface(ctx: Ctx, wall: RayHit): ImpactSurface | null {
+/** Write the visible contact to `at`. Destructible doors cut their own holes. */
+export function bulletSurface(ctx: Ctx, wall: RayHit, dir: Vector3, at: Vector3): ImpactSurface | null {
+  const finish = wallContact(wall.collider, wall.point, wall.normal, dir, at);
+  if (finish) return finish;
   const objects = ctx.world?.objects;
   if (objects?.isWoodenDoor?.(wall.collider)) return null;
   return objects?.isWoodenStructure?.(wall.collider) ? 'wood' : wall.surface;

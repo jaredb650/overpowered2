@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { kitImpactNormal } from '../gore/surface';
 import { isBlunt } from './mattock';
 import { shredOf } from '../gore/wounds';
-import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type ImpactSurface, type SurfaceKind } from '../core/contracts';
+import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type ImpactSurface, type RayHit, type SurfaceKind } from '../core/contracts';
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, MissileTarget, ProjectileSpec, ShotResult, ShotSpec, StruckList,
 } from '../core/gameplay';
@@ -18,6 +18,7 @@ import { clamp, rand } from '../core/math';
 import { BURST_ON, Bursts } from './burst';
 import { EXPLOSIONS, HIT_STOP, PENETRATION, SHAPED_CHARGE, SURFACE_SOUND, SWORD, TUNING, bossHit, type ShapedCharge, type SoundLayer } from './data';
 import { BulletFlight, bulletImpact, nearMiss } from './bulletAudio';
+import { wallContact } from '../world/wallFinish';
 import { bulletScale, bulletSurface } from './roundImpact';
 import { Feel } from './Feel';
 import { Flames } from './Flames';
@@ -127,6 +128,7 @@ interface RayState {
   corpseAt?: number;
   /** Penetration left on the shot in progress. */
   budget: Budget;
+  contact: THREE.Vector3;
   exit: THREE.Vector3;
   /** The way the face it left looks. */
   exitNormal: THREE.Vector3;
@@ -254,6 +256,7 @@ export class Combat implements CombatSystem {
   private readonly vD = new THREE.Vector3();
   private readonly vE = new THREE.Vector3();
   private readonly vRemote = new THREE.Vector3();
+  private readonly exitContact = new THREE.Vector3();
   private readonly vF = new THREE.Vector3();
   /** The katana guard's cut point for the shot being deflected (melee/deflect.ts), and it in view space. */
   private readonly cutAt = new THREE.Vector3();
@@ -309,7 +312,7 @@ export class Combat implements CombatSystem {
           hitEnemy: false, headshot: false, killed: false, kills: 0, end: new THREE.Vector3(),
           hitWorld: false, worldSurface: 'concrete', worldPoint: new THREE.Vector3(),
         },
-        budget: makeBudget(), exit: new THREE.Vector3(), exitNormal: new THREE.Vector3(),
+        budget: makeBudget(), contact: new THREE.Vector3(), exit: new THREE.Vector3(), exitNormal: new THREE.Vector3(),
       });
     }
     for (let i = 0; i < MAX_QUEUED_BLASTS; i++) {
@@ -925,7 +928,7 @@ export class Combat implements CombatSystem {
       }
       st.end.copy(wall.point);
       if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
-      const material = bulletSurface(c, wall);
+      const material = bulletSurface(c, wall, st.dir, st.contact);
       if (spec.impactFx !== 'auger') bulletImpact(c, wall, spec, 1, material);
       if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
@@ -950,8 +953,8 @@ export class Combat implements CombatSystem {
       const penetrated = budget.left > 0 && (!vehicle || perWall(budget)) && passWall(c.physics, budget, wall, st.dir, st.exit, st.exitNormal);
       // Wait for the actual penetration result before choosing a dent or a puncture.
       if (material && spec.impactFx !== 'auger') {
-        if (spec.impactFx === 'slug' && !penetrated) c.fx.slugImpact(wall.point, wall.normal, material);
-        else c.fx.impact(wall.point, wall.normal, material, scale, penetrated ? 'entry' : undefined);
+        if (spec.impactFx === 'slug' && !penetrated) c.fx.slugImpact(st.contact, wall.normal, material);
+        else c.fx.impact(st.contact, wall.normal, material, scale, penetrated ? 'entry' : undefined);
       }
       if (penetrated) {
         throughWall = true;
@@ -961,10 +964,10 @@ export class Combat implements CombatSystem {
         burstFirst = false;
         // Through: the ordinary entry mark at the round's size plus the Auger's surface impact; its burst is only where the world stops it.
         if (material && spec.impactFx === 'auger') {
-          c.fx.impact(wall.point, wall.normal, material, scale, 'entry');
+          c.fx.impact(st.contact, wall.normal, material, scale, 'entry');
           this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.78, 0.05);
         }
-        if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale);
+        if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale, wall.collider);
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
         left -= thickness;
         flown += thickness;
@@ -976,7 +979,7 @@ export class Combat implements CombatSystem {
 
       if (bounces > 0 && left > 1) {
         if (material && spec.impactFx === 'auger') {
-          c.fx.impact(wall.point, wall.normal, material, scale);
+          c.fx.impact(st.contact, wall.normal, material, scale);
           this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.85, 0.05);
         }
         bounces--;
@@ -989,13 +992,13 @@ export class Combat implements CombatSystem {
         continue;
       }
 
-      if (material && spec.impactFx === 'auger') this.augerStop(wall.point, wall.normal, material);
+      if (material && spec.impactFx === 'auger') this.augerStop(st.contact, wall.normal, material);
       if (spec.blastRadius) this.bulletBlast(wall.point, wall.normal, atWall, spec);
       else if (burst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
       // A Scab round stopped by a wall: its far face bursts off if the wall is thin enough (raufoss.ts probes it the same way).
       const scab = spec.spall?.scab ?? 0;
       if (scab > 0 && wallExit(c.physics, wall.point, st.dir, scab, st.exit, st.exitNormal) >= 0) {
-        if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale);
+        if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale, wall.collider);
         this.spall.note(spec.spall!, 'wall', st.exit, st.dir, null);
       }
       return;
@@ -1009,7 +1012,7 @@ export class Combat implements CombatSystem {
   private augerStop(point: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void {
     const c = this.ctx;
     c.fx.augerImpact(point, normal, surface);
-    this.play(AUGER_IMPACT_SOUND[surface === 'wood' ? 'dirt' : surface], point, 1, 0.05);
+    this.play(AUGER_IMPACT_SOUND[surface === 'wood' ? 'dirt' : surface === 'drywall' ? 'concrete' : surface], point, 1, 0.05);
     const close = 1 - Math.min(1, point.distanceTo(c.player.eye) / AUGER.impactShake.reach);
     if (close > 0) this.feel.shake(AUGER.impactShake.shake * close * close);
   }
@@ -1019,15 +1022,17 @@ export class Combat implements CombatSystem {
    * of what the wall is made of thrown on along the shot. `normal` is that face's, from the probe: marks laid along the
    * shot instead stand off a wall it left at a slant, and the decal pass cuts away whatever stands off.
    */
-  exitWall(exit: THREE.Vector3, dir: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale: number): void {
+  exitWall(exit: THREE.Vector3, dir: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale: number, collider: RayHit['collider']): void {
     const c = this.ctx;
     const face = this.vF.copy(normal);
-    c.fx.impact(exit, face, surface, scale, 'exit');
-    const debris = surface === 'wood' ? 'dirt' : surface;
+    const at = this.exitContact;
+    surface = wallContact(collider, exit, face, dir, at) ?? surface;
+    c.fx.impact(at, face, surface, scale, 'exit');
+    const debris = surface === 'wood' ? 'dirt' : surface === 'drywall' ? 'concrete' : surface;
     this.play(SURFACE_SOUND[debris], exit, 0.9, 0.06);
     // Only masonry sheds the wide pale cone of spall.
     if (surface === 'concrete') {
-      c.render.decals.add('exit', exit, face, EXIT_CRATER * scale, rand(0, 6.28));
+      c.render.decals.add('exit', at, face, EXIT_CRATER * scale, rand(0, 6.28));
     }
     const out = this.vA.copy(exit).addScaledVector(dir, 0.12);
     c.fx.smoke(out, EXIT_DUST[debris], 0.3 * Math.sqrt(scale), 0.8);
@@ -1357,8 +1362,8 @@ export class Combat implements CombatSystem {
     }
     if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
     if (wall) {
-      const material = bulletSurface(c, wall);
-      if (material) c.fx.impact(wall.point, wall.normal, material, bulletScale(spec, spec.impactScale ?? 0.7));
+      const material = bulletSurface(c, wall, st.dir, st.contact);
+      if (material) c.fx.impact(st.contact, wall.normal, material, bulletScale(spec, spec.impactScale ?? 0.7));
       bulletImpact(c, wall, spec, 0.9, material);
       c.world.objects?.damageExplosive(wall.collider, spec.damage, spec.source, wall.point);
     }

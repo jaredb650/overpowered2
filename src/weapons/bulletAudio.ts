@@ -2,18 +2,18 @@ import type { Vector3 } from 'three';
 import type { Ctx, ImpactSurface, RayHit } from '../core/contracts';
 import type { ShotSpec } from '../core/gameplay';
 import { SURFACE_SOUND } from './data';
-import { bulletSurface, caliber, type Round } from './roundImpact';
+import { caliber, type Round } from './roundImpact';
 
 /** One positional report per entry. A penetration's exit keeps its quieter debris sound. */
-export function bulletImpact(ctx: Ctx, wall: RayHit, shot: Round, volume = 1,
-  material: ImpactSurface | null = bulletSurface(ctx, wall)): void {
+export function bulletImpact(ctx: Ctx, wall: RayHit, shot: Round, volume: number,
+  material: ImpactSurface | null): void {
   const { point: position, surface } = wall;
   const size = caliber(shot);
   if (!size || surface === 'energy' || surface === 'lava' || surface === 'flesh') {
     if (material) ctx.audio.play(SURFACE_SOUND[surface], { position, volume: volume * 0.9, pitchJitter: 0.06 });
     return;
   }
-  const id = `impact_${size}_${material ?? 'wood'}`;
+  const id = `impact_${size}_${material === 'drywall' ? 'concrete' : material ?? 'wood'}`;
   // Separate the crack from the muzzle report. Cap propagation time so a distant automatic burst stays responsive.
   const delay = Math.min(0.085, position.distanceTo(ctx.player.eye) / 343);
   ctx.audio.play(id, { position, volume, delay });

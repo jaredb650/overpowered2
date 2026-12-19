@@ -83,6 +83,7 @@ const STONE_LOOK: SlugLook = {
 
 export const SLUG_LOOKS: Readonly<Record<ImpactSurface, SlugLook | null>> = {
   concrete: STONE_LOOK,
+  drywall: { ...STONE_LOOK, chunks: 6, chunk: hot(0xe2dac9, 0.95), decalSize: 0.29, crack: false },
   dirt: {
     ...STONE_LOOK, tones: EARTH, jet: 13, speed: 18, size: 1, lift: -2.6, alpha: 0.5, ring: 16, ringAlpha: 0.24, life: 1.3,
     grit: 44, gritColor: hot(0x7d6c57, 0.85), chunks: 12, chunk: CHIP.dirt, shape: 'gem', chunkSize: 0.09, crack: false,

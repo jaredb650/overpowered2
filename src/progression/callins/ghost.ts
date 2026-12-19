@@ -21,6 +21,7 @@ import { bulletScale, bulletSurface } from '../../weapons/roundImpact';
 const MAX_RANGE = 500;
 const NO_DAMAGE: DamageResult = { dealt: 0, killed: false, headshot: false, severed: [], blocked: false };
 const _dir = new THREE.Vector3();
+const _contact = new THREE.Vector3();
 
 /**
  * `target` with some members replaced. A member not replaced is the real one, called on the real object: a plain
@@ -82,8 +83,8 @@ export function ghostCtx(ctx: Ctx, stats: GhostStats): Ctx {
       else result.end.copy(origin).addScaledVector(_dir, reach);
       if (spec.tracer) fx.tracer(spec.tracerFrom ?? origin, result.end, spec.tracer);
       if (wall) {
-        const material = bulletSurface(ctx, wall);
-        if (material) fx.impact(wall.point, wall.normal, material, bulletScale(spec, spec.impactScale ?? 1));
+        const material = bulletSurface(ctx, wall, _dir, _contact);
+        if (material) fx.impact(_contact, wall.normal, material, bulletScale(spec, spec.impactScale ?? 1));
         if (spec.burst) {
           fx.burst?.(wall.point, wall.normal, spec.burst.scale ?? 1);
           audio.play(spec.burst.sound ?? 'cannon_burst', { position: wall.point, volume: 0.8 });

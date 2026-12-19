@@ -19,8 +19,8 @@ import type { SeizeOptions } from '../gore/seize';
 
 export type SurfaceKind = 'concrete' | 'metal' | 'grate' | 'dirt' | 'glass' | 'flesh' | 'armor' | 'energy' | 'lava';
 
-/** Timber uses the underlying collider's physics but throws splinters when struck. */
-export type ImpactSurface = SurfaceKind | 'wood';
+/** Visible finishes can differ from the underlying collider's physics. */
+export type ImpactSurface = SurfaceKind | 'wood' | 'drywall';
 export type PenetrationFace = 'entry' | 'exit';
 
 export type DamageType =

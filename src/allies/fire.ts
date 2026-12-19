@@ -19,6 +19,7 @@ import type { AllyGun } from './data';
 const _muzzle = new THREE.Vector3();
 const _aim = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _contact = new THREE.Vector3();
 const _end = new THREE.Vector3();
 const _rand = new THREE.Vector3();
 const _to = new THREE.Vector3();
@@ -162,8 +163,8 @@ export class AllyGuns {
       else fx.bloodHit(hit.point, dir, 0.8);
       _end.copy(hit.point);
     } else if (wall) {
-      const material = bulletSurface(this.ctx, wall);
-      if (material) fx.impact(wall.point, wall.normal, material, bulletScale(g, 0.8));
+      const material = bulletSurface(this.ctx, wall, dir, _contact);
+      if (material) fx.impact(_contact, wall.normal, material, bulletScale(g, 0.8));
       if (tracer) bulletImpact(this.ctx, wall, g, 0.65, material);
       this.enemies.vehicles?.shot(wall.collider, wall.point, g.damage, g.source);
       _end.copy(wall.point);

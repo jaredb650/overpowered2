@@ -321,6 +321,7 @@ export class Projectiles {
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
   private readonly exit = new THREE.Vector3();
+  private readonly contact = new THREE.Vector3();
   private readonly exitNormal = new THREE.Vector3();
   private readonly inverse = new THREE.Matrix4();
   private readonly nearby: EnemyInstance[] = [];
@@ -814,7 +815,10 @@ export class Projectiles {
       }
       p.position.copy(wall.point);
       if (p.explosive) this.explode(p, wall.normal);
-      else c.fx.impact(wall.point, wall.normal, wall.surface, 0.7);
+      else if (p.kind === 'bullet') {
+        const material = bulletSurface(c, wall, dir, this.contact);
+        if (material) c.fx.impact(this.contact, wall.normal, material, bulletScale(p, 0.7));
+      } else c.fx.impact(wall.point, wall.normal, wall.surface, 0.7);
       p.live = false;
       return;
     }
@@ -1691,8 +1695,8 @@ export class Projectiles {
         if (p.resting) return;
         break;
       case 'bullet': {
-        const material = bulletSurface(c, wall);
-        if (material) c.fx.impact(wall.point, wall.normal, material, bulletScale(p, 0.7));
+        const material = bulletSurface(c, wall, this.dir, this.contact);
+        if (material) c.fx.impact(this.contact, wall.normal, material, bulletScale(p, 0.7));
         bulletImpact(c, wall, p, p.team === 'enemy' ? 0.9 : 1, material);
         if (p.cosmetic) break;
         c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
@@ -1740,7 +1744,7 @@ export class Projectiles {
     c.audio.play('concrete_crumble', { position: wall.point, volume: 0.95, pitch: 0.86, pitchJitter: 0.06 });
     if (!p.cosmetic) c.world.objects?.damageExplosive(wall.collider, p.damage * 0.5, p.source, wall.point);
     // Exit breach spall on the far face.
-    this.combat.exitWall(this.exit, dir, this.exitNormal, wall.surface, 1.5);
+    this.combat.exitWall(this.exit, dir, this.exitNormal, wall.surface, 1.5, wall.collider);
     c.render.decals.add('crack', this.exit, this.exitNormal, 1.0, rand(0, 6.28));
     c.fx.sparks(this.exit, this.exitNormal, 12, 0xffaa44);
     // Step clear of the far face without clipping into a second wall immediately behind it.
@@ -1921,13 +1925,13 @@ export class Projectiles {
     }
     if (!passWall(c.physics, p.budget, wall, dir, this.exit, this.exitNormal)) return false;
     p.throughWall = true;
-    const material = p.kind === 'bullet' ? bulletSurface(c, wall) : wall.surface;
+    const material = p.kind === 'bullet' ? bulletSurface(c, wall, dir, this.contact) : wall.surface;
     const scale = p.kind === 'bullet' ? bulletScale(p, 1) : 1;
-    if (material) c.fx.impact(wall.point, wall.normal, material, scale, 'entry');
+    if (material) c.fx.impact(p.kind === 'bullet' ? this.contact : wall.point, wall.normal, material, scale, 'entry');
     if (p.kind === 'bullet') bulletImpact(c, wall, p, 0.9, material);
     else c.audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.8, pitchJitter: 0.08 });
     if (!p.cosmetic) c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
-    if (material) this.combat.exitWall(this.exit, dir, this.exitNormal, material, scale);
+    if (material) this.combat.exitWall(this.exit, dir, this.exitNormal, material, scale, wall.collider);
     p.position.copy(this.exit).addScaledVector(dir, 0.02);
     p.damage = p.baseDamage * damageKept(p.budget);
     // Whoever stood against the near face has had their turn. Beyond the wall the round is new to everyone.

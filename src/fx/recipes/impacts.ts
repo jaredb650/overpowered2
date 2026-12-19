@@ -94,6 +94,8 @@ const WHITE_HOT = hot(0xfff4dc, 6);
 const POP_COLD = hot(0xbfeaff, 7);
 
 export const SURFACES: Record<ImpactSurface, SurfaceFx> = {
+  drywall: { ...BASE, chunks: 2, chunk: hot(0xe2dac9, 0.95), gritColor: hot(0xdcd6ca, 0.9),
+    dust: { ...STONE_DUST, jet: 4, crown: 1, lift: 0.23 }, decalSize: 0.13 },
   concrete: { ...BASE, chunks: 4, grit: 8, gritColor: hot(0xa0a8b0, 0.85), sparks: 3, spark: hot(0xffe2b0, 3), pop: hot(0xdfe6ee, 3) },
   metal: { ...BASE, chunks: 2, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 16, pop: POP_HOT, decal: 'bulletDent', decalSize: 0.13 },
   wood: { ...BASE, chunks: 5, chunk: hot(0xc18e59, 0.95), shape: 'rod', grit: 5, gritColor: hot(0xcb9a65, 0.9),
@@ -277,7 +279,8 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
       const a = rand(0, 6.2832), r = chew * Math.sqrt(Math.random());
       at = _chew.copy(position).addScaledVector(_t, Math.cos(a) * r).addScaledVector(_b, Math.sin(a) * r);
     }
-    const size = f.decalSize * diameter * (1 + repeats * 0.04);
+    const tear = surface === 'drywall' && face === 'exit' ? 1.55 : 1;
+    const size = f.decalSize * diameter * tear * (1 + repeats * 0.04);
     // Keep torn fibres roughly aligned across the same board.
     const turn = surface === 'wood' ? rand(-0.12, 0.12) : rand(0, 6.2832);
     core.ctx.render.decals.add(mark, at, normal, size, turn);
