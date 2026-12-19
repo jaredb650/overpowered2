@@ -322,14 +322,24 @@ export const MuscleTuning = {
   /** Rapier's own hinge stop sits this far past the rig limit: at the straight end, and at the folded end. */
   hardMarginStraight: 0.14,
   hardMarginFolded: 0.5,
-  /**
-   * The same at a knee's folded end. A tighter stop was tried with the heel ball, from 0.35 down to 0.1, with and without a
-   * braking zone before it: none laid a dead body out any longer, and every one propped it in a kneel for up to a second.
-   */
+  /** Leave room to unfold on the floor. A permanently tight stop can prop the body up on its heels. */
   kneeMarginFolded: 0.5,
+  /** Fade the extra resistance out as the torso settles, so a standing drop can fold off its heels (m/s). */
+  passiveFrom: 1,
+  passiveFull: 3,
+  /** Use the rig stops in a fast fall. Open them again once the limbs slow, in m/s. */
+  braceSpeed: 4,
+  releaseSpeed: 2,
 
   /** Speed of the pull toward the resting pose, in rad/s of natural frequency. */
   neutralRate: 3.4,
+  /** Extra relative damping (1/s) across a free joint while it has resting tone, even far from a limit. */
+  neutralDamping: 80,
+  /** Relative spin in rad/s. Allow slow folding under gravity, brake a fast swing. */
+  dampingFrom: 5,
+  dampingFull: 14,
+  /** Multiplier on both the spring and brake near the limit at full passive tone. */
+  limitGain: 3,
   /** The pull as a share of the limb's own weight on the joint. Under 1 is what stops it lifting anything. */
   neutralCap: 0.3,
   /** Seconds for tone to arrive after death, to hold, and to drain away. */
@@ -888,12 +898,13 @@ export function invInertia(part: RagPart, axis: THREE.Vector3): number {
  * past its reach, and a pure torque here is stable and settles the same.
  */
 function resist(
-  c: RagPart, p: RagPart, axis: THREE.Vector3, sign: number, speed: number, depth: number, zone: number, dt: number, weight: number, hold: number, elastic: number,
+  c: RagPart, p: RagPart, axis: THREE.Vector3, sign: number, speed: number, depth: number, zone: number, dt: number, weight: number, hold: number, elastic: number, passiveTone: number,
 ): void {
   const t = MuscleTuning;
   const s = Math.min(depth / zone, t.limitOverdrive);
-  const damping = t.limitDamping * s * s;
-  const spring = t.limitSpring * s * s * s;
+  const gain = 1 + (t.limitGain - 1) * passiveTone;
+  const damping = t.limitDamping * s * s * gain;
+  const spring = t.limitSpring * s * s * s * gain;
   const implicit = 1 / (1 + damping * dt + spring * dt * dt);
   const closing = speed * sign;
   // Implicit, so it stays stable however stiff it gets. Opening is damped too, which is what kills the rebound.
@@ -1031,6 +1042,15 @@ export class MuscleState {
    */
   blastShare(part: RagPart): number {
     return lerp(1, part.mass / this.meanMass, MuscleTuning.blastEvenness);
+  }
+
+  /** Extra resistance belongs to a free torso. Detached limbs and driven poses (including fire) keep their own motion. */
+  get passiveTone(): number {
+    const chest = this.chest?.part;
+    if (!chest?.parent || chest.muscle!.drive > 0) return 0;
+    if (this.rag.slack || this.reflex || this.collapse || this.seizing) return 0;
+    // Include the incoming speed so contact still gets the full brake on the frame it stops the body.
+    return this.tone * smoothstep(MuscleTuning.passiveFrom, MuscleTuning.passiveFull, this.rag.thudSpeed);
   }
 
   /** True while a dead corpse is actively holding a tonic lock or running clonic shudders. */
@@ -1486,8 +1506,8 @@ export class MuscleState {
     const speed = rel.dot(axis);
     if (ligament > 0) {
       const zone = Math.min(t.limitZone, (m.hi - m.lo) * t.limitZoneShare);
-      if (angle < m.lo + zone) resist(c, p, axis, -1, speed, m.lo + zone - angle, zone, dt, ligament, this.hold, this.elastic);
-      else if (angle > m.hi - zone) resist(c, p, axis, 1, speed, angle - m.hi + zone, zone, dt, ligament, this.hold, this.elastic);
+      if (angle < m.lo + zone) resist(c, p, axis, -1, speed, m.lo + zone - angle, zone, dt, ligament, this.hold, this.elastic, this.passiveTone);
+      else if (angle > m.hi - zone) resist(c, p, axis, 1, speed, angle - m.hi + zone, zone, dt, ligament, this.hold, this.elastic, this.passiveTone);
     }
     if (tone > 0 && m.hasRelax) {
       const k = t.neutralRate * t.neutralRate * m.inertia * m.pull;
@@ -1529,7 +1549,7 @@ export class MuscleState {
         const depth = angle - reach + zone;
         if (depth > 0) {
           const axis = _axis.set(st.x, st.y, st.z).applyQuaternion(p.q);
-          resist(c, p, axis, 1, rel.dot(axis), depth, zone, dt, ligament, this.hold, this.elastic);
+          resist(c, p, axis, 1, rel.dot(axis), depth, zone, dt, ligament, this.hold, this.elastic, this.passiveTone);
         }
       }
       const weight = 1 - smoothstep(t.twistFadeStart, t.twistFadeEnd, angle);
@@ -1539,7 +1559,7 @@ export class MuscleState {
         // q = swing * twist, so twist acts about c.axis in the child's frame (world axis = c.q * c.axis).
         const axis = _axis.copy(c.axis).applyQuaternion(c.q);
         const sign = twist < 0 ? -1 : 1;
-        resist(c, p, axis, sign, rel.dot(axis), depth, zone, dt, ligament * weight, this.hold, this.elastic);
+        resist(c, p, axis, sign, rel.dot(axis), depth, zone, dt, ligament * weight, this.hold, this.elastic, this.passiveTone);
       }
     }
     if (tone > 0 && m.hasRelax) {

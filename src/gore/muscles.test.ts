@@ -2,6 +2,7 @@
  * The muscle layer, on real Rapier ragdolls. Each test here is either something the talk asks for, or a way this
  * layer has actually gone wrong: pumping energy into a joint, flinging limbs the wrong way, or never coming to rest.
  */
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { archetypeById, rigFor } from '../characters/archetypes';
@@ -796,6 +797,64 @@ describe('every chain', () => {
     const c = spawn();
     gore.ragdoll(c, { muscles: false });
     expect(ragOf(c).muscle).toBeNull();
+    gore.clear();
+  });
+});
+
+describe('passive joint resistance', () => {
+  it('brakes a fast swing before the elbow reaches either stop', () => {
+    gore.clear();
+    const c = spawn(0, 0, 3);
+    c.bones[B.foreArmL]!.quaternion.setFromAxisAngle(v(1, 0, 0), -1);
+    c.root.updateMatrixWorld(true);
+    gore.ragdoll(c, { velocity: v(0, -3, 0) });
+    const rag = ragOf(c);
+    frame(); // Read the world rotations for the hinge axis.
+    rag.age = MuscleTuning.toneRise;
+    rag.muscle!.advance(rag.age, c.bones);
+    const forearm = rag.partFor(B.foreArmL);
+    const axis = forearm.muscle!.hingeAxis.clone().applyQuaternion(forearm.parent!.q);
+    const swing = (damping: number) => {
+      // Same body, pose and relative spin. Read the joint impulse before contacts and gravity.
+      MuscleTuning.neutralDamping = damping;
+      for (const part of rag.parts) part.body.setAngvel(v(0, 0, 0), true);
+      forearm.body.setAngvel(axis.clone().multiplyScalar(-20), true);
+      rag.preStep(1 / 120);
+      forearm.body.angvel(forearm.w);
+      forearm.parent!.body.angvel(forearm.parent!.w);
+      return Math.abs(forearm.w.clone().sub(forearm.parent!.w).dot(axis));
+    };
+    const damping = MuscleTuning.neutralDamping;
+    try {
+      expect(swing(damping)).toBeLessThan(0.8 * swing(0));
+    } finally {
+      MuscleTuning.neutralDamping = damping;
+      gore.clear();
+    }
+  });
+
+  it('uses the rig stops in a fast fall, then lets the body settle without closing a broken joint', () => {
+    gore.clear();
+    const c = spawn(0, 0, 3);
+    gore.ragdoll(c, { velocity: v(0, -6, 0) });
+    const rag = ragOf(c);
+    const knee = rag.partFor(B.shinL).joint as RAPIER.RevoluteImpulseJoint;
+    const elbow = rag.partFor(B.foreArmR).joint as RAPIER.RevoluteImpulseJoint;
+    const loose = knee.limitsMax();
+    rag.breakJoint(B.foreArmR);
+    const broken = elbow.limitsMin();
+    frame();
+    expect(knee.limitsMax()).toBeCloseTo(-rig.bones[B.shinL]!.joint!.min!);
+    expect(knee.limitsMax()).toBeLessThan(loose);
+    expect(elbow.limitsMin()).toBe(broken);
+    expect(rag.partFor(B.hips).body.linvel().y).toBeLessThan(-6);
+    for (const part of rag.parts) part.body.setLinvel(v(0, 0, 0), true);
+    rag.invalidateVelocity();
+    frame();
+    expect(knee.limitsMax()).toBeCloseTo(loose);
+    expect(elbow.limitsMin()).toBe(broken);
+    frame(); // The incoming speed has now cleared as well.
+    expect(rag.muscle!.passiveTone).toBe(0);
     gore.clear();
   });
 });

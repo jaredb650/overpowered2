@@ -14,10 +14,10 @@ import { CG, type PhysicsSystem } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Recovery } from '../core/recovery';
 import { Gore6 } from '../core/gore6';
-import { clamp } from '../core/math';
+import { clamp, smoothstep } from '../core/math';
 import { RestSupport } from './restSupport';
 import { groups } from '../physics/Physics';
-import { HumanoidBone as H, type BoneDef, type RigDef } from '../characters/rig';
+import { HumanoidBone as H, type BoneDef, type JointDef, type RigDef } from '../characters/rig';
 import { CHIN_GROUPS, humanChain, protectedPair, RIB_GROUPS, shoulder, socketGroups } from './selfContact';
 import { invInertia, JointMuscle, MASS_PASS, MuscleState, MuscleTuning, splitSwing, swingReach, swingTwist, WEIGHT_PASS } from './muscles';
 import { MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
@@ -449,6 +449,7 @@ export class Rag {
   age = 0;
   /** All tone went at once: a lethal headshot. Only joints and ligaments are left, and nothing eases the drop. */
   slack = false;
+  private braced = false;
   /** Seconds spent below the settle speed. */
   calm = 0;
   /** Seconds with almost no linear motion, however much anything is spinning. */
@@ -630,6 +631,7 @@ export class Rag {
     const n = info.count;
     readPose(source, n, mask);
     const rise = seeds ? seeds[build.chainRoot * SEED_STRIDE + 1]! : 0;
+    this.braced = false;
     this.lofted = RagTuning.gravityScale < 1 && (lofted ?? Math.abs(rise) > RagTuning.loftSpeed);
     this.gravity = this.lofted ? 1 : RagTuning.gravityScale;
     this.landed = false;
@@ -882,19 +884,8 @@ export class Rag {
         const data = R.JointData.revoluteWithAxes(_a, _zero, _b, _c);
         const hinge = world.createImpulseJoint(data, parent.body, part.body, true) as RAPIER.RevoluteImpulseJoint;
         hinge.setContactsEnabled(false);
-        // Rig limits are stated child-to-parent; Rapier measures parent-to-child, so the sign flips.
-        let lo = -(joint.max ?? 0);
-        let hi = -(joint.min ?? 0);
-        if (build.muscles) {
-          // The ligaments do the stopping. This is only there for what they cannot catch.
-          const folded = joint.role === 'leg' ? MuscleTuning.kneeMarginFolded : MuscleTuning.hardMarginFolded;
-          lo -= lo === 0 ? MuscleTuning.hardMarginStraight : folded;
-          hi += hi === 0 ? MuscleTuning.hardMarginStraight : folded;
-        }
         const current = hingeAngle(_rot[parent.bone]!, _rot[part.bone]!, _b);
-        lo = Math.min(lo, current - 0.02);
-        hi = Math.max(hi, current + 0.02);
-        hinge.setLimits(lo, hi);
+        setHingeStops(hinge, joint, current, !!build.muscles);
         part.joint = hinge;
       } else {
         part.cone = joint?.cone ?? 0.7;
@@ -1001,6 +992,17 @@ export class Rag {
     this.poseFresh = false;
     this.velFresh = false;
     this.droveSleeping = false;
+  }
+
+  /** Only change the stops on entry and exit. Never force a joint out of its current pose. */
+  private braceHinges(on: boolean): void {
+    this.braced = on;
+    for (const part of this.parts) {
+      const m = part.muscle;
+      if (!part.hinge || !part.parent || !m || m.broken) continue;
+      const angle = hingeAngle(part.parent.q, part.q, m.hingeAxis);
+      setHingeStops(part.joint as RAPIER.RevoluteImpulseJoint, this.source.rig.bones[part.bone]!.joint!, angle, !on);
+    }
   }
 
   /** Opens a joint for good: it hangs by its own weight, past where it should stop. Nothing is left to hold it. */
@@ -1165,6 +1167,10 @@ export class Rag {
     const tone = this.slack || balancing || standing || seizing ? 0 : t.toneDamping * Math.min(1, this.age / t.toneRise) * Math.exp(-this.age / t.toneFade);
     const rate = t.jointDamping * Math.min(1, this.age / t.toneRise) + tone + (!seizing && this.calm > 0 ? t.restDamping : 0);
     const damp = 1 - Math.exp(-rate * dt);
+    // Brake relative limb motion without slowing the chain's flight. Only the undamped share
+    // remains, and a joint still following animation keeps its own damping.
+    const passiveTone = muscle?.passiveTone ?? 0;
+    const passive = passiveTone > 0 ? (1 - damp) * (1 - Math.exp(-passiveTone * MuscleTuning.neutralDamping * dt)) : 0;
     const hush = !seizing && this.quiet > t.quietTime ? 1 - Math.exp(-t.quietDamping * dt) : 0;
     let maxRelSpin = 0;
     for (let i = 0; i < n; i++) {
@@ -1186,6 +1192,9 @@ export class Rag {
         const mDrive = c.muscle?.drive ?? 0;
         const mFirm = c.muscle?.firm ?? 0;
         let jDamp = balancing && mDrive > 0 ? damp * (1 - 0.2 * clamp(mDrive, 0, 1)) : damp;
+        if (passive > 0 && !c.muscle?.broken) {
+          jDamp += passive * (1 - mDrive) * smoothstep(MuscleTuning.dampingFrom, MuscleTuning.dampingFull, mag);
+        }
         if (mFirm > 0) jDamp *= 1 - clamp(mFirm, 0, 1);
         if (jDamp > 1e-6) {
           const lambda = (jDamp * mag) / (invInertia(p, _b) + invInertia(c, _b));
@@ -1771,6 +1780,12 @@ export class Rag {
     if (this.slideSpeed < 0.05) this.slideSpeed = 0;
 
     this.muscle?.advance(dt, this.source.bones);
+    if (this.muscle) {
+      // Engage on whole-body motion, then wait for the fastest limb to slow before relaxing.
+      const brace = this.muscle.passiveTone > 0 && (this.braced
+        ? this.speed > MuscleTuning.releaseSpeed : this.thudSpeed > MuscleTuning.braceSpeed);
+      if (brace !== this.braced) this.braceHinges(brace);
+    }
     // A body holding itself up, or twitching, is not a body at rest, however slowly it moves.
     const stillBusy = this.muscle?.busy === true;
     if (this.speed < RagTuning.quietSpeed && !stillBusy) this.quiet += dt;
@@ -1974,6 +1989,19 @@ function clampRelSwingTwist(
     out.copy(_q4);
   }
   return out;
+}
+
+/** Rapier measures parent to child, the opposite of the rig. Always leave room for the pose already on the joint. */
+function setHingeStops(hinge: RAPIER.RevoluteImpulseJoint, joint: JointDef, angle: number, soft: boolean): void {
+  let lo = -(joint.max ?? 0);
+  let hi = -(joint.min ?? 0);
+  if (soft) {
+    const t = MuscleTuning;
+    const folded = joint.role === 'leg' ? t.kneeMarginFolded : t.hardMarginFolded;
+    lo -= lo === 0 ? t.hardMarginStraight : folded;
+    hi += hi === 0 ? t.hardMarginStraight : folded;
+  }
+  hinge.setLimits(Math.min(lo, angle - 0.02), Math.max(hi, angle + 0.02));
 }
 
 function hingeAngle(parent: THREE.Quaternion, child: THREE.Quaternion, axis: THREE.Vector3): number {

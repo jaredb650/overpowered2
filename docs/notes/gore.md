@@ -203,6 +203,15 @@ decapitation needs nothing, except on a limp one: a lethal headshot drops like a
 existing calls already get it, scaled down for bullets. Pass it for a knockdown with no impulses. `muscles: false` puts one
 body on hard limits, for comparison.
 
+**Passive joint resistance.** At full resting tone, a free torso gets three times the spring and damping near joint
+limits. Extra damping across each joint rises from zero at 5 rad/s to 80/s at 14 rad/s. This slows a whipping limb
+while allowing a slow fold under gravity. The pull toward the resting posture stays gentle.
+The extra resistance scales with whole-body speed, from zero at 1 m/s to full at 3 m/s. The incoming speed
+counts through contact so the limbs still brake on impact.
+Above 4 m/s of whole-body travel, elbows and knees use the rig's hard stops with room for the current pose.
+The wider stops return when every part slows to 2 m/s or less, or the extra resistance fades out.
+An explicitly limp body, a detached limb, a driven torso or a broken joint skips the extra resistance.
+
 ### Knockdown and getting up
 
 `knockdown(char, options)` is a ragdoll that comes back. Gore has the bones until the body has pushed itself part of the way up, or gathered its limbs for the clip, then hands the character back already getting up, with `root` where it will stand. The caller keeps the character and reads `downed(char)` each frame: while it answers, `center` is where the hips are. Any death call ends it, and the body goes on falling from where it was.
