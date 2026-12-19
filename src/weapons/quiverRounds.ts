@@ -1231,7 +1231,7 @@ export function detonateNanoPop(
 
 /**
  * Where on this step a Cluster or Flechette round's standoff fuse goes, or null. With a live mark it goes as it comes within
- * `standoff` m of the mark's centre (plus the mark's `paintRadius`), wherever the round is pointing, so a child that turns
+ * `standoff` m of its hull (or paint sphere), wherever the round is pointing, so a child that turns
  * in beside its man still bursts at him; a wall or the floor counts only when it is not short of the mark (a round skimming
  * low or fanned down at the split is still steering for him, and if it does strike the ground first it bursts there, aimed).
  * Without a mark, as before: `standoff` m short of the first wall, or of the first body within `prox` m of its line.
@@ -1245,12 +1245,20 @@ function checkStandoff(
   prox: number,
   out: THREE.Vector3,
 ): THREE.Vector3 | null {
-  const wallDist = rayDist(ctx, p.position, dir, step + standoff);
-  let wallAt = wallDist === Infinity ? Infinity : wallDist - standoff;
-
-  let bodyAt = Infinity;
   const t = p.target && p.target.alive ? p.target : null;
-  if (t) {
+  // With a measured hull, a surface short of the target must not trip the fuze while still steering.
+  const wallDist = t?.hullDistance ? Infinity : rayDist(ctx, p.position, dir, step + standoff);
+  let wallAt = wallDist - standoff;
+  let bodyAt = Infinity;
+  if (t?.hullDistance) {
+    // Interpolate the crossing on this step, including side-on passes under the rotor.
+    const gap = t.hullDistance(p.position) - standoff;
+    if (gap <= 0) bodyAt = 0;
+    else if (gap <= step) {
+      const endGap = t.hullDistance(_aimAt.copy(p.position).addScaledVector(dir, step)) - standoff;
+      if (endGap <= 0) bodyAt = step * gap / (gap - endGap);
+    }
+  } else if (t) {
     markPoint(t, _aimAt);
     _aimTo.subVectors(_aimAt, p.position);
     const d2 = _aimTo.lengthSq();
@@ -2092,7 +2100,8 @@ function lodgeFuseOnWorld(
   qs.lodgeEnemy = null;
   qs.lodgeBone = -1;
   qs.lodgeNormal.copy(wall.normal);
-  qs.lodgeColl = wall.collider ?? null;
+  // The impact can shear off the very part the charge struck. In that case it burns at the impact point.
+  qs.lodgeColl = wall.collider?.isValid?.() === false ? null : wall.collider;
   p.resting = true;
   p.life = burn + 0.5;
   p.trail = 'none';
@@ -2101,9 +2110,9 @@ function lodgeFuseOnWorld(
   qs.lodgeAxis.copy(dir).normalize();
 
   // If lodged on a moving collider (e.g. vehicle part), store offset in collider local space!
-  if (wall.collider) {
-    const tr = wall.collider.translation();
-    const rot = wall.collider.rotation();
+  if (qs.lodgeColl) {
+    const tr = qs.lodgeColl.translation();
+    const rot = qs.lodgeColl.rotation();
     _q.set(rot.x, rot.y, rot.z, rot.w);
     _qInv.copy(_q).conjugate();
     qs.lodgeCollLocal.set(wall.point.x - tr.x, wall.point.y - tr.y, wall.point.z - tr.z).applyQuaternion(_qInv);

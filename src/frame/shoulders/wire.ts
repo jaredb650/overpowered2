@@ -342,16 +342,16 @@ export class WireShoulder implements FrameShoulderWeapon {
       return;
     }
 
-    // 3. Close proximity fuse for enemies & paintable vehicles along the step end.
-    if (this.checkProximity(_end, _hit)) {
+    // 3. Contact takes priority over a proximity burst at the far end of the step.
+    if (wall) {
+      this.ctx.enemies?.vehicles?.direct?.(wall.collider, wall.point, 1400, 'shell', 'wireBomb');
+      _hit.copy(wall.point).addScaledVector(wall.normal, WIRE.surfaceOffset);
       this.detonate(_hit);
       return;
     }
 
-    // 4. World or vehicle collider hit.
-    if (wall) {
-      this.ctx.enemies?.vehicles?.direct?.(wall.collider, wall.point, 1400, 'shell', 'wireBomb');
-      _hit.copy(wall.point).addScaledVector(wall.normal, WIRE.surfaceOffset);
+    // 4. Close proximity fuse for enemies and paintable vehicles.
+    if (this.checkProximity(_end, _hit)) {
       this.detonate(_hit);
       return;
     }
@@ -413,8 +413,10 @@ export class WireShoulder implements FrameShoulderWeapon {
       const m = vehicles.paintable(_vehicleScratch);
       for (let i = 0; i < m; i++) {
         const v = _vehicleScratch[i]!;
-        const r = (v.paintRadius ?? 1.5) + 0.55;
-        if (v.alive && v.center.distanceTo(at) <= r) {
+        if (!v.alive) continue;
+        // Keep closing on a real hull until contact or a near miss. Its paint radius can span empty air.
+        const distance = v.hullDistance ? v.hullDistance(at) : v.center.distanceTo(at) - (v.paintRadius ?? 1.5);
+        if (distance <= 0.55 && (!v.hullDistance || distance > v.hullDistance(this.missile.pos) + 1e-5)) {
           _vehicleScratch.length = 0;
           out.copy(at);
           return true;

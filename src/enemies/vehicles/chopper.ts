@@ -57,6 +57,7 @@ const SMOKE_EVERY = 0.09;
 /** Chance anyone walks away. */
 const SURVIVOR = 0.3;
 
+const _near = { distance: Infinity, part: null };
 const _pos = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _pivot = new THREE.Vector3();
@@ -151,6 +152,11 @@ export class EnemyChopper extends Vehicle {
 
   override get center(): THREE.Vector3 {
     return this.rig.frame.root.position;
+  }
+
+  hullDistance(point: THREE.Vector3): number {
+    this.nearest(point, _near);
+    return _near.distance;
   }
 
   get isStricken(): boolean {
@@ -385,6 +391,14 @@ export class EnemyChopper extends Vehicle {
   protected broke(part: PartState, point: THREE.Vector3): void {
     const { sys, rig } = this;
     const { fx } = sys.ctx;
+    // The missing part must disappear from both projectile sweeps and blast distance queries.
+    for (let i = this.parts.length - 1; i >= 0; i--) {
+      const p = this.parts[i]!;
+      if (p.def.id !== part.def.id) continue;
+      sys.colliders.delete(p.collider.handle);
+      sys.ctx.physics.world.removeCollider(p.collider, true);
+      this.parts.splice(i, 1);
+    }
     fx.sparks(point, _up, 40, 0xffd080);
     if (part.def.id === 'tail') {
       this.goDown('spinning');
@@ -471,6 +485,8 @@ export class EnemyChopper extends Vehicle {
       this.goDown('diving');
       return;
     }
+    // Boom and fin colliders all draw from the same tail health pool.
+    if (part?.def.id === 'tail') part = this.parts.find(p => p.def.id === 'tail') ?? null;
     super.take(amount, part, source, point);
   }
 
@@ -533,7 +549,7 @@ export class EnemyChopper extends Vehicle {
     const keep = this.releaseColliders();
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const part = this.parts[i]!;
-      if (part.def.id !== 'rotor' && !(part.def.id === 'tail' && part.broken)) continue;
+      if (part.def.id !== 'rotor') continue;
       sys.ctx.physics.world.removeCollider(part.collider, true);
       keep.splice(keep.indexOf(part.collider), 1);
     }

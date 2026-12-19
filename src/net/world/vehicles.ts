@@ -214,9 +214,9 @@ export class Vehicles implements WorldModule {
   }
 
   /** Guest: each drawn vehicle with the host's id for it (vehicleHits.ts gives them hit boxes). */
-  each(visit: (id: number, kind: string, root: THREE.Object3D, turret: number) => void): void {
+  each(visit: (id: number, kind: string, root: THREE.Object3D, turret: number, chopperFlags?: number) => void): void {
     for (const [id, puppet] of this.puppets) visit(id, puppet.kind, puppet.model.root, puppet.model.turret?.rotation.y ?? 0);
-    for (const h of this.helis.values()) visit(h.id, 'chopper', h.rig.frame.root, 0);
+    for (const h of this.helis.values()) visit(h.id, 'chopper', h.rig.frame.root, 0, h.want[3]);
     for (const [id, air] of this.airPuppets) visit(id, air.kind, air.frame.root, 0);
   }
   /** Guest: the host has sent no vehicle. */

@@ -12,12 +12,13 @@ import type { ExplosionKind } from '../../core/contracts';
 import type { ExplosionSpec } from '../../core/gameplay';
 import { bulletDamage, directDamage, THERMITE_SEAR_GAP } from '../../enemies/vehicles/armour';
 import type { VehicleKind } from '../../campaign/types';
+import { CHOPPER_WIRE } from '../../enemies/vehicles/chopper';
 import { VEHICLES, type PartDef } from '../../enemies/vehicles/data';
 import type { Claims } from './claims';
 import type { WorldContext } from './context';
 import type { Vehicles } from './vehicles';
 
-interface Shape { id: number; kind: VehicleKind; part: PartDef; collider: RAPIER.Collider; root: THREE.Object3D }
+interface Shape { id: number; kind: VehicleKind; part: PartDef; collider: RAPIER.Collider; root: THREE.Object3D; disabled?: boolean }
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** Metres past a thermite pool's reach that a vehicle's middle may stand and its hull still be in it (a tank is 8.2 m long). */
@@ -39,7 +40,7 @@ export class VehicleHits {
     if (this.w.hosting) return;
     const { physics } = this.w.ctx;
     this.seen.clear();
-    this.vehicles.each((id, kind, root, turret) => {
+    this.vehicles.each((id, kind, root, turret, chopperFlags) => {
       if (!Object.hasOwn(VEHICLES, kind)) return;
       this.seen.add(id);
       let boxes = this.fleet.get(id);
@@ -55,7 +56,15 @@ export class VehicleHits {
         this.fleet.set(id, boxes);
       }
       for (const shape of boxes) {
-        const { at } = shape.part;
+        const { at, id: partId } = shape.part;
+        if (kind === 'chopper' && (partId === 'tail' || partId === 'rotor')) {
+          const missing = chopperFlags !== undefined && !(chopperFlags & CHOPPER_WIRE[partId]);
+          if (missing !== !!shape.disabled) {
+            shape.collider.setEnabled(!missing);
+            shape.disabled = missing;
+          }
+          if (missing) continue;
+        }
         shape.root = root;
         _at.set(at[0], at[1], at[2]).applyQuaternion(root.quaternion).add(root.position);
         _q.copy(root.quaternion);
@@ -83,6 +92,7 @@ export class VehicleHits {
   shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind, quiet = false): boolean {
     const shape = collider ? this.shapes.get(collider.handle) : undefined;
     const { ctx } = this.w;
+    if (shape?.disabled) return false;
     if (!shape) {
       const hull = ctx.progression?.driveables?.parkedHull(collider);
       const key = hull?.stickyCarrier.link?.id;

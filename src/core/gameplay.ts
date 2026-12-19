@@ -514,6 +514,8 @@ export interface MissileTarget {
   readonly aimLift?: number;
   /** Its half size. A line of sight is clear when the first thing in the way is this close to the centre, its own hull. */
   readonly paintRadius?: number;
+  /** Distance to the closest solid part for proximity fuses on irregular targets. */
+  hullDistance?(point: THREE.Vector3): number;
 }
 
 /** The marks of a launcher that paints its targets, as the HUD draws them. */

@@ -22,12 +22,20 @@ type Kind = 'humvee' | 'truck' | 'tank';
 
 /** One side's vehicle system, as much as the co-op module reads: the real fleet and gun rack, and a list of live vehicles and wrecks. */
 function system(ctx: Ctx) {
-  const colliders = new Set<object>();
+  const colliders = new Set<{ enabled: boolean }>();
   const scene = new THREE.Scene();
   Object.assign(ctx, {
     render: { scene, materials: { patch: (m: THREE.Material) => m }, lights: { flash: vi.fn() }, decals: { add: vi.fn() }, highlight: vi.fn() },
-    physics: { ...ctx.physics, addStaticBox: vi.fn(() => { const c = { handle: colliders.size + 1, setTranslation: vi.fn(), setRotation: vi.fn() }; colliders.add(c); return c; }),
-      world: { removeCollider: vi.fn((c: object) => colliders.delete(c)) } },
+    physics: {
+      ...ctx.physics,
+      addStaticBox: vi.fn(() => {
+        const c = { handle: colliders.size + 1, setTranslation: vi.fn(), setRotation: vi.fn(),
+          enabled: true, setEnabled(value: boolean) { this.enabled = value; } };
+        colliders.add(c);
+        return c;
+      }),
+      world: { removeCollider: vi.fn((c: { enabled: boolean }) => colliders.delete(c)) },
+    },
     fx: { ...['chips', 'embers', 'heatShimmer', 'ring', 'smoke', 'dust', 'sparks'].reduce((o, k) => ({ ...o, [k]: vi.fn() }), {}), attachEmitter: () => ({ stop: vi.fn() }) },
     audio: { play: vi.fn(), startLoop: () => noop('loop') },
   });
@@ -177,6 +185,8 @@ describe('enemy vehicles on a guest are working machines', () => {
     heli.position.y = 15;
     g.run(700);
     expect(rig.tail.visible).toBe(false);
+    const disabled = [...g.guests[0]!.colliders].filter(c => !c.enabled);
+    expect(disabled).toHaveLength(CHOPPER.parts.filter(p => p.id === 'tail').length);
     expect(rig.frame.root.position.y).toBeLessThan(20);
     // It hits the ground on the host: off the list, a wreck of its body with no tail.
     g.host.sys.live.length = 0;

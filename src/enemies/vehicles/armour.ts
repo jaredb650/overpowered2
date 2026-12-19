@@ -41,6 +41,12 @@ export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, sou
 export const TANDEM_ARMOUR_GAIN = 1.5;
 export const TANDEM_ARMOUR_MOST = 1600;
 
+// The gunship is armoured against bullets, but its skin still takes airburst damage.
+function blastScale(def: VehicleDef, source: string): number {
+  if (def.kind === 'chopper' && (source === 'frame_flak' || source === 'frame_rotary_airburst')) return 1;
+  return SOURCE_SCALE[source] ?? 1;
+}
+
 /** A rocket or a shell landing on the part itself. The blast that follows is counted apart, by `splashDamage`. */
 export function directDamage(def: VehicleDef, part: PartDef, amount: number, kind: ExplosionKind, source: string): number {
   if (!def.armoured) return amount * SOFT_BLAST_SCALE * part.scale * (SOFT_SOURCE_SCALE[source] ?? 1);
@@ -52,7 +58,7 @@ export function directDamage(def: VehicleDef, part: PartDef, amount: number, kin
   const hit = charge ? Math.min(amount, charge.most) * charge.direct : Math.min(amount, ARMOUR_BLAST_MOST) * ARMOUR_BLAST_SHARE;
   const perfect = part.id === 'cockpit' && kind === 'shell' ? COCKPIT_SHELL_SCALE : 1;
   // A perfect round stays perfect whichever gun sent it, unless the round cannot penetrate armour at all (scale 0).
-  const baseScale = SOURCE_SCALE[source] ?? 1;
+  const baseScale = blastScale(def, source);
   const scale = baseScale === 0 ? 0 : perfect > 1 ? 1 : baseScale;
   const dealt = hit * part.scale * perfect * scale;
   if (source === 'rocket_tandem' && TANDEM_ARMOUR_KILL.has(def.kind)) return Math.max(dealt, def.health);
@@ -65,5 +71,5 @@ export function splashDamage(def: VehicleDef, amount: number, kind: ExplosionKin
   if (!def.armoured) return amount * SOFT_BLAST_SCALE * (SOFT_SOURCE_SCALE[source] ?? 1);
   const charge = SHAPED_CHARGE[kind];
   const hit = charge ? Math.min(amount, charge.most) * charge.splash : Math.min(amount, ARMOUR_BLAST_MOST) * ARMOUR_BLAST_SHARE;
-  return hit * (SOURCE_SCALE[source] ?? 1);
+  return hit * blastScale(def, source);
 }

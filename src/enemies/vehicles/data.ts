@@ -253,17 +253,31 @@ export const CHOPPER: ChopperDef = {
   kind: 'chopper', name: 'ATTACK HELICOPTER', armoured: true, health: 620, score: 2000,
   halfWidth: 1.5, halfLength: 5.9, roof: 3.1, surface: 'armor',
   parts: [
-    { id: 'cockpit', at: [0, -0.02, 4.1], half: [0.62, 0.86, 1.55], scale: 1.6, pool: 0 },
-    { id: 'body', at: [0, 0.1, 0.7], half: [1.05, 1.1, 2.1], scale: 1, pool: 0 },
-    { id: 'tail', at: [0, 0.95, -4.3], half: [0.46, 0.7, 2.75], scale: 1, pool: 200 },
-    // A wide flat box, so a near miss from below lands on it. It takes two, or the first rocket anywhere near would always end the fight.
-    { id: 'rotor', at: [0, 2.35, 0.3], half: [3.9, 0.24, 3.9], scale: 1, pool: 420 },
+    // Match the tapered nose and raised engine deck in GUNSHIP_AIRFRAME.
+    { id: 'cockpit', at: [0, 0.05, 3.35], half: [0.87, 1.05, 0.85], scale: 1.6, pool: 0 },
+    { id: 'cockpit', at: [0, -0.24, 4.7], half: [0.61, 0.72, 0.5], scale: 1.6, pool: 0 },
+    { id: 'cockpit', at: [0, -0.55, 5.45], half: [0.35, 0.34, 0.25], scale: 1.6, pool: 0 },
+    { id: 'body', at: [0, 0.15, 0.85], half: [1.08, 1.15, 1.7], scale: 1, pool: 0 },
+    { id: 'body', at: [0, 0.52, -1.35], half: [0.75, 0.87, 0.5], scale: 1, pool: 0 },
+    { id: 'body', at: [0, 1.55, 0], half: [1.26, 0.4, 1.7], scale: 1, pool: 0 },
+    // Separate the stub wings and pods so shots can pass between the pods.
+    ...[-1, 1].flatMap((s): PartDef[] => [
+      { id: 'body', at: [s * 2.2, -0.27, 0.77], half: [1.18, 0.2, 0.69], scale: 1, pool: 0 },
+      { id: 'body', at: [s * 1.76, -0.74, 1.08], half: [0.27, 0.28, 0.88], scale: 1, pool: 0 },
+      { id: 'body', at: [s * 2.92, -0.9, 1.08], half: [0.27, 0.28, 0.88], scale: 1, pool: 0 },
+    ]),
+    { id: 'tail', at: [0, 0.95, -2.5], half: [0.4, 0.55, 0.8], scale: 1, pool: 200 },
+    { id: 'tail', at: [0, 1.18, -5.1], half: [0.24, 0.32, 1.8], scale: 1, pool: 200 },
+    { id: 'tail', at: [0, 1.26, -5.6], half: [1.4, 0.05, 0.35], scale: 1, pool: 200 },
+    { id: 'tail', at: [0.07, 2.16, -7.05], half: [0.26, 1.04, 0.65], scale: 1, pool: 200 },
+    // Only the hub and mast are solid. The spinning blades sweep through open air.
+    { id: 'rotor', at: [0, 2.25, 0.3], half: [0.4, 0.32, 0.4], scale: 1, pool: 420 },
   ],
   // The glass over the pilot, and the tail rotor at the very end of the boom: a dart or a rocket in the first kills the
   // pilot, in the second takes the tail (its pool is 200, a third of 620 is more).
   weak: [
     { id: 'pilot', at: [0, 0.35, 4.6], half: [0.65, 0.42, 1.1], charge: 1, sabot: 1 },
-    { id: 'tailRotor', at: [0, 1.2, -6.8], half: [0.55, 0.65, 0.4], charge: 0.34, sabot: 0.34 },
+    { id: 'tailRotor', at: [0.07, 1.95, -7.1], half: [0.35, 0.85, 0.6], charge: 0.34, sabot: 0.34 },
   ],
   wreck: { belly: 1.1, blastRadius: 8.5, blastDamage: 130, blastScale: 1.9, burnSeconds: 34, burnReach: 1.6, cookOffs: [1.5, 3.4], hop: 0 },
   ram: { damage: 0, throw: 0 },
