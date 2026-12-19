@@ -26,6 +26,7 @@ import { turnConfigured } from '../../net/turn';
 import type { Hud } from '../Hud';
 import type { Nav, NavItem } from './nav';
 import { menuButton } from './parts';
+import { mapImage } from './mapPreview';
 import type { Screen } from './Screens';
 import '../css/coop.css';
 
@@ -97,6 +98,7 @@ export class CoopScreen implements Screen {
   private crumb = div('mm-crumb');
   private list = div('mm-list');
   private panel = div('nt co-panel');
+  private preview = div('co-preview');
   private nav: Nav | null = null;
   private page: Page = 'start';
   private lobby: Lobby | null = null;
@@ -105,7 +107,6 @@ export class CoopScreen implements Screen {
   private roomPassword = '';
   private startItem: NavItem;
   private rejoinItem: NavItem;
-  private modeNote = div('co-note', MODE_NOTE.crucible);
   /** Why the player is back on the lobby page after a match. */
   private lobbyNote = '';
   private noteEl = div('co-note co-back');
@@ -198,7 +199,6 @@ export class CoopScreen implements Screen {
         button.addEventListener('click', () => this.pickMode(i));
         return button;
       }), sandboxOff),
-      this.modeNote,
     );
     this.lobbyPanel = div('',
       span('nt-office', 'Co-op lobby'),
@@ -221,7 +221,6 @@ export class CoopScreen implements Screen {
   private pickMode(i: number): void {
     this.mode = i;
     this.modes.querySelectorAll('.co-mode').forEach((el, n) => el.classList.toggle('on', n === i));
-    this.modeNote.textContent = MODE_NOTE[MODES[i]!.mode];
     this.lobby?.setPick(MODES[i]!.mode, MODES[i]!.map);
   }
 
@@ -275,6 +274,7 @@ export class CoopScreen implements Screen {
         ...(hosting ? [] : [this.readyItem]), menuButton('Copy link', () => this.copy()), back('Leave', () => this.leave())];
     }
     this.list.replaceChildren(...items.map(i => i.el));
+    if (page === 'lobby') this.list.append(this.preview);
     if (this.nav) {
       this.nav.set(items, page === 'start' && previous === 'join' ? 1 : 0);
       this.nav.back = page === 'start' ? () => this.hud.screens.multiplayerMenu('coop') : page === 'lobby' ? () => this.leave() : () => this.go('start');
@@ -352,6 +352,13 @@ export class CoopScreen implements Screen {
     this.startItem.el.classList.toggle('off', !lobby.count && waiting > 0);
     this.forceItem.el.querySelector('.mi-t')!.textContent = performance.now() < this.forceArmed ? 'Sure? Click again' : 'Force start';
     const pick = MODES.find(m => m.mode === lobby.pick.mode && m.map === lobby.pick.map)?.label ?? '';
+    // Both seats see the host's selection. Chat and ping updates must leave the image alone.
+    if (this.preview.dataset.pick !== pick) {
+      this.preview.dataset.pick = pick;
+      const map = lobby.pick.map ?? CONTRACTS.find(c => c.id === lobby.pick.mode)?.map;
+      this.preview.replaceChildren(...(map ? [mapImage(map, pick), div('co-preview-name', pick),
+        div('co-note', MODE_NOTE[lobby.pick.mode])] : []));
+    }
     const ready = lobby.me?.ready === true;
     const step = (text: string, state: string) => span(`co-step ${state}`, text);
     const arrow = () => span('co-arrow', '→');

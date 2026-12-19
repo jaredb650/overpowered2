@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { Ctx } from '../../core/contracts';
 import type { Hud } from '../Hud';
 import { Nav } from './nav';
@@ -70,7 +71,7 @@ describe('main menu navigation', () => {
 
   it('recommends Training without starting a session and separates Sandbox from Survival', () => {
     const { list, focused, key, root, click } = open(true);
-    expect(list()).toEqual(['Singleplayer', 'Multiplayer', 'Guide', 'Settings']);
+    expect(list()).toEqual(['Singleplayer', 'Multiplayer', 'Guide', 'Settings', 'Quit']);
     key('Enter');
     expect(list()).toEqual(['Training', 'Campaign', 'Survival', 'Sandbox', 'Back']);
     expect(focused()).toBe('Training');
@@ -79,6 +80,102 @@ describe('main menu navigation', () => {
     expect(list()).not.toContain('Sandbox');
     key('Escape');
     expect(focused()).toBe('Survival');
+  });
+
+  it.each([['/', '/landing/'], ['/index.html', '/landing/'], ['/play/', '/'], ['/play/index.html', '/']])(
+    'quits from %s without forwarding game or invite parameters', (pathname, target) => {
+      const assign = vi.fn();
+      vi.stubGlobal('location', { pathname, search: '?join=XYZ&contract=campaign', assign });
+      const { key, focused, root } = open();
+      key('Escape');
+      expect(assign).not.toHaveBeenCalled();
+      key('ArrowUp');
+      expect(focused()).toBe('Quit');
+      expect(root.one('.nt-title').textContent).toContain('landing page');
+      key('Enter');
+      expect(assign).toHaveBeenCalledWith(target);
+    },
+  );
+
+  it('previews every campaign map, including locked rows, and keeps the full notice accessible', () => {
+    const { click, key, root, focused } = open(true);
+    click('Singleplayer');
+    click('Campaign');
+    expect(root.one('.mm-progress').textContent).toBe('0 / 8 cleared');
+    for (const [i, mission] of CAMPAIGN.entries()) {
+      if (i) key('ArrowDown');
+      const photo = root.one('.mm-photo') as unknown as HTMLImageElement;
+      expect(photo.src).toContain('/previews/' + mission.map + '.webp');
+      expect(existsSync(new URL(photo.src))).toBe(true);
+      expect(root.one('.mm-name').textContent).toBe(mission.name);
+      expect(root.one('.mm-objective').textContent.length).toBeGreaterThan(20);
+      if (i) {
+        expect(root.has('.nt-lock')).toBe(true);
+        key('Enter');
+        expect(root.has('.mg')).toBe(false);
+      }
+      key('ArrowRight');
+      expect(focused()).toBe('Full briefing');
+      key('Enter');
+      expect(root.one('.nt-subject').textContent).toBe(mission.briefing.subject);
+      key('Escape');
+      expect(root.has('.mm-photo')).toBe(true);
+      key('ArrowLeft');
+      expect(focused()).toBe(`${i + 1} ${mission.name}`);
+    }
+  });
+
+  it('wraps through Back and keeps vertical navigation relative to the previewed mission', () => {
+    const { click, focused, key } = open();
+    click('Singleplayer');
+    click('Campaign');
+    key('ArrowUp');
+    expect(focused()).toBe('Back');
+    key('ArrowUp');
+    expect(focused()).toBe('8 The Sump');
+    key('ArrowDown');
+    key('ArrowDown');
+    expect(focused()).toBe('1 The Outpost');
+    key('ArrowRight');
+    key('ArrowDown');
+    expect(focused()).toBe('2 Foreclosure');
+  });
+
+  it('counts only finished missions and restores the correct preview from gear', () => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'op2_campaign_beaten' ? '1'
+      : key === 'op2_mission_wins' ? '{"crossfire":1,"foreclosure":2}' : null });
+    const { click, key, root } = open();
+    click('Singleplayer');
+    click('Campaign');
+    expect(root.one('.mm-progress').textContent).toBe('2 / 8 cleared');
+    expect(root.all('.mm-clear').map(el => el.textContent)).toEqual(['1 The Outpost', '2 Foreclosure']);
+    click('2 Foreclosure');
+    expect(root.one('.mm-name').textContent).toBe('Foreclosure');
+    expect(root.has('.nt-move')).toBe(false);
+    key('Escape');
+    expect(root.one('.mm-name').textContent).toBe('Foreclosure');
+    expect(root.has('.nt-move')).toBe(true);
+  });
+
+  it('updates the image on pointer movement and follows Office lighting changes', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+    const { click, root, key } = open();
+    const photo = () => (root.one('.mm-photo') as unknown as HTMLImageElement).src;
+    click('Singleplayer');
+    click('Survival');
+    for (const [i, { map }] of SURVIVAL_MAPS.entries()) {
+      root.all('.mm-list .mi')[i]!.fire('pointermove');
+      expect(photo()).toContain('/previews/' + map + '.webp');
+      expect(existsSync(new URL(photo()))).toBe(true);
+    }
+    click('Office');
+    click('Time: Night');
+    expect(photo()).toContain('/previews/office-day.webp');
+    expect(existsSync(new URL(photo()))).toBe(true);
+    key('Escape');
+    expect(photo()).toContain('/previews/office-day.webp');
   });
 
   it.each(['coop', 'pvp'] as const)('returns from %s to that choice, then to Multiplayer', mode => {
