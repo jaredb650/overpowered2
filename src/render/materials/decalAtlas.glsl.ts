@@ -4,6 +4,7 @@
  * stays inside 0.93, so mipmaps do not bleed from one cell into the next.
  *
  * Marks (bullet holes, scorches, cuts, cracks) are pictures: albedo, coverage, and a height that becomes the normal.
+ * The bullet cells also keep depth in surface alpha for parallax. Steel recovers metalness from roughness.
  *
  * Blood is not a picture. A blood cell stores three fields and the decal shader (`render/decalShader.glsl.ts`) draws
  * the liquid from them at any size:
@@ -596,29 +597,35 @@ void detailTile(vec2 uv, inout Surf s) {
 void bulletConcrete(vec2 p, uint seed, inout Surf s) {
   float r = length(p);
   float ang = atan(p.y, p.x);
-  vec3 w = worley(p * 0.5 + 0.5, ivec2(7), seed);
-  float wob = angularNoise(ang, 7, seed) * 0.22 + angularNoise(ang, 15, seed + 1u) * 0.1;
+  vec2 uv = p * 0.5 + 0.5;
+  vec3 w = worley(uv, ivec2(12), seed);
+  float grit = fbm(uv, ivec2(55), 4, seed + 2u);
+  float wob = angularNoise(ang, 7, seed) * 0.24 + angularNoise(ang, 15, seed + 1u) * 0.13;
   // Each chip came off whole, so the rim is in facets.
-  float reach = 0.39 * (1.0 + wob) + (w.z - 0.5) * 0.19;
-  float crater = 1.0 - smoothstep(reach - 0.035, reach, r);
-  float hole = 1.0 - smoothstep(0.105, 0.135, r * (1.0 + wob * 0.6));
-  float bowl = smoothstep(0.0, reach, r);
-  float grit = fbm(p * 0.5 + 0.5, ivec2(40), 4, seed + 2u);
+  float reach = 0.39 * (1.0 + wob) + (w.z - 0.5) * 0.18 + (grit - 0.5) * 0.05;
+  float crater = 1.0 - smoothstep(reach - 0.028, reach, r);
+  float bore = r * (1.0 + wob * 0.65) + (grit - 0.5) * 0.035;
+  float hole = 1.0 - smoothstep(0.08, 0.12, bore);
+  float bowl = smoothstep(0.035, reach, r);
   float past = step(reach, r);
-  float flakes = smoothstep(0.62, 0.72, fbm(p * 0.5 + 0.5, ivec2(26), 3, seed + 3u)) * (1.0 - smoothstep(reach, reach + 0.3, r)) * past;
-  float dust = (1.0 - smoothstep(reach * 0.8, 0.9, r)) * (0.35 + 0.65 * fbm(p * 0.5 + 0.5, ivec2(9), 4, seed + 4u));
-  // Jagged radial splits narrow towards their tips. The bright broken lip faces the dark bore.
-  float warp = (grit - 0.5) * 0.04 + (w.z - 0.5) * 0.08;
-  float split = abs(angularNoise(ang + warp, 6, seed + 5u));
-  float spokes = (1.0 - smoothstep(0.008, 0.072, split)) * (1.0 - smoothstep(reach, 0.88, r)) * past;
-  float lip = 1.0 - smoothstep(0.0, 0.058, abs(r - reach));
-  float aggregate = clamp(0.38 + grit * 0.68 + (w.z - 0.5) * 0.44, 0.2, 1.0);
-  s.height = 0.5 - hole * 0.27 - crater * (0.21 - 0.14 * bowl) + lip * 0.045
-    + (aggregate - 0.6) * crater * 0.09 - spokes * 0.055 + flakes * 0.04;
-  vec3 broken = vec3(0.84, 0.83, 0.79) * aggregate * mix(0.24, 1.0, bowl);
-  vec3 col = mix(vec3(0.54, 0.52, 0.5), broken, max(crater, flakes)) + 0.22 * lip;
+  float flakes = smoothstep(0.62, 0.72, fbm(uv, ivec2(26), 3, seed + 3u)) * (1.0 - smoothstep(reach, reach + 0.3, r)) * past;
+  float dust = (1.0 - smoothstep(reach * 0.8, 0.9, r)) * (0.35 + 0.65 * fbm(uv, ivec2(9), 4, seed + 4u));
+  // Kinked radial splits. Give each a bounded width even where the noise is flat.
+  float sector = (ang / 6.2831853 + 0.5) * 11.0;
+  vec2 h = hash2(ivec2(int(floor(sector)), 0), seed + 5u);
+  float warp = (grit - 0.5) * 0.09 + (w.z - 0.5) * 0.11 + sin(r * 28.0 + h.y * 5.0) * 0.053;
+  float split = abs(fract(sector) - (0.2 + 0.6 * h.x) + warp) * r;
+  float spokes = (1.0 - smoothstep(0.001, 0.019, split)) * (1.0 - smoothstep(0.32, 0.54 + 0.4 * h.y, r)) * past;
+  float lip = 1.0 - smoothstep(0.0, 0.038, abs(r - reach));
+  vec3 stone = worley(uv, ivec2(26), seed + 6u);
+  float seam = 1.0 - smoothstep(0.0, 0.11, stone.y - stone.x);
+  float aggregate = clamp(0.14 + grit * 0.76 + (w.z - 0.5) * 0.32 + (stone.z - 0.5) * 0.47 - seam * 0.14, 0.12, 1.0);
+  s.height = 0.5 - hole * 0.24 - crater * (0.23 - 0.18 * bowl) + lip * 0.04
+    + (aggregate - 0.5) * crater * 0.105 - spokes * 0.045 + flakes * 0.04;
+  vec3 broken = vec3(0.82, 0.81, 0.77) * aggregate * mix(0.18, 1.0, bowl);
+  vec3 col = mix(vec3(0.54, 0.52, 0.5), broken, max(crater, flakes)) + 0.20 * lip;
   col = mix(col, vec3(0.012), spokes);
-  s.albedo = mix(col, vec3(0.002), max(hole, (1.0 - smoothstep(0.11, 0.25, r)) * 0.76));
+  s.albedo = mix(col, vec3(0.002), max(hole, (1.0 - smoothstep(0.09, 0.26, bore)) * 0.73));
   s.rough = 0.92;
   s.metal = 0.0;
   s.extra = clamp(max(max(hole, crater * 0.97), max(max(flakes * 0.94, spokes * 0.9), dust * 0.36)), 0.0, 1.0);
@@ -641,9 +648,15 @@ void bulletMetal(vec2 p, uint seed, int v, inout Surf s) {
   float shine = max(bare, scratch) * (1.0 - hole);
   s.height = 0.5 - dent * 0.26 - hole * 0.19 + rim * (0.04 + 0.1 * petal) - scratch * 0.032;
   s.albedo = mix(mix(vec3(0.02), vec3(0.62, 0.64, 0.66) * (0.75 + 0.5 * petal), max(bare, scratch)), vec3(0.008), hole);
-  s.albedo *= (1.0 - 0.92 * smoothstep(0.06, 0.56, dent)) + rim * 0.6;
+  s.albedo *= (1.0 - (v == 0 ? 0.92 : 0.56) * smoothstep(0.06, 0.56, dent)) + rim * 0.6;
+  if (v == 1) {
+    // A dull lead smear in the bottom of the dish distinguishes it from a perforation.
+    float lead = smoothstep(0.42, 0.82, dent);
+    s.albedo = mix(s.albedo, vec3(0.095, 0.106, 0.124) * (0.8 + petal * 0.6), lead);
+    shine *= 1.0 - 0.68 * lead;
+  }
   s.rough = mix(0.8, 0.34, shine);
-  s.metal = shine * 0.74;
+  // The draw recovers shine from this roughness ramp.
   s.extra = clamp(max(max(bare, hole), max(scratch * 0.9, soot)), 0.0, 1.0);
 }
 
@@ -688,11 +701,31 @@ void bulletGlass(vec2 p, uint seed, inout Surf s) {
     ring = max(ring, (1.0 - smoothstep(0.004, 0.012, abs(r - rr))) * step(0.1, angularNoise(ang, 3, seed + 6u + uint(j))));
   }
   float c = max(eye, max(line, ring * 0.8));
-  s.height = 0.5 - c * 0.2;
-  s.albedo = vec3(0.78, 0.84, 0.88);
+  float bore = 1.0 - smoothstep(0.028, 0.052, r);
+  s.height = 0.5 - c * 0.08 - bore * 0.32;
+  s.albedo = mix(vec3(0.78, 0.84, 0.88), vec3(0.015, 0.024, 0.03), bore);
   s.rough = 0.35;
   s.metal = 0.0;
   s.extra = clamp(max(c * 0.9, (1.0 - smoothstep(0.05, 0.22, r)) * 0.35), 0.0, 1.0);
+}
+
+// Splits follow the fibres. Individual strips tear out to different lengths on either side.
+void bulletWood(vec2 p, uint seed, inout Surf s) {
+  vec2 uv = p * 0.5 + 0.5;
+  float grain = fbm(uv, ivec2(6, 75), 3, seed);
+  float strip = fbm(uv, ivec2(2, 32), 3, seed + 1u);
+  float y = abs(p.y + (grain - 0.5) * 0.045);
+  float reach = (0.21 + 0.64 * strip * strip) * (1.0 - smoothstep(0.02, 0.24, y));
+  float tear = 1.0 - smoothstep(reach, reach + 0.028, abs(p.x) + y * 0.45);
+  float r = length(p) + (grain - 0.5) * 0.06;
+  float bore = 1.0 - smoothstep(0.073, 0.113, r);
+  float crushed = 1.0 - smoothstep(0.09, 0.23, r);
+  float splinter = tear * smoothstep(0.56, 0.77, grain);
+  s.height = 0.5 - 0.29 * bore - 0.13 * crushed - tear * (0.1 - grain * 0.09) + splinter * 0.09;
+  vec3 fibres = mix(vec3(0.18, 0.075, 0.025), vec3(0.9, 0.64, 0.34), grain);
+  s.albedo = mix(fibres * (1.0 - crushed * 0.7), vec3(0.008, 0.004, 0.002), bore);
+  s.rough = 0.88;
+  s.extra = max(tear, crushed);
 }
 
 // Where a round came out of a wall. The far face spalls: a ragged crater of freshly broken material several times the
@@ -708,7 +741,7 @@ void exitHole(vec2 p, uint seed, inout Surf s) {
   float grit = fbm(p * 0.5 + 0.5, ivec2(34), 4, seed + 2u);
   // Flakes past the rim, thinning with distance.
   float flakes = smoothstep(0.6, 0.72, fbm(p * 0.5 + 0.5, ivec2(22), 3, seed + 3u)) * (1.0 - smoothstep(reach, reach + 0.36, r));
-  float rim = exp(-pow((r - reach) / 0.05, 2.0));
+  float rim = exp(-pow(abs(r - reach) / 0.05, 2.0));
   s.height = 0.5 - hole * 0.46 - spall * (0.14 + grit * 0.08) + rim * 0.04;
   vec3 broken = vec3(0.5, 0.48, 0.45) * (0.72 + grit * 0.5);
   s.albedo = mix(broken, vec3(0.004), max(hole, (1.0 - smoothstep(0.1, 0.24, r)) * 0.7));
@@ -1180,7 +1213,8 @@ ${part === MARK_PART ? /* glsl */ `
   if (cell < 2) bulletConcrete(p, seed, s);
   else if (cell < 4) bulletMetal(p, seed, cell - 2, s);
   else if (cell < 6) bulletGlass(p, seed, s);
-  else if (cell < 8) exitHole(p, seed, s);
+  else if (cell == 6) exitHole(p, seed, s);
+  else if (cell == 7) bulletWood(p, seed, s);
   else if (cell < 34) slashMark(p, seed, s);
   else if (cell < 36) crackMark(p, seed, s);
   else if (cell < 38) sootMark(p, seed, cell - 36, s);
@@ -1189,6 +1223,13 @@ ${part === MARK_PART ? /* glsl */ `
   else if (cell == 46) bulletDirt(p, seed, s);
   else if (cell < 65) return s;
   else scorchMark(p, seed, cell - 65, s);
+  // Store the cavity in the existing alpha channel. Leave raised lips and surface cracks
+  // on the decal plane. The normal pass still sees the full signed height.
+  if (cell < 8 || cell == 46) {
+    float depth = max(0.0, 0.5 - s.height);
+    if (cell == 4 || cell == 5) depth = max(0.0, depth - 0.08);
+    s.metal = clamp(depth * 2.0, 0.0, 1.0);
+  }
   float edge = max(abs(p.x), abs(p.y));
   s.extra *= 1.0 - smoothstep(0.94, 1.0, edge);
   return s;` : /* glsl */ `

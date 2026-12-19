@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { CG, type Ctx } from '../../core/contracts';
 import type { DamageResult, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec } from '../../core/gameplay';
 import { bulletImpact } from '../../weapons/bulletAudio';
+import { bulletScale, bulletSurface } from '../../weapons/roundImpact';
 
 const MAX_RANGE = 500;
 const NO_DAMAGE: DamageResult = { dealt: 0, killed: false, headshot: false, severed: [], blocked: false };
@@ -81,12 +82,13 @@ export function ghostCtx(ctx: Ctx, stats: GhostStats): Ctx {
       else result.end.copy(origin).addScaledVector(_dir, reach);
       if (spec.tracer) fx.tracer(spec.tracerFrom ?? origin, result.end, spec.tracer);
       if (wall) {
-        fx.impact(wall.point, wall.normal, wall.surface, spec.impactScale ?? 1);
+        const material = bulletSurface(ctx, wall);
+        if (material) fx.impact(wall.point, wall.normal, material, bulletScale(spec, spec.impactScale ?? 1));
         if (spec.burst) {
           fx.burst?.(wall.point, wall.normal, spec.burst.scale ?? 1);
           audio.play(spec.burst.sound ?? 'cannon_burst', { position: wall.point, volume: 0.8 });
         } else {
-          bulletImpact(ctx, wall, spec, 0.9);
+          bulletImpact(ctx, wall, spec, 0.9, material);
         }
       }
       return result;

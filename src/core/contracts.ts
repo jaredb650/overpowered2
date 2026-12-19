@@ -19,6 +19,10 @@ import type { SeizeOptions } from '../gore/seize';
 
 export type SurfaceKind = 'concrete' | 'metal' | 'grate' | 'dirt' | 'glass' | 'flesh' | 'armor' | 'energy' | 'lava';
 
+/** Timber uses the underlying collider's physics but throws splinters when struck. */
+export type ImpactSurface = SurfaceKind | 'wood';
+export type PenetrationFace = 'entry' | 'exit';
+
 export type DamageType =
   | 'bullet' | 'pellet' | 'explosive' | 'melee' | 'slash' | 'fire' | 'shock' | 'crush' | 'true';
 
@@ -273,12 +277,14 @@ export interface DynamicLights {
   clearFixtures?(): void;
 }
 
-/** `exit` is where a round came out of a wall: a pale spall crater, the one light mark among dark ones. */
 /**
- * `bullet` is a round into stone (the default); `bulletMetal` a dent in plate, `bulletGlass` a star in glass, `bulletDirt` a divot in soil. `soot` is what a
- * fire leaves under what burned: a scorch with no blast in it.
+ * A round chips stone (`bullet`), punctures plate (`bulletMetal`) or dents it (`bulletDent`), tears timber
+ * (`bulletWood`), stars glass (`bulletGlass`) or digs a divot in soil (`bulletDirt`).
+ * `exit` is the pale spall on the far side of concrete. Fire leaves `soot` under what burned.
  */
-export type DecalKind = 'bullet' | 'bulletMetal' | 'bulletGlass' | 'bulletDirt' | 'scorch' | 'soot' | 'grease' | 'blood' | 'bloodPool' | 'bloodSmear' | 'slash' | 'crack' | 'exit';
+export type DecalKind =
+  | 'bullet' | 'bulletMetal' | 'bulletDent' | 'bulletWood' | 'bulletGlass' | 'bulletDirt'
+  | 'scorch' | 'soot' | 'grease' | 'blood' | 'bloodPool' | 'bloodSmear' | 'slash' | 'crack' | 'exit';
 
 /** How big a blast's lasting mark is (`render/craters.ts`): a hand grenade's scorch up to a nuke's crater. */
 export type CraterTier = 'grenade' | 'rocket' | 'shell' | 'bomb' | 'huge';
@@ -1236,7 +1242,7 @@ export interface FxSystem extends GameSystem {
   /** Extra bloom for large distant flashes, without a second light or smoke emitter. */
   muzzleBloom?(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
-  impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  impact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number, face?: PenetrationFace): void;
   /** Local fibres, grit or embers. The hit is temporary. The optional attachment follows recoil. */
   castFlecks?(hit: WoundHit, body?: WoundAttachment): void;
   /** A nearby mark is being made under the centre of the screen on this tick. */
@@ -1258,9 +1264,9 @@ export interface FxSystem extends GameSystem {
   /** One frame of a fire extinguisher's jet from the nozzle to what it plays on (fx/recipes/foam.ts). */
   foam?(from: THREE.Vector3, to: THREE.Vector3): void;
   /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
-  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number): void;
   /** The AUGER's 20 mm shot stopped by the world: the slug's burst at 1.6 times with steel sparks, a pale ring and a short light (fx/recipes/augerImpact.ts). */
-  augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void;
+  augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void;
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon', soundOnly?: boolean): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Brief air displacement around a thrusting blade. Radius in world metres. */

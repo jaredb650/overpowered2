@@ -482,9 +482,17 @@ Glass gets two faint pale knots and its shards; grate sparks only; armour sparks
 chips `s^0.7`; capped at 9 knots, 5 crown, 18 grit, 10 chips. So a pistol (0.6) is 4 small knots, a rifle (1.15) 5, the Sabot
 (2.2) 8 at 1.5 times the size.
 
-A hole laid where others struck in the last 0.6 s (`crowd`) lies up to `CHEW_STEP` (1.2 cm) times the crowd, at most 7, off the strike
-point along the face (`CHEW_*`): a burst from a gun with no spread leaves a ragged cluster of holes, not seventeen stacked into one
-pale smear. The round itself struck where it struck; only its mark moves.
+The fitted round sets the mark size (`weapons/roundImpact.ts`). A pellet tops out at scale 0.36,
+a service pistol at 0.55, and heavy rounds start at 1.8. The chipped part of the concrete mark spans
+roughly 36% of its 16 cm quad at scale 1. Its diameter scales linearly, giving about 3 cm for a Sprig
+and 11 cm for an Awl with the .50 conversion. Only concrete gets the wider pale exit crater. Steel
+dents on a stop and shows a puncture on both faces when pierced. Timber sheds splinters while
+destructible doors keep their own fracture system. Glass cracks grow with the square root of scale.
+
+Nearby hits share a 0.9 m dust budget for 0.6 s. Only hits inside 5.5 cm widen the mark, up to 20%.
+Each overlap adds up to 3 mm of offset along the surface at normal scale, capped at 15 mm. Each world keeps its
+own impact history and clears it on reset. Soil uses a separate `bulletDirt` divot.
+
 
 Budgets (`impactPlan`, pure and tested): the fifth impact in one frame and on (a shotgun's pellets, a door gun) is half the knots,
 no crown, no haze, half the chips; the thirteenth and on is chips and sparks only. Each impact also counts the others within

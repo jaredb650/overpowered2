@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
   BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, GlassRegion, MuzzleKind, MuzzleOptions, SlashKind,
-  RayHit, SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
+  ImpactSurface, PenetrationFace, RayHit, SliceFxKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
 import type { Rag } from '../gore/rag';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
@@ -153,8 +153,8 @@ class Fx implements FxSystem {
     else tracer(this.core, from, to, kind);
   }
 
-  impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
-    impact(this.core, position, normal, surface, scale);
+  impact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number, face?: PenetrationFace): void {
+    impact(this.core, position, normal, surface, scale, face);
   }
 
   castFlecks(hit: WoundHit, body?: WoundAttachment): void {
@@ -184,11 +184,11 @@ class Fx implements FxSystem {
     foam(this.core, from, to);
   }
 
-  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
+  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number): void {
     slugImpact(this.core, position, normal, surface, scale);
   }
 
-  augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void {
+  augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void {
     augerImpact(this.core, position, normal, surface);
   }
 

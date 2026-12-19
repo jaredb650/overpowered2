@@ -1052,6 +1052,7 @@ export class Emplacement {
     shotSpec.force = L.force;
     shotSpec.penetrate = L.penetrate;
     shotSpec.bodyCost = L.bodyCost;
+    shotSpec.impactCaliber = L.gun === HMG ? 'heavy' : 'rifle';
     shotSpec.impactScale = L.impactScale;
     shotSpec.tracer = this.fired % L.tracerEvery === 0 ? 'heavy' : undefined;
     shotSpec.source = hostile ? HOSTILE_GUN.source : gunSource(this.occupant);

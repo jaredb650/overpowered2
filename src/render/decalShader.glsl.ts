@@ -159,6 +159,23 @@ vec3 opDetailGrad(vec2 m, vec2 dmx, vec2 dmy) {
   return textureGrad(opDecalA, OP_DETAIL.xy + t * OP_DETAIL.zw, dmx * OP_DETAIL.zw, dmy * OP_DETAIL.zw).rgb;
 }
 
+// Bullet cells keep depth in surface alpha. Intersect the first visible wall of the
+// cavity, interpolating the last step so the bore slides smoothly behind the lip.
+// Explicit gradients keep occlusion edges from pulling in coarse mips.
+vec2 opBulletHit(vec2 p, vec2 ray, vec2 dx, vec2 dy) {
+  float gap = textureGrad(opDecalS, vOpRect.xy + p * vOpRect.zw, dx, dy).a;
+  if (gap <= 0.0) return p;
+  const float stepZ = 0.1;
+  for (int i = 1; i <= 10; i++) {
+    float z = float(i) * stepZ;
+    vec2 uv = vOpRect.xy + (p + ray * z) * vOpRect.zw;
+    float nextGap = textureGrad(opDecalS, uv, dx, dy).a - z;
+    if (nextGap <= 0.0) return p + ray * (z + stepZ * nextGap / (gap - nextGap));
+    gap = nextGap;
+  }
+  return p + ray;
+}
+
 // A 64-texel mip per picture keeps stones and torn edges in the height field without making grains occluders.
 // Depth is positive into the ground. The outer soot and cracks are at zero.
 const float OP_BOWL = 0.275;
@@ -644,22 +661,23 @@ if (opKind > 5.5) {
   vec2 dx = dFdx(opP), dy = dFdy(opP);
   vec2 uvADx = dx * min(1.0, 0.22 / max(length(dx), 1e-5)) * vOpRect.zw;
   vec2 uvADy = dy * min(1.0, 0.22 / max(length(dy), 1e-5)) * vOpRect.zw;
-  // Analytic relief in the centre of a small impact. Anchor the rim and move the
-  // bottom away from the eye. Disappear smoothly before the cavity is subpixel.
   float cell = floor(vOpDecal.x);
   #ifdef OP2_PLATE_WEAR
   bool squash = cell == ${f(CELL.armour + ArmourMark.lead)};
   if (squash) opP = 0.5 + (opP - 0.5) * 0.80;
   #endif
-  bool soil = cell == ${f(CELL.bulletDirt)};
-  bool pit = cell < 4.0 || soil;
-  if (pit) {
-    vec2 q = opP - 0.5;
-    float bowl = 1.0 - smoothstep(0.02, soil ? 0.19 : 0.14, length(q));
-    float relief = 1.0 - smoothstep(0.012, 0.05, max(length(dx), length(dy)));
+  bool bullet = cell < ${f(CELL.drop)} || cell == ${f(CELL.bulletDirt)};
+  bool steel = cell >= ${f(CELL.bulletMetal)} && cell < ${f(CELL.bulletGlass)};
+  // Keep the outer dust, splinters and cracks pinned. Skip the trace once the
+  // opening is only a few pixels wide, or where a grazing ray could leave the cell.
+  float relief = 1.0 - smoothstep(0.014, 0.055, max(length(dx), length(dy)));
+  if (bullet && relief > 0.0 && length(opP - 0.5) < 0.30) {
+    bool glass = cell >= ${f(CELL.bulletGlass)} && cell < ${f(CELL.exit)};
+    float depth = glass ? 0.022 : steel ? 0.063 : cell == ${f(CELL.bulletDirt)} ? 0.083 : 0.11;
     vec3 eye = normalize(vViewPosition);
     vec2 slope = vec2(dot(eye, vOpT), dot(eye, vOpB)) / max(vOpSize, vec2(0.001));
-    opP -= slope * (0.028 * relief * bowl / max(0.5, dot(eye, opN)));
+    vec2 ray = -slope * (depth * relief / max(0.38, dot(eye, opN)));
+    opP = opBulletHit(opP, ray, uvADx, uvADy);
   }
   vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
   if (opP.x < 0.0 || opP.y < 0.0 || opP.x > 1.0 || opP.y > 1.0) discard;
@@ -689,7 +707,11 @@ if (opKind > 5.5) {
   }
   #endif
   // Freshly exposed faces catch scattered skylight, including the fine white glass edges.
-  if (cell < 6.0 || soil) {
+  if (bullet) {
+    // Recover the bare steel fraction from bulletMetal's roughness ramp.
+    float cavity = opS.w;
+    opS.w = steel ? 0.74 * clamp((0.8 - opRough) / 0.46, 0.0, 1.0) : 0.0;
+    opA.rgb *= 1.0 - 0.42 * cavity;
     opGlow = opA.rgb * vec3(0.012, 0.018, 0.027) * (0.65 + 0.35 * abs(opTilt.y));
   }
 }

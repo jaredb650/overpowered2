@@ -1,41 +1,19 @@
 import type { Vector3 } from 'three';
-import type { Ctx, RayHit } from '../core/contracts';
+import type { Ctx, ImpactSurface, RayHit } from '../core/contracts';
 import type { ShotSpec } from '../core/gameplay';
 import { SURFACE_SOUND } from './data';
-
-type Round = Pick<ShotSpec, 'source' | 'type' | 'load' | 'tracer' | 'impactCaliber' | 'impactFx'>;
-
-// Player and co-op shots carry the fitted caliber. AI and mounted guns usually only supply a source.
-function caliber(shot: Round): ShotSpec['impactCaliber'] {
-  if (shot.tracer === 'rail' || shot.tracer === 'plasma' || shot.source === 'lance'
-    || shot.load === 'rubber' || shot.load === 'flash') return;
-  if (shot.type && shot.type !== 'bullet' && shot.type !== 'pellet') return;
-  if (shot.impactCaliber) return shot.impactCaliber;
-  // Explosive fragments and AUGER spall use the pellet damage type too.
-  if (shot.type === 'pellet') return;
-  if (shot.impactFx === 'slug' || shot.tracer === 'snipe') return 'heavy';
-  switch (shot.source) {
-    case 'smg': case 'rivet': case 'autoraffica': case 'tacker': case 'sprig':
-    case 'elite_smg': case 'ally_pistol': return 'light';
-    case 'gunner': case 'elite_gunner': case 'ally_shotgun': return 'buck';
-    case 'sabot': case 'piledriver': case 'furrow': case 'sniper': case 'elite_sniper':
-    case 'ally_sniper': case 'emplacement': case 'enemy_emplacement': case 'frame_vulcan30_ap':
-    case 'gunship_gun': case 'tank_gun': return 'heavy';
-    default: return 'rifle';
-  }
-}
+import { bulletSurface, caliber, type Round } from './roundImpact';
 
 /** One positional report per entry. A penetration's exit keeps its quieter debris sound. */
 export function bulletImpact(ctx: Ctx, wall: RayHit, shot: Round, volume = 1,
-  door = ctx.world?.objects?.isWoodenDoor?.(wall.collider) === true): void {
-  const { point: position, surface, collider } = wall;
+  material: ImpactSurface | null = bulletSurface(ctx, wall)): void {
+  const { point: position, surface } = wall;
   const size = caliber(shot);
   if (!size || surface === 'energy' || surface === 'lava' || surface === 'flesh') {
-    if (!door) ctx.audio.play(SURFACE_SOUND[surface], { position, volume: volume * 0.9, pitchJitter: 0.06 });
+    if (material) ctx.audio.play(SURFACE_SOUND[surface], { position, volume: volume * 0.9, pitchJitter: 0.06 });
     return;
   }
-  const timber = door || ctx.world?.objects?.isWoodenStructure?.(collider) === true;
-  const id = `impact_${size}_${timber ? 'wood' : surface}`;
+  const id = `impact_${size}_${material ?? 'wood'}`;
   // Separate the crack from the muzzle report. Cap propagation time so a distant automatic burst stays responsive.
   const delay = Math.min(0.085, position.distanceTo(ctx.player.eye) / 343);
   ctx.audio.play(id, { position, volume, delay });

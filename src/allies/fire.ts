@@ -13,6 +13,7 @@ import { muzzleOf, muzzleSocket } from '../enemies/attacks';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Ally } from './ally';
 import { bulletImpact } from '../weapons/bulletAudio';
+import { bulletScale, bulletSurface } from '../weapons/roundImpact';
 import type { AllyGun } from './data';
 
 const _muzzle = new THREE.Vector3();
@@ -161,8 +162,9 @@ export class AllyGuns {
       else fx.bloodHit(hit.point, dir, 0.8);
       _end.copy(hit.point);
     } else if (wall) {
-      fx.impact(wall.point, wall.normal, wall.surface, 0.55);
-      if (tracer) bulletImpact(this.ctx, wall, g, 0.65);
+      const material = bulletSurface(this.ctx, wall);
+      if (material) fx.impact(wall.point, wall.normal, material, bulletScale(g, 0.8));
+      if (tracer) bulletImpact(this.ctx, wall, g, 0.65, material);
       this.enemies.vehicles?.shot(wall.collider, wall.point, g.damage, g.source);
       _end.copy(wall.point);
     } else _end.copy(from).addScaledVector(dir, limit);

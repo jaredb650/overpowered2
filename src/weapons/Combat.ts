@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { kitImpactNormal } from '../gore/surface';
 import { isBlunt } from './mattock';
 import { shredOf } from '../gore/wounds';
-import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
+import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type ImpactSurface, type SurfaceKind } from '../core/contracts';
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, MissileTarget, ProjectileSpec, ShotResult, ShotSpec, StruckList,
 } from '../core/gameplay';
@@ -18,6 +18,7 @@ import { clamp, rand } from '../core/math';
 import { BURST_ON, Bursts } from './burst';
 import { EXPLOSIONS, HIT_STOP, PENETRATION, SHAPED_CHARGE, SURFACE_SOUND, SWORD, TUNING, bossHit, type ShapedCharge, type SoundLayer } from './data';
 import { BulletFlight, bulletImpact, nearMiss } from './bulletAudio';
+import { bulletScale, bulletSurface } from './roundImpact';
 import { Feel } from './Feel';
 import { Flames } from './Flames';
 import { Needles } from './needles';
@@ -769,7 +770,7 @@ export class Combat implements CombatSystem {
     const blood = spec.force ?? 0;
     const budget = loadBudget(st.budget, spec.penetrate, spec.bodyCost, spec.penetrateKeep, spec.penetrateWalls);
     const falloff = spec.falloff;
-    const scale = spec.impactScale ?? 1;
+    const scale = bulletScale(spec, spec.impactScale ?? 1);
     const precise = spec.type === undefined || spec.type === 'bullet' || spec.type === 'pellet';
     // A cannon round bursts on the first thing it strikes and again where it stops, if it went on: two at most. A round
     // with a real blast of its own (Hellfire Rounds) has that instead.
@@ -924,14 +925,8 @@ export class Combat implements CombatSystem {
       }
       st.end.copy(wall.point);
       if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
-      const wood = c.world.objects?.isWoodenDoor?.(wall.collider) === true;
-      // The slug's own burst where the world stops it (fx/recipes/slugImpact.ts); a watcher's copy re-runs the same spec.
-      if (spec.impactFx !== 'auger') {
-        if (!wood && spec.impactFx === 'slug') c.fx.slugImpact(wall.point, wall.normal, wall.surface);
-        else if (!wood) c.fx.impact(wall.point, wall.normal, wall.surface, scale);
-        bulletImpact(c, wall, spec, 1, wood);
-      }
-      // The AUGER's is drawn below, once it is known whether the wall stops the round (`augerStop`) or it goes on through.
+      const material = bulletSurface(c, wall);
+      if (spec.impactFx !== 'auger') bulletImpact(c, wall, spec, 1, material);
       if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
         c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);
@@ -952,18 +947,24 @@ export class Combat implements CombatSystem {
 
       // A vehicle is not cover to shoot through: its parts take the round and that is the end of it. The per-wall rule
       // is older than that and keeps what it did.
-      if (budget.left > 0 && (!vehicle || perWall(budget)) && passWall(c.physics, budget, wall, st.dir, st.exit, st.exitNormal)) {
+      const penetrated = budget.left > 0 && (!vehicle || perWall(budget)) && passWall(c.physics, budget, wall, st.dir, st.exit, st.exitNormal);
+      // Wait for the actual penetration result before choosing a dent or a puncture.
+      if (material && spec.impactFx !== 'auger') {
+        if (spec.impactFx === 'slug' && !penetrated) c.fx.slugImpact(wall.point, wall.normal, material);
+        else c.fx.impact(wall.point, wall.normal, material, scale, penetrated ? 'entry' : undefined);
+      }
+      if (penetrated) {
         throughWall = true;
         const thickness = st.exit.distanceTo(wall.point);
         if (spec.struck) spec.struck.walls++;
         if (burst && burstFirst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
         burstFirst = false;
         // Through: the ordinary entry mark at the round's size plus the Auger's surface impact; its burst is only where the world stops it.
-        if (!wood && spec.impactFx === 'auger') {
-          c.fx.impact(wall.point, wall.normal, wall.surface, scale);
+        if (material && spec.impactFx === 'auger') {
+          c.fx.impact(wall.point, wall.normal, material, scale, 'entry');
           this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.78, 0.05);
         }
-        if (!wood) this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
+        if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale);
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
         left -= thickness;
         flown += thickness;
@@ -974,8 +975,8 @@ export class Combat implements CombatSystem {
       }
 
       if (bounces > 0 && left > 1) {
-        if (!wood && spec.impactFx === 'auger') {
-          c.fx.impact(wall.point, wall.normal, wall.surface, scale);
+        if (material && spec.impactFx === 'auger') {
+          c.fx.impact(wall.point, wall.normal, material, scale);
           this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.85, 0.05);
         }
         bounces--;
@@ -988,13 +989,13 @@ export class Combat implements CombatSystem {
         continue;
       }
 
-      if (!wood && spec.impactFx === 'auger') this.augerStop(wall.point, wall.normal, wall.surface);
+      if (material && spec.impactFx === 'auger') this.augerStop(wall.point, wall.normal, material);
       if (spec.blastRadius) this.bulletBlast(wall.point, wall.normal, atWall, spec);
       else if (burst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
       // A Scab round stopped by a wall: its far face bursts off if the wall is thin enough (raufoss.ts probes it the same way).
       const scab = spec.spall?.scab ?? 0;
       if (scab > 0 && wallExit(c.physics, wall.point, st.dir, scab, st.exit, st.exitNormal) >= 0) {
-        if (!wood) this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
+        if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale);
         this.spall.note(spec.spall!, 'wall', st.exit, st.dir, null);
       }
       return;
@@ -1005,10 +1006,10 @@ export class Combat implements CombatSystem {
    * The AUGER's 20 mm shot stopped by the world (fx/recipes/augerImpact.ts): its own burst, its surface-specific
    * small-explosion impact sound (`auger_impact_*`), and a shake for whoever is near. Only where it stops.
    */
-  private augerStop(point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void {
+  private augerStop(point: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void {
     const c = this.ctx;
     c.fx.augerImpact(point, normal, surface);
-    this.play(AUGER_IMPACT_SOUND[surface], point, 1, 0.05);
+    this.play(AUGER_IMPACT_SOUND[surface === 'wood' ? 'dirt' : surface], point, 1, 0.05);
     const close = 1 - Math.min(1, point.distanceTo(c.player.eye) / AUGER.impactShake.reach);
     if (close > 0) this.feel.shake(AUGER.impactShake.shake * close * close);
   }
@@ -1018,18 +1019,18 @@ export class Combat implements CombatSystem {
    * of what the wall is made of thrown on along the shot. `normal` is that face's, from the probe: marks laid along the
    * shot instead stand off a wall it left at a slant, and the decal pass cuts away whatever stands off.
    */
-  exitWall(exit: THREE.Vector3, dir: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale: number): void {
+  exitWall(exit: THREE.Vector3, dir: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale: number): void {
     const c = this.ctx;
     const face = this.vF.copy(normal);
-    c.fx.impact(exit, face, surface, scale);
-    this.play(SURFACE_SOUND[surface], exit, 0.9, 0.06);
-    // Spall: the far face breaks away far wider than the hole going in, and what is under the paint is pale. It is the one
-    // pale mark in the atlas, so it shows on a wall in shadow, where a scorch or a bullet hole is black on black.
-    if (surface !== 'glass' && surface !== 'grate' && surface !== 'energy' && surface !== 'lava') {
+    c.fx.impact(exit, face, surface, scale, 'exit');
+    const debris = surface === 'wood' ? 'dirt' : surface;
+    this.play(SURFACE_SOUND[debris], exit, 0.9, 0.06);
+    // Only masonry sheds the wide pale cone of spall.
+    if (surface === 'concrete') {
       c.render.decals.add('exit', exit, face, EXIT_CRATER * scale, rand(0, 6.28));
     }
     const out = this.vA.copy(exit).addScaledVector(dir, 0.12);
-    c.fx.smoke(out, EXIT_DUST[surface], 0.3 * Math.sqrt(scale), 0.8);
+    c.fx.smoke(out, EXIT_DUST[debris], 0.3 * Math.sqrt(scale), 0.8);
     if (scale >= EXIT_FLASH_SCALE) c.render.lights.flash(out, 0xffd9a8, 2.5 * scale, 5, 0.18);
   }
 
@@ -1356,8 +1357,9 @@ export class Combat implements CombatSystem {
     }
     if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
     if (wall) {
-      c.fx.impact(wall.point, wall.normal, wall.surface, 0.7);
-      bulletImpact(c, wall, spec, 0.9);
+      const material = bulletSurface(c, wall);
+      if (material) c.fx.impact(wall.point, wall.normal, material, bulletScale(spec, spec.impactScale ?? 0.7));
+      bulletImpact(c, wall, spec, 0.9, material);
       c.world.objects?.damageExplosive(wall.collider, spec.damage, spec.source, wall.point);
     }
   }

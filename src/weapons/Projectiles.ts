@@ -17,6 +17,7 @@ import { resolveParryProjectileTarget } from './melee/parry';
 import { resolveRicochetDirection, tankShellReturnDirection } from './melee/ricochet';
 import { deflectFx } from './melee/show';
 import { bulletImpact, nearMiss } from './bulletAudio';
+import { bulletScale, bulletSurface } from './roundImpact';
 import { closestSegmentPoints } from './geometry';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, wallExit, type Budget } from './penetration';
 import { retarget, turnToward, weave } from './swarm';
@@ -1689,14 +1690,16 @@ export class Projectiles {
         this.stakeLands(p, wall);
         if (p.resting) return;
         break;
-      case 'bullet':
-        c.fx.impact(wall.point, wall.normal, wall.surface, 0.7);
-        bulletImpact(c, wall, p, p.team === 'enemy' ? 0.9 : 1);
+      case 'bullet': {
+        const material = bulletSurface(c, wall);
+        if (material) c.fx.impact(wall.point, wall.normal, material, bulletScale(p, 0.7));
+        bulletImpact(c, wall, p, p.team === 'enemy' ? 0.9 : 1, material);
         if (p.cosmetic) break;
         c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
         if (p.team === 'player' && c.enemies.vehicles) c.enemies.vehicles.shot(wall.collider, wall.point, p.damage, p.source);
         else c.progression?.driveables?.hitParked(wall.collider, wall.point, p.damage);
         break;
+      }
       default:
         if (p.explosive) {
           if (p.tandem && !p.tandemFired) this.tandemPrecursor(p, wall.point, this.dir, null);
@@ -1918,11 +1921,13 @@ export class Projectiles {
     }
     if (!passWall(c.physics, p.budget, wall, dir, this.exit, this.exitNormal)) return false;
     p.throughWall = true;
-    c.fx.impact(wall.point, wall.normal, wall.surface, 1);
-    if (p.kind === 'bullet') bulletImpact(c, wall, p, 0.9);
+    const material = p.kind === 'bullet' ? bulletSurface(c, wall) : wall.surface;
+    const scale = p.kind === 'bullet' ? bulletScale(p, 1) : 1;
+    if (material) c.fx.impact(wall.point, wall.normal, material, scale, 'entry');
+    if (p.kind === 'bullet') bulletImpact(c, wall, p, 0.9, material);
     else c.audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.8, pitchJitter: 0.08 });
     if (!p.cosmetic) c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
-    this.combat.exitWall(this.exit, dir, this.exitNormal, wall.surface, 1);
+    if (material) this.combat.exitWall(this.exit, dir, this.exitNormal, material, scale);
     p.position.copy(this.exit).addScaledVector(dir, 0.02);
     p.damage = p.baseDamage * damageKept(p.budget);
     // Whoever stood against the near face has had their turn. Beyond the wall the round is new to everyone.

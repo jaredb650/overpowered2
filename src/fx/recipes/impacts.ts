@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../../core/math';
-import type { DecalKind, SurfaceKind } from '../../core/contracts';
+import type { DecalKind, ImpactSurface, PenetrationFace } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
 import type { ChipShape } from '../layers/chips';
@@ -86,16 +86,18 @@ const BASE: SurfaceFx = {
   spark: SPARK.yellow,
   pop: null,
   decal: 'bullet',
-  decalSize: 0.17,
+  decalSize: 0.16,
 };
 
 const POP_HOT = hot(0xffdd88, 9);
 const WHITE_HOT = hot(0xfff4dc, 6);
 const POP_COLD = hot(0xbfeaff, 7);
 
-export const SURFACES: Record<SurfaceKind, SurfaceFx> = {
+export const SURFACES: Record<ImpactSurface, SurfaceFx> = {
   concrete: { ...BASE, chunks: 4, grit: 8, gritColor: hot(0xa0a8b0, 0.85), sparks: 3, spark: hot(0xffe2b0, 3), pop: hot(0xdfe6ee, 3) },
-  metal: { ...BASE, chunks: 2, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 16, pop: POP_HOT, decal: 'bulletMetal', decalSize: 0.16 },
+  metal: { ...BASE, chunks: 2, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 16, pop: POP_HOT, decal: 'bulletDent', decalSize: 0.13 },
+  wood: { ...BASE, chunks: 5, chunk: hot(0xc18e59, 0.95), shape: 'rod', grit: 5, gritColor: hot(0xcb9a65, 0.9),
+    dust: { ...EARTH_DUST, jet: 3, crown: 0, lift: 0.15 }, decal: 'bulletWood', decalSize: 0.15 },
   grate: { ...BASE, chunks: 1, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: null, sparks: 10, spark: SPARK.amber, pop: POP_HOT, decal: null },
   dirt: { ...BASE, chunks: 6, chunk: CHIP.dirt, shape: 'gem', grit: 10, gritColor: hot(0x9a8a72, 0.9), dust: EARTH_DUST, decal: 'bulletDirt', decalSize: 0.19 },
   glass: { ...BASE, chunks: 12, chunk: CHIP.glass, shape: 'shard', grit: 6, gritColor: CHIP.glass, dust: GLASS_DUST, sparks: 3, spark: SPARK.white, pop: POP_COLD, decal: 'bulletGlass', decalSize: 0.3 },
@@ -129,7 +131,7 @@ export interface ImpactPlan {
  * How much one impact draws: pure, so it is tested. `inFrame` is how many impacts came before this one in the same frame,
  * `crowd` how many struck within `CROWD_RADIUS` in the last `CROWD_WINDOW` seconds.
  */
-export function impactPlan(surface: SurfaceKind, scale: number, inFrame: number, crowd: number, out: ImpactPlan): ImpactPlan {
+export function impactPlan(surface: ImpactSurface, scale: number, inFrame: number, crowd: number, out: ImpactPlan): ImpactPlan {
   const f = SURFACES[surface];
   const s = clamp(scale, 0.3, 3);
   const d = f.dust;
@@ -155,7 +157,7 @@ const _chew = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
-export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale = 1): void {
+export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale = 1, face?: PenetrationFace): void {
   if (surface === 'flesh') {
     bloodHit(core, position, normal, scale);
     return;
@@ -262,14 +264,23 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   }
   // The crack where it struck: small and quick, two frames, four points, so it is a glint and not a cartoon star.
   if (f.pop) core.flashes.star(x, y, z, f.pop, (surface === 'concrete' ? 0.1 : 0.16) * k, core.now, 0.03, 4, 0.3, 0.7, 0.5, 8);
-  if (f.decal) {
-    const chew = repeats * CHEW_STEP * k;
+  // Concrete exits already get a wider spall mark in Combat.exitWall. A second
+  // cavity underneath would slide independently of the first when viewed obliquely.
+  if (f.decal && !(face === 'exit' && surface === 'concrete')) {
+    const mark = surface === 'metal' && face ? 'bulletMetal' : f.decal;
+    // Brittle stone chips out in proportion to the round. The reach of glass
+    // cracks grows more slowly, as does the loose earth around a soil impact.
+    const diameter = surface === 'glass' ? k : surface === 'dirt' ? k * Math.sqrt(k) : clamp(scale, 0.3, 3);
+    const chew = repeats * CHEW_STEP * Math.min(k, diameter);
     let at = position;
     if (chew > 0) {
       const a = rand(0, 6.2832), r = chew * Math.sqrt(Math.random());
       at = _chew.copy(position).addScaledVector(_t, Math.cos(a) * r).addScaledVector(_b, Math.sin(a) * r);
     }
-    core.ctx.render.decals.add(f.decal, at, normal, f.decalSize * k * (1 + repeats * 0.04), rand(0, 6.2832));
+    const size = f.decalSize * diameter * (1 + repeats * 0.04);
+    // Keep torn fibres roughly aligned across the same board.
+    const turn = surface === 'wood' ? rand(-0.12, 0.12) : rand(0, 6.2832);
+    core.ctx.render.decals.add(mark, at, normal, size, turn);
   }
 }
 
