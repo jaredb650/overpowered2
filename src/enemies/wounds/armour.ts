@@ -17,12 +17,21 @@ export const HELMET: PlateSpec = {
   worn: 'head',
 };
 
+/** The carrier comes first so a light loadout keeps the same plate indices on co-op guests. */
+export const INFANTRY_KIT = [CARRIER, HELMET] as const;
+
+/** Endless Humans opens with 78% in masks alone. Each wave adds seven points to full kit, leaving 15% light in Overtime. */
+export function endlessPlateCount(wave: number, roll: number): number {
+  const maskOnly = Math.max(0.15, 0.78 - 0.07 * (wave - 1));
+  return roll < maskOnly ? 0 : roll < maskOnly + 0.12 ? 1 : 2;
+}
+
 /** The machine gunner already carries more iron than this. */
 export const ARMOUR: Record<Role, readonly PlateSpec[]> = {
-  rifle: [CARRIER, HELMET],
-  shotgun: [CARRIER, HELMET],
+  rifle: INFANTRY_KIT,
+  shotgun: INFANTRY_KIT,
   machinegun: [],
-  rocket: [CARRIER, HELMET],
+  rocket: INFANTRY_KIT,
   marksman: [],
   shield: [HELMET],
   medic: [CARRIER],
