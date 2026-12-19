@@ -1781,6 +1781,10 @@ export class DestructionManager implements DestructionManagerLike {
     return this.byCollider.has(collider.handle);
   }
 
+  isWood(collider: RAPIER.Collider): boolean {
+    return this.byCollider.get(collider.handle)?.node.materialClass === 'wood';
+  }
+
   /** True when `collider` belongs to an intact destructible glass node (skylights, glass storefronts, hatches). */
   isGlass(collider: RAPIER.Collider | null): boolean {
     if (!collider) return false;

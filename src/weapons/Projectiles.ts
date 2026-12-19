@@ -16,7 +16,7 @@ import { cutPoint, guardCovers } from './melee/deflect';
 import { resolveParryProjectileTarget } from './melee/parry';
 import { resolveRicochetDirection, tankShellReturnDirection } from './melee/ricochet';
 import { deflectFx } from './melee/show';
-import { nearMiss } from './bulletAudio';
+import { bulletImpact, nearMiss } from './bulletAudio';
 import { closestSegmentPoints } from './geometry';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, wallExit, type Budget } from './penetration';
 import { retarget, turnToward, weave } from './swarm';
@@ -1690,7 +1690,7 @@ export class Projectiles {
         break;
       case 'bullet':
         c.fx.impact(wall.point, wall.normal, wall.surface, 0.7);
-        c.audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.7, pitchJitter: 0.08 });
+        bulletImpact(c, wall, p, p.team === 'enemy' ? 0.9 : 1);
         if (p.cosmetic) break;
         c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
         if (p.team === 'player' && c.enemies.vehicles) c.enemies.vehicles.shot(wall.collider, wall.point, p.damage, p.source);
@@ -1918,7 +1918,8 @@ export class Projectiles {
     if (!passWall(c.physics, p.budget, wall, dir, this.exit, this.exitNormal)) return false;
     p.throughWall = true;
     c.fx.impact(wall.point, wall.normal, wall.surface, 1);
-    c.audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.8, pitchJitter: 0.08 });
+    if (p.kind === 'bullet') bulletImpact(c, wall, p, 0.9);
+    else c.audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.8, pitchJitter: 0.08 });
     if (!p.cosmetic) c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
     this.combat.exitWall(this.exit, dir, this.exitNormal, wall.surface, 1);
     p.position.copy(this.exit).addScaledVector(dir, 0.02);

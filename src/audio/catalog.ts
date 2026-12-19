@@ -9,6 +9,7 @@ import { MIX, type MixClass, type MixProfile } from './mix';
 import type { Recipe } from './synth/recipe';
 import { weapons } from './synth/recipes/weapons';
 import { bodies, impacts } from './synth/recipes/impacts';
+import { bulletImpacts } from './bulletImpacts';
 import { player } from './synth/recipes/player';
 import { enemyGear, voices } from './synth/recipes/enemies';
 import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
@@ -98,6 +99,9 @@ const samples: SoundDef[] = [
   casingPack('casing_drop_rifle', 'casing_brass', 0.24, 5, 2, 18),
   casingPack('casing_drop_shotgun', 'casing_shotgun', 0.26, 3, 2, 18),
   casingPack('casing_drop_cannon', 'casing_heavy', 0.42, 3, 3, 26),
+
+  // Get the surface reports into the bank early, alongside the starting gun and brass.
+  ...bulletImpacts,
 
   // Buff layers. Over a third of the SMG's level again, so a buffed gun is a different gun.
   sample('bloodthirsty_shot.mp3', 'gun', 0.5, { maxVoices: 3 }),
@@ -1970,6 +1974,6 @@ export function synthCount(): number {
 export function sampleDefs(): SoundDef[] {
   // Make the opening fight audible even if the boot wait expires on a slow connection.
   const first = /^(menu_select|player_|slide_ground|smg_|pistol_|rivet_|shotgun_|pump_|kick_|katana_|claymore_|sword_|enemy_|bullet_|bulltet_|blood_|armour_|headshot_|parkour_)/;
-  const rank = (d: SoundDef) => first.test(d.id) ? 0 : d.fallback ? 2 : 1;
+  const rank = (d: SoundDef) => first.test(d.id) || d.family === 'bulletImpact' ? 0 : d.fallback ? 2 : 1;
   return [...CATALOG.values()].filter(d => d.kind === 'sample').sort((a, b) => rank(a) - rank(b));
 }

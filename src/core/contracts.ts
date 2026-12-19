@@ -2066,6 +2066,8 @@ export interface WorldObjects {
   bumpProp?(collider: RAPIER.Collider | null, velocity: THREE.Vector3, rush: boolean): boolean;
   /** Moving timber makes its own splinters and dust instead of fixed marks and sparks. */
   isWoodenDoor?(collider: RAPIER.Collider | null): boolean;
+  /** Timber panels, shacks and stalls share collision surfaces with dirt and masonry. */
+  isWoodenStructure?(collider: RAPIER.Collider | null): boolean;
   readonly water?: { readonly washing: boolean; readonly wetness: number };
   /** Optional lethal fall plane Y; below this elevation players and falling enemies die immediately. */
   readonly killY?: number | null;

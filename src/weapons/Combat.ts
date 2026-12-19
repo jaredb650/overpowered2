@@ -17,7 +17,7 @@ import type { MuzzleKind } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { BURST_ON, Bursts } from './burst';
 import { EXPLOSIONS, HIT_STOP, PENETRATION, SHAPED_CHARGE, SURFACE_SOUND, SWORD, TUNING, bossHit, type ShapedCharge, type SoundLayer } from './data';
-import { BulletFlight, nearMiss } from './bulletAudio';
+import { BulletFlight, bulletImpact, nearMiss } from './bulletAudio';
 import { Feel } from './Feel';
 import { Flames } from './Flames';
 import { Needles } from './needles';
@@ -926,10 +926,11 @@ export class Combat implements CombatSystem {
       if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
       const wood = c.world.objects?.isWoodenDoor?.(wall.collider) === true;
       // The slug's own burst where the world stops it (fx/recipes/slugImpact.ts); a watcher's copy re-runs the same spec.
-      if (!wood && spec.impactFx === 'slug') {
-        c.fx.slugImpact(wall.point, wall.normal, wall.surface);
-        this.play(SURFACE_SOUND[wall.surface], wall.point, 0.9, 0.06);
-      } else if (!wood && spec.impactFx !== 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
+      if (spec.impactFx !== 'auger') {
+        if (!wood && spec.impactFx === 'slug') c.fx.slugImpact(wall.point, wall.normal, wall.surface);
+        else if (!wood) c.fx.impact(wall.point, wall.normal, wall.surface, scale);
+        bulletImpact(c, wall, spec, 1, wood);
+      }
       // The AUGER's is drawn below, once it is known whether the wall stops the round (`augerStop`) or it goes on through.
       if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
@@ -1020,7 +1021,8 @@ export class Combat implements CombatSystem {
   exitWall(exit: THREE.Vector3, dir: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale: number): void {
     const c = this.ctx;
     const face = this.vF.copy(normal);
-    this.impact(exit, face, surface, scale);
+    c.fx.impact(exit, face, surface, scale);
+    this.play(SURFACE_SOUND[surface], exit, 0.9, 0.06);
     // Spall: the far face breaks away far wider than the hole going in, and what is under the paint is pale. It is the one
     // pale mark in the atlas, so it shows on a wall in shadow, where a scorch or a bullet hole is black on black.
     if (surface !== 'glass' && surface !== 'grate' && surface !== 'energy' && surface !== 'lava') {
@@ -1281,11 +1283,6 @@ export class Combat implements CombatSystem {
     if (struck > 0) this.play('lightning_arc', from, 0.7, 0.1);
   }
 
-  private impact(point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale: number): void {
-    this.ctx.fx.impact(point, normal, surface, scale);
-    this.play(SURFACE_SOUND[surface], point, 0.9, 0.06);
-  }
-
   private readonly decoyAt = { s: 0 };
 
   /** An enemy ray that struck a hologram decoy: the tracer ends on it and it takes the damage. */
@@ -1360,7 +1357,7 @@ export class Combat implements CombatSystem {
     if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
     if (wall) {
       c.fx.impact(wall.point, wall.normal, wall.surface, 0.7);
-      this.play(SURFACE_SOUND[wall.surface], wall.point, 0.7, 0.08);
+      bulletImpact(c, wall, spec, 0.9);
       c.world.objects?.damageExplosive(wall.collider, spec.damage, spec.source, wall.point);
     }
   }

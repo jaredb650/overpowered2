@@ -1081,6 +1081,18 @@ Rendered at load. x4 means four rendered variants behind one id.
 
 ### Impacts and destruction
 
+- **Bullet strikes on cover** use four ElevenLabs Sound Generation takes per cell from `public/audio/sfx/impacts/`. Each file starts at contact. The bank matches the four takes by their mean loudness, then varies playback pitch by up to 4%. The generic surface sounds cover loading or a failed download. The first hit plays at full level through 12 m, fading out at 120 m. The delay from the strike to the listener is capped at 85 ms. The `bulletImpact` family has eight voices, with one hit per frame per material for buckshot and two for other loads. A penetrating round keeps the quieter generic sound on exit. The AUGER retains its recorded 20 mm impacts.
+
+  | Surface | Pistol and SMG | Rifle and magnum | Heavy and slug | Buckshot |
+  | --- | --- | --- | --- | --- |
+  | Concrete | `impact_light_concrete` | `impact_rifle_concrete` | `impact_heavy_concrete` | `impact_buck_concrete` |
+  | Metal | `impact_light_metal` | `impact_rifle_metal` | `impact_heavy_metal` | `impact_buck_metal` |
+  | Grate | `impact_light_grate` | `impact_rifle_grate` | `impact_heavy_grate` | `impact_buck_grate` |
+  | Glass | `impact_light_glass` | `impact_rifle_glass` | `impact_heavy_glass` | `impact_buck_glass` |
+  | Wood | `impact_light_wood` | `impact_rifle_wood` | `impact_heavy_wood` | `impact_buck_wood` |
+  | Dirt | `impact_light_dirt` | `impact_rifle_dirt` | `impact_heavy_dirt` | `impact_buck_dirt` |
+  | Armor | `impact_light_armor` | `impact_rifle_armor` | `impact_heavy_armor` | `impact_buck_armor` |
+
 - **Surfaces:** `impact_concrete`, `impact_metal`, `impact_grate`, `impact_dirt`, `impact_glass`, `impact_flesh`, `impact_armor`, `impact_energy`, `impact_lava`, all x4
 - **Decal contacts.** `render/Decals.ts` calls `render/decalSound.ts` at placement. Final widths under 8 cm use
   `impact_decal_drop_small` (7 takes), 8 to under 14 cm use `impact_decal_drop_medium` (7), and 14 cm up use

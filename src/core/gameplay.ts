@@ -685,6 +685,8 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
+  /** Report on hard cover, taken from the fitted weapon before perks can replace its tracer. */
+  impactCaliber?: 'light' | 'rifle' | 'heavy' | 'buck';
   /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
   impactFx?: 'slug' | 'auger';
   /**

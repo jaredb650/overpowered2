@@ -415,6 +415,12 @@ export class Objects implements WorldObjects {
       this.isWoodenDoor(collider) || this.isExplosive(collider) || !!this.walls.pieceOf(collider);
   }
 
+  isWoodenStructure(collider: RAPIER.Collider | null): boolean {
+    if (!collider) return false;
+    const kind = this.walls.pieceOf(collider)?.kind;
+    return kind === 'shack' || kind === 'stall' || this.destruction.isWood(collider);
+  }
+
   isWoodenDoor(collider: RAPIER.Collider | null): boolean {
     return !!collider && (this.doors?.owns(collider) ?? false);
   }
