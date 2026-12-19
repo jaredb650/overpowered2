@@ -1,3 +1,5 @@
+import { Vector3 } from 'three';
+import { FORE_LEN } from '../arms';
 import { describe, expect, it } from 'vitest';
 import { MELEE, PUNCHES, type MeleeSwing } from '../../melee/data';
 import { Anim } from '../def';
@@ -70,7 +72,7 @@ describe('bare-handed punches', () => {
     });
   }
 
-  it.each(['up', 'left', 'right', 'overhead', 'thrust'] as const)(
+  it.each(['up', 'left', 'right', 'thrust'] as const)(
     '%s swings from the edge through centre to the far side even on a body hit', load => {
       const { left, right, pose, punch, a } = hands();
       const swing = PUNCHES[load];
@@ -93,6 +95,50 @@ describe('bare-handed punches', () => {
       expect(arm.alignForearm).toBe(0);
     },
   );
+
+  it('arcs the rear knuckles down and in with a straight wrist and the elbow below the glove', () => {
+    const { right, pose, punch, a } = hands();
+    const swing = PUNCHES.overhead;
+    pose({ swing: 'load', load: 'overhead', swingP: 0.16 });
+    const load = right.position.clone();
+    punch(swing, swing.impact! * 0.57);
+    expect(right.position.y).toBeGreaterThan(load.y + 0.1);
+    expect(right.position.x).toBeGreaterThan(0.18);
+    let previous = right.position.clone();
+    for (const t of [0.82, 0.88, 0.94, 1]) {
+      punch(swing, swing.impact! * t);
+      // At full alignment Arm.solve puts the elbow directly behind the hand along local +Z.
+      expect(a.right.alignForearm).toBeCloseTo(1);
+      const axis = new Vector3(0, 0, -1).applyQuaternion(right.quaternion);
+      const elbow = right.position.clone().addScaledVector(axis, -FORE_LEN);
+      expect(elbow.y / -elbow.z).toBeLessThan(right.position.y / -right.position.z);
+      expect(right.position.x).toBeLessThan(previous.x);
+      expect(right.position.y).toBeLessThan(previous.y);
+      previous = right.position.clone();
+    }
+    const knuckles = new Vector3(0, 0, -0.09).applyQuaternion(right.quaternion).add(right.position);
+    expect(Math.hypot(knuckles.x, knuckles.y)).toBeLessThan(0.025);
+  });
+
+  it.each(['miss', 'body'] as const)('checks the overhand just across centre and keeps the lead glove in guard on a %s', kind => {
+    const { left, right, pose, punch } = hands();
+    const swing = PUNCHES.overhead;
+    pose({ swing: 'load', load: 'overhead', swingP: 0.16 });
+    let lowest = 0;
+    let farthestLeft = 0;
+    for (let i = 0; i <= 50; i++) {
+      const elapsed = (1 - swing.impact!) * i / 100;
+      punch(swing, swing.impact! + elapsed, kind === 'miss' ? -1 : elapsed * swing.seconds);
+      lowest = Math.min(lowest, right.position.y);
+      farthestLeft = Math.min(farthestLeft, right.position.x / -right.position.z);
+      expect(left.position.x / -left.position.z).toBeGreaterThan(-0.65);
+      expect(left.position.y).toBeGreaterThan(-0.12);
+    }
+    expect(lowest).toBeLessThan(-0.09);
+    expect(lowest).toBeGreaterThan(-0.16);
+    expect(farthestLeft).toBeLessThan(-0.14);
+    expect(farthestLeft).toBeGreaterThan(-0.3);
+  });
 
   it('brakes a hook on flesh and preserves travel already made before a late wall hit', () => {
     const { right, pose, punch } = hands();
