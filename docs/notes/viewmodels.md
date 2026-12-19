@@ -337,15 +337,20 @@ The camera eases 30° past a full left spin at the end of the chamber, then snap
 impact, with the ankle 1.57 m in front of the camera.
 
 **Fists** (`models/fists.ts`) use two moving wrist sockets. Every tap throws a left jab.
-The lead wrist rests 16.6 cm left of centre and the rear wrist 15.1 cm right. Both gloves dip and
-shift toward the throwing side during the load, or early in the drive for a jab. The shoulder leads
-the wrist while the free hand rolls in to cover the cheek. On a miss the glove keeps its incoming
-speed and direction through the damage frame, then slows over 29% of the remaining clip on taps
-or 39% on loaded swings. A body hit compresses the elbow and checks the glove before the turn
-continues. Plate and wall hits stop the turn where contact occurred. The shoulder draws back first.
-By 78% of the time from impact to clip end, both hands are back in guard and shifted to the throwing
-side (2.5 cm on taps, 3.9 cm on loaded swings). The opposite shoulder rises into the slip, then both
-hands settle together. These movements use only the wrist sockets and sleeve anchors.
+The lead wrist rests 16.6 cm left of centre and the rear wrist 15.1 cm right.
+A jab leaves guard directly. Held punches draw the striking hand out to the side while the free
+hand moves into guard. The shoulder leads the wrist and the free forearm rolls in to cover the cheek.
+On a miss the glove keeps its incoming speed and direction through the damage frame. A body hit
+compresses the elbow and checks the glove before the turn continues. Plate and wall hits stop
+the turn where contact occurred.
+
+The shoulder draws back first, then the forearm folds and the wrist arcs home. The wrist starts
+returning 12% of the way from impact to clip end on a jab, 21% on hooks, 24% on the cross, 27% on the
+uppercut and 32% on the overhand to finish its downward cut. The return eases all the way to clip end.
+Depth weighting
+keeps the glove's projected travel smooth as it gets closer to the camera. The free glove holds
+cover a little longer and settles just before the striking hand. These movements use only the
+wrist sockets and sleeve anchors.
 
 `HandCtl.shoulderLift` raises the sleeve anchor in metres. `alignForearm` blends the elbow onto the
 knuckle line using `Arm.solve`'s forearm direction. The hook brings the elbow level with the glove,

@@ -52,7 +52,7 @@ describe('bare-handed punches', () => {
       expect(outgoing.distanceTo(incoming)).toBeLessThan(incoming.length() * 0.02);
 
       punch(swing, impact + (1 - impact) * 0.9);
-      expect(wrist.position.z).toBeGreaterThan(rest.z + 0.005);
+      expect(wrist.position.z).toBeLessThan(rest.z);
       expect(wrist.position.distanceTo(rest)).toBeLessThan(0.035);
       punch(swing, 1);
       expect(wrist.position.distanceTo(rest)).toBeLessThan(1e-6);
@@ -71,12 +71,12 @@ describe('bare-handed punches', () => {
       expect(right.position.distanceTo(r)).toBeLessThan(1e-6);
     });
 
-    it(`${swing.move} rolls into cheek cover and snaps both hands into an off-line guard`, () => {
+    it(`${swing.move} keeps cheek cover as the striking shoulder and elbow come back`, () => {
       const { left, right, pose, punch, a } = hands();
       const side = lead ? -1 : 1;
       const cover = lead ? right : left;
       const shoulder = lead ? a.right : a.left;
-      const home = [left.position.clone(), right.position.clone()];
+      const arm = lead ? a.left : a.right;
       const restRoll = cover.rotation.z;
       if (load) pose({ swing: 'load', load, swingP: 0.16 });
       const impact = swing.impact!;
@@ -89,21 +89,41 @@ describe('bare-handed punches', () => {
         punch(swing, impact + (1 - impact) * fraction);
         expect(Math.abs(cover.position.x / cover.position.z)).toBeLessThan(0.68);
       }
-      punch(swing, impact + (1 - impact) * 0.78);
-      for (const [i, wrist] of [left, right].entries()) {
-        const delta = wrist.position.clone().sub(home[i]!);
-        expect(side * delta.x).toBeGreaterThan(0.02);
-        expect(delta.y).toBeLessThan(-0.014);
-        expect(delta.length()).toBeLessThan(0.055);
-      }
+      punch(swing, impact + (1 - impact) * 0.8);
+      expect(arm.shoulderLift).toBe(0);
+      expect(arm.alignForearm).toBeGreaterThan(0);
+      expect(shoulder.shoulderLift).toBeGreaterThan(0);
       punch(swing, 1);
       expect(shoulder.shoulderLift).toBe(0);
       expect(cover.rotation.z).toBeCloseTo(restRoll);
     });
+    it.each(['miss', 'flesh', 'hard'] as const)(`${swing.move} returns smoothly on %s at 60 fps`, kind => {
+      const { left, right, pose, punch, a } = hands();
+      const wrist = lead ? left : right;
+      if (load) pose({ swing: 'load', load, swingP: 0.16 });
+      if (kind !== 'miss') a.contactKind = kind;
+      // Measure the visible path at a 650 px focal length. A smooth 3D curve
+      // can still lurch across the screen as the glove approaches the camera.
+      const duration = (1 - swing.impact!) * swing.seconds;
+      let previous: Vector3 | undefined;
+      let velocity: Vector3 | undefined;
+      for (let frame = 0; frame <= Math.ceil(duration * 60); frame++) {
+        const elapsed = Math.min(frame / 60, duration);
+        punch(swing, swing.impact! + elapsed / swing.seconds, kind === 'miss' ? -1 : elapsed);
+        const point = wrist.position.clone().multiplyScalar(-650 / wrist.position.z);
+        if (previous) {
+          const step = point.clone().sub(previous);
+          expect(step.length()).toBeLessThan(125);
+          if (velocity) expect(step.distanceTo(velocity)).toBeLessThan(80);
+          velocity = step;
+        }
+        previous = point;
+      }
+    });
   }
 
   it.each(['up', 'left', 'right', 'overhead', 'thrust'] as const)(
-    '%s dips into a compact load and checks its travel across the target', load => {
+    '%s eases into a compact load and checks its travel across the target', load => {
       const { left, right, pose, punch, a } = hands();
       const swing = PUNCHES[load];
       const side = load === 'left' ? -1 : 1;
@@ -111,11 +131,11 @@ describe('bare-handed punches', () => {
       const arm = load === 'left' ? a.left : a.right;
       const rest = wrist.position.clone();
       pose({ swing: 'load', load, swingP: 0.055 });
-      expect(side * (wrist.position.x - rest.x)).toBeGreaterThan(0.03);
-      const low = wrist.position.y;
-      expect(low).toBeLessThan(rest.y - 0.01);
+      const partial = wrist.position.clone();
       pose({ swingP: 0.16 });
-      expect(wrist.position.y).toBeGreaterThan(low);
+      expect(side * (wrist.position.x - rest.x)).toBeGreaterThan(0.03);
+      expect(partial.distanceTo(rest)).toBeLessThan(wrist.position.distanceTo(rest));
+      expect(partial.distanceTo(wrist.position) + partial.distanceTo(rest)).toBeCloseTo(wrist.position.distanceTo(rest));
       for (const hand of [left, right]) {
         expect(Math.abs(hand.position.x / hand.position.z)).toBeLessThan(0.7);
         expect(hand.position.y).toBeGreaterThan(-0.18);
@@ -136,6 +156,17 @@ describe('bare-handed punches', () => {
       expect(arm.alignForearm).toBe(0);
     },
   );
+
+  it('drives the jab straight out of guard without a backwards twitch', () => {
+    const { left, punch } = hands();
+    let last = left.position.x / -left.position.z;
+    for (let frame = 1; frame <= 16; frame++) {
+      punch(jab, jab.impact! * frame / 16);
+      const x = left.position.x / -left.position.z;
+      expect(x).toBeGreaterThan(last);
+      last = x;
+    }
+  });
 
   it('keeps the cross straight, swings the hook outside and scoops the uppercut underneath', () => {
     const mid = (load: 'up' | 'right' | 'thrust') => {
