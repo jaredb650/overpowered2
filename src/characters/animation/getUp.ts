@@ -173,8 +173,10 @@ declare module '../../core/contracts' {
      * the foot kept planted. Call it each frame it should hold; it eases in, and once no longer called it fades as a buckle does.
      */
     buckleLeg?(side: number, amount: number): void;
+    /** A physical stumble may temporarily reclaim the hand covering a wound. */
+    needsSupport?: boolean;
     /** Change the stance after physics has already taken the impulse on the struck limb. */
-    braceImpact?(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3, profile?: ContactProfile): void;
+    braceImpact?(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3, profile?: ContactProfile, impactSpeed?: number): void;
     /**
      * A hand goes to a wound and stays until `seconds` run out. This is the hold that section 14.6 of the design asks for.
      * With `delay`, it starts that many seconds on (a flinch first, then the hand), unless a hand is already on a wound.

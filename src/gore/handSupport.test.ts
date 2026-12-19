@@ -25,14 +25,14 @@ beforeAll(async () => {
   ctx = makeCtx({ physics, render: { scene, decals: { add() {}, splat() {}, clear() {} } } as unknown as Ctx['render'] });
   gore = createGoreSystem(ctx);
   gore.init();
-  physics.addStaticBox(vec(0, -0.5, 0), vec(400, 0.5, 400), null, 'concrete');
+  physics.addStaticBox(vec(0, -0.5, 0), vec(650, 0.5, 400), null, 'concrete');
 });
 
 interface Take {
   height?: number;
   off?: boolean;
   scripted?: boolean;
-  event?: 'remove' | 'impact' | 'takeover' | 'weaken' | 'drop' | 'minor' | 'late' | 'lateWeak' | 'jump' | 'tilt';
+  event?: 'remove' | 'impact' | 'takeover' | 'weaken' | 'drop' | 'minor' | 'late' | 'lateWeak' | 'jump' | 'tilt' | 'strain' | 'renew' | 'vanish';
   ledgeEnd?: number;
   next?: 'step' | 'flat' | 'blocked' | 'sensor' | 'void' | 'high' | 'rail' | 'drop';
   speed?: number;
@@ -50,12 +50,14 @@ interface Take {
   narrow?: number;
   motion?: 'lift' | 'turn' | 'slide';
   off6?: boolean;
+  sustain?: boolean;
+  friction?: number;
 }
 
 // Separate stations so each collider can be left in place while the scene is reused.
 let offset = 0;
 function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.65, led = true, side = 1,
-  weak, hz = 60, wall, next, distance = 0.74, wallOff, sensor, miss, told, yaw = 0, narrow, motion, off6 }: Take = {}) {
+  weak, hz = 60, wall, next, distance = 0.74, wallOff, sensor, miss, told, yaw = 0, narrow, motion, off6, sustain, friction }: Take = {}) {
   const dt = 1 / hz;
   const front = wall === 'front';
   const origin = vec(offset, 0, 0);
@@ -73,6 +75,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     .setCollisionGroups(groups(CG.World, 0xffff)).setFriction(0.8), mover)
     : physics.addStaticBox(center, half, facing, 'concrete');
   if (sensor) box.setSensor(true);
+  if (friction != null) box.setFriction(friction);
   if (next && next !== 'void') {
     const z = ledgeEnd + 0.055, depth = next === 'rail' ? 0.045 : 0.87;
     const at = vec(side * 0.68, height - 0.05 + (next === 'high' ? 0.165 : next === 'step' ? -0.048 : 0), z + depth/2)
@@ -123,6 +126,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     if (miss) rag.handCollider(side > 0 ? H.handL : H.handR)!.setSolverGroups(0);
     const shoulder = vec();
     let shifted = false, loadedAgain = 0, inFlight = 0, transitionSpeed = 0;
+    let regained = 0, interrupted = false, maxPressure = 0;
     let acted = false, reached = false, lost = false, maxLoad = 0, impulse = 0, minGap = Infinity, low = Infinity;
     let hold = 0, jointGap = 0, maxGap = 0, slip = 0;
     let lastLift = 0, lowerSpeed = 0, carried = 0;
@@ -130,11 +134,12 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     let maxPush = 0, descent = 0, peak = -Infinity, retreat = 0, withdrawal = 0;
     for (let i = 0; i < hz * 2 && gore.downed(c); i++) {
       const support = drive.handSupport;
-      const ready = event === 'late' || event === 'lateWeak' ? support?.phase === 'release' : support?.phase === 'hold' && support.load > 0.25;
+      const ready = event === 'vanish' ? support?.transferred && support.phase === 'reach' :
+        event === 'late' || event === 'lateWeak' ? support?.phase === 'release' : support?.phase === 'hold' && support.load > 0.25;
       if (event && !acted && ready) {
         acted = true;
         if (event === 'takeover') anim.scriptPosture(postureShape('bound'));
-        if (event === 'remove') physics.world.removeCollider(box, true);
+        if (event === 'remove' || event === 'vanish') physics.world.removeCollider(box, true);
         if (event === 'weaken' || event === 'lateWeak') gore.setStrength(c, { armL: 0, armR: 1, legL: 1, legR: 1, trunk: 1, neck: 1 });
         if (event === 'drop') {
           // No new impulse. The fall must start with exactly this motion.
@@ -146,7 +151,8 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
           expect(vec().copy(arm.body.linvel())).toEqual(v);
           expect(vec().copy(arm.body.angvel())).toEqual(w);
         }
-        if (event === 'minor') gore.knockdown(c, { cost: 0.1 });
+        if (event === 'strain') gore.setStrength(c, { armL: 0.52, armR: 0.52, legL: 1, legR: 1, trunk: 1, neck: 1 });
+        if (event === 'minor' || event === 'renew') gore.knockdown(c, { cost: 0.1 });
         if (event === 'impact' || event === 'late') {
           const point = c.bones[H.chest]!.getWorldPosition(vec());
           gore.knockdown(c, { impulses: [{ bone: H.chest, point, impulse: vec(-110, 0, 0) }], cost: 0.95 });
@@ -166,18 +172,27 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
         } else box.setRotation(new THREE.Quaternion().setFromAxisAngle(vec(0, 1), yaw - time * 0.38 - jump));
       }
       if (led) {
-        speed *= Math.exp(-2.6 * dt);
+        if (!sustain || i * dt >= 0.7) speed *= Math.exp(-2.6 * dt);
         pos.addScaledVector(forward, speed * dt);
-        if (front) pos.addScaledVector(toward, Math.min(0, distance - 0.35 - pos.dot(toward) + origin.dot(toward)));
+        if (front || (sustain && wall)) pos.addScaledVector(toward, Math.min(0, distance - 0.35 - pos.dot(toward) + origin.dot(toward)));
         input.speed = speed;
         anim.setLocomotion(input);
-        gore.steer(c, pos, yaw, i * dt < 0.7);
+        gore.steer(c, pos, yaw, i * dt < (sustain ? 1.05 : 0.7));
         gore.prePhysics(dt);
       }
       physics.step(dt);
       gore.update();
       c.root.updateMatrixWorld(true);
       const plant = drive.handSupport;
+      if (plant) {
+        if (plant.phase === 'hold') maxPressure = Math.max(maxPressure, plant.pressure);
+        else expect(plant.pressure).toBe(0);
+        if (plant.loss) {
+          expect(plant.spring).toBe(0);
+          expect(plant.load).toBe(0);
+          expect(plant.wall?.push ?? 0).toBe(0);
+        }
+      }
       if (plant?.transferred) {
         shifted = true;
         if (plant.phase === 'reach') {
@@ -191,7 +206,10 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
         } else if (plant.phase === 'hold') loadedAgain += plant.impulse;
       }
       if (plant && !initial.lengthSq()) initial.copy(plant.point);
-      if (acted) expect(plant?.spring).toBe(0);
+      if (acted && event === 'renew') {
+        if (plant?.loss === 'impact' && !plant.spring && !plant.load) interrupted = true;
+        if (interrupted && plant?.phase === 'hold') regained += plant.impulse;
+      } else if (acted && event !== 'strain') expect(plant?.spring).toBe(0);
       expect(anim.balancePlant).toBeNull();
       if (gore.downed(c)) {
         expect(owned.get(c)?.rag).toBe(rag);
@@ -232,7 +250,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
       minGap = Math.min(minGap, gap);
     }
     if (event) expect(acted).toBe(true);
-    const out = { shifted, loadedAgain, inFlight, transitionSpeed, reached, hold, maxGap, slip, maxLoad, maxPush, descent, retreat, withdrawal, minGap, low, impulse,
+    const out = { maxPressure, regained, interrupted, shifted, loadedAgain, inFlight, transitionSpeed, reached, hold, maxGap, slip, maxLoad, maxPush, descent, retreat, withdrawal, minGap, low, impulse,
       jointGap, lowerSpeed, lost, loss: drive.handSupport?.loss, back: gore.handedBack(c), carried };
     if (process.env.LOG) console.log(JSON.stringify(out));
     return out;
@@ -461,5 +479,61 @@ describe('momentum across two successive supports', () => {
     expect(r.shifted).toBe(true);
     expect(r.loadedAgain).toBe(0);
     expect(r.lost).toBe(true);
+  });
+});
+
+describe('a sustained stumble along cover', () => {
+  const moving = { sustain: true, speed: 1.2 };
+
+  it.each([30, 60, 120])('replants on the same desk or rail at %i Hz and needs a fresh reaction', hz => {
+    for (const narrow of [undefined, 0.41]) {
+      const r = take({ ...moving, hz, narrow });
+      expect(r.shifted).toBe(true);
+      expect(r.inFlight).toBeGreaterThan(2);
+      expect(r.loadedAgain).toBeGreaterThan(0.3);
+      expect(r.maxPressure).toBeGreaterThan(0);
+      expect(r.jointGap).toBeLessThan(0.03);
+      expect(r.back).toBe('stand');
+      if (!narrow) expect(r.hold).toBeGreaterThan(0.4);
+    }
+  });
+
+  it('abandons the second reach if cover disappears mid-flight', () => {
+    const r = take({ ...moving, event: 'vanish' });
+    expect(r.shifted).toBe(true);
+    expect(r.loadedAgain).toBe(0);
+    expect(r.loss).toBe('edge');
+    expect(r.back).toBe('stand');
+  });
+
+  it('keeps a loaded palm on the wall longer and gets less purchase on a slick face', () => {
+    const wall = { ...moving, wall: 'side' as const };
+    const ordinary = take({ wall: 'side' });
+    const held = take(wall);
+    const slick = take({ ...wall, friction: 0.01 });
+    expect(held.hold).toBeGreaterThan(ordinary.hold + 0.1);
+    expect(held.maxPush).toBeGreaterThan(0.8);
+    expect(slick.maxPush).toBeLessThan(held.maxPush - 0.2);
+    expect(slick.maxLoad).toBeLessThan(held.maxLoad);
+    expect(held.back).toBe('stand');
+  });
+
+  it('can lose a loaded arm to partial injury before a push or replant', () => {
+    for (const wall of [undefined, 'side'] as const) {
+      const r = take({ ...moving, wall, event: 'strain' });
+      expect(r.impulse).toBeGreaterThan(0);
+      expect(r.loss).toBe('overload');
+      expect(r.shifted).toBe(false);
+      expect(r.maxPush).toBeLessThan(0.1);
+      expect(r.back).toBe('stand');
+    }
+  });
+
+  it('releases on a renewed hit, then catches the continuing stumble from scratch', () => {
+    const r = take({ ...moving, event: 'renew' });
+    expect(r.interrupted).toBe(true);
+    expect(r.regained).toBeGreaterThan(1);
+    expect(r.jointGap).toBeLessThan(0.03);
+    expect(r.back).toBe('stand');
   });
 });

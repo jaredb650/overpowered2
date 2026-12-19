@@ -17,6 +17,8 @@ import { placeRecovery } from '../characters/bodyCollision';
 import { CG, type CharacterAnimation, type RayHit } from '../core/contracts';
 import { Recovery } from '../core/recovery';
 import { humanChain } from './selfContact';
+import { balanceTraits } from './balanceTraits';
+import { FallIntent, HandIntent, prepareRise } from './fallIntent';
 import { GroundLoad, stepWeight } from './supportLoad';
 import { DevFlags } from '../core/devflags';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
@@ -275,6 +277,8 @@ interface Arm {
   readonly wrist: THREE.Vector3;
   readonly goal: THREE.Vector3;
   reachWeight: number;
+  readonly intent: HandIntent;
+  available: number;
   /** Start of compression in this fall and the load which set its rate. */
   yieldAt: number;
   yieldRate: number;
@@ -358,6 +362,7 @@ export class Reflex {
   effort = 0;
   progress = 0;
   private arms: Arm[] = [];
+  private readonly fall = new FallIntent();
   private legs: Leg[] = [];
   private spine: RagPart | null = null;
   private head: RagPart | null = null;
@@ -500,7 +505,7 @@ export class Reflex {
         }
         this.arms.push({
           shoulder: part, elbow: below, side, rest: rest.normalize(), upper, fore, phase: this.muscle.random() * Math.PI * 2,
-          tip, wrist, goal: new THREE.Vector3(), reachWeight: 0, yieldAt: -1, yieldRate: 1,
+          tip, wrist, intent: new HandIntent(), available: 0, goal: new THREE.Vector3(), reachWeight: 0, yieldAt: -1, yieldRate: 1,
           wall: new THREE.Vector3(), wallAt: -1, ledge: new THREE.Vector3(), ledgeAt: -1, clutch: false,
         });
       }
@@ -518,6 +523,7 @@ export class Reflex {
         at.z += (bind[o + 2]! - bind[c + 2]!) / this.arms.length;
       }
     }
+    this.fall.reset();
     this.seize?.rebind();
     if ((this.phase === 'struggle' || this.pushed) && !this.canPush()) {
       this.abortStruggle();
@@ -657,6 +663,7 @@ export class Reflex {
       this.roomAt = 0;
       this.ceiling = null;
       this.groundIn = 0;
+      this.fall.reset();
     }
     if (phase === 'fall' || phase === 'lying') this.lead = this.post = 0;
     if (phase !== 'struggle') this.slump = -1;
@@ -874,7 +881,7 @@ export class Reflex {
       for (const part of rag.parts) if (part.parent) this.keep[part.bone]!.copy(part.muscle!.pose);
       seize.sample(rag, dt);
       const w = seize.weight;
-      if (this.phase === 'fall') this.poseFall(hips, chest);
+      if (this.phase === 'fall') this.poseFall(hips, chest, dt);
       else if (this.phase === 'lying') {
         this.poseLying(chest);
         if (this.rollLeft > 0 && this.dying < 0) this.rolling(dt);
@@ -895,7 +902,7 @@ export class Reflex {
       if (!seize.active) this.seize = null;
       return;
     }
-    if (this.phase === 'fall') this.poseFall(hips, chest);
+    if (this.phase === 'fall') this.poseFall(hips, chest, dt);
     else if (this.phase === 'lying') {
       this.poseLying(chest);
       if (this.rollLeft > 0 && this.dying < 0) this.rolling(dt);
@@ -982,7 +989,8 @@ export class Reflex {
   private support(hips: RagPart, dt: number): void {
     if (!Recovery.rise || this.phase === 'fall' || this.dying >= 0 || this.seize?.active ||
         !humanChain(this.rag.source.rig)) return;
-    if (this.phase === 'lying' && this.time + 0.16 < this.lie) return;
+    // Even early in a long rest a collapsing floor can put the body back in flight.
+    if (this.phase === 'lying' && this.time + 0.16 < this.lie && hips.v.y >= -1.6 * this.rag.throwScale) return;
     const stage = this.stage ??= new GroundLoad();
     stage.sample(this.rag, dt);
     if (!stage.base) {
@@ -1089,7 +1097,19 @@ export class Reflex {
     bones[0]!.position.copy(_a);
   }
 
-  private poseFall(hips: RagPart, chest: RagPart): void {
+  /** Recheck both joints and the actual hand after damage or a grip change. */
+  private availableArms(): number {
+    let count = 0;
+    for (const arm of this.arms) {
+      const upper = arm.shoulder.muscle!, lower = arm.elbow?.muscle;
+      arm.available = !lower || lower.broken || upper.broken || !arm.wrist.lengthSq() || (arm.side < 0 && this.anim.rightHandBusy)
+        ? 0 : Math.min(upper.strengthTo, lower.strengthTo);
+      if (arm.available >= ReflexTuning.reachFrom) count++;
+    }
+    return count;
+  }
+
+  private poseFall(hips: RagPart, chest: RagPart, dt: number): void {
     const t = ReflexTuning;
     _fall.set(hips.v.x, 0, hips.v.z);
     if (_fall.lengthSq() < 0.25) {
@@ -1101,19 +1121,43 @@ export class Reflex {
     const facing = _front.dot(_fall);
     const height = chest.p.y - this.groundY;
     const tipped = 1 - clamp(_up.y);
-    const brace = clamp(Math.max(1 - smoothstep(t.braceLow, t.braceHigh, height), tipped * 0.8));
+    const heightBrace = clamp(Math.max(1 - smoothstep(t.braceLow, t.braceHigh, height), tipped * 0.8));
     const w = this.age * t.flailRate + this.seed;
     const forward = clamp(facing * 0.5 + 0.5);
     // Thrown, the first thing anybody does is cover their face. Knocked cold, nothing does anything.
-    const guard = this.plank || this.knockout ? 0 : this.guarding(hips);
+    const blast = this.plank || this.knockout ? 0 : this.guarding(hips);
     const falling = chest.v.y < -t.yieldFalling * this.rag.throwScale;
     const slack = this.knockout && this.age < t.koSeconds;
-    if (Recovery.brace && KNOCK_PASS && !slack && !this.seize && this.dying < 0 && humanChain(this.rag.source.rig)) {
+    const active = Recovery.brace && KNOCK_PASS && !slack && !this.seize && this.dying < 0 && humanChain(this.rag.source.rig);
+    const traits = balanceTraits(this.rag.source.root);
+    const alone = active && this.availableArms() < 2;
+    const wound = this.woundPart;
+    const pain = smoothstep(t.painFrom, 0.85, this.hurt);
+    if (active) {
+      this.fall.sample(this.rag, chest, this.head, this.age, dt, traits);
       this.stage ??= new GroundLoad();
       this.stage.readArms(this.rag, stepWeight(this.rag));
     }
+    // For a topple the feet still resist gravity. Keep the reach low until
+    // the trunk tips, except on a fast descent or toward a wall.
+    const free = Math.max(smoothstep(4, 7, -chest.v.y), 1 - this.fall.normal.y);
+    const tippedBrace = heightBrace * smoothstep(0, 0.1, this.fall.urgency);
     for (let i = 0; i < this.arms.length; i++) {
       const arm = this.arms[i]!;
+      const intent = arm.intent;
+      const ledgeTime = this.age - arm.ledgeAt;
+      const ledge = arm.ledgeAt >= 0 && ledgeTime < 0.16;
+      if (active) {
+        const protect = wound && wound !== arm.shoulder && wound !== arm.elbow && arm.available >= t.reachFrom;
+        intent.select(this.fall, traits, arm.side, arm.available, alone,
+          protect ? pain * (alone || traits.side !== arm.side || this.woundRegion === 'abdomen' ? 0.85 : 0.22) : 0, blast);
+      }
+      // A loaded hand completes its compression, even when the torso has already stopped.
+      const usable = !active || arm.available >= t.reachFrom;
+      const committed = active && usable && (arm.yieldAt >= 0 || ledge);
+      const guard = !usable ? 0 : committed || !active ? blast : intent.cover;
+      const catchWeight = committed ? 1 : lerp(tippedBrace * arm.available, intent.brace, clamp(0.35 + free));
+      const brace = !active ? heightBrace : lerp(catchWeight, heightBrace * arm.available, smoothstep(0, 0.15, blast));
       const a = Math.sin(w + arm.phase);
       const b = Math.cos(w * 0.7 + arm.phase);
       // Wide and wheeling, in the chest's axes.
@@ -1122,7 +1166,7 @@ export class Reflex {
       _dir.normalize();
       // Out toward the floor it is falling at. Backward there is little reach behind a shoulder, so it goes out to the side.
       _a.copy(_fall).multiplyScalar(lerp(0.5, 0.95, forward));
-      _a.addScaledVector(DOWN, 0.7).addScaledVector(_left, arm.side * lerp(0.6, 0.22, forward));
+      _a.addScaledVector(active ? this.fall.normal : UP, -0.7).addScaledVector(_left, arm.side * lerp(0.6, 0.22, forward));
       _a.normalize();
       _dir.lerp(_a, brace).normalize();
       const give = this.give(arm, brace, falling);
@@ -1130,27 +1174,29 @@ export class Reflex {
       // Ease out as the elbow folds, the body turns away, or the floor takes
       // precedence. Use the existing muscle targets, never pin a rigid body.
       const since = this.age - arm.wallAt;
-      const ledgeTime = this.age - arm.ledgeAt;
-      if (arm.elbow && arm.ledgeAt >= 0 && ledgeTime < 0.16 && guard <= 1e-3 && this.dying < 0 && !this.seize) {
+      if (usable && arm.elbow && ledge && guard <= 1e-3 && this.dying < 0 && !this.seize) {
         // Transfer from targeting the tread to bending against it. Nothing
         // attaches the wrist to the scenery if the support disappears.
         const strength = (1 - smoothstep(0.09, 0.16, ledgeTime)) * (1 - give);
-        _qKeepA.copy(arm.shoulder.muscle!.pose);
-        _qKeepB.copy(arm.elbow.muscle!.pose);
         this.guide(arm, arm.ledge, 0.8 * strength);
-        this.reach(arm, arm.ledge);
-        arm.shoulder.muscle!.pose.slerp(_qKeepA, 1 - strength);
-        arm.elbow.muscle!.pose.slerp(_qKeepB, 1 - strength);
-      } else if (arm.wallAt >= 0 && since >= 0 && since < 0.16 && guard <= 1e-3 && this.dying < 0 && !this.seize) {
+        this.blendReach(arm, arm.ledge, strength);
+      } else if (usable && arm.wallAt >= 0 && since >= 0 && since < 0.16 && guard <= 1e-3 && this.dying < 0 && !this.seize) {
         _a.copy(arm.wall).sub(arm.shoulder.p);
         const weight = (1 - smoothstep(0.085, 0.16, since)) * smoothstep(0.06, 0.22, _a.length())
           * smoothstep(0.48, 0.96, height) * smoothstep(-0.1, 0.1, _a.dot(_front));
-        if (weight > 0) {
-          _qKeepA.copy(arm.shoulder.muscle!.pose);
-          _qKeepB.copy(arm.elbow!.muscle!.pose);
-          this.reach(arm, arm.wall);
-          arm.shoulder.muscle!.pose.slerp(_qKeepA, 1 - weight);
-          arm.elbow!.muscle!.pose.slerp(_qKeepB, 1 - weight);
+        if (weight > 0) this.blendReach(arm, arm.wall, weight);
+      } else if (active && usable && wound && wound !== arm.shoulder && wound !== arm.elbow) {
+        // Begin drawing the hands back as the hips settle. A bounce can
+        // still reverse the motion before we transition to lying.
+        const settled = smoothstep(0, t.landHold, this.landed) * pain;
+        const hold = Math.max(committed ? 0 : intent.wound, settled);
+        if (hold > 1e-3) {
+          _b.copy(this.woundAt).applyQuaternion(wound.q).add(wound.p);
+          if (Recovery.contact && Recovery.reach && this.woundRegion === 'abdomen') {
+            _b.addScaledVector(_left, arm.side * 0.05);
+            this.guide(arm, _b, hold);
+          }
+          this.blendReach(arm, _b, hold);
         }
       }
       if (guard > 1e-3 && this.head) {
@@ -1172,7 +1218,7 @@ export class Reflex {
       arm.shoulder.muscle!.gain = gain;
       if (arm.elbow) arm.elbow.muscle!.gain = gain;
     }
-    const chin = lerp(t.fallChin, t.fallChinUp, forward);
+    const chin = lerp(lerp(t.fallChin, t.fallChinUp, forward), t.fallChin, active ? this.fall.danger : 0);
     const plank = this.plankLeft;
     if (plank >= 0.999) {
       this.head?.muscle!.pose.setFromAxisAngle(X_AXIS, chin);
@@ -1180,7 +1226,7 @@ export class Reflex {
     }
     for (let i = 0; i < this.legs.length; i++) {
       const leg = this.legs[i]!;
-      const pedal = Math.sin(w * 0.55 + leg.phase) * (1 - brace);
+      const pedal = Math.sin(w * 0.55 + leg.phase) * (1 - heightBrace);
       this.pose(leg, t.tuckHip * (0.7 + pedal * 0.5), t.tuckKnee * (0.75 - pedal * 0.4));
       if (plank > 1e-3 && this.plankPose) {
         leg.hip.muscle!.pose.slerp(this.plankPose[leg.hip.bone]!, plank);
@@ -1288,11 +1334,18 @@ export class Reflex {
     // A leg or the belly gets both hands clamped on it; anything else one, and a curl round the belly with the other.
     const both = STRENGTH_PASS && (region === 'abdomen' || isLegRegion(region));
     const gut = STRENGTH_PASS && felt && (region === 'abdomen' || (this.spine?.muscle!.strengthTo ?? 1) < 1);
+    const active = Recovery.brace && KNOCK_PASS && !this.knockout && !this.seize && this.dying < 0 &&
+      this.rollLeft <= 0 && humanChain(this.rag.source.rig);
+    const traits = balanceTraits(this.rag.source.root);
+    const alone = active && this.availableArms() < 2;
+    const rise = active && Recovery.rise && this.stage?.base && !this.anim.prone && this.canPush()
+      ? prepareRise(this.lie - this.time, chest.v.length(), chest.w.length(), this.hurt, traits) : 0;
     let clutching = false;
     for (let i = 0; i < this.arms.length; i++) {
       const arm = this.arms[i]!;
-      const able = arm.shoulder.muscle!.strengthTo >= t.reachFrom;
+      const able = (active ? arm.available : arm.shoulder.muscle!.strengthTo) >= t.reachFrom;
       arm.clutch = felt && able && (both || !clutching) && wound !== null && wound !== arm.shoulder && wound !== arm.elbow;
+      const post = able ? rise * (alone || arm.side === traits.side ? 0.7 : 0.35) : 0;
       if (arm.clutch) {
         clutching = true;
         _b.copy(this.woundAt).applyQuaternion(wound!.q).add(wound!.p);
@@ -1302,12 +1355,14 @@ export class Reflex {
           if (Recovery.contact && Recovery.reach && region === 'abdomen') {
             const offset = _d.subVectors(_b, chest.p).dot(_left);
             const crossing = smoothstep(0.035, 0.1, Math.abs(offset));
-            _b.addScaledVector(_left, arm.side * lerp(0.05, 0.012, crossing));
+            // Approach over the ribs before closing the gap between the palms.
+            if (active) _b.addScaledVector(_front, 0.12 * (1 - smoothstep(0.05, 0.32, this.time)));
+            _b.addScaledVector(_left, arm.side * lerp(active ? 0.025 : 0.05, 0.012, crossing));
             _b.addScaledVector(_up, -Math.sign(offset) * arm.side * 0.044 * crossing);
           } else _b.addScaledVector(_left, arm.side * 0.05);
         }
         if (Recovery.contact && Recovery.reach && (region === 'abdomen' || region === 'chest')) {
-          this.guide(arm, _b, smoothstep(0, 0.25, this.time));
+          this.guide(arm, _b, (1 - post) * smoothstep(0, 0.25, this.time + (active && gut ? 0.12 : 0)));
         }
         this.reach(arm, _b);
       } else if (felt) {
@@ -1317,6 +1372,13 @@ export class Reflex {
       } else {
         _dir.copy(DOWN).addScaledVector(_left, arm.side * 0.8);
         this.aim(arm, _dir.normalize(), 0.6);
+      }
+      if (post > 0) {
+        // Face down, draw the palm under the shoulder. On the back post beside the hip.
+        _b.copy(arm.shoulder.p).addScaledVector(_left, arm.side * 0.13)
+          .addScaledVector(_up, -arm.fore * lerp(0.3, 1.35, smoothstep(-0.6, 0.6, _front.y)));
+        _b.y = this.groundY + 0.075;
+        this.blendReach(arm, _b, post);
       }
     }
     for (let i = 0; i < this.legs.length; i++) {
@@ -1412,6 +1474,15 @@ export class Reflex {
     }
     const e = arm.elbow?.muscle;
     if (e) e.pose.setFromAxisAngle(e.hingeAxis, clamp(-bend, e.lo, e.hi));
+  }
+
+  private blendReach(arm: Arm, target: THREE.Vector3, weight: number): void {
+    const shoulder = arm.shoulder.muscle!, elbow = arm.elbow!.muscle!;
+    _qKeepA.copy(shoulder.pose);
+    _qKeepB.copy(elbow.pose);
+    this.reach(arm, target);
+    shoulder.pose.slerp(_qKeepA, 1 - weight);
+    elbow.pose.slerp(_qKeepB, 1 - weight);
   }
 
   /** Two-bone reach for a world point. The elbow goes out and back. */

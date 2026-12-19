@@ -580,6 +580,28 @@ describe('always on, the nearest few (gore overhaul 2, stage 4b)', () => {
     expect(pickNearest(rows([1, 2]), 4, 1.5, out)).toBe(2);
   });
 
+  it('moves the navigation anchor with the physical catch and steers from the new position', () => {
+    AlwaysOnTuning.count = 1;
+    const { ctx, spawn, frames, steered } = world();
+    const e = spawn('gunner', 7);
+    frames(1);
+    expect(e.physical).toBe(true);
+    e.stagger = 0.2;
+    e.velocity.set(0, 0, 0);
+    const x = e.position.x;
+    const travel = vi.fn((_c: CharacterInstance, dt: number, _px: number, _pz: number, step: THREE.Vector3) => {
+      step.x += 0.6 * dt;
+    });
+    ctx.gore.stanceTravel = travel;
+    frames(6);
+    expect(travel).toHaveBeenCalledTimes(6);
+    expect(e.position.x - x).toBeCloseTo(0.06, 5);
+    expect(steered.at(-1)!.at.x).toBeCloseTo(e.position.x, 5);
+    ctx.gore.stanceTravel = () => {};
+    frames(3);
+    expect(e.position.x - x).toBeCloseTo(0.06, 5);
+  });
+
   it('the nearest N in view within 15 m are taken with no hit, at full strength, kept for good; the rest stay on their animation', () => {
     AlwaysOnTuning.count = 3;
     const { manager, spawn, calls, bodies, frames } = world();

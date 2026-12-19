@@ -22,6 +22,58 @@ export class Counterstep {
   private load = 0;
   private brace = 0;
   private drive = 0;
+  private sampleAt = -1;
+  private worldX = 0;
+  private worldZ = 0;
+  private left = 0.5;
+  private across = 0;
+  private along = 0;
+  urgency = 0;
+  redirected = false;
+
+  get tracking(): boolean { return this.age - this.sampleAt < 0.05; }
+
+  /** The capture point already includes the pendulum's velocity term.
+   * Project only through reaction latency and filter in world space. The
+   * physical root may have a different heading until animation runs. */
+  predict(dx: number, dz: number, vx: number, vz: number, left: number, dt: number, height: number, latency: number): void {
+    const lead = 0.045 * latency;
+    const k = this.tracking ? 1 - Math.exp(-42 * dt) : 1;
+    this.worldX += k * ((dx + lead * vx) / height - this.worldX);
+    this.worldZ += k * ((dz + lead * vz) / height - this.worldZ);
+    this.left += k * (left - this.left);
+    this.sampleAt = this.age;
+  }
+
+  aim(yaw: number): void {
+    this.urgency = 0;
+    if (!this.tracking) return;
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    this.across = this.worldX * c - this.worldZ * s;
+    this.along = this.worldX * s + this.worldZ * c;
+    const distance = Math.hypot(this.across, this.along);
+    this.urgency = smoothstep(0.055, 0.155, distance);
+  }
+
+  /** Commit at lift-off. Free the lighter foot on a stronger shove,
+   * unless stepping with that foot would cross the legs. */
+  selectLead(preference: number): number {
+    if (this.urgency > 0.24) {
+      this.lead = Math.abs(this.across) > 0.044 ? Math.sign(this.across)
+        : Math.abs(this.left - 0.5) > 0.12 ? Math.sign(0.5 - this.left) : preference;
+    }
+    return this.lead;
+  }
+
+  /** In body heights, from the selected ankle's home position. */
+  target(out: { x: number; y: number }, x: number, z: number, skill: number): void {
+    const side = this.lead;
+    const reachX = side * Math.max(0.018, this.across * side - 0.024);
+    const reachZ = this.along;
+    const scale = Math.min(skill, 0.177 / Math.hypot(reachX, reachZ));
+    out.x = side * Math.abs(x) * (1 - this.urgency) + reachX * scale * this.urgency;
+    out.y = z * (1 - this.urgency) + reachZ * scale * this.urgency;
+  }
 
   begin(side: number): void {
     this.clear();
@@ -53,6 +105,13 @@ export class Counterstep {
     this.supported = 0;
     this.held = planted ? this.held + dt : 0;
     this.load *= Math.exp(-dt * (this.used ? 5.7 : 1.4));
+    // A single impact can leave enough momentum for a second step.
+    // Ignore the apparent imbalance while the support midpoint is moving.
+    if (this.canTransfer && this.urgency > 0.6 && this.urgency > this.load) {
+      this.load = this.urgency;
+      this.x = clamp(this.across * 7, -1, 1);
+      this.z = clamp(this.along * 7, -1, 1);
+    }
     const demand = this.load * (1 - smoothstep(0.43, 0.69, this.age));
     // First yield under the loaded knee, then let the trailing foot
     // arrest that motion. Use the same spring through contact and recoil.
@@ -64,30 +123,28 @@ export class Counterstep {
     this.twist = -0.29 * this.brace;
   }
 
-  get ready(): boolean {
-    return !this.used && this.age >= 0.18 && this.age <= 0.5 && this.held >= 0.022 && this.delayed === 0 && this.load > 0.2;
+  private get canTransfer(): boolean {
+    return !this.used && this.age >= 0.18 && this.age <= 0.5 && this.held >= 0.022 && this.delayed === 0;
   }
 
-  /** Test an offset away from the other leg, a shorter step and then the
-   * original stance. Decline the entire transfer at an unsupported edge. */
+  get ready(): boolean { return this.canTransfer && this.load > 0.2; }
+
+  /** Try the full reach, then a shorter step. Decline the entire transfer at an unsupported edge. */
   choose(to: { x: number; z: number }, height: number, yaw: number, ground: number, test?: SupportHeight): number {
     this.used = true;
     const step = -this.lead;
     const co = Math.cos(yaw),
       si = Math.sin(yaw);
-    const dx = step * height * Math.min(0.102, 0.071 * this.load + 0.047 * Math.max(0, this.x * step));
+    // Follow a sustained lateral shove without crossing the midline.
+    // A reversal still steps outwards, as does a second independent hit.
+    const width = Math.min(0.102, 0.071 * this.load + 0.047 * Math.max(0, this.x * step));
+    const dx = step * height * (this.urgency > 0.6 ? clamp(width + 0.12 * Math.min(0, this.x * step), -0.042, width) : width);
     const dz = height * clamp(this.z * 0.12, -0.14, 0.14);
     for (const r of [1, 0.55]) {
       const x = to.x + r * (co * dx + si * dz);
       const z = to.z + r * (co * dz - si * dx);
-      const h = test ? test(x, ground, z) : ground;
-      if (!(Math.abs(h - ground) < height * 0.08)) continue;
-      if (
-        test &&
-        (!(Math.abs(test(x + si * height * 0.067, ground, z + co * height * 0.067) - h) < height * 0.025) ||
-          !(Math.abs(test(x - si * height * 0.029, ground, z - co * height * 0.029) - h) < height * 0.022))
-      )
-        continue;
+      const h = test ? soleHeight(x, z, height, yaw, ground, step, test) : ground;
+      if (!Number.isFinite(h)) continue;
       to.x = x;
       to.z = z;
       return h;
@@ -127,6 +184,11 @@ export class Counterstep {
   }
 
   clear(): void {
+    this.sampleAt = -1;
+    this.worldX = this.worldZ = this.across = this.along = 0;
+    this.left = 0.5;
+    this.urgency = 0;
+    this.redirected = false;
     this.retry = false;
     this.missed = 0;
     this.supported = 0;

@@ -11,6 +11,7 @@ import { Gore9 } from '../core/gore9';
 import { clamp, smoothstep } from '../core/math';
 import type { CollapseDrive } from './muscles';
 import type { Rag, RagPart } from './rag';
+import { stepWeight } from './supportLoad';
 import { HUMAN_HEIGHT } from './rigInfo';
 
 const down = new THREE.Vector3(0, -1, 0);
@@ -40,7 +41,7 @@ function able(part: RagPart): boolean {
   return !!m && m.role === 'arm' && !m.broken && m.strengthTo >= 0.5 && m.strength >= 0.4;
 }
 
-type Loss = 'impact' | 'arm' | 'edge' | 'miss' | 'travel' | 'pose';
+type Loss = 'impact' | 'arm' | 'edge' | 'miss' | 'travel' | 'pose' | 'overload';
 
 /** World faces may belong to a lift, or move directly (swing doors have no
  * Rapier parent). Carry the previous target through the collider's change
@@ -136,6 +137,14 @@ export class HandSupport implements BalancePlant {
   private palm?: RAPIER.Collider;
   private flank = false;
   private absorbed = 0;
+  /** Delay peeling off while momentum still has to go somewhere. */
+  private delay = 0;
+  private strain = 0;
+  private skid = 0;
+  private retried = false;
+  private checkedAhead = false;
+  /** Smoothed normal reaction as a fraction of body weight. */
+  pressure = 0;
   /** One more plant, only after a real palm reaction on the old face. */
   transferred = false;
   private transferSpeed?: THREE.Vector3;
@@ -236,26 +245,29 @@ export class HandSupport implements BalancePlant {
       && Math.abs(hit.point.y - this.point.y) < 0.012 * scale;
   }
 
-  /** An edge crossing can be a small vault to the next surface. Keep the
+  /** An edge crossing can be a small vault to the next surface. A sustained
+   * stumble can also overtake the hand on a continuous top. Keep the
    * same arm, drive and solver island. The fresh face must produce its
    * own impulse before the body may put its weight back on the palm. */
-  private nextTop(rag: Rag, drive: CollapseDrive, scale: number): boolean {
+  private nextTop(rag: Rag, drive: CollapseDrive, scale: number, same = false): boolean {
     if (!Gore9.brace || !Gore6.support || this.transferred || this.wall || this.phase !== 'hold' ||
         !this.palm || !this.surface || this.absorbed < 0.36*scale || !drive.stand?.reeling || drive.stand.told) return false;
     onward.set(relative.x, 0, relative.z);
     if (onward.lengthSq() < (0.22 * scale)**2) return false;
-    onward.normalize();
+    const speed = onward.length();
+    onward.divideScalar(speed);
+    const lead = same ? clamp(0.22 * speed / scale, 0.18, 0.29) : 0.155;
     for (let i = 0; i < 3; i++) {
       // Try a landing far enough past the end that the whole palm fits.
-      ray.copy(this.point).addScaledVector(onward, (0.155 + i*0.053)*scale);
+      ray.copy(this.point).addScaledVector(onward, (lead + i*0.053)*scale);
       ray.y += 0.13*scale;
       if (!rag.physics.raycastInto(ray, down, 0.235*scale, CG.World, hit) ||
-          hit.collider === this.collider || hit.normal.y < 0.98 || hit.distance < 0.081*scale ||
+          (hit.collider === this.collider) !== same || hit.normal.y < 0.98 || hit.distance < 0.081*scale ||
           !solidFace(hit.collider, true, scale)) continue;
       const face = hit.collider;
       target.copy(hit.point);
-      // The heel of the palm must land on the same top. A railing, sensor,
-      // or an obscured edge is a miss, even if the fingertips can reach it.
+      // The heel of the palm must land on the same top. A transverse rail
+      // is a miss, but a hand travelling along a rail can make contact.
       ray.addScaledVector(onward, -0.078*scale);
       if (!rag.physics.raycastInto(ray, down, 0.235*scale, CG.World, hit) || hit.collider !== face ||
           hit.normal.y < 0.98 || Math.abs(hit.point.y-target.y) > 0.009*scale) continue;
@@ -265,6 +277,11 @@ export class HandSupport implements BalancePlant {
       const d = to.length();
       if (d < 1e-4 || d > this.reach + 0.1*scale ||
           rag.physics.raycastInto(shoulder, to.divideScalar(d), d, CG.World, hit)) continue;
+      // A divider can be clear of the shoulder but in the wrist's path.
+      to.subVectors(target, this.point);
+      ray.copy(this.point);
+      ray.y += 0.07 * scale;
+      if (rag.physics.raycastInto(ray, to.normalize(), target.distanceTo(this.point), CG.World, hit)) continue;
       this.start.copy(this.wrist);
       this.transferSpeed = this.velocity.clone().clampLength(0, 1.45*scale);
       this.point.copy(target);
@@ -273,6 +290,7 @@ export class HandSupport implements BalancePlant {
       this.transferred = true;
       this.phase = 'reach';
       this.age = this.impulse = this.load = this.gap = this.absorbed = 0;
+      this.delay = this.pressure = this.skid = 0;
       return true;
     }
     return false;
@@ -282,6 +300,7 @@ export class HandSupport implements BalancePlant {
   private slide(wall: WallBrace, scale: number, dt: number): void {
     const sink = smoothstep(0.02, 0.235, this.age) * 0.14 * scale;
     to.copy(relative).clampLength(0, 1.35 * scale).multiplyScalar(smoothstep(0.035, 0.15, this.age) * dt);
+    to.y -= this.skid * scale * dt;
     to.y -= sink - wall.sink;
     wall.sink = sink;
     this.point.add(to.addScaledVector(wall.normal, -to.dot(wall.normal)));
@@ -314,6 +333,11 @@ export class HandSupport implements BalancePlant {
       this.wrist.copy(this.start);
     }
     this.loss = loss;
+    if (loss) {
+      this.load = 0;
+      if (this.wall) this.wall.push = 0;
+    }
+    this.pressure = 0;
     this.collider = null;
     this.surface = undefined;
     this.outgoing = this.blend;
@@ -346,6 +370,38 @@ export class HandSupport implements BalancePlant {
       && (!palm || rag.handCollider(this.side > 0 ? H.handL : H.handR) === palm);
   }
 
+  /** Only a real palm reaction can prolong a catch. Filter the initial slap
+   * over several physics steps so one solver spike cannot break a good arm. */
+  private carryLoad(rag: Rag, drive: CollapseDrive, scale: number, dt: number): void {
+    const upper = this.fore.parent!.muscle!, fore = this.fore.muscle!;
+    const strength = Math.min(upper.strengthTo, upper.strength, fore.strengthTo, fore.strength);
+    const speed = relative.length() / scale;
+    // Contact impulses are from the last physics substep, not the render frame.
+    const force = this.impulse / stepWeight(rag);
+    this.pressure += (force - this.pressure) * (1 - Math.exp(-dt / 0.045));
+    const traction = clamp(this.collider!.friction() / 0.8);
+    const capacity = strength * (0.7 + 0.3 * traction);
+    const demand = 0.48 * speed + 2.1 * Math.min(0.27, this.pressure);
+    this.strain = Math.max(0, this.strain + dt * (demand / capacity - 1));
+    this.skid = clamp(1 - capacity + 3 * this.strain);
+    if (this.strain > 0.075) return this.release('overload');
+
+    // Stay folded while still moving hard against the face. Bound the
+    // extra time even if a moving platform keeps feeding the contact.
+    const bearing = smoothstep(0, 0.045, this.pressure);
+    if (this.age > 0.085 && this.impulse > 0) {
+      this.delay = Math.min(0.19, this.delay + dt * bearing * smoothstep(0.84, 1.22, speed));
+    }
+    // If the shoulder has passed the hand, reach ahead before it gets
+    // dragged behind the back. An unloaded hand cannot simply stick again.
+    if (!this.wall && !this.transferred && !this.checkedAhead && speed > 0.9 && strength > 0.65 &&
+        (this.age >= 0.14 || this.gap > 0.035) &&
+        to.subVectors(this.fore.parent!.p, this.point).setY(0).dot(relative) > 0.045 * scale * scale * speed) {
+      this.checkedAhead = true;
+      this.nextTop(rag, drive, scale, true);
+    }
+  }
+
   private bear(rag: Rag, drive: CollapseDrive, dt: number, scale: number): void {
     const wall = this.wall;
     const stand = drive.stand!;
@@ -353,7 +409,6 @@ export class HandSupport implements BalancePlant {
     this.impulse = 0;
     if (stand.since <= dt + 1e-6 && this.blend > 0) return this.release('impact');
     if (!this.usable(rag)) return this.release('arm');
-    if (wall && !stand.reeling) return this.release(null);
     relative.copy(drive.drift);
     if (this.surface) {
       if (!this.surface.follow(this.point, wall, scale, dt)) return this.release('edge');
@@ -366,7 +421,7 @@ export class HandSupport implements BalancePlant {
     if (this.phase === 'hold') {
       if (wall) this.slide(wall, scale, dt);
       else {
-        const slip = smoothstep(0.03, 0.15, this.age) * Math.min(0.92, 1.25 * scale / Math.max(0.1, relative.length()));
+        const slip = smoothstep(0.03, 0.15, this.age) * Math.min(0.92 + 0.4 * this.skid, 1.25 * scale / Math.max(0.1, relative.length()));
         this.point.x += relative.x * slip * dt;
         this.point.z += relative.z * slip * dt;
       }
@@ -375,6 +430,7 @@ export class HandSupport implements BalancePlant {
       if (!this.nextTop(rag, drive, scale)) this.release('edge');
       return;
     }
+    if (wall && !stand.reeling) return this.release(null);
 
     reaction = 0;
     if (this.phase === 'hold' || this.age > 0.11) {
@@ -415,6 +471,14 @@ export class HandSupport implements BalancePlant {
     this.blend = 1;
     this.lift = 0;
     this.gap = reaction > 0 ? 0 : this.gap + dt;
+    const adaptive = Gore9.brace && this.surface && stand.reeling;
+    if (adaptive) {
+      this.carryLoad(rag, drive, scale, dt);
+      if (this.phase !== 'hold') return;
+    }
+    const recovery = this.age - this.delay;
+    const contact = adaptive ? 1 - smoothstep(0, wall ? 0.075 : 0.065, this.gap) : 1;
+    const weight = contact * (1 - 0.45 * this.skid);
     if (wall) {
       wall.absorbed += reaction;
       // A free stumble's moving animation target should not keep tugging
@@ -426,17 +490,18 @@ export class HandSupport implements BalancePlant {
         drive.drift.z += wall.normal.z * brake;
       }
       const pressure = clamp(wall.absorbed / (5 * scale));
-      this.load = pressure * smoothstep(0, 0.105, this.age) * (1 - smoothstep(0.125, 0.25, this.age));
-      if (reaction > 0) wall.push = pressure * smoothstep(0.115, 0.265, this.age);
+      this.load = pressure * weight * smoothstep(0, 0.105, this.age) * (1 - smoothstep(0.125, 0.25, recovery));
+      if (reaction > 0) wall.push = pressure * (1 - this.skid) * smoothstep(0.115, adaptive ? 0.25 : 0.265, recovery);
+      else wall.push = Math.min(wall.push, contact);
     } else {
       this.absorbed += reaction;
-      const pressure = this.flank || this.transferred ? clamp(this.absorbed / (3 * scale)) : 1;
-      this.load = pressure * smoothstep(0, 0.085, this.age) * (1 - smoothstep(0.095, 0.215, this.age));
+      const pressure = this.flank || this.transferred || adaptive ? clamp(this.absorbed / (3 * scale)) : 1;
+      this.load = pressure * weight * smoothstep(0, 0.085, this.age) * (1 - smoothstep(0.095, 0.215, recovery));
     }
     // A sliding hand can unload for two 30 Hz frames as weight changes feet.
     // The face itself must still be there on every one of those frames.
     if (this.gap > (wall ? 0.075 : 0.065)) this.release('miss');
-    else if (this.age >= (wall ? 0.27 : 0.215) || !stand.reeling) this.release(null);
+    else if (recovery >= (wall ? 0.27 : 0.215) || !stand.reeling) this.release(null);
   }
 
   sample(rag: Rag, drive: CollapseDrive, dt: number): BalancePlant | null {
@@ -463,7 +528,7 @@ export class HandSupport implements BalancePlant {
     const wall = this.wall;
     wall?.face(drive);
     if (this.phase !== 'release') this.bear(rag, drive, dt, scale);
-    else if (wall && !this.loss && stand.since <= dt + 1e-6) this.release('impact');
+    else if (!this.loss && stand.since <= dt + 1e-6) this.release('impact');
     else if (this.spring && !this.usable(rag)) this.release('arm');
     if (this.phase === 'release') {
       const t = clamp(this.age / (this.loss ? 0.12 : 0.18));
@@ -479,7 +544,21 @@ export class HandSupport implements BalancePlant {
           this.velocity.sub(this.wrist).multiplyScalar(-1 / dt).clampLength(0, 2.2 * scale);
         }
       } else this.lift = 0.1 * scale * Math.sin(t * Math.PI);
-      if (t >= 1) this.phase = 'done';
+      if (t >= 1) {
+        this.phase = 'done';
+        // A new shove may send the body towards a different face or arm.
+        // Let go completely, then allow one fresh search with the new drift.
+        if (this.loss === 'impact' && !this.retried && Gore9.brace && Gore6.support &&
+            stand.reeling && !stand.told && drive.drift.lengthSq() > (0.9 * scale) ** 2) {
+          this.retried = true;
+          this.phase = 'search';
+          this.wall = undefined;
+          this.transferSpeed = undefined;
+          this.transferred = this.flank = this.checkedAhead = false;
+          this.loss = null;
+          this.strain = this.skid = this.delay = this.age = this.probeAt = this.gap = this.absorbed = 0;
+        }
+      }
     } else if (wall) this.reachWall(wall, dt, scale);
     else {
       // Clear the lip before moving sideways, then press down. Pin the wrist

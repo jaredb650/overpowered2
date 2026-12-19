@@ -19,6 +19,8 @@ import type { CharacterAnimation, CharacterInstance } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Recovery } from '../core/recovery';
+import { balanceTraits } from './balanceTraits';
+import { Stance } from './stance';
 import { FootLoad } from './supportLoad';
 import { humanChain } from './selfContact';
 import { clamp, lerp, mulberry32, smoothstep } from '../core/math';
@@ -212,6 +214,8 @@ declare module '../core/contracts' {
      * null if gore does not have the body down.
      */
     tug?(char: CharacterInstance, pull: (position: THREE.Vector3, velocity: THREE.Vector3) => void): THREE.Vector3 | null;
+    /** Add residual catch travel to the owner's ground step, before wall and ledge checks. */
+    stanceTravel?(char: CharacterInstance, dt: number, pushedX: number, pushedZ: number, step: THREE.Vector3): void;
     /**
      * A led body's owner, each frame (`DownedBody.led`): the animation the body follows stands at `at`, facing `yaw`, and
      * `reeling` says the stagger that loosened it is still playing. Nothing for a body gore does not have led.
@@ -638,6 +642,7 @@ export const inBulletBurst = (gap: number): boolean => gap > 0 && gap <= MuscleT
 /** A body that is still trying to stand. Runs the animator against a ghost root and hands joints their targets. */
 export class CollapseDrive {
   footLoad?: FootLoad;
+  stance?: Stance;
   time = 0;
   private bulletAt = -Infinity;
   private burstAt = -Infinity;
@@ -774,8 +779,17 @@ export class CollapseDrive {
     this.brace = this.support * (1 - release) * (1 - smoothstep(t.stumbleAt, t.toppleAt, this.time / this.duration));
   }
 
+  /** Only host-owned, led bipeds can move their AI anchor through ground navigation. */
+  trackStance(): void {
+    this.stance = new Stance(balanceTraits(this.root));
+  }
+
   /** A hit, in m/s on the whole body, taken by the feet. */
   carry(dir: THREE.Vector3, speed: number): void {
+    if (this.stance) {
+      this.stance.hit(dir, speed);
+      return;
+    }
     const gain = speed * MuscleTuning.carryShare * MuscleTuning.carryGain;
     this.drift.x += dir.x * gain;
     this.drift.z += dir.z * gain;
@@ -823,9 +837,12 @@ export class CollapseDrive {
   react(r: NonNullable<KnockdownOptions['react']>): void {
     // Locate the wound on the bone the ray actually struck, before presenting the animation's root. The limb can
     // be well away from its target. No need to swap the entire skeleton and update both matrix trees for every pellet.
-    if (r.guard > 0) this.anim.guard?.(r.guard);
-    else if (r.hold > 0) this.anim.holdWound?.(r.bone, r.point, r.hold, r.delay);
-    const size = Math.min(r.flinch, StandTuning.flinchMost);
+    const traits = this.stance?.traits;
+    if (r.guard > 0) this.anim.guard?.(r.guard * (traits?.defense ?? 1));
+    else if (r.hold > 0) this.anim.holdWound?.(r.bone, r.point, r.hold * (traits?.pain ?? 1), r.delay);
+    // A led body braces through the legs instead of playing a second flinch.
+    // Preserve some of the heavy round's extra impulse for that target.
+    const size = Math.min(r.flinch, traits && !StandTuning.animFlinch ? 1.36 : StandTuning.flinchMost);
     if (size <= 0) return;
     const flinch = this.stand?.led ? size * StandTuning.animFlinch : size;
     if (flinch > 0) {
@@ -833,7 +850,7 @@ export class CollapseDrive {
     } else if (this.anim.braceImpact) {
       this.present();
       try {
-        this.anim.braceImpact(r.bone, r.dir, size, r.point, r);
+        this.anim.braceImpact(r.bone, r.dir, size, r.point, r, this.stance?.speed);
       } finally {
         this.unpresent();
       }
@@ -1818,6 +1835,7 @@ export class MuscleState {
     drive.handSupport?.offFeet();
     drive.alive = false;
     drive.stand = null;
+    drive.stance = undefined;
     drive.pinned = false;
     drive.aimed = false;
     drive.firm = 0;
@@ -1851,6 +1869,7 @@ export class MuscleState {
     drive.cap = clamp(drive.support, 0.3, 1);
     drive.handSupport?.offFeet();
     drive.stand = null;
+    drive.stance = undefined;
     drive.pinned = false;
     drive.aimed = false;
     drive.firm = 0;
@@ -2003,11 +2022,14 @@ export class MuscleState {
     // feet alone, a body reeling at 4 m/s had lost it on its first frame, before a single step; with the whole drift taken
     // off, it never lost it to momentum at all, only by leaning over.
     let legs = 0;
+    let legL = 1, legR = 1;
     let n = 0;
     for (let i = 0; i < parts.length; i++) {
       const m = parts[i]!.muscle!;
       if (m.role !== 'leg') continue;
       legs += m.drive;
+      if (m.limb === 'legL') legL = Math.min(legL, m.strength);
+      else legR = Math.min(legR, m.strength);
       n++;
     }
     // Led, the drift is where its owner is walking it, which the pins carry in full: only what it has on top of that is
@@ -2023,9 +2045,10 @@ export class MuscleState {
     // while correcting a hit. Keep the regular gait and guests untouched.
     const adjusting = drive.anim.adjustingFooting;
     const lead = drive.anim.catchingStep;
+    const responding = drive.stance && (drive.stance.active || stand?.reeling) && dt <= s.slowFrame;
     let load: FootLoad | undefined;
     if (Recovery.feet && feet.length === 2 && !told && !drive.teleported && dt <= s.slowFrame &&
-        (adjusting || lead || stand?.reeling) && humanChain(rag.source.rig)) {
+        (responding || adjusting || lead || stand?.reeling) && humanChain(rag.source.rig)) {
       load = drive.footLoad ??= new FootLoad();
       load.sample(rag, fx, fz, dt);
       if (lead) {
@@ -2033,6 +2056,17 @@ export class MuscleState {
         drive.anim.stepLoaded?.(lead > 0 ? l : r, lead > 0 ? r : l);
       }
     } else drive.footLoad = undefined;
+    if (responding && drive.stance && feet.length === 2 && !drive.teleported) {
+      const dx = x + ox - fx, dz = z + oz - fz;
+      const left = load ? lerp(0.5, load.left, load.confidence) : 0.5;
+      if (drive.stance.active) {
+        const palm = drive.handSupport;
+        const bearing = palm?.phase === 'hold' ? Math.min(1, palm.pressure * 5) : 0;
+        drive.stance.measure(dx, dz, left, load?.confidence ?? 1, legL, legR, bearing, dt);
+      }
+      // Solver sample N informs the next animation update. No extra physics pass.
+      drive.anim.predictBalance?.(dx, dz, balance.speed.x - drive.drift.x, balance.speed.z - drive.drift.z, left, dt);
+    }
     if (feet.length === 2 && adjusting) {
       const side = feet[1]!.part.muscle!.limb === 'legL' ? 2 : -2;
       const dx = (_a.x - fx) * side, dz = (_a.z - fz) * side;
@@ -2391,6 +2425,7 @@ export class MuscleState {
       // On the collapse's own clock, so one a hit has hurried still gets all of both before it ends.
       this.easeFall(drive, dt * drive.pace);
     }
+    drive.stance?.advance(dt);
     drive.stand?.advance(dt, this.balance.err, this.balance.gap / (this.rag.source.rig.height / HUMAN_HEIGHT));
     const led = drive.stand?.led === true;
     // Where the animation stood for the pose the bones still hold, before the ghost moves on.
@@ -2448,10 +2483,16 @@ export class MuscleState {
       if (stand.reeling && (!drive.handSupport || (drive.handSupport.phase === 'done' && stand.since <= dt + 1e-6))) {
         drive.handSupport = new HandSupport();
       }
-      if (drive.handSupport?.phase !== 'done') drive.anim.balancePlant = drive.handSupport?.sample(this.rag, drive, dt) ?? null;
+      // A loaded palm keeps priority through the release. Let a wound hand
+      // reach for support on a hard stagger, then resume the remaining hold.
+      const reaching = drive.handSupport?.phase === 'reach' || drive.handSupport?.phase === 'hold';
+      drive.anim.needsSupport = !!drive.stance && (reaching || (stand.reeling &&
+        (this.balance.err > 0.45 || stand.support < 0.72 || drive.drift.lengthSq() > 2.25)));
       try {
+        if (drive.handSupport?.phase !== 'done') drive.anim.balancePlant = drive.handSupport?.sample(this.rag, drive, dt) ?? null;
         drive.anim.update(dt, 0);
       } finally {
+        drive.anim.needsSupport = false;
         drive.anim.balancePlant = null;
       }
     } else drive.anim.update(dt, 0);
@@ -2622,7 +2663,7 @@ export class MuscleState {
     // goes with the strength, so nothing changes in a frame.
     const firmOn = drive.alive && drive.stand?.led === true && !drive.balancer && DevFlags.alwaysOn;
     const s = StandTuning;
-    const want = firmOn ? smoothstep(s.firmFrom, 1, clamp(drive.support)) : 0;
+    const want = firmOn ? smoothstep(s.firmFrom, 1, clamp(drive.support)) * (1 - (drive.stance?.loosen ?? 0)) : 0;
     // Taken onto its muscles: held from the first frame, where it is its animation. After that, eased either way.
     if (firstAim) drive.firm = want;
     else if (want < drive.firm) drive.firm = Math.max(want, drive.firm - s.firmFall * this.frameDt);
@@ -2693,7 +2734,7 @@ export class MuscleState {
       }
     }
     const cut = drive.alive ? 1 : t.trunkCut;
-    const held = catching ? lerp(drive.support, 1, s.lift) : root?.muscle!.drive ?? 0;
+    const held = catching ? this.verticalSupport(drive) : root?.muscle!.drive ?? 0;
     if (root) root.body.setGravityScale(g * (1 - cut * held + ((1 - cut) * carried) / root.mass), false);
   }
 
@@ -2892,6 +2933,11 @@ export class MuscleState {
     return out.copy(part.w).cross(_lever).add(part.v);
   }
 
+  /** Use the same support for gravity compensation and the height spring. */
+  private verticalSupport(drive: CollapseDrive): number {
+    return lerp(drive.support, 1, StandTuning.lift * (1 - (drive.stance?.compression ?? 0)));
+  }
+
   /** The body is too tall to balance on torque alone. Something has to keep the hips where the animation has them. */
   private holdHips(drive: CollapseDrive, dt: number): void {
     const t = MuscleTuning;
@@ -2911,9 +2957,9 @@ export class MuscleState {
     _vec.x = (k * (drive.hipsAt.x - hips.p.x) - d * (hips.v.x - to.x)) * scale * pinned;
     _vec.y = (k * (drive.hipsAt.y - hips.p.y) - d * (hips.v.y - to.y)) * scale;
     _vec.z = (k * (drive.hipsAt.z - hips.p.z) - d * (hips.v.z - to.z)) * scale * pinned;
-    // Catching itself, its height is held in full for as long as it is held at all (`StandTuning.lift`).
+    // Less support lets the hips sink as the loaded leg yields.
     if (drive.stand && a < 1) {
-      const lift = lerp(a, 1, StandTuning.lift);
+      const lift = this.verticalSupport(drive);
       _vec.y *= (lift / a) * (1 + (d * dt + k * dt * dt) / hips.mass) / (1 + ((d * dt + k * dt * dt) * lift) / (a * hips.mass));
     }
     hips.body.applyImpulse(_vec, true);

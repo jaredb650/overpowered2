@@ -663,3 +663,70 @@ it('steps on the contacted side without spending a second balance cost, then set
   expect(gore.downed(o.c)?.led).toBe(true);
   gore.clear();
 });
+
+describe('adaptive stance with the owner moving over the floor', () => {
+  function chestHit(force: number, hz: number, adaptive = true, withPush = true) {
+    gore.clear();
+    const o = spawn(-10, -20);
+    const c = o.c;
+    expect(take(o)).toBe(true);
+    const drive = ragOf(c).muscle!.collapse!;
+    expect(drive.stance).toBeDefined();
+    if (!adaptive) drive.stance = undefined;
+    const dt = 1 / hz;
+    const travel = v(0, 0, 0);
+    let push = 0;
+    const advance = () => {
+      ctx.time.tick(dt);
+      push *= Math.exp(-7 * dt);
+      travel.set(0, 0, -push * dt);
+      gore.stanceTravel(c, dt, 0, -push, travel);
+      o.at.add(travel);
+      step(o, dt, false);
+      gore.prePhysics(dt);
+      physics.step(dt);
+      gore.update();
+      c.root.updateMatrixWorld(true);
+    };
+    for (let f = 0; f < hz / 2; f++) advance();
+    const base = pose(c);
+    const dir = v(0, 0, -1), point = at(c, B.chest).add(v(0, 0.08, 0.12));
+    // Same ground shove as an ordinary non-boss, 70 HP Trooper. No AI reel.
+    if (withPush) push = force * 1.35 / 70;
+    gore.knockdown(c, {
+      impulses: [{ bone: B.chest, point, impulse: dir.clone().multiplyScalar(force) }], cost: 0.06,
+      react: { bone: B.chest, dir, point, flinch: force >= 30 ? 1.3 : 1.05, hold: 0, guard: 0, kind: 'bullet', lateral: 0.09 },
+    });
+    let reach = 0, dip = 0, peak = 0;
+    for (let i = 0; i < 2 * hz; i++) {
+      advance();
+      expect(gore.downed(c)?.led, 'frame ' + i).toBe(true);
+      const p = at(c, B.hips);
+      dip = Math.max(dip, base[B.hips]!.y - p.y);
+      peak = Math.max(peak, base[B.hips]!.z - p.z);
+      for (const b of [B.footL, B.footR]) reach = Math.max(reach, base[b]!.z - at(c, b).z);
+    }
+    const end = base[B.hips]!.z - at(c, B.hips).z;
+    const result = { peak, reach, dip, end };
+    log('standing hit', hz, force, adaptive, withPush, JSON.stringify(result));
+    gore.clear();
+    return result;
+  }
+
+  for (const hz of [30, 60]) it('settles over a new stance without losing a recoverable hit at ' + hz + ' Hz', () => {
+    const mild = chestHit(14, hz), heavy = chestHit(60, hz);
+    expect(heavy.reach).toBeGreaterThan(mild.reach + 0.08);
+    expect(heavy.end).toBeGreaterThan(mild.end + 0.1);
+    expect(heavy.end).toBeLessThan(0.4);
+    expect(heavy.peak - heavy.end).toBeLessThan(0.12);
+  });
+
+  it('keeps displacement without a scripted shove and adds only the missing travel with it', () => {
+    const old = chestHit(60, 60, false);
+    const unassisted = chestHit(60, 60, true, false);
+    const assisted = chestHit(60, 60);
+    expect(unassisted.end).toBeGreaterThan(0.1);
+    expect(assisted.end).toBeGreaterThan(old.end);
+    expect(assisted.end).toBeLessThan(old.end + unassisted.end);
+  });
+});

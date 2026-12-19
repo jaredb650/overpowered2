@@ -301,6 +301,29 @@ bodies and is not in any budget here. What gore does about it: `startRag` reads 
 through `measureAnimVelocity`, which steps the animator and so the part, then calls `anim.easeSway(0.2)`; under a
 `CollapseDrive` the animator goes on running, so what is left of the swing fades out of the joint targets.
 
+### Adaptive balance and fall reactions (2026-12-19)
+
+The default keeps the animator and the nearby physical bodies. Leave `balancer=1` off to play this version.
+For a led humanoid on the host, `Stance` takes the horizontal change in speed from a hit, crowd collision or blast.
+The owner adds only the travel its existing push and stagger have yet to supply, before the usual ground and wall checks.
+That position becomes the new home for the feet. The body never gets a second impulse from this correction.
+
+After each physics step, `MuscleState.readBalance` measures the capture point, loaded sole and supporting palm.
+An injured leg has less capacity when it carries weight. The hips sink and the pose springs yield until support returns.
+A standing catch can switch feet before lift, redirect once during the swing, then take a second step once the first foot
+has purchase. A moving stagger uses the existing stride planner. The host still owns a guest's position and falls.
+
+A hand covering a wound can temporarily brace a stumble. Friction, contact pressure and arm strength determine how
+long the hand holds, whether it slides and whether it can replant along a rail or desk. During a fall, `FallIntent`
+predicts chest and head contact up to 375 ms ahead. Each available arm can cover, reach or protect a wound. A real
+impulse from the floor or another body makes the elbow yield. The spawn ID seeds response time, skill, sensitivity,
+defensive reaction and preferred side once per character, including when a pooled root is reused.
+
+Run the standing diagnostic with `LOG=1 npx vitest run src/gore/alwayson.test.ts -t "adaptive stance" --silent=false`.
+It uses a stationary Trooper, a flat floor, a fixed health cost and the normal horizontal shove without a stagger.
+The measurements are metres along the shot axis, except for hip dip, which is vertical. The no-shove case isolates
+the stance contribution. The cover, crowd and fall tests exercise separate cases.
+
 ### On its feet: the animation under the body again (2026-12-02)
 
 A body gore has on its feet (catching its balance, losing it, or dying on its feet) follows its animation again: the
