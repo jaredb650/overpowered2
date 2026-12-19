@@ -46,14 +46,14 @@ async function signup(env, input) {
       from: env.FROM, to: [email], subject: 'Confirm Overpowered 2 updates',
       text: [
         'Want occasional Overpowered 2 demo and launch news?',
-        'Open this link and press “Confirm my email” within 24 hours.',
+        'Open this link and press “Confirm email” within 24 hours.',
         link,
         'If you didn’t request updates, ignore this email. You won’t be signed up.',
       ].join('\n\n'),
       html: `<main style="max-width:500px;margin:24px auto;padding:28px;background:#101215;color:#f8f5ee;font:16px/1.5 Arial,sans-serif">
         <h1 style="margin:0;font-size:27px">OVERPOWERED <span style="color:#ff7738">2</span></h1>
         <p>Want occasional updates about new demo builds and the game’s release?</p>
-        <p>Open the link below, then select <strong>Confirm my email</strong> on the game site.</p>
+        <p>Open the link below, then select <strong>Confirm email</strong> on the game site.</p>
         <p style="margin:28px 0"><a href="${link}" style="background:#ff722f;color:#101215;font-weight:bold;padding:14px 18px;text-decoration:none">Confirm on overpowered2.com →</a></p>
         <p style="color:#c5c8cc;font-size:14px">This link expires in 24 hours. If you didn’t request updates, ignore this email. You won’t be signed up.</p>
       </main>`,

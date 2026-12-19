@@ -114,7 +114,7 @@ function setupNewsletter(endpoint: URL) {
         form.reset();
         document.getElementById('before-title')!.textContent = 'Check your inbox';
         for (const id of ['prompt-copy', 'prompt-form', 'prompt-consent']) document.getElementById(id)!.hidden = true;
-        beforePlay.querySelector('.signup-result')!.textContent = 'Confirm your email using the link I sent. You can play while you wait.';
+        beforePlay.querySelector('.signup-result')!.textContent = 'Use the link in your inbox to confirm your email. You can play while you wait.';
         proceed.querySelector('span')!.textContent = 'Play the demo';
         if (!beforePlay.contains(form)) status.textContent = 'Check your inbox for a confirmation link. You can play while you wait.';
         if (beforePlay.open) proceed.focus();

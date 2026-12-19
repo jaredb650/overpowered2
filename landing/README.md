@@ -22,7 +22,7 @@ Support opens a Stripe-hosted [customer-chosen Payment Link](https://docs.stripe
 - **Production** — Review [the default public link](../tools/build/stripe.ts) before publishing. A production build, including one previewed locally, opens **real checkout**. To rotate the link, update the default or set the GitHub Actions variable `VITE_OP2_TIP_URL` to another live Payment Link. An empty variable uses the default. Set it to `off` and rebuild to hide support. Builds reject sandbox URLs, other hosts and links containing parameters.
 - **Operations** — Use the Stripe Dashboard for successful and failed payment records, refunds and payout settings. Check the [hosted confirmation and receipt settings](https://docs.stripe.com/payment-links/post-payment). Keep the same terms in the checkout description and on the landing page.
 
-> Enjoyed the free Overpowered 2 demo? A one-time tip helps me spend more time developing the game. No pre-order, perks, early access, key or future copy.
+> Overpowered 2 is a solo development project. Every tip helps fund more time to work on the game. No pre-order, perks, early access, key or future copy.
 
 The static site never handles payment details or grants anything after checkout. If payment-dependent behavior is added later, verify [Stripe webhook events](https://docs.stripe.com/checkout/fulfillment) on a server before acting on a payment.
 
