@@ -63,3 +63,61 @@ it.each(['mattockLong', 'mattockSawn'] as const)('keeps the rear notch on %s unt
   expect(fit(barrel).rearSight.visible).toBe(true);
   expect(fit(barrel, 'mattockDot').rearSight.visible).toBe(false);
 });
+
+it('frames the post with a narrow, symmetric gap at each barrel’s eye relief', () => {
+  for (const barrel of [null, 'mattockSawn', 'mattockLong'] as const) {
+    const p = barrel ? fit(barrel) : fit();
+    const look = barrel ? def.mods![barrel]! : def;
+    const eyeZ = look.sight![2] + look.relief!;
+    const left = new THREE.Box3().setFromObject(p.notchL!);
+    const right = new THREE.Box3().setFromObject(p.notchR!);
+    expect(left.max.x).toBeCloseTo(-right.min.x, 6);
+    // Project the 9 mm bead housing onto the front plane of the notch.
+    const postWidth = 0.009 * (eyeZ - left.min.z) / look.relief!;
+    const clearance = (right.min.x - left.max.x) / postWidth;
+    expect(clearance).toBeGreaterThan(1.1);
+    expect(clearance).toBeLessThan(1.45);
+  }
+});
+
+it('keeps the extension behind each muzzle, including the shortened barrel', () => {
+  for (const [barrel, muzzle] of [[null, 'muzzle'], ['mattockSawn', 'muzzleSawn'], ['mattockLong', 'muzzleLong']] as const) {
+    const p = barrel ? fit('mattockTube', barrel) : fit('mattockTube');
+    expect(p.tubeStd!.visible).toBe(false);
+    expect(p.tubeExt!.visible).toBe(true);
+    expect(p.tubeLink!.visible).toBe(barrel !== 'mattockSawn');
+    const cap = new THREE.Box3().setFromObject(p.tubeCap!);
+    expect(cap.min.z).toBeGreaterThan(def.model.sockets[muzzle]!.position.z);
+    expect(through(1, 0, -0.61)).toBe('tubeExt');
+    expect(through(1, 0, cap.min.z + 0.01)).toBe('tubeCap');
+  }
+});
+
+it('fits each muzzle device at the end of all three barrels', () => {
+  for (const mod of ['mattockBrake', 'mattockDuckbill', 'mattockPound'] as const) {
+    const look = def.mods![mod]!;
+    for (const barrel of [null, 'mattockLong', 'mattockSawn'] as const) {
+      const p = barrel ? fit(mod, barrel) : fit(mod);
+      const box = new THREE.Box3().setFromObject(p[look.part]!);
+      const tip = def.model.sockets[look.muzzle!]!.getWorldPosition(new THREE.Vector3());
+      const bare = def.model.sockets[barrel ? def.mods![barrel]!.muzzle! : 'muzzle']!;
+      expect(box.max.z).toBeCloseTo(bare.position.z + 0.018, 4);
+      expect(tip.z).toBeLessThan(box.min.z);
+      expect(tip.z).toBeGreaterThan(box.min.z - 0.005);
+      for (const crown of ['crown', 'sawnCrown', 'longChoke']) expect(p[crown]!.visible).toBe(false);
+    }
+  }
+});
+
+it.each([['mattockRibbed', 'forendRibbed'], ['mattockSlick', 'forendSlick']] as const)(
+  'keeps %s on the moving pump and clear of the light and laser', (mod, part) => {
+    const p = fit(mod, 'mattockGrease', 'mattockLight', 'mattockLam');
+    expect(p.forendStd!.visible).toBe(false);
+    expect(through(-1, 0, -0.41)).toBe(part);
+    expect(p[part]!.parent).toBe(p.pump);
+    const front = new THREE.Box3().setFromObject(p[part]!).min.z;
+    for (const accessory of [p.light!, p.lam!]) {
+      expect(front).toBeGreaterThan(new THREE.Box3().setFromObject(accessory).max.z);
+    }
+  },
+);

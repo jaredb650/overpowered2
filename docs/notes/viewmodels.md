@@ -772,39 +772,26 @@ and a 60 mm wide blued receiver. The roof rolls down into the curved grip. The t
 expose the brass, and the right ejection port shows the moving bolt. Keep the wall bevel smaller than the corner radii
 so the cap triangulation leaves the openings clear. The model tests check those openings with rays.
 
-The default pump has a flared rear stop, twelve moulded ribs per side and a smooth nose. The grip and pump share a dark
-plum finish. The single 13 mm rod runs nearly level from the grip to a ribbed crescent pad. Fitting the walnut stock
-hides the rod, grip and curved heel and moves the firing hand socket 0.02 up and 0.012 back onto the wrist.
+Both stocks seat on the pressed ferrule. The standard grip and pump share a dark plum finish. Fitting the walnut
+stock hides the rod, grip and curved heel and moves the firing hand socket 0.02 up and 0.012 back onto the wrist.
+The walnut loft uses millimetre sections from the wrist to the toe. Its spacer and pad follow the same rake.
 
-- **Shells** (`shell23`): solid brass (`BRASS`: 0xb8904c, metal 1, rough 0.36), rim, extractor groove, copper primer, a card at
-  the mouth; a load wears a coloured band and card (`MARK`: slug steel, rubber blue, dragon red, flechette white, flash yellow,
-  buckshot plain). The window shells are one part a load (`window_<load>`, the ammo mods' `ModLook`s swap them, so the shop shows
-  the load), the shell in the hand one part a load (`shell_<load>`, the clip picks it by `a.mods`).
-- **Barrels** (2026-12-02): one builder (`barrelRun`: stepped chamber, its own crown part, front post) makes three lengths:
-  plain `baseBarrel` to z -0.75 (0.56 m out of the receiver), `sawn` to -0.668 (0.48 m, the first build's length, with the
-  standard tube and band), `longBarrel` to -1.07 (0.88 m) with a mid ring and a short `longChoke` sleeve at the tip. Muzzle
-  sockets `muzzle`, `muzzleSawn`, `muzzleLong`, `muzzleBrake` (on the brake), `muzzleDuckbill` (on the duckbill). The brake hides `crown`, `sawnCrown`, `longCrown`
-  and `longChoke`, and the sawn-off and long barrels move it by their muzzle's offset from the plain one. Each barrel's
-  ModLook carries its own sight picture (post at its muzzle + 0.04; the long's at -0.985, behind the choke) and its own
-  `relief` (the eye to the post: 0.9 plain, 0.82 sawn-off, 1.18 long), so the eye stays 0.147 m behind the notch on every barrel;
-  with one `relief` for all three, the long barrel put the eye in front of the notch.
-- The ribbed and slick pumps replace `forendStd`. The greased action shows `greaseBars` and `greaseBolt`.
-  The extended tube replaces `tubeStd`. The sawn-off has its own tube and band and hides the extension.
-  Each barrel moves the fitted brake, duckbill or Pound of Flesh choke with its crown.
-  Only the reflex sight replaces `rearSight`. Its short rail belongs to `rmrBase`. The light and laser mount on the band.
-- **Duckbill choke** (`duckbill`, 2026-12-03; `DUCK`): a steel-dark clamp collar over the crown (chamfered lathe, two set screws
-  on top, a bevelled lug under it with a hex bolt across), then the nozzle, one `loft` of 15 superellipse rings (`superRing`)
-  from the round barrel (r 0.0252) out to a flat slot 0.084 m wide and 0.022 tall at z -0.1 (part space): it widens fast
-  (`1 - (1 - t)^1.6`) and thins late (smoothstep), squaring off from p 2 to 4. Parkerized outside, a black bore lofted inside it
-  (capped at the back), and a bright steel lip (an extruded superellipse frame, bevel 0.0016) round the mouth. The first try was
-  0.116 wide with two ribs along the flats: too wide for the gun, and the ribs read as loose rods; both went. Close-ups:
-  `tools/scripts/mattock-vm.mjs` (`close-mouth`; `MV_CLOSE=mattockDuckbill` adds two cropped shop-studio close-ups).
-- **Pound of Flesh choke** (`pound`, 2026-12-04; `POUND`): a long slim full choke, round all the way so it reads apart from the
-  flat duckbill and the slab brake. A steel-dark collar over the crown with a knurled band, a bright steel wrench hex (0.0262
-  across flats, bevelled) standing proud of it, then a parkerized lathe taper 0.11 m long from r 0.0226 down to 0.0152 (two
-  thirds of the barrel), three bright witness rings along it and a brass band where the constriction starts, and a bevelled
-  bright steel lip flaring a touch past the taper round a black bore narrowed to 0.72 of the barrel's. 0.164 m long in all.
-  Close-ups: `tools/scripts/mattock-vm.mjs` with `MV_FIT=mattockPound MV_CLOSE=mattockPound`.
+- **Forends.** The standard pump has twelve moulded ribs per side and a smooth nose. The steel replacement wraps
+  fourteen ribs under the palm. The short polymer replacement has a flared stop and two thumb hollows. Both follow
+  `pump` along with the greased action bars and bronze bushing. The polished bolt rides with `bolt`.
+- **Loads.** `shell23` draws a brass case with a copper primer. Each load has a matching mouth card, seal and
+  identification stripe, with black on yellow for flash and plain brass for buckshot. The mods select the visible
+  `window_<load>` and the reload clip selects `shell_<load>`.
+- **Barrels and magazine.** `barrelRun` ends at z −0.75, −0.668 or −1.07. All three use the same sling band,
+  light and laser. The extension replaces `tubeStd`. The sawn-off removes `tubeLink` and moves `tubeCap` back by
+  82 mm so the six-shell upgrade has a visible cap just behind the short muzzle.
+- **Sights.** The compact rear blade has a 2 mm notch. The barrel mods move `notchL` and `notchR` to leave
+  similar clearance either side of the 9 mm front sight when projected at each eye relief. Only the reflex sight
+  replaces `rearSight`. Its saddle belongs to `rmrBase`.
+- **Muzzles.** The brake, duckbill and Pound of Flesh replace `crown`, `sawnCrown` or `longChoke` and move
+  with the selected barrel. All three share a blued collar. The brake has open side ports between circular baffles.
+  The duckbill loft runs towards −Z with reversed outer winding and a rolled lip. The full choke tapers into a brass
+  index band and a flared steel tip. Each device carries its own muzzle socket just beyond its lip.
 - **Clip:** no roll, no yaw anywhere (recoil spring `roll: 0, yaw: 0`). The forend and bolt run 0.11 m on `PUMP` (back 0.30 to
   0.42 s, home 0.46 to 0.62 s; x`MATTOCK_GREASE` greased), the gun dipping 0.02 rad. A reload tips the muzzle up 0.22 rad to show
   the loading port underneath; each shell comes up from the belt in the left hand's pinch and seats at 0.72 of its step, when the
