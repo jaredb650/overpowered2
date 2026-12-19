@@ -1002,7 +1002,12 @@ const gunShots: SoundDef[] = [
   shot('autoraffica_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.18, 0.243, { send: 0.08 }),
   // The Rivet through its suppressor mod (2026-11-22): reuses the suppressed 9 mm pistol sample at single-shot level.
   shot('rivet_suppressed_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.19, 0.243, { send: 0.08 }),
-  // Its under-barrel launcher (the owner's, 2026-11-15): a heavier report than the rifle, under the shotguns.
+  // Gimlet M203. The slide, shell and latch follow the moving barrel in gimletLauncher.ts.
+  shot('m203_launch', 'guns/m203_launch.mp3', 'gun', 0.36, 0.167, { send: 0.2 }),
+  shot('m203_open', 'guns/m203_open.mp3', 'foley', 0.13, 0.2527),
+  shot('m203_seat', 'guns/m203_seat.mp3', 'foley', 0.115, 0.1175, { pitchJitter: 0.035 }),
+  shot('m203_lock', 'guns/m203_lock.mp3', 'foley', 0.135, 0.3207),
+  // Original launcher sample, still used by other weapons and impacts.
   shot('launcher_thump', 'guns/launcher_thump.mp3', 'gun', 0.35, 0.27, { send: 0.2 }),
   // The Milkor MGL (the owner's, 2026-11-22): revolving 40 mm grenade-launcher thoomp, fuller than the under-barrel tube.
   shot('mgl_shot', 'guns/mgl_shot.mp3', 'gunHeavy', 0.38, 0.342, { send: 0.22, maxVoices: 4 }),

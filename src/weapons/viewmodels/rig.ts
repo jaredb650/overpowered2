@@ -135,7 +135,7 @@ function bakeReach(def: ViewDef, hard: THREE.Material): void {
   _bi.copy(model.root.matrixWorld).invert();
   const sights: Tuple3[] = [];
   const note = (p: Tuple3 | null | undefined) => { if (p) sights.push(p); };
-  note(def.sight); note(def.rear); note(def.scopeEye);
+  note(def.sight); note(def.rear); note(def.scopeEye); note(def.launcherSight?.sight);
   for (const look of Object.values(def.mods ?? {})) { note(look.sight); note(look.rear); }
   const meshes: THREE.Mesh[] = [];
   model.root.traverse(o => {
@@ -264,6 +264,7 @@ export class Rig implements ViewmodelRig {
   private scopeW = 0;
   /** Aim down sights, eased, as the weapon system sets it. */
   private aimW = 0;
+  private aimingLauncher = false;
   private akimbo = false;
   private akimboW = 0;
   /** 0 to 1: how far down both guns are in an akimbo reload. */
@@ -895,7 +896,8 @@ export class Rig implements ViewmodelRig {
     this.scoped = on;
   }
 
-  setAim(weight: number): void {
+  setAim(weight: number, launcher = this.ctx.weapons.launcherUp === true): void {
+    this.aimingLauncher = launcher;
     this.aimW = clamp(weight);
   }
 
@@ -2099,6 +2101,10 @@ export class Rig implements ViewmodelRig {
     const mods = def.mods;
     const fitted = this.ctx.weapons.fitted;
     if (!mods || !fitted) return undefined;
+    // Mode changes independently of fittedVersion. Never cache the leaf as the rifle optic.
+    if (key === 'sight' && def.launcherSight && this.aimingLauncher && fitted.has(def.launcherSight.requires)) {
+      return def.launcherSight;
+    }
     const ver = (this.ctx.weapons as { fittedVersion?: number }).fittedVersion;
     if (ver === undefined) {
       for (const id in mods) if (fitted.has(id as ModId) && mods[id as ModId]![key] !== undefined) return mods[id as ModId];
@@ -2198,7 +2204,7 @@ export class Rig implements ViewmodelRig {
         }
       }
       const inner = look.inner ? def.model.parts[look.inner] : undefined;
-      if (inner) inner.visible = this.aimW < INNER_AT;
+      if (inner) inner.visible = this.aimW < INNER_AT || this.look(def, 'sight') !== look;
     }
     const irons = def.irons ? def.model.parts[def.irons] : undefined;
     if (irons) irons.visible = ironsUp(def, fitted);

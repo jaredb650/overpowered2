@@ -120,6 +120,28 @@ describe('hand frames and support grips', () => {
     expect(tip.z).toBeLessThan(joint.z - 0.02);
   });
 
+  it('places the Gimlet index finger inside the guard and the middle finger below it', () => {
+    const def = defs.gimlet!;
+    const arm = arms[0]!;
+    poseAt(arm, def.model.sockets.gripR!, def.right!.pose);
+    // Intersect each finger's knuckle chain with the centre plane of the gun.
+    const crossing = (base: number) => {
+      const plane = new THREE.Plane(new THREE.Vector3(1, 0, 0));
+      const point = (i: number) => arm.bones[i]!.getWorldPosition(new THREE.Vector3());
+      for (const i of [base, base + 1]) {
+        const hit = plane.intersectLine(new THREE.Line3(point(i), point(i + 1)), new THREE.Vector3());
+        if (hit) return hit;
+      }
+      throw new Error('Finger does not wrap around the grip');
+    };
+    const index = crossing(7);
+    expect(index.y).toBeGreaterThan(-0.03);
+    expect(index.y).toBeLessThan(-0.013);
+    expect(index.z).toBeGreaterThan(-0.029);
+    expect(index.z).toBeLessThan(0);
+    expect(crossing(10).y).toBeLessThan(-0.05);
+  });
+
   it('keeps the SMG support thumb within the short shroud', () => {
     const def = defs.smg!;
     const arm = arms[1]!;

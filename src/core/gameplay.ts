@@ -644,7 +644,7 @@ export interface ViewmodelRig extends GameSystem {
   /** Hides the model while the scope overlay is up. */
   setScoped(on: boolean): void;
   /** 0..1 how far the gun is up at the eye, eased: aim down sights. Optional so stand-in rigs need not carry it. */
-  setAim?(weight: number): void;
+  setAim?(weight: number, launcher?: boolean): void;
   /**
    * Writes the muzzle in WORLD space, corrected for the separate viewmodel FOV. Tracers start here. `barrel` picks a
    * barrel on a gun with more than one (sockets `muzzle`, `muzzle1`, ...); a gun with one answers its muzzle for any.

@@ -8,7 +8,7 @@ import { REMOTE_MODS } from './watch';
 import { MOD_WARES, modWares } from '../contracts/shop/data';
 import { Kit } from './viewmodels/kit/kit';
 import type { VmMaterials } from './viewmodels/kit/materials';
-import { ironsUp, movedSight, type ViewDef } from './viewmodels/def';
+import { Anim, ironsUp, movedSight, type ViewDef } from './viewmodels/def';
 import { gimletDef } from './viewmodels/models/gimlet';
 import { dressModel, restingModel } from './viewmodels/rest';
 
@@ -148,6 +148,62 @@ describe('Gimlet upgrades: Carry handle, Heat Shield, Polymer stock', () => {
     expect(carryLook.sight).toBeDefined();
     expect(carryLook.rear).toBeDefined();
     expect(carryLook.sight![1]).toBeCloseTo(carryLook.rear![1], 6);
+  });
+
+  it('folds one side leaf on the shield with a launcher, across barrel lengths and carry handles', () => {
+    const { root } = restingModel('gimlet', def);
+    expect(root.getObjectByName('glLeaf')!.rotation.x).toBeCloseTo(-Math.PI / 2);
+    for (const barrel of [null, 'gimletShort', 'gimletLong'] as const) {
+      const set = new Set<ModId>(['gimletCarry', 'gimletHeatShield']);
+      if (barrel) set.add(barrel);
+      dressModel(root, def, set);
+      expect(isWorldVisible(root, 'glLeaf')).toBe(false);
+      set.add('gimletGl');
+      dressModel(root, def, set);
+      expect(isWorldVisible(root, 'glLeaf')).toBe(true);
+      for (const part of ['hsShortLeaf', 'hsRegularLeaf', 'hsLongLeaf', 'glRound', 'glSpent']) {
+        expect(isWorldVisible(root, part)).toBe(false);
+      }
+      set.delete('gimletHeatShield');
+      dressModel(root, def, set);
+      expect(isWorldVisible(root, 'glLeaf')).toBe(false);
+    }
+    expect(def.model.sockets.glHold!.parent).toBe(def.model.parts.glTube);
+    expect(def.model.sockets.glLoad!.parent).toBe(def.model.parts.glRound);
+  });
+
+  it('raises the leaf square to the eye, seats the round in the open tube and folds back on return', () => {
+    const a = new Anim();
+    a.model = def.model;
+    a.parts = def.model.parts;
+    a.mods = new Set(['gimletGl', 'gimletHeatShield', 'gimletAcog'] as const);
+    a.dt = 1 / 60;
+    a.alt = true;
+    a.aim = 1;
+    const pose = () => {
+      def.model.resetParts();
+      a.right.begin(def.right);
+      a.left.begin(def.left);
+      a.gunP.set(0, 0, 0);
+      a.gunR.set(0, 0, 0);
+      def.animate(a);
+    };
+    for (let i = 0; i < 16; i++) pose();
+    expect(a.parts.glLeaf!.rotation.x).toBeCloseTo(0);
+    expect(a.gunP.length() + a.gunR.length()).toBeCloseTo(0);
+    const closed = a.parts.glTube!.position.z;
+    a.reload = 0.6;
+    pose();
+    expect(a.parts.glTube!.position.z).toBeLessThan(closed);
+    expect(a.parts.glRound!.visible).toBe(true);
+    expect(a.parts.glRound!.position.z).toBeCloseTo(a.parts.glTube!.position.z);
+    expect(a.parts.glSpent!.visible).toBe(false);
+    a.reload = -1;
+    a.alt = false;
+    for (let i = 0; i < 16; i++) pose();
+    expect(a.parts.glLeaf!.rotation.x).toBeCloseTo(-Math.PI / 2);
+    expect(a.parts.glTube!.position.z).toBeCloseTo(closed);
+    expect(a.parts.glRound!.visible).toBe(false);
   });
 
   it('switches handguards, gas blocks, and A2 front sight posts cleanly across all 12 Barrel × HeatShield × CarryHandle combos', () => {

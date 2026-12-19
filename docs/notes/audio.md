@@ -727,10 +727,14 @@ bare SMG's 0.143, with less of it in the reverb (`send` 0.08 for the mix's 0.15)
 SMG's suppressor keeps `smg_suppressed_shot`). Both were 1 s stereo WAV at 40 kHz inside an `.mp3` name: mixed to mono at
 44.1 kHz, the lead-in cut (97 and 11 ms), faded out from 0.6 s and cut at 0.9 s, 160 kbit/s. `gimlet_shot` is on the `gun` mix
 at 0.155 on the ladder (loudness 0.206 for the first file; remeasured 2026-12-03 below), between the SMG's 0.143 and the Harrow's 0.165; `gimlet_suppressed_shot` at 0.115
-(loudness 0.118), about 2 dB under the bare SMG with `send` 0.08, as the suppressed SMG. `launcher_thump` is its under-barrel
+(loudness 0.118), about 2 dB under the bare SMG with `send` 0.08, as the suppressed SMG. `launcher_thump` was its original under-barrel
 launcher's shot (the owner's `glShot.mp3`, a real 192 kbit/s stereo MP3): mixed to mono, the first 49 ms of lead-in cut, faded out
 from 0.5 s and cut at 0.7 s, peaks under -1 dB, 160 kbit/s. On the `gun` mix at 0.19 on the ladder (loudness 0.27), over the bare
 Gimlet's 0.155 and under the shotguns' 0.2 to 0.25: one heavy round where the rifle is many light ones.
+
+**Gimlet M203** (2026-12-18). Four ElevenLabs samples in `sfx/guns`, mono 44.1 kHz at 160 kbit/s.
+`m203_launch` plays on the gun mix (0.36). The reload opens the tube with `m203_open` (0.13), slides the round in
+with `m203_seat` (0.115) and pulls the barrel home with `m203_lock` (0.135). All three use the foley mix.
 
 **The Flail's sounds** (2026-12-18). The draw uses `weapon_draw_heavy` and the shot uses the owner's `flail_shot`
 (`flailShot.mp3` on 2026-11-27, replaced by `flail2Sound.wav` on 2026-12-03). The reload uses seven ElevenLabs

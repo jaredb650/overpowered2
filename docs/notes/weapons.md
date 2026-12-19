@@ -861,7 +861,8 @@ the click a step higher each mode from auto). With the launcher fitted it raises
 the rifle is full auto: fitting the launcher or taking it off puts the selector back on auto. A hold during a reload is ignored.
 **The launcher** (`gimletGl`, M203-style) is a second magazine on the gun (`Weapons.glSlot`, the `LAUNCHER` row in data.ts, not in
 WEAPONS): one round, 6 in reserve (12 at most), a 1.6 s reload by hand, 0.25 s to bring it to bear. While it is up the trigger, R and
-`ammo()` with no id are its (the HUD counts grenades), ADS is off, and its round is `TUNING.launcher`: a `shell` projectile at 55 m/s
+`ammo()` with no id are its (the HUD counts grenades). With the Heat Shield fitted, the side leaf unfolds and ADS uses it
+at 0.78× FOV with a 0.21 s raise. Otherwise the launcher fires from the hip. Its round is `TUNING.launcher`: a `shell` projectile at 55 m/s
 falling at 9.8, so a flat shot lands about 30 m out, that strikes a man for 60 and goes off on contact as a hand grenade's blast,
 5.5 m and 170 (`kind: 'grenade'`, so its self-damage rules too; there is no arming distance). The last grenade gone puts the rifle
 back; raising it with none says `NO GRENADES`. Ammo pickups, the wave floor and refills reach it. `src/weapons/gimlet.test.ts`.

@@ -220,6 +220,58 @@ describe('the under-barrel launcher', () => {
     draw();
   });
 
+  it('requires the shield for launcher ADS, and restores the rifle optic when lowered', () => {
+    holdR(0.4);
+    r.run(0.3);
+    r.tap('aim');
+    r.run(0.35);
+    expect(r.weapons.aim).toBe(0);
+    expect(r.weapons.aimHeld).toBe(false);
+
+    r.weapons.grantMod('gimletHeatShield');
+    r.weapons.fitMod('gimletHeatShield');
+    r.tap('aim');
+    r.run(0.35);
+    expect(r.weapons.aim).toBe(1);
+    expect(r.weapons.aimHeld).toBe(true);
+    expect(callouts).toEqual(['LAUNCHER']);
+    r.weapons.fitMod('gimletHeatShield', false);
+    r.run(0.35);
+    expect(r.weapons.aim).toBe(0);
+    r.weapons.fitMod('gimletHeatShield');
+    r.run(0.35);
+    expect(r.weapons.aim).toBe(0);
+    holdR(0.4);
+    r.run(0.3);
+    r.tap('aim');
+    r.run(0.4);
+    expect(r.weapons.aim).toBe(1);
+    expect(r.weapons.fitted.has('gimletAcog')).toBe(true);
+  });
+
+  it('holds the leaf through a shot, lowers it to reload and returns to it while aim stays held', () => {
+    r.weapons.grantMod('gimletHeatShield');
+    r.weapons.fitMod('gimletHeatShield');
+    r.weapons.aimHold = true;
+    let fov = 1;
+    r.ctx.camera.setAim = scale => { fov = scale; };
+    holdR(0.4);
+    r.input.simulate('aim', true);
+    r.run(0.55);
+    expect(fov).toBeCloseTo(0.78);
+    r.tap('fire');
+    r.run(0.6);
+    expect(r.weapons.reloading).toBe(true);
+    expect(r.weapons.aim).toBe(0);
+    r.run(LAUNCHER.reloadTime);
+    expect(fov).toBeCloseTo(0.78);
+    holdR(0.4);
+    // On the way down, the ACOG must not flash up at rifle magnification.
+    expect(fov).toBeGreaterThanOrEqual(0.78);
+    r.run(0.6);
+    expect(fov).toBeCloseTo(1 - moddedDef('gimlet', r.weapons.fitted).ads!.zoom);
+  });
+
   it('comes up on a held R, fires one grenade that goes off where it lands, and tap R reloads it, not the rifle', () => {
     r.wall(-15, 1);
     holdR(0.4);
@@ -230,13 +282,16 @@ describe('the under-barrel launcher', () => {
     const rifle = r.weapons.ammo('gimlet').mag;
     expect(r.weapons.ammo().magSize).toBe(1);
     r.tap('fire');
-    expect(r.record.sounds).toContain('launcher_thump');
+    expect(r.record.sounds).toContain('m203_launch');
     r.run(0.6);
     expect(r.record.explosions).toBe(1);
     expect(r.weapons.ammo('gimlet').mag).toBe(rifle);
     // Its one round gone, it reloads itself from the reserve; a tap of R does it too.
     const reserve = r.weapons.ammo().reserve;
     r.run(LAUNCHER.reloadTime + 0.3);
+    expect(r.record.sounds.filter(id => id.startsWith('m203_'))).toEqual([
+      'm203_launch', 'm203_open', 'm203_seat', 'm203_lock',
+    ]);
     expect(r.weapons.ammo().mag).toBe(1);
     expect(r.weapons.ammo().reserve).toBe(reserve - 1);
 

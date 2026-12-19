@@ -2,11 +2,13 @@
 
 First-person weapons, arms and off-hand items. `src/weapons/viewmodels/**`, sandbox at `/?sandbox=viewmodels`. `createViewmodels(ctx)` from `src/weapons/viewmodels/index.ts` returns the `Rig`, which implements `ViewmodelRig`. It never changes game state.
 
-## Gimlet Retro Upgrades Viewmodels (`models/gimlet.ts`)
+## Gimlet receiver and upgrades
+
+`models/gimletReceiver.ts` builds the upper and lower, grip, controls and both stocks. The carrier moves behind a pocket in the right wall. The ejection socket uses the same port centre. The charging handle stays home on fire and the empty reload uses the bolt catch. The rail profile continues onto both skeleton handguards. `models/gimlet.ts` owns the magazine, finger pose, sights, attachments and reload pivots.
 
 - **Carry handle (`gimletCarry`):** Detachable AR-15/M16A2 carry handle (`carryHandle`, matte `CARRY_MATTE` finish) with sloped top rib, windage drum, elevation wheel, widened peep aperture, thumbscrews, and rear receiver-rail clamp. Hides stock flip-up irons (`irons`) and swaps the active gas block (`gasBlockStd`/`gasBlockLong`/`gasBlockHs*`) for a matching A2 triangular front sight tower (`fspStd`/`fspLong`/`fspHs*`, machined matte steel post with satin crown dot so the ACOG `uScope` mask stays clear). When any Gimlet optic (`gimletAcog`, `gimletDot`, `gimletHolo`) is equipped alongside `gimletCarry`, `carryMount*` adds a top gooseneck Picatinny adapter with under-arch thumbnut and shifts the optic group upward via `ModLook.alsoMoves`, while `movedSight()` in `def.ts` (`rig.ts`) shifts the active ADS `sight` point by the matching offset.
 - **Heat Shield (`gimletHeatShield`)** replaces `stdHandguard` or `longHandguard` with a narrow slotted crown, sloping sides and a rounded lower edge that steps up at the front. Each side has two staggered rows of six holes on `hsRegular` and `hsLong`, four per row on `hsShort`, and a short tapered rib. The Carry Handle adds a folded leaf over the raised front pad. The light and laser shift to the wider sides. Each length gets its own ambient occlusion pass so hidden rails cannot shade the cover.
-- **Polymer stock (`gimletStock`):** Plain fixed M16A2 triangular stock (`stockPoly`, `STOCK_POLY` zero-wear matte black polymer) with chamfered comb, QD sling cup, lower sling swivel, and ribbed rubber buttpad; hides `stockStd`.
+- **Polymer stock (`gimletStock`)** replaces the adjustable stock and exposed tube (`stockStd`) with a fixed triangular stock (`stockPoly`) with a QD sling cup and toe swivel. Both use a ribbed rubber pad. Separate occlusion passes keep the fixed stock from shading the open frame.
 
 ## SHEAR & Bodkin OICW Viewmodels
 
@@ -614,10 +616,12 @@ surfaces behind the eyepiece inside its clear circle are not drawn: `Rig.maskSco
 radius into `VmUniforms.uScope`, and the `vm-hard` shader discards a fragment deeper than it inside the circle. So the eyepiece shows
 the zoomed world, the reticle and the rim `acogShade` darkens, the ring round it stays solid, and the world is seen round the ring.
 The clear circle is about 45 percent of the screen's height at `EYE_RELIEF` 0.06 m. **The Gimlet** (`models/gimlet.ts`): a flat-top
-carbine, the rail the length of the upper and the handguard, a curved polymer thirty, collapsible stock, A2 birdcage; parts `can`
+carbine, the rail the length of the upper and the handguard, a curved stamped-aluminium STANAG magazine, collapsible stock, A2 birdcage; parts `can`
 (muzzle `muzzleCan`), `gl` (the launcher, its barrel `glTube` sliding forward on its reload, `glRound` in the hand, muzzle socket
 `muzzle1`), `irons`, `reddot`, `acog`. `Anim.alt` is the launcher up (`weapons.launcherUp`): the clip rolls the gun onto its side and
-lifts the muzzle, and plays the launcher's reload; `Anim.mods` puts the off hand on the launcher's barrel while it is fitted.
+lifts the muzzle. With the Heat Shield, `glLeaf` pivots up and `launcherSight` centers the lower red index for ADS.
+The support hand rides `glTube` on opening and closing. During the 1.6 s reload the case clears at 11.5%, the fresh
+round seats at 59% and the latch closes at 83.5%. The foley starts slightly ahead of each contact.
 Both rifle reloads tuck the stock 32 mm back and 32 mm down. The Gimlet pivots around the fitted stock's pad, pitching up
 14° and tilting 27° to the right. The front settles 1.4° during the swap and takes the contact without moving the pad.
 Stills: `tools/out/carbine/`.

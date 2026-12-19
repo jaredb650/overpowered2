@@ -263,7 +263,7 @@ function makeDecals(): { texture: THREE.CanvasTexture; regions: Record<string, R
   place('judge', 256, 64, text('JUDGE', STENCIL, 8));
   place('he', 128, 48, text('HE', STENCIL, 4));
   place('serial', 320, 36, text('SN 0451-77-OP2', TECH, 2));
-  place('fire', 192, 40, text('SAFE  SEMI  AUTO', '700 20px "Courier New", monospace', 1));
+  place('fire', 192, 40, text('SAFE  SEMI  AUTO', '700 17px "Courier New", monospace', 1));
   place('hazard', 256, 64, (g2, w, h) => {
     for (let i = -2; i < 12; i++) {
       g2.beginPath();

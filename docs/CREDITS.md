@@ -53,7 +53,10 @@ trimmed and mixed down to mono.
 sound too (`suppressor (1).mp3`), mixed down to mono and faded out.
 `gimlet_shot.mp3` and `gimlet_suppressed_shot.mp3` (the Gimlet carbine, bare and suppressed) in `public/audio/sfx/guns` are the
 owner's own AI-generated sounds as well (`m4Shot.mp3` and `suppressedM4Shot.mp3`), trimmed, mixed down to mono and faded out. `gimlet_shot.mp3` was replaced on 2026-12-03 by the owner's own `gimletNewShot.wav` (mixed down to mono, faded out); `gimlet_suppressed_shot.mp3` was replaced on 2026-12-03 by the owner's own `gimletSuppressedNew.mp3` (mixed down to mono, trimmed, faded out).
-`launcher_thump.mp3` (the Gimlet's under-barrel grenade launcher) in `public/audio/sfx/guns` is the owner's own sound too
+The Gimlet M203 sounds `m203_launch.mp3`, `m203_open.mp3`, `m203_seat.mp3` and `m203_lock.mp3` in
+`public/audio/sfx/guns` were generated with ElevenLabs Sound Generation on the owner's account (2026-12-18).
+
+`launcher_thump.mp3` (the original Gimlet launcher sound) in `public/audio/sfx/guns` is the owner's own sound too
 (`glShot.mp3`), trimmed, mixed down to mono and faded out.
 `awl_shot.mp3` and `awl_suppressed_shot.mp3` (the Awl scout rifle, bare and suppressed) in `public/audio/sfx/guns` are the
 owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trimmed, mixed down to mono and faded out.

@@ -240,6 +240,8 @@ export class Weapons implements WeaponSystem, Guard {
   private aimOn = false;
   /** 0 to 1, linear over the gun's `ads.time`. `aim` is it eased. */
   private aimT = 0;
+  /** Keep the outgoing sight and zoom until the gun has left the eye on a mode switch. */
+  private aimingLauncher = false;
   /** Hold the dash key while aimed: a further zoom on one breath (adsZoom.ts). Read by the crosshair. */
   readonly adsZoom = new AdsZoom();
   /** Aim held on a gun that aims, or its scope up: the dash key is the zoom's then, and the player does not dash. */
@@ -939,6 +941,12 @@ export class Weapons implements WeaponSystem, Guard {
       this.bayonet.cancel();
       this.bayonetMode = false;
       this.rHeld = -1;
+    }
+    if (weapon === 'gimlet') {
+      // The shield carries the launcher leaf. Rifle optics and their zoom stay on the rifle.
+      this.glSlot.def = nextDef.launcher && this.fitted.has('gimletHeatShield')
+        ? { ...LAUNCHER, ads: { zoom: 0.22, time: 0.21 } } : LAUNCHER;
+      if (this.current === weapon && this.glUp && !this.glSlot.def.ads) this.aimOn = false;
     }
     if (weapon === 'bodkin') {
       // Keep the 20 mm launcher's TA/FCS ADS magnification synced with the Bodkin's fitted optic (e.g. 4x ACOG).
@@ -4243,12 +4251,13 @@ export class Weapons implements WeaponSystem, Guard {
     if (aimDef.ads && !busy && !this.aimHold && !this.aimSuppress && c.input.pressed('aim')) this.aimOn = !this.aimOn;
     if (moving) this.aimOn = false;
     const wants = !this.aimSuppress && (this.aimHold ? c.input.isDown('aim') : this.aimOn);
-    // The Gimlet's M203 has no ads and is fired from the shoulder; the Bodkin's 20 mm OICW aims through its TA/FCS optic.
     const blocked = busy || moving || !aimDef.ads || this.reloading || this.drawLeft > 0
       || this.kicker.active || this.bayonet.busy || (!!aimDef.cycleTime && this.held.cooldown > 0);
     const up = wants && !blocked;
     if (this.boltPending === def.id && !def.scope && !up) this.beginDeferredCycle(def);
-    this.aimT = clamp(this.aimT + (up ? dt : -dt) / (aimDef.ads?.time ?? 0.2));
+    if (up || this.aimT === 0) this.aimingLauncher = this.glUp;
+    const sight = this.aimingLauncher ? this.launcherSlotOf(this.current).def : def;
+    this.aimT = clamp(this.aimT + (up ? dt : -dt) / (sight.ads?.time ?? 0.2));
     const w = this.aim;
     // While the bayonet has the hands a held right button is no aim, so the dash key stays the dash's.
     this.aimHeld = (!!aimDef.ads && wants && !busy && !this.bayonet.busy) || this.zoomed;
@@ -4285,9 +4294,9 @@ export class Weapons implements WeaponSystem, Guard {
       this.oicwRange = null;
     }
     this.adsZoom.update(c.time.realDt, up || this.scopeShown, oicwUp ? false : c.input.isDown('dash'), aimDef.breath);
-    c.camera.setAim?.(1 - (aimDef.ads?.zoom ?? 0) * w, lerp(1, this.aimSensitivity, w), this.adsZoom.mag);
+    c.camera.setAim?.(1 - (sight.ads?.zoom ?? 0) * w, lerp(1, this.aimSensitivity, w), this.adsZoom.mag);
     // Akimbo and hip-zoom weapons (the Kiln) have no sights to look down: the view zooms and the gun stays at the hip.
-    c.viewmodel.setAim?.(this.akimboOn || aimDef.ads?.hipZoom ? 0 : w);
+    c.viewmodel.setAim?.(this.akimboOn || sight.ads?.hipZoom ? 0 : w, this.aimingLauncher);
   }
 
   // -------------------------------------------------------------------------------------------

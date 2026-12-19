@@ -58,6 +58,8 @@ export interface ViewDef {
   relief?: number;
   /** A scoped gun's eyepiece, off its middle: the scope coming up brings it onto the eye line. Unset: the gun's middle. */
   scopeEye?: Tuple3;
+  /** An offset sight used only while a launcher is raised with its sight mount fitted. */
+  launcherSight?: ModLook & { requires: ModId };
   recoil: RecoilSpec;
   right: HandBind | null;
   left: HandBind | null;

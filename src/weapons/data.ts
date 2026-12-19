@@ -1134,8 +1134,8 @@ export const LAUNCHER: WeaponDef = {
   magSize: 1, reserve: 6, maxReserve: 12, reloadTime: 1.6, drawTime: 0.25,
   interval: 0.4, damage: 60, force: 60,
   muzzle: 'rifle', tracer: 'heavy',
-  sounds: [{ id: 'launcher_thump', pitchJitter: 0.04 }],
-  reloadFoley: [[0.06, 'revolver_open'], [0.5, 'reload_shell_in'], [0.8, 'revolver_close']],
+  sounds: [{ id: 'm203_launch', pitchJitter: 0.04 }],
+  reloadFoley: [[0.055, 'm203_open'], [0.45, 'm203_seat'], [0.745, 'm203_lock']],
   recoil: 1.4, kick: 0.03, shake: 0.03, fovPunch: 1.4,
 };
 
