@@ -7,7 +7,7 @@
 import type { AmmoLoad } from '../core/contracts';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { ADS_ZOOM } from './adsZoom';
-import { AMMO, TUNING, WEAPONS, breakLoad, type WeaponDef } from './data';
+import { AMMO, TUNING, WEAPONS, breakLoad, quiverFoley, type WeaponDef } from './data';
 import { KILN_MODS, type KilnFit } from './kilnMods';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
@@ -249,14 +249,6 @@ function lanceMod(id: ModId, name: string, slot: NonNullable<ModDef['slot']>, pa
   return { id, weapon: 'lance', name, slot, patch, adjust: d => ({ lance: { ...d.lance, ...part } }) };
 }
 const QM = QUIVER_MODS;
-/** A pod's reload, heard a push a tube (up to six): the Quiver's own cues, stretched over the pod's time. */
-function podFoley(pushes: number): WeaponDef['reloadFoley'] {
-  const out: (readonly [number, string])[] = [[0.06, 'reload_mag_out']];
-  for (let i = 0; i < pushes; i++) out.push([0.2 + (0.56 * i) / Math.max(1, pushes - 1 || 1), 'quiver_load']);
-  out.push([0.88, 'reload_bolt']);
-  return out;
-}
-
 export const MODS: Readonly<Record<ModId, ModDef>> = {
   awlAcog: { id: 'awlAcog', weapon: 'awl', name: 'ACOG', slot: 'sight', patch: { scope: false, ads: ACOG } },
   awlAp: rounds('awl', 'ap'), awlHp: rounds('awl', 'hp'),
@@ -1105,13 +1097,13 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   quiverFlechette: quiverMod('quiverFlechette', 'Flechette heads', 'ammo', { warhead: 'flechette' }),
   // Pods: six tubes and six marks; a box of micro-missiles fired full auto; one big anti-aircraft missile.
   quiverSix: quiverMod('quiverSix', 'Six-tube pod', 'loader', { pod: 'six' }, {
-    magSize: QM.six.tubes, reloadTime: QM.six.reload, reserve: QM.six.reserve, maxReserve: QM.six.maxReserve, reloadFoley: podFoley(6),
+    magSize: QM.six.tubes, reloadTime: QM.six.reload, reserve: QM.six.reserve, maxReserve: QM.six.maxReserve, reloadFoley: quiverFoley('six'),
   }),
   quiverMicro: quiverMod('quiverMicro', 'Micro-missile pod', 'loader', { pod: 'micro' }, {
     magSize: QM.micro.tubes, reloadTime: QM.micro.reload, reserve: QM.micro.reserve, maxReserve: QM.micro.maxReserve,
-    interval: QM.micro.interval, damage: QM.micro.damage, reloadFoley: podFoley(3),
+    interval: QM.micro.interval, damage: QM.micro.damage, reloadFoley: [[0.1, 'quiver_release'], [0.28, 'reload_mag_out'], [0.56, 'quiver_seat_4'], [0.86, 'quiver_latch']],
     recoil: 0.3, kick: 0.006, shake: 0.011, fovPunch: 0.4,
-    sounds: [{ id: 'quiver_fire', volume: 0.7, pitch: 1.45, pitchJitter: 0.08 }],
+    sounds: [{ id: 'quiver_launch', volume: 0.7, pitch: 1.45, pitchJitter: 0.08 }],
   }),
   quiverMirv: quiverMod('quiverMirv', 'MIRV bus', 'bus', { mirv: true }),
   quiverWide: quiverMod('quiverWide', 'Wide seeker', 'sight', { seeker: 'wide' }),
@@ -1125,9 +1117,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // Last of the Quiver's in MOD_ORDER, so what it overrides (the bus, the helix charges) is settled after they are read.
   quiverSam: quiverMod('quiverSam', 'SAM conversion', 'loader', { pod: 'sam' }, {
     magSize: QM.sam.tubes, reloadTime: QM.sam.reload, reserve: QM.sam.reserve, maxReserve: QM.sam.maxReserve, damage: QM.sam.direct,
-    reloadFoley: [[0.1, 'reload_mag_out'], [0.5, 'quiver_load'], [0.86, 'reload_bolt']],
+    reloadFoley: [[0.1, 'quiver_release'], [0.535, 'rocket_slide'], [0.62, 'quiver_seat_1'], [0.82, 'quiver_latch']],
     recoil: 1.1, kick: 0.022, shake: 0.04, fovPunch: 2,
-    sounds: [{ id: 'quiver_fire', pitch: 0.72, pitchJitter: 0.03 }, { id: 'rocket_fire', volume: 0.7, pitchJitter: 0.03 }],
+    sounds: [{ id: 'sam_launch', pitchJitter: 0.03 }],
   }),
   // The Lance's nine mods (lanceMods.ts). Sight, capacitor (overcharge vs quick), barrel (prism), mag (storage),
   // trigger (rapid cycler), and ball payload (sticky vs arc vs implosion) all stack across separate slots.

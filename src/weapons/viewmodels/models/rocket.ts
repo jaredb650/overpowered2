@@ -1,31 +1,33 @@
-/**
- * The Mule: a shoulder-fired launcher. Olive tube with a hinged breech you can see into, the warhead's nose proud of
- * the muzzle while it is loaded, a boxy optic on the left, and enough stencil paint to look issued rather than designed.
- * Origin sits at the top of the rear grip. The tube rides above it, on the shoulder.
- */
+/** The Mule. A carbon launch bed under a lifting armoured hood. The twin uses a single wider
+ * hood, hinged along its outboard edge. Both rounds have the same clear path into the bed. */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
-import type { Mesher, V3 } from '../kit/mesher';
+import type { Mesher } from '../kit/mesher';
 import { circle, curve, poly, rect, type V2 } from '../kit/shapes';
-import { clampBand, hexX, knurl, rail, rivet, screwX } from '../kit/details';
+import { clampBand, hexX, knurl, rail, screwX } from '../kit/details';
 import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { TUNING } from '../../data';
+import { bakeModAo } from './modAo';
 import { pullTrigger } from './common';
 
 const AXIS = 0.082;
 const R = 0.05;
-const BREECH_Z0 = -0.015;
-const BREECH_Z1 = -0.245;
-/** How far the cover swings on its hinge. */
-const BREECH_OPEN = 2.1;
-/** Forward end of the extended launch tube (`rocketTube`). */
+const REAR = 0;
+const FRONT = -0.55;
+const HINGE = 0.057;
 const TUBE_LONG_END = -0.96;
-/** Offset of the second barrel in `rocketTwin`: canted upper-right, clear of optic, carry handle, and breech swing. */
-const TWIN_X = 0.108;
-const TWIN_Y = AXIS + 0.048;
+const TWIN_X = 0.132;
+const TWIN_Y = AXIS;
+const RAM = 0.282;
+const SEATED = -0.3;
+const ARMOUR = { ...F.anodized, color: 0x958664, rough: 0.52 };
+const OXIDE = { ...F.anodized, color: 0xc45121 };
+const AMMO = {
+  wp: F.white, thermo: F.yellow, tandem: F.bureauRed, bunker: OXIDE, tripwire: F.steel,
+} as const;
 
 function arcShell(m: Mesher, r: number, z0: number, z1: number, a0: number, a1: number, thick: number): void {
   // A curved plate with a real thickness. Lathe arcs have no end caps, so the two cut faces are added by hand.
@@ -37,84 +39,64 @@ function arcShell(m: Mesher, r: number, z0: number, z1: number, a0: number, a1: 
   m.at([0, 0, zc], null, () => m.prism(pts, Math.abs(z1 - z0), { bevel: 0.0014, smooth: 30 }));
 }
 
-function tube(m: Mesher): void {
+/** The grip, hinge feet and bridges stay outside the 46 mm clear radius. */
+function bed(m: Mesher, twin: boolean): void {
   m.at([0, AXIS, 0], null, () => {
-    m.use(F.olive);
-    // Rear section: everything behind the breech, ending in a flared venturi that passes the shooter's cheek.
-    m.lathe([[R - 0.003, 0.36, 0], [0.066, 0.355], [0.0695, 0.33], [0.058, 0.27], [R + 0.0015, 0.24], [R + 0.0015, 0.2], [R + 0.004, 0.196], [R + 0.004, 0.172], [R + 0.0015, 0.168], [R + 0.0015, BREECH_Z0 + 0.012, 0]], 36, { chamfer: 0.0016, smooth: 24 });
-    m.use(F.black);
-    m.lathe([[R - 0.003, 0.36, 0], [0, 0.3, 0]], 24);
-    // Forward section.
-    m.use(F.olive);
-    m.lathe([[R + 0.0015, BREECH_Z1 - 0.012, 0], [R + 0.0015, -0.3], [R + 0.0035, -0.304], [R + 0.0035, -0.335], [R + 0.0015, -0.339], [R + 0.0015, -0.52], [R + 0.0005, -0.585, 0]], 36, { chamfer: 0.0014 });
-    // Ribbed blast sleeve at the muzzle, soft where it meets the world. Hidden while `rocketTube` replaces it.
-    m.part('muzzleStd', [0, 0, 0], () => {
-      m.use(F.rubber);
-      const prof: [number, number, number?][] = [[R + 0.0005, -0.575, 0], [R + 0.0045, -0.58]];
-      for (let i = 0; i < 6; i++) {
-        const z = -0.588 - i * 0.0125;
-        prof.push([R + 0.0066, z], [R + 0.0066, z - 0.006], [R + 0.0035, z - 0.0075], [R + 0.0035, z - 0.0115]);
-      }
-      prof.push([R + 0.009, -0.665], [R + 0.009, -0.685], [R + 0.0055, -0.69], [R - 0.0045, -0.69], [R - 0.0045, -0.64, 0]);
-      m.lathe(prof, 36, { chamfer: 0.0009, smooth: 20 });
-    });
-    m.use(F.black);
-    m.lathe([[R - 0.0045, -0.64, 0], [R - 0.006, -0.2, 0]], 28);
-
-    // Breech cradle: the lower half stays with the tube, and the rocket lies in it when the cover opens.
+    m.use(F.carbon);
+    arcShell(m, 0.054, REAR, FRONT, Math.PI, 2 * Math.PI, 0.007);
     m.use(F.steelDark);
-    m.at([0, 0, 0], null, () => arcShell(m, R + 0.0015, BREECH_Z0 + 0.012, BREECH_Z1 - 0.012, Math.PI * 1.02, Math.PI * 1.98, 0.006));
-    m.use(F.black);
-    m.at([0, 0, 0], null, () => arcShell(m, R - 0.006, BREECH_Z0 + 0.01, BREECH_Z1 - 0.01, Math.PI * 1.0, Math.PI * 2.0, 0.002));
-    // Rings either side of the opening are what the cover latches against.
-    m.use(F.parkerized);
-    for (const z of [BREECH_Z0 + 0.012, BREECH_Z1 - 0.012]) {
-      m.at([0, 0, z], null, () => m.lathe([[R - 0.008, 0.008, 0], [R + 0.0055, 0.008], [R + 0.0055, -0.008], [R - 0.008, -0.008, 0]], 36, { chamfer: 0.0012 }));
+    for (const z of [-0.045, -0.256, -0.506]) {
+      arcShell(m, 0.058, z + 0.013, z - 0.013, Math.PI, 2 * Math.PI, 0.0045);
     }
-    // Straps and the markings along the top line, where the shooter reads them.
-    for (const z of [0.11, -0.45]) m.at([0, 0, z], null, () => clampBand(m, R + 0.0015, 0.016, F.steelDark));
-    m.at([-0.0002, R + 0.0024, -0.41], [-Math.PI / 2, 0, -Math.PI / 2], () => m.decal('hazard', 0.1, 0.018, 0xc9a227));
+    m.mirror(() => {
+      m.use(F.steel);
+      m.at([0.051, -0.004, -0.275], null, () => m.front(rect(-0.004, -0.005, 0.004, 0.004, 0.001), 0.548, { bevel: 0.0007 }));
+      m.use(F.anodized);
+      m.at([0.047, -0.029, 0], null, () => m.side(poly([
+        [-0.546, 0.016], [-0.003, 0.016], [-0.015, -0.003], [-0.09, -0.014], [-0.455, -0.014], [-0.528, -0.006],
+      ], 0.004), 0.012, { bevel: 0.0015, holes: [-0.445, -0.32, -0.195].map(z => rect(z, -0.006, z + 0.095, 0.009, 0.005)) }));
+    });
+    // Exhaust cone and forward trunnion. Only the latter receives the sliding nose.
+    m.use(F.barrel);
+    m.lathe([[0.044, 0.35, 0], [0.064, 0.35], [0.064, 0.321], [0.05, 0.24], [0.05, 0.015],
+      [0.055, 0.012], [0.055, REAR], [0.046, REAR], [0.046, 0.32, 0]], 28, { chamfer: 0.0014 });
+    m.use(F.polymerGrey);
+    m.lathe([[0.05, 0.219, 0], [0.054, 0.211], [0.054, 0.027], [0.05, 0.022, 0]], 24);
+    for (const z of [0.034, 0.084, 0.199]) m.at([0, 0, z], null, () => clampBand(m, 0.054, 0.013, z === 0.034 ? OXIDE : F.barrelBlack));
+    m.at([-0.033, 0.043, 0.141], [0, 0, 0.66], () => {
+      m.use(F.carbon);
+      m.top(rect(-0.022, -0.046, 0.022, 0.046, 0.006), 0.006, { bevel: 0.001 });
+      m.at([0, 0.0032, 0], [-Math.PI / 2, 0, -Math.PI / 2], () => m.decal('crucible', 0.077, 0.014, 0xe1d6bb));
+    });
+    m.use(F.barrelBlack);
+    m.lathe([[0.046, FRONT, 0], [0.052, FRONT], [0.052, -0.654], [0.046, -0.654], [0.046, FRONT, 0]], 28);
+    m.at([0, 0, -0.565], null, () => clampBand(m, 0.052, 0.022, ARMOUR));
+    m.part(twin ? 'muzzleStd2' : 'muzzleStd', [0, 0, 0], () => muzzle(m));
   });
-  // Stencils on the camera's side of the tube, read from the left.
-  const onLeft = (a: number, z: number, fn: () => void) => m.at([-Math.cos(a) * (R + 0.002), AXIS + Math.sin(a) * (R + 0.002), z], [0, -Math.PI / 2, 0], () => m.at([0, 0, 0], [a, 0, 0], fn));
-  onLeft(0.5, -0.43, () => m.decal('he', 0.04, 0.015, 0xd8c35a));
-  onLeft(0.5, -0.33, () => m.decal('arrow', 0.03, 0.02, 0xd8d0a0));
-  onLeft(0.5, 0.05, () => m.decal('crucible', 0.09, 0.0125, 0xc8c4a0));
-  onLeft(0.15, 0.09, () => m.decal('serial', 0.09, 0.01, 0xb0ad90));
-  onLeft(0.15, -0.4, () => m.decal('warn', 0.022, 0.022, 0xd8c35a));
+}
+
+function muzzle(m: Mesher): void {
+  m.use(F.barrel);
+  m.lathe([[0.051, -0.65, 0], [0.057, -0.656], [0.057, -0.666], [0.061, -0.672],
+    [0.061, -0.687], [0.056, -0.693], [0.046, -0.693], [0.046, -0.65, 0]], 28, { chamfer: 0.001 });
+  m.use(OXIDE);
+  m.lathe([[0.057, -0.658, 0], [0.058, -0.659], [0.058, -0.664], [0.057, -0.665, 0]], 28);
 }
 
 /**
- * Extended launch tube mod (`rocketTube`): bolted clamping collar, lengthened olive barrel sleeve with machined cooling ribs
+ * Extended launch tube mod (`rocketTube`): carbon sleeve with longitudinal ribs
  * and reinforcing flange, and a slotted forward warhead blast shroud extending to TUBE_LONG_END (-0.96 m).
  */
-function tubeLong(m: Mesher): void {
-  m.part('tubeLong', [0, AXIS, 0], () => {
-    // Heavy parkerized clamping collar joining the extension cleanly onto the forward olive tube.
-    m.use(F.parkerized);
-    m.lathe([
-      [R + 0.001, -0.545, 0], [R + 0.0085, -0.55], [R + 0.0085, -0.595], [R + 0.0045, -0.602, 0],
-    ], 36, { chamfer: 0.0014 });
-    m.mirror(() => {
-      hexX(m, R + 0.0082, 0.014, -0.572, 1, 0.003);
-      hexX(m, R + 0.0082, -0.014, -0.572, 1, 0.003);
-    });
-
-    // Extended olive-drab launch tube sleeve.
-    m.use(F.olive);
-    m.lathe([
-      [R + 0.0035, -0.595, 0], [R + 0.0035, -0.855], [R - 0.004, -0.86, 0],
-    ], 36, { chamfer: 0.0012 });
-
-    // Five machined dark-steel radial cooling ribs & reinforcing flange along the extended sleeve.
-    m.use(F.steelDark);
-    for (let i = 0; i < 5; i++) {
-      const z = -0.628 - i * 0.044;
-      m.at([0, 0, z], null, () => m.lathe([
-        [R + 0.003, 0.009, 0], [R + 0.0085, 0.008], [R + 0.0085, -0.008], [R + 0.003, -0.009, 0],
-      ], 34, { chamfer: 0.001 }));
+function tubeLong(m: Mesher, twin = false): void {
+  m.part(twin ? 'tubeLong2' : 'tubeLong', [0, AXIS, 0], () => {
+    m.use(F.carbon);
+    m.lathe([[0.05, -0.65, 0], [0.054, -0.656], [0.054, -0.855], [0.046, -0.86, 0]], 28);
+    for (const z of [-0.664, -0.846]) m.at([0, 0, z], null, () => clampBand(m, 0.054, 0.019, ARMOUR));
+    for (let i = 0; i < 6; i++) {
+      m.use(i % 3 === 0 ? OXIDE : F.steelDark);
+      m.at([0, 0, -0.751], [0, 0, i * Math.PI / 3], () => m.at([0, 0.055, 0], null, () =>
+        m.side(poly([[-0.079, -0.004], [-0.062, 0.006], [0.05, 0.006], [0.079, -0.004]], 0.002), 0.01, { bevel: 0.001 })));
     }
-    m.at([0, 0, -0.845], null, () => clampBand(m, R + 0.004, 0.02, F.parkerized));
 
     // Slotted forward warhead blast shroud & heavy flared muzzle crown (z = -0.855..-0.96).
     m.use(F.parkerized);
@@ -132,8 +114,8 @@ function tubeLong(m: Mesher): void {
     m.use(F.black);
     m.lathe([[R - 0.0045, TUBE_LONG_END + 0.005, 0], [R - 0.0055, -0.58, 0]], 28);
 
-    // Subtle yellow ordnance stencil band on the camera-facing left side of the extension.
-    m.at([-(R + 0.0042), 0.016, -0.73], [0, -Math.PI / 2, 0], () => m.decal('hazard', 0.085, 0.015, 0xc9a227));
+    // Extension stencil.
+    m.at([-(R + 0.0042), 0.005, -0.73], [0, -Math.PI / 2, 0], () => m.decal('hazard', 0.085, 0.015, 0xc9a227));
   });
 }
 
@@ -142,7 +124,7 @@ function tubeLong(m: Mesher): void {
  * clamped to the upper-left forward tube (clearly readable in FP and shop turntable, even with `rocketTube` fitted).
  */
 function wpKit(m: Mesher): void {
-  m.part('wpKit', [0, AXIS, 0], () => {
+  m.part('wpKit', [0, AXIS, -0.238], () => {
     // Clamping saddle band wrapping the forward olive tube ahead of the optic.
     m.at([0, 0, -0.375], null, () => clampBand(m, R + 0.002, 0.022, F.steelDark));
     // Compact matte-white chemical agent pressure canister + hazard collar perched on the upper-left flank.
@@ -176,7 +158,7 @@ function wpKit(m: Mesher): void {
  * facing the shooter. Read from the first-person seat and on the shop turntable, with `rocketTube` fitted as well.
  */
 function thermoKit(m: Mesher): void {
-  m.part('thermoKit', [0, AXIS, 0], () => {
+  m.part('thermoKit', [0, AXIS, -0.238], () => {
     for (const z of [-0.343, -0.407]) m.at([0, 0, z], null, () => clampBand(m, R + 0.002, 0.011, F.steelDark));
     // The round's colour, right round the tube, with a black stripe either side of the middle.
     m.use(F.yellow);
@@ -227,7 +209,7 @@ function thermoKit(m: Mesher): void {
  * tube (ammo slot, same mount zone as WP/Thermobaric), plus dual brass discharge terminals and a thin inset amber slit.
  */
 function tandemKit(m: Mesher): void {
-  m.part('tandemKit', [0, AXIS, 0], () => {
+  m.part('tandemKit', [0, AXIS, -0.238], () => {
     for (const z of [-0.342, -0.408]) m.at([0, 0, z], null, () => clampBand(m, R + 0.002, 0.012, F.parkerized));
     // Twin armour-piercing red-amber band wrap around the forward tube.
     m.use(F.steelDark);
@@ -273,7 +255,7 @@ function tandemKit(m: Mesher): void {
  * breech, signalling hardened concrete-piercing demolition ordnance.
  */
 function bunkerKit(m: Mesher): void {
-  m.part('bunkerKit', [0, AXIS, 0], () => {
+  m.part('bunkerKit', [0, AXIS, -0.238], () => {
     // Heavy machined steel breach-delay sleeve with radial reinforcing ribs.
     m.use(F.steelDark);
     m.lathe([
@@ -315,7 +297,7 @@ function bunkerKit(m: Mesher): void {
  * on the forward tube's left shoulder, with a recessed red-amber arming slit facing the shooter.
  */
 function tripwireKit(m: Mesher): void {
-  m.part('tripwireKit', [0, AXIS, 0], () => {
+  m.part('tripwireKit', [0, AXIS, -0.238], () => {
     for (const z of [-0.346, -0.404]) m.at([0, 0, z], null, () => clampBand(m, R + 0.002, 0.011, F.anodized));
     m.at([-(R + 0.013), 0.032, -0.375], [0, 0, 0.44], () => {
       m.use(F.anodized);
@@ -382,10 +364,10 @@ function airburstKit(m: Mesher): void {
         });
       });
     });
-    // Armoured data cable running forward along the upper-left flank to the optic bracket.
+    // Armoured data cable running down the fixed rear collar.
     m.use(F.rubber);
     m.tube([
-      [-0.026, R + 0.014, 0.092], [-0.042, R + 0.008, 0.02], [-0.052, R - 0.004, -0.06], [-0.052, R - 0.012, -0.14],
+      [-0.026, R + 0.014, 0.092], [-0.044, 0.041, 0.064], [-0.053, 0.021, 0.043], [-0.053, 0.003, 0.026],
     ], 0.0022, { seg: 8, samples: 22 });
   });
 }
@@ -425,7 +407,7 @@ function boosterVent(m: Mesher): void {
     // Reinforced clamping heat-collar with bolts around z = 0.23.
     m.at([0, 0, 0.23], null, () => clampBand(m, R + 0.0085, 0.02, F.steelDark));
     // Forward-visible left-flank gas-bypass pressure manifold (below the optic, visible from the FP shoulder view).
-    m.at([-(R + 0.013), -0.018, 0.045], [0, 0, -0.24], () => {
+    m.at([-(R + 0.013), -0.018, 0.077], [0, 0, -0.24], () => {
       m.use(F.parkerized);
       m.side(poly([
         [0.068, -0.01], [0.068, 0.008, 0.003], [0.025, 0.012, 0.003],
@@ -441,85 +423,40 @@ function boosterVent(m: Mesher): void {
     // High-pressure braided bypass pipe connecting the manifold back to the rear booster bell.
     m.use(F.steel);
     m.tube([
-      [-(R + 0.012), -0.018, 0.112], [-(R + 0.015), -0.016, 0.175], [-(R + 0.013), -0.01, 0.235],
+      [-(R + 0.012), -0.018, 0.143], [-(R + 0.015), -0.016, 0.175], [-(R + 0.013), -0.01, 0.235],
     ], 0.0034, { seg: 10, samples: 16 });
   });
 }
 
-/**
- * Twin-tube rack (`rocketTwin`, mag slot): parallel second olive launch tube mounted upper-right (`TWIN_X, TWIN_Y`)
- * with heavy machined figure-8 clamping yokes, its own rear venturi, ribbed rubber muzzle blast sleeve, and a second
- * loaded rocket (`twinRocket`) carrying matching warhead noses for every ammo mod.
- */
 function twinRack(m: Mesher): void {
-  const dx = TWIN_X;
-  const dy = TWIN_Y - AXIS;
-  const dist = Math.hypot(dx, dy);
-  const angle = Math.atan2(dy, dx);
-  m.part('twinRack', [0, 0, 0], () => {
-    // Heavy machined twin-yoke clamping bridges joining the main tube to the upper-right second tube.
-    for (const z of [0.11, -0.45]) {
-      m.at([0, AXIS, z], [0, 0, angle], () => {
-        m.use(F.parkerized);
-        // Bevelled structural bridge web spanning the gap between the two tube collars.
-        m.at([dist * 0.5, 0, 0], null, () => m.front(rect(-dist * 0.38, -0.018, dist * 0.38, 0.018, 0.004), 0.026, { bevel: 0.0018 }));
-        // Collar rings hugging both tubes.
-        m.lathe([[R + 0.001, 0.014, 0], [R + 0.0075, 0.014], [R + 0.0075, -0.014], [R + 0.001, -0.014, 0]], 34, { chamfer: 0.0012 });
-        m.at([dist, 0, 0], null, () => m.lathe([[R + 0.001, 0.014, 0], [R + 0.0075, 0.014], [R + 0.0075, -0.014], [R + 0.001, -0.014, 0]], 34, { chamfer: 0.0012 }));
-        // Twin hex tie-bolts across the yoke.
-        m.use(F.steel);
-        for (const yOff of [-0.011, 0.011]) {
-          m.at([dist * 0.5, yOff, 0], null, () => m.cyl(0.0032, 0.031, 6, 0.0005));
-        }
-      });
+  m.part('twinRack', [TWIN_X, 0, 0], () => {
+    bed(m, true);
+    tubeLong(m, true);
+    // Bridge the two fixed collars, clear of the opening.
+    for (const z of [0.061, -0.566]) {
+      m.use(F.anodizedGrey);
+      m.at([-TWIN_X / 2, AXIS, z], null, () => m.front(poly([
+        [-0.027, -0.03], [0.027, -0.03], [0.019, 0], [0.027, 0.03], [-0.027, 0.03], [-0.019, 0],
+      ], 0.004), 0.03, { bevel: 0.002, holes: [rect(-0.009, -0.021, 0.009, 0.021, 0.006)] }));
     }
-    // Second full-length olive launch tube + rear venturi + ribbed muzzle blast sleeve.
-    m.at([TWIN_X, TWIN_Y, 0], null, () => {
-      m.use(F.olive);
-      m.lathe([
-        [R - 0.003, 0.34, 0], [0.064, 0.335], [0.067, 0.312], [0.056, 0.255],
-        [R + 0.0015, 0.225], [R + 0.0015, -0.3], [R + 0.0035, -0.304], [R + 0.0035, -0.335],
-        [R + 0.0015, -0.339], [R + 0.0015, -0.52], [R + 0.0005, -0.585, 0],
-      ], 34, { chamfer: 0.0014, smooth: 24 });
-      m.use(F.black);
-      m.lathe([[R - 0.003, 0.34, 0], [0, 0.28, 0]], 20);
-      // Ribbed rubber blast sleeve at the second muzzle.
-      m.use(F.rubber);
-      const prof: [number, number, number?][] = [[R + 0.0005, -0.575, 0], [R + 0.0045, -0.58]];
-      for (let i = 0; i < 6; i++) {
-        const z = -0.588 - i * 0.0125;
-        prof.push([R + 0.0066, z], [R + 0.0066, z - 0.006], [R + 0.0035, z - 0.0075], [R + 0.0035, z - 0.0115]);
-      }
-      prof.push([R + 0.009, -0.665], [R + 0.009, -0.685], [R + 0.0055, -0.69], [R - 0.0045, -0.69], [R - 0.0045, -0.64, 0]);
-      m.lathe(prof, 34, { chamfer: 0.0009, smooth: 20 });
-      m.use(F.black);
-      m.lathe([[R - 0.0045, -0.64, 0], [R - 0.006, -0.2, 0]], 24);
-      // Stiffening band & hazard stencil along the second tube.
-      m.at([0, 0, -0.14], null, () => clampBand(m, R + 0.0015, 0.018, F.steelDark));
-      m.at([-0.0002, R + 0.0024, -0.38], [-Math.PI / 2, 0, -Math.PI / 2], () => m.decal('hazard', 0.095, 0.016, 0xc9a227));
-    });
-    // Second loaded rocket inside the twin tube, with matching warhead noses.
-    m.part('twinRocket', [TWIN_X, TWIN_Y, -0.03], () => {
-      rocketMotor(m);
-      warheadNoses(m, '2');
-    });
+    round(m, '2');
   });
 }
 
 function optic(m: Mesher): void {
-  m.at([-0.062, AXIS + 0.036, -0.2], null, () => {
+  m.at([-0.087, AXIS + 0.05, -0.2], null, () => {
     // Bracket reaching out from the tube.
     m.use(F.anodized);
-    m.at([0.02, -0.03, 0.0], null, () => m.side(poly([[0.05, 0], [-0.05, 0], [-0.04, 0.02, 0.006], [0.04, 0.02, 0.006]], 0.002), 0.03, { bevel: 0.0014 }));
-    m.at([0.03, -0.03, 0.0], null, () => { m.use(F.steelDark); m.box(0.024, 0.008, 0.1, 0.0012); });
+    m.at([0.032, -0.026, 0.0], null, () => m.side(poly([[0.05, 0], [-0.05, 0], [-0.04, 0.02, 0.006], [0.04, 0.02, 0.006]], 0.002), 0.03, { bevel: 0.0014 }));
+    m.at([0.032, -0.026, 0.0], null, () => { m.use(F.steelDark); m.box(0.024, 0.008, 0.1, 0.0012); });
     // Body: hollow along the bore, so the eye sees through it when aimed (ADS).
     m.use(F.polymer);
-    m.front(rect(-0.022, -0.018, 0.022, 0.03, 0.006), 0.15, { bevel: 0.0015, holes: [circle(0, 0.006, 0.016, 24)] });
+    m.front(poly([[-0.026, -0.018], [0.026, -0.018], [0.026, 0.018], [0.014, 0.032], [-0.014, 0.032], [-0.026, 0.018]], 0.004), 0.15, { bevel: 0.0015, holes: [circle(0, 0.006, 0.016, 24)] });
     m.use(F.polymerGrey);
-    m.mirror(() => m.at([0.0228, 0, 0], null, () => m.side(rect(-0.06, -0.012, 0.06, 0.022, 0.003), 0.0024, { bevel: 0.0008, holes: [rect(-0.05, -0.006, -0.012, 0.016, 0.0018), rect(0.0, -0.006, 0.05, 0.016, 0.0018)] })));
+    m.mirror(() => m.at([0.0268, 0, 0], null, () => m.side(rect(-0.06, -0.012, 0.06, 0.022, 0.003), 0.0024, { bevel: 0.0008, holes: [rect(-0.05, -0.006, -0.012, 0.016, 0.0018), rect(0.0, -0.006, 0.05, 0.016, 0.0018)] })));
     m.mirror(() => {
-      screwX(m, 0.0236, 0.018, 0.056, 1, 0.0018);
-      screwX(m, 0.0236, -0.008, -0.056, 1, 0.0018);
+      screwX(m, 0.0278, 0.018, 0.056, 1, 0.0018);
+      screwX(m, 0.0278, -0.008, -0.056, 1, 0.0018);
     });
     // Objective forward, big rubber eyecup at the back.
     m.at([0, 0.006, -0.075], null, () => {
@@ -545,21 +482,16 @@ function optic(m: Mesher): void {
         m.prism(rect(-0.00035, -0.0075, 0.00035, 0.0075, 0), 0.0002, { bevel: 0 });
       }));
     });
-    // Range readout on the left flank, and a turret on top.
-    m.at([-0.0236, 0.004, 0.02], [0, -Math.PI / 2, 0], () => {
-      m.use(F.polymerGrey);
-      m.prism(rect(-0.027, -0.0135, 0.027, 0.0135, 0.002), 0.0018, { bevel: 0.0006 });
+    // Recessed repeater below the eyepiece, square to the shooter.
+    m.at([0, -0.035, 0.072], null, () => {
+      m.use(ARMOUR);
+      m.front(rect(-0.03, -0.016, 0.03, 0.018, 0.005), 0.027, { bevel: 0.002 });
       m.use(F.black);
-      m.at([0, 0, 0.0008], null, () => m.prism(rect(-0.0248, -0.0115, 0.0248, 0.0115, 0.0012), 0.0008, { bevel: 0 }));
-      m.at([0, 0, 0.0014], null, () => m.screen('lock', 0.047, 0.0215));
+      m.at([0, 0, 0.0136], null, () => m.front(rect(-0.027, -0.013, 0.027, 0.013, 0.002), 0.001, { bevel: 0 }));
+      m.at([0, 0, 0.0142], null, () => m.screen('lock', 0.049, 0.022));
     });
     m.at([0, 0.03, -0.01], [Math.PI / 2, 0, 0], () => { knurl(m, 0.0095, 0.01, F.steelDark, 20, 0.0005); m.use(F.steelDark); m.at([0, 0, -0.0052], null, () => m.cyl(0.0098, 0.0014, 18)); });
   });
-  // Armoured cable down to the grip.
-  m.use(F.rubber);
-  m.tube([[-0.046, AXIS + 0.018, -0.13], [-0.056, AXIS - 0.018, -0.06], [-0.05, AXIS - 0.06, 0.02], [-0.022, -0.002, 0.045], [-0.016, 0.002, 0.06]], 0.0024, { seg: 7, samples: 26 });
-  m.use(F.steelDark);
-  m.at([-0.016, 0.0, 0.06], [0.9, 0, 0], () => m.cyl(0.0042, 0.012, 10));
 }
 
 function grips(m: Mesher): void {
@@ -589,13 +521,8 @@ function grips(m: Mesher): void {
     m.at([-0.0018, 0, -0.012], null, () => m.box(0.0028, 0.0052, 0.024, 0.0009));
   });
 
-  // Forward grip with its own bracket around the tube.
-  m.at([0, AXIS, -0.3], null, () => {
-    m.use(F.parkerized);
-    m.lathe([[R + 0.0015, 0.016, 0], [R + 0.006, 0.016], [R + 0.006, -0.016], [R + 0.0015, -0.016, 0]], 36, { chamfer: 0.0014 });
-  });
   m.use(F.parkerized);
-  m.at([0, AXIS - R - 0.012, -0.3], null, () => m.box(0.03, 0.016, 0.036, 0.002, 0.004));
+  m.at([0, AXIS - R - 0.012, -0.3], null, () => m.side(rect(-0.038, -0.009, 0.038, 0.009, 0.005), 0.036, { bevel: 0.002 }));
   m.use(F.polymerStipple);
   m.at([0, AXIS - R - 0.02, -0.3], null, () => {
     m.side(curveGrip(), 0.03, { bevel: 0.0036, smooth: 50 });
@@ -614,53 +541,123 @@ function curveGrip(): V2[] {
   return [...f, ...b];
 }
 
-function carry(m: Mesher): void {
-  m.use(F.steelDark);
-  const path: V3[] = [[0.03, AXIS + R + 0.002, -0.27], [0.036, AXIS + R + 0.03, -0.25], [0.036, AXIS + R + 0.034, -0.175], [0.036, AXIS + R + 0.03, -0.09], [0.03, AXIS + R + 0.002, -0.06]];
-  m.at([0, 0, 0], null, () => m.tube(path, 0.0048, { seg: 10, samples: 28, tension: 0.4 }));
-  m.use(F.rubber);
-  m.tube([[0.036, AXIS + R + 0.034, -0.215], [0.036, AXIS + R + 0.034, -0.13]], 0.0074, { seg: 12, samples: 4 });
-  m.use(F.parkerized);
-  for (const z of [-0.27, -0.06]) m.at([0.028, AXIS + R + 0.0005, z], null, () => m.box(0.022, 0.006, 0.022, 0.0014, 0.003));
-  m.at([0, AXIS + R + 0.002, 0.14], null, () => rail(m, 0.05, -0.05, 0.0212, F.anodized));
+/** Full-length upper shell with a recessed, vented heat shield and a skeleton lifting rib. */
+function hood(m: Mesher, twin: boolean): void {
+  m.use(F.carbon);
+  arcShell(m, 0.053, -0.003, FRONT + 0.003, 0, Math.PI, 0.006);
+  m.use(ARMOUR);
+  for (const [back, front] of [[-0.007, -0.158], [-0.165, -0.321], [-0.328, -0.539]] as const) {
+    arcShell(m, 0.057, back, front, 0.12, Math.PI - 0.12, 0.0045);
+  }
+  m.at([-0.046, 0.034, -0.416], [0, 0, 0.94], () => {
+    m.use(F.carbon);
+    m.top(rect(-0.019, -0.092, 0.019, 0.092, 0.006), 0.005, { bevel: 0.001 });
+    m.at([0, 0.0028, 0], [-Math.PI / 2, 0, -Math.PI / 2], () => m.decal('crucible', 0.126, 0.018, 0xe7d9b5));
+  });
+  m.use(F.anodized);
+  m.at([0, 0.055, 0], null, () => m.side(poly([
+    [-0.491, -0.003], [-0.43, 0.022], [-0.275, 0.022], [-0.236, -0.003],
+  ], 0.005), 0.028, { bevel: 0.002, holes: [rect(-0.417, 0.003, -0.288, 0.015, 0.005)] }));
+  m.mirror(() => {
+    m.at([0.031, 0.047, -0.101], [0, 0, -0.58], () => {
+      m.use(F.barrelBlack);
+      m.at([0, 0, 0], null, () => m.top(rect(-0.016, -0.048, 0.016, 0.073, 0.005), 0.004, { bevel: 0.001 }));
+      m.use(twin ? OXIDE : F.anodizedGrey);
+      m.at([0, 0.0034, 0], null, () => m.top(rect(-0.017, -0.049, 0.017, 0.074, 0.005), 0.004, {
+        bevel: 0.001, holes: [-0.035, -0.014, 0.007, 0.028, 0.049].map(z => rect(-0.012, z, 0.012, z + 0.011, 0.003)),
+      }));
+    });
+  });
+  m.at([0, 0.0574, -0.084], [-Math.PI / 2, 0, -Math.PI / 2], () => m.decal('hazard', 0.106, 0.013, 0x292824));
+  for (const z of [-0.047, -0.275, -0.506]) {
+    m.use(F.steelDark);
+    m.at([HINGE, 0, z], null, () => m.cyl(0.007, 0.064, 12, 0.001));
+  }
 }
 
-function breech(m: Mesher): void {
-  // Hinged on the right, so opening it swings the whole upper half out of the way of the view.
-  m.part('breech', [R + 0.004, AXIS + 0.004, 0], () => {
-    m.at([-(R + 0.004), -0.004, 0], null, () => {
-      m.use(F.olive);
-      arcShell(m, R + 0.0035, BREECH_Z0, BREECH_Z1, -0.04, Math.PI * 1.02, 0.0065);
-      // Stiffening ribs give the flat run of cover some light and shadow.
-      m.use(F.oliveDark);
-      for (const z of [-0.055, -0.13, -0.205]) m.at([0, 0, z], null, () => m.lathe([[R + 0.003, 0.0072, 0], [R + 0.0062, 0.0072], [R + 0.0062, -0.0072], [R + 0.003, -0.0072, 0]], 30, { a0: 0, a1: Math.PI, chamfer: 0.0012 }));
-      for (let i = 0; i < 5; i++) {
-        const a = 0.62 + i * 0.47;
-        m.at([Math.cos(a) * (R + 0.0037), Math.sin(a) * (R + 0.0037), -0.018], [0, Math.PI / 2, a], () => rivet(m, 0.0018));
-        m.at([Math.cos(a) * (R + 0.0037), Math.sin(a) * (R + 0.0037), -0.242], [0, Math.PI / 2, a], () => rivet(m, 0.0018));
-      }
-      // Latch handle on the shooter's side.
+/** Each jacket keys to the same pad under the lifting rib. */
+function payloadModule(m: Mesher, id: string): void {
+  m.at([-0.05, 0.037, -0.416], [0, 0, 0.94], () => {
+    if (id === 'wp') {
+      m.use(F.white);
+      m.lathe([[0, 0.088, 0], [0.015, 0.076], [0.015, -0.076], [0, -0.088, 0]], 16);
+      m.use(F.bureauRed);
+      for (const z of [-0.052, 0.052]) m.at([0, 0, z], null, () => m.cyl(0.0155, 0.009, 16, 0));
+    } else if (id === 'thermo') {
+      m.use(F.yellow);
+      for (let i = 0; i < 5; i++) m.at([0, 0.005, i * 0.031 - 0.062], [0.25, 0, 0], () =>
+        m.front(poly([[-0.019, -0.009], [0.019, -0.009], [0.012, 0.01], [-0.012, 0.01]], 0.003), 0.013, { bevel: 0.001 }));
+      m.use(F.copper);
+      m.at([0, 0.01, 0], null, () => m.cyl(0.005, 0.166, 12));
+    } else if (id === 'tandem') {
+      m.use(F.bureauRed);
+      for (const x of [-0.01, 0.01]) m.at([x, 0.004, 0], null, () => m.cyl(0.009, 0.153, 14, 0.002));
+      m.use(F.steel);
+      for (const z of [-0.066, 0.066]) m.at([0, 0.004, z], null, () =>
+        m.front(rect(-0.022, -0.011, 0.022, 0.011, 0.006), 0.01, { bevel: 0.001 }));
+    } else if (id === 'bunker') {
       m.use(F.steelDark);
-      m.at([-(R + 0.012), 0.012, -0.13], null, () => m.box(0.012, 0.012, 0.05, 0.0018, 0.003));
-      m.use(F.red);
-      m.at([-(R + 0.019), 0.012, -0.13], null, () => m.box(0.003, 0.0074, 0.036, 0.0009));
-    });
-    m.use(F.steel);
-    m.at([0, 0, -0.13], null, () => m.cyl(0.004, 0.24, 12));
+      m.side(poly([[-0.09, -0.004], [0.088, -0.004], [0.073, 0.015], [-0.051, 0.015]], 0.003), 0.038, {
+        bevel: 0.002, holes: [-0.047, -0.014, 0.019].map(z => rect(z, 0, z + 0.024, 0.01, 0.003)),
+      });
+      m.at([0, 0.0152, 0.01], [-Math.PI / 2, 0, -Math.PI / 2], () => m.decal('hazard', 0.098, 0.026, 0xf98a35));
+    } else {
+      m.use(F.anodizedGrey);
+      for (const z of [-0.045, 0.045]) m.at([0, 0, z], [-Math.PI / 2, 0, 0], () => {
+        m.cyl(0.019, 0.018, 18);
+        m.use(F.blued);
+        m.at([0, 0, 0.01], null, () => m.cyl(0.014, 0.004, 18));
+        m.use(F.anodizedGrey);
+      });
+      m.use(F.copper);
+      for (const x of [-0.016, 0.016]) m.at([x, 0.005, 0], null, () => m.cyl(0.0025, 0.093, 10));
+    }
   });
 }
 
-function rocketMotor(m: Mesher): void {
-  m.use(F.anodizedGrey);
-  m.lathe([[0.03, 0.002, 0], [0.038, 0.0], [0.038, -0.018], [0.036, -0.022], [0.036, -0.2], [0.042, -0.206], [0.042, -0.232, 0]], 28);
-  for (let i = 0; i < 4; i++) {
-    m.at([0, 0, -0.02], [0, 0, (i / 4) * Math.PI * 2 + Math.PI / 4], () => {
-      m.use(F.steelDark);
-      m.at([0.038, 0, -0.03], null, () => m.box(0.012, 0.0024, 0.06, 0.0007));
+function breech(m: Mesher): void {
+  m.part('breech', [HINGE, AXIS, 0], () => {
+    m.at([-HINGE, 0, 0], null, () => {
+      hood(m, false);
+      m.part('twinHood', [TWIN_X, 0, 0], () => {
+        hood(m, true);
+        m.use(F.steelDark);
+        for (const z of [-0.047, -0.506]) m.at([-TWIN_X / 2, 0.018, z], null, () =>
+          m.front(rect(-0.02, -0.01, 0.02, 0.01, 0.004), 0.035, { bevel: 0.002 }));
+      });
+      m.at([0, -AXIS, 0], null, () => optic(m));
+      m.use(OXIDE);
+      m.at([-0.056, 0.011, -0.057], null, () => m.side(rect(-0.033, -0.01, 0.033, 0.01, 0.005), 0.019, { bevel: 0.002 }));
+      // Keyed ammunition jackets: visible even when the extended muzzle encloses the warhead.
+      for (const [id, finish] of Object.entries(AMMO)) {
+        m.part(id + 'Jacket', [0, 0, 0], () => {
+          payloadModule(m, id);
+          m.use(finish);
+          arcShell(m, 0.061, -0.182, -0.228, 0.36, Math.PI - 0.36, 0.0045);
+          m.use(F.black);
+          m.at([0, 0.0612, -0.205], [-Math.PI / 2, 0, 0], () => m.decal('warn', 0.023, 0.023, 0x25211d));
+        });
+      }
     });
-  }
-  m.use(F.polymerGrey);
-  m.lathe([[0.042, -0.232, 0], [0.042, -0.26], [0.0442, -0.264], [0.0442, -0.5], [0.0418, -0.52], [0.0345, -0.56], [0.0345, -0.6, 0]], 28);
+  });
+  m.at([0, AXIS + 0.054, 0.14], null, () => rail(m, 0.05, -0.05, 0.0212, F.anodized));
+}
+
+function round(m: Mesher, suffix: '' | '2'): void {
+  m.part(suffix ? 'twinRocket' : 'rocket', [0, AXIS, SEATED], () => {
+    m.use(F.barrel);
+    m.lathe([[0, -0.034, 0], [0.024, 0], [0.039, 0], [0.042, -0.008], [0.042, -0.021],
+      [0.034, -0.029], [0.034, -0.11], [0.04, -0.12], [0.04, -0.24, 0]], 24, { chamfer: 0.001 });
+    m.use(F.steel);
+    for (let i = 0; i < 6; i++) m.at([0, 0, -0.068], [0, 0, i * Math.PI / 3], () =>
+      m.at([0, 0.037, 0], null, () => m.side(poly([[-0.047, -0.004], [0.047, -0.004], [0.037, 0.006], [-0.024, 0.006]], 0.002), 0.004, { bevel: 0.0008 })));
+    m.use(F.white);
+    m.lathe([[0.04, -0.12, 0], [0.041, -0.127], [0.041, -0.221], [0.037, -0.242, 0]], 24);
+    m.use(OXIDE);
+    for (const z of [-0.136, -0.207]) m.at([0, 0, z], null, () => m.cyl(0.0415, 0.011, 24, 0.0006));
+    m.at([0, 0.0413, -0.172], [-Math.PI / 2, 0, Math.PI / 2], () => m.decal('serial', 0.052, 0.012, 0x181a20));
+    m.at([0, 0, 0.36], null, () => warheadNoses(m, suffix));
+  });
 }
 
 function warheadNoses(m: Mesher, suffix: '' | '2'): void {
@@ -780,18 +777,10 @@ function warheadNoses(m: Mesher, suffix: '' | '2'): void {
   });
 }
 
-function rocket(m: Mesher): void {
-  // Origin at the base of the motor. The nose stands proud of the muzzle.
-  m.part('rocket', [0, AXIS, -0.03], () => {
-    rocketMotor(m);
-    warheadNoses(m, '');
-  });
-}
-
 function buildRocket(kit: Kit): Model {
   const m = kit.mesher();
   m.bevel = 0.0016;
-  tube(m);
+  bed(m, false);
   tubeLong(m);
   wpKit(m);
   thermoKit(m);
@@ -802,15 +791,31 @@ function buildRocket(kit: Kit): Model {
   boosterVent(m);
   twinRack(m);
   grips(m);
-  optic(m);
-  carry(m);
   breech(m);
-  rocket(m);
+  round(m, '');
+  // The glove brings a full pair up on a removable loading clip.
+  m.part('carrier', [0, AXIS, 0], () => {
+    m.use(OXIDE);
+    m.front(poly([[-0.025, 0], [0.157, 0], [0.145, 0.016], [0.015, 0.016]], 0.003), 0.033, {
+      bevel: 0.001, holes: [rect(0.022, 0.004, 0.11, 0.012, 0.003)],
+    });
+    m.use(F.barrel);
+    for (const x of [0, TWIN_X]) m.at([x, -0.004, 0], null, () => m.front(rect(-0.016, -0.006, 0.016, 0.006, 0.003), 0.025, { bevel: 0.001 }));
+  });
   m.part('trigger', [0, -0.0125, -0.002], () => {
     m.use(F.steelDark);
     m.side(poly([[-0.0035, 0.002], [0.0035, 0.002], [0.002, -0.009, 0.002], [0.0038, -0.0205, 0.0015], [0.0005, -0.0215, 0.001], [-0.0035, -0.0095, 0.003]], 0.001), 0.0065, { bevel: 0.0007 });
   });
+  const base = ['', 'breech', 'trigger', 'lever'];
+  const loads = ['he', ...Object.keys(AMMO)];
+  bakeModAo(m.tree, [{
+    on: base,
+    shade: [base, ['carrier'], ['rocket'], ['muzzleStd', 'muzzleStd2'], ['tubeLong', 'tubeLong2'], ['twinRack', 'twinHood', 'twinRocket'],
+      ['airburstKit', 'airburstDial'], ['boosterVent'],
+      ...loads.map(k => [k + 'Kit', k + 'Jacket', k + 'Nose', k + 'Nose2'])],
+  }], 0.005);
   const model = new Model(m, kit.mats, {
+    ao: false,
     glows: {
       reticle: [0xff3a22, 2.6],
       laser: [0xff3020, 6],
@@ -830,15 +835,17 @@ function buildRocket(kit: Kit): Model {
   model.socket('muzzle', [0, AXIS, -0.71]);
   model.socket('muzzleLong', [0, AXIS, TUBE_LONG_END - 0.02]);
   model.socket('muzzle1', [TWIN_X, TWIN_Y, -0.71]);
-  model.socket('muzzleLong1', [TWIN_X, TWIN_Y, -0.71]);
+  model.socket('muzzleLong1', [TWIN_X, TWIN_Y, TUBE_LONG_END - 0.02]);
   // Guided laser emitter sockets aligned with the optic's lower laser designator pod (hip) and objective axis (ADS).
-  model.socket('lam', [-0.062, AXIS + 0.014, -0.296]);
-  model.socket('lamAim', [-0.062, AXIS + 0.042, -0.296]);
+  model.socket('lam', [-0.087, AXIS + 0.028, -0.296]);
+  model.socket('lamAim', [-0.087, AXIS + 0.056, -0.296]);
   model.socket('eject', [0, AXIS + 0.05, 0.2]);
   model.hand('gripR', [0.018, -0.052, 0.07], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.foregrip('gripL', [-0.018, AXIS - R - 0.075, -0.3]);
-  model.hand('latch', [-0.078, AXIS + 0.024, -0.13], [-0.1, 0.3, -0.95], [0.9, -0.3, -0.25], 'breech');
-  model.hand('rocketHold', [-0.03, -0.04, -0.3], [-0.1, 0.1, -0.98], [0.75, 0.55, -0.1], 'rocket');
+  model.hand('latch', [-0.08, AXIS, -0.059], [0, 0, -1], [1, 0, 0]);
+  model.hand('rocketHold', [-0.04, 0.041, -0.091], [0, 0, -1], [0.72, -0.68, 0], 'rocket');
+  model.grasp('carrierHold', [0.046, 0.016, 0], [0, -1, 0], [0.55, 0, -0.84], 'carrier');
+  model.hand('clear', [-0.132, AXIS + 0.10, -0.23], [0, 0, -1], [0.8, -0.6, 0]);
   model.hand('leverHold', [-0.034, 0.014, 0.0], [-0.5, -0.2, -0.8], [0.8, -0.3, -0.5], 'lever');
   return model;
 }
@@ -861,9 +868,16 @@ function readout(a: Anim): void {
     const range = Math.round(ab.minRange + a.charge * (ab.maxRange - ab.minRange));
     g.fillText(`AB ${String(range).padStart(2, '0')}M`, 8, 6);
   } else if (a.mods?.has('rocketTwin')) {
-    g.fillText(ready ? `TW ${a.mag}/2` : 'EMPTY', 8, 6);
+    g.fillText(ready ? `DU ${a.mag}/2` : 'EMPTY', 8, 6);
   } else {
     g.fillText(ready ? 'ARMED' : 'EMPTY', 8, 6);
+  }
+  if (ready && !dialing) {
+    const code = a.mods?.has('rocketThermo') ? 'TB' : a.mods?.has('rocketWp') ? 'WP'
+      : a.mods?.has('rocketTripwire') ? 'TW' : a.mods?.has('rocketTandem') ? 'AP' : a.mods?.has('rocketBunker') ? 'BB' : 'HE';
+    g.fillStyle = '#ffc266';
+    g.font = '800 23px "Courier New", monospace';
+    g.fillText(code, 125, 10);
   }
   g.font = '700 16px "Courier New", monospace';
   g.fillText(`RES ${String(a.reserve).padStart(2, '0')}`, 8, 48);
@@ -881,6 +895,7 @@ function clip(a: Anim): void {
   const p = a.reload;
   // A launcher with nothing in it should look empty the moment the rocket leaves.
   const loaded = a.mag > 0;
+  P.carrier!.visible = false;
   const isTwin = a.mods?.has('rocketTwin') === true;
   if (a.mods === null) {
     // Resting studio clone: keep both warheads visible (dressModel hides twinRack unless rocketTwin is fitted).
@@ -926,62 +941,87 @@ function clip(a: Anim): void {
     a.glow('boosterGauge', loaded ? 0.75 + hot * 0.6 : 0.3 + hot * 0.5);
   }
 
-  // Blast rocks the whole tube on the shoulder a moment after the shot.
-  const rock = a.sinceFire < 0.5 ? bump(a.sinceFire, 0.02, 0.5) : 0;
-  a.gunR.z -= rock * 0.05;
-  a.gunP.y -= rock * 0.01;
-
-  if (a.draw < 1) {
-    // Heaved up: it swings in from the shoulder, not out of a pocket.
-    a.gunP.x += (1 - outCubic(a.draw)) * 0.06;
-    a.gunR.y -= (1 - outCubic(a.draw)) * 0.3;
-    P.lever!.rotation.x -= bump(a.draw, 0.5, 1) * 0.8;
-  }
+  const rock = bump(a.sinceFire, 0.02, 0.36);
+  a.gunR.x += rock * 0.035;
+  a.gunP.y -= rock * 0.012 + (1 - outCubic(a.draw)) * 0.08;
   if (p < 0) return;
 
-  const open = outCubic(seg(p, 0.06, 0.16)) * (1 - inQuad(seg(p, 0.72, 0.79)));
-  const slam = p >= 0.79 ? thud(seg(p, 0.79, 0.9)) : 0;
-  P.breech!.rotation.z -= (open + slam * 0.03) * BREECH_OPEN;
-
-  // New rocket up from the waist, laid in the cradle, then shoved forward until the nose clears the muzzle.
-  const rise = inOut(seg(p, 0.22, 0.5));
-  const shove = inOut(seg(p, 0.52, 0.68));
-  P.rocket!.visible = p > 0.22;
-  const rk = P.rocket!;
-  rk.position.y += (1 - rise) * -0.42 + (1 - shove) * 0.065;
-  rk.position.x += (1 - rise) * -0.2;
-  rk.position.z += (1 - shove) * 0.22 + (1 - rise) * 0.05;
-  rk.rotation.x += (1 - rise) * 0.7;
-  rk.rotation.z += (1 - rise) * 0.8;
+  const open = outCubic(seg(p, 0.06, 0.22)) * (1 - inQuad(seg(p, 0.697, 0.78)));
+  const angle = -1.84 * open;
+  const lid = P.breech!;
+  lid.rotation.z = angle;
+  // Rotate both halves rigidly about the outside pin of the fitted rack.
   if (isTwin) {
-    // Second rocket slides cleanly into the upper-right tube slightly after the primary round seats.
-    const twinShove = inOut(seg(p, 0.44, 0.72));
-    P.twinRocket!.visible = p > 0.42;
-    P.twinRocket!.position.z += (1 - twinShove) * 0.34;
+    lid.position.x += TWIN_X * (1 - Math.cos(angle));
+    lid.position.y -= TWIN_X * Math.sin(angle);
   }
 
-  // The tube dips and rolls toward the left hand, and settles on the slam.
-  const present = hold(p, 0, 0.14, 0.8, 0.96);
-  a.gunR.z += present * 0.3;
-  a.gunR.x += present * 0.06 + slam * 0.02;
-  a.gunP.x -= present * 0.065;
-  a.gunP.y -= present * 0.045 - slam * 0.012;
-  a.gunP.z += present * 0.08;
+  // A partial twin reload leaves the far round in place. With one spare and two empty
+  // tubes the next shot uses the far barrel, exactly as it does at mag == 1.
+  const pair = isTwin && !loaded && a.reserve > 1;
+  const farOnly = isTwin && !loaded && !pair;
+  const rise = inOut(seg(p, 0.18, 0.343));
+  const across = inOut(seg(p, 0.321, 0.436));
+  const drop = inOut(seg(p, 0.436, 0.51));
+  // Present the side of the round on the lift. Its longest tip stays left of the bed
+  // until the tail clears the rail. Both angles reach zero before the drop starts.
+  const carry = 1 - across;
+  const offsetX = -(0.436 + (pair || farOnly ? TWIN_X : 0)) * carry;
+  const offsetY = -0.54 * (1 - rise) + 0.115 * (1 - drop);
+  const shove = inQuad(seg(p, 0.51, pair ? 0.604 : 0.648));
+  const rk = P.rocket!;
+  rk.visible = !farOnly && p >= 0.18;
+  // The glove tracks the carried round even when only the far channel is being replenished.
+  rk.rotation.set(0.29 * carry, -0.59 * carry, 0);
+  rk.position.x += offsetX + (farOnly ? TWIN_X : 0);
+  rk.position.y += offsetY;
+  rk.position.z += (1 - shove) * RAM;
+  if (isTwin && !loaded) {
+    const second = P.twinRocket!;
+    second.visible = p >= 0.18;
+    second.rotation.copy(rk.rotation);
+    second.position.x += offsetX;
+    second.position.y += offsetY;
+    second.position.z += (1 - (pair ? inQuad(seg(p, 0.575, 0.665)) : shove)) * RAM;
+  }
 
-  const lever = bump(p, 0.84, 0.97);
-  P.lever!.rotation.x -= lever * 1.0;
+  if (pair) {
+    const clip = P.carrier!;
+    clip.visible = p >= 0.18 && p < 0.7;
+    const lift = inOut(seg(p, 0.51, 0.563));
+    const strip = inOut(seg(p, 0.541, 0.645));
+    const discard = inQuad(seg(p, 0.605, 0.7));
+    // Bridge the two rounds at their motor collars. The pair stays parallel as it turns.
+    const pitch = rk.rotation.x;
+    const yaw = rk.rotation.y;
+    const z = -0.085 * Math.cos(yaw);
+    clip.position.set(offsetX - 0.085 * Math.sin(yaw) - strip * 0.38,
+      AXIS + offsetY - z * Math.sin(pitch) + 0.047 + lift * 0.069 - discard * 0.53,
+      SEATED + RAM + z * Math.cos(pitch));
+  }
 
+  const present = hold(p, 0, 0.18, 0.796, 0.984);
+  const seat = pair ? 0.604 : 0.648;
+  const ram = p >= seat ? thud(seg(p, seat, seat + 0.07)) : 0;
+  const slam = p >= 0.78 ? thud(seg(p, 0.78, 0.91)) : 0;
+  a.gunR.x -= present * 0.105 + slam * 0.024;
+  a.gunP.x -= present * (isTwin ? 0.133 : 0.078);
+  a.gunP.y -= present * 0.024 + slam * 0.012;
+  a.gunP.z -= present * 0.048 + ram * 0.013;
+
+  P.lever!.rotation.x -= bump(p, 0.824, 0.935);
   const h = a.left;
-  h.fingerRate = 36;
-  // The hand only cracks the latch: the sprung cover swings itself, and riding it would drag the arm across the eye.
-  h.to('latch', inOut(seg(p, 0.0, 0.07)));
-  h.to('rocketHold', inOut(seg(p, 0.09, 0.26)));
-  h.to('latch', inOut(seg(p, 0.69, 0.74)));
-  h.to('leverHold', inOut(seg(p, 0.8, 0.85)));
-  h.to('gripL', inOut(seg(p, 0.92, 1)));
-  h.shape(HANDS.cup, hold(p, 0.2, 0.27, 0.66, 0.7));
-  h.shape(HANDS.foregrip, hold(p, 0.02, 0.06, 0.08, 0.12));
-  h.shape(HANDS.foregrip, hold(p, 0.7, 0.74, 0.92, 0.97));
+  h.fingerRate = 38;
+  h.to('latch', inOut(seg(p, 0, 0.06)));
+  h.to('pouchL', inOut(seg(p, 0.065, 0.166)));
+  h.to(pair ? 'carrierHold' : 'rocketHold', inOut(seg(p, 0.165, 0.225)));
+  if (!pair) h.to('clear', inOut(seg(p, seat, 0.696)));
+  else h.to('pouchL', inOut(seg(p, 0.637, 0.69)));
+  h.to('latch', inOut(seg(p, 0.705, 0.78)));
+  h.to('leverHold', inOut(seg(p, 0.793, 0.847)));
+  h.to('gripL', inOut(seg(p, 0.91, 1)));
+  h.shape(HANDS.cup, hold(p, 0.13, 0.2, seat, 0.72));
+  h.shape(HANDS.foregrip, hold(p, 0.73, 0.786, 0.91, 1));
 }
 
 export function rocketDef(kit: Kit): ViewDef {
@@ -991,20 +1031,20 @@ export function rocketDef(kit: Kit): ViewDef {
     pos: [0.255, -0.215, -0.36],
     rot: [0.012, 0.075, 0],
     // ADS: through the optic, its reticle on the eye line and the eyecup close.
-    sight: [-0.062, 0.124, -0.1198], relief: 0.1,
-    recoil: { back: 0.085, lift: 0.018, pitch: 0.075, yaw: 0.012, roll: 0.03, omega: 22, zeta: 0.56 },
+    sight: [-0.087, 0.138, -0.1198], relief: 0.1,
+    recoil: { back: 0.085, lift: 0.018, pitch: 0.075, yaw: 0, roll: 0, omega: 22, zeta: 0.56 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.foregrip },
     heatPerShot: 0.4,
     mods: {
-      rocketTube: { part: 'tubeLong', hides: 'muzzleStd', muzzle: 'muzzleLong' },
-      rocketWp: { part: 'wpKit', also: ['wpNose', 'wpNose2'], hides: ['heNose', 'heNose2'] },
-      rocketThermo: { part: 'thermoKit', also: ['thermoNose', 'thermoNose2'], hides: ['heNose', 'heNose2'] },
-      rocketTandem: { part: 'tandemKit', also: ['tandemNose', 'tandemNose2'], hides: ['heNose', 'heNose2'] },
-      rocketBunker: { part: 'bunkerKit', also: ['bunkerNose', 'bunkerNose2'], hides: ['heNose', 'heNose2'] },
-      rocketTripwire: { part: 'tripwireKit', also: ['tripwireNose', 'tripwireNose2'], hides: ['heNose', 'heNose2'] },
+      rocketTube: { part: 'tubeLong', also: 'tubeLong2', hides: ['muzzleStd', 'muzzleStd2'], muzzle: 'muzzleLong' },
+      rocketWp: { part: 'wpKit', also: ['wpJacket', 'wpNose', 'wpNose2'], hides: ['heNose', 'heNose2'] },
+      rocketThermo: { part: 'thermoKit', also: ['thermoJacket', 'thermoNose', 'thermoNose2'], hides: ['heNose', 'heNose2'] },
+      rocketTandem: { part: 'tandemKit', also: ['tandemJacket', 'tandemNose', 'tandemNose2'], hides: ['heNose', 'heNose2'] },
+      rocketBunker: { part: 'bunkerKit', also: ['bunkerJacket', 'bunkerNose', 'bunkerNose2'], hides: ['heNose', 'heNose2'] },
+      rocketTripwire: { part: 'tripwireKit', also: ['tripwireJacket', 'tripwireNose', 'tripwireNose2'], hides: ['heNose', 'heNose2'] },
       rocketAirburst: { part: 'airburstKit' },
-      rocketTwin: { part: 'twinRack' },
+      rocketTwin: { part: 'twinRack', also: 'twinHood' },
       rocketBooster: { part: 'boosterVent' },
     },
     animate: clip,

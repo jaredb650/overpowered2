@@ -2500,6 +2500,12 @@ export class Projectiles {
   explode(p: Projectile, normal: THREE.Vector3 | undefined): void {
     // Co-op: the others' copy of this round ends here and now, wherever it has got to on their screens.
     if (p.tag !== 0 && !p.cosmetic) this.ctx.coop?.world?.landed(p.tag, p.position);
+    // The full-size interceptor has a second, low report and a broad pressure ring. The ordinary
+    // rocket explosion still owns all damage and cover checks, including on co-op clients.
+    if (p.quiver.active && p.quiver.round.sam && !p.quiver.round.child) {
+      this.ctx.fx.ring(p.position, normal ?? UP, '#ffba58', p.blastRadius * 1.8);
+      this.ctx.audio.play('tank_cannon', { position: p.position, pitch: 0.68, volume: 0.8 });
+    }
     // Tandem precursor strips shields & armour before main blast (runs once per rocket, even on near-miss/wall impact).
     if (p.tandem && !p.tandemFired) {
       const d = this.w.copy(p.velocity);

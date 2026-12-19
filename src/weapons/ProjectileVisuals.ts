@@ -84,6 +84,30 @@ const rotated = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 
   return g.translate(x, y, z);
 };
 
+/** Long interceptor with deployed swept fins and a short second set of steering vanes.
+ * One lit instance per missile, including MIRV children. */
+function interceptor(): THREE.BufferGeometry {
+  const parts = [
+    new THREE.CylinderGeometry(0.063, 0.063, 0.52, 12),
+    rotated(new THREE.CylinderGeometry(0.038, 0.063, 0.105, 12), 0, 0.3125, 0),
+    rotated(new THREE.ConeGeometry(0.038, 0.079, 12), 0, 0.4045, 0),
+    rotated(new THREE.CylinderGeometry(0.044, 0.054, 0.042, 12), 0, -0.281, 0),
+  ];
+  const fin = new THREE.Shape();
+  fin.moveTo(0, 0.052);
+  fin.lineTo(0.15, 0.052);
+  fin.lineTo(0.042, 0.148);
+  fin.lineTo(-0.02, 0.148);
+  for (let i = 0; i < 4; i++) {
+    const blade = new THREE.ExtrudeGeometry(fin, { depth: 0.009, bevelEnabled: false });
+    blade.translate(0, 0, -0.0045).rotateZ(Math.PI / 2);
+    const angle = i * Math.PI / 2 + Math.PI / 4;
+    parts.push(blade.clone().scale(0.74, 0.5, 0.7).translate(0, 0.18, 0).rotateY(angle));
+    parts.push(blade.translate(0, -0.25, 0).rotateY(angle));
+  }
+  return mergedLit(parts);
+}
+
 /** Nose along +Y, origin at the centre of mass. */
 function rocketBody(): THREE.BufferGeometry {
   const fin = (a: number): THREE.BufferGeometry => {
@@ -329,7 +353,7 @@ export class ProjectileVisuals {
     | 'bombHeBody' | 'bombHeFins' | 'bombHeBand'
     | 'bombNapalmBody' | 'bombNapalmBand'
     | 'bombThermoBody' | 'bombThermoBand'
-    | 'thermoRocket' | 'thermoRocketBand'
+    | 'thermoRocket' | 'thermoRocketBand' | 'interceptor'
     | 'bombChuteCanopy' | 'bombChuteLines',
     Layer
   >;
@@ -353,6 +377,7 @@ export class ProjectileVisuals {
 
   constructor(private readonly ctx: Ctx) {
     this.layers = {
+      interceptor: layer(interceptor(), metal(0xe3e9ed, 0.42, 0.3, 0x202834), CAPACITY.rocket),
       rocket: layer(rocketBody(), basic(hdr(0xc8d0d8, 0.9)), CAPACITY.rocket),
       // The thermobaric rocket: a dark blunt canister with amber hazard bands, so it reads as another round on any screen.
       thermoRocket: layer(thermoRocketBody(), metal(0x2a3038, 0.5, 0.5, 0x0c0e11), CAPACITY.rocket),
@@ -519,9 +544,11 @@ export class ProjectileVisuals {
 
     switch (p.kind) {
       case 'rocket': {
-        // A Quiver missile is the same body, smaller.
         const k = p.size;
-        if (p.thermo) {
+        if (p.quiver.active && p.quiver.round.sam) {
+          this.put(L.interceptor, pos, this.quat, k, k, k);
+          this.put(L.thermoRocketBand, pos, this.quat, k * 0.69, k, k * 0.69);
+        } else if (p.thermo) {
           this.put(L.thermoRocket, pos, this.quat, k, k, k);
           this.put(L.thermoRocketBand, pos, this.quat, k, k, k);
         } else if (p.tandem) {

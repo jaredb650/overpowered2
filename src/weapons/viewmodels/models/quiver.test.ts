@@ -10,7 +10,7 @@ import { dressModel, restingModel } from '../rest';
 import { quiverDef } from './quiver';
 import { ORD_MOUNT_SHIFT } from './quiverParts';
 import {
-  BOX_TUBES, MICRO_GROUPS, MOUNT, QUIVER_PUSH, SIX_KINDS, SIX_TUBES, setQuiverOvercharge, type SixKind,
+  BOX_TUBES, MICRO_CELLS, MICRO_GROUPS, MOUNT, QUIVER_PUSH, SIX_KINDS, SIX_TUBES, setQuiverOvercharge, type SixKind,
 } from './quiverSpec';
 
 const ALL_QUIVER_MODS: readonly ModId[] = [
@@ -95,6 +95,15 @@ function defsByKind(): Record<SixKind, ViewDef> {
 }
 
 describe('Quiver viewmodel & all 16 mods', () => {
+  it('fits all 24 micro rounds inside the bezel with a lip between adjacent cells', () => {
+    expect(MICRO_CELLS).toHaveLength(24);
+    for (const [i, [x, y]] of MICRO_CELLS.entries()) {
+      expect(Math.abs(x) + 0.009).toBeLessThan(0.058);
+      expect(Math.abs(y) + 0.009).toBeLessThan(0.053);
+      for (const [u, v] of MICRO_CELLS.slice(0, i)) expect(Math.hypot(x - u, y - v)).toBeGreaterThan(0.018);
+    }
+  });
+
   it('registers all 16 mods with single-string hides and valid scene targets', () => {
     const mods = defTwin.mods!;
     expect(Object.keys(mods).sort()).toEqual([...ALL_QUIVER_MODS].sort());

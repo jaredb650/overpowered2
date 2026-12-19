@@ -154,14 +154,19 @@ A family member (`docs/notes/weapons.md`) is the same one line. The Harrow and t
 
 Both keep the owner's recoil of 2026-11-13: straight back into the shoulder with a slight tip.
 
-The Thresher (`models/thresher.ts`) and the Quiver (`models/quiver.ts`) are files of their own. The Thresher is grey polymer where the pump is walnut: an in-line stock, a carry handle with the sights, a slotted shroud, a ported brake and a steel drum on a latch (part `drum`), which tips out and drops on the reload and comes back with a slap, then the handle is racked. The drum's axle runs along the bore and its winding face, key and rivets face the shooter (2026-11-16: it faced left, a fix asked for by the owner); the reload hand `drumHold` takes it by the left of its rim, palm in, fingers forward round it. The Quiver is a ribbed olive box of four tubes with a framed face, a painter unit on the left flank and a folding fore grip. **More than one barrel:** a model gives each its own socket, `muzzle`, `muzzle1`..`muzzle5` (`rig.ts` `BARRELS`), and `Rig.muzzle(out, left, barrel)` answers the one asked for, or `muzzle` on a gun that has one. The Quiver's tubes empty in firing order, so tube `i` is drawn loaded while `i >= magSize - mag`; each shot kicks the block toward the side of the tube that fired. Its painter shows the marks: four lamps (glows `lamp0`..`lamp3`) lit by `a.charge`, which `Weapons` sets to marks over salvo size through `setCharge`, and a screen with the count and tube indicators (4 dots on box, 6 on Six-tube, `SWM` + count on Micro, `SAM` on SAM). It loads from the front: the block is presented, and each round (parts `round0`..`round3`, hand sockets `load0`..`load3` on their tails) comes up from the waist and is pushed into its tube at 0.24, 0.4, 0.56 and 0.72 of the reload, on the four `quiver_load` cues.
+The Thresher (`models/thresher.ts`) and the Quiver (`models/quiver.ts`) are files of their own. The Thresher is grey polymer where the pump is walnut: an in-line stock, a carry handle with the sights, a slotted shroud, a ported brake and a steel drum on a latch (part `drum`), which tips out and drops on the reload and comes back with a slap, then the handle is racked. The drum's axle runs along the bore and its winding face, key and rivets face the shooter (2026-11-16: it faced left, a fix asked for by the owner); the reload hand `drumHold` takes it by the left of its rim, palm in, fingers forward round it. The Quiver is a bank of four carbon tubes between ceramic yokes with slotted grey side plates, a painter unit on the left flank and a folding fore grip. **More than one barrel:** a model gives each its own socket, `muzzle`, `muzzle1`..`muzzle5` (`rig.ts` `BARRELS`), and `Rig.muzzle(out, left, barrel)` answers the one asked for, or `muzzle` on a gun that has one. The Quiver's tubes empty in firing order, so tube `i` is drawn loaded while `i >= magSize - mag`; each shot kicks the block toward the side of the tube that fired. Its painter shows the marks: four lamps (glows `lamp0`..`lamp3`) lit by `a.charge`, which `Weapons` sets to marks over salvo size through `setCharge`, and a screen with the count and tube indicators (4 dots on box, 6 on Six-tube, `SWM` + count on Micro, `SAM` on SAM). It loads from the front: the block is presented, and each round (parts `round0`..`round3`, hand sockets `load0`..`load3` on their tails) comes up from the waist and is pushed into its tube at 0.24, 0.4, 0.56 and 0.72 of the reload, on the four `quiver_seat_*` cues.
 
-**The Quiver's 16 mods on the gun** (`models/quiver.ts`, `models/quiverSpec.ts`, `models/quiverParts.ts`; rendered identically in first person and on the shop turntable via `dressModel`, with per-mod AO baked via `bakeModAo`). Every slot occupies its own non-overlapping station on the chassis (upper deck, right flank, left painter rail, muzzle collar, rear breech, or pod swap), and `quiverSpec.ts` shifts deck/muzzle parts automatically per pod (`box`, `six`, `micro`, `sam`) so any 7-slot stack fits with zero clipping:
+**The Quiver's 16 mods on the gun** live in `models/quiver.ts`, `models/quiverSpec.ts` and `models/quiverParts.ts`.
+The shop and first-person rig share the parts. The six-tube pod defaults to two triple banks and supports
+`?six=twin|comb|ring`. The Micro cassette has six columns and four rows, drawn in six groups. The SAM has a
+single carbon tube with pale armour, red locks, a flared nozzle and its own seeker. Its missile clears the mouth
+before it turns during the lift. Each pod moves the deck hardware and sight to its own mounting points.
 
-- *Pods (`loader`, full body swaps hiding `boxBody`):* **Six-tube pod (`quiverSix`)** builds three selectable layouts via `?six=twin|comb|ring` with **`SIX_DEFAULT = 'twin'`** (2×3 wide twin-triple cassette — widest silhouette break from the 4-tube square box, low deck height so stacked top mods stay clear of the sightline, tightest wrap for Sprint/Braid frames; `comb` is a 3×2 staggered honeycomb and `ring` is a 6-around-1 cylindrical drum). **Micro-missile pod (`quiverMicro`)** swaps to a wider 24-cell micro-grid cassette (`4×6` bores with red safety latches and `SWM` screen, cassette reload). **SAM conversion (`quiverSam`)** replaces the box with a full-length olive MANPADS cylindrical launch tube with flared rubber shock-bumper funnel, forward IFF dipole bar, rear blow-out blast ring, and single heavy rocket reload (`roundSam`).
-- *Warheads (`ammo`, right-flank external ordnance bays + nose color bands):* **Cluster** (yellow submunition rack + yellow warhead tips), **Tandem** (matte steel dual-stage precursor probe cartridge + copper band), **Delayed fuse** (armored kinetic spike housing + red armed LED), **Flechette** (ribbed silver tungsten dart canister + dart tips).
-- *Bus, Sights, Motors, Trigger & Helix:* **MIRV** (rear separation collar + 3 gold umbilical bus connectors), **Wide seeker** (flared dual-lens rectangular seeker head on the left painter), **Spotter** (side-mounted AN/PEQ-style laser designator pod with green emitter lens), **Sprint** (bolted titanium forward thrust-collar cage + heat fins around the muzzle), **Loiter** (top-deck folding telemetry whip antenna + satcom dome), **Top attack** (angled loft-guidance sensor fairing + elevation fin on top deck), **Overcharge** (5-bar amber capacitor bank on top deck lit dynamically via `Weapons.setQuiverOvercharge`), **Braid charge** (helical copper induction coils bracketing the front frame), **Air burst** (proximity radar transceiver bar + barometric fuzing dials over the nose).
-- *Cost & proofs:* 83,464 tris total across all 16 hidden/active parts (`twin`; 82,368 `comb`, 84,256 `ring`), ~9–20k visible tris per frame; `models/quiver.test.ts` (6 tests), `tools/scripts/quiver-looks.mjs`, `tools/out/quiver-looks/overview.png`.
+Cluster, Tandem, Delayed fuse and Flechette change the ordnance bay and tips. MIRV adds a rear separation collar.
+Wide and Spotter dress the painter. Sprint adds a finned frame, Loiter raises an antenna and Top attack adds a
+guidance fairing. The five Overcharge segments light as charge builds. Braid wraps the front in copper coils
+and Air burst fits a proximity sensor. The model tests check all layouts against the 90,000 triangle budget,
+including hidden parts, and check that all 24 Micro cells fit inside the bezel.
 
 Key 8 is two files. **The Trommel** (`models/trommel.ts`, registered under the id `buzzsaw`) replaced the Buzzsaw's model: six barrels 3 cm across where the old ones were 1.7, on a circle 8 cm wide where the old one was 5, each with a 20 mm bore and a heavy collar at the muzzle, held in a plain steel muzzle ring where the red toothed disc was. The housing is half as wide again and taller, with a fatter motor in its flank, a thicker carry handle and a bigger can of 7.62 mm on a chute of wider links. Nothing on it is toothed or red. `spinMax` is 24 rad/s. Its clip hammers the whole gun about while rounds leave: six sines at rates that share no factor, on position and rotation, held for 0.09 s after a round and faded over 0.16, with the can swinging on its latch and the chute whipping; the recoil spring under it has three times the old travel on a slower spring (`omega` 58), so at 25 rounds a second the gun never comes home between two. The reload is the Buzzsaw's: can off, new can on, one throw of the feed lever. `models/buzzsaw.ts` is kept, and `?slot8=old` builds it in the Trommel's place. **The 12 mm rechamber** (mod `trommel12`, 2026-11-16, after the three-barrel .50 miniguns, the GAU-19 above all) is part `rechamber`: a 12.7x99 data plate on the left flank and, inside it, `barrels3`, which turns with the spin as `barrels` does. `ModLook.hides` takes the six-barrel cluster off while it is fitted (the rig's `dressMods` and the shop's `GunStage.show`). Three heavy barrels 5.2 cm across (a third again the first cut's, the owner's) on a circle 6.5 cm wide, two above and one below at rest with a flat on top as the GAU-19 sits, each with a fat breech, a brass witness ring and a crowned muzzle; a round rotor in the old bearing; a rounded-triangle barrel clamp 0.4 m out, riveted through each flat; and the GAU-19's flash hider (2026-11-16, after the owner saw a round shroud and then a pointed block): a hollow sleeve 10.5 cm deep, a rounded triangle with big corner radii about 7 mm clear of the barrels, a bright lip at its mouth, the muzzles 3.5 cm back inside on a bulkhead with three thin fins between them, and a thin amber line (glow `status`) across each flat near its back. Rounds leave from `muzzle3`, at the top right barrel's mouth.
 
@@ -697,7 +702,7 @@ VM_STEPS=perks,callins node tools/shot.mjs --url "/?sandbox=range&live=1&load=hu
 ## Known limitations
 
 - **Key 5's four were checked as stills only**: rest, four draw frames and six frames of every swing on the stepped clock (`tools/scripts/melee-vm.mjs`), and stills in the real game. The Shiv's backhand ends with its blade behind the fist; the Prybar's and Spade's overheads bring the hand large into the top of the view while they wind up. Triangle counts and GPU cost were not measured.
-- **The Thresher and the Quiver were checked as stills only**: a turntable each, seven fire frames and nine reload frames each in the sandbox, and stills in the real game. On the Quiver the face of the block is far up the view, so the four pushes of the reload are small on screen, and its hips pose fills the bottom right as a box launcher does. Nobody has seen either in motion.
+- **The Thresher was checked as stills only** on the turntable, through seven fire and nine reload frames and in the real game.
 - **The Harrow and the Rivet are lighter models than the first ten**, 9.6k and 5.2k triangles. They read correctly in the hand and on the turntable, but nobody has put them beside the SMG and the Judge for finish. Their reloads were checked as nine stills each, not in motion: on the Rivet the magazine goes in low on the screen and the gun is lifted to show it.
 
 - **The legs are simple.** Lofted cloth limbs with pads and a boxed boot, 7.2k triangles and six draws while shown. They read as legs in a slide. In a vault they pass on the gun's side, so at level eyes the weapon covers most of them and they show when looking down. Judged from stills only. `?legs=0` hides them.
@@ -715,48 +720,21 @@ VM_STEPS=perks,callins node tools/shot.mjs --url "/?sandbox=range&live=1&load=hu
 - **The Berserk sleeve still occupies much of the SMG's lower-left view.** With the wrist relief the left forearm runs up from the lower left corner to the handguard instead of standing up under it. Grip changes retain the forearm twist bone and hand bone used by all three Gun implants; they do not resize or redesign the sleeve.
 - Grenade and call-in models live on the left hand only. Throwing during a reload borrows the hand and the clip keeps running.
 
-## The Rocket's thermobaric parts (2026-12-02)
+## Rocket Launcher (2026-12-18)
 
-`models/rocket.ts`, shown by `rocketThermo` (`mods: { part: 'thermoKit', also: 'thermoNose', hides: 'heNose' }`), on the viewmodel
-and on the shop turntable alike (`dressModel`).
+The Mule in `models/rocket.ts` has a 550 mm open bed. Its optic and the selected payload module rise with the
+armoured hood. The hand lifts the complete round to the left of the bed, squares it over the bore, lowers it
+between the collars and feeds it forward 282 mm. The hood closes at 78% of the reload. The round stays rigid.
+`rocket.test.ts` measures the vertices of every motor, fin and nose in both channels at the start of the push.
 
-- **`thermoNose`**, on the loaded rocket: a blunt charcoal fuel canister where the HE round has its olive ogive, two amber bands
-  with a black one between, a dished steel fuze plate with a thin lit arming ring let into it (`thermoArm`), and a standoff probe
-  with a crush cap. The HE ogive, its yellow band and its tip are their own part now (`heNose`) so they can be hidden; white
-  phosphorus still sleeves over them (`wpNose`).
-- **`thermoKit`**, on the launcher where the WP canister sits (the two share the ammo slot): an amber band with two black stripes
-  right round the forward tube between two clamps, and a fuze setter on top of the tube ahead of the carrying handle: a wedge
-  housing, a windowed side plate over a dark well, a knurled range dial, and a thin amber slit in its rear face (`thermoLed`,
-  steady while a round is in the tube, dim while it is empty) that the shooter looks down on from the hip. A lead runs down the
-  left flank, and a hazard stencil sits ahead of the band. It reads with `rocketTube` fitted, when the nose is inside the tube.
+Twin adds a parallel bore 132 mm to the right and moves the hinge to its outer edge. Two loose rounds arrive
+together on a removable clip and seat in succession. A partial reload keeps the far tube loaded. With one spare
+and an empty rack the hand fills the far tube, the next to fire at one round. The long tube moves both muzzle
+sockets and extends both shrouds. Booster adds the rear thrust bell and Airburst adds a range dial and readout.
 
-## Six new Rocket Launcher mod parts (2026-12-02)
-
-`models/rocket.ts`, shown on both the first-person viewmodel and the shop studio turntable (`dressModel`), sharing warhead nose
-geometry (`warheadNoses`) between the primary tube (`rocket`) and the twin-tube rack (`twinRocket`) so all ammo mods dress
-both barrels simultaneously without overlapping stackable slots:
-
-- **`tandemKit` & `tandemNose` (`rocketTandem`, ammo):** twin-ring parkerized clamping saddle with red AP stripes, upper-left
-  dual-stage piezo capacitor pod (twin anodized cylinders, brass terminals, inset amber `tandemLed` slit) and stepped
-  two-stage shaped warhead with steel standoff neck, forward precursor canister, and brass piezo probe tip.
-- **`bunkerKit` & `bunkerNose` (`rocketBunker`, ammo):** reinforced dark-steel breach sleeve with three radial ribs, chamfered
-  inertial delay block with knurled steel cap & inset amber `bunkerLed` slit, and thickened fluted hardened-steel penetrator
-  ogive with tungsten tip cap.
-- **`tripwireKit` & `tripwireNose` (`rocketTripwire`, ammo):** side-saddle tapered laser programmer pod with forward calibration
-  lens, twin magnetic clips, inset red-amber `tripLed` slit, and flat magnetic-anchor warhead with four splayed clamping prongs,
-  recessed glass emitter lens, and perimeter `tripRing` glow line.
-- **`airburstKit` (`rocketAirburst`, trigger):** rail-clamped ballistic fuze programmer mounted on the rear-top picatinny rail
-  ahead of the venturi, with a knurled left-flank `airburstDial` that rotates while dialing range, inset amber `airburstLed`
-  telemetry bar, sync cable to the optic, and live `AB XXM` optic LCD range readout.
-- **`twinRack` & `twinRocket` (`rocketTwin`, mag):** parallel second olive launch tube mounted upper-right (`TWIN_X = 0.108`,
-  `TWIN_Y = AXIS + 0.048`, clear of optic, carry handle, and breech hinge) joined by two machined figure-8 parkerized clamping
-  yokes, with its own venturi, ribbed rubber muzzle sleeve, `muzzle1`/`muzzleLong1` sockets, alternating empty-barrel feedback
-  (`mag` 2 -> 1 empties primary tube first, 1 -> 0 empties twin tube), and `TW X/2` optic readout.
-- **`boosterVent` (`rocketBooster`, grip):** oversized flared machined titanium/steel thruster bell wrapping the rear venturi
-  with six radial vectoring vanes, dark inner throat, inset amber `boosterLed` igniter ring, and a forward-visible left-flank
-  gas-bypass pressure manifold (`boosterGauge` slit + steel bypass pipe) readable in first-person view.
-
-
+All five ammo mods change the nose on both rounds and the hardware on the hood. White phosphorus has a white
+pressure bottle, Thermobaric has amber vanes, Tandem has paired red cells, Bunker has a ribbed impact block
+and Tripwire has two programming discs. These stay visible when the extension covers the nose.
 
 ## The Mattock (`models/mattock.ts`, 2026-12-02)
 

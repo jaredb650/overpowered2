@@ -3946,7 +3946,7 @@ export class Weapons implements WeaponSystem, Guard {
       blastRadius = S.radius;
       blastDamage = S.blast;
       blastScale = S.scale;
-      blastShake = 0.04;
+      blastShake = S.shake;
       life = S.life;
       trail = 'missile';
     } else if (q.micro) {

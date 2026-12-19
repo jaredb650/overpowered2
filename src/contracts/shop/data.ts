@@ -822,7 +822,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverSam: {
     price: 2200, wave: 10,
-    lore: 'A surface-to-air conversion: one large missile that locks aircraft first, leads its target instead of chasing it, and goes off within nine metres of anything with wings. Accepts every other Quiver slot: top-attacks ground armour, splits into mini-SAM interceptors with MIRV, orbits on combat air patrol with Loiter, and fires heavy flak or breaching shots with Air burst or Braid.',
+    lore: 'Trade four tubes for one heavy interceptor. Its standard warhead hits for 700 plus a 520-damage blast out to 11.5 metres. Locks aircraft first and detonates within nine metres of them. Fits every other slot, including MIRV for a spread of smaller interceptors.',
   },
   quiverMirv: {
     price: 2600, wave: 14,

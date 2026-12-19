@@ -3,6 +3,7 @@ import { lookup } from '../audio/catalog';
 import { makeRange } from './testkit';
 
 it.each([
+  ['quiver', false, ['release', 'guide', 'seat_1', 'guide', 'seat_2', 'guide', 'seat_3', 'guide', 'seat_4', 'latch']],
   ['rocket', false, ['open', 'slide', 'lock']],
   ['rocket', true, ['open', 'slide', 'slide', 'lock']],
   ['autocannon', false, ['out', 'seat', 'rack']],
@@ -21,7 +22,7 @@ it.each([
   r.weapons.ammo(weapon).mag = 0;
   r.record.sounds.length = 0;
   r.tap('reload');
-  r.run(2.5);
+  r.run(weapon === 'quiver' ? 3 : 2.5);
   const expected = actions.map(action => `${weapon}_${action}`);
   expect(r.record.sounds).toEqual(expected);
   for (const id of expected) expect(lookup(id)).toMatchObject({ kind: 'sample', file: `guns/${id}.mp3` });

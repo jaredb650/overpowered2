@@ -887,6 +887,17 @@ const gunShots: SoundDef[] = [
   // The first game's pump, cut out of its shotgun shot into its two strokes, so they land on the viewmodel's pump.
   { ...sample('guns/pump_rack_back.mp3', 'foley', 0.16), id: 'pump_rack_back' },
   { ...sample('guns/pump_rack_forward.mp3', 'foley', 0.16), id: 'pump_rack_forward' },
+  // Launcher mixes from tools/audio/launcher_sounds.py. One voice per missile, even in a six-tube volley.
+  shot('mule_launch', 'guns/mule_launch.mp3', 'gunHeavy', 0.322, 0.4055, { near: 10, far: 160 }),
+  shot('sam_launch', 'guns/sam_launch.mp3', 'gunHeavy', 0.335, 0.3855, { near: 12, far: 190 }),
+  shot('quiver_launch', 'guns/quiver_launch.mp3', 'gun', 0.207, 0.4399, { near: 8, far: 160, maxVoices: 5 }),
+  shot('quiver_release', 'guns/quiver_release.mp3', 'foley', 0.114, 0.4074),
+  shot('quiver_guide', 'guns/quiver_guide.mp3', 'foley', 0.072, 0.3446),
+  shot('quiver_seat_1', 'guns/quiver_seat_1.mp3', 'foley', 0.133, 0.3130),
+  shot('quiver_seat_2', 'guns/quiver_seat_2.mp3', 'foley', 0.133, 0.3025),
+  shot('quiver_seat_3', 'guns/quiver_seat_3.mp3', 'foley', 0.133, 0.3640),
+  shot('quiver_seat_4', 'guns/quiver_seat_4.mp3', 'foley', 0.142, 0.4295),
+  shot('quiver_latch', 'guns/quiver_latch.mp3', 'foley', 0.151, 0.3621),
   // ElevenLabs reload foley, layered and trimmed per action. Levels use the loudest 50 ms of each finished clip.
   shot('rocket_open', 'guns/rocket_open.mp3', 'foley', 0.116, 0.2885),
   shot('rocket_slide', 'guns/rocket_slide.mp3', 'foley', 0.095, 0.2819),

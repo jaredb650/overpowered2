@@ -7,13 +7,47 @@
  * every multi-slot combination stacks cleanly with zero clipping or floating.
  */
 import { F } from '../kit/finishes';
-import type { Mesher } from '../kit/mesher';
+import type { Finish, Mesher } from '../kit/mesher';
 import { circle, curve, ngon, poly, rect, type V2 } from '../kit/shapes';
-import { hexBolt, hexX, hose, knurl, rail, rivet, screw, screwY } from '../kit/details';
+import { hexX, hose, knurl, rail, rivet, screw, screwY } from '../kit/details';
 import {
   AXIS, BELLY, DECK, FACE, HALF, MICRO_CELLS, MICRO_GROUPS, MOUNT, REAR, RING_Y, ROUND_Z,
   SAM, SIX_TUBES, TOP, type SixKind, type Tube,
 } from './quiverSpec';
+
+// Blue-grey ceramic armour on black woven pressure vessels. Vermilion marks releases.
+export const SHELL = { ...F.anodizedGrey, color: 0x879ba6, rough: 0.4 };
+export const SLATE = { ...F.anodized, color: 0x364d5c };
+const TAB = { ...F.anodized, color: 0xe34a27 };
+
+/** Splayed vents cut right through a cheek plate. The backing is the pod itself. */
+export function vanes(m: Mesher, x: number, y: number, z: number, finish: Finish = SHELL): void {
+  m.at([x, y, z], null, () => {
+    m.use(finish);
+    m.side(poly([[-0.115, -0.017], [0.104, -0.017], [0.117, 0.006], [0.093, 0.019],
+      [-0.086, 0.019], [-0.115, 0.002]], 0.004, 1), 0.007, {
+      bevel: 0.001, holes: [-0.086, -0.05, -0.014, 0.022, 0.058].map(a =>
+        poly([[a, -0.011], [a + 0.019, -0.011], [a + 0.034, 0.012], [a + 0.015, 0.012]], 0.002, 1)),
+    });
+  });
+}
+
+/** Guarded targeting display, shared by the shoulder pod and the interceptor's IFF unit. */
+export function consoleFace(m: Mesher, sam = false): void {
+  m.use(sam ? TAB : SHELL);
+  m.front(poly([[-0.03, -0.02], [-0.021, -0.031], [0.021, -0.031], [0.03, -0.02],
+    [0.03, 0.028], [0.023, 0.035], [-0.023, 0.035], [-0.03, 0.028]], 0.004, 1), 0.026, { bevel: 0.002 });
+  m.use(F.rubber);
+  m.at([0, 0.002, 0.014], null, () => m.front(rect(-0.027, -0.029, 0.027, 0.029, 0.007, 2), 0.008, { bevel: 0.0014 }));
+  m.at([0, -0.003, 0.0182], null, () => m.screen('locks', 0.046, 0.036));
+  for (let i = 0; i < 4; i++) {
+    m.glow(`lamp${i}`, () => m.at([(i - 1.5) * 0.011, 0.023, 0.0184], null, () => m.box(0.008, 0.0025, 0.001, 0)));
+  }
+  m.use(F.carbon);
+  m.at([0, 0.034, 0.003], null, () => m.top(poly([
+    [-0.032, -0.009], [-0.019, -0.04], [0.019, -0.04], [0.032, -0.009], [0.032, 0.025], [-0.032, 0.025],
+  ], 0.003, 1), 0.005, { bevel: 0.001 }));
+}
 
 export type WarheadKind = 'cluster' | 'tandem' | 'fuse' | 'flechette';
 export const WARHEADS: readonly WarheadKind[] = ['cluster', 'tandem', 'fuse', 'flechette'];
@@ -47,7 +81,7 @@ export const ORD_MOUNT_SHIFT: Readonly<Record<SixKind | 'micro' | 'sam', { x: nu
  */
 export function warheadNoseGeo(m: Mesher, kind: WarheadKind, zBase: number, scale: number): void {
   const s = scale;
-  const seg = s > 1.2 ? 14 : 10;
+  const seg = s > 1.2 ? 14 : 8;
   m.at([0, 0, zBase], null, () => {
     if (kind === 'cluster') {
       // Perforated scatter-head collar with safety-yellow band and radial submunition dimples.
@@ -153,14 +187,14 @@ function mirvPetals(m: Mesher, pts: readonly (readonly [number, number, number])
       m.use(F.steelDark);
       m.box(0.014 * scale, 0.011 * scale, 0.022 * scale, 0.001);
       m.at([0.008 * scale, 0, -0.018 * scale], [0, -0.22, 0], () => {
-        m.use(F.brass);
+        m.use(F.copper);
         m.side(poly([
           [0.018 * scale, -0.004 * scale], [0.018 * scale, 0.004 * scale],
-          [-0.024 * scale, 0.0055 * scale], [-0.032 * scale, 0.001 * scale], [-0.026 * scale, -0.0055 * scale],
+          [-0.024 * scale, 0.0055 * scale], [-0.045 * scale, 0.001 * scale], [-0.026 * scale, -0.0055 * scale],
         ], 0.001, 1), 0.006 * scale, { bevel: 0.0006 });
       });
       m.use(F.parkerized);
-      m.at([0.002 * scale, 0.0058 * scale, 0], [-Math.PI / 2, 0, 0], () => hexBolt(m, 0.0022 * scale));
+      m.at([0.002 * scale, 0.0058 * scale, 0], [-Math.PI / 2, 0, 0], () => m.cyl(0.0022 * scale, 0.001, 6, 0));
     });
   }
 }
@@ -183,8 +217,8 @@ function sprintBlock(m: Mesher, hw: number, hh: number, yCenter: number, zRear: 
       for (let i = 0; i < 4; i++) {
         const y = (-1.5 + i) * (hh * 0.48);
         m.at([hw + 0.013, y, 0.004], [0, 0, 0.22], () => {
-          m.use(F.steel);
-          m.box(0.012, 0.0048, 0.050, 0);
+          m.use(i % 2 ? F.copper : F.steel);
+          m.top(poly([[-0.007, -0.027], [0.011, -0.009], [0.011, 0.034], [-0.007, 0.023]], 0.001, 1), 0.005, { bevel: 0 });
         });
       }
       // Machined brass booster-igniter fuel manifold & pressure fitting on each lower flank.
@@ -209,8 +243,8 @@ function sprintBlock(m: Mesher, hw: number, hh: number, yCenter: number, zRear: 
 /** Heavy fluted gunmetal/brass helical vortex-synchronizer collar projecting ahead of the face (`quiverBraid`). */
 function braidFrame(m: Mesher, hw: number, hh: number, yCenter: number, zFace: number): void {
   m.at([0, yCenter, zFace - 0.028], null, () => {
-    // Rear parkerized clamp flange & front fluted steel crown ring.
-    m.use(F.parkerized);
+    // Burnished copper inlet and black crown.
+    m.use(F.copper);
     m.at([0, 0, 0.016], null, () => m.front(rect(-hw - 0.007, -hh - 0.007, hw + 0.007, hh + 0.007, 0.014, 1), 0.016, {
       bevel: 0.0016, holes: [rect(-hw + 0.004, -hh + 0.004, hw - 0.004, hh - 0.004, 0.009, 1)],
     }));
@@ -245,8 +279,8 @@ function braidFrame(m: Mesher, hw: number, hh: number, yCenter: number, zFace: n
 /** Electronic proximity-fuse programmer arch with twin optical rangefinder eyes & copper induction coils (`quiverAirburst`). */
 function airburstArch(m: Mesher, hw: number, yTop: number, zFace: number): void {
   m.at([0, yTop, zFace - 0.024], null, () => {
-    // Sculpted dark-anodized bridge spanning across the upper front lip.
-    m.use(F.anodized);
+    // Bright ceramic rangefinder bridge.
+    m.use(F.white);
     m.front(poly([
       [-hw - 0.009, -0.028], [-hw - 0.009, 0.004, 0.004], [-hw * 0.78, 0.022, 0.005],
       [hw * 0.78, 0.022, 0.005], [hw + 0.009, 0.004, 0.004], [hw + 0.009, -0.028],
@@ -316,7 +350,7 @@ function sixRoundGeo(m: Mesher): void {
   }
   m.use(F.yellow);
   m.lathe([[0.0215 * s, -0.1, 0], [0.0218 * s, -0.112], [0.0215 * s, -0.118, 0]], 12, { chamfer: 0 });
-  m.use({ ...F.olive, color: 0x6a6b47 });
+  m.use({ ...F.olive, color: 0x657480 });
   const nose: [number, number, number?][] = [[0.0215 * s, -0.118, 0]];
   for (let k = 1; k <= 5; k++) {
     const t = k / 5;
@@ -368,26 +402,35 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
         m.at([0, 0.104, z], null, () => m.box(0.088, 0.116, 0.014, 0.0016, 0.006));
       }
       for (const z of [-0.34, 0.1]) m.at([0, TOP + 0.006, z], null, () => m.box(0.028, 0.01, 0.012, 0.0018));
-      // Twin sculpted 3-tube olive pods flanking the central spine.
+      // The three-round wings float outboard of the spine on two red trunnions.
       const podOutline = poly([
         [0.012, 0.048, 0.012], [0.078, 0.022, 0.016], [0.104, 0.036, 0.014],
         [0.104, 0.116, 0.014], [0.078, 0.130, 0.016], [0.012, 0.104, 0.012],
       ], 0.008, 2);
       m.mirror(() => {
-        m.use(F.olive);
+        m.use(F.carbon);
         m.at([0, 0, zMid], null, () => m.front(podOutline, len, { bevel: 0.003 }));
+        vanes(m, 0.106, 0.091, 0.048);
+        m.use(SHELL);
+        m.at([0.071, 0.126, -0.144], [0, 0, 0.38], () =>
+          m.top(poly([[-0.023, -0.307], [0.023, -0.223], [0.023, 0.244], [-0.023, 0.32]], 0.009), 0.008, {
+            bevel: 0.0015, holes: [-0.198, -0.057, 0.084].map(z => rect(-0.014, z, 0.014, z + 0.112, 0.006, 1)),
+          }));
         // Pressed dark-olive reinforcement bands around each pod.
-        m.use(F.oliveDark);
+        m.use(SLATE);
         const rib = poly([
           [0.014, 0.046, 0.012], [0.078, 0.019, 0.016], [0.107, 0.035, 0.014],
           [0.107, 0.117, 0.014], [0.078, 0.133, 0.016], [0.014, 0.106, 0.012],
         ], 0.008, 1);
-        for (const z of [-0.38, -0.20, -0.02, 0.12]) m.at([0, 0, z], null, () => m.front(rib, 0.016, { bevel: 0.0016 }));
+        for (const z of [-0.38, -0.20, -0.072, 0.17]) {
+          m.use(z === -0.38 || z === 0.17 ? TAB : SLATE);
+          m.at([0, 0, z], null, () => m.front(rib, 0.016, { bevel: 0.0016 }));
+        }
         // Hex bolts clamping the pods to the central spine.
         for (const z of [-0.40, -0.22, -0.04, 0.13]) hexX(m, 0.104, 0.076, z, 1, 0.0024);
       });
       // Front face & rear bulkhead perforated with the 6 tube bores.
-      m.use(F.oliveDark);
+      m.use(SLATE);
       const leftHoles = tubes.filter(([x]) => x < 0).map(([x, y]) => circle(x, y, bore, 12));
       const rightHoles = tubes.filter(([x]) => x > 0).map(([x, y]) => circle(x, y, bore, 12));
       const leftPod = podOutline.map(([x, y]): V2 => [-x, y]).reverse();
@@ -431,9 +474,9 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
         [0.102, BELLY + 0.026, 0.012], [0.102, TOP - 0.008, 0.010], [0.088, TOP, 0.010],
         [-0.084, TOP, 0.012], [-0.102, TOP - 0.026, 0.012],
       ], 0.008, 2);
-      m.use(F.olive);
+      m.use(SHELL);
       m.at([0, 0, zMid], null, () => m.front(combProf, len, { bevel: 0.003 }));
-      m.use(F.oliveDark);
+      m.use(SLATE);
       const ribProf = poly([
         [-0.105, BELLY + 0.006, 0.010], [-0.090, BELLY - 0.003, 0.010], [0.086, BELLY - 0.003, 0.012],
         [0.105, BELLY + 0.025, 0.012], [0.105, TOP - 0.006, 0.010], [0.090, TOP + 0.003, 0.010],
@@ -478,7 +521,7 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
       m.at([0, RING_Y, FACE - 0.018], null, () => m.lathe([[0.024, 0.012, 0], [0.024, 0.002], [0.014, -0.010], [0, -0.012, 0]], 12, { chamfer: 0.0008 }));
       // Six individual ribbed olive barrels around the hub.
       for (const [x, y] of tubes) {
-        m.use(F.olive);
+        m.use(SHELL);
         m.at([x, y, zMid], null, () => m.pipe(0.026, bore, len, 12));
       }
       // Three machined dark-olive/parkerized outer drum binding collars with cooling flutes & bolts.
@@ -491,7 +534,7 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
         });
       }
       // Front & rear drum bulkheads.
-      m.use(F.oliveDark);
+      m.use(SLATE);
       const ringHoles = tubes.map(([x, y]) => circle(x, y - RING_Y, bore, 12));
       m.at([0, RING_Y, FACE - 0.006], null, () => m.front(circle(0, 0, drumR - 0.001, 20), 0.012, { bevel: 0.0018, holes: ringHoles }));
       m.at([0, RING_Y, REAR + 0.004], null, () => m.front(circle(0, 0, drumR - 0.002, 20), 0.008, { bevel: 0.0016, holes: ringHoles }));
@@ -531,7 +574,7 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
 }
 
 // -------------------------------------------------------------------------------------------------
-// 2. Micro-Missile Pod (`quiverMicro`): outer pod + removable 19-cell honeycomb cassette
+// 2. Micro-Missile Pod (`quiverMicro`): outer pod + removable 24-cell cassette
 // -------------------------------------------------------------------------------------------------
 
 export function buildMicroPod(m: Mesher): void {
@@ -541,13 +584,23 @@ export function buildMicroPod(m: Mesher): void {
   const cassZ = FACE + 0.14;
 
   m.part('microUnit', [0, 0, 0], () => {
-    // Chamfered olive/anodized outer receiver housing with open cassette bay at the front.
+    // Sliding cassette rails and a hollow receiver.
     m.at([0, AXIS, zMid + 0.015], null, () => {
-      m.use(F.olive);
+      m.use(SLATE);
       m.front(poly([
         [-hw, -HALF + 0.012], [-hw + 0.012, -HALF], [hw - 0.012, -HALF], [hw, -HALF + 0.012],
         [hw, HALF - 0.012], [hw - 0.012, HALF], [-hw + 0.012, HALF], [-hw, HALF - 0.012],
-      ], 0.006, 1), len - 0.03, { bevel: 0.0028 });
+      ], 0.006, 1), len - 0.03, { bevel: 0.001, holes: [rect(-0.059, -0.054, 0.059, 0.054, 0.009, 1)] });
+      m.mirror(() => {
+        vanes(m, hw + 0.006, 0.007, 0.189);
+        m.use(F.yellow);
+        m.at([0.047, HALF, 0], null, () => m.top(rect(-0.006, -0.28, 0.006, 0.303, 0.005, 1), 0.008, { bevel: 0.001 }));
+        m.use(SHELL);
+        for (const z of [-0.264, -0.109, 0.05, 0.209]) {
+          m.at([0.056, HALF - 0.009, z], [0, 0, -0.78], () =>
+            m.top(poly([[-0.013, -0.047], [0.014, -0.031], [0.014, 0.056], [-0.013, 0.043]], 0.004, 1), 0.009, { bevel: 0.001 }));
+        }
+      });
       // Dark polymer side guide rails & recessed latch tracks.
       m.use(F.polymer);
       m.mirror(() => {
@@ -593,40 +646,40 @@ export function buildMicroPod(m: Mesher): void {
     m.at([0, TOP + 0.0012, -0.40], [-Math.PI / 2, 0, 0], () => optDecal(m, 'hazard', hw * 2, 0.022, 0xc9a227));
     m.at([0, TOP + 0.0012, 0.12], [-Math.PI / 2, 0, 0], () => optDecal(m, 'warn', 0.026, 0.026, 0xd8c35a));
 
-    // Removable 19-cell honeycomb cassette (`microCassette`), animated cleanly during reload!
+    // Removable 24-cell cassette (`microCassette`), animated cleanly during reload!
     m.part('microCassette', [0, AXIS, cassZ], () => {
       const fz = FACE - cassZ;
       // Cassette body sleeve sliding inside the pod bay.
-      m.use(F.oliveDark);
+      m.use(SLATE);
       m.at([0, 0, 0.01], null, () => m.box(0.114, 0.104, 0.28, 0.0028, 0.008));
-      // Front perforated 19-cell honeycomb bezel plate!
+      // Front perforated 24-cell bezel plate!
       m.use(F.polymerGrey);
       m.at([0, 0, fz - 0.006], null, () => {
         m.front(rect(-0.058, -0.053, 0.058, 0.053, 0.008, 1), 0.016, {
-          bevel: 0.0012, holes: MICRO_CELLS.map(([x, y]) => circle(x, y, 0.0092, 8)),
+          bevel: 0.0004, holes: MICRO_CELLS.map(([x, y]) => circle(x, y, 0.00835, 8)),
         });
       });
-      // Deep black interior backing behind all 19 cells + crisp steel micro cell rings.
+      // Deep black interior backing behind all 24 cells + crisp steel micro cell rings.
       m.use(F.black);
       m.at([0, 0, fz + 0.018], null, () => m.box(0.106, 0.096, 0.004, 0));
       m.use(F.steelDark);
       for (const [cx, cy] of MICRO_CELLS) {
-        m.at([cx, cy, fz - 0.014], null, () => m.pipe(0.0102, 0.0088, 0.004, 8));
+        m.at([cx, cy, fz - 0.014], null, () => m.lathe([[0.009, 0.002], [0.009, -0.002], [0.0082, -0.002], [0.0082, 0.002]], 8, { chamfer: 0 }));
       }
       // Yellow side grab bars & front index tabs so the cassette reads unmistakably in studio & during swap!
       m.mirror(() => {
         m.use(F.yellow);
         m.at([0.0585, 0, fz + 0.008], null, () => m.box(0.0045, 0.036, 0.014, 0.0006));
       });
-      // 19 packed micro-missile seeker noses partitioned into 6 groups (`microGrp0..microGrp5`) centre-out.
+      // 24 packed micro-missile seeker noses partitioned into 6 groups (`microGrp0..microGrp5`) centre-out.
       for (let g = 0; g < MICRO_GROUPS; g++) {
         m.part(`microGrp${g}`, [0, 0, 0], () => {
-          for (let idx = g; idx < MICRO_CELLS.length; idx += MICRO_GROUPS) {
+          for (let idx = g * 4; idx < (g + 1) * 4; idx++) {
             const [cx, cy] = MICRO_CELLS[idx]!;
             m.at([cx, cy, fz - 0.006], null, () => {
               m.use(F.yellow);
               m.lathe([[0.0080, 0.012, 0], [0.0080, 0.003], [0.0076, 0, 0]], 8, { chamfer: 0 });
-              m.use({ ...F.olive, color: 0x6a6b47 });
+              m.use({ ...F.olive, color: 0x657480 });
               m.lathe([[0.0076, 0, 0], [0.0060, -0.008], [0.0028, -0.016], [0.0012, -0.019, 0]], 8, { chamfer: 0, smooth: 40 });
               m.glass(() => m.at([0, 0, -0.0195], null, () => m.cyl(0.0014, 0.001, 6, 0)));
             });
@@ -693,7 +746,7 @@ export function buildSamLauncher(m: Mesher): void {
   m.part('samUnit', [0, 0, 0], () => {
     // Long cylindrical composite MANPADS launch tube (`SAM.face = -0.60` to `SAM.rear = 0.36`).
     m.at([0, Y, 0], null, () => {
-      m.use(F.olive);
+      m.use(F.carbon);
       m.lathe([
         [R - 0.004, SAM.rear, 0], [R, SAM.rear - 0.004], [R, 0.22],
         [R + 0.004, 0.214], [R + 0.004, 0.184], [R, 0.178],
@@ -701,7 +754,21 @@ export function buildSamLauncher(m: Mesher): void {
         [R, -0.52], [R - 0.004, -0.535, 0],
       ], 24, { chamfer: 0.0014, smooth: 24 });
 
-      // Machined dark-olive composite reinforcing collar bands & side clamp lugs.
+      // Interceptor. Split ceramic sleeves over the pressure tube with exposed red seals.
+      for (const [rear, front] of [[0.312, 0.229], [0.167, 0.023], [-0.083, -0.226], [-0.301, -0.48]] as const) {
+        m.use(SHELL);
+        m.lathe([[R, rear, 0], [0.071, rear - 0.009], [0.071, front + 0.009], [R, front, 0]], 12, { chamfer: 0.001 });
+        m.use(TAB);
+        m.lathe([[R, front + 0.008, 0], [0.0716, front + 0.012], [0.0716, front + 0.026], [R, front + 0.03, 0]], 12, { chamfer: 0 });
+      }
+      m.mirror(() => {
+        m.at([0.055, 0.043, 0], [0, 0, 0.64], () => vanes(m, 0, 0, 0.049, SLATE));
+        m.use(F.anodized);
+        m.at([0.047, 0.053, -0.363], [0, 0, -0.76], () =>
+          m.side(poly([[-0.165, -0.008], [0.155, -0.008], [0.091, 0.014], [-0.1, 0.014]], 0.006), 0.022, {
+            bevel: 0.001, holes: [rect(-0.093, -0.002, 0.066, 0.009, 0.004, 1)],
+          }));
+      });
       m.use(F.parkerized);
       for (const z of [0.12, -0.06, -0.34, -0.49]) {
         m.at([0, 0, z], null, () => {
@@ -710,7 +777,7 @@ export function buildSamLauncher(m: Mesher): void {
         });
       }
       // Bold flared front blast cone & shock-absorbing ribbed rubber bumper collar (`z = -0.525..-0.612`).
-      m.use(F.oliveDark);
+      m.use(SLATE);
       m.lathe([
         [R - 0.002, -0.515, 0], [R + 0.008, -0.525], [R + 0.013, -0.562], [R + 0.014, -0.578, 0],
       ], 24, { chamfer: 0.0014 });
@@ -727,7 +794,7 @@ export function buildSamLauncher(m: Mesher): void {
       m.lathe([[R - 0.010, SAM.face + 0.006, 0], [R - 0.011, -0.18, 0]], 20);
 
       // Flared rear venturi blast bell (`z = 0.34..0.425`).
-      m.use(F.oliveDark);
+      m.use(SLATE);
       m.lathe([
         [R - 0.004, 0.34, 0], [R + 0.005, 0.35], [R + 0.014, 0.388], [R + 0.017, 0.415],
         [R + 0.011, 0.422], [R - 0.006, 0.418], [R - 0.010, 0.37, 0],
@@ -739,7 +806,7 @@ export function buildSamLauncher(m: Mesher): void {
 
       // Stencils along the left side of the launch tube.
       const onLeft = (a: number, z: number, fn: () => void) =>
-        m.at([-Math.cos(a) * (R + 0.0022), Math.sin(a) * (R + 0.0022), z], [0, -Math.PI / 2, 0], () => m.at([0, 0, 0], [a, 0, 0], fn));
+        m.at([-Math.cos(a) * (R + 0.0063), Math.sin(a) * (R + 0.0063), z], [0, -Math.PI / 2, 0], () => m.at([0, 0, 0], [a, 0, 0], fn));
       onLeft(0.32, -0.42, () => optDecal(m, 'arrow', 0.036, 0.022, 0xd8d0a0));
       onLeft(0.45, -0.20, () => optDecal(m, 'quiver', 0.14, 0.026, 0xd8c35a));
       onLeft(0.18, 0.06, () => optDecal(m, 'serial', 0.10, 0.011, 0xb0ad90));
@@ -788,8 +855,8 @@ export function buildSamLauncher(m: Mesher): void {
       // Heavy parkerized mounting saddle clamping onto the SAM tube's left flank.
       m.use(F.parkerized);
       m.at([0.024, -0.010, 0], null, () => m.box(0.024, 0.022, 0.11, 0.0018));
-      // Sculpted chamfered olive/anodized optical pod housing.
-      m.use(F.oliveDark);
+      // Armoured IFF pod housing.
+      m.use(SLATE);
       m.side(poly([
         [0.106, -0.024], [0.106, 0.020, 0.005], [0.090, 0.032, 0.006],
         [-0.098, 0.032, 0.006], [-0.106, 0.018, 0.005], [-0.106, -0.024, 0.005],
@@ -804,15 +871,7 @@ export function buildSamLauncher(m: Mesher): void {
         m.box(0.006, 0.010, 0.13, 0.001);
         for (const z of [-0.052, 0, 0.052]) m.at([-0.003, 0, z], null, () => m.box(0.004, 0.018, 0.006, 0));
       });
-      // Rear shooter readout: rubberized eyecup rim, 4 lock LEDs (`lamp0..3`), and shared `locks` screen.
-      m.at([0, 0.004, 0.1065], null, () => {
-        m.use(F.black);
-        m.prism(rect(-0.0205, -0.026, 0.0205, 0.026, 0.002, 1), 0.001, { bevel: 0 });
-        for (let i = 0; i < 4; i++) {
-          m.glow(`lamp${i}`, () => m.at([-0.0135 + i * 0.009, 0.018, 0.0008], null, () => m.box(0.006, 0.006, 0.0014, 0)));
-        }
-        m.at([0, -0.006, 0.0008], null, () => m.screen('locks', 0.036, 0.026));
-      });
+      m.at([0, 0.004, 0.106], null, () => consoleFace(m, true));
     });
 
     // ONE big finned SAM missile (`samRound`), visible inside the flared front mouth & animated during reload!
@@ -823,11 +882,11 @@ export function buildSamLauncher(m: Mesher): void {
       // Yellow high-explosive warhead ring & dark olive forward guidance collar.
       m.use(F.yellow);
       m.lathe([[0.042, -0.11, 0], [0.0426, -0.128], [0.042, -0.136, 0]], 18, { chamfer: 0 });
-      m.use({ ...F.olive, color: 0x5c6244 });
+      m.use({ ...F.olive, color: 0x384454 });
       const nose: [number, number, number?][] = [[0.042, -0.136, 0]];
       for (let k = 1; k <= 8; k++) {
         const t = k / 8;
-        nose.push([0.042 * (1 - t ** 1.55) + 0.011, -0.136 - t * 0.108, 0]);
+        nose.push([0.031 * (1 - t ** 1.55) + 0.011, -0.136 - t * 0.108, 0]);
       }
       m.lathe(nose, 18, { chamfer: 0, smooth: 42 });
       // Big gleaming hemispherical glass IR seeker dome in the nose!
@@ -873,7 +932,7 @@ export function buildSamLauncher(m: Mesher): void {
           const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
           m.at([0, 0, 0], [0, 0, a], () => {
             m.at([R + 0.029, 0, 0.004], null, () => {
-              m.use(F.steel);
+              m.use(F.copper);
               m.box(0.014, 0.0045, 0.048, 0.0006);
             });
           });
@@ -889,7 +948,7 @@ export function buildSamLauncher(m: Mesher): void {
     });
     m.part('braidSam', [0, 0, 0], () => {
       m.at([0, Y, SAM.face - 0.032], null, () => {
-        m.use(F.parkerized);
+        m.use(F.copper);
         m.at([0, 0, 0.016], null, () => m.pipe(R + 0.022, R + 0.012, 0.016, 20));
         m.use(F.steelDark);
         m.at([0, 0, -0.020], null, () => m.pipe(R + 0.020, R + 0.010, 0.012, 20));
@@ -925,13 +984,13 @@ export function buildDeckMods(m: Mesher): void {
       // Twin ribbed cylindrical dark-anodized HV capacitor cans with brushed copper induction bands.
       m.mirror(() => {
         m.at([0.0165, 0.020, -0.004], null, () => {
-          m.use(F.anodized);
+          m.use(F.white);
           m.lathe([
             [0, 0.064, 0], [0.0115, 0.064], [0.0125, 0.056], [0.0125, -0.056],
             [0.0115, -0.064], [0, -0.064, 0],
           ], 14, { chamfer: 0.0008 });
           m.use(F.copperCoil);
-          for (const z of [-0.038, 0, 0.038]) {
+          for (const z of [-0.047, -0.024, 0, 0.024, 0.047]) {
             m.at([0, 0, z], null, () => m.cyl(0.0132, 0.011, 14, 0.0006));
           }
           // Rear brass HV terminal stud & ceramic insulator collar.
@@ -975,8 +1034,12 @@ export function buildDeckMods(m: Mesher): void {
         [-0.054, 0.025, 0.004], [-0.070, 0.014, 0.003], [-0.070, 0],
       ], 0.002, 1), 0.068, { bevel: 0.0018 });
       // Olive armoured top plate with cooling grooves & fasteners.
-      m.use(F.oliveDark);
-      m.at([-0.004, 0.024, -0.002], null, () => m.box(0.048, 0.005, 0.096, 0.001));
+      m.use(SLATE);
+      m.at([-0.004, 0.025, -0.002], null, () => {
+        m.use(SHELL);
+        m.top(rect(-0.024, -0.048, 0.024, 0.048, 0.006, 1), 0.006, { bevel: 0.001,
+          holes: [-0.032, -0.014, 0.004, 0.022].map(z => rect(-0.017, z, 0.017, z + 0.009, 0.003, 1)) });
+      });
       m.use(F.steelDark);
       for (const z of [-0.036, -0.012, 0.012, 0.036]) {
         m.at([-0.035, 0.013, z], null, () => m.box(0.004, 0.011, 0.006, 0));
@@ -997,9 +1060,9 @@ export function buildDeckMods(m: Mesher): void {
         m.at([0, 0.014, 0], [0.22, 0, -0.20], () => {
           m.use(F.carbon);
           m.side(poly([
-            [-0.0055, 0], [0.0055, 0], [0.0032, 0.145], [-0.0032, 0.145],
+            [-0.006, 0], [0.006, 0], [0.02, 0.052], [0.005, 0.144], [-0.005, 0.144],
           ], 0.001, 1), 0.0036, { bevel: 0.0005 });
-          m.use(F.rubber);
+          m.use(TAB);
           m.at([0, 0.148, 0], [-Math.PI / 2, 0, 0], () => m.cyl(0.0032, 0.010, 8, 0.0006));
         });
       });
@@ -1023,7 +1086,7 @@ export function buildDeckMods(m: Mesher): void {
       });
       // Faceted trajectory computer optical bridge crowning the twin posts.
       m.at([0, 0.034, -0.004], null, () => {
-        m.use(F.oliveDark);
+        m.use(SHELL);
         m.front(poly([
           [-0.034, -0.008], [0.034, -0.008], [0.036, 0.004, 0.003], [0.026, 0.012, 0.004],
           [-0.026, 0.012, 0.004], [-0.036, 0.004, 0.003],
@@ -1056,9 +1119,10 @@ export function buildDeckMods(m: Mesher): void {
         [-0.044, 0.022, 0.004], [-0.058, 0.013, 0.003], [-0.058, 0],
       ], 0.002, 1), 0.064, { bevel: 0.0016 });
       // Twin chamfered radiator ribs & brass telemetry bus plugs.
-      m.use(F.parkerized);
+      m.use(F.copper);
       for (const z of [-0.028, -0.010, 0.008, 0.026]) {
-        m.at([0, 0.021, z], null, () => m.box(0.052, 0.005, 0.008, 0));
+        m.at([0, 0.022, z], null, () => m.front(poly([[-0.027, -0.003], [0.027, -0.003],
+          [0.019, 0.009], [0, 0.003], [-0.019, 0.009]], 0.001, 1), 0.008, { bevel: 0.0006 }));
       }
       m.mirror(() => {
         m.use(F.brass);
@@ -1088,7 +1152,7 @@ export function buildSightMods(m: Mesher): void {
     m.part('modWide', [px, py + 0.004, pz - 0.116], () => {
       // Extending slightly left (`x = -0.012` center) so it widens boldly outward without touching the launcher body!
       m.at([-0.012, 0, -0.016], null, () => {
-        m.use(F.anodized);
+        m.use(SHELL);
         m.front(poly([
           [-0.038, -0.024], [0.034, -0.024], [0.038, -0.014, 0.004], [0.038, 0.016, 0.004],
           [0.030, 0.026, 0.005], [-0.030, 0.026, 0.005], [-0.038, 0.016, 0.004], [-0.038, -0.014, 0.004],
@@ -1126,7 +1190,7 @@ export function buildSightMods(m: Mesher): void {
         [-0.018, 0.002], [-0.024, -0.004],
       ], 0.002, 1), 0.145, { bevel: 0.0012 });
       // Sculpted dark-anodized twin-barrel laser designator body.
-      m.use(F.anodized);
+      m.use(SLATE);
       m.front(poly([
         [-0.022, -0.004], [0.020, -0.004], [0.022, 0.010, 0.004], [0.014, 0.024, 0.005],
         [-0.014, 0.024, 0.005], [-0.022, 0.010, 0.004],
@@ -1172,7 +1236,7 @@ export function buildOrdMods(m: Mesher): void {
   m.part('ordMount', [0, 0, 0], () => {
     // --- `quiverCluster`: submunition dispersion programmer with yellow hazard ribs & brass air-burst dial ---
     m.part('ordCluster', [ox, oy, oz], () => {
-      m.use(F.oliveDark);
+      m.use(SLATE);
       m.side(poly([
         [0.048, -0.024], [0.048, 0.020, 0.004], [0.036, 0.028, 0.005],
         [-0.038, 0.028, 0.005], [-0.048, 0.018, 0.004], [-0.048, -0.024, 0.004],
@@ -1194,7 +1258,7 @@ export function buildOrdMods(m: Mesher): void {
 
     // --- `quiverTandem`: angled copper-banded piezo standoff charge module with twin copper busbars ---
     m.part('ordTandem', [ox, oy, oz], () => {
-      m.use(F.parkerized);
+      m.use(TAB);
       m.side(poly([
         [0.048, -0.022], [0.048, 0.018, 0.004], [0.030, 0.028, 0.005],
         [-0.044, 0.024, 0.005], [-0.052, 0.010, 0.004], [-0.046, -0.022, 0.004],
@@ -1305,7 +1369,7 @@ export function quiverAoPasses(): { on: readonly string[]; shade: readonly (read
         ['airburstSix'],
       ],
     },
-    // Pass 3: Micro-missile pod + removable 19-cell cassette + attachments.
+    // Pass 3: Micro-missile pod + removable 24-cell cassette + attachments.
     {
       on: ['boxFore', 'microUnit', 'microCassette', ...microGrps, 'trigger', 'lever'],
       shade: [

@@ -12,6 +12,7 @@ import type { FanSpec } from './fan';
 import type { SmartSpec } from './smartaim';
 import type { KilnFit } from './kilnMods';
 import type { QuiverFit } from './quiverMods';
+import { QUIVER_PUSH } from './viewmodels/models/quiverSpec';
 import type { LanceFit } from './lanceMods';
 import type { RumbleSpec } from './rumble';
 import type { SearSpec } from './sprig';
@@ -62,6 +63,16 @@ export interface SoundLayer {
 
 /** A foley sample at a fraction of the reload. */
 export type ReloadCue = readonly [at: number, id: string];
+
+/** Separate the slide from the hard stop so contact stays on the animation cue even with a reload speed boost. */
+export function quiverFoley(pod: 'box' | 'six'): ReloadCue[] {
+  const cues: ReloadCue[] = [[0.06, 'quiver_release']];
+  for (const [i, at] of QUIVER_PUSH[pod].entries()) {
+    cues.push([at - 0.05, 'quiver_guide'], [at, `quiver_seat_${i % 4 + 1}`]);
+  }
+  cues.push([0.86, 'quiver_latch']);
+  return cues;
+}
 
 export interface WeaponDef {
   id: WeaponId;
@@ -670,7 +681,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magSize: 1, reserve: 10, maxReserve: 20, reloadTime: 1.5, drawTime: 0.26,
     interval: 0.5, damage: 100, force: 90,
     muzzle: 'rocket', tracer: 'heavy',
-    sounds: [{ id: 'rocket_fire', pitchJitter: 0.03 }],
+    sounds: [{ id: 'mule_launch', pitchJitter: 0.035 }],
     reloadFoley: [[0.06, 'rocket_open'], [0.47, 'rocket_slide'], [0.78, 'rocket_lock']], drawSound: 'weapon_draw_heavy',
     recoil: 1, kick: 0.022, shake: 0.04, fovPunch: 2.2,
     laser: true,
@@ -682,8 +693,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magSize: 4, reserve: 16, maxReserve: 32, reloadTime: 2.8, drawTime: 0.32,
     interval: 0.1, damage: 110, force: 70,
     muzzle: 'quiver', tracer: 'heavy',
-    sounds: [{ id: 'quiver_fire', pitchJitter: 0.05 }],
-    reloadFoley: [[0.06, 'reload_mag_out'], [0.24, 'quiver_load'], [0.4, 'quiver_load'], [0.56, 'quiver_load'], [0.72, 'quiver_load'], [0.88, 'reload_bolt']],
+    sounds: [{ id: 'quiver_launch', pitchJitter: 0.055 }],
+    reloadFoley: quiverFoley('box'),
     drawSound: 'weapon_draw_heavy',
     recoil: 0.6, kick: 0.012, shake: 0.022, fovPunch: 1,
   },

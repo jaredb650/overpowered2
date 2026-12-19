@@ -90,7 +90,7 @@ describe('rocket mod catalogue, slots, shop, lab, viewmodel, and co-op registrat
     expect(stacked.airburstFuze).toBe(true);
     expect(stacked.booster).toBe(true);
     expect(stacked.tandem).toBe(true);
-    expect(stacked.sounds.map(s => s.id)).toEqual(['rocket_fire', 'quiver_tube', 'dash', 'jump_pad']);
+    expect(stacked.sounds.map(s => s.id)).toEqual(['mule_launch', 'quiver_tube', 'dash', 'jump_pad']);
   });
 
   it('gives each mod a shop ware that unlocks before wave 10 in Endless Humans', () => {
@@ -609,7 +609,7 @@ describe('rocket launcher mods in action', () => {
       kind: 'gun', left: false, barrel: 1, rays: 0, cone: 0, seed: 0, alt: false, aimed: false, to: new THREE.Vector3(),
     });
     const played = r.record.sounds.slice(soundsBefore);
-    expect(played).toContain('rocket_fire');
+    expect(played).toContain('mule_launch');
     expect(played).toContain('quiver_tube');
     expect(played).toContain('dash');
     expect(played).toContain('jump_pad');

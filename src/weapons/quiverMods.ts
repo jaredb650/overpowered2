@@ -97,7 +97,7 @@ export const QUIVER_MODS = {
     force: 3600, maxSpeed: 10, lift: 0.75, drive: 0.65, shove: 9, wobble: 0.55,
     radius: 5, damage: 170, chargedScale: 1.45,
     lodged: 12, severMult: 4, micro: 0.4, child: 0.55, nano: 0.25,
-    samAir: 1600, samGround: 340, samImpact: 400, airLodgeDist: 3.5, airLodgeProx: 5.5,
+    samAir: 1600, samGround: 640, samRadius: 12, samImpact: 400, airLodgeDist: 3.5, airLodgeProx: 5.5,
   },
   /** Flechette heads: `standoff` m short it throws `darts` down its line in a cone of `cone` rad, each good for `reach` m. */
   flechette: {
@@ -129,7 +129,7 @@ export const QUIVER_MODS = {
     tubes: 1, reload: 2.6, reserve: 6, maxReserve: 12,
     cone: 0.3, range: 520, paintEvery: 0.16,
     launchSpeed: 34, accel: 260, topSpeed: 190, turnRate: 5.5, gain: 4, steerDelay: 0.1,
-    fuse: 9, direct: 700, blast: 320, radius: 7, scale: 1.15, size: 1.25, life: 9,
+    fuse: 9, direct: 700, blast: 520, radius: 11.5, scale: 1.8, shake: 0.095, size: 1.25, life: 9,
     /** What its fuse does to an aircraft inside it, on top of the blast: enough to down a jet in one. */
     air: 1600,
     /** Top attack & CAP loiter altitudes/speeds, and flak airburst shrapnel. */
@@ -150,6 +150,8 @@ export const QUIVER_MODS = {
     nanoSpeed: 0.85, nanoRadius: 0.62, nanoBudget: 1.12, maxNano: 72,
     /** SAM + MIRV multi-target mini-SAM interceptors. */
     samSplit: 28, samSpeed: 0.85, samSize: 0.72, samFuse: 6, samAir: 850,
+    // Interceptors keep roughly a 5 m, 160 damage burst each, even with the larger carrier warhead.
+    samBlastShare: 0.31, samRadius: 0.44, samScale: 0.46,
   },
   wide: { cone: 0.3, samCone: 0.45, paintEvery: 0.12 },
   /** Spotter paint: a marked enemy is outlined through walls and takes `bonus` more from every source for `seconds`. */

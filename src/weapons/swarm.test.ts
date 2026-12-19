@@ -236,7 +236,7 @@ describe('the Quiver in the weapon system', () => {
     r.run(WEAPONS.quiver.interval * 3 + 0.02);
     expect(missiles().length).toBe(4);
     expect(r.weapons.ammo('quiver').mag).toBe(0);
-    expect(r.record.sounds.filter(s => s === 'quiver_fire').length).toBe(4);
+    expect(r.record.sounds.filter(s => s === 'quiver_launch').length).toBe(4);
     expect(new Set(missiles().map(p => p.target)).size).toBe(4);
 
     r.run(2.5);

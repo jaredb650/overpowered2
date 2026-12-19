@@ -62,10 +62,9 @@ export const SAM = { y: 0.102, r: 0.065, face: -0.6, rear: 0.36 } as const;
 /** The micro pod's cells in the cassette's face, centre out so the stream leaves from the middle first: X and Y off the block's middle. */
 export const MICRO_CELLS: readonly Tube[] = (() => {
   const out: [number, number][] = [];
-  const px = 0.0235, py = px * 0.866;
-  for (let row = -2; row <= 2; row++) {
-    const n = row % 2 === 0 ? 5 : 4;
-    for (let i = 0; i < n; i++) out.push([(i - (n - 1) / 2) * px, row * py]);
+  // Six across, four ranks. Keep a full lip around the outside cells of the cassette.
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 6; col++) out.push([(col - 2.5) * 0.0186, (row - 1.5) * 0.022]);
   }
   return out.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
 })();
@@ -87,7 +86,7 @@ export const MOUNT: Readonly<Record<SixKind | 'micro' | 'sam', { top: number; pa
 
 /**
  * When each push of a reload lands, as a share of the reload: the box's four rounds, the pod's six, the micro pod's one
- * cassette and the SAM's one missile. The box's are the `quiver_load` cues in the weapon's row.
+ * cassette and the SAM's one missile. The box and six-tube reload sounds use the same times.
  */
 export const QUIVER_PUSH: Readonly<Record<Launcher, readonly number[]>> = {
   box: [0.24, 0.4, 0.56, 0.72],

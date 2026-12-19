@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MissileTarget, ModId } from '../core/gameplay';
 import { creditRule } from '../net/world/credit';
+import { TUNING } from './data';
 import { MODS, moddedDef } from './mods';
 import {
   HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, airborne, charged, mirvChildren,
@@ -255,6 +256,36 @@ describe('Quiver mods range integration', () => {
   beforeEach(() => {
     spotterReset();
     clearBomblets();
+  });
+
+  it('trades the four launches for one heavier burst that hits a group but respects cover', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverSam']);
+    const target = r.enemies.add(0, -32, 5000);
+    const flank = r.enemies.add(9, -32, 200);
+    const far = r.enemies.add(13, -32, 200);
+    const covered = r.enemies.add(-9, -32, 200);
+    r.physics.addStaticBox(v(-5, 2, -32), v(0.5, 3, 4), null, 'concrete');
+    r.physics.flushQueries();
+    aimAt(r, target.center);
+    r.input.simulate('fire', true);
+    r.run(0.4);
+    expect(r.weapons.paint?.max).toBe(1);
+    r.input.simulate('fire', false);
+    r.run(1 / 60);
+    const live = r.combat.projectiles.active;
+    expect(live).toHaveLength(1);
+    const missile = live[0]!;
+    expect(missile.blastDamage).toBeGreaterThan(4 * TUNING.quiver.blastDamage);
+    expect(missile.blastRadius).toBe(QUIVER_MODS.sam.radius);
+    expect(missile.blastShake).toBe(QUIVER_MODS.sam.shake);
+    expect(missile.blastScale).toBe(QUIVER_MODS.sam.scale);
+    r.run(1);
+    expect(r.record.explosions).toBe(1);
+    expect(r.record.sounds).toContain('tank_cannon');
+    expect(flank.alive).toBe(false);
+    expect(covered.health).toBe(200);
+    expect(far.health).toBe(200);
   });
 
   it('Six-tube pod holds 6 rounds, paints 6 marks, and launches 6 missiles', async () => {

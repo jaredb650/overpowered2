@@ -992,12 +992,12 @@ function splitMirvBus(
     _childSpec.tag = 0;
     _childSpec.quiver = _childRound;
 
-    _childExplosion.radius = nano ? Math.max(0.9, p.blastRadius * M.nanoRadius) : p.blastRadius * M.radius;
-    _childExplosion.damage = p.blastDamage * share;
+    _childExplosion.radius = nano ? Math.max(0.9, p.blastRadius * M.nanoRadius) : p.blastRadius * (samBus ? M.samRadius : M.radius);
+    _childExplosion.damage = p.blastDamage * (samBus ? M.samBlastShare : share);
     _childExplosion.kind = nano ? 'hellfireBullet' : p.blastKind;
     _childExplosion.instakill = p.blastInstakill;
-    _childExplosion.scale = nano ? 0.24 : (p.blastScale ?? 0.7) * 0.72;
-    _childExplosion.shake = nano ? 0.004 : (p.blastShake ?? 0.025) * 0.7;
+    _childExplosion.scale = nano ? 0.24 : (p.blastScale ?? 0.7) * (samBus ? M.samScale : 0.72);
+    _childExplosion.shake = nano ? 0.004 : (p.blastShake ?? 0.025) * (samBus ? 0.3 : 0.7);
     _childSpec.explosion = _childExplosion;
 
     spawnChild(_childSpec);
@@ -1104,7 +1104,7 @@ function checkSamProx(
     _blastSpec.source = 'quiver_sam';
     _blastSpec.team = p.team;
     _blastSpec.scale = S.scale * fxScale * cMult;
-    _blastSpec.shake = 0.04 * fxScale;
+    _blastSpec.shake = r.child ? 0.03 : S.shake;
     _blastSpec.cosmetic = false;
     _blastSpec.ignoresCover = false;
     _blastSpec.normal = undefined;
@@ -1159,7 +1159,7 @@ function detonateSamFlak(
     _blastSpec.source = 'quiver_sam_flak';
     _blastSpec.team = p.team;
     _blastSpec.scale = S.scale * fxScale;
-    _blastSpec.shake = 0.04 * fxScale;
+    _blastSpec.shake = r.child ? 0.03 : S.shake;
     _blastSpec.cosmetic = false;
     _blastSpec.ignoresCover = false;
     _blastSpec.normal = undefined;
@@ -2432,7 +2432,9 @@ function detonateDelayedFuse(ctx: Ctx, combat: Combat, p: Projectile, normal: TH
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
 
   const airBlast = qs.lodgeAir && r.sam;
-  const radius = airBlast ? Math.max(QUIVER_MODS.sam.radius, QUIVER_MODS.sam.fuse + 2.5) * (1 + r.charge * 0.3) : F.radius * scale;
+  const heavy = r.sam && !r.child;
+  const radius = airBlast ? Math.max(QUIVER_MODS.sam.radius, QUIVER_MODS.sam.fuse + 2.5) * (1 + r.charge * 0.3)
+    : heavy ? F.samRadius * cBoost : F.radius * scale;
   const damage = airBlast
     ? (r.child ? QUIVER_MODS.mirv.samAir : F.samAir) * (1 + r.charge * 0.4)
     : (r.sam && !r.child ? F.samGround : F.damage) * (r.sam && !r.child ? cBoost : scale);
@@ -2452,8 +2454,8 @@ function detonateDelayedFuse(ctx: Ctx, combat: Combat, p: Projectile, normal: TH
   _blastSpec.kind = nano ? 'hellfireBullet' : 'rocket';
   _blastSpec.source = airBlast ? 'quiver_sam' : 'quiver_fuse';
   _blastSpec.team = p.team;
-  _blastSpec.scale = nano ? 0.3 : airBlast ? QUIVER_MODS.sam.scale : 1.15 * scale;
-  _blastSpec.shake = nano ? 0.008 : Math.min(0.06, 0.045 * scale);
+  _blastSpec.scale = nano ? 0.3 : heavy ? QUIVER_MODS.sam.scale * cBoost : 1.15 * scale;
+  _blastSpec.shake = nano ? 0.008 : heavy ? QUIVER_MODS.sam.shake : Math.min(0.06, 0.045 * scale);
   _blastSpec.cosmetic = false;
   _blastSpec.ignoresCover = false;
   _blastSpec.normal = normal;

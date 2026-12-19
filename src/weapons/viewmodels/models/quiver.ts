@@ -1,9 +1,8 @@
 /**
- * The Quiver: a shoulder-fired box of four tubes in a 2 by 2 block. A ribbed olive housing with a framed face you can see
- * the four seeker noses through, a painter unit on the left flank whose lamps and screen count the marks, and a folding
- * fore grip. It loads from the front, a round at a time, so the reload is four pushes you can count.
+ * The Quiver: four carbon launch tubes held in ceramic yokes. The tracker on the left flank shows the payload,
+ * ammunition and marks. Each tube loads from the front on its own push.
  *
- * Mod support (`quiverParts.ts`): all 16 Quiver mods across 7 slots — six-tube pod (`twin` / `comb` / `ring`), 19-cell
+ * Mod support (`quiverParts.ts`): all 16 Quiver mods across 7 slots — six-tube pod (`twin` / `comb` / `ring`), 24-cell
  * micro-missile pod, MANPADS SAM total model conversion, 4 warhead nose & flank kits, MIRV bus, 2 seeker sights, 3 motors,
  * overcharge capacitor bank, and 2 helix muzzle assemblies.
  *
@@ -15,7 +14,7 @@ import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Mesher } from '../kit/mesher';
 import { circle, curve, poly, rect, type V2 } from '../kit/shapes';
-import { rivet, screwX } from '../kit/details';
+import { screwX } from '../kit/details';
 import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
@@ -26,91 +25,86 @@ import {
   SIX_TUBES, TOP, quiverOvercharge, sixKind, type SixKind,
 } from './quiverSpec';
 import {
-  ORD_MOUNT_SHIFT, attachRoundWarheads, buildBoxPodAttachments, buildDeckMods, buildMicroPod, buildOrdMods,
+  ORD_MOUNT_SHIFT, SHELL, SLATE, consoleFace, vanes, attachRoundWarheads, buildBoxPodAttachments, buildDeckMods, buildMicroPod, buildOrdMods,
   buildSamLauncher, buildSightMods, buildSixPod, optDecal, quiverAoPasses, warheadAlso,
 } from './quiverParts';
 
 /** Local offsets of the bare 4-tube block relative to `[0, AXIS]`. */
 const TUBES: readonly (readonly [number, number])[] = BOX_TUBES.map(([x, y]) => [x, y - AXIS]);
 /** How far out of the face a front-loaded round starts a reload. */
-const OUT = 0.42;
+const OUT = 0.465;
 
 function housing(m: Mesher): void {
-  m.at([0, AXIS, (REAR + FACE) / 2], null, () => {
-    m.use(F.olive);
-    m.box(HALF * 2, HALF * 2, REAR - FACE, 0.004, 0.012);
-    // Pressed ribs around the block, and the seam where the two shells meet.
-    m.use(F.oliveDark);
-    for (const z of [-0.26, -0.1, 0.06, 0.22]) m.at([0, 0, z], null, () => m.box(HALF * 2 + 0.006, HALF * 2 + 0.006, 0.016, 0.002, 0.012));
-    m.mirror(() => m.at([HALF + 0.0012, 0, 0], null, () => m.box(0.002, 0.004, REAR - FACE - 0.02, 0.0006)));
-  });
-  // The face: a frame with four mouths, each with a black bore and a lip.
-  m.at([0, AXIS, FACE - 0.006], null, () => {
-    m.use(F.oliveDark);
-    m.front(rect(-HALF - 0.002, -HALF - 0.002, HALF + 0.002, HALF + 0.002, 0.012), 0.012, {
-      bevel: 0.002, holes: TUBES.map(([x, y]) => circle(x, y, BORE, 24)),
+  const mid = (REAR + FACE) / 2;
+  const length = REAR - FACE;
+  const frame = poly([[-HALF, -0.044], [-0.044, -HALF], [0.044, -HALF], [HALF, -0.044],
+    [HALF, 0.044], [0.044, HALF], [-0.044, HALF], [-HALF, 0.044]], 0.007, 1);
+  m.at([0, AXIS, mid], null, () => {
+    // Each bore is open the full length, including the two yokes.
+    for (const [x, y] of TUBES) {
+      m.at([x, y, 0], null, () => {
+        m.use(F.carbon);
+        m.lathe([[0.027, length / 2, 0], [0.027, -length / 2, 0]], 16);
+        m.use(F.black);
+        m.lathe([[BORE, -length / 2, 0], [BORE, length / 2, 0]], 16);
+        m.use(F.steel);
+        m.lathe([[0.027, -0.343, 0], [0.028, -0.358], [0.026, -0.365], [BORE, -0.365], [BORE, -0.344, 0]], 16, { chamfer: 0 });
+        m.use(F.barrel);
+        m.lathe([[BORE, 0.344, 0], [0.026, 0.373], [0.028, 0.371], [0.027, 0.344, 0]], 16, { chamfer: 0 });
+      });
+    }
+    const holes = TUBES.map(([x, y]) => circle(x, y, 0.027, 16));
+    for (const z of [-0.34, 0.34]) {
+      m.use(SHELL);
+      m.at([0, 0, z], null, () => m.front(frame, 0.022, { bevel: 0.001, holes }));
+    }
+    m.mirror(() => {
+      // Cross-braces tie the collars into the upper accessory track and the lower grip rail.
+      m.use(SLATE);
+      m.at([0.059, 0, 0], null, () =>
+        m.side(poly([[-0.336, -0.041], [-0.229, -0.018], [0.151, -0.018], [0.336, -0.041],
+          [0.336, 0.041], [0.157, 0.023], [-0.229, 0.023], [-0.336, 0.041]], 0.012, 1), 0.008, { bevel: 0.0015 }));
+      vanes(m, 0.064, 0, 0.203);
+      m.use(SHELL);
+      m.at([0.042, 0.051, 0], [0, 0, -0.59], () =>
+        m.top(poly([[-0.016, -0.336], [0.016, -0.312], [0.016, 0.295], [-0.016, 0.336]], 0.005, 1), 0.007,
+          { bevel: 0.0012, holes: [-0.28, -0.084, 0.112].map(z => rect(-0.01, z, 0.01, z + 0.156, 0.005, 1)) }));
+      m.use(F.yellow);
+      for (const z of [-0.249, 0.088]) m.at([0.029, 0.029, z], null, () =>
+        m.lathe([[0.027, 0.014, 0], [0.028, 0.011], [0.028, -0.011], [0.027, -0.014, 0]], 14, { chamfer: 0 }));
     });
-    for (const [x, y] of TUBES) {
-      m.use(F.black);
-      // Walked front to rear, so the faces look into the bore.
-      m.at([x, y, 0.2], null, () => m.lathe([[BORE - 0.0005, -0.2, 0], [BORE, 0.2, 0]], 24));
-      m.use(F.steelDark);
-      m.at([x, y, -0.006], null, () => m.lathe([[BORE + 0.0035, 0.002, 0], [BORE + 0.0035, -0.004], [BORE, -0.004, 0], [BORE, 0.002, 0]], 24, { chamfer: 0.0008 }));
-    }
+    m.use(SLATE);
+    for (const y of [-0.056, 0.056]) m.at([0, y, 0], null, () => m.top(rect(-0.025, -0.34, 0.025, 0.34, 0.008, 1), 0.01, { bevel: 0.001 }));
+    m.use(F.anodizedGrey);
+    m.at([0, 0.061, 0], null, () => m.top(rect(-0.012, -0.32, 0.012, 0.32, 0.004, 1), 0.003, { bevel: 0.0007,
+      holes: [-0.274, -0.154, -0.034, 0.086, 0.206].map(z => rect(-0.006, z, 0.006, z + 0.072, 0.003, 1)) }));
   });
-  // The rear: four venturis, flared, that the backblast leaves through.
-  m.at([0, AXIS, REAR + 0.004], null, () => {
-    m.use(F.oliveDark);
-    m.front(rect(-HALF, -HALF, HALF, HALF, 0.012), 0.008, { bevel: 0.002, holes: TUBES.map(([x, y]) => circle(x, y, BORE - 0.004, 20)) });
-    for (const [x, y] of TUBES) {
-      m.use(F.steelDark);
-      m.at([x, y, 0], null, () => m.lathe([[BORE + 0.004, 0.024, 0], [BORE + 0.002, 0.018], [BORE - 0.004, 0.0, 0]], 20, { chamfer: 0.0008 }));
-      m.use(F.black);
-      m.at([x, y, 0.01], null, () => m.cyl(BORE - 0.006, 0.004, 16, 0));
-    }
-  });
-  // Stencils on the camera's flank and the top, and a hazard band by the face.
-  m.at([-HALF - 0.0012, AXIS + 0.012, -0.16], [0, -Math.PI / 2, 0], () => optDecal(m, 'quiver', 0.14, 0.028, 0xd8c35a));
-  m.at([-HALF - 0.0012, AXIS - 0.022, -0.16], [0, -Math.PI / 2, 0], () => optDecal(m, 'msl', 0.12, 0.015, 0xc8c4a0));
-  m.at([-HALF - 0.0012, AXIS - 0.044, 0.02], [0, -Math.PI / 2, 0], () => optDecal(m, 'serial', 0.1, 0.011, 0xb0ad90));
-  m.at([0, TOP + 0.0012, -0.4], [-Math.PI / 2, 0, 0], () => optDecal(m, 'hazard', HALF * 2, 0.022, 0xc9a227));
-  m.at([0, TOP + 0.0012, 0.12], [-Math.PI / 2, 0, 0], () => optDecal(m, 'warn', 0.026, 0.026, 0xd8c35a));
-  // Rivets along the seam.
-  for (let i = 0; i < 6; i++) {
-    const z = -0.42 + i * 0.12;
-    m.at([-HALF - 0.0005, TOP - 0.01, z], [0, -Math.PI / 2, 0], () => rivet(m, 0.002));
-    m.at([-HALF - 0.0005, BELLY + 0.01, z], [0, -Math.PI / 2, 0], () => rivet(m, 0.002));
-  }
-  // A carry strap's two bails on top.
-  m.use(F.steelDark);
-  for (const z of [-0.34, 0.1]) m.at([0, TOP + 0.006, z], null, () => m.box(0.03, 0.01, 0.012, 0.002));
+  m.at([-0.0633, AXIS, -0.336], [0, -Math.PI / 2, 0], () => optDecal(m, 'quiver', 0.126, 0.026, 0xe7edf2));
 }
 
-/** The painter: a box on the left flank with a lens forward, four lock lamps and a screen facing the shooter. */
+/** The painter: an armoured tracker on the left flank with a lens forward, four lock lamps and a screen facing the shooter. */
 function painter(m: Mesher): void {
   m.part('painter', [0, 0, 0], () => {
     m.at([-HALF - 0.032, AXIS + 0.02, -0.12], null, () => {
       m.use(F.anodized);
       m.at([0.022, -0.01, 0], null, () => m.box(0.02, 0.016, 0.08, 0.002));
-      m.use(F.polymer);
-      m.side(poly([[0.11, -0.024], [0.11, 0.022, 0.006], [0.094, 0.032, 0.006], [-0.1, 0.032, 0.006], [-0.11, 0.02, 0.006], [-0.11, -0.024, 0.005]], 0.003), 0.044, { bevel: 0.0024 });
-      m.use(F.polymerGrey);
-      m.mirror(() => screwX(m, 0.0225, 0.014, 0.08, 1, 0.0018));
+      m.use(SLATE);
+      m.front(poly([[-0.024, -0.012], [-0.015, -0.024], [0.018, -0.024], [0.024, -0.014],
+        [0.024, 0.023], [0.015, 0.032], [-0.012, 0.032], [-0.024, 0.019]], 0.005, 1), 0.217, { bevel: 0.002 });
+      m.use(F.black);
+      m.at([-0.024, 0, 0], null, () => m.side(rect(-0.092, -0.012, 0.082, 0.017, 0.004, 1), 0.004, { bevel: 0.001 }));
+      m.use(SHELL);
+      m.at([-0.027, 0, 0], null, () => m.side(rect(-0.095, -0.013, 0.085, 0.018, 0.005, 1), 0.005, {
+        bevel: 0.001, holes: [-0.08, -0.05, -0.02, 0.01, 0.04].map(z => rect(z, -0.008, z + 0.02, 0.012, 0.003, 1)),
+      }));
+      screwX(m, -0.03, 0.003, 0.073, -1, 0.003);
       // The seeker's lens, hooded (hidden when `quiverWide` fits its wider phased-array seeker head).
       m.part('painterLens', [0, 0.004, -0.11], () => {
         m.use(F.rubber);
         m.lathe([[0.019, 0.004, 0], [0.021, 0.0], [0.021, -0.022], [0.0185, -0.024], [0.016, -0.014, 0]], 22);
         m.glass(() => m.at([0, 0, -0.008], null, () => m.cyl(0.016, 0.0008, 20, 0)));
       });
-      // The rear face the shooter reads: four lamps over a screen.
-      m.at([0, 0.004, 0.1105], null, () => {
-        m.use(F.black);
-        m.prism(rect(-0.0205, -0.026, 0.0205, 0.026, 0.002), 0.001, { bevel: 0 });
-        for (let i = 0; i < 4; i++) {
-          m.glow(`lamp${i}`, () => m.at([-0.0135 + i * 0.009, 0.018, 0.0008], null, () => m.box(0.006, 0.006, 0.0014, 0.0005)));
-        }
-        m.at([0, -0.006, 0.0008], null, () => m.screen('locks', 0.036, 0.026));
-      });
+      m.at([0, 0.004, 0.108], null, () => consoleFace(m));
     });
   });
 }
@@ -162,16 +156,16 @@ function rounds(m: Mesher): void {
       m.lathe([[0.019, 0.2, 0], [0.0215, 0.196], [0.0215, -0.1, 0]], 18);
       // Fins folded flat at the tail, so the hand pushing it in has something to push.
       m.use(F.steelDark);
-      for (let k = 0; k < 4; k++) m.at([0, 0, 0.17], [0, 0, (k / 4) * Math.PI * 2 + Math.PI / 4], () => m.at([0.02, 0, 0], null, () => m.box(0.007, 0.002, 0.05, 0.0006)));
+      for (let k = 0; k < 4; k++) m.at([0, 0, 0.17], [0, 0, (k / 4) * Math.PI * 2 + Math.PI / 4], () => m.at([0.02, 0, 0], null, () => m.box(0.006, 0.002, 0.05, 0)));
       m.use(F.yellow);
       m.lathe([[0.0215, -0.1, 0], [0.0218, -0.112], [0.0215, -0.118, 0]], 18, { chamfer: 0 });
-      m.use({ ...F.olive, color: 0x6a6b47 });
+      m.use({ ...F.olive, color: 0x597183 });
       const nose: [number, number, number?][] = [[0.0215, -0.118, 0]];
-      for (let k = 1; k <= 10; k++) {
-        const t = k / 10;
-        nose.push([0.0215 * (1 - t ** 1.6) + 0.003, -0.118 - t * 0.06, 0]);
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 6;
+        nose.push([0.019 * (1 - t ** 1.6) + 0.003, -0.118 - t * 0.06, 0]);
       }
-      m.lathe(nose, 18, { chamfer: 0, smooth: 40 });
+      m.lathe(nose, 14, { chamfer: 0, smooth: 40 });
       // The seeker's glass eye in the tip.
       m.glass(() => m.at([0, 0, -0.179], null, () => m.cyl(0.0034, 0.002, 10, 0)));
       // Warhead nose caps (`noseClusterBox${i}`, etc.), hidden until their warhead mod is fitted.
@@ -215,7 +209,7 @@ function buildQuiver(kit: Kit, kind: SixKind): Model {
   const model = new Model(m, kit.mats, {
     ao: false,
     glows: {
-      lamp0: [0xff3a22, 3], lamp1: [0xff3a22, 3], lamp2: [0xff3a22, 3], lamp3: [0xff3a22, 3],
+      lamp0: [0xff8b28, 3], lamp1: [0xff8b28, 3], lamp2: [0xff8b28, 3], lamp3: [0xff8b28, 3],
       oc0: [0xff8818, 2.6], oc1: [0xff8818, 2.6], oc2: [0xff8818, 2.6], oc3: [0xff8818, 2.6], oc4: [0xff8818, 2.6],
       wideLed: [0x40d8ff, 1.8],
       spotLed: [0x50ff60, 1.8],
@@ -264,18 +258,31 @@ function readout(a: Anim): void {
   const maxMarks = isSam ? 1 : isSix ? 6 : isMicro ? 6 : 4;
   const marks = Math.round(a.charge * maxMarks);
 
-  g.fillStyle = '#100604';
+  g.fillStyle = '#041118';
   g.fillRect(0, 0, w, h);
-  g.fillStyle = marks >= maxMarks ? '#ffb020' : '#ff5a2a';
+  const armed = marks >= maxMarks;
+  g.fillStyle = armed ? '#ffb020' : '#98efff';
   g.font = '800 22px "Courier New", monospace';
   g.textBaseline = 'top';
 
+  // A small payload code remains readable behind the sight, even with the nose buried.
+  const code = mods?.has('quiverTandem') ? 'AP' : mods?.has('quiverCluster') ? 'CL'
+    : mods?.has('quiverFuse') ? 'DL' : mods?.has('quiverFlechette') ? 'FL' : 'HE';
+  g.fillText(code, 67, 4);
+  g.fillRect(7, 26, 82, 1);
   if (isSam) {
     g.fillText(marks > 0 ? 'LOCK' : 'SAM', 8, 4);
     g.globalAlpha = a.mag > 0 ? 1 : 0.2;
     g.beginPath();
-    g.arc(w / 2, 47, 13, 0, Math.PI * 2);
+    g.arc(w / 2, 47, 14, 0, Math.PI * 2);
     g.fill();
+    g.fillStyle = '#041118';
+    g.beginPath();
+    g.arc(w / 2, 47, 10, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = armed ? '#ffb020' : '#98efff';
+    g.fillRect(45, 44, 6, 6);
+
     g.globalAlpha = 1;
     g.fillRect(14, 46, 14, 2);
     g.fillRect(w - 28, 46, 14, 2);
@@ -400,15 +407,15 @@ function makeClip(kind: SixKind): (a: Anim) => void {
         const side = ((a.shots - 1) % 2 === 0 ? 1 : -1);
         a.gunP.z += k * 0.008;
         a.gunR.x += k * 0.008;
-        a.gunR.z += side * k * 0.006;
+        a.gunP.x += side * k * 0.002;
       } else if (isSix) {
         const tube = (a.shots - 1) % 6;
         const tx = sixTubes[tube]![0];
-        a.gunR.z += (tx < 0 ? 1 : tx > 0 ? -1 : 0) * k * 0.018;
+        a.gunP.x += (tx < 0 ? 1 : tx > 0 ? -1 : 0) * k * 0.004;
         a.gunR.x += k * 0.01;
       } else {
         const tube = (a.shots - 1) % 4;
-        a.gunR.z += (tube % 2 === 0 ? 1 : -1) * k * 0.02;
+        a.gunP.x += (tube % 2 === 0 ? 1 : -1) * k * 0.004;
         a.gunR.x += (tube < 2 ? 1 : 0.5) * k * 0.01;
       }
     }
@@ -417,7 +424,7 @@ function makeClip(kind: SixKind): (a: Anim) => void {
       // Heaved up onto the shoulder, the arming lever thrown on the way.
       a.gunP.x += (1 - outCubic(a.draw)) * 0.07;
       a.gunP.y -= (1 - outCubic(a.draw)) * 0.05;
-      a.gunR.y -= (1 - outCubic(a.draw)) * 0.3;
+      a.gunP.z -= (1 - outCubic(a.draw)) * 0.04;
       P.lever!.rotation.x -= bump(a.draw, 0.5, 1) * 0.8;
     }
 
@@ -436,19 +443,19 @@ function makeClip(kind: SixKind): (a: Anim) => void {
       // SAM single-missile reload: gentle presentation, slide the big finned missile straight home at 0.62, arm lever.
       const present = hold(p, 0, 0.14, 0.80, 0.96);
       const seat = p >= samPush ? thud(seg(p, samPush, samPush + 0.10)) : 0;
-      a.gunR.y += present * 0.16;
       a.gunR.x -= present * 0.20 - seat * 0.025;
-      a.gunP.x -= present * 0.065;
+      a.gunP.x -= present * 0.083;
       a.gunP.y += present * 0.045;
       a.gunP.z -= present * 0.05 - seat * 0.014;
 
       const rise = inOut(seg(p, 0.22, 0.42));
       const push = inOut(seg(p, 0.42, samPush));
       const r = P.samRound!;
-      r.position.z -= (1 - push) * 0.48;
+      r.position.z -= (1 - push) * 0.57;
       r.position.y -= (1 - rise) * 0.22;
-      r.position.x -= (1 - rise) * 0.14;
-      r.rotation.x += (1 - rise) * 0.32;
+      r.position.x -= (1 - rise) * 0.38;
+      r.rotation.x += (1 - rise) * 0.24;
+      r.rotation.y -= (1 - rise) * 0.56;
 
       h.to('samGripL', 1);
       h.to('samLoad', hold(p, 0.20, 0.26, samPush - 0.01, samPush + 0.04));
@@ -461,28 +468,27 @@ function makeClip(kind: SixKind): (a: Anim) => void {
     }
 
     if (isMicro) {
-      // Micro-missile cassette swap: unlatch, pull spent 19-cell cassette forward/down, slam fresh cassette home at 0.56.
+      // Micro-missile cassette swap: unlatch, pull spent 24-cell cassette forward/down, slam fresh cassette home at 0.56.
       const present = hold(p, 0, 0.12, 0.80, 0.96);
       const seat = p >= microPush ? thud(seg(p, microPush, microPush + 0.10)) : 0;
-      a.gunR.y += present * 0.18;
       a.gunR.x -= present * 0.22 - seat * 0.024;
-      a.gunP.x -= present * 0.07;
+      a.gunP.x -= present * 0.09;
       a.gunP.y += present * 0.045;
       a.gunP.z -= present * 0.055 - seat * 0.012;
 
       const cass = P.microCassette!;
       if (p < 0.34) {
         const pull = inOut(seg(p, 0.08, 0.22));
-        const drop = inQuad(seg(p, 0.18, 0.34));
-        cass.position.z -= pull * 0.24;
+        const drop = inQuad(seg(p, 0.22, 0.34));
+        cass.position.z -= pull * 0.36;
         cass.position.y -= drop * 0.32;
         cass.position.x -= drop * 0.12;
       } else if (p < 0.40) {
         cass.visible = false;
       } else {
         const rise = inOut(seg(p, 0.40, 0.49));
-        const push = inOut(seg(p, 0.48, microPush));
-        cass.position.z -= (1 - push) * 0.26;
+        const push = inOut(seg(p, 0.49, microPush));
+        cass.position.z -= (1 - push) * 0.36;
         cass.position.y -= (1 - rise) * 0.28;
         cass.position.x -= (1 - rise) * 0.12;
       }
@@ -502,9 +508,7 @@ function makeClip(kind: SixKind): (a: Anim) => void {
       // Six-tube pod reload: six crisp front pushes timed to `QUIVER_PUSH.six`.
       const present = hold(p, 0, 0.10, 0.84, 0.96);
       const seat = p >= 0.86 ? thud(seg(p, 0.86, 0.96)) : 0;
-      a.gunR.y += present * 0.2;
       a.gunR.x -= present * 0.24 - seat * 0.02;
-      a.gunR.z += present * 0.16;
       a.gunP.x -= present * 0.08;
       a.gunP.y += present * 0.05;
       a.gunP.z -= present * 0.06;
@@ -529,12 +533,10 @@ function makeClip(kind: SixKind): (a: Anim) => void {
       return;
     }
 
-    // Bare 4-tube box reload: identical to the original Quiver clip.
+    // Four pushes on the original foley cues.
     const present = hold(p, 0, 0.12, 0.82, 0.96);
     const seat = p >= 0.86 ? thud(seg(p, 0.86, 0.96)) : 0;
-    a.gunR.y += present * 0.2;
     a.gunR.x -= present * 0.26 - seat * 0.02;
-    a.gunR.z += present * 0.18;
     a.gunP.x -= present * 0.08;
     a.gunP.y += present * 0.05;
     a.gunP.z -= present * 0.06;
@@ -567,7 +569,7 @@ export function quiverDef(kit: Kit, kind: SixKind = sixKind()): ViewDef {
   return {
     id: 'quiver',
     model: buildQuiver(kit, kind),
-    pos: [0.27, -0.255, -0.38],
+    pos: [0.252, -0.24, -0.4],
     rot: [0.012, 0.075, 0],
     mods: {
       // Pods (`loader` slot — mutually exclusive, each uses a single `string` `hides`).
