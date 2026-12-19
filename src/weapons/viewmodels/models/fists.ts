@@ -50,9 +50,11 @@ const STROKES = {
     contact: [-0.032, -0.007, -0.883, 0.25, 0.47, 0.11], arc: [0.09, 0.056, 0.021],
     through: [-0.414, 0.037, 0.309, -0.03, 0.68, 0.22], returnArc: [0.052, -0.114, 0.006] },
   heavyLeft: hook(-1), heavyRight: hook(1),
-  heavyOverhead: { left: false, lift: 0.39, load: [0.302, 0.047, -0.315, 0.95, 0.53, -0.46],
-    contact: [0.012, 0.003, -0.775, -0.16, 0.55, 0.36], arc: [0.021, 0.203, -0.035],
-    through: [-0.423, -0.155, 0.238, 0.35, 0.54, 0.25], returnArc: [0.052, -0.042, -0.019] },
+  // Rise outside the guard, then cut down through centre. Keep the forearm nearly level at
+  // contact so the nearer elbow doesn't project above the knuckles.
+  heavyOverhead: { left: false, lift: 0.21, load: [0.268, 0.032, -0.341, 0.88, 0.48, -0.83],
+    contact: [0.035, 0.004, -0.79, 0.035, 0.56, 0.08], arc: [0.048, 0.139, -0.037],
+    through: [-0.174, -0.127, 0.105, -0.065, 0.22, 0.12], returnArc: [0.059, -0.034, -0.018] },
   heavyThrust: { left: false, lift: 0.17, load: [0.294, -0.198, -0.346, 0.66, 0.28, -1.59],
     contact: [0.019, -0.057, -0.605, 1.14, 0.35, -2.46], arc: [-0.026, -0.055, -0.046],
     through: [-0.374, 0.211, 0.115, -0.25, 0.69, 0.32], returnArc: [0.056, 0.045, 0.014] },
@@ -94,9 +96,10 @@ function boxing(model: Model): (a: Anim) => void {
     const impact = Math.max(0.01, a.impact);
     const t = seg(u, 0, impact);
     const quick = stroke === STROKES.light1 || stroke === STROKES.light2;
+    const overhead = stroke === STROKES.heavyOverhead;
     const speed = quick ? 1.18 : 1.42; // slope of drive at contact
     const drive = t * t * (1 + (2 - speed) * (1 - t));
-    const turn = inOut(seg(t, 0.27, 1));
+    const turn = inOut(seg(t, overhead ? 0.43 : 0.27, 1));
     const arc = 4 * drive * (1 - drive);
     const after = seg(u, a.impact, 1);
     const recover = inOut(seg(after, quick ? 0.29 : 0.41, 0.92));
@@ -156,12 +159,16 @@ function boxing(model: Model): (a: Anim) => void {
         pose[1] = pose[1]! - dip;
         pose[2] = pose[2]! + dip;
         pose[3] = pose[3]! + 0.19 * back - 3 * dip;
-        glove.align += 0.88 * extend;
+        glove.align += (overhead ? 1 : 0.88) * extend;
         glove.lift += stroke.lift * shoulder;
+      } else if (punching && overhead) {
+        // Keep the lead hand by the cheek as the rear shoulder comes through.
+        pose[0] = pose[0]! - 0.055 * tuck - 0.012 * roll;
+        pose[1] = pose[1]! - 0.012 * tuck;
       } else if (punching) {
         // The opposite shoulder rolls back with the turn. Keep the glove at the cheek through the counter window.
         pose[0] = pose[0]! + (left ? -1 : 1) * (0.097 * tuck + 0.093 * roll);
-        pose[1] = pose[1]! - 0.024 * tuck + (stroke === STROKES.heavyOverhead ? 0.092 * roll : 0);
+        pose[1] = pose[1]! - 0.024 * tuck;
         pose[2] = pose[2]! + 0.021 * tuck + 0.014 * roll;
       }
       arm.alignForearm = glove.align;
