@@ -16,95 +16,159 @@
   <section id="login">
     <div class="gate">
       <div class="logo">Overpowered <b>2</b></div>
-      <p class="eyebrow">Developer access</p>
-      <h1>Sign in</h1>
-      <p id="access" role="status">Connecting to Google…</p>
-      <div id="google"></div>
-      <button id="retry" hidden>Try again</button>
+      <div class="gate-body">
+        <span class="eyebrow"><i data-icon="lock"></i> Owner access</span>
+        <h1>Admin sign in</h1>
+        <p id="access" role="status">Connecting to Google…</p>
+        <div id="google"></div>
+        <button id="retry" hidden>Try again</button>
+      </div>
     </div>
   </section>
   <main hidden>
-    <header>
-      <div class="logo">Overpowered <b>2</b></div>
-      <span class="eyebrow">Admin</span>
-      <button id="reload">Refresh</button><button id="logout">Sign out</button>
-    </header>
-    <div class="heading">
-      <h1 id="overview">Overview</h1>
-      <button class="primary" id="new">+ Write update</button>
-      <select id="range" aria-label="Reporting period" hidden>
-        <option value="1">Last hour</option><option value="24" selected>Last 24 hours</option>
-        <option value="168">Last 7 days</option><option value="720">Last 30 days</option>
-      </select>
+    <div class="shell">
+      <aside>
+        <div class="brand"><div class="logo">Overpowered <b>2</b></div></div>
+        <button id="quick" aria-haspopup="dialog"><i data-icon="search"></i>Quick search<kbd>Ctrl K</kbd></button>
+        <nav aria-label="Dashboard">
+          <button data-tab="home" aria-current="page"><i data-icon="home"></i>Overview</button>
+          <div class="group">Community</div>
+          <button data-tab="news"><i data-icon="news"></i>Newsletter<span id="draft-count" hidden></span></button>
+          <button data-tab="people"><i data-icon="people"></i>Subscribers</button>
+          <button data-tab="tips"><i data-icon="tips"></i>Donations</button>
+          <div class="group">Playtests</div>
+          <button data-tab="bugs"><i data-icon="bugs"></i>Bug reports</button>
+          <button data-tab="telemetry"><i data-icon="telemetry"></i>Telemetry</button>
+        </nav>
+        <div class="side-actions">
+          <a href="/" target="_blank" rel="noreferrer"><i data-icon="globe"></i>View website<i data-icon="external"></i></a>
+          <button id="theme"></button>
+        </div>
+        <div class="account">
+          <img src="/favicon.svg" alt="" width="38" height="38">
+          <div>OP2 Admin<small>Owner</small></div>
+          <button id="logout" aria-label="Sign out" title="Sign out"><i data-icon="logout"></i></button>
+        </div>
+      </aside>
+      <div class="mobile-head">
+        <div class="logo">Overpowered <b>2</b></div>
+        <button aria-label="Quick search" data-quick><i data-icon="search"></i></button>
+      </div>
+      <nav id="mobile-nav" aria-label="Mobile dashboard">
+        <button data-tab="home" aria-current="page"><i data-icon="home"></i>Home</button>
+        <button data-tab="news"><i data-icon="news"></i>Mail</button>
+        <button data-tab="people"><i data-icon="people"></i>People</button>
+        <button data-tab="bugs"><i data-icon="bugs"></i>Bugs</button>
+        <button data-quick aria-haspopup="dialog"><i data-icon="more"></i>More</button>
+      </nav>
+      <div class="page">
+        <header>
+          <div class="page-title">
+            <h1 id="overview" tabindex="-1">Overview</h1>
+            <p id="subtitle"></p>
+          </div>
+          <div class="actions">
+            <select id="range" aria-label="Reporting period" hidden>
+              <option value="1">Last hour</option><option value="24" selected>Last 24 hours</option>
+              <option value="168">Last 7 days</option><option value="720">Last 30 days</option>
+            </select>
+            <button id="reload" aria-label="Refresh" title="Refresh"><i data-icon="refresh"></i><span>Refresh</span></button>
+            <button class="primary" id="new"><i data-icon="plus"></i> Write update</button>
+          </div>
+        </header>
+        <p role="status" id="notice"></p>
+        <div class="metrics" id="business">
+          <button data-go="people"><span class="metric-label"><i data-icon="people"></i>Subscribers</span><strong id="active">—</strong><small id="growth">Active subscriptions</small></button>
+          <article><span class="metric-label"><i data-icon="clock"></i>Pending</span><strong id="pending">—</strong><small>Awaiting confirmation</small></article>
+          <button data-go="tips"><span class="metric-label"><i data-icon="tips"></i>Donations</span><strong id="total">—</strong><small id="tip-count">After refunds, before fees</small></button>
+          <button data-go="news" id="see-drafts"><span class="metric-label"><i data-icon="draft"></i>Drafts</span><strong id="draft-total">—</strong><small id="draft-summary">Saved newsletters</small></button>
+        </div>
+        <div class="metrics" id="report-summary" hidden></div>
+        <section id="home" class="tab">
+          <div class="panel chart">
+            <div class="heading">
+              <h2>New contacts</h2>
+              <select id="period" disabled aria-label="Contact chart period">
+                <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option>
+              </select>
+            </div>
+            <div id="trend" aria-live="polite">Loading contacts…</div>
+            <div id="plot"></div>
+            <p id="chart-note"></p>
+          </div>
+          <div class="panel playtests">
+            <div class="game-art">
+              <h2>Playtests</h2>
+              <a href="/play/" target="_blank" rel="noreferrer"><i data-icon="play"></i>Launch demo</a>
+            </div>
+            <button data-go="bugs"><i data-icon="bugs"></i><span>Bug reports<small>Review and triage issues</small></span><i data-icon="chevron"></i></button>
+            <button data-go="telemetry"><i data-icon="telemetry"></i><span>Telemetry<small>Explore sessions and performance</small></span><i data-icon="chevron"></i></button>
+          </div>
+          <div class="panel">
+            <div class="heading"><h2>Recent campaigns</h2><button data-go="news" class="link" aria-label="View all campaigns">View all<i data-icon="right"></i></button></div>
+            <div id="recent-campaigns"></div>
+          </div>
+          <div class="panel">
+            <div class="heading"><h2>Recent donations</h2><button data-go="tips" class="link" aria-label="View all donations">View all<i data-icon="right"></i></button></div>
+            <div id="recent-tips"><p class="empty">Loading donations…</p></div>
+          </div>
+        </section>
+        <section id="news" class="panel tab" hidden>
+          <div class="heading"><h2>Campaigns</h2><a href="https://resend.com/broadcasts" target="_blank" rel="noreferrer">Delivery reports<i data-icon="external"></i></a></div>
+          <div id="campaign-filter">
+            <input type="search" id="campaign-search" aria-label="Find a campaign" placeholder="Search name or subject">
+            <select id="campaign-state" aria-label="Campaign status"><option value="">All campaigns</option><option value="draft">Drafts</option><option value="sent">Send history</option></select>
+          </div>
+          <div id="drafts">Loading…</div>
+        </section>
+        <section id="people" class="panel tab" hidden>
+          <div class="heading"><h2>Contact list</h2><input type="search" id="filter" aria-label="Filter by email" placeholder="Search by email"></div>
+          <p id="people-status" role="status"></p>
+          <div id="subscribers"></div>
+        </section>
+        <section id="tips" class="panel tab" hidden>
+          <div class="heading"><h2>One-time tips</h2><a href="https://dashboard.stripe.com/payments" target="_blank" rel="noreferrer">Open Stripe<i data-icon="external"></i></a></div>
+          <p>Paid checkouts from the Overpowered 2 tip link. Totals exclude refunds and include disputed payments. Fees are separate.</p>
+          <div id="payments">Loading…</div>
+        </section>
+        <section id="records" class="panel tab" hidden>
+          <div class="heading"><h2 id="record-title"></h2><button id="download" disabled><i data-icon="download"></i>Export JSON</button></div>
+          <div class="filters">
+            <label>Search<input id="search-records" type="search" placeholder="Visit ID, build, map, GPU, text…" autocomplete="off"></label>
+            <label>Event<select id="kind"></select></label>
+            <label id="status-filter">Status<select id="state"><option value="">All statuses</option><option>Open</option><option>Investigating</option><option>Resolved</option><option>Dismissed</option></select></label>
+            <label id="group-filter" hidden>Compare by<select id="group"><option value="build">Build</option><option value="map">Map</option><option value="browser">Browser</option><option value="os">OS</option><option value="gpu">GPU</option><option value="quality">Graphics preset</option><option value="role">Player role</option></select></label>
+            <button id="clear-records">Reset</button>
+          </div>
+          <div class="coverage">
+            <p id="coverage" role="status"></p>
+            <button id="load-older" hidden>Load older records</button>
+          </div>
+          <p id="report-warning" role="alert"></p>
+          <details id="comparison" open hidden>
+            <summary id="compare-title">Performance</summary>
+            <div id="breakdown"></div>
+            <p>FPS uses total frames and sampled time. Worst 1% low comes from the slowest window by that measure. Hitches are frames of 50 ms or longer.</p>
+          </details>
+          <div id="events"></div>
+          <div class="actions" id="page-actions">
+            <p id="page-number"></p>
+            <button id="previous">Previous</button><button id="next">Next</button>
+          </div>
+          <p id="record-info"></p>
+          <p>Visit IDs change on reload. Results cover reporting visits only. Keep exports private. They include matching records and any report text, without screenshots.</p>
+        </section>
+      </div>
     </div>
-    <div class="metrics" id="business">
-      <article><h3>Subscribers</h3><strong id="active">—</strong><small id="growth">Confirmed and subscribed</small></article>
-      <article><h3>Pending</h3><strong id="pending">—</strong><small>Awaiting email confirmation</small></article>
-      <article><h3>Tips received</h3><strong id="total">—</strong><small id="tip-count">After refunds, before fees</small></article>
-    </div>
-    <div class="metrics" id="report-summary" hidden></div>
-    <nav aria-label="Dashboard">
-      <button data-tab="news" aria-current="page">Newsletter</button>
-      <button data-tab="people">Subscribers</button>
-      <button data-tab="tips">Donations</button>
-      <button data-tab="bugs">Bug reports</button>
-      <button data-tab="telemetry">Telemetry</button>
-    </nav>
-    <p role="status" id="notice"></p>
-    <section id="news" class="tab">
-      <div class="heading"><h2>Newsletters</h2><a href="https://resend.com/broadcasts" target="_blank" rel="noreferrer">Delivery reports ↗</a></div>
-      <div id="campaign-filter">
-        <input type="search" id="campaign-search" aria-label="Find a campaign" placeholder="Search name or subject">
-        <select id="campaign-state" aria-label="Campaign status"><option value="">All campaigns</option><option value="draft">Drafts</option><option value="sent">Send history</option></select>
-      </div>
-      <div id="drafts">Loading…</div>
-    </section>
-    <section id="people" class="tab" hidden>
-      <div class="heading"><h2>Subscribers</h2><input type="search" id="filter" aria-label="Filter by email" placeholder="Search by email"></div>
-      <p id="people-status" role="status"></p>
-      <div id="subscribers"></div>
-    </section>
-    <section id="tips" class="tab" hidden>
-      <div class="heading"><h2>One-time tips</h2><a href="https://dashboard.stripe.com/payments" target="_blank" rel="noreferrer">Open Stripe ↗</a></div>
-      <p>Paid checkouts from the Overpowered 2 tip link. Totals exclude refunds and include disputed payments. Fees are separate.</p>
-      <div id="payments">Loading…</div>
-    </section>
-    <section id="records" class="tab" hidden>
-      <div class="heading"><h2 id="record-title"></h2><button id="download" disabled>Export JSON</button></div>
-      <div class="filters">
-        <label>Search<input id="search-records" type="search" placeholder="Visit ID, build, map, GPU, text…" autocomplete="off"></label>
-        <label>Event<select id="kind"></select></label>
-        <label id="status-filter">Status<select id="state"><option value="">All statuses</option><option>Open</option><option>Investigating</option><option>Resolved</option><option>Dismissed</option></select></label>
-        <label id="group-filter" hidden>Compare by<select id="group"><option value="build">Build</option><option value="map">Map</option><option value="browser">Browser</option><option value="os">OS</option><option value="gpu">GPU</option><option value="quality">Graphics preset</option><option value="role">Player role</option></select></label>
-        <button id="clear-records">Reset</button>
-      </div>
-      <div class="coverage">
-        <p id="coverage" role="status"></p>
-        <button id="load-older" hidden>Load older records</button>
-      </div>
-      <p id="report-warning" role="alert"></p>
-      <details id="comparison" open hidden>
-        <summary id="compare-title">Performance</summary>
-        <div id="breakdown"></div>
-        <p>FPS uses total frames and sampled time. Worst 1% low comes from the slowest window by that measure. Hitches are frames of 50 ms or longer.</p>
-      </details>
-      <div id="events"></div>
-      <div class="actions" id="page-actions">
-        <p id="page-number"></p>
-        <button id="previous">Previous</button><button id="next">Next</button>
-      </div>
-      <p id="record-info"></p>
-      <p>Visit IDs change on reload. Results cover reporting visits only. Keep exports private. They include matching records and any report text, without screenshots.</p>
-    </section>
     <section id="composer" hidden>
       <form id="editor" autocomplete="off">
         <div class="compose-bar">
-          <button id="back" type="button">← Campaigns</button>
+          <button id="back" type="button"><i data-icon="left"></i>Campaigns</button>
           <h1 id="edit-title">New campaign</h1>
           <span id="editor-status" role="status"></span>
           <button id="jump" type="button">Preview ↓</button>
-          <button id="save" type="submit">Save draft</button>
-          <button id="test" type="submit">Send test</button>
+          <button id="save" type="submit"><i data-icon="saved"></i>Save draft</button>
+          <button id="test" type="submit"><i data-icon="send"></i>Send test</button>
           <button id="review" type="submit" class="primary">Review &amp; send</button>
         </div>
         <div class="workspace">
@@ -152,6 +216,15 @@
       </form>
     </section>
   </main>
+  <dialog id="palette" aria-label="Quick search">
+    <div class="palette-search">
+      <i data-icon="search"></i>
+      <input type="search" autocomplete="off" placeholder="Find a page or campaign…" aria-label="Find a page or campaign">
+      <button id="close-search" aria-label="Close search"><i data-icon="close"></i></button>
+    </div>
+    <div id="results"></div>
+    <div class="shortcuts"><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close</div>
+  </dialog>
   <dialog id="record-dialog" aria-labelledby="detail-title">
     <div class="heading"><h2 id="detail-title"></h2><button id="close-detail" autofocus>Close</button></div>
     <div id="record-body"></div>
@@ -170,9 +243,9 @@
     <div class="preview-tools">
       <h2>Preview</h2>
       <div class="modes" role="group" aria-label="Email preview format">
-        <button type="button" data-mode="desktop" aria-pressed="true">Desktop</button>
-        <button type="button" data-mode="mobile" aria-pressed="false">Phone</button>
-        <button type="button" data-mode="text" aria-pressed="false">Plain text</button>
+        <button type="button" data-mode="desktop" aria-pressed="true"><i data-icon="desktop"></i>Desktop</button>
+        <button type="button" data-mode="mobile" aria-pressed="false"><i data-icon="phone"></i>Phone</button>
+        <button type="button" data-mode="text" aria-pressed="false"><i data-icon="text"></i>Plain text</button>
       </div>
     </div>
     <div class="envelope">

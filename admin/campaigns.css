@@ -2,47 +2,55 @@
 #campaign-filter input {width:min(300px,100%);margin:0;padding:8px 11px}
 #drafts small {display:block;margin-top:4px}
 .row-actions {justify-content:flex-end;gap:6px}
-main.composing {max-width:1390px;padding-bottom:32px}
-main.composing>:not(#composer) {display:none}
-#composer {--area:#14171b;--gap:18px}
-.compose-bar {position:sticky;z-index:2;top:0;min-height:80px;background:#0d0f12f7;border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:var(--gap)}
+.row-actions button {margin:0}
+main.composing {max-width:1450px;margin:auto;padding:0 24px 32px}
+main.composing .shell {display:none}
+#composer {--gap:20px}
+.compose-bar {position:sticky;z-index:2;top:0;min-height:80px;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:var(--gap)}
 .compose-bar h1 {font-size:26px;margin-left:6px}
-#editor-status {margin:0 auto;color:#ffbf97;flex:1 1 105px;font:13px/1.35 Arial,sans-serif;text-align:right;overflow-wrap:anywhere}
+#editor-status {margin:0 auto;color:var(--accent);flex:1 1 105px;font:13px/1.35 DM,system-ui,sans-serif;text-align:right;overflow-wrap:anywhere}
 .workspace {display:grid;grid-template-columns:minmax(360px,1fr) minmax(460px,1.23fr);gap:var(--gap);align-items:start}
-.mail-section,.mail-preview {border:1px solid var(--line);border-radius:6px;background:#16191d;padding:22px;min-width:0}
+.mail-section,.mail-preview {border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow);padding:22px;min-width:0}
 .mail-section+.mail-section {margin-top:var(--gap)}
-.mail-section h2,.preview-tools h2 {font-size:22px}
-.mail-section label {margin:14px 0 0;color:#e5e8eb;font-size:14px}
+.mail-section h2,.preview-tools h2 {font-size:19px}
+.mail-section label {margin:19px 0 0;color:var(--body);font-size:14px}
 .mail-section small {font-weight:normal;font-size:12px;padding-left:5px}
 .mail-section p {margin-top:9px;overflow-wrap:anywhere}
 #editor input,#editor select,#editor textarea {width:100%;padding:9px 11px;font-size:15px;line-height:1.45;margin-top:5px}
 #editor select {padding-right:4px}
 .mail-pair {display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .mail-pair label {min-width:0}
-#editor #copy {margin:0;border-radius:0 0 4px 4px;min-height:145px}
-.format {gap:4px;background:#1e2228;padding:6px;border:1px solid #424750;border-bottom:0;border-radius:4px 4px 0 0;margin-top:6px}
-.format button {font-size:13px;border:1px solid transparent;color:#e7e9ec;padding:6px 9px;background:transparent}
+#editor #copy {margin:0;border-radius:0 0 9px 9px;min-height:145px}
+.format {gap:4px;background:var(--subtle);padding:6px;border:1px solid var(--edge);border-bottom:0;border-radius:9px 9px 0 0;margin-top:6px}
+.format button {font-size:13px;border:1px solid transparent;color:var(--body);padding:6px 9px;background:transparent}
 .format button:hover {border-color:var(--muted)}
-#delete-draft {margin-top:18px;color:#ffb5a1}
-#tested {color:#adddc5}
+#delete-draft {margin-top:18px;color:var(--red)}
+#tested {color:var(--green)}
 #jump {display:none}
-#live-preview {position:sticky;top:98px;scroll-margin-top:135px}
+#editor :is(input,textarea,select) {scroll-margin-top:140px}
+.modes button,.format button {min-height:32px;box-shadow:none;gap:6px;padding:6px 9px}
+.modes .icon {width:16px;height:16px}
+.format [data-format=bold] {font-weight:850}
+#editor .mail-section {counter-increment:section}
+.mail-section h2 {display:flex;align-items:center;gap:10px}
+.mail-section h2::before {content:counter(section,decimal-leading-zero);font:600 12px Jet,monospace;color:var(--accent);background:var(--soft);padding:5px 6px;border-radius:6px}
+#live-preview {position:sticky;top:100px;scroll-margin-top:135px}
 .mail-preview {padding:0;overflow:hidden}
 .preview-tools {justify-content:space-between;padding:14px 18px}
-.modes {gap:2px;padding:3px;background:#0b0d11;border-radius:5px}
-.modes button {font-size:13px;padding:7px 12px;background:transparent;color:#abb3be;border:0}
-.modes [aria-pressed=true] {color:#fff;background:#30363f;box-shadow:0 1px 4px #0006}
-.envelope {border-block:1px solid var(--line);padding:12px 18px 14px;background:#1b1f25}
+.modes {gap:2px;padding:3px;background:var(--hover);border-radius:9px}
+.modes button {font-size:13px;padding:7px 12px;background:transparent;color:var(--muted);border:0}
+.modes [aria-pressed=true] {color:var(--paper);background:var(--panel);box-shadow:0 1px 4px #0002}
+.envelope {border-block:1px solid var(--line);padding:12px 18px 14px;background:var(--subtle)}
 .envelope>* {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .envelope small {font-size:13px}
-.mail-from {color:#d8dde3}
-.mail-subject {font-size:17px;font-weight:bold;color:#fff;margin:3px 0}
-.viewport {height:clamp(360px,calc(100svh - 312px),940px);position:relative;overflow:hidden;background:#232830}
+.mail-from {color:var(--body)}
+.mail-subject {font-size:17px;font-weight:bold;color:var(--paper);margin:3px 0}
+.viewport {height:clamp(360px,calc(100svh - 312px),940px);position:relative;overflow:hidden;background:var(--line)}
 .viewport iframe {position:absolute;display:block;border:0;transform-origin:top left;background:#080a0d;color-scheme:dark}
-.viewport pre {height:100%;margin:0;overflow:auto;color:#e2e6eb;background:#0d1014;font:14px/1.6 Jet,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:20px}
+.viewport pre {height:100%;margin:0;overflow:auto;color:var(--paper);background:var(--subtle);font:14px/1.6 Jet,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:20px}
 #preview {width:min(780px,96vw);max-height:96svh;padding:0;overscroll-behavior:contain}
 #preview>.preview-tools {padding:16px 20px}
-#preview>.preview-tools h2 {font-size:25px}
+#preview>.preview-tools h2 {font-size:21px}
 #preview .mail-preview {border:0;border-top:1px solid var(--line);border-radius:0}
 #preview .preview-tools h2:not(#review-title) {display:none}
 #preview .mail-preview .preview-tools {padding:6px 18px;justify-content:center}
@@ -51,12 +59,14 @@ main.composing>:not(#composer) {display:none}
 #confirm-row {justify-content:flex-end;margin-top:12px}
 #confirm-row label {margin:0 auto 0 0}
 #confirm-row input {margin:0;width:108px;padding:8px 10px}
-#send-status {padding:0 20px 18px;color:var(--fire)}
+#send-status {padding:0 20px 18px;color:var(--accent)}
 #history-details p {margin:8px 0}
 #bounces {overflow-wrap:anywhere}
 @media(max-width:960px) {
   #composer {--gap:12px}
-  .compose-bar h1 {display:none}
+  .compose-bar h1,.compose-bar .icon {display:none}
+  main.composing {padding-inline:12px}
+  .modes .icon {display:none}
   .mail-section {padding:16px}
   .workspace {grid-template-columns:minmax(330px,1fr) minmax(365px,1.2fr)}
   .mail-pair {grid-template-columns:1fr;gap:0}
@@ -77,16 +87,23 @@ main.composing>:not(#composer) {display:none}
   .row-actions {justify-content:flex-start}
   #drafts td:last-child::before {display:none}
 }
-@media(max-width:520px) {
+@media(max-width:600px) {
   #campaign-filter select,#campaign-filter input {width:100%}
-  #jump {margin-right:30%}
   .compose-bar #review {flex:1}
+  .compose-bar {display:grid;grid-template-columns:auto auto 1fr}
+  #jump {grid-column:span 2;margin-left:auto}
+  #editor-status {grid-column:span 3}
+  .compose-bar button {padding:10px 6px;font-size:12.5px}
   .mail-preview .preview-tools h2 {display:none}
+  .envelope>* {overflow-wrap:anywhere;white-space:normal}
+  .envelope {padding:10px 12px}
+  #preview .modes button {padding-inline:6px}
+  #preview>.preview-tools {gap:6px}
   .format button {padding:6px}
   #confirm-row {justify-content:space-between}
   #confirm-row label {width:100%}
   #preview .viewport {height:clamp(250px,calc(95svh - 415px),600px)}
   #preview>.preview-tools {padding:12px}
-  #preview>.preview-tools h2 {font-size:22px}
+  #preview>.preview-tools h2 {font-size:19px}
   #send-details {padding:12px}
 }

@@ -1,3 +1,6 @@
+import { badge, icon } from './ui.js';
+import { contactChart, paymentStatus, recentDonations } from './overview.js';
+import { setupNavigation, pageHeading } from './navigation.js';
 import { createCampaigns } from './campaigns.js';
 import { createReports } from './reports.js';
 
@@ -8,7 +11,13 @@ const date = value => new Date(value).toLocaleDateString(undefined, { year: 'num
 let credential, audience;
 const notice = message => { $('#notice').textContent = message; };
 
+for (const root of [document, $('#preview-template').content]) {
+  for (const item of root.querySelectorAll('[data-icon]')) item.replaceWith(icon(item.dataset.icon));
+}
+const updateChart = contactChart($);
+
 function logout() {
+  $('#palette').close();
   credential = null;
   campaigns.clear();
   reports.clear();
@@ -46,6 +55,7 @@ async function signIn({ credential: token }) {
   }
   $('#login').hidden = true;
   $('main').hidden = false;
+  tab('home');
   // Only the verified token's expiry is used here. The API enforces authentication separately.
   const { exp } = JSON.parse(atob(token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')));
   setTimeout(logout, Math.max(0, exp * 1000 - Date.now()));
@@ -113,22 +123,23 @@ function table(target, labels, rows, empty) {
 const reports = createReports({ $, request, table, button });
 function tab(name) {
   for (const section of document.querySelectorAll('.tab')) section.hidden = section.id !== name;
+  if (name === 'people') showPeople();
   reports.select(name);
-  for (const link of document.querySelectorAll('[data-tab]')) {
-    if (link.dataset.tab === name) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
+  pageHeading($, name);
+  window.scrollTo(0, 0);
+  $('#overview').focus({ preventScroll: true });
 }
-for (const link of document.querySelectorAll('[data-tab]')) link.onclick = () => tab(link.dataset.tab);
 
 const campaigns = createCampaigns({ $, request, table, button, date, notice, tab });
+
+setupNavigation({ $, tab, campaigns, logout });
 
 function showPeople() {
   if (!audience) return;
   const filter = $('#filter').value.trim().toLowerCase();
   const contacts = audience.contacts.filter(c => c.email.toLowerCase().includes(filter));
   table('#subscribers', ['Email', 'Contact created', 'Status', ''], contacts.map(c => [
-    c.email, date(c.joined), c.optedOut ? 'Opted out' : 'Subscribed', button('Remove', async e => {
+    c.email, date(c.joined), c.optedOut ? badge('Opted out', 'gray') : badge('Subscribed', 'green'), button('Remove', async e => {
       if (!confirm('Remove ' + c.email + ' from OP2 Updates? This keeps their other subscriptions intact.')) return;
       const el = e.currentTarget;
       el.disabled = true;
@@ -145,9 +156,10 @@ async function loadAudience() {
   audience = await request('/audience');
   $('#active').textContent = number(audience.contacts.filter(c => !c.optedOut).length) + (audience.more ? '+' : '');
   $('#pending').textContent = number(audience.pending);
-  $('#growth').textContent = number(audience.confirmed) + ' confirmed in the last 30 days';
+  $('#growth').textContent = number(audience.confirmed) + ' confirmed in 30 days';
   $('#people-status').textContent = audience.more ? 'Showing the latest 2,000 contacts. Sending reaches the full subscribed segment.' : '';
-  showPeople();
+  updateChart(audience);
+  if (!$('#people').hidden) showPeople();
 }
 function money(amount, currency) {
   const fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency });
@@ -158,14 +170,16 @@ async function loadTips() {
   const result = await request('/tips');
   if (!result.configured) throw Error('Stripe read access is unavailable.');
   const sums = new Map();
+  result.rows.sort((a, b) => b.time - a.time);
   const rows = result.rows.map(r => {
     const net = r.amount - r.refunded;
     sums.set(r.currency, (sums.get(r.currency) || 0) + net);
     return [date(r.time * 1000), money(r.amount, r.currency), money(r.refunded, r.currency),
-      r.disputed ? 'Disputed' : r.refunded ? net ? 'Partial refund' : 'Refunded' : 'Paid'];
+      paymentStatus(r)];
   });
   $('#total').textContent = Array.from(sums, ([code, amount]) => money(amount, code)).join(' · ') || '$0.00';
-  $('#tip-count').textContent = number(rows.length) + ' payments · ' + (result.more ? 'Latest 2,000 checkouts only' : 'After refunds, before fees');
+  $('#tip-count').textContent = number(rows.length) + (rows.length === 1 ? ' payment' : ' payments') + (result.more ? ' · Latest 2,000 only' : ' · Before fees');
+  recentDonations($('#recent-tips'), result.rows, money, date);
   table('#payments', ['Date', 'Tip', 'Refunded', 'Status'], rows, 'No paid tips yet.');
 }
 
@@ -175,6 +189,7 @@ async function refresh(includeDrafts = true) {
     includeDrafts && campaigns.reload(),
     loadAudience().catch(e => {
       audience = null;
+      updateChart(null);
       $('#active').textContent = $('#pending').textContent = '—';
       $('#growth').textContent = 'Could not load subscribers';
       $('#people-status').textContent = e.message;
@@ -183,7 +198,7 @@ async function refresh(includeDrafts = true) {
     loadTips().catch(e => {
       $('#total').textContent = '—';
       $('#tip-count').textContent = 'Could not load tips';
-      $('#payments').textContent = e.message;
+      $('#recent-tips').textContent = $('#payments').textContent = e.message;
     }),
   ]);
   campaigns.syncAudience();

@@ -1,3 +1,4 @@
+import { badge, icon } from './ui.js';
 import { buttons, categories, covers, defaults, renderNewsletter } from './newsletter.js';
 
 function messagePane(root) {
@@ -84,6 +85,53 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
   for (const [key, [label]] of Object.entries(buttons)) form.elements.action.add(new Option(label, key));
   for (const tool of form.querySelectorAll('[data-format]')) tool.onclick = () => formatMessage($('#copy'), tool.dataset.format);
 
+  function open(row) {
+    return row.state === 'draft' ? edit(row) : history(row);
+  }
+  function campaignStatus(d) {
+    if (d.state === 'draft') return d.tested ? badge('Tested draft', 'blue') : badge('Draft', 'amber');
+    return badge(d.state[0].toUpperCase() + d.state.slice(1), d.state === 'submitted' ? 'green' : 'red');
+  }
+  function campaignTitle(d, recent) {
+    const title = document.createElement('span');
+    title.className = 'campaign-title';
+    const text = document.createElement('span');
+    text.textContent = campaignName(d);
+    const sub = document.createElement('small');
+    sub.textContent = recent ? date(d.updated * 1000) : d.name ? d.subject : d.category;
+    text.append(sub);
+    if (Object.hasOwn(covers, d.cover) && d.cover !== 'none') {
+      const image = document.createElement('img');
+      image.src = '/newsletter/' + d.cover + '.jpg';
+      image.alt = '';
+      image.loading = 'lazy';
+      title.append(image);
+    } else title.append(icon('news'));
+    title.append(text);
+    return title;
+  }
+  function overview() {
+    const draftCount = drafts.filter(row => row.state === 'draft').length;
+    $('#draft-total').textContent = $('#draft-count').textContent = draftCount;
+    $('#draft-count').hidden = !draftCount;
+    $('#draft-count').title = draftCount + ' saved drafts';
+    $('#draft-summary').textContent = drafts.length === 100 ? 'In latest 100 campaigns' :
+      draftCount ? 'Unsent campaigns' : 'No drafts in progress';
+    const recent = $('#recent-campaigns');
+    recent.replaceChildren();
+    for (const row of drafts.slice(0, 3)) {
+      const item = button('', () => open(row));
+      item.className = 'recent-row';
+      item.append(campaignTitle(row, true), campaignStatus(row), icon('chevron'));
+      recent.append(item);
+    }
+    if (!drafts.length) {
+      const action = button('Write your first update', () => edit(null));
+      action.className = 'empty';
+      action.prepend(icon('news'));
+      recent.append(action);
+    }
+  }
   function list() {
     const query = $('#campaign-search').value.trim().toLowerCase();
     const state = $('#campaign-state').value;
@@ -91,17 +139,13 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
     const visible = drafts.filter(d => (!state || (d.state === 'draft') === (state === 'draft')) &&
       (d.name + ' ' + d.subject).toLowerCase().includes(query));
     table('#drafts', ['Campaign', 'Updated', 'Status', ''], visible.map(d => {
-      const title = document.createElement('div');
-      title.textContent = campaignName(d);
-      const sub = document.createElement('small');
-      sub.textContent = d.name ? d.subject : d.category;
-      title.append(sub);
+      const title = campaignTitle(d, false);
       const actions = document.createElement('div');
       actions.className = 'row-actions';
       const draft = d.state === 'draft';
-      actions.append(button(draft ? 'Edit' : 'View email', () => draft ? edit(d) : history(d)),
+      actions.append(button(draft ? 'Edit' : 'View email', () => open(d)),
         button('Duplicate', () => edit(d, true)));
-      return [title, date(d.updated * 1000), draft && d.tested ? 'Draft · tested' : d.state, actions];
+      return [title, date(d.updated * 1000), campaignStatus(d), actions];
     }), drafts.length ? 'No matching campaigns.' : 'No campaigns yet. Write an update to preview it and send a test.');
   }
   $('#campaign-search').oninput = $('#campaign-state').onchange = list;
@@ -109,10 +153,17 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
     drafts = data;
     signedIn = true;
     list();
+    overview();
   }
   async function reload() {
     try { setDrafts(await request('/drafts')); }
-    catch (e) { $('#drafts').textContent = e.message; }
+    catch (e) {
+      drafts = [];
+      $('#draft-total').textContent = '—';
+      $('#draft-count').hidden = $('#campaign-filter').hidden = true;
+      $('#draft-summary').textContent = 'Could not load campaigns';
+      $('#recent-campaigns').textContent = $('#drafts').textContent = e.message;
+    }
   }
   function syncAudience() {
     const count = $('#active').textContent;
@@ -198,6 +249,7 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
     try {
       await request('/delete-draft', { ...reference(current), confirm: 'DELETE' });
       drafts = drafts.filter(d => d.id !== current.id);
+      overview();
       close();
       notice('Draft deleted.');
     } catch (error) { status.textContent = error.message; }
@@ -247,6 +299,7 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
         $('#delete-draft').hidden = false;
         $('#edit-title').textContent = 'Edit campaign';
         list();
+        overview();
       }
       status.textContent = 'Draft saved';
       if (intent === 'test') {
@@ -255,6 +308,7 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
         current.tested = tested;
         status.textContent = 'Test submitted to Resend';
         list();
+        overview();
       } else if (intent === 'review') {
         status.textContent = 'Verifying audience…';
         review = await request('/review', reference(current));
@@ -324,5 +378,5 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
     live.clear();
     final.clear();
   }
-  return { setDrafts, reload, clear, syncAudience };
+  return { setDrafts, reload, clear, syncAudience, all: () => drafts, open };
 }

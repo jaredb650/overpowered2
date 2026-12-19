@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { generateKeyPair, SignJWT } from 'jose';
+import { contactDays } from '../../admin/overview.js';
 import { renderNewsletter } from '../../admin/newsletter.js';
 import { makeAdmin } from './worker.js';
 
@@ -347,4 +348,16 @@ test('playtest summaries weight FPS by time, keep visit counts distinct and sepa
   assert.deepEqual(stats(rows), { visits: 2, windows: 2, ms: 40000, fps: 45, low: 15, hitches: 12 });
   assert.equal(stats([first]).fps, null);
   assert.deepEqual(breakdown(rows, 'build').map(s => [s.name, s.visits, s.fps]), [['b', 1, 30], ['a', 2, 90]]);
+});
+
+test('overview counts contact creations by local calendar day, including opt-outs and empty days', () => {
+  const contacts = [
+    { joined: new Date(2026, 11, 29, 23, 59).toISOString() },
+    { joined: new Date(2026, 11, 30, 0, 0).toISOString(), optedOut: true },
+    { joined: new Date(2027, 0, 1, 0, 0).toISOString() },
+    { joined: new Date(2027, 0, 1, 14, 15).toISOString() },
+  ];
+  const days = contactDays(contacts, 3, new Date(2027, 0, 1, 18));
+  assert.deepEqual(days.map(p => [p.day.getDate(), p.value]), [[30, 1], [31, 0], [1, 2]]);
+  assert.equal(contactDays([], 90).length, 90);
 });

@@ -52,11 +52,9 @@ export function createReports({ $, request, table, button }) {
   function select(name) {
     const active = name === 'bugs' || name === 'telemetry';
     $('#records').hidden = range.hidden = $('#report-summary').hidden = !active;
-    $('#business').hidden = $('#new').hidden = active;
-    $('#overview').textContent = active ? 'Playtests' : 'Overview';
     if (!active) return;
     bugs = name === 'bugs';
-    $('#record-title').textContent = bugs ? 'Bug reports' : 'Telemetry';
+    $('#record-title').textContent = bugs ? 'Issue inbox' : 'Event log';
     $('#record-info').textContent = bugs
       ? 'Player reports come from F8. Automatic events include errors, stalls and interruptions. Closing a tab can also interrupt a visit. Retries count once here.'
       : 'Includes all uploaded diagnostics and performance windows, including retries. Times are shown in your local time zone.';
