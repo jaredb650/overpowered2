@@ -101,6 +101,12 @@ Rules for callers:
   A sufficiently wide crater near the top can also remove an edge without an exit.
   Overlapping small impacts on the upper head combine their areas for this check.
   A volley can remove one such section per frame while still damaging multiple face parts.
+- At close range a fresh head puncture opens over 52 ms of world time. Exits, channels and skin patches
+  spread over 68 ms. A new skull section breaks down to its fitted surface over 80 ms, with attached
+  strips unfolding from the rim over 64 ms. `characters/anatomy/headTear.ts` edits a temporary copy
+  for the existing bone texture upload after the pose and cavitation pulses have been written.
+  Merged burst rings keep their own clock. Wound merging, loose limbs and saved bodies use the final
+  shape from impact, so old damage stays open and restoring a body skips the animation.
 - Face contacts can shatter the visor or mask built into the skin. `characters/anatomy/faceGear.ts`
   shares a recessed, unlit surface per model and break state, including distant and restored bodies.
   The two flags live above the organ bits. A lost section also throws off remaining head equipment on death.

@@ -127,6 +127,7 @@ interface Face extends FaceSnapshot {
   floorAt: THREE.Vector3;
   floor: number;
   lastFrame: number;
+  lastHitAt: number;
   dirty: boolean;
   cranialDirty: boolean;
   pendingBrain?: CranialCut;
@@ -157,7 +158,7 @@ export class FacialTrauma {
       epoch: epochOf(char), head, char, group, fit: char.faceFit!, features: 0, released: 0, bias: [], strands: new Map(), lips: [], cuts: [],
       material: Gore4.anatomy ? new CranialMaterial() : undefined,
       flaps: [], hinges: new Map(), hinge: 0, exposed: false, lifted: 0, spillSlot: -1, spilled: 0, disturbed: false, restored: false, tearing: false,
-      dirty: true, cranialDirty: true, distance: Infinity, floorAt: new V(1e6, 0, 0), floor: -Infinity, lastFrame: -1, pendingJaw: false, pendingEyes: 0, impulse: new V(),
+      dirty: true, cranialDirty: true, distance: Infinity, floorAt: new V(1e6, 0, 0), floor: -Infinity, lastFrame: -1, lastHitAt: -Infinity, pendingJaw: false, pendingEyes: 0, impulse: new V(),
     };
     this.faces.set(char, f);
     return f;
@@ -212,6 +213,7 @@ export class FacialTrauma {
     f ??= this.make(char);
     f.impulse.copy(d.dir);
     f.lastFrame = frame;
+    f.lastHitAt = this.ctx.time.elapsed;
     const previous = f.flaps.length;
     f.flaps = f.flaps.filter(site => (!fresh || site.soft) && sectionDistance(cut, site.root) <= 0);
     if (f.flaps.length < previous && f.hinges.size) f.tearing = true;
@@ -493,6 +495,7 @@ export class FacialTrauma {
       for (const id of EYES) if (features & f.features & ~f.released & (1 << id)) f.pendingEyes |= 1 << id;
     }
     f.lastFrame = frame;
+    f.lastHitAt = this.ctx.time.elapsed;
     f.features |= features;
     if (fresh & TONGUE && !(f.features & JAW)) char.markFacePart?.(FacePart.gape);
     if (fresh & JAW) {
@@ -615,7 +618,7 @@ export class FacialTrauma {
     }
     f.dirty = false;
     for (const site of f.flaps) if (!f.hinges.has(site)) {
-      f.hinges.set(site, new SkullFlap(site, mat, f.group, f.restored));
+      f.hinges.set(site, new SkullFlap(site, mat, f.group, f.restored ? undefined : f.lastHitAt));
     }
     f.restored = false;
     if (!f.cranialDirty) return;
@@ -798,7 +801,7 @@ export class FacialTrauma {
       }
       for (const strand of f.strands.values()) strand.update(matrix, dt, f.floor);
       f.swing?.update(matrix, dt, f.floor);
-      for (const flap of f.hinges.values()) flap.update(matrix, dt, f.floor);
+      for (const flap of f.hinges.values()) flap.update(matrix, dt, f.floor, this.ctx.time.elapsed);
     }
   }
 

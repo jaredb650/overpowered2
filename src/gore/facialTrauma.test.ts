@@ -606,6 +606,26 @@ describe('facial trauma', () => {
     expect(find('face')!.children.filter(o => o.name === 'wound:eye')).toHaveLength(2);
   });
 
+  it('unfolds from the rim on world time and skips the opening on a restored head', () => {
+    const { c, effects, crown, time, step, find } = setup();
+    crown();
+    step();
+    const flap = find('skull-flap')!;
+    const start = flap.quaternion.clone();
+    const snap = effects.snapshot(c);
+    time.elapsed = 0.032;
+    step();
+    const middle = flap.quaternion.clone();
+    time.elapsed = 0.064;
+    step();
+    const open = flap.quaternion.clone();
+    expect(start.angleTo(middle)).toBeGreaterThan(0.8);
+    expect(middle.angleTo(open)).toBeGreaterThan(0.8);
+    effects.restore(c, snap);
+    step();
+    expect(find('skull-flap')!.quaternion.angleTo(open)).toBeLessThan(1e-5);
+  });
+
   it('bends the flap at a fixed root, frees the actual plate once and preserves its loss on restore', () => {
     const { c, crown, hit, head, step, find, effects, throwPiece } = setup();
     crown();

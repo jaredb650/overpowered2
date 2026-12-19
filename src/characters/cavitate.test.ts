@@ -7,9 +7,11 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { archetypeById, rigFor } from './archetypes';
 import { Character, SeveredPart, type ArchetypeData } from './Character';
-import { CAV_TEXELS, EXTRA_CAV, EXTRA_PARAMS } from './anatomy/glsl';
+import { WOUND_TEXELS, WoundKind } from './anatomy/wounds';
+import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth } from './anatomy/open';
+import { CAV_TEXELS, EXTRA_CAV, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_WOUNDS } from './anatomy/glsl';
 import { HumanoidBone as B, type RigDef } from './rig';
-import { CavitationTuning } from '../gore/cavitation';
+import { CavitationTuning, headRingRadius } from '../gore/cavitation';
 import { Gore4 } from '../core/gore4';
 import { makeCtx } from '../sandbox/harness';
 import { WoundPlanner } from '../gore/wounds';
@@ -360,5 +362,108 @@ describe('local surface contact', () => {
     c.cavitate(B.chest, point, dir, { ...skin, part: 1 }, 0.1, 0.1, 0.3);
     for (const slot of [0, 1, 2]) expect(at(0, slot).height).toBe(0);
     for (const slot of [0, 1, 2]) expect(at(17, slot).height).toBeGreaterThan(0);
+  });
+});
+
+describe('a head wound opening during cavitation', () => {
+  function setup() {
+    const a = archetype();
+    a.interior = a.interiorFar = a.model.lods[0]!;
+    a.interiorFar.userData.face = { scale: 1 };
+    a.interiorMaterial = a.backingMaterial = a.material;
+    const c = new Character(a);
+    c.root.updateMatrixWorld(true);
+    const point = a.bindPositions[B.head]!.clone().add(new THREE.Vector3(0, 0.08, 0.1));
+    const dir = new THREE.Vector3(0, 0, -1);
+    const hit = { bone: B.head, kind: WoundKind.hole, point, dir, radius: 0.016, depth: 0.06, ragged: 0.4 };
+    const frame = (elapsed: number) => {
+      a.time.elapsed = elapsed;
+      c.skeleton.update();
+      return c.skeleton.boneTexture!.image.data as Float32Array;
+    };
+    const base = a.boneCount * 16;
+    return { c, hit, frame, base, wound: base + EXTRA_WOUNDS * 4,
+      patch: base + (EXTRA_OPEN + OPEN_HEAD_TEXELS) * 4, pulse: base + EXTRA_CAV * 4 + 3 };
+  }
+
+  it('keeps the full pulse, channel direction and permanent damage while fresh layers open on a still pose', () => {
+    const { c, hit, frame, base, wound, patch, pulse } = setup();
+    const exit = wound + WOUND_TEXELS * 4, section = patch + OPEN_TEXELS * 4;
+    c.wound(hit);
+    c.wound({ ...hit, kind: WoundKind.exit, point: hit.point.clone().setZ(-0.1), dir: hit.dir.clone().negate(),
+      channel: new THREE.Vector3(0, 0, 0.2), radius: 0.04 });
+    c.openPatch(B.head, hit.point, 0.05, OpenDepth.toBone);
+    c.openCranium(new THREE.Vector3(0, 0.12, 0), new THREE.Vector3(0, 0.05, 0), 0.176, true, 0);
+    c.cavitate(B.head, hit.point, hit.dir, undefined, 0.015, 0.05, 0.24);
+    const data = c.skeleton.boneMatrices!;
+    const start = frame(0);
+    expect(start[wound + 7]).toBeGreaterThan(0);
+    expect(start[wound + 7]).toBeLessThan(hit.radius / 2);
+    expect(start[exit + 6]).toBeCloseTo(0.2);
+    expect(start[exit + 7]).toBeLessThan(0.015);
+    expect(start[patch + 7]).toBeLessThan(0.015);
+    expect(start[section + 1]).toBeGreaterThan(data[section + 1]! + 0.05);
+    const snap = c.snapshot();
+    expect(snap.surface[wound - base + 7]).toBeCloseTo(hit.radius, 6);
+    expect(snap.surface[patch - base + 7]).toBeCloseTo(0.05, 6);
+    expect(snap.surface[section - base + 1]).toBe(data[section + 1]);
+    const peak = frame(CavitationTuning.rise);
+    expect(peak[pulse]).toBeCloseTo(0.015, 6);
+    expect(peak[patch + 7]).toBeGreaterThan(0.03);
+    expect(peak[patch + 7]).toBeLessThan(data[patch + 7]!);
+    expect(frame(0.081)).toBe(data);
+    expect(data[pulse]).toBeGreaterThan(0);
+    c.reset();
+  });
+
+  it('animates a same-frame kill promotion but leaves an older break open', () => {
+    const { c, frame, patch } = setup();
+    const section = (y: number) => c.openCranium(new THREE.Vector3(0, y, 0), new THREE.Vector3(0, 0.05, 0), 0.176, true, 0);
+    section(0.12);
+    section(0.10);
+    const data = c.skeleton.boneMatrices!;
+    expect(frame(0)[patch + 1]).toBeGreaterThan(data[patch + 1]! + 0.05);
+    frame(0.12);
+    section(0.09);
+    expect(frame(0.12)).toBe(data);
+    c.reset();
+  });
+
+  it('leaves a merged burst ring and both swell timings intact', () => {
+    const { c, hit, frame, wound, patch, pulse } = setup();
+    const t = CavitationTuning;
+    c.wound(hit);
+    c.openPatch(B.head, hit.point, 0.02, OpenDepth.toBone);
+    c.cavitate(B.head, hit.point, hit.dir, undefined, 0.014, 0.05, 0.24);
+    c.cavitate(B.head, hit.point, hit.dir, undefined, 0.1, 0.05, 0.25, 0.2, 'body', t.headSlow);
+    c.tearHead(B.head, hit.point, 0.1);
+    expect(c.openings).toBe(1);
+    expect(frame(0)[patch + 7]).toBeCloseTo(headRingRadius(0, 0.1), 6);
+    const peak = frame(t.rise);
+    expect(peak[wound + 7]).toBeLessThan(hit.radius);
+    expect(peak[pulse]).toBeCloseTo(0.014, 6);
+    expect(peak[patch + 7]).toBeCloseTo(headRingRadius(t.rise, 0.1), 6);
+    const burst = frame(t.headBeat);
+    expect(burst[pulse + CAV_TEXELS * 4]).toBeCloseTo(0.1, 6);
+    expect(burst[patch + 7]).toBeCloseTo(0.1 * t.ringTo, 6);
+    c.reset();
+  });
+
+  it('never reopens an old wound or carries a partly open tear into a restored or reused body', () => {
+    const { c, hit, frame, wound } = setup();
+    c.wound(hit);
+    frame(0.1);
+    c.wound({ ...hit, point: hit.point.clone().add(new THREE.Vector3(0.07, 0, 0)) });
+    const drawn = frame(0.1);
+    expect(drawn[wound + 7]).toBeCloseTo(hit.radius, 6);
+    expect(drawn[wound + WOUND_TEXELS * 4 + 7]).toBeLessThan(hit.radius / 2);
+    const snap = c.snapshot();
+    c.reset();
+    c.restore(snap);
+    expect(frame(0.1)).toBe(c.skeleton.boneMatrices);
+    c.reset();
+    c.wound({ ...hit, bone: B.chest });
+    expect(frame(0.1)).toBe(c.skeleton.boneMatrices);
+    c.reset();
   });
 });

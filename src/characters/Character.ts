@@ -17,6 +17,7 @@ import { detachedOrgans, writeSliceOrgans, type OrganSpan } from './anatomy/slic
 import { FacePart, Organ, Part } from './anatomy/build';
 import { limbInterior } from './anatomy/limbInterior';
 import { brokenFaceGeometry, FACE_GEAR, lensCentre, lensContact, wornFaceGear } from './anatomy/faceGear';
+import { HeadTear, type TearLayer } from './anatomy/headTear';
 import { fractureHeight } from './anatomy/cranialProfile';
 import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
@@ -913,6 +914,19 @@ export class Character implements CharacterInstance {
   private readonly ringSpec = newOpenSpec();
   private ringAt = 0;
   private ringHead = 0;
+  private headTear?: HeadTear;
+
+  private startTear(offset: number, layer: TearLayer): void {
+    if (this.lod >= FAR_LOD) return;
+    this.headTear ??= new HeadTear(this.data);
+    this.headTear.start(this.extras + offset * 4, layer, this.a.time.elapsed);
+  }
+
+  private clearTears(): void {
+    if (!this.headTear?.active) return;
+    this.headTear.clear();
+    this.skeleton.boneTexture!.image.data = this.data;
+  }
 
   constructor(readonly a: ArchetypeData) {
     this.archetype = a.id;
@@ -999,11 +1013,12 @@ export class Character implements CharacterInstance {
         if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
         this.stepTissue();
         const sum = poseSum(bones);
-        if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
+        if (this.skeletonDirty || this.headTear?.active || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
           this.skeletonDirty = false;
           this.boneTextureUploaded = true;
           this.lastPoseSum = sum;
           protoSkeletonUpdate.call(skel);
+          if (this.headTear?.active) skel.boneTexture!.image.data = this.headTear.frame(this.a.time.elapsed);
         }
         if (this.inside?.children.length) stepEdges(this.inside, this.a.time.elapsed);
       };
@@ -1113,7 +1128,13 @@ export class Character implements CharacterInstance {
   wound(hit: WoundHit): void {
     const bone = this.bones[hit.bone];
     if (!bone || this.hidden[hit.bone]) return;
+    const before = this.book.count;
     placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0 && DevFlags.insideCap > 0);
+    // A precise hit appends a fresh slot even when the book has to recycle one.
+    const fresh = this.book.count > before || (DevFlags.preciseHits && hit.surface?.part === -1);
+    if (fresh && (spec.regions & WoundRegion.cranial) && spec.kind <= WoundKind.crater && !hit.length) {
+      this.startTear(EXTRA_WOUNDS + (this.book.count - 1) * WOUND_TEXELS, spec.kind === WoundKind.exit ? 'exit' : 'entry');
+    }
     // A second contact can arrive after this frame's first draw.
     if (this.book.lastTissueAt === this.a.time.elapsed) this.tissueStepAt = -Infinity;
     if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
@@ -1337,7 +1358,12 @@ export class Character implements CharacterInstance {
    */
   openPatch(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth: number = OpenDepth.toMuscle, char = 0): boolean {
     if (this.hidden[boneIndex]) return false;
-    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.patch, worldPoint, null, radius, depth, char, 0.8));
+    const before = this.opens.count;
+    const did = placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.patch, worldPoint, null, radius, depth, char, 0.8);
+    if (this.opens.count > before && boneIndex === H.head && !char && depth <= OpenDepth.toBone) {
+      this.startTear(EXTRA_OPEN + OPEN_HEAD_TEXELS + before * OPEN_TEXELS, 'patch');
+    }
+    return this.opened(did);
   }
 
   /**
@@ -1866,8 +1892,10 @@ export class Character implements CharacterInstance {
     o.depth = 2;
     // Negative tags belong to fitted openings. Repeated hits replace their own slot.
     o.tag = -1 - slot;
-    this.opens.removeTag(o.tag);
-    this.opens.add(o);
+    const promoted = section && this.headTear?.replaceSection(o.tag, this.a.time.elapsed);
+    const replaced = this.opens.removeTag(o.tag);
+    const index = this.opens.add(o);
+    if (!replaced || promoted) this.startTear(EXTRA_OPEN + OPEN_HEAD_TEXELS + index * OPEN_TEXELS, section ? 'section' : 'channel');
     return this.opened(true);
   }
 
@@ -2134,6 +2162,7 @@ export class Character implements CharacterInstance {
 
   /** Lays a fresh instance out as `snap` had it. The instance must be as the library gives it: reset. */
   restore(snap: CorpseSnapshot): void {
+    this.clearTears();
     this.restedSurface = Gore6.aging;
     this.setBonesFrozen(false);
     this.root.position.set(snap.root[0]!, snap.root[1]!, snap.root[2]!);
@@ -2693,6 +2722,7 @@ export class Character implements CharacterInstance {
     this.cavSlow.fill(1);
     this.cavLive = 0;
     this.ringHead = 0;
+    this.clearTears();
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
     this.kitCharred = false;
     this.restoreHeadgear();
