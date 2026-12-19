@@ -1005,7 +1005,8 @@ const gunShots: SoundDef[] = [
   // Gimlet M203. The slide, shell and latch follow the moving barrel in gimletLauncher.ts.
   shot('m203_launch', 'guns/m203_launch.mp3', 'gun', 0.36, 0.167, { send: 0.2 }),
   shot('m203_open', 'guns/m203_open.mp3', 'foley', 0.13, 0.2527),
-  shot('m203_seat', 'guns/m203_seat.mp3', 'foley', 0.115, 0.1175, { pitchJitter: 0.035 }),
+  // The soft slide starts at 45% of the reload. Its one contact lands 221 ms later as the round seats at 59%.
+  shot('m203_seat', 'guns/m203_seat.mp3', 'foley', 0.10, 0.1977, { pitchJitter: 0.015 }),
   shot('m203_lock', 'guns/m203_lock.mp3', 'foley', 0.135, 0.3207),
   // Original launcher sample, still used by other weapons and impacts.
   shot('launcher_thump', 'guns/launcher_thump.mp3', 'gun', 0.35, 0.27, { send: 0.2 }),

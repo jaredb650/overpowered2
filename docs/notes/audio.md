@@ -740,7 +740,8 @@ Gimlet's 0.155 and under the shotguns' 0.2 to 0.25: one heavy round where the ri
 
 **Gimlet M203** (2026-12-18). Four ElevenLabs samples in `sfx/guns`, mono 44.1 kHz at 160 kbit/s.
 `m203_launch` plays on the gun mix (0.36). The reload opens the tube with `m203_open` (0.13), slides the round in
-with `m203_seat` (0.115) and pulls the barrel home with `m203_lock` (0.135). All three use the foley mix.
+with `m203_seat` (0.10) and pulls the barrel home with `m203_lock` (0.135). All three use the foley mix.
+The insertion has a soft slide and one muted stop 221 ms into the sample, aligned with the end of the hand push.
 
 **The Flail's sounds** (2026-12-18). The draw uses `weapon_draw_heavy` and the shot uses the owner's `flail_shot`
 (`flailShot.mp3` on 2026-11-27, replaced by `flail2Sound.wav` on 2026-12-03). The reload uses seven ElevenLabs
