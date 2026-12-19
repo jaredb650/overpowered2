@@ -86,6 +86,7 @@ export class TrackCrush {
     this.last.set(origin.x, angle, origin.z);
     const c = Math.cos(angle), s = Math.sin(angle);
     const width = tank.halfWidth, length = tank.halfLength;
+    const stomp = tank.frame === 'stomp';
     const p = this.p;
     let peak = 0;
     let fxX = 0, fxZ = 0;
@@ -94,18 +95,26 @@ export class TrackCrush {
       const lamp = mesh.material instanceof THREE.MeshBasicMaterial;
       let changed = false;
       for (let i = 0; i < load.length; i++) {
+        if (load[i] === 1) continue;
         const x = points[i * 3], y = points[i * 3 + 1], z = points[i * 3 + 2];
         const dx = x - origin.x, dz = z - origin.z;
         const across = c * dx - s * dz, along = s * dx + c * dz;
         const edge = Math.abs(across);
-        // Metal starts folding ahead of the leading wheel. The belly leaves a ridge between two deeper tread marks.
-        const contact = smooth(length - Math.abs(along), -0.86 - 0.16 * y, 0.48);
-        const span = 1 - smooth(edge, width - 0.12, width + 1.05);
-        const tread = 1 - smooth(Math.abs(edge - width * 0.77), 0.23, 0.74);
-        // A foot punches a single broad dent. The stomp buckles the surrounding roof too.
-        const force = tank.frame === 'stomp'
-          ? 1 - smooth(Math.hypot(Math.max(0, edge - width), Math.max(0, Math.abs(along) - length)), 0.45, 2.4)
-          : contact * span * (tank.frame ? 1 : 0.78 + 0.22 * tread);
+        let force: number;
+        if (stomp) {
+          // Distance to the foot rectangle. Only corners need a hypotenuse.
+          const u = Math.max(0, edge - width), v = Math.max(0, Math.abs(along) - length);
+          if (u >= 2.4 || v >= 2.4) continue;
+          force = 1 - smooth(u > 0 && v > 0 ? Math.hypot(u, v) : u + v, 0.45, 2.4);
+        } else {
+          // Metal starts folding ahead of the leading wheel. The belly leaves a ridge between two deeper tread marks.
+          if (edge >= width + 1.05) continue;
+          const contact = smooth(length - Math.abs(along), -0.86 - 0.16 * y, 0.48);
+          if (!contact) continue;
+          const span = 1 - smooth(edge, width - 0.12, width + 1.05);
+          const tread = 1 - smooth(Math.abs(edge - width * 0.77), 0.23, 0.74);
+          force = contact * span * (tank.frame ? 1 : 0.78 + 0.22 * tread);
+        }
         const increase = force - load[i];
         if (increase < 0.003) continue;
         load[i] = force;

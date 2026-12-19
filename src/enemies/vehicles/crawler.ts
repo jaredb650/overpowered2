@@ -337,7 +337,6 @@ export class OldMother implements ExtraTarget {
   yaw = Math.PI;
   readonly root = new THREE.Group();
 
-  private readonly materials: ModelMaterials;
   private readonly boxes: HitBox[] = [];
   private readonly byHandle = new Map<number, HitBox>();
   private readonly hullCollider: RAPIER.Collider;
@@ -395,12 +394,12 @@ export class OldMother implements ExtraTarget {
     private readonly ctx: Ctx,
     private readonly vehicles: VehicleSystem | null,
     private readonly engineLight = OldMother.makeEngineLight(),
+    private readonly materials = new ModelMaterials(ctx),
   ) {
     if (!engineLight.parent) ctx.render.scene.add(engineLight);
     this.mortarRingGeo.rotateX(-Math.PI / 2);
     this.mortarFillGeo.rotateX(-Math.PI / 2);
 
-    this.materials = new ModelMaterials(ctx);
     this.buildModel();
     this.root.visible = false;
     ctx.render.scene.add(this.root);
@@ -1890,22 +1889,18 @@ export class OldMother implements ExtraTarget {
     this.cutter.add(mat.group(cutB));
     this.root.add(this.cutter);
 
-    // Fore & Aft Deck Gun Turrets.
-    const makeTurret = (z: number) => {
-      const g = new THREE.Group();
-      g.position.set(0, CRAWLER.deckY + 0.1, z);
-      const b = new ModelBuilder()
-        .cyl(1.45, 1.6, 0.5, 12, '#2a2d32', { at: [0, 0.25, 0] })
-        .solid(chamferBox(2.4, 1.3, 2.8, 0.14), '#4c5746', { at: [0, 1.05, -0.1] })
-        .cyl(0.14, 0.18, 3.6, 8, '#1e2125', { at: [-0.42, 1.1, 2.2], rot: [Math.PI / 2, 0, 0] })
-        .cyl(0.14, 0.18, 3.6, 8, '#1e2125', { at: [0.42, 1.1, 2.2], rot: [Math.PI / 2, 0, 0] })
-        .glow(new THREE.BoxGeometry(0.7, 0.18, 0.12), '#ff5430', 3.0, { at: [0, 1.45, 1.35] });
-      g.add(mat.group(b));
-      this.root.add(g);
-      return g;
-    };
-    this.turretFMesh = makeTurret(5.2);
-    this.turretAMesh = makeTurret(-5.2);
+    // Independent aiming and damage, with one set of buffers to upload at the Pans reveal.
+    const turret = new ModelBuilder()
+      .cyl(1.45, 1.6, 0.5, 12, '#2a2d32', { at: [0, 0.25, 0] })
+      .solid(chamferBox(2.4, 1.3, 2.8, 0.14), '#4c5746', { at: [0, 1.05, -0.1] })
+      .cyl(0.14, 0.18, 3.6, 8, '#1e2125', { at: [-0.42, 1.1, 2.2], rot: [Math.PI / 2, 0, 0] })
+      .cyl(0.14, 0.18, 3.6, 8, '#1e2125', { at: [0.42, 1.1, 2.2], rot: [Math.PI / 2, 0, 0] })
+      .glow(new THREE.BoxGeometry(0.7, 0.18, 0.12), '#ff5430', 3.0, { at: [0, 1.45, 1.35] });
+    this.turretFMesh = mat.group(turret);
+    this.turretFMesh.position.set(0, CRAWLER.deckY + 0.1, 5.2);
+    this.turretAMesh = this.turretFMesh.clone();
+    this.turretAMesh.position.z = -5.2;
+    this.root.add(this.turretFMesh, this.turretAMesh);
 
     // Dorsal 4-tube Missile Pod atop the bridge.
     this.launcherMesh = new THREE.Group();

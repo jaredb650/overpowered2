@@ -1225,9 +1225,10 @@ can still require a user gesture to start playback.
 1. The constructor calls `enumerateDevices()` to start the browser's audio service without blocking. It creates
    the context when that answers or after six seconds. Until then the engine remembers volumes, music and unlock.
 2. Built games fetch `audio/sfx/packs.json` and content-hashed packs made by `tools/build/soundPacks.ts`.
-   The first pack has priority for movement, starting weapons and melee. Each decoder gets a fresh copy of the
-   original encoded bytes. Dev games and missing packs use individual files. A stalled index gets 2.5 seconds,
-   and a stalled pack gets 15 seconds, before reverting to individual requests.
+   Packs download one at a time, starting with movement, starting weapons and melee. Packs with waiting decoders
+   get priority after that. Each decoder gets a fresh copy of the original encoded bytes. The index gets 2.5 seconds.
+   Each transfer gets 60 seconds including one retry for transient errors. Eight seconds without headers or stream
+   progress ends the transfer early. Dev games and unavailable packs use individual files.
 3. During loading, `SoundBank` yields between short batches of reverb setup, decoding and recipe work.
    `sampleDefs` orders the samples and `renderRank` orders the synth variants. The load wait covers both.
 4. After a timeout, unfinished jobs use idle time. An unavailable effect can play its fallback or be skipped.

@@ -42,8 +42,9 @@ Events: `elite:spawned`, `elite:team`, `elite:teamWiped`, `elite:abandoned`, `el
 
 One hook: `dressElite(enemy, id, ctx): EliteRig`, called by `EnemyManager.spawn` on every screen before plates are fitted.
 It may swap `enemy.char`, hang gear and set `char.muzzle`; it returns `{ spinner, wings }` (the minigun's barrels, turned
-about their local Z; the shield's two wings, pivoting about local Y, left one first). `preloadEliteModels(ctx)` loads what
-it needs: at boot in Endless Humans and the Sandbox, and when the Lab opens.
+about their local Z; the shield's two wings, pivoting about local Y, left one first). In Endless Humans,
+`enemies/overtimePreload.ts` loads one body at a time in the menu, during solo pauses and between waves.
+Round 11 gets priority. Late joins, forced Overtime, Sandbox and opening the Lab request the roster immediately.
 
 The placeholder: a normal man's mesh in black with red where it glowed (`ph_elite_*` in `characters/archetypes.ts`, each
 its own pool; `ArchetypeDef.base` / `look`, `OP2_ELITE` in `characters/material.ts`), red eyes, shoulder slabs, a long

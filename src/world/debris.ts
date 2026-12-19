@@ -245,6 +245,7 @@ export class Debris {
   }
 
   private markDirty(batch: Batch, slot: number): void {
+    batch.mesh.frustumCulled = false;
     batch.lo = Math.min(batch.lo, slot);
     batch.hi = Math.max(batch.hi, slot);
   }
@@ -254,9 +255,19 @@ export class Debris {
       const { mesh, lo } = batch;
       const hi = Math.min(batch.hi, mesh.count - 1);
       if (hi >= 0 && lo <= hi) {
-        mesh.instanceMatrix.clearUpdateRanges();
-        mesh.instanceMatrix.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
-        mesh.instanceMatrix.needsUpdate = true;
+        // Several simulation steps can run before the renderer consumes the range.
+        const attr = mesh.instanceMatrix;
+        const pending = attr.updateRanges[0];
+        const start = Math.min(lo * 16, pending?.start ?? Infinity);
+        const end = Math.max((hi + 1) * 16, pending ? pending.start + pending.count : 0);
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(start, end - start);
+        attr.needsUpdate = true;
+      } else if (mesh.count && !mesh.frustumCulled && !Array.isArray(mesh.material) && !mesh.material.transparent) {
+        // Moving and shrinking pieces write every step. Once the whole batch rests,
+        // bound it once so the view and each shadow camera can independently skip it.
+        mesh.computeBoundingSphere();
+        mesh.frustumCulled = true;
       }
       batch.lo = DebrisTuning.capacity;
       batch.hi = -1;

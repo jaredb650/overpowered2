@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
 import type { MissileTarget } from '../../core/gameplay';
+import { ModelMaterials } from '../../progression/modelkit';
 import { PANS } from '../../world/map/holdfast/plan';
 import { CRAWLER, CrawlerState, OldMother } from './crawler';
 
@@ -162,6 +163,53 @@ describe('CrawlerState (Old Mother)', () => {
 });
 
 describe('OldMother active combat, exposed Stern Engine & chain detonation', () => {
+  it('reuses the Pans lights and paint from patrol into combat, with independently destructible turrets', () => {
+    const m = makeMockCtx();
+    const light = OldMother.makeEngineLight();
+    m.scene.add(light);
+    const paint = new ModelMaterials(m.ctx);
+    const mother = new OldMother(m.ctx, null, light, paint);
+    const checkScene = () => {
+      const lights: THREE.Light[] = [];
+      const materials = new Set<THREE.Material>();
+      m.scene.traverseVisible(o => {
+        if (o instanceof THREE.Light) lights.push(o);
+        if (o instanceof THREE.Mesh) materials.add(o.material);
+      });
+      expect(lights).toHaveLength(1);
+      expect(lights[0]).toBe(light);
+      expect(light.intensity).toBe(0);
+      expect(materials.size).toBe(2);
+      expect(materials.has(paint.solid) && materials.has(paint.glow)).toBe(true);
+    };
+    mother.reveal();
+    mother.update(1 / 30);
+    expect(mother.state.phase).toBe('dormant');
+    checkScene();
+    const at = mother.position.clone();
+    mother.startFight();
+    expect(mother.position.equals(at)).toBe(true);
+    expect(mother.state.phase).toBe('hunt');
+    checkScene();
+
+    const fore = mother.root.children.find(o => o.position.z === 5.2)!;
+    const aft = mother.root.children.find(o => o.position.z === -5.2)!;
+    expect(fore.children).toHaveLength(2);
+    for (const [i, mesh] of fore.children.entries()) {
+      expect((mesh as THREE.Mesh).geometry).toBe((aft.children[i] as THREE.Mesh).geometry);
+    }
+    mother.update(1 / 30);
+    expect(fore.rotation.y).not.toBe(aft.rotation.y);
+    mother.direct({ handle: 4 } as never, at, CRAWLER.hp.turretF, 'rocket', 'frame_howitzer');
+    expect(fore.visible).toBe(false);
+    expect(aft.visible).toBe(true);
+    mother.hide();
+    mother.reveal();
+    expect(fore.visible).toBe(true);
+    checkScene();
+    mother.dispose();
+  });
+
   it('keeps the warmed reactor light in the scene through deck and hide', () => {
     const m = makeMockCtx();
     const light = OldMother.makeEngineLight();

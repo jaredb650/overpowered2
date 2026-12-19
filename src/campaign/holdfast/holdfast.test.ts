@@ -82,14 +82,29 @@ describe('Holdfast handoffs', () => {
     tick();
     expect(run.beat?.id).toBe('pans');
     host.frameDone!();
+    tick();
+    expect(host.log).toContain('call fc.motherReveal');
+    expect(host.log.some(row => row.startsWith('vehicle convoy.'))).toBe(false);
     host.feet = { x: -21, y: 18, z: -40 };
     tick();
     const convoy = ['convoy.truck1', 'convoy.truck2', 'convoy.truck3', 'convoy.tank1', 'convoy.tank2'];
     for (const tag of convoy) expect(run.left(tag)).toBe(1);
+    expect(run.left('convoy.crew')).toBe(9);
+    const transports = () => host.calls.filter(([, arg]) => arg?.startsWith('fastRope:convoy'));
+    expect(transports()).toEqual([
+      ['fc.slipWreck', 'fastRope:convoyLz1:convoyLz1'],
+      ['fc.slipWreck', 'fastRope:convoyLz2:convoyLz2'],
+    ]);
+    tick();
+    expect(host.log.filter(row => row.startsWith('vehicle convoy.'))).toEqual(convoy.map(tag => `vehicle ${tag}`));
+    expect(transports()).toHaveLength(2);
     host.feet.x = 0;
     tick();
     clear(...convoy);
     expect(run.beat?.id).toBe('mother');
+    host.frameDone!();
+    tick();
+    expect(host.log.filter(row => row.startsWith('call fc.mother'))).toEqual(['call fc.motherReveal', 'call fc.motherFight']);
   });
 
   it('only speeds boot in the gap after every group in the current wave arrived and cleared', () => {

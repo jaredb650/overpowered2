@@ -393,7 +393,7 @@ export class Foreclosure {
     this.builtWorld = true;
     this.evacuation = new MarketEvacuation(this.ctx, this.vehicles);
     this.flak = new FlakTower(this.ctx, this.vehicles);
-    this.crawler = new OldMother(this.ctx, this.vehicles, this.engineLight);
+    this.crawler = new OldMother(this.ctx, this.vehicles, this.engineLight, this.materials);
     this.crawler.setSeizeHook(() => {
       const f = this.frame;
       if (f) f.breach = true;

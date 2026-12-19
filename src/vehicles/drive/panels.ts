@@ -86,11 +86,50 @@ export function releasePanels(root: THREE.Object3D): void {
 }
 
 export function updatePanel(g: THREE.BufferGeometry): void {
-  g.attributes.position.needsUpdate = true;
-  if (g.attributes.color) g.attributes.color.needsUpdate = true;
-  g.computeVertexNormals();
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
+  const { position, normal, color } = g.attributes;
+  position.needsUpdate = true;
+  if (color) color.needsUpdate = true;
+  // Refined panels are unconnected triangles. Keep Three's general path for other layouts.
+  if (g.index || g.morphAttributes.position || !normal || position.count !== normal.count || position.count % 3 !== 0
+    || !(position instanceof THREE.BufferAttribute) || !(normal instanceof THREE.BufferAttribute)
+    || position.itemSize !== 3 || normal.itemSize !== 3
+    || !(position.array instanceof Float32Array) || !(normal.array instanceof Float32Array)) {
+    g.computeVertexNormals();
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    return;
+  }
+
+  // Compute each face normal once and gather the box in the same pass. Three stores
+  // the cross product in the float attribute before normalizing, hence the frounds.
+  const p = position.array, n = normal.array;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < p.length; i += 9) {
+    const ax = p[i], ay = p[i + 1], az = p[i + 2];
+    const bx = p[i + 3], by = p[i + 4], bz = p[i + 5];
+    const cx = p[i + 6], cy = p[i + 7], cz = p[i + 8];
+    x0 = Math.min(x0, ax, bx, cx); y0 = Math.min(y0, ay, by, cy); z0 = Math.min(z0, az, bz, cz);
+    x1 = Math.max(x1, ax, bx, cx); y1 = Math.max(y1, ay, by, cy); z1 = Math.max(z1, az, bz, cz);
+    const nx = Math.fround((cy - by) * (az - bz) - (cz - bz) * (ay - by));
+    const ny = Math.fround((cz - bz) * (ax - bx) - (cx - bx) * (az - bz));
+    const nz = Math.fround((cx - bx) * (ay - by) - (cy - by) * (ax - bx));
+    const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    n[i] = n[i + 3] = n[i + 6] = nx * inv;
+    n[i + 1] = n[i + 4] = n[i + 7] = ny * inv;
+    n[i + 2] = n[i + 5] = n[i + 8] = nz * inv;
+  }
+  normal.needsUpdate = true;
+  const box = g.boundingBox ??= new THREE.Box3();
+  box.min.set(x0, y0, z0);
+  box.max.set(x1, y1, z1);
+  const sphere = g.boundingSphere ??= new THREE.Sphere();
+  const center = box.getCenter(sphere.center);
+  let radiusSq = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = center.x - p[i], y = center.y - p[i + 1], z = center.z - p[i + 2];
+    radiusSq = Math.max(radiusSq, x * x + y * y + z * z);
+  }
+  sphere.radius = Math.sqrt(radiusSq);
 }
 
 interface Shell {

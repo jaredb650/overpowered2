@@ -133,7 +133,7 @@ export class PropBatcher {
 
       // Per-instance frustum + shadow-range cull (skipped when frustumCulled=false, e.g. shader warm-up props).
       const g = m.geometry;
-      let nearShadow = true;
+      let nearShadow = m.castShadow;
       let inFrustum = true;
       if (m.frustumCulled) {
         if (!g.boundingSphere) g.computeBoundingSphere();
@@ -149,11 +149,13 @@ export class PropBatcher {
           const cx = te[0]! * bs.center.x + te[4]! * bs.center.y + te[8]! * bs.center.z + te[12]!;
           const cy = te[1]! * bs.center.x + te[5]! * bs.center.y + te[9]! * bs.center.z + te[13]!;
           const cz = te[2]! * bs.center.x + te[6]! * bs.center.y + te[10]! * bs.center.z + te[14]!;
-          const dx = cx - _camPos.x;
-          const dy = cy - _camPos.y;
-          const dz = cz - _camPos.z;
-          const shadowRange = SHADOW_KEEP_RADIUS + r;
-          nearShadow = dx * dx + dy * dy + dz * dz <= shadowRange * shadowRange;
+          if (nearShadow) {
+            const dx = cx - _camPos.x;
+            const dy = cy - _camPos.y;
+            const dz = cz - _camPos.z;
+            const shadowRange = SHADOW_KEEP_RADIUS + r;
+            nearShadow = dx * dx + dy * dy + dz * dz <= shadowRange * shadowRange;
+          }
           _sphere.center.set(cx, cy, cz);
           _sphere.radius = r;
           inFrustum = _frustum.intersectsSphere(_sphere);
@@ -175,15 +177,17 @@ export class PropBatcher {
       const dst = bucket.mesh.instanceMatrix.array as Float32Array;
       const src = m.matrixWorld.elements;
       const off = bucket.count * 16;
-      let changed = bucket.dirty;
-      for (let k = 0; k < 16; k++) {
-        const v = Math.fround(src[k]!);
-        if (dst[off + k] !== v) {
-          dst[off + k] = v;
-          changed = true;
+      // Once one soldier has moved the batch needs uploading. Copy the remaining
+      // transforms directly, without comparing every component of every prop.
+      if (!bucket.dirty) {
+        for (let k = 0; k < 16; k++) {
+          if (dst[off + k] !== Math.fround(src[k]!)) {
+            bucket.dirty = true;
+            break;
+          }
         }
       }
-      bucket.dirty = changed;
+      if (bucket.dirty) m.matrixWorld.toArray(dst, off);
       bucket.count++;
     }
 

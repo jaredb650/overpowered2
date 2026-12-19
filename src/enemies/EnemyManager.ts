@@ -36,6 +36,7 @@ import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
 import { preloadOvertimeModels } from './outpost/overtime/models';
+import { prepareOvertimeModels } from './overtimePreload';
 import { MISSION_ID } from '../campaign/select';
 import { eliteBody, quietEliteBody, tickEliteBody } from './outpost/elite/body';
 import { bindElitePlates, dressElite, preloadEliteModels } from './outpost/elite/dress';
@@ -365,9 +366,7 @@ export class EnemyManager implements EnemySystem {
     // The Sandbox's Wave Control can send them on any wave it is asked for: they load in the background from the run's start,
     // and boot does not wait (src/proving/waves; the terminal and every Start ask again, and the library loads each model once).
     if (ACTIVE.def.id === 'proving_ground') void this.preloadTallow();
-    if (this.outpost || ACTIVE.def.id === 'proving_ground') void this.preloadOvertime();
-    // Elite Troops come only to Endless Humans' Overtime (and wherever the Lab asks): nothing else pays to load them.
-    if ((ACTIVE.def.id === 'outpost' && !MISSION_ID) || ACTIVE.def.id === 'proving_ground') void this.preloadElite();
+    prepareOvertimeModels(ctx, ACTIVE.def.id, MISSION_ID);
   }
 
   /** Loads the Elite Troops' bodies. Until they are in, an Elite wears the normal man he is built on. */

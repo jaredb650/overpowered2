@@ -66,6 +66,23 @@ export class ModelBuilder {
   /** Close-up models can keep the original smooth normals on curves and bevels. */
   constructor(private readonly keepNormals = false) {}
 
+  /** Cache the merged parts of a fixed design. Each caller's final merge still owns
+   * its buffers, so dents, wrecks and disposal cannot affect another instance. */
+  static cached(build: (builder: ModelBuilder) => void): (builder: ModelBuilder) => void {
+    let parts: { solid: THREE.BufferGeometry | null; glow: THREE.BufferGeometry | null } | undefined;
+    return target => {
+      // The close-up cabin uses indexed geometry with different normals.
+      if (target.keepNormals) return build(target);
+      if (!parts) {
+        const source = new ModelBuilder();
+        build(source);
+        parts = { solid: source.solidGeometry(), glow: source.glowGeometry() };
+      }
+      if (parts.solid) target.solidParts.push(parts.solid);
+      if (parts.glow) target.glowParts.push(parts.glow);
+    };
+  }
+
   /** Adds any geometry as lit metal. */
   solid(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, p: Placement = {}): this {
     this.solidParts.push(paint(place(geo, p), color, 1, this.keepNormals));

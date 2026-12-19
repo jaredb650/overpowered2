@@ -117,6 +117,42 @@ describe('loose pieces', () => {
     pool.dispose();
   });
 
+  it('bounds settled debris once for each camera and invalidates the bound on wake or spawn', async () => {
+    const physics = await Physics.create();
+    floor(physics);
+    const debris = new Debris({ physics } as unknown as Ctx, mat, ['concrete']);
+    const toss = (z: number) => debris.throw('concrete', V(0, 0.2, z), new THREE.Quaternion(), V(0.04, 0.04, 0.04), V(), 0);
+    toss(10);
+    const mesh = debris.root.children[0] as THREE.InstancedMesh;
+    const bound = vi.spyOn(mesh, 'computeBoundingSphere');
+    const settle = () => {
+      for (let i = 0; i < 180; i++) {
+        physics.step(1 / 60);
+        debris.update(1 / 60);
+      }
+      expect(mesh.frustumCulled).toBe(true);
+    };
+    expect(mesh.frustumCulled).toBe(false);
+    settle();
+    expect(bound).toHaveBeenCalledOnce();
+    const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.PerspectiveCamera().projectionMatrix);
+    const light = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 30);
+    light.position.z = 20;
+    light.updateMatrixWorld();
+    const shadow = new THREE.Frustum().setFromProjectionMatrix(light.projectionMatrix.clone().multiply(light.matrixWorldInverse));
+    expect(view.intersectsObject(mesh)).toBe(false);
+    expect(shadow.intersectsObject(mesh)).toBe(true);
+    debris.scatter(V(0, 0, 10), 2, 7);
+    expect(mesh.frustumCulled).toBe(false);
+    settle();
+    toss(-5);
+    expect(mesh.frustumCulled).toBe(false);
+    settle();
+    expect(view.intersectsObject(mesh)).toBe(true);
+    expect(bound).toHaveBeenCalledTimes(3);
+    debris.dispose();
+  });
+
   it('limits footfall wakeups, leaves heavy objects in place and never freezes airborne overflow', async () => {
     const physics = await Physics.create();
     floor(physics);

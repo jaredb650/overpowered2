@@ -57,6 +57,29 @@ it('batches only registered visible sources and emits the current shadow batch o
   expect(prop.layers.isEnabled(4)).toBe(true);
 });
 
+it('keeps offscreen casters, skips non-casters and uploads every visible transform after movement', () => {
+  const { prop, root, batcher, batch, draw } = fixture();
+  const other = prop.clone();
+  other.layers.set(0);
+  other.position.z = 5;
+  root.add(other);
+  batcher.register(other);
+  draw();
+  expect(batch.count).toBe(2);
+  other.castShadow = false;
+  draw();
+  expect(batch.count).toBe(1);
+  expect(batcher.group.children.filter(o => o.visible)).toEqual([batch]);
+  other.castShadow = true;
+  other.position.set(-1, 0, -5);
+  prop.position.x = 0.3;
+  draw();
+  expect(batch.count).toBe(2);
+  expect(Array.from(batch.instanceMatrix.array.slice(0, 32))).toEqual(
+    [...prop.matrixWorld.elements, ...other.matrixWorld.elements].map(Math.fround));
+  batcher.dispose();
+});
+
 it('restores a deformed, detached or unregistered prop even if released after collection', () => {
   const { scene, root, camera, prop, batch, batcher, draw } = fixture();
   prop.userData.deformed = true;

@@ -9,7 +9,7 @@ import { bubble, pipe } from './aero';
 import * as THREE from 'three';
 import { plate } from '../progression/callins/ac130Model';
 import type { AirframeSpec, RotorSpec } from '../progression/callins/airframe';
-import type { ModelBuilder } from '../progression/modelkit';
+import { ModelBuilder } from '../progression/modelkit';
 import { hull } from './loft';
 
 export type UtilityMount = 'door';
@@ -167,13 +167,13 @@ function strobes(b: ModelBuilder): void {
 
 export const UTILITY_AIRFRAME: AirframeSpec<UtilityMount> = {
   name: 'packmule',
-  build: b => {
+  build: ModelBuilder.cached(b => {
     cabin(b);
     nose(b);
     back(b);
     top(b);
     gear(b);
-  },
+  }),
   rotors: ROTORS,
   mounts: { door: [1.5, 0.02, 0.2] },
   strobe: { build: strobes, period: 1.5, lit: 0.11 },

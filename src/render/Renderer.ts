@@ -210,10 +210,10 @@ export class Renderer implements RenderSystem {
   private readonly occluderCam = new THREE.PerspectiveCamera();
   private readonly occluderBatch = new ViewOccluderBatch();
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, powerPreference: WebGLPowerPreference = 'high-performance') {
     diagnostics?.mark('webgl');
     this.renderer = new THREE.WebGLRenderer({
-      canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance',
+      canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference,
     });
     // Select before creating lights, shadows and render targets. Previously even a saved
     // Low preset allocated High buffers first, then replaced them when the HUD started.
