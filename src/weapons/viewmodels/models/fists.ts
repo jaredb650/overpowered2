@@ -2,7 +2,7 @@ import type { SwordLoad, SwordMove } from '../../../core/gameplay';
 import type { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { packPose } from '../arms';
-import { inOut, seg } from '../curves';
+import { hold, inOut, seg } from '../curves';
 import type { Anim, ViewDef } from '../def';
 
 // Wrist targets in view space. The lead glove sits slightly farther out. Curl the fingertips all the way
@@ -13,9 +13,9 @@ const CLOSED = packPose({
 });
 
 type Pose = readonly [number, number, number, number, number, number];
-// Start wide and close. A straight aimed down the view axis otherwise shrinks in place.
-const LEAD: Pose = [-0.224, -0.137, -0.318, 0.89, -0.23, 1.18];
-const REAR: Pose = [0.211, -0.144, -0.283, 0.97, 0.25, -1.22];
+// High guard with a little daylight between the gloves for the sight line.
+const LEAD: Pose = [-0.166, -0.105, -0.337, 1.01, -0.23, 1.18];
+const REAR: Pose = [0.151, -0.108, -0.298, 1.09, 0.25, -1.22];
 const GUARD_L: Pose = [-0.098, -0.092, -0.277, 1.23, -0.14, 1.46];
 const GUARD_R: Pose = [0.098, -0.094, -0.267, 1.23, 0.14, -1.46];
 
@@ -34,28 +34,28 @@ interface Stroke {
 
 function hook(side: -1 | 1): Stroke {
   return {
-    left: side < 0, lift: 0.52, load: [side * 0.392, -0.063, -0.369, 0.42, side * 0.82, -side * 1.38],
+    left: side < 0, lift: 0.52, load: [side * 0.221, -0.123, -0.332, 0.62, side * 0.82, -side * 1.38],
     contact: [side * 0.081, 0.005, -0.628, 0.038, side * 1.34, -side * 1.48],
-    arc: [side * 0.098, 0.059, -0.073], through: [-side * 0.49, 0.034, 0.148, 0.075, side * 0.39, side * 0.34],
-    returnArc: [side * 0.041, -0.123, -0.005],
+    arc: [side * 0.118, 0.073, -0.073], through: [-side * 0.248, 0.023, 0.079, 0.075, side * 0.39, side * 0.34],
+    returnArc: [side * 0.058, -0.069, -0.005],
   };
 }
 
 const STROKES = {
   light1: { left: true, lift: 0.13, load: LEAD, contact: [-0.009, -0.018, -0.811, 0.28, -0.39, 0.09],
-    arc: [-0.069, 0.033, 0.068], through: [0.068, 0.019, -0.086, 0, -0.05, -0.1], returnArc: [-0.023, -0.091, 0.025] },
-  heavyUp: { left: false, lift: 0.33, load: [0.285, -0.113, -0.271, 0.82, 0.35, -1.15],
-    contact: [-0.032, -0.007, -0.883, 0.25, 0.47, 0.11], arc: [0.09, 0.056, 0.021],
-    through: [-0.414, 0.037, 0.309, -0.03, 0.68, 0.22], returnArc: [0.052, -0.114, 0.006] },
+    arc: [-0.033, 0.022, 0.068], through: [0.068, 0.019, -0.086, 0, -0.05, -0.1], returnArc: [-0.014, -0.037, 0.025] },
+  heavyUp: { left: false, lift: 0.33, load: [0.184, -0.134, -0.302, 0.82, 0.35, -1.15],
+    contact: [-0.032, -0.007, -0.883, 0.25, 0.47, 0.11], arc: [0.043, 0.043, -0.017],
+    through: [-0.092, 0.017, 0.072, -0.03, 0.24, 0.22], returnArc: [0.026, -0.055, 0.006] },
   heavyLeft: hook(-1), heavyRight: hook(1),
   // Rise outside the guard, then cut down through centre. Keep the forearm nearly level at
   // contact so the nearer elbow doesn't project above the knuckles.
-  heavyOverhead: { left: false, lift: 0.21, load: [0.268, 0.032, -0.341, 0.88, 0.48, -0.83],
-    contact: [0.035, 0.004, -0.79, 0.035, 0.56, 0.08], arc: [0.048, 0.139, -0.037],
+  heavyOverhead: { left: false, lift: 0.21, load: [0.206, -0.086, -0.341, 0.88, 0.48, -0.83],
+    contact: [0.035, 0.004, -0.79, 0.035, 0.56, 0.08], arc: [0.065, 0.164, -0.037],
     through: [-0.174, -0.127, 0.105, -0.065, 0.22, 0.12], returnArc: [0.059, -0.034, -0.018] },
-  heavyThrust: { left: false, lift: 0.17, load: [0.294, -0.198, -0.346, 0.66, 0.28, -1.59],
+  heavyThrust: { left: false, lift: 0.17, load: [0.188, -0.172, -0.334, 0.66, 0.28, -1.59],
     contact: [0.019, -0.057, -0.605, 1.14, 0.35, -2.46], arc: [-0.026, -0.055, -0.046],
-    through: [-0.374, 0.211, 0.115, -0.25, 0.69, 0.32], returnArc: [0.056, 0.045, 0.014] },
+    through: [-0.113, 0.163, 0.052, -0.25, 0.38, 0.32], returnArc: [0.056, 0.045, 0.014] },
 } as const satisfies Partial<Record<SwordMove, Stroke>>;
 
 const LOAD: Record<SwordLoad, Stroke> = {
@@ -100,9 +100,13 @@ function boxing(model: Model): (a: Anim) => void {
     const turn = inOut(seg(t, overhead ? 0.43 : 0.27, 1));
     const arc = 4 * drive * (1 - drive);
     const after = seg(u, a.impact, 1);
-    const recover = inOut(seg(after, quick ? 0.29 : 0.41, 0.92));
+    const recover = inOut(seg(after, quick ? 0.22 : 0.32, 0.77));
     const back = 4 * recover * (1 - recover);
-    const overshoot = inOut(seg(after, 0.72, 0.9)) * (1 - inOut(seg(after, 0.9, 1)));
+    // Shift into the throwing side as the knees bend. A tap has only the first
+    // few frames of the drive to do this. A held load settles before release.
+    const side = stroke?.left ? -1 : 1;
+    const dip = loading ? hold(u, 0, 0.055, 0.055, 0.14) : quick ? hold(t, 0, 0.24, 0.24, 0.61) * 0.52 : 0;
+    const slip = punching ? hold(after, 0.48, 0.78, 0.78, 1) * (quick ? 0.65 : 1) : 0;
 
     // Keep the path up to the actual collision, even for a late hit. Flesh checks
     // the elbow before the shoulder resumes its turn. Plate kicks the wrist back.
@@ -120,11 +124,11 @@ function boxing(model: Model): (a: Anim) => void {
     const coast = seg(free, 0, span);
     const momentum = coast * (1 - coast) ** 3 * speed * span * (1 - impact) / impact * (1 - recover);
     const cover = inOut(t);
-    const releaseCover = inOut(seg(after, quick ? 0.26 : 0.45, 0.94));
+    const releaseCover = inOut(seg(after, quick ? 0.32 : 0.4, 0.8));
     const tuck = cover * (1 - releaseCover);
-    const roll = quick ? 0 : inOut(seg(hard ? free : after, 0, 0.34)) * (1 - releaseCover);
+    const roll = inOut(seg(t, 0.06, 0.77)) * (1 + 0.35 * follow) * (1 - releaseCover);
     const extend = inOut(seg(t, 0.14, 0.82)) * (1 - recover);
-    const shoulder = inOut(seg(t, 0, 0.67)) * (1 - inOut(seg(after, quick ? 0.18 : 0.29, 0.83)));
+    const shoulder = inOut(seg(t, 0, 0.67)) * (1 - inOut(seg(after, quick ? 0.13 : 0.23, 0.69)));
 
     for (const glove of gloves) {
       const { left, wrist, rest, pose, start } = glove;
@@ -152,23 +156,25 @@ function boxing(model: Model): (a: Anim) => void {
           pose[i] = pose[i]! + momentum * tangent + arc * stroke.arc[i]! + back * stroke.returnArc[i]!;
         }
         pose[2] = pose[2]! + give * (hard ? 0.131 : 0.068) * (1 - recover);
-        // The wrist dips and comes a little too close before settling into guard.
-        const dip = overshoot * (quick ? 0.012 : 0.019);
-        pose[1] = pose[1]! - dip;
-        pose[2] = pose[2]! + dip;
-        pose[3] = pose[3]! + 0.19 * back - 3 * dip;
+        pose[3] = pose[3]! + 0.19 * back;
         glove.align += (overhead ? 1 : 0.88) * extend;
         glove.lift += stroke.lift * shoulder;
-      } else if (punching && overhead) {
-        // Keep the lead hand by the cheek as the rear shoulder comes through.
-        pose[0] = pose[0]! - 0.055 * tuck - 0.012 * roll;
-        pose[1] = pose[1]! - 0.012 * tuck;
       } else if (punching) {
-        // The opposite shoulder rolls back with the turn. Keep the glove at the cheek through the counter window.
-        pose[0] = pose[0]! + (left ? -1 : 1) * (0.097 * tuck + 0.093 * roll);
-        pose[1] = pose[1]! - 0.024 * tuck;
-        pose[2] = pose[2]! + 0.021 * tuck + 0.014 * roll;
+        // Turn the covering forearm in and draw the glove back against the cheek.
+        pose[0] = pose[0]! - side * (0.044 * tuck + 0.018 * roll);
+        pose[1] = pose[1]! + 0.012 * roll;
+        pose[2] = pose[2]! + 0.011 * tuck;
+        pose[5] = pose[5]! + side * 0.22 * roll;
+        glove.lift += 0.055 * roll;
       }
+      // Roll both gloves together and raise the opposite shoulder on the slip.
+      // These offsets vanish at impact and are captured on an interruption.
+      const sway = dip + slip;
+      pose[0] = pose[0]! + side * (0.023 * dip + 0.039 * slip);
+      pose[1] = pose[1]! - 0.027 * sway;
+      pose[2] = pose[2]! + 0.019 * slip;
+      pose[5] = pose[5]! - side * 0.16 * sway;
+      if (!striking) glove.lift += 0.043 * sway;
       arm.alignForearm = glove.align;
       arm.shoulderLift = glove.lift;
       wrist.position.set(pose[0]! + (left ? -0.039 : 0.039) * block, pose[1]! - 0.035 * block, pose[2]! + 0.057 * block);

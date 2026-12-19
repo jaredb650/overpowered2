@@ -70,31 +70,88 @@ describe('bare-handed punches', () => {
       expect(left.position.distanceTo(l)).toBeLessThan(1e-6);
       expect(right.position.distanceTo(r)).toBeLessThan(1e-6);
     });
+
+    it(`${swing.move} rolls into cheek cover and snaps both hands into an off-line guard`, () => {
+      const { left, right, pose, punch, a } = hands();
+      const side = lead ? -1 : 1;
+      const cover = lead ? right : left;
+      const shoulder = lead ? a.right : a.left;
+      const home = [left.position.clone(), right.position.clone()];
+      const restRoll = cover.rotation.z;
+      if (load) pose({ swing: 'load', load, swingP: 0.16 });
+      const impact = swing.impact!;
+      punch(swing, impact);
+      expect(shoulder.shoulderLift).toBeGreaterThan(0.04);
+      expect(Math.abs(cover.rotation.z - restRoll)).toBeGreaterThan(0.35);
+      expect(-side * cover.position.x).toBeGreaterThan(0.12);
+      expect(cover.position.y).toBeGreaterThan(-0.1);
+      for (const fraction of [0.12, 0.26, 0.4]) {
+        punch(swing, impact + (1 - impact) * fraction);
+        expect(Math.abs(cover.position.x / cover.position.z)).toBeLessThan(0.68);
+      }
+      punch(swing, impact + (1 - impact) * 0.78);
+      for (const [i, wrist] of [left, right].entries()) {
+        const delta = wrist.position.clone().sub(home[i]!);
+        expect(side * delta.x).toBeGreaterThan(0.02);
+        expect(delta.y).toBeLessThan(-0.014);
+        expect(delta.length()).toBeLessThan(0.055);
+      }
+      punch(swing, 1);
+      expect(shoulder.shoulderLift).toBe(0);
+      expect(cover.rotation.z).toBeCloseTo(restRoll);
+    });
   }
 
-  it.each(['up', 'left', 'right', 'thrust'] as const)(
-    '%s swings from the edge through centre to the far side even on a body hit', load => {
+  it.each(['up', 'left', 'right', 'overhead', 'thrust'] as const)(
+    '%s dips into a compact load and checks its travel across the target', load => {
       const { left, right, pose, punch, a } = hands();
       const swing = PUNCHES[load];
+      const side = load === 'left' ? -1 : 1;
       const wrist = load === 'left' ? left : right;
       const arm = load === 'left' ? a.left : a.right;
-      // View camera at 16:9 and 58 degrees vertical. Mirror the left hook for the same thresholds.
-      const halfWidth = Math.tan(29 * Math.PI / 180) * 16 / 9;
-      const x = () => (load === 'left' ? -1 : 1) * wrist.position.x / (-wrist.position.z * halfWidth);
-      pose({ swing: 'load', load, swingP: 0.16 });
-      expect(x()).toBeGreaterThan(0.8);
+      const rest = wrist.position.clone();
+      pose({ swing: 'load', load, swingP: 0.055 });
+      expect(side * (wrist.position.x - rest.x)).toBeGreaterThan(0.03);
+      const low = wrist.position.y;
+      expect(low).toBeLessThan(rest.y - 0.01);
+      pose({ swingP: 0.16 });
+      expect(wrist.position.y).toBeGreaterThan(low);
+      for (const hand of [left, right]) {
+        expect(Math.abs(hand.position.x / hand.position.z)).toBeLessThan(0.7);
+        expect(hand.position.y).toBeGreaterThan(-0.18);
+      }
       punch(swing, swing.impact!, 0);
-      expect(Math.abs(x())).toBeLessThan(0.15);
       expect(arm.alignForearm).toBeGreaterThan(0.8);
       if (load === 'left' || load === 'right') expect(arm.shoulderLift).toBeGreaterThan(0.45);
-      const u = swing.impact! + (1 - swing.impact!) * 0.42;
-      punch(swing, u, (u - swing.impact!) * swing.seconds);
-      expect(x()).toBeLessThan(-0.69);
+      let farthest = 0;
+      for (let i = 1; i <= 50; i++) {
+        const elapsed = (1 - swing.impact!) * i / 100;
+        punch(swing, swing.impact! + elapsed, elapsed * swing.seconds);
+        farthest = Math.max(farthest, side * wrist.position.x / wrist.position.z);
+      }
+      expect(farthest).toBeGreaterThan(0.1);
+      expect(farthest).toBeLessThan(0.36);
       punch(swing, 1);
       expect(arm.shoulderLift).toBe(0);
       expect(arm.alignForearm).toBe(0);
     },
   );
+
+  it('keeps the cross straight, swings the hook outside and scoops the uppercut underneath', () => {
+    const mid = (load: 'up' | 'right' | 'thrust') => {
+      const { right, pose, punch } = hands();
+      pose({ swing: 'load', load, swingP: 0.16 });
+      punch(PUNCHES[load], PUNCHES[load].impact! * 0.65);
+      return right.position;
+    };
+    const cross = mid('up');
+    const hook = mid('right');
+    const uppercut = mid('thrust');
+    expect(hook.x).toBeGreaterThan(cross.x + 0.1);
+    expect(cross.z).toBeLessThan(hook.z - 0.05);
+    expect(uppercut.y).toBeLessThan(cross.y - 0.1);
+    expect(uppercut.x).toBeLessThan(cross.x);
+  });
 
   it('arcs the rear knuckles down and in with a straight wrist and the elbow below the glove', () => {
     const { right, pose, punch, a } = hands();
