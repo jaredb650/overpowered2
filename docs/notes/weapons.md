@@ -59,8 +59,10 @@ the press).
 - **Every kick:** damage and force x `kickSpeedScale(speed at the press)` (x1 at 12.5 m/s to x1.75 at 30; the dash, back
   and boost kicks count at least 26). On the first contact the flat speed is kept: min(30, max(speed at the press, speed
   at contact x 0.85)) along the way the body goes, each air kick keeping its own up speed (dive 7.6, side 5.2, knee 5.6,
-  tornado 5.4, wall 6.8). The dive, side and wall kicks lost their backward rebound and the slide tackle its slowdown
-  (`hitKeep`): the tackle keeps the speed it had at the press, its own surge not kept. The dash kick keeps max(speed before
+  tornado 5.4, wall 6.8). Dive Kick reverses the player's horizontal velocity at the press, clamped to 5.4–30 m/s.
+  At 0.5 m/s or less it bounces back along the initial kick path. Homing slows the approach to keep the target in
+  front until the boots extend. Flying Side Kick
+  carries the player through. The slide tackle keeps the speed it had at the press, excluding its surge. The dash kick keeps max(speed before
   the dash, 18), the boost max(press speed, 22) with 4 up. A kick that damaged a live man calls `player.refillMoves()` and
   `player.kickContact()` once (the hop refills, no spring). The dead in front of the leg are punted at the first impact
   (`gore.punt` with the move's row of `KICK_RULES.corpse.throws`, the bodies handed to `flight.watchCorpse`), a struck man
@@ -304,11 +306,11 @@ untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
 
 F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall (run, climb, cling), a slide and
 the look-down stomp keep their priority. Strafing (A/D) is the **Tornado** as before. **W** is the **Flying Side Kick** (`flyingSideKick`,
-source `sideKick`), **S** with no strafe the **Flying Knee** (`flyingKnee`, source `flyingKnee`), and no keys the **Dive Kick**,
-unchanged (W used to give the dive kick too). W + A/D is a side kick unless the strafe is carrying you more sideways than forward
+source `sideKick`), **S** with no strafe the **Flying Knee** (`flyingKnee`, source `flyingKnee`), and no keys the **Dive Kick**.
+W + A/D is a side kick unless the strafe is carrying you more sideways than forward
 (the tornado's own test, `|lateral speed| > max(2, forward speed x 0.9)`); S + A/D is the tornado.
 
-| | Dive kick (unchanged) | Flying side kick | Flying knee |
+| | Dive kick | Flying side kick | Flying knee |
 |---|---|---|---|
 | Free launch, nothing in range | forward max(fwd + 8.5, 16.5) m/s, up 2.8, full gravity | forward clamp(fwd + 10, 23, 30) m/s, up 0.8, 85 % of gravity held off for 0.34 s | hop: forward max(fwd, 6) m/s, up 3.2 |
 | Over 0.42 s from a level start (test) | 6.9 m forward, peak 0.10 m, ends 1.7 m lower | 9.6 m forward, peak 0.01 m, ends 0.36 m lower | 2.3 m forward in 0.38 s |
@@ -316,7 +318,7 @@ unchanged (W used to give the dive kick too). W + A/D is a side kick unless the 
 | Damage, force | 65, 300 | 85, 380 (a `heavy` kick: Riot shield stays open longer) | 65, 300 |
 | Throw, standing trooper (`kickScale` x `KICK_THROW`) | 11.2 m/s away, 3.4 up | 15.4 m/s away, 2.6 up (cap 14) | 23.8 m/s away, 1.4 up (cap 28; was 1.3 away, 10.6 up) |
 | On the Test Range (`air-kicks.mjs`) | body lands 6.8 m away | kill lands 11.4 m away, flat | blasted 23.8 m backward along the floor (was: chest rises 3.1 m) |
-| Player on hit | bounce up 7.6, back 5.4 | bounce up 5.2, back 3.0 | bounce up 5.6, keeps 0.3 of horizontal speed |
+| Player on hit | bounce up 7.6, reverse run-up (5.4–30) | bounce up 5.2, carries forward | bounce up 5.6, keeps 0.3 of horizontal speed |
 
 **The flying knee is slowed** (owner, 2026-12-06; `docs/notes/viewmodels.md`): 0.70 s long, the left knee up by 0.18 s, the switch
 0.24 to 0.38, the hit at `impactAt` 0.38, live to 0.56, held in him to `holdEnd` 0.52. The homing still flies at 12 m/s and gets

@@ -18,7 +18,8 @@
  *  15. A/D: **Roundhouse**. 16. S: **Ground Knee** (`groundKnee`), steps in and pops him up. 17. W: **Ground Side Kick** (`groundSideKick`). 18. No keys: **Sparta Kick**.
  *
  * Every kick: damage and force grow with the speed at the press (`kickSpeedScale`); a landed kick never slows you (the
- * flat speed is kept), refills the dash, the double jump and the jet (`PlayerSystem.refillMoves`), and opens a short window
+ * flat speed is kept, reversing the run-up on a dive kick), refills the dash, the double jump and the jet
+ * (`PlayerSystem.refillMoves`), and opens a short window
  * in which a jump springs off the body (`kickContact`). A man thrown into the air is homed on and juggled (x1.5, `JUGGLE`);
  * a grounded Sparta kick or roundhouse on him is the launch (x1.75, `LAUNCH`). The leg throws the dead in front of it
  * (`gore.punt`), and every thrown body is handed to the flight tracker (`KickFlight`, kickFlight.ts) for wall splats and bowling.
@@ -97,7 +98,6 @@ interface StrikeSpec {
 
 /** Moves that fly or lunge into the man (their keep-speed sets an up speed, or is the lunge's). */
 const AIR_UP: Partial<Record<KickMove, number>> = {
-  diveKick: DIVE_KICK.bounceUp,
   flyingSideKick: FLYING_SIDE_KICK.bounceUp,
   flyingKnee: FLYING_KNEE.bounceUp,
   tornadoL: TORNADO.bounceUp,
@@ -228,6 +228,8 @@ export class Kick {
   private sideCruise = 0;
   /** The flat way the kick goes when it is not the view's (wall, slide, dash, vault, ledge, boost). */
   private readonly aimDir = new THREE.Vector3();
+  /** Horizontal direction of travel before dive-kick homing steers or brakes the player. */
+  private readonly diveDir = new THREE.Vector3();
   /** Wall kick: the wall's normal, out of it. Nothing behind the wall's plane is struck. */
   private readonly wallN = new THREE.Vector3();
 
@@ -659,7 +661,7 @@ export class Kick {
       && !this.bounced && this.magnetTarget?.alive && this.timer < spec.liveEnd) {
       // At the move's homing speed, or faster when the body already is (a kick never slows you, C7).
       const v = this.ctx.player.velocity;
-      this.steerMagnet(this.magnetTarget, Math.max(this.magnetSpeedOf(this.mode), Math.hypot(v.x, v.z)));
+      this.steerMagnet(this.magnetTarget, Math.max(this.magnetSpeedOf(this.mode), Math.hypot(v.x, v.z)), dt);
       // Chambered air kicks (flying knee & flying side kick) land after their coil/switch: glide in to striking
       // distance by `impactAt` and wait beside him until the strike lands, instead of flying into him while chambered.
       if ((this.mode === 'flyingKnee' || this.mode === 'flyingSideKick') && this.hitCount === 0) {
@@ -1026,10 +1028,14 @@ export class Kick {
     this.cue('diveKick', 'start');
 
     const target = this.findMagnetTarget(DIVE_KICK.magnetReach, DIVE_KICK.magnetMinDot, flat);
+    // From a standing jump, reverse the kick's launch direction instead of amplifying tiny air drift.
+    if (this.carry > 0.5) this.diveDir.set(p.velocity.x / this.carry, 0, p.velocity.z / this.carry);
+    else if (target) this.aimPoint(target, this.diveDir).sub(p.position).setY(0).normalize();
+    else this.diveDir.copy(flat);
     this.aimLegs(target);
     if (target) {
       this.magnetTarget = target;
-      const speed = Math.max(Math.hypot(p.velocity.x, p.velocity.z) + 4.5, DIVE_KICK.magnetSpeed);
+      const speed = Math.max(this.carry + 4.5, DIVE_KICK.magnetSpeed);
       this.steerMagnet(target, speed);
     } else if (!this.airKickUsed) {
       // No enemy in magnet range: aggressive forward lurch usable as a skill-based 3rd air dash!
@@ -1758,17 +1764,24 @@ export class Kick {
    * Homes the body onto `target` (owner playtest 2026-12-05): the hip point is flown to his chest (or his hips in the air),
    * arriving beside him with the leg's reach to spare, never over his head. Within that, the body is left to the kick.
    */
-  private steerMagnet(target: EnemyInstance, speed: number): void {
+  private steerMagnet(target: EnemyInstance, speed: number, dt = 0): void {
     const p = this.ctx.player;
     const at = this.aimPoint(target, this.scratch);
     const dx = at.x - p.position.x;
     const dz = at.z - p.position.z;
     const horiz = Math.hypot(dx, dz);
     const stop = Math.max(0.5, LEG_REACH[this.mode ?? 'diveKick'] * KICK_CONTACT.arrive);
-    if (horiz <= stop) return;
+    if (horiz <= stop && this.mode !== 'diveKick') return;
     const dy = at.y - (p.eye.y - KICK_CONTACT.hipDrop);
     const eta = Math.max((horiz - stop) / speed, 0.12);
     const vy = clamp(dy / eta, -KICK_CONTACT.maxDrop, 5.5);
+    if (this.mode === 'diveKick') {
+      // Keep the target in front until the boots extend, even on the first frame of a fast approach.
+      // Within reach, still close the vertical gap to the chest.
+      if (horiz <= stop) return this.setAirVelocity(0, vy, 0);
+      const timeLeft = Math.max(DIVE_KICK.impactAt - this.timer, dt, 1 / 240);
+      speed = Math.min(speed, (horiz - stop) / timeLeft);
+    }
     this.setAirVelocity((dx / horiz) * speed, vy, (dz / horiz) * speed);
   }
 
@@ -2330,7 +2343,7 @@ export class Kick {
           c.fx.kneeBoom?.(this.contact);
         }
 
-        // Movement payoff on first enemy contact: the speed is kept, with each air kick's own up-bounce.
+        // Movement payoff on first enemy contact, with each air kick's own bounce.
         if (!this.bounced) this.onFirstEnemyContact(move, flat);
         // A landed kick (it damaged him): the moves come back and a jump springs off him.
         if (!res.blocked || res.armour === 'broken' || res.dealt > 0) {
@@ -2405,7 +2418,7 @@ export class Kick {
 
   /**
    * The movement on a kick's first contact (3.2): the flat speed is kept, at least what it was at the press (`carry`), along
-   * the way the body is going, and each air kick keeps its own up-bounce. The dash kick and the back kick keep their own
+   * the way the body is going except when pushing off with a dive kick. The dash kick and the back kick keep their own
    * `carry` (the lunge's dash speed is a burst nothing keeps); the boost keeps max(carry, 22) and bounces 4 up. The knee,
    * the vault, the ledge and the hop leave the body's path alone.
    */
@@ -2416,6 +2429,12 @@ export class Kick {
     this.groundHoming = false;
     const p = this.ctx.player;
     const R = KICK_RULES.keepSpeed;
+    if (move === 'diveKick') {
+      this.airKickUsed = false;
+      const back = Math.min(R.cap, Math.max(this.carry, DIVE_KICK.bounceBack));
+      this.setAirVelocity(-this.diveDir.x * back, DIVE_KICK.bounceUp, -this.diveDir.z * back);
+      return;
+    }
     let tx = p.velocity.x;
     let tz = p.velocity.z;
     const ts = Math.hypot(tx, tz);
@@ -2436,8 +2455,8 @@ export class Kick {
     const up = AIR_UP[move];
     if (up !== undefined) {
       this.airKickUsed = false;
-      // The dive kick and the side kick spring up off his chest; the knee, tornado and wall kick keep a higher rise.
-      const vy = move === 'diveKick' || move === 'flyingSideKick' ? up : Math.max(p.velocity.y, up);
+      // The side kick springs up off his chest; the knee, tornado and wall kick keep a higher rise.
+      const vy = move === 'flyingSideKick' ? up : Math.max(p.velocity.y, up);
       this.setAirVelocity(tx * keep, vy, tz * keep);
       return;
     }
