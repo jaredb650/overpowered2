@@ -66,7 +66,7 @@ describe('bare hands', () => {
     expect(target.hits[1]!.amount).toBeCloseTo(18 * PUNCHES[load].mult);
   });
 
-  it('alternates buffered taps, restarts on the left after a pause and only plays air on misses', () => {
+  it('jabs left on buffered taps and after a pause, playing only air on misses', () => {
     const swing = vi.spyOn(r.ctx.viewmodel, 'swing');
     r.tap('fire');
     r.run(0.07);
@@ -74,7 +74,7 @@ describe('bare hands', () => {
     r.run(0.6);
     r.tap('fire');
     r.run(0.24);
-    expect(swing.mock.calls.map(([move]) => move)).toEqual(['light1', 'light2', 'light1']);
+    expect(swing.mock.calls.map(([move]) => move)).toEqual(['light1', 'light1', 'light1']);
     expect(r.record.sounds.filter(id => id.startsWith('fist_'))).toEqual(Array(3).fill('fist_swing'));
   });
 

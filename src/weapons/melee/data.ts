@@ -201,9 +201,6 @@ const punch: MeleeSwing = {
   reach: 1.42, arc: 0.54, width: 0.17, shake: 0.06, hitStop: 0.012, killStop: 0.034,
   kick: [-0.012, -0.01, -0.004], fov: 0.8, sound: 'fist_swing', pitch: 1.25,
 };
-const quickRight: MeleeSwing = {
-  ...punch, move: 'light2', sweep: [-1, 0], kick: [-0.014, 0.012, 0.005], pitch: 1.14,
-};
 const powerPunch: MeleeSwing = {
   ...punch, move: 'heavyUp', seconds: 0.29, impact: 0.34, mult: 2, reach: 1.66, force: 114,
   shake: 0.14, hitStop: 0.024, killStop: 0.054, pitch: 0.86, fov: 2, lean: [0.006, -0.011, -0.008], kick: [-0.022, 0.024, 0.014],
@@ -223,7 +220,7 @@ export const PUNCHES: Record<SwordLoad, MeleeSwing> = {
 
 export const MELEE: Record<MeleeId, MeleeDef> = {
   fists: {
-    chain: [punch, quickRight], comboWindow: 0.44, liveFraction: 0.25, step: 0.42, stepSpeed: 6, pointBlank: 0.36,
+    chain: [punch], comboWindow: 0.44, liveFraction: 0.25, step: 0.42, stepSpeed: 6, pointBlank: 0.36,
     type: 'melee', heads: true, slices: false, flesh: 'fist_hit', machine: 'fist_plate',
     armourSound: 'fist_plate', wall: 'fist_wall', wallDecal: 'crack', sparks: 0,
   },

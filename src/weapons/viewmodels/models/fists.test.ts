@@ -23,10 +23,10 @@ function hands() {
 
 describe('bare-handed punches', () => {
   for (const [load, minDepth, lead] of [
-    [null, 0.8, true], [null, 0.8, false], ['up', 0.88, false], ['left', 0.62, true], ['right', 0.62, false],
+    [null, 0.8, true], ['up', 0.88, false], ['left', 0.62, true], ['right', 0.62, false],
     ['overhead', 0.77, false], ['thrust', 0.6, false],
   ] as const) {
-    const swing = load ? PUNCHES[load] : lead ? jab : MELEE.fists.chain[1]!;
+    const swing = load ? PUNCHES[load] : jab;
     it(`${swing.move} leads with the shoulder, coasts through a miss and settles after the pullback`, () => {
       const { left, right, pose, punch, a } = hands();
       const wrist = lead ? left : right;
