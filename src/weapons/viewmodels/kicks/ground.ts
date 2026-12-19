@@ -548,64 +548,83 @@ export const STOMP_FINISHER_TIMING = { duration: 0.72, impactAt: 0.28 } as const
  * Times are fractions of the boot animation. Every path converges on the same plant under the camera. */
 export const STOMP_FINISHERS = [
   // Original straight drop.
-  { ...POSES.finisher, side: 1, apex: 0.24, drive: 0.30, release: 0.70, twist: 0 },
-  // Short left lift, heel angled in, quick pull back out to the side.
+  { ...POSES.finisher, leg: 'R', apex: 0.24, drive: 0.30, release: 0.70, twist: 0 },
+  // Heel first from low on the left. Drag the heel back along the ground before lifting it away.
   {
-    ...POSES.finisher, side: -1, apex: 0.21, drive: 0.27, release: 0.62, twist: -0.13,
-    liftMid: [0.17, -0.38, -0.70], poised: [0.065, -0.016, -0.66],
-    poleChamber: [0.19, 1, 0.16], toePoised: [-0.22, 0.82, -0.52], retractMid: [0.23, -0.46, -0.75],
+    ...POSES.finisher, leg: 'L', apex: 0.18, drive: 0.215, release: 0.53, twist: 0.35,
+    hipChamber: [0.30, -0.48, -0.24], hipCrush: [0.25, -0.43, -0.18],
+    liftMid: [0.34, -0.54, -0.65], poised: [0.30, -0.18, -0.69],
+    poleChamber: [0.58, 0.74, -0.38], poleCrush: [0.62, 0.85, -0.15],
+    toePoised: [0.27, 0.96, 0.05], toeCrush: [0.29, 0.94, -0.16],
+    retractMid: [0.22, -0.36, -0.95],
   },
-  // Flare the right knee wide, drive diagonally in and turn the boot under load.
+  // Turn the whole leg broadside. The hip stays outside the right edge while the boot cuts across the head.
   {
-    ...POSES.finisher, side: 1, apex: 0.25, drive: 0.285, release: 0.67, twist: -0.27,
-    liftMid: [0.28, -0.32, -0.65], poised: [0.135, 0.048, -0.64],
-    poleChamber: [0.32, 1, 0.16], toePoised: [-0.30, 0.86, -0.42], retractMid: [0.22, -0.39, -0.71],
+    ...POSES.finisher, leg: 'R', apex: 0.19, drive: 0.235, release: 0.65, twist: -0.09,
+    hip: [0.60, -0.25, -0.19], hipChamber: [0.52, -0.17, -0.26], hipCrush: [0.50, -0.23, -0.20],
+    start: [1.04, -0.58, -0.63], liftMid: [0.61, -0.065, -0.69], poised: [0.35, 0.095, -0.665],
+    crush: [0.075, -0.085, -0.96], retractMid: [0.59, -0.13, -0.78], stow: [1.07, -0.52, -0.65],
+    poleChamber: [-0.36, 0.92, 0.11], poleCrush: [-0.35, 0.92, 0.12],
+    toeStart: [-0.68, 0.38, -0.63], toePoised: [-0.87, 0.28, -0.40], toeCrush: [-0.92, 0.25, -0.30],
   },
-  // Bring the left knee high across centre, pause, then leave the boot planted a beat longer.
+  // Hop, tuck both knees apart and land with the inside edges of the boots together.
   {
-    ...POSES.finisher, side: -1, apex: 0.235, drive: 0.31, release: 0.735, twist: 0.17,
-    liftMid: [0.065, -0.29, -0.66], poised: [-0.04, 0.096, -0.60],
-    poleChamber: [-0.08, 1, 0.16], toePoised: [0.07, 0.92, -0.38], retractMid: [0.08, -0.46, -0.74],
+    ...POSES.finisher, leg: 'both', apex: 0.235, drive: 0.31, release: 0.71, twist: 0.12,
+    hipChamber: [0.17, -0.39, -0.265], hipCrush: [0.15, -0.42, -0.16],
+    liftMid: [0.21, -0.36, -0.72], poised: [0.13, 0.042, -0.62],
+    crush: [0.085, -0.125, -0.96], retractMid: [0.20, -0.55, -0.73],
+    poleChamber: [0.22, 1, 0.10], toePoised: [0.13, 0.86, -0.49], toeCrush: [0.04, 0.93, -0.36],
   },
 ] as const;
 
-const finisherStomp: KickAnim = (f, out) => {
-  const P = STOMP_FINISHERS[f.variant] ?? STOMP_FINISHERS[0];
+function stompLeg(P: typeof STOMP_FINISHERS[number], f: KickFrame, out: KickOut, side: -1 | 1): void {
   const u = f.u;
+  // The trailing foot leaves the floor later and steps out first. Both feet land on the kill cue.
+  const trailing = P.leg === 'both' && side === 1;
   const impact = STOMP_FINISHER_TIMING.impactAt / STOMP_FINISHER_TIMING.duration;
   if (u < impact) {
-    const lift = smooth(u / P.apex);
+    const delay = trailing ? 0.045 : 0;
+    const lift = smooth((u - delay) / (P.apex - delay));
     const coil = Math.sin(clamp01((u - P.apex) / (P.drive - P.apex)) * Math.PI * 0.5);
     const drive = clamp01((u - P.drive) / (impact - P.drive)) ** 1.75;
     along(P.start, P.liftMid, P.poised, lift, _a);
     _a.y += 0.008 * coil;
     _a.z += 0.014 * coil;
     _a.lerp(_tmp.fromArray(P.crush), drive);
+    if (trailing) _a.y -= 0.026 * lift;
     lerp3(P.hip, P.hipChamber, lift, _h);
     _h.y += 0.006 * coil;
     _h.lerp(_tmp.fromArray(P.hipCrush), drive);
     lerp3(P.poleCrush, P.poleChamber, lift * (1 - drive), _pole);
     lerp3(P.toeStart, P.toePoised, lift, _toe).lerp(_tmp.fromArray(P.toeCrush), drive);
   } else {
-    const hold = clamp01((u - impact) / (P.release - impact));
-    const retract = clamp01((u - P.release) / (1 - P.release)) ** 1.3;
+    const release = trailing ? P.release - 0.095 : P.release;
+    const hold = clamp01((u - impact) / (release - impact));
+    const retract = clamp01((u - release) / (1 - release)) ** 1.3;
     const load = Math.sin(hold * Math.PI);
     along(P.crush, P.retractMid, P.stow, retract, _a);
-    _a.x += Math.sin(f.time * 165) * 0.012 * (1 - hold);
+    _a.x += Math.sin(f.time * 165) * (P.leg === 'both' ? 0.003 : 0.012) * (1 - hold);
     _a.y -= 0.030 * load;
     _a.z -= 0.020 * (1 - hold);
     lerp3(P.hipCrush, P.hip, retract, _h);
     _pole.fromArray(P.poleCrush);
     lerp3(P.toeCrush, P.toeStart, retract, _toe);
     _toe.x += P.twist * load;
+    if (trailing) _a.y -= 0.026 * (1 - retract);
   }
-  _h.x *= P.side;
-  _a.x *= P.side;
-  _pole.x *= P.side;
-  _toe.x *= P.side;
+  _h.x *= side;
+  _a.x *= side;
+  _pole.x *= side;
+  _toe.x *= side;
+  setLeg(side === 1 ? out.R : out.L, _h, _a, _pole, _toe);
+}
+
+const finisherStomp: KickAnim = (f, out) => {
+  const P = STOMP_FINISHERS[f.variant] ?? STOMP_FINISHERS[0];
   out.L.visible = out.R.visible = false;
-  setLeg(P.side === 1 ? out.R : out.L, _h, _a, _pole, _toe);
-  out.dip = dipOf(u, 0.66);
+  if (P.leg !== 'R') stompLeg(P, f, out, -1);
+  if (P.leg !== 'L') stompLeg(P, f, out, 1);
+  out.dip = dipOf(f.u, 0.66);
 };
 
 const stompAnim: KickAnim = (f, out) => {

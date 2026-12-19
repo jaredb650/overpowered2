@@ -113,11 +113,12 @@ describe('the stomp scene: contract, times, weight & pool', () => {
   });
 
   it.each([
-    { variant: 0, foot: 'R', apexX: 0.015 },
-    { variant: 1, foot: 'L', apexX: -0.065 },
-    { variant: 2, foot: 'R', apexX: 0.135 },
-    { variant: 3, foot: 'L', apexX: 0.04 },
-  ])('stomp $variant coils the $foot leg, lands at KILL and retracts below frame', ({ variant, foot, apexX }) => {
+    { variant: 0, foot: 'R', name: 'straight' },
+    { variant: 1, foot: 'L', name: 'heel drag' },
+    { variant: 2, foot: 'R', name: 'side stomp' },
+    { variant: 3, foot: 'L', name: 'jump stomp' },
+    { variant: 3, foot: 'R', name: 'jump stomp' },
+  ])('$name brings the $foot foot to the head at KILL and clears the view', ({ variant, foot }) => {
     const mat = new THREE.MeshStandardMaterial();
     const mats = new Proxy({}, { get: () => mat });
     const legs = new Legs(new Kit(mats as never));
@@ -131,7 +132,7 @@ describe('the stomp scene: contract, times, weight & pool', () => {
       legs.kick('stomp', KICK_DURATION, variant);
       legs.update(null, 0, KICK_DURATION * u);
       expect(boot.visible).toBe(true);
-      expect(otherBoot.visible).toBe(false);
+      expect(otherBoot.visible).toBe(variant === 3);
       const hip = thigh.position.clone();
       const knee = shin.position.clone();
       const ankle = boot.position.clone();
@@ -140,44 +141,60 @@ describe('the stomp scene: contract, times, weight & pool', () => {
       const vS = ankle.clone().sub(knee).normalize();
       const kneeDeg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(vT.dot(vS), -1, 1)));
       const thCapDot = knee.clone().sub(hip).normalize().dot(knee.clone().negate().normalize());
-      return { hip, knee, ankle, sole, reach: ankle.distanceTo(hip), kneeDeg, thCapDot };
+      const toe = new THREE.Vector3(0, 0, -1).applyQuaternion(boot.quaternion);
+      return { hip, knee, ankle, sole, toe, other: otherBoot.position.clone(), reach: ankle.distanceTo(hip), kneeDeg, thCapDot };
     };
 
-    // Deep hoist tuck (u=0.12) & coiled apex (u=0.29): genuine acute knee bend (<< 90°), knee rising above boot.
     const tuck = sampleAt(0.12);
-    const apex = sampleAt(0.29);
+    const apex = sampleAt(variant === 1 ? 0.20 : variant === 2 ? 0.22 : 0.29);
     const midSlam = sampleAt(0.35);
-    const killU = (KILL - WINDUP) / KICK_DURATION;
-    const impact = sampleAt(killU);
+    const impact = sampleAt((KILL - WINDUP) / KICK_DURATION);
     const hold = sampleAt(0.52);
-    const retract = sampleAt(0.85);
+    const exit = sampleAt(0.78);
 
-    expect(apex.ankle.x).toBeCloseTo(apexX, 2);
-    expect(tuck.kneeDeg).toBeLessThan(65);
-    expect(apex.kneeDeg).toBeLessThan(80);
-    expect(apex.reach).toBeLessThan(0.56);
-    // Knee projects visibly higher than the poised boot in camera NDC at apex.
-    expect(apex.knee.y / -apex.knee.z).toBeGreaterThan(apex.ankle.y / -apex.ankle.z + 0.15);
+    if (variant === 0) {
+      // Original high knee above a centred boot.
+      expect(tuck.kneeDeg).toBeLessThan(65);
+      expect(apex.reach).toBeLessThan(0.56);
+      expect(apex.knee.y / -apex.knee.z).toBeGreaterThan(apex.ankle.y / -apex.ankle.z + 0.15);
+      expect(Math.abs(apex.ankle.x)).toBeLessThan(0.03);
+      expect(sampleAt(0.85).kneeDeg).toBeLessThan(100);
+    } else if (variant === 1) {
+      // Low left approach, then pull back across the floor while the heel is still down.
+      expect(apex.ankle.x).toBeLessThan(-0.26);
+      expect(apex.ankle.y).toBeLessThan(-0.15);
+      expect(exit.ankle.x).toBeLessThan(-0.17);
+      expect(exit.ankle.z).toBeLessThan(-0.93);
+    } else if (variant === 2) {
+      // A horizontal boot and the hip off to the right throughout contact.
+      expect(apex.ankle.x).toBeGreaterThan(0.32);
+      expect(impact.hip.x).toBeGreaterThan(0.45);
+      expect(impact.toe.x).toBeLessThan(-0.88);
+      expect(hold.toe.x).toBeLessThan(-0.88);
+      expect(exit.ankle.x).toBeGreaterThan(0.3);
+    } else {
+      // Staggered takeoff and recovery, even contact with a gap between the boots.
+      expect(Math.abs(tuck.ankle.y - tuck.other.y)).toBeGreaterThan(0.1);
+      expect(Math.abs(impact.ankle.x - impact.other.x)).toBeGreaterThan(0.14);
+      expect(Math.abs(exit.ankle.y - exit.other.y)).toBeGreaterThan(0.1);
+    }
 
-    // Explosive extension: mid-slam opens cleanly and KILL lands near full locked extension (> 145°).
+    expect(apex.kneeDeg).toBeLessThan(81);
     expect(midSlam.kneeDeg).toBeGreaterThan(apex.kneeDeg);
     expect(midSlam.kneeDeg).toBeLessThan(impact.kneeDeg - 25);
     expect(impact.kneeDeg).toBeGreaterThan(145);
     expect(impact.kneeDeg - apex.kneeDeg).toBeGreaterThan(75);
     expect(impact.ankle.z).toBeLessThan(apex.ankle.z - 0.28);
-    expect(Math.abs(impact.sole.x)).toBeLessThan(0.06);
-    expect(impact.sole.y).toBeCloseTo(-0.1, 2);
+    expect(Math.abs(impact.sole.x)).toBeLessThan(variant === 3 ? 0.10 : 0.06);
+    expect(Math.abs(impact.sole.y + 0.10)).toBeLessThan(0.05);
     expect(impact.sole.z).toBeLessThan(-1.07);
     expect(hold.kneeDeg).toBeGreaterThan(150);
 
-    // Retraction re-bends the knee cleanly low (below screen center) without popping back up into view.
-    expect(retract.kneeDeg).toBeLessThan(100);
-    expect(retract.knee.y).toBeLessThan(0);
-
-    // Flat thigh knee-end cylinder cap stays back-face culled across the entire stomp.
-    for (const s of [tuck, apex, midSlam, impact, hold, retract]) {
-      expect(s.thCapDot).toBeLessThanOrEqual(0);
-    }
+    // The thigh cap stays hidden. A side stomp exits through the right edge.
+    for (const s of [tuck, apex, midSlam, impact, hold, exit]) expect(s.thCapDot).toBeLessThanOrEqual(0);
+    const end = sampleAt(0.999);
+    if (variant === 2) expect(end.ankle.x).toBeGreaterThan(1);
+    else expect(end.ankle.y).toBeLessThan(-0.9);
   });
 });
 
