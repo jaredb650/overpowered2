@@ -1050,13 +1050,36 @@ to the synth gore at load.
 | `sword_flesh` | 3 | `limb_sever` |
 | `blood_spill` | 3 | `blood_spurt` |
 
+## Movement and combat recordings
+
+The 52 cues in `src/audio/action.ts` play ElevenLabs samples from `public/audio/sfx/action/`.
+They inherit spatial settings, priorities and voice limits from the recipes below. The bank matches the
+numbered takes at load. For a single take, divide its target level by its measured 50 ms loudness.
+
+Pressing C in the air plays one of three `slam_start` rushes. The velocity-controlled `slam_fall_loop`
+adds wind until contact. The floor hit picks one of three `slam_impact` takes. A jump off that impact
+plays `slam_bounce`. The airborne cues have no pitched oscillator even during loading. Air assassinations
+keep their separate dive. The concrete footstep trio, ordinary jump, landing, tracked slide recording
+and weapon-specific gun recordings are unchanged.
+
+Each sample has a procedural fallback for loading and failed downloads. The following names refer to
+the fallback entries. Strip the final `_synth` for the corresponding gameplay cue.
+
+- **Fast fall and launch** — `slam_start_synth`, `slam_fall_loop_synth`, `slam_impact_synth`, `slam_bounce_synth`, `dash_synth`, `double_jump_synth`, `jump_pad_synth`, `land_hard_synth`, `speed_wind_loop_synth`
+- **Slides and wall runs** — `slide_start_synth`, `slide_loop_synth`, `slide_stop_synth`, `slide_jump_synth`, `wallrun_start_synth`, `wallrun_loop_synth`, `wallrun_slip_synth`, `wall_kick_synth`
+- **Body and surfaces** — `mantle_synth`, `vault_over_synth`, `gear_rustle_synth`, `hand_plant_synth`, `boot_scuff_synth`, `footstep_metal_synth`, `footstep_grate_synth`, `footstep_dirt_synth`, `footstep_glass_synth`
+- **Incoming fire** — `enemy_smg_synth`, `enemy_pistol_synth`, `enemy_shotgun_synth`, `enemy_rocket_fire_synth`, `sniper_fire_synth`, `ricochet_synth`, `revolver_ricochet_synth`, `bullet_flyby_synth`
+- **Hit feedback** — `hit_marker_synth`, `hit_marker_head_synth`, `hit_marker_kill_synth`, `hit_marker_armor_synth`, `player_hurt_synth`, `player_hurt_heavy_synth`
+- **Weapon handling** — `weapon_draw_synth`, `weapon_draw_heavy_synth`, `weapon_holster_synth`, `weapon_dry_synth`, `fire_select_synth`, `reload_mag_out_synth`, `reload_mag_in_synth`, `reload_bolt_synth`, `reload_shell_in_synth`, `revolver_cock_synth`, `grenade_pin_synth`, `grenade_throw_synth`
+
 ## Synthesized catalogue
 
-Rendered at load. x4 means four rendered variants behind one id.
+Rendered at load. x4 means four rendered variants behind one id. For cues listed above, these are the
+recipe names and variant counts for fallback playback. The game uses the recordings once decoded.
 
 ### Weapons
 
-- **Gimlet** (the carbine on key 1, 2026-11-15): a synthesized stand-in, to swap for a real one: `fire_select` (R held: the selector to bursts at 1.12 and back to auto at 0.92, the launcher's grip taken at 0.8 and let go at 1, a detent click and a small clack, foley). The launcher's reload is `revolver_open`, `reload_shell_in` and `revolver_close`; its grenade goes off as a hand grenade, `grenade_explode`
+- **Gimlet** (the carbine on key 1, 2026-11-15): the recorded `fire_select` (R held: the selector to bursts at 1.12 and back to auto at 0.92, the launcher's grip taken at 0.8 and let go at 1, a detent click and a small clack, foley). The launcher's reload is `revolver_open`, `reload_shell_in` and `revolver_close`; its grenade goes off as a hand grenade, `grenade_explode`
 - **Autoraffica** (the machine pistol on key 6, 2026-11-15, weapons-update plan section 14): its shot is the owner's `autoraffica_shot`
   (see Sample packs, the Autoraffica's shot), three a pull 50 ms apart; the can is part of the gun, so there is no bare shot. Stand-ins
   from what is already here, to swap for real ones: hold R plays `fire_select` at 1.3 to switch the smart aim on and 0.92 off; each

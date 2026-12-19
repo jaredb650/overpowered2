@@ -14,6 +14,7 @@ import { player } from './synth/recipes/player';
 import { enemyGear, voices } from './synth/recipes/enemies';
 import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
 import { vehicles } from './synth/recipes/vehicles';
+import { actionSamples } from './action';
 import { frameSounds } from './frame';
 import { world } from './synth/recipes/world';
 import { stealth } from './synth/recipes/stealth';
@@ -217,7 +218,7 @@ const CONFIRM: Partial<MixProfile> = { perFrame: 1, maxVoices: 2 };
 const armourSamples: SoundDef[] = [
   // Three takes, one at random each time. Matched at load like a pack, so 0.4 lands at 0.12.
   {
-    ...MIX.reward, ...CONFIRM, critical: false, volume: 0.4, id: 'armour_stopped', kind: 'sample', loop: false, fallback: 'hit_marker_armor',
+    ...MIX.reward, ...CONFIRM, critical: false, volume: 0.4, id: 'armour_stopped', kind: 'sample', loop: false, fallback: 'hit_marker_armor_synth',
     files: ['armour/armour_stopped_1.mp3', 'armour/armour_stopped_2.mp3', 'armour/armour_stopped_3.mp3'],
   },
   shot('armour_through', 'armour/armour_through.mp3', 'reward', 0.17, 0.362, CONFIRM),
@@ -226,7 +227,7 @@ const armourSamples: SoundDef[] = [
   // Any plate but a helmet coming off, three takes so stripping one enemy never repeats back to back. 0.17 / 0.3 lands at 0.17.
   {
     ...MIX.reward, perFrame: 1, maxVoices: 3, critical: false, volume: 0.17 / 0.3, id: 'plate_destroyed', kind: 'sample', loop: false,
-    fallback: 'hit_marker_armor', files: ['armour/plate_destroyed_1.mp3', 'armour/plate_destroyed_2.mp3', 'armour/plate_destroyed_3.mp3'],
+    fallback: 'hit_marker_armor_synth', files: ['armour/plate_destroyed_1.mp3', 'armour/plate_destroyed_2.mp3', 'armour/plate_destroyed_3.mp3'],
   },
   // A helmet coming off: the signature, like a headshot.
   shot('armour_broken', 'armour/armour_broken.mp3', 'reward', 0.2, 0.299, { perFrame: 1, maxVoices: 3 }),
@@ -311,8 +312,8 @@ const RAGDOLL_HEAVY: Partial<MixProfile> = { ...RAGDOLL_SLAM, family: 'ragdollHe
 /** Knocks and settling: their own small family, short range, the first to go. */
 const RAGDOLL_KNOCK: Partial<MixProfile> = { family: 'ragdollKnock', familyMax: 4, perFrame: 2, priority: 2, near: 5, far: 55 };
 const woundSamples: SoundDef[] = [
-  takes('wound_minor', 3, 'reward', 0.16, 'hit_marker', CONFIRM),
-  takes('wound_crippling', 4, 'reward', 0.21, 'hit_marker', CONFIRM),
+  takes('wound_minor', 3, 'reward', 0.16, 'hit_marker_synth', CONFIRM),
+  takes('wound_crippling', 4, 'reward', 0.21, 'hit_marker_synth', CONFIRM),
   shot('kill_body', 'gore2/kill_body.mp3', 'reward', 0.19, 0.2, CONFIRM),
   // Death and dying, from the body. The men's are cut through a radio, the swarm's are not.
   takes('vox_dying_human', 4, 'voice', 0.22, 'vox_death', VOICE_LINE),
@@ -485,16 +486,16 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'ragdoll_scrape_concrete_loop',
     ['ragdoll_scrape_concrete_loop_1.mp3', 'ragdoll_scrape_concrete_loop_2.mp3'],
-    'flesh', 0.13, 'slide_loop', RAGDOLL_SCRAPE, true,
+    'flesh', 0.13, 'slide_loop_synth', RAGDOLL_SCRAPE, true,
   ),
   ragdollPack(
     'ragdoll_scrape_metal_loop',
     ['ragdoll_scrape_metal_loop_1.mp3', 'ragdoll_scrape_metal_loop_2.mp3'],
-    'flesh', 0.14, 'wallrun_loop', { ...RAGDOLL_SCRAPE, send: 0.09 }, true,
+    'flesh', 0.14, 'wallrun_loop_synth', { ...RAGDOLL_SCRAPE, send: 0.09 }, true,
   ),
   ragdollLoop('ragdoll_scrape_dirt_loop', 'ragdoll_scrape_dirt_loop.mp3', 'flesh', 0.12, 0.152, 'slide_loop', RAGDOLL_SCRAPE),
   ragdollLoop('ragdoll_scrape_wet_loop', 'ragdoll_scrape_wet_loop.mp3', 'flesh', 0.12, 0.0546, 'slide_loop', RAGDOLL_SCRAPE),
-  ragdollLoop('mech_ragdoll_scrape_loop', 'mech_ragdoll_scrape_loop.mp3', 'machine', 0.15, 0.1878, 'wallrun_loop', { ...RAGDOLL_SCRAPE, send: 0.1 }),
+  ragdollLoop('mech_ragdoll_scrape_loop', 'mech_ragdoll_scrape_loop.mp3', 'machine', 0.15, 0.1878, 'wallrun_loop_synth', { ...RAGDOLL_SCRAPE, send: 0.1 }),
 
   // Surface- and velocity-tiered body / limb / head impacts (7 IDs, 27 files).
   ragdollPack(
@@ -553,12 +554,12 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'ragdoll_rustle',
     ['ragdoll_rustle_1.mp3', 'ragdoll_rustle_2.mp3', 'ragdoll_rustle_3.mp3', 'ragdoll_rustle_4.mp3', 'ragdoll_rustle_5.mp3'],
-    'flesh', 0.08, 'gear_rustle', { ...RAGDOLL_FOLEY, near: 3, far: 22 },
+    'flesh', 0.08, 'gear_rustle_synth', { ...RAGDOLL_FOLEY, near: 3, far: 22 },
   ),
   ragdollPack(
     'ragdoll_gear_rattle',
     ['ragdoll_gear_rattle_1.mp3', 'ragdoll_gear_rattle_2.mp3', 'ragdoll_gear_rattle_3.mp3', 'ragdoll_gear_rattle_4.mp3', 'ragdoll_gear_rattle_5.mp3'],
-    'flesh', 0.10, 'gear_rustle', { ...RAGDOLL_FOLEY, near: 3.5, far: 28, send: 0.06 },
+    'flesh', 0.10, 'gear_rustle_synth', { ...RAGDOLL_FOLEY, near: 3.5, far: 28, send: 0.06 },
   ),
   ragdollPack(
     'ragdoll_armor_thud',
@@ -706,7 +707,7 @@ const doorSamples: SoundDef[] = [
   doorSound('door_latch', 0.28, 'bone_crack', { near: 6, far: 42, priority: 6 }),
   doorSound('door_hit', 0.22, 'bone_crack', { near: 6, far: 42, priority: 5, maxVoices: 3 }, true),
   doorSound('door_split', 0.34, 'bone_crack', { near: 8, far: 58, priority: 6, send: 0.14 }, true),
-  doorSound('door_land', 0.115, 'hand_plant', { near: 3, far: 21, priority: 2, send: 0.045 }, true),
+  doorSound('door_land', 0.115, 'hand_plant_synth', { near: 3, far: 21, priority: 2, send: 0.045 }, true),
 ];
 
 /**
@@ -1547,7 +1548,7 @@ const katanaSamples: SoundDef[] = [
   katana('katana_exec_draw_quiet', takesOf('katana_exec_draw_quiet', 2), 0.12, 'weapon_draw_blade', 'foley', KATANA_HANDS),
   katana('katana_exec_stab_twist', takesOf('katana_exec_stab_twist', 2), 0.24, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 9, near: 10, far: 85 }),
   katana('katana_exec_blood_shake', takesOf('katana_exec_blood_shake', 2), 0.14, 'sword_sweep', 'foley', KATANA_HANDS),
-  katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster', 'foley', KATANA_HANDS),
+  katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster_synth', 'foley', KATANA_HANDS),
 ];
 
 /**
@@ -1870,7 +1871,9 @@ const recipes: Recipe[] = [
 ];
 
 function synth(recipe: Recipe): SoundDef {
-  return { ...MIX[recipe.mix], ...recipe.over, id: recipe.id, kind: 'synth', loop: recipe.loop, recipe };
+  // Keep the recipe id (and therefore its render seed) stable behind the sample.
+  const id = actionIds.has(recipe.id) ? recipe.id + '_synth' : recipe.id;
+  return { ...MIX[recipe.mix], ...recipe.over, id, kind: 'synth', loop: recipe.loop, recipe };
 }
 
 /**
@@ -1934,11 +1937,13 @@ const aliases: Record<string, string> = {
   knee_land: 'knee_first_hit',
 };
 
+const action = actionSamples(recipes);
+const actionIds = new Set(action.map(d => d.id));
 const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...action, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );

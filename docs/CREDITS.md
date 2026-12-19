@@ -12,6 +12,19 @@ walls: no text, logos or existing artwork. 39 pictures were generated: 34 kept, 
 or a mark too close to the frame's edge). They were cleaned, cropped, scaled and packed by `tools/craters/pack.py`; the
 sources stay out of git. `docs/notes/fx.md`, "Craters".
 
+## Movement and combat foley
+
+Generated with ElevenLabs Sound Generation on the owner's account on 2026-12-19. The 86 files in
+`public/audio/sfx/action/` are trimmed, filtered and layered mixes. The one-shots are mono MP3s at 160 kbit/s.
+The four loops are crossfaded 16-bit PCM WAVs. All files use 44.1 kHz.
+
+- **Fast fall and launch** — `slam_start_1.mp3`, `slam_start_2.mp3`, `slam_start_3.mp3`, `slam_fall_loop.wav`, `slam_impact_1.mp3`, `slam_impact_2.mp3`, `slam_impact_3.mp3`, `slam_bounce.mp3`, `dash_1.mp3`, `dash_2.mp3`, `dash_3.mp3`, `double_jump.mp3`, `jump_pad.mp3`, `land_hard.mp3`, `speed_wind_loop.wav`
+- **Slides and wall runs** — `slide_start.mp3`, `slide_loop.wav`, `slide_stop.mp3`, `slide_jump.mp3`, `wallrun_start.mp3`, `wallrun_loop.wav`, `wallrun_slip.mp3`, `wall_kick.mp3`
+- **Body and surfaces** — `mantle.mp3`, `vault_over.mp3`, `gear_rustle_1.mp3`, `gear_rustle_2.mp3`, `gear_rustle_3.mp3`, `hand_plant_1.mp3`, `hand_plant_2.mp3`, `hand_plant_3.mp3`, `boot_scuff_1.mp3`, `boot_scuff_2.mp3`, `boot_scuff_3.mp3`, `footstep_metal_1.mp3`, `footstep_metal_2.mp3`, `footstep_metal_3.mp3`, `footstep_metal_4.mp3`, `footstep_grate_1.mp3`, `footstep_grate_2.mp3`, `footstep_grate_3.mp3`, `footstep_grate_4.mp3`, `footstep_dirt_1.mp3`, `footstep_dirt_2.mp3`, `footstep_dirt_3.mp3`, `footstep_dirt_4.mp3`, `footstep_glass_1.mp3`, `footstep_glass_2.mp3`, `footstep_glass_3.mp3`, `footstep_glass_4.mp3`
+- **Incoming fire** — `enemy_smg_1.mp3`, `enemy_smg_2.mp3`, `enemy_smg_3.mp3`, `enemy_pistol_1.mp3`, `enemy_pistol_2.mp3`, `enemy_pistol_3.mp3`, `enemy_shotgun_1.mp3`, `enemy_shotgun_2.mp3`, `enemy_shotgun_3.mp3`, `enemy_rocket_fire.mp3`, `sniper_fire.mp3`, `ricochet_1.mp3`, `ricochet_2.mp3`, `ricochet_3.mp3`, `revolver_ricochet.mp3`, `bullet_flyby_1.mp3`, `bullet_flyby_2.mp3`, `bullet_flyby_3.mp3`
+- **Hit feedback** — `hit_marker.mp3`, `hit_marker_head.mp3`, `hit_marker_kill.mp3`, `hit_marker_armor.mp3`, `player_hurt.mp3`, `player_hurt_heavy.mp3`
+- **Weapon handling** — `weapon_draw.mp3`, `weapon_draw_heavy.mp3`, `weapon_holster.mp3`, `weapon_dry.mp3`, `fire_select.mp3`, `reload_mag_out.mp3`, `reload_mag_in.mp3`, `reload_bolt.mp3`, `reload_shell_in.mp3`, `revolver_cock.mp3`, `grenade_pin.mp3`, `grenade_throw.mp3`
+
 ## Original music
 
 Written for this game. Each track is composed as code and rendered by the project's own offline synthesizer (`tools/music`). Every

@@ -232,7 +232,7 @@ describe('parkour sounds', () => {
     step(2);
     ctx.events.emit('player:landed', { impact: 45, slam: true });
     expect(plays.map(o => o.id)).toEqual(['slide_jump']);
-    for (const id of ['slide_jump', 'wallrun_slip']) expect(lookup(id)?.kind).toBe('synth');
+    for (const id of ['slide_jump', 'wallrun_slip']) expect(lookup(id)?.kind).toBe('sample');
   });
 
   it('plays wall climb once per pull step (3 pulls, not every frame)', () => {

@@ -647,7 +647,7 @@ export class MovementFeedback {
     const options = this.stepOpts;
     options.volume = FEEDBACK.footstepVolume * k * (p.crouched ? 0.5 : 1);
     options.pitch = FEEDBACK.footstepPitch + FEEDBACK.footstepPitchFromSpeed * k + (p.wallRunning ? 0.15 : 0);
-    // The first game's trio is the concrete step. Other surfaces get their synthesized set.
+    // The first game's trio is the concrete step. Other surfaces use their own sets.
     const surface = p.wallRunning ? p.wallSurface : p.groundSurface;
     if (!surface || surface === 'concrete') audio.playOneOf(FOOTSTEPS, options);
     else audio.play(`footstep_${surface}`, options);

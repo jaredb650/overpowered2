@@ -233,6 +233,29 @@ describe('budget', () => {
   });
 });
 
+const actionSounds = [...CATALOG.values()].filter(d => (d.file ?? d.files?.[0])?.startsWith('action/'));
+
+describe('movement and combat samples', () => {
+  it('ships each take and keeps the same voice and loop rules while loading', () => {
+    const files = actionSounds.flatMap(d => d.files ?? [d.file!]);
+    expect(files.sort()).toEqual(readdirSync(join(__dirname, '../../public/audio/sfx/action')).map(f => 'action/' + f).sort());
+    for (const d of actionSounds) {
+      expect(lookup(d.fallback!), d.id).toMatchObject({
+        kind: 'synth', loop: d.loop, critical: d.critical, maxVoices: d.maxVoices, priority: d.priority,
+      });
+      if (d.loop) expect(d.file).toMatch(/\.wav$/);
+    }
+  });
+
+  it('uses sampled fast fall, contact and rebound, and varies repeated shots', () => {
+    expect(lookup('slam_fall_loop')).toMatchObject({ kind: 'sample', loop: true });
+    expect(lookup('slam_bounce')).toMatchObject({ kind: 'sample', loop: false });
+    for (const id of ['slam_start', 'slam_impact', 'dash', 'enemy_smg', 'enemy_pistol', 'enemy_shotgun', 'ricochet']) {
+      expect(lookup(id)?.files?.length, id).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 describe('sample packs', () => {
   const packs = [...CATALOG.values()].filter(d => d.files);
   const credits = readFileSync(join(__dirname, '../../docs/CREDITS.md'), 'utf8');
@@ -1235,6 +1258,20 @@ describe.skipIf(!report)('real renders', () => {
   it('covers every synthesized id', () => {
     const expected = [...CATALOG.values()].filter(d => d.kind === 'synth').map(d => d.id).sort();
     expect(synths.map(l => l.id).sort()).toEqual(expected);
+  });
+
+  it('decodes the movement and combat takes without clipping, level jumps or loop clicks', () => {
+    for (const sound of actionSounds) {
+      const stats = report!.lines.find(l => l.id === sound.id)!.stats;
+      expect(stats, sound.id).toHaveLength(sound.files?.length ?? 1);
+      const levels = stats.map(s => s.loud);
+      expect(Math.max(...levels) / Math.min(...levels), sound.id).toBeLessThan(1.12);
+      for (const s of stats) {
+        expect(s.peak, sound.id).toBeLessThan(1);
+        expect(s.rms, sound.id).toBeGreaterThan(0.002);
+        if (sound.loop) expect(s.seam, sound.id).toBeLessThan(6);
+      }
+    }
   });
 
   it('decodes every Frame take and keeps the motor loops continuous', () => {
