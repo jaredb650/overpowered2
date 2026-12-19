@@ -1,6 +1,8 @@
 # Bullet Cam for Overpowered 2
 
-**Bullet Cam in solo play.** A confirmed finishing shot gets a close tracking shot and a cut to the real impact. Hold fire to continue a burst as the body reacts. Release to stop. A fresh trigger press during flight jumps to the final approach and buffers the press for the weapon. Jump, dash or reload returns to first person immediately. Switch **Bullet camera** off in Controls and view. Reduced motion defaults it off.
+**Bullet Cam in solo play.** A confirmed finishing shot gets a close tracking shot and a cut to the real impact. Hold fire to continue a burst as the body reacts. Press and hold Slide (left Ctrl or C by default) during the replay to slow it further. Release to stop. A fresh trigger press during flight jumps to the final approach and buffers the press for the weapon. Jump, dash or reload returns to first person immediately. Switch **Bullet camera** off in Controls and view. Reduced motion defaults it off.
+
+See the [footage and range comparison](../research/bullet-camera.md) for the second camera pass.
 
 ## What Max Payne 3 does
 
@@ -34,13 +36,13 @@ The [camera path](../../src/player/bulletCam.ts) is independent of rendering and
 
 ### Playback timing
 
-These are OP2 values. At 16 m the sequence lasts about **3.25 seconds** at normal playback. The demo adds a 55 ms lead-in.
+These are OP2 values. At 16 m the sequence lasts about **2.49 seconds** at normal playback. The demo adds a 55 ms lead-in.
 
 | Beat | Duration | Direction |
 | --- | ---: | --- |
-| Chase | 650–1,050 ms | Follow the round from the side. The demo uses a trailing lens. |
-| Approach | 500 ms | Cut with 0.9 m left for a round or 1.46 m for a spear or stake. Move closer as the nose approaches the target. |
-| Reaction | 1,950 ms | Show contact, ease the camera back and widen to 48°. Run world time at up to 15% and live player time at up to 23%. |
+| Chase | 500–880 ms | Swing from a side view to a trailing angle. Both the live camera and the demo use the same move. |
+| Approach | 380 ms | Cut with 0.9 m left for a round or 1.46 m for a spear or stake. Move closer as the nose approaches the target. |
+| Reaction | 1,450 ms | Kick back briefly, then widen for the fall. World time ramps from 15% to 39%. Player time starts at 23% and rises with the world once it catches up. |
 
 In the first-person baseline, the soldier was small enough that the first joint to move was hard to read. The side view separated the approaching round from the body. Adding the flash before the cut connected the shot to the player's hands. The first version clipped the start of the approach on narrow displays. Leading the side camera closer to the incoming round fixed the 4:3 projection tests. The heavy take also shows a limit of close-ups. Debris can cover the pose. Adjust the camera or shorten the hold before adding more effects.
 
@@ -56,4 +58,4 @@ Wave clears and marked mission endings still qualify, including a final target t
 
 **Keep the burst visible.** Each follow-up uses the fired ray’s origin, direction and stop, including the first corpse it struck. Instances replace normal tracers in this view. The camera slows their final travel for readability, so the visual can trail the underlying hit. Misses can pass the falling body. The weapon still controls cadence, ammunition and recoil.
 
-**Return control.** Only the draw borrows the game lens. Restore the camera, viewmodel visibility and tracer layer even when drawing throws. Pause, death, damage and run changes release the director's own time request and restore the HUD. The flight and reaction run for a fixed duration regardless of firing. Longer player-controlled slow motion remains a demo experiment.
+**Return control.** Only the draw borrows the game lens. Restore the camera, viewmodel visibility and tracer layer even when drawing throws. Pause, death, damage and run changes release the director's own time request and restore the HUD. A fresh Slide press stretches both the flight and reaction to 48% playback while held. The weapon and world clocks slow together. An existing slide carries through without stretching the shot.

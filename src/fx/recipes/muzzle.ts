@@ -629,7 +629,24 @@ export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width:
   augerSpall: { color: hot(0xff9a4a, 0.5), width: 0.005, life: 0.18, core: 1.5, minPx: 0.5 },
 };
 
+// Conventional rounds in bullet time leave a short, cold wake. Energy weapons,
+// incendiaries and the Auger's authored vortex keep their distinct effects.
+const BALLISTIC = new Set<LineTracerKind>([
+  'bullet', 'heavy', 'enemy', 'carbine', 'pistol', 'scout', 'scoutLong', 'snipe', 'sabot',
+  'ap', 'hp', 'plusP', 'flechette', 'needle', 'mattockBuck', 'mattockDart', 'mattockSlug',
+]);
+const MIST = hot(0xd4dcea, 0.9);
+const NO_HEAT = hot(0, 0);
+
 export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {
+  if (BALLISTIC.has(kind) && core.ctx.time.slowmo < 0.75) {
+    const f = TRACERS[kind];
+    const thin = kind === 'mattockBuck' || kind === 'mattockDart' || kind === 'flechette';
+    const seed = to.x * 7 + to.y * 13 + to.z * 3 + core.now;
+    core.vapor.add(from, to, core.now, f.speed, 0.15, MIST, thin ? 0.28 : 0.52,
+      thin ? 0.009 : Math.max(0.014, f.width), 0.065, NO_HEAT, seed);
+    return;
+  }
   if (kind === 'auger') {
     augerTracer(core, from, to);
     return;

@@ -380,6 +380,10 @@ Office start no longer hangs 9.8 cm up in the desk for seconds: the player is pu
 it, and a test holds that to 12 places. `lookScale` is 1 unless scoped. There is no strafe roll, because any roll on foot reads as
 a tilted crosshair. Only slides, wall runs, kicks, shake and death roll, and all of them return to exactly 0.
 
+## Bullet camera
+
+The solo [director](../../src/player/bulletDirector.ts) borrows the lens for a confirmed finish. [BulletCam](../../src/player/bulletCam.ts) sweeps both shoulders, preferring the one the target faces, and frames low hits relative to chest height. Flight takes 500–880 ms plus a 380 ms final approach. The 1.45 s reaction starts at 15% world speed and rises to 39%. A new Slide press during playback stretches both clocks to 48% while held. Jump, dash and reload exit. See [controls and eligibility](../proposals/bullet-cam.md) and the [footage comparison](../research/bullet-camera.md).
+
 ## Tuning knobs
 
 `MOVE`, `VIEW` and `FEEDBACK` all live in `src/player/tuning.ts`, as plain mutable objects, so `__movement.MOVE.airAccel = 1`

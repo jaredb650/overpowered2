@@ -3,6 +3,10 @@
 Owned files: `src/audio/**`, `src/sandbox/audio.ts`, `public/audio/sfx/**`, `public/audio/ost/**`, `tools/music/**`, `docs/CREDITS.md`. The ids below are stable. `src/audio/audio.test.ts` fails if this list
 falls behind the catalogue, or if any call site in `src/` uses an id that does not resolve.
 
+## Bullet flight in slow motion
+
+[BulletFlight](../../src/weapons/bulletAudio.ts) plays a descending `bullet_flyby` 45 ms behind a local bullet or pellet shot of at least 3 m below 75% world speed. A 140 ms gap on the real clock groups pellets and limits automatic fire. Incoming near misses keep the closest position and use a bounded pitch for `bullet_whizz`. At quarter speed the outgoing round plays at 0.615 pitch before jitter, the pellet volley at 0.715 and the near miss at 0.65. Hit-stop alone leaves normal sound intact. The solo replay uses separate cues for launch, the angle change and contact.
+
 ## How to call it
 
 The Awl scout fires the owner's own recordings, `awl_shot` bare, `awl_suppressed_shot` with `awlCan`, and `awl50_suppressed_shot`

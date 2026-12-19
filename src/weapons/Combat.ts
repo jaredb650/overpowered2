@@ -17,6 +17,7 @@ import type { MuzzleKind } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { BURST_ON, Bursts } from './burst';
 import { EXPLOSIONS, HIT_STOP, PENETRATION, SHAPED_CHARGE, SURFACE_SOUND, SWORD, TUNING, bossHit, type ShapedCharge, type SoundLayer } from './data';
+import { BulletFlight, nearMiss } from './bulletAudio';
 import { Feel } from './Feel';
 import { Flames } from './Flames';
 import { Needles } from './needles';
@@ -237,6 +238,7 @@ export class Combat implements CombatSystem {
   private readonly hopHit: EnemyInstance[] = [];
   /** Cooldowns (`realElapsed`) so single-take gore3 accents never repeat back-to-back under sustained fire. */
   private lastBloodSpritzAt = -Infinity;
+  private readonly flight = new BulletFlight();
   private lastHardFleshAt = -Infinity;
 
   private readonly opts: StrikeOptions = {
@@ -360,6 +362,7 @@ export class Combat implements CombatSystem {
     this.needles.clear();
     spotterReset();
     this.feel.reset();
+    this.flight.reset();
     this.queueLen = 0;
     this.waves.reset();
     this.exploding = false;
@@ -706,8 +709,10 @@ export class Combat implements CombatSystem {
       this.rayDepth = depth;
     }
     r.end.copy(st.end);
-    if (depth === 0 && spec.team === 'player')
+    if (depth === 0 && spec.team === 'player') {
+      this.flight.play(this.ctx, spec, origin, st.end);
       this.ctx.bulletCam?.followRay(spec.source, origin, dir, st.end, st.corpseAt);
+    }
     return r;
   }
 
@@ -1154,6 +1159,7 @@ export class Combat implements CombatSystem {
       this.fireRay(from, dir, spec);
       return;
     }
+    this.flight.play(c, spec, from, head);
     c.bulletCam?.followRay(spec.source, from, dir, head);
     if (spec.tracer) c.fx.tracer(spec.tracerFrom ?? from, head, spec.tracer);
     const o = this.strikeOptions(spec.type ?? 'bullet', spec.source);
@@ -1344,7 +1350,7 @@ export class Combat implements CombatSystem {
         return;
       }
       if (hit.dist2 < WHIZZ_RADIUS * WHIZZ_RADIUS && hit.s > 0.02 && hit.s < 0.98) {
-        this.play(spec.whizz ?? 'bullet_whizz', this.vA.copy(st.origin).addScaledVector(st.dir, limit * hit.s), 0.7, 0.1);
+        nearMiss(c, this.vA.copy(st.origin).addScaledVector(st.dir, limit * hit.s), spec.whizz);
       }
     }
     if (decoy) {

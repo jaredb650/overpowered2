@@ -16,6 +16,7 @@ import { cutPoint, guardCovers } from './melee/deflect';
 import { resolveParryProjectileTarget } from './melee/parry';
 import { resolveRicochetDirection, tankShellReturnDirection } from './melee/ricochet';
 import { deflectFx } from './melee/show';
+import { nearMiss } from './bulletAudio';
 import { closestSegmentPoints } from './geometry';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, wallExit, type Budget } from './penetration';
 import { retarget, turnToward, weave } from './swarm';
@@ -1362,7 +1363,7 @@ export class Projectiles {
     }
     if (!p.whizzed && hit.dist2 < WHIZZ_RADIUS * WHIZZ_RADIUS) {
       p.whizzed = true;
-      c.audio.play('bullet_whizz', { position: this.w.copy(p.position).lerp(end, hit.s), volume: 0.8, pitchJitter: 0.1 });
+      nearMiss(c, this.w.copy(p.position).lerp(end, hit.s), 'bullet_whizz', 0.8);
     }
     return false;
   }

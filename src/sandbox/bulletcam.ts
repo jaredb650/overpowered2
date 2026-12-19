@@ -7,8 +7,8 @@ import { Game, createCtx } from '../core/Game';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Waves } from '../enemies/waves';
 import { HumanoidBone } from '../characters/rig';
-import { BulletCam, ENTRY, REACTION_SCALE } from '../player/bulletCam';
-import { makeRound } from '../player/bulletVisual';
+import { BulletCam, ENTRY, STRETCH } from '../player/bulletCam';
+import { radius, ShotVisual } from '../player/shotVisual';
 
 const V = THREE.Vector3;
 const SCALE = 'bulletCamDemo';
@@ -26,9 +26,10 @@ export default async function bulletcam(params: URLSearchParams) {
   const distance = THREE.MathUtils.clamp(Number(params.get('dist')) || 16, 6, 26);
   const start = new V(0, 0, 13);
   const end = new V(0, 0, 13 - distance);
-  const round = makeRound();
-  render.scene.add(round);
-  round.visible = false;
+  const visual = new ShotVisual();
+  const rings = render.scene.getObjectByName('fx.trailRings');
+  const ringLayers = rings?.layers.mask;
+  let round: THREE.Group | undefined;
   document.getElementById('ui')!.style.visibility = 'hidden';
   ctx.weapons.give('harrow');
   ctx.weapons.switchTo('harrow');
@@ -64,10 +65,11 @@ export default async function bulletcam(params: URLSearchParams) {
 
   function finish() {
     time.popScale(SCALE);
-    render.post.setSpeed(0);
+    render.post.bulletDrift = 0;
     camera.setSeat(null);
     render.viewScene.visible = true;
-    round.visible = false;
+    round?.removeFromParent();
+    if (rings && ringLayers !== undefined) rings.layers.mask = ringLayers;
     shot = null;
   }
 
@@ -94,12 +96,12 @@ export default async function bulletcam(params: URLSearchParams) {
     ctx.viewmodel.fire();
     ctx.fx.muzzleFlash(ctx.viewmodel.muzzle(new V()), dir, 'carbine');
     if (contact && contact.enemy === target && !params.has('baseline')) {
-      shot = BulletCam.plan(origin, contact.point, clear, params.has('left') ? -1 : 1);
+      shot = BulletCam.replay(origin, contact.point, dir, radius.round, clear, params.has('left') ? -1 : 1, target.center.y);
     }
     if (!shot) return impact();
+    rings?.layers.disableAll();
     elapsed = -0.055;
     time.pushScale(SCALE, 0, 0, 0, true);
-    round.quaternion.setFromUnitVectors(new V(0, 0, 1), dir);
   }
 
   // Stage before Game's RAF so contact runs before this frame's physics, effects and draw.
@@ -111,7 +113,7 @@ export default async function bulletcam(params: URLSearchParams) {
       if (requested && wait >= 0.85) launch();
     }
     if (!shot) return;
-    const rate = stretch ? 0.48 : 1;
+    const rate = stretch ? STRETCH : 1;
     const before = elapsed;
     elapsed += time.realDt * rate;
     if (elapsed < 0) return;
@@ -121,21 +123,24 @@ export default async function bulletcam(params: URLSearchParams) {
       ctx.audio.play('bullet_whizz', { pitch: 0.65, unaffectedByTime: true });
     }
     const cam = shot.sample(elapsed);
+    if (before < cam.cut && elapsed >= cam.cut)
+      ctx.audio.play('bullet_flyby', { pitch: 0.74, volume: 0.7, unaffectedByTime: true });
     if (elapsed >= cam.contact) {
-      time.pushScale(SCALE, REACTION_SCALE * rate, 0, 0, true);
       impact();
+      time.pushScale(SCALE, cam.reactionScale(elapsed) * rate, 0, 0, true);
     }
     if (elapsed >= cam.duration) return finish();
     seat.position.copy(cam.eye);
     delta.subVectors(cam.look, cam.eye);
     seat.yaw = Math.atan2(-delta.x, -delta.z);
     seat.pitch = Math.atan2(delta.y, Math.hypot(delta.x, delta.z));
-    round.position.copy(cam.bullet).addScaledVector(dir, -0.037);
+    round = visual.place('round', cam, [], elapsed);
+    if (!round.parent) render.scene.add(round);
     round.visible = elapsed < cam.contact + ENTRY;
   };
   render.beforeDraw!.add(() => {
     if (!shot || elapsed < 0) return;
-    render.post.setSpeed(elapsed < shot.cut ? 0.88 : 0);
+    render.post.bulletDrift = shot.drift * (stretch ? STRETCH : 1);
     render.camera.fov = shot.fov;
     render.camera.updateProjectionMatrix();
   });

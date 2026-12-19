@@ -236,6 +236,8 @@ export interface GameSystem {
 export type GradeName = 'default' | 'bloodthirst' | 'hellfire' | 'berserk' | 'slowmo' | 'adrenaline' | 'overdrive' | 'death' | 'thermal' | 'blackout';
 
 export interface PostFx {
+  /** Signed lateral motion during a bullet camera draw. */
+  bulletDrift?: number;
   /** Crossfades the colour grade. */
   setGrade(name: GradeName, blendSeconds?: number): void;
   /** Additive full-screen flash that decays over `seconds`. */

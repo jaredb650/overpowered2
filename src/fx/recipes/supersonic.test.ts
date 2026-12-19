@@ -101,3 +101,23 @@ describe('the fast rifle round (scout, scoutLong)', () => {
     expect(live(core.vapor.ring, core.now)).toBeLessThan(VAPOR_CAP / 4);
   });
 });
+
+it('uses cold vapor for ordinary bullet-time shots and keeps energy weapons distinct', () => {
+  const { core } = makeCore();
+  core.ctx.time.slowmo = 0.25;
+  const from = new THREE.Vector3(0, 1, 0);
+  const to = new THREE.Vector3(0, 1, -35);
+  for (const kind of ['carbine', 'enemy', 'mattockBuck', 'scoutLong'] as const) tracer(core, from, to, kind);
+  expect(live(core.lines.ring, core.now)).toBe(0);
+  const v = core.vapor.ring;
+  expect(live(v, core.now)).toBe(4);
+  for (let i = 0; i < v.cap; i++) {
+    if (v.deaths[i] <= core.now) continue;
+    expect(Array.from(v.data.slice(i * v.stride + 16, i * v.stride + 19))).toEqual([0, 0, 0]);
+  }
+  tracer(core, from, to, 'plasma');
+  expect(live(core.lines.ring, core.now)).toBe(1);
+  core.ctx.time.slowmo = 1;
+  tracer(core, from, to, 'carbine');
+  expect(live(core.lines.ring, core.now)).toBe(2);
+});

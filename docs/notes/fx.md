@@ -202,6 +202,10 @@ trail.stop();
 
 Camera shake and hit-stop are not done here. Callers own those. Explosions do fire `post.chromatic` and `post.radialBlur`, scaled by distance.
 
+## Bullet camera and slow motion
+
+[ShotVisual](../../src/player/shotVisual.ts) batches the shot and [vapor strips](../../src/player/bulletVisual.ts) by projectile type. The strips use ordinary alpha blending, follow the flight axis and advance on replay time. The close-up hides first-person lines, hot wakes and rings for the draw. The composite smears the periphery toward the moving vanishing point. Below 75% world speed [ordinary ballistic rays](../../src/fx/recipes/muzzle.ts) use the world vapor layer with zero heat and 150 ms of world-time linger. Normal-speed tracers and specialized energy effects retain their own recipes.
+
 ## Tuning
 
 | Where | What |
