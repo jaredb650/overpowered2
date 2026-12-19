@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { reports } from './reports.js';
 
 const google = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const day = 86400;
@@ -133,6 +134,10 @@ async function send(env, input) {
 
 async function handle(path, env, input) {
   switch (path) {
+    case '/records':
+    case '/screenshot':
+    case '/triage':
+    case '/delete-record': return reports(path, env, input);
     case '/audience': return audience(env);
     case '/tips': return tips(env);
     case '/drafts': return (await env.DB.prepare('SELECT * FROM newsletter_drafts ORDER BY updated DESC LIMIT 100').all()).results;
@@ -162,10 +167,10 @@ export function makeAdmin(keys = google) {
       if (path === '/config' && req.method === 'GET') return reply({ clientId: env.GOOGLE_CLIENT_ID || '' });
       if (!(await env.LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'unknown' })).success) return reply({ error: 'Try again in one minute.' }, 429);
       if (!await authorize(req.headers.get('Authorization'), env, keys)) return reply({ error: 'Owner sign-in required.' }, 401);
-      const write = ['/save', '/send', '/remove'].includes(path);
-      if (req.method !== (write ? 'POST' : 'GET')) return reply({error:'Method not allowed.'}, 405);
+      const post = ['/save', '/send', '/remove', '/records', '/screenshot', '/triage', '/delete-record'].includes(path);
+      if (req.method !== (post ? 'POST' : 'GET')) return reply({error:'Method not allowed.'}, 405);
       let input;
-      if (write) {
+      if (post) {
         if (req.headers.get('Content-Type')?.split(';')[0] !== 'application/json' || Number(req.headers.get('Content-Length')) > 65536) return reply({error:'Invalid payload.'}, 400);
         input = await req.json().catch(() => null);
         if (!input || typeof input !== 'object') return reply({error:'Invalid payload.'}, 400);

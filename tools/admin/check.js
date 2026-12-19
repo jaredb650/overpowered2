@@ -17,11 +17,12 @@ const valid = await sign();
 const original = global.fetch;
 afterEach(() => { global.fetch = original; });
 
-function fixture() {
+function fixture(reports) {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
   db.exec('CREATE TABLE pending (expires_at INTEGER); CREATE TABLE confirmations (confirmed_at INTEGER)');
   const env = {
+    REPORTS: reports,
     ADMIN_EMAIL: claims.email, GOOGLE_CLIENT_ID: claims.aud, TIP_LINK_ID: 'link', STRIPE_READ_KEY: 'read',
     SEGMENT_ID: 'updates', FROM: 'OP2 <sender@example.com>', RESEND_API_KEY: 'key',
     LIMIT: { limit: () => ({ success: true }) },
@@ -44,7 +45,7 @@ const draft = { subject: 'New demo', body: '<img src=x>\nHello & welcome', sende
 test('only the public client ID is exposed. Every private route requires authentication', async () => {
   const call = fixture();
   assert.deepEqual(await (await call('config', undefined, '')).json(), { clientId: 'app' });
-  for (const path of ['audience', 'tips', 'drafts', 'save', 'send', 'remove']) {
+  for (const path of ['audience', 'tips', 'drafts', 'save', 'send', 'remove', 'records', 'screenshot', 'triage', 'delete-record']) {
     const r = await call(path, undefined, '');
     assert.equal(r.status, 401);
     assert.match(r.headers.get('Cache-Control'), /no-store/);
@@ -128,4 +129,123 @@ test('audience membership and removal stay scoped to the game segment', async ()
   assert.equal((await call('remove', { id, confirm: 'REMOVE' })).status, 200);
   assert.deepEqual(seen, [['https://api.resend.com/segments/updates/contacts?limit=100', 'GET'],
     ['https://api.resend.com/contacts/' + id + '/segments/updates', 'DELETE']]);
+});
+
+function playtest() {
+  const objects = new Map();
+  const deleted = [];
+  const reads = [];
+  const add = (prefix, row, hours = 0) => {
+    const uploaded = new Date(Date.now() - hours * 3600000);
+    const key = prefix + '/' + (9999999999999 - uploaded.getTime()) + '/' + crypto.randomUUID();
+    objects.set(key, { key, uploaded, json: async () => structuredClone(row),
+      customMetadata: prefix === 'v1' ? { row: JSON.stringify(row) } : {} });
+    return key;
+  };
+  const call = fixture({
+    list({ prefix, limit, include, cursor }) {
+      const start = Number(cursor || 0);
+      const page = [...objects.values()].filter(o => o.key.startsWith(prefix));
+      if (prefix === 'v1/') assert.deepEqual(include, ['customMetadata']);
+      return { objects: page.slice(start, start + limit), cursor: String(start + limit), truncated: start + limit < page.length };
+    },
+    get(key) { reads.push(key); return objects.get(key); },
+    head: key => objects.get(key),
+    delete(key) { deleted.push(key); objects.delete(key); },
+  });
+  const session = crypto.randomUUID();
+  const feedback = { session, id: crypto.randomUUID(), kind: 'feedback', note: '<b>Issue</b>', image: 'data:image/jpeg;base64,/9j/AAAA' };
+  const key = add('diagnostics', feedback);
+  const launch = add('diagnostics', { session, id: crypto.randomUUID(), kind: 'launch' });
+  const play = add('v1', { session, kind: 'play', frames: 600, durationMs: 10000 });
+  const list = async (stream = 'diagnostics', cursor) => (await call('records', { stream, cursor, hours: 24 })).json();
+  return { call, add, key, launch, play, feedback, list, reads, deleted };
+}
+
+test('limits both streams to recent data, reads metadata and keeps screenshots behind a separate owner request', async () => {
+  const { call, add, key, launch, play, feedback, list, reads } = playtest();
+  const expired = add('diagnostics', feedback, 721);
+  add('v1', { kind: 'ready' }, 25);
+  const data = await list();
+  assert.equal(data.rows.length, 2);
+  assert.equal(data.rows[0].note, feedback.note);
+  assert.equal(data.rows[0].state, 'Open');
+  assert.equal(data.rows[0].hasImage, true);
+  assert.ok(!JSON.stringify(data).includes('base64'));
+  assert.ok(!('image' in data.rows[0]));
+  assert.equal(data.rows[1].state, undefined);
+  assert.deepEqual((await list('performance')).rows.map(r => r.key), [play]);
+  assert.deepEqual(reads, [key, launch]);
+  assert.equal((await call('screenshot', { key }, await sign({ email: 'other@example.com' }))).status, 401);
+  assert.equal((await call('screenshot', { key: launch })).status, 404);
+  assert.equal((await call('screenshot', { key: expired })).status, 404);
+  assert.equal((await call('screenshot', { key: play })).status, 400);
+  assert.deepEqual(await (await call('screenshot', { key })).json(), { image: feedback.image });
+  const bad = add('diagnostics', { ...feedback, image: 'data:image/svg+xml,<svg/>' });
+  assert.equal((await call('screenshot', { key: bad })).status, 404);
+});
+
+test('triage follows retries of an incident and supports reopening without changing stored events', async () => {
+  const { call, key, add, launch, feedback, list } = playtest();
+  add('diagnostics', feedback);
+  add('diagnostics', { ...feedback, session: crypto.randomUUID() });
+  for (const state of ['Investigating', 'Resolved', 'Dismissed', 'Open']) {
+    assert.equal((await call('triage', { key, state })).status, 200);
+    assert.deepEqual((await list()).rows.map(r => r.state), [state, undefined, state, 'Open']);
+  }
+  assert.equal((await call('triage', { key: launch, state: 'Resolved' })).status, 400);
+  assert.equal((await call('triage', { key, state: 'Other' })).status, 400);
+  assert.equal((await call('triage', { key, state: 'Resolved' }, '')).status, 401);
+  assert.equal((await list()).rows[0].state, 'Open');
+});
+
+test('rejects malformed list queries and continues a truncated page without overlap', async () => {
+  const { call, add, feedback, list } = playtest();
+  for (const query of [{ hours: 721 }, { cursor: {} }, { stream: 'other' }, { hours: -1 }]) {
+    assert.equal((await call('records', { hours: 24, stream: 'diagnostics', ...query })).status, 400);
+  }
+  assert.equal((await call('records')).status, 405);
+  for (let i = 0; i < 38; i++) add('diagnostics', { ...feedback, id: crypto.randomUUID() });
+  const first = await list();
+  assert.ok(first.cursor);
+  const last = await list('diagnostics', first.cursor);
+  assert.equal(last.cursor, null);
+  assert.equal(new Set(first.rows.concat(last.rows).map(r => r.key)).size, 40);
+});
+
+test('deletion requires the exact allowed object, owner, origin and confirmation', async () => {
+  const { call, add, feedback, deleted, key, play, list } = playtest();
+  const input = { key, confirm: 'DELETE' };
+  assert.equal((await call('delete-record', input, '')).status, 401);
+  assert.equal((await call('delete-record', input, valid, 'https://elsewhere.example')).status, 403);
+  assert.equal((await call('delete-record', { key })).status, 400);
+  for (const path of ['diagnostics/', '../' + key, key + '/other', 'private/' + key, [key]]) {
+    assert.equal((await call('delete-record', { ...input, key: path })).status, 400);
+  }
+  const expired = add('diagnostics', feedback, 721);
+  assert.equal((await call('delete-record', { ...input, key: expired })).status, 404);
+  assert.deepEqual(deleted, []);
+  assert.equal((await call('delete-record', input)).status, 200);
+  assert.equal((await call('delete-record', input)).status, 404);
+  assert.equal((await call('delete-record', { ...input, key: play })).status, 200);
+  assert.deepEqual(deleted, [key, play]);
+  assert.equal((await list()).rows.length, 1);
+  assert.equal((await list('performance')).rows.length, 0);
+});
+
+test('playtest summaries weight FPS by time, keep visit counts distinct and separate inbox retries', async () => {
+  const { stats, incidents, matches, breakdown } = await import('../../admin/report-data.js');
+  const first = { session: 'first', id: 'one', kind: 'feedback', state: 'Open', note: 'Missing wall', build: 'a' };
+  const rows = [
+    first, { ...first, key: 'retry' }, { ...first, session: 'second' },
+    { session: 'first', kind: 'ready', build: 'a' },
+    { session: 'first', kind: 'play', frames: 900, durationMs: 10000, spikes: 3, low: 21, build: 'a' },
+    { session: 'second', kind: 'play', frames: 900, durationMs: 30000, spikes: 5, low: 15, build: 'b' },
+  ];
+  assert.equal(incidents(rows).length, 2);
+  assert.equal(matches(first, 'missing wall'), true);
+  assert.equal(matches(first, 'other'), false);
+  assert.deepEqual(stats(rows), { visits: 2, windows: 2, ms: 40000, fps: 45, low: 15, hitches: 12 });
+  assert.equal(stats([first]).fps, null);
+  assert.deepEqual(breakdown(rows, 'build').map(s => [s.name, s.visits, s.fps]), [['b', 1, 30], ['a', 2, 90]]);
 });

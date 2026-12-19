@@ -79,3 +79,84 @@ dialog::backdrop {background:#030508d9}
   td,td:first-child,td:last-child {padding:0;width:auto;border:0;text-align:left}
   td::before {content:attr(data-label) '  ';color:var(--muted);font-size:12px;white-space:pre}
 }
+
+select {display:block;max-width:100%;min-height:42px;padding:9px 30px 9px 12px;color:inherit;font:15px Arial,sans-serif;border:1px solid #424750;border-radius:4px;background:#0d1014}
+#report-summary article:first-child strong {color:var(--fire)}
+.filters {display:grid;grid-template-columns:minmax(230px,1fr) repeat(2,minmax(150px,auto)) auto;align-items:end;gap:12px}
+.filters label {margin:0;color:var(--muted);font-size:13px}
+.filters input,.filters select {height:44px;width:100%;margin-top:5px}
+.filters button {height:44px}
+.coverage,.triage {display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}
+.coverage {justify-content:space-between}
+#report-warning,#detail-status {color:#ffb593;margin:12px 0}
+summary {cursor:pointer;padding:12px 0;font-size:15px;font-weight:bold}
+details {border-block:1px solid var(--line)}
+#comparison {background:#101317;margin:18px 0;padding:2px 16px}
+#comparison p {font-size:13px;margin:12px 0}
+#breakdown table {margin:0}
+#events {scroll-margin-top:12px}
+#events small,#timeline small {display:block;margin-top:4px;font-size:13px}
+#events .event-label small,#timeline small {overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.event-label>span {font-weight:bold}
+.event-label.feedback>span {color:#ffa06d}
+.event-label.fatal>span {color:#ff8e85}
+.badge {display:inline-block;font-size:12px;font-weight:bold;padding:3px 8px;border-radius:4px;background:#30343b;color:#c3c8d0}
+.badge.Open {background:#44281e;color:#ffb88d}
+.badge.Investigating {background:#253850;color:#accfff}
+.badge.Resolved {background:#193832;color:#adddc5}
+#page-number {margin-right:auto}
+#record-info {padding:20px 0 6px}
+#record-dialog {width:min(750px,95vw);overflow-wrap:anywhere}
+#record-dialog>.heading:first-child {margin:0 0 8px}
+#record-body img {display:block;max-width:100%;margin-top:16px}
+#record-body blockquote {margin:16px 0;padding:16px;background:#0d1014;border-left:3px solid var(--fire);white-space:pre-wrap}
+#record-body dl {display:grid;grid-template-columns:auto 1fr;font-size:14px;gap:8px 20px;margin:24px 0}
+#record-body dt,#timeline-count,time {color:var(--muted)}
+#record-body dd {margin:0}
+#record-body p {margin:8px 0 14px}
+#record-body pre {background:#0d1014;padding:14px;font:13px/1.55 Jet,monospace;white-space:pre-wrap}
+#delete-confirm {border-top:0}
+#delete-confirm summary,#delete-record {color:#ff978f}
+#delete-record {margin-bottom:16px}
+#timeline-count,#timeline-range {font-size:13px}
+#timeline {display:grid;gap:6px;margin-top:12px}
+#timeline button {display:grid;grid-template-columns:1.1fr 1fr 2fr;align-items:baseline;gap:8px;text-align:left;line-height:1.4}
+#timeline small,time {font-size:12px;font-weight:normal}
+#timeline [aria-current] {border-color:var(--fire);background:#2c211c}
+@media(min-width:681px) {
+  #records table {table-layout:fixed}
+  #records td:first-child,#records th:first-child {width:26%}
+  #events th:last-child {width:88px}
+  #breakdown td:not(:first-child),#breakdown th:not(:first-child) {text-align:right}
+}
+@media(max-width:850px) {
+  nav {column-gap:18px;row-gap:0}
+  .filters {grid-template-columns:1fr 1fr}
+  .filters select {min-width:0;padding-right:4px}
+  .filters label {min-width:0}
+  .filters label:first-child {grid-column:span 2}
+  #clear-records {grid-column:span 2;justify-self:end;height:auto;padding:6px 12px}
+}
+@media(max-width:680px) {
+  nav {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 6px}
+  nav button {grid-column:span 2}
+  nav [data-tab=bugs],nav [data-tab=telemetry] {grid-column:span 3}
+  #records .heading {gap:6px}
+  #record-dialog {padding:16px}
+  #record-dialog .heading {gap:8px}
+  #record-dialog h2 {font-size:24px}
+  #record-body dl {gap:8px 12px}
+  #records td>div {display:inline}
+  #events td:first-child::before,#events td:last-child::before {content:none}
+  #records td>div small {display:inline;margin-left:6px}
+  #records .event-label small {display:-webkit-box;margin:6px 0}
+  #records table {display:block}
+  #records tbody {display:block}
+  #events td:last-child {margin-top:8px}
+  #events td:last-child button {width:100%}
+  #timeline button {grid-template-columns:1fr 1fr}
+  #timeline small {grid-column:span 2}
+  #page-number {width:100%;text-align:right}
+  #report-summary article strong {font-size:28px}
+  .triage h3 {width:100%}
+}

@@ -9,3 +9,9 @@ CREATE TABLE IF NOT EXISTS newsletter_drafts (
   state TEXT NOT NULL DEFAULT 'draft',
   broadcast TEXT
 );
+
+CREATE TABLE IF NOT EXISTS report_triage (
+  incident TEXT PRIMARY KEY,
+  state TEXT NOT NULL CHECK (state IN ('Investigating','Resolved','Dismissed')),
+  expires_at INTEGER NOT NULL
+);

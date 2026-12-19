@@ -6,7 +6,8 @@ Pages hosts an unlisted admin interface. Its static HTML is public. No credentia
 
 Use Node 22.13+ and run `npm ci --ignore-scripts` and `npm test` here. The tests use local signing keys, in-memory SQLite and mocked providers. Bundle `worker.js` as a browser-targeted ES module with esbuild, including the pinned jose dependency. Deploy that module separately from Pages, using the Workers compatibility date from the newsletter configuration. Update the existing Worker with its bindings intact. A Pages push alone only updates the frontend.
 
-- Bind `DB` to the newsletter D1 database and apply the idempotent [draft schema](schema.sql) after the [signup schema](../newsletter/schema.sql). Bind `LIMIT` to a separate per-IP rate limiter of 90 requests per minute.
+- Bind `DB` to the newsletter D1 database and apply the idempotent [draft and triage schema](schema.sql) after the [signup schema](../newsletter/schema.sql). Bind `LIMIT` to a separate per-IP rate limiter of 90 requests per minute.
+- Bind `REPORTS` directly to the private `op2-performance` R2 bucket used by the [demo collector](../performance/README.md). Keep the bucket private. The public app and admin frontend require no bucket credentials or collector read key.
 - Set `GOOGLE_CLIENT_ID` to the public web client ID. Use the signup Worker's `FROM` and `SEGMENT_ID`. Set `TIP_LINK_ID` to the Stripe Payment Link ID that matches the public tip URL.
 - Keep `ADMIN_EMAIL`, `RESEND_API_KEY` and `STRIPE_READ_KEY` in Worker secrets. Use a restricted live Stripe key with read access to Checkout Sessions, Payment Intents and Charges. Payment Links read access is useful to verify the link ID. No Stripe writes are needed.
 - Keep preview URLs and request logging disabled. Check that unauthenticated reads and writes return 401 from the site origin and requests from other origins fail.
@@ -16,3 +17,13 @@ Use Node 22.13+ and run `npm ci --ignore-scripts` and `npm test` here. The tests
 The dashboard shows the latest 100 saved updates and up to 2,000 contacts and 2,000 completed checkouts. Resend manages membership and unsubscribes. Removal affects only the game's segment. Broadcasts go to the entire eligible segment, independent of search filters. Sender and mailing address are visible in each broadcast and are stored with that draft. Review the subject, body, footer and audience before confirming.
 
 Submitted means Resend accepted the request. Use its delivery reports for actual delivery. If a draft remains in sending or check Resend, inspect the matching broadcast in Resend before making another attempt. The API locks uncertain sends to prevent duplicate mail. Tip amounts are shown after refunds and before fees, with disputes flagged separately. Stripe is authoritative for settlement and disputes.
+
+## Reviewing playtests
+
+Open Bug reports or Telemetry to load both streams on demand. The default period is 24 hours. Select up to 30 days and use Load older records until coverage is complete. Reads are bounded to eight pages per stream per batch, with up to 36 diagnostics or 250 performance windows per page. Partial results and exports cover only loaded records. Refresh the active view to pick up new submissions.
+
+Search by the eight-character visit ID in Settings → Performance, a build, system, map, error code or report text. Inspect shows the full record and links the visit’s uploaded diagnostics and performance samples in order of receipt, even when a filter excludes related events. A retry can arrive late. Closing a tab can cause an interruption. Counts describe reporting visits, and public submissions may be inaccurate. Local-only diagnostics and disabled reporting do not appear here.
+
+The bug inbox groups repeat uploads by visit and diagnostic event ID. Status changes apply to that incident. The D1 table stores only a digest of those IDs, a status and an expiry. Reopening clears the status. Entries expire with the 30-day reporting window and expired entries are purged when opening a fresh diagnostics list. No changes are made to the original event during triage.
+
+Telemetry includes each raw upload. Comparisons use matching records, with FPS weighted by sampled time. A visit can appear in several groups. JSON exports include matching notes and identifiers. Treat them as private. Images are excluded from lists and exports and are requested individually when the owner opens one. To remove an upload, inspect it and type DELETE to confirm. Deletion removes that one object and its attached screenshot permanently. Check Telemetry for other uploads including retries.

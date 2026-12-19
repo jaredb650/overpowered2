@@ -1,3 +1,5 @@
+import { createReports } from './reports.js';
+
 const $ = selector => document.querySelector(selector);
 const api = 'https://op2-admin.jaredb650.workers.dev';
 const editor = $('#editor');
@@ -11,6 +13,7 @@ function logout() {
   credential = null;
   dirty = false;
   preview.close();
+  reports.clear();
   $('main').hidden = true;
   window.google?.accounts.id.disableAutoSelect();
   location.reload();
@@ -114,8 +117,10 @@ function table(target, labels, rows, empty) {
   container.replaceChildren(el);
 }
 
+const reports = createReports({ $, request, table, button });
 function tab(name) {
   for (const section of document.querySelectorAll('.tab')) section.hidden = section.id !== name;
+  reports.select(name);
   for (const link of document.querySelectorAll('[data-tab]')) {
     if (link.dataset.tab === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -285,6 +290,7 @@ async function refresh(includeDrafts = true) {
   $('#reload').disabled = false;
 }
 $('#reload').onclick = () => {
+  if (!$('#records').hidden) return reports.refresh();
   if (busy || (dirty && !confirm('Discard unsaved edits and refresh?'))) return;
   closeDraft();
   notice('');
