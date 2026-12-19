@@ -28,7 +28,7 @@ button { border: 0; background: none; color: inherit; font: inherit; padding: 0;
 a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid white; outline-offset: 3px; }
 .btn:focus-visible { outline-offset: -5px; outline-color: currentColor; }
 button:disabled { cursor: wait; opacity: .7; }
-nav a:hover, footer button:hover, .mini:hover { color: #ff844f; }
+nav a:hover, footer button:hover, .contacts a:hover, .mini:hover { color: #ff844f; }
 .btn:hover { background: #ff824b; }
 .tip:hover, .heart:hover { background: #ff601c24; }
 header, footer, .logo, nav, .heart, .cover, .label, .cta, .btn, .mini, .hint, .caption, .info, .inline, .join, .end, h1, h3 { display: flex; align-items: center; }
@@ -184,11 +184,18 @@ article p { color: #c6c9cc; font-size: 17px; line-height: 1.52; text-wrap: balan
 .info .note { margin-top: 13px; font-size: 14px; line-height: 1.4; color: #c1c5c9; }
 
 /* Footer */
-footer { height: 86px; color: #a2a7ac; gap: 25px; font: 500 12px/1.4 Jet,monospace; }
+footer { min-height: 86px; color: #a2a7ac; gap: 20px; font: 500 12px/1.4 Jet,monospace; }
 footer .logo { font-size: 25px; opacity: .82; }
-.end { margin-left: auto; gap: 30px; }
+.copyright, .contacts { display: flex; align-items: center; gap: clamp(16px, 2vw, 30px); }
+.contacts { color: #d4d7db; }
+.contacts a { padding: 12px 0; }
+.end { gap: 24px; }
 .end .mini { font-size: 12px; color: #bfc2c5; letter-spacing: .035em; }
 .end svg { height: 15px; width: 15px; }
+@media (max-width: 1020px) {
+  footer { flex-wrap: wrap; padding-block: 6px 18px; row-gap: 12px; }
+  .contacts { order: -1; width: 100%; justify-content: space-between; border-bottom: 1px solid var(--border); padding-block: 4px; }
+}
 
 /* Work in progress notice */
 .notice { margin-top: 21px; border-top: 1px solid #ffffff33; padding-top: 16px; width: 535px; display: flex; gap: 11px; }
@@ -354,7 +361,8 @@ body:has(dialog[open]) { overflow: hidden; }
   .join svg { width: 17px; }
   .email { padding: 0 13px; font-size: 15px; }
   .tip { margin-top: 19px; width: 100%; height: 48px; font-size: 18px; }
-  footer { height: 65px; gap: 9px; font-size: 10px; }
+  footer { gap: 9px; font-size: 10px; }
+  .contacts { font-size: clamp(10px, 2.9vw, 12px); gap: 5px; }
   .end { gap: 13px; }
   .end .mini { font-size: 10px; gap: 4px; }
   .notice { margin-top: 21px; padding-top: 17px; width: auto; gap: 9px; }

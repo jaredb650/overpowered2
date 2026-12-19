@@ -25,7 +25,7 @@ function fixture(reports) {
   const env = {
     REPORTS: reports,
     ADMIN_EMAIL: claims.email, GOOGLE_CLIENT_ID: claims.aud, TIP_LINK_ID: 'link', STRIPE_READ_KEY: 'read',
-    SEGMENT_ID: 'updates', FROM: 'OP2 <sender@example.com>', RESEND_API_KEY: 'key',
+    SEGMENT_ID: 'updates', FROM: 'OP2 <sender@example.com>', REPLY_TO: 'contact@example.com', RESEND_API_KEY: 'key',
     LIMIT: { limit: () => ({ success: true }) },
     DB: { prepare(sql) {
       const statement = db.prepare(sql);
@@ -97,6 +97,8 @@ test('the rendered draft, final review, broadcast and history agree, even on dup
   const { requests, id } = campaignsMock();
   const review = await (await call('review', row)).json();
   assert.equal(review.count, 1);
+  assert.deepEqual(review.reply_to, ['contact@example.com']);
+  assert.deepEqual((await (await call('mail-settings')).json()).reply_to, review.reply_to);
   assert.equal(review.html, renderNewsletter(row).html);
   assert.equal(requests.length, 0);
   const attempts = await Promise.all([1, 2].map(() => call('send', { ...row, confirm: 'SEND', tag: review.tag })));
@@ -105,6 +107,7 @@ test('the rendered draft, final review, broadcast and history agree, even on dup
   const out = requests[0].body;
   assert.equal(out.segment_id, 'updates');
   assert.equal(out.name, 'Internal note');
+  assert.deepEqual(out.reply_to, review.reply_to);
   for (const field of ['html', 'subject', 'text', 'from']) assert.equal(out[field], review[field]);
   assert.ok(out.html.includes('href="https://overpowered2.com/play/"'));
   assert.match(out.html, /&lt;img src=x&gt;<br>Hello &amp; welcome/);
@@ -156,12 +159,14 @@ test('the test path sends one owner copy with inert unsubscribe, even with a for
   const row = await (await call('save', { ...draft, address: '' })).json();
   assert.equal((await call('review', row)).status, 409);
   assert.equal((await call('test', row)).status, 400);
-  const input = { ...row, to: ['other@example.com'], confirm: 'TEST' };
+  const input = { ...row, to: ['other@example.com'], from: 'intruder@example.com', reply_to: ['intruder@example.com'], confirm: 'TEST' };
   assert.equal((await call('test', input, await sign({ email: 'other@example.com' }))).status, 401);
   assert.equal((await call('test', input)).status, 200);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, 'https://api.resend.com/emails');
   const { subject, html, text, to } = requests[0].body;
+  assert.equal(requests[0].body.from, 'OP2 <sender@example.com>');
+  assert.deepEqual(requests[0].body.reply_to, ['contact@example.com']);
   assert.deepEqual(to, [claims.email]);
   assert.equal(subject, '[Test] ' + draft.subject);
   assert.doesNotMatch(html + text, /RESEND_UNSUBSCRIBE_URL/);

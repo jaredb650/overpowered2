@@ -43,7 +43,7 @@ async function signup(env, input) {
   const link = env.LANDING_URL + '#confirm=' + token;
   try {
     const result = await resend(env, '/emails', {
-      from: env.FROM, to: [email], subject: 'Confirm Overpowered 2 updates',
+      from: env.FROM, reply_to: [env.REPLY_TO], to: [email], subject: 'Confirm Overpowered 2 updates',
       text: [
         'Want occasional Overpowered 2 demo and launch news?',
         'Open this link and press “Confirm email” within 24 hours.',
@@ -126,7 +126,7 @@ export default {
     if (path !== '/signup' && path !== '/confirm') return reply(404);
     if (request.method === 'OPTIONS') return reply(204);
     if (request.method !== 'POST') return reply(405);
-    if (!env.FROM || !env.SEGMENT_ID || !env.RESEND_API_KEY) return reply(503);
+    if (!env.FROM || !env.SEGMENT_ID || !env.RESEND_API_KEY || (path === '/signup' && !env.REPLY_TO)) return reply(503);
     const length = Number(request.headers.get('Content-Length'));
     if (!Number.isInteger(length) || length <= 0 || length > 1024 ||
         request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return reply(400);

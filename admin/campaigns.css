@@ -37,7 +37,7 @@ main.composing>:not(#composer) {display:none}
 .envelope small {font-size:13px}
 .mail-from {color:#d8dde3}
 .mail-subject {font-size:17px;font-weight:bold;color:#fff;margin:3px 0}
-.viewport {height:clamp(360px,calc(100svh - 292px),940px);position:relative;overflow:hidden;background:#232830}
+.viewport {height:clamp(360px,calc(100svh - 312px),940px);position:relative;overflow:hidden;background:#232830}
 .viewport iframe {position:absolute;display:block;border:0;transform-origin:top left;background:#080a0d;color-scheme:dark}
 .viewport pre {height:100%;margin:0;overflow:auto;color:#e2e6eb;background:#0d1014;font:14px/1.6 Jet,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:20px}
 #preview {width:min(780px,96vw);max-height:96svh;padding:0;overscroll-behavior:contain}
@@ -46,7 +46,7 @@ main.composing>:not(#composer) {display:none}
 #preview .mail-preview {border:0;border-top:1px solid var(--line);border-radius:0}
 #preview .preview-tools h2:not(#review-title) {display:none}
 #preview .mail-preview .preview-tools {padding:6px 18px;justify-content:center}
-#preview .viewport {height:clamp(275px,calc(94svh - 358px),840px)}
+#preview .viewport {height:clamp(275px,calc(94svh - 378px),840px)}
 #send-details,#history-details {border-top:1px solid var(--line);padding:16px 20px}
 #confirm-row {justify-content:flex-end;margin-top:12px}
 #confirm-row label {margin:0 auto 0 0}

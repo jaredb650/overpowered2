@@ -7,6 +7,7 @@
   "vars": {
     "LANDING_URL": "https://overpowered2.com/landing/",
     "FROM": "Overpowered 2 <updates@news.overpowered2.com>",
+    "REPLY_TO": "contact@overpowered2.com",
     "SEGMENT_ID": ""
   },
   "d1_databases": [

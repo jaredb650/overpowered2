@@ -6,6 +6,11 @@ const limits = { subject: 140, body: 12000, sender: 120, address: 360, name: 120
 function fail(status, publicMessage) {
   throw Object.assign(new Error(publicMessage), { status, publicMessage });
 }
+// These headers are server configuration, never fields supplied by a draft.
+function mailHeaders(env) {
+  if (!env.FROM || !env.REPLY_TO) fail(503, 'The newsletter sender or reply address is missing.');
+  return { from: env.FROM, reply_to: [env.REPLY_TO] };
+}
 function validate(input) {
   const data = {};
   for (const [key, limit] of Object.entries(limits)) {
@@ -35,7 +40,7 @@ async function saveDraft(db, input) {
 
 async function review(env, row, contacts) {
   if (!row.sender || !row.address) fail(409, 'Add a sender and business mailing address before sending.');
-  const message = { from: env.FROM, ...renderNewsletter(row) };
+  const message = { ...mailHeaders(env), ...renderNewsletter(row) };
   const audience = await contacts(env, true);
   const eligible = audience.contacts.filter(c => !c.optedOut).map(c => [c.id, c.email]).sort(([a], [b]) => a.localeCompare(b));
   // No recipient data is saved with the draft. Recheck the rendered message,
@@ -58,11 +63,11 @@ async function send(env, row, input, { resend, contacts, uuid }) {
     .bind(state, id, now(), row.id).run();
   let created;
   try {
-    const { from, subject, html, text } = snapshot;
+    const { from, reply_to, subject, html, text } = snapshot;
     // Pace the two writes after the segment read. Creating a broadcast only creates a draft.
     await new Promise(resolve => setTimeout(resolve, 550));
     created = await resend(env, '/broadcasts', 'POST', {
-      segment_id: env.SEGMENT_ID, from, subject, html, text, name: row.name || subject,
+      segment_id: env.SEGMENT_ID, from, reply_to, subject, html, text, name: row.name || subject,
     });
     if (!uuid(created.id)) throw Error('Missing draft ID');
   } catch {
@@ -82,14 +87,14 @@ async function send(env, row, input, { resend, contacts, uuid }) {
 }
 
 export async function campaign(path, env, input, helpers) {
-  const { DB, FROM, ADMIN_EMAIL } = env;
+  const { DB, ADMIN_EMAIL } = env;
   const { resend, uuid } = helpers;
   if (path === '/drafts') {
     return (await DB.prepare(`SELECT ${fields} FROM newsletter_drafts ORDER BY updated DESC LIMIT 100`).all()).results.map(draftFromRow);
   }
   if (path === '/mail-settings') {
     const footer = await DB.prepare("SELECT sender,address FROM newsletter_drafts WHERE sender<>'' AND address<>'' ORDER BY updated DESC LIMIT 1").first();
-    return { from: FROM, testTo: ADMIN_EMAIL, ...footer };
+    return { ...mailHeaders(env), testTo: ADMIN_EMAIL, ...footer };
   }
   if (path === '/save' && !input.id) return saveDraft(DB, input);
   if (!uuid(input.id) || !Number.isInteger(input.revision)) fail(400, 'Invalid draft reference.');
@@ -123,7 +128,7 @@ export async function campaign(path, env, input, helpers) {
     if (input.confirm !== 'TEST') fail(400, 'Confirm the test email.');
     const { subject, html, text } = renderNewsletter(row, true);
     // The authenticated owner is the only possible destination, even for a forged body.
-    const result = await resend(env, '/emails', 'POST', { from: FROM, to: [ADMIN_EMAIL], subject, html, text });
+    const result = await resend(env, '/emails', 'POST', { ...mailHeaders(env), to: [ADMIN_EMAIL], subject, html, text });
     if (!result?.id) fail(502, 'Check the test email in Resend before trying again.');
     const tested = now();
     await DB.prepare("UPDATE newsletter_drafts SET tested=? WHERE id=? AND revision=? AND state='draft'")

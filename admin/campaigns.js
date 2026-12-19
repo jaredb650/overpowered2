@@ -28,6 +28,7 @@ function messagePane(root) {
   for (const item of modes) item.onclick = () => select(item.dataset.mode);
   function show(message) {
     find('.mail-from').textContent = message.from;
+    find('.mail-reply').textContent = message.reply_to?.length ? 'Replies go to ' + message.reply_to.join(', ') : '';
     find('.mail-subject').textContent = message.subject || 'Subject line';
     find('.mail-preheader').textContent = message.preheader;
     text.textContent = message.text;
@@ -122,7 +123,7 @@ export function createCampaigns({ $, request, table, button, date, notice, tab }
     const draft = values();
     const message = renderNewsletter({ ...draft, subject: draft.subject || 'Your headline goes here',
       body: draft.body || 'Your message will appear here as you type.' });
-    live.show({ ...message, from: settings.from, subject: draft.subject,
+    live.show({ ...message, from: settings.from, reply_to: settings.reply_to, subject: draft.subject,
       preheader: draft.preheader || (draft.body ? message.preheader : '') });
     $('#target-url').textContent = buttons[draft.action][1];
     $('#tested').textContent = !dirty && current?.tested ? 'Test submitted ' + new Date(current.tested * 1000).toLocaleString() : '';

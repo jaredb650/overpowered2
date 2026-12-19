@@ -12,7 +12,8 @@ beforeEach(() => {
   sql = new DatabaseSync(':memory:');
   sql.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
   env = {
-    RESEND_API_KEY: 'fake', FROM: 'OP2 <updates@example.com>', SEGMENT_ID: 'op2',
+    RESEND_API_KEY: 'fake', FROM: 'Overpowered 2 <updates@example.com>', SEGMENT_ID: 'op2',
+    REPLY_TO: 'contact@example.com',
     LANDING_URL: origin + '/landing/',
     LIMIT: { limit: async () => ({ success: true }) },
     DB: { prepare: query => ({
@@ -44,11 +45,13 @@ async function call(path, data, method = 'POST', site = origin) {
 
 async function signup() {
   send.mockResolvedValueOnce(Response.json({ id: 'email-id' }));
-  expect(await call('signup', { email: email.toUpperCase() })).toBe(202);
+  expect(await call('signup', { email: email.toUpperCase(), reply_to: ['bad@example.com'] })).toBe(202);
   const [url, options] = send.mock.lastCall;
   expect(url).toBe(api + '/emails');
   expect(options.redirect).toBe('manual');
   const mail = JSON.parse(options.body);
+  expect(mail.from).toBe(env.FROM);
+  expect(mail.reply_to).toEqual([env.REPLY_TO]);
   expect(mail.to).toEqual([email]);
   const link = mail.text.split('\n').find(line => line.startsWith(env.LANDING_URL));
   expect(link).toMatch(/\/landing\/#confirm=[0-9a-f]{64}$/);
@@ -119,6 +122,9 @@ it('rejects invalid submissions, cross-origin requests and abusive traffic witho
   expect(await call('confirm', { token: null })).toBe(400);
   env.LIMIT.limit = async () => ({ success: false });
   expect(await call('signup', { email })).toBe(429);
+  env.REPLY_TO = '';
+  expect(await call('signup', { email })).toBe(503);
+  env.REPLY_TO = 'contact@example.com';
   env.RESEND_API_KEY = '';
   expect(await call('signup', { email })).toBe(503);
   expect(send).not.toHaveBeenCalled();

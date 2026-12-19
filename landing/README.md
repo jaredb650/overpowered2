@@ -26,6 +26,10 @@ Support opens a Stripe-hosted [customer-chosen Payment Link](https://docs.stripe
 
 The static site never handles payment details or grants anything after checkout. If payment-dependent behavior is added later, verify [Stripe webhook events](https://docs.stripe.com/checkout/fulfillment) on a server before acting on a payment.
 
+## Email
+
+The footer links to contact, support, business and press at overpowered2.com. Cloudflare routes those addresses to the owner. Gmail sending aliases are configured separately. Set both Workers' `REPLY_TO` to `contact@overpowered2.com` so replies to signup confirmations, tests and campaigns reach the monitored inbox. Keep the verified newsletter sender in `FROM`.
+
 ## Newsletter
 
 The public form lives at [overpowered2.com/#newsletter](https://overpowered2.com/#newsletter). The Pages repository variable `VITE_OP2_NEWSLETTER_URL` selects the separate `op2-newsletter` Worker. The Worker uses a private D1 binding, the verified sender `updates@news.overpowered2.com`, and a Worker secret named `RESEND_API_KEY`. The public configuration template leaves account-specific IDs blank. Keep production credentials outside the repository.

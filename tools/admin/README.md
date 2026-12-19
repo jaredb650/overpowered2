@@ -8,7 +8,7 @@ Use Node 22.13+ and run `npm ci --ignore-scripts` and `npm test` here. The tests
 
 - Bind `DB` to the newsletter D1 database and apply the idempotent [draft and triage schema](schema.sql) after the [signup schema](../newsletter/schema.sql). Bind `LIMIT` to a separate per-IP rate limiter of 90 requests per minute.
 - Bind `REPORTS` directly to the private `op2-performance` R2 bucket used by the [demo collector](../performance/README.md). Keep the bucket private. The public app and admin frontend require no bucket credentials or collector read key.
-- Set `GOOGLE_CLIENT_ID` to the public web client ID. Use the signup Worker's `FROM` and `SEGMENT_ID`. Set `TIP_LINK_ID` to the Stripe Payment Link ID that matches the public tip URL.
+- Set `GOOGLE_CLIENT_ID` to the public web client ID. Use the signup Worker's `FROM`, `REPLY_TO` and `SEGMENT_ID`. Keep `REPLY_TO` set to the monitored inbox `contact@overpowered2.com`. The editor shows the reply destination during composition and review. Changing it invalidates pending reviews. Set `TIP_LINK_ID` to the Stripe Payment Link ID that matches the public tip URL.
 - Keep `ADMIN_EMAIL`, `RESEND_API_KEY` and `STRIPE_READ_KEY` in Worker secrets. Use a restricted live Stripe key with read access to Checkout Sessions, Payment Intents and Charges. Payment Links read access is useful to verify the link ID. No Stripe writes are needed.
 - Keep preview URLs and request logging disabled. Check that unauthenticated reads and writes return 401 from the site origin and requests from other origins fail.
 
