@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BoxGeometry, InstancedMesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { BoxGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { Ctx, GameEvents } from '../core/contracts';
 import type { EnemyInstance, KillEvent } from '../core/gameplay';
 import { EventBus } from '../core/events';
@@ -72,6 +72,24 @@ describe('solo final shot', () => {
     for (let i = 0; i < 240; i++) { time.tick(1 / 60); director.advance(); }
     expect(director.draw()).toBe(false);
     expect(time.scale).toBeCloseTo(0.8);
+  });
+
+  it('holds the blood stream and fresh debris until contact and restores visibility after each draw', () => {
+    const { fire, clear, director, render, time } = setup();
+    const stream = new Object3D(), fresh = new Object3D(), old = new Object3D();
+    stream.name = 'fx.bloodHose';
+    fresh.userData.detachedFrame = time.frame;
+    old.userData.detachedFrame = time.frame - 1;
+    render.scene.add(stream, fresh, old);
+    fire();
+    clear();
+    const visible = () => [stream.visible, fresh.visible, old.visible];
+    render.render.mockImplementationOnce(() => expect(visible()).toEqual([false, false, true]));
+    expect(director.draw()).toBe(true);
+    expect(visible()).toEqual([true, true, true]);
+    for (let i = 0; i < 80; i++) { time.tick(1 / 60); director.advance(); }
+    render.render.mockImplementationOnce(() => expect(visible()).toEqual([true, true, true]));
+    expect(director.draw()).toBe(true);
   });
 
   it('buffers one press through the full approach and lets the weapon run faster than the reaction', () => {
@@ -229,7 +247,7 @@ describe('projectile presentation', () => {
   it('batches dark lead shot and alpha-blended condensation in the same fan', () => {
     const visual = new ShotVisual();
     const cam = BulletCam.replay(from, point, dir, 0.29, () => true)!;
-    const fan = visual.place('pellet', cam, [dir], 0);
+    const fan = visual.place('pellet', cam, [{origin: from, dir, stop: 12}], 0);
     const pellet = fan.children[0] as InstancedMesh;
     const lead = pellet.material as MeshStandardMaterial;
     expect(lead.color.getHex()).toBe(0x535357);
@@ -258,9 +276,144 @@ describe('projectile presentation', () => {
     director.draw();
     const visual = new ShotVisual();
     const cam = BulletCam.replay(from, point, dir, 0.3, () => true)!;
-    visual.place('flechette', cam, Array(139).fill(dir), 0.1);
-    expect(visual.place('flechette', cam, [dir], 0.2).children[0]).toMatchObject({ count: 2 });
+    const pellet = { origin: from, dir, stop: 12 };
+    visual.place('flechette', cam, Array(139).fill(pellet), 0);
+    expect(visual.place('flechette', cam, [pellet], 0).children[0]).toMatchObject({ count: 2 });
   });
+
+  it('puts pellet noses on their recorded hits at contact, excluding cover and preserving misses', () => {
+    const { director, events, clear, render, time } = setup();
+    director.beginVolley(WEAPONS.shotgun, from);
+    const root = new Object3D();
+    const target = { ...enemy, alive: true, position: point, char: {
+      root, bakePose: () => new BoxGeometry(), skinMaterial: new MeshBasicMaterial(),
+    } } as unknown as EnemyInstance;
+    const ray = new Vector3();
+    const fire = (end: Vector3, lethal = false, corpseAt?: number, entry?: Vector3) => {
+      ray.subVectors(end, from).normalize();
+      director.ray(ray);
+      if (entry) director.pelletHit('shotgun', enemy.uid, entry);
+      if (lethal) {
+        const damage = { ...kill.damage, type: 'pellet' as const, source: 'shotgun' as const };
+        director.beforeDeath(target, damage);
+        events.emit('enemy:killed', { ...kill, enemy: target, damage });
+      }
+      if (corpseAt) director.pelletBodyHit('shotgun', root, from.clone().addScaledVector(ray, corpseAt));
+      director.followRay('shotgun', from, ray, end, corpseAt);
+    };
+    const first = new Vector3(0.32, 1.62, -11.8);
+    const last = new Vector3(-0.25, 1.35, -12.2);
+    // A penetrating hit continues to the wall behind the body.
+    fire(first.clone().sub(from).multiplyScalar(2).add(from), false, undefined, first);
+    fire(new Vector3(0.1, 1.5, -11.6));
+    fire(point, true);
+    fire(last.clone().sub(from).multiplyScalar(3).add(from), false, last.distanceTo(from));
+    const miss = new Vector3(2, 1.5, -30);
+    fire(miss);
+    director.endVolley();
+    ray.setScalar(0);
+    clear();
+    for (let i = 0; i < 120; i++) {
+      time.tick(1 / 60);
+      if (!director.advance()) break;
+    }
+    render.render.mockImplementation(() => {
+      const mesh = render.scene.children[0].children[0] as InstancedMesh;
+      for (const p of [point, first, last]) {
+        const screen = p.clone().project(render.camera);
+        expect(Math.abs(screen.x)).toBeLessThan(1);
+        expect(Math.abs(screen.y)).toBeLessThan(1);
+      }
+      expect(mesh.count).toBe(4);
+      mesh.updateWorldMatrix(true, false);
+      const expected = [point, first, last, miss.clone().sub(from).setLength(12).add(from)];
+      expected.forEach((hit, i) => {
+        const m = new Matrix4();
+        mesh.getMatrixAt(i, m);
+        const tip = new Vector3().setFromMatrixPosition(m.premultiply(mesh.matrixWorld))
+          .addScaledVector(hit.clone().sub(from).normalize(), 0.009);
+        expect(tip.distanceTo(hit)).toBeLessThan(1e-5);
+      });
+    });
+    expect(director.draw()).toBe(true);
+    expect(render.render).toHaveBeenCalledOnce();
+  });
+
+  it.each(['shotgun', 'smg'] as const)('keeps a %s miss moving after the lead stops, then retires it at cover', source => {
+    const { director, events, clear, render, time } = setup();
+    const miss = new Vector3(0.04, 0, -1).normalize();
+    director.beginVolley(WEAPONS[source], from);
+    director.ray(dir);
+    events.emit('enemy:killed', { ...kill, damage: { ...kill.damage, source } });
+    director.followRay(source, from, dir, point);
+    director.ray(miss);
+    director.followRay(source, from, miss, from.clone().addScaledVector(miss, 16));
+    director.endVolley();
+    clear();
+    let last = 0, stopped = false;
+    render.render.mockImplementation(() => {
+      const mesh = render.scene.children[0]?.children[0] as InstancedMesh | undefined;
+      if (!mesh?.count) {
+        expect(last).toBeGreaterThan(15.7);
+        stopped = true;
+        return;
+      }
+      expect(stopped).toBe(false);
+      const matrix = new Matrix4();
+      mesh.getMatrixAt(mesh.count - 1, matrix);
+      const pos = new Vector3().setFromMatrixPosition(matrix).sub(from);
+      const travel = pos.dot(miss);
+      expect(travel).toBeGreaterThan(last);
+      expect(travel).toBeLessThan(16);
+      expect(pos.cross(miss).length()).toBeLessThan(1e-5);
+      if (travel > 12.3) expect(mesh.count).toBe(1);
+      last = travel;
+    });
+    for (let i = 0; i < 140; i++) {
+      time.tick(1 / 60);
+      director.advance();
+      expect(director.draw()).toBe(true);
+    }
+    expect(stopped).toBe(true);
+  });
+
+  it('keeps a piercing lead in flight past its victim until its recorded wall', () => {
+    const { director, events, clear, render, time } = setup();
+    director.beginVolley(WEAPONS.smg, from);
+    director.ray(dir);
+    events.emit('enemy:killed', kill);
+    director.followRay('smg', from, dir, from.clone().addScaledVector(dir, 15));
+    director.endVolley();
+    clear();
+    for (let i = 0; i < 94; i++) { time.tick(1 / 60); director.advance(); }
+    render.render.mockImplementationOnce(() => {
+      const travel = render.scene.children[0].position.clone().sub(from).dot(dir);
+      expect(travel).toBeGreaterThan(13);
+      expect(travel).toBeLessThan(15);
+    });
+    expect(director.draw()).toBe(true);
+    for (let i = 0; i < 30; i++) { time.tick(1 / 60); director.advance(); }
+    render.render.mockImplementationOnce(() => expect(render.scene.children).toHaveLength(0));
+    expect(director.draw()).toBe(true);
+  });
+
+  it.each(['rifle', 'slug', 'pellet', 'flechette', 'sabot', 'shell', 'stake', 'spear'] as const)(
+    'continues a follow-up %s beyond the old cutoff without restarting', kind => {
+      const visual = new ShotVisual();
+      const rounds = [{ kind, origin: from, dir, plane: 12, stop: 16, launch: 0 }];
+      let last = 0;
+      for (const age of [0.1, 1, 1.6, 1.9, 2.1]) {
+        const mesh = visual.follow(rounds, age).children[0].children[0] as InstancedMesh;
+        expect(mesh.count).toBe(1);
+        const matrix = new Matrix4();
+        mesh.getMatrixAt(0, matrix);
+        const travel = new Vector3().setFromMatrixPosition(matrix).sub(from).dot(dir);
+        expect(travel).toBeGreaterThan(last);
+        last = travel;
+      }
+      expect(visual.follow(rounds, 2.2).children).toHaveLength(0);
+      expect(visual.follow(rounds, 2.3).children).toHaveLength(0);
+    });
 
   it('follows a curved path and rejects impossible camera angles', () => {
     const cam = BulletCam.replay(from, point, new Vector3(0, -0.2, -1), 1.6, () => true)!;

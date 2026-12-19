@@ -330,6 +330,18 @@ describe('a clipped piece has its own soft interior after separation', () => {
 });
 
 describe('new openings on intact loose pieces', () => {
+  it('lets pellets pass a newly ejected piece until the next simulation step', async () => {
+    const { field, spawn, tick, ctx } = await scene();
+    const piece = spawn('heart', 1, null);
+    tick(1);
+    const dir = v(0, 0, -1);
+    const from = piece.p.clone().addScaledVector(dir, -0.5);
+    expect(field.raycastOrgan(from, dir, 1, piece.born)).toBe(-1);
+    expect(field.raycastOrgan(from, dir, 1)).toBeGreaterThan(0);
+    tick(1);
+    expect(field.raycastOrgan(from, dir, 1, ctx.time.elapsed)).toBeGreaterThan(0);
+  });
+
   it.each(['lung','heart','liver','stomach'] as const)('uses the visible %s instance, including its pose and colour', async kind => {
     const { field, spawn, tick, render } = await scene();
     vi.spyOn(Math, 'random').mockImplementation(mulberry32(511));

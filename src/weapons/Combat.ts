@@ -853,6 +853,7 @@ export class Combat implements CombatSystem {
         const splits = cleave > 0 && h.region !== 'head';
         // Vertical, through the line of the shot, so the two halves fall away either side of it.
         if (splits) o.slicePlaneNormal = this.vE.crossVectors(st.dir, UP).normalize();
+        if (this.rayDepth === 1 && spec.team === 'player') c.bulletCam?.pelletHit(spec.source, h.enemy.uid, h.point);
         const res = this.strike(h.enemy, h.point, h.normal, st.dir, h.bone, h.region, dealt, o, h.surface);
         r.hitEnemy = true;
         // For a weapon that does something at every body its round struck: the Lance sets a plasma burst off at each.
@@ -1094,11 +1095,13 @@ export class Combat implements CombatSystem {
     const from = this.vC.copy(st.origin);
     let left = limit;
     for (let i = 0; i < tries; i++) {
-      const hit = c.gore.raycastCorpses(from, st.dir, left, spec.type === undefined || spec.type === 'bullet' || spec.type === 'pellet');
+      const hit = c.gore.raycastCorpses(from, st.dir, left, spec.type === undefined || spec.type === 'bullet' || spec.type === 'pellet', spec.type === 'pellet');
       if (!hit) return;
       const d = this.nextDamage();
       d.amount = damage;
       d.type = spec.type ?? (spec.source === 'shotgun' || spec.source === 'deuce' || spec.source === 'thresher' ? 'pellet' : 'bullet');
+      if (this.rayDepth === 1 && spec.team === 'player' && hit.body)
+        c.bulletCam?.pelletBodyHit(spec.source, hit.body.root, hit.point);
       st.corpseAt ??= st.origin.distanceTo(hit.point);
       d.point.copy(hit.point);
       d.dir.copy(st.dir);
@@ -1168,6 +1171,7 @@ export class Combat implements CombatSystem {
       return;
     }
     this.flight.play(c, spec, from, head);
+    c.bulletCam?.pelletHit(spec.source, target.uid, head);
     c.bulletCam?.followRay(spec.source, from, dir, head);
     if (spec.tracer) c.fx.tracer(spec.tracerFrom ?? from, head, spec.tracer);
     const o = this.strikeOptions(spec.type ?? 'bullet', spec.source);

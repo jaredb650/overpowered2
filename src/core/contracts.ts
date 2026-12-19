@@ -948,7 +948,7 @@ export interface GoreSystem extends GameSystem {
   shedShotGear?(char: CharacterInstance, dir: THREE.Vector3): void;
   strikeVisor?(char: CharacterInstance, damage: DamageInfo): void;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
-  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CorpseHit | null;
+  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean, pellet?: boolean): CorpseHit | null;
   /** Pushes, wounds and possibly cuts up a dead body. */
   damageCorpse(hit: CorpseHit, damage: DamageInfo): void;
   /**
@@ -1160,6 +1160,8 @@ export interface HeldSliceTarget {
 }
 
 export interface CorpseHit {
+  /** Only the intact body owns this contact. Detached pieces have no body. */
+  body?: CharacterInstance;
   surface?: SurfaceImpact;
   distance: number;
   point: THREE.Vector3;

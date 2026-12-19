@@ -66,12 +66,16 @@ export function shapeOf(def: WeaponDef): Shape {
   }
 }
 
-export interface FollowUp {
-  kind: Shape;
-  finish?: RoundFinish;
+export interface PelletRay {
   dir: THREE.Vector3;
   origin: THREE.Vector3;
   stop: number;
+  contact?: number;
+}
+
+export interface FollowUp extends PelletRay {
+  kind: Shape;
+  finish?: RoundFinish;
   plane: number;
   launch: number;
 }
@@ -79,7 +83,7 @@ export interface FollowUp {
 const forward = new THREE.Vector3(0, 0, 1);
 
 /** A Mattock can fire 140 darts. Batch by piece so the whole fan costs
- * the same draw calls as a single dart. All positions are local to the lethal ray. */
+ * the same draw calls as a single dart. Each instance follows its own world-space ray. */
 export class ShotVisual {
   private readonly pool = new Map<string, THREE.Group>();
   private readonly fans = new Map<string, { capacity: number; group: THREE.Group }>();
@@ -118,15 +122,16 @@ export class ShotVisual {
     return group;
   }
 
-  place(kind: Shape, cam: BulletCam, spread: readonly THREE.Vector3[], seconds: number, finish?: RoundFinish): THREE.Group {
-    const fraction = Math.min(seconds / cam.contact, 1);
+  place(kind: Shape, cam: BulletCam, spread: readonly PelletRay[], seconds: number, finish?: RoundFinish, showLead = true): THREE.Group {
+    const lead = seconds > cam.contact + ENTRY
+      ? this.pose.position.copy(cam.point).addScaledVector(cam.direction, cam.travel - cam.distance) : cam.bullet;
     this.clock.value = seconds;
     this.fade.value = 1 - THREE.MathUtils.smoothstep(seconds - cam.contact, 0, ENTRY);
     const key = finish ? kind + ':' + finish : kind;
     if (!spread.length) {
       let group = this.pool.get(key);
       if (!group) this.pool.set(key, group = this.model(kind, finish));
-      group.position.copy(cam.bullet);
+      group.position.copy(lead);
       group.quaternion.setFromUnitVectors(forward, cam.tangent);
       if (models[kind].spin) group.rotateZ(seconds * 8);
       return group;
@@ -144,20 +149,28 @@ export class ShotVisual {
       this.fans.set(key, fan = { capacity, group: this.batch(kind, capacity, finish) });
     }
     const group = fan.group;
-    group.position.copy(cam.bullet);
     const pieces = group.children as THREE.InstancedMesh[];
-    for (let i = 0; i < count; i++) {
-      const dir = i ? spread[i - 1] : cam.tangent;
+    let visible = 0;
+    for (let i = showLead ? 0 : 1; i < count; i++) {
+      const ray = spread[i - 1];
+      const dir = ray ? ray.dir : cam.tangent;
+      if (ray) {
+        const travel = ray.contact === undefined ? cam.travel
+          : cam.travel <= cam.distance ? ray.contact * (cam.travel / cam.distance)
+          : ray.contact + (cam.travel - cam.distance);
+        if (travel > ray.stop) continue;
+        this.pose.position.copy(ray.origin).addScaledVector(dir, travel);
+      } else {
+        this.pose.position.copy(lead);
+      }
       this.pose.quaternion.setFromUnitVectors(forward, dir);
-      // Keep the actual angular pattern. Stagger neighbors along their paths
-      // to separate overlapping silhouettes without consuming gameplay RNG.
-      this.pose.position.subVectors(dir, cam.direction).multiplyScalar(0.85 + fraction * 1.95);
-      if (i) this.pose.position.addScaledVector(dir, -((i * 0.618) % 1) * (0.045 + fraction * 0.14) * (1 - fraction ** 6));
+      if (models[kind].spin) this.pose.rotateZ(seconds * 8);
       this.pose.updateMatrix();
-      for (const mesh of pieces) mesh.setMatrixAt(i, this.matrix.multiplyMatrices(this.pose.matrix, mesh.userData.local));
+      for (const mesh of pieces) mesh.setMatrixAt(visible, this.matrix.multiplyMatrices(this.pose.matrix, mesh.userData.local));
+      visible++;
     }
     for (const mesh of pieces) {
-      mesh.count = count;
+      mesh.count = visible;
       mesh.instanceMatrix.needsUpdate = true;
     }
     return group;
@@ -174,7 +187,7 @@ export class ShotVisual {
       const age = seconds - shot.launch;
       const start = Math.max(0, shot.plane - 1.32);
       const travel = age < 0.08 ? start * age / 0.08 : start + (age - 0.08) * 2.55;
-      if (travel > Math.min(shot.stop + models[shot.kind].length, shot.plane + 2.5)) continue;
+      if (travel > shot.stop) continue;
       rounds[kept++] = shot;
       const key = shot.finish ? shot.kind + ':' + shot.finish : shot.kind;
       let group = this.volleys.get(key);

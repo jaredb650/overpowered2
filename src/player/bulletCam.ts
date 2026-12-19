@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from 'three';
+import { Box3, MathUtils, Vector3 } from 'three';
 
 const UP = new Vector3(0, 1, 0);
 const APPROACH = 0.38;
@@ -26,7 +26,10 @@ export class BulletCam {
   drift = 0;
   private readonly side: Vector3;
   private readonly up: Vector3;
-  private readonly distance: number;
+  readonly distance: number;
+  travel = 0;
+  private focus?: Vector3;
+  private pullback = 0;
 
   private constructor(start: Vector3, point: Vector3, private readonly hand: number,
     private readonly radius: number, private readonly arc: number, private readonly chestOffset: number,
@@ -45,7 +48,7 @@ export class BulletCam {
   /** Match the arriving slope of gravity-driven projectiles with a quadratic through both endpoints. */
   static replay(start: Vector3, point: Vector3, terminal: Vector3,
     framing: number | { range: number; length: number }, clear: CameraClear,
-    hand: 1 | -1 = 1, chestY = point.y): BulletCam | null {
+    hand: 1 | -1 = 1, chestY = point.y, contacts: readonly Vector3[] = []): BulletCam | null {
     const radius = typeof framing === 'number' ? framing : framing.range;
     const length = typeof framing === 'number' ? 0 : framing.length;
     const distance = start.distanceTo(point);
@@ -56,6 +59,13 @@ export class BulletCam {
     if (!Number.isFinite(arc) || Math.abs(arc) > distance) return null;
     for (const sign of [hand, -hand]) {
       const cam = new BulletCam(start, point, sign, radius, arc, MathUtils.clamp(chestY - point.y, -0.55, 1.2), length);
+      if (contacts.length) {
+        const bounds = new Box3().expandByPoint(point);
+        for (const p of contacts) bounds.expandByPoint(p);
+        cam.focus = bounds.getCenter(new Vector3());
+        const span = bounds.getSize(new Vector3());
+        cam.pullback = Math.max(1.05, span.y * 1.55 + 0.48, Math.hypot(span.x, span.z) + 0.55);
+      }
       // Sweep both arcs, including the swing behind the round and the kick at contact.
       // Never sweep across the hard cut. Allow a tighter bend for long models.
       const steps = Math.max(5, Math.ceil(Math.sqrt((Math.abs(arc) + radius) / 0.06)));
@@ -98,6 +108,9 @@ export class BulletCam {
     const left = t < this.cut
       ? MathUtils.lerp(this.distance - Math.max(0.55, r), lead, chase * (1.48 - 0.48 * chase))
       : lead * (1 - approach) * (1 + 0.36 * approach) - Math.min(age, ENTRY) * lead * 1.36 / APPROACH;
+    // The camera tracks the impact. Misses and piercing rays keep the
+    // incoming speed after the short entry animation ends.
+    this.travel = this.distance - left + Math.max(0, age - ENTRY) * lead * 1.36 / APPROACH;
     const v = 1 - left / this.distance;
     bullet.copy(point).addScaledVector(direction, -left);
     bullet.y += this.arc * v * (1 - v);
@@ -135,6 +148,15 @@ export class BulletCam {
         .addScaledVector(up, 0.05 + 0.045 * close - 0.55 * fall + 0.018 * kick)
         .addScaledVector(UP, this.chestOffset * (0.48 + 0.24 * fall));
       this.fov = 43 - 4 * close + 12 * fall + 4 * kick + 8 * low;
+      if (this.focus) {
+        // Keep the spread in frame from the incoming side, then follow the fall.
+        eye.copy(this.focus).addScaledVector(direction, -this.pullback - 0.65 * (1 - close) - 0.4 * fall - 0.14 * kick)
+          .addScaledVector(side, 0.24 + 0.48 * (1 - close) + 0.7 * fall + 0.055 * kick)
+          .addScaledVector(up, 0.075 - 0.26 * fall + 0.045 * kick);
+        look.copy(this.focus).addScaledVector(direction, -0.36 * (1 - close) + 0.18 * fall)
+          .addScaledVector(up, -0.45 * fall + 0.018 * kick);
+        this.fov = 43 - 5 * close + 12 * fall + 4 * kick;
+      }
       this.drift = 0;
     }
     return this;
