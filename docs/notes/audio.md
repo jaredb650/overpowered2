@@ -196,6 +196,12 @@ One call, all layers start on the same audio frame.
 | `club_swing` | `sword_swing` at pitch 0.7, cut at 300 ms. The Prybar and the Cosh, the Cosh played at 1.1 to 1.3 |
 | `spade_swing` | `sword_sweep` at pitch 0.62, cut at 500 ms. The Spade, face and edge |
 | `knife_flesh` | `sword_flesh` at pitch 1.4, cut at 280 ms + `hit_punch` at 1.3, half volume |
+| `fist_swing` | Four short synthesized sleeve rushes. Plays at release, higher and faster on taps. A miss ends here. |
+| `fist_crack` | Five synthesized variations combine a dry snap, slap and low thump. Critical priority 8, outside the gore and bullet impact limits. Guard uses it alone, pitched up for a parry. |
+| `fist_hit` | Quick punches combine `fist_crack` with 160 ms of the rotating `hit_punch` recordings. |
+| `fist_heavy` | Power punches combine a lower `fist_crack` with 270 ms of `kick_impact`. |
+| `fist_plate` | Armour and machines add a short, low `impact_armor` clang to the crack. |
+| `fist_wall` | Hard scenery adds `impact_concrete` under the crack. The striker hears the stacks centred and teammates hear them at the contact point. |
 | `club_hit` | `hit_punch` at 0.82 + `impact_metal` at 0.62, cut at 180 ms, a third volume. The bar on a body |
 | `club_plate` | `metal_clang` at 0.9, cut at 300 ms + `hit_punch` at 0.7. The bar on armour |
 | `spade_flat` | `hit_punch` at 0.66 + `metal_clang` at 0.72, cut at 420 ms. The face of the spade on anything |

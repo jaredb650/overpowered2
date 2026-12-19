@@ -17,6 +17,20 @@ const hard = { family: 'decalHard', familyMax: 8, maxVoices: 6, perFrame: 6, pri
 const wet = { ...hard, family: 'decalWet', near: 2, far: 11, maxVoices: 4, perFrame: 3, volume: 0.047, pitchJitter: 0.02, send: 0.025 };
 
 export const impacts = [
+  // Short sleeve rush. The peak precedes contact even on the quick straights.
+  r('fist_swing', { dur: 0.18, n: 4, mix: 'player', over: { volume: 0.38, maxVoices: 2 } }, s => {
+    whoosh(s, { from: s.r(880, 1240), to: 220, dur: 0.17, peakAt: 0.4, q: 0.76 });
+    whoosh(s, { from: 2800, to: 780, dur: 0.125, peakAt: 0.47, q: 0.9, level: 0.28, color: 'white' });
+  }),
+  // A dedicated first-frame transient, available before the recordings finish loading.
+  // Give this its own voices so gun hits, blood and falling bodies can't swallow a punch.
+  r('fist_crack', { dur: 0.19, n: 5, mix: 'player', expect: sharp,
+    over: { volume: 0.98, critical: true, priority: 8, maxVoices: 3, near: 6, far: 48 } }, s => {
+    snap(s, 3, 0.021, 0.86, 1850);
+    slap(s, 0.82, s.r(620, 940));
+    thump(s, s.r(83, 102), 0.132, 1.15, 2.7);
+    s.noise('pink', 0.11).bp(320, 0.85).env(perc(0.076, 0.8)).drive(2).out();
+  }),
   // A quiet contact while the recorded drops load.
   r('impact_decal_drop_synth', { dur: 0.06, n: 3, mix: 'impact', over: wet }, s => {
     s.noise('pink', 0.045).bp(s.r(1600, 2300), 0.85).env(perc(0.028, 1)).out();

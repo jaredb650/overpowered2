@@ -174,7 +174,7 @@ export class Melee {
   private def: MeleeDef = MELEE.sword;
   private state: State = 'idle';
   private fistParry = 0;
-  private queuedPunch: MeleeSwing | null = null;
+  private queuedPunch: SwordLoad | 'tap' | null = null;
   private timer = 0;
   private length = 0;
   private clock = 0;
@@ -856,7 +856,7 @@ export class Melee {
           if (this.fireHoldTime >= HOLD_THRESHOLD) this.state = 'load';
         }
       } else {
-        this.queuedPunch = this.fireHoldTime >= HOLD_THRESHOLD ? PUNCHES[this.fireHoldDir] : this.def.chain[0]!;
+        this.queuedPunch = this.fireHoldTime >= HOLD_THRESHOLD ? this.fireHoldDir : 'tap';
         this.clearFireHold();
       }
     }
@@ -864,7 +864,8 @@ export class Melee {
       const blow = this.queuedPunch;
       this.queuedPunch = null;
       this.fistParry = 0;
-      this.beginSwing(blow);
+      if (blow === 'tap') this.startLight();
+      else this.startHeavy(PUNCHES[blow]);
     }
   }
 
@@ -876,7 +877,7 @@ export class Melee {
     const perfect = this.parrying;
     this.fistParry = 0;
     viewmodel.swing('block', 0.16);
-    audio.play('hit_punch', { pitch: perfect ? 1.25 : 0.8 });
+    audio.play('fist_crack', { pitch: perfect ? 1.34 : 0.81, volume: perfect ? 1 : 0.8 });
     this.combat.feel.stop(perfect ? 0.06 : 0.018, true);
     if (perfect) {
       hud.callout?.('PARRY');
@@ -2512,6 +2513,7 @@ export class Melee {
       dmg.from = eye;
       const hitArmor = hit.surface !== undefined && hit.surface.part !== -1;
       c.gore.damageCorpse(hit, dmg);
+      if (this.id === 'fists' && !this.touched) this.punchSound(hit.point, hitArmor ? this.def.armourSound : undefined);
       this.meet(hitArmor ? 'hard' : 'flesh');
       if (type === 'slash' && !this.energy && !hitArmor) {
         this.stainActiveSlashes(hit.point);
@@ -2519,7 +2521,7 @@ export class Melee {
       }
       if (hitArmor) {
         c.fx.sparks(hit.point, this.sweepDir, this.def.sparks + 6, 0xfff2cc);
-        c.audio.play(this.def.armourSound, { position: hit.point, pitchJitter: 0.08 });
+        if (this.id !== 'fists') c.audio.play(this.def.armourSound, { position: hit.point, pitchJitter: 0.08 });
       }
     }
   }
@@ -2770,9 +2772,7 @@ export class Melee {
       this.armorHitCount++;
       c.fx.sparks(point, this.vD, d.sparks + 10, 0xfff2cc);
       c.fx.sparks(point, this.sweepDir, d.sparks + 6, 0xffd27d);
-      c.audio.play(d.armourSound, { position: point, pitchJitter: 0.08 });
-      this.meet('hard');
-      if (this.greatBlade) this.show.sound(d.armourSound);
+      this.hardImpact(point, d.armourSound, 0.08);
       return;
     }
     if (res.killed) {
@@ -2790,9 +2790,7 @@ export class Melee {
     }
     if (e.machine) {
       c.fx.sparks(point, this.vD, d.sparks, 0xfff2cc);
-      c.audio.play(d.machine, { position: point, pitchJitter: 0.06 });
-      this.meet('hard');
-      if (this.greatBlade) this.show.sound(d.machine);
+      this.hardImpact(point, d.machine, 0.06);
       return;
     }
     const killed = toldKill(res);
@@ -2846,10 +2844,11 @@ export class Melee {
         stabLivingAt(c, e.char, this.flPair.point, pairDir, amount, this.flPair.bone, flurry ? 'greatsword_flurry' : 'greatsword_stab', eye);
         this.show.stab(this.flPair.point, pairDir, amount, this.flPair.bone, e.uid);
       }
+    } else if (this.id === 'fists') {
+      if (first) this.punchSound(point);
     } else {
       // The first game's stack for a blade: a blade, a blade and a body, every one of them on every enemy touched.
       c.audio.play(d.flesh, { position: point, pitchJitter: 0.04 });
-      if (this.id === 'fists' && first) this.show.sound(d.flesh, 1, point);
       if (type === 'slash' && res.killed) c.audio.play('flesh_slice', { position: point });
     }
     if (type === 'slash') {
@@ -3039,6 +3038,22 @@ export class Melee {
     this.ctx.physics.radialImpulse(at, FLING_RADIUS, strength);
   }
 
+  private hardImpact(point: THREE.Vector3, id: string, pitchJitter: number): void {
+    if (this.id === 'fists') {
+      if (!this.touched) this.punchSound(point, id);
+    } else {
+      this.ctx.audio.play(id, { position: point, pitchJitter });
+      if (this.greatBlade) this.show.sound(id);
+    }
+    this.meet('hard');
+  }
+
+  /** Keep the local crack centered even when the victim is already passing the camera. */
+  private punchSound(point: THREE.Vector3, id = this.def.chain.includes(this.swing) ? this.def.flesh : 'fist_heavy'): void {
+    this.ctx.audio.play(id, { pitchJitter: 0.05 });
+    this.show.sound(id, 1, point);
+  }
+
   /** A swing that finds no body but does find a wall within its reach leaves a mark and bites back. */
   private wallHit(): void {
     if (this.hitCount > 0 || this.struckHeld.length > 0) return;
@@ -3052,7 +3067,10 @@ export class Melee {
     c.world.objects?.damageExplosive(wall.collider, row.damage * this.swing.mult * this.meleeMult(), this.id, wall.point);
     if (this.id === 'fists') {
       c.fx.dust?.(wall.point, wall.normal, 0.4);
-      c.audio.play(d.wall, { position: wall.point, volume: 0.6 });
+      if (this.touched) return;
+      this.punchSound(wall.point, d.wall);
+      this.combat.feel.stop(this.swing.hitStop, true);
+      this.combat.feel.shake(this.swing.shake * 0.75);
       this.meet('hard');
       return;
     }

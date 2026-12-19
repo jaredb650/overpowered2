@@ -16,7 +16,7 @@ function hands() {
     swing: s.move, swingSeconds: s.seconds, load: null, impact: s.impact!, swingP: u, contact,
   });
   pose({});
-  return { left: gripL!, right: gripR!, pose, punch };
+  return { left: gripL!, right: gripR!, pose, punch, a };
 }
 
 describe('bare-handed punches', () => {
@@ -38,6 +38,44 @@ describe('bare-handed punches', () => {
       expect(right.position.distanceTo(r)).toBeLessThan(1e-6);
     });
   }
+
+  it.each(['up', 'left', 'right', 'overhead', 'thrust'] as const)(
+    '%s swings from the edge through centre to the far side even on a body hit', load => {
+      const { left, right, pose, punch, a } = hands();
+      const swing = PUNCHES[load];
+      const wrist = load === 'left' ? left : right;
+      const arm = load === 'left' ? a.left : a.right;
+      // View camera at 16:9 and 58 degrees vertical. Mirror the left hook for the same thresholds.
+      const halfWidth = Math.tan(29 * Math.PI / 180) * 16 / 9;
+      const x = () => (load === 'left' ? -1 : 1) * wrist.position.x / (-wrist.position.z * halfWidth);
+      pose({ swing: 'load', load, swingP: 0.16 });
+      expect(x()).toBeGreaterThan(0.8);
+      punch(swing, swing.impact!, 0);
+      expect(Math.abs(x())).toBeLessThan(0.15);
+      expect(arm.alignForearm).toBeGreaterThan(0.8);
+      if (load === 'left' || load === 'right') expect(arm.shoulderLift).toBeGreaterThan(0.45);
+      const u = swing.impact! + (1 - swing.impact!) * 0.42;
+      punch(swing, u, (u - swing.impact!) * swing.seconds);
+      expect(x()).toBeLessThan(-0.69);
+      punch(swing, 1);
+      expect(arm.shoulderLift).toBe(0);
+      expect(arm.alignForearm).toBe(0);
+    },
+  );
+
+  it('checks a hook against a hard surface and brings the elbow back with a guard cancel', () => {
+    const { a, left, pose, punch } = hands();
+    const swing = PUNCHES.left;
+    pose({ swing: 'load', load: 'left', swingP: 0.16, contactKind: 'hard' });
+    punch(swing, swing.impact!, 0);
+    punch(swing, swing.impact! + 0.04 / swing.seconds, 0.04);
+    expect(left.position.x).toBeLessThan(0);
+    const lift = a.left.shoulderLift;
+    pose({ swing: 'windup', charge: 1, swingP: 0 });
+    expect(a.left.shoulderLift).toBe(lift);
+    pose({ swingP: 1 });
+    expect(a.left.shoulderLift).toBe(0);
+  });
 
   it('continues from the visible pose when a short load becomes a jab or a punch is cut short by guard', () => {
     const { left, right, pose, punch } = hands();

@@ -47,6 +47,13 @@ import { Spring, Spring3 } from './spring';
 export const SHOULDER_R = new THREE.Vector3(0.42, -0.62, -0.02);
 export const SHOULDER_L = new THREE.Vector3(-0.44, -0.62, -0.02);
 const armOrigin = new THREE.Vector3();
+const forearmLine = new THREE.Vector3();
+
+/** Arm.solve takes a weighted elbow-to-wrist direction. Follow the final wrist rotation,
+ * including view sway, so the elbow can rise level with the fist on a hook. */
+function forearmTarget(q: THREE.Quaternion, weight: number): THREE.Vector3 | null {
+  return weight > 0 ? forearmLine.set(0, 0, -weight).applyQuaternion(q) : null;
+}
 
 /**
  * As the hilt rises overhead, let the elbows come out to the sides. With the low anchors the forearms
@@ -57,6 +64,12 @@ export function bladeShoulder(base: THREE.Vector3, height: number, out: THREE.Ve
   if (height <= 0.035) return base;
   const lift = THREE.MathUtils.smoothstep(height, 0.035, 0.325);
   return out.set(Math.sign(base.x) * 0.52, 0.34, 0.04).lerp(base, 1 - lift);
+}
+
+function shoulderTarget(base: THREE.Vector3, bladeHeight: number, lift: number): THREE.Vector3 {
+  if (lift <= 0) return bladeShoulder(base, bladeHeight, armOrigin);
+  armOrigin.copy(base).y += lift;
+  return armOrigin;
 }
 
 const POLE_R = new THREE.Vector3(0.75, -0.7, 0.1);
@@ -1879,9 +1892,9 @@ export class Rig implements ViewmodelRig {
       }
       this.fingers(this.armR, hand, dt);
       this.armR.applyPose();
-      const shoulder = bladeShoulder(SHOULDER_R, bladeHeight, armOrigin);
       const grip = heldR * (1 - ww);
-      this.armR.solve(_a, _qa, shoulder, POLE_R, grip, null, anchorSleeve,
+      const shoulder = shoulderTarget(SHOULDER_R, bladeHeight, grip * a.right.shoulderLift);
+      this.armR.solve(_a, _qa, shoulder, POLE_R, grip, forearmTarget(_qa, grip * a.right.alignForearm), anchorSleeve,
         check?.bend(this.bloodClock + dt, 1, grip));
     }
 
@@ -1956,9 +1969,9 @@ export class Rig implements ViewmodelRig {
     if (leftOk) {
       this.fingers(this.armL, hand, dt);
       this.armL.applyPose();
-      const shoulder = bladeShoulder(SHOULDER_L, bladeHeight, armOrigin);
       const grip = heldL * (1 - ow) * (1 - mw);
-      this.armL.solve(_b, _qb, shoulder, POLE_L, grip, null, anchorSleeve || bladeGrip,
+      const shoulder = shoulderTarget(SHOULDER_L, bladeHeight, grip * a.left.shoulderLift);
+      this.armL.solve(_b, _qb, shoulder, POLE_L, grip, forearmTarget(_qb, grip * a.left.alignForearm), anchorSleeve || bladeGrip,
         check?.bend(this.bloodClock + dt, -1, grip));
     }
   }

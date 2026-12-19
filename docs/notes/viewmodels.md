@@ -323,11 +323,16 @@ The camera eases 30° past a full left spin at the end of the chamber, then snap
 50 ms extension. The return is fastest two thirds of the way through the stroke and settles at
 impact, with the ankle 1.57 m in front of the camera.
 
-**Fists** (`models/fists.ts`) use the normal arm solver and two moving wrist sockets. Each new action starts
-from the last visible wrist poses, including a short hold that becomes a jab or a punch interrupted by guard.
-The striking hand turns over late and reaches full extension at the gameplay impact time. The opposite glove
-stays at the cheek through the first part of recovery. A hit gives slightly at the elbow and a miss carries
-through before the hand returns to stance. The block reaction plays over the held guard.
+**Fists** (`models/fists.ts`) use two moving wrist sockets. Taps alternate a left jab and a quick right.
+The five loaded punches carry the striking glove from the edge, through the aim point at the damage frame,
+to the far side. The free hand covers the cheek and clears the path as the shoulder turns. A hit compresses
+the elbow before the follow-through. Plate and wall hits stop the turn. The hand returns on a separate arc.
+
+`HandCtl.shoulderLift` raises the sleeve anchor in metres. `alignForearm` blends the elbow onto the
+knuckle line using `Arm.solve`'s forearm direction. The hook brings the elbow level with the glove,
+the overhand comes down from above and the uppercut drives up from below. Each new action starts from
+the visible wrist and arm settings, including a short load released into a jab or a punch interrupted by guard.
+A block recoils over the held guard.
 
 **The sword**: both palms press the same side of the hilt and both thumbs point at the blade, so the two hands wrap it in opposite senses; the left socket had been the right one mirrored across the hilt, palms on opposite sides, which put the left forearm on the right of the hand.
 

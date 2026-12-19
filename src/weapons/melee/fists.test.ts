@@ -46,7 +46,10 @@ describe('bare hands', () => {
     r.tap('fire');
     expect(swing.mock.calls[0]![0]).toBe('light1');
     expect(target.hits).toHaveLength(0);
+    expect(r.record.sounds).toContain('fist_swing');
+    expect(r.record.sounds).not.toContain('fist_hit');
     r.run(0.25);
+    expect(r.record.sounds.filter(id => id === 'fist_hit')).toHaveLength(1);
     expect(target.hits[0]).toMatchObject({ source: 'fists', type: 'melee', amount: 18, severMult: 0 });
     r.input.simulate('fire', true);
     r.run(0.3);
@@ -59,7 +62,30 @@ describe('bare hands', () => {
     expect(target.hits).toHaveLength(1);
     r.run(0.5);
     expect(target.hits).toHaveLength(2);
+    expect(r.record.sounds.filter(id => id === 'fist_heavy')).toHaveLength(1);
     expect(target.hits[1]!.amount).toBeCloseTo(18 * PUNCHES[load].mult);
+  });
+
+  it('alternates buffered taps, restarts on the left after a pause and only plays air on misses', () => {
+    const swing = vi.spyOn(r.ctx.viewmodel, 'swing');
+    r.tap('fire');
+    r.run(0.07);
+    r.tap('fire');
+    r.run(0.6);
+    r.tap('fire');
+    r.run(0.24);
+    expect(swing.mock.calls.map(([move]) => move)).toEqual(['light1', 'light2', 'light1']);
+    expect(r.record.sounds.filter(id => id.startsWith('fist_'))).toEqual(Array(3).fill('fist_swing'));
+  });
+
+  it.each(['armor', 'machine', 'wall'])('plays one hard impact on %s without a body hit', material => {
+    if (material === 'wall') r.wall(-1, 0.15);
+    else Object.assign(r.enemies.add(0, -1.15), material === 'armor' ? { armor: 1 } : { machine: true });
+    r.tap('fire');
+    r.run(0.3);
+    expect(r.record.sounds.filter(id => id.startsWith('fist_'))).toEqual([
+      'fist_swing', material === 'wall' ? 'fist_wall' : 'fist_plate',
+    ]);
   });
 
   it('buffers a second jab in recovery and clears a held punch on switch', () => {

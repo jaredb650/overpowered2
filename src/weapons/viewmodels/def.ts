@@ -173,6 +173,10 @@ export class HandCtl {
   readonly pose = new Float32Array(POSE_SIZE);
   /** Extra offset applied after resolving, in view space. */
   readonly nudge = new THREE.Vector3();
+  /** How closely the elbow follows the knuckle line, beyond normal wrist relief. */
+  alignForearm = 0;
+  /** Lift the sleeve anchor in metres as the shoulder turns into a strike. */
+  shoulderLift = 0;
   /** Multiplies the finger-blend speed. Fast snaps for grabs. */
   fingerRate = 28;
   /** Trigger finger pull 0..1. */
@@ -182,6 +186,7 @@ export class HandCtl {
     this.base = bind ? bind.socket : null;
     this.steps = 0;
     this.nudge.set(0, 0, 0);
+    this.alignForearm = this.shoulderLift = 0;
     this.trigger = 0;
     this.fingerRate = 28;
     if (bind) this.pose.set(bind.pose);

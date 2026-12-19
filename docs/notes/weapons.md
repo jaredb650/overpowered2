@@ -1188,9 +1188,9 @@ What it leaves alone: a dash, a slide, a wall run, a climb, a vault and a slam, 
 
 **Bare hands** are always available outside PvP, even with an empty loadout. PvP keeps the katana on key 5. Press 5 to draw them and press again to cycle to an owned blade. Each key remembers the last weapon you held there. Fists cost no money or loadout slot and cannot be dropped.
 
-- Tap left click for a left jab in any direction. It takes 0.18 s and can buffer a second tap during recovery.
+- Tap left click for a left jab. Consecutive taps within 0.44 s alternate left and right. Each takes 0.18 s and can buffer the next tap during recovery. A power punch resets the chain.
 - Hold left click for at least 0.12 s and release to punch. The direction at the press selects the punch. Neutral throws a right cross, A and D throw left and right hooks, W throws an overhand right and S throws an uppercut.
-- A jab pauses for 12 ms on contact and a power punch for 24 ms. On a kill those pauses are 34 and 54 ms.
+- A jab pauses for 12 ms on contact and a power punch for 24 ms. On a kill those pauses are 34 and 54 ms. A wall checks the fist and gives a lighter shake. Body hits, armour and walls have separate impact sounds, with a deeper hit for charged punches.
 - Hold right click to cover frontal melee hits. The first 0.2 s can parry one hit and briefly daze the attacker. Left click from guard opens another parry window. Shots and blasts pass through.
 - Blunt hits raise a puff of dust at the point of contact. The force of the hit sets its size. The same effect covers kicks, clubs and direct Frame blows.
 

@@ -1695,6 +1695,18 @@ const stacks: SoundDef[] = [
   stack('club_swing', [{ id: 'sword_swing', pitch: 0.7, duration: 0.3, volume: 0.75 }]),
   stack('spade_swing', [{ id: 'sword_sweep', pitch: 0.62, duration: 0.5, volume: 0.85 }]),
   stack('knife_flesh', [{ id: 'sword_flesh', pitch: 1.4, duration: 0.28, volume: 0.7 }, { id: 'hit_punch', pitch: 1.3, volume: 0.5 }]),
+  stack('fist_hit', [
+    { id: 'fist_crack', pitch: 1.08 }, { id: 'hit_punch', duration: 0.16, volume: 0.88 },
+  ]),
+  stack('fist_heavy', [
+    { id: 'fist_crack', pitch: 0.86 }, { id: 'kick_impact', pitch: 1.17, duration: 0.27, volume: 0.78 },
+  ]),
+  stack('fist_plate', [
+    { id: 'fist_crack' }, { id: 'impact_armor', pitch: 0.78, duration: 0.19, volume: 0.78 },
+  ]),
+  stack('fist_wall', [
+    { id: 'fist_crack', pitch: 0.92 }, { id: 'impact_concrete', pitch: 0.81, duration: 0.21 },
+  ]),
   stack('club_hit', [{ id: 'hit_punch', pitch: 0.82 }, { id: 'impact_metal', pitch: 0.62, duration: 0.18, volume: 0.32 }]),
   stack('club_plate', [{ id: 'metal_clang', pitch: 0.9, duration: 0.3, volume: 0.7 }, { id: 'hit_punch', pitch: 0.7, volume: 0.6 }]),
   stack('spade_flat', [{ id: 'hit_punch', pitch: 0.66 }, { id: 'metal_clang', pitch: 0.72, duration: 0.42, volume: 0.6 }]),
@@ -1926,7 +1938,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(menu_cabin_loop$|ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|parkour_|amb_)/,
+  /^(menu_cabin_loop$|ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|fist_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|parkour_|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,
