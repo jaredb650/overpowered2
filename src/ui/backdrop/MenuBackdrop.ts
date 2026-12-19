@@ -2,8 +2,8 @@
  * The main menu's background: the contractor in the Packmule's open door at dusk, with a cigar. Owned by the HUD,
  * drawn by the renderer in place of the world (`Renderer.backdrop`), so while it is up the map costs nothing.
  *
- *   want(true)   builds it the first time (the contractor's model loads on request), then shows it
- *   want(false)  hides it and keeps it, for a trip to a screen that shows the map
+ *   prepare()    draws the first splash frame behind the loading screen
+ *   update()     shows or hides the cabin, rebuilding on a return from gameplay
  *   dispose()    frees all of it, the contractor's model included. The HUD calls this when a run starts
  *
  * The camera sits aft in the cabin looking forward, so the door and the sky are on the left of the picture, where the
@@ -29,8 +29,7 @@ const FOV = 40;
 const EYE = new THREE.Vector3(-0.62, -0.16, -1.92);
 const AIM = new THREE.Vector3(0.9, -0.42, 1.28);
 const FADE_IN = 1.4;
-/** The cabin under the menu music. Quiet: it is a room tone, not an engine. */
-const CABIN_SOUND = { id: 'heli_rotor_loop', volume: 0.07, pitch: 0.78, fade: 2.5 } as const;
+const CABIN_SOUND = 'menu_cabin_loop';
 /** In rem, from base.css: where the menu list ends on the left, the notice begins on the right, and the wordmark begins below. */
 const FREE = { left: 20, right: 53.4, bottom: 25 } as const;
 /** In rem, from screens.css: half the height of the splash's centred wordmark and its subtitle. */
@@ -43,7 +42,6 @@ export type BackdropLayout = 'menu' | 'splash';
 
 /** What the library offers beyond the contract. */
 interface Library {
-  load(ids: string[]): Promise<void>;
   spawn(id: string): unknown;
   sockets(id: string): Record<string, { pos: readonly number[] }>;
   plainMaterial?(id: string): Promise<THREE.Material>;
@@ -53,6 +51,7 @@ interface Library {
 interface RendererHook {
   backdrop: Backdrop | null;
   renderer?: THREE.WebGLRenderer;
+  drawInitialBackdrop?(): Promise<void>;
   dynamicResolution?: { scale: number };
 }
 
@@ -119,9 +118,25 @@ export class MenuBackdrop {
     return this.cabin !== null;
   }
 
+  /** Overlap the model and atlas downloads with the map build, without adding an actor to the combat warm-up. */
+  prefetch(): void {
+    this.ctx.characters.prefetch?.([ARCHETYPE]);
+  }
+
+  /** The loading screen covers this entrance, so there is no need for the return-to-menu fade. */
+  async prepare(mode: Exclude<BackdropMode, 'map'>): Promise<void> {
+    const generation = this.generation;
+    if (!this.built) this.build();
+    await this.building;
+    if (generation !== this.generation) return;
+    this.fadeClock = FADE_IN;
+    this.update(0, true, mode, false, 'splash');
+    await this.renderHook.drawInitialBackdrop?.();
+  }
+
   /**
    * Call every frame. `on` is whether the screen wants it, `mode` how (from `backdropMode`), `sound` whether the cabin
-   * may be heard (after the first click, when audio is allowed). `layout` is whose text to keep clear of.
+   * may be heard. `layout` is whose text to keep clear of.
    */
   update(dt: number, on: boolean, mode: BackdropMode, sound: boolean, layout: BackdropLayout = 'menu'): void {
     const want = on && mode !== 'map';
@@ -137,14 +152,15 @@ export class MenuBackdrop {
       return;
     }
     this.still = mode === 'still';
+    const previousLayout = this.layoutTarget;
     this.layoutTarget = layout === 'splash' ? 0 : 1;
     // The first frame takes the layout as it is; after that a change is a slow tilt of the view, or a cut when still.
     if (this.clock === 0 || this.still) this.layoutMix = this.layoutTarget;
-    // Held moving until the body is in and the fade is done, so the frame the renderer keeps is the finished one.
-    this.hook.still = this.still && this.smoker !== null && !(this.fade?.visible ?? false);
+    // A still frame cached on the splash must be redrawn when menu text requires a different framing.
+    this.hook.still = this.still && previousLayout === this.layoutTarget && !this.building && !(this.fade?.visible ?? false);
     if (!this.built) return;
     this.renderHook.backdrop = this.hook;
-    this.updateSound(sound, dt);
+    this.updateSound(sound && !this.building, dt);
     this.frame(this.still ? 0 : dt);
   }
 
@@ -187,7 +203,7 @@ export class MenuBackdrop {
   private async loadBody(gen: number): Promise<void> {
     const lib = this.lib;
     try {
-      await lib.load([ARCHETYPE]);
+      await this.ctx.characters.load([ARCHETYPE], 'display');
       const material = await lib.plainMaterial?.(ARCHETYPE);
       if (gen !== this.generation) {
         lib.unload?.(ARCHETYPE);
@@ -210,7 +226,7 @@ export class MenuBackdrop {
     } catch (e) {
       console.warn('[menu] the contractor did not load; the cabin shows without him', e);
     } finally {
-      this.building = null;
+      if (gen === this.generation) this.building = null;
     }
   }
 
@@ -301,16 +317,20 @@ export class MenuBackdrop {
     }
   }
 
-  /** Asks again each second until it plays: the loop is synthesised on first request, so the first ask can come back empty. */
+  /** A device or sound bank that missed the loading deadline can still come online on the menu. */
   private updateSound(allowed: boolean, dt: number): void {
     const audio = this.ctx.audio;
     if (this.sound && !this.sound.alive) this.sound = null;
-    if (!allowed || this.sound) return;
+    if (!allowed) {
+      this.stopSound();
+      return;
+    }
+    if (this.sound) return;
     this.soundRetry -= dt;
     if (this.soundRetry > 0) return;
-    this.soundRetry = 1;
-    if (typeof audio?.startLoop !== 'function' || !(audio.has?.(CABIN_SOUND.id) ?? false)) return;
-    this.sound = audio.startLoop(CABIN_SOUND.id, { volume: CABIN_SOUND.volume, pitch: CABIN_SOUND.pitch, fadeIn: CABIN_SOUND.fade, unaffectedByTime: true });
+    this.soundRetry = 0.25;
+    if (typeof audio?.startLoop !== 'function' || !(audio.has?.(CABIN_SOUND) ?? false)) return;
+    this.sound = audio.startLoop(CABIN_SOUND, { volume: 0.38, fadeIn: 0.8, unaffectedByTime: true });
   }
 
   private stopSound(): void {
@@ -322,6 +342,7 @@ export class MenuBackdrop {
   /** Frees everything, the contractor's model too. Safe to call twice, and while the model is still loading. */
   dispose(): void {
     this.generation++;
+    this.building = null;
     this.stopSound();
     if (this.renderHook.backdrop === this.hook) this.renderHook.backdrop = null;
     this.shown = false;

@@ -164,9 +164,9 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     }
   }
 
-  async load(archetypes?: string[]): Promise<void> {
+  async load(archetypes?: string[], purpose: 'play' | 'display' = 'play'): Promise<void> {
     const ids = archetypes ?? CAST.map(a => a.id);
-    await Promise.all(ids.map(id => {
+    await Promise.all(ids.map(async id => {
       let p = this.loading.get(id);
       if (!p) {
         p = this.loadOne(id).catch(err => {
@@ -175,9 +175,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         });
         this.loading.set(id, p);
       }
-      return p;
+      await p;
+      // A display request may share its cached model with a later playable scene.
+      if (purpose === 'play') this.prepareForPlay(id);
     }));
-    this.warmWounds();
+    if (purpose === 'play') this.warmWounds();
   }
 
   /**
@@ -419,13 +421,18 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       acquireLimb: () => this.acquireLimb(entry),
     };
     this.entries.set(id, entry);
+  }
+
+  private prepareForPlay(id: string): void {
+    const entry = this.entries.get(id);
+    if (!entry || entry.warmedAnatomy) return;
     // Jobs like fitting an interior can take longer than a whole frame even in an idle callback.
     const plan = this.ctx.campaign?.warmup;
     if (plan || this.ctx.game?.state === 'boot') {
       if (!plan || plan.characters.has(id)) entry.warmAnatomy();
       return;
     }
-    this.scheduleIdleWarm(id);
+    if (!this.idleWarmQueue.includes(id)) this.scheduleIdleWarm(id);
   }
 
   private acquireLimb(e: Entry): SeveredPart {

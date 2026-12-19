@@ -163,6 +163,26 @@ export const vehicles = [
     s.noise('pink').bp(520, 1.1).am(s.lfo(18, 0.92, 'sawtooth')).out(0.5);
     s.noise('white').hp(2600).am(s.lfo(18, 0.9, 'sawtooth')).out(0.03);
   }),
+  // Inside the Packmule. One stereo voice under the music, with the open door on the left.
+  // Two blades at 5.3 revolutions per second. Both the blade beat and gearbox harmonics wrap in ten seconds.
+  r('menu_cabin_loop', { dur: 10, rate: 24000, mix: 'loop2d', loop: true, stereo: true, seam: 0.8,
+    over: { volume: 0.7, send: 0, exempt: true, maxVoices: 1, pitchJitter: 0 } }, s => {
+    const blades = s.lfo(10.6, 0.92);
+    const slap = s.lfo(10.6, 0.95, 'sawtooth');
+    // Low pressure pulses through the floor and a sharper slap through the open door.
+    s.osc('sine', 53).am(blades).drive(1.35).out(0.33);
+    s.noise('brown').bp(115, 1.2).am(blades).gain(2).out(0.95);
+    s.noise('pink').bp(390, 1.1).am(slap).am(s.wander(1.2, 0.16)).out(1.15, -0.28);
+    s.noise('pink').bp(1270, 1.2).am(slap).out(0.42, -0.42);
+    // The transmission above the seats, and a loose fastener chattering in short bursts.
+    s.osc('sawtooth', 159).lp(800).am(s.lfo(5.3, 0.15)).out(0.074, 0.24);
+    s.noise('pink').bp(1820, 6).sweep(s.wander(0.35, 45)).out(0.44, 0.32);
+    s.osc('sine', 1378).am(s.wander(0.75, 0.23)).out(0.012, 0.23);
+    s.grains(s.dur + 0.8, () => 42, 0.004).bp(810, 4).am(s.lfo(0.7, 0.85)).am(blades).out(0.25, 0.56);
+    // Gusts build and fall away independently of the engine.
+    s.noise('pink').bp(480, 0.64).sweep(s.wander(0.5, 170)).am(s.wander(0.85, 0.54)).out(0.66, -0.72);
+    s.noise('pink').bp(1040, 0.82).am(s.wander(0.55, 0.32)).out(0.3, 0.45);
+  }),
   // The player's own helicopters. Two wide blades at eleven slaps a second: each slap is a shock off the tip, so it is low and hard-edged, and the tail rotor buzzes across it at seven to one.
   r('heli_rotor_loop', { dur: 1, mix: 'loop3d', loop: true, over: { volume: 0.72, maxVoices: 4, near: 6, far: 120, send: 0.16 } }, s => {
     s.osc('sine', 44).am(s.lfo(11, 0.9)).drive(1.6).out(0.6);

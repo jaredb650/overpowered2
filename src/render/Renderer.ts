@@ -1192,6 +1192,26 @@ export class Renderer implements RenderSystem {
     this.listMode = 'all';
   };
 
+  /** Finish the normal world warm-up, then put the first menu frame on the canvas before boot ends. */
+  async drawInitialBackdrop(): Promise<void> {
+    if (!this.backdrop) return;
+    for (let i = this.frames; i < BACKDROP_AFTER; i++) this.render();
+    this.render();
+    // Submission can return before the first frame has finished on the GPU. Poll once per
+    // event-loop turn so the loading screen and audio queue keep moving during shader work.
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) return;
+    try {
+      gl.flush();
+      while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+        await new Promise<void>(resolve => setTimeout(resolve, 8));
+      }
+    } finally {
+      gl.deleteSync(fence);
+    }
+  }
+
   /** Draws `backdrop` through bloom and the composite only. A still one stops drawing once the canvas holds it. */
   private renderBackdrop(b: Backdrop): void {
     const { renderer } = this;

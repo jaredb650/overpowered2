@@ -42,6 +42,28 @@ function openWorld(level = 3, starved = false, parallel = true) {
   return { ...f, weapons, campaign };
 }
 
+describe('First menu frame', () => {
+  it('warms the remaining world frames and waits for the cabin to finish on the GPU', async () => {
+    const { renderer } = fixture();
+    const sync = {};
+    const gl = {
+      SYNC_GPU_COMMANDS_COMPLETE: 1, TIMEOUT_EXPIRED: 2,
+      fenceSync: vi.fn(() => sync), flush: vi.fn(), deleteSync: vi.fn(),
+      clientWaitSync: vi.fn().mockReturnValueOnce(2).mockReturnValue(3),
+    };
+    const render = vi.fn();
+    Object.assign(renderer, { frames: 1, render, backdrop: {}, renderer: { getContext: () => gl } });
+    const ready = renderer.drawInitialBackdrop();
+    expect(render).toHaveBeenCalledTimes(3);
+    expect(gl.fenceSync).toHaveBeenCalledAfter(render);
+    expect(gl.flush).toHaveBeenCalledOnce();
+    expect(gl.clientWaitSync).toHaveBeenCalledWith(sync, 0, 0);
+    expect(gl.deleteSync).not.toHaveBeenCalled();
+    await ready;
+    expect(gl.deleteSync).toHaveBeenCalledWith(sync);
+  });
+});
+
 describe('First impact', () => {
   it.each(['execution', 'stab'])('shares world lighting for %s depth, without admitting other meshes', mode => {
     const { renderer, privateRenderer, occluderCam, compileAsync, render, info } = fixture();

@@ -23,13 +23,19 @@ export interface Placement {
   scale?: readonly [number, number, number];
 }
 
-function paint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, boost: number): THREE.BufferGeometry {
-  // Non-indexed so flat shading gets hard edges, and so every part merges with every other.
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
+function paint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, boost: number, keepNormals = false): THREE.BufferGeometry {
+  // Flat faces need independent vertices. Close-ups can share vertices and upload much smaller buffers.
+  geo.deleteAttribute('uv');
+  const g = !keepNormals && geo.index ? geo.toNonIndexed() : geo;
+  if (!keepNormals || !g.hasAttribute('normal')) g.computeVertexNormals();
   _col.set(color).multiplyScalar(boost);
   const n = g.getAttribute('position').count;
+  // Merging requires all parts to agree on indexing, even ready-made bevels with split vertices.
+  if (keepNormals && !g.index) {
+    const index = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++) index[i] = i;
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+  }
   const colors = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     colors[i * 3] = _col.r;
@@ -57,9 +63,12 @@ export class ModelBuilder {
   private solidParts: THREE.BufferGeometry[] = [];
   private glowParts: THREE.BufferGeometry[] = [];
 
+  /** Close-up models can keep the original smooth normals on curves and bevels. */
+  constructor(private readonly keepNormals = false) {}
+
   /** Adds any geometry as lit metal. */
   solid(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, p: Placement = {}): this {
-    this.solidParts.push(paint(place(geo, p), color, 1));
+    this.solidParts.push(paint(place(geo, p), color, 1, this.keepNormals));
     return this;
   }
 

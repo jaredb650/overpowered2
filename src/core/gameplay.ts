@@ -1448,6 +1448,8 @@ export interface HudSystem extends GameSystem {
   /** The same, on something that moves. `target` must stay valid until the remover is called. */
   /** `tag`: a co-op friend's name tag. Tags that would be printed over each other are stacked, one line under the other. */
   follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean, persistent?: boolean): () => void;
+  /** Start backdrop downloads and return the draw to run after world warm-up, if this menu has one. */
+  prefetchMenu?(): (() => Promise<void>) | undefined;
   /** Loading screen progress. */
   loading(fraction: number, label: string): void;
   showScreen(screen: 'splash' | 'menu' | 'pause' | 'gameover' | 'guide' | 'settings' | 'none'): void;

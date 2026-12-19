@@ -31,6 +31,7 @@ export class LoadingScreen implements Screen {
   private crawl: Crawl | null = null;
   private crawlFrom = 0;
   private crawlStart = 0;
+  private ticking = false;
 
   constructor() {
     this.fill = div('ld-fill', div('ld-run'));
@@ -66,13 +67,14 @@ export class LoadingScreen implements Screen {
     style.transitionTimingFunction = crawl ? 'linear' : fraction >= 1 ? 'ease-out' : '';
     style.transform = `translate3d(${((target - 1) * 100).toFixed(2)}%,0,0)`;
     this.showPercent(f);
-    const crawlBegins = crawl !== null && this.crawl === null;
-    this.crawl = crawl;
-    if (crawlBegins) {
+    // Adjacent phases may both crawl. Restart the clock, keeping only one animation callback.
+    if (crawl) {
       this.crawlFrom = f;
       this.crawlStart = performance.now();
-      requestAnimationFrame(this.tick);
+      if (!this.ticking) requestAnimationFrame(this.tick);
+      this.ticking = true;
     }
+    this.crawl = crawl;
     if (label === this.last) return;
     if (this.last) this.logLine(this.last);
     this.last = label;
@@ -87,10 +89,14 @@ export class LoadingScreen implements Screen {
   /** The number has to be text, so it only keeps pace with the bar while the main thread is free. Crawls mostly are. */
   private tick = (now: number): void => {
     const crawl = this.crawl;
+    this.ticking = false;
     if (!crawl) return;
-    const t = Math.min((now - this.crawlStart) / (crawl.seconds * 1000), 1);
+    const t = Math.max(0, Math.min((now - this.crawlStart) / (crawl.seconds * 1000), 1));
     this.showPercent(this.crawlFrom + (crawl.to - this.crawlFrom) * t);
-    requestAnimationFrame(this.tick);
+    if (t < 1) {
+      this.ticking = true;
+      requestAnimationFrame(this.tick);
+    }
   };
 
   private logLine(text: string): void {

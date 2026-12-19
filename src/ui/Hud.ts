@@ -1023,6 +1023,13 @@ export class Hud implements HudSystem {
     this.updateDeath(dt);
   }
 
+  prefetchMenu(): (() => Promise<void>) | undefined {
+    const mode = backdropMode(MENU_BG, REDUCED_MOTION?.matches ?? false, this.settings.quality);
+    if (mode === 'map') return;
+    this.backdrop.prefetch();
+    return () => this.backdrop.prepare(mode);
+  }
+
   /** The helicopter on the first menu screens, the flythrough on the others, and neither in a run, which frees the helicopter. */
   private updateBackdrop(dt: number, state: GameState | undefined): void {
     if (state === 'playing' && !this.backdrop.built && !this.flythrough.active) return;
@@ -1030,8 +1037,8 @@ export class Hud implements HudSystem {
     const menu = state === 'menu' && !this.screens.gunStage.active;
     const heli = menu && HELI_SCREENS.has(screen);
     const mode = backdropMode(MENU_BG, REDUCED_MOTION?.matches ?? false, this.settings.quality);
-    // The splash click is what lets audio start, so the cabin is heard from the menu on.
-    this.backdrop.update(dt, heli, mode, screen !== 'splash', screen === 'splash' ? 'splash' : 'menu');
+    // Loops can be armed on a suspended context. A click unlocks playback on browsers that require it.
+    this.backdrop.update(dt, heli, mode, heli, screen === 'splash' ? 'splash' : 'menu');
     this.flythrough.active = menu && !(heli && mode !== 'map');
     if (state === 'playing' && this.backdrop.built) this.backdrop.dispose();
   }

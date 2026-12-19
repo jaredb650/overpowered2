@@ -228,9 +228,10 @@ describe('Smoker', () => {
 describe('MenuBackdrop', () => {
   function setup(load: () => Promise<void> = async () => {}) {
     const body = standIn();
-    const hook: { backdrop: Backdrop | null } = { backdrop: null };
+    const hook = { backdrop: null as Backdrop | null, drawInitialBackdrop: vi.fn() };
     const loop = { alive: true, setVolume: vi.fn(), setPitch: vi.fn(), setPosition: vi.fn(), stop: vi.fn() };
     const lib = {
+      prefetch: vi.fn(),
       load: vi.fn(load),
       spawn: vi.fn(() => body),
       sockets: () => ({ mouth: { pos: [0.012, 0.027, 0.104] } }),
@@ -310,7 +311,49 @@ describe('MenuBackdrop', () => {
     bd.dispose();
   });
 
-  it('plays the cabin quietly only once sound is allowed, and stops it when the menu goes', async () => {
+  it('keeps the splash silent and covered until the contractor is posed and the cabin is drawn', async () => {
+    let loaded!: () => void;
+    const { bd, hook, audio, lib } = setup(() => new Promise<void>(resolve => { loaded = resolve; }));
+    bd.prefetch();
+    expect(lib.prefetch).toHaveBeenCalledWith(['contractor']);
+    expect(lib.load).not.toHaveBeenCalled();
+    let drawn!: () => void;
+    hook.drawInitialBackdrop.mockReturnValue(new Promise<void>(resolve => { drawn = resolve; }));
+    const ready = vi.fn();
+    const prepared = bd.prepare('heli').then(ready);
+    expect(lib.load).toHaveBeenCalledWith(['contractor'], 'display');
+    expect(hook.drawInitialBackdrop).not.toHaveBeenCalled();
+    expect(hook.backdrop).toBeNull();
+    loaded();
+    await settle();
+    expect(ready).not.toHaveBeenCalled();
+    drawn();
+    await prepared;
+    expect(ready).toHaveBeenCalledOnce();
+    expect(bd.stats()).toMatchObject({ body: true, shown: true });
+    expect(bd.camera.children.every(o => !o.visible)).toBe(true);
+    expect(hook.drawInitialBackdrop).toHaveBeenCalledOnce();
+    expect(audio.startLoop).not.toHaveBeenCalled();
+    bd.update(1 / 60, true, 'heli', true, 'splash');
+    expect(audio.startLoop).toHaveBeenCalledOnce();
+    bd.dispose();
+  });
+
+  it('still draws the cabin and ends the black overlay if the optional character fails', async () => {
+    const { bd, hook } = setup(async () => { throw new Error('offline'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await bd.prepare('still');
+      expect(bd.stats()).toMatchObject({ body: false, shown: true, still: true });
+      expect(bd.camera.children.every(o => !o.visible)).toBe(true);
+      expect(hook.drawInitialBackdrop).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+      bd.dispose();
+    }
+  });
+
+  it('plays one cabin mix only after loading and stops it when the menu goes', async () => {
     const { bd, audio, loop } = setup();
     bd.update(1 / 60, true, 'heli', false);
     await settle();
@@ -319,8 +362,7 @@ describe('MenuBackdrop', () => {
     bd.update(1 / 60, true, 'heli', true);
     bd.update(1 / 60, true, 'heli', true);
     expect(audio.startLoop).toHaveBeenCalledTimes(1);
-    const options = (audio.startLoop.mock.calls[0] as unknown[])[1] as { volume: number };
-    expect(options.volume).toBeLessThan(0.15);
+    expect(audio.startLoop).toHaveBeenCalledWith('menu_cabin_loop', expect.objectContaining({ unaffectedByTime: true }));
     bd.update(1 / 60, false, 'heli', true);
     expect(loop.stop).toHaveBeenCalled();
     bd.dispose();

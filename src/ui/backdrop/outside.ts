@@ -49,6 +49,8 @@ void main() {
   // The warm band hugs the horizon and only on the sun's side of the sky.
   float band = exp(-abs(h - 0.012) * 16.0) * pow(s, 2.5);
   c += uBand * band * 0.75;
+  // A narrow rose-coloured scattering band over the distant mountains.
+  c += vec3(0.22, 0.074, 0.033) * exp(-abs(h - 0.03) * 21.0);
   c += uSunCol * (pow(s, 28.0) * 0.55 + pow(s, 400.0) * 3.0 + smoothstep(0.99955, 0.9997, s) * 14.0);
   // Below the horizon: haze over the deck, darker straight down.
   c = mix(c, uHorizon * 0.55 + uBand * band * 0.3, smoothstep(0.0, -0.08, h));
@@ -127,13 +129,22 @@ varying vec2 vUv;
 ${NOISE}
 void main() {
   float a = vUv.x * 64.0 + uTurn;
-  float peaks = pow(op2fbm(vec2(a, 3.1)), 2.2) * 1.5 - 0.12;
-  if (vUv.y > peaks) discard;
+  float rough = op2fbm(vec2(a * 14.0, 2.3)) - 0.5;
+  float peaks = 0.08 + pow(op2fbm(vec2(a, 3.1)), 2.2) * 1.17 + rough * 0.18;
+  float farPeaks = 0.23 + op2fbm(vec2(a * 1.73, 12.0)) * 0.42 + rough * 0.075;
+  if (vUv.y > max(peaks, farPeaks)) discard;
   vec3 d = normalize(vWorld);
   float s = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSun.x, 0.0, uSun.z))), 0.0), 3.0);
-  // Silhouettes in haze: barely darker than the sky behind, and lit at their crests on the sun side.
-  vec3 c = uHorizon * 0.42 + uBand * s * 0.08;
-  c += uBand * s * smoothstep(peaks - 0.03, peaks, vUv.y) * 0.25;
+  // Two overlapping ridgelines. Oblique gullies catch the last light through a layer of mist.
+  float crest = vUv.y <= peaks ? peaks : farPeaks;
+  float altitude = vUv.y - crest;
+  vec2 face = vec2(a * 16.0 + altitude * 7.0, vUv.y * 5.0);
+  float crags = op2fbm(face * 1.3 + rough);
+  float lit = smoothstep(0.39, 0.73, crags + rough * 0.36);
+  vec3 c = uHorizon * (vUv.y <= peaks ? 0.4 : 0.78);
+  c += (0.28 + s) * uBand * (0.17 + lit * 0.5) * smoothstep(-0.18, 0.0, altitude);
+  c += vec3(0.1, 0.12, 0.17) * smoothstep(-0.08, 0.02, altitude + crags * 0.065) * lit;
+  c = mix(c, uHorizon + vec3(0.028, 0.012, 0.0), 1.0 - smoothstep(0.09, 0.4, vUv.y));
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -190,10 +201,13 @@ void main() {
   float lobes = op2fbm(vec2(atan(vUv.y, vUv.x) * 2.0, vSeed * 9.0)) * 0.5 + op2fbm(vUv * 6.0 + vSeed * 3.0) * 0.25;
   // A head is round on top and flat underneath, where it sits in the deck.
   vec2 q = vec2(vUv.x, vUv.y < 0.0 ? vUv.y * 2.2 : vUv.y);
-  float r = length(q) + 0.42 - lobes;
-  float a = smoothstep(1.0, 0.86, r) * vAlpha;
+  float fine = op2n(vUv * 18.0 + vSeed * 7.0);
+  float r = length(q) + 0.42 - lobes + 0.05 * (fine - 0.5);
+  float a = (1.0 - smoothstep(0.79, 1.0, r)) * vAlpha;
   if (a < 0.004) discard;
   vec3 c = mix(uShade, uLit, clamp(0.3 + vUv.y * 0.9 + (n - 0.5) * 0.7, 0.0, 1.0));
+  c *= 0.78 + 0.46 * n + 0.042 * (fine - 0.5);
+  c += uLit * 0.45 * smoothstep(0.66, 0.93, r) * max(0.0, vUv.y + 0.12);
   gl_FragColor = vec4(mix(c, uHaze, vHaze), a);
 }`;
 
@@ -243,20 +257,21 @@ export class Outside {
     const skyMat = new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: shared, side: THREE.BackSide, depthWrite: false });
     const skyGeo = new THREE.SphereGeometry(4000, 32, 16);
     const sky = new THREE.Mesh(skyGeo, skyMat);
-    sky.renderOrder = -10;
+    // Draw the opaque cabin first. Depth testing skips expensive sky and cloud noise behind the walls.
+    sky.renderOrder = 10;
     sky.frustumCulled = false;
 
     this.deck = new THREE.ShaderMaterial({ vertexShader: DECK_VERT, fragmentShader: DECK_FRAG, uniforms: { ...shared, uTravel: { value: 0 } } });
     const deckGeo = new THREE.PlaneGeometry(DECK_SIZE, DECK_SIZE, 1, 1).rotateX(-Math.PI / 2);
     const deck = new THREE.Mesh(deckGeo, this.deck);
     deck.position.y = -1 - DECK_DEPTH;
-    deck.renderOrder = -9;
+    deck.renderOrder = 9;
 
     this.ridge = new THREE.ShaderMaterial({ vertexShader: RIDGE_VERT, fragmentShader: RIDGE_FRAG, uniforms: { ...shared, uTurn: { value: 0 } }, side: THREE.BackSide });
     const ridgeGeo = new THREE.CylinderGeometry(RIDGE_RADIUS, RIDGE_RADIUS, 420, 96, 1, true);
     const ridge = new THREE.Mesh(ridgeGeo, this.ridge);
     ridge.position.y = -1 - DECK_DEPTH + 200;
-    ridge.renderOrder = -8;
+    ridge.renderOrder = 8;
 
     // One quad per puff, all in one draw; the shader places and moves them.
     const puffGeo = new THREE.InstancedBufferGeometry();

@@ -23,12 +23,17 @@ function cable(b: ModelBuilder, points: XYZ[], radius: number, color: string): v
   b.solid(new THREE.TubeGeometry(curve, 16, radius, 8), color);
 }
 
-function feed(b: ModelBuilder): void {
-  // Overlap the articulated plates along a constant-speed curve, including the bend under the door.
-  const path = new THREE.CatmullRomCurve3([
+/** Shared by the articulated plates and the stowed gun's visible guide rails. */
+export function doorGunFeedPath(): THREE.CatmullRomCurve3 {
+  return new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.112, 0.032, 0.07), new THREE.Vector3(-0.232, 0.012, 0.08),
     new THREE.Vector3(-0.315, -0.098, 0.1), new THREE.Vector3(-0.383, -0.44, 0.15),
   ]);
+}
+
+function feed(b: ModelBuilder): void {
+  // Overlap the articulated plates along a constant-speed curve, including the bend under the door.
+  const path = doorGunFeedPath();
   for (let i = 0; i <= 18; i++) {
     const p = path.getPointAt(i / 18);
     const v = path.getTangentAt(i / 18);

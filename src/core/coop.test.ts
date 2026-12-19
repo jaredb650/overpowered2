@@ -53,6 +53,30 @@ describe('co-op flag and single-player lifecycle', () => {
     await boot;
     expect(c.coop!.init).toHaveBeenCalledOnce();
   });
+  it('only completes menu boot after the initial backdrop draw, and skips it for direct launches', async () => {
+    const c = context();
+    let finish!: () => void;
+    const draw = vi.fn(() => new Promise<void>(done => { finish = done; }));
+    c.hud.prefetchMenu = vi.fn(() => draw);
+    await init(new Game(c));
+    expect(c.hud.prefetchMenu).not.toHaveBeenCalled();
+    c.render.render = vi.fn();
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
+    try {
+      const progress: number[] = [];
+      const boot = new Game(c).init(f => progress.push(f), true);
+      expect(c.hud.prefetchMenu).toHaveBeenCalledOnce();
+      expect(draw).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(draw).toHaveBeenCalledOnce());
+      expect(c.render.render).toHaveBeenCalledBefore(draw);
+      expect(Math.max(...progress)).toBeLessThan(1);
+      finish();
+      await boot;
+      expect(progress.at(-1)).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('allows play when the audio device or a request never answers', async () => {
     vi.useFakeTimers();
     try {

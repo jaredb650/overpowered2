@@ -770,8 +770,8 @@ export interface WoundHit {
 export interface CharacterLibrary extends GameSystem {
   /** Starts fetching and decoding character models & atlases early without waiting. */
   prefetch?(archetypes?: string[]): void;
-  /** Loads baked models. Safe to call repeatedly. */
-  load(archetypes?: string[]): Promise<void>;
+  /** Display models need their skin and rig, without the combat warm-up. */
+  load(archetypes?: string[], purpose?: 'play' | 'display'): Promise<void>;
   spawn(archetype: string): CharacterInstance;
   rig(archetype: string): RigDef;
   archetypes(): string[];

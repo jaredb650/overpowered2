@@ -93,11 +93,12 @@ export class Game {
     ];
   }
 
-  async init(onProgress: Progress): Promise<void> {
+  async init(onProgress: Progress, opensMenu = false): Promise<void> {
     const c = this.ctx;
     this.ordered = this.frameOrder();
     // Kick off character .bin and atlas PNG fetches + off-thread createImageBitmap early so they overlap with wiring and world build.
     c.characters.prefetch?.();
+    const drawMenu = opensMenu && !this.proof ? c.hud.prefetchMenu?.() : undefined;
     if (diagnostics) {
       diagnostics.info.role = c.pvp?.active ? 'pvp' : c.coop ? c.coop.hosting ? 'host' : 'guest' : 'solo';
       const size = c.render.renderSize?.() ?? c.render.renderer.domElement;
@@ -148,19 +149,24 @@ export class Game {
       c.render.render();
       await breathe();
     }
-    if (c.audio.ready) {
-      // Audio has been running alongside the world build. A stalled browser decoder or network
-      // request must never hold a player (or the other members of a co-op lobby) indefinitely.
-      onProgress(BOOT.sounds, 'Preparing sound effects', { to: 0.99, seconds: SOUND_WAIT_MS / 1000 });
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([c.audio.ready, new Promise<void>(done => { timer = setTimeout(done, SOUND_WAIT_MS); })]);
-      } catch (error) {
-        console.warn('[audio] continuing without sound effects', error);
-      } finally {
-        clearTimeout(timer);
+    // Prepare the cabin alongside the remaining audio work, after the world has had its first draw.
+    const menu = drawMenu?.().then(breathe);
+    const sounds = async () => {
+      if (c.audio.ready) {
+        // A stalled decoder must never hold a player or a co-op lobby indefinitely.
+        onProgress(BOOT.sounds, 'Preparing sound effects', { to: menu ? BOOT.menu : 0.99, seconds: SOUND_WAIT_MS / 1000 });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([c.audio.ready, new Promise<void>(done => { timer = setTimeout(done, SOUND_WAIT_MS); })]);
+        } catch (error) {
+          console.warn('[audio] continuing without sound effects', error);
+        } finally {
+          clearTimeout(timer);
+        }
       }
-    }
+      if (menu) onProgress(BOOT.menu, 'Boarding the helicopter', { to: 0.99, seconds: 1.5 });
+    };
+    await Promise.all([sounds(), menu]);
     diagnostics?.mark('connection');
     await c.coop?.init();
     onProgress(1, 'Ready');
@@ -423,7 +429,7 @@ function tickOnProofClock(hz: number, step: (now: number) => void): boolean {
 }
 
 /** Where each boot stage starts on the loading bar, sized from measured timings so the bar moves at a steady rate. */
-const BOOT = { physics: 0.02, render: 0.06, audio: 0.24, gameplay: 0.27, systems: 0.28, world: 0.44, light: 0.65, army: 0.78, shaders: 0.92, sounds: 0.97 };
+const BOOT = { physics: 0.02, render: 0.06, audio: 0.24, gameplay: 0.27, systems: 0.28, world: 0.44, light: 0.65, army: 0.78, shaders: 0.92, sounds: 0.95, menu: 0.98 };
 const SOUND_WAIT_MS = 4000;
 /** World's progress value for its light bake, and how long that takes after multi-worker baking. Under load the bar waits at the end. */
 const WORLD_LIGHT_STEP = 0.87;
@@ -545,7 +551,9 @@ export async function startGame(params: URLSearchParams): Promise<void> {
     },
   };
   (window as unknown as { __op2: unknown }).__op2 = { ctx, game, katanaIai, stats: () => game.stats(), ...(game.proof ? { proof: game.proof } : {}) };
-  await game.init(report);
+  const direct = !!params.get('autostart') || ON_RANGE;
+  const opensMenu = !ctx.coop && (!!resumeFailed || (!pvpWanted && !direct));
+  await game.init(report, opensMenu);
   game.run();
   // The lab loads where dev tools are on, and on any page once Settings > Enable cheats has been unlocked (core/cheats.ts).
   let labLoaded = false;
@@ -582,7 +590,7 @@ export async function startGame(params: URLSearchParams): Promise<void> {
     // ARBITRATION (PVP): the match (or the server browser) the address asked for. Everything else is src/pvp/bridge.ts.
     const { installPvp } = await importRetry(() => import('../pvp/bridge'));
     installPvp(ctx, game, params).boot(params.get('autostart') === '1');
-  } else if (params.get('autostart') || ON_RANGE) game.newRun();
+  } else if (direct) game.newRun();
   else if (!params.get('join') && roomToRejoin()) {
     // Reloaded on the lobby page, between matches: back into the same room (ui/screens/coop.ts `rejoin`).
     game.setState('menu');

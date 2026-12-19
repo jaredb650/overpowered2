@@ -24,7 +24,7 @@ afterEach(() => {
   insideBodies.length = original.count;
 });
 
-async function boot(enabled: boolean) {
+async function boot(enabled: boolean, displayFirst = false) {
   Gore6.opening = enabled;
   const scene = new Scene(), events = new EventBus();
   const ctx = { render: { scene }, game: { state: 'boot' }, time: { elapsed: 0 }, events } as unknown as Ctx;
@@ -40,7 +40,13 @@ async function boot(enabled: boolean) {
   const spawn = vi.spyOn(library, 'spawn');
   const emit = vi.spyOn(events, 'emit');
   const random = vi.spyOn(Math, 'random').mockImplementation(mulberry32(19));
+  if (displayFirst) {
+    await library.load(['husk'], 'display');
+    expect(library['entries'].get('husk')?.warmedAnatomy).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+  }
   await library.load(['husk']);
+  expect(library['entries'].get('husk')?.warmedAnatomy).toBe(true);
   const body = spawn.mock.results[0]!.value as Character;
   const measured = body.woundCells[0]?.surface;
   expect(body.inside?.visible).toBe(true);
@@ -68,6 +74,10 @@ async function boot(enabled: boolean) {
 }
 
 describe('initial skin query', () => {
+  it('prepares hits on a cached display model when gameplay actually needs it', async () => {
+    expect(await boot(true, true)).toEqual(await boot(true));
+  });
+
   it('uses the same spare and the same random stream, then clears the sample', async () => {
     const old = await boot(false);
     expect(old.measured).toBe(false);
