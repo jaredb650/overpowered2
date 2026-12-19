@@ -264,6 +264,10 @@ export interface CutWindow {
 export interface ExecScene {
   readonly approach?: import('./approach').Approach;
   id: ExecId;
+  /** Resolve timing and animation together once the placement is committed. Takes keep the same id and framing. */
+  selectTake?(ctx: Ctx, spot: THREE.Vector3): ExecScene;
+  /** Vertical jump from the stand spot, landing on killAt. */
+  hop?: { takeoff: number; height: number };
   /** Paired player and get-up tracks, sampled in the victim's local frame. */
   fours?: import('./fours/actor').Take;
   placeholder?: boolean;

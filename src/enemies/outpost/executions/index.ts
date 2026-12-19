@@ -1428,6 +1428,7 @@ export class Executions {
     const { ctx } = this.w;
     const e = s.e as Enemy;
     const p = ctx.player;
+    scene = scene.selectTake?.(ctx, at.spot) ?? scene;
     const body = landing ? 'air' : BODY_OF[state];
     const down = ctx.gore.downed?.(e.char) ?? null;
     // A downed physics ragdoll (`goreDown` / `e.downed` / `body === 'downed'`) stays lying naturally on the floor where
@@ -1754,6 +1755,11 @@ export class Executions {
   private carryPoint(run: Run, t: number, out: THREE.Vector3): THREE.Vector3 {
     if (run.scene.air) return landingPoint(run.from, run.spot, t, out);
     out.lerpVectors(run.from, run.spot, smoothstep(0, glideOf(run.scene), t));
+    const { hop, killAt } = run.scene;
+    if (hop && t > hop.takeoff && t < killAt) {
+      const u = (t - hop.takeoff) / (killAt - hop.takeoff);
+      out.y += 4 * hop.height * u * (1 - u);
+    }
     const keys = run.scene.steps;
     if (!keys || keys.length === 0) return out;
     stepsAt(run.scene, t, _st, undefined, run.spot.y, _span2);
@@ -2146,6 +2152,9 @@ export class Executions {
     p.yaw = run.yaw0 + wrapAngle(p.yaw - run.yaw0);
     // Let go mid-carry inside something (an abort on a frame the capsule grazes a corner): back to the last clear spot.
     if (run.scene.steps && run.scene.steps.length > 0 && p.parked && playerBlocked(ctx.physics, p.position)) p.carry(run.lastClear);
+    // An interrupted hop returns to its clear takeoff spot unless another system has moved the player.
+    if (aborted && run.scene.hop && run.t > run.scene.hop.takeoff && run.t < run.scene.killAt
+      && p.parked && p.position.equals(run.carried)) p.carry(run.spot);
     this.lookEnd.copy(p.forward);
     this.lookLeft = LOOK_AFTER;
     this.metrics.lookAfter = 0;

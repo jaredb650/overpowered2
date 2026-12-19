@@ -6,9 +6,9 @@
  * - Full real-Outpost runs on both `floor` and `downed` (`goreDown` physics ragdoll):
  *   - Strict 3D look-at activation (level/upward rejected, downward 3D cone accepted).
  *   - Ragdoll preservation: `gore.giveBack`, `setPosture`, `blendFrom`, and ragdoll `position`/`yaw` are NEVER overwritten.
- *   - Boot animation `viewmodel.kick('stomp', KICK_DURATION, variant)` fires at `WINDUP`.
- *   - `stomp_hit`, `bloodHit`, `bloodJet`, shake, kick, `execute_stomp` head kill fire at `KILL`.
- *   - Weapon holster/draw lifecycle and player unpark at `LENGTH`.
+ *   - Boot animation starts one strike interval before each take lands.
+ *   - Impact sound, camera, blood and kill stay together on the selected timeline.
+ *   - Weapon holster/draw lifecycle and player unpark at the end of each take.
  */
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -27,13 +27,14 @@ import { SCENES } from '../registry';
 import { checkScene, victimPoint, type Cue, type PickFacts, type SceneApi } from '../scene';
 import { Kit } from '../../../../weapons/viewmodels/kit/kit';
 import { Legs } from '../../../../weapons/viewmodels/legs';
-import stomp, { DIST, DRAW, DROP, KICK_DURATION, KILL, LENGTH, WINDUP } from './stomp';
+import { STOMP_FINISHERS, STOMP_FINISHER_TIMING } from '../../../../weapons/viewmodels/kicks/ground';
+import stomp, { DIST, DRAW, DROP, KICK_DURATION, KILL, LENGTH, STOMP_TAKES, WINDUP } from './stomp';
 
-const sounds = new Set(stomp.cues.flatMap((c: Cue) => ('sound' in c && isSound(c.sound) ? [c.sound] : [])));
+const sounds = new Set(STOMP_TAKES.flatMap(take => take.cues.flatMap((c: Cue) => ('sound' in c && isSound(c.sound) ? [c.sound] : []))));
 
 describe('the stomp scene: contract, times, weight & pool', () => {
   it('passes checkScene and meets choreography timing bounds', () => {
-    expect(checkScene(stomp, sounds)).toEqual([]);
+    for (const take of STOMP_TAKES) expect(checkScene(take, sounds)).toEqual([]);
     expect(stomp.id).toBe('stomp');
     expect(stomp.bodies).toEqual(['floor', 'downed']);
     expect(stomp.length).toBeCloseTo(LENGTH, 6);
@@ -102,8 +103,8 @@ describe('the stomp scene: contract, times, weight & pool', () => {
 
   it('plays all four stomps once per shuffle without repeating across shuffles', () => {
     const kick = vi.fn<(move: KickMove, duration: number, variant: number) => void>();
-    const api = { ctx: { viewmodel: { kick } } } as unknown as SceneApi;
-    for (let i = 0; i < 40; i++) stomp.hooks!.cue!(api, 'windup');
+    const api = { ctx: { viewmodel: { kick }, physics: { overlapCapsule: () => false } } } as unknown as SceneApi;
+    for (let i = 0; i < 40; i++) stomp.selectTake!(api.ctx, new THREE.Vector3()).hooks!.cue!(api, 'windup');
     const variants = kick.mock.calls.map(([, , variant]) => variant);
     expect(variants).toHaveLength(40);
     for (let i = 0; i < variants.length; i += 4) {
@@ -112,10 +113,20 @@ describe('the stomp scene: contract, times, weight & pool', () => {
     }
   });
 
+  it('omits the jump under a low ceiling and still avoids immediate repeats', () => {
+    const ctx = { viewmodel: {}, physics: { overlapCapsule: () => true } } as unknown as Ctx;
+    const picks = Array.from({ length: 24 }, () => stomp.selectTake!(ctx, new THREE.Vector3()));
+    expect(new Set(picks).size).toBe(3);
+    for (const [i, take] of picks.entries()) {
+      expect(take.hop).toBeUndefined();
+      expect(take).not.toBe(picks[i - 1]);
+    }
+  });
+
   it.each([
     { variant: 0, foot: 'R', name: 'straight' },
     { variant: 1, foot: 'L', name: 'heel drag' },
-    { variant: 2, foot: 'R', name: 'side stomp' },
+    { variant: 2, foot: 'L', name: 'side stomp' },
     { variant: 3, foot: 'L', name: 'jump stomp' },
     { variant: 3, foot: 'R', name: 'jump stomp' },
   ])('$name brings the $foot foot to the head at KILL and clears the view', ({ variant, foot }) => {
@@ -146,7 +157,8 @@ describe('the stomp scene: contract, times, weight & pool', () => {
     };
 
     const tuck = sampleAt(0.12);
-    const apex = sampleAt(variant === 1 ? 0.20 : variant === 2 ? 0.22 : 0.29);
+    const path = STOMP_FINISHERS[variant]!;
+    const apex = sampleAt((path.apex + path.drive) / 2);
     const midSlam = sampleAt(0.35);
     const impact = sampleAt((KILL - WINDUP) / KICK_DURATION);
     const hold = sampleAt(0.52);
@@ -166,17 +178,24 @@ describe('the stomp scene: contract, times, weight & pool', () => {
       expect(exit.ankle.x).toBeLessThan(-0.17);
       expect(exit.ankle.z).toBeLessThan(-0.93);
     } else if (variant === 2) {
-      // A horizontal boot and the hip off to the right throughout contact.
-      expect(apex.ankle.x).toBeGreaterThan(0.32);
-      expect(impact.hip.x).toBeGreaterThan(0.45);
-      expect(impact.toe.x).toBeLessThan(-0.88);
-      expect(hold.toe.x).toBeLessThan(-0.88);
-      expect(exit.ankle.x).toBeGreaterThan(0.3);
+      // The foot comes from below the waist, extends left, then returns under the hip.
+      expect(Math.abs(tuck.knee.x)).toBeLessThan(0.10);
+      expect(Math.abs(impact.hip.x)).toBeLessThan(0.12);
+      expect(impact.hip.y).toBeLessThan(-0.4);
+      expect(impact.ankle.x).toBeLessThan(apex.ankle.x - 0.14);
+      expect(impact.sole.x / -impact.sole.z).toBeCloseTo(-0.21, 1);
+      expect(Math.abs(exit.ankle.x)).toBeLessThan(0.15);
     } else {
       // Staggered takeoff and recovery, even contact with a gap between the boots.
-      expect(Math.abs(tuck.ankle.y - tuck.other.y)).toBeGreaterThan(0.1);
+      const take = STOMP_TAKES[variant]!;
+      const peak = (take.hop!.takeoff + take.killAt) / 2;
+      const windup = take.killAt - STOMP_FINISHER_TIMING.impactAt;
+      expect(windup).toBeGreaterThan(take.hop!.takeoff);
+      expect(windup + path.drive * KICK_DURATION).toBeGreaterThan(peak);
+      const lift = sampleAt(0.08);
+      expect(Math.abs(lift.ankle.y - lift.other.y)).toBeGreaterThan(0.1);
       expect(Math.abs(impact.ankle.x - impact.other.x)).toBeGreaterThan(0.14);
-      expect(Math.abs(exit.ankle.y - exit.other.y)).toBeGreaterThan(0.1);
+      expect(Math.abs(exit.ankle.y - exit.other.y)).toBeGreaterThan(0.05);
     }
 
     expect(apex.kneeDeg).toBeLessThan(81);
@@ -185,16 +204,24 @@ describe('the stomp scene: contract, times, weight & pool', () => {
     expect(impact.kneeDeg).toBeGreaterThan(145);
     expect(impact.kneeDeg - apex.kneeDeg).toBeGreaterThan(75);
     expect(impact.ankle.z).toBeLessThan(apex.ankle.z - 0.28);
-    expect(Math.abs(impact.sole.x)).toBeLessThan(variant === 3 ? 0.10 : 0.06);
+    if (variant !== 2) expect(Math.abs(impact.sole.x)).toBeLessThan(variant === 3 ? 0.10 : 0.06);
+    if (variant === 1 || variant === 2) {
+      // Left boot faces forward and slightly inward for the entire movement.
+      for (let i = 0; i < 60; i++) {
+        const { toe } = sampleAt(i / 60);
+        expect(toe.x).toBeGreaterThan(0);
+        expect(toe.x).toBeLessThan(0.36);
+        expect(toe.y).toBeGreaterThan(0.68);
+      }
+    }
     expect(Math.abs(impact.sole.y + 0.10)).toBeLessThan(0.05);
     expect(impact.sole.z).toBeLessThan(-1.07);
     expect(hold.kneeDeg).toBeGreaterThan(150);
 
-    // The thigh cap stays hidden. A side stomp exits through the right edge.
+    // The thigh cap stays hidden and each boot drops back below the frame.
     for (const s of [tuck, apex, midSlam, impact, hold, exit]) expect(s.thCapDot).toBeLessThanOrEqual(0);
     const end = sampleAt(0.999);
-    if (variant === 2) expect(end.ankle.x).toBeGreaterThan(1);
-    else expect(end.ankle.y).toBeLessThan(-0.9);
+    expect(end.ankle.y).toBeLessThan(-0.9);
   });
 });
 
@@ -366,6 +393,7 @@ function game() {
   (ctx as { viewmodel: unknown }).viewmodel = {
     execHands: hands,
     toView: (w: THREE.Vector3, o: THREE.Vector3) => o.copy(w),
+    cancelKick: vi.fn(),
     kick: vi.fn((move: KickMove, duration?: number) => {
       kicks.push({ move, duration, t: ctx.time.playerElapsed - started });
     }),
@@ -513,8 +541,10 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
   });
 
   for (const mode of ['floored', 'goreDown'] as const) {
-    it(`${mode}: glides beside live skull, preserves ragdoll if downed, drives boot kick & bursts skull at KILL`, () => {
+    it.each([0, 1, 2, 3])(`${mode}: take %i preserves the body and synchronizes the camera, boot and kill`, variant => {
       const g = game();
+      const take = STOMP_TAKES[variant]!;
+      g.x.scenes = [{ ...stomp, selectTake: () => take }];
       const s = g.man(mode);
       g.run(0.25);
       expect(g.x.focused).toBe(s);
@@ -538,8 +568,29 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
       expect(g.x.metrics.id).toBe('stomp');
       expect(g.x.metrics.body).toBe(mode === 'goreDown' ? 'downed' : 'floor');
 
-      for (let i = 0; i < Math.round(1.1 * 60); i++) {
+      const frames = Array.from({ length: 66 }, () => {
         g.frame();
+        const { eye, position, yaw, forward } = g.player;
+        const toHead = headBefore.clone().sub(eye);
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        return { y: position.y, eye: eye.y, yaw, headX: toHead.dot(right) / toHead.dot(forward) };
+      });
+      if (variant === 2) {
+        // Turn right before extension. The head moves under the left boot and the view unwinds.
+        expect(frames[16]!.yaw - frames[50]!.yaw).toBeLessThan(-0.3);
+        expect(frames[22]!.headX).toBeCloseTo(-0.21, 1);
+        expect(frames[22]!.yaw - frames[50]!.yaw).toBeCloseTo(-0.52, 2);
+      }
+      if (take.hop) {
+        expect(frames[7]!.eye).toBeLessThan(1.44);
+        expect(frames[11]!.y).toBeCloseTo(0, 5);
+        expect(frames[23]!.y).toBeCloseTo(0.196, 3);
+        expect(frames[23]!.eye).toBeGreaterThan(1.8);
+        expect(frames[29]!.y).toBeLessThan(frames[23]!.y);
+        expect(frames[29]!.y).toBeGreaterThan(0.1);
+        expect(frames[35]!.y).toBeCloseTo(0, 5);
+        expect(frames[39]!.eye).toBeLessThan(1.4);
+        expect(g.log.filter(l => l.what === 'player_jump')).toHaveLength(1);
       }
 
       if (mode === 'goreDown') {
@@ -556,17 +607,18 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
       const horizDist = Math.hypot(g.player.position.x - headBefore.x, g.player.position.z - headBefore.z);
       expect(horizDist).toBeCloseTo(DIST, 2);
 
-      // Boot stomp animation fired at WINDUP with KICK_DURATION.
+      const windup = take.killAt - STOMP_FINISHER_TIMING.impactAt;
+      expect(g.ctx.viewmodel.kick).toHaveBeenCalledWith('stomp', KICK_DURATION, variant);
       expect(g.kicks.length).toBe(1);
       expect(g.kicks[0]!.move).toBe('stomp');
       expect(g.kicks[0]!.duration).toBeCloseTo(KICK_DURATION, 6);
-      expect(g.kicks[0]!.t).toBeGreaterThanOrEqual(WINDUP - 1e-6);
-      expect(g.kicks[0]!.t).toBeLessThan(WINDUP + 1 / 60 + 1e-6);
+      expect(g.kicks[0]!.t).toBeGreaterThanOrEqual(windup - 1e-6);
+      expect(g.kicks[0]!.t).toBeLessThan(windup + 1 / 60 + 1e-6);
 
-      // Kill fired at KILL with execute_stomp downward head hit & DamageModel head burst.
+      // The kill and both impact sounds follow the landing, including the longer jump take.
       expect(kills.length).toBe(1);
-      expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
-      expect(kills[0]!.t).toBeLessThan(KILL + 1 / 60 + 1e-6);
+      expect(kills[0]!.t).toBeGreaterThanOrEqual(take.killAt - 1e-6);
+      expect(kills[0]!.t).toBeLessThan(take.killAt + 1 / 60 + 1e-6);
       expect(kills[0]!.k.damage.source).toBe('execute_stomp');
       expect(kills[0]!.k.headshot).toBe(false);
       expect(kills[0]!.k.damage.type).toBe('melee');
@@ -577,7 +629,12 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
       expect((g.headshot.mock.calls[0] as unknown[])[3]).toBe('burst');
 
       // Impact audio, fx, camera kick & shake all fired.
-      expect(g.log.some(l => l.what === 'stomp_hit')).toBe(true);
+      for (const sound of ['stomp_hit', 'stomp_snap']) {
+        const hits = g.log.filter(l => l.what === sound);
+        expect(hits).toHaveLength(1);
+        expect(hits[0]!.t).toBeGreaterThanOrEqual(take.killAt - 0.03 - 1e-6);
+        expect(hits[0]!.t).toBeLessThan(take.killAt);
+      }
       expect(g.log.some(l => l.what === 'fx.bloodHit')).toBe(true);
       expect(g.log.some(l => l.what === 'fx.bloodJet')).toBe(true);
       expect(g.log.some(l => l.what === 'camera.addTrauma(0.45)')).toBe(true);
@@ -587,17 +644,34 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
       expect(g.log.some(l => l.what === 'holster:true')).toBe(true);
       const drawEntry = g.log.find(l => l.what === 'holster:false');
       expect(drawEntry).toBeDefined();
-      expect(drawEntry!.t).toBeGreaterThanOrEqual(DRAW - 1e-6);
-      expect(drawEntry!.t).toBeLessThan(DRAW + 1 / 60 + 1e-6);
+      expect(drawEntry!.t).toBeGreaterThanOrEqual(take.drawAt - 1e-6);
+      expect(drawEntry!.t).toBeLessThan(take.drawAt + 1 / 60 + 1e-6);
 
       expect(ends.length).toBe(1);
-      expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
-      expect(ends[0]!).toBeLessThan(LENGTH + 1 / 60 + 1e-6);
+      expect(ends[0]!).toBeGreaterThanOrEqual(take.length - 1e-6);
+      expect(ends[0]!).toBeLessThan(take.length + 1 / 60 + 1e-6);
       expect(g.player.parked).toBe(false);
       // Reward granted (health > initial 40).
       expect(g.player.health).toBeGreaterThan(40);
     });
   }
+
+  it('lands and clears both legs if the body moves away in midair', () => {
+    const g = game();
+    const s = g.man('goreDown');
+    g.x.scenes = [STOMP_TAKES[3]!];
+    expect(g.x.startOn(s, 'stomp')).toBe(true);
+    g.run(0.40);
+    expect(g.player.position.y).toBeGreaterThan(0.18);
+    s.e.char.root.position.x += 4;
+    s.e.char.root.updateMatrixWorld(true);
+    g.frame();
+    expect(s.e.alive).toBe(true);
+    expect(g.player.position.y).toBeCloseTo(0);
+    expect(g.player.parked).toBe(false);
+    expect(g.ctx.viewmodel.cancelKick).toHaveBeenCalledOnce();
+    expect(g.log.some(l => l.what === 'stomp_hit')).toBe(false);
+  });
 
   it('cancels a live ragdoll stomp cleanly without kill, impact cues, or reward if a blast knocks the victim out from under the boot', () => {
     for (const cause of ['displaced', 'airborne', 'occluded'] as const) {
@@ -610,7 +684,7 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
 
       g.markStart();
       expect(g.x.startOn(s, 'stomp')).toBe(true);
-      // Run into wind-up (0.22 s), well before stomp_hit (0.33 s) and KILL (0.36 s).
+      // Interrupt before the impact sounds on every take.
       g.run(0.22);
       expect(g.x.active).toBe(true);
       expect(s.e.alive).toBe(true);
@@ -625,7 +699,7 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
         g.setBlockLos(true);
       }
 
-      // Step past original KILL & LENGTH: victim must survive with zero kill/reward/impact cues and player freed.
+      // The victim survives with no kill, reward or impact cues.
       g.run(0.4);
       expect(g.x.active).toBe(false);
       expect(g.player.parked).toBe(false);
