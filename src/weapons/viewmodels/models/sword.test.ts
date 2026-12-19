@@ -42,6 +42,20 @@ describe('energy blade model', () => {
     expect(def.model.triangles).toBeLessThan(40000);
   });
 
+  it('clips the steel and the lit beam even with the body depth mask on, then restores both', () => {
+    const a = pose(1, true);
+    a.stabDepth = true;
+    a.sink = 0.54;
+    def.animate(a);
+    expect(a.bladeCut(def.bladeTip)).toBeCloseTo(-0.44);
+    expect(a.bladeCut(undefined)).toBeNull();
+    expect(a.parts.beam!.scale.z).toBeCloseTo((0.83 - a.sink) / 0.83);
+    a.sink = 0;
+    def.animate(a);
+    expect(a.bladeCut(def.bladeTip)).toBeNull();
+    expect(a.parts.beam!.scale.z).toBe(1);
+  });
+
   it('ignites out of the emitter on the draw, and is full length once drawn', () => {
     expect(pose(0, true).parts.beam!.scale.z).toBeLessThan(0.05);
     expect(pose(0.5, true).parts.beam!.scale.z).toBeGreaterThan(0.5);

@@ -702,7 +702,7 @@ const scene: ExecScene = {
       {
         t: hit, mark: 'nape', severity: 0.8, type: 'slash',
         entry: { at: 'nape', off }, bone: HB.neck, dir: [0.24, -0.81, 0.54],
-        stab: { blade: 'knife', through: false, edge: [0, 0, 1], snap: true },
+        stab: { blade: 'knife', through: false, edge: [0, 0, 1], snap: true, withdrawAt: hit + 0.052 },
       },
       { t: hit, call: 'open:' + (i + 1) },
       { t: hit + 0.052, call: 'spray:' + (i + 1) },
@@ -720,7 +720,7 @@ const scene: ExecScene = {
       entry: { at: 'head', off: FINAL_OFF },
       bone: HB.head,
       dir: [0, -0.25, 0.97],
-      stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true },
+      stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true, withdrawAt: TWIST_END + 0.052 },
     },
     { t: KILL, kick: [-0.082, 0.018] },
     { t: KILL, fov: [-2.4, 0.18] },

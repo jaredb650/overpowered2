@@ -38,6 +38,7 @@ import { applyKatanaIaido, resetKatanaIaido, type KatanaIaidoView, type KatanaMo
 import { restScreens } from './rest';
 import { HANDS } from './poses';
 import { Spring, Spring3 } from './spring';
+import { StabPivot } from './stabPivot';
 
 /**
  * Shoulders sit well under the frustum and out to the sides, not where a body would put them. The arms are shorter
@@ -845,7 +846,20 @@ export class Rig implements ViewmodelRig {
   private stabBody: THREE.Object3D | null = null;
   private stabDepthScale = 1;
 
-  setStabBody(body: THREE.Object3D | null, depthScale = 1): void {
+  private stabAnchor: THREE.Object3D | null = null;
+  private readonly stabEntry = new THREE.Vector3();
+  private readonly stabPivot = new StabPivot();
+
+  setStabBody(body: THREE.Object3D | null, depthScale = 1, entry?: THREE.Vector3, bone?: THREE.Object3D): void {
+    // A flurry can enter the same body in a new place without changing the depth pass.
+    if (body && entry) {
+      this.stabAnchor = bone ?? body;
+      this.stabAnchor.worldToLocal(this.stabEntry.copy(entry));
+      this.stabPivot.begin(entry, this.ctx.render.camera);
+    } else if (!body || body !== this.stabBody) {
+      // Updating only the bayonet's mask depth must preserve the original pivot.
+      this.stabAnchor = null;
+    }
     const render = this.ctx.render;
     if (!render.setStabOccluder || (body === this.stabBody && depthScale === this.stabDepthScale)) return;
     if (body && body !== this.stabBody) render.warmViewOccluder?.(body);
@@ -1256,6 +1270,20 @@ export class Rig implements ViewmodelRig {
       const w = smoothstep(0, 1, this.flickReturn);
       this.gun.position.lerp(this.flickRoot, w);
       this.gun.quaternion.slerp(this.flickQ, w);
+    }
+    // Place the exposed end at the wound, then turn around it before solving the wrists.
+    const cut = a.bladeCut(def.bladeTip);
+    if (this.stabAnchor && cut !== null) {
+      const entry = this.toView(_a.copy(this.stabEntry).applyMatrix4(this.stabAnchor.matrixWorld), _a);
+      const edge = _b.set(0, 0, cut).applyQuaternion(this.gun.quaternion).add(this.gun.position);
+      if (entry.z < -0.05) {
+        const weight = smoothstep(0, 0.12, a.sink);
+        const drift = this.stabPivot.apply(this.gun, this.ctx.render.camera, cut, weight);
+        // Follow a sidestep farther than a target flinch. Cap the reach on a whip turn.
+        const reach = (a.swing === 'heavyThrust' ? 0.21 : 0.105) + Math.min(0.48, drift * -edge.z);
+        const shift = entry.multiplyScalar(edge.z / entry.z).sub(edge).clampLength(0, reach);
+        this.gun.position.addScaledVector(shift, weight);
+      }
     }
     this.gun.updateMatrixWorld(true);
 
@@ -2017,9 +2045,9 @@ export class Rig implements ViewmodelRig {
     this.frost = damp(this.frost, this.frostLeft > 0 ? 1 : 0, this.frostLeft > 0 ? 7 : 0.9, dt);
     u.uFrost.value = this.frost;
     u.uGunHeat.value = Math.max(this.a.heat, this.a.bladeHeat);
-    // Only use the flat cut-off for floors and stand-in renderers. A body masks the original mesh.
-    const tip = this.def?.bladeTip;
-    u.uSink.value = !this.a.stabDepth && tip !== undefined && this.a.sink > 0 ? tip + this.a.sink : -1e4;
+    // The depth pass handles foreground limbs. The viewmodel can be much shorter than gameplay reach,
+    // so the buried part must also disappear when the entire enemy is behind the rendered tip.
+    u.uSink.value = this.a.bladeCut(this.def?.bladeTip) ?? -1e4;
     this.maskScope();
     this.pollDevices();
   }

@@ -164,6 +164,45 @@ describe('katana reach', () => {
     expect(far.hits.length).toBe(0);
   });
 
+  it('sprays on entry and withdrawal, skipping slashes, misses and machines', () => {
+    const fx = r.ctx.fx;
+    const spurts: THREE.Vector3[] = [];
+    r.ctx.fx = new Proxy(fx, {
+      get: (target, k) => k === 'bloodStab' ? (at: THREE.Vector3) => spurts.push(at.clone()) : Reflect.get(target, k),
+    });
+    try {
+      const d = ahead(1.6);
+      stab();
+      expect(spurts).toHaveLength(0);
+      arrive();
+      expect(spurts).toEqual([d.hits[0]!.point]);
+      d.position.x += 0.2;
+      r.run(0.32);
+      expect(spurts).toEqual([d.hits[0]!.point, d.hits[0]!.point.clone().add(new THREE.Vector3(0.2, 0, 0))]);
+      hold('sword');
+      ahead(1.6);
+      blow();
+      hold('sword');
+      stab();
+      arrive();
+      hold('sword');
+      Object.assign(ahead(1.6), { machine: true });
+      stab();
+      arrive();
+      expect(spurts).toHaveLength(2);
+
+      hold('knife');
+      const first = ahead(0.9);
+      const second = ahead(1.6);
+      blow('aim');
+      r.run(0.12);
+      const entries = [first.hits[0]!.point, second.hits[0]!.point];
+      expect(spurts.slice(2)).toEqual([...entries, ...entries]);
+    } finally {
+      r.ctx.fx = fx;
+    }
+  });
+
   it('the light stab on S + tap LMB: further than a slash, does not split, and no dash from idle', () => {
     const d = ahead(2.4);
     stab();

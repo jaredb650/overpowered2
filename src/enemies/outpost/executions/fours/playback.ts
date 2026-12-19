@@ -8,7 +8,7 @@ import { poseActor, type Take } from './actor';
 import type { Clip } from './clip';
 import { clips } from './scenes';
 
-const up = new Vector3(0, 1, 0);
+const up = new Vector3(0, 1, 0), down = new Vector3(0, -1, 0);
 const ease = MathUtils.smoothstep;
 
 interface Layer {
@@ -150,6 +150,7 @@ export class FoursPlayback {
     if (this.energy) return;
     const out = dir.clone().negate();
     char.addWound(H.chest, point, .145);
+    ctx.fx.bloodStab?.(point, dir);
     ctx.fx.bloodHit(point, out, 1.45);
     ctx.gore.bleedWound?.(char, H.chest, point, 3, { normal: out, duration: 1.6, spurtPower: 1.3 });
   }
@@ -159,6 +160,7 @@ export class FoursPlayback {
     if (this.energy || clear === undefined || prev >= clear || t < clear) return;
     const { ctx, char } = this.api;
     const at = char.bones[H.chest].localToWorld(new Vector3(0, .12, -.217));
+    ctx.fx.bloodStab?.(at, down);
     ctx.fx.bloodSpray?.(at, up, 1.3, true);
     ctx.gore.bleedWound?.(char, H.chest, at, 3, { normal: up, duration: 1.25, spurtPower: 1.4 });
   }

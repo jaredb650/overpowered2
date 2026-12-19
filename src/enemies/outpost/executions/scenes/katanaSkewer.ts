@@ -703,6 +703,7 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.sparks(_c, _d, 16, SPARK);
         ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
+        ctx.fx.bloodStab?.(_c, _d);
         ctx.fx.bloodHit(_c, _d, 1.3);
         api.katana.blood(0.6);
         // The blade into his belly.

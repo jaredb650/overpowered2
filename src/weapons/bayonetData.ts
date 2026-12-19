@@ -11,6 +11,8 @@ export const BAYONET = {
   buffer: 0.18,
   /** Maximum view-space depth of the struck body's centre while the blade is in. */
   embedDepth: 1.36,
+  /** Minimum steel hidden at full drive. The depth mask can hide more on a close target. */
+  sink: 0.21,
   /** Shares of each clip where a successful thrust starts to withdraw and comes free. */
   pull: { stab: [0.56, 0.80], stab2: [0.55, 0.78], drive: [0.55, 0.74], lunge: [0.74, 0.96], floor: [0.58, 0.82] },
   check: { seconds: 0.36, live: 0.15, counter: 0.85, load: 0.09 },

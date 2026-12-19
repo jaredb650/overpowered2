@@ -551,6 +551,7 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.sparks(_at, _in, 14, SPARK);
         ctx.audio.play('katana_energy_sear', { position: _at });
       } else {
+        ctx.fx.bloodStab?.(_at, _dir);
         ctx.fx.bloodHit(_at, _in, 0.6);
         api.katana.blood(0.25);
         ctx.audio.play('exec_skull_puncture', { position: _at });

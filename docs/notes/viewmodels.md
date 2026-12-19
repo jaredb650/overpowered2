@@ -447,6 +447,14 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   the clock: `in`, `hold`, `out`). The rig's arms were already at their full length there (its shoulders slide to keep
   them so); the longer thrust is what brings the straight forearms into view. While buried the hilt is levered 3.6 cm
   about the wound (the wrench: the blade turns in him, never about its length).
+- **Blade contact outside executions** uses both the body depth mask and a local cut at `bladeTip + sink`.
+  The mask hides parts behind the body. The cut hides the buried length even when the whole viewmodel is
+  closer to the camera than the enemy. It applies to the entire blade, including the fuller and bevels.
+  Energy blades shorten their beam and halo together. On a direct melee hit the cut starts at impact,
+  before hitstop, and the rig follows the wound on its bone with a limited correction as the target moves.
+  While the blade is buried, `StabPivot` measures how the original contact moves in camera space as the
+  player strafes or turns. It rotates the grip up to 9° around the exposed blade end before the rig solves
+  the wrists. The turn fades with the hidden length and resets for each new jab.
 - **The flurry** (`FLURRY_LINES`, `FLURRY`, 550 ms) is six alternating thrusts on lines of their own around the crosshair:
   stab 1 reaches "out" at 25 ms (`from`→`outPose`), stabs 2 to 6 reach "out" at 92, 183, 275, 367 and 458 ms (`thrust` 30 ms,
   `stick` 14 ms, then `carryPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
@@ -495,10 +503,9 @@ The hooks, each a no-op until something calls it:
   no time scaling.
 - `rig.deflect(x, y, z, parry)` bumps `a.deflect.n` and stores the cut point (view space, metres) and plays the block
   reaction as `swing('block', 0.16)` does (still works on its own).
-- `rig.setSink(metres)` sets `a.sink`: the blade past `ViewDef.bladeTip + sink` (model z) is not drawn
-  (`uSink` in `kit/materials.ts`, polished-blade branch) with a 1.5 cm dark wet band at the cut (blood: not metal). With
-  the energy blade the `beam` part is shortened by the same length. The shop's turntable (`clean` material) has its own
-  `uSink`, always off. Reset to 0 on equip.
+- `rig.setSink(metres)` sets `a.sink`. The shader clips every blade surface past `ViewDef.bladeTip + sink`
+  on the model's Z axis. Polished steel gets a wet band at that edge. Gloves and shop previews use their own
+  disabled `uSink` uniform. Equipping resets the sink to zero.
 - `SWORD.chain` (`src/weapons/data.ts`) and `KATANA` (`src/weapons/melee/data.ts`) carry the katana's `impact` shares
   (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.2 of its 0.4 s, `cleave` 0.36, `tornado` 0.12, `wave` 0.4), `lean` during the load (including `cleave` `[0.012, 0, 0]`), and `kick` on the cut.
   `Melee.ts` passes `impact` and calls the remaining hooks in the game-side job (K2).

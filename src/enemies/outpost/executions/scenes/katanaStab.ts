@@ -401,6 +401,7 @@ function frame(api: SceneApi, t: number): void {
 
 const CALL = {
   trailOn: 'stab:trailOn',
+  enter: 'stab:enter',
   mark: 'stab:mark',
   impact: 'stab:impact',
   trailOff: 'stab:trailOff',
@@ -439,6 +440,9 @@ function cue(api: SceneApi, name: string): void {
       break;
     case CALL.trailOff:
       katana.trail(false);
+      break;
+    case CALL.enter:
+      if (!energy) ctx.fx.bloodStab?.(api.topOf('core', _H), DOWN);
       break;
     case CALL.mark:
       readChest(api);
@@ -506,6 +510,7 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.sparks(_H, UP, 12, SPARK);
         ctx.fx.embers(_H, 8, 0.4);
       } else {
+        ctx.fx.bloodStab?.(api.topOf('core', _tip), DOWN);
         ctx.fx.bloodHit(_H, UP, 1.4);
         katana.tip(_tip);
         _dripVel.set(0.08, -0.4, 0.05);
@@ -572,6 +577,7 @@ const cues: readonly Cue[] = [
   { t: PLUNGE, call: CALL.trailOn },
   // The plunge's thrust peaks as the tip goes into his chest at ENTER.
   ...swingCues(ENTER, 'katana_stab', { at: 'core' }),
+  { t: ENTER, call: CALL.enter },
   { t: MARK, call: CALL.mark },
   { t: KILL, shake: 0.28 },
   { t: KILL, kick: [-0.022, 0] },

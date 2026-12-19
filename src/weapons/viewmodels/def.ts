@@ -82,7 +82,7 @@ export interface ViewDef {
   drag?: Partial<Record<BladeContact, readonly [number, number]>>;
   /**
    * A blade lying along -Z in the model: the z of its tip, in the model's frame. With it the rig hides `Anim.sink` metres of
-   * blade back from the tip (kit/materials.ts, the polished-blade branch). Unset: nothing is hidden.
+   * blade back from the tip across every finish. Unset: nothing is hidden.
    */
   bladeTip?: number;
   /** Optional multi-mod pose hook run after `dressModel` / `dressMods` (e.g. Tacker stock extended vs retracted & foregrip fold). */
@@ -276,7 +276,7 @@ export class Anim {
   readonly deflect: Deflect = { n: 0, x: 0, y: 0, z: -0.6, parry: false };
   /** Metres of blade hidden, back from the tip (Rig.setSink): the part inside a body or the floor. 0 hides nothing. */
   sink = 0;
-  /** Real geometry occludes the full blade throughout the thrust. */
+  /** The victim also masks the viewmodel wherever their silhouettes overlap. */
   stabDepth = false;
   /** Additive transform around the model origin, written by the clip. */
   readonly gunP = new THREE.Vector3();
@@ -303,6 +303,11 @@ export class Anim {
   lock = 0;
   lockYaw = 0;
   lockPitch = 0;
+
+  /** Model-space end of exposed steel. The silhouette mask is independent of blade penetration. */
+  bladeCut(tip: number | undefined): number | null {
+    return tip !== undefined && this.sink > 0 ? tip + this.sink : null;
+  }
 
   /** The weapon's glow material. */
   glow(name: string, level: number): void {

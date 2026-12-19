@@ -200,12 +200,13 @@ export interface FireNote {
  */
 export interface MeleeFx {
   /**
+   * `thrust`: air around the blade (`a` the point, `b` the direction, `x` the radius in metres).
    * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
    * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go. `stab`:
    * a flurry stab into the dead body it holds, or a secondary arm/torso crossing hole on a living enemy when `uid` is set
    * (`a` where it went in, `b` the blade's line, `x` its damage, `y` the bone, `uid` enemy uid for living).
    */
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'ricochet' | 'hold' | 'pull' | 'stab';
+  kind: 'slash' | 'ring' | 'thrust' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'ricochet' | 'hold' | 'pull' | 'stab';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -615,10 +616,10 @@ export interface ViewmodelRig extends GameSystem {
   contact?(kind: 'flesh' | 'kill' | 'hard'): void;
   /** The guard cut a shot at (`x`, `y`, `z`), view space metres (x right, y up, -z ahead). Optional for stand-in rigs. */
   deflect?(x: number, y: number, z: number, parry: boolean): void;
-  /** Authored penetration used for the hand animation and floor clips. */
+  /** Metres of blade hidden from the tip, for both the hand animation and the weapon material. */
   setSink?(metres: number): void;
-  /** Keep the character in the depth pass through the whole thrust, including withdrawal. */
-  setStabBody?(body: THREE.Object3D | null, depthScale?: number): void;
+  /** Mask the hands against a body. On contact the blade can follow a world-space entry on a moving bone. */
+  setStabBody?(body: THREE.Object3D | null, depthScale?: number, entry?: THREE.Vector3, bone?: THREE.Object3D): void;
   /**
    * The animation state the clips read: the sword move playing and how far through it the hands are (`swingP`, held back by
    * a contact's drag), so a blade's sink follows the hands (melee/stabSink.ts). Read only. Optional for stand-in rigs.

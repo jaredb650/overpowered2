@@ -197,6 +197,40 @@ function burstStreaks(
   }
 }
 
+const stabAxis = new THREE.Vector3();
+const stabSide = new THREE.Vector3();
+
+/** One pressure spike as the blade enters or leaves the wound. Pick a side of the blade once so the whole jet clears the hilt together. */
+export function bloodStab(core: FxCore, position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void {
+  const { x, y, z } = position;
+  if (out && out.lengthSq() > 1e-8) stabAxis.copy(out);
+  else {
+    if (into.lengthSq() < 1e-8) return;
+    stabAxis.copy(into).normalize().negate();
+    stabSide.crossVectors(UP, stabAxis);
+    if (stabSide.lengthSq() < 1e-6) stabSide.set(1, 0, 0);
+    const side = Math.random() < 0.5 ? -1 : 1;
+    stabAxis.addScaledVector(stabSide.normalize(), side * rand(0.85, 1.15)).addScaledVector(UP, rand(0.12, 0.32));
+  }
+  const { x: dx, y: dy, z: dz } = stabAxis.normalize();
+  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), core.wallAlong(x, y, z, dx, dy, dz), BLOOD_TONE.arterial);
+
+  // Fast leading spray, then overlapping ribbons that narrow and lose pressure before the next flurry jab.
+  burstStreaks(core, x, y, z, dx, dy, dz, 10, 16, 1.85, 0.0026, 10, 0.09, 0.15, 0);
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8;
+    const v = (15 - 9 * t) * rand(0.92, 1.08);
+    const w = (0.013 - 0.008 * t) * rand(0.8, 1.15);
+    const delay = i * 0.009;
+    b.setTone(strandTone(1 - 0.5 * t, w));
+    const l = b.add(x, y, z, dx * v + rand(-0.65, 0.65), dy * v + rand(-0.65, 0.65), dz * v + rand(-0.65, 0.65),
+      w, rand(0.034, 0.052), rand(7, 10), delay, 0.16);
+    if (i % 3 === 0) core.stains.book(core.bloodNow + delay + l.time, l, w * STAIN_SCALE);
+  }
+  b.setTone(BLOOD_TONE.arterial);
+  b.mist(x, y, z, dx * 8, dy * 8, dz * 8, 0.085, 0.14, 12, 0.85);
+}
+
 /** User-configurable scale multipliers (0.25..2.0) for blood puffs overall and per trauma event. */
 export const BLOOD_PUFF_SCALE: Record<'overall' | BloodPuffKind, number> = {
   overall: 1,

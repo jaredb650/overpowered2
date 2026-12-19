@@ -201,6 +201,7 @@ describe('Part B: Overgrowth-style blood pouring from every wound kind', () => {
     const char = spawnBody();
     const camera = new THREE.PerspectiveCamera(76);
     const viewCamera = new THREE.PerspectiveCamera(76);
+    const bloodStab = vi.fn();
     const burst = vi.fn((_point: THREE.Vector3, _dir: THREE.Vector3) => 1);
     const bores: THREE.Vector3[] = [];
     const body: CharacterInstance = char;
@@ -211,11 +212,14 @@ describe('Part B: Overgrowth-style blood pouring from every wound kind', () => {
     const slots: number[] = [];
     char.wound = hit => slots.push(hit.kind);
     const api = {
-      ctx: { gore, render: { camera, viewCamera }, audio: { play() {} } },
+      ctx: { gore, render: { camera, viewCamera }, audio: { play() {} }, fx: { bloodStab } },
       char, energy: false, burstStabPlates: burst,
       point: (p: VictimPoint, out: THREE.Vector3) => victimPoint(char, p, undefined, out),
     } as unknown as SceneApi;
     reversal.hooks!.cue!(api, 'hit');
+    expect(bloodStab).toHaveBeenCalledTimes(1);
+    reversal.hooks!.cue!(api, 'clear');
+    expect(bloodStab).toHaveBeenCalledTimes(2);
     expect(burst).toHaveBeenCalledTimes(1);
     expect(slots).toEqual([WoundKind.hole, WoundKind.exit]);
     expect(bores).toHaveLength(2);

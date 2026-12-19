@@ -72,9 +72,15 @@ function buildKnife(kit: Kit): Model {
 // Edge down and a little in, held low on the right, point toward the middle of the screen.
 const REST: Pose = [0.15, -0.16, -0.34, 0.6, 0.3, -0.35];
 
+const PITCH = 0.50, YAW = 0.45;
+const thrust = (z: number, roll: number): Pose => [
+  -TIP_Z * Math.sin(YAW), TIP_Z * Math.sin(PITCH) * Math.cos(YAW), z, PITCH, YAW, roll,
+];
+
 export function knifeDef(kit: Kit): ViewDef {
   return {
     id: 'knife',
+    bladeTip: TIP_Z,
     model: buildKnife(kit),
     pos: [REST[0], REST[1], REST[2]],
     rot: [REST[3], REST[4], REST[5]],
@@ -88,10 +94,17 @@ export function knifeDef(kit: Kit): ViewDef {
         light1: [[0.3, -0.06, -0.38, 0.5, -1.1, -1.4], [0.05, -0.12, -0.48, 0.45, 0, -1.45], [-0.22, -0.16, -0.4, 0.3, 1.1, -1.5]],
         // Back the other way, the wrist turned over. Sweep (1, -0.15).
         light2: [[-0.2, -0.1, -0.4, 0.45, 1.1, -0.6], [0.06, -0.12, -0.48, 0.45, 0, -0.5], [0.3, -0.08, -0.4, 0.4, -1.1, -0.45]],
-        // The thrust: drawn back, then straight out along the crosshair.
-        heavy: [[0.17, -0.15, -0.3, 0.6, 0.15, -0.3], [0.11, -0.12, -0.42, 0.55, 0.08, -0.25], [0.1, -0.12, -0.47, 0.55, 0.06, -0.25]],
+        // Bring the tip to the crosshair at contact. The follow-through below slides the grip along the blade.
+        heavy: [thrust(-0.34, -0.30), thrust(-0.38, -0.27), thrust(-0.34, -0.30)],
       },
       drawRoll: 2.2, drawDrop: 0.08,
+      after(a) {
+        if (a.swing !== 'heavy' || !a.sink) return;
+        const forward = Math.cos(YAW) * a.sink;
+        a.gunP.x -= Math.sin(YAW) * a.sink;
+        a.gunP.y += Math.sin(PITCH) * forward;
+        a.gunP.z -= Math.cos(PITCH) * forward;
+      },
     }),
   };
 }

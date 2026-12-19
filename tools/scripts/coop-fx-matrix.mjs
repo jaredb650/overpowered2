@@ -36,7 +36,7 @@ const record = () => {
   const fx = ctx.fx;
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
-  for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
+  for (const name of ['tracer', 'beam', 'arc', 'ring', 'thrust', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
     'slugImpact', 'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodJet', 'bloodMist',
     'bulletHalves']) {
     const real = fx[name];
@@ -212,7 +212,16 @@ const incomingNet = ([times, slot]) => {
     ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
   }, t));
 };
-const hold = ([action, on]) => { const { ctx, game } = window.__op2; if (game.state !== 'playing') game.setState('playing'); ctx.input.simulate(action, on); };
+const hold = ([action, on]) => {
+  const { ctx, game } = window.__op2;
+  if (game.state !== 'playing') game.setState('playing');
+  if (action === 'stab') {
+    // The light thrust reads Back on the frame that consumes the fire release.
+    if (on) ctx.input.simulate('back', true);
+    ctx.input.simulate('fire', on);
+    if (!on) requestAnimationFrame(() => ctx.input.simulate('back', false));
+  } else ctx.input.simulate(action, on);
+};
 /** Presses `action` for a frame or two every `every` ms until stopped: a semi-auto fired over and over. */
 const pump = ([action, every]) => {
   const { ctx } = window.__op2;
@@ -232,6 +241,12 @@ const near = (a, b, tol) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <=
 const matched = (mine, theirs, tol) => mine.length === 0 ? 1 : mine.filter(p => theirs.some(q => near(p, q, tol))).length / mine.length;
 const sum = o => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
 const n = (o, k) => o?.[k] ?? 0;
+const checkThrustFx = (s, w, ok) => {
+  alike(s, w, ok, { same: ['thrust'], ends: ['thrust'], tol: 0.05 });
+  for (const k of ['ring', 'dashStreaks']) {
+    ok(!n(s.log.fx, k) && !n(w.log.fx, k), `no ${k} on a thrust`, { shooter: s.log.fx, watcher: w.log.fx });
+  }
+};
 
 /**
  * What a watcher must have of the shooter's own record. `same`: fx calls counted on both, equal within a tenth (a shot in
@@ -656,17 +671,19 @@ const CASES = [
     expect(s, w, ok) {
       alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['katana_energy_swing', 'katana_swing_light'], tol: 0.05 });
     } },
-  { id: 'sword-stab', weapon: 'sword', action: 'aim', fire: { tap: 80 }, settle: 900, shotAt: 150,
+  { id: 'sword-stab', weapon: 'sword', action: 'stab', fire: { tap: 80 }, settle: 900, shotAt: 150,
     expect(s, w, ok) {
+      checkThrustFx(s, w, ok);
       ok(w.watched.swings >= 1, 'the stab arrives', w.watched);
-      alike(s, w, ok, { same: ['ring'], ends: ['ring'], sounds: ['katana_stab'], tol: 0.05 });
+      alike(s, w, ok, { sounds: ['katana_stab'] });
     } },
   // A stab that kills (melee/stabSink.ts StabHold): one frail body 2.6 m out. The shooter holds it on the blade until the
   // pull-out; every watcher is told (`hold`), holds the same dead body on their blade's line, and at the pull-out (`pull`)
   // sees the blood jet out of the wound, and the body comes off the blade. The tear is heard with the chop at the contact
   // (`katana_stab_in_out_kill`, the swinger's melee `sound`), on both screens, once.
-  { id: 'sword-stab-kill', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.6, frail: true, fire: { tap: 80 }, settle: 1200, shotAt: 150,
+  { id: 'sword-stab-kill', weapon: 'sword', action: 'stab', dummies: 1, dummyAt: 2.6, frail: true, fire: { tap: 80 }, settle: 1200, shotAt: 150,
     expect(s, w, ok) {
+      checkThrustFx(s, w, ok);
       ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the stab killed the body', s.enemies);
       ok(n(s.log.fx, 'bloodJet') >= 1 && n(s.log.sounds, 'katana_stab_in_out_kill') === 1, 'the shooter\'s pull-out jet, and the chop and tear once', { fx: s.log.fx, sounds: s.log.sounds });
       ok(w.watched.stabHolds === 1, `the hold arrived (${w.watched.stabHolds})`, w.watched);
@@ -675,12 +692,13 @@ const CASES = [
       ok(n(w.log.fx, 'bloodJet') >= 1, 'the watcher sees the pull-out\'s blood jet', w.log.fx);
       ok(n(w.log.sounds, 'katana_stab_in_out_kill') === 1, 'and hears the chop and tear once', w.log.sounds);
     } },
-  // The flurry held on the blade (melee/stabSink.ts FLURRY_SINK): slash, stab, stab at a husk on 320 health, so the slash and
+  // The flurry held on the blade (melee/stabSink.ts FLURRY_SINK): slash, stab, stab at a husk on 215 health, so the slash and
   // the stab leave him standing and a flurry stab kills him. The flurry's stabs 1 to 5 are the chop alone, its last the chop
   // and the one pull-out; the body is held on every screen (`hold`, with the flurry's seconds) to the last stab's `pull`. No
   // katana move sets off the kicks' impact burst.
-  { id: 'sword-flurry-hold', weapon: 'sword', dummies: 1, dummyAt: 2.0, hp: 320, fire: { seq: [['fire', 300], ['aim', 300], ['aim', 0]] }, settle: 1600, shotAt: 1150,
+  { id: 'sword-flurry-hold', weapon: 'sword', dummies: 1, dummyAt: 2.0, hp: 215, fire: { seq: [['fire', 300], ['stab', 300], ['stab', 0]] }, settle: 1600, shotAt: 1150,
     expect(s, w, ok) {
+      checkThrustFx(s, w, ok);
       const chops = log => n(log.sounds, 'katana_flurry_hit') + n(log.sounds, 'katana_flurry_hit_kill');
       ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the flurry killed him', s.enemies);
       ok(chops(s.log) >= 1 && chops(s.log) <= 5 && n(s.log.sounds, 'katana_stab_in_out_kill') === 1, `the shooter: ${chops(s.log)} chops, then the last stab's chop and pull-out once`, s.log.sounds);
@@ -697,16 +715,18 @@ const CASES = [
       ok(w.watched.corpseStabs >= 1, `the stabs into the held body arrived (${w.watched.corpseStabs})`, w.watched);
     } },
   // The flurry on a man it does not kill: six stabs, six holes in six places (FLURRY_SPREAD), on every screen.
-  { id: 'sword-flurry-holes', weapon: 'sword', dummies: 1, dummyAt: 2.0, tough: true, fire: { seq: [['fire', 300], ['aim', 300], ['aim', 0]] }, settle: 1400, shotAt: 1150,
+  { id: 'sword-flurry-holes', weapon: 'sword', dummies: 1, dummyAt: 2.0, tough: true, fire: { seq: [['fire', 300], ['stab', 300], ['stab', 0]] }, settle: 1400, shotAt: 1150,
     expect(s, w, ok) {
+      checkThrustFx(s, w, ok);
       const opened = page => page.enemies.reduce((m, e) => Math.max(m, e.openings), 0);
       ok(opened(s) >= 12, `the shooter's man has six holes (${opened(s)} openings, two a hole)`, { enemies: s.enemies, hits: s.hitBones });
       ok(opened(w) === opened(s), `the watcher's has the same (${opened(w)} and ${opened(s)})`, { shooter: s.enemies, watcher: w.enemies });
     } },
   // The stab's hole (gore/stabHole.ts): a stab into a body that lives bores a slot through his trunk on every screen, from the
   // hit each screen already gets (its source, bone, point and line).
-  { id: 'sword-stab-hole', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.4, tough: true, fire: { tap: 80 }, settle: 1400, shotAt: 1300,
+  { id: 'sword-stab-hole', weapon: 'sword', action: 'stab', dummies: 1, dummyAt: 2.0, tough: true, fire: { tap: 80 }, settle: 1400, shotAt: 1300,
     expect(s, w, ok) {
+      checkThrustFx(s, w, ok);
       const opened = page => page.enemies.reduce((m, e) => Math.max(m, e.openings), 0);
       ok(opened(s) >= 2, `the shooter's body has the hole (${opened(s)} openings)`, { enemies: s.enemies, hits: s.hitBones });
       ok(opened(w) === opened(s), `the watcher's body has the same (${opened(w)} and ${opened(s)})`, { shooter: s.enemies, watcher: w.enemies });
@@ -1143,6 +1163,10 @@ export default async function (host, { sleep, outDir }) {
           const d = best.center.clone().sub(ctx.player.eye);
           ctx.player.yaw = Math.atan2(-d.x, -d.z); ctx.player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
         });
+        // A sheathed katana turns the first press into a draw slash, even with Back held.
+        if (action === 'stab' || c.fire?.seq?.some(([press]) => press === 'stab')) {
+          await shooter.evaluate(() => { window.__op2.ctx.weapons.katanaSheath.state = 'drawn'; });
+        }
         const info = await shooter.evaluate(ready, [c.weapon, set]);
         const mods = c.startWith ? [] : c.mods ?? [];
         for (const page of [beside, far]) {

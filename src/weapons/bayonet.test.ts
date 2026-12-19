@@ -438,16 +438,26 @@ describe('the stab', () => {
     const root = new THREE.Group();
     Object.assign(target.char, { root });
     const mask = vi.fn();
+    const spray = vi.fn();
+    const sinks: number[] = [];
+    const previousSink = r.ctx.viewmodel.setSink;
+    r.ctx.viewmodel.setSink = m => { sinks.push(m); };
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => k === 'bloodStab' ? spray : Reflect.get(t, k) });
     r.ctx.viewmodel.setStabBody = mask;
     try {
       hold(0.04);
       r.run(0.11, FPS);
-      expect(mask).toHaveBeenCalledWith(root, expect.any(Number));
+      expect(spray).toHaveBeenCalledTimes(1);
+      expect(mask).toHaveBeenNthCalledWith(1, root, expect.any(Number), expect.any(THREE.Vector3));
       const depth = mask.mock.calls[0]![1];
       expect(depth).toBeCloseTo(BAYONET.embedDepth / (1.85 + R));
       framesToIdle();
       expect(mask.mock.calls.some(([body, scale]) => body === root && scale > depth && scale < 1)).toBe(true);
       expect(mask).toHaveBeenLastCalledWith(null);
+      expect(Math.max(...sinks)).toBeCloseTo(BAYONET.sink);
+      expect(sinks.at(-1)).toBe(0);
+      sinks.length = 0;
       mask.mockClear();
       r.input.simulate('right', true);
       hold(0.04);
@@ -455,7 +465,11 @@ describe('the stab', () => {
       framesToIdle();
       expect(target.hits).toHaveLength(2);
       expect(mask).not.toHaveBeenCalled();
+      expect(spray).toHaveBeenCalledTimes(2);
+      expect(sinks.some(m => m > 0)).toBe(false);
     } finally {
+      r.ctx.viewmodel.setSink = previousSink;
+      r.ctx.fx = fx;
       delete r.ctx.viewmodel.setStabBody;
     }
   });

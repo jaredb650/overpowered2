@@ -92,16 +92,17 @@ const stake: ExecScene = {
       const chest = api.char.bones[HB.chest]!;
       const { fx, gore, render } = api.ctx;
       const side = new THREE.Vector3(1, 0, 0).applyQuaternion(render.camera.quaternion);
+      const into = axis.clone().applyQuaternion(render.camera.quaternion);
       if (name === 'rip') {
         // The chest can roll after the kill. Pull a second fan from the original opening as the tip clears it.
         const point = chest.localToWorld(local);
         const out = side.setY(0.9).normalize();
+        fx.bloodStab?.(point, into, out);
         fx.bloodJet(point, out, 1.15);
         fx.bloodSpray?.(point, out, 1);
         return;
       }
       api.topOf('core', target);
-      const into = axis.clone().applyQuaternion(render.camera.quaternion);
       api.burstStabPlates?.(target, into);
       // Find the visible chest along the same line, including gear that stands proud of the body.
       const from = world.copy(target).addScaledVector(into, -0.4);
@@ -112,8 +113,9 @@ const stake: ExecScene = {
         source: 'execute_claymoreStake', type: 'slash', region: 'chest', bone: HB.chest, point, dir: into,
         force: 0, amount: 0, stab: { blade: 'claymore', through: true, edge: edge.clone().applyQuaternion(render.camera.quaternion) },
       }, 1);
-      // Throw the main stream past the guard on the left, with a lower spray to either side of the blade.
+      // Keep the slower bleed on the left of the guard.
       const spray = side.negate().setY(1.15).normalize();
+      fx.bloodStab?.(point, into, spray);
       fx.bloodJet(point, spray, 1.55);
       fx.bloodPuff?.(point, into, 0.85, 0.55, 'limb');
       fx.bloodSpray?.(point, into.clone().negate(), 1, true);

@@ -281,6 +281,8 @@ export const GAP_WIND = 0.325;
 export const GAP_THRUST = 0.018;
 export const GAP_WRENCH = 0.012;
 export const GAP_OUT = 0.31;
+// Invert guardGap's outQuad at the frame the tip clears the throat.
+export const CLEAR = HOLD_END + (RIPOUT - HOLD_END) * (1 - Math.sqrt((GAP_OUT - BLADE_LEN) / (GAP_OUT - GAP_WRENCH)));
 
 /** Aggressive accelerating thrust curve (blends `inQuad` and `inCubic`) so the strike explodes into the throat. */
 const thrustEase = (u: number): number => 0.4 * inQuad(u) + 0.6 * inCubic(u);
@@ -479,7 +481,7 @@ const scene: ExecScene = {
       entry: { at: 'chin', off: STAB_OFF },
       bone: HB.neck,
       dir: [0, 0.48, -0.88],
-      stab: { blade: 'knife', through: false, snap: true, edge: [1, 0, 0] },
+      stab: { blade: 'knife', through: false, snap: true, edge: [1, 0, 0], spurt: [0.94, 0.06, 0.42], withdrawAt: CLEAR },
     },
     { t: THRUST, fov: [-4.5, 0.2] },
     { t: THRUST, kick: [-0.065, 0.015] },

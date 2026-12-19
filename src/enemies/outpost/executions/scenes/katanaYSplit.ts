@@ -495,6 +495,7 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.sparks(_at, _w, 14, SPARK);
         ctx.audio.play('katana_energy_sear', { position: _at });
       } else {
+        ctx.fx.bloodStab?.(_at, _dir);
         ctx.fx.bloodHit(_at, _w, 0.55);
         api.katana.blood(0.3);
         ctx.audio.play('katana_stab_hit', { position: _at });

@@ -21,7 +21,7 @@ const N = KATANA.flurryStabs;
 const told = { swings: [] as string[], sinks: [] as { t: number; m: number }[] };
 let carry: ((target: unknown, pull: (p: THREE.Vector3, v: THREE.Vector3) => void, share?: number, float?: number) => THREE.Vector3 | null) | null = null;
 let heard: { id: string; t: number }[];
-let fx: { k: string; size?: number; t: number }[];
+let fx: { k: string; t: number; radius?: number }[];
 let play: unknown;
 
 beforeAll(async () => {
@@ -38,9 +38,11 @@ beforeAll(async () => {
   const real = r.ctx.fx;
   r.ctx.fx = new Proxy(real, {
     get: (t, k) => {
+      if (k === 'thrust') return (_at: THREE.Vector3, _dir: THREE.Vector3, radius: number) => fx.push({ k, radius, t: r.ctx.time.elapsed });
+      if (k === 'bloodStab') return () => fx.push({ k, t: r.ctx.time.elapsed });
       if (k === 'kickBurst') return () => { fx.push({ k: 'kickBurst', t: r.ctx.time.elapsed }); return true; };
       if (k === 'dashStreaks') return () => { fx.push({ k: 'dashStreaks', t: r.ctx.time.elapsed }); };
-      if (k === 'ring') return (_p: unknown, _d: unknown, _c: number, size: number) => { fx.push({ k: 'ring', size, t: r.ctx.time.elapsed }); };
+      if (k === 'ring') return () => { fx.push({ k: 'ring', t: r.ctx.time.elapsed }); };
       return Reflect.get(t, k);
     },
   }) as Ctx['fx'];
@@ -193,6 +195,8 @@ describe('held on the blade through the flurry', () => {
 
   it('each stab sinks the blade a short way in and out with the hands, the last SINK\'s', () => {
     flurry(ahead(1.2), 1e9);
+    expect(fx.filter(f => f.k === 'bloodStab')).toHaveLength(2 * N);
+    expect(fx.filter(f => f.k === 'thrust')).toHaveLength(N);
     // Five short sinks to FLURRY_SINK.hit and back to 0, then the last stab's deeper one.
     const m = told.sinks.map(s => s.m);
     let peaks = 0;
@@ -292,16 +296,25 @@ describe('no katana move sets off the kicks\' impact burst', () => {
         }
         expect(fx.filter(f => f.k === 'kickBurst')).toHaveLength(0);
         expect(bursts).toHaveLength(0);
+        if (name === 'stab' || name === 'flurry') {
+          expect(fx.filter(f => f.k === 'thrust')).toHaveLength(name === 'flurry' ? N + 1 : 1);
+          expect(fx.filter(f => f.k === 'ring' || f.k === 'dashStreaks')).toHaveLength(0);
+        }
       });
     }
   }
 
-  it('the flurry\'s last stab draws the small ring of the others, no speed lines', () => {
-    flurry(ahead(1.2), 1e9);
-    const rings = fx.filter(f => f.k === 'ring');
-    expect(rings.length).toBeGreaterThanOrEqual(N);
-    for (const f of rings) expect(f.size!).toBeCloseTo(0.7 * 0.6, 6);
-    expect(fx.filter(f => f.k === 'dashStreaks')).toHaveLength(0);
+  it('draws a small pulse on a miss and a smaller one per flurry jab, without blood', () => {
+    press('fire', 0.3);
+    press('aim', 0.5);
+    press('aim', 0.9);
+    expect(told.swings.at(-1)).toBe('flurry');
+    expect(fx.map(f => f.k)).toEqual(Array(N + 1).fill('thrust'));
+    expect(fx[0]!.radius).toBeLessThan(0.3);
+    for (const jab of fx.slice(1)) {
+      expect(jab.radius).toBeGreaterThan(0);
+      expect(jab.radius).toBeLessThan(fx[0]!.radius!);
+    }
   });
 });
 

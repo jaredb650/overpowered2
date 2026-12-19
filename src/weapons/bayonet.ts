@@ -158,6 +158,7 @@ export class Bayonet {
   private readonly entry = new THREE.Vector3();
   private readonly entryOffset = new THREE.Vector3();
   private entryScale = 1;
+  private embedTime = 0;
   private pulled = false;
   private fatal = false;
 
@@ -639,7 +640,10 @@ export class Bayonet {
     o.pierces = true;
     const res = this.combat.strike(e, head, UP, this.strikeDir, HumanoidBone.head, 'head', BAYONET.floor.damage * this.meleeMult(), o);
     c.viewmodel.contact?.(res.blocked || e.machine ? 'hard' : toldKill(res) ? 'kill' : 'flesh');
-    if (!res.blocked && !e.machine) this.embed(e, head, toldKill(res));
+    if (!res.blocked && !e.machine) {
+      this.embed(e, head, toldKill(res));
+      c.fx.bloodStab?.(head, this.strikeDir);
+    }
     c.audio.play('stake_hit_flesh', { position: head, pitchJitter: 0.05 });
     c.audio.play('knife_flesh', { position: head, pitchJitter: 0.05 });
     c.fx.bloodHit(head, this.strikeDir, 2.2);
@@ -1139,15 +1143,16 @@ export class Bayonet {
     this.embedded = e;
     this.embeddedUid = e.uid;
     this.entry.copy(at);
+    this.embedTime = this.ctx.time.playerElapsed;
     this.entryOffset.subVectors(at, e.position);
     this.fatal = killed;
     this.pulled = false;
     this.entryScale = this.maskDepth(e.alive ? e.center : at);
-    if (e.char.root) this.ctx.viewmodel.setStabBody?.(e.char.root, this.entryScale);
+    const stab = this.phase === 'stab' || this.phase === 'stab2' || this.phase === 'drive';
+    if (e.char.root) this.ctx.viewmodel.setStabBody?.(e.char.root, this.entryScale, stab ? at : undefined);
     // The dash has its own carry. Keep a short stab kill in the contact pose
     // only until the arms pull free, using the same ragdoll hold as the sword.
-    if (this.phase !== 'stab' && this.phase !== 'stab2' && this.phase !== 'drive') return;
-    if (!this.manSized(e)) return;
+    if (!stab || !this.manSized(e)) return;
     if (isGuest(this.ctx)) {
       const contact = this.contactId;
       this.ctx.coop!.world.whenKilled(e, body => {
@@ -1176,18 +1181,31 @@ export class Bayonet {
     const [pull, free] = BAYONET.pull[move];
     const t = c.viewmodel.a?.swingP ?? progress;
     if (move === 'lunge' && this.carryEnemy && t >= pull) {
+      if (this.carried) c.fx.bloodStab?.(this.carryAt, this.carryDir);
+      this.pulled = true;
       this.withdraw();
       if (!this.embedded) return;
     }
     const body = this.carryChar ?? e.char;
     if (e.uid !== this.embeddedUid && !this.carryChar) return this.clearContact();
+    const out = clamp((t - pull) / (free - pull));
+    const press = clamp((c.time.playerElapsed - this.embedTime) / 0.045);
+    c.viewmodel.setSink?.(BAYONET.sink * (0.5 + 0.5 * press) * (1 - out));
     if (body.root) {
       // Re-evaluate depth while the player closes the gap. Keeping the scale from
       // impact can hide the barrel and hands once the body is on the blade.
       if (t <= pull) this.entryScale = this.maskDepth(this.carried ? this.carryAt : e.alive ? e.center : this.entry);
-      c.viewmodel.setStabBody?.(body.root, this.entryScale + (1 - this.entryScale) * clamp((t - pull) / (free - pull)));
+      c.viewmodel.setStabBody?.(body.root, this.entryScale + (1 - this.entryScale) * out);
     }
-    if (this.pulled || move === 'lunge' || move === 'floor') return;
+    if (this.pulled) return;
+    if (move === 'lunge' || move === 'floor') {
+      if (t >= pull || progress >= 1) {
+        this.pulled = true;
+        if (e.alive) this.entry.addVectors(e.position, this.entryOffset);
+        c.fx.bloodStab?.(this.entry, this.strikeDir);
+      }
+      return;
+    }
     // Follow a surviving target through its hit reaction until the withdrawal.
     if (e.alive) this.entry.addVectors(e.position, this.entryOffset);
     if (t < pull && progress < 1) {
@@ -1210,6 +1228,7 @@ export class Bayonet {
     this.stabHold.drop();
     this.embedded = null;
     this.ctx.viewmodel.setStabBody?.(null);
+    this.ctx.viewmodel.setSink?.(0);
   }
 
   /** What a blow sounds and looks like: steel into a man, a plate, a shield or a machine. */
@@ -1226,7 +1245,10 @@ export class Bayonet {
       c.audio.play('impact_armor', { position: at, pitchJitter: 0.08 });
       return;
     }
-    if (!isCut(this.phase)) this.embed(e, at, toldKill(res));
+    if (!isCut(this.phase)) {
+      this.embed(e, at, toldKill(res));
+      c.fx.bloodStab?.(at, this.strikeDir);
+    }
     const sound = isCut(this.phase) ? 'katana_flesh_hit' : this.phase === 'lunge' || this.phase === 'recover' ? 'knife_flesh' : 'katana_stab_in_out';
     c.audio.play(sound, { position: at, pitchJitter: 0.05 });
     c.fx.bloodHit(at, this.strikeDir, toldKill(res) ? 1.5 : 1);

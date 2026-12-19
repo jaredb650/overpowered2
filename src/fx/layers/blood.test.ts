@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MaterialLibrary } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { BLOOD } from '../palette';
-import { BLOOD_PUFF_SCALE, bloodHit, bloodJet, bloodMist, bloodPuff, PUFF } from '../recipes/blood';
+import { BLOOD_PUFF_SCALE, bloodHit, bloodJet, bloodMist, bloodPuff, bloodStab, PUFF } from '../recipes/blood';
 import { BloodLayer, crossing, FINE_HALF_MAX, strandShape, type StrandShape } from './blood';
 import { makeUniforms } from './shared';
 
@@ -232,6 +232,32 @@ describe('blood spurts overhaul', () => {
   } as unknown as FxCore);
   const at = new THREE.Vector3(0, 1.2, 0);
   const dir = new THREE.Vector3(0, 0, -1);
+
+  it('fires one short, tight pulse from the entry, including on vertical plunges', () => {
+    for (const into of [dir, new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0.48, -0.88)]) {
+      const blood = layer();
+      const core = hitCore(blood);
+      const wall = vi.spyOn(core, 'wallAlong');
+      const add = vi.spyOn(blood, 'add');
+      bloodStab(core, at, into);
+      expect(wall).toHaveBeenCalledOnce();
+      const axis = new THREE.Vector3().fromArray(wall.mock.calls[0]!, 3);
+      expect(axis.length()).toBeCloseTo(1);
+      expect(axis.dot(into)).toBeLessThan(-0.45);
+      expect(add.mock.calls.length).toBeGreaterThan(10);
+      let peak = 0;
+      for (const shot of add.mock.calls) {
+        expect(shot.slice(0, 3)).toEqual(at.toArray());
+        const v = new THREE.Vector3(shot[3], shot[4], shot[5]);
+        peak = Math.max(peak, v.length());
+        expect(v.normalize().dot(axis)).toBeGreaterThan(0.94);
+        expect(shot[9]).toBeLessThan(0.08);
+      }
+      expect(peak).toBeGreaterThan(12);
+      expect(blood.ring.countLive(1.01)).toBeGreaterThan(0);
+      expect(blood.ring.countLive(1.3)).toBe(0);
+    }
+  });
 
   it('keeps bloodHit at or under 9 records with width ratio >= 8 and >= 60% fine strands', () => {
     const blood = layer();

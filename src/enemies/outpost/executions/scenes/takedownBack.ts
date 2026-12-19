@@ -9,6 +9,8 @@ import { BLADE_IN_WRIST, BLADE_LEN, GUARD_IN_WRIST, GUARD_Z, clipBlade, knifeKey
 // takes the shoulder seam, the right stays below it and he folds away.
 const CLAMP = 0.275, WIND = 0.445, HIT = 0.535, SEAT = 0.574;
 const PULL = 0.808, CLEAR = 0.956, FALL = 1.09, DRAW = 1.365;
+const DEPTH = 0.162, LIFT = 0.008, TRAVEL = 0.21;
+const TIP_OUT = PULL + (CLEAR - PULL) * Math.sqrt((DEPTH - LIFT) / TRAVEL);
 export const ENTRY: V3 = [-0.119, 0.082, -0.016];
 const shoulder = {
   at: { on: 'core', off: [0.15, 0.24, -0.094] }, palm: [0.12, -0.41, 0.9],
@@ -38,8 +40,8 @@ function frame(api: SceneApi, t: number) {
   // and settle under resistance. Let go of the anchor as the blade clears.
   const enter = seg(t, WIND, HIT);
   const exit = seg(t, PULL, CLEAR);
-  const gap = BLADE_LEN - 0.162 * (1 - (1 - seg(t, HIT, SEAT)) ** 3)
-    + 0.008 * inOut(seg(t, SEAT, PULL)) + 0.21 * exit * exit;
+  const gap = BLADE_LEN - DEPTH * (1 - (1 - seg(t, HIT, SEAT)) ** 3)
+    + LIFT * inOut(seg(t, SEAT, PULL)) + TRAVEL * exit * exit;
   target.addScaledVector(blade, -gap).sub(guard);
   hand.position.lerp(target, enter ** 2 * (1 - inOut(seg(exit, 0.83, 1))));
   if (gap < BLADE_LEN) clipBlade(prop, GUARD_Z - gap);
@@ -95,7 +97,7 @@ const scene: ExecScene = {
     { t: WIND, sound: 'knife_swing', at: 'player', volume: 0.54 },
     { t: HIT, sound: 'exec_takedown_stab', at: 'back', pitch: 0.89 },
     { t: HIT, mark: 'back', severity: 0.95, type: 'slash', entry: { at: 'back', off: ENTRY },
-      bone: HB.chest, dir: [0, 0.12, 1], stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true } },
+      bone: HB.chest, dir: [0, 0.12, 1], stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true, spurt: [-0.9, 0.25, -0.55], withdrawAt: TIP_OUT } },
     { t: SEAT, kick: [-0.026, 0.009] }, { t: SEAT, shake: 0.17 },
     { t: SEAT, sound: 'exec_takedown_grunt', at: 'head', volume: 0.78 },
     { t: PULL + 0.04, sound: 'exec_takedown_pull', at: 'back', pitch: 0.95 },

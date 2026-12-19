@@ -128,15 +128,15 @@ function cuesFor(beats: readonly Stroke[], ground: boolean, stockAt?: number): C
       { t, kick: [y * (last ? 0.064 : 0.045), -x * (last ? 0.056 : 0.032)] },
     );
     if (s.kind === 'drive') {
+      const rip = s.pull + (s.clear - s.pull) * (0.5 - Math.sin(Math.asin(1 - 2 * s.depth / (s.depth + 0.19)) / 3));
       cues.push(
-        { t, mark: s.at, type: 'slash', severity: 1, dir: ground ? [0, -1, 0] : [0, 0, -1], stab: { blade: 'knife', through: true } },
+        { t, mark: s.at, type: 'slash', severity: 1, dir: ground ? [0, -1, 0] : [0, 0, -1], stab: { blade: 'knife', through: true, withdrawAt: s.release ? undefined : rip } },
         { t: s.to, sound: 'ragdoll_armor_thud', at: s.at, pitch, volume: 0.82 },
       );
       if (s.release) {
         releaseCues(s, cues);
         continue;
       }
-      const rip = s.pull + (s.clear - s.pull) * (0.5 - Math.sin(Math.asin(1 - 2 * s.depth / (s.depth + 0.19)) / 3));
       if (s.at === 'throat') {
         cues.push({ t: s.pull, call: 'throat' }, { t: s.pull, sound: 'katana_throat', at: 'throat', volume: 1.24 },
           { t: rip, sound: 'blood_spritz', at: 'throat' }, { t: rip, kick: [-0.024, 0.066] },

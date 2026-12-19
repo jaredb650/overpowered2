@@ -172,6 +172,31 @@ describe('the blade hidden in a body', () => {
     expect(sinkDepth(0, 0.08, 0.15, 0.19, 0.26)).toBe(0);
   });
 
+  it.each(['sword', 'greatsword', 'knife'] as const)('%s hides the point on contact, drives deeper, and withdraws', id => {
+    r.weapons.give(id);
+    r.weapons.switchTo(id);
+    r.weapons.katanaSheath.state = 'drawn';
+    r.run(0.55, FPS);
+    const d = r.enemies.add(0, -1.55, 5000);
+    const body = new THREE.Group();
+    Object.assign(d.char, { root: body });
+    if (id === 'knife') {
+      r.input.simulate('aim', true);
+      r.run(1 / FPS, FPS);
+      r.input.simulate('aim', false);
+      for (let i = 0; !d.hits.length && i < 20; i++) r.run(1 / FPS, FPS);
+    } else untilStruck(d.hits, 'aim');
+    expect(d.hits).toHaveLength(1);
+    expect(targets.at(-1)).toBe(body);
+    const first = told.sinks.at(-1)!;
+    expect(first).toBeGreaterThan(0);
+    r.run(0.7, FPS);
+    expect(Math.max(...told.sinks)).toBeGreaterThan(first);
+    expect(Math.max(...told.sinks)).toBeGreaterThan(id === 'knife' ? 0.12 : 0.5);
+    expect(told.sinks.at(-1)).toBe(0);
+    expect(targets.at(-1)).toBeNull();
+  });
+
   it('a heavy thrust into a living body runs its authored blade depth in, then pulls it all back out by the end of the move', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35));
     const body = new THREE.Group();
@@ -202,13 +227,18 @@ describe('the blade hidden in a body', () => {
     const vm = r.ctx.viewmodel as unknown as Record<string, unknown>;
     const play = audio.play, spatter = vm.spatter;
     const bloodJet = (at: THREE.Vector3, dir: THREE.Vector3) => jets.push([at.clone(), dir.clone()]);
-    r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'bloodJet' ? bloodJet : Reflect.get(t, k)) });
+    const spurts: THREE.Vector3[] = [];
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => {
+      if (k === 'bloodStab') return (at: THREE.Vector3) => spurts.push(at.clone());
+      return k === 'bloodJet' ? bloodJet : Reflect.get(t, k);
+    } });
     audio.play = (id: string) => { heard.push(id); };
     vm.spatter = (_at: THREE.Vector3, amount: number, blade: boolean) => { if (blade) coated.push(amount); };
     try {
       const d = r.enemies.add(0, -(2.4 + 0.35));
       const start = r.ctx.time.elapsed + 1 / FPS; // swing begins on the release frame
       untilStruck(d.hits, 'aim');
+      expect(spurts).toHaveLength(1);
       let pulledAt = -1;
       for (let i = 0; i < 0.5 * FPS; i++) {
         r.run(1 / FPS, FPS);
@@ -222,7 +252,9 @@ describe('the blade hidden in a body', () => {
       expect(pulledAt).toBeGreaterThanOrEqual(holdShare * KATANA.stabs[0]!.seconds);
       expect(pulledAt).toBeLessThan(holdShare * KATANA.stabs[0]!.seconds + 4 / FPS);
       // The pull-out's jet (the last), back toward the player: against the view.
-      const [, dir] = jets.at(-1)!;
+      expect(spurts).toHaveLength(2);
+      const [at, dir] = jets.at(-1)!;
+      expect(spurts[1]).toEqual(at);
       expect(dir.dot(r.player.forward)).toBeCloseTo(-1, 6);
       expect(coated).toContain(STAB_SINK.blade.hit);
     } finally {

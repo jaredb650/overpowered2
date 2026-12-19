@@ -1263,6 +1263,8 @@ export interface FxSystem extends GameSystem {
   augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void;
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon', soundOnly?: boolean): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
+  /** Brief air displacement around a thrusting blade. Radius in world metres. */
+  thrust?(position: THREE.Vector3, dir: THREE.Vector3, radius: number): void;
   /** Wireframe shock ring, the original's signature accent. */
   ring(position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size?: number, style?: 'pressure'): void;
   /** Supersonic Mach condensation / pressure ring along a heavy shell's trajectory (105mm howitzer). */
@@ -1274,6 +1276,8 @@ export interface FxSystem extends GameSystem {
 
   /** Pressurised directional blood jet. */
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
+  /** Short spurt on entry or withdrawal. The blade points inward. A scene can aim the jet past the hands with `out`. */
+  bloodStab?(position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void;
   /** Bullet-hit puff of blood. */
   bloodHit(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Hanging red mist. */
