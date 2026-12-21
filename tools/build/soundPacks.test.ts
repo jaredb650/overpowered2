@@ -58,37 +58,120 @@ it('streams one pack at a time on a slow link, prioritizing waiting decoders aft
   expect(vi.getTimerCount()).toBe(0);
 });
 
+function stalledBody(signal: AbortSignal, trickle = false) {
+  return new Response(new ReadableStream({
+    start(controller) {
+      const send = () => controller.enqueue(new Uint8Array([1]));
+      send();
+      const interval = trickle ? setInterval(send, 5000) : undefined;
+      signal.addEventListener('abort', () => {
+        clearInterval(interval);
+        controller.error(new Error('stall'));
+      });
+    },
+  }));
+}
+
 it.each([
-  { stalled: true, limit: 8000 },
-  { stalled: false, limit: 60000 },
-])('moves past an unfinished pack without retrying after $limit ms', async ({ stalled, limit }) => {
+  { stage: 'headers', limit: 15000 },
+  { stage: 'body', limit: 15000 },
+  { stage: 'deadline', limit: 120000 },
+])('retries with a fresh signal after a stalled first attempt ($stage)', async ({ stage, limit }) => {
   vi.useFakeTimers();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
     if (url.includes('packs.json')) return manifest('a', 'b');
-    if (url.endsWith('a.bin')) return new Response(new ReadableStream({
-      start(controller) {
-        const send = () => controller.enqueue(new Uint8Array([1]));
-        send();
-        const interval = stalled ? undefined : setInterval(send, 5000);
-        options!.signal!.addEventListener('abort', () => {
-          clearInterval(interval);
-          controller.error(new Error('stall'));
-        });
-      },
-    }));
-    return new Response(url.endsWith('b.bin') ? 'bbb' : 'original');
+    if (url.endsWith('b.bin')) return new Response('bbb');
+    if (!url.endsWith('a.bin')) return new Response('original');
+    const signal = options.signal!;
+    signals.push(signal);
+    signal.throwIfAborted();
+    if (signals.length > 1) return new Response('aaa');
+    if (stage === 'headers') return new Promise((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason)));
+    return stalledBody(signal, stage === 'deadline');
   });
-  vi.stubGlobal('fetch', fetch);
   const read = sampleReader('./', 'build');
   const loads = Promise.all(['a', 'b'].map(read));
-  expect(decode(await read('absent'))).toBe('original');
   await vi.advanceTimersByTimeAsync(limit - 1);
-  expect(fetch.mock.calls.some(([url]) => url.endsWith('b.bin'))).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
-  expect((await loads).map(decode)).toEqual(['original', 'bbb']);
-  expect(fetch.mock.calls.filter(([url]) => url.endsWith('.bin')).map(([url]) => url))
-    .toEqual(['./audio/sfx/a.bin', './audio/sfx/b.bin']);
+  expect(signals).toHaveLength(1);
+  expect(signals[0].aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(501);
+  expect(signals.map(s => s.aborted)).toEqual([true, false]);
+  expect((await loads).map(decode)).toEqual(['aaa', 'bbb']);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps a cold pack that is making progress past a minute', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('packs.json')) return Response.json([{ name: 'slow.bin', size: 6, files: { cue: [1, 3] } }]);
+    return new Response(new ReadableStream({
+      start(controller) {
+        options.signal!.addEventListener('abort', () => controller.error(new Error('timeout')));
+        for (let i = 1; i <= 6; i++) setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode(String(i)));
+          if (i === 6) controller.close();
+        }, i * 12000);
+      },
+    }));
+  });
+  vi.stubGlobal('fetch', fetch);
+  const load = sampleReader('./', 'build')('cue');
+  await vi.advanceTimersByTimeAsync(72000);
+  expect(decode(await load)).toBe('234');
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('bounds repeated stalls and releases the rest of the queue to individual files', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const started: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    if (url.includes('packs.json')) return manifest('a', 'b', 'c', 'd');
+    if (!url.endsWith('.bin')) return new Response(url.split('/').pop());
+    started.push(url.split('/').pop()!);
+    return stalledBody(options.signal!);
+  });
+  const read = sampleReader('./', 'build');
+  const loads = Promise.all(['a', 'b', 'c', 'd'].map(read));
+  await vi.advanceTimersByTimeAsync(61000);
+  expect(started).toEqual(['a.bin', 'a.bin', 'b.bin', 'b.bin']);
+  expect((await loads).map(decode)).toEqual(['a', 'b', 'c', 'd']);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('refreshes stale hashes once and reroutes waiting decoders with the new byte ranges', async () => {
+  const started: string[] = [];
+  const fetch = vi.fn(async (url: string, options: RequestInit) => {
+    const name = url.split('/').pop()!;
+    started.push(name);
+    if (name === 'packs.json?v=old') return Response.json([
+      { name: 'same.bin', size: 3, files: { a: [0, 3] } },
+      { name: 'old1.bin', size: 6, files: { b: [0, 3], gone: [3, 3] } },
+      { name: 'old2.bin', size: 3, files: { c: [0, 3] } },
+    ]);
+    if (name === 'packs.json') return Response.json([
+      { name: 'same.bin', size: 3, files: { a: [0, 3] } },
+      { name: 'new.bin', size: 6, files: { c: [0, 3], b: [3, 3] } },
+    ]);
+    if (name === 'same.bin') return new Response('aaa');
+    if (name === 'new.bin') return new Response('cccbbb');
+    if (name.endsWith('.bin')) return new Response(null, { status: 404 });
+    return new Response('original');
+  });
+  vi.stubGlobal('fetch', fetch);
+  const read = sampleReader('./', 'old');
+  const loads = await Promise.all(['a', 'b', 'c', 'gone', 'b'].map(read));
+  expect(loads.map(decode)).toEqual(['aaa', 'bbb', 'ccc', 'original', 'bbb']);
+  expect(loads[1]).not.toBe(loads[4]);
+  expect(decode(await read('a'))).toBe('aaa');
+  expect(started.filter(name => name !== 'gone')).toEqual([
+    'packs.json?v=old', 'same.bin', 'old1.bin', 'packs.json', 'new.bin',
+  ]);
+  expect(fetch.mock.calls[3][1].cache).toBe('no-store');
 });
 
 it('retries a transient pack error once, skips a missing pack and keeps later packs usable', async () => {
@@ -96,19 +179,47 @@ it('retries a transient pack error once, skips a missing pack and keeps later pa
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const started: string[] = [];
   vi.stubGlobal('fetch', async (url: string) => {
-    if (url.includes('packs.json')) return manifest('a', 'b', 'c');
+    if (url.includes('packs.json')) return manifest('a', 'b', 'c', 'd');
     const name = url.split('/').pop()!;
     started.push(name);
     if (started.length === 1) return new Response(null, { status: 503 });
-    if (name === 'b.bin') return new Response(null, { status: 404 });
+    if (name === 'b.bin' || name === 'd.bin') return new Response(null, { status: 404 });
     return new Response(name.endsWith('.bin') ? name[0].repeat(3) : 'original');
   });
   const read = sampleReader('./', 'build');
-  const loads = Promise.all(['a', 'b', 'c'].map(read));
+  const loads = Promise.all(['a', 'b', 'c', 'd'].map(read));
   await vi.advanceTimersByTimeAsync(500);
-  expect((await loads).map(decode)).toEqual(['aaa', 'original', 'ccc']);
-  expect(started.filter(name => name.endsWith('.bin'))).toEqual(['a.bin', 'a.bin', 'b.bin', 'c.bin']);
-  expect(started.filter(name => !name.endsWith('.bin'))).toEqual(['b']);
+  expect((await loads).map(decode)).toEqual(['aaa', 'original', 'ccc', 'original']);
+  expect(started.filter(name => name.endsWith('.bin'))).toEqual(['a.bin', 'a.bin', 'b.bin', 'c.bin', 'd.bin']);
+  expect(started.filter(name => !name.endsWith('.bin'))).toEqual(['b', 'd']);
+});
+
+it('keeps the old queue after a failed refresh and surfaces missing original files', async () => {
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('packs.json?v=old')) return manifest('a', 'b', 'c');
+    if (url.endsWith('packs.json')) return new Response(null, { status: 503 });
+    if (url.endsWith('b.bin')) return new Response('bbb');
+    if (url.endsWith('/c')) return new Response('original');
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  const read = sampleReader('./', 'old');
+  const missing = expect(read('a')).rejects.toMatchObject({ url: './audio/sfx/a', reason: 'HTTP 404' });
+  expect((await Promise.all(['b', 'c'].map(read))).map(decode)).toEqual(['bbb', 'original']);
+  await missing;
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('packs.json'))).toHaveLength(1);
+});
+
+it('rejects malformed byte ranges without losing valid cues in the same pack', async () => {
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('packs.json')) return Response.json([{
+      name: 'a.bin', size: 3, files: { a: [0, 3], b: [-1, 2], c: [1, 3], d: [0.5, 1], e: [0, 0] },
+    }]);
+    return new Response(url.endsWith('a.bin') ? 'abc' : 'original');
+  });
+  const read = sampleReader('./', 'build');
+  expect((await Promise.all(['a', 'b', 'c', 'd', 'e'].map(read))).map(decode))
+    .toEqual(['abc', 'original', 'original', 'original', 'original']);
 });
 
 it('packs the public cues once, with separate decodable buffers and a fallback for a truncated pack', async () => {
@@ -139,29 +250,36 @@ it('packs the public cues once, with separate decodable buffers and a fallback f
 });
 
 it('keeps original files usable without a pack index', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
   const fetch = vi.fn(async (url: string) => new Response(url.includes('packs.json') ? 'missing' : 'clip'));
   vi.stubGlobal('fetch', fetch);
   const read = sampleReader('./', 'abc1234');
-  expect(new TextDecoder().decode(await read('a.mp3'))).toBe('clip');
-  expect(fetch).toHaveBeenCalledTimes(2);
+  const load = read('a.mp3');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(decode(await load)).toBe('clip');
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-it('unblocks every decoder when the index request stalls', async () => {
-  const controller = new AbortController();
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
-  try {
-    const fetch = vi.fn((url: string, options?: RequestInit): Promise<Response> => {
-      if (!url.includes('packs.json')) return Promise.resolve(new Response(url.split('/').pop()));
-      return new Promise((_, reject) => options!.signal!.addEventListener('abort', () => reject(new Error('timeout'))));
-    });
-    vi.stubGlobal('fetch', fetch);
-    const read = sampleReader('./', 'abc1234');
-    const loads = Promise.all(['a.mp3', 'b.mp3'].map(read));
-    expect(timeout).toHaveBeenCalledWith(2500);
-    controller.abort();
-    expect((await loads).map(b => new TextDecoder().decode(b))).toEqual(['a.mp3', 'b.mp3']);
-    expect(fetch).toHaveBeenCalledTimes(3);
-  } finally {
-    timeout.mockRestore();
-  }
+it.each([true, false])('retries a stalled index and unblocks every decoder (recovered: %s)', async recovered => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  let attempts = 0;
+  const fetch = vi.fn((url: string, options: RequestInit): Promise<Response> => {
+    if (!url.includes('packs.json')) return Promise.resolve(new Response(url.endsWith('.bin') ? 'abc' : 'original'));
+    if (++attempts === 2 && recovered) return Promise.resolve(manifest('a', 'b'));
+    return new Promise((_, reject) => options.signal!.addEventListener('abort', () => reject(new Error('timeout'))));
+  });
+  vi.stubGlobal('fetch', fetch);
+  const read = sampleReader('./', 'abc1234');
+  const loads = Promise.all(['a', 'b'].map(read));
+  await vi.advanceTimersByTimeAsync(10500);
+  expect(attempts).toBe(2);
+  expect((await loads).map(decode)).toEqual(recovered ? ['abc', 'abc'] : ['original', 'original']);
+  expect(fetch).toHaveBeenCalledTimes(4);
 });

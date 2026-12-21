@@ -21,7 +21,7 @@ import { Mixer } from './mixer';
 import { MusicPlayer, type MusicSource } from './music';
 import { Reactions } from './reactions';
 import { roomForZone, type RoomId } from './reverb';
-import { DEAD_HANDLE, Voice, VoiceHandle, airCutoff, attenuation, distanceBlend, kRate, wetness } from './voices';
+import { DEAD_HANDLE, Voice, VoiceHandle, airCutoff, attenuation, audioFloat, audioPoint, distanceBlend, kRate, wetness } from './voices';
 
 /**
  * Pool sizes are the ceiling. `VOICE_BUDGETS` in budget.ts is what the 3D and 2D pools may use together, which the
@@ -540,6 +540,12 @@ export class AudioEngine implements AudioSystem {
   }
 
   private applyListener(x: number, y: number, z: number, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number): void {
+    // Both the live camera and the paused matrix fallback feed every 3D voice.
+    // Keep the last complete pose: one bad coordinate otherwise poisons Doppler across frames.
+    if (!audioPoint(x, y, z) || !audioPoint(fx, fy, fz) || !audioPoint(ux, uy, uz)) {
+      this.counts.invalid++;
+      return;
+    }
     this.listener.set(x, y, z);
     const l = this.ac!.listener;
     const eps = 1e-4;
@@ -718,7 +724,8 @@ export class AudioEngine implements AudioSystem {
     if (jitter > 0) pitch *= 1 + (local ? lerp(-jitter, jitter, local()) : rand(-jitter, jitter));
     let gain = def.volume * sound.trim * (options.volume ?? 1) * (layer.volume ?? 1) * (edit?.gain ?? 1);
     // The param setters and start() throw on these, which would leave a voice claimed and never started.
-    if (!Number.isFinite(gain + pitch + delay + attenuated + (position ? position.x + position.y + position.z : 0))) {
+    if (!audioFloat(gain) || !audioFloat(pitch) || !Number.isFinite(delay + attenuated)
+      || (position && !audioPoint(position.x, position.y, position.z))) {
       this.counts.invalid++;
       return null;
     }
