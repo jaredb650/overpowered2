@@ -12,7 +12,8 @@ describe('bare hand contact on different soldier builds', () => {
       for (const hit of [FIRST, SECOND, CHOP]) {
         const side = hit === CHOP ? -1 : 1;
         const x = (before: number) => side * rows[Math.round((hit - before) * hz)]!.R.x;
-        expect(x(0.06) - x(0.24), `windup at ${hit}`).toBeGreaterThan(0.35);
+        // The chop pulls back across more than half the screen before reversing.
+        expect(x(0.06) - x(0.24), `windup at ${hit}`).toBeGreaterThan(hit === CHOP ? 1 : 0.35);
         expect(x(1 / 30) - x(0), `strike at ${hit}`).toBeGreaterThan(0.5);
       }
     });
