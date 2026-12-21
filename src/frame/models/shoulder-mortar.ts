@@ -14,8 +14,8 @@ const COS_T = Math.cos(-TILT_55);
 
 export function buildMortarRack(b: ModelBuilder): void {
   // Heavy articulated shoulder pylon anchoring the battery to the hull.
-  b.cyl(0.14, 0.17, 0.54, 12, STEEL, { at: [0, -0.46, 0.06] });
-  b.cyl(0.2, 0.2, 0.14, 12, IRON, { at: [0, -0.24, 0.06] });
+  b.cyl(0.14, 0.17, 0.54, 20, STEEL, { at: [0, -0.46, 0.06] });
+  b.cyl(0.2, 0.2, 0.14, 20, IRON, { at: [0, -0.24, 0.06] });
 
   // Bevelled blast deflector baseplate housing (+u runs forward along -Z with rot: ACROSS).
   b.solid(
@@ -44,11 +44,21 @@ export function buildMortarRack(b: ModelBuilder): void {
       { at: [s * 0.64, 0.24, 0.04], rot: ACROSS },
     );
     // Twin vertical/angled steel hoist slide rods.
-    b.cyl(0.035, 0.035, 0.86, 8, STEEL, { at: [s * 0.69, 0.38, -0.18], rot: [TILT_55, 0, 0] });
-    b.cyl(0.035, 0.035, 0.86, 8, STEEL, { at: [s * 0.69, 0.38, 0.14], rot: [TILT_55, 0, 0] });
+    b.cyl(0.035, 0.035, 0.86, 12, STEEL, { at: [s * 0.69, 0.38, -0.18], rot: [TILT_55, 0, 0] });
+    b.cyl(0.035, 0.035, 0.86, 12, STEEL, { at: [s * 0.69, 0.38, 0.14], rot: [TILT_55, 0, 0] });
     // Hoist carriage block & brass elevation trunnion.
-    b.box(0.09, 0.14, 0.38, IRON, { at: [s * 0.7, 0.44, -0.04], rot: [TILT_55, 0, 0] });
-    b.cyl(0.11, 0.11, 0.14, 12, BRASS, { at: [s * 0.66, 0.14, -0.14], rot: [0, 0, Math.PI / 2] });
+    b.solid(prism([[-0.18, -0.05], [0.18, -0.05], [0.18, 0.036], [0.14, 0.068], [-0.18, 0.063]],
+      0.088, 0.012), IRON, { at: [s * 0.7, 0.44, -0.04], rot: [TILT_55, Math.PI / 2, 0] });
+    for (const z of [-0.18, 0.14]) {
+      for (const d of [-0.155, 0.266]) {
+        b.cyl(0.051, 0.058, 0.09, 12, GUNMETAL, {
+          at: [s * 0.686, 0.38 + COS_T * d, z - SIN_T * d], rot: [TILT_55, 0, 0],
+        });
+      }
+    }
+    b.cyl(0.144, 0.144, 0.054, 20, IRON, { at: [s * 0.69, 0.14, -0.14], rot: [0, 0, Math.PI / 2] });
+    b.cyl(0.055, 0.055, 0.03, 8, STEEL, { at: [s * 0.73, 0.14, -0.14], rot: [0, 0, Math.PI / 2] });
+    b.cyl(0.11, 0.11, 0.14, 18, BRASS, { at: [s * 0.66, 0.14, -0.14], rot: [0, 0, Math.PI / 2] });
   }
 
   // 2×3 staggered ribbed heavy mortar tubes tilted up at 55°.
@@ -59,29 +69,32 @@ export function buildMortarRack(b: ModelBuilder): void {
 
   for (const row of rows) {
     for (const x of [-0.36, 0, 0.36]) {
-      // Main heavy tube barrel.
-      b.cyl(0.115, 0.13, row.len, 12, GUNMETAL, { at: [x, row.y, row.z], rot: [TILT_55, 0, 0] });
-
-      // Reinforcement cooling ribs & brass collar along the tube axis.
+      // Work along the tilted tube axis. End the jacket behind the hollow crown.
+      const along = (offset: number) => ({
+        at: [x, row.y + COS_T * offset, row.z - SIN_T * offset] as const,
+        rot: [TILT_55, 0, 0] as const,
+      });
+      b.cyl(0.115, 0.13, row.len - 0.08, 20, GUNMETAL, along(-0.04));
       for (const offset of [-0.2, 0.06, 0.28]) {
-        const ry = row.y + COS_T * offset;
-        const rz = row.z - SIN_T * offset;
-        b.cyl(0.136, 0.136, 0.055, 12, offset === 0.06 ? BRASS : PLATE, {
-          at: [x, ry, rz],
-          rot: [TILT_55, 0, 0],
-        });
+        b.cyl(0.132, 0.138, 0.055, 16, offset === 0.06 ? BRASS : PLATE, along(offset));
       }
 
-      // Flared muzzle crown + deep recessed mortar bore.
-      const top = row.len * 0.5;
-      b.cyl(0.142, 0.128, 0.1, 12, OBSIDIAN, {
-        at: [x, row.y + COS_T * (top - 0.03), row.z - SIN_T * (top - 0.03)],
-        rot: [TILT_55, 0, 0],
-      });
-      b.cyl(0.088, 0.088, 0.07, 10, DARK, {
-        at: [x, row.y + COS_T * (top + 0.01), row.z - SIN_T * (top + 0.01)],
-        rot: [TILT_55, 0, 0],
-      });
+      // The raised lip, flared body and inner wall share a stepped section on both rows.
+      const crown = along(row.len / 2);
+      b.solid(new THREE.LatheGeometry([
+        new THREE.Vector2(0.115, -0.08), new THREE.Vector2(0.128, -0.08),
+        new THREE.Vector2(0.142, 0.014), new THREE.Vector2(0.136, 0.026),
+        new THREE.Vector2(0.122, 0.026),
+      ], 20), OBSIDIAN, crown);
+      b.solid(new THREE.LatheGeometry([
+        new THREE.Vector2(0.122, 0.026), new THREE.Vector2(0.119, 0.039),
+        new THREE.Vector2(0.112, 0.045), new THREE.Vector2(0.094, 0.045),
+        new THREE.Vector2(0.088, 0.037),
+      ], 20), STEEL, crown);
+      b.solid(new THREE.LatheGeometry([
+        new THREE.Vector2(0.088, 0.037), new THREE.Vector2(0.088, -0.078),
+      ], 20), DARK, crown);
+      b.solid(new THREE.CircleGeometry(0.088, 20).rotateX(-Math.PI / 2), DARK, along(row.len / 2 - 0.078));
     }
   }
 

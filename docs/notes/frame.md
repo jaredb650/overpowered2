@@ -97,6 +97,8 @@ The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link kn
 | `plasmaMissiles` | **Vertical Plasma VLS** | Fires 6 vertical plasma missiles arching down onto painted targets; creates overlapping 7 m plasma DoT fields (160 impact + 35 DPS for 4 s), 9.5 s reload. |
 | `shoulderGatling` | **Shoulder Gatling** | Autonomous 18 rds/s 20 mm suppression rotary firing toward crosshair while tapped/held; shares own heat gauge (3.8 s continuous, 2.0 s vent). |
 
+The 11 ranged arms and 10 shoulder guns and launchers share the same meshes in the garage and in play. `models/ordnance.ts` builds hollow muzzle sleeves with a beveled lip and a recessed dark back. Keep solid jackets behind the sleeve and leave the opening clear when adding clamps or brake plates. `models/ordnance.test.ts` checks the assembled barrels with rays through the center and around the inside edge.
+
 ### Full-Body Chassis (`src/frame/models/chassis/` & `cockpit-*.ts`) — 10 Silhouettes
 
 | Id | Name | Shoulders | Numbers & Silhouette |

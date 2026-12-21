@@ -17,7 +17,7 @@ const VLS_TILT = 0.24;
 export function buildPlasmaMissiles(b: ModelBuilder): void {
   // ---- Reinforced VLS pedestal & lower exhaust plenum ----
   b.solid(prism(ngon(0.3, 8, Math.PI / 8), 0.14, 0.02), IRON, { at: [0, -0.44, 0.06], rot: FLAT });
-  b.cyl(0.15, 0.19, 0.26, 10, STEEL, { at: [0, -0.28, 0.06] });
+  b.cyl(0.15, 0.19, 0.26, 20, STEEL, { at: [0, -0.28, 0.06] });
 
   // Heavy lower blast-deflector manifold box.
   b.solid(
@@ -52,8 +52,19 @@ export function buildPlasmaMissiles(b: ModelBuilder): void {
       GUNMETAL,
       { at: [s * 0.5, 0.08, 0.04], rot: ACROSS },
     );
-    b.cyl(0.042, 0.042, 0.48, 8, BRASS, { at: [s * 0.55, 0.44, -0.14], rot: [VLS_TILT, 0, 0] });
-    b.cyl(0.03, 0.03, 0.52, 8, STEEL, { at: [s * 0.55, 0.48, 0.18], rot: [VLS_TILT, 0, 0] });
+    b.cyl(0.042, 0.042, 0.48, 14, BRASS, { at: [s * 0.55, 0.44, -0.14], rot: [VLS_TILT, 0, 0] });
+    b.cyl(0.03, 0.03, 0.52, 14, STEEL, { at: [s * 0.55, 0.48, 0.18], rot: [VLS_TILT, 0, 0] });
+    // Mount the rams in stepped sockets at the ends of the strokes.
+    for (const d of [-0.198, 0.198]) {
+      for (const z of [-0.14, 0.18]) {
+        b.cyl(0.053, 0.058, 0.073, 14, IRON, {
+          at: [s * 0.534, (z < 0 ? 0.44 : 0.48) + Math.cos(VLS_TILT) * d, z + Math.sin(VLS_TILT) * d],
+          rot: [VLS_TILT, 0, 0],
+        });
+      }
+    }
+    b.solid(prism([[-0.052, -0.26], [0.052, -0.26], [0.052, 0.21], [0, 0.268], [-0.052, 0.21]], 0.039, 0.009),
+      DARK, { at: [s * 0.542, 0.42, 0.02], rot: ACROSS });
     // Glowing side capacitor strip.
     b.glow(new THREE.BoxGeometry(0.026, 0.46, 0.055), AMBER, 3.8, { at: [s * 0.56, 0.42, 0.02] });
   }
@@ -64,22 +75,23 @@ export function buildPlasmaMissiles(b: ModelBuilder): void {
   const rowZs = [-0.22, 0.18];
 
   // Recessed dark cell deck plate.
-  b.box(0.86, 0.06, 0.76, DARK, { at: [0, topY - 0.02, 0.0] });
-
-  for (let r = 0; r < rowZs.length; r++) {
-    for (let c = 0; c < colXs.length; c++) {
-      const cx = colXs[c]!;
-      const cz = rowZs[r]!;
-      // Hexagonal VLS collar ring.
-      b.solid(prism(ngon(0.135, 6), 0.12, 0.014), GUNMETAL, { at: [cx, topY + 0.02, cz], rot: FLAT });
-      // Deep recessed dark launch tube bore.
-      b.cyl(0.092, 0.092, 0.08, 8, DARK, { at: [cx, topY + 0.06, cz] });
-      // Seated plasma missile nosecone inside tube.
-      b.cyl(0.025, 0.072, 0.12, 8, PLATE, { at: [cx, topY + 0.06, cz] });
-      // Glowing plasma charge rim around each cell mouth.
-      b.glow(new THREE.CylinderGeometry(0.112, 0.112, 0.022, 6, 1, true), RED, 4.3, {
-        at: [cx, topY + 0.09, cz],
-      });
+  b.solid(prism([[-0.43, -0.36], [0.43, -0.36], [0.43, 0.36], [-0.43, 0.36]], 0.032, 0.008),
+    DARK, { at: [0, 0.938, -0.02], rot: FLAT });
+  for (const cz of rowZs) {
+    for (const cx of colXs) {
+      // Cut through the hex collar and turn the lit ring inward over the launch well.
+      const shell = new THREE.Shape(ngon(0.13, 6).map(([x, y]) => new THREE.Vector2(x, y)));
+      const hole = new THREE.Path();
+      hole.absarc(0, 0, 0.092, 0, 2 * Math.PI, true);
+      shell.holes.push(hole);
+      b.solid(new THREE.ExtrudeGeometry(shell, {
+        depth: 0.03, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 1, curveSegments: 8,
+      }), GUNMETAL, { at: [cx, 0.95, cz], rot: FLAT });
+      b.glow(new THREE.LatheGeometry([
+        new THREE.Vector2(0.106, 0), new THREE.Vector2(0.104, 0.009),
+        new THREE.Vector2(0.094, 0.009), new THREE.Vector2(0.092, 0),
+      ], 16), RED, 4.3, { at: [cx, 0.984, cz] });
+      b.cyl(0.025, 0.072, 0.065, 16, PLATE, { at: [cx, 0.98, cz] });
     }
   }
 
@@ -94,6 +106,17 @@ export function buildPlasmaMissiles(b: ModelBuilder): void {
     PLATE,
     { at: [0, topY + 0.14, 0.46], rot: [0.58, 0, 0] },
   );
+
+  for (const s of [-1, 1]) {
+    const angle = s < 0 ? -0.52 : 0.58;
+    const z = s < 0 ? -0.48 : 0.46;
+    for (const x of [-0.28, 0, 0.28]) {
+      b.cyl(0.05, 0.05, 0.19, 14, IRON, { at: [x, 0.958, z - s * 0.035], rot: [0, 0, Math.PI / 2] });
+      b.cyl(0.026, 0.026, 0.26, 12, BRASS, { at: [x, 0.958, z - s * 0.035], rot: [0, 0, Math.PI / 2] });
+      b.solid(prism([[-0.098, 0], [0.098, 0], [0.075, 0.19], [-0.075, 0.19]], 0.024, 0.007)
+        .translate(0, 0, s * 0.034), GUNMETAL, { at: [x, topY + 0.14, z], rot: [angle, 0, 0] });
+    }
+  }
 
   // Forward target-acquisition optical visor bar.
   b.solid(

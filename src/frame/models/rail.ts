@@ -12,6 +12,7 @@
  *     illuminating progressively with charge ratio and shifting hue between `SABOT` and `ARC` modes.
  */
 import * as THREE from 'three';
+import { bore } from './ordnance';
 import { clamp } from '../../core/math';
 import type { GunExtra, GunSpec } from '../../vehicles/guns';
 import {
@@ -43,18 +44,18 @@ export const RAIL_ARM: GunSpec = {
     }
 
     // Heavy breech capacitor drum mounted outboard/rear with brass high-voltage terminal rings.
-    b.cyl(0.22, 0.22, 0.86, 14, GUNMETAL, { at: [0.42, 0.04, 0.26], rot: ALONG_Z });
+    b.cyl(0.22, 0.22, 0.86, 24, GUNMETAL, { at: [0.42, 0.04, 0.26], rot: ALONG_Z });
     for (const cz of [-0.04, 0.26, 0.56]) {
-      b.cyl(0.236, 0.236, 0.055, 14, STEEL, { at: [0.42, 0.04, cz], rot: ALONG_Z });
+      b.cyl(0.23, 0.23, 0.055, 24, STEEL, { at: [0.42, 0.04, cz], rot: ALONG_Z });
     }
-    b.cyl(0.16, 0.2, 0.11, 14, BRASS, { at: [0.42, 0.04, -0.22], rot: ALONG_Z });
-    b.cyl(0.2, 0.16, 0.11, 14, BRASS, { at: [0.42, 0.04, 0.74], rot: ALONG_Z });
+    b.cyl(0.16, 0.2, 0.11, 20, BRASS, { at: [0.42, 0.04, -0.22], rot: ALONG_Z });
+    b.cyl(0.2, 0.16, 0.11, 24, BRASS, { at: [0.42, 0.04, 0.74], rot: ALONG_Z });
     // Copper/brass power feed busbar from capacitor drum into the rail breech.
-    b.cyl(0.04, 0.04, 0.56, 8, BRASS, { at: [0.24, 0.04, -0.44], rot: [0, 0.42, Math.PI / 2] });
+    b.cyl(0.04, 0.04, 0.56, 12, BRASS, { at: [0.24, 0.04, -0.44], rot: [0, 0.42, Math.PI / 2] });
 
     // Dorsal precision scope prism housing mounted atop the receiver.
     b.solid(
-      prism([[-0.38, 0.38], [0.68, 0.38], [0.84, 0.46], [0.66, 0.64], [-0.26, 0.64], [-0.46, 0.5]], 0.28, 0.022),
+      prism([[-0.38, 0.38], [0.645, 0.38], [0.715, 0.44], [0.715, 0.59], [0.66, 0.64], [-0.26, 0.64], [-0.46, 0.5]], 0.28, 0.022),
       PLATE,
       { rot: ACROSS },
     );
@@ -62,9 +63,21 @@ export const RAIL_ARM: GunSpec = {
     for (const sz of [-0.45, 0.15]) {
       b.solid(prism([[-0.08, 0.34], [0.08, 0.34], [0.06, 0.44], [-0.06, 0.44]], 0.22, 0.01), IRON, { at: [0, 0, sz], rot: ACROSS });
     }
-    // Recessed dark optical objective & glowing thin reticle slit.
-    b.cyl(0.082, 0.088, 0.14, 12, DARK, { at: [0, 0.51, -0.78], rot: ALONG_Z });
-    b.glow(new THREE.TorusGeometry(0.064, 0.012, 6, 14), RED, 5.2, { at: [0, 0.51, -0.84] });
+    // The objective is clear of the hood, with the reticle set back inside its lip.
+    bore(b, 0, 0.51, -0.863, 0.112, 0.079, 0.124, IRON);
+    b.glow(new THREE.TorusGeometry(0.06, 0.01, 6, 24), RED, 5.2, { at: [0, 0.51, -0.792] });
+    b.cyl(0.088, 0.091, 0.13, 20, IRON, { at: [0, 0.51, 0.432], rot: ALONG_Z });
+    b.cyl(0.068, 0.068, 0.04, 20, DARK, { at: [0, 0.51, 0.486], rot: ALONG_Z });
+    for (const s of [-1, 1]) {
+      const rot = [0, 0, Math.PI / 2] as const;
+      b.solid(prism([[-0.24, 0.46], [0.57, 0.46], [0.62, 0.56], [-0.16, 0.59]], 0.04, 0.009),
+        GUNMETAL, { at: [s * 0.143, 0, 0], rot: ACROSS });
+      b.cyl(0.104, 0.104, 0.057, 20, IRON, { at: [s * 0.165, 0.52, -0.08], rot });
+      b.cyl(0.082, 0.082, 0.05, 16, STEEL, { at: [s * 0.202, 0.52, -0.08], rot });
+      b.cyl(0.055, 0.055, 0.036, 8, GUNMETAL, { at: [s * 0.221, 0.52, -0.08], rot });
+      b.solid(prism([[-0.01, 0.017], [0.008, 0.017], [0.008, 0.065], [-0.01, 0.065]], 0.014, 0.003),
+        BRASS, { at: [s * 0.238, 0.52, -0.08], rot: ACROSS });
+    }
 
     // Underslung heavy linear recoil guide cradle.
     b.solid(
@@ -72,11 +85,19 @@ export const RAIL_ARM: GunSpec = {
       IRON,
       { rot: ACROSS },
     );
-    b.cyl(0.065, 0.065, 1.32, 10, STEEL, { at: [0, -0.26, -0.66], rot: ALONG_Z });
+    b.cyl(0.065, 0.065, 1.32, 16, STEEL, { at: [0, -0.26, -0.66], rot: ALONG_Z });
 
     // Rear heavy elbow gimbal.
-    b.cyl(0.3, 0.3, 0.54, 12, STEEL, { at: [0, 0.12, 1.04], rot: [0, 0, Math.PI / 2] });
-    b.cyl(0.2, 0.2, 0.64, 10, IRON, { at: [0, 0.12, 1.04], rot: [0, 0, Math.PI / 2] });
+    b.cyl(0.3, 0.3, 0.54, 24, STEEL, { at: [0, 0.12, 1.04], rot: [0, 0, Math.PI / 2] });
+    b.cyl(0.2, 0.2, 0.64, 24, IRON, { at: [0, 0.12, 1.04], rot: [0, 0, Math.PI / 2] });
+
+    // Chamfered louvers below the pilot's charge strip.
+    b.solid(prism([[-0.66, -0.066], [0.55, -0.05], [0.68, 0.08], [-0.56, 0.08]], 0.025, 0.006),
+      DARK, { at: [-0.395, 0, 0], rot: ACROSS });
+    for (let i = 0; i < 6; i++) {
+      b.solid(prism([[-0.084, -0.038], [0.01, -0.038], [0.081, 0.058], [-0.01, 0.058]], 0.024, 0.006),
+        PLATE, { at: [-0.404, 0, 0.47 - i * 0.186], rot: ACROSS });
+    }
 
     // Inboard charge telemetry strip facing the pilot cockpit.
     b.solid(prism([[-0.34, 0.12], [0.58, 0.12], [0.58, 0.22], [-0.34, 0.22]], 0.04, 0.008), DARK, { at: [-0.39, 0, 0], rot: ACROSS });
@@ -116,9 +137,21 @@ export const RAIL_ARM: GunSpec = {
       { at: [0, 0.02, -0.80], rot: ACROSS },
     );
 
+    // Slender tapered guide strips catch light on the long edges of the upper blade.
+    for (const s of [-1, 1]) {
+      b.solid(prism([[1.43, 0.232], [3.84, 0.202], [3.78, 0.26], [1.49, 0.292]], 0.048, 0.008),
+        PLATE, { at: [s * 0.088, 0, 0], rot: ACROSS });
+    }
+
     // Exposed copper/brass induction coils arrayed down the 3.2 m open barrel gap.
     for (let i = 0; i < 9; i++) {
       const cz = -1.16 - i * 0.31;
+      // Stepped insulating blocks frame each conductor where it wraps over the rail.
+      const top = 0.294 - i * 0.0041;
+      b.solid(prism([[-0.144, -0.078], [0.144, -0.078], [0.118, 0.01], [-0.118, 0.01]], 0.104, 0.01),
+        GUNMETAL, { at: [0, top, cz] });
+      b.solid(prism([[-0.12, -0.046], [0.12, -0.046], [0.1, 0.025], [-0.1, 0.025]], 0.043, 0.006),
+        BRASS, { at: [0, top, cz] });
       // Lateral brass induction coil yokes flanking the accelerator gap.
       for (const s of [-1, 1]) {
         b.cyl(0.032, 0.032, 0.28, 8, BRASS, { at: [s * 0.15, 0.02, cz] });
@@ -129,8 +162,8 @@ export const RAIL_ARM: GunSpec = {
         );
       }
       // Copper/brass upper & lower induction bridge straps.
-      b.cyl(0.026, 0.026, 0.32, 8, BRASS, { at: [0, 0.17, cz], rot: [0, 0, Math.PI / 2] });
-      b.cyl(0.026, 0.026, 0.32, 8, BRASS, { at: [0, -0.13, cz], rot: [0, 0, Math.PI / 2] });
+      b.cyl(0.026, 0.026, 0.42, 10, BRASS, { at: [0, 0.17, cz], rot: [0, 0, Math.PI / 2] });
+      b.cyl(0.026, 0.026, 0.42, 10, BRASS, { at: [0, -0.13, cz], rot: [0, 0, Math.PI / 2] });
     }
 
     // Aggressive cantilevered muzzle stabilizer fins flanking the rail tips.
@@ -140,6 +173,10 @@ export const RAIL_ARM: GunSpec = {
         PLATE,
         { at: [s * 0.18, 0.02, -0.80], rot: ACROSS },
       );
+      b.solid(prism([[3.36, 0.004], [3.825, 0.013], [3.9, 0.04], [3.42, 0.08]], 0.024, 0.006),
+        IRON, { at: [s * 0.214, 0, 0], rot: ACROSS });
+      b.solid(prism([[3.44, 0.027], [3.754, 0.027], [3.49, 0.056]], 0.018, 0.004),
+        STEEL, { at: [s * 0.222, 0, 0], rot: ACROSS });
     }
 
     // Thin static inset accelerator trim along outer rail edges.
@@ -181,7 +218,7 @@ export const RAIL_ARM: GunSpec = {
     haloMesh.position.set(0, 0.02, -2.44);
 
     // Focusing muzzle ring glow at the tip of the 3.2 m rails.
-    const muzzleRingGeo = new THREE.TorusGeometry(0.11, 0.02, 8, 16);
+    const muzzleRingGeo = new THREE.TorusGeometry(0.11, 0.02, 8, 32);
     const muzzleRingMat = new THREE.MeshBasicMaterial({
       color: sabotColor.clone(),
       transparent: true,
