@@ -2228,13 +2228,14 @@ recorded metal deformation and machine impacts. The rotary uses the spatial spin
 
 ### Frame audio
 
-Run `python3 tools/audio/frame_sounds.py` with NumPy, SciPy and ffmpeg to rebuild the 41 mono mixes in
-`public/audio/sfx/frame`. The twelve ElevenLabs sources are in `tools/audio/frame`. No API key or network
+Run `python3 tools/audio/frame_sounds.py` with NumPy, SciPy and ffmpeg to rebuild the 44 mono mixes in
+`public/audio/sfx/frame`. The sixteen ElevenLabs sources are in `tools/audio/frame`. No API key or network
 is needed to rebuild. The four motors use crossfaded 22.05 kHz PCM loops. The one-shots are 44.1 kHz
 MP3s with their internal timing preserved. Single takes use the measured loudness in `src/audio/frame.ts`.
 The bank matches multi-take packs on decode. The footstep combines initial ground contact, linkage
 movement after 42–78 ms and a short valve release. Repeated plants rotate through five takes.
 
+- The first-person window starts with `frame_monitor`. Main power starts `frame_spool` and sight alignment finishes with `frame_ready` and `frame_link`.
 - Boarding and controls use `frame_boot`, `frame_eject`, `frame_latch` and `frame_lock`.
 - The occupied chassis runs `frame_core_loop` under `frame_servo_loop` and alternating `frame_step` plants. `frame_boost` lights the jets, `frame_thrust_loop` follows horizontal speed and climb, and `frame_coast` winds down on release.
 - A powered descent uses `frame_dive` and `frame_stomp`. An ordinary landing uses `frame_land`. Vehicle hulls fold with `frame_crush`, armor rings with `frame_armor`, remote strikes use `frame_punch` and pressure releases with `frame_vent`.

@@ -30,7 +30,7 @@ import { FRAME_PLACES, StandIn } from './cockpit';
 import { FrameCockpitSensor } from './cockpitSensor';
 import { Walker, type WalkerIntent } from './controller';
 import { FRAME, framePlan, type FrameArmWeapon } from './data';
-import { CIRCUITS, IGNITION_SECONDS, ONLINE } from './ignition';
+import { BLACK_SECONDS, CIRCUITS, DISPLAY_SECONDS, equipment, IGNITION_SECONDS, ONLINE } from './ignition';
 import {
   armPart, armsOf, DEFAULT_FRAME_LOADOUT, defaultLoadout, frameStats, kitIds, normalizeLoadout, paintOf, shouldersOf,
   type ArmKind, type ArmSide, type FrameLoadout, type FrameStats,
@@ -81,6 +81,7 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const BODY_EYE = 1.6;
 const GUN_REACH = 60;
 const INTERACT_GUARD = 0.25;
+const RISE_SECONDS = 2.4;
 const FRAME_COLOR = CALLINS.frame.color;
 /** Seconds for Old Mother's 25 m emergency canopy eject arc. */
 const EJECT_SECONDS = 1.65;
@@ -267,7 +268,7 @@ export class Frame {
   private readonly markerPos = new THREE.Vector3();
   private readonly promptPos = new THREE.Vector3();
   private rise = 1;
-  private ignition = 1;
+  private ignitionTime = IGNITION_SECONDS;
   private sapperLeft = -1;
   private sapperBeepIn = 0;
   private sapperSide: -1 | 1 = 1;
@@ -689,7 +690,7 @@ export class Frame {
     if (!this.deployed || this.occupied || this.health <= 0) return;
     const { audio, player } = this.ctx;
     this.clearParkedUi();
-    this.ignition = 0;
+    this.ignitionTime = 0;
     this.dip = this.dipV = 0;
     this.melee.reset();
     this.interactGuard = INTERACT_GUARD;
@@ -955,16 +956,24 @@ export class Frame {
     }
     // Only scripted mounts lift the chassis and grant the Foreclosure grace period.
     // Every pilot gets the instrument check, including hot re-entry into a damaged machine.
-    if (this.rise < 1) this.rise = Math.min(1, this.rise + dt / IGNITION_SECONDS);
-    if (this.ignition < 1) {
-      const from = this.ignition;
-      const to = this.ignition = Math.min(1, from + dt / IGNITION_SECONDS);
+    if (this.rise < 1) this.rise = Math.min(1, this.rise + dt / RISE_SECONDS);
+    if (this.ignitionTime < IGNITION_SECONDS) {
+      const previous = this.ignitionTime;
+      this.ignitionTime = Math.min(IGNITION_SECONDS, previous + dt);
+      if (!this._thirdPerson && previous < BLACK_SECONDS && this.ignitionTime >= BLACK_SECONDS) {
+        this.ctx.audio.play('frame_monitor');
+      }
+      const from = equipment(previous), to = equipment(this.ignitionTime);
       for (const circuit of CIRCUITS) {
         if (from < circuit.at && to >= circuit.at) {
+          if (circuit === CIRCUITS[0]) this.ctx.audio.play('frame_spool');
           this.ctx.audio.play('frame_lock', { pitch: 0.8 + circuit.at * 0.64, volume: 0.49 });
         }
       }
-      if (from < ONLINE && to >= ONLINE) this.ctx.audio.play('frame_ready', { volume: 0.72 });
+      if (from < ONLINE && to >= ONLINE) {
+        this.ctx.audio.play('frame_ready', { volume: 0.72 });
+        this.ctx.audio.play('frame_link');
+      }
     }
     this.parts.tick(dt);
     this.tickSapper(dt);
@@ -1288,7 +1297,7 @@ export class Frame {
     this.body.setPoseState(kneel, 0, this.crackStage, this.parts.limpSide, !this.parts.podOnline);
     this.body.pose(w.feet, w.legYaw, w.viewYaw, w.stride, walk, this.dip, sway, !this._thirdPerson, this.eye, {
       parked: false,
-      ignition: this.ignition,
+      ignition: equipment(this.ignitionTime),
       jets: (w.jetting && !w.grounded) || w.assaultBoosting,
       cracks: this.crackStage,
       flying: w.flying,
@@ -1965,7 +1974,8 @@ export class Frame {
     seat.legs = wrapAngle(w.legYaw - w.viewYaw);
     seat.hull = clamp(this.health / this.maxHealth);
     seat.hullText = `${Math.ceil(this.health)} / ${this.maxHealth}`;
-    const snap = this.parts.snapshot(this.ignition, this.breach, this.sapperLeft >= 0);
+    const snap = this.parts.snapshot(equipment(this.ignitionTime), this.breach, this.sapperLeft >= 0);
+    snap.display = Math.min(1, this.ignitionTime / DISPLAY_SECONDS);
     snap.external = this._thirdPerson;
     // Range starts at the shot plane, independent of how far the chase camera pulls back.
     if (this._thirdPerson) snap.shotRange = this.gunSight3P.range;

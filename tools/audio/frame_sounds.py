@@ -86,6 +86,20 @@ def mix(name, seconds, *layers, loop=False):
                        input=x.astype('<f4').tobytes(), check=True)
 
 
+def startup():
+    # The second static burst catches the picture dropping out before sync.
+    mix('monitor', .56,
+        layer('generated/monitor', .8, .73, length=.34, band=(160, 7200)),
+        layer('generated/raster', .52, .77, .048, length=.19, band=(550, 6500)),
+        layer('generated/raster', .63, .62, .253, length=.30, band=(390, 5900)))
+    mix('spool', 1.78,
+        layer('generated/spool', 1, 1.07, band=(46, 3700), attack=.07, tail=.30),
+        layer('generated/turbine', .48, 1.16, .04, .12, 1.72, (180, 3800), .38, .47))
+    mix('link', .72,
+        layer('generated/link', 1, .81, band=(230, 4800)),
+        layer('generated/link', .26, .61, .025, length=.64, band=(180, 2200)))
+
+
 def chassis():
     mix('boot', 1.94,
         layer('guns/autocannon_seat', .8, .72),
@@ -238,6 +252,7 @@ def sword():
 
 if __name__ == '__main__':
     OUT.mkdir(exist_ok=True)
+    startup()
     chassis()
     impacts()
     contacts()

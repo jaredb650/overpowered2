@@ -1,6 +1,60 @@
 /* The pilot reads the instruments in the 3D pass. Only sight alignment, lock and danger
    cues are projected on the glass. The chase camera gets flat combat readouts. */
-.fc-capacity, .fc-sweep { display: none; }
+.fc-capacity, .fc-sweep, .fc-display { display: none; }
+
+/* Reveal the live camera between two black masks. One loss of sync before the signal settles. */
+.tone-frame:not(.frame-chase) .fc-display:not([hidden]) {
+  display: block; position: absolute; inset: 0; z-index: 120; overflow: hidden;
+}
+.fc-display::before, .fc-display::after {
+  content: ''; position: absolute; inset: 0 0 50%; background: black; transform-origin: top;
+  animation-name: fc-open; z-index: 1;
+}
+.fc-display::after { inset: 50% 0 0; transform-origin: bottom; }
+.fc-beam {
+  position: absolute; z-index: 2; inset: calc(50% - 1px) 0 auto; height: 2px;
+  background: linear-gradient(90deg, transparent, #adffef 18%, white 52%, #adffef 82%, transparent);
+  box-shadow: 0 0 10px #49ffc9, 0 0 28px 4px #65e9ff88;
+  animation-name: fc-strike;
+}
+.fc-raster {
+  position: absolute; inset: 0;
+  background: linear-gradient(transparent 41%, #c6fff738 49%, #ccfffa85 50%, #00141270 51%, transparent 58%) 0 0 / 100% 240%,
+    repeating-linear-gradient(#00191699 0 1px, #64efcd18 1px 3px), #06413c66;
+  animation-name: fc-sync;
+}
+.fc-display::before, .fc-display::after, .fc-beam, .fc-raster {
+  animation-duration: 1s; animation-delay: calc(-1s * var(--sync)); animation-play-state: paused;
+  animation-timing-function: linear; animation-fill-mode: both;
+}
+@keyframes fc-strike {
+  0% { opacity: 0; transform: scaleX(0); }
+  5% { opacity: 1; transform: scaleX(.24); }
+  15% { opacity: 1; transform: scaleX(1); }
+  31%, 100% { opacity: 0; transform: scale(1, 5); }
+}
+@keyframes fc-open {
+  0%, 14% { transform: scaleY(1); }
+  23% { transform: scaleY(.96); }
+  38% { transform: scaleY(.16); }
+  44% { transform: scaleY(.12); }
+  49% { transform: scaleY(.65); }
+  66%, 100% { transform: scaleY(0); }
+}
+@keyframes fc-sync {
+  0% { background-position-y: 100%, 0, 0; opacity: 1; }
+  43% { opacity: .68; }
+  50%, 62% { opacity: 1; }
+  100% { background-position-y: 0, 0, 0; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fc-display::before, .fc-display::after { animation-name: fc-fade; }
+  .fc-beam, .fc-raster { display: none; }
+}
+@keyframes fc-fade { from { opacity: 1; } to { opacity: 0; } }
+.hud.seated:has(> .tone-frame > .fc-display:not([hidden])) :is([data-hud-part], .hud-tags, .gn-reticle) {
+  visibility: hidden;
+}
 .gn.tone-frame { --gn: #a1ffdc; --gn-dim: #80bda9; }
 .tone-frame .gn-top { top: 7.5%; }
 .tone-frame .gn-label:empty { display: none; }
