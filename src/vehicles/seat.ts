@@ -420,6 +420,7 @@ export class GunnerSeat {
     this.stage = 'left';
     if (!boarded) return;
     const { camera, hud, player, render } = this.ctx;
+    if (this.plan.tone === 'frame') this.rig.hud.hideInstruments?.();
     this.rig.seat = null;
     this.rig.shell.hide();
     camera.setSeat(null);
