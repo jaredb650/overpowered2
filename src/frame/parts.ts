@@ -76,6 +76,8 @@ export interface FrameHullHud {
   rearFlash: number;
   /** 0..1 while the first-person monitor acquires the outside view. */
   display?: number;
+  /** Light from the windshield on the near-field instrument rack. */
+  spill?: number;
   /** 0..1 for the equipment self-test after the monitor locks. */
   boot: number;
   /** True during Old Mother's hull breach grab before eject. */

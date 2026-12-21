@@ -309,6 +309,17 @@ describe('boarding', () => {
     expect(played.filter(id => id === 'frame_ready')).toHaveLength(2);
   });
 
+  it('leaves the open cage unobstructed while its switches still power up', () => {
+    frame.clear();
+    frame.board(new THREE.Vector3(), 0, Infinity, false, fitPart(defaultLoadout(), 'cockpitOpen'));
+    expect(rig.seat!.frameHud!.display).toBe(1);
+    frames(20);
+    expect(rig.seat!.frameHud!.spill).toBe(0);
+    expect(played).not.toContain('frame_monitor');
+    frames(46);
+    expect(played).toContain('frame_lock');
+  });
+
   it('skips the window cue in chase view and cancels remaining contacts on exit', () => {
     frame.setThirdPerson(true);
     frames(30);

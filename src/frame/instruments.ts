@@ -16,6 +16,7 @@ const DEPTH = 812;
 function metal(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexColors: true,
+    uniforms: { spill: { value: 0 } },
     vertexShader: `
       varying vec3 n, eye, paint, p;
       void main() {
@@ -27,6 +28,7 @@ function metal(): THREE.ShaderMaterial {
         gl_Position = projectionMatrix * v;
       }`,
     fragmentShader: `
+      uniform float spill;
       varying vec3 n, eye, paint, p;
       void main() {
         vec3 N = normalize(n), V = normalize(eye);
@@ -37,6 +39,16 @@ function metal(): THREE.ShaderMaterial {
         float grain = fract(sin(dot(floor(p*1.3),vec3(9.12,33.37,5.09)))*1554.19);
         vec3 base = paint * (.38 + light * 1.1 + max(0.,-N.y)*vec3(.28,.38,.32));
         vec3 rgb = base*(.84+.3*grain) + (.075*rim + .165*glint)*vec3(.82,.93,1.);
+        // A strip across the window lights raised edges, with a softer return off the cab.
+        if (spill > 0.) {
+          vec3 q = eye / eye.z;
+          vec3 ray = q + vec3(-clamp(q.x,-.65,.65), .02, -.88);
+          vec3 dir = normalize(ray);
+          float facing = max(0., dot(N, dir));
+          float spec = pow(max(0., dot(N, normalize(dir+V))), 14.);
+          vec3 reflection = (.055 + paint*1.8) * facing + .38*spec + .04*rim;
+          rgb += vec3(.24,1.,.87) * reflection * spill / (.42 + dot(ray,ray)*2.);
+        }
         gl_FragColor = vec4(rgb,1.);
       }`,
   });
@@ -248,6 +260,7 @@ export class FrameInstruments {
 
   update(camera: THREE.PerspectiveCamera, seat: GunnerSeat, h: FrameHullHud, hint: string, pressed: number, dt: number): void {
     const t = h.boot;
+    this.metal.uniforms.spill!.value = h.spill ?? 0;
     if (!this.root.visible || t === 0) {
       this.lastYaw = seat.yaw;
       this.lastPitch = seat.pitch;
