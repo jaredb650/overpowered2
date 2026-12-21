@@ -71,26 +71,33 @@ export class SkullFlap {
   private angle: number;
   private rate: number;
   private carry = 0;
+  private readonly hinge = new THREE.Quaternion();
   private sleeping = 0;
   private readonly lastUp = new V();
 
-  constructor(readonly site: FlapSite, mat: THREE.Material, parent: THREE.Group, settled = false) {
+  constructor(readonly site: FlapSite, mat: THREE.Material, parent: THREE.Group, private readonly start?: number) {
     const { normal, outward, root, phase } = site;
     this.mesh = new THREE.Mesh(plate(site), mat);
     this.mesh.name = site.soft ? 'wound:skin-flap' : 'wound:skull-flap';
     this.mesh.position.copy(root);
     this.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V().crossVectors(normal, outward), normal, outward));
+    this.hinge.copy(this.mesh.quaternion);
+    const settled = start === undefined;
     this.mesh.frustumCulled = false;
     parent.add(this.mesh);
     this.prev.copy(root).applyMatrix4(parent.matrixWorld);
     this.angle = settled ? 2.4 : 0.44;
     this.rate = settled ? 0 : 8 + 4 * Math.sin(phase);
-    this.draw();
+    this.draw(settled ? 1 : 0);
   }
 
-  private draw(): void {
+  private draw(unfold: number): void {
     const g = this.mesh.geometry, rest = g.getAttribute('aRest'), pos = g.getAttribute('position');
     const { length, phase } = this.site;
+    // Start folded into the wound. Rotate the whole strip around its root
+    // as the cut reaches it, leaving the free hinge motion running underneath.
+    this.mesh.quaternion.copy(this.hinge);
+    if (unfold < 1) this.mesh.rotateX((this.site.soft ? -3.3 : -2.48) * (1 - unfold * unfold * (3 - 2 * unfold)));
     const joint = length * 0.31;
     const twist = (this.site.soft ? 0.42 : 0.19) * Math.sin(phase) + 0.011 * this.rate;
     for (let i = 0; i < rest.count; i++) {
@@ -109,7 +116,7 @@ export class SkullFlap {
     g.computeVertexNormals();
   }
 
-  update(matrix: THREE.Matrix4, dt: number, floor: number): void {
+  update(matrix: THREE.Matrix4, dt: number, floor: number, now: number): void {
     if (dt <= 0) return;
     const { root, length, normal, outward, phase } = this.site;
     anchor.copy(root).applyMatrix4(matrix);
@@ -150,7 +157,7 @@ export class SkullFlap {
         this.rate *= -0.31;
       }
     }
-    this.draw();
+    this.draw(this.start === undefined ? 1 : clamp((now - this.start) / 0.064, 0, 1));
   }
 
   /** Hand the deformed mesh to the normal loose-piece lifetime and collision budget. */

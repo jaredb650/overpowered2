@@ -18,7 +18,8 @@ export default async function capture(page,h) {
     for(let i=0;i<15;i++) await new Promise(requestAnimationFrame);
     for(const e of actors) e.char.shedHeadgear([]);
     game.frame=()=>{};
-    window.pose=(i,a,fire)=>{
+    window.pose=(i,a,fire,dt)=>{
+      ctx.time.elapsed+=dt;
       const e=actors[i], c=e.char, b=c.bones[4];
       c.root.updateMatrixWorld(true);
       const local=(x,y,z)=>new V(x,y,z).applyMatrix4(b.matrixWorld);
@@ -40,7 +41,7 @@ export default async function capture(page,h) {
   let n=0;
   for(const [i,name] of ['trooper','husk','gunner'].entries()){
     const frame=async(a,fire=false)=>{
-      const jpg=await page.evaluate(args=>window.pose(...args),[i,a,fire]);
+      const jpg=await page.evaluate(args=>window.pose(...args),[i,a,fire,1/30]);
       if(process.env.MOVIE) writeFileSync(h.outDir+'/'+String(n++).padStart(4,'0')+'.jpg',Buffer.from(jpg,'base64'));
     };
     const side=i===1?-1:1;
@@ -48,6 +49,8 @@ export default async function capture(page,h) {
     await h.shot(name+'-before');
     if(process.env.MOVIE) for(let j=1;j<16;j++) await frame(side*j*.012);
     await frame(side*.2,true);
+    // The hit frame now shows the initial puncture. Let the opening finish for the still.
+    if(!process.env.MOVIE) await page.evaluate(args=>window.pose(...args),[i,side*.2,false,.1]);
     await h.shot(name);
     if(process.env.MOVIE) for(let j=1;j<=96;j++) await frame(side*(.2+3.1*(1-Math.cos(Math.PI*j/96))/2));
     await frame(side*3.3);
