@@ -11,7 +11,9 @@ import type { DriveVehicleId, HudViewMode } from './drive/types';
 import { getMountHud, type EmplacementKind } from './emplacements/types';
 import type { GunnerSeat, SeatRig } from './seat';
 import { EnemyBracketPool, MAX_ENEMY_BRACKETS, VehicleVision } from './vision';
+import { FrameConsole } from './frameConsole';
 import './gunner.css';
+import './frameConsole.css';
 
 export type GunnerTone = 'thermal' | 'door' | 'mount' | 'gunship' | 'frame' | 'vehicle';
 
@@ -201,6 +203,8 @@ class WeaponRow {
   readonly el: HTMLElement;
   private name: Label;
   private ammo: Num;
+  private readonly capacity = new Label(span('fc-capacity'));
+  private lastMax = -1;
   private bar: Meter;
   private dry: Flag;
   private selected: Flag;
@@ -211,7 +215,7 @@ class WeaponRow {
     const name = span('gn-wname');
     const ammo = span('gn-wammo');
     const fill = div('gn-wfill');
-    this.el = div('gn-weapon', name, ammo, div('gn-wbar', fill));
+    this.el = div('gn-weapon', name, ammo, this.capacity.el, div('gn-wbar', fill));
     this.name = new Label(name);
     this.ammo = new Num(ammo);
     this.bar = new Meter(fill);
@@ -221,12 +225,16 @@ class WeaponRow {
     this.shown = new Shown(this.el, 'grid');
   }
 
-  update(w: GunnerWeapon | undefined): void {
+  update(w: GunnerWeapon | undefined, frame: boolean): void {
     this.shown.set(!!w);
     if (!w) return;
     const loading = (w.reload ?? -1) >= 0;
     this.name.set(w.name);
     this.ammo.set(w.ammo);
+    if (frame && this.lastMax !== w.max) {
+      this.lastMax = w.max;
+      this.capacity.set(w.max === 100 ? '%' : '/' + w.max);
+    }
     this.bar.set(loading ? w.reload! : w.ammo / w.max);
     this.dry.set(w.ammo <= 0 && !loading);
     this.loading.set(loading);
@@ -264,6 +272,7 @@ export class GunnerHud implements SeatPanel {
   private readonly fLocked: Flag;
   private readonly fHullBox: Shown;
   private readonly fHullHp: Num;
+  private readonly fHullMax = new Num(span('fc-max'));
   private readonly fHullBar: Meter;
   private readonly fHullLow: Flag;
   private readonly partTorso: SVGElement;
@@ -273,9 +282,7 @@ export class GunnerHud implements SeatPanel {
   private readonly partPod: SVGElement;
   private readonly hullWarn: Label;
   private readonly hullWarnShown: Shown;
-  private readonly bootEl: HTMLElement;
-  private readonly bootShown: Shown;
-  private readonly bootLabel: Label;
+  private readonly console: FrameConsole;
   private readonly vehBox: Shown;
   private readonly vehSpd: Num;
   private readonly vehBoost: Meter;
@@ -430,12 +437,10 @@ export class GunnerHud implements SeatPanel {
     const hullEl = div('gn-fhull',
       mechSvg,
       div('gn-hull-meta',
-        div('gn-hull-head', span('gn-key', 'HULL'), fHullHp),
+        div('gn-hull-head', span('gn-key', 'HULL'), fHullHp, this.fHullMax.el),
         div('gn-hull-bar', fHullFill), strain,
       ),
     );
-    const bootLabel = div('gn-boot-line');
-    this.bootEl = div('gn-boot', div('gn-boot-title', 'DISTRAINT 4 // BUREAU COMPLIANCE'), bootLabel);
 
     // Viper Particle Lance Charge Bar & Incoming Missile Lock Warning!
     const chargeFill = div('gn-charge-fill');
@@ -479,29 +484,31 @@ export class GunnerHud implements SeatPanel {
       span('gn-mortar-key', 'TOF'), mortarTofVal,
     );
 
+    this.console = new FrameConsole(spin,
+      div('gn-arms', ...this.rows.map(r => r.el)),
+      hullEl, driveEl, div('gn-read',
+        div('gn-row', span('gn-key', 'RNG'), range),
+        div('gn-row', span('gn-key', 'ALT'), altitude),
+        div('gn-row', span('gn-key', 'HDG'), heading),
+        div('gn-row', span('gn-key', 'MAG'), zoom),
+      ),
+    );
     this.el = div('gn',
       this.cockpitEl,
       div('gn-corner gn-tl'), div('gn-corner gn-tr'), div('gn-corner gn-bl'), div('gn-corner gn-br'),
       tags,
       jetEl,
       this.reticleHost,
-      spin,
       mortarEl,
       chargeEl,
       mslWarnEl,
       div('gn-top', label, div('gn-time', div('gn-tbar', timeFill), seconds), hull, legs),
-      hullEl,
-      driveEl, focus, duel,
+      focus, duel,
       hullWarn,
-      this.bootEl,
       vehEl,
-      div('gn-arms', ...this.rows.map(r => r.el)),
-      div('gn-read',
-        div('gn-row', span('gn-key', 'RNG'), range),
-        div('gn-row', span('gn-key', 'ALT'), altitude),
-        div('gn-row', span('gn-key', 'HDG'), heading),
-        div('gn-row', span('gn-key', 'MAG'), zoom),
-      ),
+      this.console.weapons,
+      this.console.systems,
+      this.console.deck,
       hint,
       div('gn-uplink', 'UPLINK'),
     );
@@ -540,8 +547,6 @@ export class GunnerHud implements SeatPanel {
     this.partPod = hullEl.querySelector('.gn-p-pod') as SVGElement;
     this.hullWarn = new Label(hullWarn);
     this.hullWarnShown = new Shown(hullWarn, 'block');
-    this.bootShown = new Shown(this.bootEl, 'flex');
-    this.bootLabel = new Label(bootLabel);
     this.vehBox = new Shown(vehEl, 'flex');
     this.vehSpd = new Num(vehSpdNum);
     this.vehBoost = new Meter(vehBoostFill);
@@ -579,7 +584,6 @@ export class GunnerHud implements SeatPanel {
     this.mortarBox.set(false);
     this.fHullBox.set(false);
     this.hullWarnShown.set(false);
-    this.bootShown.set(false);
     this.vehBox.set(false);
     this.vehManeuverShown.set(false);
     this.cockpitShown.set(false);
@@ -633,7 +637,9 @@ export class GunnerHud implements SeatPanel {
       this.hint.set(base);
     } else {
       const tag = `${key} VISION ${visionOn ? 'ON' : 'OFF'}`;
-      this.hint.set(base ? `${base} // ${tag}` : tag);
+      const text = base ? `${base} // ${tag}` : tag;
+      if (seat.plan.tone === 'frame') this.console.controls(text, this.ctx.input);
+      else this.hint.set(text);
     }
   }
 
@@ -711,7 +717,7 @@ export class GunnerHud implements SeatPanel {
     if (seat.stage !== 'seated') return;
     const { plan } = seat;
     this.el.classList.toggle('bracing', plan.tone === 'door' && seat.noWayOut && !seat.boxes);
-    this.label.set(seat.status ? `${plan.label} // ${seat.status}` : plan.label);
+    this.label.set(seat.frameHud ? seat.frameHud.action ?? '' : seat.status ? `${plan.label} // ${seat.status}` : plan.label);
     this.refreshHint(seat, visionOn);
     this.seconds.set(Math.ceil(seat.left));
     this.timeBar.set(seat.left / plan.seconds);
@@ -734,7 +740,7 @@ export class GunnerHud implements SeatPanel {
     this.spin.set(plan.tone === 'mount' || plan.tone === 'frame' || plan.tone === 'vehicle' ? seat.heat : seat.spin);
     this.hot.set(seat.overheated);
     this.inverted.set(seat.inverted);
-    for (let i = 0; i < MAX_WEAPONS; i++) this.rows[i]!.update(seat.weapons[i]);
+    for (let i = 0; i < MAX_WEAPONS; i++) this.rows[i]!.update(seat.weapons[i], !!seat.frameHud);
     this.legsShown.set(Number.isFinite(seat.legs));
     if (Number.isFinite(seat.legs)) this.legs.style.transform = `translateX(${(-seat.legs / plan.arcHalf) * 8}rem)`;
     this.updateHull(seat);
@@ -953,11 +959,11 @@ export class GunnerHud implements SeatPanel {
     this.fBoosting.set(!!h?.boosting);
     if (!h) {
       this.hullWarnShown.set(false);
-      this.bootShown.set(false);
       return;
     }
     const frac = h.hp / h.max;
     this.fHullHp.set(h.hp);
+    this.fHullMax.set(h.max);
     this.fHullBar.set(frac);
     this.fHullLow.set(frac < 0.3);
     const state = (v: number) => (v <= 0 ? 'dead' : v < 0.55 ? 'dmg' : 'ok');
@@ -988,16 +994,7 @@ export class GunnerHud implements SeatPanel {
     this.hullWarnShown.set(warn.length > 0);
     if (warn) this.hullWarn.set(warn);
 
-    const booting = h.boot < 0.99;
-    this.bootShown.set(booting);
-    if (booting) {
-      this.bootLabel.set(
-        h.boot < 0.28 ? 'HYDRAULICS PRESSURIZING...'
-        : h.boot < 0.56 ? seat.status || 'ARM LINK OK'
-        : h.boot < 0.82 ? 'COMPLIANCE TELEMETRY LINKED'
-        : 'ALL SYSTEMS ONLINE',
-      );
-    }
+    this.console.update(h, seat.weapons.length, this.ctx.input);
   }
 
   private markTargets(marks: readonly MissileTarget[]): void {

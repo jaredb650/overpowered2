@@ -54,6 +54,8 @@ export interface FrameHitResult {
 
 /** Snapshot read by the cockpit HUD each frame. */
 export interface FrameHullHud {
+  external?: boolean;
+  action?: string;
   gait?: GaitKind;
   speed?: number;
   drive?: string;

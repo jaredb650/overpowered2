@@ -111,17 +111,40 @@ function cockpit(b: ModelBuilder): void {
     b.glow(new THREE.BoxGeometry(0.18, 0.012, 0.014), RED, 2.5, { at: [s * 0.84, -0.65, -0.56] });
   }
   // Overhead armoured brow bar, central optics sensor pod, and roof deck.
-  b.solid(prism([[-0.1, -0.04], [0.1, -0.04], [0.06, 0.05], [-0.08, 0.05]], 2.24, 0.015), OBSIDIAN, { at: [0, 0.65, -0.8], rot: ACROSS });
-  b.box(0.36, 0.05, 0.12, GUNMETAL, { at: [0, 0.63, -0.79] });
-  b.glow(new THREE.BoxGeometry(0.08, 0.014, 0.014), RED, 3.4, { at: [0, 0.61, -0.74] });
-  b.glow(new THREE.BoxGeometry(0.03, 0.012, 0.012), AMBER, 2.8, { at: [-0.12, 0.61, -0.74] });
-  b.glow(new THREE.BoxGeometry(0.03, 0.012, 0.012), AMBER, 2.8, { at: [0.12, 0.61, -0.74] });
-  b.box(2.3, 0.06, 1.25, DARK, { at: [0, 0.74, -0.22] });
+  b.solid(prism([[-0.1, -0.04], [0.1, -0.04], [0.06, 0.05], [-0.08, 0.05]], 2.24, 0.015), OBSIDIAN, { at: [0, 0.742, -0.8], rot: ACROSS });
+  b.box(0.36, 0.05, 0.12, GUNMETAL, { at: [0, 0.725, -0.79] });
+  b.glow(new THREE.BoxGeometry(0.08, 0.014, 0.014), RED, 3.4, { at: [0, 0.705, -0.74] });
+  b.glow(new THREE.BoxGeometry(0.03, 0.012, 0.012), AMBER, 2.8, { at: [-0.12, 0.705, -0.74] });
+  b.glow(new THREE.BoxGeometry(0.03, 0.012, 0.012), AMBER, 2.8, { at: [0.12, 0.705, -0.74] });
+  b.box(2.3, 0.06, 1.25, DARK, { at: [0, 0.835, -0.22] });
   // Slim lower instrument sill and two armoured chin-glass frame rails (center open for stomp sightlines).
-  b.solid(prism([[-0.08, -0.035], [0.08, -0.035], [0.05, 0.035], [-0.07, 0.035]], 2.18, 0.012), OBSIDIAN, { at: [0, -0.57, -0.84], rot: ACROSS });
-  b.box(0.42, 0.022, 0.05, GUNMETAL, { at: [0, -0.555, -0.82] });
+  b.solid(prism([[-0.08, -0.035], [0.08, -0.035], [0.05, 0.035], [-0.07, 0.035]], 2.18, 0.012), OBSIDIAN, { at: [0, -0.68, -0.84], rot: ACROSS });
+  b.box(0.42, 0.022, 0.05, GUNMETAL, { at: [0, -0.665, -0.82] });
   for (const s of [1, -1]) {
     b.box(0.045, 0.045, 0.96, IRON, { at: [s * 0.54, -1.02, -0.62], rot: [0.5, 0, s * -0.08] });
+  }
+}
+
+/** Two linked glare shields retract into the roof when the hydraulic circuit closes.
+ * Leave the sight and the heading tape between them clear through the entire stroke. */
+function glareShields(b: ModelBuilder): void {
+  for (const side of [-1, 1]) {
+    const x = side * 0.614;
+    b.solid(prism([[-0.263, 0.032], [-0.232, 0], [0.232, 0], [0.263, 0.032], [0.263, 0.29], [-0.263, 0.29]], 0.046, 0.009),
+      IRON, { at: [x, 0.574, -0.736] });
+    b.box(0.49, 0.065, 0.034, GUNMETAL, { at: [x, 0.621, -0.701] });
+    b.box(0.385, 0.038, 0.018, DARK, { at: [x, 0.62, -0.682] });
+    for (let i = 0; i < 8; i++) {
+      b.box(0.018, 0.03, 0.014, STEEL, { at: [side * (0.45 + i * 0.029), 0.62, -0.671], rot: [0, 0, side * 0.28] });
+    }
+    for (const offset of [-0.216, 0.216]) {
+      b.cyl(0.014, 0.014, 0.018, 6, STEEL, { at: [x + offset, 0.62, -0.681], rot: [Math.PI / 2, 0, 0] });
+      b.box(0.043, 0.23, 0.046, OBSIDIAN, { at: [x + offset, 0.775, -0.689] });
+    }
+    b.glow(new THREE.BoxGeometry(0.094, 0.009, 0.012), AMBER, 1.45, { at: [side * 0.738, 0.62, -0.669] });
+    for (let i = 0; i < 3; i++) {
+      b.box(0.37, 0.022, 0.024, GUNMETAL, { at: [x, 0.688 + 0.045 * i, -0.706] });
+    }
   }
 }
 
@@ -162,6 +185,7 @@ const CRACK_SETS: readonly (readonly (readonly [number, number, number, number])
 export interface StandInOptions {
   /** Parked / empty standby crouch with amber visor optics. */
   parked?: boolean;
+  ignition?: number;
   airborne?: boolean;
   stomping?: boolean;
   /** Resolve the running gear after the arms have submitted this frame's melee pose. */
@@ -207,6 +231,7 @@ export class StandIn {
   readonly legs = new THREE.Group();
   private readonly materials: ModelMaterials;
   private cockpitStandard: THREE.Group;
+  private shields!: THREE.Group;
   private readonly hull: THREE.Group;
   private hullCore: THREE.Group;
 
@@ -335,7 +360,12 @@ export class StandIn {
   private buildCockpitStandard(): THREE.Group {
     const c = frameBuilder(this.palette);
     cockpit(c);
-    return this.materials.group(c, this.materials.nearby);
+    const interior = this.materials.group(c, this.materials.nearby);
+    const b = frameBuilder(this.palette);
+    glareShields(b);
+    this.shields = this.materials.group(b, this.materials.nearby);
+    interior.add(this.shields);
+    return interior;
   }
 
   private buildHullCore(): THREE.Group {
@@ -640,9 +670,11 @@ export class StandIn {
     const jetMode = !!o?.jetMode;
     const inside = m.inside = this.cockpit.visible;
     if (inside) {
+      const lift = clamp(((o?.ignition ?? 1) - 0.26) / 0.28);
+      this.shields.position.y = -0.046 - 0.13 * (1 - lift * lift * (3 - 2 * lift));
       // The cab moves on its dampers around the eye. The reticle and the camera remain on the pilot's aim.
       this.cockpit.rotation.set(
-        m.pitch * 0.065 + (strike?.pitch ?? 0) * 0.095 - (strike?.boot ?? 0) * 0.12,
+        (o?.aimPitch ?? 0) + m.pitch * 0.065 + (strike?.pitch ?? 0) * 0.095 - (strike?.boot ?? 0) * 0.12,
         this.viewYaw + (strike?.twist ?? 0) * 0.092,
         m.bank * 0.09 + (strike?.bank ?? 0) * 0.24, 'YXZ',
       );
