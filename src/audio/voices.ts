@@ -22,6 +22,10 @@ const DISTANCE_STEP = 0.03;
 /** An end that has not arrived this long after its time will not arrive, so the voice is taken back. */
 const END_GRACE = 0.75;
 
+/** Web Audio rejects non-finite floats, including finite doubles that overflow float32. */
+export const audioFloat = (value: number): boolean => Number.isFinite(Math.fround(value));
+export const audioPoint = (x: number, y: number, z: number): boolean => audioFloat(x) && audioFloat(y) && audioFloat(z);
+
 /** Firefox has no automationRate, and there the attribute is only an unused expando. */
 export function kRate(...params: AudioParam[]): void {
   for (const p of params) p.automationRate = 'k-rate';
@@ -245,7 +249,7 @@ export class Voice implements VoiceSlot {
   /** Point sources. Moves the panner and notes the old position for Doppler. */
   place(x: number, y: number, z: number): void {
     // A body flung to NaN must not take the frame with it: the param setters throw on non-finite values.
-    if (!Number.isFinite(x + y + z)) return;
+    if (!audioPoint(x, y, z)) return;
     this.x = x;
     this.y = y;
     this.z = z;
@@ -258,6 +262,8 @@ export class Voice implements VoiceSlot {
 
   /** Sets everything that depends on distance. */
   applyDistance(attenuated: number, cutoffHz: number, wet: number, smooth: number): void {
+    // Validate the whole update before changing the mix or its automation cache.
+    if (!audioFloat(attenuated) || !audioFloat(cutoffHz) || !audioFloat(wet) || !Number.isFinite(smooth)) return;
     const now = this.ac.currentTime;
     const hz = Math.min(cutoffHz, this.maxHz);
     const w = this.wrote;
@@ -285,6 +291,7 @@ export class Voice implements VoiceSlot {
     const param = this.source.playbackRate;
     const before = Math.max(0.05, param.value);
     const after = Math.max(0.05, this.pitch * this.doppler * (this.exempt ? 1 : slowmo));
+    if (!audioFloat(after)) return;
     param.value = after;
     if (this.endsAt !== Infinity) {
       const now = this.ac.currentTime;
@@ -324,7 +331,7 @@ export class Voice implements VoiceSlot {
   }
 
   setVolume(gain: number, seconds: number): void {
-    if (!Number.isFinite(gain)) return;
+    if (!audioFloat(gain) || !Number.isFinite(seconds)) return;
     this.gain = gain;
     this.level.gain.setTargetAtTime(gain, this.ac.currentTime, Math.max(0.008, seconds / 3));
   }
@@ -387,7 +394,7 @@ export class VoiceHandle implements LoopHandle {
   }
 
   setPitch(pitch: number, seconds = 0): void {
-    if (!this.live) return;
+    if (!this.live || !audioFloat(pitch) || !Number.isFinite(seconds)) return;
     this.voice.pitchTarget = pitch;
     this.voice.pitchSpeed = seconds > 0 ? 3 / seconds : 0;
   }
