@@ -16,6 +16,8 @@ import { leapTo } from './movement';
 import { isGuest } from '../core/coop';
 
 export interface BossController {
+  /** A scripted fight can own locomotion and attacks while keeping placement, damage and death in EnemyManager. */
+  drive?(e: Enemy, w: AiWorld, dt: number): void;
   /** Phase index for this boss, for attacks to gate on. */
   phase: number;
   /** How long the body plays out after the killing blow. */

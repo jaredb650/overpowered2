@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CG, type Ctx } from '../../../core/contracts';
+import { sumpRimMission } from '../../../campaign/sump/missions/rim';
+import { checkDoors, inside, startAt, walkTo } from '../sumpWorks/walkTest';
 import { Kit } from '../../kit/kit';
 import { NavGraph } from '../../nav';
 import { Objects } from '../../objects';
@@ -13,7 +15,7 @@ import { MapSpec } from '../spec';
 import {
   authorSumpRim, COVER_LINES, DEPTH, EAST_RIM, GATES, HEAPS, LV, PIT, PLAYER_SPAWNS, rampY, ROADS, ROUTE, SLURRY_TRENCH, SPITTER_PERCHES,
   SUMP_RIM_ANCHORS, SUMP_RIM_BOUNDS, SUMP_RIM_FELL_OUT_Y, SUMP_RIM_HUB, SUMP_RIM_LEVELS, SUMP_RIM_LIGHT_BOUNDS, SUMP_RIM_LIGHT_CELL,
-  SUMP_RIM_PLACES, SUMP_RIM_RACKS, SUMP_RIM_STAGES, TIAMAT_LEAP, type Vec3,
+  SUMP_RIM_PLACES, SUMP_RIM_RACKS, SUMP_RIM_STAGES, TIAMAT_LEAP, TRIGGERS, type Vec3,
 } from './index';
 
 type Game = Awaited<ReturnType<typeof import('../../../player/testkit/headless').createHeadlessGame>>;
@@ -88,8 +90,10 @@ describe('sump_rim: the Rim as built', () => {
     console.info('sump_rim', JSON.stringify({ lightDims: dims, triangles, colliders: kit.colliders, lights: kit.lights.length, navNodes: nav.nodeCount, structures: spec.structures.length }));
   });
 
-  it('builds the stages once, whichever way the map is authored', () => {
-    const k2 = new Kit(physics), s2 = new MapSpec();
+  it('builds the stages once, whichever way the map is authored', async () => {
+    const { createHeadlessGame } = await import('../../../player/testkit/headless');
+    const other = await createHeadlessGame(() => {});
+    const k2 = new Kit(other.ctx.physics), s2 = new MapSpec();
     authorSumpRim(k2, s2);
     expect(k2.geo.triangles()).toBe(triangles);
     expect(s2.zones.length).toBe(spec.zones.length);
@@ -223,5 +227,70 @@ describe('sump_rim: the Rim as built', () => {
       expect(ray(prev, dir, dist), `leap ${i}`).toBeNull();
       prev = p;
     }
+  });
+  it('keeps the actual mission checkpoints and attack marks clear', () => {
+    const check = (id: string, [x, y, z]: Vec3) => {
+      // The host seats each squad at the closest floor node within four metres.
+      const at = V(x, y, z);
+      expect(nav.nearest(at, 4, at), id).toBe(true);
+      expect(physics.overlapCapsule(at.add(V(0, 1, 0)), 0.4, 0.42, CG.World | CG.Barrier), id).toBe(false);
+      expect.soft(floorAt(x, z, y + 1.6), id).toBeCloseTo(y, 0);
+      expect.soft(onGraph([x, y, z]), id).toBe(true);
+    };
+    for (const beat of sumpRimMission.beats) {
+      if (beat.checkpoint) check(beat.id, sumpRimMission.marks[beat.checkpoint.at]!.at);
+      for (const s of beat.start ?? []) if (s.do === 'squad') check(s.at, sumpRimMission.marks[s.at]!.at);
+    }
+    for (const p of spec.gates) check(p.position.toArray().join(','), [p.position.x, p.position.y - 0.1, p.position.z]);
+  });
+
+  it('keeps the player behind the wire between gates, and opens both gates to the player', () => {
+    for (const x of [-54, -21, -6, 19]) {
+      expect(physics.raycast(V(x, 1.2, 59), V(0, 0, -1), 4, CG.Barrier), String(x)).not.toBeNull();
+    }
+    checkDoors(game, sumpRimMission);
+  });
+
+  it('runs down from the pad, up out of Line One and through the cut to the gate lock', () => {
+    const walk = (x: number, z: number) => walkTo(game, x, z);
+    startAt(game, [-14, LV.pad, 108]);
+    walk(-8, 99);
+    walk(-8, 60);
+    expect(inside(TRIGGERS.lineEnter, game.player.position)).toBe(true);
+    walk(-2, 61.6);
+    walk(10, 61.6);
+    walk(10, 45);
+    expect(inside(TRIGGERS.spoilEnter, game.player.position)).toBe(true);
+    walk(12, 29);
+    walk(12, 10);
+    expect(inside(TRIGGERS.lipEnter, game.player.position)).toBe(true);
+    walk(19, 3);
+    walk(19, -8);
+    expect(inside(TRIGGERS.rampEnter, game.player.position)).toBe(true);
+    walk(-63, -8);
+    expect(inside(TRIGGERS.gateApron, game.player.position)).toBe(true);
+    walk(-80, -8);
+    expect(inside(TRIGGERS.handoff, game.player.position)).toBe(true);
+  });
+
+  it('leaves the checkpoint by the west stair and crosses the drain under the grab', () => {
+    startAt(game, sumpRimMission.marks.lineCenter!.at);
+    walkTo(game, -24, 61.6);
+    walkTo(game, -36, 61.6);
+    walkTo(game, -36, 30);
+    expect(inside(TRIGGERS.spoilBerm, game.player.position)).toBe(true);
+  });
+
+  it('climbs both elevated flanks and crosses above the middle aisle', () => {
+    startAt(game, [-16, 0, 48]);
+    walkTo(game, -24, 48);
+    walkTo(game, -23.8, 34);
+    expect(game.player.position.y).toBeCloseTo(LV.crusher, 1);
+    walkTo(game, -31, 34);
+    walkTo(game, -31, 45);
+    expect(game.player.position.y).toBeCloseTo(LV.ground, 1);
+    startAt(game, [-16, 0, 46.8]);
+    walkTo(game, -2, 46.8);
+    expect(game.player.position.y).toBeCloseTo(LV.firingStep, 1);
   });
 });

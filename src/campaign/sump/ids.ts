@@ -318,7 +318,22 @@ export const SUMP_CALLS = {
 } as const;
 export type SumpCallName = (typeof SUMP_CALLS)[keyof typeof SUMP_CALLS];
 
+export const SUMP_EXTRA_CALLS = {
+  tiamatRampFarewell: 'sump.tiamatRampFarewell',
+  misprintStart: 'sump.misprintStart',
+  vatStatsInject: 'sump.vatStatsInject',
+  damagedTitanDrop: 'sump.damagedTitanDrop',
+  remainderWake: 'sump.remainderWake',
+  boreAirstrike: 'sump.boreAirstrike',
+  tiamatExfilWave: 'sump.tiamatExfilWave',
+} as const;
+
 export const SUMP_SIGNALS = {
+  firstWinchDown: 'sump:first_winch_down',
+  secondWinchDown: 'sump:second_winch_down',
+  firstIntakeDown: 'sump:first_intake_down',
+  firstArmDown: 'sump:first_arm_down',
+  firstStrike: 'sump:first_strike',
   tiamatRipDone: 'sump:tiamat_rip_done',
   misprintDown: 'sump:misprint_down',
   dropShaftCleared: 'sump:drop_shaft_cleared',

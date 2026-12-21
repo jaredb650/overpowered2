@@ -20,7 +20,7 @@ import { HoundBone } from '../../../src/characters/rig';
 import { DETAIL_METAL, DETAIL_RUBBER, DETAIL_SKIN, type Mat, type MatSample, type Model } from '../model';
 import {
   add, at, blend, capsule, clamp, cone, cross, cut, cyl, displace, dot, ellipsoid, fbm, frameE, frameY, hexBolt, inter, mix,
-  noise, norm, offset, rbox, ridged, scale, shell, smax, sphere, spline, sstep, sub, torus, tube, union,
+  noise, norm, offset, rbox, ridged, scale, shell, smax, sphere, spline, sstep, sub, torus, toWorld, tube, union,
   type Frame, type Shape, type V3,
 } from '../sdf';
 import { buildBody, humanHead, muscleOn } from '../parts/body';
@@ -514,7 +514,7 @@ export function spitter(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
 
   // ---- Dorsal sacs. Each grows out of a tear in the back: a raw ring, a curled lip of skin, then the membrane ---------
   const sacs: { key: 'sac' | 'sacMid' | 'sacLow'; away: V3; squash: V3 }[] = [
-    { key: 'sac', away: [0, 0.5, -1], squash: [0.94, 1.0, 0.86] },
+    { key: 'sac', away: [0, 0.5, -1], squash: [1.05, 1.08, 0.91] },
     { key: 'sacMid', away: [0, 0.12, -1], squash: [1, 1, 0.94] },
     { key: 'sacLow', away: [0, -0.15, -1], squash: [1.04, 0.98, 0.96] },
   ];
@@ -536,7 +536,7 @@ export function spitter(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     bag = displace(bag, (x, y, z) => fbm(x * 11, y * 11, z * 11, 3) * 0.016, 0.012);
     // The big one must leave the skull room: a saddle where the back of the hood rests.
     if (d.key === 'sac') bag = cut(bag, sphere(P(0, 0.1, 0.0), 0.136), 0.03);
-    m.add(bag, sacMat(c, R, d.away, sacCore, sacRim, 1), spec.bone, { rigid: true });
+    m.add(bag, sacMat(c, R, d.away, sacCore, sacRim, 0.63), spec.bone, { rigid: true });
     sockets[d.key] = socketAt(spec.bone, [spec.pos[0] / S, spec.pos[1] / S, spec.pos[2] / S]);
   }
   // Tallow crusted round the tears.
@@ -544,6 +544,31 @@ export function spitter(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     const h = land(body, [x, y, z - 0.35], [0, 0, 1]);
     m.add(displace(ellipsoid(h, [0.034, 0.03, 0.022]), (px, py, pz) => fbm(px * 40, py * 40, pz * 40, 2) * 0.01, 0.008), tallow, y > 1.25 ? B.chest : y > 1.05 ? B.spine : B.hips, { k: 0.012 });
   }
+
+  // A ruptured twin-pressure vessel. The big sac has blown out through the cage
+  // on the left. Two return hoses run under the arms of the cage into the bib.
+  for (const s of BOTH) {
+    const c: V3 = [s * 0.196, s > 0 ? 1.63 : 1.545, -0.194];
+    const r = s > 0 ? 0.152 : 0.104;
+    m.add(ellipsoid(c, [r, r * 1.19, r * 0.9]), sacMat(c, r, [s, 0.4, 0], sacCore, sacRim, 0.62),
+      B.chest, { rigid: true, k: 0.026 });
+    const port = add(c, [s * r * 0.74, 0.043, 0.048]);
+    m.add(torus(port, [s, 0.3, 0.65], 0.049, 0.021), lip, B.chest, { rigid: true });
+    m.add(cyl(port, add(port, [s * 0.045, 0.012, 0.025]), 0.047, 0.007), buckle, B.chest, { rigid: true });
+    const intake: V3 = [s * 0.104, 1.338, 0.129];
+    m.add(tube(spline([port, [s * 0.375, 1.635, -0.078], [s * 0.303, 1.64, 0.124],
+      [s * 0.18, 1.533, 0.173], intake], 21), 0.026, { ribs: 62, ribDepth: 0.005 }), rubberMat, B.chest, { rigid: true });
+    m.add(cyl(add(intake, [0, -0.034, -0.031]), add(intake, [0, 0.052, 0.015]), 0.047, 0.007), wornSteel, B.chest, { rigid: true });
+    m.add(tube(spline([[s * 0.13, 1.386, -0.112], [s * 0.183, 1.56, -0.36],
+      [s * 0.121, 1.756, -0.348], [s * 0.092, 1.791, -0.201], [s * 0.133, 1.68, -0.041]], 24),
+      0.021), buckle, B.chest, { rigid: true });
+  }
+  // A torn, everted nozzle aligned with the head's 35 cm projectile origin.
+  m.add(cone(P(0, 0, 0.185), P(0, -0.009, 0.303), 0.036, 0.062), wetRaw, B.head, { rigid: true });
+  m.add(torus(P(0, -0.009, 0.302), [0, 0, 1], 0.057, 0.017), lip, B.head, { rigid: true });
+  m.cut(ellipsoid(P(0, -0.009, 0.353), [0.047, 0.047, 0.09]), { mat: pit });
+  m.add(torus(P(0, -0.009, 0.299), [0, 0, 1], 0.039, 0.007), accent, B.head, { rigid: true });
+  for (const z of [0.203, 0.237]) m.add(torus(P(0, -0.006, z), [0, 0, 1], 0.044, 0.011), wornSteel, B.head, { rigid: true });
 
   sockets.jawSac = socketAt(B.head, [J.pos[0] / S, J.pos[1] / S, J.pos[2] / S]);
   return sockets;
@@ -558,7 +583,7 @@ const HOUND_SEAM_Z = -0.135;
 
 export function hound(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
   const H = HoundBone;
-  const front: V3 = hexc(0x8f9a96), rear: V3 = hexc(0xa39a8c);
+  const front: V3 = hexc(0x626e74), rear: V3 = hexc(0xb6a68f);
   // One hide in two colours, changing along a ragged line at the seam: no blend, because they were never one animal.
   const base = vatSkin(front, { veins: 1, sores: 0.75 });
   const hide: Mat = {
@@ -623,7 +648,7 @@ export function hound(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socke
     m.add(at(frameE(p(H.head, s * 0.052, 0.07, 0.155), 0.3, s * 0.4, -s * 0.34), ellipsoid([0, 0, 0], [0.046, 0.022, 0.05])), hide, H.head, { k: 0.016 });
     m.add(ellipsoid(p(H.head, s * 0.074, -0.004, 0.16), [0.026, 0.024, 0.056]), hide, H.head, { k: 0.016 });
     m.cut(ellipsoid(p(H.head, s * 0.064, 0.032, 0.172), [0.026, 0.02, 0.03]), { k: 0.006, mat: pit });
-    m.add(sphere(p(H.head, s * 0.05, 0.03, 0.16), 0.0175), eye, H.head, { rigid: true });
+    m.add(sphere(p(H.head, s * 0.061, 0.033, 0.171), 0.0195), eye, H.head, { rigid: true });
     // Cropped ears: two ragged stubs.
     m.add(at(frameE(p(H.head, s * 0.088, 0.062, -0.02), 0.5, 0, -s * 0.7), ellipsoid([0, 0, 0], [0.012, 0.03, 0.036])), wetRaw, H.head, { k: 0.01 });
     // The lip is gone: gum and a row of teeth along the upper jaw, a long canine at the front.
@@ -644,24 +669,27 @@ export function hound(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socke
   m.add(hexBolt([0.086, 0.903, 0.6], [0.45, 0.9, 0], 0.022, 0.009), wornSteel, H.neck, { rigid: true });
 
   // ---- Jaw: a heavy mandible that never quite shuts ---------------------------------------------------------------------
+  // Author open so the mesher leaves air between opposing teeth and the jaw
+  // can hinge without stretching triangles between the two rows.
+  const jawFrame = frameE(sk.pos[H.jaw]!, 0.435, 0, 0);
+  const jaw = (v: V3) => toWorld(jawFrame, v);
   {
-    const J = sk.pos[H.jaw]!;
-    const tip = add(J, [0, -0.034, 0.285]);
+    const tip = jaw([0, -0.034, 0.285]);
     for (const s of BOTH) {
-      m.add(cone(add(J, [s * 0.062, 0.02, -0.02]), add(J, [s * 0.05, -0.012, 0.1]), 0.03, 0.025), hide, H.jaw, { rigid: true });
-      m.add(cone(add(J, [s * 0.05, -0.012, 0.1]), add(tip, [s * 0.022, 0, 0]), 0.025, 0.02), hide, H.jaw, { rigid: true });
+      m.add(cone(jaw([s * 0.062, 0.02, -0.02]), jaw([s * 0.05, -0.012, 0.1]), 0.03, 0.025), hide, H.jaw, { rigid: true });
+      m.add(cone(jaw([s * 0.05, -0.012, 0.1]), add(tip, [s * 0.022, 0, 0]), 0.025, 0.02), hide, H.jaw, { rigid: true });
     }
-    m.add(ellipsoid(add(J, [0, -0.03, 0.13]), [0.048, 0.02, 0.14]), hide, H.jaw, { rigid: true });
+    m.add(at(jawFrame, ellipsoid([0, -0.03, 0.13], [0.048, 0.02, 0.14])), hide, H.jaw, { rigid: true });
     m.add(ellipsoid(add(tip, [0, 0.0, 0.004]), [0.036, 0.024, 0.026]), hide, H.jaw, { rigid: true });
-    m.add(ellipsoid(add(J, [0, -0.012, 0.15]), [0.03, 0.011, 0.12]), wetRaw, H.jaw, { rigid: true });
+    m.add(at(jawFrame, ellipsoid([0, -0.012, 0.15], [0.03, 0.011, 0.12])), wetRaw, H.jaw, { rigid: true });
     for (const s of BOTH) {
       for (let i = 0; i < 5; i++) {
         const z = 0.1 + i * 0.04;
         const big = i === 4;
-        m.add(cone(add(J, [s * (0.047 - i * 0.005), -0.01 - i * 0.005, z]), add(J, [s * (0.048 - i * 0.005), big ? 0.062 : 0.026, z + 0.002]), big ? 0.014 : 0.0105, 0.003), tooth, H.jaw, { rigid: true });
+        m.add(cone(jaw([s * (0.047 - i * 0.005), -0.01 - i * 0.005, z]), jaw([s * (0.048 - i * 0.005), big ? 0.062 : 0.026, z + 0.002]), big ? 0.014 : 0.0105, 0.003), tooth, H.jaw, { rigid: true });
       }
       // Hinge bolt through the cheek.
-      m.add(hexBolt(add(J, [s * 0.094, 0.02, -0.016]), [s, 0, 0], 0.018, 0.009), wornSteel, H.head, { rigid: true });
+      m.add(hexBolt(jaw([s * 0.094, 0.02, -0.016]), [s, 0, 0], 0.018, 0.009), wornSteel, H.head, { rigid: true });
     }
   }
 
@@ -816,10 +844,42 @@ export function hound(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socke
     m.add(displace(tube(spline(edge, 44), 0.013), (x, y, z) => fbm(x * 40, y * 40, z * 40, 2) * 0.012, 0.008), tornLip(base), H.chest, { k: 0.008 });
   }
 
+  // A pair of split iron traps. The upper catches grow out of the zygoma and
+  // the lower cutters belong to the jaw all the way to their swept tips.
+  for (const s of BOTH) {
+    const cheek = p(H.head, s * 0.11, -0.014, 0.071);
+    m.add(cyl(cheek, add(cheek, [s * 0.036, 0, 0]), 0.058, 0.009), braceMat, H.head, { rigid: true });
+    m.add(hexBolt(add(cheek, [s * 0.04, 0, 0]), [s, 0, 0], 0.03, 0.014), wornSteel, H.head, { rigid: true });
+    m.add(tube(spline([cheek, p(H.head, s * 0.097, -0.035, 0.224), p(H.head, s * 0.065, -0.035, 0.338)], 9),
+      0.022), braceMat, H.head, { rigid: true });
+    for (let i = 0; i < 3; i++) {
+      const z = 0.205 + 0.066 * i;
+      m.add(tube(spline([p(H.head, s * (0.101 - 0.016 * i), -0.04, z), p(H.head, s * 0.086, -0.106, z + 0.023),
+        p(H.head, s * 0.068, -0.147 - 0.024 * i, z - 0.015)], 9), t => 0.024 - 0.021 * t), tooth, H.head, { rigid: true });
+    }
+    m.add(tube(spline([jaw([s * 0.067, 0.01, 0]), jaw([s * 0.081, -0.052, 0.164]),
+      jaw([s * 0.066, -0.054, 0.29]), jaw([s * 0.049, 0.062, 0.365])], 15),
+      t => 0.031 - 0.028 * t ** 3), wornSteel, H.jaw, { rigid: true });
+    m.add(capsule(jaw([s * 0.05, -0.011, 0.12]), jaw([s * 0.09, -0.046, 0.165]), 0.023), wetRaw, H.jaw, { rigid: true });
+    // The two banks of exhaust are socketed in the hump, angled like raised hackles.
+    for (let i = 0; i < 4; i++) {
+      const a: V3 = [s * 0.104, 0.782, 0.43 - i * 0.091];
+      const b = add(a, [s * (0.107 + i * 0.016), 0.317 - i * 0.048, -0.166]);
+      const axis = norm(sub(b, a));
+      m.add(cone(a, mix(a, b, 0.47), 0.081, 0.053), wetRaw, H.chest, { k: 0.019 });
+      m.add(cyl(mix(a, b, 0.35), b, 0.041, 0.005), braceMat, H.chest, { rigid: true });
+      m.add(torus(add(b, scale(axis, -0.026)), axis, 0.04, 0.008), wornSteel, H.chest, { rigid: true });
+      m.cut(cyl(add(b, scale(axis, -0.049)), add(b, scale(axis, 0.011)), 0.027, 0.002), { mat: pit });
+    }
+    const paw = s > 0 ? H.pawFL : H.pawFR;
+    for (let i = -1; i <= 1; i++) m.add(cone(p(paw, i * 0.036, -0.028, 0.084),
+      p(paw, i * 0.05, -0.056, 0.186 - Math.abs(i) * 0.02), 0.024, 0.004), claw, paw, { rigid: true });
+  }
+
   const sockets: Record<string, Socket> = {
-    bite: socketAt(H.jaw, [0, -0.02, 0.20]),
-    eyeL: socketAt(H.head, [0.05, 0.03, 0.16]),
-    eyeR: socketAt(H.head, [-0.05, 0.03, 0.16]),
+    bite: socketAt(H.jaw, sub(jaw([0, -0.02, 0.20]), sk.pos[H.jaw]!)),
+    eyeL: socketAt(H.head, [0.061, 0.033, 0.171]),
+    eyeR: socketAt(H.head, [-0.061, 0.033, 0.171]),
     brace: socketAt(H.chest, [0, 0.26, 0]),
     head: socketAt(H.head, [0, 0, 0]),
   };
@@ -972,13 +1032,45 @@ export function butcher(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     }
   }
 
+  // A hinged slaughter shield. The viewing slit is punched through both layers,
+  // with a strip of firelight recessed between them.
+  const shield = at(frameE(P(0, 0.114, 0.078), -0.22, 0, 0),
+    inter(rbox([0, 0, 0], [0.132, 0.157, 0.066], 0.026),
+      ellipsoid([0, 0.042, -0.028], [0.164, 0.205, 0.106]), 0.009));
+  m.add(shield, paintedMetal(0x474043, 0.43, 1), B.head, { rigid: true });
+  m.cut(rbox(P(0, 0.096, 0.156), [0.107, 0.019, 0.074], 0.012), { mat: pit });
+  m.add(capsule(P(-0.088, 0.096, 0.106), P(0.088, 0.096, 0.106), 0.008), hot, B.head, { rigid: true });
+  for (const s of BOTH) {
+    m.add(cyl(P(s * 0.084, 0.09, 0.02), P(s * 0.149, 0.09, 0.02), 0.049, 0.009), plateMat, B.head, { rigid: true });
+    m.add(hexBolt(P(s * 0.15, 0.09, 0.02), [s, 0, 0], 0.027, 0.013), wornSteel, B.head, { rigid: true });
+    m.add(capsule(P(s * 0.113, 0.025, 0.116), P(s * 0.114, 0.231, 0.08), 0.014), plateMat, B.head, { rigid: true });
+    // Scarred shoulder, cinched into a steel socket. The curved blades ride the upper arm.
+    const b = sk.armBones(s).upper;
+    const dome = ellipsoid(sk.p(b, s * 0.036, 0.027, -0.01), [0.157, 0.144, 0.164]);
+    m.add(dome, wetRaw, b, { k: 0.04 });
+    for (let i = 0; i < 3; i++) {
+      const z = -0.094 + i * 0.092;
+      const pad = (x: number, y: number) => sk.p(b, s * x, y, z);
+      m.add(tube(spline([pad(0, 0.096), pad(0.095, 0.14), pad(0.172, 0.071), pad(0.168, -0.053)], 14),
+        0.026), plateMat, b, { rigid: true });
+      m.add(hexBolt(pad(0.18, -0.032), [s, 0, 0], 0.018, 0.013), wornSteel, b, { rigid: true });
+    }
+    // Meat hooks threaded through the shoulder rail, with a broken shank on his left.
+    const hook = (x: number, y: number) => sk.p(b, s * x, y, -0.086);
+    const pts = [hook(0.06, 0.12), hook(0.064, 0.255), hook(0.13, 0.36), hook(0.216, 0.339), hook(0.241, 0.278)];
+    if (s < 0) pts.push(hook(0.212, 0.219), hook(0.166, 0.205));
+    m.add(tube(spline(pts, 18), t => 0.034 - 0.03 * t ** 3), wornSteel, b, { rigid: true });
+  }
+
   // ---- The right arm: a ring of raw graft, the three-ring collar, and the cleaver ---------------------------------------
   {
     const upDir = norm(sub(sk.pos[armR.upper]!, E));
     // Where the graft runs hot the flesh is swollen and sore above the steel.
     m.add(displace(torus(add(E, scale(upDir, 0.026)), upDir, 0.08, 0.026), (x, y, z) => fbm(x * 16, y * 16, z * 16, 2) * 0.008, 0.008), wetRaw, armR.upper, { k: 0.02 });
     // Blade frame: +Y down the blade, +Z toward the edge (forward in bind), +X through its thickness.
-    const zAx = norm(sub([0, 0, 1], scale(U, U[2])));
+    // Cant the cutting edge outboard to show the blade face during the approach.
+    const edgeDir: V3 = [-0.64, 0, 0.77];
+    const zAx = norm(sub(edgeDir, scale(U, dot(U, edgeDir))));
     const fr: Frame = { o: E, x: cross(U, zAx), y: U, z: zAx };
     const yy = (d: number, x = 0, z = 0): V3 => [x, d, z];
     // Collar: a lit core under four steel bands, so the light shows as three thin rings.
@@ -1003,13 +1095,17 @@ export function butcher(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     const yTip = Math.hypot(tipW[0] - E[0], tipW[1] - E[1], tipW[2] - E[2]);
     const zS = -0.1, zE = zS + BUTCHER.bladeDepth / S;
     const profile = polygon2([
-      [y0, -0.06], [y0 + 0.05, zS], [yTip - 0.07, zS], [yTip, zS + 0.06], [yTip, zE - 0.055], [yTip - 0.05, zE],
+      [y0, -0.06], [y0 + 0.05, zS], [yTip - 0.07, zS], [yTip, zS + 0.06], [yTip, zE], [yTip - 0.12, zE - 0.034],
       [y0 + 0.14, zE], [y0 + 0.105, zE - 0.016], [y0 + 0.07, 0.085], [y0, 0.062],
     ]);
     // A wedge: thick at the spine, thin at the edge, and it swells a little into the collar.
     const half = (z: number) => 0.0195 - 0.0125 * clamp((z - zS) / (zE - zS));
     let bladeShape: Shape = slab(profile, half, [y0, yTip, zS, zE], 0.022);
     bladeShape = cut(bladeShape, at(frameE([0, yTip - 0.085, zS + 0.062], 0, 0, Math.PI / 2), cyl([0, -0.05, 0], [0, 0.05, 0], 0.024, 0.002)), 0.003);
+    for (let i = 0; i < 5; i++) {
+      const y = y0 + 0.192 + 0.073 * i;
+      bladeShape = cut(bladeShape, cyl([-0.06, y, zE], [0.06, y, zE], 0.03, 0.002), 0.003);
+    }
     // Chips knocked out of the edge.
     for (const [yc, r] of [[y0 + 0.3, 0.018], [yTip - 0.19, 0.013], [y0 + 0.47, 0.01]] as const) bladeShape = cut(bladeShape, sphere([0, yc, zE + r * 0.35], r), 0.003);
     const edgeBright: V3 = [0.5, 0.53, 0.56];
@@ -1101,7 +1197,7 @@ export const CYST_CORE: V3 = hexc(0xfff0c4);
 export function bloater(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
   const S = def.proportions.scale;
   const P = headP(sk);
-  const pale = vatSkin(hexc(0xa8b0aa), { veins: 2, marks: 1.5, rough: 0.4 });
+  const pale = vatSkin(hexc(0x9b9086), { veins: 2, marks: 1.5, rough: 0.34, sores: 0.7 });
   const limb = vatSkin(hexc(0xa2aaa5), { veins: 1.4 });
   const nail: Mat = { ...bone, albedo: [0.4, 0.4, 0.36], rough: 0.4 };
 
@@ -1117,7 +1213,7 @@ export function bloater(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     for (const a of [-0.06, 0.3, 0.66, 1.02]) {
       const c = Math.cos(a * s), sn = Math.sin(a * s);
       const end: V3 = [Sh[0] + (v[0] * c - v[1] * sn) * 1.3, Sh[1] + (v[0] * sn + v[1] * c) * 1.3, Sh[2] + v[2] + 0.01];
-      sweeps.push(capsule(add(Sh, [0, 0.02, 0.005]), end, 0.15));
+      sweeps.push(cone(add(Sh, [0, 0.02, 0.005]), end, 0.169, 0.207));
     }
   }
   const pocket = blend(0.06, ...sweeps);
@@ -1155,6 +1251,12 @@ export function bloater(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     }
   }
 
+  // Re-open the pockets after blending the rolls. Leave an uninterrupted air gap
+  // at both wrists, including enough space beneath the palm for the fingertips.
+  for (const s of BOTH) {
+    const { fore, hand } = sk.armBones(s);
+    m.cut(capsule(sk.pos[fore]!, sk.p(hand, 0.049 * s, -0.155, 0.014), 0.13), { k: 0.009 });
+  }
   // ---- Limbs and head: fat arms pushed out by the bulk, short thick legs, a small head ---------------------------------
   buildBody(m, sk, { mass: 1.25, skin: limb, hands: 'open', nails: 0.008, nailMat: nail, feet: 'bare' });
   humanHead(m, sk, limb, { gaunt: 0 });
@@ -1202,7 +1304,7 @@ export function bloater(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
   // ---- Small cysts all round: amber under the skin, dim. They break the outline; they are not the four that matter -----
   const small: [number, number, number, number][] = [
     [0.6, 1.02, -0.36, 0.085], [-0.66, 0.84, 0.2, 0.075], [0.2, 1.4, -0.42, 0.07], [-0.32, 1.36, -0.36, 0.085],
-    [0.1, 0.72, -0.62, 0.09], [-0.5, 1.12, -0.42, 0.07], [0.72, 0.8, 0.1, 0.065], [0.36, 1.42, 0.3, 0.06],
+    [0.1, 0.72, -0.62, 0.09], [-0.5, 1.12, -0.42, 0.07], [0.73, 0.735, -0.324, 0.065], [0.36, 1.42, 0.3, 0.06],
     [-0.16, 1.5, 0.22, 0.05], [0.42, 0.62, 0.42, 0.07], [-0.44, 0.66, 0.36, 0.08], [0.0, 1.2, -0.62, 0.075],
   ];
   small.forEach(([x, y, z, r], i) => {
@@ -1231,7 +1333,7 @@ export function bloater(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     const r = cy.radius / S;
     const n = normalAt(body, c, 0.05);
     // The boss: the skin swells up round the cyst, so its rim stands out of the belly and rides the socket's bone.
-    m.add(at(frameY(add(c, scale(n, -r * 0.5)), n), ellipsoid([0, 0, 0], [r * 1.5, r * 0.75, r * 1.5])), pale, cy.bone, { k: r * 0.5 });
+    m.add(trunk(at(frameY(add(c, scale(n, -r * 0.5)), n), ellipsoid([0, 0, 0], [r * 1.5, r * 0.75, r * 1.5]))), pale, cy.bone, { k: r * 0.5 });
     const lipC = add(c, scale(n, r * 0.12));
     m.add(displace(torus(lipC, n, r * 0.98, r * 0.17), (x, y, z) => fbm(x * 22, y * 22, z * 22, 2) * r * 0.07, r * 0.06), rimSkin, cy.bone, { k: r * 0.22 });
     // The crater: what shows when the cyst has popped. Wet, pitted, with a deeper hole where the brood was rooted.
@@ -1250,6 +1352,39 @@ export function bloater(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Soc
     const x = norm(cross([0, 1, 0], n));
     sockets[cy.name] = socketAt(cy.bone, [cy.pos[0] / S, cy.pos[1] / S, cy.pos[2] / S], quatFromBasis(x, cross(n, x), n));
   }
+  // The rendering vessel has split. Hoops peeled away from the pressure and
+  // left the brood exposed. The low hoop sits entirely on the pelvis, below the arm pockets.
+  const iron = worksSteel();
+  for (const s of BOTH) {
+    const hoop: V3[] = [[s * 0.19, 0.802, -0.55], [s * 0.606, 0.783, -0.419],
+      [s * 0.731, 0.738, -0.055], [s * 0.643, 0.69, 0.319], [s * 0.338, 0.603, 0.51]];
+    m.add(tube(spline(hoop, 22), 0.051), iron, B.hips, { rigid: true });
+    for (const end of hoop.slice(1)) {
+      const d = norm([end[0], 0, end[2]]);
+      m.add(cyl(add(end, scale(d, -0.07)), add(end, scale(d, 0.052)), 0.065, 0.011), iron, B.hips, { rigid: true });
+      m.add(hexBolt(add(end, scale(d, 0.06)), d, 0.037, 0.019), wornSteel, B.hips, { rigid: true });
+    }
+    // Paired pressure vents punched through the fat behind the shoulders.
+    const vent: V3 = [s * 0.34, s > 0 ? 1.73 : 1.605, -0.33];
+    const root: V3 = [s * 0.21, 1.25, -0.27];
+    const d = norm(sub(vent, root));
+    m.add(cone(root, mix(root, vent, 0.59), 0.185, 0.123), pale, B.chest, { k: 0.08 });
+    m.add(torus(mix(root, vent, 0.74), d, 0.094, 0.032), rimSkin, B.chest, { rigid: true });
+    m.add(cyl(mix(root, vent, 0.56), vent, 0.087, 0.009), iron, B.chest, { rigid: true });
+    m.add(torus(vent, d, 0.087, 0.018), wornSteel, B.chest, { rigid: true });
+    m.cut(cyl(add(vent, scale(d, -0.081)), add(vent, scale(d, 0.04)), 0.066, 0.005), { mat: pit });
+    // The regulator is screwed through the collar. Keep its hoses and grille
+    // off the chin so the little head can turn independently.
+    m.add(tube(spline([[s * 0.078, 1.562, 0.108], [s * 0.158, 1.581, 0.222],
+      [s * 0.143, 1.525, 0.292], [s * 0.068, 1.51, 0.315]], 15),
+      0.022, { ribs: 49, ribDepth: 0.005 }), iron, B.chest, { rigid: true });
+  }
+  m.add(cone([0, 1.502, 0.154], [0, 1.528, 0.326], 0.094, 0.106), rimSkin, B.chest, { rigid: true });
+  m.add(torus([0, 1.55, 0.358], [0, 0.44, 1], 0.088, 0.021), iron, B.chest, { rigid: true });
+  m.cut(ellipsoid([0, 1.564, 0.405], [0.068, 0.071, 0.089]), { mat: pit });
+  for (let i = -2; i <= 2; i++) m.add(capsule([0.029 * i, 1.479, 0.397], [0.029 * i, 1.62, 0.343], 0.009),
+    wornSteel, B.chest, { rigid: true });
+  m.cut(rbox([0, 0.25, 0], [0.014, 0.228, 0.171], 0.011), { k: 0.013, mat: limb });
   sockets.mist = socketAt(B.spine, [0, 0.1 / S, 0]);
   return sockets;
 }

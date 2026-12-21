@@ -97,11 +97,12 @@ const NO_CONTACT = 1 << 15;
  */
 export function playerBarrier(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
   const { R, world } = k.physics;
-  world.createCollider(
+  const collider = world.createCollider(
     R.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)
       .setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
       .setCollisionGroups(((CG.Barrier << 16) | NO_CONTACT) >>> 0),
   );
+  k.physics.markNoClimb(collider);
   k.colliders++;
 }
 
@@ -224,8 +225,9 @@ export function mound(k: Kit, x0: number, z0: number, x1: number, z1: number, y0
   }
   g.tint(1);
   k.collideMesh(v, new Uint32Array(idx), o.surface ?? 'dirt');
-  // The mesh is a skin; fill the middle so light and AO treat the heap as solid.
-  k.vox.fillBox(g.m, cx, y0 + h / 2, cz, (x1 - x0) / 2 - shoulder, h / 2, (z1 - z0) / 2 - shoulder);
+  // A bare triangle skin leaves walkable nav nodes on the original ground
+  // inside the heap. Bury the core just below the crown to remove them.
+  k.collide(cx, y0 + h * 0.48, cz, (x1 - x0) / 2 - shoulder, h * 0.48, (z1 - z0) / 2 - shoulder, o.surface ?? 'dirt');
 }
 
 /** Clinker and broken slab at the foot of something. No collider: nothing here is tall enough to hide behind. */

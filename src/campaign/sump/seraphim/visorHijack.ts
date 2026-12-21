@@ -625,6 +625,21 @@ export class SumpVisorController {
     this.domOverlay = null;
   }
 
+  /** A checkpoint can be retried in the middle of the override. Keep the mounted overlay and GPU resources. */
+  reset(): void {
+    this._state = 'idle';
+    this._speaker = SUMP_SPEAKERS.council;
+    this._voiceId = SUMP_VOICES.council;
+    this._husksFrozen = this._visorCrackVisible = this._talking = false;
+    this._goldVignette = this._goldScanlineAlpha = this._reclaimFlash = this._unfoldProgress = 0;
+    this._tagPeelLevel = this._tagPeelRemaining = this._tagPeelDuration = 0;
+    this._carrierDismissalMessage = null;
+    this.portrait.setUnfoldProgress(0);
+    this.hologram.stop();
+    this.hologram.reset();
+    this.syncOverlayDom();
+  }
+
   dispose(): void {
     this.unmountOverlay();
     this.hologram.dispose();

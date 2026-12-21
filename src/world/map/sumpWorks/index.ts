@@ -18,7 +18,7 @@ import type { MapSpec } from '../spec';
 import { authorDrop } from './dropShaft';
 import {
   BREACH_VATS, CEIL, LANDINGS, LV, PLAYER_SPAWNS, RAMP_BREAK, SHAFT, SPACES, SPAWN_ZONES, SUMP_WORKS_BOUNDS, SUMP_WORKS_FELL_OUT_Y,
-  SUMP_WORKS_PLACES, SUMP_WORKS_RACKS, WING,
+  SUMP_WORKS_PLACES, SUMP_WORKS_RACKS,
 } from './plan';
 import { authorReceiving } from './receiving';
 import { authorVats } from './vats';
@@ -96,7 +96,6 @@ function zoneAt(x: number, z: number): string {
  */
 function spawns(spec: MapSpec): void {
   const Z = SPAWN_ZONES, P = SUMP_WORKS_PLACES, F = LV.floor;
-  const mid = (WING.z0 + WING.z1) / 2;
   const at: [number, number, number][] = [
     [-14.5, F, (Z.yardNorth.min[2] + Z.yardNorth.max[2]) / 2 - 1], [0, F, (Z.yardNorth.min[2] + Z.yardNorth.max[2]) / 2 - 1],
     [14.5, F, (Z.yardNorth.min[2] + Z.yardNorth.max[2]) / 2 - 1],
@@ -106,7 +105,7 @@ function spawns(spec: MapSpec): void {
     [16, F, (Z.hallHatches.min[2] + Z.hallHatches.max[2]) / 2],
     [...P.feedDropA.at], [...P.feedDropB.at], [...P.feedDropC.at],
     // In front of each cracked vat, on the side its crack is.
-    ...BREACH_VATS.map(v => [v.at[0], v.at[1], v.at[2] + (v.at[2] < mid ? 1 : -1) * (v.radius + 2.2)] as [number, number, number]),
+    ...BREACH_VATS.map(v => [...v.at] as [number, number, number]),
     [...P.howlerPerch.at],
   ];
   const ground: SpawnPoint[] = at.map(([x, y, z]) => ({ position: new THREE.Vector3(x, y + 0.1, z), zone: zoneAt(x, z), kind: 'ground' }));

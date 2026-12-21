@@ -10,8 +10,7 @@
  * `STAIR_TOWER.flight` metres. Its half-landings slope a hand's width from lane to lane: a flat landing at a height that
  * is not one of the map's levels would get no nav nodes (src/world/nav.ts, `levels`).
  *
- * It is dark down here. The lamps are: one sodium lamp over the top landing, the warm light on the wall-run panel, a dim
- * lamp at each landing, two in the tower, and the freight lift, cold white, in the middle of the floor.
+ * Red lamps outline the winding gear above. Warm lights mark the descent and cold white picks out the freight lift.
  */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
@@ -20,7 +19,7 @@ import type { MapSpec } from '../spec';
 import {
   CEIL, GATES, LANDINGS, LEAPER_HOLDS, LIFT, LV, RAMP_BREAK, RAMP_LEGS, SHAFT, SPACES, STAIR_TOWER, SUMP_WORKS_ANCHORS, type Vec3, westLegY,
 } from './plan';
-import { COLD_WHITE, lamp, lid, mark, portal, sign, slabFloor, SODIUM, wall } from './shell';
+import { COLD_WHITE, lamp, lid, mark, numerals, portal, sign, slabFloor, SODIUM, wall } from './shell';
 
 const F = LV.floor;
 const S = SHAFT;
@@ -339,9 +338,17 @@ function stairTower(k: Kit, spec: MapSpec): void {
 function perch(k: Kit, x: number, y: number, z: number, yaw: number): void {
   const g = k.geo;
   k.push(x, y, z, yaw);
-  g.use('concreteDark').tint(0.5, 0.54, 0.6).bevel(0, -0.2, 0.9, 1.6, 0.2, 0.9, 0.05);
-  k.collide(0, -0.2, 0.9, 1.6, 0.2, 0.9, 'concrete');
-  for (const u of [-1.2, 1.2]) k.beam(u, -0.42, 1.6, u, -2.0, 0.06, 0.07, 0.1, 'steelDark');
+  // Project beyond the ramp edge. With the old shallow shelves the concrete deck
+  // masked all three enemies from anyone who had already reached the bottom.
+  g.use('concreteDark').tint(0.5, 0.54, 0.6).bevel(0, -0.2, 3.3, 1.65, 0.2, 3.3, 0.05);
+  k.collide(0, -0.2, 3.3, 1.65, 0.2, 3.3, 'concrete');
+  g.use('hazard').tint(0.8).box(0, -0.21, 6.61, 1.5, 0.13, 0.01, FACE.pz);
+  for (const u of [-1.3, 1.3]) {
+    k.ibeam(u, -0.52, 6.5, u, -0.52, 0, 0.25, 0.2);
+    k.beam(u, -0.64, 5.8, u, -2.2, 0.06, 0.07, 0.1, 'steelDark');
+    g.use('emissiveRed').tint(1).bevel(u, 0.06, 6.42, 0.1, 0.06, 0.1, 0.025);
+  }
+  k.light(0, 1.1, 4.6, 0xd34b62, 13, 8);
   g.use('steelDark').tint(0.3, 0.33, 0.38).cyl(0, 1.7, 0, 0, 1.7, 0.45, 0.62, 0.62, 12, false, false);
   g.cyl(0, 1.7, 0.45, 0, 1.7, 0.5, 0.7, 0.7, 12, true, true);
   g.use('rubber').tint(0.02).cyl(0, 1.7, 0.02, 0, 1.7, 0.52, 0.52, 0.52, 12, false, true);
@@ -432,6 +439,47 @@ function lift(k: Kit, spec: MapSpec): void {
   k.light(cx, head + 1.4, cz, COLD_WHITE, 26, 16);
 }
 
+/** Two great sheaves silhouette the lift from the pier. The four load lines
+ * meet the car frame below. */
+function windingGear(k: Kit): void {
+  const g = k.geo;
+  const [cx, , cz] = LIFT.centre;
+  const axle = TOP - 3.7;
+  for (const z of [cz - 2.4, cz + 2.4]) k.truss(S.x0, axle, z, S.x1, axle, z, 1.7, 0.7, 'steelDark', 0.15);
+  g.use('rust').tint(0.63).cyl(cx, axle, cz - 3, cx, axle, cz + 3, 0.42, 0.42, 16, true, true);
+  for (const side of [-1, 1]) {
+    const z = cz + side * 1.4;
+    g.use('steel').tint(0.45, 0.5, 0.56).cyl(cx, axle, z - 0.45, cx, axle, z + 0.45, 0.78, 0.78, 16, true, true);
+    for (let i = 0; i < 20; i++) {
+      const a = i * Math.PI / 10, b = (i + 1) * Math.PI / 10;
+      const x0 = cx + 2.8 * Math.cos(a), y0 = axle + 2.8 * Math.sin(a);
+      const x1 = cx + 2.8 * Math.cos(b), y1 = axle + 2.8 * Math.sin(b);
+      k.beam(x0, y0, z, x1, y1, z, 0.2, 0.35, 'steelDark');
+      if (i % 2 === 0) k.ibeam(cx, axle, z, x0, y0, z, 0.3, 0.18, 'rust');
+      if (i % 5 === 0) k.beam(x0, y0, z + side * 0.36, x1, y1, z + side * 0.36, 0.04, 0.02, 'emissiveRed');
+    }
+    for (const x of [cx - 2.8, cx + 2.8]) {
+      g.use('rubber').tint(0.25).cyl(x, B + 9, z, x, axle, z, 0.085, 0.085, 8, false, false);
+      if (side > 0) k.ibeam(x, B + 9, cz - 4.75, x, B + 9, cz + 4.75, 0.35, 0.22);
+    }
+    lamp(k, cx, axle + 2.4, cz + 4.5 * side, 0, 5, 'red', 38, 14, 1.1);
+  }
+  // A scale on the pier, readable across the darkness. The last white band
+  // turns onto the concrete and takes the player round to the east doors.
+  for (const depth of [8, 16, 24, 32]) {
+    k.push(-48, 2.2 - depth, LANDINGS.top.z0 - 0.05, Math.PI);
+    numerals(k, String(depth), 0, 0, 0, 2.8, [0.76, 0.84, 0.9]);
+    for (const side of [-1, 1]) g.use('emissiveCyan').tint(0.65).box(side * 2.8, 0, 0, 0.55, 0.04, 0.01, FACE.pz);
+    k.light(0, -1, 2.2, 0x5997b0, 12, 8);
+    k.pop();
+  }
+  for (const side of [-1, 1]) {
+    const x = -54 + side * 1.35, z = cz - side * 1.35;
+    k.stripLine([x, B, -38.4, x, B, z, LIFT.x1, B, z], 0.075, 'emissiveWhite');
+  }
+  g.tint(1);
+}
+
 export function authorDrop(k: Kit, spec: MapSpec): void {
   lockRoom(k, spec);
   shell(k, spec);
@@ -442,17 +490,17 @@ export function authorDrop(k: Kit, spec: MapSpec): void {
 
   // The three perches, each turned out of the wall it is on.
   const A = SUMP_WORKS_ANCHORS;
-  for (const at of [A.drop_spitter_perch_1.at, A.drop_spitter_perch_2.at, A.drop_spitter_perch_3.at]) {
-    if (Math.abs(at[2] - S.z0) < 2) perch(k, at[0], at[1], S.z0, 0);
-    else if (Math.abs(at[0] - S.x1) < 2) perch(k, S.x1, at[1], at[2], -Math.PI / 2);
-    else perch(k, S.x0, at[1], at[2], Math.PI / 2);
+  for (const [x, y] of [A.drop_spitter_perch_1.at, A.drop_spitter_perch_3.at]) perch(k, x, y, S.z0, 0);
+  const [, y, z] = A.drop_spitter_perch_2.at;
+  perch(k, S.x1, y, z, -Math.PI / 2);
+  // The vent mouths are behind the two landing spawns and the clinging silhouettes.
+  for (const [i, [x, height, az]] of LEAPER_HOLDS.entries()) {
+    const cy = height + (i === 0 || i === 2 ? 1.3 : 0);
+    if (i === 2 || az - S.z0 < 1) vent(k, x, cy, S.z0 + 0.03, 0, 2.2, 1.4);
+    else if (S.x1 - x < 1) vent(k, S.x1 - 0.03, cy, az, -Math.PI / 2, 2.2, 1.4);
+    else vent(k, S.x0 + 0.03, cy, az, Math.PI / 2, 2.2, 1.4);
   }
-  // A vent behind every place a Leaper clings.
-  for (const [x, y, z] of LEAPER_HOLDS) {
-    if (Math.abs(z - S.z0) < 1) vent(k, x, y, S.z0 + 0.03, 0, 2.2, 1.4);
-    else if (Math.abs(x - S.x1) < 1) vent(k, S.x1 - 0.03, y, z, -Math.PI / 2, 2.2, 1.4);
-    else vent(k, S.x0 + 0.03, y, z, Math.PI / 2, 2.2, 1.4);
-  }
+  windingGear(k);
   lift(k, spec);
 
   // Two mains down the east wall, floor to roof, to give the dark some depth.

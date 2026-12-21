@@ -14,7 +14,7 @@ import {
   SUMP_KETTLE_STAGES,
 } from './index';
 import {
-  BORE, BRAKE_ROUTES, EXFIL_PATH, GATES, LV, onBearing, PLAYER_SPAWNS, POTS, REMAINDER, RIB_BEARINGS, RIBS, SUMP_KETTLE_ANCHORS,
+  BORE, BRAKE_ROUTES, brakeStair, EXFIL_PATH, GATES, LAUNCH_Z, LV, onBearing, PLAYER_SPAWNS, POTS, REMAINDER, RIB_BEARINGS, RIBS, SUMP_KETTLE_ANCHORS,
   SUMP_KETTLE_PLACES, SUMP_KETTLE_RACKS, TERRACE, throatAt, type Vec3, yawOutward, yawTo,
 } from './plan';
 
@@ -82,14 +82,14 @@ function clear(a: Vec3, b: Vec3): boolean {
   return physics.raycast(P(a), d.normalize(), len, CG.World) === null;
 }
 /** Runs at each point in turn, jumping whenever the next one is overhead and the feet are down. False if `seconds` run out. */
-function run(points: readonly Vec3[], seconds: number, reach = 0.9): boolean {
+function run(points: readonly Vec3[], seconds: number, reach = 0.9, jump = true): boolean {
   let n = 0;
   hold('forward');
   for (let t = 0; t < seconds && n < points.length; t += DT) {
     const to = points[n]!, at = here();
     if (flat(at, to) < reach && Math.abs(at[1] - to[1]) < 0.6 && rig.player.grounded) { n++; continue; }
     rig.player.yaw = yawTo(at, to);
-    if (rig.player.grounded && to[1] > at[1] + 0.6) tap('jump');
+    if (jump && rig.player.grounded && to[1] > at[1] + 0.6) tap('jump');
     else rig.step();
   }
   hold('forward', false);
@@ -160,6 +160,10 @@ describe('sump_kettle map', () => {
       expect(clear(onBearing(route.brakeBearing + 6, 32, route.gantryY + eye), brake), `${id} from its gantry`).toBe(true);
       expect(clear(onBearing(180, TERRACE.innerR + 1, TERRACE.y + eye), brake), `${id} from over the door`).toBe(true);
     }
+    for (const b of [0, 45, 90, 135, 180, 225, 270, 315]) {
+      expect(clear(onBearing(b, 17, eye), core), 'core from floor ' + b).toBe(true);
+      expect(clear(onBearing(b, 30, TERRACE.y + eye), core), 'core from terrace ' + b).toBe(true);
+    }
     // The Bore: from the core straight up and out, and all the way down the Packmule's path.
     expect(clear([0, core[1], 0], [0, BORE.y1 + 12, 0]), 'bore axis').toBe(true);
     for (let i = 0; i < EXFIL_PATH.length - 1; i++) expect(clear(EXFIL_PATH[i]!, EXFIL_PATH[i + 1]!), `exfil leg ${i}`).toBe(true);
@@ -193,6 +197,23 @@ describe('sump_kettle map', () => {
     expect(high, 'nodes above the gantries').toBe(0);
   });
 
+  it('seals the threshold behind the player without blocking a split leaf when open', async () => {
+    const { Doors } = await import('../../../campaign/doors');
+    const doors = new Doors({ ...rig.ctx, render: {
+      ...rig.ctx.render, scene: new THREE.Scene(), materials: { world: () => new THREE.MeshBasicMaterial() },
+    } } as unknown as Ctx);
+    const door = GATES.kettleDoor;
+    for (const open of [0, 1]) {
+      doors.set('kettleDoor', { ...door, seconds: 1 }, open, 0, () => {});
+      physics.step(DT);
+      for (const x of [-2.8, 0, 2.8]) {
+        const blocked = physics.sweepCapsule(V(x, 0.95, door.at[2] + 1.5), 0.45, 0.38, V(0, 0, -3), CG.World);
+        expect(!!blocked, 'at ' + x).toBe(!open);
+      }
+    }
+
+  });
+
   it('lets the player walk the Throat from the landing to the Kettle floor', () => {
     place([38, LV.throatTop, 65.5], Math.PI / 2);
     const path: Vec3[] = [];
@@ -215,6 +236,52 @@ describe('sump_kettle map', () => {
       hold('forward', false);
       expect(up, `rib ${b}`).toBe(true);
       expect(Math.hypot(rig.player.position.x, rig.player.position.z)).toBeGreaterThan(TERRACE.innerR);
+    }
+  });
+
+  it('walks a complete firing circuit through all three intake lanes', () => {
+    place([0, 0, 26], 0);
+    const circuit: Vec3[] = [[0, 0, 17]];
+    for (let b = 165; b >= -180; b -= 15) circuit.push(onBearing(b, 17, 0));
+    expect(run(circuit, 20)).toBe(true);
+    for (const b of REMAINDER.intakeBearings) {
+      const aim = onBearing(b, REMAINDER.intakeR, 1.1);
+      for (const a of [-12, 0, 12]) {
+        expect(clear(onBearing(b + a, 24, 1.62), aim), 'intake ' + b + ' from ' + a).toBe(true);
+      }
+    }
+  });
+
+  it('walks from either south rib to its brake without spending a jump or dash on the terrace', () => {
+    for (const route of Object.values(BRAKE_ROUTES)) {
+      const mirror = (b: number) => route.brakeBearing === 90 ? b : 360 - b;
+      const [lo, hi] = brakeStair(route);
+      const start = onBearing(mirror(RIB_BEARINGS.southEast), 33.4, TERRACE.y);
+      place(start, yawTo(start, lo));
+      expect(run([onBearing(mirror(148), 31, TERRACE.y), onBearing(mirror(135), 30.5, TERRACE.y),
+        lo, hi, onBearing(route.brakeBearing, 32.5, LV.gantry)], 16, 0.8, false), 'stair ' + route.brakeBearing + ' at ' + here()).toBe(true);
+      const [x, y, z] = here();
+      const brake = route.brakeBearing === 90 ? SUMP_KETTLE_ANCHORS.lid_brake_1 : SUMP_KETTLE_ANCHORS.lid_brake_2;
+      expect(clear([x, y + 1.62, z], brake.at)).toBe(true);
+    }
+  });
+
+  it('reaches the deployed Packmule deck with a running jump from the boarding spur', async () => {
+    const { SumpExtraction, onExtractionRamp } = await import('../../../campaign/sump/extraction');
+    const rescue = new SumpExtraction(rig.ctx);
+    try {
+      rescue.update(DT, P(EXFIL_PATH.at(-1)!), 1, false);
+      physics.step(DT);
+      place([0, TERRACE.y, 32], 0);
+      hold('forward');
+      for (let i = 0; i < 70 && here()[2] > LAUNCH_Z + 0.55; i++) rig.step();
+      expect(rig.player.grounded).toBe(true);
+      tap('jump');
+      for (let i = 0; i < 65 && !rig.player.grounded; i++) rig.step();
+      expect(rig.player.grounded && onExtractionRamp(rig.player.position), 'landing ' + here()).toBe(true);
+    } finally {
+      hold('forward', false);
+      rescue.dispose();
     }
   });
 

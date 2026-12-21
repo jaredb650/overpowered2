@@ -1039,6 +1039,9 @@ export class EnemyManager implements EnemySystem {
     const px = e.position.x, py = e.position.y, pz = e.position.z;
     if (e.entrance !== 'none') {
       this.updateEntrance(e, dt);
+    } else if (e.boss?.drive) {
+      e.boss.drive(e, w, dt);
+      if (!e.alive) return;
     } else if (!(e.scriptedNpc && soldierOf(e)?.executing) && (this.seared(e) || e.burnCollapseAt > 0)) {
       updateMovement(e, w, dt, this.alive);
       updateContact(e, w);

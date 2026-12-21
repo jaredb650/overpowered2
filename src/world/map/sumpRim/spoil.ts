@@ -7,6 +7,7 @@ import type { Kit } from '../../kit/kit';
 import { rebar, truck } from '../../kit/props';
 import type { MapSpec } from '../spec';
 import { DRAIN } from './layout';
+import { reclaimer } from './reclaimer';
 import { crater, ground, hedgehog, mass, mound, paint, patch, quadTo, scree, TONE } from './parts';
 import { BERM, FACE as HEADING, GATES, HEAPS, LV, SPITTER_PERCHES, STRIKE_MARKS, SUMP_RIM_ANCHORS, SUMP_RIM_RACKS } from './plan';
 import { SUMP_ANCHORS, SUMP_RACKS } from '../../../campaign/sump/ids';
@@ -112,7 +113,22 @@ function berm(k: Kit, spec: MapSpec): void {
     for (const dz of [-1.56, 1.56]) g.cyl(x, 1.3, cz + dz, x, 1.3, cz + dz + Math.sign(dz) * 0.12, 0.22, 0.22, 8, true, true);
     g.use('emissiveRed').box(x, cut.height + 0.66, cz, 0.3, 0.05, 0.3, FACE.all);
   }
-  k.light(cx, cut.height + 1.5, cz + 2.5, 'red', 16, 12);
+  // Close the space above the sliding leaf. The slag crest carries a screen
+  // so the high walks cannot skip the gate, while leaving the leap visible.
+  k.noClimb(() => {
+    for (const b of BERM) {
+      const mid = (b.x0 + b.x1) / 2, w = (b.x1 - b.x0) / 2;
+      g.use('grate').tint(0.45).slab(mid, 6.5, cz, w, 2.5, 0.06, 3, FACE.nz | FACE.pz);
+      k.collide(mid, 6.4, cz, w, 2.6, 0.09, 'grate', false);
+      for (let x = b.x0; x < b.x1; x += 4) k.ibeam(x, 3.7, cz, x, 9.2, cz, 0.18, 0.2);
+      k.beam(b.x0, 9, cz, b.x1, 9, cz, 0.1, 0.12);
+    }
+    k.truss(cx - hw - 0.5, 6.6, cz, cx + hw + 0.5, 6.6, cz, 4.6, 1.4, 'steelDark', 0.18);
+    g.use('grate').tint(0.5).slab(cx, 6.5, cz, hw, 2.5, 0.06, 3, FACE.nz | FACE.pz);
+    k.collide(cx, 6.5, cz, hw, 2.5, 0.12, 'grate', false);
+  });
+  g.use('emissiveRed').tint(1).box(cx, 4.15, cz + 0.74, hw, 0.06, 0.04, FACE.all);
+  k.light(cx, cut.height + 1.5, cz + 2.5, 'red', 42, 16);
   patch(k, 'dirt', TONE.slagDark, cx - hw + 0.4, cz - 2.2, cx + hw - 0.4, cz + 2.6, 0.01);
   spec.plan?.gates.push({ x: cx, z: cz, yaw: cut.yaw, w: cut.width, bay: true });
   spec.plan?.doors.push({ x: cx, z: cz, dx: 0, dz: -1, w: cut.width });
@@ -217,8 +233,6 @@ function dressing(k: Kit, spec: MapSpec): void {
   k.geo.tint(1);
   spec.plan?.blocks.push({ x0: -51.8, z0: 24.2, x1: -42.2, z1: 27 }, { x0: 15.6, z0: 24.6, x1: 18.8, z1: 34.2 });
   // Sheet-iron huts the tip crews left: they come apart under fire.
-  spec.shack(-12.5, 46, 0, 'sheet', 0, [0.5, 0.54, 0.6]);
-  spec.shack(-29.6, 33.5, Math.PI / 2, 'sheet', 0, [0.42, 0.48, 0.56]);
   spec.shack(-22, 26, HEADING.north, 'sheet', 0, [0.56, 0.5, 0.46]);
   // Old obstacle line the works never cleared.
   for (const [x, z, yaw] of [[-42.6, 49.2, 0.4], [3.4, 40, 1.1], [16.4, 38.6, 0.2], [-9.6, 39, 2.0]] as const) hedgehog(k, x, 0, z, yaw);
@@ -233,4 +247,5 @@ export function authorRimSpoil(k: Kit, spec: MapSpec): void {
   drain(k);
   burntDocket(k, spec);
   dressing(k, spec);
+  reclaimer(k, spec);
 }

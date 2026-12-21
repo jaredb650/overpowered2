@@ -4,8 +4,8 @@
  *   AIRLOCK   steel, 12 m by 16 m under a 4.5 m roof. Four yellow decon bars overhead, a sealed blast door behind and the
  *             inner gate ahead.
  *   YARD      four lines of conveyor in two halves with a cross aisle between them, HOLDFAST 7742-F crates on the belts
- *             and stacked behind their south ends, meat rails under the roof, sorting chutes in the west wall. The five
- *             aisles between the belts are the Bailiffs' firing lanes: painted, numbered and kept clear.
+ *             and stacked behind their south ends, meat rails under the roof, sorting chutes in the west wall. An inspection
+ *             bridge over the cross aisle lets the player switch flanks above the Butcher.
  *   CULL ROOM tiled, red-lit, 10 m by 12 m: the Hook Butcher's door.
  */
 import { FACE } from '../../kit/geo';
@@ -148,6 +148,48 @@ function chute(k: Kit, x: number, z: number, n: number): void {
   k.pop();
 }
 
+/** Sorting inspection. Enter up the west flight from decon, look straight
+ * down the axes of the belts, then drop behind the east wave or take the
+ * opposite stair to the shutter. Both long sightlines underneath stay open. */
+function inspection(k: Kit, spec: MapSpec): void {
+  const g = k.geo, y = LV.sorter, z = 42;
+  k.catwalk(-16, z, 16, z, y, 3, 'none');
+  spec.plan?.decks.push({ x0: -16, x1: 16, z0: z - 1.5, z1: z + 1.5 });
+  for (const s of [-1, 1]) {
+    const x = s * 14.5, head = z - s * 1.5, foot = head - s * 6.5;
+    k.stairs(x, foot, F, x, head, y, 3);
+    spec.plan?.decks.push({ x0: x - 1.5, x1: x + 1.5, z0: Math.min(head, foot), z1: Math.max(head, foot) });
+    k.rail([16 * s, y, head, 16 * s, y, z + s * 1.5, 12.9 * s, y, z + s * 1.5]);
+    // A sprint up the incline launches the player. Catch them on the landing.
+    g.use('grate').tint(0.65).slab(x, y + 1.2, z + s * 1.5, 1.5, 1.2, 0.04, 2, FACE.nz | FACE.pz);
+    k.collide(x, y + 1.2, z + s * 1.5, 1.5, 1.2, 0.05, 'grate', false);
+    k.beam(x - 1.5, y + 2.4, z + s * 1.5, x + 1.5, y + 2.4, z + s * 1.5, 0.05, 0.06);
+    k.rail([-13 * s, y, head, 13 * s, y, head]);
+    mark(k, 'hazard', 0.9, x - 1.5, foot - 0.25, x + 1.5, foot + 0.25, F + 0.018);
+    for (const edge of [-1, 1]) {
+      const az = z + edge * 1.5;
+      k.ibeam(s * 16, y - 0.23, az, s * 16, CEIL.yard, az, 0.14, 0.12);
+      k.ibeam(0, y - 0.18, az, s * 16, y - 0.18, az, 0.35, 0.14);
+      g.use('emissiveOrange').tint(1).box(s * 8, y - 0.2, az, 7.88, 0.024, 0.09, FACE.pz | FACE.nz);
+    }
+    // Shielded viewing stations flank the gap in the middle of the bridge.
+    k.push(s * 4, y, z + s * 1.28);
+    g.use('panel').tint(0.42, 0.5, 0.57).bevel(0, 0.52, 0, 1.8, 0.52, 0.19, 0.08);
+    g.use('hazard').tint(0.8).box(0, 0.84, 0, 1.75, 0.08, 0.2, FACE.pz | FACE.nz);
+    k.collide(0, 0.52, 0, 1.8, 0.52, 0.19, 'metal');
+    k.pop();
+    lamp(k, x, CEIL.yard - 1.1, foot - s, 0, 2.2, 'cyan', 45, 15, 0.9);
+  }
+  lamp(k, 0, y - 0.38, z, 0, 4.8, 'red', 16, 10);
+  // Tracks left by the hooks going into the cull room.
+  for (let i = 0; i < 18; i++) {
+    const f = i / 17, x = 16 + f * 12, az = 41.2 - f + Math.sin(f * 8) * 0.25;
+    g.use('paintRed').tint(0.32, 0.017, 0.021).lathe([0.12 + f * 0.4, 0.017, 0.01, 0.017], x, 0, az, 8, false);
+  }
+  g.tint(1);
+  k.light(26.7, 2.25, 40, 'red', 26, 12);
+}
+
 function yard(k: Kit, spec: MapSpec): void {
   const g = k.geo;
   const { x0, x1, z0, z1 } = YARD;
@@ -198,9 +240,14 @@ function yard(k: Kit, spec: MapSpec): void {
   // Sorting chutes in the west wall, either side of the cross aisle.
   [32.5, 37, 47, 51.5].forEach((z, i) => chute(k, x0, z, i + 1));
 
+  inspection(k, spec);
+
   // Roof: three trusses, four meat rails over the lines and one transfer rail over the cross aisle.
   for (const tz of [30, 42, 54]) k.truss(x0, top - 0.7, tz, x1, top - 0.7, tz, 1.0, 0.6, 'steelDark', 0.08);
-  for (const rx of [-20, -9, 9, 20]) hookRail(k, rx, z0 + 2, rx, z1 - 2, F + 6.3, top, 2.4, 0.22);
+  for (const rx of [-20, -9, 9, 20]) {
+    hookRail(k, rx, z0 + 2, rx, 40, F + 6.3, top, 2.4, 0.48);
+    hookRail(k, rx, 44, rx, z1 - 2, F + 6.3, top, 2.4, 0.48);
+  }
   hookRail(k, x0 + 1, 42, x1 - 1, 42, F + 6.05, top, 3.2, 0);
 
   // Floor paint. The lanes: a line down both sides of every belt, a number and a chevron at the foot of each aisle.
@@ -228,7 +275,7 @@ function yard(k: Kit, spec: MapSpec): void {
   for (const s of [1, -1]) numerals(k, '3', s * 6.6, F + 2.9, z0 + 0.03, 1.6, [0.8, 0.66, 0.2]);
 
   // Sodium: six high-bays between the trusses, and a smaller lamp over each gate.
-  for (const x of [-14.5, 0, 14.5]) for (const z of [35.5, 49]) lamp(k, x, top - 1.1, z, 0, 2.6, 'sodium', 52, 21, 0.9);
+  for (const x of [-14.5, 0, 14.5]) for (const z of [35.5, 49]) lamp(k, x, top - 1.1, z, 0, 2.6, x === 0 ? 'white' : 'sodium', x === 0 ? 48 : 31, 19, 0.9);
   lamp(k, 0, F + 6.5, z0 + 0.9, 0, 3, 'sodium', 22, 12);
   lamp(k, 0, F + 4.6, z1 - 0.7, 0, 2.2, 'sodium', 18, 10);
   g.tint(1);

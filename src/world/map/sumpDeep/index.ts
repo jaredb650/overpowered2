@@ -12,8 +12,8 @@
  * gate in it is centred on the gate, so the leaf slides inside the wall.
  *
  * Light: dim amber in the Flare Line, the boil's glow under the bridge, nothing baked in the Tallow Line (its eight
- * lamps are `SUMP_DEEP_TALLOW_LAMPS`: mounts here, the lamps themselves hung and put out by the mission), nothing in the
- * Press Hall but the gold round the exit.
+ * lamps are `SUMP_DEEP_TALLOW_LAMPS`: mounts here, the lamps themselves hung and put out by the mission), the inspection ring and
+ * red press lights in the hall, then the gold round the exit.
  */
 import * as THREE from 'three';
 import type { SpawnPoint } from '../../../core/contracts';
@@ -112,6 +112,7 @@ function views(spec: MapSpec): void {
   look('flare', -58, 0, 40, -20, 1.8, 40);
   look('spill', -40, 0, 41, -32, 2.6, 39.4);
   look('bay', -12, 0, 41, -15, 1.4, 34);
+  look('return', -15, 0, 33.5, 8, 1.4, 33.5);
   look('crew', 8, 0, 39, 14, 1, 44);
   look('corner', 24, 0, 41, 25, 1.6, 20);
   look('bridgeIn', 25, 0, 18, 25, 1.4, -22);
@@ -130,6 +131,7 @@ function views(spec: MapSpec): void {
   look('pressLock', -57, 0, -25, -57, 1.5, -10);
   look('pressBalcony', -57, 0, -15, -66, 8, 8);
   look('pressFloor', -40, -4, -8, -72, 2, 14);
+  look('gallery', -42, 0, -4, -64, 5, 6);
   look('hook', -58, -4, -2, -64, 14, 6);
   look('presses', -64, -4, 2, -66, 2, 26);
   look('bulkhead', -78, -4, 6, -96, -1.5, 6);

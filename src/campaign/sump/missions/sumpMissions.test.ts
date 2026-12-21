@@ -15,6 +15,7 @@ import {
   SUMP_NEW_ENEMIES,
   SUMP_SECTIONS,
   SUMP_SECTIONS_BY_MAP,
+  SUMP_EXTRA_CALLS,
   SUMP_SIGNALS,
   SUMP_SPEAKERS,
   SUMP_VARIANTS,
@@ -206,8 +207,11 @@ describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
     expect(new Set([...spokenInBeats, ...usedRedeploy]).size).toBe(137);
   });
 
-  it('uses only canonical SUMP_CALLS and SUMP_SIGNALS and exercises every registered call & signal', () => {
+  it('covers the mission signals and leaves visor pulses and airstrikes to the boss controller', () => {
     const knownCalls = new Set<string>(Object.values(SUMP_CALLS));
+    knownCalls.delete(SUMP_CALLS.visorInterferencePulse);
+    knownCalls.add(SUMP_EXTRA_CALLS.remainderWake);
+    knownCalls.add(SUMP_EXTRA_CALLS.vatStatsInject);
     const knownSignals = new Set<string>(Object.values(SUMP_SIGNALS));
     const usedCalls = new Set<string>();
     const usedSignals = new Set<string>();
@@ -227,6 +231,9 @@ describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
       }
     }
 
+    const kettle = collectSteps(sumpKettleMission);
+    expect(kettle.filter(s => s.do === 'call' && s.name === SUMP_EXTRA_CALLS.remainderWake)).toHaveLength(1);
+    expect(kettle.some(s => s.do === 'squad' && s.men.includes(SUMP_NEW_BOSSES.remainder))).toBe(false);
     expect(usedCalls).toEqual(knownCalls);
     expect(usedSignals).toEqual(knownSignals);
   });

@@ -230,7 +230,8 @@ export class HudState {
     const e = ctx.enemies as unknown as Record<string, unknown>;
     this.remaining = typeof waves.remaining === 'number' ? waves.remaining : num(e.remaining, 0);
     this.enemies = Array.isArray(e.alive) ? (e.alive as EnemyInstance[]) : NO_ENEMIES;
-    const otBoss = typeof e.overtimeBossHud === 'function' ? (e.overtimeBossHud as () => unknown)() : e.overtimeBossHud;
+    const otBoss = ctx.campaign?.bossHud ??
+      (typeof e.overtimeBossHud === 'function' ? (e.overtimeBossHud as () => unknown)() : e.overtimeBossHud);
     this.overtimeBoss = otBoss && typeof (otBoss as OvertimeBossHud).name === 'string' && Array.isArray((otBoss as OvertimeBossHud).pips)
       ? (otBoss as OvertimeBossHud)
       : null;

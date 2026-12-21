@@ -555,7 +555,8 @@ export class HoundAnimator implements CharacterAnimation {
       aimY * 0.55 + idleScan * 0.6,
       0,
     );
-    const idleJaw = 0.16 + Math.sin(this.time * 2.6) * 0.05 + clamp(speed / 12, 0, 0.22);
+    // The opposing hooks already clear each other in bind. Add only breathing and panting here.
+    const idleJaw = 0.045 + Math.sin(this.time * 2.6) * 0.032 + clamp(speed / 32, 0, 0.15);
     setHingeX(this.bones[H.jaw]!, idleJaw, HOUND_HINGE_LIMITS.jaw.min, HOUND_HINGE_LIMITS.jaw.max);
 
     // Forelimbs: upper arm swings forward/back; elbow (`lowerF*`) bends BACKWARD (+X in [0, 2.2]).
@@ -690,8 +691,9 @@ export class HoundAnimator implements CharacterAnimation {
           setEulerQ(this.bones[H.chest]!, 0.16 * arc, 0, 0);
           setEulerQ(this.bones[H.neck]!, -0.22, 0, 0);
           setEulerQ(this.bones[H.head]!, -0.1, 0, 0);
-          // Jaw wide open at 0.8 rad during leap.
-          setHingeX(this.bones[H.jaw]!, 0.8, HOUND_HINGE_LIMITS.jaw.min, HOUND_HINGE_LIMITS.jaw.max);
+          // Open off the crouch and snap the trap shut on the bite marker.
+          const gape = lerp(0.35, 0.8, smoothstep(0.25, 0.38, t)) * (1 - smoothstep(0.725, 0.8, t));
+          setHingeX(this.bones[H.jaw]!, gape, HOUND_HINGE_LIMITS.jaw.min, HOUND_HINGE_LIMITS.jaw.max);
           if (!flMissing) {
             setEulerQ(this.bones[H.upperFL]!, -1.05, 0, 0.12);
             setHingeX(this.bones[H.lowerFL]!, 0.28, HOUND_HINGE_LIMITS.foreElbow.min, HOUND_HINGE_LIMITS.foreElbow.max);
@@ -710,7 +712,7 @@ export class HoundAnimator implements CharacterAnimation {
           // Bite snap on landing.
           const u = clamp((t - 0.8) / 0.1, 0, 1);
           pelvis.position.y = this.restPelvisY - 0.08 * (1 - u);
-          setHingeX(this.bones[H.jaw]!, lerp(0.8, 0.08, u), HOUND_HINGE_LIMITS.jaw.min, HOUND_HINGE_LIMITS.jaw.max);
+          setHingeX(this.bones[H.jaw]!, 0.05 * u, HOUND_HINGE_LIMITS.jaw.min, HOUND_HINGE_LIMITS.jaw.max);
         }
         break;
       }
@@ -751,7 +753,7 @@ export class HoundAnimator implements CharacterAnimation {
         setEulerQ(this.bones[H.chest]!, 0.08, shakeYaw * 0.35, 0);
         setEulerQ(this.bones[H.neck]!, -0.1, shakeYaw * 0.5, 0);
         setEulerQ(this.bones[H.head]!, 0.05, shakeYaw, shakeYaw * 0.22);
-        setHingeX(this.bones[H.jaw]!, 0.32, HOUND_HINGE_LIMITS.jaw.min, HOUND_HINGE_LIMITS.jaw.max);
+        setHingeX(this.bones[H.jaw]!, 0.035 + 0.065 * Math.abs(shakeYaw), HOUND_HINGE_LIMITS.jaw.min, HOUND_HINGE_LIMITS.jaw.max);
         // Hind limbs braced firmly backward.
         setEulerQ(this.bones[H.thighBL]!, 0.48, 0, 0.12);
         setHingeX(this.bones[H.shinBL]!, -0.55, HOUND_HINGE_LIMITS.hindShin.min, HOUND_HINGE_LIMITS.hindShin.max);

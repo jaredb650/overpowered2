@@ -104,10 +104,28 @@ function tunnel(k: Kit): void {
   floor.build(k, 'metal');
   sheet.build(k, 'concrete');
 
+  // The last production line is growing into the roof. Clumps form between the steel hoops, never in the cache.
+  for (const i of [2, 6, 10, 21, 25, 29]) {
+    const side = i % 3 === 0 ? -1 : 1;
+    for (let j = 0; j < 7; j++) {
+      const t = i + j * 0.25, s = side * (1.9 - j * 0.35);
+      const root = at(t, s, 4.83), knee = at(t + 0.1, s - side * 0.26, 4.05 + 0.16 * Math.sin(j));
+      const tip = at(t + 0.36, s - side * 0.52, 2.92 + ((i + j * 3) % 5) * 0.22);
+      use(k, 'rust', j % 2 ? [0.45, 0.16, 0.11] : TINT.soot);
+      g.cyl(...root, ...knee, 0.42, 0.21, 7, false, true);
+      g.cyl(...knee, ...tip, 0.21, 0.024, 7, false, true);
+    }
+    for (const s of [-1, 1]) {
+      const points = [];
+      for (let j = -4; j <= 4; j++) points.push(...at(i + j / 4, s * (2.95 - Math.cos(j / 2) * 0.24), 3.15 + Math.sin(j) * 0.17));
+      use(k, 'rubber', TINT.soot).tube(points, 0.16, 7);
+    }
+  }
+  g.tint(1);
   // Gold coming up: dim at the top, strong at the door.
   for (let i = 2; i < N; i += 4) {
     const p = at(i, 0, 3.5);
-    k.light(p[0], p[1], p[2], GLOW.gold, 12 + (30 * i) / N, 10);
+    k.light(p[0], p[1], p[2], i === 10 || i === 22 ? GLOW.moon : GLOW.gold, 12 + (30 * i) / N, 10);
   }
 }
 

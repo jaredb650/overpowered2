@@ -362,6 +362,11 @@ export class GameHost implements MissionHost {
     this.tagging = head.tag;
     const body = this.ctx.enemies.spawn(head.men[head.seat]!, _v);
     this.tagging = null;
+    // A skipped Sump boss can never emit its completion signal. Retry the same seat after the pool drains.
+    if (!body && (head.tag === 'lip_jugg_1' || head.men[head.seat] === 'misprint' || head.men[head.seat] === 'damaged_titan')) {
+      this.arrivalClock = MAN_GAP;
+      return;
+    }
     // The pool is full. This man does not exist, and must not hold the mission open.
     if (!body) this.runner.unitGone(head.tag, false, '');
     else if (head.light) this.strip(body as Enemy);

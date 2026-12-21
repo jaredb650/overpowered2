@@ -253,18 +253,84 @@ function pots(k: Kit): void {
   }
 }
 
-/**
- * The Kettle's own light. The trenches and the pots are where it comes from; these carry it to the walls and up under the
- * roof, the way hot tallow lights the smoke over it. Gold low down, deeper amber under the roof, nothing cold.
- */
+/** A radial furnace behind each intake. The vanes close like teeth around a black flue.
+ * Each has one, two or three pilot slits, repeated on its trench to identify it from across the room. */
+function furnaces(k: Kit): void {
+  const g = k.geo;
+  REMAINDER.intakeBearings.forEach((b, index) => onRay(k, b, () => {
+    const x = WALL_R - 0.8, y = 6.1;
+    use(k, 'steelDark', TINT.steelDark).cyl(x - 0.28, y, 0, WALL_R + 0.22, y, 0, 4.16, 4.48, 36, true, false);
+    use(k, 'rubber', TINT.soot, 0.32).cyl(x - 0.36, y, 0, x - 0.28, y, 0, 3.25, 3.4, 36, true, false);
+    // The lip, annular pilot flame and twelve closing jaws, facing inward.
+    k.push(x, y, 0, 0, Math.PI / 2);
+    use(k, 'rust', TINT.rust, 0.8).lathe([4.28, 0, 4.28, 0.58, 4.08, 0.86, 3.55, 0.86, 3.4, 0.45], 0, 0, 0, 36);
+    g.use('emissiveOrange').tint(1).lathe([3.4, 0.5, 3.07, 0.5], 0, 0, 0, 48);
+    for (let j = 0; j < 12; j++) {
+      k.push(0, 0, 0, Math.PI * j / 6);
+      use(k, 'steelDark', TINT.steel).cyl(3.68, 0.96, 0, 1.4, 0.56, 0.49, 0.52, 0.04, 5, true, true);
+      use(k, 'steel', TINT.cold).cyl(3.84, 0.77, 0, 3.84, 1.4, 0, 0.18, 0.15, 8, false, true);
+      k.pop();
+    }
+    k.pop();
+    // The flue is above head height. Its cheek pipes stand clear of the circular running lane.
+    k.collide(x - 0.16, y, 0, 0.94, 3.7, 3.7, 'metal', false);
+    for (const side of [-1, 1]) {
+      const z = side * 4.9;
+      use(k, 'rust', TINT.rust).cyl(x, 0, z, x, 11.3, z, 0.49, 0.49, 12, false, false);
+      for (const h of [0.5, 3.5, 8.7, 10.6]) g.cyl(x, h, z, x, h + 0.24, z, 0.66, 0.66, 12, true, true);
+      k.collide(x, 5.6, z, 0.53, 5.6, 0.53, 'metal');
+    }
+    for (let n = 0; n <= index; n++) {
+      const offset = (n - index / 2) * 0.45;
+      g.use('emissiveRed').tint(1).box(x - 0.43, y, offset, 0.02, 0.8, 0.058, FACE.nx);
+      for (const side of [-1, 1]) {
+        g.use('emissiveOrange').tint(1).box(26 + offset, 0.021, side * 1.86, 0.07, 0.004, 0.4, FACE.py);
+      }
+    }
+    k.light(x - 3, y, 0, 0xff3413, 123, 15);
+  }));
+  g.tint(1);
+}
+
+/** The crown of return lines points down at the column. Sagging hoses, nested reducer bells and calcified drips.
+ * Leave the south flight path, both brake bays and the entire radius of the Bore clear. */
+function returnLines(k: Kit): void {
+  const g = k.geo;
+  for (const b of [18, 49, 66, 116, 142, 218, 244, 294, 311, 342]) {
+    onRay(k, b, () => {
+      const x = 20.8, bottom = b % 2 ? 20.8 : 23.2;
+      for (const s of [-1, 1]) {
+        const z = 0.84 * s;
+        use(k, 'steelDark', TINT.coldDark).tube([32, 25.5, z, 28, 24.6, z, 25.5, 24.6, z, 23, 26, z, x, 26.4, z, x, 28.9, z], 0.32, 10);
+        use(k, 'rust', TINT.soot).tube([32, 25.5, z, 29, 23.5, z * 2, 26.5, 23.3, z * 2, 23, 24, z, x, bottom + 1, 0], 0.11, 6);
+      }
+      use(k, 'steelDark', TINT.steel).lathe([
+        0.82, 0.13, 1.28, 0, 1.48, 0.22, 1.48, 0.56, 0.92, 1.28, 0.92, 3.2, 1.23, 3.46, 1.23, 29 - bottom,
+      ], x, bottom, 0, 16);
+      g.use('emissiveRed').tint(1).lathe([1.49, 0.26, 1.49, 0.37], x, bottom, 0, 16);
+      for (let j = 0; j < 9; j++) {
+        const a = Math.PI * j * 2 / 9, dx = Math.cos(a), dz = Math.sin(a);
+        use(k, 'rust', [0.56, 0.22, 0.16]).cyl(x + dx, bottom + 0.2, dz, x + dx * 0.78,
+          bottom - 0.65 - ((j * 3 + b) % 7) * 0.33, dz * 0.78, 0.18, 0.014, 6, false, true);
+      }
+      // Prism vertices are already in world space, unlike the surrounding local geometry.
+      const [px, , pz] = ring(b, x, 0);
+      k.collidePrism(px, pz, bottom, 29, 1.12, 12, 'metal', false);
+      k.light(x + 2.5, bottom + 1.3, 0, 0x6cacff, 68, 13);
+    });
+  }
+  g.tint(1);
+}
+
+/** Heat at floor level, cold reflected light in the dome, a pocket of shadow under each terrace. */
 function glow(k: Kit): void {
   for (let i = 0; i < 6; i++) {
     const [x, , z] = ring(i * 60 + 30, 17, 0);
-    k.light(x, 8.5, z, GLOW.gold, 170, 30);
+    k.light(x, 7, z, GLOW.gold, 114, 24);
   }
   for (let i = 0; i < 8; i++) {
     const [x, , z] = ring(i * 45 + 22.5, 23, 0);
-    k.light(x, 21, z, GLOW.amber, 55, 17);
+    k.light(x, 21, z, GLOW.moon, 55, 17);
   }
 }
 
@@ -274,5 +340,7 @@ export function authorCavern(k: Kit): void {
   walls(k);
   roof(k);
   pots(k);
+  furnaces(k);
+  returnLines(k);
   glow(k);
 }

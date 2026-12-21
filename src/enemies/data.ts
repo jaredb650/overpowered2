@@ -524,6 +524,8 @@ const damaged_titan: EnemyDef = {
 const misprint: EnemyDef = {
   ...juggernaut,
   id: 'misprint',
+  plates: undefined,
+  poise: Infinity,
   name: 'Batch 7712-Ø "The Misprint"',
   hp: 4000,
   speed: 3.4,

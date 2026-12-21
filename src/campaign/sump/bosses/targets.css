@@ -1,0 +1,28 @@
+/* Leave room between the Sump fight meter and radio for the room title. */
+.hud:has(.ms):has(.boss[style*="display: block"]) .banners { top: 11.8rem; }
+
+.sump-target {
+  position: absolute;
+  transform: translate(-50%, -100%) translateY(-30px);
+  color: #ffd591;
+  font: 700 11px/1.35 monospace;
+  letter-spacing: .12em;
+  text-shadow: 0 1px 3px black;
+  padding: 1px 5px 4px;
+  background: linear-gradient(90deg, #ffb04b var(--hp), #4b2b1f var(--hp)) bottom / 100% 2px no-repeat, #190e09c9;
+  pointer-events: none;
+}
+.sump-target::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 5px);
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: translateX(-50%) rotate(45deg);
+}
+.sump-target.edge { transform: translate(-50%, -50%); }
+.sump-target.edge::after { top: 50%; transform: translate(-50%,-50%) rotate(var(--aim)) translateX(43px) rotate(-45deg); }
+.sump-target.hit { color: white; background-color: #8e3718; }

@@ -492,6 +492,7 @@ describe('SumpDirector — Part 2 (sump_works): Misprint Boss, Vat Gallery Stats
         SUMP_WEAKSPOTS.misprintWinchShutter,
       );
       expect(winchRes.destroyed).toBe(true);
+      expect(director.bossHud?.pips.filter(p => p.broken)).toHaveLength(w + 1);
 
       // Step through winch_cut recovery animation
       for (let i = 0; i < 30; i++) director.update(0.1);
@@ -519,7 +520,7 @@ describe('SumpDirector — Part 2 (sump_works): Misprint Boss, Vat Gallery Stats
     events.emit('enemy:killed', {});
     events.emit('enemy:killed', {});
     director.recordLimbSever(18);
-    events.emit('gore:sever', {});
+    events.emit('enemy:severed', {});
 
     expect(director.call(SUMP_EXTRA_CALLS.vatStatsInject)).toBe(true);
 
@@ -664,6 +665,8 @@ describe('SumpDirector — Part 4 (sump_kettle): Remainder Boss, Bore Airstrikes
     }
     expect(signals).toContain(SUMP_SIGNALS.remainderIntakesDown);
     expect(remainder.getPhase()).toBe('arrears');
+    expect(director.bossHud?.health).toBeCloseTo(2 / 3);
+    expect(director.bossHud?.pips.map(p => p.label)).toEqual(['L ARM', 'R ARM']);
 
     // Step past arm emergence
     for (let i = 0; i < 35; i++) director.update(0.1);
@@ -681,6 +684,8 @@ describe('SumpDirector — Part 4 (sump_kettle): Remainder Boss, Bore Airstrikes
     expect(signals).toContain(SUMP_SIGNALS.remainderArmsDown);
     expect(remainder.getPhase()).toBe('open_lid');
 
+    expect(director.bossHud?.health).toBeCloseTo(1 / 3);
+    expect(director.bossHud?.pips).toHaveLength(3);
     // Step past crown open & lid brace
     for (let i = 0; i < 35; i++) director.update(0.1);
 
@@ -705,6 +710,7 @@ describe('SumpDirector — Part 4 (sump_kettle): Remainder Boss, Bore Airstrikes
     expect(airstrikeSpy).toHaveBeenCalledTimes(3);
     expect(signals).toContain(SUMP_SIGNALS.remainderDead);
     expect(remainder.getPhase()).toBe('dead');
+    expect(director.bossHud).toBeNull();
   });
 
   it('orchestrates Phase 2 tag-peel, Section 19 ORION -> Seraphim hijack, 48-city wall mesh, Council reclaim, Packmule extraction, and mission completion', () => {
