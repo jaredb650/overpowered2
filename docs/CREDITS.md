@@ -685,13 +685,15 @@ Generated via ElevenLabs Sound Generation under the owner's account (2026-12-10)
 
 ### Frame sound effects
 
-The owner’s ElevenLabs Sound Generation account supplied twelve Frame sound effects.
+The owner’s ElevenLabs Sound Generation account supplied sixteen Frame sound effects.
 The source takes are `arc.mp3`, `blade.mp3`, `hydraulics.mp3`, `idle.mp3`, `plate.mp3`, `ram.mp3`,
-`turbine.mp3`, `valve.mp3`, `roundhouse.mp3`, `knuckle.mp3`, `breaker.mp3` and `shear.mp3` in `tools/audio/frame`.
+`turbine.mp3`, `valve.mp3`, `roundhouse.mp3`, `knuckle.mp3`, `breaker.mp3`, `shear.mp3`,
+`monitor.mp3`, `raster.mp3`, `spool.mp3` and `link.mp3` in `tools/audio/frame`.
 The offline mix script `tools/audio/frame_sounds.py`
 combines these with existing OP2 vehicle, industrial, office, impact, weapon, burn, katana and TIAMAT
 effects. It lists every contributing source by file. The shipped files in `public/audio/sfx/frame` are
 
+- `monitor.mp3`, `spool.mp3`, `link.mp3`
 - `armor_1.mp3`, `armor_2.mp3`, `armor_3.mp3`, `blade_1.mp3`, `blade_2.mp3`
 - `blade_3.mp3`, `blade_loop.wav`, `boost.mp3`, `boot.mp3`, `cleave.mp3`
 - `coast.mp3`, `core_loop.wav`, `crush.mp3`, `dive.mp3`, `eject.mp3`

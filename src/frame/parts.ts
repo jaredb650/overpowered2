@@ -77,7 +77,9 @@ export interface FrameHullHud {
   pod: number;
   cracks: number;
   rearFlash: number;
-  /** 0..1 while the cockpit boot sequence runs, 1 once online. */
+  /** 0..1 while the first-person monitor acquires the outside view. */
+  display?: number;
+  /** 0..1 for the equipment self-test after the monitor locks. */
   boot: number;
   /** True during Old Mother's hull breach grab before eject. */
   breach: boolean;

@@ -224,6 +224,14 @@ export class InstrumentGlass {
 
   update(seat: GunnerSeat, h: FrameHullHud, hint: string, pressed: number, dt: number): void {
     const t = h.boot;
+    if (t === 0) {
+      if (this.last !== 0) {
+        this.rect(0, 0, W, H, '#030909');
+        this.material.map!.needsUpdate = true;
+        this.last = 0;
+      }
+      return;
+    }
     if (t === this.last && !dt && this.pressed === pressed && this.hint === hint) return;
     this.time += dt;
     if (t >= 1 && this.last === 1 && this.time < 1 / 24 && hint === this.hint && pressed === this.pressed) return;
@@ -238,12 +246,12 @@ export class InstrumentGlass {
     // actual damage and targeting state, even when the startup controls have stowed.
     this.begin(GLASS.bus);
     this.bar(3, 4, 79, 11, 5, t < ONLINE ? t / ONLINE : h.hp / h.max, h.hp < h.max * .3 ? RED : AMBER);
-    this.end(GLASS.bus);
+    this.end(GLASS.bus, (t - .12) / .05);
     this.begin(GLASS.optic);
     this.bar(3, 4, 79, 11, 5, clamp((t - .4) / .4), h.focus ? INK : AMBER);
-    this.end(GLASS.optic);
+    this.end(GLASS.optic, (t - .55) / .08);
     if (t < 1) this.startup(t);
-    this.controls(hint, pressed);
+    this.controls(hint, pressed, t);
     this.material.map!.needsUpdate = true;
   }
 
@@ -255,7 +263,7 @@ export class InstrumentGlass {
     this.text(online ? 'D4   /   ONLINE' : message, 7, 12, 14, online ? INK : AMBER, 204);
     this.text('SYS-04', 337, 12, 12, DIM, 80, true);
     this.bar(7, 25, 332, 10, 44, t / ONLINE, online ? INK : AMBER);
-    this.end(GLASS.boot);
+    this.end(GLASS.boot, t / .05);
     this.begin(GLASS.switches);
     for (let i = 0; i < CIRCUITS.length; i++) {
       const circuit = CIRCUITS[i]!;
@@ -263,10 +271,10 @@ export class InstrumentGlass {
       this.rect(x, 4, 9, 13, t >= circuit.at ? INK : AMBER);
       this.text(circuit.name, x + 14, 11, 13, WHITE);
     }
-    this.end(GLASS.switches);
+    this.end(GLASS.switches, (t - .035) / .045);
   }
 
-  private controls(hint: string, pressed: number): void {
+  private controls(hint: string, pressed: number, t: number): void {
     if (this.hint !== hint) {
       this.hint = hint;
       this.prompts = hint.toUpperCase().split(' // ');
@@ -280,6 +288,6 @@ export class InstrumentGlass {
       this.rect(x, y, width - 3, 24, held ? AMBER : '#223633');
       this.text(this.prompts[i]!, x + 4, y + 12, 13, held ? '#091815' : i < split ? WHITE : AMBER, width - 12);
     }
-    this.end(GLASS.keys);
+    this.end(GLASS.keys, (t - .41) / .14);
   }
 }

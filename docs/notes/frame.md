@@ -194,10 +194,10 @@ Outside `src/frame/`: the `frame` tone and Hull Integrity bar in `src/vehicles/h
 
 ## How it works
 
-**Cockpit startup.** Boarding starts a 2.4 s instrument check visible in first person. The five switch contacts in
+**Cockpit startup.** Boarding starts with 150 ms of black in first person. The window flickers into sync
+by 700 ms, then the equipment runs a 2.4 s instrument check. The five switch contacts in
 `ignition.ts` drive the sounds and the switch bank. Standard canopy glare shields retract, the two lower screens
-power up independently, and the sight aligns. The extra switches retract once online. Movement, firing, target markers
-and warnings stay live. The scripted kneeling rise and Foreclosure damage grace use a separate clock.
+power up independently, and the sight aligns. The extra switches retract once online. Movement and firing stay live throughout. The scripted kneeling rise and Foreclosure damage grace use a separate clock.
 In first person, `instruments.ts` mounts the 3D rack in the view scene. `instrumentGlass.ts` paints one shared
 texture for the arm counters, fire control, damage schematic, drive readouts, instrument faces and key strip.
 The gauges and switches move independently. Third person hides the whole rack and shows flat ammunition and

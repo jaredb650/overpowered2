@@ -564,7 +564,7 @@ export class GunnerHud implements SeatPanel {
 
   hideInstruments(): void {
     if (this.instruments) this.instruments.root.visible = false;
-    this.console.sweep.hidden = true;
+    this.console.hide();
   }
 
   private measure = (): void => {
@@ -949,7 +949,7 @@ export class GunnerHud implements SeatPanel {
       const { render, time } = this.ctx;
       this.instruments ??= new FrameInstruments(render.viewScene);
       this.instruments.update(render.viewCamera, seat, h, this.console.hint, this.console.pressed, time.paused ? 0 : time.dt);
-    } else this.hideInstruments();
+    } else if (this.instruments) this.instruments.root.visible = false;
   }
 
   private markTargets(marks: readonly MissileTarget[]): void {

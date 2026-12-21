@@ -1,6 +1,6 @@
 import type { Action, InputSystem } from '../core/contracts';
 import { clamp } from '../core/math';
-import { ONLINE } from '../frame/ignition';
+import { BLACK_SECONDS, DISPLAY_SECONDS, ONLINE } from '../frame/ignition';
 import type { FrameHullHud } from '../frame/parts';
 import { div, Flag } from '../ui/dom';
 
@@ -8,7 +8,9 @@ const ACTIONS: Action[] = ['jump', 'slide', 'dash', 'sonar', 'melee', 'streak', 
 
 /** Shared aim point, separate pilot and chase layouts. In chase view there is no boot overlay. */
 export class FrameConsole {
-  readonly sweep = div('fc-sweep', div('fc-wing'), div('fc-wing'));
+  private readonly display = div('fc-display', div('fc-raster'), div('fc-beam'));
+  private lastDisplay = -1;
+  private readonly sweep = div('fc-sweep', div('fc-wing'), div('fc-wing'));
   private readonly external: Flag;
   private readonly keys: { action: Action; bit: number }[] = [];
   private lastAlignment = -1;
@@ -17,7 +19,23 @@ export class FrameConsole {
 
   constructor(host: HTMLElement) {
     this.external = new Flag(host, 'frame-chase');
-    host.append(this.sweep);
+    this.hide();
+    host.append(this.sweep, this.display);
+  }
+
+  hide(): void {
+    this.display.hidden = this.sweep.hidden = true;
+    this.lastDisplay = this.lastAlignment = -1;
+  }
+
+  private picture(progress: number): void {
+    if (progress === this.lastDisplay) return;
+    this.lastDisplay = progress;
+    this.display.hidden = progress >= 1;
+    if (this.display.hidden) return;
+    // Drive the paused CRT animation from simulation time, including pause and re-entry.
+    const seconds = progress * DISPLAY_SECONDS - BLACK_SECONDS;
+    this.display.style.setProperty('--sync', String(clamp(seconds / (DISPLAY_SECONDS - BLACK_SECONDS))));
   }
 
   /** The bit positions correspond to the labels on the physical control strip. */
@@ -35,6 +53,7 @@ export class FrameConsole {
 
   update(h: FrameHullHud, input: InputSystem): void {
     this.external.set(!!h.external);
+    this.picture(h.external ? 1 : h.display ?? 1);
     this.pressed = 0;
     if (!h.external) {
       for (const key of this.keys) if (input.isDown(key.action)) this.pressed |= key.bit;
