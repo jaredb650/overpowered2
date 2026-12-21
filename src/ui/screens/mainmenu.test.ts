@@ -69,13 +69,29 @@ describe('main menu navigation', () => {
     return { menu, nav, root, show, gunStage, list, click, key, focused };
   }
 
-  it('recommends Training without starting a session and separates Sandbox from Survival', () => {
-    const { list, focused, key, root, click } = open(true);
+  it('defaults to Campaign on a fresh profile', () => {
+    const { list, focused, key, root } = open(true);
     expect(list()).toEqual(['Singleplayer', 'Multiplayer', 'Guide', 'Settings', 'Quit']);
     key('Enter');
-    expect(list()).toEqual(['Training', 'Campaign', 'Survival', 'Sandbox', 'Back']);
-    expect(focused()).toBe('Training');
-    expect(root.one('.mm-tip').textContent).toContain('Recommended');
+    expect(list()).toEqual(['Campaign', 'Survival', 'Sandbox', 'Training', 'Back']);
+    expect(focused()).toBe('Campaign');
+    expect(root.all('.mm-list .mi')[3].getAttribute('data-caption')).toBeNull();
+    key('Enter');
+    expect(focused()).toBe('1 The Outpost');
+  });
+
+  it('launches Training when explicitly selected on a fresh profile', () => {
+    vi.stubGlobal('location', { search: '' });
+    const { click } = open(true);
+    click('Singleplayer');
+    expect(location.search).toBe('');
+    click('Training');
+    expect(new URLSearchParams(location.search).get('contract')).toBe(TRAINING.id);
+  });
+
+  it('separates Sandbox from Survival', () => {
+    const { click, key, list, focused } = open(true);
+    click('Singleplayer');
     click('Survival');
     expect(list()).not.toContain('Sandbox');
     key('Escape');

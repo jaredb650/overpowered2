@@ -1,7 +1,7 @@
 /**
  * Main menu over the helicopter or flythrough. A tree, one level on screen at a time:
  *
- *   Singleplayer > Training, Campaign, Survival and Sandbox
+ *   Singleplayer > Campaign, Survival, Sandbox and Training
  *   Multiplayer > Co-op lobby or PvP server browser
  *   Guide, Settings, Quit
  *
@@ -19,7 +19,7 @@ import { CONTRACTS, COUNCIL_OFFICE, NOTICE_FOOTER, NOTICE_TITLE, type ContractDe
 import { readHighScore } from '../../contracts/scores';
 import { ACTIVE, contractSearch, playsOn } from '../../contracts/select';
 import { customLoadoutUnlocked, isShut } from '../../contracts/unlocks';
-import { isFirstLaunch, markPlayed } from '../../contracts/firstLaunch';
+import { markPlayed } from '../../contracts/firstLaunch';
 import { hasStarter, saveStarter, selectedStarter } from '../../contracts/starter';
 import { customLoadout } from './customLoadout';
 import { starterCards } from './starter';
@@ -219,14 +219,6 @@ export class MainMenu implements Screen {
       title: 'Quit to landing page', description: 'Leave the game and return to the Overpowered 2 home page.',
     }).el.classList.add('mm-secondary');
 
-    const first = isFirstLaunch();
-    const training = () => choice(solo, 'Training', () => this.play(mode(TRAINING)), {
-      map: TRAINING.map, caption: first ? 'Start here' : undefined,
-      title: 'Meridian training', description: 'Run the skyline, master your kit and pilot a Distraint Frame. Resume your last drill or use the course index to jump in anywhere.',
-      tip: first ? 'Recommended for new players. Pause at any time for a hint, a retry or a different drill.'
-        : 'Pause for the course index and field manual. Try weapons, implants and Frame builds without losing your place.',
-    });
-    if (first) training();
     choice(solo, 'Campaign', () => this.enter(campaign), {
       map: CAMPAIGN[0]!.map, title: 'Campaign', description: 'Storm The Outpost, raid a bank and take the fight into the skies.',
       tip: 'Clear a mission to replay it with your own loadout.',
@@ -238,7 +230,10 @@ export class MainMenu implements Screen {
       map: SANDBOX.map, title: 'Practice freely', description: 'Explore a testing ground, try vehicles and practice movement. Enemies only appear when you request them.',
       tip: 'No scores or unlocks are recorded here.',
     });
-    if (!first) training();
+    choice(solo, 'Training', () => this.play(mode(TRAINING)), {
+      map: TRAINING.map, title: 'Meridian training', description: 'Run the skyline, master your kit and pilot a Distraint Frame. Resume your last drill or use the course index to jump in anywhere.',
+      tip: 'Pause for the course index and field manual. Try weapons, implants and Frame builds without losing your place.',
+    });
 
     choice(this.multiplayer, 'Co-op', () => this.hud.screens.show('coop'), {
       caption: 'Play together', title: 'Fight together', description: 'Team up with up to three friends against computer-controlled enemies.',

@@ -9,7 +9,7 @@ OVERPOWERED 2: OVERDRIVE is a fast browser FPS, a ground-up sequel to the owner'
 run, bunny hop), dismemberment and real ragdolls, escalating streaks and call-ins (airstrike, Warthog, AC-130, nuke), a shop
 ("Procurement") with weapons, mods, implants and brain chips. Modes are "contracts" (`src/contracts/data.ts`): campaign missions
 (The Outpost, Foreclosure), The Crucible (zombies, truly endless), Endless Humans (id `outpost`: the Commander dies on round 10, then optional endless Overtime), Outpost
-Defense, and Retraining (the tutorial; first launch goes there). Co-op for up to 4 over WebRTC. Everything is procedural: no
+Defense, and Retraining (the optional tutorial). Co-op for up to 4 over WebRTC. Everything is procedural: no
 third-party art. A deadpan bureaucratic voice ("Galactic Council / Office of Societal Compliance") runs through the UI copy.
 
 **Stack:** TypeScript (tsc 7), Vite 8, three.js r187 (WebGL2), Rapier 3D compat 0.21, trystero 0.27 (WebRTC over Nostr), Vitest 5,

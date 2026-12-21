@@ -1,5 +1,5 @@
 /**
- * The menu recommends Training on a first visit. Starting any run counts as having played.
+ * Starting any run counts as having played. Training progress is tracked separately.
  */
 
 /** Written when Retraining is seen at all: started, left by the door, or finished. */
@@ -45,7 +45,7 @@ function write(key: string, value: string, s: Store | null = store()): void {
   try {
     s?.setItem(key, value);
   } catch {
-    // shortcut: a private window that throws keeps no record, so the next visit may offer Retraining again; harmless.
+    // Private browsing may prevent saving progress.
   }
 }
 
