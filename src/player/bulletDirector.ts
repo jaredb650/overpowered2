@@ -333,9 +333,7 @@ export class BulletDirector {
     }
     if (live.seconds >= live.cam.duration) { this.cancel(); return false; }
     if (flying) live.seconds = Math.min(live.seconds, live.cam.contact);
-    const hit = live.shot.impact;
-    this.sound.advance(live.seconds, live.cam.cut, live.cam.contact, hit?.material ?? 'flesh',
-      hit?.outcome ?? 'embed', hit?.exitAge ?? 0, live.shot.mixedPlate);
+    this.sound.advance(live.seconds, live.cam.cut, live.cam.contact, live.shot.impact, live.shot.mixedPlate);
     if (live.seconds < live.cam.contact) {
       c.input.consumeLook();
       return true;

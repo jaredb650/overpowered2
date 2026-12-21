@@ -16,6 +16,8 @@ export class BulletImpact {
   readonly velocity = new Vector3();
   material: 'plate' | 'flesh' | 'armoured' = 'flesh';
   outcome: 'through' | 'rebound' | 'embed' = 'embed';
+  headshot = false;
+  severed = false;
   exitDepth = 0;
   exitAge = 0;
   depth = 0;
@@ -29,6 +31,8 @@ export class BulletImpact {
   }
 
   record(result: DamageResult): void {
+    this.headshot = !!result.headshot;
+    this.severed = !!result.severed?.length;
     this.material = result.blocked || result.armour === 'stopped' ? 'plate' : result.armour ? 'armoured' : 'flesh';
   }
 

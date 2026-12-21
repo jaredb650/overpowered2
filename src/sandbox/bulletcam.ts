@@ -147,7 +147,7 @@ export default async function bulletcam(params: URLSearchParams) {
     seat.yaw = Math.atan2(-delta.x, -delta.z);
     seat.pitch = Math.atan2(delta.y, Math.hypot(delta.x, delta.z));
     const age = elapsed - cam.contact;
-    sound.advance(elapsed, cam.cut, cam.contact, strike!.material, strike!.outcome, strike!.exitAge);
+    sound.advance(elapsed, cam.cut, cam.contact, strike);
     if (hit) {
       reveal.age = age;
       target.char.impactReveal = age < 0.65 ? reveal : undefined;
@@ -182,7 +182,10 @@ export default async function bulletcam(params: URLSearchParams) {
   window.addEventListener('wheel', e => e.stopPropagation(), true);
   Object.assign(window, {
     __op2: { ctx, game, stats: () => game.stats() },
-    __bulletCam: { play, state: () => ({ elapsed, hit, active: !!shot, outcome: strike?.outcome, material: strike?.material, alive: target.alive, scale: time.scale }) },
+    __bulletCam: { play, state: () => ({
+      elapsed, hit, active: !!shot, outcome: strike?.outcome, material: strike?.material,
+      headshot: strike?.headshot, severed: strike?.severed, alive: target.alive, scale: time.scale,
+    }) },
   });
   requestAnimationFrame(tick);
   game.run();
