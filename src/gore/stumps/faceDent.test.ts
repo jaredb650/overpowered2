@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { archetypeById, rigFor } from '../../characters/archetypes';
+import { parseModel } from '../../characters/model';
+import { HumanoidBone as B } from '../../characters/rig';
+import type { CharacterInstance } from '../../core/contracts';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { farGeometryFor } from '../../characters/Character';
 import {
-  buildFaceDent, danglingEyeGeometry, dentAmountAt, eyeballGibAsset, FACE_DENT_CENTER, FACE_DENT_DEPTH,
+  buildFaceDent, buildPunchFaces, danglingEyeGeometry, dentAmountAt, eyeballGibAsset, FACE_DENT_CENTER, FACE_DENT_DEPTH,
   faceDentFarGeometry, faceDentGeometry, faceDentTriangles, leftEyeSocket, rightEyePivot,
 } from './faceDent';
 import { fitFor, UNIT_HEAD, UNIT_NECK, type StumpFit } from './index';
@@ -81,4 +86,44 @@ describe('faceDent prebuilt gore head', () => {
     expect(far!.getIndex()!.count / 3).toBeLessThan(400);
     expect(faceDentFarGeometry(UNIT)).toBe(far);
   });
+});
+
+describe('helmet-off head silhouette', () => {
+  for (const id of ['trooper', 'gunner', 'sniper'] as const) {
+    it(`keeps the original ${id} crown, temples and back of the head through both punches`, () => {
+      const data = readFileSync(`public/assets/characters/${id}.bin`);
+      const model = parseModel(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+      const source = model.lods[0]!;
+      const char = { mesh: { geometry: source }, rig: rigFor(archetypeById(id)) } as unknown as CharacterInstance;
+      const fit = fitFor(id);
+      const origin = new THREE.Vector3(...model.meta.skeleton[B.head]!.pos);
+      const { position, skinIndex } = model.attributes;
+      const original = position.array.slice();
+      const { bruised, shattered } = buildPunchFaces(fit, undefined, char);
+      const knee = buildFaceDent(fit, undefined, char);
+      expect(knee.head.geometry).toBe(shattered.geometry);
+      expect(knee.head.children).toHaveLength(1);
+      expect(shattered.children).toHaveLength(2);
+      expect(bruised.geometry).not.toBe(shattered.geometry);
+      const point = new THREE.Vector3();
+      const key = () => point.toArray().map(x => Math.round(x * 1e5)).join(',');
+      const intact = new Set<string>();
+      for (const i of source.index!.array) {
+        if (skinIndex!.getX(i) !== B.head) continue;
+        point.fromBufferAttribute(position, i).sub(origin).divideScalar(fit.scale);
+        if (point.y > 0.01 && point.z < 0.03) intact.add(key());
+      }
+      expect(intact.size).toBeGreaterThan(20);
+      for (const stage of [bruised, shattered]) {
+        const surface = stage.geometry.getAttribute('position');
+        const found = new Set<string>();
+        for (let i = 0; i < surface.count; i++) {
+          point.fromBufferAttribute(surface, i);
+          found.add(key());
+        }
+        expect([...intact].filter(p => !found.has(p))).toEqual([]);
+      }
+      expect(position.array).toEqual(original);
+    });
+  }
 });

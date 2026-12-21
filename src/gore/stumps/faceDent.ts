@@ -14,13 +14,15 @@
  */
 import * as THREE from 'three';
 import { registerFarPropGeometry } from '../../characters/Character';
+import type { CharacterInstance } from '../../core/contracts';
+import { fitFaceShell } from './faceShell';
 import { cookable } from '../cooked';
 import { bakeSeenAttributes } from './far';
 import {
-  eyeball, headAt, headGrid, neckColumn, NECK_AXIS_Z, SCALP, scrap,
+  eyeball, neckColumn, NECK_AXIS_Z, SCALP, scrap,
 } from './head';
 import {
-  blob, clamp01, curve, fan, loft, mix, noise, Paint, ring, Soup, sstep, thickShell, tissue, tube,
+  ball, blob, clamp01, curve, fan, loft, mix, noise, Paint, ring, Soup, sstep, thickShell, tissue, tube,
 } from './kit';
 import { stumpMaterial, stumpMaterialInfo, type StumpPatch } from './material';
 import { NECK_R } from './neck';
@@ -30,6 +32,39 @@ const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const _pt = new Paint();
 
 const HEAD_Z = -0.004;
+// Horizontal sections of the trooper under the helmet, measured in millimetres
+// from the head joint in trooper.bin. Exclude the visor and respirator where
+// they break away. Keep the nearly straight temples and the forward chin.
+const HOOD = [
+  // height, half width, back, front
+  [-34, 0, 53, 53], [-29, 48, -28, 81], [-17, 72, -77, 93],
+  [2, 82, -91, 100], [30, 88, -99, 103], [63, 91, -109, 102],
+  [90, 92, -114, 102], [116, 91, -115, 101], [137, 87, -110, 96],
+  [158, 78, -100, 86], [179, 62, -82, 68], [195, 43, -59, 43],
+  [205, 24, -35, 20], [208, 0, -8, -8],
+] as const;
+
+function hoodAt(d: THREE.Vector3, inset: number, out: THREE.Vector3): void {
+  const y = 87 + 121 * d.y;
+  let i = 1;
+  while (i < HOOD.length - 1 && y > HOOD[i]![0]) i++;
+  const a = HOOD[i - 1]!, b = HOOD[i]!;
+  const t = (y - a[0]) / (b[0] - a[0]);
+  const half = mix(a[1], b[1], t), back = mix(a[2], b[2], t), front = mix(a[3], b[3], t);
+  const length = Math.hypot(d.x, d.z) || 1;
+  const u = d.x / length, v = d.z / length;
+  // Broad cheek planes taper into a narrower chin. The crown stays round.
+  const cheek = sstep(146, 72, y) * sstep(-28, 18, y) * sstep(-0.2, 0.6, v);
+  const square = 1 + 0.38 * cheek * u * u * v * v;
+  const x = half * u * square;
+  const z = mix(back, front, (1 + v * square) * 0.5) - 14 * sstep(38, -12, y) * sstep(0.2, 0.86, v);
+  const fold = Math.sin(0.31 * y + 0.09 * z + 1.7 * Math.sin(x * 0.04)) * sstep(0.45, 0.95, Math.abs(u));
+  out.set(x * 0.001, y * 0.001, z * 0.001);
+  // Recess the backing under the actual NPC surface except inside the wound.
+  const underHood = 1 - sstep(0.02, 0.069, out.z) * sstep(0.17, 0.12, out.y);
+  out.addScaledVector(d, fold * 0.0017 - inset - 0.012 * underHood);
+}
+
 /** Unit-head centre of the facial dent (the bridge/tip of the nose). */
 export const FACE_DENT_CENTER = v3(0, 0.088, 0.104);
 /** Maximum inward crush depth at the centre of the dent (metres, unit head; spec: 4 to 5 cm). */
@@ -179,9 +214,14 @@ function addDentalArch(s: Soup, y: number, up: 1 | -1, skip: readonly number[], 
 /** Builds the unit-head `Soup` for the caved-in face-dent head. */
 export function buildFaceDentSoup(): Soup {
   const s = new Soup();
-  const g = headGrid(34, 24);
-  const rawOuter = g.layer(0);
-  const rawInner = g.layer(SCALP);
+  const rawInner: THREE.Vector3[] = [];
+  const g = ball(34, 24, (d, p) => {
+    hoodAt(d, 0, p);
+    const inner = new THREE.Vector3();
+    hoodAt(d, SCALP, inner);
+    rawInner.push(inner);
+  });
+  const rawOuter = g.points;
   const outer = rawOuter.map(p => applyDent(p, v3(0, 0, 0)));
   const inner = rawInner.map(p => applyDent(p, v3(0, 0, 0)));
   const keep = rawOuter.map(p => skinKeep(p));
@@ -320,7 +360,7 @@ export function buildFaceDentSoup(): Soup {
       const down = mix(d0, d1, t ** 1.08);
       const tr = turn + Math.sin(t * 6 + turn * 5) * 0.02 * t;
       _dp.set(Math.sin(down) * Math.sin(tr), Math.cos(down), Math.sin(down) * Math.cos(tr));
-      headAt(_dp, -0.0012, _dq);
+      hoodAt(_dp, -0.0012, _dq);
       applyDent(_dq, _dq);
       pts.push(_dq.clone());
     }
@@ -345,7 +385,7 @@ export function buildFaceDentSoup(): Soup {
     const front = 0.5 + 0.5 * Math.cos(a);
     const streak = 0.55 + 0.45 * noise(a * 4.1, 1.9, 0.6);
     return clamp01(front ** 1.4 * streak * sstep(-0.11, 0.02, p.y) * 1.15);
-  }, { top: 0.035 });
+  }, { top: 0.035, bottom: -0.09 });
 
   return s;
 }
@@ -455,7 +495,7 @@ function buildFarFaceDentSoup(): Soup {
   }
   loft(s, rings, (p, out) => tissue.neck(out).stain(sstep(-0.08, 0.03, p.y) * 0.75));
   blob(s, 10, 7, (d, out) => {
-    headAt(d, 0, out);
+    hoodAt(d, 0, out);
     applyDent(out.clone(), out);
   }, (p, out) => {
     if (p.z > 0.035 && p.y > 0.025 && p.y < 0.14) return tissue.muscle(out, 0.35).blood(0.72, 0.8);
@@ -468,7 +508,9 @@ function makeWarp(fit: Pick<StumpFit, 'neck' | 'head'>): (p: THREE.Vector3) => v
   const nx = fit.neck[0] / UNIT_NECK, nz = fit.neck[1] / UNIT_NECK;
   const hx = fit.head[0] / UNIT_HEAD[0], hy = fit.head[1] / UNIT_HEAD[1], hz = fit.head[2] / UNIT_HEAD[2];
   return p => {
-    const w = 1 - sstep(0, 0.05, p.y);
+    // The neck can be much wider than the face on a heavy soldier.
+    // Its fit ends behind the jaw, even where the chin hangs below y=0.
+    const w = (1 - sstep(0, 0.05, p.y)) * (1 - sstep(0.035, 0.062, p.z));
     const x = p.x * (hx + (nx - hx) * w);
     const zn = (p.z - NECK_Z) * nz + NECK_Z;
     const zh = (p.z - HEAD_Z) * hz + HEAD_Z;
@@ -497,14 +539,15 @@ let gibMatCache: THREE.MeshPhysicalMaterial | null = null;
 export const faceDentTriangles = (): number => headSoup().triangles;
 
 /** Cached warped BufferGeometry for the face-dent head. Built once per fit. */
-export function faceDentGeometry(fit: Pick<StumpFit, 'neck' | 'head'>): THREE.BufferGeometry {
-  const key = `${fit.neck.join(',')}|${fit.head.join(',')}`;
+export function faceDentGeometry(fit: Pick<StumpFit, 'neck' | 'head' | 'headColor'>): THREE.BufferGeometry {
+  const hood = new THREE.Color(fit.headColor);
+  const key = [fit.neck, fit.head, hood.getHex()].join('|');
   let g = headGeos.get(key);
   if (g) return g;
   g = headSoup().geometry(makeWarp(fit));
+  dyeHood(g, hood);
   g.name = 'stump:faceDent';
   headGeos.set(key, g);
-  headGeoMeta.set(g, { neck: fit.neck, head: fit.head });
   return g;
 }
 
@@ -612,9 +655,11 @@ registerFarPropGeometry(mesh => {
  * Builds a ready-to-mount face-dent head mesh + attached swinging right-eye child mesh.
  * Mount `head` on `HB.head` via `char.standIn(HB.head, head)`; rotate `danglingEye.rotation` per frame to swing the eye.
  */
-export function buildFaceDent(fit: StumpFit, patch?: StumpPatch): { head: THREE.Mesh; danglingEye: THREE.Mesh } {
+export function buildFaceDent(fit: StumpFit, patch?: StumpPatch, char?: CharacterInstance): { head: THREE.Mesh; danglingEye: THREE.Mesh } {
+  const geometry = fitFaceShell(faceDentGeometry(fit), char, fit.scale, true);
+  headGeoMeta.set(geometry, { neck: fit.neck, head: fit.head });
   const mat = stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look }, patch);
-  const head = new THREE.Mesh(faceDentGeometry(fit), mat);
+  const head = new THREE.Mesh(geometry, mat);
   head.name = 'stump:faceDent';
   head.scale.setScalar(fit.scale);
   head.castShadow = true;
@@ -628,4 +673,98 @@ export function buildFaceDent(fit: StumpFit, patch?: StumpPatch): { head: THREE.
   head.add(danglingEye);
 
   return { head, danglingEye };
+}
+
+/** Dismissed's first right drives the cheek in on one side. The other orbit
+ * and the jaw are intact here, so the second hit can break the whole face. */
+function bentCheek(): Soup {
+  const s = new Soup();
+  const skin = new THREE.Color(0x905b50);
+  const cheek = (p: THREE.Vector3) => sstep(0.062, 0, Math.hypot(p.x - 0.032, p.y - 0.083)) * sstep(0.03, 0.075, p.z);
+  blob(s, 52, 40, (d, p) => {
+    hoodAt(d, 0, p);
+    if (p.z < 0.02) return;
+    const dent = cheek(p);
+    const socket = Math.hypot((Math.abs(p.x) - 0.032) / 0.024, (p.y - 0.108) / 0.018);
+    p.z -= 0.019 * dent + 0.012 * sstep(1.2, 0, socket);
+    p.x -= 0.006 * dent;
+  }, (p, out) => {
+    const dent = cheek(p);
+    const n = noise(p.x * 140, p.y * 130, p.z * 90);
+    const gash = sstep(0.013, 0.003, Math.abs(p.y - 0.072 - p.x * 0.32 + 0.005 * n)) * dent;
+    // Keep the balaclava outside the eye slit and the split over the cheek.
+    const slit = Math.hypot(p.x / 0.061, (p.y - 0.108) / 0.019);
+    if (p.z < 0.03 || (slit > 1 + 0.1 * n && dent < 0.36 + 0.15 * n)) {
+      return tissue.head(out).stain(0.78 * dent + (p.z > 0.05 && p.y < 0.077 ? 0.28 * (1 + n) : 0));
+    }
+    return out.set(skin, 0.36).tint(BRUISE, 0.48 + 0.34 * dent).shade(0.68 + 0.22 * n)
+      .blood(gash, 0.6).stain(dent * 0.76 + gash);
+  });
+  for (const side of [-1, 1]) {
+    const x = 0.032 * side, z = side > 0 ? 0.068 : 0.082;
+    const y = side > 0 ? 0.104 : 0.108;
+    eyeGlobe(s, v3(x, y, z), v3(-0.09, 0.12, 1), 0.012);
+    for (const sign of [-1, 1]) {
+      const height = side > 0 ? 0.005 : 0.009;
+      tube(s, curve([v3(x - 0.018, y, z), v3(x, y + sign * height, z + 0.011), v3(x + 0.018, y, z)], 10),
+        () => side > 0 ? 0.006 : 0.004, (_, out) => out.set(skin, 0.37).tint(BRUISE, side > 0 ? 0.77 : 0.45));
+    }
+  }
+  // Crumpled fabric over the bridge, with a split running up onto the cheekbone.
+  tube(s, curve([v3(0, 0.122, 0.091), v3(-0.004, 0.097, 0.095), v3(-0.01, 0.075, 0.098)], 10),
+    (_, t) => 0.006 + t * 0.008, (_, out) => tissue.head(out).stain(0.44));
+  tube(s, curve([v3(-0.006, 0.069, 0.106), v3(0.01, 0.074, 0.091), v3(0.028, 0.078, 0.079),
+    v3(0.041, 0.09, 0.073), v3(0.062, 0.086, 0.058)], 14),
+    (_, t) => 0.002 + 0.005 * Math.sin(t * Math.PI), (p, out) => tissue.muscle(out).blood(0.68, 0.32).shade(0.7 + 0.3 * noise(p.x * 280, p.y * 200, 0)));
+  tube(s, curve([v3(-0.01, 0.068, 0.105), v3(-0.014, 0.053, 0.091), v3(-0.012, 0.042, 0.087), v3(-0.019, 0.014, 0.066)], 12),
+    (_, t) => 0.003 - 0.0016 * t, (_, out) => tissue.pool(out));
+  neckColumn(s, () => 0.08, { top: 0.035, bottom: -0.09 });
+  return s;
+}
+
+// Tint the cloth before interpolation. Interpolating both the white fabric
+// and its dark dye across the exposed skin would leave a bright outline.
+function dyeHood(g: THREE.BufferGeometry, hood: THREE.Color): void {
+  const c = g.getAttribute('color'), coat = g.getAttribute('aCoat');
+  for (let i = 0; i < c.count; i++) {
+    const t = coat.getZ(i);
+    if (!t) continue;
+    const shade = 1 - 0.97 * Math.sin(Math.PI * t);
+    c.setXYZ(i, c.getX(i) * mix(1, hood.r, t) * shade, c.getY(i) * mix(1, hood.g, t) * shade, c.getZ(i) * mix(1, hood.b, t) * shade);
+    coat.setZ(i, 0);
+  }
+}
+
+const punchGeos = new Map<string, { bruised: THREE.BufferGeometry; left: THREE.BufferGeometry }>();
+
+function punchGeometry(fit: StumpFit) {
+  const hood = new THREE.Color(fit.headColor);
+  const key = [fit.neck, fit.head, hood.getHex()].join('|');
+  const cached = punchGeos.get(key);
+  if (cached) return cached;
+  const bruised = bentCheek().geometry(makeWarp(fit));
+  dyeHood(bruised, hood);
+  const eye = new Soup();
+  hangingEye(eye, v3(0.009, -0.058, 0.021), v3(0.42, -0.61, 0.65), v3(0, 0, -0.006), 0.0128);
+  const left = eye.geometry(p => p.multiplyScalar(fit.head[0] / UNIT_HEAD[0]));
+  const built = { bruised, left };
+  punchGeos.set(key, built);
+  return built;
+}
+
+/** Both globes remain on their stalks. Keep the head and eyes together as
+ * one prop so the loose head inherits the exact pose on the cut frame. */
+export function buildPunchFaces(fit: StumpFit, patch?: StumpPatch, char?: CharacterInstance) {
+  const geo = punchGeometry(fit);
+  const { head, danglingEye: right } = buildFaceDent(fit, patch, char);
+  const bruised = new THREE.Mesh(fitFaceShell(geo.bruised, char, fit.scale, false), head.material);
+  bruised.name = 'dismissed:cheek';
+  bruised.scale.copy(head.scale);
+  bruised.castShadow = bruised.receiveShadow = true;
+  const left = new THREE.Mesh(geo.left, head.material);
+  left.name = 'dismissed:leftEye';
+  left.castShadow = left.receiveShadow = true;
+  leftEyeSocket(fit, left.position);
+  head.add(left);
+  return { bruised, shattered: head, right, left };
 }

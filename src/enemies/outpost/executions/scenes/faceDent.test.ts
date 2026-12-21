@@ -31,7 +31,7 @@ import type { Executions } from '../index';
 import { isSound } from '../index';
 import { allowedScenes, pickScene } from '../pick';
 import { SCENES } from '../registry';
-import { powerScenes } from './power';
+import backhand from './backhand';
 import { MAX_LENGTH_LONG, REACH, ROOT_STILL, checkScene, levelAt, maxLength, riseAt, victimPoint, type Cue, type PickFacts } from '../scene';
 import boneSpear from './boneSpear';
 import faceDent, {
@@ -247,10 +247,10 @@ describe('the camera options the face dent added to the core (opt-in)', () => {
     for (const s of SCENES) {
       // The head chop opts in too (its eye's height is his head's, and it bursts the head itself).
       if (s === faceDent || s.id === 'headChop') continue;
-      if (powerScenes.includes(s)) {
+      if (s === backhand) {
         expect(s.follow).toBe(0.055);
         expect(levelAt(s, s.killAt)).toBeGreaterThan(0);
-        expect(s.kill?.headBurst === true).toBe(s.id === 'doubleCrush');
+        expect(s.kill?.headBurst).toBeUndefined();
         continue;
       }
       if (s.fours) expect(s.kill?.headBurst === true, s.id).toBe(s.kill?.region === 'head');

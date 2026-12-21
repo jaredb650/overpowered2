@@ -2628,19 +2628,18 @@ The Tacker follows its stock upgrade. To inspect a scene, use
 `window.__exec.play()` once ready. Use `window.__exec.wake()` for the normal F prompt.
 `CHECK=1 node tools/fours/render.mjs` checks the shared tracks at 120 Hz.
 
-## Four bare hand finishes (`scenes/power.ts`)
+## Dismissed (`scenes/backhand.ts`)
 
-These join the ordinary front-facing pool with any equipped weapon. The player holsters it for the scene.
-All four require a whole head and play on standing or kneeling targets. The usual weapon-specific pools
-still take priority, and the rear, ground and airborne sets are unchanged.
+The player holsters the current weapon, takes the collar and lifts the target. The first right at 0.55 s
+breaks the faceplate and dents one cheek. The second at 1.15 s crushes the midface. Both eyes stay attached
+and swing as the head recoils. The hand opens across the body, then cuts back through the neck at 1.83 s.
+The severed head carries the last facial damage with it. Control returns at 2.4 s.
 
-| Sandbox id | Finish | Kill | Control returns |
-| --- | --- | --- | --- |
-| `jawLaunch` | Left body shot into a rising right that throws the ragdoll backward with spin | 0.67 s | 1.55 s |
-| `doubleCrush` | Strip the helmet and clap both palms through the temples | 0.56 s | 1.51 s |
-| `handShear` | Shoulder shove, then the edge of the right hand shears across the torso | 0.52 s | 1.50 s |
-| `backhand` | Lift by the collar, punch twice and take the head off on the return swing | 0.945 s | 1.60 s |
+The sandbox id remains `backhand`. This is an ordinary front-facing execution for standing and kneeling
+targets with an intact head. Dedicated weapon scenes retain their usual priority.
 
-The shear prepares its cut before contact. It uses the same armour handling as a blade execution so the
-plates stay attached to the correct half or break along the seam. The backhand releases the detached head
-with its own velocity, independent of the falling torso.
+Dismissed and the face dent and knee both use the soldier's original head surface around the wound.
+`gore/stumps/faceShell.ts` copies the head in bind pose and cuts away the impact area. The damaged face sits
+behind that opening. The two scenes share the shattered geometry, with a second swinging eye only in Dismissed.
+Use `/?sandbox=executions&exec=backhand&helmet=0` or `exec=faceDent` with the same flag to check without a helmet.
+The trooper's glowing eye slit and respirator are part of his base mesh and stay on until the punch.
