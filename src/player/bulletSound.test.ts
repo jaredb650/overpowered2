@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Vector3 } from 'three';
 import { lookup } from '../audio/catalog';
 import type { Ctx, LoopOptions, PlayOptions } from '../core/contracts';
@@ -9,9 +9,10 @@ const cut = 0.75, contact = 1.25;
 
 function setup(material: BulletImpact['material'], outcome: BulletImpact['outcome'], exitAge = 0.25) {
   const air = { alive: true, setVolume: vi.fn(), setPitch: vi.fn(), stop: vi.fn(), setPosition: vi.fn() };
+  const voice = () => ({ startedAt: 0, stop: vi.fn() });
   const audio = {
     startLoop: vi.fn((_id: string, _opts?: LoopOptions) => air),
-    playTracked: vi.fn((_id: string, _opts?: PlayOptions) => ({ startedAt: 0, stop: vi.fn() })),
+    playTracked: vi.fn((_id: string, _opts?: PlayOptions): ReturnType<typeof voice> | null => voice()),
   };
   const sound = new BulletSound(audio as unknown as Ctx['audio']);
   const hit = new BulletImpact(new Vector3(), new Vector3(0, 0, 1));
@@ -23,157 +24,225 @@ function setup(material: BulletImpact['material'], outcome: BulletImpact['outcom
   return { sound, audio, air, advance, ids, hit, edit };
 }
 
+function seedBanks(seed: number) {
+  const getRandomValues = vi.fn((values: Uint32Array) => values.fill(seed++));
+  vi.stubGlobal('crypto', { getRandomValues });
+  return getRandomValues;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe('bullet camera sound', () => {
-  it('cuts the opening whistle, builds pressure before the hit and cues each layer once', () => {
-    const { audio, air, advance, ids } = setup('flesh', 'through');
+  it('cuts the opening whistle and plays the full recording once, with a quiet flyby at the measured exit', () => {
+    const { audio, air, advance, ids, edit } = setup('flesh', 'through');
     advance(cut - 0.1);
     expect(ids()).toEqual(['bullet_whizz']);
     advance(cut);
-    expect(audio.playTracked.mock.results[0]!.value.stop).toHaveBeenCalledOnce();
+    expect(audio.playTracked.mock.results[0].value!.stop).toHaveBeenCalledOnce();
     advance(contact - 0.21);
     advance(contact - 0.01);
     expect(ids()).toEqual(['bullet_whizz', 'bullet_flyby', 'katana_whoosh_low']);
     advance(contact);
     advance(contact);
     advance(contact - 0.05);
-    advance(contact + 0.09);
-    expect(ids().slice(3)).toEqual(['stomp_sub', 'flesh_bullet_impact', 'blood_squish']);
-    advance(contact + 0.24);
-    expect(ids().slice(6)).toEqual(['bone_snap']);
+    advance(contact + 0.249);
+    expect(ids().slice(3)).toEqual(['cam_wound']);
+    expect(edit('cam_wound')).toMatchObject({ dry: true, volume: 1, pitchJitter: 0 });
+    expect(edit('cam_wound')).not.toHaveProperty('duration');
+    expect(edit('cam_wound')).not.toHaveProperty('offset');
     advance(contact + 0.25);
-    expect(ids().slice(7)).toEqual(['stomp_snap', 'blood_spritz', 'bullet_flyby']);
+    expect(ids().slice(4)).toEqual(['bullet_flyby']);
+    const exit = audio.playTracked.mock.calls.at(-1)![1]!;
+    expect(exit.volume).toBeLessThan(edit('bullet_flyby').volume!);
+    expect(exit.duration! / exit.pitch!).toBeLessThan(0.3);
     advance(contact + 0.31);
     advance(contact + 0.37);
     const [peak, trough] = air.setVolume.mock.calls.slice(-2);
-    expect(peak![0]).toBeGreaterThan(trough![0]);
+    expect(peak[0]).toBeGreaterThan(trough[0]);
     advance(contact + 1.2);
     expect(air.stop).toHaveBeenCalledOnce();
+    expect(ids().slice(3)).toEqual(['cam_wound', 'bullet_flyby']);
   });
 
-  it('rings on intact plate and whistles off it only at the recorded rebound', () => {
+  it('keeps intact plate metallic even on a headshot, with a short ping at rebound', () => {
     const { advance, ids, hit } = setup('plate', 'rebound', 0.0625);
     hit.record({ dealt: 0, killed: false, blocked: true, armour: 'stopped', headshot: true, severed: [] });
     advance(contact);
     advance(contact + 0.06);
-    expect(ids()).toEqual(['bullet_whizz', 'stomp_sub', 'impact_metal', 'veh_hit_light']);
+    expect(ids()).toEqual(['bullet_whizz', 'impact_metal', 'veh_hit_light']);
     advance(contact + 0.0625);
+    expect(ids().slice(3)).toEqual(['impact_decal_ping']);
     advance(contact + 1.2);
-    expect(ids().slice(4)).toEqual(['ricochet']);
+    expect(ids()).toHaveLength(4);
   });
 
-  it('passes from metal into tissue before even a fast exit', () => {
+  it('passes from metal to tissue halfway to a fast exit', () => {
     const { advance, ids } = setup('armoured', 'through', 0.06);
     advance(contact);
-    expect(ids()).toEqual(['bullet_whizz', 'stomp_sub', 'impact_metal', 'armour_through']);
-    advance(contact + 0.04);
-    expect(ids().slice(4)).toEqual(['flesh_bullet_impact', 'blood_squish']);
-    advance(contact + 0.1);
-    expect(ids().slice(6)).toEqual(['blood_spritz', 'bullet_flyby']);
+    advance(contact + 0.029);
+    expect(ids()).toEqual(['bullet_whizz', 'impact_metal', 'armour_through']);
+    advance(contact + 0.031);
+    expect(ids().slice(3)).toEqual(['cam_wound']);
+    advance(contact + 0.06);
+    expect(ids().slice(4)).toEqual(['bullet_flyby']);
   });
 
-  it('mixes one plate strike into a pellet volley and gives a soft rebound a wet release', () => {
-    const { advance, ids } = setup('flesh', 'rebound', 0.1);
-    for (const t of [contact, contact + 0.11, contact + 0.14]) advance(t, true);
-    expect(ids().filter(id => id === 'impact_metal')).toHaveLength(1);
-    expect(ids()).not.toContain('ricochet');
-    expect(ids().slice(-2)).toEqual(['blood_spritz', 'bullet_whizz']);
-    for (const t of [0.4, 0.41, 0.7, 1.2]) advance(contact + t, true);
-    expect(ids().slice(5)).toEqual(['bone_snap', 'blood_spritz', 'bullet_whizz', 'stomp_snap', 'gib_slosh', 'wet_squelch']);
+  it('mixes one plate strike into a pellet volley and gives a soft rebound only a puff of air', () => {
+    const { advance, ids, edit } = setup('flesh', 'rebound', 0.1);
+    advance(contact, true);
+    advance(contact + 0.099, true);
+    expect(ids()).toEqual(['bullet_whizz', 'impact_metal', 'cam_wound']);
+    advance(contact + 0.1, true);
+    expect(ids().slice(3)).toEqual(['slide_stop']);
+    expect(edit('slide_stop').volume).toBeLessThan(0.2);
+    expect(edit('slide_stop').duration! / edit('slide_stop').pitch!).toBeLessThan(0.25);
+    for (const t of [0.14, 0.4, 0.7, 1.2]) advance(contact + t, true);
+    expect(ids()).toHaveLength(4);
   });
 
-  it('lets a breached plate give way on embed without a departing round', () => {
+  it('delays tissue by 45 ms on a breached plate and stops wind on embed', () => {
     const { air, advance, ids } = setup('armoured', 'embed', 0);
     advance(contact);
     expect(air.stop).toHaveBeenCalledOnce();
-    advance(contact + 0.05);
-    advance(contact + 0.13);
-    expect(ids().slice(4)).toEqual(['flesh_bullet_impact', 'blood_squish']);
-    advance(contact + 0.15);
-    expect(ids().at(-1)).toBe('bone_snap');
+    advance(contact + 0.044);
+    expect(ids()).toEqual(['bullet_whizz', 'impact_metal', 'armour_through']);
+    advance(contact + 0.045);
     advance(contact + 1.6);
-    expect(ids().slice(7)).toEqual(['stomp_snap', 'gib_slosh', 'wet_squelch']);
+    expect(ids().slice(3)).toEqual(['cam_wound']);
+    expect(air.stop).toHaveBeenCalledOnce();
   });
 
   it('crosses a whole short breach on one frame without replaying the approach', () => {
     const { advance, ids } = setup('armoured', 'through', 0.025);
     advance(contact + 0.04);
     advance(contact + 0.08);
-    expect(ids()).toEqual([
-      'bullet_whizz', 'stomp_sub', 'impact_metal', 'armour_through',
-      'flesh_bullet_impact', 'blood_squish', 'blood_spritz', 'bullet_flyby',
-    ]);
+    expect(ids()).toEqual(['bullet_whizz', 'impact_metal', 'armour_through', 'cam_wound', 'bullet_flyby']);
   });
 
-  it('stretches the two wet peaks past the lower fracture even when the round stays embedded', () => {
-    const { advance, edit, ids } = setup('flesh', 'embed');
-    advance(contact);
-    expect(edit('blood_squish')).toMatchObject({ offset: 0.026, pitch: 0.55 });
-    advance(contact + 0.34);
-    expect(ids().slice(4)).toEqual(['bone_snap', 'stomp_snap']);
-    expect(edit('stomp_snap').pitch!).toBeLessThan(edit('bone_snap').pitch!);
-    advance(contact + 0.58);
-    expect(ids().slice(6)).toEqual(['gib_slosh']);
-    advance(contact + 0.6);
-    advance(contact + 1.5);
-    expect(ids().slice(7)).toEqual(['wet_squelch']);
-    const wet = edit('wet_squelch');
-    expect(wet.duration! / wet.pitch! + 0.6).toBeGreaterThan(1);
-  });
-
-  it('takes the extra crunch from the recorded headshot and weights severed hits', () => {
-    const body = setup('flesh', 'through'), head = setup('armoured', 'through'), limb = setup('flesh', 'embed');
+  it('selects one complete fracture recording for either a headshot or a severed limb', () => {
+    const head = setup('armoured', 'through'), limb = setup('flesh', 'embed');
     head.hit.record({ dealt: 80, killed: true, blocked: false, armour: 'broken', headshot: true, severed: [] });
     limb.hit.record({ dealt: 80, killed: true, blocked: false, headshot: false, severed: ['armL'] });
-    for (const replay of [body, head, limb]) {
-      replay.advance(contact + 0.16);
-      expect(replay.ids()).not.toContain('exec_skull_puncture');
-      replay.advance(contact + 0.23);
-      replay.advance(contact + 1);
+    for (const replay of [head, limb]) {
+      for (const t of [0, 0.05, 0.16, 0.23, 0.4, 0.7, 1.6]) replay.advance(contact + t);
+      expect(replay.edit('cam_fracture')).toMatchObject({ dry: true, volume: 1, pitchJitter: 0 });
+      expect(replay.edit('cam_fracture')).not.toHaveProperty('duration');
+      expect(replay.edit('cam_fracture')).not.toHaveProperty('offset');
     }
-    expect(head.ids().filter(id => id === 'exec_skull_puncture')).toHaveLength(1);
-    expect(head.edit('exec_skull_puncture').variant).toBe(1);
-    expect(body.ids()).not.toContain('exec_skull_puncture');
-    expect(limb.ids()).not.toContain('exec_skull_puncture');
-    expect(limb.edit('stomp_snap').volume!).toBeGreaterThan(body.edit('stomp_snap').volume!);
-    expect(head.edit('bone_snap').volume!).toBeGreaterThan(body.edit('bone_snap').volume!);
+    expect(head.ids()).toEqual(['bullet_whizz', 'impact_metal', 'armour_through', 'cam_fracture', 'bullet_flyby']);
+    expect(limb.ids()).toEqual(['bullet_whizz', 'cam_fracture']);
   });
 
-  it('varies the takes across replays and leaves no wet tail queued after cancellation', () => {
-    const { advance, audio, sound, ids } = setup('flesh', 'embed');
-    advance(contact + 0.3);
-    sound.cancel();
-    advance(contact + 1);
-    expect(ids()).not.toContain('gib_slosh');
-    expect(ids()).not.toContain('wet_squelch');
-    for (let i = 0; i < 3; i++) {
+  it('shuffles all six takes independently per bank without repeating across refills or drawing game randomness', () => {
+    seedBanks(42);
+    const { advance, audio, sound, hit } = setup('flesh', 'embed');
+    const random = vi.spyOn(Math, 'random');
+    for (let i = 0; i < 120; i++) {
       sound.start();
-      advance(contact + 0.7);
+      hit.headshot = i % 2 === 0;
+      advance(contact);
+      advance(contact + 1);
       sound.cancel();
     }
-    const takes = (key: string) => audio.playTracked.mock.calls.filter(([id]) => id === key).map(([, opts]) => opts!.variant);
-    expect(takes('bone_snap')).toEqual([0, 1, 2, 0]);
-    expect(takes('wet_squelch')).toEqual([3, 1, 3]);
-    for (const { value } of audio.playTracked.mock.results) expect(value.stop).toHaveBeenCalledOnce();
+    expect(random).not.toHaveBeenCalled();
+    for (const id of ['cam_wound', 'cam_fracture']) {
+      const edits = audio.playTracked.mock.calls.filter(([key]) => key === id).map(([, opts]) => opts!);
+      expect(edits).toHaveLength(60);
+      const variants = edits.map(o => o.variant);
+      for (let i = 0; i < variants.length; i += 6) {
+        expect(variants.slice(i, i + 6).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+        if (i) expect(variants[i]).not.toBe(variants[i - 1]);
+      }
+      expect(variants.slice(0, 6)).not.toEqual(variants.slice(6, 12));
+      expect(edits.every(o => o.pitch! >= 0.96 && o.pitch! <= 1.04)).toBe(true);
+      expect(new Set(edits.map(o => o.pitch)).size).toBeGreaterThan(1);
+    }
+    for (const { value } of audio.playTracked.mock.results) expect(value!.stop).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a dropped take for the next strike without queuing a retry on the same replay', () => {
+    const { sound, audio, advance, ids } = setup('flesh', 'embed');
+    audio.playTracked.mockReturnValueOnce(null);
+    advance(contact);
+    advance(contact + 1);
+    expect(ids()).toEqual(['bullet_whizz', 'cam_wound']);
+    sound.start();
+    advance(contact);
+    expect(ids().slice(2)).toEqual(['bullet_whizz', 'cam_wound']);
+    expect(audio.playTracked.mock.calls[3]).toEqual(audio.playTracked.mock.calls[1]);
+  });
+
+  it('varies the starting draw across seeds and leaves both bags untouched by plate or interrupted approaches', () => {
+    function sequence(seed: number, interrupt: boolean) {
+      const draws = seedBanks(seed);
+      const { hit, sound, advance, audio } = setup('flesh', 'embed');
+      for (let i = 0; i < 12; i++) {
+        if (interrupt) {
+          hit.material = 'plate';
+          hit.outcome = 'rebound';
+          sound.start();
+          advance(contact + 1);
+          hit.material = 'armoured';
+          sound.start();
+          advance(contact + 0.02);
+          sound.cancel();
+          advance(contact + 1);
+          if (!i) expect(draws).not.toHaveBeenCalled();
+        }
+        hit.material = 'flesh';
+        hit.outcome = 'embed';
+        sound.start();
+        advance(contact);
+      }
+      expect(draws).toHaveBeenCalledOnce();
+      return audio.playTracked.mock.calls.filter(([id]) => id === 'cam_wound').map(([, options]) => options!);
+    }
+    const reference = sequence(1, false);
+    expect(sequence(1, true)).toEqual(reference);
+    expect(sequence(7, false)[0].variant).not.toBe(reference[0].variant);
+  });
+
+  it('varies the air and approach across replays while keeping the opening quiet', () => {
+    const { advance, sound, audio } = setup('flesh', 'through');
+    for (let i = 0; i < 6; i++) {
+      sound.start();
+      advance(cut);
+      advance(contact - 0.21);
+      advance(contact + 0.25);
+    }
+    for (const id of ['bullet_whizz', 'katana_whoosh_low', 'bullet_flyby']) {
+      const cues = audio.playTracked.mock.calls.filter(([key]) => key === id).map(([, opts]) => opts!);
+      expect(cues.every(o => o.volume! < 0.4)).toBe(true);
+      expect(new Set(cues.map(o => o.pitch)).size).toBeGreaterThan(1);
+    }
+    expect(new Set(audio.startLoop.mock.calls.map(([, opts]) => opts!.pitch)).size).toBeGreaterThan(1);
   });
 
   it('stops every owned layer on interruption and starts a fresh timeline', () => {
-    const { sound, audio, air, advance, ids } = setup('plate', 'rebound');
+    const { sound, audio, air, advance, ids } = setup('flesh', 'rebound');
     advance(contact);
     sound.cancel();
     sound.cancel();
     advance(contact + 0.26);
-    expect(ids()).not.toContain('ricochet');
+    expect(ids()).toEqual(['bullet_whizz', 'cam_wound']);
     expect(air.stop).toHaveBeenCalledOnce();
-    for (const { value } of audio.playTracked.mock.results) expect(value.stop).toHaveBeenCalledOnce();
+    for (const { value } of audio.playTracked.mock.results) expect(value!.stop).toHaveBeenCalledOnce();
     sound.start();
     advance(cut);
     expect(ids().slice(-2)).toEqual(['bullet_whizz', 'bullet_flyby']);
   });
 
   it('uses real-time local effects from the catalogue without queued starts or dialogue', () => {
+    for (const bank of ['cam_wound', 'cam_fracture']) {
+      expect(lookup(bank)?.kind).toBe('sample');
+      expect(lookup(bank)?.files).toHaveLength(6);
+    }
     for (const material of ['flesh', 'plate', 'armoured'] as const) {
-      const { audio, advance, hit } = setup(material, material === 'plate' ? 'rebound' : 'through');
-      hit.headshot = true;
+      const { audio, advance, hit } = setup(material, material === 'armoured' ? 'through' : 'rebound');
+      hit.headshot = material !== 'flesh';
       for (let frame = 1; frame <= 90; frame++) advance(frame / 30);
       for (const [id, opts] of [...audio.startLoop.mock.calls, ...audio.playTracked.mock.calls]) {
         const def = lookup(id)!;

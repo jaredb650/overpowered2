@@ -355,7 +355,17 @@ function dropletPack(size: 'small' | 'medium' | 'large', count: number): SoundDe
   );
 }
 
+// The slow-motion attack, break and release are one recorded performance per hit.
+// The camera draws takes from separate shuffle bags for each pack.
+const cameraImpacts: SoundDef[] = ['cam_wound', 'cam_fracture'].map(id => ({
+  ...MIX.gore, id, kind: 'sample', loop: false, critical: false, priority: 8, perFrame: 1, maxVoices: 1,
+  family: undefined, familyMax: undefined, send: 0, pitchJitter: 0, volume: id === 'cam_wound' ? 1 : 1.1,
+  files: Array.from({ length: 6 }, (_, i) => `bulletcam/${id}_${i + 1}.mp3`),
+  fallback: id === 'cam_wound' ? 'blood_splat' : 'bone_crack',
+}));
+
 const bodyGoreSamples: SoundDef[] = [
+  ...cameraImpacts,
   dropletPack('small', 7),
   dropletPack('medium', 7),
   dropletPack('large', 6),

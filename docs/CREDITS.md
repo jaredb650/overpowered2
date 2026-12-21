@@ -253,6 +253,13 @@ mixed down to mono, level-matched, and encoded to 44.1 kHz MP3 at 160 kbps. Noth
 sounds in `public/audio/sfx/gore` (mono, 44.1 kHz, 160 kbps). These are `gib_flop_1.mp3`, `gib_flop_2.mp3`, `gib_flop_3.mp3`,
 `gib_flop_4.mp3`, `gib_pat_1.mp3`, `gib_pat_2.mp3`, `gib_pat_3.mp3`, `gib_slosh_1.mp3`, `gib_slosh_2.mp3` and `gib_slosh_3.mp3`.
 
+The twelve bullet camera mixes in `public/audio/sfx/bulletcam` use cuts of the game's existing `gore3` and
+`exec` recordings credited here. `tools/audio/bullet_camera.py` lists every source and cut, filters and layers
+them, changes the playback rate through each cut and encodes the results as mono 44.1 kHz MP3 at 192 kbps.
+
+- `cam_wound_1.mp3`, `cam_wound_2.mp3`, `cam_wound_3.mp3`, `cam_wound_4.mp3`, `cam_wound_5.mp3`, `cam_wound_6.mp3`
+- `cam_fracture_1.mp3`, `cam_fracture_2.mp3`, `cam_fracture_3.mp3`, `cam_fracture_4.mp3`, `cam_fracture_5.mp3`, `cam_fracture_6.mp3`
+
 ## Squad comms voices
 
 `public/audio/chatter/` holds the enemy soldiers' spoken lines: every row of `src/enemies/outpost/chatter/lines.json`, with its blanks

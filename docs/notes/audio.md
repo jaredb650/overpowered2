@@ -547,6 +547,14 @@ the mean take lands:
 - Wet steps: for 6 s after a body is gibbed, the player's steps within 3.5 m of where it happened add `wet_squelch`
   (`src/player/feedback.ts`)
 
+**Bullet camera impacts** (2026-12-21). `src/player/bulletSound.ts` plays a single dry recording at contact.
+`cam_wound` covers ordinary hits at level 0.30 and `cam_fracture` covers headshots and severed limbs at 0.33.
+Each pack shuffles six takes independently, avoiding a repeat across refills. A cancelled approach or intact plate
+leaves both packs alone. A breached plate leads the recording by up to 45 ms. Air cues follow the measured exit.
+Playback stays within 4% of the recorded pitch on the replay clock. The previous half-speed slosh and repeated
+stomp snap are gone. Run `python3 tools/audio/bullet_camera.py` to rebuild the twelve mixes from the existing
+impact and execution recordings. The script uses NumPy, SciPy and ffmpeg.
+
 **Positional body-gore & blood update** (`sfx/gore3`, 2026-11-22, the owner's own recordings; deduplicated, mixed down to mono
 at 44.1 kHz / 160 kbps MP3, level-matched). Every id plays in **3D from the body/wound itself**, never globally in 2D:
 - Flesh bullet impacts (living enemies, corpses, loose limbs, and sliced torso pieces): `flesh_bullet_impact` (7 active takes — takes 1 & 5 disabled, level 0.22,
