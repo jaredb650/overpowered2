@@ -11,6 +11,7 @@ import type { DriveVehicleId, HudViewMode } from './drive/types';
 import { getMountHud, type EmplacementKind } from './emplacements/types';
 import type { GunnerSeat, SeatRig } from './seat';
 import { EnemyBracketPool, MAX_ENEMY_BRACKETS, VehicleVision } from './vision';
+import { FrameInstruments } from '../frame/instruments';
 import { FrameConsole } from './frameConsole';
 import './gunner.css';
 import './frameConsole.css';
@@ -255,11 +256,6 @@ export class GunnerHud implements SeatPanel {
   private readonly hullText: Label;
   private readonly hullLow: Flag;
   private readonly hullCrit: Flag;
-  private readonly fDrive: Label;
-  private readonly fSpeed: Label;
-  private readonly fBoost: Label;
-  private readonly fReserve: Meter;
-  private readonly fBoosting: Flag;
   private readonly fFocus: Label;
   private readonly duelShown: Shown;
   private readonly rivalName: Label;
@@ -275,14 +271,10 @@ export class GunnerHud implements SeatPanel {
   private readonly fHullMax = new Num(span('fc-max'));
   private readonly fHullBar: Meter;
   private readonly fHullLow: Flag;
-  private readonly partTorso: SVGElement;
-  private legProfile = '';
-  private readonly partLeftLeg: SVGElement;
-  private readonly partRightLeg: SVGElement;
-  private readonly partPod: SVGElement;
   private readonly hullWarn: Label;
   private readonly hullWarnShown: Shown;
   private readonly console: FrameConsole;
+  private instruments?: FrameInstruments;
   private readonly vehBox: Shown;
   private readonly vehSpd: Num;
   private readonly vehBoost: Meter;
@@ -396,11 +388,7 @@ export class GunnerHud implements SeatPanel {
     this.legs = div('gn-legtick');
     const legs = div('gn-legs', this.legs);
 
-    // Distraint Frame hull integrity + schematic diagram + warnings + boot sequence.
-    const drive = span('gn-drive-name');
-    const speed = span('gn-drive-speed');
-    const boost = span('gn-drive-boost');
-    const reserve = div('gn-drive-fill');
+    // Chase HUD, lock and damage warnings. Cockpit instruments live in the view scene.
     const focus = div('gn-focus');
     const name = span('gn-rival-name'), cue = span('gn-rival-cue'), impact = div('gn-impact-fill');
     const duel = div('gn-duel', name, cue, div('gn-impact-track', impact));
@@ -414,28 +402,12 @@ export class GunnerHud implements SeatPanel {
     this.strainShown = new Shown(strain, 'block');
     this.strainBar = new Meter(strainFill);
     this.strainLabel = new Label(strainLabel);
-    const driveEl = div('gn-drive', drive, speed, boost, div('gn-drive-track', reserve));
-    this.fDrive = new Label(drive);
-    this.fSpeed = new Label(speed);
-    this.fBoost = new Label(boost);
     this.fFocus = new Label(focus);
-    this.fReserve = new Meter(reserve);
-    this.fBoosting = new Flag(driveEl, 'active');
     this.fLocked = new Flag(this.reticleHost, 'tracking');
     const fHullHp = span('gn-hull-num');
     const fHullFill = div('gn-hull-fill');
     const hullWarn = div('gn-hull-warn');
-    const mechSvg = markup(
-      `<svg class="gn-mech" viewBox="0 0 80 96" aria-hidden="true">`
-      + `<polygon class="gn-p-pod" points="54,8 72,8 72,22 54,22"/>`
-      + `<polygon class="gn-p-torso" points="22,16 58,16 64,28 56,50 24,50 16,28"/>`
-      + `<rect class="gn-p-visor" x="28" y="26" width="24" height="4"/>`
-      + `<polygon class="gn-p-lleg" />`
-      + `<polygon class="gn-p-rleg" transform="translate(80 0) scale(-1 1)"/>`
-      + `</svg>`,
-    );
     const hullEl = div('gn-fhull',
-      mechSvg,
       div('gn-hull-meta',
         div('gn-hull-head', span('gn-key', 'HULL'), fHullHp, this.fHullMax.el),
         div('gn-hull-bar', fHullFill), strain,
@@ -484,15 +456,6 @@ export class GunnerHud implements SeatPanel {
       span('gn-mortar-key', 'TOF'), mortarTofVal,
     );
 
-    this.console = new FrameConsole(spin,
-      div('gn-arms', ...this.rows.map(r => r.el)),
-      hullEl, driveEl, div('gn-read',
-        div('gn-row', span('gn-key', 'RNG'), range),
-        div('gn-row', span('gn-key', 'ALT'), altitude),
-        div('gn-row', span('gn-key', 'HDG'), heading),
-        div('gn-row', span('gn-key', 'MAG'), zoom),
-      ),
-    );
     this.el = div('gn',
       this.cockpitEl,
       div('gn-corner gn-tl'), div('gn-corner gn-tr'), div('gn-corner gn-bl'), div('gn-corner gn-br'),
@@ -506,13 +469,19 @@ export class GunnerHud implements SeatPanel {
       focus, duel,
       hullWarn,
       vehEl,
-      this.console.weapons,
-      this.console.systems,
-      this.console.deck,
+      spin,
+      div('gn-arms', ...this.rows.map(r => r.el)),
+      hullEl, div('gn-read',
+        div('gn-row', span('gn-key', 'RNG'), range),
+        div('gn-row', span('gn-key', 'ALT'), altitude),
+        div('gn-row', span('gn-key', 'HDG'), heading),
+        div('gn-row', span('gn-key', 'MAG'), zoom),
+      ),
       hint,
       div('gn-uplink', 'UPLINK'),
     );
 
+    this.console = new FrameConsole(this.el);
     this.label = new Label(label);
     this.seconds = new Num(seconds);
     this.range = new Num(range);
@@ -541,10 +510,6 @@ export class GunnerHud implements SeatPanel {
     this.fHullHp = new Num(fHullHp);
     this.fHullBar = new Meter(fHullFill);
     this.fHullLow = new Flag(hullEl, 'low');
-    this.partTorso = hullEl.querySelector('.gn-p-torso') as SVGElement;
-    this.partLeftLeg = hullEl.querySelector('.gn-p-lleg') as SVGElement;
-    this.partRightLeg = hullEl.querySelector('.gn-p-rleg') as SVGElement;
-    this.partPod = hullEl.querySelector('.gn-p-pod') as SVGElement;
     this.hullWarn = new Label(hullWarn);
     this.hullWarnShown = new Shown(hullWarn, 'block');
     this.vehBox = new Shown(vehEl, 'flex');
@@ -595,6 +560,11 @@ export class GunnerHud implements SeatPanel {
     this.lockShown.set(false);
     addEventListener('resize', this.measure);
     addEventListener('keydown', this.onKeyDown);
+  }
+
+  hideInstruments(): void {
+    if (this.instruments) this.instruments.root.visible = false;
+    this.console.sweep.hidden = true;
   }
 
   private measure = (): void => {
@@ -733,15 +703,18 @@ export class GunnerHud implements SeatPanel {
       this.hullLow.set(false);
       this.hullCrit.set(false);
     }
-    this.range.set(Math.round(seat.range));
+    this.range.set(Math.round(seat.frameHud?.shotRange ?? seat.range));
     this.altitude.set(Math.round(seat.altitude));
     this.heading.set(Math.round((((-seat.yaw * 180) / Math.PI) % 360 + 360) % 360));
     this.zoom.set(seat.zoomed ? `x${(plan.fov / plan.zoomFov).toFixed(1)}` : 'x1.0');
+    if (plan.tone === 'frame') this.spinShown.set(!!seat.frameHud?.external && (seat.heat > 0 || seat.overheated));
     this.spin.set(plan.tone === 'mount' || plan.tone === 'frame' || plan.tone === 'vehicle' ? seat.heat : seat.spin);
     this.hot.set(seat.overheated);
     this.inverted.set(seat.inverted);
-    for (let i = 0; i < MAX_WEAPONS; i++) this.rows[i]!.update(seat.weapons[i], !!seat.frameHud);
-    this.legsShown.set(Number.isFinite(seat.legs));
+    if (!seat.frameHud || seat.frameHud.external) {
+      for (let i = 0; i < MAX_WEAPONS; i++) this.rows[i]!.update(seat.weapons[i], !!seat.frameHud);
+    }
+    this.legsShown.set(Number.isFinite(seat.legs) && !seat.frameHud?.external);
     if (Number.isFinite(seat.legs)) this.legs.style.transform = `translateX(${(-seat.legs / plan.arcHalf) * 8}rem)`;
     this.updateHull(seat);
     this.updateVehicle(seat);
@@ -938,7 +911,7 @@ export class GunnerHud implements SeatPanel {
 
   private updateHull(seat: GunnerSeat): void {
     const h = seat.frameHud;
-    this.fHullBox.set(h !== null);
+    this.fHullBox.set(!!h?.external);
     this.fLocked.set(!!h?.focus?.startsWith('LOCK'));
     this.fFocus.set(h?.focus ?? '');
     const rival = h?.duel;
@@ -952,11 +925,6 @@ export class GunnerHud implements SeatPanel {
     this.strainShown.set(!!(rival || h?.strain || h?.stagger));
     this.strainBar.set(h?.stagger || h?.strain || 0);
     this.strainLabel.set(h?.stagger ? 'STAGGERED' : 'STRAIN');
-    this.fDrive.set(h?.drive ?? '');
-    this.fSpeed.set(h ? `${h.speed ?? 0} M/S` : '');
-    this.fBoost.set(h?.boost ?? '');
-    this.fReserve.set(h?.reserve ?? 0);
-    this.fBoosting.set(!!h?.boosting);
     if (!h) {
       this.hullWarnShown.set(false);
       return;
@@ -966,24 +934,6 @@ export class GunnerHud implements SeatPanel {
     this.fHullMax.set(h.max);
     this.fHullBar.set(frac);
     this.fHullLow.set(frac < 0.3);
-    const state = (v: number) => (v <= 0 ? 'dead' : v < 0.55 ? 'dmg' : 'ok');
-    this.partTorso.setAttribute('data-s', h.rearFlash > 0.1 ? 'dead' : state(frac));
-    const profile = h.gait ?? 'walker';
-    if (profile !== this.legProfile) {
-      this.legProfile = profile;
-      const points = profile === 'spider' || profile === 'aeroQuad'
-        ? '36,54 34,66 27,74 30,91 16,91 18,72 23,64 14,68 12,81 1,81 5,63 19,54'
-        : profile === 'wheels' || profile === 'treads' ? '13,54 35,54 35,85 29,90 8,90 4,84 4,64'
-        : profile === 'hover' ? '19,54 36,54 33,73 4,73 8,63'
-        : profile === 'hound' ? '19,54 34,54 29,64 36,76 25,91 10,91 23,74 14,65'
-        : '20,54 34,54 30,74 34,90 16,90 18,72';
-      this.partLeftLeg.setAttribute('points', points);
-      this.partRightLeg.setAttribute('points', points);
-    }
-    this.partLeftLeg.setAttribute('data-s', state(h.leftLeg));
-    this.partRightLeg.setAttribute('data-s', state(h.rightLeg));
-    this.partPod.setAttribute('data-s', state(h.pod));
-
     const warn = h.breach ? 'HULL BREACH // EJECT SEQUENCE ARMED'
       : h.sapper ? 'CHARGE ON LEG // STOMP OR BACKHAND TO CLEAR'
       : h.rearFlash > 0.15 ? 'REAR REACTOR HIT // CRITICAL EXPOSURE'
@@ -994,7 +944,12 @@ export class GunnerHud implements SeatPanel {
     this.hullWarnShown.set(warn.length > 0);
     if (warn) this.hullWarn.set(warn);
 
-    this.console.update(h, seat.weapons.length, this.ctx.input);
+    this.console.update(h, this.ctx.input);
+    if (!h.external) {
+      const { render, time } = this.ctx;
+      this.instruments ??= new FrameInstruments(render.viewScene);
+      this.instruments.update(render.viewCamera, seat, h, this.console.hint, this.console.pressed, time.paused ? 0 : time.dt);
+    } else this.hideInstruments();
   }
 
   private markTargets(marks: readonly MissileTarget[]): void {

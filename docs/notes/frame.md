@@ -194,12 +194,14 @@ Outside `src/frame/`: the `frame` tone and Hull Integrity bar in `src/vehicles/h
 
 ## How it works
 
-**Cockpit startup.** On each entry the pilot sees a 2.4 s instrument check. The five switch contacts in
+**Cockpit startup.** Boarding starts a 2.4 s instrument check visible in first person. The five switch contacts in
 `ignition.ts` drive the sounds and the switch bank. Standard canopy glare shields retract, the two lower screens
 power up independently, and the sight aligns. The extra switches retract once online. Movement, firing, target markers
 and warnings stay live. The scripted kneeling rise and Foreclosure damage grace use a separate clock.
-`src/vehicles/frameConsole.ts` and its CSS group the shared gunner meters into fire control on the left and a hull
-schematic, reserve dial, drive and navigation data on the right. The middle strip follows the pilot's key bindings.
+In first person, `instruments.ts` mounts the 3D rack in the view scene. `instrumentGlass.ts` paints one shared
+texture for the arm counters, fire control, damage schematic, drive readouts, instrument faces and key strip.
+The gauges and switches move independently. Third person hides the whole rack and shows flat ammunition and
+hull readouts. Range beside the reticle starts at the gun sight plane, so camera pullback adds no extra metres.
 
 **The walker** (`controller.ts`). The body is a capsule (radius 1.5) from a step's height (1.2 m) over the feet to the hull's top
 (6.2 m), so anything lower than a step is under it, not in its way. Walls stop the capsule and it slides along them; a contact on the
@@ -209,7 +211,7 @@ step over the feet, which is over where the feet were a tick before, so no fall 
 
 **Pilot controls.** Mouse yaw goes straight to the sight, even on a 180° turn. Each gait controls how fast the legs follow.
 The optional limited mode keeps the old 80° arc and 140°/s traverse. Chase view retracts at walls and glides back out.
-The drive strip under the reticle shows speed, fuel, charges and time to the next charge, or the active drive’s special resource.
+The right-hand cockpit instruments show speed, fuel, charges and time to the next charge, or the active drive’s special resource.
 
 - Standard jump jets accept Space up to 140 ms before landing and 100 ms after walking off a ledge.
 - Charge-based drives remember one Shift press and its direction for 140 ms. A melee lunge takes over the rush.
@@ -283,7 +285,7 @@ For another system that needs to know where a teammate's Frame is: `ctx.progress
   bullet) bounce harmlessly off the plate; heavy bullets chip armour (`0.18×`), snipers crack the canopy (`0.45×`), and directional
   routing resolves heavy ordnance onto `leftLeg` / `rightLeg` (900 HP each → `0.62×` speed + limp roll; both crippled → `0.42×`), `pod`
   (500 HP → shoulder rocket pod knocked offline), `canopy` (3 crack stages), and rear `reactor` (`1.5×` bonus damage). Live status
-  renders on the Frame HUD schematic (`src/vehicles/{seat.ts,hud.ts,gunner.css}`).
+  appears on the right cockpit screen (`src/frame/instrumentGlass.ts`).
 - **Destruction & blows:** Frame stomp, charge, three-hit melee combo, and foot crush smash Holdfast's destructible `'stall'`
   structures (`src/world/structures.ts`), stagger ground vehicles (`GroundVehicle.stagger`), toss vehicle wrecks (`Wreck.toss`), and
   stop charges against heavy tanks (`Walker.stopCharge`).

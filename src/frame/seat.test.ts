@@ -685,6 +685,9 @@ describe('third-person view', () => {
     expect(frame.thirdPerson).toBe(true);
     frames(20);
     const rightShoulderPos = rig.seat!.view.position.clone();
+    expect(rig.seat!.frameHud?.external).toBe(true);
+    expect(rig.seat!.frameHud?.shotRange).toBeCloseTo(400);
+    expect(rig.seat!.range).toBeGreaterThan(rig.seat!.frameHud!.shotRange! + 10);
     // Looking down -Z (yaw = 0): 3P camera sits well back (+Z > 12 m), clear over the right shoulder (+X > 3 m), and elevated.
     expect(rightShoulderPos.z - firstPersonPos.z).toBeGreaterThan(12);
     expect(rightShoulderPos.x - firstPersonPos.x).toBeGreaterThan(3);
@@ -717,6 +720,8 @@ describe('third-person view', () => {
     frame.toggleThirdPerson();
     expect(frame.thirdPerson).toBe(false);
     frames(2);
+    expect(rig.seat!.frameHud?.external).toBe(false);
+    expect(rig.seat!.frameHud?.shotRange).toBeUndefined();
     expect(rig.seat!.view.position.distanceTo(firstPersonPos)).toBeLessThan(0.2);
     expect(rig.seat!.status).not.toContain('· 3P');
     expect(rig.seat!.hintText).not.toContain('Z SHOULDER');

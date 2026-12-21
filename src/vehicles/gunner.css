@@ -144,13 +144,7 @@
 /* The Distraint Frame. The canopy is the frame round the screen, so no corners; a row for each clock, the legs on a strip. */
 /* The body rides in the cockpit, so it needs no tag. */
 .gn.tone-frame .gn-corner, .gn.tone-frame .gn-time, .gn.tone-frame .gn-body { display: none; }
-.gn-drive, .gn-focus { display: none; }
-.gn-drive-speed { font: 1.6rem/1 var(--display); }
-.gn-drive-boost { text-align: right; color: #88eeff; }
-.gn-drive-track { grid-column: 1/-1; height: .35rem; background: #07111bca; }
-.gn-drive-fill { height: 100%; background: #88eeff; transform-origin: 0 50%; }
-.gn-drive.active .gn-drive-speed { color: #ffba66; }
-.gn-drive.active .gn-drive-fill { background: #ffba66; }
+.gn-focus { display: none; }
 .gn.tone-frame .gn-focus:not(:empty) {
   display: block; position: absolute; left: 50%; top: calc(50% - 7.2rem); transform: translateX(-50%);
   color: #97f4ff; background: #06131bcc; padding: .2rem .85rem; font-size: 1.2rem; letter-spacing: .08em;
@@ -188,7 +182,7 @@
 .gn-legtick { position: absolute; left: calc(50% - 0.55rem); bottom: -0.75rem; width: 1.1rem; height: 0.65rem; background: var(--gn-hot); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .gn-mark { position: absolute; left: -0.9rem; top: -0.9rem; width: 1.8rem; height: 1.8rem; border: 0.2rem solid var(--gn-hot); }
 
-/* Distraint Frame hull integrity, mech parts diagram, cockpit alerts and startup sequence. */
+/* Distraint Frame hull integrity and cockpit alerts. */
 .gn-fhull {
   display: none;
   position: absolute;
@@ -200,11 +194,6 @@
   background: rgba(12, 13, 16, 0.55);
   border: 0.12rem solid rgba(255, 74, 58, 0.4);
 }
-.gn-mech { width: 4.8rem; height: 5.6rem; overflow: visible; }
-.gn-mech polygon { fill: rgba(255, 228, 222, 0.18); stroke: var(--gn); stroke-width: 2.2; transition: fill 0.15s, stroke 0.15s; }
-.gn-mech .gn-p-visor { fill: #ff3b2a; stroke: none; }
-.gn-mech polygon[data-s="dmg"] { fill: rgba(255, 174, 58, 0.35); stroke: #ffae3a; }
-.gn-mech polygon[data-s="dead"] { fill: rgba(255, 42, 26, 0.52); stroke: #ff2a1a; }
 .gn-hull-meta { display: flex; flex-direction: column; gap: 0.35rem; width: 11.5rem; }
 .gn-hull-head { display: flex; justify-content: space-between; align-items: baseline; }
 .gn-hull-num { font: 2.2rem/1 var(--display); color: var(--gn); }

@@ -1967,6 +1967,8 @@ export class Frame {
     seat.hullText = `${Math.ceil(this.health)} / ${this.maxHealth}`;
     const snap = this.parts.snapshot(this.ignition, this.breach, this.sapperLeft >= 0);
     snap.external = this._thirdPerson;
+    // Range starts at the shot plane, independent of how far the chase camera pulls back.
+    if (this._thirdPerson) snap.shotRange = this.gunSight3P.range;
     snap.gait = this.stats.gait;
     snap.cracks = this.crackStage;
     seat.frameHud = snap;
