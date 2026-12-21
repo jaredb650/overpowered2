@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { TAU } from '../../core/math';
 import type { GunSpec } from '../../vehicles/guns';
+import { bore } from './ordnance';
 import { ACROSS, ALONG_Z, AMBER, BRASS, DARK, GUNMETAL, IRON, OBSIDIAN, PLATE, RED, STEEL, prism } from './shared';
 
 const BARRELS = 3;
@@ -117,21 +118,26 @@ export const VULCAN30_ARM: GunSpec = {
       { rot: ACROSS },
     );
     b.solid(
-      prism([[-0.76, 0.53], [0.34, 0.53], [0.42, 0.62], [-0.66, 0.62]], 0.28, 0.02),
+      prism([[-0.76, 0.53], [0.34, 0.53], [0.26, 0.61], [-0.66, 0.61]], 0.28, 0.02),
       GUNMETAL,
       { rot: ACROSS },
     );
-    for (let i = 0; i < 4; i++) {
-      const z = -0.16 + i * 0.24;
-      b.solid(prism([[-0.06, -0.02], [0.06, -0.02], [0.04, 0.04], [-0.04, 0.04]], 0.64, 0.008), IRON, {
-        at: [0, 0.56, z],
-        rot: ACROSS,
+    // Two recessed banks of swept vanes beside the recoil spine. The hot slot is visible between the fins.
+    for (const s of [-1, 1]) {
+      b.solid(prism([[-0.71, 0.556], [0.235, 0.556], [0.191, 0.6], [-0.65, 0.6]], 0.185, 0.008), DARK, {
+        at: [s * 0.249, 0, 0], rot: ACROSS,
       });
+      for (let i = 0; i < 5; i++) {
+        const z = -0.13 + i * 0.172;
+        b.solid(prism([[-0.065, 0.595], [0.016, 0.595], [0.069, 0.632], [-0.012, 0.632]], 0.202, 0.008), PLATE, {
+          at: [s * 0.25, 0, z], rot: ACROSS,
+        });
+        if (i < 4) b.glow(new THREE.BoxGeometry(0.145, 0.012, 0.019), AMBER, 3, { at: [s * 0.25, 0.609, z + 0.109] });
+      }
     }
-    // Subtle inset amber heat-vent slits across the rear upper deck.
-    for (let i = 0; i < 3; i++) {
-      b.glow(new THREE.BoxGeometry(0.46, 0.016, 0.028), AMBER, 3.0, { at: [0, 0.565, 0.12 + i * 0.24] });
-    }
+    // A countersunk track along the top of the spine.
+    b.solid(prism([[-0.55, 0.622], [0.28, 0.622], [0.21, 0.638], [-0.49, 0.638]], 0.112, 0.002), IRON, { rot: ACROSS });
+    for (const z of [-0.275, 0.573]) b.cyl(0.028, 0.028, 0.014, 6, STEEL, { at: [0, 0.633, z] });
 
     // Outboard (-X) heavy forearm shield plate & rotary electric drive motor pod.
     b.solid(
@@ -145,51 +151,44 @@ export const VULCAN30_ARM: GunSpec = {
       { at: [-0.58, 0.04, -0.02], rot: ACROSS },
     );
     // Underslung outboard electric rotor drive motor.
-    b.cyl(0.22, 0.24, 0.78, 14, IRON, { at: [-0.46, -0.24, 0.18], rot: ALONG_Z });
-    b.cyl(0.18, 0.2, 0.14, 12, STEEL, { at: [-0.46, -0.24, -0.24], rot: ALONG_Z });
-    b.cyl(0.24, 0.24, 0.06, 14, BRASS, { at: [-0.46, -0.24, 0.04], rot: ALONG_Z });
+    b.cyl(0.22, 0.24, 0.78, 24, IRON, { at: [-0.454, -0.24, 0.18], rot: ALONG_Z });
+    b.cyl(0.18, 0.2, 0.14, 24, STEEL, { at: [-0.454, -0.24, -0.24], rot: ALONG_Z });
+    b.cyl(0.24, 0.24, 0.06, 24, BRASS, { at: [-0.454, -0.24, 0.04], rot: ALONG_Z });
 
     // Inboard (+X) fat 30 mm ammo drum & curved belted shell feed chute (visible from cockpit!).
-    b.cyl(0.36, 0.36, 0.74, 16, GUNMETAL, { at: [0.56, -0.32, 0.36], rot: ALONG_Z });
-    b.cyl(0.38, 0.38, 0.08, 16, IRON, { at: [0.56, -0.32, 0.02], rot: ALONG_Z });
-    b.cyl(0.38, 0.38, 0.08, 16, IRON, { at: [0.56, -0.32, 0.7], rot: ALONG_Z });
-    b.cyl(0.15, 0.15, 0.82, 12, STEEL, { at: [0.56, -0.32, 0.36], rot: ALONG_Z });
-    b.solid(
-      prism([[-0.22, -0.2], [0.24, -0.2], [0.3, 0.16], [-0.14, 0.22]], 0.44, 0.025),
-      PLATE,
-      { at: [0.48, -0.02, 0.16], rot: [0, Math.PI / 2, -0.38] },
-    );
-    // Feed throat shroud rails guiding the 30 mm belt into the inboard breech.
-    for (const dz of [-0.22, 0.22]) {
-      b.solid(
-        prism([[-0.05, -0.26], [0.05, -0.26], [0.07, 0.24], [-0.07, 0.24]], 0.06, 0.012),
-        GUNMETAL,
-        { at: [0.48, 0.0, 0.14 + dz], rot: [0, 0, 0.44] },
-      );
+    b.cyl(0.36, 0.36, 0.74, 32, GUNMETAL, { at: [0.56, -0.32, 0.36], rot: ALONG_Z });
+    b.cyl(0.38, 0.38, 0.08, 32, IRON, { at: [0.56, -0.32, 0.02], rot: ALONG_Z });
+    b.cyl(0.38, 0.38, 0.08, 32, IRON, { at: [0.56, -0.32, 0.7], rot: ALONG_Z });
+    for (const s of [-1, 1]) {
+      b.cyl(0.296, 0.296, 0.054, 32, PLATE, { at: [0.56, -0.32, 0.36 + s * 0.367], rot: ALONG_Z });
+      b.cyl(0.218, 0.218, 0.04, 28, DARK, { at: [0.56, -0.32, 0.36 + s * 0.387], rot: ALONG_Z });
+      b.cyl(0.15, 0.15, 0.05, 24, STEEL, { at: [0.56, -0.32, 0.36 + s * 0.39], rot: ALONG_Z });
+      b.cyl(0.085, 0.085, 0.04, 6, IRON, { at: [0.56, -0.32, 0.36 + s * 0.41], rot: ALONG_Z });
     }
-    // Exposed belted 30 mm cartridges curving up the inboard feed chute (brass cases, steel projectiles, dark links).
+    // The feed runs around the drum's upper quadrant. The guides sit beyond the case rims and tips.
+    const guide = [[0.391, 0.003], [0.68, -0.015], [0.808, -0.123], [0.836, -0.213], [0.913, -0.188],
+      [0.86, -0.059], [0.74, 0.061], [0.602, 0.119], [0.41, 0.11]] as const;
+    b.solid(prism(guide, 0.264, 0.012), IRON, { at: [-0.025, 0.011, 0.214] });
+    for (const z of [-0.008, 0.433]) b.solid(prism(guide, 0.05, 0.009), PLATE, { at: [0, 0, z] });
     for (let i = 0; i < 7; i++) {
-      const t = i / 6;
-      const x = 0.62 - t * 0.24 + Math.sin(t * Math.PI) * 0.05;
-      const y = -0.22 + t * 0.38;
-      const z = 0.26 - t * 0.18;
-      const tilt = 0.52 - t * 0.24;
-      // Fat 30 mm brass casing + projectile tip + steel belt link.
-      b.cyl(0.036, 0.038, 0.24, 8, BRASS, { at: [x, y, z + 0.04], rot: [Math.PI / 2, 0, tilt] });
-      b.cyl(0.022, 0.034, 0.12, 8, STEEL, { at: [x, y, z - 0.12], rot: [Math.PI / 2, 0, tilt] });
-      b.cyl(0.042, 0.042, 0.06, 8, i % 2 === 0 ? DARK : IRON, { at: [x, y, z + 0.05], rot: [Math.PI / 2, 0, tilt] });
+      const a = 0.37 + i * 0.263;
+      const x = 0.56 + Math.cos(a) * 0.35, y = -0.32 + Math.sin(a) * 0.483;
+      b.cyl(0.042, 0.035, 0.232, 14, BRASS, { at: [x, y, 0.271], rot: ALONG_Z });
+      b.cyl(0.044, 0.044, 0.02, 14, BRASS, { at: [x, y, 0.397], rot: ALONG_Z });
+      b.cyl(0.034, 0.013, 0.132, 14, STEEL, { at: [x, y, 0.089], rot: ALONG_Z });
+      b.cyl(0.046, 0.046, 0.046, 14, i % 2 === 0 ? DARK : IRON, { at: [x, y, 0.232], rot: ALONG_Z });
     }
 
     // Front machined bearing collar + stepped recoil guide housing.
-    b.cyl(0.38, 0.42, 0.26, 18, STEEL, { at: [0, 0, -0.72], rot: ALONG_Z });
-    b.cyl(0.35, 0.37, 0.16, 18, OBSIDIAN, { at: [0, 0, -0.9], rot: ALONG_Z });
-    b.cyl(0.3, 0.3, 0.1, 16, IRON, { at: [0, 0, -0.99], rot: ALONG_Z });
+    b.cyl(0.38, 0.42, 0.26, 36, STEEL, { at: [0, 0, -0.72], rot: ALONG_Z });
+    b.cyl(0.35, 0.37, 0.16, 36, OBSIDIAN, { at: [0, 0, -0.9], rot: ALONG_Z });
+    b.cyl(0.3, 0.3, 0.1, 32, IRON, { at: [0, 0, -0.99], rot: ALONG_Z });
 
     // Twin hydraulic recoil recuperators beneath the front bearing.
     for (const s of [-1, 1]) {
-      b.cyl(0.08, 0.08, 0.78, 10, IRON, { at: [s * 0.26, -0.32, -0.74], rot: ALONG_Z });
-      b.cyl(0.052, 0.052, 0.42, 8, STEEL, { at: [s * 0.26, -0.32, -1.24], rot: ALONG_Z });
-      b.cyl(0.09, 0.09, 0.05, 10, BRASS, { at: [s * 0.26, -0.32, -1.12], rot: ALONG_Z });
+      b.cyl(0.08, 0.08, 0.78, 20, IRON, { at: [s * 0.26, -0.32, -0.74], rot: ALONG_Z });
+      b.cyl(0.052, 0.052, 0.42, 16, STEEL, { at: [s * 0.26, -0.32, -1.24], rot: ALONG_Z });
+      b.cyl(0.09, 0.09, 0.05, 20, BRASS, { at: [s * 0.26, -0.32, -1.12], rot: ALONG_Z });
     }
 
     // Rear heavy elbow gimbal yoke.
@@ -200,8 +199,8 @@ export const VULCAN30_ARM: GunSpec = {
         { at: [s * 0.26, 0.16, 0.94], rot: ACROSS },
       );
     }
-    b.cyl(0.3, 0.3, 0.62, 14, STEEL, { at: [0, 0.18, 1.0], rot: [0, 0, Math.PI / 2] });
-    b.cyl(0.22, 0.22, 0.68, 12, IRON, { at: [0, 0.18, 1.0], rot: [0, 0, Math.PI / 2] });
+    b.cyl(0.3, 0.3, 0.62, 28, STEEL, { at: [0, 0.18, 1.0], rot: [0, 0, Math.PI / 2] });
+    b.cyl(0.22, 0.22, 0.68, 24, IRON, { at: [0, 0.18, 1.0], rot: [0, 0, Math.PI / 2] });
 
     // Subtle inset heat-vent & status telemetry strip along the inboard upper cheek (cockpit-facing).
     b.solid(prism([[-0.35, -0.045], [0.35, -0.045], [0.38, 0.045], [-0.38, 0.045]], 0.04, 0.01), DARK, {
@@ -214,7 +213,7 @@ export const VULCAN30_ARM: GunSpec = {
 
   moving: b => {
     // Central heavy rotor spindle shaft + front hex spinner nut.
-    b.cyl(0.062, 0.068, 2.02, 10, IRON, { at: [0, 0, -1.68], rot: ALONG_Z });
+    b.cyl(0.062, 0.068, 2.02, 20, IRON, { at: [0, 0, -1.68], rot: ALONG_Z });
     b.cyl(0.078, 0.064, 0.14, 6, STEEL, { at: [0, 0, -2.72], rot: ALONG_Z });
 
     // Three heavy 30 mm barrels arranged in a tight GAU-19 rounded triangle (2 top, 1 bottom at rest).
@@ -224,14 +223,13 @@ export const VULCAN30_ARM: GunSpec = {
       const by = Math.sin(a) * CLUSTER_R;
 
       // Reinforced breech sleeve.
-      b.cyl(0.106, 0.112, 0.44, 12, GUNMETAL, { at: [bx, by, -0.96], rot: ALONG_Z });
+      b.cyl(0.106, 0.112, 0.44, 24, GUNMETAL, { at: [bx, by, -0.96], rot: ALONG_Z });
       // Brass witness / chamber pressure ring (echoes trommel12's heavy-calibre brass mark).
-      b.cyl(0.114, 0.114, 0.065, 12, BRASS, { at: [bx, by, -1.2], rot: ALONG_Z });
+      b.cyl(0.114, 0.114, 0.065, 24, BRASS, { at: [bx, by, -1.2], rot: ALONG_Z });
       // Main heavy 30 mm tapered cannon barrel.
-      b.cyl(BARREL_R - 0.005, BARREL_R, 1.48, 12, STEEL, { at: [bx, by, -1.96], rot: ALONG_Z });
+      b.cyl(BARREL_R, BARREL_R - 0.005, 1.38, 24, STEEL, { at: [bx, by, -1.91], rot: ALONG_Z });
       // Crowned muzzle collar & deep recessed dark bore.
-      b.cyl(0.098, 0.094, 0.1, 12, IRON, { at: [bx, by, -2.68], rot: ALONG_Z });
-      b.cyl(0.058, 0.058, 0.14, 10, DARK, { at: [bx, by, -2.71], rot: ALONG_Z });
+      bore(b, bx, by, -2.78, 0.098, 0.058, 0.18, IRON, 24);
     }
 
     // Rear circular rotor drive plate seated at the bearing mouth + 3 hex clamping bolts.
@@ -244,10 +242,10 @@ export const VULCAN30_ARM: GunSpec = {
     // Two heavy perforated rounded-triangle barrel stabilizer clamp rings.
     for (const z of [-1.48, -2.1]) {
       b.solid(trefoilClamp(0.12, 0.012, 0.138, BARREL_R + 0.016, 0.02), PLATE, { at: [0, 0, z] });
-      b.solid(trefoilClamp(0.04, 0.008, 0.144, BARREL_R + 0.014, 0), IRON, { at: [0, 0, z + 0.065] });
+      b.solid(trefoilSleeve(0.04, 0.006, 0.144, 0.118), IRON, { at: [0, 0, z + 0.065] });
       for (let i = 0; i < BARRELS; i++) {
         const a = barrelAngle(i) + Math.PI / 3;
-        b.cyl(0.024, 0.024, 0.15, 6, STEEL, { at: [Math.cos(a) * 0.195, Math.sin(a) * 0.195, z], rot: ALONG_Z });
+        b.cyl(0.018, 0.018, 0.184, 6, STEEL, { at: [Math.cos(a) * 0.198, Math.sin(a) * 0.198, z], rot: ALONG_Z });
       }
     }
 
@@ -256,12 +254,12 @@ export const VULCAN30_ARM: GunSpec = {
     const shroudMouth = -2.86;
     const shroudMid = (shroudBack + shroudMouth) / 2;
     const shroudLen = shroudBack - shroudMouth;
-    b.solid(trefoilSleeve(shroudLen, 0.012, 0.15, 0.122), OBSIDIAN, { at: [0, 0, shroudMid] });
+    b.solid(trefoilSleeve(shroudLen - 0.04, 0.009, 0.15, 0.122), OBSIDIAN, { at: [0, 0, shroudMid + 0.02] });
     // Bright machined steel chamfered mouth lip so the hollow trefoil shroud reads crisply.
     b.solid(trefoilSleeve(0.048, 0.008, 0.154, 0.118), STEEL, { at: [0, 0, shroudMouth + 0.024] });
     // Recessed internal bulkhead ring + 3 radial flash-divider fins inside the shroud.
     b.solid(trefoilClamp(0.07, 0.006, 0.124, BARREL_R + 0.008, 0), GUNMETAL, { at: [0, 0, shroudBack - 0.035] });
-    const flatDist = CLUSTER_R * 0.5 + 0.154;
+    const flatDist = CLUSTER_R * 0.5 + 0.159;
     for (let i = 0; i < BARRELS; i++) {
       const a = barrelAngle(i) + Math.PI / 3;
       const c = Math.cos(a);
