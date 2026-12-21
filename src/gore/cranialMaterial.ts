@@ -28,7 +28,7 @@ export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Rim
     const base = ring[index]!;
     const radius = Math.hypot(base.x, base.y);
     const inward = new V(-base.x, -base.y, 0).normalize(), tangent = new V(inward.y, -inward.x, 0);
-    const reach = site === 'exit' ? 0.25 + 0.12 * seed : 0.34 + 0.27 * seed;
+    const reach = site === 'exit' ? 0.25 + 0.12 * seed : section ? 0.15 + 0.27 * seed : 0.34 + 0.27 * seed;
     const length = Math.min(radius * reach, (section ? 0.041 : 0.022) * scale);
     const width = Math.min(radius * 0.24, (section ? 0.014 : 0.009) * scale) * (0.63 + 0.36 * rand(j + 36));
     const curl = (rand(j + 73) - 0.5) * length;
@@ -45,11 +45,12 @@ export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Rim
       });
       tube(s, path, (i, t) => width * (cord ? 0.16 : hard ? 0.78 : 1) *
         (1 - t * (hard ? 0.91 : 0.56) + 0.09 * Math.sin(5 * i + phase + j)), (_, o, i, k) => {
-          if (hard) return i === 0 ? tissue.sponge(o) : tissue.bone(o, seed).stain(0.20 + seed * 0.31);
-          if (cord) return tissue.cord(o).blood(0.28 + 0.17 * seed);
+          if (hard) return i === 0 ? tissue.sponge(o) : tissue.bone(o, seed).stain(0.20 + seed * 0.31)
+            .blood(section ? 0.22 + seed * 0.5 : 0);
+          if (cord) return tissue.cord(o).blood((section ? 0.58 : 0.28) + 0.17 * seed);
           if (k === 2 && j % 2) return tissue.vein(o).blood(0.43);
           return (section && j % 3 ? tissue.brain(o, seed) : tissue.muscle(o, 0.72))
-            .blood(0.31 + 0.13 * Math.cos(i * 2 + j)).stain(0.27);
+            .blood((section ? 0.62 : 0.31) + 0.13 * Math.cos(i * 2 + j)).stain(0.27);
         }, { sides: SIDES, side: tangent, squash: cord ? 0.72 : hard ? 0.29 : 0.41, start: 'open' });
       strips.push({ first, end: s.vertices, root: new V(), layer, seed, remaining: 1, kick: 0, struckAt: -Infinity });
     };

@@ -133,9 +133,15 @@ Rules for callers:
   flattened copy of the skin, then the released piece and its physics hull regain their original curve.
   Subsequent breaks trim existing cut faces and shed tissue without throwing the same hood twice.
   There are three cut slots per head. A repeated crossing can enlarge an existing slot.
-- On a broad break, up to two plates can stay on strips of skin (`src/gore/skullFlap.ts`). Their roots
-  are measured on the remaining rim. The strips bend with a damped hinge driven by gravity and head
-  motion. A new hit at the attachment or a cut across it hands the plate to the loose-piece simulation.
+- A frontal ballistic break through the brow or midface stays centred on the contact. A section half
+  length over half the radius selects its enclosed profile. Rifles leave a narrower opening than slugs
+  and buckshot. Temple, crown and low jaw hits keep their own paths. The first frontal fragment can
+  split again along a tilted seam so the two sides fly apart. A fracture reaching the brow can
+  unseat an eye on a surviving socket. An unsupported eye cannot hang from a missing wall.
+- Each section can leave up to three pieces on the fitted rim, with four per head plus two separate
+  cheek or jaw peels. The broad folds in `src/gore/skullFlap.ts` carry skin on one side, fat and
+  vessels on the other. A second joint lets the free end curl behind the moving root. A new hit
+  at the attachment or a cut across it hands the deformed piece to the loose-piece simulation.
   `src/gore/crownSpill.ts` seats three loose folds in the first large opening. As the head rolls, gravity
   and acceleration move the folds across the exposed surface. Each one can slip past the measured lip
   or fall straight out when inverted. The chunk pool takes over with the same geometry. The remaining

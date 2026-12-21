@@ -22,7 +22,7 @@ function folds(): THREE.BufferGeometry {
       const r = 0.012 + 0.0019 * noise(n.x * 2, n.y * 3, n.z * 3 + i) + 0.002 * Math.abs(Math.sin(n.y * 5 + n.x + i));
       out.set(i * 0.011 + n.x * r * 0.76 + 0.003 * Math.sin(n.y * 3 + i),
         n.y * r * (1.54 - 0.16 * i) + i * 0.002, n.z * r - Math.abs(i) * 0.003);
-    }, (x, o) => tissue.brain(o, 0.5 + 0.28 * Math.cos(220 * x.y + i)).stain(0.26 + 0.18 * Math.sin(i + 280 * x.x)));
+    }, (x, o) => tissue.brain(o, 0.5 + 0.28 * Math.cos(220 * x.y + i)).blood(0.47 + 0.17 * Math.sin(i + 280 * x.x), 0.44).stain(0.39));
   }
   const vein = Array.from({ length: 10 }, (_, i) => new V(0.006 + 0.002 * Math.sin(i), (i - 5) * 0.004,
     Math.sqrt(Math.max(0, 1 - ((i - 5) / 5) ** 2)) * 0.011));
@@ -64,7 +64,7 @@ export class CrownSpill {
       if (released & (1 << i)) continue;
       const a = cut.centre.y * 115 + i * 2.094;
       const mesh = new THREE.Mesh(folds(), mat);
-      mesh.scale.setScalar(scale * (1.14 - i * 0.14 + 0.12 * Math.sin(a * 1.7)));
+      mesh.scale.setScalar(scale * (0.92 - i * 0.14 + 0.16 * Math.sin(a * 1.7)));
       const offset = new V(Math.cos(a) * 0.024, Math.sin(a) * 0.024, -0.003 - i * 0.002).multiplyScalar(scale).applyQuaternion(rotation);
       mesh.quaternion.copy(rotation).multiply(orientation.setFromAxisAngle(front, a + 0.37));
       mesh.position.copy(cut.centre).add(offset).addScaledVector(this.normal, rimHeight(cut, offset));

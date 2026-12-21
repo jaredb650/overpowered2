@@ -14,7 +14,7 @@ import { CranialMaterial, type RimWear } from './cranialMaterial';
 import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
 import type { HeadImpact } from './headTrauma';
-import { ballisticSection, breakShell, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
+import { ballisticSection, shellPieces, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
 import { CrownSpill, SPILLED } from './crownSpill';
 import { HeadBleed, type HeadBloodFields } from './headBleed';
 import { SkullFlap } from './skullFlap';
@@ -226,6 +226,20 @@ export class FacialTrauma {
       this.addFlaps(f, cut, 0.043 * fit.scale, f.flaps.filter(site => site.soft).length, slot);
     }
     this.recordCut(f, cut, slot);
+    // The fracture can reach the edge of an orbit even when the projectile
+    // missed the eye. A surviving deep attachment can carry the globe. If
+    // the whole socket left with the shell there is no extra loose copy.
+    for (const id of EYES) {
+      const bit = 1 << id;
+      if ((f.features | (char.organsGone ?? 0)) & bit) continue;
+      const side = id === FacePart.leftEye ? 1 : -1;
+      const x = side * fit.eyeX;
+      if (sectionDistance(cut, world.set(x, fit.eyeY, fit.brow - 0.012 * s)) < 0.009 * s) continue;
+      f.features |= bit;
+      f.bias[id] = side * 0.68;
+      char.markFacePart?.(id);
+      if (lostSocket(f, x)) f.released |= bit;
+    }
     char.breakFaceGear?.(FACE_GEAR);
     if (this.bleeding) {
       f.bleed ??= new HeadBleed(this.ctx, this.bleeding, char);
@@ -666,12 +680,18 @@ export class FacialTrauma {
       f.pendingShell = undefined;
       world.setFromMatrixPosition(f.head.matrixWorld);
       if (this.sliced && this.ctx.render.camera.position.distanceToSquared(world) < 24 * 24) {
-        const piece = breakShell(f.char.mesh, cut);
-        if (piece) {
+        const pieces = shellPieces(f.char.mesh, cut);
+        for (const piece of pieces) {
           world.copy(piece.origin).applyMatrix4(f.head.matrixWorld);
-          vel.copy(cut.half).normalize().applyQuaternion(turn).multiplyScalar(2.9);
+          vel.copy(cut.half).normalize();
+          if (pieces.length > 1) {
+            // Opposite seam normals carry the two pieces apart, clear
+            // of the open face, even with the head on its side.
+            vel.multiplyScalar(1.52).addScaledVector(piece.capNormal, -2.67);
+          } else vel.multiplyScalar(2.9);
+          vel.applyQuaternion(turn);
           vel.y += 0.85;
-          const half = this.sliced.throwPiece(piece, char.skinMaterial, world, turn, vel, 13);
+          const half = this.sliced.throwPiece(piece, char.skinMaterial, world, turn, vel, pieces.length > 1 ? 21 : 13);
           half.shared = false;
         }
       }
@@ -733,7 +753,12 @@ export class FacialTrauma {
       }
       const asset = eyeballGibAsset();
       this.chunks.register('part:eyeball', asset.geometry, asset.material, asset.half, 24);
+      // Pressure throws a newly freed globe out of the orbit. Preserve
+      // the lateral component of the shot without burying it in the head.
+      const side = id === FacePart.leftEye ? 1 : -1;
+      local.set(0.42 * side, -0.16, 1).normalize().applyQuaternion(turn);
       vel.copy(f.impulse).multiplyScalar(1.7);
+      vel.addScaledVector(local, Math.max(0, 1.23 - vel.dot(local)));
       this.chunks.spawn('part:eyeball', world.x, world.y, world.z, vel.x, vel.y, vel.z, fit.scale, turn, 16);
       strand?.dispose();
       f.strands.delete(id);

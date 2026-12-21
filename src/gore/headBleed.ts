@@ -116,7 +116,10 @@ export class HeadBleed {
       if (!this.rim.length) return;
       local.copy(this.rim[0]!);
       side.subVectors(local, this.centre).normalize();
-      flow.copy(this.normal).addScaledVector(side, 0.48).normalize();
+      // A severed vessel follows the edge across the face. Keep the
+      // narrow jet clear of the recess and the heavier falling drops.
+      side.projectOnPlane(this.normal).normalize();
+      flow.copy(this.normal).addScaledVector(side, 1.18).normalize();
     } else {
       local.copy(hit.point);
       flow.copy(hit.axis);
@@ -140,7 +143,7 @@ export class HeadBleed {
     if (!major && this.jetUntil >= end) return;
     if (this.jet) spurts.stop(this.jet);
     this.jetUntil = Math.max(end, this.jetUntil);
-    this.jet = spurts.start(head, local, flow, char.root, this.jetUntil - now, wet * 1.13, 0.34);
+    this.jet = spurts.start(head, local, flow, char.root, this.jetUntil - now, wet * 1.13, 0.34, major ? 0.26 : 0.19);
   }
 
   /** Follow gravity across the rim as the head rolls. Each released fold pulls
