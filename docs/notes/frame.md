@@ -73,7 +73,7 @@ The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link kn
 | `shotgunL/R` | **Mech Shotgun** | 6-shell tube, 0.42 s semi-auto, 26 heavy pellets in 5.5° cone, 85 dmg/pellet to 25 m, interruptible shell-by-shell reload. |
 | `grenadeL/R` | **60 mm Grenade Launcher** | 6-round rotary drum, 0.52 s cadence, 2.9 s reload. Tap `1`/`2` switches **HE** (7.5 m, 290 dmg + concussive impulse) and **NAPALM** (8.5 m burning zone for 10 s + 42 DPS + 150 direct impact). |
 | `swordL/R` | **Plasma Energy Sword** | Tap for 340, 380 and 520 damage. Hold 0.45 s for Wave Cleave (28 m) or Impale Lunge (18 m). Switch modes with the corresponding arm key. |
-| `bunkerL/R` | **Stake Blaster** | Tap for a 260 damage jab with 0.65 s recovery. Hold 0.5 s and release to lunge up to 6.4 m. First contact fires an 18 m steel stake through the target (920 damage, 1,840 against vehicles before armor). Vents for 2.2 s. |
+| `bunkerL/R` | **Stake Blaster** | Tap for a 260 damage jab with 0.65 s recovery. Hold 0.5 s and release to lunge up to 6.4 m. First contact fires a 9.9 m steel stake through the target (920 damage, 1,840 against vehicles before armor). Vents for 2.2 s. |
 | `shieldL/R` | **Armored Energy Shield** | Hold to guard. Press R or the arm mode key while guarding to bash. Tap the arm mode key while idle to switch between Standard and Buckler. |
 | `flamerL/R` | **Thermite Flamethrower** | Continuous pressurized stream to 24 m; 100-unit fuel tank; ignites enemies & leaves 6 s burning puddles; ignores armor. |
 | `plasmaL/R` | **Plasma Rifle** | Semi-auto bolt (3.2/s, 4.5 m plasma bubble, 130 dmg + stagger). Hold 0.9 s for **Supercharge** (10 m plasma sphere, 480 dmg + 3 s plasma DoT). |
@@ -221,8 +221,8 @@ The right-hand cockpit instruments show speed, fuel, charges and time to the nex
 
 **Animation.** `FrameMotion` reads velocity, stride, turn rate and drive state. It blends launch, flight, descent, braking and landing. The pilot and co-op puppet aim the arms, then apply the current `StrikePose` to the torso and both shoulders before `finishGear` poses the hips, feet and engines. The weapon tracker keeps its own aim. A boost kick chambers the right leg, tucks the other pads and swings the heel through the sight. Treads, wheels and the hover hull bank and sweep their leading edge around. The short hop and spin are visual. The cockpit stays on target and the arms brace at the canopy edges.
 
-**Armor and impact.** The Stake Blaster keeps the existing inventory and network IDs. Its 6.4 m stroke leaves
-over six metres of steel behind the elbow even at full extension. The cartridge fires against the first surface
+**Armor and impact.** The Stake Blaster keeps the existing inventory and network IDs. Its 4 m stroke leaves
+54 cm of steel behind the rear guide at full extension. The cartridge fires against the first surface
 encountered during the lunge. A miss has no blast. The contact flash has no splash damage. Surviving armor carries
 a crushed lip and torn exit on the moving panels. Ordinary hits strip paint and crease the plate by at most 18 cm.
 A fresh deployment restores the original geometry. Light punches slide Ironclad 0.85 m, heavy strikes 2.8 m,

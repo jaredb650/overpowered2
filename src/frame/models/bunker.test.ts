@@ -39,8 +39,9 @@ it('keeps the entire sliding stake clear of the wrist and both end stops outside
   expect(stake.boundingBox!.min.z).toBeCloseTo(tip);
   expect(stake.boundingBox!.max.z - tip).toBeCloseTo(BUNKER_SPIKE_LENGTH);
   const overhang = stake.boundingBox!.max.z - max.z;
-  expect(overhang).toBeGreaterThan(12);
-  expect(overhang + stakeStroke.pile.depth).toBeGreaterThan(6);
+  expect(stake.boundingBox!.max.z).toBeCloseTo(6.1);
+  expect(overhang).toBeCloseTo(4.54);
+  expect(overhang + stakeStroke.pile.depth).toBeGreaterThan(0.45); // Full rear collar stays outside.
 
   // Project the swept portion of the shank onto the eight bearing flats.
   // Only the section from front guide at full cock to rear guide at full drive can enter the bore.
