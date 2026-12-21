@@ -780,7 +780,8 @@ export interface CharacterLibrary extends GameSystem {
   prefetch?(archetypes?: string[]): void;
   /** Display models need their skin and rig, without the combat warm-up. */
   load(archetypes?: string[], purpose?: 'play' | 'display'): Promise<void>;
-  spawn(archetype: string): CharacterInstance;
+  /** Keep an active remote player out of the pool's automatic corpse recycling. */
+  spawn(archetype: string, role?: 'player'): CharacterInstance;
   rig(archetype: string): RigDef;
   archetypes(): string[];
   /** This model is loaded and can be spawned now: any of the cast, or an on-request model (`archetypes.ts`) once named to `load`. */

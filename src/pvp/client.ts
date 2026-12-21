@@ -175,6 +175,7 @@ export interface PvpSessionOptions {
   /** Where the other players, pads, vehicles and call-ins are drawn. Null: nothing is drawn (a headless client). */
   scene?: THREE.Scene | null;
   viewmodel?: unknown;
+  characters?: import('../core/contracts').CharacterLibrary;
   /** The HUD to drive. Unset: one is made if the page has a document. Null: none. */
   hud?: PvpHud | null;
   hudOptions?: PvpHudOptions;
@@ -302,7 +303,7 @@ export class PvpSession {
     const scene = options.scene ?? null;
     if (scene) {
       this.players = new RemotePlayerManager(scene, {
-        viewmodel: options.viewmodel,
+        viewmodel: options.viewmodel, characters: options.characters,
         onDeath: burst => this.bridge.spawnGoreBurst(burst),
         onShot: (player, muzzle, dir) => {
           this.bridge.spawnMuzzleFx?.(player, muzzle, dir);

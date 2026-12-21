@@ -23,7 +23,7 @@ export class RemoteMotion {
   private lastSeq?: number;
   private lastEventTime = -Infinity;
   private nextShot = 0;
-  private swingDuration = 1;
+  swingDuration = 1;
   private drawDuration = 1;
   private reloadAge = 0;
 
