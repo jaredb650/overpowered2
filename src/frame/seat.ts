@@ -346,7 +346,7 @@ export class Frame {
     };
     this.guns = new FrameGuns(
       ctx,
-      new Ac130Rounds(ctx, materials),
+      new Ac130Rounds(ctx, materials, 'frame'),
       arm('left'),
       arm('right'),
       out => {

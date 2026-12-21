@@ -169,7 +169,7 @@ export class RotaryArmGun implements FrameArmGun {
     randomInCone(u.sight.aim, R.spread, _dir);
     this.shot.tracer = fired % R.tracerEvery === 0 ? 'heavy' : undefined;
     combat.fireRay(u.sight.view.position, _dir, this.shot);
-    if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary', { source: u.arm });
+    if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary', { frame: 'rotary', source: u.arm });
     if (fired % 2 === 0) {
       _v.set(-_bore.z, 0, _bore.x).multiplyScalar(-2);
       _v.y = rand(1, 2.5);
@@ -210,7 +210,7 @@ export class RotaryArmGun implements FrameArmGun {
         audio.play('cannon_burst', { position: _at, volume: 0.48, pitch: 1.35, pitchJitter: 0.14 });
       }
     }
-    if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary', { source: u.arm });
+    if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary', { frame: 'rotary', source: u.arm });
     if (fired % 2 === 0) {
       _v.set(-_bore.z, 0, _bore.x).multiplyScalar(-2);
       _v.y = rand(1, 2.5);
@@ -266,7 +266,7 @@ export const ROTARY_PLUGIN: ArmPlugin = {
           ctx.fx.tracer(_muzzle, _at.copy(_muzzle).addScaledVector(_dir, R.range), 'heavy');
         }
       }
-      if (state.fired % R.flashEvery === 0) ctx.fx.muzzleFlash(_muzzle, _bore, 'rotary', { source: arm, world: true });
+      if (state.fired % R.flashEvery === 0) ctx.fx.muzzleFlash(_muzzle, _bore, 'rotary', { frame: 'rotary', source: arm, world: true });
     }
   },
 };

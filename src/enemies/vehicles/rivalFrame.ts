@@ -731,7 +731,7 @@ export class RivalFrame implements ExtraTarget {
     _p2.z -= Math.sin(this.torsoYaw) * sweep + rand(-1.3, 1.3);
 
     _dir.subVectors(_p2, muzzle).normalize();
-    fx.muzzleFlash(muzzle, _dir, 'rotary');
+    fx.muzzleFlash(muzzle, _dir, 'rotary', { frame: 'rotary' });
     audio.play('cannon_burst', { position: muzzle, pitch: 1.25 + rand(-0.08, 0.08), volume: 0.55 });
     combat.spawnProjectile({
       origin: muzzle.clone(),
@@ -747,7 +747,7 @@ export class RivalFrame implements ExtraTarget {
   }
 
   private updateCannonAttack(dt: number): void {
-    const { audio, combat, fx, player, render } = this.ctx;
+    const { audio, combat, fx, player } = this.ctx;
     this.attackClock += dt;
     const muzzle = this.muzzleWorld(true, _p);
 
@@ -775,9 +775,8 @@ export class RivalFrame implements ExtraTarget {
       _dir.y += 0.03;
       _dir.normalize();
 
-      fx.muzzleFlash(muzzle, _dir, 'autocannon');
+      fx.muzzleFlash(muzzle, _dir, 'autocannon', { frame: 'cannon40' });
       fx.smoke(muzzle, 0xd8c8a8, 1.8, 1.2);
-      render.lights.flash(muzzle, 0xffa030, 18, 28, 0.18);
       audio.play('tank_cannon', { position: muzzle, pitch: 0.96, volume: 0.95 });
 
       combat.spawnProjectile({

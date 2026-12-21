@@ -108,6 +108,25 @@ it('avoids layout reads during and after a burst and clears the last visible ins
   expect(reads).toBe(0);
 });
 
+it('keeps the Frame tracer clear of the muzzle without changing its flight or the aircraft tracer', () => {
+  const sample = (platform: 'air' | 'frame') => {
+    const scene = new THREE.Scene();
+    const render = { ...ctx.render, scene, cssHeight: 900 };
+    const rounds = new Ac130Rounds({ ...ctx, render } as Ctx, { group: () => new THREE.Group() } as unknown as ModelMaterials, platform);
+    rounds.fire('g40', V(0, 3, 0), V(0, 3, -30), 0.3, 0, Infinity);
+    rounds.update(0.01);
+    const mesh = scene.getObjectByName('ac130.rounds') as THREE.InstancedMesh;
+    const matrix = new THREE.Matrix4();
+    mesh.getMatrixAt(0, matrix);
+    return { center: new THREE.Vector3().setFromMatrixPosition(matrix), size: new THREE.Vector3().setFromMatrixScale(matrix) };
+  };
+  const frame = sample('frame'), air = sample('air');
+  expect(frame.center).toEqual(air.center);
+  expect(frame.size.y).toBeLessThan(Math.abs(frame.center.z));
+  expect(frame.size.x).toBeLessThan(air.size.x);
+  expect(air.size.y).toBeCloseTo(8);
+});
+
 describe('the gunship over invisible containment', () => {
   const { radius, altitude } = AC130.orbit;
 

@@ -301,7 +301,7 @@ export class MechShotgunArmGun implements FrameArmGun {
   }
 
   private shoot(u: ArmUpdateContext): void {
-    const { audio, camera, combat, fx, render } = this.ctx;
+    const { audio, camera, combat, fx } = this.ctx;
     u.arm.muzzle(_muzzle);
     u.arm.bore(_bore);
     _rayAim.copy(u.sight.aim).normalize();
@@ -319,13 +319,9 @@ export class MechShotgunArmGun implements FrameArmGun {
     u.onNews?.('shotgun', [_muzzle.x, _muzzle.y, _muzzle.z, _newsDir.x, _newsDir.y, _newsDir.z]);
 
     // Heavy muzzle blast visuals & ejected shotgun hull.
-    u.rounds.flash(_muzzle, 2.2, 0.08, 11, 10, 5, 1.6);
-    fx.muzzleFlash(_muzzle, _bore, 'shotgun', { source: u.arm });
-    fx.muzzleFlash(_muzzle, _bore, 'autocannon', { source: u.arm });
+    fx.muzzleFlash(_muzzle, _bore, 'shotgun', { frame: 'shotgun', source: u.arm });
     fx.ring(_at.copy(_muzzle).addScaledVector(_bore, 0.65), _bore, '#ffaa44', 2.4, 'pressure');
-    fx.sparks(_at.copy(_muzzle).addScaledVector(_bore, 0.4), _bore, 16, '#ffcc66');
     fx.smoke(_at.copy(_muzzle).addScaledVector(_bore, 2.2), 0xa8aeb4, 1.3, 1.1);
-    render?.lights?.flash?.(_muzzle, 0xffaa44, 8, 14, 0.1);
 
     const outSign = u.side === 'right' ? 1 : -1;
     _vel.set(-_bore.z * outSign, 0, _bore.x * outSign).multiplyScalar(2.8);
@@ -362,13 +358,10 @@ export const SHOTGUN_PLUGIN: ArmPlugin = {
     if (_remoteDir.lengthSq() < 1e-6) return;
     _remoteDir.normalize();
 
-    const { audio, fx, physics, render } = ctx;
-    fx.muzzleFlash(_remoteFrom, _remoteDir, 'shotgun');
-    fx.muzzleFlash(_remoteFrom, _remoteDir, 'autocannon');
+    const { audio, fx, physics } = ctx;
+    fx.muzzleFlash(_remoteFrom, _remoteDir, 'shotgun', { frame: 'shotgun' });
     fx.ring(_at.copy(_remoteFrom).addScaledVector(_remoteDir, 0.6), _remoteDir, '#ffaa44', 2.2, 'pressure');
-    fx.sparks(_at.copy(_remoteFrom).addScaledVector(_remoteDir, 0.4), _remoteDir, 12, '#ffcc66');
     fx.smoke(_at.copy(_remoteFrom).addScaledVector(_remoteDir, 2.0), 0xa8aeb4, 1.1, 1.0);
-    render?.lights?.flash?.(_remoteFrom, 0xffaa44, 7, 12, 0.09);
 
     _play.position = _remoteFrom;
     _play.volume = 1.15;

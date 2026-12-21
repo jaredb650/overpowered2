@@ -132,7 +132,7 @@ export class FramePuppet implements DroppedFrame {
     this.body = new StandIn(materials, scene);
     this.wreckage = new FrameWreckage(ctx, materials);
     this.rack = new ArmRack(materials, scene, [['left', 'rotary'], ['right', 'cannon40']]);
-    this.rounds = new Ac130Rounds(ctx, materials);
+    this.rounds = new Ac130Rounds(ctx, materials, 'frame');
     this.rounds.onImpact = (kind, point, normal, dir) => shellImpact(ctx, kind, point, normal, dir);
     const makeArm = (side: ArmSide): Arm => ({
       plant: (at, weight, axis) => this.gunOf(side).plant(at, weight, axis),
@@ -245,16 +245,14 @@ export class FramePuppet implements DroppedFrame {
         _aim.set(v[4]!, v[5]!, v[6]!);
         this.rounds.fire(round, _muzzle, _aim, clamp(v[7]!, 0.01, 10), 0, Infinity);
         fx.muzzleFlash(_muzzle, _dir.subVectors(_aim, _muzzle).normalize(), 'autocannon',
-          { source: gun, world: true, pattern: round === 'g105' ? 'howitzer' : undefined });
+          { source: gun, world: true, frame: round === 'g105' ? 'howitzer105' : 'cannon40' });
         if (round === 'g105') {
           // The 105 mm as its pilot hears it, from outside: the big flash, the rings and the boom (weapons.ts `howitzerShell`).
-          this.rounds.flash(_muzzle, 3.4, 0.12, 12, 8.5, 4, 2.2);
           fx.ring(_v.copy(_muzzle).addScaledVector(_dir, 0.8), _dir, '#ffaa44', 3.4, 'pressure');
           fx.smoke(_v.copy(_muzzle).addScaledVector(_dir, 3.6), 0x9aa0a6, 2.6, 1.8);
           audio.play('howitzer_shot', { position: _muzzle, volume: 1.35, pitch: 0.96 });
           gun.recoil(1.1);
         } else {
-          this.rounds.flash(_muzzle, 1.6, 0.07, 9, 10, 5, 1.4);
           audio.play('autocannon_fire', { position: _muzzle, volume: 1.4, pitch: round === 'ap' ? 0.8 : 0.72 });
           gun.recoil(0.45);
         }
@@ -549,7 +547,7 @@ export class FramePuppet implements DroppedFrame {
       randomInCone(_dir.subVectors(this.sight, _muzzle).normalize(), R.spread, _dir);
       this.shot.tracer = fired % R.tracerEvery === 0 ? 'heavy' : undefined;
       combat.fireRay(_muzzle, _dir, this.shot);
-      if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary', { source: gun, world: true });
+      if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary', { frame: 'rotary', source: gun, world: true });
     }
     if (this.shotIn[i]! < 0) this.shotIn[i] = 0;
   }

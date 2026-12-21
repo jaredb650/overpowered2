@@ -188,8 +188,7 @@ export function fireCannon40Shell(u: ArmUpdateContext, round: Round40): void {
   _aim.copy(_muzzle).addScaledVector(_dir, reach);
   u.rounds.fire(round, _muzzle, _aim, reach / C.speed, 0, Infinity);
   u.onShell?.(round, _muzzle, _aim, reach / C.speed, u.side);
-  u.rounds.flash(_muzzle, 1.6, 0.07, 9, 10, 5, 1.4);
-  fx.muzzleFlash(_muzzle, _bore, 'autocannon', { source: u.arm });
+  fx.muzzleFlash(_muzzle, _bore, 'autocannon', { frame: 'cannon40', source: u.arm });
   _v.set(-_bore.z, 0, _bore.x).multiplyScalar(2.6);
   _v.y = rand(1.6, 3.0);
   fx.shellCasing(_at.copy(_muzzle).addScaledVector(_bore, -2.1), _v, 'cannon');

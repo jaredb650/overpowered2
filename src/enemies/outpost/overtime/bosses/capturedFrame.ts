@@ -1519,7 +1519,8 @@ export class CapturedFrame implements ExtraTarget {
       target.z - Math.sin(this.torsoYaw) * sweep + rand(-0.45, 0.45),
     );
     _dir.subVectors(_p2, muzzle).normalize();
-    this.ctx.fx.muzzleFlash(muzzle, _dir, 'rotary');
+    const { leftArm } = this.variant;
+    this.ctx.fx.muzzleFlash(muzzle, _dir, 'rotary', { frame: leftArm === 'vulcan30' || leftArm === 'shotgun' ? leftArm : 'rotary' });
     this.ctx.audio.play('cannon_burst', { position: muzzle, pitch: 1.22 + rand(-0.06, 0.06), volume: 0.5 });
     this.ctx.combat.spawnProjectile({
       origin: muzzle.clone(),
@@ -1558,10 +1559,10 @@ export class CapturedFrame implements ExtraTarget {
     if (this.attackClock >= w.tell) {
       const dmg = Math.min(MAX_FRAME_ATTACK_HIT, w.damage);
       _dir.subVectors(this.cannonAim, muzzle).normalize();
-      this.rack.gun('right', this.variant.rightArm).recoil(0.55);
-      this.ctx.fx.muzzleFlash(muzzle, _dir, 'autocannon');
+      const { rightArm } = this.variant;
+      this.rack.gun('right', rightArm).recoil(0.55);
+      this.ctx.fx.muzzleFlash(muzzle, _dir, 'autocannon', { frame: rightArm === 'howitzer105' || rightArm === 'cluster' ? rightArm : 'cannon40' });
       this.ctx.fx.smoke(muzzle, 0xd8c8a8, 1.6, 1.1);
-      this.ctx.render.lights.flash(muzzle, 0xffa030, 16, 24, 0.16);
       this.ctx.audio.play('tank_cannon', { position: muzzle, pitch: 0.96, volume: 0.92 });
       this.ctx.combat.spawnProjectile({
         origin: muzzle.clone(),
