@@ -36,6 +36,11 @@ export const FRAME = {
     /** A full stride still has weight. Stop within a metre on release. */
     accel: 7 / 0.24,
     decel: 7 / 0.15,
+    /** Ground response (1/s). Pull hardest at first, settling at the usual 0.24 s and 0.15 s. */
+    launchRate: 6,
+    brakeRate: 15,
+    /** Lateral and opposing thrust in multiples of ordinary braking. */
+    cut: 2,
     /** Share of the control left in the air with the jets off. */
     air: 0.86,
     /** Each plant pushes: the speed swells and sags by this share over a stride, so it walks and does not glide. */
@@ -102,7 +107,10 @@ export const FRAME = {
     /** Of the speed it had, what the stomp keeps going sideways. */
     carry: 0.35,
   },
-  charge: { speed: 18, seconds: 0.75, count: 2, refill: 3.5, damage: 240, force: 1150, reach: 3.2 },
+  charge: {
+    /** Mean speed. Start this fraction above it and finish equally far below it. */
+    speed: 18, burst: 0.6, seconds: 0.75, count: 2, refill: 3.5, damage: 240, force: 1150, reach: 3.2,
+  },
   /** Wide 190-degree front sweep PLUS a 4 m 360-degree close-proximity sweep so enemies crowding around the legs get flattened. */
   backhand: { arc: 190 * DEG, reach: 7.2, closeRadius: 4.0, damage: 340, force: 1100, every: 0.72 },
   /** A planted foot crushes anyone under it, and walking continuously tramples anyone hugging the ankles. */

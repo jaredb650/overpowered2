@@ -263,7 +263,7 @@ export class StandIn {
   private palette: FramePalette = BUREAU_PALETTE;
   private paletteSig: string = paletteKey(BUREAU_PALETTE);
   private hoverClock = 0;
-  private readonly motion = new FrameMotion();
+  readonly motion = new FrameMotion();
   private options?: StandInOptions;
   private gearSink = 0;
   private gearYaw = 0;
@@ -323,10 +323,20 @@ export class StandIn {
     this.hull.add(this.visorStandby);
 
     // Twin dynamic thruster flame cones under the back jet bells.
-    const coneGeo = new THREE.ConeGeometry(0.28, 1.6, 10, 1, true);
+    const coneGeo = new THREE.ConeGeometry(0.3, 1.6, 14, 8, true);
     coneGeo.rotateZ(Math.PI).translate(0, -0.8, 0);
+    // Bright throat fading into transparent exhaust. Retain the livery tint and one mesh per bell.
+    const points = coneGeo.getAttribute('position');
+    const colors = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
+    for (let i = 0; i < points.count; i++) {
+      const heat = clamp(1 + points.getY(i) / 1.6);
+      const glow = 0.6 + 3 * heat ** 4;
+      colors.setXYZW(i, glow, glow, glow, heat ** 1.35);
+    }
+    coneGeo.setAttribute('color', colors);
     this.jetConeMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#ff8828').multiplyScalar(3.5), transparent: true, opacity: 0.85, side: THREE.DoubleSide, toneMapped: false,
+      color: new THREE.Color('#ff8828').multiplyScalar(3.5), transparent: true, opacity: 0.85, side: THREE.DoubleSide,
+      toneMapped: false, depthWrite: false, vertexColors: true, blending: THREE.AdditiveBlending,
     });
     for (let i = 0; i < DEFAULT_JET_NOZZLES.length; i++) {
       const n = DEFAULT_JET_NOZZLES[i]!;
@@ -584,12 +594,22 @@ export class StandIn {
     const phase = Math.floor(stride * 2);
     const pads = this.activeLegs?.pads;
     if (!pads || phase === Math.floor(previous * 2)) return false;
-    for (const pad of pads[phase % 2]) {
-      _contact.copy(pad).applyQuaternion(this.legs.quaternion).add(this.legs.position);
-      _contact.y = this.legs.position.y;
-      emit(_contact);
-    }
+    this.eachPad(emit, phase % 2);
     return true;
+  }
+
+  /** World ground contacts for a support pair, or all skids during a boost. */
+  eachPad(emit: (at: THREE.Vector3) => void, pair?: number): void {
+    const pads = this.activeLegs?.pads;
+    if (!pads) return;
+    for (let i = 0; i < pads.length; i++) {
+      if (pair !== undefined && i !== pair) continue;
+      for (const pad of pads[i]!) {
+        _contact.copy(pad).applyQuaternion(this.legs.quaternion).add(this.legs.position);
+        _contact.y = this.legs.position.y;
+        emit(_contact);
+      }
+    }
   }
 
   /** Sets non-stride mechanical poses: kneeling (0..1), collapse (0..1), canopy cracks (0..3), leg limp and pod damage. */
@@ -602,7 +622,7 @@ export class StandIn {
   }
 
   /**
-   * `stride` is in plants: the left foot is down on even ones, the right on odd. `walk` is 0..1 of a full walk, which sets
+   * `stride` counts full cycles. The left foot plants at integers, the right halfway through. `walk` is 0..1 of a full walk, which sets
    * how far the legs swing. `sink` lowers the hull on its legs and `sway` moves it along its right, the eye with it.
    * `inside` hides the hull round the eye and shows the cockpit. Writes the eye into `eye`.
    */
@@ -678,16 +698,17 @@ export class StandIn {
       const lift = clamp(((o?.ignition ?? 1) - 0.26) / 0.28);
       this.shields.position.y = -0.046 - 0.13 * (1 - lift * lift * (3 - 2 * lift));
       // The cab moves on its dampers around the eye. The reticle and the camera remain on the pilot's aim.
+      this.cockpit.position.y += clamp(m.lift * 0.11, -0.06, 0.04);
       this.cockpit.rotation.set(
-        (o?.aimPitch ?? 0) + m.pitch * 0.065 + (strike?.pitch ?? 0) * 0.095 - (strike?.boot ?? 0) * 0.12,
+        (o?.aimPitch ?? 0) + m.pitch * 0.105 + (strike?.pitch ?? 0) * 0.095 - (strike?.boot ?? 0) * 0.12,
         this.viewYaw + (strike?.twist ?? 0) * 0.092,
-        m.bank * 0.09 + (strike?.bank ?? 0) * 0.24, 'YXZ',
+        m.bank * 0.16 + (strike?.bank ?? 0) * 0.24, 'YXZ',
       );
     }
     if (this.windshield.pane.visible || (inside && o?.display !== undefined && o.display < 1)) {
       this.windshield.update(this.cockpit, o?.display ?? 1);
     }
-    const burn = jets || m.flying || jetMode || (o?.diveTilt ?? 0) > 0.15 || m.charging;
+    const burn = jets || m.flying || jetMode || (o?.diveTilt ?? 0) > 0.15 || m.rush > 0.05;
     const boost = Math.max(m.rush, m.flight, thrust);
     for (let i = 0; i < this.jetCones.length; i++) {
       const cone = this.jetCones[i]!;
@@ -696,7 +717,8 @@ export class StandIn {
       const pulse = 0.91 + Math.sin(this.hoverClock * 49 + i * 2.1) * 0.11;
       cone.rotation.set(-0.15 + 0.83 * m.dashDirZ - 0.94 * thrust - 0.62 * m.flight,
         0, (i === 0 ? -0.13 : 0.13) - 0.82 * m.dashDirX);
-      cone.scale.set(1, (1.04 + boost * 0.98 + m.climb * 0.34) * pulse, 1);
+      const level = 1 + 0.27 * boost;
+      cone.scale.set(level, (1.4 + boost * 1.42 + m.climb * 0.34 + m.rush * clamp(m.speed / 26)) * pulse, level);
     }
     this.activeEngine?.pose(m.dt, jets, m.flying, m.hovering, jetMode, m.stride, inside, m);
     const kick = Math.min(1, (strike?.knee ?? 0) + (strike?.boot ?? 0));

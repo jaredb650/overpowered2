@@ -17,6 +17,7 @@ import { FRAME, FRAME_TURN_FREE } from './data';
 import type { DriveKind, GaitKind } from './loadout';
 import type { DrivePlugin } from './move/drive/types';
 import type { GaitPlugin, MoveState } from './move/gait/types';
+import { walkLegs } from './move/gait/walker';
 import { DRIVE_REGISTRY, GAIT_REGISTRY } from './move/registry';
 
 export interface WalkerIntent {
@@ -381,7 +382,7 @@ export class Walker implements MoveState {
     this.jets(h, intent);
     intent.jet = held;
     const lunging = this.lungeLeft > 0;
-    this.walk(h, intent);
+    const rushing = this.walk(h, intent);
     if (this.stomping && this.stompTargeted) {
       this.guideTargetedStomp(h);
     } else if (intent.slamAiming && !this.grounded && !this.stomping) {
@@ -395,15 +396,19 @@ export class Walker implements MoveState {
     }
     const startY = this.feet.y;
     const wasGrounded = this.grounded;
-    this.slide(h, lunging);
+    // Keep the last fraction of a rush swept and exempt from stride surge.
+    this.slide(rushing ? Math.min(h, this.charging) : h, lunging);
+    if (rushing) this.charging = this.charging > h + 1e-9 ? this.charging - h : 0;
     this.rise(h);
     this.ground(wasGrounded, startY);
     if (wasGrounded && this.grounded) this.said.shift += this.feet.y - startY;
     this.stepping(h);
-    // Hand control back at walking speed. Decelerating from peak thrust with the ordinary
-    // walking brakes would carry a sword user several metres past the next combo target.
-    if (lunging && this.lungeLeft === 0 && !this.stomping) {
-      const exitSpeed = Math.max(0, this.wish(intent, _wish).dot(this.lungeDir));
+    // Keep only requested forward motion at the end of a lunge or rush. Never add
+    // velocity back along a wall normal the sweep just clipped.
+    const exitDir = lunging && this.lungeLeft === 0 ? this.lungeDir
+      : rushing && this.charging === 0 ? this.chargeDir : null;
+    if (exitDir && !this.stomping) {
+      const exitSpeed = Math.max(0, this.wish(intent, _wish).dot(exitDir));
       const brake = Math.min(1, exitSpeed / Math.max(0.01, this.speed));
       this.velocity.x *= brake;
       this.velocity.z *= brake;
@@ -651,25 +656,35 @@ export class Walker implements MoveState {
     return out.set(-sy * ahead + cy * side, 0, -cy * ahead - sy * side);
   }
 
-  private walk(h: number, intent: WalkerIntent): void {
+  /** True when the standard boost owns this tick. Custom drives manage their own timers. */
+  private walk(h: number, intent: WalkerIntent): boolean {
     const v = this.velocity;
     if (this.lungeLeft > 0) {
       const speed = this.lungeSpeed * (h > 0 ? Math.min(1, this.lungeLeft / h) : 1);
       this.lungeLeft = Math.max(0, this.lungeLeft - h);
       v.x = this.lungeDir.x * speed;
       v.z = this.lungeDir.z * speed;
-      return;
+      return false;
     }
-    if (this.drivePlugin.airMove?.(this, h, intent)) return;
-    // All leg types carry the full impulse into their own braking curve.
+    if (this.drivePlugin.airMove?.(this, h, intent)) return false;
     if (this.charging > 0) {
-      this.charging = Math.max(0, this.charging - h);
-      const speed = FRAME.charge.speed * this.dashScale;
+      const C = FRAME.charge;
+      let speed = C.speed * this.dashScale;
+      const standard = !this.drivePlugin.charge;
+      if (standard) {
+        // The midpoint exactly integrates a linear ramp, even on a fractional final tick.
+        const remaining = (this.charging - Math.min(h, this.charging) / 2) / C.seconds;
+        speed *= 1 + C.burst * (2 * remaining - 1);
+      } else {
+        // Long-Haul can leave the ground between charge and airMove. Keep its flat
+        // run speed on that tick. Its timer is stamina, not time along the boost.
+        this.charging = Math.max(0, this.charging - h);
+      }
       v.x = this.chargeDir.x * speed;
       v.z = this.chargeDir.z * speed;
-      return;
+      return standard;
     }
-    if (this.stomping) return;
+    if (this.stomping) return false;
     // Catch the excess velocity of a finished rush before ordinary walking brakes take over.
     // Retain the gait's top speed, including drift. Free flight and jet coasting are handled above.
     const limit = FRAME.walk.forward * this.speedScale * Math.max(1.1, this.strafeScale);
@@ -679,27 +694,8 @@ export class Walker implements MoveState {
       v.x *= k;
       v.z *= k;
     }
-    if (this.gaitPlugin.walk?.(this, h, intent, this.groundNormalY)) return;
-    const W = FRAME.walk;
-    if (this.recover > 0) _wish.set(0, 0, 0);
-    else this.wish(intent, _wish);
-    const control = this.grounded || this.jetting ? 1 : W.air;
-    const now = Math.hypot(v.x, v.z);
-    const want = Math.hypot(_wish.x, _wish.z);
-    // Gaining speed the way it is already going is slow; everything else, stopping and turning, is the brakes.
-    const alignment = (v.x * _wish.x + v.z * _wish.z) / Math.max(0.01, want * now);
-    const turning = want > 0 && now > 0.2 && alignment < 0.75;
-    const step = (turning ? W.decel * 1.38 : want > now ? W.accel : W.decel) * control * h;
-    const dx = _wish.x - v.x;
-    const dz = _wish.z - v.z;
-    const d = Math.hypot(dx, dz);
-    if (d <= step) {
-      v.x = _wish.x;
-      v.z = _wish.z;
-    } else {
-      v.x += (dx / d) * step;
-      v.z += (dz / d) * step;
-    }
+    if (!this.gaitPlugin.walk?.(this, h, intent, this.groundNormalY)) walkLegs(this, h, intent);
+    return false;
   }
 
   // ---- collision ----------------------------------------------------------------------------------------------
@@ -735,7 +731,7 @@ export class Walker implements MoveState {
       const moved = Math.max(0, travel - back);
       _base.addScaledVector(_dir, moved);
       if (this.charging > 0 && into > 0.5) {
-        this.said.bumped = FRAME.charge.speed * this.dashScale;
+        this.said.bumped = this.drivePlugin.charge ? FRAME.charge.speed * this.dashScale : this.speed;
         this.charging = 0;
         this.recover = 0.3;
         v.x = v.z = 0;

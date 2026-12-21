@@ -59,6 +59,9 @@ export interface FrameHullHud {
   action?: string;
   gait?: GaitKind;
   speed?: number;
+  /** Sprung instrument rack displacement in metres and roll in radians. */
+  cabHeave?: number;
+  cabBank?: number;
   drive?: string;
   reserve?: number;
   boost?: string;

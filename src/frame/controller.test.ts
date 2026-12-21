@@ -63,7 +63,9 @@ describe('walking', () => {
     const w = walker();
     expect(w.grounded).toBe(true);
     const go = { ...idle(), moveZ: 1 };
-    run(w, 0.2, go);
+    run(w, 0.05, go);
+    expect(w.speed).toBeGreaterThan(2.3);
+    run(w, 0.15, go);
     expect(w.speed).toBeLessThan(6.5);
     run(w, 0.05, go);
     expect(w.speed).toBeCloseTo(7, 1);
@@ -77,6 +79,52 @@ describe('walking', () => {
     expect(w.speed).toBeCloseTo(5.6, 1);
     run(w, 2, { ...idle(), moveX: 1 });
     expect(w.speed).toBeCloseTo(6.3, 1);
+  });
+
+  it.each([30, 60, 120])('loads the first push and brakes early with no drift at %i Hz', hz => {
+    floor();
+    const w = walker();
+    const go = { ...idle(), moveZ: 1 };
+    for (let i = 0; i < hz / 10; i++) w.update(1 / hz, go);
+    expect(w.speed).toBeGreaterThan(4);
+    expect(w.speed).toBeLessThan(4.3);
+    run(w, 0.2, go);
+    const z = w.feet.z;
+    for (let i = 0; i < hz / 10; i++) w.update(1 / hz, idle());
+    expect(w.speed).toBeLessThan(1);
+    run(w, 0.1, idle());
+    expect(w.speed).toBe(0);
+    expect(z - w.feet.z).toBeLessThan(0.34);
+    const parked = w.feet.z;
+    run(w, 0.5, idle());
+    expect(w.feet.z).toBe(parked);
+  });
+
+  it('plants into a lateral cut and reverses without a speed spike', () => {
+    floor();
+    const w = walker();
+    const forward = { ...idle(), moveZ: 1 };
+    run(w, 0.3, forward);
+    run(w, 0.15, { ...idle(), moveX: 1 }, () => expect(w.speed).toBeLessThanOrEqual(FRAME.walk.forward));
+    expect(w.velocity.x).toBeCloseTo(FRAME.walk.side);
+    expect(w.velocity.z).toBeCloseTo(0);
+    run(w, 0.1, { ...idle(), moveX: -1 });
+    expect(w.velocity.x).toBeLessThan(-1);
+  });
+
+  it('keeps the ground launch out of unpowered air control and respects partial input and damaged legs', () => {
+    floor();
+    const w = walker();
+    w.speedScale = 0.42;
+    run(w, 0.2, { ...idle(), moveZ: 0.25 });
+    expect(w.speed).toBeCloseTo(0.25 * 0.42 * FRAME.walk.forward);
+    w.update(DT, idle());
+    expect(w.speed).toBeLessThan(0.5);
+    const falling = walker();
+    falling.feet.y = 4;
+    falling.grounded = false;
+    run(falling, 0.05, { ...idle(), moveZ: 1 });
+    expect(falling.speed).toBeCloseTo(FRAME.walk.accel * FRAME.walk.air * 0.05, 6);
   });
 
   it('plants a foot about every 0.7 s at a full walk, and the last one comes down when it stops', () => {
@@ -313,6 +361,74 @@ describe('pilot input windows', () => {
 });
 
 describe('the charge', () => {
+  it.each([30, 60, 73, 120, 144])('front-loads thrust and plants exactly at the end of the rush at %i Hz', hz => {
+    floor();
+    const w = walker();
+    const input = { ...idle(), charge: true };
+    w.update(1 / hz, input);
+    expect(w.speed).toBeGreaterThan(27);
+    expect(w.said.charged).toBe(true);
+    for (let i = 1; i < Math.ceil(hz * FRAME.charge.seconds); i++) {
+      const previous = w.speed;
+      w.update(1 / hz, idle());
+      expect(w.speed).toBeLessThan(previous);
+      expect(w.said.charged).toBe(false);
+    }
+    expect(w.charging).toBe(0);
+    expect(w.charges).toBe(1);
+    expect(w.fuel).toBe(w.maxFuel);
+    expect(w.speed).toBe(0);
+    run(w, 0.25, idle());
+    expect(w.feet.z).toBeCloseTo(-13.5, 6);
+  });
+
+  it('never treats Long-Haul stamina as a boost timer on the tick a running jump takes off', () => {
+    floor();
+    const w = walker();
+    w.setMovement('walker', 'diesel');
+    w.dashScale = 11 / FRAME.charge.speed;
+    const running = { ...idle(), moveZ: 1, chargeHeld: true };
+    run(w, 0.3, running);
+    expect(w.speed).toBeCloseTo(11);
+    w.update(DT, { ...running, jet: true });
+    expect(w.said.lifted).toBe(true);
+    expect(w.speed).toBeCloseTo(11);
+    w.update(DT, idle());
+    expect(w.charging).toBe(0);
+  });
+
+  it('hands a scaled airborne Redline rush back to held walking input without changing aim', () => {
+    floor();
+    const w = walker();
+    w.setMovement('walker', 'redline');
+    w.dashScale = 22 / 18;
+    w.feet.y = 12;
+    w.grounded = false;
+    const input = { ...idle(), moveX: 1, viewYaw: Math.PI / 2, charge: true };
+    run(w, FRAME.charge.seconds, input);
+    expect(w.grounded).toBe(false);
+    expect(w.viewYaw).toBe(input.viewYaw);
+    expect(w.feet.z).toBeCloseTo(-16.5, 6);
+    expect(w.speed).toBeCloseTo(FRAME.walk.side);
+    expect(w.charges).toBe(1);
+  });
+
+  it('sweeps for a wall even in the final fraction of the boost', () => {
+    floor();
+    const wall = 13.47 + FRAME.body.radius;
+    box(-4, 0, -wall - 0.1, 4, 8, -wall);
+    const w = walker();
+    w.update(0.74, { ...idle(), charge: true });
+    expect(w.charging).toBeCloseTo(0.01);
+    w.update(DT, idle());
+    expect(w.said.bumped).toBeGreaterThan(7);
+    expect(w.said.bumped).toBeLessThan(8);
+    expect(w.charging).toBe(0);
+    expect(w.speed).toBe(0);
+    expect(w.recover).toBeGreaterThan(0);
+    expect(-w.feet.z).toBeLessThan(wall - FRAME.body.radius);
+  });
+
   it('goes about 13.5 m in 0.75 s, two charges, each back 3.5 s after', () => {
     floor();
     const w = walker();

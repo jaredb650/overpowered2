@@ -1,6 +1,6 @@
 /** Planted mechanical legs shared by the biped, climbing and flight rigs. */
 import * as THREE from 'three';
-import { clamp, lerp } from '../../core/math';
+import { clamp, lerp, smoothstep } from '../../core/math';
 import type { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import { FRAME } from '../data';
 import { KICK_LIFT } from '../strike';
@@ -207,13 +207,13 @@ function articulate(group: THREE.Group, hub: THREE.Group, legs: Linkage[], hipsY
   const aero = rig === 'aeroQuad', quad = aero || rig === 'spider', hound = rig === 'hound';
   const heavy = rig === 'heavy', fast = rig === 'sprinter' || hound;
   const pads = (pair: number) => legs.filter(l => l.s * l.f === pair).map(l => l.foot.position);
-  let hover = 0, tuck = 0, sweepTime = 1;
+  let hover = 0, tuck = 0, sweepTime = 1, lastStride = -1;
   return {
     group,
     pads: [pads(1), pads(-1)],
     sweep() { if (rig === 'spider') sweepTime = 0; },
     pose(stride, walk, sink, kneel, collapse, limp, parked, jetMode, extra) {
-      const ease = 1 - Math.exp(-10 * (extra?.dt ?? 1 / 60));
+      const ease = parked || extra?.air === 0 ? 1 : 1 - Math.exp(-10 * (extra?.dt ?? 1 / 60));
       hover = lerp(hover, aero && extra?.hovering && !parked && !jetMode ? 1 : 0, ease);
       tuck = lerp(tuck, jetMode && !parked ? 1 : 0, ease);
       sweepTime = parked ? 1 : Math.min(1, sweepTime + (extra?.dt ?? 1 / 60) / 0.46);
@@ -230,37 +230,71 @@ function articulate(group: THREE.Group, hub: THREE.Group, legs: Linkage[], hipsY
       const trim = extra?.trim ?? 0;
       const climb = extra?.climb ?? 0, fall = extra?.fall ?? 0, dive = extra?.dive ?? 0;
       const hips = (pose?.hips ?? 0) - (extra?.twist ?? 0) * 0.7;
+      const mx = extra?.moveX ?? 0, mz = extra?.moveZ ?? -1;
+      const stepX = extra?.stepX ?? 0, stepZ = extra?.stepZ ?? 0, yaw = extra?.stepYaw ?? 0;
+      const delta = stride - lastStride;
+      // Real chassis motion only. Turntable previews run the same stride in place.
+      const plant = w > 0.08 && rush < 0.05 && !sweep && !knee && !boot && !brace && !widen && !pose?.lift && !pose?.turn;
+      const lock = plant && lastStride >= 0 && delta >= 0 && delta < 0.25
+        && (stepX || stepZ || yaw) && Math.abs(yaw) < 0.3 && Math.hypot(stepX, stepZ) < 1.3;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      lastStride = plant ? stride : -1;
       hub.position.set(pose?.right ?? 0, height, -(pose?.forward ?? 0));
       hub.rotation.y = hips;
       for (const { thigh, shin, foot, s, f } of legs) {
-        // Two short diagonal exchanges per long walker plant. Ease the returning skid over
-        // the obstacle, then load it quickly. The support skid travels linearly under the hub.
+        // Match the support velocity at both ends of the swing. Break the heel free,
+        // drive the knee through and reach beyond the next contact before dropping the pad.
         const u = ((stride * 2 + (s === f ? 0 : 1)) % 2 + 2) % 2;
         const t = Math.max(0, u - 1);
-        const k = u < 1 ? u : 1 - t * t * (3 - 2 * t);
+        const k = u - 2 * smoothstep(0, 1, t);
         const bias = limp === s ? 0.54 : 1;
         const travel = (0.5 - k) * Math.min(1, w * 2) * lerp(FRAME.stride.slow, FRAME.stride.full, w) * 0.5 * bias;
-        const lift = Math.sin(Math.PI * t) ** 2 * w * bias;
+        const lift = smoothstep(0, 0.42, t) * (1 - smoothstep(0.48, 1, t)) * w * bias;
+        const roll = lift * (heavy ? 0.88 : 1) * lerp(-0.38, 0.26, smoothstep(0.28, 0.72, t));
         const hx = s * (quad ? 1.26 : heavy ? 1.24 : 1);
         const hz = quad ? f * 0.94 : heavy || rig === 'sprinter' ? 0.18 : 0;
         thigh.position.set(hx, hipsY - (quad ? 1.06 : hipDrop), hz).applyAxisAngle(vertical, hips).add(hub.position);
         const spread = quad ? 2.24 + 0.29 * f + 0.33 * kneel + 0.25 * collapse : heavy ? 1.48 : fast ? 1.1 : 1.23;
-        const fx = s * (spread + 0.16 * lift + 1.17 * hover + widen);
+        // Widen the track on a strafe so the two soles can pass without crossing.
+        const track = quad ? 0 : Math.abs(mx) * w * (fast ? 0.74 : 0.67);
+        const fx = s * (spread + track + 0.21 * lift + 1.17 * hover + widen);
         const fz = (quad ? f * (1.95 + 0.64 * hover) : s * 0.22) - s * brace;
-        // Push off on one leg, coast with the other knee high, then open both pads on descent.
-        const lead = quad ? f < 0 : s > 0;
-        const fold = air * (1 - dive) * (1 - 0.77 * fall);
-        const reach = (lead ? -1 : 1) * (0.94 * rush + 0.84 * fold + 0.49 * dive);
+        // Lead with the outside skid in a sideslip. Reverse the stagger in reverse gear.
+        const side = Math.abs(mx);
+        const lead = quad ? clamp(f * mz + s * mx, -1, 1) : s * (1 - side + mx);
+        const drag = clamp(-lead);
+        const skidX = s * (0.29 + 0.49 * side) - 0.24 * mx;
+        const skidZ = (quad ? 0.45 * f : 1.42 * s * mz) - 0.32 * mz + s * mx * 0.58;
+        const front = quad ? f < 0 : s > 0;
+        const fold = air * (1 - dive) * (1 - 0.91 * fall) * (1 - rush);
+        const reach = (front ? 1 : -1) * (0.87 * fold + 0.53 * dive);
         const stream = jet * (quad ? 2.38 + hz : 2.35 + s * 0.26);
-        const liftY = lift * (fast ? 0.78 : heavy ? 0.39 : 0.54) + hover * 1.55
-          + fold * (lead ? 1.16 + 0.53 * climb : 0.56) + rush * (lead ? 0.12 : 0.63);
-        foot.position.set(lerp(fx, s * (quad ? 1.95 : 1.16), jet) + travel * (extra?.moveX ?? 0)
-            + s * (0.26 * air + 0.31 * dive) - (extra?.moveX ?? 0) * reach,
-          0.36 + lerp(liftY, 1.58, jet) + 0.12 * trim * s,
-          fz * (1 - jet) + stream + travel * (extra?.moveZ ?? -1) + reach * Math.abs(extra?.moveZ ?? -1)
-            + 0.63 * fold * (extra?.speed ? clamp(extra.speed / 12) : 0) + 0.19 * trim * s);
-        foot.rotation.set(-0.23 * lift - 0.37 * fold - 0.61 * jet - (lead ? 0 : 0.36 * rush),
-          -s * (quad ? (f < 0 ? 0.64 : 2.5) : 0.15) + hips * 0.34, 0);
+        const liftY = lift * (fast ? 0.91 : heavy ? 0.52 : 0.7) + hover * 1.55
+          + fold * (front ? 1.23 + 0.56 * climb : 0.49) + rush * 0.29 * drag;
+        const oldX = foot.position.x, oldZ = foot.position.z, oldYaw = foot.rotation.y;
+        foot.position.set(lerp(fx, s * (quad ? 1.95 : 1.16), jet) + (travel + reach) * mx
+            + s * (0.26 * air + 0.39 * dive) + rush * skidX,
+          0.36 + lerp(liftY, 1.58, jet) + 0.12 * trim * s * (1 - fall) * (1 - rush),
+          fz * (1 - jet) + stream + (travel + reach) * mz + rush * skidZ
+            + 0.63 * fold * clamp((extra?.speed ?? 0) / 12) + 0.19 * trim * s);
+        const toe = -s * (quad ? (f < 0 ? 0.64 : 2.5) : 0.15)
+          + (pose?.hips ?? 0) * 0.34 - 0.28 * rush * mx;
+        // Resolve the rolling edge around the pad's own axes, including rear-facing quad feet.
+        const along = mx * Math.sin(toe) + mz * Math.cos(toe);
+        const across = mx * Math.cos(toe) - mz * Math.sin(toe);
+        const angle = roll - 0.19 * rush * drag;
+        foot.rotation.set(-angle * along - 0.43 * fold - 0.61 * jet, toe, angle * across, knee || boot || pose?.lift ? 'XYZ' : 'YXZ');
+        if (lock && u + 1e-8 >= 2 * delta && t < 0.25) {
+          // Undo this frame's root transform until toe-off. Release early in swing, or
+          // sooner if stopping or changing direction would pull a linkage out of reach.
+          const x = oldX * cy - oldZ * sy - stepX;
+          const z = oldZ * cy + oldX * sy - stepZ;
+          const error = Math.hypot(x - foot.position.x, z - foot.position.z);
+          const hold = smoothstep(0.08, 0.36, w) * (1 - smoothstep(0, 0.25, t)) * (1 - smoothstep(0.85, 1.85, error));
+          foot.position.x = lerp(foot.position.x, x, hold);
+          foot.position.z = lerp(foot.position.z, z, hold);
+          foot.rotation.y = lerp(toe, oldYaw - yaw, hold);
+        }
         if ((knee || boot) && s > 0 && f < 0) {
           // Extend sideways from the hip. The turning chassis brings the heel through the sight.
           const rest = 1 - knee - boot;

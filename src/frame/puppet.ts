@@ -438,8 +438,9 @@ export class FramePuppet implements DroppedFrame {
     this.gunOf('right').alignStroke();
     this.body.finishGear(this.melee.stance);
     this.jets(dt);
-    const steps = this.body.hasPads ? 2 : 1;
-    if (!airborne && !charging && !this.melee.kicking && Math.floor(this.stride * steps) !== Math.floor(strideWas * steps) && this.walk > 0.05) {
+    const sliding = charging && this.body.motion.drive !== 'diesel';
+    if (this.body.hasPads && !airborne && !sliding && !this.melee.kicking
+        && Math.floor(this.stride * 2) !== Math.floor(strideWas * 2) && this.walk > 0.05) {
       this.footfall(strideWas);
     }
   }
@@ -554,7 +555,8 @@ export class FramePuppet implements DroppedFrame {
 
   private jets(dt: number): void {
     const { audio, fx } = this.ctx;
-    if ((this.flags & MECH_JETS) === 0) {
+    const sliding = this.body.motion.charging && this.body.motion.drive !== 'diesel';
+    if (!sliding && (this.flags & MECH_JETS) === 0) {
       this.jetLoop?.stop(0.25);
       this.jetLoop = null;
       return;
@@ -566,6 +568,10 @@ export class FramePuppet implements DroppedFrame {
     this.flameIn -= dt;
     if (this.flameIn > 0) return;
     this.flameIn = 0.05;
+    if (sliding) {
+      if (!(this.flags & MECH_AIRBORNE)) this.body.eachPad(at => fx.dust(at, UP, 0.58));
+      return;
+    }
     fx.flame(_at, DOWN, 1.4);
     fx.smoke(_at.setY(_at.y - 1.5), 0x9a9690, 1.6, 1.2);
   }
@@ -574,13 +580,13 @@ export class FramePuppet implements DroppedFrame {
   private footfall(previous: number): void {
     const { audio, camera, fx, player } = this.ctx;
     const feet = this.walker.feet;
-    const side = Math.floor(this.stride) % 2 === 0 ? -1 : 1;
+    const side = Math.floor(this.stride * 2) % 2 === 0 ? -1 : 1;
     const c = Math.cos(this.legYaw);
     const s = Math.sin(this.legYaw);
     _at.set(feet.x + c * side * 1.05 - s * 0.4, feet.y, feet.z - s * side * 1.05 - c * 0.4);
     const k = clamp(this.walk, 0.4, 1);
-    audio.play('frame_step', { position: _at, volume: 0.9 * k });
-    if (!this.body.contacts(this.stride, previous, at => fx.dust(at, UP, 0.82 * k))) fx.dust(_at, UP, 1.1 * k);
+    audio.play('frame_step', { position: _at, pitch: 0.945 + 0.022 * side, volume: 0.9 * k });
+    this.body.contacts(this.stride, previous, at => fx.dust(at, UP, 1.12 * k));
     camera.addTrauma(Math.max(0, 0.12 * k * (1 - player.position.distanceTo(feet) / 25)));
   }
 
