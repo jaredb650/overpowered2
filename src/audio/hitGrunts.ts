@@ -185,7 +185,7 @@ export class HitGrunts {
     if (this.last.size > 96) for (const [uid, t] of this.last) if (now - t > 10) { this.last.delete(uid); this.cutAt.delete(uid); }
     this.last.set(e.uid, now);
     this.playing.push({ until: now + TAKE_SECONDS, uid: e.uid, dist });
-    const id = painId(kind, gruntVoice(this.who.voice(e), e.uid));
+    const id = e.id === 'clone_haywire' ? 'sump_clone_hurt' : painId(kind, gruntVoice(this.who.voice(e), e.uid));
     const pitch = 1 + (this.who.pitch(e) - 1) * KIND_PITCH_SHARE;
     this.audio.play(id, { position: e.center, volume: GRUNT_VOLUME, pitch });
     this.lastId = id;

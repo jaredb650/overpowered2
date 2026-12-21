@@ -59,7 +59,7 @@ export function mountMisprint(ctx: Ctx, enemy: Enemy, controller: MisprintBossCo
     ctx.fx.sparks(floor, UP, 22, color);
     ctx.fx.smoke(floor, 0x8995a2, radius * 0.4, 0.55);
     ctx.camera.addTrauma(Math.max(0, 1 - ctx.player.position.distanceTo(floor) / 24) * 0.42);
-    sound('juggernaut_slam', color === ECHO ? 1.34 : 0.87);
+    sound('sump_misprint_slam', color === ECHO ? 1.24 : 1);
   }
 
   function reachable(p: PlayerSystem, origin: THREE.Vector3, radius: number): boolean {
@@ -100,39 +100,46 @@ export function mountMisprint(ctx: Ctx, enemy: Enemy, controller: MisprintBossCo
       const tell = world?.telegraphs;
       const pos = controller.position;
       switch (move) {
+        case 'repair_stitch':
+          sound('sump_misprint_repair');
+          break;
         case 'fist_drag_swing':
           tell?.zone(pos, S.fistSweepRadius, T.fist_drag_swing.marks.hit, RED);
-          sound('enemy_swing', 0.55);
+          sound('sump_misprint_sweep');
           break;
         case 'overhead_double':
           tell?.zone(pos, S.overheadRadius, T.overhead_double.marks.hit, RED);
-          sound('juggernaut_charge', 1.19);
+          sound('sump_misprint_double');
           break;
         case 'echo_grab':
           tell?.zone(pos, S.echoGrabCatchRadius, T.echo_grab.marks.grab, ECHO);
-          sound('enemy_swing', 1.36);
+          sound('sump_misprint_grab');
           break;
         case 'sling_windup':
           flyingHits.clear();
-          sound('juggernaut_charge', 0.79);
+          sound('sump_misprint_sling');
           break;
         case 'sling_fly':
           previous.copy(pos);
-          sound('enemy_swing', 0.43);
+          sound('sump_misprint_fly');
           break;
         case 'sling_land':
           sweep(pos);
           break;
         case 'goggle_flare':
           tell?.glint(eye.getWorldPosition(at), RED, 2.6, T.goggle_flare.marks.flash, eye);
-          sound('juggernaut_charge', 1.37);
+          sound('sump_misprint_flare');
           break;
         case 'feed_call':
-          sound('vox_juggernaut_roar', 0.71);
+          sound('sump_misprint_feed');
           break;
         case 'winch_cut_feed': case 'winch_cut_repair': case 'winch_cut_tether':
           ctx.fx.bloodJet(char.bones[move === 'winch_cut_feed' ? B.neck : B.chest]!.getWorldPosition(at), UP, 1.6);
-          sound('limb_sever', 0.65);
+          // A body hit can open the shutter just before the player cuts it.
+          if (!world || enemy.painAt <= world.now) {
+            sound('sump_misprint_hurt');
+            if (world) enemy.painAt = world.now + T[move].duration;
+          }
           break;
       }
     },
@@ -153,7 +160,7 @@ export function mountMisprint(ctx: Ctx, enemy: Enemy, controller: MisprintBossCo
         ctx.fx.sparks(at, UP, 32, RED);
         ctx.camera.addTrauma(0.45);
         ctx.time.hitStop(0.09, 0.08);
-        sound('limb_sever', 0.57);
+        sound('sump_misprint_split');
       }
     },
     onAttackHit({ move, origin, damage, radius, mark }) {
@@ -271,6 +278,11 @@ export function mountMisprint(ctx: Ctx, enemy: Enemy, controller: MisprintBossCo
   char.root.position.copy(previous);
   char.root.rotation.y = enemy.yaw = controller.yaw;
   controller.startEncounter();
+  // The campaign starts the drop before mounting this body. A standalone
+  // encounter starts it here. Both orders must get exactly one arrival call.
+  if (controller.currentMove === 'drop_in' && controller.moveTime < T.drop_in.marks.feet_down) {
+    sound('sump_misprint_wake');
+  }
 
   return {
     update(dt) {

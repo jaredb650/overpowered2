@@ -71,7 +71,7 @@ export function wallCling(): Behaviour {
       e.timerB = w.now + CLING_LEAP_SECONDS;
       e.char.anim.play('leap', 1.2);
       leapTo(e, e.scratchPoint, CLING_LEAP_SECONDS, 1.2);
-      shout(e, w, e.def.voice.attack, 0.5);
+      if (e.id !== 'lurker') shout(e, w, e.def.voice.attack, 0.5);
     },
     frame(e, w) {
       if (e.stage === 1 && w.now >= e.timerB) {
@@ -92,7 +92,8 @@ export function wallCling(): Behaviour {
         e.attackReadyAt = e.timerB;
         e.char.anim.play('block', 0.6);
         w.ctx.fx.sparks(e.position, _p.set(0, 1, 0), 5, 0xff30d0);
-        w.ctx.audio.play('leaper_cling', { position: e.position });
+        if (e.id === 'lurker') shout(e, w, 'sump_lurker_cling', 1);
+        else w.ctx.audio.play('leaper_cling', { position: e.position });
       }
     },
     think(e, w) {
@@ -135,7 +136,7 @@ export function pounce(damage: number): AttackDef {
     requires: (e) => e.pinned,
     begin(e, w) {
       e.char.anim.play('roar', 1.6);
-      say(e, w, e.def.voice.attack, 1);
+      say(e, w, e.id === 'lurker' ? 'sump_lurker_leap' : e.def.voice.attack, 1);
       w.telegraphs.glint(e.center, 0xff30d0, 1.3, e.attackWindup);
     },
     fire(e, w) {

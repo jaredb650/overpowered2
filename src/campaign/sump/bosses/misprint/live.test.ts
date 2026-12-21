@@ -8,7 +8,7 @@ import { makeCtx } from '../../../../sandbox/harness';
 import { MisprintBossController } from './controller';
 import { mountMisprint } from './live';
 
-function encounter(intro = false) {
+function encounter(intro = false, directorStarted = false) {
   const rig = misprintRig('misprint');
   const root = new THREE.Group();
   const bones = rig.bones.map(() => new THREE.Bone());
@@ -53,6 +53,7 @@ function encounter(intro = false) {
     startInCombat: !intro, hooks: { onSignal, onRestoreLimb, onMoveEnd },
     config: { repairCooldown: 999, feedCooldown: 999, tetherCooldown: 999 },
   });
+  if (directorStarted) boss.startEncounter();
   const live = mountMisprint(ctx, enemy, boss);
   const advance = (seconds: number) => {
     for (let i = 0; i < Math.round(seconds * 60); i++) {
@@ -66,11 +67,42 @@ function encounter(intro = false) {
     amount, type: 'bullet', source: 'smg', force: 1, region: 'chest', bone: B.chest,
     point: enemy.center.clone(), dir: new THREE.Vector3(0, 0, -1),
   });
-  return { boss, char, enemy, manager, advance, shoot, zone, lane, player, takeDamage, slice, onSignal,
+  return { play: vi.mocked(ctx.audio.play), boss, char, enemy, manager, advance, shoot, zone, lane, player, takeDamage, slice, onSignal,
     onMoveEnd, onRestoreLimb, restoreLimb, live };
 }
 
 describe('Misprint in EnemyManager', () => {
+  it.each([false, true])('voices the drop once and ignores immune hits (director started = %s)', directorStarted => {
+    const { play, shoot, advance } = encounter(true, directorStarted);
+    advance(0.5);
+    shoot(150);
+    const calls = () => play.mock.calls.map(([id]) => id);
+    expect(calls().filter(id => id === 'sump_misprint_wake')).toHaveLength(1);
+    expect(calls()).not.toContain('sump_misprint_hurt');
+    advance(2.8);
+    shoot(150);
+    expect(calls()).toContain('sump_misprint_hurt');
+  });
+
+  it('plays the cable warning before launch, then the split on its death mark', () => {
+    const { advance, boss, manager, play, player } = encounter();
+    player.position.set(-10, 0, 3);
+    const cues = () => play.mock.calls.map(([id]) => id);
+    advance(0.05);
+    expect(boss.triggerTetherSling()).toBe(true);
+    advance(0.8);
+    expect(cues()).toContain('sump_misprint_sling');
+    expect(cues()).not.toContain('sump_misprint_fly');
+    advance(0.2);
+    expect(cues()).toContain('sump_misprint_fly');
+    manager.killAll('test');
+    advance(1);
+    expect(cues()).toContain('sump_misprint_die');
+    expect(cues()).not.toContain('sump_misprint_split');
+    advance(2);
+    expect(cues().filter(id => id === 'sump_misprint_split')).toHaveLength(1);
+  });
+
   it('holds the intro, all three HP locks and missed-shutter healing, then splits and signals once', () => {
     const { boss, char, enemy, manager, advance, shoot, slice, onSignal, onMoveEnd, live } = encounter(true);
     advance(1);

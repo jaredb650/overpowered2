@@ -226,6 +226,8 @@ export interface LungeTuning {
   cooldown: readonly [number, number];
   requires?(e: Enemy): boolean;
   apex?: number;
+  tell?: string;
+  sound?: string;
 }
 
 /** Springs at where the player is going. Dangerous head on, a free kill if you sidestep it. */
@@ -245,12 +247,12 @@ export function lunge(t: LungeTuning): AttackDef {
     begin(e, w) {
       e.char.anim.play('attackHeavy', 0.8);
       e.face = 'player';
-      say(e, w, e.def.voice.attack, 0.9);
+      say(e, w, t.tell ?? e.def.voice.attack, 0.9);
     },
     fire(e, w) {
       leadLanding(e, w, t.flight * 0.5, 6, _target);
       e.char.anim.play('leap');
-      w.ctx.audio.play('enemy_lunge', { position: e.center, pitchJitter: 0.1 });
+      w.ctx.audio.play(t.sound ?? 'enemy_lunge', { position: e.center, pitchJitter: 0.1 });
       leapTo(e, _target, t.flight, t.apex ?? 0.8);
       e.attackStage = 1;
     },
@@ -489,7 +491,7 @@ export function acidLob(t: AcidLobTuning): AttackDef {
     begin(e, w) {
       e.face = 'player';
       e.char.anim.play('throw', 0.8);
-      w.ctx.audio.play('vox_stalker_hiss', { position: e.center, volume: 0.72, pitch: 1.12 });
+      say(e, w, 'sump_spitter_fill', 0.9);
     },
     fire(e, w) {
       muzzleOf(e, _muzzle);
@@ -526,7 +528,7 @@ export function acidLob(t: AcidLobTuning): AttackDef {
         shooter: e,
       });
       w.ctx.fx.smoke?.(_muzzle, 0x55ff22, 0.55, 0.45);
-      w.ctx.audio.play('flesh_slosh', { position: _muzzle, volume: 0.85, pitch: 1.15, pitchJitter: 0.1 });
+      w.ctx.audio.play('sump_spitter_spit', { position: _muzzle });
     },
   };
 }

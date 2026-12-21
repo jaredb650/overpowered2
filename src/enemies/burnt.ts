@@ -34,7 +34,7 @@ export interface BurnFacts {
 }
 
 /**
- * The kinds that die with a man's voice (`voice.die` is `vox_dying_human` in enemies/data.ts; a test keeps the two equal).
+ * Human voices include the Haywire Clone, whose radio breaks up as he dies.
  * Listed, not looked up, because data.ts reaches this file through attacks.ts.
  */
 export const HUMAN_VOICES: ReadonlySet<EnemyId> = new Set<EnemyId>(['trooper', 'gunner', 'brute', 'rocketeer', 'sniper', 'riot', 'warden', 'clone_haywire']);

@@ -57,6 +57,14 @@ describe('soldier pain grunts', () => {
     expect(PAIN_TAKES).toBeGreaterThanOrEqual(4);
   });
 
+  it('keeps the Haywire radio voice under the normal burst limit', () => {
+    const r = rig();
+    const e = man(5, { id: 'clone_haywire' });
+    r.shoot(bullet(e));
+    r.shoot(bullet(e));
+    expect(r.played.map(p => p.id)).toEqual(['sump_clone_hurt']);
+  });
+
   it('a man hit and hurt cries out once, from his body, in his own voice, on half his kind\'s pitch', () => {
     const r = rig({ voice: () => 1, pitch: () => 0.7 });
     const e = man();

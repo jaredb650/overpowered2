@@ -18,7 +18,7 @@ const man = (over: Partial<BurnFacts> = {}): BurnFacts => ({ id: 'trooper', isBo
 describe('burnt men: who is human, and the mark', () => {
   it('lists every kind that dies with a man\'s voice, and no other', () => {
     // Elite Troops die with a man's voice but burn by their own rules (outpost/elite/survival.ts), so they are not listed.
-    const human = Object.values(ENEMIES).filter(d => d.voice.die === 'vox_dying_human' && !isEliteId(d.id)).map(d => d.id).sort();
+    const human = Object.values(ENEMIES).filter(d => ['vox_dying_human', 'sump_clone_die'].includes(d.voice.die) && !isEliteId(d.id)).map(d => d.id).sort();
     expect([...HUMAN_VOICES].sort()).toEqual(human);
   });
 

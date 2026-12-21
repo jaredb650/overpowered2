@@ -1237,6 +1237,19 @@ describe.skipIf(!report)('real renders', () => {
     expect(synths.map(l => l.id).sort()).toEqual(expected);
   });
 
+  it('decodes all Sump takes with headroom and consistent levels', () => {
+    for (const sound of CATALOG.values()) {
+      if (!sound.id.startsWith('sump_')) continue;
+      const line = report!.lines.find(l => l.id === sound.id)!;
+      expect(line.stats, sound.id).toHaveLength(sound.files!.length);
+      for (const take of line.stats) {
+        expect(take.peak, sound.id).toBeLessThan(0.98);
+        expect(take.loud, sound.id).toBeGreaterThan(0.16);
+        expect(take.loud, sound.id).toBeLessThan(0.23);
+      }
+    }
+  });
+
   it('decodes every Frame take and keeps the motor loops continuous', () => {
     for (const sound of CATALOG.values()) {
       if (!sound.id.startsWith('frame_')) continue;
