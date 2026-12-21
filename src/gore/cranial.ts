@@ -19,6 +19,8 @@ export interface CranialCut {
   half: THREE.Vector3;
   radius: number;
   section: boolean;
+  /** Original open skull profile with rigid plates and fuller exposed folds. */
+  classic?: boolean;
   /** Orientation around the cut normal, in turns. Half length sets the
    * transition from a long split to a bowl without another shader slot. */
   roll?: number;
@@ -111,7 +113,8 @@ export function cranialCut(f: FaceFit, entry: THREE.Vector3, exit: THREE.Vector3
 /** The part that gives way on a fatal crossing. Pick a side from the
  * track's closest approach to the vault, so turning the victim or shooting
  * from behind cannot mirror the missing temple. Keep the skull base. */
-export function ballisticSection(f: FaceFit, contact: THREE.Vector3, path: THREE.Vector3, impact: HeadImpact): CranialCut {
+export function ballisticSection(f: FaceFit, contact: THREE.Vector3, path: THREE.Vector3, impact: HeadImpact,
+  classic = false): CranialCut {
   const s = f.scale;
   const vault = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
   const offset = contact.clone().sub(vault).divideScalar(s);
@@ -119,7 +122,7 @@ export function ballisticSection(f: FaceFit, contact: THREE.Vector3, path: THREE
   const broad = impact === 'buck' || impact === 'slug';
   // Keep a brow or midface hit centred on the actual feature. A shallow
   // tilt follows the shot without rotating the rim up through the crown.
-  if (offset.z > 0.065 && path.z < -0.55 && offset.y < 0.038 && offset.y > -0.081 &&
+  if (!classic && offset.z > 0.065 && path.z < -0.55 && offset.y < 0.038 && offset.y > -0.081 &&
       Math.abs(offset.x) < 0.046) {
     const x = offset.x * 0.76 + path.x * 0.016;
     const y = offset.y * 0.81 + path.y * 0.015;
@@ -138,7 +141,7 @@ export function ballisticSection(f: FaceFit, contact: THREE.Vector3, path: THREE
   ).normalize();
   const inset = impact === 'rifle' ? 0.013 : impact === 'buck' ? 0.006 : 0.001;
   const depth = inset + Math.min(0.012, Math.max(0, across.length() - 0.052) * 0.35);
-  return { centre: vault.addScaledVector(normal, depth * s), roll: cutRoll(normal, path),
+  return { classic, centre: vault.addScaledVector(normal, depth * s), roll: cutRoll(normal, path),
     half: normal.multiplyScalar((broad ? 0.056 : 0.036) * s), radius: 0.176 * s, section: true };
 }
 
@@ -157,6 +160,7 @@ export function cutSlot(cuts: readonly CranialCut[], next: CranialCut, scale: nu
       const shift = d.dot(old.half) / old.half.length();
       next.centre.copy(old.centre).addScaledVector(old.half, Math.min(0, shift) / old.half.length());
       next.roll = old.roll;
+      next.classic = old.classic;
     } else {
       if (d.length() > 0.006 * scale) continue;
       next.centre.copy(old.centre);
@@ -446,7 +450,7 @@ export function flapSites(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: numbe
     root.addScaledVector(normal, rimHeight(cut, root.clone().sub(cut.centre)));
     // At a steep wall the strip comes out of the face before turning
     // back over the skin. Give the longest surviving margin the broad fold.
-    if ((i === 0 && strength > 0.55) || facial) {
+    if ((!cut.classic && i === 0 && strength > 0.55) || facial) {
       const bend = facial ? 0.94 : 0.34;
       const away = outward.clone().multiplyScalar(Math.cos(bend)).addScaledVector(normal, Math.sin(bend));
       const into = normal.clone().multiplyScalar(Math.cos(bend)).addScaledVector(outward, -Math.sin(bend));
@@ -508,7 +512,7 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
     const j = (i * 23) % SIDES;
     const base = rings[4]![j]!, tip = base.clone().multiplyScalar(0.85 + 0.092 * Math.cos(1.7 * i));
     tip.z += scale * (0.004 + 0.008 * Math.sin(phase + i));
-    if (i % 3 !== 1) tube(s, [base, base.clone().lerp(tip, 0.45), tip], (_, t) => scale * (0.005 - t * 0.0045),
+    if (cut.classic || i % 3 !== 1) tube(s, [base, base.clone().lerp(tip, 0.45), tip], (_, t) => scale * (0.005 - t * 0.0045),
       (_, o, k) => k ? tissue.bone(o).stain(0.44).blood(0.24) : tissue.sponge(o), { sides: 4, squash: 0.53 });
     // The middle is reserved for the mobile folds. Leave remnants around the rim.
     if (i % 3 === 0) continue;
@@ -529,7 +533,7 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
   // Reopening the same section can recess its centre. Its retained axis and
   // roll keep the same attachments around the edge as it moves.
   const seed = (cut.half.y * 154 + cut.half.z * 321 + cut.half.x * 167) / scale + (cut.roll ?? 0.5) * 23;
-  const rim = layCranialRim(s, rings[3]!, 'section', scale, seed);
+  const rim = layCranialRim(s, rings[3]!, 'section', scale, seed, cut.classic);
   const g = inHeadSpace(s, rot, cut);
   if (lip) {
     rim?.(g);

@@ -14,7 +14,7 @@ const rims = new WeakMap<THREE.BufferGeometry, Rim>();
 
 /** Work in the modeller's own coordinates. The final curve of the section,
  * the depth of a socket and the rotation of an exit all come from its owner. */
-export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Rim['site'], scale: number, phase: number) {
+export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Rim['site'], scale: number, phase: number, classic = false) {
   if (!Gore4.anatomy) return;
   const strips: Strip[] = [];
   const section = site === 'section', eye = site === 'socket';
@@ -28,7 +28,7 @@ export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Rim
     const base = ring[index]!;
     const radius = Math.hypot(base.x, base.y);
     const inward = new V(-base.x, -base.y, 0).normalize(), tangent = new V(inward.y, -inward.x, 0);
-    const reach = site === 'exit' ? 0.25 + 0.12 * seed : section ? 0.15 + 0.27 * seed : 0.34 + 0.27 * seed;
+    const reach = site === 'exit' ? 0.25 + 0.12 * seed : (section && !classic ? 0.15 : 0.34) + 0.27 * seed;
     const length = Math.min(radius * reach, (section ? 0.041 : 0.022) * scale);
     const width = Math.min(radius * 0.24, (section ? 0.014 : 0.009) * scale) * (0.63 + 0.36 * rand(j + 36));
     const curl = (rand(j + 73) - 0.5) * length;
