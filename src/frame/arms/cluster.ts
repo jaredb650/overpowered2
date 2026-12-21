@@ -181,7 +181,7 @@ export class ClusterArmGun implements FrameArmGun {
   }
 
   private fire(u: ArmUpdateContext): void {
-    const { audio, camera, fx, render } = this.ctx;
+    const { audio, camera, fx } = this.ctx;
     if (!this.clock.mag.take()) return;
 
     u.arm.muzzle(_muzzle);
@@ -195,15 +195,12 @@ export class ClusterArmGun implements FrameArmGun {
     clusterBurstPoint(this.ctx, _muzzle, _dir, _burst);
 
     // Muzzle blast + canister streak to standoff burst point.
-    u.rounds?.flash?.(_muzzle, 2.4, 0.09, 10, 11, 7, 3);
-    fx?.muzzleFlash?.(_muzzle, _bore, 'autocannon', { source: u.arm });
+    fx?.muzzleFlash?.(_muzzle, _bore, 'autocannon', { frame: 'cluster', source: u.arm });
     fx?.tracer?.(_muzzle, _burst, 'heavy');
     fx?.smoke?.(_v.copy(_muzzle).addScaledVector(_bore, 2.2), 0xa8aeb6, 1.5, 1.2);
-    fx?.sparks?.(_v.copy(_muzzle).addScaledVector(_bore, 0.5), _bore, 16, '#ffbb55');
     _v.set(-_bore.z, 0, _bore.x).multiplyScalar(2.8);
     _v.y = rand(1.8, 3.0);
     fx?.shellCasing?.(_at.copy(_muzzle).addScaledVector(_bore, -2.0), _v, 'cannon');
-    render?.lights?.flash?.(_muzzle, 0xffaa44, 7.5, 12, 0.1);
     audio?.play?.('mgl_shot', { volume: 1.25, pitch: 0.65 });
 
     // Standoff airburst + bomblet carpet release.

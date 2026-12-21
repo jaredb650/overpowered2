@@ -75,7 +75,7 @@ export class Howitzer105ArmGun implements FrameArmGun {
   }
 
   private fire(u: ArmUpdateContext): void {
-    const { audio, camera, fx, render } = this.ctx;
+    const { audio, camera, fx } = this.ctx;
     if (!this.clock.mag.take()) return;
     u.arm.muzzle(_muzzle);
     u.arm.bore(_bore);
@@ -86,17 +86,14 @@ export class Howitzer105ArmGun implements FrameArmGun {
     _aim.copy(_muzzle).addScaledVector(_dir, reach);
     u.rounds.fire('g105', _muzzle, _aim, reach / H.speed, 0, Infinity);
     u.onShell?.('g105', _muzzle, _aim, reach / H.speed, u.side);
-    u.rounds.flash(_muzzle, 3.4, 0.12, 12, 8.5, 4, 2.2);
-    fx.muzzleFlash(_muzzle, _bore, 'autocannon', { source: u.arm, pattern: 'howitzer' });
+    fx.muzzleFlash(_muzzle, _bore, 'autocannon', { frame: 'howitzer105', source: u.arm });
     fx.vaporRing?.(_v.copy(_muzzle).addScaledVector(_bore, 1.0), _bore, 1.8);
     fx.vaporRing?.(_v.copy(_muzzle).addScaledVector(_bore, 2.8), _bore, 1.35);
     fx.ring(_v.copy(_muzzle).addScaledVector(_bore, 0.8), _bore, '#ffaa44', 3.4, 'pressure');
     fx.smoke(_v.copy(_muzzle).addScaledVector(_bore, 3.6), 0x9aa0a6, 2.6, 1.8);
-    fx.sparks(_v.copy(_muzzle).addScaledVector(_bore, 0.6), _bore, 24, '#ffcc66');
     _v.set(-_bore.z, 0, _bore.x).multiplyScalar(3.4);
     _v.y = rand(2.2, 3.6);
     fx.shellCasing(_at.copy(_muzzle).addScaledVector(_bore, -2.8), _v, 'cannon');
-    render?.lights?.flash?.(_muzzle, 0xffaa44, 9, 16, 0.14);
     audio.play('howitzer_shot', { volume: 1.35, pitch: 0.96 });
     u.arm.recoil(1.15);
     if (u.recoilMult > 0) {

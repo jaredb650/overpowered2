@@ -8,6 +8,7 @@ import type { FlashLayer } from '../layers/flashes';
 import { hot, type Rgb } from '../layers/shared';
 import { SMOKE, SPARK } from '../palette';
 import type { HeatSlugKind } from './heatSlug';
+import { frameBlast } from './frameBlast';
 import { augerTracer } from './augerTracer';
 import { wake, wakeMuzzle } from './sabot';
 import { PILEDRIVER_BRAKE } from '../../weapons/piledriver';
@@ -356,6 +357,7 @@ const _v = new THREE.Vector3();
 const _d = new THREE.Vector3();
 
 export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view: boolean, opts?: MuzzleOptions): void {
+  if (opts?.frame) return frameBlast(core, position, dir, opts.frame);
   const f = MUZZLES[kind];
   const { x, y, z } = position;
   const birth = core.playerNow;

@@ -407,7 +407,7 @@ export class GrenadeArmGun implements FrameArmGun {
     this.glowPulse = 1.0;
     u.arm.setActive?.(1, mode === 'NAPALM' ? 1 : 0);
 
-    fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon', { source: u.arm });
+    fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon', { frame: 'grenade', source: u.arm });
     fx?.ring?.(_muzzle, _dir, mode === 'NAPALM' ? '#ff5418' : '#ffb840', 0.95);
     fx?.smoke?.(_at.copy(_muzzle).addScaledVector(_dir, 1.2), 0x8d939a, 0.85, 0.9);
 
@@ -600,7 +600,7 @@ export const GRENADE_PLUGIN: ArmPlugin = {
     const mode: GrenadeMode = values[0]! >= 0.5 ? 'NAPALM' : 'HE';
     _muzzle.set(values[1]!, values[2]!, values[3]!);
     _vel.set(values[4]!, values[5]!, values[6]!);
-    ctx.fx?.muzzleFlash?.(_muzzle, _dir.copy(_vel).normalize(), 'autocannon');
+    ctx.fx?.muzzleFlash?.(_muzzle, _dir.copy(_vel).normalize(), 'autocannon', { frame: 'grenade' });
     _play.position = _muzzle;
     _play.volume = 0.85;
     _play.pitch = mode === 'NAPALM' ? 0.62 : 0.54;

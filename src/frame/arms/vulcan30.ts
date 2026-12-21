@@ -329,9 +329,8 @@ export class Vulcan30ArmGun implements FrameArmGun {
     }
 
     // Muzzle flash, warm bloom, shell ejection, barrel recoil slide, and heavy cannon audio punch.
-    fx.muzzleFlash(_muzzle, _bore, fired % 2 === 0 ? 'autocannon' : 'rotary', { source: u.arm });
+    fx.muzzleFlash(_muzzle, _bore, fired % 2 === 0 ? 'autocannon' : 'rotary', { frame: 'vulcan30', source: u.arm });
     if (fired % 2 === 0) {
-      u.rounds.flash(_muzzle, 0.95, 0.045, 9, 6.5, 2.8, 1.1);
       _play.volume = 0.44;
       _play.pitch = round === 'ap' ? 1.18 : round === 'flak' ? 1.08 : 0.98;
       _play.position = undefined;
@@ -485,7 +484,7 @@ export const VULCAN30_PLUGIN: ArmPlugin = {
       state.fired++;
       arm.recoil(VULCAN30.armRecoil);
       if (state.fired % 2 === 0) {
-        ctx.fx.muzzleFlash(_rFrom, _rBore, 'autocannon', { source: arm, world: true });
+        ctx.fx.muzzleFlash(_rFrom, _rBore, 'autocannon', { frame: 'vulcan30', source: arm, world: true });
         ctx.audio.play('autocannon_fire', _playRemoteShot);
         if (ctx.physics.raycastInto(_rFrom, _rBore, VULCAN30.range, CG.World, _rHit)) {
           ctx.fx.tracer(_rFrom, _rHit.point, 'hellfire');
@@ -509,7 +508,7 @@ export const VULCAN30_PLUGIN: ArmPlugin = {
     _rNegDir.copy(_rDir).negate();
 
     const { fx, audio } = ctx;
-    fx.muzzleFlash(_rFrom, _rDir, 'autocannon');
+    fx.muzzleFlash(_rFrom, _rDir, 'autocannon', { frame: 'vulcan30' });
     const tracerKind = roundIdx === 1 ? 'ap' : roundIdx === 2 ? 'api' : 'hellfire';
     fx.tracer(_rFrom, _rTo, tracerKind);
 

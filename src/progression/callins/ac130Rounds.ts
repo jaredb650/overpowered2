@@ -193,7 +193,7 @@ export class Ac130Rounds {
   private coneCount = 0;
   private readonly hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
-  constructor(private readonly ctx: Ctx, materials: ModelMaterials) {
+  constructor(private readonly ctx: Ctx, materials: ModelMaterials, private readonly platform: 'air' | 'frame' = 'air') {
     const material = new THREE.MeshBasicMaterial({
       color: 0xffffff, toneMapped: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
     });
@@ -488,6 +488,13 @@ export class Ac130Rounds {
     const floor = s.position.distanceTo(eye) * pixel * s.minPx;
     let width = Math.max(s.width, floor);
     let length = Math.max(s.length, floor);
+    // Aircraft tracers are sized to read from orbit. Limit the near-field streak
+    // to the distance travelled so it never extends back through the barrel.
+    const frame = this.platform === 'frame' && s.kind !== 'flare';
+    if (frame) {
+      width = Math.max(s.width * 0.3, floor);
+      length = Math.min(length * 0.28, s.position.distanceTo(s.origin) * 0.85);
+    }
     if (s.kind === 'flare') {
       const flicker = rand(0.75, 1.2);
       width *= flicker;
@@ -498,7 +505,7 @@ export class Ac130Rounds {
       _dir.y -= s.gravity * Math.min(s.age, s.life);
       _quat.setFromUnitVectors(Y, _dir.normalize());
       if (s.kind === 'g105' || s.kind === 'wp') {
-        const coneScale = width / Math.max(s.width, 0.01);
+        const coneScale = Math.min(frame ? length / 4 : Infinity, width / Math.max(s.width, 0.01));
         // Trailing white-gold supersonic Mach bow-shock cone behind the giant 105 mm shell nose.
         _mid.copy(s.position).addScaledVector(_dir, -1.8 * coneScale);
         _matrix.compose(_mid, _quat, _scale.set(coneScale, coneScale * 1.15, coneScale));

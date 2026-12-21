@@ -276,7 +276,7 @@ export class ShoulderGatlingShoulder implements FrameShoulderWeapon {
     }
 
     if (n % SHOULDER_GATLING.flashEvery === 0) {
-      fx?.muzzleFlash?.(_mount, _baseDir, 'rotary');
+      fx?.muzzleFlash?.(_mount, _baseDir, 'rotary', { frame: 'gatling' });
       camera?.addTrauma?.(0.025);
     }
 
@@ -301,7 +301,7 @@ export function playRemoteShoulderGatling(ctx: Ctx, kind: MechKind, values: numb
   else _rDir.set(0, 0, -1);
 
   ctx.fx?.tracer?.(_rFrom, _rTo, isIncendiary ? 'hellfire' : 'ap');
-  ctx.fx?.muzzleFlash?.(_rFrom, _rDir, 'rotary');
+  ctx.fx?.muzzleFlash?.(_rFrom, _rDir, 'rotary', { frame: 'gatling' });
   ctx.audio?.play?.('minigun_fire', { position: _rFrom, volume: 0.55, pitch: 1.15 });
 }
 

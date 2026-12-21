@@ -1220,6 +1220,8 @@ export type MuzzleSource = THREE.Object3D | {
 export type MuzzlePattern = 'piledriver' | 'brake' | 'figure8' | 'comp' | 'sabotBrake' | 'awl50' | 'longBrake' | 'howitzer' | 'trommel12';
 
 export interface MuzzleOptions {
+  /** World-space blast at a Frame's gun, independent of handheld muzzle attachments. */
+  frame?: 'rotary' | 'vulcan30' | 'cannon40' | 'howitzer105' | 'shotgun' | 'grenade' | 'cluster' | 'gatling';
   pattern?: MuzzlePattern;
   source?: MuzzleSource;
   left?: boolean;
