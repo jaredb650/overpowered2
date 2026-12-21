@@ -11,6 +11,7 @@ import type { HumanoidAnimator } from '../characters/animation';
 import { scatterLanding, scatterStep } from '../player/debrisResponse';
 import { FEEDBACK, MOVE } from '../player/tuning';
 import { FRIEND_TORCH, Watcher, type Doing, type Gesture, type GestureDetails, type Shooter } from '../weapons/watch';
+import { PLAYER_BODY, animatePlayer, playerSkin } from './playerBody';
 import { RemoteMotion } from './remoteMotion';
 import type { LobbyPlayer } from './lobby';
 import { DOING, PoseBuffer, type Pose } from './pose';
@@ -111,21 +112,14 @@ export class RemotePlayer implements Shooter {
    * spotlight that is their weapon light (`friendTorches`).
    */
   constructor(private readonly ctx: Ctx, readonly player: LobbyPlayer, readonly seat = 1, torch: THREE.SpotLight | null = null) {
-    this.char = ctx.characters.spawn('bailiff');
-    const sockets = (ctx.characters as CharacterLibraryImpl).sockets?.('bailiff');
+    this.char = ctx.characters.spawn(PLAYER_BODY, 'player');
+    const sockets = (ctx.characters as CharacterLibraryImpl).sockets?.(PLAYER_BODY);
     const body = (this.char.anim as HumanoidAnimator).moveBody?.();
     if (body && sockets?.handR && sockets.handL) this.motion = new RemoteMotion(body, sockets.handR, sockets.handL);
     const color = new THREE.Color(COLORS[player.slot] ?? COLORS[0]);
     this.original = this.char.mesh.material;
     const base = this.original as THREE.Material;
-    const tint = base.clone();
-    tint.onBeforeCompile = (shader, renderer) => {
-      base.onBeforeCompile(shader, renderer);
-      shader.uniforms.uCoopTint = { value: color };
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCoopTint;')
-        .replace('diffuseColor.rgb = sAlb;', 'sAlb = mix(sAlb, sAlb * uCoopTint * 2.0 + uCoopTint * 0.035, 0.65);\ndiffuseColor.rgb = sAlb;');
-    };
-    tint.customProgramCacheKey = () => `${base.customProgramCacheKey()}:coop`;
+    const tint = playerSkin(base, color);
     this.material = tint;
     this.char.mesh.material = tint;
     this.char.root.name = `coop:${player.name}`;
@@ -235,8 +229,6 @@ export class RemotePlayer implements Shooter {
     // Player looks down -Z; the allies' body faces +Z.
     c.root.rotation.y = p.yaw + Math.PI;
     const speed = Math.hypot(p.velocity[0], p.velocity[2]);
-    const cos = Math.cos(c.root.rotation.y), sin = Math.sin(c.root.rotation.y);
-    const anim = c.anim as HumanoidAnimator;
     const down = this.downed || p.move === 'downed';
     // Distance between interpolated poses keeps a stopped or stale teammate from repeatedly
     // disturbing the same pile. A teleport, vehicle or downed teammate makes no footsteps.
@@ -259,15 +251,7 @@ export class RemotePlayer implements Shooter {
       }
       this.fallingSpeed = 0;
     } else this.fallingSpeed = 0;
-    anim.setPosture(down ? 'downed' : p.move === 'revive' ? 'revive' : p.move === 'slide' || p.move === 'crouch' || p.move === 'mantle' ? 'crouch'
-      : p.move === 'wallrun' ? 'leanLeft' : p.move === 'wallrunR' ? 'leanRight' : 'stand');
-    // The ordinary gait supplies planted feet and landing springs beneath the special movement poses.
-    c.anim.setLocomotion({ speed, moveX: speed > 0.1 ? (p.velocity[0] * cos - p.velocity[2] * sin) / speed : 0,
-      moveZ: speed > 0.1 ? (p.velocity[0] * sin + p.velocity[2] * cos) / speed : 0,
-      aimYaw: 0, aimPitch: down ? 0 : p.pitch, grounded: !['airborne', 'wallrun', 'wallrunR', 'mantle', 'jet', 'hang', 'peek', 'pipe'].includes(p.move) });
-    c.anim.update(dt, 0);
-    this.motion?.update(p, dt, down);
-    c.root.updateMatrixWorld(true);
+    animatePlayer(c, this.motion, p, dt, down);
     // Above the head and clear of the HUD's own markers, which sit at chest height on what they mark.
     if (!this.inVehicle) this.tag.copy(c.root.position).y += down ? 1.0 : p.move === 'crouch' || p.move === 'slide' ? 2.0 : 2.6;
     if (p.move === 'jet') this.jet(dt);

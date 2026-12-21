@@ -42,7 +42,9 @@ Everything else is in the bridge: the local player out to `PvpSession` 30 times 
 - **Sounds:** `PVP_AUDIO` maps every `pvp.*` id to the game's cues and plays the first that exists. A test checks every id
   has a row with a real cue (`src/pvp/__tests__/bridgeAudio.test.ts`). The lethal hit plays the kill marker once.
   `combatAudio.ts` places other players' shots, reloads, swings, kicks, guards, footsteps and landings in the world.
-- **Other players:** `remoteMotion.ts` and `remoteRig.ts` animate movement, aiming, recoil, reloads, guards and strikes.
+- **Other players and bots** use the co-op Bailiff. `coopBody.ts` feeds the interpolated PvP pose into the shared
+  gait and hand rig. The visor and sleeve lights show team colors. At 16 m and 42 m the same character uses lighter
+  meshes and samples movement at 30 and 15 Hz respectively. Hit detection still uses `bodyShapes.ts`.
   `hitboxes.ts` switches to detailed weapon models inside 35 m and back to simple shapes at 40 m. Akimbo shows both
   guns at either distance and alternates recoil and muzzle flashes between hands.
 - **Keys in a match:** Tab scoreboard, L loadout, T brain chip, E board / hijack / plant / defuse / swap, 5 6 7 the three

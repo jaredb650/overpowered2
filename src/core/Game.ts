@@ -98,6 +98,8 @@ export class Game {
     this.ordered = this.frameOrder();
     // Kick off character .bin and atlas PNG fetches + off-thread createImageBitmap early so they overlap with wiring and world build.
     c.characters.prefetch?.();
+    const pvpBodies = !c.coop && !!(PVP.quickHost || PVP.server || PVP.room);
+    if (pvpBodies) c.characters.prefetch?.(['bailiff']);
     const drawMenu = opensMenu && !this.proof ? c.hud.prefetchMenu?.() : undefined;
     if (diagnostics) {
       diagnostics.info.role = c.pvp?.active ? 'pvp' : c.coop ? c.coop.hosting ? 'host' : 'guest' : 'solo';
@@ -120,6 +122,8 @@ export class Game {
       if (!plan) onProgress(BOOT.army, 'Waking the army', { to: BOOT.shaders, seconds: 2 });
       diagnostics?.mark('characters');
       await c.characters.load?.();
+      // The co-op player is an on-request ally and is absent from the normal enemy cast.
+      if (pvpBodies) await c.characters.load(['bailiff']);
       diagnostics?.mark('effects');
       await c.gore.warm?.(breathe);
       if (plan) c.enemies.prepareMap?.();

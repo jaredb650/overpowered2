@@ -84,21 +84,25 @@ export class RemoteMotion {
   }
 
   equip(viewmodel: unknown, id: string, mods: readonly ModId[] | undefined, two: boolean, blade: boolean): boolean {
+    const held = id === 'fists' ? null : heldModel(viewmodel, id as WeaponId, mods);
+    if (!held && id !== 'fists') { this.clear(); return false; }
+    this.bind(id, blade, held, two ? heldModel(viewmodel, id as WeaponId, mods) : null);
+    return true;
+  }
+
+  /** PvP can attach lightweight grip anchors in place of detailed guns at long range. */
+  bind(id: string, blade: boolean, right: Held | null, left: Held | null): void {
     this.clear();
-    if (id !== 'fists') {
-      const held = heldModel(viewmodel, id as WeaponId, mods);
-      if (!held) return false;
-      const other = two ? heldModel(viewmodel, id as WeaponId, mods) : null;
-      this.right.held = held;
-      this.body.root.add(held.root);
-      if (other) {
-        this.left.held = other;
-        this.body.root.add(other.root);
-      }
-    }
     this.id = id;
     this.blade = blade && id !== 'fists';
-    return true;
+    this.right.held = right;
+    this.left.held = left;
+    if (right) this.body.root.add(right.root);
+    if (left) this.body.root.add(left.root);
+  }
+
+  endReload(): void {
+    if (this.action === 'reload') this.action = null;
   }
 
   muzzle(out: THREE.Vector3, left: boolean): boolean {
@@ -135,7 +139,7 @@ export class RemoteMotion {
     this.left.recoil = this.right.recoil = this.guard = this.ads = 0;
   }
 
-  update(p: Pose, dt: number, down: boolean): void {
+  update(p: Pose, dt: number, down: boolean, draw = 0): void {
     const body = this.body, bones = body.bones;
     const r = this.right, l = this.left;
     const climb = p.move === 'hang' || p.move === 'pipe' || p.move === 'mantle';
@@ -178,6 +182,18 @@ export class RemoteMotion {
     } else if (fists) this.punch(side, u, pitch);
     else if (this.blade) this.cut(side, u, pitch);
     else this.gun(body.moving, t, u, pitch);
+
+    // Follow the replicated holster and draw clock. Lower both hands before solving the support grip.
+    if (draw > 0 && !climb) {
+      const low = smoothstep(draw, 0, 1);
+      r.target.add(a.set(-0.07, -0.29, -0.12).multiplyScalar(low));
+      if (fists || this.blade || l.held) l.target.add(a.set(0.07, -0.29, -0.12).multiplyScalar(low));
+      if (r.held) {
+        q.setFromEuler(angles.set(low * (this.blade ? 1.27 : 0.76), 0, 0));
+        bore.multiply(q);
+        l.held?.root.quaternion.multiply(q);
+      }
+    }
 
     // A single rigid transform drives both contacts. Clamp the grip to each arm's reach
     // before the solve, so the front hand stays attached through a long thrust or steep look.

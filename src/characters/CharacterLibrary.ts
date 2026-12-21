@@ -87,6 +87,7 @@ async function loadTexture(url: string, srgb: boolean): Promise<THREE.Texture> {
 
 export class CharacterLibraryImpl implements CharacterLibrary {
   readonly bloodPool = new BloodSurfacePool();
+  private readonly players = new WeakSet<Character>();
   private readonly entries = new Map<string, Entry>();
   private readonly loading = new Map<string, Promise<void>>();
   private readonly models = new Map<string, Promise<Loaded>>();
@@ -500,15 +501,20 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     return this.makeProp(id, id)!;
   }
 
-  spawn(archetype: string): CharacterInstance {
+  spawn(archetype: string, role?: 'player'): CharacterInstance {
     const e = this.entries.get(archetype);
     if (!e) throw new Error(`Archetype "${archetype}" is not loaded. Call load() first.`);
     let c = e.free.pop();
     if (!c) {
       if (e.active.size >= MAX_INSTANCES_PER_ARCHETYPE) {
-        const oldest = e.active.values().next().value!;
-        oldest.release();
-        c = e.free.pop()!;
+        // Live teammates and opponents share the Bailiff pool with ragdolls. Recycle only unreserved bodies.
+        for (const oldest of e.active) {
+          if (this.players.has(oldest)) continue;
+          oldest.release();
+          break;
+        }
+        c = e.free.pop();
+        if (!c) throw new Error(`All instances of "${archetype}" are reserved for players.`);
       } else {
         c = new Character(e);
         this.fitProps(e, c);
@@ -519,6 +525,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
           inst.live = false;
           inst.root.removeFromParent();
           inst.reset();
+          this.players.delete(inst);
           e.active.delete(inst);
           e.free.push(inst);
         };
@@ -526,6 +533,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     }
     refitElite(c);
     c.live = true;
+    if (role === 'player') this.players.add(c);
     e.active.add(c);
     return c;
   }

@@ -315,10 +315,10 @@ export class PvpBridge {
     }
   }
 
-  private sessionOptions(): { scene: THREE.Scene; viewmodel: unknown; bridge: PvpEngineBridge; loadout: PvpLoadout; preset: number; onMessage: (msg: S2CMessage) => void } {
+  private sessionOptions(): { scene: THREE.Scene; viewmodel: unknown; characters: Ctx['characters']; bridge: PvpEngineBridge; loadout: PvpLoadout; preset: number; onMessage: (msg: S2CMessage) => void } {
     let preset = 0;
     try { preset = Math.max(0, Math.min(4, Number(localStorage.getItem(PVP_ACTIVE_PRESET_KEY) ?? 0) || 0)); } catch { /* storage is blocked */ }
-    return { scene: this.ctx.render.scene, viewmodel: this.ctx.viewmodel, bridge: this.engine, loadout: loadLoadout(), preset, onMessage: msg => this.heard(msg) };
+    return { scene: this.ctx.render.scene, viewmodel: this.ctx.viewmodel, characters: this.ctx.characters, bridge: this.engine, loadout: loadLoadout(), preset, onMessage: msg => this.heard(msg) };
   }
 
   private begin(session: PvpSession, host: PvpP2pHost | null): void {

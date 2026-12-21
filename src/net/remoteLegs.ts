@@ -1,4 +1,4 @@
-/** Co-op only. Layer travel poses and the transmitted boot strike over the Bailiff's planted gait. */
+/** Layer travel poses and the transmitted boot strike over the Bailiff's planted gait. */
 import * as THREE from 'three';
 import type { MoveBody } from '../characters/animation/moveClip';
 import { HumanoidBone as H } from '../characters/rig';
