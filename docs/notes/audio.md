@@ -3,6 +3,20 @@
 Owned files: `src/audio/**`, `src/sandbox/audio.ts`, `public/audio/sfx/**`, `public/audio/ost/**`, `tools/music/**`, `docs/CREDITS.md`. The ids below are stable. `src/audio/audio.test.ts` fails if this list
 falls behind the catalogue, or if any call site in `src/` uses an id that does not resolve.
 
+## The Sump environment
+
+On the four Sump maps, the listener's room sets the reverb and two independent loops replace the normal zone ambience.
+A section supplies the room across gaps in the map. The sound lab renders all the recipes. Other maps skip these buffers.
+All the environment sounds come from local Web Audio synthesis in `src/audio/synth/recipes/sumpAir.ts`.
+
+- Stereo air uses `pit_wind`, `pit_works`, `pit_depth`, `pit_column` and `pit_carrier`.
+- The second layer uses `pit_cable`, `pit_conveyor`, `pit_fluid`, `pit_draft`, `pit_furnace`, `pit_ballast` and `pit_pump`.
+- Occasional sounds at fixed points in the room use `pit_knocks`, `pit_strain`, `pit_fall`, `pit_seep`, `pit_rail`, `pit_vent`, `pit_murmur` and `pit_buckle`. Each has two renders.
+
+Dialogue lowers both loops and defers incidental sounds. The Tallow breakers slow the ballast. The last lamp cuts power,
+then air returns under the dark rail. The Kettle loses its pump with the intakes, admits a draft through the open lid
+and falls away during the visor override. Wind from the Rim returns for extraction.
+
 ## The Sump enemies
 
 The Sump and Crucible share 66 positional cues in `public/audio/sfx/sump`. Each has three mono edits layered from a library of 29 ElevenLabs v2 recordings. The bank matches measured loudness and avoids immediate repeats. Calls and reactions share two slots. Attack warnings have six separate slots at priority 7. The Misprint has four slots for its moves. Its death briefly ducks the score so the split can be heard.

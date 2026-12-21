@@ -27,6 +27,7 @@ import {
   SUMP_ANCHORS,
   SUMP_CALLS,
   SUMP_MISSIONS,
+  SUMP_POWER,
   SUMP_SIGNALS,
   SUMP_SPEAKERS,
   SUMP_WEAKSPOTS,
@@ -549,7 +550,7 @@ describe('SumpDirector — Part 2 (sump_works): Misprint Boss, Vat Gallery Stats
 
 describe('SumpDirector — Part 3 (sump_deep): Darkness, 8-Lamp Blackout, Bailiff 8->6->5->3->0 & Damaged Titan', () => {
   it('progresses darkness through surface -> dim -> deep -> pitch and snaps all 8 tallow lamps into pitch + flicker_40', () => {
-    const { director, sfx } = createHarness(sumpDeepMission);
+    const { director, sfx, signals } = createHarness(sumpDeepMission);
     const breakerSpy = vi.spyOn(sfx, 'lampBreakerSnap');
 
     expect(director.call(SUMP_CALLS.setDarkness, 'surface')).toBe(true);
@@ -566,12 +567,15 @@ describe('SumpDirector — Part 3 (sump_deep): Darkness, 8-Lamp Blackout, Bailif
     expect(director.call(SUMP_CALLS.lampSnapOff, SUMP_ANCHORS.deep.tallowLamps.join(','))).toBe(true);
     expect(director.call(SUMP_CALLS.setDarkness, 'pitch')).toBe(true);
 
+    expect(signals).toContain(SUMP_POWER.breakers);
+    expect(signals).not.toContain(SUMP_POWER.lightsOut);
     // Lamp 0 snaps immediately; advance 7 * 0.55s = 3.85s (+ margin) for lamps 1..7
     for (let i = 0; i < 45; i++) {
       director.update(0.1);
     }
 
     expect(breakerSpy).toHaveBeenCalledTimes(8);
+    expect(signals.filter(s => s === SUMP_POWER.lightsOut)).toHaveLength(1);
     expect(breakerSpy.mock.calls.map(c => c[0])).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
 
     const snap = director.depthDark.getState();

@@ -12,7 +12,7 @@ import { clamp, damp, lerp, rand, SeededRandom } from '../core/math';
 import { arbitrate } from './allocator';
 import { SoundBank, type Sound } from './bank';
 import { LoadGovernor, quietFloor, repeatGap } from './budget';
-import { ALIASES, CATALOG, lookup, synthCount, type DistanceBlend, type SoundDef } from './catalog';
+import { ALIASES, CATALOG, lookup, type DistanceBlend, type SoundDef } from './catalog';
 import { ContactAcoustics, type ImpactOptions } from './contactAcoustics';
 import { ImpactEchoes } from './echo';
 import { FireBeds } from './fireBeds';
@@ -21,6 +21,7 @@ import { Mixer } from './mixer';
 import { MusicPlayer, type MusicSource } from './music';
 import { Reactions } from './reactions';
 import { roomForZone, type RoomId } from './reverb';
+import { isSumpMap, SumpAmbience } from './sumpAmbience';
 import { DEAD_HANDLE, Voice, VoiceHandle, airCutoff, attenuation, audioFloat, audioPoint, distanceBlend, kRate, wetness } from './voices';
 
 /**
@@ -173,6 +174,8 @@ export class AudioEngine implements AudioSystem {
   private slowmo = 1;
   private warned = new Set<string>();
   private zoneTimer = 0;
+  private readonly sump?: SumpAmbience;
+  private synthTotal = 0;
   private bed: LoopHandle = DEAD_HANDLE;
   private bedRoom: RoomId | null = null;
   private inRun = false;
@@ -194,7 +197,8 @@ export class AudioEngine implements AudioSystem {
     notRunning: 0, invalid: 0, reclaimed: 0, missed: 0,
   };
 
-  constructor(private readonly ctx: Ctx) {
+  constructor(private readonly ctx: Ctx, private readonly mapId?: string) {
+    if (mapId && isSumpMap(mapId)) this.sump = new SumpAmbience(mapId);
     this.variation.seed(VARIATION_SEED);
     // The first AudioContext in a page blocks the main thread for a second or more while the browser brings up
     // its audio service. Listing devices starts that same service without blocking, so this runs as early as
@@ -209,6 +213,9 @@ export class AudioEngine implements AudioSystem {
   init(): void {
     const started = performance.now();
     for (const def of CATALOG.values()) {
+      // Maps are fixed for the life of a page. Only the sound lab (no map) needs every recipe.
+      if (this.mapId && !this.sump && def.id.startsWith('pit_')) continue;
+      if (def.kind === 'synth') this.synthTotal++;
       this.sounds.set(def.id, { def, buffers: null, trim: 1, loudSum: 0, lastPick: -1, lastFrame: -1, frameCount: 0, wanted: false });
     }
     this.foley = new PlayerFoley(this.ctx, this);
@@ -340,6 +347,7 @@ export class AudioEngine implements AudioSystem {
   private stopLoops(seconds: number): void {
     for (const v of this.pool3d.all) if (v.loop) v.stop(seconds);
     for (const v of this.pool2d.all) if (v.loop) v.stop(seconds);
+    this.sump?.reset(seconds);
     this.fireBeds.reset(-1);
     this.bed = DEAD_HANDLE;
     this.bedRoom = null;
@@ -945,6 +953,14 @@ export class AudioEngine implements AudioSystem {
     if (!position || typeof position.x !== 'number' || typeof world.zoneAt !== 'function') return;
     const zone = world.zoneAt(position);
     const id = typeof zone?.id === 'string' ? zone.id : null;
+    if (this.sump) {
+      const { campaign, time } = this.ctx;
+      if (this.inRun && !time.paused) {
+        const room = this.sump.update(this, campaign?.runner, id, position, time.elapsed, campaign?.talking);
+        this.mixer?.setRoom(room);
+      }
+      return;
+    }
     this.setRoom(roomForZone(id));
   }
 
@@ -1017,7 +1033,7 @@ export class AudioEngine implements AudioSystem {
       ready: this.loaded,
       samples: bank?.stats.samples ?? 0,
       rendered: bank?.stats.rendered ?? 0,
-      total: synthCount(),
+      total: this.synthTotal,
       voices3d: busy(this.pool3d.all),
       voices2d: busy(this.pool2d.all),
       voicesUi: busy(this.poolUi.all),

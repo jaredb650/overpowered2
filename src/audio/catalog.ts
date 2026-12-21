@@ -16,6 +16,7 @@ import { vehicles } from './synth/recipes/vehicles';
 import { sumpSounds } from './sump';
 import { frameSounds } from './frame';
 import { world } from './synth/recipes/world';
+import { sumpAir } from './synth/recipes/sumpAir';
 import { stealth } from './synth/recipes/stealth';
 import { trimFor } from './synth/render';
 
@@ -1853,7 +1854,7 @@ const distances: SoundDef[] = [
 
 const recipes: Recipe[] = [
   ...weapons, ...impacts, ...bodies, ...player, ...voices, ...enemyGear, ...perks, ...callIns, ...powerups,
-  ...pickups, ...progress, ...ui, ...proving, ...world, ...vehicles, ...stealth,
+  ...pickups, ...progress, ...ui, ...proving, ...world, ...sumpAir, ...vehicles, ...stealth,
 ];
 
 function synth(recipe: Recipe): SoundDef {

@@ -328,6 +328,12 @@ export const SUMP_EXTRA_CALLS = {
   tiamatExfilWave: 'sump.tiamatExfilWave',
 } as const;
 
+// Local sound cues from the lamp controller. Neither one gates mission progress.
+export const SUMP_POWER = {
+  breakers: 'sump:breakers',
+  lightsOut: 'sump:lights_out',
+} as const;
+
 export const SUMP_SIGNALS = {
   firstWinchDown: 'sump:first_winch_down',
   secondWinchDown: 'sump:second_winch_down',

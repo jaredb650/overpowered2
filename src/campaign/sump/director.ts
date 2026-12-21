@@ -131,6 +131,7 @@ import {
   SUMP_EXTRA_CALLS,
   SUMP_MAPS,
   SUMP_MISSIONS,
+  SUMP_POWER,
   SUMP_SIGNALS,
   type MisprintWinchKind,
   type SumpMapId,
@@ -1106,6 +1107,7 @@ export class SumpDirector {
       this.ctx.allies?.setOrder(man, 'post');
     });
     const lampCount = parseLampCount(arg);
+    this.runner.signal(SUMP_POWER.breakers);
     this.depthDark.triggerLampSnapOff({
       lampCount,
       cadenceSeconds: DEFAULT_LAMP_SNAP_CADENCE,
@@ -1115,6 +1117,7 @@ export class SumpDirector {
         this.sfx.lampBreakerSnap(lampIndex);
       },
       onComplete: () => {
+        this.runner.signal(SUMP_POWER.lightsOut);
         this.depthDark.setDarkness('pitch', false);
         this.depthDark.setHelmetLampMode('flicker_40', false);
       },
