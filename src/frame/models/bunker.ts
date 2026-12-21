@@ -1,5 +1,5 @@
 /** Stake Blaster. Native left arm, +X toward the pilot, -Z down the stroke.
- * The two end stops ride outside the guides even at +0.51 m cock and -6.4 m drive. */
+ * The two end stops ride outside the guides even at +0.51 m cock and -4 m drive. */
 import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { ModelBuilder } from '../../progression/modelkit';
@@ -10,8 +10,8 @@ import { ACROSS, ALONG_Z, BRASS, DARK, GUNMETAL, IRON, OBSIDIAN, PLATE, STEEL, n
 // Offset the bore from the outboard gauntlet. Dimensions of the octagons are flat to centre.
 const X = 0.11;
 const TIP = -3.8;
-// 12.64 m of uninterrupted stock behind the rear guide, still 6.24 m at full stroke.
-const TAIL = 14.2;
+// Cut at the middle yellow stripe. The rear collar clears the guide by 9 cm at full stroke.
+const TAIL = 6.1;
 export const BUNKER_SPIKE_LENGTH = TAIL - TIP;
 
 const PAINT = '#e89b21';
@@ -166,8 +166,6 @@ function stake(b: ModelBuilder): void {
   for (const [end, color] of [
     [-2.34, WARNING], [-2.27, IRON], [-2.21, ENAMEL],
     [1.91, FORGED], [1.99, IRON], [2.06, PAINT], [2.14, IRON],
-    [5.97, FORGED], [6.03, IRON], [6.17, PAINT], [6.23, IRON],
-    [9.97, FORGED], [10.03, IRON], [10.17, PAINT], [10.23, IRON],
     [TAIL - 1.45, FORGED], [TAIL - 1.33, IRON], [TAIL - 1.16, ENAMEL],
     [TAIL - 1.04, IRON], [TAIL - 0.87, ENAMEL], [TAIL - 0.75, IRON], [REAR_STOP - 0.17, WARNING],
   ] as const) {
@@ -176,6 +174,7 @@ function stake(b: ModelBuilder): void {
   }
 
   // Long polished contact tracks and a painted depth scale sweep through the guides.
+  const railStart = -2.19, railEnd = TAIL - 1.45;
   for (let i = 0; i < 4; i++) {
     const angle = i * Math.PI / 2;
     const face = (u: number, z: number) => ({
@@ -184,10 +183,10 @@ function stake(b: ModelBuilder): void {
       rot: [0, 0, angle] as const,
     });
     for (const s of [-1, 1]) {
-      b.solid(prism([[-0.012, -0.004], [0.012, -0.004], [0.012, 0.004], [-0.012, 0.004]], 14.94, 0.002),
-        POLISHED, face(s * 0.077, 5.28));
+      b.solid(prism([[-0.012, -0.004], [0.012, -0.004], [0.012, 0.004], [-0.012, 0.004]], railEnd - railStart, 0.002),
+        POLISHED, face(s * 0.077, (railStart + railEnd) / 2));
     }
-    for (let j = 0; j < 42; j++) {
+    for (let j = 0; 2.32 + j * 0.25 < railEnd; j++) {
       const width = j % 4 === 0 ? 0.099 : 0.044;
       b.solid(prism([[0, 0], [width, 0], [width, 0.005], [0, 0.005]], 0.033, 0.001),
         IRON, face(-0.05, 2.32 + j * 0.25));

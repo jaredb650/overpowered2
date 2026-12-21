@@ -536,9 +536,9 @@ describe('Stake Blaster (bunker)', () => {
     expect(hit).toHaveBeenCalledWith(plate, expect.objectContaining({ z: -8 }), expect.anything(), 1840, true);
     expect(brake).toHaveBeenCalledOnce();
     gun.update(0.1, u);
-    expect(h.recoils.at(-1)).toBe(-6.4);
+    expect(h.recoils.at(-1)).toBe(-4);
     gun.update(0.2, u);
-    expect(h.recoils.at(-1)).toBeGreaterThan(-6.4);
+    expect(h.recoils.at(-1)).toBeGreaterThan(-4);
     expect(h.recoils.at(-1)).toBeLessThan(0);
     expect(hit).toHaveBeenCalledOnce();
     expect(h.damages).toHaveLength(0);
@@ -556,7 +556,7 @@ describe('Stake Blaster (bunker)', () => {
     expect(h.news).toHaveLength(0);
     expect(h.played).not.toContain('frame_breaker');
     expect(h.radialImpulses).toHaveLength(0);
-    expect(h.recoils).not.toContain(-6.4);
+    expect(h.recoils).not.toContain(-4);
     expect(h.traumas).toHaveLength(0);
   });
 
@@ -613,7 +613,7 @@ describe('Stake Blaster (bunker)', () => {
     expect(h.lunges).toHaveLength(1);
     expect(h.lunges[0]!.speed).toBe(32);
     expect(h.vehicleBlows).toHaveLength(0);
-    expect(h.recoils).toContain(-6.4);
+    expect(h.recoils).toContain(-4);
     expect(h.traumas).toContain(0.75);
     expect(gun.cooldownRemaining).toBeCloseTo(STAKE_BLASTER.drive.cooldown, 3);
 

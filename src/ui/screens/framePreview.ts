@@ -372,18 +372,12 @@ export class FramePreview {
   }
 
   private updateCamera(hoverHeight: number, stake: boolean): void {
-    // Centre the long ram between its chisel and tail on the turntable. Let a deliberate
-    // zoom still come in on the chassis, and leave all other weapons at their normal scale.
-    const framing = stake ? clamp((this.zoom - MIN_ZOOM) / (DEFAULT_ZOOM - MIN_ZOOM)) : 0;
-    const focusY = TARGET_Y + hoverHeight * 0.45 + 0.55 * framing;
-    const x = Math.sin(this.yaw) * 4 * framing;
-    const z = Math.cos(this.yaw) * 4 * framing;
-    const scale = Math.max(1, 0.98 / this.camera.aspect);
-    const distance = this.zoom * THREE.MathUtils.lerp(scale, Math.max(1.28, 2.19 / this.camera.aspect), framing);
+    const focusY = TARGET_Y + hoverHeight * 0.45;
+    const distance = this.zoom * Math.max(1, (stake ? 1.28 : 0.98) / this.camera.aspect);
     const horiz = Math.cos(this.orbitPitch) * distance;
     const vert = Math.sin(this.orbitPitch) * distance;
-    this.camera.position.set(x, focusY + vert, z + horiz);
-    this.camera.lookAt(x, focusY, z);
+    this.camera.position.set(0, focusY + vert, horiz);
+    this.camera.lookAt(0, focusY, 0);
   }
 
   private animatePreviewArm(gun: Gun, kind: ArmKind): void {

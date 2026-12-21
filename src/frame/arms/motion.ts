@@ -3,7 +3,7 @@ import { ease, type ArmStrike } from '../strike';
 import type { Arm } from './types';
 
 export const stakeStroke = {
-  pile: { depth: -6.4, hold: 0.125, pull: 0.52, duration: 0.68 },
+  pile: { depth: -4, hold: 0.125, pull: 0.52, duration: 0.68 },
   jab: { depth: -0.85, hold: 0.048, pull: 0.18, duration: 0.24 },
 } as const;
 

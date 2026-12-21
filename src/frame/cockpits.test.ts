@@ -440,9 +440,9 @@ describe('FrameLoadoutScreen, FramePreview, and part stats', () => {
       preview.camera.updateMatrixWorld();
       const pole = preview.scene.children.find(o => o.visible && o.name === 'frame-bunker')!;
       const tip = pole.localToWorld(new THREE.Vector3(0, 0, -3.8)).project(preview.camera);
-      const tail = pole.localToWorld(new THREE.Vector3(0, 0, 14.2)).project(preview.camera);
+      const tail = pole.localToWorld(new THREE.Vector3(0, 0, 6.1)).project(preview.camera);
       for (const p of [tip, tail]) expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(1);
-      expect(Math.abs(tip.x - tail.x)).toBeGreaterThan(1.25);
+      expect(Math.abs(tip.x - tail.x)).toBeGreaterThan(0.95);
       preview.update(0.1);
       const yaw = preview.angle;
       preview.setLoadout(fitPart(kit, 'paintArctic'));

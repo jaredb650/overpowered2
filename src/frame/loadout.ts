@@ -249,7 +249,7 @@ const SWORD = {
 };
 const BUNKER = {
   name: 'Stake Blaster',
-  does: 'Tap to jab (260 damage). Hold 0.5 s and release to lunge up to 6.4 m. Contact drives an 18 m steel stake through the first target (920 damage, 1,840 against vehicles before armor). Vents for 2.2 s.',
+  does: 'Tap to jab (260 damage). Hold 0.5 s and release to lunge up to 6.4 m. Contact drives a 9.9 m steel stake through the first target (920 damage, 1,840 against vehicles before armor). Vents for 2.2 s.',
   lore: 'Licensed to drive steel through bedrock. The form has no box for moving foundations.',
 };
 const FLAMER = {
