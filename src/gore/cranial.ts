@@ -51,6 +51,8 @@ export interface FlapSite {
   phase: number;
   /** Only the folded covering survives at a facial margin. */
   soft?: boolean;
+  /** Broad scalp fold attached along a section, with a flexible distal edge. */
+  scalp?: boolean;
 }
 
 /** A wide surface crater can tear off an edge even without a second surface
@@ -115,6 +117,18 @@ export function ballisticSection(f: FaceFit, contact: THREE.Vector3, path: THREE
   const offset = contact.clone().sub(vault).divideScalar(s);
   const across = offset.clone().projectOnPlane(path);
   const broad = impact === 'buck' || impact === 'slug';
+  // Keep a brow or midface hit centred on the actual feature. A shallow
+  // tilt follows the shot without rotating the rim up through the crown.
+  if (offset.z > 0.065 && path.z < -0.55 && offset.y < 0.038 && offset.y > -0.081 &&
+      Math.abs(offset.x) < 0.046) {
+    const x = offset.x * 0.76 + path.x * 0.016;
+    const y = offset.y * 0.81 + path.y * 0.015;
+    const axis = new V(x * 4.5, y * 3.5, 1).normalize();
+    const span = impact === 'buck' ? 0.146 : impact === 'slug' ? 0.135 : impact === 'heavyRifle' ? 0.117 : 0.098;
+    const centre = vault.add(new V(x, y, broad ? 0.038 : 0.056).multiplyScalar(s));
+    return { centre, roll: 0.5 + 0.055 * Math.sin(x * 71 + y * 49 + path.x),
+      half: axis.multiplyScalar(span * s), radius: 0.176 * s, section: true };
+  }
   // A crossing near the middle lifts the roof. A lateral one takes the
   // temple and cheek on the struck side. Buckshot scoops towards the face.
   const normal = new V(
@@ -136,7 +150,10 @@ export function cutSlot(cuts: readonly CranialCut[], next: CranialCut, scale: nu
     if (old.section !== next.section || old.half.angleTo(next.half) > 0.085) continue;
     d.subVectors(next.centre, old.centre);
     if (next.section) {
-      // Both centres lie on a ray from the vault. Only advance into the retained part.
+      // Nearby facial craters can be parallel but centred on opposite features.
+      if (isFacialBreak(old) !== isFacialBreak(next)) continue;
+      if (isFacialBreak(old) && d.clone().projectOnPlane(old.half.clone().normalize()).length() > 0.012 * scale) continue;
+      // Only advance into the retained part.
       const shift = d.dot(old.half) / old.half.length();
       next.centre.copy(old.centre).addScaledVector(old.half, Math.min(0, shift) / old.half.length());
       next.roll = old.roll;
@@ -289,6 +306,28 @@ export function breakShell(mesh: THREE.SkinnedMesh, cut: CranialCut): CutSide | 
   return piece;
 }
 
+/** A wide facial section otherwise comes away as a complete mask. Divide
+ * that shell once, retaining both the original cut face and the new seam.
+ * The second slice returns origins relative to the first, not the head. */
+export function shellPieces(mesh: THREE.SkinnedMesh, cut: CranialCut): CutSide[] {
+  const shell = breakShell(mesh, cut);
+  if (!shell) return [];
+  if (!isFacialBreak(cut)) return [shell];
+  const axis = cut.half.clone().normalize();
+  const normal = new V(1, 0.27 * Math.sin(cut.centre.y * 93), 0).projectOnPlane(axis).normalize();
+  const centre = shell.min.clone().lerp(shell.max, 0.5);
+  const split = cutMesh(shell.geometry, centre, normal, [], weldTable(shell.geometry), 1,
+    { buildLining: false, shouldOpen: () => false });
+  const pieces = [...split.above, ...split.below];
+  if (!split.loops || pieces.length !== 2 || pieces.some(p => p.capArea < 0.0001)) {
+    for (const piece of pieces) piece.geometry.dispose();
+    return [shell];
+  }
+  shell.geometry.dispose();
+  for (const piece of pieces) piece.origin.add(shell.origin);
+  return pieces;
+}
+
 // The moving folds, hinge roots and the stationary cut face share one measurement.
 const contours = new WeakMap<CranialCut, { source: THREE.BufferGeometry; radii: Float32Array }>();
 export function fractureRadii(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: THREE.Quaternion): Float32Array {
@@ -305,7 +344,12 @@ export function fractureRadii(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: n
 function outline(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: THREE.Quaternion): Float32Array {
   const radii = new Float32Array(SIDES);
   const geo = headShell(mesh)?.geometry;
-  if (!geo) return radii.fill(0.076 * scale);
+  const facial = isFacialBreak(cut);
+  const depth = new Float32Array(SIDES);
+  if (!geo) {
+    if (facial) return fitFaceContour(cut, rot, radii, depth.fill(0.044 * scale));
+    return radii.fill(0.076 * scale);
+  }
   const position = geo.getAttribute('position'), index = geo.index!;
   const intoPlane = new THREE.Matrix4().makeRotationFromQuaternion(rot.clone().invert())
     .multiply(new THREE.Matrix4().makeTranslation(-cut.centre.x, -cut.centre.y, -cut.centre.z));
@@ -314,33 +358,62 @@ function outline(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: T
   for (let i = 0; i < position.count; i++) {
     heights[i] = rimHeight(cut, hit.fromBufferAttribute(position, i).sub(cut.centre));
   }
-  const sample = (p: THREE.Vector3, q: THREE.Vector3) => {
+  const sample = (p: THREE.Vector3, q: THREE.Vector3, hp: number, hq: number) => {
     if ((p.z < 0) === (q.z < 0)) return;
-    hit.lerpVectors(p, q, p.z / (p.z - q.z));
+    const t = p.z / (p.z - q.z);
+    hit.lerpVectors(p, q, t);
     const r = Math.hypot(hit.x, hit.y);
     if (r > cut.radius) return;
     const j = (SIDES + Math.round(Math.atan2(hit.y, hit.x) * SIDES / (2 * Math.PI))) % SIDES;
-    radii[j] = Math.max(radii[j]!, r);
+    if (r > radii[j]!) {
+      radii[j] = r;
+      depth[j] = THREE.MathUtils.lerp(hp, hq, t);
+    }
   };
   for (let i = 0; i < index.count; i += 3) {
     a.fromBufferAttribute(position, index.getX(i)).applyMatrix4(intoPlane);
     b.fromBufferAttribute(position, index.getX(i + 1)).applyMatrix4(intoPlane);
     c.fromBufferAttribute(position, index.getX(i + 2)).applyMatrix4(intoPlane);
-    a.z -= heights[index.getX(i)]!;
-    b.z -= heights[index.getX(i + 1)]!;
-    c.z -= heights[index.getX(i + 2)]!;
-    sample(a, b); sample(b, c); sample(c, a);
+    const ha = heights[index.getX(i)]!, hb = heights[index.getX(i + 1)]!, hc = heights[index.getX(i + 2)]!;
+    a.z -= ha;
+    b.z -= hb;
+    c.z -= hc;
+    sample(a, b, ha, hb); sample(b, c, hb, hc); sample(c, a, hc, ha);
   }
-  const raw = radii.slice();
+  const raw = radii.slice(), rawDepth = depth.slice();
   for (let i = 0; i < SIDES; i++) {
-    let sum = 0, count = 0;
+    let sum = 0, z = 0, count = 0;
     for (let j = -3; j <= 3; j++) {
-      const r = raw[(i + j + SIDES) % SIDES]!;
-      if (r > 0) { sum += r; count++; }
+      const k = (i + j + SIDES) % SIDES, r = raw[k]!;
+      if (r > 0) { sum += r; z += rawDepth[k]!; count++; }
     }
+    depth[i] = THREE.MathUtils.clamp(count ? z / count : 0.044 * scale, 0, 0.09 * scale);
     radii[i] = THREE.MathUtils.clamp(count ? sum / count : 0.078 * scale, 0.036 * scale, 0.138 * scale);
   }
+  return facial ? fitFaceContour(cut, rot, radii, depth) : radii;
+}
+
+// A few millimetres of error across a steep socket wall can turn into
+// centimetres along the shot. Solve for the radius at the measured skin
+// depth in each direction before placing the hinge, vessel or lining.
+function fitFaceContour(cut: CranialCut, rot: THREE.Quaternion, radii: Float32Array, depth: Float32Array): Float32Array {
+  const ray = new V(), at = new V();
+  for (let i = 0; i < SIDES; i++) {
+    const a = i * Math.PI * 2 / SIDES;
+    ray.set(Math.cos(a), Math.sin(a), 0).applyQuaternion(rot);
+    let lo = 0, hi = cut.radius;
+    for (let j = 0; j < 11; j++) {
+      const r = (lo + hi) * 0.5;
+      if (rimHeight(cut, at.copy(ray).multiplyScalar(r)) > depth[i]!) hi = r;
+      else lo = r;
+    }
+    radii[i] = lo;
+  }
   return radii;
+}
+
+function isFacialBreak(cut: CranialCut): boolean {
+  return cut.section && cut.half.lengthSq() > 0.25 * cut.radius * cut.radius;
 }
 
 /** Choose intact stretches of the fitted rim. Small changes in the break
@@ -349,6 +422,7 @@ export function flapSites(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: numbe
   if (!cut.section) return [];
   const phase = (cut.half.x * 67 + cut.half.z * 91 + cut.centre.y * 57) / scale + (cut.roll ?? 0.5) * 5;
   const strength = THREE.MathUtils.clamp((radius / scale - 0.018) / 0.013, 0, 1);
+  const facial = isFacialBreak(cut);
   const spread = strength + 0.44 * Math.sin(phase * 2.73);
   if (spread < -0.19) return [];
   const count = spread > 1.21 ? 3 : spread > 0.53 ? 2 : 1;
@@ -359,15 +433,29 @@ export function flapSites(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: numbe
   // Follow the surviving rim. A narrow ledge carries less bone than a broad
   // one. Avoid hanging the largest plate directly over the open centre.
   const start = new V(normal.x < 0 ? -1 : 1, 0.1, 0.55).applyQuaternion(rot.clone().invert());
-  const angle = Math.atan2(start.y, start.x) + 0.76 * Math.sin(phase);
+  const angle = facial ? (normal.x < 0 ? Math.PI : 0) + 0.34 * Math.sin(phase)
+    : Math.atan2(start.y, start.x) + 0.76 * Math.sin(phase);
   for (let i = 0; i < count; i++) {
     const seed = phase + i * 2.47;
-    const theta = angle + i * Math.PI * 2 / count + 0.24 * Math.cos(seed * 2);
+    const stagger = facial && i === 1 && count === 2 ? 0.68 * Math.cos(seed) : 0;
+    const theta = angle + i * Math.PI * 2 / count + 0.24 * Math.cos(seed * 2) + stagger;
     const j = (SIDES + Math.round(theta * SIDES / (2 * Math.PI))) % SIDES;
     const a = j * Math.PI * 2 / SIDES;
     const outward = new V(Math.cos(a), Math.sin(a), 0).applyQuaternion(rot);
-    const root = cut.centre.clone().addScaledVector(outward, radii[j]! * 0.915);
+    const root = cut.centre.clone().addScaledVector(outward, radii[j]! * (facial ? 0.975 : 0.915));
     root.addScaledVector(normal, rimHeight(cut, root.clone().sub(cut.centre)));
+    // At a steep wall the strip comes out of the face before turning
+    // back over the skin. Give the longest surviving margin the broad fold.
+    if ((i === 0 && strength > 0.55) || facial) {
+      const bend = facial ? 0.94 : 0.34;
+      const away = outward.clone().multiplyScalar(Math.cos(bend)).addScaledVector(normal, Math.sin(bend));
+      const into = normal.clone().multiplyScalar(Math.cos(bend)).addScaledVector(outward, -Math.sin(bend));
+      const size = scale * (i === 0 ? 1 : i === 1 ? 0.64 : 0.43);
+      sites.push({ root, outward: away, normal: into, phase: seed, scalp: true,
+        length: Math.min(size * (0.096 + 0.018 * Math.sin(seed * 1.7)), radii[j]! * 1.54),
+        width: Math.min(size * (0.044 + 0.008 * Math.cos(seed * 3)), radii[j]! * 0.69) });
+      continue;
+    }
     const size = scale * (1 - i * 0.17);
     const length = size * (0.051 + 0.043 * strength + 0.014 * Math.sin(seed * 1.7));
     const width = size * (0.021 + 0.014 * strength + 0.008 * Math.cos(seed * 3));
@@ -383,7 +471,13 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
   const s = new Soup();
   const rot = new THREE.Quaternion().setFromUnitVectors(front, cut.half.clone().normalize());
   const radius = fractureRadii(mesh, cut, scale, rot);
-  const phase = cut.centre.x * 182 + cut.centre.y * 103;
+  // Shape the walls before attaching the little vessels and fragments.
+  // Warping every tooth and strand separately stretches them down the wall.
+  const lip = isFacialBreak(cut) ? radius.map((r, j) => {
+    const a = j * Math.PI * 2 / SIDES;
+    return rimHeight(cut, new V(r * Math.cos(a), r * Math.sin(a), 0).applyQuaternion(rot));
+  }) : undefined;
+  const phase = (cut.centre.x * 182 + cut.centre.y * 103) / scale;
   const radii = [1.006, 0.958, 0.90, 0.84, 0.80, 0.75, 0.71, 0.68, 0.58, 0.43, 0.26, 0.12, 0.046];
   const heights = [-0.014, -0.002, 0.004, 0.006, 0.003, 0.002, -0.005, -0.015, -0.023, -0.031, -0.027, -0.034, -0.032];
   const rings = radii.map((k, i) => Array.from({length: SIDES}, (_, j) => {
@@ -394,26 +488,28 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
     const shift = (i === 2 || i === 3 ? 0.034 : 0.09) * fracture;
     const r = radius[j]! * (k + (i > 1 && i < 9 ? shift : 0)) + scale * jag * (i > 1 ? 0.8 : 0.2) * Math.min(1, k * 4);
     const z = heights[i]! + (jag * (i >= 3 && i <= 6 ? 1.6 : 0.56) + 0.006 * fold) * Math.min(1, k * 4);
-    return new V(r * Math.cos(a), r * Math.sin(a), z * scale);
+    const rise = lip ? THREE.MathUtils.lerp(-0.014 * scale, lip[j]!, THREE.MathUtils.smoothstep(k, 0.33, 1)) : 0;
+    return new V(r * Math.cos(a), r * Math.sin(a), z * scale + rise);
   }));
   const ids = loft(s, rings, (_, o, i, j) => {
     const stain = 0.48 + 0.34 * Math.cos(j * 0.52 + phase) + 0.16 * Math.sin(j * 1.83 + i);
-    if (i === 3 || i === 5) return tissue.bone(o).stain(stain);
+    if (i === 3) return tissue.fat(o, stain).blood(0.4 + 0.42 * stain);
+    if (i === 5) return tissue.bone(o).stain(stain).blood(0.26 + 0.52 * stain);
     if (i === 4) return tissue.sponge(o, 0.6).blood(stain * 0.52);
     if (i >= 7) {
-      tissue.brain(o).blood(0.30 + stain * 0.34);
-      o.slice = 0.55;
+      tissue.brain(o).blood(0.58 + stain * 0.29, 0.72).shade(i === 7 ? 0.48 : 0.32 + stain * 0.38);
+      o.slice = 0.045 * stain;
       return o;
     }
     return tissue.muscle(o, 0.55 + 0.3 * Math.sin(j)).blood(0.42);
   });
-  fan(s, ids[ids.length - 1]!, new V(0, 0, -0.032 * scale), tissue.brain(new Paint()).blood(0.49));
+  fan(s, ids[ids.length - 1]!, new V(0, 0, (lip ? -0.046 : -0.032) * scale), tissue.blood(new Paint(), 0.84));
   for (let i = 0; i < 14; i++) {
     const j = (i * 23) % SIDES;
     const base = rings[4]![j]!, tip = base.clone().multiplyScalar(0.85 + 0.092 * Math.cos(1.7 * i));
     tip.z += scale * (0.004 + 0.008 * Math.sin(phase + i));
-    tube(s, [base, base.clone().lerp(tip, 0.45), tip], (_, t) => scale * (0.005 - t * 0.0045),
-      (_, o, k) => k ? tissue.bone(o).stain(0.37) : tissue.sponge(o), { sides: 4, squash: 0.53 });
+    if (i % 3 !== 1) tube(s, [base, base.clone().lerp(tip, 0.45), tip], (_, t) => scale * (0.005 - t * 0.0045),
+      (_, o, k) => k ? tissue.bone(o).stain(0.44).blood(0.24) : tissue.sponge(o), { sides: 4, squash: 0.53 });
     // The middle is reserved for the mobile folds. Leave remnants around the rim.
     if (i % 3 === 0) continue;
     const at = rings[8 + i % 2]![j]!;
@@ -422,7 +518,7 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
       const crease = Math.abs(Math.sin(4 * n.y + 2 * n.x + i));
       const r = (0.011 + 0.004 * Math.cos(i + phase) + 0.002 * noise(n.x * 2, n.y * 3, i) + 0.003 * crease) * scale;
       out.set(n.x * r * 0.72, n.y * r * 1.37, n.z * r * 0.81).applyQuaternion(turn).add(at);
-    }, (p, o) => tissue.brain(o, 0.45 + 0.32 * Math.sin(160 * p.x)).stain(0.34 + 0.16 * Math.cos(j)));
+    }, (p, o) => tissue.brain(o, 0.45 + 0.32 * Math.sin(160 * p.x)).blood(0.57, 0.52).stain(0.42 + 0.16 * Math.cos(j)));
     if (i % 3 === 1) {
       const mid = base.clone().lerp(at, 0.55);
       mid.z += 0.008 * scale;
@@ -435,6 +531,10 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
   const seed = (cut.half.y * 154 + cut.half.z * 321 + cut.half.x * 167) / scale + (cut.roll ?? 0.5) * 23;
   const rim = layCranialRim(s, rings[3]!, 'section', scale, seed);
   const g = inHeadSpace(s, rot, cut);
+  if (lip) {
+    rim?.(g);
+    return g;
+  }
   const axis = cut.half.clone().normalize(), p = new V();
   const pos = g.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {

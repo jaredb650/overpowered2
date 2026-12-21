@@ -11,7 +11,7 @@ import { Gore6 } from '../core/gore6';
 import { SeatedFace } from './seatedFace';
 import type { ChunkField } from './chunks';
 import { faceContact, FacialTrauma } from './facialTrauma';
-import { cranialCut, flapSites, rimHeight, sectionDistance, sectionGeometry, trimSection } from './cranial';
+import { ballisticSection, cranialCut, cutSlot, flapSites, rimHeight, sectionDistance, sectionGeometry, trimSection } from './cranial';
 import { CranialMaterial } from './cranialMaterial';
 import { ROWS, SIDES } from './cranialMotion';
 import { facePeel } from './facePeel';
@@ -505,6 +505,42 @@ describe('facial trauma', () => {
     else expect(throwPiece).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the crown, lower jaw and back around a frontal blast across body sizes', () => {
+    for (const scale of [0.85, 1, 1.5]) {
+      const f = { ...fit, eyeY: fit.eyeY * scale, eyeZ: fit.eyeZ * scale, scale };
+      const contact = new V(0.004, fit.eyeY + 0.014, 0.114).multiplyScalar(scale);
+      const cut = ballisticSection(f, contact, new V(0, 0, -1), 'buck');
+      expect(sectionDistance(cut, contact)).toBeGreaterThan(0.05 * scale);
+      for (const p of [back, jaw, new V(0, fit.eyeY + 0.105, 0.052)]) {
+        expect(sectionDistance(cut, p.clone().multiplyScalar(scale))).toBeLessThan(0);
+      }
+    }
+  });
+
+  it('keeps separate orbital hits and never closes the first when the same point is hit again', () => {
+    const shot = (x: number) => ballisticSection(fit, new V(x, fit.eyeY, fit.brow), new V(0, 0, -1), 'rifle');
+    const a = shot(-0.009), b = shot(0.009), repeat = shot(-0.009);
+    expect(cutSlot([a], b, 1)).toBe(1);
+    expect(cutSlot([a, b], repeat, 1)).toBe(0);
+    expect(repeat).toEqual(a);
+  });
+
+  it('unseats an eye on the fractured margin and keeps the other socket outside the break', () => {
+    const { c, effects, head, step, find } = setup();
+    const dir = new V(0, 0, -1).transformDirection(head.matrixWorld);
+    const point = new V(0.038, fit.eyeY + 0.036, 0.11).applyMatrix4(head.matrixWorld);
+    effects.breakOnKill(c, { point, dir, type: 'bullet', source: 'harrow', force: 0, amount: 70, bone: B.head }, 'rifle', false);
+    step();
+    expect(find('eye')).toBeDefined();
+    expect(c.organsGone & (1 << FacePart.leftEye)).toBeTruthy();
+    expect(c.organsGone & (1 << FacePart.rightEye)).toBeFalsy();
+    const snap = effects.snapshot(c)!;
+    expect(snap.flaps.some(site => site.scalp)).toBe(true);
+    effects.restore(c, snap);
+    step();
+    expect(find('eye')).toBeDefined();
+  });
+
   it('leaves two raised, uneven sides and cuts down through the middle along the contact path', () => {
     for (const direction of [new V(0, 0, 1), new V(1, 0, 0), new V(0.6, 0, -0.8)]) {
       const at = new V(0, fit.eyeY + 0.066, 0);
@@ -744,7 +780,7 @@ describe('facial trauma', () => {
     expect(fx.bloodJet).toHaveBeenCalledTimes(1);
     expect(fields.spurts.start).toHaveBeenCalledTimes(1);
     expect(fields.spurts.start).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(),
-      expect.anything(), 1.25, expect.any(Number), expect.any(Number));
+      expect.anything(), 1.25, expect.any(Number), expect.any(Number), 0.26);
   });
 
   it('keeps a large break draining through weaker follow-up hits', () => {

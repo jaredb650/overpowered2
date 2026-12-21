@@ -27,7 +27,7 @@ import type { Ctx, DamageInfo } from '../core/contracts';
 import { createGoreSystem, type Gore } from './index';
 import { FireTuning } from './fire';
 import { cutMesh } from './cut';
-import { breakShell, cranialCut } from './cranial';
+import { ballisticSection, breakShell, cranialCut, flapSites, sectionGeometry, shellPieces } from './cranial';
 import { buildCavityOptions, classifySliceRegion, planSliceSpill, SliceTuning, type SliceSpillEvent } from './sliced';
 import { TestDummy } from './testDummy';
 import { Props } from '../enemies/commander/props';
@@ -434,6 +434,42 @@ describe('katana slice internals (Step 1)', () => {
       expect(piece.geometry.hasAttribute('aSkinQuat')).toBe(true);
       expect(piece.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
       expect(piece.origin.y).toBeGreaterThan(f.eyeY);
+      piece.geometry.dispose();
+    }
+    c.root.removeFromParent();
+  });
+
+  it('keeps the narrow rifle lining and its hinges behind the original brow', () => {
+    const c = spawnTrooper();
+    const f = c.faceFit!;
+    c.breakFaceGear(VISOR | MASK);
+    for (const side of [-1, 1]) {
+      const point = new THREE.Vector3(side * 0.039, f.eyeY + 0.025, 0.11);
+      const cut = ballisticSection(f, point, new THREE.Vector3(0, 0, -1), 'rifle');
+      const g = sectionGeometry(c.mesh, cut, f.scale);
+      g.computeBoundingBox();
+      expect(g.boundingBox!.max.z).toBeLessThan(f.front + 0.01);
+      const sites = flapSites(c.mesh, cut, f.scale, 0.043);
+      expect(sites.length).toBeGreaterThan(0);
+      for (const site of sites) expect(site.root.z).toBeLessThan(f.front);
+      g.dispose();
+    }
+    c.root.removeFromParent();
+  });
+
+  it('splits a frontal blowout into two capped pieces in head space', () => {
+    const c = spawnTrooper();
+    const f = c.faceFit!;
+    const cut = ballisticSection(f, new THREE.Vector3(0.004, f.eyeY + 0.014, 0.114), new THREE.Vector3(0, 0, -1), 'buck');
+    const pieces = shellPieces(c.mesh, cut);
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0]!.capNormal.dot(pieces[1]!.capNormal)).toBeCloseTo(-1);
+    for (const piece of pieces) {
+      expect(piece.capArea).toBeGreaterThan(0.0001);
+      expect(piece.origin.z).toBeGreaterThan(0);
+      expect(piece.origin.distanceTo(cut.centre)).toBeLessThan(0.13);
+      expect(piece.hull.every(Number.isFinite)).toBe(true);
+      expect(piece.geometry.groups.some(g => g.materialIndex === 1)).toBe(true);
       piece.geometry.dispose();
     }
     c.root.removeFromParent();

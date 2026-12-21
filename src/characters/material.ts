@@ -369,6 +369,10 @@ const OPEN_DRIVER = /* glsl */ `
         // and the surviving hood separate. Flowing blood still uses its own UV map.
         float facial = smoothstep(0.04, 0.10, vBind.y - op2Extra(OP2_OPEN).w);
         soak *= torn * mix(1.0, smoothstep(-0.028, -0.003, opn.z), facial);
+        // A major break throws an uneven film over the surviving hood.
+        // Leave the narrow wound rim and ordinary punctures alone.
+        float splash = op2SectionEdge + (macro.a - 0.5) * 0.051 + (micro.r - 0.5) * 0.009;
+        soak = max(soak, torn * facial * smoothstep(-0.074, -0.027, splash));
 ${Gore6.history ? `        if (opn.w < 0.0) {
           // Keep the line thin after its live rim and fibres retire.
           soak *= 0.7 * smoothstep(-0.012, -0.001, opn.z);

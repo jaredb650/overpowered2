@@ -588,6 +588,9 @@ float op2OpenDepth(float inside, vec4 t1, vec4 t2) {
   // A depth over 1 (a scripted tunnel's) only steepens the wall: what comes back is never over 1.
   return inside >= 0.0 ? min(1.0, edge + (t2.x - edge) * clamp(inside / op2OpenFeather(t1, t2), 0.0, 1.0)) : edge * clamp(1.0 + inside / OP2_OPEN_RIM, 0.0, 1.0);
 }
+// Distance to a section independent of any overlapping entry or exit.
+// Only the outer skin uses this to carry a wider blood film.
+float op2SectionEdge = -1.0;
 // The deepest opening in the list at bind-space p: x how open, y how charred what it bares is, z metres inside the
 // nearest edge, w 1 in a band or 2 in a cranial cut. \`region\` is the WoundRegion bit of whatever p belongs to. Writes \`under\`: metres inside
 // the outline of the nearest opening as seen down its own line, however deep p lies along it. That is what says a
@@ -610,6 +613,7 @@ vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
     float o = op2OpenDepth(inside, t1, t2);
 ${Gore6.loops ? '    t2.z = max(0.0, t2.z);' : ''}
     int shape = int(t2.w) >> 5;
+    if (shape == ${OpenShape.section}) op2SectionEdge = max(op2SectionEdge, inside);
     // z is the nearest edge whichever opening is deepest, so what is drawn round an edge (a rim, a soak of blood)
     // reaches out past where the opening has any depth; y is the char of the deepest, or of the nearest short of one.
     // Beside a band (what bounds it there is how far it reaches sideways) there is no torn edge.
