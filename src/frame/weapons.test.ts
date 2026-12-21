@@ -1,13 +1,14 @@
 /** The Frame's clocks (heat, magazines, the pod, smoke) and its blows, counted on a stand-in crowd. */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Ctx, DamageInfo } from '../core/contracts';
 import type { EnemyInstance, EnemySystem, MissileTarget } from '../core/gameplay';
 import type { Ac130Rounds } from '../progression/callins/ac130Rounds';
 import type { PaintCandidate } from '../weapons/swarm';
 import { FRAME } from './data';
+import { FrameMelee } from './melee';
 import {
-  airburstPoint, backhand, boostKick, Cannon, crush, FrameGuns, Howitzer, howitzerShockwave,
+  airburstPoint, backhand, boostKick, Cannon, crush, directionalBlow, FrameGuns, Howitzer, howitzerShockwave,
   Pod, Rotary, shove, Smoke, smokePulse, stomp, trample, type Arm, type Sight,
 } from './weapons';
 
@@ -325,6 +326,40 @@ describe('the stomp', () => {
 });
 
 describe('the blows', () => {
+  it.each([3, 4, 5])('swing %i has a forward-only volume and a matching vehicle impulse', index => {
+    const m = new FrameMelee();
+    m.start(index);
+    const { enemies, blows } = crowd([[0, -2], [7, -1], [0, 0.1], [0, -4], [2.3, -2], [0, -8.7], [0, -3], [0, -6.3]]);
+    enemies.alive[3]!.center.y = 6;
+    enemies.alive[6]!.center.y = 7.2;
+    const knockdown = enemies.knockdown = vi.fn(() => true);
+    const frameBlow = vi.fn(() => 1);
+    Object.assign(enemies, { vehicles: { frameBlow } });
+    const contact = new THREE.Vector3(), ahead = new THREE.Vector3(), dir = new THREE.Vector3();
+    const rising = index === 5;
+    const victims = rising ? [0, 3] : [0, 1, 4, 7];
+    const origin = new THREE.Vector3();
+    expect(directionalBlow(enemies, origin, 0, m.special!, m.side, contact, ahead, dir)).toBe(victims.length + 1);
+    expect([...blows.keys()].map(e => e.uid)).toEqual(victims);
+    expect(contact.y).toBeCloseTo(rising ? 0.92 : 1.42);
+    expect(contact.z).toBe(-2);
+    for (const hit of blows.values()) {
+      expect(hit).toMatchObject({ source: 'frame_backhand', amount: rising ? 620 : 460,
+        force: rising ? 2550 : 2050, gib: false, dir });
+    }
+    expect(dir.length()).toBeCloseTo(1);
+    expect(dir.z).toBeLessThan(0);
+    if (rising) expect(dir.y).toBeGreaterThan(0.87);
+    else expect(dir.x * (index === 3 ? -1 : 1)).toBeGreaterThan(0.8);
+    expect(knockdown).toHaveBeenCalledTimes(victims.length);
+    expect(knockdown).toHaveBeenCalledWith(enemies.alive[0], dir, rising ? 36 : 30);
+    expect(frameBlow).toHaveBeenCalledExactlyOnceWith(ahead, -ahead.z, rising ? 400 : 310, dir, 'frame_backhand');
+    blows.clear();
+    directionalBlow(enemies, origin, -Math.PI / 2, m.special!, m.side, contact, ahead, dir);
+    expect([...blows.keys()].map(e => e.uid)).toEqual(rising ? [4] : [1, 4]);
+    expect(dir.x).toBeGreaterThan(0.35);
+  });
+
   it('launches the forward half-disc out to 16 m, excluding centres beside, behind, above and beyond it', () => {
     const { enemies, blows } = crowd([[0, -0.5], [14, -1], [-14, -1], [0, 0.4], [4.1, -1], [0, -16], [0, -4],
       [0, -16.1], [9, 0], [0, -12]]);

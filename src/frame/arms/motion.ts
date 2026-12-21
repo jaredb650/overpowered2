@@ -2,10 +2,15 @@ import type { ArmSide } from '../loadout';
 import { ease, type ArmStrike } from '../strike';
 import type { Arm } from './types';
 
+export const stakeStroke = {
+  pile: { depth: -6.4, hold: 0.125, pull: 0.52, duration: 0.68 },
+  jab: { depth: -0.85, hold: 0.048, pull: 0.18, duration: 0.24 },
+} as const;
+
 export const cuts = ['slash', 'return', 'split', 'impale'] as const;
 
 /** Sample the same arm and waist tracks locally and on the remote puppet.
- * The sword crosses on the lunge clock. Charged moves and bashes contact on release. */
+ * The sword crosses on the lunge clock. The stake starts its drive on contact. */
 export function armStrike(arm: Arm, side: ArmSide, move: ArmStrike, elapsed: number, duration: number,
   contact = 0, landed = false): void {
   const s = side === 'left' ? -1 : 1;
@@ -32,7 +37,9 @@ export function armStrike(arm: Arm, side: ArmSide, move: ArmStrike, elapsed: num
     const bash = move === 'bash' ? drive : 0;
     arm.setPose?.(s * (0.55 - 0.29 * bash), 0.08 - 0.19 * bash, 0, 0.35 - 1.24 * bash);
   } else {
-    // The bunker slide provides the extension. The yoke recoils against the piston.
-    arm.setPose?.(s * 0.2 * drive, -0.12 * drive + 0.19 * through, 0, 0.22 * through);
+    // Hold the ram at the stop before pulling the heavy shaft back under hydraulic pressure.
+    const stroke = stakeStroke[move === 'pile' ? 'pile' : 'jab'];
+    arm.recoil(stroke.depth * (1 - ease((after - stroke.hold) / stroke.pull)));
+    arm.setPose?.(s * 0.2 * drive, -0.12 * drive + 0.19 * through, 0, 0);
   }
 }

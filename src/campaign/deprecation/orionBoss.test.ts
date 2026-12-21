@@ -177,6 +177,51 @@ function stepBoss(boss: OrionBoss, ctx: Ctx, seconds: number, step = 0.05): void
 }
 
 describe('OrionBoss (ORION-0 / AEGIS-0 Multi-Stage 12 m Mech Boss)', () => {
+  it('takes a low stake on the 12 m hull, stays inside the boulevard and resets at a checkpoint', () => {
+    const m = makeMockCtx();
+    const boss = new OrionBoss(m.ctx, null, { boulevardStart: [0, 0, 81] });
+    boss.startStage('stage1_alignment');
+    const at = boss.position.clone().add(new THREE.Vector3(0, 3.3, -2.6));
+    expect(boss.frameBlow(at, 0.8, 1840, new THREE.Vector3(0, 0, 1), 'frame_bunker_charged')).toBe(1);
+    expect(boss.health).toBeCloseTo(ORION_CONFIG.maxHealth - 1840 * 0.3);
+    expect(boss.root.getObjectByName('stake.entry')).toBeDefined();
+    stepBoss(boss, m.ctx, 0.25);
+    expect(boss.position.z).toBe(DEFAULT_ORION_ARENA.boulevardBounds.maxZ);
+    expect(boss.position.y).toBe(0);
+    boss.startStage('stage2_unrestricted');
+    stepBoss(boss, m.ctx, 0.1);
+    expect(boss.position.toArray()).toEqual(DEFAULT_ORION_ARENA.intersectionStart);
+    expect(boss.root.getObjectByName('stake.entry')).toBeUndefined();
+    boss.dispose();
+  });
+
+  it('preserves the full reactor window on a stake counter and never moves a tethered hull', () => {
+    const m = makeMockCtx();
+    const boss = new OrionBoss(m.ctx, null);
+    boss.startStage('stage2_unrestricted');
+    const start = boss.position.clone();
+    const dir = new THREE.Vector3(0, 0, -1);
+    boss.triggerJetCharge(start.clone().add(new THREE.Vector3(0, 0, 10)));
+    boss.frameBlow(start.clone().add(new THREE.Vector3(0, 6, 2.6)), 0.8, 1840, dir, 'frame_bunker_charged');
+    expect(boss.reactorExposed).toBe(true);
+    stepBoss(boss, m.ctx, 0.5);
+    expect(boss.staggerLeft).toBeCloseTo(4.5);
+    expect(start.z - boss.position.z).toBeCloseTo(6.4 * 0.56);
+    const hp = boss.health;
+    boss.frameBlow(boss.position.clone().add(new THREE.Vector3(0, 8, -3)), 0.8, 260,
+      new THREE.Vector3(0, 0, 1), 'frame_bunker_jab');
+    expect(hp - boss.health).toBeCloseTo(260 * ORION_CONFIG.reactorCritMult);
+    boss.startStage('stage3_meltdown');
+    const gatedHp = boss.health;
+    const planted = boss.position.clone();
+    boss.frameBlow(planted.clone().add(new THREE.Vector3(0, 6, 2)), 0.8, 1840, dir, 'frame_bunker_charged');
+    stepBoss(boss, m.ctx, 0.5);
+    expect(boss.position.equals(planted)).toBe(true);
+    expect(boss.health).toBe(gatedHp);
+    expect(boss.root.getObjectByName('stake.entry')).toBeUndefined();
+    boss.dispose();
+  });
+
   it('applies 70% frontal Hard-Light Shield DR while relays live and drops DR to 0% once both 900 HP relays shatter', () => {
     const m = makeMockCtx();
     const brokenSides: string[] = [];

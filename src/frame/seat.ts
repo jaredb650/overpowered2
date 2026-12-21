@@ -34,6 +34,7 @@ import {
   armPart, armsOf, DEFAULT_FRAME_LOADOUT, defaultLoadout, frameStats, kitIds, normalizeLoadout, paintOf, shouldersOf,
   type ArmKind, type ArmSide, type FrameLoadout, type FrameStats,
 } from './loadout';
+import { ArmorDamage } from './armorDamage';
 import { FrameWreckage } from './wreckage';
 import { resolvePalette } from './models/palette';
 import { routeOpenSeatHit } from './openSeat';
@@ -43,7 +44,7 @@ import { antiFrameDamage, FrameBalance, pilotImpact } from './duel';
 import { FrameParts } from './parts';
 import type { Sight } from './arms/types';
 import {
-  backhand, boostKick, crush, FrameGuns, legSweep, repulsorPulse, ROUND_NAMES, shove, stomp, trample, treadCrush,
+  backhand, boostKick, crush, directionalBlow, FrameGuns, legSweep, repulsorPulse, ROUND_NAMES, shove, stomp, trample, treadCrush,
   type Arm, type ArmMount,
 } from './weapons';
 
@@ -226,6 +227,7 @@ export class Frame {
   /** True while Old Mother is breaching the hull prior to canopy eject. */
   breach = false;
   private readonly body: StandIn;
+  private readonly armor: ArmorDamage;
   private readonly wreckage: FrameWreckage;
   private readonly sensor = new FrameCockpitSensor();
   /** The arm guns, built per side and kind as the loadout wants them (arms.ts). */
@@ -321,11 +323,15 @@ export class Frame {
     const { scene } = ctx.render;
     this.walker = new Walker(ctx.physics, ctx.world.bounds?.min?.y ?? -Infinity);
     this.body = new StandIn(materials, scene);
+    this.armor = new ArmorDamage(ctx);
     this.wreckage = new FrameWreckage(ctx, materials);
     // The standard Frame's guns and Foreclosure's howitzer now; any other only when a loadout first wears it.
     this.rack = new ArmRack(materials, scene, [['left', 'rotary'], ['right', 'cannon40'], ['right', 'howitzer105']]);
     // Each arm is whichever gun its side carries now.
     const arm = (side: ArmSide): Arm => ({
+      pivot: out => out.copy(this.armGun(side).root.position),
+      plant: (at, weight, axis) => this.armGun(side).plant(at, weight, axis),
+      brakeLunge: () => this.walker.brakeLunge(),
       muzzle: out => this.armGun(side).muzzle(out),
       bore: out => this.armGun(side).bore(out),
       turn: radians => this.armGun(side).turn(radians),
@@ -649,6 +655,7 @@ export class Frame {
     this.breach = false;
     this.sapperLeft = -1;
     this.boot = 1;
+    this.armor.clear();
     this.guns.reset();
     this.fit(loadout);
     this.balance.reset();
@@ -851,6 +858,7 @@ export class Frame {
 
   /** A new run: out and gone, nothing left on the map or in the air. */
   clear(): void {
+    this.armor.clear();
     this.wreckage.clear();
     this.clearKneel();
     this.clearSlamAim();
@@ -989,7 +997,7 @@ export class Frame {
     w.update(dt, it);
     const canKick = !w.stomping && (boosting || w.boosting || (w.hovering && it.chargeHeld));
     if (w.said.charged && Math.abs(it.moveX) > 0 && !it.moveZ) this.dodge = 0.17;
-    const event = this.melee.step(dt, !staggered && input.pressed('melee'), !staggered && input.isDown('melee'), canKick);
+    const event = this.melee.step(dt, !staggered && input.pressed('melee'), !staggered && input.isDown('melee'), canKick, it.moveX, it.moveZ);
     if (event === 'kick') w.kickBrake();
     this.feel(dt);
     this.pose(dt);
@@ -1028,6 +1036,8 @@ export class Frame {
     this.sensor.update(this.ctx, this.stats.sensorRange, w.feet, this.stats.sensorRange > 0 && VehicleVision.enabled && this.rig.enemyVision !== false);
     this.blows(dt, event);
     this.melee.pose(this.body.torso, this.leftGun.root, this.rightGun.root, w.viewYaw, !this._thirdPerson);
+    this.leftGun.alignStroke();
+    this.rightGun.alignStroke();
     this.body.finishGear(this.melee.stance);
     if (!this.skating && !this.melee.kicking && w.grounded && w.speed > 0.3 && Math.floor(previous * 2) !== Math.floor(w.stride * 2)) {
       const k = clamp(w.speed / FRAME.walk.forward, 0.4, 1);
@@ -1892,20 +1902,22 @@ export class Frame {
       }
       this.ctx.hud.callout?.('BOOST KICK');
     } else if (event === 'impact') {
-      const { heavy, side } = this.melee;
+      const { heavy, side, special } = this.melee;
       this.clearSapper();
-      const n = backhand(enemies, w.feet, w.viewYaw, side, heavy, this.contact);
       _at.copy(w.feet).y += 2.2;
       _v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw));
       _right.set(Math.cos(w.viewYaw) * side, 0, -Math.sin(w.viewYaw) * side);
       const ahead = _at.clone().addScaledVector(_v, 3.2);
-      const punted = this.ctx.combat.puntEnemyGrenades?.(ahead, FRAME.backhand.reach + 1.5, w.feet, 40) ?? 0;
+      const n = special ? directionalBlow(enemies, w.feet, w.viewYaw, special, side, this.contact, ahead, _v)
+        : backhand(enemies, w.feet, w.viewYaw, side, heavy, this.contact);
+      const radius = special ? special.reach / 2 : FRAME.backhand.reach;
+      const punted = this.ctx.combat.puntEnemyGrenades?.(ahead, special ? radius : radius + 1.5, w.feet, 40) ?? 0;
       if (punted > 0) {
         audio.play('frame_armor', { pitch: 1.08, volume: 0.9 });
         this.ctx.hud.callout?.('GRENADE PUNTED');
       }
-      world.objects?.damageExplosivesInRadius?.(ahead, FRAME.backhand.reach, 110, 'frame_backhand');
-      const vHit = enemies.vehicles?.frameBlow?.(ahead, FRAME.backhand.reach, heavy ? 240 : 160, _v, 'frame_backhand') ?? 0;
+      world.objects?.damageExplosivesInRadius?.(ahead, radius, 110, 'frame_backhand');
+      const vHit = special ? 0 : enemies.vehicles?.frameBlow?.(ahead, radius, heavy ? 240 : 160, _v, 'frame_backhand') ?? 0;
       this.melee.trail(this.ctx, _at, w.viewYaw);
       const recoil = this.stats.recoilScale;
       if (n > 0 || vHit > 0) {
@@ -1914,7 +1926,7 @@ export class Frame {
         this.ctx.hud.hitMarker('body');
         this.ctx.time.hitStop(heavy ? 0.068 : 0.038);
         audio.play(heavy || vHit ? 'frame_breaker' : 'frame_knuckle', { pitch: heavy ? 0.88 : side < 0 ? 1.05 : 0.97 });
-        fx.sparks(point, _right, heavy ? 28 : 14, '#ffcc66');
+        fx.sparks(point, special ? _v : _right, heavy ? 28 : 14, '#ffcc66');
         render.lights.flash(point, '#ffad55', heavy ? 12 : 7, 9, 0.09);
         if (heavy) {
           fx.slam(point, 1.65);
@@ -1922,7 +1934,9 @@ export class Frame {
         }
         this.sink(heavy ? 0.21 : 0.09);
         camera.addTrauma((heavy ? 0.46 : 0.25) * recoil);
-        camera.kick((heavy ? 0.034 : 0.014) * recoil, heavy ? 0 : 0.021 * side * recoil, -0.014 * side * recoil);
+        if (special?.kind === 'spin') camera.kick(0.015 * recoil, -0.044 * side * recoil, -0.029 * side * recoil);
+        else if (special) camera.kick(0.061 * recoil, 0, 0.012 * recoil);
+        else camera.kick((heavy ? 0.034 : 0.014) * recoil, heavy ? 0 : 0.021 * side * recoil, -0.014 * side * recoil);
       }
     }
   }
@@ -1980,7 +1994,7 @@ export class Frame {
         case 'shotgun': return 'MECH SHOTGUN';
         case 'grenade': return '60MM GRENADE';
         case 'sword': return 'PLASMA SWORD';
-        case 'bunker': return 'PILE BUNKER';
+        case 'bunker': return 'STAKE BLASTER';
         case 'shield': return 'ENERGY SHIELD';
         case 'flamer': return 'INCINERATOR';
         case 'plasma': return 'PLASMA RIFLE';
@@ -1994,8 +2008,9 @@ export class Frame {
       : w.stomping && w.stompTargeted
         ? ' · PILE-DRIVER DIVE'
         : '';
-    const combo = this.melee.kicking ? ' · BOOST KICK' : this.melee.active ? ` · ${this.melee.index + 1}/3 ${this.melee.label}` : '';
-    seat.status = `${tag(this.guns.left)} · ${tag(this.guns.right)}${viewBadge}${slamTag}${combo}`;
+    const combo = this.melee.kicking || this.melee.special ? this.melee.label
+      : this.melee.active ? `${this.melee.index + 1}/3 ${this.melee.label}` : '';
+    seat.status = `${tag(this.guns.left)} · ${tag(this.guns.right)}${viewBadge}${slamTag}${combo ? ' · ' + combo : ''}`;
     const out = seat.noWayOut ? '' : ` // ${key('interact')} EXIT`;
     const slamHint = this.stats.gait === 'heavy'
       ? `HOLD ${key('slide')} AIM SLAM`
@@ -2004,7 +2019,10 @@ export class Frame {
       : this.stats.crushOnDrive ? 'DRIVE CRUSH'
       : `${key('slide')} STOMP`;
     const shoulderHint = this._thirdPerson ? ` // ${key('callinWarthog')} SHOULDER (${sideTag})` : '';
-    seat.hintText = `${jumpHint} // ${slamHint}${dashHint} // ${key('sonar')} ${this.focus ? 'UNLOCK' : 'LOCK'} // ${key('melee')} ${w.boosting || (w.hovering && this.intent.chargeHeld) ? 'BOOST KICK' : 'HOLD COMBO'} // ${key('streak')} VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // WHEEL ZOOM${out}`;
+    const meleeKey = key('melee');
+    const meleeHint = w.boosting || (w.hovering && this.intent.chargeHeld) ? `${meleeKey} BOOST KICK`
+      : `${meleeKey} HOLD COMBO // ${key('left')}/${key('right')}+${meleeKey} BACKFIST // ${key('back')}+${meleeKey} UPPERCUT`;
+    seat.hintText = `${jumpHint} // ${slamHint}${dashHint} // ${key('sonar')} ${this.focus ? 'UNLOCK' : 'LOCK'} // ${meleeHint} // ${key('streak')} VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // WHEEL ZOOM${out}`;
   }
 
   /**
@@ -2107,6 +2125,21 @@ export class Frame {
       audio.play('frame_armor', { pitch: rand(1.02, 1.1), volume: 0.24 });
       camera.addTrauma(0.015);
       return true;
+    }
+    // Small arms glance off. Heavy hits and accumulated chip damage scar the actual exterior,
+    // even if the pilot was looking through the canopy at the time.
+    if (!res.killed && (res.broke || res.dealt >= 100
+        || Math.floor((this.parts.hp + res.dealt) / 150) !== Math.floor(this.parts.hp / 150))) {
+      const leg = res.part === 'leftLeg' || res.part === 'rightLeg';
+      _at.copy(w.feet).y += leg ? 1.65 : res.part === 'pod' ? 4.9 : 3.65;
+      if (leg || res.part === 'pod') {
+        const offset = res.part === 'leftLeg' ? -1 : 1;
+        _at.x += offset * Math.cos(w.viewYaw);
+        _at.z -= offset * Math.sin(w.viewYaw);
+      }
+      if (damage.from) _v.subVectors(_at, damage.from).setY(0);
+      else _v.set(Math.sin(w.viewYaw), 0, Math.cos(w.viewYaw));
+      this.armor.hit(leg ? this.body.legs : this.body.hull, _at, clamp(res.dealt / 260, 0.32, 0.9), _v);
     }
     const force = pilotImpact(source, amount);
     if (!res.killed && this.balance.hit(force)) {

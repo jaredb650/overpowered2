@@ -368,6 +368,16 @@ export class GroundVehicle extends Vehicle {
     this.drive.speed *= -0.25;
   }
 
+  /** Short, mass-dependent hop. Use the same collision and landing path as a boost kick. */
+  shove(dir: THREE.Vector3, damage: number): void {
+    const tank = this.def.kind === 'tank';
+    const speed = Math.min(18, 5 + damage * 0.022) * (tank ? 0.65 : 1);
+    if (damage >= 230) this.stagger(0.6);
+    this.drive.speed = 0;
+    this.launch.copy(dir).setY(0).normalize().multiplyScalar(speed);
+    this.launch.y = (tank ? 1.6 : 2.4) + Math.max(0, dir.y) * 5 + speed * 0.13;
+  }
+
   launchFromKick(forward: THREE.Vector3): void {
     this.stagger(1.25);
     this.drive.speed = 0;

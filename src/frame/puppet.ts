@@ -31,9 +31,8 @@ import type { Gun } from '../vehicles/guns';
 import { ArmRack } from './arms';
 import { FrameMelee } from './melee';
 import { kickBurst } from './kick';
-import { armStrike, cuts } from './arms/motion';
+import { armStrike, cuts, stakeStroke } from './arms/motion';
 import { PLASMA_SWORD } from './arms/sword';
-import { PILE_BUNKER } from './arms/bunker';
 import type { ArmStrike } from './strike';
 import { ARM_REGISTRY, dispatchArmRemoteNews } from './arms/registry';
 import type { Arm, ArmRemoteState } from './arms/types';
@@ -124,7 +123,7 @@ export class FramePuppet implements DroppedFrame {
   private readonly armProxies: [Arm, Arm];
   private flameIn = 0;
   private readonly melee = new FrameMelee();
-  private readonly strikes: ({ move: ArmStrike; elapsed: number; duration: number; contact: number } | undefined)[] = [];
+  private readonly strikes: ({ move: ArmStrike; elapsed: number; duration: number; contact: number; bore?: { at: THREE.Vector3; axis: THREE.Vector3 } } | undefined)[] = [];
   private jetLoop: LoopHandle | null = null;
 
   /** `ctx` must be one that hurts nothing (callins/ghost.ts): the shells, missiles and tracers here go through its combat. */
@@ -136,6 +135,7 @@ export class FramePuppet implements DroppedFrame {
     this.rounds = new Ac130Rounds(ctx, materials);
     this.rounds.onImpact = (kind, point, normal, dir) => shellImpact(ctx, kind, point, normal, dir);
     const makeArm = (side: ArmSide): Arm => ({
+      plant: (at, weight, axis) => this.gunOf(side).plant(at, weight, axis),
       muzzle: out => this.gunOf(side).muzzle(out),
       bore: out => this.gunOf(side).bore(out),
       turn: radians => this.gunOf(side).turn(radians),
@@ -311,7 +311,7 @@ export class FramePuppet implements DroppedFrame {
         smokeScreen(ctx, this.rounds, feet, this.viewYaw, feet);
         break;
       case 'swing':
-        this.melee.start(v[0] ?? 1);
+        if (!v.length || (Number.isInteger(v[0]) && v[0]! >= 0 && v[0]! <= 5)) this.melee.start(v[0] ?? 1);
         break;
       default: {
         if (kind === 'sword' || kind === 'bunker' || kind === 'shield') this.armNews(kind, v);
@@ -436,6 +436,8 @@ export class FramePuppet implements DroppedFrame {
     this.remoteFire(dt, 'left', MECH_FIRING);
     this.remoteFire(dt, 'right', MECH_FIRING_RIGHT);
     this.melee.pose(this.body.torso, this.gunOf('left').root, this.gunOf('right').root, this.viewYaw);
+    this.gunOf('left').alignStroke();
+    this.gunOf('right').alignStroke();
     this.body.finishGear(this.melee.stance);
     this.jets(dt);
     const steps = this.body.hasPads ? 2 : 1;
@@ -481,8 +483,9 @@ export class FramePuppet implements DroppedFrame {
     } else if (kind === 'sword' && (tag === 10 || tag === 11)) {
       this.strikes[i] = { move: tag === 11 ? 'impale' : 'wave', elapsed: 0, duration: tag === 11 ? 0.38 : 0.36, contact: 0 };
     } else if (kind === 'bunker') {
-      this.strikes[i] = { move: tag ? 'pile' : 'jab', elapsed: 0, duration: tag ? 0.36 : 0.24, contact: 0 };
-      this.armProxies[i]!.recoil((tag ? PILE_BUNKER.drive : PILE_BUNKER.jab).recoilExtend);
+      const move = tag ? 'pile' : 'jab';
+      this.strikes[i] = { move, elapsed: 0, duration: stakeStroke[move].duration, contact: 0,
+        bore: { at: new THREE.Vector3(v[1], v[2], v[3]), axis: new THREE.Vector3(v[4], v[5], v[6]).normalize() } };
     } else if (kind === 'shield' && tag === 2) {
       this.strikes[i] = { move: 'bash', elapsed: 0, duration: 0.24, contact: 0 };
     }
@@ -499,7 +502,8 @@ export class FramePuppet implements DroppedFrame {
       const arm = this.armProxies[i]!;
       const strike = this.strikes[i];
       if (strike && (strike.elapsed += dt) < strike.duration) {
-        armStrike(arm, side, strike.move, strike.elapsed, strike.duration, strike.contact);
+        armStrike(arm, side, strike.move, strike.elapsed, strike.duration, strike.contact, !!strike.bore);
+        if (strike.bore) arm.plant?.(strike.bore.at, clamp((0.68 - strike.elapsed / strike.duration) / 0.35), strike.bore.axis);
         arm.setActive?.(1, strike.move === 'impale' ? 1 : 0);
       } else {
         this.strikes[i] = undefined;

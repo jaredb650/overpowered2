@@ -63,7 +63,7 @@ export interface CallNews {
  * missile  the six-tube pod firing: `[fromX, fromY, fromZ, velX, velY, velZ]`
  * stomp    the slam landing: `[height]` (optional `[height, scale]`)
  * smoke    the smoke going
- * swing    [combo index] left hook, right cross or hammer. Older empty messages use the right arm.
+ * swing    [move index] hook, cross, hammer, left/right backfist or uppercut. Older empty messages use the right arm.
  * vulcan30 30 mm rotary shell: `[round, fromX, fromY, fromZ, aimX, aimY, aimZ]`
  * beam     Red Beam shot: `[fromX, fromY, fromZ, endX, endY, endZ]`
  * cluster  Bomblet Cannon burst: `[atX, atY, atZ, dirX, dirY, dirZ]`

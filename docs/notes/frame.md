@@ -15,7 +15,7 @@ Rook spawns across the range. This drill turns off invulnerability for the run a
 - Check your own strain under **HULL**. Break contact to recover. A full bar drops tracking and interrupts your weapons and drive
   for 0.56 seconds. You can still look and use your expansion. Both pilots get a short recovery period before they can stagger again.
 - Press **Shift** with only **A** or **D** as a shot arrives. The first 170 ms of the lateral boost can turn one crossing round
-  into a glancing hit. Jet over a ground shockwave. Against Ironclad, catch a moving ram with a boost kick or charged pile driver.
+  into a glancing hit. Jet over a ground shockwave. Against Ironclad, catch a moving ram with a boost kick or charged Stake Blaster.
 - On destruction the chassis folds, weapons and plates tumble loose, and hot fragments cook off. Scrap is cosmetic and stays
   until reset or replacement by newer debris. The player can leave two full loads of debris. Boss ejections still lead into their mission objectives.
 
@@ -31,7 +31,7 @@ Face incoming fire with the front plate and maneuver for a shot at the enemy's r
 | Space | Jets: up about 7 m in 0.8 s, hold to hover up to 1.5 s. Fuel fills in 3 s on the ground. A launch with WASD held is thrown that way at 3 m/s, and the jets steer at full control while lit (86% with them off on standard legs) |
 | Crouch (Ctrl, C) in the air | Stomp: down at 32 m/s. From 4 m or more, the big slam (16 m ring, 240..60 damage, 12 m knockdown) |
 | Shift | Boost along WASD or straight ahead. Counter-steer after 120 ms to brake a standard, Overcharge or Redline rush. The standard drive carries two 0.75 s boosts at 18 m/s and refills one every 3.5 s. |
-| F | Tap for a left hook. Tap again for a right cross and a two-arm hammer, or hold to chain them. The final 220 ms of recovery accepts one queued tap. Press during a boost to kick along the sight. With the Rotor Engine, hold Shift and tap F while hovering. |
+| F | Press A or D with F to spin into a backfist, or S with F for a rising uppercut. Tap F alone for a left hook. Tap again for a right cross and a two-arm hammer, or hold to chain them. The final 220 ms of recovery accepts one queued tap. Press during a boost to kick along the sight. With the Rotor Engine, hold Shift and tap F while hovering. |
 | LMB | Left arm weapon (default: 20 mm six-barrel Vulcan rotary cannon) |
 | RMB | Right arm weapon (default: 40 mm autocannon) |
 | 1 / 2 | Tap to cycle ammo/fire mode for the left arm (`1`) or right arm (`2`) independently |
@@ -73,7 +73,7 @@ The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link kn
 | `shotgunL/R` | **Mech Shotgun** | 6-shell tube, 0.42 s semi-auto, 26 heavy pellets in 5.5° cone, 85 dmg/pellet to 25 m, interruptible shell-by-shell reload. |
 | `grenadeL/R` | **60 mm Grenade Launcher** | 6-round rotary drum, 0.52 s cadence, 2.9 s reload. Tap `1`/`2` switches **HE** (7.5 m, 290 dmg + concussive impulse) and **NAPALM** (8.5 m burning zone for 10 s + 42 DPS + 150 direct impact). |
 | `swordL/R` | **Plasma Energy Sword** | Tap for 340, 380 and 520 damage. Hold 0.45 s for Wave Cleave (28 m) or Impale Lunge (18 m). Switch modes with the corresponding arm key. |
-| `bunkerL/R` | **Hydraulic Pile Bunker** | Tap for a 260 damage jab with 0.65 s recovery. Hold 0.5 s for a 920 damage drive with 2.2 s recovery. |
+| `bunkerL/R` | **Stake Blaster** | Tap for a 260 damage jab with 0.65 s recovery. Hold 0.5 s and release to lunge up to 6.4 m. First contact fires an 18 m steel stake through the target (920 damage, 1,840 against vehicles before armor). Vents for 2.2 s. |
 | `shieldL/R` | **Armored Energy Shield** | Hold to guard. Press R or the arm mode key while guarding to bash. Tap the arm mode key while idle to switch between Standard and Buckler. |
 | `flamerL/R` | **Thermite Flamethrower** | Continuous pressurized stream to 24 m; 100-unit fuel tank; ignites enemies & leaves 6 s burning puddles; ignores armor. |
 | `plasmaL/R` | **Plasma Rifle** | Semi-auto bolt (3.2/s, 4.5 m plasma bubble, 130 dmg + stagger). Hold 0.9 s for **Supercharge** (10 m plasma sphere, 480 dmg + 3 s plasma DoT). |
@@ -211,6 +211,14 @@ The drive strip under the reticle shows speed, fuel, charges and time to the nex
   It never fires either arm or switches contacts. Steering the mouse lets the pilot lead a moving target.
 
 **Animation.** `FrameMotion` reads velocity, stride, turn rate and drive state. It blends launch, flight, descent, braking and landing. The pilot and co-op puppet aim the arms, then apply the current `StrikePose` to the torso and both shoulders before `finishGear` poses the hips, feet and engines. The weapon tracker keeps its own aim. A boost kick chambers the right leg, tucks the other pads and swings the heel through the sight. Treads, wheels and the hover hull bank and sweep their leading edge around. The short hop and spin are visual. The cockpit stays on target and the arms brace at the canopy edges.
+
+**Armor and impact.** The Stake Blaster keeps the existing inventory and network IDs. Its 6.4 m stroke leaves
+over six metres of steel behind the elbow even at full extension. The cartridge fires against the first surface
+encountered during the lunge. A miss has no blast. The contact flash has no splash damage. Surviving armor carries
+a crushed lip and torn exit on the moving panels. Ordinary hits strip paint and crease the plate by at most 18 cm.
+A fresh deployment restores the original geometry. Light punches slide Ironclad 0.85 m, heavy strikes 2.8 m,
+boost kicks 4.8 m and charged stakes 6.4 m on open ground. Rook and ORION resist more of the shove.
+Walls and arena edges stop a skid. Committed jet attacks retain their marked landing points.
 
 **The seat & hull** (`seat.ts`). A `GunnerSeat` with plan `framePlan()`: tone `frame`, `exposed`, `noWayOut: false`, `seconds: Infinity`,
 `aimZooms: false`. `player.interceptor` routes every hit while piloted into `Frame.health` (`4000 HP`): small arms take `0.18x`,

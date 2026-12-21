@@ -88,3 +88,22 @@ export function pilotImpact(source: string, amount: number): number {
   if (source.endsWith('_rotary')) return amount / 1100;
   return Math.min(1, amount / (/_sweep|_stomp|_ram|_charge|_cleaver|_slam/.test(source) ? 280 : 420));
 }
+
+/** Free travel on level ground, in metres. A heavy backhand is the hammer end of a combo. */
+export function skidDistance(source: string, damage: number): number {
+  if (!(damage > 0)) return 0;
+  switch (source) {
+    case 'frame_backhand': return damage >= 230 ? 2.8 : 0.85;
+    case 'frame_bunker_jab': return 1.35;
+    case 'frame_bunker_charged': return 6.4;
+    case 'frame_kick': return 4.8;
+    case 'frame_charge': return 3.6;
+    case 'frame_shield_bash': return 2.6;
+    case 'frame_stomp': return Math.min(3, damage / 100);
+    case 'frame_sword': return damage >= 480 ? 2.35 : 1.1;
+    case 'frame_sword_wave': return 0.7;
+    case 'frame_sword_impale': return 3.2;
+    case 'frame_melee': return 1.5;
+    default: return 0;
+  }
+}

@@ -48,6 +48,46 @@ describe('armour', () => {
     expect(other.take).not.toHaveBeenCalled();
   });
 
+  it('drives a stake through the contacted tank and leaves a fresh hull able to fight', () => {
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(3, 2, 6), new THREE.MeshStandardMaterial()));
+    let hp = TANK.health;
+    const take = vi.fn((damage: number) => { hp -= damage; });
+    const tank = Object.assign(Object.create(GroundVehicle.prototype), {
+      def: TANK, alive: true, model: { root }, take, stagger: vi.fn(), launch: new THREE.Vector3(), drive: { speed: 8 },
+    });
+    const plate = { def: part(TANK, 'hull'), owner: tank };
+    const hitMarker = vi.fn();
+    const sys = Object.assign(Object.create(VehicleSystem.prototype) as VehicleSystem, {
+      ctx: { hud: { hitMarker }, audio: { play: vi.fn() } }, colliders: new Map([[42, plate]]),
+    });
+    const collider = { handle: 42 } as import('@dimforge/rapier3d-compat').Collider;
+    const at = new THREE.Vector3(0, 0, 3), dir = new THREE.Vector3(0, 0, -1);
+    expect(sys.frameStake(collider, at, dir, 1840, true)).toBe(true);
+    expect(take).toHaveBeenCalledOnce();
+    expect(hp).toBeCloseTo(337.6);
+    expect(hitMarker).toHaveBeenCalledWith('armorThrough');
+    expect(root.getObjectByName('stake.entry')).toBeDefined();
+    expect(root.getObjectByName('stake.exit')).toBeDefined();
+    expect(tank.launch.z).toBeLessThan(0);
+    expect(tank.drive.speed).toBe(0);
+  });
+
+  it('carries uppercut lift into a newly wrecked truck exactly once', () => {
+    const wreck = { root: new THREE.Group(), halfLength: 2, toss: vi.fn() };
+    const wrecks: typeof wreck[] = [];
+    const truck = Object.assign(Object.create(GroundVehicle.prototype), {
+      def: TRUCK, alive: true, nearest(_at: THREE.Vector3, out: { distance: number }) { out.distance = 1; },
+      take() { truck.alive = false; wrecks.push(wreck); },
+    });
+    const sys = Object.assign(Object.create(VehicleSystem.prototype) as VehicleSystem, {
+      live: [truck], wrecks, extras: [],
+    });
+    sys.frameBlow(new THREE.Vector3(), 3, 400, new THREE.Vector3(0, 0.9, -0.43), 'frame_backhand');
+    expect(wreck.toss).toHaveBeenCalledOnce();
+    expect(wreck.toss.mock.calls[0]![0].y).toBeGreaterThan(13);
+  });
+
   it('a piercing wave damages each ground vehicle only once across successive contacts', () => {
     const take = vi.fn();
     const tank = Object.assign(Object.create(GroundVehicle.prototype), {

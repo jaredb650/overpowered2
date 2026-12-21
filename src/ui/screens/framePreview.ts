@@ -39,6 +39,12 @@ const MAX_ZOOM = 24.0;
 const TARGET_Y = 3.54;
 const FOV = 34;
 
+// Show the full pole on the near arm when fitted. A head-on view hides most of its length.
+function startingYaw(loadout: FrameLoadout): number {
+  const arms = armsOf(loadout);
+  return arms.left === 'bunker' ? 2.08 : arms.right === 'bunker' ? Math.PI * 2 - 2.08 : START_YAW;
+}
+
 const _feet = new THREE.Vector3(0, 0, 0);
 const _eye = new THREE.Vector3();
 const _pivot = new THREE.Vector3();
@@ -211,7 +217,7 @@ export class FramePreview {
   };
 
   private readonly onDoubleClick = (): void => {
-    this.yaw = START_YAW;
+    this.yaw = startingYaw(this.loadout);
     this.orbitPitch = DEFAULT_PITCH;
     this.zoom = DEFAULT_ZOOM;
   };
@@ -249,7 +255,7 @@ export class FramePreview {
     }
     this.mounted = true;
     this.container = container;
-    this.yaw = START_YAW;
+    this.yaw = startingYaw(loadout);
     this.orbitPitch = DEFAULT_PITCH;
     this.zoom = DEFAULT_ZOOM;
     this.clock = 0;
@@ -282,8 +288,6 @@ export class FramePreview {
     this.materials = makeStudioMaterials();
     this.body = new StandIn(this.materials, this.scene);
     this.rack = new ArmRack(this.materials, this.scene);
-
-    this.updateCamera(0);
 
     // Create a dedicated WebGL canvas; degrade gracefully in headless/no-WebGL environments.
     if (typeof document !== 'undefined') {
@@ -333,7 +337,10 @@ export class FramePreview {
 
   /** Rebuilds/swaps the live 3D mech parts and paint livery immediately to match `loadout`. */
   setLoadout(loadout: FrameLoadout): void {
+    const previous = startingYaw(this.loadout);
     this.loadout = normalizeLoadout(loadout);
+    const next = startingYaw(this.loadout);
+    if (next !== previous && next !== START_YAW && !this.dragging) this.yaw = next;
     if (!this.body || !this.rack) return;
     const palette = resolvePalette(paintOf(this.loadout), this.loadout.customPaint);
     this.rack.setPalette(palette);
@@ -364,13 +371,19 @@ export class FramePreview {
     }
   }
 
-  private updateCamera(hoverHeight: number): void {
-    const focusY = TARGET_Y + hoverHeight * 0.45;
-    const distance = this.zoom * Math.max(1, 0.98 / this.camera.aspect);
+  private updateCamera(hoverHeight: number, stake: boolean): void {
+    // Centre the long ram between its chisel and tail on the turntable. Let a deliberate
+    // zoom still come in on the chassis, and leave all other weapons at their normal scale.
+    const framing = stake ? clamp((this.zoom - MIN_ZOOM) / (DEFAULT_ZOOM - MIN_ZOOM)) : 0;
+    const focusY = TARGET_Y + hoverHeight * 0.45 + 0.55 * framing;
+    const x = Math.sin(this.yaw) * 4 * framing;
+    const z = Math.cos(this.yaw) * 4 * framing;
+    const scale = Math.max(1, 0.98 / this.camera.aspect);
+    const distance = this.zoom * THREE.MathUtils.lerp(scale, Math.max(1.28, 2.19 / this.camera.aspect), framing);
     const horiz = Math.cos(this.orbitPitch) * distance;
     const vert = Math.sin(this.orbitPitch) * distance;
-    this.camera.position.set(0, focusY + vert, horiz);
-    this.camera.lookAt(0, focusY, 0);
+    this.camera.position.set(x, focusY + vert, z + horiz);
+    this.camera.lookAt(x, focusY, z);
   }
 
   private animatePreviewArm(gun: Gun, kind: ArmKind): void {
@@ -406,12 +419,12 @@ export class FramePreview {
       treads: stats.gait === 'treads',
       dt,
     });
-    this.updateCamera(stats.hoverHeight);
+    const arms = armsOf(this.loadout);
+    this.updateCamera(stats.hoverHeight, arms.left === 'bunker' || arms.right === 'bunker');
     if (this.turntable) {
       this.turntable.rotation.y = this.yaw;
     }
 
-    const arms = armsOf(this.loadout);
     const left = this.rack.gun('left', arms.left);
     const right = this.rack.gun('right', arms.right);
     this.rack.only(left, right);

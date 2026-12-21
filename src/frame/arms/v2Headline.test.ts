@@ -2,7 +2,7 @@
  * Unit tests for the Distraint Frame Overhaul v2 Headline Arm Weapons & 3D Models:
  *   1. 60 mm Dual-Mode Grenade Launcher (`grenade.ts` + `models/grenade.ts`)
  *   2. Plasma Energy Sword (`sword.ts` + `models/sword.ts`)
- *   3. Hydraulic Pile Bunker (`bunker.ts` + `models/bunker.ts`)
+ *   3. Stake Blaster (`bunker.ts` + `models/bunker.ts`)
  *   4. Armored Energy Shield (`shield.ts` + `models/shield.ts`)
  */
 import * as THREE from 'three';
@@ -20,7 +20,7 @@ import { BUNKER_ARM } from '../models/bunker';
 import { SHIELD_ARM } from '../models/shield';
 import { GRENADE_LAUNCHER, GRENADE_PLUGIN, GrenadeArmGun } from './grenade';
 import { PLASMA_SWORD, SWORD_PLUGIN, SwordArmGun } from './sword';
-import { BUNKER_PLUGIN, BunkerArmGun, PILE_BUNKER } from './bunker';
+import { BUNKER_PLUGIN, BunkerArmGun, STAKE_BLASTER } from './bunker';
 import { ENERGY_SHIELD, SHIELD_PLUGIN, ShieldArmGun } from './shield';
 import type { Arm, ArmUpdateContext, Sight } from './types';
 
@@ -510,9 +510,56 @@ describe('Plasma Energy Sword (sword)', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// 3. Hydraulic Pile Bunker
+// 3. Stake Blaster
 // ---------------------------------------------------------------------------------------------
-describe('Hydraulic Pile Bunker (bunker)', () => {
+describe('Stake Blaster (bunker)', () => {
+  it('waits for contact on the lunge, drives only that collider and vents once', () => {
+    const h = makeHarness({ wallZ: -8, enemies: [makeEnemy(1, 0, -8.5)] });
+    const gun = new BunkerArmGun(h.ctx);
+    const hit = vi.fn(() => true);
+    h.ctx.enemies.vehicles!.frameStake = hit;
+    const cast = h.ctx.physics.raycastInto;
+    const plate = { handle: 171 } as NonNullable<RayHit['collider']>;
+    h.ctx.physics.raycastInto = (at, dir, reach, mask, result) => {
+      if (!cast(at, dir, reach, mask, result)) return false;
+      result.collider = plate;
+      return true;
+    };
+    const u = h.makeUpdate();
+    const brake = u.arm.brakeLunge = vi.fn();
+    gun.update(0.55, h.makeUpdate({ pressed: true, held: true }));
+    gun.update(0.016, u);
+    expect(hit).not.toHaveBeenCalled();
+    expect(h.traumas).toHaveLength(0);
+    u.feet!.z = -4;
+    gun.update(0.125, u);
+    expect(hit).toHaveBeenCalledWith(plate, expect.objectContaining({ z: -8 }), expect.anything(), 1840, true);
+    expect(brake).toHaveBeenCalledOnce();
+    gun.update(0.1, u);
+    expect(h.recoils.at(-1)).toBe(-6.4);
+    gun.update(0.2, u);
+    expect(h.recoils.at(-1)).toBeGreaterThan(-6.4);
+    expect(h.recoils.at(-1)).toBeLessThan(0);
+    expect(hit).toHaveBeenCalledOnce();
+    expect(h.damages).toHaveLength(0);
+    expect(h.explosions).toHaveLength(0);
+    expect(h.news).toHaveLength(1);
+  });
+
+  it('does not spend the explosive effect on an empty lunge or a target outside the stroke', () => {
+    const h = makeHarness({ enemies: [makeEnemy(1, 3, -3), makeEnemy(2, 0, 0.4)] });
+    const gun = new BunkerArmGun(h.ctx);
+    gun.update(0.55, h.makeUpdate({ pressed: true, held: true }));
+    gun.update(0.016, h.makeUpdate());
+    gun.update(0.25, h.makeUpdate());
+    expect(h.damages).toHaveLength(0);
+    expect(h.news).toHaveLength(0);
+    expect(h.played).not.toContain('frame_breaker');
+    expect(h.radialImpulses).toHaveLength(0);
+    expect(h.recoils).not.toContain(-6.4);
+    expect(h.traumas).toHaveLength(0);
+  });
+
   it('queues a late jab and distinguishes a confirmed hit from a miss', () => {
     const enemy = makeEnemy(1, 0, -4, { health: 2000 });
     const h = makeHarness({ enemies: [enemy] });
@@ -542,13 +589,13 @@ describe('Hydraulic Pile Bunker (bunker)', () => {
     gun.update(0.1, h.makeUpdate({ side: 'left', held: false }));
 
     expect(h.damages).toHaveLength(1);
-    expect(h.damages[0]!.info.amount).toBe(PILE_BUNKER.jab.damage);
-    expect(h.damages[0]!.info.force).toBe(PILE_BUNKER.jab.force);
-    expect(gun.cooldownRemaining).toBeCloseTo(PILE_BUNKER.jab.cooldown, 3);
+    expect(h.damages[0]!.info.amount).toBe(STAKE_BLASTER.jab.damage);
+    expect(h.damages[0]!.info.force).toBe(STAKE_BLASTER.jab.force);
+    expect(gun.cooldownRemaining).toBeCloseTo(STAKE_BLASTER.jab.cooldown, 3);
     expect(h.lunges).toHaveLength(0);
   });
 
-  it('fires 920 dmg explosive Pile Bunker Drive on hold >= 0.5 s with lunge, vehicle 2x blow, trauma 0.75, and 2.2 s cooldown', () => {
+  it('fires 920 dmg explosive Stake Blaster Drive on hold >= 0.5 s with lunge, single target, trauma 0.75, and 2.2 s cooldown', () => {
     const target = makeEnemy(1, 0, -5.2, { health: 1500 });
     const h = makeHarness({ enemies: [target] });
     const gun = BUNKER_PLUGIN.create(h.ctx) as BunkerArmGun;
@@ -565,11 +612,10 @@ describe('Hydraulic Pile Bunker (bunker)', () => {
     expect(h.damages[0]!.info.armorPiercing).toBe(true);
     expect(h.lunges).toHaveLength(1);
     expect(h.lunges[0]!.speed).toBe(32);
-    expect(h.vehicleBlows).toHaveLength(1);
-    expect(h.vehicleBlows[0]!.damage).toBe(920 * 2);
-    expect(h.recoils).toContain(-1.6);
+    expect(h.vehicleBlows).toHaveLength(0);
+    expect(h.recoils).toContain(-6.4);
     expect(h.traumas).toContain(0.75);
-    expect(gun.cooldownRemaining).toBeCloseTo(PILE_BUNKER.drive.cooldown, 3);
+    expect(gun.cooldownRemaining).toBeCloseTo(STAKE_BLASTER.drive.cooldown, 3);
 
     // Cannot fire again while on 2.2 s cooldown.
     gun.update(0.5, h.makeUpdate({ side: 'left', pressed: true, held: true }));
