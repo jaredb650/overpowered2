@@ -19,6 +19,7 @@ import {
   CapturedFrameController,
   MAX_FRAME_ATTACK_HIT,
   MAX_HULL_HIT,
+  PAD_INNER_MARGIN,
   ROOK_CLIMB_OUT_S,
   buildCapturedLoadout,
   clampToPad,
@@ -369,6 +370,64 @@ describe('Stage 4A — Arrival, 6 breakable parts, damage cap, and HUD bar', () 
 
   afterEach(() => {
     h.cleanup();
+  });
+
+  it('takes a charged stake on the canopy and skids on the elevated pad even while staggered', () => {
+    const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
+    const pad = { id: 'roof', level: 'roof', x: 10, y: 12, z: 8, radius: 3.5 } as const;
+    frame.spawnImmediate(pad);
+    const start = frame.position.clone();
+    const canopy = frame.parts.canopy;
+    const contact = start.clone().add(new THREE.Vector3(0, 5.15, -2.77));
+    expect(frame.frameBlow(contact, 0.8, 1840, new THREE.Vector3(0, 0, 1), 'frame_bunker_charged')).toBe(1);
+    expect(frame.hull).toBe(frame.maxHull - MAX_HULL_HIT);
+    expect(frame.parts.canopy).toBe(canopy - MAX_HULL_HIT);
+    expect(frame.balance.open).toBe(1);
+    expect(h.ctx.render.scene.getObjectByName('stake.entry')).toBeDefined();
+    for (let i = 0; i < 12; i++) {
+      frame.update(0.05);
+      expect(isOnPad(frame.position, pad, PAD_INNER_MARGIN)).toBe(true);
+      expect(frame.position.y).toBe(12);
+    }
+    expect(frame.position.z - start.z).toBeCloseTo(pad.radius - PAD_INNER_MARGIN);
+    expect(frame.getWireSnapshot(1).pos[2]).toBeCloseTo(frame.position.z);
+    frame.spawnImmediate(pad);
+    expect(h.ctx.render.scene.getObjectByName('stake.entry')).toBeUndefined();
+    frame.dispose();
+  });
+
+  it('leaves a guest stake mark locally while the host owns health and motion', () => {
+    const onRemoteHit = vi.fn();
+    const guest = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1, remoteMode: true, onRemoteHit });
+    guest.spawnImmediate({ x: 0, y: 0, z: 0 });
+    guest.applyRemoteState(guest.getWireSnapshot(1));
+    const contact = new THREE.Vector3(0, 4, -1.2);
+    guest.frameBlow(contact, 0.8, 1840, new THREE.Vector3(0, 0, 1), 'frame_bunker_charged');
+    guest.animateRemote(0.15);
+    expect(onRemoteHit).toHaveBeenCalledOnce();
+    expect(guest.hull).toBe(guest.maxHull);
+    expect(guest.position.length()).toBe(0);
+    expect(h.ctx.render.scene.getObjectByName('stake.entry')).toBeDefined();
+    guest.dispose();
+    expect(h.ctx.render.scene.getObjectByName('stake.entry')).toBeUndefined();
+  });
+
+  it('holds the landing mark through a charged hit and banks only stance pressure', () => {
+    const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
+    const pads = marksFor('killhouse')!.mechPads;
+    frame.spawnImmediate(pads[0]!);
+    frame.startJetJumpTo(pads[1]!, false);
+    const start = frame.position.clone();
+    const ring = frame.getWireSnapshot(1).ring;
+    frame.frameBlow(start.clone().add(new THREE.Vector3(0, 4, 1.5)), 0.8, 1840,
+      new THREE.Vector3(1, 0, 0), 'frame_bunker_charged');
+    frame.update(0.05);
+    expect(frame.position.equals(start)).toBe(true);
+    expect(frame.attack).toBe('stomp');
+    expect(frame.balance.stagger).toBe(0);
+    expect(frame.balance.strain).toBeGreaterThan(0.9);
+    expect(frame.getWireSnapshot(1).ring?.slice(0, 3)).toEqual(ring?.slice(0, 3));
+    frame.dispose();
   });
 
   it('interrupts a cannon tell under sustained pressure and opens the armor once', () => {

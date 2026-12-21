@@ -3,6 +3,81 @@ import { describe, expect, it } from 'vitest';
 import { FrameMelee } from './melee';
 
 describe('Frame melee timing', () => {
+  it.each([30, 60, 144])('latches each directional tap for one contact at %i Hz, then chains a hook', hz => {
+    for (const [x, z, index] of [[-1, 0, 3], [1, 0, 4], [1, -1, 5]]) {
+      const m = new FrameMelee();
+      expect(m.step(0, true, true, false, x, z)).toBe('start');
+      expect(m.index).toBe(index);
+      expect(m.heavy).toBe(true);
+      const hits: number[] = [];
+      for (let i = 0; i < hz * 1.4; ++i) {
+        if (m.step(1 / hz, false, i < hz * 0.95, false, -x, 0) === 'impact') hits.push(m.index);
+      }
+      expect(hits).toEqual([index, 0]);
+      expect(m.step(0, true, false, true, x, z)).toBe('kick');
+    }
+  });
+
+  it('queues the original direction even if the pilot changes footing before recovery', () => {
+    const m = new FrameMelee();
+    m.start(0);
+    expect(m.step(0.14)).toBe('impact');
+    m.step(0.17, true, false, false, -1);
+    expect(m.step(0.16, false, false, false, 1)).toBe('start');
+    expect(m.index).toBe(3);
+    expect(m.label).toBe('SPINNING BACKFIST');
+    m.reset();
+    expect(m.step(0.9)).toBeNull();
+  });
+
+  it('winds up on opposite feet, sweeps through the sight, brakes on impact and recovers both mounts', () => {
+    function pose(index: number, t: number, hit = false, inside = false, aimPitch = 0) {
+      const m = new FrameMelee(), torso = new THREE.Group(), left = new THREE.Group(), right = new THREE.Group();
+      torso.rotation.order = 'YXZ';
+      left.rotation.x = right.rotation.x = aimPitch;
+      torso.position.y = 3.9;
+      left.position.set(-1.75, 4.05, -1.15);
+      right.position.set(1.75, 4.05, -1.15);
+      m.start(index);
+      m.step(t);
+      m.landed = hit;
+      m.pose(torso, left, right, 0, inside);
+      const arm = m.side < 0 ? left : right;
+      const tip = new THREE.Vector3(0, 0, m.side < 0 ? -2.68 : -3.42).applyQuaternion(arm.quaternion).add(arm.position);
+      return { left, right, tip, stance: m.stance };
+    }
+    for (const index of [3, 4]) {
+      const side = index === 3 ? -1 : 1;
+      expect(pose(index, 0.09).stance.right * side).toBeLessThan(-0.28);
+      expect(pose(index, 0.22).stance.lift).toBeGreaterThan(0.45);
+      expect(pose(index, 0.3).tip.x * side).toBeLessThan(-1);
+      const contact = pose(index, 0.34);
+      expect(contact.tip.z).toBeLessThan(-5.6);
+      expect(Math.abs(contact.tip.x)).toBeLessThan(1.3);
+      expect(contact.stance.right * side).toBeGreaterThan(0.38);
+      expect(pose(index, 0.43).tip.x * side).toBeGreaterThan(pose(index, 0.43, true).tip.x * side + 1);
+      expect(pose(index, 0.22, false, true).left.position.x).toBeLessThan(-1);
+      expect(pose(index, 0.22, false, true).tip.x * side).toBeLessThan(0);
+      expect(Math.abs(pose(index, 0.34, false, true).tip.x)).toBeLessThan(0.3);
+      expect(pose(index, 0.45, false, true).tip.x * side).toBeGreaterThan(1.5);
+    }
+    expect(pose(5, 0.11).stance.height).toBeLessThan(-0.7);
+    expect(pose(5, 0.23).tip.z).toBeLessThan(-5.6);
+    expect(pose(5, 0.23).tip.y).toBeLessThan(2.6);
+    expect(pose(5, 0.33).tip.y).toBeGreaterThan(pose(5, 0.33, true).tip.y + 2);
+    for (const index of [3, 4, 5]) {
+      for (let tick = 0; tick < 60; ++tick) {
+        expect(pose(index, tick / 60).tip.y, `swing ${index}, tick ${tick}`).toBeGreaterThan(0);
+        expect(pose(index, tick / 60, true, false, -0.77).tip.y, `downhill ${index}, tick ${tick}`).toBeGreaterThan(0);
+      }
+      const end = pose(index, index === 5 ? 0.759 : 0.869);
+      for (const arm of [end.left, end.right]) {
+        expect(arm.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(0.001);
+        expect(arm.position.z).toBeCloseTo(-1.15, 3);
+      }
+    }
+  });
+
   it.each([30, 60, 144])('produces one contact per swing at %i Hz', hz => {
     const melee = new FrameMelee();
     const hits: number[] = [];

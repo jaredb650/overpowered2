@@ -1215,6 +1215,8 @@ export interface VehicleTargets {
   frameKick?(feet: THREE.Vector3, forward: THREE.Vector3): number;
   /** Distraint Frame charge against vehicles: destroys & tosses soft vehicles, staggers tanks. */
   frameCharge?(at: THREE.Vector3, dir: THREE.Vector3): 'soft' | 'tank' | null;
+  /** One stake, one collider. A wall in front of a machine stops the stroke. */
+  frameStake?(collider: RAPIER.Collider, point: THREE.Vector3, dir: THREE.Vector3, amount: number, charged: boolean): boolean;
   /** Distraint Frame stomp or backhand against nearby vehicles & wrecks. */
   frameBlow?(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string, struck?: Set<number>): number;
   /** Finds the nearest live enemy vehicle within `maxDist` m that the player can hijack right now. */

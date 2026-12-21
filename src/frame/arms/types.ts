@@ -12,11 +12,15 @@ import type { ArmKind, ArmSide } from '../loadout';
 
 /** The physical arm gun model interface, placed by the Frame each frame. */
 export interface Arm {
+  /** Unposed mount for contact weapons, before the slide and swing offsets. */
+  pivot?(out: THREE.Vector3): THREE.Vector3;
+  plant?(at: THREE.Vector3, weight: number, axis: THREE.Vector3): void;
+  brakeLunge?(): void;
   muzzle(out: THREE.Vector3): THREE.Vector3;
   bore(out: THREE.Vector3): THREE.Vector3;
   turn(radians: number): void;
   recoil(metres: number): void;
-  /** Optional additive swing / guard / lunge pose offset (Energy Sword, Pile Bunker, Shield). */
+  /** Optional additive swing / guard / lunge pose offset (Energy Sword, Stake Blaster, Shield). */
   setPose?(yaw: number, pitch: number, roll: number, extendZ?: number): void;
   /** Submit the body phase on the same clock as the equipped arm. */
   stance?(move: import('../strike').ArmStrike, load: number, strike: number, follow?: number): void;

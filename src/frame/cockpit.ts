@@ -232,7 +232,7 @@ export class StandIn {
   private readonly materials: ModelMaterials;
   private cockpitStandard: THREE.Group;
   private shields!: THREE.Group;
-  private readonly hull: THREE.Group;
+  readonly hull: THREE.Group;
   private hullCore: THREE.Group;
 
   private readonly headAnchor = new THREE.Group();

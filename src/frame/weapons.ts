@@ -21,6 +21,7 @@ import type { MechKind } from '../progression/callins/link';
 import type { GunnerWeapon } from '../vehicles/hud';
 import { angleOff, type PaintCandidate } from '../weapons/swarm';
 import { FRAME, type FrameArmWeapon, type RotaryMode } from './data';
+import type { DirectionalBlow } from './melee';
 import type { ArmKind, ArmSide, ExpansionKind, ShoulderKind } from './loadout';
 import { ARM_REGISTRY } from './arms/registry';
 import { Cannon, Cannon40ArmGun } from './arms/cannon40';
@@ -267,11 +268,51 @@ export function backhand(enemies: EnemySystem, at: THREE.Vector3, yaw: number, s
     }
     blow.force = H.force * (heavy ? 1.3 : 1);
     blow.gib = aroundLegs;
-    enemies.applyDamage(e, blow);
+    const result = enemies.applyDamage(e, blow);
+    if (!result.killed && !result.blocked) enemies.knockdown?.(e, blow.dir, heavy ? 31 : 19);
     blow.gib = false;
     struck++;
   }
   return struck;
+}
+
+/** The spin sweeps the forward half-disc. The rising fist cuts a narrower, taller lane.
+ * Neither inherits the combo's radial leg clear. The pilot and the vehicles share one impulse direction. */
+export function directionalBlow(enemies: EnemySystem, at: THREE.Vector3, yaw: number, move: DirectionalBlow,
+  side: number, contact: THREE.Vector3, ahead: THREE.Vector3, dir: THREE.Vector3): number {
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const rising = move.kind === 'uppercut';
+  if (rising) dir.set(fx * 0.48, 1, fz * 0.48).normalize();
+  else dir.set(fx * 0.46 - side * fz, 0.33, fz * 0.46 + side * fx).normalize();
+  // The rear edge of the vehicle and prop volume is tangent to the pilot's plane.
+  const radius = move.reach / 2;
+  ahead.set(at.x + fx * radius, at.y + 2.2, at.z + fz * radius);
+  contact.copy(ahead);
+  let nearest = Infinity, struck = 0;
+  const n = Math.min(enemies.query(at, Math.hypot(move.reach, move.ceiling), _hits) || 0, _hits.length);
+  for (let i = 0; i < n; i++) {
+    const e = _hits[i]!;
+    const dx = e.center.x - at.x, dy = e.center.y - at.y, dz = e.center.z - at.z;
+    const distSq = dx * dx + dz * dz;
+    if (!e.alive || dy < -0.45 || dy > move.ceiling || distSq > move.reach * move.reach) continue;
+    // Exclude the side plane even at quarter turns where cos(yaw) is not exactly zero.
+    if (dx * fx + dz * fz <= 1e-6 || (rising && Math.abs(dz * fx - dx * fz) > 2.25)) continue;
+    blow.source = 'frame_backhand';
+    blow.amount = move.damage;
+    blow.force = move.force;
+    blow.gib = false;
+    blow.dir.copy(dir);
+    blow.point.copy(e.center);
+    blow.point.y += rising ? -0.28 : 0.22;
+    if (distSq < nearest) {
+      contact.copy(blow.point);
+      nearest = distSq;
+    }
+    const result = enemies.applyDamage(e, blow);
+    if (!result.killed && !result.blocked) enemies.knockdown?.(e, dir, move.speed);
+    struck++;
+  }
+  return struck + (enemies.vehicles?.frameBlow?.(ahead, radius, move.vehicle, dir, 'frame_backhand') ?? 0);
 }
 
 /** A foot coming down on someone. */
@@ -538,7 +579,7 @@ export interface FrameGunsUpdateOptions {
   feet?: THREE.Vector3;
   /** Frame's torso yaw in radians. */
   torsoYaw?: number;
-  /** Optional forward lunge impulse callback (used by Energy Sword & Pile Bunker). */
+  /** Optional forward lunge impulse callback (used by Energy Sword & Stake Blaster). */
   lungeImpulse?: (dir: THREE.Vector3, speed: number, duration?: number) => void;
   /** Optional callback to knock loose an attached leg sapper charge (used by Breacher Nova / Aegis). */
   clearSapper?: () => boolean;

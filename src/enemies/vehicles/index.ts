@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Mark, VehicleKind, VehicleOrder } from '../../campaign/types';
+import { strikeArmor } from '../../frame/armorDamage';
 import { inKick, KICK_BLAST } from '../../frame/kick';
 import { ON_RANGE } from '../../core/devflags';
 import { MISSION_ID } from '../../campaign/select';
@@ -1087,9 +1088,60 @@ export class VehicleSystem implements VehicleTargets {
     return hit;
   }
 
+  /** Route the contact by collider, never by a blast radius. Keep scripted boss rules (including
+   * ram counters) and let the ordinary vehicle damage path own destruction and part failures. */
+  frameStake(collider: RAPIER.Collider, point: THREE.Vector3, dir: THREE.Vector3, amount: number, charged: boolean): boolean {
+    const source = charged ? 'frame_bunker_charged' : 'frame_bunker_jab';
+    const part = this.part(collider);
+    if (part) {
+      const v = part.owner;
+      if (!v.alive || v.retired) return false;
+      // The glacis absorbs most of the drive, but a fresh tank still loses two thirds of its hull.
+      const damage = charged && v.def.kind === 'tank' ? amount * 0.36 : amount;
+      v.take(damage, part, source, point);
+      this.marker(true, !v.alive, charged);
+      if (v.alive && v instanceof GroundVehicle) {
+        if (charged) strikeArmor(this.ctx, v.modelRoot, point, 1, dir, true);
+        v.shove(dir, damage);
+      }
+      return true;
+    }
+    const parked = this.ctx.progression?.driveables?.parkedHull?.(collider);
+    if (parked && !parked.coopParkedReplica) {
+      parked.absorbDamage(amount, point, false, 'heavy');
+      this.marker(true, !parked.alive, charged);
+      if (parked.alive) {
+        if (charged) strikeArmor(this.ctx, parked.model.root, point, 1, dir, true);
+        parked.phys.grounded = parked.phys.deployed = false;
+        parked.velocity.copy(dir).setY(0).normalize().multiplyScalar(charged ? 11 : 5).setY(charged ? 3 : 1.5);
+      }
+      return true;
+    }
+    const targets: MissileTarget[] = [];
+    for (const x of this.extras) {
+      if (!x.frameBlow || !x.paintable) continue;
+      targets.length = 0;
+      x.paintable(targets);
+      if (targets.some(t => t.ownsCollider?.(collider))) return x.frameBlow(point, 0.8, amount, dir, source) > 0;
+    }
+    // Other scripted scenery owns its collider through shot(), including turrets and convoys.
+    return this.shot(collider, point, amount, source, true);
+  }
+
   /** A Frame stomp or backhand against nearby vehicles (and light wrecks if `dir` is given). */
   frameBlow(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string, struck?: Set<number>): number {
     let hit = 0;
+    const lift = 5.5 + Math.max(0, dir?.y ?? 0) * 9;
+    // Toss old wrecks first so a vehicle destroyed below receives just one impulse.
+    if (dir) {
+      for (const w of this.wrecks) {
+        if (w.flattened || w.halfLength >= 3.5) continue;
+        if (w.root.position.distanceTo(at) <= radius + w.halfLength * 0.5) {
+          w.toss(_a.set(dir.x * 11, lift, dir.z * 11));
+          hit++;
+        }
+      }
+    }
     for (let i = this.live.length - 1; i >= 0; i--) {
       const v = this.live[i]!;
       if (!v.alive || !(v instanceof GroundVehicle)) continue;
@@ -1099,18 +1151,11 @@ export class VehicleSystem implements VehicleTargets {
       struck?.add(v.uid);
       const before = this.wrecks.length;
       v.take(damage, _near.part, source, at);
+      if (v.alive && dir && (source === 'frame_backhand' || source === 'frame_sword'
+          || source === 'frame_sword_impale' || source === 'frame_shield_bash')) v.shove(dir, damage);
       hit++;
       if (dir && v.def.kind !== 'tank' && this.wrecks.length > before) {
-        this.wrecks[this.wrecks.length - 1]!.toss(_a.set(dir.x * 11, 5.5, dir.z * 11));
-      }
-    }
-    if (dir) {
-      for (const w of this.wrecks) {
-        if (w.flattened || w.halfLength >= 3.5) continue;
-        if (w.root.position.distanceTo(at) <= radius + w.halfLength * 0.5) {
-          w.toss(_a.set(dir.x * 11, 5.5, dir.z * 11));
-          hit++;
-        }
+        this.wrecks[this.wrecks.length - 1]!.toss(_a.set(dir.x * 11, lift, dir.z * 11));
       }
     }
     for (const x of this.extras) {

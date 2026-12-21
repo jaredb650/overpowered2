@@ -248,9 +248,9 @@ const SWORD = {
   lore: 'Reclassified as an industrial brush-cutter to bypass the Council melee moratorium.',
 };
 const BUNKER = {
-  name: 'Hydraulic Pile Bunker',
-    does: 'Tap for a 5.5 m jab (260 damage). Hold 0.5 s and release for a 6.5 m explosive drive (920 damage, double against vehicles). Recovers in 2.2 s.',
-  lore: 'Originally a foundation-driving tool. Turns out tanks are mostly foundation.',
+  name: 'Stake Blaster',
+  does: 'Tap to jab (260 damage). Hold 0.5 s and release to lunge up to 6.4 m. Contact drives an 18 m steel stake through the first target (920 damage, 1,840 against vehicles before armor). Vents for 2.2 s.',
+  lore: 'Licensed to drive steel through bedrock. The form has no box for moving foundations.',
 };
 const FLAMER = {
   name: 'Heavy Incinerator',
@@ -754,7 +754,7 @@ export const FRAME_PRESETS: readonly FramePreset[] = [
   {
     id: 'wrecker',
     name: 'Drift Wrecker',
-    summary: 'Open-Cage + Drift-Wheels + Pile Bunker + Shotgun + Assault-Ram',
+    summary: 'Open-Cage + Drift-Wheels + Stake Blaster + Shotgun + Assault-Ram',
     loadout: {
       leftArm: 'bunkerL', rightArm: 'shotgunR', shoulders: ['shoulderGatling', 'twinGrenade', 'pointDefence'],
       legs: 'legsWheels', cockpit: 'cockpitOpen', head: 'headCyclops',

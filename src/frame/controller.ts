@@ -213,6 +213,13 @@ export class Walker implements MoveState {
     this.chargeIn = 0;
   }
 
+  /** A contact-fired ram should plant against the plate instead of skating through the victim. */
+  brakeLunge(): void {
+    if (this.lungeLeft <= 0) return;
+    this.lungeLeft = 0;
+    this.velocity.x = this.velocity.z = 0;
+  }
+
   /** Applies a brief horizontal booster lunge (e.g. Plasma Energy Sword combo or Impale Lunge). */
   addLungeImpulse(dir: THREE.Vector3, speed: number, duration: number): void {
     const h = Math.hypot(dir.x, dir.z);

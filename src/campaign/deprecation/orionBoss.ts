@@ -8,6 +8,8 @@
  *   -> crippled_core (10->0%, EMP Nova + Neural Core) -> dead
  */
 import * as THREE from 'three';
+import { skidDistance } from '../../frame/duel';
+import { FrameImpact, touchesPlate } from '../../frame/impact';
 import { FrameWreckage } from '../../frame/wreckage';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, DestructionManagerLike, ExplosionKind, LoopHandle, RayHit } from '../../core/contracts';
@@ -364,6 +366,7 @@ export class OrionBoss implements ExtraTarget {
 
   private readonly materials: ModelMaterials;
   private readonly wreckage: FrameWreckage;
+  private readonly impact: FrameImpact;
   private readonly conduits: [GridConduitMesh, GridConduitMesh, GridConduitMesh];
   private readonly zones: OrionHitZone[] = [];
   private readonly byHandle = new Map<number, OrionHitZone>();
@@ -435,6 +438,7 @@ export class OrionBoss implements ExtraTarget {
     this.callbacks = callbacks;
     this.materials = new ModelMaterials(ctx);
     this.wreckage = new FrameWreckage(ctx, this.materials);
+    this.impact = new FrameImpact(ctx, this.byHandle, 0.56, 2.9);
     this.model = new OrionModel(this.materials, ctx.render.scene);
     this.root = this.model.root;
     this.model.setVisible(false);
@@ -861,6 +865,16 @@ export class OrionBoss implements ExtraTarget {
     this.wreckage.update(dt);
     if (dt <= 0) return;
     const time = this.ctx.time.elapsed;
+    const prevX = this.position.x, prevZ = this.position.z;
+    const sliding = this.impact.step(this.position, dt, this.braced);
+    if (sliding) {
+      const b = this.activeBounds();
+      this.position.x = clamp(this.position.x, b.minX, b.maxX);
+      this.position.z = clamp(this.position.z, b.minZ, b.maxZ);
+      // A checkpoint can start inside the keepout. Never snap across it on impact.
+      this.keepClearOfSpire(b, Math.min(6.8, Math.hypot(prevX, prevZ - 144)));
+      this.velocity.set((this.position.x - prevX) / dt, 0, (this.position.z - prevZ) / dt);
+    }
 
     if (this.stage === 'dormant') {
       if (this.model.root.visible) {
@@ -913,7 +927,7 @@ export class OrionBoss implements ExtraTarget {
     // Stage 2 Stagger window (buried in concrete, Rear Reactor Core exposed for 2.5x crit!)
     if (this.staggerLeft > 0) {
       this.staggerLeft = Math.max(0, this.staggerLeft - dt);
-      this.velocity.set(0, 0, 0);
+      if (!sliding) this.velocity.set(0, 0, 0);
       this.model.hideAllBeams();
       this.model.setThrusters(false);
       this.model.applyStaggerPose(time, dt);
@@ -946,7 +960,8 @@ export class OrionBoss implements ExtraTarget {
     } else if (this.attack === 'jet_strafe') {
       this.updateJetStrafe(dt, time);
     } else {
-      this.updateLocomotion(dt, toPlayerX, toPlayerZ, dist);
+      if (sliding) this.model.applyIdlePose(dt);
+      else this.updateLocomotion(dt, toPlayerX, toPlayerZ, dist);
       if (this.attack === 'thermal_beam') {
         this.updateThermalBeam(dt, time);
       } else if (this.attack === 'missile_salvo') {
@@ -959,7 +974,7 @@ export class OrionBoss implements ExtraTarget {
         this.updateSpireBeams(dt, time);
       } else if (this.attack === 'plasma_ring') {
         this.updatePlasmaRingAttack(dt);
-      } else if (player.alive) {
+      } else if (!sliding && player.alive) {
         this.chooseAttack(dist);
       }
     }
@@ -1310,6 +1325,30 @@ export class OrionBoss implements ExtraTarget {
 
   // ---- Locomotion & Attack Selection -----------------------------------------------------------------------------
 
+  private get braced(): boolean {
+    return (this.stage !== 'stage1_alignment' && this.stage !== 'stage2_unrestricted' && this.stage !== 'stage3_meltdown')
+      || this.attack === 'jet_charge' || this.attack === 'shockwave_slam' || this.attack === 'jet_strafe'
+      || this.attack === 'thermal_beam' || this.attack === 'spire_beams' || this.attack === 'cleaver_sweep'
+      || this.attack === 'plasma_ring';
+  }
+
+  private keepClearOfSpire(b: OrionBounds, keepout = 6.8): void {
+    // Keep ORION-0 clear of the solid Municipal Power Spire pillar in Civic Spire Plaza
+    if (this.stage === 'stage3_meltdown') {
+      const spX = 0;
+      const spZ = 144;
+      const dx = this.position.x - spX;
+      const dz = this.position.z - spZ;
+      const d = Math.hypot(dx, dz);
+      if (d < keepout) {
+        const nx = d > 0.01 ? dx / d : 1;
+        const nz = d > 0.01 ? dz / d : 0;
+        this.position.x = clamp(spX + nx * keepout, b.minX, b.maxX);
+        this.position.z = clamp(spZ + nz * keepout, b.minZ, b.maxZ);
+      }
+    }
+  }
+
   private activeBounds(): OrionBounds {
     if (this.stage === 'stage2_unrestricted') return this.arena.intersectionBounds;
     if (this.stage === 'stage3_meltdown') return this.arena.spireBounds;
@@ -1366,21 +1405,7 @@ export class OrionBoss implements ExtraTarget {
     this.position.x = clamp(this.position.x + moveX * dt, b.minX, b.maxX);
     this.position.z = clamp(this.position.z + moveZ * dt, b.minZ, b.maxZ);
 
-    // Keep ORION-0 clear of the solid Municipal Power Spire pillar in Civic Spire Plaza
-    if (this.stage === 'stage3_meltdown') {
-      const spX = 0;
-      const spZ = 144;
-      const dx = this.position.x - spX;
-      const dz = this.position.z - spZ;
-      const d = Math.hypot(dx, dz);
-      const keepout = 6.8;
-      if (d < keepout) {
-        const nx = d > 0.01 ? dx / d : 1;
-        const nz = d > 0.01 ? dz / d : 0;
-        this.position.x = clamp(spX + nx * keepout, b.minX, b.maxX);
-        this.position.z = clamp(spZ + nz * keepout, b.minZ, b.maxZ);
-      }
-    }
+    this.keepClearOfSpire(b);
 
     this.velocity.set((this.position.x - prevX) / dt, 0, (this.position.z - prevZ) / dt);
 
@@ -2089,7 +2114,7 @@ export class OrionBoss implements ExtraTarget {
     return hits;
   }
 
-  frameBlow(at: THREE.Vector3, radius: number, damage: number, _dir?: THREE.Vector3 | null, source = 'frame_melee'): number {
+  frameBlow(at: THREE.Vector3, radius: number, damage: number, dir?: THREE.Vector3 | null, source = 'frame_melee'): number {
     // The shell already applied a radial blast. Its wider infantry shove is not a second hit.
     if (!this.alive || source === 'frame_howitzer') return 0;
     const clamped = bossHit(true, damage);
@@ -2097,7 +2122,7 @@ export class OrionBoss implements ExtraTarget {
     if (this.stage === 'crippled_core') {
       const coreZone = this.byId.get('neuralCore')!;
       if (coreZone.center.distanceTo(at) <= radius + 3.2) {
-        this.damageNeuralCore(clamped, at, source || 'slam');
+        this.damageNeuralCore(clamped, at, source || 'slam', dir);
         return 1;
       }
       return 0;
@@ -2118,10 +2143,22 @@ export class OrionBoss implements ExtraTarget {
     }
 
     const hullZone = this.byId.get('hull')!;
-    if (hullZone.center.distanceTo(at) > radius + 3.8) return 0;
+    if (source === 'frame_bunker_charged' || source === 'frame_bunker_jab') {
+      if (this.shieldActive) {
+        for (const id of ['relayL', 'relayR'] as const) {
+          const relay = this.byId.get(id)!;
+          if (this.relayHealth[id === 'relayL' ? 0 : 1] > 0 && touchesPlate(relay, at, 0.12, this.torsoYaw)) {
+            this.routeZoneDamage(relay, clamped, at, source, false, dir);
+            return 1;
+          }
+        }
+      }
+      if (!touchesPlate(hullZone, at, radius, this.torsoYaw)
+          && !touchesPlate(this.byId.get('reactor')!, at, radius, this.torsoYaw)) return 0;
+    } else if (hullZone.center.distanceTo(at) > radius + 3.8) return 0;
     const targetZone = this.reactorExposed && this.isBehindTorso(at) ? this.byId.get('reactor')! : hullZone;
     // Frame counter-melee mid-charge triggers Stage 2 stagger!
-    this.routeZoneDamage(targetZone, clamped, at, source || 'frame_melee', true);
+    this.routeZoneDamage(targetZone, clamped, at, source || 'frame_melee', true, dir);
     return 1;
   }
 
@@ -2174,15 +2211,16 @@ export class OrionBoss implements ExtraTarget {
     point: THREE.Vector3,
     source: string,
     canCounterCharge: boolean,
+    dir?: THREE.Vector3 | null,
   ): void {
     if (amount <= 0) return;
 
-    if (zone.id === 'relayL') {
-      this.damageRelay(0, amount, point);
-      return;
-    }
-    if (zone.id === 'relayR') {
-      this.damageRelay(1, amount, point);
+    if (zone.id === 'relayL' || zone.id === 'relayR') {
+      const index = zone.id === 'relayL' ? 0 : 1;
+      if (this.shieldActive && this.relayHealth[index] > 0) {
+        this.impact.hit(this.model.torso, zone.center, point, source, amount, false, dir);
+      }
+      this.damageRelay(index, amount, point);
       return;
     }
     if (zone.conduitIndex >= 0) {
@@ -2244,7 +2282,16 @@ export class OrionBoss implements ExtraTarget {
       crit = true;
     }
 
+    // Closed plating resists hand strikes. Shield, counters and exposed reactor keep their own multipliers.
+    if (!crit && !shielded && this.staggerLeft <= 0 && skidDistance(source, amount)) dealt *= 0.8;
+    const before = this.health;
     this.applyHullDamage(dealt, point, crit, shielded);
+    if (this.health > 0 && this.health < before) {
+      const threshold = Math.ceil(before * 4 / this.maxHealth) > Math.ceil(this.health * 4 / this.maxHealth);
+      const root = point.y < this.position.y + 5.45 ? this.model.pelvis : this.model.torso;
+      const severity = this.impact.hit(root, zone.center, point, source, amount, threshold, dir);
+      if (!this.braced) this.impact.rock(this.model.torso, this.torsoYaw, severity);
+    }
   }
 
   private damageRelay(index: number, amount: number, point: THREE.Vector3): void {
@@ -2303,7 +2350,7 @@ export class OrionBoss implements ExtraTarget {
     }
   }
 
-  private damageNeuralCore(amount: number, point: THREE.Vector3, source: string): void {
+  private damageNeuralCore(amount: number, point: THREE.Vector3, source: string, dir?: THREE.Vector3 | null): void {
     if (this.stage !== 'crippled_core' || this.neuralCoreHealth <= 0) return;
 
     const mult = isFinisherMeleeOrSlam(source) ? ORION_CONFIG.finisherSlamMult : 1.0;
@@ -2319,6 +2366,8 @@ export class OrionBoss implements ExtraTarget {
 
     if (killed) {
       this.triggerDeath();
+    } else {
+      this.impact.hit(this.model.torso, this.byId.get('neuralCore')!.center, point, source, amount, false, dir);
     }
   }
 
@@ -2405,6 +2454,7 @@ export class OrionBoss implements ExtraTarget {
 
   private syncModelTransform(): void {
     this.root.position.copy(this.position);
+    if (this.alive) this.root.position.y += this.impact.lift;
     this.root.rotation.set(0, this.legYaw, 0);
     this.model.torso.rotation.y = wrapAngle(this.torsoYaw - this.legYaw);
   }
@@ -2450,7 +2500,7 @@ export class OrionBoss implements ExtraTarget {
         z.collider.setTranslation(z.center);
         z.collider.setRotation(_q.identity());
       } else {
-        z.center.set(z.local[0], z.local[1], z.local[2]).applyAxisAngle(_up, this.torsoYaw).add(this.position);
+        z.center.set(z.local[0], z.local[1], z.local[2]).applyAxisAngle(_up, this.torsoYaw).add(this.root.position);
         z.collider.setTranslation(z.center);
         _q.setFromAxisAngle(_up, this.torsoYaw);
         z.collider.setRotation(_q);
@@ -2507,6 +2557,7 @@ export class OrionBoss implements ExtraTarget {
   }
 
   private resetCommonState(): void {
+    this.impact.clear();
     this.wreckage.clear();
     this.attack = 'none';
     this.attackClock = 0;
@@ -2552,6 +2603,7 @@ export class OrionBoss implements ExtraTarget {
   }
 
   dispose(): void {
+    this.impact.clear();
     this.wreckage.clear();
     this.stopLoops();
     this.vehicles?.removeExtra(this);

@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
 import type { MissileTarget, ProjectileSpec, VehicleRadarTarget } from '../../core/gameplay';
+import { ArmorDamage } from '../../frame/armorDamage';
+import { Physics } from '../../physics/Physics';
 import { PANS } from '../../world/map/holdfast/plan';
 import { RIVAL_FRAME, RivalFrame } from './rivalFrame';
 
@@ -154,6 +156,102 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     expect(m.feeds.some(f => f.includes('JUMP-JET LEAP'))).toBe(true);
 
     rival.dispose();
+  });
+
+  it('pierces a surviving hull, decelerates horizontally at either tick rate and clears the wound on restart', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    const start = new THREE.Vector3(-86, 0, -5);
+    const dir = new THREE.Vector3(0, 0.15, 1);
+    for (const dt of [0.05, 1 / 120]) {
+      rival.spawn(start);
+      expect(rival.root.getObjectByName('stake.entry')).toBeUndefined();
+      const contact = start.clone().add(new THREE.Vector3(0, 4, -1.25));
+      expect(rival.frameBlow(contact, 0.8, 1840, dir, 'frame_bunker_charged')).toBe(1);
+      expect(rival.health).toBeCloseTo(rival.maxHealth - 1840 * 0.85);
+      expect(rival.root.getObjectByName('stake.entry')).toBeDefined();
+      expect(rival.position.equals(start)).toBe(true);
+      let last = Infinity;
+      for (let i = 0; i < Math.round(0.55 / dt); i++) {
+        const before = rival.position.z;
+        rival.update(dt);
+        const step = rival.position.z - before;
+        expect(step).toBeGreaterThanOrEqual(0);
+        expect(step).toBeLessThanOrEqual(last + 1e-6);
+        last = step;
+      }
+      expect(rival.position.z - start.z).toBeCloseTo(6.4);
+      expect(rival.position.y).toBe(0);
+      expect(rival.root.position.equals(rival.position)).toBe(true);
+      expect(m.colliders.get(rival.colliderFor('legs')!.handle)!.pos.z).toBeCloseTo(rival.position.z);
+    }
+    rival.dispose();
+    expect(rival.root.getObjectByName('stake.entry')).toBeUndefined();
+  });
+
+  it('lifts both skids on an uppercut and settles the hitboxes back onto the ground', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    rival.spawn(new THREE.Vector3(-86, 0, 0));
+    rival.frameBlow(new THREE.Vector3(-86, 3, 1), 3, 400, new THREE.Vector3(0, 1, -0.48), 'frame_backhand');
+    rival.update(0.13);
+    expect(rival.root.position.y).toBeGreaterThan(0.6);
+    expect(m.colliders.get(rival.colliderFor('legs')!.handle)!.pos.y).toBeGreaterThan(1.95);
+    rival.update(0.15);
+    expect(rival.root.position.y).toBe(0);
+    expect(m.colliders.get(rival.colliderFor('legs')!.handle)!.pos.y).toBeCloseTo(1.35);
+    rival.dispose();
+  });
+
+  it('sweeps past its own Rapier hitboxes, stops at a wall, and respects the Salt Flats boundary', async () => {
+    const physics = await Physics.create();
+    const m = makeMockCtx();
+    const rival = new RivalFrame({ ...m.ctx, physics }, null);
+    try {
+      rival.spawn(new THREE.Vector3(-86, 0, 0));
+      physics.addStaticBox(new THREE.Vector3(-81.9, 3, 0), new THREE.Vector3(0.1, 3, 5), null, 'metal');
+      physics.step(1 / 60);
+      const strike = () => rival.frameBlow(rival.position.clone().setY(4), 0.8, 1840,
+        new THREE.Vector3(1, 0, 0), 'frame_bunker_charged');
+      strike();
+      rival.update(0.5);
+      expect(rival.position.x).toBeGreaterThan(-83.6);
+      expect(rival.position.x).toBeLessThanOrEqual(-83.5);
+      rival.spawn(new THREE.Vector3(PANS.x1 - 10.3, 0, 0));
+      strike();
+      rival.update(0.5);
+      expect(rival.position.x).toBeCloseTo(PANS.x1 - 10);
+    } finally {
+      rival.dispose();
+      physics.world.free();
+    }
+  });
+
+  it('rate limits automatic gun dents but always registers melee and the hammer displaces more than the jab', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    const mark = vi.spyOn(ArmorDamage.prototype, 'hit');
+    try {
+      const start = new THREE.Vector3(-86, 0, -5);
+      const dir = new THREE.Vector3(-1, 0, 0);
+      for (const damage of [160, 240]) {
+        rival.spawn(start);
+        mark.mockClear();
+        const torso = rival.colliderFor('torso')!;
+        const at = start.clone().setY(4);
+        for (let i = 0; i < 3; i++) rival.shot(torso, at, 240, 'frame_40mm');
+        expect(mark).toHaveBeenCalledTimes(1);
+        rival.frameBlow(at, 3, damage, dir, 'frame_backhand');
+        expect(mark).toHaveBeenCalledTimes(2);
+        rival.update(0.33);
+        expect(start.x - rival.position.x).toBeCloseTo(damage === 240 ? 2.8 : 0.85);
+        rival.shot(torso, at, 240, 'frame_40mm');
+        expect(mark).toHaveBeenCalledTimes(3);
+      }
+    } finally {
+      mark.mockRestore();
+      rival.dispose();
+    }
   });
 
   it('takes ExtraTarget damage from shot (cockpit crit), 105mm Howitzer direct hit (with stagger), blast, and frameBlow', () => {
@@ -394,6 +492,9 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     rival.radarTargets(targets);
     expect(targets[0]?.airborne).toBe(true);
     expect(targets[0]?.velocity.length()).toBeGreaterThan(1);
+    const airHit = rival.position.clone().add(new THREE.Vector3(0, 4, 0));
+    expect(rival.frameBlow(airHit, 0.8, 1840, new THREE.Vector3(1, 0, 0), 'frame_bunker_charged')).toBe(1);
+    expect(rival.attack).toBe('jump');
     for (let i = 0; i < 15; i++) rival.update(0.05);
     expect(rival.position.distanceTo(point)).toBeLessThan(0.001);
     expect(m.playerDamage.length).toBe(jets ? 0 : 1);

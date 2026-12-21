@@ -4,20 +4,27 @@ import { StrikePose, ease } from './strike';
 import { FRAME } from './data';
 
 const up = new Vector3(0, 1, 0), down = new Vector3(0, -1, 0);
-const lateral = new Vector3();
+const lateral = new Vector3(), startDir = new Vector3();
+const spin = { kind: 'spin', contact: 0.34, recovery: 0.87, label: 'SPINNING BACKFIST',
+  reach: 8.6, ceiling: 4.6, damage: 460, force: 2050, speed: 30, vehicle: 310 } as const;
+const uppercut = { kind: 'uppercut', contact: 0.23, recovery: 0.76, label: 'RISING UPPERCUT',
+  reach: 6.2, ceiling: 6.7, damage: 620, force: 2550, speed: 36, vehicle: 400 } as const;
+export type DirectionalBlow = typeof spin | typeof uppercut;
+// Indices are also the co-op swing payload. The two backfists mirror across the sight.
 const beats = [
   { contact: 0.132, recovery: 0.46, label: 'LEFT HOOK' },
   { contact: 0.145, recovery: 0.49, label: 'RIGHT CROSS' },
   { contact: 0.215, recovery: FRAME.backhand.every, label: 'HAMMER' },
+  spin, spin, uppercut,
 ] as const;
 const kickBeat = { contact: 0.16, recovery: 0.65, label: 'BOOST KICK' };
 export type MeleeEvent = 'start' | 'impact' | 'kick' | 'kickImpact' | null;
 
 /** A shared visual clock for the pilot and co-op replica. Only the pilot resolves collisions. */
 export class FrameMelee {
-  index: 0 | 1 | 2 = 0;
+  index: 0 | 1 | 2 | 3 | 4 | 5 = 0;
   private age = Infinity;
-  private queued = false;
+  private queued: 'combo' | 3 | 4 | 5 | null = null;
   private next: 0 | 1 | 2 = 0;
   private kick = false;
   readonly stance = new StrikePose();
@@ -25,8 +32,9 @@ export class FrameMelee {
   private get beat() { return this.kick ? kickBeat : beats[this.index]; }
   landed = false;
 
-  get heavy(): boolean { return this.index === 2; }
-  get side(): number { return this.index === 1 ? 1 : -1; }
+  get special(): DirectionalBlow | null { return this.index === 5 ? uppercut : this.index >= 3 ? spin : null; }
+  get heavy(): boolean { return this.index >= 2; }
+  get side(): number { return this.index === 1 || this.index >= 4 ? 1 : -1; }
   get active(): boolean { return this.age < this.beat.recovery; }
   get label(): string {
     return this.active ? this.beat.label : '';
@@ -35,7 +43,9 @@ export class FrameMelee {
   reset(): void {
     this.age = Infinity;
     this.next = 0;
-    this.queued = this.landed = false;
+    this.index = 0;
+    this.queued = null;
+    this.landed = false;
     this.kick = false;
     this.stance.clear();
   }
@@ -48,20 +58,24 @@ export class FrameMelee {
 
   start(index: number): void {
     this.kick = false;
-    this.index = index === 1 || index === 2 ? index : 0;
+    this.index = index === 1 || index === 2 || index === 3 || index === 4 || index === 5 ? index : 0;
     this.age = 0;
-    this.queued = this.landed = false;
-    this.next = this.index === 2 ? 0 : this.index === 0 ? 1 : 2;
+    this.queued = null;
+    this.landed = false;
+    this.next = this.index === 0 ? 1 : this.index === 1 ? 2 : 0;
   }
 
   /** Queue at most one deliberate tap. Holding chains until release, without queuing a phantom last hit. */
-  step(dt: number, pressed = false, held = false, boosting = false): MeleeEvent {
+  step(dt: number, pressed = false, held = false, boosting = false, moveX = 0, moveZ = 0): MeleeEvent {
     this.stance.clear();
     const beat = this.beat;
     const before = this.age;
     this.age += dt;
     if (this.kick && before < beat.contact && this.age >= beat.contact) return 'kickImpact';
-    if (pressed && beat.recovery - this.age <= 0.22) this.queued = true;
+    // Sample the chord on the tap. Strafing during a held combo never changes the next punch.
+    if (pressed && beat.recovery - this.age <= 0.22) {
+      this.queued = moveZ < 0 ? 5 : moveX < 0 ? 3 : moveX > 0 ? 4 : 'combo';
+    }
     if (before < beat.contact && this.age >= beat.contact) return 'impact';
     if (this.active || (!this.queued && !held)) return null;
     if (boosting) {
@@ -69,14 +83,22 @@ export class FrameMelee {
       this.startKick();
       return 'kick';
     }
-    this.start(this.age > beat.recovery + 0.48 ? 0 : this.next);
+    const combo = this.age > beat.recovery + 0.48 ? 0 : this.next;
+    this.start(typeof this.queued === 'number' ? this.queued : combo);
     return 'start';
   }
 
   trail(ctx: Ctx, at: Vector3, yaw: number): void {
     lateral.set(Math.cos(yaw) * this.side, 0, -Math.sin(yaw) * this.side);
-    const normal = this.heavy ? lateral : this.side === 1 ? up : down;
-    ctx.fx.slash(at, normal, this.heavy ? up : lateral, FRAME.backhand.arc, FRAME.backhand.reach, this.heavy ? 'finisher' : 'sweep');
+    if (this.special === spin) {
+      ctx.fx.slash(at, this.side > 0 ? down : up, lateral.negate(), Math.PI, spin.reach, 'sweep');
+    } else if (this.special === uppercut) {
+      startDir.set(-Math.sin(yaw), -0.33, -Math.cos(yaw)).normalize();
+      ctx.fx.slash(at, lateral, startDir, 1.32, uppercut.reach, 'finisher');
+    } else {
+      const normal = this.heavy ? lateral : this.side === 1 ? up : down;
+      ctx.fx.slash(at, normal, this.heavy ? up : lateral, FRAME.backhand.arc, FRAME.backhand.reach, this.heavy ? 'finisher' : 'sweep');
+    }
     ctx.audio.play('frame_dive', { position: at, pitch: this.heavy ? 0.93 : 1.07, volume: 0.59 });
   }
 
@@ -106,6 +128,10 @@ export class FrameMelee {
       right.rotateOnWorldAxis(up, turn + twist - 1.23 * boot + 0.42 * knee);
       left.rotateX(0.43 * knee + 0.19 * boot);
       right.rotateX(-0.37 * knee + 0.14 * boot);
+      return;
+    }
+    if (this.special) {
+      pose.directional(t, contact, recovery, this.side, this.special === spin, this.landed, torso, left, right, yaw, inside);
       return;
     }
     const load = ease(t / (contact * 0.54));

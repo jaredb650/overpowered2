@@ -11,6 +11,7 @@
  * variants on later ordinals (round 30, 42+). Does NOT touch Foreclosure (`rivalFrame.ts`).
  */
 import * as THREE from 'three';
+import { FrameImpact, touchesPlate } from '../../../../frame/impact';
 import { FrameWreckage } from '../../../../frame/wreckage';
 import { swapEnemyArchetype } from '../models';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -869,11 +870,13 @@ export class CapturedFrame implements ExtraTarget {
 
   private readonly materials: ModelMaterials;
   private readonly wreckage: FrameWreckage;
+  private readonly impact: FrameImpact;
   private readonly body: StandIn;
   private readonly rack: ArmRack;
   private readonly overlay: HeroOverlay;
   private readonly warningRing: ReturnType<typeof buildWarningRing>;
   private readonly zones: HitZone[] = [];
+  private readonly byId = new Map<CapturedHitZoneId, HitZone>();
   private readonly byHandle = new Map<number, HitZone>();
   private readonly paintCenter = new THREE.Vector3();
   private readonly paintTarget: MissileTarget;
@@ -951,6 +954,7 @@ export class CapturedFrame implements ExtraTarget {
 
     this.materials = new ModelMaterials(ctx);
     this.wreckage = new FrameWreckage(ctx, this.materials);
+    this.impact = new FrameImpact(ctx, this.byHandle, 0.66);
     const scene = ctx.render.scene;
     this.body = new StandIn(this.materials, scene);
     this.body.setLoadout(this.loadout);
@@ -979,6 +983,7 @@ export class CapturedFrame implements ExtraTarget {
       const collider = ctx.physics.addStaticBox(new THREE.Vector3(0, -1000, 0), new THREE.Vector3(...spec.half), null, 'metal');
       const zone: HitZone = { id: spec.id, local: spec.local, half: spec.half, onLegs: spec.onLegs, collider, center };
       this.zones.push(zone);
+      this.byId.set(zone.id, zone);
       this.byHandle.set(collider.handle, zone);
     }
 
@@ -1129,6 +1134,7 @@ export class CapturedFrame implements ExtraTarget {
 
   private resetCombatState(): void {
     this.balance.reset();
+    this.impact.clear();
     this.wreckage.clear();
     this.boost = this.boostCooldown = this.flinch = 0;
     this.hull = CFG.hull;
@@ -1224,6 +1230,12 @@ export class CapturedFrame implements ExtraTarget {
     }
 
     this.balance.tick(dt);
+    // Neither the jump landing nor the advertised sweep sector may drift.
+    const sliding = this.impact.step(this.position, dt, this.attack === 'stomp' || this.attack === 'sweep');
+    if (sliding && this.currentPad) {
+      this.boost = 0;
+      clampToPad(this.position, this.currentPad);
+    }
     this.flinch *= Math.exp(-11 * dt);
     this.boostCooldown = Math.max(0, this.boostCooldown - dt);
     if (!this.aiEnabled || this.balance.stagger > 0) {
@@ -1274,7 +1286,7 @@ export class CapturedFrame implements ExtraTarget {
       this.updateJetJump(dt, target);
     } else {
       // Trigger reposition jump whenever no LOF for >= 8 s and legs can jump.
-      if (this.unseenSeconds >= CFG.jumpAfterUnseen && this.canJump && this.attack === 'none') {
+      if (!sliding && this.unseenSeconds >= CFG.jumpAfterUnseen && this.canJump && this.attack === 'none') {
         const dest = selectBestRepositionPad(
           this.pads,
           this.currentPad?.id ?? null,
@@ -1291,12 +1303,12 @@ export class CapturedFrame implements ExtraTarget {
       }
 
       if (!this.jumpInAir) {
-        if (this.attack !== 'sweep') this.updatePadLocomotion(dt, toX, toZ, dist);
+        if (!sliding && this.attack !== 'sweep') this.updatePadLocomotion(dt, toX, toZ, dist);
         if (this.attack === 'rotary') this.updateRotary(dt, target);
         else if (this.attack === 'cannon') this.updateCannon(dt, target);
         else if (this.attack === 'missiles') this.updateMissiles(dt, target);
         else if (this.attack === 'sweep') this.updateArmSweep(dt);
-        else if (target.alive) this.chooseAttack(dist, target);
+        else if (!sliding && target.alive) this.chooseAttack(dist, target);
       }
     }
 
@@ -1806,6 +1818,7 @@ export class CapturedFrame implements ExtraTarget {
       this.ctx.fx.sparks(point, _up, 6, 0xffd080);
       this.ctx.audio.play('metal_clang', { position: point, pitch: 1.15, volume: 0.5 });
       this.ctx.hud.hitMarker(zone.id === 'canopy' && this.parts.canopy <= 0 ? 'armorThrough' : 'body');
+      if (isHeavyOrdnance(source, amount)) this.markArmor(zone.id, point, source, amount, false);
       this.onRemoteHit?.(zone.id, point, amount, source);
       return true;
     }
@@ -1821,6 +1834,7 @@ export class CapturedFrame implements ExtraTarget {
     if (this.remoteMode) {
       this.ctx.fx.chips(point, 0xffaa40, 10);
       this.ctx.hud.hitMarker('armorThrough');
+      this.markArmor(zone.id, point, source, amount, false);
       this.onRemoteHit?.(zone.id, point, amount, source, kind);
       return true;
     }
@@ -1850,18 +1864,27 @@ export class CapturedFrame implements ExtraTarget {
     if (this.alive) out.push(this.paintTarget);
   }
 
-  frameBlow(at: THREE.Vector3, radius: number, damage: number, _dir: THREE.Vector3 | null, source: string): number {
+  frameBlow(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string): number {
     if (!this.alive || source === 'frame_howitzer') return 0;
     const hullZ = this.zones[0]!;
-    if (hullZ.center.distanceTo(at) > radius + 2.8) return 0;
-    // A low stomp can take the legs out. A kick catches the weapon-side coupling.
     let zone: CapturedHitZoneId = 'hull';
+    if (source === 'frame_bunker_charged' || source === 'frame_bunker_jab') {
+      for (const z of this.zones) {
+        if (z.id === 'hull' || (z.id !== 'canopy' && this.parts[z.id] <= 0)) continue;
+        if (touchesPlate(z, at, 0.12, z.onLegs ? this.legYaw : this.torsoYaw)) {
+          zone = z.id;
+          break;
+        }
+      }
+    }
+    if (zone === 'hull' && hullZ.center.distanceTo(at) > radius + 2.8) return 0;
+    // A low stomp can take the legs out. A kick catches the weapon-side coupling.
     if (source === 'frame_stomp' || source === 'frame_kick') {
       const right = (at.x - this.position.x) * Math.cos(this.torsoYaw) - (at.z - this.position.z) * Math.sin(this.torsoYaw) > 0;
       const limb = source === 'frame_stomp' ? (right ? 'rightLeg' : 'leftLeg') : (right ? 'rightArm' : 'leftArm');
       if (this.parts[limb] > 0) zone = limb;
     }
-    this.applyHit(zone, damage, this.zones.find(z => z.id === zone)!.center, source || 'frame_melee', true);
+    this.applyHit(zone, damage, at, source || 'frame_melee', true, dir);
     return 1;
   }
 
@@ -1874,6 +1897,17 @@ export class CapturedFrame implements ExtraTarget {
       return;
     }
     for (const m of this.highlightList) out.push(m);
+  }
+
+  private markArmor(partId: CapturedHitZoneId, point: THREE.Vector3, source: string, force: number,
+    threshold: boolean, dir?: THREE.Vector3 | null): void {
+    const zone = this.byId.get(partId)!;
+    const root = zone.onLegs ? this.body.legs
+      : partId === 'leftArm' && this.parts.leftArm > 0 ? this.rack.gun('left', this.variant.leftArm).root
+      : partId === 'rightArm' && this.parts.rightArm > 0 ? this.rack.gun('right', this.variant.rightArm).root
+      : this.body.torso;
+    const severity = this.impact.hit(root, zone.center, point, source, force, threshold, dir);
+    this.flinch = Math.max(this.flinch, severity);
   }
 
   /**
@@ -1890,11 +1924,13 @@ export class CapturedFrame implements ExtraTarget {
     point: THREE.Vector3 = this.paintCenter,
     source = 'weapon',
     heavy = isHeavyOrdnance(source, rawAmount),
+    dir?: THREE.Vector3 | null,
   ): { hullDealt: number; partDealt: number; broke: FramePart | null; pilotCrit: boolean; bounced: boolean; hullDestroyed: boolean } {
     if (!this.alive || rawAmount <= 0) {
       return { hullDealt: 0, partDealt: 0, broke: null, pilotCrit: false, bounced: false, hullDestroyed: false };
     }
     if (this.remoteMode) {
+      if (heavy) this.markArmor(partId, point, source, rawAmount, false, dir);
       this.onRemoteHit?.(partId, point, rawAmount, source, heavy ? 'rocket' : undefined);
       return { hullDealt: 0, partDealt: 0, broke: null, pilotCrit: false, bounced: false, hullDestroyed: false };
     }
@@ -1965,8 +2001,9 @@ export class CapturedFrame implements ExtraTarget {
     const hullDealt = Math.min(this.hull, Math.min(MAX_HULL_HIT, rawHull));
     const before = this.hull;
     this.hull = Math.max(0, this.hull - hullDealt);
-    if (this.hull > 0 && Math.ceil(before * 3 / this.maxHull) > Math.ceil(this.hull * 3 / this.maxHull)) {
-      this.wreckage.dent(this.body.torso, point, 0.56);
+    if (this.hull > 0) {
+      const threshold = Math.ceil(before * 3 / this.maxHull) > Math.ceil(this.hull * 3 / this.maxHull);
+      this.markArmor(partId, point, source, impact, threshold, dir);
     }
     const hullDestroyed = this.hull <= 0;
 
@@ -2188,7 +2225,7 @@ export class CapturedFrame implements ExtraTarget {
       this.torsoYaw,
       this.stride,
       this.phase === 'active' && !open && !this.jumpInAir && this.speedScale > 0 ? 0.65 : 0,
-      -0.68 * buckle,
+      this.impact.lift - 0.68 * buckle,
       this.recoilSide * (jolt * 0.13 + buckle * 0.24),
       false,
       _eye,
@@ -2243,7 +2280,7 @@ export class CapturedFrame implements ExtraTarget {
       } else gun.point(_p, this.torsoYaw, pitch - 0.84 * buckle + 0.28 * jolt, dt || 1 / 60);
     }
 
-    this.paintCenter.set(this.position.x, this.position.y + 4.0 - this.kneelBlend * 1.2 - 0.68 * buckle, this.position.z);
+    this.paintCenter.set(this.position.x, this.position.y + 4.0 + this.impact.lift - this.kneelBlend * 1.2 - 0.68 * buckle, this.position.z);
   }
 
   private syncColliders(): void {
@@ -2490,6 +2527,9 @@ export class CapturedFrame implements ExtraTarget {
   animateRemote(dt: number): void {
     if (!this.remoteMode || !this.netSynced || this.phase === 'idle') return;
     this.wreckage.update(dt);
+    // Guest hits leave local scuffs. Only the host snapshot moves the chassis.
+    this.impact.step(this.position, dt, true);
+    this.flinch *= Math.exp(-11 * dt);
     if (this.attack === 'sweep') this.attackClock += dt;
     const rate = 18;
     const dist = this.position.distanceTo(this.netTargetPos);
@@ -2575,6 +2615,7 @@ export class CapturedFrame implements ExtraTarget {
   }
 
   dispose(): void {
+    this.impact.clear();
     this.wreckage.clear();
     this.stopJetLoop();
     this.vehicles?.removeExtra(this);

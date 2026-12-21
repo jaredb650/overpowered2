@@ -429,6 +429,28 @@ describe('FrameLoadoutScreen, FramePreview, and part stats', () => {
     expect(preview.scene.children).toHaveLength(0);
   });
 
+  it('shows the whole stake broadside on either arm when fitted, without resetting the orbit for paint', () => {
+    (globalThis as unknown as { document: unknown }).document = { createElement: (tag: string) => new FakeEl(tag) };
+    const preview = new FramePreview();
+    preview.mount(new FakeEl('div') as unknown as HTMLElement, defaultLoadout());
+    for (const part of ['bunkerL', 'bunkerR'] as const) {
+      const kit = fitPart(defaultLoadout(), part);
+      preview.setLoadout(kit);
+      preview.update(0);
+      preview.camera.updateMatrixWorld();
+      const pole = preview.scene.children.find(o => o.visible && o.name === 'frame-bunker')!;
+      const tip = pole.localToWorld(new THREE.Vector3(0, 0, -3.8)).project(preview.camera);
+      const tail = pole.localToWorld(new THREE.Vector3(0, 0, 14.2)).project(preview.camera);
+      for (const p of [tip, tail]) expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(1);
+      expect(Math.abs(tip.x - tail.x)).toBeGreaterThan(1.25);
+      preview.update(0.1);
+      const yaw = preview.angle;
+      preview.setLoadout(fitPart(kit, 'paintArctic'));
+      expect(preview.angle).toBe(yaw);
+    }
+    preview.dispose();
+  });
+
   it('mounts FrameLoadoutScreen, switches 1/2/3 shoulder slots, applies presets & custom paint, displays updated keys, and disposes on close', () => {
     (globalThis as unknown as { document: unknown }).document = {
       createElement: (tag: string) => new FakeEl(tag),

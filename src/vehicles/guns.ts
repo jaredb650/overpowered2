@@ -37,7 +37,41 @@ export interface GunSpec {
   scale?: number;
 }
 
+const contactForward = new THREE.Vector3(), contactAim = new THREE.Vector3();
+const contactRotation = new THREE.Quaternion();
+const contactEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
 export class Gun {
+  private readonly contact = new THREE.Vector3();
+  private readonly axis = new THREE.Vector3();
+  private planted = 0;
+
+  plant(at: THREE.Vector3, weight: number, axis: THREE.Vector3): void {
+    this.axis.copy(axis);
+    this.contact.copy(at);
+    this.planted = weight;
+  }
+
+  /** The shoulder moved with the waist after aiming. Keep the ram on the original puncture
+   * through the hard stop and release it as the return cylinders draw the pole back. */
+  alignStroke(): void {
+    if (!this.planted) return;
+    const v = contactAim.subVectors(this.contact, this.root.position);
+    if (v.lengthSq() > 0.1 && this.bore(contactForward).dot(v) > 0 && this.axis.lengthSq() > 0.99) {
+      // Let the elbow compensate for the torso lean. Project the bearing onto the impact
+      // line, accounting for the off-centre bore and the mirrored arm. Bound the reach
+      // of the joint if the pilot steers hard while the stake is being withdrawn.
+      const offset = contactForward.set(-this.axis.z, 0, this.axis.x).normalize()
+        .multiplyScalar(this.spec.muzzle[0] * this.root.scale.x);
+      v.addScaledVector(this.axis, -v.dot(this.axis)).sub(offset).clampLength(0, 0.85);
+      this.root.position.addScaledVector(v, this.planted);
+      v.subVectors(this.contact, this.root.position).sub(offset).addScaledVector(this.axis, 1.4);
+      contactEuler.set(Math.atan2(v.y, Math.hypot(v.x, v.z)), Math.atan2(-v.x, -v.z), 0);
+      this.root.quaternion.slerp(contactRotation.setFromEuler(contactEuler), this.planted);
+    }
+    this.planted = 0;
+  }
+
   /** The pivot. Parent to the scene only, like `Airframe.root`. */
   readonly root = new THREE.Group();
   private readonly moving: THREE.Group;
