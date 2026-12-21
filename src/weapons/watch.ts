@@ -343,14 +343,20 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
 // ---------------------------------------------------------------------------------------------
 
 /** A one-shot move on a friend's body. */
-export type Gesture = 'shoot' | 'reload' | 'stim' | 'throw' | 'swing' | 'heavy';
+export type Gesture = 'shoot' | 'reload' | 'stim' | 'throw' | 'swing' | 'heavy' | 'kick';
+export interface GestureDetails {
+  move?: string;
+  duration?: number;
+  left?: boolean;
+  shells?: number;
+}
 
 /** A friend's body, as their weapons need it: where they look from and where their gun is. src/net/remote.ts is the one. */
 export interface Shooter extends LanceHolder {
   readonly velocity: THREE.Vector3;
   /** Their muzzle in the world: the gun in the right hand, or the one in the left (akimbo). */
   muzzle(out: THREE.Vector3, left?: boolean): THREE.Vector3;
-  gesture(kind: Gesture): void;
+  gesture(kind: Gesture, details?: GestureDetails): void;
   /** Their katana's guard is up: the blade held before the face for `seconds` more. Optional for stand-in bodies. */
   guard?(seconds: number): void;
   /** Which of the friends they are, 1 to 3: their own strand of the napalm hose, their own light. */
@@ -649,17 +655,17 @@ export class Watcher {
         this.casingIn = Math.max(0.01, def.cycleFoley[def.cycleEject ?? 0]?.[0] ?? 0.1);
         this.casingKind = def.casing;
       }
-    } else if (def.casing) this.eject(def.casing);
+    } else if (def.casing) this.eject(def.casing, at);
     // The Quiver's tubes, the 105mm Howitzer's recoilless venturi, and the Mule's booster vent behind the shoulder.
     if (def.booster) backblast(this.ctx, s.eye, s.forward, true);
     else if (def.mode === 'paint' || def.id === 'howitzer') backblast(this.ctx, s.eye, s.forward);
-    s.gesture('shoot');
+    s.gesture('shoot', { left });
   }
 
   /** Brass out of the port of their gun: a hand back from the muzzle, thrown to their right. */
-  private eject(kind: NonNullable<WeaponDef['casing']>): void {
+  private eject(kind: NonNullable<WeaponDef['casing']>, at = this.shooter.muzzle(this.muzzleAt)): void {
+    // Keep the firing barrel's position for rounds(), including a left-hand shot.
     const s = this.shooter;
-    const at = s.muzzle(this.muzzleAt);
     const right = this.v.crossVectors(s.forward, UP).normalize();
     const port = this.w.copy(at).addScaledVector(s.forward, -0.35);
     this.ctx.fx.shellCasing(port, right.multiplyScalar(2.6).addScaledVector(UP, 2.4).add(s.velocity), kind);
@@ -697,6 +703,7 @@ export class Watcher {
     const R = KICK_RULES.corpse;
     const row = R.throws[e.look as keyof typeof R.throws];
     if (!row) return;
+    this.shooter.gesture('kick', { move: e.look });
     WATCHED.kicks++;
     const spare = this.ctx.coop?.hosting ? this.spareKicked : undefined;
     const cone = e.look === 'spinningBackKick' ? R.spinCosHalf : R.cosHalf;
@@ -832,6 +839,7 @@ export class Watcher {
     if (this.hoseLeft <= 0 || this.hoseWeapon !== weapon) {
       this.hoseLoop?.stop(0.08);
       this.hoseWeapon = weapon;
+      this.shooter.gesture('shoot');
       this.shooter.muzzle(this.muzzleAt);
       this.say('flame_ignite');
       this.hoseLoop = this.ctx.audio.startLoop?.('flame_hose_loop', { position: this.muzzleAt, volume: REPORT }) ?? null;
@@ -882,7 +890,7 @@ export class Watcher {
     const told = note.swing;
     WATCHED.swings++;
     s.muzzle(this.muzzleAt);
-    s.gesture(told?.heavy ? 'heavy' : 'swing');
+    s.gesture(told?.heavy ? 'heavy' : 'swing', told);
     if (!told) return;
     // The energy blade's swing is its own sound, with the steel's cut of the air low under it (Melee.beginSwing).
     if (told.energy) {
@@ -996,7 +1004,7 @@ export class Watcher {
       : tactical?.foley ?? def.reloadFoley;
     WATCHED.reloads++;
     this.shooter.muzzle(this.muzzleAt);
-    this.shooter.gesture('reload');
+    this.shooter.gesture('reload', { duration, shells });
     for (const [at, id] of cues) this.say(id, REPORT, 1, at * duration);
   }
 

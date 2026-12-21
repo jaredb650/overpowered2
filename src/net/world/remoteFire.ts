@@ -33,13 +33,13 @@ import { ROCKET_LASER } from '../../weapons/laser';
 import type { Combat } from '../../weapons/Combat';
 import { carrierLinks } from '../../weapons/hold';
 import { validHullKey } from './driveBodies';
-import { MODS } from '../../weapons/mods';
 import { isEnemyTarget, quiverSpecial, type QuiverRound } from '../../weapons/quiverMods';
 import { decodeQuiverWire, encodeQuiverWire } from '../../weapons/quiverRounds';
 import { SPOT_ENEMY, SPOT_VEHICLE, spotterMarkUid } from '../../weapons/quiverSpotter';
 import { STIM } from '../../progression/data';
 import { KICK_RULES } from '../../weapons/melee/kickData';
-import { DOING } from '../pose';
+import { DOING, equippedMods, validMods } from '../pose';
+import { attackEye } from './attackEye';
 import type { RemotePlayer } from '../remote';
 import type { WorldContext, WorldModule } from './context';
 import type { Late } from './late';
@@ -61,6 +61,8 @@ export type FireEvent = {
   tc?: number;
   /** A melee swing: its sound and pitch. Its `f`: bit 1 a heavy swing, bit 2 the energy blade. */
   snd?: string; p?: number;
+  /** Authored move and actual playback duration (seconds), when known. */
+  move?: string; duration?: number;
   /**
    * The Bellows carrying something (`k` 'grab', a few a second while it does): `u` the living enemy it carries (unset: something
    * dead, on the aim), `d` metres from the eye it is held at. Its shockwave is `k` 'punt', with bit 2 of `f` for a throw.
@@ -116,8 +118,8 @@ const PER_SECOND = { round: 80, end: 240, loop: 30, mfx: 60, reload: 10 } as con
 /** The tracers a perk gives a gun's rounds (progression/data.ts TRACER_ORDER), by number on the wire. Add at the end only. */
 export const PERK_TRACERS: readonly TracerKind[] = ['hellfire', 'bloodthirst', 'berserk'];
 /**
- * How far a shot's origin may be from where the host has that guest's body: the body is drawn a tenth of a second back and
- * its pose is a moment old, and a dash covers 26 m a second. The same allowance the host gives a hit claim (authority.ts).
+ * A pose and a shot travel on separate lanes, and a dash covers 26 m a second.
+ * The same allowance the host gives a hit claim (authority.ts).
  */
 export const originSlack = (pingMs: number | undefined): number => 7 + 26 * (0.35 + Math.min(1500, pingMs ?? 250) / 1000);
 /** Milliseconds between the `fire` events of a held Kiln. */
@@ -129,10 +131,17 @@ const mm = (n: number): number => Math.round(n * 1000) / 1000;
 const unit = (n: number): number => Math.round(n * 10000) / 10000;
 const point = (v: THREE.Vector3): Vec => [mm(v.x), mm(v.y), mm(v.z)];
 const finite = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
+const SWING_MOVES: readonly string[] = [
+  'light1', 'light2', 'light3', 'heavy', 'stab', 'stab1', 'stab2', 'stab3', 'cleave', 'spin', 'wave', 'flurry',
+  'heavyUp', 'heavyOverhead', 'heavyLeft', 'heavyRight', 'heavyThrust',
+] satisfies import('../../core/gameplay').SwordMove[];
+const swingMove = (move: unknown): move is string => typeof move === 'string' && SWING_MOVES.includes(move);
+const swingDuration = (seconds: unknown): seconds is number => finite(seconds, 0.01, 5);
+
 /** Allocation-free byte estimate for the FX stats counter (replaces hot-path JSON.stringify on every shot). */
 function wireEstimate(event: WeaponEvent): number {
   switch (event.t) {
-    case 'fire': return 76 + (event.k ? 12 : 0) + (event.n ? 8 : 0) + (event.snd ? 16 : 0);
+    case 'fire': return 76 + (event.k ? 12 : 0) + (event.n ? 8 : 0) + (event.snd ? 16 : 0) + (event.move ? event.move.length + 4 : 0) + (event.duration ? 12 : 0);
     case 'round': return 96 + (event.q ? 36 : 0) + (event.tk ? 6 : 0) + (event.hx ? 24 : 0) + (event.qv ? 32 : 0);
     case 'loop': return 44 + (event.at ? 24 : 0) + (event.n ? 24 : 0) + (event.vk ? 6 : 0);
     case 'mfx': return 92;
@@ -172,7 +181,7 @@ export class RemoteFire implements WorldModule {
   /** Host: each player's latest kit, by lobby id, for a guest who arrives later. */
   private readonly kits = new Map<string, KitEvent>();
   /** Each friend's latest kit by slot, kept for a body that is built after the word came. */
-  private readonly held = new Map<number, KitEvent>();
+  private readonly held = new Map<number, { kit: KitEvent; owner?: string }>();
   /** Host: side events each guest has sent this second, by kind (`PER_SECOND`). */
   private readonly side = new Map<string, { second: number } & Record<keyof typeof PER_SECOND, number>>();
   /** Host: side events left out because a guest sent more of a kind than `PER_SECOND` allows. */
@@ -254,6 +263,8 @@ export class RemoteFire implements WorldModule {
         const flags = (told.heavy ? 1 : 0) | (told.energy ? 2 : 0);
         if (flags) event.f = flags;
         event.snd = told.sound;
+        if (swingMove(told.move)) event.move = told.move;
+        if (swingDuration(told.duration)) event.duration = unit(told.duration);
         if (told.pitch !== 1) event.p = mm(told.pitch);
       }
     } else if (note) {
@@ -381,7 +392,11 @@ export class RemoteFire implements WorldModule {
   resay(): void { this.kitSent = null; this.kitIn = 0; }
 
   /** Host: a connection that is gone takes the gun it was last told to hold, and its budget, with it. */
-  forgetPeer(id: string): void { this.kits.delete(id); this.side.delete(id); }
+  forgetPeer(id: string): void {
+    this.kits.delete(id);
+    this.side.delete(id);
+    for (const [slot, held] of this.held) if (held.owner === id) this.held.delete(slot);
+  }
 
   update(): void {
     const { ctx } = this.w;
@@ -398,9 +413,7 @@ export class RemoteFire implements WorldModule {
     const last = this.kitSent;
     if (last?.weapon === weapon && this.kitVersion === fittedVersion) return;
     this.kitVersion = fittedVersion;
-    const mods: string[] = [];
-    if (fitted) for (const id of fitted) if (MODS[id].weapon === weapon) mods.push(id);
-    mods.sort();
+    const mods = equippedMods(weapon, fitted);
     if (last?.weapon === weapon && last.mods.length === mods.length && mods.every((id, i) => last.mods[i] === id)) return;
     const event: KitEvent = { t: 'held', weapon, mods };
     this.kitSent = event;
@@ -425,9 +438,11 @@ export class RemoteFire implements WorldModule {
   }
 
   private fireNow(value: FireEvent, from: string, now: number, remote: RemotePlayer): void {
-    if (!validVec(value.origin) || !validVec(value.dir) || this.far(remote, value.origin, from)
+    if (!validVec(value.origin) || !validVec(value.dir) || Math.hypot(...value.dir) < 0.001 || this.far(remote, value.origin, from)
       || this.w.life(from).down || !this.w.validator.acceptFire(from, 0, value.weapon, now)) return;
     const event = { ...value, slot: remote.player.slot };
+    if (event.move !== undefined && (event.k !== 'swing' || !swingMove(event.move))) delete event.move;
+    if (event.duration !== undefined && (event.k !== 'swing' || !swingDuration(event.duration))) delete event.duration;
     this.draw(event);
     this.w.relay(event, from);
   }
@@ -448,7 +463,10 @@ export class RemoteFire implements WorldModule {
     if (++side[kind] > PER_SECOND[kind]) { this.dropped++; return; }
     if (value.t === 'round' && (!validVec(value.o) || this.far(remote, value.o, from))) return;
     // A swing's effects are round the swinger: a flying slash's rings may be a long way off, never across the map.
-    if (value.t === 'mfx' && (!validVec(value.a) || Math.hypot(value.a[0] - remote.char.root.position.x, value.a[2] - remote.char.root.position.z) > 80)) return;
+    if (value.t === 'mfx') {
+      const eye = attackEye(remote);
+      if (!validVec(value.a) || Math.hypot(value.a[0] - eye[0], value.a[2] - eye[2]) > 80) return;
+    }
     if (value.t === 'loop') {
       if (value.k === 'pop') {
         this.vehiclePop(value, remote.player.slot, from);
@@ -520,12 +538,12 @@ export class RemoteFire implements WorldModule {
   private kitIn_(value: KitEvent, from: string, now: number): void {
     const player = this.w.session.lobby.players.find(p => p.id === from);
     if (!player || !this.validKit(value)) return;
-    const event: KitEvent = { t: 'held', weapon: value.weapon, mods: value.mods.slice(0, 16), slot: player.slot };
+    const event: KitEvent = { t: 'held', weapon: value.weapon, mods: value.mods.slice(), slot: player.slot };
     this.kits.set(from, event);
     // Keep held and fire in the same queue when the guest's first pose has not arrived yet.
     // A kit still goes through if the pose takes too long, so the next shot can use it.
     const apply = () => {
-      this.drawKit(event);
+      this.drawKit(event, from);
       this.w.relay(event, from);
     };
     if (this.late) this.late.with(from, now, 'held', apply, apply);
@@ -533,16 +551,13 @@ export class RemoteFire implements WorldModule {
   }
 
   private validKit(value: KitEvent): boolean {
-    return typeof value.weapon === 'string' && Object.hasOwn(WEAPONS, value.weapon) && Array.isArray(value.mods)
-      && value.mods.length <= 32 && value.mods.every(id => typeof id === 'string' && id.length <= 32);
+    return typeof value.weapon === 'string' && Object.hasOwn(WEAPONS, value.weapon) && validMods(value.weapon, value.mods);
   }
 
   /** True when `origin` is not where the host has that guest's body, by more than lag and a dash explain (`originSlack`). */
   private far(remote: RemotePlayer, origin: Vec, from: string): boolean {
-    const p = remote.char.root.position;
-    const reye = remote.eye;
-    const ey = reye && Math.abs(reye.x - p.x) < 0.05 && Math.abs(reye.z - p.z) < 0.05 && reye.y > p.y + 0.1 ? reye.y : p.y + 1.6;
-    return Math.hypot(origin[0] - p.x, origin[1] - ey, origin[2] - p.z) >= originSlack(this.w.session.lobby.pingOf?.(from));
+    const eye = attackEye(remote);
+    return Math.hypot(origin[0] - eye[0], origin[1] - eye[1], origin[2] - eye[2]) >= originSlack(this.w.session.lobby.pingOf?.(from));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -585,6 +600,9 @@ export class RemoteFire implements WorldModule {
       told.energy = (flags & 2) !== 0;
       told.sound = typeof event.snd === 'string' && /^[a-z0-9_]{1,40}$/.test(event.snd) ? event.snd : '';
       told.pitch = finite(event.p, 0.25, 4) ? event.p : 1;
+      // The note is reused. A legacy swing must not inherit the last player's move or speed.
+      told.move = swingMove(event.move) ? event.move : undefined;
+      told.duration = swingDuration(event.duration) ? event.duration : undefined;
       note.left = note.alt = false;
       note.barrel = 0;
     }
@@ -756,13 +774,13 @@ export class RemoteFire implements WorldModule {
     // Other modules' tests can stand a bare body in for a friend.
     const watcher = remote.watcher;
     if (!watcher || watcher.held) return;
-    const kit = this.held.get(remote.player.slot);
+    const kit = this.held.get(remote.player.slot)?.kit;
     if (kit) watcher.hold(kit.weapon, kit.mods);
   }
 
-  private drawKit(event: KitEvent): void {
+  private drawKit(event: KitEvent, owner?: string): void {
     if (!this.validKit(event) || !finite(event.slot, 0, 3)) return;
-    this.held.set(event.slot, event);
+    this.held.set(event.slot, { kit: event, owner });
     this.drawn.held++;
     this.remote(event.slot)?.watcher.hold(event.weapon, event.mods);
   }

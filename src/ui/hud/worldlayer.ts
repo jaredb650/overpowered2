@@ -398,7 +398,8 @@ export class WorldLayer {
       _v.copy(_view).applyMatrix4(camera.projectionMatrix);
       const behind = _view.z > -0.1;
       const rx = RING_X * w;
-      const ry = RING_Y * h;
+      // A nearby teammate can fill most of the screen. Give their overhead name room above the helmet.
+      const ry = (m.tag && !behind && _view.y > 0 ? 0.78 : RING_Y) * h;
       let x = _v.x * w;
       let y = -_v.y * h;
       const reach = (x * x) / (rx * rx) + (y * y) / (ry * ry);

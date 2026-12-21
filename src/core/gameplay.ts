@@ -176,7 +176,7 @@ export interface FireNote {
    * A melee swing (`kind` 'swing'): the sound it makes and at what pitch, whether it is a heavy one (the body's clip), and
    * whether the blade is the energy blade. Unset on a gun's note.
    */
-  swing?: { sound: string; pitch: number; heavy: boolean; energy: boolean };
+  swing?: { sound: string; pitch: number; heavy: boolean; energy: boolean; move?: string; duration?: number };
   /**
    * Co-op, on a watcher's screen only: the tracer a perk of the shooter's gives their rounds (Hellfire, Bloodthirst,
    * Berserk), as the shooter said it. Unset or null: the gun's own tracer.
@@ -1541,6 +1541,8 @@ declare module './contracts' {
     'weapon:fired': { weapon: WeaponId; origin: THREE.Vector3; dir: THREE.Vector3; note?: FireNote; suppressed?: boolean };
     /** Hitscan world geometry impact (non-enemy), for stealth bullet-impact acoustics. `position` is reused: copy it to keep it. */
     'weapon:impact': { position: THREE.Vector3; surface: SurfaceKind; weapon: WeaponId; suppressed: boolean };
+    /** First active frame of an actual PvP swing or kick, even if it meets only air. */
+    'melee:contact': { weapon: WeaponId; kind: 'light' | 'heavy' | 'lunge' | 'kick' };
     /** A melee swing drew this (MeleeFx), for the other players' screens in co-op. The object is reused: read it at once. */
     'melee:fx': MeleeFx;
     /**

@@ -13,7 +13,7 @@
  *         match's sounds on the game's own cues
  *
  * Keys in a live match: Tab the scoreboard (hud.ts), L the loadout form, T the brain chip, E board / hijack / plant / defuse,
- * 5 6 7 the three call-ins, 3 the pistol and 4 the katana (the game's own 5 and 6, which the call-ins take), 8 and 9 the two
+ * 5 6 7 the three call-ins, 3 the pistol and 4 the melee family (the game's own 5 and 6, which the call-ins take), 8 and 9 the two
  * power weapons carried. 1, 2, the wheel and everything else are the game's.
  *
  * NO SLOW MOTION. While a match is on, the game's clock has a gate (core/time.ts `TimeGate`, the hook co-op uses to share
@@ -39,19 +39,22 @@ import { allowPageNavigation } from '../input';
 import { PVP_BUTTON, S2C_ERROR, S2C_WELCOME, type PvpMeleeKind, type S2CMessage } from '../net/pvpWire';
 import { ModelMaterials } from '../progression/modelkit';
 import type { Hud } from '../ui/Hud';
-import { probeServer } from '../ui/screens/pvpBrowser';
+import { loadCallsign, probeServer } from '../ui/screens/pvpBrowser';
 import { PVP_ACTIVE_PRESET_KEY, PvpLoadoutScreen } from '../ui/screens/pvpLoadout';
 import { DRIVE_VEHICLES } from '../vehicles/drive/data';
 import { buildVehicleModel } from '../vehicles/drive/models';
 import { WEAPONS } from '../weapons/data';
-import { PVP_CAPSULES, PVP_PLAYER_MAX_HP, PVP_VITALS, PVP_WEAPON_STATS, PVP_ZERO_SLOWMO, type PvpWeaponStats } from './balance';
+import type { Weapons } from '../weapons/Weapons';
+import { CombatAudio } from './combatAudio';
+import { PVP_CAPSULES, PVP_PICKUP_WEAPONS, PVP_PLAYER_MAX_HP, PVP_VITALS, PVP_WEAPON_STATS, PVP_ZERO_SLOWMO, type PvpWeaponStats } from './balance';
 import { PvpSession, pvpLocalFlags, type PvpEngineBridge, type PvpImpactKind, type PvpLocalDamage, type PvpLocalState, type PvpVec } from './client';
 import type { PvpDeathBurst } from './hitboxes';
-import { loadLoadout, loadoutMods, saveLoadout } from './loadout';
+import { inviteDialog, inviteGuest, QuickHostInvite } from './invite';
+import { drawMelee, isPvpMelee, loadLoadout, loadoutMods, loadoutWeapons, saveLoadout } from './loadout';
 import { getPvpMapLayout } from './mapLayouts';
 import type { PvpP2pHost } from './p2pHost';
-import { PVP_NO_SLOT, PVP_VEHICLE_FLAG, type PvpCapsuleKind, type PvpKillEvent, type PvpLoadout, type PvpMapLayout, type PvpModeId, type PvpTeam } from './types';
-import { parsePvpRequest, pvpBrowserSearch, pvpJoinSearch, pvpQuickHostSearch, type PvpRequest } from './urls';
+import { PVP_KILL_FLAG, PVP_NO_SLOT, PVP_VEHICLE_FLAG, type PvpCapsuleKind, type PvpKillEvent, type PvpLoadout, type PvpMapLayout, type PvpModeId, type PvpTeam } from './types';
+import { parsePvpRequest, pvpBrowserSearch, pvpInviteUrl, pvpJoinSearch, pvpQuickHostSearch, type PvpRequest } from './urls';
 import type { PvpVehicleEngine, PvpVehicleKind, PvpVehicleView } from './vehicles';
 import { bladeNotShot } from '../weapons/bayonet';
 
@@ -119,8 +122,6 @@ export const PVP_AUDIO: Readonly<Record<string, readonly string[]>> = {
   'pvp.streak.frame.land': ['wreck_land', 'land_hard', 'explosion'],
   'pvp.nuke.siren': ['nuke_siren', 'nuke_incoming'],
   'pvp.nuke.detonate': ['nuke_blast', 'explosion'],
-  // The other players' guns: the crack of a shot, not this player's own gun's sound.
-  'pvp.remote.shot': ['enemy_fire', 'bulletHit1'],
 };
 
 /** What `window.__OP2_PVP__` shows: plain data and two ways in, for the browser tests and for a look from the console. */
@@ -174,6 +175,11 @@ const BODY_ARCHETYPE = 'bailiff';
 /** Bodies a second, at most, handed to the gore system: a nuke kills a whole side in one frame. */
 const MAX_BODIES_PER_FRAME = 4;
 
+function damageType(source: PvpKillEvent['source'], sever = false): DamageInfo['type'] {
+  if (source === 'sword' || source === 'greatsword' || source === 'knife' || (source === 'shovel' && sever)) return 'slash';
+  return source === 'kick' || isPvpMelee(source) ? 'melee' : 'bullet';
+}
+
 export class PvpBridge {
   /** A match is on: the session is up, single player's waves and slow motion are off. `Game.ts` reads this and nothing else. */
   active = false;
@@ -199,6 +205,7 @@ export class PvpBridge {
   private overlayHost: HTMLElement | null = null;
   private gateEl: HTMLElement | null = null;
   private serverUrl: string | null = null;
+  private invite: QuickHostInvite | null = null;
   private navigating = false;
   /** The player is in the match (past "click to deploy"): from here the menu state means they quit. */
   private deployed = false;
@@ -214,6 +221,7 @@ export class PvpBridge {
   private lookPitch = 0;
   private firedFor = 1;
   private blocking = false;
+  private parrying = false;
   private speedLeft = 0;
   private bodies = 0;
   private settleFor = 0;
@@ -242,6 +250,7 @@ export class PvpBridge {
     const r = this.request;
     if (r.server) this.join(r.server);
     else if (r.quickHost) this.quickHost();
+    else if (r.room) this.joinFriend(r.room);
     if (!this.session) {
       this.game.setState('menu');
       this.openBrowser();
@@ -260,6 +269,25 @@ export class PvpBridge {
     this.begin(PvpSession.dedicated(server, { name: r.name, ...(r.password ? { password: r.password } : {}) }, this.sessionOptions()), null);
   }
 
+  private joinFriend(room: string): void {
+    const name = new URLSearchParams(location.search).has('name') ? this.request.name : loadCallsign();
+    const link = inviteGuest(room, name, (reason, lostHost) => {
+      // A page unload can beat the last MATCH_STATE across WebRTC. Rejoin once and let WELCOME correct the map.
+      if (lostHost && this.session?.match?.phase === 'postmatch') return this.followFriend(ACTIVE.map);
+      this.hud.quitToMenu();
+      inviteDialog(reason, 'Server browser');
+    });
+    this.begin(new PvpSession({ ...this.sessionOptions(), link }), null);
+  }
+
+  private followFriend(mapId: string): void {
+    const next = pvpInviteUrl(location.href, mapId, this.request.room!);
+    if (new URLSearchParams(location.search).has('name')) next.searchParams.set('name', this.request.name);
+    if (this.request.team) next.searchParams.set('team', String(this.request.team));
+    next.searchParams.set('autostart', '1');
+    this.go(next.search, true);
+  }
+
   /** A Quick Host on this page's map, and this player's seat on it. */
   private quickHost(): void {
     const r = this.request;
@@ -273,7 +301,13 @@ export class PvpBridge {
         mapId, mode: r.mode, name: `${r.name}'s match`, maxPlayers: r.maxPlayers, minPlayers: r.bots > 0 ? Math.min(r.maxPlayers, r.bots + 1) : 0,
         mutators: [...r.mutators], world: { raycast: (origin, dir, maxDist) => this.wall(origin, dir, maxDist) },
         // A vote was carried: the host's page loads the next map and hosts again on it.
-        onMapChange: (next, mode) => { if (next !== mapId || mode !== r.mode) this.go(pvpQuickHostSearch({ mapId: next, mode, maxPlayers: r.maxPlayers, bots: r.bots, mutators: r.mutators, name: r.name }, location.search), true); },
+        onMapChange: (next, mode) => {
+          // A mode change alone has already taken effect in the authority and every session.
+          if (next === mapId) return;
+          const room = this.invite?.code;
+          const search = pvpQuickHostSearch({ mapId: next, mode, maxPlayers: r.maxPlayers, bots: r.bots, mutators: r.mutators, name: r.name, room }, location.search);
+          this.go(room ? search + '&autostart=1' : search, true);
+        },
       }, { name: r.name }, { ...this.sessionOptions(), start: false });
       this.begin(session, host);
     } catch (err) {
@@ -281,10 +315,10 @@ export class PvpBridge {
     }
   }
 
-  private sessionOptions(): { scene: THREE.Scene; bridge: PvpEngineBridge; loadout: PvpLoadout; preset: number; onMessage: (msg: S2CMessage) => void } {
+  private sessionOptions(): { scene: THREE.Scene; viewmodel: unknown; bridge: PvpEngineBridge; loadout: PvpLoadout; preset: number; onMessage: (msg: S2CMessage) => void } {
     let preset = 0;
     try { preset = Math.max(0, Math.min(4, Number(localStorage.getItem(PVP_ACTIVE_PRESET_KEY) ?? 0) || 0)); } catch { /* storage is blocked */ }
-    return { scene: this.ctx.render.scene, bridge: this.engine, loadout: loadLoadout(), preset, onMessage: msg => this.heard(msg) };
+    return { scene: this.ctx.render.scene, viewmodel: this.ctx.viewmodel, bridge: this.engine, loadout: loadLoadout(), preset, onMessage: msg => this.heard(msg) };
   }
 
   private begin(session: PvpSession, host: PvpP2pHost | null): void {
@@ -306,6 +340,11 @@ export class PvpBridge {
     this.unlisten.push(
       // A bayonet's stab or charge would be a round to the match server: it has no blade for a gun, so nothing is sent.
       ctx.events.on('weapon:fired', e => { if (!bladeNotShot(e)) this.fired(e.weapon, e.origin, e.dir); }),
+      ctx.events.on('melee:contact', e => {
+        if (this.game.state !== 'playing' || this.overlay || this.dead || this.seated || e.weapon !== ctx.weapons.current) return;
+        const pose = this.read(true, 0);
+        if (pose) this.melee(e.kind, pose);
+      }),
       ctx.events.on('weapon:reload', e => { if (e.phase === 'start') this.session?.reload(e.weapon); }),
       // Quit to menu, from the pause menu: the match is left. (Not the menu state this file sets itself while it waits to deploy.)
       ctx.events.on('game:state', e => { if (e.to === 'menu' && this.deployed && !this.navigating) this.left(); }),
@@ -336,6 +375,11 @@ export class PvpBridge {
     else this.game.newRun();
     this.deployed = true;
     this.hold();
+    if (this.host) {
+      this.invite = new QuickHostInvite(this.host, (open, resume) => this.ctx.events.emit('pvp:modal', { open, resume }), this.request.room);
+    } else if (this.request.room) {
+      this.session?.hud?.notice('Connecting to host…', false, 30);
+    }
     this.session?.connect();
     this.host?.start();
   }
@@ -357,6 +401,7 @@ export class PvpBridge {
     if (this.settleFor > 0) this.settleFor -= dt;
 
     const local = this.read(playing, dt);
+    this.guard(local, playing && !this.overlay);
     session.setKeys({
       chipHeld: playing && !this.dead && ctx.input.isDown('sonar'),
       usePressed: playing && ctx.input.pressed('interact'),
@@ -364,6 +409,7 @@ export class PvpBridge {
     });
     if (playing && !this.dead && !this.seated) this.hands();
     session.update(dt, local, ctx.render.camera.getWorldPosition(_eye));
+    if (session.players) this.combatAudio.update(ctx.audio, session.players, _eye, dt);
 
     this.vitals(session);
     if (this.dead) this.deathCam(dt);
@@ -394,18 +440,14 @@ export class PvpBridge {
       this.pos[0] = p.x; this.pos[1] = p.y; this.pos[2] = p.z;
       this.vel[0] = player.velocity.x; this.vel[1] = player.velocity.y; this.vel[2] = player.velocity.z;
     }
-    const sword = weapons.current === 'sword';
+    const melee = isPvpMelee(weapons.current);
     const down = (a: Parameters<typeof input.isDown>[0]): boolean => playing && input.isDown(a);
-    const blocking = !this.dead && !seated && sword && down('aim');
-    if (blocking !== this.blocking) {
-      this.blocking = blocking;
-      this.session?.melee(blocking ? 'block_on' : 'block_off', this.eye(), [f.x, f.y, f.z]);
-    }
+    const blocking = playing && !this.overlay && !this.dead && !seated && melee && !!weapons.guarding;
     state.flags = pvpLocalFlags({
       crouch: player.crouched, slide: player.sliding, airborne: !player.grounded && !seated,
       wallrunL: player.wallRunning && player.wallSide < 0, wallrunR: player.wallRunning && player.wallSide > 0,
       jet: (player as { jetting?: boolean }).jetting === true, firing: this.firedFor < 0.15, reloading: weapons.reloading,
-      ads: (weapons.aim ?? 0) > 0.5 && !sword, blocking,
+      ads: (weapons.aim ?? 0) > 0.5 && !melee, blocking,
     });
     state.weaponId = seated || this.dead ? null : weapons.current;
     const B = PVP_BUTTON;
@@ -422,27 +464,40 @@ export class PvpBridge {
     return [e.x, e.y, e.z];
   }
 
-  /** What the hands do that is not a gun going off: a kick, a grenade, a stim. */
+  private melee(kind: PvpMeleeKind, pose: PvpLocalState): void {
+    const f = this.ctx.player.forward;
+    if (pose.weaponId) this.session?.melee(kind, this.eye(), [f.x, f.y, f.z], pose.weaponId, pose);
+  }
+
+  /** A quick parry can be open without a held guard. Holding RMB on a club is an attack. */
+  private guard(pose: PvpLocalState | null, playing: boolean): void {
+    const w = this.ctx.weapons;
+    const active = playing && !!pose?.weaponId && isPvpMelee(pose.weaponId);
+    const blocking = active && !!w.guarding, parrying = active && !!w.parrying;
+    if (pose?.weaponId) {
+      if (blocking !== this.blocking) this.melee(blocking ? 'block_on' : 'block_off', pose);
+      if (parrying && !this.parrying) this.melee('parry', pose);
+    }
+    this.blocking = blocking;
+    this.parrying = parrying;
+  }
+
+  /** Grenades and stims use the hand controls. Melee comes only from actual contact events. */
   private hands(): void {
     const { input, player } = this.ctx;
     const session = this.session!;
     const f = player.forward;
     const dir: PvpVec = [f.x, f.y, f.z];
-    if (input.pressed('melee')) session.melee(this.ctx.weapons.current === 'sword' ? 'heavy' : 'kick', this.eye(), dir);
     if (input.released('grenade')) session.gadget('grenade', 0, this.eye(), dir);
     if (input.pressed('stim')) session.gadget('stim', 0, this.eye(), dir);
   }
 
-  /** A gun of the local player's went off, or a blade was swung: the session sends it and shows what it hit. */
+  /** The swing's weapon:fired is its windup notification for spectators. It must never also fire a shot. */
   private fired(weapon: WeaponId, origin: THREE.Vector3, dir: THREE.Vector3): void {
     const session = this.session;
     if (!session || this.dead || this.seated) return;
+    if (isPvpMelee(weapon)) return;
     this.firedFor = 0;
-    if (WEAPONS[weapon]?.mode === 'melee') {
-      const kind: PvpMeleeKind = this.ctx.input.isDown('aim') ? 'heavy' : 'light';
-      session.melee(kind, [origin.x, origin.y, origin.z], [dir.x, dir.y, dir.z], weapon);
-      return;
-    }
     session.fire({ weaponId: weapon, origin: [origin.x, origin.y, origin.z], dir: [dir.x, dir.y, dir.z], alt: weapon === 'deuce' && this.ctx.input.isDown('aim') });
   }
 
@@ -476,6 +531,8 @@ export class PvpBridge {
   // The engine's side of the session
   // =============================================================================================
 
+  private readonly combatAudio = new CombatAudio();
+
   private makeEngine(): PvpEngineBridge {
     const safe = <A extends unknown[]>(what: string, fn: (...a: A) => void) => (...a: A): void => {
       try { fn(...a); } catch (err) { console.warn(`[pvp] ${what} failed:`, err); }
@@ -492,7 +549,9 @@ export class PvpBridge {
       killLocalPlayer: safe('death', kill => this.die(kill)),
       respawnLocalPlayer: safe('respawn', (pos, yaw) => this.respawn(pos, yaw)),
       spawnImpactFx: safe('impact', (kind, pos, dir, scale) => this.impact(kind, pos, dir, scale)),
+      shotBlocked: (origin, dir, dist) => !!this.ctx.physics.raycast(origin, dir, dist),
       spawnMuzzleFx: safe('muzzle', (player, at, dir) => {
+        this.combatAudio.shot(this.ctx.audio, player, at, this.session?.players?.serverTimeMs ?? 0);
         const def = player.weaponId && WEAPONS[player.weaponId];
         if (def) this.ctx.fx.muzzleFlash(at, dir, def.muzzle, { pattern: def.muzzlePattern, source: player, world: true, externalLight: true });
       }),
@@ -511,7 +570,7 @@ export class PvpBridge {
   }
 
   /**
-   * The loadout, in the player's hands: the rifle, the shotgun, the pistol and the katana, every mod the loadout names (no
+   * The loadout, in the player's hands: the rifle, the shotgun, the pistol and the melee family, every mod the loadout names (no
    * shop, no unlock, no limit: loadout.ts has already refused two in one slot), the PVP magazines, and the Jump Jet if it
    * is worn. The brain chip is the session's (streaks.ts): the game's own rack, with Focus in it, is not run in PVP.
    */
@@ -519,7 +578,7 @@ export class PvpBridge {
     const { weapons, player } = this.ctx;
     const guns = [l.rifle, l.shotgun, l.pistol] as const;
     weapons.setHolstered(false);
-    weapons.setLoadout([...guns, 'sword'], PVP_VITALS.grenades, { mods: loadoutMods(l), exclusiveMods: true });
+    weapons.setLoadout(loadoutWeapons(l), PVP_VITALS.grenades, { mods: loadoutMods(l), exclusiveMods: true });
     const session = this.session;
     for (const gun of guns) {
       const stats = session?.gunStats(gun) ?? PVP_WEAPON_STATS[gun];
@@ -550,7 +609,7 @@ export class PvpBridge {
     const { ctx } = this;
     if (this.dead) return;
     // The red flash, the grunt and the pointer are the game's own, off its own event. The health is the server's.
-    ctx.events.emit('player:damaged', { amount: d.damage, from: _w.set(d.from[0], d.from[1], d.from[2]), type: 'bullet' });
+    ctx.events.emit('player:damaged', { amount: d.damage, from: _w.set(d.from[0], d.from[1], d.from[2]), type: damageType(d.source) });
     ctx.camera.addTrauma(Math.min(0.5, 0.08 + d.damage / 180));
   }
 
@@ -570,7 +629,7 @@ export class PvpBridge {
     if (kill) {
       this.body({
         position: this.deathAt, impulse: _v.set(kill.dir[0], Math.max(0.2, kill.dir[1]), kill.dir[2]).multiplyScalar(6).clone(), direction: _w.set(kill.dir[0], kill.dir[1], kill.dir[2]).clone(),
-        yaw: this.state.yaw, zone: kill.zone, headshot: kill.zone === 'head', sever: false, gib: false, source: kill.source,
+        yaw: this.state.yaw, zone: kill.zone, headshot: kill.zone === 'head', sever: !!(kill.flags & PVP_KILL_FLAG.melee && kill.flags & PVP_KILL_FLAG.sever), gib: false, source: kill.source,
       });
     }
     this.deathCam(0);
@@ -641,16 +700,13 @@ export class PvpBridge {
     weapons.switchTo(weapon);
   }
 
-  /** A power weapon was put down for another: it is emptied here (the game has no way to take a gun out of the hands), and the rifle is drawn if it was out. */
+  /** The session removes the outgoing pickup from carried before asking us to take it off the wheel. */
   private revoke(weapon: WeaponId): void {
     const { weapons } = this.ctx;
-    if (!weapons.owned.has(weapon)) return;
-    const a = weapons.ammo(weapon);
-    a.mag = 0;
-    a.reserve = 0;
-    a.maxReserve = 0;
+    if (!Object.hasOwn(PVP_PICKUP_WEAPONS, weapon) || !weapons.owned.has(weapon) || this.session?.carried.has(weapon)) return;
     const rifle = this.session?.worn.rifle;
     if (weapons.current === weapon && rifle) weapons.switchTo(rifle);
+    (weapons as Weapons).part(weapon);
   }
 
   private capsule(kind: PvpCapsuleKind, seconds: number): void {
@@ -725,7 +781,7 @@ export class PvpBridge {
     char.root.updateMatrixWorld(true);
     const blast = b.gib;
     const damage: DamageInfo = {
-      amount: 200, type: blast ? 'explosive' : b.source === 'sword' ? 'slash' : 'bullet', point: chest.clone(), dir: dir.clone(),
+      amount: 200, type: blast ? 'explosive' : damageType(b.source, b.sever), point: chest.clone(), dir: dir.clone(),
       force: 0, source: String(b.source), ...(b.zone === 'head' ? { region: 'head' as const } : {}), ...(blast ? { gib: true } : {}),
     };
     if (blast) {
@@ -743,6 +799,8 @@ export class PvpBridge {
 
   private sound(id: string, pos?: PvpVec): void {
     const { audio } = this.ctx;
+    // The kill feed follows the lethal hit confirmation, which already played the kill marker.
+    if (id === 'pvp.kill') return;
     const cues = PVP_AUDIO[id];
     if (!cues) return;
     for (const cue of cues) {
@@ -1008,13 +1066,15 @@ export class PvpBridge {
       session.requestLoadoutOverlay();
     } else if (this.game.state !== 'playing' || this.overlay) {
       return;
+    } else if (e.code === 'KeyI' && this.invite) {
+      void this.invite.copy();
     } else if (e.code === 'Digit5' || e.code === 'Digit6' || e.code === 'Digit7') {
       this.callStreak(e.code === 'Digit5' ? 0 : e.code === 'Digit6' ? 1 : 2);
     } else if (e.code === 'Digit3' || e.code === 'Digit4' || e.code === 'Digit8' || e.code === 'Digit9') {
       if (this.dead || this.seated) return;
       const l = session.worn;
       const carried = [...session.carried];
-      const want: WeaponId | undefined = e.code === 'Digit3' ? l.pistol : e.code === 'Digit4' ? 'sword' : carried[e.code === 'Digit8' ? 0 : 1];
+      const want: WeaponId | undefined = e.code === 'Digit3' ? l.pistol : e.code === 'Digit4' ? drawMelee(this.ctx.weapons.current, l.melee) : carried[e.code === 'Digit8' ? 0 : 1];
       // Nothing carried in that hand: the key is the game's own, as it always is.
       if (!want || !this.ctx.weapons.owned.has(want)) return;
       this.ctx.weapons.switchTo(want);
@@ -1042,6 +1102,7 @@ export class PvpBridge {
 
   private heard(msg: S2CMessage): void {
     if (msg.op === S2C_WELCOME) {
+      if (this.request.room && !this.host) this.session?.hud?.notice('Connected to host', false, 2);
       const team = this.request.team;
       if (team && team !== msg.team && this.session?.mode !== 'ffa') this.session?.requestTeam(team);
     } else if (msg.op === S2C_ERROR) {
@@ -1051,12 +1112,14 @@ export class PvpBridge {
 
   /** The server is on a map that is not this page's: the page for that map is loaded, with the same server on its address. */
   private mapChanged(mapId: string, _mode: PvpModeId, _layout: PvpMapLayout | null): void {
-    if (mapId === ACTIVE.map || !this.serverUrl || this.navigating) return;
+    if (mapId === ACTIVE.map || this.host || this.navigating) return;
     if (!isMapId(mapId)) {
       this.say(`This build has no map called ${mapId}. Update the game to play on this server.`);
       return;
     }
     const r = this.request;
+    if (r.room) return this.followFriend(mapId);
+    if (!this.serverUrl) return;
     this.go(`${pvpJoinSearch({ server: this.serverUrl, mapId, name: r.name, team: r.team, password: r.password }, location.search)}&autostart=1`, true);
   }
 
@@ -1081,6 +1144,8 @@ export class PvpBridge {
   /** Ends the match on this page and gives the game back everything the match held. */
   stop(): void {
     const { ctx } = this;
+    this.invite?.dispose();
+    this.invite = null;
     this.closeLoadout();
     this.gateEl?.remove();
     this.gateEl = null;

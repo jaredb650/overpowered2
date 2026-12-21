@@ -16,7 +16,7 @@ import {
   C2S_CHAT, C2S_FIRE, C2S_GADGET, C2S_HELLO, C2S_INPUT, C2S_LOADOUT_SET, C2S_MELEE, C2S_OPS, C2S_PICKUP_REQ, C2S_PING, C2S_RELOAD,
   C2S_STREAK_REQ, C2S_TEAM_REQ, C2S_VEHICLE_REQ, C2S_VOTE, PLAYER_RECORD_BYTES, PVP_BUTTON, PVP_HIT_FLAG, PVP_PROTOCOL_VERSION,
   S2C_CHAT, S2C_DAMAGE_TAKEN, S2C_DEATH_CAM, S2C_ERROR, S2C_HIT_CONFIRM, S2C_KILL_FEED, S2C_MATCH_STATE, S2C_OBJECTIVE_STATE, S2C_OPS,
-  S2C_PICKUP_STATE, S2C_PONG, S2C_SCOREBOARD, S2C_SNAPSHOT, S2C_STREAK_EVENT, S2C_VEHICLE_EVENT, S2C_VOTE_STATE, S2C_WELCOME,
+  S2C_PICKUP_STATE, S2C_PONG, S2C_SCOREBOARD, S2C_SNAPSHOT, S2C_STREAK_EVENT, S2C_VEHICLE_EVENT, S2C_VOTE_STATE, S2C_WEAPON_KIT, S2C_WELCOME,
   SNAPSHOT_HEADER_BYTES, VEHICLE_RECORD_BYTES, WIRE_BRAIN_CHIPS, WIRE_CAPSULES, WIRE_ERRORS, WIRE_FATAL_ERRORS, WIRE_IMPLANTS, WIRE_LIMITS,
   WIRE_MAX_SLOTS, WIRE_NO_SLOT, WIRE_SOURCES, WIRE_SOURCE_BASE, WIRE_STREAKS, WIRE_VEHICLES, WIRE_WEAPONS, decodeC2S, decodeS2C,
   decodeSnapshot, encodeC2S, encodeS2C, peekOp, snapshotBytes, sourceFromIndex, sourceToIndex, weaponFromIndex, weaponToIndex,
@@ -162,16 +162,19 @@ const S2C_SAMPLES: S2CMessage[] = [
   { op: S2C_CHAT, from: WIRE_NO_SLOT, channel: 'all', text: 'NOTICE OF SITE LIQUIDATION' },
   { op: S2C_PONG, seq: 9, clientTime: 1234567.891, serverTime: 1_700_000_000_500.25 },
   { op: S2C_ERROR, code: 'bad_password', message: 'The Council does not recognise that password.' },
+  { op: S2C_WEAPON_KIT, slot: 63, guns: [
+    { weapon: 'smg', mods: ['suppressor', 'smgMag'] }, { weapon: 'shotgun', mods: ['shotgunDot'] }, { weapon: 'rivet', mods: ['rivetLam'] },
+  ] },
 ];
 
 describe('opcodes', () => {
-  it('has the fourteen client messages and the sixteen server messages', () => {
+  it('has the fourteen client messages and the seventeen server messages', () => {
     expect(Object.keys(C2S_OPS)).toEqual([
       'HELLO', 'INPUT', 'FIRE', 'MELEE', 'RELOAD', 'GADGET', 'PICKUP_REQ', 'VEHICLE_REQ', 'STREAK_REQ', 'LOADOUT_SET', 'TEAM_REQ', 'VOTE', 'CHAT', 'PING',
     ]);
     expect(Object.keys(S2C_OPS)).toEqual([
       'WELCOME', 'SNAPSHOT', 'HIT_CONFIRM', 'DAMAGE_TAKEN', 'KILL_FEED', 'PICKUP_STATE', 'VEHICLE_EVENT', 'OBJECTIVE_STATE', 'STREAK_EVENT',
-      'MATCH_STATE', 'SCOREBOARD', 'DEATH_CAM', 'VOTE_STATE', 'CHAT', 'PONG', 'ERROR',
+      'MATCH_STATE', 'SCOREBOARD', 'DEATH_CAM', 'VOTE_STATE', 'CHAT', 'PONG', 'ERROR', 'WEAPON_KIT',
     ]);
   });
 
@@ -188,7 +191,7 @@ describe('opcodes', () => {
       expect(op, name).toBeLessThan(128);
     }
     const ops = [...Object.values(C2S_OPS), ...Object.values(S2C_OPS)];
-    expect(new Set(ops).size).toBe(30);
+    expect(new Set(ops).size).toBe(31);
   });
 
   it('the samples below cover every one', () => {
@@ -502,6 +505,20 @@ describe('decodeSnapshot', () => {
     expect(decodeSnapshot('snapshot')).toBeNull();
   });
 
+  it('carries each strike, clears a reused record and refuses a guard as an attack', () => {
+    const snap = snapshot(4);
+    const kinds = ['light', 'heavy', 'lunge', 'kick'] as const;
+    snap.players.forEach((p, i) => { p.meleeKind = kinds[i]; p.meleeSeq = (254 + i) & 255; });
+    const bytes = encodeS2C(snap);
+    const back = decodeSnapshot(bytes)!;
+    back.players.forEach((p, i) => expect(p).toMatchObject({ meleeKind: kinds[i], meleeSeq: (254 + i) & 255 }));
+    decodeSnapshot(encodeS2C(snapshot(4)), back);
+    expect(back.players.every(p => p.meleeKind === undefined && p.meleeSeq === undefined)).toBe(true);
+    expect(bytes.byteLength).toBe(snapshotBytes(4));
+    bytes[SNAPSHOT_HEADER_BYTES + 7] = 250; // -6 would be a guard, never a strike.
+    expect(decodeSnapshot(bytes)).toBeNull();
+  });
+
   it('fills the same snapshot again, reusing its player records', () => {
     const into = decodeSnapshot(encodeS2C(snapshot(8)))!;
     const records = [...into.players];
@@ -558,7 +575,7 @@ describe('a frame that is not one of ours', () => {
       expect(decodeS2C(junk)).toBeNull();
       expect(peekOp(junk)).toBe(-1);
     }
-    for (const op of [0, 15, 40, 63, 80, 127, 128, 255]) {
+    for (const op of [0, 15, 40, 63, 81, 127, 128, 255]) {
       expect(decodeC2S(new Uint8Array([op, 0, 0, 0, 0])), `${op}`).toBeNull();
       expect(decodeS2C(new Uint8Array([op, 0, 0, 0, 0])), `${op}`).toBeNull();
     }
@@ -639,7 +656,7 @@ describe('a frame that is not one of ours', () => {
       const c = junk.slice();
       c[0] = 1 + (i % 14);
       const s = junk.slice();
-      s[0] = 64 + (i % 16);
+      s[0] = 64 + (i % 17);
       for (const frame of [c, s]) {
         const a = decodeC2S(frame);
         const b = decodeS2C(frame);
@@ -693,10 +710,11 @@ describe('the file itself', () => {
         case S2C_CHAT: expect(msg.from).toBe(255); break;
         case S2C_PONG: expect(msg.serverTime).toBe(1_700_000_000_500.25); break;
         case S2C_ERROR: expect(msg.code).toBe('bad_password'); break;
+        case S2C_WEAPON_KIT: expect(msg.guns[1]!.mods).toEqual(['shotgunDot']); break;
       }
       seen.push(msg.op);
     }
-    expect(new Set(seen).size).toBe(16);
+    expect(new Set(seen).size).toBe(17);
     // The unused client opcodes above are imported so that a rename breaks this file.
     expect([C2S_GADGET, C2S_INPUT, C2S_MELEE, C2S_PICKUP_REQ, C2S_VEHICLE_REQ, C2S_VOTE].every(Number.isInteger)).toBe(true);
   });

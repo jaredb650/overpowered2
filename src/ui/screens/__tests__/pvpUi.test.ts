@@ -254,7 +254,7 @@ describe('PvpLoadoutScreen', () => {
     expect(screen.loadout.name).toHaveLength(24);
   });
 
-  it('offers the Flail in the rifle slot and nowhere else, and shows the katana as issued', () => {
+  it('offers the Flail in the rifle slot and nowhere else, and defaults key 4 to the katana', () => {
     const { root, screen } = openLoadout();
     expect(ids(root.all('[data-slot]'), 'data-slot')).toEqual(['rifle', 'shotgun', 'pistol', 'melee']);
     expect(ids(root.all('[data-gun]'), 'data-gun')).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
@@ -270,13 +270,21 @@ describe('PvpLoadoutScreen', () => {
     root.one('[data-slot="pistol"]').click();
     expect(ids(root.all('[data-gun]'), 'data-gun')).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
 
-    // The katana is a badge: it has no button and cannot be clicked away.
     const melee = root.one('[data-slot="melee"]');
-    expect(melee.tagName).toBe('DIV');
     expect(melee.textContent).toContain('Katana');
-    expect(melee.textContent).toContain('Issued');
+    expect(melee.one('.pvp-key').textContent).toBe('4');
     melee.click();
-    expect(root.one('[data-manifest="melee"]').textContent).toContain('Katana');
+    const all = ['sword', 'fists', 'greatsword', 'knife', 'baton', 'crowbar', 'shovel'];
+    expect(ids(root.all('[data-melee]'), 'data-melee')).toEqual(all);
+    for (const id of all) {
+      root.one(`[data-melee="${id}"]`).click();
+      expect(screen.loadout.melee).toBe(id);
+      expect(on(root.one(`[data-melee="${id}"]`))).toBe(true);
+    }
+    expect(root.one('[data-manifest="melee"]').textContent).toContain('SPADE');
+    root.one('[data-slot="rifle"]').click();
+    expect(screen.loadout.rifle).toBe('flail');
+    expect(root.all('[data-melee]')).toHaveLength(0);
   });
 
   it('a gun swapped out and back comes back with the mods it wore', () => {

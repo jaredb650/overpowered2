@@ -30,7 +30,7 @@ export class Late implements WorldModule {
   with(from: string, now: number, what: string, run: (remote: RemotePlayer, now: number) => void, fallback?: () => void): void {
     const queue = this.queues.get(from);
     const remote = this.w.sender(from, now);
-    if (remote) {
+    if (remote && !remote.buffer?.stale?.(now)) {
       if (queue) this.flush(from, queue, remote, now);
       run(remote, now);
       return;
@@ -44,10 +44,18 @@ export class Late implements WorldModule {
 
   private flush(from: string, queue: Held[], remote: RemotePlayer, now: number): void {
     this.queues.delete(from);
+    // The body and the next event can both arrive after a stall, before update ran expiry.
+    this.expire(from, queue, now);
     for (const held of queue) {
       this.books.run++;
       try { held.run(remote, now); } catch (error) { console.warn('[coop] A kept event could not be applied', held.what, error); }
     }
+  }
+
+  private expire(from: string, queue: Held[], now: number): void {
+    let stale = 0;
+    while (stale < queue.length && queue[stale]!.until <= now) stale++;
+    if (stale > 0) this.drop(from, queue.splice(0, stale));
   }
 
   private drop(from: string, gone: Held[]): void {
@@ -68,13 +76,14 @@ export class Late implements WorldModule {
     if (this.queues.size === 0) return;
     for (const [from, queue] of this.queues) {
       const remote = this.w.sender(from, now);
-      if (remote) { this.flush(from, queue, remote, now); continue; }
-      let stale = 0;
-      while (stale < queue.length && queue[stale]!.until <= now) stale++;
-      if (stale > 0) this.drop(from, queue.splice(0, stale));
+      if (remote && !remote.buffer?.stale?.(now)) { this.flush(from, queue, remote, now); continue; }
+      this.expire(from, queue, now);
       if (queue.length === 0) this.queues.delete(from);
     }
   }
 
+  // A reconnect resends the kit. Never replay a swing or apply a fallback to a recycled slot.
+  lostSeat(id: string): void { this.queues.delete(id); }
+  forgetPeer(id: string): void { this.queues.delete(id); }
   dispose(): void { this.queues.clear(); }
 }

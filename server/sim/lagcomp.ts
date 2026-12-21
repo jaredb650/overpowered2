@@ -4,16 +4,18 @@
  *
  *   every tick       `record(slot, nowMs, pose)` for each player: a ring of 64 samples a player, the newest 500 ms of it used
  *   on a shot        `testHitscanShot(...)` rewinds every living enemy to the shot's time, at most 250 ms back, and tests the
- *                    ray against the solid world and three volumes a body: head, torso, limbs
+ *                    ray against the solid world and the same posed body as Quick Host and the client
  *
  * 250 ms is the most a player is ever moved back. Past that a slow connection would let its owner shoot people who had
  * been behind a wall for a quarter of a second on everyone else's screen.
  *
  * There is one clock here, the server's, and nothing scales it: PVP has no slow motion.
  *
- * No three.js, no allocation on a shot: the samples live in typed arrays and the result objects are reused.
+ * The body math has no rendering dependencies. Samples live in typed arrays and the result objects are reused.
  */
-import type { PvpHitZone, PvpTeam } from '../../src/pvp/types';
+import { MOVE } from '../../src/player/tuning';
+import { intersectPlayerHitbox, stanceOf, type PvpBodyHit, type PvpStance } from '../../src/pvp/bodyShapes';
+import { PVP_PLAYER_FLAG as F, type PvpHitZone, type PvpTeam } from '../../src/pvp/types';
 import { PVP_WEAPON_STATS } from '../../src/pvp/balance';
 import { WEAPONS } from '../../src/weapons/data';
 import type { HeadlessPhysics, HeadlessRayHit } from '../../src/world/kit/nullKit';
@@ -27,21 +29,13 @@ export const MAX_REWIND_MS = 250;
 /** Player slots (a slot is a uint8, 0..63). */
 export const LAGCOMP_PLAYERS = 64;
 
-/** A standing player's eye above the floor under them, and a crouching or sliding one's. */
-export const EYE_STAND = 1.62;
-export const EYE_CROUCH = 1.05;
+export const EYE_STAND = MOVE.eyeStand;
+export const EYE_CROUCH = MOVE.eyeCrouch;
+export const EYE_SLIDE = MOVE.eyeSlide;
+const EYE: Readonly<Record<PvpStance, number>> = { stand: EYE_STAND, crouch: EYE_CROUCH, slide: EYE_SLIDE };
 
-/**
- * The three volumes of a body, metres above the feet for a standing player. A crouching or sliding one is `crouchScale` as
- * tall. They are tested head first, then torso, then limbs: a shot through the middle of the chest is a torso hit although
- * the wider limb capsule (the arms, and the legs below it) surrounds it.
- */
-export const HIT_VOLUMES = {
-  head: { radius: 0.22, y: 1.62 },
-  torso: { radius: 0.34, y0: 0.95, y1: 1.3 },
-  limb: { radius: 0.4, y0: 0.4, y1: 1.25 },
-  crouchScale: 0.65,
-} as const;
+/** Only the projectile simulation uses a scaled centre. Hitscan uses the full posed shapes. */
+export const HIT_VOLUMES = { crouchScale: 0.65 } as const;
 
 /** The most concrete, in metres, any round is let through, whatever the gun's own row says. */
 export const MAX_PENETRATION_M = 2.5;
@@ -58,6 +52,8 @@ export interface PoseSample {
   pos: Vec3;
   yaw: number;
   pitch: number;
+  stance: PvpStance;
+  /** Melee treats either low stance as crouched. */
   crouch: boolean;
   alive: boolean;
   /** The vehicle they were in, or -1. */
@@ -109,7 +105,7 @@ export function yawPitchOf(dx: number, dy: number, dz: number): { yaw: number; p
   return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
 }
 
-export const eyeHeight = (crouch: boolean): number => (crouch ? EYE_CROUCH : EYE_STAND);
+export const eyeHeight = (stance: PvpStance | boolean): number => EYE[asStance(stance)];
 
 /** Metres of concrete a gun's round goes through in PVP: its own row's number, capped. 0 for anything that is not a gun. */
 export function penetrationOf(weaponId: string): number {
@@ -117,73 +113,17 @@ export function penetrationOf(weaponId: string): number {
   return def ? Math.min(MAX_PENETRATION_M, Math.max(0, def.penetration)) : 0;
 }
 
-// ---- ray tests: origin (ox, oy, oz), unit direction (dx, dy, dz). Each returns metres along the ray, or -1. ----
-
-function raySphere(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, cx: number, cy: number, cz: number, r: number): number {
-  const mx = ox - cx, my = oy - cy, mz = oz - cz;
-  const b = mx * dx + my * dy + mz * dz;
-  const c = mx * mx + my * my + mz * mz - r * r;
-  if (c <= 0) return 0;
-  if (b > 0) return -1;
-  const disc = b * b - c;
-  if (disc < 0) return -1;
-  return -b - Math.sqrt(disc);
+// Older callers supply a crouch bit. A full stance also distinguishes slides.
+function asStance(stance: PvpStance | boolean): PvpStance {
+  return typeof stance === 'boolean' ? (stance ? 'crouch' : 'stand') : stance;
 }
 
-/** A capsule standing upright: the segment (cx, y0, cz) to (cx, y1, cz), radius r. */
-function rayCapsuleY(
-  ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, cx: number, cz: number, y0: number, y1: number, r: number,
-): number {
-  let best = -1;
-  // The side: a circle in the ground plane, then a check that the hit is between the two ends.
-  const mx = ox - cx, mz = oz - cz;
-  const a = dx * dx + dz * dz;
-  if (a > 1e-9) {
-    const b = mx * dx + mz * dz;
-    const c = mx * mx + mz * mz - r * r;
-    const disc = b * b - a * c;
-    if (disc >= 0) {
-      const t = c <= 0 ? 0 : (-b - Math.sqrt(disc)) / a;
-      if (t >= 0) {
-        const y = oy + dy * t;
-        if (y >= y0 && y <= y1) best = t;
-      }
-    }
-  } else if (mx * mx + mz * mz <= r * r && oy >= y0 && oy <= y1) {
-    return 0;
-  }
-  // The two round ends.
-  const lo = raySphere(ox, oy, oz, dx, dy, dz, cx, y0, cz, r);
-  if (lo >= 0 && (best < 0 || lo < best)) best = lo;
-  const hi = raySphere(ox, oy, oz, dx, dy, dz, cx, y1, cz, r);
-  if (hi >= 0 && (best < 0 || hi < best)) best = hi;
-  return best;
-}
-
-/**
- * The zone a ray meets on a body standing at (px, py, pz), and how far along, or null. `zoneOut.dist` is the distance to
- * the body's surface, so two bodies in a line are told apart by who is in front.
- */
+/** Unit ray against the same body the shooter sees. The reported distance belongs to the winning zone. */
 export function rayVsBody(
-  ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, px: number, py: number, pz: number, crouch: boolean,
-  zoneOut: { zone: PvpHitZone; dist: number },
+  ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, px: number, py: number, pz: number,
+  stance: PvpStance | boolean, out: PvpBodyHit, yaw = 0, maxDist = Infinity,
 ): boolean {
-  const k = crouch ? HIT_VOLUMES.crouchScale : 1;
-  const V = HIT_VOLUMES;
-  // First a ball round the whole body: most rays miss most players, and this is where they are let go.
-  const reach = 1.0 * k + 0.2;
-  if (raySphere(ox, oy, oz, dx, dy, dz, px, py + 0.95 * k, pz, reach + 0.25) < 0) return false;
-  const head = raySphere(ox, oy, oz, dx, dy, dz, px, py + V.head.y * k, pz, V.head.radius);
-  const torso = rayCapsuleY(ox, oy, oz, dx, dy, dz, px, pz, py + V.torso.y0 * k, py + V.torso.y1 * k, V.torso.radius);
-  const limb = rayCapsuleY(ox, oy, oz, dx, dy, dz, px, pz, py + V.limb.y0 * k, py + V.limb.y1 * k, V.limb.radius);
-  if (head < 0 && torso < 0 && limb < 0) return false;
-  let near = Infinity;
-  if (head >= 0) near = head;
-  if (torso >= 0 && torso < near) near = torso;
-  if (limb >= 0 && limb < near) near = limb;
-  zoneOut.zone = head >= 0 ? 'head' : torso >= 0 ? 'torso' : 'limb';
-  zoneOut.dist = near;
-  return true;
+  return intersectPlayerHitbox(ox, oy, oz, dx, dy, dz, maxDist, px, py, pz, yaw, asStance(stance), out);
 }
 
 const FIELDS = 6;
@@ -198,23 +138,30 @@ export class LagCompensator {
   /** Where the next sample of each player goes, and how many it has. */
   private readonly head = new Uint8Array(LAGCOMP_PLAYERS);
   private readonly count = new Uint8Array(LAGCOMP_PLAYERS);
+  /** Survives the ring wrapping, so even a very late shot cannot be clamped into the next life. */
+  private readonly firstMs = new Float64Array(LAGCOMP_PLAYERS);
 
   // Reused on every shot.
-  private readonly pose: PoseSample = { timestampMs: 0, pos: [0, 0, 0], yaw: 0, pitch: 0, crouch: false, alive: false, vehicleSlot: -1 };
-  private readonly zone: { zone: PvpHitZone; dist: number } = { zone: 'torso', dist: 0 };
+  private readonly pose: PoseSample = { timestampMs: 0, pos: [0, 0, 0], yaw: 0, pitch: 0, stance: 'stand', crouch: false, alive: false, vehicleSlot: -1 };
+  private readonly zone: PvpBodyHit = { zone: 'torso', dist: 0 };
   private readonly rayHit: HeadlessRayHit = { hit: false, dist: 0, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, colliderHandle: 0 };
   private readonly backHit: HeadlessRayHit = { hit: false, dist: 0, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, colliderHandle: 0 };
   private readonly o = { x: 0, y: 0, z: 0 };
   private readonly d = { x: 0, y: 0, z: 0 };
 
   /** Writes one player's pose at `timestampMs`. Call it for every player at every tick, the dead included. */
-  record(slot: number, timestampMs: number, pos: readonly number[], yaw: number, pitch: number, crouch: boolean, alive: boolean, vehicleSlot = -1): void {
+  record(slot: number, timestampMs: number, pos: readonly number[], yaw: number, pitch: number, stance: PvpStance | boolean, alive: boolean, vehicleSlot = -1): void {
     if (slot < 0 || slot >= LAGCOMP_PLAYERS) return;
+    // A new life (or the end of a spawn shield) must never inherit a hittable pose from before it.
+    const last = (this.head[slot]! + LAGCOMP_SLOTS - 1) % LAGCOMP_SLOTS;
+    if (alive && this.count[slot] && !(this.flags[slot * LAGCOMP_SLOTS + last]! & F.alive)) this.clear(slot);
+    if (!this.count[slot]) this.firstMs[slot] = timestampMs;
     const i = this.head[slot]!;
     const at = (slot * LAGCOMP_SLOTS + i) * FIELDS;
     const d = this.data;
     d[at] = timestampMs; d[at + 1] = pos[0]!; d[at + 2] = pos[1]!; d[at + 3] = pos[2]!; d[at + 4] = yaw; d[at + 5] = pitch;
-    this.flags[slot * LAGCOMP_SLOTS + i] = (crouch ? 1 : 0) | (alive ? 2 : 0);
+    const body = asStance(stance);
+    this.flags[slot * LAGCOMP_SLOTS + i] = (body === 'slide' ? F.slide : body === 'crouch' ? F.crouch : 0) | (alive ? F.alive : 0);
     this.vehicles[slot * LAGCOMP_SLOTS + i] = vehicleSlot;
     this.head[slot] = (i + 1) % LAGCOMP_SLOTS;
     if (this.count[slot]! < LAGCOMP_SLOTS) this.count[slot]!++;
@@ -259,7 +206,14 @@ export class LagCompensator {
     if (slot < 0 || slot >= LAGCOMP_PLAYERS) return null;
     const n = this.count[slot]!;
     if (n === 0) return null;
-    const t = this.clampTime(targetTimeMs);
+    const pose = this.sample(slot, this.clampTime(targetTimeMs), n, out);
+    // Compare the original shot time, before clamping. A known but ineligible target must stay dead here:
+    // null would let melee fall back to the current pose. Allow for roundoff between tick * dt and repeated clock steps.
+    if (pose && targetTimeMs < this.firstMs[slot]! - 1e-4) pose.alive = false;
+    return pose;
+  }
+
+  private sample(slot: number, t: number, n: number, out?: PoseSample): PoseSample | null {
     const base = slot * LAGCOMP_SLOTS;
     const d = this.data;
     // Newest to oldest: `after` is the last sample newer than t, `before` the first at or older than it.
@@ -271,29 +225,32 @@ export class LagCompensator {
       if (ts <= t) { before = i; break; }
       after = i;
     }
-    const res = out ?? { timestampMs: 0, pos: [0, 0, 0], yaw: 0, pitch: 0, crouch: false, alive: false, vehicleSlot: -1 };
+    const res: PoseSample = out ?? { timestampMs: 0, pos: [0, 0, 0], yaw: 0, pitch: 0, stance: 'stand', crouch: false, alive: false, vehicleSlot: -1 };
     if (before < 0 && after < 0) return null;
-    // Older than everything kept (they have only just arrived), or newer than everything: the nearest sample as it is.
     if (before < 0 || after < 0) return this.read(base, before < 0 ? after : before, t, res);
     const a = (base + before) * FIELDS, b = (base + after) * FIELDS;
     const ta = d[a]!, tb = d[b]!;
     const fa = this.flags[base + before]!, fb = this.flags[base + after]!;
     const k = tb > ta ? (t - ta) / (tb - ta) : 0;
     const dx = d[b + 1]! - d[a + 1]!, dy = d[b + 2]! - d[a + 2]!, dz = d[b + 3]! - d[a + 3]!;
-    // Dead on one side of the gap, or a jump no player makes on foot: whichever sample is nearer in time, unblended.
-    if ((fa & 2) !== (fb & 2) || dx * dx + dy * dy + dz * dz > TELEPORT_M * TELEPORT_M) return this.read(base, k < 0.5 ? before : after, t, res);
+    // The client (PoseTrack.sample) snaps even diagonal teleports to the nearer snapshot.
+    if ((fa & F.alive) !== (fb & F.alive) || Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > TELEPORT_M) {
+      return this.read(base, k < 0.5 ? before : after, t, res);
+    }
     res.timestampMs = t;
     res.pos[0] = d[a + 1]! + dx * k;
     res.pos[1] = d[a + 2]! + dy * k;
     res.pos[2] = d[a + 3]! + dz * k;
     // The short way round for the yaw.
-    let turn = d[b + 4]! - d[a + 4]!;
-    turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
+    let turn = (d[b + 4]! - d[a + 4]!) % (Math.PI * 2);
+    if (turn > Math.PI) turn -= Math.PI * 2;
+    else if (turn < -Math.PI) turn += Math.PI * 2;
     res.yaw = d[a + 4]! + turn * k;
     res.pitch = d[a + 5]! + (d[b + 5]! - d[a + 5]!) * k;
     const near = k < 0.5 ? fa : fb;
-    res.crouch = (near & 1) !== 0;
-    res.alive = (fa & 2) !== 0;
+    res.stance = stanceOf(near);
+    res.crouch = res.stance !== 'stand';
+    res.alive = (fa & F.alive) !== 0;
     res.vehicleSlot = this.vehicles[base + (k < 0.5 ? before : after)]!;
     return res;
   }
@@ -305,8 +262,9 @@ export class LagCompensator {
     res.pos[0] = d[at + 1]!; res.pos[1] = d[at + 2]!; res.pos[2] = d[at + 3]!;
     res.yaw = d[at + 4]!; res.pitch = d[at + 5]!;
     const f = this.flags[base + i]!;
-    res.crouch = (f & 1) !== 0;
-    res.alive = (f & 2) !== 0;
+    res.stance = stanceOf(f);
+    res.crouch = res.stance !== 'stand';
+    res.alive = (f & F.alive) !== 0;
     res.vehicleSlot = this.vehicles[base + i]!;
     return res;
   }
@@ -322,7 +280,7 @@ export class LagCompensator {
   ): number {
     const o = this.o, d = this.d;
     d.x = dx; d.y = dy; d.z = dz;
-    let travelled = 0, budget = budgetM;
+    let travelled = 0, budget = Math.min(budgetM, MAX_PENETRATION_M);
     info.firstWall = range;
     for (let walls = 0; walls < 4; walls++) {
       o.x = ox + dx * travelled; o.y = oy + dy * travelled; o.z = oz + dz * travelled;
@@ -338,8 +296,8 @@ export class LagCompensator {
       d.x = -dx; d.y = -dy; d.z = -dz;
       const back = physics.castRay(o, d, probe, undefined, this.backHit);
       d.x = dx; d.y = dy; d.z = dz;
-      const thick = back ? probe - back.dist : 0.05;
-      if (back && back.dist <= 1e-4) return at;
+      if (!back || back.dist <= 1e-4) return at;
+      const thick = probe - back.dist;
       if (thick > budget) return at;
       budget -= thick;
       travelled = at + thick + 0.02;
@@ -380,16 +338,15 @@ export class LagCompensator {
     let shooterTeam: PvpTeam = 0;
     let known = false;
     for (const p of players) if (p.slot === shooterSlot) { shooterTeam = p.team; known = true; break; }
-    const t = this.clampTime(rewindTimeMs);
     const pose = this.pose, zone = this.zone;
     let bestSlot = -1, bestDist = stop, bestZone: PvpHitZone = 'torso';
     for (const p of players) {
       if (p.slot === shooterSlot || p.slot === opts.skipSlot || !p.alive) continue;
       // Team 0 is nobody's side: free-for-all, where everyone is a target.
       if (!opts.friendlyFire && known && shooterTeam !== 0 && p.team === shooterTeam) continue;
-      if (!this.rewindPlayer(p.slot, t, pose) || !pose.alive) continue;
+      if (!this.rewindPlayer(p.slot, rewindTimeMs, pose) || !pose.alive) continue;
       if (pose.vehicleSlot >= 0 && !(opts.exposed?.(pose.vehicleSlot) ?? false)) continue;
-      if (!rayVsBody(ox, oy, oz, dx, dy, dz, pose.pos[0], pose.pos[1], pose.pos[2], pose.crouch, zone)) continue;
+      if (!rayVsBody(ox, oy, oz, dx, dy, dz, pose.pos[0], pose.pos[1], pose.pos[2], pose.stance, zone, pose.yaw, bestDist)) continue;
       if (zone.dist >= bestDist) continue;
       bestDist = zone.dist;
       bestSlot = p.slot;

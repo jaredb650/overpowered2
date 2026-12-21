@@ -12,8 +12,8 @@
  * has no index.
  *
  * A snapshot's player is 28 bytes: position to the centimetre (int24 a coordinate, good for 83 km), velocity to 2 cm/s
- * (int16), yaw and pitch as uint16, hp and armor as uint8, flags uint16, weapon uint8, vehicle int8. Thirty-two players are
- * 911 bytes: 18.2 KB/s at 20 snapshots a second, 27.3 at 30.
+ * (int16), yaw and pitch as uint16, hp and armor as uint8, flags uint16, weapon uint8, vehicle int8, seat uint8.
+ * On foot the vehicle pair also carries melee. Thirty-two players are 911 bytes.
  *
  * `decodeC2S` and `decodeS2C` never throw: a frame that is short, long, of another version or out of range is null. What
  * they return is well formed, not trusted: the server still checks every claim, and a loadout goes through
@@ -23,11 +23,11 @@ import type { ModId, WeaponId } from '../core/gameplay';
 import type { DriveVehicleId } from '../vehicles/drive/types';
 import type {
   PvpBrainChipId, PvpCapsuleKind, PvpImplantId, PvpDamageSourceId, PvpDeathCamInfo, PvpHitZone, PvpKillEvent, PvpMatchPhase, PvpModeId, PvpMutatorId,
-  PvpObjectiveState, PvpPickupState, PvpPlayerSnapshot, PvpScoreboardRow, PvpServerInfo, PvpStreakId, PvpTeam, PvpVehicleSnapshot,
+  PvpObjectiveState, PvpPickupState, PvpPlayerSnapshot, PvpScoreboardRow, PvpServerInfo, PvpStarterWeaponId, PvpStreakId, PvpTeam, PvpVehicleSnapshot,
 } from '../pvp/types';
 
 /** Sent in HELLO and WELCOME. A server refuses a client whose number is not its own. */
-export const PVP_PROTOCOL_VERSION = 1;
+export const PVP_PROTOCOL_VERSION = 2;
 export const WIRE_MAX_SLOTS = 64;
 /** "Nobody", where a slot is expected. */
 export const WIRE_NO_SLOT = 255;
@@ -69,6 +69,7 @@ export const S2C_VOTE_STATE = 76;
 export const S2C_CHAT = 77;
 export const S2C_PONG = 78;
 export const S2C_ERROR = 79;
+export const S2C_WEAPON_KIT = 80;
 
 /** Every client to server opcode by name, for logs and tests. */
 export const C2S_OPS = {
@@ -81,7 +82,7 @@ export const S2C_OPS = {
   WELCOME: S2C_WELCOME, SNAPSHOT: S2C_SNAPSHOT, HIT_CONFIRM: S2C_HIT_CONFIRM, DAMAGE_TAKEN: S2C_DAMAGE_TAKEN, KILL_FEED: S2C_KILL_FEED,
   PICKUP_STATE: S2C_PICKUP_STATE, VEHICLE_EVENT: S2C_VEHICLE_EVENT, OBJECTIVE_STATE: S2C_OBJECTIVE_STATE, STREAK_EVENT: S2C_STREAK_EVENT,
   MATCH_STATE: S2C_MATCH_STATE, SCOREBOARD: S2C_SCOREBOARD, DEATH_CAM: S2C_DEATH_CAM, VOTE_STATE: S2C_VOTE_STATE, CHAT: S2C_CHAT,
-  PONG: S2C_PONG, ERROR: S2C_ERROR,
+  PONG: S2C_PONG, ERROR: S2C_ERROR, WEAPON_KIT: S2C_WEAPON_KIT,
 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -95,6 +96,26 @@ export const WIRE_WEAPONS = [
   'metalstorm', 'deuce', 'ultramag', 'autoraffica', 'gimlet', 'awl', 'flail', 'mgl', 'satchel', 'howitzer',
   'billhook', 'bodkin', 'autoclave', 'gaff', 'shear', 'mattock', 'tacker', 'auger', 'sprig', 'furrow', 'greatsword', 'fists',
 ] as const satisfies readonly WeaponId[];
+
+/** One byte per fitted mod. Append to each gun independently, even when the shop changes its display order. */
+export const WIRE_KIT_MODS: Readonly<Record<PvpStarterWeaponId, readonly ModId[]>> = {
+  smg: ['suppressor', 'smgMag', 'smgTape', 'smgStock', 'smgAp', 'smgHp', 'smgPlusP', 'smgLight', 'smgAkimbo'],
+  gimlet: ['gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletShort', 'gimletLong', 'gimletCarry', 'gimletHeatShield', 'gimletStock', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLight', 'gimletLam', 'gimletMagwell'],
+  harrow: ['reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowCan', 'harrowBrake', 'harrowMag', 'harrowStock', 'harrowGreen', 'harrowBlack', 'harrowPoly', 'harrowBolt', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowLight', 'harrowLam', 'harrowMagwell', 'harrowApi'],
+  shear: ['shearLight', 'shearLam', 'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearLong', 'shearShort', 'shearCan', 'shearBrake', 'shearAp', 'shearHp', 'shearPlusP', 'shearMagwell'],
+  bodkin: ['bodkinLight', 'bodkinLam', 'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw', 'bodkinMagwell'],
+  flail: ['flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailHeavy', 'flailBolt', 'flailStock', 'flailAp', 'flailHp', 'flailPlusP', 'flailLam', 'flailApi'],
+  shotgun: ['shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunLight', 'shotgunDot', 'shotgunLam', 'shotgunFlechette'],
+  thresher: ['thresherLight', 'thresherDot', 'thresherLam', 'thresherFlechette', 'thresherDragon'],
+  deuce: ['deuceQuad', 'deuceLong', 'deuceLoader', 'deuceLight', 'deuceDot', 'deuceLam', 'deuceFlechette'],
+  billhook: ['billhookLight', 'billhookDot', 'billhookLam', 'billhookTube', 'billhookSlug', 'billhookFlechette', 'billhookDragon'],
+  rivet: ['rivetMag', 'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp', 'rivetAp', 'rivetHp', 'rivetPlusP', 'rivetLight', 'rivetAkimbo', 'rivetShield', 'rivetMagwell'],
+  judge: ['judgeAp', 'judgeHp', 'judgePlusP', 'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp', 'judgeLight', 'judgeAkimbo', 'judgeShield'],
+  ultramag: ['ultramagAp', 'ultramagHp', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger', 'ultramagHyper', 'ultramagPlusP', 'ultramagLight', 'ultramagAkimbo', 'ultramagShield', 'ultramagMagwell'],
+  autoraffica: ['autorafficaAp', 'autorafficaHp', 'autorafficaPlusP', 'autorafficaMag', 'autorafficaLight', 'autorafficaAkimbo', 'autorafficaShield'],
+  tacker: ['tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock', 'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerLight', 'tackerAkimbo', 'tackerShield', 'tackerMagwell'],
+  sprig: ['sprigMag', 'sprigCan', 'sprigComp', 'sprigDot', 'sprigLam', 'sprigAp', 'sprigHp', 'sprigPlusP', 'sprigLight', 'sprigAkimbo', 'sprigShield', 'sprigMagwell'],
+};
 
 /** Where a damage source that is not a weapon starts: a source below it is `WIRE_WEAPONS[index]`. */
 export const WIRE_SOURCE_BASE = 128;
@@ -132,7 +153,8 @@ export const WIRE_PICKUP_KINDS = ['weapon', 'capsule', 'dropped', 'orbital'] as 
 export const WIRE_PICKUP_STATES = ['ready', 'respawning', 'telegraph', 'gone'] as const satisfies readonly PvpPickupState['state'][];
 export const WIRE_OBJECTIVE_KINDS = ['control_point', 'flag', 'bomb_site', 'hill'] as const satisfies readonly PvpObjectiveState['kind'][];
 
-export const WIRE_MELEE_KINDS = ['light', 'heavy', 'lunge', 'kick', 'block_on', 'block_off'] as const;
+const MELEE_ATTACKS = ['light', 'heavy', 'lunge', 'kick'] as const;
+export const WIRE_MELEE_KINDS = [...MELEE_ATTACKS, 'block_on', 'block_off', 'parry'] as const;
 export type PvpMeleeKind = (typeof WIRE_MELEE_KINDS)[number];
 export const WIRE_GADGETS = ['grenade', 'stim', 'brain_chip', 'throwback'] as const;
 export type PvpGadgetKind = (typeof WIRE_GADGETS)[number];
@@ -388,6 +410,13 @@ export interface S2CSnapshot {
   vehicles: PvpVehicleSnapshot[];
 }
 
+/** Reliable full replacement for this seat. Omitted guns are bare. An empty list also clears a departing seat. */
+export interface S2CWeaponKit {
+  op: typeof S2C_WEAPON_KIT;
+  slot: number;
+  guns: { weapon: PvpStarterWeaponId; mods: readonly ModId[] }[];
+}
+
 /** To the shooter: the server agreed the shot landed. */
 export interface S2CHitConfirm {
   op: typeof S2C_HIT_CONFIRM;
@@ -518,7 +547,7 @@ export interface S2CError {
 
 export type S2CMessage =
   | S2CWelcome | S2CSnapshot | S2CHitConfirm | S2CDamageTaken | S2CKillFeed | S2CPickupState | S2CVehicleEvent | S2CObjectiveState
-  | S2CStreakEvent | S2CMatchState | S2CScoreboard | S2CDeathCam | S2CVoteState | S2CChat | S2CPong | S2CError;
+  | S2CStreakEvent | S2CMatchState | S2CScoreboard | S2CDeathCam | S2CVoteState | S2CChat | S2CPong | S2CError | S2CWeaponKit;
 
 export type C2SOp = C2SMessage['op'];
 export type S2COp = S2CMessage['op'];
@@ -629,8 +658,14 @@ function wPlayer(p: PvpPlayerSnapshot): void {
   wU8(p.armor);
   wU16(p.flags);
   wU8(weaponToIndex(p.weaponId));
-  wI8(p.vehicleSlot);
-  wU8(p.vehicleSeat);
+  // An infantry strike and a vehicle seat are mutually exclusive. -1 is idle on foot, -2..-5 name a strike.
+  if (p.vehicleSlot === -1 && p.meleeKind !== undefined) {
+    wI8(-2 - index(MELEE_ATTACKS, p.meleeKind, 'attack'));
+    wU8(p.meleeSeq ?? 0);
+  } else {
+    wI8(p.vehicleSlot);
+    wU8(p.vehicleSeat);
+  }
   wPos(p.pos);
   wVel(p.vel);
   wTurn(p.yaw);
@@ -735,6 +770,14 @@ export function encodeS2C(msg: S2CMessage): Uint8Array {
       wU8(count(msg.players.length, WIRE_MAX_SLOTS, 'players')); wU8(count(msg.vehicles.length, WIRE_LIMITS.vehicles, 'vehicles'));
       for (const p of msg.players) wPlayer(p);
       for (const v of msg.vehicles) wVehicle(v);
+      break;
+    case S2C_WEAPON_KIT:
+      wSlot(msg.slot); wU8(count(msg.guns.length, 3, 'guns'));
+      for (const { weapon, mods } of msg.guns) {
+        const table = WIRE_KIT_MODS[weapon];
+        wWeapon(weapon); wU8(count(mods.length, table.length, 'mods'));
+        for (const mod of mods) wU8(index(table, mod, 'mod'));
+      }
       break;
     case S2C_HIT_CONFIRM:
       wU32(msg.seq); wU8(msg.victim); wSource(msg.source); wU8(index(WIRE_ZONES as readonly PvpHitZone[], msg.zone, 'zone'));
@@ -932,9 +975,22 @@ function rPlayer(r: Reader, into?: PvpPlayerSnapshot): PvpPlayerSnapshot {
   p.armor = r.u8();
   p.flags = r.u16();
   p.weaponId = r.weaponOrNull();
-  p.vehicleSlot = r.i8();
-  if (p.vehicleSlot < -1) bad();
-  p.vehicleSeat = r.u8();
+  const vehicle = r.i8(), seat = r.u8();
+  if (vehicle < -1) {
+    const kind = MELEE_ATTACKS[-2 - vehicle];
+    if (!kind) bad();
+    p.meleeKind = kind;
+    p.meleeSeq = seat;
+    p.vehicleSlot = -1;
+    p.vehicleSeat = 0;
+  } else {
+    p.vehicleSlot = vehicle;
+    p.vehicleSeat = seat;
+    if (p.meleeKind !== undefined) {
+      delete p.meleeKind;
+      delete p.meleeSeq;
+    }
+  }
   r.pos(p.pos);
   r.vel(p.vel);
   p.yaw = r.turn();
@@ -1062,6 +1118,23 @@ export function decodeS2C(data: unknown): S2CMessage | null {
 function rS2C(r: Reader): S2CMessage {
   const op = r.u8();
   switch (op) {
+    case S2C_WEAPON_KIT: {
+      const slot = r.slot();
+      const guns: S2CWeaponKit['guns'] = [];
+      for (let i = r.count(3); i > 0; i--) {
+        const weapon = r.weapon() as PvpStarterWeaponId;
+        const table = WIRE_KIT_MODS[weapon];
+        if (!table || guns.some(g => g.weapon === weapon)) bad();
+        const mods: ModId[] = [];
+        for (let j = r.count(table.length); j > 0; j--) {
+          const mod = r.of(table);
+          if (mods.includes(mod)) bad();
+          mods.push(mod);
+        }
+        guns.push({ weapon, mods });
+      }
+      return { op, slot, guns };
+    }
     case S2C_WELCOME: {
       const protocol = r.u16();
       const slot = r.slot();

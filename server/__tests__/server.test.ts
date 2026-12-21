@@ -10,13 +10,15 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  C2S_FIRE, C2S_GADGET, C2S_HELLO, C2S_INPUT, C2S_LOADOUT_SET, C2S_STREAK_REQ, C2S_VEHICLE_REQ, C2S_VOTE, PVP_BUTTON, PVP_HIT_FLAG,
+  C2S_FIRE, C2S_GADGET, C2S_HELLO, C2S_INPUT, C2S_LOADOUT_SET, C2S_MELEE, C2S_STREAK_REQ, C2S_VEHICLE_REQ, C2S_VOTE, PVP_BUTTON, PVP_HIT_FLAG,
   PVP_PROTOCOL_VERSION, S2C_CHAT, S2C_DAMAGE_TAKEN, S2C_DEATH_CAM, S2C_ERROR, S2C_HIT_CONFIRM, S2C_KILL_FEED, S2C_MATCH_STATE,
   S2C_PICKUP_STATE, S2C_SCOREBOARD, S2C_SNAPSHOT, S2C_STREAK_EVENT, S2C_VOTE_STATE, S2C_WELCOME, decodeS2C, encodeC2S, snapshotBytes,
   type C2SMessage, type S2CMessage, type S2COp,
 } from '../../src/net/pvpWire';
 import { WsRoom } from '../../src/net/wsRoom';
 import { PVP_BRAIN_CHIPS, PVP_PICKUP_TIERS, PVP_PLAYER_MAX_HP, PVP_STREAKS, PVP_WEAPON_STATS } from '../../src/pvp/balance';
+import { MOVE } from '../../src/player/tuning';
+import { PVP_INTERP_DELAY_MS, intersectPlayerHitbox, stanceOf, type PvpBodyHit } from '../../src/pvp/hitboxes';
 import { PVP_PRESETS, defaultPvpLoadout } from '../../src/pvp/loadout';
 import { PVP_MAP_IDS, PVP_MAP_LAYOUTS } from '../../src/pvp/mapLayouts';
 import { PVP_KILL_FLAG, PVP_NO_SLOT, PVP_PLAYER_FLAG, type PvpMapLayout, type PvpPickupState, type PvpTeam } from '../../src/pvp/types';
@@ -27,7 +29,7 @@ import { heartbeatBody, startServer, type RunningServer } from '../index';
 import { LOADABLE_MAP_IDS, loadPvpMap, pvpMapBounds, type LoadedPvpMap } from '../mapLoader';
 import { BotNav, botsWanted, walkable } from '../sim/bots';
 import {
-  HIT_VOLUMES, LAGCOMP_HISTORY_MS, LAGCOMP_SLOTS, LagCompensator, MAX_REWIND_MS, aimDir, penetrationOf, rayVsBody, yawPitchOf,
+  LAGCOMP_HISTORY_MS, LAGCOMP_SLOTS, LagCompensator, MAX_REWIND_MS, aimDir, eyeHeight, penetrationOf, rayVsBody, yawPitchOf,
   type LagPlayer,
 } from '../sim/lagcomp';
 import {
@@ -35,7 +37,7 @@ import {
 } from '../sim/pickups';
 import { ProjectileSystem, projectileSpec, type ProjectileDamage, type ProjectileHost, type ProjectileTarget } from '../sim/projectiles';
 import {
-  JAMMER_COUNTER_RECON_RADIUS_M, ORBITAL_LANCE_WARNING_SEC, StreakSystem, type StreakActor, type StreakDamage, type StreakEvent, type StreakHost,
+  JAMMER_COUNTER_RECON_RADIUS_M, StreakSystem, type StreakActor, type StreakDamage, type StreakEvent, type StreakHost,
 } from '../sim/streaks';
 import { SNAPSHOT_VEHICLE_CAP, VehicleSystem, type VehicleActor, type VehicleEvent, type VehicleHost } from '../sim/vehicles';
 import { PvpServerWorld, SNAPSHOT_BUDGET_BYTES, SPAWN_SHIELD_SEC, type ClientLink, type ServerPlayer } from '../sim/world';
@@ -261,7 +263,7 @@ describe('a dedicated server with two clients', () => {
     const feedBefore = a.of(S2C_KILL_FEED).length;
     // A fires at the head B had when A last saw them, stamped with that tick.
     const eye: [number, number, number] = [HERE[0], HERE[1] + 1.62, HERE[2]];
-    const head = [THERE[0], THERE[1] + HIT_VOLUMES.head.y, THERE[2]];
+    const head = [THERE[0], THERE[1] + 1.6, THERE[2]];
     const d = [head[0]! - eye[0], head[1]! - eye[1], head[2]! - eye[2]];
     const len = Math.hypot(d[0]!, d[1]!, d[2]!);
     const dir: [number, number, number] = [d[0]! / len, d[1]! / len, d[2]! / len];
@@ -670,7 +672,7 @@ describe('lag compensation', () => {
     expect(lag.rewindPlayer(1, 1000)!.pos[0]).toBeCloseTo(6, 6);
     // The future is now.
     expect(lag.rewindPlayer(1, 5000)!.pos[0]).toBeCloseTo(6, 6);
-    const out = { timestampMs: 0, pos: [0, 0, 0] as [number, number, number], yaw: 0, pitch: 0, crouch: false, alive: false, vehicleSlot: 0 };
+    const out = { timestampMs: 0, pos: [0, 0, 0] as [number, number, number], yaw: 0, pitch: 0, stance: 'stand' as const, crouch: false, alive: false, vehicleSlot: 0 };
     expect(lag.rewindPlayer(1, 950, out)).toBe(out);
     expect(out.alive).toBe(true);
     expect(out.vehicleSlot).toBe(-1);
@@ -686,39 +688,90 @@ describe('lag compensation', () => {
     expect(lag.rewindPlayer(1, -1e9)!.pos[0]).toBeCloseTo(4.5, 6);
   });
 
-  it('does not draw a line through a respawn or a death', () => {
+  it('does not charge a shot from before a respawn, shield expiry or slot change to the new life', () => {
     const lag = new LagCompensator();
-    lag.record(1, 0, [0, 0, 0], 0, 0, false, true);
-    lag.record(1, 33, [0, 0, 0], 0, 0, false, false);
-    lag.record(1, 66, [80, 0, 80], 0, 0, false, true);
-    // Between a dead sample and a live one 113 m away: the nearer of the two, never the middle of the map.
-    expect(lag.rewindPlayer(1, 40)!.pos[0]).toBe(0);
-    expect(lag.rewindPlayer(1, 40)!.alive).toBe(false);
-    expect(lag.rewindPlayer(1, 60)!.pos[0]).toBe(80);
-    expect(lag.rewindPlayer(1, 60)!.alive).toBe(true);
+    const shot = (x: number, t: number) => lag.testHitscanShot(0, [x, 1.6, 0], [0, 0, -1], 100, 'harrow', t, players, null);
+    lag.record(1, 0, [0, 0, -10], 0, 0, 'stand', true);
+    lag.record(1, 33, [0, 0, -10], 0, 0, 'stand', false);
+    expect(shot(0, 33)).toBeNull();
+    lag.record(1, 66, [2, 0, -10], 0, 0, 'stand', true);
+    expect(shot(0, 0)).toBeNull();
+    expect(shot(2, 65)).toBeNull();
+    expect(lag.rewindPlayer(1, 65)?.alive).toBe(false);
+    expect(shot(2, 66)).toMatchObject({ hitSlot: 1 });
+    lag.clear(1);
+    lag.record(1, 100, [2, 0, -10], 0, 0, 'stand', true);
+    expect(shot(2, 66)).toBeNull();
+    expect(shot(2, 100)).toMatchObject({ hitSlot: 1 });
+    // Once the ring has wrapped even a shot older than the rewind cap still belongs to the previous occupant.
+    for (let i = 1; i <= 80; i++) lag.record(1, 100 + i * 33, [2, 0, -10], 0, 0, 'stand', true);
+    expect(shot(2, 66)).toBeNull();
+    expect(shot(2, 100)).toMatchObject({ hitSlot: 1 });
   });
 
-  it('tells a head from a torso from a limb, and reports where the round landed', () => {
-    const V = HIT_VOLUMES;
-    expect([V.head.radius, V.torso.radius, V.limb.radius]).toEqual([0.22, 0.34, 0.4]);
+  it('snaps a diagonal teleport to the nearer pose just as the client does', () => {
     const lag = new LagCompensator();
-    lag.record(0, 1000, [0, 0, 0], 0, 0, false, true);
-    lag.record(1, 1000, [0, 0, -10], 0, 0, false, true);
-    const shot = (y: number, x = 0) => lag.testHitscanShot(0, [x, y, 0], [0, 0, -1], 100, 'harrow', 1000, players, null);
-    expect(shot(1.62)).toMatchObject({ hitSlot: 1, zone: 'head' });
-    expect(shot(1.62)!.dist).toBeCloseTo(10 - 0.22, 3);
-    expect(shot(1.62)!.point[2]).toBeCloseTo(-10 + 0.22, 3);
-    expect(shot(1.15)).toMatchObject({ zone: 'torso' });
-    expect(shot(0.2)).toMatchObject({ zone: 'limb' });
-    // Past the torso's edge but inside the arms.
-    expect(shot(1.1, 0.37)).toMatchObject({ zone: 'limb' });
-    expect(shot(1.1, 0.45)).toBeNull();
-    expect(shot(2.0)).toBeNull();
-    // A crouching player is shorter: the same shot goes over them.
-    lag.record(1, 1033, [0, 0, -10], 0, 0, true, true);
-    lag.record(0, 1033, [0, 0, 0], 0, 0, false, true);
-    expect(lag.testHitscanShot(0, [0, 1.62, 0], [0, 0, -1], 100, 'harrow', 1033, players, null)).toBeNull();
-    expect(lag.testHitscanShot(0, [0, 1.62 * V.crouchScale, 0], [0, 0, -1], 100, 'harrow', 1033, players, null)).toMatchObject({ zone: 'head' });
+    lag.record(1, 0, [0, 0, -10], 0, 0, 'stand', true);
+    lag.record(1, 100, [7, 0, -17], 1, 0, 'slide', true);
+    expect(lag.rewindPlayer(1, 49)).toMatchObject({ pos: [0, 0, -10], stance: 'stand', yaw: 0 });
+    expect(lag.rewindPlayer(1, 50)).toMatchObject({ pos: [7, 0, -17], stance: 'slide', yaw: 1 });
+    expect(lag.testHitscanShot(0, [3.5, 0.72, 0], [0, 0, -1], 100, 'harrow', 50, players, null)).toBeNull();
+  });
+
+  it('matches client and Quick Host zones and surface distances on grazing shots in every stance', () => {
+    const lag = new LagCompensator();
+    const client: PvpBodyHit = { zone: 'torso', dist: 0 };
+    const side = Math.PI / 2;
+    for (const [stance, yaw, x, y, zone] of [
+      ['stand', 0, 0, 1.6, 'head'],
+      ['stand', 0, 0.169, 1.6, 'head'],
+      ['stand', 0, 0.171, 1.6, null],
+      ['stand', 0, 0.269, 1.05, 'torso'],
+      ['stand', 0, 0.271, 1.05, null],
+      ['stand', 0, 0.37, 1.36, 'limb'],
+      ['stand', 0, 0.37, 1.1, null],
+      ['stand', 0, 0.15, 0.2, 'limb'],
+      ['stand', 0, 0, 0.2, null],
+      ['crouch', side, -0.3, 0.97, 'head'],
+      ['crouch', side, -0.471, 0.97, null],
+      ['crouch', 0, 0, 1.2, null],
+      ['slide', side, 0.46, 0.72, 'head'],
+      ['slide', side, -0.9, 0.2, 'limb'],
+      ['slide', -side, 0.46, 0.72, null],
+      ['slide', 0, 0, 1.05, null],
+    ] as const) {
+      lag.record(1, 1000, [0, 0, -10], yaw, 0, stance, true);
+      const drawn = intersectPlayerHitbox(x, y, 0, 0, 0, -1, 100, 0, 0, -10, yaw, stance, client);
+      const hit = lag.testHitscanShot(0, [x, y, 0], [0, 0, -1], 100, 'harrow', 1000, players, null);
+      expect(drawn ? client.zone : null, [stance, yaw, x, y].join(' ')).toBe(zone);
+      expect(hit?.zone ?? null).toBe(zone);
+      if (drawn) {
+        expect(hit!.dist).toBeCloseTo(client.dist, 8);
+        expect(hit!.point[2]).toBeCloseTo(-client.dist, 8);
+      }
+    }
+  });
+
+  it('rewinds the slide and interpolates yaw across the wrap, with the nearer stance winning', () => {
+    const lag = new LagCompensator();
+    lag.record(1, 900, [0, 0, -10], Math.PI - 0.7, 0, 'crouch', true);
+    lag.record(1, 1000, [0, 0, -10], -Math.PI + 0.7, 0, 'slide', true);
+    lag.record(1, 1100, [1, 0, -10], 0, 0, 'stand', true);
+    expect(lag.rewindPlayer(1, 949)?.stance).toBe('crouch');
+    expect(lag.rewindPlayer(1, 950)).toMatchObject({ yaw: Math.PI, stance: 'slide', crouch: true });
+    const shot = (t: number) => lag.testHitscanShot(0, [0, 0.72, 0], [0, 0, -1], 100, 'harrow', t, players, null);
+    expect(shot(950)).toMatchObject({ hitSlot: 1, zone: 'head' });
+    expect(shot(950)!.dist).toBeCloseTo(10 + 0.46 - 0.17, 6);
+    expect(shot(1000)?.zone).not.toBe('head');
+    expect(shot(1100)).toBeNull();
+  });
+
+  it('uses the same interpolation delay and eye heights as the game, including slide over crouch', () => {
+    expect(DEFAULT_CONFIG.interpDelayMs).toBe(PVP_INTERP_DELAY_MS);
+    expect(makeConfig({ interpDelayMs: 50 }).interpDelayMs).toBe(50);
+    expect(eyeHeight(stanceOf(PVP_PLAYER_FLAG.alive))).toBe(MOVE.eyeStand);
+    expect(eyeHeight(stanceOf(PVP_PLAYER_FLAG.crouch))).toBe(MOVE.eyeCrouch);
+    expect(eyeHeight(stanceOf(PVP_PLAYER_FLAG.slide | PVP_PLAYER_FLAG.crouch))).toBe(MOVE.eyeSlide);
   });
 
   it('judges a shot against where the target was, not where they are', () => {
@@ -782,6 +835,23 @@ describe('lag compensation', () => {
       expect(penetrationOf('sabot')).toBeGreaterThan(penetrationOf('smg'));
       expect(penetrationOf('vehicle_mg')).toBe(0);
       void wall;
+    } finally {
+      map.dispose();
+    }
+  });
+
+  it('cannot award a head behind cover using the nearer edge of a sliding torso', async () => {
+    const map = await loadPvpMap('sandglass');
+    try {
+      const lag = new LagCompensator();
+      lag.record(1, 900, [-16, 0, -26], 0, 0, 'slide', true);
+      lag.record(1, 1000, [-15, 0, -26], 0, 0, 'stand', true);
+      const shot = () => lag.testHitscanShot(0, [-16, 0.72, -36], [0, 0, 1], 100, 'smg', 900, players, map.physics, { penetrationM: 0 });
+      expect(shot()?.zone).toBe('head');
+      expect(shot()!.dist).toBeCloseTo(10 + 0.46 - 0.17, 6);
+      map.physics.addStaticBox(-16, 1, -26, 1, 1, 0.05);
+      map.physics.flushQueries();
+      expect(shot()).toBeNull();
     } finally {
       map.dispose();
     }
@@ -1499,7 +1569,7 @@ describe('streaks and brain chips', () => {
     const under = add(1, 2, [50, 0, 0]), clear = add(2, 2, [58, 0, 0]);
     system.grant(0, 'orbital_lance');
     system.request(0, 'orbital_lance', [50, 0, 0], 0);
-    expect(ORBITAL_LANCE_WARNING_SEC).toBe(2.5);
+    expect(PVP_STREAKS.orbital_lance.warningSec).toBe(2.5);
     expect(events.at(-1)).toMatchObject({ event: 'called', streak: 'orbital_lance' });
     expect(events.at(-1)!.durationMs).toBe(8500);
     // Two and a half seconds of warning: nobody is hurt.
@@ -1520,6 +1590,32 @@ describe('streaks and brain chips', () => {
     run(4);
     expect(kinds(events, 'orbital_lance').at(-1)).toBe('ended');
     expect(kinds(events, 'orbital_lance').filter(k => k === 'active').length).toBeGreaterThan(10);
+  });
+
+  it('flies below the Docket 2 lid, respects tunnel cover and can be shot from the court', async () => {
+    const map = await loadPvpMap('sandglass');
+    try {
+      const { system, host, shells, add, run } = rig();
+      Object.assign(host, { physics: map.physics, layout: map.layout, bounds: map.bounds });
+      add(0, 1, [0, 0, 36], ['recon_drone', 'airstrike', 'ac130']);
+      const enemy = add(1, 2, [-44, 0, 20]); // B tunnels
+      system.grant(0, 'ac130');
+      expect(system.request(0, 'ac130', [0, 0, 0], 0).ok).toBe(true);
+      run(9);
+      expect(shells).toHaveLength(0);
+
+      enemy.pos = [0, 0, 36];
+      for (let i = 0; i < 260 && !shells.length; i++) run(0.1);
+      expect(shells.length).toBeGreaterThan(0);
+      const ship = system.instances[0]!;
+      const eye = { x: 0, y: 1.2, z: 36 };
+      const [x, y, z] = ship.pos;
+      expect(map.physics.hasLineOfSight(eye, { x, y, z })).toBe(true);
+      const d = Math.hypot(x, y - eye.y, z - eye.z);
+      expect(system.raycast([0, eye.y, 36], [x / d, (y - eye.y) / d, (z - eye.z) / d], d, enemy)?.id).toBe(ship.id);
+    } finally {
+      map.dispose();
+    }
   });
 
   it('circles an AC-130 for 35 s that three Quiver hits bring down, and ends the match with a Tactical Nuke', () => {
@@ -2175,6 +2271,28 @@ describe('the world, stepped by hand', () => {
     expect(world.counters.exceptions).toBe(0);
   });
 
+  it.each([30, 60])('rewinds the recorded slide from the fire tick at %i Hz and fires from the sliding eye', async tickRate => {
+    const world = await make({ tickRate });
+    const a = stock(world, 'ONE'), b = stock(world, 'TWO');
+    steps(world, SPAWN_SHIELD_SEC + 0.6);
+    const pa = a.player, pb = b.player;
+    pa.pos = [-16, 0, -36];
+    pa.flags = pb.flags = PVP_PLAYER_FLAG.slide | PVP_PLAYER_FLAG.crouch;
+    pb.pos = [-16.58, 0, -27];
+    pb.yaw = Math.PI / 2;
+    steps(world, 0.2);
+    // B's head lined up with A's eye 100 ms before the snapshot, then B got up and moved.
+    pb.pos[0] += 1;
+    pb.yaw = 0;
+    pb.flags = 0;
+    steps(world, PVP_INTERP_DELAY_MS / 1000);
+    const tick = world.tick;
+    steps(world, 0.1);
+    // A far-off origin forces the authoritative eye. Neither the crouch eye nor the standing eye hits this head.
+    a.send2({ op: C2S_FIRE, seq: 11, tick, weaponId: 'smg', origin: [0, 0, 0], dir: [0, 0, 1], pelletSeed: 1, alt: false, charge: 0 });
+    expect(a.of(S2C_HIT_CONFIRM).at(-1)).toMatchObject({ seq: 11, victim: pb.slot, zone: 'head' });
+  });
+
   it('fills up with bots, and they give their seats to people', async () => {
     const world = await make({ bots: 6, maxPlayers: 8 });
     steps(world, 1.2);
@@ -2248,6 +2366,58 @@ describe('the world, stepped by hand', () => {
     expect(ctf.counters.exceptions).toBe(0);
   });
 
+  it('resolves only equipped melee, blocks cover and replays, and broadcasts misses and the actual kill weapon', async () => {
+    const world = await make();
+    const a = stock(world, 'ONE'), b = stock(world, 'TWO');
+    steps(world, SPAWN_SHIELD_SEC + 0.6);
+    const pa = a.player, pb = b.player;
+    pa.pos = [-16, 0, -36];
+    pb.pos = [-16, 0, -34.6];
+    steps(world, 0.4);
+    const equip = (seq: number, weaponId: 'fists' | 'knife' | 'smg'): void => a.send2({
+      op: C2S_INPUT, seq, tick: world.tick, pos: [-16, 0, -36], vel: [0, 0, 0], yaw: Math.PI, pitch: 0,
+      flags: PVP_PLAYER_FLAG.blocking, buttons: PVP_BUTTON.melee, moveX: 0, moveZ: 0, weaponId,
+    });
+    const swing = (seq: number, weaponId: 'fists' | 'knife' | 'smg', kind: 'light' | 'heavy' | 'kick'): void =>
+      a.send2({ op: C2S_MELEE, seq, tick: world.tick, weaponId, kind, origin: [99, 99, 99], dir: [0, 0, 1] });
+    equip(1, 'smg');
+    swing(1, 'knife', 'heavy');
+    swing(2, 'smg', 'heavy');
+    expect(pa.meleeSeq).toBe(0);
+    equip(2, 'fists');
+    const wall = world.map.physics.addStaticBox(-16, 1, -35.3, 1, 1.1, 0.1);
+    world.map.physics.flushQueries();
+    steps(world, 0.2);
+    swing(3, 'fists', 'light');
+    steps(world, 0.2);
+    const record = a.of(S2C_SNAPSHOT).at(-1)!.players.find(x => x.slot === pa.slot)!;
+    expect(record).toMatchObject({ weaponId: 'fists', meleeKind: 'light', meleeSeq: 1 });
+    expect(record.flags & PVP_PLAYER_FLAG.blocking).toBe(0);
+    expect(pb.hp).toBe(150);
+    world.map.physics.world.removeCollider(wall, false);
+    world.map.physics.flushQueries();
+    steps(world, 0.25);
+    swing(3, 'fists', 'light');
+    expect(pb.hp).toBe(150);
+    swing(4, 'fists', 'light');
+    expect(pb.hp).toBe(110);
+    equip(3, 'smg');
+    swing(5, 'smg', 'kick');
+    expect(pb.hp).toBe(110);
+    steps(world, 0.25);
+    swing(6, 'smg', 'kick');
+    expect(pb.hp).toBe(65);
+    expect(a.of(S2C_HIT_CONFIRM).at(-1)).toMatchObject({ source: 'kick', seq: 6 });
+    steps(world, 0.6);
+    equip(4, 'knife');
+    swing(7, 'knife', 'heavy');
+    expect(a.of(S2C_HIT_CONFIRM)).toHaveLength(3);
+    const kill = b.of(S2C_KILL_FEED).at(-1)!.kill;
+    expect(kill).toMatchObject({ source: 'knife', killer: pa.slot, victim: pb.slot });
+    expect(kill.flags & PVP_KILL_FLAG.melee).toBeTruthy();
+    expect(kill.flags & PVP_KILL_FLAG.sever).toBe(0);
+  });
+
   it('judges a shotgun by its pellets, a guard by its meter and a grenade by its fuse', async () => {
     const world = await make();
     const a = stock(world, 'ONE'), b = stock(world, 'TWO');
@@ -2283,7 +2453,9 @@ describe('the world, stepped by hand', () => {
     // B raises the katana, facing A (yaw 0 looks down -z, where A stands): rifle rounds are stopped, and the guard wears down.
     face(5);
     pb.hp = 150;
-    b.send2({ op: 4, seq: 1, tick: world.tick, weaponId: 'sword', kind: 'block_on', origin: [0, 0, 0], dir: [0, 0, -1] });
+    b.send2({ op: C2S_INPUT, seq: 1, tick: world.tick, pos: [-16, 0, -31], vel: [0, 0, 0], yaw: 0, pitch: 0,
+      flags: 0, buttons: 0, moveX: 0, moveZ: 0, weaponId: 'sword' });
+    b.send2({ op: C2S_MELEE, seq: 1, tick: world.tick, weaponId: 'sword', kind: 'block_on', origin: [0, 0, 0], dir: [0, 0, -1] });
     expect(pb.blocking).toBe(true);
     const guard = pb.guard;
     a.send2({ op: C2S_FIRE, seq: 4, tick: world.tick, weaponId: 'smg', origin: eye, dir: [0, 0, 1], pelletSeed: 0, alt: false, charge: 0 });

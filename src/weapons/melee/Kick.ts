@@ -718,6 +718,7 @@ export class Kick {
     if (this.timer >= spec.impactAt) {
       const first = !this.landed;
       this.landed = true;
+      if (first && this.ctx.pvp?.active) this.ctx.events.emit('melee:contact', { weapon: this.ctx.weapons.current, kind: 'kick' });
       if (first) this.puntDead(spec);
       if (!arc && (this.timer <= spec.liveEnd || first)) this.scanKick(spec);
       if (first && this.hitCount === 0 && this.punted && this.puntOut.length > 0) this.feltDead();

@@ -34,11 +34,10 @@ import type {
   PvpBrainChipId, PvpDamageSourceId, PvpFacilityKind, PvpMapLayout, PvpPickupWeaponId, PvpStreakId, PvpTeam,
 } from '../../src/pvp/types';
 import type { HeadlessPhysics } from '../../src/world/kit/nullKit';
+import { LID as SANDGLASS_LID } from '../../src/world/map/sandglass/plan';
 import { aimDir, EYE_STAND, type Vec3 } from './lagcomp';
 import { projectileSpec, type BlastSpec, type ProjectileSpec } from './projectiles';
 
-/** Seconds the Orbital Lance's pillar stands before the beam: long enough to run from. */
-export const ORBITAL_LANCE_WARNING_SEC = 2.5;
 /** A Signal Jammer also hides team mates this close from a recon sweep. */
 export const JAMMER_COUNTER_RECON_RADIUS_M = 12;
 /** Metres overhead within which something solid is a roof. Further up is the map's own lid, which is sky to a streak (`openSky`). */
@@ -360,7 +359,7 @@ export class StreakSystem {
 
     s.banked.delete(id);
     const now = host.timeMs;
-    const warning = (id === 'orbital_lance' ? ORBITAL_LANCE_WARNING_SEC : def.warningSec) * 1000;
+    const warning = def.warningSec * 1000;
     const inst: StreakInstance = {
       id: this.nextId, streak: id, owner: slot, team: actor.team, pos, mark: [pos[0], pos[1], pos[2]], yaw, startMs: now + warning,
       endMs: now + warning + def.durationSec * 1000, hp: 0, maxHp: 0, radius: 0, started: false, fire: 0, fire2: 0, count: 0, angle: 0, toldMs: 0,
@@ -398,7 +397,9 @@ export class StreakSystem {
   private gunshipAt(angle: number, cx: number, cz: number): Vec3 {
     const b = this.host.bounds;
     const r = Math.min(140, Math.max(30, Math.min(b.x1 - b.x0, b.z1 - b.z0) * 0.4));
-    return [cx + Math.cos(angle) * r, Math.min(b.y1 - 6, Math.max(60, b.y0 + 110)), cz + Math.sin(angle) * r];
+    // Keep the whole 7 m hit sphere under Docket 2's containment lid so shells and return fire share a clear path.
+    const ceiling = this.host.layout.mapId === 'sandglass' ? SANDGLASS_LID - 8 : b.y1 - 6;
+    return [cx + Math.cos(angle) * r, Math.min(ceiling, Math.max(60, b.y0 + 110)), cz + Math.sin(angle) * r];
   }
 
   // ---- every tick ----

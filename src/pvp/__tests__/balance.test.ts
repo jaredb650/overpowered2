@@ -23,10 +23,10 @@ const TIER_1 = ['awl', 'mgl', 'satchel', 'kiln', 'stakegun', 'gaff', 'mattock', 
 const TIER_2 = ['rocket', 'quiver', 'piledriver', 'buzzsaw', 'autoclave'];
 const TIER_3 = ['sabot', 'autocannon', 'lance', 'howitzer', 'metalstorm'];
 const PICKUPS = [...TIER_1, ...TIER_2, ...TIER_3] as PvpPickupWeaponId[];
-/** The other things on key 5. PVP issues the katana and nothing else. */
-const OTHER_MELEE = ['fists', 'knife', 'crowbar', 'shovel', 'baton'];
-/** Weapons of the game not in PvP yet: no loadout row, no pickup (Furrow, Claymore). */
-const NOT_IN_PVP = ['furrow', 'greatsword'];
+/** Key 4 alongside the katana. */
+const OTHER_MELEE = ['greatsword', 'fists', 'knife', 'crowbar', 'shovel', 'baton'];
+/** Weapons of the game not in PvP yet: no loadout row, no pickup. */
+const NOT_IN_PVP = ['furrow'];
 const ALL_STAT_IDS = Object.keys(PVP_WEAPON_STATS) as PvpWeaponStatId[];
 
 describe('the player', () => {
@@ -62,11 +62,12 @@ describe('PVP_WEAPON_STATS', () => {
     for (const id of ['frame_light', 'frame_heavy', 'frame_missile', 'frame_melee']) expect(PVP_WEAPON_STATS).toHaveProperty(id);
   });
 
-  it('places every weapon of the game: a starter, a pickup, the katana, or a melee PVP does not issue', () => {
+  it('places every weapon of the game: a starter, a pickup, melee or excluded', () => {
     const placed = new Set<string>([...STARTERS, ...PICKUPS, 'sword', ...OTHER_MELEE, ...NOT_IN_PVP]);
     for (const id of Object.keys(WEAPONS)) expect(placed.has(id), `${id} has no place in PVP`).toBe(true);
     expect(placed.size).toBe(Object.keys(WEAPONS).length);
-    for (const id of [...OTHER_MELEE, ...NOT_IN_PVP]) expect(PVP_WEAPON_STATS).not.toHaveProperty(id);
+    for (const id of OTHER_MELEE) expect(PVP_WEAPON_STATS).toHaveProperty(id);
+    for (const id of NOT_IN_PVP) expect(PVP_WEAPON_STATS).not.toHaveProperty(id);
   });
 
   it('fills in every field of every row with a usable number', () => {

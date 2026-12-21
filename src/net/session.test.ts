@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const made = vi.hoisted(() => vi.fn());
-vi.mock('./remote', () => ({ PROPS: ['smg'], friendTorches: () => [], RemotePlayer: class {
+vi.mock('./remote', () => ({ AKIMBO_TAG: '-ak', PROPS: ['smg'], friendTorches: () => [], RemotePlayer: class {
   dispose = vi.fn(); push = vi.fn(); update = vi.fn();
   constructor(_ctx: unknown, readonly player: unknown) { made(this); }
 } }));
@@ -15,6 +15,7 @@ const view = vi.hoisted(() => ({ showLost: vi.fn(), setLostFoot: vi.fn(), setLin
 vi.mock('./sessionHud', () => ({ SessionHud: class { showLost = view.showLost; setLostFoot = view.setLostFoot; setLine = view.setLine; showGate = view.showGate; hideGate = view.hideGate; paintGate = view.paintGate; dispose = view.dispose; } }));
 vi.mock('./coopHud', () => ({ CoopHud: class { update = vi.fn(); dispose = vi.fn(); showEnd = vi.fn(); } }));
 import type { Ctx } from '../core/contracts';
+import { DOING } from './pose';
 import { CoopSession, LOST_BOARD_MS, TOO_SLOW } from './index';
 import type { Lobby, LobbyPlayer } from './lobby';
 
@@ -53,6 +54,21 @@ describe('remote match lifecycle', () => {
     await session.init(); session.begin(); lobby.onChange(); session.leave();
     expect(ended).toHaveBeenCalledOnce(); expect(ended.mock.calls[0]![0]).toContain('host left');
     expect(lobby.leave).toHaveBeenCalledOnce(); expect(made).not.toHaveBeenCalled();
+  });
+  it('replicates active mods and aim, keeping the second gun tag even for temporary akimbo', async () => {
+    const { session, lobby, ctx } = setup();
+    await session.init(); session.begin();
+    const now = vi.spyOn(performance, 'now').mockReturnValue(100);
+    Object.assign(ctx.weapons, { fitted: new Set(['swordEnergy', 'smgAkimbo', 'smgLight']), aim: 0.8, akimbo: true });
+    session.update();
+    expect(lobby.sendPose).toHaveBeenLastCalledWith(expect.objectContaining({ weapon: 'smg-ak', mods: ['smgAkimbo', 'smgLight'], flags: DOING.ads }));
+    Object.assign(ctx.weapons, { fitted: new Set(['swordEnergy']), aim: 0.1 });
+    now.mockReturnValue(150); session.update();
+    expect(lobby.sendPose).toHaveBeenLastCalledWith(expect.objectContaining({ weapon: 'smg-ak', mods: [], flags: 0 }));
+    Object.assign(ctx.weapons, { current: 'sword', akimbo: false });
+    now.mockReturnValue(200); session.update();
+    expect(lobby.sendPose).toHaveBeenLastCalledWith(expect.objectContaining({ weapon: 'sword', mods: ['swordEnergy'] }));
+    session.leave();
   });
   it('sends at 20 Hz, with no backlog burst after a stall, and streams an idle pose under menus', async () => {
     const { session, lobby } = setup(); await session.init(); session.begin();

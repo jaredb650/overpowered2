@@ -10,7 +10,7 @@ import { WEAPONS } from '../../weapons/data';
 import { MODS } from '../../weapons/mods';
 import { PVP_IMPLANT_ORDER, PVP_PICKUP_TIERS, PVP_PICKUP_WEAPONS, PVP_STREAKS } from '../balance';
 import {
-  PVP_ISSUED_MELEE, PVP_LOADOUT_KEY, PVP_MAX_PRESETS, PVP_PISTOLS, PVP_PRESETS, PVP_PRESETS_KEY, PVP_RIFLES, PVP_SHOTGUNS,
+  PVP_ISSUED_MELEE, PVP_MELEE, drawMelee, PVP_LOADOUT_KEY, PVP_MAX_PRESETS, PVP_PISTOLS, PVP_PRESETS, PVP_PRESETS_KEY, PVP_RIFLES, PVP_SHOTGUNS,
   PVP_STARTER_WEAPONS, clonePvpLoadout, defaultPvpLoadout, isPvpStarter, loadLoadout, loadPresets, loadoutMods, loadoutWeapons,
   modConflict, modsFor, saveLoadout, savePresets, validateBrainChip, validateImplants, validateLoadout, validateStreaks,
   validateWeaponMods,
@@ -364,9 +364,25 @@ describe('validateLoadout', () => {
     expect(PVP_PRESETS[0]!.implants).toHaveLength(2);
   });
 
+  it('defaults legacy kits to the sword and cycles every melee weapon from any preferred draw', () => {
+    expect(validateLoadout({}).loadout.melee).toBe('sword');
+    expect(validateLoadout({ melee: 'smg' }).loadout.melee).toBe('sword');
+    expect(PVP_MELEE.slice().sort()).toEqual(Object.values(WEAPONS).filter(w => w.mode === 'melee').map(w => w.id).sort());
+    for (const melee of PVP_MELEE) {
+      const kit = validateLoadout({ melee }).loadout;
+      expect(loadoutWeapons(kit)[3]).toBe(melee);
+      const seen = new Set<WeaponId>();
+      let held = drawMelee('smg', kit.melee);
+      expect(held).toBe(melee);
+      for (const _ of PVP_MELEE) { seen.add(held); held = drawMelee(held, kit.melee); }
+      expect(held).toBe(melee);
+      expect(seen.size).toBe(PVP_MELEE.length);
+    }
+  });
+
   it('lists what a loadout puts in the hands', () => {
     const l = PVP_PRESETS[4]!;
-    expect(loadoutWeapons(l)).toEqual(['flail', 'shotgun', 'ultramag', 'sword']);
+    expect(loadoutWeapons(l)).toEqual(['flail', 'shotgun', 'ultramag', ...PVP_MELEE]);
     expect(loadoutMods(l)).toHaveLength(l.rifleMods.length + l.shotgunMods.length + l.pistolMods.length);
     for (const m of loadoutMods(l)) expect(loadoutWeapons(l)).toContain(MODS[m].weapon);
   });

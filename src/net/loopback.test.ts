@@ -4,7 +4,7 @@ import { LaneRoom } from './lanes';
 import { loopWire, type Bus, type BusFactory } from './loopback';
 import { carryNet, loopbackOn } from './mode';
 import { NetSim, simText } from './netsim';
-import { encodePose, type Pose } from './pose';
+import { DOING, encodePose, type Pose } from './pose';
 import type { LobbyRooms, NetError } from './room';
 
 /** A BroadcastChannel in memory: every bus of one name hears what the others post, as a copy, when `flush` runs. */
@@ -221,12 +221,13 @@ describe('loopback transport', () => {
     await settle(hub);
     expect(started).toBe('crucible');
 
-    const seen: [string, number][] = [];
-    host.onPose = (id, p) => seen.push([id, p.seq]);
-    other.onPose = (id, p) => seen.push([`relayed:${id}`, p.seq]);
-    guest.sendPose(pose(7));
+    const seen: [string, Pose][] = [];
+    host.onPose = (id, p) => seen.push([id, p]);
+    other.onPose = (id, p) => seen.push([`relayed:${id}`, p]);
+    const equipped: Pose = { ...pose(7), weapon: 'smg-ak', mods: ['smgAkimbo', 'smgLight'], flags: DOING.ads };
+    guest.sendPose(equipped);
     await settle(hub);
-    expect(seen).toEqual([['g1', 7], ['relayed:g1', 7]]);
+    expect(seen).toEqual([['g1', equipped], ['relayed:g1', equipped]]);
     expect(host.behind('g1')).toBe(false);
 
     guest.leave();

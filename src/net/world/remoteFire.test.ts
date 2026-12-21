@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Ctx, GameEvents } from '../../core/contracts';
 import type { FireNote, MeleeFx, ProjectileSpec } from '../../core/gameplay';
 import { SeededRandom, randomInCone, randomInConeExact } from '../../core/math';
+import { makeRange } from '../../weapons/testkit';
 import { DOING } from '../pose';
 import type { WorldEvent } from '../worldProtocol';
 import type { WorldContext } from './context';
@@ -174,6 +175,49 @@ describe('a shot on the wire', () => {
       { kind: 'grab', alt: false, uid: 41, dist: 5.25 }, { kind: 'grab', alt: false, uid: 0, dist: 3 },
       { kind: 'grab', alt: false, uid: 0, dist: 0 }, { kind: 'grab', alt: false, uid: 0, dist: 0 },
     ]);
+  });
+
+  it('relays the actual guest punch and its modified duration, clearing optional details on older swings', async () => {
+    const guest = side(false, 1), host = side(true, 0), other = side(false, 2);
+    other.remote.player.slot = 1;
+    const r = await makeRange();
+    r.weapons.setLoadout(['fists']);
+    r.run(0.25);
+    r.weapons.modifiers.fireRate = 2;
+    const swing = vi.spyOn(r.ctx.viewmodel, 'swing');
+    guest.weapons.current = 'fists';
+    r.ctx.events.on('weapon:fired', event => guest.emit('weapon:fired', event));
+    r.input.simulate('left', true);
+    r.input.simulate('fire', true);
+    r.run(0.3);
+    r.input.simulate('fire', false);
+    r.run(0.04);
+    const event = guest.sent.find(e => e.t === 'fire')!;
+    expect(event).toMatchObject({ weapon: 'fists', k: 'swing', move: 'heavyLeft' });
+    expect(event.duration).toBeCloseTo(swing.mock.calls[0]![1], 4);
+    for (const sent of guest.sent) host.hear(sent);
+    for (const sent of host.relayed) other.hear(sent);
+    for (const watcher of [host.watcher, other.watcher]) {
+      expect(watcher.fire.mock.calls[0]![3]).toMatchObject({ swing: { move: 'heavyLeft', duration: event.duration } });
+    }
+    host.hear({ ...event, move: '__proto__', duration: Infinity });
+    const clean = host.relayed.at(-1) as FireEvent;
+    expect(clean.move).toBeUndefined();
+    expect(clean.duration).toBeUndefined();
+    other.hear(clean);
+    expect(other.watcher.fire.mock.calls.at(-1)![3].swing.move).toBeUndefined();
+    expect(other.watcher.fire.mock.calls.at(-1)![3].swing.duration).toBeUndefined();
+  });
+
+  it('keeps a first shot near the latest pose even before the body has moved there', () => {
+    const host = side(true, 0);
+    Object.assign(host.remote, { buffer: { latest: () => ({ pose: { position: [100, 0, 0], move: 'walk' } }) } });
+    const shot: FireEvent = { t: 'fire', weapon: 'knife', origin: [100, 1.62, 0], dir: [0, 0, -1], k: 'swing' };
+    host.hear(shot);
+    host.hear({ ...shot, origin: [0, 1.62, 0] });
+    host.hear({ ...shot, dir: [0, 0, 0] });
+    expect(host.watcher.fire).toHaveBeenCalledOnce();
+    expect(host.relayed).toEqual([{ ...shot, slot: 1 }]);
   });
 
   it('a swing carries its sound, its weight and the energy blade; junk in those fields is dropped', () => {
@@ -473,6 +517,49 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
       expect(watch.fire.mock.invocationCallOrder[0]).toBeLessThan(watch.hold.mock.invocationCallOrder[1]!);
       expect(watch.hold.mock.invocationCallOrder[1]).toBeLessThan(watch.fire.mock.invocationCallOrder[1]!);
     }
+  });
+
+  it('does not give a new body the kit of a forgotten connection in its slot', () => {
+    const host = side(true, 0);
+    host.hear({ t: 'held', weapon: 'sword', mods: ['swordEnergy'] });
+    expect(host.watcher.hold).toHaveBeenCalledOnce();
+    host.fire.forgetPeer('guest');
+    host.watcher.held = false;
+    host.fire.update();
+    expect(host.watcher.hold).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a fresh pose when the guest has gone stale', () => {
+    const host = side(true, 0, true);
+    let stale = true;
+    Object.assign(host.remote, { buffer: { stale: () => stale } });
+    host.arrive();
+    host.hear({ t: 'fire', weapon: 'fists', origin: [0, 1.6, 0], dir: [0, 0, -1], k: 'swing' });
+    host.expire(1200);
+    expect(host.watcher.fire).not.toHaveBeenCalled();
+    stale = false;
+    host.expire(1250);
+    expect(host.watcher.fire).toHaveBeenCalledOnce();
+  });
+
+  it('drops expired attacks even when the body returns before the first update after a stall', () => {
+    const host = side(true, 0, true);
+    const shot: FireEvent = { t: 'fire', weapon: 'sword', origin: [0, 1.6, 0], dir: [0, 0, -1], k: 'swing' };
+    host.hear({ t: 'held', weapon: 'sword', mods: ['swordEnergy'] });
+    host.hear({ ...shot, move: 'heavy' });
+    host.hear({ ...shot, move: 'stab' }, 'guest', 2500);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try { host.arrive(3200); } finally { warn.mockRestore(); }
+    expect(host.relayed).toEqual([{ t: 'held', weapon: 'sword', mods: ['swordEnergy'], slot: 1 }, { ...shot, move: 'stab', slot: 1 }]);
+  });
+
+  it('validates the reliable kit with the same fit and size limits as poses', () => {
+    const host = side(true, 0);
+    for (const mods of [['swordEnergy'], ['smgLight', 'smgLight'], ['constructor'], Array(17).fill('smgLight')]) {
+      host.hear({ t: 'held', weapon: 'smg', mods });
+    }
+    expect(host.relayed).toHaveLength(0);
+    expect(host.watcher.hold).not.toHaveBeenCalled();
   });
 
   it('keeps a kit when the first pose takes longer than the wait for a shot', () => {
