@@ -14,15 +14,16 @@ sources stay out of git. `docs/notes/fx.md`, "Craters".
 
 ## The Sump creature sounds
 
-The 183 recordings in `public/audio/sfx/sump` were generated with ElevenLabs Sound Generation v2 on the owner's
-account (2026-12-21). The game uses edited mono takes with radio filtering for the Clone, harmonized voices for
-the Howler and Misprint, and individual timing and level adjustments for the attacks.
+The 198 mono takes in `public/audio/sfx/sump` use 29 source recordings generated with ElevenLabs Sound
+Generation v2 on the owner's account (2026-12-21). Each cue has three edits layered from different sections
+of the recordings. Sources include obstructed breathing, predator growls, chain, wire and an industrial press.
 
 - `hound_hunt_1.mp3`, `hound_hunt_2.mp3`, `hound_hunt_3.mp3`,
   `hound_sight_1.mp3`, `hound_sight_2.mp3`, `hound_sight_3.mp3`,
   `hound_hurt_1.mp3`, `hound_hurt_2.mp3`, `hound_hurt_3.mp3`,
   `hound_die_1.mp3`, `hound_die_2.mp3`, `hound_die_3.mp3`,
   `hound_maul_1.mp3`, `hound_maul_2.mp3`, `hound_maul_3.mp3`,
+  `hound_push_1.mp3`, `hound_push_2.mp3`, `hound_push_3.mp3`,
   `hound_leap_1.mp3`, `hound_leap_2.mp3`, `hound_leap_3.mp3`,
   `hound_bite_1.mp3`, `hound_bite_2.mp3`, `hound_bite_3.mp3`.
 - `spitter_hunt_1.mp3`, `spitter_hunt_2.mp3`, `spitter_hunt_3.mp3`,
@@ -36,6 +37,7 @@ the Howler and Misprint, and individual timing and level adjustments for the att
   `butcher_sight_1.mp3`, `butcher_sight_2.mp3`, `butcher_sight_3.mp3`,
   `butcher_hurt_1.mp3`, `butcher_hurt_2.mp3`, `butcher_hurt_3.mp3`,
   `butcher_die_1.mp3`, `butcher_die_2.mp3`, `butcher_die_3.mp3`,
+  `butcher_blade_1.mp3`, `butcher_blade_2.mp3`, `butcher_blade_3.mp3`,
   `butcher_cleave_1.mp3`, `butcher_cleave_2.mp3`, `butcher_cleave_3.mp3`,
   `butcher_hook_1.mp3`, `butcher_hook_2.mp3`, `butcher_hook_3.mp3`,
   `butcher_drag_1.mp3`, `butcher_drag_2.mp3`, `butcher_drag_3.mp3`,
@@ -57,14 +59,17 @@ the Howler and Misprint, and individual timing and level adjustments for the att
   `howler_sight_1.mp3`, `howler_sight_2.mp3`, `howler_sight_3.mp3`,
   `howler_hurt_1.mp3`, `howler_hurt_2.mp3`, `howler_hurt_3.mp3`,
   `howler_die_1.mp3`, `howler_die_2.mp3`, `howler_die_3.mp3`,
+  `howler_rake_1.mp3`, `howler_rake_2.mp3`, `howler_rake_3.mp3`,
   `howler_claw_1.mp3`, `howler_claw_2.mp3`, `howler_claw_3.mp3`,
   `howler_ward_1.mp3`, `howler_ward_2.mp3`, `howler_ward_3.mp3`.
 - `lurker_hunt_1.mp3`, `lurker_hunt_2.mp3`, `lurker_hunt_3.mp3`,
   `lurker_sight_1.mp3`, `lurker_sight_2.mp3`, `lurker_sight_3.mp3`,
   `lurker_hurt_1.mp3`, `lurker_hurt_2.mp3`, `lurker_hurt_3.mp3`,
   `lurker_die_1.mp3`, `lurker_die_2.mp3`, `lurker_die_3.mp3`,
+  `lurker_rake_1.mp3`, `lurker_rake_2.mp3`, `lurker_rake_3.mp3`,
   `lurker_slash_1.mp3`, `lurker_slash_2.mp3`, `lurker_slash_3.mp3`,
   `lurker_cling_1.mp3`, `lurker_cling_2.mp3`, `lurker_cling_3.mp3`,
+  `lurker_drop_1.mp3`, `lurker_drop_2.mp3`, `lurker_drop_3.mp3`,
   `lurker_leap_1.mp3`, `lurker_leap_2.mp3`, `lurker_leap_3.mp3`.
 - `misprint_wake_1.mp3`, `misprint_wake_2.mp3`, `misprint_wake_3.mp3`,
   `misprint_sweep_1.mp3`, `misprint_sweep_2.mp3`, `misprint_sweep_3.mp3`,

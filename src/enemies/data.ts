@@ -420,7 +420,7 @@ const hound: EnemyDef = {
   behaviours: [advance(1, 0.4), surround(4.5, 0.95), press(1.8), ...maimedBehaviours()],
   attacks: [
     melee({ name: 'maul', sound: 'sump_hound_bite', reach: 2.1, damage: 11, windup: 0.28, cooldown: [0.9, 1.4], requires: e => e.maim.legs > 0 }),
-    lunge({ name: 'pounce', tell: 'sump_hound_leap', range: [3.5, 9.5], damage: 15, windup: 0.32, flight: 0.42, apex: 0.85, cooldown: [2.4, 3.8], requires: e => e.maim.legs > 0 }),
+    lunge({ name: 'pounce', tell: 'sump_hound_leap', sound: 'sump_hound_push', range: [3.5, 9.5], damage: 15, windup: 0.32, flight: 0.42, apex: 0.85, cooldown: [2.4, 3.8], requires: e => e.maim.legs > 0 }),
     ...maimedAttacks(7),
   ],
 };
@@ -433,7 +433,7 @@ const butcher: EnemyDef = {
   mass: 0.85, contactRadius: 0.7, footfall: { sound: 'sump_butcher_step', pitch: 1, volume: 0.85, impulse: 1 },
   behaviours: [advance(1, 0), press(2.8), ...maimedBehaviours()],
   attacks: [
-    melee({ name: 'cleave', reach: 3.1, damage: 22, windup: 0.58, anim: 'attackHeavy', knock: 12, cooldown: [1.7, 2.5], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
+    melee({ name: 'cleave', sound: 'sump_butcher_blade', reach: 3.1, damage: 22, windup: 0.58, anim: 'attackHeavy', knock: 12, cooldown: [1.7, 2.5], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
     lunge({ name: 'hookDrag', tell: 'sump_butcher_hook', sound: 'sump_butcher_drag', range: [5, 16], damage: 16, windup: 0.55, flight: 0.55, cooldown: [3.6, 5.2], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
     ...maimedAttacks(12),
   ],
@@ -477,7 +477,7 @@ const howler: EnemyDef = {
   voice: { bark: 'sump_howler_hunt', sight: 'sump_howler_sight', attack: 'sump_howler_claw', pain: 'sump_howler_hurt', die: 'sump_howler_die', pitch: 1 }, mass: 0,
   behaviours: [advance(0.85, 0), keepAway(14), support(16, 40, 4), ...maimedBehaviours()],
   attacks: [
-    melee({ name: 'shriekClaw', reach: 2.0, damage: 8, windup: 0.45, cooldown: [1.4, 2.0], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
+    melee({ name: 'shriekClaw', sound: 'sump_howler_rake', reach: 2.0, damage: 8, windup: 0.45, cooldown: [1.4, 2.0], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
     ...maimedAttacks(6),
   ],
   tank: { regions: ['head'], rearOnly: false, radius: 4.5, damage: 65, onDeath: 0.5 },
@@ -491,7 +491,7 @@ const lurker: EnemyDef = {
   behaviours: [wallCling(), advance(1, 0.25), surround(6, 0.9), ...maimedBehaviours()],
   attacks: [
     pounce(14),
-    melee({ name: 'snareSlash', reach: 2.4, damage: 10, windup: 0.3, cooldown: [1.1, 1.6], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
+    melee({ name: 'snareSlash', sound: 'sump_lurker_rake', reach: 2.4, damage: 10, windup: 0.3, cooldown: [1.1, 1.6], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
     ...maimedAttacks(7),
   ],
 };

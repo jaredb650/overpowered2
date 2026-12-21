@@ -5,19 +5,19 @@ falls behind the catalogue, or if any call site in `src/` uses an id that does n
 
 ## The Sump enemies
 
-ElevenLabs Sound Generation v2 supplied three takes of each cue in `public/audio/sfx/sump`. The bank matches each set by measured loudness and avoids immediate repeats. The Sump and Crucible use the same positional sounds. Calls and reactions share three slots. Warnings have six separate slots at priority 7. The Misprint has four slots for its own moves.
+The Sump and Crucible share 66 positional cues in `public/audio/sfx/sump`. Each has three mono edits layered from a library of 29 ElevenLabs v2 recordings. The bank matches measured loudness and avoids immediate repeats. Calls and reactions share two slots. Attack warnings have six separate slots at priority 7. The Misprint has four slots for its moves. Its death briefly ducks the score so the split can be heard.
 
-At a normal bark opportunity, an unseen target gets the hunting call and a visible target gets the sight call. These calls stay quiet during attacks and while the Lurker waits on a wall. Shielding several allies gives one Howler pulse at the caster. A sustained shield makes no new pulse.
+Each creature checks for a hunting or sight call every 7 to 14 seconds. The director spaces these calls at least 3.25 seconds apart across the group. Creatures stay quiet during windups, while pinned to a wall, during pain reactions and within five metres of a visible target. Attacks have their own timing. For example, the Butcher pulls the chain twice during the windup and releases it only if the attack completes. Shielding several allies gives one Howler pulse at the caster. A sustained shield makes no new pulse.
 
 | Enemy | Calls, reactions and moves |
 |---|---|
-| Slag Hound | `sump_hound_hunt`, `sump_hound_sight`, `sump_hound_hurt`, `sump_hound_die`, `sump_hound_maul`, `sump_hound_leap`, `sump_hound_bite` |
+| Slag Hound | `sump_hound_hunt`, `sump_hound_sight`, `sump_hound_hurt`, `sump_hound_die`, `sump_hound_maul`, `sump_hound_leap`, `sump_hound_push`, `sump_hound_bite` |
 | Bile Spitter | `sump_spitter_hunt`, `sump_spitter_sight`, `sump_spitter_hurt`, `sump_spitter_die`, `sump_spitter_swipe`, `sump_spitter_fill`, `sump_spitter_spit` |
-| Hook Butcher | `sump_butcher_hunt`, `sump_butcher_sight`, `sump_butcher_hurt`, `sump_butcher_die`, `sump_butcher_cleave`, `sump_butcher_hook`, `sump_butcher_drag`, `sump_butcher_step` |
+| Hook Butcher | `sump_butcher_hunt`, `sump_butcher_sight`, `sump_butcher_hurt`, `sump_butcher_die`, `sump_butcher_cleave`, `sump_butcher_blade`, `sump_butcher_hook`, `sump_butcher_drag`, `sump_butcher_step` |
 | Vat Bloater | `sump_bloater_hunt`, `sump_bloater_sight`, `sump_bloater_hurt`, `sump_bloater_die`, `sump_bloater_slam`, `sump_bloater_thump`, `sump_bloater_step` |
 | Haywire Clone | `sump_clone_hunt`, `sump_clone_sight`, `sump_clone_hurt`, `sump_clone_die`, `sump_clone_dodge`, `sump_clone_lock` |
-| Static Howler | `sump_howler_hunt`, `sump_howler_sight`, `sump_howler_hurt`, `sump_howler_die`, `sump_howler_claw`, `sump_howler_ward` |
-| Pipe Lurker | `sump_lurker_hunt`, `sump_lurker_sight`, `sump_lurker_hurt`, `sump_lurker_die`, `sump_lurker_slash`, `sump_lurker_cling`, `sump_lurker_leap` |
+| Static Howler | `sump_howler_hunt`, `sump_howler_sight`, `sump_howler_hurt`, `sump_howler_die`, `sump_howler_claw`, `sump_howler_rake`, `sump_howler_ward` |
+| Pipe Lurker | `sump_lurker_hunt`, `sump_lurker_sight`, `sump_lurker_hurt`, `sump_lurker_die`, `sump_lurker_slash`, `sump_lurker_rake`, `sump_lurker_cling`, `sump_lurker_leap`, `sump_lurker_drop` |
 | The Misprint | `sump_misprint_wake`, `sump_misprint_sweep`, `sump_misprint_double`, `sump_misprint_grab`, `sump_misprint_sling`, `sump_misprint_fly`, `sump_misprint_flare`, `sump_misprint_feed`, `sump_misprint_repair`, `sump_misprint_hurt`, `sump_misprint_die`, `sump_misprint_split`, `sump_misprint_slam` |
 
 ## How to call it

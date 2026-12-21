@@ -145,7 +145,7 @@ export function pounce(damage: number): AttackDef {
       const flight = clamp(e.dist / 15, 0.65, 1.5);
       leadLanding(e, w, flight * 0.6, 8, _q);
       e.char.anim.play('leap', 1.4);
-      w.ctx.audio.play('leaper_pounce', { position: e.center });
+      w.ctx.audio.play(e.id === 'lurker' ? 'sump_lurker_drop' : 'leaper_pounce', { position: e.center });
       leapTo(e, _q, flight, 0.8);
       e.stage = 0;
       e.attackStage = 1;

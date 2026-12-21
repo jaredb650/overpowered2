@@ -86,7 +86,7 @@ export const grazed = (w: AiWorld, amount: number): number => amount * (1 - 0.5 
  */
 export function say(e: Enemy, w: AiWorld, line: string, volume = 0.7): void {
   if (line !== 'vox_choke' && burnMuted(e)) return;
-  w.ctx.audio.play(line, { position: e.center, volume, pitch: e.def.voice.pitch, pitchJitter: 0.08 });
+  w.ctx.audio.play(line, { position: e.center, volume, pitch: e.def.voice.pitch, pitchJitter: line.startsWith('sump_') ? undefined : 0.08 });
 }
 
 /**
@@ -211,7 +211,7 @@ export function melee(t: MeleeTuning): AttackDef {
       say(e, w, e.def.voice.attack);
     },
     fire(e, w) {
-      w.ctx.audio.play(t.sound ?? 'enemy_swing', { position: e.center, pitchJitter: 0.1 });
+      w.ctx.audio.play(t.sound ?? 'enemy_swing', { position: e.center, pitchJitter: t.sound?.startsWith('sump_') ? undefined : 0.1 });
       meleeConnect(e, w, t.reach, arc, t.damage, t.source ?? e.id, t.knock ?? 0);
     },
   };
@@ -252,7 +252,7 @@ export function lunge(t: LungeTuning): AttackDef {
     fire(e, w) {
       leadLanding(e, w, t.flight * 0.5, 6, _target);
       e.char.anim.play('leap');
-      w.ctx.audio.play(t.sound ?? 'enemy_lunge', { position: e.center, pitchJitter: 0.1 });
+      w.ctx.audio.play(t.sound ?? 'enemy_lunge', { position: e.center, pitchJitter: t.sound?.startsWith('sump_') ? undefined : 0.1 });
       leapTo(e, _target, t.flight, t.apex ?? 0.8);
       e.attackStage = 1;
     },
@@ -309,7 +309,7 @@ export function gun(t: GunTuning): AttackDef {
     requires: t.requires ?? hasGun,
     begin(e, w) {
       e.face = 'player';
-      if (t.tell) w.ctx.audio.play(t.tell, { position: e.center, volume: 0.5, pitch: t.tellPitch ?? 1, pitchJitter: 0.05 });
+      if (t.tell) w.ctx.audio.play(t.tell, { position: e.center, volume: 0.5, pitch: t.tellPitch ?? 1, pitchJitter: t.tell.startsWith('sump_') ? undefined : 0.05 });
       muzzleOf(e, _muzzle);
       w.telegraphs.glint(_muzzle, 0xff5030, 0.5, e.attackWindup);
       if (t.laser) e.laser = w.telegraphs.acquireLaser(0xff3020, 0.5);

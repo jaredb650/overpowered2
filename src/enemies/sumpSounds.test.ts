@@ -6,6 +6,7 @@ import { makeCtx } from '../sandbox/harness';
 import { PlayerSense, type AiWorld } from './aiWorld';
 import { finishAttack, startAttack, tickAttack } from './brain';
 import { ENEMIES } from './data';
+import { Director } from './director';
 import { Enemy } from './Enemy';
 import { EnemyManager } from './EnemyManager';
 
@@ -58,6 +59,37 @@ describe('Sump threat sounds', () => {
     finishAttack(e, w, true);
     tickAttack(e, w, 1);
     expect(play).toHaveBeenCalledOnce();
+  });
+
+  it('spaces hunts across the crowd without extending the soldier cooldown', () => {
+    const { w } = encounter('hound');
+    const director = new Director(w);
+    w.now = 0;
+    expect(director.spendBark(true)).toBe(true);
+    w.now = 0.6;
+    expect(director.spendBark(true)).toBe(false);
+    expect(director.spendBark()).toBe(true);
+    w.now = 3.26;
+    expect(director.spendBark(true)).toBe(true);
+    director.reset();
+    w.now = 0;
+    expect(director.spendBark(true)).toBe(true);
+  });
+
+  it.each([
+    ['hound', 'pounce', 'hound_push'], ['butcher', 'cleave', 'butcher_blade'],
+    ['howler', 'shriekClaw', 'howler_rake'], ['lurker', 'snareSlash', 'lurker_rake'],
+    ['lurker', 'pounce', 'lurker_drop'],
+  ] as const)('%s plays the %s release at the end of its windup', (id, name, cue) => {
+    const { e, w, play } = encounter(id);
+    const move = e.def.attacks.find(a => a.name === name)!;
+    startAttack(e, w, move);
+    tickAttack(e, w, move.windup - 0.01);
+    expect(play).toHaveBeenCalledOnce();
+    tickAttack(e, w, 0.02);
+    tickAttack(e, w, 1 / 60); // Melee strikes fire on the first active frame.
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(play).toHaveBeenLastCalledWith('sump_' + cue, expect.objectContaining({ position: e.center }));
   });
 
   it('spits only when the projectile leaves the mouth', () => {

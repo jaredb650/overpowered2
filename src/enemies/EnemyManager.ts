@@ -1220,11 +1220,12 @@ export class EnemyManager implements EnemySystem {
   private bark(e: Enemy): void {
     const { w } = this;
     if (w.now < e.barkAt) return;
-    e.barkAt = w.now + rand(4, 9);
     const voice = e.def.voice;
-    // Leave room for a committed attack, including the Lurker's ambush.
-    if (voice.sight && (e.attackPhase !== 'idle' || e.pinned)) return;
-    if (e.dist < 42 && e.maim.head && w.director.spendBark()) {
+    const hunting = !!voice.sight;
+    e.barkAt = w.now + (hunting ? rand(7, 14) : rand(4, 9));
+    // Let the listener locate a hidden body. Keep a close attacker quiet until it commits.
+    if (hunting && (e.attackPhase !== 'idle' || e.pinned || e.painAt > w.now || (e.hasLos && e.dist < 5))) return;
+    if (e.dist < (hunting ? 32 : 42) && e.maim.head && w.director.spendBark(hunting)) {
       shout(e, w, e.hasLos && voice.sight ? voice.sight : voice.bark, 0.55);
     }
   }

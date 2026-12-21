@@ -98,6 +98,7 @@ describe('Misprint in EnemyManager', () => {
     manager.killAll('test');
     advance(1);
     expect(cues()).toContain('sump_misprint_die');
+    expect(cues()).not.toContain('boss_death');
     expect(cues()).not.toContain('sump_misprint_split');
     advance(2);
     expect(cues().filter(id => id === 'sump_misprint_split')).toHaveLength(1);

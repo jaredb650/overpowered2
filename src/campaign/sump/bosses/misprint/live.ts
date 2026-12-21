@@ -246,7 +246,6 @@ export function mountMisprint(ctx: Ctx, enemy: Enemy, controller: MisprintBossCo
         w.enemies.withdraw(clone);
       }
       feedDrops.clear();
-      ctx.audio.play('boss_death');
       ctx.time.hitStop(0.12, 0.06);
       ctx.camera.addTrauma(0.35);
     },

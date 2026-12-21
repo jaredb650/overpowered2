@@ -169,7 +169,8 @@ export class HitGrunts {
     if (!muted && this.who.dying?.(e)) return;
     if (muted && kind === 'yelp') kind = 'oof';
     const was = this.last.get(e.uid);
-    if (was !== undefined && now - was < gap) return;
+    // The Clone's labored breath needs space between hits in an automatic burst.
+    if (was !== undefined && now - was < (e.id === 'clone_haywire' ? 1.45 : gap)) return;
     const at = this.listener();
     const dist = at ? at.distanceTo(e.center) : 0;
     if (dist > GRUNT_RANGE) return;
