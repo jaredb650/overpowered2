@@ -14,6 +14,8 @@ import { CranialMaterial, type RimWear } from './cranialMaterial';
 import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
 import type { HeadImpact } from './headTrauma';
+import { mulberry32 } from '../core/math';
+import { seedOf } from './torso';
 import { ballisticSection, shellPieces, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
 import { CrownSpill, SPILLED } from './crownSpill';
 import { HeadBleed, type HeadBloodFields } from './headBleed';
@@ -202,7 +204,10 @@ export class FacialTrauma {
       }
       return true;
     }
-    const cut = ballisticSection(fit, entry, vel.copy(d.dir).transformDirection(inverse), impact);
+    // Split partial breaks evenly without consuming another gameplay roll.
+    // The original surface hit and weapon also travel with a replayed kill.
+    const classic = mulberry32(seedOf(d))() < 0.5;
+    const cut = ballisticSection(fit, entry, vel.copy(d.dir).transformDirection(inverse), impact, classic);
     // The first shell is queued until update. Replace its unrendered cut
     // in place rather than tearing off two overlapping skull caps.
     const fresh = f?.lastFrame === frame && f.pendingShell;

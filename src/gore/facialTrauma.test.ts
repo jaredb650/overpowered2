@@ -525,11 +525,35 @@ describe('facial trauma', () => {
     expect(repeat).toEqual(a);
   });
 
+  it.each([[0.003, true], [0.005, false]] as const)('mixes both frontal breaks and replays the skin hit at x=%s', (x, classic) => {
+    for (const shift of [0, 1.2]) {
+      const { c, head, effects, step } = setup();
+      c.root.position.x = shift;
+      c.root.updateMatrixWorld(true);
+      const point = new V(x, fit.eyeY + 0.014, 0.11).applyMatrix4(head.matrixWorld);
+      const dir = new V(0, 0, -1).transformDirection(head.matrixWorld);
+      const surface = { part: -1, point: new V(x, 1.706, 0.11), normal: new V(0, 0, 1), mask: WoundRegion.cranial };
+      expect(effects.breakOnKill(c, { point, dir, surface, type: 'pellet', source: 'shotgun', force: 0, amount: 26,
+        bone: B.head }, 'buck', false)).toBe(true);
+      step();
+      const snap = effects.snapshot(c)!;
+      const cut = snap.cuts[0]!;
+      expect(!!cut.classic).toBe(classic);
+      expect(cut.half.length()).toBeCloseTo(classic ? 0.056 : 0.146);
+      expect(snap.flaps.length).toBeGreaterThan(0);
+      expect(snap.flaps.every(site => !!site.scalp === !classic)).toBe(true);
+      effects.restore(c, snap);
+      step();
+      expect(effects.snapshot(c)!.cuts[0]).toEqual(cut);
+    }
+  });
+
   it('unseats an eye on the fractured margin and keeps the other socket outside the break', () => {
     const { c, effects, head, step, find } = setup();
     const dir = new V(0, 0, -1).transformDirection(head.matrixWorld);
-    const point = new V(0.038, fit.eyeY + 0.036, 0.11).applyMatrix4(head.matrixWorld);
-    effects.breakOnKill(c, { point, dir, type: 'bullet', source: 'harrow', force: 0, amount: 70, bone: B.head }, 'rifle', false);
+    const point = new V(0.037, fit.eyeY + 0.036, 0.11).applyMatrix4(head.matrixWorld);
+    const surface = { part: -1, point: new V(0.037, 1.728, 0.11), normal: new V(0, 0, 1), mask: WoundRegion.cranial };
+    effects.breakOnKill(c, { point, dir, surface, type: 'bullet', source: 'harrow', force: 0, amount: 70, bone: B.head }, 'rifle', false);
     step();
     expect(find('eye')).toBeDefined();
     expect(c.organsGone & (1 << FacePart.leftEye)).toBeTruthy();

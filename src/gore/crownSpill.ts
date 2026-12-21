@@ -64,7 +64,8 @@ export class CrownSpill {
       if (released & (1 << i)) continue;
       const a = cut.centre.y * 115 + i * 2.094;
       const mesh = new THREE.Mesh(folds(), mat);
-      mesh.scale.setScalar(scale * (0.92 - i * 0.14 + 0.16 * Math.sin(a * 1.7)));
+      const size = cut.classic ? 1.14 + 0.12 * Math.sin(a * 1.7) : 0.92 + 0.16 * Math.sin(a * 1.7);
+      mesh.scale.setScalar(scale * (size - i * 0.14));
       const offset = new V(Math.cos(a) * 0.024, Math.sin(a) * 0.024, -0.003 - i * 0.002).multiplyScalar(scale).applyQuaternion(rotation);
       mesh.quaternion.copy(rotation).multiply(orientation.setFromAxisAngle(front, a + 0.37));
       mesh.position.copy(cut.centre).add(offset).addScaledVector(this.normal, rimHeight(cut, offset));

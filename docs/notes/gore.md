@@ -133,7 +133,9 @@ Rules for callers:
   flattened copy of the skin, then the released piece and its physics hull regain their original curve.
   Subsequent breaks trim existing cut faces and shed tissue without throwing the same hood twice.
   There are three cut slots per head. A repeated crossing can enlarge an existing slot.
-- A frontal ballistic break through the brow or midface stays centred on the contact. A section half
+- Partial ballistic breaks use an even mix seeded from the weapon and hit point. The original
+  variant lifts the crown or shears a side away, leaving rigid plates and fuller exposed folds.
+  The newer variant keeps frontal brow and midface breaks centred on the contact. A section half
   length over half the radius selects its enclosed profile. Rifles leave a narrower opening than slugs
   and buckshot. Temple, crown and low jaw hits keep their own paths. The first frontal fragment can
   split again along a tilted seam so the two sides fly apart. A fracture reaching the brow can
