@@ -2630,9 +2630,11 @@ The Tacker follows its stock upgrade. To inspect a scene, use
 
 ## Dismissed (`scenes/backhand.ts`)
 
-The player holsters the current weapon, takes the collar and lifts the target. The first right at 0.55 s
-breaks the faceplate and dents one cheek. The second at 1.15 s crushes the midface. Both eyes stay attached
-and swing as the head recoils. The hand opens across the body, then cuts back through the neck at 1.83 s.
+The player holsters the current weapon, takes the collar and lifts the target. The first right rises from
+the ribs at 0.625 s, breaking the faceplate and denting one cheek. The fist dips and circles up for an
+overhand that crushes the midface at 1.265 s. Both eyes stay attached and swing as the head recoils.
+The hand opens across the body, winds past the left shoulder and cuts back through the neck at 1.975 s.
+On each blow the player shifts weight before the hand reverses and keeps moving through contact.
 The severed head carries the last facial damage with it. Control returns at 2.4 s.
 
 The sandbox id remains `backhand`. This is an ordinary front-facing execution for standing and kneeling
