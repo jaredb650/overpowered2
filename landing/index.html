@@ -3,14 +3,69 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Overpowered 2 — Play the free browser demo</title>
-    <meta
-      name="description"
-      content="Maximum action. Maximum violence. Maximum destruction. Play the free Overpowered 2 demo in your desktop browser."
-    />
-    <meta name="theme-color" content="#0c0e10" />
+    <title>Overpowered 2 — Free Browser FPS with Co-op and PvP</title>
+    <meta name="description" content="Play the free Overpowered 2 demo in your desktop browser. Take on story missions, survive endless waves with up to three friends, or battle it out in PvP." />
+    <meta name="robots" content="max-image-preview:large" />
     <link rel="canonical" href="https://overpowered2.com/" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Overpowered 2" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://overpowered2.com/" />
+    <meta property="og:title" content="Overpowered 2" />
+    <meta property="og:description" content="A free browser FPS with story missions, four-player co-op and PvP." />
+    <meta property="og:image" content="https://overpowered2.com/overpowered-2.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Overpowered 2 logo over two armored soldiers firing through an explosion." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Overpowered 2" />
+    <meta name="twitter:description" content="A free browser FPS with story missions, four-player co-op and PvP." />
+    <meta name="twitter:image" content="https://overpowered2.com/overpowered-2.jpg" />
+    <meta name="twitter:image:alt" content="Overpowered 2 logo over two armored soldiers firing through an explosion." />
+
+    <meta name="theme-color" content="#0c0e10" />
+    <meta name="application-name" content="Overpowered 2" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="96x96" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Overpowered 2",
+            "alternateName": "OP2",
+            "url": "https://overpowered2.com/",
+            "inLanguage": "en",
+            "about": { "@id": "https://overpowered2.com/#game" }
+          },
+          {
+            "@type": "VideoGame",
+            "@id": "https://overpowered2.com/#game",
+            "name": "Overpowered 2",
+            "url": "https://overpowered2.com/",
+            "image": "https://overpowered2.com/overpowered-2.jpg",
+            "description": "A first-person shooter with story missions, endless survival, four-player co-op and competitive multiplayer.",
+            "genre": "First-person shooter",
+            "gamePlatform": "Desktop web browser",
+            "applicationCategory": "GameApplication",
+            "playMode": ["https://schema.org/SinglePlayer", "https://schema.org/CoOp", "https://schema.org/MultiPlayer"],
+            "potentialAction": {
+              "@type": "PlayAction",
+              "name": "Play the free demo",
+              "target": "https://overpowered2.com/play/"
+            }
+          }
+        ]
+      }
+    </script>
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="/src/landing/page.ts"></script>
   </head>
