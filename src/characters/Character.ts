@@ -17,6 +17,8 @@ import { detachedOrgans, writeSliceOrgans, type OrganSpan } from './anatomy/slic
 import { FacePart, Organ, Part } from './anatomy/build';
 import { limbInterior } from './anatomy/limbInterior';
 import { brokenFaceGeometry, FACE_GEAR, lensCentre, lensContact, wornFaceGear } from './anatomy/faceGear';
+import { Family } from '../gore/damageFamily';
+import { ImpactReveal } from './anatomy/impactReveal';
 import { HeadTear, type TearLayer } from './anatomy/headTear';
 import { fractureHeight } from './anatomy/cranialProfile';
 import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
@@ -96,7 +98,7 @@ export interface ArchetypeData {
   /** The inside of an opened body's skin, which is also what it casts its shadow with. */
   backingMaterial: THREE.Material | null;
   /** World clock, read lazily so blood keeps soaking into bodies at rest. */
-  time: { elapsed: number };
+  time: { elapsed: number; slowmo?: number };
   /** Skeleton bone count, rig bones plus cap bones. */
   boneCount: number;
   /** Rig bones in bind position, shared. Offsets are the rest transforms. */
@@ -914,6 +916,28 @@ export class Character implements CharacterInstance {
   private readonly ringSpec = newOpenSpec();
   private ringAt = 0;
   private ringHead = 0;
+  impactReveal?: ImpactReveal;
+  private slowHit?: ImpactReveal;
+  private slowAt = -Infinity;
+  private slowPending = false;
+
+  /** Ordinary focus/slow motion uses world time. A replay supplies its own measured exit clock. */
+  private slowSurface(): ImpactReveal | undefined {
+    const hit = this.slowHit;
+    if (!hit || this.slowAt === -Infinity) return;
+    const age = (this.a.time.elapsed - this.slowAt) / 0.15;
+    if (age >= 0.65) {
+      this.slowAt = -Infinity;
+      return;
+    }
+    if (this.slowPending) {
+      hit.prepare(this.skeleton, 0.115);
+      this.slowPending = false;
+    }
+    hit.age = age;
+    return hit;
+  }
+
   private headTear?: HeadTear;
 
   private startTear(offset: number, layer: TearLayer): void {
@@ -923,9 +947,11 @@ export class Character implements CharacterInstance {
   }
 
   private clearTears(): void {
+    this.slowAt = -Infinity;
+    this.impactReveal = undefined;
+    this.skeleton.boneTexture!.image.data = this.data;
     if (!this.headTear?.active) return;
     this.headTear.clear();
-    this.skeleton.boneTexture!.image.data = this.data;
   }
 
   constructor(readonly a: ArchetypeData) {
@@ -1013,12 +1039,16 @@ export class Character implements CharacterInstance {
         if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
         this.stepTissue();
         const sum = poseSum(bones);
-        if (this.skeletonDirty || this.headTear?.active || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
+        const reveal = this.impactReveal ?? this.slowSurface();
+        if (this.skeletonDirty || reveal || this.headTear?.active || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
           this.skeletonDirty = false;
           this.boneTextureUploaded = true;
           this.lastPoseSum = sum;
           protoSkeletonUpdate.call(skel);
-          if (this.headTear?.active) skel.boneTexture!.image.data = this.headTear.frame(this.a.time.elapsed);
+          const surface = this.headTear?.active ? this.headTear.frame(this.a.time.elapsed) : this.data;
+          skel.boneTexture!.image.data = reveal?.frame(surface, this.data) ?? surface;
+          // Upload the normal surface again even if the camera is cancelled on a frozen pose.
+          if (reveal) this.skeletonDirty = true;
         }
         if (this.inside?.children.length) stepEdges(this.inside, this.a.time.elapsed);
       };
@@ -1128,6 +1158,13 @@ export class Character implements CharacterInstance {
   wound(hit: WoundHit): void {
     const bone = this.bones[hit.bone];
     if (!bone || this.hidden[hit.bone]) return;
+    const time = this.a.time;
+    if ((time.slowmo ?? 1) < 0.95 && this.lod === 0 && this.slowAt !== time.elapsed &&
+        (hit.family === Family.rapid || hit.family === Family.heavy || hit.family === Family.spread)) {
+      this.slowAt = time.elapsed;
+      this.slowPending = true;
+      (this.slowHit ??= new ImpactReveal()).capture(this.skeleton);
+    }
     const before = this.book.count;
     placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0 && DevFlags.insideCap > 0);
     // A precise hit appends a fresh slot even when the book has to recycle one.

@@ -844,8 +844,10 @@ export class Combat implements CombatSystem {
         const splits = cleave > 0 && h.region !== 'head';
         // Vertical, through the line of the shot, so the two halves fall away either side of it.
         if (splits) o.slicePlaneNormal = this.vE.crossVectors(st.dir, UP).normalize();
-        if (this.rayDepth === 1 && spec.team === 'player') c.bulletCam?.pelletHit(spec.source, h.enemy.uid, h.point);
+        const replayHit = this.rayDepth === 1 && spec.team === 'player'
+          ? c.bulletCam?.pelletHit(spec.source, h.enemy.uid, h.point, h.normal, h.enemy.char, h.bone) : undefined;
         const res = this.strike(h.enemy, h.point, h.normal, st.dir, h.bone, h.region, dealt, o, h.surface);
+        replayHit?.record(res);
         r.hitEnemy = true;
         // For a weapon that does something at every body its round struck: the Lance sets a plasma burst off at each.
         const list = spec.struck;
@@ -1088,7 +1090,8 @@ export class Combat implements CombatSystem {
       d.amount = damage;
       d.type = spec.type ?? (spec.source === 'shotgun' || spec.source === 'deuce' || spec.source === 'thresher' ? 'pellet' : 'bullet');
       if (this.rayDepth === 1 && spec.team === 'player' && hit.body)
-        c.bulletCam?.pelletBodyHit(spec.source, hit.body.root, hit.point);
+        c.bulletCam?.pelletBodyHit(spec.source, hit.body.root, hit.point, hit.normal, hit.body, hit.bone,
+          hit.surface !== undefined && hit.surface.part !== -1);
       st.corpseAt ??= st.origin.distanceTo(hit.point);
       d.point.copy(hit.point);
       d.dir.copy(st.dir);
@@ -1157,7 +1160,8 @@ export class Combat implements CombatSystem {
       this.fireRay(from, dir, spec);
       return;
     }
-    c.bulletCam?.pelletHit(spec.source, target.uid, head);
+    const bone = this.boneIndex(target, 'head');
+    const replayHit = c.bulletCam?.pelletHit(spec.source, target.uid, head, this.vA.copy(dir).negate(), target.char, bone);
     c.bulletCam?.followRay(spec.source, from, dir, head);
     if (spec.tracer) c.fx.tracer(spec.tracerFrom ?? from, head, spec.tracer);
     const o = this.strikeOptions(spec.type ?? 'bullet', spec.source);
@@ -1170,7 +1174,8 @@ export class Combat implements CombatSystem {
     o.shieldMode = spec.shieldMode;
     o.load = spec.load;
     o.armour = spec.armour;
-    this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', spec.damage, o);
+    const result = this.strike(target, head, this.vA.copy(dir).negate(), dir, bone, 'head', spec.damage, o);
+    replayHit?.record(result);
   }
 
   /** The Judge's signature: the slug leaves one skull for the next. Each hop is a real headshot. */

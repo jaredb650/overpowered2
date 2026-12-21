@@ -229,11 +229,29 @@ function centred(g: THREE.BufferGeometry): { g: THREE.BufferGeometry; at: THREE.
 }
 
 function craniumThird(): { g: THREE.BufferGeometry; at: THREE.Vector3 } {
-  const span = 1.95;
-  const outer = new THREE.SphereGeometry(1, 7, 6, 0, TAU / 3, 0, span);
-  // Blood soaks in toward the broken edge, at the bottom of the shell.
-  paint(outer, 17, 0.08, (_x, y, _z, k, c) => c.copy(BONE).lerp(GORE, clamp((0.35 - y) * 0.45 + (k - 0.55) * 1.6, 0, 0.85)));
-  const inner = new THREE.SphereGeometry(0.84, 7, 6, 0, TAU / 3, 0, span);
+  const cols = 11, rows = 10, stride = cols + 1;
+  const wall = (r: number) => {
+    const g = new THREE.SphereGeometry(r, cols, rows, 0, TAU / 3, 0, 1.95);
+    const p = g.getAttribute('position');
+    // The three rotated pieces share a fracture line. Warp both sides of
+    // each wall together so a close side view sees a torn lip of real thickness.
+    const random = mulberry32(86);
+    for (let y = 1; y <= rows; y++) {
+      const twist = (random() - 0.5) * 0.42;
+      for (let x = 0; x <= cols; x++) {
+        const edge = Math.min(x, cols - x);
+        const phi = x * TAU / (3 * cols) + twist * (1 - edge / cols);
+        const theta = y * 1.95 / rows + (random() - 0.5) * (y === rows ? 0.29 : 0.085);
+        const side = r * Math.sin(theta);
+        p.setXYZ(y * stride + x, -side * Math.cos(phi), r * Math.cos(theta), side * Math.sin(phi));
+      }
+    }
+    return g;
+  };
+  const outer = wall(1);
+  paint(outer, 17, 0.06, (_x, y, _z, k, c) =>
+    c.copy(GORE).lerp(BONE, clamp(0.16 + y * 0.29 + (k - 0.52) * 0.92, 0, 0.83)));
+  const inner = wall(0.84);
   const idx = inner.getIndex()!;
   for (let i = 0; i < idx.count; i += 3) {
     const a = idx.getX(i);
@@ -242,9 +260,23 @@ function craniumThird(): { g: THREE.BufferGeometry; at: THREE.Vector3 } {
   }
   paint(inner, 19, 0.06, (_x, _y, _z, k, c) => c.copy(GORE).lerp(RAW, k));
   const merged = mergeGeometries([outer, inner])!;
+  const indices = Array.from(merged.getIndex()!.array);
+  const n = outer.getAttribute('position').count;
+  const bridge = (a: number, b: number) => indices.push(a, b, b + n, a, b + n, a + n);
+  for (let y = 0; y < rows; y++) {
+    bridge(y * stride, (y + 1) * stride);
+    bridge((y + 1) * stride + cols, y * stride + cols);
+  }
+  for (let i = rows * stride; i < n - 1; i++) bridge(i, i + 1);
+  merged.setIndex(indices);
   outer.dispose();
   inner.dispose();
-  return centred(merged);
+  // Keep the original kit pivot (in head radii). The three physics boxes
+  // and their launch impulses must not move as the broken edges change.
+  const at = new THREE.Vector3(-0.2639165073633194, 0.31574422121047974, 0.5065612196922302);
+  merged.translate(-at.x, -at.y, -at.z);
+  merged.computeVertexNormals();
+  return { g: merged, at };
 }
 
 function jawHalf(): { g: THREE.BufferGeometry; at: THREE.Vector3 } {
@@ -438,10 +470,10 @@ export class ChunkField {
     make('bone', flesh.get('bone')!, splinter);
     const kit = buildKit();
     this.kit = kit.pieces;
-    const shell = wet(0.5, 0.2);
+    const shell = wet(0.5, 0.2, 0, 'bone');
     shell.side = THREE.DoubleSide;
     make('cranium', kit.geometry.get('cranium')!, shell);
-    make('jaw', kit.geometry.get('jaw')!, wet(0.5, 0.2));
+    make('jaw', kit.geometry.get('jaw')!, splinter);
     make('brain', kit.geometry.get('brain')!, wet(0.22, 1));
     make('eye', kit.geometry.get('eye')!, wet(0.15, 1));
     if (Gore6.contact) {

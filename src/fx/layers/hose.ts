@@ -210,6 +210,8 @@ if (vS.w < -0.5) {
   #ifdef OP2_FRESH_CONTACT
     field -= op2Parting() * (0.75 + 0.37 * fine);
   #endif
+  // In the close-up, thin out broad films first. Retain the rolled edges and strands.
+  field -= (1.0 - opacity) * (0.69 - 0.37 * lip);
   float aa = clamp(fwidth(field), 0.016, 0.14);
   bhShape = smoothstep(-aa, aa, field);
   bhThick = clamp(0.08 + 0.52 * density + 0.43 * lip, 0.0, 1.0);
@@ -285,7 +287,7 @@ if (vS.w < -0.5) {
   bhAlpha *= 1.0 - smoothstep(1.05, 1.70, vS.z);
   if (bhAlpha <= 0.01) discard;
 }
-diffuseColor = vec4(vec3(1.0), bhAlpha);
+diffuseColor = vec4(vec3(1.0), bhAlpha * opacity);
 `;
 
 const BLOOD_FRAG_NORMAL = /* glsl */ `

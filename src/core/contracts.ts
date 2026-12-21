@@ -565,6 +565,8 @@ export interface FaceFit {
 
 /** One live character mesh: skinned model, skeleton, animation and gore state. Pooled per archetype. */
 export interface CharacterInstance {
+  /** Present only during a bullet camera draw. */
+  impactReveal?: import('../characters/anatomy/impactReveal').ImpactReveal;
   readonly archetype: string;
   readonly rig: RigDef;
   /** Add this to the scene. Set its position and rotation.y for placement. */

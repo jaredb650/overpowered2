@@ -1,0 +1,90 @@
+import { describe, expect, it, vi } from 'vitest';
+import { InstancedMesh, Object3D, Vector3 } from 'three';
+import type { PhysicsSystem } from '../core/contracts';
+import { BulletCam } from './bulletCam';
+import { BulletImpact } from './bulletImpact';
+import { ShotVisual } from './shotVisual';
+
+const dir = new Vector3(0, 0, -1);
+const point = new Vector3(0, 1.3, -12);
+const origin = new Vector3(0, 1.3, 0);
+const normal = new Vector3(0.6, 0, 0.8);
+const world = { raycast: () => null } as unknown as PhysicsSystem;
+
+describe('bullet camera terminal motion', () => {
+  it('carries a measured exit through the skin to the next wall, preserving a recorded stop', () => {
+    const raycast = vi.fn(() => ({ distance: 1.4 }));
+    const physics = { raycast } as unknown as PhysicsSystem;
+    const hit = new BulletImpact(point, normal);
+    hit.exitDepth = 0.265;
+    expect(hit.resolve('round', dir, 12, 12, physics)).toBeCloseTo(13.4);
+    expect(hit.outcome).toBe('through');
+    const cam = BulletCam.replay(origin, point, dir, 0.22, () => true, [], true)!;
+    expect(cam.sample(cam.contact + hit.exitAge).travel).toBeCloseTo(12.265);
+    expect(hit.resolve('round', dir, 12, 23, physics)).toBe(23);
+    expect(raycast).toHaveBeenCalledOnce();
+  });
+
+  it('penetrates soft tissue, flattens, comes back through the entry, tumbles and drops', () => {
+    const p = point.clone(), n = normal.clone(), hit = new BulletImpact(p, n);
+    p.setScalar(99); n.setScalar(0);
+    hit.resolve('round', dir, 12, 12, world);
+    const pose = new Object3D();
+    hit.sample(pose, dir, hit.exitAge * 0.6, 0.037);
+    expect(pose.position.z).toBeLessThan(point.z);
+    expect(pose.scale.z).toBeLessThan(0.6);
+    hit.sample(pose, dir, hit.exitAge, 0.037);
+    expect(pose.position.clone().addScaledVector(dir, pose.scale.z * 0.037).distanceTo(point)).toBeLessThan(1e-6);
+    const before = pose.quaternion.clone();
+    hit.sample(pose, dir, hit.exitAge + 0.32, 0.037);
+    expect(pose.position.x).toBeGreaterThan(0);
+    expect(pose.position.y).toBeLessThan(point.y);
+    expect(pose.quaternion.angleTo(before)).toBeGreaterThan(0.25);
+  });
+
+  it('reflects from a blocked plate sooner and faster than a tissue stop, then rests at scenery', () => {
+    const hit = new BulletImpact(point, normal), flesh = new BulletImpact(point, normal);
+    const physics = { raycast: () => ({ distance: 0.10 }) } as unknown as PhysicsSystem;
+    hit.material = 'plate';
+    hit.resolve('slug', dir, 12, 12, physics);
+    flesh.resolve('slug', dir, 12, 12, world);
+    expect(hit.exitAge).toBeLessThan(flesh.exitAge);
+    expect(hit.depth).toBeLessThan(flesh.depth);
+    expect(hit.velocity.dot(normal)).toBeGreaterThan(0);
+    expect(hit.velocity.length()).toBeGreaterThan(flesh.velocity.length());
+    const pose = new Object3D();
+    hit.sample(pose, dir, 0.8, 0.024);
+    const stopped = pose.position.clone();
+    hit.sample(pose, dir, 1.4, 0.024);
+    expect(pose.position).toEqual(stopped);
+  });
+
+  it('holds a stopped dart on the moving bone', () => {
+    const bone = new Object3D(), pose = new Object3D();
+    const hit = new BulletImpact(point, normal, bone);
+    hit.resolve('flechette', dir, 12, 12, world);
+    expect(hit.outcome).toBe('embed');
+    hit.sample(pose, dir, 0.3, 0.068);
+    const start = pose.position.clone();
+    bone.position.y -= 0.25;
+    hit.sample(pose, dir, 0.4, 0.068);
+    expect(start.y - pose.position.y).toBeCloseTo(0.25);
+  });
+
+  it('batches spent pellets separately and keeps a follow-up crossing a moving body', () => {
+    const visual = new ShotVisual(), hit = new BulletImpact(point, normal);
+    hit.resolve('pellet', dir, 12, 12, world);
+    const cam = BulletCam.replay(origin, point, dir, 0.29, () => true)!;
+    cam.sample(cam.contact + 0.12);
+    const ray = { origin, dir, impact: hit, contact: 12, stop: 12 };
+    visual.beginFrame();
+    const fan = visual.place('pellet', cam, Array(139).fill(ray), false, 0.12);
+    expect((fan.children[0] as InstancedMesh).count).toBe(0);
+    visual.follow([{ ...ray, kind: 'pellet', plane: 12, launch: 0 }], 0.8);
+    const batch = visual.spentRounds()!.children[0] as InstancedMesh;
+    expect(batch.count).toBe(140);
+    expect(batch.geometry.getAttribute('color').count).toBeGreaterThan(100);
+    visual.beginFrame();
+    expect(visual.spentRounds()).toBeNull();
+  });
+});

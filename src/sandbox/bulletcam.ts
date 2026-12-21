@@ -7,8 +7,11 @@ import { Game, createCtx } from '../core/Game';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Waves } from '../enemies/waves';
 import { HumanoidBone } from '../characters/rig';
-import { BulletCam, ENTRY, REACTION_SCALE } from '../player/bulletCam';
-import { makeRound } from '../player/bulletVisual';
+import { BulletCam, REACTION_SCALE } from '../player/bulletCam';
+import { radius, ShotVisual } from '../player/shotVisual';
+import { BulletImpact } from '../player/bulletImpact';
+import { BulletSound } from '../player/bulletSound';
+import { ImpactReveal } from '../characters/anatomy/impactReveal';
 
 const V = THREE.Vector3;
 const SCALE = 'bulletCamDemo';
@@ -26,9 +29,10 @@ export default async function bulletcam(params: URLSearchParams) {
   const distance = THREE.MathUtils.clamp(Number(params.get('dist')) || 16, 6, 26);
   const start = new V(0, 0, 13);
   const end = new V(0, 0, 13 - distance);
-  const round = makeRound();
-  render.scene.add(round);
-  round.visible = false;
+  const visual = new ShotVisual(), sound = new BulletSound(ctx.audio), reveal = new ImpactReveal();
+  const projectiles = new THREE.Group();
+  render.scene.add(projectiles);
+  let strike: BulletImpact | undefined, stop = Infinity;
   document.getElementById('ui')!.style.visibility = 'hidden';
   ctx.weapons.give('harrow');
   ctx.weapons.switchTo('harrow');
@@ -44,6 +48,9 @@ export default async function bulletcam(params: URLSearchParams) {
     return e;
   };
   let target = spawn();
+  ctx.events.on('enemy:hit', ({ enemy, result }) => {
+    if (enemy === target) strike?.record(result);
+  });
   const origin = new V(), dir = new V(), delta = new V();
   const seat = { position: new V(), yaw: 0, pitch: 0, roll: 0, shake: 0 };
   let shot: BulletCam | null = null;
@@ -56,10 +63,15 @@ export default async function bulletcam(params: URLSearchParams) {
     if (hit) return;
     hit = true;
     target.scriptedNpc = target.dummy = false;
-    ctx.combat.fireRay(origin, dir, {
-      team: 'player', source: 'harrow', damage: variant === 'plate' || variant === 'front' ? 60 : 160,
-      force: 20, armorPiercing: variant !== 'plate',
+    if (shot) reveal.capture(target.char.mesh.skeleton);
+    const result = ctx.combat.fireRay(origin, dir, {
+      team: 'player', source: 'harrow', damage: variant === 'plate' ? 8 : variant === 'front' ? 60 : 160,
+      force: 20, armour: variant === 'plate' ? 'light' : undefined, armorPiercing: variant !== 'plate', pierce: variant === 'plate' ? 0 : 1,
     });
+    if (shot && strike) {
+      stop = strike.resolve('round', dir, shot.distance, origin.distanceTo(result.end), physics);
+      reveal.prepare(target.char.mesh.skeleton, strike.exitAge);
+    }
   }
 
   function finish() {
@@ -67,7 +79,11 @@ export default async function bulletcam(params: URLSearchParams) {
     render.post.setSpeed(0);
     camera.setSeat(null);
     render.viewScene.visible = true;
-    round.visible = false;
+    target.char.impactReveal = undefined;
+    projectiles.clear();
+    sound.cancel();
+    strike = undefined;
+    stop = Infinity;
     shot = null;
   }
 
@@ -94,12 +110,12 @@ export default async function bulletcam(params: URLSearchParams) {
     ctx.viewmodel.fire();
     ctx.fx.muzzleFlash(ctx.viewmodel.muzzle(new V()), dir, 'carbine');
     if (contact && contact.enemy === target && !params.has('baseline')) {
-      shot = BulletCam.plan(origin, contact.point, clear, params.has('left') ? -1 : 1);
+      shot = BulletCam.replay(origin, contact.point, dir, radius.round, clear, [], variant !== 'plate', params.has('left') ? -1 : 1);
+      if (shot) strike = new BulletImpact(contact.point, contact.normal);
     }
     if (!shot) return impact();
     elapsed = -0.055;
     time.pushScale(SCALE, 0, 0, 0, true);
-    round.quaternion.setFromUnitVectors(new V(0, 0, 1), dir);
   }
 
   // Stage before Game's RAF so contact runs before this frame's physics, effects and draw.
@@ -118,7 +134,7 @@ export default async function bulletcam(params: URLSearchParams) {
     if (before < 0) {
       render.viewScene.visible = false;
       camera.setSeat(seat);
-      ctx.audio.play('bullet_whizz', { pitch: 0.65, unaffectedByTime: true });
+      sound.start();
     }
     const cam = shot.sample(elapsed);
     if (elapsed >= cam.contact) {
@@ -130,8 +146,18 @@ export default async function bulletcam(params: URLSearchParams) {
     delta.subVectors(cam.look, cam.eye);
     seat.yaw = Math.atan2(-delta.x, -delta.z);
     seat.pitch = Math.atan2(delta.y, Math.hypot(delta.x, delta.z));
-    round.position.copy(cam.bullet).addScaledVector(dir, -0.037);
-    round.visible = elapsed < cam.contact + ENTRY;
+    const age = elapsed - cam.contact;
+    sound.advance(elapsed, cam.cut, cam.contact, strike!.material, strike!.outcome, strike!.exitAge);
+    if (hit) {
+      reveal.age = age;
+      target.char.impactReveal = age < 0.65 ? reveal : undefined;
+    }
+    projectiles.clear();
+    visual.beginFrame();
+    if (age > 0 && strike!.outcome !== 'through') {
+      visual.deform('round', strike!, dir, age);
+      projectiles.add(visual.spentRounds()!);
+    } else if (cam.travel <= stop) projectiles.add(visual.place('round', cam, []));
   };
   render.beforeDraw!.add(() => {
     if (!shot || elapsed < 0) return;
@@ -156,7 +182,7 @@ export default async function bulletcam(params: URLSearchParams) {
   window.addEventListener('wheel', e => e.stopPropagation(), true);
   Object.assign(window, {
     __op2: { ctx, game, stats: () => game.stats() },
-    __bulletCam: { play, state: () => ({ elapsed, hit, active: !!shot, alive: target.alive, scale: time.scale }) },
+    __bulletCam: { play, state: () => ({ elapsed, hit, active: !!shot, outcome: strike?.outcome, material: strike?.material, alive: target.alive, scale: time.scale }) },
   });
   requestAnimationFrame(tick);
   game.run();

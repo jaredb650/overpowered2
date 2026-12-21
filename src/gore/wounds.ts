@@ -683,6 +683,7 @@ export class WoundPlanner {
       const trauma = d.type === 'bullet' && bone === B.head && !machine && !d.vaporize && !isDart(d.load)
         && WoundTuning.level > 0 && isHumanoidRig(info.rig) ? clamp(severity, 0.15, 1) : 0;
       this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, pelletRound ? 0 : cavityOf(d.type, d.source, d.load), trauma, trauma > 0 && !!headImpact(d));
+      if (this.exitPlaced) this.ctx.bulletCam?.pelletExit(d.source, point, this.exitPoint);
       if (pelletRound && !machine) this.pelletCavity(char, info, d, bone, point, size);
       if (!machine) this.strain(char, info, bone, d.amount * bite.breaks, size);
     }

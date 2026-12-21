@@ -63,6 +63,8 @@ attribute vec4 aV;
 attribute vec4 aC;
 attribute vec4 aF;
 uniform float uMinPx;
+uniform vec4 uReplayEntry;
+uniform vec4 uReplayExit;
 varying vec4 vStrand;
 varying vec4 vLook;
 varying vec3 vSide;
@@ -72,6 +74,16 @@ ${CONTACT_UNIFORMS}
 
 const VERT_NORMAL = /* glsl */ `
 float bAge = uTime - aP.w;
+float bRelease = 1.0;
+if (uReplayEntry.w >= 0.0) {
+  // Replay the first impulse from its origin. A far-side jet cannot lead the round.
+  vec3 delta = aP.xyz - uReplayEntry.xyz;
+  if (dot(delta, delta) < 0.64) {
+    float delay = dot(delta, uReplayExit.xyz) > 0.018 ? uReplayExit.w : 0.0;
+    bRelease = smoothstep(0.0, 0.19, uReplayEntry.w - delay);
+    bAge *= bRelease;
+  }
+}
 bool bDead = bAge < 0.0 || bAge >= aV.w;
 bool bMist = aC.w < 0.0;
 bool bSplash = bMist && aC.z <= -1.5;
@@ -112,9 +124,9 @@ bSide = bSideLen > 0.001 ? bSide / bSideLen : normalize(cross(vec3(0.0, 1.0, 0.0
 
 float bDepth = max(-(viewMatrix * vec4(bPos, 1.0)).z, 0.05);
 float bFloor = uPixelWorld * bDepth * uMinPx;
-float bHalf = aC.y;
+float bHalf = aC.y * (bMist ? bRelease : 1.0);
 float bK = clamp(bAge / max(aV.w, 0.001), 0.0, 1.0);
-float bOpacity = abs(aC.w);
+float bOpacity = abs(aC.w) * bRelease;
 float bLenStretch = 1.0;
 if (!bMist) {
   // Fat drops squash and stretch ±11-15% in flight on a short sine by age and seed; fine specks stay static.
@@ -779,6 +791,8 @@ export class BloodLayer {
     if (DevFlags.fluidDrops) material.defines = { ...material.defines, OP2_FLUID_DROPS: 1 };
     const own = {
       uMinPx: { value: 1.3 },
+      uReplayEntry: { value: new THREE.Vector4(0, 0, 0, -1) },
+      uReplayExit: { value: new THREE.Vector4(0, 0, 0, 0) },
       uLift: { value: 3.2 },
       uPuffRim: { value: PUFF_LOOK.rim },
       uPuffEdge: { value: PUFF_LOOK.edge },
@@ -807,6 +821,8 @@ export class BloodLayer {
     mesh.receiveShadow = true;
     mesh.renderOrder = ORDER.blood;
     mesh.name = 'fx.blood';
+    mesh.userData.replayEntry = own.uReplayEntry.value;
+    mesh.userData.replayExit = own.uReplayExit.value;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     this.ring.object = mesh;

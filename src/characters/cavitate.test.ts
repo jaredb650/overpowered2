@@ -14,6 +14,8 @@ import { HumanoidBone as B, type RigDef } from './rig';
 import { CavitationTuning, headRingRadius } from '../gore/cavitation';
 import { Gore4 } from '../core/gore4';
 import { makeCtx } from '../sandbox/harness';
+import { Family } from '../gore/damageFamily';
+import { ImpactReveal } from './anatomy/impactReveal';
 import { WoundPlanner } from '../gore/wounds';
 
 /** The least an archetype needs to stand a real Character up in Node, with its plain and wounded programs told apart. */
@@ -464,6 +466,94 @@ describe('a head wound opening during cavitation', () => {
     c.reset();
     c.wound({ ...hit, bone: B.chest });
     expect(frame(0.1)).toBe(c.skeleton.boneMatrices);
+    c.reset();
+  });
+});
+
+describe('slow motion shot damage', () => {
+  function body() {
+    const a = archetype();
+    a.interior = a.interiorFar = a.model.lods[0]!;
+    a.interiorMaterial = a.backingMaterial = a.material;
+    const c = new Character(a);
+    c.root.updateMatrixWorld(true);
+    const point = a.bindPositions[B.chest]!.clone().add(new THREE.Vector3(0, 0.04, 0.12));
+    const dir = new THREE.Vector3(0, 0, -1);
+    const hit = { bone: B.chest, kind: WoundKind.hole, point, dir, radius: 0.017, depth: 0.06, ragged: 0.4, family: Family.heavy };
+    const frame = () => {
+      c.skeleton.update();
+      return c.skeleton.boneTexture!.image.data as Float32Array;
+    };
+    return { a, c, hit, frame, data: c.skeleton.boneMatrices!, wound: a.boneCount * 16 + EXTRA_WOUNDS * 4,
+      bore: a.boneCount * 16 + (EXTRA_OPEN + OPEN_HEAD_TEXELS) * 4 };
+  }
+
+  it('opens only the new entry, then advances the bore to the exit and restores the unmodified upload', () => {
+    const { c, hit, frame, data, wound, bore } = body();
+    c.wound({ ...hit, point: hit.point.clone().setX(0.13) });
+    const reveal = new ImpactReveal();
+    reveal.capture(c.skeleton);
+    c.wound(hit);
+    c.wound({ ...hit, kind: WoundKind.exit, point: hit.point.clone().setZ(-0.12), dir: hit.dir.clone().negate(), radius: 0.05 });
+    c.boreThrough(hit.bone, hit.point, hit.dir, 0.06);
+    reveal.prepare(c.skeleton, 0.15);
+    c.impactReveal = reveal;
+    const entry = wound + WOUND_TEXELS * 4, exit = entry + WOUND_TEXELS * 4;
+    reveal.age = 0.075;
+    const first = frame();
+    expect(first[wound + 7]).toBe(data[wound + 7]);
+    expect(first[entry + 7]).toBeLessThan(hit.radius * 0.6);
+    expect(first[exit + 7]).toBeLessThan(0.001);
+    expect(first[bore + 8]).toBeLessThan(OpenDepth.skin);
+    expect(first[bore + 2] - first[bore + 6]).toBeCloseTo(data[bore + 2] - data[bore + 6], 6);
+    expect(Math.abs(first[bore + 6])).toBeLessThan(Math.abs(data[bore + 6]));
+    reveal.age = 0.19;
+    expect(frame()[bore + 8]).toBeGreaterThan(OpenDepth.skin);
+    expect(frame()[bore + 8]).toBeLessThan(OpenDepth.bone);
+    expect(frame()[exit + 7]).toBeGreaterThan(0.005);
+    expect(data[exit + 7]).toBeCloseTo(0.05);
+    reveal.age = 0.6;
+    expect(frame()[exit + 7]).toBe(data[exit + 7]);
+    c.impactReveal = undefined;
+    expect(frame()).toBe(data);
+    c.reset();
+  });
+
+  it('stages a growing burst ring even as the simulation widens it in place', () => {
+    const { a, c, frame, data, bore } = body();
+    const reveal = new ImpactReveal();
+    reveal.capture(c.skeleton);
+    const point = a.bindPositions[B.head]!.clone().setZ(0.1);
+    expect(c.tearHead(B.head, point, 0.1)).toBe(true);
+    c.cavitate(B.head, point, new THREE.Vector3(0, 0, -1), undefined, 0.1, 0.05, 0.25, 0.2, 'body', CavitationTuning.headSlow);
+    reveal.prepare(c.skeleton, 0.14);
+    c.impactReveal = reveal;
+    reveal.age = 0.1;
+    a.time.elapsed = CavitationTuning.headBeat * 0.3;
+    const early = frame();
+    expect(data[bore + 7]).toBeGreaterThan(0.05);
+    expect(early[bore + 7]).toBeLessThan(0.015);
+    expect(early[bore + 8]).toBeLessThan(OpenDepth.skin);
+    reveal.age = 0.35;
+    a.time.elapsed = CavitationTuning.headBeat;
+    expect(frame()[bore + 7]).toBe(data[bore + 7]);
+    expect(frame()[bore + 8]).toBe(1);
+    c.reset();
+  });
+
+  it('leaves realtime hits alone and settles an ordinary slow motion hit on the world clock', () => {
+    const { c, a, hit, data, frame, wound } = body();
+    c.wound(hit);
+    expect(frame()).toBe(data);
+    a.time.slowmo = 0.2;
+    c.wound({ ...hit, point: hit.point.clone().setX(0.12) });
+    const next = wound + WOUND_TEXELS * 4 + 7;
+    expect(frame()[next]).toBeLessThan(0.001);
+    a.time.elapsed += 0.02;
+    expect(frame()[next]).toBeGreaterThan(0.001);
+    expect(frame()[next]).toBeLessThan(data[next]);
+    a.time.elapsed += 0.1;
+    expect(frame()).toBe(data);
     c.reset();
   });
 });

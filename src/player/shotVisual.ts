@@ -4,7 +4,8 @@ import { WEAPONS, type WeaponDef } from '../weapons/data';
 import { sharedHarpoonGeometry } from '../weapons/harpoon';
 import { stakeBody } from '../weapons/ProjectileVisuals';
 import type { BulletCam } from './bulletCam';
-import { makeRound } from './bulletVisual';
+import type { BulletImpact } from './bulletImpact';
+import { makeRound, mushroom } from './bulletVisual';
 
 export type ProjectileShape = 'stake' | 'spear' | 'shell';
 export type Shape = ProjectileShape | 'round' | 'pellet' | 'slug' | 'flechette' | 'sabot';
@@ -32,6 +33,7 @@ export interface PelletRay {
   stop: number;
   /** Distance to the featured body, even if the pellet kept going. */
   contact?: number;
+  impact?: BulletImpact;
 }
 
 export interface FollowUp extends PelletRay {
@@ -93,6 +95,30 @@ export class ShotVisual {
   private readonly pose = new THREE.Object3D();
   private readonly matrix = new THREE.Matrix4();
 
+  private readonly spent = new THREE.Group();
+  private readonly deformed = new Map<Shape, THREE.InstancedMesh>();
+
+  beginFrame(): void {
+    this.spent.clear();
+    for (const mesh of this.deformed.values()) mesh.count = 0;
+  }
+
+  deform(kind: Shape, impact: BulletImpact, dir: THREE.Vector3, age: number): void {
+    let mesh = this.deformed.get(kind);
+    if (!mesh) {
+      const radius = kind === 'slug' ? 0.021 : kind === 'pellet' ? 0.011 : kind === 'flechette' ? 0.005 : 0.013;
+      this.deformed.set(kind, mesh = mushroom(radius, nose[kind], 512));
+    }
+    if (!mesh.count) this.spent.add(mesh);
+    impact.sample(this.pose, dir, age, nose[kind]);
+    this.pose.updateMatrix();
+    this.pose.scale.setScalar(1);
+    mesh.setMatrixAt(mesh.count++, this.pose.matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  spentRounds(): THREE.Group | null { return this.spent.children.length ? this.spent : null; }
+
   private batch(kind: Shape, count: number): THREE.Group {
     const source = model(kind);
     source.updateMatrixWorld();
@@ -107,7 +133,7 @@ export class ShotVisual {
     return group;
   }
 
-  place(kind: Shape, cam: BulletCam, spread: readonly PelletRay[], showLead = true): THREE.Group {
+  place(kind: Shape, cam: BulletCam, spread: readonly PelletRay[], showLead = true, age = 0): THREE.Group {
     let group = this.pool.get(kind);
     if (!spread.length) {
       if (!group) this.pool.set(kind, group = model(kind));
@@ -139,7 +165,11 @@ export class ShotVisual {
         const travel = ray.contact === undefined ? cam.travel
           : cam.travel <= cam.distance ? ray.contact * (cam.travel / cam.distance)
           : ray.contact + (cam.travel - cam.distance);
-        if (travel > ray.stop) continue;
+        if (ray.impact && ray.impact.outcome !== 'through' && age > 0) {
+          this.deform(kind, ray.impact, dir, age);
+          continue;
+        }
+        if (travel > ray.stop + 1e-5) continue;
         this.pose.position.copy(ray.origin).addScaledVector(dir, travel);
       } else {
         this.pose.position.copy(cam.bullet);
@@ -167,6 +197,12 @@ export class ShotVisual {
       const age = seconds - shot.launch;
       const start = Math.max(0, shot.plane - 1.32);
       const travel = age < 0.08 ? start * age / 0.08 : start + (age - 0.08) * 2.55;
+      if (shot.impact && shot.impact.outcome !== 'through' && shot.contact !== undefined && travel > shot.contact) {
+        const hitAt = shot.contact < start ? 0.08 * shot.contact / start : 0.08 + (shot.contact - start) / 2.55;
+        this.deform(shot.kind, shot.impact, shot.dir, age - hitAt);
+        rounds[kept++] = shot;
+        continue;
+      }
       if (travel > shot.stop) continue;
       rounds[kept++] = shot;
       let group = this.volleys.get(shot.kind);
