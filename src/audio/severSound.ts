@@ -18,9 +18,9 @@ export function isKatanaExecution(source: string): boolean {
   return source.startsWith('execute_katana');
 }
 
-// Both sets stage armour on sliced bodies and supply their own impact audio.
+// The bare knife-hand shear also stages armour on the split body and supplies its own impact audio.
 export function isBladeExecution(source: string): boolean {
-  return isKatanaExecution(source) || source.startsWith('execute_claymore');
+  return isKatanaExecution(source) || source.startsWith('execute_claymore') || source === 'execute_handShear';
 }
 
 /** A cut by the claymore greatsword: any of its moves (`greatsword`, `greatsword_heavy` ...), excluding deflected/parried shots. */

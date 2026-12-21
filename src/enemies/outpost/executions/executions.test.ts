@@ -32,6 +32,7 @@ import { placeholder } from './placeholder';
 import { layDown, realHands } from './armCheck';
 import { foursScenes } from './fours/scenes';
 import { furrowScenes } from './scenes/furrow';
+import { powerScenes } from './scenes/power';
 import { claymoreScenes } from './scenes/claymore';
 
 function character(id: EnemyId): CharacterInstance {
@@ -2033,4 +2034,38 @@ describe('the katana\'s core (katana plan piece E1)', () => {
       expect(k.events['enemy:killed']).toBe(1);
     }
   });
+});
+
+describe('bare hand executions with an SMG equipped', () => {
+  for (const scene of powerScenes) for (const body of ['stand', 'kneel']) {
+    it(`${scene.id} on ${body} lands once, then returns the gun`, () => {
+      const g = game();
+      bladeCameras(g);
+      const hands = realHands();
+      Object.assign(g.ctx.viewmodel, { execHands: hands });
+      const burst = vi.fn(() => true);
+      Object.assign(g.gore, { kneeBurstHead: burst });
+      g.x.scenes = powerScenes;
+      const s = g.man();
+      if (body === 'kneel') g.surrender(s);
+      else s.injuries.condition = 'mortal';
+      expect(g.x.startOn(s, scene.id)).toBe(true);
+      g.run(scene.killAt - 0.03);
+      expect(s.e.alive).toBe(true);
+      g.frame(0.05);
+      expect(s.e.alive).toBe(false);
+      expect(g.x.readMetrics().id).toBe(scene.id);
+      g.run(scene.length - scene.killAt);
+      expect(g.events['enemy:killed']).toBe(1);
+      expect(g.events['execution:kill']).toBe(1);
+      expect(g.events['execution:end']).toBe(1);
+      expect(hands.owns).toBe(false);
+      expect(g.player.parked).toBe(false);
+      expect(g.weapons.setHolstered).toHaveBeenLastCalledWith(false);
+      if (scene.id === 'doubleCrush') expect(burst).toHaveBeenCalledOnce();
+      if (scene.id === 'backhand') expect(g.gore.sever).toHaveBeenCalledOnce();
+      if (scene.id === 'handShear') expect(g.gore.slice).toHaveBeenCalledOnce();
+      if (scene.id === 'jawLaunch') expect(g.gore.fling).toHaveBeenCalledOnce();
+    });
+  }
 });

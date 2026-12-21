@@ -2627,3 +2627,20 @@ The Tacker follows its stock upgrade. To inspect a scene, use
 `/?sandbox=executions&state=fours&weapon=gimlet&exec=foursStock` and call
 `window.__exec.play()` once ready. Use `window.__exec.wake()` for the normal F prompt.
 `CHECK=1 node tools/fours/render.mjs` checks the shared tracks at 120 Hz.
+
+## Four bare hand finishes (`scenes/power.ts`)
+
+These join the ordinary front-facing pool with any equipped weapon. The player holsters it for the scene.
+All four require a whole head and play on standing or kneeling targets. The usual weapon-specific pools
+still take priority, and the rear, ground and airborne sets are unchanged.
+
+| Sandbox id | Finish | Kill | Control returns |
+| --- | --- | --- | --- |
+| `jawLaunch` | Left body shot into a rising right that throws the ragdoll backward with spin | 0.67 s | 1.55 s |
+| `doubleCrush` | Strip the helmet and clap both palms through the temples | 0.56 s | 1.51 s |
+| `handShear` | Shoulder shove, then the edge of the right hand shears across the torso | 0.52 s | 1.50 s |
+| `backhand` | Lift by the collar, punch twice and take the head off on the return swing | 0.945 s | 1.60 s |
+
+The shear prepares its cut before contact. It uses the same armour handling as a blade execution so the
+plates stay attached to the correct half or break along the seam. The backhand releases the detached head
+with its own velocity, independent of the falling torso.
