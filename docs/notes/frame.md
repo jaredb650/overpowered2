@@ -194,6 +194,13 @@ Outside `src/frame/`: the `frame` tone and Hull Integrity bar in `src/vehicles/h
 
 ## How it works
 
+**Cockpit startup.** On each entry the pilot sees a 2.4 s instrument check. The five switch contacts in
+`ignition.ts` drive the sounds and the switch bank. Standard canopy glare shields retract, the two lower screens
+power up independently, and the sight aligns. The extra switches retract once online. Movement, firing, target markers
+and warnings stay live. The scripted kneeling rise and Foreclosure damage grace use a separate clock.
+`src/vehicles/frameConsole.ts` and its CSS group the shared gunner meters into fire control on the left and a hull
+schematic, reserve dial, drive and navigation data on the right. The middle strip follows the pilot's key bindings.
+
 **The walker** (`controller.ts`). The body is a capsule (radius 1.5) from a step's height (1.2 m) over the feet to the hull's top
 (6.2 m), so anything lower than a step is under it, not in its way. Walls stop the capsule and it slides along them; a contact on the
 round of the capsule's end pushes straight out from the axis, so a wall just over step height is a wall. The ground is five rays,

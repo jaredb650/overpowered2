@@ -30,6 +30,7 @@ import { FRAME_PLACES, StandIn } from './cockpit';
 import { FrameCockpitSensor } from './cockpitSensor';
 import { Walker, type WalkerIntent } from './controller';
 import { FRAME, framePlan, type FrameArmWeapon } from './data';
+import { CIRCUITS, IGNITION_SECONDS, ONLINE } from './ignition';
 import {
   armPart, armsOf, DEFAULT_FRAME_LOADOUT, defaultLoadout, frameStats, kitIds, normalizeLoadout, paintOf, shouldersOf,
   type ArmKind, type ArmSide, type FrameLoadout, type FrameStats,
@@ -81,8 +82,6 @@ const BODY_EYE = 1.6;
 const GUN_REACH = 60;
 const INTERACT_GUARD = 0.25;
 const FRAME_COLOR = CALLINS.frame.color;
-/** Seconds for the kneeling-to-standing cockpit startup self-test. */
-const BOOT_SECONDS = 2.4;
 /** Seconds for Old Mother's 25 m emergency canopy eject arc. */
 const EJECT_SECONDS = 1.65;
 /** Third-person over-the-shoulder shooter camera defaults (pulled well back overlooking the active shoulder). */
@@ -267,7 +266,8 @@ export class Frame {
   private unprompt: (() => void) | null = null;
   private readonly markerPos = new THREE.Vector3();
   private readonly promptPos = new THREE.Vector3();
-  private boot = 1;
+  private rise = 1;
+  private ignition = 1;
   private sapperLeft = -1;
   private sapperBeepIn = 0;
   private sapperSide: -1 | 1 = 1;
@@ -654,7 +654,7 @@ export class Frame {
     this.collapsedPose = null;
     this.breach = false;
     this.sapperLeft = -1;
-    this.boot = 1;
+    this.rise = 1;
     this.armor.clear();
     this.guns.reset();
     this.fit(loadout);
@@ -679,7 +679,7 @@ export class Frame {
   /** Deploy a fresh Frame at `feet`, facing `yaw`, and climb straight in. */
   board(feet: THREE.Vector3, yaw: number, seconds = Infinity, playBoot = false, loadout: Readonly<FrameLoadout> = DEFAULT_FRAME_LOADOUT): void {
     this.deploy(feet, yaw, loadout);
-    this.boot = playBoot ? 0 : 1;
+    this.rise = playBoot ? 0 : 1;
     this.enter(seconds);
     if (playBoot) this.ctx.audio.play('frame_vent', { pitch: 0.92, volume: 0.8 });
   }
@@ -689,6 +689,7 @@ export class Frame {
     if (!this.deployed || this.occupied || this.health <= 0) return;
     const { audio, player } = this.ctx;
     this.clearParkedUi();
+    this.ignition = 0;
     this.dip = this.dipV = 0;
     this.melee.reset();
     this.interactGuard = INTERACT_GUARD;
@@ -871,7 +872,7 @@ export class Frame {
     this.collapsedPose = null;
     this.breach = false;
     this.sapperLeft = -1;
-    this.boot = 1;
+    this.rise = 1;
     this.kitNow = defaultLoadout();
     this.stats = frameStats(this.kitNow);
     this.parts.configure();
@@ -952,8 +953,18 @@ export class Frame {
       this.leave();
       return;
     }
-    if (this.boot < 1) {
-      this.boot = Math.min(1, this.boot + dt / BOOT_SECONDS);
+    // Only scripted mounts lift the chassis and grant the Foreclosure grace period.
+    // Every pilot gets the instrument check, including hot re-entry into a damaged machine.
+    if (this.rise < 1) this.rise = Math.min(1, this.rise + dt / IGNITION_SECONDS);
+    if (this.ignition < 1) {
+      const from = this.ignition;
+      const to = this.ignition = Math.min(1, from + dt / IGNITION_SECONDS);
+      for (const circuit of CIRCUITS) {
+        if (from < circuit.at && to >= circuit.at) {
+          this.ctx.audio.play('frame_lock', { pitch: 0.8 + circuit.at * 0.64, volume: 0.49 });
+        }
+      }
+      if (from < ONLINE && to >= ONLINE) this.ctx.audio.play('frame_ready', { volume: 0.72 });
     }
     this.parts.tick(dt);
     this.tickSapper(dt);
@@ -1272,11 +1283,12 @@ export class Frame {
     const w = this.walker;
     const walk = w.grounded ? clamp(w.speed / FRAME.walk.forward) : 0;
     const sway = this.stats.noSway ? 0 : FRAME.feel.sway * Math.sin(w.stride * Math.PI) * walk;
-    const kneel = this.boot < 1 ? (1 - this.boot) * 0.8 : 0;
+    const kneel = this.rise < 1 ? (1 - this.rise) * 0.8 : 0;
     const diveTilt = w.stomping && w.stompTargeted ? 1 : this._slamAiming ? 0.35 : 0;
     this.body.setPoseState(kneel, 0, this.crackStage, this.parts.limpSide, !this.parts.podOnline);
     this.body.pose(w.feet, w.legYaw, w.viewYaw, w.stride, walk, this.dip, sway, !this._thirdPerson, this.eye, {
       parked: false,
+      ignition: this.ignition,
       jets: (w.jetting && !w.grounded) || w.assaultBoosting,
       cracks: this.crackStage,
       flying: w.flying,
@@ -1953,7 +1965,8 @@ export class Frame {
     seat.legs = wrapAngle(w.legYaw - w.viewYaw);
     seat.hull = clamp(this.health / this.maxHealth);
     seat.hullText = `${Math.ceil(this.health)} / ${this.maxHealth}`;
-    const snap = this.parts.snapshot(this.boot, this.breach, this.sapperLeft >= 0);
+    const snap = this.parts.snapshot(this.ignition, this.breach, this.sapperLeft >= 0);
+    snap.external = this._thirdPerson;
     snap.gait = this.stats.gait;
     snap.cracks = this.crackStage;
     seat.frameHud = snap;
@@ -2004,13 +2017,14 @@ export class Frame {
     const sideTag = this._shoulderSide > 0 ? 'R' : 'L';
     const viewBadge = this._thirdPerson ? ` · 3P-${sideTag}` : '';
     const slamTag = this._slamAiming && this._slamValid
-      ? ` · SLAM LOCKED ${Math.round(w.feet.distanceTo(this._slamTarget))}M`
+      ? `SLAM LOCKED ${Math.round(w.feet.distanceTo(this._slamTarget))}M`
       : w.stomping && w.stompTargeted
-        ? ' · PILE-DRIVER DIVE'
+        ? 'PILE-DRIVER DIVE'
         : '';
     const combo = this.melee.kicking || this.melee.special ? this.melee.label
       : this.melee.active ? `${this.melee.index + 1}/3 ${this.melee.label}` : '';
-    seat.status = `${tag(this.guns.left)} · ${tag(this.guns.right)}${viewBadge}${slamTag}${combo ? ' · ' + combo : ''}`;
+    snap.action = slamTag && combo ? `${slamTag} · ${combo}` : slamTag || combo;
+    seat.status = `${tag(this.guns.left)} · ${tag(this.guns.right)}${viewBadge}${snap.action ? ' · ' + snap.action : ''}`;
     const out = seat.noWayOut ? '' : ` // ${key('interact')} EXIT`;
     const slamHint = this.stats.gait === 'heavy'
       ? `HOLD ${key('slide')} AIM SLAM`
@@ -2022,7 +2036,7 @@ export class Frame {
     const meleeKey = key('melee');
     const meleeHint = w.boosting || (w.hovering && this.intent.chargeHeld) ? `${meleeKey} BOOST KICK`
       : `${meleeKey} HOLD COMBO // ${key('left')}/${key('right')}+${meleeKey} BACKFIST // ${key('back')}+${meleeKey} UPPERCUT`;
-    seat.hintText = `${jumpHint} // ${slamHint}${dashHint} // ${key('sonar')} ${this.focus ? 'UNLOCK' : 'LOCK'} // ${meleeHint} // ${key('streak')} VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // WHEEL ZOOM${out}`;
+    seat.hintText = `${jumpHint} // ${slamHint}${dashHint} // ${key('sonar')} ${this.focus ? 'UNLOCK' : 'LOCK'} // ${meleeHint} // ${key('streak')} VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // ${key('reload')} RELOAD // WHEEL ZOOM${out}`;
   }
 
   /**
@@ -2034,7 +2048,7 @@ export class Frame {
   private hit(damage: PlayerDamage): boolean {
     if (!this.deployed || this.health <= 0) return false;
     // Foreclosure keeps the assault live through boarding. Absorb hits until the pilot has control.
-    if (this.boot < 1 && this.ctx.campaign?.runner?.mission.id === 'foreclosure') return true;
+    if (this.rise < 1 && this.ctx.campaign?.runner?.mission.id === 'foreclosure') return true;
     if (routeOpenSeatHit(damage, this.walker.feet, this.walker.viewYaw, this.stats.openSeat)) {
       return false;
     }

@@ -273,6 +273,30 @@ describe('gauntlet combo', () => {
 });
 
 describe('boarding', () => {
+  it('cycles the instruments and contacts once on each entry without blocking normal combat', () => {
+    campaign.runner.mission.id = 'foreclosure';
+    expect(rig.seat!.frameHud!.boot).toBe(0);
+    player.interceptor!({ amount: 500, type: 'bullet', source: 'test' });
+    const damaged = frame.health;
+    expect(damaged).toBeLessThan(FRAME.hull.maxHealth);
+    keys.down.add('forward');
+    frames(36);
+    expect(frame.walker.speed).toBeGreaterThan(0);
+    expect(rig.seat!.frameHud!.boot).toBeCloseTo(0.25);
+    expect(played.filter(id => id === 'frame_lock')).toHaveLength(1);
+    keys.down.clear();
+    frames(160);
+    expect(rig.seat!.frameHud!.boot).toBe(1);
+    expect(played.filter(id => id === 'frame_lock')).toHaveLength(5);
+    expect(played.filter(id => id === 'frame_ready')).toHaveLength(1);
+    frame.leave();
+    frame.enter();
+    expect(rig.seat!.frameHud!.boot).toBe(0);
+    expect(rig.seat!.frameHud!.hp).toBe(Math.ceil(damaged));
+    frames(160);
+    expect(played.filter(id => id === 'frame_ready')).toHaveLength(2);
+  });
+
   it('reserves interaction for the Holdfast cockpit and protects the hull until startup finishes', () => {
     frame.clear();
     campaign.runner.mission.id = 'foreclosure';
