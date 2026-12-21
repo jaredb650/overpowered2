@@ -33,7 +33,7 @@ function stripHelmet(api: SceneApi): void {
   api.ctx.gore.shedShotGear?.(api.char, dir);
 }
 
-export const FIRST = 0.625, SECOND = 1.265, CHOP = 1.975;
+export const FIRST = 0.625, SECOND = 1.265, CHOP = 1.966;
 const edge: V3 = [0, -1, 0];
 const flat: V3 = [-0.5, 0.015, -0.86];
 const faces = new WeakMap<SceneApi, ReturnType<typeof buildPunchFaces>>();
@@ -100,7 +100,7 @@ const backhand: ExecScene = {
     { t: 1.815, level: 0.88, yaw: 0.296, pitch: -0.127, drop: 0.052 },
     { t: 1.9, level: 0.85, yaw: 0.407, pitch: -0.17, drop: 0.064 },
     { t: CHOP, level: 0.84, yaw: 0.037, pitch: -0.196, drop: 0.03 },
-    { t: 2.074, level: 0.68, yaw: -0.418, pitch: -0.057, free: 1 },
+    { t: 2.059, level: 0.68, yaw: -0.418, pitch: -0.057, free: 1 },
     { t: 2.2, level: 0.3, yaw: -0.265, pitch: -0.264, free: 1 }, { t: 2.4, free: 1 },
   ],
   left: [
@@ -144,10 +144,10 @@ const backhand: ExecScene = {
     view(1.76, [-0.229, -0.059, -0.407], [-0.08, -0.97, 0.23], [-0.927, 0.036, -0.37], HANDS.knifeHand),
     view(1.837, [-0.359, 0.008, -0.342], [0, -0.98, 0.19], [-0.985, 0.06, -0.16], HANDS.knifeHand),
     view(1.912, [-0.462, 0.052, -0.211], [0, -0.98, 0.19], [-0.993, 0.083, 0.084], HANDS.knifeHand),
-    view(1.947, [-0.324, -0.004, -0.357], edge, [-0.845, -0.03, -0.534], HANDS.knifeHand),
+    view(1.942, [-0.324, -0.004, -0.357], edge, [-0.845, -0.03, -0.534], HANDS.knifeHand),
     on(CHOP, 'throat', [-0.035, 0, 0.02], edge, [-0.28, 0, -0.96], HANDS.knifeHand),
-    view(2.012, [0.253, -0.077, -0.436], edge, [0.49, 0.02, -0.87], HANDS.knifeHand),
-    view(2.067, [0.399, -0.054, -0.318], [0.19, -0.97, 0.1], [0.8, 0.13, -0.58], HANDS.knifeHand),
+    view(1.997, [0.253, -0.077, -0.436], edge, [0.49, 0.02, -0.87], HANDS.knifeHand),
+    view(2.052, [0.399, -0.054, -0.318], [0.19, -0.97, 0.1], [0.8, 0.13, -0.58], HANDS.knifeHand),
     view(2.154, [0.3, -0.21, -0.36], [-0.55, -0.81, 0], [0.04, 0.15, -0.99], HANDS.relaxed),
     low(2.268, 1),
   ],
@@ -181,7 +181,7 @@ const backhand: ExecScene = {
     { t: SECOND, blood: 'head', amount: 1.28, dir: [-1, 0.21, 0.09] },
     { t: SECOND + 0.042, sound: 'exec_spear_face_burst', at: 'head', volume: 0.66 },
     { t: SECOND + 0.186, sound: 'exec_spear_gurgle', at: 'head', volume: 0.55, cutAt: CHOP },
-    { t: CHOP - 0.075, sound: 'exec_spear_chop2_woosh', pitch: 1.15 }, { t: CHOP, call: 'decapitate' },
+    { t: CHOP - 0.066, sound: 'exec_spear_chop2_woosh', pitch: 1.15 }, { t: CHOP, call: 'decapitate' },
     { t: CHOP, sound: 'katana_behead', at: 'throat' }, { t: CHOP, shake: 0.31 },
     { t: CHOP, blood: 'throat', amount: 1.4, dir: [1, 0.14, -0.1] },
   ],
