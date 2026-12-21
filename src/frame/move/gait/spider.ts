@@ -9,18 +9,15 @@
  *   - `noSurge: true` + responsive omnidirectional acceleration for a steady 4-leg climbing gait
  *     (pairs with `strafe: 1.4` and `noRecoil: true` in `loadout.ts`).
  */
-import * as THREE from 'three';
 import { clamp, wrapAngle } from '../../../core/math';
 import { FRAME } from '../../data';
 import type { WalkerIntent } from '../../controller';
 import type { GaitPlugin, MoveState } from './types';
-
-const _wish = new THREE.Vector3();
+import { walkLegs } from './walker';
 
 /** Seconds between 360° leg sweeps so crouch-stomp cannot be spammed every frame. */
 const SWEEP_COOLDOWN = 0.85;
-const ACCEL_MULT = 1.4;
-const DECEL_MULT = 1.5;
+const RESPONSE = { accel: 1.4, brake: 1.5, air: FRAME.walk.air };
 const TURN_RATE_MULT = 1.2;
 const TURN_WALK_MULT = 1.35;
 
@@ -60,26 +57,7 @@ export const SPIDER_GAIT: GaitPlugin = {
   },
 
   walk(s: MoveState, h: number, intent: WalkerIntent): boolean {
-    const W = FRAME.walk;
-    const v = s.velocity;
-    if (s.recover > 0) _wish.set(0, 0, 0);
-    else s.wish(intent, _wish);
-    const control = s.grounded || s.jetting ? 1 : W.air;
-    const now = Math.hypot(v.x, v.z);
-    const want = Math.hypot(_wish.x, _wish.z);
-    const gaining = want > now && v.x * _wish.x + v.z * _wish.z >= 0;
-    const step = (gaining ? W.accel * ACCEL_MULT : W.decel * DECEL_MULT) * control * h;
-    const dx = _wish.x - v.x;
-    const dz = _wish.z - v.z;
-    const d = Math.hypot(dx, dz);
-    if (d <= step) {
-      v.x = _wish.x;
-      v.z = _wish.z;
-    } else {
-      v.x += (dx / d) * step;
-      v.z += (dz / d) * step;
-    }
-    return true;
+    return walkLegs(s, h, intent, RESPONSE);
   },
 
   startStomp(s: MoveState): boolean {

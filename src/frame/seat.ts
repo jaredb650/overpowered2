@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayerDamage, type RayHit } from '../core/contracts';
 import type { MissileTarget } from '../core/gameplay';
-import { clamp, lerp, rand, wrapAngle } from '../core/math';
+import { clamp, lerp, rand, TAU, wrapAngle } from '../core/math';
 import { Ac130Rounds, ROUND_KINDS } from '../progression/callins/ac130Rounds';
 import { GroundRing } from '../progression/callins/ground';
 import type { MechKind } from '../progression/callins/link';
@@ -26,7 +26,7 @@ import { Gun } from '../vehicles/guns';
 import { GunnerSeat, type SeatRig } from '../vehicles/seat';
 import { VehicleVision } from '../vehicles/vision';
 import { ArmRack } from './arms';
-import { FRAME_PLACES, StandIn } from './cockpit';
+import { FRAME_PLACES, STANDARD_CHASSIS_PLACES, StandIn } from './cockpit';
 import { FrameCockpitSensor } from './cockpitSensor';
 import { Walker, type WalkerIntent } from './controller';
 import { FRAME, framePlan, type FrameArmWeapon } from './data';
@@ -85,12 +85,12 @@ const FRAME_COLOR = CALLINS.frame.color;
 /** Seconds for Old Mother's 25 m emergency canopy eject arc. */
 const EJECT_SECONDS = 1.65;
 /** Third-person over-the-shoulder shooter camera defaults (pulled well back overlooking the active shoulder). */
-const CAM_3P_BASE = 15.0;
+const CAM_3P_BASE = 12.9;
 const CAM_3P_ZOOM = 9.2;
 const CAM_3P_ACTION = 17.5;
 const CAM_3P_SIDE = 4.2;
 const CAM_3P_SIDE_ZOOM = 3.25;
-const CAM_3P_LIFT = 2.45;
+const CAM_3P_LIFT = 2.25;
 const CAM_3P_LIFT_ZOOM = 1.35;
 /** Pile-Driver angled slam ground-target solver constants. */
 const SLAM_GROUND_NORMAL = 0.45;
@@ -245,6 +245,8 @@ export class Frame {
   private readonly melee = new FrameMelee();
   private readonly contact = new THREE.Vector3();
   private flameIn = 0;
+  private scrapeIn = 0;
+  private brakeReady = false;
   private smokeFxIn = 0;
   private interactGuard = 0;
   /** Nearby mission interactions (e.g. an upgrade installation) take priority over exit. */
@@ -565,7 +567,7 @@ export class Frame {
     this.told = true;
     const w = this.walker;
     const walk = w.grounded ? clamp(w.speed / FRAME.walk.forward) : 0;
-    const sway = this.stats.noSway ? 0 : FRAME.feel.sway * Math.sin(w.stride * Math.PI) * walk;
+    const sway = FRAME.feel.sway * this.sway;
     const { input } = this.ctx;
     const leftFiring = this.guns.left.spinning && (this.guns.left.kind !== 'rotary' || input.isDown('fire'));
     const rightFiring = this.guns.right.spinning && (this.guns.right.kind !== 'rotary' || input.isDown('aim'));
@@ -666,7 +668,8 @@ export class Frame {
     this.walker.place(feet, yaw);
     this.guns.podOnline = this.parts.podOnline && this.stats.shoulders > 0;
     this.deployed = true;
-    this.dip = this.dipV = 0;
+    this.dip = this.dipV = this.flameIn = this.scrapeIn = 0;
+    this.brakeReady = false;
     this.melee.reset();
     this.trampleTimes.clear();
     this.interactGuard = 0.15;
@@ -690,7 +693,8 @@ export class Frame {
     const { audio, player } = this.ctx;
     this.clearParkedUi();
     this.ignition = 0;
-    this.dip = this.dipV = 0;
+    this.dip = this.dipV = this.flameIn = this.scrapeIn = 0;
+    this.brakeReady = false;
     this.melee.reset();
     this.interactGuard = INTERACT_GUARD;
     const yaw = this.walker.viewYaw;
@@ -1005,20 +1009,25 @@ export class Frame {
     }
     const previous = w.stride;
     const boosting = w.boosting;
+    const sliding = this.skating;
     w.update(dt, it);
     const canKick = !w.stomping && (boosting || w.boosting || (w.hovering && it.chargeHeld));
     if (w.said.charged && Math.abs(it.moveX) > 0 && !it.moveZ) this.dodge = 0.17;
     const event = this.melee.step(dt, !staggered && input.pressed('melee'), !staggered && input.isDown('melee'), canKick, it.moveX, it.moveZ);
     if (event === 'kick') w.kickBrake();
-    this.feel(dt);
+    const brake = sliding && !this.skating && w.grounded && !w.said.bumped && !this.melee.kicking;
+    const plant = !this.stats.noSway && !sliding && !this.skating && !this.melee.kicking && w.grounded && w.speed > 0.3
+      && Math.floor(previous * 2) !== Math.floor(w.stride * 2);
+    this.feel(dt, plant, brake);
     this.pose(dt);
+    this.jets(dt);
     this.frame.setFromAxisAngle(UP, w.legYaw + Math.PI);
     seat.update(dt, this.frame, this.eye);
     if (this._thirdPerson) {
       this.applyThirdPersonCamera(dt, seat);
     }
-    seat.view.roll = this.stats.noSway || this._thirdPerson ? 0
-      : FRAME.feel.roll * Math.sin(w.stride * Math.PI) * clamp(w.speed / FRAME.walk.forward) * (w.grounded ? 1 : 0);
+    seat.view.roll = this._thirdPerson || seat.zoomed ? 0
+      : FRAME.feel.roll * this.sway * (camera.movementMotion ?? 1);
     camera.syncSeat();
     this.updateSlamVisuals(dt, seat);
     this.aimGuns(dt, seat);
@@ -1050,14 +1059,11 @@ export class Frame {
     this.leftGun.alignStroke();
     this.rightGun.alignStroke();
     this.body.finishGear(this.melee.stance);
-    if (!this.skating && !this.melee.kicking && w.grounded && w.speed > 0.3 && Math.floor(previous * 2) !== Math.floor(w.stride * 2)) {
+    if (plant) {
       const k = clamp(w.speed / FRAME.walk.forward, 0.4, 1);
-      const planted = this.body.contacts(w.stride, previous, at => this.ctx.fx.dust(at, UP, k * 0.82));
-      if (planted && !w.said.steps) {
-        this.sink(FRAME.feel.stepDip * k * 0.56);
-        this.ctx.audio.play('frame_step', { pitch: 0.98, volume: 0.57 * k });
-      }
+      this.body.contacts(w.stride, previous, at => this.ctx.fx.dust(at, UP, k * 1.12));
     }
+    if (w.grounded && (this.skating || brake)) this.skidWake(dt, brake);
     this.damageEffects(dt);
     this.panel(seat);
     _at.copy(this.eye);
@@ -1276,13 +1282,19 @@ export class Frame {
   // ---- the body and the view ----------------------------------------------------------------------------------
 
   private get skating(): boolean {
-    return this.walker.charging > 0 && this.stats.drive !== 'diesel';
+    return this.walker.assaultBoosting || (this.walker.charging > 0 && this.stats.drive !== 'diesel');
+  }
+
+  private get sway(): number {
+    const w = this.walker;
+    return this.stats.noSway || !w.grounded || this.skating || this.melee.kicking
+      ? 0 : Math.sin(w.stride * TAU) * clamp(w.speed / FRAME.walk.forward);
   }
 
   private pose(dt: number): void {
     const w = this.walker;
     const walk = w.grounded ? clamp(w.speed / FRAME.walk.forward) : 0;
-    const sway = this.stats.noSway ? 0 : FRAME.feel.sway * Math.sin(w.stride * Math.PI) * walk;
+    const sway = FRAME.feel.sway * this.sway;
     const kneel = this.rise < 1 ? (1 - this.rise) * 0.8 : 0;
     const diveTilt = w.stomping && w.stompTargeted ? 1 : this._slamAiming ? 0.35 : 0;
     this.body.setPoseState(kneel, 0, this.crackStage, this.parts.limpSide, !this.parts.podOnline);
@@ -1360,11 +1372,17 @@ export class Frame {
     const w = this.walker;
     const { physics } = this.ctx;
     const kick = !seat.zoomed && this.melee.kicking;
+    // Follow the sprung hull before checking clearance and projecting the gun sight.
+    const motion = this.body.motion;
+    const follow = seat.zoomed || kick || w.stompTargeted || this._slamAiming ? 0 : this.ctx.camera.movementMotion ?? 1;
     const targetDist = seat.zoomed
       ? CAM_3P_ZOOM
-      : kick ? 13 : (w.boosting || w.stompTargeted || this._slamAiming ? CAM_3P_ACTION : CAM_3P_BASE);
-    const targetSide = this._shoulderSide * (seat.zoomed ? CAM_3P_SIDE_ZOOM : kick ? 6 : CAM_3P_SIDE);
-    const lift = seat.zoomed ? CAM_3P_LIFT_ZOOM : kick ? -0.94 : CAM_3P_LIFT;
+      : kick ? 13 : w.stompTargeted || this._slamAiming ? CAM_3P_ACTION
+        : CAM_3P_BASE + follow * (motion.flight * 1.5 - 1.9 * motion.pitch);
+    const targetSide = this._shoulderSide * (seat.zoomed ? CAM_3P_SIDE_ZOOM : kick ? 6 : CAM_3P_SIDE)
+      + follow * clamp(motion.bank * 2, -1.05, 1.05);
+    const lift = seat.zoomed ? CAM_3P_LIFT_ZOOM : kick ? -0.94 : CAM_3P_LIFT
+      - follow * (0.44 * motion.walk + 1.38 * motion.rush + 0.42 * motion.landing);
     this.camLift = dt > 0 ? lerp(this.camLift, lift, 1 - Math.exp(-10 * dt)) : lift;
     if (dt > 0) {
       this.camDist3P = lerp(this.camDist3P, targetDist, 1 - Math.exp(-8 * dt));
@@ -1603,7 +1621,7 @@ export class Frame {
     }
   }
 
-  private feel(dt: number): void {
+  private feel(dt: number, plant: boolean, brake: boolean): void {
     const F = FRAME.feel;
     const w = this.walker;
     const s = w.said;
@@ -1611,7 +1629,17 @@ export class Frame {
     this.dip = clamp(this.dip - s.shift, -2, 1.5);
     const walking = w.speed > 0 || this.intent.moveX || this.intent.moveZ || s.bumped;
     if (w.grounded && (!this.melee.kicking && walking || s.landed > 0 || s.stomped >= 0)) this.crushVehicles(s.stomped >= 0);
-    if (s.steps > 0 && !this.skating && !this.melee.kicking) this.footfall();
+    if (s.steps > 0 && !this.skating && !this.melee.kicking) this.crushStep();
+    if (plant) this.footfall();
+    // Hysteresis keeps small course corrections quiet. Dump pressure once when a loaded leg locks.
+    if (brake || (this.brakeReady && w.speed < 2)) {
+      if (w.grounded && !s.bumped && !s.landed && !this.melee.kicking && !this.stats.noSway) {
+        this.sink(brake ? 0.21 : 0.085);
+        audio.play(brake ? 'frame_vent' : 'frame_latch', { pitch: 0.87, volume: brake ? 0.74 : 0.58 });
+      }
+      this.brakeReady = false;
+    } else if (!w.grounded || this.melee.kicking || s.bumped) this.brakeReady = false;
+    else if (w.speed > 4.6) this.brakeReady = true;
     if (s.swept) this.swept();
     if (s.repulsorPulsed) this.repulsorPulsed();
     if (s.stomped >= 0) this.stomped(s.stomped, s.stompMult);
@@ -1625,7 +1653,7 @@ export class Frame {
     }
     if (w.stomping && !this.wasStomping) {
       audio.play('frame_dive');
-      this.ctx.render.post.radialBlur(0.35, 0.4);
+      this.ctx.render.post.radialBlur(0.22, 0.26);
     }
     this.wasStomping = w.stomping;
     if (s.lifted) {
@@ -1635,11 +1663,12 @@ export class Frame {
       this.sink(0.35);
       this.dustRing(w.feet, 3, 10, 1.2);
     }
-    this.jets(dt);
     this.servos(dt);
-    const k2 = F.spring * F.spring;
-    this.dipV += (-k2 * this.dip - 2 * F.spring * this.dipV) * dt;
-    this.dip += this.dipV * dt;
+    // Exact critically damped return. The same landing reaches the same depth at 30 and 144 Hz.
+    const decay = Math.exp(-F.spring * dt);
+    const travel = (this.dipV + F.spring * this.dip) * dt;
+    this.dip = (this.dip + travel) * decay;
+    this.dipV = (this.dipV - F.spring * travel) * decay;
   }
 
   /** Hover Skirt 360° 10 m repulsor shock pulse on stomp press. */
@@ -1676,21 +1705,27 @@ export class Frame {
     this.sink(0.28);
   }
 
-  /** A foot down: a thump in the eye, dust, and anyone or any market stall under it. */
+  /** Each alternating support takes the weight, including the diagonal pairs on quads. */
   private footfall(): void {
-    const F = FRAME.feel;
     const w = this.walker;
-    const { audio, camera, fx, enemies, world } = this.ctx;
+    const { audio, camera } = this.ctx;
     const k = clamp(w.speed / FRAME.walk.forward, 0.4, 1);
+    const side = Math.floor(w.stride * 2) % 2 === 0 ? -1 : 1;
+    const felt = k * (camera.movementMotion ?? 1) * (this.seat?.zoomed ? 0.22 : 1);
+    this.sink(FRAME.feel.stepDip * k);
+    camera.kick(FRAME.feel.stepKick * felt, 0, side * 0.005 * felt);
+    camera.addTrauma(FRAME.feel.stepTrauma * felt);
+    audio.play('frame_step', { pitch: 0.945 + 0.022 * side, volume: 0.54 + 0.42 * k });
+  }
+
+  /** Preserve the original full-stride damage cadence and alternating crush volumes. */
+  private crushStep(): void {
+    const w = this.walker;
+    const { audio, enemies, world } = this.ctx;
     const side = Math.floor(w.stride) % 2 === 0 ? -1 : 1;
     const c = Math.cos(w.legYaw);
     const sn = Math.sin(w.legYaw);
     _at.set(w.feet.x + c * side * 1.05 - sn * 0.4, w.feet.y, w.feet.z - sn * side * 1.05 - c * 0.4);
-    this.sink(F.stepDip * k);
-    camera.kick(F.stepKick * k, 0, side * 0.004);
-    camera.addTrauma(F.stepTrauma * k);
-    audio.play('frame_step', { pitch: 0.99 + 0.015 * side, volume: 0.52 + 0.38 * k });
-    if (!this.body.hasPads) fx.dust(_at, UP, 1.1 * k);
     if (crush(enemies, _at) > 0) audio.play('gib_squelch', { position: _at });
     world.objects?.damageExplosivesInRadius?.(_at, 2.4, 60, 'frame_stomp');
   }
@@ -1724,8 +1759,8 @@ export class Frame {
       origin: at.clone(),
       target: at.clone(),
     });
-    render.post.radialBlur(0.55 * k, 0.3);
-    render.post.chromatic(0.4 * k, 0.25);
+    render.post.radialBlur(0.29 * k, 0.17);
+    render.post.chromatic(0.28 * k, 0.19);
     camera.addTrauma(0.55 + 0.45 * k);
     camera.kick(0.05, 0, 0);
     this.sink(FRAME.feel.stompDip * k);
@@ -1757,23 +1792,32 @@ export class Frame {
   private jets(dt: number): void {
     const w = this.walker;
     const { audio, camera, fx } = this.ctx;
-    const load = clamp(w.speed / 40);
-    // Load changes the vibration level more than the speed of the power plant.
+    const load = clamp(w.speed / 24);
+    const pull = clamp(w.speed / FRAME.walk.forward);
+    // Hear the reactor spool at walking speeds, with room above it for the boost.
     if (!this.coreLoop?.alive) this.coreLoop = audio.startLoop('frame_core_loop', { fadeIn: 0.42, volume: 0.22 });
-    this.coreLoop?.setPitch(0.98 + load * 0.09, 0.26);
-    this.coreLoop?.setVolume(0.22 + load * 0.15, 0.22);
-    const lit = (w.jetting && !w.grounded) || w.assaultBoosting;
+    this.coreLoop?.setPitch(0.91 + pull * 0.13 + load * 0.13, 0.15);
+    this.coreLoop?.setVolume(0.22 + pull * 0.18 + load * 0.14, 0.13);
+    const lit = (w.jetting && !w.grounded) || this.skating;
     if (lit) {
       if (!this.jetLoop?.alive) this.jetLoop = audio.startLoop('frame_thrust_loop', { fadeIn: 0.12, pitch: 0.96, volume: 0.56 });
       this.jetLoop?.setPitch(0.96 + 0.085 * load + clamp(w.velocity.y / 500, -0.025, 0.025), 0.18);
       this.jetLoop?.setVolume(0.56 + 0.38 * load, 0.13);
-      camera.addTrauma(w.assaultBoosting ? 0.1 : 0.06);
       this.flameIn -= dt;
       if (this.flameIn <= 0) {
         this.flameIn = 0.05;
-        this.body.place(this.body.places.jets, _at);
-        fx.flame(_at, DOWN, w.assaultBoosting ? 1.8 : 1.4);
-        fx.smoke(_at.setY(_at.y - 1.5), 0x9a9690, 1.6, 1.2);
+        camera.addTrauma((this.skating ? 0.1 : 0.06) * (camera.movementMotion ?? 1));
+        if (this.skating) {
+          // Short nozzle puffs leave a fine tail, even when crossing the camera at full thrust.
+          _v.set(-w.velocity.x, -6, -w.velocity.z).normalize();
+          for (const nozzle of this.body.places.jetNozzles ?? STANDARD_CHASSIS_PLACES.jetNozzles!) {
+            fx.jet?.(this.body.place(nozzle, _at), _v, 2);
+          }
+        } else {
+          this.body.place(this.body.places.jets, _at);
+          fx.flame(_at, DOWN, 1.4);
+          fx.smoke(_at.setY(_at.y - 1.5), 0x9a9690, 1.6, 1.2);
+        }
       }
     } else if (this.jetLoop) {
       if (!w.stomping) audio.play('frame_coast', { volume: 0.36 + load * 0.53 });
@@ -1782,11 +1826,34 @@ export class Frame {
     }
   }
 
-  /** The hip servos, heard while the legs come round. */
+  /** Throw grit from pad positions, even when the pilot looks across the slide. */
+  private skidWake(dt: number, brake: boolean): void {
+    const w = this.walker;
+    this.scrapeIn -= dt;
+    if (this.scrapeIn > 0 && !w.said.charged && !brake) return;
+    this.scrapeIn = 0.085;
+    const { fx } = this.ctx;
+    const blast = w.said.charged || brake;
+    if (w.said.charged) this.dustRing(w.feet, 1.95, 7, 1.3);
+    if (!this.body.hasPads) {
+      fx.dust(w.feet, UP, blast ? 1.6 : 0.78);
+      return;
+    }
+    _v.set(-w.chargeDir.x, 0.34, -w.chargeDir.z).normalize();
+    this.body.eachPad(at => {
+      fx.dust(at, UP, blast ? 1.25 : 0.58);
+      fx.sparks(at, _v, blast ? 5 : 2, '#ffb54f');
+    });
+  }
+
+  /** Turn whine plus the lift stroke between footfalls. */
   private servos(dt: number): void {
     const turned = this.walker.said.turned;
     const { audio } = this.ctx;
-    const effort = clamp(turned / Math.max(dt, 1e-3) / FRAME.turn.rate);
+    const w = this.walker;
+    const lift = !w.grounded || this.stats.noSway || this.skating || this.melee.kicking
+      ? 0 : clamp(w.speed / FRAME.walk.forward) * (0.2 + 0.32 * Math.abs(Math.sin(TAU * w.stride)));
+    const effort = Math.max(lift, clamp(turned / Math.max(dt, 1e-3) / FRAME.turn.rate));
     if (effort > 0.045) {
       if (!this.servo?.alive) this.servo = audio.startLoop('frame_servo_loop', { fadeIn: 0.08, volume: 0.28 });
       this.servo.setPitch(0.94 + effort * 0.12, 0.09);
@@ -1841,8 +1908,9 @@ export class Frame {
       this.struck.clear();
       audio.play('frame_boost', { pitch: w.jetMode ? 0.94 : 1.02 });
       if (!this.seat?.zoomed && !this.melee.kicking) {
-        render.post.radialBlur(0.24, 0.22);
-        camera.fovPunch(this._thirdPerson ? 3 : 5, 0.32);
+        const motion = camera.movementMotion ?? 1;
+        render.post.radialBlur(0.2 * motion, 0.16);
+        camera.fovPunch((this._thirdPerson ? 4 : 6) * motion, 0.42);
       }
       camera.addTrauma(0.16);
     }
@@ -1983,6 +2051,10 @@ export class Frame {
     const dashHint = action ? ` // ${key('dash')} ${action}` : '';
     const refill = w.chargeIn > 0 ? ` +${(Math.ceil(w.chargeIn * 10) / 10).toFixed(1)}s` : '';
     snap.speed = Math.round(w.speed);
+    const m = this.body.motion;
+    const motion = (this.ctx.camera.movementMotion ?? 1) * (seat.zoomed ? 0.2 : 1);
+    snap.cabBank = m.bank * motion;
+    snap.cabHeave = clamp(m.lift + this.dip * 0.65 + m.pitch * 0.28, -1, 0.6) * motion;
     snap.reserve = w.maxFuel > 0 ? clamp(w.fuel / w.maxFuel) : 0;
     snap.drive = w.driveHudLabel;
     snap.boosting = w.charging > 0 || w.jetMode || w.assaultBoosting || w.redlineBuff > 0;

@@ -1,6 +1,6 @@
 /**
  * Aero-Quad Legs gait plug-in (`kind: 'aeroQuad'`).
- * - Brisk, stable 4-legged tetrapod walk on the ground (`ACCEL_MULT = 1.45`, agile strafing & turning).
+ * - Brisk, stable 4-legged tetrapod walk on the ground (`acceleration ×1.45`, agile strafing & turning).
  * - Mid-air Flat Hover-Glide (`airGlide`): holding Space in mid-air splays all 4 sleek wing-legs flat horizontally
  *   (`s.aeroHovering = true`), locking altitude at half normal fuel drain (`0.5×`) while gliding smoothly at `14 m/s`
  *   in any WASD direction!
@@ -10,18 +10,17 @@ import { clamp, wrapAngle } from '../../../core/math';
 import { FRAME } from '../../data';
 import type { WalkerIntent } from '../../controller';
 import type { GaitPlugin, MoveState } from './types';
+import { walkLegs } from './walker';
 
 const _wish = new THREE.Vector3();
 
-const GROUND_ACCEL_MULT = 1.45;
-const GROUND_DECEL_MULT = 1.4;
+const RESPONSE = { accel: 1.45, brake: 1.4, air: 0.72 };
 const TURN_MULT = 1.25;
 const AERO_GLIDE_SPEED = 14;
 const AERO_GLIDE_ACCEL = 42;
 const AERO_GLIDE_DECEL = 20;
 const AERO_FUEL_DRAIN_SCALE = 0.5;
 const AERO_ALTITUDE_LOCK = 14;
-const AIR_CONTROL = 0.72;
 
 export const AERO_QUAD_GAIT: GaitPlugin = {
   kind: 'aeroQuad',
@@ -69,9 +68,7 @@ export const AERO_QUAD_GAIT: GaitPlugin = {
   },
 
   walk(s: MoveState, h: number, intent: WalkerIntent): boolean {
-    const W = FRAME.walk;
     const v = s.velocity;
-
 
     if (s.aeroHovering) {
       // Sustained 14 m/s omnidirectional level air-glide while splayed horizontally.
@@ -104,24 +101,6 @@ export const AERO_QUAD_GAIT: GaitPlugin = {
       return true;
     }
 
-    // Standard brisk tetrapod walk on ground (or controlled fall in air).
-    if (s.recover > 0) _wish.set(0, 0, 0);
-    else s.wish(intent, _wish);
-    const control = s.grounded || s.jetting ? 1 : AIR_CONTROL;
-    const now = Math.hypot(v.x, v.z);
-    const want = Math.hypot(_wish.x, _wish.z);
-    const gaining = want > now && v.x * _wish.x + v.z * _wish.z >= 0;
-    const step = (gaining ? W.accel * GROUND_ACCEL_MULT : W.decel * GROUND_DECEL_MULT) * control * h;
-    const dx = _wish.x - v.x;
-    const dz = _wish.z - v.z;
-    const d = Math.hypot(dx, dz);
-    if (d <= step) {
-      v.x = _wish.x;
-      v.z = _wish.z;
-    } else {
-      v.x += (dx / d) * step;
-      v.z += (dz / d) * step;
-    }
-    return true;
+    return walkLegs(s, h, intent, RESPONSE);
   },
 };

@@ -60,6 +60,7 @@ beforeAll(async () => {
   physics.flushQueries();
   const ctx = stub<Ctx>({
     physics,
+    camera: { movementMotion: 1 },
     time: { dt: DT },
     campaign,
     audio: { play: (id: string) => played.push(id) },
@@ -430,6 +431,8 @@ describe('the view', () => {
 
   it('pulls the chase camera inside a close wall and eases back out', () => {
     frame.setThirdPerson(true);
+    frames(2);
+    const clearDistance = rig.seat!.view.position.z;
     const wall = physics.addStaticBox(new THREE.Vector3(4, 5, 2), new THREE.Vector3(2, 4, 0.3), null, 'concrete');
     physics.flushQueries();
     try {
@@ -442,7 +445,7 @@ describe('the view', () => {
     frames(1);
     expect(rig.seat!.view.position.z).toBeLessThan(6);
     frames(30);
-    expect(rig.seat!.view.position.z).toBeGreaterThan(14);
+    expect(rig.seat!.view.position.z).toBeCloseTo(clearDistance, 1);
   });
 
   it('honours mapped buttons for view, shoulder, lock, arms and expansion', () => {
@@ -672,6 +675,69 @@ describe('the loadout', () => {
     expect(frame.loadout.rightArm).toBe('cannonR');
     expect(frame.loadout.leftArm).toBe('cannonL');
     frame.net = null;
+  });
+});
+
+describe('chassis feedback', () => {
+  it('loads each pad once and settles quietly after the drive stops', () => {
+    keys.down.add('forward');
+    frames(121);
+    const plants = Math.floor(frame.walker.stride * 2);
+    expect(plants).toBeGreaterThan(4);
+    expect(played.filter(id => id === 'frame_step')).toHaveLength(plants);
+    keys.down.clear();
+    frames(15);
+    expect(frame.walker.speed).toBe(0);
+    played.length = 0;
+    frames(60);
+    expect(played).not.toContain('frame_step');
+    expect(rig.seat!.view.roll).toBeCloseTo(0);
+  });
+
+  it.each(['legsTreads', 'legsWheels', 'legsHover'] as const)('keeps %s free of walking thumps', id => {
+    frame.clear();
+    frame.board(new THREE.Vector3(), 0, Infinity, false, fitPart(defaultLoadout(), id));
+    keys.down.add('forward');
+    frames(90);
+    expect(frame.walker.speed).toBeGreaterThan(3);
+    expect(played).not.toContain('frame_step');
+    expect(rig.seat!.view.roll).toBeCloseTo(0);
+  });
+
+  it('banks the instrument rack into a lateral boost, vents once and leaves pilot aim alone', () => {
+    frames(3);
+    const seat = rig.seat!;
+    const aim = seat.aim.clone();
+    keys.down.add('right');
+    keys.pressed.add('dash');
+    frames(1);
+    keys.pressed.clear();
+    keys.down.clear();
+    frames(14);
+    expect(seat.frameHud!.cabBank).toBeLessThan(-0.25);
+    expect(seat.frameHud!.cabHeave).toBeLessThan(-0.2);
+    expect(seat.aim.distanceTo(aim)).toBeLessThan(1e-6);
+    frames(80);
+    expect(played).not.toContain('frame_step');
+    expect(played.filter(id => id === 'frame_vent')).toHaveLength(1);
+    expect(Math.abs(seat.frameHud!.cabBank!)).toBeLessThan(0.01);
+    expect(seat.aim.distanceTo(aim)).toBeLessThan(1e-6);
+  });
+
+  it('lets a boost get ahead of the chase camera and keeps the sight on its ray', () => {
+    frame.setThirdPerson(true);
+    frames(3);
+    const seat = rig.seat!;
+    const start = seat.view.position.clone();
+    keys.pressed.add('dash');
+    frames(1);
+    keys.pressed.clear();
+    frames(14);
+    const offset = seat.view.position.clone().sub(frame.walker.feet);
+    expect(offset.z).toBeGreaterThan(start.z + 0.6);
+    expect(offset.y).toBeLessThan(start.y - 0.6);
+    expect(seat.point.clone().sub(seat.view.position).normalize().distanceTo(seat.aim)).toBeLessThan(1e-6);
+    expect(seat.frameHud!.shotRange).toBeCloseTo(400);
   });
 });
 

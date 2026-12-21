@@ -281,10 +281,10 @@ export class FrameInstruments {
     this.nod += (clamp((seat.pitch - this.lastPitch) * 10, -1, 1) - this.nod) * spring;
     this.lastYaw = seat.yaw;
     this.lastPitch = seat.pitch;
-    const walk = Math.min(1, (h.speed ?? 0) / 8);
-    const rumble = Math.sin(this.clock * 11) * walk * 3 + Math.sin(this.clock * 51) * seat.spin;
-    this.base.position.set(9 * this.sway, -9 * this.nod + rumble, 0);
-    this.base.rotation.z = this.sway * .012 + Math.sin(this.clock * 5.5) * walk * .006;
+    const bank = h.cabBank ?? 0;
+    const rumble = Math.sin(this.clock * 51) * seat.spin;
+    this.base.position.set(9 * this.sway + bank * 24, -9 * this.nod + rumble + 28 * (h.cabHeave ?? 0), 0);
+    this.base.rotation.z = this.sway * .012 + bank * .055;
     this.glass.update(seat, h, hint, pressed, dt);
   }
 }

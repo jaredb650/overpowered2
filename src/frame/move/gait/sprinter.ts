@@ -3,17 +3,13 @@
  * crisp braking, elevated air control, and quick leg turning.
  * Pairs with `legsSprinter` stats in `loadout.ts` (walk ×1.30, jet launch ×1.6, stomp ×0.6, leg armour ×0.7).
  */
-import * as THREE from 'three';
 import { clamp, wrapAngle } from '../../../core/math';
 import { FRAME } from '../../data';
 import type { WalkerIntent } from '../../controller';
 import type { GaitPlugin, MoveState } from './types';
+import { walkLegs } from './walker';
 
-const _wish = new THREE.Vector3();
-
-const ACCEL_MULT = 1.55;
-const DECEL_MULT = 1.35;
-const AIR_CONTROL = 0.86;
+const RESPONSE = { accel: 1.55, brake: 1.35, air: 0.86 };
 const TURN_RATE_MULT = 1.35;
 const TURN_WALK_MULT = 1.5;
 
@@ -41,25 +37,6 @@ export const SPRINTER_GAIT: GaitPlugin = {
   },
 
   walk(s: MoveState, h: number, intent: WalkerIntent): boolean {
-    const W = FRAME.walk;
-    const v = s.velocity;
-    if (s.recover > 0) _wish.set(0, 0, 0);
-    else s.wish(intent, _wish);
-    const control = s.grounded || s.jetting ? 1 : AIR_CONTROL;
-    const now = Math.hypot(v.x, v.z);
-    const want = Math.hypot(_wish.x, _wish.z);
-    const gaining = want > now && v.x * _wish.x + v.z * _wish.z >= 0;
-    const step = (gaining ? W.accel * ACCEL_MULT : W.decel * DECEL_MULT) * control * h;
-    const dx = _wish.x - v.x;
-    const dz = _wish.z - v.z;
-    const d = Math.hypot(dx, dz);
-    if (d <= step) {
-      v.x = _wish.x;
-      v.z = _wish.z;
-    } else {
-      v.x += (dx / d) * step;
-      v.z += (dz / d) * step;
-    }
-    return true;
+    return walkLegs(s, h, intent, RESPONSE);
   },
 };

@@ -30,7 +30,7 @@ Face incoming fire with the front plate and maneuver for a shot at the enemy's r
 | X / F5 | Swap cockpit and chase views. In chase view, Z or H swaps shoulders. |
 | Space | Jets: up about 7 m in 0.8 s, hold to hover up to 1.5 s. Fuel fills in 3 s on the ground. A launch with WASD held is thrown that way at 3 m/s, and the jets steer at full control while lit (86% with them off on standard legs) |
 | Crouch (Ctrl, C) in the air | Stomp: down at 32 m/s. From 4 m or more, the big slam (16 m ring, 240..60 damage, 12 m knockdown) |
-| Shift | Boost along WASD or straight ahead. Counter-steer after 120 ms to brake a standard, Overcharge or Redline rush. The standard drive carries two 0.75 s boosts at 18 m/s and refills one every 3.5 s. |
+| Shift | Boost along WASD or straight ahead. Counter-steer after 120 ms to brake a standard, Overcharge or Redline rush. The standard drive carries two 13.5 m boosts. Each starts at 28.8 m/s and tapers to 7.2 m/s over 0.75 s. One charge refills every 3.5 s. |
 | F | Press A or D with F to spin into a backfist, or S with F for a rising uppercut. Tap F alone for a left hook. Tap again for a right cross and a two-arm hammer, or hold to chain them. The final 220 ms of recovery accepts one queued tap. Press during a boost to kick along the sight. With the Rotor Engine, hold Shift and tap F while hovering. |
 | LMB | Left arm weapon (default: 20 mm six-barrel Vulcan rotary cannon) |
 | RMB | Right arm weapon (default: 40 mm autocannon) |
@@ -56,7 +56,7 @@ The Bureau Hangar Garage offers 94 part IDs across nine categories and nine pres
 | Night Shift | Chain sideways boosts with Hound legs and the Blink-Step drive. Press Q after spending a charge. |
 | High Vigil | Hold Space after takeoff to extend the Aero-Quad pads and glide. Check the fuel gauge before using Q. |
 
-The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link knee solver in `models/struts.ts`. Stance follows movement in leg space. Each half stride changes the supporting side or diagonal pair. Dust follows the pads while damage retains the controller's full stride cadence. The pads share the controller's ground plane. Individual feet do not sample terrain.
+The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link knee solver in `models/struts.ts`. Stance follows movement in leg space. Each half stride changes the supporting side or diagonal pair. Footfalls, suspension compression and dust follow each change of support. Crush damage still runs once per full stride. The pads share the controller's ground plane. Individual feet do not sample terrain.
 
 **The default** (`DEFAULT_FRAME_LOADOUT`) remains the original Distraint Frame: 20 mm Rotary left, 40 mm Autocannon right, Six-tube Missile Pod, Standard Legs, Standard Cockpit, Standard Visor Head, Standard Engine, Tactical Smoke, Bureau Standard paint (`frameStats` multipliers all `1`). Campaign story beats (`board`, `kneel`) still build the default Frame; Foreclosure's `installWeapon('howitzer105')` swaps only the right arm. Call-ins (`frameDrop.ts`) and `/?map=range&frame=1` wear the saved loadout.
 
@@ -144,7 +144,7 @@ The 11 ranged arms and 10 shoulder guns and launchers share the same meshes in t
 
 | Id | Name | Drive | Numbers & Behavior |
 |---|---|---|---|
-| `engineStandard` | **Standard Engine** | `jets` | 7 m hop, 1.5 s hover, 2.3 s fuel, 2 × 18 m/s Shift charges (3.5 s refill). |
+| `engineStandard` | **Standard Engine** | `jets` | 7 m hop, 1.5 s hover, 2.3 s fuel, 2 × 13.5 m Shift charges (3.5 s refill). |
 | `engineJet` | **Jump-Jet Engine** | `flight` | Walk ×1.2, unlimited-ceiling Space flight (14 m/s air), Shift 32 m/s jet blast, 4 s fuel. |
 | `engineRotor` | **Rotor Engine** | `hover` | Walk ×0.9, Space climbs up to 14 m and hovers indefinitely at zero fuel cost (9 m/s strafe), ×1.25 hull dmg airborne. |
 | `engineAfterburner` | **Afterburner** | `afterburner` | Shift airborne enters 48 m/s jet mode (7 s fuel, arms locked forward, crouch = ×1.5 dive-bomb stomp). |
@@ -210,7 +210,11 @@ under the middle and under four feet 0.95 m out, turned with the legs; the Frame
 step over the feet, which is over where the feet were a tick before, so no fall at any speed passes a floor.
 
 **Pilot controls.** Mouse yaw goes straight to the sight, even on a 180° turn. Each gait controls how fast the legs follow.
-The optional limited mode keeps the old 80° arc and 140°/s traverse. Chase view retracts at walls and glides back out.
+The optional limited mode keeps the old 80° arc and 140°/s traverse. Articulated legs push hardest at the start
+of a stride from rest and brake against the previous heading during a cut. The standard walker reaches 4.1 m/s
+in 100 ms and tops out at 7 m/s. At the end of a standard boost, held input carries through at walking speed.
+The chase camera follows the hull into a bank, drops during a ground boost and retracts at walls before gliding back out.
+The cockpit rack responds to the same bank and suspension travel while the sight stays on the pilot’s aim.
 The right-hand cockpit instruments show speed, fuel, charges and time to the next charge, or the active drive’s special resource.
 
 - Standard jump jets accept Space up to 140 ms before landing and 100 ms after walking off a ledge.
