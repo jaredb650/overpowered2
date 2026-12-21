@@ -7,6 +7,7 @@
  *   ?server=wss://host[&name=CALLSIGN][&team=1|2]    join that server. With no `?map`, or the wrong one, the page asks the
  *                                                    server which map it is on (`/info`) and loads that one first
  *   ?map=<map>&server=...                            the server's map is already the page's: straight into the match
+ *   ?map=<map>&pvp_room=<code>                      join a friend's Quick Host, following it if its map has changed
  *   ?map=<map>&pvp_quickhost=1&mode=<mode>&max=<2..8>&bots=<n>&mutators=<a,b>&name=CALLSIGN
  *                                                    a Quick Host in this browser on that map. `bots=0`: none; `bots=1`:
  *                                                    fill the empty seats (the host page's switch); more: that many
@@ -16,7 +17,7 @@
 import type { PvpModeId, PvpMutatorId, PvpTeam } from './types';
 
 /** Every key PVP reads off the address. None of them rides along when the menu moves to another contract (`contractSearch`). */
-export const PVP_URL_KEYS = ['pvp', 'server', 'pvp_quickhost', 'mode', 'max', 'bots', 'mutators', 'name', 'team', 'password'] as const;
+export const PVP_URL_KEYS = ['pvp', 'server', 'pvp_quickhost', 'pvp_room', 'mode', 'max', 'bots', 'mutators', 'name', 'team', 'password'] as const;
 
 const MODES: readonly PvpModeId[] = ['tdm', 'ffa', 'cp5', 'attack_defend', 'conquest', 'koth', 'ctf', 'demolish'];
 const MUTATORS: readonly PvpMutatorId[] = ['instagib', 'air_superiority', 'no_streaks', 'pure_killstreaks', 'bot_backfill'];
@@ -35,6 +36,8 @@ export interface PvpRequest {
   server: string | null;
   /** `?pvp_quickhost=1`: run a Quick Host on this page's map. */
   quickHost: boolean;
+  /** Guest invite, or a Quick Host reopening its room after a map vote. */
+  room: string | null;
   /** The map named by `?map=`, or null. */
   map: string | null;
   mode: PvpModeId;
@@ -47,7 +50,7 @@ export interface PvpRequest {
   /** The side asked for, or null for whichever is smaller. */
   team: PvpTeam | null;
   password: string;
-  /** Any of the three ways in was asked for. */
+  /** Any of the ways in was asked for. */
   wanted: boolean;
 }
 
@@ -94,6 +97,8 @@ export function parsePvpRequest(search: string | URLSearchParams): PvpRequest {
   };
   const server = normalizePvpServer(q.get('server'));
   const quickHost = on('pvp_quickhost');
+  const code = q.get('pvp_room');
+  const room = !server && code && /^[a-f0-9]{32}$/.test(code) ? code : null;
   const mode = q.get('mode');
   const team = q.get('team');
   const mutators = [...new Set((q.get('mutators') ?? '').split(',').map(s => s.trim()).filter(isPvpMutatorId))];
@@ -107,6 +112,7 @@ export function parsePvpRequest(search: string | URLSearchParams): PvpRequest {
     browser: on('pvp'),
     server,
     quickHost,
+    room,
     map: q.get('map'),
     mode: isPvpModeId(mode) ? mode : 'tdm',
     maxPlayers,
@@ -115,7 +121,7 @@ export function parsePvpRequest(search: string | URLSearchParams): PvpRequest {
     name: cleanPvpName(q.get('name')),
     team: team === '1' ? 1 : team === '2' ? 2 : null,
     password: q.get('password') ?? '',
-    wanted: on('pvp') || server !== null || quickHost,
+    wanted: on('pvp') || server !== null || quickHost || room !== null,
   };
 }
 
@@ -149,6 +155,7 @@ export function pvpJoinSearch(target: PvpJoinTarget, from = ''): string {
 
 export interface PvpQuickHostTarget {
   mapId: string;
+  room?: string | null;
   mode: PvpModeId;
   maxPlayers: number;
   /** Fill the empty seats with bots. */
@@ -162,6 +169,7 @@ export function pvpQuickHostSearch(target: PvpQuickHostTarget, from = ''): strin
   const next = carried(from);
   next.set('map', target.mapId);
   next.set('pvp_quickhost', '1');
+  if (target.room) next.set('pvp_room', target.room);
   next.set('mode', target.mode);
   next.set('max', String(Math.min(PVP_QUICK_HOST_SEATS, Math.max(2, Math.round(target.maxPlayers)))));
   next.set('bots', String(typeof target.bots === 'number' ? Math.max(0, Math.round(target.bots)) : target.bots ? 1 : 0));
@@ -169,6 +177,16 @@ export function pvpQuickHostSearch(target: PvpQuickHostTarget, from = ''): strin
   if (mutators.length > 0) next.set('mutators', mutators.join(','));
   next.set('name', cleanPvpName(target.name));
   return `?${next.toString()}`;
+}
+
+/** Start from an empty query. Only the map, room and explicit loopback test setting cross to another player. */
+export function pvpInviteUrl(href: string, mapId: string, room: string): URL {
+  const page = new URL(href);
+  const invite = new URL(page.origin + page.pathname);
+  invite.searchParams.set('map', mapId);
+  invite.searchParams.set('pvp_room', room);
+  if (page.searchParams.get('net') === 'loop') invite.searchParams.set('net', 'loop');
+  return invite;
 }
 
 /** The address of the server browser. */

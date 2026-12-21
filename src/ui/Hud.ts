@@ -981,7 +981,8 @@ export class Hud implements HudSystem {
     this.combo.update(s, dt);
     this.perks.update(s, dt);
     this.callIns.update(s, dt);
-    this.commander?.update(dt);
+    // PvP can borrow an Outpost map. Its contract intro would otherwise play over the match.
+    if (!this.ctx.pvp?.active) this.commander?.update(dt);
     this.feedLane.update(dt);
     this.styleLane.update(dt);
     this.comms.update(dt);

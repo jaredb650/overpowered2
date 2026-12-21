@@ -294,6 +294,22 @@ describe('blast, call-in, perk and body claims', () => {
     expect(claimKind('rocket', 'explosive')).toBe('blast');
     expect(claimKind('airstrike', 'explosive')).toBe('assist');
   });
+  it('checks greatsword specials as swings, including the downed, range and shot checks', () => {
+    const validator = new ClaimValidator();
+    for (const special of ['heavy', 'stab', 'cleave', 'tornado', 'flurry', 'wave']) {
+      expect(claimClass('greatsword_' + special, 'slash')).toBe('melee');
+    }
+    expect(claimClass('greatsword_wave', 'explosive')).toBe('blast');
+    const cut = (shot: number) => {
+      const c = claim(shot);
+      c.damage.type = 'slash';
+      c.damage.source = 'greatsword_heavy';
+      return c;
+    };
+    expect(validator.check('guest', cut(1), 100, wall)).toEqual({ ok: true, kind: 'melee' });
+    expect(validator.check('guest', cut(2), 150, scene({ down: true }))).toMatchObject({ why: 'down' });
+    expect(validator.check('guest', cut(3), 200, scene({ target: [0, 0, -90] }))).toMatchObject({ why: 'range' });
+  });
   it('reads every weapon in the table as a gun or a blade, and its blast as a blast', () => {
     for (const id of Object.keys(WEAPONS)) {
       expect(['gun', 'melee'], id).toContain(claimClass(id, 'bullet'));

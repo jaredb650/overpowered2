@@ -22,7 +22,7 @@ import { WEAPONS } from '../weapons/data';
 import { MODS, modsClash } from '../weapons/mods';
 import { PVP_BRAIN_CHIPS, PVP_STREAKS, isPvpImplant } from './balance';
 import type {
-  PvpBrainChipId, PvpImplantId, PvpLoadout, PvpPistolId, PvpRifleId, PvpShotgunId, PvpStarterWeaponId, PvpStreakId, PvpStreakTier,
+  PvpBrainChipId, PvpImplantId, PvpLoadout, PvpMeleeId, PvpPistolId, PvpRifleId, PvpShotgunId, PvpStarterWeaponId, PvpStreakId, PvpStreakTier,
 } from './types';
 
 // ---------------------------------------------------------------------------------------------
@@ -36,8 +36,14 @@ export const PVP_SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as cons
 /** Key 3. */
 export const PVP_PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker', 'sprig'] as const satisfies readonly PvpPistolId[];
 export const PVP_STARTER_WEAPONS: readonly PvpStarterWeaponId[] = [...PVP_RIFLES, ...PVP_SHOTGUNS, ...PVP_PISTOLS];
-/** The katana every player carries besides the loadout. */
+/** Key 4 draws the preferred weapon, then cycles the whole family, including the four optional campaign weapons. */
 export const PVP_ISSUED_MELEE = 'sword' as const satisfies WeaponId;
+export const PVP_MELEE: readonly PvpMeleeId[] = ['sword', 'fists', 'greatsword', 'knife', 'baton', 'crowbar', 'shovel'];
+export const isPvpMelee = (id: unknown): id is PvpMeleeId => (PVP_MELEE as readonly unknown[]).includes(id);
+
+export function drawMelee(current: WeaponId, preferred: PvpMeleeId): PvpMeleeId {
+  return isPvpMelee(current) ? PVP_MELEE[(PVP_MELEE.indexOf(current) + 1) % PVP_MELEE.length]! : preferred;
+}
 
 export const PVP_MAX_IMPLANTS = 2;
 export const PVP_MAX_PRESETS = 5;
@@ -315,6 +321,7 @@ export function validateLoadout(raw: unknown): LoadoutCheck {
   return {
     loadout: {
       name: cleanName(r.name, 'Loadout'),
+      melee: pick(r.melee, isPvpMelee, PVP_ISSUED_MELEE, 'melee', issues),
       rifle, rifleMods: modsOf(rifle, r.rifleMods, rifle === r.rifle),
       shotgun, shotgunMods: modsOf(shotgun, r.shotgunMods, shotgun === r.shotgun),
       pistol, pistolMods: modsOf(pistol, r.pistolMods, pistol === r.pistol),
@@ -327,9 +334,9 @@ export function validateLoadout(raw: unknown): LoadoutCheck {
   };
 }
 
-/** Every weapon a loadout puts in the hands, the katana last. */
+/** Every weapon a loadout puts in the hands, the preferred melee weapon first in its family. */
 export function loadoutWeapons(l: PvpLoadout): WeaponId[] {
-  return [l.rifle, l.shotgun, l.pistol, PVP_ISSUED_MELEE];
+  return [l.rifle, l.shotgun, l.pistol, l.melee, ...PVP_MELEE.filter(id => id !== l.melee)];
 }
 
 /** Every mod a loadout fits, for `Weapons.fitMod` and for the other players' view of the guns. */
@@ -349,6 +356,7 @@ export const PVP_PRESETS: readonly PvpLoadout[] = [
   {
     // In first: a taped, suppressed SMG, four barrels for the doorway, and a compensated hand cannon.
     name: 'Breacher',
+    melee: PVP_ISSUED_MELEE,
     rifle: 'smg', rifleMods: ['suppressor', 'smgMag', 'smgTape', 'smgStock', 'smgHp', 'smgLight'],
     shotgun: 'deuce', shotgunMods: ['deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'deuceFlechette', 'deuceLight', 'deuceLam'],
     pistol: 'ultramag', pistolMods: ['ultramagComp', 'ultramagMag', 'ultramagLam', 'ultramagDot', 'ultramagPlusP', 'ultramagLight', 'ultramagMagwell'],
@@ -363,6 +371,7 @@ export const PVP_PRESETS: readonly PvpLoadout[] = [
   {
     // Unseen and overhead: tungsten darts, slugs, a silenced pistol, a Jump Jet, and the Signal Jammer brain chip.
     name: 'Wraith',
+    melee: PVP_ISSUED_MELEE,
     rifle: 'bodkin', rifleMods: ['bodkinMag', 'bodkinAuto', 'bodkinTungsten', 'bodkinLam', 'bodkinMagwell'],
     shotgun: 'billhook', shotgunMods: ['billhookDot', 'billhookLam', 'billhookTube', 'billhookSlug'],
     pistol: 'rivet', pistolMods: ['rivetCan', 'rivetDot', 'rivetLam', 'rivetMag', 'rivetMagwell', 'rivetHp'],
@@ -377,6 +386,7 @@ export const PVP_PRESETS: readonly PvpLoadout[] = [
   {
     // The long lane: an ACOG and AP on the Harrow, a choked pump for whoever gets close, and the long-barrelled Judge.
     name: 'Marksman',
+    melee: PVP_ISSUED_MELEE,
     rifle: 'harrow', rifleMods: ['harrowAcog', 'harrowAp', 'harrowBrake', 'harrowMag', 'harrowLam', 'harrowMagwell', 'harrowLight'],
     shotgun: 'shotgun', shotgunMods: ['shotgunChoke', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'shotgunLam', 'shotgunLight'],
     pistol: 'judge', pistolMods: ['judgeLong', 'judgeComp', 'judgeHammer', 'judgeGrip', 'judgePlusP', 'judgeLight'],
@@ -391,6 +401,7 @@ export const PVP_PRESETS: readonly PvpLoadout[] = [
   {
     // The all-rounder at a run: a short Gimlet with the launcher, dragon's breath, and two machine pistols for Gun Kata.
     name: 'Vanguard',
+    melee: PVP_ISSUED_MELEE,
     rifle: 'gimlet', rifleMods: ['gimletHolo', 'gimletCan', 'gimletGl', 'gimletShort', 'gimletPlusP', 'gimletLam', 'gimletLight', 'gimletMagwell'],
     shotgun: 'thresher', shotgunMods: ['thresherDot', 'thresherDragon', 'thresherLam', 'thresherLight'],
     pistol: 'autoraffica', pistolMods: ['autorafficaAkimbo', 'autorafficaMag', 'autorafficaHp', 'autorafficaLight'],
@@ -405,6 +416,7 @@ export const PVP_PRESETS: readonly PvpLoadout[] = [
   {
     // Holds the lane: a belt of 200 behind a heavy barrel, a sawed-off, and a pistol fired from behind a riot shield.
     name: 'Armored',
+    melee: PVP_ISSUED_MELEE,
     rifle: 'flail', rifleMods: ['flailHolo', 'flailBox', 'flailHeavy', 'flailBolt', 'flailStock', 'flailApi', 'flailLam'],
     shotgun: 'shotgun', shotgunMods: ['shotgunSawedOff', 'shotgunFlechette', 'shotgunBolt', 'shotgunLight'],
     pistol: 'ultramag', pistolMods: ['ultramagShield', 'ultramagCan', 'ultramagAp', 'ultramagMag', 'ultramagLight'],

@@ -49,8 +49,8 @@ export type PvpShotgunId = 'shotgun' | 'thresher' | 'deuce' | 'billhook';
 /** Key 3. */
 export type PvpPistolId = 'rivet' | 'judge' | 'ultramag' | 'autoraffica' | 'tacker' | 'sprig';
 export type PvpStarterWeaponId = PvpRifleId | PvpShotgunId | PvpPistolId;
-/** The katana every player is issued. Not part of `PvpLoadout`: it cannot be left behind. */
-export type PvpMeleeId = 'sword';
+export type PvpMeleeId = import('../weapons/melee/data').MeleeId;
+export type PvpMeleeAttack = 'light' | 'heavy' | 'lunge' | 'kick';
 
 /** Tier 1, tactical power: a pad every 45 s. */
 export type PvpTier1WeaponId = 'awl' | 'mgl' | 'satchel' | 'kiln' | 'stakegun' | 'gaff' | 'mattock' | 'auger';
@@ -73,7 +73,7 @@ export type PvpStreakId =
 export type PvpStreakTier = 'low' | 'mid' | 'high';
 
 /**
- * What a player spawns with. The katana ('sword') is always issued on top of it. `implants` holds at most two, one a class;
+ * What a player spawns with. Key 4 draws their preferred melee weapon first. `implants` holds at most two, one a class;
  * `streaks` is [low, mid, high]. Anything from the network or from storage goes through `validateLoadout` first.
  */
 export interface PvpLoadout {
@@ -84,6 +84,7 @@ export interface PvpLoadout {
   shotgunMods: ModId[];
   pistol: PvpPistolId;
   pistolMods: ModId[];
+  melee: PvpMeleeId;
   implants: [PvpImplantId?, PvpImplantId?];
   brainChip: PvpBrainChipId;
   streaks: [PvpStreakId, PvpStreakId, PvpStreakId];
@@ -267,6 +268,9 @@ export interface PvpPlayerSnapshot {
   flags: number;
   /** The gun in hand. Null: none (a spectator, a driver). */
   weaponId: WeaponId | null;
+  /** Latest accepted strike, misses included. Sequence advances once per strike and wraps at 256. */
+  meleeKind?: PvpMeleeAttack;
+  meleeSeq?: number;
   /** The vehicle they are in (`PvpVehicleSnapshot.id`), or -1. */
   vehicleSlot: number;
   /** Their seat in it. 0 when on foot. */

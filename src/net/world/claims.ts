@@ -23,6 +23,7 @@ import type { Vehicle } from '../../enemies/vehicles/vehicle';
 import { EXPLOSIONS, bossHit } from '../../weapons/data';
 import { claimClass, limitsOf, type RejectReason } from '../authority';
 import type { WorldContext, WorldModule } from './context';
+import { attackEye } from './attackEye';
 import type { Replicas } from './replicas';
 import type { Targeting } from './targeting';
 import { VehicleHits } from './vehicleHits';
@@ -320,12 +321,7 @@ export class Claims implements WorldModule {
     // The host's copy of the shooter's body. None yet (their first pose is still on its way, or their body is being built):
     // the claim is not dropped for that. It is checked against the eye it names itself, which is all the eye test bounds anyway.
     const sender = this.w.sender(from, now);
-    const root = sender?.char.root.position;
-    const reye = sender?.eye;
-    const eye: Vec = root
-      ? (reye && Math.abs(reye.x - root.x) < 0.05 && Math.abs(reye.z - root.z) < 0.05 && reye.y > root.y + 0.1
-        ? [reye.x, reye.y, reye.z] : [root.x, root.y + 1.6, root.z])
-      : validVec(value?.origin) ? value.origin : [0, 0, 0];
+    const eye: Vec = sender ? attackEye(sender) : validVec(value?.origin) ? value.origin : [0, 0, 0];
     const verdict = this.w.validator.check(from, value, now, {
       eye, target: enemy.center.toArray() as Vec, size: enemy.char.rig.height, speed: enemy.velocity.length(),
       ping: session.lobby.pingOf(from), down: this.w.life(from).down, downed: enemy.downed === true, visible: (origin, target) => this.w.visible(origin, target),

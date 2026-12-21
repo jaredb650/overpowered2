@@ -176,8 +176,15 @@ export const PVP_WEAPON_STATS: Readonly<Record<PvpWeaponStatId, PvpWeaponStats>>
   // 13 / 7 at 1,200 a minute: 0.60 s / 0.30 s. Smart aim locks bodies only in PVP.
   autoraffica: gun({ damage: 12, rpm: 1200, headshotMult: 2, ...fall(18, 40, 0.5), magSize: 21, reserveAmmo: 84 }),
 
-  // ---- The issued katana (key 5): two light swings, or one heavy or dash slash. ----
-  sword: row({ damage: PVP_KATANA.lightDamage, altDamage: PVP_KATANA.heavyDamage, rpm: 240, maxRange: 5, magSize: 0, vehicleMult: 0.25 }),
+  // Key 4. RPM is the light cadence, maxRange includes the longest move (melee.ts narrows each strike).
+  fists: row({ damage: 40, altDamage: 78, rpm: 333, maxRange: 1.66, magSize: 0 }),
+  knife: row({ damage: 49, altDamage: 88, rpm: 353, maxRange: 1.8, magSize: 0 }),
+  baton: row({ damage: 54, altDamage: 72, rpm: 261, maxRange: 1.9, magSize: 0 }),
+  crowbar: row({ damage: 82, altDamage: 132, rpm: 150, maxRange: 2, magSize: 0, armorPiercing: true }),
+  shovel: row({ damage: 100, altDamage: 154, rpm: 104, maxRange: 2.3, magSize: 0 }),
+  greatsword: row({ damage: 110, altDamage: 182, rpm: 208, maxRange: 3.6, magSize: 0 }),
+  // Buffered slashes chain at 65% of the swing, about 150 ms apart over all three cuts.
+  sword: row({ damage: PVP_KATANA.lightDamage, altDamage: PVP_KATANA.heavyDamage, rpm: 400, maxRange: PVP_KATANA.lungeMaxM, magSize: 0, vehicleMult: 0.25 }),
 
   // ---- Frag grenade: no direct hit, a 6.5 m blast that kills inside about 1.4 m. ----
   grenade: row({ damage: 0, rpm: 60, projectileSpeed: 25, splashRadius: 6.5, splashDamage: 190, magSize: 2, vehicleMult: 0.6 }),
@@ -636,8 +643,8 @@ export const PVP_STREAKS: Readonly<Record<PvpStreakId, PvpStreakDef>> = {
   },
   orbital_lance: {
     id: 'orbital_lance', name: 'Orbital Lance', tier: 'high', scoreCost: 1200, killCost: 12, durationSec: 6, cooldownSec: 60,
-    indoorAllowed: false, counterable: false, hp: 0, warningSec: 1.5, vehicleMapOnly: false,
-    description: 'A beam from orbit you steer for 6 s. The ground under it glows for a second and a half first.',
+    indoorAllowed: false, counterable: false, hp: 0, warningSec: 2.5, vehicleMapOnly: false,
+    description: 'A beam from orbit you steer for 6 s. The ground under it glows for 2.5 s first.',
   },
   ac130: {
     id: 'ac130', name: 'AC-130 Gunship', tier: 'high', scoreCost: 1500, killCost: 15, durationSec: 35, cooldownSec: 90,

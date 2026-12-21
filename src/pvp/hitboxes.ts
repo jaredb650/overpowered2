@@ -1,7 +1,7 @@
 /**
  * ARBITRATION (PVP): the other players on this screen, and what a shot of ours hits on them (docs/proposals/pvp.md 8.4).
  *
- * Up to 63 bodies are drawn, and the cost does not grow with them:
+ * Up to 63 bodies are drawn. Near weapons use the shared, batched viewmodel assets. At range the silhouettes are instanced.
  *
  *   materials   two a side (armor, trim) and two for a free-for-all: six in all, made once. No player owns a material.
  *   draw calls  every body part is an instance of one mesh a side, so 63 players are the same few dozen draws as 6.
@@ -19,7 +19,13 @@
  * Clocks: `update(dt)` only. A player faces -Z at yaw 0, as the camera does.
  */
 import * as THREE from 'three';
-import type { WeaponId } from '../core/gameplay';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { intersectPlayerHitbox, stanceOf, type PvpBodyHit, type PvpStance } from './bodyShapes';
+import { heldModel } from '../weapons/heldModel';
+import { RemoteMotion, FLASH_SEC } from './remoteMotion';
+import { poseRemote } from './remoteRig';
+import { remoteMods } from './remoteKit';
+import type { ModId, WeaponId } from '../core/gameplay';
 import type { S2CSnapshot } from '../net/pvpWire';
 import { PVP_PLAYER_MAX_HP, PVP_PLAYER_MAX_ARMOR, PVP_WEAPON_STATS } from './balance';
 import {
@@ -48,7 +54,10 @@ export const PVP_MUZZLE_LIGHTS = 4;
 /** A step longer than this between two snapshots is a respawn or a teleport: the body is put there, not slid there. */
 const TELEPORT_M = 12;
 const TRACK_SIZE = 12;
-const FLASH_SEC = 0.06;
+// Hysteresis keeps runners near the distance threshold from repeatedly cloning and discarding their weapon.
+const DETAIL_IN = 35, DETAIL_OUT = 40;
+// A firing bit covers 150 ms on both hosts. Stop repeating shots if the snapshot stream dries up.
+const FIRING_WINDOW_MS = 150;
 const NAMEPLATE_RANGE_M = 90;
 
 /**
@@ -65,6 +74,7 @@ export const PVP_TEAM_LOOK = {
 } as const satisfies Record<PvpTeam, { name: string; armor: number; trim: number; css: string }>;
 
 const F = PVP_PLAYER_FLAG;
+const isAkimbo = (id: ModId): boolean => id.endsWith('Akimbo');
 /** What a death burst names as its cause before a kill has filled it in. */
 const NO_SOURCE: PvpDamageSourceId = 'world';
 
@@ -72,120 +82,7 @@ const NO_SOURCE: PvpDamageSourceId = 'world';
 // Hit shapes: pure numbers, shared with the Quick Host's authority
 // ---------------------------------------------------------------------------------------------
 
-export type PvpStance = 'stand' | 'crouch' | 'slide';
-export const stanceOf = (flags: number): PvpStance => (flags & F.slide ? 'slide' : flags & F.crouch ? 'crouch' : 'stand');
-
-/** A capsule in the body's own frame: +Y up, -Z ahead, +X to its right; the origin is between the feet. */
-type Capsule = readonly [ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number];
-interface BodyShape {
-  head: readonly [x: number, y: number, z: number, r: number];
-  torso: Capsule;
-  limbs: readonly Capsule[];
-}
-
-const pair = (c: Capsule): Capsule[] => [c, [-c[0], c[1], c[2], -c[3], c[4], c[5], c[6]]];
-
-/** Where the drawn body is in each stance (`RemotePlayerManager.pose` draws to the same numbers). */
-const SHAPES: Readonly<Record<PvpStance, BodyShape>> = {
-  stand: {
-    head: [0, 1.6, -0.03, 0.17],
-    torso: [0, 0.96, 0, 0, 1.36, -0.02, 0.27],
-    limbs: [...pair([0.13, 0.9, 0, 0.15, 0.12, 0, 0.13]), ...pair([0.31, 1.36, -0.02, 0.2, 1.16, -0.42, 0.09])],
-  },
-  crouch: {
-    head: [0, 0.97, -0.3, 0.17],
-    torso: [0, 0.46, -0.02, 0, 0.78, -0.2, 0.27],
-    limbs: [...pair([0.14, 0.42, 0, 0.17, 0.12, -0.36, 0.14]), ...pair([0.31, 0.78, -0.2, 0.2, 0.66, -0.6, 0.09])],
-  },
-  slide: {
-    head: [0, 0.72, 0.46, 0.17],
-    torso: [0, 0.33, 0.03, 0, 0.57, 0.32, 0.26],
-    limbs: [...pair([0.13, 0.3, 0, 0.15, 0.2, -0.9, 0.13]), ...pair([0.3, 0.57, 0.32, 0.2, 0.52, -0.12, 0.09])],
-  },
-};
-
-/** Entry distance of a ray into a sphere, or -1. A ray that starts inside enters at 0. */
-function raySphere(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, cx: number, cy: number, cz: number, r: number): number {
-  const x = ox - cx, y = oy - cy, z = oz - cz;
-  const b = x * dx + y * dy + z * dz;
-  const c = x * x + y * y + z * z - r * r;
-  if (c <= 0) return 0;
-  const h = b * b - c;
-  if (h < 0) return -1;
-  const t = -b - Math.sqrt(h);
-  return t >= 0 ? t : -1;
-}
-
-/** Entry distance of a ray into a capsule, or -1. */
-function rayCapsule(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, c: Capsule): number {
-  const bax = c[3] - c[0], bay = c[4] - c[1], baz = c[5] - c[2];
-  const oax = ox - c[0], oay = oy - c[1], oaz = oz - c[2];
-  const baba = bax * bax + bay * bay + baz * baz;
-  const bard = bax * dx + bay * dy + baz * dz;
-  const baoa = bax * oax + bay * oay + baz * oaz;
-  const rdoa = dx * oax + dy * oay + dz * oaz;
-  const oaoa = oax * oax + oay * oay + oaz * oaz;
-  const r = c[6];
-  const a = baba - bard * bard;
-  if (a > 1e-9) {
-    const b = baba * rdoa - baoa * bard;
-    const k = baba * oaoa - baoa * baoa - r * r * baba;
-    const h = b * b - a * k;
-    if (h < 0) return -1;
-    const t = (-b - Math.sqrt(h)) / a;
-    const y = baoa + t * bard;
-    if (y > 0 && y < baba) return t >= 0 ? t : k <= 0 ? 0 : -1;
-  }
-  // The round ends, and a ray that runs along the axis.
-  const t0 = raySphere(ox, oy, oz, dx, dy, dz, c[0], c[1], c[2], r);
-  const t1 = raySphere(ox, oy, oz, dx, dy, dz, c[3], c[4], c[5], r);
-  return t0 < 0 ? t1 : t1 < 0 ? t0 : Math.min(t0, t1);
-}
-
-export interface PvpBodyHit {
-  zone: PvpHitZone;
-  /** Metres along the ray. */
-  dist: number;
-}
-
-/**
- * Does a ray hit a player standing at (px, py, pz), feet on that point, facing `yaw`? `dir` is a unit vector. The head wins
- * over the torso and the torso over a limb wherever the ray passes through more than one, so an arm held in front of the
- * chest never turns a chest shot into a limb shot. Fills `out` and returns true on a hit within `maxDist`.
- */
-export function intersectPlayerHitbox(
-  ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number,
-  px: number, py: number, pz: number, yaw: number, stance: PvpStance, out: PvpBodyHit,
-): boolean {
-  const rx = ox - px, ry = oy - py, rz = oz - pz;
-  // Nothing of a body is further than this from its middle.
-  const mx = rx, my = ry - 0.85, mz = rz;
-  const along = -(mx * dx + my * dy + mz * dz);
-  const off = mx * mx + my * my + mz * mz - along * along;
-  if (off > 1.5 * 1.5 || along < -1.5 || along > maxDist + 1.5) return false;
-  const cos = Math.cos(yaw), sin = Math.sin(yaw);
-  const lox = rx * cos - rz * sin, loz = rx * sin + rz * cos;
-  const ldx = dx * cos - dz * sin, ldz = dx * sin + dz * cos;
-  const shape = SHAPES[stance];
-  const h = shape.head;
-  let t = raySphere(lox, ry, loz, ldx, dy, ldz, h[0], h[1], h[2], h[3]);
-  let zone: PvpHitZone = 'head';
-  if (t < 0) {
-    t = rayCapsule(lox, ry, loz, ldx, dy, ldz, shape.torso);
-    zone = 'torso';
-  }
-  if (t < 0) {
-    zone = 'limb';
-    for (let i = 0; i < shape.limbs.length; i++) {
-      const tl = rayCapsule(lox, ry, loz, ldx, dy, ldz, shape.limbs[i]);
-      if (tl >= 0 && (t < 0 || tl < t)) t = tl;
-    }
-  }
-  if (t < 0 || t > maxDist) return false;
-  out.zone = zone;
-  out.dist = t;
-  return true;
-}
+export { intersectPlayerHitbox, stanceOf, type PvpBodyHit, type PvpStance } from './bodyShapes';
 
 // A shell's pellets and a strafing run's row are drawn in one place, balance.ts, which the dedicated server reads too (this
 // file needs three.js and the server has none). They are handed on from here for the files that have always found them here.
@@ -201,9 +98,9 @@ export const PVP_WEAPON_SHAPES: readonly PvpWeaponShape[] = ['rifle', 'shotgun',
 /** The outline a weapon is drawn with in another player's hands and over a pad. */
 export function weaponShapeOf(weapon: string | null | undefined): PvpWeaponShape {
   const w = weapon ?? '';
-  if (/^(shotgun|thresher|deuce|billhook)/.test(w)) return 'shotgun';
+  if (/^(shotgun|thresher|deuce|billhook|mattock)/.test(w)) return 'shotgun';
   if (/^(rivet|judge|ultramag|autoraffica|tacker|sprig)/.test(w)) return 'pistol';
-  if (/^(fists|sword|knife|crowbar|shovel|baton)/.test(w)) return 'blade';
+  if (/^(fists|sword|greatsword|knife|crowbar|shovel|baton)/.test(w)) return 'blade';
   if (/^(rocket|quiver|mgl|sabot|howitzer|autocannon|piledriver|buzzsaw|metalstorm|lance|kiln|autoclave|satchel|stakegun|gaff)/.test(w)) return 'heavy';
   return 'rifle';
 }
@@ -256,6 +153,12 @@ export interface SampledPose {
   flags: number;
   /** Milliseconds this pose was run on past the newest snapshot (0 when it lies between two). */
   extrapolatedMs: number;
+  weaponId?: WeaponId | null;
+  meleeKind?: PvpPlayerSnapshot['meleeKind'];
+  meleeSeq?: number;
+  actionTimeMs?: number;
+  /** Lower the old weapon during the buffered approach to a swap. */
+  holster?: number;
 }
 
 const TAU = Math.PI * 2;
@@ -272,6 +175,9 @@ export class PoseTrack {
   private readonly t = new Float64Array(TRACK_SIZE);
   private readonly v = new Float32Array(TRACK_SIZE * 8);
   private readonly f = new Uint16Array(TRACK_SIZE);
+  private readonly weapons: (WeaponId | null)[] = new Array(TRACK_SIZE);
+  private readonly kinds: PvpPlayerSnapshot['meleeKind'][] = new Array(TRACK_SIZE);
+  private readonly sequences: (number | undefined)[] = new Array(TRACK_SIZE);
   private head = -1;
   count = 0;
 
@@ -296,6 +202,30 @@ export class PoseTrack {
     this.v[o + 3] = s.vel[0]; this.v[o + 4] = s.vel[1]; this.v[o + 5] = s.vel[2];
     this.v[o + 6] = s.yaw; this.v[o + 7] = s.pitch;
     this.f[i] = s.flags;
+    this.weapons[i] = s.weaponId;
+    this.kinds[i] = s.meleeKind;
+    this.sequences[i] = s.meleeSeq;
+  }
+
+  // Keep the weapon, action and firing bit on exactly the same frame, including through swaps.
+  private discrete(i: number, timeMs: number, out: SampledPose): void {
+    out.flags = this.f[i];
+    out.weaponId = this.weapons[i];
+    out.meleeKind = this.kinds[i];
+    out.meleeSeq = this.sequences[i];
+    out.actionTimeMs = this.t[i];
+    out.holster = 0;
+    // Discrete changes happen half way between the two samples. Use the interpolation delay as the wind-down.
+    while (i !== this.head) {
+      const next = (i + 1) % TRACK_SIZE;
+      const untilSwap = (this.t[i] + this.t[next]) * 0.5 - timeMs;
+      if (untilSwap > 85) break;
+      if (this.weapons[next] !== out.weaponId) {
+        out.holster = 1 - Math.max(0, untilSwap) / 85;
+        break;
+      }
+      i = next;
+    }
   }
 
   /** The pose at `timeMs` on the server's clock. False if there is no snapshot yet. */
@@ -309,7 +239,7 @@ export class PoseTrack {
       const s = ms / 1000;
       out.x = v[o] + v[o + 3] * s; out.y = v[o + 1] + v[o + 4] * s; out.z = v[o + 2] + v[o + 5] * s;
       out.vx = v[o + 3]; out.vy = v[o + 4]; out.vz = v[o + 5];
-      out.yaw = v[o + 6]; out.pitch = v[o + 7]; out.flags = this.f[j];
+      out.yaw = v[o + 6]; out.pitch = v[o + 7]; this.discrete(j, timeMs, out);
       out.extrapolatedMs = ms;
       return true;
     }
@@ -329,7 +259,7 @@ export class PoseTrack {
       const o = far && timeMs - this.t[i] < span / 2 ? a : b;
       out.x = v[o]; out.y = v[o + 1]; out.z = v[o + 2];
       out.vx = v[o + 3]; out.vy = v[o + 4]; out.vz = v[o + 5];
-      out.yaw = v[o + 6]; out.pitch = v[o + 7]; out.flags = this.f[o / 8];
+      out.yaw = v[o + 6]; out.pitch = v[o + 7]; this.discrete(o / 8, timeMs, out);
       return true;
     }
     const k = (timeMs - this.t[i]) / span;
@@ -338,7 +268,7 @@ export class PoseTrack {
     out.yaw = lerpAngle(v[a + 6], v[b + 6], k);
     out.pitch = v[a + 7] + (v[b + 7] - v[a + 7]) * k;
     // What the body is doing is whatever the nearer snapshot says: a flag is not a thing to blend.
-    out.flags = this.f[k < 0.5 ? i : j];
+    this.discrete(k < 0.5 ? i : j, timeMs, out);
     return true;
   }
 }
@@ -376,9 +306,19 @@ export class RemotePvpPlayer {
   readonly track = new PoseTrack();
   readonly muzzlePoint = new THREE.Vector3();
   muzzle(out: THREE.Vector3): THREE.Vector3 { return out.copy(this.muzzlePoint); }
-  /** @internal */ stride = 0;
-  /** @internal */ flash = 0;
-  /** @internal */ fireIn = 0;
+  readonly motion = new RemoteMotion();
+  /** @internal */ held: ReturnType<typeof heldModel> = null;
+  /** @internal */ heldLeft: ReturnType<typeof heldModel> = null;
+  /** @internal */ modelId: WeaponId | null = null;
+  /** @internal */ modelMods?: readonly ModId[];
+
+  releaseWeapon(): void {
+    this.held?.root.removeFromParent();
+    this.heldLeft?.root.removeFromParent();
+    this.heldLeft = this.held = null;
+    this.modelId = null;
+    this.modelMods = undefined;
+  }
   /** @internal A kill hid this body: snapshots up to this tick cannot bring it back. */
   deadThroughTick = -1;
   /** @internal */ lastSeenTick = -1;
@@ -429,6 +369,8 @@ export interface PvpRemoteHit {
 }
 
 export interface RemotePlayerManagerOptions {
+  /** Optional so headless clients and sandboxes still work without loaded models. */
+  viewmodel?: unknown;
   /** This client's own slot: it is never drawn and never hit. */
   localSlot?: number;
   /** A remote player died: the body is hidden here and this draws the ragdoll and the gore in its place. */
@@ -468,7 +410,18 @@ function plate(outline: readonly (readonly [number, number])[], depth: number, b
   return geo;
 }
 
-const THIGH = 0.46, SHIN = 0.46, UPPER_ARM = 0.3, FOREARM = 0.3, TORSO = 0.44;
+// Bake seams, straps and plates into the existing team instances. Tint is a linear multiplier on team steel.
+function layered(...pieces: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
+  const parts = pieces.map(([source, tone]) => {
+    const g = source.index && pieces.length > 1 ? source.toNonIndexed() : source;
+    const tint = new Float32Array(g.getAttribute('position').count * 3).fill(tone);
+    g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    return g;
+  });
+  return parts.length === 1 ? parts[0]! : mergeGeometries(parts, false)!;
+}
+
+const TORSO = 0.44;
 
 function buildPartGeometries() {
   // Chest plate: wide at the shoulders, drawn in at the waist. The origin is the waist.
@@ -486,6 +439,13 @@ function buildPartGeometries() {
   // Limbs hang down -Y from the joint and are one metre long: an instance stretches them to the bone's length.
   const limbUpper = lathe([[0.001, 0.03], [0.07, 0.01], [0.084, -0.14], [0.072, -0.78], [0.058, -0.98], [0.001, -1.01]], 8);
   const limbLower = lathe([[0.001, 0.02], [0.058, 0], [0.068, -0.2], [0.05, -0.8], [0.062, -0.9], [0.064, -0.99], [0.001, -1.0]], 8);
+  // Round caps keep the bent joints closed. The boot pivots at the ankle and the glove at the palm contact.
+  const joint = new THREE.SphereGeometry(0.063, 8, 5);
+  const glove = lathe([[0.001, 0.073], [0.049, 0.067], [0.064, 0.036], [0.069, -0.04], [0.052, -0.066], [0.001, -0.07]], 8);
+  glove.scale(1, 1, 0.84);
+  const boot = plate([[-0.067, -0.078], [-0.068, 0.023], [-0.04, 0.057], [0.045, 0.055],
+    [0.079, -0.005], [0.175, -0.023], [0.192, -0.056], [0.179, -0.078]], 0.106, 0.016);
+  boot.rotateY(Math.PI / 2);
   // Shoulder guard: a shallow dome over the joint.
   const pad = new THREE.SphereGeometry(0.115, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
   pad.scale(1.05, 0.8, 1.25);
@@ -504,16 +464,38 @@ function buildPartGeometries() {
   // The flag carrier's beacon: a thin column, one metre tall, stretched by the instance.
   const beacon = new THREE.CylinderGeometry(0.025, 0.045, 1, 6, 1, true);
   beacon.translate(0, 0.5, 0);
-  return { torso, pelvis, helmet, visor, limbUpper, limbLower, pad, stripe, chest, flame, shell, beacon };
+  // Recess the visor between the brow and a separate jaw guard. A comms unit sits behind each temple.
+  const shellTop = lathe([[0.17, 0.239], [0.177, 0.25], [0.146, 0.308], [0.092, 0.343], [0.001, 0.354]], 12);
+  const jaw = plate([[-0.109, 0.138], [-0.065, 0.062], [0.065, 0.062], [0.109, 0.138]], 0.046, 0.009).translate(0, 0, -0.124);
+  const comms = lathe([[0.055, -0.183], [0.071, -0.172], [0.071, 0.172], [0.055, 0.183]], 8)
+    .rotateZ(Math.PI / 2).translate(0, 0.174, 0.009);
+  const inset = new THREE.CylinderGeometry(0.046, 0.046, 0.367, 8).rotateZ(Math.PI / 2).translate(0, 0.174, 0.009);
+  const vest = plate([[-0.217, 0.34], [-0.16, 0.17], [0, 0.124], [0.16, 0.17], [0.217, 0.34],
+    [0.136, 0.404], [0, 0.37], [-0.136, 0.404]], 0.026, 0.012);
+  const webbing = plate([[-0.209, 0.012], [-0.196, -0.052], [0.196, -0.052], [0.209, 0.012]], 0.229, 0.008);
+  const buckle = plate([[-0.05, 0.008], [-0.042, -0.049], [0.042, -0.049], [0.05, 0.008]], 0.022, 0.006).translate(0, 0, -0.124);
+  const sleeve = lathe([[0.081, -0.17], [0.089, -0.21], [0.081, -0.56], [0.073, -0.59]], 8);
+  const bracer = lathe([[0.063, -0.1], [0.077, -0.17], [0.065, -0.67], [0.055, -0.72]], 8);
+  const cuff = lathe([[0.062, -0.82], [0.069, -0.84], [0.069, -0.94], [0.062, -0.96]], 8);
+  return {
+    torso: layered([torso, 0.66], [vest.clone().translate(0, 0, 0.118), 1.7], [vest.translate(0, 0, -0.118), 2.2]),
+    pelvis: layered([pelvis, 0.61], [webbing, 1.45], [buckle, 3.1]),
+    helmet: layered([helmet, 0.46], [shellTop, 2.4], [jaw, 1.65], [comms, 2.2], [inset, 0.52]),
+    limbUpper: layered([limbUpper, 0.54], [sleeve, 1.72]),
+    limbLower: layered([limbLower, 0.5], [bracer, 2.1], [cuff, 1.38]),
+    joint: layered([joint, 0.32]), glove: layered([glove, 1.28]), boot: layered([boot, 0.75]), pad: layered([pad, 2.6]),
+    visor, stripe, chest, flame, shell, beacon,
+  };
 }
 
 type PartGeometries = ReturnType<typeof buildPartGeometries>;
-const ARMOR_PARTS = ['pelvis', 'torso', 'helmet', 'limbUpper', 'limbLower', 'pad'] as const;
+const ARMOR_PARTS = ['pelvis', 'torso', 'helmet', 'limbUpper', 'limbLower', 'joint', 'glove', 'boot', 'pad'] as const;
 const TRIM_PARTS = ['visor', 'stripe', 'chest'] as const;
+const ALL_PARTS = [...ARMOR_PARTS, ...TRIM_PARTS];
 type ArmorPart = (typeof ARMOR_PARTS)[number];
 type TrimPart = (typeof TRIM_PARTS)[number];
 /** Instances of each part one body uses. */
-const PER_BODY: Readonly<Record<ArmorPart | TrimPart, number>> = { pelvis: 1, torso: 1, helmet: 1, limbUpper: 4, limbLower: 4, pad: 2, visor: 1, stripe: 2, chest: 1 };
+const PER_BODY: Readonly<Record<ArmorPart | TrimPart, number>> = { pelvis: 1, torso: 1, helmet: 1, limbUpper: 4, limbLower: 4, joint: 4, glove: 2, boot: 2, pad: 2, visor: 1, stripe: 2, chest: 1 };
 
 interface TeamSet {
   materials: PvpTeamMaterials;
@@ -698,11 +680,8 @@ class Nameplates {
 // The manager
 // ---------------------------------------------------------------------------------------------
 
-const _root = new THREE.Matrix4();
-const _hip = new THREE.Matrix4();
+const _weapon = new THREE.Matrix4(), _leftWeapon = new THREE.Matrix4();
 const _chest = new THREE.Matrix4();
-const _a = new THREE.Matrix4();
-const _b = new THREE.Matrix4();
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -738,6 +717,7 @@ export class RemotePlayerManager {
   /** The server's clock as this screen reckons it, milliseconds. Bodies are drawn `PVP_INTERP_DELAY_MS` behind it. */
   serverTimeMs = 0;
 
+  private readonly viewmodel?: unknown;
   private readonly geo: PartGeometries;
   private readonly weaponGeo: THREE.BufferGeometry[] = [];
   private readonly teams: Record<PvpTeam, TeamSet>;
@@ -763,6 +743,7 @@ export class RemotePlayerManager {
   private disposed = false;
 
   constructor(readonly scene: THREE.Scene, options: RemotePlayerManagerOptions = {}) {
+    this.viewmodel = options.viewmodel;
     this.localSlot = options.localSlot ?? -1;
     this.onDeath = options.onDeath;
     this.onShot = options.onShot;
@@ -772,7 +753,7 @@ export class RemotePlayerManager {
     const set = (team: PvpTeam): TeamSet => {
       const look = PVP_TEAM_LOOK[team];
       // Barely metal: with no sky to reflect, a metal this dark is a black hole, and the body's form is lost.
-      const armor = new THREE.MeshStandardMaterial({ color: look.armor, roughness: 0.6, metalness: 0.12 });
+      const armor = new THREE.MeshStandardMaterial({ color: look.armor, vertexColors: true, roughness: 0.63, metalness: 0.18 });
       armor.name = `pvp-armor-${team}`;
       // The trim is lit from inside, a little: it has to read at a hundred metres without becoming a lamp.
       const trim = new THREE.MeshStandardMaterial({ color: look.trim, roughness: 0.4, metalness: 0.1, emissive: look.trim, emissiveIntensity: 0.55 });
@@ -789,7 +770,7 @@ export class RemotePlayerManager {
     for (const kind of PVP_WEAPON_SHAPES) {
       const geo = buildWeaponShapeGeometry(kind);
       this.weaponGeo.push(geo);
-      this.weapons.push(this.instanced(geo, this.gunMaterial, PVP_MAX_REMOTE, `pvp-weapon-${kind}`));
+      this.weapons.push(this.instanced(geo, this.gunMaterial, PVP_MAX_REMOTE * 2, `pvp-weapon-${kind}`));
     }
     // Jet exhaust. Muzzle gas is rendered by the engine through onShot.
     this.glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -837,7 +818,7 @@ export class RemotePlayerManager {
     this.localTeam = team;
     this.ffa = ffa;
     const mine = this.players.get(slot);
-    if (mine) mine.present = mine.visible = false;
+    if (mine) { mine.present = mine.visible = false; mine.releaseWeapon(); }
     for (const p of this.players.values()) p.materials = this.materialsOf(p.team);
   }
 
@@ -846,7 +827,7 @@ export class RemotePlayerManager {
     return this.teams[this.ffa ? 0 : team].materials;
   }
 
-  /** Every material the bodies use: six for the sides, and four more for guns, glow, shield and beacon. Never more. */
+  /** Materials owned here. Held models borrow their materials from the viewmodel. */
   sharedMaterials(): THREE.Material[] {
     return [
       this.teams[0].materials.armor, this.teams[0].materials.trim, this.teams[1].materials.armor, this.teams[1].materials.trim,
@@ -901,6 +882,7 @@ export class RemotePlayerManager {
 
   /** A snapshot from the server. Every player in it but this one gets a pose to move toward. */
   applySnapshot(snap: S2CSnapshot): void {
+    if (snap.tick < this.latestTick) return;
     // The first snapshot sets the clock; after that each one nudges it, so a late one does not jerk every body.
     if (!this.clockSet || Math.abs(snap.timeMs - this.serverTimeMs) > 1000) {
       this.serverTimeMs = snap.timeMs;
@@ -908,14 +890,16 @@ export class RemotePlayerManager {
     } else {
       this.serverTimeMs += (snap.timeMs - this.serverTimeMs) * 0.1;
     }
-    if (snap.tick < this.latestTick) return;
     this.latestTick = snap.tick;
     for (const s of snap.players) {
       if (s.slot === this.localSlot) continue;
       const p = this.player(s.slot);
       const alive = (s.flags & F.alive) !== 0 && snap.tick > p.deadThroughTick;
       // Back from the dead, or seen for the first time in a while: no sliding in from where they were.
-      if (alive && (!p.alive || snap.tick - p.lastSeenTick > 90)) p.track.clear();
+      if (alive && (!p.alive || !p.present || snap.tick - p.lastSeenTick > 90)) {
+        p.track.clear();
+        p.motion.reset();
+      }
       p.present = true;
       p.alive = alive;
       p.lastSeenTick = snap.tick;
@@ -970,7 +954,7 @@ export class RemotePlayerManager {
     if (p) {
       p.alive = false;
       p.visible = false;
-      p.flash = 0;
+      p.releaseWeapon();
       p.deadThroughTick = this.latestTick;
       p.track.clear();
     }
@@ -979,6 +963,7 @@ export class RemotePlayerManager {
 
   /** A player left the server: the record goes, the plate's cell is free. */
   remove(slot: number): void {
+    this.players.get(slot)?.releaseWeapon();
     this.players.delete(slot);
   }
 
@@ -1006,20 +991,25 @@ export class RemotePlayerManager {
     for (const p of this.players.values()) {
       p.visible = false;
       p.tagged = false;
-      if (!p.present || !p.alive || p.slot === this.localSlot) continue;
-      if (!p.track.sample(at, _pose)) continue;
+      if (!p.present || !p.alive || p.slot === this.localSlot || !p.track.sample(at, _pose)) {
+        p.releaseWeapon();
+        continue;
+      }
       p.position.set(_pose.x, _pose.y, _pose.z);
       p.velocity.set(_pose.vx, _pose.vy, _pose.vz);
       p.yaw = _pose.yaw;
       p.pitch = _pose.pitch;
       p.flags = _pose.flags;
       // A crew member is drawn by the vehicle (vehicles.ts).
-      if (p.vehicleSlot >= 0) continue;
+      if (p.vehicleSlot >= 0) { p.releaseWeapon(); continue; }
+      p.weaponId = _pose.weaponId ?? null;
       p.visible = true;
       const set = this.teams[this.ffa ? 0 : p.team];
       const body = set.bodies++;
-      const shape = PVP_WEAPON_SHAPES.indexOf(weaponShapeOf(p.weaponId));
-      this.pose(p, set, body, dt, p.weaponId ? shape : -1);
+      const mods = p.weaponId ? remoteMods(p, p.weaponId) : undefined;
+      const dual = !!mods?.some(isAkimbo);
+      const shot = p.motion.step(_pose, dt, at - p.track.newest > FIRING_WINDOW_MS, dual);
+      this.pose(p, set, body, mods, dual, camera);
 
       if (p.flags & F.jet) {
         for (const side of [-1, 1]) {
@@ -1042,27 +1032,12 @@ export class RemotePlayerManager {
         this.beacons.setMatrixAt(beacons++, _m);
       }
 
-      // The gun: a flash for each round the snapshot's firing flag stands for, at the gun's own rate.
-      const muzzle = this.muzzleOf(p, shape);
-      if (p.flags & F.firing && p.weaponId && shape !== 4) {
-        p.fireIn -= dt;
-        if (p.fireIn <= 0) {
-          const rpm = (PVP_WEAPON_STATS as Partial<Record<string, { rpm: number }>>)[p.weaponId]?.rpm ?? 600;
-          p.fireIn = Math.max(1 / 15, 60 / rpm);
-          p.flash = FLASH_SEC;
-          if (this.onShot) {
-            const cp = Math.cos(p.pitch);
-            _dir.set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
-            this.onShot(p, muzzle, _dir);
-          }
-        }
-      } else {
-        p.fireIn = 0;
+      if (shot && this.onShot) {
+        const cp = Math.cos(p.pitch);
+        _dir.set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
+        this.onShot(p, p.muzzlePoint, _dir);
       }
-      if (p.flash > 0) {
-        this.offer(p, camera ? camera.distanceToSquared(muzzle) : p.slot);
-        p.flash -= dt;
-      }
+      if (p.motion.flash > 0) this.offer(p, camera ? camera.distanceToSquared(p.muzzlePoint) : p.slot);
 
       // The plate: teammates always, enemies only while spotted and never behind a jammer.
       p.tagged = this.isTagged(p);
@@ -1080,7 +1055,7 @@ export class RemotePlayerManager {
 
     for (const team of [0, 1, 2] as const) {
       const set = this.teams[team];
-      for (const part of [...ARMOR_PARTS, ...TRIM_PARTS]) this.commit(set.meshes[part], set.bodies * PER_BODY[part]);
+      for (const part of ALL_PARTS) this.commit(set.meshes[part], set.bodies * PER_BODY[part]);
     }
     for (let i = 0; i < this.weapons.length; i++) this.commit(this.weapons[i], this.weaponCount[i]);
     this.commit(this.flames, flames);
@@ -1097,8 +1072,8 @@ export class RemotePlayerManager {
         light.intensity = 0;
         continue;
       }
-      light.position.copy(this.muzzleOf(p, PVP_WEAPON_SHAPES.indexOf(weaponShapeOf(p.weaponId))));
-      light.intensity = 26 * Math.max(0, (p.flash + dt) / FLASH_SEC);
+      light.position.copy(p.muzzlePoint);
+      light.intensity = 26 * p.motion.flash / FLASH_SEC;
     }
   }
 
@@ -1120,80 +1095,43 @@ export class RemotePlayerManager {
     }
   }
 
-  /** Where a player's muzzle is in the world, from their drawn pose. The same vector for a slot every call. */
-  private muzzleOf(p: RemotePvpPlayer, shape: number): THREE.Vector3 {
-    const out = p.muzzlePoint;
-    const stance = p.stance;
-    const chestY = stance === 'stand' ? 1.2 : stance === 'crouch' ? 0.7 : 0.5;
-    const reach = 0.4 + MUZZLE_X[PVP_WEAPON_SHAPES[shape < 0 ? 0 : shape]];
-    const cp = Math.cos(p.pitch), sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
-    return out.set(
-      p.position.x - sy * cp * reach + cy * 0.14,
-      p.position.y + chestY + Math.sin(p.pitch) * reach,
-      p.position.z - cy * cp * reach - sy * 0.14,
-    );
-  }
-
-  /** Writes one body's parts into its side's meshes at `body`. The hit shapes above are drawn from these same numbers. */
-  private pose(p: RemotePvpPlayer, set: TeamSet, body: number, dt: number, weapon: number): void {
-    const flags = p.flags;
-    const stance = p.stance;
-    const air = (flags & (F.airborne | F.jet | F.wallrunL | F.wallrunR)) !== 0;
-    const speed = Math.hypot(p.velocity.x, p.velocity.z);
-    p.stride += dt * Math.min(speed, 12) * 1.9;
-    const gait = stance === 'stand' && !air ? Math.min(1, speed / 6) : 0;
-    const swing = Math.sin(p.stride) * 0.75 * gait;
-    // A wall run leans the whole body away from the wall.
-    const roll = flags & F.wallrunL ? -0.32 : flags & F.wallrunR ? 0.32 : 0;
-    _e.set(0, p.yaw, roll, 'YXZ');
-    _q.setFromEuler(_e);
-    _root.compose(p.position, _q, _one);
-
-    const hipY = stance === 'stand' ? 0.92 - Math.abs(swing) * 0.03 : stance === 'crouch' ? 0.42 : 0.3;
-    const lean = stance === 'stand' ? -0.04 - gait * 0.1 : stance === 'crouch' ? -0.55 : 0.9;
-    joint(_hip, _root, 0, hipY, 0, 0);
-    // The chest takes half the aim; the arms and the head take the rest.
-    const aim = stance === 'slide' ? p.pitch * 0.2 : p.pitch;
-    joint(_chest, _hip, 0, 0.02, 0, lean + aim * 0.45);
-    const m = set.meshes;
-    m.pelvis.setMatrixAt(body, _hip);
-    m.torso.setMatrixAt(body, _chest);
-    m.chest.setMatrixAt(body, joint(_m, _chest, 0, 0.31, -0.125, 0));
-    // The head looks where they aim, whatever the back is doing.
-    joint(_a, _chest, 0, TORSO + 0.03, 0, aim * 0.5 - lean * 0.8);
-    m.helmet.setMatrixAt(body, _a);
-    m.visor.setMatrixAt(body, _a);
-
-    // Legs: a stride on the ground, tucked in the air, folded in a crouch, thrown forward in a slide.
-    for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? -1 : 1;
-      let thigh: number, knee: number;
-      if (stance === 'crouch') { thigh = 1.35 + side * 0.08; knee = -2.2; }
-      else if (stance === 'slide') { thigh = 1.5 - (side > 0 ? 0.35 : 0); knee = side > 0 ? -0.9 : -0.15; }
-      else if (air) { thigh = 0.55 + side * 0.25; knee = -1.0; }
-      else { thigh = swing * side; knee = -Math.max(0, -swing * side) * 1.1 - gait * 0.15; }
-      joint(_a, _hip, 0.12 * side, -0.04, 0, thigh, 0, side * 0.04);
-      m.limbUpper.setMatrixAt(body * 4 + i, _m.copy(_a).scale(_s.set(1.25, THIGH, 1.25)));
-      joint(_b, _a, 0, -THIGH, 0, knee);
-      m.limbLower.setMatrixAt(body * 4 + i, _m.copy(_b).scale(_s.set(1.2, SHIN, 1.2)));
+  private pose(p: RemotePvpPlayer, set: TeamSet, body: number, mods: readonly ModId[] | undefined,
+    dual: boolean, camera?: THREE.Vector3 | null): void {
+    const id = p.weaponId;
+    const kind = weaponShapeOf(id);
+    const range = p.modelId === id ? DETAIL_OUT : DETAIL_IN;
+    const detailed = this.viewmodel && id !== 'fists' && (!camera || camera.distanceToSquared(p.position) < range * range) ? id : null;
+    if (p.modelId !== detailed || mods !== p.modelMods) {
+      p.releaseWeapon();
+      p.modelId = detailed;
+      p.modelMods = mods;
+      if (detailed) {
+        p.held = heldModel(this.viewmodel, detailed, mods);
+        if (p.held && dual) p.heldLeft = heldModel(this.viewmodel, detailed, mods);
+        for (const model of [p.held, p.heldLeft]) {
+          if (!model) continue;
+          model.root.name = 'pvp-held-' + (model === p.heldLeft ? 'left-' : '') + detailed;
+          model.root.matrixAutoUpdate = false;
+          this.root.add(model.root);
+        }
+      }
     }
-    // Arms: both hands on the gun, raised with the aim. The right holds the grip, the left reaches for the fore-end.
-    for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? -1 : 1;
-      const raise = (side > 0 ? 0.72 : 1.02) + aim * 0.5;
-      const sx = 0.27 * side;
-      joint(_a, _chest, sx, TORSO - 0.03, 0, raise, side > 0 ? 0.18 : -0.5, 0);
-      m.limbUpper.setMatrixAt(body * 4 + 2 + i, _m.copy(_a).scale(_s.set(0.86, UPPER_ARM, 0.86)));
-      joint(_b, _a, 0, -UPPER_ARM, 0, side > 0 ? 0.85 : 0.4, side > 0 ? 0.3 : -0.35, 0);
-      m.limbLower.setMatrixAt(body * 4 + 2 + i, _m.copy(_b).scale(_s.set(0.9, FOREARM, 0.9)));
-      joint(_a, _chest, sx * 1.04, TORSO - 0.01, 0, 0, 0, side * -0.3);
-      m.pad.setMatrixAt(body * 2 + i, _a);
-      m.stripe.setMatrixAt(body * 2 + i, _a);
-    }
-    if (weapon >= 0) {
-      // A blade is carried upright; a gun points down the aim.
-      joint(_m, _chest, 0.14, 0.2, -0.36, aim * 0.55 - lean + (weapon === 4 ? 0.9 : 0));
-      this.weapons[weapon].setMatrixAt(this.weaponCount[weapon]++, _m);
+    poseRemote(p, set.meshes, body, this.time, kind, p.held?.support ?? null, _weapon, _chest, dual ? _leftWeapon : null);
+    for (let hand = 0; hand < (dual ? 2 : 1); hand++) {
+      const model = hand ? p.heldLeft : p.held;
+      const matrix = hand ? _leftWeapon : _weapon;
+      const active = !dual || !!hand === p.motion.leftShot;
+      if (model) {
+        model.root.matrix.copy(matrix);
+        model.root.matrixWorldNeedsUpdate = true;
+        if (active) p.muzzlePoint.copy(model.muzzle).applyMatrix4(matrix);
+      } else if (id && id !== 'fists') {
+        const index = PVP_WEAPON_SHAPES.indexOf(kind);
+        const blade = kind === 'blade';
+        joint(_m, matrix, 0, blade ? 0 : 0.048, blade ? 0 : kind === 'pistol' ? -0.024 : -0.112, 0);
+        this.weapons[index].setMatrixAt(this.weaponCount[index]++, _m);
+        if (active) p.muzzlePoint.set(0, blade ? 0 : kind === 'pistol' ? 0.028 : 0.053, -MUZZLE_X[kind]).applyMatrix4(_m);
+      } else p.muzzlePoint.setFromMatrixPosition(matrix);
     }
   }
 
@@ -1238,9 +1176,16 @@ export class RemotePlayerManager {
   /** What the frame costs, for a budget check. */
   stats(): { players: number; visible: number; lights: number; materials: number; drawCalls: number } {
     let visible = 0, draws = 0;
-    for (const p of this.players.values()) if (p.visible) visible++;
+    const materials = new Set(this.sharedMaterials());
+    for (const p of this.players.values()) {
+      if (!p.visible) continue;
+      visible++;
+      p.held?.root.traverse(o => {
+        if (o instanceof THREE.Mesh) materials.add(o.material);
+      });
+    }
     this.root.traverse(o => { if ((o as THREE.Mesh).isMesh && o.visible) draws++; });
-    return { players: this.players.size, visible, lights: this.lights.length, materials: this.sharedMaterials().length, drawCalls: draws };
+    return { players: this.players.size, visible, lights: this.lights.length, materials: materials.size, drawCalls: draws };
   }
 
   dispose(): void {
@@ -1253,6 +1198,7 @@ export class RemotePlayerManager {
     for (const mesh of [...this.weapons, this.flames, this.shields, this.beacons]) mesh.dispose();
     for (const team of [0, 1, 2] as const) for (const mesh of Object.values(this.teams[team].meshes)) mesh.dispose();
     this.plates.dispose();
+    for (const p of this.players.values()) p.releaseWeapon();
     this.players.clear();
   }
 }

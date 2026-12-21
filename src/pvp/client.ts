@@ -30,7 +30,7 @@ import { BUILD } from '../net/build';
 import {
   C2S_CHAT, C2S_FIRE, C2S_GADGET, C2S_INPUT, C2S_LOADOUT_SET, C2S_MELEE, C2S_PICKUP_REQ, C2S_RELOAD, C2S_STREAK_REQ, C2S_TEAM_REQ, C2S_VEHICLE_REQ,
   C2S_VOTE, PVP_BUTTON, PVP_HIT_FLAG, S2C_CHAT, S2C_DAMAGE_TAKEN, S2C_DEATH_CAM, S2C_ERROR, S2C_HIT_CONFIRM, S2C_KILL_FEED, S2C_MATCH_STATE,
-  S2C_OBJECTIVE_STATE, S2C_PICKUP_STATE, S2C_SCOREBOARD, S2C_SNAPSHOT, S2C_STREAK_EVENT, S2C_VEHICLE_EVENT, S2C_VOTE_STATE, S2C_WELCOME, WIRE_NO_SLOT,
+  S2C_OBJECTIVE_STATE, S2C_PICKUP_STATE, S2C_SCOREBOARD, S2C_SNAPSHOT, S2C_STREAK_EVENT, S2C_VEHICLE_EVENT, S2C_VOTE_STATE, S2C_WEAPON_KIT, S2C_WELCOME, WIRE_NO_SLOT,
   type PvpChatChannel, type PvpGadgetKind, type PvpMeleeKind, type S2CMatchState, type S2CMessage, type S2CSnapshot,
 } from '../net/pvpWire';
 import { WsRoom } from '../net/wsRoom';
@@ -41,10 +41,11 @@ import {
 } from './balance';
 import { RemotePlayerManager, stanceOf, type PvpDeathBurst, type PvpRemoteHit, type RemotePvpPlayer } from './hitboxes';
 import { PvpHud, type PvpHudOptions, type PvpHudStreak } from './hud';
-import { defaultPvpLoadout, validateLoadout } from './loadout';
+import { defaultPvpLoadout, isPvpMelee, validateLoadout } from './loadout';
 import { getPvpMapLayout } from './mapLayouts';
 import { PvpP2pHost, type PvpLink, type PvpP2pHostOptions } from './p2pHost';
 import { PvpPickupVisuals } from './pickups';
+import { RemoteKits } from './remoteKit';
 import { PvpStreakFx, enforcePvpRealTime, type PvpClock } from './streaks';
 import { PvpVehicleReplicas, type PvpVehicleEngine } from './vehicles';
 import {
@@ -96,7 +97,9 @@ export interface PvpEngineBridge {
   respawnLocalPlayer(pos: PvpVec, yaw: number, loadout: PvpLoadout): void;
   /** Blood where a shot of the player's landed on someone, sparks on a hull, a call-in's blast. */
   spawnImpactFx(kind: PvpImpactKind, pos: PvpVec, dir: PvpVec, scale: number): void;
-  /** The manager owns the four lights. Only draw gas and smoke here. */
+  /** A world solid before the predicted body hit. */
+  shotBlocked?(origin: THREE.Vector3, dir: THREE.Vector3, distance: number): boolean;
+  /** The manager owns the lights. Play the report and draw the muzzle gas here. */
   spawnMuzzleFx?(player: RemotePvpPlayer, at: THREE.Vector3, dir: THREE.Vector3): void;
   /** Another player died: their body is hidden; draw the ragdoll and the gore here (`Gore`), thrown by `impulse`. */
   spawnGoreBurst(burst: PvpDeathBurst): void;
@@ -171,6 +174,7 @@ export interface PvpSessionOptions {
   bridge?: Partial<PvpEngineBridge>;
   /** Where the other players, pads, vehicles and call-ins are drawn. Null: nothing is drawn (a headless client). */
   scene?: THREE.Scene | null;
+  viewmodel?: unknown;
   /** The HUD to drive. Unset: one is made if the page has a document. Null: none. */
   hud?: PvpHud | null;
   hudOptions?: PvpHudOptions;
@@ -217,6 +221,7 @@ export class PvpSession {
   readonly bridge: PvpEngineBridge;
   /** The other players. Null with no scene. */
   readonly players: RemotePlayerManager | null;
+  private readonly kits = new RemoteKits();
   readonly pickups: PvpPickupVisuals | null;
   readonly vehicles: PvpVehicleReplicas | null;
   readonly streaks: PvpStreakFx | null;
@@ -297,10 +302,10 @@ export class PvpSession {
     const scene = options.scene ?? null;
     if (scene) {
       this.players = new RemotePlayerManager(scene, {
+        viewmodel: options.viewmodel,
         onDeath: burst => this.bridge.spawnGoreBurst(burst),
         onShot: (player, muzzle, dir) => {
           this.bridge.spawnMuzzleFx?.(player, muzzle, dir);
-          this.bridge.playAudio('pvp.remote.shot', [muzzle.x, muzzle.y, muzzle.z]);
         },
       });
       this.pickups = new PvpPickupVisuals(scene, {
@@ -385,6 +390,7 @@ export class PvpSession {
     if (this.disposed) return;
     switch (msg.op) {
       case S2C_WELCOME: {
+        this.kits.clear(this.players);
         this.slot = msg.slot;
         this.team = msg.team;
         this.welcomed = true;
@@ -473,10 +479,14 @@ export class PvpSession {
         }
         break;
       }
+      case S2C_WEAPON_KIT:
+        if (this.players && msg.slot !== this.slot) this.kits.receive(msg, this.players);
+        break;
       case S2C_SCOREBOARD:
         this.rows = msg.rows;
         this.hud?.setScoreboard(msg.rows);
         if (this.players) for (const r of msg.rows) this.players.setName(r.slot, r.name, r.bot);
+        if (this.players) this.kits.bind(this.players);
         break;
       case S2C_DEATH_CAM: {
         this.deathCam = msg.info;
@@ -529,6 +539,7 @@ export class PvpSession {
   private snapshot(snap: S2CSnapshot): void {
     if (snap.tick > this.serverTick) this.serverTick = snap.tick;
     this.players?.applySnapshot(snap);
+    if (this.players) this.kits.bind(this.players);
     this.vehicles?.applySnapshot(snap);
     let own: PvpPlayerSnapshot | undefined;
     for (const p of snap.players) if (p.slot === this.slot) { own = p; break; }
@@ -669,7 +680,7 @@ export class PvpSession {
    * looking at. Returns what the shot hit on this screen, if anyone: the hitmarker and the blood are already shown.
    */
   fire(shot: PvpShot): PvpRemoteHit | null {
-    if (!this.link.ready || !this.alive) return null;
+    if (!this.link.ready || !this.alive || isPvpMelee(shot.weaponId)) return null;
     const seq = ++this.shotSeq;
     const seed = shot.pelletSeed ?? Math.floor(this.random() * 0xffffffff) >>> 0;
     this.stats.shots++;
@@ -700,7 +711,8 @@ export class PvpSession {
     for (let i = 0; i < pellets; i++) {
       _d.set(_pellets[i * 3], _pellets[i * 3 + 1], _pellets[i * 3 + 2]);
       const hit = this.players.raycastRemotePlayers(_o, _d, reach, this.team, this.ffa);
-      if (!hit) continue;
+      // Wait for the server to confirm a wallbang before showing blood or a marker.
+      if (!hit || this.bridge.shotBlocked?.(_o, _d, hit.dist)) continue;
       head ||= hit.zone === 'head';
       this.bridge.spawnImpactFx(hit.zone === 'head' ? 'headshot' : 'blood', [hit.point.x, hit.point.y, hit.point.z], [_d.x, _d.y, _d.z], pellets > 1 ? 0.6 : 1);
       if (!best || hit.dist < best.dist) best = { slot: hit.slot, zone: hit.zone, point: hit.point.clone(), dist: hit.dist };
@@ -731,9 +743,22 @@ export class PvpSession {
     return row;
   }
 
-  /** A katana swing, a kick, or raising and lowering the guard. */
-  melee(kind: PvpMeleeKind, origin: PvpVec, dir: PvpVec, weaponId: WeaponId = 'sword'): boolean {
-    if (!this.alive) return false;
+  private sendInput(local: PvpLocalState, reliable = false): void {
+    const jammed = this.streaks?.jammerActive ? PVP_PLAYER_FLAG.jammed : 0;
+    const use = this.useHeld ? PVP_BUTTON.use : 0;
+    this.link.send({
+      op: C2S_INPUT, seq: ++this.inputSeq, tick: this.serverTick, buttons: (local.buttons | use) & 0xffff, moveX: local.moveX, moveZ: local.moveZ,
+      pos: [local.pos[0], local.pos[1], local.pos[2]], vel: [local.vel[0], local.vel[1], local.vel[2]], yaw: local.yaw, pitch: local.pitch,
+      flags: (local.flags | jammed) & 0xffff, weaponId: local.weaponId,
+    }, reliable);
+    this.stats.inputs++;
+  }
+
+  /** The contact pose travels on the same ordered channel, even between normal movement reports. */
+  melee(kind: PvpMeleeKind, origin: PvpVec, dir: PvpVec, weaponId: WeaponId = this.local?.weaponId ?? this.worn.melee, pose?: PvpLocalState): boolean {
+    if (!this.link.ready || !this.alive || this.vehicles?.localVehicle) return false;
+    if (kind !== 'kick' && kind !== 'block_off' && !isPvpMelee(weaponId)) return false;
+    if (pose) this.sendInput(pose, true);
     return this.link.send({ op: C2S_MELEE, seq: ++this.shotSeq, tick: this.serverTick, weaponId, kind, origin: [origin[0], origin[1], origin[2]], dir: [dir[0], dir[1], dir[2]] });
   }
 
@@ -816,14 +841,7 @@ export class PvpSession {
       this.inputIn -= dt;
       if (this.inputIn <= 0) {
         this.inputIn = Math.max(this.inputIn + this.inputEvery, 0);
-        const jammed = this.streaks?.jammerActive ? PVP_PLAYER_FLAG.jammed : 0;
-        const use = this.useHeld ? PVP_BUTTON.use : 0;
-        this.link.send({
-          op: C2S_INPUT, seq: ++this.inputSeq, tick: this.serverTick, buttons: (local.buttons | use) & 0xffff, moveX: local.moveX, moveZ: local.moveZ,
-          pos: [local.pos[0], local.pos[1], local.pos[2]], vel: [local.vel[0], local.vel[1], local.vel[2]], yaw: local.yaw, pitch: local.pitch,
-          flags: (local.flags | jammed) & 0xffff, weaponId: local.weaponId,
-        });
-        this.stats.inputs++;
+        this.sendInput(local);
       }
     }
 
@@ -884,6 +902,7 @@ export class PvpSession {
     this.disposed = true;
     this.unhear();
     this.link.close();
+    this.kits.clear(this.players);
     this.players?.dispose();
     this.pickups?.dispose();
     this.vehicles?.dispose();

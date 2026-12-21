@@ -16,7 +16,7 @@
  *     the shooter saw them, never more than 250 ms.
  *   - It has no map geometry of its own. `world.raycast`, if the host's game hands it one, is its line of sight and its
  *     walls; without it a shot is stopped by bodies only and a rocket lands at the shooter's floor height.
- *   - Bots walk straight at what they want and shoot at what they see. They fill seats; they do not win tournaments.
+ *   - Bots steer round nearby obstacles using the same world query. They have no map-wide navigation graph.
  *   - Implants' triggered effects are the dedicated server's work and are not run here.
  *
  * Nothing here slows time. There is no Focus brain chip and no Time Warp capsule on the wire to ask for.
@@ -27,6 +27,8 @@
  *     side whose bomb is planted there and `timerMs` its fuse; a line of chat from nobody (`WIRE_NO_SLOT`) is a notice.
  *   - what a player was just handed (a power weapon) shows as the weapon in their own snapshot record.
  */
+import { clamp, wrapAngle } from '../core/math';
+import { QuickBotWalk } from './quickBotWalk';
 import { armsOf } from '../frame/loadout';
 import { PvpFrameCombat } from './frameCombat';
 import type { ModId, WeaponId } from '../core/gameplay';
@@ -43,12 +45,14 @@ import type { NetRoom } from '../net/room';
 import { DRIVE_VEHICLES } from '../vehicles/drive/data';
 import { WEAPONS } from '../weapons/data';
 import {
-  PVP_BRAIN_CHIPS, PVP_CAPSULES, PVP_FRAME, PVP_FRAME_ARM_CLASS, PVP_KATA_HALF_ANGLE, PVP_KATA_MIN_CHARGE, PVP_KATANA, PVP_METALSTORM_BURST, PVP_PICKUP_TIERS, PVP_PLAYER_MAX_HP, PVP_SCORE, PVP_STREAKS, PVP_VITALS, PVP_WEAPON_STATS,
+  PVP_BRAIN_CHIPS, PVP_CAPSULES, PVP_FRAME, PVP_FRAME_ARM_CLASS, PVP_KATA_HALF_ANGLE, PVP_KATA_MIN_CHARGE, PVP_INSTAKILL_DAMAGE, PVP_METALSTORM_BURST, PVP_PICKUP_TIERS, PVP_PLAYER_MAX_HP, PVP_SCORE, PVP_STREAKS, PVP_VITALS, PVP_WEAPON_STATS,
   PVP_STRAFE_HEADING_M, PVP_STRAFE_RUNS, applyPvpDamage, computePvpDamage, computePvpSplashDamage, pvpChipWaitSec, pvpModdedStats, pvpPelletDirs, pvpShellSpread, pvpShotRounds,
   pvpVehicleWeapon, strafeBlastAt, strafeBlastsDue, type PvpWeaponStats,
 } from './balance';
 import { PVP_INTERP_DELAY_MS, intersectPlayerHitbox, stanceOf, type PvpBodyHit } from './hitboxes';
-import { PVP_PRESETS, clonePvpLoadout, defaultPvpLoadout, validateLoadout } from './loadout';
+import { acceptMelee, blocksBullet, defending, dropGuard, meleeState, meleeTarget, stepGuard, type MeleeState } from './melee';
+import { PVP_PRESETS, clonePvpLoadout, defaultPvpLoadout, isPvpMelee, validateLoadout } from './loadout';
+import { kitChanged, weaponKit } from './remoteKit';
 import { PVP_MAP_CATALOG, getPvpMapLayout } from './mapLayouts';
 import {
   PVP_KILL_FLAG, PVP_PLAYER_FLAG, PVP_VEHICLE_FLAG, type PvpDamageSourceId, type PvpDeathCamInfo, type PvpHitZone, type PvpKillEvent,
@@ -77,7 +81,7 @@ export interface PvpLink {
   connect(): void;
   close(): void;
   /** False, and nothing is sent, unless the link is ready. */
-  send(msg: C2SMessage): boolean;
+  send(msg: C2SMessage, reliableInput?: boolean): boolean;
   onMessage(handler: (msg: S2CMessage) => void): () => void;
 }
 
@@ -156,7 +160,7 @@ const ASSIST_WINDOW_MS = 8000;
 const EYE: Readonly<Record<'stand' | 'crouch' | 'slide', number>> = { stand: 1.62, crouch: 0.86, slide: 0.7 };
 /** The stance and action bits a client may set for itself. The rest are the authority's. */
 const CLIENT_FLAGS = PVP_PLAYER_FLAG.crouch | PVP_PLAYER_FLAG.slide | PVP_PLAYER_FLAG.airborne | PVP_PLAYER_FLAG.wallrunL | PVP_PLAYER_FLAG.wallrunR
-  | PVP_PLAYER_FLAG.jet | PVP_PLAYER_FLAG.firing | PVP_PLAYER_FLAG.reloading | PVP_PLAYER_FLAG.ads | PVP_PLAYER_FLAG.blocking;
+  | PVP_PLAYER_FLAG.jet | PVP_PLAYER_FLAG.firing | PVP_PLAYER_FLAG.reloading | PVP_PLAYER_FLAG.ads;
 const BOT_NAMES = ['KESTREL', 'MARROW', 'LEDGER', 'TALLY', 'AUDIT', 'WRIT', 'DOCKET', 'LIEN', 'NOTARY', 'ESCROW', 'SUMMONS', 'TARIFF'];
 const AERIAL: readonly PvpDamageSourceId[] = ['airstrike', 'warthog', 'orbital_lance', 'ac130', 'tactical_nuke', 'sentry'];
 
@@ -211,7 +215,8 @@ export interface PvpAuthorityOptions {
 
 type V3 = [number, number, number];
 
-interface AuthPlayer {
+interface AuthPlayer extends MeleeState {
+  lastInputSeq?: number;
   slot: number;
   name: string;
   team: PvpTeam;
@@ -261,7 +266,6 @@ interface AuthPlayer {
   jammedUntil: number;
   overchargeUntil: number;
   speedUntil: number;
-  guard: number;
   /** Seconds E has been held on a bomb site. */
   useSec: number;
   vehicle: number;
@@ -280,6 +284,11 @@ interface AuthPlayer {
   thinkAt: number;
   shootAt: number;
   strafe: number;
+  goalAt: number;
+  burst: number;
+  aimYaw: number;
+  aimPitch: number;
+  walk?: QuickBotWalk;
 }
 
 interface Pad { index: number; kind: 'weapon' | 'capsule' | 'orbital'; pos: V3; state: PvpPickupState['state']; weapon: WeaponId | null; capsule: PvpPickupState['capsule']; timerMs: number; respawnMs: number; tier: 1 | 2 | 3 }
@@ -513,9 +522,9 @@ export class PvpMatchAuthority {
       loadout: bot ? clonePvpLoadout(PVP_PRESETS[Math.floor(this.random() * PVP_PRESETS.length) % PVP_PRESETS.length]) : defaultPvpLoadout(), nextLoadout: null,
       stats: new Map(), kills: 0, deaths: 0, assists: 0, objective: 0, score: 0, streak: 0, streakScore: 0, earned: new Set(), called: new Set(),
       hurtAt: -1e9, hitBy: new Map(), damageLog: new Map(), nextFire: new Map(), carried: new Map(), handed: null, grenades: 0, stimAt: 0, stimLeft: 0, chipAt: 0,
-      jammedUntil: 0, overchargeUntil: 0, speedUntil: 0, guard: PVP_KATANA.guardSec, useSec: 0, vehicle: -1, seat: 0, seatFireAt: 0, pingMs: 0, vote: -1,
+      jammedUntil: 0, overchargeUntil: 0, speedUntil: 0, ...meleeState(), useSec: 0, vehicle: -1, seat: 0, seatFireAt: 0, pingMs: 0, vote: -1,
       hT: new Float64Array(HISTORY), hV: new Float32Array(HISTORY * 4), hF: new Uint16Array(HISTORY), hHead: -1, hCount: 0,
-      target: -1, goal: [0, 0, 0], thinkAt: 0, shootAt: 0, strafe: this.random() < 0.5 ? -1 : 1,
+      target: -1, goal: [0, 0, 0], thinkAt: 0, shootAt: 0, goalAt: 0, burst: 0, aimYaw: 0, aimPitch: 0, strafe: this.random() < 0.5 ? -1 : 1,
     };
     // Whoever joins a round already being fought one life at a time waits for the next.
     if (this.mode === 'demolish' && this.phase === 'live' && !bot && this.players.size >= 2) p.respawnAt = Infinity;
@@ -531,6 +540,7 @@ export class PvpMatchAuthority {
     if (p.alive) this.dropAll(p);
     this.unseat(p, 'exit');
     this.players.delete(slot);
+    this.emit(-1, weaponKit(slot), false);
     for (const f of this.flags) if (f.carrier === slot) { f.carrier = -1; f.timerMs = FLAG_RETURN_MS; }
     this.boardDirty = this.objectivesDirty = true;
     if (refill) this.backfill();
@@ -566,6 +576,7 @@ export class PvpMatchAuthority {
   sendState(to: number): void {
     this.emit(to, this.matchState(), false);
     this.emit(to, { op: S2C_SCOREBOARD, rows: this.scoreboard() }, false);
+    for (const p of this.players.values()) if (p.alive) this.emit(to, weaponKit(p.slot, p.loadout), false);
     this.emit(to, { op: S2C_PICKUP_STATE, pickups: this.pickupStates() }, false);
     this.emit(to, { op: S2C_OBJECTIVE_STATE, objectives: this.objectiveStates() }, false);
     this.sendVote(to);
@@ -610,6 +621,7 @@ export class PvpMatchAuthority {
     p.shieldUntil = this.timeMs + SPAWN_SHIELD_MS;
     p.placed = !p.bot;
     p.weaponId = p.loadout.rifle;
+    this.emit(-1, weaponKit(p.slot, p.loadout), false);
     p.carried.clear();
     p.handed = null;
     p.nextFire.clear();
@@ -618,7 +630,7 @@ export class PvpMatchAuthority {
     p.grenades = PVP_VITALS.grenades;
     p.stimAt = p.stimLeft = 0;
     p.jammedUntil = p.overchargeUntil = p.speedUntil = 0;
-    p.guard = PVP_KATANA.guardSec;
+    Object.assign(p, meleeState(p));
     p.streak = 0;
     p.streakScore = 0;
     p.earned.clear();
@@ -627,7 +639,8 @@ export class PvpMatchAuthority {
     p.hCount = 0;
     p.hHead = -1;
     p.target = -1;
-    p.thinkAt = 0;
+    p.thinkAt = p.shootAt = p.goalAt = 0;
+    if (p.bot) p.walk = new QuickBotWalk(p.strafe);
     this.boardDirty = true;
   }
 
@@ -650,7 +663,9 @@ export class PvpMatchAuthority {
         const { loadout } = validateLoadout(msg.loadout);
         // Before the first spawn, and for a moment after any spawn, the new kit is in hand at once. Otherwise next life.
         if (!p.alive || this.timeMs < p.shieldUntil) {
+          const changed = p.alive && kitChanged(p.loadout, loadout);
           p.loadout = loadout;
+          if (changed) this.emit(-1, weaponKit(p.slot, p.loadout), false);
           p.nextLoadout = null;
           p.stats.clear();
           if (p.alive) p.weaponId = loadout.rifle;
@@ -696,6 +711,9 @@ export class PvpMatchAuthority {
   }
 
   private input(p: AuthPlayer, m: C2SInput): void {
+    // The reliable contact pose and lossy movement reports can cross in flight.
+    if (p.lastInputSeq !== undefined && ((m.seq - p.lastInputSeq) >>> 0) >= 0x80000000) return;
+    p.lastInputSeq = m.seq;
     // How old the newest tick they had seen is: about a round trip.
     const age = Math.max(0, (this.tick - m.tick) * TICK_MS);
     p.pingMs += (Math.min(999, age) - p.pingMs) * 0.1;
@@ -711,6 +729,8 @@ export class PvpMatchAuthority {
     p.yaw = m.yaw;
     p.pitch = m.pitch;
     p.flags = m.flags & CLIENT_FLAGS;
+    if (isPvpMelee(m.weaponId)) p.flags &= ~PVP_PLAYER_FLAG.firing;
+    if (p.weaponId !== m.weaponId) dropGuard(p);
     if (m.weaponId && this.owns(p, m.weaponId)) {
       p.weaponId = m.weaponId;
       if (p.handed === m.weaponId) p.handed = null;
@@ -734,7 +754,7 @@ export class PvpMatchAuthority {
 
   private owns(p: AuthPlayer, w: WeaponId): boolean {
     const l = p.loadout;
-    return w === l.rifle || w === l.shotgun || w === l.pistol || w === 'sword' || p.carried.has(w) || (this.has('instagib') && (w === 'lance' || w === 'sabot'));
+    return w === l.rifle || w === l.shotgun || w === l.pistol || isPvpMelee(w) || p.carried.has(w) || (this.has('instagib') && (w === 'lance' || w === 'sabot'));
   }
 
   /** The mods on a gun of the player's loadout; none on anything else. */
@@ -775,7 +795,7 @@ export class PvpMatchAuthority {
     if (!p.alive || p.vehicle >= 0 || this.phase === 'postmatch' || this.phase === 'round_end') return;
     const w = m.weaponId;
     const stats = this.owns(p, w) ? this.statsOf(p, w) : null;
-    if (!stats || w === 'sword') return;
+    if (!stats || isPvpMelee(w)) return;
     if (!this.mayFire(p, w, stats.rpm)) return;
     const carried = p.carried.get(w);
     // The Metalstorm empties a block of its rounds at a pull, here as on the dedicated server.
@@ -791,6 +811,8 @@ export class PvpMatchAuthority {
     // The shot leaves from where the authority has the shooter, give or take what they have moved since.
     const eye = this.eye(p);
     const origin: V3 = dist(m.origin, eye) <= 2.5 + Math.hypot(p.vel[0], p.vel[1], p.vel[2]) * 0.3 ? [m.origin[0], m.origin[1], m.origin[2]] : eye;
+    dropGuard(p);
+    p.weaponId = w;
     // Firing drops the spawn shield: nobody shoots from behind it.
     p.shieldUntil = Math.min(p.shieldUntil, this.timeMs);
     const mult = this.timeMs < p.overchargeUntil ? PVP_CAPSULES.overcharge.damageMult : 1;
@@ -800,8 +822,7 @@ export class PvpMatchAuthority {
       return;
     }
     // Back to when the shooter saw it: the tick they name, less the delay bodies are drawn with. Never more than 250 ms.
-    const seen = this.tickTime[m.tick & 127] > 0 && this.tick - m.tick < 128 && m.tick <= this.tick ? this.tickTime[m.tick & 127] : this.timeMs;
-    const at = Math.max(this.timeMs - PVP_LAGCOMP_MAX_MS, Math.min(this.timeMs, seen - PVP_INTERP_DELAY_MS));
+    const at = this.rewindTime(m.tick);
     // The same pellets the client guessed with and the dedicated server would draw: one count, one spread (the gun's own,
     // with its mods), one function (`pvpPelletDirs`, balance.ts).
     const pellets = Math.min(64, w === 'metalstorm' ? burst : pvpShotRounds(w, stats, m.alt));
@@ -864,31 +885,26 @@ export class PvpMatchAuthority {
     _rw.flags = p.hF[k < 0.5 ? i : j];
   }
 
+  private rewindTime(tick: number): number {
+    const seen = this.tickTime[tick & 127] > 0 && this.tick - tick < 128 && tick <= this.tick ? this.tickTime[tick & 127] : this.timeMs;
+    return Math.max(this.timeMs - PVP_LAGCOMP_MAX_MS, Math.min(this.timeMs, seen - PVP_INTERP_DELAY_MS));
+  }
+
   private melee(p: AuthPlayer, m: C2SMelee): void {
-    if (!p.alive || p.vehicle >= 0) return;
-    if (m.kind === 'block_on' || m.kind === 'block_off') return;
-    const kick = m.kind === 'kick';
-    if (!kick && m.weaponId !== 'sword') return;
-    if (!this.mayFire(p, kick ? 'kick' : 'sword', kick ? 90 : PVP_WEAPON_STATS.sword.rpm)) return;
-    p.shieldUntil = Math.min(p.shieldUntil, this.timeMs);
-    const heavy = m.kind === 'heavy' || m.kind === 'lunge';
-    const reach = kick ? 2.2 : m.kind === 'lunge' ? PVP_KATANA.lungeMaxM : 2.8;
-    const len = Math.hypot(m.dir[0], m.dir[1], m.dir[2]) || 1;
-    const dir: V3 = [m.dir[0] / len, m.dir[1] / len, m.dir[2] / len];
-    const eye = this.eye(p);
-    // A swing takes the nearest enemy in front of it.
-    let best: AuthPlayer | null = null, bestD = reach;
-    for (const o of this.players.values()) {
-      if (o === p || !o.alive || o.vehicle >= 0 || (!this.ffa && o.team === p.team)) continue;
-      const to: V3 = [o.pos[0] - eye[0], o.pos[1] + 1 - eye[1], o.pos[2] - eye[2]];
-      const d = Math.hypot(to[0], to[1], to[2]);
-      if (d > bestD || (d > 0.6 && (to[0] * dir[0] + to[1] * dir[1] + to[2] * dir[2]) / d < 0.5)) continue;
-      best = o; bestD = d;
-    }
-    if (!best) return;
+    if (!p.alive || p.vehicle >= 0 || this.phase === 'postmatch' || this.phase === 'round_end') return;
+    const strike = acceptMelee(p, m, this.timeMs);
+    if (!strike) return;
+    p.shieldUntil = 0;
+    const eye = this.eye(p), at = this.rewindTime(m.tick);
+    const hit = meleeTarget(p, strike, eye, this.timeMs, this.players.values(), o => {
+      if (!o.alive || o.vehicle >= 0 || this.timeMs < o.shieldUntil || (!this.ffa && o.team === p.team)) return null;
+      this.rewind(o, at);
+      return { pos: [_rw.x, _rw.y, _rw.z], crouch: stanceOf(_rw.flags) !== 'stand' };
+    }, point => this.sees(eye, point, 0.01));
+    if (!hit) return;
     const mult = this.timeMs < p.overchargeUntil ? PVP_CAPSULES.overcharge.damageMult : 1;
-    const damage = kick ? 40 : computePvpDamage('sword', bestD, 'torso', { alt: heavy, damageMult: mult, stats: { ...PVP_WEAPON_STATS.sword, maxRange: reach } });
-    this.hurt(best, p, kick ? 'kick' : 'sword', 'torso', damage, false, dir, m.seq, PVP_KILL_FLAG.melee);
+    this.hurt(hit.victim, p, strike.source, 'torso', hit.damage * mult, strike.piercing, hit.dir, m.seq,
+      PVP_KILL_FLAG.melee | (strike.sever ? PVP_KILL_FLAG.sever : 0));
   }
 
   private gadget(p: AuthPlayer, m: C2SGadget): void {
@@ -935,12 +951,12 @@ export class PvpMatchAuthority {
     }
   }
 
-  private sees(from: readonly number[], to: readonly number[]): boolean {
+  private sees(from: readonly number[], to: readonly number[], margin = 0.3): boolean {
     if (!this.world.raycast) return true;
     const d = dist(from, to);
     if (d < 0.1) return true;
     const hit = this.world.raycast(from, [(to[0] - from[0]) / d, (to[1] - from[1]) / d, (to[2] - from[2]) / d], d);
-    return hit === null || hit >= d - 0.3;
+    return hit === null || hit >= d - margin;
   }
 
   // ---- damage ----
@@ -955,14 +971,9 @@ export class PvpMatchAuthority {
     if (by && by !== victim && !this.ffa && by.team === victim.team) return;
     // Their own blast hurts them half as much.
     if (by === victim) damage *= 0.5;
-    // A raised katana stops bullets from the front for as long as its guard lasts.
-    if (victim.flags & PVP_PLAYER_FLAG.blocking && victim.weaponId === 'sword' && victim.guard > 0 && by && by !== victim && isStat(source) && PVP_WEAPON_STATS[source].splashRadius === 0) {
-      const fx = -Math.sin(victim.yaw), fz = -Math.cos(victim.yaw);
-      if (fx * -dir[0] + fz * -dir[2] > 0.3) {
-        victim.guard = Math.max(0, victim.guard - 0.25);
-        return;
-      }
-    }
+    if (!(killFlags & PVP_KILL_FLAG.melee) && victim.vehicle < 0 && by && by !== victim && damage < PVP_INSTAKILL_DAMAGE
+      && isStat(source) && !PVP_WEAPON_STATS[source].splashRadius && !PVP_WEAPON_STATS[source].projectileSpeed
+      && blocksBullet(victim, this.timeMs, dir)) return;
     const before = victim.armor;
     const after = applyPvpDamage(victim, damage, piercing);
     const dealt = victim.hp - after.hp + (before - after.armor);
@@ -988,7 +999,7 @@ export class PvpMatchAuthority {
       const flags = (after.killed ? PVP_HIT_FLAG.kill : 0) | (headshot ? PVP_HIT_FLAG.headshot : 0) | (before > 0 && after.armor <= 0 ? PVP_HIT_FLAG.armor : 0);
       this.emit(by.slot, { op: S2C_HIT_CONFIRM, seq, victim: victim.slot, source, zone, damage: Math.round(dealt), flags }, false);
     }
-    if (after.killed) this.kill(victim, by, source, zone, dir, killFlags | (headshot ? PVP_KILL_FLAG.headshot : 0) | (damage >= 150 && !headshot ? PVP_KILL_FLAG.sever : 0));
+    if (after.killed) this.kill(victim, by, source, zone, dir, killFlags | (headshot ? PVP_KILL_FLAG.headshot : 0) | (damage >= 150 && !headshot && !(killFlags & PVP_KILL_FLAG.melee) ? PVP_KILL_FLAG.sever : 0));
   }
 
   /** A blast at `at`: everyone inside its radius, less with distance. `skip`: whoever the direct hit already paid for. */
@@ -1016,6 +1027,7 @@ export class PvpMatchAuthority {
     const live = this.phase === 'live';
     const killer = by && by !== victim ? by : null;
     victim.alive = false;
+    dropGuard(victim);
     victim.hp = 0;
     victim.deaths++;
     victim.streak = 0;
@@ -1467,7 +1479,7 @@ export class PvpMatchAuthority {
       }
       if (p.hp < PVP_PLAYER_MAX_HP && this.timeMs - p.hurtAt > PVP_VITALS.regenDelaySec * 1000) p.hp = Math.min(PVP_PLAYER_MAX_HP, p.hp + PVP_VITALS.regenPerSec * dt);
       else if (p.hp > PVP_PLAYER_MAX_HP) p.hp = Math.max(PVP_PLAYER_MAX_HP, p.hp - PVP_VITALS.overhealDecayPerSec * dt);
-      if (!(p.flags & PVP_PLAYER_FLAG.blocking)) p.guard = Math.min(PVP_KATANA.guardSec, p.guard + dt * 0.5);
+      stepGuard(p, this.timeMs, dt, p.vehicle >= 0);
       // Where they were, for the next shot that has to look back.
       p.hHead = (p.hHead + 1) % HISTORY;
       if (p.hCount < HISTORY) p.hCount++;
@@ -1974,58 +1986,107 @@ export class PvpMatchAuthority {
 
   // ---- bots ----
 
+  /** The same point on the torso for spotting and aiming, including a crouch or slide. */
+  private botAimY(o: AuthPlayer): number {
+    return o.pos[1] + EYE[stanceOf(o.flags)] * 0.72;
+  }
+
+  private botSight(p: AuthPlayer, eye: V3, o: AuthPlayer): boolean {
+    if (o === p || !o.alive || (!this.ffa && o.team === p.team) || this.timeMs < o.shieldUntil) return false;
+    const dx = o.pos[0] - eye[0], dy = this.botAimY(o) - eye[1], dz = o.pos[2] - eye[2];
+    const d = Math.hypot(dx, dy, dz);
+    if (d > 70) return false;
+    // A close footstep or a recent hit can draw attention from behind. Turning to shoot still takes time.
+    if (d > 8 && -Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz < Math.hypot(dx, dz) * 0.25
+      && this.timeMs - (p.hitBy.get(o.slot)?.at ?? -Infinity) > 1000) return false;
+    return d < 0.001 || !this.world.raycast || this.world.raycast(eye, [dx / d, dy / d, dz / d], d) === null;
+  }
+
   private bot(p: AuthPlayer, dt: number): void {
-    if (!p.alive || this.phase === 'postmatch' || this.phase === 'round_end') { p.vel = [0, 0, 0]; return; }
-    const eye = this.eye(p);
-    if (this.timeMs >= p.thinkAt) {
-      p.thinkAt = this.timeMs + 350 + this.random() * 250;
-      // The nearest enemy it can see, or failing that the nearest thing worth walking to.
-      let near: AuthPlayer | null = null, nd = 70;
+    p.flags = p.buttons = 0;
+    if (!p.alive || !p.walk || this.phase === 'postmatch' || this.phase === 'round_end') { p.vel = [0, 0, 0]; return; }
+    const now = this.timeMs, eye = this.eye(p);
+    const current = this.players.get(p.target);
+    let target = current && this.botSight(p, eye, current) ? current : undefined;
+    // Recheck cover every tick. A lost contact leaves only its last visible position, for a short search.
+    if (now >= p.thinkAt || (current && !target)) {
+      p.thinkAt = now + 200 + this.random() * 140;
+      let best = target ? dist(target.pos, p.pos) * 0.75 : Infinity;
       for (const o of this.players.values()) {
-        if (o === p || !o.alive || (!this.ffa && o.team === p.team) || this.timeMs < o.jammedUntil - 1e9) continue;
+        if (o === current) continue;
         const d = dist(o.pos, p.pos);
-        if (d < nd && this.sees(eye, [o.pos[0], o.pos[1] + 1, o.pos[2]])) { near = o; nd = d; }
+        if (d < best && this.botSight(p, eye, o)) { target = o; best = d; }
       }
-      p.target = near ? near.slot : -1;
-      p.goal = near ? copy3(near.pos) : this.botGoal(p);
-      if (this.random() < 0.3) p.strafe = -p.strafe;
-    }
-    const target = p.target >= 0 ? this.players.get(p.target) : undefined;
-    const to: V3 = [p.goal[0] - p.pos[0], p.goal[1] - p.pos[1], p.goal[2] - p.pos[2]];
-    const flat = Math.hypot(to[0], to[2]);
-    let vx = 0, vz = 0;
-    const speed = 5.5;
-    if (target?.alive) {
-      const tx = target.pos[0] - p.pos[0], ty = target.pos[1] + 1 - eye[1], tz = target.pos[2] - p.pos[2];
-      const td = Math.hypot(tx, tz) || 1;
-      p.yaw = Math.atan2(-tx, -tz);
-      p.pitch = Math.atan2(ty, td);
-      // Closes to a dozen metres, then circles.
-      const push = td > 12 ? 1 : td < 6 ? -0.6 : 0;
-      vx = (tx / td) * speed * push + (-tz / td) * speed * 0.6 * p.strafe;
-      vz = (tz / td) * speed * push + (tx / td) * speed * 0.6 * p.strafe;
-      if (this.timeMs >= p.shootAt && td < 60) {
-        const w = td < 7 ? p.loadout.shotgun : p.loadout.rifle;
-        const stats = this.statsOf(p, w) ?? PVP_WEAPON_STATS.smg;
-        // A person's trigger finger, not a machine's: a third of the gun's rate, in bursts.
-        p.shootAt = this.timeMs + Math.max(140, (60_000 / stats.rpm) * 3) + (this.random() < 0.15 ? 500 : 0);
-        p.weaponId = w;
+      if (target && target !== current) {
+        p.shootAt = Math.max(p.shootAt, now + 240 + this.random() * 200);
+        p.burst = 0;
+      }
+      if (target) {
         const err = this.options.botAimError ?? 0.035;
-        const yaw = p.yaw + (this.random() - 0.5) * 2 * err, pitch = p.pitch + (this.random() - 0.5) * 2 * err;
-        const cp = Math.cos(pitch);
-        this.fire(p, { op: C2S_FIRE, seq: 0, tick: this.tick, weaponId: w, origin: eye, dir: [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp], pelletSeed: Math.floor(this.random() * 0xffffffff), alt: false, charge: 0 });
+        p.aimYaw = (this.random() * 2 - 1) * err;
+        p.aimPitch = (this.random() * 2 - 1) * err;
+        if (this.random() < 0.22) p.strafe = -p.strafe;
       }
-    } else if (flat > 1.2) {
-      vx = (to[0] / flat) * speed;
-      vz = (to[2] / flat) * speed;
-      p.yaw = Math.atan2(-to[0], -to[2]);
-      p.pitch = 0;
     }
-    // In a bomb round a bot holds E where E does something.
-    p.buttons = this.mode === 'demolish' ? PVP_BUTTON.use : 0;
-    p.vel = [vx, 0, vz];
-    p.pos = [p.pos[0] + vx * dt, p.pos[1] + Math.max(-4 * dt, Math.min(4 * dt, to[1])), p.pos[2] + vz * dt];
-    p.flags = target?.alive ? PVP_PLAYER_FLAG.firing : 0;
+    p.target = target?.slot ?? -1;
+    const turn = 7 * dt;
+    let vx = 0, vz = 0;
+    if (target) {
+      p.goal = copy3(target.pos);
+      p.goalAt = now + 1500;
+      const tx = p.goal[0] - eye[0], ty = this.botAimY(target) - eye[1], tz = p.goal[2] - eye[2];
+      const flat = Math.hypot(tx, tz), range = Math.hypot(flat, ty);
+      const yaw = (flat > 0.01 ? Math.atan2(-tx, -tz) : p.yaw) + p.aimYaw;
+      const pitch = clamp(Math.atan2(ty, flat) + p.aimPitch, -1.55, 1.55);
+      p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(yaw - p.yaw), -turn, turn));
+      p.pitch += clamp(pitch - p.pitch, -turn, turn);
+
+      // Keep the shotgun out across the edge of its useful range. Make space up close, strafe at fighting distance.
+      const close = range < (p.weaponId === p.loadout.shotgun ? 9 : 7);
+      const w = this.has('instagib') ? 'lance' : close ? p.loadout.shotgun : p.loadout.rifle;
+      p.weaponId = w;
+      const push = flat < 3 ? -4 : flat > 12 ? 5 : 0;
+      const side = (flat > 12 ? 2 : 3) * p.strafe;
+      const dx = flat > 0.01 ? tx / flat : -Math.sin(p.yaw), dz = flat > 0.01 ? tz / flat : -Math.cos(p.yaw);
+      vx = dx * push - dz * side;
+      vz = dz * push + dx * side;
+      if (now >= p.shootAt && now >= p.shieldUntil && range < 60
+        && Math.abs(wrapAngle(yaw - p.yaw)) < 0.04 && Math.abs(pitch - p.pitch) < 0.04) {
+        const cp = Math.cos(p.pitch);
+        const dir: V3 = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
+        const before = p.nextFire.get(w);
+        this.fire(p, { op: C2S_FIRE, seq: 0, tick: this.tick, weaponId: w, origin: eye, dir, pelletSeed: Math.floor(this.random() * 0xffffffff), alt: false, charge: 0 });
+        // Only the authority consuming a shot should light a muzzle, for this snapshot alone.
+        if (p.nextFire.get(w) !== before) {
+          p.flags |= PVP_PLAYER_FLAG.firing;
+          p.buttons |= PVP_BUTTON.fire;
+          const interval = 60_000 / (this.statsOf(p, w) ?? PVP_WEAPON_STATS[w]).rpm;
+          if (!p.burst) p.burst = close ? 2 : 3 + Math.floor(this.random() * 3);
+          p.burst--;
+          p.shootAt = now + Math.max(130, interval * 1.5) + (p.burst ? 0 : 350 + this.random() * 250);
+        }
+      }
+    } else {
+      if (now >= p.goalAt) {
+        p.goal = this.botGoal(p);
+        p.goalAt = now + (this.mode === 'tdm' || this.ffa ? 9000 + this.random() * 4000 : 800);
+      }
+      const tx = p.goal[0] - p.pos[0], tz = p.goal[2] - p.pos[2];
+      const flat = Math.hypot(tx, tz);
+      if (flat > 1.2) {
+        vx = tx / flat * 5.5;
+        vz = tz / flat * 5.5;
+      } else if (this.mode === 'tdm' || this.ffa) {
+        p.goalAt = Math.min(p.goalAt, now + 500);
+      }
+    }
+    if (this.mode === 'demolish') p.buttons |= PVP_BUTTON.use;
+    p.walk.step(p, this.world, vx, vz, dt, now);
+    if (!target) {
+      const [x, , z] = p.vel;
+      if (x || z) p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(Math.atan2(-x, -z) - p.yaw), -turn, turn));
+      p.pitch += clamp(-p.pitch, -turn, turn);
+    }
   }
 
   /** Where a bot with nobody to shoot walks: the mode's business, or another part of the map. */
@@ -2042,8 +2103,20 @@ export class PvpMatchAuthority {
       if (site) return copy3(site.pos);
     }
     const L = this.layout;
-    const all = [...L.spawnsFfa, ...L.spawnsA, ...L.spawnsB];
-    return all.length ? copy3(all[Math.floor(this.random() * all.length) % all.length].pos) : copy3(p.pos);
+    const opposite = p.team === 1 ? L.spawnsB : L.spawnsA;
+    const spots = !this.ffa && opposite.length ? opposite : [...L.spawnsFfa, ...L.spawnsA, ...L.spawnsB];
+    const away = spots.filter(s => distXZ(s.pos, p.pos) > 5);
+    const pool = away.length ? away : spots;
+    if (!pool.length) return copy3(p.pos);
+    const goal = pool[Math.floor(this.random() * pool.length) % pool.length].pos;
+    // On a long crossing, route via a spawn on this level closer to the other side. This also skirts arena pits.
+    const distance = distXZ(goal, p.pos);
+    if (!this.ffa && distance > 75) {
+      const via = L.spawnsFfa.filter(s => Math.abs(s.pos[1] - p.pos[1]) < 1
+        && distXZ(s.pos, goal) < distance * 0.85 && distXZ(s.pos, p.pos) < distance * 0.85);
+      if (via.length) return copy3(via[Math.floor(this.random() * via.length) % via.length].pos);
+    }
+    return copy3(goal);
   }
 
   // ---- what goes out ----
@@ -2053,10 +2126,12 @@ export class PvpMatchAuthority {
     for (const p of this.players.values()) {
       const carrier = this.flags.some(f => f.carrier === p.slot);
       const flags = (p.flags & CLIENT_FLAGS) | (p.alive ? PVP_PLAYER_FLAG.alive : 0) | (p.alive && this.timeMs < p.shieldUntil ? PVP_PLAYER_FLAG.spawnShield : 0)
+        | (p.alive && p.vehicle < 0 && defending(p, this.timeMs) ? PVP_PLAYER_FLAG.blocking : 0)
         | (carrier ? PVP_PLAYER_FLAG.carrier : 0) | (this.timeMs < p.jammedUntil ? PVP_PLAYER_FLAG.jammed : 0) | (this.timeMs < p.overchargeUntil ? PVP_PLAYER_FLAG.overcharged : 0)
         | (p.bot ? PVP_PLAYER_FLAG.bot : 0);
       out.push({
         slot: p.slot, team: p.team, pos: p.pos, vel: p.vel, yaw: p.yaw, pitch: p.pitch, hp: Math.min(255, Math.ceil(p.hp)), armor: Math.min(255, Math.round(p.armor)), flags,
+        meleeKind: p.alive ? p.meleeKind : undefined, meleeSeq: p.alive && p.meleeKind ? p.meleeSeq : undefined,
         weaponId: p.handed ?? p.weaponId, vehicleSlot: p.vehicle >= 0 && p.vehicle < 128 ? p.vehicle : -1, vehicleSeat: p.vehicle >= 0 ? p.seat : 0,
       });
     }
@@ -2375,23 +2450,46 @@ export class PvpP2pClient implements PvpLink {
     const sure = room.channel<Uint8Array>(LANE);
     const lossy = room.channel<Uint8Array>(LANE_LOSSY, { unreliable: true, latest: true });
     let host: string | undefined;
+    let hello: Uint8Array | undefined;
+    let closed = false;
     let onFrame: ((f: Uint8Array) => void) | null = null;
     let onClose: (() => void) | null = null;
     const hear = (data: unknown, from: string): void => {
       const bytes = asBytes(data);
-      if (!bytes || (host && from !== host)) return;
-      if (!host && bytes[0] === S2C_WELCOME) host = from;
+      if (closed || !bytes || (host && from !== host)) return;
       // Before the host is known, only a WELCOME or a refusal means anything: everything else is another guest's.
-      if (host || bytes[0] === S2C_ERROR) onFrame?.(bytes);
+      if (!host) {
+        if (!hello || (bytes[0] !== S2C_WELCOME && bytes[0] !== S2C_ERROR)) return;
+        if (bytes[0] === S2C_WELCOME && decodeS2C(bytes)) {
+          host = from;
+          hello = undefined;
+        }
+      }
+      onFrame?.(bytes);
     };
     sure.on(hear);
     lossy.on(hear);
-    room.onPeerLeave(id => { if (id === host) onClose?.(); });
+    // connect() often runs before WebRTC has found anyone. The first peer may itself be waiting for the host.
+    room.onPeerJoin(id => { if (!closed && hello) sure.send(hello, id); });
+    const leave = (): void => {
+      if (closed) return;
+      closed = true;
+      room.leave();
+    };
+    room.onPeerLeave(id => {
+      if (!closed && id === host) {
+        leave();
+        onClose?.();
+      }
+    });
     return new PvpP2pClient({
-      send: (frame, drop) => (drop && host ? lossy : sure).send(frame, host),
+      send: (frame, drop) => {
+        if (frame[0] === C2S_HELLO) hello = frame;
+        (drop && host ? lossy : sure).send(frame, host);
+      },
       onFrame: handler => { onFrame = handler; },
       onClose: handler => { onClose = handler; },
-      close: () => room.leave(),
+      close: leave,
     }, options);
   }
 
@@ -2420,9 +2518,9 @@ export class PvpP2pClient implements PvpLink {
     this.pingTimer = null;
   }
 
-  send(msg: C2SMessage): boolean {
+  send(msg: C2SMessage, reliableInput = false): boolean {
     if (this.state !== 'ready') return false;
-    this.write(msg, msg.op === C2S_INPUT);
+    this.write(msg, msg.op === C2S_INPUT && !reliableInput);
     return true;
   }
 

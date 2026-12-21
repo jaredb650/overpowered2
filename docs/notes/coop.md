@@ -1261,13 +1261,14 @@ counted on both watchers).
 | The wire | `src/net/world/remoteFire.ts` | Below |
 | The shooter's note | `FireNote` on `weapon:fired` (`src/core/gameplay.ts`), filled in `Weapons.ts`, `lance.ts`, `melee/Melee.ts` | Kind, hand, barrel, rounds, cone, seed, second load, locked head, swing |
 
-**Events** (reliable lane, JSON for now; the wire lane will pack them). A guest's go to the host, which checks them (the sender's
-body is in the world and not down, the origin is within 7 m of it, `acceptFire`'s token bucket for `fire`, 40 a second for the
-rest), draws them and passes them on with the sender's slot.
+**Events** travel on the reliable lane. The host checks a guest’s shot and hit claim against the newest pose, including
+when it arrived before the next draw. It allows for latency and dashes, checks the sender’s life and limits the rate.
+A cosmetic attack that beats the first pose waits up to two seconds. If the host stalls past that deadline, the kit still
+applies and the expired attack is discarded. The host stamps the sender’s slot when relaying events.
 
 | Event | When | Fields | Bytes |
 |---|---|---|---:|
-| `fire` | Every pull, swing, Lance shot; a held Kiln every 120 ms; the Bellows' shockwave and throw, and its carry every 120 ms | `weapon`, `origin` (mm), `dir` (1e-4), and only when needed: `k` kind (`rail`, `beam`, `ball`, `giant`, `hose`, `swing`, `punt`, `grab`), `u` and `d` for a `grab` (the living enemy carried, and how far out), `f` flags (left hand, second load, barrel; or heavy, energy for a swing), `n` rounds, `c` cone and `s` seed for a scatter, `snd` and `p` for a swing | 80 to 110 |
+| `fire` | Every pull, swing, Lance shot; a held Kiln every 120 ms; the Bellows' shockwave and throw, and its carry every 120 ms | `weapon`, `origin` (mm), `dir` (1e-4), and only when needed: `k` kind (`rail`, `beam`, `ball`, `giant`, `hose`, `swing`, `punt`, `grab`), `u` and `d` for a `grab` (the living enemy carried, and how far out), `f` flags (left hand, second load, barrel; or heavy, energy for a swing), `n` rounds, `c` cone and `s` seed for a scatter, `snd` and `p` for a swing, plus optional `move` and `duration` in seconds | 80 to 110 before swing details |
 | `round` | A gun's round or a thrown grenade leaves (`Combat.spawnProjectile`) | `k` kind, `src`, `o`, `v`, and when set: gravity, life, fuse, trail, size, tint, explodes, wired, flak, the target's uid, the missile's five flight numbers, a helix salvo's six | 90 to 190 |
 | `loop` | The beam ends, the giant ball goes off (`at`, `n`), the Kiln stops, or the sender's own explosive round `i` went off at `at` (`k: 'proj'`) | `k` | 30 to 70 |
 | `held` | At a weapon switch, on a periodic kit check, and before firing or reloading if the fitted kit changed. It shares the shot's ordered lane. The host repeats everyone's to a guest who arrives later | `weapon`, `mods` | 40 to 90 |
@@ -1332,6 +1333,14 @@ of the bone) and passes it on. Proof: `tools/scripts/coop-satchel.mjs` (`coop-al
 pose (eye and aim, already 20 a second on the unreliable lane) aims them, and a `loop` event or their own clock ends them: the beam
 after its one second, the stream 0.45 s after the last `fire` that says it is still on. So a lost or late event can never leave one
 stuck on.
+
+**Equipped mods and aim.** The lobby advertises `poseMods` in its hello. A capable receiver gets version 3 poses
+with a 41-byte header, the weapon id, a count and one byte per fitted mod. Each index uses the base weapon’s entries
+in `MOD_ORDER`, including when the weapon carries the `-ak` suffix. The limit is 16 distinct, compatible mods.
+A count of zero clears the kit. A peer without this capability gets the version 2 header and weapon id, with the
+ordered `held` event still carrying the kit. Aim down sights uses bit 1 of `Pose.flags` from halfway through the raise.
+After 500 ms without a new pose, playback holds the position, clears the action bits and stops the gait. The next
+fresh pose resumes immediately. The body hides after three seconds without updates.
 
 **Between shots**, a reload has its own ordered message with the shooter's duration and empty or tactical variant. The
 watcher schedules each cue at its fraction of that duration. Stims, the rocket's laser sight and a Lance charge and its mode

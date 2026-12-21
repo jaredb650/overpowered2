@@ -12,7 +12,7 @@
  *   - Mods are unlimited. Every mod that fits the gun can be on at once; there is no count and no budget. The one thing
  *     refused is two mods in the same physical slot (`ModDef.slot`): fitting the second takes the first off, and the
  *     screen says which one went. Nothing is ever dropped without a line saying so.
- *   - The Flail is a rifle. The katana is issued and cannot be left behind.
+ *   - The Flail is a rifle. Key 4 cycles the full melee family, starting with the preset choice.
  *   - Two implants, one a class. A choice that cannot be made is greyed and says why.
  *   - Player text says "brain chip", never "chip". There is no Focus brain chip here: PVP has no slow motion.
  *
@@ -32,16 +32,16 @@ import {
 import { implantLabel } from '../../progression/data';
 import { CLASS_NAMES, CLASS_REGION, IMPLANTS, type ImplantClass } from '../../progression/implants';
 import {
-  PVP_BRAIN_CHIPS, PVP_BRAIN_CHIP_ORDER, PVP_FRAME, PVP_FRAME_ARM_CLASS, PVP_FRAME_SHOULDER_CLASS, PVP_IMPLANTS, PVP_IMPLANT_ORDER, PVP_KATANA,
+  PVP_BRAIN_CHIPS, PVP_BRAIN_CHIP_ORDER, PVP_FRAME, PVP_FRAME_ARM_CLASS, PVP_FRAME_SHOULDER_CLASS, PVP_IMPLANTS, PVP_IMPLANT_ORDER,
   PVP_PLAYER_MAX_HP, PVP_STREAKS, PVP_STREAK_ORDER, PVP_WEAPON_STATS, computePvpDamage, pvpModdedStats, pvpShotsToKill,
   pvpTimeToKill, type PvpWeaponStats,
 } from '../../pvp/balance';
 import {
-  PVP_MAX_IMPLANTS, PVP_NAME_MAX, PVP_PISTOLS, PVP_PRESETS, PVP_RIFLES, PVP_SHOTGUNS, PVP_STREAK_TIERS, clonePvpLoadout,
+  PVP_MAX_IMPLANTS, PVP_MELEE, PVP_NAME_MAX, PVP_PISTOLS, PVP_PRESETS, PVP_RIFLES, PVP_SHOTGUNS, PVP_STREAK_TIERS, clonePvpLoadout,
   isPvpPistol, isPvpRifle, isPvpShotgun, loadLoadout, loadPresets, modConflict, modsFor, saveLoadout, savePresets,
   validateLoadout, validateWeaponMods,
 } from '../../pvp/loadout';
-import type { PvpBrainChipId, PvpImplantId, PvpLoadout, PvpStarterWeaponId, PvpStreakId, PvpStreakTier } from '../../pvp/types';
+import type { PvpBrainChipId, PvpImplantId, PvpLoadout, PvpMeleeId, PvpStarterWeaponId, PvpStreakId, PvpStreakTier } from '../../pvp/types';
 import { WEAPONS } from '../../weapons/data';
 import { MODS, moddedDef, modsClash } from '../../weapons/mods';
 import { div, h, span, type Kid } from '../dom';
@@ -51,6 +51,17 @@ import '../css/pvp.css';
 // ---------------------------------------------------------------------------------------------
 // The rules, with no screen
 // ---------------------------------------------------------------------------------------------
+
+const meleeName = (w: PvpMeleeId): string => w === 'sword' ? 'Katana' : WEAPONS[w].name;
+const MELEE_ROLE: Record<PvpMeleeId, string> = {
+  sword: 'Fast cuts. Guard bullets or dash slash.',
+  greatsword: 'Long reach. Guard bullets or charge a heavy cut.',
+  fists: 'Quick jabs. Guard and parry melee only.',
+  knife: 'Short reach. Fast cuts and a narrow thrust.',
+  baton: 'Quick swings and a precise heavy jab.',
+  crowbar: 'Blows punch through armor.',
+  shovel: 'Wide swings. Heavy cuts can sever.',
+};
 
 export type PvpGunSlot = 'rifle' | 'shotgun' | 'pistol';
 export type PvpLoadoutTab = 'weapons' | 'augments' | 'streaks' | 'frame';
@@ -421,6 +432,7 @@ export class PvpLoadoutScreen {
   private active = 0;
   private tab: PvpLoadoutTab = 'weapons';
   private gunSlot: PvpGunSlot = 'rifle';
+  private pickingMelee = false;
   private frameSlotKey = 'leftArm';
   private framePeek: FramePartId | null = null;
   private swap: Swap | null = null;
@@ -492,6 +504,7 @@ export class PvpLoadoutScreen {
     this.opened = { presets: this.presets.map(clonePvpLoadout), active: this.active };
     this.tab = opts.tab ?? 'weapons';
     this.gunSlot = 'rifle';
+    this.pickingMelee = false;
     this.frameSlotKey = 'leftArm';
     this.framePeek = null;
     this.swap = null;
@@ -565,7 +578,14 @@ export class PvpLoadoutScreen {
     this.render();
   }
 
+  private selectMelee(): void {
+    this.tab = 'weapons';
+    this.pickingMelee = true;
+    this.render();
+  }
+
   selectGunSlot(slot: PvpGunSlot): void {
+    this.pickingMelee = false;
     this.tab = 'weapons';
     this.gunSlot = slot;
     this.render();
@@ -838,15 +858,27 @@ export class PvpLoadoutScreen {
       const id = gunOf(l, s.slot);
       const n = gunModsOf(l, s.slot).length;
       const b = button(
-        `pvp-slot${s.slot === this.gunSlot ? ' on' : ''}`, () => this.selectGunSlot(s.slot),
+        `pvp-slot${!this.pickingMelee && s.slot === this.gunSlot ? ' on' : ''}`, () => this.selectGunSlot(s.slot),
         span('pvp-key', s.key), span('pvp-slot-k', s.label), gunGlyph(id, 'pvp-glyph'), span('pvp-slot-v', WEAPONS[id].name),
         span('pvp-slot-m', n ? `${n} ${n === 1 ? 'mod' : 'mods'}` : 'Stock'),
       );
-      return mark(b, { 'data-slot': s.slot, 'aria-pressed': s.slot === this.gunSlot });
-    }), mark(div(
-      'pvp-slot pvp-slot--issued',
-      span('pvp-key', '5'), span('pvp-slot-k', 'Melee'), gunGlyph('sword', 'pvp-glyph'), span('pvp-slot-v', 'Katana'), span('pvp-tag', 'Issued'),
-    ), { 'data-slot': 'melee', title: `Every contractor carries the katana. ${PVP_KATANA.lightDamage} a light swing, ${PVP_KATANA.heavyDamage} a heavy or dash slash; the guard holds ${PVP_KATANA.guardSec} s of bullets.` }));
+      return mark(b, { 'data-slot': s.slot, 'aria-pressed': !this.pickingMelee && s.slot === this.gunSlot });
+    }), mark(button(
+      `pvp-slot${this.pickingMelee ? ' on' : ''}`, () => this.selectMelee(),
+      span('pvp-key', '4'), span('pvp-slot-k', 'Melee'), gunGlyph(l.melee, 'pvp-glyph'), span('pvp-slot-v', meleeName(l.melee)), span('pvp-slot-m', 'First draw'),
+    ), { 'data-slot': 'melee', 'aria-pressed': this.pickingMelee }));
+
+    if (this.pickingMelee) {
+      const choices = div('pvp-guns pvp-melee', ...PVP_MELEE.map(id => {
+        const stats = PVP_WEAPON_STATS[id];
+        return mark(button(`pvp-gun${id === l.melee ? ' on' : ''}`, () => {
+          l.melee = id;
+          this.changed(`Key 4 draws ${meleeName(id)} first. Press again to cycle.`);
+        }, gunGlyph(id, 'pvp-glyph'), span('pvp-gun-n', meleeName(id)), span('pvp-gun-r', MELEE_ROLE[id]),
+        span('pvp-gun-s', `${stats.damage} light · ${stats.altDamage} heavy`)), { 'data-melee': id, 'aria-pressed': id === l.melee });
+      }));
+      return [slots, div('pvp-sec-h', span('pvp-h', 'First draw'), span('pvp-sec-r', 'Press 4 to draw your pick. Press again to cycle through all seven. F kicks with any weapon.')), choices];
+    }
 
     const guns = div('pvp-guns', ...slotDef.pool.map(id => {
       const r = gunReadout(id);
@@ -1006,7 +1038,15 @@ export class PvpLoadoutScreen {
 
   private renderSide(): void {
     const l = this.presets[this.active]!;
-    const top = this.tab === 'frame' ? this.frameSheet(l.frameLoadout) : this.gunSheet(l);
+    const top = this.tab === 'frame' ? this.frameSheet(l.frameLoadout)
+      : this.tab === 'weapons' && this.pickingMelee ? [
+        div('pvp-side-h', span('pvp-h', meleeName(l.melee)), span('pvp-side-r', 'Key 4')),
+        gunGlyph(l.melee, 'pvp-glyph'),
+        span('pvp-sec-r', MELEE_ROLE[l.melee]),
+        span('pvp-sec-r', ['sword', 'greatsword', 'fists'].includes(l.melee)
+          ? 'Tap fire for a light strike. Hold and release for a heavy. Hold aim to guard and tap fire in guard to parry.'
+          : 'Fire for a light swing. Use aim for a heavy strike.'),
+      ] : this.gunSheet(l);
     fill(this.side, ...top, this.manifest(l));
   }
 
@@ -1168,7 +1208,7 @@ export class PvpLoadoutScreen {
         const n = gunModsOf(l, s.slot).length;
         return line(`${s.key} ${s.label}`, WEAPONS[gunOf(l, s.slot)].name, n ? `${n} ${n === 1 ? 'mod' : 'mods'}` : 'stock', () => this.selectGunSlot(s.slot), s.slot);
       }),
-      mark(div('pvp-man-row pvp-man-row--fixed', span('pvp-man-k', '5 Melee'), span('pvp-man-v', 'Katana'), span('pvp-man-m', 'issued')), { 'data-manifest': 'melee' }),
+      line('4 Melee', meleeName(l.melee), 'first draw', () => this.selectMelee(), 'melee'),
       line('Implants', implants.length ? implants.map(implantLabel).join(' + ') : 'None fitted', `${implants.length}/${PVP_MAX_IMPLANTS}`, () => this.selectTab('augments'), 'implants'),
       line('Brain chip', PVP_BRAIN_CHIPS[l.brainChip].name, 'key T', () => this.selectTab('augments'), 'brainChip'),
       line('Streaks', l.streaks.map(id => PVP_STREAKS[id].name).join(' / '), '', () => this.selectTab('streaks'), 'streaks'),

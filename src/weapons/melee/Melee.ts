@@ -715,6 +715,11 @@ export class Melee {
     const first = !this.landed;
     this.landed = true;
     if (first) {
+      if (this.ctx.pvp?.active) {
+        const move = this.swing.move;
+        const heavy = move.startsWith('heavy') || move === 'cleave' || move === 'spin';
+        this.ctx.events.emit('melee:contact', { weapon: this.id, kind: heavy ? 'heavy' : 'light' });
+      }
       // A punch carries its release lean through air. Save the jolt for actual contact.
       if (this.id !== 'fists') this.swingKick();
       this.landFx();
@@ -1586,6 +1591,8 @@ export class Melee {
       || swing.move === 'heavyUp' || swing.move === 'heavyOverhead' || swing.move === 'heavyLeft'
       || swing.move === 'heavyRight' || swing.move === 'heavyThrust';
     told.energy = this.energy;
+    told.move = this.dashActive ? 'light1' : swing.move;
+    told.duration = this.dashActive ? this.dashLeft : this.state === 'swing' ? this.length : this.seconds(swing.seconds);
     events.emit('weapon:fired', { weapon: this.id, origin: player.eye, dir: player.forward, note: this.note });
   }
 
@@ -3296,6 +3303,7 @@ export class Melee {
     this.heavyRhythmGrace = 0;
     const c = this.ctx;
     const swing = MELEE.sword.chain[0]!;
+    if (c.pvp?.active) c.events.emit('melee:contact', { weapon: 'sword', kind: 'light' });
     this.swing = swing;
     this.swingIndex = 0;
     this.special = null;
@@ -3447,6 +3455,7 @@ export class Melee {
     }
     this.emitFired();
 
+    if (c.pvp?.active) c.events.emit('melee:contact', { weapon: 'sword', kind: 'lunge' });
     // Immediately sweep point-blank / Shift-gap segment without consuming `dashLeft`.
     this.sweepDashSegment(this.dashPrev, p.position);
     this.dashPrev.copy(p.position);

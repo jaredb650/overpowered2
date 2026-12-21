@@ -4,7 +4,7 @@ import { tabBusy } from '../core/oneTab';
 import { isPageNavigationAllowed } from '../input';
 import { Lobby, type ChatLine, type Match } from './lobby';
 import { errorText } from './lobbyText';
-import { DOING, POSE_MS, type Move } from './pose';
+import { DOING, POSE_MS, equippedMods, type Move } from './pose';
 import { AKIMBO_TAG, PROPS, RemotePlayer, friendTorches } from './remote';
 import { clearSession, deployMatch, deploying, forgetRoom, resumedRoom, whileLoading } from './session';
 import { SessionHud } from './sessionHud';
@@ -355,7 +355,8 @@ export class CoopSession implements GameSystem {
     metrics.spend('coop.update', spent);
     if (this.world && this.hud) this.hud.update(this.world.team.roster(), now);
     if (!this.lobby.match) return;
-    const flags = this.world?.doing() ?? 0;
+    const { weapons } = this.ctx;
+    const flags = (this.world?.doing() ?? 0) | ((weapons.aim ?? 0) >= 0.5 ? DOING.ads : 0);
     // The katana's guard raise and parry snap are sent the frame they happen, not on the next tick, so the host sees
     // the cut and parry window immediately (remote.ts `guardUp`, `parrying`). Once per rise, so it never bursts.
     const raised = ((flags & DOING.guard) !== 0 && (this.sentFlags & DOING.guard) === 0)
@@ -372,7 +373,7 @@ export class CoopSession implements GameSystem {
       : hold ?? (p.wallRunning ? (p.wallSide > 0 ? 'wallrunR' : 'wallrun') : p.mantling || p.vaulting ? 'mantle' : p.sliding ? 'slide' : p.jetting ? 'jet' : !p.grounded ? 'airborne'
       : p.crouched ? 'crouch' : p.speed > 8 ? 'sprint' : 'walk');
     const clamp = (n: number, bound: number) => (Number.isFinite(n) ? Math.max(-bound, Math.min(bound, n)) : 0);
-    const rawWeapon = this.ctx.weapons.akimbo ? `${this.ctx.weapons.current}${AKIMBO_TAG}` : this.ctx.weapons.current;
+    const rawWeapon = weapons.akimbo ? `${weapons.current}${AKIMBO_TAG}` : weapons.current;
     const weapon = /^[a-zA-Z0-9_-]{1,32}$/.test(rawWeapon) ? rawWeapon : 'smg';
     try {
       this.lobby.sendPose({
@@ -384,7 +385,7 @@ export class CoopSession implements GameSystem {
         move,
         // `-ak`: two of it in hand (the akimbo mod), drawn so on the others' screens (remote.ts).
         weapon,
-        // What they are doing with the gun besides firing it: a reload, a stim, the laser up, a charge (pose.ts DOING).
+        mods: equippedMods(weapons.current, weapons.fitted),
         flags,
       });
     } catch (error) {

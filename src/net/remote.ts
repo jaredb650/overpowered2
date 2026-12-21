@@ -5,17 +5,20 @@
  */
 import * as THREE from 'three';
 import type { CharacterInstance, Ctx } from '../core/contracts';
+import type { ModId } from '../core/gameplay';
+import type { CharacterLibraryImpl } from '../characters/CharacterLibrary';
 import type { HumanoidAnimator } from '../characters/animation';
 import { scatterLanding, scatterStep } from '../player/debrisResponse';
 import { FEEDBACK, MOVE } from '../player/tuning';
-import { FRIEND_TORCH, Watcher, type Doing, type Gesture, type Shooter } from '../weapons/watch';
+import { FRIEND_TORCH, Watcher, type Doing, type Gesture, type GestureDetails, type Shooter } from '../weapons/watch';
+import { RemoteMotion } from './remoteMotion';
 import type { LobbyPlayer } from './lobby';
 import { DOING, PoseBuffer, type Pose } from './pose';
 
 export const COLORS = [0x39e0ff, 0xffb33d, 0xc69bff, 0x79f1ad];
 type Stance = 'rifle' | 'pistol' | 'shoulder' | 'heavy' | 'blades';
 type Kit = { model: string; socket: string }[];
-/** The third-person props a friend's gun is drawn with: the nearest of the baked kit the allies and enemies carry. */
+/** Baked ally props for missing viewmodels. */
 export const PROPS = ['smg', 'shotgun', 'launcher', 'minigun', 'pistol', 'sniperRifle', 'blade', 'flamer', 'riotShield'] as const;
 const LOOKS: Record<string, [Kit, Stance]> = {
   smg: [[{ model: 'smg', socket: 'handR' }], 'rifle'],
@@ -35,10 +38,10 @@ export function propFor(weapon: string): keyof typeof LOOKS {
   if (weapon === 'fists') return 'fists';
   if (/^(shotgun|thresher|deuce|bodkin|billhook|mattock)/.test(weapon)) return 'shotgun';
   if (/^(rocket|quiver|mgl|sabot|auger|howitzer|satchel)/.test(weapon)) return 'launcher';
-  if (/^(autocannon|piledriver|buzzsaw|metalstorm)/.test(weapon)) return 'minigun';
+  if (/^(autocannon|piledriver|buzzsaw|metalstorm|flail)/.test(weapon)) return 'minigun';
   if (/^(judge|ultramag|tacker|sprig|awl|pistol|revolver)/.test(weapon)) return 'pistol';
   if (/^(lance|stakegun|rivet|gaff|furrow)/.test(weapon)) return 'sniperRifle';
-  if (/^(sword|greatsword|knife|crowbar|shovel|baton|flail)/.test(weapon)) return 'blade';
+  if (/^(sword|greatsword|knife|crowbar|shovel|baton)/.test(weapon)) return 'blade';
   if (/^(kiln|flame|napalm|autoclave)/.test(weapon)) return 'flamer';
   return 'smg';
 }
@@ -88,7 +91,10 @@ export class RemotePlayer implements Shooter {
   private material: THREE.Material;
   private original: THREE.Material | THREE.Material[];
 
-  private prop = '';
+  private weapon = '';
+  private mods?: readonly ModId[];
+  private readonly motion?: RemoteMotion;
+  private custom = false;
   /** Seconds to the next puff of a friend's Jump Jet. */
   private jetIn = 0;
   private stepDistance = 0;
@@ -106,7 +112,9 @@ export class RemotePlayer implements Shooter {
    */
   constructor(private readonly ctx: Ctx, readonly player: LobbyPlayer, readonly seat = 1, torch: THREE.SpotLight | null = null) {
     this.char = ctx.characters.spawn('bailiff');
-    this.arm('smg');
+    const sockets = (ctx.characters as CharacterLibraryImpl).sockets?.('bailiff');
+    const body = (this.char.anim as HumanoidAnimator).moveBody?.();
+    if (body && sockets?.handR && sockets.handL) this.motion = new RemoteMotion(body, sockets.handR, sockets.handL);
     const color = new THREE.Color(COLORS[player.slot] ?? COLORS[0]);
     this.original = this.char.mesh.material;
     const base = this.original as THREE.Material;
@@ -148,16 +156,25 @@ export class RemotePlayer implements Shooter {
     this.removeTag = this.ctx.hud.follow(this.tag, this.tagText || this.player.name, this.tagText ? this.tagColor : this.color, true);
   }
 
-  private arm(weapon: string): void {
-    const prop = propFor(weapon);
+  private arm(weapon: string, mods?: readonly ModId[]): void {
+    if (weapon === this.weapon && (mods === this.mods ||
+      (mods?.length ?? 0) === (this.mods?.length ?? 0) && !mods?.some((m, i) => this.mods?.[i] !== m))) return;
+    this.weapon = weapon;
+    this.mods = mods;
     const two = weapon.endsWith(AKIMBO_TAG);
-    if (prop + (two ? AKIMBO_TAG : '') === this.prop) return;
-    this.prop = prop + (two ? AKIMBO_TAG : '');
-    const lib = this.ctx.characters as Ctx['characters'] & { arm(c: CharacterInstance, kit: Kit, stance: Stance): void };
-    const [kit, stance] = LOOKS[prop]!;
-    // Akimbo: the same prop in the left hand too, held at the side as the Stalker holds his second blade.
-    const held = two ? [...kit, { model: kit[0]!.model, socket: 'handL' }] : kit;
-    try { lib.arm(this.char, held, stance); } catch { /* a prop that failed to load: keep what is held */ }
+    const id = two ? weapon.slice(0, -AKIMBO_TAG.length) : weapon;
+    const [kit, stance] = LOOKS[propFor(id)]!;
+    const lib = this.ctx.characters as CharacterLibraryImpl;
+    // A missing viewmodel or an older rig still has the baked ally props.
+    try {
+      this.custom = this.motion?.equip(this.ctx.viewmodel, id, mods, two, stance === 'blades') ?? false;
+    } catch {
+      this.motion?.clear();
+      this.custom = false;
+    }
+    const fallback = two && kit.length ? [...kit, { model: kit[0]!.model, socket: 'handL' }] : kit;
+    try { lib.arm?.(this.char, this.custom ? [] : fallback, stance); }
+    catch { /* Keep animating a body whose fallback prop failed to load. */ }
   }
 
   /**
@@ -166,6 +183,7 @@ export class RemotePlayer implements Shooter {
    */
   muzzle(out: THREE.Vector3, left = false): THREE.Vector3 {
     const c = this.char as CharacterInstance & { muzzle?: THREE.Object3D | null; props?: { object: THREE.Object3D }[] };
+    if (c.root.visible && this.motion?.muzzle(out, left)) return out;
     const m = c.muzzle;
     if (m && c.root.visible) {
       let second: THREE.Object3D | undefined;
@@ -184,9 +202,11 @@ export class RemotePlayer implements Shooter {
   }
 
   /** A one-shot move on their body: the kick of a shot, a swing, a reload, a throw. */
-  gesture(kind: Gesture): void {
+  gesture(kind: Gesture, details?: GestureDetails): void {
     const anim = this.char.anim;
-    // The Bailiff has no reload or stim clip of its own: a short brace of the arms stands in for both.
+    if (this.custom || kind === 'kick') this.motion?.gesture(kind, details);
+    if (kind === 'kick' || (this.custom && kind !== 'shoot')) return;
+    // Preserve the Bailiff's torso recoil and the original clips on stand-in props.
     if (kind === 'shoot') anim.play('shoot', 1.4);
     else if (kind === 'swing') anim.play('attackMelee', 1.6);
     else if (kind === 'heavy') anim.play('attackHeavy', 1.5);
@@ -198,6 +218,7 @@ export class RemotePlayer implements Shooter {
     const p = this.buffer.sample(now);
     if (!p || this.buffer.stale(now)) {
       this.char.root.visible = false;
+      this.motion?.reset();
       this.stepDistance = this.fallingSpeed = 0;
       // What they had already fired still flies, pours and goes off; what followed their body (a light, a laser, a hum) stops.
       this.watcher.away();
@@ -209,7 +230,7 @@ export class RemotePlayer implements Shooter {
     const travel = c.root.visible ? dx * dx + dz * dz : 0;
     c.root.visible = !this.hidden && !this.inVehicle;
     c.root.userData.weapon = p.weapon;
-    this.arm(p.weapon);
+    this.arm(p.weapon, p.mods);
     c.root.position.fromArray(p.position);
     // Player looks down -Z; the allies' body faces +Z.
     c.root.rotation.y = p.yaw + Math.PI;
@@ -240,11 +261,12 @@ export class RemotePlayer implements Shooter {
     } else this.fallingSpeed = 0;
     anim.setPosture(down ? 'downed' : p.move === 'revive' ? 'revive' : p.move === 'slide' || p.move === 'crouch' || p.move === 'mantle' ? 'crouch'
       : p.move === 'wallrun' ? 'leanLeft' : p.move === 'wallrunR' ? 'leanRight' : 'stand');
-    // A slide is a crouch carried at speed; a jump, a mantle and a wall run are the airborne gait.
+    // The ordinary gait supplies planted feet and landing springs beneath the special movement poses.
     c.anim.setLocomotion({ speed, moveX: speed > 0.1 ? (p.velocity[0] * cos - p.velocity[2] * sin) / speed : 0,
       moveZ: speed > 0.1 ? (p.velocity[0] * sin + p.velocity[2] * cos) / speed : 0,
       aimYaw: 0, aimPitch: down ? 0 : p.pitch, grounded: !['airborne', 'wallrun', 'wallrunR', 'mantle', 'jet', 'hang', 'peek', 'pipe'].includes(p.move) });
     c.anim.update(dt, 0);
+    this.motion?.update(p, dt, down);
     c.root.updateMatrixWorld(true);
     // Above the head and clear of the HUD's own markers, which sit at chest height on what they mark.
     if (!this.inVehicle) this.tag.copy(c.root.position).y += down ? 1.0 : p.move === 'crouch' || p.move === 'slide' ? 2.0 : 2.6;
@@ -286,6 +308,8 @@ export class RemotePlayer implements Shooter {
     this.watcher.dispose();
     this.removeTag();
     this.char.mesh.material = this.original;
+    this.motion?.clear();
+    delete this.char.root.userData.weapon;
     this.char.release();
     this.material.dispose();
   }

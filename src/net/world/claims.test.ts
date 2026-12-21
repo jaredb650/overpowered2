@@ -49,6 +49,20 @@ describe('a claim from a guest whose body the host does not have yet', () => {
     g.dispose();
   });
 
+  it('checks a guest melee hit against the pose that beat it to the host before the next render', () => {
+    const g = game();
+    // The rendered copy is still at the first spawn. The guest has already moved and attacked.
+    Object.assign(g.body, { char: { root: { position: new THREE.Vector3(250, 0, 0) } } });
+    Object.assign(g.body.buffer, { latest: () => ({ pose: { position: [0, 0, -6.5], move: 'walk' } }) });
+    g.guests[0]!.player.eye.set(0, 1.62, -6.5);
+    g.gws[0]!.claim(g.copy, { amount: 30, type: 'slash', source: 'greatsword_heavy',
+      point: g.copy.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 50, region: 'chest' });
+    g.relay.flush();
+    expect(g.host.manager.applyDamage).toHaveBeenCalledOnce();
+    expect(g.hw.claimBooks.refusedTotal).toBe(0);
+    g.dispose();
+  });
+
   it('fire, frost and a vehicle hit are applied at once too', () => {
     const g = game();
     g.bodied(false);
@@ -81,6 +95,21 @@ describe('a claim from a guest whose body the host does not have yet', () => {
     // And the other guest was sent each, with the shooter's slot stamped.
     expect(g.relay.sent('fire').filter(e => (e as { slot?: number }).slot === g.body.player.slot)).toHaveLength(3);
     expect(g.hw.claimBooks.late).toMatchObject({ held: 3, run: 3, dropped: 0 });
+    g.dispose();
+  });
+
+  it.each(['lost', 'forgotten'])('discards pending swings and kit fallbacks when a connection is %s', kind => {
+    const g = game(2);
+    g.bodied(false);
+    g.sendFrom(0, { t: 'held', weapon: 'sword', mods: ['swordEnergy'] });
+    g.sendFrom(0, { t: 'fire', weapon: 'sword', k: 'swing', origin: [3, 1.6, -5], dir: [0, 0, -1] });
+    g.relay.flush();
+    expect(g.hw.claimBooks.late.held).toBe(2);
+    if (kind === 'lost') g.seats.onLost.emit(g.id, 's1');
+    else g.seats.onForget.emit(g.id);
+    g.bodied(true);
+    g.step();
+    expect(g.hw.claimBooks.late.run).toBe(0);
     g.dispose();
   });
 

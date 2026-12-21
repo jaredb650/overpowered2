@@ -74,7 +74,7 @@ export const DEFAULT_BOT_FLOOR = 8;
 export const DEFAULT_CONFIG: Readonly<ServerConfig> = {
   port: DEFAULT_PORT, host: '0.0.0.0', name: 'OVERPOWERED 2 Arbitration', mapId: 'killhouse', modeId: 'tdm', maxPlayers: 16,
   tickRate: 30, snapshotRate: 20, password: '', mutators: [], bots: 0, tunnel: false, advertiseUrl: '', publicUrl: '',
-  rconToken: '', adminPassword: '', configPath: '', mapRotation: [], voteSec: VOTE_SEC, modeOptions: {}, interpDelayMs: 50,
+  rconToken: '', adminPassword: '', configPath: '', mapRotation: [], voteSec: VOTE_SEC, modeOptions: {}, interpDelayMs: 100,
   trustProxy: false, build: 'dev',
 };
 

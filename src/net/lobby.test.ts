@@ -385,6 +385,29 @@ describe('match start and live room', () => {
     hub.deliver(rogue, 'pose', encodePose(p, 0)); hub.flush();
     expect(hp).toHaveBeenCalledTimes(2);
   });
+  it('sends mods to capable peers and keeps legacy host, guest and relay packets at v2', () => {
+    const deliver = hub.deliver.bind(hub);
+    vi.spyOn(hub, 'deliver').mockImplementation((from, name, data, to) => {
+      if ((data as { name?: string })?.name === 'OLD') data = { ...data as object, poseMods: undefined };
+      deliver(from, name, data, to);
+    });
+    const host = open(true, 'HOST'), guest = open(false, 'GUEST'), old = open(false, 'OLD');
+    hub.flush(); host.startMatch('crucible', 'mods'); hub.flush();
+    const hp = vi.fn(), gp = vi.fn(), op = vi.fn();
+    host.onPose = hp; guest.onPose = gp; old.onPose = op;
+    const base: Pose = { seq: 1, position: [1, 2, 3], velocity: [0, 0, 0], yaw: 0, pitch: 0, move: 'walk', weapon: 'smg-ak' };
+    const modded: Pose = { ...base, mods: ['smgAkimbo'] };
+    host.sendPose(modded); guest.sendPose(modded); hub.flush();
+    expect(gp).toHaveBeenCalledWith('host', modded);
+    expect(hp).toHaveBeenCalledWith(guest.you, modded);
+    expect(op.mock.calls).toEqual([['host', base], [guest.you, base]]);
+    host.leave(); guest.leave(); old.leave(); hub.flush();
+    const legacyHost = open(true, 'OLD'), current = open(false, 'NEW');
+    hub.flush(); legacyHost.startMatch('crucible', 'legacy'); hub.flush();
+    legacyHost.onPose = hp;
+    current.sendPose(modded); hub.flush();
+    expect(hp).toHaveBeenLastCalledWith(current.you, base);
+  });
   it('keeps a running match when a guest leaves, recycles its slot, and ends it when the host leaves', () => {
     const h = open(true, 'HOST'), g = open(false, 'GUEST'), g2 = open(false, 'THIRD');
     hub.flush(); h.startMatch('defense', 'test'); hub.flush();

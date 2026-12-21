@@ -3,6 +3,7 @@ import type { Ctx } from '../../core/contracts';
 import type { WeaponId } from '../../core/gameplay';
 import { Flag, Label, Meter, Shown, SLAM, div, markup, span } from '../dom';
 import { WEAPONS } from '../data';
+import { drawMelee, isPvpMelee } from '../../pvp/loadout';
 import { GRENADE_ICON, weaponIcon } from '../icons';
 import type { HudState } from '../state';
 import { TUNING, WEAPONS as WEAPON_DEFS } from '../../weapons/data';
@@ -154,6 +155,17 @@ export class Arms {
    * through them. Empty for a weapon that is alone on its key.
    */
   private drawFamily(s: HudState): void {
+    if (this.ctx.pvp?.active) {
+      // Show the actual next selection. The regular family key can be a streak in a match.
+      const next = isPvpMelee(s.weapon) ? drawMelee(s.weapon, s.weapon) : null;
+      const sign = next ? 'pvp-' + next : '';
+      if (this.familyShown !== sign) {
+        this.familyShown = sign;
+        this.familyEl.replaceChildren();
+        if (next) this.familyEl.append(span('arm-fam-key', '4'), span('arm-fam', 'NEXT · ' + WEAPONS[next].name.toUpperCase()));
+      }
+      return;
+    }
     const family = familyOf(s.weapon).filter(id => id === s.weapon || s.owns(this.ctx, id));
     const sign = family.length > 1 ? `${s.weapon}:${family.join()}` : '';
     if (sign === this.familyShown) return;

@@ -877,8 +877,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     return this.mover?.clip ? this.mover : null;
   }
 
-  private applyMove(dt: number): void {
-    const mover = this.mover!;
+  /** Live joints for a procedural move layered on the finished gait. Reuses the keyed move solver's limbs. */
+  moveBody(): MoveBody {
     if (!this.moveView) {
       const self = this;
       this.moveView = {
@@ -891,7 +891,11 @@ export class HumanoidAnimator implements CharacterAnimation {
         floorAt: (x, y, z) => self.groundHeight(x, y, z),
       };
     }
-    mover.apply(this.moveView, dt);
+    return this.moveView;
+  }
+
+  private applyMove(dt: number): void {
+    this.mover!.apply(this.moveBody(), dt);
     // A hit still shows on a body that is flying: the trunk and head take the same springs over the move's pose.
     const ht = this.hitTrunk, hh = this.hitHead;
     this.bones[H.chest]!.quaternion.multiply(qEuler(qA, ht.x * 0.8, ht.y * 0.8, ht.z * 0.8));

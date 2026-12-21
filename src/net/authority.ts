@@ -68,7 +68,7 @@ export function claimClass(source: string, type: string): ClaimClass {
   if (BODY_SOURCE.test(source)) return 'body';
   if (WORLD_SOURCE.test(source)) return 'world';
   // A blade's wave is a blast of its own; every other swing is the blade.
-  if (type !== 'explosive' && (isMelee(source) || /^sword/.test(source))) return 'melee';
+  if (type !== 'explosive' && isMelee(gunOf(source))) return 'melee';
   if (type === 'explosive') return 'blast';
   return Object.hasOwn(WEAPONS, source) ? 'gun' : 'other';
 }
@@ -183,7 +183,11 @@ export const BLADE_RAGDOLL = 2.5;
 const BLADE_BURST = 3, BLADE_PACE = 1.5;
 
 /** The gun a claim's source stands for: a weapon id, or a blade's special (`sword_flurry`), which is the sword. */
-const gunOf = (source: string): string => Object.hasOwn(WEAPONS, source) ? source : /^sword/.test(source) ? 'sword' : source;
+function gunOf(source: string): string {
+  if (source.startsWith('sword_')) return 'sword';
+  if (source.startsWith('greatsword_')) return 'greatsword';
+  return source;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Buckets

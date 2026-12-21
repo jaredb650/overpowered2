@@ -125,7 +125,7 @@ type Msg =
    * A host whose `page` is not its `match` is on its way out to a new page; see `hello`.
    * `n` (host): how many guests are connected to it now, for two hosts that meet on one code (`otherHost`).
    */
-  | { t: 'hello'; v: string; name: string; host: boolean; page?: string | null; match?: string | null; starter?: StarterGun; born?: number; browser?: string; n?: number }
+  | { t: 'hello'; v: string; poseMods?: true; name: string; host: boolean; page?: string | null; match?: string | null; starter?: StarterGun; born?: number; browser?: string; n?: number }
   | { t: 'set'; name: string; ready: boolean; starter?: StarterGun; idle?: Idle; cheats?: boolean }
   /**
    * `live`: the match's world has started (the load barrier is over). `holdLeft`: seconds until it starts regardless.
@@ -301,6 +301,8 @@ export class Lobby {
   private holdFrom = 0;
   private counter: ReturnType<typeof setInterval> | null = null;
   private readonly poses: Channel<ArrayBuffer>;
+  /** A peer without this hello capability understands only the original v2 pose. */
+  private readonly poseMods = new Set<string>();
   /** The reliable event lanes' queues, flushed together (`flushEvents`). */
   private readonly batchers: Batcher[] = [];
   /** How a flush is put off to the end of the frame; null sends each event as it is queued (`batching`). */
@@ -374,8 +376,7 @@ export class Lobby {
         if (!player) return;
         this.onPose(player.id, decoded.pose);
         // Never trust a guest's claimed slot. Only the host stamps identities on relayed poses.
-        const stamped = encodePose(decoded.pose, player.slot);
-        for (const p of this.players) if (!p.host && !p.away && p.id !== from) this.poses.send(stamped, p.id);
+        this.broadcastPose(decoded.pose, player.slot, from);
       } else if (from === this.hostId) {
         const player = this.players.find(p => p.slot === decoded.slot && p.id !== this.you);
         if (player) this.onPose(player.id, decoded.pose);
@@ -423,7 +424,7 @@ export class Lobby {
   }
 
   private sayHello(to: string): void {
-    this.ch.send({ t: 'hello', v: this.build, name: this.name, host: this.hosting, page: this.page, match: this.match?.id ?? null, starter: this.starter,
+    this.ch.send({ t: 'hello', v: this.build, poseMods: true, name: this.name, host: this.hosting, page: this.page, match: this.match?.id ?? null, starter: this.starter,
       born: this.born, browser: this.browser, ...(this.hosting ? { n: this.players.filter(linked).length } : {}) }, to);
   }
 
@@ -831,10 +832,22 @@ export class Lobby {
 
   sendPose(pose: Pose): void {
     if (this.phase !== 'open' || !this.match || !this.me) return;
-    const data = encodePose(pose, this.me.slot);
-    if (this.hosting) {
-      for (const p of this.players) if (!p.host && !p.away) this.poses.send(data, p.id);
-    } else if (this.hostId && !this.reconnecting) this.poses.send(data, this.hostId);
+    if (this.hosting) this.broadcastPose(pose, this.me.slot);
+    else if (this.hostId && !this.reconnecting) {
+      const outgoing = this.poseMods.has(this.hostId) ? pose : { ...pose, mods: undefined };
+      this.poses.send(encodePose(outgoing, this.me.slot), this.hostId);
+    }
+  }
+
+  private broadcastPose(pose: Pose, slot: number, except?: string): void {
+    let current: ArrayBuffer | undefined, legacy: ArrayBuffer | undefined;
+    for (const p of this.players) {
+      if (p.host || p.away || p.id === except) continue;
+      const data = pose.mods && !this.poseMods.has(p.id)
+        ? legacy ??= encodePose({ ...pose, mods: undefined }, slot)
+        : current ??= encodePose(pose, slot);
+      this.poses.send(data, p.id);
+    }
   }
 
   /**
@@ -1130,6 +1143,8 @@ export class Lobby {
       return this.close('version');
     }
     const first = this.phase === 'connecting';
+    this.poseMods.clear();
+    if (msg.poseMods === true) this.poseMods.add(from);
     this.hostId = from;
     this.hostBrowser = theirs;
     this.phase = 'open';
@@ -1196,6 +1211,8 @@ export class Lobby {
       // The same connection found again (the transport dropped the link and remade it under the same id): the same page.
       const sameLink = seated.id === from;
       if (!sameLink) this.pings.delete(seated.id);
+      this.poseMods.delete(seated.id);
+      if (msg.poseMods === true) this.poseMods.add(from);
       this.heard.delete(seated.id);
       this.starting.delete(seated.id);
       seated.id = from;
@@ -1257,6 +1274,7 @@ export class Lobby {
     if (browser) this.seatOf.set(browser, seat);
     const name = this.uniqueName(wanted);
     report('COOP_CONNECTED', { stage: 'guest-joined' });
+    if (msg.poseMods === true) this.poseMods.add(from);
     this.players.push({ id: from, name, ready: false, host: false, slot, seat, starter: isStarter(msg.starter) ? msg.starter : undefined,
       ...(this.barrier ? { away: true, state: 'loading' as const } : {}) });
     this.heard.set(from, now);
@@ -1413,6 +1431,7 @@ export class Lobby {
 
   /** A connection that is gone: what was queued for it, and what was held against it, go with it. */
   private forgetPeer(id: string): void {
+    this.poseMods.delete(id);
     for (const batcher of this.batchers) batcher.forget(id);
     this.pressure.forget(id);
     this.stalled.delete(id);

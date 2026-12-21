@@ -34,12 +34,15 @@ import {
   type S2CSnapshot, type S2CVoteState,
 } from '../../src/net/pvpWire';
 import {
-  PVP_CAPSULES, PVP_IMPLANT_REARM_SEC, PVP_IMPLANTS, PVP_INSTAKILL_DAMAGE, PVP_KATANA, PVP_METALSTORM_BURST, PVP_METALSTORM_SPREAD,
+  PVP_CAPSULES, PVP_IMPLANT_REARM_SEC, PVP_IMPLANTS, PVP_INSTAKILL_DAMAGE, PVP_METALSTORM_BURST, PVP_METALSTORM_SPREAD,
   PVP_PLAYER_MAX_HP, PVP_SCORE, PVP_VITALS, PVP_WEAPON_STATS, applyPvpDamage, computePvpDamage, pvpModdedStats, pvpPelletDirs, pvpShellSpread,
   type PvpWeaponStats,
 } from '../../src/pvp/balance';
-import { defaultPvpLoadout, validateLoadout } from '../../src/pvp/loadout';
+import { acceptMelee, blocksBullet, defending, dropGuard, meleeState, meleeTarget, stepGuard, type MeleeState } from '../../src/pvp/melee';
+import { stanceOf } from '../../src/pvp/bodyShapes';
+import { defaultPvpLoadout, isPvpMelee, validateLoadout } from '../../src/pvp/loadout';
 import { PVP_MAP_LAYOUTS } from '../../src/pvp/mapLayouts';
+import { kitChanged, weaponKit } from '../../src/pvp/remoteKit';
 import {
   PVP_KILL_FLAG, PVP_NO_SLOT, PVP_PLAYER_FLAG, type PvpDamageSourceId, type PvpDeathCamInfo, type PvpHitZone, type PvpImplantId, type PvpLoadout,
   type PvpMapLayout, type PvpModeId, type PvpMutatorId, type PvpPickupWeaponId, type PvpPlayerSnapshot, type PvpScoreboardRow,
@@ -53,7 +56,7 @@ import { createMode, modeFits, PVP_MODE_IDS } from '../modes';
 import type { ModeAwardKind, ModeHost, PvpModeRules } from '../modes/types';
 import type { WsClient, WsServer } from '../net/wsServer';
 import { BOT_NAMES, BotSystem, botsWanted } from './bots';
-import { EYE_CROUCH, EYE_STAND, LagCompensator, aimDir, type Vec3 } from './lagcomp';
+import { LagCompensator, aimDir, eyeHeight, type Vec3 } from './lagcomp';
 import { PickupSystem, isPickupWeapon, type CarriedWeapon } from './pickups';
 import { ProjectileSystem, projectileSpec, type ProjectileKind, type ProjectileTarget } from './projectiles';
 import { StreakSystem, isAerialStreak, type StreakScoreKind } from './streaks';
@@ -81,10 +84,9 @@ const ASSIST_SEC = 10;
 const ASSIST_MIN_DAMAGE = 30;
 /** Bullets, a metre past which a shotgun or a rifle is not asked about. */
 const HITSCAN_RANGE_M = 600;
-const MELEE = { light: 2.8, heavy: 3.1, kick: 2.3, kickDamage: 30, halfAngle: Math.PI / 3.2 } as const;
 /** The client's own bits of the player flags. The rest are the server's to set. */
 const CLIENT_FLAGS = PVP_PLAYER_FLAG.crouch | PVP_PLAYER_FLAG.slide | PVP_PLAYER_FLAG.airborne | PVP_PLAYER_FLAG.wallrunL
-  | PVP_PLAYER_FLAG.wallrunR | PVP_PLAYER_FLAG.jet | PVP_PLAYER_FLAG.reloading | PVP_PLAYER_FLAG.ads | PVP_PLAYER_FLAG.blocking;
+  | PVP_PLAYER_FLAG.wallrunR | PVP_PLAYER_FLAG.jet | PVP_PLAYER_FLAG.reloading | PVP_PLAYER_FLAG.ads;
 /** Messages a second a client may send before the rest are dropped, and before it is shown the door. */
 const RATE_SOFT = 400;
 const RATE_HARD = 1500;
@@ -117,7 +119,7 @@ export interface ClientLink {
 
 export interface WeaponAmmo { mag: number; reserve: number }
 
-export interface ServerPlayer {
+export interface ServerPlayer extends MeleeState {
   slot: number;
   name: string;
   /** 0 in free-for-all. */
@@ -181,11 +183,6 @@ export interface ServerPlayer {
   overchargeUntilMs: number;
   speedUntilMs: number;
   jumpPadAtMs: number;
-  /** The katana raised to block, what is left of the guard (seconds), and when a broken guard is back. */
-  blocking: boolean;
-  guard: number;
-  guardBrokenUntilMs: number;
-
   vehicleSlot: number;
   vehicleSeat: number;
 
@@ -243,6 +240,7 @@ interface HurtInfo {
   /** A bullet: the kind of thing a raised katana stops. */
   bullet?: boolean;
   melee?: boolean;
+  sever?: boolean;
 }
 
 export interface WorldOptions {
@@ -642,7 +640,7 @@ export class PvpServerWorld {
     this.reconPulses();
     for (const p of this.roster()) {
       this.lagcomp.record(
-        p.slot, now, p.pos, p.yaw, p.pitch, (p.flags & (PVP_PLAYER_FLAG.crouch | PVP_PLAYER_FLAG.slide)) !== 0,
+        p.slot, now, p.pos, p.yaw, p.pitch, stanceOf(p.flags),
         p.alive && now >= p.spawnShieldUntilMs, p.vehicleSlot,
       );
     }
@@ -689,11 +687,7 @@ export class PvpServerWorld {
         p.stimLeft -= give;
         p.hp = Math.min(PVP_PLAYER_MAX_HP, p.hp + give);
       }
-      // The guard drains while the blade is up and fills while it is down.
-      if (p.blocking) {
-        p.guard -= dt;
-        if (p.guard <= 0) { p.guard = 0; p.blocking = false; p.guardBrokenUntilMs = now + 3000; }
-      } else if (p.guard < PVP_KATANA.guardSec && now >= p.guardBrokenUntilMs) p.guard = Math.min(PVP_KATANA.guardSec, p.guard + dt * 0.6);
+      stepGuard(p, now, dt, p.vehicleSlot >= 0);
       // Off the bottom of the map.
       if (p.pos[1]! < this.map.killY && p.vehicleSlot < 0) this.hurt(p, PVP_INSTAKILL_DAMAGE, { attacker: PVP_NO_SLOT, source: 'fall', zone: 'torso', armorPiercing: true, point: p.pos, dir: [0, -1, 0] }, true);
     }
@@ -863,6 +857,7 @@ export class PvpServerWorld {
     this.sendTo(p, this.matchState());
     this.sendTo(p, { op: S2C_PICKUP_STATE, pickups: this.pickups.all().slice(0, WIRE_LIMITS.pickups) });
     this.sendTo(p, { op: S2C_OBJECTIVE_STATE, objectives: this.mode.objectives() });
+    for (const other of this.roster()) if (other.alive) this.sendTo(p, weaponKit(other.slot, other.loadout));
     if (this.vote) this.sendTo(p, this.voteState());
     this.scoreboardDirty = true;
     this.queueSpawn(p, 1000);
@@ -888,7 +883,7 @@ export class PvpServerWorld {
       alive: false, hp: 0, armor: 0, respawnAtMs: 0, spawnShieldUntilMs: 0, lastDamageAtMs: -1e9, firedAtMs: -1e9,
       loadout: defaultPvpLoadout(), nextLoadout: null, loadoutReceived: false, modded: new Map(), spread: new Map(), ammo: new Map(), carried: [], handed: null, handedAtMs: 0, fireAt: new Map(),
       reload: null, grenades: 0, stimCharges: 0, stimReadyAtMs: 0, stimLeft: 0, overchargeUntilMs: 0, speedUntilMs: 0, jumpPadAtMs: -1e9,
-      blocking: false, guard: PVP_KATANA.guardSec, guardBrokenUntilMs: 0, vehicleSlot: -1, vehicleSeat: 0,
+      ...meleeState(), vehicleSlot: -1, vehicleSeat: 0,
       kills: 0, deaths: 0, assists: 0, objective: 0, score: 0, streak: 0, damageBy: new Map(), damageLog: new Map(), lastKiller: PVP_NO_SLOT,
       killTimes: [], closeKills: 0, airKills: 0, fastKills: 0, implantUntil: new Map(), implantReadyAt: new Map(),
       lastSeq: 0, lastInputAtMs: this.timeMs, pingMs: 0, vote: -1, windowAtMs: 0, windowCount: 0, badFrames: 0, chatAtMs: [],
@@ -924,6 +919,7 @@ export class PvpServerWorld {
     this.lagcomp.clear(p.slot);
     this.streaks.resetPlayer(p.slot);
     this.targetCache.delete(p.slot);
+    this.broadcast(weaponKit(p.slot));
     this.scoreboardDirty = true;
     if (line) this.announce(line);
   }
@@ -1043,8 +1039,7 @@ export class PvpServerWorld {
     p.stimLeft = 0;
     p.overchargeUntilMs = 0;
     p.speedUntilMs = 0;
-    p.blocking = false;
-    p.guard = PVP_KATANA.guardSec;
+    Object.assign(p, meleeState(p));
     p.reload = null;
     p.fireAt.clear();
     p.carried.length = 0;
@@ -1062,6 +1057,7 @@ export class PvpServerWorld {
       p.ammo.set(weapon, { mag: stats.magSize, reserve: stats.reserveAmmo });
     }
     p.weaponId = p.loadout.rifle;
+    this.broadcast(weaponKit(p.slot, p.loadout));
     // Instagib: one gun, never empty.
     if (this.has('instagib')) {
       p.carried.push({ weapon: 'lance', mag: PVP_WEAPON_STATS.lance.magSize, reserve: 0 });
@@ -1100,6 +1096,7 @@ export class PvpServerWorld {
     p.pingMs = p.pingMs === 0 ? lag : p.pingMs + (lag - p.pingMs) * 0.1;
     if (!p.alive || p.spectator) return;
     p.flags = msg.flags & CLIENT_FLAGS;
+    if (p.weaponId !== msg.weaponId) dropGuard(p);
     if (msg.weaponId && this.statsFor(p, msg.weaponId)) p.weaponId = msg.weaponId;
     // The client has the weapon it was handed in its hands (or two seconds have gone by): the record is its own again.
     if (p.handed && (msg.weaponId === p.handed || now - p.handedAtMs > HANDED_SHOWN_MS)) p.handed = null;
@@ -1138,8 +1135,7 @@ export class PvpServerWorld {
   }
 
   private eyeOf(p: ServerPlayer): Vec3 {
-    const crouch = (p.flags & (PVP_PLAYER_FLAG.crouch | PVP_PLAYER_FLAG.slide)) !== 0;
-    return [p.pos[0]!, p.pos[1]! + (crouch ? EYE_CROUCH : EYE_STAND), p.pos[2]!];
+    return [p.pos[0]!, p.pos[1]! + eyeHeight(stanceOf(p.flags)), p.pos[2]!];
   }
 
   /** Where a player is looking: the first solid thing along their aim, or a point 200 m out. */
@@ -1161,7 +1157,7 @@ export class PvpServerWorld {
   statsFor(p: ServerPlayer, weapon: WeaponId): PvpWeaponStats | null {
     const own = p.modded.get(weapon);
     if (own && (weapon === p.loadout.rifle || weapon === p.loadout.shotgun || weapon === p.loadout.pistol)) return own;
-    if (weapon === 'sword') return PVP_WEAPON_STATS.sword;
+    if (isPvpMelee(weapon)) return PVP_WEAPON_STATS[weapon];
     if (isPickupWeapon(weapon) && p.carried.some(c => c.weapon === weapon)) return PVP_WEAPON_STATS[weapon];
     return null;
   }
@@ -1248,7 +1244,7 @@ export class PvpServerWorld {
     // Drivers and gunners use the vehicle's guns; only a rider in the open fires their own.
     if (p.vehicleSlot >= 0 && !this.exposedSeat(p.vehicleSlot)) return false;
     const stats = this.statsFor(p, weapon);
-    if (!stats || weapon === 'sword') return false;
+    if (!stats || isPvpMelee(weapon)) return false;
     const now = this.timeMs;
     // The satchel's second trigger sets off what has been thrown.
     if (weapon === 'satchel' && o.alt) return this.projectiles.detonateRemote(p.slot) > 0;
@@ -1277,7 +1273,7 @@ export class PvpServerWorld {
     p.spawnShieldUntilMs = 0;
     p.firedAtMs = now;
     p.weaponId = weapon;
-    p.blocking = false;
+    dropGuard(p);
     this.counters.shots++;
 
     const len = Math.hypot(aim[0]!, aim[1]!, aim[2]!);
@@ -1412,46 +1408,24 @@ export class PvpServerWorld {
   }
 
   private onMelee(p: ServerPlayer, msg: C2SMelee): void {
-    if (!p.alive || p.spectator || p.vehicleSlot >= 0) return;
+    if (!p.alive || p.spectator || p.vehicleSlot >= 0 || !this.mode.damageEnabled()) return;
     const now = this.timeMs;
-    if (msg.kind === 'block_on') { if (now >= p.guardBrokenUntilMs && p.guard > 0.2) p.blocking = true; return; }
-    if (msg.kind === 'block_off') { p.blocking = false; return; }
-    if (!this.mode.damageEnabled()) return;
-    const kick = msg.kind === 'kick';
-    const key = kick ? 'kick' : 'sword';
-    const interval = kick ? 800 : 60000 / PVP_WEAPON_STATS.sword.rpm;
-    const nextAt = p.fireAt.get(key) ?? 0;
-    const grace = this.fireGrace(interval);
-    if (now + grace < nextAt) return;
-    p.fireAt.set(key, Math.max(nextAt, now - grace) + interval);
+    const strike = acceptMelee(p, msg, now);
+    if (!strike) return;
     p.spawnShieldUntilMs = 0;
-    p.blocking = false;
-    p.firedAtMs = now;
-    const heavy = msg.kind === 'heavy' || msg.kind === 'lunge';
-    const reach = kick ? MELEE.kick : msg.kind === 'lunge' ? PVP_KATANA.lungeMaxM : heavy ? MELEE.heavy : MELEE.light;
-    const len = Math.hypot(msg.dir[0], msg.dir[1], msg.dir[2]);
-    if (!(len > 0)) return;
-    const dir: Vec3 = [msg.dir[0] / len, msg.dir[1] / len, msg.dir[2] / len];
+    p.reload = null;
     const eye = this.eyeOf(p);
     const rewind = this.rewindTime(msg.tick);
-    const minDot = Math.cos(MELEE.halfAngle);
-    const mult = this.damageMult(p);
-    const energy = false;
-    for (const q of this.roster()) {
-      if (!q.alive || !this.hostile(p, q) || (q.vehicleSlot >= 0 && !this.exposedSeat(q.vehicleSlot))) continue;
-      // Where they were when the blade was swung.
-      const pose = this.lagcomp.rewindPlayer(q.slot, rewind) ?? { pos: q.pos as Vec3, alive: true };
-      if (!pose.alive) continue;
-      const dx = pose.pos[0] - eye[0], dy = pose.pos[1] + 1 - eye[1], dz = pose.pos[2] - eye[2];
-      const d = Math.hypot(dx, dy, dz);
-      if (d > reach + 0.4 || d < 1e-3) continue;
-      if (d > 0.9 && (dx * dir[0] + dy * dir[1] + dz * dir[2]) / d < minDot) continue;
-      if (!this.map.physics.hasLineOfSight({ x: eye[0], y: eye[1], z: eye[2] }, { x: pose.pos[0], y: pose.pos[1] + 1, z: pose.pos[2] })) continue;
-      const amount = kick ? MELEE.kickDamage : computePvpDamage('sword', d, 'torso', { alt: heavy, damageMult: mult, stats: { ...PVP_WEAPON_STATS.sword, maxRange: reach + 0.5 } });
-      this.hurt(q, amount, { attacker: p.slot, source: kick ? 'kick' : 'sword', zone: 'torso', armorPiercing: energy, point: [pose.pos[0], pose.pos[1] + 1, pose.pos[2]], dir, seq: msg.seq, melee: true });
-      // A light swing and a kick land on one; a heavy swing and a lunge go through everyone in reach.
-      if (!heavy) break;
-    }
+    const hit = meleeTarget(p, strike, eye, now, this.roster(), q => {
+      if (!q.alive || !this.hostile(p, q) || now < q.spawnShieldUntilMs || (q.vehicleSlot >= 0 && !this.exposedSeat(q.vehicleSlot))) return null;
+      const pose = this.lagcomp.rewindPlayer(q.slot, rewind);
+      if (pose) return pose.alive && (pose.vehicleSlot < 0 || this.exposedSeat(pose.vehicleSlot)) ? pose : null;
+      return { pos: q.pos, crouch: !!(q.flags & (PVP_PLAYER_FLAG.crouch | PVP_PLAYER_FLAG.slide)) };
+    }, at => this.map.physics.hasLineOfSight({ x: eye[0], y: eye[1], z: eye[2] }, { x: at[0], y: at[1], z: at[2] }));
+    if (hit) this.hurt(hit.victim, hit.damage * this.damageMult(p), {
+      attacker: p.slot, source: strike.source, zone: 'torso', armorPiercing: strike.piercing,
+      point: hit.point, dir: hit.dir, seq: msg.seq, melee: true, sever: strike.sever,
+    });
   }
 
   private onGadget(p: ServerPlayer, msg: C2SGadget): void {
@@ -1525,15 +1499,7 @@ export class PvpServerWorld {
     if (!force) {
       if (!this.mode.damageEnabled() || now < victim.spawnShieldUntilMs) return false;
       if (attacker && attacker !== victim && !this.hostile(attacker, victim)) return false;
-      // A raised katana stops bullets that come from in front of it, and each one wears the guard down.
-      if (victim.blocking && info.bullet && amount < PVP_INSTAKILL_DAMAGE) {
-        const f = aimDir(victim.yaw, 0);
-        if (-(info.dir[0]! * f[0] + info.dir[2]! * f[2]) > 0.34) {
-          victim.guard -= 0.15;
-          if (victim.guard <= 0) { victim.guard = 0; victim.blocking = false; victim.guardBrokenUntilMs = now + 3000; }
-          return false;
-        }
-      }
+      if (info.bullet && amount < PVP_INSTAKILL_DAMAGE && victim.vehicleSlot < 0 && blocksBullet(victim, now, info.dir)) return false;
     }
     let dmg = amount;
     // Berserk: three tenths less from everything short of an outright kill.
@@ -1558,7 +1524,7 @@ export class PvpServerWorld {
     const shown = Math.min(65535, Math.max(1, Math.round(dealt)));
     if (attacker && attacker !== victim && attacker.link) {
       const flags = (r.killed ? PVP_HIT_FLAG.kill : 0) | (info.zone === 'head' ? PVP_HIT_FLAG.headshot : 0) | (armorBefore > victim.armor ? PVP_HIT_FLAG.armor : 0)
-        | (info.wallbang ? PVP_HIT_FLAG.wallbang : 0) | (r.killed && (info.zone === 'limb' || info.melee) ? PVP_HIT_FLAG.sever : 0);
+        | (info.wallbang ? PVP_HIT_FLAG.wallbang : 0) | (r.killed && (info.zone === 'limb' || info.sever) ? PVP_HIT_FLAG.sever : 0);
       this.sendTo(attacker, { op: S2C_HIT_CONFIRM, seq: info.seq ?? 0, victim: victim.slot, source: info.source, zone: info.zone, damage: shown, flags });
     }
     if (victim.link) {
@@ -1576,7 +1542,7 @@ export class PvpServerWorld {
     victim.alive = false;
     victim.hp = 0;
     victim.deaths++;
-    victim.blocking = false;
+    dropGuard(victim);
     victim.reload = null;
     victim.handed = null;
     this.counters.kills++;
@@ -1592,7 +1558,7 @@ export class PvpServerWorld {
     const headshot = info.zone === 'head';
     const aerial = info.aerial === true || isAerialStreak(info.source);
     let flags = (headshot ? PVP_KILL_FLAG.headshot : 0) | (info.wallbang ? PVP_KILL_FLAG.wallbang : 0) | (airborne ? PVP_KILL_FLAG.airborne : 0)
-      | (info.melee ? PVP_KILL_FLAG.melee : 0) | (info.zone === 'limb' || info.melee ? PVP_KILL_FLAG.sever : 0) | (info.splash || info.source === 'tactical_nuke' ? PVP_KILL_FLAG.gib : 0);
+      | (info.melee ? PVP_KILL_FLAG.melee : 0) | (info.zone === 'limb' || info.sever ? PVP_KILL_FLAG.sever : 0) | (info.splash || info.source === 'tactical_nuke' ? PVP_KILL_FLAG.gib : 0);
     if (killer) {
       killer.kills++;
       killer.streak++;
@@ -1717,7 +1683,9 @@ export class PvpServerWorld {
     p.loadoutReceived = true;
     // Not in the fight yet (or initial loadout arrived right after first spawn while spawn-shielded): wear immediately.
     if (!p.alive || initialGrace) {
+      const changed = p.alive && kitChanged(p.loadout, check.loadout);
       this.wear(p, check.loadout);
+      if (changed) this.broadcast(weaponKit(p.slot, p.loadout));
       p.nextLoadout = null;
       if (p.alive) {
         p.ammo.clear();
@@ -1990,10 +1958,12 @@ export class PvpServerWorld {
     r.hp = Math.min(255, Math.ceil(p.hp));
     r.armor = Math.min(255, Math.ceil(p.armor));
     r.flags = (p.flags & CLIENT_FLAGS) | (p.alive ? PVP_PLAYER_FLAG.alive : 0) | (p.alive && now < p.spawnShieldUntilMs ? PVP_PLAYER_FLAG.spawnShield : 0)
-      | (now - p.firedAtMs < 150 ? PVP_PLAYER_FLAG.firing : 0) | (p.blocking ? PVP_PLAYER_FLAG.blocking : 0) | (this.mode.isCarrier(p.slot) ? PVP_PLAYER_FLAG.carrier : 0)
+      | (!isPvpMelee(p.weaponId) && now - p.firedAtMs < 150 ? PVP_PLAYER_FLAG.firing : 0) | (p.alive && p.vehicleSlot < 0 && defending(p, now) ? PVP_PLAYER_FLAG.blocking : 0) | (this.mode.isCarrier(p.slot) ? PVP_PLAYER_FLAG.carrier : 0)
       | (p.alive && this.streaks.isJammed(p.slot) ? PVP_PLAYER_FLAG.jammed : 0) | (now < p.overchargeUntilMs ? PVP_PLAYER_FLAG.overcharged : 0)
       | (p.bot ? PVP_PLAYER_FLAG.bot : 0) | (p.bot ? p.flags & PVP_PLAYER_FLAG.airborne : 0);
     r.weaponId = p.alive ? p.handed ?? p.weaponId : null;
+    r.meleeKind = p.alive ? p.meleeKind : undefined;
+    r.meleeSeq = r.meleeKind ? p.meleeSeq : undefined;
     r.vehicleSlot = p.vehicleSlot;
     r.vehicleSeat = p.vehicleSeat;
     return r;
