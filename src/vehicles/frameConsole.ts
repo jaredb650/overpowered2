@@ -8,7 +8,7 @@ const ACTIONS: Action[] = ['jump', 'slide', 'dash', 'sonar', 'melee', 'streak', 
 
 /** Shared aim point, separate pilot and chase layouts. In chase view there is no boot overlay. */
 export class FrameConsole {
-  private readonly display = div('fc-display', div('fc-raster'), div('fc-beam'));
+  private readonly display = div('fc-display');
   private lastDisplay = -1;
   private readonly sweep = div('fc-sweep', div('fc-wing'), div('fc-wing'));
   private readonly external: Flag;
@@ -33,9 +33,8 @@ export class FrameConsole {
     this.lastDisplay = progress;
     this.display.hidden = progress >= 1;
     if (this.display.hidden) return;
-    // Drive the paused CRT animation from simulation time, including pause and re-entry.
-    const seconds = progress * DISPLAY_SECONDS - BLACK_SECONDS;
-    this.display.style.setProperty('--sync', String(clamp(seconds / (DISPLAY_SECONDS - BLACK_SECONDS))));
+    // Reveal the unlit cab once, before the window strikes.
+    this.display.style.opacity = String(clamp((BLACK_SECONDS - progress * DISPLAY_SECONDS) / .06));
   }
 
   /** The bit positions correspond to the labels on the physical control strip. */

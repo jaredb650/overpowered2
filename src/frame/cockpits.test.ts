@@ -77,6 +77,41 @@ describe('cockpit 3D models', () => {
     expect(vis.hideStandardInterior).toBe(false);
   });
 
+  it('lights the cage and rack from the same windshield pulse and releases the light on exit', () => {
+    const mat = makeMaterials();
+    const addFixture = vi.fn(() => 17), setFixtureIntensity = vi.fn(), removeFixture = vi.fn();
+    mat.ctx.render.lights = { flash: vi.fn(), addFixture, setFixtureIntensity, removeFixture };
+    const body = new StandIn(mat, new THREE.Scene());
+    const pose = (display: number, inside = true) =>
+      body.pose(new THREE.Vector3(), 0, 0, 0, 0, 0, 0, inside, new THREE.Vector3(), { display });
+    const window = body.windshield;
+    pose(0);
+    expect(window.pane.parent).toBe(body.cockpit);
+    expect(window.pane.material.depthTest).toBe(true);
+    expect(window.pane.visible).toBe(true);
+    expect(window.spill).toBe(0);
+    pose(.51);
+    const lit = window.spill;
+    expect(lit).toBeGreaterThan(.7);
+    expect(addFixture).toHaveBeenCalledOnce();
+    pose(.59);
+    expect(window.spill).toBeLessThan(lit * .2);
+    expect(setFixtureIntensity).toHaveBeenCalledWith(17, expect.any(Number), expect.any(THREE.Vector3));
+    pose(.72);
+    expect(window.spill).toBeGreaterThan(lit);
+    pose(.73, false);
+    expect(removeFixture).toHaveBeenCalledWith(17);
+    expect(window.spill).toBe(0);
+    expect(window.pane.visible).toBe(false);
+    pose(.76);
+    pose(1);
+    expect(window.pane.visible).toBe(false);
+    expect(removeFixture).toHaveBeenCalledTimes(2);
+    pose(.51);
+    body.hide();
+    expect(removeFixture).toHaveBeenCalledTimes(3);
+  });
+
   it('swaps cleanly across all 4 cockpits on StandIn and suppresses canopy cracks only on Open Frame', () => {
     const mat = makeMaterials();
     const scene = new THREE.Scene();

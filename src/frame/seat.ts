@@ -964,7 +964,7 @@ export class Frame {
     if (this.ignitionTime < IGNITION_SECONDS) {
       const previous = this.ignitionTime;
       this.ignitionTime = Math.min(IGNITION_SECONDS, previous + dt);
-      if (!this._thirdPerson && previous < BLACK_SECONDS && this.ignitionTime >= BLACK_SECONDS) {
+      if (!this._thirdPerson && !this.stats.openSeat && previous < BLACK_SECONDS && this.ignitionTime >= BLACK_SECONDS) {
         this.ctx.audio.play('frame_monitor');
       }
       const from = equipment(previous), to = equipment(this.ignitionTime);
@@ -1300,6 +1300,10 @@ export class Frame {
       ? 0 : Math.sin(w.stride * TAU) * clamp(w.speed / FRAME.walk.forward);
   }
 
+  private get display(): number {
+    return this.stats.openSeat ? 1 : Math.min(1, this.ignitionTime / DISPLAY_SECONDS);
+  }
+
   private pose(dt: number): void {
     const w = this.walker;
     const walk = w.grounded ? clamp(w.speed / FRAME.walk.forward) : 0;
@@ -1310,6 +1314,7 @@ export class Frame {
     this.body.pose(w.feet, w.legYaw, w.viewYaw, w.stride, walk, this.dip, sway, !this._thirdPerson, this.eye, {
       parked: false,
       ignition: equipment(this.ignitionTime),
+      display: this.display,
       jets: (w.jetting && !w.grounded) || w.assaultBoosting,
       cracks: this.crackStage,
       flying: w.flying,
@@ -2043,7 +2048,8 @@ export class Frame {
     seat.hull = clamp(this.health / this.maxHealth);
     seat.hullText = `${Math.ceil(this.health)} / ${this.maxHealth}`;
     const snap = this.parts.snapshot(equipment(this.ignitionTime), this.breach, this.sapperLeft >= 0);
-    snap.display = Math.min(1, this.ignitionTime / DISPLAY_SECONDS);
+    snap.display = this.display;
+    snap.spill = this.body.windshield.spill;
     snap.external = this._thirdPerson;
     // Range starts at the shot plane, independent of how far the chase camera pulls back.
     if (this._thirdPerson) snap.shotRange = this.gunSight3P.range;

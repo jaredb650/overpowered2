@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { clamp, wrapAngle } from '../core/math';
 import { ModelBuilder, type ModelMaterials } from '../progression/modelkit';
 import { FRAME } from './data';
+import { Windshield } from './windshield';
 import { FrameMotion } from './motion';
 import type { StrikePose } from './strike';
 import {
@@ -186,6 +187,7 @@ export interface StandInOptions {
   /** Parked / empty standby crouch with amber visor optics. */
   parked?: boolean;
   ignition?: number;
+  display?: number;
   airborne?: boolean;
   stomping?: boolean;
   /** Resolve the running gear after the arms have submitted this frame's melee pose. */
@@ -227,6 +229,7 @@ export interface StandInOptions {
 /** The Frame's full procedural exterior & cockpit rig, posed every frame. */
 export class StandIn {
   readonly cockpit: THREE.Group;
+  readonly windshield: Windshield;
   readonly torso: THREE.Group;
   readonly legs = new THREE.Group();
   private readonly materials: ModelMaterials;
@@ -272,6 +275,8 @@ export class StandIn {
   constructor(materials: ModelMaterials, scene: THREE.Scene) {
     this.materials = frameMaterials(materials);
     this.cockpit = new THREE.Group();
+    this.windshield = new Windshield(materials.ctx.render.lights);
+    this.cockpit.add(this.windshield.pane);
     this.cockpit.name = 'frame.cockpit';
     this.cockpitStandard = this.buildCockpitStandard();
     this.cockpit.add(this.cockpitStandard);
@@ -700,6 +705,9 @@ export class StandIn {
         m.bank * 0.16 + (strike?.bank ?? 0) * 0.24, 'YXZ',
       );
     }
+    if (this.windshield.pane.visible || (inside && o?.display !== undefined && o.display < 1)) {
+      this.windshield.update(this.cockpit, o?.display ?? 1);
+    }
     const burn = jets || m.flying || jetMode || (o?.diveTilt ?? 0) > 0.15 || m.rush > 0.05;
     const boost = Math.max(m.rush, m.flight, thrust);
     for (let i = 0; i < this.jetCones.length; i++) {
@@ -742,6 +750,7 @@ export class StandIn {
 
   hide(): void {
     this.cockpit.visible = this.torso.visible = this.legs.visible = false;
+    this.windshield.hide();
     this.expansions.hide();
   }
 }
