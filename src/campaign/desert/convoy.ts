@@ -158,6 +158,7 @@ export interface RaidTruck {
   readonly allyTurret: THREE.Object3D | null;
   readonly allyMuzzleOffset: THREE.Vector3;
   readonly quistMesh: THREE.Group | null;
+  readonly inTheWay: readonly THREE.Object3D[];
   readonly position: THREE.Vector3;
   readonly offset: readonly [number, number, number];
   yaw: number;
@@ -287,8 +288,11 @@ export const CHASE_EVENTS: readonly RoadEvent[] = [
 // -------------------------------------------------------------------------------------------------
 
 const UP = new THREE.Vector3(0, 1, 0);
-/** Dust off the sand here is sand, not the cold grey of `fx.dust`. */
-const SAND = 0xc9a97c;
+/**
+ * Dust off the sand here is sand, not the cold grey of `fx.dust`. It is paler than the ground because `fx.smoke` takes a strong warm
+ * colour for fire. Clouds of it are over 1.2 across: a smaller puff is drawn as a ball.
+ */
+const SAND = 0xb3a48c;
 const _road = new THREE.Vector3();
 const _roadTan = new THREE.Vector3();
 const _clear = { x: 0, z: 0 };
@@ -568,6 +572,8 @@ function buildRaidTruckVisual(
   headlights: THREE.Object3D;
   allyTurret: THREE.Object3D | null;
   quistMesh: THREE.Group | null;
+  /** The lamp bar and what else would be in the roof gunner's eyes. */
+  inTheWay: readonly THREE.Object3D[];
 } {
   const root = new THREE.Group();
   root.name = `desert.convoy.truck.${role}`;
@@ -627,7 +633,7 @@ function buildRaidTruckVisual(
     body.add(quistMesh);
   }
 
-  return { root, body, wheels, antenna, headlights, allyTurret, quistMesh };
+  return { root, body, wheels, antenna, headlights, allyTurret, quistMesh, inTheWay: rig.fpHideParts ?? [] };
 }
 
 /**
@@ -1852,7 +1858,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       }
     } else if (hitWorld || bestDist < maxDist) {
       this.ctx.fx?.sparks?.(_hitPt, _hitNorm, 7, 0xffc854);
-      this.ctx.fx?.smoke?.(_hitPt, SAND, 0.7, 0.5);
+      this.ctx.fx?.smoke?.(_hitPt, SAND, 1.3, 0.45);
       this.ctx.fx?.chips?.(_hitPt, 0xc8b08a, 5);
       this.hauler.shootArch(_hitPt, DESERT_CONVOY_CONSTANTS.hmgStructDamage);
       if (hitCollider) {
@@ -2184,7 +2190,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.ctx.fx?.explosion?.(pos, { radius: blastRadius, kind: 'grenade', scale: 0.95, normal });
     this.ctx.fx?.sparks?.(pos, normal, 11, 0xffc854);
     this.ctx.fx?.smoke?.(pos, SAND, 1.6, 1);
-    this.ctx.fx?.smoke?.(pos, 0x3b352d, 1.15, 0.95);
+    this.ctx.fx?.smoke?.(pos, 0x3b352d, 1.5, 0.95);
     this.ctx.render?.lights?.flash?.(pos, 0xff9830, 18, 22, 0.22);
     this.ctx.audio?.play?.('grenade_explode', { position: pos, volume: 0.78, pitch: 1.06, pitchJitter: 0.08 });
     this.ctx.camera?.addTrauma?.(0.08);
@@ -2538,6 +2544,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         allyTurret: vis.allyTurret,
         allyMuzzleOffset: new THREE.Vector3(0, 0.04, -1.4),
         quistMesh: vis.quistMesh,
+        inTheWay: vis.inTheWay,
         position: new THREE.Vector3(spec.offset[0], 0, CONVOY_PATHS.approach[0]![2] + spec.offset[2]),
         offset: spec.offset,
         yaw: 0,
@@ -3041,6 +3048,9 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       t.bumpPhase += Math.max(0.6, spd * 0.55) * dt * 2.4;
       const backing = this._phase === 'exfilArriving';
       this.syncTruckObject(t, (backing ? -spd : spd) / 0.54 * dt);
+      const clear = t.role === 'player' && this._mounted;
+      for (const o of t.inTheWay) o.visible = !clear;
+      t.antenna.visible = !clear;
 
       // The whip aerial lies back with speed and flicks on the bumps.
       t.antenna.rotation.x = clamp(spd * 0.024 + Math.sin(t.bumpPhase * 1.9) * 0.08 - t.ride.bounce * 1.6, -0.35, 0.6);
@@ -3064,8 +3074,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
           t.dustTimer = clamp(0.24 - spd * 0.007, 0.11, 0.24);
           // Off the back wheels. The gunner looks over the tailgate on the way out, so his own truck keeps it low.
           const low = mine && this._phase === 'exfilChase';
-          for (const side of [-1, 1]) this.ctx.fx?.smoke?.(this.fromTruck(t, side * 1.05, 0.22, 2.1, _tmp), SAND, clamp(spd * (low ? 0.05 : 0.09), 0.5, low ? 0.8 : 1.4), low ? 0.55 : 0.8);
-          if (!low) this.ctx.fx?.smoke?.(this.fromTruck(t, 0, 0.5, 2.6, _tmp), SAND, clamp(spd * 0.13, 0.9, 1.9), 1.1);
+          for (const side of [-1, 1]) this.ctx.fx?.smoke?.(this.fromTruck(t, side * 1.05, 0.22, 2.1, _tmp), SAND, low ? 1.25 : clamp(spd * 0.13, 1.25, 1.7), low ? 0.4 : 0.8);
+          if (!low) this.ctx.fx?.smoke?.(this.fromTruck(t, 0, 0.5, 2.6, _tmp), SAND, clamp(spd * 0.15, 1.3, 2.2), 1.1);
         }
       }
     }
@@ -3279,7 +3289,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         this.fireHmgShot();
         if (this.heat.shot()) {
           audio?.play?.('steam_burst', { position: this._turretMuzzle, volume: 0.85 });
-          this.ctx.fx?.smoke?.(this._turretMuzzle, 0xd8dce4, 0.8, 0.95);
+          this.ctx.fx?.smoke?.(this._turretMuzzle, 0xd8dce4, 1.3, 0.95);
           break;
         }
       }
@@ -3428,7 +3438,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         if (bv.dustTimer <= 0) {
           bv.dustTimer = 0.11;
           _tmp2.set(0, 0.25, bv.kind === 'truck' ? 2 : 1).applyQuaternion(bv.root.quaternion).add(bv.root.position);
-          this.ctx.fx?.smoke?.(_tmp2, SAND, bv.kind === 'truck' ? 1.7 : bv.kind === 'quad' ? 1.2 : 1, 0.8);
+          this.ctx.fx?.smoke?.(_tmp2, SAND, bv.kind === 'truck' ? 1.9 : bv.kind === 'quad' ? 1.5 : 1.3, 0.8);
         }
       }
 
@@ -3438,7 +3448,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         if (bv.smokeTimer <= 0) {
           bv.smokeTimer = 0.22;
           _tmp2.copy(bv.position).addScaledVector(UP, bv.kind === 'truck' ? 1.45 : 0.9);
-          this.ctx.fx?.smoke?.(_tmp2, 0x22201e, bv.kind === 'truck' ? 1.25 : 0.85, 1.2);
+          this.ctx.fx?.smoke?.(_tmp2, 0x22201e, bv.kind === 'truck' ? 1.6 : 1.25, 1.2);
         }
       }
 
@@ -3846,7 +3856,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       w.smokeTimer -= dt;
       if (w.smokeTimer <= 0) {
         w.smokeTimer = w.age < 5 ? 0.13 : 0.3;
-        this.ctx.fx?.smoke?.(w.position, 0x1e1c1a, w.kind === 'truck' ? 1.7 : 1, 1.4);
+        this.ctx.fx?.smoke?.(w.position, 0x1e1c1a, w.kind === 'truck' ? 1.9 : 1.3, 1.4);
         if (w.age < 7) this.ctx.fx?.flameLick?.(w.position, w.kind === 'truck' ? 1.5 : 0.9, 0.4);
       }
 

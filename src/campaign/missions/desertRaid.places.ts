@@ -39,7 +39,8 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   planeEntry: { at: [0, 0, DESERT_Z.planeForecourt], yaw: 0 },
   exfilPickup: {
     at: [CARGO_PLANE.forecourtExfilPos[0], CARGO_PLANE.forecourtExfilPos[1], CARGO_PLANE.forecourtExfilPos[2]],
-    yaw: Math.PI,
+    // Facing the breach the trucks come in by.
+    yaw: -1.35,
   },
 
   // ---- Objectives, Landmarks & Optional Minigun ----

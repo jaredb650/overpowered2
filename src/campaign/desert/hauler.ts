@@ -32,21 +32,23 @@ export type HaulerState = 'away' | 'breakout' | 'hunt' | 'stagger' | 'needle' | 
 export type HaulerMove = 'none' | 'charge' | 'broadside' | 'plough';
 
 export const HAULER = {
-  frame: 5200,
+  frame: 10_500,
   hp: {
-    tyreFL: 300, tyreFR: 300, tyreDL: 340, tyreDR: 340, tyreBL: 340, tyreBR: 340,
-    plough: 900, plate: 800, driver: 460, gun: 460, tubesL: 380, tubesR: 380, tank: 1200, grille: 1500, hull: Infinity,
+    tyreFL: 620, tyreFR: 620, tyreDL: 700, tyreDR: 700, tyreBL: 700, tyreBR: 700,
+    plough: 1700, plate: 3400, driver: 2300, gun: 900, tubesL: 780, tubesR: 780, tank: 2300, grille: 4600, hull: Infinity,
   } as Record<HaulerPart, number>,
   /** Share of a hull hit the frame feels. Parts pay in full, up to what they had left. */
   hullShare: 0.4,
   /** Everything open to it hurts this much more while it is staggered. */
   staggerBonus: 1.5,
+  /** Coming out of the gate through its own dust, this much of a round gets to it. */
+  breakoutShare: 0.35,
   huntGap: 27,
   /** Never closer than its own nose. */
   touchGap: 9.4,
   chargeTell: 1.7,
   chargeSeconds: 5,
-  chargeBreak: 420,
+  chargeBreak: 650,
   ramDamage: 72,
   tubesTell: 1.5,
   tubeDamage: 17,
@@ -164,7 +166,7 @@ const _e = new THREE.Euler();
 const _lo = new THREE.Vector3(), _ld = new THREE.Vector3();
 const _clear = { x: 0, z: 0 };
 
-const BONE_SMOKE = 0xc9a97c, SOOT = 0x1c1a18, BRINE = 0xdfeef2;
+const SAND = 0xb3a48c, SOOT = 0x1c1a18, BRINE = 0xdfeef2;
 
 /** Distance along a ray to a box in the same space, or -1. */
 export function boxHit(o: THREE.Vector3, d: THREE.Vector3, at: THREE.Vector3, half: THREE.Vector3, reach: number): number {
@@ -294,7 +296,8 @@ export class BrineHauler {
   }
 
   hud(): OvertimeBossHud | null {
-    if (!this.fighting) return null;
+    // Its name goes across the screen first, where the bar will be.
+    if (!this.fighting || (this.state === 'breakout' && this.clock < 2.4)) return null;
     this.bar.health = this.frame;
     for (const p of this.pips) {
       const w = p as { broken: boolean; health: number; maxHealth: number; stage?: string };
@@ -461,6 +464,7 @@ export class BrineHauler {
     const { fx, audio, hud } = this.ctx;
     const staggered = this.state === 'stagger';
     if (staggered) amount *= HAULER.staggerBonus;
+    if (this.state === 'breakout') amount *= HAULER.breakoutShare;
     if (part === 'grille' && this.broken.has('tank')) amount *= 1.35;
     if (part === 'tank' && this.broken.has('tank')) part = 'hull';
     if (part !== 'hull' && !this.open(part)) part = 'hull';
@@ -487,19 +491,19 @@ export class BrineHauler {
     return true;
   }
 
-  /** A blast near it: the three things closest to it share the blow. */
+  /** A blast near it: two of the things it reaches feel it. */
   blast(center: THREE.Vector3, radius: number, amount: number, not: HaulerPart | null = null): number {
     if (!this.fighting || !this.model) return 0;
     let hits = 0;
     for (const z of ZONES) {
-      if (hits >= 3) break;
+      if (hits >= 2) break;
       if (z.part === not || z.part === 'hull' || !this.open(z.part) || this.hp[z.part] <= 0) continue;
       const root = z.unit === 0 ? this.model.tractor : this.model.trailer;
       _lo.subVectors(center, root.position).applyQuaternion(_q.copy(root.quaternion).invert()).sub(z.at);
       const d = Math.hypot(Math.max(0, Math.abs(_lo.x) - z.half.x), Math.max(0, Math.abs(_lo.y) - z.half.y), Math.max(0, Math.abs(_lo.z) - z.half.z));
       if (d > radius * 0.6) continue;
       hits++;
-      this.damage(z.part, amount * (1 - d / radius) * 0.55, center);
+      this.damage(z.part, amount * (1 - d / radius) * 0.32, center);
       if (!this.fighting) break;
     }
     return hits;
@@ -563,7 +567,7 @@ export class BrineHauler {
           fx?.explosion?.(at, { radius: 7, kind: 'barrel', scale: 1.4 });
           audio?.play?.('explosion_barrel', { position: at, volume: 1 });
           this.news.say('ITS OWN SHELLS WENT OFF IN THE RACK', '#9be88a');
-          this.frame -= 420;
+          this.frame -= 900;
           this.stagger();
         }
         return;
@@ -824,7 +828,7 @@ export class BrineHauler {
     _b.set(this.quarry.position.x - _a.x, 6, this.quarry.position.z - _a.z).normalize();
     _a.addScaledVector(_b, 0.8);
     this.ctx.fx?.muzzleFlash?.(_a, _b, 'rocket');
-    this.ctx.fx?.smoke?.(_a, 0xb9ada0, 1.2, 0.9);
+    this.ctx.fx?.smoke?.(_a, 0xb9ada0, 1.5, 0.9);
     this.ctx.audio?.play?.('mortar_tube', { position: _a, volume: 1, pitch: 1 + i * 0.05 });
     this.lob(shell, _a, 1.15, 5.5, 3.4, HAULER.tubeDamage, HAULER.tubeRadius);
   }
@@ -834,7 +838,7 @@ export class BrineHauler {
     if (!shell) return;
     this.partAt('plough', _a);
     _a.y += 0.6;
-    this.ctx.fx?.smoke?.(_a, BONE_SMOKE, 2.6, 1.1);
+    this.ctx.fx?.smoke?.(_a, SAND, 2.6, 1.1);
     this.ctx.fx?.chips?.(_a, 0xc0a070, 8);
     this.ctx.audio?.play?.('concrete_crumble', { position: _a, volume: 0.6, pitchJitter: 0.15 });
     this.lob(shell, _a, rand(0.85, 1.1), 3.2, 2.7, HAULER.rockDamage, 2.6);
@@ -861,7 +865,7 @@ export class BrineHauler {
       const d = Math.hypot(s.to.x - this.quarry.position.x, s.to.z - this.quarry.position.z);
       if (s.rock) {
         this.ctx.fx?.chips?.(s.to, 0xc0a070, 12);
-        this.ctx.fx?.smoke?.(s.to, BONE_SMOKE, 1.6, 0.9);
+        this.ctx.fx?.smoke?.(s.to, SAND, 1.6, 0.9);
         this.ctx.audio?.play?.('impact_heavy_concrete', { position: s.to, volume: 0.7 });
       } else {
         this.ctx.fx?.explosion?.(s.to, { radius: s.radius, kind: 'grenade', scale: 1, normal: _n });
@@ -1098,7 +1102,7 @@ export class BrineHauler {
       if (!this.roll(t, dt)) continue;
       _a.set(t.at.x, groundY(t.at.x, t.at.z) + 0.2, t.at.z);
       fx?.explosion?.(_a, { radius: 5, kind: 'barrel', scale: 1.1 });
-      for (let i = 0; i < 4; i++) fx?.smoke?.(_b.set(_a.x + rand(-3, 3), _a.y + 0.4, _a.z + rand(-3, 3)), BONE_SMOKE, 3.4, 1.6);
+      for (let i = 0; i < 4; i++) fx?.smoke?.(_b.set(_a.x + rand(-3, 3), _a.y + 0.4, _a.z + rand(-3, 3)), SAND, 3.4, 1.6);
       audio?.play?.('wreck_land', { position: _a, volume: 1, pitch: 0.7 });
       camera?.addTrauma?.(0.35);
     }
@@ -1249,7 +1253,7 @@ export class BrineHauler {
       const d = position2d(this.position, this.quarry.position);
       audio?.play?.('veh_landing', { position: this.position, volume: 0.9, pitch: 0.7 });
       camera?.addTrauma?.(clamp(0.2 - d * 0.005, 0, 0.14));
-      fx?.smoke?.(_a.copy(this.position).addScaledVector(UP, 0.4), BONE_SMOKE, 3, 1.1);
+      fx?.smoke?.(_a.copy(this.position).addScaledVector(UP, 0.4), SAND, 3, 1.1);
     }
     // The fire behind the grille is the charge's fuse: dull, then white as it comes.
     const hot = this.move === 'charge' || (this.state === 'needle' && this.clock < HAULER.needleRev + 2);
@@ -1275,11 +1279,11 @@ export class BrineHauler {
       for (const side of [-1, 1]) {
         _a.set(side * 1.3, 0.4, rand(-1, 1.6));
         _a.applyQuaternion(m.trailer.quaternion).add(m.trailer.position);
-        fx?.smoke?.(_a, BONE_SMOKE, 2.7, 1.3);
+        fx?.smoke?.(_a, SAND, 2.7, 1.3);
       }
       if (this.move === 'plough' && !this.tell) {
         this.partAt('plough', _a);
-        fx?.smoke?.(_a, BONE_SMOKE, 3.6, 1);
+        fx?.smoke?.(_a, SAND, 3.6, 1);
         fx?.sparks?.(_a, UP, 8, 0xffb060);
       }
       for (let i = 0; i < TYRES.length; i++) if (this.broken.has(TYRES[i]!)) {
@@ -1292,7 +1296,7 @@ export class BrineHauler {
       this.smoke = hot ? 0.07 : 0.16;
       for (const side of [-1, 1]) {
         _a.set(side * 1.24, 4.85, 1.66).applyQuaternion(m.tractor.quaternion).add(m.tractor.position);
-        fx?.smoke?.(_a, SOOT, hot ? 1.9 : 1, 1.1);
+        fx?.smoke?.(_a, SOOT, hot ? 2 : 1.35, 1.1);
         if (hot) fx?.flameLick?.(_a, 0.9, 0.22);
       }
       if (this.frame < HAULER.frame * 0.5 || this.broken.has('tank')) {
@@ -1307,7 +1311,7 @@ export class BrineHauler {
         for (const side of [-1, 1]) {
           _a.set(side * 1.5, 2.7, -1.25).applyQuaternion(m.trailer.quaternion).add(m.trailer.position);
           _b.set(side * rand(1.5, 4), -1.2, rand(-0.5, 1.4)).applyQuaternion(m.trailer.quaternion).add(_a);
-          fx?.smoke?.(_a, BRINE, 0.9, 0.5);
+          fx?.smoke?.(_a, BRINE, 1.3, 0.45);
           fx?.smoke?.(_b, BRINE, 1.7, 0.8);
         }
       }
@@ -1325,7 +1329,7 @@ export class BrineHauler {
       _a.set(x, 2.6, DESERT_Z.wallLine);
       this.destruction?.blast?.(_a, 6.5, 2400, 'brine_hauler');
       fx?.explosion?.(_a, { radius: 7, kind: 'barrel', scale: 1.3 });
-      fx?.smoke?.(_a, BONE_SMOKE, 6, 2.2);
+      fx?.smoke?.(_a, SAND, 6, 2.2);
       fx?.chips?.(_a, 0x8e5638, 22);
     }
     audio?.play?.('veh_crash_heavy', { position: _a, volume: 1 });
@@ -1339,7 +1343,7 @@ export class BrineHauler {
       const d = this.debris[i]!;
       d.age += dt;
       if (this.roll(d, dt)) {
-        this.ctx.fx?.smoke?.(d.at, BONE_SMOKE, 1.6, 0.9);
+        this.ctx.fx?.smoke?.(d.at, SAND, 1.6, 0.9);
         this.ctx.fx?.sparks?.(d.at, UP, 6, 0xffb060);
       }
       if (d.age < 9) continue;
