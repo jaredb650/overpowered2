@@ -45,6 +45,17 @@ empty air inside the box (a puff in the air, the round stopped) and the rest lan
 surface (worst 3 m, a box in front of another half). Halves never carry marks. An exact test costs about 0.2 ms a ray a half
 here (10,000 triangles, no acceleration), so it wants a grid or BVH per half; left as it is.
 
+### Body shots at normal speed
+
+On full-detail characters (LOD 0), bullets and pellets leave a small puncture on impact. The rim stretches,
+opens and settles in about 59 ms. The exit starts about 21 ms after impact and settles by 90 ms.
+The bullet camera and normal play share `ImpactReveal`, which changes only the texture uploaded for that frame.
+Damage, collision and saved wounds use the final shape immediately. Normal-speed headshots keep their own `HeadTear` timing.
+
+To inspect one frame at a time, open `/?sandbox=gore&scenario=cavity&arch=contractor&hold=1`, run
+`__gore.step(16)`, then `__gore.shoot('harrow')` or `__gore.blast('shotgun', 6)`. Call `__gore.step(1)`
+for each subsequent frame at 60 FPS.
+
 ### What the skin ray costs
 
 The skin ray (`raySkin`, `src/gore/surface.ts`) finds the exact posed triangle a round strikes. Testing every triangle of

@@ -1,9 +1,10 @@
 import type { Skeleton } from 'three';
 import { impactAge } from '../../player/bulletImpact';
-import { EXTRA_BURN, EXTRA_INFO, EXTRA_OPEN, EXTRA_WEAR, EXTRA_WOUNDS } from './glsl';
+import { Family } from '../../gore/damageFamily';
+import { EXTRA_BURN, EXTRA_IDENTITY, EXTRA_INFO, EXTRA_OPEN, EXTRA_WEAR, EXTRA_WOUNDS } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { wearAmount, WEAR_REGIONS } from './wear';
-import { MAX_WOUNDS, WOUND_TEXELS, WoundKind, type WoundSpec } from './wounds';
+import { MAX_WOUNDS, WOUND_TEXELS, WoundKind, WoundRegion, type WoundSpec } from './wounds';
 
 const ease = (x: number) => {
   const u = Math.max(0, Math.min(1, x));
@@ -27,7 +28,7 @@ interface Track {
 const tracks = new WeakMap<Skeleton, Track>();
 
 /** Snapshot just the surface rows before the first pellet, once per body per volley.
- * Only the selected victim needs the second copy and the per-draw upload. */
+ * Only a body drawn during the reveal needs the second copy and the per-draw upload. */
 export class ImpactReveal {
   private readonly before = new Float32Array(EXTRA_BURN * 4);
   private readonly changes: Change[] = [];
@@ -39,9 +40,23 @@ export class ImpactReveal {
   age = 0;
   exitAge = 0;
 
-  capture(skeleton: Skeleton): void {
+  private realtimeAt?: number;
+  private openings = 0;
+  get realtime(): boolean { return this.realtimeAt !== undefined; }
+
+  // The opening book has 32 slots. A head patch has the same region bits as a chest patch.
+  bodyOpening(slot: number, body: boolean): void {
+    if (body) this.openings |= 1 << slot;
+    else this.openings &= ~(1 << slot);
+  }
+
+  capture(skeleton: Skeleton, realtimeAt?: number): void {
     this.base = skeleton.bones.length * 16;
     this.before.set(skeleton.boneMatrices!.subarray(this.base, this.base + this.before.length));
+    this.realtimeAt = realtimeAt === undefined ? undefined : Math.fround(realtimeAt);
+    this.openings = 0;
+    this.track = undefined;
+    if (this.realtime) return; // Only slow motion and replay follow measured travel.
     let track = tracks.get(skeleton);
     if (!track) {
       track = { count: 0, rows: new Float32Array(MAX_WOUNDS * 5) };
@@ -62,6 +77,8 @@ export class ImpactReveal {
   }
 
   private delay(at: number, kind: number): number {
+    // Start a live entry at the stretched rim so even the impact frame reads.
+    if (this.realtime) return kind === WoundKind.exit ? this.exitAge : -0.055;
     const track = this.track, b = this.final;
     if (track) {
       const { rows, count } = track;
@@ -83,12 +100,12 @@ export class ImpactReveal {
     this.final.set(data.subarray(this.base, this.base + this.before.length));
     this.changes.length = 0;
     if (this.track !== tracks.get(skeleton)) this.track = undefined;
-    this.collect(EXTRA_INFO, EXTRA_WOUNDS, WOUND_TEXELS, false);
+    this.collect(EXTRA_INFO, EXTRA_WOUNDS, WOUND_TEXELS, false, data);
     this.track = undefined;
-    this.collect(EXTRA_OPEN, EXTRA_OPEN + OPEN_HEAD_TEXELS, OPEN_TEXELS, true);
+    this.collect(EXTRA_OPEN, EXTRA_OPEN + OPEN_HEAD_TEXELS, OPEN_TEXELS, true, data);
   }
 
-  private collect(head: number, start: number, stride: number, opening: boolean): void {
+  private collect(head: number, start: number, stride: number, opening: boolean, data: Float32Array): void {
     const a = this.before, b = this.final;
     const count = Math.floor(b[head * 4]), previous = Math.floor(a[head * 4]);
     // Full books compact. Compare positions rather than assuming the last N rows are new.
@@ -96,7 +113,19 @@ export class ImpactReveal {
       const at = (start + i * stride) * 4;
       const kind = opening ? b[at + 11] >> 5 : b[at + 11] & 7;
       if (opening ? kind >= OpenShape.island || b[at + 10] !== 0 : kind > WoundKind.crater) continue;
-      let oldRadius = 0;
+      if (this.realtime) {
+        if (opening) {
+          if (!(this.openings & (1 << i)) || b[at + 9] !== 0) continue;
+        } else {
+          // A pellet volley can also hit the head. Leave those rows entirely to HeadTear.
+          const stamp = this.base + (EXTRA_IDENTITY + i) * 4;
+          if (data[stamp + 3] !== this.realtimeAt || (b[at + 11] >> 3 & WoundRegion.cranial)) continue;
+          const family = Math.floor(data[stamp + 2]);
+          if (family < Family.rapid || family > Family.spread) continue;
+        }
+      }
+      // Below capacity a fallback hit can shift a merged wound's centre but keeps its slot.
+      let oldRadius = this.realtime && !opening && count < MAX_WOUNDS && i < previous ? a[at + 7] : 0;
       for (let j = 0; j < previous; j++) {
         const o = (start + j * stride) * 4;
         if (a[o] === b[at] && a[o + 1] === b[at + 1] && a[o + 2] === b[at + 2]) {
@@ -111,6 +140,7 @@ export class ImpactReveal {
    * detached parts and snapshots always use the resolved, unmodified data. */
   frame(source: Float32Array, data: Float32Array): Float32Array {
     const { age, drawn: out, final, base } = this;
+    if (this.realtime && !this.changes.length) return source;
     out.set(source);
     for (const { at, kind, opening, oldRadius, delay } of this.changes) {
       const o = base + at;
@@ -151,6 +181,7 @@ export class ImpactReveal {
       // The three shader thresholds uncover skin, muscle, then bone.
       if (!oldRadius) out[o + 8] = data[o + 8] * ease((age - 0.018) / 0.29);
     }
+    if (this.realtime) return out;
     for (let i = 0; i < WEAR_REGIONS.length; i++) {
       const at = EXTRA_WEAR * 4 + i;
       if (data[base + at] !== final[at]) continue;
