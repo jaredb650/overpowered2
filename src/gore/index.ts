@@ -86,6 +86,7 @@ import {
   buildFaceDent, buildKneeStump, buildStump, eyeballGibAsset, fitFor, leftEyeSocket, STUMP_KINDS,
   stumpFarGeometry, stumpGeometry, stumpMaterial, type PartialStumpKind, type StumpPatch,
 } from './stumps';
+import { buildSideCrush } from './stumps/sideCrush';
 import { chinGuard, helmetShell } from './stumps/helmet';
 import { dentedHelmet } from './stumps/helmetDamage';
 import { NeckChain } from './stumps/neckChain';
@@ -4857,6 +4858,8 @@ export class Gore implements GoreSystem {
         stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look }, patch);
         // The head chop's insides move, with their own shader (headCanyon.ts): linked here, not as the first head splits.
         if (warmFleshShader) this.canyon.warm(fit);
+        // 30 ms of sculpting that the handshake execution would otherwise pay as it starts.
+        if (warmFleshShader) buildSideCrush(fit, patch);
         if (warmFleshShader && this.ctx.render?.scene) {
           // Compile the stump shader program at load so the first headshot never stalls on shader compilation.
           const dummy = buildStump('neckhole', fit, patch);

@@ -39,11 +39,16 @@ const flat: V3 = [-0.5, 0.015, -0.86];
 const faces = new WeakMap<SceneApi, ReturnType<typeof buildPunchFaces>>();
 const patches = new WeakMap<object, StumpPatch>();
 
-function prepare(api: SceneApi): void {
+/** The renderer's patch for a stand-in head's material, one function per renderer so its programs are shared. */
+export function patchOf(api: SceneApi): StumpPatch | undefined {
   const mats = api.ctx.render.materials;
   if (mats?.patch && !patches.has(mats)) patches.set(mats, m => mats.patch(m));
+  return patches.get(mats);
+}
+
+function prepare(api: SceneApi): void {
   const fit = fitFor(api.char.archetype, api.char.rig.height / 1.85);
-  faces.set(api, buildPunchFaces(fit, patches.get(mats), api.char));
+  faces.set(api, buildPunchFaces(fit, patchOf(api), api.char));
 }
 
 function impact(api: SceneApi, second: boolean): void {

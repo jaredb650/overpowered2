@@ -163,6 +163,8 @@ const pullStart: ExecScene = {
   },
   // On a Brute the belly is under the edge of the screen, and the belly is the whole of it.
   allowed: f => f.type !== 'brute',
+  // Rare (owner, 2026-12-22: almost too comical).
+  weight: () => 0.15,
   steps: [
     { t: 0, fwd: 0, right: 0 }, { t: 0.28, fwd: -0.05, right: 0.02 }, { t: PUNCH, fwd: 0.03, right: 0, hold: true },
     { t: 0.72, fwd: -0.07, right: 0.03, hold: true }, { t: PULLS[0], fwd: -0.14, right: 0.07, hold: true },

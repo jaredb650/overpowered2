@@ -154,7 +154,15 @@ describe('Dismissed and the three gags in the shared pool', () => {
         const allowed = allowedScenes(SCENES, f);
         // Exercise the normal weighted draw, without a sandbox override.
         const drawn = new Set(Array.from({ length: 128 }, (_, i) => pickScene(allowed, f, [], null, i / 128)?.id));
-        for (const id of ['backhand', 'fingerGun', 'handshake', 'pullStart'] as const) expect(drawn.has(id), id).toBe(weapon !== 'sword');
+        for (const id of ['backhand', 'fingerGun', 'handshake'] as const) expect(drawn.has(id), id).toBe(weapon !== 'sword');
+        // Self Starter is the rare one (owner, 2026-12-22): there, but no more than one draw in forty.
+        const rolls = Array.from({ length: 4000 }, (_, i) => pickScene(allowed, f, [], null, i / 4000)?.id);
+        const share = rolls.filter(id => id === 'pullStart').length / rolls.length;
+        if (weapon === 'sword') expect(share).toBe(0);
+        else {
+          expect(share).toBeGreaterThan(0.002);
+          expect(share).toBeLessThan(1 / 40);
+        }
       }
     });
   }

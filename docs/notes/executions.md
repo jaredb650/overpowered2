@@ -2659,18 +2659,30 @@ head. At 1.2 s the thumb drops and it goes off with the Ultramag's report, a rea
 finger (1.74). The smoke is `fx.smokeWisp` with `close`: the ordinary smoke fades out within 0.4 m of the camera.
 
 **Severance Package** (`scenes/handshake.ts`, 150). The right hand is held out across the view, so his own hand is on the near
-side and seen. He looks at it, takes it (0.58) and is shaken twice, nodding. From 0.4 s his right arm is a `LimpArm` driven by the
-player's palm. At 1.2 s the player pushes on the shoulder and keeps the arm (`sever('armR')`). The clasp does not change: the
-torn forearm is stiff in the grip and the upper arm swings loose at the elbow (`wield`). He looks at the stump. At 1.7 s it lands on his face
-and his head goes round three whole times in 0.42 s, slowing down (`whirl`). Whole turns, so that his ragdoll starts at 2.2 s from
-a neck that faces forward. Needs his right arm and his head. Not offered on a Brute, whose hand hangs under
-the edge of the screen.
+side and seen. He looks at it, takes it (0.56) and is shaken twice, nodding. From 0.38 s his right arm is a `LimpArm` driven by the
+player's palm. At 1.12 s the player pushes on the shoulder and keeps the arm (`sever('armR')`). The clasp does not change: the
+torn forearm is stiff in the grip and the upper arm swings loose at the elbow (`wield`). He looks at the stump. At 1.54 s it lands on
+the side of his head, which caves in and goes round three whole times in 0.64 s, slowing down (`whirl`). Whole turns, so that his
+ragdoll starts at 2.22 s from a neck that faces forward. Needs his right arm and his head. Not offered on a Brute, whose hand hangs
+under the edge of the screen.
+
+- *Nothing goes through him.* The player steps back 0.27 m to shake and his elbow is kept down and out from his side, so his forearm
+  is in front of his chest and not in it (it was 10 to 13 cm inside). The torn arm is pushed off his trunk and his head, toward the
+  player (`outside`), and its elbow bends no further than `BEND`.
+- *The crushed side* (`src/gore/stumps/sideCrush.ts`) replaces his head at the hit: his own hood round a crater over the left eye and
+  temple, five pieces of skull driven in, brain in the gap, both ends of the cheekbone. The helmet comes off first.
+- *The eye* on that side is out on a `FaceStrand` made with `swing`: finer steps, a higher top speed and a skull it cannot enter. His
+  head turns up to a radian a frame, so `fling` follows it round the turn in small steps. At the ragdoll the eye is given to
+  `gore.faces.hang`, which keeps it swinging on the falling body until the body is cleared.
+- *The ring of blood* comes off the rim of the wound and off the eye, each drop at the speed it was being carried round
+  (`fx.bloodJetDrop`), one every 0.055 rad, so it thins out as the spin runs down.
 
 **Self Starter** (`scenes/pullStart.ts`, 175). A flat hand opens his belly (0.4), takes hold of a length of gut and pulls it three times
 (0.86, 1.13, 1.45). Two pulls cough; the third catches. He revs up to 1.92 s (`quake`, four steps of `moto_engine_loop`,
 exhaust from the mouth) and leaves straight up at 17 m/s, the player shading their eyes to watch. `Cord` is its own strand of 14 points in
 gore's gut material: fast in the hole and the fist, drawn out thinner as it is pulled, and handed to `gore.ropes` as a loose strand when
 it is thrown away. Not offered on a Brute, whose belly is under the edge of the screen. Under a low ceiling he hits it.
+Rare on purpose (owner, 2026-12-22: "almost too comical"): `weight` 0.15, about one draw in 75 to 90. `pick.test.ts` holds it under one in 40.
 
 ## Creatures (The Sump)
 
