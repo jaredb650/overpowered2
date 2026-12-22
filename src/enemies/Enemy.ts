@@ -342,6 +342,8 @@ export class Enemy implements EnemyInstance {
   nonHostile = false;
   /** Skips normal AI think/behaviour/attack ticks while keeping locomotion, hitboxes, wounds, gore, and ragdoll. */
   scriptedNpc = false;
+  /** Walking with the player, in cuffs: a mission's sweep of everyone left on the map does not take him (campaign/host.ts). */
+  escorted = false;
   /** Optional per-hit filter; returning false drops the hit before any damage, wounds, or reactions. */
   damageFilter: ((d: DamageInfo) => boolean) | null = null;
   /** Optional HUD display name overriding ENEMY_NAMES[id] (e.g. 'HADREK QUIST'). */
@@ -465,6 +467,7 @@ export class Enemy implements EnemyInstance {
     this.tankBlown = false;
     this.nonHostile = false;
     this.scriptedNpc = false;
+    this.escorted = false;
     this.damageFilter = null;
     this.displayName = undefined;
     this.bossSegments = undefined;

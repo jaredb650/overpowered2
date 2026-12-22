@@ -298,20 +298,34 @@ export class GameHost implements MissionHost {
   }
 
   sweep(tag?: string): void {
-    for (let n = this.arrivals.length - 1; n >= 0; n--) {
-      const a = this.arrivals[n]!;
-      if (tag !== undefined && a.tag !== tag) continue;
-      for (let i = a.seat; i < a.men.length; i++) this.runner.unitGone(a.tag, false, '');
-      this.arrivals.splice(n, 1);
-    }
+    for (const t of tag !== undefined ? [tag] : new Set(this.arrivals.map(a => a.tag))) this.callOff(t);
     const { events } = this.ctx;
     const { manager } = this;
     for (const e of [...manager.alive]) {
       if (tag !== undefined && this.tagOf.get(e.uid) !== tag) continue;
+      // A prisoner on the player's arm goes where the player goes.
+      if ((e as Enemy).escorted) continue;
       events.emit('enemy:escaped', { enemy: e });
       manager.withdraw(e as Enemy);
     }
     if (tag === undefined) events.emit('campaign:sweep', {});
+  }
+
+  /** Everyone still up under a tag, written into `out`. */
+  bodies(tag: string, out: Enemy[]): Enemy[] {
+    out.length = 0;
+    for (const e of this.manager.alive) if (this.tagOf.get(e.uid) === tag) out.push(e as Enemy);
+    return out;
+  }
+
+  /** Men ordered under a tag who have not come on yet will not. */
+  callOff(tag: string): void {
+    for (let n = this.arrivals.length - 1; n >= 0; n--) {
+      const a = this.arrivals[n]!;
+      if (a.tag !== tag) continue;
+      for (let i = a.seat; i < a.men.length; i++) this.runner.unitGone(a.tag, false, '');
+      this.arrivals.splice(n, 1);
+    }
   }
 
   drill(tag: string, drill: ActionId): boolean {
