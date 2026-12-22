@@ -557,7 +557,7 @@ export class Kick {
 
     // 4. In the air looking steeply down at a floored man: the head stomp. When single-player executions own finishers, a
     //    tap of F on a prompted target already started the animated finisher, so here F always kicks.
-    const execOwnsFinishers = DevFlags.executions && !c.coop?.world && !c.pvp?.active && !!c.weapons?.meleeHold;
+    const execOwnsFinishers = DevFlags.executions && !c.coop?.world && !c.pvp?.active && c.weapons?.execOwnsStomp === true;
     if (!execOwnsFinishers && !p.grounded && !p.sliding && p.forward.y < -0.45) {
       const stomp = this.findStompTarget(1.9);
       if (stomp) return this.beginStomp(stomp);

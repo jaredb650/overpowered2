@@ -26,8 +26,12 @@
  *   (a panicked man is only offered at arm's length: the player stands 1.5 m from him, not 2.0)
  *   behind  1: he faces away from the player (with `state=floor`: crawling away, the whip snap's way in)
  *
+ *   type may also be a swarm creature (husk, spitter, butcher, bloater, lurker...): the Crucible's rules, no Outpost, every
+ *           scene open to it whatever its allowlist says. States stand, floor (both legs off, crawling), downed, fours, back;
+ *           `fit=0` leaves out its own stand distance and camera height (creatures.ts)
+ *
  * window.__exec: ready (true once he stands in his state), play(kind?, state?), hideView(hide?), orbit(target, yaw, pitch, dist),
- * metrics(), victim() for scripts.
+ * metrics(), victim(), again(kind, state, weapon?) (a fresh creature on a clean floor, for the next scene) for scripts.
  * Frame times for `metrics()` come from the game's own per-frame CPU time (`game.stats().cpuMs`).
  */
 import * as THREE from 'three';
@@ -40,6 +44,9 @@ import type { Outpost } from '../enemies/outpost';
 import { pose, type Soldier } from '../enemies/outpost/soldier';
 import type { ExecId } from '../enemies/outpost/executions/scene';
 import { SCENES } from '../enemies/outpost/executions/registry';
+import { CREATURE_FIT, standIn } from '../enemies/outpost/executions/creatures';
+import { ENEMIES } from '../enemies/data';
+import { bodyTypeOf } from '../enemies/outpost/elite/plan';
 import { HumanoidBone as HB } from '../characters/rig';
 import type { PostureName } from '../characters/animation/postures';
 
@@ -53,9 +60,25 @@ const HOLD_FRAMES = 30;
 
 type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'fours' | 'back' | 'flee' | 'air';
 
+const SOLDIERS: ReadonlySet<EnemyId> = new Set<EnemyId>(['trooper', 'gunner', 'brute', 'rocketeer', 'sniper', 'riot', 'warden']);
+
+/** The few Outpost calls this page makes, answered for a creature: no squad, no gun, no surrender. */
+function creatureYard(enemies: EnemyManager): Outpost {
+  return {
+    executions: enemies.executions,
+    muster: () => ({ leave() {} }),
+    enlistInto: (_: unknown, id: EnemyId, at: THREE.Vector3) => enemies.spawn(id, at),
+    soldierOf: standIn,
+    dropWeapon() {}, dropShield() {}, onSurrender() {},
+    killOutright: enemies.executions.o.killOutright.bind(enemies.executions.o),
+  } as unknown as Outpost;
+}
+
 export default async function executions(params: URLSearchParams): Promise<void> {
+  const type = (params.get('type') ?? 'trooper') as EnemyId;
+  const creature = !SOLDIERS.has(bodyTypeOf(type));
   // Endless Humans' rules (Outpost soldiers) on the Test Range's floor. The contract is read at load, so it is set first.
-  Object.assign(ACTIVE, pickContract('outpost', 'range'));
+  Object.assign(ACTIVE, pickContract(creature ? 'crucible' : 'outpost', 'range'));
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const ctx = await createCtx(canvas);
   const game = new Game(ctx);
@@ -65,14 +88,16 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const enemies = ctx.enemies as unknown as EnemyManager;
   const waves = ctx.waves as unknown as Waves;
   waves.reset();
-  const o = enemies.outpost as Outpost;
+  if (creature) await ctx.characters.load?.([ENEMIES[type].archetype ?? type]);
+  const o = enemies.outpost ?? creatureYard(enemies);
   const x = o.executions;
+  if (creature) x.o.scenesFor = (_, all) => all;
+  if (params.get('fit') === '0') delete (CREATURE_FIT as Partial<Record<EnemyId, unknown>>)[type];
   // Every scene file, the katana's too, whatever KATANA_EXECUTIONS says: this page is where they are built and checked.
   x.scenes = SCENES;
 
-  const kind = (params.get('exec') ?? 'pistol') as ExecId;
+  let kind = (params.get('exec') ?? 'pistol') as ExecId;
   let state = (params.get('state') ?? 'stand') as State;
-  const type = (params.get('type') ?? 'trooper') as EnemyId;
   const side = params.get('cam') === 'side';
   const approach = params.get('approach');
   const facing = approach === 'rear' ? Math.PI : approach === 'left' ? -Math.PI / 2 : approach === 'right' ? Math.PI / 2 : 0;
@@ -82,7 +107,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   x.flingOn = params.get('fling') !== '0';
   // The weapon in hand (the katana's scenes are its own), and the energy blade.
   const bayonet = kind.startsWith('furrow');
-  const weapon = (params.get('weapon') ?? (bayonet ? 'furrow' : null)) as WeaponId | null;
+  let weapon = (params.get('weapon') ?? (bayonet ? 'furrow' : null)) as WeaponId | null;
   if (weapon) {
     ctx.weapons.give(weapon);
     ctx.weapons.switchTo(weapon);
@@ -113,7 +138,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.6)
       : state === 'flee'
         ? new THREE.Vector3(0, 0, VICTIM_AT.z + 2.0)
-        : PLAYER_AT;
+        : PLAYER_AT.clone();
   const phys = params.get('phys') === '1';
   // The HUD's text fades in on real time, which a frozen clock does not stop: hidden unless asked for (or woken, below).
   const ui = document.getElementById('ui');
@@ -147,8 +172,9 @@ export default async function executions(params: URLSearchParams): Promise<void>
 
   // The victim, in a squad of his own; and the grenade's friends behind him.
   const own = o.muster(1, victimAt.clone());
-  const e = o.enlistInto(own, type, victimAt.clone());
-  if (!e) throw new Error('executions sandbox: no victim spawned');
+  const born = o.enlistInto(own, type, victimAt.clone());
+  if (!born) throw new Error('executions sandbox: no victim spawned');
+  let e = born;
   if (params.get('helmet') === '0') {
     // Start with the headgear already gone, including its armour hit region.
     (e.char as { shedHeadgear?(out: THREE.Object3D[]): number }).shedHeadgear?.([]);
@@ -159,7 +185,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       return false;
     });
   }
-  const s = o.soldierOf(e)!;
+  let s = o.soldierOf(e)!;
   const friends: Soldier[] = [];
   if (squad) {
     const q = o.muster(4, new THREE.Vector3(0, 0, VICTIM_AT.z - 12));
@@ -288,7 +314,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
     if (st === 'air') {
       b.condition = 'healthy';
     } else if (st === 'stand') {
-      b.condition = 'mortal';
+      if (creature) e.health = e.maxHealth * 0.35;
+      else b.condition = 'mortal';
       b.mortalUntil = Infinity;
       b.nextStumble = Infinity;
       if (weapon === 'sword' && !armed && shield !== '1' && s.weapon !== 'none') o.dropWeapon(s, false);
@@ -308,7 +335,11 @@ export default async function executions(params: URLSearchParams): Promise<void>
       s.state = 'panicked';
       if (weapon === 'sword' && !armed && shield !== '1' && s.weapon !== 'none') o.dropWeapon(s, false);
     } else if (st === 'floor') {
-      b.floored = true;
+      if (creature) {
+        for (const region of ['shinL', 'shinR'] as const) {
+          enemies.model.sever(e, region, { amount: 0, type: 'slash', point: e.position.clone(), dir: new THREE.Vector3(1, 0, 0), force: 20, source: 'lab', region }, null);
+        }
+      } else b.floored = true;
     } else if (st === 'fours') {
       // Start inside the real prone recovery and hold it for the sandbox's settle time.
       e.health = Math.max(1, Math.round(e.maxHealth * .45));
@@ -353,9 +384,11 @@ export default async function executions(params: URLSearchParams): Promise<void>
   let at = 0;
   let firstScene = -1;
   let frames = 0;
+  let settle = SETTLE_FRAMES;
   const api = {
     ready: false,
-    ctx, game, o, x, s,
+    ctx, game, o, x,
+    get s() { return s; },
     victim: () => e,
     /** Hides (or restores) the player's gun, viewmodel, and HUD. */
     hideView(hide = true): void {
@@ -397,6 +430,37 @@ export default async function executions(params: URLSearchParams): Promise<void>
     wake(): void {
       awake = true;
       showHud(true);
+    },
+    /** A fresh victim (creatures only) for another scene on the same page: `ready` goes false until it stands in its state. */
+    again(k: ExecId, st: State, w: WeaponId | null = null): void {
+      if (!creature) throw new Error('executions sandbox: again() is for creatures');
+      x.reset();
+      enemies.reset();
+      ctx.gore.clear?.();
+      const next = enemies.spawn(type, victimAt.clone());
+      if (!next) throw new Error('executions sandbox: no victim spawned');
+      e = next;
+      s = standIn(e);
+      s.clear();
+      s.weapon = 'none';
+      kind = k;
+      weapon = w ?? 'smg';
+      ctx.weapons.give(weapon);
+      ctx.weapons.switchTo(weapon);
+      if (weapon === 'furrow') {
+        ctx.weapons.grantMod?.('furrowBayonet');
+        ctx.weapons.fitMod?.('furrowBayonet', true);
+      }
+      holding = true;
+      awake = false;
+      api.ready = false;
+      // The page is warm by now: long enough to land, and for the pose to reach the bones.
+      settle = 50;
+      frames = downedLandedFrames = downedReadyFrames = 0;
+      positionedForDowned = false;
+      playerAt.set(0, 0, VICTIM_AT.z + (st === 'back' ? 1.6 : 2));
+      ctx.camera.setSeat(null);
+      putInState(st);
     },
     /** Starts the scene, exactly as a tap of F does. */
     play(k: ExecId = kind, st?: State): boolean {
@@ -476,7 +540,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     }
     const downedOk = state !== 'downed' || downedReadyFrames >= 25;
     // A dive starts above him. All other scenes wait until the player has reached the ground.
-    if (holding && frames > (state === 'air' ? 55 : SETTLE_FRAMES) && downedOk && (state === 'air' || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
+    if (holding && frames > (state === 'air' ? 55 : settle) && downedOk && (state === 'air' || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
     const k = at % RING;
     // The game's own last frame CPU time, read directly (`stats()` builds an object every call).
     ms[k] = (game as unknown as { cpuMs: number }).cpuMs;

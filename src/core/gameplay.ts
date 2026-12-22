@@ -337,6 +337,8 @@ export interface WeaponSystem extends GameSystem {
   readonly kickingIn?: boolean;
   /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
   meleeHold?: MeleeHold | null;
+  /** Set where every grounded finisher is a scene (soldiers' executions): F with nobody prompted always kicks, never stomps. */
+  execOwnsStomp?: boolean;
   /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */
   readonly meleeHeld?: number;
   /** A grenade is cooking in the hand. Unset on a stand-in weapon system. */

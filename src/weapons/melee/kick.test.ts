@@ -326,15 +326,24 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
       expect(underfoot.hits.every(h => h.source !== 'stomp')).toBe(true);
     }
 
-    // 3) When single-player executions own finishers (`weapons.meleeHold` set, not offered), Kick NEVER hijacks into stomp.
+    // 3) When single-player executions own finishers (`weapons.execOwnsStomp`, nobody offered), Kick NEVER hijacks into stomp.
     setup('smg');
     r.player.forward.set(0, -1.35, -1.6).normalize();
     kickCalls.length = 0;
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
     makeGroundedDummy(0, -1.6, 'downed', 0.25, 50);
     r.weapons.meleeHold = { offer: () => false, begin: vi.fn() };
+    r.weapons.execOwnsStomp = true;
     press('melee');
     expect(kickCalls).toEqual(['kick']);
+    // 4) A hold with no such claim (the Juggernaut's, in every swarm mode) leaves the plain stomp alone.
+    r.weapons.execOwnsStomp = false;
+    setup('smg');
+    r.player.forward.set(0, -1.35, -1.6).normalize();
+    kickCalls.length = 0;
+    makeGroundedDummy(0, -1.6, 'downed', 0.25, 50);
+    press('melee');
+    expect(kickCalls).toEqual(['stomp']);
     r.weapons.meleeHold = null;
   });
 

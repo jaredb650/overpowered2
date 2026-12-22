@@ -34,6 +34,8 @@ import { SHIELD_TUNING } from './shieldRules';
 import { Director } from './director';
 import { Enemy } from './Enemy';
 import { JuggernautExecutions } from './juggernaut/executions';
+import { Executions } from './outpost/executions';
+import { CreatureHost, executingOn } from './outpost/executions/creatures';
 import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
@@ -254,6 +256,8 @@ export class EnemyManager implements EnemySystem {
 
   /** The human faction's rules. Null on every other contract, which is what keeps the swarm game as it is. */
   readonly outpost: Outpost | null;
+  /** F's scenes: the Outpost's own, or with no Outpost the creatures' (outpost/executions/creatures.ts). */
+  readonly executions: Executions;
   readonly juggernautExecutions: JuggernautExecutions;
   /** Overtime Linked Pair controller (runs in Overtime and on the Test Range). */
   readonly linkedPairs: LinkedPairSystem;
@@ -335,6 +339,7 @@ export class EnemyManager implements EnemySystem {
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
+    this.executions = this.outpost?.executions ?? new Executions(this.w, new CreatureHost(this.w, this));
     this.juggernautExecutions = new JuggernautExecutions(this.w);
     this.linkedPairs = new LinkedPairSystem(ctx, this);
     setActiveLinkedPairSystem(this.linkedPairs);
@@ -360,6 +365,7 @@ export class EnemyManager implements EnemySystem {
     // A bayonet's stab or charge is not a round past anyone's head (weapons/bayonet.ts).
     ctx.events.on('weapon:fired', e => { if (!bladeNotShot(e)) this.onShot(e.origin, e.dir, e.weapon); });
     this.outpost?.init();
+    if (!this.outpost && ctx.weapons) this.executions.init();
     this.juggernautExecutions.init();
     this.vehicles?.init();
     // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on
@@ -388,6 +394,7 @@ export class EnemyManager implements EnemySystem {
   }
 
   reset(): void {
+    if (!this.outpost) this.executions.reset();
     this.juggernautExecutions.reset();
     for (let i = this.alive.length - 1; i >= 0; i--) {
       const e = this.alive[i]!;
@@ -812,6 +819,7 @@ export class EnemyManager implements EnemySystem {
     director.beginFrame();
     director.updateSight(this.alive);
     this.outpost?.update(dt);
+    if (!this.outpost) this.executions.update();
     this.juggernautExecutions.update();
     updateOpticGlows(this.ctx);
     this.linkedPairs.update(dt);
@@ -844,7 +852,7 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < list.length; i++) {
       const e = list[i]!;
       // An execution's man moves on the player's clock, so a world slowed by an earlier Focus does not split the two bodies.
-      if (e.alive && e !== this.juggernautExecutions.victim) this.updateEnemy(e, e.scriptedNpc && soldierOf(e)?.executing ? ctx.time.playerDt : dt);
+      if (e.alive && e !== this.juggernautExecutions.victim) this.updateEnemy(e, e.scriptedNpc && executingOn(e) ? ctx.time.playerDt : dt);
     }
     if (ctx.coop?.world) {
       ctx.coop.world.targetPlayer = null;
@@ -1053,7 +1061,7 @@ export class EnemyManager implements EnemySystem {
     } else if (e.boss?.drive) {
       e.boss.drive(e, w, dt);
       if (!e.alive) return;
-    } else if (!(e.scriptedNpc && soldierOf(e)?.executing) && (this.seared(e) || e.burnCollapseAt > 0)) {
+    } else if (!(e.scriptedNpc && executingOn(e)) && (this.seared(e) || e.burnCollapseAt > 0)) {
       updateMovement(e, w, dt, this.alive);
       updateContact(e, w);
       if (e.downed) return;
@@ -1330,7 +1338,7 @@ export class EnemyManager implements EnemySystem {
     // and the burning through alike. The one hook the burn-down-to-the-bone work reads.
     dt *= e.burnRate;
     // Keep the flames visible, but let the finisher own the victim until release. No roll, collapse or spread mid-scene.
-    if (e.scriptedNpc && soldierOf(e)?.executing) {
+    if (e.scriptedNpc && executingOn(e)) {
       this.burnLook(e, dt, skin);
       return;
     }
@@ -1646,7 +1654,7 @@ export class EnemyManager implements EnemySystem {
 
   /** `aiming`, `feet` and `eye` are the player's unless a co-op guest's copy says who it is after (`placeReplica`). */
   private animate(e: Enemy, dt: number, aiming = e.attack !== null || e.face === 'player', feet: THREE.Vector3 = this.player.position, eye: THREE.Vector3 = this.player.eye): void {
-    if (e.scriptedNpc && this.outpost?.executions.ownsPose(e)) return;
+    if (e.scriptedNpc && this.executions.ownsPose(e)) return;
     const near = e.dist < 26 ? 0 : e.dist < 60 ? 1 : 2;
     // Bosses stay at full rate: their footfalls shake the camera, and a skipped frame is a skipped plant.
     // Off-screen enemies beyond 18 m freeze at LOD 3; closer ones behind/beside the player keep animating for shadows.
@@ -1689,7 +1697,7 @@ export class EnemyManager implements EnemySystem {
     if (e.eliteBody) tickEliteBody(e, dt, this.ctx);
     const view = this.localView(e);
     const drawn = e.isBoss ? e.lod : view.lod;
-    if (!s?.executing && (DevFlags.boxer || e.burnSurvivor) && !isGuest(this.ctx)) this.burnPose(e);
+    if (!executingOn(e) && (DevFlags.boxer || e.burnSurvivor) && !isGuest(this.ctx)) this.burnPose(e);
     // On its muscles (stage 4a) gore runs the animator, against where `place` said it stands, and the bones are the body's.
     if (!e.physical) e.char.anim.update(dt, drawn);
     // A motion of the whole body over the animation (an Elite's roll, outpost/elite/survivalStunts.ts).
@@ -1876,7 +1884,7 @@ export class EnemyManager implements EnemySystem {
     if (!e.alive || e.isBoss || e.def.machine || e.def.mass > HOP_OVER.maxMass) return false;
     if (e.burning > 0 || e.carried || e.downed || e.frozen > 0 || e.entrance !== 'none' || e.dying > 0) return false;
     const s = soldierOf(e);
-    if (s?.executing || s?.collared) return false;
+    if (executingOn(e) || s?.collared) return false;
     if (e.stagger > HOP_OVER.staggerLeft || e.shieldBroken > 0 || e.rising > 0) return true;
     if (!s) return false;
     return s.injuries.concussedUntil > this.w.now || s.surrendered || s.fate === 'surrender' || s.corner === 'cower' || s.cuffed;
@@ -2407,9 +2415,10 @@ export class EnemyManager implements EnemySystem {
   private flushRecycle(): void {
     // The player can still be recovering after the blast. Keep the event subject stable through execution:end.
     const held = this.juggernautExecutions.victim;
+    const creature = this.outpost ? undefined : this.executions.victim?.e;
     let keep = 0;
     for (const e of this.recycle) {
-      if (e === held) this.recycle[keep++] = e;
+      if (e === held || e === creature) this.recycle[keep++] = e;
       else this.pool.release(e);
     }
     this.recycle.length = keep;

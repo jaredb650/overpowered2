@@ -8,6 +8,7 @@ scene. Plan and contract: `docs/proposals/executions-build.md`; spec: `docs/prop
 (the core) really built, with its numbers. Each later stage adds its own section at the end.
 
 Single player only. No slow motion, no hit-stop. Head stomps and kicks are unchanged (`Kick.ts` is not edited).
+The same system also runs on the swarm's creatures: see "Creatures (The Sump)" at the end.
 
 ## Stage A: the core
 
@@ -2670,3 +2671,55 @@ the edge of the screen.
 exhaust from the mouth) and leaves straight up at 17 m/s, the player shading their eyes to watch. `Cord` is its own strand of 14 points in
 gore's gut material: fast in the hole and the fist, drawn out thinner as it is pulled, and handed to `gore.ropes` as a loose strand when
 it is thrown away. Not offered on a Brute, whose belly is under the edge of the screen. Under a low ceiling he hits it.
+
+## Creatures (The Sump)
+
+Executions used to exist only where there is an Outpost, so no creature could be executed, and the plain stomp was dead in
+every swarm mode too: `Kick` stood back whenever `weapons.meleeHold` was set, and the Juggernaut's system sets it everywhere.
+`Kick` now asks `weapons.execOwnsStomp`, which only a live `Executions` turns on.
+
+**Who gets what.** In a mode without an Outpost, `EnemyManager` owns the `Executions` through `CreatureHost`
+(`executions/creatures.ts`). The head stomp works on everything with a head that is no boss, machine or hound, in every
+swarm mode, The Crucible included. The other scenes need a Sump contract and a place in `CREATURE_SCENES`, an allowlist by body:
+**a new scene never reaches a creature until someone has watched it there and written its id in.** The gates, the prompt, the
+reward and "single player only" are the soldiers'. Not targets: bosses (misprint, titan, remainder, Juggernaut), the hound (its
+own system), anything pinned, carried, scripted, airborne or still making its entrance (a hanging lurker). In co-op the plain stomp stays.
+
+**Not a soldier.** A creature gets a blank `Soldier` record that only the scenes read (`standIn`). It is never enlisted, so
+`soldierOf` stays undefined and its brain, wounds and morale know nothing of it. Ask `executingOn(e)`, not `soldierOf(e)?.executing`,
+when code must leave a body alone during its scene.
+
+**No bursting on the player.** Spitter, butcher, bloater, howler, bomber and burner carry a tank that bursts at death (the bloater: 115 in 6 m).
+`blowTank` (`src/enemies/damage.ts`) does nothing for a creature killed by a scene, then or later. The rest of the time it bursts as before.
+
+**Fit.** `CREATURE_FIT` holds how much further ahead of its feet (m) and higher (m) each creature carries its head than a trooper; the
+player's distance and eye height move with it. Husk +0.20/-0.12, spitter +0.22/-0.22, butcher +0.20/+0.25, bloater +0.10/+0.09,
+howler +0.12/-0.02, lurker +0.38/0, turned Bailiff +0.03/+0.05, bomber +0.08/-0.05, burner 0/+0.06, leaper +0.18/-0.26,
+stalker +0.08/0, haywire clone 0/0.
+
+**What was watched.** Every scene that can start on a creature was filmed on each body, first person and from the side. "All" below means
+every scene of the row that existed on 2026-12-22. Never possible on a creature: `whipSnap`, `katanaDisarm` (needs a gun in the
+victim's hands), `takedownBrute`, `airTakedown`, Instinct (soldiers only). The stomp is on for every body.
+
+| Body | On | Off, and why |
+|---|---|---|
+| Husk | All | |
+| Turned Bailiff | All but one | `spearHand`: the camera cuts into the helmet |
+| Haywire clone | All but three | `spearHand`: the camera cuts into the second head. `takedownStab`, `takedownSlit`: the player's arm passes through the spare arm |
+| Leaper | All but three | `backhand`, `katanaBash`: the snout is swapped for a flat human face. `takedownSlit`: the back spines go through the player's arm |
+| Spitter | All but seven | `spearHand`: the sacs fill the camera. `grenade`: tank. `foursStock`, `foursPistol`: the gun goes through the sacs. Takedowns: the back is all sacs |
+| Howler | All but eight | `spearHand`, `faceDent`, `backhand`, `katanaBash`: the horn tears or stretches. `grenade`: tank. `floorPistol`, `floorKnife`: the horn fills the view. `furrowReap`: the horn stops the blade |
+| Stalker | All but five | `spearHand`: helmet and arm blade cut the camera. `floorPistol`, `floorKnife`: its arm blades swing up through the camera. `takedownStab`, `takedownSlit`: they sweep through the player's arm |
+| Lurker | All but eight | `knife`, `spearHand`: a back limb covers the camera. `backhand`, `katanaBash`: the mouth is swapped for a human face. `furrowReap`: the head whips upside down and the stock misses. Takedowns: skull and back limbs fill the camera |
+| Butcher | All but nine | `spearHand`: the camera is inside the body. `grenade`: tank. `boneSpear`: tears off the cleaver or hook arm. `katanaBash`: the mask folds into the chest. `katanaYSplit`: the cleaver hides the cut. `claymoreStake`: did not start on the lying body, never seen. Takedowns: never on this body |
+| Burner | All but ten | `boneSpear`: the gun arm's sleeve stretches. `grenade`: tank. `spearHand`: the camera cuts into the helmet. `katanaDraw`: the tanks vanish in sight. `katanaFours`, `claymoreFours`, `furrowFours`: the blade goes through the tanks. Takedowns: the tanks are the back (not filmed) |
+| Bloater | `headRip`, `faceDent`, `headChop`, `backhand`, `floorKnife`, `foursFace`, `katanaFours`, `claymoreFours`; standing blade scenes but `katanaBehead`; `claymoreAnvil`, `furrowChop` | `pistol`, `knife`, `foursStock`, `foursPistol`, `furrowFours`, `floorPistol`: gun or hand goes into the belly, the grille or a vent. `boneSpear`, `spearHand`, `katanaStab`: the camera is in the flesh. `grenade`: tank. `katanaBehead`, `katanaReversal`: the body hides the head. `claymoreStake`, `furrowPin`: the blade or hand meets belly or cyst, not chest. Takedowns: never on this body |
+| Bomber | `pistol`, `knife`, `boneSpear`, `faceDent`, `headChop`, `backhand`, `floorPistol`, `floorKnife`, `foursFace`, `foursPistol`, `katanaFace`, `katanaYSplit`, `claymoreReaper`; standing Furrow scenes but `furrowCrosscut`; all blade scenes on a lying body | `headRip`, `katanaBehead`, `spearHand`: the cylinder is in the way. `grenade`: tank. `foursStock`, `katanaFours`, `claymoreFours`, `furrowFours`: through the steel cylinder. The other katana and claymore scenes, `furrowCrosscut`: a cut through the body makes the cylinder vanish in sight. Takedowns: the cylinder is the back |
+
+A cut through the body drops whatever is fixed to it (the stalker's arm blades, the burner's tanks, the clone's gun). That is how
+slicing treats attached parts everywhere, not something the scenes do.
+
+**Tools.** `/?sandbox=executions&type=<creature>&exec=<id>&state=<stand|floor|downed|fours|back>` opens any scene on a creature,
+allowed or not. `tools/scripts/exec-creatures.mjs` films a set of scenes on a creature as a contact sheet (first person and side,
+with the numbers); `tools/scripts/exec-creatures-live.mjs` kills creatures in a real level with a real press of F. Tests:
+`executions/creatures.test.ts`.

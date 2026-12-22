@@ -62,6 +62,7 @@ import { sharedHarpoonGeometry, sharedHarpoonMaterial } from '../weapons/harpoon
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
 import { FIRE_CONTACT, FLAME_SOURCES, slowBurns } from './slowBurn';
+import { executingOn } from './outpost/executions/creatures';
 import { soldierOf } from './outpost/soldier';
 import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
@@ -2444,6 +2445,8 @@ export class DamageModel {
    * another is a smaller thing: a full tank at the player's feet for a kill they had no part in would be a free death.
    */
   blowTank(e: Enemy, d: DamageInfo): void {
+    // A creature never bursts on the hands that are executing it (outpost/executions/creatures.ts).
+    if (!soldierOf(e) && executingOn(e)) return;
     const { ctx } = this.w;
     const t = e.def.tank!;
     e.tankBlown = true;
