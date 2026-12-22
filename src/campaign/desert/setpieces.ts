@@ -1742,7 +1742,7 @@ export class DesertSetpieces implements SetpiecesController {
     if (player?.alive && !player.parked && under(player.position, 13.2) && player.position.z > -55.7) {
       _v.copy(player.position);
       _v.y += 1;
-      player.takeDamage({ amount: Math.min(40, Math.max(0, player.health - 1)), from: _v.clone(), type: 'crush', source: 'water_tower' });
+      player.takeDamage({ amount: Math.min(40, Math.max(0, player.health - 1)), from: _v.clone(), type: 'crush', source: 'structural_collapse' });
       player.teleport(_v2.set(clamp(player.position.x, -10, 10), 0.05, -46.4), player.yaw);
     }
   }

@@ -621,7 +621,7 @@ describe('DesertSetpieces (Mission 5 — Desert Raid)', () => {
     // The wreck is solid from this moment: he used to be left standing inside it.
     expect(env.player.position.z).toBeGreaterThan(PUMP_YARD.blockedStreetCenter[2] + 3.6);
     expect(env.player.alive).toBe(true);
-    expect(env.playerDamages.map(d => d.source)).toEqual(['water_tower']);
+    expect(env.playerDamages.map(d => d.source)).toEqual(['structural_collapse']);
   });
 
   it('fills the sewer once the tower is down, kills its lamps as the player passes, and pushes him north without hurting him', () => {
