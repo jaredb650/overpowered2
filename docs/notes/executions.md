@@ -2645,3 +2645,28 @@ Dismissed and the face dent and knee both use the soldier's original head surfac
 behind that opening. The two scenes share the shattered geometry, with a second swinging eye only in Dismissed.
 Use `/?sandbox=executions&exec=backhand&helmet=0` or `exec=faceDent` with the same flag to check without a helmet.
 The trooper's glowing eye slit and respirator are part of his base mesh and stay on until the punch.
+
+## The three gags: You're Fired, Severance Package, Self Starter
+
+Bare-hand scenes for standing and kneeling men, 2.4 s each, in the shared pool (every weapon but the blades that own their
+pool). Sandbox ids `fingerGun`, `handshake`, `pullStart`. `scenes/gags.test.ts` checks the reach, the head's turns and the cord.
+
+**You're Fired** (`scenes/fingerGun.ts`, 125). Collar in the left hand; the right folds into a gun beside his face (0.44 s), the
+thumb goes back (0.56) and the fingertip goes to his forehead (0.76). He sees that it is a finger, stops shaking and tips his
+head. At 1.2 s the thumb drops and it goes off with the Ultramag's report, a real muzzle flash from the fingertip and
+`gore.kneeBurstHead`. He is dead on his feet (`ragdollAt` 1.98), held by the collar, while the player blows the smoke off the
+finger (1.74). The smoke is `fx.smokeWisp` with `close`: the ordinary smoke fades out within 0.4 m of the camera.
+
+**Severance Package** (`scenes/handshake.ts`, 150). The right hand is held out across the view, so his own hand is on the near
+side and seen. He looks at it, takes it (0.58) and is shaken twice, nodding. From 0.4 s his right arm is a `LimpArm` driven by the
+player's palm. At 1.2 s the player pushes on the shoulder and keeps the arm (`sever('armR')`). The clasp does not change: the
+torn forearm is stiff in the grip and the upper arm swings loose at the elbow (`wield`). He looks at the stump. At 1.7 s it lands on his face
+and his head goes round three whole times in 0.42 s, slowing down (`whirl`). Whole turns, so that his ragdoll starts at 2.2 s from
+a neck that faces forward. Needs his right arm and his head. Not offered on a Brute, whose hand hangs under
+the edge of the screen.
+
+**Self Starter** (`scenes/pullStart.ts`, 175). A flat hand opens his belly (0.4), takes hold of a length of gut and pulls it three times
+(0.86, 1.13, 1.45). Two pulls cough; the third catches. He revs up to 1.92 s (`quake`, four steps of `moto_engine_loop`,
+exhaust from the mouth) and leaves straight up at 17 m/s, the player shading their eyes to watch. `Cord` is its own strand of 14 points in
+gore's gut material: fast in the hole and the fist, drawn out thinner as it is pulled, and handed to `gore.ropes` as a loose strand when
+it is thrown away. Not offered on a Brute, whose belly is under the edge of the screen. Under a low ceiling he hits it.

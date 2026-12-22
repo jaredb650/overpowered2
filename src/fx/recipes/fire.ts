@@ -13,6 +13,7 @@ import { FIRE, SPARK } from '../palette';
 const SOOT = hot(0x807c78, 0.92);
 const SOOT_GREY = hot(0x989ca2, 0.92);
 const WISP = hot(0xb2b8c0, 0.92);
+const PALE = hot(0xdfe4ec, 0.92);
 const GLOW = hot(0xff791a, 0.32);
 
 /**
@@ -35,10 +36,17 @@ export function flameLick(core: FxCore, x: number, y: number, z: number, size: n
   }
 }
 
-/** A thin thread of smoke off something that has stopped burning. `strength` 0..1 thins it as it goes cold. */
-export function smokeWisp(core: FxCore, x: number, y: number, z: number, size: number, strength: number): void {
+/**
+ * A thin thread of smoke off something that has stopped burning. `strength` 0..1 thins it as it goes cold. `close`: a short
+ * pale puff at the player's own hands, not faded by the camera being next to it, drifting that way (m/s).
+ */
+export function smokeWisp(core: FxCore, x: number, y: number, z: number, size: number, strength: number, close?: { x: number; y: number; z: number }): void {
   const s = core.smoke;
   const w = size * rand(0.7, 1.1);
+  if (close) {
+    core.puffs.begin(PALE, 0.4 * strength, core.birth, rand(0.5, 0.8), w * 0.4, w * 2.2, 1.6, 0.24, 0.2, SmokeMode.Wisp).add(x, y, z, close.x, close.y, close.z, rand(-1, 1));
+    return;
+  }
   // Narrow and tall: it climbs faster than it spreads, so it reads as a thread and not as a cloud.
   s.begin(Math.random() < 0.4 ? SOOT_GREY : WISP, 0.14 + 0.18 * strength, core.birth, rand(2, 3.2), w * 0.45, w * rand(1.5, 2.1), 0.5, 1.3, 0.28, SmokeMode.Soot);
   s.add(x, y, z, rand(-0.08, 0.08), rand(0.5, 0.9), rand(-0.08, 0.08), rand(-0.5, 0.5));

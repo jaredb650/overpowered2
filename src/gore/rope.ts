@@ -293,6 +293,9 @@ export class RopeField {
     if (this.coils) for (const r of this.ropes) r.bend = new RopeBend(RopeTuning.points);
   }
 
+  /** The gut material, for a strand that somebody else draws (the pull start's cord). */
+  get material(): THREE.Material | null { return (this.mesh?.material as THREE.Material | undefined) ?? null; }
+
   /** Builds the one mesh. At load, so the first gib does not compile a program. */
   ensure(): void {
     if (this.mesh) return;

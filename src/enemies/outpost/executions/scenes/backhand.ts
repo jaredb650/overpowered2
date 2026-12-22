@@ -8,25 +8,25 @@ import { packPose } from '../../../../weapons/viewmodels/arms';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import type { ExecScene, HandKey, SceneApi, V3, VictimPoint } from '../scene';
 
-const fist = packPose({
+export const fist = packPose({
   thumb: [1.05, 0.85, 0.72, 0.55],
   index: [1.38, 1.58, 1.12, 0.02], middle: [1.42, 1.62, 1.15, 0],
   ring: [1.46, 1.64, 1.16, -0.02], pinky: [1.48, 1.64, 1.16, -0.04],
 });
-function view(t: number, view: V3, palm: V3, fingers: V3, pose: Float32Array, hold?: HandKey['hold']): HandKey {
+export function view(t: number, view: V3, palm: V3, fingers: V3, pose: Float32Array, hold?: HandKey['hold']): HandKey {
   return { t, at: { view }, palm, fingers, pose, hold };
 }
-function on(t: number, on: VictimPoint, off: V3, palm: V3, fingers: V3, pose: Float32Array, hold?: HandKey['hold']): HandKey {
+export function on(t: number, on: VictimPoint, off: V3, palm: V3, fingers: V3, pose: Float32Array, hold?: HandKey['hold']): HandKey {
   return { t, at: { on, off }, palm, fingers, pose, hold };
 }
-const low = (t: number, side: number) => view(t, [side * 0.27, -0.61, -0.32],
+export const low = (t: number, side: number) => view(t, [side * 0.27, -0.61, -0.32],
   [-side * 0.7, 0.1, -0.6], [-side * 0.16, 0.52, -0.84], HANDS.relaxed);
-const collar = (t: number) => on(t, 'collar', [-0.09, 0, 0.045], [0.4, -0.35, -0.85], [0.22, 0.81, -0.54], HANDS.foregrip, true);
+export const collar = (t: number) => on(t, 'collar', [-0.09, 0, 0.045], [0.4, -0.35, -0.85], [0.22, 0.81, -0.54], HANDS.foregrip, true);
 const down: V3 = [-0.18, -0.97, -0.12];
 const ahead: V3 = [-0.08, 0.08, -0.99];
-const guard = { hands: 1, x: 0.28, y: -0.14, z: 0.24, flare: 0.64, tremble: 1 };
-const slack = { hands: 1, x: 0.31, y: -0.61, z: 0.12, flare: 0.54 };
-function stripHelmet(api: SceneApi): void {
+export const guard = { hands: 1, x: 0.28, y: -0.14, z: 0.24, flare: 0.64, tremble: 1 };
+export const slack = { hands: 1, x: 0.31, y: -0.61, z: 0.12, flare: 0.54 };
+export function stripHelmet(api: SceneApi): void {
   const head = api.point('head', new Vector3());
   const dir = api.bodyDir([0, 0.12, -1], new Vector3()).normalize();
   api.burstPlatesAlong?.(head.clone().addScaledVector(dir, -0.23), head.addScaledVector(dir, 0.23), dir);

@@ -456,6 +456,15 @@ function handQuatWorld(ctx: SceneApi['ctx'], q: THREE.Quaternion, out: THREE.Qua
   return out.copy(_qCam).multiply(_qAux).multiply(q);
 }
 
+/** Either palm's centre and turn in the world this frame, for a scene that holds something in it. */
+export function palmWorld(api: SceneApi, side: 'L' | 'R', pos: THREE.Vector3, quat: THREE.Quaternion): void {
+  updateFpCamera(api.ctx);
+  const h = api.hand(side);
+  palmOf(h.position, h.quaternion, _palmV);
+  viewToWorld(api.ctx, _palmV, pos);
+  handQuatWorld(api.ctx, h.quaternion, quat);
+}
+
 /** The right palm's centre in the world this frame (`_palmW`) and the hand's turn there (`_handQW`). Needs `updateFpCamera`. */
 function rightPalmWorld(api: SceneApi): void {
   const h = api.hand('R');
@@ -468,13 +477,13 @@ function rightPalmWorld(api: SceneApi): void {
 }
 
 /** Safely extracts the underlying `LooseLimb` from `api.limb.handle`, or null in mock tests. */
-function looseOf(api: SceneApi): LooseLimbLike | null {
+export function looseOf(api: SceneApi): LooseLimbLike | null {
   const h = api.limb?.handle as LooseLimbLike | undefined;
   return h && h.rag && h.piece ? h : null;
 }
 
 /** True only while the severed limb's Rapier ragdoll is live (`sinking < 0`, not frozen/sinking after `wave:clear` sweep). */
-function looseLive(loose: LooseLimbLike | null): loose is LooseLimbLike {
+export function looseLive(loose: LooseLimbLike | null): loose is LooseLimbLike {
   return !!loose && (loose.sinking === undefined || loose.sinking < 0) && loose.rag?.active !== false;
 }
 
@@ -516,7 +525,7 @@ export function neckStrain(t: number): number {
 }
 
 /** Compares two quaternions up to sign/small epsilon (detects whether the animator overwrote bone pose this frame). */
-function quatNear(a: THREE.Quaternion, b: THREE.Quaternion): boolean {
+export function quatNear(a: THREE.Quaternion, b: THREE.Quaternion): boolean {
   return Math.abs(a.dot(b)) > 0.9999;
 }
 

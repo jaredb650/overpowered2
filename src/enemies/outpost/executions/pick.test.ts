@@ -146,7 +146,7 @@ describe('approach-aware standing picks', () => {
   });
 });
 
-describe('Dismissed in the shared pool', () => {
+describe('Dismissed and the three gags in the shared pool', () => {
   for (const weapon of ['smg', 'shotgun', 'ultramag', 'knife', 'fists', 'sword'] as const) {
     it(`draws from the right pool with ${weapon} in hand`, () => {
       for (const body of ['stand', 'kneel'] as const) {
@@ -154,7 +154,7 @@ describe('Dismissed in the shared pool', () => {
         const allowed = allowedScenes(SCENES, f);
         // Exercise the normal weighted draw, without a sandbox override.
         const drawn = new Set(Array.from({ length: 128 }, (_, i) => pickScene(allowed, f, [], null, i / 128)?.id));
-        expect(drawn.has('backhand')).toBe(weapon !== 'sword');
+        for (const id of ['backhand', 'fingerGun', 'handshake', 'pullStart'] as const) expect(drawn.has(id), id).toBe(weapon !== 'sword');
       }
     });
   }

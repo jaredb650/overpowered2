@@ -505,8 +505,8 @@ class Fx implements FxSystem {
     flameLick(this.core, position.x, position.y, position.z, size, heat);
   }
 
-  smokeWisp(position: THREE.Vector3, size: number, strength = 1): void {
-    smokeWisp(this.core, position.x, position.y, position.z, size, strength);
+  smokeWisp(position: THREE.Vector3, size: number, strength = 1, close?: THREE.Vector3): void {
+    smokeWisp(this.core, position.x, position.y, position.z, size, strength, close);
   }
 
   fireGlow(position: THREE.Vector3, radius: number, strength = 1): void {

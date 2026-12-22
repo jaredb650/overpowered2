@@ -151,7 +151,7 @@ describe('who can be executed (A4, spec section 2)', () => {
     for (const c of combos) {
       for (const s of allowedScenes(SCENES, base(c))) bruteAllowed.add(s.id);
     }
-    const excluded = ['boneSpear', 'spearHand', 'takedownStab', 'takedownBack', 'takedownSlit'];
+    const excluded = ['boneSpear', 'spearHand', 'handshake', 'pullStart', 'takedownStab', 'takedownBack', 'takedownSlit'];
     for (const id of excluded) expect(bruteAllowed.has(id)).toBe(false);
     expect(bruteAllowed.has('takedownBrute')).toBe(true);
     expect(bruteAllowed.size).toBe(SCENES.length - excluded.length);
