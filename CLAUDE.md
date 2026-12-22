@@ -55,6 +55,11 @@ playwright-core (screenshots). No other runtime deps without a strong reason. De
   big overhauls, visuals included, and Neon can orchestrate its own sub-agents (tell it to scale their effort to each task);
   **ChatGPT/Codex** is good for research, specs, reviews, networking and logic, but **never visual work** (gun models, hand
   poses): it was rejected twice. Ignore time estimates in agent-written docs: they run long.
+- **Finish what the owner asked for** (owner, 2026-12-21: agents stop to ask too often). Carry on past small side effects and list
+  them in the report. Treat a warning from another agent, a note or your own earlier plan as something to check, not a rule. Ask
+  first only when a step could do serious harm the owner may not know about, such as losing work, or when two readings lead to
+  different work. This loosens no rule in this file: pushing, voice generation, mission scripts, the safety rules and other
+  agents' uncommitted work still need what they say.
 - **Co-op overhaul in progress** on branch `coop-overhaul` (never pushed to `dev` until the owner merges): plan, rules and log in
   `docs/notes/coop-overhaul.md`.
 - Missions: the owner loved mission 1 and hated Foreclosure v1 ("incoherent"). Wants a villain who controls the level and reacts,
