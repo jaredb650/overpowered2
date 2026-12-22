@@ -511,7 +511,7 @@ first fire escape landing's rail.
   through a closed pair and swing it open on approach.
 - **The minimap is one picture of two floors.** Ground-floor walls are drawn where they are solid at foot height, so every doorway shows;
   walls that only stand upstairs, the car park's decks and the glass are thin.
-- **Emissive ignores vertex tint.** Far windows, monitors and the fountain use `emissiveDim` and `screen`; `plaster` and `carpet` are clean
+- **Emissive ignores vertex tint** (for a glow with its own strength per vertex: `kit/glow.ts`). Far windows, monitors and the fountain use `emissiveDim` and `screen`; `plaster` and `carpet` are clean
   office surfaces. Breakables' tints are converted to linear, which vertex colours are.
 
 ## Breakables
@@ -574,6 +574,58 @@ node tools/shot.mjs --port 5293 --url "/" --script tools/scripts/office-menu.mjs
 - **The extinguisher's cloud is only a look.** It does not block an enemy's sight.
 - **The tower is out of bounds by being solid**, and its gondola is a perch with no way on but back down.
 
+
+---
+
+# The Sump: the Rim and the Works
+
+Maps 1 and 2 of the horror mission (`map: 'sump_rim'`, `map: 'sump_works'`), in `src/world/map/sumpRim/` and `src/world/map/sumpWorks/`.
+Every place, route and collider comes from each folder's `plan.ts`. What follows is how they are dressed. Fly them with
+`/?sandbox=map&map=sump_rim` and `/?sandbox=map&map=sump_works`.
+
+**The rule for dressing.** Nothing decorative has a collider, and it never draws from `kit.rng`: that stream also shapes the heaps'
+colliders and the crates, so one extra draw would move them. Each file has its own `mulberry32` stream, seeded again inside its
+author function, so building a map twice gives the same map.
+
+**Light.** Each room has cold white lamps in pools, one dim blue fill (`FILL`) so a body between the pools still shows, and one warm
+light over the way on. A large saturated lamp tints the baked fog for its whole radius: that was the old brown and red wash. In the
+mission the Works runs at exposure 0.88 with its baked light at 0.73, so judge it there and not at the sandbox's 1.0.
+
+| Kit file | What |
+|---|---|
+| `kit/weather.ts` | `weather(kit, shades)`: ages finished vertex colours in place. No triangles, no draws. Call it last |
+| `kit/glow.ts` | `glow`: light with a strength per vertex, which the shared emissives cannot do. `film`: wet dirt with a soft edge. One mesh and one draw each, added to the map's `scenery` |
+| `kit/remains.ts` | Goggled clones, wrapped bodies, slag lumps, floor stains (`blot`), runs down a wall (`runs`). `smooth` blends normals over whatever is drawn inside it |
+| `kit/ash.ts` | Ash and embers in a box that travels with the camera. One draw |
+| `kit/plume.ts` | `plume`: smoke, steam and moving flames, placed while authoring. One instanced draw for all of a map's fires |
+
+**What the radio says is there, and where it is built:**
+
+| Line | Built in |
+|---|---|
+| The crashed Packmule and its door gun, Line One | `sumpRim/yard.ts`, `downedPackmule` |
+| The burnt truck with the rocket launcher | `sumpRim/spoil.ts`, `burntDocket` |
+| The west drain, blown open | `sumpRim/spoil.ts`, `drain` and `burst`. The collider is still the whole flat grating: men and Dockets cross it. TALLY 2's painted road and its ruts stop either side of it (`ground.ts`), or they would roof the hole; a test checks that |
+| Freight stamped HOLDFAST 7742-F | `sumpWorks/shell.ts`, `crate` and `batchMark` |
+| Rails and hooks | `sumpWorks/shell.ts`, `hookRail` |
+| Three winches over the Misprint | `sumpWorks/receiving.ts` |
+| A goggled figure in every tank | `sumpWorks/vats.ts`, `vatTube` |
+| Cracked glass in the next wing | `sumpWorks/breachGlass.ts` |
+| The sheared ramp, the iron stair, the far ledge with a gun | `sumpWorks/dropShaft.ts` |
+
+**The vats that burst.** Each of the six fronts is one mesh named `sump.breachGlass.0` to `.5`, by its index in `BREACH_VATS`: the lit
+fluid, the three figures in it and the cracks. The mission bursts a vat by setting that mesh's `visible` to false. The empty drum and
+its jagged rim are in the map's own geometry and stay. The map's `reset()` shows every front again.
+
+**The film breaks itself up.** `film` wears through on world-space noise in its shader. An even, smooth film reflects a lamp as a white sheet, so do not lower
+its roughness. It is drawn after the haze, so it fades out by itself from 28 m to 72 m; without that, blood 75 m away shows at full strength.
+
+**The way in, told by light:** the Packmule's fire and its smoke are what the Pad sees first, road flares lead to it (`flares`), and a rail
+of hung bodies follows the ramp down to the Blast Gate (`haulLine`), over head height and broken at the landing for the adit door.
+Over the Lip (`lipWalls`) two more rails come out of the winding house, all of it 4 m up or higher so the leap and the fight stay in view,
+and the berm behind the player still burns inside.
+
+**The menu picture** `src/ui/screens/previews/sump_rim.webp` is the Rim's `flyin` view at 1024x512. Shoot it again when the skyline changes.
 
 ---
 

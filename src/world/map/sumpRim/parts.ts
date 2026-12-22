@@ -72,7 +72,7 @@ export function tiles(area: Rect, holes: readonly Rect[]): Rect[] {
 }
 
 /** Flat ground on each rectangle: a tessellated top at `y` and one thick collider under it. */
-export function ground(k: Kit, mat: Mat, tone: Rgb, rects: readonly Rect[], y: number, thick = 2.4, step = 4): void {
+export function ground(k: Kit, mat: Mat, tone: Rgb, rects: readonly Rect[], y: number, thick = 2.4, step = 2): void {
   const g = k.geo;
   for (const r of rects) {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, hx = (r.x1 - r.x0) / 2, hz = (r.z1 - r.z0) / 2;

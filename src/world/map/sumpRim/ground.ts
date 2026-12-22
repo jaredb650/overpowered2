@@ -38,7 +38,12 @@ function track(k: Kit, pts: readonly (readonly [number, number])[], w: number, t
 }
 
 function roads(k: Kit): void {
-  for (const r of [ROADS.tally1, ROADS.tally2]) track(k, r.stops.map(s => [s.at[0], s.at[2]] as const), 5.4, TONE.slagDark);
+  const at = (r: (typeof ROADS)['tally1' | 'tally2']) => r.stops.map(s => [s.at[0], s.at[2]] as const);
+  track(k, at(ROADS.tally1), 5.4, TONE.slagDark);
+  // TALLY 2's stops at the drain and starts again past it: laid over the grating it would roof the hole.
+  const west = at(ROADS.tally2), edge = 1.5;
+  track(k, [...west.slice(0, 3), [-36, DRAIN.z1 + edge]], 5.4, TONE.slagDark);
+  track(k, [[-35.7, DRAIN.z0 - edge], west[4]!], 5.4, TONE.slagDark);
   // The yard's lanes: an edge line up from the sally port, and where each Docket turns off it.
   const g = k.geo;
   for (const r of [ROADS.docketWest, ROADS.docketMid, ROADS.docketEast]) {

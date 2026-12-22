@@ -8,8 +8,10 @@
 import { FACE, type Mat } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import { signPanel } from '../../kit/props';
+import { blot, type Rng, runs, wrapped, WET } from '../../kit/remains';
 import { signId, type SignName } from '../../kit/signs';
 import { stencil, type StencilName } from '../../kit/stencil';
+import { noise, type Shade, weather } from '../../kit/weather';
 import type { MapSpec } from '../spec';
 import type { Gate } from './plan';
 
@@ -18,6 +20,8 @@ export type Rgb = readonly [number, number, number];
 /** Lamp colours. Sodium everywhere but the Drop; the vats glow cyan; the lift is the one cold white thing. */
 export const SODIUM = 0xffa347;
 export const COLD_WHITE = 0xd4e8ff;
+/** The dim blue between the lamps: enough to see a man standing in it, too little to be a light. */
+export const FILL = 0x5f7fa6;
 export const VAT_CYAN = 0x46d2e8;
 export const WARN_RED = 0xff2a24;
 
@@ -59,7 +63,7 @@ function finish(k: Kit, w: WallDef, s: 1 | -1, look: Look, u0: number, u1: numbe
   const face = x ? (s > 0 ? FACE.pz : FACE.nz) : (s > 0 ? FACE.px : FACE.nx);
   const ends = x ? FACE.px | FACE.nx : FACE.pz | FACE.nz;
   /** A band between two absolute heights, `d` off the core. */
-  const band = (mat: Mat, tint: Rgb, a: number, b: number, d: number, step = 3) => {
+  const band = (mat: Mat, tint: Rgb, a: number, b: number, d: number, step = 1.6) => {
     const lo = Math.max(v0, a), hi = Math.min(v1, b);
     if (hi - lo < 0.02) return;
     g.use(mat).tint(tint[0], tint[1], tint[2]);
@@ -67,7 +71,7 @@ function finish(k: Kit, w: WallDef, s: 1 | -1, look: Look, u0: number, u1: numbe
     else g.slab(w.at, (lo + hi) / 2, um, t + d, (hi - lo) / 2, hu, step, face);
   };
   /** The same, measured from the floor. */
-  const put = (mat: Mat, tint: Rgb, a: number, b: number, d: number, step = 3) => band(mat, tint, base + a, base + b, d, step);
+  const put = (mat: Mat, tint: Rgb, a: number, b: number, d: number, step = 1.6) => band(mat, tint, base + a, base + b, d, step);
   /** Upright ribs every `every` metres, lined up along the wall whatever the strip. */
   const ribs = (every: number, a: number, b: number, tint: Rgb, hw = 0.07, proud = 0.05) => {
     const lo = Math.max(v0, base + a), hi = Math.min(v1, base + b);
@@ -82,22 +86,22 @@ function finish(k: Kit, w: WallDef, s: 1 | -1, look: Look, u0: number, u1: numbe
   switch (look) {
     case 'works':
       // Stained concrete to head height, cold sheet steel above, a rusted foot.
-      put('concreteDark', [0.6, 0.64, 0.7], 0, 2.4, 0.004);
-      put('panel', [0.28, 0.33, 0.4], 2.4, 99, 0.004);
-      put('rust', [0.4, 0.34, 0.31], 0, 0.3, 0.014, 8);
-      put('steelDark', [0.5, 0.55, 0.62], 2.34, 2.5, 0.018, 8);
-      ribs(4, 2.5, 99, [0.34, 0.38, 0.45]);
+      put('concrete', [0.78, 0.83, 0.9], 0, 2.4, 0.004);
+      put('panel', [0.62, 0.7, 0.8], 2.4, 99, 0.004);
+      put('rust', [0.62, 0.52, 0.46], 0, 0.3, 0.014, 8);
+      put('steelDark', [0.8, 0.86, 0.94], 2.34, 2.5, 0.018, 8);
+      ribs(4, 2.5, 99, [0.6, 0.66, 0.76], 0.11, 0.12);
       break;
     case 'tile':
       // The slaughter floor's wall: grimy white tile to three metres, so it hoses down.
-      put('tile', [0.8, 0.84, 0.84], 0, 3, 0.005, 2);
-      put('panel', [0.22, 0.26, 0.32], 3, 99, 0.004);
-      put('steel', [0.52, 0.57, 0.63], 2.95, 3.1, 0.018, 8);
+      put('tile', [1, 1, 0.97], 0, 3, 0.005, 1);
+      put('panel', [0.56, 0.64, 0.74], 3, 99, 0.004);
+      put('steel', [0.7, 0.76, 0.84], 2.95, 3.1, 0.018, 8);
       put('rubber', [0.2, 0.22, 0.26], 0, 0.14, 0.016, 8);
-      ribs(5, 3.1, 99, [0.3, 0.34, 0.4]);
+      ribs(5, 3.1, 99, [0.56, 0.62, 0.72], 0.12, 0.14);
       break;
     case 'steel':
-      put('steel', [0.4, 0.45, 0.52], 0, 99, 0.004);
+      put('steel', [0.62, 0.68, 0.76], 0, 99, 0.004);
       // A plain yellow line: the hazard texture cut this thin reads as teeth.
       put('paintYellow', [0.78, 0.6, 0.12], 0.9, 1.04, 0.012, 8);
       put('steelDark', [0.3, 0.33, 0.38], 0, 0.25, 0.016, 8);
@@ -105,18 +109,18 @@ function finish(k: Kit, w: WallDef, s: 1 | -1, look: Look, u0: number, u1: numbe
       break;
     case 'gallery':
       // Clean, dark and quiet: one thin cyan line at the foot of the wall.
-      put('panel', [0.15, 0.18, 0.23], 0, 99, 0.004);
+      put('panel', [0.36, 0.42, 0.5], 0, 99, 0.004);
       put('steelDark', [0.4, 0.45, 0.52], 1.0, 1.08, 0.016, 8);
-      put('emissiveCyan', [0.55, 0.55, 0.55], 0.16, 0.19, 0.012, 8);
+      put('emissiveCyan', [0.16, 0.16, 0.16], 0.16, 0.19, 0.012, 8);
       break;
     case 'bay':
-      put('concreteDark', [0.2, 0.24, 0.29], 0, 99, 0.004, 4);
+      put('concreteDark', [0.44, 0.52, 0.6], 0, 99, 0.004, 2);
       break;
     case 'rock':
       // The shaft: poured in four-metre lifts, a dark joint between each.
-      band('concreteDark', [0.44, 0.48, 0.56], -999, 999, 0.004, 4);
+      band('concrete', [0.66, 0.72, 0.82], -999, 999, 0.004, 2);
       for (let y = Math.ceil(v0 / 4) * 4; y < v1; y += 4) band('steelDark', [0.26, 0.28, 0.33], y, y + 0.07, 0.012, 12);
-      ribs(8, -999, 999, [0.3, 0.33, 0.39], 0.12, 0.03);
+      ribs(8, -999, 999, [0.5, 0.55, 0.64], 0.2, 0.16);
       break;
   }
   g.tint(1);
@@ -232,7 +236,7 @@ export function portal(k: Kit, spec: MapSpec, gate: Pick<Gate, 'at' | 'yaw' | 'w
 }
 
 /** A floor: one clean slab to stand on, a tessellated top to look at. */
-export function slabFloor(k: Kit, mat: Mat, tint: Rgb, x0: number, z0: number, x1: number, z1: number, y: number, step = 3, thick = 1): void {
+export function slabFloor(k: Kit, mat: Mat, tint: Rgb, x0: number, z0: number, x1: number, z1: number, y: number, step = 1.5, thick = 1): void {
   k.geo.use(mat).tint(tint[0], tint[1], tint[2]).gridStep(x0, y, z1, x1 - x0, 0, 0, 0, 0, z0 - z1, step);
   k.geo.tint(1);
   k.collide((x0 + x1) / 2, y - thick / 2, (z0 + z1) / 2, (x1 - x0) / 2, thick / 2, (z1 - z0) / 2, mat === 'steel' || mat === 'steelDark' ? 'metal' : 'concrete');
@@ -242,7 +246,8 @@ export function slabFloor(k: Kit, mat: Mat, tint: Rgb, x0: number, z0: number, x
 export function lid(k: Kit, x0: number, z0: number, x1: number, z1: number, y: number, tint: Rgb, mat: Mat = 'panel', step = 4): void {
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
   k.collide(cx, y + 0.5, cz, hx, 0.5, hz, 'metal');
-  k.geo.use(mat).tint(tint[0], tint[1], tint[2]).slab(cx, y + 0.5, cz, hx, 0.5, hz, step, FACE.ny);
+  // Every roof here was authored near black: lifted, so the lamps have something to land on.
+  k.geo.use(mat).tint(tint[0] * 1.8, tint[1] * 1.8, tint[2] * 1.8).slab(cx, y + 0.5, cz, hx, 0.5, hz, step, FACE.ny);
   k.geo.use('concreteDark').tint(0.4).slab(cx, y + 0.5, cz, hx, 0.5, hz, 16, FACE.py);
   k.geo.tint(1);
 }
@@ -275,7 +280,8 @@ export function lamp(k: Kit, x: number, y: number, z: number, yaw: number, len: 
 }
 
 export function sign(k: Kit, name: SignName, x: number, y: number, z: number, yaw: number, w = 2.6, lit = false): void {
-  signPanel(k, x, y, z, yaw, w, w / 4, signId(name), lit);
+  // Clear of the ribs, which stand 0.14 m off the wall.
+  signPanel(k, x + Math.sin(yaw) * 0.05, y, z + Math.cos(yaw) * 0.05, yaw, w, w / 4, signId(name), lit);
 }
 
 const INK: Rgb = [1, 0.96, 0.78];
@@ -318,7 +324,7 @@ export function crate(k: Kit, x: number, y: number, z: number, yaw: number, o: C
   const hx = sx / 2, hz = sz / 2;
   const shade = 0.82 + k.rng() * 0.3;
   k.push(x, y, z, yaw);
-  g.use('panel').tint(0.34 * shade, 0.4 * shade, 0.48 * shade).bevel(0, sy / 2, 0, hx - 0.03, sy / 2 - 0.02, hz - 0.03, 0.04);
+  g.use('panel').tint(0.62 * shade, 0.7 * shade, 0.8 * shade).bevel(0, sy / 2, 0, hx - 0.03, sy / 2 - 0.02, hz - 0.03, 0.04);
   g.use('steelDark').tint(0.42, 0.46, 0.52);
   for (const ax of [1, -1]) for (const az of [1, -1]) g.box(ax * (hx - 0.035), sy / 2, az * (hz - 0.035), 0.035, sy / 2, 0.035, FACE.sides);
   g.bevel(0, sy - 0.04, 0, hx, 0.04, hz, 0.015);
@@ -331,7 +337,13 @@ export function crate(k: Kit, x: number, y: number, z: number, yaw: number, o: C
       if (label !== 0 && label !== s) continue;
       k.push(0, 0, 0, s > 0 ? 0 : Math.PI);
       g.use('signs').quadUV(-0.4, sy * 0.56, hz - 0.025, 0.4, sy * 0.56 + 0.2, signId('HOLDFAST'));
-      batchMark(k, 0, sy * 0.33, hz - 0.025, 0.26);
+      batchMark(k, 0, sy * 0.3, hz - 0.025, 0.32);
+      k.pop();
+    }
+    // The freight number again on both ends, so it reads from either way along a belt.
+    for (const s of [1, -1]) {
+      k.push(0, 0, 0, (s * Math.PI) / 2);
+      batchMark(k, 0, sy * 0.44, hx - 0.025, 0.3);
       k.pop();
     }
   }
@@ -354,15 +366,18 @@ export function crateStack(k: Kit, x: number, y: number, z: number, yaw: number,
   k.pop();
 }
 
-/** A shrouded shape on a hook: a dark sack, heavier at the bottom. Its top is at the local origin. */
-function sack(k: Kit, u: number, v: number, len: number): void {
-  const r = 0.26 + k.rng() * 0.08;
-  k.geo.use('rubber').tint(0.3, 0.29, 0.3).lathe(
-    [0.02, -len, r * 0.7, -len + 0.14, r, -len * 0.72, r * 0.96, -len * 0.4, r * 0.62, -len * 0.14, 0.07, -0.03, 0.03, 0],
-    u, v, 0, 8, true,
-  );
-  k.geo.use('steelDark').tint(0.3).box(u, -len * 0.3 + v, 0, r * 0.98, 0.02, r * 0.98, FACE.sides);
-  k.geo.tint(1);
+/** What a hook carries, hung by its feet from the local origin. `len` is its height, `v` 0 to 1 is which one it is. */
+function stock(k: Kit, u: number, v: number, len: number, which: number): void {
+  let seed = which;
+  const rng: Rng = () => (seed = (seed * 7.31 + 0.137) % 1);
+  k.push(u, v, 0, which * 6.28, 0, Math.PI);
+  wrapped(k, len, rng, which > 0.6 ? [0.42, 0.44, 0.46] : [0.66, 0.63, 0.58], which < 0.7, true);
+  k.pop();
+}
+
+/** A gambrel hook under (x, y, z): a bent bar with its point turned up. */
+export function hook(k: Kit, x: number, y: number, z: number): void {
+  k.geo.use('steel').tint(0.75, 0.8, 0.88).tube([x, y, z, x + 0.02, y - 0.09, z, x - 0.03, y - 0.19, z, x - 0.11, y - 0.19, z, x - 0.14, y - 0.1, z], 0.017, 5);
 }
 
 /**
@@ -377,11 +392,53 @@ export function hookRail(k: Kit, ax: number, az: number, bx: number, bz: number,
     g.use('steelDark').tint(0.45);
     for (let i = 0; i <= rods; i++) g.box((i / rods) * len, (ceil - y) / 2 + 0.15, 0, 0.025, (ceil - y) / 2 - 0.15, 0.025, FACE.sides);
     for (let u = every / 2; u < len - 0.3; u += every) {
-      g.use('steel').tint(0.55, 0.6, 0.66).bevel(u, -0.22, 0, 0.1, 0.07, 0.06, 0.02);
-      g.use('steelDark').tint(0.5).box(u, -0.29 - hookDrop / 2, 0, 0.014, hookDrop / 2, 0.014, FACE.sides);
-      g.bevel(u + 0.05, -0.31 - hookDrop, 0, 0.07, 0.025, 0.02, 0.01);
-      if (k.rng() < sacks) sack(k, u, -0.33 - hookDrop, 1.5 + k.rng() * 0.5);
+      g.use('steel').tint(0.75, 0.8, 0.88).bevel(u, -0.22, 0, 0.1, 0.07, 0.06, 0.02);
+      g.box(u, -0.29 - hookDrop / 2, 0, 0.014, hookDrop / 2, 0.014, FACE.sides);
+      hook(k, u, -0.29 - hookDrop, 0);
+      if (k.rng() < sacks) stock(k, u, -0.33 - hookDrop, 1.6 + k.rng() * 0.35, k.rng());
     }
     g.tint(1);
   });
+}
+
+/** Blood, as everything here leaves it. */
+export const BLOOD: Rgb = [0.42, 0.02, 0.022];
+export const RUST_RUN: Rgb = [0.34, 0.2, 0.13];
+export const GREASE: Rgb = [0.05, 0.055, 0.06];
+
+/** Runs down a wall face at (x, z): `yaw` turns +Z out of the wall, `w` is how wide the stained part is. */
+export function drips(k: Kit, rng: Rng, x: number, z: number, yaw: number, w: number, y0: number, y1: number, count: number, rgb: Rgb): void {
+  k.push(x, 0, z, yaw);
+  runs(k, rgb, -w / 2, w / 2, y0, y1, 0.026, count, rng);
+  k.pop();
+}
+
+/** A wet patch or an old stain on a floor. Each one lies a hair higher than the last, so two that overlap never flicker. */
+export function stain(k: Kit, rng: Rng, x: number, y: number, z: number, r: number, rgb: Rgb, stretch = 1, yaw = 0): void {
+  blot(k, 'wet', rgb === BLOOD ? WET.blood : rgb === GREASE ? WET.grease : rgb, x, y + 0.0165 + rng() * 0.006, z, r, rng, stretch, yaw);
+}
+
+const grime = (x: number, y: number, z: number): number => 0.62 + 0.38 * noise(x * 0.23, y * 0.23, z * 0.23) - 0.26 * Math.max(0, noise(x * 0.9 + 40, y * 0.9, z * 0.9) - 0.5);
+
+/** Walls: dark at the foot and streaked down their height. Floors: worn paths and black grease. */
+const mineral: Shade = (x, y, z, up, out) => {
+  let v = grime(x, y, z);
+  if (up > 0.5) v *= 0.72 + 0.5 * noise(x * 0.5, 9, z * 0.5);
+  else {
+    v *= 0.7 + 0.42 * noise(x * 1.3, y * 0.12, z * 1.3);
+    const foot = y > -1 ? y : 9;
+    if (foot < 1.2) v *= 0.55 + 0.38 * Math.max(0, foot);
+  }
+  out[0] = v; out[1] = v * 0.99; out[2] = v * 0.97;
+};
+/** Sheet metal: the same, with rust where the damp has sat. */
+const metal: Shade = (x, y, z, _up, out) => {
+  const v = grime(x, y, z) * (0.78 + 0.32 * noise(x * 1.1, y * 0.14, z * 1.1));
+  const rust = Math.min(1, Math.max(0, noise(x * 0.42 + 7, y * 0.3, z * 0.42) - 0.6) * 4);
+  out[0] = v * (1 + 0.12 * rust); out[1] = v * (1 - 0.3 * rust); out[2] = v * (1 - 0.52 * rust);
+};
+
+/** The last thing done to the map: age every big surface in place. */
+export function age(k: Kit): void {
+  weather(k, { concrete: mineral, concreteDark: mineral, tile: mineral, panel: metal, steel: metal, steelDark: metal, rust: metal });
 }

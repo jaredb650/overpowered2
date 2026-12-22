@@ -48,7 +48,7 @@ export function reclaimer(k: Kit, spec: MapSpec): void {
     }
     beacon(k, x, 19.25, z, 'emissiveRed', 0.34);
     g.use('emissiveCyan').tint(1).box(x, 15.7, z, 0.26, 0.05, 0.96, FACE.all);
-    k.light(x, 14.6, z, 'cyan', 100, 32);
+    k.light(x, 14.6, z, 0xd4e8ff, 62, 21);
   }
   k.truss(-51, 17.6, z, -18, 17.6, z, 2.6, 2, 'rust', 0.19);
   k.ibeam(-51, 16.1, z, -18, 16.1, z, 0.52, 0.65, 'steelDark', true);

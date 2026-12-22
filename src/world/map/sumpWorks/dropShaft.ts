@@ -12,27 +12,31 @@
  *
  * Red lamps outline the winding gear above. Warm lights mark the descent and cold white picks out the freight lift.
  */
+import { mulberry32 } from '../../../core/math';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
+import { plume } from '../../kit/plume';
 import { pipe, rebar, rubble, vent } from '../../kit/props';
 import type { MapSpec } from '../spec';
 import {
   CEIL, GATES, LANDINGS, LEAPER_HOLDS, LIFT, LV, RAMP_BREAK, RAMP_LEGS, SHAFT, SPACES, STAIR_TOWER, SUMP_WORKS_ANCHORS, type Vec3, westLegY,
 } from './plan';
-import { COLD_WHITE, lamp, lid, mark, numerals, portal, sign, slabFloor, SODIUM, wall } from './shell';
+import { age, BLOOD, COLD_WHITE, drips, GREASE, lamp, lid, mark, numerals, portal, RUST_RUN, sign, slabFloor, SODIUM, stain, wall } from './shell';
 
 const F = LV.floor;
 const S = SHAFT;
 const B = S.floorY;
 const TOP = S.topY + CEIL.shaft;
 const LOCK = SPACES.find(s => s.id === 'shaftlock')!;
+/** Its own stream: the kit's also places things that have colliders. */
+let rng = mulberry32(0);
 /** The middle of the void: the side of a ramp that faces it is the open side. */
 const MID_X = (S.void.x0 + S.void.x1) / 2, MID_Z = (S.void.z0 + S.void.z1) / 2;
 
 function lockRoom(k: Kit, spec: MapSpec): void {
   const { x0, x1, z0, z1 } = LOCK;
   const top = F + CEIL.airlock;
-  slabFloor(k, 'steel', [0.36, 0.4, 0.46], x0, z0 - 1, x1 - 0.5, z1 + 1, F, 2);
+  slabFloor(k, 'steel', [0.56, 0.62, 0.7], x0, z0 - 1, x1 - 0.5, z1 + 1, F);
   wall(k, spec, { axis: 'x', at: z0 - 0.5, thick: 1, from: x0, to: x1, y0: F, y1: top + 1, hi: 'steel' });
   wall(k, spec, { axis: 'x', at: z1 + 0.5, thick: 1, from: x0, to: x1, y0: F, y1: top + 1, lo: 'steel' });
   lid(k, x0 + 0.5, z0 - 1, x1, z1 + 1, top, [0.24, 0.28, 0.34]);
@@ -42,7 +46,7 @@ function lockRoom(k: Kit, spec: MapSpec): void {
   pipe(k, [x0 + 1.6, top - 0.3, z1 - 0.3, x1 - 0.6, top - 0.3, z1 - 0.3], 0.07, 'rust', 4);
   sign(k, 'THE LIFT IS UNDER REVIEW', (x0 + x1) / 2 + 0.5, F + 2.6, z0 + 0.13, 0, 4.4);
   sign(k, 'GAP AHEAD', (x0 + x1) / 2 + 0.5, F + 2.6, z1 - 0.13, Math.PI, 2.6);
-  lamp(k, (x0 + x1) / 2 + 0.5, top - 0.2, zc, 0, 1.6, 'sodium', 16, 9);
+  lamp(k, (x0 + x1) / 2 + 0.5, top - 0.2, zc, 0, 1.6, 'white', 30, 12);
 }
 
 function shell(k: Kit, spec: MapSpec): void {
@@ -59,7 +63,7 @@ function shell(k: Kit, spec: MapSpec): void {
   const rx = { axis: 'x', thick: 1.5, y0, y1, from: S.x0 - 1.5, to: S.x1 + 1.5 } as const;
   wall(k, spec, { ...rx, at: S.z0 - 0.75, hi: 'rock' });
   wall(k, spec, { ...rx, at: S.z1 + 0.75, lo: 'rock' });
-  slabFloor(k, 'concreteDark', [0.34, 0.38, 0.44], S.x0, S.z0, S.x1, S.z1, B, 4);
+  slabFloor(k, 'concrete', [0.62, 0.68, 0.78], S.x0, S.z0, S.x1, S.z1, B, 2);
   lid(k, S.x0 - 1.5, S.z0 - 1.5, S.x1 + 1.5, S.z1 + 1.5, TOP, [0.3, 0.33, 0.38], 'concreteDark', 6);
 }
 
@@ -69,8 +73,8 @@ function pier(k: Kit, spec: MapSpec): void {
   const T = LANDINGS.top;
   const cx = (T.x0 + T.x1) / 2, cz = (T.z0 + T.z1) / 2, hx = (T.x1 - T.x0) / 2, hz = (T.z1 - T.z0) / 2;
   k.collide(cx, (B + T.y) / 2, cz, hx, (T.y - B) / 2, hz, 'concrete');
-  g.use('concrete').tint(0.56, 0.59, 0.64).gridStep(T.x0, T.y, T.z1, T.x1 - T.x0, 0, 0, 0, 0, T.z0 - T.z1, 2);
-  g.use('concreteDark').tint(0.46, 0.5, 0.58).slab(cx, (B + T.y) / 2, cz, hx, (T.y - B) / 2, hz, 4, FACE.nz | FACE.nx);
+  g.use('concrete').tint(0.86, 0.9, 0.96).gridStep(T.x0, T.y, T.z1, T.x1 - T.x0, 0, 0, 0, 0, T.z0 - T.z1, 2);
+  g.use('concrete').tint(0.66, 0.72, 0.82).slab(cx, (B + T.y) / 2, cz, hx, (T.y - B) / 2, hz, 2, FACE.nz | FACE.nx);
   g.use('steelDark').tint(0.3, 0.33, 0.38);
   for (let y = Math.ceil(B / 4) * 4 + 4; y < T.y; y += 4) {
     g.box(cx, y, T.z0 - 0.012, hx, 0.035, 0.012, FACE.nz);
@@ -81,7 +85,7 @@ function pier(k: Kit, spec: MapSpec): void {
   mark(k, 'hazard', 0.82, T.x0, T.z0 + 0.05, T.x1, T.z0 + 0.4, T.y + 0.012);
   k.rail([T.x1, T.y, T.z0, T.x0, T.y, T.z0, T.x0, T.y, STAIR_TOWER.z0]);
   spec.plan?.decks.push({ x0: T.x0, z0: T.z0, x1: T.x1, z1: T.z1 });
-  lamp(k, cx, TOP - 0.25, cz + 2, 0, 2.4, 'sodium', 36, 15);
+  lamp(k, cx, TOP - 2.2, cz + 2, 0, 2.4, 'white', 60, 18, 1.95);
 }
 
 /** Unit vector across a leg, toward the void. */
@@ -144,8 +148,8 @@ function landing(k: Kit, spec: MapSpec, L: { x0: number; x1: number; z0: number;
   // A caged bulb in the corner of the walls.
   const lx = wx + (west ? 0.08 : -0.08), lz = wz + (north ? 1.6 : -1.6);
   g.use('steelDark').tint(0.4).bevel(lx + (west ? 0.06 : -0.06), L.y + 2.6, lz, 0.08, 0.22, 0.16, 0.02);
-  g.tint(1).use('emissiveOrange').box(lx + (west ? 0.17 : -0.17), L.y + 2.6, lz, 0.03, 0.14, 0.09, FACE.all);
-  if (glow > 0) k.light(wx + (west ? 1.6 : -1.6), L.y + 2.2, lz, SODIUM, glow, 8);
+  g.tint(1).use('emissiveWhite').box(lx + (west ? 0.17 : -0.17), L.y + 2.6, lz, 0.03, 0.14, 0.09, FACE.all);
+  if (glow > 0) k.light(wx + (west ? 1.6 : -1.6), L.y + 2.2, lz, COLD_WHITE, glow, 10);
 }
 
 /** The break in the west leg: two sheared lips with their bars out, paint and signs before the near one, wreck below. */
@@ -161,9 +165,9 @@ function ramps(k: Kit, spec: MapSpec): void {
   deck(k, far, west.to, w);
   deck(k, north.from, north.to, w);
   deck(k, east.from, east.to, w);
-  landing(k, spec, LANDINGS.southWest, 10);
-  landing(k, spec, LANDINGS.northWest, 8);
-  landing(k, spec, LANDINGS.northEast, 7);
+  landing(k, spec, LANDINGS.southWest, 30);
+  landing(k, spec, LANDINGS.northWest, 26);
+  landing(k, spec, LANDINGS.northEast, 24);
   for (const leg of [south, north, east]) {
     spec.plan?.decks.push({
       x0: Math.min(leg.from[0], leg.to[0]) - (leg.from[0] === leg.to[0] ? w / 2 : 0), z0: Math.min(leg.from[2], leg.to[2]) - (leg.from[2] === leg.to[2] ? w / 2 : 0),
@@ -180,6 +184,27 @@ function ramps(k: Kit, spec: MapSpec): void {
     g.use('paintYellow').tint(0.85, 0.6, 0.12).box(len - 1.2, 0.014, 0, 0.08, 0.001, w / 2, FACE.py);
     g.tint(1);
   });
+  // The break itself: the deck's section, torn, with the lit face of the concrete showing and slabs still hanging by their steel.
+  for (const [lip, dir] of [[near, -1], [far, 1]] as const) {
+    const [lx, ly, lz] = lip;
+    for (let i = 0; i < 9; i++) {
+      const u = -w / 2 + 0.28 + i * 0.555, s = 0.2 + rng() * 0.26;
+      k.push(lx + u, ly - 0.3 - rng() * 0.3, lz + dir * (0.02 + s * 0.35), rng() * 0.7, (rng() - 0.5) * 0.7, (rng() - 0.5) * 0.7);
+      g.use('concrete').tint(0.9 + rng() * 0.1).bevel(0, 0, 0, 0.32, s, s * 0.8, 0.05);
+      k.pop();
+    }
+    for (const [u, len, tip] of [[-1.5, 1.9, 1.05], [1.1, 1.35, 1.25]] as const) {
+      g.use('rust').tint(1, 0.75, 0.6);
+      for (const e of [-0.4, 0, 0.4]) g.tube([lx + u + e, ly - 0.3, lz, lx + u + e, ly - 0.42, lz + dir * 0.5, lx + u + e, ly - 0.95, lz + dir * 0.85], 0.024, 5);
+      k.push(lx + u, ly - 0.85 - len / 2, lz + dir * (0.85 + (len / 2) * Math.cos(tip) * 0.5), 0.1 * dir, 0, 0);
+      g.use('concrete').tint(0.74, 0.78, 0.84).bevel(0, 0, 0, 0.75, len / 2, 0.24, 0.06);
+      k.pop();
+    }
+  }
+  // A work lamp on each lip, thrown across the gap: what is missing is the first thing seen from the landing.
+  k.light(near[0] + 1.4, near[1] + 2.2, near[2] - 1.5, COLD_WHITE, 30, 9);
+  k.light(far[0] + 1.4, far[1] + 2.4, far[2] + 1.5, COLD_WHITE, 32, 9);
+
   // Chips on the deck by the open edge: small, so nothing here looks like something to walk round.
   for (let i = 0; i < 7; i++) {
     const z = near[2] + 0.3 + k.rng() * 1.6, s = 0.05 + k.rng() * 0.09;
@@ -235,7 +260,7 @@ function wallRun(k: Kit): void {
   k.beam(px + 0.02, topAt(P.z0) + 0.22, P.z0 - 0.3, px + 0.02, topAt(P.z1) + 0.22, P.z1 + 0.3, 0.012, 0.022, 'emissiveOrange');
   for (const f of [0.25, 0.75]) {
     const z = P.z0 - len * f;
-    k.light(P.x + 2.6, topAt(z) - 1.2, z, SODIUM, 17, 12);
+    k.light(P.x + 2.6, topAt(z) - 1.2, z, SODIUM, 13, 7);
   }
 
   // The ledge half way along, with a backboard for the Stakegun's rack.
@@ -246,6 +271,12 @@ function wallRun(k: Kit): void {
   for (const s of [1, -1]) k.beam(E.x1 - 0.2, E.y - 0.32, ez + s * (hw - 0.4), E.x0 + 0.05, E.y - 1.9, ez + s * (hw - 0.4), 0.06, 0.09, 'steelDark');
   g.use('steelDark').tint(0.3, 0.33, 0.38).bevel(E.x0 + 0.08, E.y + 1.15, ez, 0.05, 0.85, 1.2, 0.02);
   g.tint(1).use('emissiveOrange').box(E.x0 + 0.14, E.y + 2.08, ez, 0.012, 0.015, 1.05, FACE.px | FACE.ny);
+  // The rack's own lamp, and a rifle's outline painted on the board: a gun hangs here, whoever has it now.
+  k.light(E.x1 + 0.6, E.y + 1.9, ez, COLD_WHITE, 26, 7);
+  k.push(E.x0 + 0.136, E.y + 1.3, ez, Math.PI / 2);
+  g.use('paintWhite').tint(0.8, 0.82, 0.84);
+  for (const [u, v, a, b] of [[0, 0.06, 0.34, 0.075], [0.62, 0.09, 0.3, 0.028], [-0.6, 0.0, 0.26, 0.05], [-0.08, -0.17, 0.05, 0.13], [0.2, -0.13, 0.06, 0.1]] as const) g.box(u, v, 0, a, b, 0.001, FACE.pz);
+  k.pop();
   sign(k, 'ARMOURY', E.x0 + 0.16, E.y + 2.55, ez, Math.PI / 2, 1.8, true);
 }
 
@@ -331,7 +362,7 @@ function stairTower(k: Kit, spec: MapSpec): void {
   k.beam(xW, way, T.z0, T.x1, way, T.z0, 0.07, 0.09, 'steelDark');
   mark(k, 'hazard', 0.8, xW, T.z0 - 0.7, T.x1, T.z0 - 0.3, T.floorY + 0.012);
   sign(k, 'STAIRS', T.x1 + 0.1, cageTop + 0.45, cz, Math.PI / 2, 2.4, true);
-  for (let ly = T.topY - 2; ly > T.floorY; ly -= 8) k.light(cx + 0.6, ly, cz, SODIUM, 13, 9);
+  for (let ly = T.topY - 2; ly > T.floorY; ly -= 5) k.light(T.x1 - 1.1, ly, cz, SODIUM, 15, 6.5);
 }
 
 /** A Bile Spitter's ledge: a slab on two brackets under a drain mouth, and what has run out of it. `yaw` turns +Z out of the wall. */
@@ -348,7 +379,7 @@ function perch(k: Kit, x: number, y: number, z: number, yaw: number): void {
     k.beam(u, -0.64, 5.8, u, -2.2, 0.06, 0.07, 0.1, 'steelDark');
     g.use('emissiveRed').tint(1).bevel(u, 0.06, 6.42, 0.1, 0.06, 0.1, 0.025);
   }
-  k.light(0, 1.1, 4.6, 0xd34b62, 13, 8);
+  k.light(0, 1.1, 4.6, 0xd34b62, 9, 6);
   g.use('steelDark').tint(0.3, 0.33, 0.38).cyl(0, 1.7, 0, 0, 1.7, 0.45, 0.62, 0.62, 12, false, false);
   g.cyl(0, 1.7, 0.45, 0, 1.7, 0.5, 0.7, 0.7, 12, true, true);
   g.use('rubber').tint(0.02).cyl(0, 1.7, 0.02, 0, 1.7, 0.52, 0.52, 0.52, 12, false, true);
@@ -462,7 +493,7 @@ function windingGear(k: Kit): void {
       g.use('rubber').tint(0.25).cyl(x, B + 9, z, x, axle, z, 0.085, 0.085, 8, false, false);
       if (side > 0) k.ibeam(x, B + 9, cz - 4.75, x, B + 9, cz + 4.75, 0.35, 0.22);
     }
-    lamp(k, cx, axle + 2.4, cz + 4.5 * side, 0, 5, 'red', 38, 14, 1.1);
+    lamp(k, cx, axle + 2.4, cz + 4.5 * side, 0, 5, 'red', 16, 9, 1.1);
   }
   // A scale on the pier, readable across the darkness. The last white band
   // turns onto the concrete and takes the player round to the east doors.
@@ -480,7 +511,43 @@ function windingGear(k: Kit): void {
   g.tint(1);
 }
 
+/** How deep it is: cold work light down the middle of the void, dark between, runs down all four walls and cable hanging free. */
+function depth(k: Kit): void {
+  const g = k.geo;
+  // Bulkhead lamps in the west and north walls, a storey apart, each with its own patch of streaked concrete.
+  for (const [x, y, z, yaw] of [
+    [S.x0, 1.5, -44, Math.PI / 2], [S.x0, -19, -44, Math.PI / 2], [S.x0, -25, -58, Math.PI / 2],
+    [-64, -0.5, S.z0, 0], [-76, -10, S.z0, 0], [-52, -7, S.z0, 0], [-66, -20, S.z0, 0],
+    [S.x1, -4, -62, -Math.PI / 2], [S.x1, -17, -46, -Math.PI / 2], [-70, -13, S.z1, Math.PI], [-62, -24, S.z1, Math.PI],
+  ] as const) {
+    k.push(x, y, z, yaw);
+    g.use('steelDark').tint(0.8).bevel(0, 0, 0.1, 0.5, 0.14, 0.1, 0.04);
+    g.use('emissiveWhite').tint(0.55).box(0, -0.03, 0.205, 0.4, 0.06, 0.004, FACE.pz | FACE.ny);
+    k.light(0, -0.8, 1.9, 0xa9c8e6, 27, 10);
+    k.pop();
+  }
+  for (const y of [-6, -15, -24]) k.light(MID_X, y, MID_Z, 0x6f93bd, 42, 22);
+  for (const [x, z, yaw, w] of [[S.x0, -48, Math.PI / 2, 42], [S.x1, -55, -Math.PI / 2, 28], [-64, S.z0, 0, 38], [-68, S.z1, Math.PI, 30]] as const) {
+    for (const [y0, y1] of [[-9, 4], [-20, -8], [B + 0.5, -18]] as const) {
+      // The painted panel stays clean: it is the one thing here that has to read as an instruction.
+      if (x === S.x0 && y0 === -9) continue;
+      drips(k, rng, x, z, yaw, w, y0, y1, 34, rng() < 0.5 ? RUST_RUN : GREASE);
+    }
+  }
+  g.use('rubber').tint(0.14);
+  for (const [x0, z0, x1, z1, y, sag] of [[-79, -36, -60, -64, 2.6, 6], [-50, -62, -78, -52, 0.6, 8], [-70, -64, -58, -38, 3.4, 5]] as const) {
+    const p: number[] = [];
+    for (let i = 0; i <= 10; i++) { const f = i / 10; p.push(x0 + (x1 - x0) * f, y - sag * 4 * f * (1 - f), z0 + (z1 - z0) * f); }
+    g.tube(p, 0.05, 5);
+  }
+  for (let i = 0; i < 18; i++) stain(k, rng, S.x0 + 8 + rng() * 28, B, S.z0 + 6 + rng() * 34, 0.6 + rng() * 1.5, i % 4 ? GREASE : BLOOD, 1.4, rng() * 3);
+  g.tint(1);
+}
+
 export function authorDrop(k: Kit, spec: MapSpec): void {
+  // Steam climbing the void: what the depth is measured by from the top.
+  for (const [x, z] of [[-70, -56], [-57, -42]] as const) plume(k, x, SHAFT.floorY + 1, z, { smoke: 2.4, rise: 22, pale: 0.35, cover: 0.2 });
+  rng = mulberry32(0xd209);
   lockRoom(k, spec);
   shell(k, spec);
   pier(k, spec);
@@ -507,4 +574,6 @@ export function authorDrop(k: Kit, spec: MapSpec): void {
   const pz = (LANDINGS.top.z0 + LANDINGS.northEast.z1) / 2;
   pipe(k, [S.x1 - 0.36, TOP - 0.2, pz, S.x1 - 0.36, B, pz], 0.24, 'steel', 8);
   pipe(k, [S.x1 - 0.24, TOP - 0.2, pz + 0.7, S.x1 - 0.24, B, pz + 0.7], 0.12, 'rust', 8);
+  depth(k);
+  age(k);
 }

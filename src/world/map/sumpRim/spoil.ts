@@ -2,13 +2,16 @@
  * The Spoil: seven slag heaps in two staggered rows, the walkable one with its dozer track, the berm across the north end
  * with the cut in it, the drain under TALLY 2's road, the burnt Docket, the wrecks and the Spitters' ruins.
  */
+import { mulberry32 } from '../../../core/math';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
+import { plume } from '../../kit/plume';
+import { blot, WET } from '../../kit/remains';
 import { rebar, truck } from '../../kit/props';
 import type { MapSpec } from '../spec';
 import { DRAIN } from './layout';
 import { reclaimer } from './reclaimer';
-import { crater, ground, hedgehog, mass, mound, paint, patch, quadTo, scree, TONE } from './parts';
+import { crater, ground, hedgehog, mass, mound, type P3, paint, patch, quadTo, scree, TONE } from './parts';
 import { BERM, FACE as HEADING, GATES, HEAPS, LV, SPITTER_PERCHES, STRIKE_MARKS, SUMP_RIM_ANCHORS, SUMP_RIM_RACKS } from './plan';
 import { SUMP_ANCHORS, SUMP_RACKS } from '../../../campaign/sump/ids';
 
@@ -128,13 +131,17 @@ function berm(k: Kit, spec: MapSpec): void {
     k.collide(cx, 6.5, cz, hw, 2.5, 0.12, 'grate', false);
   });
   g.use('emissiveRed').tint(1).box(cx, 4.15, cz + 0.74, hw, 0.06, 0.04, FACE.all);
-  k.light(cx, cut.height + 1.5, cz + 2.5, 'red', 42, 16);
+  k.light(cx, cut.height + 1.5, cz + 2.5, 'red', 13, 9);
+  k.light(cx, 5.4, cz + 5, 0xd4e8ff, 38, 14);
   patch(k, 'dirt', TONE.slagDark, cx - hw + 0.4, cz - 2.2, cx + hw - 0.4, cz + 2.6, 0.01);
   spec.plan?.gates.push({ x: cx, z: cz, yaw: cut.yaw, w: cut.width, bay: true });
   spec.plan?.doors.push({ x: cx, z: cz, dx: 0, dz: -1, w: cut.width });
 }
 
-/** The drain: a sump under a steel grating flush with TALLY 2's road. The Skitters come up through it. */
+/**
+ * The drain: a sump under a steel grating flush with TALLY 2's road, burst from below. Two of the four leaves are torn open
+ * between the bearers, wide enough for a Skitter. The collider is still the whole flat grating: men and Dockets cross it.
+ */
 function drain(k: Kit): void {
   const g = k.geo;
   const { x0, z0, x1, z1, floorY } = DRAIN, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
@@ -148,7 +155,12 @@ function drain(k: Kit): void {
   // Bearers under the grating, then the grating in four leaves, then its kerb.
   for (const dx of [-1.5, 0, 1.5]) k.ibeam(cx + dx, -0.2, z0, cx + dx, -0.2, z1, 0.24, 0.18);
   g.use('grate').tint(0.8);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.slab(cx + sx * hx / 2, -0.035, cz + sz * hz / 2, hx / 2 - 0.04, 0.035, hz / 2 - 0.04, 1.5, FACE.py | FACE.ny);
+  for (const [sx, sz] of [[-1, 1], [1, -1]] as const) g.slab(cx + sx * hx / 2, -0.035, cz + sz * hz / 2, hx / 2 - 0.04, 0.035, hz / 2 - 0.04, 1.5, FACE.py | FACE.ny);
+  // The two burst leaves: a strip left along the kerb, the rest gone.
+  g.slab(cx - 2.6, -0.035, cz - hz / 2, 0.36, 0.035, hz / 2 - 0.04, 1.5, FACE.py | FACE.ny);
+  g.slab(cx + 2.6, -0.035, cz + hz / 2, 0.36, 0.035, hz / 2 - 0.04, 1.5, FACE.py | FACE.ny);
+  burst(k, cx - 1.12, cz - hz / 2, 1.1, hz / 2 - 0.15, 0x9);
+  burst(k, cx + 1.12, cz + hz / 2, 1.1, hz / 2 - 0.15, 0x22);
   g.tint(1).use('steelDark');
   g.bevel(cx, -0.03, z0 - 0.1, hx + 0.2, 0.05, 0.1, 0.02);
   g.bevel(cx, -0.03, z1 + 0.1, hx + 0.2, 0.05, 0.1, 0.02);
@@ -159,6 +171,48 @@ function drain(k: Kit): void {
   k.collide(cx, -0.08, cz, hx, 0.08, hz, 'grate', false);
   // Something down there is lit.
   g.use('emissiveDim').box(cx, floorY + 0.04, cz, 0.06, 0.02, hz - 0.4, FACE.py);
+  g.tint(1);
+  k.light(cx - 1.1, floorY + 0.4, cz - 1.4, 0xa9cf8c, 5, 2.6);
+  k.light(cx + 1.1, floorY + 0.4, cz + 1.4, 0xa9cf8c, 5, 2.6);
+  plume(k, cx, floorY + 0.6, cz, { smoke: 0.55, rise: 3.6, pale: 0.8, cover: 0.2 });
+}
+
+/** One hole in the grating, `hx` by `hz` about (x, z): its leaves peeled up and out all round it, scorch, and claw marks leading off. */
+function burst(k: Kit, x: number, z: number, hx: number, hz: number, seed: number): void {
+  const g = k.geo, rng = mulberry32(seed);
+  // A strip of grating `w` wide, torn off the hole's edge at (px, pz) and curled back along (ox, oz).
+  const peel = (px: number, pz: number, ox: number, oz: number, w: number) => {
+    const reach = 0.3 + rng() * 0.3, up = 0.2 + rng() * 0.16, skew = (rng() - 0.5) * 0.3, tip = w * (0.35 + rng() * 0.4);
+    const at = (out: number, y: number, side: number): P3 => [px + ox * out - oz * side, y, pz + oz * out + ox * side];
+    const rows = [[0, -0.03, 0, w], [reach * 0.3, up * 0.66, skew * 0.4, w * 0.92], [reach, up, skew, tip]] as const;
+    for (let i = 0; i < 2; i++) {
+      const [o0, y0, s0, w0] = rows[i]!, [o1, y1, s1, w1] = rows[i + 1]!;
+      for (const face of [1, -1]) {
+        g.use('grate').tint(0.95, 0.86, 0.8);
+        quadTo(g, at(o0, y0, s0 - w0), at(o0, y0, s0 + w0), at(o1, y1, s1 + w1), at(o1, y1, s1 - w1), ox * -face, face, oz * -face);
+      }
+      for (const e of [-1, 1]) k.beam(...at(o0, y0, s0 + e * w0), ...at(o1, y1, s1 + e * w1), 0.008, 0.014, 'steelDark');
+    }
+    // A bar or two that let go of the rest.
+    for (let i = 0; i < 2; i++) { const s = (rng() - 0.5) * 1.4 * w; k.beam(...at(0, -0.03, s), ...at(-0.05 + rng() * 0.3, 0.22 + rng() * 0.3, s + (rng() - 0.5) * 0.3), 0.007, 0.007, 'steelDark'); }
+  };
+  g.tint(0.75, 0.68, 0.64);
+  const nx = 3, nz = 4;
+  for (let i = 0; i < nx; i++) for (const s of [-1, 1]) peel(x + hx * ((i + 0.5) / nx * 2 - 1), z + s * hz, 0, s, hx / nx * (0.7 + rng() * 0.25));
+  for (let i = 0; i < nz; i++) for (const s of [-1, 1]) peel(x + s * hx, z + hz * ((i + 0.5) / nz * 2 - 1), s, 0, hz / nz * (0.7 + rng() * 0.25));
+  // Soot thrown up and out, and four-clawed drags away from it.
+  for (let i = 0; i < 18; i++) {
+    const a = rng() * Math.PI * 2, r0 = 3.1 + rng() * 0.3, l = 0.5 + rng() * 1.3, c = Math.cos(a), s = Math.sin(a), cx = (DRAIN.x0 + DRAIN.x1) / 2, cz = (DRAIN.z0 + DRAIN.z1) / 2;
+    const m = Math.max(Math.abs(c), Math.abs(s)), q = r0 / m + 0.3 + l * 0.75;
+    blot(k, 'wet', WET.soot, cx + c * q, 0.0195 + i * 0.0002, cz + s * q, l * 0.36, rng, 2, -a);
+  }
+  g.use('paintWhite').tint(0.5, 0.52, 0.56);
+  for (let n = 0; n < 3; n++) for (let f = -1.5; f <= 1.5; f++) {
+    const side = x < (DRAIN.x0 + DRAIN.x1) / 2 ? -1 : 1, px = side < 0 ? DRAIN.x0 - 0.45 : DRAIN.x1 + 0.45, pz = z + (n - 1) * 1.05 + f * 0.085, l = 0.6 + rng() * 0.5;
+    g.quad(px, 0.024, pz - 0.012, px, 0.024, pz + 0.012, px + side * l, 0.024, pz + 0.05 + 0.004, px + side * l, 0.024, pz + 0.05 - 0.004);
+    g.quad(px + side * l, 0.024, pz + 0.05 - 0.004, px + side * l, 0.024, pz + 0.05 + 0.004, px, 0.024, pz + 0.012, px, 0.024, pz - 0.012);
+  }
+  g.tint(1);
 }
 
 /**
@@ -170,7 +224,7 @@ function burntDocket(k: Kit, spec: MapSpec): void {
   const a = SUMP_RIM_ANCHORS[A.burntDocket], [x, y, z] = a.at;
   const deck = SUMP_RIM_RACKS[SUMP_RACKS.spoilRocket].at[1] - y;
   k.push(x, y, z, noseYaw(a.yaw), 0, 0.035);
-  const soot = (to: typeof g, s: number) => paint(to, [0.3, 0.26, 0.25], s);
+  const soot = (to: typeof g, s: number) => paint(to, [0.58, 0.5, 0.47], s);
   // Chassis rails and the deck on them.
   soot(g.use('rust'), 0.9);
   g.bevel(-0.6, 0.72, 0.62, 3.6, 0.13, 0.12, 0.03);
@@ -214,8 +268,20 @@ function burntDocket(k: Kit, spec: MapSpec): void {
   g.tint(1);
   k.collide(-1.3, deck / 2 + 0.15, 0, 2.7, deck / 2 - 0.15, 1.5, 'metal');
   k.collide(2.75, 1.25, 0, 1.3, 0.95, 1.42, 'metal');
-  k.light(0.4, 2.2, 0, 'orange', 22, 11);
+  // Still burning: in the cab, down in the engine bay, and along one tyre.
+  plume(k, 2.35, 2.1, 0.3, { fire: 0.9 });
+  plume(k, 1.05, 1.9, -0.2, { fire: 1.35, smoke: 0.6, rise: 15, cover: 0.62 });
+  plume(k, -2.9, 0.9, 1.3, { fire: 0.55 });
+  // The cargo hoops, burnt bare and leaning.
+  for (const [u, lean] of [[-3.5, 0.1], [-2.1, -0.16], [-0.7, 0.05]] as const) {
+    const y = deck, p = [u, y, -1.4, u + lean, y + 1.15, -1.32, u + lean * 1.6, y + 1.6, -0.8, u + lean * 1.8, y + 1.72, 0, u + lean * 1.6, y + 1.6, 0.8, u + lean, y + 1.15, 1.32, u, y, 1.4];
+    soot(g.use('rust'), 1.2).tube(p, 0.035, 5);
+  }
+  g.tint(1);
+  k.light(1.4, 2.7, 0.2, 'orange', 20, 8.5);
   k.pop();
+  // A cold lamp off the heap behind gives the wreck an edge: without it, it is one dark lump with a glow in it.
+  k.light(x + 6, 4.4, z + 5, 0xc4dcf4, 40, 13);
   patch(k, 'dirt', TONE.soot, x - 5.4, z - 2.8, x + 5.2, z + 2.9, 0.014);
   scree(k, x + 3.6, 0, z + 2.6, 1.6, 7, TONE.soot);
   spec.plan?.blocks.push({ x0: x - 4.3, z0: z - 1.6, x1: x + 4, z1: z + 1.6 });
