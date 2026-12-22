@@ -170,7 +170,7 @@ The glass bursts as each group comes out. Rejects and Bloaters break out by the 
 
 ### Section 11 · `drop_shaft` — The Drop (32 m Vertical Dark Service Shaft)
 
-Descend 32 m under fire from three Spitters. The west wall offers a run past the gap and an optional Stakegun. The service stairs and a straight drop also work. On the way down a Leaper has Miller outside the stair. He holds on for three seconds, then both fall past the player. The five survivors board, and the doors wait for them.
+Descend 32 m under fire from three Spitters. The west wall offers a run past the gap and an optional Stakegun. The service stairs and a straight drop also work. Miller walks ahead to the head of the stair. As the player steps onto the top landing a Leaper takes him off its open rail: he holds on for three seconds, then both fall the height of the shaft. The five survivors board, and the doors wait for them.
 
 | Line ID | Speaker | Emotion | Voice ID | Trigger Context | Dialogue |
 |---|---|---|---|---|---|
@@ -178,7 +178,7 @@ Descend 32 m under fire from three Spitters. The west wall offers a run past the
 | `mission.sump.works.remainder.drop_taunt` | `remainder` | `hushed` | `sump_remainder` | Upper half of the shaft | Turn your little lamp on. The walls have eyes down here. |
 | `mission.sump.works.radio.drop_leapers_spitters` | `radio` | `urgent` | `desert_radio` | Leapers up, upper half of the shaft | Pink eyes crawling all over the far shaft wall — Leapers! And three Bile Spitters perched on the far ledges! Watch those green arcs and keep moving! |
 | `mission.sump.works.radio.drop_ramp_wallrun` | `radio` | `orders` | `desert_radio` | On the west ramp, Stakegun not taken | Main ramp's sheared clean off! We're taking the iron service stair — dash and wall-run the far chute wall! There's a Stakegun sitting on that ledge! |
-| `mission.sump.works.radio.drop_bailiff_fall` | `radio` | `cracked` | `desert_radio` | Miller is hanging outside the stair with a Leaper on him | LEAPER ON THE STAIR! IT'S GOT MILLER — GRAB HIS RIG! ...He's over the rail. Five left. Don't look down, get to the lift! |
+| `mission.sump.works.radio.drop_bailiff_fall` | `radio` | `cracked` | `desert_radio` | First thing on the top landing: Miller is over the stair's open rail with a Leaper on him | LEAPER ON THE STAIR! IT'S GOT MILLER — GRAB HIS RIG! ...He's over the rail. Five left. Don't look down, get to the lift! |
 | `mission.sump.works.radio.drop_lift_board` | `radio` | `orders` | `desert_radio` | Lift shut with all five aboard | All five on the Freight Lift! Slam the gate — dropping to Sub-Level Three! |
 
 ---

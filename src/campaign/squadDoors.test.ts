@@ -5,7 +5,7 @@ import { Ally } from '../allies/ally';
 import { ALLY_TYPES } from '../allies/data';
 import { AllySystem } from '../allies';
 import { ENEMIES } from '../enemies/data';
-import { RouteFinder, type NavGrid } from '../enemies/outpost/routes';
+import { Route, RouteFinder, type NavGrid } from '../enemies/outpost/routes';
 import type { HeadlessGame } from '../player/testkit/headless';
 import { Kit } from '../world/kit/kit';
 import { NavGraph } from '../world/nav';
@@ -13,6 +13,7 @@ import { MapSpec } from '../world/map/spec';
 import { authorSumpWorks, SUMP_WORKS_BOUNDS, SUMP_WORKS_HUB, SUMP_WORKS_LEVELS, SUMP_WORKS_STAGES } from '../world/map/sumpWorks';
 import { Doors } from './doors';
 import { KeepUp } from './keepUp';
+import { STAIR_HEAD } from './sump/losses';
 import { sumpWorksMission } from './sump/missions/works';
 import type { DoorDef } from './types';
 
@@ -218,4 +219,8 @@ describe('a scripted door and the squad', () => {
     run(3);
     expect(a.body.position.distanceTo(ctx.player.position)).toBeLessThan(24);
   });
+});
+
+it('sends Miller somewhere he can walk to, from the wing the squad comes out of', () => {
+  expect(routes.find(V(23, 0.1, -45), V(...STAIR_HEAD).setY(0.1), new Route())).toBe(true);
 });

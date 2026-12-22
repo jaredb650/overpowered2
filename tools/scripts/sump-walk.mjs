@@ -66,7 +66,9 @@ async function driver({ pace, contract }) {
   const signal = runner.signal.bind(runner);
   runner.signal = s => { log(`      * ${s}`); signal(s); };
   const down = c.input.simulate.bind(c.input);
-  const stop = () => { for (const k of ['forward', 'jump', 'dash', 'interact']) down(k, false); };
+  const die = P.die.bind(P);
+  P.die = source => { log(`DIED  of ${source} ${where()}`); die(source); };
+  const stop = () => { for (const k of ['forward', 'jump', 'dash']) down(k, false); };
 
   const route = new Route(), dir = new V3(), a = new V3(), b = new V3();
   let beat = '', path = [], point = 0, wait = 0, leg = 0, legs = 0, replan = 0, kill = 0, idle = 0, was = P.position.clone(), moved = now();
@@ -110,7 +112,8 @@ async function driver({ pace, contract }) {
     const all = op.sump.targets?.targets, id = all && [...all.keys()].find(k => all.get(k).marker && !all.get(k).marker.hidden);
     if (!id) return;
     const p = all.get(id).point;
-    if (id !== target) {
+    // Again if it has been a while: he may have been knocked under what he is shooting at.
+    if (id !== target || now() > aimAt + 6) {
       target = id;
       aimAt = now() + (fast ? 0.7 : 6);
       const at = id.startsWith('maw') ? p.clone().setY(0).normalize().multiplyScalar(17).setY(0.2)
@@ -214,7 +217,7 @@ async function driver({ pace, contract }) {
       if (t - moved < 5) return;
       // Something to shoot first, or a shut door.
       if (near) { walk([near.position.x, near.position.y, near.position.z], 5, dt); if (t - moved < 14) return; }
-      if (t - moved > 25) { log(`CHEAT stuck ${where()}, on to ${goal}`); P.teleport(new V3(goal[0], goal[1] + 0.15, goal[2])); moved = t; }
+      if (t - moved > 25) { log(`CHEAT stuck ${where()}, on to ${goal} | leg ${leg}/${legs}${c.enemies.outpost ? '' : ', no routes here'}`); P.teleport(new V3(goal[0], goal[1] + 0.15, goal[2])); moved = t; }
       return;
     }
     if (goal) { point++; wait = who.dawdle; moved = t; return; }

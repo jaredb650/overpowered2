@@ -27,7 +27,7 @@ beforeEach(() => {
   const ctx = {
     player: { position: new THREE.Vector3(), eye: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) },
     physics: { raycast: () => null }, render: { scene: new THREE.Scene(), lights: anything }, fx: anything, audio: anything, gore: anything,
-    allies: { kill: drop, lose: drop, shootAt: vi.fn(), setOrder: (a: Ally, o: Ally['order']) => { a.order = o; } },
+    allies: { bringUp: (a: Ally) => !!a.body.position.set(4, 0, 0), kill: drop, lose: drop, shootAt: vi.fn(), setOrder: (a: Ally, o: Ally['order']) => { a.order = o; } },
   } as unknown as Ctx;
   losses = new Losses(ctx, squad, s => heard.push(s), anything as SumpSfx);
 });
@@ -37,7 +37,7 @@ const run = (seconds: number) => { for (let t = 0; t < seconds; t += 0.05) losse
 it('keeps the 14th in their trench until the player gets there', () => {
   for (const a of squad) a.post.set(3, 0, 60);
   losses.holdTrench();
-  expect(squad.every(a => a.detached && a.order === 'post' && a.dest.z === 60)).toBe(true);
+  expect(squad.every(a => a.detached && a.order === 'post' && a.post.z === 60)).toBe(true);
   losses.stand();
   expect(squad.every(a => !a.detached && a.order === 'follow')).toBe(true);
 });
@@ -82,6 +82,15 @@ it('takes the last three one at a time in the dark', () => {
   expect(squad).toHaveLength(1);
   losses.takeLast();
   expect([squad.length, heard.at(-1)]).toEqual([0, SIG.lastBeaconLost]);
+});
+
+it('takes them beside a player who has run on down the line', () => {
+  squad.splice(3);
+  losses.sendDownLine();
+  for (const a of squad) (a.body as { position: THREE.Vector3 }).position = new THREE.Vector3(60, 0, 0);
+  losses.snuff();
+  losses.lastStand();
+  expect(squad.filter(a => a.body.position.x < 20)).toHaveLength(2);
 });
 
 it('never leaves the script waiting for a man who is not there', () => {

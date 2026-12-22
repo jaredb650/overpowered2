@@ -83,7 +83,7 @@
 | `remainder.drop_taunt` | gated | same |
 | `radio.drop_leapers_spitters` | gated | only with the Leapers up, above halfway |
 | `radio.drop_ramp_wallrun` | gated | only on the west ramp, before the Stakegun is taken |
-| `radio.drop_bailiff_fall` | moved | starts when the Leaper has Miller, in front of you |
+| `radio.drop_bailiff_fall` | moved | from halfway down to the top landing, where the open rail lets you see it; starts when the Leaper has Miller |
 | `radio.drop_lift_board` | moved | "All five" waits until all five are aboard |
 | `council.drop_attenuation` | cut | 14 s behind shut doors |
 | `council.redeploy_1` | moved | per section: "Sub-Level One" only there |

@@ -12,7 +12,6 @@ import { join } from 'node:path';
 const SCENES = {
   rail: ['sump_works', 'receiving_hall'],
   stair: ['sump_works', 'drop_shaft'],
-  ramp: ['sump_works', 'drop_shaft'],
   fire: ['sump_deep', 'flare_line'],
   blackout: ['sump_deep', 'tallow_blackout'],
   glass: ['sump_works', 'vat_breach'],
@@ -95,22 +94,13 @@ const PLAY = {
     await sleep(6500);
   },
   async stair(p, sleep, mark) {
-    await p.evaluate(() => { window.__walk = [[-38, 0, -30], [-48, 0, -30], [-54, -30, -39]]; });
-    await p.waitForFunction(() => window.__signals.some(s => /miller_caught/i.test(s)), null, { timeout: 60000 });
+    // Onto the top landing, eyes on the head of the stair, as anyone looking for the way down has them.
+    await p.evaluate(() => { window.__walk = [[-48, 0, -31.5]]; window.__look = () => V(-54.5, 1, -36.5); });
     mark();
-    await p.evaluate(() => { window.__walk = []; const y = window.__op2.ctx.player.position.y + 4; window.__look = () => V(-55, y + 0.8, -37.5); });
-    await sleep(3000);
-    await p.evaluate(() => { const y0 = window.__op2.ctx.player.position.y + 4, t0 = performance.now(); window.__look = () => V(-55, Math.max(-29, y0 - 9 * ((performance.now() - t0) / 1000) ** 2), -40); });
-    await sleep(4500);
-  },
-  async ramp(p, sleep, mark) {
-    // The outer way: over to the west ramp, down it past the gap, and looking back across the shaft.
-    await p.evaluate(() => { window.__op2.ctx.player.teleport(V(-81.5, -11.8, -60), 0); });
-    await p.evaluate(() => { window.__walk = [[-81.5, -14, -62], [-74, -15.5, -67.5]]; });
-    await p.waitForFunction(() => window.__signals.some(s => /miller_caught/i.test(s)), null, { timeout: 60000 });
-    mark();
-    await p.evaluate(() => { window.__walk = []; const y = window.__op2.ctx.player.position.y + 4; window.__look = () => V(-55, y + 0.5, -37.5); });
-    await sleep(7500);
+    await p.waitForFunction(() => window.__signals.some(s => /miller_lost/i.test(s)), null, { timeout: 60000 });
+    const t0 = Date.now();
+    await p.evaluate(() => { const t = performance.now(); window.__walk = [[-51, 0, -36.8]]; window.__look = () => V(-55.5, Math.max(-31, -9 * ((performance.now() - t) / 1000) ** 2), -40); });
+    await sleep(Math.max(0, 4500 - (Date.now() - t0)));
   },
   async fire(p, sleep, mark) {
     await p.evaluate(() => { window.__walk = [[-40, 0, 40], [-21, 0, 40]]; });

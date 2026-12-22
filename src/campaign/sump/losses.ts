@@ -34,8 +34,12 @@ const BEACON = 0x58cfff;
 const WEST_RAIL = [[-25, 0, 1], [-25.6, 0, 6.5]] as const;
 /** What a ragdoll falls at, near enough for a light to keep up with it. */
 const GRAVITY = 18;
+/** Where Miller waits. The squad's routes do not run down the flights, so not a step further. */
+export const STAIR_HEAD = [-54, 0, -34] as const;
 const MILLER_HOLDS = 3.1;
 const FIRE_HOLDS = 6;
+/** Past this the lamp does not reach: a man lost there in the blackout is lost unseen. */
+const OUT_OF_THE_DARK = 20;
 /** A player this far up the gallery has left them. */
 const FIRE_LEFT = 38;
 /** Longest they are let run. */
@@ -107,6 +111,8 @@ export class Losses {
   private actors: CharacterInstance[] = [];
   private lastMan: Ally | null = null;
   private pulse = 0;
+  /** The lamps are out: nobody sees what goes on past their own. */
+  private pitch = false;
 
   constructor(
     private readonly ctx: Ctx,
@@ -122,7 +128,10 @@ export class Losses {
     for (const a of this.squad) a.spared = true;
     if ((this.pulse += dt) > 0.8) {
       this.pulse = 0;
-      for (const a of this.beacons) if (this.squad.includes(a)) this.ctx.render.lights.flash(a.body.center, BEACON, 16, 5, 0.6);
+      for (const a of this.beacons) if (this.squad.includes(a)) {
+        this.bringClose(a);
+        this.ctx.render.lights.flash(a.body.center, BEACON, 16, 5, 0.6);
+      }
     }
     for (let i = this.scenes.length - 1; i >= 0; i--) {
       const s = this.scenes[i]!;
@@ -143,6 +152,7 @@ export class Losses {
       if (a.order === 'post') this.ctx.allies?.setOrder(a, 'follow');
     }
     this.posted.length = this.beacons.length = 0;
+    this.pitch = false;
   }
 
   clear(): void {
@@ -169,7 +179,6 @@ export class Losses {
     man.detached = true;
     man.post.set(x, y, z);
     man.postRadius = 1;
-    man.dest.copy(man.post);
     man.thinkAt = 0;
     this.posted.push(man);
   }
@@ -227,7 +236,7 @@ export class Losses {
   // ---- The drop: Miller -----------------------------------------------------------------------------------------
 
   sendToStair(): void {
-    this.post(this.man('rocketeer'), -55, -6, -34);
+    this.post(this.man('rocketeer'), ...STAIR_HEAD);
   }
 
   stair(): void {
@@ -239,9 +248,10 @@ export class Losses {
     }
     const T = STAIR_TOWER;
     const at = new THREE.Vector3(-55, 0, T.z0 - 0.45);
+    const from = new THREE.Vector3();
     let miller: CharacterInstance | null = null, leaper: CharacterInstance | null = null;
-    // Outside the cage, over the drop, a little above whoever is watching: they may be falling.
-    const level = () => at.setY(THREE.MathUtils.clamp(ctx.player.position.y + 4, WORKS_LV.shaftFloor + 9, T.topY - 3));
+    // Outside the cage, over the drop, just above whoever is watching, who may be falling. At the top the mesh is left open for him.
+    const level = () => at.setY(THREE.MathUtils.clamp(ctx.player.position.y + 1.5, WORKS_LV.shaftFloor + 5, T.topY - 1.4));
     this.play(level, 3, (t) => {
       if (!miller || !leaper) {
         level();
@@ -249,6 +259,9 @@ export class Losses {
         leaper = ctx.characters.spawn('leaper');
         this.actors.push(miller, leaper);
         ctx.render.scene.add(miller.root, leaper.root);
+        // Snatched from where he stands if that is by the rail. Otherwise the two of them come down onto it out of the dark.
+        from.copy(man.body.position);
+        if (from.distanceTo(at) > 14) from.set(at.x, at.y + 4, at.z - 1.5);
         ctx.allies!.lose(man);
         ctx.audio.play('vox_leaper_shriek', { position: at });
         this.signal(SIG.millerCaught);
@@ -256,7 +269,9 @@ export class Losses {
       if (t < MILLER_HOLDS) {
         const slip = 0.5 * Math.max(0, t - 2) ** 2;
         const kick = Math.sin(t * 11);
-        miller.root.position.copy(at).setY(at.y - slip);
+        const pull = Math.min(1, t / 0.45);
+        miller.root.position.lerpVectors(from, at, pull * pull);
+        miller.root.position.y += 1.1 * Math.sin(Math.PI * pull) - slip;
         miller.root.rotation.set(0, 0, 0.07 * kick);
         const bend = (c: CharacterInstance, bone: number, x: number, z = 0) => c.bones[bone]!.rotation.set(x, 0, z);
         bend(miller, B.upperArmL, -2.75, 0.25);
@@ -280,7 +295,7 @@ export class Losses {
         bend(leaper, B.shinL, 1.7);
         bend(leaper, B.shinR, 1.7);
         bend(leaper, B.head, 0.4 + 0.3 * kick);
-        this.glow(_a.copy(miller.root.position).setY(miller.root.position.y + 1.2), t);
+        this.glow(_a.copy(miller.root.position).setY(miller.root.position.y + 1.3), t);
         return false;
       }
       if (this.actors.length) {
@@ -298,12 +313,14 @@ export class Losses {
     });
   }
 
-  /** A beacon's light on something that moves: short flashes, one on the heels of the last. */
+  /** A light on Miller as he moves, on the watcher's side of him: short flashes, one on the heels of the last. */
   private glowAt = 0;
   private glow(at: THREE.Vector3, t: number): void {
     if (t < this.glowAt && this.glowAt - t < 0.2) return;
     this.glowAt = t + 0.1;
-    lightUp(this.ctx, at, BEACON, 60, 11, 0.3);
+    // From in the cage it is between the mesh and him, and the mesh stays dark. From out in the shaft it is off his front.
+    const caged = this.ctx.player.position.z > STAIR_TOWER.z0;
+    this.ctx.render.lights.flash(_s.copy(at).add(_b.set(0.7, 0, caged ? 0.35 : -1.5)), 0xc8ecff, caged ? 45 : 170, 14, 0.3);
   }
 
   // ---- The flare line: two behind the fire ----------------------------------------------------------------------
@@ -371,14 +388,23 @@ export class Losses {
     this.beacons.push(...this.posted);
   }
 
+  /** A player who ran on down the line has them a room behind. They are lost beside the player, not back there. */
+  private bringClose(man: Ally): void {
+    const { player, allies } = this.ctx;
+    const far = (feet: THREE.Vector3) => feet.distanceTo(player.position) > OUT_OF_THE_DARK;
+    if (far(man.body.position) && allies?.bringUp(man, feet => !(this.pitch && far(feet)) && watched(this.ctx, feet))) man.post.copy(man.body.position);
+  }
+
   private take(type: AllyType): Ally | undefined {
     const man = this.posted.find(a => a.type === type && this.squad.includes(a)) ?? this.squad[0];
     for (const list of [this.posted, this.beacons]) if (man && list.includes(man)) list.splice(list.indexOf(man), 1);
+    if (man) this.bringClose(man);
     return man;
   }
 
   /** The first: his beacon goes out, and he goes with it. */
   snuff(): void {
+    this.pitch = true;
     const man = this.take('rifleman');
     if (!man) return this.signal(SIG.beaconOneLost);
     this.play(() => man.body.position, 2.5, () => {
