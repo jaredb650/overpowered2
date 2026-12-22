@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -282,4 +282,33 @@ it.each([true, false])('retries a stalled index and unblocks every decoder (reco
   expect(attempts).toBe(2);
   expect((await loads).map(decode)).toEqual(recovered ? ['abc', 'abc'] : ['original', 'original']);
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it('gives the Sump creatures their own pack and downloads packs in the order the page wants', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'op2-sounds-'));
+  try {
+    mkdirSync(join(dir, 'sump'));
+    const files = ['a', 'b', 'sump/x', 'sump/y', 'c'];
+    for (const name of files) writeFileSync(join(dir, name), name);
+    packSounds(dir, [{ ...sampleDefs()[0]!, files }]);
+    const packs: SoundPack[] = JSON.parse(readFileSync(join(dir, 'packs.json'), 'utf8'));
+    expect(packs.map(p => Object.keys(p.files))).toEqual([['a', 'b'], ['sump/x', 'sump/y'], ['c']]);
+    const started: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const name = url.split('?')[0]!.split('/').pop()!;
+      if (name.endsWith('.bin')) started.push(name);
+      return new Response(readFileSync(join(dir, name)));
+    });
+    const read = sampleReader('./', 'build', ['a', 'c', 'b', 'sump/x', 'sump/y']);
+    expect(decode(await read('sump/y'))).toBe('sump/y');
+    expect(decode(await read('c'))).toBe('c');
+    expect(started[0]).toBe(packs[0]!.name);
+    const later = sampleReader('./', 'build', ['a', 'c', 'sump/x']);
+    started.length = 0;
+    await later('a');
+    await later('sump/x');
+    expect(started).toEqual([packs[0]!.name, packs[2]!.name, packs[1]!.name]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

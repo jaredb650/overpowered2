@@ -58,9 +58,10 @@ async function downloadPack(url: string): Promise<ArrayBuffer | 'missing' | 'tim
 /**
  * Fetch the built game's effects in a handful of requests. decodeAudioData takes ownership of its
  * input, so each decoder needs a fresh slice, even when two cues use the same file. The reader and
- * compressed bytes can be collected once the decoder loops finish.
+ * compressed bytes can be collected once the decoder loops finish. `order` lists the files as this page
+ * wants them, which sorts the packs too: the download never waits to be asked.
  */
-export function sampleReader(base: string, build?: string): (file: string) => Promise<ArrayBuffer> {
+export function sampleReader(base: string, build?: string, order: readonly string[] = []): (file: string) => Promise<ArrayBuffer> {
   const url = base + 'audio/sfx/';
   const single = (file: string) => fetchAsset(url + file, bytes);
   if (!build) return single;
@@ -82,7 +83,8 @@ export function sampleReader(base: string, build?: string): (file: string) => Pr
     for (const job of queue) job.resolve(null);
     queue.length = 0;
     files.clear();
-    for (const pack of packs) {
+    const place = new Map(packs.map(p => [p, order.findIndex(file => file in p.files)]));
+    for (const pack of packs.sort((a, b) => place.get(a)! - place.get(b)!)) {
       const cached = completed.get(pack.name);
       const data = cached !== undefined ? Promise.resolve(cached)
         : new Promise<ArrayBuffer | null>(resolve => queue.push({ pack, resolve }));

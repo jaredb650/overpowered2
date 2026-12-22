@@ -247,7 +247,7 @@ export class AudioEngine implements AudioSystem {
     const open = () => this.open();
     this.opened = Promise.race([this.deviceWarm, patience]).then(open, open);
     // Start as soon as the audio device opens, in parallel with the map and character work.
-    this.ready = this.opened.then(() => this.bank?.start()).then(() => { this.loaded = true; });
+    this.ready = this.opened.then(() => this.bank?.start(!!this.sump)).then(() => { this.loaded = true; });
     this.initMs = performance.now() - started;
   }
 

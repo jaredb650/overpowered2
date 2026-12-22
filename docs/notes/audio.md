@@ -1361,8 +1361,8 @@ can still require a user gesture to start playback.
 1. The constructor calls `enumerateDevices()` to start the browser's audio service without blocking. It creates
    the context when that answers or after six seconds. Until then the engine remembers volumes, music and unlock.
 2. Built games fetch `audio/sfx/packs.json` and content-hashed packs made by `tools/build/soundPacks.ts`.
-   Packs download one at a time, starting with movement, starting weapons and melee. Packs with waiting decoders
-   get priority after that. Each decoder gets a fresh copy of the original encoded bytes. The index gets two
+   Packs download one at a time, starting with movement, starting weapons and melee, then the `sump_` creatures
+   on the four Sump maps (`sampleDefs(true)`), which have a pack of their own. Packs with waiting decoders get priority after that. Each decoder gets a fresh copy of the original encoded bytes. The index gets two
    attempts of five seconds each. Each pack gets one retry on a transient failure, including a timeout.
    Each attempt allows 15 seconds without headers or stream progress and up to two minutes overall.
    If two consecutive packs time out on their last attempt, the four decoders switch to individual files

@@ -2020,9 +2020,11 @@ export function synthCount(): number {
   return [...CATALOG.values()].reduce((n, d) => n + (d.kind === 'synth' ? 1 : 0), 0);
 }
 
-export function sampleDefs(): SoundDef[] {
+/** `sump`: this page is a Sump map, whose creatures are in its opening fight. */
+export function sampleDefs(sump = false): SoundDef[] {
   // Make the opening fight audible even if the boot wait expires on a slow connection.
   const first = /^(menu_select|player_|slide_ground|smg_|pistol_|rivet_|shotgun_|pump_|kick_|katana_|claymore_|sword_|enemy_|bullet_|bulltet_|blood_|armour_|headshot_|parkour_)/;
-  const rank = (d: SoundDef) => first.test(d.id) || d.family === 'bulletImpact' ? 0 : d.fallback ? 2 : 1;
+  const rank = (d: SoundDef) => first.test(d.id) || d.family === 'bulletImpact' ? 0
+    : sump && d.id.startsWith('sump_') ? 0.5 : d.fallback ? 2 : 1;
   return [...CATALOG.values()].filter(d => d.kind === 'sample').sort((a, b) => rank(a) - rank(b));
 }

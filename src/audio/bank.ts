@@ -91,15 +91,15 @@ export class SoundBank {
   ) {}
 
   /** Resolves when every sound has been attempted, including failed downloads. */
-  start(): Promise<void> {
+  start(sump = false): Promise<void> {
     this.started = performance.now();
     // The rooms go first: every sound after them passes through one.
     for (const room of ROOM_IDS) this.addJob(() => this.mixer.buildRoom(room));
 
     const samples = this.samples;
-    samples.push(...sampleDefs());
+    samples.push(...sampleDefs(sump));
     this.pending += samples.length;
-    const read = sampleReader(this.baseUrl, import.meta.env?.PROD ? BUILD : undefined);
+    const read = sampleReader(this.baseUrl, import.meta.env?.PROD ? BUILD : undefined, samples.flatMap(d => d.files ?? [d.file!]));
     const decoder = async () => {
       while (samples.length > 0) await this.decode(samples.shift()!, read);
     };

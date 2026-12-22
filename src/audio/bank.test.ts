@@ -60,4 +60,16 @@ describe('SoundBank: a sample asked for before it loaded', () => {
       for (const file of def.files ?? [def.file!]) expect(early).toContain('/audio/sfx/' + file);
     }
   });
+
+  it('fetches the Sump creatures right after the opening kit on a Sump map only', () => {
+    const last = (sump: boolean) => {
+      const ids = sampleDefs(sump).map(d => d.id);
+      expect(ids.filter(id => id.startsWith('sump_'))).toHaveLength(66);
+      expect(ids.slice(0, 20)).toEqual(sampleDefs().slice(0, 20).map(d => d.id));
+      return { sump: ids.findLastIndex(id => id.startsWith('sump_')), late: ids.indexOf('warthog_flyby') };
+    };
+    const there = last(true), elsewhere = last(false);
+    expect(there.sump).toBeLessThan(there.late);
+    expect(elsewhere.sump).toBeGreaterThan(elsewhere.late);
+  });
 });
