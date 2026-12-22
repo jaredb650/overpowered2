@@ -112,7 +112,7 @@ describe('Outpost defenders required to advance', () => {
         return enemy;
       },
     };
-    Object.assign(ctx, { enemies, world: { nav: { nearest: () => false } } });
+    Object.assign(ctx, { enemies, world: { nav: { nearest: () => false, groundHeight: () => NaN } } });
     host.squad({ do: 'squad', tag: 'mess.west', men: ['trooper'], at: 'messWest', orders: 'ambush' }, OUTPOST.marks.messWest!);
     host.release('mess.west');
     host.update(0.1);

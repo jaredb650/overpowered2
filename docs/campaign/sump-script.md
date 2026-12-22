@@ -10,6 +10,7 @@ The script follows eight Bailiffs down four maps. Count the live beacons and wat
 - TIAMAT is friendly. He starts on orbital standby, takes the second Juggernaut and leaves the first to the player. The Council keeps him above ground.
 - The Remainder speaks through the plant from Receiving onward. Keep ORION-0 off the air until the column dies. The first clue to the scale of the operation is the cracked news monitor.
 - Only a staged loss kills a Bailiff. In a fight they go down and get up again, so the number said is the number standing: eight, six after the west rail, five after Miller, three after the fire, none after the blackout (`src/campaign/sump/losses.ts`).
+- `docs/campaign/sump-line-audit.md` lists all 137 lines of the first script and what became of each: kept, moved, trimmed, cut.
 - “Subtitle only” in a table means the recording says something that is no longer in the mission, so it is off the voice manifest and the words are shown without a voice.
 - The tables use the 128 entries in `src/campaign/sump/lines.ts`, including their original audio IDs. The speaker and voice columns identify the actual take even when a legacy ID names a different character. Bracketed actions belong to the captions. The two vat totals come from the current run. Their recordings say “So many”.
 - For contract terminal copy see `src/contracts/data.ts`. The playable sections live in `src/campaign/sump/missions/`. Boss damage, the visor and the extraction ramp belong to the Sump director and encounter controllers.
@@ -186,7 +187,7 @@ Descend 32 m under fire from three Spitters. The west wall offers a run past the
 
 ### Section 12 · `flare_line` — The Flare Line (`80×8 m` Pipe Gallery)
 
-The PA lights a pilot flame. Burst the Burners’ back tanks. The main ruptures behind the player and cuts off the two men bringing up the rear. They shoot through the flames until the fire runs back along the floor and takes them. Three reach the bend. Recover the Kiln from the crew or receive it as salvage when the fighting ends.
+The PA lights a pilot flame. Burst the Burners’ back tanks. The main ruptures behind the player and cuts off the two men bringing up the rear. They shoot through the flames until the fire has them, then run for it, burning, and fall on the player's side. Three reach the bend. Recover the Kiln from the crew or receive it as salvage when the fighting ends.
 
 | Line ID | Speaker | Emotion | Voice ID | Trigger Context | Dialogue |
 |---|---|---|---|---|---|

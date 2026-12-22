@@ -234,7 +234,11 @@ export class Doors {
   /** How open a shutting door has to stay this frame, whatever it was told. 0 for no reason to wait. */
   private waits(door: Door, dt: number): number {
     if (door.target >= ROUTE_SHUT) return 0;
-    if (door.def.seals && this.along(door, this.ctx.player.position) * door.side < 0) return HOLD_OPEN;
+    if (door.def.seals && this.along(door, this.ctx.player.position) * door.side < 0) {
+      // The squad's few seconds start when the player is in: until then they are out there with them.
+      door.held = 0;
+      return HOLD_OPEN;
+    }
     if (door.open >= ROUTE_SHUT && door.held < HOLD_SECONDS && this.squadComing(door)) {
       door.held += dt;
       return HOLD_OPEN;

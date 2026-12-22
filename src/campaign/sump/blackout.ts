@@ -77,7 +77,7 @@ export class BlackoutHoist {
     // His beacon still burns up there, and gives out as he does.
     if (t > this.glowAt && t < 7) {
       this.glowAt = t + (t < 4 ? 0.1 : 0.1 + 0.5 * Math.random());
-      lightUp(this.ctx, this.snag, 0x58cfff, 60, 10, 0.3);
+      lightUp(this.ctx, this.snag, 0x58cfff, 120, 10, 0.3);
     }
     if (previous < 0.63 && t >= 0.63) {
       this.ctx.fx.bloodJet(this.snag, DOWN, 1.2);

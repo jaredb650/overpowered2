@@ -36,6 +36,8 @@ const WEST_RAIL = [[-25, 0, 1], [-25.6, 0, 6.5]] as const;
 const GRAVITY = 18;
 const MILLER_HOLDS = 3.1;
 const FIRE_HOLDS = 6;
+/** A player this far up the gallery has left them. */
+const FIRE_LEFT = 38;
 /** Longest they are let run. */
 const FIRE_BURNS = 3;
 
@@ -236,11 +238,13 @@ export class Losses {
       return this.signal(SIG.millerLost);
     }
     const T = STAIR_TOWER;
-    // Outside the cage, over the drop, a little above whoever is watching.
-    const at = new THREE.Vector3(-55, THREE.MathUtils.clamp(ctx.player.position.y + 4, WORKS_LV.shaftFloor + 9, T.topY - 3), T.z0 - 0.45);
+    const at = new THREE.Vector3(-55, 0, T.z0 - 0.45);
     let miller: CharacterInstance | null = null, leaper: CharacterInstance | null = null;
-    this.play(() => at, 3, (t) => {
+    // Outside the cage, over the drop, a little above whoever is watching: they may be falling.
+    const level = () => at.setY(THREE.MathUtils.clamp(ctx.player.position.y + 4, WORKS_LV.shaftFloor + 9, T.topY - 3));
+    this.play(level, 3, (t) => {
       if (!miller || !leaper) {
+        level();
         miller = ctx.allies!.body(man.type);
         leaper = ctx.characters.spawn('leaper');
         this.actors.push(miller, leaper);
@@ -320,12 +324,14 @@ export class Losses {
     let shotAt = 0, lit = 0;
     this.play(() => at, 0, (t) => {
       const seen = pair.some(a => watched(ctx, a.body.position, undefined, LOOKING));
-      if (!lit && (t > 14 || (t > FIRE_HOLDS && seen))) {
+      // Nobody who has run on up the line is kept waiting for it.
+      const gone = t > 2 && ctx.player.position.distanceTo(at) > FIRE_LEFT;
+      if (!lit && (t > 14 || gone || (t > FIRE_HOLDS && seen))) {
         lit = t;
         for (const a of pair) {
           ctx.audio.play('burn_scream', { position: a.body.center });
           // The routes are shut at the flames, so he goes straight at them.
-          a.post.x = at.x + (a === pair[0] ? 4.5 : 3.2);
+          a.scriptedGoal = a.post.clone().setX(at.x + (a === pair[0] ? 4.5 : 3.2));
           a.body.speedMul = 1.5;
           a.thinkAt = 0;
         }
@@ -344,7 +350,7 @@ export class Losses {
       if (!lit) return false;
       for (let i = pair.length - 1; i >= 0; i--) {
         const a = pair[i]!;
-        if (t - lit < FIRE_BURNS && a.body.position.x < a.post.x - 0.8) continue;
+        if (t - lit < FIRE_BURNS && a.body.position.x < a.scriptedGoal!.x - 0.8) continue;
         this.kill(a, _b.set(2.6, 0.8, 0));
         pair.splice(i, 1);
       }

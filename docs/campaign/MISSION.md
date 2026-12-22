@@ -589,12 +589,12 @@ A beat opens by saving its checkpoint, then runs `start`. `cues` fire once each,
 
 | Step | Does |
 |---|---|
-| `say` | Queues a line. Heard once a mission, unless `again`. `wait` holds the script until it is said. `now` cuts in: the line being said stops, anything waiting is dropped. `within: 6` drops it unsaid if it has not started 6 s after it was asked for. `about` names what it talks of, squad tags (any of them still fighting) or a trigger, and is looked at as the line would go on air: it is dropped if that is over or not there yet. A line on air whose subject has gone gives way to the next one that is still true. Prefer `about` to a guessed `within` |
+| `say` | Queues a line. Heard once a mission, unless `again`. `wait` holds the script until it is said. `now` cuts in: the line being said stops, anything waiting is dropped. `within: 6` drops it unsaid if it has not started 6 s after it was asked for. `about` names what it talks of, squad tags (any of them still fighting) or a trigger, and is looked at as the line would go on air: it is dropped if that is over or not there yet, and waits (others may pass it) while a squad it names is still queued to arrive. A line on air whose subject has gone gives way to the next one that is still true. Prefer `about` to a guessed `within` |
 | `objective`, `done` | Puts one up, with an optional marker, and ticks it |
 | `hint` | A teaching prompt. `{jump}` becomes the player's own key |
 | `banner` | The HUD's stamp |
 | `door` | `open` is a share. 0 shut, 1 open, 0.4 stopped there. A shutting door never closes on anyone and waits up to 4 s for the squad. A `DoorDef` with `seals` has to have the player inside: it waits, or rises again, while they are back on the side they came from |
-| `squad`, `release` | Men at a mark: `hunt`, `hold` (springs at 15 m, on being stared at, or on a shot) or `ambush` (a shot or arm's length only). `light` takes their plates off. `release` lets a holding squad go, as being shot at does |
+| `squad`, `release` | Men at a mark: `hunt`, `hold` (springs at 15 m, on being stared at, or on a shot) or `ambush` (a shot or arm's length only). `light` takes their plates off. `release` lets a holding squad go, as being shot at does. A mark with no floor under it is a perch: they drop off it. With `Mission.berth` set (metres), a `hunt` man due that close to a player who has run ahead turns up clear of them instead, on their side of any shut door, unseen if there is such a place |
 | `sweep`, `place` | Takes everyone off the map, unscored. With `unseen` each goes only when no player could see it happen. `place` puts the player on a mark |
 | `vehicle`, `boss` | One body under a tag, crew under theirs |
 | `give`, `grenades`, `rack`, `drop` | Hands over, or leaves on the map. A rack raises `took:<weapon>` |

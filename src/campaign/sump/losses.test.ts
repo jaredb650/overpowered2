@@ -54,11 +54,18 @@ it('takes the two on the west rail with one cable, and says so after the second'
 
 it('burns the two behind the fire, who stay up long enough to be seen', () => {
   losses.sendToRear();
-  losses.fire(new THREE.Vector3(-24, 0, 40));
+  losses.fire(new THREE.Vector3(-24, 0, 10));
   run(3);
   expect(killed).toEqual([]);
   run(14);
   expect(killed).toHaveLength(2);
+  expect(heard).toEqual([SIG.fireLost]);
+});
+
+it('does not keep a player who has run on waiting for the two behind the fire', () => {
+  losses.sendToRear();
+  losses.fire(new THREE.Vector3(-60, 0, 0));
+  run(6);
   expect(heard).toEqual([SIG.fireLost]);
 });
 

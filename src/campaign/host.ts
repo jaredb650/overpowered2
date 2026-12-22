@@ -14,6 +14,7 @@ import type { Enemy } from '../enemies/Enemy';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import { MAX_HOSTILE } from '../enemies/outpost/doctrine';
 import type { ActionId } from '../enemies/outpost/planner';
+import { Route } from '../enemies/outpost/routes';
 import type { OutpostSquad } from '../enemies/outpost/squad';
 import type { Emplacement } from '../vehicles/emplacement';
 import { Courier } from './courier';
@@ -61,6 +62,8 @@ const _paneHalf = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _spot = new THREE.Vector3();
 const _berth = new THREE.Vector3();
+const _join = new THREE.Vector3();
+const _way = new Route();
 
 interface Arrival {
   tag: string;
@@ -390,11 +393,25 @@ export class GameHost implements MissionHost {
     _v.set(head.at.x + Math.cos(angle) * reach, head.at.y, head.at.z + Math.sin(angle) * reach);
     const seat = head.seat === 0 && this.war.crewPost(head.tag);
     if (seat) _v.copy(seat);
-    else if (!this.ctx.world.nav.nearest(_v, SPAWN_SEARCH, _v)) _v.copy(head.at);
+    let aloft = false;
+    if (!seat && !this.ctx.world.nav.nearest(_v, SPAWN_SEARCH, _v)) {
+      // A perch: no floor at the mark, and one well below it. He comes down off it, his head where his feet were due.
+      _v.x = head.at.x + Math.cos(angle) * reach;
+      _v.z = head.at.z + Math.sin(angle) * reach;
+      _v.y = head.at.y;
+      const drop = _v.y - this.ctx.world.nav.groundHeight(_v.x, _v.y, _v.z);
+      aloft = drop > 3 && drop < 20;
+      if (aloft) _v.y -= 2;
+      else _v.copy(head.at);
+    }
     if (head.orders === 'hunt') this.giveBerth(_v);
     this.tagging = head.tag;
     const body = this.ctx.enemies.spawn(head.men[head.seat]!, _v);
     this.tagging = null;
+    if (aloft && body && (body as Enemy).def.id !== 'drone') {
+      (body as Enemy).airborne = true;
+      (body as Enemy).verticalSpeed = 0;
+    }
     // A skipped Sump boss can never emit its completion signal. Retry the same seat after the pool drains.
     if (!body && (head.tag === 'lip_jugg_1' || head.men[head.seat] === 'misprint' || head.men[head.seat] === 'damaged_titan')) {
       this.arrivalClock = MAN_GAP;
@@ -421,14 +438,21 @@ export class GameHost implements MissionHost {
       const angle = i * Math.PI / 4, far = berth * (i < 8 ? 1.2 : 1.8);
       _spot.set(feet.x + Math.cos(angle) * far, feet.y, feet.z + Math.sin(angle) * far);
       if (!world.nav.nearest(_spot, 2, _spot) || Math.abs(_spot.y - feet.y) > 2.5) continue;
-      // Not behind a wall or a shut door from the fight.
-      if (_spot.distanceTo(feet) < berth || world.nav.pathDistance(_spot) > far * 2.5) continue;
+      if (_spot.distanceTo(feet) < berth) continue;
       const score = _spot.distanceTo(at) + (watched(this.ctx, _spot, this.crowd?.()) ? 100 : 0);
-      if (score >= best) continue;
+      // Not behind a wall or a shut door from the fight. The soldiers' routes know the scripted doors; the crowd's floor does not.
+      if (score >= best || this.walk(_spot) > far * 2.5) continue;
       best = score;
       _berth.copy(_spot);
     }
     if (best < Infinity) at.copy(_berth);
+  }
+
+  /** Metres on foot from `from` to the player, or Infinity. */
+  private walk(from: THREE.Vector3): number {
+    const { nav } = this.ctx.world, routes = this.manager.outpost?.routes;
+    if (!routes) return nav.pathDistance(from);
+    return nav.nearest(this.ctx.player.position, 1.5, _join) && routes.find(from, _join, _way) ? _way.length : Infinity;
   }
 
   /** The pool keeps a man's plates on his body, so they have to be hidden as well as taken off the books. */
