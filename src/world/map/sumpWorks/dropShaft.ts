@@ -527,6 +527,8 @@ function depth(k: Kit): void {
     k.pop();
   }
   for (const y of [-6, -15, -24]) k.light(MID_X, y, MID_Z, 0x6f93bd, 42, 22);
+  // The way in at the top, and the two sides of the floor the lift car shades.
+  for (const [x, y, z] of [[-48, 3.4, -31], [-60, -28, -60], [-74, -28, -40]] as const) k.light(x, y, z, 0x7f9cc0, 40, 16);
   for (const [x, z, yaw, w] of [[S.x0, -48, Math.PI / 2, 42], [S.x1, -55, -Math.PI / 2, 28], [-64, S.z0, 0, 38], [-68, S.z1, Math.PI, 30]] as const) {
     for (const [y0, y1] of [[-9, 4], [-20, -8], [B + 0.5, -18]] as const) {
       // The painted panel stays clean: it is the one thing here that has to read as an instruction.

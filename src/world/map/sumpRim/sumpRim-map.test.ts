@@ -12,6 +12,7 @@ import { Kit } from '../../kit/kit';
 import { NavGraph } from '../../nav';
 import { Objects } from '../../objects';
 import { MapSpec } from '../spec';
+import { moundSkin } from './parts';
 import {
   authorSumpRim, COVER_LINES, DEPTH, EAST_RIM, GATES, HEAPS, LV, PIT, PLAYER_SPAWNS, rampY, ROADS, ROUTE, SLURRY_TRENCH, SPITTER_PERCHES,
   SUMP_RIM_ANCHORS, SUMP_RIM_BOUNDS, SUMP_RIM_FELL_OUT_Y, SUMP_RIM_HUB, SUMP_RIM_LEVELS, SUMP_RIM_LIGHT_BOUNDS, SUMP_RIM_LIGHT_CELL,
@@ -311,4 +312,18 @@ describe('sump_rim: the Rim as built', () => {
     walkTo(game, -2, 46.8);
     expect(game.player.position.y).toBeCloseTo(LV.firingStep, 1);
   });
+});
+
+it('the crust and the cracks on every heap lie on the heap as built, corners included', () => {
+  for (const h of HEAPS) {
+    const skin = moundSkin(kit, h.x0, h.z0);
+    for (let i = 0; i < 60; i++) {
+      // + 0.3: a ray straight along the edge two faces share slips between them.
+      const a = ((i + 0.3) / 60) * Math.PI * 2, [x, y, z, ox, oz] = skin(a, 0.1 + 0.8 * ((i * 0.618) % 1));
+      const hit = physics.raycast(V(x + ox * 0.8, y, z + oz * 0.8), V(-ox, 0, -oz), 1.6, CG.World);
+      // Within 0.2 m, the bend of a rough face between its corners, and well under how deep a lump is bedded. Something else may
+      // stand against a heap, so only a gap behind the point counts.
+      expect(hit?.distance ?? Infinity, `${h.id} at ${a.toFixed(2)}`).toBeLessThan(1);
+    }
+  }
 });

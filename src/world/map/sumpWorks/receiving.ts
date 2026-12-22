@@ -16,6 +16,7 @@ import type { Kit } from '../../kit/kit';
 import { plume } from '../../kit/plume';
 import { barrier, pipe } from '../../kit/props';
 import { clone, wrapped } from '../../kit/remains';
+import { inRoom } from '../../kit/rooms';
 import { floorStencil, stencil } from '../../kit/stencil';
 import type { MapSpec } from '../spec';
 import { CEIL, CLONE_HOOKS, COVER_LINES, GATES, HALL, HALL_LANES, HANG, LV, SPACES, SUMP_WORKS_ANCHORS, SUMP_WORKS_PLACES, WINCHES } from './plan';
@@ -166,7 +167,7 @@ function shell(k: Kit, spec: MapSpec): void {
 /** Dormant stock on the return rail, on two straps. The active FEED drops use the central crane. */
 function dormantClone(k: Kit, x: number, y: number, z: number): void {
   const yaw = (z > 0 ? Math.PI : 0) + 0.28 * Math.sin(x), c = Math.cos(yaw), s = Math.sin(yaw);
-  clone(k, x, y, z, yaw, { rng, goggles: 0.55, suit: [0.34, 0.38, 0.43], missing: rng() < 0.3 ? 1 : 0 });
+  clone(inRoom(k, 'hall'), x, y, z, yaw, { rng, goggles: 0.55, suit: [0.34, 0.38, 0.43], missing: rng() < 0.3 ? 1 : 0, far: true });
   k.geo.use('steelDark').tint(0.4);
   for (const e of [-1, 1]) k.geo.tube([x + e * 0.2 * c, y + 1.42, z - e * 0.2 * s, x, F + HANG.craneRail - 0.66, z], 0.022, 5);
 }
@@ -219,7 +220,7 @@ function cranes(k: Kit): void {
   for (const z of rows) for (let x = x0 + 4; x <= x1 - 4; x += 2) {
     if (CLONE_HOOKS.some(h => h[2] === z && Math.abs(h[0] - x) < 2.5) || Math.abs(x) < 4 || rng() < 0.3) continue;
     k.push(x, rail - 0.72, z, rng() * 6.28, 0, Math.PI);
-    wrapped(k, 1.7 + rng() * 0.25, rng, rng() < 0.4 ? [0.42, 0.44, 0.46] : [0.66, 0.63, 0.58], rng() < 0.7, true);
+    wrapped(inRoom(k, 'hall'), 1.7 + rng() * 0.25, rng, rng() < 0.4 ? [0.42, 0.44, 0.46] : [0.66, 0.63, 0.58], rng() < 0.7, true, true);
     k.pop();
   }
   g.tint(1);
@@ -311,8 +312,10 @@ function dressing(k: Kit): void {
   // Cold pools down both long walls to stand the hanging line against, dark between them, and sodium over the two ways through.
   for (const x of [-22, 22]) lamp(k, x, top - 1.6, -11.6, 0, 4, 'white', 80, 21, 1.4);
   for (const x of [-12, 12]) lamp(k, x, top - 1.6, 15.4, 0, 3, 'white', 66, 19, 1.4);
-  for (const x of [-15, 0, 15]) k.light(x, F + 5.5, 6, FILL, 62, 24);
-  for (const x of [-26, 26]) k.light(x, F + 4.5, 10, FILL, 46, 16);
+  for (const x of [-15, 0, 15]) k.light(x, F + 5.5, 6, FILL, 78, 24);
+  for (const x of [-26, 26]) k.light(x, F + 4.5, 10, 0x7f9cc0, 70, 18);
+  // Inside the door, where the fight starts: the floor at the player's own feet.
+  for (const x of [-9, 9]) k.light(x, F + 4.4, 14.6, 0x7f9cc0, 44, 15);
   for (const x of [-26, 26]) k.light(x, F + 3.6, -4, 0x7fa6c4, 32, 14);
   k.light(HALL.x1 - 2.4, F + 4.2, GATES.hallExit.at[2], 0xffa347, 34, 12);
   k.light(0, F + 4.6, HALL.z1 - 1.6, 0xffa347, 20, 10);

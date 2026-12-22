@@ -8,13 +8,14 @@ import * as THREE from 'three';
 import type { Ctx } from '../../../core/contracts';
 import { mulberry32 } from '../../../core/math';
 import { createAsh } from '../../kit/ash';
-import type { Bucket, Geo } from '../../kit/geo';
+import type { Bucket, Geo, Mat } from '../../kit/geo';
 import { filmMesh, glow, glowBuckets, glowMaterial, glowMesh, merged } from '../../kit/glow';
 import { Kit } from '../../kit/kit';
 import { createPlumes } from '../../kit/plume';
 import { clone, type Rng } from '../../kit/remains';
+import { roomGroup } from '../../kit/rooms';
 import type { Scenery } from '../spec';
-import { BREACH_VATS, WING } from './plan';
+import { BREACH_VATS, HALL, WING } from './plan';
 
 /** The window: how far it goes round either side of the crack, and its sill and head. */
 export const PANE = { half: 0.95, y0: 0.72, y1: 4.05 } as const;
@@ -94,9 +95,17 @@ const silhouette = (b: Bucket, q: number): readonly [number, number, number] | n
   return [4, 8 + 26 * up, 10 + 30 * up];
 };
 
-export function worksScenery(ctx: Ctx, map: Kit): Scenery {
+/** Where the camera can be and still see into each room, through every door that opens on it. Generous: a miss would show. */
+const SEES = {
+  gallery: (x: number, y: number, z: number) => y > -6 && (x > 12 || z < -46),
+  hall: (x: number, y: number, z: number) => y > -6 && x > HALL.x0 - 6 && x < 48 && z > HALL.z0 - 4,
+  wing: (x: number, y: number, z: number) => y > -12 && z < WING.z1 + 6,
+} as const;
+
+export function worksScenery(ctx: Ctx, map: Kit, world: (mat: Mat) => THREE.Material): Scenery {
   const root = new THREE.Group(), dust = createAsh(260, 0), material = glowMaterial(ctx.render.materials), lit = glowMesh(map, material), wet = filmMesh(map, ctx.render.materials), steam = createPlumes(map);
   root.name = 'works-scenery';
+  const rooms = { gallery: roomGroup(map, 'gallery', world), hall: roomGroup(map, 'hall', world), wing: new THREE.Group() };
   const fronts = BREACH_VATS.map((v, i) => {
     const k = new Kit(ctx.physics);
     front(k, v.radius, mulberry32(0x6a5 + i * 977));
@@ -104,14 +113,19 @@ export function worksScenery(ctx: Ctx, map: Kit): Scenery {
     mesh.name = breachGlassName(i);
     mesh.position.set(...v.centre);
     mesh.rotation.y = breachYaw(i);
-    root.add(mesh);
+    rooms.wing.add(mesh);
     return mesh;
   });
-  root.add(dust.points, lit, wet, steam.mesh);
+  root.add(...Object.values(rooms), dust.points, lit, wet, steam.mesh);
   return {
     root,
-    update: time => { dust.update(time * 0.35); steam.update(time); },
+    update: time => {
+      dust.update(time * 0.35);
+      steam.update(time);
+      const { x, y, z } = ctx.render.camera.position;
+      for (const id of ['gallery', 'hall', 'wing'] as const) rooms[id].visible = SEES[id](x, y, z);
+    },
     reset: () => { for (const m of fronts) m.visible = true; },
-    dispose: () => { for (const m of fronts) m.geometry.dispose(); lit.geometry.dispose(); material.dispose(); wet.geometry.dispose(); (wet.material as THREE.Material).dispose(); dust.dispose(); steam.dispose(); root.removeFromParent(); },
+    dispose: () => { for (const r of Object.values(rooms)) for (const m of r.children) (m as THREE.Mesh).geometry.dispose(); lit.geometry.dispose(); material.dispose(); wet.geometry.dispose(); (wet.material as THREE.Material).dispose(); dust.dispose(); steam.dispose(); root.removeFromParent(); },
   };
 }
