@@ -151,14 +151,15 @@ export class ScoreKeeper {
       audio.play('multikill', { pitch: 1 + Math.min(multiCount, 8) * 0.06 });
       // At the Overtime rate, as it is paid (1 outside Overtime, so the line reads as it always has).
       hud.feed(`${multi.label} +${Math.round(multi.bonus * this.rate)}`, STYLE_COLOR);
-      this.float(e.enemy, hitText(multi.label), STYLE_COLOR);
+      if (!e.damage.nukeBand) this.float(e.enemy, hitText(multi.label), STYLE_COLOR);
       if (multiCount >= 5) hud.banner(multi.label, `${multiCount} KILLS`, STYLE_COLOR);
     }
     if (bonus > 0 && label && label !== 'HEADSHOT') audio.play('style_bonus');
 
     const name = label || basicKill(e.damage.source);
     if (label) color ??= STYLE_COLOR;
-    this.float(e.enemy, hitText(name, points), color);
+    // A whole squad at once would cover the silhouettes. The feed still lists each award.
+    if (!e.damage.nukeBand) this.float(e.enemy, hitText(name, points), color);
     hud.feed(`${name} +${points}`, color);
     return points;
   }

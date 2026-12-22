@@ -31,6 +31,9 @@ import { RoadDrag } from './roadDrag';
 import { DragContact } from './dragContact';
 import { TissueLandings } from './landing';
 import { Tracks } from './tracks';
+import { NukeBodies } from './nukeBodies';
+import { sheltered } from './nukeRemains';
+import { fateAt, Fallout } from '../progression/callins/nukeBands';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
 import { Gore4 } from '../core/gore4';
@@ -698,6 +701,10 @@ const hideProp = (o: THREE.Object3D): void => {
 };
 
 export class Gore implements GoreSystem {
+  nuclear?: NukeBodies;
+  private readonly flashGround: FarBody[] = [];
+  private readonly flashZero = new THREE.Vector3();
+  private flashScale = 1;
   private bodies: DeadBody[] = [];
   private readonly crowd = new CrowdContacts();
   private readonly owned = new Map<CharacterInstance, DeadBody>();
@@ -4826,8 +4833,13 @@ export class Gore implements GoreSystem {
     return out.set(((x * c - z * s) / l) * speed, (up[0] + (up[1] - up[0]) * rnd()) * Math.sqrt(this.gibPower), ((x * s + z * c) / l) * speed);
   }
 
+  warmNuke(): void {
+    if (DevFlags.nukeBodies && this.ctx.render?.scene?.isScene === true) this.nuclear ??= new NukeBodies(this.ctx);
+  }
+
   /** Prepare the cast before play. Even a single limb or body kit can take longer than a frame. */
   async warm(paint?: () => Promise<void>): Promise<void> {
+    this.warmNuke();
     this.spurts.warm();
     if (this.ctx.game?.state === 'boot') this.chunks.warmSection();
     const cast = this.ctx.campaign?.warmup?.characters;
@@ -5475,6 +5487,68 @@ export class Gore implements GoreSystem {
     this.back.delete(char);
     const body = this.owned.get(char);
     if (body) this.dropBody(body);
+  }
+
+  /** Replace a chain only when the detached pose has actually been accepted. */
+  nuclearDeath(char: CharacterInstance, uid: number, damage: DamageInfo, machine: boolean): boolean {
+    const b = this.owned.get(char);
+    const band = damage.nukeBand;
+    if (!band || !this.nuclear) return false;
+    const detached = this.nuclear.death(char, uid, band, damage.dir, machine, !!b);
+    if (!machine && band === 'D') this.burnOn(char);
+    if (!machine && band === 'C') {
+      _v.copy(damage.dir).applyQuaternion(_q.copy(char.root.quaternion).invert());
+      const right = _v.x > 0;
+      this.sever(char, right ? 'armR' : 'armL', damage);
+      if (uid % 3 === 0) this.sever(char, right ? 'shinR' : 'shinL', damage);
+    }
+    if (!machine && band === 'E' && char.bones[HumanoidBone.head] && char.rig.bones[HumanoidBone.head]?.region === 'head') {
+      const head = char.bones[HumanoidBone.head]!;
+      head.updateWorldMatrix(true, false);
+      for (let i = 0; i < 4; i++) {
+        const x = i < 2 ? (i ? 0.095 : -0.095) : 0;
+        _v.set(x, i === 3 ? 0.015 : 0.067, i < 2 ? 0 : 0.115).applyMatrix4(head.matrixWorld);
+        _v2.set(x * 9, -0.5, i < 2 ? 0 : 1).transformDirection(head.matrixWorld);
+        this.bleedWound(char, HumanoidBone.head, _v, 1, { normal: _v2, duration: 2.6, zone: 'pressure' + i });
+        if (i !== 2) this.ctx.fx.bloodPuff?.(_v, _v2, 0.45, 0.42);
+        this.ctx.fx.bloodDrip?.(_v, _v2.multiplyScalar(2.6), 0.025);
+      }
+    }
+    if (!detached) return false;
+    this.retireEffects(char);
+    if (b) this.dropBody(b);
+    return true;
+  }
+
+  nuclearGround(zero: THREE.Vector3, scale: number): void {
+    if (!this.nuclear) return;
+    this.flashZero.copy(zero);
+    this.flashScale = scale;
+    this.flashGround.length = 0;
+    for (const f of this.farBodies) {
+      if (this.flashGround.length >= Fallout.slots) break;
+      if (f.sinking < 0 && f.rag.center.distanceTo(zero) < Fallout.half * scale &&
+          !sheltered(this.ctx, f.rag.center, zero)) this.flashGround.push(f);
+    }
+    for (let i = this.bodies.length - 1; i >= 0; i--) {
+      const b = this.bodies[i]!;
+      if (b.down || b.sinking >= 0 || b.vapor >= 0 || reclaimed(b)) continue;
+      const at = _v4.setFromMatrixPosition(b.char.bones[0]!.matrixWorld);
+      if (at.distanceTo(zero) < Fallout.half * scale && !sheltered(this.ctx, at, zero)) this.flashCorpse(b, -i-1);
+    }
+  }
+
+  private flashCorpse(b: DeadBody, uid: number): void {
+    const char = b.char, id = char.archetype;
+    if (!this.nuclear || isMachine(char) || id === 'bailiff' || id === 'bailiffHeavy' || id === 'tiamat' || id === 'contractor') return;
+    const at = _v4.setFromMatrixPosition(char.bones[0]!.matrixWorld);
+    const band = fateAt(at.distanceTo(this.flashZero), this.flashScale, false);
+    const dir = _v3.subVectors(at, this.flashZero).normalize();
+    if (!this.nuclear.light(char, uid, band, dir, false, false, true)) return;
+    if (this.nuclear.death(char, uid, band, dir, false, true)) {
+      this.retireEffects(char);
+      this.dropBody(b);
+    }
   }
 
   /** Places a blood pool on the ground and registers its wet spot in `BloodField` for footprints, splashes, and soaking. */
@@ -6930,6 +7004,12 @@ export class Gore implements GoreSystem {
     const dt = time.dt;
     const now = time.elapsed;
     const stepped = this.ctx.physics.stepped !== false;
+    while (this.flashGround.length && this.mayStand()) {
+      const f = this.flashGround.pop()!;
+      const body = this.standUp(f);
+      if (body) this.flashCorpse(body, -Fallout.slots-f.slot);
+    }
+    this.nuclear?.update(dt);
     this.blood.resetBudget();
     if (this.headsGoing.length > 0) this.burstHeadsDue(now);
     this.pastes.update(now, this.ctx.fx, this.finishPaste);
@@ -7545,6 +7625,8 @@ export class Gore implements GoreSystem {
   // -------------------------------------------------------------------------------------------
 
   clear(): void {
+    this.flashGround.length = 0;
+    this.nuclear?.clear();
     this.activeSlides.length = 0;
     this.pastes.clear(char => this.retireEffects(char));
     this.headsGoing.length = 0;

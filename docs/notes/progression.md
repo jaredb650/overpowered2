@@ -213,7 +213,7 @@ The walkie and designator are the viewmodel's `Offhand`, driven by `progression.
 | Orbital | Pilot laser 0.9 s, beam 6 s | Steers at 34 m/s, 420 damage a second in 6 m. RMB lets go: the beam parks, burns out, and the gun comes back |
 | AC-130 | Inbound 0 to 9, on station to 129, gone by 141 | No mark: tap or hold the key. See below |
 | Black Sun | Grows 1 s, pulls to 6.2, collapses, implodes at 6.75 | Dragged by the feet, walls hold them, crush within 3.5 m from T+2.6. Corpses orbit at 10 m. Implosion radius 28, bodies leave at about 55 m/s. Uses `finisher`, so the nuke keeps its own recipe |
-| Nuke | Siren 6 s, missile for the last 2.8 s, white, front at 105 m/s | Kills every enemy it reaches, bosses within a few frames despite their per-hit cap. Sky, ash, cloud and moonlight stay for 45 s, gone by 70 s |
+| Nuke | Siren 6 s, missile for the last 2.8 s, flash, front from 38 to 105 m/s | Kills every enemy it reaches, bosses within a few frames despite their per-hit cap. Sky, ash, cloud and moonlight stay for 45 s, gone by 70 s |
 
 ### Co-op: every call-in on every screen
 
@@ -260,6 +260,25 @@ Two traps, both fixed here, that any new blast or pull should know:
 
 - **`combat.explode` on an exact floor point reaches nobody.** Its line-of-sight ray starts on the floor and stops there. Use `aboveFloor(p)` from `callins/shared.ts`.
 - **Rapier drops impulses applied inside its query callback.** Use `BodyQuery`: collect, then push. Resting corpses have no body at all: `BodyQuery.wake` makes gore wake what its budget of 14 allows.
+
+### Tactical Nuke
+
+`callins/nukeBands.ts` holds the tuning and the integral of the pressure speed. The first 0.6 s run at 38 m/s.
+The front then gains 48 m/s each second up to 105. Full white lasts roughly a quarter second. The flash ends at
+0.39 s and the warm exposure pulse fades by 0.99 s. The fireball stays low and narrow so the cloud can rise above
+the silhouettes. Foreclosure keeps its own whiteout, hit stop, front and wreckage timing. `?nukebodies=0` restores
+the earlier strike. PvP has a separate tactical nuke.
+
+At first light, before `nukeSweep` can remove walls, sample the line from each enemy's centre to four metres above
+the mark. The thresholds are 22, 55, 110 and 200 m on the Crucible. Multiply by the longest side of the map bounds
+divided by 344, clamped to 0.2 through 1. The exposed inner band dies immediately. Everyone else dies at the front.
+A wall moves A to B at the front and every other band to E. Bosses stay on the existing repeated damage path.
+The pressure still launches the player and loose debris. Body effects are in the gore notes under “Nuclear blast”.
+
+Only the caller deals damage. The mirror can start the flash from local poses. A guest's claim and the host's kill
+carry the band and throw speed as optional fields outside the positional hit tuple. The host also sends the number
+of cuts before cosmetic dismemberment. Each side uses the same uid for variations. The kill feed and score remain
+active while floating bonuses over the bodies are suppressed.
 
 A ragdoll inherits `enemy.velocity` at death, so the nuke sets that just before the killing blow. It is the only throw that moves a whole body evenly.
 

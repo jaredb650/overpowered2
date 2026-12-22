@@ -42,6 +42,7 @@ import { createGoreSystem, type Gore } from '../gore';
 import { TestDummy } from '../gore/testDummy';
 import { rigInfo } from '../gore/rigInfo';
 import { humanoidRig, HumanoidBone as B, type GoreRegion } from '../characters/rig';
+import { nukeStage, cast } from './nuke';
 import { makeCtx } from './harness';
 import type {
   BakedLight, CapsuleHit, CharacterInstance, Ctx, DamageInfo, DamageType, FxSystem, SurfaceKind,
@@ -1003,7 +1004,8 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const arch = params.get('arch') ?? 'husk';
   const library = createCharacterLibrary(ctx);
   const useDummy = params.get('dummy') === '1';
-  if (!useDummy) await library.load([arch]);
+  const nuke = params.get('scenario') === 'nuke';
+  if (!useDummy) await library.load(nuke ? [...cast, arch] : [arch]);
   const rig = humanoidRig('dummy');
   const spawnChar = (): CharacterInstance => (useDummy ? new TestDummy(rig) : library.spawn(arch));
 
@@ -1012,10 +1014,16 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const gore = createGoreSystem(ctx);
   ctx.gore = gore;
   gore.init();
+  if (nuke) gore.warmNuke();
 
   const stage = new Stage(ctx, gore, spawnChar, render);
   const name = params.get('scenario') ?? 'idle';
-  const scenario = scenarios[name];
+  let advance: ReturnType<typeof nukeStage>;
+  const scenario: Scenario | undefined = nuke ? {
+    setup: s => { advance = nukeStage(params, ctx, gore, s.row); },
+    frame: (_s, f) => advance(f),
+    camera: params.has('band') ? [0.1, 1.15, 1.62, 0.12, 0.94, 0] : [0, 2.3, 6, 0, 1, 0],
+  } : scenarios[name];
   if (!scenario) throw new Error(`Unknown scenario "${name}". Try: ${Object.keys(scenarios).join(' ')}`);
   scenario.setup(stage);
 
@@ -1053,6 +1061,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   };
 
   let held = params.get('hold') === '1';
+  if (held && nuke) tick();
   let frames = 0;
   let last = performance.now();
   let fps = 0;
@@ -1102,6 +1111,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     ctx,
     gore,
     stage,
+    play: () => { tick(); held = false; },
     hold: () => {
       held = true;
     },

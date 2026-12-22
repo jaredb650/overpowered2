@@ -54,6 +54,8 @@ export interface SurfaceImpact {
 
 /** A single application of damage to an enemy. */
 export interface DamageInfo {
+  nukeBand?: import('../progression/callins/nukeBands').Fate;
+  nukeSpeed?: number;
   /** How this hit was made when the weapon name alone cannot say. */
   trick?: import('../progression/skillshots').KillTrick;
   amount: number;
@@ -887,6 +889,10 @@ export interface HeadSplit {
 }
 
 export interface GoreSystem extends GameSystem {
+  owns?(char: CharacterInstance): boolean;
+  nuclear?: Pick<import('../gore/nukeBodies').NukeBodies, 'light'>;
+  nuclearDeath?(char: CharacterInstance, uid: number, damage: DamageInfo, machine: boolean): boolean;
+  nuclearGround?(zero: THREE.Vector3, scale: number): void;
   /** Ray test against the drawn surface for gunfire, or the rig's hit capsules for other callers. */
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CapsuleHit | null;
   /** Marks a stripped segment and opens the wound. True only on the first strip. */

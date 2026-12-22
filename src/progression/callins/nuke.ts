@@ -10,6 +10,9 @@ import { MISSION_ID } from '../../campaign/select';
 import type { Ctx, DamageInfo, LoopHandle, RadialBand } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, lerp, mulberry32, rand, smoothstep, TAU } from '../../core/math';
+import { DevFlags } from '../../core/devflags';
+import { sheltered } from '../../gore/nukeRemains';
+import { bandScale, fateAt, Fallout as F, frontAt, type Fate } from './nukeBands';
 import { NUKE as N } from '../data';
 import { BodyQuery } from './bodies';
 import { GroundRing } from './ground';
@@ -86,6 +89,10 @@ void main() {
   p += normal * ((puff - 0.5) * 8.0 + (lump - 0.45) * 17.0) * smoothstep(-10.0, 2.0, p.y);
 #else
   p += normal * (lump - 0.42) * 26.0;
+  ${DevFlags.nukeBodies ? `// Let the cap boil overhead without putting the camera inside an opaque incandescent skirt.
+  float apron = 1.0 - smoothstep(20.,76.,position.y);
+  p.xz *= 1.0 - apron * .88;
+  p.y += apron * 7.0;` : ''}
 #endif
   vLocal = p;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -408,6 +415,12 @@ export class Nuke implements Strike {
   private launched = false;
   private detonatedAt = -1;
   private frontRadius = 0;
+  private elapsed = 0;
+  private scale = 1;
+  private readonly fates = new Map<number, Fate>();
+  private readonly hit = new Set<number>();
+  private readonly priority = new Map<number, number>();
+  private readonly rank = (a: EnemyInstance, b: EnemyInstance) => this.priority.get(a.uid)! - this.priority.get(b.uid)!;
   private lastCount = 7;
   private done = false;
   private playerHit = false;
@@ -490,48 +503,99 @@ export class Nuke implements Strike {
 
     audio.play('nuke_blast', { unaffectedByTime: true });
     audio.play('nuke_tail', { unaffectedByTime: true, delay: 0.4 });
-    render.post.flash('#ffffff', N.whiteout, HOLDFAST ? N.holdfastWhiteoutSeconds : N.whiteoutSeconds);
-    render.post.chromatic(2, HOLDFAST ? 0.85 : 1.6);
-    render.post.radialBlur(1, HOLDFAST ? 0.66 : 1.1);
-    render.lights.flash(p, '#ffe8c0', 400, 260, 1.4);
+    const reveal = DevFlags.nukeBodies && !HOLDFAST;
+    render.post.flash('#ffffff', N.whiteout, HOLDFAST ? N.holdfastWhiteoutSeconds : reveal ? F.white : N.whiteoutSeconds);
+    if (reveal) render.post.exposurePulse?.(F.exposure, 0, F.glareHold, F.glareFade, 0xffda9e, 0.016);
+    render.post.chromatic(reveal ? 0.04 : 2, HOLDFAST ? 0.85 : reveal ? F.white : 1.6);
+    render.post.radialBlur(1, HOLDFAST ? 0.66 : reveal ? F.white : 1.1);
+    render.lights.flash(p, '#ffe8c0', 400, 260, reveal ? F.glareHold : 1.4);
     camera.fovPunch(24, 1.4);
     camera.addTrauma(1);
-    time.hitStop(0.16, 0.02);
-    fx.explosion(p, { radius: 60, kind: 'nuke', scale: 4, externalFront: HOLDFAST });
-    if (!HOLDFAST) fx.ring(p, _up, '#ffffff', 120);
-    fx.heatShimmer(p, 90, 6);
+    if (!reveal) time.hitStop(0.16, 0.02);
+    fx.explosion(p, { radius: reveal ? F.coreRadius : 60, kind: 'nuke', scale: 4, externalFront: HOLDFAST || reveal });
+    if (!HOLDFAST && !reveal) fx.ring(p, _up, '#ffffff', 120);
+    fx.heatShimmer(p, reveal ? F.coreRadius : 90, 6);
     this.front.position.copy(this.zero);
     this.front.visible = true;
     this.aftermath.begin(p);
+    if (DevFlags.nukeBodies) this.light();
     if (!this.kit.cosmetic) {
       this.kit.ctx.world?.objects?.nukeSweep?.(this.zero, 360, HOLDFAST ? HARBOUR_FRONT : undefined);
       this.kit.ctx.campaign?.signal?.('nuke:detonated');
       this.kit.ctx.events?.emit?.('nuke:detonated', { position: this.zero.clone() });
+      if (DevFlags.nukeBodies) {
+        for (const e of this.near) {
+          if (e.alive && this.fates.get(e.uid) === 'A') this.strike(e, e.center.distanceTo(this.zero), 'A');
+        }
+      }
     }
   }
 
-  /** Drives the shock front. Everything dies as it arrives, not on the same frame. */
+  /** Sample cover before the buildings start to break. Damage stays on the caller's existing path. */
+  private light(): void {
+    const { ctx, cosmetic } = this.kit;
+    const { enemies, render, world, gore } = ctx;
+    const bounds = world?.bounds;
+    if (bounds?.isBox3) this.scale = bandScale(Math.max(bounds.max.x-bounds.min.x, bounds.max.z-bounds.min.z));
+    const count = enemies.query(this.zero, F.ignite * this.scale, this.near);
+    if (count) {
+      render.camera.getWorldDirection(_from);
+      for (let i = 0; i < count; i++) {
+        const e = this.near[i]!;
+        _dir.subVectors(e.center, render.camera.position);
+        this.priority.set(e.uid, _dir.lengthSq() * (_dir.normalize().dot(_from) > 0.55 ? 1 : 9));
+      }
+      this.near.length = count;
+      this.near.sort(this.rank);
+      let detailed = 0;
+      for (const e of this.near) {
+        if (!e.alive || e.isBoss) continue;
+        const distance = e.center.distanceTo(this.zero);
+        const blocked = sheltered(ctx, e.center, this.zero);
+        const fate = fateAt(distance, this.scale, blocked);
+        this.fates.set(e.uid, fate);
+        if (blocked) continue;
+        _dir.subVectors(e.center, this.zero);
+        gore.nuclear?.light(e.char, e.uid, fate, _dir, detailed++ < F.full, e.machine);
+        if (!cosmetic && fate !== 'A' && !e.machine) enemies.afflict(e, 'daze', distance / F.initialSpeed);
+      }
+    }
+    gore?.nuclearGround?.(this.zero, this.scale);
+  }
+
+  private strike(e: EnemyInstance, distance: number, fate?: Fate): void {
+    if (DevFlags.nukeBodies && !e.isBoss) {
+      if (this.hit.has(e.uid)) return;
+      this.hit.add(e.uid);
+    }
+    this.blast.nukeBand = fate;
+    this.blast.point.copy(e.center);
+    this.blast.dir.subVectors(e.center, this.zero).setY(0).normalize().setY(0.55).normalize();
+    this.blast.gib = distance < N.gibRadius;
+    e.velocity.copy(this.blast.dir).multiplyScalar(lerp(N.throwNear, N.throwFar, clamp(distance / N.throwFalloff)));
+    this.blast.nukeSpeed = fate ? e.velocity.length() : undefined;
+    this.kit.ctx.enemies.applyDamage(e, this.blast);
+  }
+
+  /** Only the pressure wave moves wreckage, hurls the player and kills sheltered enemies. */
   private expand(dt: number): boolean {
     if (dt <= 0) return false;
     const { enemies, fx, player, render } = this.kit.ctx;
     const prev = this.frontRadius;
-    this.frontRadius = Math.min(N.maxRadius, this.frontRadius + (HOLDFAST ? HARBOUR_FRONT.speed : N.frontSpeed) * dt);
+    this.elapsed += dt;
+    this.frontRadius = Math.min(N.maxRadius, HOLDFAST ? this.elapsed * HARBOUR_FRONT.speed
+      : DevFlags.nukeBodies ? frontAt(this.elapsed) : this.elapsed * N.frontSpeed);
     const r = this.frontRadius;
     this.front.scale.set(r, r * 0.26, r);
     this.frontMat.uniforms.uHeight!.value = this.front.scale.y;
-    this.frontMat.uniforms.uPower!.value = clamp(1.3 - r / N.maxRadius);
+    this.frontMat.uniforms.uPower!.value = clamp(1.3 - r / N.maxRadius) * (DevFlags.nukeBodies && !HOLDFAST ? 0.14 : 1);
 
     const count = enemies.query(this.zero, r, this.near);
     for (let i = 0; i < count; i++) {
       const e = this.near[i]!;
       if (!e.alive) continue;
-      const d = e.center.distanceTo(this.zero);
-      this.blast.point.copy(e.center);
-      this.blast.dir.subVectors(e.center, this.zero).setY(0).normalize().setY(0.55).normalize();
-      this.blast.gib = d < N.gibRadius;
-      // A ragdoll inherits the feet's velocity, which is the one throw that moves the whole body as a body.
-      e.velocity.copy(this.blast.dir).multiplyScalar(lerp(N.throwNear, N.throwFar, clamp(d / N.throwFalloff)));
-      enemies.applyDamage(e, this.blast);
+      const fate = DevFlags.nukeBodies && !e.isBoss ? this.fates.get(e.uid) ?? 'E' : undefined;
+      if (!this.kit.cosmetic || !DevFlags.nukeBodies) this.strike(e, e.center.distanceTo(this.zero), fate);
     }
     this.launchBodies(prev, r, dt);
 
@@ -595,7 +659,8 @@ export class Nuke implements Strike {
     player.launch(_vel.set(_dir.x * shove, 15, _dir.z * shove));
     camera.addTrauma(1);
     camera.kick(0.08, 0, 0.06);
-    render.post.flash('#ffb060', HOLDFAST ? 0.38 : 1.2, HOLDFAST ? 0.33 : 0.8);
+    render.post.flash('#ffb060', HOLDFAST ? 0.38 : DevFlags.nukeBodies ? 0.08 : 1.2,
+      HOLDFAST ? 0.33 : DevFlags.nukeBodies ? 0.25 : 0.8);
     audio.play('explosion_debris');
   }
 

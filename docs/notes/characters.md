@@ -334,6 +334,12 @@ radius)` with the radius by gun (about 0.04 for the Sabot and the Lance, 0.03 Hy
 body only on the host's word. A strip on a body that is already burnt: pass `char = 1` (or the body's `burn`): the band
 then keeps charred flesh on the bone. A loose limb takes its openings with it (`copySurfaceTo`).
 
+**Nuclear flash.** `Character.setBlastSide` stores the horizontal wind in the spare `EXTRA_BURN.zw` components
+in bind space. The surface shader and both versions of `fireOpenAt` limit the burn to the side facing the light,
+so the division turns with the ragdoll and survives a cut. Ordinary fire leaves this direction at zero.
+Nuke bands A and B use the original skin and interior geometry with a detached palette and their own material in
+`gore/nukeSurface.ts`. The normal fire cling threshold and the Lance's blue vapor shader are unchanged.
+
 **Stage 3a (done 2026-12-02; `docs/notes/gore.md`, "Burnt away").** `gore/burnBody.ts` drives `setBurnOpen` (alive to
 0.4, a corpse to 0.55 to 0.94), new burn points, the speck holes and the headgear; `EnemyManager.burnLook` sets the face.
 **Burn points** are a block after the openings (`EXTRA_BURN`: a head texel, x the slots in use and y the widest speck's
