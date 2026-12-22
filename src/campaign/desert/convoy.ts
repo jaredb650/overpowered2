@@ -186,7 +186,7 @@ export const DESERT_CONVOY_CONSTANTS = {
   endingCruiseSpeed: 7.5,
   endingCruiseMaxZ: 300,
   /** Seconds between the rig's death and the end of the chase: time to look at it. */
-  exfilClearDelay: 3.8,
+  exfilClearDelay: 4.6,
   /** Raiders alive at once. */
   maxBandits: 11,
   maxWrecks: 12,
