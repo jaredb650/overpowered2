@@ -16,6 +16,7 @@
 import type { ContractId } from '../../contracts/data';
 import { contractSearch } from '../../contracts/select';
 import { allowPageNavigation } from '../../input';
+import { CURTAIN_STEEL, SUMP_HANDOFF_CURTAINS, SUMP_INITIAL_BAILIFFS, sumpPanel, type SumpCurtainCopy } from './curtain';
 import {
   SUMP_CALLS,
   SUMP_CHAIN_KEY,
@@ -27,6 +28,8 @@ import {
   type SumpMapId,
 } from './ids';
 
+export { SUMP_HANDOFF_CURTAINS, SUMP_INITIAL_BAILIFFS, type SumpCurtainCopy };
+
 export type SumpPartIndex = 0 | 1 | 2 | 3;
 
 export type SumpHandoffCall =
@@ -36,7 +39,6 @@ export type SumpHandoffCall =
 
 export type SumpAdvanceTarget = SumpPartIndex | SumpHandoffCall | SumpContractId | SumpMapId;
 
-export const SUMP_INITIAL_BAILIFFS = 8;
 export const SUMP_DEFAULT_HEALTH = 100;
 export const SUMP_DEFAULT_ARMOR = 100;
 export const SUMP_CURTAIN_HOLD_MS = 1400;
@@ -86,31 +88,6 @@ export const SUMP_PARTS: readonly [SumpPartMeta, SumpPartMeta, SumpPartMeta, Sum
   },
 ] as const;
 
-export interface SumpCurtainCopy {
-  readonly title: string;
-  readonly subtitle: string;
-  readonly sublevelLabel: string;
-}
-
-/** Default diegetic transition curtain copy for the three underground handoffs. */
-export const SUMP_HANDOFF_CURTAINS: Readonly<Record<1 | 2 | 3, SumpCurtainCopy>> = {
-  1: {
-    title: 'BLAST GATE SEALED — ENTERING SUB-LEVEL 01',
-    subtitle: 'SURFACE AIR SUPPORT OFFLINE · 14TH RECOVERIES DESCENDING INTO RENDERING WORKS',
-    sublevelLabel: 'SUB-LEVEL 01 // THE RENDERING WORKS',
-  },
-  2: {
-    title: 'FREIGHT LIFT DESCENDING — SUB-LEVEL 03',
-    subtitle: 'NEURAL SIGNAL ATTENUATION DETECTED BELOW 30M · PROCEED TO DEEP LINES',
-    sublevelLabel: 'SUB-LEVEL 03 // THE DEEP LINES',
-  },
-  3: {
-    title: 'PRESS BULKHEAD UNLOCKED — SECTOR ZERO',
-    subtitle: '14TH RECOVERIES WRITTEN OFF · TELEMETRY CARRIER DEGRADING · TERMINATE OBSTRUCTION',
-    sublevelLabel: 'SECTOR 0 // THE KETTLE',
-  },
-};
-
 export interface SumpChainState {
   active: boolean;
   partIndex: SumpPartIndex;
@@ -135,6 +112,14 @@ export interface SumpChainState {
   startedAt: number;
   elapsed: number;
   deaths: number;
+  /** The player's own score sheet, as the complete screen bills it. `kills` above also counts the squad's. */
+  sheet: SumpScoreSheet;
+}
+
+export interface SumpScoreSheet {
+  score: number;
+  kills: number;
+  headshots: number;
 }
 
 /** Carry-over snapshot supplied when advancing to the next Sump part. */
@@ -156,6 +141,7 @@ export interface SumpCarrySnapshot {
   elapsedDelta?: number;
   deaths?: number;
   deathsDelta?: number;
+  sheet?: SumpScoreSheet;
 }
 
 export type VatStatsBandId =
@@ -232,6 +218,12 @@ function sanitizeAmmoMap(raw: Readonly<Record<string, number>>): Record<string, 
   return out;
 }
 
+function cleanSheet(v: unknown): SumpScoreSheet {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const count = (n: unknown): number => (isFiniteNonNeg(n) ? Math.floor(n) : 0);
+  return { score: count(o.score), kills: count(o.kills), headshots: count(o.headshots) };
+}
+
 function hasSessionStorage(): boolean {
   return typeof sessionStorage !== 'undefined' && sessionStorage !== null;
 }
@@ -292,6 +284,7 @@ export function createInitialSumpChainState(
     startedAt: isFiniteNonNeg(overrides.startedAt) ? overrides.startedAt : Date.now(),
     elapsed: isFiniteNonNeg(overrides.elapsed) ? overrides.elapsed : 0,
     deaths: nonNegInt(overrides.deaths ?? 0),
+    sheet: cleanSheet(overrides.sheet),
   };
 }
 
@@ -313,6 +306,7 @@ export function saveSumpChain(state: SumpChainState): void {
     uncompliant: false,
     elapsed: isFiniteNonNeg(state.elapsed) ? state.elapsed : 0,
     deaths: nonNegInt(state.deaths),
+    sheet: cleanSheet(state.sheet),
   };
   try {
     sessionStorage.setItem(SUMP_CHAIN_KEY, JSON.stringify(normalized));
@@ -385,6 +379,7 @@ export function loadSumpChain(): SumpChainState | null {
       startedAt: isFiniteNonNeg(obj.startedAt) ? obj.startedAt : Date.now(),
       elapsed: isFiniteNonNeg(obj.elapsed) ? obj.elapsed : 0,
       deaths: isFiniteNonNeg(obj.deaths) ? Math.floor(obj.deaths) : 0,
+      sheet: cleanSheet(obj.sheet),
     };
   } catch {
     return null;
@@ -568,6 +563,7 @@ export function advanceSumpPart(
     uncompliant: false,
     elapsed,
     deaths,
+    sheet: cleanSheet(snapshot.sheet ?? base.sheet),
   };
 
   saveSumpChain(next);
@@ -670,9 +666,7 @@ export function showSumpCurtain(
     alignItems: 'center',
     justifyContent: 'center',
     padding: '32px',
-    background:
-      'radial-gradient(ellipse at 50% 42%, rgba(28, 30, 34, 0.97) 0%, rgba(7, 8, 10, 0.99) 76%), '
-      + 'repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 3px)',
+    background: CURTAIN_STEEL,
     color: '#e6eaef',
     fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace',
     letterSpacing: '0.08em',
@@ -682,64 +676,6 @@ export function showSumpCurtain(
     userSelect: 'none',
   });
 
-  const panel = document.createElement('div');
-  Object.assign(panel.style, {
-    width: 'min(760px, 92vw)',
-    border: '1px solid rgba(201, 42, 42, 0.45)',
-    borderTop: '3px solid #c92a2a',
-    background: 'rgba(13, 15, 18, 0.93)',
-    boxShadow: '0 24px 80px rgba(0, 0, 0, 0.78), inset 0 0 32px rgba(201, 42, 42, 0.08)',
-    padding: '28px 32px',
-  });
-
-  const kicker = document.createElement('div');
-  kicker.setAttribute('data-sump-curtain', 'kicker');
-  kicker.textContent = `BUREAU BIOMASS RECLAMATION // ${SUMP_FORM_REF} // PART 0${partNum} OF 04`;
-  Object.assign(kicker.style, {
-    fontSize: '11px',
-    color: '#e03131',
-    letterSpacing: '0.18em',
-    marginBottom: '10px',
-    textTransform: 'uppercase',
-  });
-
-  const sublevelStamp = document.createElement('div');
-  sublevelStamp.setAttribute('data-sump-curtain', 'sublevel');
-  sublevelStamp.textContent = sublevelLabel;
-  Object.assign(sublevelStamp.style, {
-    display: 'inline-block',
-    fontSize: '10px',
-    fontWeight: '700',
-    color: '#f1f3f5',
-    background: 'rgba(201, 42, 42, 0.22)',
-    border: '1px solid rgba(201, 42, 42, 0.55)',
-    padding: '3px 8px',
-    letterSpacing: '0.16em',
-    marginBottom: '14px',
-    textTransform: 'uppercase',
-  });
-
-  const headline = document.createElement('div');
-  headline.setAttribute('data-sump-curtain', 'title');
-  headline.textContent = title;
-  Object.assign(headline.style, {
-    fontSize: 'clamp(16px, 2.2vw, 22px)',
-    fontWeight: '700',
-    color: '#ffffff',
-    lineHeight: '1.35',
-    marginBottom: '10px',
-    textTransform: 'uppercase',
-  });
-
-  const sub = document.createElement('div');
-  sub.setAttribute('data-sump-curtain', 'subtitle');
-  sub.textContent = subtitle;
-  Object.assign(sub.style, {
-    fontSize: '12px',
-    color: '#9aa4b0',
-    marginBottom: '22px',
-  });
-
   const barTrack = document.createElement('div');
   Object.assign(barTrack.style, {
     width: '100%',
@@ -747,9 +683,7 @@ export function showSumpCurtain(
     background: 'rgba(255, 255, 255, 0.08)',
     border: '1px solid rgba(255, 255, 255, 0.14)',
     overflow: 'hidden',
-    marginBottom: '18px',
   });
-
   const barFill = document.createElement('div');
   Object.assign(barFill.style, {
     width: '0%',
@@ -759,45 +693,7 @@ export function showSumpCurtain(
     transition: `width ${Math.max(200, holdMs - 140)}ms cubic-bezier(0.22, 0.61, 0.36, 1)`,
   });
   barTrack.appendChild(barFill);
-
-  panel.appendChild(kicker);
-  panel.appendChild(sublevelStamp);
-  panel.appendChild(headline);
-  panel.appendChild(sub);
-  panel.appendChild(barTrack);
-
-  if (state) {
-    const telemetry = document.createElement('div');
-    telemetry.setAttribute('data-sump-curtain', 'telemetry');
-    Object.assign(telemetry.style, {
-      display: 'grid',
-      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-      gap: '12px',
-      fontSize: '11px',
-      color: '#b4bcc6',
-      borderTop: '1px solid rgba(255, 255, 255, 0.1)',
-      paddingTop: '14px',
-    });
-
-    const cells: readonly [string, string][] = [
-      ['14TH RECOVERIES', `${state.bailiffsAlive} / ${SUMP_INITIAL_BAILIFFS} BAILIFFS`],
-      ['BIOMASS LEDGER', `${state.kills} KIA · ${state.limbsSevered} LIMBS`],
-      ['COMPLIANCE STATUS', `ACTIVE · ${SUMP_FORM_REF}`],
-    ];
-    for (const [k, v] of cells) {
-      const cell = document.createElement('div');
-      const lbl = document.createElement('div');
-      lbl.textContent = k;
-      Object.assign(lbl.style, { fontSize: '10px', color: '#78828e', marginBottom: '4px' });
-      const val = document.createElement('div');
-      val.textContent = v;
-      Object.assign(val.style, { color: '#e6eaef', fontWeight: '600' });
-      cell.appendChild(lbl);
-      cell.appendChild(val);
-      telemetry.appendChild(cell);
-    }
-    panel.appendChild(telemetry);
-  }
+  const panel = sumpPanel({ title, subtitle, sublevelLabel }, partNum, state, barTrack);
 
   root.appendChild(panel);
   document.body.appendChild(root);

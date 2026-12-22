@@ -5,6 +5,16 @@ import type { MissionRunner } from './runner';
 import type { MissionHost } from './types';
 
 /** What the mission complete screen has to go on that the run report does not. */
+/** What a chained mission's earlier maps bring to this one: each map is a page of its own. */
+export interface CarriedTally {
+  title: string;
+  score: number;
+  kills: number;
+  headshots: number;
+  seconds: number;
+  deaths: number;
+}
+
 export interface MissionResult {
   title: string;
   /** Mission time, across restarts. */

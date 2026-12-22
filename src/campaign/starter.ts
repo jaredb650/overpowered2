@@ -49,7 +49,7 @@ export function missionWithCustomLoadout(mission: Mission, picks: readonly Custo
   });
 }
 
-function adaptKits(mission: Mission, kit: (loadout: Loadout) => Loadout): Mission {
+export function adaptKits(mission: Mission, kit: (loadout: Loadout) => Loadout): Mission {
   return {
     ...mission, loadout: kit(mission.loadout),
     beats: mission.beats.map(beat => beat.checkpoint

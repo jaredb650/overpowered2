@@ -63,7 +63,7 @@ const COMPLETION_COPY: Partial<Record<ContractId, CompletionCopy>> = {
   },
   sump_kettle: {
     subject: 'Form 7743-R fulfilled. The Remainder liquidated in Sub-Level 5 and contractor extracted via Bore 4.',
-    deductions: 'Eight Bailiffs (reissue queued). Two orbital bore strikes. Visor telemetry splice (logged as packet noise; carrier restored).',
+    deductions: 'Eight Bailiffs (reissue queued). Three Bore airstrikes. Visor telemetry splice (logged as packet noise; carrier restored).',
   },
 };
 
