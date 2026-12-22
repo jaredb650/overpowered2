@@ -186,10 +186,10 @@ const CUTSCENES: Readonly<Record<string, Cutscene>> = {
         seconds: 12.2, fov: 48,
         caption: 'INBOUND   /   HOLDFAST 7742-F   /   TREAT AS INERT',
       },
-      // "You are attached to the 14th Recoveries to clear the Western Approach."
+      // "You are attached to the 14th Recoveries to clear the Western Approach": the squad on the pad, and the Approach past them.
       {
-        from: [-19, 2.6, 68], to: [-16, 2.2, 67.5],
-        lookFrom: [0, 0.4, 61], lookTo: [-1, 0.3, 63.5],
+        from: [-26.5, 2.6, 119.5], to: [-24.5, 2.4, 118.5],
+        lookFrom: [-10, 1, 100], lookTo: [-9.5, 1, 100],
         seconds: 5.3, fov: 46,
         caption: '14TH RECOVERIES   /   REQUESTED ONE PLATOON   /   APPROVED ONE UNIT',
       },

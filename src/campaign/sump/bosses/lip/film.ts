@@ -257,6 +257,8 @@ export class LipFilm {
     }
     for (const e of manager.alive) if (e.scriptedNpc || e === borer?.enemy) this.free(e, GRACE);
     for (const man of this.stage.squad()) man.inTransit = false;
+    // Watching all of it gives him time to heal. A skip must not leave him worse off.
+    this.ctx.player.heal(this.ctx.player.maxHealth);
     this.forget();
     this.awake = true;
   }

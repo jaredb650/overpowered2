@@ -47,7 +47,7 @@ function body(uid: number, id: string, x: number, z: number): Enemy {
 function yard() {
   const borer = body(1, 'juggernaut', 6, 12), doomed = body(2, 'juggernaut', 9, 14), husk = body(3, 'husk', 9, 15);
   const alive = [borer, doomed, husk];
-  const player = { position: new THREE.Vector3(30, 0, 40) };
+  const player = { position: new THREE.Vector3(30, 0, 40), health: 30, maxHealth: 100, heal(n: number) { this.health = Math.min(this.maxHealth, this.health + n); } };
   const rig = { stage: vi.fn(), resume: vi.fn(), update: vi.fn(), dispose: vi.fn() } satisfies LipBossRig;
   const kill = (e: Enemy) => {
     e.alive = false;
@@ -79,7 +79,7 @@ function yard() {
   };
   const scene = () => ({
     borer: [borer.position.toArray(), borer.yaw, borer.damageFilter, borer.nonHostile], doomed: doomed.alive,
-    husk: [husk.scriptedNpc, husk.nonHostile], tiamat: [tiamat.position.toArray(), tiamat.yaw, tiamat.radio.bark()], man: man.inTransit,
+    husk: [husk.scriptedNpc, husk.nonHostile], tiamat: [tiamat.position.toArray(), tiamat.yaw, tiamat.radio.bark()], man: man.inTransit, health: player.health,
   });
   return { film: it, borer, doomed, husk, player, rig, tiamat, sector, man, heard, run, scene, say: (on: boolean) => { speaking = on; } };
 }
@@ -237,7 +237,7 @@ describe('The Lip: the actors', () => {
     whole.run(FILM_SECONDS);
     whole.film.settle();
     const end = whole.scene();
-    expect(end).toMatchObject({ doomed: false, husk: [false, false], man: false });
+    expect(end).toMatchObject({ doomed: false, husk: [false, false], man: false, health: 100 });
     expect(end.borer[0]).toEqual(LIP.borerAt.toArray());
     // He keeps his own barks to himself until the duel is over.
     expect(end.tiamat[2]).toBeNull();

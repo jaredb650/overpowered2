@@ -39,7 +39,7 @@ The script follows eight Bailiffs down four maps. Count the live beacons and wat
 
 ### Section 1 · `briefing` — Aerial Flyover of Tallow Basin
 
-Each shot shows what is being said over it: the basin, the sealed pit, the 14th on Line One, the Haul Ramp down to its gate, the moon for TIAMAT (he is in orbit), and the landing pad. The flyover runs 48 s, a second longer than its four lines, and is skippable. The order for one unit and its 400-credit price appear on the dispatch captions.
+Each shot shows what is being said over it: the basin, the sealed pit, the 14th on the landing pad facing the Approach, the Haul Ramp down to its gate, the moon for TIAMAT (he is in orbit), and the landing pad. The flyover runs 48 s, a second longer than its four lines, and is skippable. The order for one unit and its 400-credit price appear on the dispatch captions.
 
 | Line ID | Speaker | Emotion | Voice ID | Trigger Context | Dialogue |
 |---|---|---|---|---|---|
@@ -105,7 +105,7 @@ Either gate works. Skitters come through the west drain, Hounds split around the
 
 He really falls (his own leap, from 86 m up), so co-op guests see it too. The Borer, the escort, the squad and the gun trucks hold, and nobody can be hurt.
 
-**The duel** (`lip_duel`) has its own checkpoint. `sump.lipDuel` leaves the same scene whether the film ran out, was skipped or was never shown: one Juggernaut dead, TIAMAT by the ramp with his fire held and his own barks off, the Borer across the yard with 2.6 s before his first move. A death restarts here, without the film and without the second Juggernaut.
+**The duel** (`lip_duel`) has its own checkpoint. `sump.lipDuel` leaves the same scene whether the film ran out, was skipped or was never shown: one Juggernaut dead, TIAMAT by the ramp with his fire held and his own barks off, the Borer across the yard with 2.6 s before his first move, and the player on full health. A death restarts here, without the film and without the second Juggernaut.
 
 The Borer drills a chain of strikes across the road. Jump the amber rings and dodge across the red charge lane. A collision with the wall jams the drills and extends the white vent window. The boom stays down until the Borer dies. Leave the escort to the 14th on the way down.
 
