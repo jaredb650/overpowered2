@@ -12,9 +12,9 @@ import { noop } from '../../core/stubs';
 import { makeCtx } from '../../sandbox/harness';
 import type { Enemy } from '../Enemy';
 import { EnemyManager } from '../EnemyManager';
-import { END_AT, KILL_AT } from './direction';
+import { END_AT, JAW, KILL_AT, SLAM, STOMP, WRENCH } from './direction';
 import { choose, type HoundExecution, POUNCE_OPENS } from './rules';
-import { tearHound } from './split';
+import { tearHound, type TornHound } from './split';
 
 /** The baked hound as `Character.bakePose(true, true)` gives it. */
 function hide(): THREE.BufferGeometry {
@@ -102,10 +102,11 @@ function setup(before?: Ctx['weapons']['meleeHold']) {
     heal: vi.fn((n: number) => { p.health += n; }), addArmor: vi.fn(), damage: vi.fn(),
   };
   let down: object | null = null;
+  const thrown: Float32Array[] = [];
   const gore = {
     ragdoll: vi.fn(), headshot: vi.fn(), slice: vi.fn(), collapse: vi.fn(), wound: vi.fn(() => false), headPellets: vi.fn(() => 1), gib: vi.fn(),
-    downed: vi.fn(() => down), handedBack: vi.fn(() => null), owns: () => false, knockdown: vi.fn(() => true), rouse: vi.fn(),
-    releaseChar: vi.fn(() => { down = null; }), giveBack: vi.fn(), tornFlesh: new THREE.MeshBasicMaterial(), dropTorn: vi.fn((t: { root: THREE.Object3D }) => t.root.removeFromParent()),
+    downed: vi.fn(() => down), handedBack: vi.fn(() => null), owns: () => false, knockdown: vi.fn(() => true), rouse: vi.fn(), handOver: vi.fn((_c: unknown, _m: Float32Array) => true),
+    releaseChar: vi.fn(() => { down = null; }), giveBack: vi.fn(), tornFlesh: new THREE.MeshBasicMaterial(), dropTorn: vi.fn((t: { root: THREE.Object3D }, m: Float32Array) => { t.root.removeFromParent(); thrown.push(m.slice()); }),
   };
   const ctx = makeCtx({
     gore: gore as unknown as Ctx['gore'], player: p as unknown as Ctx['player'],
@@ -119,7 +120,7 @@ function setup(before?: Ctx['weapons']['meleeHold']) {
   Object.assign(ctx, {
     hud: { follow, feed: vi.fn(), dazzle: vi.fn() }, weapons, viewmodel: { execHands: hands },
     input: { labelFor: () => 'F' },
-    render: { camera: new THREE.PerspectiveCamera(), viewCamera: new THREE.PerspectiveCamera(), scene: new THREE.Scene(), beforeDraw: new Set(), post: noop('post') },
+    render: { camera: new THREE.PerspectiveCamera(), viewCamera: new THREE.PerspectiveCamera(), scene: new THREE.Scene(), beforeDraw: new Set(), post: noop('post'), decals: noop('decals') },
     physics: { overlapCapsule: () => false, raycastInto: (o: THREE.Vector3, d: THREE.Vector3, far: number) => d.y === -1 || far > walls.near || Math.abs(o.x) > walls.beside },
     progression: { isActive: () => false },
   });
@@ -144,20 +145,31 @@ function setup(before?: Ctx['weapons']['meleeHold']) {
     e.attackStage = stage;
   };
   const floor = (e: Enemy, landed = true) => { e.downed = true; down = { landed, standing: false, led: false, center: e.center }; };
+  /** On its side on the floor across the player's front, its head to the player's right (1) or left. */
+  const lay = (e: Enemy, side: 1 | -1) => {
+    floor(e);
+    const { root, bones } = e.char;
+    root.quaternion.setFromEuler(new THREE.Euler(0, side * Math.PI / 2, side * Math.PI / 2, 'YXZ'));
+    root.position.set(0, 0, 0);
+    root.updateMatrixWorld(true);
+    bones[B.chest]!.getWorldPosition(root.position).negate().add(new THREE.Vector3(side * -0.3, 0.18, -1.1));
+    root.updateMatrixWorld(true);
+    e.position.set(0, 0, -1.1);
+  };
   const seen: { event: string; kind: string; aborted?: boolean }[] = [];
   ctx.events.on('execution:start', x => seen.push({ event: 'start', kind: x.kind }));
   ctx.events.on('execution:kill', x => seen.push({ event: 'kill', kind: x.kind }));
   ctx.events.on('execution:end', x => seen.push({ event: 'end', kind: x.kind, aborted: x.aborted }));
   let killed = 0;
   ctx.events.on('enemy:killed', () => { killed++; });
-  const tick = (seconds: number) => {
-    for (let i = 0; i < seconds * 60; i++) { ctx.time.tick(1 / 60); dogs.update(); }
+  const tick = (seconds: number, fps = 60, each?: () => void) => {
+    for (let i = 0; i < Math.round(seconds * fps); i++) { ctx.time.tick(1 / fps); dogs.update(); each?.(); }
   };
-  return { ctx, manager, dogs, p, gore, hands, follow, walls, seen, spawn, attack, floor, tick, killed: () => killed, key: weapons.meleeHold! };
+  return { ctx, manager, dogs, p, gore, thrown, hands, follow, walls, seen, spawn, attack, floor, lay, tick, killed: () => killed, key: weapons.meleeHold! };
 }
 
 beforeEach(() => { vi.stubEnv('PROD', true); });
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe('the counter window', () => {
   it('opens part way into the pounce, stays open in the air, and shuts on the bite', () => {
@@ -310,6 +322,189 @@ describe('playing', () => {
     expect(killed()).toBe(1);
     ctx.events.emit('execution:abort', undefined as never);
     expect(gore.dropTorn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('its weight', () => {
+  const start = (kind: HoundExecution, seed = 1) => {
+    const g = setup();
+    const lying = kind === 'houndStomp' || kind === 'houndWrench';
+    const e = g.spawn(0, lying ? -1.4 : -5);
+    if (lying) { g.floor(e); g.p.forward.set(0, -0.6, -0.8).normalize(); } else g.attack(e, 'pounce', 'windup', 0.2);
+    g.dogs.force = kind;
+    g.dogs.seed = seed;
+    vi.spyOn(Math, 'random').mockReturnValue(0.2);
+    expect(g.key.begin()).toBe(true);
+    return { ...g, e, scene: g.dogs.scene! };
+  };
+  const KINDS = ['houndJawRip', 'houndSlam', 'houndStomp', 'houndWrench'] as const;
+  const places = (e: Enemy) => e.char.bones.map(b => b.getWorldPosition(new THREE.Vector3()));
+
+  it.each(KINDS)('%s: plays the same at 30, 60 and 144 frames a second', kind => {
+    const at = [30, 60, 144].map(fps => {
+      const g = start(kind);
+      g.tick(0.5, fps);
+      const early = places(g.e);
+      if (kind === 'houndSlam') g.tick(0.5, fps);
+      return [...early, ...places(g.e), g.p.eye.clone()];
+    });
+    for (const other of at.slice(1)) other.forEach((p, i) => expect(p.distanceTo(at[0]![i]!)).toBeLessThan(0.002));
+  });
+
+  it('comes to the hands at speed: they stop the head dead, and the hips swing on through', () => {
+    const g = start('houndSlam');
+    const hip = () => g.scene.body.vel[B.pelvis]!.length(), neck = () => g.scene.body.vel[B.neck]!.length();
+    g.tick(-g.scene.t - 0.01, 240);
+    expect(neck()).toBeGreaterThan(8);
+    const z = g.scene.body.at[B.pelvis]!.z;
+    g.tick(0.06, 240);
+    expect(neck()).toBeLessThan(6);
+    expect(hip()).toBeGreaterThan(neck() + 2);
+    g.tick(0.08, 240);
+    expect(g.scene.body.at[B.pelvis]!.z - z).toBeGreaterThan(0.3);
+  });
+
+  it('is slammed: over the head, down at 10 m/s or more, neck first, hips after it, never through the floor', () => {
+    const g = start('houndSlam'), neck: number[] = [], hips: number[] = [], t: number[] = [];
+    let top = 0, low = 1;
+    g.tick(SLAM.hit2 - g.scene.t - 0.02, 240, () => {
+      const b = g.scene.body;
+      t.push(g.scene.t); neck.push(b.vel[B.neck]!.length()); hips.push(b.vel[B.pelvis]!.length());
+      top = Math.max(top, b.at[B.pelvis]!.y);
+      if (g.scene.t > 0) for (const i of [B.pelvis, B.spine, B.chest, B.neck]) low = Math.min(low, b.at[i]!.y);
+    });
+    const peak = (v: number[]) => v.reduce((m, x, i) => t[i]! > SLAM.whip && t[i]! < SLAM.haul && x > v[m]! ? i : m, t.findIndex(x => x > SLAM.whip));
+    expect(neck[peak(neck)]).toBeGreaterThan(10);
+    expect(t[peak(neck)]).toBeGreaterThan(SLAM.hit - 0.03);
+    const after = (v: number[]) => v[t.findIndex(x => x > SLAM.hit + 0.02)]!;
+    expect(after(neck)).toBeLessThan(5);
+    expect(after(hips)).toBeGreaterThan(6);
+    expect(top).toBeGreaterThan(2.6);
+    expect(low).toBeGreaterThan(0.05);
+  });
+
+  it('hands the ragdoll the speed every part really had', () => {
+    const g = start('houndSlam');
+    g.tick(SLAM.hit2 - g.scene.t + 0.02);
+    const motion = g.gore.handOver.mock.calls[0]![1];
+    const speed = (i: number) => Math.hypot(...motion.slice(i * 6, i * 6 + 3));
+    for (const i of [B.neck, B.pelvis]) expect(speed(i)).toBeCloseTo(Math.min(15, g.scene.body.vel[i]!.length()), 3);
+    expect(motion.some(x => Math.abs(x) > 1)).toBe(true);
+  });
+
+  it('throws the two halves differently, at the speed of the arm that throws them', () => {
+    const g = start('houndJawRip');
+    g.tick(JAW.end - g.scene.t + 0.05);
+    const [a, b] = g.thrown.map(m => new THREE.Vector3().fromArray(m, B.head * 6)) as [THREE.Vector3, THREE.Vector3];
+    for (const v of [a, b]) { expect(v.length()).toBeGreaterThan(7); expect(v.length()).toBeLessThan(14); }
+    expect(Math.abs(a.x)).toBeGreaterThan(Math.abs(a.y));
+    expect(b.y).toBeLessThan(-5);
+  });
+
+  it.each(KINDS)('%s: never quite the same twice, and the same again from the same seed', kind => {
+    const at = [1, 1, 2].map(seed => { const g = start(kind, seed); g.tick(0.45); return places(g.e); });
+    const off = (a: THREE.Vector3[], b: THREE.Vector3[]) => Math.max(...a.map((p, i) => p.distanceTo(b[i]!)));
+    expect(off(at[0]!, at[1]!)).toBe(0);
+    expect(off(at[0]!, at[2]!)).toBeGreaterThan(0.01);
+  });
+
+  it('the eye is at its lowest 40 to 70 ms after the blow, not with it', () => {
+    for (const [kind, hit] of [['houndSlam', SLAM.hit], ['houndStomp', STOMP.hit]] as const) {
+      const g = start(kind);
+      let low = Infinity, at = 0;
+      g.tick(hit + 0.13 - g.scene.t, 240, () => { if (g.p.eye.y < low) { low = g.p.eye.y; at = g.scene.t; } });
+      expect(at - hit).toBeGreaterThan(0.04);
+      expect(at - hit).toBeLessThan(0.07);
+    }
+  });
+});
+
+describe('the eye', () => {
+  /** Every vertex of `bones`, tusks and all, by the bone that moves it most and where it is on that bone. */
+  const raw = readFileSync('public/assets/characters/hound.bin');
+  const { meta, attributes } = parseModel(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  const skin = (g: Record<string, { array: ArrayLike<number> } | null | undefined>, bones?: readonly number[]) => {
+    const { position: p, skinIndex: si, skinWeight: sw } = g, out: { bone: number; at: THREE.Vector3 }[] = [];
+    for (let v = 0; v < p!.array.length / 3; v++) {
+      let best = v * 4;
+      for (let k = v * 4 + 1; k < v * 4 + 4; k++) if (sw!.array[k]! > sw!.array[best]!) best = k;
+      const bone = si!.array[best]!;
+      if (!bones || bones.includes(bone)) out.push({ bone, at: new THREE.Vector3().fromArray(p!.array, v * 3).sub(new THREE.Vector3(...meta.skeleton[bone]!.pos)) });
+    }
+    return out;
+  };
+  const front = skin(attributes, [B.head, B.jaw, B.neck]);
+
+  /** How deep in front of the eye the nearest of it is that a 16:9 picture shows, metres. */
+  const nearest = (p: { eye: THREE.Vector3; forward: THREE.Vector3; yaw: number }, points: typeof front, bones: readonly THREE.Object3D[]) => {
+    const { forward: f } = p, right = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), up = new THREE.Vector3().crossVectors(right, f);
+    const tan = Math.tan(80 * Math.PI / 360), at = new THREE.Vector3();
+    let depth = 9;
+    for (const v of points) {
+      const d = at.copy(v.at).applyMatrix4(bones[v.bone]!.matrixWorld).sub(p.eye).dot(f);
+      // What the near plane would cut is on screen when it is inside the picture at the plane itself.
+      if (d < -0.02 || d > depth || Math.abs(at.dot(right)) > Math.max(d, 0.1) * tan * 16 / 9 || Math.abs(at.dot(up)) > Math.max(d, 0.1) * tan) continue;
+      depth = d;
+    }
+    return depth;
+  };
+
+  // The camera cuts what is nearer than 0.1 m: a head sliced open is a broken model, not a heavy one.
+  it.each(['houndSlam', 'houndJawRip', 'houndWrench'] as const)('%s: nothing of the dog reaches the near plane', kind => {
+    let closest = 9, when = '';
+    for (const seed of [1, 2, 3, 6]) {
+      const g = setup(), e = g.spawn(0, -5);
+      if (kind === 'houndWrench') { g.lay(e, seed % 2 ? 1 : -1); g.p.forward.set(0, -0.6, -0.8).normalize(); } else g.attack(e, 'pounce', 'windup', 0.2);
+      g.dogs.force = kind; g.dogs.seed = seed;
+      expect(g.key.begin()).toBe(true);
+      expect(g.dogs.scene!.kind).toBe(kind);
+      const torn = (g.dogs.scene as unknown as { torn?: TornHound }).torn;
+      const halves = torn && ([torn.upper, torn.lower] as const).map(h => ({ h, points: skin(h.geometry.attributes as Parameters<typeof skin>[0]) }));
+      while (g.dogs.scene) {
+        const s = g.dogs.scene;
+        g.tick(1 / 240, 240);
+        let depth = 9;
+        if (!torn?.root.visible) depth = nearest(g.p, front, e.char.bones);
+        else for (const { h, points } of halves!) if (h.root.parent) depth = Math.min(depth, nearest(g.p, points, h.bones));
+        if (depth < closest) { closest = depth; when = `${s.t.toFixed(3)} s, seed ${seed}`; }
+      }
+    }
+    expect(closest, when).toBeGreaterThan(0.15);
+  });
+});
+
+describe('the neck breaking', () => {
+  it.each([1, -1] as const)('is in the middle of the picture from the break until it is dropped, head to side %i', side => {
+    const g = setup(), e = g.spawn(0, -5), cam = new THREE.PerspectiveCamera(74, 16 / 9), at = new THREE.Vector3();
+    g.lay(e, side);
+    g.p.forward.set(0, -0.6, -0.8).normalize();
+    g.dogs.force = 'houndWrench'; g.dogs.seed = 1;
+    expect(g.key.begin()).toBe(true);
+    while (g.dogs.scene) {
+      const { t } = g.dogs.scene;
+      if (t > WRENCH.snap - 0.05 && t < WRENCH.snap + 0.25) {
+        cam.position.copy(g.p.eye);
+        cam.rotation.set(g.p.pitch, g.p.yaw, 0, 'YXZ');
+        cam.updateMatrixWorld(true);
+        for (const b of [B.neck, B.head]) {
+          e.char.bones[b]!.getWorldPosition(at).project(cam);
+          expect(Math.max(Math.abs(at.x), Math.abs(at.y)), `bone ${b} at ${t.toFixed(2)}`).toBeLessThan(0.55);
+        }
+      }
+      g.tick(1 / 60);
+    }
+  });
+});
+
+describe('room to swing', () => {
+  it.each([['a low roof', (d: THREE.Vector3) => d.y === 1], ['walls close on both sides', (d: THREE.Vector3) => Math.abs(d.x) > 0.9]] as const)('%s: torn, not slammed', (_what, blocks) => {
+    const { ctx, dogs, spawn, attack, key } = setup();
+    const ray = ctx.physics.raycastInto.bind(ctx.physics);
+    ctx.physics.raycastInto = ((o, d, far, ...rest) => blocks(d) || ray(o, d, far, ...rest)) as typeof ctx.physics.raycastInto;
+    attack(spawn(), 'pounce', 'windup', 0.2);
+    dogs.force = 'houndSlam';
+    expect(key.begin()).toBe(true);
+    expect(dogs.scene!.kind).toBe('houndJawRip');
   });
 });
 

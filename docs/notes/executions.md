@@ -2751,10 +2751,10 @@ beside `juggernautExecutions`. Single player only.
 
 | Kind | When | Prompt | Length | Kill at |
 | --- | --- | --- | ---: | ---: |
-| `houndJawRip` | Counter | `[F] Counter` | 2.12 s | 1.20 s |
-| `houndSlam` | Counter | `[F] Counter` | 1.28 s | 0.86 s (it lands at 0.72 s) |
-| `houndStomp` | On the floor | `[F] Execute` | 1.00 s | 0.56 s |
-| `houndWrench` | On the floor | `[F] Execute` | 1.66 s | 1.18 s |
+| `houndJawRip` | Counter | `[F] Counter` | 2.50 s | 1.44 s |
+| `houndSlam` | Counter | `[F] Counter` | 1.88 s | 1.43 s, on the second slam (it first lands at 1.03 s) |
+| `houndStomp` | On the floor | `[F] Execute` | 1.12 s | 0.57 s |
+| `houndWrench` | On the floor | `[F] Execute` | 2.02 s | 1.46 s, when it is thrown down (the neck goes at 1.32 s) |
 
 A counter adds 0.10 to 0.34 s before those times while the dog comes the rest of the way into the hands.
 
@@ -2763,8 +2763,31 @@ A counter adds 0.10 to 0.34 s before those times while the dog comes the rest of
 it is the whole 280 ms windup. The dog has to be aimed at this player, in front and in sight, within 9.5 m. A press outside the
 window is an ordinary kick, and a missed one is a bite. A dog in the air goes ahead of anyone kneeling; one on the floor waits
 for whatever had the key before it. There has to be 1.5 m of open air ahead at both
-shoulders, so no pillar ends up between the eye and the dog, and the slam also needs 2.1 m of clear floor. The same one never plays twice running when
-another fits.
+shoulders, so no pillar ends up between the eye and the dog, and the slam also needs 2.3 m of clear floor, 1.9 m of
+air over the eye and 1.7 m to the side the dog is swung up by (it picks the side that has it). The same one never plays twice
+running when another fits.
+
+**Weight** (`body.ts`, `HoundBody`). Nothing poses the dog. One bone is held (the head in the jaw rip, the neck in the slam, the ribs
+under the boot) and goes where the script says; every other bone hangs off the one before it on a sprung joint and is thrown about
+by how that joint really accelerates, so the hips come late, swing through past the hands and drag on the arms (`sag`). Fighting is
+short kicks at odd times, limb by limb, off a seed. Joints stop at their limits and the floor stops what falls on it. It runs in
+fixed steps of 1/480 s and draws between two of them, so 30, 60 and 144 frames a second play the same, and it makes nothing while it
+runs. At the kill, and as each torn half leaves the hand, `motion()` gives the ragdoll every bone's own speed and spin
+(`Gore.handOver`, `Gore.dropTorn`).
+
+**The script** (`direction.ts`) is written afresh for each playing from a seed: tracks for the eye, the held bone, the jaw, and how
+hard the dog holds itself together, fights and drags. Each key says how it is reached: `flow` passes through, `in` speeds up all the
+way and stops dead (every blow), `out` leaves fast and runs down (every recoil). A knock to the eye is a damped spring that is lowest
+55 ms after the blow. Never ease in and out of a blow: that is what made the first version look robotic.
+
+**Nothing may reach the lens.** The world camera cuts what is nearer than 0.1 m, and a head cut open by it is a broken model, not a
+heavy one. `hound.test.ts` ("the eye") plays the scenes at 240 frames a second against the real model's vertices and fails under
+0.15 m. In the slam the head goes past to one side at the top with the mouth shut and the eye leaning back.
+
+**The wrench** is done from past the dog's head, looking back along the neck, so neither arm crosses it, with the boot of the leg on
+the body's side; it needs 0.3 m of clear floor there, or the stomp is played. It bucks the player up, is put down, takes the first
+wrench and drags it back, and goes on the second. The eye follows the neck (`gaze`), which stays in the middle of the picture until it
+is on the floor. Its ribs are tipped up by the script (the fifth number of a `dog` key), so its shoulders come off the floor after the head.
 
 **The jaw rip's split** (`split.ts`). The gore's plane cuts are straight and know only the human torso, so the hound's skin is cut
 here along a curved line from the corners of the mouth to the tail: skull, back and tail above, jaw, legs and belly below. Each half
@@ -2777,9 +2800,10 @@ the hound's had none, so a hard hit only staggered it. `HoundAnimator.getUp` rol
 `reactions.ts` gives it its times: its lie is 2 to 3 s, which a light hit shortens to about 1 s, time enough to walk up to it. It goes straight over: the
 balance-catching stagger is for two legs. This holds for every weapon, kick and blast, not only for executions.
 
-While a scene plays the rest of the pack is held outside 2.4 m of it (`keepOff`). At the kill `Gore.handOver` starts the body from
-the scene's pose at rest; without it the ragdoll reads the animator's pose as motion and does a headstand.
+While a scene plays the rest of the pack is held outside 2.4 m of it (`keepOff`). Without `Gore.handOver`
+at the kill the ragdoll reads the animator's pose as motion and does a headstand.
 
-To look: `/?sandbox=hound&exec=houndJawRip` (`&view=side`, `&hud`, `&manual`), then `__hound.play(kind, view)`.
-`tools/scripts/hound-film.mjs` films them frame by frame, `hound-down.mjs` a knockdown and the get-up, `hound-live.mjs` all four
+To look: `/?sandbox=hound&exec=houndJawRip` (`&view=side`, `&hud`, `&manual`), then `__hound.play(kind, view)`; `&seed=1` plays the
+same one every time. `tools/scripts/hound-film.mjs` films them frame by frame and logs the speeds, which `hound-plot.py` draws: a
+good blow is a slow load, a spike, a dead stop, then the hips late. `hound-down.mjs` films a knockdown and the get-up, `hound-live.mjs` plays all four
 in the real first Sump level with a real F.

@@ -97,7 +97,7 @@ export default async function (page, { outDir }) {
       await wait(120);
       if (await page.evaluate(() => window.__live.events.some(e => e.name === 'execution:start'))) break;
     }
-    await page.waitForFunction(at => window.__op2.ctx.enemies.houndExecutions.scene?.t > at || window.__live.events.some(e => e.name === 'execution:end'), { houndSlam: 0.7, houndStomp: 0.55 }[kind] ?? 1, { timeout: 20000 }).catch(() => {});
+    await page.waitForFunction(at => window.__op2.ctx.enemies.houndExecutions.scene?.t > at || window.__live.events.some(e => e.name === 'execution:end'), { houndSlam: 1.05, houndStomp: 0.6, houndWrench: 1.2 }[kind] ?? 1.35, { timeout: 20000 }).catch(() => {});
     await page.screenshot({ path: `${outDir}/live-${kind}-mid.jpg`, type: 'jpeg', quality: 85 });
     await page.waitForFunction(() => window.__live.events.some(e => e.name === 'execution:end'), undefined, { timeout: 20000 }).catch(() => {});
     await wait(900);

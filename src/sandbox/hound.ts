@@ -1,10 +1,11 @@
 /**
- * /?sandbox=hound&exec=houndJawRip | houndSlam | houndStomp | houndWrench [&view=side] [&hud] [&manual]: the Graft-Hound's
+ * /?sandbox=hound&exec=houndJawRip | houndSlam | houndStomp | houndWrench [&view=side] [&hud] [&manual] [&seed=1]: the Graft-Hound's
  * executions on a live dog (enemies/hound). `__hound.play(kind, view)` sets another one up on the same page.
  */
 import { Vector3 } from 'three';
 import { ACTIVE, pickContract } from '../contracts/select';
 import { Game, createCtx } from '../core/Game';
+import { DevFlags } from '../core/devflags';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Enemy } from '../enemies/Enemy';
 import type { HoundExecution } from '../enemies/hound/rules';
@@ -19,6 +20,8 @@ export default async function hound(params: URLSearchParams): Promise<void> {
   game.newRun();
   (ctx.waves as Waves).reset();
   const manager = ctx.enemies as EnemyManager;
+  // No power-ups dropping into the picture.
+  DevFlags.progression = false;
   const p = ctx.player;
   if (!params.has('hud')) document.getElementById('ui')!.style.visibility = 'hidden';
   const manual = params.has('manual');
@@ -34,6 +37,7 @@ export default async function hound(params: URLSearchParams): Promise<void> {
     ctx.viewmodel?.cleanBlood?.();
     ctx.render.decals.clear();
     manager.houndExecutions.force = kind;
+    manager.houndExecutions.seed = params.has('seed') ? Number(params.get('seed')) : null;
     side = view === 'side';
     down = kind === 'houndStomp' || kind === 'houndWrench';
     age = 0;
@@ -78,8 +82,8 @@ export default async function hound(params: URLSearchParams): Promise<void> {
       camera.position.copy(from);
       camera.lookAt(look);
     } else {
-      camera.position.set(3.1, 1.5, -81.8);
-      camera.lookAt(0, 1.0, -82);
+      camera.position.set(3.9, 1.5, -81.9);
+      camera.lookAt(0, 1.35, -82);
     }
     camera.fov = 52;
     camera.updateProjectionMatrix();

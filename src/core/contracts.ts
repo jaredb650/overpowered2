@@ -947,8 +947,8 @@ export interface GoreSystem extends GameSystem {
   footfall?(char: CharacterInstance, x: number, y: number, z: number, strength: number): void;
   /** The wet cut face every opened body shows inside, for a scene that opens one itself. */
   readonly tornFlesh?: THREE.Material;
-  /** Takes over a piece a scene tore off by hand, as a ragdoll thrown at `velocity` m/s and tumbling at `spin` rad/s. */
-  dropTorn?(piece: TornPiece, velocity: THREE.Vector3, spin: THREE.Vector3): void;
+  /** Takes over a piece a scene tore off by hand, as a ragdoll. `motion`: six numbers a bone, as `handOver` takes them. */
+  dropTorn?(piece: TornPiece, motion: Float32Array): void;
   /** Bisects the character along a world plane into two physics halves. Releases the instance. */
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void;
   /**

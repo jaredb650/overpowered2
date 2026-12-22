@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { HoundBone as B, houndRig } from '../../characters/rig';
+import { HoundBone as B } from '../../characters/rig';
 import { CG, type RayHit } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import type { AiWorld } from '../aiWorld';
@@ -12,9 +12,8 @@ import { HoundScene } from './scene';
 
 const ray: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
 const dir = new Vector3(), at = new Vector3(), spot = new Vector3(), ribs = new Vector3(), along = new Vector3();
-const color = '#ffb14a';
-/** The body starts its fall from the scene's own pose, at rest: its animator knows nothing of that pose (`Gore.handOver`). */
-const AT_REST = new Float32Array(houndRig('hound').bones.length * 6);
+const color = '#ffb14a', UP = new Vector3(0, 1, 0);
+const SIDES = [1, -1] as const, BACK = [-1, 1] as const;
 /** How far out a dog in the air can be taken, and one on the floor walked up to. */
 const CATCH = 9.5, REACH = 2.6;
 /** Metres round a scene the others are kept out of: a hound is 1.9 m long. */
@@ -37,6 +36,9 @@ export class HoundExecutions {
   private readonly finishers: HoundFinisher[] = ['houndStomp', 'houndWrench'];
   /** Set by the sandbox and the tests: always this one, where it fits. */
   force: HoundExecution | null = null;
+  seed: number | null = null;
+  /** The side a slam swings the dog up by: one with the room for it. */
+  private over: 1 | -1 = 1;
 
   constructor(private readonly w: AiWorld) {}
 
@@ -139,10 +141,29 @@ export class HoundExecutions {
     this.stand.set(at.x + side * nz / n * 0.58 + nx / n * 0.10, p.y, at.z - side * nx / n * 0.58 + nz / n * 0.10);
     if (!this.clear(p, this.stand)) return false;
     this.stand.y = spot.y;
+    // The wrench is done from past the head.
+    along.set(this.stand.x + nx / n * 0.3, p.y, this.stand.z + nz / n * 0.3);
+    this.finishers.length = 1;
+    if (this.clear(this.stand, along)) this.finishers.push('houndWrench');
     return true;
   }
 
-  /** What fits here: the slam lays it out on the floor ahead, so it needs that floor. */
+  /** Room for a dog to be swung up past one shoulder and right over the player's head. Sets which shoulder. */
+  private overhead(): boolean {
+    const { physics, player: p } = this.w.ctx;
+    // `dir` is the line to the dog.
+    if (physics.raycastInto(p.eye, UP, 1.9, CG.World, ray)) return false;
+    for (const side of Math.random() < 0.5 ? SIDES : BACK) {
+      // `over` 1 swings it round by the player's left.
+      along.set(dir.z * side, 0, -dir.x * side);
+      if (physics.raycastInto(spot.copy(p.eye).addScaledVector(dir, 0.6), along, 1.7, CG.World, ray)) continue;
+      this.over = side;
+      return true;
+    }
+    return false;
+  }
+
+  /** What fits here: the slam takes it overhead and lays it out on the floor ahead, so it needs that room. */
   private pick(e: Enemy): HoundExecution {
     let can: readonly HoundExecution[] = this.finishers;
     if (!e.downed) {
@@ -152,7 +173,7 @@ export class HoundExecutions {
       dir.set(e.position.x - p.position.x, 0, e.position.z - p.position.z).normalize();
       at.copy(p.position).addScaledVector(dir, 0.95);
       spot.copy(p.position).y += 0.5;
-      if (this.clear(p.position, at) && !physics.raycastInto(spot.copy(p.position).setY(p.position.y + 0.5), dir, 2.1, CG.World, ray)) this.counters.push('houndSlam');
+      if (this.clear(p.position, at) && !physics.raycastInto(spot.copy(p.position).setY(p.position.y + 0.5), dir, 2.3, CG.World, ray) && this.overhead()) this.counters.push('houndSlam');
       if (!this.counters.length) this.counters.push('houndSlam');
       can = this.counters;
     }
@@ -172,7 +193,7 @@ export class HoundExecutions {
     if (down) ctx.gore.releaseChar?.(e.char);
     e.downed = e.airborne = false;
     e.verticalSpeed = 0;
-    this.run = new HoundScene(this.w, e, kind, down ? this.stand : null);
+    this.run = new HoundScene(this.w, e, kind, down ? this.stand : null, this.seed ?? Math.floor(Math.random() * 2 ** 31), kind === 'houndSlam' ? this.over : undefined);
     this.last = kind;
     e.scriptedNpc = e.carried = e.pinned = true;
     e.damageFilter = () => false;
@@ -219,7 +240,8 @@ export class HoundExecutions {
         const hit = run.fatal();
         run.killed = true;
         enemies.model.kill(e, hit, hit.region!, null);
-        if (kind !== 'houndJawRip') ctx.gore.handOver?.(e.char, AT_REST);
+        // The body goes on as the scene had it going, part by part.
+        if (kind !== 'houndJawRip') ctx.gore.handOver?.(e.char, run.motion());
         const r = reward(p.health, p.maxHealth, p.armor);
         if (r.health) p.heal(r.health);
         p.addArmor(r.armour);

@@ -5612,8 +5612,8 @@ export class Gore implements GoreSystem {
     return this.sliced.flesh;
   }
 
-  dropTorn(piece: TornPiece, velocity: THREE.Vector3, spin: THREE.Vector3): void {
-    this.sliced.adoptTorn(piece, velocity, spin);
+  dropTorn(piece: TornPiece, motion: Float32Array): void {
+    this.sliced.adoptTorn(piece, motion);
   }
 
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void {
