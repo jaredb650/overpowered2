@@ -71,17 +71,20 @@ export default async function (page) {
       e.entrance = 'none';
       e.health = e.maxHealth * 0.3;
       p.health = 60;
+      window.__t0 = [ctx.time.elapsed, performance.now()];
       m.knockdown(e, at.clone().sub(p.position).setY(0).normalize(), 4);
     }, kind);
     let focused = false;
-    for (let i = 0; i < 80 && !focused; i++) {
+    // Five seconds of the game's time, not the clock's: in slow motion or on a busy machine a body takes longer to land.
+    const spent = () => page.evaluate(() => window.__op2.ctx.time.elapsed - window.__t0[0]);
+    for (let i = 0; i < 500 && !focused && await spent() < 5; i++) {
       await wait(60);
-      focused = await page.evaluate(n => {
+      focused = await page.evaluate(() => {
         const { ctx } = window.__op2, p = ctx.player, e = window.__e;
         if (!e.alive) return false;
         p.health = Math.max(p.health, 60);
         const head = e.char.bones[4].getWorldPosition(p.position.clone());
-        if (!window.__walked && n > 18 && head.y - p.position.y < 0.6) {
+        if (!window.__walked && ctx.time.elapsed - window.__t0[0] > 1.1 && head.y - p.position.y < 0.6) {
           window.__walked = true;
           p.teleport(p.position.clone().setX(head.x + 0.9).setZ(head.z + 0.7), 0);
         }
@@ -89,14 +92,16 @@ export default async function (page) {
         p.yaw = Math.atan2(-d.x, -d.z);
         p.pitch = Math.max(-1.2, Math.atan2(d.y, Math.hypot(d.x, d.z)));
         const f = ctx.enemies.executions;
+        window.__took = [ctx.time.elapsed - window.__t0[0], (performance.now() - window.__t0[1]) / 1000].map(v => +v.toFixed(1));
         return f.focused?.e === e && f.focusState === 'downed';
-      }, i);
+      });
     }
     if (!focused) {
       // Not counted: it never got to F. Why, for the log.
       const why = await page.evaluate(() => {
         const { ctx } = window.__op2, p = ctx.player, e = window.__e, d = e.char && ctx.gore.downed(e.char);
-        return { state: window.__op2.game.state, player: p.alive, parked: p.parked, alive: e.alive, scripted: e.scriptedNpc, pinned: e.pinned, hp: +(e.health / e.maxHealth).toFixed(2), downed: e.downed, landed: d?.landed, held: d?.held, dist: +e.position.distanceTo(p.position).toFixed(1), focus: ctx.enemies.executions.focused?.e.id ?? null, focusState: ctx.enemies.executions.focusState };
+        const f = ctx.enemies.executions, r = d && ctx.gore.owned.get(e.char)?.rag, head = e.char?.bones[4].getWorldPosition(p.position.clone());
+        return { world: +(ctx.time.elapsed - window.__t0[0]).toFixed(2), real: +((performance.now() - window.__t0[1]) / 1000).toFixed(2), scale: ctx.time.scale, kept: r?.muscle?.reflex?.kept, phase: r?.muscle?.reflex?.phase, up: +(head.y - p.position.y).toFixed(2), walked: window.__walked, playerAt: p.position.toArray().map(v => +v.toFixed(1)), facts: { grounded: p.grounded, sliding: p.sliding, state: p.state, weapon: ctx.weapons.current, coolOff: f.graceUntil - ctx.time.playerElapsed }, state: window.__op2.game.state, player: p.alive, parked: p.parked, alive: e.alive, scripted: e.scriptedNpc, pinned: e.pinned, hp: +(e.health / e.maxHealth).toFixed(2), downed: e.downed, landed: d?.landed, held: d?.held, dist: +e.position.distanceTo(p.position).toFixed(1), focus: ctx.enemies.executions.focused?.e.id ?? null, focusState: ctx.enemies.executions.focusState };
       });
       console.error('-', how, kind, 'no prompt', JSON.stringify(why));
       results.push({ how, kind, focused, why });
@@ -122,10 +127,10 @@ export default async function (page) {
       requestAnimationFrame(fire);
     }, [how !== 'none', how === 'blast']);
     await page.keyboard.press('KeyF', { delay: 60 });
-    await page.waitForFunction(() => window.__log.some(l => l.startsWith('end')), null, { timeout: 6000 }).catch(() => {});
+    await page.waitForFunction(() => window.__log.some(l => l.startsWith('end')), null, { timeout: 20000 }).catch(() => {});
     await wait(300);
     const log = await page.evaluate(() => window.__log.slice());
-    const r = { how, kind, focused, started: log.some(l => l.startsWith('start')), killed: log.some(l => l.startsWith('kill')), hits: log.filter(l => l.startsWith('hit')).length, no: log.find(l => l.startsWith('check false')) ?? null, log };
+    const r = { how, kind, focused, took: await page.evaluate(() => window.__took), started: log.some(l => l.startsWith('start')), killed: log.some(l => l.startsWith('kill')), hits: log.filter(l => l.startsWith('hit')).length, no: log.find(l => l.startsWith('check false')) ?? null, log };
     console.error(results.length, how, kind, 'start', r.started, 'kill', r.killed, 'hits', r.hits, r.no ?? '');
     results.push(r);
   }
