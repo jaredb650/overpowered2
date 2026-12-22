@@ -54,6 +54,9 @@ export interface SurfaceImpact {
 
 /** A single application of damage to an enemy. */
 export interface DamageInfo {
+  nukeBand?: import('../progression/callins/nukeBands').Fate;
+  nukeSpeed?: number;
+  nukeStand?: boolean;
   /** How this hit was made when the weapon name alone cannot say. */
   trick?: import('../progression/skillshots').KillTrick;
   amount: number;
@@ -907,6 +910,10 @@ export interface HeadSplit {
 }
 
 export interface GoreSystem extends GameSystem {
+  owns?(char: CharacterInstance): boolean;
+  nuclear?: Pick<import('../gore/nukeBodies').NukeBodies, 'light'>;
+  nuclearDeath?(char: CharacterInstance, uid: number, damage: DamageInfo, machine: boolean): boolean;
+  nuclearGround?(zero: THREE.Vector3, scale: number): void;
   /** Ray test against the drawn surface for gunfire, or the rig's hit capsules for other callers. */
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CapsuleHit | null;
   /** Marks a stripped segment and opens the wound. True only on the first strip. */
@@ -1240,6 +1247,8 @@ export interface ExplosionOptions {
   kind?: ExplosionKind;
   /** A travelling front already owns the screen flash and shock rings for this nuke. */
   externalFront?: boolean;
+  /** Scale the fireball out from its origin while the light clears. */
+  revealBodies?: boolean;
   /** Multiplies particle counts and sizes. */
   scale?: number;
   /** Surface normal when the blast is on a wall, so the scorch lands there. */
@@ -1330,6 +1339,10 @@ export interface FxSystem extends GameSystem {
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Short spurt on entry or withdrawal. The blade points inward. A scene can aim the jet past the hands with `out`. */
   bloodStab?(position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void;
+  /** Small puff and short spray at a broken cheek or crushed face. */
+  bloodPunch?(position: THREE.Vector3, outward: THREE.Vector3, crushed: boolean): void;
+  /** Flat burst along the knife hand, with a short cloud behind the cut. */
+  bloodChop?(position: THREE.Vector3, across: THREE.Vector3): void;
   /** Bullet-hit puff of blood. */
   bloodHit(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Hanging red mist. */
@@ -1773,6 +1786,8 @@ export interface MovePose {
 }
 
 export interface PlayerSystem extends GameSystem {
+  /** Send the mantle pose while carried to the rear hatch. */
+  boardingFrame?: boolean;
   /** Feet position. */
   readonly position: THREE.Vector3;
   /** Camera position after the view offsets, before shake. */
@@ -1798,7 +1813,7 @@ export interface PlayerSystem extends GameSystem {
   heal(amount: number, overheal?: boolean): void;
   addArmor(amount: number): void;
   /** Replaces vertical speed and adds horizontal speed, as jump pads and blasts do. */
-  launch(velocity: THREE.Vector3): void;
+  launch(velocity: THREE.Vector3, fixedImpulse?: boolean): void;
   /** Places the player, clearing motion. */
   teleport(position: THREE.Vector3, yaw?: number): void;
   /** Instant blink to `position` aimed at `(yaw, pitch)`, clearing motion/roll and setting eye height. */

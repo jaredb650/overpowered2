@@ -120,7 +120,7 @@ chipped, faded and rusting through, its rust brown). **No red on them**: red is 
 | Trooper | Turquoise `#22d6c4` (was cyan) | Turquoise plate, a yellow band round the helmet, patched sand fatigues, a cream and turquoise check wrap, olive radio |
 | Gunner | Amber `#ffb020` | Amber-yellow bucket helm (a teal stripe down it), collar and pauldrons; a patched ochre duster over slate blue; green shells |
 | Brute | Hot magenta `#ff2ab4` (was red) | Magenta cuirass and pauldrons, a yellow gorget, green, yellow and bare lames, patched denim, a green drum pack; the iron mask stays dark |
-| Rocketeer | Mint `#10ffb0` | Green plate and helmet, patched olive overalls, an orange check headscarf |
+| Rocketeer | Mint `#10ffb0` | Green plate and helmet, patched olive overalls, an orange check headscarf; a canvas pack with three olive launcher rounds strapped in it (`tools/bake/parts/ordnance.ts`) |
 | Sniper | Violet `#9a5cff` (was red-pink) | Sand suit, ghillie rags in six colours, a violet check hood |
 | Riot | Blue `#2a6cff` | Cobalt plate with a yellow chevron, a yellow stripe over the helmet, patched sand under it, and `militiaShield`: the riot shield painted cobalt with a yellow band. `riotShield` stays dark for the Bailiffs |
 | Warden | Cream `#ffe9a0` | A teal robe, a cream vestment, a plum mantle and mitre |
@@ -333,6 +333,16 @@ wire). A second strip on the same segment joins the first. For a bore: `char.bor
 radius)` with the radius by gun (about 0.04 for the Sabot and the Lance, 0.03 Hyper and Ultra Mag, 0.015 AP); on a plated
 body only on the host's word. A strip on a body that is already burnt: pass `char = 1` (or the body's `burn`): the band
 then keeps charred flesh on the bone. A loose limb takes its openings with it (`copySurfaceTo`).
+
+**Nuclear flash.** `Character.setBlastSide` stores the horizontal wind in the spare `EXTRA_BURN.zw` components
+in bind space. The surface shader and both versions of `fireOpenAt` limit the burn to the side facing the light,
+so the division turns with the ragdoll and survives a cut. Ordinary fire leaves this direction at zero.
+Nuke bands A and B use the original skin and interior geometry with a detached palette and their own material in
+`gore/nukeSurface.ts`. A shared pair of shoulder and pelvic girdles scales to the humanoid rig before skinning.
+The flash switches directly between glowing flesh and char. Torn muscle has dark fibres, wet highlights and a thin
+ember edge. C uses the ordinary skin and interior on physics, with extra strips of exposed bone and seared muscle
+only where the stored blast direction is present. The normal fire cling threshold and the Lance's blue vapor shader
+are unchanged.
 
 **Stage 3a (done 2026-12-02; `docs/notes/gore.md`, "Burnt away").** `gore/burnBody.ts` drives `setBurnOpen` (alive to
 0.4, a corpse to 0.55 to 0.94), new burn points, the speck holes and the headgear; `EnemyManager.burnLook` sets the face.

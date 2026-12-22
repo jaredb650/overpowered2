@@ -9,8 +9,9 @@ import type { PropDef } from './props';
 import {
   at, capsule, cone, cut, cyl, frameE, frameZ, frustum, hexBolt, rbox, rows, sphere, spline, torus, tube, type Shape, type V3,
 } from './sdf';
-import { bloodLine, bloodOn, brass, cable, carbon, cbox, gunmetal, ngon, plateBox, prism, redGlow, tankPaint } from './parts/elite';
+import { bloodLine, bloodOn, brass, cable, carbon, cbox, gunmetal, lensGlass, ngon, plateBox, prism, redGlow, tankPaint } from './parts/elite';
 import { darkSteel, leather, rubber, steel } from './parts/materials';
+import { guidedMissile } from './parts/ordnance';
 import { ELITE_SHIELD } from '../../src/characters/elite/dims';
 
 const sock = (pos: V3): Socket => ({ bone: 0, pos, rot: [0, 0, 0, 1] });
@@ -493,19 +494,23 @@ const eliteDrum: PropDef = {
 const eliteRocketPack: PropDef = {
   tris: 2800,
   atlas: 384,
+  normalAtlas: 192,
   voxelScale: 1,
   build(m) {
     const frame = carbon(0.14);
     m.add(cbox([0, -0.08, -0.02], [0.22, 0.17, 0.072], 0.03), frame, 0);
-    // A crown of three: they stand far over his head and wide of it, the shape that says rocket man at range.
-    for (const [x, len, lean] of [[-0.19, 0.62, -0.09], [0.0, 0.7, 0], [0.19, 0.62, 0.09]] as const) {
-      const foot: [number, number, number] = [x, -0.12, -0.02], head: [number, number, number] = [x + lean, len, -0.02];
-      const mid: [number, number, number] = [(foot[0] + head[0]) / 2, (foot[1] + head[1]) / 2, -0.02];
-      m.add(at(frameZ(mid, [head[0] - foot[0], head[1] - foot[1], 0]), prism(ngon(8, 0.064, 0.064, Math.PI / 8), Math.hypot(lean, len + 0.12), 0.012)), gunmetal(0.1), 0);
-      m.add(torus([x + lean * 0.9, len - 0.04, -0.02], [lean, len, 0], 0.058, 0.011), darkSteel, 0);
-      m.add(cone(head, [x + lean * 1.2, len + 0.17, -0.02], 0.054, 0.008), carbon(0.1, 0x2a0e0c), 0);
-      m.paint(cyl([x + lean * 0.7, len - 0.16, -0.02], [x + lean * 0.74, len - 0.13, -0.02], 0.1, 0.001), redGlow(0.6), 0.001);
+    // Three guided missiles upright in the rack, the middle one highest: far over his head and wide of it, the shape that
+    // says rocket man at range. Parallel, not fanned: spread out they read as fireworks.
+    const skin: Mat = { albedo: [0.145, 0.165, 0.157], rough: 0.8, metal: 0.3, detail: 2, wear: 0.95, soft: 1 };
+    const nose: Mat = { ...skin, albedo: [0.21, 0.24, 0.285], rough: 0.68, metal: 0.45 }, band: Mat = { ...skin, albedo: [0.24, 0.047, 0.035] };
+    for (const [x, top] of [[-0.2, 0.79], [0, 0.87], [0.2, 0.79]] as const) {
+      guidedMissile(m, [x, top, -0.02], -0.13, skin, nose, band, lensGlass);
+      // Its clamp: a steel collar with a lug and a bolt.
+      m.add(cyl([x, 0.115, -0.02], [x, 0.15, -0.02], 0.067, 0.005), gunmetal(0.12), 0);
+      m.add(cbox([x, 0.1325, -0.09], [0.02, 0.0165, 0.012], 0.005), darkSteel, 0);
+      m.add(hexBolt([x, 0.1325, -0.102], [0, 0, -1], 0.009, 0.006), steel, 0);
     }
+    m.add(cbox([0, 0.1325, -0.02], [0.2, 0.013, 0.026], 0.006), darkSteel, 0);
     // The vent: where a round into him from behind sets the lot off.
     m.add(cbox([0, -0.11, -0.095], [0.1, 0.075, 0.016], 0.01), gunmetal(0.15), 0);
     for (let i = 0; i < 3; i++) m.add(cbox([0, -0.075 - i * 0.034, -0.112], [0.074, 0.0085, 0.005], 0.003), redGlow(1), 0);

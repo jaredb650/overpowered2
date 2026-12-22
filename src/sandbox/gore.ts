@@ -42,6 +42,7 @@ import { createGoreSystem, type Gore } from '../gore';
 import { TestDummy } from '../gore/testDummy';
 import { rigInfo } from '../gore/rigInfo';
 import { humanoidRig, HumanoidBone as B, type GoreRegion } from '../characters/rig';
+import { nukeStage, cast } from './nuke';
 import { makeCtx } from './harness';
 import type {
   BakedLight, CapsuleHit, CharacterInstance, Ctx, DamageInfo, DamageType, FxSystem, SurfaceKind,
@@ -68,10 +69,12 @@ function buildRoom(render: Renderer, physics: Physics): void {
     render.scene.add(mesh);
     physics.addStaticBox(v(...c), v(...h), rot, surface);
   };
-  add([0, -0.5, 0], [30, 0.5, 30], 'concrete');
-  add([0, 5, -6], [30, 5, 0.5], 'concreteDark');
+  const range = new URLSearchParams(location.search).get('scenario') === 'nuke' ? 300 : 30;
+  add([0, -0.5, 0], [range, 0.5, range], 'concrete');
+  add([0, range > 30 ? 36 : 5, -6], [30, range > 30 ? 36 : 5, 0.5], 'concreteDark');
   add([-22, 5, 0], [0.5, 5, 30], 'concreteDark');
-  add([22, 5, 0], [0.5, 5, 30], 'concreteDark');
+  const wall = range > 30 ? 36 : 5;
+  add([22, wall, 0], [0.5, wall, 30], 'concreteDark');
   // Stairs up to a ledge on the left, a slope on the right. The stairs scenario throws bodies down both.
   for (let i = 0; i < 10; i++) add([-12, (i + 1) * 0.15, 0.2 - i * 0.34], [3, (i + 1) * 0.15, 0.17], 'steel');
   add([-12, 1.6, -4.45], [3, 1.6, 1.3], 'steel');
@@ -992,7 +995,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   physics.flushQueries();
   await render.bakeLightVolume({
     bounds: new THREE.Box3(v(-24, -1, -8), v(24, 12, 20)),
-    lights: LIGHTS,
+    lights: params.get('scenario') === 'nuke' ? [...LIGHTS, { position: v(18, 5, 0), color: 0xffdfc7, intensity: 280, radius: 25 }] : LIGHTS,
     isSolid: (_x, y) => y < 0,
   });
 
@@ -1003,7 +1006,8 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const arch = params.get('arch') ?? 'husk';
   const library = createCharacterLibrary(ctx);
   const useDummy = params.get('dummy') === '1';
-  if (!useDummy) await library.load([arch]);
+  const nuke = params.get('scenario') === 'nuke';
+  if (!useDummy) await library.load(nuke ? [...cast, arch] : [arch]);
   const rig = humanoidRig('dummy');
   const spawnChar = (): CharacterInstance => (useDummy ? new TestDummy(rig) : library.spawn(arch));
 
@@ -1012,10 +1016,16 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const gore = createGoreSystem(ctx);
   ctx.gore = gore;
   gore.init();
+  if (nuke) gore.warmNuke();
 
   const stage = new Stage(ctx, gore, spawnChar, render);
   const name = params.get('scenario') ?? 'idle';
-  const scenario = scenarios[name];
+  let advance: ReturnType<typeof nukeStage>;
+  const scenario: Scenario | undefined = nuke ? {
+    setup: s => { advance = nukeStage(params, ctx, gore, s.row); },
+    frame: (_s, f) => advance(f),
+    camera: params.has('band') ? [0.1, 1.15, 1.62, 0.12, 0.94, 0] : [0, 2.3, 6, 0, 1, 0],
+  } : scenarios[name];
   if (!scenario) throw new Error(`Unknown scenario "${name}". Try: ${Object.keys(scenarios).join(' ')}`);
   scenario.setup(stage);
 
@@ -1053,6 +1063,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   };
 
   let held = params.get('hold') === '1';
+  if (held && nuke) tick();
   let frames = 0;
   let last = performance.now();
   let fps = 0;
@@ -1102,6 +1113,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     ctx,
     gore,
     stage,
+    play: () => { tick(); held = false; },
     hold: () => {
       held = true;
     },

@@ -1,7 +1,7 @@
 # The Distraint Frame
 
 Persistent Bureau heavy walker (`4000 HP`, no time limit) with sculpted bevelled armor, first-person cockpit with progressive canopy cracks,
-and full vehicle disembark/re-board (`E`). Files: `src/frame/`.
+and a folding rear hatch for boarding and launch (`E`). The implementation lives in `src/frame/`.
 
 **Try it:** `/?map=range&frame=1`. Every run starts in a Frame at the player's spawn. Add `&frameturn=limited` for the original 80° traverse.
 
@@ -39,12 +39,34 @@ Face incoming fire with the front plate and maneuver for a shot at the enemy's r
 | G / V / B | Shoulder weapons 1 (`G`), 2 (`V`), and 3 (`B`, unlocked by Twin-Mount / Open Frame cockpits) |
 | 3 / 4 / 5 | Tap to cycle shoulder ammo (e.g. Mortar Rack HE / WP / Cluster; `3` falls back to the first cycleable shoulder) |
 | Q | Activate the fitted expansion. The default releases smoke, flares and a close pulse. |
-| E | Disembark safely beside the Frame (leaving it parked with preserved HP and position) or climb back in within 5.2 m |
+| E | Launch up and back, leaving the Frame parked with its current HP. Press again within 5.2 m to climb in from any side. |
 | Wheel | Zoom x2 |
 
 **As a call-in** (key K, combo 35, `progression/callins/frameDrop.ts`): it lands on its jets 9 m ahead of the player and calls
 `Frame.deploy(feet, yaw)`. There is no call-in timer and no despawn timer: it remains parked with a HUD marker (`DISTRAINT 4 · XX%`)
 and `[E] BOARD` prompt until destroyed (`0 HP` triggers an explosion and safely ejects the pilot if inside).
+
+## Rear hatch
+
+Try the full loop on the range. Press **E** and leave the mouse still to see the plates open below you. After you land,
+press **E** again. To test a front approach, walk around to the visor first. **X** still selects chase view after the climb.
+
+- `models/hatch.ts` builds the interlocking back plates, lift rams, tread, seat, harness, rails and lit consoles in torso space.
+  The Open Frame uses folding tubes on the same pins. The upper lift carries the engine block forward and up.
+- `HatchDrive` in `hatch.ts` opens the armour in 0.70 s on landing or parking. Latches pop, shoulder plates separate, the crown
+  lifts and the tread drops. The plates settle and stay open while empty. During entry they close in reverse over 0.23 s.
+- `Frame.enter()` starts a first-person climb. Allow 1.11 s from the rear and up to 1.25 s from the front. The pilot's hands
+  grip the tread and reach for the rail. Capsule sweeps check the camera path. With no safe route the view stays in place
+  for a 0.45 s transition. The cockpit ignition clock starts once seated. A kneeling mission calls `done()` then.
+- Call-ins, Badlands and Endless War pads and terminals, mission kneels and replacements, and the initial Meridian Frame
+  drill use this entry. Scripted `board()` starts, including range and duel starts, begin seated with the hatch shut.
+- `FrameLaunch` in `launch.ts` previews the arc, then hands velocity to the ordinary player controller. A clear launch rises
+  about 3.45 m above cockpit eye level and lands 4.5 m behind a stationary Frame. Airborne exits inherit walker velocity.
+  Mouse input immediately ends automatic pitch. Low or angled arcs and the side exit cover tight spaces.
+  The plates burst open in 0.60 s. Hull failure and the scripted `ejectTo()` retain their own sequences.
+- Quick Host and dedicated PvP use the same climb, folding assembly and local launch. PvP resumes its existing chase
+  camera with boot audio. The campaign cockpit instruments belong to the separate gunner seat. Remote PvP pilots
+  animate from replicated crew changes. The host still owns the seat and resolves hits during that transition.
 
 ## Loadout and part catalogue
 
@@ -239,7 +261,7 @@ Walls and arena edges stop a skid. Committed jet attacks retain their marked lan
 `aimZooms: false`. `player.interceptor` routes every hit while piloted into `Frame.health` (`4000 HP`): small arms take `0.18x`,
 snipers `0.45x`, heavy ordnance `1.0x`, and rear shots into the dorsal reactor slats take `1.5x`. Canopy cracks progress at 70%, 45%,
 and 20% HP; at 0 HP `destroy()` explodes the Frame (12 m, 320 damage to nearby enemies) and safely ejects the pilot with 1.5 s grace.
-Pressing `E` runs a multi-raycast `findExitSpot()` beside the mech and parks it in a standby crouch (amber visor, weapons cooling/reloading passively).
+Pressing `E` launches the pilot and parks the Frame in a standby crouch with an amber visor. Weapons continue cooling and reloading.
 
 **The weapons** (`weapons.ts`). Each gun has its own clock, so the juggle is the game, as in the gunship.
 
@@ -265,7 +287,9 @@ Pressing `E` runs a multi-raycast `findExitSpot()` beside the mech and parks it 
 
 A player in a Frame is drawn on every other screen as a **puppet** of it (`src/frame/puppet.ts` `FramePuppet`): the same `StandIn`
 body and the two arm `Gun`s, seen from outside. When a pilot disembarks, `MECH_PARKED` keeps the puppet standing in its parked pose
-while the remote pilot's body reappears on foot beside it (`occupied === false`, `deployed === true`). Sending `null` clears it on destruction.
+while the remote pilot flies out. The pilot stays visible through the climb via the existing mantle pose and carried feet
+coordinates. `MECH_CLOSING` and `MECH_KNEEL` extend the flags in place. Older peers can still read the parked bit.
+Sending `null` clears the puppet on destruction.
 
 - its **pose** ten times a second (`MechPose`, 13 numbers: feet, leg yaw, view yaw, stride, walk, the hull's sink and sway, the
   spot the guns are on, and flags for the rotary firing and the jets lit), and `null` as the player leaves it;

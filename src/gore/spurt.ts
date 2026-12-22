@@ -17,6 +17,9 @@ export const SpurtTuning = {
   /** Globs each spurt can have in the air, and how many it fires a second. */
   globs: 30,
   rate: 34,
+  /** A tumbling cut sheds a tighter curve and leaves most of its forward speed behind. */
+  tumbleRate: 86,
+  tumbleCarry: 0.28,
   /** Seconds a glob lives if it lands on nothing. */
   life: 0.9,
   /** Jet speed in m/s at no pressure and at full, on a strong beat. */
@@ -70,6 +73,8 @@ class Spurt {
   ends = 0;
   power = 1;
   bore = 1;
+  tumbling = false;
+  readonly lastDir = new THREE.Vector3();
   acc = 0;
   /** Glob ring: x y z vx vy vz age alive push. */
   readonly globs = new Float32Array(SpurtTuning.globs * G);
@@ -203,7 +208,10 @@ export class SpurtField {
    * it leaves the scene the spurt stops. `power` scales the push: 1 a limb, more for a neck. Returns a handle id for
    * damping (hand clutching a wound) or stopping (dressed/cauterised).
    */
-  start(target: THREE.Object3D, offset: THREE.Vector3, axis: THREE.Vector3, owner: THREE.Object3D, seconds: number, power = 1, leanScale = 0.8, bore = 1): number {
+  start(
+    target: THREE.Object3D, offset: THREE.Vector3, axis: THREE.Vector3, owner: THREE.Object3D,
+    seconds: number, power = 1, leanScale = 0.8, bore = 1, motion?: 'tumble',
+  ): number {
     let s = this.spurts.find(o => !o.alive);
     if (!s) {
       s = this.spurts[0]!;
@@ -222,6 +230,7 @@ export class SpurtField {
     s.ends = s.started + seconds;
     s.power = power;
     s.bore = bore;
+    s.tumbling = motion === 'tumble';
     // Lead the first pulse immediately. Subsequent samples keep a fixed spacing in time.
     s.acc = 1;
     s.head = s.nextCheck = 0;
@@ -572,7 +581,8 @@ export class SpurtField {
         _d.normalize();
         // The body's own motion goes into every glob, so a jet from a falling man falls with him.
         _a.set(0, 0, 0);
-        if (s.hasLast && dt > 0) _a.subVectors(s.nozzle, s.lastNozzle).divideScalar(dt).clampLength(0, 6);
+        if (s.hasLast && dt > 0) _a.subVectors(s.nozzle, s.lastNozzle).divideScalar(dt).clampLength(0, s.tumbling ? 14 : 6);
+        if (!s.hasLast) s.lastDir.copy(_d);
         s.lastNozzle.copy(s.nozzle);
         s.hasLast = true;
         const period = t.beat * (1 + life * t.stretch);
@@ -582,27 +592,33 @@ export class SpurtField {
         const beat = heartbeat(s.phase);
         const beatPush = 0.44 + 0.56 * clamp((beat - 0.55) / 0.45, 0, 1);
         curPush = beatPush * s.power * caliber;
-        s.acc = Math.min(t.globs, s.acc + dt * t.rate);
+        // A rotating cut can turn almost a quarter turn in one slow frame. Sample its sweep more
+        // densely in the same ring, and let the moving head outrun the blood it sheds.
+        const rate = s.tumbling ? t.tumbleRate : t.rate;
+        const inherit = s.tumbling ? t.tumbleCarry : 1;
+        s.acc = Math.min(t.globs, s.acc + dt * rate);
         while (dt > 0 && s.acc >= 1) {
           s.acc -= 1;
           const g = s.head * G;
           s.head = (s.head + 1) % t.globs;
           // Spawn at the instant this glob left the moving cut. A long frame may contain
           // multiple births: give each its own phase and partial first integration step.
-          const age = Math.min(dt, s.acc / t.rate);
+          const age = Math.min(dt, s.acc / rate);
           const pulse = heartbeat((s.phase + 1 - age / period) % 1);
           const speed = (t.slow + (t.fast - t.slow) * pressure) * pulse * s.power;
           s.globs[g] = s.globs[g + 9] = s.nozzle.x - _a.x * age;
           s.globs[g + 1] = s.globs[g + 10] = s.nozzle.y - _a.y * age;
           s.globs[g + 2] = s.globs[g + 11] = s.nozzle.z - _a.z * age;
-          s.globs[g + 3] = _d.x * speed + _a.x;
-          s.globs[g + 4] = _d.y * speed + _a.y;
-          s.globs[g + 5] = _d.z * speed + _a.z;
+          const dir = s.tumbling ? _r.lerpVectors(_d, s.lastDir, age / dt).normalize() : _d;
+          s.globs[g + 3] = dir.x * speed + _a.x * inherit;
+          s.globs[g + 4] = dir.y * speed + _a.y * inherit;
+          s.globs[g + 5] = dir.z * speed + _a.z * inherit;
           s.globs[g + 6] = age - dt;
           s.globs[g + 7] = 1;
           s.globs[g + 8] = (0.44 + 0.56 * clamp((pulse - 0.55) / 0.45)) * s.power * caliber;
           s.fired++;
         }
+        if (s.tumbling) s.lastDir.copy(_d);
       }
       const refPt = s.emitting ? s.nozzle : s.lastNozzle;
       const farSpurt = hasCam
