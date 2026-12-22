@@ -179,8 +179,9 @@ export const DESERT_CONVOY_CONSTANTS = {
   duneSpeed: 14,
   /** The film: where the column stops to look back, the best of the crests the wall can be seen from. */
   endingCrest: [12, 0, 173] as Pt3,
-  /** Seconds it stands there before it rolls for home. */
+  /** Seconds it stands there before it rolls for home. With Quist aboard, until the film has finished with his face. */
   endingHalt: 11,
+  endingHaltQuist: 27.5,
   endingCruiseSpeed: 7.5,
   endingCruiseMaxZ: 300,
   /** Seconds between the rig's death and the end of the chase: time to look at it. */
@@ -192,7 +193,10 @@ export const DESERT_CONVOY_CONSTANTS = {
   boardTell: 1.7,
   boardGap: 5.5,
   swipeDamage: 20,
-  exfilAutoBoardRadius: 4.5,
+  /** The trucks back in along the way out, from this far up it to this: tailgates to the plane, noses to the road. */
+  exfilBackFrom: 44,
+  exfilStop: 5,
+  exfilAutoBoardRadius: 5.6,
   boardPause: 0.7,
   exfilPromptRadius: 8.5,
   gateParkZ: 74,
@@ -891,16 +895,6 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   // Exfil forecourt arrival & boarding prompt
   private exfilArriveElapsed = 0;
   private exfilArriveDuration = 2.6;
-  private readonly exfilArriveStart = new THREE.Vector3(
-    CARGO_PLANE.forecourtExfilPos[0] + 34,
-    0,
-    CARGO_PLANE.forecourtExfilPos[2] + 12,
-  );
-  private readonly exfilTargetPos = new THREE.Vector3(
-    CARGO_PLANE.forecourtExfilPos[0],
-    CARGO_PLANE.forecourtExfilPos[1],
-    CARGO_PLANE.forecourtExfilPos[2],
-  );
   private exfilPromptUnfollow: (() => void) | null = null;
   private readonly exfilPromptPos = new THREE.Vector3();
   private exfilPulseClock = 0;
@@ -1259,11 +1253,12 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.exfilArriveElapsed = 0;
     this.exfilPulseClock = 0;
     this.currentSpeed = DESERT_CONVOY_CONSTANTS.exfilArriveSpeed;
-    // In off the bypass, and round to face the way out.
-    this.placeConvoy(this.exfilArriveStart, 1.45, 0.65, 0, true);
+    // In through the breach in the east cliff, backwards, ready to leave.
+    this.pathDist = DESERT_CONVOY_CONSTANTS.exfilBackFrom;
+    this.setOffRoad(this.chasePath, 0.36);
     this.stowGunOnParkedTruck();
     this.startEngineLoop(1.18);
-    this.ctx.audio?.play?.('vehicle_horn', { position: this.exfilTargetPos, volume: 0.85 });
+    this.ctx.audio?.play?.('vehicle_horn', { position: this.playerTruck!.position, volume: 0.85 });
     this.ctx.hud?.feed?.('CONVOY INBOUND — GET TO THE EXFIL TRUCK!', '#ffcf6e');
   }
 
@@ -1285,7 +1280,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.haulerCalled = false;
     this.needleCalled = false;
     this.exfilClearSignalled = false;
-    this.pathDist = this.haulerMet ? this.gateS - 6 : 0;
+    this.pathDist = this.haulerMet ? this.gateS - 6 : DESERT_CONVOY_CONSTANTS.exfilStop;
     this.currentSpeed = this.haulerMet ? 11 : 4;
     this.patchHull(this.haulerMet ? this.maxHull : DESERT_CONVOY_CONSTANTS.phasePatchHeal);
     this.setOffRoad(this.chasePath, this.haulerMet ? 0.3 : 0.36);
@@ -2811,19 +2806,18 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   private updateExfilArriving(dt: number): void {
     this.exfilArriveElapsed += dt;
     const t = clamp(this.exfilArriveElapsed / this.exfilArriveDuration, 0, 1);
-    // Ease-out sweep in from the eastern bypass into the Plane forecourt, swinging South (Math.PI)
-    const ease = 1 - (1 - t) * (1 - t);
-    _tmp.lerpVectors(this.exfilArriveStart, this.exfilTargetPos, ease);
-    const yaw = lerp(1.45, Math.PI, clamp((t - 0.3) / 0.7, 0, 1));
-    this.currentSpeed = (1 - t) * DESERT_CONVOY_CONSTANTS.exfilArriveSpeed;
-    this.placeConvoy(_tmp, yaw, 0.65, dt, false);
+    const { exfilBackFrom, exfilStop, exfilArriveSpeed } = DESERT_CONVOY_CONSTANTS;
+    this.pathDist = lerp(exfilBackFrom, exfilStop, 1 - (1 - t) * (1 - t));
+    this.currentSpeed = (1 - t) * exfilArriveSpeed;
+    this.placeOnRoad(this.chasePath, this.pathDist, 0.36, dt, false);
     this.stowGunOnParkedTruck();
 
     if (t >= 1) {
       this._phase = 'exfilWaiting';
       this.currentSpeed = 0;
       this.startEngineLoop(0.85);
-      this.exfilPromptPos.set(this.exfilTargetPos.x, 3.1, this.exfilTargetPos.z);
+      this.exfilPromptPos.copy(this.playerTruck!.position).y += 3.1;
+      this.ctx.audio?.play?.('veh_brake', { position: this.exfilPromptPos, volume: 0.8 });
       const key = this.ctx.input?.labelFor?.('interact') ?? 'E';
       this.exfilPromptUnfollow =
         this.ctx.hud?.follow?.(this.exfilPromptPos, `[${key}] BOARD EXFIL TRUCK`, '#ffcf6e') ?? null;
@@ -2952,8 +2946,9 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.endingClock += dt;
     const [cx, , cz] = DESERT_CONVOY_CONSTANTS.endingCrest;
     const room = DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ - cz - this.endingS;
-    const speed = this.endingClock < DESERT_CONVOY_CONSTANTS.endingHalt || room <= 0.05 ? 0
-      : DESERT_CONVOY_CONSTANTS.endingCruiseSpeed * clamp(Math.min(room / 14, (this.endingClock - DESERT_CONVOY_CONSTANTS.endingHalt) / 2 + 0.1), 0.1, 1);
+    const halt = this._quistCaptured ? DESERT_CONVOY_CONSTANTS.endingHaltQuist : DESERT_CONVOY_CONSTANTS.endingHalt;
+    const speed = this.endingClock < halt || room <= 0.05 ? 0
+      : DESERT_CONVOY_CONSTANTS.endingCruiseSpeed * clamp(Math.min(room / 14, (this.endingClock - halt) / 2 + 0.1), 0.1, 1);
     this.currentSpeed = speed;
     this.endingS = Math.min(DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ - cz, this.endingS + speed * dt);
     // Straight off the back of the crest, and into line with the road.
@@ -2976,7 +2971,10 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       this.roadAt(path, s + ahead, _road, _roadTan);
       const room = path === this.approachPath ? needleRoom(_road.z, 11) / 11 : 1;
       const right = t.offset[0] * Math.min(spread, room);
-      this.moveTruck(t, _road.x - _roadTan.z * right, _road.z + _roadTan.x * right, Math.atan2(-_roadTan.x, -_roadTan.z), dt, snap);
+      _clear.x = _road.x - _roadTan.z * right;
+      _clear.z = _road.z + _roadTan.x * right;
+      if (_road.z > 96 && t.role !== 'player') steerClear(_clear.x, _clear.z, _clear);
+      this.moveTruck(t, _clear.x, _clear.z, Math.atan2(-_roadTan.x, -_roadTan.z), dt, snap);
     }
     if (this._mounted && this.playerTruck) this.ctx.player?.carry?.(this.playerTruck.position);
   }
@@ -3028,7 +3026,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     const was = t.speed;
     t.speed = moved / dt;
     const prevYaw = t.yaw;
-    t.yaw = dampAngle(t.yaw, moved > 0.02 ? Math.atan2(-dx, -dz) : headingYaw, 6.5, dt);
+    const backing = this._phase === 'exfilArriving';
+    t.yaw = dampAngle(t.yaw, moved > 0.02 && !backing ? Math.atan2(-dx, -dz) : headingYaw, 6.5, dt);
     const yawRate = wrapAngle(t.yaw - prevYaw) / dt;
     t.roll = damp(t.roll, clamp(-yawRate * 0.08, -0.09, 0.09), 7, dt);
     t.pitch = damp(t.pitch, clamp((t.speed - was) / dt * 0.004, -0.05, 0.05), 5, dt);
@@ -3040,7 +3039,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     for (const t of this._trucks) {
       const spd = t.speed;
       t.bumpPhase += Math.max(0.6, spd * 0.55) * dt * 2.4;
-      this.syncTruckObject(t, (spd / 0.54) * dt);
+      const backing = this._phase === 'exfilArriving';
+      this.syncTruckObject(t, (backing ? -spd : spd) / 0.54 * dt);
 
       // The whip aerial lies back with speed and flicks on the bumps.
       t.antenna.rotation.x = clamp(spd * 0.024 + Math.sin(t.bumpPhase * 1.9) * 0.08 - t.ride.bounce * 1.6, -0.35, 0.6);
@@ -3085,14 +3085,15 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     const physics = this.ctx.physics;
     if (typeof objects?.tryVehicleRam !== 'function' || typeof physics?.raycast !== 'function') return;
 
-    const sy = Math.sin(t.yaw);
-    const cy = Math.cos(t.yaw);
+    const heading = this._phase === 'exfilArriving' ? t.yaw + Math.PI : t.yaw;
+    const sy = Math.sin(heading);
+    const cy = Math.cos(heading);
     // Convoy forward vector in -Z convention: (-sin(yaw), 0, -cos(yaw)); right vector: (cos(yaw), 0, -sin(yaw))
     _dir.set(-sy, 0, -cy);
     const ramSpeed = Math.max(12, speed);
 
     for (const lat of [-1.0, 0, 1.0]) {
-      _tmp.set(t.position.x + lat * cy, 1.05, t.position.z - lat * sy);
+      _tmp.set(t.position.x + lat * cy, t.position.y + 1.05, t.position.z - lat * sy);
       const hit = physics.raycast(_tmp, _dir, 3.4, CG.World);
       if (!hit || !hit.collider) continue;
       if (this.banditByCollider.has(hit.collider.handle)) continue;

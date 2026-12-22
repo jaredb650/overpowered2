@@ -1190,7 +1190,7 @@ export class BrineHauler {
     this.quarry.road(this.s, _road, _tan);
     _a.set(_road.x - _tan.z * this.lat, 0, _road.z + _tan.x * this.lat);
     if (_a.z > 90 && this.state !== 'needle') {
-      steerClear(_a.x, _a.z, _clear);
+      steerClear(_a.x, _a.z, _clear, 0.8);
       _a.x = _clear.x;
       _a.z = _clear.z;
     }
