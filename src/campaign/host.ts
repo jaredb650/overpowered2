@@ -395,14 +395,12 @@ export class GameHost implements MissionHost {
     if (seat) _v.copy(seat);
     let aloft = false;
     if (!seat && !this.ctx.world.nav.nearest(_v, SPAWN_SEARCH, _v)) {
-      // A perch: no floor at the mark, and one well below it. He comes down off it, his head where his feet were due.
-      _v.x = head.at.x + Math.cos(angle) * reach;
-      _v.z = head.at.z + Math.sin(angle) * reach;
-      _v.y = head.at.y;
+      // A perch: no floor at the mark, and one well below it. Each comes down off the mark itself (beside it may be a rail or nothing),
+      // his head where his feet were due. Looked for from under the pipe, or the lookup starts inside it and finds that.
+      _v.copy(head.at).y -= 2;
       const drop = _v.y - this.ctx.world.nav.groundHeight(_v.x, _v.y, _v.z);
-      aloft = drop > 3 && drop < 20;
-      if (aloft) _v.y -= 2;
-      else _v.copy(head.at);
+      aloft = drop > 1 && drop < 20;
+      if (!aloft) _v.copy(head.at);
     }
     if (head.orders === 'hunt') this.giveBerth(_v);
     this.tagging = head.tag;

@@ -133,7 +133,10 @@ async function driver({ pace, contract }) {
     const d = runner.describe();
     if (runner.beat && runner.beat.id !== beat) {
       beat = runner.beat.id;
-      path = paths[beat] ?? [];
+      // On through the door at the end of it, into the next section.
+      path = [...(paths[beat] ?? [])];
+      const next = plan.ROUTE[plan.ROUTE.findIndex(r => r.section === beat) + 1];
+      if (path.length && next) path.push([...next.path[0]]);
       point = 0;
       wait = who.dawdle;
       log(`==== ${beat} | ${where()} | men ${men()} | foes ${foes()}`);
@@ -176,7 +179,7 @@ async function driver({ pace, contract }) {
     if (P.position.distanceTo(was) > 1.2) { was.copy(P.position); moved = t; }
     if (host.film.playing || P.parked) { moved = t; stop(); return; }
     if (beat === 'remainder_boss' && op.sump.remainder && P.position.z < 33) { stop(); kettle(); moved = t; return; }
-    if (beat === 'seraphim_hack' && !fast && !window.__held && d.radio?.includes('seraphim') && (idle += dt) > 20) { window.__held = true; down('interact', true); log('hold  interact'); }
+    if (beat === 'seraphim_hack' && !fast && !window.__held && d.radio && (idle += dt) > 20) { window.__held = true; down('interact', true); log('hold  interact'); }
     if (beat === 'extraction') down('interact', false);
 
     if (t - told > 20) {

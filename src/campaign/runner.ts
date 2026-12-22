@@ -680,7 +680,7 @@ export class MissionRunner implements WatchFacts {
   }
 
   private arrived(spoken: Spoken): boolean {
-    return spoken.tags.length === 0 || spoken.tags.some(tag => this.host.arrived(tag));
+    return spoken.tags.length === 0 || spoken.tags.some(tag => this.left(tag) > 0 && this.host.arrived(tag));
   }
 
   /** Lets go of a line that is not going to be said. */
