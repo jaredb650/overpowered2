@@ -1506,6 +1506,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
         objs?.destruction?.nukeSweep?.(_v1, ENDING_CUTSCENE.nukeSweepRadius);
       }
       objs?.damageExplosivesInRadius?.(_v1, ENDING_CUTSCENE.nukeSweepRadius, 99999, 'nuke');
+      this.levelTown();
       this.ctx.camera?.addTrauma?.(0.8);
       this.ctx.render?.post?.chromatic?.(0.55, 0.4);
     }
@@ -1605,6 +1606,14 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.ctx.fx?.explosion?.(_impact, { radius: 6, kind: 'shell', scale: 1.25 });
     this.ctx.audio?.play?.('30mmshell_explode', { position: _impact, volume: 0.78 });
     this.ctx.world?.objects?.damageExplosivesInRadius?.(_impact, 18, 1800, 'airstrike');
+  }
+
+  /** "Leave not one wall standing": what the sweep cannot break (the gate's piers, the tanks, the stairs) goes with it, and the supply beams. */
+  private levelTown(): void {
+    const town = this.ctx.render?.scene?.getObjectByName?.('fragile-dressing');
+    if (town) town.visible = false;
+    (this.ctx.render as { refreshStaticShadows?: () => void } | undefined)?.refreshStaticShadows?.();
+    (this.ctx.progression as unknown as { pickupsManager?: { clear(): void } } | undefined)?.pickupsManager?.clear();
   }
 
   private detonateEndingBomb(ev: BombEvent): void {
@@ -1754,6 +1763,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
         if (typeof objs?.nukeSweep === 'function') objs.nukeSweep(_v1, ENDING_CUTSCENE.nukeSweepRadius);
         else objs?.destruction?.nukeSweep?.(_v1, ENDING_CUTSCENE.nukeSweepRadius);
         objs?.damageExplosivesInRadius?.(_v1, ENDING_CUTSCENE.nukeSweepRadius, 99999, 'nuke');
+        this.levelTown();
       }
     }
 

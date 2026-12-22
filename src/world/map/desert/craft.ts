@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../../core/math';
 import type { StructuralNodeSpec } from '../../destruction';
-import { FACE, type Geo, type Mat } from '../../kit/geo';
+import { FACE, Geo, type Mat } from '../../kit/geo';
+import type { Kit } from '../../kit/kit';
+import type { MapSpec } from '../spec';
 import { bags, drum, skin } from '../holdfast/fittings';
 
 export type Dye = readonly [number, number, number];
@@ -189,4 +191,22 @@ export function put(g: Geo, mat: Mat, x: number, y: number, z: number, yaw: numb
   draw(g.use(mat));
   g.pop();
   g.tint(1);
+}
+
+/**
+ * Everything `build` draws goes into the map's fragile group ('fragile-dressing') instead of the permanent one: solid for the whole
+ * mission, gone in one frame when the strike at the end levels the town. Colliders, lights and shade are as usual.
+ */
+export function levellable(k: Kit, spec: MapSpec, build: () => void): void {
+  const own = k.geo;
+  if (!spec.fragile) {
+    spec.fragile = new Geo();
+    spec.fragile.setChunkBounds(-300, 740);
+  }
+  (k as { geo: Geo }).geo = spec.fragile;
+  try {
+    build();
+  } finally {
+    (k as { geo: Geo }).geo = own;
+  }
 }

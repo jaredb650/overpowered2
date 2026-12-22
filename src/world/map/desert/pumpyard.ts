@@ -24,7 +24,7 @@ import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import { machine, pipe } from '../../kit/props';
 import type { MapSpec } from '../spec';
-import { crate, type Dye, dye, fuelDrum, hanging, part, put, sandbags, tin } from './craft';
+import { crate, type Dye, dye, fuelDrum, hanging, levellable, part, put, sandbags, tin } from './craft';
 import { DESERT_PALETTE, SEWER_DROP_PIT, SEWER_EXIT_PIT } from './dunes';
 import { palm, tuft } from './flora';
 import { DESERT_Z, PUMP_YARD } from './plan';
@@ -534,6 +534,6 @@ function buildDarkStormSewer(k: Kit, spec: MapSpec): void {
 }
 
 export function authorDesertPumpYard(k: Kit, spec: MapSpec): void {
-  buildSurfacePumpYard(k, spec);
+  levellable(k, spec, () => buildSurfacePumpYard(k, spec));
   buildDarkStormSewer(k, spec);
 }

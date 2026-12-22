@@ -16,6 +16,7 @@ import type { SpawnPoint } from '../../../core/contracts';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { authorDesertCave } from './cave';
+import { levellable } from './craft';
 import { authorDesertDunes } from './dunes';
 import { groundY } from './land';
 import { desertLife, flagPoles, windPumps } from './life';
@@ -104,19 +105,21 @@ export const DESERT_STAGES = [
     run: (k: Kit, spec: MapSpec) => {
       start(spec);
       authorDesertDunes(k, spec);
-      windPumps(k);
-      flagPoles(k);
+      levellable(k, spec, () => {
+        windPumps(k);
+        flagPoles(k);
+      });
       spec.scenery = desertLife;
       STAGES_BUILT.add(spec);
     },
   },
   {
     label: 'Raising the Scrap Wall & watchtowers',
-    run: authorDesertWall,
+    run: (k: Kit, spec: MapSpec) => levellable(k, spec, () => authorDesertWall(k, spec)),
   },
   {
     label: 'Building the Warren shantytown',
-    run: authorDesertWarren,
+    run: (k: Kit, spec: MapSpec) => levellable(k, spec, () => authorDesertWarren(k, spec)),
   },
   {
     label: 'Excavating the Pump Yard & Dark Sewer',

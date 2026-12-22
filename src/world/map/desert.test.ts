@@ -94,7 +94,7 @@ const nodePos = (p: THREE.Vector3 | readonly [number, number, number]): readonly
 
 describe('Surplus (Desert Raid 2.0) map', () => {
   it('stays strictly inside triangle, static collider, baked-light, NavGraph, and LightVolume budgets', () => {
-    const triangles = kit.geo.triangles();
+    const triangles = kit.geo.triangles() + spec.fragile!.triangles();
     const colliders = kit.colliders;
     const bakedLights = kit.lights.length;
     const totalNodes = spec.destructionClusters.reduce((sum, c) => sum + c.nodes.length, 0);

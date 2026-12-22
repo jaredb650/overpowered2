@@ -252,8 +252,13 @@ export function desertLife(ctx: Ctx, material: (mat: Mat) => THREE.Material): Sc
   const alarm: RadialListener = (_at, radius, force) => { if (force > 0 && radius > 3 && since > 7) since = 0; };
   ctx.physics.radialListeners?.add(alarm);
 
+  // The flags and wheels go with the town they stand on.
+  let town: THREE.Object3D | undefined;
   const update = (time: number, dt: number): void => {
     since += dt;
+    town ??= ctx.render.scene.getObjectByName?.('fragile-dressing');
+    flag.visible = town?.visible ?? true;
+    for (const h of heads) h.head.visible = flag.visible;
     birds.material.uniforms.t!.value = flag.material.uniforms.t!.value = sheets.material.uniforms.t!.value = time;
     birds.material.uniforms.startle!.value = min(1, since / 1.5) * max(0, 1 - since / 11);
     const gust = 0.62 + 0.38 * sin(time * 0.23) * sin(time * 0.071 + 1);
