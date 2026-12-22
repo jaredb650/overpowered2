@@ -747,6 +747,96 @@ describe('starting from a beat', () => {
   });
 });
 
+describe('what a line is about', () => {
+  const husks = { do: 'squad', tag: 'husks', men: ['husk', 'husk'], at: 'a' } as const;
+
+  it('waits for the first of them to be on the field, and lets others speak meanwhile', () => {
+    const { host, run, step } = play(mission([{ id: 'a', title: 'A', until: { after: 99 }, start: [
+      husks,
+      { do: 'say', line: 'one', about: 'husks' },
+      { do: 'say', line: 'two' },
+    ] }]));
+    let here = false;
+    host.arrived = () => here;
+    host.autoSpeak = false;
+    host.said.length = 0;
+    run.start();
+    expect(host.said).toEqual(['two']);
+    host.speaking!();
+    step();
+    expect(host.said).toEqual(['two']);
+    here = true;
+    step();
+    expect(host.said).toEqual(['two', 'one']);
+  });
+
+  it('is not said once what it names is gone, and not before it is there', () => {
+    const { host, run, step } = play(mission([{ id: 'a', title: 'A', until: { after: 99 }, start: [
+      husks,
+      { do: 'say', line: 'one' },
+      { do: 'say', line: 'two', about: 'husks' },
+      { do: 'say', line: 'back', about: 'ghosts' },
+    ] }]));
+    host.autoSpeak = false;
+    run.start();
+    expect(host.said.splice(0)).toContain('one');
+    run.unitGone('husks', true, '');
+    run.unitGone('husks', true, '');
+    step();
+    host.speaking!();
+    step();
+    expect(host.said).toEqual([]);
+  });
+
+  it('gives the radio up when its subject is gone, but only to a line that is still true', () => {
+    const { host, run, step } = play(mission([{ id: 'a', title: 'A', until: { after: 99 }, start: [
+      husks,
+      { do: 'say', line: 'one', about: 'husks', wait: true },
+      { do: 'signal', name: 'free' },
+    ], cues: [{ when: { signal: 'over' }, run: [{ do: 'say', line: 'two' }] }, { when: { signal: 'free' }, run: [{ do: 'say', line: 'back' }] }] }]));
+    host.autoSpeak = false;
+    run.start();
+    host.said.length = 0;
+    run.unitGone('husks', true, '');
+    run.unitGone('husks', true, '');
+    step(1);
+    // Nobody is waiting, so he finishes his sentence.
+    expect(run.describe().radio).toBe('one');
+    run.signal('over');
+    step(0.1);
+    expect(host.said).toEqual(['two']);
+    // And the script that waited on him is not left waiting.
+    expect(run.describe().waiting).toEqual(['back']);
+  });
+
+  it('is checked before an order cuts anybody off for it', () => {
+    const { host, run } = play(mission([{ id: 'a', title: 'A', until: { after: 99 }, start: [
+      { do: 'say', line: 'one' },
+      { do: 'say', line: 'two', now: true, about: 'husks' },
+    ] }]));
+    host.autoSpeak = false;
+    run.start();
+    expect(run.describe().radio).toBe('one');
+  });
+});
+
+describe('the reminder', () => {
+  it('comes once for each objective, and not to somebody who is fighting', () => {
+    const { host, run, step } = play(mission([{ id: 'a', title: 'A', until: { after: 999 }, start: [
+      { do: 'objective', id: 'go', text: 'Go there' }, { do: 'wait', seconds: 60 }, { do: 'objective', id: 'go', text: 'Go back' },
+    ] }], { nudge: 10 }));
+    const hints = () => host.log.filter(l => l.startsWith('hint'));
+    step(8);
+    run.noteKill(null, 'smg');
+    step(8);
+    expect(hints()).toEqual([]);
+    step(40);
+    expect(hints()).toEqual(['hint Go there']);
+    step(40);
+    expect(hints()).toEqual(['hint Go there', 'hint Go back']);
+  });
+});
+
 describe('validateMission', () => {
   it('passes every shipped mission', () => {
     for (const m of Object.values(MISSIONS)) expect(validateMission(m)).toEqual([]);
@@ -757,7 +847,7 @@ describe('validateMission', () => {
       {
         id: 'a',
         title: 'A',
-        start: [{ do: 'say', line: 'nobody' }, { do: 'door', door: 'nothing', open: 0 }, { do: 'squad', tag: 'x', men: ['trooper'], at: 'nowhere' }, { do: 'rack', weapon: 'rocket', at: 'a' }],
+        start: [{ do: 'say', line: 'nobody' }, { do: 'say', line: 'one', about: 'phantoms' }, { do: 'door', door: 'nothing', open: 0 }, { do: 'squad', tag: 'x', men: ['trooper'], at: 'nowhere' }, { do: 'rack', weapon: 'rocket', at: 'a' }],
         cues: [{ when: { zone: 'moon' }, run: [] }, { when: { signal: 'once' }, repeat: true, run: [] }],
         until: { cleared: 'ghosts' },
       },
@@ -768,6 +858,7 @@ describe('validateMission', () => {
     expect(problems.join('\n')).toMatch(/mark nowhere/);
     expect(problems.join('\n')).toMatch(/zone moon/);
     expect(problems.join('\n')).toMatch(/under ghosts/);
+    expect(problems.join('\n')).toMatch(/under phantoms/);
     expect(problems.join('\n')).toMatch(/takes away the rocket/);
     expect(problems.join('\n')).toMatch(/never raises it again/);
     expect(problems.join('\n')).toMatch(/nothing ever ends/);

@@ -179,8 +179,8 @@ export class RouteFinder {
     this.pass = 0;
   }
 
-  /** Takes a door off the graph, or puts it back. Only the door's own frame goes: the rooms either side stay as they were. */
-  setClosed(x: number, z: number, dx: number, dz: number, width: number, shut: boolean): void {
+  /** Takes a door off the graph, or puts it back. Only the door's own frame goes: the rooms either side stay as they were. `y` is its own floor, on a map with storeys. */
+  setClosed(x: number, z: number, dx: number, dz: number, width: number, shut: boolean, y?: number): void {
     const nav = this.nav;
     if (!nav) return;
     const cell = nav.cell ?? 1;
@@ -193,7 +193,7 @@ export class RouteFinder {
         for (let i = nav.colStart[c]!; i < nav.colStart[c + 1]!; i++) {
           const along = Math.abs((nav.px[i]! - x) * dx + (nav.pz[i]! - z) * dz);
           const across = Math.abs((nav.px[i]! - x) * dz - (nav.pz[i]! - z) * dx);
-          if (along < Math.max(1, cell) && across <= width / 2 + 0.5 && nav.py[i]! < 2) this.closed[i] = shut ? 1 : 0;
+          if (along < Math.max(1, cell) && across <= width / 2 + 0.5 && (y === undefined ? nav.py[i]! < 2 : Math.abs(nav.py[i]! - y) < 2)) this.closed[i] = shut ? 1 : 0;
         }
       }
     }

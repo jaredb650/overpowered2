@@ -74,7 +74,8 @@ beforeAll(async () => {
   const { ctx } = game;
   (ctx.render as unknown as Record<string, unknown>).scene = new THREE.Scene();
   (ctx.render as unknown as Record<string, unknown>).materials = { world: () => new THREE.MeshBasicMaterial() };
-  ctx.enemies = noop<Ctx['enemies']>('enemies');
+  // A door asks who is under it.
+  ctx.enemies = new Proxy(noop<Ctx['enemies']>('enemies'), { get: (t, key) => (key === 'alive' ? [] : Reflect.get(t, key)) });
   doors = new Doors(ctx);
 });
 

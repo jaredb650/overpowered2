@@ -12,7 +12,7 @@
  * just a limb nobody moves.
  */
 import * as THREE from 'three';
-import { HumanoidBone as H, isLegRegion } from '../characters/rig';
+import { HoundBone, HumanoidBone as H, isLegRegion } from '../characters/rig';
 import { placeRecovery } from '../characters/bodyCollision';
 import { CG, type CharacterAnimation, type RayHit } from '../core/contracts';
 import { Recovery } from '../core/recovery';
@@ -1055,6 +1055,8 @@ export class Reflex {
   /** Face up or face down, read off the chest (with hysteresis near side-lying). Also where a legless body stops. */
   private pickGetUp(): GetUpKind {
     if (this.legs.length === 0 || this.anim.prone) return 'crawl';
+    // On four legs the head is always forward of the hips: there is no getting up the other way round.
+    if (this.rag.source.rig.bones[HoundBone.jaw]?.name === 'jaw') return 'prone';
     const chest = this.spine ?? this.rag.parts[0]!;
     _front.set(0, 0, 1).applyQuaternion(chest.q);
     if (Math.abs(_front.y) < 0.08 && this.lastGetUp !== null) return this.lastGetUp;

@@ -1284,3 +1284,14 @@ match the current stance. The support hand releases independently of the rising 
 driver keeps the last grip positions, sheath frame, extension along the blade curve and energy beam length.
 A click early in the flick blends back into the ordinary attack during its wind-up. `carryBlade` in `katanaKit.ts`
 handles free movement between the constrained poses in both play and the execution scenes.
+
+## The Rocket's siege rocket (2026-12-22)
+
+`rocketSiege` in `models/rocket.ts`. `siegeKit` (recoil buffers, shoulder counterweights) stays with the gun; `siegeCradle` (lock
+ring, three sprung claws, the guidance laser moved out to `lamSiege`) and `siegeLoad` (the round) sit at the muzzle and move 0.268 m
+forward with the longer tube (`alsoMoves`). The plain round is under `plainLoad`, hidden while it is fitted. The round has one nose a
+warhead, each with its colour ringed on the tail cone, which is the part the shooter sees.
+
+Reload (`siegeClip`, 3.3 s): gun back and nose up by 0.17; the round comes up on the left from 0.17, is in line by 0.5, goes in
+from 0.52 and seats at 0.655; claws close by 0.67; the left hand turns the ring 0.7 to 0.785; back on the grip by 0.95. The round's
+motor uses `steelDark`, not `barrel`: a barrel finish glows with the gun's heat, and a fresh round is cold.

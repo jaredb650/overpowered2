@@ -47,7 +47,7 @@ export const SUMP_MISSIONS = {
 } as const;
 export type SumpMissionId = (typeof SUMP_MISSIONS)[keyof typeof SUMP_MISSIONS];
 
-/** All 20 sections across the 4 chained maps (say "sections", never "beats"). */
+/** All 21 sections across the 4 chained maps (say "sections", never "beats"). */
 export const SUMP_SECTIONS = {
   // Part 1 — sump_rim (Surface War & Purely Friendly TIAMAT)
   briefing: 'briefing',
@@ -55,6 +55,7 @@ export const SUMP_SECTIONS = {
   line: 'line',
   spoil: 'spoil',
   lipJuggernaut: 'lip_juggernaut',
+  lipDuel: 'lip_duel',
   haulRamp: 'haul_ramp',
 
   // Part 2 — sump_works (Rendering Works, Clone Vats & The Misprint)
@@ -86,6 +87,7 @@ export const SUMP_SECTIONS_BY_MAP: Readonly<Record<SumpMapId, readonly SumpSecti
     SUMP_SECTIONS.line,
     SUMP_SECTIONS.spoil,
     SUMP_SECTIONS.lipJuggernaut,
+    SUMP_SECTIONS.lipDuel,
     SUMP_SECTIONS.haulRamp,
   ],
   [SUMP_MAPS.works]: [
@@ -319,6 +321,7 @@ export const SUMP_CALLS = {
 export type SumpCallName = (typeof SUMP_CALLS)[keyof typeof SUMP_CALLS];
 
 export const SUMP_EXTRA_CALLS = {
+  lipDuel: 'sump.lipDuel',
   tiamatRampFarewell: 'sump.tiamatRampFarewell',
   misprintStart: 'sump.misprintStart',
   vatStatsInject: 'sump.vatStatsInject',
@@ -326,6 +329,10 @@ export const SUMP_EXTRA_CALLS = {
   remainderWake: 'sump.remainderWake',
   boreAirstrike: 'sump.boreAirstrike',
   tiamatExfilWave: 'sump.tiamatExfilWave',
+  // Staged losses (losses.ts). `bailiffStage` takes which: trench, join, rail, stair, rear, line, snuff, stand, last.
+  bailiffStage: 'sump.bailiffStage',
+  breachGlass: 'sump.breachGlass',
+  muster: 'sump.muster',
 } as const;
 
 // Local sound cues from the lamp controller. Neither one gates mission progress.
@@ -335,11 +342,30 @@ export const SUMP_POWER = {
 } as const;
 
 export const SUMP_SIGNALS = {
+  // Staged losses, each sent as the man dies.
+  westRailLost: 'sump:west_rail_lost',
+  millerCaught: 'sump:miller_caught',
+  millerLost: 'sump:miller_lost',
+  fireLost: 'sump:fire_lost',
+  beaconOneLost: 'sump:beacon_one_lost',
+  lastBeaconLost: 'sump:last_beacon_lost',
+  /** The whole squad is in the lock or the lift with the player. */
+  squadIn: 'sump:squad_in',
+  /** Tally Two is on the drain grate. */
+  truckAtDrain: 'sump:truck_at_drain',
+  /** The repair hoist has put a limb back; the repair winch is gone; the last winch is gone. */
+  limbRestored: 'sump:limb_restored',
+  repairWinchDown: 'sump:repair_winch_down',
+  lastWinchDown: 'sump:last_winch_down',
   firstWinchDown: 'sump:first_winch_down',
   secondWinchDown: 'sump:second_winch_down',
   firstIntakeDown: 'sump:first_intake_down',
   firstArmDown: 'sump:first_arm_down',
   firstStrike: 'sump:first_strike',
+  /** The Lip: the player has hit a Juggernaut; a hit that would have killed the player; TIAMAT speaks; the tear. */
+  lipHit: 'sump:lip_hit',
+  lipSaved: 'sump:lip_saved',
+  lipDrop: 'sump:lip_drop',
   tiamatRipDone: 'sump:tiamat_rip_done',
   misprintDown: 'sump:misprint_down',
   dropShaftCleared: 'sump:drop_shaft_cleared',
@@ -349,6 +375,8 @@ export const SUMP_SIGNALS = {
   remainderArmsDown: 'sump:remainder_arms_down',
   lidOpened: 'sump:lid_opened',
   remainderDead: 'sump:remainder_dead',
+  /** The player held the key to skip it. */
+  hackSkipped: 'sump:hack_skipped',
   seraphimHackDone: 'sump:seraphim_hack_done',
   extractionBoarded: 'sump:extraction_boarded',
 } as const;

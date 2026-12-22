@@ -547,14 +547,22 @@ function startFuelAir(combat: Combat, b: Burst, at: THREE.Vector3, share: number
   f.wait = wait;
 }
 
-/** Burning fuel falling out of the sky: `left` globs over a disc of `a` m, `b` s apart. */
+/**
+ * Burning fuel falling out of the sky: `left` globs over a disc of `a` m, `b` s apart, from the middle outward. They are
+ * spread evenly (a sunflower's seeds, turned at random), because at random spots one man in ten stood in the fire unburnt.
+ */
 const fireRain: FieldStep = (ctx, combat, f, dt) => {
+  if (f.c === 0) {
+    f.c = Math.max(1, f.left);
+    f.charge = rand(0, TAU);
+  }
   f.tick -= dt;
   while (f.tick <= 0 && f.left > 0) {
     f.tick += f.b;
     f.left--;
-    const r = f.a * Math.sqrt(Math.random());
-    const t = rand(0, TAU);
+    const i = f.c - 1 - f.left;
+    const r = f.a * Math.sqrt((i + 0.5) / f.c);
+    const t = f.charge + i * 2.39996 + rand(-0.12, 0.12);
     _a.set(f.at.x + Math.cos(t) * r, f.at.y - 0.5, f.at.z + Math.sin(t) * r);
     if (!ground(ctx, _a)) continue;
     ctx.fx?.tracer?.(f.at, _a, 'dragon');

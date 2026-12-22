@@ -1406,7 +1406,9 @@ export class Rig implements ViewmodelRig {
   /** Slot `slot`'s laser: its fitted module's emitter while its gun shows, at `strength` (400 m for the Rocket's guided laser). */
   private updateLam(def: ViewDef | null, slot: number, strength: number): void {
     if (def && def.id === 'rocket' && slot === 0 && this.holsterW < 1 && ROCKET_LASER.on) {
-      const socket = def.model.sockets.lam ?? null;
+      const siege = this.ctx.weapons.fitted?.has('rocketSiege') === true;
+      // Its reload lifts the muzzle while the last rocket is still being steered: the beam goes out until the gun points at the dot.
+      const socket = (siege ? this.a.reload >= 0 ? undefined : def.model.sockets.lamSiege : def.model.sockets.lam) ?? null;
       this.lam.set(0, socket, strength, ROCKET_LAM_RANGE);
       return;
     }

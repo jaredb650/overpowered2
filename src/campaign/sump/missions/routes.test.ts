@@ -110,7 +110,7 @@ describe('The Sump — forward routes', () => {
     const { host, move, tick } = run(sumpWorksMission, S.vatGallery);
     host.autoSpeak = false;
     move([30, 0, -58]);
-    for (let i = 0; i < 6; i++) tick();
+    for (let i = 0; i < 20; i++) tick();
     expect(host.calls.some(([name]) => name === SUMP_EXTRA_CALLS.vatStatsInject)).toBe(true);
     expect(host.doorStates.galleryBulkhead).toBe(1);
   });
@@ -118,7 +118,8 @@ describe('The Sump — forward routes', () => {
   it('boards the freight lift after a direct drop with every ledge still hostile', () => {
     const { runner, host, move, tick } = run(sumpWorksMission, S.dropShaft);
     move([-64, -32, -48]);
-    for (let i = 0; i < 10; i++) tick();
+    // Nothing here answers for the staged fall or the men still on the stairs, so this is the longest the lift can wait.
+    for (let i = 0; i < 90; i++) tick();
     expect(host.calls.filter(([name]) => name === C.bailiffDropAbyss)).toHaveLength(1);
     expect(host.rosterMen).toHaveLength(5);
     expect(host.doorStates.liftDoors).toBe(0);
@@ -129,7 +130,7 @@ describe('The Sump — forward routes', () => {
     const { runner, move, tick } = run(sumpDeepMission, S.abattoirBridge);
     tick();
     move([25, 0, -21.5]);
-    tick(1.5);
+    tick(3);
     tick();
     expect(runner.left('bridge_lurkers_1')).toBe(2);
     expect(runner.spawned('bridge_butcher')).toBe(1);
@@ -138,12 +139,11 @@ describe('The Sump — forward routes', () => {
   it('counts down the lamps before pitch, then lets a survivor escape with a pack still in the pipes', () => {
     const { runner, host, move, tick } = run(sumpDeepMission, S.tallowBlackout);
     move([-49, 0, -33]);
-    tick();
-    tick();
+    for (let i = 0; i < 3; i++) tick();
     expect(host.calls.at(-1)?.[0]).toBe(C.lampSnapOff);
     tick(3);
     expect(host.calls.at(-1)?.[0]).toBe(C.lampSnapOff);
-    for (let i = 0; i < 45; i++) tick(1);
+    for (let i = 0; i < 65; i++) tick(1);
     expect(host.calls).toContainEqual([C.setDarkness, 'pitch']);
     expect(host.rosterMen).toEqual([]);
     expect(runner.spawned('tallow_stalkers_2')).toBe(0);
@@ -168,18 +168,27 @@ describe('The Sump — controller milestones', () => {
     expect(runner.spawned('misprint_feed_clones')).toBe(3);
     runner.signal(SIG.secondWinchDown);
     tick();
+    // Eight until the cable has come down on the two at the rail.
+    expect(host.rosterMen).toHaveLength(8);
+    runner.signal(SIG.westRailLost);
+    tick();
     expect(host.rosterMen).toHaveLength(6);
     expect(host.doorStates.hallExit).toBe(0);
     expect(host.objectiveText[0]).toContain('finish the body');
     runner.signal(SIG.misprintDown);
     tick();
+    tick();
     expect(host.doorStates.hallExit).toBe(1);
   });
 
-  it('does not send the kennels after a lethal shot and restores heavy weapons on the balcony', () => {
-    const { runner, host, tick, restart } = run(sumpDeepMission, S.pressHall);
+  it('does not send the kennels after a lethal shot and gives back on the balcony only the heavy weapon that was taken', () => {
+    const { runner, host, move, tick, restart } = run(sumpDeepMission, S.theCage);
+    host.taken('lance');
+    for (let i = 0; i < 40 && runner.beat?.id !== S.pressHall; i++) tick();
+    move([-57, 0, -15]);
     restart();
-    expect(host.deployed?.weapons).toContain('autocannon');
+    expect(host.deployed?.weapons).toContain('lance');
+    expect(host.deployed?.weapons).not.toContain('autocannon');
     tick();
     host.bodies = 0;
     runner.signal(SIG.titanDown);

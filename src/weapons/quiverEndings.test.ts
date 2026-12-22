@@ -183,6 +183,11 @@ describe('the SAM is the jumbo of every warhead', () => {
       expect(big.side + big.frozen * 100 + big.burning * 100, w).toBeGreaterThan(0);
       expect(big.mark, w).toBeGreaterThan(900);
     }
+    // The napalm field lies evenly: nobody inside it is missed by luck.
+    for (let i = 0; i < 25; i++) {
+      const fire = await one(['quiverSam', 'quiverNapalm'], 7.5);
+      expect(fire.side + fire.burning, `napalm field ${i}`).toBeGreaterThan(0);
+    }
   }, 30000);
 
   it('with Thermobaric heads it reaches twenty metres, through a wall, after half a second of fuel', async () => {

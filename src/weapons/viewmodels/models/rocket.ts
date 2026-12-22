@@ -3,7 +3,7 @@
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
-import type { Mesher } from '../kit/mesher';
+import type { Finish, Mesher } from '../kit/mesher';
 import { circle, curve, poly, rect, type V2 } from '../kit/shapes';
 import { clampBand, hexX, knurl, rail, screwX } from '../kit/details';
 import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
@@ -777,6 +777,203 @@ function warheadNoses(m: Mesher, suffix: '' | '2'): void {
   });
 }
 
+/** Reach of the siege warhead off the bore line, and where the standard muzzle leaves it: the longer tube carries it forward. */
+const HEAD = 0.134;
+/** The noses are drawn for a 106 mm drum and grown to fit, from their base. */
+const NOSE = HEAD / 0.106;
+const LONG_SHIFT = TUBE_LONG_END + 0.692;
+
+/**
+ * Siege rocket (`rocketSiege`): what the launcher needs to hold one. Recoil buffers under the bed and a counterweight at the
+ * shoulder stay with the gun; the cradle, three sprung claws on a locking collar, sits at whichever muzzle is fitted.
+ */
+function siegeKit(m: Mesher): void {
+  m.part('siegeKit', [0, AXIS, 0], () => {
+    m.mirror(() => {
+      // Recoil buffers, slung low so the hood and the forward grip keep their room.
+      m.at([0.054, -0.052, -0.47], null, () => {
+        m.use(F.steelDark);
+        m.lathe([[0, 0.1, 0], [0.0115, 0.1], [0.0135, 0.094], [0.0135, -0.06], [0.0105, -0.066], [0, -0.066, 0]], 20, { chamfer: 0.001 });
+        m.use(F.chrome);
+        m.at([0, 0, -0.115], null, () => m.cyl(0.0068, 0.1, 16));
+        m.use(OXIDE);
+        m.at([0, 0, 0.066], null, () => m.cyl(0.0141, 0.009, 20, 0.0005));
+        m.use(ARMOUR);
+        for (const z of [-0.036, 0.034]) m.at([-0.008, 0.012, z], null, () =>
+          m.front(poly([[-0.016, -0.004], [0.007, -0.016], [0.015, -0.007], [0.004, 0.018], [-0.012, 0.016]], 0.003), 0.017, { bevel: 0.0014 }));
+      });
+      // Counterweight cheeks on the fixed rear tube.
+      m.at([0.0635, -0.004, 0.128], null, () => {
+        m.use(ARMOUR);
+        m.side(poly([[-0.062, -0.03], [-0.074, 0.004], [-0.052, 0.027], [0.058, 0.027], [0.074, 0.008], [0.06, -0.03]], 0.006), 0.017, {
+          bevel: 0.002, holes: [-0.04, -0.008, 0.024].map(z => rect(z, -0.016, z + 0.02, 0.014, 0.004)),
+        });
+        m.use(F.barrelBlack);
+        m.at([-0.004, 0, 0], null, () => m.box(0.007, 0.036, 0.11, 0.001));
+        hexX(m, 0.009, 0.0195, 0.052, 1, 0.003);
+        hexX(m, 0.009, 0.0195, -0.045, 1, 0.003);
+      });
+    });
+  });
+  m.part('siegeCradle', [0, AXIS, 0], () => {
+    // Fixed collar behind the lock ring.
+    m.use(F.parkerized);
+    m.lathe([[0.0525, -0.578, 0], [0.066, -0.584], [0.07, -0.594], [0.07, -0.618], [0.0525, -0.622, 0]], 36, { chamfer: 0.0014 });
+    m.use(ARMOUR);
+    m.lathe([[0.069, -0.599, 0], [0.0725, -0.601], [0.0725, -0.611], [0.069, -0.613, 0]], 36, { chamfer: 0.0006 });
+    // The ring the left hand turns to lock the round in: knurled, with three lugs.
+    m.part('siegeLock', [0, 0, -0.638], () => {
+      m.use(F.steel);
+      m.lathe([[0.0585, 0.014, 0], [0.074, 0.013], [0.0765, 0.009], [0.0765, -0.009], [0.074, -0.013], [0.0585, -0.014, 0]], 40, { chamfer: 0.001 });
+      m.use(OXIDE);
+      for (let i = 0; i < 3; i++) m.at([0, 0, 0], [0, 0, i * Math.PI * 2 / 3 + 2.62], () => m.at([0, 0.079, 0], null, () =>
+        m.front(poly([[-0.016, -0.004], [0.016, -0.004], [0.011, 0.009], [-0.011, 0.009]], 0.003), 0.023, { bevel: 0.0014 })));
+      m.use(F.steelDark);
+      for (let i = 0; i < 24; i++) if (i % 8 > 1) m.at([0, 0, 0], [0, 0, i * Math.PI / 12 + 2.62], () =>
+        m.at([0, 0.0768, 0], null, () => m.box(0.0045, 0.0022, 0.02, 0.0005)));
+    });
+    // Three claws, opening forward to the shoulder of the warhead: one below, two high on the flanks.
+    for (let i = 0; i < 3; i++) m.at([0, 0, 0], [0, 0, i * Math.PI * 2 / 3 + Math.PI], () => {
+      m.part(`siegeClaw${i}`, [0, 0.068, -0.665], () => {
+        m.use(F.anodizedGrey);
+        m.side(poly([
+          [0.012, -0.012], [0.012, 0.009], [-0.034, 0.03], [-0.092, 0.083], [-0.18, 0.085], [-0.2, 0.076],
+          [-0.18, 0.071], [-0.1, 0.069], [-0.046, 0.012], [-0.016, -0.012],
+        ], 0.005), 0.021, { bevel: 0.0022, holes: [poly([[-0.036, 0.012], [-0.032, 0.02], [-0.08, 0.064], [-0.086, 0.06]], 0.002)] });
+        m.use(F.rubber);
+        m.at([0, 0.0695, -0.14], null, () => m.box(0.024, 0.005, 0.064, 0.0014));
+        m.use(OXIDE);
+        m.at([0, 0.086, -0.142], null, () => m.side(poly([[-0.03, -0.003], [0.03, -0.003], [0.024, 0.0035], [-0.024, 0.0035]], 0.001), 0.011, { bevel: 0.0008 }));
+        m.mirror(() => hexX(m, 0.0108, 0, 0, 1, 0.0052));
+      });
+    });
+    // The guidance laser, moved out past the warhead's shoulder.
+    m.at([-0.149, 0.052, -0.66], null, () => {
+      m.use(F.anodized);
+      m.side(poly([[0.036, -0.012], [0.036, 0.009], [0.018, 0.014], [-0.03, 0.014], [-0.04, 0.006], [-0.04, -0.012]], 0.003), 0.023, { bevel: 0.0016 });
+      m.at([0.043, -0.017, 0.012], [0, 0, -0.42], () => m.box(0.084, 0.008, 0.022, 0.0014));
+      m.use(F.black);
+      m.at([0, 0.001, -0.0405], null, () => m.cyl(0.0072, 0.006, 16, 0.0006));
+      m.glow('siegeLaser', () => m.at([0, 0.001, -0.0438], null, () => m.cyl(0.0032, 0.0008, 12, 0)));
+      m.use(F.black);
+      m.at([0, 0.001, 0.0362], null, () => m.box(0.017, 0.007, 0.0012, 0.0004));
+      m.glow('siegeLed', () => m.at([0, 0.001, 0.037], null, () => m.box(0.0125, 0.0018, 0.0006, 0)));
+    });
+  });
+  m.part('siegeLoad', [0, 0, 0], () => siegeRound(m));
+}
+
+/** The round itself: a motor the size of a whole plain rocket, and a warhead twice as wide that never goes in the tube. */
+function siegeRound(m: Mesher): void {
+  const lathe = (pts: readonly (readonly [number, number, number?])[], seg = 40, chamfer = 0): void => m.lathe(pts, seg, { chamfer, smooth: 34 });
+  m.part('siegeRound', [0, AXIS, 0], () => {
+    // Motor, with the folded fins lying along it. Not a barrel finish: a fresh round must not glow with the tube's heat.
+    m.use(F.steelDark);
+    m.lathe([[0, -0.36, 0], [0.024, -0.325], [0.04, -0.325], [0.0435, -0.334], [0.0435, -0.352], [0.036, -0.362], [0.036, -0.52], [0.0435, -0.53], [0.0435, -0.716, 0]], 28, { chamfer: 0.001 });
+    m.use(F.steel);
+    for (let i = 0; i < 6; i++) m.at([0, 0, -0.44], [0, 0, i * Math.PI / 3], () => m.at([0, 0.0385, 0], null, () =>
+      m.side(poly([[-0.074, -0.004], [0.074, -0.004], [0.06, 0.006], [-0.05, 0.006]], 0.002), 0.005, { bevel: 0.0008 })));
+    m.use(OXIDE);
+    for (const z of [-0.55, -0.69]) m.at([0, 0, z], null, () => m.cyl(0.0447, 0.012, 28, 0.0006));
+    // Boat-tail, body, shoulder and nose.
+    // The tail cone is what the shooter sees of it: painted, ribbed, and ringed in the warhead's colour.
+    m.use({ ...F.olive, color: 0x676b45 });
+    lathe([[0.0435, -0.71, 0], [0.057, -0.716], [HEAD - 0.012, -0.784], [HEAD - 0.012, -0.79, 0]], 44, 0.001);
+    m.use(F.steelDark);
+    for (let i = 0; i < 12; i++) m.at([0, 0, 0], [0, 0, i * Math.PI / 6 + 0.26], () =>
+      m.side(poly([[-0.719, 0.058], [-0.722, 0.066], [-0.779, HEAD - 0.005], [-0.784, HEAD - 0.012]], 0.001), 0.005, { bevel: 0.0006 }));
+    m.use({ ...F.olive, color: 0x676b45 });
+    lathe([[HEAD - 0.012, -0.785, 0], [HEAD, -0.795], [HEAD, -0.974], [HEAD - 0.006, -0.984, 0]], 48, 0.0014);
+    m.use(F.barrelBlack);
+    for (const z of [-0.8, -0.968]) lathe([[HEAD - 0.001, z + 0.007, 0], [HEAD + 0.0032, z + 0.005], [HEAD + 0.0032, z - 0.005], [HEAD - 0.001, z - 0.007, 0]], 44, 0.0006);
+    // Lifting lugs and seams, so the drum reads as built and not turned.
+    m.use(F.steelDark);
+    for (let i = 0; i < 6; i++) m.at([0, 0, -0.884], [0, 0, i * Math.PI / 3 + 0.52], () => m.at([0, HEAD + 0.001, 0], null, () =>
+      m.side(poly([[-0.066, -0.004], [0.066, -0.004], [0.056, 0.0035], [-0.056, 0.0035]], 0.002), 0.008, { bevel: 0.0008 })));
+    m.at([-(HEAD + 0.0012), 0.01, -0.884], [0, -Math.PI / 2, 0], () => m.decal('warn', 0.044, 0.044, 0xe8d9a8));
+    m.at([0, HEAD + 0.0018, -0.884], [-Math.PI / 2, 0, -Math.PI / 2], () => m.decal('hazard', 0.1, 0.02, 0xe0a92a));
+    m.at([HEAD + 0.0012, 0.01, -0.884], [0, Math.PI / 2, 0], () => m.decal('serial', 0.09, 0.024, 0xe8e2cc));
+
+    const ogive = (r0: number, r1: number, z0: number, z1: number, pow: number): [number, number, number?][] => {
+      const pts: [number, number, number?][] = [[r0, z0, 0]];
+      for (let i = 1; i <= 16; i++) {
+        const t = i / 16;
+        pts.push([r1 + (r0 - r1) * (1 - t ** pow), z0 + (z1 - z0) * t, i === 16 ? 0 : undefined]);
+      }
+      return pts;
+    };
+    const band = (z: number, r: number, w: number): void => lathe([[r - 0.001, z + w, 0], [r + 0.0022, z + w * 0.8], [r + 0.0022, z - w * 0.8], [r - 0.001, z - w, 0]], 44);
+    /** A warhead's nose, and its colour ringed on the tail cone where the shooter can read it. */
+    const nose = (name: string, colour: Finish, draw: () => void): void => m.part(name, [0, 0, 0], () => {
+      m.at([0, 0, -0.982 * (1 - NOSE)], null, () => m.scaled(NOSE, draw));
+      m.use(colour);
+      lathe([[HEAD - 0.026, -0.7625, 0], [HEAD - 0.0205, -0.7615], [HEAD - 0.0115, -0.7745], [HEAD - 0.0165, -0.778, 0]], 48);
+    });
+    // One nose a warhead, so the round says what it is from the front as well as from the cradle.
+    nose('siegeHe', F.yellow, () => {
+      m.use({ ...F.olive, color: 0x676b45 });
+      lathe(ogive(0.1, 0.02, -0.982, -1.17, 1.9), 44);
+      m.use(F.yellow);
+      band(-0.99, 0.0995, 0.008);
+      m.use(F.steel);
+      lathe([[0.021, -1.165, 0], [0.023, -1.17], [0.021, -1.186], [0.0095, -1.196], [0.0095, -1.226], [0.005, -1.232], [0, -1.232, 0]], 20, 0.0008);
+    });
+    nose('siegeWp', F.white, () => {
+      m.use(F.white);
+      lathe(ogive(0.1, 0.024, -0.982, -1.17, 1.9), 44);
+      m.use(F.bureauRed);
+      band(-0.99, 0.0995, 0.009);
+      lathe([[0.0835, -1.079, 0], [0.0845, -1.081], [0.0755, -1.103], [0.0745, -1.104, 0]], 44);
+      m.use(F.steelDark);
+      lathe([[0.025, -1.164, 0], [0.027, -1.17], [0.027, -1.19], [0.012, -1.2], [0, -1.2, 0]], 20, 0.0008);
+    });
+    nose('siegeThermo', F.yellow, () => {
+      m.use(F.anodized);
+      lathe([[0.1, -0.982, 0], [0.106, -0.992], [0.106, -1.09], [0.096, -1.112], [0.074, -1.122], [0.06, -1.122, 0]], 44, 0.0014);
+      m.use(F.yellow);
+      for (const z of [-1.022, -1.064]) band(z, 0.106, 0.009);
+      m.glow('siegeArm', () => lathe([[0.056, -1.1222, 0], [0.056, -1.1234], [0.051, -1.1234], [0.051, -1.1222, 0]], 40));
+      m.use(F.steelDark);
+      lathe([[0.06, -1.122, 0], [0.06, -1.115], [0.022, -1.115], [0.016, -1.13], [0.0085, -1.134], [0.0085, -1.23], [0.017, -1.234], [0.017, -1.246], [0, -1.25, 0]], 28, 0.0008);
+    });
+    nose('siegeTandem', F.bureauRed, () => {
+      m.use(F.parkerized);
+      lathe([[0.1, -0.982, 0], [0.1, -1.0], [0.052, -1.092], [0.031, -1.1, 0]], 44, 0.0012);
+      m.use(F.bureauRed);
+      band(-0.991, 0.0995, 0.008);
+      m.use(F.steel);
+      m.at([0, 0, -1.12], null, () => m.cyl(0.0285, 0.05, 24, 0.001));
+      m.use(F.steelDark);
+      lathe([[0.029, -1.138, 0], [0.053, -1.144], [0.053, -1.202], [0.03, -1.226], [0.011, -1.23, 0]], 36, 0.0012);
+      m.use(F.yellow);
+      band(-1.172, 0.053, 0.007);
+      m.use(F.brass);
+      lathe([[0.011, -1.228, 0], [0.0095, -1.268], [0.004, -1.276], [0, -1.276, 0]], 16);
+    });
+    nose('siegeBunker', OXIDE, () => {
+      m.use(F.steelDark);
+      lathe(ogive(0.102, 0.03, -0.98, -1.2, 1.45), 44);
+      m.use(F.parkerized);
+      for (let i = 0; i < 6; i++) m.at([0, 0, -1.04], [0, 0, i * Math.PI / 3], () => m.at([0, 0.097, 0], null, () =>
+        m.side(poly([[0.05, -0.012], [0.05, 0.007], [-0.052, -0.006], [-0.066, -0.022]], 0.002), 0.012, { bevel: 0.0014 })));
+      m.use(OXIDE);
+      band(-0.989, 0.1015, 0.008);
+      m.use(F.steel);
+      lathe([[0.034, -1.186, 0], [0.032, -1.204], [0.014, -1.246], [0, -1.25, 0]], 24, 0.0008);
+    });
+    nose('siegeTripwire', F.steel, () => {
+      m.use(F.anodizedGrey);
+      lathe([[0.1, -0.982, 0], [0.104, -0.99], [0.104, -1.09], [0.088, -1.106], [0.05, -1.106, 0]], 44, 0.0014);
+      m.use(F.black);
+      lathe([[0.05, -1.106, 0], [0.05, -1.09], [0.026, -1.09], [0.026, -1.1], [0, -1.1, 0]], 32);
+      m.glow('siegeRing', () => lathe([[0.076, -1.1055, 0], [0.076, -1.1072], [0.07, -1.1072], [0.07, -1.1055, 0]], 40));
+      m.use(F.steel);
+      for (let i = 0; i < 4; i++) m.at([0, 0, -1.09], [0, 0, i * Math.PI / 2 + Math.PI / 4], () => m.at([0, 0.096, 0], null, () =>
+        m.side(poly([[0.06, -0.006], [0.06, 0.012], [-0.05, 0.03], [-0.072, 0.02], [-0.03, -0.004]], 0.003), 0.015, { bevel: 0.0016 })));
+    });
+  });
+}
+
 function buildRocket(kit: Kit): Model {
   const m = kit.mesher();
   m.bevel = 0.0016;
@@ -790,9 +987,10 @@ function buildRocket(kit: Kit): Model {
   airburstKit(m);
   boosterVent(m);
   twinRack(m);
+  siegeKit(m);
   grips(m);
   breech(m);
-  round(m, '');
+  m.part('plainLoad', [0, 0, 0], () => round(m, ''));
   // The glove brings a full pair up on a removable loading clip.
   m.part('carrier', [0, AXIS, 0], () => {
     m.use(OXIDE);
@@ -811,7 +1009,8 @@ function buildRocket(kit: Kit): Model {
   bakeModAo(m.tree, [{
     on: base,
     shade: [base, ['carrier'], ['rocket'], ['muzzleStd', 'muzzleStd2'], ['tubeLong', 'tubeLong2'], ['twinRack', 'twinHood', 'twinRocket'],
-      ['airburstKit', 'airburstDial'], ['boosterVent'],
+      ['airburstKit', 'airburstDial'], ['boosterVent'], ['siegeKit'], ['siegeCradle', 'siegeLock', 'siegeClaw0', 'siegeClaw1', 'siegeClaw2'],
+      ['siegeRound', 'siegeHe'], ...['Wp', 'Thermo', 'Tandem', 'Bunker', 'Tripwire'].map(k => ['siege' + k]),
       ...loads.map(k => [k + 'Kit', k + 'Jacket', k + 'Nose', k + 'Nose2'])],
   }], 0.005);
   const model = new Model(m, kit.mats, {
@@ -829,6 +1028,10 @@ function buildRocket(kit: Kit): Model {
       airburstLed: [0xffaa2c, 5.5],
       boosterLed: [0xff8a24, 5.0],
       boosterGauge: [0xffa028, 5.5],
+      siegeLaser: [0xff3020, 6],
+      siegeLed: [0xffa028, 5.5],
+      siegeArm: [0xffa028, 4.5],
+      siegeRing: [0xff3a22, 4.8],
     },
     screens: { lock: [168, 76] },
   });
@@ -839,6 +1042,8 @@ function buildRocket(kit: Kit): Model {
   // Guided laser emitter sockets aligned with the optic's lower laser designator pod (hip) and objective axis (ADS).
   model.socket('lam', [-0.087, AXIS + 0.028, -0.296]);
   model.socket('lamAim', [-0.087, AXIS + 0.056, -0.296]);
+  // The siege cradle carries the emitter out past the warhead, wherever its muzzle is.
+  model.socket('lamSiege', [-0.149, 0.053, -0.71], [0, 0, 0], 'siegeCradle');
   model.socket('eject', [0, AXIS + 0.05, 0.2]);
   model.hand('gripR', [0.018, -0.052, 0.07], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.foregrip('gripL', [-0.018, AXIS - R - 0.075, -0.3]);
@@ -846,6 +1051,10 @@ function buildRocket(kit: Kit): Model {
   model.hand('rocketHold', [-0.04, 0.041, -0.091], [0, 0, -1], [0.72, -0.68, 0], 'rocket');
   model.grasp('carrierHold', [0.046, 0.016, 0], [0, -1, 0], [0.55, 0, -0.84], 'carrier');
   model.hand('clear', [-0.132, AXIS + 0.10, -0.23], [0, 0, -1], [0.8, -0.6, 0]);
+  // Under the drum's near flank to carry it, flat behind its base to push it home, and on the ring to lock it.
+  model.hand('siegeHold', [-0.098, -0.092, -0.85], [0.1, 0.1, -1], [0.7, -0.72, 0], 'siegeRound');
+  model.hand('siegeLockHold', [-0.074, 0.022, 0], [0, 0.25, -1], [0.45, 0.89, 0], 'siegeLock');
+  model.hand('siegeClear', [-0.27, AXIS - 0.03, -0.72], [0, 0, -1], [0.8, 0.3, 0]);
   model.hand('leverHold', [-0.034, 0.014, 0.0], [-0.5, -0.2, -0.8], [0.8, -0.3, -0.5], 'lever');
   return model;
 }
@@ -867,6 +1076,8 @@ function readout(a: Anim): void {
     const ab = TUNING.rocketAirburst;
     const range = Math.round(ab.minRange + a.charge * (ab.maxRange - ab.minRange));
     g.fillText(`AB ${String(range).padStart(2, '0')}M`, 8, 6);
+  } else if (a.mods?.has('rocketSiege')) {
+    g.fillText(ready ? 'SIEGE' : 'EMPTY', 8, 6);
   } else if (a.mods?.has('rocketTwin')) {
     g.fillText(ready ? `DU ${a.mag}/2` : 'EMPTY', 8, 6);
   } else {
@@ -897,7 +1108,14 @@ function clip(a: Anim): void {
   const loaded = a.mag > 0;
   P.carrier!.visible = false;
   const isTwin = a.mods?.has('rocketTwin') === true;
-  if (a.mods === null) {
+  if (a.mods?.has('rocketSiege')) {
+    P.rocket!.visible = P.twinRocket!.visible = false;
+    P.siegeRound!.visible = loaded;
+    a.glow('siegeLaser', 0.85);
+    a.glow('siegeLed', loaded ? 0.85 + 0.15 * Math.sin(a.time * 3.6) : 0.25);
+    a.glow('siegeArm', 0.85);
+    a.glow('siegeRing', 0.7 + 0.3 * Math.sin(a.time * 7.5));
+  } else if (a.mods === null) {
     // Resting studio clone: keep both warheads visible (dressModel hides twinRack unless rocketTwin is fitted).
     P.rocket!.visible = loaded;
     P.twinRocket!.visible = true;
@@ -944,6 +1162,10 @@ function clip(a: Anim): void {
   const rock = bump(a.sinceFire, 0.02, 0.36);
   a.gunR.x += rock * 0.035;
   a.gunP.y -= rock * 0.012 + (1 - outCubic(a.draw)) * 0.08;
+  if (a.mods?.has('rocketSiege')) {
+    siegeClip(a, loaded, p);
+    return;
+  }
   if (p < 0) return;
 
   const open = outCubic(seg(p, 0.06, 0.22)) * (1 - inQuad(seg(p, 0.697, 0.78)));
@@ -1024,6 +1246,61 @@ function clip(a: Anim): void {
   h.shape(HANDS.foregrip, hold(p, 0.73, 0.786, 0.91, 1));
 }
 
+/**
+ * The siege round goes in from the front. The gun comes back off the shoulder and lifts its muzzle, the left hand brings the
+ * round up from below with the drum in its palm, lines the motor up, pushes it home, and turns the locking ring a third.
+ */
+function siegeClip(a: Anim, loaded: boolean, p: number): void {
+  const P = a.parts;
+  // The claws are sprung: they stand open on an empty cradle, and snap out as the round leaves.
+  const reloading = p >= 0;
+  const gripped = reloading ? seg(p, 0.6, 0.67) : loaded ? 1 : 0;
+  const spring = loaded || reloading ? 0 : bump(a.sinceFire, 0, 0.2) * 0.12;
+  const spread = (1 - gripped) * 0.17 + spring;
+  for (let i = 0; i < 3; i++) P[`siegeClaw${i}`]!.rotation.x = spread;
+  const lock = P.siegeLock!;
+  const turned = reloading ? inOut(seg(p, 0.7, 0.785)) : loaded ? 1 : 0;
+  lock.rotation.z = (1 - turned) * 0.62;
+  if (!reloading) return;
+
+  const long = a.mods?.has('rocketTube') === true;
+  const present = hold(p, 0, 0.17, 0.82, 0.985);
+  const seat = 0.655;
+  const ram = p >= seat ? thud(seg(p, seat, seat + 0.09)) : 0;
+  const snap = p >= 0.785 ? thud(seg(p, 0.785, 0.88)) : 0;
+  // Back towards the chest and nose up, so the muzzle comes to the hand: further with the longer tube.
+  a.gunP.z += present * (long ? 0.86 : 0.62) + ram * 0.02;
+  // Low and to the right: the last rocket is still flying to the crosshair, and the shooter is looking past this.
+  a.gunP.x += present * 0.045;
+  a.gunP.y -= present * (long ? 0.235 : 0.205) + snap * 0.007;
+  // Up again to lock it: by then that rocket has usually landed.
+  a.gunP.y += hold(p, 0.62, 0.7, 0.8, 0.92) * 0.075;
+  a.gunR.x += present * 0.15 - ram * 0.03 + snap * 0.012;
+  a.gunR.y += present * 0.13;
+
+  const rk = P.siegeRound!;
+  const rise = outCubic(seg(p, 0.17, 0.4));
+  const line = inOut(seg(p, 0.34, 0.5));
+  const shove = inQuad(seg(p, 0.52, seat));
+  const carry = 1 - line;
+  rk.visible = p >= 0.17;
+  // It comes up on the left of the gun, nose out, and swings in behind its own motor.
+  rk.rotation.set(0.1 * carry, 0.36 * carry, 0);
+  rk.position.x -= 0.07 * carry;
+  rk.position.y -= 0.58 * (1 - rise) + 0.13 * carry;
+  // The motor is 0.37 m long in the tube: it waits just clear of the claws and goes straight in.
+  rk.position.z -= (1 - shove) * 0.47;
+
+  const h = a.left;
+  h.fingerRate = 30;
+  h.to('pouchL', inOut(seg(p, 0.02, 0.15)));
+  h.to('siegeHold', inOut(seg(p, 0.15, 0.21)));
+  h.to('siegeLockHold', inOut(seg(p, 0.665, 0.715)));
+  h.to('gripL', inOut(seg(p, 0.82, 0.95)));
+  h.shape(HANDS.cup, hold(p, 0.12, 0.2, 0.67, 0.71));
+  h.shape(HANDS.foregrip, hold(p, 0.69, 0.725, 0.94, 1));
+}
+
 export function rocketDef(kit: Kit): ViewDef {
   return {
     id: 'rocket',
@@ -1037,14 +1314,18 @@ export function rocketDef(kit: Kit): ViewDef {
     left: { socket: 'gripL', pose: HANDS.foregrip },
     heatPerShot: 0.4,
     mods: {
-      rocketTube: { part: 'tubeLong', also: 'tubeLong2', hides: ['muzzleStd', 'muzzleStd2'], muzzle: 'muzzleLong' },
-      rocketWp: { part: 'wpKit', also: ['wpJacket', 'wpNose', 'wpNose2'], hides: ['heNose', 'heNose2'] },
-      rocketThermo: { part: 'thermoKit', also: ['thermoJacket', 'thermoNose', 'thermoNose2'], hides: ['heNose', 'heNose2'] },
-      rocketTandem: { part: 'tandemKit', also: ['tandemJacket', 'tandemNose', 'tandemNose2'], hides: ['heNose', 'heNose2'] },
-      rocketBunker: { part: 'bunkerKit', also: ['bunkerJacket', 'bunkerNose', 'bunkerNose2'], hides: ['heNose', 'heNose2'] },
-      rocketTripwire: { part: 'tripwireKit', also: ['tripwireJacket', 'tripwireNose', 'tripwireNose2'], hides: ['heNose', 'heNose2'] },
+      rocketTube: {
+        part: 'tubeLong', also: 'tubeLong2', hides: ['muzzleStd', 'muzzleStd2'], muzzle: 'muzzleLong',
+        alsoMoves: [{ part: 'siegeLoad', z: LONG_SHIFT }, { part: 'siegeCradle', z: LONG_SHIFT }],
+      },
+      rocketWp: { part: 'wpKit', also: ['wpJacket', 'wpNose', 'wpNose2', 'siegeWp'], hides: ['heNose', 'heNose2', 'siegeHe'] },
+      rocketThermo: { part: 'thermoKit', also: ['thermoJacket', 'thermoNose', 'thermoNose2', 'siegeThermo'], hides: ['heNose', 'heNose2', 'siegeHe'] },
+      rocketTandem: { part: 'tandemKit', also: ['tandemJacket', 'tandemNose', 'tandemNose2', 'siegeTandem'], hides: ['heNose', 'heNose2', 'siegeHe'] },
+      rocketBunker: { part: 'bunkerKit', also: ['bunkerJacket', 'bunkerNose', 'bunkerNose2', 'siegeBunker'], hides: ['heNose', 'heNose2', 'siegeHe'] },
+      rocketTripwire: { part: 'tripwireKit', also: ['tripwireJacket', 'tripwireNose', 'tripwireNose2', 'siegeTripwire'], hides: ['heNose', 'heNose2', 'siegeHe'] },
       rocketAirburst: { part: 'airburstKit' },
       rocketTwin: { part: 'twinRack', also: 'twinHood' },
+      rocketSiege: { part: 'siegeKit', also: ['siegeCradle', 'siegeLoad'], hides: ['plainLoad'] },
       rocketBooster: { part: 'boosterVent' },
     },
     animate: clip,

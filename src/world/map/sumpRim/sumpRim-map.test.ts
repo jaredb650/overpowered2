@@ -12,6 +12,7 @@ import { Kit } from '../../kit/kit';
 import { NavGraph } from '../../nav';
 import { Objects } from '../../objects';
 import { MapSpec } from '../spec';
+import { moundSkin } from './parts';
 import {
   authorSumpRim, COVER_LINES, DEPTH, EAST_RIM, GATES, HEAPS, LV, PIT, PLAYER_SPAWNS, rampY, ROADS, ROUTE, SLURRY_TRENCH, SPITTER_PERCHES,
   SUMP_RIM_ANCHORS, SUMP_RIM_BOUNDS, SUMP_RIM_FELL_OUT_Y, SUMP_RIM_HUB, SUMP_RIM_LEVELS, SUMP_RIM_LIGHT_BOUNDS, SUMP_RIM_LIGHT_CELL,
@@ -55,9 +56,9 @@ beforeAll(async () => {
   ctxAny.camera ??= { addTrauma: () => {} };
   physics = game.ctx.physics;
   const stubMat = new THREE.MeshStandardMaterial({ color: 0x8899aa });
-  const render = game.ctx.render as unknown as { scene: THREE.Scene; materials: { world: () => THREE.Material } };
+  const render = game.ctx.render as unknown as { scene: THREE.Scene; materials: { world: () => THREE.Material; patch: <T>(m: T) => T } };
   render.scene ??= new THREE.Scene();
-  render.materials = { world: () => stubMat };
+  render.materials = { world: () => stubMat, patch: <T>(m: T) => m };
 
   kit = new Kit(physics);
   spec = new MapSpec();
@@ -88,6 +89,24 @@ describe('sump_rim: the Rim as built', () => {
     expect(spec.killY).toBe(SUMP_RIM_FELL_OUT_Y);
     expect(spec.playerSpawns.length).toBe(PLAYER_SPAWNS.length);
     console.info('sump_rim', JSON.stringify({ lightDims: dims, triangles, colliders: kit.colliders, lights: kit.lights.length, navNodes: nav.nodeCount, structures: spec.structures.length }));
+  });
+
+  it('leaves the drain open to look into: nothing is laid over its burst leaves', () => {
+    const over = (x: number, z: number) => [...kit.geo.buckets.values()].flatMap(b => {
+      const hits: string[] = [];
+      for (let i = 0; i < b.ni; i += 3) {
+        const [p, q, r] = [0, 1, 2].map(n => b.idx[i + n]! * 3) as [number, number, number];
+        if (Math.abs(b.p[p + 1]!) > 0.06 || Math.abs(b.p[q + 1]!) > 0.06 || Math.abs(b.p[r + 1]!) > 0.06) continue;
+        const side = (m: number, n: number) => (b.p[n]! - b.p[m]!) * (z - b.p[m + 2]!) - (b.p[n + 2]! - b.p[m + 2]!) * (x - b.p[m]!);
+        const s = [side(p, q), side(q, r), side(r, p)];
+        if (s.every(v => v > 0) || s.every(v => v < 0)) hits.push(b.mat);
+      }
+      return hits;
+    });
+    expect(over(-36.9, 38.4)).toEqual([]);
+    expect(over(-35.1, 41.6)).toEqual([]);
+    // The check can see a road: the one TALLY 1 drives on.
+    expect(over(10.3, 47)).toContain('asphalt');
   });
 
   it('builds the stages once, whichever way the map is authored', async () => {
@@ -293,4 +312,18 @@ describe('sump_rim: the Rim as built', () => {
     walkTo(game, -2, 46.8);
     expect(game.player.position.y).toBeCloseTo(LV.firingStep, 1);
   });
+});
+
+it('the crust and the cracks on every heap lie on the heap as built, corners included', () => {
+  for (const h of HEAPS) {
+    const skin = moundSkin(kit, h.x0, h.z0);
+    for (let i = 0; i < 60; i++) {
+      // + 0.3: a ray straight along the edge two faces share slips between them.
+      const a = ((i + 0.3) / 60) * Math.PI * 2, [x, y, z, ox, oz] = skin(a, 0.1 + 0.8 * ((i * 0.618) % 1));
+      const hit = physics.raycast(V(x + ox * 0.8, y, z + oz * 0.8), V(-ox, 0, -oz), 1.6, CG.World);
+      // Within 0.2 m, the bend of a rough face between its corners, and well under how deep a lump is bedded. Something else may
+      // stand against a heap, so only a gap behind the point counts.
+      expect(hit?.distance ?? Infinity, `${h.id} at ${a.toFixed(2)}`).toBeLessThan(1);
+    }
+  }
 });

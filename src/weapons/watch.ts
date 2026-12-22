@@ -187,6 +187,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rocketTandem: { look: 'shell', sees: 'the two-stage tandem rocket in flight, its precursor flash stripping armour and shields before the main blast' },
   rocketAirburst: { look: 'shell', sees: 'the airburst rocket bursting mid-air at its dialled range with a shock ring and downward shrapnel tracers' },
   rocketTwin: { look: 'rate', sees: 'two rapid rockets fired back-to-back from alternating twin launch tubes' },
+  rocketSiege: { look: 'shell', sees: 'one oversize rocket flying slowly with a motor roar, steering for their dot, then its huge blast; the backblast at their shoulder' },
   rocketBunker: { look: 'shell', sees: 'the hardened bunker-buster rocket punching through a wall with entry and exit breaches before detonating on the far side' },
   rocketBooster: { look: 'report', sees: 'the heavy flared recoilless venturi backblast throwing sparks, flash and smoke behind the shoulder as it cancels launch knockback' },
   rocketTripwire: { look: 'shell', sees: 'the tripwire rocket sticking to the surface and projecting a glowing thin trip-beam until an enemy crosses it' },
@@ -676,7 +677,7 @@ export class Watcher {
     } else if (def.casing) this.eject(def.casing, at);
     // The Quiver's tubes, the 105mm Howitzer's recoilless venturi, and the Mule's booster vent behind the shoulder.
     if (def.booster) backblast(this.ctx, s.eye, s.forward, true);
-    else if (def.mode === 'paint' || def.id === 'howitzer') {
+    else if (def.mode === 'paint' || def.id === 'howitzer' || def.siege) {
       backblast(this.ctx, s.eye, s.forward, def.quiver?.vent === 'kicker');
       if (def.quiver?.vent === 'scorch') ventFlame(this.ctx, this.combat, s.eye, s.forward, 0);
     }

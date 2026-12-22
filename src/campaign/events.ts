@@ -4,6 +4,20 @@ import type { EnemyInstance, WeaponId } from '../core/gameplay';
 import type { MissionRunner } from './runner';
 import type { MissionHost } from './types';
 
+/** What a chained mission's earlier maps bring to this one: each map is a page of its own. */
+export interface CarriedTally {
+  title: string;
+  score: number;
+  kills: number;
+  headshots: number;
+  vehicles: number;
+  seconds: number;
+  deaths: number;
+  /** The run report's own numbers (`ui/runreport.ts` `carry`). */
+  counts: Record<string, number>;
+  tools: Record<string, number>;
+}
+
 /** What the mission complete screen has to go on that the run report does not. */
 export interface MissionResult {
   title: string;

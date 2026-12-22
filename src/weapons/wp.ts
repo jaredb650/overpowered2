@@ -133,7 +133,7 @@ function makeSlot(): CloudSlot {
  * Pooled White Phosphorus burning cloud manager.
  *
  * Hook into `Weapons.ts` / `Projectiles.ts` / `watch.ts`:
- * - `spawn(center, source, cosmetic?)` on WP rocket detonation
+ * - `spawn(center, source, cosmetic?, scale?)` on WP rocket detonation
  * - `update(dt)` each world step
  * - `reset()` on level/match reset
  */
@@ -160,7 +160,7 @@ export class WpCloud {
   }
 
   /** Spawns a 6 m (radius 3 m) burning WP cloud at `center` lasting 12 s, plus its initial white-hot WP burst FX. */
-  spawn(center: THREE.Vector3, source: string, cosmetic = false): void {
+  spawn(center: THREE.Vector3, source: string, cosmetic = false, scale = 1): void {
     let slot: CloudSlot | null = null;
     let oldest = this.pool[0]!;
     for (let i = 0; i < WP.maxClouds; i++) {
@@ -177,14 +177,14 @@ export class WpCloud {
     c.serial = ++this.serial;
     c.age = 0;
     c.duration = WP.duration;
-    c.radius = WP.radius;
+    c.radius = WP.radius * scale;
     c.cosmetic = cosmetic;
     c.source = source || 'rocket_wp';
     c.tickIn = 0;
     c.puffIn = 0;
     c.lightIn = 0;
     c.center.copy(center);
-    c.hasFloor = this.probeFloor(center, c.floorPos);
+    c.hasFloor = this.probeFloor(center, c.floorPos, c.radius);
 
     this.burstFx(c);
   }
@@ -258,16 +258,16 @@ export class WpCloud {
     this._activeCount = 0;
   }
 
-  private probeFloor(center: THREE.Vector3, out: THREE.Vector3): boolean {
+  private probeFloor(center: THREE.Vector3, out: THREE.Vector3, radius: number): boolean {
     const physics = this.ctx.physics;
     _pt.set(center.x, center.y + 0.25, center.z);
     if (physics && typeof physics.raycastInto === 'function') {
-      if (physics.raycastInto(_pt, DOWN, WP.radius + 1.2, CG.World, _hit)) {
+      if (physics.raycastInto(_pt, DOWN, radius + 1.2, CG.World, _hit)) {
         out.copy(_hit.point);
         return true;
       }
     } else if (physics && typeof physics.raycast === 'function') {
-      const h = physics.raycast(_pt, DOWN, WP.radius + 1.2, CG.World);
+      const h = physics.raycast(_pt, DOWN, radius + 1.2, CG.World);
       if (h) {
         out.copy(h.point);
         return true;

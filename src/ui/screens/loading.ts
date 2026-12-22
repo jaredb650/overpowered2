@@ -5,6 +5,7 @@
  * is alive is a compositor transform, so it keeps moving through them: the stripes run forever, and after each report
  * the bar eases past it toward a limit it can only cross when the next report really arrives.
  */
+import { DESCENT, dressDescent } from '../../campaign/sump/curtain';
 import { performancePrivacy, performanceSite } from '../../core/perfPrivacy';
 import { Label, div, h, span } from '../dom';
 import { wordmark } from './parts';
@@ -44,6 +45,7 @@ export class LoadingScreen implements Screen {
       div('ld-row', label, pct),
       this.log,
     );
+    if (DESCENT) dressDescent(this.el, DESCENT, div('', this.el.children[1] as HTMLElement, this.el.children[2] as HTMLElement));
     if (performanceSite && performancePrivacy.enabled()) {
       const off = h('button', 'ld-report-off', 'Turn off');
       const notice = div('ld-reports', 'This demo shares device, loading, crash and gameplay stats. F8 reports a bug. Settings → Privacy. ', off);

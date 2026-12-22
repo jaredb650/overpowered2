@@ -67,6 +67,8 @@ interface Slot {
   /** Seconds until the next shot. Goes negative within a frame so the remainder carries. */
   cooldown: number;
   ammo: AmmoState;
+  /** Plain rounds left over when `WeaponDef.ammoUnit` does not divide what was held: given back when the mod comes off. */
+  odd?: number;
 }
 
 /** The selector's click, a step higher for each mode further from full auto. */
@@ -546,6 +548,7 @@ export class Weapons implements WeaponSystem, Guard {
       s.cooldown = 0;
       s.ammo.mag = s.def.magSize;
       s.ammo.reserve = s.def.reserve;
+      s.odd = 0;
     }
     this.grenades = TUNING.grenade.start;
     const m = this.modifiers;
@@ -879,6 +882,7 @@ export class Weapons implements WeaponSystem, Guard {
         : def.bunker ? 'BUNKER'
         : def.tripwire ? 'TRIPWIRE'
         : '';
+      if (def.siege) label = label ? `SIEGE · ${label}` : 'SIEGE';
       const planted = this.combat.projectiles.tripwireCount?.() ?? 0;
       if (planted > 0) {
         const tw = `${planted}/${TUNING.rocketTripwire.maxActive}`;
@@ -945,6 +949,7 @@ export class Weapons implements WeaponSystem, Guard {
     } else this.fitted.delete(id);
     this.fittedVersion++;
     const wasTank = !!this.slots[weapon].def.packFed;
+    const wasUnit = this.slots[weapon].def.ammoUnit ?? 1;
     const nextDef = moddedDef(weapon, this.fitted);
     this.slots[weapon].def = nextDef;
     if (weapon === 'furrow' && this.current === weapon && !this.bayonet.fitted) {
@@ -969,6 +974,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (weapon === 'rocket' && !nextDef.airburstFuze) this.resetRocketAirburst();
     // A magazine or caliber conversion mod changes what the gun holds: overflow goes back to reserve, clamped to maxReserve.
     const a = this.slots[weapon].ammo;
+    if (wasUnit !== (nextDef.ammoUnit ?? 1)) this.recount(this.slots[weapon], wasUnit);
     if (a.magSize !== nextDef.magSize) {
       a.magSize = nextDef.magSize;
       if (a.mag > a.magSize) {
@@ -1008,6 +1014,19 @@ export class Weapons implements WeaponSystem, Guard {
     return this.fitted.has(id);
   }
 
+  /** Counts the slot's ammo in its new row's rounds (`ammoUnit`): three plain rockets are one siege rocket, and back again. */
+  private recount(s: Slot, wasUnit: number): void {
+    const a = s.ammo;
+    const unit = s.def.ammoUnit ?? 1;
+    const plain = (a.mag + a.reserve) * wasUnit + (s.odd ?? 0);
+    const whole = Math.floor(plain / unit);
+    s.odd = plain % unit;
+    a.magSize = s.def.magSize;
+    a.maxReserve = s.def.maxReserve;
+    a.mag = a.mag > 0 ? Math.min(a.magSize, whole) : 0;
+    a.reserve = Math.min(a.maxReserve, whole - a.mag);
+  }
+
   /** Right click on a gun with two kinds of round: the other kind, a click, and its name under the crosshair. */
   private toggleAmmo(id: WeaponId, label: string): void {
     const c = this.ctx;
@@ -1044,6 +1063,7 @@ export class Weapons implements WeaponSystem, Guard {
     const s = this.slots[id];
     s.ammo.mag = s.def.packFed ? 0 : s.def.magSize;
     s.ammo.reserve = s.def.reserve;
+    s.odd = 0;
     this.ctx.events.emit('weapon:unlocked', { weapon: id });
     // A weapon that lands on a key already in use (the autocannon beside the Sabot) says how to reach it.
     const family = familyOfSlot(s.def.slot);
@@ -1083,6 +1103,7 @@ export class Weapons implements WeaponSystem, Guard {
         s.ammo.magSize = s.def.magSize;
         s.ammo.mag = s.def.packFed ? 0 : s.def.magSize;
         s.ammo.reserve = s.def.reserve;
+        s.odd = 0;
         s.ammo.maxReserve = s.def.maxReserve;
       }
     }
@@ -1160,6 +1181,7 @@ export class Weapons implements WeaponSystem, Guard {
     for (const m of kit.fitted) this.fitMod(m, true);
     const a = this.slots[id].ammo;
     if (fresh) {
+      this.slots[id].odd = 0;
       if (this.slots[id].def.packFed) {
         a.mag = 0;
         a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag);
@@ -1169,7 +1191,11 @@ export class Weapons implements WeaponSystem, Guard {
       }
       this.ctx.events.emit('weapon:unlocked', { weapon: id });
       this.switchTo(id);
-    } else a.reserve = Math.min(a.maxReserve, a.reserve + kit.mag + kit.reserve);
+    } else {
+      // The kit counts in its own fit's rounds, and this gun in its own.
+      const plain = (kit.mag + kit.reserve) * (moddedDef(id, new Set(kit.fitted)).ammoUnit ?? 1);
+      a.reserve = Math.min(a.maxReserve, a.reserve + Math.floor(plain / (this.slots[id].def.ammoUnit ?? 1)));
+    }
   }
 
   private addReserve(s: Slot, fraction: number): void {
@@ -3385,6 +3411,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private shootRocket(def: WeaponDef): void {
+    const S = def.siege ? TUNING.rocketSiege : null;
     const m = this.modifiers;
     const hell = m.instakillBlast;
     const kind: ExplosionKind = hell ? 'hellfire' : 'rocket';
@@ -3401,7 +3428,8 @@ export class Weapons implements WeaponSystem, Guard {
     p.gib = true;
     p.killStop = HIT_STOP.heavyKill;
 
-    if (isThermo) {
+    if (S) this.fillSiege(p, def, damage, kind);
+    else if (isThermo) {
       // The thermobaric round: less at the centre, far wider, and a wall of air that throws what it reaches. Under
       // Hellfire it is a Hellfire rocket like any other.
       const t = TUNING.rocketThermo;
@@ -3452,8 +3480,33 @@ export class Weapons implements WeaponSystem, Guard {
       // Recoilless counter-vent: vents backblast behind the shoulder and cancels launch knockback.
       this.backblast(true);
     } else {
-      this.shoveBack(TUNING.rocket.push, TUNING.rocket.groundPush);
+      this.shoveBack(S ? S.push : TUNING.rocket.push, S ? S.groundPush : TUNING.rocket.groundPush);
+      if (S) this.backblast();
     }
+  }
+
+  /** The siege rocket: the fitted warhead at its siege size (TUNING.rocketSiege). Under Hellfire it is a bigger Hellfire rocket. */
+  private fillSiege(p: ProjectileSpec, def: WeaponDef, damage: number, kind: ExplosionKind): void {
+    const S = TUNING.rocketSiege;
+    const hell = kind === 'hellfire';
+    const thermo = def.thermo === true;
+    p.siege = true;
+    p.size = S.size;
+    p.thermo = thermo;
+    p.tandem = def.tandem === true;
+    p.bunker = def.bunker === true;
+    p.tripwire = def.tripwire === true;
+    if (p.tripwire) p.lifetime = TUNING.rocketTripwire.lifetime;
+    const T = TUNING.rocketTandem, B = TUNING.rocketBunker, W = TUNING.rocketTripwire;
+    p.damage = damage * S.direct * (p.tandem ? T.directMult : p.bunker ? B.directMult : 1);
+    if (p.tandem) p.bossDamage = damage * S.direct * T.bossMult;
+    const blast = damage * S.blast * (thermo ? TUNING.rocketThermo.damage : p.bunker ? B.damageMult : p.tripwire ? W.damageMult : 1);
+    const reach = hell ? TUNING.rocket.radius * S.hellfireRadius
+      : thermo ? S.thermoRadius : p.tandem ? S.tandemRadius : p.bunker ? S.bunkerRadius : p.tripwire ? S.tripwireRadius : S.radius;
+    p.explosion = this.fillBlast(
+      reach * this.modifiers.blastRadius, blast, hell ? kind : thermo ? 'thermoRocket' : 'siege', hell, undefined,
+      thermo ? S.thermoPush : S.playerPush, S.scale, hell ? undefined : S.shake,
+    );
   }
 
   private shootShell(def: WeaponDef): void {
@@ -4736,6 +4789,7 @@ function clearProjectileSpec(p: ProjectileSpec): void {
   p.tandem = undefined;
   p.bunker = undefined;
   p.tripwire = undefined;
+  p.siege = undefined;
   p.cluster = undefined;
   p.airburstDist = undefined;
   p.quiver = undefined;

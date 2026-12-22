@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TiamatAlly } from '../../allies/tiamat/controller';
 import type { Ctx } from '../../core/contracts';
 import { EventBus } from '../../core/events';
+import { RunReport } from '../../ui/runreport';
 import { SLURRY_TRENCH } from '../../world/map/sumpRim/plan';
 import { MissionRunner } from '../runner';
 import type { Mission, MissionHost, Script, Step } from '../types';
@@ -82,6 +83,7 @@ function createNoopHost(): MissionHost {
     vehicle: () => {},
     boss: () => {},
     health: () => 1,
+    arrived: () => true,
     rounds: () => Infinity,
     give: () => {},
     grenades: () => {},
@@ -144,6 +146,7 @@ function createMockCtx(): MockCtxBundle {
     player: {
       position: playerPos,
       velocity: playerVel,
+      teleport: (to: THREE.Vector3) => { playerPos.copy(to); },
       health: 92,
       armor: 64,
       weapons: {
@@ -330,6 +333,8 @@ describe('SumpDirector — Exhaustive Call Dispatch Coverage', () => {
 
     const sampleArgs: Partial<Record<string, string>> = {
       [SUMP_CALLS.setDarkness]: 'deep',
+      [SUMP_EXTRA_CALLS.bailiffStage]: 'rear',
+      [SUMP_EXTRA_CALLS.breachGlass]: '0',
       [SUMP_CALLS.lampSnapOff]: SUMP_ANCHORS.deep.tallowLamps.join(','),
       [SUMP_CALLS.flareFireSpill]: SUMP_ANCHORS.deep.flareFireSpill,
       [SUMP_CALLS.bailiffDropAbyss]: SUMP_ANCHORS.works.dropBailiffFall,
@@ -399,7 +404,36 @@ describe('SumpDirector — Part 1 (sump_rim): TIAMAT & Slurry Trench Guard', () 
     director.update(0.016);
 
     expect(playerPos.x).toBeLessThanOrEqual(SLURRY_TRENCH.denyX);
-    expect(playerVel.x).toBeLessThanOrEqual(0);
+  });
+
+  it('lifts the body of a player who falls in the trench out of it, and not only the camera', () => {
+    const { ctx, director, playerPos } = createHarness(sumpRimMission);
+    director.ensureBuilt();
+    // `position` is a mirror: every frame it shows where the body is, and only `teleport` moves that.
+    const body = new THREE.Vector3(24, -2.5, 40), player = ctx.player as unknown as { parked: boolean; grounded: boolean; teleport: ReturnType<typeof vi.fn> };
+    player.teleport = vi.fn((to: THREE.Vector3) => { body.copy(to); playerPos.copy(to); });
+    const frame = () => {
+      playerPos.copy(body);
+      director.update(0.016);
+    };
+    player.parked = true;
+    frame();
+    expect(player.teleport).not.toHaveBeenCalled();
+    player.parked = false;
+    frame();
+    expect(body.x).toBeLessThan(SLURRY_TRENCH.x0);
+    expect(body.y).toBeGreaterThan(0);
+    for (let i = 0; i < 5; i++) frame();
+    expect(player.teleport).toHaveBeenCalledOnce();
+
+    // Thrown in beside the berm, where the bank itself is solid: back to where he last stood.
+    player.grounded = true;
+    body.set(15, 0, 18);
+    frame();
+    player.grounded = false;
+    body.set(24, -2.5, 21);
+    frame();
+    expect(body.toArray()).toEqual([15, 0, 18]);
   });
 
   it('emits sump:tiamat_rip_done via fallback leap timer when running headless without TiamatAlly', () => {
@@ -576,7 +610,7 @@ describe('SumpDirector — Part 3 (sump_deep): Darkness, 8-Lamp Blackout, Bailif
 
     expect(breakerSpy).toHaveBeenCalledTimes(8);
     expect(signals.filter(s => s === SUMP_POWER.lightsOut)).toHaveLength(1);
-    expect(breakerSpy.mock.calls.map(c => c[0])).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(breakerSpy.mock.calls.map(c => c[0])).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
 
     const snap = director.depthDark.getState();
     expect(snap.targetGrade).toBe('pitch');
@@ -781,6 +815,26 @@ describe('SumpDirector — Part 4 (sump_kettle): Remainder Boss, Bore Airstrikes
   });
 });
 
+describe('SumpDirector — skipping the hijack', () => {
+  it('wants the key held, and only while the hijack plays', () => {
+    const { ctx, runner, director, signals } = createHarness(sumpKettleMission);
+    let held = false;
+    director.ensureBuilt();
+    Object.assign(ctx, { input: { isDown: (k: string) => held && k === 'interact' } });
+    const hold = (seconds: number, on: boolean) => { held = on; for (let t = 0; t < seconds; t += 0.1) director.update(0.1); };
+    runner.start('remainder_boss');
+    hold(2, true);
+    runner.start('seraphim_hack');
+    hold(0.1, false);
+    hold(0.4, true);
+    hold(0.1, false);
+    hold(0.5, true);
+    expect(signals).not.toContain(SUMP_SIGNALS.hackSkipped);
+    hold(2, true);
+    expect(signals.filter(s => s === SUMP_SIGNALS.hackSkipped)).toHaveLength(1);
+  });
+});
+
 describe('SumpDirector — Multi-Map Handoffs & Lifecycle Cleanup', () => {
   it('persists carried chain state across handoffToWorks -> handoffToDeep -> handoffToKettle', () => {
     const transitions: string[] = [];
@@ -819,6 +873,44 @@ describe('SumpDirector — Multi-Map Handoffs & Lifecycle Cleanup', () => {
       SUMP_CALLS.handoffToDeep,
       SUMP_CALLS.handoffToKettle,
     ]);
+  });
+
+  it('carries the whole bill down four maps, and leaves no chain behind once the mission is over', () => {
+    const parts = [[sumpRimMission, SUMP_CALLS.handoffToWorks], [sumpWorksMission, SUMP_CALLS.handoffToDeep], [sumpDeepMission, SUMP_CALLS.handoffToKettle], [sumpKettleMission, null]] as const;
+    for (const [mission, handoff] of parts) {
+      const { director, ctx, events } = createHarness(mission);
+      const progression = { score: 0, kills: 0, headshots: 0 };
+      const report = new RunReport({ events: { on: () => undefined } } as unknown as Ctx);
+      let vehicles = 0;
+      Object.assign(ctx, { progression, hud: { report }, campaign: { tally: () => ({ vehicles }) } });
+      director.ensureBuilt();
+      // As the runtime does it at the start of a run.
+      const up = director.carried!;
+      report.begin(0);
+      report.resume(up);
+      vehicles = up.vehicles;
+      progression.score = up.score;
+      // The same play on every map, with the best run of it on the first.
+      progression.score += 1000;
+      vehicles += 2;
+      report.limbs += 5;
+      report.shots += 100;
+      report.hits += 40;
+      report.bestCombo = Math.max(report.bestCombo, mission === sumpRimMission ? 31 : 9);
+      report.weaponKills.set('harrow', (report.weaponKills.get('harrow') ?? 0) + 3);
+      report.weaponKills.set('shotgun', (report.weaponKills.get('shotgun') ?? 0) + (mission === sumpDeepMission ? 20 : 0));
+      if (handoff) {
+        director.call(handoff);
+        continue;
+      }
+      expect({ vehicles, score: progression.score, limbs: report.limbs, shots: report.shots, hits: report.hits, combo: report.bestCombo })
+        .toEqual({ vehicles: 8, score: 4000, limbs: 20, shots: 400, hits: 160, combo: 31 });
+      expect(report.topWeapons(2)).toEqual([['shotgun', 20], ['harrow', 12]]);
+      director.call(SUMP_CALLS.completeMission);
+      events.emit('enemy:killed', {});
+      events.emit('enemy:severed', {});
+      expect(loadSumpChain()).toBeNull();
+    }
   });
 
   it('cleans up event subscriptions and resets cleanly on clear() / reset()', () => {

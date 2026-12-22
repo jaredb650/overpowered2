@@ -192,6 +192,7 @@ export class Pickups {
     const columnGeo = new THREE.PlaneGeometry(1, 1);
     columnGeo.translate(0, 0.5, 0);
     this.columns = billboard(COLUMN_VERT, COLUMN_FRAG, columnGeo, 16);
+    this.columns.name = 'pickup-columns';
     for (let i = 0; i < MAX_LIVE; i++) {
       this.free.push({
         kind: 'health', position: new THREE.Vector3(), active: false, source: 'drop', age: 0, life: 0, phase: 0, fall: 0, floor: 0,

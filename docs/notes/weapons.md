@@ -1691,6 +1691,33 @@ Tests: `src/weapons/rocket-mods.test.ts`.
 | `rocketAirburst` + `rocketBunker` / `rocketTripwire` | A quick tap fires the ammo's own round (it breaches, or sticks and arms its beam). Held fire dials the airburst as with HE, and that rocket bursts mid-air at the dialled range with the ammo's blast and the downward shrapnel: it never reaches a wall, so it neither breaches nor plants. |
 | Laser guidance (RMB) + all mods | Wire-guides in-flight rockets toward laser dot (`rocketTripwire` steers into chosen walls; `rocketBunker` steers onto breach targets; `rocketAirburst` steers before bursting at dialled distance). |
 
+## The siege rocket (2026-12-22)
+
+`rocketSiege`, slot `mag` (it and the twin rack exclude each other), 1,900 credits, wave 9 in the Crucible, 5 in Endless
+Humans. One oversize rocket for three plain ones. Numbers: `TUNING.rocketSiege`; the shot: `Weapons.fillSiege`; tests:
+`src/weapons/siegeRocket.test.ts`.
+
+| | Rocket | Siege rocket |
+|---|---|---|
+| Direct, blast, radius | 100, 100, 8 m | 500, 700, 18 m (40% at the edge) |
+| Speed, turn rate | 40 m/s, 2.4 rad/s | 22 m/s, 1.8 rad/s (longer tube: 30.8 m/s, damage x1.3) |
+| Ammo | 1 + 10, most 20 | 1 + 3, most 6: each is three plain ones |
+| Reload | 1.5 s, breech | 3.3 s, from the front |
+| Kick, rocket jump, self-damage | 2.2, 27, at most 16 | 9 (none with the booster), 38, at most 45 |
+
+- **Ammo.** `WeaponDef.ammoUnit` (3): the slot is counted in siege rockets while it is fitted, and `Weapons.recount` converts
+  when it goes on or off. The plain rockets that do not make a whole one wait in `Slot.odd` and come back. A dropped launcher's
+  kit is counted in its own fit's rounds.
+- **Warheads.** All five work, each at a siege size: thermobaric 23 m, tandem 14 m (its first charge strips plates out to 8 m),
+  bunker buster 13 m and through 6 m of wall (the plain one: 2.8), tripwire 16 m, white phosphorus a cloud of twice the radius
+  under the 18 m blast. An airburst throws 32 fragments of 80 out to 24 m.
+- **Blast.** `ExplosionKind` `siege`, source `rocket_siege`: siege ordnance to buildings (it breaks reinforced concrete), a
+  shaped charge on armour (`SHAPED_CHARGE.siege`: a direct hit doubles, the splash keeps 60%). `pushFall: 1` on its row: what it
+  throws the player falls to nothing at the edge, where other blasts keep a third.
+- **Seen and heard.** `size` 2.2 and its own body, bands and exhaust in `ProjectileVisuals`; a low motor loop that travels with
+  it; recipe and `SHOCK_WALLS` row `siege`. In co-op the round carries `sg: 1`, and its blast is the shooter's `boom`.
+- Films: `tools/scripts/siege-shots.mjs` (stills, reload, studio), `tools/scripts/siege-clip.mjs` (Test Range, with sound).
+
 ## Lance implosion leak fix, full mod combo matrix, and Beam × Plasma Ball special explosions (2026-12-02)
 
 ### Implosion / Arc / Sticky leak fix

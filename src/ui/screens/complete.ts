@@ -5,6 +5,7 @@
 import { CONTRACTS, COUNCIL_OFFICE, type ContractId } from '../../contracts/data';
 import { isPlayerWeapon } from '../../contracts/rewards';
 import { ACTIVE, contractSearch } from '../../contracts/select';
+import { buildSumpSearch } from '../../campaign/sump/chain';
 import type { Ctx } from '../../core/contracts';
 import { Label, Shown, div, h, span } from '../dom';
 import type { Hud } from '../Hud';
@@ -63,7 +64,7 @@ const COMPLETION_COPY: Partial<Record<ContractId, CompletionCopy>> = {
   },
   sump_kettle: {
     subject: 'Form 7743-R fulfilled. The Remainder liquidated in Sub-Level 5 and contractor extracted via Bore 4.',
-    deductions: 'Eight Bailiffs (reissue queued). Two orbital bore strikes. Visor telemetry splice (logged as packet noise; carrier restored).',
+    deductions: 'Eight Bailiffs (reissue queued). Three Bore airstrikes. Visor telemetry splice (logged as packet noise; carrier restored).',
   },
 };
 
@@ -87,7 +88,13 @@ export class MissionComplete implements Screen {
     });
     this.items = [
       menuButton('Menu', () => this.hud.quitToMenu()),
-      menuButton('Play again', () => this.hud.startRun()),
+      menuButton('Play again', () => {
+        // The Sump ends on the last of its four maps, and is played again from the first, which starts a chain of its own.
+        if (ACTIVE.def.id !== 'sump_kettle') return this.hud.startRun();
+        const next = new URLSearchParams(buildSumpSearch('sump')), starter = new URLSearchParams(location.search).get('starter');
+        if (starter) next.set('starter', starter);
+        location.search = next.toString();
+      }),
     ];
     const subject = span('go-by');
     const record = span('go-record', 'New high score');

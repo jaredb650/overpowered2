@@ -28,11 +28,13 @@
 import * as THREE from 'three';
 import type { Ally } from '../../allies/ally';
 import { catchBailiff, type BlackoutHoist } from './blackout';
+import { Losses } from './losses';
 import type { TiamatAlly } from '../../allies/tiamat/controller';
 import type { Ctx } from '../../core/contracts';
 import type { KillEvent } from '../../core/gameplay';
 import { SumpTargets } from './bosses/targets';
 import { KettleFight } from './bosses/remainder/live';
+import { LipFilm } from './bosses/lip/film';
 import { mountLipBoss } from './bosses/lip/live';
 import { mountMisprint } from './bosses/misprint/live';
 import { onExtractionRamp, SumpExtraction } from './extraction';
@@ -53,7 +55,6 @@ import {
 } from '../../world/kit/tallowKit';
 import {
   CEIL as DEEP_CEIL,
-  COVER_LINES,
   LV as DEEP_LV,
   PRESS,
   SUMP_DEEP_ANCHORS,
@@ -65,15 +66,19 @@ import {
   SUMP_KETTLE_ANCHORS,
 } from '../../world/map/sumpKettle/plan';
 import {
+  BREACH_VATS,
   HANG as WORKS_HANG,
   LV as WORKS_LV,
   SUMP_WORKS_ANCHORS,
   WINCHES,
 } from '../../world/map/sumpWorks/plan';
-import { ROADS as RIM_ROADS } from '../../world/map/sumpRim/plan';
+import { ROADS as RIM_ROADS, SLURRY_TRENCH } from '../../world/map/sumpRim/plan';
 import { AiVehicleFleet } from '../../vehicles/drive/aiDriver';
+import { floors } from '../doors';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
+import type { CarriedTally, MissionResult } from '../events';
+import type { RunReport } from '../../ui/runreport';
 import {
   MisprintBossController,
   type MisprintControllerOptions,
@@ -94,6 +99,7 @@ import {
 import {
   advanceSumpPart,
   completeSumpMission,
+  createInitialSumpChainState,
   getVatStatsBand,
   loadSumpChain,
   markSeraphimSeeded,
@@ -132,6 +138,7 @@ import {
   SUMP_MAPS,
   SUMP_MISSIONS,
   SUMP_POWER,
+  SUMP_SECTIONS,
   SUMP_SIGNALS,
   type MisprintWinchKind,
   type SumpMapId,
@@ -178,6 +185,12 @@ export const VAT_STATS_LINE_IDS = {
   kills: 'mission.sump.works.remainder.vat_stats_kills',
   limbs: 'mission.sump.works.remainder.vat_stats_limbs',
 } as const;
+
+/** The spilled main burns until the two behind it are lost and the player is well up the line. */
+const SPILL_SECONDS = 28;
+
+/** The radio, the banners and the objectives count on both trucks from Line One to the Lip. */
+const TRUCK_HP = 1e6;
 
 const VALID_DARKNESS_GRADES = new Set<string>(Object.keys(SUMP_DARKNESS_PRESETS));
 
@@ -279,6 +292,9 @@ function parseVisorPulseLevel(arg: string | undefined, pulseCount: number): 1 | 
   return pulseCount >= 2 ? 2 : 1;
 }
 
+/** Seconds the key is held. */
+const SKIP_HOLD = 0.8;
+
 function interpolateVatTemplate(template: string, kills: number, limbs: number): string {
   return template
     .replace(/`?\{kills\}`?/g, String(kills))
@@ -322,10 +338,15 @@ export class SumpDirector {
   private boarded = false;
   private extraction: SumpExtraction | null = null;
   private lipRig: ReturnType<typeof mountLipBoss> | null = null;
-  private lipDuelist: number | null = null;
+  private lipDuelist: Enemy | null = null;
+  private readonly lipFilm: LipFilm;
   private misprintRig: ReturnType<typeof mountMisprint> | null = null;
 
   private hoist: BlackoutHoist | null = null;
+  private readonly losses: Losses;
+  private section = '';
+  private mustering = false;
+  private skipHeld = 0;
   private spill: { at: THREE.Vector3; age: number; burst: number } | null = null;
   private _visorPulseCount = 0;
   private _hologramWallMesh: THREE.Mesh | null = null;
@@ -342,6 +363,7 @@ export class SumpDirector {
   private _boreLid: BoreLid | null = null;
   private _lidBrakes: LidBrake[] = [];
   private _remainderModel: RemainderModel | null = null;
+  private readonly brokenGlass: THREE.Object3D[] = [];
   private _lidOpenProgress = 0;
   private _lidShudderTime = 0;
   private _rimFleet: AiVehicleFleet | null = null;
@@ -357,6 +379,8 @@ export class SumpDirector {
 
   // Chain & telemetry tracking
   private _bailiffsAlive: number = SUMP_INITIAL_BAILIFFS;
+  /** What the maps above this one add to the mission's bill (campaign/runtime.ts). */
+  carried: CarriedTally | null = null;
   private _lastTransition: SumpTransitionRecord | null = null;
   private _lastCompletedState: SumpChainState | null = null;
   private readonly _eventUnsubs: Array<() => void> = [];
@@ -365,6 +389,10 @@ export class SumpDirector {
   private readonly _lampOrigin = new THREE.Vector3();
   private readonly _lampForward = new THREE.Vector3(0, 0, -1);
   private readonly _playerPos = new THREE.Vector3();
+  /** What the trench guard moves; `holdFromTrench` carries it over to the body. */
+  private readonly _slurryActor = { position: new THREE.Vector3(), velocity: new THREE.Vector3() };
+  /** Where the player last stood short of the kerb: the way back out of the trench. The berm fills the bank for part of its length. */
+  private readonly _slurryBank = new THREE.Vector3(NaN);
 
   constructor(
     private readonly ctx: Ctx,
@@ -374,6 +402,13 @@ export class SumpDirector {
     options: SumpDirectorOptions = {},
   ) {
     this.options = options;
+    this.lipFilm = new LipFilm(ctx, {
+      sector: () => this._tiamatSector,
+      borer: () => (this.lipRig && this.lipDuelist ? { enemy: this.lipDuelist, rig: this.lipRig } : null),
+      squad: () => this.options.squad ?? [],
+      signal: name => this.runner.signal(name),
+      speaking: () => this.runner.host.isSpeaking?.() ?? false,
+    });
     this.transitionFn = options.transitionFn ?? transitionToSumpPart;
     this.fallbackRipDuration = Math.max(0.05, options.fallbackRipDuration ?? 1.2);
 
@@ -382,6 +417,8 @@ export class SumpDirector {
       context: options.sfxOptions?.context ?? extractAudioContextFromCtx(ctx),
       ...options.sfxOptions,
     });
+
+    this.losses = new Losses(ctx, options.squad ?? [], signal => runner.signal(signal), this.sfx);
 
     // 2. Depth darkness & helmet lamp controller
     const mapId = resolveMapId(runner.mission.id);
@@ -492,6 +529,11 @@ export class SumpDirector {
     return this._bailiffsAlive;
   }
 
+  /** This map's end is a way down, not the mission's end. */
+  get carriesOn(): boolean {
+    return this._lastTransition !== null;
+  }
+
   get lastTransition(): SumpTransitionRecord | null {
     return this._lastTransition;
   }
@@ -573,6 +615,8 @@ export class SumpDirector {
     } else {
       this._bailiffsAlive = existing.bailiffsAlive;
     }
+    const { sheet, elapsed, deaths } = loadSumpChain() ?? createInitialSumpChainState();
+    this.carried = { title: 'The Sump', ...sheet, seconds: elapsed, deaths };
 
     // Only the Rim needs a combat ally. Extraction poses a separate model above the Bore.
     if (!this._tiamatSector && mapId === SUMP_MAPS.rim) {
@@ -640,6 +684,8 @@ export class SumpDirector {
           return this.handleTiamatRampFarewell();
         }
         return this.handleTiamatHoldEastRim(arg);
+      case SUMP_EXTRA_CALLS.lipDuel:
+        return this.handleLipDuel();
       case SUMP_EXTRA_CALLS.tiamatRampFarewell:
         return this.handleTiamatRampFarewell();
       case SUMP_EXTRA_CALLS.tiamatExfilWave:
@@ -650,6 +696,13 @@ export class SumpDirector {
         return this.handleSetDarkness(arg);
       case SUMP_EXTRA_CALLS.misprintStart:
         return this.handleMisprintStart();
+      case SUMP_EXTRA_CALLS.bailiffStage:
+        return this.handleBailiffStage(arg);
+      case SUMP_EXTRA_CALLS.breachGlass:
+        return this.handleBreachGlass(Number(arg));
+      case SUMP_EXTRA_CALLS.muster:
+        this.mustering = true;
+        return true;
       case SUMP_EXTRA_CALLS.vatStatsInject:
         return this.handleVatStatsInject();
       case SUMP_CALLS.bailiffDropAbyss:
@@ -704,20 +757,22 @@ export class SumpDirector {
 
     // 2. Part 1 (`sump_rim`): Slurry Trench boundary enforcement, friendly gun trucks & TIAMAT sector
     this.lipRig?.update(dt);
-    if (this._rimFleet) {
+    if (this._liveAutoTiamat) this.lipFilm.update(dt);
+    // The gun trucks hold their fire for the Lip's film.
+    if (this._rimFleet && !this.lipFilm.running) {
       this._rimFleet.update(dt);
     }
-    const playerActor = this.getPlayerSlurryActor();
+    const playerActor = this.runner.mission.id === SUMP_MISSIONS.rim ? this.getPlayerSlurryActor() : null;
     if (this._tiamatSector) {
       this._tiamatSector.update(
         dt,
-        this.runner.mission.id === SUMP_MISSIONS.rim ? playerActor ?? undefined : undefined,
+        playerActor ?? undefined,
         this._packmuleExtractActive ? this._packmulePosition : undefined,
       );
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       // Headless / pre-ally Slurry Trench boundary guard for Part 1
-      if (this.runner.mission.id === SUMP_MISSIONS.rim && playerActor && !this.isCutscenePlaying()) {
+      if (playerActor && !this.isCutscenePlaying()) {
         enforceSlurryTrenchBoundary(playerActor, { side: 'player' });
       }
       // Fallback leap timer when running Part 1 without a live 3D TiamatAlly
@@ -730,6 +785,7 @@ export class SumpDirector {
         }
       }
     }
+    if (playerActor) this.holdFromTrench();
 
     // 3. Part 2 (`sump_works`): Batch 7712-Ø "The Misprint" 3-winch boss simulation
     if (this._misprint && !this._misprint.isDead) {
@@ -739,6 +795,11 @@ export class SumpDirector {
     this.syncMisprintWinches(dt);
     if (this._misprint) this.targets?.syncWinches(this._misprint, this._misprintWinches);
 
+    this.enterSection();
+    this.holdToSkip(dt);
+    this.losses.update(dt);
+    this.watchTrucks();
+    this.watchMuster();
     this.hoist?.update(dt);
     this.stepSpill(dt);
 
@@ -786,6 +847,7 @@ export class SumpDirector {
   clear(): void {
     this._fallbackLeapTimer = null;
     this._rimJuggRipCompleted = false;
+    this.lipFilm.clear();
     if (this._liveAutoTiamat && this._tiamatSector?.tiamat.deployed) {
       this._tiamatSector.tiamat.dismiss(true);
     }
@@ -808,7 +870,10 @@ export class SumpDirector {
     this.extraction = null;
     this.hoist?.dispose();
     this.hoist = null;
-    this.spill = null;
+    this.losses.clear();
+    this.mustering = false;
+    this.skipHeld = 0;
+    this.douse();
     this.lipRig?.dispose();
     this.lipRig = null;
     this.lipDuelist = null;
@@ -884,31 +949,21 @@ export class SumpDirector {
   }
 
   private handleTiamatLeapRipJugg(): boolean {
-    if (this._tiamatSector) {
-      const jugg = this.options.findJuggernaut?.() ?? this.findLiveJuggernautForRip();
-      if (this._liveAutoTiamat) {
-        this._tiamatSector.triggerOrbitalDropRip(jugg, {
-          ctx: this.ctx,
-          onSignal: (signal) => {
-            if (signal === SUMP_SIGNALS.tiamatRipDone) {
-              this._rimJuggRipCompleted = true;
-            }
-            this.runner.signal(signal);
-          },
-        });
-      } else {
-        if (!this._tiamatSector.tiamat.deployed) {
-          this._tiamatSector.startEastHold({ deployIfNeeded: true });
-        }
-        this._tiamatSector.triggerLeapJuggernaut(jugg, {
-          onSignal: (signal) => {
-            if (signal === SUMP_SIGNALS.tiamatRipDone) {
-              this._rimJuggRipCompleted = true;
-            }
-            this.runner.signal(signal);
-          },
-        });
+    if (this._tiamatSector && this._liveAutoTiamat) {
+      this.lipFilm.start();
+      this._tiamatMode = this._tiamatSector.currentMode;
+    } else if (this._tiamatSector) {
+      if (!this._tiamatSector.tiamat.deployed) {
+        this._tiamatSector.startEastHold({ deployIfNeeded: true });
       }
+      this._tiamatSector.triggerLeapJuggernaut(this.options.findJuggernaut?.() ?? null, {
+        onSignal: (signal) => {
+          if (signal === SUMP_SIGNALS.tiamatRipDone) {
+            this._rimJuggRipCompleted = true;
+          }
+          this.runner.signal(signal);
+        },
+      });
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       this._tiamatMode = 'leap_juggernaut';
@@ -917,8 +972,18 @@ export class SumpDirector {
     return true;
   }
 
+  /** The duel at the Lip: whatever came before it, one Juggernaut is in halves and TIAMAT stands by with his fire held. */
+  private handleLipDuel(): boolean {
+    this._fallbackLeapTimer = null;
+    this._rimJuggRipCompleted = true;
+    if (this._liveAutoTiamat) this.lipFilm.settle();
+    if (this._tiamatSector) this._tiamatMode = this._tiamatSector.currentMode;
+    return true;
+  }
+
   private handleTiamatRampFarewell(): boolean {
     this._fallbackLeapTimer = null;
+    this.lipFilm.unmute();
     this._rimJuggRipCompleted = true;
     if (this._tiamatSector) {
       if (this._liveAutoTiamat) {
@@ -997,15 +1062,19 @@ export class SumpDirector {
             this.sfx.misprintCableSnap();
             if (remaining === 2) this.runner.signal(SUMP_SIGNALS.firstWinchDown);
             if (remaining === 1) this.runner.signal(SUMP_SIGNALS.secondWinchDown);
+            if (!remaining) this.runner.signal(SUMP_SIGNALS.lastWinchDown);
+            if (kind === 'repair') this.runner.signal(SUMP_SIGNALS.repairWinchDown);
             if (!remaining) this.ui?.hint('Cables cut  /  Finish the Misprint', 3);
             const p = this._misprintWinches[kind]?.weakspot.getWorldPosition(new THREE.Vector3());
             if (p) {
               this.ctx.fx?.sparks(p, new THREE.Vector3(0, -1, 0), 52, 0xffba44);
               this.ctx.render.lights?.flash(p, 0xffb348, 90, 13, 0.35);
+              if (remaining === 1) this.losses.cable(p, 1.6);
             }
           },
           onRestoreLimb: () => {
             this.sfx.misprintRegrowWet();
+            this.runner.signal(SUMP_SIGNALS.limbRestored);
           },
           onFirstTetherSling: (event) => {
             this.updateBailiffs(event.remainingBailiffs);
@@ -1016,6 +1085,7 @@ export class SumpDirector {
         },
       });
     }
+    this.losses.sendToRail();
     this._misprint.startEncounter();
     return true;
   }
@@ -1027,7 +1097,7 @@ export class SumpDirector {
     const killsBand = getVatStatsBand(kills);
     const limbsBand = getVatStatsBand(limbsSevered);
 
-    let killsText = `Look in the glass, seven-seven-one-two. ${kills} fresh bodies you sent down our chutes tonight... hanging right beside every spare face that failed inspection.`;
+    let killsText = `So many fresh bodies... ${kills} you sent down our chutes tonight.`;
     let limbsText = `${limbsSevered} severed pieces left on the concrete above us. Every bone comes down the drain eventually. Come deeper.`;
 
     for (const line of this.runner.mission.lines) {
@@ -1058,6 +1128,7 @@ export class SumpDirector {
   private handleBailiffDropAbyss(): boolean {
     // Drop Shaft Leaper pulls 6th Bailiff over the stair rail into the abyss (6 -> 5)
     this.updateBailiffs(5);
+    this.losses.stair();
     return true;
   }
 
@@ -1070,7 +1141,11 @@ export class SumpDirector {
 
     const firePos = this.resolveFlareSpillPosition(arg);
     this.depthDark.pulseFireLight(firePos, 72, 4.5, 22);
-    if (this.ctx.fx) this.spill = { at: firePos.clone(), age: 0, burst: 0 };
+    if (this.ctx.fx) {
+      this.spill = { at: firePos.clone(), age: 0, burst: 0 };
+      this.closeAcrossFire(true);
+    }
+    this.losses.fire(firePos);
     return true;
   }
 
@@ -1078,10 +1153,14 @@ export class SumpDirector {
     const spill = this.spill;
     if (!spill) return;
     spill.age += dt;
-    if (spill.age > 7) { this.spill = null; return; }
+    if (spill.age > SPILL_SECONDS) return this.douse();
+    const p = this.ctx.player;
+    if (Math.abs(p.position.x - spill.at.x) < 1 && p.position.y < 2 && spill.age > spill.burst * 0.08) {
+      p.takeDamage({ amount: 3, from: spill.at, type: 'hazard', source: 'fire' });
+    }
     if (spill.age < spill.burst * 0.08) return;
     const at = spill.at.clone();
-    const heat = Math.min(1, (7 - spill.age) / 3);
+    const heat = Math.min(1, (SPILL_SECONDS - spill.age) / 4);
     const up = new THREE.Vector3(0, 1, 0);
     for (let j = -3; j <= 3; j++) {
       at.z = spill.at.z + j;
@@ -1096,20 +1175,100 @@ export class SumpDirector {
     }
   }
 
+  private douse(): void {
+    if (!this.spill) return;
+    this.closeAcrossFire(false);
+    this.spill = null;
+  }
+
+  /** The squad's routes stop at the flames, so a follower shut out behind them is brought round (keepUp.ts), not walked through. */
+  private closeAcrossFire(shut: boolean): void {
+    for (const r of floors(this.ctx)) r.setClosed(this.spill!.at.x, this.spill!.at.z, 1, 0, 14, shut, DEEP_LV.floor);
+  }
+
+  private handleBailiffStage(arg?: string): boolean {
+    const { losses } = this;
+    this.enterSection();
+    switch (arg) {
+      case 'trench': losses.holdTrench(); break;
+      case 'join': losses.stand(); break;
+      case 'stair': losses.sendToStair(); break;
+      case 'rear': losses.sendToRear(); break;
+      case 'line': losses.sendDownLine(); break;
+      case 'snuff': losses.snuff(); break;
+      case 'stand': losses.lastStand(); break;
+      case 'last': losses.takeLast(); break;
+      default: return false;
+    }
+    return true;
+  }
+
+  /** A vat bursts outward over its own clones: the pane goes, the shards and the tallow come out of the front. */
+  private handleBreachGlass(index: number): boolean {
+    const vat = BREACH_VATS[index];
+    if (!vat) return false;
+    this.sfx.vatGlassShatter();
+    const pane = this.ctx.render?.scene?.getObjectByName?.('sump.breachGlass.' + index);
+    if (pane) {
+      pane.visible = false;
+      this.brokenGlass.push(pane);
+    }
+    if (!this.ctx.fx) return true;
+    const out = new THREE.Vector3(vat.at[0] - vat.centre[0], 0, vat.at[2] - vat.centre[2]).normalize();
+    const face = Math.atan2(out.x, out.z);
+    const up = new THREE.Vector3(0, 1, 0);
+    const half = new THREE.Vector3(1.3, 1.7, 0.04);
+    for (const turn of [-0.75, 0, 0.75]) {
+      const dir = new THREE.Vector3(Math.sin(face + turn), 0, Math.cos(face + turn));
+      const at = new THREE.Vector3(...vat.centre).addScaledVector(dir, vat.radius).setY(vat.centre[1] + 2.1);
+      this.ctx.fx.glassBreak?.(at, new THREE.Quaternion().setFromAxisAngle(up, face + turn), half, at);
+      this.ctx.fx.smoke(at, 0xb9b48c, 2.2, 1.6);
+      this.ctx.audio.play('glass_break', { position: at });
+      if (!turn) this.ctx.render.lights.flash(at, 0xd8f0c0, 140, 14, 0.5);
+    }
+    this.ctx.camera.addTrauma(0.2);
+    return true;
+  }
+
+  /** Before a section posts anyone, so that it cannot undo its own orders a frame later. */
+  private enterSection(): void {
+    if (this.section !== (this.section = this.runner.beat?.id ?? '')) this.losses.stand();
+  }
+
+  /** The hijack plays with the player free to walk, so a tap of the films' skip key would end it by accident: this one is held. */
+  private holdToSkip(dt: number): void {
+    const held = this.section === SUMP_SECTIONS.seraphimHack && this.ctx.input?.isDown?.('interact');
+    const was = this.skipHeld;
+    this.skipHeld = held ? was + dt : 0;
+    if (was < SKIP_HOLD && this.skipHeld >= SKIP_HOLD) this.runner.signal(SUMP_SIGNALS.hackSkipped);
+  }
+
+  /** What the radio says of the gun trucks waits for the trucks. */
+  private watchTrucks(): void {
+    if (!this._rimFleet || this.section !== SUMP_SECTIONS.spoil) return;
+    const two = this._rimFleet.getById('rim_guntruck_2');
+    const drain = RIM_ROADS.tally2.stops[3].at;
+    if (two && !this.runner.heardSignal(SUMP_SIGNALS.truckAtDrain) && Math.hypot(two.position.x - drain[0], two.position.z - drain[2]) < 9) this.runner.signal(SUMP_SIGNALS.truckAtDrain);
+  }
+
+  private watchMuster(): void {
+    if (!this.mustering) return;
+    const { position } = this.ctx.player;
+    for (const a of this.options.squad ?? []) {
+      if (a.body.position.distanceTo(position) > 16 || Math.abs(a.body.position.y - position.y) > 3) return;
+    }
+    this.mustering = false;
+    this.runner.signal(SUMP_SIGNALS.squadIn);
+  }
+
   private handleLampSnapOff(arg?: string): boolean {
-    // Give the three beacons distinct positions under the rail while the breakers run toward the player.
-    this.options.squad?.forEach((man, i) => {
-      const at = COVER_LINES.tallowLast.slots[2 - i];
-      if (!at || !man.alive) return;
-      man.post.set(at[0], at[1], at[2]);
-      man.postRadius = 1;
-      man.dest.copy(man.post);
-      this.ctx.allies?.setOrder(man, 'post');
-    });
+    this.losses.sendDownLine();
     const lampCount = parseLampCount(arg);
     this.runner.signal(SUMP_POWER.breakers);
     this.depthDark.triggerLampSnapOff({
       lampCount,
+      // Lamp eight is the first: the radio counts them down.
+      order: 'reverse',
       cadenceSeconds: DEFAULT_LAMP_SNAP_CADENCE,
       completeHelmetMode: 'flicker_40',
       onLampOff: (lampIndex) => {
@@ -1128,7 +1287,9 @@ export class SumpDirector {
   private handleBailiffHoistHooks(): boolean {
     // Tallow Blackout ceiling hooks wipe out the final 3 Bailiffs (3 -> 0)
     this.hoist?.dispose();
-    this.hoist = catchBailiff(this.ctx, this.options.squad?.[1]);
+    const man = this.losses.hooked();
+    this.hoist = catchBailiff(this.ctx, man);
+    if (man) this.ctx.allies?.lose(man);
     this.updateBailiffs(0);
     this.sfx.lurkerWetDrop();
     return true;
@@ -1163,7 +1324,7 @@ export class SumpDirector {
   private handleRemainderWake(): boolean {
     if (!this._remainder) {
       if (this.ctx.physics?.world && this.ctx.world?.objects) {
-        this.targets = new SumpTargets(this.ctx, true);
+        this.targets = new SumpTargets(this.ctx, true, label => this.visor.resolveTargetLabel(label).label);
         this.fight = new KettleFight(this.ctx, this.sfx, this.ui);
       }
       const live = this.fight?.callbacks;
@@ -1350,6 +1511,14 @@ export class SumpDirector {
       elapsedDelta: Number.isFinite(this.runner.elapsed) ? this.runner.elapsed : undefined,
       deathsDelta: Number.isFinite(this.runner.deaths) ? this.runner.deaths : undefined,
     };
+    const { progression } = this.ctx;
+    if (progression) {
+      const { hud, campaign } = this.ctx as unknown as { hud?: { report?: RunReport }; campaign?: { tally?(): MissionResult } };
+      snapshot.sheet = {
+        score: progression.score, kills: progression.kills, headshots: progression.headshots, vehicles: campaign?.tally?.().vehicles ?? 0,
+        ...(hud?.report?.carry() ?? { counts: {}, tools: {} }),
+      };
+    }
 
     if (typeof player?.health === 'number' && Number.isFinite(player.health)) {
       snapshot.health = player.health;
@@ -1406,12 +1575,24 @@ export class SumpDirector {
     return null;
   }
 
-  private getPlayerSlurryActor(): { position: THREE.Vector3; velocity?: THREE.Vector3 } | null {
-    const p = this.ctx?.player as
-      | { position?: THREE.Vector3; velocity?: THREE.Vector3 }
-      | undefined;
-    if (!p?.position) return null;
-    return { position: p.position, velocity: p.velocity };
+  /** Null while a ride, a film or a death has the body. */
+  private getPlayerSlurryActor(): { position: THREE.Vector3; velocity: THREE.Vector3 } | null {
+    const p = this.ctx?.player;
+    if (!p?.position || p.parked || p.alive === false) return null;
+    this._slurryActor.position.copy(p.position);
+    this._slurryActor.velocity.copy(p.velocity);
+    if (p.grounded && p.position.x < SLURRY_TRENCH.x0 - 0.8) this._slurryBank.copy(p.position);
+    return this._slurryActor;
+  }
+
+  /** `player.position` only mirrors the body, so what the guard decided goes through `teleport`: out of the trench at rest, or stopped at its middle. */
+  private holdFromTrench(): void {
+    const { player } = this.ctx, { position } = this._slurryActor;
+    if (position.equals(player.position)) return;
+    const rescued = position.y !== player.position.y;
+    if (rescued && !Number.isNaN(this._slurryBank.x)) position.copy(this._slurryBank);
+    // Stopped in the air he keeps his fall, or holding the key would hang him there.
+    (player as { teleport(p: THREE.Vector3, yaw?: number, keepMotion?: boolean): void }).teleport(position, undefined, !rescued);
   }
 
   private readCameraLampPose(originOut: THREE.Vector3, forwardOut: THREE.Vector3): boolean {
@@ -1477,27 +1658,6 @@ export class SumpDirector {
     return prog?.callInsManager?.tiamat ?? null;
   }
 
-  private findLiveJuggernautForRip(): Enemy | null {
-    const alive = (this.ctx?.enemies as unknown as { alive?: readonly Enemy[] } | undefined)?.alive;
-    if (!alive || alive.length === 0) return null;
-    const juggs = alive.filter((e) => e.alive && e.id === 'juggernaut' && e.uid !== this.lipDuelist);
-    if (juggs.length === 0) return null;
-    if (juggs.length === 1) return juggs[0]!;
-    // Prefer the Juggernaut closest to `tiamat_leap_target` (Juggernaut #2) so the player keeps Juggernaut #1.
-    const tx = TIAMAT_SECTOR_CONFIG.leapTarget[0];
-    const tz = TIAMAT_SECTOR_CONFIG.leapTarget[2];
-    let best = juggs[juggs.length - 1]!;
-    let bestD = Infinity;
-    for (const j of juggs) {
-      const d = Math.hypot(j.position.x - tx, j.position.z - tz);
-      if (d < bestD) {
-        bestD = d;
-        best = j;
-      }
-    }
-    return best;
-  }
-
   private bindChainEvents(): void {
     this.unbindChainEvents();
     const events = this.ctx?.events as
@@ -1508,10 +1668,14 @@ export class SumpDirector {
     const offSpawn = events.on('enemy:spawned', (payload) => {
       const enemy = (payload as { enemy?: Enemy } | undefined)?.enemy;
       if (!enemy) return;
-      if (enemy.id === 'juggernaut' && this.runner.beat?.id === 'lip_juggernaut' && !this.lipRig) {
-        enemy.displayName = 'The Borer';
-        this.lipDuelist = enemy.uid;
-        this.lipRig = mountLipBoss(this.ctx, enemy);
+      const beat = this.runner.beat?.id;
+      if (enemy.id === 'juggernaut' && (beat === SUMP_SECTIONS.lipJuggernaut || beat === SUMP_SECTIONS.lipDuel)) {
+        if (!this.lipRig) {
+          enemy.displayName = 'The Borer';
+          this.lipDuelist = enemy;
+          this.lipRig = mountLipBoss(this.ctx, enemy);
+        }
+        if (beat === SUMP_SECTIONS.lipJuggernaut) this.lipFilm.guard(enemy);
       } else if (enemy.id === 'damaged_titan') {
         enemy.groundY = PRESS.floorY;
         this.handleDamagedTitanDrop();
@@ -1522,15 +1686,16 @@ export class SumpDirector {
         this.misprintRig = mountMisprint(this.ctx, enemy, this._misprint!);
       }
     });
+    // A body that drops under the last screen must not start a new chain after the mission has closed its own.
     const offKill = events.on('enemy:killed', payload => {
-      recordSumpKill(1);
+      if (!this._lastCompletedState) recordSumpKill(1);
       const kill = payload as KillEvent;
       if (kill?.enemy === this._liveMisprintEnemy) this._liveMisprintEnemy = null;
       if (kill?.enemy?.id === 'damaged_titan') this.runner.signal(SUMP_SIGNALS.titanDown);
       if (this._remainder && kill?.enemy) this.fight?.feed(this._remainder, kill);
     });
     const offSever = events.on('enemy:severed', () => {
-      recordSumpLimbSever(1);
+      if (!this._lastCompletedState) recordSumpLimbSever(1);
     });
     this._eventUnsubs.push(offSpawn, offKill, offSever);
   }
@@ -1563,9 +1728,9 @@ export class SumpDirector {
       waypoints: t1Stops,
       gateWaypointIndex: 0,
       gateWaypoints: { 0: 'sally', 4: 'berm' },
-      hpOverride: 1600,
+      hpOverride: TRUCK_HP,
       speedScale: 0.55,
-      label: 'TRUCK 1',
+      label: 'TALLY 1',
     });
     truck1.combatHold = true;
 
@@ -1577,9 +1742,9 @@ export class SumpDirector {
       waypoints: t2Stops,
       gateWaypointIndex: 0,
       gateWaypoints: { 0: 'sally', 4: 'berm' },
-      hpOverride: 1600,
+      hpOverride: TRUCK_HP,
       speedScale: 0.55,
-      label: 'TRUCK 2',
+      label: 'TALLY 2',
     });
     truck2.combatHold = true;
 
@@ -1825,6 +1990,8 @@ export class SumpDirector {
       this._misprintBodyPivot.updateMatrixWorld(true);
     }
     this._misprintCableRig?.reset();
+    for (const pane of this.brokenGlass) pane.visible = true;
+    this.brokenGlass.length = 0;
     for (const lamp of this._tallowLamps) {
       lamp.setLit(true);
     }

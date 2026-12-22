@@ -10,6 +10,7 @@
  *   `yard.ts`     the Pad, the yard, Line One with its glacis, wire and sally frames.
  *   `spoil.ts`    the heaps, the berm and its cut, the drain, the burnt Docket.
  *   `eastRim.ts`  the trench, its banks and outfalls, the East Rim deck and the breach.
+ *   `scenery.ts`  what has no collider: the skyline tips, the pour, crust, ruts, stains, ash and the wear on every surface.
  *   `pit.ts`      the Lip, the adit, the ramp, the gate and its lock, the pit and the Lid.
  * The moving leaf of every gate in `GATES` is the mission's (`campaign/doors.ts`); the map builds what it runs in.
  */
@@ -23,6 +24,7 @@ import { authorRimLip, authorRimRamp, authorRimSump } from './pit';
 import {
   COVER_LINES, GATES, PIT, PLAYER_SPAWNS, rampY, ROADS, SPACES, SUMP_RIM_ANCHORS, SUMP_RIM_BOUNDS, SUMP_RIM_FELL_OUT_Y, SUMP_RIM_PLACES, TIAMAT_LEAP,
 } from './plan';
+import { authorRimScenery, rimScenery } from './scenery';
 import { authorRimSpoil } from './spoil';
 import { authorRimLine, authorRimYard } from './yard';
 
@@ -37,8 +39,9 @@ const TINT: Readonly<Record<string, readonly [number, number, number]>> = {
   ramp: [0.3, 0.32, 0.36], apron: [0.3, 0.32, 0.36], lock: [0.34, 0.24, 0.22], trench: [0.24, 0.22, 0.1], eastrim: [0.2, 0.22, 0.26], pit: [0.08, 0.08, 0.1],
 };
 
-function start(spec: MapSpec): void {
+function start(k: Kit, spec: MapSpec): void {
   spec.reactor = null;
+  rimScenery(k, spec);
   spec.killY = SUMP_RIM_FELL_OUT_Y;
   spec.plan = {
     fills: SPACES.map(s => ({ x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1, rgb: TINT[s.id] ?? [0.2, 0.2, 0.22], label: s.name })),
@@ -51,7 +54,7 @@ export const SUMP_RIM_STAGES = [
   {
     label: 'Grading the Rim & raising the wall',
     run: (k: Kit, spec: MapSpec) => {
-      start(spec);
+      start(k, spec);
       authorRimGround(k, spec);
       STAGES_BUILT.add(spec);
     },
@@ -67,7 +70,14 @@ export const SUMP_RIM_STAGES = [
       authorRimRamp(k, spec);
     },
   },
-  { label: 'Opening the Sump', run: (k: Kit) => authorRimSump(k) },
+  {
+    label: 'Opening the Sump',
+    run: (k: Kit) => {
+      authorRimSump(k);
+      // Last: it wears and weathers everything the other stages built.
+      authorRimScenery(k);
+    },
+  },
 ] as const;
 
 /** Tightest first, so `zoneAt` names the smallest place a point is in. */

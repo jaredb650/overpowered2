@@ -127,7 +127,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.council,
     'deadpan',
     V.council,
-    'The 14th Recoveries are pinned on Line One with two gun trucks. Reinforce the Western Approach, breach The Spoil, descend the Haul Ramp, and terminate the blockage in the Kettle.',
+    'You are attached to the 14th Recoveries to clear the Western Approach, descend the Haul Ramp, and terminate the blockage in the Kettle.',
   ),
   line(
     M.rim,
@@ -135,7 +135,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.tiamat,
     'orders',
     V.tiamat,
-    'HAHAHA! THE LITTLE RED-GOGGLES RAT IS HEADED INTO THE SUMP! TRY NOT TO DIE ON LINE ONE, CONTRACTOR — IF ANYTHING BIG CRAWLS OUT OF THAT PIT, I AM DROPPING STRAIGHT OUT OF ORBIT FOR IT!',
+    'HAHAHA! THE LITTLE RED-GOGGLES RAT IS BACK ON MY CHANNEL!',
   ),
   line(
     M.rim,
@@ -143,7 +143,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.council,
     'deadpan',
     V.council,
-    'Tiamat, remain on orbital standby until heavy contact is confirmed. Contractor: underground losses are non-refundable.',
+    'Contractor: surface air support is leased per sortie. Underground losses are non-refundable.',
   ),
 
   // Section 2: flyin (5 lines)
@@ -153,7 +153,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'orders',
     V.airLead,
-    'Packmule One orbiting Line One! Man that door gun and pour fire into the husk horde down below — the 14th Recoveries are getting swarmed!',
+    'Packmule One circling the basin rim! Man that door gun!',
   ),
   line(
     M.rim,
@@ -162,22 +162,6 @@ export const SUMP_LINES: readonly SumpLine[] = [
     'urgent',
     V.airRadio,
     "14th Recoveries to Packmule! We're holding the parapet with two gun trucks, but the husks just keep pouring out of The Spoil — rake that slope!",
-  ),
-  line(
-    M.rim,
-    'mission.sump.rim.ledger.flyin_wing',
-    SP.ledger,
-    'orders',
-    V.ledger,
-    "LEDGER on tactical net. Endless waves of husks pushing Line One from the slag heaps. Dump everything you've got from the door gun until touchdown.",
-  ),
-  line(
-    M.rim,
-    'mission.sump.rim.radio.flyin_drones',
-    SP.radio,
-    'urgent',
-    V.airRadio,
-    'Another massive wave boiling over the south ridge! Keep that door gun hot, Packmule — chew them up before we hit the pad!',
   ),
   line(
     M.rim,
@@ -203,7 +187,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'urgent',
     V.airRadio,
-    'Bombers charging the parapet! Glowing fuel tanks running straight at our trench — shoot those tanks before they reach the line!',
+    'Bombers on the slope! Shoot those tanks!',
   ),
   line(
     M.rim,
@@ -211,7 +195,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'orders',
     V.ledger,
-    'New contact on the parapets — Bile Spitters! Stay out of their green acid pools and shoot the glowing sacs on their backs to melt the husks around them.',
+    'Bile Spitters! Stay out of their green acid pools and shoot the glowing sacs on their backs to melt the husks around them.',
   ),
   line(
     M.rim,
@@ -223,37 +207,21 @@ export const SUMP_LINES: readonly SumpLine[] = [
   ),
   line(
     M.rim,
-    'mission.sump.rim.council.line_docket_fee',
-    SP.council,
-    'deadpan',
-    V.council,
-    'Reminder: salvaged rotary ordnance from downed Packmule airframes remains Bureau property. Return the Trommel intact or forfeit four hundred credits.',
-  ),
-  line(
-    M.rim,
     'mission.sump.rim.ledger.line_clear',
     SP.ledger,
     'orders',
     V.ledger,
-    'Line One is clear! Sally gates are opening — Truck One and Truck Two are rolling into The Spoil. Push up with the gun trucks!',
+    'Line One is clear. Tally One and Tally Two are pushing into The Spoil — move up behind the armor.',
   ),
 
   // Section 4: spoil (7 lines)
-  line(
-    M.rim,
-    'mission.sump.rim.ledger.spoil_strike_1',
-    SP.ledger,
-    'orders',
-    V.ledger,
-    'Gun trucks are through the sally gates! Stay with Truck One and Truck Two as they fight through the slag heaps.',
-  ),
   line(
     M.rim,
     'mission.sump.rim.radio.spoil_skitters',
     SP.radio,
     'urgent',
     V.airRadio,
-    'Grate blew under Truck Two! Skitters pouring straight out of the drain — sweep around the gun truck!',
+    'Grate blew under Tally Two! Skitters pouring straight out of the drain!',
   ),
   line(
     M.rim,
@@ -265,19 +233,11 @@ export const SUMP_LINES: readonly SumpLine[] = [
   ),
   line(
     M.rim,
-    'mission.sump.rim.ledger.spoil_warrant_help',
-    SP.ledger,
-    'urgent',
-    V.ledger,
-    'Bile Spitters on the north berm lobbing acid! Watch the green puddles and clear the slag heaps so we can open the Berm Cut!',
-  ),
-  line(
-    M.rim,
     'mission.sump.rim.radio.spoil_rocket',
     SP.radio,
     'orders',
     V.airRadio,
-    "Rocket Launcher on that burnt truck ahead! Grab it — sensors are picking up two huge signatures climbing onto The Lip!",
+    "Rocket Launcher on that burnt Docket ahead! Grab it — the sensor array's picking up something huge climbing the Haul Ramp!",
   ),
   line(
     M.rim,
@@ -293,7 +253,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'orders',
     V.ledger,
-    'The Spoil is clear! Berm Cut is open — push through onto The Lip!',
+    'Push through to the Lip!',
   ),
 
   // Section 5: lip_juggernaut (5 lines)
@@ -303,7 +263,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'urgent',
     V.airRadio,
-    "TWO JUGGERNAUTS ON THE LIP! Hold the gun trucks back — we can't take two of those monsters at once!",
+    "TWO JUGGERNAUTS ON THE LIP! Fall back — we can't take two of them!",
   ),
   line(
     M.rim,
@@ -311,7 +271,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.tiamat,
     'orders',
     V.tiamat,
-    'STAND ASIDE, LITTLE CLONE! DROPPING FROM ORBIT — THAT ONE IS MINE!',
+    'STAND ASIDE, LITTLE CLONE! THAT ONE IS MINE!',
   ),
   line(
     M.rim,
@@ -319,7 +279,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.tiamat,
     'orders',
     V.tiamat,
-    'HAHAHA! SOFT AS WET CARDBOARD! Now I am stepping back — show me what four hundred credits can do against the other one, little bug!',
+    'HAHAHA! SOFT AS WET CARDBOARD! YOUR TURN ON THE OTHER ONE, LITTLE BUG!',
   ),
   line(
     M.rim,
@@ -327,7 +287,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'urgent',
     V.ledger,
-    "Tiamat's holding fire to watch! One Juggernaut still standing on The Lip — hit it with that Rocket Launcher and keep moving!",
+    "One Juggernaut still standing on the Lip! Hit it with that Rocket Launcher and crack the chest plate — keep moving so it can't corner you!",
   ),
   line(
     M.rim,
@@ -523,7 +483,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'urgent',
     V.airRadio,
-    "Tether cable's whipping it down the middle belt! We just lost two Bailiffs on the west rail — six left! Cut that last winch!",
+    'We just lost two Bailiffs on the west rail — six left! Cut that last winch!',
   ),
   line(
     M.works,
@@ -532,14 +492,6 @@ export const SUMP_LINES: readonly SumpLine[] = [
     'smug',
     V.remainder,
     'Good... you know how to trim your own meat. Walk past the glass now. Count the rest of you.',
-  ),
-  line(
-    M.works,
-    'mission.sump.works.council.misprint_cleared',
-    SP.council,
-    'deadpan',
-    V.council,
-    'Batch 7712-Zero written off. Two Bailiff replacements billed to Form 7743-R. Proceed through the Vat Observation Walkway.',
   ),
 
   // Section 9: vat_gallery (5 lines)
@@ -565,7 +517,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.remainder,
     'hushed',
     V.remainder,
-    'Look in the glass, seven-seven-one-two. `{kills}` fresh bodies you sent down our chutes tonight... hanging right beside every spare face that failed inspection.',
+    'So many fresh bodies... `{kills}` you sent down our chutes tonight.',
   ),
   line(
     M.works,
@@ -690,14 +642,6 @@ export const SUMP_LINES: readonly SumpLine[] = [
     'orders',
     V.airRadio,
     'All five on the Freight Lift! Slam the gate — dropping to Sub-Level Three!',
-  ),
-  line(
-    M.works,
-    'mission.sump.works.council.drop_attenuation',
-    SP.council,
-    'deadpan',
-    V.council,
-    'Notice: neural signal attenuation increasing below thirty metres. Continue to Sector Zero.',
   ),
 
   // Map 2 Redeploy Pool (3 lines)
@@ -937,7 +881,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.remainder,
     'irritated',
     V.remainder,
-    'Its eye is the only light in the room... watch the floor when it sweeps!',
+    'Watch the floor when it sweeps!',
   ),
   line(
     M.deep,
@@ -945,15 +889,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.remainder,
     'hushed',
     V.remainder,
-    'You broke the big iron too. Good. The bulkhead is open. Follow the gold down the Throat. We are waiting at the bottom.',
-  ),
-  line(
-    M.deep,
-    'mission.sump.deep.council.press_handoff',
-    SP.council,
-    'deadpan',
-    V.council,
-    'Proceeding to Sector Zero... telemetry carrier degrading rapidly... terminate the blockage in the Kettle.',
+    'You broke the big iron too. Good. Follow the gold down the Throat.',
   ),
 
   // Map 3 Redeploy Pool (3 lines)
@@ -994,14 +930,6 @@ export const SUMP_LINES: readonly SumpLine[] = [
     'hushed',
     V.remainder,
     "Down the Throat... warm down here, isn't it? Two of your black-coats walked down ahead of you. They stayed with us.",
-  ),
-  line(
-    M.kettle,
-    'mission.sump.kettle.clone_haywire.throat_dormant',
-    SP.cloneHaywire,
-    'hushed',
-    V.cloneHaywire,
-    'SEVEN-SEVEN-ONE-TWO... END... OF... LINE...',
   ),
   line(
     M.kettle,
@@ -1207,7 +1135,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.council,
     'deadpan',
     V.council,
-    'Form 7743-R is marked resolved. Deductions applied for eight Bailiffs, one Levy tank, and three Bore airstrikes. Packmule descending the shaft now — board the ramp.',
+    'Form 7743-R is marked resolved. Deductions applied for eight Bailiffs, and three Bore airstrikes. Packmule descending the shaft now — board the ramp.',
   ),
   line(
     M.kettle,
@@ -1306,6 +1234,10 @@ export const SUMP_REDEPLOY_LINES_BY_MAP: Readonly<Record<SumpMapId, readonly str
   ],
 });
 
+/** The radio's other two voices: on its own it is the Packmule's pilot. */
+const BAILIFFS = ['14th Recoveries', 'Bailiffs // Squad net'] as const;
+const NEWS = ['Brine News', 'Cage monitor'] as const;
+
 /**
  * Converts a map's Sump lines into `Mission.lines` (`Line[]`).
  * Note: `ledger`, `remainder`, `angel`, and `clone_haywire` are cast to `Speaker` here;
@@ -1317,5 +1249,6 @@ export function sumpMissionLines(map: SumpMapId): readonly Line[] {
     speaker: entry.speaker as Speaker,
     emotion: entry.emotion,
     text: entry.text,
+    from: entry.id.includes('.cage_news') ? NEWS : entry.voiceId === V.airRadio ? BAILIFFS : undefined,
   }));
 }

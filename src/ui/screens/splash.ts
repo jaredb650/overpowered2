@@ -3,6 +3,7 @@
  * had it, and the reason it survives here. After a contract switch the same click also takes the mouse and starts the
  * run, since the page load that changed the map cost the player their gesture.
  */
+import { DESCENT, dressDescent } from '../../campaign/sump/curtain';
 import { ACTIVE, takeDeploy } from '../../contracts/select';
 import type { Ctx } from '../../core/contracts';
 import { div, span } from '../dom';
@@ -23,7 +24,10 @@ export class SplashScreen implements Screen {
 
   open(nav: Nav): void {
     const deploy = takeDeploy();
-    if (deploy) this.go.textContent = `Click to deploy: ${ACTIVE.def.name}`;
+    if (deploy && DESCENT) {
+      this.go.textContent = 'Click to continue';
+      dressDescent(this.el, DESCENT, this.go);
+    } else if (deploy) this.go.textContent = `Click to deploy: ${ACTIVE.def.name}`;
     // An invite link skips the splash for its password page: typing the password or pressing Join is the gesture audio needs.
     else if (INVITE) {
       this.ctx.audio.music?.('menu');

@@ -77,3 +77,12 @@
 
 .ld-reports { position: absolute; bottom: 3rem; left: 6rem; right: 6rem; font-size: 1.25rem; color: var(--steel); }
 .ld-report-off { font: inherit; color: var(--cold); border: 0; background: none; text-decoration: underline; cursor: pointer; }
+
+/* --- Going down a level: The Sump's maps load behind the steel curtain they left through (campaign/sump/curtain.ts) --- */
+
+.scr-descent { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px; cursor: pointer; }
+.scr-descent.scr-loading { cursor: progress; }
+.scr-descent .ld-pour { height: 6px; margin-top: 0; }
+.scr-descent .ld-row { margin-top: 0.5rem; }
+.scr-descent .ld-pct { font-size: 1.6rem; }
+.scr-descent .sp-go { position: static; display: inline-block; }

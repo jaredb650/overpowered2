@@ -124,6 +124,37 @@ function rocketBody(): THREE.BufferGeometry {
   ]);
 }
 
+/** The siege rocket (`rocketSiege`), drawn at `TUNING.rocketSiege.size`: a wide drum of a warhead on a thin motor, fins open. */
+function siegeRocketBody(): THREE.BufferGeometry {
+  const parts = [
+    rotated(new THREE.CylinderGeometry(0.042, 0.042, 0.3, 14), 0, -0.15, 0),
+    rotated(new THREE.CylinderGeometry(0.036, 0.052, 0.05, 14), 0, -0.325, 0),
+    rotated(new THREE.CylinderGeometry(0.122, 0.042, 0.07, 20), 0, 0.035, 0),
+    rotated(new THREE.CylinderGeometry(0.122, 0.122, 0.2, 20), 0, 0.17, 0),
+    rotated(new THREE.CylinderGeometry(0.084, 0.122, 0.09, 20), 0, 0.315, 0),
+    rotated(new THREE.CylinderGeometry(0.026, 0.084, 0.075, 20), 0, 0.3975, 0),
+    rotated(new THREE.CylinderGeometry(0.01, 0.014, 0.06, 10), 0, 0.465, 0),
+  ];
+  const fin = new THREE.Shape();
+  fin.moveTo(0, 0.036);
+  fin.lineTo(0.12, 0.036);
+  fin.lineTo(0.05, 0.15);
+  fin.lineTo(-0.02, 0.15);
+  for (let i = 0; i < 6; i++) {
+    const blade = new THREE.ExtrudeGeometry(fin, { depth: 0.008, bevelEnabled: false });
+    parts.push(blade.translate(0, 0, -0.004).rotateZ(Math.PI / 2).translate(0, -0.29, 0).rotateY(i * Math.PI / 3));
+  }
+  return mergedLit(parts);
+}
+
+/** Its bands, in the warhead's colour. */
+function siegeRocketBand(): THREE.BufferGeometry {
+  return mergedLit([
+    rotated(new THREE.CylinderGeometry(0.1255, 0.1255, 0.02, 20), 0, 0.245, 0),
+    rotated(new THREE.CylinderGeometry(0.1255, 0.1255, 0.012, 20), 0, 0.09, 0),
+  ]);
+}
+
 /**
  * The Rocket's thermobaric round (`rocketThermo`): a fat blunt canister of fuel where the rocket has a pointed nose, a
  * standoff probe ahead of it, a waist behind and the same fins. Nose along +Y, as `rocketBody`.
@@ -353,7 +384,7 @@ export class ProjectileVisuals {
     | 'bombHeBody' | 'bombHeFins' | 'bombHeBand'
     | 'bombNapalmBody' | 'bombNapalmBand'
     | 'bombThermoBody' | 'bombThermoBand'
-    | 'thermoRocket' | 'thermoRocketBand' | 'interceptor'
+    | 'thermoRocket' | 'thermoRocketBand' | 'siegeRocket' | 'siegeRocketBand' | 'siegeFlare' | 'interceptor'
     | 'bombChuteCanopy' | 'bombChuteLines',
     Layer
   >;
@@ -382,6 +413,13 @@ export class ProjectileVisuals {
       // The thermobaric rocket: a dark blunt canister with amber hazard bands, so it reads as another round on any screen.
       thermoRocket: layer(thermoRocketBody(), metal(0x2a3038, 0.5, 0.5, 0x0c0e11), CAPACITY.rocket),
       thermoRocketBand: layer(thermoRocketBand(), basic(hdr(0xffa020, 1.9)), CAPACITY.rocket),
+      siegeRocket: layer(siegeRocketBody(), metal(0x6d7048, 0.35, 0.5, 0x14150d), 16),
+      siegeRocketBand: layer(siegeRocketBand(), basic(hdr(0xffa020, 1.5)), 16),
+      // Seen from behind for its whole flight: round, with a white-hot heart inside the orange.
+      siegeFlare: layer(mergedLit([
+        rotated(new THREE.ConeGeometry(0.052, 0.5, 24, 1, true), 0, 0, 0), rotated(new THREE.ConeGeometry(0.03, 0.34, 20, 1, true), 0, -0.08, 0),
+        rotated(new THREE.ConeGeometry(0.017, 0.2, 16, 1, true), 0, -0.15, 0),
+      ]), basic(hdr(0xffa030, 2.6), { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), 16),
       flare: layer(new THREE.ConeGeometry(0.1, 0.5, 6), basic(hdr(0xffa030, 5), { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), CAPACITY.rocket),
       shell: layer(new THREE.CylinderGeometry(0.019, 0.033, 0.9, 8), basic(hdr(0xffce8a, 3)), CAPACITY.shell),
       grenade: layer(new THREE.IcosahedronGeometry(0.11, 1), basic(hdr(0x3a4a3a, 1)), CAPACITY.grenade),
@@ -548,6 +586,9 @@ export class ProjectileVisuals {
         if (p.quiver.active && p.quiver.round.sam) {
           this.put(L.interceptor, pos, this.quat, k, k, k);
           this.put(L.thermoRocketBand, pos, this.quat, k * 0.69, k, k * 0.69);
+        } else if (p.siege) {
+          this.put(L.siegeRocket, pos, this.quat, k, k, k);
+          this.put(L.siegeRocketBand, pos, this.quat, k, k, k);
         } else if (p.thermo) {
           this.put(L.thermoRocket, pos, this.quat, k, k, k);
           this.put(L.thermoRocketBand, pos, this.quat, k, k, k);
@@ -567,7 +608,7 @@ export class ProjectileVisuals {
         }
         // The flare points back along the path, flickering only through its length.
         this.spin.setFromUnitVectors(Y, this.dir.negate());
-        this.put(L.flare, pos.addScaledVector(this.dir, 0.4 * k), this.spin, k, (0.8 + Math.random() * 0.7) * k, k);
+        this.put(p.siege ? L.siegeFlare : L.flare, pos.addScaledVector(this.dir, (p.siege ? 0.58 : 0.4) * k), this.spin, k, (0.8 + Math.random() * 0.7) * k, k);
         break;
       }
       case 'shell':

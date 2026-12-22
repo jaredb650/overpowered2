@@ -5,7 +5,7 @@ Update this file when the state below changes.
 
 ## Live vs local
 
-- **Quiver mods 2 (branch `feat/quiver-mods-2`, 2026-12-22): push-ready, NOT merged into `dev` and NOT pushed.** Seventeen new mods, an
+- **Quiver mods 2 (branch `feat/quiver-mods-2`, 2026-12-22): on `dev` and live, not yet played by the owner.** Seventeen new mods, an
   ending of its own for every warhead on a right click, the SAM as the jumbo of each. `docs/notes/weapons.md`, "The Quiver's second
   batch". Nobody has played it: every number is a first guess. All its sounds are the game's own, re-pitched.
 

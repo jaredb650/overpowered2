@@ -8,8 +8,9 @@ import { ACTIVE } from '../contracts/select';
 import { customLoadoutUnlocked, recordCampaignBeaten, recordMissionWin } from '../contracts/unlocks';
 import { importRetry } from '../core/chunkRetry';
 import { isGuest } from '../core/coop';
+import type { RunReport } from '../ui/runreport';
 import { setMissionCorpseCap } from '../ui/settings';
-import type { CampaignSystem, MissionResult } from './events';
+import type { CampaignSystem, CarriedTally, MissionResult } from './events';
 import { outpostWarmup } from './outpost/warmup';
 import { GameHost } from './host';
 import { CampaignHud } from './hud';
@@ -28,6 +29,7 @@ interface GameHandle {
 interface MissionDirector {
   readonly bossHud?: CampaignSystem['bossHud'];
   readonly training?: CampaignSystem['training'];
+  readonly carried?: CarriedTally | null;
   update(dt: number): void;
   ensureBuilt?(): void;
   clear?(): void;
@@ -130,6 +132,7 @@ async function loadDirectorFactory(id: string): Promise<DirectorFactory | null> 
     return (ctx, runner, ui, host) => {
       const sp = new SumpDirector(ctx, runner, ui, () => host.film.playing, { squad: host.squadMen });
       host.sumpCall = (name, arg) => { sp.call(name, arg); };
+      host.carriesOn = () => sp.carriesOn;
       return sp;
     };
   }
@@ -150,9 +153,9 @@ export class Campaign implements CampaignSystem {
   private readonly resetViaClear: boolean;
   result: MissionResult | null = null;
 
-  constructor(private readonly ctx: Ctx, source: Mission, makeDirector: DirectorFactory | null) {
+  constructor(private readonly ctx: Ctx, source: Mission, makeDirector: DirectorFactory | null, refit: (mission: Mission) => Mission = m => m) {
     // The lobby handoff is available before Game constructs ctx.coop.
-    const mission = missionForDeployment(source, !!resumedMatch);
+    const mission = refit(missionForDeployment(source, !!resumedMatch));
     for (const problem of validateMission(mission)) console.warn(`[campaign] ${mission.id}: ${problem}`);
     if (mission.id === 'outpost' || mission.id === 'foreclosure') this.warmup = outpostWarmup(mission);
     this.ui = new CampaignHud(ctx);
@@ -242,7 +245,11 @@ export class Campaign implements CampaignSystem {
   /** The mission's numbers so far, as the complete screen and the co-op board show them. */
   tally(): MissionResult {
     const { mission, elapsed, deaths } = this.runner;
-    return { title: mission.title, seconds: elapsed, deaths, vehicles: this.vehicles, unlocked: false };
+    const up = this.director?.carried;
+    return {
+      title: up?.title ?? mission.title, seconds: elapsed + (up?.seconds ?? 0), deaths: deaths + (up?.deaths ?? 0),
+      vehicles: this.vehicles + (up?.vehicles ?? 0), unlocked: false,
+    };
   }
 
   restart(): boolean {
@@ -255,7 +262,11 @@ export class Campaign implements CampaignSystem {
     const { mission } = this.runner;
     const id = ACTIVE.def.id;
     const eligible = !START_BEAT && !ACTIVE.def.training && !customLoadoutUnlocked(id);
-    if (!START_BEAT) recordMissionWin(id);
+    if (!START_BEAT) {
+      recordMissionWin(id);
+      // The co-op lobby lists the chain by its first map, which no longer counts as won on the way down.
+      if (id === 'sump_kettle') recordMissionWin('sump');
+    }
     this.result = {
       ...this.tally(),
       unlocked: mission.unlocks === true && !START_BEAT && recordCampaignBeaten(),
@@ -294,6 +305,11 @@ export class Campaign implements CampaignSystem {
     } else {
       this.vehicles = 0;
       this.result = null;
+      const up = this.director?.carried;
+      if (up) {
+        this.ctx.progression.resume(up.score, up.kills, up.headshots);
+        (this.ctx.hud as unknown as { report?: RunReport }).report?.resume(up);
+      }
       this.runner.start(this.training ? this.training.start(START_BEAT) : START_BEAT);
     }
   }
@@ -320,5 +336,9 @@ export async function createActiveCampaign(ctx: Ctx, id: string): Promise<Campai
       ...(id === 'sump_rim' || id === 'sump_kettle' ? ['tiamat'] : []),
     ]),
   ]);
+  if (SUMP_IDS.has(id)) {
+    const { missionWithCarriedGuns } = await importRetry(() => import('./sump/kit'));
+    return new Campaign(ctx, source, makeDirector, missionWithCarriedGuns);
+  }
   return new Campaign(ctx, source, makeDirector);
 }

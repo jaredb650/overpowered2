@@ -122,10 +122,10 @@ function tunnel(k: Kit): void {
     }
   }
   g.tint(1);
-  // Gold coming up: dim at the top, strong at the door.
+  // Gold coming up: dim at the top, strong at the door, in pools a stride apart.
   for (let i = 2; i < N; i += 4) {
     const p = at(i, 0, 3.5);
-    k.light(p[0], p[1], p[2], i === 10 || i === 22 ? GLOW.moon : GLOW.gold, 12 + (30 * i) / N, 10);
+    k.light(p[0], p[1], p[2], i === 10 || i === 22 ? GLOW.moon : i % 8 === 2 ? GLOW.ember : GLOW.gold, 14 + (20 * i) / N, 6.5);
   }
 }
 
@@ -265,7 +265,7 @@ function door(k: Kit): void {
   for (const side of [-1, 1]) g.bevel(side * (P.half - 0.07), D.height / 2, D.at[2], 0.07, D.height / 2, 0.3, 0.02);
   g.bevel(0, D.height - 0.07, D.at[2], P.half, 0.07, 0.3, 0.02);
   g.tint(1);
-  k.light(0, 3.6, D.at[2] - 0.5, GLOW.gold, 34, 10);
+  k.light(0, 3.6, D.at[2] - 0.5, GLOW.gold, 24, 6);
 }
 
 export function authorThroat(k: Kit): void {

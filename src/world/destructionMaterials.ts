@@ -198,7 +198,7 @@ const ARMOR_ORDNANCE = new Set<string>([
 ]);
 
 const SIEGE_ORDNANCE = new Set<string>([
-  'bomb', 'howitzer', 'frame_howitzer', 'ac130_105mm', 'ac130_bomb',
+  'bomb', 'howitzer', 'rocket_siege', 'frame_howitzer', 'ac130_105mm', 'ac130_bomb',
   'hazard_chain', 'breach_charge', 'hydraulic_overload',
   'warthog_bomb', 'harrier_bomb', 'hornet_bomb', 'raptor_bomb', 'lancer_bomb',
   'warthog_thermobaric', 'harrier_thermobaric', 'lancer_thermobaric',
@@ -332,6 +332,7 @@ const MATERIAL_DAMAGE_MATRIX: Readonly<Record<StructuralMaterial, Readonly<Parti
 /** Exact legacy per-source multipliers preserved for tuning parity on ordnance & explosives. */
 export const DESTRUCTION_SOURCE_MULT: Readonly<Record<string, number>> = {
   howitzer: 8.0,
+  rocket_siege: 8.0,
   satchel: 3.2,
   frame_howitzer: 8.0,
   ac130_105mm: 8.0,

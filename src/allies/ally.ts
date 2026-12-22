@@ -58,6 +58,8 @@ export class Ally implements Vitals, Foe {
   essential = false;
   /** Frontline invasion troop: dies directly at 0 HP without a downed/revive state or HUD kill-feed spam. */
   expendable = false;
+  /** Only a scene may kill him (`AllySystem.lose` and `kill`): he goes down like anyone, and gets himself up. */
+  spared = false;
   /** Optional scripted sprint destination (e.g. boarding a parked jet); overrides cover/follow steering until cleared. */
   scriptedGoal: THREE.Vector3 | null = null;
   /** On the gun now: `mount.occupant` is him. */
@@ -123,7 +125,7 @@ export class Ally implements Vitals, Foe {
     this.mount = null;
     this.detached = this.inTransit = false;
     this.essential = false;
-    this.expendable = false;
+    this.expendable = this.spared = false;
     this.scriptedGoal = null;
     this.manning = false;
     this.target = null;

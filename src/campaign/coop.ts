@@ -49,6 +49,7 @@ export const OPS = {
   vehicle: host('The host\'s vehicles, drawn on guests by the vehicles lane (net/world/vehicles.ts)'),
   boss: host('An enemy: the snapshot'),
   health: host('A question about an enemy'),
+  arrived: host('A question about an enemy'),
   rounds: host('A question: the lowest count among the players who own the gun (guests report theirs)'),
   give: shared('A gun handed to every player; part of the kit a late joiner gets'),
   grenades: shared('Grenades handed to every player; part of the kit'),

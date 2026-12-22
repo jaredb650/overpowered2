@@ -83,7 +83,7 @@ export class FakeHost implements MissionHost {
   release(tag: string): void {
     this.log.push(`release ${tag}`);
   }
-  sweep(tag?: string): void {
+  sweep(tag?: string, _unseen?: boolean): void {
     this.log.push(tag ? `sweep ${tag}` : 'sweep');
   }
   drill(tag: string, drill: string): boolean {
@@ -98,6 +98,9 @@ export class FakeHost implements MissionHost {
   }
   boss(tag: string): void {
     this.log.push(`boss ${tag}`);
+  }
+  arrived(): boolean {
+    return true;
   }
   health(): number {
     return this.bodies;

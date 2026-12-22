@@ -536,6 +536,12 @@ const CASES = [
     expect: launcher({ more(s, w, ok) {
       ok(s.sent.round >= 2 && w.drawn.round === s.sent.round, `both twin-tube rockets fired and arrived (${s.sent.round} and ${w.drawn.round})`, { sent: s.sent, drawn: w.drawn });
     } }) },
+  { id: 'rocket-siege', weapon: 'rocket', mods: ['rocketSiege'], fire: { tap: 80 }, settle: 3000, shotAt: 420,
+    expect: launcher({ more(s, w, ok) {
+      ok(s.sent.round >= 1 && w.drawn.round === s.sent.round, `the siege rocket left and arrived (${s.sent.round} and ${w.drawn.round})`, { sent: s.sent, drawn: w.drawn });
+      ok(n(w.log.sounds, 'hellfire_rocket_blast') >= 1, 'its own blast is heard on the watcher', w.log.sounds);
+      ok(n(w.log.sounds, 'rocket_explosion') === 0, 'it is not heard as a plain rocket', w.log.sounds);
+    } }) },
   { id: 'rocket-bunker', weapon: 'rocket', mods: ['rocketBunker'], set: { alt: true }, fire: { tap: 80 }, settle: 2200, shotAt: 360,
     expect: launcher({ more(s, w, ok) {
       ok(n(w.log.fx, 'bunkerRound') === n(s.log.fx, 'bunkerRound') && n(w.log.fx, 'bunkerRound') >= 1, `the round flies as a bunker-buster (${n(s.log.fx, 'bunkerRound')} and ${n(w.log.fx, 'bunkerRound')})`, w.log.fx);

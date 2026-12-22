@@ -266,6 +266,8 @@ export interface Projectile {
   /** Rocket bunker buster (`rocketBunker`): pierces 1 wall and detonates on far side. */
   bunker: boolean;
   bunkerBreached: boolean;
+  /** The Rocket's oversize round (`rocketSiege`), with whichever warhead. */
+  siege: boolean;
   /** Rocket tripwire (`rocketTripwire`): sticks to wall, arms laser beam, detonates when enemy crosses. */
   tripwire: boolean;
   tripArmed: boolean;
@@ -298,7 +300,7 @@ function createProjectile(): Projectile {
     initialFuse: 0, lastClinkAt: -Infinity, thrownBack: false, thrower: 0, returnedNet: 0, awaiting: false, awaitLeft: 0, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
     lanceMod: null, arcClock: 0, prevPosition: new THREE.Vector3(), noCombo: false,
-    tandem: false, tandemFired: false, bunker: false, bunkerBreached: false,
+    tandem: false, tandemFired: false, bunker: false, bunkerBreached: false, siege: false,
     tripwire: false, tripArmed: false, tripEnd: new THREE.Vector3(), tripDir: new THREE.Vector3(), tripLen: 0,
     shooter: null, spawnOrigin: new THREE.Vector3(), creditOwner: null,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
@@ -539,6 +541,7 @@ export class Projectiles {
     p.tandem = spec.tandem ?? false;
     p.tandemFired = false;
     p.bunker = spec.bunker ?? false;
+    p.siege = spec.siege ?? false;
     p.bunkerBreached = false;
     p.tripwire = spec.tripwire ?? false;
     p.tripArmed = false;
@@ -557,7 +560,10 @@ export class Projectiles {
         pitch: p.thermobaric ? 0.72 : p.napalm ? 1.38 : p.chute ? 1.04 : 1.28,
         doppler: true,
       }) ?? null)
-      : null;
+      : p.siege
+        // Slow enough to be heard coming: a low motor roar that goes with it.
+        ? (this.ctx.audio?.startLoop?.('frame_thrust_loop', { position: p.position, volume: 0.5, pitch: 0.6, doppler: true }) ?? null)
+        : null;
     p.cosmetic = spec.cosmetic ?? false;
     p.netId = netId;
     p.laser = spec.laser ?? ROCKET_LASER;
@@ -638,6 +644,7 @@ export class Projectiles {
     p.thermo = false;
     p.tandem = false;
     p.tandemFired = false;
+    p.siege = false;
     p.bunker = false;
     p.bunkerBreached = false;
     p.tripwire = false;
@@ -695,7 +702,13 @@ export class Projectiles {
         i = Math.min(i, this.live.length);
         continue;
       }
-      if (p.whistleLoop) {
+      if (p.whistleLoop && p.siege) {
+        p.whistleLoop.setPosition(p.position);
+        if (p.resting) {
+          p.whistleLoop.stop(0.1);
+          p.whistleLoop = null;
+        }
+      } else if (p.whistleLoop) {
         // Classic falling aerial bomb pitch drop as it accelerates down toward impact.
         const fallFrac = clamp(p.age / 2.8, 0, 1);
         const startPitch = p.thermobaric ? 0.72 : p.napalm ? 1.38 : p.chute ? 1.04 : 1.28;
@@ -1612,6 +1625,7 @@ export class Projectiles {
     spec.thermo = false;
     spec.tandem = false;
     spec.bunker = false;
+    spec.siege = p.siege;
     spec.tripwire = false;
     spec.aerialCluster = false;
     spec.thermobaric = false;
@@ -1747,7 +1761,9 @@ export class Projectiles {
     const c = this.ctx;
     const dir = this.dir;
     const t = TUNING.rocketBunker;
-    const thickness = wallExit(c.physics, wall.point, dir, t.maxWallThickness, this.exit, this.exitNormal);
+    // A siege rocket's reach is past what any bullet's wall test looks for (PENETRATION.maxWall), so it brings its own limit.
+    const deep = p.siege ? TUNING.rocketSiege.maxWallThickness : t.maxWallThickness;
+    const thickness = wallExit(c.physics, wall.point, dir, deep, this.exit, this.exitNormal, deep);
     if (thickness < 0) return false;
     p.bunkerBreached = true;
     // Entry punch on the near face.
@@ -1761,8 +1777,9 @@ export class Projectiles {
     c.fx.sparks(this.exit, this.exitNormal, 12, 0xffaa44);
     // Step clear of the far face without clipping into a second wall immediately behind it.
     const probeStart = this.w.copy(this.exit).addScaledVector(dir, 0.04);
-    const second = c.physics.raycast(probeStart, dir, t.exitDepth, CG.World);
-    const pushOut = second ? Math.max(0.08, second.distance * 0.5) : t.exitDepth;
+    const depth = p.siege ? TUNING.rocketSiege.exitDepth : t.exitDepth;
+    const second = c.physics.raycast(probeStart, dir, depth, CG.World);
+    const pushOut = second ? Math.max(0.08, second.distance * 0.5) : depth;
     p.position.copy(this.exit).addScaledVector(dir, pushOut);
     this.explode(p, this.exitNormal);
     p.live = false;
@@ -1794,20 +1811,21 @@ export class Projectiles {
     if (direct && direct.alive) {
       this.combat.strike(direct, center, back, dir, undefined, 'chest', t.precursorDamage, o);
     }
-    const n = c.enemies.query(center, t.precursorRadius, this.tripTargets) || 0;
+    const reach = p.siege ? TUNING.rocketSiege.precursorRadius : t.precursorRadius;
+    const n = c.enemies.query(center, reach, this.tripTargets) || 0;
     for (let i = 0; i < n; i++) {
       const e = this.tripTargets[i]!;
       if (!e.alive || e === direct) continue;
       const to = this.want.subVectors(e.center, center);
       const dist = to.length();
-      if (dist > t.precursorRadius) continue;
+      if (dist > reach) continue;
       if (dist > 1e-3) to.divideScalar(dist);
       else to.copy(dir);
       const o2 = this.combat.strikeOptions('explosive', p.source);
       o2.force = 4;
       o2.pierces = true;
       o2.quiet = true;
-      o2.reach = Math.max(0.01, dist / t.precursorRadius);
+      o2.reach = Math.max(0.01, dist / reach);
       this.combat.strike(e, e.center, back, to, undefined, 'chest', t.precursorDamage, o2);
     }
     this.tripTargets.length = 0;
@@ -2465,7 +2483,8 @@ export class Projectiles {
     c.fx.ring(at, UP, '#ffaa38', Math.max(isRocket ? 5.2 : 3.6, p.blastRadius * 1.15));
     c.fx.sparks(at, dir, isRocket ? 36 : 26, '#ffc864');
     c.render.lights.flash(at, '#ffaa38', isRocket ? 24 : 18, isRocket ? 16 : 12, 0.1);
-    const radius = isRocket ? TUNING.rocketAirburst.shrapnelRange : TUNING.oicw.shrapnelRadius;
+    const S = p.siege ? TUNING.rocketSiege : TUNING.rocketAirburst;
+    const radius = isRocket ? S.shrapnelRange : TUNING.oicw.shrapnelRadius;
     if (p.cosmetic || p.ghost) {
       if (isRocket) {
         const sprays = 8;
@@ -2483,9 +2502,9 @@ export class Projectiles {
       }
       return;
     }
-    const maxHits = isRocket ? TUNING.rocketAirburst.shrapnelCount : TUNING.oicw.shrapnelMaxTargets;
+    const maxHits = isRocket ? S.shrapnelCount : TUNING.oicw.shrapnelMaxTargets;
     const frag = this.airburstFrag;
-    frag.damage = isRocket ? TUNING.rocketAirburst.shrapnelDamage : TUNING.oicw.shrapnelDamage;
+    frag.damage = isRocket ? S.shrapnelDamage : TUNING.oicw.shrapnelDamage;
     frag.source = p.source || (isRocket ? 'rocket' : 'bodkin');
     frag.team = p.team;
     frag.maxDistance = radius;
@@ -2572,7 +2591,7 @@ export class Projectiles {
       return;
     }
     if (p.wp) {
-      this.wp.spawn(p.position, `${p.source}_wp`, p.cosmetic);
+      this.wp.spawn(p.position, `${p.source}_wp`, p.cosmetic, p.siege ? TUNING.rocketSiege.cloud : 1);
       if (p.cosmetic) return;
     }
     if (p.napalm) {
@@ -2600,7 +2619,8 @@ export class Projectiles {
     b.radius = p.blastRadius;
     b.damage = p.blastDamage;
     b.kind = p.blastKind;
-    b.source = p.source;
+    // Its own name, so walls, vehicles and the score know the siege blast from a plain rocket's.
+    b.source = p.siege && p.blastKind === 'siege' && p.source === 'rocket' ? 'rocket_siege' : p.source;
     b.trick = p.trick;
     if (!b.trick && p.sticky && p.stuckEnemy) {
       b.trick = !p.stuckEnemy.alive || p.stuckEnemy.uid !== p.stuckEnemyUid ? 'corpseStick'
