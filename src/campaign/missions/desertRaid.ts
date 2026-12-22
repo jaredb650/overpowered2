@@ -14,7 +14,7 @@
  *   7. the_plane     — The corridor behind the slamming doors, then Quist himself: five endings
  *   8. exfil         — Forecourt convoy arrival, live cuffed Quist escort (with stragglers & crush/shot handling), eastern canyon bypass chase & town-flattening ending cutscene
  */
-import type { Loadout, Mission, Step } from '../types';
+import type { Loadout, Mission, Step, Trigger } from '../types';
 import { LINES, REDEPLOY_LINES } from './desertRaid.lines';
 import { CUTSCENES, DOORS, MARKS, ROUTES, ZONES } from './desertRaid.places';
 
@@ -30,6 +30,9 @@ const RAID_LOADOUT: Loadout = {
   grenades: 4,
   chip: 'thermal',
 };
+
+/** Somebody who runs straight through the Warren and on. The next section picks him up wherever he has got to. */
+const PAST_THE_WARREN: readonly Trigger[] = [{ zone: 'pumpTrigger' }, { zone: 'sewer' }, { zone: 'terracesEntry' }];
 
 export const DESERT_RAID: Mission = {
   id: 'desert_raid',
@@ -207,7 +210,7 @@ export const DESERT_RAID: Mission = {
         say('tiamat.warren.enter'),
         { do: 'objective', id: 'street_gun', text: 'Get round the side of the heavy gun pinning the avenue', at: 'streetGun' },
         { do: 'hint', text: 'That .50 covers the avenue and nothing else. Go round it through the shacks. Grenades and satchels open walls; rifle fire does not.', seconds: 9 },
-        { do: 'until', when: { any: [{ signal: 'dr:street_gun_out' }, { signal: 'dr:bounty' }] } },
+        { do: 'until', when: { any: [{ signal: 'dr:street_gun_out' }, { signal: 'dr:bounty' }, ...PAST_THE_WARREN] } },
         { do: 'done', id: 'street_gun' },
         { do: 'objective', id: 'push_warren', text: 'Fight north through the Warren to the Pump Yard', at: 'pumpEntry' },
         {
@@ -216,10 +219,7 @@ export const DESERT_RAID: Mission = {
             any: [
               { all: [{ signal: 'dr:bounty' }, { zone: 'pumpApproach' }, { any: [{ kills: 10 }, { after: 40 }] }] },
               { cleared: ['warren_south', 'warren_west_roof', 'warren_east_alley', 'warren_gunner', 'warren_bounty_w', 'warren_bounty_e', 'warren_bounty_n', 'warren_truck_crew'] },
-              // Somebody who runs straight past all of it. The next section picks him up wherever he has got to.
-              { zone: 'pumpTrigger' },
-              { zone: 'sewer' },
-              { zone: 'terracesEntry' },
+              ...PAST_THE_WARREN,
             ],
           },
         },
@@ -232,9 +232,14 @@ export const DESERT_RAID: Mission = {
           when: { all: [{ after: 14 }, { not: { signal: 'dr:bounty' } }] },
           run: [say('tiamat.warren.minigun', { within: 12, unless: 'dr:bounty' })],
         },
+        // The tower's guard, on their marks while there is still a town between them and him.
+        {
+          when: { all: [{ signal: 'dr:bounty' }, { kills: 11 }] },
+          run: [{ do: 'squad', tag: 'pump_tower_guard', men: ['trooper', 'gunner', 'brute', 'trooper', 'warden'], at: 'pumpTowerGuard', orders: 'hold', ensure: true }],
+        },
         // The turn: a year of water for a head, and the whole town comes down the avenue, a truck with it, through whatever is in the way.
         {
-          when: { any: [{ zone: 'warrenMid' }, { signal: 'dr:street_gun_out' }, { cleared: ['warren_south', 'warren_east_alley'] }] },
+          when: { any: [{ zone: 'warrenMid' }, { signal: 'dr:street_gun_out' }, { all: [{ cleared: ['warren_south', 'warren_east_alley'] }, { after: 25 }] }] },
           run: [
             { do: 'signal', name: 'dr:bounty' },
             say('quist.warren.bounty', { now: true }),
@@ -284,8 +289,8 @@ export const DESERT_RAID: Mission = {
           mods: ['flailHeavy', 'flailAp', 'flailStock', 'flailHolo', 'flailLam', 'flailBox', 'flailBolt'],
           label: 'FLAIL MG42 SPEC (HOLO + LIGHTENED BOLT)',
         },
-        // The tower's guard come in by the street arch, and stand where it will land.
-        { do: 'squad', tag: 'pump_tower_guard', men: ['trooper', 'gunner', 'brute', 'trooper', 'warden'], at: 'pumpTowerGuard', ensure: true },
+        // The tower's guard stand where it will land.
+        { do: 'squad', tag: 'pump_tower_guard', men: ['trooper', 'gunner', 'brute', 'trooper', 'warden'], at: 'pumpTowerGuard', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'pump_west', men: ['trooper', 'gunner', 'warden', 'riot'], at: 'pumpWest', ensure: true },
         { do: 'squad', tag: 'pump_east', men: ['trooper', 'riot', 'sniper', 'gunner'], at: 'pumpEast', ensure: true },
         say('tiamat.pump.enter'),
@@ -363,7 +368,8 @@ export const DESERT_RAID: Mission = {
         { do: 'squad', tag: 'perch_e', men: ['sniper'], at: 'perchEast', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'perch_nw', men: ['sniper'], at: 'perchNorthWest', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'perch_ne', men: ['sniper'], at: 'perchNorthEast', orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'terrace_courtyard', men: ['trooper', 'gunner', 'riot', 'trooper', 'brute'], at: 'terraceCourtyard', ensure: true },
+        { do: 'squad', tag: 'terrace_courtyard', men: ['trooper', 'gunner', 'riot'], at: 'terraceCourtyard', ensure: true },
+        { do: 'squad', tag: 'terrace_court_e', men: ['trooper', 'brute'], at: 'terraceCourtEast', ensure: true },
         { do: 'squad', tag: 'terrace_tents_mid', men: ['trooper', 'gunner', 'trooper', 'gunner', 'warden'], at: 'terraceTentsMid', orders: 'hold', ensure: true },
         say('quist.terraces.mock'),
         say('tiamat.terraces.start'),
@@ -375,7 +381,7 @@ export const DESERT_RAID: Mission = {
       ],
       cues: [
         {
-          when: { any: [{ zone: 'terraceMidZone' }, { cleared: 'terrace_courtyard' }] },
+          when: { any: [{ zone: 'terraceMidZone' }, { cleared: ['terrace_courtyard', 'terrace_court_e'] }] },
           run: [
             { do: 'release', tag: 'terrace_tents_mid' },
             { do: 'squad', tag: 'cliff_ropes', men: ['trooper', 'gunner', 'trooper', 'trooper'], at: 'terraceCliff', ensure: true },
@@ -402,7 +408,7 @@ export const DESERT_RAID: Mission = {
       start: [
         { do: 'callins', held: true },
         { do: 'call', name: 'chip', arg: 'thermal' },
-        { do: 'call', name: 'dr.leave', arg: 'perch_w,perch_e,perch_nw,perch_ne,terrace_tents_mid,terrace_courtyard,cliff_ropes,terrace_upper_guard' },
+        { do: 'call', name: 'dr.leave', arg: 'perch_w,perch_e,perch_nw,perch_ne,terrace_tents_mid,terrace_courtyard,terrace_court_e,cliff_ropes,terrace_upper_guard' },
         { do: 'threat', level: 7, grade: 'veteran' },
         { do: 'music', state: 'hard' },
         { do: 'banner', text: 'THE SALT CAVE', sub: 'THE CISTERN TUNNELS // SUBTERRANEAN PUSH' },
@@ -478,11 +484,12 @@ export const DESERT_RAID: Mission = {
         { do: 'drop', item: 'health', at: 'planeDropHealth' },
         { do: 'drop', item: 'ammo', at: 'planeBayAmmo' },
         { do: 'drop', item: 'health', at: 'planeBayHealth' },
+        // The bay first: it is the one he can see into.
+        { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'gunner', 'trooper'], at: 'planeForecourtGuard', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'plane_forecourt_e', men: ['riot', 'gunner'], at: 'planeForecourtEast', orders: 'hold', ensure: true },
         { do: 'release', tag: 'plane_forecourt' },
         { do: 'release', tag: 'plane_forecourt_e' },
-        { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'hold', ensure: true },
         { do: 'call', name: 'dr.planeStart' },
         say('tiamat.plane.enter'),
         { do: 'objective', id: 'corner_quist', text: 'Storm the Cargo Plane and corner Hadrek Quist at the tail', at: 'quistTail' },
@@ -503,10 +510,12 @@ export const DESERT_RAID: Mission = {
             { do: 'wait', seconds: 0.7 },
             { do: 'squad', tag: 'plane_bay2', men: ['brute', 'warden', 'gunner', 'riot'], at: 'planeBay2', orders: 'hold', ensure: true },
             say('tiamat.door1.locked'),
+            { do: 'wait', seconds: 2.3 },
+            { do: 'signal', name: 'dr:bay2_in' },
           ],
         },
         {
-          when: { all: [{ signal: 'dr:door1_slam' }, { any: [{ cleared: 'plane_bay1' }, { signal: 'dr:door1_open' }] }] },
+          when: { all: [{ signal: 'dr:bay2_in' }, { any: [{ cleared: 'plane_bay1' }, { signal: 'dr:door1_open' }] }] },
           run: [
             { do: 'wait', seconds: 0.8 },
             { do: 'door', door: 'plane.door1', open: 1, seconds: 1.0 },
@@ -527,10 +536,12 @@ export const DESERT_RAID: Mission = {
             { do: 'wait', seconds: 0.7 },
             { do: 'squad', tag: 'plane_tail_guard', men: ['warden', 'brute', 'gunner'], at: 'planeTailGuard', orders: 'hold', ensure: true },
             say('tiamat.door2.locked'),
+            { do: 'wait', seconds: 1.8 },
+            { do: 'signal', name: 'dr:tail_in' },
           ],
         },
         {
-          when: { all: [{ signal: 'dr:door2_slam' }, { any: [{ cleared: 'plane_bay2' }, { signal: 'dr:door2_open' }] }] },
+          when: { all: [{ signal: 'dr:tail_in' }, { any: [{ cleared: 'plane_bay2' }, { signal: 'dr:door2_open' }] }] },
           run: [
             { do: 'wait', seconds: 0.8 },
             { do: 'door', door: 'plane.door2', open: 1, seconds: 1.0 },

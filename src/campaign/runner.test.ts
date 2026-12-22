@@ -451,6 +451,25 @@ describe('the radio, with lines that take their time', () => {
     expect(host.speaking).toBeNull();
   });
 
+  it('takes a set piece\'s own lines into the same queue, says them again when asked again, and nothing while the player is down', () => {
+    const { host, run, said } = slow([{ id: 'a', title: 'A', start: [{ do: 'say', line: 'one' }], until: { after: 99 } }]);
+    run.voice('two');
+    expect(host.said).toEqual(['one']);
+    expect(run.quiet).toBe(false);
+    said();
+    expect(host.said).toEqual(['one', 'two']);
+    run.voice('three', true);
+    expect(host.said).toEqual(['one', 'two', 'three']);
+    said();
+    expect(run.quiet).toBe(true);
+    run.voice('two');
+    expect(host.said).toEqual(['one', 'two', 'three', 'two']);
+    said();
+    run.down();
+    run.voice('one');
+    expect(host.said).toHaveLength(4);
+  });
+
   it('cuts in only with something to say: a heard order without `again` leaves the radio alone', () => {
     const { host, run, step } = slow([{
       id: 'a',

@@ -69,7 +69,7 @@ export const MARKS: Readonly<Record<string, Mark>> = {
 
   // ---- Section 3: Warren ----
   warrenSouthPost: { at: [-22.5, 0, 39.5], yaw: Math.PI },
-  warrenWestRoof: { at: [-17.5, 3.6, 9.2], yaw: Math.PI },
+  warrenWestRoof: { at: [-22, 3.6, 11.5], yaw: Math.PI },
   warrenEastAlley: { at: [21.5, 0, 22.5], yaw: Math.PI },
   warrenGunCrew: { at: [18.6, 0, 21.8], yaw: Math.PI },
   warrenBountyWest: { at: [-34, 0, 2], yaw: Math.PI * 0.75 },
@@ -85,8 +85,8 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   // ---- Section 4: Pump Yard & Storm Sewer ----
   pumpWest: { at: [-28, 0, -33], yaw: Math.PI },
   pumpEast: { at: [25.5, 0, -43], yaw: Math.PI },
-  // Through the street arch and in under the tank.
-  pumpTowerGuard: { at: [10.5, 0, -59.5], yaw: Math.PI },
+  // Under the tank, where it will land.
+  pumpTowerGuard: { at: [0, 0, -50], yaw: Math.PI },
   sewerSump: { at: [1.6, PUMP_YARD.sewerFloorY, -35.4], yaw: Math.PI },
   sewerGallery: { at: [-4, PUMP_YARD.sewerFloorY, -54], yaw: Math.PI },
   sewerExitGuard: { at: [0, PUMP_YARD.sewerFloorY, -72], yaw: Math.PI },
@@ -96,7 +96,8 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   perchEast: { at: [HIGH_TERRACES.towers[1]![0], 3.6, HIGH_TERRACES.towers[1]![2]], yaw: Math.PI },
   perchNorthWest: { at: [HIGH_TERRACES.towers[4]![0], 7.2, HIGH_TERRACES.towers[4]![2]], yaw: Math.PI },
   perchNorthEast: { at: [HIGH_TERRACES.towers[5]![0], 7.2, HIGH_TERRACES.towers[5]![2]], yaw: Math.PI },
-  terraceCourtyard: { at: [-25, 0, -98.8], yaw: Math.PI },
+  terraceCourtyard: { at: [-21, 0, -100.2], yaw: Math.PI },
+  terraceCourtEast: { at: [-13, 0, -94], yaw: Math.PI },
   terraceTentsMid: { at: [31, HIGH_TERRACES.tier2Y, -120], yaw: Math.PI },
   terraceCliff: { at: [ROPES[0]!.from[0], ROPES[0]!.from[1], ROPES[0]!.from[2]], yaw: Math.PI / 2 },
   terraceUpperGuard: { at: [24.5, HIGH_TERRACES.tier3Y, -143], yaw: Math.PI },
@@ -104,9 +105,9 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   // ---- Section 6: Salt Cave (floor y = -2.5) ----
   caveMouthWest: { at: [-9.6, SALT_CAVE.floorY, -158], yaw: Math.PI },
   caveMouthEast: { at: [9.6, SALT_CAVE.floorY, -158], yaw: Math.PI },
-  caveChamberMain: { at: [-10.2, SALT_CAVE.floorY, -178], yaw: Math.PI },
-  caveChamberEast: { at: [8.8, SALT_CAVE.floorY, -188], yaw: Math.PI },
-  caveExitAmbush: { at: [9, SALT_CAVE.floorY, -191], yaw: Math.PI },
+  caveChamberMain: { at: [-10.8, SALT_CAVE.floorY, -180], yaw: Math.PI },
+  caveChamberEast: { at: [7.8, SALT_CAVE.floorY, -190], yaw: Math.PI },
+  caveExitAmbush: { at: [8.5, SALT_CAVE.floorY, -189.5], yaw: Math.PI },
 
   // ---- Section 7: Crashed Cargo Plane (Plane Canyon z = -208 -> -266) ----
   planeForecourtGuard: { at: [-8.5, 0, -224], yaw: Math.PI },
@@ -121,7 +122,7 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   // ---- Ammo & Medkit Drops ----
   warrenDropAmmo: { at: [-8, 0, 42], yaw: 0 },
   warrenDropHealth: { at: [-9, 0, 26], yaw: 0 },
-  warrenRoofAmmo: { at: [-15.6, 3.6, 23.6], yaw: 0 },
+  warrenRoofAmmo: { at: [-15.2, 3.6, 23], yaw: 0 },
   warrenNorthHealth: { at: [5, 0, -7], yaw: 0 },
   pumpDropAmmo: { at: [-10, 0, -20], yaw: 0 },
   pumpDropHealth: { at: [12, 0, -22], yaw: 0 },

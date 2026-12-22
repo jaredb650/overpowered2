@@ -1,5 +1,5 @@
 /**
- * The Salt Cave's light is the garrison's, and it can be taken from them. Seven miners' lamps hang down the middle of it. Shoot one and the
+ * The Salt Cave's light is the garrison's, and it can be taken from them. Six miners' lamps hang down the middle of it. Shoot one and the
  * cave is that much darker; Quist throws the breaker on four of them himself when the player reaches the middle. In the dark the men at the
  * far end stop waiting and come (`dr:cave_dark`): the player has a thermal chip, and they have numbers.
  *
@@ -13,7 +13,7 @@ import type { MissionRunner } from '../runner';
 
 /** Where `cave.ts` hangs them. */
 export const CAVE_LAMPS: readonly (readonly [number, number, number])[] = [
-  [0, 4.1, -152], [-2.5, 4.2, -160], [2.5, 4.2, -168], [0, 4.2, -176], [-2.5, 4.2, -184], [2.5, 4.2, -192], [0, 4.1, -198],
+  [0, 3.6, -153], [-2.5, 3.9, -160.5], [2.5, 3.9, -167.6], [-1, 4, -176], [-2.5, 3.9, -184.6], [2.5, 3.9, -191.6],
 ];
 /** Lamps out before they come for him in the dark. */
 export const DARK_AT = 4;
@@ -56,8 +56,8 @@ export class CaveLamps {
     for (const [x, y, z] of CAVE_LAMPS) {
       this.colliders.push(physics?.addStaticBox?.(_v.set(x, y, z), new THREE.Vector3(0.36, 0.22, 0.36), null, 'metal') ?? null);
       // A dead lamp's glass, over the map's lit one.
-      const shade = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.29, 0.37), new THREE.MeshStandardMaterial({ color: '#15110d', roughness: 0.35, metalness: 0.2 }));
-      shade.position.set(x, y - 0.06, z);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.21, 8), new THREE.MeshStandardMaterial({ color: '#15110d', roughness: 0.35, metalness: 0.2 }));
+      shade.position.set(x, y + 0.01, z);
       shade.visible = false;
       render.scene.add(shade);
       this.shades.push(shade);

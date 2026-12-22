@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import type { PostureName } from '../../characters/animation/postures';
 import { CG, type Ctx, type DamageInfo } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
+import type { EnemyManager } from '../../enemies/EnemyManager';
+import { Route } from '../../enemies/outpost/routes';
 import { stripQuistGear, styleQuistNpc } from './saltbloods';
 
 export type SightingId = 'pumpStation' | 'terraceLedge' | 'caveExit';
@@ -21,10 +23,11 @@ interface Sighting {
 
 const RUN = 7.4;
 export const SIGHTINGS: Readonly<Record<SightingId, Sighting>> = {
-  // Behind the pump station's window, then out of its west door, round the tower and up the street that is about to be shut.
+  // In front of the pump station with the whole yard watching him, then round the back of it and away behind the east cisterns. Not by the
+  // street: the tower may be lying in it by then. (Not on its roof either: from the yard its parapet hides all but his hat.)
   pumpStation: {
-    path: [[18.4, 0, -34.7], [17.6, 0, -36], [14.6, 0, -36], [9, 0, -44], [4.5, 0, -51], [3, 0, -57], [9, 0, -61], [13, 0, -61]],
-    near: 17, seconds: 13,
+    path: [[14.6, 0, -32.6], [14.8, 0, -41], [22, 0, -48.5], [27, 0, -50.5], [40, 0, -50.5], [40.4, 0, -44]],
+    near: 13, seconds: 13,
   },
   // On the lip of the second terrace, looking down at the ladder head.
   terraceLedge: {
@@ -39,6 +42,7 @@ export const SIGHTINGS: Readonly<Record<SightingId, Sighting>> = {
 };
 
 const _v = new THREE.Vector3();
+const _to = new THREE.Vector3();
 const _back = new THREE.Vector3(0, 0, 1);
 const _down = new THREE.Vector3(0, -1, 0);
 
@@ -47,8 +51,11 @@ export class QuistSightings {
   private uid = 0;
   private sighting: Sighting | null = null;
   private leg = 0;
+  /** The soldiers' own way to the next point, round whatever is standing there today. Empty: straight at it. */
+  private readonly way = new Route();
   private clock = 0;
   private running = false;
+  private waited = 0;
   private unmark: (() => void) | null = null;
 
   constructor(private readonly ctx: Ctx) {}
@@ -83,6 +90,7 @@ export class QuistSightings {
     this.leg = 0;
     this.clock = 0;
     this.running = false;
+    this.waited = 0;
     this.place(start[0], start[1], start[2], 0, 0, 0);
     this.posture('stand');
     this.unmark = this.ctx.hud?.follow ? this.ctx.hud.follow(e.center, 'HADREK QUIST', '#ff9c38') : null;
@@ -104,7 +112,17 @@ export class QuistSightings {
     if (!this.body || this.running) return;
     this.running = true;
     this.leg = 1;
+    this.plan();
     this.posture('flee');
+  }
+
+  private plan(): void {
+    this.way.clear();
+    const to = this.sighting?.path[this.leg];
+    const routes = (this.ctx.enemies as unknown as EnemyManager).outpost?.routes;
+    if (!to || !this.body || !routes?.ready) return;
+    if (!routes.find(this.body.position, _to.set(...to), this.way)) this.way.clear();
+    else this.way.next = 1;
   }
 
   private place(x: number, y: number, z: number, yaw: number, vx: number, vz: number): void {
@@ -135,19 +153,30 @@ export class QuistSightings {
     }
     const to = s.path[this.leg];
     if (!to) {
-      this.clear();
+      // The end of the route is a place nobody should be able to see. If somebody can, he keeps his head down until they cannot.
+      this.waited += dt;
+      _v.copy(e.center).sub(player.eye);
+      const far = _v.length();
+      if (this.waited > 6 || far > 12 && this.ctx.physics.raycast(player.eye, _v.divideScalar(far), far - 0.6, CG.World)) this.clear();
+      else this.place(e.position.x, e.position.y, e.position.z, e.yaw, 0, 0);
       return;
     }
-    const dx = to[0] - e.position.x, dz = to[2] - e.position.z, d = Math.hypot(dx, dz);
+    const { way } = this;
+    const via = way.next < way.count;
+    const tx = via ? way.x[way.next]! : to[0], ty = via ? way.y[way.next]! : to[1], tz = via ? way.z[way.next]! : to[2];
+    const dx = tx - e.position.x, dz = tz - e.position.z, d = Math.hypot(dx, dz);
     const step = RUN * dt;
     if (d <= step + 0.05) {
+      if (via) way.next++;
+      if (way.next < way.count) return;
       this.leg++;
+      this.plan();
       return;
     }
     const x = e.position.x + (dx / d) * step, z = e.position.z + (dz / d) * step;
     // Stairs and ramps: his feet go where the floor is, and between two heights of it if there is none to be found.
     const floor = this.ctx.physics.raycast(_v.set(x, e.position.y + 1.1, z), _down, 3, CG.World);
-    const y = floor ? e.position.y + 1.1 - floor.distance : e.position.y + (to[1] - e.position.y) * Math.min(1, step / d);
+    const y = floor ? e.position.y + 1.1 - floor.distance : e.position.y + (ty - e.position.y) * Math.min(1, step / d);
     this.place(x, y, z, Math.atan2(dx, dz), (dx / d) * RUN, (dz / d) * RUN);
   }
 

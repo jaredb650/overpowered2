@@ -49,7 +49,12 @@ export const TOWER_CHARGE_HP = 45;
 /** Seconds from a leg giving way to the whole thing going over. */
 export const TOWER_TEETER = 0.55;
 /** Where the tank and its legs land: anyone in here as they do is under it. */
-export const TOWER_FOOTPRINT = { x: 4.8, z0: -58, z1: -43.5, y: 4 } as const;
+export const TOWER_FOOTPRINT = { x: 4.8, z0: -56.5, z1: -42, y: 4 } as const;
+/**
+ * How it lies: on its side, the feet kicked back 2.7 m and up as the legs fold, so the tank rests on the street at z = -51. Turned about
+ * the middle of its base it went down until half the tank was in the ground, and hung through the roof of the sewer.
+ */
+export const TOWER_LIES = { angle: -Math.PI * 0.492, up: 3.5, back: 2.7 } as const;
 
 /** Cargo Plane chase trigger Z thresholds derived directly from `CARGO_PLANE` in `plan.ts`. */
 export const QUIST_RAMP_TRIGGER_Z = CARGO_PLANE.rampZ - 2;
@@ -1069,6 +1074,9 @@ export class DesertSetpieces implements SetpiecesController {
       [[cx, cy + 2.6, cz], [8.5, 2.8, 3.6]],
       [[cx - 9.5, cy + 2.2, cz], [3.5, 2.4, 3.2]],
       [[cx + 9.5, cy + 2.2, cz], [3.5, 2.4, 3.2]],
+      // The two legs lying on the ground, waist high: something to get behind, and over.
+      [[cx - 2.7, cy + 0.5, cz + 9.4], [0.34, 0.5, 5.2]],
+      [[cx + 2.7, cy + 0.5, cz + 9.4], [0.34, 0.5, 5.2]],
     ];
     for (const [pos, half] of specs) {
       const col = this.ctx.physics.addStaticBox(
@@ -1077,7 +1085,7 @@ export class DesertSetpieces implements SetpiecesController {
         null,
         'metal',
       );
-      this.ctx.physics.markNoClimb?.(col);
+      if (half[1] > 1) this.ctx.physics.markNoClimb?.(col);
       this.rubbleColliders.push(col);
     }
   }
@@ -1464,6 +1472,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.sewerBeaconSuppressed = false;
     this.sewer?.light();
     if (this.towerDropped) return;
+    this.yardFlood?.ready();
     this.towerArmed = true;
   }
 
@@ -1487,6 +1496,14 @@ export class DesertSetpieces implements SetpiecesController {
     this.ctx.hud?.feed?.("QUIST'S OWN CHARGE TOOK THE LEG OUT — THE TOWER IS GOING NORTH", '#ffc14a');
   }
 
+  /** 0 standing, 1 down. */
+  private leanTower(k: number): void {
+    if (!this.towerPivot) return;
+    const [x, y, z] = PUMP_YARD.towerBase;
+    this.towerPivot.rotation.set(TOWER_LIES.angle * k, 0, 0);
+    this.towerPivot.position.set(x, y + TOWER_LIES.up * k * k, z + TOWER_LIES.back * k);
+  }
+
   /** The tower as it lies for everything after the pump yard: down, the street shut, the wave long gone. No bang, no shake, no notice. */
   settleWaterTower(): void {
     this.ensureBuilt();
@@ -1494,7 +1511,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.towerDropped = this.towerImpacted = true;
     this.towerArmed = this.towerCollapsing = false;
     this.teeter = 0;
-    if (this.towerPivot) this.towerPivot.rotation.x = -Math.PI * 0.485;
+    this.leanTower(1);
     if (this.towerCharges) this.towerCharges.visible = false;
     if (this.towerRubbleGroup) this.towerRubbleGroup.visible = true;
     this.removeTowerLegColliders();
@@ -1556,10 +1573,7 @@ export class DesertSetpieces implements SetpiecesController {
     if (this.towerCollapsing) {
       this.towerFallElapsed += dt;
       const u = clamp(this.towerFallElapsed / TOWER_FALL_DURATION);
-      const angle = -Math.pow(u, 2.2) * (Math.PI * 0.485);
-      if (this.towerPivot) {
-        this.towerPivot.rotation.set(angle, 0, 0);
-      }
+      this.leanTower(Math.pow(u, 2.2));
 
       if (!this.towerCreakPlayed && u >= 0.35) {
         this.towerCreakPlayed = true;
@@ -1585,9 +1599,7 @@ export class DesertSetpieces implements SetpiecesController {
   private onWaterTowerImpact(): void {
     this.towerCollapsing = false;
     this.towerImpacted = true;
-    if (this.towerPivot) {
-      this.towerPivot.rotation.x = -Math.PI * 0.485;
-    }
+    this.leanTower(1);
     if (this.towerRubbleGroup) {
       this.towerRubbleGroup.visible = true;
     }
@@ -3164,7 +3176,7 @@ export class DesertSetpieces implements SetpiecesController {
 
     this.removeStreetRubbleColliders();
     if (this.towerRubbleGroup) this.towerRubbleGroup.visible = false;
-    if (this.towerPivot) this.towerPivot.rotation.set(0, 0, 0);
+    this.leanTower(0);
 
     for (const pole of this.poles) {
       pole.pulseTimer = 0;
