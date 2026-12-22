@@ -30,7 +30,7 @@ export class SumpTargets {
   private readonly tmp = new THREE.Vector3();
   private column?: RAPIER.Collider;
 
-  constructor(private readonly ctx: Ctx, kettle: boolean) {
+  constructor(private readonly ctx: Ctx, kettle: boolean, private readonly read = (label: string): string => label) {
     this.objects = ctx.world.objects!;
     this.previousHit = this.objects.colliderHitHandler;
     this.previousBlast = this.objects.blastHandler;
@@ -157,7 +157,9 @@ export class SumpTargets {
     marker.style.top = (50 - 50 * v.y / scale) + '%';
     marker.style.setProperty('--aim', Math.atan2(-v.y, v.x) + 'rad');
     marker.style.setProperty('--hp', Math.max(0, fraction * 100) + '%');
-    if (marker.textContent !== label) marker.textContent = label;
+    // The visor may be made to show something else for a moment (the Remainder's signal bleed).
+    const shown = this.read(label);
+    if (marker.textContent !== shown) marker.textContent = shown;
   }
 
   private prune(): void {

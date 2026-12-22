@@ -28,14 +28,18 @@ import {
   SUMP_SIGNALS,
   SUMP_VARIANTS,
 } from '../ids';
-import { say, squad, sweep, reached, during } from './script';
-import { SUMP_REDEPLOY_LINES_BY_MAP, sumpMissionLines } from '../lines';
+import { before, during, reached, say, squad, sweep } from './script';
+import { sumpMissionLines } from '../lines';
 
 const S = SUMP_SECTIONS;
 const A = SUMP_ANCHORS.kettle;
 const C = SUMP_CALLS;
 const SIG = SUMP_SIGNALS;
 const VAR = SUMP_VARIANTS;
+
+const ROUTED = 'mission.sump.kettle.council.redeploy_1';
+const ANOTHER_ONE = 'mission.sump.kettle.remainder.redeploy_1';
+const LAST_ONE = 'mission.sump.kettle.remainder.redeploy_2';
 
 const FIRST_INTAKE = SIG.firstIntakeDown;
 const FIRST_ARM = SIG.firstArmDown;
@@ -58,6 +62,7 @@ const toDoor = (g: (typeof GATES)[keyof typeof GATES], seconds = 1.8): DoorDef =
   kind: g.kind,
   seconds,
   start: g.start,
+  seals: true,
 });
 
 const toZone = (z: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): Zone => ({
@@ -170,7 +175,8 @@ export const sumpKettleMission: Mission = {
   corpses: 28,
   loadout: KETTLE_LOADOUT,
   lines: sumpMissionLines(SUMP_MAPS.kettle),
-  redeployLines: SUMP_REDEPLOY_LINES_BY_MAP[SUMP_MAPS.kettle],
+  redeployLines: [ROUTED, ANOTHER_ONE],
+  nudge: 40,
   marks: MARKS,
   zones: ZONES,
   doors: DOORS,
@@ -203,13 +209,12 @@ export const sumpKettleMission: Mission = {
         squad('throat_dormant_b', 'dormantCloneB', ['clone_haywire'], 'ambush'),
         { do: 'banner', text: 'THE THROAT', sub: 'SECTOR ZERO   /   14TH RECOVERIES   /   0 LIVE SIGNALS' },
         { do: 'objective', id: 'descend_throat', text: 'Follow the bend to the last supply cache', at: SUMP_RACKS.throatCache },
-        say('mission.sump.kettle.remainder.throat_welcome', { unless: 'atKettle' }),
+        say('mission.sump.kettle.remainder.throat_welcome', { about: before('awake') }),
         { do: 'until', when: reached('throatCache', 'threshold', 'bossStart') },
         { do: 'objective', id: 'descend_throat', text: 'Pass the silent prints and enter the Kettle', at: 'kettleEntry' },
-        say('mission.sump.kettle.council.throat_cache', { within: 5, unless: 'atKettle' }),
+        say('mission.sump.kettle.council.throat_cache', { within: 9, about: before('atKettle') }),
         { do: 'until', when: reached('threshold', 'bossStart') },
         { do: 'signal', name: 'atKettle' },
-        say('mission.sump.kettle.clone_haywire.throat_dormant', { within: 2 }),
         { do: 'done', id: 'descend_throat' },
         { do: 'goto', beat: S.remainderBoss },
       ],
@@ -224,6 +229,7 @@ export const sumpKettleMission: Mission = {
       id: S.remainderBoss,
       title: 'The Kettle — The Remainder',
       checkpoint: { at: 'kettleEntry', loadout: KETTLE_LOADOUT },
+      redeployLines: [ROUTED, ANOTHER_ONE, LAST_ONE],
       start: [
         { do: 'callins', held: true },
         { do: 'threat', level: 9, grade: 'veteran' },
@@ -233,6 +239,7 @@ export const sumpKettleMission: Mission = {
         { do: 'roster', men: [] },
         { do: 'objective', id: 'wake_remainder', text: 'Step onto the rendering floor', at: 'hackStand' },
         { do: 'until', when: { zone: 'bossStart' } },
+        { do: 'signal', name: 'awake' },
         { do: 'done', id: 'wake_remainder' },
         { do: 'door', door: 'kettleDoor', open: 0 },
         ...sweep('throat_turned_a', 'throat_turned_b', 'throat_dormant_a', 'throat_dormant_b'),
@@ -240,8 +247,8 @@ export const sumpKettleMission: Mission = {
         { do: 'call', name: SUMP_EXTRA_CALLS.remainderWake, arg: A.remainderColumn },
         { do: 'banner', text: 'THE REMAINDER', sub: 'RECEIVING   /   HOLDFAST + REJECTED CONTRACTORS' },
         { do: 'objective', id: 'remainder', text: 'Circle the column. Shoot all three intakes when they open.' },
-        say('mission.sump.kettle.remainder.boss_p1_intro', { now: true, unless: INTAKES_END }),
-        say('mission.sump.kettle.council.boss_p1_hint', { unless: [FIRST_INTAKE, ...INTAKES_END] }),
+        say('mission.sump.kettle.remainder.boss_p1_intro', { now: true }),
+        say('mission.sump.kettle.council.boss_p1_hint', { about: before(FIRST_INTAKE, ...INTAKES_END) }),
         squad('kettle_chute_1', A.chute1, ['husk', 'husk', 'bomber', 'bloater']),
         { do: 'until', when: { signal: DEAD } },
         { do: 'done', id: 'remainder' },
@@ -254,20 +261,22 @@ export const sumpKettleMission: Mission = {
         during(FIRST_INTAKE, INTAKES_END, [
           { do: 'objective', id: 'remainder', text: 'Burn the bodies. Destroy the remaining intakes.' },
           squad('kettle_chute_2', A.chute2, ['bomber', 'husk', 'spitter', 'bomber', 'husk']),
-          say('mission.sump.kettle.remainder.boss_p1_intake_1', { within: 6, unless: INTAKES_END }),
+          say('mission.sump.kettle.remainder.boss_p1_intake_1', { about: before(...INTAKES_END) }),
           { do: 'drop', item: 'ammo', at: 'hackStand' },
         ]),
         during(SIG.remainderIntakesDown, ARMS_END, [
           { do: 'banner', text: 'ARREARS', sub: 'INTAKE FLOW   /   0 KG PER MINUTE' },
           { do: 'objective', id: 'remainder', text: 'Shoot the knots marked CUT on both arms' },
-          say('mission.sump.kettle.remainder.boss_p2_arms', { now: true, unless: ARMS_END }),
-          say('mission.sump.kettle.council.boss_p2_bleed', { unless: [FIRST_ARM, ...ARMS_END] }),
           squad('kettle_chute_3', A.chute3, ['howler', 'husk', 'husk', 'spitter']),
+          say('mission.sump.kettle.remainder.boss_p2_arms', { now: true, wait: true }),
+          // The tags go wrong as the Council says so.
+          { do: 'call', name: C.visorInterferencePulse },
+          say('mission.sump.kettle.council.boss_p2_bleed', { about: before(FIRST_ARM, ...ARMS_END) }),
         ]),
         during(FIRST_ARM, ARMS_END, [
           { do: 'objective', id: 'remainder', text: 'Sever the last arm. Jump the low sweep.' },
-          say('mission.sump.kettle.remainder.boss_p2_slam', { within: 5, unless: ARMS_END }),
-          say('mission.sump.kettle.council.boss_p2_one_left', { within: 10, unless: ARMS_END }),
+          say('mission.sump.kettle.council.boss_p2_one_left', { about: before(...ARMS_END) }),
+          say('mission.sump.kettle.remainder.boss_p2_slam', { about: before(...ARMS_END) }),
           squad('kettle_chute_4', A.chute4, ['husk', 'bomber', 'husk', 'bloater']),
         ]),
         during(SIG.remainderArmsDown, [SIG.lidOpened, DEAD], [
@@ -275,7 +284,7 @@ export const sumpKettleMission: Mission = {
           { do: 'objective', id: 'remainder', text: 'Climb the gold ribs. Break both lid brakes above the ring.' },
           { do: 'hint', text: 'Jump and mantle up the gold steps. Wall-run the rising panels on the ring.', seconds: 7 },
           say('mission.sump.kettle.remainder.boss_p3_brace', { now: true }),
-          say('mission.sump.kettle.council.boss_p3_brakes', { unless: [SIG.lidOpened, DEAD] }),
+          say('mission.sump.kettle.council.boss_p3_brakes', { about: before(SIG.lidOpened, DEAD) }),
         ]),
         {
           when: { all: [{ signal: SIG.remainderArmsDown }, { zone: 'terrace' }, { not: { signal: SIG.lidOpened } }, { not: { signal: DEAD } }] },
@@ -284,11 +293,11 @@ export const sumpKettleMission: Mission = {
         during(SIG.lidOpened, [DEAD], [
           { do: 'door', door: 'lid', open: 1 },
           { do: 'objective', id: 'remainder', text: 'Clear the center. Fire into the exposed core.' },
-          say('mission.sump.kettle.ledger.boss_p3_lid_open', { now: true }),
+          say('mission.sump.kettle.ledger.boss_p3_lid_open', { now: true, about: before(FIRST_STRIKE) }),
         ]),
         during(FIRST_STRIKE, [DEAD], [
           { do: 'objective', id: 'remainder', text: 'Shoot the core between LEDGER’s strikes' },
-          say('mission.sump.kettle.ledger.boss_p3_strike', { within: 4, unless: DEAD }),
+          say('mission.sump.kettle.ledger.boss_p3_strike', { within: 4, about: before(DEAD) }),
         ]),
       ],
     },
@@ -308,6 +317,8 @@ export const sumpKettleMission: Mission = {
         { do: 'door', door: 'lid', open: 1, seconds: 0 },
         { do: 'roster', men: [] },
         { do: 'wait', seconds: 1.5 },
+        { do: 'objective', id: 'hear_it_out', text: 'Hear the signal out' },
+        { do: 'hint', text: 'Hold {interact} to skip the transmission.', seconds: 12 },
         // Council flatlines; local visor hijack begins (gold-and-white glass)
         say('mission.sump.kettle.council.hack_cutoff', { wait: true, again: true }),
         { do: 'call', name: C.seraphimHijackStart },
@@ -330,6 +341,8 @@ export const sumpKettleMission: Mission = {
         { do: 'signal', name: SIG.seraphimHackDone },
         { do: 'goto', beat: S.extraction },
       ],
+      // The carrier beam cuts it off mid-word, as it does at the end.
+      cues: [{ when: { signal: SIG.hackSkipped }, run: [{ do: 'signal', name: SIG.seraphimHackDone }, { do: 'goto', beat: S.extraction }] }],
     },
 
     // Section 20: extraction — Bore Climb-Out & Friendly TIAMAT Flyby
@@ -347,16 +360,13 @@ export const sumpKettleMission: Mission = {
         { do: 'roster', men: [] },
         // Council punches its carrier beam down the Bore and snaps HUD violently back to grey/crimson
         { do: 'call', name: C.councilRegainControl },
+        { do: 'done', id: 'hear_it_out' },
         { do: 'banner', text: 'TELEMETRY RESTORED', sub: 'BRINE   /   1 ACTIVE ASSIGNMENT   /   FILE CORRECTED' },
         { do: 'objective', id: 'board_packmule', text: 'Climb either south rib to the ledge over the entrance', at: 'exfilLeap' },
-        say('mission.sump.kettle.council.exfil_regain'),
+        say('mission.sump.kettle.council.exfil_regain', { now: true, about: before(SIG.extractionBoarded) }),
         { do: 'call', name: C.borePackmuleExtract, arg: `${A.exfilPackmuleDrop},${A.boreCenter}` },
-        say('mission.sump.kettle.council.exfil_invoice', { unless: SIG.extractionBoarded }),
         { do: 'until', when: { signal: SIG.extractionBoarded } },
         { do: 'done', id: 'board_packmule' },
-        say('mission.sump.kettle.radio.exfil_rim_pass', { now: true }),
-        say('mission.sump.kettle.tiamat.exfil_wave'),
-        say('mission.sump.kettle.council.exfil_signoff'),
         { do: 'cutscene', id: 'kettleExfilFlyby' },
         { do: 'call', name: C.completeMission },
         { do: 'finish' },
@@ -370,8 +380,22 @@ export const sumpKettleMission: Mission = {
           ],
         },
         {
+          // It takes eight seconds to come down the Bore.
           when: { all: [{ after: 8 }, { not: { signal: SIG.extractionBoarded } }] },
-          run: [say('mission.sump.kettle.radio.exfil_ramp', { unless: SIG.extractionBoarded })],
+          run: [
+            say('mission.sump.kettle.radio.exfil_ramp', { about: before(SIG.extractionBoarded) }),
+            say('mission.sump.kettle.council.exfil_invoice', { about: before(SIG.extractionBoarded) }),
+          ],
+        },
+        {
+          // Three seconds into the film the Packmule is out of the Bore and over the East Rim.
+          when: { signal: SIG.extractionBoarded },
+          run: [
+            { do: 'wait', seconds: 3 },
+            say('mission.sump.kettle.radio.exfil_rim_pass', { now: true }),
+            say('mission.sump.kettle.tiamat.exfil_wave'),
+            say('mission.sump.kettle.council.exfil_signoff'),
+          ],
         },
       ],
     },

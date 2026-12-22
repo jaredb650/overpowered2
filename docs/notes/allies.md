@@ -157,6 +157,19 @@ E is shared. A prisoner in reach and in view keeps it. With `keyTaken` saying ye
 the squad's. A mounted gun yields to an ally the player is looking at
 (`Emplacements.update` reads `ctx.allies.focusDistance`); otherwise a gun in reach takes the press.
 
+## Never left behind
+
+`src/campaign/keepUp.ts` runs in every mission, on the player's own following men only (the list `roster` fills). One man is looked at
+every 0.1 s. A man with no floor left to walk to the player on (a scripted door shut between them) for 0.9 s, or more than 55 m back for
+5 s, is brought up beside the player (`AllySystem.bringUp`): on the player's side, on ground joined to them, and only where neither the
+place he leaves nor the place he lands can be seen by any player (`watched`: 68 degrees either side of the view, walls count, and never
+within 2.5 m). Posted, detached, scripted, carried, mounted, treating and downed men are left alone, and so are a mission's staged
+battles. Doors do their half (`doors.ts`, `docs/campaign/MISSION.md`): they wait for men who are nearly through and walk anyone out from
+under the leaf.
+
+`Ally.spared`: he goes down and gets up, and nothing in a fight finishes him. The Sump sets it on its Bailiffs, whose deaths are all
+staged (`src/campaign/sump/losses.ts`), so the count the radio gives is the count standing.
+
 ### Co-op: a friend's orders
 
 On a co-op host the same orders can come from a guest (`src/net/world/allies.ts`, `docs/notes/coop.md`, "The enemy side and every

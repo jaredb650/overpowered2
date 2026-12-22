@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import type { Ally } from '../../allies/ally';
 import { catchBailiff, type BlackoutHoist } from './blackout';
+import { Losses } from './losses';
 import type { TiamatAlly } from '../../allies/tiamat/controller';
 import type { Ctx } from '../../core/contracts';
 import type { KillEvent } from '../../core/gameplay';
@@ -53,7 +54,6 @@ import {
 } from '../../world/kit/tallowKit';
 import {
   CEIL as DEEP_CEIL,
-  COVER_LINES,
   LV as DEEP_LV,
   PRESS,
   SUMP_DEEP_ANCHORS,
@@ -65,6 +65,7 @@ import {
   SUMP_KETTLE_ANCHORS,
 } from '../../world/map/sumpKettle/plan';
 import {
+  BREACH_VATS,
   HANG as WORKS_HANG,
   LV as WORKS_LV,
   SUMP_WORKS_ANCHORS,
@@ -74,6 +75,7 @@ import { ROADS as RIM_ROADS } from '../../world/map/sumpRim/plan';
 import { AiVehicleFleet } from '../../vehicles/drive/aiDriver';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
+import type { CarriedTally } from '../events';
 import {
   MisprintBossController,
   type MisprintControllerOptions,
@@ -94,6 +96,7 @@ import {
 import {
   advanceSumpPart,
   completeSumpMission,
+  createInitialSumpChainState,
   getVatStatsBand,
   loadSumpChain,
   markSeraphimSeeded,
@@ -132,6 +135,7 @@ import {
   SUMP_MAPS,
   SUMP_MISSIONS,
   SUMP_POWER,
+  SUMP_SECTIONS,
   SUMP_SIGNALS,
   type MisprintWinchKind,
   type SumpMapId,
@@ -178,6 +182,12 @@ export const VAT_STATS_LINE_IDS = {
   kills: 'mission.sump.works.remainder.vat_stats_kills',
   limbs: 'mission.sump.works.remainder.vat_stats_limbs',
 } as const;
+
+/** The spilled main burns until the two behind it are lost and the player is well up the line. */
+const SPILL_SECONDS = 28;
+
+/** The radio, the banners and the objectives count on both trucks from Line One to the Lip. */
+const TRUCK_HP = 1e6;
 
 const VALID_DARKNESS_GRADES = new Set<string>(Object.keys(SUMP_DARKNESS_PRESETS));
 
@@ -279,6 +289,9 @@ function parseVisorPulseLevel(arg: string | undefined, pulseCount: number): 1 | 
   return pulseCount >= 2 ? 2 : 1;
 }
 
+/** Seconds the key is held. */
+const SKIP_HOLD = 0.8;
+
 function interpolateVatTemplate(template: string, kills: number, limbs: number): string {
   return template
     .replace(/`?\{kills\}`?/g, String(kills))
@@ -326,6 +339,10 @@ export class SumpDirector {
   private misprintRig: ReturnType<typeof mountMisprint> | null = null;
 
   private hoist: BlackoutHoist | null = null;
+  private readonly losses: Losses;
+  private section = '';
+  private mustering = false;
+  private skipHeld = 0;
   private spill: { at: THREE.Vector3; age: number; burst: number } | null = null;
   private _visorPulseCount = 0;
   private _hologramWallMesh: THREE.Mesh | null = null;
@@ -342,6 +359,7 @@ export class SumpDirector {
   private _boreLid: BoreLid | null = null;
   private _lidBrakes: LidBrake[] = [];
   private _remainderModel: RemainderModel | null = null;
+  private readonly brokenGlass: THREE.Object3D[] = [];
   private _lidOpenProgress = 0;
   private _lidShudderTime = 0;
   private _rimFleet: AiVehicleFleet | null = null;
@@ -357,6 +375,8 @@ export class SumpDirector {
 
   // Chain & telemetry tracking
   private _bailiffsAlive: number = SUMP_INITIAL_BAILIFFS;
+  /** What the maps above this one add to the mission's bill (campaign/runtime.ts). */
+  carried: CarriedTally | null = null;
   private _lastTransition: SumpTransitionRecord | null = null;
   private _lastCompletedState: SumpChainState | null = null;
   private readonly _eventUnsubs: Array<() => void> = [];
@@ -382,6 +402,8 @@ export class SumpDirector {
       context: options.sfxOptions?.context ?? extractAudioContextFromCtx(ctx),
       ...options.sfxOptions,
     });
+
+    this.losses = new Losses(ctx, options.squad ?? [], signal => runner.signal(signal), this.sfx);
 
     // 2. Depth darkness & helmet lamp controller
     const mapId = resolveMapId(runner.mission.id);
@@ -492,6 +514,11 @@ export class SumpDirector {
     return this._bailiffsAlive;
   }
 
+  /** This map's end is a way down, not the mission's end. */
+  get carriesOn(): boolean {
+    return this._lastTransition !== null;
+  }
+
   get lastTransition(): SumpTransitionRecord | null {
     return this._lastTransition;
   }
@@ -573,6 +600,8 @@ export class SumpDirector {
     } else {
       this._bailiffsAlive = existing.bailiffsAlive;
     }
+    const { sheet, elapsed, deaths } = loadSumpChain() ?? createInitialSumpChainState();
+    this.carried = { title: 'The Sump', ...sheet, seconds: elapsed, deaths };
 
     // Only the Rim needs a combat ally. Extraction poses a separate model above the Bore.
     if (!this._tiamatSector && mapId === SUMP_MAPS.rim) {
@@ -650,6 +679,13 @@ export class SumpDirector {
         return this.handleSetDarkness(arg);
       case SUMP_EXTRA_CALLS.misprintStart:
         return this.handleMisprintStart();
+      case SUMP_EXTRA_CALLS.bailiffStage:
+        return this.handleBailiffStage(arg);
+      case SUMP_EXTRA_CALLS.breachGlass:
+        return this.handleBreachGlass(Number(arg));
+      case SUMP_EXTRA_CALLS.muster:
+        this.mustering = true;
+        return true;
       case SUMP_EXTRA_CALLS.vatStatsInject:
         return this.handleVatStatsInject();
       case SUMP_CALLS.bailiffDropAbyss:
@@ -739,6 +775,11 @@ export class SumpDirector {
     this.syncMisprintWinches(dt);
     if (this._misprint) this.targets?.syncWinches(this._misprint, this._misprintWinches);
 
+    this.enterSection();
+    this.holdToSkip(dt);
+    this.losses.update(dt);
+    this.watchTrucks();
+    this.watchMuster();
     this.hoist?.update(dt);
     this.stepSpill(dt);
 
@@ -808,7 +849,10 @@ export class SumpDirector {
     this.extraction = null;
     this.hoist?.dispose();
     this.hoist = null;
-    this.spill = null;
+    this.losses.clear();
+    this.mustering = false;
+    this.skipHeld = 0;
+    this.douse();
     this.lipRig?.dispose();
     this.lipRig = null;
     this.lipDuelist = null;
@@ -997,15 +1041,19 @@ export class SumpDirector {
             this.sfx.misprintCableSnap();
             if (remaining === 2) this.runner.signal(SUMP_SIGNALS.firstWinchDown);
             if (remaining === 1) this.runner.signal(SUMP_SIGNALS.secondWinchDown);
+            if (!remaining) this.runner.signal(SUMP_SIGNALS.lastWinchDown);
+            if (kind === 'repair') this.runner.signal(SUMP_SIGNALS.repairWinchDown);
             if (!remaining) this.ui?.hint('Cables cut  /  Finish the Misprint', 3);
             const p = this._misprintWinches[kind]?.weakspot.getWorldPosition(new THREE.Vector3());
             if (p) {
               this.ctx.fx?.sparks(p, new THREE.Vector3(0, -1, 0), 52, 0xffba44);
               this.ctx.render.lights?.flash(p, 0xffb348, 90, 13, 0.35);
+              if (remaining === 1) this.losses.cable(p, 1.6);
             }
           },
           onRestoreLimb: () => {
             this.sfx.misprintRegrowWet();
+            this.runner.signal(SUMP_SIGNALS.limbRestored);
           },
           onFirstTetherSling: (event) => {
             this.updateBailiffs(event.remainingBailiffs);
@@ -1016,6 +1064,7 @@ export class SumpDirector {
         },
       });
     }
+    this.losses.sendToRail();
     this._misprint.startEncounter();
     return true;
   }
@@ -1027,7 +1076,7 @@ export class SumpDirector {
     const killsBand = getVatStatsBand(kills);
     const limbsBand = getVatStatsBand(limbsSevered);
 
-    let killsText = `Look in the glass, seven-seven-one-two. ${kills} fresh bodies you sent down our chutes tonight... hanging right beside every spare face that failed inspection.`;
+    let killsText = `So many fresh bodies... ${kills} you sent down our chutes tonight.`;
     let limbsText = `${limbsSevered} severed pieces left on the concrete above us. Every bone comes down the drain eventually. Come deeper.`;
 
     for (const line of this.runner.mission.lines) {
@@ -1058,6 +1107,7 @@ export class SumpDirector {
   private handleBailiffDropAbyss(): boolean {
     // Drop Shaft Leaper pulls 6th Bailiff over the stair rail into the abyss (6 -> 5)
     this.updateBailiffs(5);
+    this.losses.stair();
     return true;
   }
 
@@ -1070,7 +1120,11 @@ export class SumpDirector {
 
     const firePos = this.resolveFlareSpillPosition(arg);
     this.depthDark.pulseFireLight(firePos, 72, 4.5, 22);
-    if (this.ctx.fx) this.spill = { at: firePos.clone(), age: 0, burst: 0 };
+    if (this.ctx.fx) {
+      this.spill = { at: firePos.clone(), age: 0, burst: 0 };
+      this.closeAcrossFire(true);
+    }
+    this.losses.fire(firePos);
     return true;
   }
 
@@ -1078,10 +1132,14 @@ export class SumpDirector {
     const spill = this.spill;
     if (!spill) return;
     spill.age += dt;
-    if (spill.age > 7) { this.spill = null; return; }
+    if (spill.age > SPILL_SECONDS) return this.douse();
+    const p = this.ctx.player;
+    if (Math.abs(p.position.x - spill.at.x) < 1 && p.position.y < 2 && spill.age > spill.burst * 0.08) {
+      p.takeDamage({ amount: 3, from: spill.at, type: 'hazard', source: 'fire' });
+    }
     if (spill.age < spill.burst * 0.08) return;
     const at = spill.at.clone();
-    const heat = Math.min(1, (7 - spill.age) / 3);
+    const heat = Math.min(1, (SPILL_SECONDS - spill.age) / 4);
     const up = new THREE.Vector3(0, 1, 0);
     for (let j = -3; j <= 3; j++) {
       at.z = spill.at.z + j;
@@ -1096,20 +1154,99 @@ export class SumpDirector {
     }
   }
 
+  private douse(): void {
+    if (!this.spill) return;
+    this.closeAcrossFire(false);
+    this.spill = null;
+  }
+
+  /** The squad's routes stop at the flames, so a follower shut out behind them is brought round (keepUp.ts), not walked through. */
+  private closeAcrossFire(shut: boolean): void {
+    const { outpost } = this.ctx.enemies as unknown as { outpost?: { routes: { setClosed(...a: [number, number, number, number, number, boolean, number]): void } } };
+    outpost?.routes.setClosed(this.spill!.at.x, this.spill!.at.z, 1, 0, 14, shut, DEEP_LV.floor);
+  }
+
+  private handleBailiffStage(arg?: string): boolean {
+    const { losses } = this;
+    this.enterSection();
+    switch (arg) {
+      case 'stair': losses.sendToStair(); break;
+      case 'rear': losses.sendToRear(); break;
+      case 'line': losses.sendDownLine(); break;
+      case 'snuff': losses.snuff(); break;
+      case 'stand': losses.lastStand(); break;
+      case 'last': losses.takeLast(); break;
+      default: return false;
+    }
+    return true;
+  }
+
+  /** A vat bursts outward over its own clones: the pane goes, the shards and the tallow come out of the front. */
+  private handleBreachGlass(index: number): boolean {
+    const vat = BREACH_VATS[index];
+    if (!vat) return false;
+    this.sfx.vatGlassShatter();
+    const pane = this.ctx.render?.scene?.getObjectByName?.('sump.breachGlass.' + index);
+    if (pane) {
+      pane.visible = false;
+      this.brokenGlass.push(pane);
+    }
+    if (!this.ctx.fx) return true;
+    const out = new THREE.Vector3(vat.at[0] - vat.centre[0], 0, vat.at[2] - vat.centre[2]).normalize();
+    const face = Math.atan2(out.x, out.z);
+    const up = new THREE.Vector3(0, 1, 0);
+    const half = new THREE.Vector3(1.3, 1.7, 0.04);
+    for (const turn of [-0.75, 0, 0.75]) {
+      const dir = new THREE.Vector3(Math.sin(face + turn), 0, Math.cos(face + turn));
+      const at = new THREE.Vector3(...vat.centre).addScaledVector(dir, vat.radius).setY(vat.centre[1] + 2.1);
+      this.ctx.fx.glassBreak?.(at, new THREE.Quaternion().setFromAxisAngle(up, face + turn), half, at);
+      this.ctx.fx.smoke(at, 0xb9b48c, 2.2, 1.6);
+      this.ctx.audio.play('glass_break', { position: at });
+      if (!turn) this.ctx.render.lights.flash(at, 0xd8f0c0, 140, 14, 0.5);
+    }
+    this.ctx.camera.addTrauma(0.2);
+    return true;
+  }
+
+  /** Before a section posts anyone, so that it cannot undo its own orders a frame later. */
+  private enterSection(): void {
+    if (this.section !== (this.section = this.runner.beat?.id ?? '')) this.losses.stand();
+  }
+
+  /** The hijack plays with the player free to walk, so a tap of the films' skip key would end it by accident: this one is held. */
+  private holdToSkip(dt: number): void {
+    const held = this.section === SUMP_SECTIONS.seraphimHack && this.ctx.input?.isDown?.('interact');
+    const was = this.skipHeld;
+    this.skipHeld = held ? was + dt : 0;
+    if (was < SKIP_HOLD && this.skipHeld >= SKIP_HOLD) this.runner.signal(SUMP_SIGNALS.hackSkipped);
+  }
+
+  /** What the radio says of the gun trucks waits for the trucks. */
+  private watchTrucks(): void {
+    if (!this._rimFleet || this.section !== SUMP_SECTIONS.spoil) return;
+    const two = this._rimFleet.getById('rim_guntruck_2');
+    const drain = RIM_ROADS.tally2.stops[3].at;
+    if (two && Math.hypot(two.position.x - drain[0], two.position.z - drain[2]) < 9) this.runner.signal(SUMP_SIGNALS.truckAtDrain);
+  }
+
+  private watchMuster(): void {
+    if (!this.mustering) return;
+    const { position } = this.ctx.player;
+    for (const a of this.options.squad ?? []) {
+      if (a.body.position.distanceTo(position) > 16 || Math.abs(a.body.position.y - position.y) > 3) return;
+    }
+    this.mustering = false;
+    this.runner.signal(SUMP_SIGNALS.squadIn);
+  }
+
   private handleLampSnapOff(arg?: string): boolean {
-    // Give the three beacons distinct positions under the rail while the breakers run toward the player.
-    this.options.squad?.forEach((man, i) => {
-      const at = COVER_LINES.tallowLast.slots[2 - i];
-      if (!at || !man.alive) return;
-      man.post.set(at[0], at[1], at[2]);
-      man.postRadius = 1;
-      man.dest.copy(man.post);
-      this.ctx.allies?.setOrder(man, 'post');
-    });
+    this.losses.sendDownLine();
     const lampCount = parseLampCount(arg);
     this.runner.signal(SUMP_POWER.breakers);
     this.depthDark.triggerLampSnapOff({
       lampCount,
+      // Lamp eight is the first: the radio counts them down.
+      order: 'reverse',
       cadenceSeconds: DEFAULT_LAMP_SNAP_CADENCE,
       completeHelmetMode: 'flicker_40',
       onLampOff: (lampIndex) => {
@@ -1128,7 +1265,9 @@ export class SumpDirector {
   private handleBailiffHoistHooks(): boolean {
     // Tallow Blackout ceiling hooks wipe out the final 3 Bailiffs (3 -> 0)
     this.hoist?.dispose();
-    this.hoist = catchBailiff(this.ctx, this.options.squad?.[1]);
+    const man = this.losses.hooked();
+    this.hoist = catchBailiff(this.ctx, man);
+    if (man) this.ctx.allies?.lose(man);
     this.updateBailiffs(0);
     this.sfx.lurkerWetDrop();
     return true;
@@ -1163,7 +1302,7 @@ export class SumpDirector {
   private handleRemainderWake(): boolean {
     if (!this._remainder) {
       if (this.ctx.physics?.world && this.ctx.world?.objects) {
-        this.targets = new SumpTargets(this.ctx, true);
+        this.targets = new SumpTargets(this.ctx, true, label => this.visor.resolveTargetLabel(label).label);
         this.fight = new KettleFight(this.ctx, this.sfx, this.ui);
       }
       const live = this.fight?.callbacks;
@@ -1350,6 +1489,8 @@ export class SumpDirector {
       elapsedDelta: Number.isFinite(this.runner.elapsed) ? this.runner.elapsed : undefined,
       deathsDelta: Number.isFinite(this.runner.deaths) ? this.runner.deaths : undefined,
     };
+    const { progression } = this.ctx;
+    if (progression) snapshot.sheet = { score: progression.score, kills: progression.kills, headshots: progression.headshots };
 
     if (typeof player?.health === 'number' && Number.isFinite(player.health)) {
       snapshot.health = player.health;
@@ -1563,9 +1704,9 @@ export class SumpDirector {
       waypoints: t1Stops,
       gateWaypointIndex: 0,
       gateWaypoints: { 0: 'sally', 4: 'berm' },
-      hpOverride: 1600,
+      hpOverride: TRUCK_HP,
       speedScale: 0.55,
-      label: 'TRUCK 1',
+      label: 'TALLY 1',
     });
     truck1.combatHold = true;
 
@@ -1577,9 +1718,9 @@ export class SumpDirector {
       waypoints: t2Stops,
       gateWaypointIndex: 0,
       gateWaypoints: { 0: 'sally', 4: 'berm' },
-      hpOverride: 1600,
+      hpOverride: TRUCK_HP,
       speedScale: 0.55,
-      label: 'TRUCK 2',
+      label: 'TALLY 2',
     });
     truck2.combatHold = true;
 
@@ -1825,6 +1966,8 @@ export class SumpDirector {
       this._misprintBodyPivot.updateMatrixWorld(true);
     }
     this._misprintCableRig?.reset();
+    for (const pane of this.brokenGlass) pane.visible = true;
+    this.brokenGlass.length = 0;
     for (const lamp of this._tallowLamps) {
       lamp.setLit(true);
     }

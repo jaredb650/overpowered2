@@ -3,6 +3,7 @@
  * (`src/campaign/sump/lines.ts`) and all 4 chained mission scripts (`rim.ts`, `works.ts`,
  * `deep.ts`, `kettle.ts`).
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Mission, Script, Step, Trigger } from '../../types';
 import { validateMission } from '../../validate';
@@ -62,39 +63,30 @@ function collectSignals(mission: Mission): Set<string> {
   const out = new Set<string>();
   for (const beat of mission.beats) {
     if (beat.until) collectSignalsFromTrigger(beat.until, out);
-    for (const cue of beat.cues ?? []) {
-      collectSignalsFromTrigger(cue.when, out);
-      for (const s of cue.run) {
-        if (s.do === 'signal') out.add(s.name);
-        if (s.do === 'until') collectSignalsFromTrigger(s.when, out);
-        if (s.do === 'say' && s.unless) {
-          for (const sig of typeof s.unless === 'string' ? [s.unless] : s.unless) out.add(sig);
-        }
-      }
-    }
-    for (const s of beat.start ?? []) {
-      if (s.do === 'signal') out.add(s.name);
-      if (s.do === 'until') collectSignalsFromTrigger(s.when, out);
-      if (s.do === 'say' && s.unless) {
-        for (const sig of typeof s.unless === 'string' ? [s.unless] : s.unless) out.add(sig);
-      }
-    }
+    for (const cue of beat.cues ?? []) collectSignalsFromTrigger(cue.when, out);
+  }
+  for (const s of collectSteps(mission)) {
+    if (s.do === 'signal') out.add(s.name);
+    if (s.do === 'until') collectSignalsFromTrigger(s.when, out);
+    if (s.do !== 'say') continue;
+    for (const sig of typeof s.unless === 'string' ? [s.unless] : s.unless ?? []) out.add(sig);
+    if (typeof s.about === 'object' && !Array.isArray(s.about)) collectSignalsFromTrigger(s.about as Trigger, out);
   }
   return out;
 }
 
-describe('The Sump (Form 7743-R) — Dialogue Table (137 lines)', () => {
-  it('contains all 137 spoken lines with zero duplicate IDs and exact per-map counts', () => {
-    expect(SUMP_LINES).toHaveLength(137);
+describe('The Sump (Form 7743-R) — Dialogue Table (128 lines)', () => {
+  it('contains all 128 spoken lines with zero duplicate IDs and exact per-map counts', () => {
+    expect(SUMP_LINES).toHaveLength(128);
 
     const uniqueIds = new Set(SUMP_LINES.map(l => l.id));
-    expect(uniqueIds.size).toBe(137);
-    expect(Object.keys(SUMP_LINES_BY_ID)).toHaveLength(137);
+    expect(uniqueIds.size).toBe(128);
+    expect(Object.keys(SUMP_LINES_BY_ID)).toHaveLength(128);
 
-    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.rim]).toHaveLength(37);
-    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.works]).toHaveLength(36);
-    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.deep]).toHaveLength(30);
-    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.kettle]).toHaveLength(34);
+    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.rim]).toHaveLength(32);
+    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.works]).toHaveLength(34);
+    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.deep]).toHaveLength(29);
+    expect(SUMP_LINES_BY_MAP[SUMP_MAPS.kettle]).toHaveLength(33);
 
     const totalRedeploy = Object.values(SUMP_REDEPLOY_LINES_BY_MAP).reduce((acc, list) => acc + list.length, 0);
     expect(totalRedeploy).toBe(12);
@@ -145,6 +137,24 @@ describe('The Sump (Form 7743-R) — Dialogue Table (137 lines)', () => {
   });
 });
 
+describe('The Sump — recordings that no longer match', () => {
+  const clips = new Set<string>(JSON.parse(readFileSync('public/audio/voice/manifest.json', 'utf8')).clips);
+  /** Recorded to an older script. They came back once by accident: the words on screen were right and the voice said something else. */
+  const SUBTITLE_ONLY = ['radio.line_welcome', 'tiamat.flyin_debut', 'tiamat.line_east_brag', 'tiamat.spoil_wreck_flip'].map(id => 'mission.sump.rim.' + id);
+
+  it('keeps the subtitle-only lines of the Rim out of the voice manifest', () => {
+    for (const id of SUBTITLE_ONLY) {
+      expect(SUMP_LINES_BY_ID[id], id).toBeDefined();
+      expect(clips.has(id), id).toBe(false);
+    }
+  });
+
+  it('has a recording for every other line, and none for a line that was cut', () => {
+    expect(SUMP_LINES.map(l => l.id).filter(id => !clips.has(id)).sort()).toEqual([...SUBTITLE_ONLY].sort());
+    expect([...clips].filter(id => id.startsWith('mission.sump.') && !SUMP_LINES_BY_ID[id])).toEqual([]);
+  });
+});
+
 describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
   it('validates all 4 MissionDef objects with zero validateMission() errors', () => {
     expect(SUMP_MISSION_DEFS).toHaveLength(4);
@@ -173,7 +183,7 @@ describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
     expect(new Set(coveredSections)).toEqual(new Set(Object.values(SUMP_SECTIONS)));
   });
 
-  it('resolves every say line in SUMP_LINES_BY_ID and covers all 137 spoken lines across the 4 missions', () => {
+  it('resolves every say line in SUMP_LINES_BY_ID and covers all 128 spoken lines across the 4 missions', () => {
     const spokenInBeats = new Set<string>();
     const usedRedeploy = new Set<string>();
 
@@ -186,7 +196,7 @@ describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
 
     for (const mission of SUMP_MISSION_DEFS) {
       const expectedMap = missionToMap.get(mission);
-      for (const redeployId of mission.redeployLines) {
+      for (const redeployId of [...mission.redeployLines, ...mission.beats.flatMap(b => b.redeployLines ?? [])]) {
         const entry = SUMP_LINES_BY_ID[redeployId];
         expect(entry, `missing redeploy line ${redeployId}`).toBeDefined();
         expect(entry!.map).toBe(expectedMap);
@@ -202,16 +212,14 @@ describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
       }
     }
 
-    expect(spokenInBeats.size).toBe(125);
+    expect(spokenInBeats.size).toBe(116);
     expect(usedRedeploy.size).toBe(12);
-    expect(new Set([...spokenInBeats, ...usedRedeploy]).size).toBe(137);
+    expect(new Set([...spokenInBeats, ...usedRedeploy]).size).toBe(128);
   });
 
-  it('covers the mission signals and leaves visor pulses and airstrikes to the boss controller', () => {
+  it('covers the mission signals and leaves the airstrikes to the boss controller', () => {
     const knownCalls = new Set<string>(Object.values(SUMP_CALLS));
-    knownCalls.delete(SUMP_CALLS.visorInterferencePulse);
-    knownCalls.add(SUMP_EXTRA_CALLS.remainderWake);
-    knownCalls.add(SUMP_EXTRA_CALLS.vatStatsInject);
+    for (const extra of ['remainderWake', 'vatStatsInject', 'bailiffStage', 'breachGlass', 'muster'] as const) knownCalls.add(SUMP_EXTRA_CALLS[extra]);
     const knownSignals = new Set<string>(Object.values(SUMP_SIGNALS));
     const usedCalls = new Set<string>();
     const usedSignals = new Set<string>();

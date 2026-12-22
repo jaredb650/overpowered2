@@ -26,6 +26,23 @@ Whenever you create or update a mission (`src/campaign/missions/*.lines.ts`) or 
 
 ---
 
+## The Sump: recordings that no longer match
+
+There was no new recording for the 2026-12-22 pass, so false sentences were cut out of copies of the clips, at real pauses. The full
+takes are in git at `1e06dc263`. Worth recording again when the owner wants to:
+
+- **Subtitle only** (the take says something untrue, `mp3` kept, id off the manifest): `mission.sump.rim.tiamat.flyin_debut`,
+  `rim.radio.line_welcome`, `rim.tiamat.line_east_brag`, `rim.tiamat.spoil_wreck_flip`. `sumpMissions.test.ts` fails if one comes back.
+- **Shortened:** `rim.council.brief_assign`, `rim.tiamat.brief_interrupt`, `rim.council.brief_terms`, `rim.radio.flyin_start`,
+  `rim.radio.line_bombers`, `rim.ledger.line_spitters`, `rim.ledger.line_clear`, `rim.radio.spoil_skitters`, `rim.ledger.spoil_strike_2`,
+  `rim.radio.lip_juggs`, `rim.tiamat.lip_rip_done`, `works.radio.misprint_tether_loss`, `works.remainder.vat_stats_kills`,
+  `deep.remainder.press_titan_down`, `kettle.council.exfil_invoice`.
+- **Cut from the script, `mp3` kept:** `rim.ledger.flyin_wing`, `rim.radio.flyin_drones`, `rim.council.line_docket_fee`,
+  `rim.ledger.spoil_strike_1`, `rim.ledger.spoil_warrant_help`, `works.council.misprint_cleared`, `works.council.drop_attenuation`,
+  `deep.council.press_handoff`, `kettle.clone_haywire.throat_dormant`.
+
+---
+
 ## Installed setup & saved voices
 
 | Item | Path / URL |

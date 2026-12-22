@@ -326,6 +326,10 @@ export const SUMP_EXTRA_CALLS = {
   remainderWake: 'sump.remainderWake',
   boreAirstrike: 'sump.boreAirstrike',
   tiamatExfilWave: 'sump.tiamatExfilWave',
+  // Staged losses (losses.ts). `bailiffStage` takes which: rail, stair, rear, line, snuff, stand, last.
+  bailiffStage: 'sump.bailiffStage',
+  breachGlass: 'sump.breachGlass',
+  muster: 'sump.muster',
 } as const;
 
 // Local sound cues from the lamp controller. Neither one gates mission progress.
@@ -335,6 +339,21 @@ export const SUMP_POWER = {
 } as const;
 
 export const SUMP_SIGNALS = {
+  // Staged losses, each sent as the man dies.
+  westRailLost: 'sump:west_rail_lost',
+  millerCaught: 'sump:miller_caught',
+  millerLost: 'sump:miller_lost',
+  fireLost: 'sump:fire_lost',
+  beaconOneLost: 'sump:beacon_one_lost',
+  lastBeaconLost: 'sump:last_beacon_lost',
+  /** The whole squad is in the lock or the lift with the player. */
+  squadIn: 'sump:squad_in',
+  /** Tally Two is on the drain grate. */
+  truckAtDrain: 'sump:truck_at_drain',
+  /** The repair hoist has put a limb back; the repair winch is gone; the last winch is gone. */
+  limbRestored: 'sump:limb_restored',
+  repairWinchDown: 'sump:repair_winch_down',
+  lastWinchDown: 'sump:last_winch_down',
   firstWinchDown: 'sump:first_winch_down',
   secondWinchDown: 'sump:second_winch_down',
   firstIntakeDown: 'sump:first_intake_down',
@@ -349,6 +368,8 @@ export const SUMP_SIGNALS = {
   remainderArmsDown: 'sump:remainder_arms_down',
   lidOpened: 'sump:lid_opened',
   remainderDead: 'sump:remainder_dead',
+  /** The player held the key to skip it. */
+  hackSkipped: 'sump:hack_skipped',
   seraphimHackDone: 'sump:seraphim_hack_done',
   extractionBoarded: 'sump:extraction_boarded',
 } as const;

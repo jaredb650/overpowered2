@@ -26,19 +26,27 @@ import type { Cutscene, DoorDef, Loadout, Mark, Mission, Zone } from '../../type
 import {
   SUMP_ANCHORS,
   SUMP_CALLS,
+  SUMP_EXTRA_CALLS,
   SUMP_MAPS,
   SUMP_MISSIONS,
   SUMP_RACKS,
   SUMP_SECTIONS,
   SUMP_SIGNALS,
 } from '../ids';
-import { say, squad, sweep, reached, breakWave } from './script';
-import { SUMP_REDEPLOY_LINES_BY_MAP, sumpMissionLines } from '../lines';
+import { awaits, before, breakWave, reached, say, squad, sweep, up } from './script';
+import { sumpMissionLines } from '../lines';
 
 const S = SUMP_SECTIONS;
 const A = SUMP_ANCHORS.rim;
 const C = SUMP_CALLS;
 const SIG = SUMP_SIGNALS;
+
+const FRESH_PRINT = 'mission.sump.rim.tiamat.redeploy_2';
+const ISSUED_ON_LINE_ONE = 'mission.sump.rim.council.redeploy_1';
+const PUSH_THAT_RAMP = 'mission.sump.rim.tiamat.redeploy_1';
+
+const LINE_WAVES = ['line_wave_1', 'line_bombers', 'line_wave_1_w', 'line_wave_1_e', 'line_spitters', 'line_wave_2', 'line_wave_2_e'];
+const SPOIL_WAVES = ['spoil_skitters', 'spoil_horde_1', 'spoil_spitters', 'spoil_hounds_w', 'spoil_hounds_e', 'spoil_flank_w', 'spoil_flank_e', 'spoil_berm'];
 
 const husks = (count: number) => Array.from({ length: count }, () => 'husk' as const);
 const flyby = (index: number) => ({ signal: 'ride:' + FLYIN_MARK_IDS[index] });
@@ -71,6 +79,7 @@ const toDoor = (g: (typeof GATES)[keyof typeof GATES], seconds = 1.6): DoorDef =
   kind: g.kind,
   seconds,
   start: g.start,
+  seals: true,
 });
 
 const toZone = (z: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): Zone => ({
@@ -214,7 +223,9 @@ export const sumpRimMission: Mission = {
   maxHostile: 64,
   loadout: RIM_START_LOADOUT,
   lines: sumpMissionLines(SUMP_MAPS.rim),
-  redeployLines: SUMP_REDEPLOY_LINES_BY_MAP[SUMP_MAPS.rim],
+  // Each section adds the ones that name a place it is really in.
+  redeployLines: [FRESH_PRINT],
+  nudge: 40,
   marks: MARKS,
   zones: ZONES,
   doors: DOORS,
@@ -269,11 +280,10 @@ export const sumpRimMission: Mission = {
         { do: 'roster', men: EIGHT_BAILIFFS, at: 'lineCenter' },
         { do: 'banner', text: 'PACKMULE INSERTION', sub: 'RAKE THE HUSK HORDE PRESSING LINE ONE' },
         { do: 'objective', id: 'flyin_sweep', text: 'Rake the slope ahead of the trench until touchdown', at: 'lineSurgeCenter' },
-        say('mission.sump.rim.radio.flyin_start', { now: true }),
+        say('mission.sump.rim.radio.flyin_start'),
         squad('flyin_horde_1', 'lineSurgeCenter', [...husks(14)]),
         squad('flyin_horde_1w', 'lineSurgeWest', [...husks(10)]),
         { do: 'ride', seat: 'doorGunner', route: A.flyinWaypoints },
-        say('mission.sump.rim.radio.flyin_touchdown', { now: true }),
         { do: 'done', id: 'flyin_sweep' },
         { do: 'place', at: 'playerPad' },
         { do: 'goto', beat: S.line },
@@ -283,21 +293,19 @@ export const sumpRimMission: Mission = {
           when: flyby(1),
           run: [
             squad('flyin_horde_2', 'lineSurgeEast', [...husks(10), 'bomber', 'bomber']),
-            say('mission.sump.rim.tiamat.flyin_debut', { within: 8 }),
+            say('mission.sump.rim.tiamat.flyin_debut', { within: 8, about: before('landing') }),
           ],
         },
         {
           when: flyby(3),
           run: [
             squad('flyin_horde_3', 'lineSurgeCenter', [...husks(12)]),
-            say('mission.sump.rim.ledger.flyin_wing', { within: 8 }),
           ],
         },
         {
           when: flyby(5),
           run: [
             squad('flyin_horde_4', 'lineSurgeWest', [...husks(10), 'bomber', 'bomber']),
-            say('mission.sump.rim.radio.flyin_drones', { within: 8 }),
           ],
         },
         {
@@ -306,6 +314,8 @@ export const sumpRimMission: Mission = {
             squad('flyin_horde_5', 'lineSurgeEast', [...husks(12)]),
           ],
         },
+        // The last leg down to the pad: said while the skids are still coming down.
+        { when: flyby(8), run: [{ do: 'signal', name: 'landing' }, say('mission.sump.rim.radio.flyin_touchdown', { now: true })] },
       ],
     },
 
@@ -314,6 +324,7 @@ export const sumpRimMission: Mission = {
       id: S.line,
       title: 'Line One',
       checkpoint: { at: 'playerPad', loadout: RIM_START_LOADOUT },
+      redeployLines: [ISSUED_ON_LINE_ONE, FRESH_PRINT],
       start: [
         { do: 'callins', held: false },
         { do: 'threat', level: 6, grade: 'regular' },
@@ -326,25 +337,26 @@ export const sumpRimMission: Mission = {
         { do: 'drop', item: 'ammo', at: A.docketMid },
         { do: 'banner', text: 'LINE ONE', sub: '14TH RECOVERIES TRENCH // TEAR THE TROMMEL OFF THE WRECK' },
         { do: 'objective', id: 'reach_line', text: 'Join the 14th at the trench beyond the wreck', at: 'lineCenter' },
-        say('mission.sump.rim.radio.line_welcome'),
+        say('mission.sump.rim.radio.line_welcome', { about: before('atLine') }),
         { do: 'until', when: reached('lineEnter', 'spoilEnter') },
         { do: 'signal', name: 'atLine' },
         { do: 'done', id: 'reach_line' },
         { do: 'objective', id: 'hold_line', text: 'Hold the trench. Shoot the Bombers’ fuel tanks.', at: 'lineSurgeCenter' },
-        squad('line_wave_1', 'lineSurgeCenter', [...husks(11), 'bomber', 'bomber', 'bomber']),
+        squad('line_bombers', 'lineSurgeCenter', ['bomber', 'bomber', 'bomber']),
+        squad('line_wave_1', 'lineSurgeCenter', [...husks(11)]),
         squad('line_wave_1_w', 'lineSurgeWest', [...husks(8), 'bomber', 'bomber']),
         squad('line_wave_1_e', 'lineSurgeEast', [...husks(6), 'bomber', 'bomber']),
-        say('mission.sump.rim.radio.line_bombers', { within: 8 }),
+        say('mission.sump.rim.radio.line_bombers', { about: 'line_bombers' }),
         { do: 'until', when: { any: [{ left: 8, tag: 'line_wave_1' }, { after: 14 }] } },
         { do: 'objective', id: 'hold_line', text: 'Break the second wave. Spitters on the high slag.', at: 'spitterPerch1' },
         { do: 'hint', text: 'Burst the Spitters’ green sacs over the horde.', seconds: 6 },
         squad('line_spitters', 'spitterPerch1', ['spitter', 'spitter', 'spitter', 'spitter'], 'hold'),
         squad('line_wave_2', 'lineSurgeWest', [...husks(12), 'bomber', 'bomber', 'hound', 'hound']),
         squad('line_wave_2_e', 'lineSurgeEast', [...husks(11), 'bomber', 'bomber', 'spitter']),
-        say('mission.sump.rim.ledger.line_spitters', { within: 8 }),
-        ...breakWave(['line_wave_1', 'line_wave_1_w', 'line_wave_1_e', 'line_spitters', 'line_wave_2', 'line_wave_2_e']),
+        say('mission.sump.rim.ledger.line_spitters', { about: 'line_spitters' }),
+        ...breakWave(LINE_WAVES),
         { do: 'done', id: 'hold_line' },
-        say('mission.sump.rim.ledger.line_clear', { now: true }),
+        say('mission.sump.rim.ledger.line_clear', { now: true, about: { cleared: LINE_WAVES } }),
         { do: 'door', door: 'sallyEast', open: 1 },
         { do: 'door', door: 'sallyWest', open: 1, wait: true },
         { do: 'goto', beat: S.spoil },
@@ -353,13 +365,10 @@ export const sumpRimMission: Mission = {
         {
           when: { signal: 'took:buzzsaw' },
           run: [
-            say('mission.sump.rim.tiamat.line_east_brag', { within: 6 }),
+            // The Bombers' tanks matter more than who tore what off what.
+            say('mission.sump.rim.tiamat.line_east_brag', { within: 6, about: { any: [before('atLine'), { cleared: 'line_bombers' }] } }),
             { do: 'hint', text: 'PACKMULE SALVAGE   /   TROMMEL   /   Return intact for deposit', seconds: 5 },
           ],
-        },
-        {
-          when: { all: [{ after: 18 }, { signal: 'took:buzzsaw' }, { signal: 'atLine' }] },
-          run: [say('mission.sump.rim.council.line_docket_fee', { within: 6 })],
         },
       ],
     },
@@ -369,6 +378,7 @@ export const sumpRimMission: Mission = {
       id: S.spoil,
       title: 'The Spoil',
       checkpoint: { at: 'lineCenter', loadout: RIM_SPOIL_LOADOUT },
+      redeployLines: [ISSUED_ON_LINE_ONE, FRESH_PRINT],
       start: [
         { do: 'callins', held: false },
         { do: 'threat', level: 6, grade: 'regular' },
@@ -380,34 +390,44 @@ export const sumpRimMission: Mission = {
         { do: 'roster', men: EIGHT_BAILIFFS, at: 'spoilSouthLine' },
         { do: 'rack', weapon: 'rocket', at: SUMP_RACKS.spoilRocket, label: 'ROCKET LAUNCHER' },
         { do: 'drop', item: 'armor', at: A.burntDocket },
-        { do: 'banner', text: 'THE SPOIL', sub: 'ADVANCE THROUGH THE SLAG HEAPS WITH TRUCK 1 & TRUCK 2' },
+        { do: 'banner', text: 'THE SPOIL', sub: 'ADVANCE THROUGH THE SLAG HEAPS WITH TALLY ONE & TALLY TWO' },
         { do: 'objective', id: 'enter_spoil', text: 'Follow either gun truck through the sally gates', at: 'sallyEastGate' },
         { do: 'until', when: reached('spoilEnter', 'spoilMid', 'spoilBerm', 'lipEnter') },
         { do: 'done', id: 'enter_spoil' },
-        say('mission.sump.rim.ledger.spoil_strike_1'),
-        { do: 'objective', id: 'clear_spoil', text: 'Cover Truck Two at the west drain', at: A.drainGrating },
-        squad('spoil_skitters', A.drainGrating, ['skitter', 'skitter', 'skitter', 'skitter', 'skitter', 'skitter', 'skitter', 'skitter', 'skitter', 'skitter', 'skitter', 'skitter', ...husks(4)]),
+        { do: 'signal', name: 'inSpoil' },
+        { do: 'objective', id: 'clear_spoil', text: 'Cover Tally Two at the west drain', at: A.drainGrating },
         squad('spoil_horde_1', 'spoilCenterSurge', [...husks(10), 'bomber', 'bomber']),
         squad('spoil_spitters', 'spitterPerch2', ['spitter', 'spitter', 'spitter'], 'hold'),
-        say('mission.sump.rim.radio.spoil_skitters', { within: 8 }),
-        { do: 'until', when: { any: [{ zone: 'spoilMid' }, { cleared: 'spoil_skitters' }] } },
+        { do: 'until', when: { any: [reached('spoilMid', 'spoilBerm'), { cleared: ['spoil_skitters', 'spoil_horde_1'] }] } },
         { do: 'objective', id: 'clear_spoil', text: 'Drive the Hounds off both flanks', at: 'spoilMidLine' },
         { do: 'hint', text: 'Take the high slag or switch to buckshot.', seconds: 5 },
-        squad('spoil_hounds_w', 'spoilHoundsWest', ['hound', 'hound', 'hound', 'hound', 'hound', ...husks(9), 'bomber', 'bomber']),
-        squad('spoil_hounds_e', 'spoilHoundsEast', ['hound', 'hound', 'hound', 'hound', 'hound', ...husks(9), 'bomber', 'bomber']),
-        say('mission.sump.rim.radio.spoil_hounds', { within: 8 }),
-        say('mission.sump.rim.tiamat.spoil_wreck_flip', { within: 10 }),
+        squad('spoil_hounds_w', 'spoilHoundsWest', ['hound', 'hound', 'hound', 'hound', 'hound']),
+        squad('spoil_hounds_e', 'spoilHoundsEast', ['hound', 'hound', 'hound', 'hound', 'hound']),
+        squad('spoil_flank_w', 'spoilHoundsWest', [...husks(9), 'bomber', 'bomber']),
+        squad('spoil_flank_e', 'spoilHoundsEast', [...husks(9), 'bomber', 'bomber']),
+        say('mission.sump.rim.radio.spoil_hounds', { about: ['spoil_hounds_w', 'spoil_hounds_e'] }),
+        // She hears the TROMMEL only from a player who has it: `ammo` is true of a gun in hand, whatever is left in it.
+        say('mission.sump.rim.tiamat.spoil_wreck_flip', { within: 10, about: { all: [{ ammo: 'buzzsaw', under: Infinity }, before('atBerm')] } }),
         { do: 'until', when: { any: [{ zone: 'spoilBerm' }, { cleared: ['spoil_hounds_w', 'spoil_hounds_e'] }] } },
+        { do: 'signal', name: 'atBerm' },
         { do: 'objective', id: 'clear_spoil', text: 'Clear the berm. Rockets on the burnt truck.', at: 'spitterPerch3' },
         squad('spoil_berm', 'spitterPerch3', ['spitter', 'spitter', 'spitter', ...husks(11), 'bomber', 'bomber', 'bomber', 'bomber']),
-        say('mission.sump.rim.ledger.spoil_warrant_help', { within: 8 }),
-        say('mission.sump.rim.radio.spoil_rocket', { within: 10, unless: 'took:rocket' }),
-        ...breakWave(['spoil_skitters', 'spoil_horde_1', 'spoil_spitters', 'spoil_hounds_w', 'spoil_hounds_e', 'spoil_berm']),
+        say('mission.sump.rim.radio.spoil_rocket', { about: up('spoil_berm', before('took:rocket')) }),
+        ...breakWave(SPOIL_WAVES),
         { do: 'done', id: 'clear_spoil' },
         say('mission.sump.rim.ledger.spoil_strike_2', { now: true }),
         { do: 'door', door: 'spoilCut', open: 1, wait: true },
         { do: 'goto', beat: S.lipJuggernaut },
       ],
+      cues: [{
+        // The grate goes under Tally Two, so it waits for the truck, and a player ahead of the truck is not told about it.
+        when: { signal: 'inSpoil' },
+        run: [
+          { do: 'until', when: { any: [{ signal: SIG.truckAtDrain }, { zone: 'spoilBerm' }, { after: 12 }] } },
+          squad('spoil_skitters', A.drainGrating, [...Array.from({ length: 12 }, () => 'skitter' as const), ...husks(4)]),
+          say('mission.sump.rim.radio.spoil_skitters', { within: 6, about: up('spoil_skitters', { signal: SIG.truckAtDrain }) }),
+        ],
+      }],
     },
 
     // Section 5: lip_juggernaut — The Lip (TIAMAT Orbital Drop Rip & Solo Watch Standoff)
@@ -461,6 +481,7 @@ export const sumpRimMission: Mission = {
       id: S.haulRamp,
       title: 'Haul Ramp',
       checkpoint: { at: 'rampHead', loadout: RIM_LIP_LOADOUT },
+      redeployLines: [PUSH_THAT_RAMP, FRESH_PRINT],
       start: [
         { do: 'callins', held: true },
         { do: 'threat', level: 5, grade: 'regular' },
@@ -474,26 +495,29 @@ export const sumpRimMission: Mission = {
         { do: 'until', when: reached('rampEnter', 'rampLanding', 'gateApron', 'handoff') },
         ...sweep('lip_escort', 'lip_escort_2'),
         { do: 'objective', id: 'descend_ramp', text: 'Fight down the ramp to the Blast Gate', at: A.blastGate },
-        say('mission.sump.rim.tiamat.ramp_follow'),
-        say('mission.sump.rim.council.ramp_hold_tiamat'),
-        say('mission.sump.rim.tiamat.ramp_protest', { unless: 'lockSealed' }),
-        say('mission.sump.rim.council.ramp_400_credits'),
-        say('mission.sump.rim.tiamat.ramp_farewell', { unless: 'lockSealed' }),
+        // The quarrel is for the walk down. It is over at the gate, however much of it was heard.
+        say('mission.sump.rim.tiamat.ramp_follow', { about: before('atGate') }),
+        say('mission.sump.rim.council.ramp_hold_tiamat', { about: before('atGate') }),
+        say('mission.sump.rim.tiamat.ramp_protest', { about: before('atGate') }),
+        say('mission.sump.rim.council.ramp_400_credits', { about: before('atGate') }),
+        say('mission.sump.rim.tiamat.ramp_farewell', { about: before('atGate') }),
         squad('ramp_husks', 'rampLowerHusks', [...husks(8), 'hound', 'hound', 'bomber', 'bomber']),
         squad('ramp_husks_2', 'gateApronMuster', [...husks(6), 'hound', 'bomber']),
         { do: 'until', when: reached('gateApron', 'handoff') },
+        { do: 'signal', name: 'atGate' },
         { do: 'done', id: 'descend_ramp' },
-        { do: 'door', door: 'blastGate', open: 1, wait: true },
-        { do: 'roster', men: EIGHT_BAILIFFS, at: 'gateApronMuster' },
+        say('mission.sump.rim.ledger.ramp_signoff', { about: before('inLock') }),
         { do: 'objective', id: 'enter_lock', text: 'Step inside the Blast Gate lock', at: 'gateLock' },
+        { do: 'door', door: 'blastGate', open: 1, wait: true },
         { do: 'until', when: { zone: 'handoff' } },
+        { do: 'signal', name: 'inLock' },
         { do: 'done', id: 'enter_lock' },
-        { do: 'door', door: 'blastGate', open: 0, wait: true },
-        ...sweep('ramp_husks', 'ramp_husks_2'),
-        { do: 'signal', name: 'lockSealed' },
+        { do: 'call', name: SUMP_EXTRA_CALLS.muster },
+        awaits(SIG.squadIn, 10),
+        { do: 'door', door: 'blastGate', open: 0 },
         { do: 'banner', text: 'BLAST GATE SEALED', sub: '8 BAILIFFS   /   1 DISPOSABLE UNIT   /   400 CR' },
-        say('mission.sump.rim.radio.ramp_gate', { within: 5 }),
-        say('mission.sump.rim.ledger.ramp_signoff', { wait: true }),
+        say('mission.sump.rim.radio.ramp_gate', { wait: true, about: { signal: SIG.squadIn } }),
+        ...sweep('ramp_husks', 'ramp_husks_2'),
         { do: 'call', name: C.handoffToWorks },
         { do: 'finish' },
       ],

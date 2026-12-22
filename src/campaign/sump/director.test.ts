@@ -330,6 +330,8 @@ describe('SumpDirector — Exhaustive Call Dispatch Coverage', () => {
 
     const sampleArgs: Partial<Record<string, string>> = {
       [SUMP_CALLS.setDarkness]: 'deep',
+      [SUMP_EXTRA_CALLS.bailiffStage]: 'rear',
+      [SUMP_EXTRA_CALLS.breachGlass]: '0',
       [SUMP_CALLS.lampSnapOff]: SUMP_ANCHORS.deep.tallowLamps.join(','),
       [SUMP_CALLS.flareFireSpill]: SUMP_ANCHORS.deep.flareFireSpill,
       [SUMP_CALLS.bailiffDropAbyss]: SUMP_ANCHORS.works.dropBailiffFall,
@@ -576,7 +578,7 @@ describe('SumpDirector — Part 3 (sump_deep): Darkness, 8-Lamp Blackout, Bailif
 
     expect(breakerSpy).toHaveBeenCalledTimes(8);
     expect(signals.filter(s => s === SUMP_POWER.lightsOut)).toHaveLength(1);
-    expect(breakerSpy.mock.calls.map(c => c[0])).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(breakerSpy.mock.calls.map(c => c[0])).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
 
     const snap = director.depthDark.getState();
     expect(snap.targetGrade).toBe('pitch');
@@ -778,6 +780,26 @@ describe('SumpDirector — Part 4 (sump_kettle): Remainder Boss, Bore Airstrikes
     expect(finalState.uncompliant).toBe(false);
     expect(loadSumpChain()).toBeNull();
     expect(isSeraphimSeeded()).toBe(true);
+  });
+});
+
+describe('SumpDirector — skipping the hijack', () => {
+  it('wants the key held, and only while the hijack plays', () => {
+    const { ctx, runner, director, signals } = createHarness(sumpKettleMission);
+    let held = false;
+    director.ensureBuilt();
+    Object.assign(ctx, { input: { isDown: (k: string) => held && k === 'interact' } });
+    const hold = (seconds: number, on: boolean) => { held = on; for (let t = 0; t < seconds; t += 0.1) director.update(0.1); };
+    runner.start('remainder_boss');
+    hold(2, true);
+    runner.start('seraphim_hack');
+    hold(0.1, false);
+    hold(0.4, true);
+    hold(0.1, false);
+    hold(0.5, true);
+    expect(signals).not.toContain(SUMP_SIGNALS.hackSkipped);
+    hold(2, true);
+    expect(signals.filter(s => s === SUMP_SIGNALS.hackSkipped)).toHaveLength(1);
   });
 });
 
