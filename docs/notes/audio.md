@@ -3,6 +3,16 @@
 Owned files: `src/audio/**`, `src/sandbox/audio.ts`, `public/audio/sfx/**`, `public/audio/ost/**`, `tools/music/**`, `docs/CREDITS.md`. The ids below are stable. `src/audio/audio.test.ts` fails if this list
 falls behind the catalogue, or if any call site in `src/` uses an id that does not resolve.
 
+## Surplus (Desert Raid)
+
+`src/audio/desertAmbience.ts` does for the desert map what the Sump's does: the zone the listener stands in picks the reverb and two
+loops, and a small sound happens somewhere near every 7 to 16 seconds. All synthesis, in `src/audio/synth/recipes/desertAir.ts`; other
+maps skip these buffers. Speech lowers the loops to 65 % and holds the small sounds.
+
+- Stereo air: `dune_open`, `dune_town`, `dune_hollow` (sewer, cave), `dune_hull` (inside the plane).
+- The second layer: `dune_cloth`, `dune_windpump`, `dune_drain`.
+- Small sounds, two renders each: `dune_gust`, `dune_tin`, `dune_creak`, `dune_chime`, `dune_sandfall`, `dune_drip`, `dune_hullgroan`.
+
 ## The Sump environment
 
 On the four Sump maps, the listener's room sets the reverb and two independent loops replace the normal zone ambience.
