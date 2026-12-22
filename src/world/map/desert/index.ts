@@ -26,6 +26,7 @@ import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { authorDesertCave } from './cave';
 import { authorDesertDunes } from './dunes';
+import { groundY } from './land';
 import {
   CARGO_PLANE,
   CONVOY_PATHS,
@@ -167,6 +168,9 @@ function zones(spec: MapSpec): void {
 
 const GROUND_SPAWNS: readonly (readonly [number, number, number, string])[] = [
   // Dawn Approach Dunes
+  [0, 0, 372, 'desert-approach'],
+  [-20, 0, 292, 'desert-approach'],
+  [24, 0, 256, 'desert-approach'],
   [0, 0, 208, 'desert-approach'],
   [-16, 0, 166, 'desert-approach'],
   [18, 0, 144, 'desert-approach'],
@@ -260,7 +264,7 @@ const PICKUP_SPOTS: readonly (readonly [number, number, number])[] = [
 
 function spawns(spec: MapSpec): void {
   const groundSpawns: SpawnPoint[] = GROUND_SPAWNS.map(([x, y, z, zone]) => ({
-    position: new THREE.Vector3(x, y + 0.1, z),
+    position: new THREE.Vector3(x, y + groundY(x, z) + 0.1, z),
     zone,
     kind: 'ground',
   }));
@@ -271,11 +275,11 @@ function spawns(spec: MapSpec): void {
   }));
   spec.spawns = [...groundSpawns, ...airSpawns];
 
-  for (const [x, y, z, zone] of GROUND_SPAWNS) spec.gate(zone, x, y + 0.1, z);
+  for (const [x, y, z, zone] of GROUND_SPAWNS) spec.gate(zone, x, y + groundY(x, z) + 0.1, z);
   for (const [x, y, z] of PICKUP_SPOTS) spec.pickup(x, y, z);
 
   spec.playerSpawns.push(
-    { position: new THREE.Vector3(0, 0.1, DESERT_Z.approachStart), yaw: 0 },
+    { position: new THREE.Vector3(0, groundY(0, DESERT_Z.approachStart) + 0.1, DESERT_Z.approachStart), yaw: 0 },
     { position: new THREE.Vector3(DESERT_HUB_PT[0], DESERT_HUB_PT[1] + 0.1, DESERT_HUB_PT[2]), yaw: 0 },
     { position: new THREE.Vector3(0, 0.1, -22), yaw: 0 },
     { position: new THREE.Vector3(0, 0.1, -81), yaw: 0 },
@@ -287,10 +291,11 @@ function spawns(spec: MapSpec): void {
 function views(spec: MapSpec): void {
   const eye = 1.62;
   const look = (name: string, x: number, y: number, z: number, lx: number, ly: number, lz: number) =>
-    spec.view(name, x, y + eye, z, lx, ly, lz);
+    spec.view(name, x, y + groundY(x, z) + eye, z, lx, ly, lz);
 
   spec.view('overview', 120, 102, 165, 0, 4, -60);
-  look('approach', 0, 2.2, 200, 0, 6, 62);
+  look('approach', 0, 2.2, 300, 0, 6, 62);
+  look('needle', 0, 2.2, 376, 6, 9, 338);
   spec.view('wall', -38, 12, 92, 0, 4, 62);
   look('warren', 0, 0, 46, 0, 2.5, 4);
   look('minigun', WARREN_MINIGUN.pos[0], WARREN_MINIGUN.pos[1], WARREN_MINIGUN.pos[2], 6, 2.5, -10);

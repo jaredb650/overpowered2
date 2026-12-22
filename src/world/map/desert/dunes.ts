@@ -340,6 +340,3 @@ export function authorDesertDunes(k: Kit, spec: MapSpec): void {
   }
   buildContainment(k);
 }
-// TEMP-SHIM
-Object.assign(DESERT_PALETTE, { sandLight: [1, 0.82, 0.6], sandMid: [1, 0.8, 0.56], sandSalt: [0.95, 0.88, 0.74], trackDirt: [0.78, 0.6, 0.4], townDust: [0.88, 0.72, 0.52], mesaLight: [0.88, 0.56, 0.36], mesaDark: [0.7, 0.42, 0.28], concreteDust: [0.82, 0.76, 0.66], bannerDyes: DESERT_PALETTE.dyes });
-export function sandstoneMesa(k: Kit, _s: MapSpec, x: number, z: number, rx: number, _rz: number, h: number): void { boulder(k, x, z, rx, 5 + Math.round(x), { tall: h / rx }); }

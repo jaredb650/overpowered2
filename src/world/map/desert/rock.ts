@@ -38,6 +38,8 @@ export interface CliffOptions {
   drift?: boolean;
   /** Close the back too, for a ridge seen from both sides. */
   both?: boolean;
+  /** Stop at the rim: a terrace's floor carries on from there. */
+  open?: boolean;
   /** How strongly the rim rises and falls, 0 to 1. */
   ragged?: number;
 }
@@ -87,14 +89,14 @@ export function cliff(k: Kit, spec: MapSpec, pts: readonly (readonly [number, nu
         if (j === 0) first.push(v);
       }
       if (o.both) rims.push(land.vertex(c.x - c.nx * (thick / 2 - side * 0.5), y0 + h * (1.05 + 0.05 * big(c.s * 0.13 + 9)), c.z - c.nz * (thick / 2 - side * 0.5)));
-      else {
+      else if (!o.open) {
         const y = y0 + h * (1.03 + 0.05 * big(c.s * 0.11 + 9));
         rims.push(land.vertex(c.x - c.nx * (back * 0.5 + 5.6 * size), y, c.z - c.nz * (back * 0.5 + 5.6 * size)));
         land.vertex(c.x - c.nx * (back + 6 * size), y - 1.2, c.z - c.nz * (back + 6 * size));
         land.vertex(c.x - c.nx * (back + 7 * size), y0 - 0.6, c.z - c.nz * (back + 7 * size));
       }
     }
-    const stride = rows + (o.both ? 1 : 3);
+    const stride = rows + (o.both ? 1 : o.open ? 0 : 3);
     const out = side > 0;
     const quad = (a: number, b: number, c: number, d: number) => {
       if (out) { land.face(a, b, c); land.face(b, d, c); } else { land.face(b, a, c); land.face(b, c, d); }
@@ -110,7 +112,7 @@ export function cliff(k: Kit, spec: MapSpec, pts: readonly (readonly [number, nu
     }
     crown.push(rims);
     foot.push(first);
-    if (!o.both) for (const [i, turn] of [[0, 1], [cols.length - 1, -1]] as const) {
+    if (!o.both && !o.open) for (const [i, turn] of [[0, 1], [cols.length - 1, -1]] as const) {
       const at = first[i]!;
       g.tint(0.72, 0.31, 0.18);
       for (let j = 1; j + 1 < stride; j++) turn * side > 0 ? land.face(at, at + j, at + j + 1) : land.face(at, at + j + 1, at + j);
