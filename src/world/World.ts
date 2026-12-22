@@ -169,7 +169,7 @@ export class World implements WorldSystem {
 
     // Apply map atmosphere (e.g. golden dawn desert, overcast war front, or clear daytime Office) before baking sky irradiance into the LightVolume.
     if (def.atmosphere) {
-      (ctx.render as { setAtmosphere?: (a: Atmosphere, sun?: readonly [number, number, number]) => void }).setAtmosphere?.(def.atmosphere, def.sun);
+      (ctx.render as { setAtmosphere?: (a: Atmosphere, sun?: readonly [number, number, number], gain?: number) => void }).setAtmosphere?.(def.atmosphere, def.sun, def.sunGain);
     }
     if (def.fogDensity !== undefined) {
       const fog = (ctx.render as unknown as { fog?: { density: number } }).fog;

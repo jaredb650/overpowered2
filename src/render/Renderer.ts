@@ -419,7 +419,7 @@ export class Renderer implements RenderSystem {
   }
 
   /** Switches sky dome, directional sun/moon, PMREM reflections, baked sky irradiance, and fog haze. */
-  setAtmosphere(preset: Atmosphere, sun?: readonly [number, number, number]): void {
+  setAtmosphere(preset: Atmosphere, sun?: readonly [number, number, number], gain = 1): void {
     if (preset === 'day') {
       this.moon.color.setRGB(1.0, 0.965, 0.91);
       this.moon.intensity = 3.5;
@@ -467,6 +467,12 @@ export class Renderer implements RenderSystem {
       this.fog.density = 0.007;
       this.fog.bakedGain = 1.6;
       this.fog.moonGain = 3.5;
+    }
+    if (gain !== 1) {
+      this.moon.intensity *= gain;
+      const { skyZenith: z, skyHorizon: h } = this.volume;
+      this.volume.skyZenith = [z[0] * gain, z[1] * gain, z[2] * gain];
+      this.volume.skyHorizon = [h[0] * gain, h[1] * gain, h[2] * gain];
     }
     if (sun) this.engine.opMoonDir.value.set(sun[0], sun[1], sun[2]).normalize();
     this.engine.opMoonColor.value.copy(this.moon.color).multiplyScalar(this.moon.intensity);

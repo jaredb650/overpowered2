@@ -22,9 +22,9 @@ const STUFF = {
   tin: { mat: 'paintWhite', materialClass: 'metal', structuralMaterial: 'timber', tier: 0, hp: 150 },
   rust: { mat: 'rust', materialClass: 'metal', structuralMaterial: 'timber', tier: 0, hp: 150 },
   timber: { mat: 'plywood', materialClass: 'wood', structuralMaterial: 'timber', tier: 0, hp: 130 },
-  mud: { mat: 'sand', materialClass: 'stone', structuralMaterial: 'masonry', tier: 1, hp: 190 },
+  mud: { mat: 'plaster', materialClass: 'stone', structuralMaterial: 'masonry', tier: 1, hp: 190 },
   cloth: { mat: 'plaster', materialClass: 'wood', structuralMaterial: 'drywall', tier: 0, hp: 40 },
-  bags: { mat: 'plaster', materialClass: 'stone', structuralMaterial: 'timber', tier: 0, hp: 150 },
+  bags: { mat: 'sand', materialClass: 'stone', structuralMaterial: 'timber', tier: 0, hp: 150 },
 } as const satisfies Record<string, Partial<Part>>;
 export type Stuff = keyof typeof STUFF;
 
@@ -44,7 +44,7 @@ export function part(
 export function tin(g: Geo, w: number, h: number, t: number, c: Dye, seed = 1): void {
   const rand = mulberry32(seed), ribs = max(4, round(w / 0.115)), step = (2 * w) / ribs;
   const sheets = max(1, round(w / 0.85)), out = min(t, 0.075), rise = out * 0.62;
-  const tones = Array.from({ length: sheets }, () => ({ v: 0.78 + rand() * 0.3, rust: rand() < 0.22, cut: rand() * 0.1 * min(1, h) }));
+  const tones = Array.from({ length: sheets }, () => ({ v: 0.62 + rand() * 0.28, rust: rand() < 0.3, cut: rand() * 0.1 * min(1, h) }));
   for (const s of [1, -1]) for (let i = 0; i < ribs; i++) {
     const a = -w + i * step, b = a + step, za = s * (i % 2 ? out : out - rise), zb = s * (i % 2 ? out - rise : out);
     const { v, rust, cut } = tones[min(sheets - 1, floor((i / ribs) * sheets))]!, top = h - cut * (s > 0 ? 1 : 0.6);
@@ -86,7 +86,7 @@ export function mud(g: Geo, w: number, h: number, t: number, c: Dye, seed = 1, b
         for (let i = 0; i < n; i++) {
           const x = px + (i - n / 2) * 0.36 + (r % 2) * 0.18, v = 0.72 + rand() * 0.22;
           if (Math.abs(x) > w - 0.2) continue;
-          g.tint(v * 0.86, v * 0.46, v * 0.3).bevel(x, y, s * (t - 0.02), 0.165, 0.068, 0.04, 0.012);
+          g.tint(c[0] * v * 0.74, c[1] * v * 0.56, c[2] * v * 0.46).bevel(x, y, s * (t - 0.02), 0.165, 0.068, 0.04, 0.012);
         }
       }
     }

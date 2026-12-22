@@ -32,13 +32,13 @@ export const DESERT_PALETTE = {
   dawnAmber: 0xff9a48,
   lanternWarm: 0xffa552,
   /** Limewash and mud, for walls. */
-  washes: [0xc9a57c, 0xb98a62, 0xd2b892, 0xa97553, 0xc4966c, 0xbfae92] as readonly number[],
+  washes: [0xd8b487, 0xc99a70, 0xe2caa2, 0xb9845f, 0xd3a67a, 0xcfc0a2] as readonly number[],
   /** Old paint on tin. */
-  tins: [0x9a5a3c, 0x7fa39a, 0xb98f52, 0x6f8a92, 0xa8483a, 0x9c9584] as readonly number[],
+  tins: [0x96664c, 0x83968c, 0xa98c62, 0x75858a, 0x97544a, 0x9c9584] as readonly number[],
   /** Crimson, saffron, indigo-teal, bone. */
   dyes: [[0.62, 0.1, 0.07], [0.85, 0.47, 0.1], [0.09, 0.3, 0.34], [0.84, 0.75, 0.56]] as readonly Rgb[],
-  wood: dye(0x9a7650),
-  woodDark: dye(0x6d4d33),
+  wood: dye(0xc7a378),
+  woodDark: dye(0x94714e),
 } as const;
 
 const { sin, abs, min, max, hypot } = Math;
@@ -64,7 +64,7 @@ function townTint(x: number, z: number): Rgb {
   let path = 1;
   for (const p of TRODDEN) path = min(path, smooth(1.6, 5.4, away(p, x, z) + 1.2 * grain(x * 0.31 + z * 0.17)));
   const salt = smooth(0.62, 0.86, 0.5 + 0.5 * drift(x * 0.032 - z * 0.051 + 40)) * path;
-  const v = 0.8 + 0.18 * n - 0.17 * (1 - path);
+  const v = 0.8 + 0.2 * n - 0.26 * (1 - path);
   return [min(1, v * (1.04 + 0.05 * salt)), v * (0.79 + 0.14 * salt - 0.05 * (1 - path)), v * (0.57 + 0.27 * salt - 0.07 * (1 - path))];
 }
 
