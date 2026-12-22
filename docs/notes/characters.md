@@ -338,7 +338,11 @@ then keeps charred flesh on the bone. A loose limb takes its openings with it (`
 in bind space. The surface shader and both versions of `fireOpenAt` limit the burn to the side facing the light,
 so the division turns with the ragdoll and survives a cut. Ordinary fire leaves this direction at zero.
 Nuke bands A and B use the original skin and interior geometry with a detached palette and their own material in
-`gore/nukeSurface.ts`. The normal fire cling threshold and the Lance's blue vapor shader are unchanged.
+`gore/nukeSurface.ts`. A shared pair of shoulder and pelvic girdles scales to the humanoid rig before skinning.
+The flash switches directly between glowing flesh and char. Torn muscle has dark fibres, wet highlights and a thin
+ember edge. C uses the ordinary skin and interior on physics, with extra strips of exposed bone and seared muscle
+only where the stored blast direction is present. The normal fire cling threshold and the Lance's blue vapor shader
+are unchanged.
 
 **Stage 3a (done 2026-12-02; `docs/notes/gore.md`, "Burnt away").** `gore/burnBody.ts` drives `setBurnOpen` (alive to
 0.4, a corpse to 0.55 to 0.94), new burn points, the speck holes and the headgear; `EnemyManager.burnLook` sets the face.

@@ -56,6 +56,7 @@ export interface SurfaceImpact {
 export interface DamageInfo {
   nukeBand?: import('../progression/callins/nukeBands').Fate;
   nukeSpeed?: number;
+  nukeStand?: boolean;
   /** How this hit was made when the weapon name alone cannot say. */
   trick?: import('../progression/skillshots').KillTrick;
   amount: number;
@@ -1222,6 +1223,8 @@ export interface ExplosionOptions {
   kind?: ExplosionKind;
   /** A travelling front already owns the screen flash and shock rings for this nuke. */
   externalFront?: boolean;
+  /** Scale the fireball out from its origin while the light clears. */
+  revealBodies?: boolean;
   /** Multiplies particle counts and sizes. */
   scale?: number;
   /** Surface normal when the blast is on a wall, so the scorch lands there. */

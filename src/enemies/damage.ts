@@ -2103,11 +2103,11 @@ export class DamageModel {
   }
 
   /** Every plate still on him flies off or shatters ahead of what is about to happen to the body under it. */
-  private platesOff(e: Enemy, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE): void {
+  private platesOff(e: Enemy, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE, speed?: number): void {
     for (const plate of e.plates) {
       if (plate.hp <= 0) continue;
       plate.hp = 0;
-      this.m.debris.launch(plate, dir, shatterChance);
+      this.m.debris.launch(plate, dir, shatterChance, undefined, speed);
     }
   }
 
@@ -2541,11 +2541,11 @@ export class DamageModel {
       // Style/streak credit follows the old damage roll. Cosmetic cuts are local to each screen.
       gibbed = e.def.id !== 'drone' && wouldGib;
       if (gibbed && !shatter && !e.machine) ctx.audio.play('gib_squelch', { position: e.center, pitchJitter: 0.1 });
+      if (d.nukeBand !== 'E') this.platesOff(e, d.dir, 0, d.nukeSpeed);
       const detached = ctx.gore.nuclearDeath!(e.char, e.uid, d, e.machine);
       if (e.def.id === 'drone') this.m.startCrash(e);
       else if (!detached) {
         if (d.nukeSpeed !== undefined) e.velocity.copy(d.dir).normalize().multiplyScalar(d.nukeSpeed);
-        if (d.nukeBand !== 'E') this.platesOff(e, d.dir, 1);
         this.ragdoll(e, d, force, undefined, true);
       }
     } else if (e.boss && e.def.id === 'juggernaut' && d.source === 'ally_tiamat_rip') {
@@ -2960,6 +2960,7 @@ export class DamageModel {
       this.m.ragdollOptions.impulses![0]!.torque = undefined;
     }
     deathVelocity(e, this.m.ragdollOptions.velocity!, this.w.now);
+    if (d?.nukeSpeed) this.m.ragdollOptions.velocity!.copy(d.dir).setLength(d.nukeSpeed);
     // Every kick throws what it kills whole, as it throws the living (`spartaKick`, `kickedDown`): the owner's "we should be
     // able to kick dead ragdolls", plan 3.10. A kill in the air is thrown as the juggle would have thrown him.
     const cap = d && KICK_SOURCES.has(d.source) && !e.def.machine && !e.isBoss ? this.kickThrowOf(e, d, _kickThrow, true) : 0;

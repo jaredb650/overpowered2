@@ -6,7 +6,13 @@ import { HumanoidBone as H } from '../characters/rig';
 
 const d = new THREE.Vector3(),
   down = new THREE.Vector3(0, -1, 0);
-const hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+const hit: RayHit = {
+  point: new THREE.Vector3(),
+  normal: new THREE.Vector3(),
+  distance: 0,
+  surface: 'concrete',
+  collider: null,
+};
 const rot = new THREE.Quaternion();
 const one = new THREE.Vector3(1, 1, 1);
 
@@ -34,7 +40,14 @@ export class LooseBone {
   private w = 0;
   private size = 0;
   private rests = false;
-  release(c: CharacterInstance, i: number, joint: THREE.Matrix4, wind: THREE.Vector3, seed: number): void {
+  release(
+    c: CharacterInstance,
+    i: number,
+    joint: THREE.Matrix4,
+    wind: THREE.Vector3,
+    seed: number,
+    carry: THREE.Vector3,
+  ): void {
     const bone = c.bones[i]!,
       shape = c.rig.bones[i]!.hit;
     this.centre.set(0, 0, 0);
@@ -44,10 +57,10 @@ export class LooseBone {
     this.size = i === H.head ? 0.093 : i <= H.chest ? 0.085 : 0.031;
     const r = dice(seed),
       side = 3.7 * (dice(seed + 1) - 0.5);
-    this.v.copy(wind).multiplyScalar(F.boneSpeed * (0.4 + r));
+    this.v.copy(carry).addScaledVector(wind, r * 2.4);
     this.v.x += side * wind.z;
     this.v.z -= side * wind.x;
-    this.v.y = 0.65 + 2.8 * dice(seed + 2);
+    this.v.y += 0.65 + 2.8 * dice(seed + 2);
     this.axis.set(r - 0.5, dice(seed + 3) - 0.5, dice(seed + 4) - 0.5).normalize();
     this.w = 5 + 13 * dice(seed + 5);
     this.turn.identity();
@@ -197,14 +210,23 @@ export class HotGear {
     this.bone = bone;
     this.flying = false;
   }
-  step(ctx: Ctx, c: CharacterInstance | null, wind: THREE.Vector3, uid: number, heat: number, tear: number, dt: number): void {
+  step(
+    ctx: Ctx,
+    c: CharacterInstance | null,
+    wind: THREE.Vector3,
+    carry: THREE.Vector3,
+    uid: number,
+    heat: number,
+    tear: number,
+    dt: number,
+  ): void {
     if (!this.object) return;
     this.mesh.visible = true;
     this.mesh.material.uniforms.heat!.value = heat;
     if (!this.flying && c) {
       this.mesh.matrix.copy(this.object.matrixWorld);
       if (tear > 0) {
-        this.motion.release(c, this.bone, this.mesh.matrix, wind, uid * 77 + this.bone);
+        this.motion.release(c, this.bone, this.mesh.matrix, wind, uid * 77 + this.bone, carry);
         this.flying = true;
       }
     }

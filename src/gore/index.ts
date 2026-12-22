@@ -569,6 +569,7 @@ class LooseLimb {
   dryFrom = -1;
   /** World time it was born or last woken, so enforceBudget prefers freezing older limbs first. */
   wokeAt = 0;
+  nuclear = false;
   /** Per-frame hit tracking in damageCorpse to prevent multi-pellet impulse stacking. */
   lastHitFrame = -1;
   frameHitForce = 0;
@@ -2472,6 +2473,7 @@ export class Gore implements GoreSystem {
     for (let i = 0; i < this.limbs.length && liveLimbs > GoreTuning.maxLiveLimbs; i++) {
       const l = this.limbs[i]!;
       if (l.sinking >= 0 || !l.rag.active || l === keep) continue;
+      if (l.nuclear && l.rag.massSpeed > GoreTuning.freezeSpeed) continue;
       if (l.rag.age < 0.05 || now - l.wokeAt < 0.05) continue;
       this.freezeLimb(l);
       liveLimbs--;
@@ -2480,6 +2482,7 @@ export class Gore implements GoreSystem {
     for (let i = 0; i < this.limbs.length && liveLimbs > GoreTuning.maxLiveLimbs; i++) {
       const l = this.limbs[i]!;
       if (l.sinking >= 0 || !l.rag.active || l === keep) continue;
+      if (l.nuclear && (l.rag.age < 0.05 || l.rag.massSpeed > GoreTuning.freezeSpeed)) continue;
       this.freezeLimb(l);
       liveLimbs--;
     }
@@ -2900,6 +2903,7 @@ export class Gore implements GoreSystem {
       limb.crawler?.step(dt);
     }
     this.sliced.preStep(dt);
+    this.nuclear?.preStep(dt);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -3195,6 +3199,7 @@ export class Gore implements GoreSystem {
     const chop = region === 'head' && damage.source === 'execute_backhand';
     const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry,
       { carry, ribbon: !chop });
+    if (limb && damage.nukeSpeed) limb.nuclear = true;
     if (body?.rag?.active && limb?.rag?.active) {
       const parentBone = char.rig.bones[bone]!.parent >= 0 ? char.rig.bones[bone]!.parent : 0;
       body.rag.suppressContact(limb.rag, parentBone, bone, 0.22);
@@ -5494,13 +5499,21 @@ export class Gore implements GoreSystem {
     const b = this.owned.get(char);
     const band = damage.nukeBand;
     if (!band || !this.nuclear) return false;
-    const detached = this.nuclear.death(char, uid, band, damage.dir, machine, !!b);
+    // A living character can already use a driven physics chain. Keep its
+    // standing pose and give it the same launch as a newly created chain.
+    const detached = this.nuclear.death(char, uid, band, damage.dir, machine, b?.down === null, damage.nukeSpeed, damage.nukeStand);
+    if (!detached && b?.rag?.active && damage.nukeSpeed) {
+      _v.copy(damage.dir).setLength(damage.nukeSpeed);
+      for (const part of b.rag.parts) part.body.setLinvel(_v, true);
+      b.rag.sweep(true);
+      b.rag.velFresh = false;
+    }
     if (!machine && band === 'D') this.burnOn(char);
     if (!machine && band === 'C') {
       _v.copy(damage.dir).applyQuaternion(_q.copy(char.root.quaternion).invert());
       const right = _v.x > 0;
-      this.sever(char, right ? 'armR' : 'armL', damage);
-      if (uid % 3 === 0) this.sever(char, right ? 'shinR' : 'shinL', damage);
+      this.sever(char, right ? 'armR' : 'armL', damage, _v.copy(damage.dir).setLength(damage.nukeSpeed ?? 0));
+      if (uid % 3 === 0) this.sever(char, right ? 'shinR' : 'shinL', damage, _v.copy(damage.dir).setLength(damage.nukeSpeed ?? 0));
     }
     if (!machine && band === 'E' && char.bones[HumanoidBone.head] && char.rig.bones[HumanoidBone.head]?.region === 'head') {
       const head = char.bones[HumanoidBone.head]!;
@@ -5545,7 +5558,7 @@ export class Gore implements GoreSystem {
     const band = fateAt(at.distanceTo(this.flashZero), this.flashScale, false);
     const dir = _v3.subVectors(at, this.flashZero).normalize();
     if (!this.nuclear.light(char, uid, band, dir, false, false, true)) return;
-    if (this.nuclear.death(char, uid, band, dir, false, true)) {
+    if (this.nuclear.death(char, uid, band, dir, false, true, undefined, false, at.distanceTo(this.flashZero))) {
       this.retireEffects(char);
       this.dropBody(b);
     }
@@ -7009,7 +7022,6 @@ export class Gore implements GoreSystem {
       const body = this.standUp(f);
       if (body) this.flashCorpse(body, -Fallout.slots-f.slot);
     }
-    this.nuclear?.update(dt);
     this.blood.resetBudget();
     if (this.headsGoing.length > 0) this.burstHeadsDue(now);
     this.pastes.update(now, this.ctx.fx, this.finishPaste);
@@ -7219,6 +7231,8 @@ export class Gore implements GoreSystem {
     }
     this.mess.update();
     stepLoad(this.ctx, this.mess);
+    // Apply the shielding pose after a living chain has written its physics pose.
+    this.nuclear?.update(dt);
     this.updateBodyLod();
     // Prioritize visible recent contact within the existing detail caps.
     const eye = this.ctx.player?.position;

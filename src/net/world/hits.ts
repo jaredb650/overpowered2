@@ -50,7 +50,7 @@ export type HitEvent =
    * and/or wall-splat outcome (weapons/melee/kickGore.ts `packKickWire`), left out when none.
    * `p`: a plate the hit penetrated, also on hitfx/ack. `c`: its claim, to avoid wounding twice on the shooter's copy.
    */
-  | { t: 'kill'; p?: number; c?: number; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; nb?: DamageInfo['nukeBand']; ns?: number; cuts?: number; trick?: DamageInfo['trick']; d: WireHit }
+  | { t: 'kill'; p?: number; c?: number; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; nb?: DamageInfo['nukeBand']; ns?: number; stand?: boolean; cuts?: number; trick?: DamageInfo['trick']; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
   | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
   /**
@@ -183,7 +183,7 @@ export class Hits implements WorldModule {
         w.send({ t: 'kill', uid: event.enemy.uid, id: event.enemy.id, at: event.enemy.position.toArray() as Vec, yaw: event.enemy.yaw,
           ...(trick && { trick }),
           ...(found.transfer && { p: packTransfer(found.transfer), c: event.damage.claim }),
-          ...(event.damage.nukeBand && { nb: event.damage.nukeBand, ns: event.damage.nukeSpeed, cuts: event.severedCount }),
+          ...(event.damage.nukeBand && { nb: event.damage.nukeBand, ns: event.damage.nukeSpeed, stand: event.damage.nukeStand, cuts: event.severedCount }),
           gib: event.gibbed, by, head: event.headshot, k: packKill(found), ...(found.kickGore ? { kg: found.kickGore } : {}), d: packHit(event.damage) });
       });
       // With each plate's bone, lowest bit first: a guest's copy of a soldier wears another list (damage.ts `armourCutShown`).
@@ -720,7 +720,7 @@ export class Hits implements WorldModule {
     const { manager, session, ctx } = this.w;
     {
       const mine = value.by !== undefined && value.by === session.lobby.me?.slot;
-      nuclearBand(damage, value.nb, value.ns);
+      nuclearBand(damage, value.nb, value.ns, value.stand);
       const told = unpackKill(value.k);
       const transfer = unpackTransfer(value.p);
       if (transfer) told.transfer = transfer;

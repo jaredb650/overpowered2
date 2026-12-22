@@ -105,7 +105,7 @@ export function claimedDamage(wire: unknown): DamageInfo | null {
     if (!bayonet || (d.source === 'furrow' && d.type === 'slash')) d.trick = w.trick;
   }
   if (w.throughWall === true) d.throughWall = true;
-  nuclearBand(d, w.nukeBand, w.nukeSpeed);
+  nuclearBand(d, w.nukeBand, w.nukeSpeed, w.nukeStand);
   if (w.gib === true) d.gib = true;
   if (w.pierces === true) d.pierces = true;
   if (w.armorPiercing === true) d.armorPiercing = true;

@@ -2535,23 +2535,27 @@ and its own reaction for a man who walks into it. Files: `src/enemies/phosphorus
 
 Use `/?sandbox=gore&scenario=nuke` for the cast. Add `&band=B&hold=1` and call `window.__gore.step(30)` to see
 the X-ray flash. The other lanes are A, C, D, E, shelter and machine. `arch` changes the model, `uid` changes the
-pose seed and `wall=1` puts a receiver behind A. Each lane has its own distance to the light. The sandbox uses
-a shorter throw so the landing stays in the room. Use the real strike for lighting, throw speeds and scoring.
+pose seed and `wall=1` puts a receiver behind A. Each lane has its own distance to the light. The lab follows the throw at
+full speed. Its observer controls detail through landing. Add `&flight=1` for B in flight. Without it B shows the hold.
 
 - A turns white and strips from the lit side. A brief skeleton dissolves into ash, sometimes leaving smoking boots.
   `BurnPrint` projects its posed silhouette onto the floor and folds it up a nearby wall.
 - B raises both arms and turns away. The skin splits and chars before the pressure tears off gear, clothing and meat.
-  Bone holds the pose a little longer, then the skull and limbs spin downwind and bounce off the map.
-- C keeps a burn direction in bind space, loses one or two limbs and falls on fire. D shields its eyes, reels and
-  passes to the usual corpse fire at death. E takes a whole-body throw with four short head bleeds and normal impact splats.
-- A and B corpses already down lose their flesh in place. C corpses char. Baked bodies return within the existing
+  After 0.24 to 0.31 s the chain launches at full speed. Its own Rapier joints and swept collisions carry the tearing
+  skin and exposed skeleton until a hard impact sends loose bones on with the incoming velocity. The caller picks about
+  one in five by distance, view and uid, up to four, for a longer standing tear and a 0.31 to 0.47 s hold before the
+  same full-speed break.
+- C keeps a burn direction in bind space, loses one or two limbs and falls on fire. D shields its eyes and stumbles, sometimes dropping to
+  a knee. Each step checks for a wall and a walkable landing. The authority moves the actor and snapshots carry the
+  path. It passes to the usual corpse fire at death. E takes a whole-body throw with four short head bleeds and normal impact splats.
+- Downed A bodies ash and B bodies launch from their resting pose. C corpses char. Baked bodies return within the existing
   six-per-frame budget. Machines use a sagging hot skin and sparks with the usual fall or crash.
 
 `nukeBodies.ts` keeps up to 112 poses and gives ten near the camera detailed surfaces, gear and denser trails.
 An exhausted pool leaves the normal death path available. `nukeSurface.ts` draws skin and anatomy against a private
 palette. When B breaks, `nukeRemains.ts` gives every bone a velocity and spin and sweeps its centre against the world.
 The palette keeps drawing them together after the character returns to its pool. `nukeWind.ts` runs a ring of
-4,608 curled strips in one instanced draw. It skips new strips while the ring is full. Twenty-four prints and the
+4,608 tumbling tessellated scraps in one instanced draw. It skips new strips while the ring is full. Twenty-four prints and the
 loose remains last up to 45 s. Layer 31 carries the shader samples through startup compile.
 
 ## Burnt away (gore overhaul 2, stage 3a, 2026-12-02)

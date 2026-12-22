@@ -11,8 +11,8 @@ import type { Ctx, DamageInfo, LoopHandle, RadialBand } from '../../core/contrac
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, lerp, mulberry32, rand, smoothstep, TAU } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
-import { sheltered } from '../../gore/nukeRemains';
-import { bandScale, fateAt, Fallout as F, frontAt, type Fate } from './nukeBands';
+import { dice, sheltered } from '../../gore/nukeRemains';
+import { bandScale, fateAt, Fallout as F, frontAt, throwSpeed, type Fate } from './nukeBands';
 import { NUKE as N } from '../data';
 import { BodyQuery } from './bodies';
 import { GroundRing } from './ground';
@@ -90,7 +90,7 @@ void main() {
 #else
   p += normal * (lump - 0.42) * 26.0;
   ${DevFlags.nukeBodies ? `// Let the cap boil overhead without putting the camera inside an opaque incandescent skirt.
-  float apron = 1.0 - smoothstep(20.,76.,position.y);
+  float apron = (1.0 - smoothstep(20.,76.,position.y)) * (1. - smoothstep(${F.growFrom},${F.growTo},uTime));
   p.xz *= 1.0 - apron * .88;
   p.y += apron * 7.0;` : ''}
 #endif
@@ -352,9 +352,9 @@ export class NukeAftermath {
     // still kick the dust up from the salt floor below.
     if (HOLDFAST) this.cloud.position.y = Math.min(0, zero.y);
     this.cloud.scale.set(0.2, 0.05, 0.2);
-    this.cloud.visible = true;
-    this.sky.visible = true;
-    this.ash.visible = true;
+    // Keep the clock and origin. Draw the first billows on a later white
+    // frame, so the volume upload does not compete with the sweep and kills.
+    this.cloud.visible = this.sky.visible = this.ash.visible = HOLDFAST || !DevFlags.nukeBodies;
     const z = this.skyMat.uniforms.uZero!.value as THREE.Vector3;
     z.subVectors(zero, this.ctx.player.position).setY(0).normalize();
   }
@@ -363,6 +363,7 @@ export class NukeAftermath {
     if (this.age < 0) return;
     this.age += dt;
     const t = this.age;
+    if (t >= F.revealCloud) this.cloud.visible = this.sky.visible = this.ash.visible = true;
     const u = this.cloudMat.uniforms;
     u.uTime!.value = t;
     // Fast out of the ground, then the stem keeps climbing slowly for the rest of its life.
@@ -424,6 +425,13 @@ export class Nuke implements Strike {
   private lastCount = 7;
   private done = false;
   private playerHit = false;
+  private launchAt = Infinity;
+  private readonly launchVelocity = new THREE.Vector3();
+  private readonly standing = new Set<number>();
+  private readonly swept = new Set<number>();
+  private readonly heroes: EnemyInstance[] = [];
+  private readonly bySight = (a: EnemyInstance, b: EnemyInstance) =>
+    this.priority.get(a.uid)! * (0.5 + dice(a.uid)) - this.priority.get(b.uid)! * (0.5 + dice(b.uid));
   private readonly zero = new THREE.Vector3();
   readonly where = this.zero;
   private readonly ring: GroundRing;
@@ -509,14 +517,16 @@ export class Nuke implements Strike {
     render.post.chromatic(reveal ? 0.04 : 2, HOLDFAST ? 0.85 : reveal ? F.white : 1.6);
     render.post.radialBlur(1, HOLDFAST ? 0.66 : reveal ? F.white : 1.1);
     render.lights.flash(p, '#ffe8c0', 400, 260, reveal ? F.glareHold : 1.4);
-    camera.fovPunch(24, 1.4);
+    camera.fovPunch(reveal ? 7 : 24, 1.4);
     camera.addTrauma(1);
     if (!reveal) time.hitStop(0.16, 0.02);
-    fx.explosion(p, { radius: reveal ? F.coreRadius : 60, kind: 'nuke', scale: 4, externalFront: HOLDFAST || reveal });
-    if (!HOLDFAST && !reveal) fx.ring(p, _up, '#ffffff', 120);
-    fx.heatShimmer(p, reveal ? F.coreRadius : 90, 6);
+    if (!reveal) {
+      fx.explosion(p, { radius: 60, kind: 'nuke', scale: 4, externalFront: HOLDFAST });
+      if (!HOLDFAST) fx.ring(p, _up, '#ffffff', 120);
+      fx.heatShimmer(p, 90, 6);
+    }
     this.front.position.copy(this.zero);
-    this.front.visible = true;
+    this.front.visible = !reveal;
     this.aftermath.begin(p);
     if (DevFlags.nukeBodies) this.light();
     if (!this.kit.cosmetic) {
@@ -554,12 +564,16 @@ export class Nuke implements Strike {
         const blocked = sheltered(ctx, e.center, this.zero);
         const fate = fateAt(distance, this.scale, blocked);
         this.fates.set(e.uid, fate);
+        if (fate === 'B' && !e.machine && !blocked) this.heroes.push(e);
         if (blocked) continue;
         _dir.subVectors(e.center, this.zero);
-        gore.nuclear?.light(e.char, e.uid, fate, _dir, detailed++ < F.full, e.machine);
+        gore.nuclear?.light(e.char, e.uid, fate, _dir, detailed++ < F.full, e.machine, false, e, ctx.coop?.hosting !== false);
         if (!cosmetic && fate !== 'A' && !e.machine) enemies.afflict(e, 'daze', distance / F.initialSpeed);
       }
     }
+    this.heroes.sort(this.bySight);
+    const keep = Math.min(F.heroes, Math.round(this.heroes.length / F.perHero));
+    for (let i = 0; i < keep; i++) this.standing.add(this.heroes[i]!.uid);
     gore?.nuclearGround?.(this.zero, this.scale);
   }
 
@@ -569,10 +583,11 @@ export class Nuke implements Strike {
       this.hit.add(e.uid);
     }
     this.blast.nukeBand = fate;
+    this.blast.nukeStand = fate === 'B' && this.standing.has(e.uid);
     this.blast.point.copy(e.center);
-    this.blast.dir.subVectors(e.center, this.zero).setY(0).normalize().setY(0.55).normalize();
+    this.blast.dir.subVectors(e.center, this.zero).setY(0).normalize().setY(F.lift).normalize();
     this.blast.gib = distance < N.gibRadius;
-    e.velocity.copy(this.blast.dir).multiplyScalar(lerp(N.throwNear, N.throwFar, clamp(distance / N.throwFalloff)));
+    e.velocity.copy(this.blast.dir).multiplyScalar(throwSpeed(distance));
     this.blast.nukeSpeed = fate ? e.velocity.length() : undefined;
     this.kit.ctx.enemies.applyDamage(e, this.blast);
   }
@@ -582,13 +597,28 @@ export class Nuke implements Strike {
     if (dt <= 0) return false;
     const { enemies, fx, player, render } = this.kit.ctx;
     const prev = this.frontRadius;
+    const reveal = DevFlags.nukeBodies && !HOLDFAST;
+    if (reveal && this.elapsed === 0) {
+      // Put the particle upload on the following white frame, clear of the sweep and instant kills.
+      fx.explosion(this.zero, { radius: 60, kind: 'nuke', scale: 4, externalFront: true, revealBodies: true });
+    }
+    const before = this.elapsed;
     this.elapsed += dt;
+    const grow = reveal ? smoothstep(F.growFrom, F.growTo, this.elapsed) : 1;
+    if (reveal && before < F.growTo && this.elapsed >= F.growTo) fx.heatShimmer(this.zero, 90, 6 - this.elapsed);
+    if (this.elapsed >= this.launchAt) {
+      player.launch(this.launchVelocity);
+      this.kit.ctx.camera.kick(0.08, 0, 0.06);
+      this.launchAt = Infinity;
+    }
+    if (prev >= N.maxRadius) return this.launchAt === Infinity;
     this.frontRadius = Math.min(N.maxRadius, HOLDFAST ? this.elapsed * HARBOUR_FRONT.speed
       : DevFlags.nukeBodies ? frontAt(this.elapsed) : this.elapsed * N.frontSpeed);
     const r = this.frontRadius;
+    if (this.elapsed >= F.bindStart) this.front.visible = true;
     this.front.scale.set(r, r * 0.26, r);
     this.frontMat.uniforms.uHeight!.value = this.front.scale.y;
-    this.frontMat.uniforms.uPower!.value = clamp(1.3 - r / N.maxRadius) * (DevFlags.nukeBodies && !HOLDFAST ? 0.14 : 1);
+    this.frontMat.uniforms.uPower!.value = clamp(1.3 - r / N.maxRadius) * lerp(0.11, 1, grow);
 
     const count = enemies.query(this.zero, r, this.near);
     for (let i = 0; i < count; i++) {
@@ -611,13 +641,13 @@ export class Nuke implements Strike {
       const h = this.kit.probe.heightAt(_p.x, this.zero.y + 40, _p.z, 90);
       if (Number.isNaN(h)) continue;
       _p.y = h;
-      fx.smoke(_p, '#3a2a26', rand(6, 12), 2.4);
+      fx.smoke(_p, '#3a2a26', rand(6, 12) * lerp(0.09, 1, grow), 2.4);
       if (i === 0) render.decals.add('scorch', _p, _up, rand(6, 12), a);
     }
 
     if (r >= N.maxRadius) {
       this.front.visible = false;
-      this.done = true;
+      this.done = this.launchAt === Infinity;
     }
     return this.done;
   }
@@ -643,7 +673,17 @@ export class Nuke implements Strike {
       _dir.set(p.x - this.zero.x, 0, p.z - this.zero.z);
       const d = _dir.length();
       // Only what the front is passing right now. The ball query returns the whole disc.
-      if (d < prev) continue;
+      if (DevFlags.nukeBodies) {
+        // A fast part can ride the slow front. Catch newly created drops just
+        // behind the ring, without pushing any part twice.
+        if (d < prev - N.wakeAhead || this.swept.has(body.handle)) continue;
+        // Fresh chains are born at launch velocity and may be a step behind the ring.
+        if (d < prev) {
+          const v = body.linvel();
+          if (v.x * _dir.x + v.z * _dir.z > 10 * d) continue;
+        }
+        this.swept.add(body.handle);
+      } else if (d < prev) continue;
       _dir.divideScalar(Math.max(d, 0.1));
       const k = lerp(N.throwNear, N.throwFar, clamp(d / N.throwFalloff)) * body.mass();
       body.applyImpulse({ x: _dir.x * k, y: k * 0.6, z: _dir.z * k }, true);
@@ -656,9 +696,15 @@ export class Nuke implements Strike {
     const d = _dir.length();
     _dir.divideScalar(Math.max(d, 0.1));
     const shove = 34 - Math.min(d, 200) * 0.09;
-    player.launch(_vel.set(_dir.x * shove, 15, _dir.z * shove));
+    this.launchVelocity.set(_dir.x * shove, 15, _dir.z * shove);
+    if (DevFlags.nukeBodies && !HOLDFAST) {
+      player.launch(_vel.copy(_dir).multiplyScalar(F.playerShove).setY(0.5));
+      this.launchAt = this.elapsed + F.playerDelay;
+    } else {
+      player.launch(this.launchVelocity);
+      camera.kick(0.08, 0, 0.06);
+    }
     camera.addTrauma(1);
-    camera.kick(0.08, 0, 0.06);
     render.post.flash('#ffb060', HOLDFAST ? 0.38 : DevFlags.nukeBodies ? 0.08 : 1.2,
       HOLDFAST ? 0.33 : DevFlags.nukeBodies ? 0.25 : 0.8);
     audio.play('explosion_debris');

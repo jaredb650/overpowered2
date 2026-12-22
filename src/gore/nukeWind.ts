@@ -5,7 +5,8 @@ import { Fallout as F } from '../progression/callins/nukeBands';
 const VERT = /* glsl */ `
 attribute vec4 start, drift;
 uniform float now;
-varying vec3 col;
+varying vec3 col, world;
+varying vec4 patchData;
 void main(){
   float t=now-start.w;
   float seed=drift.w;
@@ -13,25 +14,55 @@ void main(){
   if(t<0. || k>=1. || start.w<0.) { gl_Position=vec4(2.,2.,2.,1.); return; }
   float hot=step(1.,seed)-step(2.,seed);
   float sheet=step(.82,fract(seed))*(1.-step(1.,seed));
-  float x=position.x;
-  float size=(.012+.052*fract(seed*349.)+.057*sheet)*(1.-k*k);
+  float x=position.x, y=position.y;
+  float shape=fract(seed*53.13);
+  float chip=fract(seed*349.);
+  float size=mix(.009+.032*chip*chip,.073+.054*chip,sheet)*(1.-k*k);
+  float edge=fract(sin(seed*85.+x*23.+y*3.7)*891.);
+  float taper=1.-abs(x)*(.22+.52*shape);
   vec3 w=normalize(drift.xyz);
   vec3 side=normalize(cross(w,vec3(0.,1.,0.)));
-  float a=seed*128.+t*13.+x*2.4;
-  vec3 bend=side*sin(a)+vec3(0.,cos(a),0.);
+  vec3 up=cross(side,w);
+  float roll=seed*171.+t*(9.+12.*shape);
+  float pitch=seed*43.+t*(5.+chip*9.);
+  vec3 axis=side*sin(roll)+up*cos(roll);
+  vec3 width=cross(w,axis);
+  vec3 lengthDir=w*cos(pitch)+axis*sin(pitch);
+  vec3 normalDir=cross(width,lengthDir);
   vec3 p=start.xyz+drift.xyz*t*(1.-.4*k);
-  p+=bend*(size*position.y+.025*sin(11.*t+seed*43.));
-  p+=w*x*size*(.75+sheet*(.43+1.75*fract(seed*63.))+sin(k*3.14)*.92);
-  p.y+=size*(x*x-.4)*sin(a*.45)*.79;
-  p+=bend*size*x*.55;
+  p+=axis*.043*sin(13.*t+seed*43.);
+  p+=size*lengthDir*((x+.21*(edge-.5))*(1.04+.71*shape));
+  p+=size*width*(y*taper*(.21+.67*chip)*(.51+.77*edge)+.11*sin(6.*x+seed*41.));
+  p+=size*normalDir*(.55*x*x*sin(roll)+.16*sin(x*5.+y*2.+pitch)+.19*y*x);
+  patchData=vec4(x,y,sheet,shape);
   p.y-=t*t*(2.+sheet*3.);
   vec3 soot=vec3(.006,.004,.003);
   float cool=clamp(k*2.6+fract(seed*7.)*.34,0.,1.);
   vec3 fire=mix(vec3(8.,5.8,3.6),vec3(5.,1.3,.02),smoothstep(.0,.32,cool));
   fire=mix(fire,vec3(1.8,.11,.002),smoothstep(.32,.65,cool));
   fire=mix(fire,soot,smoothstep(.65,.94,cool));
-  col=mix(mix(soot,vec3(.12,.012,.004),sheet*(.4+.6*sin(a))),fire,hot);
+  col=mix(soot,fire,hot);
+  world=p;
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+}`;
+
+const FRAG = /* glsl */ `
+varying vec3 col, world;
+varying vec4 patchData;
+void main(){
+  vec3 c=col;
+  if(patchData.z>.5){
+    vec2 uv=patchData.xy;
+    float seed=patchData.w;
+    vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+    float key=.38+.62*max(0.,dot(n,normalize(vec3(-.4,1.,.4))));
+    float strip=.5+.5*sin(uv.y*73.+sin(uv.x*8.)*2.+seed*45.);
+    float edge=1.-smoothstep(.52,.98,max(abs(uv.x),abs(uv.y))+.09*sin(32.*uv.x+19.*uv.y));
+    float sheen=pow(max(0.,dot(n,normalize(cameraPosition-world+vec3(0.,1.,.1)))),10.);
+    vec3 meat=mix(vec3(.035,.007,.004),vec3(.19,.007,.011),seed);
+    c+=edge*((.57+.48*strip)*meat*key+vec3(.17,.078,.057)*strip*sheen);
+  }
+  gl_FragColor=vec4(c,1.);
 }`;
 
 export class BlastWind {
@@ -44,14 +75,9 @@ export class BlastWind {
   readonly mesh: THREE.Mesh;
   constructor() {
     const geo = new THREE.InstancedBufferGeometry();
-    geo.setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(
-        [-1, 0, 0, -0.65, 0.42, 0, -0.46, -0.31, 0, -0.16, 0.24, 0, 0.22, -0.46, 0, 0.54, 0.41, 0, 0.63, -0.12, 0, 1, 0.19, 0],
-        3,
-      ),
-    );
-    geo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6, 5, 7, 6]);
+    const patch = new THREE.PlaneGeometry(2, 2, 6, 2);
+    geo.setAttribute('position', patch.getAttribute('position'));
+    geo.setIndex(patch.index);
     geo.setAttribute('start', this.start);
     geo.setAttribute('drift', this.drift);
     geo.instanceCount = F.flakes;
@@ -61,7 +87,7 @@ export class BlastWind {
         uniforms: { now: this.clock },
         side: THREE.DoubleSide,
         vertexShader: VERT,
-        fragmentShader: 'varying vec3 col; void main(){gl_FragColor=vec4(col,1.);}',
+        fragmentShader: FRAG,
       }),
     );
     this.mesh.frustumCulled = this.mesh.visible = false;
@@ -73,7 +99,13 @@ export class BlastWind {
     const v = F.wind * (0.48 + ((seed * 53) % 1)),
       cross = ((seed * 83) % 1) * 3 - 1.5;
     this.start.setXYZW(i, p.x, p.y, p.z, now);
-    this.drift.setXYZW(i, v * dir.x + dir.z * cross, seed * 4 - 1.3, v * dir.z - dir.x * cross, seed + (hot ? 1 : soot ? 2 : 0));
+    this.drift.setXYZW(
+      i,
+      v * dir.x + dir.z * cross,
+      seed * 4 - 1.3,
+      v * dir.z - dir.x * cross,
+      seed + (hot ? 1 : soot ? 2 : 0),
+    );
     this.cursor = (i + 1) % F.flakes;
     this.dirty = true;
     this.until = now + 1.14;

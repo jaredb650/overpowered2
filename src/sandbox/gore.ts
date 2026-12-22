@@ -69,10 +69,12 @@ function buildRoom(render: Renderer, physics: Physics): void {
     render.scene.add(mesh);
     physics.addStaticBox(v(...c), v(...h), rot, surface);
   };
-  add([0, -0.5, 0], [30, 0.5, 30], 'concrete');
-  add([0, 5, -6], [30, 5, 0.5], 'concreteDark');
+  const range = new URLSearchParams(location.search).get('scenario') === 'nuke' ? 300 : 30;
+  add([0, -0.5, 0], [range, 0.5, range], 'concrete');
+  add([0, range > 30 ? 36 : 5, -6], [30, range > 30 ? 36 : 5, 0.5], 'concreteDark');
   add([-22, 5, 0], [0.5, 5, 30], 'concreteDark');
-  add([22, 5, 0], [0.5, 5, 30], 'concreteDark');
+  const wall = range > 30 ? 36 : 5;
+  add([22, wall, 0], [0.5, wall, 30], 'concreteDark');
   // Stairs up to a ledge on the left, a slope on the right. The stairs scenario throws bodies down both.
   for (let i = 0; i < 10; i++) add([-12, (i + 1) * 0.15, 0.2 - i * 0.34], [3, (i + 1) * 0.15, 0.17], 'steel');
   add([-12, 1.6, -4.45], [3, 1.6, 1.3], 'steel');
@@ -993,7 +995,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   physics.flushQueries();
   await render.bakeLightVolume({
     bounds: new THREE.Box3(v(-24, -1, -8), v(24, 12, 20)),
-    lights: LIGHTS,
+    lights: params.get('scenario') === 'nuke' ? [...LIGHTS, { position: v(18, 5, 0), color: 0xffdfc7, intensity: 280, radius: 25 }] : LIGHTS,
     isSolid: (_x, y) => y < 0,
   });
 
