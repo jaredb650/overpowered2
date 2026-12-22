@@ -41,7 +41,7 @@ export interface FracturePiece {
 /** Long supports shear across their grain. A broad slab breaks in its own plane.
  * Skip hand-modelled skins, glazing and explicitly indivisible spans. */
 export function stressPlan(spec: StructuralNodeSpec, half: THREE.Vector3): FractureGridPlan | null {
-  if (spec.geometry || spec.mat === 'glass' || spec.structuralMaterial === 'glass' ||
+  if ((spec.geometry && !spec.skinBreaks) || spec.mat === 'glass' || spec.structuralMaterial === 'glass' ||
       spec.dropDamage || spec.breakaway || spec.pitch || spec.roll ||
       (spec.fractureGrid?.[0] === 1 && spec.fractureGrid[1] === 1)) return null;
   const column = spec.kind === 'column';

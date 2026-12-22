@@ -16,7 +16,7 @@ export const surfaceOf = (m: Mat): SurfaceKind => {
     case 'steel': case 'steelDark': case 'rust': case 'hazard': case 'paintRed': case 'paintYellow': case 'paintWhite':
       return 'metal';
     case 'grate': return 'grate';
-    case 'dirt': return 'dirt';
+    case 'dirt': case 'sand': return 'dirt';
     case 'glass': return 'glass';
     default: return 'concrete';
   }
