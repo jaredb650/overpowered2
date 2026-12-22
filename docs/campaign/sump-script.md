@@ -261,7 +261,7 @@ The Titan drops as the blast door closes. Hit its reactor during a beam sweep or
 |---|---|---|---|---|---|
 | `mission.sump.deep.remainder.press_drop` | `remainder` | `smug` | `sump_remainder` | After the briefing, until the Hounds | We kept one heavy iron frame out of the furnace. Half of it missing. Let us see if half is enough to flatten you. |
 | `mission.sump.deep.council.press_titan_brief` | `council` | `deadpan` | `council` | The Titan drops. How to beat it comes first | Damaged Titan chassis active. Gun arm absent; thermal beam operational. Stay clear of the sweeping beam and hammer the chest core with heavy weapons. |
-| `mission.sump.deep.remainder.press_hounds` | `remainder` | `irritated` | `sump_remainder` | Titan at half health, Hounds out | Its eye is the only light in the room... watch the floor when it sweeps! |
+| `mission.sump.deep.remainder.press_hounds` | `remainder` | `irritated` | `sump_remainder` | Titan at half health, Hounds out | Watch the floor when it sweeps! |
 | `mission.sump.deep.remainder.press_titan_down` | `remainder` | `hushed` | `sump_remainder` | On the walk out to the gold light | You broke the big iron too. Good. Follow the gold down the Throat. |
 
 ---

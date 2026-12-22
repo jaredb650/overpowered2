@@ -881,7 +881,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.remainder,
     'irritated',
     V.remainder,
-    'Its eye is the only light in the room... watch the floor when it sweeps!',
+    'Watch the floor when it sweeps!',
   ),
   line(
     M.deep,

@@ -118,7 +118,7 @@
 | `council.cage_dismiss` | gated | only before the Press Hall |
 | `remainder.press_drop` | gated, reordered | after the instruction |
 | `council.press_titan_brief` | moved | first: how to beat the Titan is heard before the Titan's speech |
-| `remainder.press_hounds` | gated | only while the Titan stands |
+| `remainder.press_hounds` | trimmed, gated | the hall is lit now, so its eye is not the only light in it; only while the Titan stands; 5.71 s |
 | `remainder.press_titan_down` | trimmed, moved | 22.6 s became 12.86 s, spoken over the walk out; no teleport |
 | `council.press_handoff` | cut | dead time in an empty tunnel |
 | `council.redeploy_1` | moved | per section |
