@@ -297,6 +297,9 @@ const VERT_MAIN = /* glsl */ `
   ${Gore8.organs ? `if (vPart == ${Part.organ} && !op2Lined && vSub >= ${Organ.lungL} && vSub <= ${Organ.stomach}) {
     if (((int(op2Extra(${EXTRA_BLOOD_MAP}).w) >> vSub) & 1) != 0) transformed = vec3(0.0);
   }` : ''}
+  ${Gore8.organs ? `if (vPart == ${Part.bone} && vSub == 0 && aFibre.y <= -7.0) {
+    if (((int(op2Extra(${EXTRA_BLOOD_MAP}).w) >> int(-aFibre.y)) & 1) != 0) transformed = vec3(0.0);
+  }` : ''}
   if ((vPart == ${Part.organ} || jaw) && vSub > 0 && ((anatomy >> vSub) & 1) == 1) transformed = vec3(0.0);
 }
 `;
@@ -566,6 +569,8 @@ if (vWoundNear > 0.0) {
       reachShare = (0.26 + spread * 0.57) * (1.0 + fold * 0.37);
     }
     float enough = brainCut ? 1.0 : vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : isBone && vPart != ${Part.shard} && breaksBone ? step(0.075, depth) : 0.0;
+    ${Gore8.organs ? `// A measured crater cannot project another fracture down the skin normal.
+    if (vPart == ${Part.bone} && vSub == 0 && vFibre.y < -0.5 && (code & OP2_IMPACT) != 0) enough = 0.0;` : ''}
     #ifdef OP2_STRATA
     // A group of small contacts graduates to a crater before the hard layer
     // breaks. Let the cell's fracture mask open that layer instead.

@@ -14,7 +14,7 @@ import type { Ctx, DamageInfo } from '../../../core/contracts';
 import type { DamageResult, KillEvent } from '../../../core/gameplay';
 import { registerImpactPlate } from '../../../gore/surface';
 import { ALLY_SOURCE } from '../../../allies/data';
-import type { Plate, PlateSpec } from '../../armor';
+import { resetPlateDeform, type Plate, type PlateSpec } from '../../armor';
 import type { Enemy } from '../../Enemy';
 import { ROLE_OF } from '../doctrine';
 import type { EliteSoldier, EliteTeam } from './module';
@@ -172,6 +172,7 @@ export function fitVisor(ctx: Ctx, e: Enemy): void {
   if (e.plates.some(p => p.spec.over) || !e.maim.head) return;
   const mesh = visorMesh(ctx, e.char);
   if (!mesh) return;
+  resetPlateDeform(mesh);
   const key = Math.round(e.maxHealth);
   let spec = SPECS.get(key);
   if (!spec) {

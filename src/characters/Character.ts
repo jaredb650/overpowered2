@@ -13,6 +13,7 @@ import { drynessAt, reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK, writeFacePose, type FacePose } from './anatomy/teeth';
+import { internalInjuries } from './anatomy/organCut';
 import { detachedOrgans, writeSliceOrgans, type OrganSpan } from './anatomy/sliceOrgans';
 import { FacePart, Organ, Part } from './anatomy/build';
 import { limbInterior } from './anatomy/limbInterior';
@@ -183,7 +184,7 @@ function toBind(a: ArchetypeData, bone: THREE.Bone, boneIndex: number, point: TH
  * Opens the skin of a body (gore overhaul 2, stage 1; anatomy/open.ts): what the three calls on a body and on a loose
  * limb share. Nothing on a machine, on anything that is not a humanoid, or with the layer switched off (`?underskin=0`).
  */
-function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number, tag = 0, travel?: number): boolean {
+function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number, reveal?: ImpactReveal, tag = 0, travel?: number): boolean {
   if (!bone || !hasFlesh(a) || a.def.rig !== 'humanoid' || !DevFlags.underSkin) return false;
   toBind(a, bone, boneIndex, point);
   const o = openSpec;
@@ -238,7 +239,8 @@ function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undef
     o.hx = n.x; o.hy = n.y; o.hz = n.z;
   }
   o.regions = woundRegions(a, boneIndex, size);
-  book.add(o);
+  const slot = book.add(o);
+  if (reveal?.realtime) reveal.bodyOpening(slot, !tag && a.rig.bones[boneIndex]!.region !== 'head');
   return true;
 }
 
@@ -304,6 +306,7 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
   const travel = hit.family ? u.copy(hit.along ?? hit.travel ?? hit.dir).transformDirection(m) : undefined;
   book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel, close, hit.traverse);
+  if (hit.boreDepth || hit.kind === WoundKind.exit) book.projectile(hit);
 }
 
 interface AttachedProp {
@@ -917,22 +920,27 @@ export class Character implements CharacterInstance {
   private ringAt = 0;
   private ringHead = 0;
   impactReveal?: ImpactReveal;
-  private slowHit?: ImpactReveal;
-  private slowAt = -Infinity;
-  private slowPending = false;
+  private localHit?: ImpactReveal;
+  private localAt = -Infinity;
+  private localPending = false;
 
-  /** Ordinary focus/slow motion uses world time. A replay supplies its own measured exit clock. */
-  private slowSurface(): ImpactReveal | undefined {
-    const hit = this.slowHit;
-    if (!hit || this.slowAt === -Infinity) return;
-    const age = (this.a.time.elapsed - this.slowAt) / 0.15;
-    if (age >= 0.65) {
-      this.slowAt = -Infinity;
+  /** Local shots use world time. Never restart a real-time tear after the replay has shown the hit. */
+  private shotSurface(): ImpactReveal | undefined {
+    const hit = this.localHit;
+    if (this.impactReveal) {
+      if (hit?.realtime) this.localAt = -Infinity;
+      return this.impactReveal;
+    }
+    if (!hit || this.localAt === -Infinity) return;
+    const age = (this.a.time.elapsed - this.localAt) / (hit.realtime ? 0.18 : 0.15);
+    // At normal speed the exit starts at 21 ms and finishes settling at 89 ms.
+    if (hit.realtime ? age >= 0.5 || this.lod !== 0 : age >= 0.65) {
+      this.localAt = -Infinity;
       return;
     }
-    if (this.slowPending) {
+    if (this.localPending) {
       hit.prepare(this.skeleton, 0.115);
-      this.slowPending = false;
+      this.localPending = false;
     }
     hit.age = age;
     return hit;
@@ -947,7 +955,7 @@ export class Character implements CharacterInstance {
   }
 
   private clearTears(): void {
-    this.slowAt = -Infinity;
+    this.localAt = -Infinity;
     this.impactReveal = undefined;
     this.skeleton.boneTexture!.image.data = this.data;
     if (!this.headTear?.active) return;
@@ -1039,7 +1047,7 @@ export class Character implements CharacterInstance {
         if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
         this.stepTissue();
         const sum = poseSum(bones);
-        const reveal = this.impactReveal ?? this.slowSurface();
+        const reveal = this.shotSurface();
         if (this.skeletonDirty || reveal || this.headTear?.active || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
           this.skeletonDirty = false;
           this.boneTextureUploaded = true;
@@ -1159,11 +1167,15 @@ export class Character implements CharacterInstance {
     const bone = this.bones[hit.bone];
     if (!bone || this.hidden[hit.bone]) return;
     const time = this.a.time;
-    if ((time.slowmo ?? 1) < 0.95 && this.lod === 0 && this.slowAt !== time.elapsed &&
-        (hit.family === Family.rapid || hit.family === Family.heavy || hit.family === Family.spread)) {
-      this.slowAt = time.elapsed;
-      this.slowPending = true;
-      (this.slowHit ??= new ImpactReveal()).capture(this.skeleton);
+    const realtime = (time.slowmo ?? 1) >= 0.95;
+    const shot = hit.family === Family.rapid || hit.family === Family.heavy || hit.family === Family.spread;
+    if (this.lod === 0 && shot && (!realtime || (this.rig.bones[hit.bone]!.region !== 'head'
+        && hit.kind <= WoundKind.crater && !hit.length && hasFlesh(this.a)))) {
+      if (this.localAt !== time.elapsed || this.localHit?.realtime !== realtime) {
+        this.localAt = time.elapsed;
+        (this.localHit ??= new ImpactReveal()).capture(this.skeleton, realtime ? time.elapsed : undefined);
+      }
+      this.localPending = true;
     }
     const before = this.book.count;
     placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0 && DevFlags.insideCap > 0);
@@ -1210,9 +1222,16 @@ export class Character implements CharacterInstance {
     return true;
   }
 
-  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1, merged = false): boolean {
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1, merged = false, replace = false): boolean {
     const bone = this.bones[boneIndex];
     if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return false;
+    // Pasted takes over the same contact. Its three fronts replace the ordinary wound's pulse.
+    if (replace && this.cavLive) {
+      const start = this.extras + EXTRA_CAV * 4;
+      this.data.fill(0, start, start + CAV_PULSES * CAV_TEXELS * 4);
+      this.cavHeight.fill(0);
+      this.cavLive = 0;
+    }
     // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
     bone.updateWorldMatrix(true, false);
     m.copy(bone.matrixWorld).invert();
@@ -1245,8 +1264,9 @@ export class Character implements CharacterInstance {
     // still above it (z > 0), on a head swell the body keeps still below it (z < 0).
     const humanoid = this.a.def.rig === 'humanoid' && hold !== 'none';
     const scale = this.rig.height / 1.85;
-    d[o + 9] = humanoid ? this.a.bindPositions[H.neck]!.y : 0;
-    d[o + 10] = !humanoid ? 0 : hold === 'head' ? CavitationTuning.headFade * 0.5 * scale : -CavitationTuning.neckFade * 0.5 * scale;
+    const torso = humanoid && hold === 'torso';
+    d[o + 9] = torso ? -1 : humanoid ? this.a.bindPositions[H.neck]!.y : 0;
+    d[o + 10] = !humanoid || torso ? 0 : hold === 'head' ? CavitationTuning.headFade * 0.5 * scale : -CavitationTuning.neckFade * 0.5 * scale;
     // Third texel w < 0 is minus the contact radius. A merged cluster has a
     // measured centre but no single surface. Keep scripted and head pulses alone.
     const eligible = DevFlags.compression && boneIndex !== H.head && boneIndex !== H.neck && hold !== 'body';
@@ -1376,7 +1396,7 @@ export class Character implements CharacterInstance {
   boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6, tag = 0, travel?: number): boolean {
     if (this.hidden[boneIndex]) return false;
     // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner. `tag`: whose it is, to close it by.
-    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged, tag, travel));
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged, this.localHit, tag, travel));
   }
 
   /** Closes the openings tagged `tag` (a stab hole's two bores, gore/stabHole.ts): the skin is whole there again. */
@@ -1397,7 +1417,7 @@ export class Character implements CharacterInstance {
   openPatch(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth: number = OpenDepth.toMuscle, char = 0): boolean {
     if (this.hidden[boneIndex]) return false;
     const before = this.opens.count;
-    const did = placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.patch, worldPoint, null, radius, depth, char, 0.8);
+    const did = placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.patch, worldPoint, null, radius, depth, char, 0.8, this.localHit);
     if (this.opens.count > before && boneIndex === H.head && !char && depth <= OpenDepth.toBone) {
       this.startTear(EXTRA_OPEN + OPEN_HEAD_TEXELS + before * OPEN_TEXELS, 'patch');
     }
@@ -1448,6 +1468,7 @@ export class Character implements CharacterInstance {
 
   private opened(did: boolean): boolean {
     if (did) {
+      this.book.exposeTracks();
       this.skeletonDirty = true;
       this.showWounds();
     }
@@ -1538,6 +1559,7 @@ export class Character implements CharacterInstance {
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !open;
     this.backing!.castShadow = casts && open;
+    if (this.opens.any && !this.book.collectingTracks) this.book.exposeTracks();
     fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, lod === 0, this.hidden);
   }
 
@@ -1887,7 +1909,27 @@ export class Character implements CharacterInstance {
     return patch?.geometry;
   }
 
-  get organInjuries(): CharacterInstance['organInjuries'] { return detachedOrgans(this.fittedSurface); }
+  batchOrganTracks(collecting: boolean): void {
+    if (collecting) {
+      this.book.collectingTracks = true;
+      return;
+    }
+    if (!this.book.collectingTracks) return;
+    if (this.book.tracks && (this.book.displayTracks || this.opens.any || this.book.hasPatches)) {
+      this.book.exposeTracks();
+      this.skeletonDirty = true;
+      if (this.inside) this.showInside(this.lod);
+    } else this.book.collectingTracks = false;
+  }
+
+  get organInjuries(): CharacterInstance['organInjuries'] {
+    this.batchOrganTracks(false);
+    const tracks = this.book.tracks;
+    const patch = this.fittedSurface;
+    if (!tracks || (patch && !this.book.refit)) return detachedOrgans(patch);
+    const g = this.a.interior;
+    if (g) return internalInjuries(g, tracks, this.book.cells, this.data, this.extras + EXTRA_WOUNDS * 4, this.hidden);
+  }
 
   get woundCells() { return this.book.cells; }
 
@@ -2097,8 +2139,8 @@ export class Character implements CharacterInstance {
     for (let k = 0; k < this.props.length; k++) {
       const obj = this.props[k]!.object;
       const lods = propLodsMap.get(obj);
-      // Headgear melting in a fire keeps its melting shape (gore/headgearMelt.ts) until reset.
-      if (lods && lods.length > 1 && !(obj as THREE.Mesh).geometry.userData.meltPiece) {
+      // Keep a helmet's own dents, perforations or molten shape until the next spawn.
+      if (lods && lods.length > 1 && !obj.userData.deformed && !(obj as THREE.Mesh).geometry.userData.meltPiece) {
         const g = lods[Math.min(level, lods.length - 1)]!;
         if ((obj as THREE.Mesh).geometry !== g) (obj as THREE.Mesh).geometry = g;
       }
@@ -2483,7 +2525,14 @@ export class Character implements CharacterInstance {
 
     // Keep the cheap model on far cuts. On a near cut an injured organ
     // replaces its shared copy only if the regular culling rules accept it.
+    // A slice may be the first exposure of a single small puncture.
+    if (!opts?.far && this.inside && this.lod === 0 && this.book.tracks && (!this.book.displayTracks || this.book.collectingTracks)) {
+      this.book.exposeTracks();
+      this.showInside(this.lod);
+    }
     const patch = opts?.far ? undefined : this.fittedSurface;
+    const ribs = patch?.userData.ribs ?? 0;
+    let replaceRibs = false;
     const lined = patch?.userData.linedOrgans ?? 0;
     let replace = 0;
 
@@ -2522,6 +2571,10 @@ export class Character implements CharacterInstance {
         }
       }
       if (collapsed >= 0.5 || culledW >= 0.5 || extCulledW > 0.25) continue;
+      if (ribs && part === Part.bone && !sub && fibre.getY(i) <= -7 && (ribs & (1 << -fibre.getY(i)))) {
+        replaceRibs = true;
+        continue;
+      }
       if (lined && part === Part.organ && (lined & (1 << sub))) {
         replace |= 1 << sub;
         continue;
@@ -2529,9 +2582,10 @@ export class Character implements CharacterInstance {
       live[k] = 1;
     }
 
-    const sections = replace ? (patch!.userData.organSpans as OrganSpan[]).filter(s => replace & (1 << s.id)) : undefined;
+    const sections = replace ? (patch!.userData.organSpans as OrganSpan[]).filter(s => replace & (1 << s.id)) : [];
+    if (replaceRibs) sections.push(patch!.userData.ribSpan);
     const idxLen = tIdx.length;
-    const capacity = idxLen + (sections?.reduce((n,s) => n + s.length, 0) ?? 0);
+    const capacity = idxLen + sections.reduce((n,s) => n + s.length, 0);
     if (intKeep.length < capacity) intKeep = new Uint32Array(capacity);
     const keep = intKeep;
     let write = 0;
@@ -2550,7 +2604,7 @@ export class Character implements CharacterInstance {
       keep[write++] = sc;
     }
     const baseCount = liveCount;
-    if (sections) for (const s of sections) liveCount += s.count;
+    for (const s of sections) liveCount += s.count;
     if (liveCount === 0) return null;
 
     // Pass 2: transform only the compact surviving vertices.
@@ -2665,7 +2719,7 @@ export class Character implements CharacterInstance {
       col[d3 + 2] = b > 1 ? 1 : b;
     }
 
-    if (sections) write = writeSliceOrgans(patch!, sections, bm, baseCount, write, keep, pos, nor, col, parts, outSi, outSw);
+    if (sections.length) write = writeSliceOrgans(patch!, sections, bm, baseCount, write, keep, pos, nor, col, parts, outSi, outSw);
     if (planeList.length > 0) {
       let filtered = 0;
       for (let i = 0; i < write; i += 3) {

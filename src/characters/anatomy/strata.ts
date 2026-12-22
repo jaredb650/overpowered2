@@ -35,9 +35,12 @@ export function writeStrata(data: Float32Array, first: number, cells: readonly D
       if (Gore4.tissue && (cell.breaks & 255)) data[o + 3] = 1 + (cell.breaks & 255);
       continue;
     }
-    if (cell.fracture > 0) fractured = true;
+    // The measured path already cut the cage and organs. A second
+    // extrusion along the skin normal would break a neighbouring rib.
+    const fracture = cell.ballistic ? 0 : cell.fracture;
+    if (fracture > 0) fractured = true;
     data[o] = 1 - cell.muscle;
-    data[o + 1] = cell.fracture;
+    data[o + 1] = fracture;
     data[o + 2] = cell.boneIntegrity;
     data[o + 3] = 1 + (Gore4.tissue ? cell.breaks : 0);
   }

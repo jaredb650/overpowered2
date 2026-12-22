@@ -9,6 +9,7 @@
  * The grain, folds and pitting are drawn per pixel from the position on the model, so a stump of two or three thousand
  * triangles still has detail up close and needs no texture. One draw call a stump.
  */
+import { FACE_BLOOD_COLOR, FACE_BLOOD_PARS } from './faceBloodShader';
 import { TISSUE_NOISE } from '../../characters/anatomy/tissue';
 import * as THREE from 'three';
 import { registerCharredResolver } from '../../characters/material';
@@ -178,7 +179,7 @@ registerCharredResolver(material => {
  * the world is lit; leave it out only where there is no renderer (tests). One material per set of colours per patcher,
  * shared by every stump on such a body.
  */
-export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPhysicalMaterial {
+export function stumpMaterial(look: StumpLook, patch?: StumpPatch, faceAge?: THREE.Vector2): THREE.MeshPhysicalMaterial {
   const neck = new THREE.Color(look.neck);
   const head = new THREE.Color(look.head);
   const dead = look.look === 'dead' ? 1 : 0;
@@ -196,7 +197,7 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
     bucket = foundBucket;
   }
   const found = bucket.get(key);
-  if (found) return found;
+  if (found && !faceAge) return found;
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.5, metalness: 0, clearcoat: 0.32, clearcoatRoughness: 0.3,
   });
@@ -210,6 +211,7 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
   };
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
+    if (faceAge) shader.uniforms.uFaceAge = { value: faceAge };
     // Loose folds keep this material when they enter ChunkField. Only the red
     // instance channel is a tint. Green and blue carry time and per-piece data.
     if (rest) shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `
@@ -221,17 +223,17 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
       .replace('#include <common>', `#include <common>\n${VERT_PARS}${rest ? 'attribute vec3 aRest;\n' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvStumpTis = aTis;\nvStumpCoat = aCoat;\nvStumpAt = ${rest ? 'aRest' : 'position'};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_COLOR}`)
+      .replace('#include <common>', `#include <common>\n${FRAG_PARS}${faceAge ? FACE_BLOOD_PARS : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_COLOR}${faceAge ? FACE_BLOOD_COLOR : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_ROUGH}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_NORMAL}`)
       .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.65));\n#endif')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${FRAG_COAT}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_GLOW}`);
   };
-  m.customProgramCacheKey = () => (rest ? 'op2-stump-rest' : 'op2-stump');
+  m.customProgramCacheKey = () => faceAge ? 'op2-stump-face' : rest ? 'op2-stump-rest' : 'op2-stump';
   const out = patch ? (patch(m) ?? m) : m;
   materialMeta.set(out, { neck, head, look: look.look ?? 'fresh', charred: Boolean(look.charred), limb: Boolean(look.limb), rest, patch });
-  bucket.set(key, out);
+  if (!faceAge) bucket.set(key, out);
   return out;
 }

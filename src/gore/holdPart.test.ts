@@ -66,3 +66,30 @@ describe('a torn-off arm in the hand', () => {
     expect(where.y).toBeLessThan(from.y);
   });
 });
+
+describe('backhand neck chop', () => {
+  it('rolls the crown against the throw and carries a second jet on the cut', () => {
+    const char = new TestDummy(humanoidRig('human'));
+    scene.add(char.root);
+    char.root.rotation.y = 1.8;
+    char.root.updateMatrixWorld(true);
+    const across = v(1, 0, 0).applyQuaternion(char.root.quaternion);
+    const at = char.bones[B.neck]!.getWorldPosition(new THREE.Vector3());
+    const cut = gore.sever(char, 'head', { amount: 0, type: 'melee', point: at, dir: across, force: 30, source: 'execute_backhand' });
+    const limb = cut!.limb!;
+    const { piece } = limb.handle as { piece: { bones: THREE.Object3D[] } };
+    const up = () => piece.bones[B.head]!.getWorldPosition(new THREE.Vector3())
+      .sub(piece.bones[B.neck]!.getWorldPosition(new THREE.Vector3())).normalize();
+    const velocity = v(7.2, 1.7, -3.9).applyQuaternion(char.root.quaternion);
+    expect(gore.holdPart(limb, null, velocity)).toBe(true);
+    expect(gore.spurts.pumping).toBe(2);
+    for (let i = 0; i < 4; i++) step();
+    expect(up().dot(across)).toBeLessThan(-0.7);
+    for (let i = 0; i < 4; i++) step();
+    expect(up().y).toBeLessThan(-0.7);
+    for (let i = 0; i < 4; i++) step();
+    expect(up().dot(across)).toBeGreaterThan(0.7);
+    gore.spurts.stopOn(piece.bones[B.neck]!);
+    expect(gore.spurts.pumping).toBe(1);
+  });
+});

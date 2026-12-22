@@ -606,10 +606,10 @@ export interface CharacterInstance {
   /**
    * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
    * along the round's path `dir` (world), the part struck balloons round that path out to `girth` (metres, the bump's
-   * width if not given), `hold` keeping the head still (a body shot) or the body below the neck (a head swell), and it falls back within half a second of world
-   * time. Cosmetic only. False if no pulse was placed (a far body, a hidden bone, nothing to swell).
+   * width if not given). `hold` can keep the head or body still or restrict the wave to the torso.
+   * `replace` clears earlier pulses if this one can be placed. Cosmetic only. False if no pulse was placed.
    */
-  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold, slow?: number, merged?: boolean): boolean;
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold, slow?: number, merged?: boolean, replace?: boolean): boolean;
   /**
    * A head swelling to burst tears open where the round went in (gore/cavitation.ts `headRingRadius`): a hole in the skin
    * at `point` (world) whose ragged, bloody rim grows until the burst. `headRadius` is the head's hit radius. Cosmetic.
@@ -760,6 +760,10 @@ export interface WoundHit {
   kind: number;
   /** Metres along the shot from the first entry on this body, for impact replay. */
   trackDepth?: number;
+  /** Length of the finite internal projectile path from this entry, in world metres. */
+  boreDepth?: number;
+  /** Internal channel radius before the exit flare. */
+  boreRadius?: number;
   /** Surface response only. Travel can differ from the inward axis of a scrape. */
   family?: import('../gore/damageFamily').DamageFamily;
   travel?: THREE.Vector3;
@@ -1159,6 +1163,8 @@ export interface CorpsePlate {
    * Returns `{ through, broken }`; when `broken` or `through > 0`, `damageCorpse` lets remaining damage reach flesh below.
    */
   hit(damage: DamageInfo, localPoint: THREE.Vector3, localNormal: THREE.Vector3): { through: number; broken: boolean };
+  /** Visual crossing after a flesh exit. The first contact already paid for the shot. */
+  pierce?(point: THREE.Vector3, damage: DamageInfo): void;
   /** Applies blast wear/deformation along `dir` at scaled `strength` (0..1+). Returns true if the blast blew the plate off. */
   blast?(strength: number, dir: THREE.Vector3): boolean;
 }
@@ -1300,6 +1306,10 @@ export interface FxSystem extends GameSystem {
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Short spurt on entry or withdrawal. The blade points inward. A scene can aim the jet past the hands with `out`. */
   bloodStab?(position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void;
+  /** Small puff and short spray at a broken cheek or crushed face. */
+  bloodPunch?(position: THREE.Vector3, outward: THREE.Vector3, crushed: boolean): void;
+  /** Flat burst along the knife hand, with a short cloud behind the cut. */
+  bloodChop?(position: THREE.Vector3, across: THREE.Vector3): void;
   /** Bullet-hit puff of blood. */
   bloodHit(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Hanging red mist. */
@@ -1431,7 +1441,8 @@ export interface FxSystem extends GameSystem {
    * on the floor under it, and a spark spat out of it.
    */
   flameLick?(position: THREE.Vector3, size: number, heat?: number): void;
-  smokeWisp?(position: THREE.Vector3, size: number, strength?: number): void;
+  /** `close`: a short pale puff at the player's own hands, drifting that way (m/s). */
+  smokeWisp?(position: THREE.Vector3, size: number, strength?: number, close?: THREE.Vector3): void;
   fireGlow?(position: THREE.Vector3, radius: number, strength?: number): void;
   fireSpit?(position: THREE.Vector3, floor?: number): void;
   /**

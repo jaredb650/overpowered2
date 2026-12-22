@@ -42,6 +42,7 @@ import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMa
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength, type MuscleState } from './muscles';
 import { BodyFilter, CCD_ON, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE, throwShare } from './rag';
 import { markKitImpact, markPlateMesh, rayKit, raySkin } from './surface';
+import { crossPlates, onSkin, underPlate } from './plateTrack';
 import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
@@ -67,13 +68,15 @@ import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
 import { alignStabFrame, isBladeThrust, isTrunkBone, snapStabToSkin, StabBook, stabConfigOf, stabHoles, stabScale } from './stabHole';
 import { bladeGashes, bladeSoak, GASH } from './bladeGash';
-import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
+import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, type HeadSample, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
 import { CavitationTuning, headBurstCavity, headBurstSwell, type HeadSwell } from './cavitation';
+import { PasteField } from './paste';
 import { rankInsides } from '../characters/insideCap';
 import { OpenDepth } from '../characters/anatomy/open';
 import { mulberry32 } from '../core/math';
 import { WoundKind } from '../characters/anatomy/wounds';
 import { Organ } from '../characters/anatomy/organId';
+import { dressFragment, folded, fragmentSurface, missingAnatomy } from './fragmentSkin';
 import type { OrganKind, RibKind } from './organs';
 import { leavesCapsules, MESS, messBudget, MessField } from './mess';
 import { releaseShardContact } from './restProps';
@@ -528,6 +531,8 @@ function reclaimed(b: DeadBody): boolean {
 
 /** A piece cut from a character. Lives on after the character is gone. */
 class LooseLimb {
+  /** The detached chest may burst long after its owner has returned to the pool. */
+  injuries?: CharacterInstance['organInjuries'];
   looseFilm?: LooseFilm;
   sinking = -1;
   sinkFrom = 0;
@@ -750,6 +755,8 @@ export class Gore implements GoreSystem {
   /** Each archetype's skin material, for its kit's pieces thrown when no body of it is to hand. */
   private readonly kitSkin = new Map<string, THREE.Material>();
   private gibFrame = -1;
+  private readonly pastes = new PasteField();
+  private readonly finishPaste = this.gibNow.bind(this);
   private gibsThisFrame = 0;
   private readonly impacts: ImpactEvents;
   private rustle = mulberry32(RUSTLE_SEED);
@@ -987,6 +994,7 @@ export class Gore implements GoreSystem {
    */
   sweep(): void {
     const now = this.ctx.time.elapsed;
+    this.pastes.clear(char => this.retireEffects(char, true));
     for (const b of this.bodies) {
       if (b.sinking < 0 && !b.down && b.vapor < 0) {
         this.retireEffects(b.char, true);
@@ -1044,7 +1052,7 @@ export class Gore implements GoreSystem {
   /** True once a character has died into this system. Its animation must no longer be updated. */
   owns(char: CharacterInstance): boolean {
     const body = this.owned.get(char);
-    return body !== undefined && body.down === null;
+    return (body !== undefined && body.down === null) || this.pastes.has(char);
   }
 
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false): CapsuleHit | null {
@@ -2854,6 +2862,7 @@ export class Gore implements GoreSystem {
   private stopLimbEmitters(l: LooseLimb): void {
     l.emitter?.stop();
     l.endSpray?.stop();
+    this.spurts.forget(l.piece.root);
     l.emitter = null;
     l.endSpray = null;
     l.crawler?.kill();
@@ -2958,12 +2967,12 @@ export class Gore implements GoreSystem {
    * guest's own hit on a body wearing plates, kept until the host says the round got in (`openTold`), so a plate the host
    * says stopped it never shows a hole.
    */
-  private openFromHit(char: CharacterInstance, damage: DamageInfo, bone: number, point: THREE.Vector3, hold = false): void {
+  private openFromHit(char: CharacterInstance, damage: DamageInfo, bone: number, point: THREE.Vector3, hold = false, entry?: number, sample: HeadSample = this.wounds): void {
     if (!DevFlags.openWounds || !DevFlags.underSkin || WoundTuning.level === 0 || bone < 0 || isMachine(char)) return;
     if ((damage.type !== 'bullet' && damage.type !== 'pellet') || damage.vaporize) return;
     if (damage.surface && damage.surface.part !== -1) return;
     if (hold && damage.claim) {
-      this.held.hold(char, damage, bone, point, this.ctx.time.elapsed, bone === HumanoidBone.head ? this.wounds : undefined);
+      this.held.hold(char, damage, bone, point, this.ctx.time.elapsed, sample, entry);
       return;
     }
     const scale = char.rig.height / 1.85;
@@ -2976,17 +2985,22 @@ export class Gore implements GoreSystem {
       if (frameCrosses(acc, frame, hitWeight(damage), STRIP.widenWeight)) this.tearStrip(char, bone, point, damage, STRIP.widenHalf);
     }
     const bore = boreOf(damage);
-    if (bore > 0 && boresBone(bone)) {
+    // A measured shot which stops before the far wall cannot open a second mouth there.
+    if (bore > 0 && boresBone(bone) && (sample.exitPlaced || damage.trackLimit === undefined)) {
       const bored = char.boreThrough?.(bone, point, damage.dir, bore * scale, this.burnOf(char));
       if (bored !== false && !this.fire.sooted(char)) {
         _ov.copy(damage.dir).negate();
         this.surfaceBlood.bleedWound(char, { bone, point, normal: _ov, tier: 2, duration: 18, withSpurt: false });
-        const reach = 0.8 * scale;
-        _ov2.copy(point).addScaledVector(damage.dir, reach);
-        const exit = this.raycastCharacter(char, _ov2, _ov, reach - 0.02);
-        const exitBone = exit && exit.bone >= 0 ? exit.bone : bone;
-        if (exit) _ov2.copy(exit.point);
-        else _ov2.copy(point).addScaledVector(damage.dir, 0.26 * scale);
+        let exitBone = sample.exitBone;
+        if (sample.exitPlaced) _ov2.copy(sample.exitPoint);
+        else {
+          const reach = 0.8 * scale;
+          _ov2.copy(point).addScaledVector(damage.dir, reach);
+          const exit = this.raycastCharacter(char, _ov2, _ov, reach - 0.02);
+          exitBone = exit && exit.bone >= 0 ? exit.bone : bone;
+          if (exit) _ov2.copy(exit.point);
+          else _ov2.copy(point).addScaledVector(damage.dir, 0.26 * scale);
+        }
         this.surfaceBlood.bleedWound(char, { bone: exitBone, point: _ov2, normal: damage.dir, tier: 2, duration: 18, withSpurt: false });
       }
     }
@@ -3025,6 +3039,8 @@ export class Gore implements GoreSystem {
     for (const organ of step.organs) {
       const kind: OrganKind = organ === 'near' || organ === 'far' ? 'lung' : organ;
       const side = organ === 'far' ? !left : left;
+      const id = kind === 'lung' ? (side ? Organ.lungL : Organ.lungR) : Organ[kind];
+      if ((char.organsGone ?? 0) & (1 << id)) continue;
       const injuries = char.organInjuries;
       char.takeOrgan?.(kind, side);
       // What came out of it: a piece of it, a bit smaller than the whole one a blow-out throws.
@@ -3072,11 +3088,12 @@ export class Gore implements GoreSystem {
     const h = this.held.take(claim, this.ctx.time.elapsed);
     if (!h) return;
     if (h.bone === HumanoidBone.head) this.dislodgeVisor(h.char, h.d);
-    if (h.face && canStump(h.char) && !this.headReplaced(h.char)) {
+    if (h.sample?.exitPlaced) crossPlates(h.char, this.charPlates.get(h.char), h.entry, h.d, h.sample);
+    if (h.bone === HumanoidBone.head && h.sample && canStump(h.char) && !this.headReplaced(h.char)) {
       const corpse = this.owned.has(h.char);
-      if (this.faces.hit(h.char, h.d, h.d.point, h.face, corpse)) this.shedShotGear(h.char, h.d.dir, corpse);
+      if (this.faces.hit(h.char, h.d, h.d.point, h.sample, corpse)) this.shedShotGear(h.char, h.d.dir, corpse);
     }
-    this.openFromHit(h.char, h.d, h.bone, h.d.point);
+    this.openFromHit(h.char, h.d, h.bone, h.d.point, false, h.entry, h.sample);
   }
 
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null {
@@ -3168,7 +3185,9 @@ export class Gore implements GoreSystem {
     // operations before listeners can reuse the shared cut mask.
     const carry = !!this.blood.contacts && !dry && !isMachine(char);
     if (!carry) this.stopCutSources(char, _mask);
-    const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry, false, carry);
+    const chop = region === 'head' && damage.source === 'execute_backhand';
+    const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry,
+      { carry, ribbon: !chop });
     if (body?.rag?.active && limb?.rag?.active) {
       const parentBone = char.rig.bones[bone]!.parent >= 0 ? char.rig.bones[bone]!.parent : 0;
       body.rag.suppressContact(limb.rag, parentBone, bone, 0.22);
@@ -3235,11 +3254,29 @@ export class Gore implements GoreSystem {
       this.ctx.fx.sparks(stump, damage.dir, 8, 0xffb060);
       this.ctx.fx.embers(stump, 3, 0.15);
     }
+    if (chop) this.backhandChop(char, limb, stump);
     if (region !== 'head' && region !== 'abdomen') this.cutBones(char, bone, stump, damage, torn, dry);
     this.enforceBudget();
     // The loose piece itself, for whoever wants to hold it (an execution's torn-off arm: `holdPart`).
     const handle: CorpseHit = { distance: 0, point: stump.clone(), normal: new THREE.Vector3(0, 1, 0), handle: limb, bone, region };
     return torso ? { regions, stump, torso, limb: handle } : { regions, stump, limb: handle };
+  }
+
+  /** The knife hand catches the neck below the centre of mass. The cut leads the throw, the crown rolls back. */
+  private backhandChop(char: CharacterInstance, limb: LooseLimb, at: THREE.Vector3): void {
+    char.root.getWorldQuaternion(_q);
+    const across = _v.set(1, 0, -0.32).applyQuaternion(_q).normalize();
+    if (limb.rag.active) {
+      const spin = _v2.crossVectors(_down, across).multiplyScalar(24);
+      limb.rag.partFor(limb.rootBone).body.setAngvel(spin, true);
+      limb.rag.invalidateVelocity();
+    }
+    if (limb.sealed || limb.machine) return;
+
+    this.ctx.fx.bloodChop?.(at, across);
+    // Keep the nozzle on the spinning cut. A wider bore gives the stream weight without tearing the arc apart.
+    const neck = limb.piece.bones[limb.rootBone]!;
+    this.spurts.start(neck, _v2.set(0, -0.018, 0), _down, limb.piece.root, 0.78, 0.76, 0, 2.15, 'tumble');
   }
 
   /**
@@ -3443,7 +3480,7 @@ export class Gore implements GoreSystem {
     const info = rigInfo(rig);
     markSubtree(info, bone, _mask);
     fillVelocity(info.count, null, _seeds);
-    const limb = this.addLimb(stand, piece, bone, _mask, _seeds, false, false, true);
+    const limb = this.addLimb(stand, piece, bone, _mask, _seeds, false, false, { quiet: true });
     this.enforceBudget();
     return limb.rag.parts;
   }
@@ -3458,17 +3495,20 @@ export class Gore implements GoreSystem {
     const at = this.headAt(char, neck);
     const r = char.rig.bones[info.children[neck]![0] ?? neck]!.hit?.radius ?? 0.1;
     char.root.getWorldQuaternion(_q);
-    this.chunks.burstHead(at, _q, r * 1.15, dir);
+    this.chunks.burstHead(at, _q, r * 1.15, dir, undefined, char.organsGone);
     for (let i = 0; i < 4; i++) {
       scatter(dir, 3, 7, 11, _v);
-      this.chunks.spawn(i < 2 ? 'brain' : 'meat', at.x, at.y, at.z, _v.x, _v.y, _v.z, rand(0.035, 0.06));
+      this.chunks.spawn(i < 2 && !((char.organsGone ?? 0) & (1 << Organ.brain)) ? 'brain' : 'meat', at.x, at.y, at.z, _v.x, _v.y, _v.z, rand(0.035, 0.06));
     }
     this.hideNeck(char, neck);
     this.blood.spray(at, dir, 10, 10, 0.2, 0.09);
     this.blood.splatterAlong(at, dir, 5, 8, 0.55);
   }
 
-  private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false, quiet = false, carry = false): LooseLimb {
+  private addLimb(
+    char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false,
+    opts?: { quiet?: boolean; carry?: boolean; ribbon?: boolean },
+  ): LooseLimb {
     const info = rigInfo(char.rig);
     const rag = new Rag(this.ctx.physics, { rig: char.rig, root: piece.root, bones: piece.bones, isFractured: b => piece.isFractured(b) }, {
       chainRoot: bone,
@@ -3482,6 +3522,7 @@ export class Gore implements GoreSystem {
       muscles: MuscleTuning.enabled,
     });
     const limb = new LooseLimb(piece, rag, bone, info, this.ctx.time.elapsed, char.archetype);
+    if (mask[CHEST] && canCrawl(char)) limb.injuries = char.organInjuries;
     const donor = Gore4.aging && this.owned.get(char);
     if (donor && (donor.dry > 0 || (Gore6.aging && donor.dryFrom >= 0))) {
       // copySurfaceTo already copied the skin's dry texel. Its first drying
@@ -3502,7 +3543,7 @@ export class Gore implements GoreSystem {
     limb.material = ragdollMaterialOf(char.archetype);
     limb.sealed = dry;
     if (!limb.machine && !dry) this.blood.contacts?.split(char, piece, rag, !filmHasSet(limb.dry));
-    if (carry) this.stopCutSources(char, mask);
+    if (opts?.carry) this.stopCutSources(char, mask);
     if (!dry) limb.emitter = this.ctx.fx.attachEmitter(piece.bones[bone]!, limb.machine ? 'sparkTrail' : 'bloodTrail', undefined, 3) ?? null;
     if (!limb.machine && !dry) {
       // The limb's own cut end spits back the way it came, for a moment.
@@ -3510,12 +3551,12 @@ export class Gore implements GoreSystem {
       _v4.set(-a[bone * 3]!, -a[bone * 3 + 1]!, -a[bone * 3 + 2]!).multiplyScalar(0.02);
       limb.endSpray = this.ctx.fx.attachEmitter(piece.bones[bone]!, 'stumpSpray', _v4, 1.3) ?? null;
       // Thrown hard, it draws its arc in blood from its cut end (trail.ts): a limb off a living man as much as a gib's.
-      limb.ribbon = this.trail.open(limb);
+      if (opts?.ribbon !== false) limb.ribbon = this.trail.open(limb);
     }
     this.limbs.push(limb);
     // Whatever was stuck to those bones goes with the limb (a planted charge, weapons/hold.ts). `quiet`: the leg of a whip
     // snap was told of when it left him, and there may be no him by now.
-    if (!quiet) {
+    if (!opts?.quiet) {
       const told = this.limbOff;
       told.char = char;
       told.limb = piece;
@@ -3526,19 +3567,22 @@ export class Gore implements GoreSystem {
   }
 
   wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean {
+    const impact = damage;
     if (damage.bone === HumanoidBone.head && !(opts?.holdOpen && damage.claim)) this.dislodgeVisor(char, damage);
     if (damage.surface && damage.surface.part !== -1) {
       // A penetrating hit still carries plate-local coordinates. Find the skin behind it without changing the hit event.
-      const thrust = isBladeThrust(damage);
+      const transfer = damage.surface.part >= 0 && (damage.type === 'bullet' || damage.type === 'pellet'
+        || damage.type === 'melee' || damage.type === 'slash');
       const helmetHit = damage.region === 'head' && (damage.type === 'bullet' || damage.type === 'pellet');
-      if (!char.mesh?.isSkinnedMesh || (!thrust && !helmetHit)) return false;
+      if (!transfer && !isBladeThrust(damage) && !helmetHit) return false;
       if (damage.region === 'head' && damage.surface.part === -2 && !opts?.holdOpen && !isBlunt(damage.load) && !damage.vaporize) {
         this.shedShotGear(char, damage.dir, false);
       }
-      const skin = nextCapsuleHit();
-      _ov.copy(damage.point).addScaledVector(damage.dir, -0.02);
-      if (!raySkin(char.mesh, char.rig, null, _ov, damage.dir, 0.32, skin) || (!thrust && skin.region !== 'head')) return false;
-      damage = { ...damage, bone: skin.bone, point: skin.point, surface: skin.surface };
+      const skip = char.severed.size ? _skip : null;
+      if (skip) markSevered(rigInfo(char.rig), char.severed, skip);
+      const skin = underPlate(char.mesh, char.rig, skip, damage);
+      if (!skin || (helmetHit && skin.region !== 'head')) return false;
+      damage = onSkin(damage, skin);
     }
     // A rubber round or a flash shell: a bruise under the skin, nothing that shows (weapons/mattock.ts `isBlunt`).
     if (isBlunt(damage.load)) return false;
@@ -3547,7 +3591,14 @@ export class Gore implements GoreSystem {
       this.ropes.disturb(p.x, p.y, p.z, Math.min(1, 0.38 + severity));
     }
     if (!damage.vaporize) this.gutShot(char, damage, severity);
+    if (damage.spill) impact.spill = true;
     this.wounds.onBody(char, damage, severity);
+    if (damage.type === 'pellet' || damage.type === 'bullet') {
+      this.pastes.record(char, damage, impact.point, this.ctx.time.frame, this.wounds);
+    }
+    if (!opts?.holdOpen && this.wounds.exitPlaced) {
+      crossPlates(char, this.charPlates.get(char), impact.surface?.part, damage, this.wounds);
+    }
     if (!(opts?.holdOpen && damage.claim) && damage.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
       // As with blade gashes, an exposed rim has its own sources. The swarm can
       // skip the generic entry stain even on a hit that turns out to be lethal.
@@ -3556,7 +3607,7 @@ export class Gore implements GoreSystem {
     }
     const broke = this.wounds.broke;
     if (damage.bone !== undefined && damage.bone >= 0) this.boneFromHit(char, damage, broke);
-    if (damage.bone !== undefined) this.openFromHit(char, damage, damage.bone, damage.point, opts?.holdOpen === true);
+    if (damage.bone !== undefined) this.openFromHit(char, damage, damage.bone, damage.point, opts?.holdOpen === true, impact.surface?.part);
     // Burnt past the soot line, a body gives ash where it is struck: fire seals what it burns.
     if (isMachine(char)) return broke;
     if (this.fire.sooted(char)) {
@@ -4231,7 +4282,10 @@ export class Gore implements GoreSystem {
     if (!char.cavitate || isMachine(char) || this.headsGoing.length >= MAX_HEADS_GOING) return false;
     // Not under a fitted plate, which stays on and rigid. A worn helmet is thrown off on the hit frame (enemies/damage.ts
     // `throwHelmet`, before the kill reaches here), so the head swells bare.
-    if (damage.surface && damage.surface.part >= 0) return false;
+    if (damage.surface && damage.surface.part >= 0) {
+      const plate = this.charPlates.get(char)?.[damage.surface.part];
+      if (!plate || (plate.hp > 0 && plate.mesh.visible && plate.mesh.parent === char.bones[plate.bone])) return false;
+    }
     const info = rigInfo(char.rig);
     const headBone = info.children[neck]![0] ?? neck;
     const r = char.rig.bones[headBone]!.hit?.radius ?? 0.1;
@@ -4314,7 +4368,7 @@ export class Gore implements GoreSystem {
     // Follow the moving skull through the swell, even during a tumble.
     (impact ? char.bones[headBone]! : char.root).getWorldQuaternion(_q);
     // The hit radius sits inside the skin, and a helmet bigger still: the pieces are a little over it.
-    this.chunks.burstHead(at, _q, r * 1.15, dir, impact);
+    this.chunks.burstHead(at, _q, r * 1.15, dir, impact, char.organsGone);
     for (let i = 0; i < 3; i++) {
       if (impact && impact !== 'buck') scatter(dir, 8, 2.6, 3.5, _v);
       else scatter(dir, 4, 4, 7, _v);
@@ -4449,7 +4503,7 @@ export class Gore implements GoreSystem {
     head.getWorldQuaternion(_q);
     this.chunks.spawn('part:eyeball', eyeWorld.x, eyeWorld.y, eyeWorld.z, _v3.x, _v3.y, _v3.z, fit.scale, _q, 18);
 
-    // Blood burst from his face toward the camera: 3 short sprays and a mist.
+    // Three sprays toward the camera and a short puff past the glove.
     const faceAt = _v4.set(0, 0.09 * fit.scale, 0.08 * fit.scale).applyMatrix4(head.matrixWorld);
     fx.bloodHit(faceAt, toward, 1.55);
     fx.bloodSpray?.(faceAt, toward, 1.25);
@@ -4457,7 +4511,7 @@ export class Gore implements GoreSystem {
     fx.bloodSpray?.(faceAt, _v5, 0.95);
     _v5.copy(toward).addScaledVector(_up, -0.22).normalize();
     fx.bloodSpray?.(faceAt, _v5, 0.9);
-    fx.bloodMist(faceAt, 0.44, 'headshot');
+    fx.bloodPunch?.(faceAt, toward, true);
     fx.boneFlecks?.(faceAt, toward, 9);
     this.blood.spray(faceAt, toward, 10, 4.2, 0.5, 0.12);
     this.blood.stainBelow(faceAt, 0.75);
@@ -4572,6 +4626,7 @@ export class Gore implements GoreSystem {
   // -------------------------------------------------------------------------------------------
 
   gib(char: CharacterInstance, center: THREE.Vector3, force: number, damage?: DamageInfo): void {
+    if (this.pastes.has(char)) return;
     // A head swelling to burst goes with the rest of him.
     this.dropHeadGoing(char);
     if (!DevFlags.gibbing) {
@@ -4580,6 +4635,22 @@ export class Gore implements GoreSystem {
     }
     const body = this.owned.get(char);
     if (body?.sinking !== undefined && body.sinking >= 0) return;
+    if ((damage?.type === 'bullet' || damage?.type === 'pellet') && WoundTuning.level > 0 && !isMachine(char) && !this.fire.sooted(char)) {
+      const paste = this.pastes.start(char, center, force, damage, this.ctx.time);
+      if (paste) {
+        // The host sends the kill this frame. Reserve its seeded variant now,
+        // but charge the debris budget on the frame the pieces actually leave.
+        damage.torso = paste.damage.torso = planGib(damage, force, false).mode;
+        this.wounds.forgetPellets(char);
+        if (body) this.dropBody(body);
+        return;
+      }
+    }
+    this.gibNow(char, center, force, damage);
+  }
+
+  private gibNow(char: CharacterInstance, center: THREE.Vector3, force: number, damage?: DamageInfo): void {
+    const body = this.owned.get(char);
     const info = rigInfo(char.rig);
     const { fx, audio } = this.ctx;
     const push = force > 0 ? force : DEFAULT_FORCE.explosive;
@@ -4873,7 +4944,7 @@ export class Gore implements GoreSystem {
         parts = buildLimb(char, bones, trunk);
         parts.forEach((part, k) => this.chunks.register(
           `part:${id}:${li}:${k}`, part.side.geometry, [char.skinMaterial, this.sliced.flesh],
-          _v.copy(part.side.max).sub(part.side.min).multiplyScalar(0.5), PARTS_PER_SHAPE,
+          _v.copy(part.side.max).sub(part.side.min).multiplyScalar(0.5), PARTS_PER_SHAPE, part.side.origin,
         ));
         char.release();
       } catch {
@@ -4893,7 +4964,7 @@ export class Gore implements GoreSystem {
       this.kits.set(char.archetype, kit);
       this.kitSkin.set(char.archetype, char.skinMaterial);
       // Its slabs are drawn as instances, in his skin on one face and the cut face's meat on the other.
-      kit.slabs.forEach((slab, i) => this.chunks.register(`slab:${char.archetype}:${i}`, slab.geometry, [char.skinMaterial, this.sliced.flesh], slab.half, SlabTuning.perShape));
+      kit.slabs.forEach((slab, i) => this.chunks.register(`slab:${char.archetype}:${i}`, slab.geometry, [char.skinMaterial, this.sliced.flesh], slab.half, SlabTuning.perShape, slab.at));
     }
     return kit;
   }
@@ -4905,6 +4976,7 @@ export class Gore implements GoreSystem {
   private throwSlabs(char: CharacterInstance, kit: TorsoKit, plan: GibPlan, blastDir: THREE.Vector3, launch: number): void {
     const n = kit.slabs.length;
     if (n === 0 || plan.slabs === 0) return;
+    const surface = fragmentSurface(char);
     const rnd = mulberry32(plan.seed ^ 0x51ab51ab);
     const first = Math.floor(rnd() * n);
     for (let k = 0; k < Math.min(plan.slabs, n); k++) {
@@ -4917,7 +4989,7 @@ export class Gore implements GoreSystem {
       _v3.addScaledVector(_v4, 0.03);
       if (thrownOut()) this.throwOf('slab', _v3, _v2, rnd, 1.6);
       else _v2.copy(_v4).multiplyScalar(launch * (0.3 + rnd() * 0.3)).addScaledVector(blastDir, launch * 0.3).setY(_v2.y + 2 + rnd() * 3);
-      this.chunks.spawn(`slab:${char.archetype}:${i}`, _v3.x, _v3.y, _v3.z, _v2.x, _v2.y, _v2.z, 1, _q, GibThrow.spinLight);
+      this.chunks.spawn(`slab:${char.archetype}:${i}`, _v3.x, _v3.y, _v3.z, _v2.x, _v2.y, _v2.z, 1, _q, GibThrow.spinLight, 0, surface);
     }
   }
 
@@ -4942,6 +5014,7 @@ export class Gore implements GoreSystem {
     const scale = char.rig.height / 1.85;
     const waist = plan.mode === 'waist';
     let hung = false;
+    const surface = fragmentSurface(char);
     const pieces = legsOnly ? kit.waist.filter(p => p.bone === HumanoidBone.hips) : kitPieces(kit, plan);
     // A body lying down has its pieces half in the floor: compute a single uniform lift across the whole cluster so
     // lower pieces aren't shoved up into upper pieces, then nudge sibling hulls slightly apart so jagged faces don't explode.
@@ -4985,6 +5058,7 @@ export class Gore implements GoreSystem {
       // Thrown up and out of the fireball, tumbling (`GibThrow`).
       if (thrownOut()) this.throwOf(waist ? 'half' : 'trunk', _v3, _v2, rnd);
       const half = this.sliced.throwPiece(piece.side, char.skinMaterial, _v3, _q, _v2, thrownOut() ? (waist ? 4 : GibThrow.spin) : waist ? 3 : 7, burn);
+      dressFragment(half.mesh, piece.side.origin, surface);
       // Burst while it burned, each piece of the trunk flies on alight, with its share of the fire.
       if (burn > 0) this.fire.pieceOf(char, half, 0.35);
       // The guts hang out of the pelvis's broken face.
@@ -5012,7 +5086,8 @@ export class Gore implements GoreSystem {
         thrownOut() ? (at, out) => this.throwOf('ribs', at, out, rnd) : undefined,
       );
     }
-    let leftLung = !((char.organsGone ?? 0) & (1 << Organ.lungL));
+    let gone = char.organsGone ?? 0;
+    const injuries = char.organInjuries;
     for (const organ of plan.organs) {
       _v3.copy(hips).lerp(chest, ORGAN_AT[organ]);
       _v3.x += (rnd() - 0.5) * 0.12 * scale;
@@ -5021,9 +5096,12 @@ export class Gore implements GoreSystem {
       _v2.y += 1 + rnd() * 3;
       if (thrownOut()) this.throwOf('organ', _v3, _v2, rnd, 1.6);
       _q.setFromAxisAngle(_v4.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), rnd() * 6.28);
+      // Consume the same seeded throws even for an organ lost before the burst.
+      const id = organ === 'lung' ? (gone & (1 << Organ.lungL) ? Organ.lungR : Organ.lungL) : Organ[organ];
+      if (gone & (1 << id)) continue;
+      gone |= 1 << id;
       const piece = this.chunks.spawn(organ, _v3.x, _v3.y, _v3.z, _v2.x, _v2.y, _v2.z, ORGAN_SIZE[organ] * scale, _q, 9);
-      piece?.inertia?.inherit(char.organInjuries, leftLung);
-      if (organ === 'lung') leftLung = false;
+      piece?.inertia?.inherit(injuries, id === Organ.lungL);
     }
     for (let i = 0; i < plan.ropes; i++) {
       _v3.copy(hips).lerp(chest, 0.3);
@@ -5050,22 +5128,33 @@ export class Gore implements GoreSystem {
    */
   blowOut(char: CharacterInstance, damage: DamageInfo): void {
     if (isMachine(char) || !canCrawl(char) || char.severed.has('abdomen')) return;
-    if (DevFlags.torsoRules && char.torsoTrauma) {
-      if (char.torsoTrauma.opened) return;
-      char.torsoTrauma.opened = true;
+    if (DevFlags.torsoRules && char.torsoTrauma?.opened) return;
+    char.root.updateMatrixWorld(true);
+    const original = damage;
+    if (damage.surface && damage.surface.part >= 0 && (damage.type === 'bullet' || damage.type === 'pellet')) {
+      const skin = underPlate(char.mesh, char.rig, null, damage);
+      if (!skin || skin.bone > CHEST) return;
+      damage = onSkin(damage, skin);
     }
     const { fx } = this.ctx;
-    damage.torso = 'blowout';
-    char.root.updateMatrixWorld(true);
     const belly = damage.bone === HumanoidBone.spine || damage.bone === HumanoidBone.hips || damage.region === 'abdomen';
     const bone = belly ? HumanoidBone.spine : CHEST;
     const scale = char.rig.height / 1.85;
     const rnd = mulberry32(seedOf(damage));
     const dir = _v5.copy(damage.dir).normalize();
-    // Out the far side: the chord through the trunk from where it went in, across the bone's centre.
+    // Use the actual far wall on a posed hit. Capsule-only contacts keep the chord estimate.
     const middle = _v.setFromMatrixPosition(char.bones[bone]!.matrixWorld);
     if (bone === CHEST) middle.y += 0.1 * scale;
     const exit = _v2.copy(damage.point).addScaledVector(dir, Math.max(0.12 * scale, 2 * _v3.copy(middle).sub(damage.point).dot(dir))).clone();
+    const far = nextCapsuleHit();
+    const precise = damage.surface?.part === -1 && char.mesh?.isSkinnedMesh &&
+      raySkin(char.mesh, char.rig, null, damage.point, dir, 0.8 * scale, far, true, damage.surface.mask)
+      && far.distance > 0.025 * scale && far.bone <= CHEST;
+    if (precise) exit.copy(far.point);
+    // The entry wound already carries the finite track. Leave the back intact at a world stop.
+    if (damage.trackLimit !== undefined && damage.point.distanceTo(exit) >= damage.trackLimit) return;
+    if (DevFlags.torsoRules && char.torsoTrauma) char.torsoTrauma.opened = true;
+    original.torso = 'blowout';
     // Where it opened, in the bone it opened, so a later hit can tell it went into it (stage 2b, `worsenTrunk`).
     const trauma = char.torsoTrauma;
     if (trauma) {
@@ -5084,9 +5173,12 @@ export class Gore implements GoreSystem {
     if (WoundTuning.level > 0) {
       const into = _v3.copy(dir).negate();
       // Two craters over each other: a wide ragged mouth and a deep middle, so the inside shows to the spine.
-      char.wound({ kind: WoundKind.crater, bone, point: exit, dir: into, radius: 0.105 * scale, depth: 0.2 * scale, ragged: 1 });
-      char.wound({ kind: WoundKind.exit, bone, point: exit, dir: into, radius: 0.15 * scale, depth: 0.08 * scale, ragged: 1 });
+      const surface = precise ? far.surface : undefined;
+      char.wound({ kind: WoundKind.crater, bone, surface, point: exit, dir: into, radius: 0.105 * scale, depth: 0.2 * scale, ragged: 1 });
+      char.wound({ kind: WoundKind.exit, bone, surface, point: exit, dir: into, radius: 0.15 * scale, depth: 0.08 * scale, ragged: 1 });
       char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir, radius: (DevFlags.torsoRules ? 0.105 : 0.04) * scale,
+        surface: damage.surface?.part === -1 ? damage.surface : undefined,
+        boreDepth: Math.min(damage.point.distanceTo(exit), damage.trackLimit ?? Infinity), boreRadius: 0.068 * scale,
         depth: (DevFlags.torsoRules ? 0.2 : 0.1) * scale, ragged: DevFlags.torsoRules ? 1 : 0.8 });
     }
     // What came out with it, along the round: as burnt as he is, and dry if he is burnt through.
@@ -5098,7 +5190,7 @@ export class Gore implements GoreSystem {
       this.chunks.spawn('meat', exit.x, exit.y, exit.z, _v4.x, _v4.y, _v4.z, rand(0.03, 0.06) * scale);
     }
     char.root.getWorldQuaternion(_q);
-    const side = _v4.set(1, 0, 0).applyQuaternion(_q).dot(dir) >= 0 ? 'L' : 'R';
+    const side = char.bones[bone]!.worldToLocal(_v4.copy(exit)).x >= 0 ? 'L' : 'R';
     for (const kind of BLOWN_RIBS[side]!.slice(0, 2)) {
       randomInCone(dir, 0.35, _v4).multiplyScalar(4 + rnd() * 3);
       _v4.y += 1 + rnd() * 2;
@@ -5108,7 +5200,8 @@ export class Gore implements GoreSystem {
     const organ: OrganKind = belly ? (rnd() < 0.5 ? 'liver' : 'stomach') : rnd() < 0.7 ? 'lung' : 'heart';
     randomInCone(dir, 0.3, _v4).multiplyScalar(3 + rnd() * 2);
     _v4.y += 1.2;
-    const loose = this.chunks.spawn(organ, exit.x, exit.y, exit.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[organ] * scale, undefined, 9);
+    const id = organ === 'lung' ? (side === 'L' ? Organ.lungL : Organ.lungR) : Organ[organ];
+    const loose = ((char.organsGone ?? 0) & (1 << id)) ? undefined : this.chunks.spawn(organ, exit.x, exit.y, exit.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[organ] * scale, undefined, 9);
     loose?.inertia?.inherit(char.organInjuries, side === 'L');
     if (Gore4.liquid && loose && !damage.vaporize && !damage.source.startsWith('execute_') && !this.fire.sooted(char))
       this.pours.parting.join(char.bones[bone]!, loose, exit, dir, 0.035 * scale);
@@ -5349,6 +5442,7 @@ export class Gore implements GoreSystem {
 
   /** Detach before the library can respawn the same bones, even within this frame. */
   private retireEffects(char: CharacterInstance, sweep = false): void {
+    this.pastes.forget(char);
     // The katana's: his cut lines, throat spray and precut go with him, never to the next man the pool spawns in him.
     this.katana.forget(char);
     this.breaks.forget(char);
@@ -6030,6 +6124,7 @@ export class Gore implements GoreSystem {
 
   damageCorpse(hit: CorpseHit, damage: DamageInfo): void {
     const target = hit.handle;
+    const entry = hit.surface?.part;
     const { fx } = this.ctx;
     if (this.faces.detachAttached(target, damage)) return;
     // A fitted loose organ can take a further contact in its own material frame.
@@ -6097,8 +6192,14 @@ export class Gore implements GoreSystem {
           return;
         }
         // Plate broke or round penetrated: let remaining punch wound the flesh underneath.
-        damage.surface = undefined;
-        damage.amount = res.through > 0 ? res.through : damage.amount * 0.35;
+        damage = { ...damage, amount: res.through > 0 ? res.through : damage.amount * 0.35, surface: undefined };
+        if (hit.surface && (damage.type === 'bullet' || damage.type === 'pellet' || damage.type === 'slash')) {
+          const mesh = target instanceof DeadBody ? target.char.mesh : target.piece.mesh;
+          const skin = underPlate(mesh, target.info.rig, target.skip, damage);
+          if (!skin) return;
+          damage = onSkin(damage, skin);
+          hit = { ...hit, ...skin, distance: hit.distance + skin.distance };
+        }
       } else if (hit.surface && hit.surface.part !== -1) {
         markKitImpact(this.ctx.render.decals, bones, target.info.rig, hit.bone, hit.surface, damage);
         if (target instanceof DeadBody && hit.bone === HumanoidBone.head && hit.surface.part === -2) {
@@ -6212,6 +6313,7 @@ export class Gore implements GoreSystem {
       damage.bone = hit.bone;
       if (isBlunt(damage.load)) return;
       this.wounds.onBody(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
+      if (this.wounds.exitPlaced) crossPlates(char, target.plates, entry, damage, this.wounds);
       if (hit.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
         if (!DevFlags.underSkin || WoundTuning.level === 0) this.strikeVisor(char, damage);
         else if (this.faces.hit(char, damage, hit.point, this.wounds, true)) this.shedShotGear(char, damage.dir);
@@ -6441,13 +6543,19 @@ export class Gore implements GoreSystem {
     if (!kit) return 0;
     const has = (b: number): boolean => limb.rag.mask[b] === 1 && limb.skip[b] !== 1;
     const src = { bones: limb.piece.bones, rig: limb.info.rig };
+    let missing = 0;
+    for (const [, lower, end] of KIT_LIMBS) {
+      if (has(lower) && !has(end)) missing |= 1 << end;
+    }
+    const surface = fragmentSurface(limb.piece, missing);
+    const gone = missingAnatomy(limb.piece);
     limb.piece.root.updateMatrixWorld(true);
     let n = 0;
     kit.limbs.forEach((parts, li) => parts.forEach((part, k) => {
       if (!has(part.bone)) return;
       placeAt(src, part.bone, part.side.origin, _v3, _q);
       scatter(damage.dir, 3, 2.5, 5, _v);
-      const fragment = this.chunks.spawn(`part:${limb.archetype}:${li}:${k}`, _v3.x, _v3.y, _v3.z, _v.x, _v.y + 1.5, _v.z, 1, _q, 12);
+      const fragment = this.chunks.spawn(`part:${limb.archetype}:${li}:${k}`, _v3.x, _v3.y, _v3.z, _v.x, _v.y + 1.5, _v.z, 1, _q, 12, 0, surface);
       if (fragment && part.bone === limb.rootBone && !damage.vaporize)
         this.pours.parting.fragment(limb.piece.bones[part.bone]!, fragment);
       n++;
@@ -6459,7 +6567,8 @@ export class Gore implements GoreSystem {
         if (piece.bone !== HumanoidBone.chest) continue;
         placeAt(src, piece.bone, piece.side.origin, _v3, _q);
         scatter(damage.dir, 2.5, 2, 4, _v);
-        this.sliced.throwPiece(piece.side, skin, _v3, _q, _v.setY(_v.y + 2), 6, burn);
+        const half = this.sliced.throwPiece(piece.side, skin, _v3, _q, _v.setY(_v.y + 2), 6, burn);
+        dressFragment(half.mesh, piece.side.origin, surface);
         n++;
       }
       const chest = limb.piece.bones[CHEST]!;
@@ -6469,14 +6578,17 @@ export class Gore implements GoreSystem {
       this.chunks.burstRibs(_v3, _q, scale, damage.dir, ['ribsUL', 'ribsUR', 'sternum', 'spine'], 2);
       for (const organ of ['lung', 'heart'] as const) {
         scatter(damage.dir, 3, 2.5, 5, _v);
-        this.chunks.spawn(organ, _v3.x, _v3.y + 0.05, _v3.z, _v.x, _v.y + 1.5, _v.z, ORGAN_SIZE[organ] * scale, undefined, 9);
+        const id = organ === 'lung' ? (gone & (1 << Organ.lungL) ? Organ.lungR : Organ.lungL) : Organ.heart;
+        if (gone & (1 << id)) continue;
+        const loose = this.chunks.spawn(organ, _v3.x, _v3.y + 0.05, _v3.z, _v.x, _v.y + 1.5, _v.z, ORGAN_SIZE[organ] * scale, undefined, 9);
+        loose?.inertia?.inherit(limb.injuries, id === Organ.lungL);
       }
       const neck = limb.info.severBone.get('head');
       const head = neck === undefined ? undefined : limb.info.children[neck]![0] ?? neck;
-      if (head !== undefined && has(head)) {
+      if (head !== undefined && has(head) && !folded(limb.piece, head)) {
         _v4.setFromMatrixPosition(limb.piece.bones[head]!.matrixWorld);
         limb.piece.root.getWorldQuaternion(_q2);
-        this.chunks.burstHead(_v4, _q2, (limb.info.rig.bones[head]!.hit?.radius ?? 0.1) * 1.15, damage.dir);
+        this.chunks.burstHead(_v4, _q2, (limb.info.rig.bones[head]!.hit?.radius ?? 0.1) * 1.15, damage.dir, undefined, gone);
       }
     }
     return n;
@@ -6820,6 +6932,7 @@ export class Gore implements GoreSystem {
     const stepped = this.ctx.physics.stepped !== false;
     this.blood.resetBudget();
     if (this.headsGoing.length > 0) this.burstHeadsDue(now);
+    this.pastes.update(now, this.ctx.fx, this.finishPaste);
     // Last frame's shotgun blasts, a body at a time, as one or two swells each.
     this.wounds.flushPellets();
     tickFlesh(now);
@@ -7433,6 +7546,7 @@ export class Gore implements GoreSystem {
 
   clear(): void {
     this.activeSlides.length = 0;
+    this.pastes.clear(char => this.retireEffects(char));
     this.headsGoing.length = 0;
     this.held.forget();
     this.wounds.clearPellets();

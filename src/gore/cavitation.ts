@@ -88,6 +88,9 @@ export const CavitationTuning = {
    * 75 ms at full speed. It was 40 ms.
    */
   headBeat: 0.05,
+  /** Ballistic Pasted kills. World seconds to expose the wound and to release the pieces. */
+  pasteRupture: 0.062,
+  pasteBeat: 0.104,
   /**
    * The torn ring on a head swelling to burst (`headRingRadius`, `Character.tearHead`): a hole opens in the skin where the
    * round went in, on the shooter's side, and its torn, bloody rim races outward as the head swells, so the burst reads as
@@ -247,6 +250,24 @@ export function cavityOf(type: string, source: string, load?: string): number {
   return k > 0 && load !== undefined ? k * (LOAD_CAVITY[load] ?? 1) : k;
 }
 
+/** Direct shell strikes arrive as bullets. Their splash, like all other explosions, has no shot path. */
+export function pasteCavity(type: string, source: string, load?: string): number {
+  if (type !== 'bullet' && type !== 'pellet') return 0;
+  const weight = cavityOf(type, source, load);
+  if (weight > 0) return weight;
+  const shell = source === 'autocannon' || source === 'howitzer' || source === 'cannon';
+  const base = type === 'pellet' ? 0.1 : shell ? 2.5 : 1;
+  return base * (load ? LOAD_CAVITY[load] ?? 1 : 1);
+}
+
+/** The three skin shader slots. Each front starts deeper, peaks later and grows wider.
+ * Distances along the shot are fractions of the measured wound channel. */
+export const PASTE_FRONTS = [
+  { at: 0,     along: 0,    reach: 0.72, height: 0.068, girth: 0.175, width: 0.065, slow: 0.75 },
+  { at: 0.020, along: 0.39, reach: 0.87, height: 0.095, girth: 0.225, width: 0.082, slow: 0.90 },
+  { at: 0.042, along: 0.85, reach: 0.62, height: 0.125, girth: 0.255, width: 0.098, slow: 0.95 },
+] as const;
+
 /**
  * The cavity weight a head burst swells with (`headBurstSwell`): a round's own (`CAVITY`, with its load) when it has one,
  * else `CavitationTuning.headBurstK`. Every head burst swells; only bodies keep to fast rounds that pierce skin.
@@ -393,9 +414,9 @@ export function cavitySize(k: number, size: number, out: { height: number; radiu
 
 /**
  * What keeps still while a body swells (`CharacterInstance.cavitate`): on a body shot the head (its helmet is rigid), on
- * a head swell the body below the neck; 'none' on a rig that is not a man's, or a limb.
+ * a head swell the body below the neck; 'torso' restricts the push to trunk skin weights for a Pasted kill.
  */
-export type CavityHold = 'head' | 'body' | 'none';
+export type CavityHold = 'head' | 'body' | 'torso' | 'none';
 
 /** What a head burst's swell is, in metres (`headBurstSwell`). */
 export interface HeadSwell {
@@ -490,12 +511,13 @@ export function contactHeight(t: number, height: number, radius: number): number
  * shader does (`op2Cavity` in characters/anatomy/glsl.ts; keep the two the same). `point`: where the round went in;
  * `path`: its way in, as long as the swell reaches; `height` the pulse's height now; `still` and `fade`: the bind-space
  * height round which it fades, and half that fade: over 0 the head keeps still above it, under 0 the body below it, 0 none.
+ * With zero fade, a still height of -1 uses only the vertex's combined hips, spine and chest weights.
  * Plate in the skin moves with it. A positive `pressRadius` with negative
  * displacement denotes a local indentation before release, not the late wobble.
  */
 export function cavityPush(
   p: V3, nrm: V3, point: V3, path: V3, width: number, girth: number, height: number, still = 0, fade = 0,
-  out: [number, number, number] = [0, 0, 0], pressRadius = 0,
+  out: [number, number, number] = [0, 0, 0], pressRadius = 0, torsoWeight = 1,
 ): [number, number, number] {
   const c = CavitationTuning;
   const clamp = (x: number, a: number): number => Math.min(a, Math.max(-a, x));
@@ -507,7 +529,7 @@ export function cavityPush(
   const along = dx * ax + dy * ay + dz * az;
   const ox = dx - ax * along, oy = dy - ay * along, oz = dz - az * along;
   const rr = ox * ox + oy * oy + oz * oz;
-  const moves = fade > 0 ? 1 - ease(still - fade, still + fade, p[1]) : fade < 0 ? ease(still + fade, still - fade, p[1]) : 1;
+  const moves = still === -1 && fade === 0 ? torsoWeight : fade > 0 ? 1 - ease(still - fade, still + fade, p[1]) : fade < 0 ? ease(still + fade, still - fade, p[1]) : 1;
   if (pressRadius > 0 && height < 0) {
     const u = rr / (pressRadius * pressRadius);
     const side = Math.abs(along) / pressRadius;

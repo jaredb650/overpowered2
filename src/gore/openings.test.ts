@@ -184,6 +184,23 @@ describe('the plate rule: a co-op guest holds a bore until the host says the rou
     expect(held.take(17, 10.2)).toBeNull();
   });
 
+  it('keeps the measured exit and plate on the claimed shot as the body moves', () => {
+    const held = new HeldOpenings<ReturnType<typeof body>>();
+    const b = body();
+    const point = new THREE.Vector3(4, 1.3, -1.85);
+    const exitPoint = new THREE.Vector3(4, 1.3, -2.14);
+    held.hold(b, round('smg', { claim: 12, load: 'ap', trackLimit: 0.39 }), B.chest, point, 1, {
+      entryRadius: 0.01, exitPlaced: true, exitBone: B.chest, exitRadius: 0.02, exitPoint, exitNormal: new THREE.Vector3(0, 0, -1),
+    }, 7);
+    exitPoint.setScalar(0);
+    b.root.position.x += 1;
+    const hit = held.take(12, 1.1)!;
+    expect(hit.entry).toBe(7);
+    expect(hit.d.trackLimit).toBe(0.39);
+    expect(hit.sample?.exitPoint.x).toBeCloseTo(5);
+    expect(hit.sample?.exitPoint.distanceTo(hit.d.point)).toBeCloseTo(0.29);
+  });
+
   it('discards pending replies on a cut or character reuse without affecting other targets', () => {
     const held = new HeldOpenings<ReturnType<typeof body>>();
     const a = body(), b = body();

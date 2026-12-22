@@ -19,6 +19,7 @@
  * (`aFibre`: thin flesh burns away to the bone first). The surface is anatomy/interior.ts.
  */
 import { Organ } from './organId';
+import type { RibSource } from './organRibs';
 import * as THREE from 'three';
 import { GAPE, TEETH } from './teeth';
 import { mulberry32 } from '../../core/math';
@@ -118,6 +119,17 @@ interface LoftOptions {
 }
 
 class Builder {
+  readonly cage: RibSource[] = [];
+
+  /** Keep ring ownership on the actual loft. One shared visibility bit
+   * per pair above the organ bits, in a component unused on rigid bone. */
+  rib(start: number, sides: number, bit: number): void {
+    const first = this.index[start]!;
+    this.cage.push({ first, sides, bit, rings: (this.count - first) / sides,
+      reverse: this.index[start + 1] !== first + 1 });
+    for (let i = first; i < this.count; i++) this.fibre[3*i+1] = -bit;
+  }
+
   readonly pos: number[] = [];
   readonly nor: number[] = [];
   readonly skin: number[] = [];
@@ -568,6 +580,7 @@ function addCage(g: Builder, slices: readonly Slice[], y0: number, y1: number, c
       }
       const start = g.index.length, sides = g.n(6, 4);
       g.tube(path, (_t, k) => (k === 0 ? 0.006 * scale : k === steps + 1 ? 0 : 0.0075 * scale), sides, () => [B.chest, B.chest, 0], Part.bone, BONE_RGB, 0.7);
+      g.rib(start, sides, i + 7);
       closeCageEnd(g, start, sides);
     }
   }
@@ -580,6 +593,7 @@ function addCage(g: Builder, slices: readonly Slice[], y0: number, y1: number, c
     (t, a) => (t >= 1 ? 0 : (0.005 + (0.0145 - 0.006 * smooth(0.1, 0.45, t) - 0.004 * smooth(0.75, 1, t)) * Math.abs(Math.sin(a))) * scale * Math.min(1, t / 0.08 + 0.5)),
     sides, () => [B.chest, B.chest, 0], Part.bone, BONE_RGB,
   );
+  g.rib(start, sides, ribs + 7);
   closeCageEnd(g, start, sides);
 }
 
@@ -1207,6 +1221,7 @@ export function buildInterior(model: LoadedModel, rig: RigDef, bind: readonly TH
   }
   const out = new THREE.BufferGeometry();
   out.userData.face = face;
+  out.userData.cage = g.cage;
   out.setAttribute('position', new THREE.BufferAttribute(new Float32Array(g.pos), 3));
   out.setAttribute('normal', new THREE.BufferAttribute(normals, 4, true));
   out.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(g.skin), 4));
