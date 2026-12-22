@@ -594,8 +594,9 @@ mission the Works runs at exposure 0.88 with its baked light at 0.73, so judge i
 | Kit file | What |
 |---|---|
 | `kit/weather.ts` | `weather(kit, shades)`: ages finished vertex colours in place. No triangles, no draws. Call it last |
-| `kit/glow.ts` | `glow`: light with a strength per vertex, which the shared emissives cannot do. `film`: wet dirt with a soft edge. One mesh and one draw each, added to the map's `scenery` |
+| `kit/glow.ts` | `glow`: light with a strength per vertex, which the shared emissives cannot do. `film`: wet dirt with a soft edge. `pool`: a puddle or a smear as one quad, its outline, spatter and drag streaks drawn by the film's shader. One mesh and one draw for each of the two materials, added to the map's `scenery` |
 | `kit/remains.ts` | Goggled clones, wrapped bodies, slag lumps, floor stains (`blot`), runs down a wall (`runs`). `smooth` blends normals over whatever is drawn inside it |
+| `kit/rooms.ts` | `inRoom`: dressing that is drawn only while the camera can see into its room, because the world's own mesh is always drawn whole. No baked contact shade, so only for things that hang or stand behind glass |
 | `kit/ash.ts` | Ash and embers in a box that travels with the camera. One draw |
 | `kit/plume.ts` | `plume`: smoke, steam and moving flames, placed while authoring. One instanced draw for all of a map's fires |
 
@@ -616,6 +617,17 @@ mission the Works runs at exposure 0.88 with its baked light at 0.73, so judge i
 **The vats that burst.** Each of the six fronts is one mesh named `sump.breachGlass.0` to `.5`, by its index in `BREACH_VATS`: the lit
 fluid, the three figures in it and the cracks. The mission bursts a vat by setting that mesh's `visible` to false. The empty drum and
 its jagged rim are in the map's own geometry and stay. The map's `reset()` shows every front again.
+
+**Blood on a floor** is `blot(..., 'wet')`, which is a `pool`. The shader keeps it dark red whatever the lamp does (deep in the middle,
+thinner and brighter at a broken edge) and gives it small glints, red with a white heart. Broad pale ones read as milk and flat ones as chips. `isBlood` tells it from oil and soot by its
+colour. A stretch over about 1.5 combs it into drag streaks. A pool lies on one plane: on a ramp, pitch the frame with the ramp.
+
+**The slag heaps' embers.** `seam` draws a honeycomb of cracks that all join, and `crust` the plates between them. Both take their points from
+`moundSkin`, the heap's faces as built, so nothing hangs off a corner; a test fires a ray at every heap to check it.
+
+**Triangles.** Clones and wrapped bodies take `far` where nobody gets within about 25 m (fewer sides, no bevels). A lump given its `bed`
+drops the faces that are wholly under the slag. In the Works the hung bodies of the hall, the tank row and the wing's glass fronts are rooms:
+`SEES` in `breachGlass.ts` holds where the camera can see each from. Open a new door or window into one and that rule must change with it.
 
 **The film breaks itself up.** `film` wears through on world-space noise in its shader. An even, smooth film reflects a lamp as a white sheet, so do not lower
 its roughness. It is drawn after the haze, so it fades out by itself from 28 m to 72 m; without that, blood 75 m away shows at full strength.

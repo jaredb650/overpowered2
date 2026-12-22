@@ -16,7 +16,7 @@ import { stencil } from '../../kit/stencil';
 import { noise, type Shade, weather } from '../../kit/weather';
 import type { MapSpec, Scenery } from '../spec';
 import { DRAIN, PAD, TERRACES, WALL_H, WORKS } from './layout';
-import { type P3, paint, quadTo, TONE } from './parts';
+import { moundSkin, type P3, paint, quadTo, type Skin, TONE } from './parts';
 import { BERM, GATES, HAUL_RAMP, HEAPS, LANE, LV, PIT, rampY, ROADS, SPITTER_PERCHES, SUMP_RIM_BOUNDS } from './plan';
 
 const GREASE = [0.05, 0.055, 0.065] as const, RUST_RUN = [0.34, 0.2, 0.13] as const;
@@ -36,9 +36,18 @@ function tip(k: Kit, rng: Rng, x: number, z: number, r: number, h: number, hot: 
     const u = (along / (r * 1.5)) * end, crest = 0.56 + 0.44 * Math.max(0, Math.min(1, u + 0.55)) - 0.16 * Math.abs(Math.sin(u * 5.2 + seed)) + 0.12 * (noise(u * 7 + seed, 1, 4) - 0.5);
     return [x + along * cy - across * sy, h * Math.pow(f, 0.9) * crest, z + along * sy + across * cy];
   };
+  // Nobody gets out past the built map, the fly-in included, so the far side of a tip is never drawn.
+  const b = SUMP_RIM_BOUNDS, eyes = [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]] as const;
+  const seen = (p: P3, q: P3, o: P3): boolean => {
+    const ax = q[0] - p[0], ay = q[1] - p[1], az = q[2] - p[2], bx = o[0] - p[0], by = o[1] - p[1], bz = o[2] - p[2];
+    let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    if (nx * (p[0] - x) + ny * r * 0.4 + nz * (p[2] - z) < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    return eyes.some(([ex, ez]) => nx * (ex - p[0]) + ny * (90 - p[1]) + nz * (ez - p[2]) > 0);
+  };
   g.use('dirt');
   for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) {
     const p = at(i, j), q = at(i + 1, j), t = at(i + 1, j + 1), o = at(i, j + 1);
+    if (!seen(p, q, o)) continue;
     const v = (0.5 + 0.7 * noise(i * 0.8 + seed, j * 0.5, 2)) * (0.85 + 0.25 * noise(i * 2.3, j * 2.1, seed));
     g.tint(0.44 * v, 0.46 * v, 0.55 * v);
     quadTo(g, p, q, t, o, (p[0] + q[0]) / 2 - x, r * 0.4, (p[2] + q[2]) / 2 - z);
@@ -61,7 +70,7 @@ function tip(k: Kit, rng: Rng, x: number, z: number, r: number, h: number, hot: 
   if (hot > 0) plume(k, x + end * cy * r * 0.4, h * 0.94, z + end * sy * r * 0.4, { smoke: 4 + 2 * hot, rise: 44, pale: 0.12, cover: 0.55 });
   // The belt that feeds it, on trestles, with a lamp at its head.
   const tx = x + end * cy * r * 0.5, tz = z + end * sy * r * 0.5, fx = x + end * cy * (r * 1.5 + 14), fz = z + end * sy * (r * 1.5 + 14);
-  k.truss(fx, 2, fz, tx, h + 2.4, tz, 1.9, 1.6, 'steelDark', 0.13);
+  k.truss(fx, 2, fz, tx, h + 2.4, tz, 3.4, 1.8, 'steelDark', 0.15);
   for (const f of [0.3, 0.6]) {
     const px = fx + (tx - fx) * f, pz = fz + (tz - fz) * f, py = 2 + (h + 0.4) * f;
     for (const s of [-1, 1]) k.beam(px - sy * s * 1.8, 0, pz + cy * s * 1.8, px, py, pz, 0.2, 0.2, 'steelDark');
@@ -102,20 +111,42 @@ function pour(k: Kit, rng: Rng): void {
   k.light(x, -15, z1 + 4.5, 'orange', 95, 22);
 }
 
-/** A point on a bank of slag, `a` along it and `f` of the way up, with the way out of it there. */
-type Skin = (a: number, f: number) => readonly [x: number, y: number, z: number, outX: number, outZ: number];
-
-/** A seam where a bank still burns inside: coals showing between the lumps, hottest low down. */
+/**
+ * Where a bank still burns inside: its crust has split into plates, and the fire shows down the cracks between them. The cracks
+ * are the joints of a bent honeycomb laid on the skin in metres, whatever the size of the bank, so every one runs into the
+ * next; they are widest and hottest at the seam's heart, low down, and close up toward its rim.
+ */
 function seam(k: Kit, rng: Rng, skin: Skin, a: number, f: number): void {
-  for (let q = 0; q < 6; q++) {
-    const a1 = a + (rng() - 0.5) * 0.16, f1 = Math.min(0.92, f + 0.05 + rng() * 0.09);
-    for (let e = 0; e < 7; e++) {
-      const t = rng(), [x, y, z, c, s] = skin(a + (a1 - a) * t + (rng() - 0.5) * 0.09, f + (f1 - f) * t + (rng() - 0.5) * 0.04), o = 0.1 + rng() * 0.12, w = 0.025 + rng() * rng() * 0.11, heat = (1 - q / 7) * (0.25 + rng() * 0.75);
-      const at = (u: number, v: number): P3 => [x + c * o - s * u * w, y + v * w, z + s * o + c * u * w];
-      const j = () => 0.5 + rng() * 0.8;
-      quadTo(glow(k, 1.3 * heat, 0.26 * heat * heat, 0.03 * heat), at(-j(), -j() * 0.4), at(j(), -j()), at(j() * 0.7, j()), at(-j() * 0.5, j() * 0.6), c, 0.3, s);
+  const far = (p: ReturnType<Skin>, q: ReturnType<Skin>) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+  const o = skin(a, f), perA = far(o, skin(a + 0.02, f)) / 0.02, perF = far(o, skin(a, f + 0.02)) / 0.02;
+  const wide = 1.25 + rng() * 0.6, tall = 1.9 + rng() * 0.8, S = 0.33, lean = (rng() - 0.5) * 0.7;
+  const nodes = new Map<string, readonly [u: number, v: number]>();
+  const node = (i: number, j: number) => {
+    const key = `${i},${j}`;
+    let n = nodes.get(key);
+    // Brick courses with every other joint pulled up or down are a honeycomb.
+    if (!n) nodes.set(key, n = [i * S * 0.87 + (rng() - 0.5) * S * 0.6 + j * S * lean * 0.6, j * S * 1.5 + ((i + j) & 1 ? 0.25 : -0.25) * S + (rng() - 0.5) * S * 0.55]);
+    return n;
+  };
+  const heat = ([u, v]: readonly [number, number]) => 1 - Math.hypot((u - v * lean * 0.4) / wide, v / (v < 0 ? 0.6 : tall));
+  const at = (u: number, v: number, lift: number): P3 => { const [x, y, z, c, s] = skin(a + u / perA, Math.max(0.01, Math.min(0.94, f + v / perF))); return [x + c * lift, y + 0.02, z + s * lift]; };
+  const crack = (p: readonly [number, number], q: readonly [number, number]) => {
+    const h = (heat(p) + heat(q)) / 2;
+    if (h < 0.03 || rng() > 0.72 + h) return;
+    // The fine ends run straight; the hot heart is jagged.
+    const mid = h < 0.25 ? q : [(p[0] + q[0]) / 2 + (rng() - 0.5) * 0.13, (p[1] + q[1]) / 2 + (rng() - 0.5) * 0.13] as const;
+    const width = (n: readonly [number, number]) => 0.005 + 0.024 * Math.max(0, heat(n)) ** 1.6 * (0.6 + 0.4 * Math.sin(n[0] * 23 + n[1] * 17));
+    const [, , , c, s] = skin(a + mid[0] / perA, Math.max(0.01, f + mid[1] / perF));
+    for (const [m, n] of h < 0.25 ? [[p, q]] as const : [[p, mid], [mid, q]] as const) {
+      const l = Math.hypot(n[0] - m[0], n[1] - m[1]) || 1, nu = -(n[1] - m[1]) / l, nv = (n[0] - m[0]) / l, w0 = width(m), w1 = width(n), hot = Math.min(1, h * 1.25) * (0.75 + rng() * 0.35);
+      const strip = (grow: number, lift: number) => [at(m[0] - nu * w0 * grow, m[1] - nv * w0 * grow, lift), at(n[0] - nu * w1 * grow, n[1] - nv * w1 * grow, lift), at(n[0] + nu * w1 * grow, n[1] + nv * w1 * grow, lift), at(m[0] + nu * w0 * grow, m[1] + nv * w0 * grow, lift)] as const;
+      quadTo(glow(k, 0.62 * hot, 0.07 * hot * hot, 0.008 * hot), ...strip(1.7, 0.09), c, 0.3, s);
+      if (h > 0.4) quadTo(glow(k, 1.9 * hot, 0.52 * hot * hot, 0.06 * hot), ...strip(0.7, 0.1), c, 0.3, s);
     }
-    a = a1; f = f1;
+  };
+  for (let j = -1; j <= Math.ceil(tall / (S * 1.5)); j++) for (let i = -7; i <= 7; i++) {
+    crack(node(i, j), node(i + 1, j));
+    if ((i + j) & 1) crack(node(i, j), node(i, j + 1));
   }
 }
 
@@ -126,15 +157,8 @@ function seam(k: Kit, rng: Rng, skin: Skin, a: number, f: number): void {
 function crust(k: Kit, rng: Rng, heap: (typeof HEAPS)[number]): void {
   // The walkable heap gives its south edge up to the dozer track (spoil.ts).
   const g = k.geo, walk = heap.y1 === LV.heap, h = walk ? { ...heap, z1: 47.5 } : heap;
-  const cx = (h.x0 + h.x1) / 2, cz = (h.z0 + h.z1) / 2, hx = (h.x1 - h.x0) / 2, hz = (h.z1 - h.z0) / 2, top = h.y1 - h.y0;
-  // Matches `mound`'s profile (its shoulder is 1.5).
-  const skin: Skin = (a, f) => {
-    const c = Math.cos(a), s = Math.sin(a), pull = 1.5 * (f < 0.5 ? f * 0.88 : 0.44 + (f - 0.5) * 1.12);
-    const m = Math.min((hx - pull) / Math.max(1e-3, Math.abs(c)), (hz - pull) / Math.max(1e-3, Math.abs(s)));
-    // Corners of the heap are round.
-    const round = 1 - 0.13 * Math.pow(Math.abs(Math.sin(2 * a)), 3);
-    return [cx + c * m * round, h.y0 + top * f, cz + s * m * round, c, s];
-  };
+  const cx = (h.x0 + h.x1) / 2, cz = (h.z0 + h.z1) / 2, hx = (h.x1 - h.x0) / 2, hz = (h.z1 - h.z0) / 2;
+  const skin = moundSkin(k, heap.x0, heap.z0);
   const onTrack = (z: number) => walk && z > 45.4;
   const n = Math.round((hx + hz) * 7.5);
   for (let i = 0; i < n; i++) {
@@ -142,20 +166,20 @@ function crust(k: Kit, rng: Rng, heap: (typeof HEAPS)[number]): void {
     if (onTrack(z)) continue;
     const size = (0.22 + rng() * rng() * 0.5) * (1.15 - f * 0.4), v = 0.55 + rng() * 0.75;
     if (rng() < 0.16) g.use('rust').tint(0.7 * v, 0.6 * v, 0.55 * v); else paint(g.use('dirt'), TONE.slag, v);
-    lump(k, x - c * size * 0.62, y, z - s * size * 0.62, size, rng);
+    lump(k, x - c * size * 0.62, y, z - s * size * 0.62, size, rng, [c, 0, s, size * 0.62 - 0.14]);
   }
   for (let i = 0; i < n * 0.55; i++) {
     const [x, , z, c, s] = skin(rng() * Math.PI * 2, 0), out = rng() * rng() * 1.5, size = 0.08 + rng() * 0.17;
     if (onTrack(z)) continue;
     paint(g.use('dirt'), TONE.clinker, 0.7 + rng() * 0.6);
-    lump(k, x + c * out, h.y0 + size * 0.25, z + s * out, size, rng);
+    lump(k, x + c * out, h.y0 + size * 0.25, z + s * out, size, rng, [0, 1, 0, -size * 0.25]);
   }
   // The crest: a broken comb of slab on the heaps nobody stands on. Its foot is on the collider's flat top.
   if (!walk && !SPITTER_PERCHES.some(p => p.at[0] > h.x0 && p.at[0] < h.x1 && p.at[2] > h.z0 && p.at[2] < h.z1)) {
     for (let i = 0; i < 16; i++) {
       const u = (rng() - 0.5) * 1.5 * (hx - 1.6), w = (rng() - 0.5) * 1.3 * (hz - 1.6), size = 0.35 + rng() * 0.6;
       paint(g.use('dirt'), TONE.slag, 0.6 + rng() * 0.6);
-      lump(k, cx + u, h.y1 + size * 0.2, cz + w, size, rng);
+      lump(k, cx + u, h.y1 + size * 0.2, cz + w, size, rng, [0, 1, 0, -size * 0.2]);
     }
   }
   for (let i = 0; i < 4; i++) {
@@ -231,7 +255,10 @@ function haulLine(k: Kit, rng: Rng): void {
       k.push(x, top - drop + 0.12, z, rng() * 6.3, (rng() - 0.5) * 0.09, Math.PI + (rng() - 0.5) * 0.09);
       wrapped(k, 1.72 + rng() * 0.22, rng, rng() < 0.35 ? [0.32, 0.34, 0.36] : [0.48, 0.45, 0.4], rng() < 0.8, true);
       k.pop();
-      if (rng() < 0.6) blot(k, 'wet', WET.blood, x, rampY(x) + 0.055, z, 0.22 + rng() * 0.3, rng, 1.1);
+      if (rng() >= 0.6) continue;
+      k.push(x, rampY(x) + 0.055, z, 0, Math.atan(rampY(x + 0.5) - rampY(x - 0.5)));
+      blot(k, 'wet', WET.blood, 0, 0, 0, 0.22 + rng() * 0.3, rng, 1.1);
+      k.pop();
     }
   }
   // What has run off them down the gate's own face, and the pit breathing up over the apron's edge.
@@ -322,12 +349,12 @@ function lipWalls(k: Kit, rng: Rng): void {
     for (let i = 0; i < len * 7; i++) {
       const f = Math.pow(rng(), 0.8), [x, y, z] = skin((rng() * len) / 5, f), size = (0.2 + rng() * rng() * 0.5) * (1.15 - f * 0.4), v = 0.6 + rng() * 0.8;
       if (rng() < 0.12) g.use('rust').tint(0.7 * v, 0.6 * v, 0.55 * v); else paint(g.use('dirt'), TONE.slag, v);
-      lump(k, x, y, z + size * 0.6, size, rng);
+      lump(k, x, y, z + size * 0.6, size, rng, [0, 0, -1, size * 0.6 - 0.14]);
     }
     for (let i = 0; i < len * 3; i++) {
       const size = 0.07 + rng() * 0.16;
       paint(g.use('dirt'), TONE.clinker, 0.7 + rng() * 0.6);
-      lump(k, x0 + rng() * len, size * 0.25, b.z0 - rng() * rng() * 1.1, size, rng);
+      lump(k, x0 + rng() * len, size * 0.25, b.z0 - rng() * rng() * 1.1, size, rng, [0, 1, 0, -size * 0.25]);
     }
     for (let u = 3 + rng() * 2; u < len; u += 5 + rng() * 5) {
       seam(k, rng, skin, u / 5, 0.12 + rng() * 0.15);
@@ -360,7 +387,7 @@ function grime(k: Kit, rng: Rng): void {
   for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2 + rng() * 0.2, d = 4.4 + rng() * 2.4; lay(WET.soot, px + Math.cos(a) * d, y, pz + Math.sin(a) * d, 0.7 + rng() * 0.7, 2.6, -a); }
   for (let i = 0; i < 16; i++) lay(WET.grease, PAD.x0 + 1.5 + rng() * (PAD.x1 - PAD.x0 - 3), y, PAD.z0 + 1.5 + rng() * (PAD.z1 - PAD.z0 - 3), 0.4 + rng() * 1.2);
   for (let i = 0; i < 24; i++) {
-    const t = i / 23, x = -15 - 7 * t, z = PAD.z1 - 6 + (PAD.z0 - PAD.z1 + 6.6) * t;
+    const t = i / 23, x = -15 - 7 * t, z = PAD.z1 - 6 + (PAD.z0 - PAD.z1 + 7.8) * t;
     lay(WET.blood, x + Math.sin(i * 0.8) * 0.3, y, z, 0.16 + rng() * 0.26, 2.4, 1.3);
   }
   for (const [x, z, r] of [[-17, 106, 0.9], [-9.4, 103.5, 0.6], [-15.6, 91, 1], [-14.4, 89.2, 0.7], [-24, 78, 0.9], [4, 88, 0.6]] as const) lay(WET.blood, x, z > PAD.z0 && z < PAD.z1 ? y : 0, z, r, 1.4);
@@ -414,7 +441,7 @@ export function authorRimScenery(k: Kit): void {
   ] as const) tip(k, rng, x, z, r, h, hot);
   // The plain they stand on, round the built map: from the fly-in there is ground under all of it.
   const o = SUMP_RIM_BOUNDS, far = 330, dirt = k.geo.use('dirt').tint(0.2, 0.21, 0.25);
-  for (const [x0, z0, x1, z1] of [[-far, -far, far, o.z0], [-far, o.z1, far, far], [-far, o.z0, o.x0, o.z1], [o.x1, o.z0, far, o.z1]] as const) dirt.slab((x0 + x1) / 2, -0.8, (z0 + z1) / 2, (x1 - x0) / 2, 0.3, (z1 - z0) / 2, 18, FACE.py);
+  for (const [x0, z0, x1, z1] of [[-far, -far, far, o.z0], [-far, o.z1, far, far], [-far, o.z0, o.x0, o.z1], [o.x1, o.z0, far, o.z1]] as const) dirt.slab((x0 + x1) / 2, -0.8, (z0 + z1) / 2, (x1 - x0) / 2, 0.3, (z1 - z0) / 2, 45, FACE.py);
   dirt.tint(1);
   pour(k, rng);
   for (const h of HEAPS) crust(k, rng, h);

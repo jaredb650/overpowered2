@@ -156,6 +156,12 @@ export interface MoundOpts {
   surface?: SurfaceKind;
 }
 
+/** A point on a bank of slag, `a` along it and `f` of the way up, with the way out of it there. */
+export type Skin = (a: number, f: number) => readonly [x: number, y: number, z: number, outX: number, outZ: number];
+const SKINS = new WeakMap<Kit, Map<string, Skin>>();
+/** The faces of the mound built with its corner at (x0, z0), as built: `a` is the angle round its middle. */
+export const moundSkin = (k: Kit, x0: number, z0: number): Skin => SKINS.get(k)!.get(`${x0},${z0}`)!;
+
 /**
  * A heap of tipped slag on a rectangle: steep faces that lean in to a flat top at `y0 + h`, with the collider on the faces
  * themselves, so a round stops where the heap is drawn. The faces are too steep to walk; the top is flat and exact.
@@ -192,6 +198,24 @@ export function mound(k: Kit, x0: number, z0: number, x1: number, z1: number, y0
   v.set([cx, y0 + h, cz], mid * 3);
 
   const at = (i: number): P3 => [v[i * 3]!, v[i * 3 + 1]!, v[i * 3 + 2]!];
+  // Where the ray at `a` from the middle leaves each ring, and between two rings the straight line their faces make.
+  const leaves = (l: number, c: number, s: number): readonly [number, number, number, number, number] => {
+    for (let i = 0; i < n; i++) {
+      const A = at(l * n + i), B = at(l * n + ((i + 1) % n)), ax = A[0] - cx, az = A[2] - cz, bx = B[0] - cx, bz = B[2] - cz;
+      const p = c * az - s * ax, q = c * bz - s * bx;
+      if (p * q > 0 || p === q || c * (ax + bx) + s * (az + bz) <= 0) continue;
+      const t = p / (p - q), len = Math.hypot(bx - ax, bz - az) || 1, e = (ax * bz - az * bx) > 0 ? 1 : -1;
+      return [cx + ax + (bx - ax) * t, A[1] + (B[1] - A[1]) * t, cz + az + (bz - az) * t, (e * (bz - az)) / len, (-e * (bx - ax)) / len];
+    }
+    return [cx, y0, cz, c, s];
+  };
+  let skins = SKINS.get(k);
+  if (!skins) SKINS.set(k, skins = new Map());
+  skins.set(`${x0},${z0}`, (a, f) => {
+    const c = Math.cos(a), s = Math.sin(a), l = Math.max(0, levels.findLastIndex(([up], i) => up <= f && i < levels.length - 1));
+    const [p, q] = [leaves(l, c, s), leaves(l + 1, c, s)], t = (f - levels[l]![0]) / (levels[l + 1]![0] - levels[l]![0]);
+    return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t, p[3], p[4]];
+  });
   const idx: number[] = [];
   const tri = (a: number, b: number, c: number, ox: number, oy: number, oz: number) => {
     const A = at(a), B = at(b), C = at(c);

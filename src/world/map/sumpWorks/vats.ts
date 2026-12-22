@@ -14,6 +14,7 @@ import { glow } from '../../kit/glow';
 import type { Kit } from '../../kit/kit';
 import { plume } from '../../kit/plume';
 import { machine, pipe } from '../../kit/props';
+import { inRoom } from '../../kit/rooms';
 import { clone, WET } from '../../kit/remains';
 import type { MapSpec } from '../spec';
 import { breachYaw, PANE, worksScenery } from './breachGlass';
@@ -57,15 +58,15 @@ function glassWall(k: Kit, x: number, z0: number, z1: number, walk: 1 | -1): voi
  * it, goggles on. There is one in every tube, on both banks: the squad says so. `walk` is the way to the walkway along X;
  * every one of them faces that way.
  */
-function vatTube(k: Kit, x: number, z: number, walk: 1 | -1): void {
-  const g = k.geo;
+function vatTube(k: Kit, x: number, z: number, walk: 1 | -1, far = false): void {
+  const g = k.geo, seg = far ? 10 : 14;
   const h = HANG.vatTop;
   g.use('steelDark').tint(0.6, 0.68, 0.78);
-  g.lathe([1.2, 0, 1.2, 0.32, 1.0, 0.5], x, F, z, 14, false);
-  g.lathe([1.0, h - 0.6, 1.2, h - 0.46, 1.2, h], x, F, z, 14, false);
+  g.lathe([1.2, 0, 1.2, 0.32, 1.0, 0.5], x, F, z, seg, false);
+  g.lathe([1.0, h - 0.6, 1.2, h - 0.46, 1.2, h], x, F, z, seg, false);
   g.cyl(x, F + h, z, x, F + CEIL.gallery, z, 0.16, 0.16, 6, false, false);
   g.use('steel').tint(0.7, 0.78, 0.86);
-  for (const v of [0.52, h - 0.64]) g.lathe([0.95, v, 1.0, v + 0.03, 0.95, v + 0.06], x, F, z, 14, false);
+  for (const v of [0.52, h - 0.64]) g.lathe([0.95, v, 1.0, v + 0.03, 0.95, v + 0.06], x, F, z, seg, false);
   // The fluid, lit from under: the back half of the column only, so the figure stands dark against it.
   const lit = 0.75 + rng() * 0.4, away = Math.atan2(0, -walk);
   for (const [v0, v1, t] of [[0.5, 1.1, 0.42], [1.1, 1.9, 0.26], [1.9, 2.8, 0.15], [2.8, h - 0.6, 0.07]] as const) {
@@ -77,7 +78,7 @@ function vatTube(k: Kit, x: number, z: number, walk: 1 | -1): void {
     }
   }
   glow(k, 0.3, 0.9, 1).lathe([0.86, 0.505, 0.01, 0.505], x, F, z, 12, false);
-  g.use('glass').tint(0.5, 0.95, 1).lathe([0.92, 0.5, 0.92, h - 0.6], x, F, z, 14, false);
+  g.use('glass').tint(0.5, 0.95, 1).lathe([0.92, 0.5, 0.92, h - 0.6], x, F, z, seg, false);
   // Bubbles going up past it.
   for (let i = 0; i < 5; i++) {
     const a = rng() * 6.28, d = 0.35 + rng() * 0.4;
@@ -88,7 +89,7 @@ function vatTube(k: Kit, x: number, z: number, walk: 1 | -1): void {
 
   const lift = F + 0.95 + rng() * 0.4, yaw = (walk * Math.PI) / 2 + (rng() - 0.5) * 0.7;
   const bad = rng();
-  clone(k, x, lift, z, yaw, { rng, goggles: 1, suit: [0.3, 0.33, 0.38], missing: bad < 0.12 ? 1 : bad < 0.2 ? 2 : 0 });
+  clone(inRoom(k, 'gallery'), x, lift, z, yaw, { rng, goggles: 1, suit: [0.3, 0.33, 0.38], missing: bad < 0.12 ? 1 : bad < 0.2 ? 2 : 0, far });
   // The feed goes in at the back of the helmet.
   g.use('rubber').tint(0.2).tube([x, lift + 1.8, z, x - walk * 0.18, lift + 2.15, z, x, F + h - 0.6, z], 0.034, 5);
   g.tint(1);
@@ -107,7 +108,7 @@ function bay(k: Kit, x0: number, x1: number, z0: number, z1: number, glassX: num
   for (let i = 0; i <= n; i++) {
     const z = a + i * step;
     vatTube(k, near, z, walk);
-    if (i < n) vatTube(k, far, z + step / 2, walk);
+    if (i < n) vatTube(k, far, z + step / 2, walk, true);
     // A tall, dim panel on the back wall behind every near tube.
     glow(k, 0.012, 0.07, 0.09).box(back + walk * 0.03, F + 2.4, z, 0.01, 1.6, 0.45, walk > 0 ? FACE.px : FACE.nx);
     g.use('steelDark').tint(0.26, 0.3, 0.36);
@@ -434,6 +435,10 @@ function wing(k: Kit, spec: MapSpec): void {
   lamp(k, -12.5, top - 1.5, -45, Math.PI / 2, 2.4, 'red', 12, 9, 1.3);
   // A dim fill down the aisles: the dark between the pools has to show a man standing in it.
   for (const x of [-16, 8]) k.light(x, F + 5.5, -45, FILL, 72, 24);
+  // Along the walls behind the vats, which stand between those two and whoever comes in.
+  for (const [x, z] of [[21, -56], [21, -34], [-27, -58]] as const) k.light(x, F + 4.6, z, 0x7f9cc0, 50, 17);
+  // And under the spine catwalk, which shades the aisle from everything above it.
+  for (const x of [-20, -6, 8]) k.light(x, F + 3.2, -47, 0x7f9cc0, 24, 12);
   // And one over the foot of each stair, so the way up is not the darkest corner of the room.
   lamp(k, x1 - 5.2, top - 1.5, -38.5, Math.PI / 2, 2, 'sodium', 24, 9, 1.3);
   lamp(k, x0 + 5.2, top - 1.5, -51.5, Math.PI / 2, 2, 'sodium', 24, 9, 1.3);
@@ -448,7 +453,7 @@ function wing(k: Kit, spec: MapSpec): void {
 
 export function authorVats(k: Kit, spec: MapSpec): void {
   rng = mulberry32(0x7a75);
-  spec.scenery = ctx => worksScenery(ctx, k);
+  spec.scenery = (ctx, material) => worksScenery(ctx, k, material);
   gallery(k, spec);
   wing(k, spec);
 }
