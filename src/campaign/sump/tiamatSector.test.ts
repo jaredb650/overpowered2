@@ -763,6 +763,18 @@ describe('Stage 1 Lane N4 — enforceSlurryTrenchBoundary & SumpTiamatSector Coo
     expect(leapingActor.position.x).toBe(28);
   });
 
+  it.each([0, 0.5, 2.5])('says nothing of a deployment round the Lip film, however far in it is skipped (%s s)', seconds => {
+    const h = makeSumpRimHarness();
+    const sector = new SumpTiamatSector(h.tiamat);
+    const feed = vi.spyOn(h.ctx.hud, 'feed');
+    sector.dropFromOrbit(new THREE.Vector3(-55, 86, -96), new THREE.Vector3(3.5, 0, 1.5), 2.45, null);
+    for (let t = 0; t < seconds; t += 1 / 30) h.step(1 / 30, () => sector.update(1 / 30));
+    h.tiamat.dismiss(true);
+    sector.startWatchStandoff();
+    expect(h.tiamat.deployed).toBe(true);
+    expect(feed.mock.calls.filter(([text]) => String(text).includes('DEPLOYED'))).toEqual([]);
+  });
+
   it('orchestrates full Part 1 -> Section 20 lifecycle through SumpTiamatSector with automatic trench guard', () => {
     const h = makeSumpRimHarness();
     const sector = new SumpTiamatSector(h.tiamat);

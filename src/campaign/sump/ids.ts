@@ -343,8 +343,9 @@ export const SUMP_SIGNALS = {
   firstIntakeDown: 'sump:first_intake_down',
   firstArmDown: 'sump:first_arm_down',
   firstStrike: 'sump:first_strike',
-  /** The Lip: the player has hit a Juggernaut; TIAMAT speaks; the tear. */
+  /** The Lip: the player has hit a Juggernaut; a hit that would have killed the player; TIAMAT speaks; the tear. */
   lipHit: 'sump:lip_hit',
+  lipSaved: 'sump:lip_saved',
   lipDrop: 'sump:lip_drop',
   tiamatRipDone: 'sump:tiamat_rip_done',
   misprintDown: 'sump:misprint_down',

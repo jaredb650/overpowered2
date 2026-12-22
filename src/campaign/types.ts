@@ -201,8 +201,8 @@ export type Step =
   /** Hands over a weapon on the spot. */
   | { do: 'give'; weapon: WeaponId }
   | { do: 'grenades'; count: number }
-  /** A weapon lying on the map, to be walked over. Raises `took:<weapon>`. `optional` is off the path: no checkpoint has to promise it. `hidden` suppresses the HUD beacon for secret caches. */
-  | { do: 'rack'; weapon: WeaponId; at: string; optional?: boolean; mods?: readonly ModId[]; label?: string; hidden?: boolean }
+  /** A weapon lying on the map, to be walked over. Raises `took:<weapon>`. `optional` is off the path: no checkpoint has to promise it. `ifMissing` lays it only for a player without one. `hidden` suppresses the HUD beacon for secret caches. */
+  | { do: 'rack'; weapon: WeaponId; at: string; optional?: boolean; ifMissing?: boolean; mods?: readonly ModId[]; label?: string; hidden?: boolean }
   | { do: 'drop'; item: PickupKind; at: string }
   | { do: 'wait'; seconds: number }
   | { do: 'until'; when: Trigger }

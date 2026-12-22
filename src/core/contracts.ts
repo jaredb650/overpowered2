@@ -115,6 +115,8 @@ export interface DamageInfo {
    * or blown out with the body left whole.
    */
   torso?: 'crack' | 'waist' | 'blowout';
+  /** TIAMAT's tear: share of the usual sideways speed the two halves leave each other at. A film slows them so they can be seen. */
+  ripPull?: number;
   /** Set by gore on the hit that opened the belly and left the guts hanging out, so a co-op guest's replay hangs them too. */
   spill?: boolean;
   /**

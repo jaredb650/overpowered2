@@ -242,17 +242,17 @@ const CUTSCENES: Readonly<Record<string, Cutscene>> = {
         lookFrom: [3.4, 3.4, 2], lookTo: [3.4, 2.4, 2],
         seconds: 1.6, fov: 54, shake: 1.2,
       },
-      // "THAT ONE IS MINE": the hoist and the tear, from under it.
+      // "THAT ONE IS MINE": the hoist and the tear, from under it, the two of them filling the frame.
       {
-        from: [2, 0.5, 11.2], to: [2.7, 0.55, 10.4],
-        lookFrom: [3.6, 3.6, 2], lookTo: [3.6, 3.7, 1.6],
-        seconds: 2.6, fov: 54, shake: 0.9,
+        from: [4.6, 0.4, 6.9], to: [4.3, 0.35, 6.3],
+        lookFrom: [3.4, 3.4, 2], lookTo: [3.4, 3.7, 2],
+        seconds: 2.25, fov: 54, shake: 0.7,
       },
       // "SOFT AS WET CARDBOARD"
       {
         from: [7, 1.5, 7.4], to: [6.4, 1.7, 6.8],
         lookFrom: [3.4, 2.7, 1.5], lookTo: [3.4, 2.9, 1.5],
-        seconds: 2, fov: 44,
+        seconds: 2.35, fov: 44,
       },
       // "Your turn on the other one, little bug!" He has the frame until he has finished saying it.
       {
@@ -499,8 +499,9 @@ export const sumpRimMission: Mission = {
         { do: 'objective', id: 'kill_jugg_1', text: 'Kill both Juggernauts' },
         ...LIP_ESCORT,
         say('mission.sump.rim.radio.lip_juggs', { now: true }),
-        // Long enough to believe it is two against one. The film opens on the last words of that line.
-        { do: 'until', when: { any: [{ after: 3.35 }, { all: [{ after: 1.2 }, { signal: SIG.lipHit }] }] } },
+        // Long enough to believe it is two against one. The film opens on the last words of that line, or on the hit that would
+        // have killed the player.
+        { do: 'until', when: { any: [{ after: 3.35 }, { all: [{ after: 1.2 }, { signal: SIG.lipHit }] }, { signal: SIG.lipSaved }] } },
         { do: 'place', at: 'lipDuel' },
         { do: 'call', name: C.tiamatLeapRipJugg, arg: `${A.tiamatLeapTarget},${A.juggSpawn2}` },
         { do: 'cutscene', id: 'lipDrop' },
@@ -529,6 +530,8 @@ export const sumpRimMission: Mission = {
         { do: 'door', door: 'aditDoor', open: 1, seconds: 0 },
         { do: 'roster', men: EIGHT_BAILIFFS, at: 'lipRally' },
         squad('lip_jugg_1', 'lipBorer', ['juggernaut']),
+        // LEDGER is about to say "that Rocket Launcher": the one in the Spoil is off the path.
+        { do: 'rack', weapon: 'rocket', at: 'lipRally', ifMissing: true, optional: true, label: 'ROCKET LAUNCHER' },
         ...LIP_ESCORT,
         { do: 'objective', id: 'kill_jugg_1', text: 'Kill the Borer. Bait a charge into a wall.' },
         { do: 'hint', text: 'Jump the amber rings. Dash out of the red lane. Fire when the drills vent white.', seconds: 8 },

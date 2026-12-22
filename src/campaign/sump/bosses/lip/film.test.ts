@@ -47,7 +47,7 @@ function body(uid: number, id: string, x: number, z: number): Enemy {
 function yard() {
   const borer = body(1, 'juggernaut', 6, 12), doomed = body(2, 'juggernaut', 9, 14), husk = body(3, 'husk', 9, 15);
   const alive = [borer, doomed, husk];
-  const player = { position: new THREE.Vector3(30, 0, 40), health: 30, maxHealth: 100, heal(n: number) { this.health = Math.min(this.maxHealth, this.health + n); } };
+  const player = { position: new THREE.Vector3(30, 0, 40), secondHeartHook: null as (() => boolean) | null, health: 30, maxHealth: 100, heal(n: number) { this.health = Math.min(this.maxHealth, this.health + n); } };
   const rig = { stage: vi.fn(), resume: vi.fn(), update: vi.fn(), dispose: vi.fn() } satisfies LipBossRig;
   const kill = (e: Enemy) => {
     e.alive = false;
@@ -113,6 +113,22 @@ describe('The Lip: the script round the film', () => {
     expect(films()).toBe(1);
   });
 
+  it('plays at once on a hit that would have killed the player', () => {
+    const { runner, tick, films, step } = script();
+    step();
+    runner.signal(SIG.lipSaved);
+    tick(0.05);
+    expect(films()).toBe(1);
+  });
+
+  it.each([true, false])('lays a rocket launcher for the duel only if the player has none (has one: %s)', has => {
+    const { runner, host, tick } = script();
+    host.ammo = has ? 4 : Infinity;
+    runner.start(S.lipDuel);
+    tick(0.5);
+    expect(host.taken('rocket')).toBe(!has);
+  });
+
   it.each([false, true])('restarts at the duel after a death, with no film and no second Juggernaut (skipped: %s)', skipped => {
     const { runner, host, tick, films, step } = script();
     step();
@@ -171,6 +187,32 @@ describe('The Lip: the actors', () => {
       expect(e.damageFilter!(hit())).toBe(false);
     }
     expect(heard).toContain(SIG.lipHit);
+  });
+
+  it('turns the hit that would kill the player into the film, and only between the two', () => {
+    const { film, player, run, heard } = yard();
+    const secondHeart = vi.fn(() => false);
+    player.secondHeartHook = secondHeart;
+    run(1);
+    expect(player.secondHeartHook()).toBe(false);
+    player.position.set(11, 0, 18);
+    run(0.05);
+    expect(heard).toEqual([]);
+    expect(player.secondHeartHook()).toBe(true);
+    expect(heard).toEqual([SIG.lipSaved]);
+    expect(secondHeart).toHaveBeenCalledOnce();
+    film.start();
+    film.settle();
+    expect(player.secondHeartHook).toBe(secondHeart);
+  });
+
+  it('gives the hook back when the run is cleared before the film', () => {
+    const { film, player, run } = yard();
+    player.position.set(11, 0, 18);
+    run(0.05);
+    expect(player.secondHeartHook!()).toBe(true);
+    film.clear();
+    expect(player.secondHeartHook).toBeNull();
   });
 
   it('does not count the squad\'s fire as the player\'s', () => {

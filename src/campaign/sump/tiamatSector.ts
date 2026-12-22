@@ -1206,7 +1206,8 @@ export class SumpTiamatSector {
     const { tiamat } = this;
     tiamat.setPurelyFriendly(true);
     const yaw = tiamatYawTo(sky, landing);
-    tiamat.deploy(sky, yaw);
+    // The film is the announcement.
+    tiamat.deploy(sky, yaw, false);
     this.holdAt(landing, yaw, 14, null);
     // Deploying puts him on the ground under that point. His fall starts from up there.
     tiamat.position.y = this.skyY = sky.y;
@@ -1285,7 +1286,7 @@ export class SumpTiamatSector {
 
     this.tiamat.setPurelyFriendly(true);
     if (!this.tiamat.deployed) {
-      this.tiamat.deploy(this.watchAnchor, yaw);
+      this.tiamat.deploy(this.watchAnchor, yaw, false);
     }
     this.holdAt(this.watchAnchor, yaw, 4.5, this.watchAnchor.clone());
     this.mode = 'watch_standoff';

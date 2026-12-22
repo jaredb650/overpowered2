@@ -89,7 +89,7 @@ Either gate works. Skitters come through the west drain, Hounds split around the
 
 ### Section 5 · `lip_juggernaut`, then `lip_duel` — The Lip (The Borer)
 
-**Two of them.** Both Juggernauts stand at the ramp head, in sight of the cut. They come alive when the player steps onto the Lip, and the objective is to kill both. The player has them for 3.35 s, or from 1.2 s if a shot lands sooner. Until the film ends neither can lose a limb or fall under 70 % health: small rounds count, rockets and blades do not.
+**Two of them.** Both Juggernauts stand at the ramp head, in sight of the cut. They come alive when the player steps onto the Lip, and the objective is to kill both. The player has them for 3.35 s, or from 1.2 s if a shot lands sooner. Until the film ends neither can lose a limb or fall under 70 % health: small rounds count, rockets and blades do not. A hit that would kill the player in that time opens the film instead (`sump:lip_saved`); nothing protects them before or after.
 
 **The film** (`lipDrop`, 14.9 s, skippable). Everyone goes to fixed marks under the first cut, so it plays the same wherever the fight had drifted. `bosses/lip/film.ts` moves the actors (`LIP`, `LIP_CUES`), `lipDrop` in `missions/rim.ts` is the camera, and both run on the world's clock. The shot TIAMAT speaks his last line in waits for the recording to end (`untilSpoken`), so a new take cannot be cut off.
 
@@ -98,14 +98,14 @@ Either gate works. Skitters come through the west drain, Hounds split around the
 | 0 to 1.75 | Both walk at the camera, low and wide | The last words of `lip_juggs` |
 | 1.75 to 4.05 | The moon: TIAMAT comes out of it, burning, over the doomed one's head | `lip_leap`, "Stand aside, little clone!" |
 | 4.05 to 5.65 | He lands behind his man (4.35), the escort is thrown, and he stands up out of the dust | "That one is mine!" |
-| 5.65 to 8.25 | From under it: the hoist, the tear (6.6), the halves going out both sides | `lip_rip_done` from 6.75, his laugh |
-| 8.25 to 10.25 | He beats his chest | "Soft as wet cardboard!" |
+| 5.65 to 7.9 | Close and low, the two of them filling the frame: the hoist, the tear (6.65), the halves hanging either side of him. The landing's dust is cleared under the cut (`light`), two lamps come on for this shot, and the halves part at a fifth of the usual speed (`PULL`) | `lip_rip_done` from 6.75, his laugh |
+| 7.9 to 10.25 | He beats his chest | "Soft as wet cardboard!" |
 | 10.25 to the end of the line (about 13) | He looks down at the player and beckons | "Your turn on the other one, little bug!" |
 | The last 1.9 | The Borer, waiting past the torn body | |
 
 He really falls (his own leap, from 86 m up), so co-op guests see it too. The Borer, the escort, the squad and the gun trucks hold, and nobody can be hurt.
 
-**The duel** (`lip_duel`) has its own checkpoint. `sump.lipDuel` leaves the same scene whether the film ran out, was skipped or was never shown: one Juggernaut dead, TIAMAT by the ramp with his fire held and his own barks off, the Borer across the yard with 2.6 s before his first move, and the player on full health. A death restarts here, without the film and without the second Juggernaut.
+**The duel** (`lip_duel`) has its own checkpoint. `sump.lipDuel` leaves the same scene whether the film ran out, was skipped or was never shown: one Juggernaut dead, TIAMAT by the ramp with his fire held and his own barks off, the Borer across the yard with 2.6 s before his first move, and the player on full health. A player with no rocket launcher finds one at the squad's line (`lipRally`, 15 m to the left), so LEDGER's advice always holds. A death restarts here, without the film and without the second Juggernaut.
 
 The Borer drills a chain of strikes across the road. Jump the amber rings and dodge across the red charge lane. A collision with the wall jams the drills and extends the white vent window. The boom stays down until the Borer dies. Leave the escort to the 14th on the way down.
 

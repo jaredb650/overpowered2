@@ -35,10 +35,12 @@ export const LIP = {
 } as const;
 
 /** Seconds into the film; the shots in rim.ts are cut to them. From `watch` on it waits for his last line to end, however long that is. */
-export const LIP_CUES = { line: 1.75, fall: 1.9, impact: 4.35, grab: 5.45, rip: 6.75, roar: 7.9, turn: 9.4, beckon: 10.2, watch: 12.7 } as const;
+export const LIP_CUES = { line: 1.75, fall: 1.9, impact: 4.35, grab: 5.45, hoist: 5.65, rip: 6.75, torn: 7.9, roar: 7.9, turn: 9.4, beckon: 10.2, watch: 12.7 } as const;
 
 /** The Borer sizes the player up for this long once he has his fight back. */
 const GRACE = 2.6;
+/** The halves leave each other at this share of the usual speed, so the shot can hold them both. */
+const PULL = 0.2;
 /** Before the film neither Juggernaut goes under this share of his health. */
 const FLOOR = 0.7;
 
@@ -66,6 +68,11 @@ export class LipFilm {
   private away = false;
   private spoke = false;
   private clock = -1;
+  private dust = 0;
+  private lamps: number[] = [];
+  private mortal: (() => void) | null = null;
+  /** Seconds since the tear, while it still pours. */
+  private pouring = -1;
 
   constructor(private readonly ctx: Ctx, private readonly stage: LipFilmStage) {}
 
@@ -197,7 +204,11 @@ export class LipFilm {
 
     if (at(LIP_CUES.line)) this.stage.signal(SUMP_SIGNALS.lipDrop);
     if (at(LIP_CUES.fall)) sector.dropFromOrbit(LIP.sky, LIP.landing, LIP_CUES.impact - LIP_CUES.fall, jugg);
-    if (at(LIP_CUES.grab) && jugg?.alive) sector.tiamat.triggerJuggernautRip(jugg, true);
+    if (at(LIP_CUES.impact - 0.1)) this.dust = this.ctx.fx?.beginImpactCapture?.() ?? 0;
+    if (at(LIP_CUES.hoist)) this.light();
+    if (at(LIP_CUES.torn)) this.dark();
+    if (at(LIP_CUES.grab) && jugg?.alive) sector.tiamat.triggerJuggernautRip(jugg, true, undefined, PULL);
+    this.pour(sector, dt);
     if (at(LIP_CUES.rip)) this.stage.signal(SUMP_SIGNALS.tiamatRipDone);
     if (at(LIP_CUES.roar)) sector.tiamat.triggerTaunt('taunt_chestbeat', true);
     if (at(LIP_CUES.turn)) sector.face(LIP.player);
@@ -219,10 +230,63 @@ export class LipFilm {
 
   private wake(): void {
     this.awake = true;
+    this.save();
     for (const e of this.guarded) {
       this.free(e, 0);
       e.char.anim.play('roar');
     }
+  }
+
+  /** A hit that would kill the player between here and the film opens the film. Asked before a Second Heart, which it does not spend. */
+  private save(): void {
+    const player = this.ctx.player as Ctx['player'] & { secondHeartHook?: (() => boolean) | null };
+    const before = player.secondHeartHook;
+    player.secondHeartHook = () => {
+      this.stage.signal(SUMP_SIGNALS.lipSaved);
+      return true;
+    };
+    this.mortal = () => { player.secondHeartHook = before; };
+  }
+
+  /** Under the cut to the hoist: what hangs in the air from the landing goes, and the two of them are lit. */
+  private light(): void {
+    this.sweep();
+    const add = (x: number, y: number, z: number, color: number, intensity: number): void => {
+      const id = this.ctx.render?.lights?.addFixture?.({ position: new THREE.Vector3(x, y, z), color, intensity, radius: 18 });
+      if (id !== undefined) this.lamps.push(id);
+    };
+    add(0.5, 5, 7, 0xffe2c4, 480);
+    add(10, 6, 2.5, 0xbfd6ff, 320);
+  }
+
+  /** What was in him comes down between the halves for a moment after they part. */
+  private pour(sector: SumpTiamatSector, dt: number): void {
+    const { fx } = this.ctx;
+    if (!this.jugg || this.jugg.alive || !fx || this.pouring > 0.6) return;
+    const before = this.pouring;
+    this.pouring = Math.max(0, before) + dt;
+    const waist = sector.tiamat.position.clone().add(new THREE.Vector3(0, 4.3, 0.5));
+    if (before < 0) {
+      fx.gibBurst(waist, new THREE.Vector3(0, 1, 0), 260);
+      fx.bloodMist(waist, 2.4);
+      fx.bloodSpray?.(waist, new THREE.Vector3(0, -1, 0), 1, true);
+    }
+    if (Math.floor(before / 0.06) !== Math.floor(this.pouring / 0.06)) {
+      const side = Math.floor(this.pouring / 0.06) % 2 ? 0.35 : -0.35;
+      fx.bloodJet(waist, new THREE.Vector3(side, -0.9, 0.3).normalize(), 4);
+    }
+  }
+
+  private sweep(): void {
+    if (!this.dust) return;
+    this.ctx.fx.endImpactCapture?.(this.dust);
+    this.ctx.fx.despawnImpactCapture?.(this.dust);
+    this.dust = 0;
+  }
+
+  private dark(): void {
+    for (const id of this.lamps) this.ctx.render.lights.removeFixture?.(id);
+    this.lamps.length = 0;
   }
 
   /** To his spot at the edge of it, out of shot. */
@@ -243,7 +307,7 @@ export class LipFilm {
         // Skipped before the tear: it still happened.
         this.put(jugg, LIP.juggAt, LIP.player);
         manager.applyDamage(jugg, {
-          amount: 99999, type: 'crush', source: 'ally_tiamat_rip', point: jugg.position.clone().setY(1.6), dir: v(1, 0), force: 900, region: 'abdomen',
+          amount: 99999, type: 'crush', source: 'ally_tiamat_rip', point: jugg.position.clone().setY(1.6), dir: v(1, 0), force: 900, region: 'abdomen', ripPull: PULL,
         } as DamageInfo);
       }
       // Caught in the air or half way through the tear, he starts clean.
@@ -270,12 +334,16 @@ export class LipFilm {
   }
 
   private forget(): void {
+    this.sweep();
+    this.dark();
+    this.mortal?.();
+    this.mortal = null;
     this.guarded.length = 0;
     this.pools.clear();
     this.goals.clear();
     this.jugg = null;
     this.awake = this.away = this.spoke = false;
-    this.clock = -1;
+    this.clock = this.pouring = -1;
   }
 
   /**
