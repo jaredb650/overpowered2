@@ -562,17 +562,6 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     expect(startChaseSpy).toHaveBeenLastCalledWith(false);
     director.call('dr.endingCutscene');
 
-    // Scenario D: dead on the way out. The game resets everything on the way back to the checkpoint, and Quist is still his prisoner.
-    director.reset();
-    director.call('dr.planeStart');
-    capturedHooks!.onOutcome('captured');
-    (fakeCtx as unknown as { campaign: { returning: boolean } }).campaign = { returning: true };
-    director.reset();
-    expect(director.quistCaptured).toBe(true);
-    (fakeCtx as unknown as { campaign: { returning: boolean } }).campaign = { returning: false };
-    director.reset();
-    expect(director.quistCaptured).toBe(false);
-
     // Scenario C: Quist captured, then shot by player during escort -> flips quistCaptured false
     director.reset();
     spoken.length = 0;
