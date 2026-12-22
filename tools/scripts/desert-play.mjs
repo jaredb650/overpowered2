@@ -232,12 +232,11 @@ function driver([ways, opt]) {
       else { hold('forward', false); legClock += dt; }
     } else { walkTo(...leg); legClock += dt; }
     // Shoved or drawn off the route by the fight: go on from the point of it he is nearest to.
-    if (legClock > 9 && !bot.relocated) {
+    if (legClock > 9 && bot.clock > (bot.relocateAt ?? 0)) {
       let near = bot.leg, best = Infinity;
       way.forEach((w, i) => { const d = Math.hypot(w[0] - p.position.x, (w[1] - p.position.y) * 3, w[2] - p.position.z); if (d < best) { best = d; near = i; } });
-      bot.relocated = true; if (near !== bot.leg) { bot.leg = near; legClock = 0; reroute = 0; }
+      bot.relocateAt = bot.clock + 60; if (near !== bot.leg) { bot.leg = near; legClock = 0; reroute = 0; }
     }
-    if (legClock < 1) bot.relocated = false;
     // ---- stuck ----
     if (!lastPos || Math.hypot(p.position.x - lastPos[0], p.position.z - lastPos[1]) > 0.5) { lastPos = [p.position.x, p.position.z]; still = 0; }
     else {

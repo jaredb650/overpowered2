@@ -41,7 +41,7 @@ export const ROOF_GUN = {
   pitchMax: 0.4,
 } as const;
 
-const STREET_MOUNT: MountLevel = { ...MOUNT_LEVELS[1]!, name: 'M2A1 .50 // STREET MOUNT', maxHp: 420, hostileDamage: 3, traverse: 0.7 };
+const STREET_MOUNT: MountLevel = { ...MOUNT_LEVELS[1]!, name: 'M2A1 .50 // STREET MOUNT', maxHp: 420, hostileDamage: 5, traverse: 0.7 };
 
 export const STREET_GUN = {
   pos: [8.6, 0, 15.5] as const,

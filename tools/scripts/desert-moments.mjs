@@ -1,4 +1,5 @@
-// Desert Raid on foot, one set piece at a time, looked at from a good place: MOMENT=tower|quisttower|sewer|perch|ropes|cave|seen|truck|barrier.
+// Desert Raid on foot, one set piece at a time, looked at from a good place: MOMENT=tower|quisttower|sewer|perch|ropes|cave|
+// seen|truck|quistkills|barrier.
 // Start the URL at the beat it belongs to (&beat=pump_yard and so on). Prints what happened and leaves a run of pictures.
 //
 //   MOMENT=tower node tools/shot.mjs --port <yours> --url "/?contract=desert_raid&autostart=1&beat=pump_yard" --script tools/scripts/desert-moments.mjs --out tools/out/you/tower.png --w 1200 --h 750 --wait 500 --timeout 200 --quiet
@@ -94,6 +95,20 @@ export default async function desertMoments(page, h) {
     await h.sleep(7200);
     await pics('0-truck', 16, 260);
     out.push(await run(() => window.__op2.ctx.enemies.vehicles.describe()));
+  } else if (what === 'quistkills') {
+    // The fifth ending: stood next to him to the end of his speech. He takes the player with him, and the section has to open again whole.
+    const quist = () => run(() => { const { ctx, desertRaid: d, campaign } = window.__op2; return { state: d.setpieces.quistState, outcome: d.setpieces.quistOutcome, director: d.quistOutcome, captured: d.quistCaptured, player: ctx.player.alive, run: campaign.runner.state, beat: campaign.runner.beat.id, doors: campaign.runner.describe().doors }; });
+    await run(() => {
+      const { ctx, desertRaid: d, campaign } = window.__op2, V = ctx.player.position.constructor;
+      delete ctx.player.takeDamage;
+      for (const t of ['plane_bay1', 'plane_forecourt', 'plane_forecourt_e']) campaign.host.sweep(t);
+      d.setpieces.advanceQuistToTail(); d.setpieces._speechElapsed = 15; d.setpieces.nextSpeechBeat = 4;
+      ctx.player.teleport(new V(0, 1.55, -253.6), 0);
+    });
+    for (let i = 0; i < 80 && (await quist()).run !== 'down'; i++) await h.sleep(250);
+    out.push(await quist()); await h.shot('0-dead');
+    await h.sleep(800); await run(() => window.__op2.campaign.redeploy()); await h.sleep(4000);
+    out.push(await quist()); await h.shot('1-again');
   } else if (what === 'barrier') {
     await run(() => window.__at(50, 0.05, -36, 51, 1.5, -56)); await h.sleep(600); await h.shot('0');
   }
