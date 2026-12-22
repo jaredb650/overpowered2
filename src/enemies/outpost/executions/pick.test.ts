@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placeholder } from './placeholder';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
+import { SCENES } from './registry';
 import type { ExecId, ExecScene, PickFacts } from './scene';
 
 const real = (id: ExecId, o: Partial<ExecScene> = {}): ExecScene => ({ ...placeholder(id), placeholder: false, ...o });
@@ -143,4 +144,18 @@ describe('approach-aware standing picks', () => {
     expect(pickScene(pool, rear, [], null, 0)?.id).toBe('katanaCuts');
     expect(pickScene(pool, rear, ['katanaCuts'], null, 0.99)?.id).toBe('katanaSpin');
   });
+});
+
+describe('Dismissed in the shared pool', () => {
+  for (const weapon of ['smg', 'shotgun', 'ultramag', 'knife', 'fists', 'sword'] as const) {
+    it(`draws from the right pool with ${weapon} in hand`, () => {
+      for (const body of ['stand', 'kneel'] as const) {
+        const f = facts({ weapon, body, state: body === 'stand' ? 'mortal' : 'surrendered' });
+        const allowed = allowedScenes(SCENES, f);
+        // Exercise the normal weighted draw, without a sandbox override.
+        const drawn = new Set(Array.from({ length: 128 }, (_, i) => pickScene(allowed, f, [], null, i / 128)?.id));
+        expect(drawn.has('backhand')).toBe(weapon !== 'sword');
+      }
+    });
+  }
 });

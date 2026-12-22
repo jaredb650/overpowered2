@@ -104,6 +104,7 @@ const EXECUTIONS: Record<ExecId | JuggernautExecution, Reward> = {
   spearHand: reward('HAND DELIVERED', 100),
   faceDent: reward('DENTAL PLAN', 100),
   headChop: reward('CHOP SHOP', 100),
+  backhand: reward('DISMISSED', 125),
   airTakedown: reward('CRASH LANDING', 200),
   whipSnap: reward('WHIPLASH', 175),
   takedownBack: reward('BLIND SPOT', 100),

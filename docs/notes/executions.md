@@ -2627,3 +2627,21 @@ The Tacker follows its stock upgrade. To inspect a scene, use
 `/?sandbox=executions&state=fours&weapon=gimlet&exec=foursStock` and call
 `window.__exec.play()` once ready. Use `window.__exec.wake()` for the normal F prompt.
 `CHECK=1 node tools/fours/render.mjs` checks the shared tracks at 120 Hz.
+
+## Dismissed (`scenes/backhand.ts`)
+
+The player holsters the current weapon, takes the collar and lifts the target. The first right rises from
+the ribs at 0.625 s, breaking the faceplate and denting one cheek. The fist dips and circles up for an
+overhand that crushes the midface at 1.265 s. Both eyes stay attached and swing as the head recoils.
+The hand opens across the body, winds past the left shoulder and cuts back through the neck at 1.966 s.
+On each blow the player shifts weight before the hand reverses and keeps moving through contact.
+The severed head carries the last facial damage with it. Control returns at 2.4 s.
+
+The sandbox id remains `backhand`. This is an ordinary front-facing execution for standing and kneeling
+targets with an intact head. Dedicated weapon scenes retain their usual priority.
+
+Dismissed and the face dent and knee both use the soldier's original head surface around the wound.
+`gore/stumps/faceShell.ts` copies the head in bind pose and cuts away the impact area. The damaged face sits
+behind that opening. The two scenes share the shattered geometry, with a second swinging eye only in Dismissed.
+Use `/?sandbox=executions&exec=backhand&helmet=0` or `exec=faceDent` with the same flag to check without a helmet.
+The trooper's glowing eye slit and respirator are part of his base mesh and stay on until the punch.

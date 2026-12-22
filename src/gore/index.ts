@@ -4431,7 +4431,7 @@ export class Gore implements GoreSystem {
 
     const fit = this.fitForChar(char);
     const already = char.hasStandIn?.(headBone) === true;
-    const { head: mesh, danglingEye } = buildFaceDent(fit, this.stumpPatch());
+    const { head: mesh, danglingEye } = buildFaceDent(fit, this.stumpPatch(), char);
     char.fold?.(neck);
     char.standIn?.(headBone, mesh, already);
     const owned = this.owned.get(char);

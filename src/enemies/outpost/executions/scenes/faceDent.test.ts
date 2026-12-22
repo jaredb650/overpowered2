@@ -31,6 +31,7 @@ import type { Executions } from '../index';
 import { isSound } from '../index';
 import { allowedScenes, pickScene } from '../pick';
 import { SCENES } from '../registry';
+import backhand from './backhand';
 import { MAX_LENGTH_LONG, REACH, ROOT_STILL, checkScene, levelAt, maxLength, riseAt, victimPoint, type Cue, type PickFacts } from '../scene';
 import boneSpear from './boneSpear';
 import faceDent, {
@@ -242,10 +243,16 @@ describe('faceDent scene: contract, registry, timing, and audio cues', () => {
 });
 
 describe('the camera options the face dent added to the core (opt-in)', () => {
-  it('only the face dent, head chop, pistol, Claymore and Furrow scenes opt into height tracking or camera rise', () => {
+  it('only the designated scenes opt into height tracking or camera rise', () => {
     for (const s of SCENES) {
       // The head chop opts in too (its eye's height is his head's, and it bursts the head itself).
       if (s === faceDent || s.id === 'headChop') continue;
+      if (s === backhand) {
+        expect(s.follow).toBe(0.055);
+        expect(levelAt(s, s.killAt)).toBeGreaterThan(0);
+        expect(s.kill?.headBurst).toBeUndefined();
+        continue;
+      }
       if (s.fours) expect(s.kill?.headBurst === true, s.id).toBe(s.kill?.region === 'head');
       else if (['furrowChop', 'furrowTwist', 'pistol', 'floorPistol'].includes(s.id)) expect(s.kill?.headBurst).toBe(true);
       else expect(s.kill?.headBurst, `${s.id} headBurst`).toBeUndefined();

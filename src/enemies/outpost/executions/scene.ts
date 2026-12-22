@@ -29,7 +29,7 @@ export const FURROW_IDS = [
 
 export const FOURS_IDS = ['foursFace', 'foursStock', 'foursPistol', 'katanaFours', 'claymoreFours', 'furrowFours'] as const;
 
-export type ExecId = 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+export type ExecId = 'backhand' | 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -48,7 +48,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownBack', 'takedownSlit', 'takedownBrute',
-  ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown',
+  ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown', 'backhand',
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));

@@ -32,6 +32,7 @@ import { placeholder } from './placeholder';
 import { layDown, realHands } from './armCheck';
 import { foursScenes } from './fours/scenes';
 import { furrowScenes } from './scenes/furrow';
+import backhand, { FIRST, SECOND } from './scenes/backhand';
 import { claymoreScenes } from './scenes/claymore';
 
 function character(id: EnemyId): CharacterInstance {
@@ -2033,4 +2034,59 @@ describe('the katana\'s core (katana plan piece E1)', () => {
       expect(k.events['enemy:killed']).toBe(1);
     }
   });
+});
+
+describe('bare hand executions with an SMG equipped', () => {
+  const scene = backhand;
+  for (const body of ['stand', 'kneel']) {
+    it(`${scene.id} on ${body} lands once, then returns the gun`, () => {
+      const g = game();
+      bladeCameras(g);
+      const hands = realHands();
+      Object.assign(g.ctx.viewmodel, { execHands: hands });
+      g.x.scenes = [scene];
+      const s = g.man();
+      if (body === 'kneel') g.surrender(s);
+      else s.injuries.condition = 'mortal';
+      const swaps: THREE.Object3D[] = [];
+      Object.assign(s.e.char!, {
+        standIn(bone: number, prop: THREE.Object3D, replace: boolean) {
+          expect(bone).toBe(HB.head);
+          expect(replace).toBe(true);
+          swaps.push(prop);
+          return true;
+        },
+      });
+      expect(g.x.startOn(s, scene.id)).toBe(true);
+      g.run(FIRST - 0.03);
+      expect(swaps).toHaveLength(0);
+      g.frame(0.05);
+      expect(swaps.map(p => p.name)).toEqual(['dismissed:cheek']);
+      g.run(SECOND - g.ctx.time.elapsed - 0.03);
+      expect(swaps).toHaveLength(1);
+      g.frame(0.05);
+      expect(swaps).toHaveLength(2);
+      const eyes = swaps[1]!.children;
+      expect(eyes).toHaveLength(2);
+      const angles = eyes.map(eye => eye.rotation.x);
+      g.run(0.12);
+      for (const [i, eye] of eyes.entries()) expect(eye.rotation.x).not.toBeCloseTo(angles[i]!);
+      expect(eyes[0]!.rotation.x).not.toBeCloseTo(eyes[1]!.rotation.x);
+      g.run(scene.killAt - g.ctx.time.elapsed - 0.03);
+      expect(g.gore.sever).not.toHaveBeenCalled();
+      expect(s.e.alive).toBe(true);
+      g.frame(0.05);
+      expect(s.e.alive).toBe(false);
+      expect(g.x.readMetrics().id).toBe(scene.id);
+      g.run(scene.length - scene.killAt);
+      expect(g.events['enemy:killed']).toBe(1);
+      expect(g.events['execution:kill']).toBe(1);
+      expect(g.events['execution:end']).toBe(1);
+      expect(hands.owns).toBe(false);
+      expect(g.player.parked).toBe(false);
+      expect(g.weapons.setHolstered).toHaveBeenLastCalledWith(false);
+      expect(g.gore.sever).toHaveBeenCalledOnce();
+      expect(g.gore.sever).toHaveBeenCalledWith(s.e.char, 'head', expect.anything());
+    });
+  }
 });

@@ -4,10 +4,10 @@
  * facing each other; `window.__exec.play()` starts the scene the URL names, exactly as a completed hold of F does.
  *
  *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp|katanaStab|katanaReversal|katanaDraw|katanaBehead|
- *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|katanaBisect|katanaYSplit|boneSpear|spearHand|faceDent|headChop|whipSnap|airTakedown|
+ *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|katanaBisect|katanaYSplit|boneSpear|spearHand|faceDent|headChop|whipSnap|airTakedown|backhand|
  *     takedownStab|takedownBack|takedownSlit|takedownBrute|foursFace|foursStock|foursPistol|katanaFours|claymoreFours|furrowFours>
  *     &state=<stand|kneel|cower|panic|floor|downed|fours|back|air>&approach=<front|left|right|rear>
- *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
+ *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&helmet=<0|1>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
  *     &weapon=<id>&energy=<0|1>&armed=<0|1>&behind=<0|1>&facing=<radians>
  *
  *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored; downed: ragdoll; fours: braced get-up
@@ -149,6 +149,16 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const own = o.muster(1, victimAt.clone());
   const e = o.enlistInto(own, type, victimAt.clone());
   if (!e) throw new Error('executions sandbox: no victim spawned');
+  if (params.get('helmet') === '0') {
+    // Start with the headgear already gone, including its armour hit region.
+    (e.char as { shedHeadgear?(out: THREE.Object3D[]): number }).shedHeadgear?.([]);
+    e.plates = e.plates.filter(plate => {
+      if (!plate.spec.regions.includes('head')) return true;
+      plate.mesh.visible = false;
+      if (!plate.worn) plate.mesh.removeFromParent();
+      return false;
+    });
+  }
   const s = o.soldierOf(e)!;
   const friends: Soldier[] = [];
   if (squad) {
