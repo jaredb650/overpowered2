@@ -432,7 +432,13 @@ describe('where a squad arrives', () => {
       const host = new GameHost(ctx, {} as CampaignHud);
       host.runner = new MissionRunner(DESERT_RAID, fake);
       host.squad({ do: 'squad', tag: 't', men: ['trooper'], at: 'm' }, { at: [0, 0, 0], or: [[10, 0, 0], [20, 0, 0]] });
-      (host as unknown as { spawnNext(dt: number): void }).spawnNext(1);
+      const next = (host as unknown as { spawnNext(dt: number): void }).spawnNext.bind(host);
+      next(1);
+      if (seen.length === 3) {
+        // It waits for somebody to look away before it settles for being seen.
+        expect(spawnedAt).toEqual([]);
+        for (let i = 0; i < 12; i++) next(0.5);
+      }
       expect(spawnedAt).toEqual([[0, 10, 20][want]]);
     }
   });

@@ -223,7 +223,8 @@ function buildTerraceLandform(k: Kit, spec: MapSpec): void {
   for (const x of [-18.5, 19.5]) for (const s of [-1, 1]) for (let i = 0; i < 5; i++) boulder(k, x + s * 2.2, -95 - i * 1.6, 0.34 + 0.12 * (i % 3), 620 + i + x * s, { y: i * 0.7, collide: false });
 
   // The pass: from Tier 2 down between two rock cheeks to the cave.
-  k.ramp(0, -127.5, T2, 0, -137.5, 0, 8.0, 'sand', 0.65, false);
+  // Wall to wall, so nobody drops down beside it or gets under it.
+  k.ramp(0, -127.5, T2, 0, -137.5, 0, 13.4, 'sand', 0.65, false);
   k.rail([-7.4, T2, -127.6, -7.4, T2, -139.8], 1.0, 2.6);
   k.rail([7.4, T2, -127.6, 7.4, T2, -139.8], 1.0, 2.6);
   k.noClimb(() => {

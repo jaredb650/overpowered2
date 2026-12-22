@@ -38,6 +38,8 @@ const SPREAD = 1.6;
 const SPAWN_SEARCH = 4;
 /** Nobody picks a place this near a player to come on at, if his mark gives him another. */
 const SPAWN_CLEAR = 9;
+/** A squad with other places to come on waits this long for one of them to be out of sight, looking this often. */
+const SIGHT_WAIT = 5, SIGHT_LOOK = 0.5;
 const INTERMISSION = 8;
 /** Share of the score the Council keeps for each replacement. */
 const REDEPLOY_FEE = 0.1;
@@ -67,6 +69,8 @@ interface Arrival {
   seat: number;
   orders: SquadOrders;
   light: boolean;
+  /** Seconds it has been held back because every place of its was in view. */
+  waited: number;
   /** Where else it may come on, if somebody can see `at` (types.ts, Mark.or). */
   or: readonly (readonly [number, number, number])[];
 }
@@ -291,7 +295,7 @@ export class GameHost implements MissionHost {
   }
 
   squad(order: SquadOrder, at: Mark): void {
-    this.arrivals.push({ tag: order.tag, men: order.men, at: new THREE.Vector3(...at.at), seat: 0, orders: order.orders ?? 'hunt', light: order.light === true, or: at.or ?? [] });
+    this.arrivals.push({ tag: order.tag, men: order.men, at: new THREE.Vector3(...at.at), seat: 0, orders: order.orders ?? 'hunt', light: order.light === true, or: at.or ?? [], waited: 0 });
   }
 
   release(tag: string): void {
@@ -374,14 +378,15 @@ export class GameHost implements MissionHost {
     return crowd ? crowd.some(p => from(p.x, p.y + 1.6, p.z)) : from(player.eye.x, player.eye.y, player.eye.z);
   }
 
-  /** The first of a squad's places nobody can see into. */
-  private takeCover(a: Arrival): void {
-    if (a.or.length === 0 || !this.inSight(a.at)) return;
+  /** The first of a squad's places nobody can see into. False if every one of them is watched. */
+  private takeCover(a: Arrival): boolean {
+    if (a.or.length === 0 || !this.inSight(a.at)) return true;
     for (const p of a.or) {
       if (this.inSight(_v.set(...p))) continue;
       a.at.copy(_v);
-      return;
+      return true;
     }
+    return false;
   }
 
   private spawnNext(dt: number): void {
@@ -394,7 +399,13 @@ export class GameHost implements MissionHost {
     if (head.seat === 0 && o) {
       // The same rule as the waves: the rest wait outside the wire until there is room in the fight.
       if (o.hostile + head.men.length > cap) return;
-      this.takeCover(head);
+      // Every way in is watched: let the others by and look again, but not for ever.
+      if (!this.takeCover(head) && head.waited < SIGHT_WAIT) {
+        head.waited += SIGHT_LOOK;
+        this.arrivalClock = SIGHT_LOOK / this.arrivals.length;
+        this.arrivals.push(this.arrivals.shift()!);
+        return;
+      }
       o.formSquad(head.men.length, head.at);
       if (head.orders !== 'hunt') {
         const squad = o.squads[o.squads.length - 1]!;

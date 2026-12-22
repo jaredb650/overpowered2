@@ -55,3 +55,10 @@ its own sections' lines, so the merge stays clean. Neither gameplay job edits an
   way out no longer loses the prisoner: `DesertRaid.reset` keeps him while `campaign.returning`.
 - **Tests:** `ride.test.ts`, `hauler.test.ts`, `convoy.test.ts`. **Bot:** `tools/scripts/desert-ride-bot.mjs` plays any of the three sections
   and writes who was where, what hurt, and every line and signal with its time.
+
+## State, 2026-12-22
+
+All three jobs are merged on `desert-raid-3`. Probes that play it: `tools/scripts/desert-ride-bot.mjs` (on wheels), `desert-play.mjs` (on
+foot), `desert-escort.mjs` (Quist from the tail to the truck), `desert-minigun.mjs`, `desert-marks.mjs`, `desert-break.mjs`,
+`desert-look.mjs`. The final strike levels the town: everything built through `levellable` (`map/desert/craft.ts`) goes with it.
+Squads whose mark has other places to come on (`Mark.or`) wait up to 5 s for one of them to be out of sight.

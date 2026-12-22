@@ -2591,6 +2591,9 @@ export class DesertSetpieces implements SetpiecesController {
       this.quistRig.redGlint.visible = false;
     }
 
+    // A man in cuffs is a prisoner, not a boss: his bar goes.
+    if (this.quistEnemy) this.quistEnemy.isBoss = false;
+
     // Update floating HUD marker to live escort status
     this.quistUnmark?.();
     this.quistUnmark = this.ctx.hud?.follow

@@ -1112,6 +1112,7 @@ export class DestructionManager implements DestructionManagerLike {
   private time = 0;
   private nextId = 1;
   private lastHintAt = -10;
+  private lastHint = '';
   private lastBounceFxAt = -10;
   private lastClangAt = -10;
 
@@ -2337,8 +2338,10 @@ export class DestructionManager implements DestructionManagerLike {
     }
 
     const hint = blockedHintFor(material, source);
-    if (hint && this.time - this.lastHintAt >= 3.5) {
+    // Told once, a player knows. The same line comes back only after half a minute.
+    if (hint && this.time - this.lastHintAt >= (hint.text === this.lastHint ? 30 : 3.5)) {
       this.lastHintAt = this.time;
+      this.lastHint = hint.text;
       hud?.hitMarker?.('armor');
       hud?.feed?.(hint.text, hint.color);
     }
