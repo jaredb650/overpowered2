@@ -57,6 +57,18 @@ describe('soldier pain grunts', () => {
     expect(PAIN_TAKES).toBeGreaterThanOrEqual(4);
   });
 
+  it('leaves space for the Haywire Clone to finish breathing between hits', () => {
+    const r = rig();
+    const e = man(5, { id: 'clone_haywire' });
+    r.shoot(bullet(e));
+    r.at(10.8);
+    r.shoot(bullet(e));
+    expect(r.played.map(p => p.id)).toEqual(['sump_clone_hurt']);
+    r.at(11.5);
+    r.shoot(bullet(e));
+    expect(r.played.map(p => p.id)).toEqual(['sump_clone_hurt', 'sump_clone_hurt']);
+  });
+
   it('a man hit and hurt cries out once, from his body, in his own voice, on half his kind\'s pitch', () => {
     const r = rig({ voice: () => 1, pitch: () => 0.7 });
     const e = man();

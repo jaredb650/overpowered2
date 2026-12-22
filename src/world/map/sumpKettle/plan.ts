@@ -9,7 +9,7 @@
  *                        Intakes round its foot. Four corpse Chutes open in the wall at terrace height; six rendering
  *                        pots on the floor are the cover.
  *   TERRACE RING         a ledge 8 m wide round the whole wall, 12 m up. Four ribs climb to it. From it a wall-run
- *                        panel on each side rises to a brake gantry at 20 m and a Lid Brake Housing at 24 m.
+ *                        panel or a service stair on each side rises to a brake gantry at 20 m and a Lid Brake Housing at 24 m.
  *   THE LID AND THE BORE the Lid closes the roof at 30 m. Above it the Bore, 30 m across, goes 55 m straight up to
  *                        the pit floor of the Rim and the night. The Packmule comes down it.
  *
@@ -146,6 +146,15 @@ export const BRAKE_ROUTES = {
   west: { panelFrom: 310, panelTo: 282, panelY0: LV.terrace + 1, panelY1: LV.gantry + 1, gantryFrom: 282, gantryTo: 258, gantryInnerR: 29, gantryY: LV.gantry, brakeBearing: 270 },
 } as const;
 
+/** South approach to each brake. The northern wall runs remain the short route from the back of the arena. */
+export function brakeStair(route: (typeof BRAKE_ROUTES)[keyof typeof BRAKE_ROUTES]): readonly [Vec3, Vec3] {
+  const dir = Math.sign(route.gantryTo - route.gantryFrom);
+  return [onBearing(route.gantryTo + dir * 27, 32.5, TERRACE.y), onBearing(route.gantryTo - dir * 0.6, 32.5, LV.gantry)];
+}
+
+/** The projecting lip lets a normal running jump reach the ramp sill, even with no dash left. */
+export const LAUNCH_Z = 24.5;
+
 /** The six rendering pots on the floor: 3 m across and 3.5 m tall, the cover from the rope arms. */
 export const POTS: readonly { readonly id: string; readonly at: Vec3; readonly radius: number; readonly height: number }[] =
   [35, 85, 145, 215, 275, 325].map((b, i) => ({ id: `pot_${i + 1}`, at: onBearing(b, 22, LV.floor), radius: 1.5, height: 3.5 }));
@@ -277,10 +286,10 @@ const tz = (section: SumpSectionId, note: string, z: Zone): SectionZone => ({ ..
 const R = KETTLE.radius;
 
 export const TRIGGERS = {
-  throatEnter: tz(S.throatDescent, 'Off the landing into the Throat: The Remainder\'s chorus comes up it.', zone(18, 61, 27, 70, 7, 15)),
-  throatCache: tz(S.throatDescent, 'At the cache, half way down.', zone(0, 54, 12, 66, 2, 10)),
-  throatFoot: tz(S.throatDescent, 'The foot of the Throat: the Kettle opens out ahead.', zone(-3.5, 38, 3.5, 46, -1, 6)),
-  bossStart: tz(S.remainderBoss, 'Into the Kettle: the door seals, The Remainder wakes.', zone(-R, -R, R, 34, -1, 10)),
+  throatEnter: tz(S.throatDescent, 'Off the landing into the Throat: The Remainder\'s chorus comes up it.', zone(-5, 40, 25.5, 71, -1, 16)),
+  throatCache: tz(S.throatDescent, 'At the cache, half way down.', zone(-5, 40, 12, 67, -1, 12)),
+  throatFoot: tz(S.throatDescent, 'The foot of the Throat: the Kettle opens out ahead.', zone(-6, 33, 6, 46, -1, 10)),
+  bossStart: tz(S.remainderBoss, 'Into the Kettle: the door seals, The Remainder wakes.', zone(-R, -R, R, 34, -1, HANG.lid)),
   arena: tz(S.remainderBoss, 'The whole Kettle, floor to Lid. Test by distance from the centre as well: it is round.', zone(-R, -R, R, R, -1, HANG.lid)),
   terrace: tz(S.remainderBoss, 'Up on the Terrace Ring or above it.', zone(-R, -R, R, R, LV.terrace - 0.5, HANG.lid)),
   brakeEast: tz(S.remainderBoss, 'On the east brake gantry.', zone(27, -8, R, 8, LV.gantry - 0.5, HANG.lid)),
@@ -326,9 +335,9 @@ const east = BRAKE_ROUTES.east;
 export const ROUTE: readonly { readonly section: SumpSectionId; readonly gate: keyof typeof GATES | null; readonly path: readonly Vec3[] }[] = [
   { section: S.throatDescent, gate: 'kettleDoor', path: [[38, LV.throatTop, 65.5], throatAt(0), throatAt(0.25), throatAt(0.5), throatAt(0.75), throatAt(1), [0, 0, 38]] },
   { section: S.remainderBoss, gate: 'lid', path: [
-    [0, 0, 34], [0, 0, 26], RIBS.southEast.at, onBearing(RIB_BEARINGS.southEast, 32, LV.terrace), onBearing(120, 32, LV.terrace), onBearing(east.panelFrom + 20, 32, LV.terrace),
-    onBearing(east.panelFrom, 34, east.panelY0), onBearing(east.panelTo, 34, east.gantryY), onBearing(90, 32, east.gantryY),
+    [0, 0, 34], [0, 0, 26], RIBS.southEast.at, onBearing(RIB_BEARINGS.southEast, 32, LV.terrace), onBearing(146, 31, LV.terrace), onBearing(135, 30.5, LV.terrace),
+    ...brakeStair(east), onBearing(90, 32, east.gantryY),
   ] },
   { section: S.seraphimHack, gate: null, path: [[0, 0, 22]] },
-  { section: S.extraction, gate: null, path: [RIBS.southWest.at, onBearing(RIB_BEARINGS.southWest, 32, LV.terrace), onBearing(180, TERRACE.innerR + 1, LV.terrace), [0, 17, 17], [0, 34, 4], [0, HANG.boreTop, 0]] },
+  { section: S.extraction, gate: null, path: [RIBS.southWest.at, onBearing(RIB_BEARINGS.southWest, 32, LV.terrace), SUMP_KETTLE_PLACES.exfilLeap.at, [0, LV.terrace, LAUNCH_Z], SUMP_KETTLE_PLACES.exfilRampSill.at, [0, 17, 17], [0, 34, 4], [0, HANG.boreTop, 0]] },
 ];

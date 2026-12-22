@@ -3,8 +3,7 @@
  *
  * A tallow main runs down each wall at knee height and loops up over every pipe bay, so the walkway between them is 6 m
  * of the gallery's 8. The two mains are tied by a cross-over 28 m in (`flare_fire_spill`): that is the one that bursts.
- * The only light is a dim amber lamp in each bay and the dead crew's work lamp; the far corner is left dark, so the first
- * Burner's pilot light is seen before he is.
+ * Amber work lamps mark the bays. The crew alcove faces the blue-lit corner where the Burners turn into the line.
  */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
@@ -39,7 +38,7 @@ const southBays = PIPE_BAYS.filter(b => b.z0 >= FLARE.z1 - 0.01);
 function floors(k: Kit, spec: MapSpec): void {
   k.geo.tint(TONE.soot[0], TONE.soot[1], TONE.soot[2]);
   k.floor('concrete', -77, 33, -60, 47, Y, 1, 3);
-  k.floor('concrete', -60, 32, 31, 48, Y, 1, 3);
+  k.floor('concrete', -60, 30, 31, 48, Y, 1, 3);
   k.floor('concrete', 19, 19.5, 31, 32, Y, 1, 3);
   k.geo.tint(1);
   spec.plan?.fills.push(
@@ -111,6 +110,23 @@ function landing(k: Kit, spec: MapSpec): void {
   signPanel(k, -60.68, 4.78, cz, -Math.PI / 2, 1.6, 0.4, signId('GATE 1'), false);
 }
 
+/** A sidelong view across the second fight through a firing slit, and an exit behind the clone wave. */
+function serviceReturn(k: Kit, spec: MapSpec, first: Block, last: Block): void {
+  const x0 = first.x0, x1 = last.x1, z0 = first.z0, z1 = FLARE.z0 - 1;
+  wall(k, x0 - 1, z0 - 0.5, x1 + 1, z0 - 0.5, Y, BAY_TOP);
+  wall(k, x0 - 0.5, z1, x0 - 0.5, z0, Y, BAY_TOP);
+  wall(k, x1 + 0.5, z0, x1 + 0.5, z1, Y, BAY_TOP);
+  ceiling(k, x0 - 1, z0 - 1, x1 + 1, z1, BAY_TOP);
+  spec.plan?.decks.push({ x0, z0, x1, z1 });
+  main(k, [x0, 3.6, 32, x1, 3.6, 32], 0.34, 'steelDark');
+  for (const x of [-10, -5, 0, 5]) {
+    saddle(k, x, 3.6, 32, 0.34, 'x', 0, 0.8, 0);
+    trim(k, 'steelDark', x - 0.12, 3.94, z0, x + 0.12, BAY_TOP, z1, TONE.steelDark);
+  }
+  cageLamp(k, -4, 2.6, z0 + 0.2, 0, 0, 1, 'emissiveRed', 0xff3425, 19, 9);
+  floorGrate(k, -10, 32.8, 4, 33.6, 0);
+}
+
 /** One pipe bay: three walls, a low ceiling, a valve manifold on the back wall and one amber lamp. */
 function pipeBay(k: Kit, spec: MapSpec, b: Block, north: boolean): void {
   const s = north ? -1 : 1;
@@ -118,7 +134,10 @@ function pipeBay(k: Kit, spec: MapSpec, b: Block, north: boolean): void {
   const near = north ? FLARE.z0 - 1 : FLARE.z1 + 1;
   const back = north ? b.z0 : b.z1;
   const backWall = back + s * 0.5;
-  if (north) {
+  // The last two north mouths share the service return, behind the main.
+  if (b.id === 'bay_n2' || b.id === 'bay_n3') {
+    if (b.id === 'bay_n2') serviceReturn(k, spec, b, northBays.find(other => other.id === 'bay_n3')!);
+  } else if (north) {
     wall(k, b.x0 - 1, backWall, b.x1 + 1, backWall, Y, BAY_TOP, [], { bay: 3 });
     wall(k, b.x0 - 0.5, near, b.x0 - 0.5, back, Y, BAY_TOP, [], { bay: 3, pilasters: false });
     wall(k, b.x1 + 0.5, back, b.x1 + 0.5, near, Y, BAY_TOP, [], { bay: 3, pilasters: false });
@@ -165,7 +184,10 @@ function gallery(k: Kit, spec: MapSpec): void {
   const g = k.geo;
   const bayHole = (b: Block, z: number): Hole => ({ x: (b.x0 + b.x1) / 2, z, w: b.x1 - b.x0, y0: Y, y1: BAY_MOUTH });
   const crewHole: Hole = { x: (CREW.x0 + CREW.x1) / 2, z: FLARE.z1 + 0.5, w: CREW.x1 - CREW.x0, y0: Y, y1: CREW.top };
-  wall(k, -60, FLARE.z0 - 0.5, 20, FLARE.z0 - 0.5, Y, TOP, northBays.map(b => bayHole(b, FLARE.z0 - 0.5)));
+  wall(k, -60, FLARE.z0 - 0.5, 20, FLARE.z0 - 0.5, Y, TOP, [
+    ...northBays.map(b => bayHole(b, FLARE.z0 - 0.5)),
+    { x: -4, z: 35.5, w: 5.5, y0: 1.18, y1: 2.3 },
+  ], { back: true });
   wall(k, 31, FLARE.z1 + 0.5, -60, FLARE.z1 + 0.5, Y, TOP, [...southBays.map(b => bayHole(b, FLARE.z1 + 0.5)), crewHole]);
   ceiling(k, -60.5, FLARE.z0 - 1, 19, FLARE.z1 + 1, TOP);
   for (const b of northBays) pipeBay(k, spec, b, true);
@@ -205,6 +227,24 @@ function gallery(k: Kit, spec: MapSpec): void {
   // Three lamps on the gallery's own roof, far apart: pools of amber with dark between them.
   for (const x of [-54, -24, 0]) cageLamp(k, x, TOP - 0.02, FLARE.midZ, 0, -1, 0, 'emissiveOrange', GLOW.fire, 20, 12);
 
+  // Shrouded expansion joints. A pair of offset silhouettes breaks the long fire lane without sealing its centre.
+  for (const [x, z] of [[-46, 42.35], [-20, 37.7], [-1, 42.35], [18, 37.7]] as const) {
+    const g = k.geo;
+    k.collidePrism(x, z, 0, TOP, 0.88, 12, 'metal');
+    g.use('steelDark').tint(...TONE.steel).lathe([1, 0, 1, 0.34, 0.77, 0.58, 0.77, 3.5, 1, 3.9, 1, TOP], x, 0, z, 16);
+    for (const y of [0.7, 2.85, 3.45]) {
+      g.use('rust').tint(...TONE.tallowPipe).cyl(x, y, z, x, y + 0.18, z, 0.9, 0.9, 16, true, true);
+      g.use('emissiveOrange').tint(1).lathe([0.78, y - 0.085, 0.78, y - 0.055], x, 0, z, 16);
+    }
+    for (let i = 0; i < 8; i++) {
+      const px = x + 0.79 * Math.sin(i * Math.PI / 4), pz = z + 0.79 * Math.cos(i * Math.PI / 4);
+      g.use('steel').tint(...TONE.steelDark).cyl(px, 0.8, pz, px, 3.55, pz, 0.07, 0.07, 6, false, false);
+    }
+    g.tint(1);
+    spec.plan?.blocks.push({ x0: x - 0.88, z0: z - 0.88, x1: x + 0.88, z1: z + 0.88 });
+  }
+  cageLamp(k, -33, 2.85, FLARE.z0 + 0.28, 0, 0, 1, 'emissiveRed', 0xff2918, 30, 10);
+  cageLamp(k, 25, 3.2, FLARE.z1 - 0.27, 0, 0, -1, 'emissiveCyan', 0x5daaff, 42, 14);
   spill(k);
   crewAlcove(k);
   signPanel(k, -27, 3.1, FLARE.z1 - 0.18, Math.PI, 2.6, 0.65, signId('DANGER: MOLTEN'), false);

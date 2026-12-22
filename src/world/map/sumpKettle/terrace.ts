@@ -8,7 +8,7 @@
  */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
-import { BRAKE_ROUTES, HANG, HOLOGRAM, LID, LV, RIB_BEARINGS, SUMP_KETTLE_ANCHORS, TERRACE } from './plan';
+import { BRAKE_ROUTES, brakeStair, HANG, HOLOGRAM, LAUNCH_Z, LID, LV, RIB_BEARINGS, SUMP_KETTLE_ANCHORS, TERRACE } from './plan';
 import { SUMP_ANCHORS } from '../../../campaign/sump/ids';
 import { CHUTE_HOLE } from './cavern';
 import { domeY, face, FACET, GLOW, onRay, type P3, patch, RAD, ring, SEG, Sheet, TINT, toWorld, use, WALL_R } from './shared';
@@ -150,11 +150,16 @@ function rib(k: Kit, bearing: number): void {
       });
       g.bevel(r0 - 1.1, 0.25, z, 0.45, 0.25, 0.34, 0.06);
     }
+    // A pair of cold climbing marks on each riser, visible from the far side of the arena.
+    for (let n = 1; n <= 5; n++) {
+      const x = r0 + n - 1 - 0.07, y = n * RISE - 0.8;
+      for (const side of [-1, 1]) k.beam(x, y - 0.43, side * 0.84, x, y, 0, 0.055, 0.055, 'emissiveCyan');
+    }
     // Marks on the floor at the foot.
     use(k, 'hazard', [1, 1, 1], 0.8);
     for (const x of [r0 - 2.4, r0 - 1.6, r0 - 0.8]) g.box(x, 0.012, 0, 0.18, 0.001, 1.2, FACE.py);
     g.tint(1);
-    k.light(r0 - 1.6, 2.2, 0, GLOW.gold, 24, 10);
+    k.light(r0 - 1.6, 2.2, 0, GLOW.moon, 36, 10);
     k.light(r0 + 1.4, TERRACE.y - 3.4, 0, GLOW.gold, 14, 8);
   });
 }
@@ -286,6 +291,25 @@ function brakeRoute(k: Kit, route: Route): void {
   }
   g.tint(1);
 
+  // Approach from the entry ribs without doubling back past the chutes to start a wall run.
+  const [lo, hi] = brakeStair(route);
+  const width = 3.6;
+  k.stairs(lo[0], lo[2], lo[1], hi[0], hi[2], hi[1], width);
+  k.along(...lo, ...hi, len => {
+    for (const side of [-1, 1]) {
+      const z = side * (width / 2 + 0.14);
+      g.use('emissiveCyan').tint(1).box(len / 2, -0.08, z, len / 2, 0.046, 0.024, FACE.all);
+    }
+    for (let j = 1; j < 6; j++) {
+      use(k, 'paintWhite', TINT.cold).box(len * j / 6, 0.07, 0, 0.09, 0.015, width / 2 - 0.2, FACE.py);
+    }
+  });
+  const b = route.gantryTo + dir * 14;
+  onRay(k, b, () => {
+    for (const s of [-1, 1]) k.ibeam(31.5 + s * 1.6, TERRACE.y, 0, 31.5 + s * 1.6, 15.9, 0, 0.21, 0.22, 'steelDark', true);
+    k.light(30, 18, 0, GLOW.moon, 56, 14);
+  });
+  g.tint(1);
   gantry(k, route, dir);
   brakeAlcove(k, route.brakeBearing);
 }
@@ -379,8 +403,25 @@ function brakeAlcove(k: Kit, bearing: number): void {
 
 // ------------------------------------------------------------------------------------------------
 
+/** Boarding spur directly above the sealed entrance. Keep the centre of the door-to-core sightline under the deck. */
+function boardingSpur(k: Kit): void {
+  const y = TERRACE.y, g = k.geo, back = TERRACE.innerR;
+  k.catwalk(0, back, 0, LAUNCH_Z, y, 4.8, 'none');
+  for (const s of [-1, 1]) {
+    const x = 2.35 * s;
+    k.beam(x, y - 0.3, LAUNCH_Z, x, y - 2.1, back + 2, 0.14, 0.17, 'steelDark', true);
+    g.use('emissiveCyan').tint(1).box(x, y + 0.056, (back + LAUNCH_Z) / 2, 0.055, 0.01, (back - LAUNCH_Z) / 2, FACE.py);
+    for (const z of [25.4, 26.65, 27.9, 29.15]) {
+      k.beam(s * 1.15, y + 0.026, z + 0.55, 0, y + 0.026, z, 0.1, 0.01, 'paintWhite');
+    }
+    k.light(x, y + 1.4, back, GLOW.moon, 23, 9);
+  }
+  g.tint(1);
+}
+
 export function authorTerrace(k: Kit): void {
   ledge(k);
+  boardingSpur(k);
   for (const b of RIBS) rib(k, b);
   const sheet = new Sheet();
   for (const id of [A.chute1, A.chute2, A.chute3, A.chute4]) {

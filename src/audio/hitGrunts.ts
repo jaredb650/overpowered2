@@ -169,7 +169,8 @@ export class HitGrunts {
     if (!muted && this.who.dying?.(e)) return;
     if (muted && kind === 'yelp') kind = 'oof';
     const was = this.last.get(e.uid);
-    if (was !== undefined && now - was < gap) return;
+    // The Clone's labored breath needs space between hits in an automatic burst.
+    if (was !== undefined && now - was < (e.id === 'clone_haywire' ? 1.45 : gap)) return;
     const at = this.listener();
     const dist = at ? at.distanceTo(e.center) : 0;
     if (dist > GRUNT_RANGE) return;
@@ -185,7 +186,7 @@ export class HitGrunts {
     if (this.last.size > 96) for (const [uid, t] of this.last) if (now - t > 10) { this.last.delete(uid); this.cutAt.delete(uid); }
     this.last.set(e.uid, now);
     this.playing.push({ until: now + TAKE_SECONDS, uid: e.uid, dist });
-    const id = painId(kind, gruntVoice(this.who.voice(e), e.uid));
+    const id = e.id === 'clone_haywire' ? 'sump_clone_hurt' : painId(kind, gruntVoice(this.who.voice(e), e.uid));
     const pitch = 1 + (this.who.pitch(e) - 1) * KIND_PITCH_SHARE;
     this.audio.play(id, { position: e.center, volume: GRUNT_VOLUME, pitch });
     this.lastId = id;

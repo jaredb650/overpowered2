@@ -433,7 +433,7 @@ export class Reactions {
       // A burnt man's dying is his sobbing (burnVoices.ts).
       if (!e.alive || this.voiced.has(e.uid) || burnMuted(e)) continue;
       this.voiced.add(e.uid);
-      this.play('vox_dying_human', e.center, 0.7);
+      this.play(e.id === 'clone_haywire' ? 'sump_clone_die' : 'vox_dying_human', e.center, 0.7);
     }
     this.dying.length = 0;
   }

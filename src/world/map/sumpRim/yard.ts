@@ -191,15 +191,20 @@ function downedPackmule(k: Kit, spec: MapSpec): void {
   g.use('steel').tint(0.85);
   g.cyl(1.32, 1.05, 0.0, 2.05, 1.05, 0.0, 0.07, 0.06, 6, false, true);
   g.bevel(2.05, 1.08, 0.0, 0.18, 0.18, 0.18, 0.03);
+  // Follow the wreck's heading and taper. The former square hull blocked
+  // the empty aisle by the gun yet let the player walk through the nose.
+  k.collide(0, 1.16, 0.2, 1.36, 1.15, 2.56, 'metal');
+  k.collide(0, 1.12, -2.92, 1.05, 0.62, 0.57, 'metal');
+  k.collide(0, 2.47, 0.4, 0.78, 0.3, 1.65, 'metal');
+  k.collide(0.2, 1.48, 4, 0.37, 0.36, 1.33, 'metal');
+  k.collide(0.45, 1.95, 5.15, 0.12, 0.85, 0.48, 'metal');
   k.pop();
 
   // Warm emergency spotlight right over the door-mounted TROMMEL pintle (`[-13.5, 0, 88]`).
   beacon(k, cx + 1.8, 2.55, cz, 'emissiveOrange', 0.24);
   k.light(-13.5, 2.4, 88, 'orange', 22, 12);
 
-  // Solid hull collider kept cleanly inside `[-21.2..-15.6, 85.4..90.6]` so `[-13.5, 0, 88]` stays walkable.
-  k.collide(cx, 1.35, cz, 2.6, 1.35, 2.5, 'metal', false);
-  spec.plan?.blocks.push({ x0: cx - 2.8, z0: cz - 2.7, x1: cx + 2.8, z1: cz + 2.7 });
+  spec.plan?.blocks.push({ x0: cx - 2, z0: cz - 3.7, x1: cx + 2.3, z1: cz + 5.5 });
 }
 
 function yard(k: Kit, spec: MapSpec): void {
@@ -334,6 +339,18 @@ function trench(k: Kit, spec: MapSpec): void {
     spec.plan?.doors.push({ x: cx, z: e.z1, dx: 0, dz: -1, w });
   }
 
+  // Leave the fire step in either direction without doubling back through
+  // the parked vehicles. These flights emerge in gaps in the blast walls.
+  for (const side of [-1, 1]) {
+    const x = side < 0 ? TRENCH_MID.x0 : TRENCH_MID.x1;
+    const foot = x - side * 4.5, z = 61.6;
+    k.stairs(foot, z, fy, x, z, 0, 1.9, 'steel', false);
+    k.beam(foot, fy + 0.04, z + 0.92, x, 0.04, z + 0.92, 0.05, 0.04, 'emissiveCyan');
+    g.use('hazard').tint(1).box(x + side * 0.38, 0.014, z, 0.35, 0.01, 0.92, FACE.py);
+    k.light(x - side * 2.2, 0.65, z, 'cyan', 9, 7);
+    spec.plan?.decks.push({ x0: Math.min(x, foot), x1: Math.max(x, foot), z0: z - 0.95, z1: z + 0.95 });
+  }
+
   // Supply alcove in the trench rear wall under a concrete lintel, shelved, with a warm work lamp.
   const al = RACK_ALCOVE, rx = (al.x0 + al.x1) / 2, rz = (al.z0 + al.z1) / 2;
   ground(k, 'dirt', TONE.slagDark, [al], fy, 1.4, 2);
@@ -389,6 +406,22 @@ function wireBelt(k: Kit): void {
       playerBarrier(k, a, y, z - 0.4, b, y + 1.0, z + 0.4);
     }
   };
+  // A thin curtain of charged wire between the two gates. Keep rounds and
+  // the incoming horde moving through it, with no player-sized holes at the ends.
+  const z = LINE_ONE.wire.z1;
+  for (const [a, b] of [[LANE.x0, -42], [-30, 4], [16, LANE.x1]] as const) {
+    playerBarrier(k, a, LV.trench, z - 0.1, b, 4.6, z + 0.1);
+    const n = Math.ceil((b - a) / 4.5);
+    for (let i = 0; i <= n; i++) {
+      const x = a + (b - a) * i / n;
+      k.geo.use('steelDark').tint(0.6).bevel(x, 1.8, z, 0.066, 2.6, 0.08, 0.03);
+      k.geo.use('emissiveRed').tint(1).bevel(x, 4.45, z, 0.09, 0.06, 0.09, 0.02);
+    }
+    for (const y of [0.45, 1.7, 2.95, 4.2]) {
+      k.beam(a, y, z, b, y, z, 0.022, 0.022, 'steelDark');
+      if (y === 4.2) k.beam(a, y + 0.06, z, b, y + 0.06, z, 0.012, 0.012, 'emissiveRed');
+    }
+  }
   // In front of the middle segment, on the glacis.
   row(zA, [[GLACIS.x0 + 0.6, -23], [-20.4, -7], [-4.4, GLACIS.x1 - 1.2]]);
   row(zB, [[GLACIS.x0 + 0.6, -15], [-12.4, 0.8]]);
@@ -412,10 +445,17 @@ function scrapes(k: Kit, spec: MapSpec): void {
   for (const [gate, anchor] of [[GATES.sallyEast, A.tally1Scrape], [GATES.sallyWest, A.tally2Scrape]] as const) {
     const [x, y, z] = gate.at, hw = gate.width / 2;
     k.push(x, y, z, gate.yaw);
-    shutterFrame(k, gate.width, gate.height);
+    k.noClimb(() => shutterFrame(k, gate.width, gate.height));
     k.pop();
     // Blast walls down both sides, from the frame back past the trench.
-    for (const s of [-1, 1]) tWall(k, x + s * (hw - 0.6), z + 1.9, x + s * (hw - 0.6), LINE_ONE.z1 + 2.6, 0, 1.6);
+    for (const s of [-1, 1]) {
+      const edge = x + s * (hw - 0.6);
+      if (s === Math.sign(x)) tWall(k, edge, z + 1.9, edge, LINE_ONE.z1 + 2.6, 0, 1.6);
+      else {
+        tWall(k, edge, z + 1.9, edge, 60, 0, 1.6);
+        tWall(k, edge, 63.2, edge, LINE_ONE.z1 + 2.6, 0, 1.6);
+      }
+    }
     // The tank's standing: scraped dark, a hazard sill under the barrier, and its word.
     const [ax, , az] = SUMP_RIM_ANCHORS[anchor].at;
     patch(k, 'dirt', TONE.slagDark, ax - hw + 1.2, z + 0.8, ax + hw - 1.2, az + 5.5, 0.009);
@@ -438,5 +478,5 @@ export function authorRimLine(k: Kit, spec: MapSpec): void {
   wireBelt(k);
   scrapes(k, spec);
   // Floods on the rear of the line, looking north over the wire.
-  for (const [x, z] of [[-53.4, 69.4], [-29.2, 68.2], [4.3, 67.2], [20.6, 69.6]] as const) floodTower(k, x, 0, z, NORTH, 10, 'white', 80, 34, 9);
+  for (const [x, z] of [[-53.4, 69.4], [-29.2, 65.3], [4.3, 65.3], [20.6, 69.6]] as const) floodTower(k, x, 0, z, NORTH, 10, 'white', 80, 34, 9);
 }

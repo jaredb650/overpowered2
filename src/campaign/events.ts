@@ -21,6 +21,8 @@ export interface MissionResult {
 
 /** On every page. With no mission it does nothing at all, so the swarm pays for one empty call a frame. */
 export interface CampaignSystem extends GameSystem {
+  /** Mission encounters with individual damageable parts or no enemy root. */
+  readonly bossHud?: import('../ui/state').OvertimeBossHud | null;
   /** Present only in the solo training contract. */
   readonly training?: import('./meridian/panel').TrainingPanel;
   /** True while the page is running a mission. */

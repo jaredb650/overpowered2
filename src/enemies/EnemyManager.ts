@@ -1045,6 +1045,9 @@ export class EnemyManager implements EnemySystem {
     const px = e.position.x, py = e.position.y, pz = e.position.z;
     if (e.entrance !== 'none') {
       this.updateEntrance(e, dt);
+    } else if (e.boss?.drive) {
+      e.boss.drive(e, w, dt);
+      if (!e.alive) return;
     } else if (!(e.scriptedNpc && soldierOf(e)?.executing) && (this.seared(e) || e.burnCollapseAt > 0)) {
       updateMovement(e, w, dt, this.alive);
       updateContact(e, w);
@@ -1223,8 +1226,14 @@ export class EnemyManager implements EnemySystem {
   private bark(e: Enemy): void {
     const { w } = this;
     if (w.now < e.barkAt) return;
-    e.barkAt = w.now + rand(4, 9);
-    if (e.dist < 42 && e.maim.head && w.director.spendBark()) shout(e, w, e.def.voice.bark, 0.55);
+    const voice = e.def.voice;
+    const hunting = !!voice.sight;
+    e.barkAt = w.now + (hunting ? rand(7, 14) : rand(4, 9));
+    // Let the listener locate a hidden body. Keep a close attacker quiet until it commits.
+    if (hunting && (e.attackPhase !== 'idle' || e.pinned || e.painAt > w.now || (e.hasLos && e.dist < 5))) return;
+    if (e.dist < (hunting ? 32 : 42) && e.maim.head && w.director.spendBark(hunting)) {
+      shout(e, w, e.hasLos && voice.sight ? voice.sight : voice.bark, 0.55);
+    }
   }
 
   private perceive(e: Enemy, dt: number): void {
@@ -2271,7 +2280,7 @@ export class EnemyManager implements EnemySystem {
     this.grid.ensure(this.alive);
     const n = this.grid.collectInRadius(e.position.x, e.position.z, radius, _gridScratch);
     const r2 = radius * radius;
-    let given = 0;
+    let given = 0, renewed = false;
     for (let i = 0; i < n && given < maxTargets; i++) {
       const o = _gridScratch[i]!;
       if (!o.alive || o === e || o.isBoss || o.def.machine) continue;
@@ -2288,8 +2297,11 @@ export class EnemyManager implements EnemySystem {
       o.wardVisual = visual;
       given++;
       this.ctx.fx.ring(o.center, UP, 0xffe9a0, 1.4);
-      this.ctx.audio.play('warden_shield_up', { position: o.center });
+      if (e.id === 'howler') renewed = true;
+      else this.ctx.audio.play('warden_shield_up', { position: o.center });
     }
+    // One pulse at the caster, even when it shields four bodies. Sustaining an existing ward is silent.
+    if (renewed) shout(e, this.w, 'sump_howler_ward', 1);
     _gridScratch.length = 0;
   }
 

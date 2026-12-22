@@ -3,14 +3,10 @@
  *
  *   GALLERY  a link out of the Receiving Hall, then a 6 m walkway north between two banks of glass. Behind the glass the
  *            bays are full of tubes with something hanging in each, lit from behind in cyan and from under in sodium.
- *            The walkway has no lamp of its own: the vats are its light. Nothing attacks here. The glass is solid and
- *            lets light through; the bays cannot be entered.
- *   WING     62 m by 42 m and 10 m tall. Six cracked vats, 8 m across and 4.6 m tall (a jump up from the catwalks).
+ *            Lamps mark the voice cue and the cache. The glass admits light and seals the bays.
+ *   WING     62 m by 42 m and 10 m tall. Six cracked vats, 8 m across and 4.6 m tall, linked by service bridges.
  *            Filtration catwalks 4.5 m up: a spine east to west, two spurs across it, a stair at each end of the spine.
  *
- * The stairs: plan.CATWALKS gives each stair a block 3 m by 6.5 m, of which 3 m is the landing the spine ends on. 4.5 m
- * of rise in the 3.5 m left is steeper than a foot or the nav can take, so each flight runs 6.5 m from its landing and
- * ends 3 m past the plan's block.
  */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
@@ -183,7 +179,9 @@ function gallery(k: Kit, spec: MapSpec): void {
 
   sign(k, 'NO LOITERING', (LINK_X0 + W.x0) / 2, F + 3.1, LINK.z0 + 0.13, 0, 3);
   sign(k, 'RECORDS', (WING_EAST + W.x0) / 2 + 1, F + 3.1, CROSS.z1 - 0.13, Math.PI, 2.4);
-  // Two dim lamps only: one in the link, one at the bulkhead. The rest of the light is the vats'.
+  // Emergency pool against the glass at the PA, then a cold cache light at the turn.
+  lamp(k, voice[0], top - 0.34, voice[2] - 1.4, 0, 2.7, 'red', 9, 7);
+  lamp(k, rack[0], top - 0.22, rack[2], Math.PI / 2, 2.6, 'white', 18, 10);
   lamp(k, (LINK_X0 + W.x0) / 2, top - 0.2, (LINK.z0 + LINK.z1) / 2, 0, 1.6, 'sodium', 13, 9);
   lamp(k, (WING_EAST + W.x0) / 2, top - 0.2, (CROSS.z0 + CROSS.z1) / 2, 0, 1.6, 'sodium', 13, 9);
 }
@@ -224,7 +222,7 @@ function crack(k: Kit, r: number): void {
 
 function vat(k: Kit, spec: MapSpec, v: (typeof BREACH_VATS)[number]): void {
   const g = k.geo;
-  const [x, y, z] = v.at;
+  const [x, y, z] = v.centre;
   const r = v.radius, h = HANG.vatTop;
   g.use('panel').tint(0.34, 0.4, 0.46).lathe([r + 0.35, 0, r + 0.35, 0.5, r, 0.7, r, h - 0.5, r - 0.5, h], x, y, z, 24, false);
   g.use('steelDark').tint(0.3, 0.34, 0.4).lathe([r - 0.5, h, 0.01, h], x, y, z, 24, false);
@@ -238,7 +236,10 @@ function vat(k: Kit, spec: MapSpec, v: (typeof BREACH_VATS)[number]): void {
   g.use('steelDark').tint(0.36, 0.4, 0.46).cyl(x + 1.6, y + h, z, x + 1.6, y + h + 0.1, z, 0.34, 0.34, 8, false, true);
   g.tint(1);
   k.collide(x + 1.6, (y + h + riser) / 2, z, 0.2, (riser - y - h) / 2, 0.2, 'metal', false);
-  k.collidePrism(x, z, y, y + h, r + 0.06, 16, 'metal');
+  // A triangle shell leaves a navigable room inside. Fill it with a solid Rapier
+  // cylinder, keeping the light occluder within the vessel's steel skin.
+  const core = r / Math.SQRT2;
+  k.collide(x, y + h / 2, z, core, h / 2, core, 'metal').setShape(new k.physics.R.Cylinder(h / 2, r + 0.06));
   spec.plan?.blocks.push({ x0: x - r, z0: z - r, x1: x + r, z1: z + r });
   // The crack faces the middle aisle, a little off square.
   const mid = (WING.z0 + WING.z1) / 2;
@@ -266,7 +267,20 @@ function catwalks(k: Kit, spec: MapSpec): void {
   for (const s of spurs) {
     const xc = (s.x0 + s.x1) / 2, w = s.x1 - s.x0;
     for (const [a, b] of [[s.z0, spine.z0], [spine.z1, s.z1]] as const) {
-      k.catwalk(xc, a, xc, b, y, w, 'both', true);
+      // Each outer loop crosses the round lids. Break the railing on both
+      // sides here so the approach to the spine can be flanked from above.
+      const turn = a === s.z0 ? -57.4 : -32.6;
+      k.catwalk(xc, a, xc, b, y, w, 'none');
+      for (const edge of [s.x0, s.x1]) {
+        k.rail([edge, y, a, edge, y, turn - 1.2]);
+        k.rail([edge, y, turn + 1.2, edge, y, b]);
+      }
+      for (const side of [-1, 1]) {
+        const from = xc + side * w / 2, to = from + side * 5.4;
+        k.catwalk(from, turn, to, turn, y, 2.4, 'both');
+        deck(Math.min(from, to), turn - 1.2, Math.max(from, to), turn + 1.2);
+        g.use('emissiveCyan').tint(0.92).box(from, y + 0.018, turn, 0.05, 0.01, 1.15, FACE.py);
+      }
       for (const x of [s.x0, s.x1]) k.beam(x, hang, a, x, hang, b, 0.06, 0.06, 'steelDark');
     }
     for (const z of [s.z0, s.z1]) k.rail([s.x0, y, z, s.x1, y, z]);
@@ -275,10 +289,9 @@ function catwalks(k: Kit, spec: MapSpec): void {
 
   // A landing at each end of the spine and a flight down from it: south at the east end, north at the west. Both run
   // right up to the wall beside them: a gap there is a slot a body falls into and cannot leave.
-  const run = 6.5;
   for (const [id, dir] of [['stair_east', 1], ['stair_west', -1]] as const) {
     const s = by(id);
-    const outer = dir > 0 ? WING_EAST - 1.2 : WING.x0 + 0.5, inner = dir > 0 ? s.x0 : s.x1;
+    const outer = dir > 0 ? s.x1 : s.x0, inner = dir > 0 ? s.x0 : s.x1;
     const xc = (inner + outer) / 2, w = Math.abs(outer - inner);
     k.catwalk(inner, zc, outer, zc, y, spine.z1 - spine.z0, 'none', false);
     const head = dir > 0 ? spine.z1 : spine.z0, back = dir > 0 ? spine.z0 : spine.z1;
@@ -290,6 +303,7 @@ function catwalks(k: Kit, spec: MapSpec): void {
     for (const x of [inner, outer]) g.bevel(x, y + 1.1, back, 0.05, 1.1, 0.05, 0.02);
     g.tint(1);
     k.collide(xc, y + 1.1, back, w / 2, 1.1, 0.04, 'grate', false);
+    const run = Math.abs(head - (dir > 0 ? s.z1 : s.z0));
     k.stairs(xc, head, y, xc, head + dir * run, F, w, 'steel', true);
     deck(Math.min(inner, outer), Math.min(back, head + dir * run), Math.max(inner, outer), Math.max(back, head + dir * run));
     // The landing stands off the wall on two struts.
@@ -325,7 +339,7 @@ function wing(k: Kit, spec: MapSpec): void {
 
   // Roof: four trusses across, a main over each row of vats with the risers into it, a cross main between them.
   for (const tx of [-26, -8.5, 10.5, 22.5]) k.truss(tx, top - 0.83, z0, tx, top - 0.83, z1, 1.1, 0.8, 'steelDark', 0.1);
-  const rows = [...new Set(BREACH_VATS.map(v => v.at[2]))];
+  const rows = [...new Set(BREACH_VATS.map(v => v.centre[2]))];
   for (const z of rows) {
     pipe(k, [x0 + 0.8, top - 1.2, z, x1 - 1.2, top - 1.2, z], 0.3, 'steel', 8);
     pipe(k, [x0 + 0.8, top - 1.75, z + 0.7, x1 - 1.2, top - 1.75, z + 0.7], 0.12, 'rust', 6);
@@ -345,9 +359,9 @@ function wing(k: Kit, spec: MapSpec): void {
   sign(k, 'HIGH VOLTAGE', -12, F + 3.3, z1 - 0.13, Math.PI, 2.4);
   sign(k, 'EVACUATE', x0 + 0.63, F + 5.4, GATES.shaftLock.at[2], Math.PI / 2, 3);
 
-  // Sodium between the trusses; the vats light themselves through their cracks.
-  for (const x of [-17, 1, 16.5]) for (const z of [z0 + 7.5, z1 - 7.5]) lamp(k, x, top - 1.5, z, 0, 3, 'sodium', 56, 22, 1.3);
-  for (const x of [-22, 15]) lamp(k, x, top - 1.5, -45, Math.PI / 2, 2.4, 'sodium', 30, 16, 1.3);
+  // Cold filtration lights above the ruptures. Sodium marks the way up.
+  for (const x of [-17, 1, 16.5]) for (const z of [z0 + 7.5, z1 - 7.5]) lamp(k, x, top - 1.5, z, 0, 3, z < -45 ? 'cyan' : 'white', 39, 18, 1.3);
+  for (const x of [-22, 15]) lamp(k, x, top - 1.5, -45, Math.PI / 2, 2.4, 'red', 26, 15, 1.3);
   // And one over the foot of each stair, so the way up is not the darkest corner of the room.
   lamp(k, x1 - 5.2, top - 1.5, -38.5, Math.PI / 2, 2, 'sodium', 30, 14, 1.3);
   lamp(k, x0 + 5.2, top - 1.5, -51.5, Math.PI / 2, 2, 'sodium', 30, 14, 1.3);

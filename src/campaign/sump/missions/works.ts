@@ -10,7 +10,6 @@
  *   11. drop_shaft     — 32 m dark shaft (`deep`), Leapers + 3 perched Bile Spitters (NO Hive Snipers), Stakegun ledge, Freight Lift handoff
  */
 import type { AllyType } from '../../../allies/data';
-import type { EnemyId } from '../../../core/gameplay';
 import {
   BREACH_VATS,
   COVER_LINES,
@@ -22,48 +21,29 @@ import {
   SUMP_WORKS_RACKS,
   TRIGGERS,
 } from '../../../world/map/sumpWorks/plan';
-import type { DoorDef, Loadout, Mark, Mission, Step, Zone } from '../../types';
+import type { DoorDef, Loadout, Mark, Mission, Zone } from '../../types';
 import {
   SUMP_ANCHORS,
   SUMP_CALLS,
-  SUMP_EXISTING_ENEMIES,
   SUMP_MAPS,
   SUMP_MISSIONS,
   SUMP_NEW_BOSSES,
-  SUMP_NEW_ENEMIES,
   SUMP_RACKS,
   SUMP_SECTIONS,
+  SUMP_EXTRA_CALLS,
   SUMP_SIGNALS,
-  type SumpNewBossId,
-  type SumpNewEnemyId,
 } from '../ids';
+import { say, squad, sweep, reached, breakWave, during } from './script';
 import { SUMP_REDEPLOY_LINES_BY_MAP, sumpMissionLines } from '../lines';
-
-type WorksEnemyId =
-  | (typeof SUMP_EXISTING_ENEMIES)[number]
-  | SumpNewEnemyId
-  | SumpNewBossId;
-
-const squadMen = (...ids: readonly WorksEnemyId[]): readonly EnemyId[] => ids as readonly EnemyId[];
-
-const say = (
-  id: string,
-  opts: { wait?: boolean; now?: boolean; again?: boolean; within?: number; unless?: string | readonly string[] } = {},
-): Step => ({
-  do: 'say',
-  line: id,
-  ...opts,
-});
 
 const S = SUMP_SECTIONS;
 const A = SUMP_ANCHORS.works;
 const C = SUMP_CALLS;
 const SIG = SUMP_SIGNALS;
-const NEW = SUMP_NEW_ENEMIES;
 const BOSS = SUMP_NEW_BOSSES;
-const OLD = Object.fromEntries(SUMP_EXISTING_ENEMIES.map(e => [e, e])) as {
-  readonly [K in (typeof SUMP_EXISTING_ENEMIES)[number]]: K;
-};
+
+const FIRST_WINCH = SIG.firstWinchDown;
+const SECOND_WINCH = SIG.secondWinchDown;
 
 const EIGHT_BAILIFFS: readonly AllyType[] = [
   'rifleman',
@@ -134,6 +114,8 @@ const MARKS: Readonly<Record<string, Mark>> = {
   breachVat3: { at: BREACH_VATS[2]!.at, yaw: Math.PI / 2 },
   breachVat5: { at: BREACH_VATS[4]!.at, yaw: -Math.PI / 2 },
   howlerPerch: { at: SUMP_WORKS_PLACES.howlerPerch.at, yaw: SUMP_WORKS_PLACES.howlerPerch.yaw },
+  galleryDoor: GATES.galleryBulkhead,
+  farLanding: SUMP_WORKS_PLACES.breakFarLip,
   shaftTop: { at: SUMP_WORKS_PLACES.shaftTop.at, yaw: SUMP_WORKS_PLACES.shaftTop.yaw },
   shaftLeaperNorth: { at: LEAPER_HOLDS[2]!, yaw: Math.PI },
   shaftLeaperWest: { at: LEAPER_HOLDS[0]!, yaw: -Math.PI / 2 },
@@ -141,13 +123,8 @@ const MARKS: Readonly<Record<string, Mark>> = {
 
   // Canonical set-piece anchors from SUMP_ANCHORS.works
   [A.entryAirlock]: { at: SUMP_WORKS_ANCHORS[A.entryAirlock].at, yaw: SUMP_WORKS_ANCHORS[A.entryAirlock].yaw },
-  [A.winchFeed]: { at: SUMP_WORKS_ANCHORS[A.winchFeed].at, yaw: SUMP_WORKS_ANCHORS[A.winchFeed].yaw },
-  [A.winchRepair]: { at: SUMP_WORKS_ANCHORS[A.winchRepair].at, yaw: SUMP_WORKS_ANCHORS[A.winchRepair].yaw },
-  [A.winchTether]: { at: SUMP_WORKS_ANCHORS[A.winchTether].at, yaw: SUMP_WORKS_ANCHORS[A.winchTether].yaw },
   [A.misprintSpawn]: { at: SUMP_WORKS_ANCHORS[A.misprintSpawn].at, yaw: SUMP_WORKS_ANCHORS[A.misprintSpawn].yaw },
   [A.vatGlassLeft]: { at: SUMP_WORKS_ANCHORS[A.vatGlassLeft].at, yaw: SUMP_WORKS_ANCHORS[A.vatGlassLeft].yaw },
-  [A.vatGlassRight]: { at: SUMP_WORKS_ANCHORS[A.vatGlassRight].at, yaw: SUMP_WORKS_ANCHORS[A.vatGlassRight].yaw },
-  [A.dropRampBreak]: { at: SUMP_WORKS_ANCHORS[A.dropRampBreak].at, yaw: SUMP_WORKS_ANCHORS[A.dropRampBreak].yaw },
   [A.dropStairEntry]: { at: SUMP_WORKS_ANCHORS[A.dropStairEntry].at, yaw: SUMP_WORKS_ANCHORS[A.dropStairEntry].yaw },
   [A.dropBailiffFall]: { at: SUMP_WORKS_ANCHORS[A.dropBailiffFall].at, yaw: SUMP_WORKS_ANCHORS[A.dropBailiffFall].yaw },
   [A.dropSpitterPerch1]: { at: SUMP_WORKS_ANCHORS[A.dropSpitterPerch1].at, yaw: SUMP_WORKS_ANCHORS[A.dropSpitterPerch1].yaw },
@@ -164,13 +141,14 @@ const ZONES: Readonly<Record<string, Zone>> = {
   yardEnter: toZone(TRIGGERS.yardEnter),
   yardCross: toZone(TRIGGERS.yardCross),
   hallEnter: toZone(TRIGGERS.hallEnter),
-  galleryEnter: toZone(TRIGGERS.galleryEnter),
+  galleryEnter: { min: [30, -1, -26], max: [48, 6, -3] },
   galleryMid: toZone(TRIGGERS.galleryMid),
   galleryEnd: toZone(TRIGGERS.galleryEnd),
   breachEnter: toZone(TRIGGERS.breachEnter),
   breachMid: toZone(TRIGGERS.breachMid),
   shaftHead: toZone(TRIGGERS.shaftHead),
   shaftBreak: toZone(TRIGGERS.shaftBreak),
+  westRamp: { min: [-84, -12, -54], max: [-68, 2, -26] },
   shaftFarLip: toZone(TRIGGERS.shaftFarLip),
   handoff: toZone(TRIGGERS.handoff),
 };
@@ -200,9 +178,7 @@ export const sumpWorksMission: Mission = {
   cutscenes: {},
 
   beats: [
-    // =============================================================================================
     // Section 7: intake_lock — Decon Airlock & Conveyor Sorting Yard
-    // =============================================================================================
     {
       id: S.intakeLock,
       title: 'Intake Lock & Sorting Yard',
@@ -221,52 +197,36 @@ export const sumpWorksMission: Mission = {
         { do: 'door', door: 'dropDoor', open: 1, seconds: 0 },
         { do: 'door', door: 'liftDoors', open: 1, seconds: 0 },
         { do: 'roster', men: EIGHT_BAILIFFS, at: A.entryAirlock },
-        { do: 'banner', text: 'THE SUMP — PART 02', sub: 'SUB-LEVEL 01 // THE RENDERING WORKS' },
+        { do: 'banner', text: 'THE SUMP — PART 02', sub: 'RECEIVING   /   HOLDFAST 7742-F   /   FREIGHT STILL MOVING' },
         say('mission.sump.works.council.intake_enter'),
         { do: 'door', door: 'deconInner', open: 1, wait: true },
-        { do: 'objective', id: 'clear_yard', text: 'Clear the Conveyor Sorting Yard and breach the Receiving Hall', at: 'yardSouth' },
+        { do: 'objective', id: 'clear_yard', text: 'Cross the sorting belts to Receiving', at: 'yardSouth' },
         { do: 'until', when: { zone: 'yardEnter' } },
         { do: 'music', state: 'hard' },
-        say('mission.sump.works.radio.intake_crates'),
-        {
-          do: 'squad',
-          tag: 'yard_wave_1',
-          men: squadMen(NEW.bloater, NEW.bloater, OLD.husk, OLD.husk, OLD.husk, OLD.husk, OLD.husk, OLD.husk),
-          at: 'yardNorthSpawn',
-          orders: 'hunt',
-          ensure: true,
-        },
+        say('mission.sump.works.radio.intake_crates', { within: 7 }),
+        { do: 'objective', id: 'clear_yard', text: 'Clear the sorting belts', at: 'yardNorthSpawn' },
+        { do: 'hint', text: 'Shoot Bloaters in the head. Gut hits release Skitters.', seconds: 5 },
+        squad('yard_wave_1', 'yardNorthSpawn', ['bloater', 'bloater', 'husk', 'husk', 'husk', 'husk', 'husk', 'husk']),
         say('mission.sump.works.radio.intake_bloater', { within: 8 }),
         { do: 'until', when: { any: [{ zone: 'yardCross' }, { left: 4, tag: 'yard_wave_1' }] } },
-        {
-          do: 'squad',
-          tag: 'yard_butcher',
-          men: squadMen(NEW.butcher, OLD.husk, OLD.husk, OLD.husk),
-          at: 'butcherDoor',
-          orders: 'hunt',
-          ensure: true,
-        },
-        {
-          do: 'squad',
-          tag: 'yard_flank',
-          men: squadMen(NEW.bloater, OLD.husk, OLD.husk, OLD.husk),
-          at: 'yardWestSpawn',
-          orders: 'hunt',
-          ensure: true,
-        },
+        squad('yard_butcher', 'butcherDoor', ['butcher', 'husk', 'husk', 'husk']),
+        squad('yard_flank', 'yardWestSpawn', ['bloater', 'husk', 'husk', 'husk']),
+        { do: 'objective', id: 'clear_yard', text: 'Break the ambush at the cross aisle', at: 'butcherDoor' },
+        { do: 'hint', text: 'Dash across the hook with {dash}. Shoot off the cleaver arm.', seconds: 6 },
         say('mission.sump.works.radio.intake_butcher', { within: 8 }),
-        { do: 'until', when: { cleared: ['yard_wave_1', 'yard_butcher', 'yard_flank'] } },
+        ...breakWave(['yard_wave_1', 'yard_butcher', 'yard_flank']),
         { do: 'done', id: 'clear_yard' },
-        say('mission.sump.works.remainder.intake_first_voice', { wait: true }),
-        say('mission.sump.works.radio.intake_clear'),
-        { do: 'door', door: 'hallShutter', open: 1 },
+        { do: 'music', state: 'easy' },
+        { do: 'objective', id: 'receiving', text: 'Follow the voice to the Receiving shutter', at: 'hallEntry' },
+        say('mission.sump.works.remainder.intake_first_voice', { now: true, wait: true }),
+        say('mission.sump.works.radio.intake_clear', { within: 3 }),
+        { do: 'door', door: 'hallShutter', open: 1, wait: true },
+        { do: 'done', id: 'receiving' },
         { do: 'goto', beat: S.receivingHall },
       ],
     },
 
-    // =============================================================================================
     // Section 8: receiving_hall — Boss 2: Batch 7712-Ø ("The Misprint")
-    // =============================================================================================
     {
       id: S.receivingHall,
       title: 'Receiving Hall — The Misprint',
@@ -281,64 +241,46 @@ export const sumpWorksMission: Mission = {
         { do: 'roster', men: EIGHT_BAILIFFS, at: 'hallSouthLine' },
         { do: 'drop', item: 'ammo', at: 'hallSouthLine' },
         { do: 'drop', item: 'armor', at: 'hallSouthLine' },
-        { do: 'banner', text: 'RECEIVING HALL', sub: 'BATCH 7712-ZERO // THE MISPRINT' },
-        { do: 'objective', id: 'enter_hall', text: 'Enter the Receiving Hall', at: A.misprintSpawn },
+        { do: 'banner', text: 'RECEIVING HALL', sub: 'YOUR ID   /   7712     REJECT BATCH   /   7712-Ø' },
+        { do: 'objective', id: 'enter_hall', text: 'Enter Receiving through the north shutter', at: A.misprintSpawn },
+        say('mission.sump.works.council.misprint_detect', { unless: [FIRST_WINCH, SIG.misprintDown] }),
         { do: 'until', when: { zone: 'hallEnter' } },
         { do: 'done', id: 'enter_hall' },
         { do: 'door', door: 'hallShutter', open: 0 },
-        {
-          do: 'squad',
-          tag: 'misprint_boss',
-          men: squadMen(BOSS.misprint),
-          at: 'misprintFloor',
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.works.council.misprint_detect'),
-        say('mission.sump.works.remainder.misprint_intro'),
-        say('mission.sump.works.radio.misprint_winch_hint'),
-        { do: 'objective', id: 'kill_misprint', text: 'Destroy all three crane winches (FEED, REPAIR, TETHER) and decommission The Misprint', at: A.winchFeed },
-        { do: 'until', when: { any: [{ below: 0.72, tag: 'misprint_boss' }, { signal: SIG.misprintDown }] } },
-        {
-          do: 'squad',
-          tag: 'misprint_feed_clones',
-          men: squadMen(NEW.cloneHaywire, NEW.cloneHaywire, NEW.cloneHaywire),
-          at: 'feedDropA',
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.works.clone_haywire.misprint_feed_bark', { within: 8, unless: SIG.misprintDown }),
-        { do: 'objective', id: 'cut_repair', text: 'Break the REPAIR crane winch on the north wall', at: A.winchRepair },
-        { do: 'until', when: { any: [{ below: 0.42, tag: 'misprint_boss' }, { signal: SIG.misprintDown }] } },
-        say('mission.sump.works.radio.misprint_repair_call', { within: 8, unless: SIG.misprintDown }),
-        {
-          do: 'squad',
-          tag: 'misprint_tether_clones',
-          men: squadMen(NEW.cloneHaywire, NEW.cloneHaywire),
-          at: 'feedDropB',
-          orders: 'hunt',
-          ensure: true,
-        },
-        // Squad thins 8 -> 6 Bailiffs during the TETHER winch slam phase
-        { do: 'roster', men: SIX_BAILIFFS },
-        say('mission.sump.works.radio.misprint_tether_loss', { within: 8, unless: SIG.misprintDown }),
-        { do: 'objective', id: 'cut_tether', text: 'Sever the TETHER winch on the east wall and finish The Misprint', at: A.winchTether },
-        { do: 'until', when: { any: [{ signal: SIG.misprintDown }, { cleared: 'misprint_boss' }] } },
-        { do: 'sweep', tag: 'misprint_feed_clones' },
-        { do: 'sweep', tag: 'misprint_tether_clones' },
+        squad('misprint_boss', 'misprintFloor', [BOSS.misprint]),
+        { do: 'objective', id: 'kill_misprint', text: 'Hit the Misprint. Shoot the open winch.   0/3' },
+        { do: 'hint', text: 'Follow the cable up. The open shutter exposes a winch for ten seconds.', seconds: 7 },
+        say('mission.sump.works.remainder.misprint_intro', { within: 10, unless: [FIRST_WINCH, SIG.misprintDown] }),
+        say('mission.sump.works.radio.misprint_winch_hint', { unless: [FIRST_WINCH, SIG.misprintDown] }),
+        { do: 'until', when: { signal: SIG.misprintDown } },
+        ...sweep('misprint_feed_clones', 'misprint_tether_clones'),
         { do: 'done', id: 'kill_misprint' },
-        { do: 'done', id: 'cut_repair' },
-        { do: 'done', id: 'cut_tether' },
-        say('mission.sump.works.remainder.misprint_down', { wait: true }),
-        say('mission.sump.works.council.misprint_cleared'),
-        { do: 'door', door: 'hallExit', open: 1 },
+        { do: 'roster', men: SIX_BAILIFFS },
+        { do: 'music', state: 'easy' },
+        { do: 'door', door: 'hallExit', open: 1, wait: true },
+        say('mission.sump.works.remainder.misprint_down', { now: true }),
         { do: 'goto', beat: S.vatGallery },
+      ],
+      cues: [
+        // The nearest surviving winch opens. Its moving marker is the only reliable aim point.
+        during(FIRST_WINCH, [SECOND_WINCH, SIG.misprintDown], [
+          { do: 'objective', id: 'kill_misprint', text: 'Hurt the body to expose another winch.   1/3' },
+          squad('misprint_feed_clones', 'feedDropA', ['clone_haywire', 'clone_haywire', 'clone_haywire']),
+          say('mission.sump.works.clone_haywire.misprint_feed_bark', { within: 4, unless: [SECOND_WINCH, SIG.misprintDown] }),
+          say('mission.sump.works.radio.misprint_repair_call', { within: 7, unless: [SECOND_WINCH, SIG.misprintDown] }),
+        ]),
+        during(SECOND_WINCH, [SIG.misprintDown], [
+          { do: 'roster', men: SIX_BAILIFFS },
+          { do: 'banner', text: 'WEST RAIL', sub: '14TH RECOVERIES   /   6 LIVE SIGNALS' },
+          { do: 'objective', id: 'kill_misprint', text: 'Shoot the last open winch, then finish the body' },
+          squad('misprint_tether_clones', 'feedDropB', ['clone_haywire', 'clone_haywire']),
+          { do: 'drop', item: 'ammo', at: 'hallEntry' },
+          say('mission.sump.works.radio.misprint_tether_loss', { within: 6, unless: SIG.misprintDown }),
+        ]),
       ],
     },
 
-    // =============================================================================================
     // Section 9: vat_gallery — Vat Observation Walkway (Quiet Horror Breather, 0 Enemies)
-    // =============================================================================================
     {
       id: S.vatGallery,
       title: 'Vat Observation Walkway',
@@ -354,28 +296,35 @@ export const sumpWorksMission: Mission = {
         { do: 'drop', item: 'health', at: SUMP_RACKS.vatResupply },
         { do: 'drop', item: 'armor', at: SUMP_RACKS.vatResupply },
         { do: 'drop', item: 'ammo', at: SUMP_RACKS.vatResupply },
-        { do: 'banner', text: 'VAT OBSERVATION WALKWAY', sub: 'MANUFACTURING VARIANCE // ZERO HOSTILES' },
-        { do: 'objective', id: 'walk_gallery', text: 'Pass through the Vat Observation Walkway to the Resupply Cache', at: A.vatGlassLeft },
-        { do: 'until', when: { zone: 'galleryEnter' } },
+        { do: 'objective', id: 'walk_gallery', text: 'Take the east exit to the vat gallery', at: SUMP_RACKS.vatResupply },
+        say('mission.sump.works.council.misprint_cleared', { unless: 'glass' }),
+        { do: 'until', when: reached('galleryEnter', 'galleryMid', 'galleryEnd') },
+        { do: 'signal', name: 'glass' },
+        { do: 'banner', text: 'OBSERVATION WALKWAY', sub: 'LOT 7712   /   FAILED INSPECTION   /   RETAIN FOR PARTS' },
+        { do: 'objective', id: 'walk_gallery', text: 'Follow the glass past the red goggles', at: A.vatGlassLeft },
         say('mission.sump.works.radio.vat_discovery'),
-        say('mission.sump.works.council.vat_dismiss'),
-        { do: 'until', when: { zone: 'galleryMid' } },
-        // Live kill & severed-limb totals interpolated from op2.sump.chain on HUD dialogue box
-        say('mission.sump.works.remainder.vat_stats_kills', { wait: true }),
-        { do: 'objective', id: 'reach_resupply', text: 'Resupply and approach the Cracked Vat Wing bulkhead', at: A.vatGlassRight },
-        say('mission.sump.works.remainder.vat_stats_limbs', { wait: true }),
+        say('mission.sump.works.council.vat_dismiss', { unless: 'manifest' }),
+        { do: 'until', when: reached('galleryMid', 'galleryEnd') },
+        { do: 'signal', name: 'manifest' },
+        { do: 'call', name: SUMP_EXTRA_CALLS.vatStatsInject },
+        { do: 'objective', id: 'walk_gallery', text: 'Follow the aisle to the far bulkhead', at: 'galleryDoor' },
+        say('mission.sump.works.remainder.vat_stats_kills'),
+        say('mission.sump.works.remainder.vat_stats_limbs', { unless: 'endOfGlass' }),
         { do: 'until', when: { zone: 'galleryEnd' } },
-        say('mission.sump.works.radio.vat_resupply', { wait: true }),
+        { do: 'signal', name: 'endOfGlass' },
         { do: 'done', id: 'walk_gallery' },
-        { do: 'done', id: 'reach_resupply' },
-        { do: 'door', door: 'galleryBulkhead', open: 1 },
+        { do: 'door', door: 'galleryBulkhead', open: 1, wait: true },
         { do: 'goto', beat: S.vatBreach },
+      ],
+      cues: [
+        {
+          when: { all: [{ after: 16 }, { zone: 'galleryEnter' }, { not: { signal: 'manifest' } }] },
+          run: [say('mission.sump.works.radio.vat_resupply', { within: 4, unless: 'manifest' })],
+        },
       ],
     },
 
-    // =============================================================================================
     // Section 10: vat_breach — Cracked Vat Wing & Filtration Catwalks
-    // =============================================================================================
     {
       id: S.vatBreach,
       title: 'Cracked Vat Wing',
@@ -389,59 +338,31 @@ export const sumpWorksMission: Mission = {
         { do: 'door', door: 'shaftLock', open: 0, seconds: 0 },
         { do: 'roster', men: SIX_BAILIFFS, at: 'breachEastLine' },
         { do: 'banner', text: 'CRACKED VAT WING', sub: 'CONTAINMENT FAILURE // REJECT BATCH ACTIVE' },
-        { do: 'objective', id: 'clear_vat_wing', text: 'Clear the Cracked Vat Wing and reach the Drop Shaft lock', at: 'howlerPerch' },
+        { do: 'objective', id: 'clear_vat_wing', text: 'Enter the cracked wing and clear the first vats', at: 'breachEntry' },
         { do: 'until', when: { zone: 'breachEnter' } },
-        say('mission.sump.works.remainder.breach_wake'),
-        {
-          do: 'squad',
-          tag: 'breach_clones_1',
-          men: squadMen(NEW.cloneHaywire, NEW.cloneHaywire, NEW.cloneHaywire, NEW.cloneHaywire, NEW.bloater, NEW.bloater),
-          at: 'breachVat1',
-          orders: 'hunt',
-          ensure: true,
-        },
+        say('mission.sump.works.remainder.breach_wake', { now: true }),
+        squad('breach_clones_1', 'breachVat1', ['clone_haywire', 'clone_haywire', 'clone_haywire', 'clone_haywire', 'bloater', 'bloater']),
         say('mission.sump.works.clone_haywire.breach_bark_1', { within: 8 }),
         say('mission.sump.works.radio.breach_clones', { within: 8 }),
         { do: 'until', when: { any: [{ zone: 'breachMid' }, { left: 2, tag: 'breach_clones_1' }] } },
-        {
-          do: 'squad',
-          tag: 'breach_howler',
-          men: squadMen(NEW.howler, NEW.spitter, NEW.spitter),
-          at: 'howlerPerch',
-          orders: 'hold',
-          ensure: true,
-        },
-        {
-          do: 'squad',
-          tag: 'breach_clones_2',
-          men: squadMen(NEW.cloneHaywire, NEW.cloneHaywire, NEW.cloneHaywire, OLD.husk, OLD.husk, OLD.husk),
-          at: 'breachVat3',
-          orders: 'hunt',
-          ensure: true,
-        },
+        { do: 'objective', id: 'clear_vat_wing', text: 'Silence the Howler above the vats', at: 'howlerPerch' },
+        squad('breach_howler', 'howlerPerch', ['howler', 'spitter', 'spitter'], 'hold'),
+        squad('breach_clones_2', 'breachVat3', ['clone_haywire', 'clone_haywire', 'clone_haywire', 'husk', 'husk', 'husk']),
         say('mission.sump.works.clone_haywire.breach_bark_2', { within: 8 }),
         say('mission.sump.works.radio.breach_howler', { within: 8 }),
-        { do: 'until', when: { left: 2, tag: 'breach_clones_2' } },
-        {
-          do: 'squad',
-          tag: 'breach_clones_3',
-          men: squadMen(NEW.cloneHaywire, NEW.cloneHaywire, NEW.bloater, NEW.spitter),
-          at: 'breachVat5',
-          orders: 'hunt',
-          ensure: true,
-        },
+        { do: 'until', when: { any: [{ left: 2, tag: 'breach_clones_2' }, { after: 12 }] } },
+        { do: 'objective', id: 'clear_vat_wing', text: 'Clear the last row to open the shaft lock', at: 'breachVat5' },
+        squad('breach_clones_3', 'breachVat5', ['clone_haywire', 'clone_haywire', 'bloater', 'spitter']),
         say('mission.sump.works.clone_haywire.breach_bark_3', { within: 8 }),
-        { do: 'until', when: { cleared: ['breach_clones_1', 'breach_howler', 'breach_clones_2', 'breach_clones_3'] } },
+        ...breakWave(['breach_clones_1', 'breach_howler', 'breach_clones_2', 'breach_clones_3']),
         { do: 'done', id: 'clear_vat_wing' },
-        say('mission.sump.works.radio.breach_clear', { wait: true }),
-        { do: 'door', door: 'shaftLock', open: 1 },
+        say('mission.sump.works.radio.breach_clear', { now: true }),
+        { do: 'door', door: 'shaftLock', open: 1, wait: true },
         { do: 'goto', beat: S.dropShaft },
       ],
     },
 
-    // =============================================================================================
     // Section 11: drop_shaft — The Drop (32 m Vertical Dark Service Shaft)
-    // =============================================================================================
     {
       id: S.dropShaft,
       title: 'The Drop Shaft',
@@ -455,66 +376,43 @@ export const sumpWorksMission: Mission = {
         { do: 'door', door: 'liftDoors', open: 1, seconds: 0 },
         { do: 'roster', men: SIX_BAILIFFS, at: A.dropStairEntry },
         { do: 'rack', weapon: 'stakegun', at: SUMP_RACKS.dropStakegun, optional: true, label: 'STAKEGUN' },
-        { do: 'banner', text: 'THE DROP', sub: 'SUB-LEVEL 02 SERVICE SHAFT // 32M DESCENT' },
-        { do: 'objective', id: 'descend_shaft', text: 'Descend 32 m down the Drop Shaft to the Freight Lift', at: A.freightLift },
-        { do: 'until', when: { zone: 'shaftHead' } },
-        // Deep darkness engages helmet lamp automatically
         { do: 'call', name: C.setDarkness, arg: 'deep' },
-        say('mission.sump.works.council.drop_lamp'),
-        say('mission.sump.works.remainder.drop_taunt'),
-        // 3 perched Bile Spitters on far ledges (NO Hive Snipers, NO Commander Reissued)
-        { do: 'squad', tag: 'drop_spitter_1', men: squadMen(NEW.spitter), at: A.dropSpitterPerch1, orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'drop_spitter_2', men: squadMen(NEW.spitter), at: A.dropSpitterPerch2, orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'drop_spitter_3', men: squadMen(NEW.spitter), at: A.dropSpitterPerch3, orders: 'hold', ensure: true },
-        {
-          do: 'squad',
-          tag: 'drop_leapers_1',
-          men: squadMen(OLD.leaper, OLD.leaper, OLD.leaper),
-          at: 'shaftLeaperNorth',
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.works.radio.drop_leapers_spitters'),
-        { do: 'until', when: { zone: 'shaftBreak' } },
-        say('mission.sump.works.radio.drop_ramp_wallrun'),
-        { do: 'hint', text: 'Main ramp is sheared off — dash & wall-run across the west chute wall! Grab the Stakegun on the mid-wall ledge.', seconds: 8 },
-        { do: 'objective', id: 'cross_break', text: 'Wall-run past the sheared ramp and descend to the Freight Lift', at: A.dropRampBreak },
-        { do: 'until', when: { zone: 'shaftFarLip' } },
-        { do: 'done', id: 'cross_break' },
-        // Leaper drags 6th Bailiff over the stair rail into the abyss (6 -> 5 Bailiffs)
+        { do: 'objective', id: 'descend_shaft', text: 'Enter the shaft through the west lock', at: 'shaftTop' },
+        { do: 'until', when: reached('shaftHead', 'shaftBreak', 'shaftFarLip', 'handoff') },
+        { do: 'banner', text: 'THE DROP', sub: 'LIGHTING OFFLINE   /   FREIGHT LIFT 32 M BELOW' },
+        { do: 'objective', id: 'descend_shaft', text: 'Take the outer ramp or service stairs to the white lift', at: A.freightLift },
+        say('mission.sump.works.council.drop_lamp', { unless: 'halfway' }),
+        say('mission.sump.works.remainder.drop_taunt', { within: 12, unless: 'halfway' }),
+        squad('drop_spitter_1', A.dropSpitterPerch1, ['spitter'], 'hold'),
+        squad('drop_spitter_2', A.dropSpitterPerch2, ['spitter'], 'hold'),
+        squad('drop_spitter_3', A.dropSpitterPerch3, ['spitter'], 'hold'),
+        squad('drop_leapers_1', 'shaftLeaperNorth', ['leaper', 'leaper', 'leaper']),
+        say('mission.sump.works.radio.drop_leapers_spitters', { within: 15, unless: 'halfway' }),
+        { do: 'until', when: { any: [reached('shaftFarLip', 'handoff'), { signal: SIG.dropShaftCleared }] } },
+        { do: 'signal', name: 'halfway' },
         { do: 'call', name: C.bailiffDropAbyss, arg: A.dropBailiffFall },
         { do: 'roster', men: FIVE_BAILIFFS, at: 'liftMuster' },
-        say('mission.sump.works.radio.drop_bailiff_fall'),
-        {
-          do: 'squad',
-          tag: 'drop_leapers_2',
-          men: squadMen(OLD.leaper, OLD.leaper, OLD.leaper),
-          at: 'shaftLeaperWest',
-          orders: 'hunt',
-          ensure: true,
-        },
-        {
-          do: 'until',
-          when: {
-            any: [
-              { signal: SIG.dropShaftCleared },
-              {
-                all: [
-                  { zone: 'handoff' },
-                  { cleared: ['drop_spitter_1', 'drop_spitter_2', 'drop_spitter_3', 'drop_leapers_1', 'drop_leapers_2'] },
-                ],
-              },
-            ],
-          },
-        },
+        { do: 'banner', text: 'MILLER   /   SIGNAL LOST', sub: '14TH RECOVERIES   /   5 LIVE SIGNALS' },
+        say('mission.sump.works.radio.drop_bailiff_fall', { now: true }),
+        { do: 'objective', id: 'descend_shaft', text: 'Board the lift. Leave the Spitters above you.', at: A.freightLift },
+        squad('drop_leapers_2', 'shaftLeaperWest', ['leaper', 'leaper', 'leaper']),
         { do: 'until', when: { zone: 'handoff' } },
         { do: 'done', id: 'descend_shaft' },
         { do: 'door', door: 'liftDoors', open: 0, wait: true },
-        say('mission.sump.works.radio.drop_lift_board', { wait: true }),
+        ...sweep('drop_spitter_1', 'drop_spitter_2', 'drop_spitter_3', 'drop_leapers_1', 'drop_leapers_2'),
+        say('mission.sump.works.radio.drop_lift_board', { within: 5 }),
         say('mission.sump.works.council.drop_attenuation', { wait: true }),
         { do: 'call', name: C.handoffToDeep },
         { do: 'finish' },
       ],
+      cues: [{
+        when: { all: [{ zone: 'westRamp' }, { not: { signal: 'halfway' } }] },
+        run: [
+          { do: 'objective', id: 'descend_shaft', text: 'Cross the gap on the west wall', at: 'farLanding' },
+          { do: 'hint', text: 'Jump toward the wall, then {dash} along it. The ledge holds a Stakegun.', seconds: 7 },
+          say('mission.sump.works.radio.drop_ramp_wallrun', { within: 4, unless: 'halfway' }),
+        ],
+      }],
     },
   ],
 };

@@ -261,6 +261,14 @@ export interface DamagedTitanConfig {
 export interface DamagedTitanStepInput {
   readonly playerPosition: TitanVec3;
   readonly hasLineOfSight?: boolean;
+  /** Live enemies own their HP, grounding and collision-resolved position. */
+  readonly actor?: {
+    readonly position: TitanVec3;
+    readonly airborne: boolean;
+    readonly health: number;
+    readonly maxHealth: number;
+    readonly maim: { readonly legs: number; readonly offArm: boolean };
+  };
 }
 
 export interface DamagedTitanStepOutput {
@@ -277,6 +285,7 @@ export interface DamagedTitanStepOutput {
   readonly severedBone: typeof HumanoidBone.foreArmR;
   readonly stumpSwingPlayed: boolean;
   readonly activeAttack: DamagedTitanAttackKind | null;
+  readonly attackPhase: 'idle' | 'windup' | 'active' | 'recover';
   readonly beam: DamagedTitanBeamState;
   readonly light: DamagedTitanLightState;
   readonly titanDownEmitted: boolean;
@@ -312,8 +321,11 @@ export const DAMAGED_TITAN_DEFAULTS = {
   beamTickInterval: 0.14,
   beamTickDamage: 7,
   beamHitRadius: 1.35,
-  hammerReach: 13.5,
+  hammerReach: 7,
   hammerDamage: 28,
+  stompWindupSec: 0.85,
+  stompRadius: 14,
+  stompDamage: 20,
   hammerWindupSec: 1.0,
   hammerActiveSec: 0.25,
   hammerRecoverSec: 0.85,
@@ -337,15 +349,15 @@ export class DamagedTitanController {
 
   private readonly floorY: number;
   private readonly hoistHeight: number;
-  private readonly beamWindupSec: number;
+  readonly beamWindupSec: number;
   private readonly beamSweepSec: number;
   private readonly beamRecoverSec: number;
   private readonly beamCooldownSec: number;
   private readonly beamSweepSpeed: number;
   private readonly beamTickDamage: number;
-  private readonly hammerReach: number;
-  private readonly hammerDamage: number;
-  private readonly hammerWindupSec: number;
+  readonly hammerReach: number;
+  readonly hammerDamage: number;
+  readonly hammerWindupSec: number;
   private readonly hammerCooldownSec: number;
   private readonly walkSpeed: number;
   private readonly onShockwave?: (event: DamagedTitanShockwaveEvent) => void;
@@ -374,6 +386,10 @@ export class DamagedTitanController {
   private _beamTickClock = 0;
   private _beamTarget: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 };
   private _hammerHitFired = false;
+  private _nextStomp = false;
+  private _beamStart = { x: 0, z: 0 };
+  private _beamAcross = { x: 0, z: 0 };
+  private _returnPass = false;
 
   constructor(config: DamagedTitanConfig = {}) {
     this.hoistAnchor = config.hoistAnchor ?? DAMAGED_TITAN_DEFAULTS.hoistAnchor;
@@ -559,6 +575,17 @@ export class DamagedTitanController {
 
   step(dt: number, input: DamagedTitanStepInput): DamagedTitanStepOutput {
     const safeDt = Math.max(0, dt);
+    const actor = input.actor;
+    if (actor) {
+      Object.assign(this._position, actor.position);
+      this._hp = this.startHp * Math.max(0, actor.health / actor.maxHealth);
+      // The mission director handles the real kill event. Never signal twice.
+      if (!this._hp && this.alive) {
+        this._activeAttack = null;
+        this._attackPhase = 'idle';
+        this.transition('dead');
+      }
+    }
     this._stateTimer += safeDt;
     if (this._beamCooldown > 0) this._beamCooldown = Math.max(0, this._beamCooldown - safeDt);
     if (this._hammerCooldown > 0) this._hammerCooldown = Math.max(0, this._hammerCooldown - safeDt);
@@ -575,6 +602,10 @@ export class DamagedTitanController {
       }
 
       case 'dropping': {
+        if (actor) {
+          if (!actor.airborne) this.transition('drop_land');
+          break;
+        }
         this._fallSpeed += DAMAGED_TITAN_DEFAULTS.dropGravity * safeDt;
         this._position.y -= this._fallSpeed * safeDt;
         vy = -this._fallSpeed;
@@ -618,7 +649,7 @@ export class DamagedTitanController {
       }
 
       case 'combat': {
-        const res = this.stepCombat(safeDt, input.playerPosition, input.hasLineOfSight ?? true);
+        const res = this.stepCombat(safeDt, input.playerPosition, input.hasLineOfSight ?? true, actor);
         vx = res.vx;
         vz = res.vz;
         break;
@@ -635,7 +666,7 @@ export class DamagedTitanController {
     return this.buildOutput(vx, vy, vz, light);
   }
 
-  private stepCombat(dt: number, playerPos: TitanVec3, hasLos: boolean): { vx: number; vz: number } {
+  private stepCombat(dt: number, playerPos: TitanVec3, hasLos: boolean, actor: DamagedTitanStepInput['actor']): { vx: number; vz: number } {
     const dist = flatDist(this._position, playerPos);
 
     if (this._activeAttack !== null) {
@@ -650,24 +681,35 @@ export class DamagedTitanController {
       return { vx: 0, vz: 0 };
     }
 
-    // Choose next attack: close range -> left forge-hammer sweep; mid/long range -> sweeping thermal beam (ONLY ranged attack).
-    if (dist <= this.hammerReach && this._hammerCooldown <= 0) {
+    const legs = actor?.maim.legs ?? 2;
+    const hammer = actor?.maim.offArm ?? true;
+    // Alternate hammer and heel strikes. At half health the hammer recovery cancels its cooldown.
+    if (legs && dist <= DAMAGED_TITAN_DEFAULTS.stompRadius &&
+        (!hammer || this._nextStomp) && this._hammerCooldown <= 0) {
+      this._nextStomp = false;
+      this.startStomp();
+      return { vx: 0, vz: 0 };
+    }
+    if (hasLos && hammer && dist <= this.hammerReach && this._hammerCooldown <= 0) {
+      this._nextStomp = true;
       this.startHammerSweep();
       return { vx: 0, vz: 0 };
     }
-    if (hasLos && dist >= 7 && this._beamCooldown <= 0) {
+    if (hasLos && (dist >= this.hammerReach || !hammer || !legs) && this._beamCooldown <= 0) {
       this.startThermalBeam(playerPos);
       return { vx: 0, vz: 0 };
     }
 
-    // Lumber forward toward player until within hammer range.
-    if (dist > this.hammerReach * 0.75) {
+    if (legs && (!hasLos || dist > this.hammerReach * 0.75)) {
       const dx = playerPos.x - this._position.x;
       const dz = playerPos.z - this._position.z;
+      if (dist < 0.01) return { vx: 0, vz: 0 };
       const vx = (dx / dist) * this.walkSpeed;
       const vz = (dz / dist) * this.walkSpeed;
-      this._position.x += vx * dt;
-      this._position.z += vz * dt;
+      if (!actor) {
+        this._position.x += vx * dt;
+        this._position.z += vz * dt;
+      }
       return { vx, vz };
     }
     return { vx: 0, vz: 0 };
@@ -689,6 +731,9 @@ export class DamagedTitanController {
       y: playerPos.y,
       z: playerPos.z + perpZ * 8,
     };
+    this._beamStart = { x: this._beamTarget.x, z: this._beamTarget.z };
+    this._beamAcross = { x: -perpX, z: -perpZ };
+    this._returnPass = this._hp <= this.startHp * 0.5;
   }
 
   private stepThermalBeam(dt: number, playerPos: TitanVec3): void {
@@ -701,22 +746,19 @@ export class DamagedTitanController {
       return;
     }
     if (this._attackPhase === 'active') {
-      // Sweep beam endpoint toward player at fixed tracking speed.
-      const dx = playerPos.x - this._beamTarget.x;
-      const dz = playerPos.z - this._beamTarget.z;
-      const gap = Math.hypot(dx, dz);
-      if (gap > 0.01) {
-        const step = Math.min(gap, this.beamSweepSpeed * dt);
-        this._beamTarget.x += (dx / gap) * step;
-        this._beamTarget.z += (dz / gap) * step;
-      }
-      this._beamTarget.y = playerPos.y;
+      // Commit to the stripe at ignition. A jump must not pull the beam up with the player.
+      const progress = Math.min(1, this._attackTimer / this.beamSweepSec);
+      const travel = this._returnPass
+        ? 16 * (1 - Math.abs(2 * progress - 1))
+        : this._attackTimer * this.beamSweepSpeed;
+      this._beamTarget.x = this._beamStart.x + this._beamAcross.x * travel;
+      this._beamTarget.z = this._beamStart.z + this._beamAcross.z * travel;
 
       this._beamTickClock -= dt;
       if (this._beamTickClock <= 0) {
         this._beamTickClock = DAMAGED_TITAN_DEFAULTS.beamTickInterval;
         const hitGap = flatDist(playerPos, this._beamTarget);
-        if (hitGap <= DAMAGED_TITAN_DEFAULTS.beamHitRadius) {
+        if (hitGap <= DAMAGED_TITAN_DEFAULTS.beamHitRadius && Math.abs(playerPos.y - this._beamTarget.y) < 0.8) {
           this.onBeamDamageTick?.(this.beamTickDamage, this.getHeadOrigin(), { ...this._beamTarget });
         }
       }
@@ -773,7 +815,7 @@ export class DamagedTitanController {
       this._activeAttack = null;
       this._attackPhase = 'idle';
       this._attackTimer = 0;
-      this._hammerCooldown = this.hammerCooldownSec;
+      this._hammerCooldown = this._hp <= this.startHp * 0.5 ? 0 : this.hammerCooldownSec;
     }
   }
 
@@ -785,13 +827,13 @@ export class DamagedTitanController {
   }
 
   private stepStomp(): void {
-    if (this._attackPhase === 'windup' && this._attackTimer >= 0.85) {
+    if (this._attackPhase === 'windup' && this._attackTimer >= DAMAGED_TITAN_DEFAULTS.stompWindupSec) {
       this._attackPhase = 'active';
       this._attackTimer = 0;
       this.onShockwave?.({
         origin: { ...this._position },
-        radius: 14,
-        damage: 20,
+        radius: DAMAGED_TITAN_DEFAULTS.stompRadius,
+        damage: DAMAGED_TITAN_DEFAULTS.stompDamage,
         knockback: 12,
         sound: 'titan_stomp',
       });
@@ -872,6 +914,7 @@ export class DamagedTitanController {
       severedBone: this.severedBone,
       stumpSwingPlayed: this._stumpSwingPlayed,
       activeAttack: this._activeAttack,
+      attackPhase: this._attackPhase,
       beam: {
         active: beamPhase === 'sweeping',
         phase: beamPhase,

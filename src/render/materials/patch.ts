@@ -35,6 +35,7 @@ uniform mat4 opShadowMatD;
 uniform vec4 opShadowInfo;
 uniform float opShadowAmount;
 uniform vec3 opAmbientFloor;
+uniform float opBakedLightScale;
 uniform vec3 opMoonDir;
 uniform int opActiveLights;
 uniform int opPoolLights;
@@ -102,7 +103,7 @@ const VOLUME_LIGHTING = /* glsl */ `
 {
   vec3 opUvw = (opWP + opWN * opVolInfo.y - opVolOrigin) * opVolInvSize;
   vec4 opV0 = texture(opVol0, opUvw);
-  vec3 opC0 = opV0.rgb;
+  vec3 opC0 = opV0.rgb * opBakedLightScale;
   // L1 volumes are stored normalized to [-1, 1] over 2 * c0 as RGBA8 (127 = exact zero).
   // Keep them normalized here so Geomerics R = length(L1)/(2*c0) needs no scale+divide round-trip.
   const float opDecScale = 255.0 / 127.0;
@@ -126,7 +127,7 @@ const VOLUME_LIGHTING = /* glsl */ `
 
   // iblIrradiance rather than irradiance: it passes through three's multi-scatter split, so diffuse
   // gives up exactly the energy the specular lobe took.
-  iblIrradiance = max(opDiffIrr, opAmbientFloor);
+  iblIrradiance = max(opDiffIrr, opAmbientFloor * opBakedLightScale);
 
   vec3 opR = opCamRot * reflect(-geometryViewDir, geometryNormal);
   vec3 opQr = max(0.5 + 0.5 * vec3(dot(opR, opNr), dot(opR, opNg), dot(opR, opNb)) * opShInvLen, vec3(0.0));

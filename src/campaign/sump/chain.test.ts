@@ -356,7 +356,7 @@ describe('campaign/sump/chain', () => {
   });
 
   it('builds Sump navigation search queries preserving dev/unlock flags and stripping stale map/custom keys', () => {
-    const q = buildSumpSearch(SUMP_CONTRACTS.works, '?dev=1&unlock=1&map=sump_rim&custom=1&autostart=1');
+    const q = buildSumpSearch(SUMP_CONTRACTS.works, '?dev=1&unlock=1&map=sump_rim&custom=1&autostart=1&mission=sump_rim&beat=lip_juggernaut');
     const params = new URLSearchParams(q);
     expect(params.get('contract')).toBe(SUMP_CONTRACTS.works);
     expect(params.get('deploy')).toBe('1');
@@ -364,6 +364,8 @@ describe('campaign/sump/chain', () => {
     expect(params.get('unlock')).toBe('1');
     expect(params.has('map')).toBe(false);
     expect(params.has('custom')).toBe(false);
+    expect(params.has('beat')).toBe(false);
+    expect(params.has('mission')).toBe(false);
     expect(params.has('autostart')).toBe(false);
   });
 

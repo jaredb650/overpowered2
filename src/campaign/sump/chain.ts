@@ -627,6 +627,8 @@ export function buildSumpSearch(nextContractId: SumpContractId, currentSearch?: 
   const from = currentSearch ?? (typeof location !== 'undefined' ? location.search : '');
   const next = new URLSearchParams(contractSearch(nextContractId as ContractId, from));
   next.delete('custom');
+  next.delete('beat');
+  next.delete('mission');
   return `?${next.toString()}`;
 }
 

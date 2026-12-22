@@ -15,8 +15,10 @@ import { enemyGear, voices } from './synth/recipes/enemies';
 import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
 import { vehicles } from './synth/recipes/vehicles';
 import { actionSamples } from './action';
+import { sumpSounds } from './sump';
 import { frameSounds } from './frame';
 import { world } from './synth/recipes/world';
+import { sumpAir } from './synth/recipes/sumpAir';
 import { stealth } from './synth/recipes/stealth';
 import { trimFor } from './synth/render';
 
@@ -1899,7 +1901,7 @@ const distances: SoundDef[] = [
 
 const recipes: Recipe[] = [
   ...weapons, ...impacts, ...bodies, ...player, ...voices, ...enemyGear, ...perks, ...callIns, ...powerups,
-  ...pickups, ...progress, ...ui, ...proving, ...world, ...vehicles, ...stealth,
+  ...pickups, ...progress, ...ui, ...proving, ...world, ...sumpAir, ...vehicles, ...stealth,
 ];
 
 function synth(recipe: Recipe): SoundDef {
@@ -1975,7 +1977,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].ma
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...action, ...gunfire, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...action, ...gunfire, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...sumpSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );

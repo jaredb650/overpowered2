@@ -41,6 +41,7 @@ export class Director {
   private nextVolleyAt = 0;
   private nextSwingAt = 0;
   private nextBarkAt = 0;
+  private nextHuntAt = 0;
   private volleyGap = 1.7;
   private swingGap = 0.95;
   private losLeft = LOS_PER_FRAME;
@@ -53,7 +54,7 @@ export class Director {
 
   reset(): void {
     this.rangedHeld = this.meleeHeld = 0;
-    this.nextVolleyAt = this.nextSwingAt = this.nextBarkAt = 0;
+    this.nextVolleyAt = this.nextSwingAt = this.nextBarkAt = this.nextHuntAt = 0;
     this.setWave(1);
   }
 
@@ -177,8 +178,11 @@ export class Director {
       : physics.raycast(a, this.dir, d - 0.1) === null;
   }
 
-  spendBark(): boolean {
-    if (this.w.now < this.nextBarkAt) return false;
+  spendBark(hunting = false): boolean {
+    if (this.w.now < this.nextBarkAt || (hunting && this.w.now < this.nextHuntAt)) return false;
+    // Leave silence after a breath, even with a dozen creatures behind one door.
+    // The longer gap only applies to hunting calls, never to attacks or soldier chatter.
+    if (hunting) this.nextHuntAt = this.w.now + 3.25;
     this.nextBarkAt = this.w.now + BARK_GAP;
     return true;
   }

@@ -107,7 +107,7 @@ export class EnemyAttacks implements WorldModule {
       const enemy = this.replicas.enemy(value.uid);
       if (!enemy || typeof value.l !== 'string' || !CATALOG.has(value.l) || !Number.isFinite(value.v)) return;
       this.seen.says++;
-      w.ctx.audio.play(value.l, { position: enemy.center, volume: Math.max(0, Math.min(1.5, value.v)), pitch: enemy.def.voice.pitch, pitchJitter: 0.08 });
+      w.ctx.audio.play(value.l, { position: enemy.center, volume: Math.max(0, Math.min(1.5, value.v)), pitch: enemy.def.voice.pitch, pitchJitter: value.l.startsWith('sump_') ? undefined : 0.08 });
     });
     w.router.guest('bossfx', value => {
       const enemy = this.replicas.enemy(value.uid);

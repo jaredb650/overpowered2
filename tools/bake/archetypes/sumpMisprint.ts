@@ -30,7 +30,7 @@ import {
   type Fn, type Frame, type Shape, type V3,
 } from '../sdf';
 import { buildBody, handFrame, muscleOn, type HandPose } from '../parts/body';
-import { boot, conform, foldField, groove, kneePad, lineH, lineV, padOn, shinGuard, torsoBand } from '../parts/gear';
+import { boot, conform, foldField, groove, kneePad, lineH, lineV, padOn, shinGuard } from '../parts/gear';
 import { bone as boneMat, cloth, glow, hexc, leather, muscle, paintedMetal, rubber, steel } from '../parts/materials';
 import { quatFromBasis, standardSockets } from '../parts/sockets';
 import { B, type Side, type Sk } from '../parts/skeleton';
@@ -404,7 +404,7 @@ function goggles(m: Model, h: HeadSpace, bone: number, head: Shape, frameMat: Ma
   const L = (s: Shape): Shape => inHead(h, s);
   const EY = 0.092, EX = 0.04;
   // The strap first, so the housings sit on it.
-  m.add(conform(head, 0.005, 0.012, L(rbox([0, EY, -0.02], [0.2, 0.016, 0.1], 0.004)), 0.003), rubber, bone, { rigid: true });
+  m.add(conform(head, 0.005, 0.012, L(rbox([0, EY, -0.02], [0.094, 0.016, 0.1], 0.004)), 0.003), rubber, bone, { rigid: true });
   for (const s of BOTH) {
     const lens = s > 0 ? left : right;
     const cx = s * EX;
@@ -528,7 +528,7 @@ export function misprint(m: Model, sk: Sk, def: ArchetypeDef): Record<string, So
     const z = norm(sub([0, 0, 1], scale(y, y[2])));
     return { o: eH, x: cross(y, z), y, z };
   })();
-  handAt(m, echoHandFr, E.echoHand, 'claw', raw, 0.9);
+  handAt(m, echoHandFr, E.echoHand, 'claw', raw, 1.33);
 
   // The two heads. The second leans away from the first and looks past it.
   // Both a size up on a man's: the goggles are how the player knows whose face this is, and they have to carry.
@@ -795,7 +795,7 @@ export function misprint(m: Model, sk: Sk, def: ArchetypeDef): Record<string, So
 
   // The hip hoop, with a ring at each side for the rigging crew's hooks.
   {
-    m.add(padOn(clothed, 0.019, torsoBand(sk, 1.0, 0.03), 0.004), iron, B.hips, { rigid: true });
+    m.add(padOn(clothed, 0.019, rbox([0, 1.0, 0], [0.264, 0.03, 0.23], 0.006), 0.004), iron, B.hips, { rigid: true });
     const hooped = m.snapshot();
     const fr = land(hooped, [0.02, 1.0, 0.6], [0, 0, -1]);
     m.add(rbox(add(fr, [0, 0, 0.004]), [0.05, 0.04, 0.012], 0.006), iron, B.hips, { rigid: true });
@@ -803,9 +803,10 @@ export function misprint(m: Model, sk: Sk, def: ArchetypeDef): Record<string, So
       m.add(hexBolt(add(fr, [bx, by, 0.017]), [0, 0, 1], 0.0095, 0.006), wornSteel, B.hips, { rigid: true });
     }
     for (const s of BOTH) {
-      const p = leave(hooped, [s * 0.1, 1.0, -0.01], [s, 0, 0]);
-      m.add(rbox(add(p, [s * 0.008, 0, 0]), [0.016, 0.026, 0.024], 0.006), iron, B.hips, { rigid: true });
-      m.add(torus(add(p, [s * 0.026, -0.038, 0]), [0, 0, 1], 0.03, 0.0098), wornSteel, B.hips, { rigid: true });
+      // Keep the rings in front of the ram at full extension.
+      const p = leave(hooped, [s * 0.149, 1.0, 0.04], [0, 0, 1]);
+      m.add(rbox(add(p, [0, 0, 0.008]), [0.016, 0.026, 0.024], 0.006), iron, B.hips, { rigid: true });
+      m.add(torus(add(p, [0, -0.038, 0.026]), [0, 0, 1], 0.03, 0.0098), wornSteel, B.hips, { rigid: true });
       for (const bz of [-0.05, 0.05]) m.add(hexBolt(add(leave(hooped, [s * 0.1, 1.0, bz], [s, 0, 0]), [s * 0.004, 0, 0]), [s, 0, 0], 0.0095, 0.006), wornSteel, B.hips, { rigid: true });
     }
   }
@@ -850,6 +851,72 @@ export function misprint(m: Model, sk: Sk, def: ArchetypeDef): Record<string, So
       const b = land(armored, [x + 0.006, y0 - len, -0.6], [0, 0, 1]);
       m.add(cone(add(a, [0, 0, 0.004]), add(b, [0, 0, 0.002]), 0.014, 0.0075), tallow, B.chest, { k: 0.008 });
     }
+  }
+
+  // The press tore free on the first print's side. Five surplus ribs have grown around
+  // its guide rail. Keep this assembly behind the swinging right deltoid and clear of the feed.
+  const hubs: V3[] = [];
+  for (let i = 0; i < 5; i++) {
+    const x = -0.135 - i * 0.038, h = 1.61 - i * 0.025;
+    const root: V3 = [x, h - 0.065, -0.087];
+    const hub: V3 = [x - 0.065 - 0.05 * i, h + 0.17 - 0.021 * i, -0.137];
+    const tip: V3 = [hub[0] - 0.03 - 0.041 * i, hub[1] + 0.17 - i * 0.054, 0.045 + i * 0.025];
+    hubs.push(hub);
+    m.add(cone(root, hub, 0.077 - i * 0.005, 0.043), wetRaw, B.chest, { k: 0.022 });
+    m.add(tube(spline([root, hub, add(mix(hub, tip, 0.55), [-0.01, 0.043, -0.025]), tip], 14),
+      t => 0.004 + 0.045 * (1 - t * t)), boneMat, B.chest, { rigid: true });
+    m.add(cyl(add(hub, [0, 0, -0.075]), add(hub, [0, 0, 0.065]), 0.054, 0.009), iron, B.chest, { rigid: true });
+    m.add(hexBolt(add(hub, [0, 0, 0.07]), [0, 0, 1], 0.031, 0.016), wornSteel, B.chest, { rigid: true });
+  }
+  m.add(tube(spline(hubs, 10), 0.038), carbon, B.chest, { rigid: true });
+  m.add(tube(spline([hubs[4]!, [-0.52, 1.38, -0.22], [-0.31, 1.21, -0.215], [-0.14, 1.39, -0.13]], 18),
+    0.022, { ribs: 46, ribDepth: 0.004 }), iron, B.chest, { rigid: true });
+
+  // The muscle has burst through a hydraulic ram. Bands, piston and knuckles rotate on
+  // their respective side of the wrist, so a strike can still curl the hand.
+  const F = sk.pos[B.foreArmR]!, H = sk.pos[B.handR]!;
+  const axis = norm(sub(H, F));
+  const ram = (t: number, x = 0, z = 0) => add(mix(F, H, t), [x, 0, z]);
+  m.add(cone(ram(0.27, -0.058), ram(0.78, -0.048), 0.135, 0.095), wetRaw, B.foreArmR, { k: 0.026 });
+  for (const t of [0.23, 0.8]) {
+    m.add(cyl(ram(t - 0.084, -0.063), ram(t + 0.084, -0.063), 0.168 - 0.055 * t, 0.011), iron, B.foreArmR, { rigid: true });
+    m.add(torus(ram(t, -0.063), axis, 0.163 - 0.055 * t, 0.011), wornSteel, B.foreArmR, { rigid: true });
+  }
+  for (const z of [-0.09, 0, 0.09]) {
+    const a = ram(0.16, z ? -0.179 : -0.217, z), b = ram(0.89, z ? -0.143 : -0.191, z * 0.8);
+    m.add(cyl(a, b, 0.023, 0.005), steel, B.foreArmR, { rigid: true });
+    m.add(cyl(a, mix(a, b, 0.44), 0.038, 0.006), carbon, B.foreArmR, { rigid: true });
+  }
+  const hf = handFrame(sk, -1);
+  for (let i = -1; i <= 1; i++) {
+    const knuckle = (x: number, y: number): V3 => toWorld(hf, [x, y, i * 0.067]);
+    m.add(cone(knuckle(-0.018, 0.04), knuckle(-0.042, 0.21), 0.056, 0.042), flesh, B.handR, { k: 0.012 });
+    m.add(tube(spline([knuckle(-0.042, 0.19), knuckle(-0.032, 0.28), knuckle(0.043, 0.34 - Math.abs(i) * 0.032)], 10),
+      t => 0.037 - 0.033 * t), boneMat, B.handR, { rigid: true });
+  }
+
+  // The split in the carrier has a second set of jaws. Stagger the two rows along
+  // the diagonal seam, so they interlock instead of forming a zipper.
+  for (const side of BOTH) {
+    for (let i = 0; i < 7; i++) {
+      const t = 0.095 + i * 0.057 + side * 0.012;
+      const [x, y] = seamPoint(t);
+      const offset = (d: number, z: number): V3 => [x + side * SN[0] * d, y + side * SN[1] * d, z];
+      const root = land(armored, offset(0.059, 0.5), [0, 0, -1]);
+      const bn = y < 1.23 ? B.spine : B.chest;
+      const gum = offset(0.052, root[2] + 0.023);
+      m.add(cone(add(root, [0, 0, -0.026]), gum, 0.041, 0.031), wetRaw, bn, { k: 0.015 });
+      m.add(tube(spline([gum, offset(0.037, gum[2] + 0.034), offset(i % 3 ? 0.007 : -0.014, gum[2] + 0.05)], 7),
+        t => 0.018 - t * 0.015), boneMat, bn, { rigid: true });
+    }
+  }
+  // The failed head has no chin. Two rows of rooting teeth hang below the goggles.
+  m.add(EL(ellipsoid([0, -0.02, 0.065], [0.064, 0.093, 0.051])), wetRaw, E.echoHead, { rigid: true });
+  m.cut(EL(ellipsoid([0, -0.021, 0.106], [0.045, 0.072, 0.053])), { mat: { albedo: [0.06, 0.01, 0.018], rough: 0.18, detail: DETAIL_SKIN } });
+  for (let i = -2; i <= 2; i++) for (const side of BOTH) {
+    const y = -0.021 + side * (0.064 - 0.005 * Math.abs(i));
+    m.add(EL(cone([i * 0.015, y, 0.087], [i * 0.014, y - side * (i % 2 ? 0.043 : 0.029), 0.11], 0.01, 0.003)),
+      boneMat, E.echoHead, { rigid: true });
   }
 
   // ---- Sockets ---------------------------------------------------------------------------------------------------------

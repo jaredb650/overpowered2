@@ -145,6 +145,30 @@ function shell(k: Kit, spec: MapSpec): void {
   lid(k, x0 - 1, z0 - 1.5, x1 + 1, z1 + 0.5, top, [0.17, 0.2, 0.25]);
 }
 
+/** Wrapped stock on the overhead return rail. The active FEED drops use the central crane. */
+function dormantClone(k: Kit, x: number, y: number, z: number): void {
+  const g = k.geo;
+  k.push(x, y, z, (z > 0 ? Math.PI : 0) + 0.28 * Math.sin(x));
+  g.use('rubber').tint(0.36, 0.43, 0.45);
+  g.lathe([0.12, 0.74, 0.18, 0.87, 0.15, 1.02, 0.22, 1.31, 0.19, 1.39, 0.08, 1.44], 0, 0, 0, 8, true);
+  for (const s of [-1, 1]) {
+    g.cyl(s * 0.09, 0.86, 0, s * 0.1, 0.47, 0.06, 0.1, 0.072, 6);
+    g.cyl(s * 0.1, 0.47, 0.06, s * 0.09, 0.08, -0.04, 0.075, 0.052, 6);
+    g.cyl(s * 0.2, 1.34, 0, s * 0.27, 1.02, 0.04, 0.076, 0.057, 6);
+    g.cyl(s * 0.27, 1.02, 0.04, s * 0.25, 0.65, 0.11, 0.059, 0.04, 6);
+  }
+  g.use('steelDark').tint(0.24);
+  g.lathe([0.085, 1.4, 0.14, 1.53, 0.125, 1.65, 0.04, 1.71], 0, 0, 0.06, 8, true);
+  g.lathe([0.18, 0.94, 0.17, 1.03], 0, 0, 0, 8, false);
+  for (const s of [-1, 1]) {
+    g.box(s * 0.09, 0.07, 0, 0.063, 0.07, 0.105);
+    g.tube([s * 0.19, 1.22, 0.11, s * 0.18, 1.47, -0.05, 0, F + HANG.craneRail - 0.66 - y, 0], 0.024, 5);
+  }
+  g.use('emissiveRed').tint(0.65).box(0, 1.54, 0.2, 0.085, 0.015, 0.016, FACE.pz);
+  g.tint(1);
+  k.pop();
+}
+
 function cranes(k: Kit): void {
   const g = k.geo;
   const { x0, x1, z0, z1 } = HALL;
@@ -188,6 +212,7 @@ function cranes(k: Kit): void {
       g.bevel(x + 0.05, rail - 0.66, z, 0.08, 0.03, 0.022, 0.01);
     }
   }
+  for (const [x, y, z] of CLONE_HOOKS) dormantClone(k, x, y, z);
   g.tint(1);
 }
 
@@ -272,12 +297,15 @@ function dressing(k: Kit): void {
   sign(k, 'CRANE 04', x1 - 0.13, F + 4.3, 16, -Math.PI / 2, 2.6);
   sign(k, 'THANK YOU FOR YOUR COMPLIANCE', x0 + 0.13, F + 4.3, -6, Math.PI / 2, 5);
 
-  // Sodium high-bays round the room, one hard cold lamp straight down on the drop mark.
-  for (const x of [-18, 18]) for (const z of [-6.5, 12.5]) lamp(k, x, top - 1.6, z, 0, 3, 'sodium', 62, 25, 1.4);
+  // Silhouette the return line against cold work lights, with amber over the firing line.
+  for (const x of [-18, 18]) {
+    lamp(k, x, top - 1.6, -11, 0, 5, 'cyan', 54, 23, 1.4);
+    lamp(k, x, top - 1.6, 12.5, 0, 3, 'sodium', 62, 25, 1.4);
+  }
   lamp(k, 0, top - 1.6, -10.5, 0, 3, 'sodium', 40, 20, 1.4);
   lamp(k, 0, top - 1.6, 16.5, 0, 3, 'sodium', 40, 20, 1.4);
   const mid = SUMP_WORKS_PLACES.misprintFloor.at;
-  for (const s of [1, -1]) lamp(k, mid[0] + s * 3.4, top - 0.5, mid[2], Math.PI / 2, 2.4, 'white', 38, 16);
+  for (const s of [1, -1]) lamp(k, mid[0] + s * 3.4, top - 0.5, mid[2], Math.PI / 2, 2.4, 'white', 52, 17);
 }
 
 export function authorReceiving(k: Kit, spec: MapSpec): void {

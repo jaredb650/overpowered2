@@ -9,7 +9,6 @@
  *   16. press_hall      — Boss 3: Damaged Titan on overhead rendering hook + Graft-Hounds; handoff to The Kettle
  */
 import type { AllyType } from '../../../allies/data';
-import type { EnemyId } from '../../../core/gameplay';
 import {
   COVER_LINES,
   GATES,
@@ -20,48 +19,26 @@ import {
   SUMP_DEEP_RACKS,
   TRIGGERS,
 } from '../../../world/map/sumpDeep/plan';
-import type { DoorDef, Loadout, Mark, Mission, Step, Zone } from '../../types';
+import type { DoorDef, Loadout, Mark, Mission, Zone } from '../../types';
 import {
   SUMP_ANCHORS,
   SUMP_CALLS,
-  SUMP_EXISTING_ENEMIES,
   SUMP_MAPS,
   SUMP_MISSIONS,
-  SUMP_NEW_ENEMIES,
   SUMP_RACKS,
   SUMP_SECTIONS,
   SUMP_SIGNALS,
   SUMP_VARIANTS,
-  type SumpNewEnemyId,
-  type SumpVariantId,
 } from '../ids';
+import { DEFAULT_LAMP_SNAP_CADENCE } from '../depthDark';
+import { say, squad, sweep, reached, breakWave } from './script';
 import { SUMP_REDEPLOY_LINES_BY_MAP, sumpMissionLines } from '../lines';
-
-type DeepEnemyId =
-  | (typeof SUMP_EXISTING_ENEMIES)[number]
-  | SumpNewEnemyId
-  | SumpVariantId;
-
-const squadMen = (...ids: readonly DeepEnemyId[]): readonly EnemyId[] => ids as readonly EnemyId[];
-
-const say = (
-  id: string,
-  opts: { wait?: boolean; now?: boolean; again?: boolean; within?: number; unless?: string | readonly string[] } = {},
-): Step => ({
-  do: 'say',
-  line: id,
-  ...opts,
-});
 
 const S = SUMP_SECTIONS;
 const A = SUMP_ANCHORS.deep;
 const C = SUMP_CALLS;
 const SIG = SUMP_SIGNALS;
-const NEW = SUMP_NEW_ENEMIES;
 const VAR = SUMP_VARIANTS;
-const OLD = Object.fromEntries(SUMP_EXISTING_ENEMIES.map(e => [e, e])) as {
-  readonly [K in (typeof SUMP_EXISTING_ENEMIES)[number]]: K;
-};
 
 const FIVE_BAILIFFS: readonly AllyType[] = [
   'rifleman',
@@ -104,6 +81,7 @@ const toZone = (z: { readonly min: readonly [number, number, number]; readonly m
   max: z.max,
 });
 
+const BLACKOUT_PACKS = ['tallow_stalkers_1', 'tallow_lurkers_1', 'tallow_clones', 'tallow_stalkers_2', 'tallow_lurkers_2'];
 const LAMP = A.tallowLamps;
 const PERCH = A.lurkerPerches;
 
@@ -157,11 +135,13 @@ const MARKS: Readonly<Record<string, Mark>> = {
 };
 
 const ZONES: Readonly<Record<string, Zone>> = {
-  flareEnter: toZone(TRIGGERS.flareEnter),
+  flareEnter: { min: [-60, -1, 31], max: [-24, 6, 47] },
   flareSpill: toZone(TRIGGERS.flareSpill),
   flareCrew: toZone(TRIGGERS.flareCrew),
   bridgeEnter: toZone(TRIGGERS.bridgeEnter),
   bridgeDeck: toZone(TRIGGERS.bridgeDeck),
+  // Both deck boxes end a metre short of the shutter. A dash can finish here during the Lurker delay.
+  northShutter: { min: [22, -1, GATES.tallowShutter.at[2] - 0.5], max: [28, 9, -20] },
   tallowEnter: toZone(TRIGGERS.tallowEnter),
   blackoutStart: toZone(TRIGGERS.blackoutStart),
   tallowEnd: toZone(TRIGGERS.tallowEnd),
@@ -194,9 +174,7 @@ export const sumpDeepMission: Mission = {
   cutscenes: {},
 
   beats: [
-    // =============================================================================================
     // Section 12: flare_line — The Flare Line (80x8 m Pipe Gallery)
-    // =============================================================================================
     {
       id: S.flareLine,
       title: 'The Flare Line',
@@ -217,46 +195,45 @@ export const sumpDeepMission: Mission = {
         { do: 'rack', weapon: 'kiln', at: SUMP_RACKS.flareKiln, label: 'THE KILN — FIRE IS LIGHT' },
         { do: 'drop', item: 'ammo', at: A.flareCrewBody },
         { do: 'banner', text: 'THE SUMP — PART 03', sub: 'SUB-LEVEL 03 // THE FLARE LINE' },
-        { do: 'door', door: 'liftGate', open: 1, wait: true },
-        { do: 'objective', id: 'clear_flare', text: 'Push down the Flare Line and recover The Kiln from the dead flare crew', at: SUMP_RACKS.flareKiln },
-        { do: 'until', when: { zone: 'flareEnter' } },
         say('mission.sump.deep.radio.flare_enter'),
-        say('mission.sump.deep.remainder.flare_ignite'),
+        { do: 'door', door: 'liftGate', open: 1, wait: true },
+        { do: 'objective', id: 'clear_flare', text: 'Find the flare crew at the end of the pipe gallery', at: SUMP_RACKS.flareKiln },
+        { do: 'until', when: reached('flareEnter', 'flareSpill', 'flareCrew') },
+        say('mission.sump.deep.remainder.flare_ignite', { now: true }),
         { do: 'music', state: 'hard' },
-        {
-          do: 'squad',
-          tag: 'flare_burners',
-          men: squadMen(OLD.burner, OLD.burner, OLD.burner, NEW.bloater, NEW.bloater),
-          at: 'pilotLight',
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.deep.radio.flare_burners'),
-        { do: 'until', when: { zone: 'flareSpill' } },
+        squad('flare_burners', 'pilotLight', ['burner', 'burner', 'burner', 'bloater', 'bloater']),
+        say('mission.sump.deep.radio.flare_burners', { within: 8, unless: 'spill' }),
+        { do: 'until', when: reached('flareSpill', 'flareCrew') },
+        { do: 'signal', name: 'spill' },
         // Ruptured tallow main cuts off 2 Bailiffs behind the roaring fire wall (5 -> 3)
         { do: 'call', name: C.flareFireSpill, arg: A.flareFireSpill },
         { do: 'roster', men: THREE_BAILIFFS, at: 'flareCornerRally' },
-        say('mission.sump.deep.radio.flare_fire_wall'),
-        {
-          do: 'squad',
-          tag: 'flare_clones',
-          men: squadMen(NEW.cloneHaywire, NEW.cloneHaywire, NEW.cloneHaywire),
-          at: 'flareBaySpawn',
-          orders: 'hunt',
-          ensure: true,
-        },
+        { do: 'banner', text: 'MAIN RUPTURE', sub: 'TWO CUT OFF   /   3 LIVE SIGNALS AHEAD OF THE FIRE' },
+        { do: 'objective', id: 'clear_flare', text: 'Burst the Burners’ back tanks and reach the Kiln', at: SUMP_RACKS.flareKiln },
+        say('mission.sump.deep.radio.flare_fire_wall', { unless: 'atCrew' }),
+        squad('flare_clones', 'flareBaySpawn', ['clone_haywire', 'clone_haywire', 'clone_haywire']),
         say('mission.sump.deep.clone_haywire.flare_bark', { within: 8 }),
-        { do: 'until', when: { all: [{ cleared: ['flare_burners', 'flare_clones'] }, { zone: 'flareCrew' }] } },
-        say('mission.sump.deep.radio.flare_kiln', { wait: true }),
+        { do: 'until', when: { any: [{ zone: 'flareCrew' }, { signal: 'took:kiln' }] } },
+        { do: 'signal', name: 'atCrew' },
+        say('mission.sump.deep.radio.flare_kiln', { within: 5, unless: 'took:kiln' }),
+        { do: 'objective', id: 'clear_flare', text: 'Clear the bend to open the bridge door', at: 'pilotLight' },
+        ...breakWave(['flare_burners', 'flare_clones'], 18),
+        // A fast player may have gone straight around the bend, out of pickup range.
+        { do: 'signal', name: 'crewClear' },
         { do: 'done', id: 'clear_flare' },
-        { do: 'door', door: 'bridgeDoor', open: 1 },
+        { do: 'door', door: 'bridgeDoor', open: 1, wait: true },
         { do: 'goto', beat: S.abattoirBridge },
       ],
+      cues: [{
+        when: { all: [{ signal: 'crewClear' }, { not: { signal: 'took:kiln' } }] },
+        run: [
+          { do: 'give', weapon: 'kiln' },
+          { do: 'hint', text: 'Flare crew salvage   /   Kiln issued. Save fuel for the dark.', seconds: 5 },
+        ],
+      }],
     },
 
-    // =============================================================================================
     // Section 13: abattoir_bridge — Suspended Catwalk over Boiling Biomass Sumps
-    // =============================================================================================
     {
       id: S.abattoirBridge,
       title: 'Abattoir Bridge',
@@ -269,57 +246,33 @@ export const sumpDeepMission: Mission = {
         { do: 'door', door: 'bridgeDoor', open: 1, seconds: 0 },
         { do: 'door', door: 'tallowShutter', open: 0, seconds: 0 },
         { do: 'roster', men: THREE_BAILIFFS, at: 'bridgeDeckLine' },
-        { do: 'banner', text: 'ABATTOIR BRIDGE', sub: 'THREE BAILIFFS REMAINING // WATCH THE PIPES OVERHEAD' },
-        { do: 'objective', id: 'cross_bridge', text: 'Cross the Abattoir Bridge and drop the Hook Butcher guarding the shutter', at: A.abattoirBridge },
-        { do: 'until', when: { zone: 'bridgeEnter' } },
-        say('mission.sump.deep.radio.bridge_enter'),
-        say('mission.sump.deep.remainder.bridge_look_up'),
-        {
-          do: 'squad',
-          tag: 'bridge_lurkers_1',
-          men: squadMen(NEW.lurker, NEW.lurker),
-          at: PERCH[0],
-          orders: 'hunt',
-          ensure: true,
-        },
-        {
-          do: 'squad',
-          tag: 'bridge_lurkers_2',
-          men: squadMen(NEW.lurker, NEW.lurker),
-          at: PERCH[1],
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.deep.radio.bridge_lurkers'),
-        { do: 'until', when: { any: [{ zone: 'bridgeDeck' }, { cleared: 'bridge_lurkers_1' }] } },
-        {
-          do: 'squad',
-          tag: 'bridge_howler',
-          men: squadMen(NEW.howler),
-          at: 'howlerPost',
-          orders: 'hold',
-          ensure: true,
-        },
-        {
-          do: 'squad',
-          tag: 'bridge_butcher',
-          men: squadMen(NEW.butcher, OLD.husk, OLD.husk, OLD.husk),
-          at: 'butcherPost',
-          orders: 'hunt',
-          ensure: true,
-        },
+        { do: 'banner', text: 'ABATTOIR BRIDGE', sub: 'LOAD LIMIT   /   FOUR PERSONS INCLUDING CONTRACTOR' },
+        { do: 'objective', id: 'cross_bridge', text: 'Cross to the middle deck above the boil', at: A.abattoirBridge },
+        say('mission.sump.deep.radio.bridge_enter', { within: 4 }),
+        { do: 'until', when: reached('bridgeEnter', 'bridgeDeck', 'northShutter') },
+        say('mission.sump.deep.remainder.bridge_look_up', { now: true }),
+        { do: 'wait', seconds: 1.35 },
+        squad('bridge_lurkers_1', PERCH[0], ['lurker', 'lurker']),
+        squad('bridge_lurkers_2', PERCH[1], ['lurker', 'lurker']),
+        say('mission.sump.deep.radio.bridge_lurkers', { within: 5 }),
+        { do: 'until', when: { any: [reached('bridgeDeck', 'northShutter'), { cleared: 'bridge_lurkers_1' }] } },
+        { do: 'objective', id: 'cross_bridge', text: 'Kill the Howler on the east deck', at: 'howlerPost' },
+        squad('bridge_howler', 'howlerPost', ['howler'], 'hold'),
+        squad('bridge_butcher', 'butcherPost', ['butcher']),
+        squad('bridge_guard', 'butcherPost', ['husk', 'husk', 'husk', 'husk']),
         say('mission.sump.deep.radio.bridge_butcher'),
-        { do: 'until', when: { cleared: ['bridge_lurkers_1', 'bridge_lurkers_2', 'bridge_howler', 'bridge_butcher'] } },
+        { do: 'until', when: { cleared: 'bridge_howler' } },
+        { do: 'objective', id: 'cross_bridge', text: 'Kill the Hook Butcher at the north shutter', at: 'butcherPost' },
+        { do: 'until', when: { cleared: 'bridge_butcher' } },
+        ...breakWave(['bridge_guard', 'bridge_lurkers_1', 'bridge_lurkers_2'], 10),
         { do: 'done', id: 'cross_bridge' },
-        say('mission.sump.deep.radio.bridge_clear', { wait: true }),
-        { do: 'door', door: 'tallowShutter', open: 1 },
+        say('mission.sump.deep.radio.bridge_clear', { now: true }),
+        { do: 'door', door: 'tallowShutter', open: 1, wait: true },
         { do: 'goto', beat: S.tallowBlackout },
       ],
     },
 
-    // =============================================================================================
     // Section 14: tallow_blackout — The Tallow Line (Signature Pitch-Black Horror Section)
-    // =============================================================================================
     {
       id: S.tallowBlackout,
       title: 'The Tallow Line — Blackout',
@@ -332,88 +285,68 @@ export const sumpDeepMission: Mission = {
         { do: 'door', door: 'tallowShutter', open: 1, seconds: 0 },
         { do: 'door', door: 'cageDoor', open: 0, seconds: 0 },
         { do: 'roster', men: THREE_BAILIFFS, at: 'tallowLastLine' },
-        { do: 'banner', text: 'THE TALLOW LINE', sub: 'OVERHEAD CARCASS CONVEYOR // HOLD FORMATION' },
-        { do: 'objective', id: 'survive_blackout', text: 'Advance down the Tallow Line to The Cage control booth', at: 'cageCenter' },
-        { do: 'until', when: { zone: 'tallowEnter' } },
-        { do: 'until', when: { zone: 'blackoutStart' } },
-        { do: 'music', state: 'hard' },
-        say('mission.sump.deep.remainder.blackout_trigger'),
-        // All 8 ceiling lamps snap off sequentially into true pitch darkness
+        { do: 'objective', id: 'survive_blackout', text: 'Follow the hooks west to the control booth', at: 'cageCenter' },
+        { do: 'until', when: reached('tallowEnter', 'blackoutStart', 'tallowEnd') },
+        { do: 'banner', text: 'THE TALLOW LINE', sub: '8 LAMPS   /   3 BAILIFFS   /   1 CONTRACTOR' },
+        say('mission.sump.deep.remainder.blackout_trigger', { now: true, again: true }),
+        { do: 'until', when: reached('blackoutStart', 'tallowEnd') },
+        { do: 'door', door: 'tallowShutter', open: 0 },
         { do: 'call', name: C.lampSnapOff, arg: LAMP.join(',') },
+        { do: 'objective', id: 'survive_blackout', text: 'Survive the blackout until the booth unlocks' },
+        { do: 'hint', text: 'Pulse the Sonar brain chip with {sonar}. Sweep the hanging bodies with short Kiln bursts.', seconds: 9 },
+        say('mission.sump.deep.radio.blackout_lamps', { within: 6 }),
+        // Let the breakers travel the length of the rail before losing the last pool of light.
+        { do: 'wait', seconds: LAMP.length * DEFAULT_LAMP_SNAP_CADENCE },
         { do: 'call', name: C.setDarkness, arg: 'pitch' },
-        say('mission.sump.deep.radio.blackout_lamps'),
-        { do: 'wait', seconds: 2.5 },
-        // Second Bailiff hoisted straight up into the ceiling hooks (3 -> 0 squad wipe)
+        { do: 'roster', men: ['gunner', 'shotgunner'] },
+        { do: 'music', state: 'hard' },
+        squad('tallow_stalkers_1', 'stalkerPack1', ['stalker', 'stalker', 'stalker', 'stalker']),
+        { do: 'wait', seconds: 2 },
         { do: 'call', name: C.bailiffHoistHooks, arg: A.tallowHoistPoint },
-        say('mission.sump.deep.radio.blackout_hoist'),
-        {
-          do: 'squad',
-          tag: 'tallow_stalkers_1',
-          men: squadMen(OLD.stalker, OLD.stalker, OLD.stalker, OLD.stalker),
-          at: 'stalkerPack1',
-          orders: 'hunt',
-          ensure: true,
-        },
-        {
-          do: 'squad',
-          tag: 'tallow_lurkers_1',
-          men: squadMen(NEW.lurker),
-          at: PERCH[2],
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.deep.radio.blackout_last_man', { wait: true }),
-        // Final Bailiff beacon goes dark — player is now completely alone
+        { do: 'roster', men: ['gunner'] },
+        say('mission.sump.deep.radio.blackout_hoist', { now: true, again: true }),
+        squad('tallow_lurkers_1', PERCH[2], ['lurker']),
+        { do: 'wait', seconds: 4 },
+        say('mission.sump.deep.radio.blackout_last_man', { again: true, within: 8 }),
         { do: 'roster', men: [] },
-        {
-          do: 'squad',
-          tag: 'tallow_clones',
-          men: squadMen(NEW.cloneHaywire, NEW.cloneHaywire),
-          at: 'tallowWestSpawn',
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.deep.clone_haywire.blackout_bark', { within: 8 }),
-        say('mission.sump.deep.remainder.blackout_alone'),
-        { do: 'hint', text: 'You are alone in pitch black. Pulse your Sonar brain chip [T] and sweep The Kiln [9] to light up Stalkers before they flank you!', seconds: 9 },
-        say('mission.sump.deep.council.blackout_alone_note'),
-        { do: 'until', when: { any: [{ left: 2, tag: 'tallow_stalkers_1' }, { signal: SIG.blackoutSurvived }] } },
-        {
-          do: 'squad',
-          tag: 'tallow_stalkers_2',
-          men: squadMen(OLD.stalker, OLD.stalker),
-          at: 'stalkerPack2',
-          orders: 'hunt',
-          ensure: true,
-        },
-        {
-          do: 'squad',
-          tag: 'tallow_lurkers_2',
-          men: squadMen(NEW.lurker),
-          at: PERCH[3],
-          orders: 'hunt',
-          ensure: true,
-        },
-        {
-          do: 'until',
-          when: {
-            any: [
-              { signal: SIG.blackoutSurvived },
-              { cleared: ['tallow_stalkers_1', 'tallow_stalkers_2', 'tallow_lurkers_1', 'tallow_lurkers_2', 'tallow_clones'] },
-            ],
-          },
-        },
-        { do: 'done', id: 'survive_blackout' },
-        say('mission.sump.deep.remainder.blackout_survived', { wait: true }),
+        { do: 'banner', text: '14TH RECOVERIES', sub: '0 LIVE SIGNALS   /   1 CONTRACTOR' },
+        squad('tallow_clones', 'tallowWestSpawn', ['clone_haywire', 'clone_haywire']),
+        say('mission.sump.deep.clone_haywire.blackout_bark', { within: 6 }),
+        say('mission.sump.deep.remainder.blackout_alone', { within: 12, unless: 'boothOpen' }),
+        { do: 'signal', name: 'alone' },
+        // The last pair only joins once two are down. Holding out also wins if one is lost in the pipes.
+        { do: 'until', when: { any: [{ signal: SIG.blackoutSurvived }, { signal: 'lineClear' }, { after: 32 }] } },
+        { do: 'signal', name: 'boothOpen' },
+        { do: 'music', state: 'easy' },
+        { do: 'objective', id: 'survive_blackout', text: 'Get through the lit door at the end of the line', at: 'cageCenter' },
+        say('mission.sump.deep.remainder.blackout_survived', { now: true }),
         { do: 'door', door: 'cageDoor', open: 1 },
-        { do: 'until', when: { zone: 'tallowEnd' } },
+        { do: 'until', when: { zone: 'cage' } },
+        { do: 'done', id: 'survive_blackout' },
+        ...sweep(...BLACKOUT_PACKS),
         { do: 'goto', beat: S.theCage },
+      ],
+      cues: [
+        {
+          when: { all: [{ signal: 'alone' }, { left: 2, tag: 'tallow_stalkers_1' }, { not: { signal: 'boothOpen' } }] },
+          run: [
+            squad('tallow_stalkers_2', 'stalkerPack2', ['stalker', 'stalker']),
+            squad('tallow_lurkers_2', PERCH[3], ['lurker']),
+            { do: 'until', when: { cleared: BLACKOUT_PACKS } },
+            { do: 'signal', name: 'lineClear' },
+          ],
+        },
+        {
+          when: { signal: 'alone' },
+          run: [
+            { do: 'wait', seconds: 15 },
+            say('mission.sump.deep.council.blackout_alone_note', { within: 5, unless: 'boothOpen' }),
+          ],
+        },
       ],
     },
 
-    // =============================================================================================
     // Section 15: the_cage — The Cage (Solo Control Booth Breather)
-    // =============================================================================================
     {
       id: S.theCage,
       title: 'The Cage',
@@ -423,7 +356,7 @@ export const sumpDeepMission: Mission = {
         { do: 'threat', level: 7, grade: 'veteran' },
         { do: 'music', state: 'easy' },
         { do: 'call', name: C.setDarkness, arg: 'dim' },
-        { do: 'door', door: 'cageDoor', open: 1, seconds: 0 },
+        { do: 'door', door: 'cageDoor', open: 0, seconds: 0.7 },
         { do: 'door', door: 'cageExit', open: 0, seconds: 0 },
         { do: 'roster', men: [] },
         { do: 'rack', weapon: 'autocannon', at: SUMP_RACKS.cageAutocannon, optional: true, label: 'AUTOCANNON' },
@@ -432,24 +365,25 @@ export const sumpDeepMission: Mission = {
         { do: 'drop', item: 'armor', at: 'cageCenter' },
         { do: 'drop', item: 'ammo', at: 'cageCenter' },
         { do: 'banner', text: 'THE CAGE', sub: '14TH RECOVERIES WRITTEN OFF // HEAVY LOCKERS UNLOCKED' },
-        { do: 'objective', id: 'arm_in_cage', text: 'Inspect the control booth, grab the Autocannon or Lance, and enter the Press Hall', at: A.cageMonitor },
-        { do: 'until', when: { zone: 'cage' } },
-        say('mission.sump.deep.council.cage_writeoff', { wait: true }),
-        say('mission.sump.deep.radio.cage_news_loop', { wait: true }),
-        say('mission.sump.deep.council.cage_dismiss', { wait: true }),
+        { do: 'objective', id: 'arm_in_cage', text: 'Check the news monitor and raid the heavy lockers', at: A.cageMonitor },
+        say('mission.sump.deep.council.cage_writeoff', { unless: ['took:lance', 'took:autocannon'] }),
+        { do: 'until', when: { any: [{ signal: 'took:lance' }, { signal: 'took:autocannon' }, { after: 6 }] } },
+        { do: 'banner', text: 'BRINE LOCAL NEWS', sub: 'LIVE   /   48 SIMULTANEOUS SIGHTINGS' },
+        say('mission.sump.deep.radio.cage_news_loop', { now: true, wait: true }),
+        say('mission.sump.deep.council.cage_dismiss'),
         { do: 'done', id: 'arm_in_cage' },
-        { do: 'door', door: 'cageExit', open: 1 },
+        { do: 'door', door: 'cageExit', open: 1, wait: true },
         { do: 'goto', beat: S.pressHall },
       ],
     },
 
-    // =============================================================================================
     // Section 16: press_hall — The Press Hall (Boss 3: Damaged Titan)
-    // =============================================================================================
     {
       id: S.pressHall,
       title: 'The Press Hall — Damaged Titan',
-      checkpoint: { at: 'pressDoorInside', loadout: DEEP_KILN_LOADOUT },
+      checkpoint: { at: 'pressDoorInside', loadout: {
+        ...DEEP_KILN_LOADOUT, weapons: [...DEEP_KILN_LOADOUT.weapons, 'autocannon', 'lance'],
+      } },
       start: [
         { do: 'callins', held: true },
         { do: 'threat', level: 8, grade: 'veteran' },
@@ -459,47 +393,24 @@ export const sumpDeepMission: Mission = {
         { do: 'door', door: 'pressBlastDoor', open: 1, seconds: 0 },
         { do: 'door', door: 'pressExit', open: 0, seconds: 0 },
         { do: 'roster', men: [] },
-        { do: 'banner', text: 'THE PRESS HALL', sub: 'DAMAGED TITAN CHASSIS // HEAVY ENGAGEMENT' },
         { do: 'objective', id: 'enter_press', text: 'Enter the Press Hall', at: 'titanDrop' },
         { do: 'until', when: { zone: 'pressEnter' } },
         { do: 'done', id: 'enter_press' },
         { do: 'door', door: 'pressBlastDoor', open: 0 },
-        {
-          do: 'squad',
-          tag: 'press_titan',
-          men: squadMen(VAR.damagedTitan),
-          at: 'titanDrop',
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.deep.remainder.press_drop'),
-        say('mission.sump.deep.council.press_titan_brief'),
-        { do: 'objective', id: 'kill_titan', text: 'Destroy the Damaged Titan and reach the golden bulkhead', at: 'titanDrop' },
-        { do: 'until', when: { any: [{ below: 0.5, tag: 'press_titan' }, { signal: SIG.titanDown }] } },
-        {
-          do: 'squad',
-          tag: 'press_hounds_n',
-          men: squadMen(NEW.hound, NEW.hound, OLD.husk, OLD.husk),
-          at: 'pressKennelNorth',
-          orders: 'hunt',
-          ensure: true,
-        },
-        {
-          do: 'squad',
-          tag: 'press_hounds_s',
-          men: squadMen(NEW.hound, NEW.hound, OLD.husk, OLD.husk),
-          at: 'pressKennelSouth',
-          orders: 'hunt',
-          ensure: true,
-        },
-        say('mission.sump.deep.remainder.press_hounds', { within: 8, unless: SIG.titanDown }),
-        { do: 'until', when: { any: [{ signal: SIG.titanDown }, { cleared: 'press_titan' }] } },
-        { do: 'sweep', tag: 'press_hounds_n' },
-        { do: 'sweep', tag: 'press_hounds_s' },
+        { do: 'banner', text: 'THE PRESS HALL', sub: 'SALVAGE HOLD   /   ONE FRAME EXEMPT FROM RENDERING' },
+        { do: 'drop', item: 'ammo', at: 'pressDoorInside' },
+        squad('press_titan', 'titanDrop', [VAR.damagedTitan]),
+        say('mission.sump.deep.remainder.press_drop', { now: true, unless: SIG.titanDown }),
+        say('mission.sump.deep.council.press_titan_brief', { unless: SIG.titanDown }),
+        { do: 'objective', id: 'kill_titan', text: 'Shoot the glowing chest reactor as the Titan vents' },
+        { do: 'hint', text: 'Dodge the beam. The reactor takes extra damage during the sweep and recovery.', seconds: 6 },
+        { do: 'until', when: { signal: SIG.titanDown } },
+        ...sweep('press_hounds_n', 'press_hounds_s'),
         { do: 'done', id: 'kill_titan' },
-        say('mission.sump.deep.remainder.press_titan_down', { wait: true }),
-        { do: 'door', door: 'pressExit', open: 1, wait: true },
-        { do: 'objective', id: 'enter_throat', text: 'Follow the golden light through the Press Bulkhead into Sector Zero', at: A.pressExitBulkhead },
+        { do: 'music', state: 'easy' },
+        say('mission.sump.deep.remainder.press_titan_down', { now: true }),
+        { do: 'door', door: 'pressExit', open: 1 },
+        { do: 'objective', id: 'enter_throat', text: 'Follow the gold through the west bulkhead', at: A.pressExitBulkhead },
         { do: 'until', when: { zone: 'handoff' } },
         { do: 'done', id: 'enter_throat' },
         { do: 'place', at: 'goldLight' },
@@ -507,6 +418,15 @@ export const sumpDeepMission: Mission = {
         { do: 'call', name: C.handoffToKettle },
         { do: 'finish' },
       ],
+      cues: [{
+        when: { all: [{ below: 0.5, tag: 'press_titan' }, { not: { signal: SIG.titanDown } }] },
+        run: [
+          squad('press_hounds_n', 'pressKennelNorth', ['hound', 'hound', 'husk', 'husk']),
+          squad('press_hounds_s', 'pressKennelSouth', ['hound', 'hound', 'husk', 'husk']),
+          { do: 'hint', text: 'Hounds on both sides. Stay off the floor during the sweep.', seconds: 5 },
+          say('mission.sump.deep.remainder.press_hounds', { within: 8, unless: SIG.titanDown }),
+        ],
+      }],
     },
   ],
 };

@@ -94,7 +94,7 @@ export interface PortalOpts {
   line?: Mat | null;
   /** Hazard paint on the header. */
   hazard?: boolean;
-  /** Which faces carry the lit line: both, or only the side the player arrives from (`-1`), or leaves by (`1`). */
+  /** Which faces carry the lit line: both, or only the side the player arrives from (`1`), or leaves by (`-1`). */
   lineSide?: -1 | 0 | 1;
 }
 

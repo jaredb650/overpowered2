@@ -3,6 +3,37 @@
 Owned files: `src/audio/**`, `src/sandbox/audio.ts`, `public/audio/sfx/**`, `public/audio/ost/**`, `tools/music/**`, `docs/CREDITS.md`. The ids below are stable. `src/audio/audio.test.ts` fails if this list
 falls behind the catalogue, or if any call site in `src/` uses an id that does not resolve.
 
+## The Sump environment
+
+On the four Sump maps, the listener's room sets the reverb and two independent loops replace the normal zone ambience.
+A section supplies the room across gaps in the map. The sound lab renders all the recipes. Other maps skip these buffers.
+All the environment sounds come from local Web Audio synthesis in `src/audio/synth/recipes/sumpAir.ts`.
+
+- Stereo air uses `pit_wind`, `pit_works`, `pit_depth`, `pit_column` and `pit_carrier`.
+- The second layer uses `pit_cable`, `pit_conveyor`, `pit_fluid`, `pit_draft`, `pit_furnace`, `pit_ballast` and `pit_pump`.
+- Occasional sounds at fixed points in the room use `pit_knocks`, `pit_strain`, `pit_fall`, `pit_seep`, `pit_rail`, `pit_vent`, `pit_murmur` and `pit_buckle`. Each has two renders.
+
+Dialogue lowers both loops and defers incidental sounds. The Tallow breakers slow the ballast. The last lamp cuts power,
+then air returns under the dark rail. The Kettle loses its pump with the intakes, admits a draft through the open lid
+and falls away during the visor override. Wind from the Rim returns for extraction.
+
+## The Sump enemies
+
+The Sump and Crucible share 66 positional cues in `public/audio/sfx/sump`. Each has three mono edits layered from a library of 29 ElevenLabs v2 recordings. The bank matches measured loudness and avoids immediate repeats. Calls and reactions share two slots. Attack warnings have six separate slots at priority 7. The Misprint has four slots for its moves. Its death briefly ducks the score so the split can be heard.
+
+Each creature checks for a hunting or sight call every 7 to 14 seconds. The director spaces these calls at least 3.25 seconds apart across the group. Creatures stay quiet during windups, while pinned to a wall, during pain reactions and within five metres of a visible target. Attacks have their own timing. For example, the Butcher pulls the chain twice during the windup and releases it only if the attack completes. Shielding several allies gives one Howler pulse at the caster. A sustained shield makes no new pulse.
+
+| Enemy | Calls, reactions and moves |
+|---|---|
+| Slag Hound | `sump_hound_hunt`, `sump_hound_sight`, `sump_hound_hurt`, `sump_hound_die`, `sump_hound_maul`, `sump_hound_leap`, `sump_hound_push`, `sump_hound_bite` |
+| Bile Spitter | `sump_spitter_hunt`, `sump_spitter_sight`, `sump_spitter_hurt`, `sump_spitter_die`, `sump_spitter_swipe`, `sump_spitter_fill`, `sump_spitter_spit` |
+| Hook Butcher | `sump_butcher_hunt`, `sump_butcher_sight`, `sump_butcher_hurt`, `sump_butcher_die`, `sump_butcher_cleave`, `sump_butcher_blade`, `sump_butcher_hook`, `sump_butcher_drag`, `sump_butcher_step` |
+| Vat Bloater | `sump_bloater_hunt`, `sump_bloater_sight`, `sump_bloater_hurt`, `sump_bloater_die`, `sump_bloater_slam`, `sump_bloater_thump`, `sump_bloater_step` |
+| Haywire Clone | `sump_clone_hunt`, `sump_clone_sight`, `sump_clone_hurt`, `sump_clone_die`, `sump_clone_dodge`, `sump_clone_lock` |
+| Static Howler | `sump_howler_hunt`, `sump_howler_sight`, `sump_howler_hurt`, `sump_howler_die`, `sump_howler_claw`, `sump_howler_rake`, `sump_howler_ward` |
+| Pipe Lurker | `sump_lurker_hunt`, `sump_lurker_sight`, `sump_lurker_hurt`, `sump_lurker_die`, `sump_lurker_slash`, `sump_lurker_rake`, `sump_lurker_cling`, `sump_lurker_leap`, `sump_lurker_drop` |
+| The Misprint | `sump_misprint_wake`, `sump_misprint_sweep`, `sump_misprint_double`, `sump_misprint_grab`, `sump_misprint_sling`, `sump_misprint_fly`, `sump_misprint_flare`, `sump_misprint_feed`, `sump_misprint_repair`, `sump_misprint_hurt`, `sump_misprint_die`, `sump_misprint_split`, `sump_misprint_slam` |
+
 ## Bullet flight in slow motion
 
 [BulletFlight](../../src/weapons/bulletAudio.ts) plays a descending `bullet_flyby` 45 ms behind a local bullet or pellet shot of at least 3 m below 75% world speed. A 140 ms gap on the real clock groups pellets and limits automatic fire. Incoming near misses keep the closest position and use a bounded pitch for `bullet_whizz`. At quarter speed the outgoing round plays at 0.615 pitch before jitter, the pellet volley at 0.715 and the near miss at 0.65. Hit-stop alone leaves normal sound intact. The solo replay uses separate cues for launch, the angle change and contact.

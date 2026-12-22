@@ -46,7 +46,7 @@ export const SUMP_RIM_LIGHT_CELL = 1.1;
 export const SUMP_RIM_ATMOSPHERE = 'night' as const;
 
 /** Every flat a foot can stand on. */
-export const LV = { gate: -16, landing: -8, trench: -1.6, ground: 0, pad: 0.4, heap: 3.4, eastRim: 6 } as const;
+export const LV = { gate: -16, landing: -8, trench: -1.6, ground: 0, pad: 0.4, heap: 3.4, firingStep: 4.6, crusher: 5, eastRim: 6 } as const;
 export const SUMP_RIM_LEVELS: readonly number[] = Object.values(LV);
 /** Heights nothing walks on. */
 export const DEPTH = { pitFloor: -28, slurryFloor: -9, slurrySurface: -6, mastTop: 24, flight: 34 } as const;
@@ -183,8 +183,8 @@ const heap = (id: string, x0: number, z0: number, x1: number, z1: number, y1: nu
 
 /** The Spoil's slag heaps, staggered in two rows so neither tank road has a straight line of sight to the berm. */
 export const HEAPS: readonly Block[] = [
-  heap('heap_s1', -54, 42, -44, 50, 4.2), heap('heap_s2', -28, 43, -17, 50, LV.heap), heap('heap_s3', -8, 42, 2, 49, 4.6), heap('heap_s4', 18, 41, 22, 50, 3.0),
-  heap('heap_m1', -52, 29, -43, 36, 3.6), heap('heap_m2', -26, 30, -15, 37, 5.0), heap('heap_m3', -5, 29, 4, 36, 3.8),
+  heap('heap_s1', -54, 42, -44, 50, 4.2), heap('heap_s2', -28, 43, -17, 50, LV.heap), heap('heap_s3', -8, 42, 2, 49, LV.firingStep), heap('heap_s4', 18, 41, 22, 50, 3.0),
+  heap('heap_m1', -50, 29, -43, 36, 3.6), heap('heap_m2', -26, 30, -15, 37, LV.crusher), heap('heap_m3', -5, 29, 4, 36, 3.8),
 ];
 
 /** The berm across the north end of the Spoil. The gap between its two parts is the cut (see `GATES.spoilCut`). */
@@ -284,9 +284,9 @@ export const STRIKE_MARKS: readonly Anchor[] = [
 
 /** Where the Rim's Bile Spitters stand: up on the heaps and the berm, lobbing over the squad's cover. */
 export const SPITTER_PERCHES: readonly Anchor[] = [
-  { at: [-3, 4.6, 46], yaw: FACE.south, radius: 1.5, note: 'On heap_s3: the first one the player meets, from Line One.' },
-  { at: [-20, 5, 34], yaw: FACE.south, radius: 1.5, note: 'On heap_m2.' },
-  { at: [-30, 4, 21.5], yaw: FACE.south, radius: 1.5, note: 'On the berm, west of the cut.' },
+  { at: [-3, LV.firingStep, 46], yaw: FACE.south, radius: 1.5, note: 'On heap_s3: the first one the player meets, from Line One.' },
+  { at: [-20, LV.crusher, 34], yaw: FACE.south, radius: 1.5, note: 'On heap_m2.' },
+  { at: [-30, LV.ground, 26], yaw: FACE.south, radius: 2, note: 'At the foot of the berm, so the melee escort can rush the road.' },
 ];
 
 /** Leaper shapes on the far pit terraces, seen from the ramp. Never reachable. */
@@ -315,15 +315,15 @@ const tz = (section: SumpSectionId, note: string, z: Zone): SectionZone => ({ ..
 
 export const TRIGGERS = {
   padLanded: tz(S.flyin, 'The ride is over: the player is on the Pad.', zone(-30, 100, 2, 124, 0, 6)),
-  lineEnter: tz(S.line, 'Walked up to Line One: the line fight starts.', zone(LANE.x0, 64, LANE.x1, 78, -2, 6)),
+  lineEnter: tz(S.line, 'Walked up to Line One: the line fight starts.', zone(LANE.x0, 56, LANE.x1, 78, -2, 10)),
   lineTrench: tz(S.line, 'In the trench.', zone(-52, LINE_ONE.z0, 20, LINE_ONE.z1, -2, 2)),
   wireBelt: tz(S.line, 'The wire and the barrage line: turn the player back until the sally barriers drop.', zone(LANE.x0, LINE_ONE.wire.z0, LANE.x1, LINE_ONE.wire.z1, -1, 12)),
-  spoilEnter: tz(S.spoil, 'Through a sally port into the Spoil.', zone(LANE.x0, 46, LANE.x1, 56, -1, 10)),
-  spoilMid: tz(S.spoil, 'Level with the middle heaps: Skitters under TALLY 2, the Hound pack.', zone(LANE.x0, 34, LANE.x1, 42, -1, 10)),
+  spoilEnter: tz(S.spoil, 'Through a sally port into the Spoil.', zone(LANE.x0, 20, LANE.x1, 55.8, -1, 14)),
+  spoilMid: tz(S.spoil, 'Level with the middle heaps: Skitters under TALLY 2, the Hound pack.', zone(LANE.x0, 20, LANE.x1, 42, -1, 14)),
   spoilBerm: tz(S.spoil, 'Under the berm: the burnt Docket, WARRANT and its Drones.', zone(LANE.x0, 23, LANE.x1, 31, -1, 10)),
-  lipEnter: tz(S.lipJuggernaut, 'Out of the cut onto the Lip: the Juggernauts come, TIAMAT jumps.', zone(4, 12, 20, 21, -1, 10)),
+  lipEnter: tz(S.lipJuggernaut, 'Out of the cut onto the Lip: the Juggernauts come, TIAMAT jumps.', zone(-30, -2, LANE.x1, 20.6, -1, 14)),
   lipArena: tz(S.lipJuggernaut, 'The whole Lip.', zone(-30, -2, LANE.x1, 20, -1, 14)),
-  rampEnter: tz(S.haulRamp, 'On the ramp head: the Council and TIAMAT argue.', zone(14, HAUL_RAMP.z0, LANE.x1, HAUL_RAMP.z1, -1, 6)),
+  rampEnter: tz(S.haulRamp, 'On the ramp head: the Council and TIAMAT argue.', zone(-72, HAUL_RAMP.z0, LANE.x1, HAUL_RAMP.z1, -17, 8)),
   rampLanding: tz(S.haulRamp, 'The mid landing: Leaper shapes on the far terraces.', zone(-26, HAUL_RAMP.z0, -16, HAUL_RAMP.z1, -9, -2)),
   gateApron: tz(S.haulRamp, 'At the Blast Gate: the squad forms up.', zone(-72, -16, HAUL_RAMP.footX, -2, -17, -8)),
   handoff: tz(S.haulRamp, 'Inside the gate lock: shut the gate, hand off to sump_works.', zone(-88, -14, -74, -2, -17, -8)),
@@ -360,7 +360,7 @@ export const SPAWN_ZONES = {
 export const COVER_LINES = {
   lineParapet: { section: S.line, yaw: FACE.north, note: 'Eight Bailiffs on the fire step of the middle trench.', slots: [[-28, LV.trench, 60], [-24, LV.trench, 60], [-19, LV.trench, 60], [-14, LV.trench, 60], [-9, LV.trench, 60], [-4, LV.trench, 60], [0, LV.trench, 60], [3, LV.trench, 60]] },
   spoilSouth: { section: S.spoil, yaw: FACE.north, note: 'First bound: behind the south row of heaps and the two tanks.', slots: [[-51, 0, 51.2], [-47, 0, 51.2], [-33, 0, 52], [-25, 0, 51.2], [-20, 0, 51.2], [-6, 0, 50.2], [0, 0, 50.2], [14, 0, 52]] },
-  spoilMid: { section: S.spoil, yaw: FACE.north, note: 'Second bound: behind the middle heaps.', slots: [[-49, 0, 37.2], [-46, 0, 37.2], [-33, 0, 44], [-23, 0, 38.2], [-18, 0, 38.2], [-3, 0, 37.2], [2, 0, 37.2], [14, 0, 40]] },
+  spoilMid: { section: S.spoil, yaw: FACE.north, note: 'Second bound: behind the middle heaps.', slots: [[-49, 0, 37.2], [-46, 0, 37.2], [-33, 0, 44], [7, 0, 32], [-18, 0, 38.2], [-3, 0, 37.2], [2, 0, 37.2], [14, 0, 40]] },
   lip: { section: S.lipJuggernaut, yaw: FACE.north, note: 'On the Lip, back from the ramp head: they watch the leap from here.', slots: [[-24, 0, 14], [-18, 0, 15], [-12, 0, 15], [-6, 0, 16], [8, 0, 18], [17, 0, 18], [20, 0, 13], [-27, 0, 9]] },
   gateMuster: { section: S.haulRamp, yaw: FACE.west, note: 'Formed up on the gate apron.', slots: [[-60, LV.gate, -5], [-60, LV.gate, -11], [-63, LV.gate, -4], [-63, LV.gate, -12], [-66, LV.gate, -4], [-66, LV.gate, -12], [-69, LV.gate, -5], [-69, LV.gate, -11]] },
 } as const satisfies Record<string, CoverLine>;
@@ -397,7 +397,7 @@ export const PLAYER_SPAWNS: readonly { readonly x: number; readonly y: number; r
 /** The gated route on foot, section by section. `gate` is what must open to leave the section. */
 export const ROUTE: readonly { readonly section: SumpSectionId; readonly gate: keyof typeof GATES | null; readonly path: readonly Vec3[] }[] = [
   { section: S.line, gate: 'sallyEast', path: [[-14, LV.pad, 108], [-8, 0, 90], [-8, 0, 66], [-8, LV.trench, 61]] },
-  { section: S.spoil, gate: 'spoilCut', path: [[-2, 0, 64], [10, 0, 57], [10, 0, 46], [11, 0, 38], [12, 0, 24]] },
+  { section: S.spoil, gate: 'spoilCut', path: [[-14, LV.trench, 60], [-2, LV.trench, 61.6], [4, 0, 61.6], [10, 0, 61.6], [10, 0, 57], [10, 0, 46], [11, 0, 38], [12, 0, 24]] },
   { section: S.lipJuggernaut, gate: 'rampBoom', path: [[12, 0, 20], [10, 0, 10], [19, 0, 2]] },
   { section: S.haulRamp, gate: 'blastGate', path: [[19, 0, -8], [-16, LV.landing, -8], [-26, LV.landing, -8], [-56, LV.gate, -8], [-72, LV.gate, -8], [-82, LV.gate, -8]] },
 ];

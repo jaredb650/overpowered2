@@ -30,7 +30,14 @@ function banks(k: Kit): void {
   // West bank: precast lagging from the slurry up to a kerb at the lane's edge. The kerb is real, and keeps the
   // squad's feet a pace back from the drop.
   k.wall(T.x0 - 0.3, T.z1, T.x0 - 0.3, T.z0, T.floorY, 0, { thick: 0.6, collide: false, bay: 8, lift: 3, pilasters: false, plinth: false });
-  k.collide(T.x0 - 0.3, 0.19, (T.z0 + T.z1) / 2, 0.5, 0.19, (T.z1 - T.z0) / 2);
+  // Keep the kerb flush to the bank. A metre-wide collider here extended
+  // into the ramp boom even though there was no visible obstruction.
+  k.collide(T.x0 - 0.16, 0.19, (T.z0 + T.z1) / 2, 0.22, 0.19, (T.z1 - T.z0) / 2);
+  for (let z = T.z0 + 2; z < T.z1; z += 4) {
+    g.use('concreteDark').tint(0.54).bevel(T.x0 - 0.16, 0.19, z, 0.22, 0.19, 1.99, 0.045);
+    g.use('hazard').tint(0.82).box(T.x0 - 0.16, 0.385, z, 0.14, 0.004, 1.9, FACE.py);
+  }
+  g.tint(1);
   k.along(T.x0, 0, T.z1, T.x0, 0, T.z0, len => {
     for (let u = 8; u < len; u += 16) buttress(k, u, T.floorY, -0.5, 1.4, 1.1, 0.25, TONE.concDark);
   });

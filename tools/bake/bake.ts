@@ -305,7 +305,11 @@ async function main(): Promise<void> {
   const t0 = Date.now();
   for (const id of ids) {
     if (PROPS[id]) await bakeProp(id, PROPS[id]!, q);
-    else await bakeCharacter(archetypeById(id), q);
+    else {
+      const def = archetypeById(id);
+      const atlas = !draft && !noAtlas ? def.atlas ?? q.atlas : q.atlas;
+      await bakeCharacter(def, { ...q, atlas });
+    }
   }
   console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)} s -> ${OUT_DIR}`);
 }

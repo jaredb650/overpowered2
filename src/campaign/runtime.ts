@@ -26,6 +26,7 @@ interface GameHandle {
 }
 
 interface MissionDirector {
+  readonly bossHud?: CampaignSystem['bossHud'];
   readonly training?: CampaignSystem['training'];
   update(dt: number): void;
   ensureBuilt?(): void;
@@ -127,7 +128,7 @@ async function loadDirectorFactory(id: string): Promise<DirectorFactory | null> 
   if (SUMP_IDS.has(id)) {
     const { SumpDirector } = await importRetry(() => import('./sump/director'));
     return (ctx, runner, ui, host) => {
-      const sp = new SumpDirector(ctx, runner, ui, () => host.film.playing);
+      const sp = new SumpDirector(ctx, runner, ui, () => host.film.playing, { squad: host.squadMen });
       host.sumpCall = (name, arg) => { sp.call(name, arg); };
       return sp;
     };
@@ -159,12 +160,8 @@ export class Campaign implements CampaignSystem {
     this.runner = new MissionRunner(mission, this.host);
     this.host.runner = this.runner;
     this.director = makeDirector ? makeDirector(ctx, this.runner, this.ui, this.host) : null;
-    // Retraining and Foreclosure clear on reset(); Outpost does nothing on reset(); the rest call reset().
-    this.resetViaClear = mission.id === 'retraining' || mission.id === 'foreclosure';
-    if (SUMP_IDS.has(mission.id)) {
-      // Preload Sump onRequest archetypes (gracefully ignores any model not yet baked).
-      void ctx.characters?.load?.(['tiamat', 'spitter', 'hound', 'butcher', 'bloater', 'clone_haywire', 'howler', 'lurker', 'turned_bailiff', 'misprint']).catch(() => {});
-    }
+    // newRun resets the same director. Sump's final teardown disposes its lamp, visor and audio graph.
+    this.resetViaClear = SUMP_IDS.has(mission.id) || mission.id === 'retraining' || mission.id === 'foreclosure';
     // A mission with friendly squads (Foreclosure, Desert Raid, Crossfire, The Sump) loads their bodies now.
     if (mission.id === 'desert_raid' || CROSSFIRE_IDS.has(mission.id) || SUMP_IDS.has(mission.id) || /"do":"(roster|battle)"/.test(JSON.stringify(mission.beats))) void ctx.allies?.preload();
   }
@@ -205,6 +202,7 @@ export class Campaign implements CampaignSystem {
     this.host.enlist(body, tag);
   }
 
+  get bossHud() { return this.director?.bossHud ?? null; }
   get training() { return this.director?.training; }
 
   get returning(): boolean {
@@ -315,6 +313,12 @@ export async function createActiveCampaign(ctx: Ctx, id: string): Promise<Campai
   const [source, makeDirector] = await Promise.all([
     loadMission(),
     loadDirectorFactory(id),
+    // A checkpoint can spawn its first cast on frame one. Wait for the on-demand rigs before starting.
+    SUMP_IDS.has(id) && ctx.characters.load([
+      'spitter', 'hound', 'butcher', 'bloater', 'clone_haywire', 'howler', 'lurker', 'turned_bailiff',
+      ...(id === 'sump_works' ? ['misprint'] : []),
+      ...(id === 'sump_rim' || id === 'sump_kettle' ? ['tiamat'] : []),
+    ]),
   ]);
   return new Campaign(ctx, source, makeDirector);
 }

@@ -77,7 +77,7 @@ export const MISPRINT_STATS = {
   unslungRushSpeed: 8.6,
   turnRate: 6.5,
   lopeEngageRange: 10,
-  meleeReach: 3.6,
+  meleeReach: 3.1,
   fistSweepRadius: 3.8,
   overheadRadius: 3.4,
   echoGrabRange: 2.6,
@@ -100,7 +100,7 @@ export const MISPRINT_STATS = {
   slingFlyHeight: 1.6,
 
   // Cooldowns (seconds)
-  meleeCooldown: 1.5,
+  meleeCooldown: 2.1,
   echoGrabCooldown: 9.0,
   goggleFlareCooldown: 11.0,
   feedCooldown: 16.0,
@@ -449,7 +449,7 @@ export class MisprintBossController {
   readonly id: SumpNewBossId = MISPRINT_BOSS_ID;
 
   private readonly config: MisprintConfig;
-  private readonly hooks: MisprintHooks;
+  private hooks: MisprintHooks;
   private readonly animAdapter: MisprintAnimAdapter | null;
   private readonly rng: () => number;
 
@@ -522,7 +522,11 @@ export class MisprintBossController {
     this._goggleFlareCd = Math.min(5.0, this.config.goggleFlareCooldown);
     this._feedCd = this.config.feedCooldown * 0.55;
     this._repairCd = this.config.repairCooldown * 0.7;
-    this._tetherCd = this.config.tetherCooldown * 0.45;
+    // Start the scripted west-rail pass while still on the middle belt.
+    // Otherwise the squad can force the first collapse and cut TETHER before
+    // it ever fires. Explicit cooldowns and combat-only simulations keep their delay.
+    this._tetherCd = !options.startInCombat && options.config?.tetherCooldown === undefined
+      ? 0 : this.config.tetherCooldown * 0.45;
 
     const spawnAnchor = SUMP_WORKS_ANCHORS[SUMP_ANCHORS.works.misprintSpawn];
     this._position = vec3FromTuple(spawnAnchor.at);
@@ -541,6 +545,27 @@ export class MisprintBossController {
       this._phase = 'dormant';
       this.playMove('hang_idle');
     }
+  }
+
+  /** The director constructs the encounter before the enemy and its skeleton exist.
+   * Keep the director's callbacks intact, including the REPAIR sound and the cable rig. */
+  bindLive(live: Pick<MisprintHooks, 'onMoveStart' | 'onMoveMark' | 'onAttackHit' | 'onEchoGrab'
+    | 'onThrowHeld' | 'onSlingTelegraph' | 'onRestoreLimb' | 'onSpawnFeedClones'>): () => void {
+    const prior = this.hooks;
+    const pair = <A extends unknown[]>(a?: (...args: A) => void, b?: (...args: A) => void) =>
+      a && b ? (...args: A) => { a(...args); b(...args); } : a ?? b;
+    const bound = this.hooks = {
+      ...prior,
+      onMoveStart: pair(prior.onMoveStart, live.onMoveStart),
+      onMoveMark: pair(prior.onMoveMark, live.onMoveMark),
+      onAttackHit: pair(prior.onAttackHit, live.onAttackHit),
+      onEchoGrab: pair(prior.onEchoGrab, live.onEchoGrab),
+      onThrowHeld: pair(prior.onThrowHeld, live.onThrowHeld),
+      onSlingTelegraph: pair(prior.onSlingTelegraph, live.onSlingTelegraph),
+      onRestoreLimb: pair(prior.onRestoreLimb, live.onRestoreLimb),
+      onSpawnFeedClones: prior.onSpawnFeedClones ?? live.onSpawnFeedClones,
+    };
+    return () => { if (this.hooks === bound) this.hooks = prior; };
   }
 
   // ---- Read-Only Getters ------------------------------------------------------------------------
@@ -708,6 +733,24 @@ export class MisprintBossController {
         this.playWinchMove(kind, 'winch_pay_out');
       }
     }
+  }
+
+  /** Only after EnemyManager has committed a death. A scripted killAll bypasses
+   * damage filters, so a live shutter would otherwise outlast its missing body.
+   * Skip the intermediate cut cues (which would spawn fresh squads on a wipe). */
+  bodyKilled(): void {
+    if (this.isDyingOrDead) return;
+    this._hp = 0;
+    this._openWinchKind = this._cuttingWinchKind = null;
+    for (const kind of MISPRINT_WINCHES) {
+      const winch = this._winches[kind];
+      if (winch.state === 'destroyed') continue;
+      winch.state = 'destroyed';
+      winch.hp = winch.openRemaining = 0;
+      this.playWinchMove(kind, 'winch_destroyed');
+    }
+    this.updateDamageStage();
+    this.enterDeath();
   }
 
   /** Repositions Misprint inside the Receiving Hall bounds (useful for scripted setups & tests). */
@@ -1002,7 +1045,8 @@ export class MisprintBossController {
   private updateIntro(): void {
     const feetDownTime = MISPRINT_TIMING.drop_in.marks.feet_down;
     const t = clampVal(this._moveTime / feetDownTime, 0, 1);
-    this._position.y = MISPRINT_STATS.spawnY + (MISPRINT_STATS.floorY - MISPRINT_STATS.spawnY) * t;
+    // The hoist pays out slowly, then drops the last metres under the body's weight.
+    this._position.y = MISPRINT_STATS.spawnY + (MISPRINT_STATS.floorY - MISPRINT_STATS.spawnY) * t * t;
   }
 
   private updateCollapsed(dt: number): void {
@@ -1020,6 +1064,13 @@ export class MisprintBossController {
     // Active high-speed tether flight
     if (this._currentMove === 'sling_fly' && this._activeSling) {
       this.updateSlingFlight(dt, this._activeSling);
+      return;
+    }
+
+    if (this._currentMove === 'sling_windup' && this._activeSling) {
+      this.facePoint(this._activeSling.to, 8, dt);
+      const lift = clampVal((this._moveTime - 0.52) / 0.38, 0, 1);
+      this._position.y = MISPRINT_STATS.floorY + MISPRINT_STATS.slingFlyHeight * lift * lift;
       return;
     }
 
@@ -1099,7 +1150,9 @@ export class MisprintBossController {
     }
 
     // Priority 5: Chase target (walk / run_lope when slung; unslung_walk when unslung)
-    if (dist > MISPRINT_STATS.meleeReach * 0.85) {
+    // Leave room for an echo grab on the next approach. Stopping at the old
+    // melee stand-off kept a stationary player permanently outside grab range.
+    if (dist > MISPRINT_STATS.echoGrabRange - 0.15) {
       const rushing = this._rushRemaining > 0;
       const loping = rushing || dist >= MISPRINT_STATS.lopeEngageRange;
       const speed = this._unslung
@@ -1129,7 +1182,8 @@ export class MisprintBossController {
     sling.progress = Math.min(1, sling.progress + advance);
 
     this._position.lerpVectors(sling.from, sling.to, sling.progress);
-    this._position.y = MISPRINT_STATS.slingFlyHeight;
+    const descent = clampVal((sling.progress - 0.76) / 0.24, 0, 1);
+    this._position.y = MISPRINT_STATS.floorY + MISPRINT_STATS.slingFlyHeight * (1 - descent * descent);
     this.clampToHall();
 
     const dirX = sling.to.x - sling.from.x;
@@ -1203,6 +1257,8 @@ export class MisprintBossController {
   }
 
   private stepBossAnimation(dt: number): void {
+    // A collapsed body can remain on the last frame for the entire shutter window.
+    if (!this._moveLoop && this._moveTime >= this._moveDuration - 1e-6) return;
     this._moveTime += dt;
     const move = this._currentMove;
     const def = MISPRINT_TIMING[move];

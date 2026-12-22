@@ -345,7 +345,17 @@ export class Renderer implements RenderSystem {
     ctx.events.on('run:start', () => this.reset());
   }
 
+  setSceneExposure(scale: number): void {
+    this.composite.exposure = scale;
+  }
+
+  setBakedLightScale(scale: number): void {
+    this.engine.opBakedLightScale.value = scale;
+  }
+
   reset(): void {
+    this.setSceneExposure(1);
+    this.setBakedLightScale(1);
     this.plateMotion.clear();
     this.decalSystem.clear();
     this.pool.clear();

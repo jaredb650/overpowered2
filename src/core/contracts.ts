@@ -364,6 +364,9 @@ export interface RenderSystem extends GameSystem {
   post: PostFx;
   lights: DynamicLights;
   decals: DecalSystem;
+  /** Scene controls for mission power cuts. Moving lights and the player's beam stay independent. */
+  setBakedLightScale?(scale: number): void;
+  setSceneExposure?(scale: number): void;
   /** Bakes static lights. Call once after the map is built. */
   bakeLightVolume(input: LightVolumeBakeInput): Promise<void>;
   /** Pre-compiles scene, viewmodel, shadow, and runtime shader permutations against the HDR render target. */

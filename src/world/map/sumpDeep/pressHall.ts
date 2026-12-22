@@ -3,15 +3,14 @@
  * down at each end. Two stamping presses stand along the south wall, four roof pillars round the middle, and a bridge
  * crane crosses overhead with its hook 18 m above the floor (`press_titan_hook`): the Titan hangs there.
  *
- * Nothing here is lit. The only light is the gold that comes round the exit bulkhead in the west wall, and the few thin
- * standby lines on the presses and kennel gates.
+ * The work lights are dead. An inspection ring over the drop and the red heat between the dies pick out the arena.
  */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import { machine } from '../../kit/props';
 import type { MapSpec } from '../spec';
 import { GATES, LV, PRESS, PRESS_BLOCKS, SPAWN_ZONES, SUMP_DEEP_ANCHORS, SUMP_DEEP_PLACES, type Block } from './plan';
-import { ceiling, floorGrate, GLOW, holeOf, hook, portal, solid, TONE, trim, wall } from './shell';
+import { cageLamp, ceiling, chain, floorGrate, GLOW, holeOf, hook, portal, solid, TONE, trim, wall } from './shell';
 import { HALL_WINDOW } from './tallowLine';
 import { SUMP_ANCHORS } from '../../../campaign/sump/ids';
 
@@ -283,6 +282,68 @@ function dies(k: Kit, spec: MapSpec): void {
   machine(k, -53.3, F, 23.5, Math.PI / 2, 3, 2.3, 1.5);
 }
 
+/** The maintenance gallery continues the east stair round the flank. Walk below or shoot down from the rail. */
+function maintenance(k: Kit, spec: MapSpec): void {
+  const x = -42, w = 3.6, z0 = -6, z1 = 6;
+  k.stairs(x, -13, F, x, z0, 0, w);
+  k.catwalk(x, z0, x, z1, 0, w);
+  k.stairs(x, 13, F, x, z1, 0, w);
+  spec.plan?.decks.push({ x0: x - w / 2, x1: x + w / 2, z0: -13, z1: 13 });
+  for (const z of [z0, 0, z1]) {
+    for (const side of [-1, 1]) {
+      const px = x + side * 1.7;
+      k.ibeam(px, F, z, px, -0.15, z, 0.25, 0.23, 'steelDark', true);
+      k.beam(px, -1.4, z, x, -0.2, z, 0.08, 0.08);
+    }
+    cageLamp(k, x, -0.28, z, 0, -1, 0, 'emissiveRed', 0xff3619, 16, 8);
+  }
+  cageLamp(k, P.x1 - 0.25, 4.2, 0, -1, 0, 0, 'emissiveCyan', 0x76baff, 105, 20);
+}
+
+/** A suspended inspection ring. Its centre is open all the way down from the crane to the landing plate. */
+function inspectionRing(k: Kit): void {
+  const [x, , z] = PRESS.centre, y = 9.7;
+  const g = k.geo;
+  for (let i = 0; i < 16; i++) {
+    k.push(x, y, z, i * Math.PI / 8);
+    const w = 8.2 * Math.tan(Math.PI / 16);
+    g.use('steelDark').tint(...TONE.steel).bevel(8.2, 0, 0, 0.43, 0.45, w + 0.05, 0.09);
+    g.use('hazard').tint(0.65).box(8.64, 0.16, 0, 0.01, 0.12, w - 0.1, FACE.px);
+    k.collide(8.2, 0, 0, 0.43, 0.45, w, 'metal', false);
+    if (i % 2 === 0) {
+      chain(k, 8.2, 0.35, TOP - y, 0, 0.26);
+      g.use('steel').tint(...TONE.steel).bevel(8.2, -0.56, 0, 0.49, 0.16, 1.12, 0.08);
+      g.use('emissiveWhite').tint(1).box(8.2, -0.728, 0, 0.12, 0.01, 0.92, FACE.ny);
+      g.box(8.7, -0.56, 0, 0.01, 0.05, 0.94, FACE.px);
+      k.light(7.6, -1.1, 0, 0xa7dfff, i % 4 === 0 ? 105 : 45, 18);
+    } else {
+      const drop = i % 3 === 0 ? 5.4 : 2.9;
+      chain(k, 8.2, -drop, -0.4, 0, 0.22);
+      hook(k, 8.2, -drop, 0, 1.02, 'z');
+    }
+    k.pop();
+  }
+  // A cold pool on the drop plate and a backlight for the load itself.
+  k.light(x, 3, z, 0x9dcfff, 100, 17);
+  k.light(x, 13, z + 3, GLOW.cold, 95, 14);
+  for (const px of [-83, -45]) {
+    for (const dx of [-4.6, 4.6]) {
+      k.beam(px + dx, 7.9, 20, px + dx, TOP, 20, 0.36, 0.34, 'steelDark');
+      g.use('emissiveRed').tint(1).box(px + dx, 3.8, 15.95, 0.07, 2.6, 0.04, FACE.nz);
+      k.light(px + dx, 1.3, 14.2, 0xff3214, 108, 17);
+    }
+    for (let j = -3; j <= 3; j++) {
+      const sx = px + j * 0.94;
+      g.use('steelDark').tint(...TONE.steel).cyl(sx, 5, 15.94, sx, 2.3 + Math.abs(j) * 0.28, 15.94, 0.42, 0.05, 6, true, true);
+    }
+  }
+  g.tint(1);
+  for (const px of [-73, -41]) cageLamp(k, px, 2.8, FACE_N + 0.25, 0, 0, 1, 'emissiveWhite', GLOW.cold, 65, 16);
+  for (const side of [-1, 1]) {
+    cageLamp(k, FACE_W + 0.3, 1.2, 6 + 6.7 * side, 1, 0, 0, 'emissiveOrange', GLOW.gold, 63, 16);
+  }
+}
+
 export function authorPressHall(k: Kit, spec: MapSpec): void {
   shell(k, spec);
   balcony(k, spec);
@@ -291,6 +352,8 @@ export function authorPressHall(k: Kit, spec: MapSpec): void {
     else if (b.kind === 'pillar') pillar(k, spec, b);
   }
   crane(k);
+  maintenance(k, spec);
+  inspectionRing(k);
   kennels(k);
   exit(k, spec);
   dies(k, spec);

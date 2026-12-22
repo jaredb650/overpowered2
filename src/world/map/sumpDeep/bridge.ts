@@ -3,8 +3,8 @@
  *
  * The chamber is 38 m by 42 m, floor at -8, the boil's surface at -6, roof at +9. The bridge is all grating at 0: a landing
  * inside each door, a 4 m walk between them, a 16 m by 12 m deck in the middle and a valve deck out either side on a 2 m
- * spur. Rails are for looking at and stop nobody, so a dash off the edge goes into the boil. Three tallow mains cross the
- * chamber with their undersides at 7.2, where the Pipe Lurkers hang. All the light comes up from below.
+ * spur. Two doglegs link the valve decks back to opposite landings. Rails are for looking at and stop nobody, so a dash off the edge goes into the boil. Three tallow mains cross the
+ * chamber with their undersides at 7.2, where the Pipe Lurkers hang. Cold light marks the high steel above the boil.
  */
 import * as THREE from 'three';
 import { FACE } from '../../kit/geo';
@@ -128,10 +128,28 @@ function bridge(k: Kit, spec: MapSpec): void {
 
   // Rails round every open edge. They have no collider.
   const r = (...p: number[]) => k.rail(p);
-  for (const L of [LAND_S, LAND_N]) {
-    const inner = L === LAND_S ? L.z0 : L.z1, outer = L === LAND_S ? L.z1 : L.z0;
-    r(L.x0, Y, outer, L.x0, Y, inner, walk.x0, Y, inner);
-    r(L.x1, Y, outer, L.x1, Y, inner, walk.x1, Y, inner);
+  // The near loop swings east to the Howler. The far loop goes west to flank the Butcher.
+  // Leave a break in both sets of rails wherever a player can turn onto a loop.
+  r(LAND_S.x0, Y, LAND_S.z1, LAND_S.x0, Y, LAND_S.z0, walk.x0, Y, LAND_S.z0);
+  r(LAND_S.x1, Y, LAND_S.z1, LAND_S.x1, Y, 18.5);
+  r(LAND_S.x1, Y, 15.5, LAND_S.x1, Y, LAND_S.z0, walk.x1, Y, LAND_S.z0);
+  r(LAND_N.x1, Y, LAND_N.z0, LAND_N.x1, Y, LAND_N.z1, walk.x1, Y, LAND_N.z1);
+  r(LAND_N.x0, Y, LAND_N.z0, LAND_N.x0, Y, -18.5);
+  r(LAND_N.x0, Y, -15.5, LAND_N.x0, Y, LAND_N.z1, walk.x0, Y, LAND_N.z1);
+  for (const side of [-1, 1]) {
+    const x = 25 + side * 14, z = side * 17, end = 25 + side * 4;
+    grating(k, spec, Math.min(end, x - 1.5), z - 1.5, Math.max(end, x + 1.5), z + 1.5);
+    grating(k, spec, x - 1.5, side > 0 ? 3 : -15.5, x + 1.5, side > 0 ? 15.5 : -3);
+    for (const s of [-1, 1]) {
+      const px = x + s * 1.5, pz = z + s * 1.5;
+      r(end, Y, pz, px, Y, pz, px, Y, side * 3, x + s * 3, Y, side * 3);
+      pier(k, x + s * 1.2, z);
+    }
+    // The drum breaks the side lane at its elbow. The inner edge is left open to dash past it.
+    const dx = x + side * 0.75;
+    solid(k, 'steel', dx - 0.55, 0, z - 0.58, dx + 0.55, 1.18, z + 0.58, TONE.pressGreen, 0.12);
+    valve(k, dx, 1.18, z, 'y', 0.33, 'paintRed');
+    cageLamp(k, dx, 0.62, z - side * 0.58, 0, 0, -side, 'emissiveWhite', GLOW.cold, 15, 8);
   }
   r(walk.x0, Y, LAND_S.z0, walk.x0, Y, deck.z1);
   r(walk.x1, Y, LAND_S.z0, walk.x1, Y, deck.z1);
@@ -144,8 +162,10 @@ function bridge(k: Kit, spec: MapSpec): void {
   }
   for (const z of [spurZ0, spurZ1]) {
     const far = z === spurZ0 ? vw.z0 : vw.z1;
-    r(deck.x0, Y, z, vw.x1, Y, z, vw.x1, Y, far, vw.x0, Y, far, vw.x0, Y, 0);
-    r(deck.x1, Y, z, ve.x0, Y, z, ve.x0, Y, far, ve.x1, Y, far, ve.x1, Y, 0);
+    r(deck.x0, Y, z, vw.x1, Y, z, vw.x1, Y, far);
+    r(deck.x1, Y, z, ve.x0, Y, z, ve.x0, Y, far);
+    if (z > 0) r(vw.x1, Y, far, vw.x0, Y, far, vw.x0, Y, vw.z0);
+    else r(ve.x0, Y, far, ve.x1, Y, far, ve.x1, Y, ve.z1);
   }
 
   // Legs, in pairs, braced.
@@ -218,7 +238,36 @@ function overhead(k: Kit): void {
   perch(k, SUMP_DEEP_ANCHORS[P[1]]);
 }
 
-/** The boil lights the chamber from underneath: through the gratings, up the walls, onto the bellies of the mains. */
+/** Two massive chain drums cantilevered over the open wells, seen against cold inspection lights. */
+function winches(k: Kit): void {
+  const g = k.geo;
+  for (const side of [-1, 1]) {
+    const x = 25 + side * 11.8, z = -side * 10.8;
+    for (const s of [-1, 1]) {
+      const pz = z + s * 1.65;
+      k.ibeam(x - 3.2, C.ceil - 0.3, pz, x + 3.2, C.ceil - 0.3, pz, 0.55, 0.4);
+      for (const d of [-1, 1]) k.beam(x + d * 3, C.ceil - 0.4, pz, x, 4.8, pz, 0.18, 0.24, 'steelDark');
+      g.use('steelDark').tint(...TONE.steel).cyl(x, 4.8, pz - 0.16, x, 4.8, pz + 0.16, 2.32, 2.32, 24, true, true);
+      const face = pz + side * 0.2;
+      for (let j = 0; j < 12; j++) {
+        const a = Math.PI * j / 6, dx = Math.cos(a), dy = Math.sin(a);
+        k.beam(x + dx * 0.46, 4.8 + dy * 0.46, face, x + dx * 2.56, 4.8 + dy * 2.56, face, 0.14, 0.14, 'steel');
+      }
+    }
+    g.use('rust').tint(...TONE.tallowPipe).cyl(x, 4.8, z - 2.2, x, 4.8, z + 2.2, 0.65, 0.65, 16, true, true);
+    for (let j = -4; j <= 4; j++) {
+      const pz = z + j * 0.32;
+      g.use('steelDark').tint(...TONE.soot).cyl(x, 4.8, pz - 0.15, x, 4.8, pz + 0.15, 1.58, 1.58, 16, true, true);
+      if (j % 2 === 0) g.cyl(x + side * 1.5, -6.3, pz, x + side * 1.5, 4.8, pz, 0.09, 0.09, 6, false, false);
+    }
+    k.collide(x, 4.8, z, 2.1, 2.1, 1.85, 'metal');
+    cageLamp(k, x, 5.8, z - side * 4, 0, 0, side, 'emissiveCyan', 0x70baff, 120, 17);
+    k.beam(x, 6, z - side * 4, x, C.ceil, z - side * 4, 0.09, 0.09);
+  }
+  g.tint(1);
+  cageLamp(k, 25, 5.9, FACE_N + 0.25, 0, 0, 1, 'emissiveWhite', GLOW.cold, 80, 16);
+}
+
 function lights(k: Kit): void {
   const y = HANG.boilSurface + 1.3;
   for (const [x, z] of [[14, 12], [36, 12], [14, -12], [36, -12]] as const) k.light(x, y, z, GLOW.boil, 110, 24);
@@ -250,6 +299,7 @@ export function authorBridge(k: Kit, spec: MapSpec): void {
   shell(k, spec);
   bridge(k, spec);
   overhead(k);
+  winches(k);
   lights(k);
   shutterLock(k, spec);
 }

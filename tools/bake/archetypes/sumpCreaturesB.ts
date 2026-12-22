@@ -398,10 +398,11 @@ export function clone_haywire(m: Model, sk: Sk, def: ArchetypeDef): Record<strin
   belt(m, sk, under, 1.02, web, steel, { width: 0.026 });
   // What is left of the pouches and the belt kit, and the straps that held the rest.
   pouch(m, land(under, [-0.09, 1.13, 0.4], [0, 0, -1]), web, { bone: B.spine, size: [0.036, 0.046, 0.022] });
-  pouch(m, land(under, [0.4, 0.98, 0.02], [-1, 0, 0]), web, { bone: B.hips, size: [0.028, 0.044, 0.034] });
+  // Cast from inside the hanging arms, or belt gear welds the wrists to the pelvis.
+  pouch(m, land(under, [0.266, 0.98, 0.02], [-1, 0, 0]), web, { bone: B.hips, size: [0.028, 0.044, 0.034] });
   for (const [x, z, L, lean] of [[0.1, 1, 0.19, 0.03], [-0.035, 1, 0.12, -0.015], [-0.215, 0.1, 0.24, -0.02]] as const) {
     const side = Math.abs(z) < 0.5;
-    const h = side ? land(under, [x * 2.2, 1.0, 0.01], [-Math.sign(x), 0, 0]) : land(under, [x, 1.0, z * 0.45], [0, 0, -z]);
+    const h = side ? land(under, [x * 1.24, 1.0, 0.01], [-Math.sign(x), 0, 0]) : land(under, [x, 1.0, z * 0.45], [0, 0, -z]);
     const out: V3 = side ? [Math.sign(x), 0, 0] : [0, 0, z];
     const p0 = add(h, scale(out, 0.02)), p1 = add(h, add(scale(out, 0.034), [lean * 0.4, -L * 0.5, 0])), p2 = add(h, add(scale(out, 0.026), [lean, -L, side ? 0.012 : 0]));
     m.add(band(spline([p0, p1, p2], 8), 0.028, 0.011, out), web, B.hips, { rigid: true });
@@ -491,6 +492,35 @@ export function clone_haywire(m: Model, sk: Sk, def: ArchetypeDef): Record<strin
     tallowRun(m, s2, land(s2, add(toWorld(hang, [0.07, 1.42, 0.16]), [0, 0, 0.2]), [0, 0, -1], 0.4), 0.034, 0.1, B.chest, 2);
     tallowRun(m, s2, land(s2, [-0.1, 0.86, 0.4], [0, 0, -1]), 0.034, 0.07, B.thighR, 2);
     tallowRun(m, s2, land(s2, [0.03, 1.27, -0.4], [0, 0, 1]), 0.04, 0.08, B.chest, 2);
+  }
+
+  // Half of the mould stayed on his back. One untrimmed runner terminates
+  // in a spare hand reaching up beside his helmet. Both arms stay free for the SMG.
+  const socket: V3 = [0.156, 1.506, -0.091];
+  const wrist: V3 = [0.297, 1.72, -0.127];
+  m.add(cone(socket, wrist, 0.097, 0.041), wetRaw, B.chest, { k: 0.025 });
+  m.add(torus(mix(socket, wrist, 0.65), sub(wrist, socket), 0.061, 0.017), carbon, B.chest, { rigid: true });
+  m.add(at(frameE(add(wrist, [0.012, 0.051, 0]), 0, 0.31, -0.27),
+    ellipsoid([0, 0, 0], [0.066, 0.085, 0.031])), resin, B.chest, { k: 0.016 });
+  for (let i = 0; i < 4; i++) {
+    const x = 0.277 + 0.03 * i, y = 1.898 - 0.014 * Math.abs(i - 1);
+    const a: V3 = [x, 1.806, -0.116 - 0.009 * i];
+    const b: V3 = [x + 0.018 * i, y, a[2] + 0.009];
+    m.add(cone(a, b, 0.017, 0.012), resin, B.chest, { k: 0.006 });
+    m.add(cone(b, add(b, [-0.012, i % 2 ? 0.014 : 0.032, 0.046]), 0.013, 0.007), resin, B.chest, { k: 0.005 });
+  }
+  m.add(cone([0.27, 1.76, -0.11], [0.207, 1.805, -0.076], 0.025, 0.014), resin, B.chest, { k: 0.009 });
+  m.add(tube(spline([socket, [0.343, 1.53, -0.157], [0.423, 1.676, -0.18], wrist], 17),
+    0.017, { ribs: 58, ribDepth: 0.003 }), carbon, B.chest, { rigid: true });
+  // Print resin lifting the left side of the helmet, with torn leads down the cheek.
+  m.add(displace(ellipsoid(P(0.09, 0.157, -0.004), [0.077, 0.11, 0.09]),
+    (x, y, z) => fbm(x * 21, y * 16, z * 25, 3) * 0.037, 0.03), wetRaw, B.head, { rigid: true });
+  for (let i = 0; i < 3; i++) {
+    const z = 0.046 - i * 0.041;
+    const a = P(0.035, 0.193, z), b = P(0.157, 0.115, z);
+    m.add(tube(spline([a, P(0.124, 0.243 - i * 0.008, z), b, P(0.172 + i * 0.018, -0.021, 0.05),
+      P(0.09, -0.06 - i * 0.016, 0.091), P(0.042, 0.016, 0.071)], 20), i === 1 ? 0.012 : 0.009),
+      i === 1 ? wornSteel : carbon, B.head, { rigid: true });
   }
 
   const g = CLONE_SOCKETS.goggles;
@@ -622,8 +652,7 @@ export function howler(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Sock
       s.rough += (0.22 - s.rough) * clamp(root);
     },
   };
-  // Final size they span 0.75 m: the longest reaches 0.355 m from the centre line at modelling scale.
-  const REACH = [0.25, 0.3, 0.325, 0.31, 0.27], RISE = [0.055, 0.036, 0.02, 0.008, -0.004], DROOP = [0.03, 0.04, 0.055, 0.065, 0.07];
+  const REACH = [0.352, 0.419, 0.446, 0.394, 0.315], RISE = [0.312, 0.237, 0.136, 0.071, 0.013], DROOP = [-0.05, -0.05, 0.016, 0.072, 0.132];
   for (const s of BOTH) {
     for (let i = 0; i < 5; i++) {
       const y = 1.452 - i * 0.05 + (s > 0 ? 0.006 : 0) * (i % 2 ? 1 : -1);
@@ -635,9 +664,9 @@ export function howler(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Sock
         [s * reach * 0.74, y + rise, 0.246],
       ];
       // They arch out, then the tips curl back and droop, as ribs do.
-      if (!snapped) ctrl.push([s * reach, y + rise - droop * 0.45, 0.236], [s * (reach + 0.03), y + rise - droop, 0.188]);
+      if (!snapped) ctrl.push([s * reach, y + rise - droop * 0.45, 0.236], [s * (reach + 0.03), y + rise - droop, i === 0 ? 0.118 : 0.188]);
       const pts = spline(ctrl, snapped ? 12 : 20);
-      m.add(tube(pts, t => (t > 0.9 && !snapped ? 0.0092 - (t - 0.9) * 0.035 : 0.0145 - t * 0.0058)), ribMat, B.chest, { rigid: true });
+      m.add(tube(pts, t => (t > 0.9 && !snapped ? 0.013 - (t - 0.9) * 0.08 : 0.025 - t * 0.013)), ribMat, B.chest, { rigid: true });
     }
   }
 
@@ -675,6 +704,30 @@ export function howler(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Sock
   const amber: V3 = [def.accent[0], def.accent[1], def.accent[2]];
   paHorn(m, sk, S, amber);
 
+  // Teeth have started growing on the rolled lip of the loudspeaker. Its glowing
+  // voice coil sits deeper than the bite, so the opening stays legible from the side.
+  const bell = HOWLER_SOCKETS.shriek.pos;
+  const bellY = bell[1] / S, bellZ = bell[2] / S;
+  for (const s of BOTH) {
+    const y = bellY + s * (HOWLER_SOCKETS.bellHeight / S / 2 - 0.009);
+    m.add(capsule(P(-0.178, y, bellZ), P(0.178, y, bellZ), 0.017), wetRaw, B.head, { rigid: true });
+    for (let i = -5; i <= 5; i++) {
+      const x = i * 0.034 + 0.008 * s;
+      const h = 0.043 + 0.032 * Math.abs(Math.sin(i * 2.4 + s));
+      m.add(cone(P(x, y, bellZ), P(x * 0.94, y - s * h, bellZ + 0.017), 0.015, 0.002),
+        bone, B.head, { rigid: true });
+    }
+    // Rib tips fan up around the shoulders. The two return cables and a row of
+    // ferrules turn the upper pair into the terminals of a giant tuning fork.
+    const end: V3 = [s * 0.382, 1.808, 0.118];
+    m.add(tube(spline([[s * 0.064, 1.41, -0.054], [s * 0.252, 1.455, -0.12],
+      [s * 0.407, 1.626, -0.049], end], 15), 0.018, { ribs: 65, ribDepth: 0.004 }), rubberMat, B.chest, { rigid: true });
+    m.add(cyl(add(end, [0, -0.05, 0]), add(end, [0, 0.064, 0]), 0.031, 0.006), iron, B.chest, { rigid: true });
+    for (const dy of [0.012, 0.04]) m.add(torus(add(end, [0, dy, 0]), [0, 1, 0], 0.031, 0.006),
+      glow(amber, 0.65), B.chest, { rigid: true });
+  }
+  m.add(torus(P(0, bellY, bellZ - 0.066), [0, 0, 1], 0.049, 0.008), glow(amber, 0.95), B.head, { rigid: true });
+
   // ---- The cable: out of the driver, in at the throat, and down into the open chest. Each length rides one bone, and each
   // joint between them is buried in a grommet, so the head can go right back without the cable parting.
   {
@@ -698,6 +751,8 @@ export function howler(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Sock
   }
 
   const sockets = standardSockets(sk);
+  // The ragged trousers must split above the knees to allow opposite strides.
+  m.cut(rbox([0, 0.364, 0], [0.012, 0.484, 0.255], 0.01), { k: 0.012, mat: rubberMat });
   sockets.speaker = socketAt(B.head, scale(HOWLER_SOCKETS.speaker.pos, 1 / S));
   sockets.shriek = socketAt(B.head, scale(HOWLER_SOCKETS.shriek.pos, 1 / S));
   return sockets;
@@ -1000,8 +1055,8 @@ export function lurker(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Sock
       for (const j of [1, 2]) toes.push(sphere(pts[j]!, 0.0115 - j * 0.001));
       tips.push(pts[3]!);
     }
-    // The big toe, turned in like a thumb.
-    const b0: V3 = [x - s * 0.026, 0.026, 0.11], b1: V3 = [x - s * 0.058, 0.03, 0.158], b2: V3 = [x - s * 0.07, 0.014, 0.196];
+    // The big toe turns inward, with clearance between the two feet at bind.
+    const b0: V3 = [x - s * 0.026, 0.026, 0.11], b1: V3 = [x - s * 0.043, 0.03, 0.158], b2: V3 = [x - s * 0.045, 0.014, 0.196];
     toes.push(tube(spline([b0, b1, b2], 8), t => 0.0135 - t * 0.004), sphere(b1, 0.0135));
     tips.push(b2);
     const whole = blend(0.018, ...parts, blend(0.005, ...toes));
@@ -1115,6 +1170,42 @@ export function lurker(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Sock
 
   // ---- Dark at the ends of the fingers and toes -------------------------------------------------------------------------------
   for (const t of tips) m.paint(sphere(t, 0.03), lurkerDark, 0.04);
+
+  // A drain parasite. The head has grown backwards along the pipe wall.
+  // Its rasp and feelers turn with the snare, leaving a clear bore down the centre.
+  m.add(cone(P(0, 0.139, -0.065), P(0, 0.166, -0.222), 0.08, 0.048), skinM, B.head, { k: 0.038 });
+  m.add(torus(mouth, [0, 0, 1], 0.047, 0.021), wetRaw, B.head, { rigid: true });
+  m.cut(ellipsoid(mouth, [0.04, 0.043, 0.057]), { mat: pit });
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6;
+    const point = (r: number, z: number) => add(mouth, [r * Math.cos(a), r * Math.sin(a), z]);
+    m.add(cone(point(0.044, 0.012), point(0.023, 0.035), 0.009, 0.003), bone, B.head, { rigid: true });
+  }
+  for (const s of BOTH) {
+    for (let i = 0; i < 2; i++) {
+      const end = P(s * (0.17 - i * 0.097), -0.237 - i * 0.097, 0.258 - i * 0.047);
+      m.add(tube(spline([P(s * 0.047, 0, 0.079), P(s * (0.126 - i * 0.05), -0.067, 0.162),
+        P(s * (0.107 - i * 0.064), -0.189, 0.202), end], 16), t => 0.015 - 0.01 * t), lurkerDark, B.head, { rigid: true });
+      m.add(sphere(end, 0.01), eyeMat, B.head, { rigid: true });
+    }
+    // Folded climbing spurs on the scapulae. Each terminates in a hooked foot like
+    // the real hands below. The outer span stays behind the long swinging arms.
+    for (let i = 0; i < 2; i++) {
+      const a: V3 = [s * 0.06, 1.47 - i * 0.107, -0.04];
+      const b: V3 = [s * (0.273 + i * 0.065), 1.768 - i * 0.171, -0.25];
+      const c: V3 = [s * (0.443 + i * 0.095), 1.5 - i * 0.211, -0.078];
+      m.add(cone(a, b, 0.045, 0.024), skinM, B.chest, { k: 0.024 });
+      m.add(torus(mix(a, b, 0.72), sub(b, a), 0.031, 0.011), darkSteel, B.chest, { rigid: true });
+      m.add(sphere(b, 0.039), skinM, B.chest, { rigid: true });
+      m.add(cone(b, c, 0.029, 0.014), lurkerDark, B.chest, { rigid: true });
+      m.add(tube(spline([c, add(c, [s * 0.024, -0.092, 0.05]), add(c, [-s * 0.045, -0.158, 0.118])], 9),
+        t => 0.018 - 0.016 * t), bone, B.chest, { rigid: true });
+    }
+    const { fore, hand } = sk.armBones(s);
+    const a = sk.pos[fore]!, b = sk.pos[hand]!;
+    m.paint(capsule(mix(a, b, 0.6), add(b, [s * 0.06, -0.121, 0]), 0.117), lurkerDark, 0.083);
+    for (const t of [0.43, 0.51]) m.add(torus(mix(a, b, t), sub(b, a), 0.033, 0.01), wornSteel, fore, { rigid: true });
+  }
 
   sockets.tendril = socketAt(B.head, scale(T.pos, 1 / S));
   return sockets;

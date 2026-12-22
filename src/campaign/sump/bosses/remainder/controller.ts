@@ -356,7 +356,7 @@ export interface RemainderHudState {
   readonly scabPlates: number;
   readonly maxScabPlates: 12;
   readonly intakeDamageReduction: number;
-  readonly arms: Readonly<Record<ArmSide, { readonly state: ArmVisualState; readonly health: number; readonly maxHealth: number; readonly activeSegments: number }>>;
+  readonly arms: Readonly<Record<ArmSide, { readonly state: ArmVisualState; readonly cutHealth: number; readonly health: number; readonly maxHealth: number; readonly activeSegments: number }>>;
   readonly visorGlitchLevel: VisorGlitchLevel;
   readonly crown: CrownState;
   readonly core: CoreState;
@@ -1549,14 +1549,19 @@ export class RemainderBossController {
     const intakesBroken = this.intakes.filter((i) => i.state === 'broken').length;
     const brakesDestroyed = this.brakes.filter((b) => b.state === 'destroyed').length;
     const p1Frac = this.intakes.reduce((sum, i) => sum + i.health, 0) / (3 * this.config.intakeMaxHealth);
-    const p2Frac = (this.arms.L.health + this.arms.R.health) / (2 * this.config.armMaxHealth);
+    // One sever per side clears this phase. The remaining stump can still attack but is no longer required.
+    const cutHealth = (a: ArmInternal) => a.severCount || a.visualState === 'dead' || this.phase === 'open_lid'
+      ? 0 : Math.max(0, this.config.armSeverDamageThreshold - a.poolSinceLastSever);
+    const left = cutHealth(this.arms.L), right = cutHealth(this.arms.R);
+    const p2Frac = (left + right) / (2 * this.config.armSeverDamageThreshold);
+    const brakeFrac = this.brakes.reduce((sum, b) => sum + b.health / b.maxHealth, 0) / 2;
     const p3Frac = this.coreHealth / this.config.coreMaxHealth;
     const overallProgress =
       this.phase === 'dead'
         ? 0
         : this.phase === 'dormant'
           ? 1
-          : clamp((p1Frac + p2Frac + p3Frac) / 3, 0, 1);
+          : clamp((p1Frac + p2Frac + 0.4 * brakeFrac + 0.6 * p3Frac) / 3, 0, 1);
 
     return {
       bossId: this.bossId,
@@ -1572,12 +1577,14 @@ export class RemainderBossController {
       arms: {
         L: {
           state: this.arms.L.visualState,
+          cutHealth: left,
           health: this.arms.L.health,
           maxHealth: this.arms.L.maxHealth,
           activeSegments: this.arms.L.activeSegments,
         },
         R: {
           state: this.arms.R.visualState,
+          cutHealth: right,
           health: this.arms.R.health,
           maxHealth: this.arms.R.maxHealth,
           activeSegments: this.arms.R.activeSegments,

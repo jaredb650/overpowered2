@@ -2622,10 +2622,10 @@ export class DamageModel {
       explosionId: d.explosionId ?? null,
     };
     // Audio needs his voice after the soldier has left the roster, including on a guest watching somebody else's kill.
-    const humanVoice = e.def.voice.die === 'vox_dying_human' && !e.machine && !e.isBoss;
+    const humanVoice = (e.def.voice.die === 'vox_dying_human' || e.def.voice.die === 'sump_clone_die') && !e.machine && !e.isBoss;
     if (humanVoice) ctx.events.emit('enemy:deathVoice', e);
     // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
-    if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && !splatGore?.head && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
+    if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && !splatGore?.head && humanVoice) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
     else if (!headshot && !splatGore?.head && !((body?.dyingFrom ?? Infinity) < this.w.now)
       && !seizureVoice(ctx.gore, e)) say(e, this.w, e.def.voice.die, 0.7);
@@ -3060,7 +3060,7 @@ export class DamageModel {
     if (e.poise >= e.def.poise * e.maxHealth) {
       e.poise = 0;
       this.stagger(e, d.type === 'explosive' ? 0.75 : 0.5);
-    } else if (!armoured) this.cryOut(e);
+    } else if (!armoured && amount > 0) this.cryOut(e);
   }
 
   private readonly adjusting: Enemy[] = [];

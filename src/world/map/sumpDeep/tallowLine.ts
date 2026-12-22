@@ -280,6 +280,8 @@ function shroud(k: Kit, x: number, z: number): void {
   if (!dark && k.rng() < 0.3) stain(k, x + k.rand(-0.15, 0.15), Y, z + k.rand(-0.15, 0.15), k.rand(0.2, 0.42), k.rand(0.2, 0.42), [0.2, 0.06, 0.05]);
 }
 
+const PENS = [[8, -30], [-2, -36], [-18, -30], [-26, -36], [-34, -30], [-42, -36]] as const;
+
 function hangings(k: Kit): void {
   const A = SUMP_ANCHORS.deep;
   const hoist = SUMP_DEEP_ANCHORS[A.tallowHoistPoint].at;
@@ -287,6 +289,7 @@ function hangings(k: Kit): void {
   /** Places on a rail that stay empty: under a Lurker, under the hoist, and where a Stalker will stand. */
   const keepClear = (x: number, z: number): boolean =>
     [hoist, ...perches].some(p => Math.abs(p[2] - z) < 0.5 && Math.abs(p[0] - x) < 1.2)
+    || PENS.some(([px, pz]) => px === x && pz === z)
     || STALKER_MARKS.some(m => Math.abs(m[0] - x) < 0.9 && Math.abs(m[2] - z) < 1.3);
   for (const z of [MEAT_RAIL.northZ, MEAT_RAIL.southZ]) {
     for (let x = MEAT_RAIL.x0 + 2; x <= MEAT_RAIL.x1 - 2; x += 2) if (!keepClear(x, z)) shroud(k, x, z);
@@ -465,9 +468,37 @@ function pumpRoom(k: Kit): void {
   pane(k, HALL_WINDOW);
 }
 
+/** Paired transfer cages split the shrouds into short pens with two narrow outside lanes.
+ * Opaque lower baffles stop fire. An unlit rack of hooks combs the air above each one. */
+function transferPens(k: Kit, spec: MapSpec): void {
+  const g = k.geo;
+  for (const [x, z] of PENS) {
+    const x0 = x - 0.62, x1 = x + 0.62, z0 = z - 1.34, z1 = z + 1.34;
+    solid(k, 'steel', x0, Y, z0, x1, 1.35, z1, TONE.shroudDark, 0.1);
+    spec.plan?.blocks.push({ x0, z0, x1, z1 });
+    for (const s of [-1, 1]) {
+      const pz = z + s * 1.22;
+      k.ibeam(x, 1.35, pz, x, RAIL_Y, pz, 0.24, 0.24, 'steelDark', true);
+      k.beam(x, 2.8, pz, x, 4.1, z, 0.1, 0.1);
+      g.use('paintWhite').tint(...TONE.frost).box(x, 1.07, pz, 0.63, 0.06, 0.11, FACE.px | FACE.nx);
+    }
+    k.beam(x, 3.85, z0, x, 3.85, z1, 0.14, 0.12, 'steelDark', true);
+    for (let j = -2; j <= 2; j++) hook(k, x, 3.76, z + j * 0.42, 0.48 + (j % 2) * 0.12, 'x');
+    g.tint(1);
+  }
+  // Centre drain disappears into black. Only the two jambs and their reflection stay lit.
+  for (const s of [-1, 1]) {
+    const pz = T.midZ + 1.7 * s;
+    g.use('emissiveOrange').tint(1).box(T.x0 + 0.75, 1.5, pz, 0.015, 1.38, 0.035, FACE.px);
+    g.use('steel').tint(...TONE.steel).box(T.x0 + 3, 0.01, pz, 2.25, 0.008, 0.09, FACE.py);
+  }
+  g.tint(1);
+}
+
 export function authorTallowLine(k: Kit, spec: MapSpec): void {
   hall(k, spec);
   conveyor(k);
+  transferPens(k, spec);
   hangings(k);
   hoist(k);
   const P = SUMP_ANCHORS.deep.lurkerPerches;

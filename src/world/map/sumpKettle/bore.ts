@@ -116,7 +116,7 @@ function shaft(k: Kit): void {
 function rim(k: Kit): void {
   const g = k.geo;
   const y = BORE.y1, outer = 44;
-  const rings = [BORE.radius, 19, 26, 34, outer];
+  const rings = [BORE.radius, 19, 26, 34, outer, 70, 110, 155];
   const t = Math.tan((STEP / 2) * RAD);
   for (let i = 0; i < FACES; i++) {
     onRay(k, i * STEP, () => {
@@ -129,6 +129,27 @@ function rim(k: Kit): void {
       // Kerb at the lip, low enough to step over, and a hazard band behind it.
       use(k, 'concrete', TINT.cold, 0.8).bevel(BORE.radius + 0.3, y + 0.22, 0, 0.3, 0.22, (BORE.radius + 0.6) * t, 0.06);
       use(k, 'hazard', [1, 1, 1], 0.7).box(BORE.radius + 1.1, y + 0.012, 0, 0.35, 0.001, (BORE.radius + 1.1) * t, FACE.py);
+      // Beyond the playable collar the flyby sees the same terraced quarry all the way to the horizon.
+      for (let j = 0; j < 3; j++) {
+        const r = 105 + 12 * j;
+        use(k, 'concreteDark', TINT.coldDark, 0.54 + j * 0.1).box(r, y + j * 4, 0, 6.1, 4.2, (r + 6) * t);
+      }
+      if (i % 3 === 0) {
+        const r = 66 + (i % 5) * 6;
+        const height = 12 + 5 * (i % 4);
+        use(k, 'steelDark', TINT.coldDark).box(r, y + 3, 0, 5, 3, 8);
+        g.use('emissiveOrange').tint(0.7).box(r - 5.03, y + 4, 0, 0.03, 0.16, 7.1);
+        for (const dz of [-4, 4]) {
+          use(k, 'steel', TINT.cold).cyl(r, y + 6, dz, r, y + height, dz, 1.6, 1.25, 12, true, true);
+          g.use('emissiveOrange').tint(1).cyl(r, y + height - 0.4, dz, r, y + height, dz, 1.3, 1.3, 12, true, true);
+        }
+      }
+      // A line of sodium markers on the haul road below the helicopter.
+      for (let j = 0; j < 3; j++) {
+        const r = 38 + j * 24;
+        use(k, 'steelDark', TINT.coldDark).box(r, y + 1, 0, 0.16, 1, 0.16);
+        g.use('emissiveOrange').tint(1).box(r, y + 2.15, 0, 0.21, 0.15, 0.21);
+      }
       // Outer face, so the pit floor has an edge from the air.
       use(k, 'concreteDark', TINT.coldDark, 0.7);
       face(g, [outer, y - 2, -outer * t], [outer, y - 2, outer * t], [outer, y, outer * t], [outer, y, -outer * t], [outer + 30, y, 0]);

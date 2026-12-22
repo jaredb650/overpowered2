@@ -12,6 +12,79 @@ walls: no text, logos or existing artwork. 39 pictures were generated: 34 kept, 
 or a mark too close to the frame's edge). They were cleaned, cropped, scaled and packed by `tools/craters/pack.py`; the
 sources stay out of git. `docs/notes/fx.md`, "Craters".
 
+## The Sump creature sounds
+
+The 198 mono takes in `public/audio/sfx/sump` use 29 source recordings generated with ElevenLabs Sound
+Generation v2 on the owner's account (2026-12-21). Each cue has three edits layered from different sections
+of the recordings. Sources include obstructed breathing, predator growls, chain, wire and an industrial press.
+
+- `hound_hunt_1.mp3`, `hound_hunt_2.mp3`, `hound_hunt_3.mp3`,
+  `hound_sight_1.mp3`, `hound_sight_2.mp3`, `hound_sight_3.mp3`,
+  `hound_hurt_1.mp3`, `hound_hurt_2.mp3`, `hound_hurt_3.mp3`,
+  `hound_die_1.mp3`, `hound_die_2.mp3`, `hound_die_3.mp3`,
+  `hound_maul_1.mp3`, `hound_maul_2.mp3`, `hound_maul_3.mp3`,
+  `hound_push_1.mp3`, `hound_push_2.mp3`, `hound_push_3.mp3`,
+  `hound_leap_1.mp3`, `hound_leap_2.mp3`, `hound_leap_3.mp3`,
+  `hound_bite_1.mp3`, `hound_bite_2.mp3`, `hound_bite_3.mp3`.
+- `spitter_hunt_1.mp3`, `spitter_hunt_2.mp3`, `spitter_hunt_3.mp3`,
+  `spitter_sight_1.mp3`, `spitter_sight_2.mp3`, `spitter_sight_3.mp3`,
+  `spitter_hurt_1.mp3`, `spitter_hurt_2.mp3`, `spitter_hurt_3.mp3`,
+  `spitter_die_1.mp3`, `spitter_die_2.mp3`, `spitter_die_3.mp3`,
+  `spitter_swipe_1.mp3`, `spitter_swipe_2.mp3`, `spitter_swipe_3.mp3`,
+  `spitter_fill_1.mp3`, `spitter_fill_2.mp3`, `spitter_fill_3.mp3`,
+  `spitter_spit_1.mp3`, `spitter_spit_2.mp3`, `spitter_spit_3.mp3`.
+- `butcher_hunt_1.mp3`, `butcher_hunt_2.mp3`, `butcher_hunt_3.mp3`,
+  `butcher_sight_1.mp3`, `butcher_sight_2.mp3`, `butcher_sight_3.mp3`,
+  `butcher_hurt_1.mp3`, `butcher_hurt_2.mp3`, `butcher_hurt_3.mp3`,
+  `butcher_die_1.mp3`, `butcher_die_2.mp3`, `butcher_die_3.mp3`,
+  `butcher_blade_1.mp3`, `butcher_blade_2.mp3`, `butcher_blade_3.mp3`,
+  `butcher_cleave_1.mp3`, `butcher_cleave_2.mp3`, `butcher_cleave_3.mp3`,
+  `butcher_hook_1.mp3`, `butcher_hook_2.mp3`, `butcher_hook_3.mp3`,
+  `butcher_drag_1.mp3`, `butcher_drag_2.mp3`, `butcher_drag_3.mp3`,
+  `butcher_step_1.mp3`, `butcher_step_2.mp3`, `butcher_step_3.mp3`.
+- `bloater_hunt_1.mp3`, `bloater_hunt_2.mp3`, `bloater_hunt_3.mp3`,
+  `bloater_sight_1.mp3`, `bloater_sight_2.mp3`, `bloater_sight_3.mp3`,
+  `bloater_hurt_1.mp3`, `bloater_hurt_2.mp3`, `bloater_hurt_3.mp3`,
+  `bloater_die_1.mp3`, `bloater_die_2.mp3`, `bloater_die_3.mp3`,
+  `bloater_slam_1.mp3`, `bloater_slam_2.mp3`, `bloater_slam_3.mp3`,
+  `bloater_thump_1.mp3`, `bloater_thump_2.mp3`, `bloater_thump_3.mp3`,
+  `bloater_step_1.mp3`, `bloater_step_2.mp3`, `bloater_step_3.mp3`.
+- `clone_hunt_1.mp3`, `clone_hunt_2.mp3`, `clone_hunt_3.mp3`,
+  `clone_sight_1.mp3`, `clone_sight_2.mp3`, `clone_sight_3.mp3`,
+  `clone_hurt_1.mp3`, `clone_hurt_2.mp3`, `clone_hurt_3.mp3`,
+  `clone_die_1.mp3`, `clone_die_2.mp3`, `clone_die_3.mp3`,
+  `clone_dodge_1.mp3`, `clone_dodge_2.mp3`, `clone_dodge_3.mp3`,
+  `clone_lock_1.mp3`, `clone_lock_2.mp3`, `clone_lock_3.mp3`.
+- `howler_hunt_1.mp3`, `howler_hunt_2.mp3`, `howler_hunt_3.mp3`,
+  `howler_sight_1.mp3`, `howler_sight_2.mp3`, `howler_sight_3.mp3`,
+  `howler_hurt_1.mp3`, `howler_hurt_2.mp3`, `howler_hurt_3.mp3`,
+  `howler_die_1.mp3`, `howler_die_2.mp3`, `howler_die_3.mp3`,
+  `howler_rake_1.mp3`, `howler_rake_2.mp3`, `howler_rake_3.mp3`,
+  `howler_claw_1.mp3`, `howler_claw_2.mp3`, `howler_claw_3.mp3`,
+  `howler_ward_1.mp3`, `howler_ward_2.mp3`, `howler_ward_3.mp3`.
+- `lurker_hunt_1.mp3`, `lurker_hunt_2.mp3`, `lurker_hunt_3.mp3`,
+  `lurker_sight_1.mp3`, `lurker_sight_2.mp3`, `lurker_sight_3.mp3`,
+  `lurker_hurt_1.mp3`, `lurker_hurt_2.mp3`, `lurker_hurt_3.mp3`,
+  `lurker_die_1.mp3`, `lurker_die_2.mp3`, `lurker_die_3.mp3`,
+  `lurker_rake_1.mp3`, `lurker_rake_2.mp3`, `lurker_rake_3.mp3`,
+  `lurker_slash_1.mp3`, `lurker_slash_2.mp3`, `lurker_slash_3.mp3`,
+  `lurker_cling_1.mp3`, `lurker_cling_2.mp3`, `lurker_cling_3.mp3`,
+  `lurker_drop_1.mp3`, `lurker_drop_2.mp3`, `lurker_drop_3.mp3`,
+  `lurker_leap_1.mp3`, `lurker_leap_2.mp3`, `lurker_leap_3.mp3`.
+- `misprint_wake_1.mp3`, `misprint_wake_2.mp3`, `misprint_wake_3.mp3`,
+  `misprint_sweep_1.mp3`, `misprint_sweep_2.mp3`, `misprint_sweep_3.mp3`,
+  `misprint_double_1.mp3`, `misprint_double_2.mp3`, `misprint_double_3.mp3`,
+  `misprint_grab_1.mp3`, `misprint_grab_2.mp3`, `misprint_grab_3.mp3`,
+  `misprint_sling_1.mp3`, `misprint_sling_2.mp3`, `misprint_sling_3.mp3`,
+  `misprint_fly_1.mp3`, `misprint_fly_2.mp3`, `misprint_fly_3.mp3`,
+  `misprint_flare_1.mp3`, `misprint_flare_2.mp3`, `misprint_flare_3.mp3`,
+  `misprint_feed_1.mp3`, `misprint_feed_2.mp3`, `misprint_feed_3.mp3`,
+  `misprint_repair_1.mp3`, `misprint_repair_2.mp3`, `misprint_repair_3.mp3`,
+  `misprint_hurt_1.mp3`, `misprint_hurt_2.mp3`, `misprint_hurt_3.mp3`,
+  `misprint_die_1.mp3`, `misprint_die_2.mp3`, `misprint_die_3.mp3`,
+  `misprint_split_1.mp3`, `misprint_split_2.mp3`, `misprint_split_3.mp3`,
+  `misprint_slam_1.mp3`, `misprint_slam_2.mp3`, `misprint_slam_3.mp3`.
+
 ## Movement and combat foley
 
 Generated with ElevenLabs Sound Generation on the owner's account on 2026-12-19. The 79 files in

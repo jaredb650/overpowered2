@@ -6,7 +6,7 @@
  *   THE FLARE LINE       a pipe gallery 80 m by 8 m running east, with pipe bays down both sides. A tallow main bursts
  *                        28 m in and the fire cuts two Bailiffs off. The dead flare crew and The Kiln lie at the far
  *                        end, where the gallery turns north.
- *   ABATTOIR BRIDGE      a chamber 38 m by 42 m of boiling biomass 6 m down, crossed by one catwalk with a deck in the
+ *   ABATTOIR BRIDGE      a chamber 38 m by 42 m of boiling biomass 6 m down, crossed by a central walk with a deck in the
  *                        middle and a valve deck either side. The first Pipe Lurkers hang from the pipes overhead; a
  *                        Hook Butcher holds the shutter at the far end.
  *   THE TALLOW LINE      70 m by 14 m and 10 m tall, running west under a carcass conveyor. Eight ceiling lamps, 8 m
@@ -149,7 +149,7 @@ export const PRESS = {
 
 export const SPACES: readonly Space[] = [
   sp('landing', 'LIFT LANDING', S.flareLine, -76, 34, FLARE.x0, 46, LV.floor, CEIL.gallery),
-  sp('flare', 'THE FLARE LINE', S.flareLine, FLARE.x0, FLARE.z0, FLARE.x1, FLARE.z1, LV.floor, CEIL.gallery),
+  sp('flare', 'THE FLARE LINE', S.flareLine, FLARE.x0, 31, FLARE.x1, 47, LV.floor, CEIL.gallery),
   sp('corner', 'FAR CORNER', S.flareLine, 20, 20, 30, 44, LV.floor, CEIL.gallery),
   sp('chamber', 'ABATTOIR BRIDGE', S.abattoirBridge, CHAMBER.x0, CHAMBER.z0, CHAMBER.x1, CHAMBER.z1, HANG.sumpFloor, CEIL.chamber),
   sp('shutterlock', 'SHUTTER LOCK', S.abattoirBridge, 20, -40, 30, CHAMBER.z0, LV.floor, CEIL.gallery),
@@ -162,11 +162,11 @@ export const SPACES: readonly Space[] = [
 
 const blk = (kind: Block['kind'], id: string, x0: number, z0: number, x1: number, z1: number, y1: number, y0 = 0): Block => ({ id, kind, x0, z0, x1, z1, y0, y1 });
 
-/** Pipe bays off the Flare Line, alternating sides every 16 m: 3 m deep, somewhere to stand out of the fire. */
+/** Pipe bays off the Flare Line. The two deeper north bays open onto one service return. */
 export const PIPE_BAYS: readonly Block[] = [
   blk('bay', 'bay_n1', -50, 33, -44, 36, CEIL.gallery), blk('bay', 'bay_s1', -42, 44, -36, 47, CEIL.gallery),
-  blk('bay', 'bay_n2', -18, 33, -12, 36, CEIL.gallery), blk('bay', 'bay_s2', -10, 44, -4, 47, CEIL.gallery),
-  blk('bay', 'bay_n3', 6, 33, 12, 36, CEIL.gallery),
+  blk('bay', 'bay_n2', -18, 31, -12, 36, CEIL.gallery), blk('bay', 'bay_s2', -10, 44, -4, 47, CEIL.gallery),
+  blk('bay', 'bay_n3', 6, 31, 12, 36, CEIL.gallery),
 ];
 
 /** What stands on the Press Hall floor: the two presses along the south wall and four roof pillars round the hook. */
@@ -272,16 +272,16 @@ const tz = (section: SumpSectionId, note: string, z: Zone): SectionZone => ({ ..
 
 export const TRIGGERS = {
   flareEnter: tz(S.flareLine, 'Off the lift into the gallery: the pilot light turns the far corner.', zone(-60, FLARE.z0, -50, FLARE.z1, -1, 5)),
-  flareSpill: tz(S.flareLine, 'The player has passed the main: burst it behind them.', zone(-24, FLARE.z0, -14, FLARE.z1, -1, 5)),
-  flareCrew: tz(S.flareLine, 'At the dead flare crew.', zone(8, FLARE.z0, 20, FLARE.z1, -1, 5)),
-  bridgeEnter: tz(S.abattoirBridge, 'Onto the south catwalk: the first Lurker drops behind.', zone(21, 10, 29, 20, -1, 6)),
-  bridgeDeck: tz(S.abattoirBridge, 'On the middle deck: the Howler, the Butcher\'s hook.', zone(17, -6, 33, 6, -1, 6)),
+  flareSpill: tz(S.flareLine, 'The player has passed the main: burst it behind them.', zone(-24, 31, 30, 47, -1, 6)),
+  flareCrew: tz(S.flareLine, 'At the dead flare crew.', zone(8, 20, 30, 47, -1, 6)),
+  bridgeEnter: tz(S.abattoirBridge, 'Onto the south catwalk: the first Lurker drops behind.', zone(7, -21, 43, 19.5, -1, 9)),
+  bridgeDeck: tz(S.abattoirBridge, 'On the middle deck: the Howler, the Butcher\'s hook.', zone(7, -21, 43, 6, -1, 9)),
   boil: tz(S.abattoirBridge, 'In the boil: it kills.', zone(CHAMBER.x0, CHAMBER.z0, CHAMBER.x1, CHAMBER.z1, HANG.sumpFloor, HANG.boilSurface)),
-  tallowEnter: tz(S.tallowBlackout, 'Into the Tallow Line: all eight lamps are on.', zone(10, TALLOW.z0, 20, TALLOW.z1, -1, 6)),
-  blackoutStart: tz(S.tallowBlackout, '18 m in: "We do not use it." Lamp 1 goes.', zone(-4, TALLOW.z0, 8, TALLOW.z1, -1, 6)),
-  tallowEnd: tz(S.tallowBlackout, 'At the Cage door, alone.', zone(TALLOW.x0, TALLOW.z0, -42, TALLOW.z1, -1, 6)),
-  cage: tz(S.theCage, 'In the Cage.', zone(CAGE.x0, CAGE.z0, CAGE.x1, CAGE.z1, -1, 3.6)),
-  pressEnter: tz(S.pressHall, 'Through the blast door into the Press Hall.', zone(PRESS.x0, PRESS.z0, PRESS.x1, PRESS.z1, LV.pressFloor - 1, CEIL.press)),
+  tallowEnter: tz(S.tallowBlackout, 'Into the Tallow Line: all eight lamps are on.', zone(TALLOW.x0, TALLOW.z0, 19.5, TALLOW.z1, -1, CEIL.line)),
+  blackoutStart: tz(S.tallowBlackout, '18 m in: "We do not use it." Lamp 1 goes.', zone(TALLOW.x0, TALLOW.z0, 2, TALLOW.z1, -1, CEIL.line)),
+  tallowEnd: tz(S.tallowBlackout, 'At the Cage door, alone.', zone(CAGE.x0, TALLOW.z0, -42, TALLOW.z1, -1, CEIL.line)),
+  cage: tz(S.theCage, 'In the Cage.', zone(CAGE.x0, CAGE.z0, CAGE.x1 - 0.6, CAGE.z1, -1, CAGE.ceil)),
+  pressEnter: tz(S.pressHall, 'Through the blast door into the Press Hall.', zone(PRESS.x0, PRESS.z0 + 1, PRESS.x1, PRESS.z1, LV.pressFloor - 1, CEIL.press)),
   pressArena: tz(S.pressHall, 'The whole hall.', zone(PRESS.x0, PRESS.z0, PRESS.x1, PRESS.z1, LV.pressFloor - 1, CEIL.press)),
   handoff: tz(S.pressHall, 'In the bulkhead tunnel: hand off to sump_kettle.', zone(-100, 2, -96, 10, LV.pressFloor - 1, 1)),
 } as const satisfies Record<string, SectionZone>;
@@ -334,5 +334,5 @@ export const ROUTE: readonly { readonly section: SumpSectionId; readonly gate: k
   { section: S.abattoirBridge, gate: 'tallowShutter', path: [[25, 0, 17], [25, 0, 0], [25, 0, -22]] },
   { section: S.tallowBlackout, gate: 'cageDoor', path: [[25, 0, -26], [24, 0, -33], [2, 0, -33], [-50, 0, -33]] },
   { section: S.theCage, gate: 'cageExit', path: [[-53, 0, -33], [-57, 0, -32], [-57, 0, -26]] },
-  { section: S.pressHall, gate: 'pressExit', path: [[-57, 0, -23], [-57, 0, -15], [-43, LV.pressFloor, -10], [-48, LV.pressFloor, 6], [-78, LV.pressFloor, 6], [-96, LV.pressFloor, 6], [-99, LV.pressFloor, 6]] },
+  { section: S.pressHall, gate: 'pressExit', path: [[-57, 0, -23], [-57, 0, -15], [-46, 0, -15.8], [-39, LV.pressFloor, -15.8], [-37, LV.pressFloor, -6], [-37, LV.pressFloor, -3], [-46, LV.pressFloor, -3], [-46, LV.pressFloor, 6], [-78, LV.pressFloor, 6], [-96, LV.pressFloor, 6], [-99, LV.pressFloor, 6]] },
 ];

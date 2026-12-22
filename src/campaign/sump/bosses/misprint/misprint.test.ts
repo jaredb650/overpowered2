@@ -465,6 +465,22 @@ describe('MisprintBossController — REPAIR winch healing & limb regrowth', () =
 });
 
 describe('MisprintBossController — TETHER sling & permanent unslung knuckle-walking', () => {
+  it('opens the live encounter with the warned west-rail pass before pursuing the player', () => {
+    const warn = vi.fn(), first = vi.fn();
+    const boss = new MisprintBossController({ hooks: { onSlingTelegraph: warn, onFirstTetherSling: first } });
+    boss.startEncounter();
+    const player = new THREE.Vector3(2, 0, 16);
+    boss.update(3.3, player);
+    expect(boss.currentMove).toBe('sling_windup');
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      laneId: 'lane_mid', from: new THREE.Vector3(0, 0, 3), to: new THREE.Vector3(-24, 0, 3),
+    }));
+    expect(first).not.toHaveBeenCalled();
+    boss.update(1.6, player);
+    expect(first).toHaveBeenCalledOnce();
+    expect(boss.currentMove).toBe('sling_land');
+  });
+
   it('executes sling_windup -> sling_fly -> sling_land, emits 8->6 Bailiff hook once, and drops permanently unslung on cut', () => {
     const moveHistory: MisprintMoveName[] = [];
     const firstSlingEvents: FirstTetherSlingEvent[] = [];

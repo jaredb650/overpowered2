@@ -45,11 +45,11 @@ export const SUMP_WORKS_LIGHT_CELL = 1;
 export const SUMP_WORKS_ATMOSPHERE = 'night' as const;
 
 /** Every flat a foot can stand on. The four negative ones are the Drop's landings and its floor. */
-export const LV = { shaftFloor: -32, landingNE: -24, landingNW: -16, landingSW: -7, floor: 0, catwalk: 4.5 } as const;
+export const LV = { shaftFloor: -32, landingNE: -24, landingNW: -16, landingSW: -7, floor: 0, sorter: 3.2, catwalk: 4.5, vatLid: 4.6 } as const;
 export const SUMP_WORKS_LEVELS: readonly number[] = Object.values(LV);
 export const CEIL = { airlock: 4.5, gallery: 5, yard: 8, hall: 10, wing: 10, shaft: 6 } as const;
 /** Things overhead. */
-export const HANG = { craneRail: 8.4, winch: 7, misprint: 5, vatTop: 4.6 } as const;
+export const HANG = { craneRail: 8.4, winch: 7, misprint: 5, vatTop: LV.vatLid } as const;
 /** Below the lift pit: a body here has left the map. */
 export const SUMP_WORKS_FELL_OUT_Y = -38;
 /** The middle of the Sorting Yard. */
@@ -215,20 +215,26 @@ export const HALL_LANES: readonly { readonly id: string; readonly from: Vec3; re
   { id: 'lane_south', from: [-24, 0, 13], to: [24, 0, 13] },
 ];
 
-/** The six cracked vats on the wing floor (centre and radius). The Haywire Clones come out of these. */
-export const BREACH_VATS: readonly { readonly id: string; readonly at: Vec3; readonly radius: number }[] = [
-  { id: 'breach_vat_1', at: [16, 0, -56], radius: 4 }, { id: 'breach_vat_2', at: [16, 0, -34], radius: 4 },
-  { id: 'breach_vat_3', at: [-3, 0, -56], radius: 4 }, { id: 'breach_vat_4', at: [-3, 0, -34], radius: 4 },
-  { id: 'breach_vat_5', at: [-22, 0, -56], radius: 4 }, { id: 'breach_vat_6', at: [-22, 0, -34], radius: 4 },
-];
+/** The mission uses `at` as the squad spawn, on the wet floor outside the rupture.
+ * Keep the tank's axis separate so the nav search cannot put clones inside the vessel. */
+const breachVat = (id: string, x: number, z: number) => {
+  const radius = 4;
+  const facing = z < (WING.z0 + WING.z1) / 2 ? 1 : -1;
+  return { id, centre: [x, LV.floor, z] as Vec3, at: [x, LV.floor, z + facing * (radius + 2.5)] as Vec3, radius };
+};
+export const BREACH_VATS = [
+  breachVat('breach_vat_1', 16, -56), breachVat('breach_vat_2', 16, -34),
+  breachVat('breach_vat_3', -3, -56), breachVat('breach_vat_4', -3, -34),
+  breachVat('breach_vat_5', -22, -56), breachVat('breach_vat_6', -22, -34),
+] as const;
 
 /** Filtration catwalks over the wing, 4.5 m up: one spine east to west, two spurs across it, a stair at each end of the spine. */
 export const CATWALKS: readonly Block[] = [
   blk('catwalk', 'spine', -30, -46.5, 24, -43.5, LV.catwalk, LV.catwalk - 0.3),
   blk('catwalk', 'spur_east', 5, -62, 8, -28, LV.catwalk, LV.catwalk - 0.3),
   blk('catwalk', 'spur_west', -14, -62, -11, -28, LV.catwalk, LV.catwalk - 0.3),
-  blk('stair', 'stair_east', 24, -46.5, 27, -40, LV.catwalk),
-  blk('stair', 'stair_west', -33, -50, -30, -43.5, LV.catwalk),
+  blk('stair', 'stair_east', 24, -46.5, 27.4, -37, LV.catwalk),
+  blk('stair', 'stair_west', -33.5, -53, -30, -43.5, LV.catwalk),
 ];
 
 // ------------------------------------------------------------------------------------------------
@@ -251,9 +257,9 @@ export const SUMP_WORKS_ANCHORS: Readonly<Record<WorksAnchorId, Anchor>> = {
   [A.dropRampBreak]: { at: RAMP_BREAK.nearLip, yaw: FACE.north, radius: 2.5, note: 'The near lip of the 18 m break in the west leg.' },
   [A.dropStairEntry]: { at: [-52.5, LV.floor, -34], yaw: FACE.west, radius: 1.5, note: 'Top of the Bailiffs\' stair tower, off the top landing.' },
   [A.dropBailiffFall]: { at: BAILIFF_FALL.from, yaw: FACE.north, radius: 1, note: 'The stair rail the sixth Bailiff goes over. See BAILIFF_FALL for where he lands.' },
-  [A.dropSpitterPerch1]: { at: [-70, -4, -68.8], yaw: FACE.south, radius: 1.5, note: 'Ledge high on the north wall, 14 m above the north leg.' },
-  [A.dropSpitterPerch2]: { at: [-45.2, -10, -54], yaw: FACE.west, radius: 1.5, note: 'Ledge on the east wall, 17 m above the east leg.' },
-  [A.dropSpitterPerch3]: { at: [-60, -13, -68.8], yaw: FACE.south, radius: 1.5, note: 'Ledge lower on the north wall, 8 m above the north leg.' },
+  [A.dropSpitterPerch1]: { at: [-70, -4, -64], yaw: FACE.south, radius: 1.5, note: 'Ledge high on the north wall, 14 m above the north leg.' },
+  [A.dropSpitterPerch2]: { at: [-50, -10, -54], yaw: FACE.west, radius: 1.5, note: 'Ledge on the east wall, 17 m above the east leg.' },
+  [A.dropSpitterPerch3]: { at: [-60, -13, -64], yaw: FACE.south, radius: 1.5, note: 'Ledge lower on the north wall, 8 m above the north leg.' },
   [A.freightLift]: { at: LIFT.centre, yaw: FACE.east, radius: 5, note: 'The freight lift car in the middle of the shaft floor.' },
 };
 
@@ -282,13 +288,13 @@ export const SUMP_WORKS_PLACES = {
 
 /** Weapon racks on this map. */
 export const SUMP_WORKS_RACKS = {
-  [SUMP_RACKS.vatResupply]: { at: [47, LV.floor, -8], yaw: FACE.west, radius: 2, note: 'Resupply cache against the east wall, where the link meets the walkway.' },
+  [SUMP_RACKS.vatResupply]: { at: [46.8, LV.floor, -60], yaw: FACE.west, radius: 2, note: 'Resupply cache against the east wall, at the turn to the bulkhead.' },
   [SUMP_RACKS.dropStakegun]: { at: [-83, RAMP_BREAK.ledge.y, -49], yaw: FACE.east, radius: 1.5, note: 'Stakegun on the wall-run ledge.' },
 } as const satisfies Partial<Record<(typeof SUMP_RACKS)[keyof typeof SUMP_RACKS], Anchor>>;
 
-/** Where Leapers cling on the far shaft walls before they jump. */
+/** The mission deploys its two packs at 2 and 0, on solid landings below the vents. The others mark vents only. */
 export const LEAPER_HOLDS: readonly Vec3[] = [
-  [-83.6, -3, -44], [-83.6, -9, -64], [-78, -6, -69.6], [-64, -9, -69.6], [-54, -15, -69.6], [-44.4, -17, -62],
+  [-81.5, LV.landingSW, -31.5], [-83.3, -9, -64], [-79, LV.landingNW, -67], [-64, -9, -69.6], [-54, -15, -69.6], [-44.4, -17, -62],
 ];
 
 /** Dormant clones on the hall's crane hooks: set dressing until FEED lowers them. */
@@ -319,20 +325,22 @@ const tz = (section: SumpSectionId, note: string, z: Zone): SectionZone => ({ ..
 
 export const TRIGGERS = {
   airlock: tz(S.intakeLock, 'In the airlock: decon, the first sodium light.', zone(-6, 62, 6, 78, -1, 4)),
-  yardEnter: tz(S.intakeLock, 'Into the Sorting Yard: Bloaters shuffle out between the belts.', zone(-28, 52, 28, 60, -1, 6)),
-  yardCross: tz(S.intakeLock, 'The cross aisle: the Butcher comes out of the cull room.', zone(-28, 38, 28, 46, -1, 6)),
+  yardEnter: tz(S.intakeLock, 'Into the Sorting Yard: Bloaters shuffle out between the belts.', zone(-28, 24, 28, 60, -1, CEIL.yard)),
+  yardCross: tz(S.intakeLock, 'The cross aisle: the Butcher comes out of the cull room.', zone(-28, 24, 28, 46, -1, CEIL.yard)),
   hallEnter: tz(S.receivingHall, 'Through the shutter: it drops, The Misprint wakes.', zone(HALL.x0, HALL.z0, HALL.x1, 21, -1, HALL.ceil)),
   hallArena: tz(S.receivingHall, 'The whole hall.', zone(HALL.x0, HALL.z0, HALL.x1, HALL.z1, -1, HALL.ceil)),
   galleryEnter: tz(S.vatGallery, 'Into the link: quiet.', zone(30, -9, 42, -3, -1, 5)),
-  galleryMid: tz(S.vatGallery, 'Half way up the walkway: The Remainder speaks.', zone(42, -36, 48, -26, -1, 5)),
+  galleryMid: tz(S.vatGallery, 'Half way up the walkway: The Remainder speaks.', zone(42, -62, 48, -26, -1, 5)),
   galleryEnd: tz(S.vatGallery, 'The north end: the resupply is behind, the bulkhead ahead.', zone(28, -62, 48, -54, -1, 5)),
-  breachEnter: tz(S.vatBreach, 'Into the Vat Wing: the glass goes.', zone(18, -64, 28, -52, -1, 6)),
+  breachEnter: tz(S.vatBreach, 'Into the Vat Wing: the glass goes.', zone(WING.x0, WING.z0, 27.2, WING.z1, -1, WING.ceil)),
   breachMid: tz(S.vatBreach, 'Under the catwalk spine, between the two rows of vats: the Howler.', zone(-12, -50, 10, -40, -1, 9)),
   shaftHead: tz(S.dropShaft, 'On the top landing: lamps on, pink eyes on the far wall.', zone(-52, -38, -44, -26, -1, 5)),
-  shaftBreak: tz(S.dropShaft, 'At the break: the Bailiffs turn back for the stair.', zone(-84, -42, -79, -34, -11, -3)),
-  shaftFarLip: tz(S.dropShaft, 'Over the break: the Leaper takes the sixth man.', zone(-84, -70, -76, -56, -18, -10)),
+  // Successive depths, including everything below each threshold. The stairs, an early
+  // dash or a missed jump must all advance the two waits before the freight lift.
+  shaftBreak: tz(S.dropShaft, 'Approaching the broken run.', zone(SHAFT.x0, SHAFT.z0, SHAFT.x1, SHAFT.z1, LV.shaftFloor - 1, -5)),
+  shaftFarLip: tz(S.dropShaft, 'Over the break: the Leaper takes the sixth man.', zone(SHAFT.x0, SHAFT.z0, SHAFT.x1, SHAFT.z1, LV.shaftFloor - 1, -13.5)),
   shaftFloor: tz(S.dropShaft, 'On the shaft floor.', zone(SHAFT.void.x0, SHAFT.void.z0, SHAFT.void.x1, SHAFT.void.z1, -33, -28)),
-  handoff: tz(S.dropShaft, 'In the lift car: shut the doors, hand off to sump_deep.', zone(LIFT.x0, LIFT.z0, LIFT.x1, LIFT.z1, -33, -28)),
+  handoff: tz(S.dropShaft, 'In the lift car: shut the doors, hand off to sump_deep.', zone(LIFT.x0 + 0.6, LIFT.z0 + 0.6, LIFT.x1 - 1, LIFT.z1 - 0.6, -33, -28)),
 } as const satisfies Record<string, SectionZone>;
 
 // ------------------------------------------------------------------------------------------------
@@ -350,8 +358,8 @@ export const SPAWN_ZONES = {
   hallHatches: sz(S.receivingHall, [OLD.husk], 'Floor hatches at the north end of the three lanes.', zone(-24, -13, 24, -9, 0, 3)),
   breachVats: sz(S.vatBreach, [NEW.cloneHaywire, NEW.bloater], 'Out of the six cracked vats (see BREACH_VATS).', zone(-26, -60, 20, -30, 0, 3)),
   breachCatwalk: sz(S.vatBreach, [NEW.howler, NEW.spitter], 'Up on the catwalks.', zone(-30, -62, 24, -28, 4.5, 7)),
-  shaftNorthWall: sz(S.dropShaft, [OLD.leaper], 'Vents in the north wall of the Drop.', zone(-80, -70, -48, -68, -20, -2)),
-  shaftWestWall: sz(S.dropShaft, [OLD.leaper], 'Vents in the west wall, beyond the break.', zone(-84, -68, -82, -40, -12, -2)),
+  shaftNorthWall: sz(S.dropShaft, [OLD.leaper], 'Vents in the north wall of the Drop.', zone(-82, -70, -48, -65, -20, -2)),
+  shaftWestWall: sz(S.dropShaft, [OLD.leaper], 'Vents in the west wall, at the southwest landing.', zone(-84, -68, -80, -29, -12, -2)),
   shaftLedges: sz(S.dropShaft, [NEW.spitter], 'The three perched Bile Spitters (see the dropSpitterPerch anchors).', zone(-72, -70, -44, -52, -14, -3)),
 } as const satisfies Record<string, SpawnZone>;
 
@@ -389,6 +397,6 @@ export const ROUTE: readonly { readonly section: SumpSectionId; readonly gate: k
   { section: S.dropShaft, gate: 'liftDoors', path: [
     [-38, 0, -30], [-48, 0, -30], [-52, 0, -28.5], [-76, LV.landingSW, -28.5], [-81.5, LV.landingSW, -34],
     RAMP_BREAK.nearLip, RAMP_BREAK.farLip, [-81.5, LV.landingNW, -62], [-76, LV.landingNW, -67.5], [-52, LV.landingNE, -67.5],
-    [-46.5, LV.landingNE, -62], [-46.5, LV.shaftFloor, -38], [-52, LV.shaftFloor, -48], [-59, LV.shaftFloor, -48], [-64, LV.shaftFloor, -48],
+    [-46.5, LV.landingNE, -62], [-46.5, LV.shaftFloor, -39.5], [-53.5, LV.shaftFloor, -39.5], [-53.5, LV.shaftFloor, -48], [-59, LV.shaftFloor, -48], [-64, LV.shaftFloor, -48],
   ] },
 ];
