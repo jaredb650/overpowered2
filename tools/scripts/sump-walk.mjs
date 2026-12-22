@@ -6,9 +6,10 @@
 //   RUNS=fast:sump,fast:sump_works,slow:sump_deep node tools/shot.mjs --port <yours> --url /credits.txt --wait 0 --timeout 900 \
 //     --script tools/scripts/sump-walk.mjs --out tools/out/<you>/walk.png
 //
-// `fast` never stops and kills three a second; `slow` stands 12 s at each turn of the way and kills one every two seconds. A run ends
-// when its map does. The page a handoff leads to is photographed from the curtain to the first frame of play. &beat= starts later:
-// RUNS=fast:sump_works@drop_shaft.
+// `fast` never stops and kills three a second; `slow` stands 12 s at each turn of the way and kills one every two seconds; `play` is
+// between them and takes its time over a boss. A run ends when its map does. The page a handoff leads to is photographed from the
+// curtain to the first frame of play. &beat= starts later: RUNS=fast:sump_works@drop_shaft. SKIP=1 skips the Lip's film with the player's key; RECORD=1 films the run, 1280x720, to <run>.mp4.
+import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,9 +18,11 @@ const RUNS = (process.env.RUNS ?? 'fast:sump,fast:sump_works,fast:sump_deep,fast
   return { pace, contract, beat, name: r.replace(/[:@]/g, '-') };
 });
 const LIMIT = Number(process.env.LIMIT ?? 600);
+const SKIP = process.env.SKIP === '1', RECORD = process.env.RECORD === '1';
+const SIZE = RECORD ? { width: 1280, height: 720 } : { width: 640, height: 360 };
 
 /** Runs in the page. */
-async function driver({ pace, contract }) {
+async function driver({ pace, contract, skip }) {
   const op = window.__op2, c = op.ctx, runner = op.campaign.runner, host = op.campaign.host;
   const map = { sump: 'Rim', sump_works: 'Works', sump_deep: 'Deep', sump_kettle: 'Kettle' }[contract];
   const plan = await import(`/src/world/map/sump${map}/plan.ts`);
@@ -27,8 +30,7 @@ async function driver({ pace, contract }) {
   const { watched } = await import('/src/campaign/keepUp.ts');
   const V3 = c.player.position.constructor, P = c.player;
   const fast = pace === 'fast';
-  const SLOW = { dawdle: 12, kill: 0.5, boss: 60 }, FAST = { dawdle: 0, kill: 3, boss: 260 };
-  const who = fast ? FAST : SLOW;
+  const who = { fast: { dawdle: 0, kill: 3, boss: 260 }, play: { dawdle: 1.5, kill: 1.2, boss: 20 }, slow: { dawdle: 12, kill: 0.5, boss: 60 } }[pace];
   const paths = Object.fromEntries(plan.ROUTE.map(r => [r.section, r.path.map(p => [...p])]));
   // Down the stairs, not over the gap in the ramp: the walls are for a player.
   if (paths.drop_shaft) paths.drop_shaft = [[-38, 0, -30], [-48, 0, -30], paths.drop_shaft.at(-3), paths.drop_shaft.at(-1)];
@@ -61,6 +63,14 @@ async function driver({ pace, contract }) {
   };
   const hush = host.hush.bind(host);
   host.hush = () => { if (runner.onAir) log(`CUT   ${short(runner.onAir.line.id)}`); hush(); };
+  const film = host.cutscene.bind(host);
+  host.cutscene = (id, scene, done, from) => {
+    log(`film  ${id} | men ${men()}`);
+    const t = now();
+    film(id, scene, skipped => { log(`film  ${id} over after ${(now() - t).toFixed(1)}${skipped ? ', skipped' : ''}`); done(skipped); }, from);
+  };
+  const rack = host.rack.bind(host);
+  host.rack = (weapon, ...rest) => { log(`rack  ${weapon} | has ${[...c.weapons.owned].join(' ')}`); rack(weapon, ...rest); };
   const banner = host.banner.bind(host);
   host.banner = (a, b) => { log(`banner ${a} / ${b ?? ''} | men ${men()}`); banner(a, b); };
   const signal = runner.signal.bind(runner);
@@ -180,6 +190,7 @@ async function driver({ pace, contract }) {
     }
 
     if (P.position.distanceTo(was) > 1.2) { was.copy(P.position); moved = t; }
+    if (skip && beat === 'lip_juggernaut') down('interact', host.film.playing && t % 0.4 < 0.2);
     if (host.film.playing || P.parked) { moved = t; stop(); return; }
     if (beat === 'remainder_boss' && op.sump.remainder && P.position.z < 33) { stop(); kettle(); moved = t; return; }
     if (beat === 'seraphim_hack' && !fast && !window.__held && d.radio && (idle += dt) > 20) { window.__held = true; down('interact', true); log('hold  interact'); }
@@ -234,7 +245,7 @@ export default async function walk(page, { sleep, outDir }) {
   const browser = page.context().browser();
   const results = await Promise.all(RUNS.map(async (run, i) => {
     await sleep(i * 1500);
-    const context = await browser.newContext({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 1, ...(RECORD && { recordVideo: { dir: join(outDir, 'raw'), size: SIZE } }) });
     const p = await context.newPage();
     const text = [], errors = [];
     p.on('console', m => { const s = m.text(); if (s.startsWith('[walk] ')) text.push(s.slice(7)); else if (m.type() === 'error') errors.push(s.slice(0, 300)); });
@@ -244,7 +255,7 @@ export default async function walk(page, { sleep, outDir }) {
     try {
       await p.goto(`${base}/?contract=${run.contract}&autostart=1${run.beat ? `&beat=${run.beat}` : ''}`, { waitUntil: 'load', timeout: 90000 });
       await p.waitForFunction(() => window.__op2?.campaign?.runner.beat && window.__op2.sump && window.__op2.game.state === 'playing', null, { timeout: 120000 });
-      await p.evaluate(driver, run);
+      await p.evaluate(driver, { ...run, skip: SKIP });
       const until = Date.now() + LIMIT * 1000;
       let state = 'running';
       while (Date.now() < until && state === 'running') {
@@ -275,7 +286,9 @@ export default async function walk(page, { sleep, outDir }) {
       return { run: run.name, failed: String(e).slice(0, 200) };
     } finally {
       save();
+      const video = p.video();
       await context.close().catch(() => {});
+      if (video) spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', await video.path(), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '21', join(outDir, `${run.name}.mp4`)]);
     }
   }));
   return results;
