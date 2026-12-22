@@ -372,6 +372,21 @@ describe('Stage 4A — Arrival, 6 breakable parts, damage cap, and HUD bar', () 
     h.cleanup();
   });
 
+  it('lights the cockpit from the shared pool, so his arrival never changes the light count', () => {
+    const addFixture = vi.fn(() => 7), setFixtureIntensity = vi.fn(), removeFixture = vi.fn();
+    Object.assign(h.ctx.render.lights, { addFixture, setFixtureIntensity, removeFixture });
+    const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
+    expect(addFixture).toHaveBeenCalledWith(expect.objectContaining({ intensity: 0 }));
+    expect(setFixtureIntensity).not.toHaveBeenCalled();
+    frame.spawnImmediate({ id: 'roof', level: 'roof', x: 10, y: 12, z: 8, radius: 3.5 });
+    expect(setFixtureIntensity).toHaveBeenLastCalledWith(7, 4, expect.any(THREE.Vector3));
+    let lights = 0;
+    h.ctx.render.scene.traverse(o => { if ((o as THREE.Light).isLight) lights++; });
+    expect(lights).toBe(0);
+    frame.dispose();
+    expect(removeFixture).toHaveBeenCalledWith(7);
+  });
+
   it('takes a charged stake on the canopy and skids on the elevated pad even while staggered', () => {
     const frame = new CapturedFrame(h.ctx, h.vehicles, { ordinal: 1 });
     const pad = { id: 'roof', level: 'roof', x: 10, y: 12, z: 8, radius: 3.5 } as const;

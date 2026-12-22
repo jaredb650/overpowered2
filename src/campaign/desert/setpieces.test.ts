@@ -336,6 +336,7 @@ function makeSetpiecesEnv(opts: { realEnemyManager?: boolean } = {}) {
 
   return {
     ctx,
+    scene,
     runner,
     ui,
     hush,
@@ -417,6 +418,26 @@ describe('DesertSetpieces (Mission 5 — Desert Raid)', () => {
   // -----------------------------------------------------------------------------------------------
   // 2. Solid Bulldozer-Blade Main Gate
   // -----------------------------------------------------------------------------------------------
+
+  it('has the sewer beacon light in the scene from the start, dark until the beacon burns', () => {
+    const env = makeSetpiecesEnv();
+    const lit = () => {
+      const out: number[] = [];
+      env.scene.traverseVisible(o => { if ((o as THREE.Light).isLight) out.push((o as THREE.Light).intensity); });
+      return out;
+    };
+    // Before the first mission call, so the shaders are warmed up with it. The count may never change after that.
+    expect(lit()).toEqual([0]);
+    env.setpieces.ensureBuilt();
+    expect(lit()).toEqual([0]);
+    env.setpieces.armWaterTower();
+    env.player.position.set(0, 0, -30);
+    env.step(6);
+    expect(lit()).toHaveLength(1);
+    expect(lit()[0]).toBeGreaterThan(0);
+    env.setpieces.reset();
+    expect(lit()).toEqual([0]);
+  });
 
   it('sparks metallic ricochets on gunshots and shatters Main Gate cleanly on Warthog strike', () => {
     const env = makeSetpiecesEnv();

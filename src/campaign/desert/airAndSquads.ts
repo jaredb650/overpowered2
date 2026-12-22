@@ -488,7 +488,9 @@ export class DesertAirAndSquads implements AirAndSquadsController {
   private gunships: GunshipUnit[] = [];
   private warthogA: THREE.Group | null = null;
   private warthogB: THREE.Group | null = null;
-  private quistFillLight: THREE.PointLight | null = null;
+  /** Warm key light over the convoy truck bed for the captured Quist close-up. Dark until then, never hidden or added
+   *  late: a change in the visible light count rebuilds every lit shader. */
+  private readonly quistFillLight = new THREE.PointLight('#ffbe6b', 0, 9, 2);
   private readonly trails: EmitterHandle[] = [];
   private engineSound: EngineSound | null = null;
   private engineActive = false;
@@ -553,7 +555,9 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     private readonly ctx: Ctx,
     private readonly runner: MissionRunner,
     private readonly ui: CampaignHud,
-  ) {}
+  ) {
+    ctx.render?.scene?.add?.(this.quistFillLight);
+  }
 
   // -------------------------------------------------------------------------------------------
   // Public State Getters
@@ -834,10 +838,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.ending.getTruckYaw = null;
     this.ending.onDone = null;
 
-    if (this.quistFillLight) {
-      this.quistFillLight.intensity = 0;
-      this.quistFillLight.visible = false;
-    }
+    this.quistFillLight.intensity = 0;
 
     this._gunshipMode = 'idle';
     this.escortClock = 0;
@@ -928,11 +929,6 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.warthogB = warthogModel(this.materials);
     this.warthogB.visible = false;
     scene.add(this.warthogB);
-
-    // Warm golden key light over the convoy truck bed during the captured Quist close-up phase.
-    this.quistFillLight = new THREE.PointLight('#ffbe6b', 0, 9, 2);
-    this.quistFillLight.visible = false;
-    scene.add(this.quistFillLight);
   }
 
   private createMaterials(): ModelMaterials {
@@ -1650,12 +1646,9 @@ export class DesertAirAndSquads implements AirAndSquadsController {
         _look.set(quistBed.x, quistBed.y + 0.34, quistBed.z - lerp(1.4, 2.2, p1));
         this.ctx.camera?.setZoom?.(lerp(42, 45, p1));
 
-        if (this.quistFillLight) {
-          const fade = 1 - smoothstep(phase1End - 0.85, phase1End, t);
-          this.quistFillLight.visible = fade > 0.02;
-          this.quistFillLight.intensity = 2.8 * fade;
-          this.quistFillLight.position.set(quistBed.x + outSide * 0.85, quistBed.y + 1.35, quistBed.z + 1.0);
-        }
+        const fade = 1 - smoothstep(phase1End - 0.85, phase1End, t);
+        this.quistFillLight.intensity = 2.8 * fade;
+        this.quistFillLight.position.set(quistBed.x + outSide * 0.85, quistBed.y + 1.35, quistBed.z + 1.0);
       } else {
         // Phase 2 (4.8 -> 11.8 s): C1-smooth crane-out from the truck bed to panoramic aerial chase,
         // framing Wall, Warren, Pump Yard, High Terraces & intact Cargo Plane on the far north ridge.
@@ -1669,16 +1662,10 @@ export class DesertAirAndSquads implements AirAndSquadsController {
         _look.lerpVectors(_p1EndLook, _p2EndLook, smoothstep(0, 0.65, p2));
         this.ctx.camera?.setZoom?.(lerp(45, 62, p2));
 
-        if (this.quistFillLight) {
-          this.quistFillLight.intensity = 0;
-          this.quistFillLight.visible = false;
-        }
+        this.quistFillLight.intensity = 0;
       }
     } else {
-      if (this.quistFillLight) {
-        this.quistFillLight.intensity = 0;
-        this.quistFillLight.visible = false;
-      }
+      this.quistFillLight.intensity = 0;
 
       // Uncaptured ending (10.5 s): Smooth aerial chase behind the retreating convoy looking north over flattening Surplus.
       this.cutView.position.set(
@@ -1725,10 +1712,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     e.onDone = null;
     this._gunshipMode = 'overwatch';
 
-    if (this.quistFillLight) {
-      this.quistFillLight.intensity = 0;
-      this.quistFillLight.visible = false;
-    }
+    this.quistFillLight.intensity = 0;
 
     if (this.warthogA) this.warthogA.visible = false;
     if (this.warthogB) this.warthogB.visible = false;

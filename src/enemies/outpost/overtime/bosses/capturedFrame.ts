@@ -519,6 +519,10 @@ interface HeroOverlay {
 }
 
 /** Builds the army-grey overpaint hero details attached to `StandIn.torso` (chest stencil, seated Rook, canopy cracks, missile hatches). */
+/** Soft warm dome light in the cockpit, so Rook reads behind the armoured glass at night. Torso space. */
+const CABIN_LIGHT_AT = [0, 1.52, -2.20] as const;
+const CABIN_LIGHT = { color: 0xffe2b8, intensity: 4, radius: 3.5 } as const;
+
 function buildHeroOverlay(materials: ModelMaterials, storesNumber: string): HeroOverlay {
   const root = new THREE.Group();
   root.name = 'capturedFrame.heroOverlay';
@@ -565,11 +569,6 @@ function buildHeroOverlay(materials: ModelMaterials, storesNumber: string): Hero
     // Seat headrest & shoulder bolsters behind Rook.
     .box(0.46, 0.56, 0.12, '#3d4540', { at: [0, 1.36, -1.86] });
   root.add(materials.group(bayB));
-
-  // Soft warm cockpit interior dome light so Rook reads unmistakably behind the armoured glass even at night.
-  const cabinLight = new THREE.PointLight(0xffe2b8, 4.0, 3.5, 1.5);
-  cabinLight.position.set(0, 1.52, -2.20);
-  root.add(cabinLight);
 
   const seatedRook = new THREE.Group();
   seatedRook.name = 'capturedFrame.seatedRook';
@@ -874,6 +873,8 @@ export class CapturedFrame implements ExtraTarget {
   private readonly body: StandIn;
   private readonly rack: ArmRack;
   private readonly overlay: HeroOverlay;
+  /** A slot in the shared pool. A light of his own would rebuild every lit shader the moment he arrived. */
+  private readonly cabinLight: number | undefined;
   private readonly warningRing: ReturnType<typeof buildWarningRing>;
   private readonly zones: HitZone[] = [];
   private readonly byId = new Map<CapturedHitZoneId, HitZone>();
@@ -974,6 +975,7 @@ export class CapturedFrame implements ExtraTarget {
       }
     });
     this.body.torso.add(this.overlay.root);
+    this.cabinLight = ctx.render.lights.addFixture?.({ ...CABIN_LIGHT, position: this.position, intensity: 0 });
 
     this.warningRing = buildWarningRing();
     scene.add(this.warningRing.group);
@@ -2281,6 +2283,10 @@ export class CapturedFrame implements ExtraTarget {
       } else gun.point(_p, this.torsoYaw, pitch - 0.84 * buckle + 0.28 * jolt, dt || 1 / 60);
     }
 
+    if (this.cabinLight !== undefined) {
+      this.ctx.render.lights.setFixtureIntensity?.(this.cabinLight, CABIN_LIGHT.intensity, this.body.place(CABIN_LIGHT_AT, _p));
+    }
+
     this.paintCenter.set(this.position.x, this.position.y + 4.0 + this.impact.lift - this.kneelBlend * 1.2 - 0.68 * buckle, this.position.z);
   }
 
@@ -2629,6 +2635,7 @@ export class CapturedFrame implements ExtraTarget {
     this.body.legs.removeFromParent();
     this.rack.hideAll();
     this.overlay.dispose();
+    if (this.cabinLight !== undefined) this.ctx.render.lights.removeFixture?.(this.cabinLight);
     this.warningRing.dispose();
   }
 }
