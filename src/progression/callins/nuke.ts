@@ -608,7 +608,11 @@ export class Nuke implements Strike {
     if (reveal && before < F.growTo && this.elapsed >= F.growTo) fx.heatShimmer(this.zero, 90, 6 - this.elapsed);
     if (this.elapsed >= this.launchAt) {
       player.launch(this.launchVelocity);
-      this.kit.ctx.camera.kick(0.08, 0, 0.06);
+      const { camera } = this.kit.ctx;
+      camera.kick(0.08, 0, 0.06);
+      // The first light holds the lens steady so the bodies read. The punch it gave up lands with the throw.
+      camera.fovPunch(24, 1.4);
+      camera.addTrauma(1);
       this.launchAt = Infinity;
     }
     if (prev >= N.maxRadius) return this.launchAt === Infinity;
