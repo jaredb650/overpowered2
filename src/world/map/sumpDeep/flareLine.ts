@@ -3,7 +3,7 @@
  *
  * A tallow main runs down each wall at knee height and loops up over every pipe bay, so the walkway between them is 6 m
  * of the gallery's 8. The two mains are tied by a cross-over 28 m in (`flare_fire_spill`): that is the one that bursts.
- * Amber work lamps mark the bays. The crew alcove faces the blue-lit corner where the Burners turn into the line.
+ * Cold work lamps mark the bays. The crew alcove faces the blue-lit corner where the Burners turn into the line.
  */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
@@ -127,7 +127,7 @@ function serviceReturn(k: Kit, spec: MapSpec, first: Block, last: Block): void {
   floorGrate(k, -10, 32.8, 4, 33.6, 0);
 }
 
-/** One pipe bay: three walls, a low ceiling, a valve manifold on the back wall and one amber lamp. */
+/** One pipe bay: three walls, a low ceiling, a valve manifold on the back wall and one cold lamp, so a mouth reads blue against the pilots. */
 function pipeBay(k: Kit, spec: MapSpec, b: Block, north: boolean): void {
   const s = north ? -1 : 1;
   // The gallery wall is 1 m thick, so the bay's own walls start past it.
@@ -163,7 +163,7 @@ function pipeBay(k: Kit, spec: MapSpec, b: Block, north: boolean): void {
   // A drip tray and its stain under the valves.
   trim(k, 'steelDark', cx - 2.5, Y, zr - 0.5, cx + 2.5, Y + 0.09, zr + 0.5, TONE.steelDark, 0.02);
   stain(k, cx + 0.4, Y + 0.09, zr - s * 0.1, 1.5, 0.3);
-  cageLamp(k, cx, BAY_TOP - 0.02, (near + back) / 2, 0, -1, 0, 'emissiveOrange', GLOW.fire, 22, 11);
+  cageLamp(k, cx, BAY_TOP - 0.02, (near + back) / 2, 0, -1, 0, 'emissiveWhite', 0x9cc4e6, 26, 7.5);
   spec.plan?.decks.push({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 });
 }
 
@@ -225,7 +225,7 @@ function gallery(k: Kit, spec: MapSpec): void {
   for (let x = -56; x < 19; x += 8) trim(k, 'concreteDark', x - 0.3, TOP - 0.35, FLARE.z0 - 0.4, x + 0.3, TOP + 0.05, FLARE.z1 + 0.4, TONE.sootDark, 0.06);
 
   // Three lamps on the gallery's own roof, far apart: pools of amber with dark between them.
-  for (const x of [-54, -24, 0]) cageLamp(k, x, TOP - 0.02, FLARE.midZ, 0, -1, 0, 'emissiveOrange', GLOW.fire, 20, 12);
+  for (const x of [-54, -24, 0]) cageLamp(k, x, TOP - 0.02, FLARE.midZ, 0, -1, 0, 'emissiveOrange', GLOW.fire, 12, 7);
 
   // Shrouded expansion joints. A pair of offset silhouettes breaks the long fire lane without sealing its centre.
   for (const [x, z] of [[-46, 42.35], [-20, 37.7], [-1, 42.35], [18, 37.7]] as const) {
@@ -243,7 +243,7 @@ function gallery(k: Kit, spec: MapSpec): void {
     g.tint(1);
     spec.plan?.blocks.push({ x0: x - 0.88, z0: z - 0.88, x1: x + 0.88, z1: z + 0.88 });
   }
-  cageLamp(k, -33, 2.85, FLARE.z0 + 0.28, 0, 0, 1, 'emissiveRed', 0xff2918, 30, 10);
+  cageLamp(k, -33, 2.85, FLARE.z0 + 0.28, 0, 0, 1, 'emissiveRed', 0xff2918, 26, 7);
   cageLamp(k, 25, 3.2, FLARE.z1 - 0.27, 0, 0, -1, 'emissiveCyan', 0x5daaff, 42, 14);
   spill(k);
   crewAlcove(k);

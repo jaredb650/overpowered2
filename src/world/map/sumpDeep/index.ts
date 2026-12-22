@@ -21,6 +21,7 @@ import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { authorBridge } from './bridge';
 import { authorFlareLine } from './flareLine';
+import { authorDressing } from './dressing';
 import {
   LV,
   PLAYER_SPAWNS,
@@ -60,6 +61,7 @@ export const SUMP_DEEP_STAGES = [
   { label: 'Bringing the sumps to the boil', run: authorBridge },
   { label: 'Hanging the Tallow Line', run: authorTallowLine },
   { label: 'Racking the Press Hall', run: authorPressHall },
+  { label: 'Lighting the pilots', run: authorDressing },
 ] as const;
 
 /** One zone a room, smallest first, so `zoneAt` gives the tightest match; then the whole map as the fall-back. */

@@ -574,3 +574,31 @@ node tools/shot.mjs --port 5293 --url "/" --script tools/scripts/office-menu.mjs
 - **The extinguisher's cloud is only a look.** It does not block an enemy's sight.
 - **The tower is out of bounds by being solid**, and its gondola is a perch with no way on but back down.
 
+
+---
+
+# The Deep Lines and the Kettle: dressing (The Sump, maps 3 and 4)
+
+`sumpDeep/` and `sumpKettle/` each have a `plan.ts` (every number the mission reads), room files that raise the walls, and a last
+stage that dresses them. The dressing adds one collider (the crew's fuel tank, deep in its recess) and moves none.
+
+| File | What |
+|---|---|
+| `sumpDeep/dress.ts` | `Dresser`: flanged pipe (`run`), set tallow (`drips`, `pool`), sign plates (`plate`), gut-red mains (`vein`). Its own dice, so a change here never re-rolls a room. Both maps use it. |
+| `sumpDeep/stage.ts` | `buildStage`: all pilot flames and pours in one draw, all lamp haze in one, all stencilled words in one. |
+| `sumpDeep/dressing.ts`, `sumpKettle/dressing.ts` | What stands where. Static shapes go into the map's merged geometry. |
+| `sumpDeep/scenery.ts`, `sumpKettle/scenery.ts` | `spec.scenery`: runs the clock. The Deep one also lays the moving boil (`SUMP_DEEP_BOIL`). |
+
+- **The radio tells the truth.** Crew dead at the valve with the FIRE IS LIGHT tank; the patched cross-over at x -32 already leaking; mains
+  over the bridge with room to hang from; clones on the rails; HEAVY and HEAVIER over the Cage's lockers; the Titan's harness on the
+  hook; gold round the west bulkhead; the last cache on the player's left going down; INTAKE 1 to 3 painted on the floor; LID BRAKE 1
+  and 2 on the wall behind each brake; LEDGE at the foot of both south ribs.
+- **Blackout.** The haze under the eight Tallow Line lamps reads the mission's lamp lenses and goes out with them. Never add a baked light
+  or a flame to that hall: a baked light cannot be switched off.
+- **Lights** are pools: small radius, dark between, each with a lamp, flame or seam to come from. Overlapping big radii fill the fog and
+  turn the room one colour, which is what both maps looked like before.
+- **Colour.** The glowing materials ignore `tint`: only their own colour shows, so gold cracks are `lava`, not a tinted `emissiveDim`
+  (that is always white). Gut (`FLESH`) goes on `paintWhite`; `rubber` is near black before any tint reaches it.
+- **The Kettle's roof.** Eight great mains hang between the return bells, over the top of the hologram's band (`HOLOGRAM.y1`) and 32 degrees
+  or more off both brakes, with bodies stored under them. Keep new roof work out of that band: the 48 cities are drawn in it.
+- **Words** in `Stencil` are free text, drawn once to a 2048 px sheet when the map loads.

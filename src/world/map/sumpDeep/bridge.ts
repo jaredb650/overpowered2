@@ -30,7 +30,7 @@ const MAIN_Y = HANG.pipes + MAIN_R;
 const MAIN_XS = [20, 25, 30] as const;
 const CROSS_Y = 8.62;
 const CROSS_ZS = [-14, 0, 14] as const;
-/** The boil's surface, for whatever lays a better one over the stand-in: its middle at the liquid's level, and its size. */
+/** The boil's surface: its middle at the liquid's level, and its size. */
 export const SUMP_DEEP_BOIL = { center: [(C.x0 + C.x1) / 2, HANG.boilSurface, (C.z0 + C.z1) / 2], width: C.x1 - C.x0, depth: C.z1 - C.z0 } as const;
 /** The shutter lock between the chamber and the Tallow Line. */
 const LOCK = { x0: 20, x1: 30, z0: TALLOW.z0, z1: C.z0 } as const;
@@ -90,9 +90,7 @@ function shell(k: Kit, spec: MapSpec): void {
   // Roof girders east to west.
   for (const z of [-7, 7]) trim(k, 'steelDark', C.x0, y1 - 0.5, z - 0.25, C.x1, y1 + 0.05, z + 0.25, TONE.steelDark, 0.06);
 
-  // The boil. It is the map's lava: anything in it dies. What is drawn is a stand-in, a hand under the true level, so the
-  // Tallow kit's surface (`SUMP_DEEP_BOIL`) lies over it when the mission lays one.
-  g.use('lava').tint(1).slab((C.x0 + C.x1) / 2, HANG.boilSurface - 0.2, (FACE_N + FACE_S) / 2, (C.x1 - C.x0) / 2, 0.05, (FACE_S - FACE_N) / 2, 3, FACE.py);
+  // The boil. It is the map's lava: anything in it dies. The surface itself moves, so `scenery.ts` lays it (`SUMP_DEEP_BOIL`).
   spec.lava.push(new THREE.Box3(new THREE.Vector3(C.x0, y0, C.z0), new THREE.Vector3(C.x1, HANG.boilSurface + 0.4, C.z1)));
   // The tide mark it leaves on the walls, and the outfalls that feed it.
   g.use('rust').tint(TONE.tallowStain[0], TONE.tallowStain[1], TONE.tallowStain[2]);
@@ -270,8 +268,8 @@ function winches(k: Kit): void {
 
 function lights(k: Kit): void {
   const y = HANG.boilSurface + 1.3;
-  for (const [x, z] of [[14, 12], [36, 12], [14, -12], [36, -12]] as const) k.light(x, y, z, GLOW.boil, 110, 24);
-  k.light(25, y - 0.2, 0, GLOW.boil, 70, 18);
+  for (const [x, z] of [[14, 12], [36, 12], [14, -12], [36, -12]] as const) k.light(x, y, z, GLOW.boil, 90, 14);
+  k.light(25, y - 0.2, 0, GLOW.boil, 60, 13);
   k.light(25, y - 0.2, 13, GLOW.boilDeep, 50, 15);
   k.light(25, y - 0.2, -13, GLOW.boilDeep, 50, 15);
 }

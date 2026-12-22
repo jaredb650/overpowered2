@@ -95,7 +95,7 @@ function trench(k: Kit): void {
   use(k, 'hazard', [1, 1, 1], 0.75);
   for (const s of [-1, 1]) for (const x of [x0 + 0.5, x1 - 0.5]) g.box(x, 0.012, s * (T.half + T.kerb) / 2, 0.4, 0.001, (T.kerb - T.half) / 2 - 0.08, FACE.py);
   g.tint(1);
-  for (const x of [16, 20.5, 25]) k.light(x, 1, 0, GLOW.gold, 38, 12);
+  for (const x of [16, 20.5, 25]) k.light(x, 1, 0, GLOW.gold, 34, 7);
 }
 
 /** The foundation pad The Remainder stands on: a low steel plinth, low enough to walk onto. */
@@ -116,7 +116,7 @@ function pad(k: Kit): void {
   // The gold under the column: it lights the thing from its feet.
   for (let i = 0; i < 6; i++) {
     const [x, , z] = ring(i * 60 + 30, r + 2.2, 0);
-    k.light(x, 1.4, z, GLOW.gold, 44, 14);
+    k.light(x, 1.4, z, GLOW.gold, 58, 10);
   }
 }
 
@@ -316,21 +316,21 @@ function returnLines(k: Kit): void {
       // Prism vertices are already in world space, unlike the surrounding local geometry.
       const [px, , pz] = ring(b, x, 0);
       k.collidePrism(px, pz, bottom, 29, 1.12, 12, 'metal', false);
-      k.light(x + 2.5, bottom + 1.3, 0, 0x6cacff, 68, 13);
+      k.light(x + 2.5, bottom + 1.3, 0, 0x6cacff, 62, 11);
     });
   }
   g.tint(1);
 }
 
-/** Heat at floor level, cold reflected light in the dome, a pocket of shadow under each terrace. */
+/** Pools of heat between the pots with dark between them, cold reflected light in the dome, shadow under the ledge. */
 function glow(k: Kit): void {
   for (let i = 0; i < 6; i++) {
     const [x, , z] = ring(i * 60 + 30, 17, 0);
-    k.light(x, 7, z, GLOW.gold, 114, 24);
+    k.light(x, 4.6, z, GLOW.gold, 72, 15.5);
   }
   for (let i = 0; i < 8; i++) {
     const [x, , z] = ring(i * 45 + 22.5, 23, 0);
-    k.light(x, 21, z, GLOW.moon, 55, 17);
+    k.light(x, 21, z, GLOW.moon, 40, 15);
   }
 }
 

@@ -14,6 +14,7 @@ import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { authorBore } from './bore';
 import { authorCavern } from './cavern';
+import { authorDressing } from './dressing';
 import {
   BORE, BRAKE_ROUTES, GATES, HANG, KETTLE, LID, LV, onBearing, PLAYER_SPAWNS, POTS, REMAINDER, RIB_BEARINGS, SPACES, SPAWN_ZONES,
   SUMP_KETTLE_ANCHORS, SUMP_KETTLE_BOUNDS, SUMP_KETTLE_FELL_OUT_Y, SUMP_KETTLE_LIGHT_BOUNDS, SUMP_KETTLE_RACKS, TERRACE, throatAt, TRIGGERS,
@@ -41,6 +42,7 @@ export const SUMP_KETTLE_STAGES = [
   { label: 'Rendering the Kettle', run: (k: Kit) => authorCavern(k) },
   { label: 'Bracing the Terrace Ring', run: (k: Kit) => authorTerrace(k) },
   { label: 'Seating the Lid', run: (k: Kit) => authorBore(k) },
+  { label: 'Letting it grow', run: authorDressing },
 ] as const;
 
 /** Smallest first: a point takes the first zone it is in. Ids of the four rooms are the ones in plan.ts `SPACES`. */
