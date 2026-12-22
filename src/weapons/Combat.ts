@@ -1940,7 +1940,7 @@ export class Combat implements CombatSystem {
     if (!own && amount > 0 && c.shields?.list.length && c.shields.clip(center, near, amount, this.vE)) return;
     if (amount > 0) player.takeDamage({ amount, from: center, type: 'explosive', source: spec.source });
 
-    const push = (spec.playerPush ?? def.playerPush) * selfPushScale * (1 - (dist / radius) * 0.65);
+    const push = (spec.playerPush ?? def.playerPush) * selfPushScale * (1 - (dist / radius) * (def.pushFall ?? 0.65));
     if (push < 0.5) return;
     // Biased upward: a blast at your feet is a jump, and a blast in a wall still lifts you off the floor.
     dir.y += 0.45;

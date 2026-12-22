@@ -221,6 +221,7 @@ const MOVES: Record<string, Reward> = {
   volatile_decoy: reward('BAIT AND SWITCH', 150),
   rocket_wp: reward('PHOSPHORUS', 50),
   rocket_tandem: reward('ONE TWO PUNCH', 75),
+  rocket_siege: reward('EVICTION NOTICE', 75),
   kiln_thermite: reward('BURN THROUGH', 75),
   howitzer_cluster: reward('CARPET BOMB', 75),
   quiver_airburst: reward('CLOUD BURST', 75),

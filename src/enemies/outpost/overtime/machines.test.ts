@@ -631,7 +631,7 @@ describe('Stage 6A: Overtime Machine Rounds (Attack Helicopter & Strike Jets)', 
       ctx.world = new Proxy(origWorld, {
         get: (t, k) => (k === 'bounds' ? bounds : Reflect.get(t, k)),
       });
-      ctx.hud = { feed() {}, marker: () => () => {}, follow: () => () => {}, hitMarker() {} } as unknown as Ctx['hud'];
+      ctx.hud = { feed() {}, marker: () => () => {}, follow: () => () => {}, hitMarker() {}, floatText() {} } as unknown as Ctx['hud'];
       ctx.campaign = { provide: vi.fn(), emit: vi.fn() } as unknown as Ctx['campaign'];
       const aiWorld = {
         ctx: range.ctx,

@@ -112,6 +112,27 @@ const ROCKET: Recipe = {
 
 const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
   rocket: ROCKET,
+  /**
+   * The siege rocket (`rocketSiege`): a rocket's fire at more than twice the size, rolling up out of a column of whatever
+   * it landed on, with a fast shock front ahead of it (`SHOCK_WALLS.siege`, drawn only).
+   */
+  siege: {
+    ...ROCKET,
+    base: 18,
+    chips: [[CHIP.yellow, 50], [CHIP.orange, 70], [CHIP.amber, 40]],
+    shockReach: 0.85,
+    shockLife: 0.17,
+    sparks: 70,
+    fireScale: 0.92,
+    fireLife: 1.9,
+    lingerFlames: 14,
+    smoke: 8,
+    debris: 40,
+    scorch: 0.6,
+    embers: 44,
+    lightGain: 1.8,
+    fountain: { speed: 27, puffs: 30, chunks: 80 },
+  },
   grenade: {
     ...ROCKET,
     base: 6,
@@ -452,6 +473,7 @@ export const EXPLOSION_RECIPES: Readonly<Record<ExplosionRecipeKind, Recipe>> = 
 export const SHOCK_WALLS: Readonly<Partial<Record<ExplosionRecipeKind, WallSpec>>> = {
   thermoRocket: { speed: 92, reach: 1.75, start: 0.1, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5 },
   thermobaric: { speed: 95, reach: 1.9, start: 0.16, opacity: 1, refraction: 1.15, warmth: 0.7, dustRings: 6 },
+  siege: { speed: 105, reach: 1.7, start: 0.14, opacity: 0.8, refraction: 1, warmth: 0.6, dustRings: 4 },
   howitzer: { speed: 120, reach: 1.5, start: 0.1, opacity: 0.5, refraction: 0.8, warmth: 0.3, dustRings: 3 },
 };
 

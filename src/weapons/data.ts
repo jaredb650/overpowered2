@@ -239,6 +239,10 @@ export interface WeaponDef {
   tripwire?: boolean;
   /** Airburst fuze fitted (hold fire to dial range on HUD, release to fire overhead airburst). */
   airburstFuze?: boolean;
+  /** Siege cradle fitted: every shot is one oversize rocket, whatever its warhead (`rocketSiege`, TUNING.rocketSiege). */
+  siege?: boolean;
+  /** Rounds of the gun's plain ammo one round of this row is made of. Ammo is counted in this row's rounds, and fitting converts it. */
+  ammoUnit?: number;
   /** Twin-tube rack fitted (2 rockets loaded, rapid alternating barrels, longer reload). */
   twinTube?: boolean;
   /** Recoilless booster fitted (backblast throws player backwards with zero self-damage). */
@@ -1351,6 +1355,25 @@ export const TUNING = {
     interval: 0.22,
     reloadTime: 2.35,
   },
+  /**
+   * Siege rocket (`rocketSiege`): one oversize rocket made of `ammo` plain ones, muzzle-loaded. `direct` and `blast` are
+   * times the row's damage, so the longer tube still counts; `speed` and `turn` are times the row's. `radius` is the plain
+   * (and white phosphorus and airburst) warhead's reach; the others have their own.
+   */
+  rocketSiege: {
+    ammo: 3, reserve: 3, maxReserve: 6, reloadTime: 3.3, interval: 0.8,
+    speed: 0.55, turn: 0.75, direct: 5, blast: 7,
+    radius: 18, thermoRadius: 23, thermoPush: 34, tandemRadius: 14, bunkerRadius: 13, tripwireRadius: 16, hellfireRadius: 1.4,
+    /** Bunker buster: how much wall it goes through, and how far past it goes off. */
+    maxWallThickness: 6, exitDepth: 1.4,
+    /** Tandem: how far its first charge strips plates and shields. */
+    precursorRadius: 8,
+    /** Airburst: its shrapnel. */
+    shrapnelCount: 32, shrapnelDamage: 80, shrapnelRange: 24,
+    /** White phosphorus: the cloud's radius, times the plain one's. */
+    cloud: 2,
+    size: 2.2, scale: 1.25, shake: 0.42, selfDamage: 0.14, playerPush: 38, push: 9, groundPush: 0.5,
+  },
   /** Bunker buster (`rocketBunker`): pierces 1 wall up to `maxWallThickness` m, detonates `exitDepth` m on the far side with a tighter, harder shaped blast. */
   rocketBunker: {
     maxWallThickness: 2.8,
@@ -1758,6 +1781,8 @@ export interface ExplosionDef {
   /** Near-player post effects. */
   flash: number;
   fovPunch: number;
+  /** How much of `playerPush` is gone at the edge of the radius, 0 to 1. Unset: 0.65. A wide blast needs more, or it throws a bystander. */
+  pushFall?: number;
   /** Its kills do not stop the clock: for a burst that comes in a chain, where a stop a burst would read as a stutter. */
   noKillStop?: boolean;
   /** Its pressure wave travels: bodies are struck and thrown as the wall reaches them (weapons/pressure.ts). */
@@ -1798,11 +1823,23 @@ export interface ShapedCharge {
 
 export const SHAPED_CHARGE: Partial<Record<ExplosionKind, ShapedCharge>> = {
   rocket: { direct: 2, splash: 0.4, most: 300 },
+  // Big enough that what stands beside it feels it through the plate as well.
+  siege: { direct: 2, splash: 0.6, most: 910 },
   shell: { direct: 2, splash: 0.35, most: 300 },
 };
 
 export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
   rocket: { ...BLAST, selfDamage: TUNING.rocket.selfDamage, selfCap: 16, playerPush: TUNING.rocket.playerPush },
+  // The siege rocket: heard as one long low blow, and it hurts the hand that fires it at its own feet.
+  siege: {
+    ...BLAST, shake: 0.42, shakeRange: 95, edgeDamage: 0.4, selfDamage: TUNING.rocketSiege.selfDamage, selfCap: 45,
+    playerPush: TUNING.rocketSiege.playerPush, pushFall: 1, impulse: 15, flash: 0.4, fovPunch: 7,
+    sounds: [
+      { id: 'hellfire_rocket_blast', volume: 1, pitch: 0.7 },
+      { id: 'tank_cannon', volume: 0.9, pitch: 0.6 },
+      { id: 'explosion_debris', volume: 0.9, pitch: 0.8 },
+    ],
+  },
   grenade: {
     ...BLAST, shake: 0.07, selfDamage: 0.45, selfCap: 70, playerPush: 18,
     sounds: [{ id: 'grenade_explode', pitchJitter: 0.05 }],
