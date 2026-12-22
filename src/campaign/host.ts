@@ -19,7 +19,7 @@ import type { OutpostSquad } from '../enemies/outpost/squad';
 import type { Emplacement } from '../vehicles/emplacement';
 import { Courier } from './courier';
 import { CutscenePlayer } from './cutscene';
-import { Doors } from './doors';
+import { Doors, floors } from './doors';
 import { KeepUp, watched } from './keepUp';
 import type { CampaignHud } from './hud';
 import { CLEAR_FIGHTS, confineDefender } from './outpost/encounters';
@@ -438,7 +438,7 @@ export class GameHost implements MissionHost {
       if (!world.nav.nearest(_spot, 2, _spot) || Math.abs(_spot.y - feet.y) > 2.5) continue;
       if (_spot.distanceTo(feet) < berth) continue;
       const score = _spot.distanceTo(at) + (watched(this.ctx, _spot, this.crowd?.()) ? 100 : 0);
-      // Not behind a wall or a shut door from the fight. The soldiers' routes know the scripted doors; the crowd's floor does not.
+      // Not behind a wall or a shut door from the fight. The men's routes know the scripted doors; the crowd's floor does not.
       if (score >= best || this.walk(_spot) > far * 2.5) continue;
       best = score;
       _berth.copy(_spot);
@@ -448,7 +448,7 @@ export class GameHost implements MissionHost {
 
   /** Metres on foot from `from` to the player, or Infinity. */
   private walk(from: THREE.Vector3): number {
-    const { nav } = this.ctx.world, routes = this.manager.outpost?.routes;
+    const { nav } = this.ctx.world, [routes] = floors(this.ctx);
     if (!routes) return nav.pathDistance(from);
     return nav.nearest(this.ctx.player.position, 1.5, _join) && routes.find(from, _join, _way) ? _way.length : Infinity;
   }

@@ -73,7 +73,7 @@ beforeEach(() => {
   Object.assign(ctx, {
     physics: game.ctx.physics, world: { nav }, time: { get elapsed() { return elapsed; } },
     render: { scene: new THREE.Scene(), materials: { world: () => new THREE.MeshBasicMaterial(), patch: (m: unknown) => m } },
-    enemies: { alive: [], query: () => 0, outpost: { routes, cover: {} } }, audio: { play: vi.fn() }, fx: { dust: vi.fn() }, camera: { addTrauma: vi.fn() },
+    enemies: { alive: [], query: () => 0, outpost: null }, audio: { play: vi.fn() }, fx: { dust: vi.fn() }, camera: { addTrauma: vi.fn() },
     events: { on: vi.fn(() => () => {}), emit: vi.fn() }, hud: { floatText: vi.fn(), feed: vi.fn(), follow: () => () => {} }, gore: {}, combat: {}, progression: {},
   });
   sys = new AllySystem(ctx);
@@ -82,6 +82,8 @@ beforeEach(() => {
   keepUp = new KeepUp(ctx, men, () => undefined);
   player(0, 10);
   doors.set('hall', shutter, 1, 0, () => {});
+  // As in the Sump: no soldiers' routes to share, and the squad's own made with its first man, after the doors.
+  sys.routes = routes;
 });
 
 function run(seconds: number, each: () => void = () => {}): void {
@@ -223,4 +225,16 @@ describe('a scripted door and the squad', () => {
 
 it('sends Miller somewhere he can walk to, from the wing the squad comes out of', () => {
   expect(routes.find(V(23, 0.1, -45), V(...STAIR_HEAD).setY(0.1), new Route())).toBe(true);
+});
+
+it('shuts a door on the floor the squad walks by, one that was down before their first man included', () => {
+  const through = () => routes.find(V(0, 0.1, 30), V(0, 0.1, 12), new Route());
+  doors.update(DT);
+  expect(through()).toBe(true);
+  sys.routes = null;
+  doors.set('hall', shutter, 0, 0, () => {});
+  doors.update(DT);
+  sys.routes = routes;
+  doors.update(DT);
+  expect(through()).toBe(false);
 });

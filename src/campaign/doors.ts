@@ -1,6 +1,6 @@
 /**
  * Scripted doors and gates. A leaf is a real collider that moves, in the way the Crucible's crushers do, and a shut door leaves the
- * soldiers' route graph, so nobody plans a walk through it.
+ * soldiers' and the squad's route graphs, so nobody plans a walk through it.
  *
  * A leaf that would close on the player stops above them and waits, so a closing door can never bury anyone in it. It waits a few
  * seconds for any of the player's men who are nearly through, as well, and anyone else still under it is walked clear. The men it does
@@ -12,6 +12,7 @@ import type { Ctx } from '../core/contracts';
 import { clamp } from '../core/math';
 import { MOVE } from '../player/tuning';
 import type { Ally } from '../allies/ally';
+import type { RouteFinder } from '../enemies/outpost/routes';
 import { followsPlayer } from './keepUp';
 import type { DoorDef } from './types';
 
@@ -37,8 +38,10 @@ const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
-interface Routes {
-  outpost?: { routes: { setClosed(x: number, z: number, dx: number, dz: number, width: number, shut: boolean, y?: number): void } } | null;
+/** Every route finder anybody on this page walks by. A page with no soldiers has only the squad's own, and that not before its first man. */
+export function floors(ctx: Ctx): RouteFinder[] {
+  const soldiers = (ctx.enemies as unknown as { outpost?: { routes: RouteFinder } | null }).outpost?.routes;
+  return [...new Set([soldiers, ctx.allies?.routes])].filter(r => !!r);
 }
 
 interface Part {
@@ -135,6 +138,7 @@ class Door {
 export class Doors {
   private readonly doors = new Map<string, Door>();
   private moving = 0;
+  private floor: RouteFinder | null | undefined;
 
   constructor(private readonly ctx: Ctx, private readonly squad: readonly Ally[] = []) {}
 
@@ -176,7 +180,7 @@ export class Doors {
     const { def, through } = door;
     // Shutting, the way through is there until the leaf is really down, so the men on it finish their walk.
     const shut = Math.max(door.target, door.open) < ROUTE_SHUT;
-    (this.ctx.enemies as unknown as Routes).outpost?.routes.setClosed(def.at[0], def.at[2], through.x, through.z, def.width, shut, def.at[1]);
+    for (const r of floors(this.ctx)) r.setClosed(def.at[0], def.at[2], through.x, through.z, def.width, shut, def.at[1]);
   }
 
   private settle(door: Door, loud: boolean): void {
@@ -255,6 +259,11 @@ export class Doors {
   }
 
   update(dt: number): void {
+    // The squad's floor is made with its first man, after the doors were set.
+    if (this.floor !== this.ctx.allies?.routes) {
+      this.floor = this.ctx.allies?.routes;
+      for (const door of this.doors.values()) this.route(door);
+    }
     if (this.moving === 0) return;
     for (const door of this.doors.values()) {
       if (!door.done) continue;

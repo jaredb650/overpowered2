@@ -97,7 +97,7 @@ async function driver({ pace, contract }) {
       goalOf = to;
       replan = 1.2;
       leg = 1;
-      legs = c.enemies.outpost?.routes.find(a.copy(p).setY(p.y + 0.1), b.set(to[0], to[1] + 0.1, to[2]), route) ? route.count : 0;
+      legs = (c.enemies.outpost?.routes ?? c.allies?.routes)?.find(a.copy(p).setY(p.y + 0.1), b.set(to[0], to[1] + 0.1, to[2]), route) ? route.count : 0;
     }
     while (leg < legs && Math.hypot(route.x[leg] - p.x, route.z[leg] - p.z) < 0.9) leg++;
     const x = leg < legs ? route.x[leg] : to[0], z = leg < legs ? route.z[leg] : to[2];
@@ -217,7 +217,7 @@ async function driver({ pace, contract }) {
       if (t - moved < 5) return;
       // Something to shoot first, or a shut door.
       if (near) { walk([near.position.x, near.position.y, near.position.z], 5, dt); if (t - moved < 14) return; }
-      if (t - moved > 25) { log(`CHEAT stuck ${where()}, on to ${goal} | leg ${leg}/${legs}${c.enemies.outpost ? '' : ', no routes here'}`); P.teleport(new V3(goal[0], goal[1] + 0.15, goal[2])); moved = t; }
+      if (t - moved > 25) { log(`CHEAT stuck ${where()}, on to ${goal} | leg ${leg}/${legs}${c.enemies.outpost ?? c.allies?.routes ? '' : ', no routes here'}`); P.teleport(new V3(goal[0], goal[1] + 0.15, goal[2])); moved = t; }
       return;
     }
     if (goal) { point++; wait = who.dawdle; moved = t; return; }

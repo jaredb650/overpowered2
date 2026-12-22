@@ -1,7 +1,7 @@
 // Films what The Sump stages, each in a page of its own, as a player who looks round at the noise would see it: the four squad losses,
 // the vat glass, and the two boss doors with somebody who turns and runs back out under the closing leaf on the real keys.
 //
-//   SCENES=rail,stair,fire,blackout,glass,hallDoor,pressDoor node tools/shot.mjs --port <yours> --url /credits.txt --wait 0 \
+//   SCENES=rail,stair,fire,blackout,glass,hallDoor,pressDoor,leftOut node tools/shot.mjs --port <yours> --url /credits.txt --wait 0 \
 //     --timeout 300 --script tools/scripts/sump-losses.mjs --out tools/out/<you>/x.png
 //
 // <scene>+lit floods the map with light, to check the poses. Writes <scene>.mp4 and a sheet of frames <scene>.png beside --out. Doors also write what they measured to <scene>.log.
@@ -17,6 +17,7 @@ const SCENES = {
   glass: ['sump_works', 'vat_breach'],
   hallDoor: ['sump_works', 'receiving_hall'],
   pressDoor: ['sump_deep', 'press_hall'],
+  leftOut: ['sump_works', 'receiving_hall'],
 };
 const WANT = (process.env.SCENES ?? Object.keys(SCENES).join()).split(',');
 const SIZE = { width: 1280, height: 720 };
@@ -51,7 +52,7 @@ async function body(lit) {
     const to = window.__walk[0], p = P.position;
     if (to) {
       if (Math.hypot(to[0] - p.x, to[2] - p.z) < 1.2 && Math.abs(to[1] - p.y) < 2.5) { window.__walk.shift(); plan = 0; return; }
-      if ((plan -= c.time.realDt) <= 0) { plan = 1; leg = 1; c.enemies.outpost?.routes.find(a.copy(p).setY(p.y + 0.1), b.set(to[0], to[1] + 0.1, to[2]), route); }
+      if ((plan -= c.time.realDt) <= 0) { plan = 1; leg = 1; (c.enemies.outpost?.routes ?? c.allies?.routes)?.find(a.copy(p).setY(p.y + 0.1), b.set(to[0], to[1] + 0.1, to[2]), route); }
       while (leg < route.count && Math.hypot(route.x[leg] - p.x, route.z[leg] - p.z) < 0.9) leg++;
       const x = leg < route.count ? route.x[leg] : to[0], z = leg < route.count ? route.z[leg] : to[2];
       const turn = Math.atan2(-(x - p.x), -(z - p.z)) - P.yaw;
@@ -157,7 +158,24 @@ const PLAY = {
     await p.keyboard.down('KeyW');
     for (let i = 0; i < 60 && (outside(s) || Math.abs(s.z - z) < 3); i++) { await sleep(100); s = await note('back in'); }
     await p.keyboard.up('KeyW');
-    for (let i = 0; i < 10; i++) { await sleep(500); s = await note('inside'); }
+    for (let i = 0; i < 40 && s.open > 0; i++) { await sleep(500); s = await note('inside'); }
+    for (let i = 0; i < 6; i++) { await sleep(500); s = await note('shut'); }
+  },
+  /** A man of the squad put down outside the hall's shut door: how long until he is with the player, and where he turns up. */
+  async leftOut(p, sleep, mark, log) {
+    await p.evaluate(() => { window.__walk = [[2, 0, 10]]; });
+    await p.waitForFunction(() => { const d = window.__op2.campaign.host.doors.doors.get('hallShutter'); return d.open === 0 && window.__walk.length === 0; }, null, { timeout: 60000 });
+    mark();
+    log.push(JSON.stringify(await p.evaluate(() => new Promise(done => {
+      const { ctx } = window.__op2, P = ctx.player, man = ctx.allies.allies.find(m => m.state === 'up' && m.order === 'follow' && !m.scriptedGoal && !m.detached), e = man.body, seen = [];
+      window.__look = () => V(0, 1.5, 0);
+      e.position.set(0, e.position.y, 34); e.groundSampleAt.set(0, 34); e.lastProgress.copy(e.position); e.velocity.set(0, 0, 0); man.route.clear();
+      const t0 = ctx.time.elapsed, tick = setInterval(() => {
+        const s = ctx.time.elapsed - t0, to = e.position.clone().sub(P.position);
+        seen.push({ s: +s.toFixed(2), man: e.position.toArray().map(n => +n.toFixed(1)), metres: +to.length().toFixed(1), ahead: +to.normalize().dot(P.forward).toFixed(2), joined: ctx.allies.joined(man) });
+        if (s > 6) { clearInterval(tick); done(seen); }
+      }, 250);
+    }))));
   },
   hallDoor: (p, sleep, mark, log) => PLAY.door(p, sleep, mark, log, { id: 'hallShutter', z: 22, out: 1 }),
   pressDoor: (p, sleep, mark, log) => PLAY.door(p, sleep, mark, log, { id: 'pressBlastDoor', z: -18, out: -1 }),

@@ -73,6 +73,7 @@ import {
 } from '../../world/map/sumpWorks/plan';
 import { ROADS as RIM_ROADS } from '../../world/map/sumpRim/plan';
 import { AiVehicleFleet } from '../../vehicles/drive/aiDriver';
+import { floors } from '../doors';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
 import type { CarriedTally } from '../events';
@@ -1162,8 +1163,7 @@ export class SumpDirector {
 
   /** The squad's routes stop at the flames, so a follower shut out behind them is brought round (keepUp.ts), not walked through. */
   private closeAcrossFire(shut: boolean): void {
-    const { outpost } = this.ctx.enemies as unknown as { outpost?: { routes: { setClosed(...a: [number, number, number, number, number, boolean, number]): void } } };
-    outpost?.routes.setClosed(this.spill!.at.x, this.spill!.at.z, 1, 0, 14, shut, DEEP_LV.floor);
+    for (const r of floors(this.ctx)) r.setClosed(this.spill!.at.x, this.spill!.at.z, 1, 0, 14, shut, DEEP_LV.floor);
   }
 
   private handleBailiffStage(arg?: string): boolean {

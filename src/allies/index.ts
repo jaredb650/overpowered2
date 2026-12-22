@@ -158,7 +158,8 @@ export class AllySystem implements GameSystem {
   private readonly bodies: Enemy[] = [];
   private readonly guns: AllyGuns;
   private readonly orders: Orders;
-  private routes: RouteFinder | null = null;
+  /** The floor his men walk by: the soldiers' own where the page has soldiers. Null until there is a man. Scripted doors shut it (campaign/doors.ts). */
+  routes: RouteFinder | null = null;
   private cover: CoverMap | null = null;
   private uid = UID_BASE;
   private foeAt = 0;
