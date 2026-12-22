@@ -41,7 +41,7 @@ function height(x: number, z: number): number {
   // Dunes: a slow field of crests, sharper on the lee side, that climbs away from the road.
   const w = sin(x * 0.034 + z * 0.021 + 1.4 * sin(z * 0.017 + 0.8)) + 0.5 * sin(z * 0.047 - x * 0.026 + 2.1);
   const crest = (1.5 + w) ** 2 * 1.45;
-  const flank = smooth(26, 100, lane) * crest * (0.55 + 0.45 * smooth(60, 220, max(abs(x), abs(z - 60) - 220)));
+  const flank = smooth(19, 92, lane) * crest * 1.35 * (0.6 + 0.4 * smooth(60, 220, max(abs(x), abs(z - 60) - 220)));
   let level = 1;
   for (const p of APPROACH_POSTS) level *= smooth(6.5, 21, hypot(x - p.x, z - p.z));
   for (const s of [-1, 1]) level *= smooth(5, 18, hypot(x - NEEDLE_ARCH.x - s * (NEEDLE_ARCH.span / 2 + 3), z - NEEDLE_ARCH.z));
