@@ -233,6 +233,37 @@ describe('budget', () => {
   });
 });
 
+const actionSounds = [...CATALOG.values()].filter(d => (d.file ?? d.files?.[0])?.startsWith('action/'));
+
+describe('movement and combat samples', () => {
+  it('ships each take and keeps the same voice and loop rules while loading', () => {
+    const files = actionSounds.flatMap(d => d.files ?? [d.file!]);
+    expect(files.sort()).toEqual(readdirSync(join(__dirname, '../../public/audio/sfx/action')).map(f => 'action/' + f).sort());
+    for (const d of actionSounds) {
+      expect(lookup(d.fallback!), d.id).toMatchObject({
+        kind: 'synth', loop: d.loop, critical: d.critical, maxVoices: d.maxVoices, priority: d.priority,
+      });
+      if (d.loop) expect(d.file).toMatch(/\.wav$/);
+    }
+  });
+
+  it('uses the original dash and wall-run recipes at their original levels', () => {
+    expect(lookup('dash')).toMatchObject({ kind: 'synth', volume: 0.55, recipe: { n: 3 } });
+    expect(lookup('wallrun_loop')).toMatchObject({ kind: 'synth', loop: true, volume: 0.32 });
+    for (const id of ['wallrun_start', 'wallrun_slip', 'wall_kick']) {
+      expect(lookup(id), id).toMatchObject({ kind: 'synth', loop: false });
+    }
+  });
+
+  it('uses sampled fast fall, contact and rebound, and varies repeated shots', () => {
+    expect(lookup('slam_fall_loop')).toMatchObject({ kind: 'sample', loop: true });
+    expect(lookup('slam_bounce')).toMatchObject({ kind: 'sample', loop: false });
+    for (const id of ['slam_start', 'slam_impact', 'enemy_smg_close', 'enemy_pistol_close', 'enemy_shotgun_close', 'enemy_rifle_close', 'ricochet']) {
+      expect(lookup(id)?.files?.length, id).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 describe('sample packs', () => {
   const packs = [...CATALOG.values()].filter(d => d.files);
   const credits = readFileSync(join(__dirname, '../../docs/CREDITS.md'), 'utf8');
@@ -1158,6 +1189,27 @@ describe('distance', () => {
     expect(distanceBlend(120, 18, 45)).toEqual({ close: 0, far: 1 });
   });
 
+  it('carries enemy shots across the map while protecting nearby fire and player sounds', () => {
+    for (const id of [
+      'enemy_pistol', 'enemy_smg', 'enemy_rifle', 'enemy_shotgun', 'enemy_shoot', 'elite_flail_shot',
+      'bastion_rotary', 'mounted_gun', 'gunship_gun', 'sniper_fire', 'enemy_rocket_fire',
+    ]) {
+      const blend = lookup(id)!.distance!;
+      const close = lookup(blend.close)!;
+      const far = lookup(blend.far)!;
+      expect(close.kind, id).toMatch(/^(sample|synth)$/);
+      expect(far.files, id).toHaveLength(3);
+      expect(close.critical || far.critical, id).toBe(false);
+      expect(far.priority, id).toBeLessThanOrEqual(close.priority);
+      expect(far.airDelay, id).toBe(close.airDelay);
+      expect(close.near, id).toBeGreaterThanOrEqual(15);
+      expect(close.far, id).toBeGreaterThan(blend.to);
+      expect(far.volume * attenuation(150, far.near, far.far), id).toBeGreaterThan(quietFloor(1));
+      expect(far.volume * attenuation(300, far.near, far.far), id).toBeGreaterThan(quietFloor(0));
+      expect(attenuation(700, far.near, far.far), id).toBe(0);
+    }
+  });
+
   it('wires grenade_explode to close and far recordings on disk with a synth fallback', () => {
     const def = lookup('grenade_explode')!;
     expect(def.kind).toBe('distance');
@@ -1226,7 +1278,7 @@ describe('analysis', () => {
  * A missing explicitly requested report should fail the check. */
 const reportPath = process.env.OP2_AUDIO_REPORT || join(__dirname, '../../tools/out/audio-report.json');
 const report = process.env.OP2_AUDIO_REPORT || existsSync(reportPath)
-  ? JSON.parse(readFileSync(reportPath, 'utf8')) as { failures: number; lines: { id: string; kind: string; stats: AudioStats[]; failures: string[] }[] }
+  ? JSON.parse(readFileSync(reportPath, 'utf8')) as { failures: number; lines: { id: string; kind: string; mixLoud: number; stats: AudioStats[]; failures: string[] }[] }
   : null;
 
 describe.skipIf(!report)('real renders', () => {
@@ -1246,6 +1298,48 @@ describe.skipIf(!report)('real renders', () => {
         expect(take.peak, sound.id).toBeLessThan(0.98);
         expect(take.loud, sound.id).toBeGreaterThan(0.16);
         expect(take.loud, sound.id).toBeLessThan(0.23);
+      }
+    }
+  });
+
+  it('decodes the movement and combat takes without clipping, level jumps or loop clicks', () => {
+    for (const sound of actionSounds) {
+      const stats = report!.lines.find(l => l.id === sound.id)!.stats;
+      expect(stats, sound.id).toHaveLength(sound.files?.length ?? 1);
+      const levels = stats.map(s => s.loud);
+      expect(Math.max(...levels) / Math.min(...levels), sound.id).toBeLessThan(1.12);
+      for (const s of stats) {
+        expect(s.peak, sound.id).toBeLessThan(1);
+        expect(s.rms, sound.id).toBeGreaterThan(0.002);
+        if (sound.loop) expect(s.seam, sound.id).toBeLessThan(6);
+      }
+    }
+  });
+
+  it('keeps a close enemy shot just under its player counterpart and rolls off the distant crack', () => {
+    const line = (id: string) => report!.lines.find(l => l.id === id)!;
+    const level = (id: string) => line(id).mixLoud;
+    for (const [id, player] of Object.entries({
+      enemy_pistol: 'pistol_shot', enemy_smg: 'smg_shot', enemy_rifle: 'harrow_shot',
+      enemy_shotgun: 'pump_shotgun_shot', sniper_fire: 'awl_shot', elite_flail_shot: 'flail_shot',
+    })) {
+      const { close, far } = lookup(id)!.distance!;
+      // Mono directly ahead in equal-power stereo loses 3 dB per channel.
+      const ratio = level(close) * Math.SQRT1_2 / level(player);
+      expect(ratio, id).toBeGreaterThan(0.55);
+      expect(ratio, id).toBeLessThan(1);
+      expect(level(far), id).toBeLessThan(level(close));
+      const centroid = (name: string) => line(name).stats.reduce((sum, s) => sum + s.centroid, 0) / line(name).stats.length;
+      expect(centroid(far), id).toBeLessThan(centroid(close));
+    }
+    for (const def of CATALOG.values()) {
+      if (!def.files?.[0]?.startsWith('gunfire/')) continue;
+      const stats = line(def.id).stats;
+      expect(stats, def.id).toHaveLength(3);
+      for (const take of stats) {
+        expect(take.peak, def.id).toBeLessThan(1);
+        expect(take.loud, def.id).toBeGreaterThan(0.18);
+        expect(take.tail, def.id).toBeLessThan(0.1);
       }
     }
   });
@@ -1296,7 +1390,7 @@ describe.skipIf(!report)('real renders', () => {
    */
   it('puts a body hit over the gun up close, under the headshot, and keeps it heard at 30 m', () => {
     const line = (id: string) => report!.lines.find(l => l.id === id)!;
-    const mixLoud = (id: string) => (line(id) as unknown as { mixLoud: number }).mixLoud;
+    const mixLoud = (id: string) => line(id).mixLoud;
     const packLevel = (id: string, recordings: string, count: number) => {
       const louds = line(recordings).stats.slice(0, count).map(s => s.loud);
       const mean = louds.reduce((a, b) => a + b, 0) / louds.length;

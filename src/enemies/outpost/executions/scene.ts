@@ -159,8 +159,13 @@ export type Cue =
       bone?: number;
       /** Optional inward blade direction in victim body axes. */
       dir?: V3;
-      /** Stab profile, with the blade edge in victim body axes. */
-      stab?: Omit<NonNullable<DamageInfo['stab']>, 'edge'> & { edge?: V3 };
+      stab?: Omit<NonNullable<DamageInfo['stab']>, 'edge'> & {
+        /** Blade edge and optional outward spurt direction in victim body axes. */
+        edge?: V3;
+        spurt?: V3;
+        /** Scene time when the tip clears this wound. Re-sample the same anchor without dealing another hit. */
+        withdrawAt?: number;
+      };
     }                                                                                 // gore.wound: a mark, never a hit
   | { t: number; say: 'victim' | 'witness' }                                          // executions/voice.ts
   | { t: number; call: string };                                                      // hooks.cue(api, name)

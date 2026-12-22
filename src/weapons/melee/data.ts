@@ -270,6 +270,7 @@ export const MELEE: Record<MeleeId, MeleeDef> = {
     ],
     heavy: {
       move: 'heavy', seconds: 0.3, impact: 0.12, mult: 2.4, sweep: [0, -1], reach: 1.8, arc: 0.5, width: 0.3, thrust: true,
+      sinkHit: 0.135, sinkKill: 0.155, sinkHold: 0.70,
       shake: 0.012, hitStop: 0.04, killStop: 0.07, kick: [0.01, 0, 0], fov: -1.2, sound: 'knife_swing', pitch: 0.82,
     },
     comboWindow: 0.45, liveFraction: 0.6,
@@ -364,17 +365,17 @@ export const KATANA = {
     {
       move: 'stab1', seconds: 0.22, impact: 52 / 220, mult: 0.68, sweep: [0, 1], reach: 2.55, arc: 0.35, width: 0.3, thrust: true,
       force: 1e-3, shake: 0.008, hitStop: 0.028, killStop: 0.048, lean: [0.002, -0.002, 0], kick: [-0.006, 0.002, 0], fov: -0.8,
-      sound: 'katana_stab', pitch: 1.08, sinkHold: 135 / 220, sinkWithdraw: 175 / 220, sinkHit: 0.38, sinkKill: 0.48,
+      sound: 'katana_stab', pitch: 1.08, sinkHold: 135 / 220, sinkWithdraw: 175 / 220, sinkHit: 0.54, sinkKill: 0.64,
     },
     {
       move: 'stab2', seconds: 0.24, impact: 56 / 240, mult: 0.76, sweep: [0, 1], reach: 2.65, arc: 0.35, width: 0.3, thrust: true,
       force: 1e-3, shake: 0.009, hitStop: 0.032, killStop: 0.055, lean: [0.002, 0.002, 0], kick: [-0.007, -0.002, 0], fov: -1.0,
-      sound: 'katana_stab', pitch: 1.02, sinkHold: 148 / 240, sinkWithdraw: 190 / 240, sinkHit: 0.40, sinkKill: 0.50,
+      sound: 'katana_stab', pitch: 1.02, sinkHold: 148 / 240, sinkWithdraw: 190 / 240, sinkHit: 0.56, sinkKill: 0.66,
     },
     {
       move: 'stab3', seconds: 0.34, impact: 78 / 340, mult: 0.96, sweep: [0, 1], reach: 2.85, arc: 0.35, width: 0.3, thrust: true,
       force: 1e-3, shake: 0.012, hitStop: 0.04, killStop: 0.068, lean: [0.003, -0.003, 0], kick: [-0.01, 0.003, 0], fov: -1.4,
-      sound: 'katana_stab', pitch: 0.94, sinkHold: 235 / 340, sinkWithdraw: 285 / 340, sinkHit: 0.48, sinkKill: 0.60,
+      sound: 'katana_stab', pitch: 0.94, sinkHold: 235 / 340, sinkWithdraw: 285 / 340, sinkHit: 0.60, sinkKill: 0.70,
     },
   ] as readonly MeleeSwing[],
   /**
@@ -582,17 +583,17 @@ export const CLAYMORE = {
     {
       move: 'stab1', seconds: 0.36, impact: 0.28, mult: 0.62, sweep: [0, 1], reach: 3.2, arc: 0.42, width: 0.38, thrust: true,
       force: 165, shake: 0.016, hitStop: 0.04, killStop: 0.065, lean: [0.004, -0.003, 0], kick: [-0.012, 0.003, 0], fov: -1.2,
-      sound: 'claymore_thrust', pitch: 1.04, sinkHold: 0.56, sinkWithdraw: 0.78, sinkHit: 0.42, sinkKill: 0.54,
+      sound: 'claymore_thrust', pitch: 1.04, sinkHold: 0.56, sinkWithdraw: 0.78, sinkHit: 0.66, sinkKill: 0.76,
     },
     {
       move: 'stab2', seconds: 0.40, impact: 0.28, mult: 0.70, sweep: [0, 1], reach: 3.4, arc: 0.42, width: 0.38, thrust: true,
       force: 185, shake: 0.018, hitStop: 0.045, killStop: 0.072, lean: [0.004, 0.003, 0], kick: [-0.014, -0.003, 0], fov: -1.4,
-      sound: 'claymore_thrust', pitch: 0.96, sinkHold: 0.56, sinkWithdraw: 0.78, sinkHit: 0.44, sinkKill: 0.56,
+      sound: 'claymore_thrust', pitch: 0.96, sinkHold: 0.56, sinkWithdraw: 0.78, sinkHit: 0.68, sinkKill: 0.78,
     },
     {
       move: 'stab3', seconds: 0.48, impact: 0.30, mult: 0.88, sweep: [0, 1], reach: 3.6, arc: 0.45, width: 0.40, thrust: true,
       force: 225, shake: 0.024, hitStop: 0.055, killStop: 0.088, lean: [0.006, -0.004, 0], kick: [-0.018, 0.004, 0], fov: -1.8,
-      sound: 'claymore_thrust', pitch: 0.88, sinkHold: 0.62, sinkWithdraw: 0.82, sinkHit: 0.52, sinkKill: 0.64,
+      sound: 'claymore_thrust', pitch: 0.88, sinkHold: 0.62, sinkWithdraw: 0.82, sinkHit: 0.72, sinkKill: 0.82,
     },
   ] as readonly MeleeSwing[],
   heavies: {
@@ -619,7 +620,7 @@ export const CLAYMORE = {
     thrust: {
       move: 'heavyThrust', seconds: 0.84, impact: 0.28, mult: 1.65, chargeMaxMult: 2.45, sweep: [0, 1], reach: 4.1, arc: 0.42, width: 0.42,
       thrust: true, force: 240, shake: 0.052, hitStop: 0.085, killStop: 0.125, lean: [0.008, -0.006, 0], kick: [-0.028, 0.007, 0],
-      fov: -3.4, sound: 'claymore_thrust', pitch: 0.78, sinkHold: 0.64, sinkWithdraw: 0.82, sinkHit: 0.65, sinkKill: 0.76,
+      fov: -3.4, sound: 'claymore_thrust', pitch: 0.78, sinkHold: 0.64, sinkWithdraw: 0.82, sinkHit: 0.78, sinkKill: 0.88,
     },
   } as Record<SwordLoad, MeleeSwing>,
   lock: { range: 6.0, cone: 0.9, speed: 24, seconds: 0.24, stop: 1.35, fov: 3.5 },

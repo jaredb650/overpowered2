@@ -443,7 +443,7 @@ export class ChunkField {
     if (this.ready) return;
     this.ready = true;
     const { render } = this.ctx;
-    const wet = (roughness: number, clearcoat: number, glow = 0, surface?: 'organ' | 'fragment' | 'bone') => {
+    const wet = (roughness: number, clearcoat: number, glow = 0, surface?: 'bowel' | 'organ' | 'fragment' | 'bone') => {
       const m = new THREE.MeshPhysicalMaterial({
         vertexColors: true, flatShading: true, roughness, metalness: 0, clearcoat, clearcoatRoughness: 0.2,
         // A breath of its own colour: in a dark, blue-lit map, dark red and bone on dark floor read as nothing.
@@ -452,7 +452,8 @@ export class ChunkField {
       // A burnt body's pieces are cooked: dry and dark, with none of that glow (cooked.ts).
       cookable(m);
       if (Gore4.viscera && surface) {
-        if (surface === 'organ') membrane(m, false);
+        if (surface === 'bowel') membrane(m, true, true);
+        else if (surface === 'organ') membrane(m, false);
         else fragmentSurface(m, surface === 'bone');
       }
       return render.materials?.patch ? render.materials.patch(m) ?? m : m;
@@ -464,7 +465,9 @@ export class ChunkField {
     const meat = wet(0.24, 0.9, 0x180304, 'fragment');
     (meat as THREE.MeshPhysicalMaterial).flatShading = false;
     make('meat', flesh.get('meat')!, meat);
-    make('viscera', flesh.get('viscera')!, meat);
+    const gut = wet(0.33, 0.74, 0x180304, 'bowel');
+    gut.flatShading = false;
+    make('viscera', flesh.get('viscera')!, gut);
     const splinter = wet(0.45, 0.3, 0, 'bone');
     (splinter as THREE.MeshPhysicalMaterial).flatShading = false;
     make('bone', flesh.get('bone')!, splinter);

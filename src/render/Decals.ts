@@ -88,6 +88,8 @@ interface ArmourAnchor {
 export const RING_OF: Readonly<Record<DecalKind, DecalRing>> = {
   bullet: 'mark',
   bulletMetal: 'mark',
+  bulletDent: 'mark',
+  bulletWood: 'mark',
   bulletGlass: 'mark',
   bulletDirt: 'mark',
   exit: 'mark',

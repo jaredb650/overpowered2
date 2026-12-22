@@ -8,8 +8,8 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
-  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, MuzzleOptions, SlashKind,
-  RayHit, SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
+  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, GlassRegion, MuzzleKind, MuzzleOptions, SlashKind,
+  ImpactSurface, PenetrationFace, RayHit, SliceFxKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
 import type { Rag } from '../gore/rag';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
@@ -19,7 +19,7 @@ import { EmitterPool } from './emitters';
 import { hot, hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
 import {
-  bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray,
+  bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray, bloodStab,
   flurryPieceLand, flurryReleasePuff, flurryRibbonStain, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray,
 } from './recipes/blood';
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
@@ -153,8 +153,8 @@ class Fx implements FxSystem {
     else tracer(this.core, from, to, kind);
   }
 
-  impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
-    impact(this.core, position, normal, surface, scale);
+  impact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number, face?: PenetrationFace): void {
+    impact(this.core, position, normal, surface, scale, face);
   }
 
   castFlecks(hit: WoundHit, body?: WoundAttachment): void {
@@ -166,8 +166,8 @@ class Fx implements FxSystem {
     return this.core?.contacts?.atCenter(this.ctx.render.camera, this.core.bloodNow) ?? false;
   }
 
-  glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {
-    glassBreak(this.core, center, rotation, half);
+  glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3, impact?: THREE.Vector3, region?: GlassRegion): void {
+    glassBreak(this.core, center, rotation, half, impact, region);
   }
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number, dust = true): boolean {
@@ -184,11 +184,11 @@ class Fx implements FxSystem {
     foam(this.core, from, to);
   }
 
-  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
+  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number): void {
     slugImpact(this.core, position, normal, surface, scale);
   }
 
-  augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void {
+  augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void {
     augerImpact(this.core, position, normal, surface);
   }
 
@@ -228,6 +228,10 @@ class Fx implements FxSystem {
   explosion(position: THREE.Vector3, options: ExplosionOptions): void {
     this.core.liquid?.pressure(position, null, options.radius, options.radius * 1.6);
     explosion(this.core, position, options);
+  }
+
+  thrust(position: THREE.Vector3, dir: THREE.Vector3, radius: number): void {
+    misc.thrust(this.core, position, dir, radius);
   }
 
   ring(position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size?: number, style?: 'pressure'): void {
@@ -276,6 +280,10 @@ class Fx implements FxSystem {
 
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void {
     bloodJet(this.core, position, dir, intensity);
+  }
+
+  bloodStab(position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void {
+    bloodStab(this.core, position, into, out);
   }
 
   bloodHit(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void {

@@ -52,6 +52,8 @@ export interface LimbStrength {
 
 /** How a body goes down when it is not dropped outright. */
 export interface CollapseOptions {
+  /** The killing bullet arrived while the body was still reacting to the preceding one. */
+  burst?: boolean;
   /** Seconds from the first weakness to a limp body. Default `MuscleTuning.collapseSeconds`, at most 5. */
   duration?: number;
   /** What the character was moving at. The legs stumble on with it. */
@@ -128,7 +130,7 @@ export interface KnockdownOptions {
    * the arms up. Given to the animator before gore takes the body, the flinch's first step is read as body speed
    * (`measureAnimVelocity`) and throws a hard stagger off its feet; given after, it reaches the body through its joints.
    */
-  react?: ContactProfile & { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number; delay?: number };
+  react?: ContactProfile & { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number; delay?: number; burst?: boolean };
 }
 
 /** What the owner of a knocked-down character reads each frame. */
@@ -324,14 +326,24 @@ export const MuscleTuning = {
   /** Rapier's own hinge stop sits this far past the rig limit: at the straight end, and at the folded end. */
   hardMarginStraight: 0.14,
   hardMarginFolded: 0.5,
-  /**
-   * The same at a knee's folded end. A tighter stop was tried with the heel ball, from 0.35 down to 0.1, with and without a
-   * braking zone before it: none laid a dead body out any longer, and every one propped it in a kneel for up to a second.
-   */
+  /** Leave room to unfold on the floor. A permanently tight stop can prop the body up on its heels. */
   kneeMarginFolded: 0.5,
+  /** Fade the extra resistance out as the torso settles, so a standing drop can fold off its heels (m/s). */
+  passiveFrom: 1,
+  passiveFull: 3,
+  /** Use the rig stops in a fast fall. Open them again once the limbs slow, in m/s. */
+  braceSpeed: 4,
+  releaseSpeed: 2,
 
   /** Speed of the pull toward the resting pose, in rad/s of natural frequency. */
   neutralRate: 3.4,
+  /** Extra relative damping (1/s) across a free joint while it has resting tone, even far from a limit. */
+  neutralDamping: 80,
+  /** Relative spin in rad/s. Allow slow folding under gravity, brake a fast swing. */
+  dampingFrom: 5,
+  dampingFull: 14,
+  /** Multiplier on both the spring and brake near the limit at full passive tone. */
+  limitGain: 3,
   /** The pull as a share of the limb's own weight on the joint. Under 1 is what stops it lifting anything. */
   neutralCap: 0.3,
   /** Seconds for tone to arrive after death, to hold, and to drain away. */
@@ -453,6 +465,13 @@ export const MuscleTuning = {
 
   /** How hard the animation under a dying body flinches at a hit. Rounds all lean it the same way, and they add up fast. */
   collapseFlinch: 0.55,
+  /** A second round inside this many seconds catches the body mid-reaction. */
+  burstGap: 0.16,
+  /** Keep some control of the shoulders, then let them fall with the hips. */
+  burstRelease: 0.32,
+  burstFlinch: 1.35,
+  burstStiffness: 6,
+  burstPulse: 0.055,
   /** Share of a hit on a dying body that its feet carry, and how many times its real speed it gets. */
   carryShare: 0.75,
   carryGain: 0.7,
@@ -617,11 +636,19 @@ export class JointMuscle {
   slack = 0;
 }
 
+/** A volley in one simulation tick is a single impact. */
+export const inBulletBurst = (gap: number): boolean => gap > 0 && gap <= MuscleTuning.burstGap;
+
 /** A body that is still trying to stand. Runs the animator against a ghost root and hands joints their targets. */
 export class CollapseDrive {
   footLoad?: FootLoad;
   stance?: Stance;
   time = 0;
+  private bulletAt = -Infinity;
+  private burstAt = -Infinity;
+  brace = 0;
+  shoulder = 0;
+
   pace = 1;
   stumbled = false;
   toppled = false;
@@ -736,6 +763,20 @@ export class CollapseDrive {
     if (velocity) this.drift.set(velocity.x, 0, velocity.z);
     this.hipsLocal.copy(bones[0]!.position);
     this.local = bones.map(b => b.quaternion.clone());
+  }
+
+  /** After the kill, measure gaps on the collapse clock. Once the feet go, finish the last reaction. */
+  bullet(continued = inBulletBurst(this.time - this.bulletAt)): boolean {
+    if (this.stumbled || this.time === this.bulletAt) return false;
+    this.bulletAt = this.time;
+    if (continued) this.burstAt = this.time;
+    return continued;
+  }
+
+  updateBrace(): void {
+    const t = MuscleTuning;
+    const release = smoothstep(t.burstGap, t.burstRelease, this.time - this.burstAt);
+    this.brace = this.support * (1 - release) * (1 - smoothstep(t.stumbleAt, t.toppleAt, this.time / this.duration));
   }
 
   /** Only host-owned, led bipeds can move their AI anchor through ground navigation. */
@@ -874,12 +915,13 @@ export function invInertia(part: RagPart, axis: THREE.Vector3): number {
  * past its reach, and a pure torque here is stable and settles the same.
  */
 function resist(
-  c: RagPart, p: RagPart, axis: THREE.Vector3, sign: number, speed: number, depth: number, zone: number, dt: number, weight: number, hold: number, elastic: number,
+  c: RagPart, p: RagPart, axis: THREE.Vector3, sign: number, speed: number, depth: number, zone: number, dt: number, weight: number, hold: number, elastic: number, passiveTone: number,
 ): void {
   const t = MuscleTuning;
   const s = Math.min(depth / zone, t.limitOverdrive);
-  const damping = t.limitDamping * s * s;
-  const spring = t.limitSpring * s * s * s;
+  const gain = 1 + (t.limitGain - 1) * passiveTone;
+  const damping = t.limitDamping * s * s * gain;
+  const spring = t.limitSpring * s * s * s * gain;
   const implicit = 1 / (1 + damping * dt + spring * dt * dt);
   const closing = speed * sign;
   // Implicit, so it stays stable however stiff it gets. Opening is damped too, which is what kills the rebound.
@@ -1017,6 +1059,15 @@ export class MuscleState {
    */
   blastShare(part: RagPart): number {
     return lerp(1, part.mass / this.meanMass, MuscleTuning.blastEvenness);
+  }
+
+  /** Extra resistance belongs to a free torso. Detached limbs and driven poses (including fire) keep their own motion. */
+  get passiveTone(): number {
+    const chest = this.chest?.part;
+    if (!chest?.parent || chest.muscle!.drive > 0) return 0;
+    if (this.rag.slack || this.reflex || this.collapse || this.seizing) return 0;
+    // Include the incoming speed so contact still gets the full brake on the frame it stops the body.
+    return this.tone * smoothstep(MuscleTuning.passiveFrom, MuscleTuning.passiveFull, this.rag.thudSpeed);
   }
 
   /** True while a dead corpse is actively holding a tonic lock or running clonic shudders. */
@@ -1472,8 +1523,8 @@ export class MuscleState {
     const speed = rel.dot(axis);
     if (ligament > 0) {
       const zone = Math.min(t.limitZone, (m.hi - m.lo) * t.limitZoneShare);
-      if (angle < m.lo + zone) resist(c, p, axis, -1, speed, m.lo + zone - angle, zone, dt, ligament, this.hold, this.elastic);
-      else if (angle > m.hi - zone) resist(c, p, axis, 1, speed, angle - m.hi + zone, zone, dt, ligament, this.hold, this.elastic);
+      if (angle < m.lo + zone) resist(c, p, axis, -1, speed, m.lo + zone - angle, zone, dt, ligament, this.hold, this.elastic, this.passiveTone);
+      else if (angle > m.hi - zone) resist(c, p, axis, 1, speed, angle - m.hi + zone, zone, dt, ligament, this.hold, this.elastic, this.passiveTone);
     }
     if (tone > 0 && m.hasRelax) {
       const k = t.neutralRate * t.neutralRate * m.inertia * m.pull;
@@ -1515,7 +1566,7 @@ export class MuscleState {
         const depth = angle - reach + zone;
         if (depth > 0) {
           const axis = _axis.set(st.x, st.y, st.z).applyQuaternion(p.q);
-          resist(c, p, axis, 1, rel.dot(axis), depth, zone, dt, ligament, this.hold, this.elastic);
+          resist(c, p, axis, 1, rel.dot(axis), depth, zone, dt, ligament, this.hold, this.elastic, this.passiveTone);
         }
       }
       const weight = 1 - smoothstep(t.twistFadeStart, t.twistFadeEnd, angle);
@@ -1525,7 +1576,7 @@ export class MuscleState {
         // q = swing * twist, so twist acts about c.axis in the child's frame (world axis = c.q * c.axis).
         const axis = _axis.copy(c.axis).applyQuaternion(c.q);
         const sign = twist < 0 ? -1 : 1;
-        resist(c, p, axis, sign, rel.dot(axis), depth, zone, dt, ligament * weight, this.hold, this.elastic);
+        resist(c, p, axis, sign, rel.dot(axis), depth, zone, dt, ligament * weight, this.hold, this.elastic, this.passiveTone);
       }
     }
     if (tone > 0 && m.hasRelax) {
@@ -1541,7 +1592,12 @@ export class MuscleState {
     }
     if (m.drive > 0) {
       const e = rotationBetween(q, m.pose, _e).applyQuaternion(p.q);
-      const k = this.stiffness(m);
+      // A burst can turn the hips out from under the chest. Resist that turn in world space while
+      // the legs give way. Only the spine answers, with no upward force or change to the fall clock.
+      const drive = this.collapse;
+      const brace = m.role === 'spine' && drive ? drive.brace : 0;
+      if (drive && brace > 0) e.lerp(rotationBetween(c.q, _r.copy(drive.hipsRot).multiply(m.pose), _a), brace);
+      const k = this.stiffness(m) * (1 + t.burstStiffness * brace);
       const d = 2 * t.driveDamping * Math.sqrt(k * m.inertia);
       // While the hips are held the hold takes the reaction, so every body answers to one controller. As support
       // fades the reaction lands on the parent, and what is left are true joint torques carrying real weight.
@@ -1553,6 +1609,7 @@ export class MuscleState {
       } else {
         _relLoc.copy(rel);
       }
+      if (brace > 0) _relLoc.lerp(c.w, brace);
       // Solve implicitly in c's principal inertia frame R = c.q * c.frame so thin twist axes never blow up.
       _r.copy(c.q).multiply(c.frame);
       _rInv.copy(_r).conjugate();
@@ -2193,7 +2250,7 @@ export class MuscleState {
    * reaction on the parent, so it moves the limbs against each other and cannot move the body as a whole. That is what
    * lets twenty rounds a second make it dance without throwing it across the room.
    */
-  jolt(bone: number, point: THREE.Vector3, dir: THREE.Vector3, strength: number): void {
+  jolt(bone: number, point: THREE.Vector3, dir: THREE.Vector3, strength: number, burst = false): void {
     const { rag, rng } = this;
     const t = MuscleTuning;
     const parts = rag.parts;
@@ -2204,6 +2261,27 @@ export class MuscleState {
     part.body.translation(part.p);
     // The struck limb turns about its joint, away from the shot.
     _lever.copy(point).sub(part.p);
+    if (burst && this.collapse && part.muscle?.role === 'spine') {
+      // A short pulse turns and drops the struck shoulder. The arm trails it. Near the sternum
+      // alternate shoulders so straight-on fire still reads along the player's sightline.
+      part.body.rotation(part.q);
+      _a.set(1, 0, 0).applyQuaternion(part.q);
+      const across = _a.dot(_lever);
+      const side = Math.abs(across) > 0.045 * rag.info.rig.height ? Math.sign(across) : -(this.collapse.shoulder || this.collapse.weakLeg);
+      this.collapse.shoulder = side;
+      _b.copy(dir);
+      _b.y -= 0.7;
+      _axis.crossVectors(_a.multiplyScalar(side), _b);
+      const spin = t.joltSpin * size * (this.collapse.alive ? 0.55 : 1);
+      this.addJolt(part, _axis, spin * 1.8, t.burstPulse);
+      for (const arm of parts) {
+        if (arm.parent !== part || arm.muscle?.role !== 'arm' || rag.info.bind[arm.bone * 3]! * side <= 0) continue;
+        arm.body.rotation(arm.q);
+        _axis.copy(arm.com).applyQuaternion(arm.q).cross(dir);
+        this.addJolt(arm, _axis, spin * 2);
+      }
+      return;
+    }
     _axis.crossVectors(_lever, dir);
     if (_axis.lengthSq() < 1e-6) _axis.set(rng() - 0.5, rng() - 0.5, rng() - 0.5);
     _axis.normalize();
@@ -2238,7 +2316,7 @@ export class MuscleState {
     this.addJolt(part, axis, spin);
   }
 
-  private addJolt(part: RagPart, axis: THREE.Vector3, spin: number): void {
+  private addJolt(part: RagPart, axis: THREE.Vector3, spin: number, seconds?: number): void {
     const m = part.muscle;
     if (part.fixed || !m || m.broken || !part.parent) return;
     if (!Number.isFinite(spin) || Math.abs(spin) <= 1e-6) return;
@@ -2285,7 +2363,7 @@ export class MuscleState {
     const j = this.jolts[this.joltAt = (this.joltAt + 1) % MAX_JOLTS]!;
     j.part = part;
     j.axis.copy(_u);
-    j.length = j.left = lerp(t.joltLenMin, t.joltLenMax, this.rng());
+    j.length = j.left = seconds ?? lerp(t.joltLenMin, t.joltLenMax, this.rng());
     // A sine squared carries half its peak over its length, and the joint's own inertia sizes it, so it cannot overshoot.
     j.size = (sizeI * spin * 2) / j.length;
     this.jolting = Math.max(this.jolting, j.length);
@@ -2579,6 +2657,7 @@ export class MuscleState {
     // One that may catch itself fades on nothing: its hold is the balance it has left, and its upper body is loose from the hit.
     const catching = drive.stand;
     drive.support = catching ? catching.support : Math.min(drive.cap, fade(stand ? stand.support : t.supportFade, u, 0));
+    if (!drive.alive) drive.updateBrace();
     // Led and on its feet (stage 4b, the wobble fix): each part held where the animation has it as firmly as its drive is
     // full (a round's slack, a hit's whiplash, a wound take it down) and the body's strength is (`firmFrom` to 1). All of it
     // goes with the strength, so nothing changes in a frame.

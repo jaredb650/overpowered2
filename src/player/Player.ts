@@ -882,7 +882,8 @@ export class Player implements PlayerSystem {
     this.fwd = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
     this.side = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
     this.jumpHeld = input.isDown('jump');
-    this.slideHeld = input.isDown('slide');
+    const stretch = this.ctx.bulletCam?.stretching;
+    this.slideHeld = !stretch && input.isDown('slide');
     if (input.pressed('jump')) {
       this.jumpBufferT = T.jumpBuffer;
       this.jumpFresh = true;
@@ -892,7 +893,7 @@ export class Player implements PlayerSystem {
     const aimHeld = (this.ctx as { weapons?: { aimHeld?: boolean } }).weapons?.aimHeld === true;
     this.dashHeld = input.isDown('dash') && !aimHeld;
     if (input.pressed('dash') && !aimHeld) this.dashBufferT = T.dashBuffer;
-    if (input.pressed('slide')) this.slideLatch = true;
+    if (!stretch && input.pressed('slide')) this.slideLatch = true;
     if (!this.slideHeld) this.slideQueued = false;
   }
 

@@ -32,6 +32,7 @@ import {
 } from './data';
 import { CLAYMORE_FLIP } from './claymoreFlip';
 import { MeleeShow } from './show';
+import { FLURRY_STABS } from '../viewmodels/models/swordClip';
 import { guardCovers } from './deflect';
 import { KatanaParry } from './parry';
 import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabLivingAt, stabPullAt, stabSinkDepth } from './stabSink';
@@ -70,7 +71,6 @@ const WAVE_SHOWN = 2;
 const WAVE_ARC = 2.0;
 const WAVE_RADIUS = 2.4;
 const WAVE_TILT = 0.95;
-const STAB_GLOW = 0xbfeeff;
 /** The energy blade's light: what a cauterized cut spits instead of blood. */
 const ENERGY_GLOW = 0x8fe6ff;
 const WAVE_GLOW = 0x66e0ff;
@@ -269,6 +269,12 @@ export class Melee {
     depth: 0, at: 0, pull: 0, stab: false, out: false, killed: false, vaporize: false,
     enemy: null as EnemyInstance | null, point: new THREE.Vector3(), offset: new THREE.Vector3(),
   };
+  /** One thrust can pass through several targets. Keep each entry until the hands draw back. */
+  private readonly stabWounds: {
+    enemy: EnemyInstance | null; uid: number; bone: number; point: THREE.Vector3; into: THREE.Vector3;
+  }[] = [];
+  private woundCount = 0;
+  private withdrawAt = Infinity;
   /** What the viewmodel was last told of it (Rig.setSink). */
   private sinkShown = 0;
   /**
@@ -720,7 +726,10 @@ export class Melee {
     }
     // The flurry strikes once a stab, at each stab (jabs), not for as long as it is live.
     if (this.special === 'flurry' ? first : this.live()) this.swingScan();
-    if (first) this.wallHit();
+    if (first) {
+      if (this.swing.thrust && (this.greatBlade || this.id === 'knife')) this.thrustFx();
+      this.wallHit();
+    }
     // The cleave that cut nobody met the floor (cleaveFx): through a man, it met him first.
     if (first && this.special === 'cleave' && this.sunk.depth > 0) this.meet('hard');
   }
@@ -795,6 +804,7 @@ export class Melee {
         this.landSwing();
         this.driveSink();
         if (this.timer >= this.length) {
+          this.withdrawSprays();
           this.special = null;
           this.hold.drop();
           this.unsink();
@@ -1262,6 +1272,7 @@ export class Melee {
     // The hands are back however the drag went: a stab still in a body comes out now.
     if (this.sunk.stab && !this.sunk.out) this.pullOut();
     if (this.fl.stuck && !this.fl.out) this.flurryPull();
+    this.withdrawSprays();
     this.hold.drop();
     this.unsink();
   }
@@ -1442,7 +1453,45 @@ export class Melee {
     this.hold.tick(dt, c.player.eye, c.player.forward);
   }
 
+  private stabSpray(e: EnemyInstance, point: THREE.Vector3, into: THREE.Vector3, bone?: number): void {
+    this.ctx.fx.bloodStab?.(point, into);
+    const p = this.stabWounds[this.woundCount++] ??= {
+      enemy: null, uid: -1, bone: -1, point: new THREE.Vector3(), into: new THREE.Vector3(),
+    };
+    p.enemy = e;
+    p.uid = e.uid;
+    p.into.copy(into);
+    p.point.copy(point);
+    p.bone = bone ?? -1;
+    const b = e.char.bones[p.bone];
+    if (b) b.worldToLocal(p.point);
+    else p.point.sub(e.position);
+
+    // Buried thrusts and the last jab already have a pull event. Short jabs clear just before the next drive.
+    if (this.special === 'flurry') {
+      const next = FLURRY_STABS.out[this.jab + 1];
+      this.withdrawAt = next === undefined ? Infinity : next - FLURRY_STABS.thrust;
+    } else this.withdrawAt = this.sunk.stab ? Infinity : this.swing.sinkHold ?? 1;
+  }
+
+  /** Resolve each moving wound once. The held target gets its spray from pullFx at the same updated point. */
+  private withdrawSprays(held?: EnemyInstance | null, at?: THREE.Vector3): void {
+    for (let i = 0; i < this.woundCount; i++) {
+      const p = this.stabWounds[i]!;
+      const e = p.enemy;
+      p.enemy = null;
+      if (!e || e.uid !== p.uid) continue;
+      const b = e.char.bones[p.bone];
+      if (b) b.localToWorld(p.point);
+      else p.point.add(e.position);
+      if (e === held && at) at.copy(p.point);
+      else this.ctx.fx.bloodStab?.(p.point, p.into);
+    }
+    this.woundCount = 0;
+  }
+
   private driveSink(): void {
+    if (this.woundCount && this.p >= this.withdrawAt) this.withdrawSprays();
     const s = this.sunk;
     const f = this.fl;
     const flurry = this.special === 'flurry';
@@ -1455,6 +1504,9 @@ export class Melee {
     let m = s.depth <= 0 ? 0 : s.stab
       ? stabSinkDepth(s.depth, s.at, this.p, holdShare, withdrawShare)
       : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
+    // The extrapolated hand clock can step backwards when contact drag and hit-stop begin.
+    // Show the initial bite on the hit frame and keep it through the freeze, then follow the hands.
+    if ((s.stab && !s.out) || (this.id === 'knife' && this.timer < s.pull)) m = Math.max(m, s.depth * 0.5);
     // Stabs 1 to 5 of the flurry: each its own short sink, in and out with the hands.
     if (flurry && f.jab >= 0) m = Math.max(m, flurrySinkDepth(f.depth, f.jab, this.p));
     if (m === this.sinkShown || (m > 0 && Math.abs(m - this.sinkShown) < 1e-4)) return;
@@ -1478,6 +1530,7 @@ export class Melee {
     const e = s.enemy;
     // A living man's wound moves with him; a body is where the blade left it.
     const at = e && e.alive ? this.vA.copy(e.position).add(s.offset) : this.vA.copy(s.point);
+    this.withdrawSprays(e, at);
     pullFx(c, at, back, s.killed);
     // The teammates see the same jet (watch.ts `pull`).
     this.show.pull(at, back, s.killed);
@@ -1498,12 +1551,15 @@ export class Melee {
     if (f.vaporize) return;
     const e = f.enemy;
     const at = e && e.alive ? this.vA.copy(e.position).add(f.offset) : this.vA.copy(f.point);
+    this.withdrawSprays(e, at);
     pullFx(c, at, back, f.killed);
     this.show.pull(at, back, f.killed);
     c.viewmodel.spatter?.(at, f.killed ? STAB_SINK.blade.kill : STAB_SINK.blade.hit, true);
   }
 
   private unsink(): void {
+    for (let i = 0; i < this.woundCount; i++) this.stabWounds[i]!.enemy = null;
+    this.woundCount = 0;
     const s = this.sunk;
     s.stab = false;
     s.enemy = null;
@@ -1784,7 +1840,7 @@ export class Melee {
     this.ctx.audio.play(this.claymore ? 'claymore_guard_raise' : 'katana_guard_raise', { pitchJitter: 0.04 });
   }
 
-  /** What the blade draws as its blow lands: the crescent, the stab's thrust, each move's own. */
+  /** Cuts draw their own trails. A thrust waits for the scan to locate its point. */
   private landFx(): void {
     const c = this.ctx;
     if (!this.greatBlade) {
@@ -1816,11 +1872,6 @@ export class Melee {
         if (charged) c.fx.sparks(this.tip, this.sweepDir, this.claymore ? 10 : 6, 0xffd28a);
         break;
       }
-      case 'stab':
-      case 'flurry':
-        // The stab's full ring and speed lines; each of the flurry's stabs, the last too, a small ring.
-        this.stabFx((this.special === 'stab' ? 1 : 0.6) * (this.claymore ? 1.25 : 1));
-        break;
       case 'cleave':
         this.cleaveFx();
         break;
@@ -1847,18 +1898,6 @@ export class Melee {
     }
   }
 
-  /** The stab: speed lines down the blade and a ring where its point stops. */
-  private stabFx(size: number): void {
-    const c = this.ctx;
-    const eye = c.player.eye;
-    const fwd = this.aimAt ? this.vB.subVectors(this.aimAt.center, eye).normalize() : c.player.forward;
-    const reach = Math.min(this.swing.reach, c.physics.raycast(eye, fwd, this.swing.reach, CG.World)?.distance ?? Infinity);
-    this.tip.copy(eye).addScaledVector(fwd, reach);
-    this.show.ring(this.tip, fwd, STAB_GLOW, 0.7 * size);
-    this.tip.copy(eye).addScaledVector(fwd, 0.4);
-    if (size >= 1) this.show.dashStreaks(this.tip, fwd);
-  }
-
   /** The cleave's blow: a tall crescent straight down, and the floor ahead split where the blade goes in. */
   private cleaveFx(): void {
     const c = this.ctx;
@@ -1880,22 +1919,40 @@ export class Melee {
     c.camera.kick(this.claymore ? -0.036 : -0.025, 0, 0);
   }
 
+  /** One pulse per thrust. Scale it down at close range so the wound stays visible. */
+  private thrustFx(held = false): void {
+    const { player, physics } = this.ctx;
+    const eye = player.eye;
+    if (held) this.tip.copy(this.fl.point);
+    else if (!this.struck.length && !this.struckCorpses.length) {
+      const reach = Math.min(this.swing.reach, this.claymore ? 2.7 : 2.2);
+      const wall = physics.raycast(eye, player.forward, reach, CG.World);
+      this.tip.copy(eye).addScaledVector(player.forward, wall?.distance ?? reach);
+    }
+    const dir = this.vA.subVectors(this.tip, eye);
+    const distance = dir.length();
+    if (distance < 0.2) return;
+    const radius = this.id === 'knife' ? 0.13 : this.special === 'flurry' ? 0.18 : this.isHeavySwing ? 0.28 : 0.23;
+    this.show.thrust(this.tip, dir.normalize(), Math.min(distance * 0.125, radius * (this.claymore ? 1.15 : 1)));
+  }
+
   /** The flurry's stabs past the first: each one strikes anew, a little off the line, rising in pitch. */
   private jabs(): void {
     const n = this.kit.flurryStabs;
     const j = Math.min(n - 1, Math.floor(this.timer / (this.length / n)));
     if (j <= this.jab) return;
+    this.withdrawSprays();
     this.jab = j;
     this.struck.length = 0;
     const c = this.ctx;
     c.audio.play(this.claymore ? 'claymore_thrust' : 'katana_stab', { pitch: 1 + j * 0.06, pitchJitter: 0.04, volume: this.claymore ? 0.95 : 0.8 });
     c.camera.kick(-0.004, rand(-0.006, 0.006), rand(-0.006, 0.006));
-    this.stabFx(this.claymore ? 0.8 : 0.6);
     // A body an earlier stab killed is on the blade still: this stab goes into it (it cannot be struck, it is dead).
     const f = this.fl;
     const holding = this.hold.on && f.enemy !== null && !f.enemy.alive;
     this.swingScan();
     if (holding) this.heldStab(j);
+    this.thrustFx(holding);
     // The last stab met nothing, but the blade was in him: its pull-out is heard all the same.
     if (this.katana && j === n - 1 && f.stuck && !f.heard && !f.vaporize) {
       f.heard = true;
@@ -1939,7 +1996,11 @@ export class Melee {
       this.show.sound(id);
       if (last) f.heard = true;
     }
-    c.fx.bloodHit(at, this.vB.copy(c.player.forward).negate(), 0.4);
+    if (hit && f.enemy) {
+      f.point.copy(at);
+      if (f.seen && f.enemy.char.root) c.viewmodel.setStabBody?.(f.enemy.char.root, 1, at, f.enemy.char.bones[hit.bone]);
+      this.stabSpray(f.enemy, at, this.flD, hit.bone);
+    }
     if (!f.seen) return;
     if (last) this.sink(SINK.kill, SINK.pull.flurry);
     else {
@@ -2120,7 +2181,7 @@ export class Melee {
         c.audio.play('katana_dash', { pitchJitter: 0.04 });
         this.show.sound('katana_dash');
       }
-      this.show.dashStreaks(c.player.eye, c.player.forward);
+      if (!swing.thrust) this.show.dashStreaks(c.player.eye, c.player.forward);
       return;
     }
     // The tornado turns where it stands and the flying slash leaves the blade: neither steps in.
@@ -2505,6 +2566,7 @@ export class Melee {
       const hit = c.gore.raycastCorpses(eye, ray, reach, true);
       if (!hit || this.struckCorpses.includes(hit.handle)) continue;
       if (this.blocked(eye, hit.point, 0.15)) continue;
+      if (swing.thrust && !this.struck.length) this.tip.copy(hit.point);
       this.struckCorpses.push(hit.handle);
       const dmg = this.corpseDmg;
       dmg.amount = damage;
@@ -2525,6 +2587,10 @@ export class Melee {
       dmg.from = eye;
       const hitArmor = hit.surface !== undefined && hit.surface.part !== -1;
       c.gore.damageCorpse(hit, dmg);
+      // A direct thrust into a downed body uses the same blade plane, without taking a second hold.
+      if (!hitArmor && swing.thrust && type === 'slash' && !this.hitCount && !this.sunk.depth) {
+        this.sink(swing.sinkHit ?? STAB_SINK.hit, swing.sinkHold ?? STAB_SINK.hold);
+      }
       if (this.id === 'fists' && !this.touched) this.punchSound(hit.point, hitArmor ? this.def.armourSound : undefined);
       this.meet(hitArmor ? 'hard' : 'flesh');
       if (type === 'slash' && !this.energy && !hitArmor) {
@@ -2776,6 +2842,11 @@ export class Melee {
       if (flurryHit) pairHit = stabArmCrossing(e.char, eye, this.flD, this.flHit.distance, this.flPair);
       else if (this.special === 'stab' && isArmStabBone(bone)) pairHit = stabTrunkBehind(e.char, point, push, STAB_THROUGH_REACH, this.flPair);
     }
+    // Test the visible line before damage can move or dismember the victim. A wide melee sweep alone
+    // must not cut the blade short in empty air.
+    const onBlade = swing.thrust === true && (this.greatBlade || this.id === 'knife') &&
+      (crosshairHit || !!c.gore.raycastCharacter(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5));
+    if (swing.thrust && this.struck.length === 1) this.tip.copy(point);
     const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o, hit?.surface);
     this.hitCount++;
     if (this.greatBlade) this.contactShake(toldKill(res));
@@ -2808,6 +2879,7 @@ export class Melee {
     const killed = toldKill(res);
     const first = !this.touched;
     this.meet(killed ? 'kill' : 'flesh');
+    if (onBlade && e.char.root) c.viewmodel.setStabBody?.(e.char.root, 1, point, e.char.bones[hit?.bone ?? -1]);
     if (type === 'slash' && !o.vaporize) this.stainActiveSlashes(point);
     if (this.katana) {
       this.sheath.markBloody(o.vaporize === true);
@@ -2832,7 +2904,7 @@ export class Melee {
       if (layerId) {
         c.audio.play(layerId, { position: point, pitchJitter: 0.04 });
       }
-      this.sinkInto(e, near, point, killed, o.vaporize === true);
+      this.sinkInto(e, onBlade, point, killed, o.vaporize === true);
       if (pairHit) {
         const pairDir = flurryHit ? this.flD : push;
         stabLivingAt(c, e.char, this.flPair.point, pairDir, amount, this.flPair.bone, flurry ? 'sword_flurry' : 'sword_stab', eye);
@@ -2850,7 +2922,7 @@ export class Melee {
         this.toldJab = this.jab;
         if (lastJab && stab) this.fl.heard = true;
       }
-      this.sinkInto(e, near, point, killed, false);
+      this.sinkInto(e, onBlade, point, killed, false);
       if (pairHit) {
         const pairDir = flurryHit ? this.flD : push;
         stabLivingAt(c, e.char, this.flPair.point, pairDir, amount, this.flPair.bone, flurry ? 'greatsword_flurry' : 'greatsword_stab', eye);
@@ -2859,6 +2931,7 @@ export class Melee {
     } else if (this.id === 'fists') {
       if (first) this.punchSound(point);
     } else {
+      if (this.id === 'knife' && onBlade) this.sink(killed ? swing.sinkKill! : swing.sinkHit!, swing.sinkHold!);
       // The first game's stack for a blade: a blade, a blade and a body, every one of them on every enemy touched.
       c.audio.play(d.flesh, { position: point, pitchJitter: 0.04 });
       if (type === 'slash' && res.killed) c.audio.play('flesh_slice', { position: point });
@@ -2866,10 +2939,9 @@ export class Melee {
     if (type === 'slash') {
       if (o.vaporize) this.sear(point, push);
       else {
-        if (swing.thrust && this.greatBlade) {
-          // The blade's stab: a small spit where it went in, and the blood it drives out of his back with it. The wound
-          // itself is the hole gore bores along the blade and bleeds (gore/stabHole.ts), not a splat.
-          c.fx.bloodHit(point, push, this.claymore ? 0.65 : 0.45);
+        // One entry burst per thrust, even when the blade crosses an arm on the way in.
+        if (swing.thrust) this.stabSpray(e, point, this.greatBlade ? push : dir, bone);
+        if (bladeThrust) {
           c.fx.bloodSpray?.(this.vA.copy(point).addScaledVector(dir, 0.3), dir, res.killed ? (this.claymore ? 1.35 : 1.1) : 0.75);
           if (region === 'head') {
             c.fx.bloodJet(point, this.vD.copy(dir).negate(), res.killed ? 1.3 : 0.85);
@@ -2882,8 +2954,6 @@ export class Melee {
           c.fx.bloodSpray?.(point, swing.thrust ? dir : this.sweepDir, res.killed ? (this.claymore ? 1.55 : 1.25) : (this.claymore ? 1.25 : 1.1));
         }
       }
-      // Run through: the point comes out of his back.
-      if (this.special === 'stab' && res.killed) c.fx.ring(this.vA.copy(point).addScaledVector(dir, 0.35), dir, STAB_GLOW, this.claymore ? 0.55 : 0.4);
     } else {
       // A blow: little blood, a lot of weight. The bone, if one goes, is gore's sound.
       c.fx.bloodHit(point, push, res.killed ? 0.8 : 0.45);
@@ -2975,15 +3045,11 @@ export class Melee {
    * A stab, or one of the flurry's, gone into a body: the end of the blade is hidden in it (SINK). Only when the blade's line
    * on screen, the crosshair, meets that body: a stab locked on to a man off to the side would look cut off in mid-air.
    */
-  private sinkInto(e: EnemyInstance, near: THREE.Vector3, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
+  private sinkInto(e: EnemyInstance, seen: boolean, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
     if (this.special !== 'stab' && this.special !== 'flurry') return;
-    const c = this.ctx;
-    const eye = c.player.eye;
-    const seen = c.gore.raycastCharacter?.(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
-    if (seen && e.char.root) c.viewmodel.setStabBody?.(e.char.root);
     // The stab runs most of the blade in and pulls it out (stabSink.ts); the flurry's stabs each a short way (flurryIn). The
     // flurry holds him and pulls out of him whether or not the crosshair meets him: only its sink needs that.
-    if (this.special === 'flurry') this.flurryIn(e, point, killed, vaporize, !!seen);
+    if (this.special === 'flurry') this.flurryIn(e, point, killed, vaporize, seen);
     else if (seen) this.sinkStab(e, point, killed, vaporize);
   }
 

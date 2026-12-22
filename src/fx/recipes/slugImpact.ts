@@ -8,7 +8,7 @@
  *
  * - `core`: the FxCore (in game code call `ctx.fx.slugImpact(point, normal, surface)`, fx/index.ts).
  * - `point`: where the slug stopped, on the face. `normal`: that face's normal (unit length).
- * - `surface`: the face's `SurfaceKind`. Dirt throws brown earth that falls back; concrete (and anything stony) grey grit and
+ * - `surface`: the face's `ImpactSurface`. Dirt throws brown earth that falls back; concrete (and anything stony) grey grit and
  *   a paler dust that hangs; metal and armour a cold spark spray and a thin soot wisp, little dust; glass a frost of shards.
  *   `flesh` goes to the blood hit; `energy` and `lava` to the ordinary impact at the slug's size.
  * - `scale`: 1 for the slug; 0.5 to 1.5 is sensible (clamped 0.5 to 2).
@@ -24,7 +24,7 @@
  */
 import * as THREE from 'three';
 import { clamp, rand } from '../../core/math';
-import type { SurfaceKind } from '../../core/contracts';
+import type { ImpactSurface } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
 import type { ChipShape } from '../layers/chips';
@@ -62,7 +62,7 @@ interface SlugLook {
   sparks: number;
   spark: Rgb;
   /** Bullet-hole decal and its quad edge, metres; a crack round it on stone. */
-  decal: 'bullet' | 'bulletMetal' | 'bulletGlass' | 'bulletDirt' | null;
+  decal: 'bullet' | 'bulletDent' | 'bulletWood' | 'bulletGlass' | 'bulletDirt' | null;
   decalSize: number;
   crack: boolean;
 }
@@ -81,8 +81,9 @@ const STONE_LOOK: SlugLook = {
   sparks: 0, spark: COLD_SPARK, decal: 'bullet', decalSize: 0.34, crack: true,
 };
 
-export const SLUG_LOOKS: Readonly<Record<SurfaceKind, SlugLook | null>> = {
+export const SLUG_LOOKS: Readonly<Record<ImpactSurface, SlugLook | null>> = {
   concrete: STONE_LOOK,
+  drywall: { ...STONE_LOOK, chunks: 6, chunk: hot(0xe2dac9, 0.95), decalSize: 0.29, crack: false },
   dirt: {
     ...STONE_LOOK, tones: EARTH, jet: 13, speed: 18, size: 1, lift: -2.6, alpha: 0.5, ring: 16, ringAlpha: 0.24, life: 1.3,
     grit: 44, gritColor: hot(0x7d6c57, 0.85), chunks: 12, chunk: CHIP.dirt, shape: 'gem', chunkSize: 0.09, crack: false,
@@ -90,8 +91,12 @@ export const SLUG_LOOKS: Readonly<Record<SurfaceKind, SlugLook | null>> = {
   },
   metal: {
     ...STONE_LOOK, tones: SOOT, jet: 6, speed: 8, size: 0.8, lift: 0.3, alpha: 0.4, ring: 10, ringAlpha: 0.12, haze: 1, life: 1,
-    grit: 0, chunks: 5, chunk: CHIP.steel, shape: 'plate', chunkSize: 0.05, sparks: 24, decal: 'bulletMetal', decalSize: 0.3,
+    grit: 0, chunks: 5, chunk: CHIP.steel, shape: 'plate', chunkSize: 0.05, sparks: 24, decal: 'bulletDent', decalSize: 0.3,
     crack: false,
+  },
+  wood: {
+    ...STONE_LOOK, tones: EARTH, chunks: 12, chunk: hot(0xc18e59, 0.95), shape: 'rod', gritColor: hot(0xcb9a65, 0.9),
+    decal: 'bulletWood', decalSize: 0.32, crack: false,
   },
   grate: {
     ...STONE_LOOK, tones: SOOT, jet: 2, speed: 4, size: 0.35, lift: 0.3, alpha: 0.25, ring: 0, ringAlpha: 0, haze: 0, life: 0.7,
@@ -125,7 +130,7 @@ const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
 export function slugImpact(
-  core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale = 1, budget = core.slugImpacts,
+  core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale = 1, budget = core.slugImpacts,
 ): void {
   if (surface === 'flesh') {
     bloodHit(core, point, normal, 2);
@@ -230,7 +235,7 @@ export function slugImpact(
 
   const decals = core.ctx.render?.decals;
   if (decals && f.decal) {
-    decals.add(f.decal, point, normal, f.decalSize * k, rand(0, 6.2832));
+    decals.add(f.decal, point, normal, f.decalSize * k, surface === 'wood' ? rand(-0.12, 0.12) : rand(0, 6.2832));
     if (f.crack && !again) decals.add('crack', point, normal, 0.8 * k, rand(0, 6.2832));
   }
 }

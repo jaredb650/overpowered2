@@ -36,7 +36,7 @@ export interface VmUniforms {
   uScopeAspect: { value: number };
   /**
    * A blade sunk into a body or the floor (Anim.sink): the z in the model's frame past which (toward -z, the tip) the
-   * polished blade is not drawn, with a dark wet band 1.5 cm wide at the cut. Far negative: nothing hidden.
+   * weapon is not drawn. This covers every blade finish, including bevels and fullers. Far negative hides nothing.
    */
   uSink: { value: number };
 }
@@ -350,6 +350,7 @@ function makeDecals(): { texture: THREE.CanvasTexture; regions: Record<string, R
   place('autoraffica', 448, 56, text('AUTORAFFICA', STENCIL, 3));
   // The light machine gun on key 1: a short strip, as it is all the atlas has left under the last row.
   place('flail', 176, 26, text('FLAIL', '800 22px "Courier New", monospace', 5));
+  place('mattock', 240, 26, text('MATTOCK  23 MM', '800 21px "Courier New", monospace', 3));
   // The Ultramag's Hyper Mag name plate, tucked into the gap the fifth row left at its right end, so nothing else moves.
   {
     const cursor = [x, y, rowH] as const;
@@ -507,8 +508,7 @@ if (vmKindId > 0.5 && vmKindId < 1.5) {
   // Polished blade. The wear tag carries position across the blade here, 0 at the spine and 1 on the edge, so the
   // temper line can follow the curve of the sword. Mist above the line, mirror below it.
   float across = vSurf.z;
-  // Sunk into a body: past the cut-off the blade is not drawn, and the steel at the cut is dark and wet.
-  if (vOP.z < uSink) discard;
+  // Steel at the point of entry is dark and wet.
   float vmWet = 1.0 - smoothstep(0.02, 0.06, vOP.z - uSink); // 2 cm solid at the cut, gone by 6 cm (1.5 cm read as a few pixels)
   vmEdge = 0.0;
   float grainAlong = vmTri(tDetail, vOP * vec3(26.0, 26.0, 0.9), vmW, 3.0).b;
@@ -758,6 +758,7 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: Reco
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\nuniform mat3 normalMatrix;\n${FRAG_DECL}`)
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vOP.z < uSink) discard;
 if (uScope.z > 0.0 && vScopeZ > uScope.w) {
   vec2 q = vScopeClip.xy / vScopeClip.w - uScope.xy;
   q.x *= uScopeAspect;
@@ -825,10 +826,11 @@ export class VmMaterials {
       return this.patched(hard);
     };
     this.hard = makeHard(this.blood.gun);
-    this.handR = makeHard(this.blood.handR);
-    this.handL = makeHard(this.blood.handL);
-    // The shop's turntable never shows a blade sunk into anything: its own cut-off, always off.
-    this.clean = makeHard(bloodUniforms(), { uSink: { value: -1e4 } });
+    // The plane is in weapon space. Gloves and detached display models must never inherit it.
+    const whole = { uSink: { value: -1e4 } };
+    this.handR = makeHard(this.blood.handR, whole);
+    this.handL = makeHard(this.blood.handL, whole);
+    this.clean = makeHard(bloodUniforms(), whole);
     // How a copy of a gun made for somewhere else finds it (rest.ts `restingModel`).
     this.hard.userData.clean = this.clean;
 

@@ -1,15 +1,17 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BulletCam } from './bulletCam';
+import { BulletCam, type CameraClear } from './bulletCam';
 
 const start = new Vector3(0, 1.6, 0);
 const end = new Vector3(0, 1.3, -16);
 const open = () => true;
+const plan = (a: Vector3, b: Vector3, clear: CameraClear) =>
+  BulletCam.replay(a, b, b.clone().sub(a).normalize(), 0.22, clear);
 
 describe('bullet camera blocking', () => {
   it('keeps the original hit after combat reuses its vectors', () => {
     const from = start.clone(), point = end.clone();
-    const cam = BulletCam.plan(from, point, open)!;
+    const cam = plan(from, point, open)!;
     from.setScalar(9);
     point.setScalar(9);
     expect(cam.sample(cam.contact).bullet.distanceTo(end)).toBeCloseTo(0);
@@ -18,22 +20,22 @@ describe('bullet camera blocking', () => {
   });
 
   it('switches shoulders when the wide shot is obstructed and declines if neither fits', () => {
-    const left = BulletCam.plan(start, end, (a, b) => Math.max(a.x, b.x) < 1)!;
+    const left = plan(start, end, (a, b) => Math.max(a.x, b.x) < 1)!;
     expect(left.sample(left.contact).eye.x).toBeLessThan(-0.8);
-    expect(BulletCam.plan(start, end, (a, b) => Math.abs(a.x) + Math.abs(b.x) < 1)).toBeNull();
+    expect(plan(start, end, (a, b) => Math.abs(a.x) + Math.abs(b.x) < 1)).toBeNull();
   });
 
   it('declines a blocked chase, a point-blank hit, a vertical shot and an invalid hit', () => {
-    expect(BulletCam.plan(start, end, (a, b) => a.z < -1 || b.z > -8)).toBeNull();
+    expect(plan(start, end, (a, b) => a.z < -7 || b.z > -7)).toBeNull();
     for (const p of [start, new Vector3(0, 1, -3), new Vector3(0, 10, 0), new Vector3(NaN, 1, -16)])
-      expect(BulletCam.plan(start, p, open)).toBeNull();
+      expect(plan(start, p, open)).toBeNull();
   });
 
   it.each([0.36, 0.74, 1.1])('keeps a %f m crossing and the emerging nose in the frame at 16:10', depth => {
     const from = new Vector3(0, 1.63, 0), entry = new Vector3(10.49, 1.28, 0);
     const dir = entry.clone().sub(from).normalize();
-    const cam = BulletCam.replay(from, entry, dir, 0.22, open, [], true, 1, depth)!;
-    const original = BulletCam.replay(from, entry, dir, 0.22, open, [], true)!;
+    const cam = BulletCam.replay(from, entry, dir, 0.22, open, 1, undefined, [], true, depth)!;
+    const original = BulletCam.replay(from, entry, dir, 0.22, open, 1, undefined, [], true)!;
     const lens = new PerspectiveCamera(42, 1.6, 0.01, 100);
     for (let i = -30; i <= 30; i++) {
       cam.sample(cam.contact + i / 60);
@@ -55,26 +57,26 @@ describe('bullet camera blocking', () => {
   it('checks clearance from the lowered eye and holds the drop through the reaction', () => {
     const from = new Vector3(0, end.y, 0), dir = new Vector3(0, 0, -1);
     const exit = end.clone().addScaledVector(dir, 0.74);
-    const cam = BulletCam.replay(from, end, dir, 0.22, open, [], true, 1, 0.74)!;
-    const original = BulletCam.replay(from, end, dir, 0.22, open, [], true)!;
+    const cam = BulletCam.replay(from, end, dir, 0.22, open, 1, undefined, [], true, 0.74)!;
+    const original = BulletCam.replay(from, end, dir, 0.22, open, 1, undefined, [], true)!;
     for (const t of [cam.cut, cam.contact, cam.contact + 0.52, cam.duration]) {
       expect(cam.sample(t).eye.y).toBeCloseTo(original.sample(t).eye.y - 0.45, 8);
     }
     const blocked = BulletCam.replay(from, end, dir, 0.22,
-      (eye, target) => !target.equals(exit) || eye.y >= end.y, [], true, 1, 0.74);
+      (eye, target) => !target.equals(exit) || eye.y >= end.y, 1, undefined, [], true, 0.74);
     expect(blocked).toBeNull();
   });
 
   it('checks the view of the far skin on both shoulders and leaves short crossings unchanged', () => {
     const dir = end.clone().sub(start).normalize(), exit = end.clone().addScaledVector(dir, 0.74);
-    const cam = BulletCam.replay(start, end, dir, 0.22, (a, b) => !b.equals(exit) || a.x < 0, [], true, 1, 0.74)!;
+    const cam = BulletCam.replay(start, end, dir, 0.22, (a, b) => !b.equals(exit) || a.x < 0, 1, undefined, [], true, 0.74)!;
     expect(cam.sample(cam.contact).eye.x).toBeLessThan(0);
-    expect(BulletCam.replay(start, end, dir, 0.22, (_, b) => !b.equals(exit), [], true, 1, 0.74)).toBeNull();
+    expect(BulletCam.replay(start, end, dir, 0.22, (_, b) => !b.equals(exit), 1, undefined, [], true, 0.74)).toBeNull();
     const fixed = BulletCam.replay(start, end, dir, 0.22,
-      (a, b) => !b.equals(exit) || a.clone().sub(end).dot(dir) < 0, [], true, 1, 0.74)!;
+      (a, b) => !b.equals(exit) || a.clone().sub(end).dot(dir) < 0, 1, undefined, [], true, 0.74)!;
     expect(fixed.sample(fixed.contact + 0.52).eye.clone().sub(end).dot(dir)).toBeLessThan(0);
-    const short = BulletCam.replay(start, end, dir, 0.22, open, [], true, 1, 0.35)!;
-    const original = BulletCam.replay(start, end, dir, 0.22, open, [], true)!;
+    const short = BulletCam.replay(start, end, dir, 0.22, open, 1, undefined, [], true, 0.35)!;
+    const original = BulletCam.replay(start, end, dir, 0.22, open, 1, undefined, [], true)!;
     for (const t of [short.cut, short.contact, short.contact + 0.3, short.duration]) {
       expect(short.sample(t).eye).toEqual(original.sample(t).eye);
       expect(short.look).toEqual(original.look);
@@ -83,7 +85,7 @@ describe('bullet camera blocking', () => {
   });
 
   it('cuts cameras without jumping the round or crossing the point of contact', () => {
-    const cam = BulletCam.plan(start, end, open)!;
+    const cam = plan(start, end, open)!;
     const before = cam.sample(cam.cut - 1e-6).bullet.clone();
     expect(cam.sample(cam.cut).bullet.distanceTo(before)).toBeLessThan(0.0001);
     let remaining = Infinity;
@@ -99,24 +101,61 @@ describe('bullet camera blocking', () => {
     const cam = BulletCam.replay(start, end, end.clone().sub(start).normalize(), radius, open)!;
     const before = cam.sample(cam.cut - 1e-6).bullet.clone();
     expect(cam.sample(cam.cut).bullet.distanceTo(before)).toBeLessThan(0.0001);
-    expect(cam.contact - cam.cut).toBeCloseTo(0.5);
-    expect(cam.duration - cam.contact).toBeGreaterThan(1.8);
+    expect(cam.contact - cam.cut).toBeCloseTo(0.38);
+    expect(cam.duration - cam.contact).toBeCloseTo(1.45);
     expect(cam.sample(cam.contact).bullet.distanceTo(end)).toBeCloseTo(0);
     const close = cam.sample(cam.contact - 0.03).eye.clone();
     expect(cam.sample(cam.contact).eye.distanceTo(close)).toBeLessThan(0.03);
   });
 
-  it.each([5, 16, 60])('frames the round and the contact at %i m on a 4:3 display', distance => {
-    const cam = BulletCam.plan(start, new Vector3(0, start.y, -distance), open)!;
+  it('opens in profile, reveals the destination, then accelerates into contact', () => {
+    const cam = plan(start, end, open)!;
+    const angle = (t: number) => {
+      cam.sample(t);
+      return cam.bullet.clone().sub(cam.eye).angleTo(cam.direction);
+    };
+    expect(angle(0)).toBeGreaterThan(1.2);
+    expect(angle(cam.cut - 0.001)).toBeLessThan(0.45);
+    const step = 0.05;
+    const early = cam.sample(cam.cut).bullet.clone().distanceTo(cam.sample(cam.cut + step).bullet);
+    const late = cam.sample(cam.contact - step).bullet.distanceTo(end);
+    expect(late).toBeGreaterThan(early * 1.7);
+    expect(cam.reactionScale(cam.duration)).toBeGreaterThan(2 * cam.reactionScale(cam.contact));
+  });
+
+  it.each([-1, 1] as const)('leaves space above low hits on shoulder %i', hand => {
+    const knee = new Vector3(0, 0.55, -16);
+    const cam = BulletCam.replay(start, knee, knee.clone().sub(start), 0.29, open, hand, 1.25)!;
     const lens = new PerspectiveCamera(45, 4 / 3, 0.1, 500);
-    for (let i = 0; i <= 100; i++) {
-      cam.sample(i * cam.duration / 100);
+    for (const t of [cam.cut, cam.contact, cam.contact + 0.1]) {
+      cam.sample(t);
       lens.position.copy(cam.eye);
       lens.lookAt(cam.look);
       lens.fov = cam.fov;
       lens.updateProjectionMatrix();
       lens.updateMatrixWorld();
-      for (const p of [cam.point, cam.bullet]) {
+      for (const p of [cam.bullet, knee, new Vector3(0, 1.65, -16)]) {
+        const screen = p.clone().project(lens);
+        expect(Math.max(Math.abs(screen.x), Math.abs(screen.y))).toBeLessThan(1);
+      }
+    }
+  });
+
+  it.each([5, 16, 60])('frames the round and the contact at %i m on a 4:3 display', distance => {
+    const cam = plan(start, new Vector3(0, start.y, -distance), open)!;
+    const lens = new PerspectiveCamera(45, 4 / 3, 0.1, 500);
+    for (let i = 0; i <= 100; i++) {
+      const t = i * cam.duration / 100;
+      cam.sample(t);
+      lens.position.copy(cam.eye);
+      lens.lookAt(cam.look);
+      lens.fov = cam.fov;
+      lens.updateProjectionMatrix();
+      lens.updateMatrixWorld();
+      // A piercing round flies on out of frame. Hold the view 0.27 m past the skin through the reaction.
+      const nose = t < cam.contact ? cam.bullet
+        : cam.point.clone().addScaledVector(cam.direction, Math.min(0.274, cam.travel - cam.distance));
+      for (const p of t < cam.cut * 0.94 ? [nose] : [cam.point, nose]) {
         const ndc = p.clone().project(lens);
         expect(Math.max(Math.abs(ndc.x), Math.abs(ndc.y), Math.abs(ndc.z))).toBeLessThan(1);
       }

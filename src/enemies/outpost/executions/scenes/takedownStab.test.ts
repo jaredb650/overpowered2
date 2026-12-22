@@ -384,6 +384,7 @@ describe('takedownStab on the real Outpost', () => {
     };
     const log: { what: string; t: number }[] = [];
     const bloods: number[] = [];
+    const spurts: number[] = [];
     let started = -1;
     const ctx = makeCtx({
       gore: gore as unknown as Ctx['gore'],
@@ -391,7 +392,11 @@ describe('takedownStab on the real Outpost', () => {
       audio: { play: (id: string) => { log.push({ what: id, t: ctx.time.playerElapsed - started }); }, playOneOf: () => {}, startLoop: () => null } as unknown as Ctx['audio'],
       physics: physics as unknown as Ctx['physics'],
     });
-    (ctx as { fx: unknown }).fx = { ...(ctx.fx as object), bloodHit: vi.fn(() => { bloods.push(ctx.time.playerElapsed - started); }) };
+    (ctx as { fx: unknown }).fx = {
+      ...ctx.fx,
+      bloodHit: vi.fn(() => { bloods.push(now()); }),
+      bloodStab: () => { spurts.push(now()); },
+    };
     (ctx as { camera: unknown }).camera = new Proxy({}, { get: (_t, name) => (...a: number[]) => { log.push({ what: `camera.${String(name)}(${a.join(',')})`, t: ctx.time.playerElapsed - started }); } });
     const player = {
       position: new THREE.Vector3(0, 0, 5.4), eye: new THREE.Vector3(0, 1.62, 5.4), velocity: new THREE.Vector3(),
@@ -476,6 +481,10 @@ describe('takedownStab on the real Outpost', () => {
     expect(kills[0]!.k.damage.source).toBe('execute_takedownStab');
     expect(kills[0]!.k.damage.type).toBe('slash');
     expect(flings.length).toBe(0);
+    expect(spurts).toHaveLength(2);
+    expect(Math.abs(spurts[0]! - KILL)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+    expect(guardGap(spurts[1]! - 1 / 60)).toBeLessThan(BLADE_LEN);
+    expect(guardGap(spurts[1]!)).toBeGreaterThanOrEqual(BLADE_LEN);
     expect(bloods.some(t => Math.abs(t - KILL) <= 1 / 60 + 1e-6)).toBe(true);
     expect(bloods.some(t => Math.abs(t - (HOLD_END + 0.05)) <= 1 / 60 + 1e-6)).toBe(true);
 

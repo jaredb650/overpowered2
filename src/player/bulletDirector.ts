@@ -9,8 +9,9 @@ import type { WeaponDef } from '../weapons/data';
 import { ImpactReveal } from '../characters/anatomy/impactReveal';
 import { BulletImpact } from './bulletImpact';
 import { BulletSound } from './bulletSound';
-import { BulletCam, ENTRY, REACTION_SCALE } from './bulletCam';
-import { radius, shapeOf, ShotVisual, type FollowUp, type PelletRay, type ProjectileShape, type Shape } from './shotVisual';
+import { BulletCam, ENTRY, STRETCH } from './bulletCam';
+import type { RoundFinish } from './bulletVisual';
+import { models, shapeOf, ShotVisual, type FollowUp, type PelletRay, type ProjectileShape, type Shape } from './shotVisual';
 
 const SCALE = 'bulletCam';
 const HANDS = 'bulletCamHands';
@@ -29,6 +30,9 @@ interface Finish {
   point: Vector3;
   dir: Vector3;
   kind: Shape;
+  finish?: RoundFinish;
+  hand: 1 | -1;
+  chestY: number;
   spread: PelletRay[];
   stop?: number;
   impact?: BulletImpact;
@@ -41,6 +45,7 @@ export class BulletDirector {
   enabled = true;
   private pending: Finish | null = null;
   private volley?: WeaponDef;
+  private finish?: RoundFinish;
   private pose?: Pose;
   private buffered = false;
   private readonly followUps: FollowUp[] = [];
@@ -62,11 +67,15 @@ export class BulletDirector {
   private readonly visual = new ShotVisual();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
-  private lines?: Object3D;
+  private readonly traces: Object3D[] = [];
+  private stretch = false;
   private spray?: Mesh;
   private film?: Material;
   private hud: HTMLElement | null = null;
   private visibility = '';
+
+  /** Only a fresh press belongs to the replay. Keep a slide already in progress. */
+  get stretching(): boolean { return this.stretch; }
 
   constructor(private readonly ctx: Ctx) {
     const { events, time } = ctx;
@@ -79,7 +88,7 @@ export class BulletDirector {
       if (!def || d.source !== def.id || d.throughWall || d.trick === 'bank'
         || (d.type !== 'bullet' && d.type !== 'pellet')) return;
       this.lethalIndex = this.count - 1;
-      this.record(shapeOf(def), this.origin, d.point, d.dir, enemy);
+      this.record(shapeOf(def), this.origin, d.point, d.dir, enemy, this.finish);
     });
     events.on('wave:clear', () => { this.clearFrame = time.frame; });
     events.on('wave:start', () => this.cancel());
@@ -141,12 +150,13 @@ export class BulletDirector {
     return true;
   }
 
-  beginVolley(def: WeaponDef, start: Vector3): void {
+  beginVolley(def: WeaponDef, start: Vector3, raufoss = def.raufoss): void {
     this.volley = undefined;
     if (!this.eligible() || def.load === 'flash' || def.load === 'rubber') return;
     this.surfaces.clear();
     this.contact = undefined;
     this.volley = def;
+    this.finish = raufoss ? 'raufoss' : def.load;
     this.origin.copy(start);
     this.count = 0;
     this.lethalIndex = -1;
@@ -176,7 +186,9 @@ export class BulletDirector {
     const impact = this.contact;
     const contact = impact && origin.distanceTo(impact.point);
     const endAt = impact ? impact.resolve(kind, dir, contact!, stop, this.ctx.physics) : stop;
-    this.followUps.push({ kind, origin: origin.clone(), dir: dir.clone(), stop: endAt, plane, launch: live.seconds, impact, contact });
+    this.followUps.push({
+      kind, finish: this.finish, origin: origin.clone(), dir: dir.clone(), stop: endAt, plane, launch: live.seconds, impact, contact,
+    });
   }
 
   ray(dir: Vector3): void {
@@ -255,12 +267,18 @@ export class BulletDirector {
     if (!this.live && this.eligible()) this.record(kind, start, point, dir, enemy);
   }
 
-  private record(kind: Shape, start: Vector3, point: Vector3, dir: Vector3, enemy: EnemyInstance): void {
+  private record(kind: Shape, start: Vector3, point: Vector3, dir: Vector3, enemy: EnemyInstance, finish?: RoundFinish): void {
     if (enemy.machine || enemy.isBoss) return;
     this.discardPending();
     const pose = this.pose?.uid === enemy.uid ? this.pose : undefined;
     if (pose) this.pose = undefined;
-    this.pending = { kind, pose, uid: enemy.uid, frame: this.ctx.time.frame, start: start.clone(), point: point.clone(), dir: dir.clone(), spread: [] };
+    // Prefer the side the victim faces. This keeps their near shoulder and gun
+    // from hiding the strike. The planner still tries the other side around cover.
+    const hand = dir.x * Math.cos(enemy.yaw) - dir.z * Math.sin(enemy.yaw) < 0 ? -1 : 1;
+    this.pending = {
+      kind, finish, pose, hand, chestY: enemy.center.y, uid: enemy.uid, frame: this.ctx.time.frame,
+      start: start.clone(), point: point.clone(), dir: dir.clone(), spread: [],
+    };
   }
 
   /** Called after waves and combat. A projectile can arrive one step after the wave's check. */
@@ -286,10 +304,10 @@ export class BulletDirector {
     for (const ray of shot.spread) {
       if (ray.contact !== undefined) contacts.push(ray.origin.clone().addScaledVector(ray.dir, ray.contact));
     }
-    const cam = BulletCam.replay(shot.start, shot.point, shot.dir, radius[shot.kind],
-      (a, b) => !c.physics.sweepCapsule(a, 0.1, 0, delta.subVectors(b, a)), contacts,
+    const cam = BulletCam.replay(shot.start, shot.point, shot.dir, models[shot.kind],
+      (a, b) => !c.physics.sweepCapsule(a, 0.1, 0, delta.subVectors(b, a)), shot.hand, shot.chestY, contacts,
       !!shot.impact && shot.impact.material !== 'plate' && (shot.impact.exitDepth > 0 || (shot.stop ?? 0) > shot.start.distanceTo(shot.point) + 1e-5),
-      1, shot.impact?.exitDepth);
+      shot.impact?.exitDepth);
     if (!cam) { this.discardPending(); return; }
     this.pending = null;
     if (shot.impact) shot.stop = shot.impact.resolve(shot.kind, shot.dir, cam.distance, shot.stop ?? cam.distance, c.physics);
@@ -304,7 +322,8 @@ export class BulletDirector {
         if (part.name === 'fx.blood') this.spray = part;
         if (part.name === 'fx.bloodHose') this.film = part.material;
       }
-      if (part.userData.detachedFrame === shot.frame || /^fx\.(blood|bloodHose|puffs|streaks|flashes|chips|hose|smoke|vapor)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
+      if (/^fx\.(lines|vapor|trailRings|waves)$/.test(part.name)) this.traces.push(part);
+      if (part.userData.detachedFrame === shot.frame || /^fx\.(blood|bloodHose|puffs|streaks|flashes|chips|hose|smoke)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
     }
     this.live = { shot, cam, seconds: 0 };
     this.hud = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#ui .hud') : null;
@@ -327,7 +346,9 @@ export class BulletDirector {
       return false;
     }
     const flying = live.seconds < live.cam.contact;
-    live.seconds += c.time.realDt;
+    this.stretch = (this.stretch || c.input.pressed('slide')) && c.input.isDown('slide');
+    const rate = this.stretch ? STRETCH : 1;
+    live.seconds += c.time.realDt * rate;
     if (flying && c.input.pressed('fire')) {
       this.buffered = true;
       live.seconds = Math.max(live.seconds, live.cam.cut);
@@ -339,12 +360,10 @@ export class BulletDirector {
       c.input.consumeLook();
       return true;
     }
-    if (flying) {
-      // Keep the world slower than the player's trigger so several rounds can
-      // cross the close-up. The weapon still controls its own cadence and ammo.
-      c.time.pushScale(HANDS, 0.23, 0, 0, true);
-      c.time.pushScale(SCALE, REACTION_SCALE, 0, 0);
-    }
+    // Scale both clocks together when stretching so holding the key grants no extra shots.
+    const world = live.cam.reactionScale(live.seconds);
+    c.time.pushScale(HANDS, Math.max(0.23, world) * rate, 0, 0, true);
+    c.time.pushScale(SCALE, world * rate, 0, 0);
     return false;
   }
 
@@ -372,11 +391,11 @@ export class BulletDirector {
     const showLead = spent ? false : stop > cam.distance + 1e-5 ? cam.travel <= stop
       : seconds <= cam.contact || (!long && seconds < cam.contact + ENTRY);
     const model = showLead || shot.spread.length
-      ? this.visual.place(shot.kind, cam, shot.spread, showLead, age) : null;
+      ? this.visual.place(shot.kind, cam, shot.spread, seconds, shot.finish, showLead) : null;
     const burst = this.followUps.length ? this.visual.follow(this.followUps, seconds) : null;
     const fragments = this.visual.spentRounds();
     const surface = age >= 0 && age < 0.65 ? shot.surface : undefined;
-    const lines = this.lines ??= render.scene.getObjectByName('fx.lines');
+    const drift = render.post.bulletDrift;
     const spray = this.spray?.material as Material | undefined;
     const entry = this.spray?.userData.replayEntry;
     const exit = this.spray?.userData.replayExit;
@@ -393,7 +412,8 @@ export class BulletDirector {
         entry.set(shot.point.x, shot.point.y, shot.point.z, age);
         exit.set(shot.dir.x * depth, shot.dir.y * depth, shot.dir.z * depth, shot.impact?.exitAge ?? 0);
       }
-      if (lines) this.hide(lines);
+      render.post.bulletDrift = cam.drift * (this.stretch ? STRETCH : 1);
+      for (const part of this.traces) this.hide(part);
       if (flying) {
         for (const part of this.hideUntilHit) this.hide(part);
         if (shot.pose) {
@@ -420,6 +440,7 @@ export class BulletDirector {
       fragments?.removeFromParent();
       if (entry) entry.w = -1;
       if (film) film.opacity = density;
+      render.post.bulletDrift = drift;
       if (spray) spray.opacity = opacity;
       for (const part of this.hidden) part.visible = true;
       this.hidden.length = 0;
@@ -450,6 +471,8 @@ export class BulletDirector {
     this.live?.shot.pose?.copy.geometry.dispose();
     this.spray = this.film = undefined;
     this.hideUntilHit.length = 0;
+    this.traces.length = 0;
+    this.stretch = false;
     this.followUps.length = 0;
     this.volley = undefined;
     this.clearFrame = this.encounter = -1;

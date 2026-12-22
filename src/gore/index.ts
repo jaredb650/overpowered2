@@ -54,6 +54,7 @@ import { epochOf, SliceField, type Half, type SliceSpillEvent } from './sliced';
 import type { CleaveHold } from './cleave';
 import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
+import { BOWEL_SCALE } from './bowel';
 import { RopeField } from './rope';
 import { PourField, type DeathBleedKind } from './pour';
 import { SpurtField } from './spurt';
@@ -1246,7 +1247,7 @@ export class Gore implements GoreSystem {
       return;
     }
     const body = this.adopt(char);
-    this.beginCollapse(body, options?.duration ?? MuscleTuning.collapseSeconds, options?.velocity, options?.twitch, options?.hit, options?.strength);
+    this.beginCollapse(body, options);
   }
 
   /** How many bodies may die on their feet at once. */
@@ -1294,7 +1295,7 @@ export class Gore implements GoreSystem {
         // Legacy ghost-pinned fallback: most of the round into where its feet are heading.
         rag.applyImpulse(hit.bone, hit.point, _v.copy(hit.dir).multiplyScalar(hit.force * (1 - MuscleTuning.carryShare)));
         drive.carry(hit.dir, dv);
-        muscle.jolt(hit.bone, hit.point, hit.dir, joltOf(hit.force, info.mass));
+        this.killingRound(muscle, hit, info.mass, options?.burst);
         char.anim.holdWound?.(hit.bone, hit.point, seconds);
       }
       drive.away.set(hit.dir.x, 0, hit.dir.z).normalize();
@@ -1320,7 +1321,15 @@ export class Gore implements GoreSystem {
     }
   }
 
-  private beginCollapse(body: DeadBody, duration: number, velocity?: THREE.Vector3, twitch?: number, hit?: CollapseOptions['hit'], strength?: LimbStrength): void {
+  private killingRound(muscle: MuscleState, hit: NonNullable<CollapseOptions['hit']>, mass: number, continued = false): void {
+    const drive = muscle.collapse;
+    const burst = drive?.bullet(continued);
+    muscle.jolt(hit.bone, hit.point, hit.dir, joltOf(hit.force, mass), burst);
+    if (drive && burst) drive.flinch(hit.bone, hit.dir, MuscleTuning.burstFlinch * joltOf(hit.force, HUMAN_MASS), hit.point);
+  }
+
+  private beginCollapse(body: DeadBody, options?: CollapseOptions): void {
+    const { duration = MuscleTuning.collapseSeconds, velocity, twitch, hit, strength } = options ?? {};
     const { char, info } = body;
     // Short of GoreTuning.maxSimTime, with time left over to land.
     const seconds = clamp(duration, 0.3, 5);
@@ -1373,7 +1382,7 @@ export class Gore implements GoreSystem {
       body.holding = true;
     }
     // Under DynamicBalancer, real r x J + localized partShock own the impact whip; legacy random jolt() would fight it.
-    if (hit && !hasBalancer) muscle.jolt(hit.bone, hit.point, hit.dir, joltOf(hit.force, info.mass));
+    if (hit && !hasBalancer) this.killingRound(muscle, hit, info.mass, options?.burst);
   }
 
   knockdown(char: CharacterInstance, options?: KnockdownOptions): boolean {
@@ -1636,11 +1645,11 @@ export class Gore implements GoreSystem {
           const st = StandTuning;
           if (stumble.stand.led && st.limbSlack > 0) muscle?.slacken(i.bone, Math.min(st.limbSlackMost, st.limbSlack + st.limbSlackPerDv * dv));
           stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
-          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
+          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass), options.react?.burst);
         } else if (stumble && force > 0) {
           this.push(rag, i.bone, i.point, _v.copy(i.impulse).multiplyScalar(1 - MuscleTuning.carryShare), GoreTuning.bodyLift, i.torque);
           stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
-          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
+          muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass), options.react?.burst);
         } else {
           this.push(rag, i.bone, i.point, i.impulse, GoreTuning.bodyLift, i.torque);
           if (force > 0) muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
@@ -3183,7 +3192,7 @@ export class Gore implements GoreSystem {
       // Guts out of both halves: the top half drags its own behind it as it crawls.
       const scale = char.rig.height / 1.85;
       this.ropes.hang(piece.bones[bone]!, _v5.set(0, -0.02 * scale, 0.04 * scale), piece.root, scale);
-      this.ropes.hang(char.bones[0]!, _v5.set(0, 0.1 * scale, 0.05 * scale), char.root, scale * 0.8);
+      this.ropes.hang(char.bones[0]!, _v5.set(0, 0.1 * scale, 0.05 * scale), char.root, scale * 0.8, undefined, { colon: true });
     }
 
     const regions: GoreRegion[] = [];
@@ -3787,21 +3796,16 @@ export class Gore implements GoreSystem {
     const scale = char.rig.height / 1.85;
     _v4.copy(at).addScaledVector(dir, 0.02);
     spine.worldToLocal(_v4);
-    if (this.ropes.coils) {
-      // Seat both ends just inside the same opening, including side hits.
-      _v2.set(_v4.z, 0, -_v4.x);
-      if (_v2.lengthSq() < 1e-6) _v2.set(1, 0, 0);
-      _v2.normalize();
-      _v4.x += _v2.z * 0.026 * scale;
-      _v4.z -= _v2.x * 0.026 * scale;
-      _v3.copy(_v4).addScaledVector(_v2, 0.056 * scale);
-      _v3.y -= 0.012 * scale;
-      _v4.addScaledVector(_v2, -0.052 * scale);
-    } else {
-      _v3.copy(_v4).add(_v2.set(0.15 * scale, -0.03 * scale, 0));
-      _v4.x -= 0.13 * scale;
-    }
-    this.ropes.hang(spine, _v4, char.root, scale, _v3, { character: char });
+    // Seat both ends across the opening, including side hits. Save the direction before reusing scratch.
+    _v5.copy(dir).negate();
+    _v2.set(_v4.z, 0, -_v4.x);
+    if (_v2.lengthSq() < 1e-6) _v2.set(1, 0, 0);
+    _v2.normalize();
+    const half = 0.05 * scale * BOWEL_SCALE;
+    _v3.copy(_v4).addScaledVector(_v2, half);
+    _v3.y -= 0.02 * scale * BOWEL_SCALE;
+    _v4.addScaledVector(_v2, -half);
+    this.ropes.hang(spine, _v4, char.root, scale, _v3, { character: char, coiled: true, spillDir: _v5, payOut: 0.22 });
     // `dir` may be one of the scratch vectors just used: the spray goes out and down whatever it was.
     this.blood.spray(at, _down, 6, 2, 0.6, 0.08);
     // Intestines spilling out of an opened belly: wet squish and splash right from the gut.
@@ -5027,7 +5031,7 @@ export class Gore implements GoreSystem {
       _v2.set(rnd() - 0.5, 0.3, rnd() - 0.5).addScaledVector(blastDir, 1).normalize().multiplyScalar(launch * (0.2 + rnd() * 0.2));
       _v2.y += 1.5;
       if (thrownOut()) this.throwOf('gut', _v3, _v2, rnd, 1.6);
-      this.ropes.spill(_v3, _v2, scale, plan.seed + i);
+      this.ropes.spill(_v3, _v2, scale, plan.seed + i, { colon: i === 0 });
     }
   }
 
@@ -5680,6 +5684,7 @@ export class Gore implements GoreSystem {
       else spillDir.normalize();
       this.ropes.hang(half.mesh, _v5, half.mesh, scale * (0.58 + rnd() * 0.18), undefined, {
         coiled: true,
+        colon: i === 1,
         // Borrow the first fold for the pull across both moving seats.
         // pullsFilm excludes scripted executions and dry / seared pieces.
         opposite: i === 0 && upper.pullsFilm && lower.pullsFilm ? lower : undefined,
@@ -6197,8 +6202,10 @@ export class Gore implements GoreSystem {
             const jolt = joltOf(force, target.info.mass);
             muscle?.struck(impactStrength(force, target.info.mass));
             muscle?.kick(damage.dir, impactStrength(force, target.info.mass) * MuscleTuning.corpseImpact);
-            muscle?.jolt(hit.bone, hit.point, damage.dir, jolt);
-            muscle?.collapse?.flinch(hit.bone, damage.dir, MuscleTuning.collapseFlinch * joltOf(force, HUMAN_MASS), hit.point);
+            const burst = !!drive && !drive.alive && damage.type === 'bullet' && target.frameHitCount === 1 && drive.bullet();
+            muscle?.jolt(hit.bone, hit.point, damage.dir, jolt, burst);
+            const flinch = burst ? MuscleTuning.burstFlinch : MuscleTuning.collapseFlinch;
+            drive?.flinch(hit.bone, damage.dir, flinch * joltOf(force, HUMAN_MASS), hit.point);
           }
         }
       }

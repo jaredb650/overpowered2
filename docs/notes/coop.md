@@ -1576,6 +1576,7 @@ A drop is how players share guns. It carries the gun's mods (held and fitted), i
   sends `bump`. The host checks the distance, prop, speed and player state before applying the same rules. The guest suppresses
   the repeat impact when the host confirms the throw (`knock`, up to 90 per second). Every screen takes the final pose from `rest`.
   Teammates stir loose debris locally using the distance their visible bodies travel and how hard they land.
+- **Partial glass breaks** use `holes` in live `pane` events and late-join `state` snapshots. A numeric key selects a prop and a string selects structural glass. The local impact coordinates, radius and entry side reproduce the same opening on each screen. Guest shots on a pane carry their individual hit positions so two distinct hits can break it in stages.
 - **Structural glass** uses the cluster and node IDs. A guest sends `pane` for contact or a direct hit. The host checks the hit
   against the oriented pane and applies area damage from the existing `blast` event. The host groups up to 64 broken panes
   per message. Predictions let the player cross immediately. An unconfirmed break triggers the same state request as a prop.

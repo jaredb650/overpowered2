@@ -567,8 +567,8 @@ export class EnemyManager implements EnemySystem {
     this.grid.dirty = true;
   }
 
-  /** Plates live on the pooled character for good, so a respawn re-seats them instead of building new ones. */
-  fitPlates(e: Enemy, specs: readonly PlateSpec[]): void {
+  /** Cache the whole kit on the pooled character. Only the first `count` pieces are issued this life. */
+  fitPlates(e: Enemy, specs: readonly PlateSpec[], count = specs.length): void {
     let meshes = this.plateMeshes.get(e.char);
     if (!meshes) {
       const def = archetypeById(e.char.archetype);
@@ -600,6 +600,12 @@ export class EnemyManager implements EnemySystem {
       this.debris.release(mesh);
       resetPlateDeform(mesh);
       clearDecalAnchor(mesh);
+      if (i >= count) {
+        // The baked helmet starts attached. Keep unissued props off the skeleton even if a limb is restored.
+        mesh.removeFromParent();
+        mesh.visible = false;
+        continue;
+      }
       e.char.bones[spec.bone]!.add(mesh);
       if (worn) {
         // Where the head socket mounts it, at the body's scale, as `fitProps` first put it.

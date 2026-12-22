@@ -124,13 +124,13 @@ export const enemyGear = [
   r('enemy_pistol', { dur: 0.55, n: 3, mix: 'enemyGun', expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, { crack: 0.9, crackHp: 2100, body: 1050, bodyDecay: 0.07, sub: 0.45, subFreq: 125, subDecay: 0.08, tail: 0.26, tailDecay: 0.42, drive: 3 });
   }),
-  r('enemy_smg', { dur: 0.32, n: 3, mix: 'enemyGun', expect: { attackMs: [0, 6] } }, s => {
+  r('enemy_smg', { dur: 0.32, n: 3, mix: 'enemyGun', over: { volume: 0.8 }, expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, { crack: 0.8, crackHp: 2800, body: 1320, bodyDecay: 0.05, sub: 0.34, subFreq: 145, subDecay: 0.05, tail: 0.14, tailDecay: 0.22, drive: 3 });
   }),
-  r('enemy_shotgun', { dur: 1, n: 2, mix: 'enemyGun', over: { volume: 0.58, maxVoices: 3 }, expect: { attackMs: [0, 6] } }, s => {
+  r('enemy_shotgun', { dur: 1, n: 2, mix: 'enemyGun', over: { volume: 1.45, maxVoices: 3 }, expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, { crack: 0.7, crackHp: 1500, body: 560, bodyDecay: 0.13, sub: 0.85, subFreq: 88, subDecay: 0.18, tail: 0.4, tailDecay: 0.7, drive: 4 });
   }),
-  r('enemy_minigun_loop', { dur: 0.8, mix: 'loop3d', loop: true, seam: 0.1, over: { volume: 0.5, near: 10, far: 130, send: 0.2 } }, s => {
+  r('enemy_minigun_loop', { dur: 0.8, mix: 'loop3d', loop: true, seam: 0.1, over: { volume: 0.83, near: 25, far: 460, send: 0.25 } }, s => {
     const n = Math.ceil(1 * s.sr);
     const train = new Float32Array(n);
     const step = Math.round(0.04 * s.sr);
@@ -140,7 +140,7 @@ export const enemyGear = [
     shots.fork().lp(210).gain(4).drive(3).out(0.75);
     s.osc('sawtooth', 200).lp(2400).out(0.09);
   }),
-  r('enemy_rocket_fire', { dur: 1, mix: 'enemyGun', over: { volume: 0.6, priority: 7, near: 10, far: 160, family: undefined }, expect: { attackMs: [0, 14] } }, s => {
+  r('enemy_rocket_fire', { dur: 1, mix: 'enemyGun', over: { volume: 1.1, priority: 7, near: 23, far: 500, family: undefined, airDelay: true }, expect: { attackMs: [0, 14] } }, s => {
     thump(s, 76, 0.16, 0.9, 2.5);
     s.noise('pink', 0.9).bp([[0, 1100], [0.8, 420]], 0.7).env(perc(0.75, 1, 0.002)).drive(3).out();
     s.noise('white', 0.45).hp(2800).env(perc(0.34, 0.4, 0.002)).out();
@@ -149,7 +149,7 @@ export const enemyGear = [
     s.osc('sine', [[0, 640], [1.45, 3100]], 1.5).am(s.lfo([[0, 6], [1.45, 34]], 0.5)).env([[0, 0.05], [1.4, 0.72], [1.5, 0.0001]]).out(0.7);
     s.osc('triangle', [[0, 320], [1.45, 1550]], 1.5).env([[0, 0.02], [1.4, 0.32], [1.5, 0.0001]]).out(0.7);
   }),
-  r('sniper_fire', { dur: 1.8, mix: 'enemyGun', over: { volume: 0.85, priority: 8, near: 24, far: 320, send: 0.42, family: undefined, airDelay: true }, expect: { attackMs: [0, 6] } }, s => {
+  r('sniper_fire', { dur: 1.8, mix: 'enemyGun', over: { volume: 1.33, priority: 8, near: 26, far: 600, send: 0.42, family: undefined, airDelay: true }, expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, { crack: 1, crackHp: 2500, body: 780, bodyDecay: 0.1, sub: 0.8, subFreq: 68, subDecay: 0.2, tail: 0.65, tailDecay: 1.5, drive: 5 });
     s.at(0.1, () => s.noise('brown', 1.3).lp(420).env(perc(1.1, 1)).gain(1.5).out(0.6));
   }),
@@ -227,7 +227,7 @@ export const enemyGear = [
     s.noise('pink').bp(780, 1).am(s.lfo(56, 0.72)).out(0.5);
     s.noise('white').bp(3800, 2).out(0.05);
   }),
-  r('drone_gun', { dur: 0.25, n: 3, mix: 'enemyGun', over: { volume: 0.36 }, expect: { attackMs: [0, 6] } }, s => {
+  r('drone_gun', { dur: 0.25, n: 3, mix: 'enemyGun', over: { volume: 0.78 }, expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, { crack: 0.7, crackHp: 3200, body: 1700, bodyDecay: 0.035, sub: 0.2, subFreq: 170, subDecay: 0.04, drive: 3 });
     laser(s, 1900, 800, 0.05, 0.25);
   }),

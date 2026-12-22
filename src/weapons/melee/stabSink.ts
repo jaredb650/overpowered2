@@ -129,7 +129,7 @@ const ADOPT_DROP = [0, 0.35, 0.7] as const;
 export function pullFx(ctx: Ctx, at: THREE.Vector3, back: THREE.Vector3, killed: boolean): void {
   const S = STAB_SINK;
   ctx.fx.bloodJet(at, back, killed ? S.spurt.kill : S.spurt.hit);
-  ctx.fx.bloodHit(at, back, killed ? 0.9 : 0.6);
+  ctx.fx.bloodStab?.(at, _gush.copy(back).negate());
   if (!killed) return;
   // The blade ripped out of a man it killed: a short gush out of the hole it leaves (gore/stabHole.ts), falling, and drops
   // off its lower lip. The hole then bleeds on down him (the Overgrowth streaks, gore's).

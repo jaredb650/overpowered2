@@ -519,14 +519,33 @@ describe('who is the truth', () => {
     }
   });
 
+  it('a rapid follow-up on a living body needs a separate bullet, and a pause ends the burst', () => {
+    const { manager, spawn, knockdown, frames } = world();
+    const e = spawn('gunner');
+    manager.applyDamage(e, round());
+    told.level = 'flinch';
+    const hit = (gap: number, type: 'bullet' | 'pellet') => {
+      frames(gap);
+      knockdown.mockClear();
+      manager.applyDamage(e, { ...round(4), type });
+      return knockdown.mock.calls[0]![1]!.react!.burst;
+    };
+    expect(hit(0, 'bullet')).toBe(false);
+    expect(hit(4, 'bullet')).toBe(true);
+    expect(hit(6, 'pellet')).toBe(false);
+    expect(hit(6, 'bullet')).toBe(false);
+  });
+
   it('killed on its muscles, it dies on its feet from the reaction it was in', () => {
-    const { manager, spawn, gore } = world();
+    const { manager, spawn, gore, frames } = world();
     const e = spawn('gunner');
     manager.applyDamage(e, round());
     expect(e.physical).toBe(true);
+    frames(5);
     manager.applyDamage(e, round(e.health + 5));
     expect(e.alive).toBe(false);
     expect(gore.collapse).toHaveBeenCalledTimes(1);
+    expect(gore.collapse.mock.calls[0]![1].burst).toBe(true);
     expect(gore.ragdoll).not.toHaveBeenCalled();
   });
 });

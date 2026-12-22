@@ -62,7 +62,7 @@ describe('ragdoll variation', () => {
       }),
     });
     const bump = 'ragdoll_bump', loop = 'ragdoll_scrape_concrete_loop';
-    for (const id of [bump, loop, 'body_thud', 'slide_loop', 'ragdoll_rustle']) {
+    for (const id of [bump, loop, 'body_thud', 'slide_loop_synth', 'ragdoll_rustle']) {
       const def = lookup(id)!;
       const missing = state === 'loading' && (id === bump || id === loop);
       const buffers = missing ? null : Array.from({ length: def.files?.length ?? def.recipe!.n }, () => ({} as AudioBuffer));
@@ -76,7 +76,7 @@ describe('ragdoll variation', () => {
       return starts.slice();
     };
     const first = play();
-    expect(first.map(s => s.id)).toEqual(state === 'loading' ? ['body_thud', 'slide_loop'] : [bump, loop]);
+    expect(first.map(s => s.id)).toEqual(state === 'loading' ? ['body_thud', 'slide_loop_synth'] : [bump, loop]);
     expect(wanted).toHaveBeenCalledTimes(state === 'loading' ? 2 : 0);
     const pack = sounds.get(first[0]!.id)!;
     expect(pack.lastPickLocal).toBe(true);

@@ -15,11 +15,13 @@
 import * as THREE from 'three';
 import { CG, type Ctx } from '../../core/contracts';
 import type { DamageResult, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec } from '../../core/gameplay';
-import { SURFACE_SOUND } from '../../weapons/data';
+import { bulletImpact } from '../../weapons/bulletAudio';
+import { bulletScale, bulletSurface } from '../../weapons/roundImpact';
 
 const MAX_RANGE = 500;
 const NO_DAMAGE: DamageResult = { dealt: 0, killed: false, headshot: false, severed: [], blocked: false };
 const _dir = new THREE.Vector3();
+const _contact = new THREE.Vector3();
 
 /**
  * `target` with some members replaced. A member not replaced is the real one, called on the real object: a plain
@@ -81,12 +83,13 @@ export function ghostCtx(ctx: Ctx, stats: GhostStats): Ctx {
       else result.end.copy(origin).addScaledVector(_dir, reach);
       if (spec.tracer) fx.tracer(spec.tracerFrom ?? origin, result.end, spec.tracer);
       if (wall) {
-        fx.impact(wall.point, wall.normal, wall.surface, spec.impactScale ?? 1);
+        const material = bulletSurface(ctx, wall, _dir, _contact);
+        if (material) fx.impact(_contact, wall.normal, material, bulletScale(spec, spec.impactScale ?? 1));
         if (spec.burst) {
           fx.burst?.(wall.point, wall.normal, spec.burst.scale ?? 1);
           audio.play(spec.burst.sound ?? 'cannon_burst', { position: wall.point, volume: 0.8 });
         } else {
-          audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.7, pitchJitter: 0.06 });
+          bulletImpact(ctx, wall, spec, 0.9, material);
         }
       }
       return result;

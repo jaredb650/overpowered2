@@ -73,7 +73,7 @@ export const MIX = {
   step: { ...base, volume: 0.24, priority: 2, maxVoices: 3, family: 'step', familyMax: 6, near: 3, far: 35, send: 0.04, pitchJitter: 0.06 },
   voice: { ...base, volume: 0.5, priority: 3, maxVoices: 3, family: 'voice', familyMax: 7, near: 6, far: 70, send: 0.13, hrtf: true, pitchJitter: 0.08 },
   voiceBig: { ...base, volume: 0.85, priority: 7, maxVoices: 2, near: 18, far: 240, send: 0.3, pitchJitter: 0.05, duck: [0.3, 1] },
-  enemyGun: { ...base, volume: 0.42, priority: 5, maxVoices: 4, family: 'enemyGun', familyMax: 9, near: 8, far: 130, send: 0.2, hrtf: true, pitchJitter: 0.07 },
+  enemyGun: { ...base, volume: 1, priority: 5, maxVoices: 4, perFrame: 2, family: 'enemyGun', familyMax: 9, near: 19, far: 420, send: 0.2, hrtf: true, pitchJitter: 0.07 },
   enemyFx: { ...base, volume: 0.48, priority: 5, maxVoices: 3, near: 7, far: 90, send: 0.14, hrtf: true, pitchJitter: 0.05 },
   machine: { ...base, volume: 0.42, priority: 3, maxVoices: 4, family: 'machine', familyMax: 8, near: 6, far: 70, send: 0.1, pitchJitter: 0.1 },
   giantStep: { ...base, volume: 0.8, priority: 7, maxVoices: 3, near: 22, far: 300, send: 0.3, pitchJitter: 0.05, airDelay: true },

@@ -13,15 +13,15 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  * light of its own (`heat`, added with no cover), which is what makes the thread read as hot and fast.
  *
  *   aA  from xyz, birth     aB  to xyz, linger
- *   aC  vapour rgb, alpha   aS  head speed, width (m, fresh), seed, wander (m, fully aged)
- *   aH  heat rgb, unused
+ *   aC  vapour rgb, alpha   aS  head speed, width (m, fresh), seed, wander (m, fully aged, negative for pellet breakup)
+ *   aH  heat rgb, arc offset or negative helix radius
  */
 const ATTRS = ['aA', 'aB', 'aC', 'aS', 'aH'] as const;
 
 /** Pieces along a wake. Each bends on its own, so this is how smooth the curve is. */
 export const VAPOR_SEGMENTS = 72;
-/** Records in the ring: full-auto long barrels plus multiple chained 150 m/s curved body wakes. */
-export const VAPOR_CAP = 256;
+/** A triple flechette blast can leave 420 wakes alongside rifle and body trails. */
+export const VAPOR_CAP = 512;
 
 const VERT = /* glsl */ `
 attribute vec4 aA;
@@ -42,9 +42,14 @@ vec3 wakeAt(vec3 from, vec3 dir, float s, float sWave, float kt, float tau, floa
   // Straight where it leaves the gun (seen end on from behind the sight, a wander there is a corkscrew round the crosshair),
   // free from about six metres out.
   float g = sqrt(kt) * mix(0.15, 1.0, smoothstep(0.5, 6.0, sWave));
+  // A pellet sheds a turbulent tail almost immediately. Keep both ends on the ray.
+  if (wander < 0.0) {
+    g = smoothstep(0.0, 0.014, tau) * (0.45 + sqrt(kt))
+      * smoothstep(0.6, 4.5, s) * smoothstep(0.0, 2.0, length(aB.xyz - from) - s);
+  }
   float w1 = sin(sWave * 0.55 + seed) + 0.55 * sin(sWave * 1.9 - seed * 1.7 + tau * 2.0) + 0.12 * sin(sWave * 4.3 + seed * 3.1);
   float w2 = sin(sWave * 0.47 + seed * 2.3) + 0.5 * sin(sWave * 1.6 + seed + tau * 1.6) + 0.12 * sin(sWave * 3.7 - seed);
-  vec3 off = (side1 * w1 + side2 * w2) * wander * g;
+  vec3 off = (side1 * w1 + side2 * w2) * abs(wander) * g;
   if (helixR > 0.0) {
     // Rifled spin-vortex corkscrew (Auger 20 mm): spirals cleanly around the flight axis, unfurling and expanding with age.
     float hEnv = smoothstep(0.4, 2.6, s) * (0.35 + 1.55 * sqrt(kt));
@@ -129,10 +134,11 @@ void main() {
   float thin = min(truePx / px, 1.0);
   vColor = vec4(applyFog(aC.rgb, depth), aC.a * fade * ends * nearEye * thin);
   // The light right behind the round: a hot wake chasing the head, longer for the 20 mm helical vortex.
-  float hot = exp(-tau / (helixR > 0.0 ? 0.24 : 0.03)) * ends * nearEye * min(truePx / px * 1.8, 1.0);
+  float cooling = aS.w < 0.0 ? 0.009 : (helixR > 0.0 ? 0.24 : 0.03);
+  float hot = exp(-tau / cooling) * ends * nearEye * min(truePx / px * 1.8, 1.0);
   vHeat = aH.rgb * hot;
   // Pack helix flag into sign of seed for cohesive-to-wispy fragment breakup on helical ribbons.
-  vW = vec4(position.x, sGlobal, kt, helixR > 0.0 ? -(abs(seed) + 0.01) : abs(seed));
+  vW = vec4(position.x, sGlobal, aS.w < 0.0 ? -kt : kt, helixR > 0.0 ? -(abs(seed) + 0.01) : abs(seed));
 }
 `;
 
@@ -152,7 +158,8 @@ float vnoise(float x) {
 void main() {
   float x = vW.x;
   float s = vW.y;
-  float kt = vW.z;
+  bool pellet = vW.z < 0.0;
+  float kt = abs(vW.z);
   bool isHelix = vW.w < 0.0;
   float seed = abs(vW.w);
   // Soft across, a hot thin middle while fresh.
@@ -162,11 +169,12 @@ void main() {
   float cut = isHelix ? (0.04 + 0.56 * kt) : (0.12 + 0.5 * kt);
   float torn = isHelix ? mix(0.65 + 0.35 * smoothstep(cut, cut + 0.26, n), smoothstep(cut, cut + 0.26, n), smoothstep(0.08, 0.45, kt))
                        : smoothstep(cut, cut + 0.28, n);
+  if (pellet) torn = smoothstep(0.32 + 0.4 * kt, 0.58 + 0.4 * kt, n);
   // A little grain inside each piece, sliding across with x so the edges are not clean.
   float grain = 0.8 + 0.2 * vnoise(s * 9.0 + x * 2.5 + seed);
   float a = vColor.a * body * torn * grain;
   float core = exp(-x * x * (isHelix ? 8.5 : 14.0));
-  vec3 heat = vHeat * core * mix(1.0, torn, 0.45);
+  vec3 heat = vHeat * core * (pellet ? torn : mix(1.0, torn, 0.45));
   if (a <= 0.002 && max(heat.r, max(heat.g, heat.b)) <= 0.002) discard;
   gl_FragColor = vec4(vColor.rgb * a + heat, a);
   ${OUTPUT_FRAG}
@@ -215,7 +223,7 @@ export class VaporLayer {
    */
   add(
     from: THREE.Vector3, to: THREE.Vector3, birth: number, speed: number, linger: number,
-    color: Rgb, alpha: number, width: number, wander: number, heat: Rgb, seed: number, sOffset = 0,
+    color: Rgb, alpha: number, width: number, wander: number, heat: Rgb, seed: number, sOffset = 0, pellet = false,
   ): void {
     const d = this.ring.data;
     const flight = from.distanceTo(to) / speed;
@@ -235,7 +243,7 @@ export class VaporLayer {
     d[o + 12] = speed;
     d[o + 13] = width;
     d[o + 14] = seed;
-    d[o + 15] = wander;
+    d[o + 15] = pellet ? -wander : wander;
     d[o + 16] = heat.r;
     d[o + 17] = heat.g;
     d[o + 18] = heat.b;

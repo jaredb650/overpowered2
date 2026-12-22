@@ -34,6 +34,10 @@ Each creature checks for a hunting or sight call every 7 to 14 seconds. The dire
 | Pipe Lurker | `sump_lurker_hunt`, `sump_lurker_sight`, `sump_lurker_hurt`, `sump_lurker_die`, `sump_lurker_slash`, `sump_lurker_rake`, `sump_lurker_cling`, `sump_lurker_leap`, `sump_lurker_drop` |
 | The Misprint | `sump_misprint_wake`, `sump_misprint_sweep`, `sump_misprint_double`, `sump_misprint_grab`, `sump_misprint_sling`, `sump_misprint_fly`, `sump_misprint_flare`, `sump_misprint_feed`, `sump_misprint_repair`, `sump_misprint_hurt`, `sump_misprint_die`, `sump_misprint_split`, `sump_misprint_slam` |
 
+## Bullet flight in slow motion
+
+[BulletFlight](../../src/weapons/bulletAudio.ts) plays a descending `bullet_flyby` 45 ms behind a local bullet or pellet shot of at least 3 m below 75% world speed. A 140 ms gap on the real clock groups pellets and limits automatic fire. Incoming near misses keep the closest position and use a bounded pitch for `bullet_whizz`. At quarter speed the outgoing round plays at 0.615 pitch before jitter, the pellet volley at 0.715 and the near miss at 0.65. Hit-stop alone leaves normal sound intact. The solo replay uses separate cues for launch, the angle change and contact.
+
 ## How to call it
 
 The Awl scout fires the owner's own recordings, `awl_shot` bare, `awl_suppressed_shot` with `awlCan`, and `awl50_suppressed_shot`
@@ -779,11 +783,20 @@ Gimlet's 0.155 and under the shotguns' 0.2 to 0.25: one heavy round where the ri
 
 **Gimlet M203** (2026-12-18). Four ElevenLabs samples in `sfx/guns`, mono 44.1 kHz at 160 kbit/s.
 `m203_launch` plays on the gun mix (0.36). The reload opens the tube with `m203_open` (0.13), slides the round in
-with `m203_seat` (0.115) and pulls the barrel home with `m203_lock` (0.135). All three use the foley mix.
+with `m203_seat` (0.10) and pulls the barrel home with `m203_lock` (0.135). All three use the foley mix.
+The insertion has a soft slide and one muted stop 221 ms into the sample, aligned with the end of the hand push.
 
 **The Flail's sounds** (2026-12-18). The draw uses `weapon_draw_heavy` and the shot uses the owner's `flail_shot`
 (`flailShot.mp3` on 2026-11-27, replaced by `flail2Sound.wav` on 2026-12-03). The reload uses seven ElevenLabs
 samples for the cover, belt and box, plus two charging cues layered from the owner's recordings.
+**Piledriver reload.** Both boxes use three seconds and the same sample cues on the local and co-op clocks.
+`piledriver_cover_open` releases the latch. The glove gathers the old links with `piledriver_belt_out` only if rounds remain.
+`piledriver_box_out`, `piledriver_box_lift` and `piledriver_box_in` follow the swap. The belt settles with
+`piledriver_belt_in` and the lid locks with `piledriver_cover_close`. The rear and front stops in
+`piledriver_charge_back` and `piledriver_charge_forward` land 130 and 120 ms into the recordings.
+`piledriverReload` leads those contacts by that much at base speed. All nine are mono 44.1 kHz samples in the foley mix.
+The HMG report and heavy draw are unchanged.
+
 
 `flail_cover_open` releases the latch. Only a partial reload plays `flail_belt_out` as the left hand gathers the loose links.
 `flail_box_out`, `flail_box_lift` and `flail_box_in` follow the box swap. The links in `flail_belt_in` settle on the tray
@@ -1076,13 +1089,66 @@ to the synth gore at load.
 | `sword_flesh` | 3 | `limb_sever` |
 | `blood_spill` | 3 | `blood_spurt` |
 
+## Enemy gunfire
+
+The listener's distance from the muzzle selects the sound on each machine. Ordinary small arms
+crossfade from 22 to 50 m. Their close reports play at full strength through 19 m. Distant takes
+have a softer attack and scattered outdoor reflections, with a shorter tail on automatic weapons.
+The mixer adds directional panning, air filtering and the local room. Fast bursts play immediately
+so later rounds cannot steal delayed voices before they start. Rockets and sniper shots keep
+speed-of-sound delay beyond 40 m on both sides of their blend.
+
+| Gameplay cue | Close | Distant | Blend | Fade ends |
+| --- | --- | --- | --- | --- |
+| `enemy_pistol` | `enemy_pistol_close` | `enemy_pistol_far` | 22–50 m | 420 m |
+| `enemy_smg` | `enemy_smg_close` | `enemy_smg_far` | 22–50 m | 420 m |
+| `enemy_rifle` | `enemy_rifle_close` | `enemy_rifle_far` | 22–50 m | 420 m |
+| `enemy_shoot` | `enemy_shoot_close` | `enemy_rifle_far` | 22–50 m | 420 m |
+| `enemy_shotgun` | `enemy_shotgun_close` | `enemy_shotgun_far` | 22–50 m | 420 m |
+| `elite_flail_shot` | `elite_flail_shot_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `mounted_gun` | `mounted_gun_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `gunship_gun` | `gunship_gun_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `bastion_rotary` | `bastion_rotary_close` | `elite_flail_shot_far` | 26–60 m | 500 m |
+| `enemy_rocket_fire` | `enemy_rocket_fire_close` | `enemy_rocket_fire_far` | 26–60 m | 500 m |
+| `sniper_fire` | `sniper_fire_close` | `sniper_fire_far` | 32–72 m | 600 m |
+
+Outpost rifles and carbines use the rifle pack. The Outpost belt-fed gun plays one Flail report per
+round at the muzzle. The rotary gun keeps its continuous `enemy_minigun_loop` through the burst.
+Run `python3 tools/audio/enemy_fire.py` with NumPy and ffmpeg to rebuild the 24 mono takes.
+
+## Movement and combat recordings
+
+The 47 cues in `src/audio/action.ts` play ElevenLabs samples from `public/audio/sfx/action/`.
+They inherit spatial settings, priorities and voice limits from the recipes below. The bank matches the
+numbered takes at load. For a single take, divide its target level by its measured 50 ms loudness.
+
+Pressing C in the air plays one of three `slam_start` rushes. The velocity-controlled `slam_fall_loop`
+adds wind until contact. The floor hit picks one of three `slam_impact` takes. A jump off that impact
+plays `slam_bounce`. The airborne cues have no pitched oscillator even during loading. Air assassinations
+keep their separate dive. The concrete footstep trio, ordinary jump, landing, tracked slide recording
+and weapon-specific gun recordings are unchanged.
+
+Dash and wall runs use the original synthesized sounds, including the wall kick, hand contact and wall
+footsteps. Ground steps and the slide jump keep the recordings.
+
+Each sample has a procedural fallback for loading and failed downloads. The following names refer to
+the fallback entries. Strip the final `_synth` for the corresponding gameplay cue.
+
+- **Fast fall and launch** — `slam_start_synth`, `slam_fall_loop_synth`, `slam_impact_synth`, `slam_bounce_synth`, `double_jump_synth`, `jump_pad_synth`, `land_hard_synth`, `speed_wind_loop_synth`
+- **Slides** — `slide_start_synth`, `slide_loop_synth`, `slide_stop_synth`, `slide_jump_synth`
+- **Body and surfaces** — `mantle_synth`, `vault_over_synth`, `gear_rustle_synth`, `hand_plant_synth`, `boot_scuff_synth`, `footstep_metal_synth`, `footstep_grate_synth`, `footstep_dirt_synth`, `footstep_glass_synth`
+- **Incoming fire** — `enemy_smg_synth`, `enemy_pistol_synth`, `enemy_shotgun_synth`, `enemy_rocket_fire_synth`, `sniper_fire_synth`, `ricochet_synth`, `revolver_ricochet_synth`, `bullet_flyby_synth`
+- **Hit feedback** — `hit_marker_synth`, `hit_marker_head_synth`, `hit_marker_kill_synth`, `hit_marker_armor_synth`, `player_hurt_synth`, `player_hurt_heavy_synth`
+- **Weapon handling** — `weapon_draw_synth`, `weapon_draw_heavy_synth`, `weapon_holster_synth`, `weapon_dry_synth`, `fire_select_synth`, `reload_mag_out_synth`, `reload_mag_in_synth`, `reload_bolt_synth`, `reload_shell_in_synth`, `revolver_cock_synth`, `grenade_pin_synth`, `grenade_throw_synth`
+
 ## Synthesized catalogue
 
-Rendered at load. x4 means four rendered variants behind one id.
+Rendered at load. x4 means four rendered variants behind one id. For cues listed above, these are the
+recipe names and variant counts for fallback playback. The game uses the recordings once decoded.
 
 ### Weapons
 
-- **Gimlet** (the carbine on key 1, 2026-11-15): a synthesized stand-in, to swap for a real one: `fire_select` (R held: the selector to bursts at 1.12 and back to auto at 0.92, the launcher's grip taken at 0.8 and let go at 1, a detent click and a small clack, foley). The launcher's reload is `revolver_open`, `reload_shell_in` and `revolver_close`; its grenade goes off as a hand grenade, `grenade_explode`
+- **Gimlet** (the carbine on key 1, 2026-11-15): the recorded `fire_select` (R held: the selector to bursts at 1.12 and back to auto at 0.92, the launcher's grip taken at 0.8 and let go at 1, a detent click and a small clack, foley). The launcher's reload is `revolver_open`, `reload_shell_in` and `revolver_close`; its grenade goes off as a hand grenade, `grenade_explode`
 - **Autoraffica** (the machine pistol on key 6, 2026-11-15, weapons-update plan section 14): its shot is the owner's `autoraffica_shot`
   (see Sample packs, the Autoraffica's shot), three a pull 50 ms apart; the can is part of the gun, so there is no bare shot. Stand-ins
   from what is already here, to swap for real ones: hold R plays `fire_select` at 1.3 to switch the smart aim on and 0.92 off; each
@@ -1095,7 +1161,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Lance:** `lance_plasma` x3 (a tap: the plasma ball leaving, a falling chirp over a soft thump), `railgun_charge_loop` (the charge: started at 0.42 of its pitch and bent up to 1 with the charge itself, so it is the rising tone and then the hum held at full), `lance_stage` (one tick as the charge reaches each stage, played 0.26 higher each time, on the reward mix), `railgun_ready` (the last stage), `railgun_fire` (the beam; a weaker stage plays it higher and quieter), `lance_thunder` x2 (the clap over a full beam: a crack, then two seconds of rolling thunder), `railgun_beam` (fading beam hum, one-shot), `railgun_fizzle` (holding R to switch mode let a charge go), `plasma_burst` x3 (a ball landing, or one link of the chain a beam leaves at every body it struck: a snap, a low thump and a sizzle, 3D, six voices, two starts a frame), `lance_combo` x2 (beam hitting a plasma ball in flight: an electromagnetic collapse snap into a massive plasma nova detonation with rolling electrical crackle), `lance_vent` (Overcharge Capacitor thermal runaway vent hiss and lockout relay), `lance_arc` x3 (Arc Ball lightning zap into nearby enemies, 3D, six voices), `lance_implode_pull` (Implosion Ball rising gravity vacuum suction, 3D), `lance_implode_pop` (Implosion Ball collapse snap and outward plasma pop, 3D). `railgun_charge` (one-shot rise, 1.6 s) is the old gun's, heard only with `?lance=old`. Synthesized stand-ins for the beam and the giant ball, to swap for real ones: `lance_beam_loop` (the sustained beam: a searing roar, an energy whine and crackle, its level following the beam), `lance_giant_loop` (the giant ball in flight, 3D: a slow throb and a crackle), `lance_vaporize` x2 (a body vaporizing: a hiss swelling and climbing as it burns away, 3D, four voices), `lance_mode` (holding R to switch beam and ball: a clack and a two-note chirp, lower into ball mode); `lance_giant` and `lance_nova` are stacks, above. `railgun_fizzle` now plays when holding R lets a charge go on its way to the other mode
 - **Rotary guns (the AI door gun, the emplacements, the Frame's arms, TIAMAT, the Commander's suit, the rival Frame; and `?slot8=old`'s Buzzsaw):** `minigun_fire_loop` (25 rounds a second, each a crack, a report and a blow falling from 150 Hz to 55; its pitch follows the gun's rate, so it winds up into the roar), `minigun_fire` x3 (the last round and its roll-off, played as the barrage stops). The Trommel itself plays the owner's rounds since 2026-12-04 (`trommel_shot`, `trommel_shot_last`; see "The Trommel" below). The spin is the owner's recordings for every rotary gun now; these three are their synth fallback while the files load: `minigun_spinup_synth` (the drive taking up the load, 0.9 s), `minigun_spin_loop_synth` (barrels turning, written at full speed), `minigun_spindown_synth` (1.1 s of run-down from full spin and the cluster stopping)
 - **Cannon bursts:** `cannon_burst` x4 (a 20 mm round going off where it lands: a dry crack and a knock, 0.1 s, in 3D at the burst, up to 5 voices)
-- **Piledriver (the heavy machine gun on key 8):** `piledriver_fire` x3 (a crack over a 56 Hz blow that takes 0.2 s to go, the bolt running home after it), `piledriver_charge` (the charging handle hauled back and let go, in its reload)
+- **Piledriver (the heavy machine gun on key 8):** `piledriver_fire` x3 (a crack over a 56 Hz blow that takes 0.2 s to go, the bolt running home after it), `piledriver_charge` (legacy synthesized charge, superseded by the recorded reload above)
 - **Kiln:** `flame_ignite`, `flame_hose_loop` (the napalm hose: a pressurised hiss, a low roar and the fuel sputtering; synthesized stand-in), `flame_splash` (a glob landing: a wet slap and a sizzle, 3D, 3 voices, at most one per 0.13 s; stand-in), `flame_stop`, `flame_burn_loop` (a burning body, 3D). `flame_loop`, the old puff stream's, is kept but no longer played
 - **Stakegun:** `stake_fire` (replaced by the owner's `stakegun_shot`), `stake_reload`, `stake_hit_wall`, `stake_hit_flesh`, `stake_twang`
 - **Grenades:** `grenade_pin`, `grenade_throw`, `grenade_bounce` x3 (kept for the Commander's mortar tell and Overtime strike cues), `grenade_explode_synth` x2 (synthesized fallback for `grenade_explode`). `grenade_explode` is a distance-blended entry (`kind: 'distance'`) crossfading between the owner's close and far recordings: `grenade_explode_close` (`grenade_explode_close.mp3`, 44.1 kHz stereo MP3 at 192 kbit/s, 3.0 s, measured loudness 0.2581, `blast` level 0.34, near 16 m / far 340 m, fallback `grenade_explode_synth`) inside 18 m, an equal-power crossfade across 18–45 m, and `grenade_explode_far` (`grenade_explode_far.mp3`, 44.1 kHz mono MP3 at 160 kbit/s, 3.0 s, measured loudness 0.1020, `blast` level 0.32, near 28 m / far 340 m, fallback `grenade_explode_synth`) from 45 m out. Thrown grenade/flashbang surface and riot-shield bounces play `grenade_clink` (`kind: 'group'`, random pick between owner-supplied `grenade_clink_1` and `grenade_clink_2`, both mono 44.1 kHz 160 kbit/s MP3s at ~-1 dBFS peak with `keepStart: true`, fallback `grenade_bounce`, `enemyFx` level 0.24, priority 6, maxVoices 3, perFrame 1, family `grenadeClink` / familyMax 4, near 7 m / far 50 m, send 0.14, HRTF on, explicit uniform random pitch 0.8–1.25 per bounce, audible volume floor 0.35–1.0, 0.06 s minimum per-grenade gap): `grenade_clink_1` (`grenade_clink_1.mp3`, 0.900 s, no start trim, measured loudness 0.3357 at 48 kHz) and `grenade_clink_2` (`grenade_clink_2.mp3`, 0.780 s, 0.120 s dead-air lead cut, measured loudness 0.1211 at 48 kHz) are loudness-matched to the same 0.24 target so both takes land equally loud. Player grenade/flashbang punts and deflections (kick, melee/bayonet bat, katana guard deflect, Distraint Frame punts — not grab-and-throw or shoot-down) play `grenade_punt` on top of their old impact sound, which still plays as before (`kick_hit` for the kick and the bayonet, `metal_clang` for the melee bat and the Frame backhand) (`grenade_punt.mp3`, owner-supplied mono 44.1 kHz 160 kbit/s MP3, 2.785 s, 0.115 s dead-air lead cut, ~-1 dBFS peak, `keepStart: true`, measured loudness 0.3828 at 48 kHz, `impact` level 0.44, priority 8, maxVoices 3, perFrame 1, near 10 m / far 90 m, send 0.16, HRTF on, pitchJitter 0.04, fallback `metal_clang`)
@@ -1106,6 +1172,18 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Metalstorm, MGL, AWL-50:** `metalstorm_shot` x3 (single stacked-barrel discharge), `metalstorm_volley` x2 (salvo burst), `mgl_stick` x3 (sticky round attach), `mgl_detonate` (remote detonator click); `mgl_shot`, `awl50_shot`, and `awl50_suppressed_shot` now play the owner-supplied recordings above
 
 ### Impacts and destruction
+
+- **Bullet strikes on cover** use four ElevenLabs Sound Generation takes per cell from `public/audio/sfx/impacts/`. Each file starts at contact. The bank matches the four takes by their mean loudness, then varies playback pitch by up to 4%. The generic surface sounds cover loading or a failed download. The first hit plays at full level through 12 m, fading out at 120 m. The delay from the strike to the listener is capped at 85 ms. The `bulletImpact` family has eight voices, with one hit per frame per material for buckshot and two for other loads. A penetrating round keeps the quieter generic sound on exit. The AUGER retains its recorded 20 mm impacts.
+
+  | Surface | Pistol and SMG | Rifle and magnum | Heavy and slug | Buckshot |
+  | --- | --- | --- | --- | --- |
+  | Concrete | `impact_light_concrete` | `impact_rifle_concrete` | `impact_heavy_concrete` | `impact_buck_concrete` |
+  | Metal | `impact_light_metal` | `impact_rifle_metal` | `impact_heavy_metal` | `impact_buck_metal` |
+  | Grate | `impact_light_grate` | `impact_rifle_grate` | `impact_heavy_grate` | `impact_buck_grate` |
+  | Glass | `impact_light_glass` | `impact_rifle_glass` | `impact_heavy_glass` | `impact_buck_glass` |
+  | Wood | `impact_light_wood` | `impact_rifle_wood` | `impact_heavy_wood` | `impact_buck_wood` |
+  | Dirt | `impact_light_dirt` | `impact_rifle_dirt` | `impact_heavy_dirt` | `impact_buck_dirt` |
+  | Armor | `impact_light_armor` | `impact_rifle_armor` | `impact_heavy_armor` | `impact_buck_armor` |
 
 - **Surfaces:** `impact_concrete`, `impact_metal`, `impact_grate`, `impact_dirt`, `impact_glass`, `impact_flesh`, `impact_armor`, `impact_energy`, `impact_lava`, all x4
 - **Decal contacts.** `render/Decals.ts` calls `render/decalSound.ts` at placement. Final widths under 8 cm use
@@ -1167,7 +1245,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Waves:** `wave_start`, `wave_start_hard`, `wave_clear`, `wave_tick`, `boss_alarm`, `boss_intro`, `boss_death`
 - **Score:** `combo_tick` (pass `pitch` for rising combos), `combo_tier`, `combo_break`, `multikill`, `style_bonus`, `score_tick`, `highscore`, `game_over`
 - **Sonar & Thermal chips:** `sonar_ping`, `thermal_activate` (owner's `thermalActivate.mp3`, 44.1 kHz mono MP3, measured loudness 0.1682, `reward` level 0.22 — played when toggling the Thermal visor on/off)
-- **Elite Troops (3D, `enemies/outpost/elite`):** `elite_minigun_spinup`, `elite_minigun_spin_loop`, `elite_minigun_spindown` (the owner's three minigun spin recordings, `guns/minigun_spin*.mp3`, on the 3D loop mix, gain 1.15, near 10 m, far 130 m: the Heavy Gunner's warning; the same files and fallbacks as the player's 2D `minigun_spin*`), `elite_flail_shot` (the owner's `flail_shot` file on the enemy gun mix, level 0.30, near 10 m, far 140 m: the Elite Machine Gunner). The minigun's roar is `enemy_minigun_loop`.
+- **Elite Troops (3D, `enemies/outpost/elite`):** `elite_minigun_spinup`, `elite_minigun_spin_loop`, `elite_minigun_spindown` (the owner's three minigun spin recordings, `guns/minigun_spin*.mp3`, on the 3D loop mix, gain 1.15, near 10 m, far 130 m: the Heavy Gunner's warning; the same files and fallbacks as the player's 2D `minigun_spin*`), `elite_flail_shot` (the owner's `flail_shot` file on the enemy gun mix, level 0.36 through 22 m with the distant pack above). The minigun's roar is `enemy_minigun_loop`.
 - **Flail LMG:** `flail_shot` (owner's `flail2Sound.wav`, 2026-12-03: stereo WAV averaged to mono, 0.1 ms lead-in cut, 30 ms fade at the end, 0.98 s, peaks -1.5 dB, 44.1 kHz 160 kbit/s MP3; measured loudness 0.400, `gun` level 0.34. The old `flailShot.mp3` measured 0.266, not the 0.385 the catalog had, so it played at 0.34 × 0.266 / 0.385 = 0.235; the owner found that too quiet, so the new one plays at the full 0.34, +3.2 dB)
 - **Hit markers:** `hit_marker`, `hit_marker_head`, `hit_marker_kill`, `hit_marker_armor`
 - **UI (ui bus, never slowed):** `ui_hover`, `ui_click`, `ui_back`, `ui_tick`, `ui_toggle`, `ui_slider`, `ui_error`, `ui_open`, `ui_close`, `ui_type`, `ui_confirm`

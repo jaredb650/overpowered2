@@ -909,6 +909,9 @@ export class Watcher {
         WATCHED.slashes++;
         fx.slash(e.a, e.b, e.c, e.x, e.y, e.look as SlashKind);
         break;
+      case 'thrust':
+        fx.thrust?.(e.a, e.b, e.x);
+        break;
       case 'ring':
         fx.ring(e.a, e.b, e.x, e.y);
         break;

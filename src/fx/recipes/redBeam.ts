@@ -1,23 +1,25 @@
 /**
  * Pooled, zero-per-frame-allocation Red Beam mega-laser visual (`src/fx/recipes/redBeam.ts`).
  *
- * Renders the Distraint Frame's 1.4 m thick crimson beam:
+ * Renders the Distraint Frame's crimson beam and TIAMAT's smaller eye beams:
  *   - White-hot crimson core cylinder + camera-facing inner plasma ribbon
- *   - 1.4 m diameter turbulent outer glow sheath (tapered near the muzzle so cockpit sight stays clear)
+ *   - Turbulent outer glow sheath (tapered near the muzzle so cockpit sight stays clear)
  *   - 6 pooled pulsing energy rings racing down the beam axis
  *   - Muzzle charge-up orb & bloom flare scaling smoothly with charge 0..1 (and flaring at full power while firing)
  *   - Endpoint impact bloom, wall-pierce scorch sparks/decals, heat shimmer, and dynamic red point lights
  *
  * Supports both live pilot-driven beams (updated each frame by `RedBeamArmGun`) and self-timed co-op beams
- * spawned from `remoteNews`, auto-cleaning up on `ctx.time.elapsed` when their 1.0 s duration completes.
+ * spawned from `remoteNews`, auto-cleaning up on `ctx.time.elapsed` when their duration completes.
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import { clamp, rand, randomUnit, TAU } from '../../core/math';
 
-/** Physical beam thickness: 1.4 m diameter = 0.7 m outer sheath radius. */
+/** Base geometry shared with TIAMAT. Only the Frame fires at triple scale. */
 export const RED_BEAM_DIAMETER = 1.4;
 export const RED_BEAM_RADIUS = RED_BEAM_DIAMETER * 0.5;
+const FRAME_BEAM_SCALE = 3;
+export const FRAME_BEAM_RADIUS = RED_BEAM_RADIUS * FRAME_BEAM_SCALE;
 /** White-hot inner core cylinder radius (m). */
 const CORE_RADIUS = 0.28;
 /** Taper distance out of the muzzle (m) so the beam widens dramatically without blinding the pilot. */
@@ -441,12 +443,10 @@ class RedBeamPool {
       return;
     }
     const progress = clamp(elapsed / slot.duration);
-    const power = redBeamPower(progress);
-    const girth = redBeamGirth(progress);
-    poseRedBeamSlot(slot, ctx, slot.from, slot.to, power, girth, true);
+    const power = poseFrameBeam(slot, ctx, slot.from, slot.to, progress, true);
     if (now >= slot.nextPulse) {
       slot.nextPulse = now + 0.1;
-      emitRedBeamLightsAndShimmer(ctx, slot.from, slot.to, power);
+      emitRedBeamLightsAndShimmer(ctx, slot.from, slot.to, power, FRAME_BEAM_RADIUS);
     }
   }
 
@@ -531,8 +531,23 @@ export function poseRedBeamChargeOrb(slot: RedBeamSlot | null, ctx: Ctx, muzzle:
   slot.orbMat.uniforms.uPower!.value = 0.25 + 1.15 * k * k;
 }
 
+/** Widen the discharge without scaling the muzzle flare into the cockpit. */
+export function poseFrameBeam(
+  slot: RedBeamSlot | null,
+  ctx: Ctx,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  progress: number,
+  showEndBloom: boolean,
+): number {
+  // The Frame is already charged. Hit full power on release with a 120 ms surge.
+  const power = progress < 0.06 ? 1.4 - 0.4 * (progress / 0.06) : redBeamPower(progress);
+  poseRedBeamSlot(slot, ctx, from, to, power, redBeamGirth(progress), showEndBloom, FRAME_BEAM_SCALE);
+  return power;
+}
+
 /**
- * Poses the full 1.4 m thick red mega-beam (white-hot crimson core cylinder + ribbon + outer sheath +
+ * Poses the red mega-beam (white-hot crimson core cylinder + ribbon + outer sheath +
  * pulsing energy rings + muzzle flare + endpoint bloom). Zero per-frame allocations.
  */
 export function poseRedBeamSlot(
@@ -543,8 +558,12 @@ export function poseRedBeamSlot(
   power: number,
   girth: number,
   showEndBloom: boolean,
+  widthScale = 1,
 ): void {
   if (!slot) return;
+  const width = girth * widthScale;
+  // Distribute the glow across the wider column so the sheath stays red under bloom.
+  const intensity = power / widthScale;
   const time = ctx.time?.elapsed ?? 0;
   const len = Math.max(0.2, from.distanceTo(to));
   _dir.subVectors(to, from).divideScalar(len);
@@ -563,29 +582,29 @@ export function poseRedBeamSlot(
   slot.ribbon.visible = true;
   slot.ribbon.position.copy(from);
   slot.ribbon.quaternion.setFromRotationMatrix(_basis);
-  slot.ribbon.scale.set(RED_BEAM_DIAMETER * 0.92 * girth * flicker, len, 1);
+  slot.ribbon.scale.set(RED_BEAM_DIAMETER * 0.92 * width * flicker, len, 1);
   slot.ribbonMat.uniforms.uTime!.value = time;
-  slot.ribbonMat.uniforms.uPower!.value = power;
+  slot.ribbonMat.uniforms.uPower!.value = intensity / widthScale;
   slot.ribbonMat.uniforms.uLen!.value = len;
 
   // Inner white-hot crimson core cylinder.
   slot.coreCyl.visible = true;
   slot.coreCyl.position.copy(from);
   slot.coreCyl.quaternion.setFromUnitVectors(UP, _dir);
-  const coreR = CORE_RADIUS * girth * flicker;
+  const coreR = CORE_RADIUS * width * flicker;
   slot.coreCyl.scale.set(coreR, len, coreR);
   slot.coreMat.uniforms.uTime!.value = time;
-  slot.coreMat.uniforms.uPower!.value = power;
+  slot.coreMat.uniforms.uPower!.value = intensity;
   slot.coreMat.uniforms.uLen!.value = len;
 
-  // Outer 1.4 m diameter (0.7 m radius) turbulent crimson sheath.
+  // Outer turbulent crimson sheath.
   slot.sheath.visible = true;
   slot.sheath.position.copy(from);
   slot.sheath.quaternion.setFromUnitVectors(UP, _dir);
-  const sheathR = RED_BEAM_RADIUS * girth * (1 + Math.sin(time * 43) * 0.06);
+  const sheathR = RED_BEAM_RADIUS * width * (1 + Math.sin(time * 43) * 0.06);
   slot.sheath.scale.set(sheathR, len, sheathR);
   slot.sheathMat.uniforms.uTime!.value = time;
-  slot.sheathMat.uniforms.uPower!.value = power;
+  slot.sheathMat.uniforms.uPower!.value = intensity;
   slot.sheathMat.uniforms.uLen!.value = len;
 
   // Muzzle flare orb.
@@ -599,13 +618,13 @@ export function poseRedBeamSlot(
   slot.endBloom.visible = showEndBloom;
   if (showEndBloom) {
     slot.endBloom.position.copy(to);
-    slot.endBloom.scale.setScalar(1.75 * girth * (1 + Math.sin(time * 31) * 0.12));
+    slot.endBloom.scale.setScalar(1.75 * girth * Math.sqrt(widthScale) * (1 + Math.sin(time * 31) * 0.12));
     slot.bloomMat.uniforms.uTime!.value = time;
     slot.bloomMat.uniforms.uPower!.value = power * 1.3;
   }
 
   // Pulsing energy rings racing outward along the first ~48 m of the beam.
-  slot.ringMat.uniforms.uPower!.value = power * 0.9;
+  slot.ringMat.uniforms.uPower!.value = intensity * 0.9;
   const ringSpan = Math.min(len, 48);
   for (let i = 0; i < slot.rings.length; i++) {
     const ring = slot.rings[i]!;
@@ -620,7 +639,7 @@ export function poseRedBeamSlot(
     ring.quaternion.setFromUnitVectors(UP, _dir);
     // Rotate torus (which lies in XY around Z) so its axis aligns with +Y before quaternion rotates +Y to _dir.
     ring.rotateX(Math.PI / 2);
-    const pulseR = (0.55 + 0.55 * Math.sin(phase * Math.PI)) * girth;
+    const pulseR = (0.55 + 0.55 * Math.sin(phase * Math.PI)) * width;
     ring.scale.setScalar(pulseR);
   }
 }
@@ -631,6 +650,7 @@ export function emitRedBeamLightsAndShimmer(
   from: THREE.Vector3,
   to: THREE.Vector3,
   power: number,
+  radius = RED_BEAM_RADIUS,
 ): void {
   const len = from.distanceTo(to);
   if (len <= 0.1) return;
@@ -654,7 +674,7 @@ export function emitRedBeamLightsAndShimmer(
   if (len > 4 && typeof fx.arc === 'function') {
     for (let i = 0; i < 2; i++) {
       _pt.lerpVectors(from, to, rand(Math.min(0.15, 3 / len), Math.min(0.85, 55 / len)));
-      _arcEnd.copy(_pt).add(randomUnit(_rand).multiplyScalar(rand(0.8, 1.9)));
+      _arcEnd.copy(_pt).add(randomUnit(_rand).multiplyScalar(radius + rand(0.1, 1.2)));
       fx.arc(_pt, _arcEnd, i === 0 ? 0xff8866 : 0xff2014, 0.08, 0.045);
     }
   }
@@ -701,27 +721,27 @@ export function emitRedBeamChargeFx(
 }
 
 /**
- * Spawns a pooled, self-timed 1.0 s Red Beam visual (used by co-op `remoteNews` playback).
+ * Spawns a pooled, self-timed Frame Red Beam visual (used by co-op `remoteNews` playback).
  * Auto-cleans up via `ctx.time.elapsed` once `duration` seconds have passed.
  */
 export function spawnTimedRedBeam(
   ctx: Ctx,
   from: THREE.Vector3,
   to: THREE.Vector3,
-  duration = 1.0,
+  duration: number,
 ): RedBeamSlot | null {
   const dur = clamp(duration, 0.1, 3.0);
   // Always emit core FX beam fallback + sparks/rings so both WebGL and headless/minimal FX contexts see it.
-  ctx.fx.beam?.(from, to, 'lance', RED_BEAM_DIAMETER, dur);
+  ctx.fx.beam?.(from, to, 'lance', FRAME_BEAM_RADIUS * 2, dur);
   _dir.subVectors(to, from);
   const len = _dir.length();
   if (len > 0.05) {
     _dir.divideScalar(len);
-    ctx.fx.ring?.(from, _dir, '#ff2a1a', 3.0);
+    ctx.fx.ring?.(from, _dir, '#ff2a1a', 8, 'pressure');
     ctx.fx.ring?.(to, _dir, '#ff2a1a', 4.0);
     ctx.fx.sparks?.(to, _dir, 20, 0xff3b22);
   }
-  emitRedBeamLightsAndShimmer(ctx, from, to, 1.0);
+  emitRedBeamLightsAndShimmer(ctx, from, to, 1.0, FRAME_BEAM_RADIUS);
 
   const pool = poolFor(ctx);
   if (!pool) return null;
@@ -734,7 +754,7 @@ export function spawnTimedRedBeam(
   slot.from.copy(from);
   slot.to.copy(to);
   slot.ctx = ctx;
-  poseRedBeamSlot(slot, ctx, slot.from, slot.to, redBeamPower(0), redBeamGirth(0), true);
+  poseFrameBeam(slot, ctx, slot.from, slot.to, 0, true);
   return slot;
 }
 

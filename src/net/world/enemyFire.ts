@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import type { MuzzleKind, MuzzleSource, TracerKind } from '../../core/contracts';
 import type { GrenadeReturn, ProjectileSpec, ProjectileTrail } from '../../core/gameplay';
 import { CATALOG } from '../../audio/catalog';
+import { nearMiss } from '../../weapons/bulletAudio';
 import { closestSegmentPoints } from '../../weapons/geometry';
 import { checkTeammateShieldHit } from '../../weapons/shield';
 import { cutFrom, cutPoint, guardCovers } from '../../weapons/melee/deflect';
@@ -452,7 +453,7 @@ export class EnemyFire {
     const hit = closestSegmentPoints(from, to, player.position, player.eye);
     if (hit.dist2 < PLAYER_RADIUS * PLAYER_RADIUS || hit.dist2 > WHIZZ_RADIUS * WHIZZ_RADIUS || hit.s < 0.02 || hit.s > 0.98) return;
     const id = whizz && CATALOG.has(whizz) ? whizz : 'bullet_whizz';
-    ctx.audio.play(id, { position: this.c.copy(from).lerp(to, hit.s), volume: 0.7, pitchJitter: 0.1 });
+    nearMiss(ctx, this.c.copy(from).lerp(to, hit.s), id);
   }
 
   private fxIn(value: Extract<EnemyFireEvent, { t: 'efx' }>): void {

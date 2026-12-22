@@ -25,8 +25,7 @@ import { MattockFire } from './mattockFire';
 import { MATTOCK_BRAKE, MATTOCK_DUCKBILL, MATTOCK_GREASE, MATTOCK_POUND, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef, modShutOut, modsClash } from './mods';
 import { SeededRandom, randomInCone, randomInSpread } from '../core/math';
 import { REMOTE_MODS } from './watch';
-import { MATTOCK_TRAILS, TRACERS } from '../fx/recipes/muzzle';
-import { SLUG_TRACER } from '../fx/recipes/mattockSlug';
+import { TRACERS } from '../fx/recipes/muzzle';
 import { BORE, CAVITY as CAVITY_STEPS, boreOf } from '../gore/openings';
 import { CAVITY, cavityOf } from '../gore/cavitation';
 
@@ -516,32 +515,24 @@ describe('the Mattock\'s mods', () => {
     expect(spinNeeds(140)).toBe(14);
   });
 
-  // Pellet tracers (owner, 2026-12-04: to see where each pellet of a blast goes): every load its own Mattock-only look, a quick
-  // streak and a faint path that outlasts the 60 to 80 ms flash; the other shotguns keep the shared kinds.
-  it('gives every load its own tracer, a streak and a faint path, and leaves the other shotguns\' alone', () => {
+  it("gives every load a drifting wake and leaves the other shotguns' tracers alone", () => {
     const looks: [ModId[], string][] = [
       [[], 'mattockBuck'], [['mattockFlechette'], 'mattockDart'], [['mattockSlug'], 'mattockSlug'],
-      [['mattockRubber'], 'mattockRubber'], [['mattockFlash'], 'mattockFlash'], [['mattockDragon'], 'dragon'],
+      [['mattockRubber'], 'mattockRubber'], [['mattockFlash'], 'mattockFlash'], [['mattockDragon'], 'mattockDragon'],
     ];
     for (const [mods, kind] of looks) expect(fit(...mods).tracer, mods.join() || 'buckshot').toBe(kind);
-    for (const kind of ['mattockBuck', 'mattockDart', 'mattockRubber', 'mattockFlash'] as const) {
-      const streak = TRACERS[kind], path = MATTOCK_TRAILS[kind]!;
-      // Subtle: no wider than a rifle tracer (the carbine's 0.02), and the path fainter and thinner than its streak.
-      expect(streak.width, kind).toBeLessThanOrEqual(TRACERS.carbine.width);
-      expect(path.width, kind).toBeLessThan(streak.width);
-      // Still there when the flash has gone.
-      expect(path.life, kind).toBeGreaterThanOrEqual(0.15);
+    for (const kind of ['mattockBuck', 'mattockDart', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockDragon'] as const) {
+      const wake = TRACERS[kind];
+      expect(wake.wander, kind).toBeGreaterThan(wake.width);
+      expect(wake.life, kind).toBeGreaterThanOrEqual(0.15);
     }
     // The darts finer and quicker than buckshot; the slug heavier.
     expect(TRACERS.mattockDart.width).toBeLessThan(TRACERS.mattockBuck.width);
     expect(TRACERS.mattockDart.speed).toBeGreaterThan(TRACERS.mattockBuck.speed);
-    // The slug is its own recipe (fx/recipes/mattockSlug.ts): far fatter than buckshot, with a heat path that outlasts the flash.
-    expect(SLUG_TRACER.rim.width).toBeGreaterThan(TRACERS.mattockBuck.width * 4);
-    expect(SLUG_TRACER.heat.life).toBeGreaterThanOrEqual(0.4);
-    expect(MATTOCK_TRAILS.mattockSlug).toBeUndefined();
+    expect(TRACERS.mattockSlug.width).toBeGreaterThan(TRACERS.mattockBuck.width * 4);
+    expect(TRACERS.mattockSlug.life).toBeGreaterThanOrEqual(0.4);
     for (const id of ['shotgun', 'thresher', 'deuce', 'billhook'] as const) expect(WEAPONS[id].tracer, id).toBe('bullet');
-    expect(MATTOCK_TRAILS.bullet).toBeUndefined();
-    expect(MATTOCK_TRAILS.flechette).toBeUndefined();
+    for (const kind of ['bullet', 'flechette', 'dragon'] as const) expect(TRACERS[kind]).not.toHaveProperty('wander');
   });
 
   // The Pound of Flesh (owner, 2026-12-04: the duckbill's opposite, "a pound of flesh" into one man).

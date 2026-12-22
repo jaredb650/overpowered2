@@ -36,6 +36,27 @@ export function ring(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, 
   }
 }
 
+const _axis = new THREE.Vector3();
+const STEEL = hot(0xdae8f0, 0.64);
+
+/** A soft collar of displaced air and three fine lines converging on the blade. No shell-pulse radius floor. */
+export function thrust(core: FxCore, point: THREE.Vector3, dir: THREE.Vector3, radius: number): void {
+  if (dir.lengthSq() < 1e-6 || radius <= 0) return;
+  const r = Math.min(radius, 0.32);
+  const axis = _axis.copy(dir).normalize();
+  tangents(axis, _t, _b);
+  // Keep the pulse on the exposed side of the surface. Fade before the next flurry jab.
+  _p.copy(point).addScaledVector(axis, -0.55 * r);
+  core.waves.add(_p.x, _p.y, _p.z, axis.x, axis.y, axis.z, STEEL, 0.84, core.now, 0.088, r, 0.29, 1, -0.38);
+  for (let i = 0; i < 3; i++) {
+    const angle = i * TAU / 3 + core.now * 8;
+    const u = Math.cos(angle) * r, v = Math.sin(angle) * r;
+    _p.copy(point).addScaledVector(axis, -(2.4 + i * 0.32) * r).addScaledVector(_t, u).addScaledVector(_b, v);
+    _q.copy(point).addScaledVector(axis, -0.28 * r).addScaledVector(_t, u * 0.24).addScaledVector(_b, v * 0.24);
+    core.lines.tracer(_p, _q, STEEL, r * 0.023, core.now, r * 68, r * 1.65, 0.95, 0.8);
+  }
+}
+
 export function sparks(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, count: number, color: THREE.ColorRepresentation = 0xffee55): void {
   hotInto(_c, color, 5);
   _p.copy(dir).normalize();

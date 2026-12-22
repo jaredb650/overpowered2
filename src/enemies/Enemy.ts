@@ -238,6 +238,8 @@ export class Enemy implements EnemyInstance {
   stagger = 0;
   /** What recent hits have done to its balance. Fades by itself. See reactions.ts. */
   shock = 0;
+  /** Last bullet that got through, in world seconds. The killing round can arrive mid-reaction. */
+  lastBulletAt = -Infinity;
   /** World time it may next be staggered. */
   reactAt = 0;
   /** How far a hit has put its aim off, 0..1, gone in a third of a second (`SPOIL` in reactions.ts). The deciding machine's alone. */
@@ -425,6 +427,7 @@ export class Enemy implements EnemyInstance {
     this.maim.gunArm = this.maim.offArm = this.maim.head = true;
     this.poise = this.stagger = this.blood = this.bleed = this.darts = this.burnTick = this.charred = 0;
     this.shock = this.reactAt = this.fallIn = this.fallStrength = this.fallBone = 0;
+    this.lastBulletAt = -Infinity;
     this.shaken = this.attackLate = 0;
     this.reel.set(0, 0, 0);
     this.unmoved.set(0, 0, 0);

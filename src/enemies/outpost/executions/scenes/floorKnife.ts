@@ -429,7 +429,7 @@ const scene: ExecScene = {
       entry: { at: 'head', off: STAB_OFF },
       bone: HB.head,
       dir: [0, -0.94, 0.34],
-      stab: { blade: 'knife', through: false, snap: true },
+      stab: { blade: 'knife', through: false, snap: true, withdrawAt: PULL_CLEAR },
     },
     { t: KILL, kick: [-0.075, 0] },
     { t: KILL, shake: 0.38 },

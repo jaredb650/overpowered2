@@ -69,7 +69,10 @@ export function fromApproach(scene: ExecScene, angle: number): ExecScene {
     return { ...k, at: { view: [r + w * (rear ? 0.076 : 0.041), y + w * (rear ? 0.042 : -0.025), f] } };
   });
   const cues = scene.cues.map((c): Cue => {
-    if ('mark' in c) return { ...c, entry: { at: strike.on, off: strike.off }, dir: c.dir && turn(c.dir) };
+    if ('mark' in c) {
+      const stab = c.stab?.spurt ? { ...c.stab, spurt: turn(c.stab.spurt) } : c.stab;
+      return { ...c, entry: { at: strike.on, off: strike.off }, dir: c.dir && turn(c.dir), stab };
+    }
     if ('blood' in c) return { ...c, blood: strike.on, dir: c.dir && turn(c.dir) };
     if ('sound' in c && (c.at === 'chin' || c.at === 'collar' || c.at === 'back')) {
       return { ...c, at: c.at === 'chin' ? strike.on : brace.on };

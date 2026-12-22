@@ -5,6 +5,7 @@ import { buildPuffAtlas } from './gpu/atlas';
 import { ArcLayer } from './layers/arcs';
 import { BloodLayer, type BloodWall } from './layers/blood';
 import { ChipLayer, type ChipShape } from './layers/chips';
+import { GlassLayer } from './layers/glass';
 import { FlashLayer } from './layers/flashes';
 import { BLOOD_HOSE, HoseLayer } from './layers/hose';
 import { LensLayer } from './layers/lens';
@@ -77,6 +78,7 @@ export class FxCore {
   readonly uniforms: FxUniforms;
   readonly contacts?: ContactVisibility;
   readonly chips: ChipLayer;
+  readonly glass: GlassLayer;
   readonly blood: BloodLayer;
   readonly crowns = new SeededRandom();
   readonly stains = new StainQueue();
@@ -169,6 +171,7 @@ export class FxCore {
     }
 
     this.chips = new ChipLayer(scene, u, ctx);
+    this.glass = new GlassLayer(scene, u);
     this.blood = new BloodLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
     this.splashback = new Splashback(ctx.render, this.blood);
     this.streaks = new StreakLayer(scene, u);
@@ -183,7 +186,6 @@ export class FxCore {
     this.waves = new RingLayer(scene, u, 48, 96, 'fx.waves');
     this.realWaves = new RingLayer(scene, { ...u, uTime: u.uTimeReal }, 48, 8, 'fx.realWaves');
     this.shock = new ShockLayer(scene, u);
-    // 1,024: a Mattock blast of 140 darts draws 280 (a streak and a path a dart, recipes/muzzle.ts `trail`).
     this.lines = new LineLayer(scene, u, 1024);
     this.realLines = new LineLayer(scene, { ...u, uTime: u.uTimeReal }, 32);
     this.vapor = new VaporLayer(scene, u);
@@ -308,6 +310,7 @@ export class FxCore {
       program.getAttributes();
     }
     for (const k in this.chips.rings) this.chips.rings[k as ChipShape].warm();
+    this.glass.ring.warm();
     this.blood.ring.warm();
     this.streaks.ring.warm();
     this.smoke.ring.warm();
@@ -365,6 +368,7 @@ export class FxCore {
     if (depth) this.bindDepth(depth);
 
     this.chips.sync(now);
+    this.glass.ring.sync(now);
     this.liquid?.sync(this.bloodNow);
     this.blood.sync(this.bloodNow);
     this.streaks.sync(now);
@@ -477,7 +481,7 @@ export class FxCore {
   countParticles(): number {
     const now = this.now;
     return (
-      this.chips.countLive(now) + this.blood.ring.countLive(this.bloodNow) + this.streaks.ring.countLive(now) +
+      this.chips.countLive(now) + this.glass.ring.countLive(now) + this.blood.ring.countLive(this.bloodNow) + this.streaks.ring.countLive(now) +
       this.smoke.ring.countLive(now) + this.puffs.ring.countLive(now)
     );
   }
@@ -490,6 +494,7 @@ export class FxCore {
     this.augerImpacts.clear();
     this.activeImpactTag = 0;
     this.chips.clear();
+    this.glass.ring.clear();
     this.blood.ring.clear();
     this.crowns.seed(0);
     this.stains.clear();

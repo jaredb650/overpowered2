@@ -37,6 +37,11 @@ export class MeleeShow {
     return handle;
   }
 
+  thrust(position: THREE.Vector3, dir: THREE.Vector3, radius: number): void {
+    this.ctx.fx.thrust?.(position, dir, radius);
+    this.tell('thrust', position, dir, null, radius, 0, '');
+  }
+
   ring(position: THREE.Vector3, dir: THREE.Vector3, color: number, size: number): void {
     this.ctx.fx.ring(position, dir, color, size);
     this.tell('ring', position, dir, null, color, size, 'light');

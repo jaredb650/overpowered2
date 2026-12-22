@@ -28,6 +28,7 @@ import { propContacts } from '../gore/restProps';
 import type { Mat } from './kit/geo';
 import type { NavGraph } from './nav';
 import type { Debris } from './debris';
+import { fitsPane, PiercedGlass, punctureAt, type GlassMark, type GlassUpdate } from './glassPane';
 import { brokenMasonry, fractureSurface } from './fractureSurface';
 import { noise, pieceDistance, stressFracture, stressPlan, type FracturePiece } from './structuralFracture';
 import {
@@ -247,6 +248,7 @@ export interface StructuralNode {
   deformStage: number;
   readonly bendDirLocal: THREE.Vector3;
   readonly lastImpactLocal: THREE.Vector3;
+  pierced?: PiercedGlass;
   mesh: THREE.Mesh | null;
   staticCollider: RAPIER.Collider | null;
   dynamicBody: RAPIER.RigidBody | null;
@@ -1075,6 +1077,7 @@ export class DestructionManager implements DestructionManagerLike {
     request(key: string, at: THREE.Vector3, amount?: number, source?: string): boolean;
     guessed(key: string): void;
     broke(key: string): void;
+    pierced?(key: string, mark: GlassMark): void;
   } | null = null;
 
   readonly root = new THREE.Group();
@@ -1263,6 +1266,7 @@ export class DestructionManager implements DestructionManagerLike {
     for (const node of cluster.nodes) {
       if (node.structuralMaterial === 'glass') {
         const key = this.paneKey(node);
+        node.pierced?.dispose();
         this.panes.delete(key);
         this.predictedPanes.delete(key);
       }
@@ -1781,6 +1785,10 @@ export class DestructionManager implements DestructionManagerLike {
     return this.byCollider.has(collider.handle);
   }
 
+  isWood(collider: RAPIER.Collider): boolean {
+    return this.byCollider.get(collider.handle)?.node.materialClass === 'wood';
+  }
+
   /** True when `collider` belongs to an intact destructible glass node (skylights, glass storefronts, hatches). */
   isGlass(collider: RAPIER.Collider | null): boolean {
     if (!collider) return false;
@@ -1804,15 +1812,15 @@ export class DestructionManager implements DestructionManagerLike {
   private contactPane(cluster: StructuralCluster, node: StructuralNode, at: THREE.Vector3, source: string): boolean {
     if (!this.glassLink?.guest) return this.applyNodeDamage(cluster, node, node.hp + 1, at, source);
     if (!this.glassLink.request(this.paneKey(node), at)) return false;
-    this.predictPane(node);
+    this.predictPane(node, at);
     return true;
   }
 
-  private predictPane(node: StructuralNode): void {
+  private predictPane(node: StructuralNode, at: THREE.Vector3): void {
     const key = this.paneKey(node);
     this.predictedPanes.add(key);
     this.glassLink?.guessed(key);
-    this.hidePane(node, true);
+    this.hidePane(node, true, at);
   }
 
   /** Host verifies the contact on the oriented surface, even if its centre is many metres away. */
@@ -1827,6 +1835,31 @@ export class DestructionManager implements DestructionManagerLike {
     return broke;
   }
 
+  glassHoles(): GlassUpdate[] {
+    const holes: GlassUpdate[] = [];
+    for (const [key, { node }] of this.panes) if (node.state === 'intact' && node.pierced) holes.push([key, node.pierced.mark]);
+    return holes;
+  }
+
+  adoptHole(key: string, mark: GlassMark | undefined, live: boolean): void {
+    const entry = this.panes.get(key);
+    if (!entry) return;
+    const { cluster, node } = entry;
+    if (node.state !== 'intact' || !node.staticCollider || (mark && !fitsPane(node.half, mark))) return;
+    if (node.pierced && mark?.every((value, i) => value === node.pierced!.mark[i])) return;
+    node.pierced?.dispose();
+    if (mark) {
+      this.promoteNodeFromBatch(cluster, node);
+      node.pierced = new PiercedGlass(this.ctx, node.staticCollider, this.root, this.material(node.mat),
+        node.basePos, node.baseQuat, node.half, mark, live, node.mesh!);
+      this.flushDirtyBatches();
+    } else {
+      node.pierced = undefined;
+      const h = node.half;
+      node.staticCollider.setShape(new this.ctx.physics.R.Cuboid(h.x, h.y, h.z));
+    }
+  }
+
   brokenPanes(): string[] {
     const keys: string[] = [];
     for (const [key, { node }] of this.panes) if (node.state !== 'intact') keys.push(key);
@@ -1834,19 +1867,21 @@ export class DestructionManager implements DestructionManagerLike {
   }
 
   /** Guest replicas remove the collision and surface only. Support and rewards stay on the host. */
-  private hidePane(node: StructuralNode, live: boolean): void {
+  private hidePane(node: StructuralNode, live: boolean, at?: THREE.Vector3): void {
     this.removeStaticCollider(node);
     this.onNodeLostNavSync(node);
     node.state = 'gone';
     if (node.batched) this.unregisterBatchedNode(node as StructuralNodeImpl);
     else if (node.mesh) node.mesh.visible = false;
     if (live) {
-      this.glassEffects(node);
+      this.glassEffects(node, at);
       if (this.glassLink && !this.glassLink.guest) this.glassLink.broke(this.paneKey(node));
     }
+    node.pierced?.dispose();
+    node.pierced = undefined;
   }
 
-  adoptPanes(keys: readonly string[], snapshot: boolean): void {
+  adoptPanes(keys: readonly string[], snapshot: boolean, holes: ReadonlyMap<string | number, GlassMark> = new Map()): void {
     for (const key of keys) {
       this.predictedPanes.delete(key);
       const node = this.panes.get(key)?.node;
@@ -1857,6 +1892,9 @@ export class DestructionManager implements DestructionManagerLike {
       } else if (node?.state === 'intact') this.hidePane(node, !snapshot);
     }
     if (snapshot) {
+      for (const [key, { node }] of this.panes) {
+        if (node.pierced && !holes.has(key)) this.adoptHole(key, undefined, false);
+      }
       // Restore only predictions the host declined. Other destroyed nodes can belong to a mission.
       for (const key of this.predictedPanes) {
         const entry = this.panes.get(key);
@@ -1874,10 +1912,12 @@ export class DestructionManager implements DestructionManagerLike {
     this.flushDirtyBatches();
   }
 
-  private glassEffects(node: StructuralNode): void {
+  private glassEffects(node: StructuralNode, at?: THREE.Vector3): void {
     const mesh = node.batched ? null : node.mesh;
     const position = mesh?.position ?? node.basePos;
-    this.ctx.fx?.glassBreak?.(position, mesh?.quaternion ?? node.baseQuat, node.half);
+    const rotation = mesh?.quaternion ?? node.baseQuat;
+    if (node.pierced) this.ctx.fx?.glassBreak?.(position, rotation, node.half, at, node.pierced.remaining);
+    else this.ctx.fx?.glassBreak?.(position, rotation, node.half, at);
     this.ctx.audio?.play?.('glass_break', { position, volume: 0.72, pitchJitter: 0.12 });
     this.ctx.events?.emit?.('world:glassBreak', { position });
   }
@@ -1923,13 +1963,26 @@ export class DestructionManager implements DestructionManagerLike {
       return true;
     }
 
-    if (node.structuralMaterial === 'glass' && this.glassLink?.guest) {
-      // The host adds up partial hits. A hit that breaks a fresh pane opens it immediately.
-      if (this.glassLink.request(this.paneKey(node), pt, amount, source) && amount * mult >= node.hp) {
-        this.predictPane(node);
-        this.flushDirtyBatches();
+    if (node.structuralMaterial === 'glass') {
+      const key = this.paneKey(node);
+      const link = this.glassLink;
+      if (link?.guest && !link.request(key, pt, amount, source)) return true;
+      const lethal = amount * mult >= node.hp;
+      const mark = hitPoint && lethal && !node.pierced && node.hp === node.maxHp && node.mat === 'glass'
+        ? punctureAt(node.basePos, node.baseQuat, node.half, hitPoint, amount, source) : null;
+      if (mark) {
+        this.adoptHole(key, mark, true);
+        if (link?.guest) link.guessed(key);
+        else link?.pierced?.(key, mark);
+        return true;
       }
-      return true;
+      if (link?.guest) {
+        if (lethal) {
+          this.predictPane(node, pt);
+          this.flushDirtyBatches();
+        }
+        return true;
+      }
     }
 
     // Lazy impact-centered fracture on first damaging hit!
@@ -2117,7 +2170,7 @@ export class DestructionManager implements DestructionManagerLike {
         const dealt = source === 'nuke' ? node.hp + 1 : amount * falloff * mult;
         if (node.structuralMaterial === 'glass' && this.glassLink?.guest) {
           // The existing blast event carries all panes in its radius in a single message.
-          if (dealt >= node.hp) this.predictPane(node);
+          if (dealt >= node.hp) this.predictPane(node, center);
           continue;
         }
         hits.push({ cluster, node, damage: dealt });
@@ -2297,6 +2350,11 @@ export class DestructionManager implements DestructionManagerLike {
     source: string,
     deferSupportCheck = false,
   ): boolean {
+    if (node.pierced && damage < node.hp) {
+      // A cut pane has no intact box vertices to deform.
+      node.hp -= damage;
+      return false;
+    }
     if (node.structuralMaterial === 'glass' && damage >= node.hp) {
       // Leave batched glass in the batch until removal. No new mesh is needed for a
       // surface that immediately turns into shards.
@@ -2453,7 +2511,7 @@ export class DestructionManager implements DestructionManagerLike {
     const chipCol = chipColorFor(node.mat, node.spec.color);
     if (node.structuralMaterial === 'glass') {
       node.hp = 0;
-      this.hidePane(node, true);
+      this.hidePane(node, true, blastOrigin ?? undefined);
     } else {
       this.promoteNodeFromBatch(cluster, node);
       this.removeStaticCollider(node);
@@ -3378,7 +3436,7 @@ export class DestructionManager implements DestructionManagerLike {
           _v.z + Math.cos(phase * 1.37) * tremor,
         );
 
-        if (!node.tiltBendApplied && !node.tiltIsNuke && t >= 0.4) {
+        if (!node.pierced && !node.tiltBendApplied && !node.tiltIsNuke && t >= 0.4) {
           node.tiltBendApplied = true;
           _q.copy(node.baseQuat).invert();
           _v3.set(0, -1, 0).applyQuaternion(_q);
@@ -3689,6 +3747,7 @@ export class DestructionManager implements DestructionManagerLike {
 
     for (const cluster of this.clusters) {
       for (const node of cluster.nodes) {
+        node.pierced?.dispose();
         if (node.navBlocked) this.setNodeNavBlocked(node, false);
         if (node.staticCollider) {
           this.ctx.physics.world.removeCollider(node.staticCollider, false);

@@ -13,7 +13,7 @@
  * Co-op: a watcher re-runs the shooter's ray (Combat.fireRay), whose wall stop calls this, so every screen draws it.
  */
 import type * as THREE from 'three';
-import type { SurfaceKind } from '../../core/contracts';
+import type { ImpactSurface } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { hot } from '../layers/shared';
 import { sparkCone } from './bursts';
@@ -28,7 +28,7 @@ export const AUGER_PER_FRAME = 4;
 const SPARK = hot(0xfff0c0, 4);
 const RING = 0xe8e2d4;
 
-export function augerImpact(core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void {
+export function augerImpact(core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void {
   slugImpact(core, point, normal, surface, AUGER_IMPACT_SCALE, core.augerImpacts);
   if (surface === 'flesh' || core.augerImpacts.frameCount > AUGER_PER_FRAME) return;
   const floor = core.floorAt(point.x, point.y, point.z);

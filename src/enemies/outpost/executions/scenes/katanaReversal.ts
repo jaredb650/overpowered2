@@ -56,6 +56,7 @@ function impact(api: SceneApi): void {
     region: found ? contact.region : 'chest', bone, point, dir: into, vaporize: energy || undefined,
     stab: { blade: 'katana', through: true, edge: along },
   }, 1);
+  if (!energy) ctx.fx.bloodStab?.(point, into);
   ctx.audio.play(energy ? 'katana_energy_sear' : 'katana_stab_hit', { position: point });
 }
 
@@ -174,6 +175,7 @@ const scene: ExecScene = {
     { t: STOP + 0.01, shake: 0.32 },
     { t: STOP + 0.01, kick: [-0.039, 0.016] },
     { t: PULL + 0.04, call: 'pull' },
+    { t: CLEAR, call: 'clear' },
     { t: CLEAR, sound: 'gear_rustle' },
   ],
   kill: { type: 'slash', region: 'chest', at: 'midChest', dir: [0, -1, 0], force: 3, over: 100 },
@@ -185,6 +187,10 @@ const scene: ExecScene = {
     frame,
     cue(api, name) {
       if (name === 'hit') impact(api);
+      if (name === 'clear' && !api.energy && entryBone >= 0) {
+        const at = api.char.bones[entryBone]!.localToWorld(world.copy(localEntry));
+        api.ctx.fx.bloodStab?.(at, dir.set(0, -1, 0));
+      }
       if (name === 'pull') api.ctx.audio.play(api.energy ? 'katana_energy_swing' : 'katana_stab_rip');
     },
     killed(api) { api.katana.blood(1); },

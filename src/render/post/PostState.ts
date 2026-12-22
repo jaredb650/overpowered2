@@ -53,6 +53,7 @@ export class PostState implements PostFx {
     tint: new THREE.Color(0xd8ecff), tintStrength: 0,
   };
 
+  bulletDrift = 0;
   speed = 0;
   lowHealth = 0;
   suppression = 0;

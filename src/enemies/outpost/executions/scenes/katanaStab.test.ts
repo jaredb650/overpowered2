@@ -272,6 +272,7 @@ function fakeApi(energy: boolean) {
     ctx: {
       render: { camera: cam, viewCamera: viewCam },
       fx: {
+        bloodStab: () => calls.push('fx.bloodStab'),
         bloodHit: () => calls.push('fx.bloodHit'),
         bloodJet: () => calls.push('fx.bloodJet'),
         bloodDrip: () => calls.push('fx.bloodDrip'),
@@ -308,7 +309,7 @@ function fakeApi(energy: boolean) {
 
 describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
   const allCues = [
-    'stab:trailOn', 'stab:mark', 'stab:impact', 'stab:trailOff', 'stab:twist',
+    'stab:trailOn', 'stab:enter', 'stab:mark', 'stab:impact', 'stab:trailOff', 'stab:twist',
     'stab:spray', 'stab:rip', 'stab:clear', 'stab:whoosh', 'stab:flick', 'stab:off',
   ];
 
@@ -322,6 +323,8 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     expect(f.calls).toContain('trail:false');
     expect(f.calls).toContain('burstStabPlates');
     expect(f.calls).toContain('gore.wound:false:katana:true');
+    expect(stab.cues).toContainEqual({ t: ENTER, call: 'stab:enter' });
+    expect(f.calls.filter(c => c === 'fx.bloodStab')).toHaveLength(2);
     expect(f.calls).toContain('fx.bloodHit');
     expect(f.calls).toContain('fx.bloodJet');
     expect(f.calls).toContain('gore.bleedWound:3');
@@ -353,7 +356,7 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     expect(f.calls).toContain('beam:0');
     expect(f.calls).toContain('flick:1');
     const forbidden = [
-      'gore.wound:false:katana:true', 'fx.bloodHit', 'fx.bloodJet', 'fx.bloodDrip',
+      'gore.wound:false:katana:true', 'fx.bloodStab', 'fx.bloodHit', 'fx.bloodJet', 'fx.bloodDrip',
       'sound:katana_slice_kill', 'sound:katana_twist_full', 'sound:flesh_slosh',
       'sound:blood_spray_short', 'sound:katana_stab_rip', 'sound:katana_exec_blood_shake',
     ];

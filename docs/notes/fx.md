@@ -12,12 +12,21 @@ the world (`Renderer.backdrop`), and these layers live in the world scene and re
 | Class | Draw calls | Cap | What it is |
 |---|---|---|---|
 | `chips` | 6, one per shape | 15,500 | Opaque faceted chips. Exact ballistics with up to 4 floor bounces |
+| `glass` | 1 | 1,024 | Transparent triangles and quads cut from the pane at impact |
 | `blood` | 1 | 2,048 | Lit strands, directional droplet cones (`mist`), billowing oxblood aerosol (`puff`) and torn liquid webs (`splash`). See Blood below |
 | `streaks` | 1 | 5,000 | Sparks, debris streaks, embers. Screen-aligned slivers along the velocity |
 | `smoke` | 1 | 2,000 | Smoke, dust, mist, fire. Premultiplied, so fire and smoke share a draw call |
 | `puffs` | 1 | 1,500 | Soft exhaust, cooling trails and small smoke puffs using the shared turbulence atlas |
 
-That is 25,200, inside the 30k budget. Each ring evicts oldest-out by overwriting. Idle rings hide their mesh, so an idle frame costs a few comparisons and zero draw calls. All layers together are at most 20 draw calls.
+These rings hold 27,072 particles within the 30k budget. Each ring overwrites its oldest records first. Idle rings hide their mesh and cost zero draw calls.
+
+### Breaking windows
+
+`recipes/glass.ts` projects the world-space impact onto the pane and cuts wedges from there to the frame. The cuts get wider with distance. The entry side determines which way most pieces fly. A break without contact data starts at the centre. On a full break collision and navigation open immediately, while `layers/glass.ts` releases the outer pieces over the next few frames on the world clock. The faces share a floor height and only simulate floor contact. Office props also throw a few physical shards through `Debris`.
+
+A fresh pane can lose a patch to a direct small-arms hit under 55 damage. The hit must meet the usual break threshold and leave at least 12 cm between the cut and the frame. `world/glassPane.ts` uses the same outline for the visible edge, the Rapier mesh and both stages of flying glass. Shots through the gap pass through. The next hit strong enough to break the remaining glass clears the pane. The nav block stays until then.
+
+The fine spray and delayed chips at floor contact share 44 chips per pane and 240 per frame. Try `/?sandbox=fx&effect=glass-pane&dist=3.4` or `/?sandbox=fx&effect=glass-skylight&dist=4&look=2.6`.
 
 Short-lived shapes have their own small rings: `flashes`, `muzzle`, `muzzleView`, `trailRings`, `waves`, `shock`, `lines` (tracers, bolts and beams), `vapor` (the torn air behind a fast round, 96 records), `arcs`, `slashes`, `shimmer`, `lens`, `walls` (the travelling walls of blast waves, below).
 
@@ -141,6 +150,7 @@ The contract is in `src/core/contracts.ts`. Additions on top of the original int
 
 ```ts
 fx.chips(pos, color, count, hellfire?)       // the original createExplosion
+fx.glassBreak?(center, rotation, half, impact?, region?)
 fx.beam(from, to, 'rail'|'lance'|'laser'|'sniper'|'heal', width?, seconds?)
 fx.arc(from, to, color?, seconds?, width?)
 fx.slash(center, normal, startDir, arc, radius, 'light'|'heavy'|'sweep'|'finisher')
@@ -201,6 +211,10 @@ trail.stop();
 - `fx:casing` fires on each casing bounce. Its payload object is reused. Audio plays a single contact from the matching pack in `public/audio/sfx/casings`.
 
 Camera shake and hit-stop are not done here. Callers own those. Explosions do fire `post.chromatic` and `post.radialBlur`, scaled by distance.
+
+## Bullet camera and slow motion
+
+[ShotVisual](../../src/player/shotVisual.ts) batches the shot and [vapor strips](../../src/player/bulletVisual.ts) by projectile type. The strips use ordinary alpha blending, follow the flight axis and advance on replay time. The close-up hides first-person lines, hot wakes and rings for the draw. The composite smears the periphery toward the moving vanishing point. Below 75% world speed [ordinary ballistic rays](../../src/fx/recipes/muzzle.ts) use the world vapor layer with zero heat and 150 ms of world-time linger. Normal-speed tracers and specialized energy effects retain their own recipes.
 
 ## Tuning
 
@@ -420,6 +434,12 @@ refresh, limit change, the buffer writes and no allocation).
 
 The owner did not like the "perfect line" tracers of the long barrels, and found bullet dust cartoony next to the 105.
 
+**Piledriver.** The `piledriver` and `piledriverRaufoss` tracers use the Awl's moving bolt and nose.
+They travel at 890 m/s with 0.23 s of widening vapour and 0.135 s of air distortion per point.
+The Raufoss belt has a wider amber streak. The standard belt continues the wake past penetrated walls.
+The `piledriver` muzzle pattern uses the recoiling crown and the same three paired port positions as the model.
+The central ignition is 12% larger than the shared HMG flash. Smoke and sparks drift free.
+
 **The fast rifle round (`recipes/supersonic.ts`).** `scout` (the Awl's ball) and `scoutLong` (every long barrel: `gimletLong`,
 `shearLong`, `awlBarrel`) were the Sabot's wake made thinner: a needle, a sheath and a vapour thread, three ruled lines laid muzzle
 to impact in one frame and held up to 0.9 s, plus a dotted string of smoke wisps. They are now:
@@ -462,9 +482,21 @@ Glass gets two faint pale knots and its shards; grate sparks only; armour sparks
 chips `s^0.7`; capped at 9 knots, 5 crown, 18 grit, 10 chips. So a pistol (0.6) is 4 small knots, a rifle (1.15) 5, the Sabot
 (2.2) 8 at 1.5 times the size.
 
-A hole laid where others struck in the last 0.6 s (`crowd`) lies up to `CHEW_STEP` (1.2 cm) times the crowd, at most 7, off the strike
-point along the face (`CHEW_*`): a burst from a gun with no spread leaves a ragged cluster of holes, not seventeen stacked into one
-pale smear. The round itself struck where it struck; only its mark moves.
+The fitted round sets the mark size (`weapons/roundImpact.ts`). A pellet tops out at scale 0.36,
+a service pistol at 0.55, and heavy rounds start at 1.8. The chipped part of the concrete mark spans
+roughly 36% of its 16 cm quad at scale 1. Its diameter scales linearly, giving about 3 cm for a Sprig
+and 11 cm for an Awl with the .50 conversion. Only concrete gets the wider pale exit crater. Steel
+dents on a stop and shows a puncture on both faces when pierced. Timber sheds splinters while
+destructible doors keep their own fracture system. Glass cracks grow with the square root of scale.
+
+The Office wall colliders extend 6 cm past the paint to cover the trim. `world/wallFinish.ts` projects bullet
+impacts along the shot onto each visible face while penetration still uses the full collider. Drywall throws
+pale chips and leaves a parallax hole with a 55% wider exit. Exterior panels use the metal finish.
+
+Nearby hits share a 0.9 m dust budget for 0.6 s. Only hits inside 5.5 cm widen the mark, up to 20%.
+Each overlap adds up to 3 mm of offset along the surface at normal scale, capped at 15 mm. Each world keeps its
+own impact history and clears it on reset. Soil uses a separate `bulletDirt` divot.
+
 
 Budgets (`impactPlan`, pure and tested): the fifth impact in one frame and on (a shotgun's pellets, a door gun) is half the knots,
 no crown, no haze, half the chips; the thirteenth and on is chips and sparks only. Each impact also counts the others within
@@ -548,17 +580,14 @@ Tests: `src/fx/recipes/kneeTrail.test.ts` and `src/weapons/melee/knee150.test.ts
 
 ## The Mattock slug's tracer (2026-12-04)
 
-The slug's round in flight (owner: "make the tracer more impressive than just a line"): `fx/recipes/mattockSlug.ts`,
-`mattockSlugTracer(core, from, to)`, called from `Fx.tracer` for the `mattockSlug` kind (the line row in `muzzle.ts` `TRACERS` is
-no longer drawn, and its faint path in `MATTOCK_TRAILS` is gone). `SLUG_TRACER`, all at the slug's 380 m/s:
-- `rim`: hot orange (0xff7a24, gain 3.8), 0.085 m wide (the old streak was 0.03), 11 m long, core 7, at least 2.5 px.
+The Mattock slug uses the shared curved pellet trail with a thicker orange wake that fades over 0.52 s.
+`mattockSlugTracer` in `fx/recipes/mattockSlug.ts` adds the following effects at the slug's 380 m/s.
 - `head`: white-hot (0xfff4e2, gain 5.5), 0.075 m wide, 1.8 m long, core 14, at least 3 px: the nose you follow.
-- `heat`: a warm path (0xff9a50, gain 1.05) from the muzzle to where it stopped, 0.024 m, grows with the bolt and fades by 0.52 s after impact.
 - `wake`: a 0.22 m tube of bent air (shimmer layer `tube`), uncovered by the round, each point hanging 0.52 s, strength 0.1 (subtle heat haze around the straight path, not a jagged zigzag).
 - `hoops`: a 0.44 m hoop of bent air every 3 m as it passes (at most 8, none within 1 m of the end), 0.22 s each, strength 0.35.
 - `smoke`: a cold-grey trail (0x8e98a3, alpha 0.22), a puff every 1.2 m or evenly spread over long shots from 1.2 m out (at most 18), born as the round passes, 0.14 to 0.6 m, gone in about 0.6 s, drifting down the shot.
 - `rings`: up to three warm pressure rings (trail-ring layer, 0xffc07a, alpha 0.25, 0.8 m, 0.28 s) across the path at 3.5, 9 and 15 m.
-Warm for what the player does, grey smoke for the world. Everything is written once into the fixed rings (lines, shimmer, smoke,
+Warm for what the player does, grey smoke for the world. Everything is written once into the fixed rings (lines, vapour, shimmer, smoke,
 trail rings); nothing is allocated. Co-op: watchers re-run the shooter's ray, so the same tracer and `slugImpact` burst are drawn on
 every screen (co-op matrix `mattock-slug` checks `mattockSlug` tracer, `slugImpact`, and `slugWaves`). Test: `weapons/mattock.test.ts` (tracers).
 

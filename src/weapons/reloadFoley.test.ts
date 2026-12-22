@@ -27,3 +27,24 @@ it.each([
   expect(r.record.sounds).toEqual(expected);
   for (const id of expected) expect(lookup(id)).toMatchObject({ kind: 'sample', file: `guns/${id}.mp3` });
 });
+
+it.each([0, 8])('Piledriver reload with %i rounds plays only the recorded contacts', async mag => {
+  const r = await makeRange();
+  r.reset();
+  r.weapons.give('piledriver');
+  r.weapons.switchTo('piledriver');
+  r.run(0.6);
+  r.weapons.ammo('piledriver').mag = mag;
+  r.record.sounds.length = 0;
+  r.tap('reload');
+  r.run(2.92);
+  expect(r.weapons.reloading).toBe(true);
+  r.run(0.12);
+  expect(r.weapons.reloading).toBe(false);
+  expect(r.record.sounds).toEqual([
+    'piledriver_cover_open', ...(mag ? ['piledriver_belt_out'] : []),
+    'piledriver_box_out', 'piledriver_box_lift', 'piledriver_box_in', 'piledriver_belt_in',
+    'piledriver_cover_close', 'piledriver_charge_back', 'piledriver_charge_forward',
+  ]);
+  for (const id of r.record.sounds) expect(lookup(id)).toMatchObject({ kind: 'sample', file: `guns/${id}.mp3` });
+});

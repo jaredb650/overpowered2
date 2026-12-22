@@ -142,6 +142,7 @@ describe('Raufoss rounds', () => {
     raufoss();
     fire();
     expect(r.weapons.ammo('piledriver').mag).toBe(WEAPONS.piledriver.magSize - 1);
+    expect(r.record.tracers[0]!.kind).toBe('piledriverRaufoss');
     expect(r.combat.bursts.stats.bursts).toBe(1);
     expect(r.record.sounds).toContain('raufoss_detonation');
     // The pellets leave from the far face of the wall, not the near one, and all of them land.

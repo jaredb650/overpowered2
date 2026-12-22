@@ -19,7 +19,7 @@ First-person weapons, arms and off-hand items. `src/weapons/viewmodels/**`, sand
 
 - **Hero new viewmodels:**
   - **Bodkin (`models/bodkin.ts`):** Steyr ACR-inspired bullpup flechette rifle with carry-handle optic, rear flush magwell, and all 7 mod geometries (`bodkinAcog`, `bodkinDot`, `bodkinLong`, `bodkinCan`, `bodkinMag`, `bodkinAuto`, `bodkinOicw`).
-  - **Billhook (`models/billhook.ts`):** SPAS-12-inspired combat shotgun with perforated top-folding skeleton stock and curved arm-brace hook, ventilated flat barrel heat shield, side shell-counter screen, and mod parts (`billhookChoke`, `billhookLong`, `billhookExt`, `billhookDot`, ammo colour coding).
+  - **Billhook (`models/billhook.ts`):** SPAS-12-inspired combat shotgun with perforated top-folding skeleton stock and curved arm-brace hook, ventilated flat barrel heat shield, side shell-counter screen, and mod parts (`billhookTube`, `billhookDot`, `billhookLight`, `billhookLam`, ammo colour coding).
   - **Bellows (`models/autoclave.ts`, the id is the old Autoclave's; reworked 2026-12-02):** a two-way pressure instrument. The dark-steel and off-white enamel compressor body, finned cooling arrays, copper pressure lines, analog pressure gauge and underslung cell are the Autoclave's; the microwave parts are gone (the dish's dipole rings, the feed probe and its coil, the induction coils, the porcelain standoffs, the reload's cell swap and bolt). In their place: a small enamel **reservoir tank** on the deck between the carry rails; a five-pleat rubber **bellows boot** (part `boot`) between the receiver's collar and the horn; the **horn** (part `horn`, its neck at the boot's front) with a dark **driver cone** seated in its mouth (part `cone`: surround, two copper stiffening rings, enamel dust cap); and a steel **hoop** standing off the mouth on three struts. The clip: a shockwave throws the horn 22 mm forward and rings it home (the boot's `scale.z` follows the travel), the cone punches out 13 mm, the gauge empties and climbs back over 0.55 s; while it carries (`setCharge(1)`) the horn is drawn back 11 mm and trembles, the cone is sucked in and flutters, the gauge is pinned high. Light is warm and thin only: a line round the cone's lip (`coil`), a line inside the hoop (`hoop`), and the vents, all dark at rest. Recoil is straight back with a little lift: no yaw, no roll. The readout says `OUTWARD STROKE / READY` or `INWARD STROKE / LOAD HELD`. The muzzle socket is the hoop. No reload, so no reload hands. The shop's studio shows the same model (`gunstage.ts` clones it).
   - **Gaff (`models/gaff.ts`):** Shoulder-fired harpoon cannon with dark parkerized body, machined steel twin-rail launch trough, oversized barbed spear (hidden while in flight), weathered brass underslung cable winch drum, and exposed chrome recoil buffer springs.
 - **Faithful pistol remodels (zero logos/trademarks):**
@@ -28,7 +28,7 @@ First-person weapons, arms and off-hand items. `src/weapons/viewmodels/**`, sand
   - **Shared `openReflex` (`models/optics.ts`):** Ultra-low-deck open reflex hood used on Ultramag, Rivet, and Billhook.
 - **Weapon mod viewmodels added across existing guns:**
   - **Rifles:** `gimlet.ts` (long DMR free-float barrel/rail, flared magwell), `harrow.ts` (short barrel, 3-chamber brake, 40-round extended mag, flared magwell), `flail.ts` (MG42-inspired Heavy silhouette, open-frame enhanced stock, articulated belt).
-  - **Shotguns:** `shotgun.ts` (sawed-off barrel & stock, greased pump bolt), `deuce.ts` (long barrel extensions for both dual and quad configurations).
+  - **Shotguns:** `shotgun.ts` (sawed-off barrel, suppressor, choke, greased pump bolt), `deuce.ts` (long barrel extensions for both dual and quad configurations).
   - **Launchers:** `rocket.ts` (extended launch tube, WP canister + white warhead nose, laser designator pod), `mgl.ts` (RGL long barrel, match trigger, zero-roll crane-swing cylinder reload), `howitzer.ts` (automatic side ejection on fire, hand-opened door, swing-out chamber and visible hydraulic ram on reload, fixed shoulder arch and twin exhausts, offset ring sight, overhead recoil piston, cluster fuze kit).
   - **Key 4 & Pistols:** `autocannon.ts` (fluted long barrel with a seven-port flat brake, recoiling with the barrel, `muzzleLong`), `ultramag.ts` (low-deck `openReflex` + sculpted magwell), `judge.ts` (extended barrel & compensator), plus the shared ballistic **Riot Shield (`models/shield.ts`)** mounted on all four pistols and raised via RMB behind a narrow armoured viewing slit.
 
@@ -177,9 +177,22 @@ Key 8 is two files. **The Trommel** (`models/trommel.ts`, registered under the i
 - *Overdrive motor (`trommelMotor`, part `motorOverdrive` hiding `motorStd`, `spinScale: 1.28`):* Swaps the stock side motor housing for a larger ribbed gunmetal overdrive housing with 10 radial cooling fins, copper bus bars, bolted steel flange, rear vent shroud, and thin inset amber thermal strips along the ribs. `ModLook.spinScale` (`def.ts`, `rig.ts` `stepTimers`) speeds the visible barrel cluster rotation by 1.28× when fitted.
 - *Spiderweb sight (`trommelSight`, part `spiderSight`, `sight: [0, 0.256, -0.34]`, `rear: [0, 0.256, 0.14]`, `relief: 0.30`):* Anti-aircraft cartwheel ring sight mounted on a chamfered twin-wing front stanchion above the barrel cluster (`y = 0.256`, `z = -0.34`): three concentric thin-wire lead rings (`R = 0.044, 0.029, 0.0155`), eight radial wire spokes, a central zero-deflection ring (`R = 0.0052`) with a crisp amber centre pip, and a slimmed rear peep ring (`z = 0.14`) with a knurled brass windage drum on the rear receiver deck. In ADS both the front pip and rear peep project straight onto screen centre `[720, 450]` at 1440×900; both hands stay locked on `gripR` and `gripL` (`carry` handle) with zero roll/yaw twist. Stills and motion contact sheets (`sheet-ads.png`, `sheet-spin.png`): `tools/out/trommel-mods/`.
 
-**The Piledriver** (`models/piledriver.ts`) is a carried heavy machine gun: a long riveted receiver under a hinged feed cover, a barrel in a cage of four slotted plates, a block of a brake, a belt box on the left with seven linked rounds climbing out of it onto the feed tray, a charging handle the whole fist goes round, a ladder sight. The barrel is its own part (`barrel`) and runs back 2.2 cm in the cage on every round, the bolt 7 cm, and the belt steps a link. Its recoil is the hardest of any automatic: 5 cm back and 0.052 rad of climb on a spring slow enough (`omega` 34) that eight a second are eight blows. Reload: cover up, box off, new box on at 0.5, belt up onto the tray, cover down at 0.69, handle racked at 0.8 on `piledriver_charge`.
+**The Piledriver** (`models/piledriver.ts`, `models/piledriverMotion.ts`). The riveted receiver carries a fixed optic rail
+and a narrow M1919A4-style sight leaf with a sliding peep and a single front blade. An optic hides both irons. Eight pierced jacket panels surround a fluted barrel.
+The barrel extends 58 cm past the jacket and ends in a compact 58 mm wide brake with three recessed windows per side.
+The crown socket follows all 22 mm of barrel recoil. The bolt travels 82 mm and the feed pawl indexes the belt on return.
+The recoil spring pushes straight back 75 mm with 0.006 rad of pitch.
 
-**The Deuce** (`models/deuce.ts`, key 2) is a side-by-side double: a parkerized boxlock 6.4 cm wide with fences round each breech, two 3.3 cm barrels to 0.46 m on a monoblock with a bright flat rib between them and a bead, a walnut beavertail, and the Breacher's stock (`stock`, exported from `shotgun.ts`). Two muzzle sockets, `muzzle` (right barrel) and `muzzle1` (left); `Weapons` asks for the loaded one, and for both on a right click. It breaks open on a hinge pin under the front of the action: the barrels are one part (`barrels`, pivot at the pin) that drops 0.6 rad, with the top lever (`lever`) thumbed over first. Inside the barrels' frame are the two chambered shells (`shell0`, `shell1`) and the one in the hand (`shellIn`), so a shell lands in its chamber however far the barrels hang. Reload: lever and drop by 0.15, the ejectors throw both empties up and back over 0.16 to 0.26, a shell from the belt into the right chamber at 0.42 and the left at 0.58 on the two `reload_shell_in` cues, the stock lifted to shut it at 0.68 to 0.76 and a thud on `revolver_close`. Both barrels at once (`a.strength` over 1.5) adds a rock of the whole gun to the spring's kick. A hand-held shell's path is written in the hanging barrels' frame, so "down" there is down and back in the view: the first cut brought the shell and the left forearm into the camera. *Its mods* (2026-11-16): the quad barrels are part `quad` inside `barrels` (the upper pair on its own monoblock, a dark core and bright side ribs where the rows meet, the rib and bead moved up, a band round all four, chambered `shell2` and `shell3`), with `quadTop` on the action (a standing breech as tall as the upper pair, rounded over the shoulders, fenced, and a fairing down to the wrist, carrying its own lever `leverQ`) shown beside it through `ModLook.also`; the plain gun's tang, safety and lever are part `top`, hidden while the quad is fitted (`hides`). The speed loader shows as a grey carrier on the stock's left with two clips of two under elastic (`carrier`); in the reload the hand brings one clip (`clipIn`, hand socket `clipHold`, its shells `clipShells`) onto a pair of chambers, both shells go home together and the bare plate pulls away. The clip times itself in seconds from `BREAK` in `weapons/data.ts`, the same numbers as the row's reload and cues: open by 0.39 s, a hand in every 0.24 s, closing from 0.15 s after the last. Upper pair firing sockets `muzzle2` and `muzzle3`.
+The olive boxes share a feed mouth. Nine individual links follow a curved path indexed by remaining rounds.
+The extended box displays the next five case heads. The left hand opens the lid and gathers any remaining belt before
+taking the can off its hanger. It seats the new box, pulls the leader over the tray, closes the cover, draws the handle
+98 mm and lets it spring forward. The wrist follows the latch position independently of the lid angle.
+The gun and can follow separate cubic paths. The old box sweeps back and out, the replacement comes up from ahead,
+and the firing hand follows the lid down past contact. The belt bends link by link from the lip of the can.
+The three-second contacts and the brake port positions live in `weapons/piledriver.ts`. The shop and ground models
+use the same assembly at rest.
+
+**The Deuce** (`models/deuce.ts`, key 2) is a side-by-side double: a blued boxlock with bronze-edged side plates and fences round each breech, two 3.3 cm barrels to 0.46 m on a monoblock with a bright flat rib between them and a bead, a walnut beavertail, and a lower-combed walnut stock (`walnut` in `shotgunParts.ts`). Two muzzle sockets, `muzzle` (right barrel) and `muzzle1` (left); `Weapons` asks for the loaded one, and for both on a right click. It breaks open on a hinge pin under the front of the action: the barrels are one part (`barrels`, pivot at the pin) that drops 0.6 rad, with the top lever (`lever`) thumbed over first. Inside the barrels' frame are the two chambered shells (`shell0`, `shell1`) and the one in the hand (`shellIn`), so a shell lands in its chamber however far the barrels hang. Reload: lever and drop by 0.15, the ejectors throw both empties up and back over 0.16 to 0.26, a shell from the belt into the right chamber at 0.42 and the left at 0.58 on the two `reload_shell_in` cues, the stock lifted to shut it at 0.68 to 0.76 and a thud on `revolver_close`. Both barrels at once (`a.strength` over 1.5) adds a rock of the whole gun to the spring's kick. A hand-held shell's path is written in the hanging barrels' frame, so "down" there is down and back in the view: the first cut brought the shell and the left forearm into the camera. *Its mods* (2026-11-16): the quad barrels are part `quad` inside `barrels` (the upper pair on its own monoblock, a dark core and bright side ribs where the rows meet, the rib and bead moved up, a band round all four, chambered `shell2` and `shell3`), with `quadTop` on the action (a standing breech as tall as the upper pair, rounded over the shoulders, fenced, and a fairing down to the wrist, carrying its own lever `leverQ`) shown beside it through `ModLook.also`; the plain gun's tang, safety and lever are part `top`, hidden while the quad is fitted (`hides`). The speed loader shows as a leather cuff with two pairs of shells in webbing on the left (`carrier`); in the reload the hand brings one clip (`clipIn`, hand socket `clipHold`, its shells `clipShells`) onto a pair of chambers, both shells go home together and the bare plate pulls away. The clip times itself in seconds from `BREAK` in `weapons/data.ts`, the same numbers as the row's reload and cues: open by 0.39 s, a hand in every 0.24 s, closing from 0.15 s after the last. Upper pair firing sockets `muzzle2` and `muzzle3`.
 
 **The Ultramag** (`models/ultramag.ts`, key 6) is a long-slide pistol: a stainless slide 27 cm long, flat on top with faceted shoulders, a vented rib its whole length carrying the sights, a raked nose, three angled windows showing the barrel and serrations at both ends; a black frame whose dust cover runs out to an under-lug, a squared hooked guard and the Rivet's grip a shade wider; an exposed spur hammer; a thin cyan line (glow `accent`) down each flank that flares for 0.2 s on a shot. The slide (`slide`) runs 5 cm: back in 35 ms, held to 50 ms, home by 0.15 s, so it is seen to move inside the 0.36 s refire, and it locks open on an empty magazine until the reload drops it at 0.8. The hammer falls and is ridden back by it. ADS sits the fibre post in the rib's notch at `relief` 0.48: the sights are 23 cm apart, so at the Rivet's 0.3 the rear blade filled the view. Stills: `tools/out/newguns/`.
 
@@ -301,7 +314,7 @@ The procedural glove's palm faces **-Y**, its armoured back is **+Y**, and its f
 
 **Handguards** (`model.support(name, undersideContact, part?)`, `HANDS.support`): the palm under the guard, 4 mm left of and below the middle of its underside, facing up and 15 degrees right; the fingers leave 60 degrees off the bore toward the right, yaw further round (spread 0.45 on the index to 0.15 on the little finger), and curl up the far side with their tips over the top; the thumb lies forward along the near side at half height. The frame and curls came out of a grid search against a 4 cm by 4.5 cm box, scoring joints inside it and tips away from it; the index finger went through the guard's lower corner in every hand-set version. The SMG, Gimlet (and `glHold`), Harrow, pump, Thresher, Deuce, Awl, Sabot, Kiln and Stakegun use it; the pump and Deuce keep their moving-part parents. 7ee1b83 had the fingers straight across the gun and the palm straight up, which with the forearm coming up from below bent the wrist back 67 degrees and 55 sideways: a waiter's tray with the gun on it.
 
-**The pump's choke and the Judge's mods** (2026-11-16). The pump's choke (`shotgunChoke`) is part `choke`: a long bright-steel tube where the breaching choke was (part `breacher`, hidden while it is fitted), a knurled collar, a brass ring, three ports a side over the top and a bore that steps down inside the crown; the flash leaves `muzzleChoke`, 5.4 cm further out. The Judge's extended hammer (`judgeHammer`) is `spurLong` in place of `spur`, both inside `hammer`, so it cocks and falls as before: the spur run back and up into a wide checkered pad. Its comfort grip (`judgeGrip`) is `gripComfort` in place of `gripStd`: black rubber with three finger grooves and ribs, a palm swell, a base 1.2 cm lower, stippled panels and a stainless cap. It is 3 mm wider than the walnut, so the hand sockets stay where they were.
+**The pump's choke and the Judge's mods** (2026-11-16). The pump's choke (`shotgunChoke`) is part `choke`: a tapered steel tube where the breaching choke was (part `breacher`, hidden while it is fitted), a knurled collar, a bronze ring and a bore that steps down inside the crown; the flash leaves `muzzleChoke`, 5.4 cm further out. The Judge's extended hammer (`judgeHammer`) is `spurLong` in place of `spur`, both inside `hammer`, so it cocks and falls as before: the spur run back and up into a wide checkered pad. Its comfort grip (`judgeGrip`) is `gripComfort` in place of `gripStd`: black rubber with three finger grooves and ribs, a palm swell, a base 1.2 cm lower, stippled panels and a stainless cap. It is 3 mm wider than the walnut, so the hand sockets stay where they were.
 
 **The Kiln's mods on the gun** (`models/kiln.ts`, shown both in first person and on the shop turntable via `dressModel`). The stock bell nozzle and pilot spur live in part `stockNozzle`; both under-barrel tanks and their copper feed pipe live in `tankRig` (with `tank` nested inside so the stock reload keeps animating the main cylinder).
 
@@ -447,6 +460,14 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   the clock: `in`, `hold`, `out`). The rig's arms were already at their full length there (its shoulders slide to keep
   them so); the longer thrust is what brings the straight forearms into view. While buried the hilt is levered 3.6 cm
   about the wound (the wrench: the blade turns in him, never about its length).
+- **Blade contact outside executions** uses both the body depth mask and a local cut at `bladeTip + sink`.
+  The mask hides parts behind the body. The cut hides the buried length even when the whole viewmodel is
+  closer to the camera than the enemy. It applies to the entire blade, including the fuller and bevels.
+  Energy blades shorten their beam and halo together. On a direct melee hit the cut starts at impact,
+  before hitstop, and the rig follows the wound on its bone with a limited correction as the target moves.
+  While the blade is buried, `StabPivot` measures how the original contact moves in camera space as the
+  player strafes or turns. It rotates the grip up to 9° around the exposed blade end before the rig solves
+  the wrists. The turn fades with the hidden length and resets for each new jab.
 - **The flurry** (`FLURRY_LINES`, `FLURRY`, 550 ms) is six alternating thrusts on lines of their own around the crosshair:
   stab 1 reaches "out" at 25 ms (`from`→`outPose`), stabs 2 to 6 reach "out" at 92, 183, 275, 367 and 458 ms (`thrust` 30 ms,
   `stick` 14 ms, then `carryPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
@@ -495,10 +516,9 @@ The hooks, each a no-op until something calls it:
   no time scaling.
 - `rig.deflect(x, y, z, parry)` bumps `a.deflect.n` and stores the cut point (view space, metres) and plays the block
   reaction as `swing('block', 0.16)` does (still works on its own).
-- `rig.setSink(metres)` sets `a.sink`: the blade past `ViewDef.bladeTip + sink` (model z) is not drawn
-  (`uSink` in `kit/materials.ts`, polished-blade branch) with a 1.5 cm dark wet band at the cut (blood: not metal). With
-  the energy blade the `beam` part is shortened by the same length. The shop's turntable (`clean` material) has its own
-  `uSink`, always off. Reset to 0 on equip.
+- `rig.setSink(metres)` sets `a.sink`. The shader clips every blade surface past `ViewDef.bladeTip + sink`
+  on the model's Z axis. Polished steel gets a wet band at that edge. Gloves and shop previews use their own
+  disabled `uSink` uniform. Equipping resets the sink to zero.
 - `SWORD.chain` (`src/weapons/data.ts`) and `KATANA` (`src/weapons/melee/data.ts`) carry the katana's `impact` shares
   (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.2 of its 0.4 s, `cleave` 0.36, `tornado` 0.12, `wave` 0.4), `lean` during the load (including `cleave` `[0.012, 0, 0]`), and `kick` on the cut.
   `Melee.ts` passes `impact` and calls the remaining hooks in the game-side job (K2).
@@ -646,7 +666,7 @@ Stills: `tools/out/carbine/`.
 
 **Scope.** The gun lifts and hides past `scopeW` 0.9. The overlay arrives before that, so the gun can be seen inside it for about 100 ms. The reticle in the overlay is per gun (`RETICLES` in `src/ui/hud/overlays.ts`, see `docs/notes/weapons.md`); the small glowing one in each model's eyepiece is drawn to match it.
 
-**Aim down sights.** `Weapons` sets the eased weight through `setAim`. A `ViewDef` with `sight` (the point of the sight in the model's frame: the post's tip, the reflex dot, the optic's reticle) is posed by `composeGun` so that point sits on the eye line `relief` metres out, square to the view; with `rear` too the gun is pitched so the rear sight lines up (`atan2` of the two, a few hundredths of a radian; the Piledriver's ladder is 0.04). The x goes in before the hand-off's mirror, multiplied by the gun's side, so on a right-side wall run the gun is aimed centred from the left hand. Breathing, bob, wall lean, look lag and body inertia fall to `ADS_SWAY` (0.2); the body layer and recoil springs do not (the weapon system already scales recoil). The Judge's notch is painted, not cut, so its insert sits on the blade. The Rocket's optic body is hollow along its bore (it was solid, with a black disc in the eyepiece) so it can be aimed through: a hole wider than the cap's bevel allows makes `prism` fail to cut it, which is why the bore is 16 mm. Contact sheet: `tools/scripts/ads-vm.mjs` on `/?sandbox=viewmodels&manual=1&engine=1` (a red cross marks the centre; `ADS_SIGHT` overrides a sight live), `&pose=ads` for one gun.
+**Aim down sights.** `Weapons` sets the eased weight through `setAim`. A `ViewDef` with `sight` (the point of the sight in the model's frame: the post's tip, the reflex dot, the optic's reticle) is posed by `composeGun` so that point sits on the eye line `relief` metres out, square to the view; with `rear` too the gun is pitched so the rear sight lines up (`atan2` of the two, a few hundredths of a radian; the Piledriver's peep and blade are level). The x goes in before the hand-off's mirror, multiplied by the gun's side, so on a right-side wall run the gun is aimed centred from the left hand. Breathing, bob, wall lean, look lag and body inertia fall to `ADS_SWAY` (0.2); the body layer and recoil springs do not (the weapon system already scales recoil). The Judge's notch is painted, not cut, so its insert sits on the blade. The Rocket's optic body is hollow along its bore (it was solid, with a black disc in the eyepiece) so it can be aimed through: a hole wider than the cap's bevel allows makes `prism` fail to cut it, which is why the bore is 16 mm. Contact sheet: `tools/scripts/ads-vm.mjs` on `/?sandbox=viewmodels&manual=1&engine=1` (a red cross marks the centre; `ADS_SIGHT` overrides a sight live), `&pose=ads` for one gun.
 
 **Tuning, 2026-11-15** (weapons-update plan section 2). The SMG's reflex reticle is one 0.76 mm dot, where it was a 1.8 mm dot inside three ticks reaching 7.5 mm, which covered a man at range. The pump shotgun's rack is slower to match its 0.55 s refire: back over 0.13 to 0.27 s after the shot, home over 0.31 to 0.47 s, with `pump_rack_back` and `pump_rack_forward` on those ends. The autocannon's barrel slams 15 cm (was 12), holds to 0.06 s and runs home by 0.32 s, and the gun's recoil spring throws it 0.21 back (was 0.13). The Trommel's barrels are 0.74 m from the housing (were 0.46), with a third support plate. The Piledriver recoils straight back (`back` 0.075, `lift` 0, `pitch` 0.006, where it tipped up at 0.052). Stills: `tools/out/tuning/`.
 
@@ -684,7 +704,7 @@ Triangles and draw calls per weapon, as shipped. Only the held weapon draws.
 | Judge | 13.4k | 10 | | Walkie, designator | 3.5k, 3.2k | 4, 5 |
 | Harrow | 70.0k (all mods; ~20k dressed) | 44 (11 dressed) | | Rivet | 5.2k | 7 |
 | Sabot | 26.1k | 14 | | Thresher | 9.4k | 11 |
-| Quiver | 11.4k | 18 | | Piledriver | 14.9k | 11 |
+| Quiver | 11.4k | 18 | | Piledriver | 56.5k (all mods, 44.7k with extended box) | 44 (29 with extended box) |
 
 The sword and Judge are under the brief's 15k floor. They look finished at that count, so I left the budget unspent.
 
@@ -737,7 +757,7 @@ VM_STEPS=perks,callins node tools/shot.mjs --url "/?sandbox=range&live=1&load=hu
 - **The Lance's charge was checked as four stills**, one at each stage in the real game, with the charge held still for each. The capacitors and the screen read; whether the stage jolt and the shake at full read in motion is unjudged. With `?lance=old` the old gun keeps this clip, so its capacitors fill at the new stages' thresholds and not in quarters.
 - **Parry and guard share a pose family.** `melee/Melee.ts` has one state for wind-up and guard, so held guard looks like the wind-up, and only a blocked shot snaps across the body.
 - **The Trommel's spin rate is tuned for 60 fps.** At 24 rad/s it advances a little over a third of a barrel a frame, so it reads as turning. At other refresh rates it can stroboscope. The Buzzsaw's 30 was half a barrel a frame.
-- **The Trommel and the Piledriver were checked as stills only**: a turntable each (`tools/out/heavy/i-*.png`), each at rest and firing in the real game, and four frames of the Piledriver's reload. Nobody has seen the hammering or the recoil in motion, and the Trommel's reload was not looked at again on the new model. Both guns sit low and right and hide the hands at the hip: the left hand is behind the can or the belt box.
+- **The Trommel was checked as stills only** on the original heavy pass (`tools/out/heavy/i-*.png`). The Piledriver's new reload and firing cycle were captured on the Test Range with sound. Both guns sit low and right and hide the hands at the hip: the left hand is behind the can or the belt box.
 - **The hand-off was judged from stills only** (`tools/out/handoff/sheet.png`): every weapon in the left hand, the hand-off both ways at half way, a burst, a sword swing and the cling. The light in the range's corridor is dark, so how the left hand sits on the darker guns is hard to read. Nobody has seen it in motion. The wall hand is placed for the screen, as on the left.
 - **The Berserk sleeve still occupies much of the SMG's lower-left view.** With the wrist relief the left forearm runs up from the lower left corner to the handguard instead of standing up under it. Grip changes retain the forearm twist bone and hand bone used by all three Gun implants; they do not resize or redesign the sleeve.
 - Grenade and call-in models live on the left hand only. Throwing during a reload borrows the hand and the clip keeps running.
@@ -758,52 +778,47 @@ All five ammo mods change the nose on both rounds and the hardware on the hood. 
 pressure bottle, Thermobaric has amber vanes, Tandem has paired red cells, Bunker has a ribbed impact block
 and Tripwire has two programming discs. These stay visible when the extension covers the nose.
 
+## Shotgun furniture and sights
+
+The Breacher keeps its twelve curved heat-shield slats, grooved walnut slide and three-dot ghost ring.
+The short barrel changes the front bead and aim point. Only `shotgunDot` hides the rear sight.
+The suppressor tapers below the line of sight even when the choke carries it farther forward.
+
+The Thresher carries its ring on the handle. The Billhook seats its guarded aperture on the receiver
+just ahead of the folding stock pivot. The front post is visible through each aperture. Tests in
+`wishlist-shotguns.test.ts` sample the centre of each support and check the pump with all three muzzle lengths.
+
+`models/shotgunParts.ts` shares the shaped stock sections, lamp and laser mounts, optic shoe and shell bands.
+The Breacher and Deuce mark both spare shells and reload shells. The Billhook shows the load through its left
+window and on the shell in hand. The Thresher carries the load markings on the removable drum.
+
 ## The Mattock (`models/mattock.ts`, 2026-12-02)
 
-The giga pump shotgun, built bulkier than the pump in every direction (barrel outer radius 0.022 against 0.0145, a tube of 0.0185
-nearly as fat, a receiver 0.061 wide and 0.114 tall). Parts and their finishes: parkerized slab receiver with brushed-steel side
-plates (`PLATE`), two milled windows on the left and a small one low on the right showing the magazine's shells, an ejection port
-on the right with the bolt (steel, serrated) behind it riding with the forend; barrel (`F.barrel`) with seven breech fins
-(`barrelBlack`), chamfered crown and big black bore; band with hex bolts and a sling loop; tall front post on a ramp (glow
-`sight`, bead radius 0.0026) and a two-ear notch rear sight (`irons: 'rearSight'`; built as two convex ears because a concave
-prism outline's cap filled the notch and hid the post); ten-rib stippled forend (`forendStd`) on twin action bars; stippled pistol
-grip (its own part, `pistolGrip`, carrying the firing hand's `gripR` socket); the base **rod stock** (`rodStock`, the owner's
-reference photo, configuration 2): a mount block behind the grip, one straight 11.6 mm lathe rod running back nearly level
-(2.4 degrees down, `ROD_FROM` to `ROD_TO`), a flange, and a tall thick crescent rubber butt pad (0.18 m, convex toward the gun,
-concave at the shoulder) with a steel insert. The walnut stock (configurations 1 and 3) is a classic stock with its own
-checkered wrist and a ventilated pad; it hides `rodStock` and `pistolGrip` and moves `pistolGrip` (hidden, so only the hand
-socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
+The Mattock follows the KS-23M silhouette with an oversized barrel (22.2 mm outer radius), an 18.5 mm magazine tube
+and a 60 mm wide blued receiver. The roof rolls down into the curved grip. The two left windows and the right load window
+expose the brass, and the right ejection port shows the moving bolt. Keep the wall bevel smaller than the corner radii
+so the cap triangulation leaves the openings clear. The model tests check those openings with rays.
 
-- **Shells** (`shell23`): solid brass (`BRASS`: 0xb8904c, metal 1, rough 0.36), rim, extractor groove, copper primer, a card at
-  the mouth; a load wears a coloured band and card (`MARK`: slug steel, rubber blue, dragon red, flechette white, flash yellow,
-  buckshot plain). The window shells are one part a load (`window_<load>`, the ammo mods' `ModLook`s swap them, so the shop shows
-  the load), the shell in the hand one part a load (`shell_<load>`, the clip picks it by `a.mods`).
-- **Barrels** (2026-12-02): one builder (`barrelRun`: lathe, breech fins, its own crown part, front post) makes three lengths:
-  plain `baseBarrel` to z -0.75 (0.56 m out of the receiver), `sawn` to -0.668 (0.48 m, the first build's length, with the
-  standard tube and band), `longBarrel` to -1.07 (0.88 m) with a mid ring and a short `longChoke` sleeve at the tip. Muzzle
-  sockets `muzzle`, `muzzleSawn`, `muzzleLong`, `muzzleBrake` (on the brake), `muzzleDuckbill` (on the duckbill). The brake hides `crown`, `sawnCrown`, `longCrown`
-  and `longChoke`, and the sawn-off and long barrels move it by their muzzle's offset from the plain one. Each barrel's
-  ModLook carries its own sight picture (post at its muzzle + 0.04; the long's at -0.985, behind the choke) and its own
-  `relief` (the eye to the post: 0.9 plain, 0.82 sawn-off, 1.18 long), so the eye stays 0.147 m behind the notch on every barrel;
-  with one `relief` for all three, the long barrel put the eye in front of the notch.
-- **Mods** (`mods` in the ViewDef): `walnutStock` hides `rodStock` and `pistolGrip`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
-  with `greaseBolt`; `brake` hides `crown` (muzzle `muzzleBrake`, moved forward 0.08 by the long barrel, back 0.216 by the
-  sawn-off); `duckbill` and `pound` likewise (muzzles `muzzleDuckbill`, `muzzlePound`; the barrels move them through `alsoMoves`); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
-  picture (front bead at z -0.432) and moves the light and laser back 0.124; reflex `rmr` on `rmrBase`; light and laser on the
-  band's flanks.
-- **Duckbill choke** (`duckbill`, 2026-12-03; `DUCK`): a steel-dark clamp collar over the crown (chamfered lathe, two set screws
-  on top, a bevelled lug under it with a hex bolt across), then the nozzle, one `loft` of 15 superellipse rings (`superRing`)
-  from the round barrel (r 0.0252) out to a flat slot 0.084 m wide and 0.022 tall at z -0.1 (part space): it widens fast
-  (`1 - (1 - t)^1.6`) and thins late (smoothstep), squaring off from p 2 to 4. Parkerized outside, a black bore lofted inside it
-  (capped at the back), and a bright steel lip (an extruded superellipse frame, bevel 0.0016) round the mouth. The first try was
-  0.116 wide with two ribs along the flats: too wide for the gun, and the ribs read as loose rods; both went. Close-ups:
-  `tools/scripts/mattock-vm.mjs` (`close-mouth`; `MV_CLOSE=mattockDuckbill` adds two cropped shop-studio close-ups).
-- **Pound of Flesh choke** (`pound`, 2026-12-04; `POUND`): a long slim full choke, round all the way so it reads apart from the
-  flat duckbill and the slab brake. A steel-dark collar over the crown with a knurled band, a bright steel wrench hex (0.0262
-  across flats, bevelled) standing proud of it, then a parkerized lathe taper 0.11 m long from r 0.0226 down to 0.0152 (two
-  thirds of the barrel), three bright witness rings along it and a brass band where the constriction starts, and a bevelled
-  bright steel lip flaring a touch past the taper round a black bore narrowed to 0.72 of the barrel's. 0.164 m long in all.
-  Close-ups: `tools/scripts/mattock-vm.mjs` with `MV_FIT=mattockPound MV_CLOSE=mattockPound`.
+Both stocks seat on the pressed ferrule. The standard grip and pump share a dark plum finish. Fitting the walnut
+stock hides the rod, grip and curved heel and moves the firing hand socket 0.02 up and 0.012 back onto the wrist.
+The walnut loft uses millimetre sections from the wrist to the toe. Its spacer and pad follow the same rake.
+
+- **Forends.** The standard pump has twelve moulded ribs per side and a smooth nose. The steel replacement wraps
+  fourteen ribs under the palm. The short polymer replacement has a flared stop and two thumb hollows. Both follow
+  `pump` along with the greased action bars and bronze bushing. The polished bolt rides with `bolt`.
+- **Loads.** `shell23` draws a brass case with a copper primer. Each load has a matching mouth card, seal and
+  identification stripe, with black on yellow for flash and plain brass for buckshot. The mods select the visible
+  `window_<load>` and the reload clip selects `shell_<load>`.
+- **Barrels and magazine.** `barrelRun` ends at z −0.75, −0.668 or −1.07. All three use the same sling band,
+  light and laser. The extension replaces `tubeStd`. The sawn-off removes `tubeLink` and moves `tubeCap` back by
+  82 mm so the six-shell upgrade has a visible cap just behind the short muzzle.
+- **Sights.** The compact rear blade has a 2 mm notch. The barrel mods move `notchL` and `notchR` to leave
+  similar clearance either side of the 9 mm front sight when projected at each eye relief. Only the reflex sight
+  replaces `rearSight`. Its saddle belongs to `rmrBase`.
+- **Muzzles.** The brake, duckbill and Pound of Flesh replace `crown`, `sawnCrown` or `longChoke` and move
+  with the selected barrel. All three share a blued collar. The brake has open side ports between circular baffles.
+  The duckbill loft runs towards −Z with reversed outer winding and a rolled lip. The full choke tapers into a brass
+  index band and a flared steel tip. Each device carries its own muzzle socket just beyond its lip.
 - **Clip:** no roll, no yaw anywhere (recoil spring `roll: 0, yaw: 0`). The forend and bolt run 0.11 m on `PUMP` (back 0.30 to
   0.42 s, home 0.46 to 0.62 s; x`MATTOCK_GREASE` greased), the gun dipping 0.02 rad. A reload tips the muzzle up 0.22 rad to show
   the loading port underneath; each shell comes up from the belt in the left hand's pinch and seats at 0.72 of its step, when the

@@ -258,6 +258,7 @@ export const GAP_WIND = 0.21;
 export const GAP_PLUNGE = 0.015;
 export const GAP_TWIST = 0.012;
 export const GAP_OUT = 0.22;
+const CLEAR = HOLD_END + (PULL_END - HOLD_END) * (1 - Math.sqrt((GAP_OUT - BLADE_LEN) / (GAP_OUT - GAP_TWIST)));
 
 /** Hard accelerating downward plunge curve. */
 const plungeEase = (u: number): number => 0.35 * inQuad(u) + 0.65 * inCubic(u);
@@ -480,7 +481,7 @@ const scene: ExecScene = {
       entry: { at: 'core', off: STAB_OFF },
       bone: HB.neck,
       dir: [0, -0.97, 0.24],
-      stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true },
+      stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true, spurt: [-0.85, 0.68, -0.44], withdrawAt: CLEAR },
     },
     { t: KILL, blood: 'shoulderR', amount: 1.25, dir: [-0.45, 0.82, 0.35] },
     { t: KILL, kick: [-0.045, 0.012] },

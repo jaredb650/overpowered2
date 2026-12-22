@@ -12,12 +12,14 @@ import { rand, randomUnit } from '../core/math';
 import { muzzleOf, muzzleSocket } from '../enemies/attacks';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Ally } from './ally';
-import { SURFACE_SOUND } from '../weapons/data';
+import { bulletImpact } from '../weapons/bulletAudio';
+import { bulletScale, bulletSurface } from '../weapons/roundImpact';
 import type { AllyGun } from './data';
 
 const _muzzle = new THREE.Vector3();
 const _aim = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _contact = new THREE.Vector3();
 const _end = new THREE.Vector3();
 const _rand = new THREE.Vector3();
 const _to = new THREE.Vector3();
@@ -140,7 +142,7 @@ export class AllyGuns {
 
   /** One round down a line. Walls stop it, enemies take it, and nothing else is tested. */
   private round(from: THREE.Vector3, dir: THREE.Vector3, g: AllyGun, tracer: boolean): void {
-    const { physics, fx, audio } = this.ctx;
+    const { physics, fx } = this.ctx;
     const wall = raycastWorld(physics, from, dir, g.range * 1.3);
     const limit = wall ? wall.distance : g.range * 1.3;
     const hit = this.enemies.raycast(from, dir, limit);
@@ -161,8 +163,9 @@ export class AllyGuns {
       else fx.bloodHit(hit.point, dir, 0.8);
       _end.copy(hit.point);
     } else if (wall) {
-      fx.impact(wall.point, wall.normal, wall.surface, 0.55);
-      if (Math.random() < 0.3) audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.35, pitchJitter: 0.1 });
+      const material = bulletSurface(this.ctx, wall, dir, _contact);
+      if (material) fx.impact(_contact, wall.normal, material, bulletScale(g, 0.8));
+      if (tracer) bulletImpact(this.ctx, wall, g, 0.65, material);
       this.enemies.vehicles?.shot(wall.collider, wall.point, g.damage, g.source);
       _end.copy(wall.point);
     } else _end.copy(from).addScaledVector(dir, limit);

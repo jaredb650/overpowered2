@@ -65,7 +65,7 @@ export const frameSounds: SoundDef[] = [
   take('vent', 0.098, 0.345),
   motor('blade', 0.105, 0.246),
   take('ready', 0.122, 0.321),
-  pack('blade', 3, 0.147, 'gear_rustle'),
+  pack('blade', 3, 0.147, 'gear_rustle_synth'),
   pack('slice', 3, 0.213, 'impact_metal'),
   take('cleave', 0.186, 0.267, true),
   take('impale', 0.212, 0.273, true),

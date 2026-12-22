@@ -1,5 +1,5 @@
 /**
- * The Thresher: a full-auto drum shotgun, the pump's loud brother on slot 2. A long slab-sided polymer receiver with the
+ * The Thresher: a full-auto drum shotgun, the pump's loud brother on slot 2. A long moulded polymer receiver with the
  * stock in line behind it, a carry handle with the sights on it, a barrel under a slotted shroud ending in a fat ported
  * brake, and the drum: a twenty-shell steel can hung under the gun, which comes out on a latch and goes back in with a
  * slap. Grey and black where the pump is walnut and parkerized, so the two are told apart before the shape.
@@ -9,15 +9,16 @@ import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Mesher } from '../kit/mesher';
-import { curve, poly, rect } from '../kit/shapes';
-import { knurl, rivet, screwX } from '../kit/details';
+import { poly, rect, slot } from '../kit/shapes';
+import { screw, screwX } from '../kit/details';
 import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { drawCount, fill, pullTrigger } from './common';
-import { TORCH, weaponLight } from './light';
-import { LASER_GLOW, lamSocket, weaponLam } from './laser';
-import { OPTIC_GLOWS, openReflex } from './optics';
+import { TORCH } from './light';
+import { LASER_GLOW, lamSocket } from './laser';
+import { OPTIC_GLOWS } from './optics';
+import { aperture, BLUE, DART, DRAGON, PARK, reflex, section, sideMount } from './shotgunParts';
 
 const BORE = 0.05;
 const FRONT = -0.2;
@@ -29,145 +30,194 @@ const DRUM_R = 0.078;
 const DRUM_W = 0.064;
 const BOLT_TRAVEL = 0.07;
 
-function receiver(m: Mesher): void {
-  // One slab from the butt to the barrel, tall, with the stock moulded in line so the gun pushes straight back.
-  m.use(F.polymerGrey);
-  m.side(poly([[0.16, 0.014], [0.16, 0.086, 0.006], [FRONT, 0.086, 0.004], [FRONT, 0.012, 0.004], [-0.06, 0.008, 0.006], [0.07, 0.008]], 0.002), 0.046, { bevel: 0.0024 });
-  // A darker spine and a channel down each flank.
-  m.use(F.polymer);
-  m.at([0, 0.088, -0.02], null, () => m.top(rect(-0.019, -0.18, 0.019, 0.18, 0.004), 0.006, { bevel: 0.0016 }));
-  m.mirror(() => m.at([0.0236, 0.05, -0.02], null, () => m.side(rect(-0.16, -0.008, 0.16, 0.008, 0.004), 0.002, { bevel: 0.0007 })));
-  // Ejection port on the right with the bolt in it.
-  m.use(F.black);
-  m.at([0.0236, 0.06, -0.06], null, () => m.box(0.0014, 0.022, 0.08, 0));
-  m.mirror(() => {
-    screwX(m, 0.024, 0.03, 0.12, 1, 0.0026);
-    screwX(m, 0.024, 0.03, -0.17, 1, 0.0026);
-    screwX(m, 0.024, 0.075, 0.12, 1, 0.0022);
-  });
-  m.at([-0.0237, 0.05, -0.08], [0, -Math.PI / 2, 0], () => m.decal('thresher', 0.1, 0.02, 0xc8ccd2));
-  m.at([-0.0237, 0.032, 0.05], [0, -Math.PI / 2, 0], () => m.decal('drum20', 0.05, 0.008, 0xa8adb4));
-  m.at([-0.0237, 0.074, 0.06], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.05, 0.0056, 0x8f949a));
-  // Shell count down the left flank where the shooter sees it.
-  m.at([-0.0237, 0.02, -0.11], [0, -Math.PI / 2, 0], () => {
-    m.use(F.black);
-    m.prism(rect(-0.042, -0.0055, 0.042, 0.0055, 0.001), 0.0008, { bevel: 0 });
-    m.at([0, 0, 0.0006], null, () => m.screen('ammo', 0.08, 0.0094));
-  });
+const SLATE = { ...F.polymerGrey, color: 0x575f61, rough: 0.44, wear: 0.09 };
+const GRAPHITE = { ...F.polymerStipple, color: 0x292c30, rough: 0.58, wear: 0.08 };
 
-  // Trigger guard and the paddle that drops the drum.
-  m.use(F.polymer);
-  const out = poly([[-0.04, 0.008], [-0.044, -0.03, 0.006], [-0.026, -0.043, 0.008], [0.03, -0.043, 0.008], [0.052, -0.012, 0.004], [0.052, 0.008]], 0.002);
-  const inner = poly([[-0.036, 0.004], [-0.039, -0.029, 0.005], [-0.024, -0.0395, 0.005], [0.027, -0.0395, 0.005], [0.047, -0.0115, 0.003], [0.047, 0.004]], 0.002);
-  m.side(out, 0.014, { bevel: 0.0012, holes: [inner] });
+function receiver(m: Mesher): void {
+  // Two moulded shells around a recessed steel action. A raised spine and
+  // swept magazine well carry the lines of the handle down into the drum.
+  m.use(SLATE);
+  m.loft([section(-211, 19, 78, 67), section(-198, 26, 87, 66, 0.5), section(-164, 26, 89, 66, 0.48),
+    section(119, 26, 89, 66, 0.48), section(151, 25, 85, 65, 0.54)], { capStart: true });
+  const skin = poly([[-0.206, 0.031], [-0.204, 0.073], [-0.18, 0.082], [0.147, 0.082, 0.009],
+    [0.15, 0.028], [0.099, 0.014, 0.018], [-0.062, 0.012], [-0.094, 0.019], [-0.189, 0.016]], 0.006);
+  m.at([0.0225, 0, 0], null, () => m.side(skin, 0.007, { bevel: 0.0015,
+    holes: [rect(-0.106, 0.044, -0.016, 0.072, 0.008)] }));
+  m.at([-0.0225, 0, 0], null, () => m.side(skin, 0.007, { bevel: 0.0015,
+    holes: [slot(-0.137, 0.068, -0.032, 0.068, 0.006)] }));
+  m.use(GRAPHITE);
+  m.loft([section(-207, 20, 74, 23), section(-194, 24, 75, 9, 0.45), section(-163, 25, 70, 0, 0.46),
+    section(-106, 25, 65, 0, 0.46), section(-78, 24, 69, 5, 0.46), section(36, 24, 74, 4, 0.44),
+    section(112, 24, 74, 12, 0.55), section(157, 24, 78, 20, 0.58)], { capEnd: true });
+  m.at([0, 0.006, DRUM_Z], null, () => m.top(rect(-0.029, -0.046, 0.029, 0.046, 0.013), 0.023, { bevel: 0.004 }));
+  m.mirror(() => {
+    m.use(GRAPHITE);
+    m.at([0.026, 0, 0], null, () => {
+      m.side(slot(0.004, 0.059, 0.113, 0.059, 0.003), 0.002, { bevel: 0.0008 });
+      for (let i = 0; i < 5; i++) {
+        const z = -0.188 + i * 0.011;
+        m.side(slot(z, 0.048, z + 0.009, 0.067, 0.0025), 0.0016, { bevel: 0.0006 });
+      }
+    });
+    for (const z of [-0.19, -0.062, 0.119]) screwX(m, 0.026, 0.033, z, 1, 0.0038, BLUE);
+  });
+  m.at([-0.0261, 0.047, -0.082], [0, -Math.PI / 2, 0], () => m.decal('thresher', 0.096, 0.018, 0xd3d7cb));
+  m.at([-0.0261, 0.035, 0.068], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.056, 0.006, 0xa4a59b));
+  m.at([-0.027, 0.026, -0.124], [0, -Math.PI / 2, 0], () => {
+    m.use(F.blued);
+    m.front(rect(-0.047, -0.009, 0.047, 0.009, 0.006), 0.005, { bevel: 0.001 });
+    m.at([0, 0, 0.0027], null, () => m.screen('ammo', 0.08, 0.0094));
+  });
+  m.use(GRAPHITE);
+  m.side(poly([[-0.062, 0.01], [-0.041, -0.042, 0.015], [-0.02, -0.048, 0.012], [0.042, -0.046, 0.015],
+    [0.065, 0.009]], 0.004), 0.017, { bevel: 0.0018, holes: [rect(-0.035, -0.04, 0.037, 0.001, 0.016)] });
   m.part('latch', [0, -0.002, -0.058], () => {
     m.use(F.steelDark);
-    m.at([0, -0.008, 0], [0.3, 0, 0], () => m.box(0.016, 0.02, 0.005, 0.0009));
+    m.side(slot(0, 0, 0.005, -0.02, 0.004), 0.019, { bevel: 0.001 });
+    m.at([0, -0.019, 0.005], null, () => m.cyl(0.006, 0.007, 14));
   });
-  m.part('selector', [-0.0238, 0.022, 0.03], () => {
-    m.use(F.steelDark);
-    m.at([0, 0, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0058, 0.003, 12));
-    m.at([-0.0016, 0.0, -0.011], null, () => m.box(0.0026, 0.005, 0.022, 0.0008));
+  m.part('selector', [-0.026, 0.027, 0.031], () => {
+    m.use(BLUE);
+    m.at([0, 0, 0], [0, -Math.PI / 2, 0], () => m.cyl(0.008, 0.006, 18, 0.001));
+    m.at([-0.003, 0, 0], null, () => m.side(slot(0, 0, -0.019, -0.004, 0.0036), 0.004, { bevel: 0.001 }));
+    m.use(F.yellow);
+    m.at([-0.005, 0, 0], null, () => m.side(slot(-0.002, 0, -0.01, -0.0018, 0.0008), 0.0006, { bevel: 0.0002 }));
   });
 }
 
 function furniture(m: Mesher): void {
-  // Pistol grip, stippled polymer.
-  const front = curve([[0.02, 0.006], [0.021, -0.022], [0.027, -0.044], [0.032, -0.064], [0.04, -0.088], [0.046, -0.112]], 4);
-  const back = curve([[0.104, -0.112], [0.097, -0.078], [0.088, -0.044], [0.082, -0.016], [0.076, 0.006]], 4);
-  m.use(F.polymerStipple);
-  m.side([...front, [0.048, -0.12], [0.102, -0.12], ...back], 0.032, { bevel: 0.0045, smooth: 50 });
-  m.use(F.polymer);
-  m.at([0, -0.1225, 0.075], null, () => m.box(0.032, 0.005, 0.056, 0.0013, 0.003));
-  // The stock: the slab carries on, then a thick rubber pad.
-  m.use(F.polymerGrey);
-  m.side(poly([[0.16, 0.086], [0.16, 0.014], [0.39, 0.0, 0.008], [0.4, 0.084, 0.01]], 0.004), 0.04, { bevel: 0.006, smooth: 50 });
-  m.use(F.rubber);
-  m.at([0, 0.042, 0.405], null, () => m.box(0.042, 0.092, 0.016, 0.004, 0.008));
-  // Carry handle with the rear aperture on it and a front post on its own tower.
-  m.use(F.polymer);
-  m.side(poly([[0.11, 0.086], [0.1, 0.124, 0.01], [-0.12, 0.124, 0.01], [-0.13, 0.086], [-0.1, 0.086], [-0.09, 0.108, 0.006], [0.08, 0.108, 0.006], [0.09, 0.086]], 0.002), 0.018, { bevel: 0.002 });
-  m.part('rearSight', [0, 0.13, 0.085], () => {
-    m.use(F.steelDark);
-    m.box(0.02, 0.012, 0.014, 0.0012);
-    m.at([0, 0.008, 0], null, () => m.pipe(0.0064, 0.003, 0.004, 16));
+  // Grip stations run up the hand, the backstrap broadening into the stock.
+  m.at([0, 0, 0], [-Math.PI / 2, 0, 0], () => {
+    m.use(GRAPHITE);
+    m.loft([section(-122, 16, -44, -107), section(-117, 19, -41, -109),
+      section(-106, 18, -42, -101), section(-78, 18, -35, -96), section(-54, 19, -27, -90),
+      section(-32, 18, -25, -80), section(-22, 17, -23, -79), section(-9, 19, -20, -87),
+      section(5, 22, -15, -109), section(18, 22, -12, -122)], { capStart: true, capEnd: true });
+    m.use(F.rubber);
+    m.loft([section(-127, 16, -45, -105), section(-124, 19, -41, -109), section(-117, 19, -41, -109)], { capStart: true });
   });
-  // Front post on a tower clamped to the barrel, at the same height as the rear aperture.
-  m.use(F.steelDark);
-  m.at([0, BORE + 0.016, -0.47], null, () => m.box(0.028, 0.014, 0.024, 0.002, 0.004));
-  m.at([0, 0.106, -0.47], null, () => {
-    m.side(poly([[0.012, -0.036], [0.007, 0.022, 0.002], [-0.007, 0.022, 0.002], [-0.012, -0.036]], 0.001), 0.008, { bevel: 0.0008 });
-    m.mirror(() => m.at([0.009, 0.014, 0], null, () => m.box(0.0024, 0.02, 0.012, 0.0008)));
-  });
-  m.glow('sight', () => m.at([0, 0.13, -0.4645], null, () => m.box(0.0018, 0.006, 0.0006, 0)));
-  // Handguard under the barrel, where the off hand holds the climb down.
-  m.use(F.polymer);
-  m.at([0, 0.02, -0.29], null, () => m.box(0.044, 0.04, 0.18, 0.004, 0.01));
+  m.use(SLATE);
+  m.loft([section(137, 24, 84, 17), section(155, 26, 87, 19), section(180, 26, 87, 26),
+    section(224, 24, 86, 30), section(280, 23, 85, 25), section(337, 24, 85, 12),
+    section(373, 25, 84, -3), section(392, 25, 82, -6)], { capEnd: true });
+  m.use(GRAPHITE);
+  m.loft([section(140, 25, 88, 17), section(147, 27, 89, 16), section(154, 26, 87, 18)], { capStart: true });
+  m.loft([section(168, 18, 86, 68), section(195, 24, 92, 65), section(221, 25, 93, 64),
+    section(331, 24, 92, 64), section(358, 22, 89, 64), section(373, 16, 84, 67)], { capStart: true, capEnd: true });
   m.use(F.rubber);
+  m.loft([section(390, 25, 82, -6), section(395, 27, 84, -9), section(407, 27, 83, -9),
+    section(413, 23, 80, -6)], { capEnd: true });
   m.mirror(() => {
-    for (let i = 0; i < 5; i++) m.at([0.0225, 0.02, -0.225 - i * 0.032], null, () => m.box(0.002, 0.03, 0.018, 0.0008));
+    m.use(F.black);
+    m.at([0.024, 0.03, 0.367], null, () => m.side(slot(-0.009, -0.003, 0.008, 0.003, 0.004), 0.004, { bevel: 0.001 }));
+  });
+  // Swept carry handle with an open sight channel and reinforced feet.
+  m.use(GRAPHITE);
+  m.side(poly([[0.133, 0.083], [0.094, 0.124, 0.013], [-0.11, 0.124, 0.012], [-0.158, 0.082],
+    [-0.121, 0.082], [-0.1, 0.108, 0.009], [0.076, 0.108, 0.009], [0.093, 0.082]], 0.004),
+    0.026, { bevel: 0.003 });
+  m.mirror(() => {
+    m.use(SLATE);
+    m.at([0.0128, 0.116, 0], null, () => m.side(slot(-0.106, 0, 0.09, 0, 0.003), 0.002, { bevel: 0.0007 }));
+  });
+  aperture(m, 0.138, 0.085, 0.016, 0.00185);
+  m.use(BLUE);
+  m.at([0, BORE, -0.47], null, () => {
+    m.lathe([[0.018, 0.019], [0.024, 0.014], [0.024, -0.012], [0.019, -0.015]], 24);
+    m.side(poly([[0.037, 0.018], [0.012, 0.066, 0.005], [-0.008, 0.073, 0.004], [-0.018, 0.018]], 0.002),
+      0.012, { holes: [poly([[0.023, 0.026], [0.006, 0.058], [-0.003, 0.059], [-0.008, 0.026]], 0.003)], bevel: 0.001 });
+    m.at([0, 0.071, 0.003], null, () => m.front(slot(-0.009, -0.003, 0.009, -0.003, 0.004), 0.016, { bevel: 0.001 }));
+    m.mirror(() => m.at([0.009, 0.075, 0.003], [0, 0, -0.23], () => m.side(slot(0, -0.007, 0, 0.009, 0.003), 0.003, { bevel: 0.0007 })));
+    m.at([0, 0.076, 0.0055], [-Math.PI / 2, 0, 0], () => m.cyl(0.0027, 0.014, 12, 0.0004));
+    m.glow('sight', () => m.at([0, 0.083, 0.0055], null, () => m.cyl(0.0019, 0.005, 12, 0)));
+  });
+}
+
+/** Hollow roll over two stamped cheeks. The cut-outs expose the barrel. */
+function jacket(m: Mesher): void {
+  const rear = -0.21, nose = -0.484, r = 0.022, slots = 8, height = 0.0105;
+  const step = (rear - nose - 0.018) / slots;
+  const holes = Array.from({ length: slots }, (_, i) => {
+    const z = rear - 0.009 - (i + 0.5) * step;
+    const run = step * 0.39 - height / 2;
+    return slot(z - run, 0.001, z + run, 0.001, height / 2, 4);
+  });
+  m.use(BLUE);
+  m.lathe([[r - 0.002, rear], [r, rear], [r, nose], [r - 0.002, nose]], 20, { a0: Math.asin(0.008 / r), a1: Math.PI - Math.asin(0.008 / r), chamfer: 0.0005 });
+  // Only the upper sweep above the windows remains curved.
+  m.mirror(() => {
+    m.at([Math.sqrt(r * r - 0.008 ** 2) - 0.001, 0, 0], null, () => m.side(rect(nose, -0.008, rear, 0.009, 0.002), 0.0022, { holes, bevel: 0.0005 }));
   });
 }
 
 function barrel(m: Mesher): void {
   m.at([0, BORE, 0], null, () => {
     m.use(F.barrel);
-    m.lathe([[0.0125, FRONT, 0], [0.0125, -0.52, 0]], 20);
-    // A slotted shroud over the top half, the barrel showing through.
-    m.use(F.steelDark);
-    m.at([0, 0, -0.36], null, () => m.lathe([[0.019, 0.15, 0], [0.019, -0.15, 0]], 24, { a0: -0.15, a1: Math.PI + 0.15 }));
-    m.use(F.black);
-    m.mirror(() => {
-      for (const [y, x] of [[0.012, 0.014], [0.0185, 0.004]] as const) {
-        m.at([x, y, -0.36], [0, 0, 0], () => {
-          for (let i = 0; i < 6; i++) m.at([0, 0, -0.12 + i * 0.048], null, () => m.box(0.004, 0.003, 0.03, 0));
-        });
-      }
-    });
-    // The brake: a square block with three big ports a side, wide enough to see the flash come out of them.
+    m.lathe([[0.017, FRONT + 0.01], [0.017, -0.227], [0.014, -0.25], [0.014, -0.51]], 26);
+    jacket(m);
+    // Round, three-port compensator. The two webs leave daylight on the sides.
     m.use(F.barrelBlack);
-    m.at([0, 0, -0.548], null, () => m.box(0.036, 0.034, 0.058, 0.003, 0.006));
-    m.use(F.black);
-    m.mirror(() => {
-      for (let i = 0; i < 3; i++) m.at([0.0182, 0, -0.528 - i * 0.017], null, () => m.box(0.0012, 0.02, 0.01, 0));
+    m.lathe([[0.014, -0.495], [0.02, -0.501], [0.02, -0.515], [0.011, -0.515], [0.01, -0.51], [0, -0.51]], 26);
+    for (const z of [-0.532, -0.551, MUZZLE + 0.004]) {
+      m.at([0, 0, z], null, () => m.pipe(0.02, 0.0105, 0.008, 26));
+    }
+    m.use(BLUE);
+    for (const roll of [0, Math.PI]) m.at([0, 0, -0.54], [0, 0, roll], () => {
+      m.front(poly([[-0.015, 0.013], [-0.009, 0.018], [0.009, 0.018], [0.015, 0.013]], 0.002), 0.061, { bevel: 0.00075 });
     });
-    m.lathe([[0.012, MUZZLE + 0.0005, 0], [0.011, MUZZLE + 0.03, 0], [0, MUZZLE + 0.031, 0]], 16);
   });
+  m.use(GRAPHITE);
+  const rings = [section(-392, 19, 0, -23), section(-385, 26, 0, -34), section(-377, 27, 0, -36)];
+  for (let i = 0; i < 7; i++) {
+    const z = -368 + i * 22;
+    rings.push(section(z, 25, 0, -31), section(z + 5, 23, 0, -28), section(z + 16, 25, 0, -32));
+  }
+  rings.push(section(-210, 27, 0, -34), section(-197, 25, 0, -30));
+  m.at([0, 0.028, 0], null, () => m.loft(rings, { capStart: true, capEnd: true }));
+  m.use(SLATE);
+  m.at([0, 0.03, -0.293], null, () => m.side(rect(-0.092, -0.009, 0.094, 0.014, 0.009), 0.048, { bevel: 0.003 }));
 }
 
 function drum(m: Mesher): void {
-  // Part space: origin at the mouth of the well. The drum hangs below on a neck, its axle along the bore and its winding
-  // face toward the shooter. (It faced left, its axle across the gun, until 2026-11-16.)
   m.part('drum', [0, 0.004, DRUM_Z], () => {
-    m.use(F.steelDark);
-    // The neck that feeds into the gun.
-    m.at([0, -0.022, 0], null, () => m.box(0.03, 0.04, 0.05, 0.002, 0.004));
-    m.at([0, DRUM_Y, 0], [0, Math.PI, 0], () => {
-      m.use(F.parkerized);
-      m.lathe([[DRUM_R - 0.006, DRUM_W / 2, 0], [DRUM_R, DRUM_W / 2 - 0.004], [DRUM_R, -DRUM_W / 2 + 0.004], [DRUM_R - 0.006, -DRUM_W / 2, 0]], 40, { chamfer: 0.0016 });
-      // Pressed rings on the face, and the winding key in its middle.
+    m.use(F.blued);
+    m.at([0, -0.014, 0], null, () => m.top(rect(-0.019, -0.03, 0.019, 0.03, 0.006), 0.054, { bevel: 0.003 }));
+    m.at([0, DRUM_Y, 0], null, () => {
+      const h = DRUM_W / 2;
+      // Corrugated pressed shell between two rolled rims.
+      m.use(BLUE);
+      m.surface(96, 4, (u, v, out) => {
+        const a = u * Math.PI * 2;
+        const r = DRUM_R - 0.004 + Math.cos(16 * a) * 0.002 * Math.sin(v * Math.PI);
+        out.set(Math.cos(a) * r, Math.sin(a) * r, (v - 0.5) * DRUM_W);
+      }, { wrapU: true });
+      for (const side of [0, Math.PI]) m.at([0, 0, 0], [0, side, 0], () => {
+        m.use(PARK);
+        m.lathe([[0, h], [0.022, h], [0.029, h - 0.003], [0.055, h - 0.003], [0.059, h],
+          [0.067, h], [0.07, h + 0.002], [0.076, h + 0.002], [DRUM_R, h], [DRUM_R, h - 0.006], [0.073, h - 0.009]], 40, { chamfer: 0.0007 });
+        m.use(F.blued);
+        m.at([0, 0, h], null, () => m.cyl(0.022, 0.009, 26));
+        for (let i = 0; i < 8; i++) {
+          const a = Math.PI * i / 4;
+          m.at([0, 0, 0], [0, 0, a], () => {
+            m.use(BLUE);
+            m.at([0.042, 0, h - 0.003], null, () => m.front(slot(-0.012, 0, 0.012, 0, 0.004), 0.005, { bevel: 0.0015 }));
+            m.at([0.063, 0, h], null, () => screw(m, 0.0028));
+          });
+        }
+      });
       m.use(F.steelDark);
-      for (const side of [1, -1]) {
-        m.at([0, 0, (side * DRUM_W) / 2], null, () => {
-          m.lathe([[DRUM_R - 0.006, 0.001, 0], [DRUM_R - 0.006, -0.001], [0.03, -0.001], [0.03, 0.001, 0]], 36, { chamfer: 0.0005 });
-          m.lathe([[0.026, side * 0.004, 0], [0.026, 0], [0.018, 0], [0.018, side * 0.004, 0]], 24, { chamfer: 0.0008 });
+      m.at([0, 0, h + 0.005], null, () => m.cyl(0.012, 0.009, 24));
+      m.at([0, 0, h + 0.01], [0, 0, -0.35], () => m.front(slot(-0.018, 0, 0.018, 0, 0.004), 0.007, { bevel: 0.0015 }));
+      m.at([0, 0.062, h + 0.0004], null, () => m.decal('drum20', 0.043, 0.007, 0xe1c77b));
+      for (const [part, color] of [['dartDrum', DART], ['dragonDrum', DRAGON]] as const) {
+        m.part(part, [0, 0, 0], () => {
+          m.use(color);
+          m.lathe([[0.0783, h - 0.001], [0.0783, h - 0.005]], 40);
+          m.lathe([[0.0783, -h + 0.005], [0.0783, -h + 0.001]], 40);
         });
       }
-      m.at([0, 0, -DRUM_W / 2 - 0.006], null, () => knurl(m, 0.012, 0.008, F.steel, 18, 0.0006));
-      m.use(F.steel);
-      m.at([0, 0, -DRUM_W / 2 - 0.012], null, () => m.box(0.03, 0.006, 0.004, 0.0012));
-      // Ribs around the rim.
-      m.use(F.parkerized);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        m.at([Math.cos(a) * (DRUM_R + 0.001), Math.sin(a) * (DRUM_R + 0.001), 0], [0, 0, a], () => m.box(0.003, 0.006, DRUM_W - 0.012, 0.0008));
-      }
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + 0.2;
-        m.at([Math.cos(a) * (DRUM_R - 0.012), Math.sin(a) * (DRUM_R - 0.012), -DRUM_W / 2 - 0.0006], [Math.PI, 0, 0], () => rivet(m, 0.0018));
-      }
     });
-    m.at([0, DRUM_Y + 0.052, DRUM_W / 2 + 0.0022], null, () => m.decal('drum20', 0.05, 0.008, 0xd8c35a));
   });
 }
 
@@ -178,24 +228,20 @@ function buildThresher(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   furniture(m);
   barrel(m);
   drum(m);
-  // Low-profile open reflex sight (`thresherDot`) on a saddle mount atop the carry handle.
-  m.part('rmrBase', [0, 0.124, -0.02], () => {
-    m.use(F.anodized);
-    m.at([0, 0.0022, 0], null, () => m.box(0.024, 0.0052, 0.044, 0.001));
-    m.mirror(() => screwX(m, 0.0126, 0.0022, 0.004, 1, 0.002, F.steelDark));
-  });
-  const dotLook = openReflex(m, [0, 0.1282, -0.02], {
-    name: 'rmr', scale: 1.18, relief: 0.25, finish: F.anodized, accent: F.steelDark,
-  });
-
+  const dotLook = reflex(m, 0.124, -0.02, 0.004, GRAPHITE, F.steelDark);
   m.part('bolt', [0.0228, 0.06, -0.06], () => {
-    m.use(F.steel);
-    m.box(0.004, 0.018, 0.074, 0.0008);
-  });
-  m.part('charge', [-0.0256, 0.07, -0.12], () => {
     m.use(F.steelDark);
-    m.at([0.002, 0, 0], null, () => m.box(0.004, 0.008, 0.018, 0.0008));
-    m.at([-0.009, 0, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0048, 0.016, 10));
+    m.side(rect(-0.048, -0.016, 0.054, 0.014, 0.005), 0.0038, { bevel: 0.001 });
+    m.use(F.blued);
+    m.at([0.0019, 0.003, 0], null, () => m.side(slot(-0.04, 0, 0.02, 0, 0.002), 0.001, { bevel: 0.0004 }));
+    screwX(m, 0.002, -0.006, -0.028, 1, 0.003);
+  });
+  m.part('charge', [-0.0256, 0.068, -0.12], () => {
+    m.use(BLUE);
+    m.at([0, 0, 0], [0, -Math.PI / 2, 0], () => {
+      m.lathe([[0, 0.023], [0.007, 0.023], [0.007, 0.016], [0.005, 0.012], [0.005, -0.006]], 20);
+      screw(m, 0.003);
+    });
   });
   m.part('trigger', [0, -0.0075, -0.002], () => {
     m.use(F.steelDark);
@@ -203,8 +249,8 @@ function buildThresher(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   });
 
   // The shop's weapon light and laser sight (weapons/mods.ts), hidden until fitted. Opposite flanks at the handguard's front.
-  weaponLight(m, [-0.037, 0.035, -0.3395], -Math.PI / 2);
-  weaponLam(m, [0.037, 0.035, -0.3395], Math.PI / 2);
+  sideMount(m, [-0.039, 0.035, -0.352], false);
+  sideMount(m, [0.039, 0.035, -0.352], true);
   const model = new Model(m, kit.mats, {
     glows: { sight: [0xff6a2a, 6], dot: OPTIC_GLOWS.dot, torch: TORCH, laser: LASER_GLOW },
     screens: { ammo: [240, 28] },
@@ -217,7 +263,7 @@ function buildThresher(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   // The palm on the drum's left rim, fingers forward round it.
   model.grasp('drumHold', [-DRUM_R - 0.006, DRUM_Y + 0.01, 0.0], [1, 0.15, 0], [0, -0.3, -0.95], 'drum');
   model.hand('chargeHold', [-0.022, 0.0, 0.004], [-0.5, -0.2, -0.8], [0.8, -0.3, -0.5], 'charge');
-  return { model, dotLook: { ...dotLook, also: 'rmrBase' } };
+  return { model, dotLook };
 }
 
 function clip(a: Anim): void {
@@ -297,6 +343,8 @@ export function thresherDef(kit: Kit): ViewDef {
   const { model, dotLook } = buildThresher(kit);
   return {
     mods: {
+      thresherFlechette: { part: 'dartDrum' },
+      thresherDragon: { part: 'dragonDrum' },
       thresherDot: dotLook,
       thresherLight: { part: 'light' },
       thresherLam: { part: 'lam', laser: 'lam' },

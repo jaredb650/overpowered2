@@ -8,6 +8,7 @@ const spin = new Quaternion();
 const attached = new Vector3();
 const tumble = new Vector3(0.83, 0.52, 0.2).normalize();
 const gravity = 2.7;
+const darts = new Set<Shape>(['flechette', 'needle', 'bodkin', 'bodkinTungsten', 'sabot', 'auger', 'tungsten', 'scab']);
 
 /** Invert BulletCam.sample's 0.99t + 5t². At 0.4 s (1.196 m) the acceleration ends. */
 export function impactAge(depth: number): number {
@@ -74,7 +75,7 @@ export class BulletImpact {
       return stop;
     }
     const facing = -this.normal.dot(dir);
-    const dart = kind === 'flechette' || kind === 'sabot';
+    const dart = darts.has(kind);
     this.depth = plate ? 0.004 : (kind === 'pellet' ? 0.023 : dart ? 0.088 : 0.058) * (0.48 + 0.52 * facing);
     this.exitAge = plate ? 0.038 : 0.065 + this.depth * 1.6;
     if (!plate && (dart || facing > 0.85)) {

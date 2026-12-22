@@ -17,11 +17,11 @@ describe('bullet camera terminal motion', () => {
     const physics = { raycast } as unknown as PhysicsSystem;
     const hit = new BulletImpact(point, normal);
     hit.exitDepth = depth;
-    expect(hit.resolve('round', dir, 12, 12, physics)).toBeCloseTo(13.4);
+    expect(hit.resolve('rifle', dir, 12, 12, physics)).toBeCloseTo(13.4);
     expect(hit.outcome).toBe('through');
-    const cam = BulletCam.replay(origin, point, dir, 0.22, () => true, [], true)!;
+    const cam = BulletCam.replay(origin, point, dir, 0.22, () => true, 1, undefined, [], true)!;
     expect(cam.sample(cam.contact + hit.exitAge).travel).toBeCloseTo(12 + depth, 6);
-    expect(hit.resolve('round', dir, 12, 23, physics)).toBe(23);
+    expect(hit.resolve('rifle', dir, 12, 23, physics)).toBe(23);
     expect(raycast).toHaveBeenCalledOnce();
   });
 
@@ -33,10 +33,10 @@ describe('bullet camera terminal motion', () => {
     hit.recordExit(point, exit, arm);
     const raycast = vi.fn(() => null);
     const physics = { raycast } as unknown as PhysicsSystem;
-    expect(hit.resolve('round', dir, 12, 12, physics)).toBe(12);
+    expect(hit.resolve('rifle', dir, 12, 12, physics)).toBe(12);
     expect(hit.outcome).toBe('embed');
     expect(hit.depth).toBeCloseTo(0.12);
-    const cam = BulletCam.replay(origin, point, dir, 0.22, () => true, [], true)!;
+    const cam = BulletCam.replay(origin, point, dir, 0.22, () => true, 1, undefined, [], true)!;
     const nose = (age: number) => {
       hit.sample(pose, dir, age, 0.037);
       return pose.localToWorld(new Vector3(0, 0, 0.037));
@@ -48,7 +48,7 @@ describe('bullet camera terminal motion', () => {
     arm.position.y -= 0.4;
     arm.rotation.x = Math.PI / 2;
     expect(nose(0.6).distanceTo(arm.localToWorld(new Vector3(0, 0, -0.12)))).toBeLessThan(1e-6);
-    expect(hit.resolve('round', dir, 12, 20, physics)).toBe(20);
+    expect(hit.resolve('rifle', dir, 12, 20, physics)).toBe(20);
     expect(hit.outcome).toBe('through');
     expect(raycast).not.toHaveBeenCalled();
   });
@@ -56,14 +56,14 @@ describe('bullet camera terminal motion', () => {
   it('embeds a square stopped round in flesh and still rebounds from a plate', () => {
     const square = dir.clone().negate(), pose = new Object3D();
     const flesh = new BulletImpact(point, square);
-    flesh.resolve('round', dir, 12, 12, world);
+    flesh.resolve('rifle', dir, 12, 12, world);
     expect(flesh.outcome).toBe('embed');
     flesh.sample(pose, dir, 0.6, 0.037);
     expect(pose.position.z).toBeLessThan(point.z);
     const plate = new BulletImpact(point, square);
     plate.recordExit(point, point.clone().addScaledVector(dir, 0.12), new Object3D());
     plate.material = 'plate';
-    plate.resolve('round', dir, 12, 12, world);
+    plate.resolve('rifle', dir, 12, 12, world);
     expect(plate.outcome).toBe('rebound');
     expect(plate.velocity.dot(dir)).toBeLessThan(0);
   });
@@ -71,7 +71,7 @@ describe('bullet camera terminal motion', () => {
   it('penetrates oblique soft tissue, flattens, comes back through the entry, tumbles and drops', () => {
     const p = point.clone(), n = normal.clone(), hit = new BulletImpact(p, n);
     p.setScalar(99); n.setScalar(0);
-    hit.resolve('round', dir, 12, 12, world);
+    hit.resolve('rifle', dir, 12, 12, world);
     const pose = new Object3D();
     hit.sample(pose, dir, hit.exitAge * 0.6, 0.037);
     expect(pose.position.z).toBeLessThan(point.z);
@@ -121,7 +121,7 @@ describe('bullet camera terminal motion', () => {
     cam.sample(cam.contact + 0.12);
     const ray = { origin, dir, impact: hit, contact: 12, stop: 12 };
     visual.beginFrame();
-    const fan = visual.place('pellet', cam, Array(139).fill(ray), false, 0.12);
+    const fan = visual.place('pellet', cam, Array(139).fill(ray), cam.contact + 0.12, undefined, false);
     expect((fan.children[0] as InstancedMesh).count).toBe(0);
     visual.follow([{ ...ray, kind: 'pellet', plane: 12, launch: 0 }], 0.8);
     const batch = visual.spentRounds()!.children[0] as InstancedMesh;

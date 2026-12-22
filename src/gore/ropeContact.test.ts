@@ -140,7 +140,7 @@ describe('loaded folds and near-camera contact', () => {
       expect(r.alive).toBe(true);
       expect(r.releasedAt).toBeGreaterThan(0.5);
       expect(blood.shed).toHaveBeenCalled();
-      poses.push([r.releasedAt, ...r.x, ...verts.array.slice(0, 189 * 3)]);
+      poses.push([r.releasedAt, ...r.x, ...verts.array.slice(0, verts.count / T.max * 3)]);
     }
     for (const pose of poses.slice(1)) {
       const max = Math.max(...pose.map((p, i) => Math.abs(p - poses[0]![i]!)));
@@ -198,7 +198,7 @@ describe('loaded folds and near-camera contact', () => {
     const r = place(i => v(0, 0.14, (i - 5) * T.segment).applyQuaternion(turn).add(at));
     step(130);
     expect(r.restAt).toBeGreaterThan(0);
-    const heights = Array.from({ length: 189 }, (_, i) => v().fromBufferAttribute(verts, i).sub(at).dot(normal) - 0.05);
+    const heights = Array.from({ length: verts.count / T.max }, (_, i) => v().fromBufferAttribute(verts, i).sub(at).dot(normal) - 0.05);
     expect(Math.min(...heights)).toBeGreaterThan(-0.001);
     expect(Math.min(...heights)).toBeLessThan(0.002);
     const old = point(r, 5);

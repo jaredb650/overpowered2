@@ -23,6 +23,7 @@ import { wetFields } from '../gore/wetBindings';
 import { propContacts } from '../gore/restProps';
 import { groups } from '../physics/Physics';
 import { Debris, type DebrisMat } from './debris';
+import { fitsPane, PiercedGlass, punctureAt, type GlassMark, type GlassUpdate } from './glassPane';
 import { Geo, type Mat } from './kit/geo';
 import type { BreakableSpec, BreakKind } from './map/spec';
 import type { NavGraph } from './nav';
@@ -264,6 +265,7 @@ interface Prop {
   readonly def: KindDef;
   readonly spec: BreakableSpec;
   readonly slot: number;
+  pierced?: PiercedGlass;
   hp: number;
   alive: boolean;
   sparking: boolean;
@@ -289,7 +291,8 @@ export interface PropLink {
   /** A guest: the host decides. This game guesses at its own hits and draws what the host says. */
   readonly guest: boolean;
   /** Guest: my round, blade or flame hit that one. */
-  hit(set: 'x' | 'b', id: number, amount: number, source: string): void;
+  hit(set: 'x' | 'b', id: number, amount: number, source: string, at?: THREE.Vector3): void;
+  pierced?(id: number | string, mark: GlassMark): void;
   /** Request a contact on a light prop. Predict only when the host can receive it. */
   requestBump(id: number, velocity: THREE.Vector3, rush: boolean): boolean;
   /** Guest: my blast reached the world here. */
@@ -464,7 +467,7 @@ export class Breakables {
   constructor(
     private readonly ctx: Ctx,
     specs: readonly BreakableSpec[],
-    material: (m: Mat) => THREE.Material,
+    private readonly material: (m: Mat) => THREE.Material,
     /** Hurts every world object in a radius: Objects.damageExplosivesInRadius. */
     private readonly onBlast: (center: THREE.Vector3, radius: number, damage: number, source: string) => void,
   ) {
@@ -529,7 +532,7 @@ export class Breakables {
     this.looksDirty = true;
     const l = this.looks.get(p.kind)!;
     _m.compose(p.p, p.q, p.s);
-    l.whole.set(p.slot, p.alive ? _m : null);
+    l.whole.set(p.slot, p.alive && !p.pierced ? _m : null);
     l.wreck?.set(p.slot, p.alive ? null : _m);
   }
 
@@ -598,7 +601,7 @@ export class Breakables {
       const dz = Math.max(0, Math.abs(_v.z) - hz);
       if (dx * dx + dy * dy + dz * dz <= r2) {
         if (this.net?.guest) this.net.hit('b', i, p.hp + 10, source);
-        this.hurt(p, p.hp + 10, source);
+        this.hurt(p, p.hp + 10, source, center);
         broken++;
       }
     }
@@ -606,19 +609,41 @@ export class Breakables {
   }
 
   /** A round, a blade or a flame on one prop. True if it was one. */
-  hit(collider: RAPIER.Collider | null, amount: number, source: string): boolean {
+  hit(collider: RAPIER.Collider | null, amount: number, source: string, at?: THREE.Vector3): boolean {
     const p = collider ? this.byCollider.get(collider.handle) : undefined;
     if (!p) return false;
     // Co-op guest: the host is told, and decides. What this hit breaks here is broken at once, as a guess.
-    if (this.net?.guest) this.net.hit('b', this.props.indexOf(p), amount, source);
-    this.strike(p, amount, source, this.ctx.player?.position);
+    if (this.net?.guest) this.net.hit('b', this.props.indexOf(p), amount, source, p.kind === 'pane' ? at : undefined);
+    this.strike(p, amount, source, this.ctx.player?.position, at);
     return true;
   }
 
   /** Co-op host: a guest's hit on prop `id`, from where that guest stands. */
-  hitById(id: number, amount: number, source: string, from: THREE.Vector3): void {
+  hitById(id: number, amount: number, source: string, from: THREE.Vector3, at?: THREE.Vector3): void {
     const p = this.props[id];
-    if (p?.alive) this.strike(p, amount, source, from);
+    if (p?.alive) this.strike(p, amount, source, from, at);
+  }
+
+  glassHoles(): GlassUpdate[] {
+    const holes: GlassUpdate[] = [];
+    this.props.forEach((p, id) => { if (p.pierced) holes.push([id, p.pierced.mark]); });
+    return holes;
+  }
+
+  adoptHole(id: number, mark: GlassMark | undefined, live: boolean): void {
+    const p = this.props[id];
+    if (!p?.alive || p.kind !== 'pane' || !p.collider) return;
+    const half = new THREE.Vector3(p.s.x / 2, p.s.y / 2, 0.02);
+    if (mark && !fitsPane(half, mark)) return;
+    if (p.pierced && mark?.every((value, i) => value === p.pierced!.mark[i])) return;
+    p.pierced?.dispose();
+    if (mark) {
+      p.pierced = new PiercedGlass(this.ctx, p.collider, this.root, this.material('glass'), p.p, p.q, half, mark, live);
+    } else {
+      p.pierced = undefined;
+      p.collider.setShape(new this.ctx.physics.R.Cuboid(half.x, half.y, half.z));
+    }
+    this.show(p);
   }
 
   /** A run sends a chair skidding. Only a committed slide or dash smashes fragile furnishings. */
@@ -643,7 +668,17 @@ export class Breakables {
     return true;
   }
 
-  private strike(p: Prop, amount: number, source: string, from: THREE.Vector3 | undefined): void {
+  private strike(p: Prop, amount: number, source: string, from: THREE.Vector3 | undefined, at?: THREE.Vector3): void {
+    if (p.kind === 'pane' && p.collider && !p.pierced && at && p.hp === p.def.hp && amount >= p.hp) {
+      const mark = punctureAt(p.p, p.q, _h.set(p.s.x / 2, p.s.y / 2, 0.02), at, amount, source);
+      if (mark) {
+        const id = this.props.indexOf(p);
+        this.adoptHole(id, mark, true);
+        if (this.net?.guest) this.net.guessed('b', id);
+        else this.net?.pierced?.(id, mark);
+        return;
+      }
+    }
     // Hits from a distance wait for the host's throw (`knockById`).
     if (p.kind === 'chair' && !this.net?.guest) {
       // Away from whoever is shooting: the player, near enough for anyone else.
@@ -652,7 +687,7 @@ export class Breakables {
       _w.normalize().multiplyScalar(Math.min(9, 2 + amount * 0.18)).setY(1.5 + Math.min(4, amount * 0.06));
       this.knock(p, _w);
     }
-    this.hurt(p, amount, source);
+    this.hurt(p, amount, source, at);
   }
 
   /**
@@ -666,7 +701,7 @@ export class Breakables {
       if (d2 > (radius + 0.4) ** 2) continue;
       const d = Math.sqrt(d2) - 0.4;
       const share = this.behindWall(p, center) ? BreakTuning.throughWall : 1;
-      this.hurt(p, amount * (1 - (Math.max(0, d) / radius) * 0.6) * p.def.blast * share, source);
+      this.hurt(p, amount * (1 - (Math.max(0, d) / radius) * 0.6) * p.def.blast * share, source, center);
     }
   }
 
@@ -747,7 +782,7 @@ export class Breakables {
     }
   }
 
-  private hurt(p: Prop, amount: number, source: string): void {
+  private hurt(p: Prop, amount: number, source: string, at?: THREE.Vector3): void {
     if (!p.alive || amount <= 0) return;
     p.hp -= amount;
     const d = p.def;
@@ -762,10 +797,10 @@ export class Breakables {
       return;
     }
     if (this.net?.guest) this.net.guessed('b', this.props.indexOf(p));
-    this.breakProp(p, source);
+    this.breakProp(p, source, at);
   }
 
-  private breakProp(p: Prop, source: string): void {
+  private breakProp(p: Prop, source: string, at?: THREE.Vector3): void {
     const { ctx } = this;
     const d = p.def;
     p.alive = false;
@@ -777,7 +812,9 @@ export class Breakables {
     const c = _v.set(0, d.cy * p.s.y, 0).applyQuaternion(p.q).add(p.p).clone();
     ctx.audio.play(d.sound, { position: c, pitch: d.pitch, pitchJitter: 0.08 });
     if (p.kind === 'pane') ctx.events?.emit?.('world:glassBreak', { position: c });
-    this.shatter(p, c);
+    this.shatter(p, c, at);
+    p.pierced?.dispose();
+    p.pierced = undefined;
     if (d.boom) this.boom(p, c, d.boom, source);
     if (d.boom?.fire || p.kind === 'monitor') {
       p.burnUntil = this.time + (p.kind === 'rack' ? BreakTuning.burn : p.kind === 'monitor' ? 3 : 8);
@@ -833,9 +870,10 @@ export class Breakables {
    * Guest: the props as the host has them, without a sound: a late guest walks into a room already wrecked, and a guess the host
    * never confirmed is put right (a prop this game broke that still stands on the host stands again).
    */
-  adopt(state: PropState): void {
+  adopt(state: PropState, holes: ReadonlyMap<number | string, GlassMark> = new Map()): void {
     const dead = new Set(state.dead);
     this.props.forEach((p, id) => {
+      if (p.pierced && (dead.has(id) || !holes.has(id))) this.adoptHole(id, undefined, false);
       if (dead.has(id) === !p.alive) return;
       if (p.alive) {
         p.alive = false;
@@ -870,7 +908,7 @@ export class Breakables {
   }
 
   /** What each kind throws when it goes. */
-  private shatter(p: Prop, c: THREE.Vector3): void {
+  private shatter(p: Prop, c: THREE.Vector3, at?: THREE.Vector3): void {
     const fx = this.ctx.fx;
     switch (p.kind) {
       case 'carton':
@@ -913,15 +951,25 @@ export class Breakables {
       }
       case 'pane': {
         const area = p.s.x * p.s.y;
-        fx.glassBreak?.(c, p.q, _h.set(p.s.x * 0.5, p.s.y * 0.5, 0.012));
+        _h.set(p.s.x * 0.5, p.s.y * 0.5, 0.012);
+        if (p.pierced) fx.glassBreak?.(c, p.q, _h, at, p.pierced.remaining);
+        else fx.glassBreak?.(c, p.q, _h, at);
         // The large shards tumble and can be kicked again. Start on the pane, even on skylights.
+        const local = _kick.subVectors(at ?? c, c).applyQuaternion(_qInv.copy(p.q).invert());
+        const through = local.z > 0 ? -1 : 1;
         const n = Math.min(7, Math.ceil(area * 2));
         const size = Math.min(0.17, 0.06 + area * 0.02);
         for (let i = 0; i < n; i++) {
-          _w.set(((i + 0.5) / n - 0.5) * p.s.x * 0.85, (Math.random() - 0.5) * p.s.y * 0.84, 0).applyQuaternion(p.q).add(c);
+          _w.set(((i + 0.5) / n - 0.5) * p.s.x * 0.85, (Math.random() - 0.5) * p.s.y * 0.84, 0);
+          _pVel.subVectors(_w, local).setZ(0);
+          const force = 1 / (1 + _pVel.length());
+          _pVel.normalize().multiplyScalar(2.4 * force);
+          _pVel.z = through * (i % 4 === 3 ? -1 : 1) * (1 + force * 4) * (0.5 + Math.random());
+          _pVel.applyQuaternion(p.q);
+          _pVel.y += Math.random() * 0.9;
+          _w.applyQuaternion(p.q).add(c);
           _h.set(size * (0.42 + Math.random() * 0.52), size * (0.78 + Math.random() * 0.64), 0.012);
           _q.setFromEuler(_e.set(0, 0, Math.random() * 6.283)).premultiply(p.q);
-          _pVel.set(Math.random() - 0.5, Math.random() * 1.4, (i % 2 ? 1 : -1) * (1 + Math.random() * 2)).applyQuaternion(p.q);
           this.debris.throw('glass', _w, _q, _h, _pVel, 13, 1.65);
         }
         break;
@@ -1103,6 +1151,7 @@ export class Breakables {
   }
 
   dispose(): void {
+    for (const p of this.props) p.pierced?.dispose();
     this.ctx.physics.radialListeners?.delete(this.hear);
     this.ctx.physics.bandListeners?.delete(this.hear);
     this.debris.dispose();
@@ -1113,6 +1162,8 @@ export class Breakables {
     this.burning.length = 0;
     for (const p of [...this.moving]) this.settle(p);
     for (const p of this.props) {
+      p.pierced?.dispose();
+      p.pierced = undefined;
       this.unstand(p, true);
       p.hp = p.def.hp;
       p.alive = true;

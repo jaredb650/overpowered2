@@ -44,13 +44,13 @@ const forceSoldier = (host, kind, at, attack, target) => host.evaluate(([kind, a
 }, [kind, at, attack, target]);
 
 const WEAPONS = [
-  { kind: 'trooper', attack: 'rifle', d: 12, begin: [['glint']], fire: [['flash', e => e.kind === 'enemy'], ['snd', snd('enemy_smg')]], proj: 'bullet' },
+  { kind: 'trooper', attack: 'rifle', d: 12, begin: [['glint']], fire: [['flash', e => e.kind === 'enemy'], ['snd', snd('enemy_rifle')]], proj: 'bullet' },
   { kind: 'gunner', attack: 'blast', d: 7, begin: [['glint'], ['snd', snd('smg_reload')]], fire: [['flash', e => e.kind === 'shotgun'], ['snd', snd('enemy_shotgun')]], proj: 'bullet', projCount: 8 },
-  { kind: 'brute', attack: 'machinegun', d: 14, begin: [['glint']], fire: [['flash', e => e.kind === 'minigun'], ['loop', snd('enemy_minigun_loop')]], proj: 'bullet', projCount: 20, seconds: 7 },
+  { kind: 'brute', attack: 'machinegun', d: 14, begin: [['glint']], fire: [['flash', e => e.kind === 'minigun'], ['snd', snd('elite_flail_shot')]], proj: 'bullet', projCount: 20, seconds: 7 },
   { kind: 'rocketeer', attack: 'rocket', d: 18, begin: [['laser'], ['snd', snd('autocannon_zoom')]], fire: [['flash', e => e.kind === 'rocket'], ['snd', snd('enemy_rocket_fire')]], proj: 'rocket', boom: true, seconds: 6 },
   { kind: 'sniper', attack: 'snipe', d: 30, begin: [['laser'], ['snd', snd('sniper_charge')], ['laserSolid']], fire: [['tracer', e => e.kind === 'snipe'], ['flash', e => e.kind === 'snipe'], ['snd', snd('sniper_fire')]], seconds: 6 },
   { kind: 'riot', attack: 'pistol', d: 10, begin: [['glint']], fire: [['flash'], ['snd', snd('enemy_pistol')]], proj: 'bullet' },
-  { kind: 'warden', attack: 'carbine', d: 10, begin: [['glint']], fire: [['flash'], ['snd', snd('enemy_pistol')]], proj: 'bullet' },
+  { kind: 'warden', attack: 'carbine', d: 10, begin: [['glint']], fire: [['flash'], ['snd', snd('enemy_rifle')]], proj: 'bullet' },
   { kind: 'trooper', attack: 'grenade', d: 12, begin: [['clip', e => e.clip === 'throw'], ['snd', snd('grenade_pin')]], fire: [['snd', snd('grenade_throw')]], proj: 'grenade', noZone: true, boom: true, seconds: 7 },
   { kind: 'trooper', attack: 'butt', d: 2, begin: [['clip', e => e.clip === 'attackHeavy']], fire: [['snd', snd('enemy_swing')]], hurt: 'melee', shove: true },
   { kind: 'riot', attack: 'bash', d: 2, begin: [['clip', e => e.clip === 'attackHeavy']], fire: [['snd', snd('enemy_swing')]], hurt: 'melee', shove: true },
@@ -90,7 +90,7 @@ export default async function (host, { sleep, outDir }) {
       const names = list => [...new Set(list.filter(e => e.p === 'begin').map(e => e.a))].sort();
       out.fight = { hostBegins: begins.length, matched, p50: behind[Math.floor(behind.length / 2)] ?? null, p95: behind[Math.floor(behind.length * 0.95)] ?? null,
         hostAttacks: names(h.log), guestAttacks: names(g.log), guest: g.seen, hurtOnGuest: g.ev.filter(e => e.k === 'hurt').length,
-        flashes: g.ev.filter(e => e.k === 'flash').length, bodies: g.ev.filter(e => e.k === 'proj').length, sounds: g.ev.filter(e => e.k === 'snd' && /^enemy_|sniper_fire|grenade_/.test(e.id)).length };
+        flashes: g.ev.filter(e => e.k === 'flash').length, bodies: g.ev.filter(e => e.k === 'proj').length, sounds: g.ev.filter(e => e.k === 'snd' && /^enemy_|sniper_fire|elite_flail_shot|grenade_/.test(e.id)).length };
       progress(`fight: ${matched}/${begins.length} attacks played on the guest, p50 +${out.fight.p50} p95 +${out.fight.p95} ms, ${out.fight.flashes} flashes, ${out.fight.bodies} bodies, ${out.fight.hurtOnGuest} hurts; attacks ${out.fight.hostAttacks.join(',')}`);
       check(begins.length >= 5, 'The wave attacked', begins.length);
       check(matched >= begins.length * 0.95, 'Every attack the host\'s men started was played on the guest', out.fight);

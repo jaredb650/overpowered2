@@ -11,7 +11,7 @@ export const MODEL_VERSION = 3;
 
 export type SectionName =
   | 'position' | 'normal' | 'color' | 'material' | 'uv' | 'skinIndex' | 'skinWeight'
-  | 'lod0' | 'lod1' | 'lod2' | 'caps' | 'chains';
+  | 'lod0' | 'lod1' | 'lod2' | 'caps' | 'chains' | 'helmetShards';
 
 export interface SectionRef {
   offset: number;

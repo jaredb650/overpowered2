@@ -30,6 +30,7 @@ export const CELL = {
   bulletMetal: 2,
   bulletGlass: 4,
   exit: 6,
+  bulletWood: 7,
   /** Round drops that fell or hit square on: clean, scalloped, crowned with spines, a gout of several. */
   drop: 8,
   /** Drops that came in at an angle, travelling along +X: a short oval, a tadpole, a long streak, a cluster of streaks. */
@@ -122,10 +123,12 @@ export function lipOf(cell: number, size: number): number {
 /** First cell and variant count per kind, for `decals.add`. */
 export const KIND_CELLS: Record<DecalKind, readonly [number, number]> = {
   bullet: [CELL.bulletConcrete, 2],
-  bulletMetal: [CELL.bulletMetal, 2],
+  bulletMetal: [CELL.bulletMetal, 1],
+  bulletDent: [CELL.bulletMetal + 1, 1],
+  bulletWood: [CELL.bulletWood, 1],
   bulletGlass: [CELL.bulletGlass, 2],
   bulletDirt: [CELL.bulletDirt, 1],
-  exit: [CELL.exit, 2],
+  exit: [CELL.exit, 1],
   scorch: [CELL.scorch, 3],
   soot: [CELL.soot, 2],
   grease: [CELL.grease, 2],

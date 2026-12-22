@@ -1876,8 +1876,10 @@ export class Executions {
       }
     }
     for (const c of sc.cues) {
-      if (!(c.t > lo && c.t <= t)) continue;
-      this.cue(run, c);
+      if (c.t > lo && c.t <= t) this.cue(run, c);
+      if ('mark' in c && c.stab?.withdrawAt !== undefined && c.stab.withdrawAt > lo && c.stab.withdrawAt <= t) {
+        this.mark(run, c, true);
+      }
     }
   }
 
@@ -1904,31 +1906,41 @@ export class Executions {
       else _d.subVectors(_c, ctx.player.eye).normalize();
       ctx.fx.bloodHit(_c, _d, c.amount);
     } else if ('mark' in c) {
-      if (!run.e.alive && !c.stab) return;
-      if (c.entry) victimPoint(run.char, c.entry.at, c.entry.off, _c);
-      else victimPoint(run.char, c.mark, undefined, _c);
-      if (c.dir) bodyDir(strokeYaw(run.scene, run.e.yaw), c.dir, _d).normalize();
-      else _d.subVectors(_c, ctx.player.eye).normalize();
-      const d = this.damage(run, c.type, regionOf(c.mark), _c, _d, 0, 0);
-      if (c.bone !== undefined) d.bone = c.bone;
-      if (c.stab) {
-        // The mark and the armour contact share a line. A short entry cannot reach a second plate behind the body.
-        if (run.e.alive) {
-          if (c.stab.through) run.api.burstStabPlates?.(d.point, d.dir);
-          else run.api.burstPlatesAlong?.(_a.copy(d.point).addScaledVector(d.dir, -0.08), _b.copy(d.point).addScaledVector(d.dir, 0.15), d.dir);
-        }
-        d.stab = {
-          blade: c.stab.blade,
-          through: c.stab.through,
-          snap: c.stab.snap,
-          edge: c.stab.edge ? bodyDir(run.e.yaw, c.stab.edge, new THREE.Vector3()).normalize() : undefined,
-        };
-      }
-      ctx.gore.wound(run.char, d, c.severity);
+      this.mark(run, c, false);
     } else if ('say' in c) {
       if (c.say === 'victim') { if (run.e.alive) victimLine(this.o, run.s, run.state); }
       else witnessLine(this.o, run.s, run.scene.id);
     } else run.scene.hooks?.cue?.(run.api, c.call);
+  }
+
+  private mark(run: Run, c: Extract<Cue, { mark: VictimPoint }>, withdraw: boolean): void {
+    const { ctx } = this.w;
+    if (!run.e.alive && !c.stab) return;
+    if (c.entry) victimPoint(run.char, c.entry.at, c.entry.off, _c);
+    else victimPoint(run.char, c.mark, undefined, _c);
+    if (c.dir) bodyDir(strokeYaw(run.scene, run.e.yaw), c.dir, _d).normalize();
+    else _d.subVectors(_c, ctx.player.eye).normalize();
+    if (c.stab && !run.energy) {
+      const out = c.stab.spurt ? bodyDir(run.e.yaw, c.stab.spurt, _a) : undefined;
+      ctx.fx.bloodStab?.(_c, _d, out);
+    }
+    if (withdraw) return;
+    const d = this.damage(run, c.type, regionOf(c.mark), _c, _d, 0, 0);
+    if (c.bone !== undefined) d.bone = c.bone;
+    if (c.stab) {
+      // The mark and the armour contact share a line. A short entry cannot reach a second plate behind the body.
+      if (run.e.alive) {
+        if (c.stab.through) run.api.burstStabPlates?.(d.point, d.dir);
+        else run.api.burstPlatesAlong?.(_a.copy(d.point).addScaledVector(d.dir, -0.08), _b.copy(d.point).addScaledVector(d.dir, 0.15), d.dir);
+      }
+      d.stab = {
+        blade: c.stab.blade,
+        through: c.stab.through,
+        snap: c.stab.snap,
+        edge: c.stab.edge ? bodyDir(run.e.yaw, c.stab.edge, new THREE.Vector3()).normalize() : undefined,
+      };
+    }
+    ctx.gore.wound(run.char, d, c.severity);
   }
 
   private readonly dmg: DamageInfo = { amount: 0, type: 'melee', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'execute_' };

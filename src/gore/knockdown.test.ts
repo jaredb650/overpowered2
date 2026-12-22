@@ -607,8 +607,17 @@ describe('fighting up', () => {
         for (let f = 0; f < 60 * 5 && !(reflex.phase === 'struggle' && reflex.progress >= 0.6); f++) frame(c);
         expect(reflex.phase, `heading ${x},${z}`).toBe('struggle');
         const top = shoulders(c);
+        const rag = ragOf(c);
         gore.ragdoll(c);
         expect(gore.downed(c)).toBeNull();
+        // The very next physics step must see the loss of support.
+        for (const part of rag.parts) {
+          const muscle = part.muscle!;
+          if (muscle.role !== 'arm' && muscle.role !== 'leg') continue;
+          expect(muscle.gain).toBe(1);
+          expect(part.body.gravityScale()).toBeCloseTo(rag.gravity, 5);
+          if (muscle.role === 'arm') expect(muscle.drive).toBeLessThanOrEqual(ReflexTuning.slumpArm);
+        }
         MuscleState.onLift = () => lifts++;
         // A corpse now: nothing stands it up.
         for (let f = 0; f < 30; f++) frame(null);

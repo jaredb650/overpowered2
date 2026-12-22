@@ -25,7 +25,7 @@ import { isSound } from '../index';
 import { SCENES } from '../registry';
 import { checkScene, victimPoint, type Cue, type HandKey, type SceneApi, type V3 } from '../scene';
 import knife, {
-  BLADE_IN_WRIST, BLADE_LEN, DRAW, GAP_OUT, GAP_THRUST, GAP_WIND, GAP_WRENCH, GRAB, GRIP, GUARD_IN_WRIST, GUARD_Z,
+  BLADE_IN_WRIST, BLADE_LEN, CLEAR, DRAW, GAP_OUT, GAP_THRUST, GAP_WIND, GAP_WRENCH, GRAB, GRIP, GUARD_IN_WRIST, GUARD_Z,
   HOLD_END, KILL, LENGTH, LIFT_HOLD, LIFT_THRUST, RIPOUT, SHOVE_DIST, STAB_OFF, THRUST, TIP_IN_WRIST, TIP_Z, WINDUP,
   WINDUP_APEX, WRENCH, YANK, clipBlade, guardGap, held, restoreBlade,
 } from './knife';
@@ -501,6 +501,8 @@ describe('the knife scene on the real Outpost', () => {
     it(`${surrendered ? 'kneeling' : 'standing'}: one slash kill by execute_knife at KILL, blood & sounds at thrust and rip-out, fling on kill, free at LENGTH (S1, S12, S16, S17)`, () => {
       const g = game();
       const s = g.man(surrendered);
+      const spurts: number[] = [];
+      g.ctx.fx.bloodStab = () => spurts.push(g.now());
       g.run(0.3);
       const kills: { t: number; k: KillEvent }[] = [];
       const ends: number[] = [];
@@ -528,7 +530,11 @@ describe('the knife scene on the real Outpost', () => {
       expect(d.region).toBe('chest');
       expect(g.flings.length).toBe(1);
       expect(g.flings[0]!.y).toBeGreaterThan(0);
-      // Blood at thrust and violent rip-out.
+      // One spurt at entry and one as the tip leaves. No extra pulse on the wrench.
+      expect(guardGap(CLEAR)).toBeCloseTo(BLADE_LEN, 6);
+      expect(spurts).toHaveLength(2);
+      expect(Math.abs(spurts[1]! - CLEAR)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+      expect(Math.abs(spurts[0]! - THRUST)).toBeLessThanOrEqual(1 / 60 + 1e-6);
       expect(g.bloods.some(t => Math.abs(t - THRUST) <= 1 / 60 + 1e-6)).toBe(true);
       expect(g.bloods.some(t => Math.abs(t - (HOLD_END + 0.02)) <= 1 / 60 + 1e-6)).toBe(true);
       // Sounds within a frame of their keyed times (S16).

@@ -103,7 +103,7 @@ function maxLuminance(geometry: THREE.BufferGeometry): number {
 }
 
 describe('all-armor shattering (PlateDebris)', () => {
-  it('shatters helmets into 2–3 curved dome shards with darker liner underside, or launches intact when shatter does not trigger', () => {
+  it('shatters fallback head plates into 2–3 pieces with darker backing, or launches intact when shatter does not trigger', () => {
     const { ctx, scene } = makeCtx();
     const debris = new PlateDebris(ctx);
     const dir = new THREE.Vector3(0, 0.2, 1).normalize();
@@ -143,7 +143,7 @@ describe('all-armor shattering (PlateDebris)', () => {
     expect(debris.activeCount).toBe(1);
     debris.clear();
 
-    // Helmet shard geometry includes both painted outer shell and noticeably darker matte liner underside, cached per spec.
+    // Fallback plate geometry includes both painted outer face and darker backing, cached per spec.
     const shards = plateShards(HELMET_SPEC, 3);
     expect(shards).toHaveLength(3);
     expect(plateShards(HELMET_SPEC, 3)).toBe(shards);

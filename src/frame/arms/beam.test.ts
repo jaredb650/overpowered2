@@ -11,7 +11,7 @@ import type { MechKind } from '../../progression/callins/link';
 import { ModelBuilder } from '../../progression/modelkit';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import type { Raycaster } from '../../weapons/penetration';
-import { activeRedBeamCount, stepRedBeamPool } from '../../fx/recipes/redBeam';
+import { acquireRedBeamSlot, activeRedBeamCount, poseFrameBeam, poseRedBeamSlot, stepRedBeamPool } from '../../fx/recipes/redBeam';
 import { BEAM_ARM } from '../models/beam';
 import { BEAM_PLUGIN, makeBeamTrace, RED_BEAM, RedBeamArmGun, RedBeamClock, traceBeamSegments } from './beam';
 import type { Arm, ArmUpdateContext, Sight } from './types';
@@ -290,7 +290,7 @@ describe('RedBeamClock', () => {
     expect(c.charge).toBeCloseTo(0.5, 2);
   });
 
-  it('fires for 1.0 s on full-charge release and then enters a 9.0 s cooldown', () => {
+  it('fires for 2.0 s on full-charge release and then enters a 9.0 s cooldown', () => {
     const c = new RedBeamClock();
     c.update(RED_BEAM.chargeTime, true);
     expect(c.charge).toBe(1);
@@ -301,13 +301,13 @@ describe('RedBeamClock', () => {
     expect(c.firing).toBe(true);
     expect(c.walkSpeedMult).toBe(1);
 
-    // Still firing at 0.95 s.
-    c.update(0.95, false);
+    // Still firing at 1.95 s.
+    c.update(1.95, false);
     expect(c.firing).toBe(true);
     expect(c.onCooldown).toBe(false);
 
-    // Completes 1.0 s beam and enters 9.0 s cooldown.
-    c.update(0.06, false);
+    // Completes 2.0 s beam and enters 9.0 s cooldown.
+    c.update(0.05, false);
     expect(c.endedBeamNow).toBe(true);
     expect(c.firing).toBe(false);
     expect(c.onCooldown).toBe(true);
@@ -362,19 +362,34 @@ describe('traceBeamSegments (3-wall pierce & 180 m max range)', () => {
 });
 
 describe('RedBeamArmGun combat, HUD, recoilMult, silence/reset, and co-op remoteNews', () => {
-  it('vaporizes regular enemies, ignites survivors at ~2.4 m outer edge, and hits bosses for 900 once via bossHit', () => {
-    const grunt = makeEnemy(1, 0.3, -25, { isBoss: false, health: 120 });
-    const edgeSurvivor = makeEnemy(2, 1.8, -30, { isBoss: false, health: 120 });
+  it('triples the Frame column without enlarging the muzzle or other users of the shared beam pool', () => {
+    const { ctx } = makeHarness();
+    const slot = acquireRedBeamSlot(ctx)!;
+    const from = new THREE.Vector3();
+    const to = new THREE.Vector3(0, 0, -60);
+    poseFrameBeam(slot, ctx, from, to, 0, true);
+    expect(slot.sheath.scale.x).toBeCloseTo(2.1);
+    expect(slot.coreCyl.scale.x).toBeCloseTo(0.84);
+    const muzzle = slot.muzzleOrb.scale.x;
+    poseRedBeamSlot(slot, ctx, from, to, 1, 1, true);
+    expect(slot.sheath.scale.x).toBeCloseTo(0.7);
+    expect(slot.coreCyl.scale.x).toBeCloseTo(0.28);
+    expect(slot.muzzleOrb.scale.x).toBe(muzzle);
+  });
+
+  it('vaporizes regular enemies, ignites survivors at ~3.8 m outer edge, and hits bosses for 900 once via bossHit', () => {
+    const grunt = makeEnemy(1, 2.0, -25, { isBoss: false, health: 120 });
+    const edgeSurvivor = makeEnemy(2, 3.7, -30, { isBoss: false, health: 120 });
     const safeBystander = makeEnemy(3, 4.0, -30, { isBoss: false, health: 120 });
     const boss = makeEnemy(4, 0, -45, { isBoss: true, health: 4000 });
 
     const h = makeHarness({ enemies: [grunt, edgeSurvivor, safeBystander, boss] });
     const gun = BEAM_PLUGIN.create(h.ctx) as RedBeamArmGun;
 
-    // Charge to full (1.6 s) and release to fire the full 1.0 s beam.
+    // Charge to full (1.6 s) and release to fire the full 2.0 s beam.
     gun.update(1.6, h.makeUpdate({ held: true }));
     gun.update(DT, h.makeUpdate({ held: false }));
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 125; i++) {
       h.time.elapsed += DT;
       gun.update(DT, h.makeUpdate({ held: false }));
     }
@@ -386,14 +401,14 @@ describe('RedBeamArmGun combat, HUD, recoilMult, silence/reset, and co-op remote
     expect(gruntHits[0]!.info.amount).toBe(9999);
     expect(gruntHits[0]!.info.vaporize).toBe(true);
 
-    // Boss took exactly 900 damage ONCE across all ~12 beam ticks (via bossHit), and caught fire.
+    // Boss took exactly 900 damage ONCE across the entire beam (via bossHit), and caught fire.
     const bossHits = h.damages.filter(d => d.enemy === boss);
     expect(bossHits.length).toBe(1);
     expect(bossHits[0]!.info.amount).toBe(900);
     expect(boss.health).toBe(3100);
     expect(h.afflictions.some(a => a.enemy === boss && a.kind === 'burn')).toBe(true);
 
-    // Outer edge survivor (~1.8 m <= 2.4 m) was NOT vaporized, and was set on fire.
+    // Outer edge survivor (3.7 m) was NOT vaporized, and was set on fire.
     expect(edgeSurvivor.alive).toBe(true);
     expect(h.damages.filter(d => d.enemy === edgeSurvivor).length).toBe(0);
     expect(h.afflictions.some(a => a.enemy === edgeSurvivor && a.kind === 'burn')).toBe(true);
@@ -402,11 +417,37 @@ describe('RedBeamArmGun combat, HUD, recoilMult, silence/reset, and co-op remote
     expect(h.damages.filter(d => d.enemy === safeBystander).length).toBe(0);
     expect(h.afflictions.some(a => a.enemy === safeBystander)).toBe(false);
 
-    // Emitted co-op wire note `beam` with [mx, my, mz, ex, ey, ez, 1.0].
+    // Emitted co-op wire note `beam` with [mx, my, mz, ex, ey, ez, 2.0].
     expect(h.news.length).toBe(1);
     expect(h.news[0]!.kind).toBe('beam');
     expect(h.news[0]!.values.length).toBe(7);
-    expect(h.news[0]!.values[6]).toBe(1.0);
+    expect(h.news[0]!.values[6]).toBe(2.0);
+  });
+
+  it('kicks hard on release, keeps shaking and hitting through the extended blast, then stops', () => {
+    const target = makeEnemy(1, 5, -30);
+    const h = makeHarness({ enemies: [target] });
+    const shake = vi.spyOn(h.ctx.camera, 'addTrauma');
+    const gun = new RedBeamArmGun(h.ctx);
+    gun.update(1.6, h.makeUpdate({ held: true }));
+    shake.mockClear();
+    gun.update(DT, h.makeUpdate());
+    expect(shake.mock.calls[0]![0]).toBeGreaterThan(0.85);
+    expect(RED_BEAM.radius).toBeCloseTo(2.1);
+    for (let i = 0; i < 90; i++) gun.update(DT, h.makeUpdate());
+    expect(gun.heat).toBeCloseTo(0.25);
+    expect(target.alive).toBe(true);
+    target.position.x = target.center.x = 2;
+    shake.mockClear();
+    for (let i = 0; i < 6; i++) gun.update(DT, h.makeUpdate());
+    expect(target.alive).toBe(false);
+    expect(shake.mock.calls.some(([amount]) => amount > 0.6)).toBe(true);
+    for (let i = 0; i < 24; i++) gun.update(DT, h.makeUpdate());
+    expect(gun.firing).toBe(false);
+    expect(h.loops.every(l => l.stopped)).toBe(true);
+    shake.mockClear();
+    gun.update(DT, h.makeUpdate());
+    expect(shake).not.toHaveBeenCalled();
   });
 
   it('respects u.recoilMult === 0 (Spider Legs noRecoil) and updates HUD row through all states', () => {
@@ -434,8 +475,8 @@ describe('RedBeamArmGun combat, HUD, recoilMult, silence/reset, and co-op remote
     expect(h.kicks).toBe(0);
     expect(h.traumas).toBe(0);
 
-    // Complete 1.0 s beam -> COOLDOWN with row.reload in 0..1.
-    gun.update(1.05, h.makeUpdate({ held: false, recoilMult: 0 }));
+    // Complete 2.0 s beam -> COOLDOWN with row.reload in 0..1.
+    gun.update(2.0, h.makeUpdate({ held: false, recoilMult: 0 }));
     gun.fillRow(row, 'RMB');
     expect(row.name).toBe('RMB RED BEAM [COOLDOWN]');
     expect(row.reload).toBeGreaterThanOrEqual(0);
@@ -470,26 +511,26 @@ describe('RedBeamArmGun combat, HUD, recoilMult, silence/reset, and co-op remote
     expect(gun.clock.onCooldown).toBe(false);
   });
 
-  it('remoteNews plays the pooled 1.0 s red beam visual & audio on teammates screens and auto-cleans up after 1.0 s', () => {
+  it('remoteNews plays the pooled 2.0 s red beam visual & audio on teammates screens and auto-cleans up after 2.0 s', () => {
     const h = makeHarness();
     h.time.elapsed = 10.0;
 
-    BEAM_PLUGIN.remoteNews?.(h.ctx, 'beam', [1, 4, -3, 1, 4, -120, 1.0]);
+    BEAM_PLUGIN.remoteNews?.(h.ctx, 'beam', [1, 4, -3, 1, 4, -120, 2.0]);
 
     expect(h.beamCalls.length).toBe(1);
-    expect(h.beamCalls[0]!.width).toBeCloseTo(1.4, 2);
-    expect(h.beamCalls[0]!.seconds).toBe(1.0);
+    expect(h.beamCalls[0]!.width).toBeCloseTo(4.2, 2);
+    expect(h.beamCalls[0]!.seconds).toBe(2.0);
     expect(h.played).toContain('lance_thunder');
     expect(h.played).toContain('orbital_strike');
     expect(activeRedBeamCount(h.ctx)).toBe(1);
 
-    // Halfway through (0.5 s): still active.
-    h.time.elapsed = 10.5;
+    // Three quarters through (1.5 s): still active.
+    h.time.elapsed = 11.5;
     stepRedBeamPool(h.ctx);
     expect(activeRedBeamCount(h.ctx)).toBe(1);
 
-    // Past 1.0 s: automatically cleaned up and returned to the pool.
-    h.time.elapsed = 11.05;
+    // Past 2.0 s: automatically cleaned up and returned to the pool.
+    h.time.elapsed = 12.05;
     stepRedBeamPool(h.ctx);
     expect(activeRedBeamCount(h.ctx)).toBe(0);
   });

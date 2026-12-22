@@ -1,7 +1,12 @@
 /* --- Co-op lobby (ui/screens/coop.ts): the main menu's notice, holding fields, the player list and the chat --- */
 
+.scr-coop { background: linear-gradient(90deg, #060b11ce, transparent 52%); }
+.co-preview { width: 45rem; margin: 2rem 0 0 3.4rem; background: var(--plate-solid); border-top: .25rem solid var(--hot); }
+.scr-coop .mm-list:has(.co-preview) > .mi:not(.mi-small) { font-size: 4rem; }
+.co-preview .co-note { margin: 0; padding: 0 1.1rem 1.1rem; font-size: 1.1rem; }
+.co-preview-name { padding: .8rem 1.1rem; font: 2.25rem/1.2 var(--display); }
 .co-brief { bottom: 3rem; display: flex; flex-direction: column; justify-content: flex-start; }
-.co-panel { max-height: 100%; overflow: hidden; display: flex; flex-direction: column; }
+.co-panel { max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; }
 .co-panel > div:only-child { display: flex; flex-direction: column; min-height: 0; }
 
 .co-field { display: grid; grid-template-columns: 8rem 1fr; align-items: center; gap: 1rem; margin: 0.5rem 0; }
@@ -52,6 +57,8 @@
 .co-modes { margin: 0.4rem 0 0.2rem; }
 .co-mode-row { display: flex; gap: 0.5rem; margin-top: 0.3rem; }
 .co-mode { appearance: none; background: transparent; cursor: pointer; padding: 0.15rem 0.6rem; border: 0.0625rem solid rgba(157, 176, 189, 0.3); color: var(--dim); font: 1.3rem/1.2 var(--display); }
+.co-mode:not(.co-mode-disabled, .on) { color: #becbd6; }
+.co-mode:not(.co-mode-disabled):hover { border-color: var(--ink); }
 .co-mode.on { border-color: var(--amber); color: var(--amber); }
 .co-mode:disabled, .co-mode-disabled { opacity: 0.45; cursor: not-allowed; border-style: dashed; color: var(--dim); }
 .co-mode:focus-visible { outline: 0.125rem solid var(--amber); outline-offset: 0.125rem; }

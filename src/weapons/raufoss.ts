@@ -56,7 +56,7 @@ export class Raufoss {
     shot.burst = shot.blastRadius = undefined;
     shot.struck = list;
     // Its own tracer, fat and hot, so a Raufoss belt reads as one at a glance.
-    shot.tracer = 'raufoss';
+    shot.tracer = shot.source === 'piledriver' ? 'piledriverRaufoss' : 'raufoss';
     const res = this.combat.fireRay(origin, dir, shot);
     shot.struck = undefined;
 
@@ -76,7 +76,7 @@ export class Raufoss {
       surface = wall.surface;
       // Thicker than `wall` it bursts on and no further: the ground, a bunker.
       through = wallExit(c.physics, wall.point, dir, t.wall, this.exit, this.exitNormal) >= 0;
-      if (through) this.combat.exitWall(this.exit, dir, this.exitNormal, wall.surface, 0.8);
+      if (through) this.combat.exitWall(this.exit, dir, this.exitNormal, wall.surface, 0.8, wall.collider);
       this.exit.addScaledVector(dir, 0.02);
     }
     this.combat.bursts.at(this.at, this.normal, t.burst, shot.source, enemy);

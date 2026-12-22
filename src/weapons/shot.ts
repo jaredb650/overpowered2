@@ -12,6 +12,15 @@ import { PIERCE_ON } from './penetration';
 /** `?reach=0` takes range falloff out of every gun: the SMG and the Rivet hit as hard at 100 m as at 10. */
 const REACH_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('reach') !== '0';
 
+function impactCaliber(def: WeaponDef): ShotSpec['impactCaliber'] {
+  if (def.pellets > 1) return 'buck';
+  // The 7.62 mm rotary uses cannon brass even before the 12 mm conversion.
+  if (def.id === 'buzzsaw') return def.burst ? 'rifle' : 'heavy';
+  if (def.casing === 'cannon' || def.casing === 'shotgun' || def.id === 'furrow') return 'heavy';
+  if (def.casing === 'pistol' && def.id !== 'ultramag') return 'light';
+  return 'rifle';
+}
+
 /** Fills `s`, the caller's scratch, for one round of `def` drawn from `muzzle`. `damage` is the round's, perks included. */
 export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponModifiers, muzzle: THREE.Vector3): ShotSpec {
   const explosive = m.explosiveRounds;
@@ -23,6 +32,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.pierce = def.pierce ?? 0;
   s.pierceKeep = def.pierceKeep;
   s.impactFx = def.impactFx;
+  s.impactCaliber = impactCaliber(def);
   s.spall = def.spall;
   s.spallSeed = 0;
   s.force = def.force;

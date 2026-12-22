@@ -129,11 +129,16 @@ export const STRUCTURAL_MATERIAL_PROPS: Readonly<Record<StructuralMaterial, Mate
 // ---------------------------------------------------------------------------------------------
 
 const SMALL_ARMS = new Set<string>([
-  'smg', 'gimlet', 'harrow', 'bodkin', 'flail',
+  'smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail',
   'rivet', 'judge', 'autoraffica', 'tacker', 'sprig', 'stakegun', 'gaff',
   'rifle', 'pistol', 'bullet', 'enemy_rifle', 'enemy_smg', 'enemy_pistol',
   'jackal_mg', 'quad_mg', 'moto_mg',
 ]);
+
+/** Unlike the general damage fallback, exclude unknown sources such as kicks. */
+export function isSmallArmsSource(source: string): boolean {
+  return SMALL_ARMS.has(source);
+}
 
 const SHOTGUNS = new Set<string>([
   'shotgun', 'thresher', 'deuce', 'billhook', 'ultramag', 'mattock',

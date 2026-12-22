@@ -76,8 +76,11 @@ four blots.
   (`opHard`: 0 in the dark, 0.83 at a brightness of 3), where there is blood and not mist, because the floor under it is
   then many times white and the fifth of it a thin stain lets through washed the stain to pink; and the glint off a
   wet lip levels off (`directSpecular / (1 + 0.7 x light)`), or every drop was ringed in white.
-- **Marks are pictures** (bullet holes, exit craters, scorches, cuts, cracks): albedo, coverage and a height that
-  becomes the normal, as before. Every mark is dark but `exit`, the pale spall crater, so it shows on a wall in shadow.
+- **Bullet holes** use parallax occlusion mapping. The first eight cells and the soil cell keep depth below
+  the surface in the metalness channel. Steel recovers its metalness from the roughness ramp. At close range
+  the shader traces up to ten steps into the cavity, then samples the colour and normal at the first visible
+  surface. The lip stays put. The trace fades out as the quad shrinks from about 70 to 18 pixels on screen.
+  Scorches, cuts and cracks use the baked normal and coverage alone.
 - **Blood is not a picture.** A blood cell stores fields and the decal shader draws liquid from them: the **outline**
   as distance to the stain's edge (albedo alpha; 0.5 is the edge), its **thickness** (albedo red), a **haze** of mist
   round it (albedo green), and the direction out of the stain everywhere (the normal map, baked from the distance). The

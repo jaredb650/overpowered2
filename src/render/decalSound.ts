@@ -8,6 +8,8 @@ export type DecalSound = (kind: Contact, position: THREE.Vector3, width?: number
 const cues: Record<Contact, readonly [string, number, number]> = {
   bullet: ['impact_decal_pop', 1, 1],
   bulletMetal: ['impact_decal_ping', 1, 1],
+  bulletDent: ['impact_decal_ping', 1, 1],
+  bulletWood: ['impact_decal_scrape', 0.75, 1.15],
   bulletDirt: ['impact_decal_scrape', 0.75, 0.78],
   bulletGlass: ['impact_decal_glass', 1, 1],
   exit: ['impact_decal_pop', 1.1, 0.82],

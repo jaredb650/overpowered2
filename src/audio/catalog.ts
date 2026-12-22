@@ -9,10 +9,12 @@ import { MIX, type MixClass, type MixProfile } from './mix';
 import type { Recipe } from './synth/recipe';
 import { weapons } from './synth/recipes/weapons';
 import { bodies, impacts } from './synth/recipes/impacts';
+import { bulletImpacts } from './bulletImpacts';
 import { player } from './synth/recipes/player';
 import { enemyGear, voices } from './synth/recipes/enemies';
 import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
 import { vehicles } from './synth/recipes/vehicles';
+import { actionSamples } from './action';
 import { sumpSounds } from './sump';
 import { frameSounds } from './frame';
 import { world } from './synth/recipes/world';
@@ -101,6 +103,9 @@ const samples: SoundDef[] = [
   casingPack('casing_drop_shotgun', 'casing_shotgun', 0.26, 3, 2, 18),
   casingPack('casing_drop_cannon', 'casing_heavy', 0.42, 3, 3, 26),
 
+  // Get the surface reports into the bank early, alongside the starting gun and brass.
+  ...bulletImpacts,
+
   // Buff layers. Over a third of the SMG's level again, so a buffed gun is a different gun.
   sample('bloodthirsty_shot.mp3', 'gun', 0.5, { maxVoices: 3 }),
   sample('berserk_shot.mp3', 'gun', 0.35, { maxVoices: 3 }),
@@ -166,7 +171,7 @@ const samples: SoundDef[] = [
   // that job here, for every caller. The sound really begins at 0.80 s, so the old skip also lost the attack
   // (0.71 peak, cut down to 0.46). Do not pass `offset` to this id: the trimmed buffer starts on the attack.
   sample('enemy_headshot3.mp3', 'gore', 0.375, { ...HEADSHOT_LAYER, maxVoices: 2 }),
-  sample('enemy_shoot.mp3', 'enemyGun', 0.075),
+  shot('enemy_shoot_close', 'enemy_shoot.mp3', 'enemyGun', 0.235, 0.786),
 
   sample('walkietalkie_fire.mp3', 'stinger', 0.35, { duck: undefined }),
   sample('airstrike_activate.mp3', 'stinger', 0.5, { duck: [0.3, 2] }),
@@ -215,7 +220,7 @@ const CONFIRM: Partial<MixProfile> = { perFrame: 1, maxVoices: 2 };
 const armourSamples: SoundDef[] = [
   // Three takes, one at random each time. Matched at load like a pack, so 0.4 lands at 0.12.
   {
-    ...MIX.reward, ...CONFIRM, critical: false, volume: 0.4, id: 'armour_stopped', kind: 'sample', loop: false, fallback: 'hit_marker_armor',
+    ...MIX.reward, ...CONFIRM, critical: false, volume: 0.4, id: 'armour_stopped', kind: 'sample', loop: false, fallback: 'hit_marker_armor_synth',
     files: ['armour/armour_stopped_1.mp3', 'armour/armour_stopped_2.mp3', 'armour/armour_stopped_3.mp3'],
   },
   shot('armour_through', 'armour/armour_through.mp3', 'reward', 0.17, 0.362, CONFIRM),
@@ -224,7 +229,7 @@ const armourSamples: SoundDef[] = [
   // Any plate but a helmet coming off, three takes so stripping one enemy never repeats back to back. 0.17 / 0.3 lands at 0.17.
   {
     ...MIX.reward, perFrame: 1, maxVoices: 3, critical: false, volume: 0.17 / 0.3, id: 'plate_destroyed', kind: 'sample', loop: false,
-    fallback: 'hit_marker_armor', files: ['armour/plate_destroyed_1.mp3', 'armour/plate_destroyed_2.mp3', 'armour/plate_destroyed_3.mp3'],
+    fallback: 'hit_marker_armor_synth', files: ['armour/plate_destroyed_1.mp3', 'armour/plate_destroyed_2.mp3', 'armour/plate_destroyed_3.mp3'],
   },
   // A helmet coming off: the signature, like a headshot.
   shot('armour_broken', 'armour/armour_broken.mp3', 'reward', 0.2, 0.299, { perFrame: 1, maxVoices: 3 }),
@@ -309,8 +314,8 @@ const RAGDOLL_HEAVY: Partial<MixProfile> = { ...RAGDOLL_SLAM, family: 'ragdollHe
 /** Knocks and settling: their own small family, short range, the first to go. */
 const RAGDOLL_KNOCK: Partial<MixProfile> = { family: 'ragdollKnock', familyMax: 4, perFrame: 2, priority: 2, near: 5, far: 55 };
 const woundSamples: SoundDef[] = [
-  takes('wound_minor', 3, 'reward', 0.16, 'hit_marker', CONFIRM),
-  takes('wound_crippling', 4, 'reward', 0.21, 'hit_marker', CONFIRM),
+  takes('wound_minor', 3, 'reward', 0.16, 'hit_marker_synth', CONFIRM),
+  takes('wound_crippling', 4, 'reward', 0.21, 'hit_marker_synth', CONFIRM),
   shot('kill_body', 'gore2/kill_body.mp3', 'reward', 0.19, 0.2, CONFIRM),
   // Death and dying, from the body. The men's are cut through a radio, the swarm's are not.
   takes('vox_dying_human', 4, 'voice', 0.22, 'vox_death', VOICE_LINE),
@@ -493,7 +498,7 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'ragdoll_scrape_concrete_loop',
     ['ragdoll_scrape_concrete_loop_1.mp3', 'ragdoll_scrape_concrete_loop_2.mp3'],
-    'flesh', 0.13, 'slide_loop', RAGDOLL_SCRAPE, true,
+    'flesh', 0.13, 'slide_loop_synth', RAGDOLL_SCRAPE, true,
   ),
   ragdollPack(
     'ragdoll_scrape_metal_loop',
@@ -561,12 +566,12 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'ragdoll_rustle',
     ['ragdoll_rustle_1.mp3', 'ragdoll_rustle_2.mp3', 'ragdoll_rustle_3.mp3', 'ragdoll_rustle_4.mp3', 'ragdoll_rustle_5.mp3'],
-    'flesh', 0.08, 'gear_rustle', { ...RAGDOLL_FOLEY, near: 3, far: 22 },
+    'flesh', 0.08, 'gear_rustle_synth', { ...RAGDOLL_FOLEY, near: 3, far: 22 },
   ),
   ragdollPack(
     'ragdoll_gear_rattle',
     ['ragdoll_gear_rattle_1.mp3', 'ragdoll_gear_rattle_2.mp3', 'ragdoll_gear_rattle_3.mp3', 'ragdoll_gear_rattle_4.mp3', 'ragdoll_gear_rattle_5.mp3'],
-    'flesh', 0.10, 'gear_rustle', { ...RAGDOLL_FOLEY, near: 3.5, far: 28, send: 0.06 },
+    'flesh', 0.10, 'gear_rustle_synth', { ...RAGDOLL_FOLEY, near: 3.5, far: 28, send: 0.06 },
   ),
   ragdollPack(
     'ragdoll_armor_thud',
@@ -714,7 +719,7 @@ const doorSamples: SoundDef[] = [
   doorSound('door_latch', 0.28, 'bone_crack', { near: 6, far: 42, priority: 6 }),
   doorSound('door_hit', 0.22, 'bone_crack', { near: 6, far: 42, priority: 5, maxVoices: 3 }, true),
   doorSound('door_split', 0.34, 'bone_crack', { near: 8, far: 58, priority: 6, send: 0.14 }, true),
-  doorSound('door_land', 0.115, 'hand_plant', { near: 3, far: 21, priority: 2, send: 0.045 }, true),
+  doorSound('door_land', 0.115, 'hand_plant_synth', { near: 3, far: 21, priority: 2, send: 0.045 }, true),
 ];
 
 /**
@@ -939,6 +944,15 @@ const gunShots: SoundDef[] = [
   shot('shotgun_shell_in', 'guns/shotgun_shell_in.mp3', 'foley', 0.115, 0.172, { pitchJitter: 0.05 }),
   shot('gimlet_mag_out', 'guns/gimlet_mag_out.mp3', 'foley', 0.125, 0.177),
   shot('gimlet_mag_in', 'guns/gimlet_mag_in.mp3', 'foley', 0.125, 0.24),
+  shot('piledriver_cover_open', 'guns/piledriver_cover_open.mp3', 'foley', 0.126, 0.3219),
+  shot('piledriver_belt_out', 'guns/piledriver_belt_out.mp3', 'foley', 0.088, 0.3558),
+  shot('piledriver_box_out', 'guns/piledriver_box_out.mp3', 'foley', 0.123, 0.3003),
+  shot('piledriver_box_lift', 'guns/piledriver_box_lift.mp3', 'foley', 0.082, 0.2604),
+  shot('piledriver_box_in', 'guns/piledriver_box_in.mp3', 'foley', 0.158, 0.3406),
+  shot('piledriver_belt_in', 'guns/piledriver_belt_in.mp3', 'foley', 0.114, 0.3925),
+  shot('piledriver_cover_close', 'guns/piledriver_cover_close.mp3', 'foley', 0.181, 0.3943),
+  shot('piledriver_charge_back', 'guns/piledriver_charge_back.mp3', 'foley', 0.231, 0.2815),
+  shot('piledriver_charge_forward', 'guns/piledriver_charge_forward.mp3', 'foley', 0.296, 0.3291),
   shot('gimlet_rack_bolt', 'guns/gimlet_rack_bolt.mp3', 'foley', 0.125, 0.366),
   shot('harrow_mag_out', 'guns/harrow_mag_out.mp3', 'foley', 0.125, 0.225),
   shot('harrow_mag_in', 'guns/harrow_mag_in.mp3', 'foley', 0.125, 0.21),
@@ -1017,7 +1031,8 @@ const gunShots: SoundDef[] = [
   // Gimlet M203. The slide, shell and latch follow the moving barrel in gimletLauncher.ts.
   shot('m203_launch', 'guns/m203_launch.mp3', 'gun', 0.36, 0.167, { send: 0.2 }),
   shot('m203_open', 'guns/m203_open.mp3', 'foley', 0.13, 0.2527),
-  shot('m203_seat', 'guns/m203_seat.mp3', 'foley', 0.115, 0.1175, { pitchJitter: 0.035 }),
+  // The soft slide starts at 45% of the reload. Its one contact lands 221 ms later as the round seats at 59%.
+  shot('m203_seat', 'guns/m203_seat.mp3', 'foley', 0.10, 0.1977, { pitchJitter: 0.015 }),
   shot('m203_lock', 'guns/m203_lock.mp3', 'foley', 0.135, 0.3207),
   // Original launcher sample, still used by other weapons and impacts.
   shot('launcher_thump', 'guns/launcher_thump.mp3', 'gun', 0.35, 0.27, { send: 0.2 }),
@@ -1150,8 +1165,8 @@ const gunShots: SoundDef[] = [
   { ...shot('trommel_shot', 'guns/trommel_shot.mp3', 'gun', TROMMEL.level, TROMMEL.loud, { send: 0.2, maxVoices: 9, perFrame: 8, pitchJitter: 0 }), fallback: 'minigun_fire' },
   { ...shot('trommel_shot_last', 'guns/trommel_shot_last.mp3', 'gun', TROMMEL.level, 0.3121, { send: 0.12, maxVoices: 2, pitchJitter: 0 }), fallback: 'minigun_fire' },
   // The Bastion fires a single spatial round per muzzle flash, with room for the previous tails.
-  shot('bastion_rotary', 'guns/trommel_shot.mp3', 'enemyGun', 0.25, TROMMEL.loud, {
-    near: 13, far: 110, maxVoices: 5, perFrame: 1, priority: 7, pitchJitter: 0.04,
+  shot('bastion_rotary_close', 'guns/trommel_shot.mp3', 'enemyGun', 0.29, TROMMEL.loud, {
+    near: 23, far: 500, maxVoices: 5, perFrame: 1, priority: 7, pitchJitter: 0.04,
   }),
   // Every rotary gun's spin (audio/minigun.ts), the owner's recordings, mono and on one gain so they keep their recorded
   // balance: the spin-up's peak plays 7 dB under one dry round's (the owner: the spin was "way louder than the shots").
@@ -1163,7 +1178,7 @@ const gunShots: SoundDef[] = [
   enemySpin('minigun_spin_loop', true),
   enemySpin('minigun_spindown', false),
   // The Elite Machine Gunner's: the Flail's own report, out in the world.
-  { ...shot('elite_flail_shot', 'guns/flail_shot.mp3', 'enemyGun', 0.3, 0.4, { maxVoices: 5, near: 10, far: 140 }), fallback: 'enemy_smg' },
+  { ...shot('elite_flail_shot_close', 'guns/flail_shot.mp3', 'enemyGun', 0.36, 0.4, { maxVoices: 5, near: 22 }), fallback: 'enemy_smg_synth' },
 ];
 
 /**
@@ -1545,7 +1560,7 @@ const katanaSamples: SoundDef[] = [
   katana('katana_exec_draw_quiet', takesOf('katana_exec_draw_quiet', 2), 0.12, 'weapon_draw_blade', 'foley', KATANA_HANDS),
   katana('katana_exec_stab_twist', takesOf('katana_exec_stab_twist', 2), 0.24, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 9, near: 10, far: 85 }),
   katana('katana_exec_blood_shake', takesOf('katana_exec_blood_shake', 2), 0.14, 'sword_sweep', 'foley', KATANA_HANDS),
-  katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster', 'foley', KATANA_HANDS),
+  katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster_synth', 'foley', KATANA_HANDS),
 ];
 
 /**
@@ -1857,7 +1872,39 @@ function distance(id: string, close: string, far: string, from: number, to: numb
   return { ...MIX[mix], id, kind: 'distance', loop: false, distance: { close, far, from, to } };
 }
 
+// Baked outdoor reflections keep even a long burst to one voice per round outside the blend.
+// Only isolated shots get propagation delay. A fast gun could steal its own pending shots before they start.
+function gunfirePack(id: string, level: number, fallback: string, over: Partial<MixProfile>): SoundDef {
+  return {
+    ...MIX.enemyGun, ...over, id, kind: 'sample', loop: false, volume: level / 0.3, keepStart: true, fallback,
+    files: [1, 2, 3].map(i => `gunfire/${id}_${i}.mp3`),
+  };
+}
+
+const farGun = { near: 46, far: 420, send: 0.14, priority: 4 };
+const gunfire: SoundDef[] = [
+  gunfirePack('enemy_rifle_close', 0.30, 'enemy_smg_synth', {}),
+  gunfirePack('enemy_rifle_far', 0.14, 'enemy_smg_synth', farGun),
+  gunfirePack('enemy_smg_far', 0.11, 'enemy_smg_synth', farGun),
+  gunfirePack('enemy_pistol_far', 0.125, 'enemy_pistol_synth', farGun),
+  gunfirePack('enemy_shotgun_far', 0.19, 'enemy_shotgun_synth', farGun),
+  gunfirePack('elite_flail_shot_far', 0.18, 'enemy_smg_synth', { ...farGun, near: 55, far: 500, maxVoices: 5 }),
+  gunfirePack('enemy_rocket_fire_far', 0.17, 'enemy_rocket_fire_synth', {
+    near: 55, far: 500, send: 0.2, priority: 7, family: undefined, airDelay: true,
+  }),
+  gunfirePack('sniper_fire_far', 0.2, 'sniper_fire_synth', {
+    near: 65, far: 600, send: 0.24, priority: 8, family: undefined, airDelay: true,
+  }),
+];
+
 const distances: SoundDef[] = [
+  ...['enemy_pistol', 'enemy_smg', 'enemy_rifle', 'enemy_shotgun'].map(id =>
+    distance(id, id + '_close', id + '_far', 22, 50, 'enemyGun')),
+  distance('enemy_shoot', 'enemy_shoot_close', 'enemy_rifle_far', 22, 50, 'enemyGun'),
+  ...['elite_flail_shot', 'bastion_rotary', 'mounted_gun', 'gunship_gun'].map(id =>
+    distance(id, id + '_close', 'elite_flail_shot_far', 26, 60, 'enemyGun')),
+  distance('enemy_rocket_fire', 'enemy_rocket_fire_close', 'enemy_rocket_fire_far', 26, 60, 'enemyGun'),
+  distance('sniper_fire', 'sniper_fire_close', 'sniper_fire_far', 32, 72, 'enemyGun'),
   // Close crack inside 18 m, equal-power crossfade across 18..45 m, pure distant boom beyond 45 m.
   distance('grenade_explode', 'grenade_explode_close', 'grenade_explode_far', 18, 45),
 ];
@@ -1868,7 +1915,9 @@ const recipes: Recipe[] = [
 ];
 
 function synth(recipe: Recipe): SoundDef {
-  return { ...MIX[recipe.mix], ...recipe.over, id: recipe.id, kind: 'synth', loop: recipe.loop, recipe };
+  // Keep the recipe id (and therefore its render seed) stable behind the sample.
+  const id = actionFallbacks.has(recipe.id + '_synth') ? recipe.id + '_synth' : recipe.id;
+  return { ...MIX[recipe.mix], ...recipe.over, id, kind: 'synth', loop: recipe.loop, recipe };
 }
 
 /**
@@ -1932,11 +1981,13 @@ const aliases: Record<string, string> = {
   knee_land: 'knee_first_hit',
 };
 
+const action = actionSamples(recipes);
+const actionFallbacks = new Set(action.map(d => d.fallback));
 const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...sumpSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...action, ...gunfire, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...frameSounds, ...sumpSounds, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
@@ -1972,6 +2023,6 @@ export function synthCount(): number {
 export function sampleDefs(): SoundDef[] {
   // Make the opening fight audible even if the boot wait expires on a slow connection.
   const first = /^(menu_select|player_|slide_ground|smg_|pistol_|rivet_|shotgun_|pump_|kick_|katana_|claymore_|sword_|enemy_|bullet_|bulltet_|blood_|armour_|headshot_|parkour_)/;
-  const rank = (d: SoundDef) => first.test(d.id) ? 0 : d.fallback ? 2 : 1;
+  const rank = (d: SoundDef) => first.test(d.id) || d.family === 'bulletImpact' ? 0 : d.fallback ? 2 : 1;
   return [...CATALOG.values()].filter(d => d.kind === 'sample').sort((a, b) => rank(a) - rank(b));
 }

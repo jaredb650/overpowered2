@@ -17,7 +17,6 @@ export const player = [
   }),
   r('double_jump', { dur: 0.32, mix: 'player' }, s => {
     whoosh(s, { from: 460, to: 1500, dur: 0.28, q: 1, peakAt: 0.14 });
-    s.osc('sine', [[0, 220], [0.14, 500]], 0.18).env(perc(0.13, 0.32, 0.002)).out();
   }),
   r('wall_kick', { dur: 0.34, mix: 'player' }, s => {
     thump(s, 120, 0.09, 1, 2);
@@ -78,11 +77,9 @@ export const player = [
   }),
   r('slam_start', { dur: 0.38, mix: 'player', over: { volume: 0.55 }, expect: { trend: -1 } }, s => {
     whoosh(s, { from: 2600, to: 280, dur: 0.36, q: 1.1, peakAt: 0.2, level: 1.1 });
-    s.osc('sine', [[0, 620], [0.34, 120]], 0.36).env(perc(0.3, 0.4, 0.02)).out();
   }),
   r('slam_fall_loop', { dur: 1.6, mix: 'loop2d', loop: true, over: { volume: 0.34 } }, s => {
-    wind(s, 900, 1.8, 1);
-    s.osc('sine', 1100).detune(s.wander(4, 40)).out(0.06);
+    wind(s, 720, 0.7, 1);
     s.noise('brown').lp(320).gain(2).out(0.45);
   }),
   r('slam_impact', { dur: 1.6, n: 2, mix: 'blastSmall', over: { volume: 0.92, airDelay: false, duck: [0.3, 0.4] }, expect: { attackMs: [0, 8], minSub: 0.08 } }, s => {
@@ -94,7 +91,6 @@ export const player = [
   }),
   r('slam_bounce', { dur: 0.42, mix: 'player' }, s => {
     thump(s, 130, 0.1, 0.9, 2);
-    s.osc('sine', [[0, 240], [0.3, 760]], 0.34).env(perc(0.28, 0.5, 0.003)).out();
     s.at(0.012, () => whoosh(s, { from: 500, to: 2200, dur: 0.3, level: 0.6, peakAt: 0.25 }));
   }),
   r('mantle', { dur: 0.32, mix: 'player', over: { volume: 0.3 } }, s => {
@@ -121,7 +117,6 @@ export const player = [
   }),
   r('jump_pad', { dur: 0.7, mix: 'player', over: { volume: 0.65, send: 0.2 }, expect: { trend: 1 } }, s => {
     thump(s, 90, 0.12, 1, 3);
-    s.osc('sawtooth', [[0, 150], [0.55, 950]], 0.6).lp([[0, 700], [0.5, 3900]], 2).env(perc(0.55, 0.42, 0.004)).out();
     s.at(0.02, () => whoosh(s, { from: 600, to: 3400, dur: 0.6, q: 1.1, level: 0.9, peakAt: 0.3 }));
   }),
   r('land_hard', { dur: 0.55, mix: 'player', over: { volume: 0.62 }, expect: { minSub: 0.08 } }, s => {

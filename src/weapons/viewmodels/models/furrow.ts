@@ -1379,6 +1379,7 @@ export function furrowDef(kit: Kit): ViewDef {
   const { model, mods } = build(kit);
   return {
     id: 'furrow',
+    bladeTip: BAYONET_BLADE_END,
     model,
     mods,
     pos: [...FURROW_HIP],

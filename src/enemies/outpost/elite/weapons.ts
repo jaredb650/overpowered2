@@ -184,7 +184,7 @@ function burst(t: BurstSpec): AttackDef {
 
 const G = ELITE_GUNS;
 
-const carbine = burst({ name: 'eliteCarbine', range: [1.5, 96], foot: 64, ...G.carbine, error: 0.9, moveMul: 0.65, token: 'ranged', sound: 'enemy_smg', pitch: 0.9 });
+const carbine = burst({ name: 'eliteCarbine', range: [1.5, 96], foot: 64, ...G.carbine, error: 0.9, moveMul: 0.65, token: 'ranged', sound: 'enemy_rifle', pitch: 0.9 });
 const smg = burst({ name: 'eliteSmg', range: [1, 48], foot: 34, ...G.smg, error: 1.15, moveMul: 0.78, token: 'ranged', sound: 'enemy_smg', pitch: 1.18 });
 /** A base of fire waits for no turn: the Flail fires over the director's limit, as the belt-fed gun always has. */
 const flail = burst({ name: 'eliteFlail', range: [2, 120], foot: 80, ...G.flail, error: 1.2, moveMul: 0.45, token: null, sound: 'elite_flail_shot' });

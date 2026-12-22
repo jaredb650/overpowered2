@@ -12,6 +12,7 @@ uniform float uChroma;
 uniform float uRadial;
 uniform float uSoft;
 uniform float uSpeed;
+uniform float uBulletDrift;
 uniform float uLow;
 uniform vec3 uFlash;
 uniform vec3 uDamage[${MAX_DAMAGE_MARKS}];
@@ -126,16 +127,24 @@ void main() {
 
   // Speed smears only the edges so the crosshair stays sharp; a blast pulse smears everything.
   float blur = uRadial + uSpeed * uSpeed * edge * 0.09 + uSoft * 0.035;
+  vec2 smear = fromCentre * blur;
+  if (uBulletDrift != 0.0) {
+    // The vanishing point moves in from the side as the lens falls behind the round.
+    // Protect the jacket in the middle and reuse the regular blur taps at the edges.
+    float shutter = smoothstep(0.33, 0.81, r);
+    blur = shutter * 0.078;
+    smear = (fromCentre * 0.55 - vec2(uBulletDrift / aspect, 0.)) * blur;
+  }
   vec3 color;
   if (uSoft <= 0.0 && blur > 0.0008 && blur * r * uResolution.y <= 10.0) {
     // Pure speed/blast blur follows one ray. Short movements need only four taps,
     // with no spiral or per-tap trigonometry. Keep the first tap on the silhouette.
-    vec2 stepUv = fromCentre * blur;
+    vec2 stepUv = smear;
     color = hdrTap(uv) * 0.34 + hdrTap(uv - stepUv * 0.28) * 0.28
           + hdrTap(uv - stepUv * 0.56) * 0.22 + hdrTap(uv - stepUv * 0.84) * 0.16;
   } else if (uSoft <= 0.0 && blur > 0.0008) {
     // A long dash needs more coverage. Dither along the ray without evaluating a spiral.
-    vec2 stepUv = fromCentre * (blur / 8.0);
+    vec2 stepUv = smear / 8.0;
     float start = hash12(gl_FragCoord.xy + fract(uTime) * 61.0);
     color = vec3(0.0);
     for (int i = 0; i < 8; i++) {
@@ -155,7 +164,7 @@ void main() {
     for (int i = 0; i < 9; i++) {
       float t = (float(i) + 0.5 + jitter) / 9.0;
       float w = 1.0 - t * 0.6;
-      sum += hdrTap(uv - fromCentre * blur * t + spiral * disc * sqrt(t)) * w;
+      sum += hdrTap(uv - smear * t + spiral * disc * sqrt(t)) * w;
       spiral = turn * spiral;
       total += w;
     }
@@ -277,6 +286,7 @@ export class Composite {
     uRadial: { value: 0 },
     uSoft: { value: 0 },
     uSpeed: { value: 0 },
+    uBulletDrift: { value: 0 },
     uLow: { value: 0 },
     uFlash: { value: new THREE.Color(0, 0, 0) },
     uDamage: { value: Array.from({ length: MAX_DAMAGE_MARKS }, () => new THREE.Vector3()) },
@@ -334,7 +344,8 @@ export class Composite {
     u.uChroma.value = 0.05 * (1 - Math.exp(-state.chromaNow * 6));
     u.uRadial.value = state.radialNow;
     u.uSoft.value = state.suppression;
-    u.uSpeed.value = state.speed;
+    u.uSpeed.value = state.bulletDrift ? 0 : state.speed;
+    u.uBulletDrift.value = state.bulletDrift;
     u.uLow.value = state.lowHealth;
     u.uFlash.value.copy(state.flashColor);
     const dmg = u.uDamage.value;

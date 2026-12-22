@@ -76,7 +76,7 @@ import { Suppression, soldierDaze } from './suppression';
 import { dropGrenade, soldierAttacks } from './weapons';
 import { OutpostWaves } from './waves';
 import { WoundSystem } from '../wounds';
-import { ARMOUR } from '../wounds/armour';
+import { ARMOUR, endlessPlateCount, INFANTRY_KIT } from '../wounds/armour';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
 import { bladeNotShot } from '../../weapons/bayonet';
@@ -244,6 +244,7 @@ export class Outpost {
   private readonly stealthTarget = new THREE.Vector3();
 
   private level = 1;
+  private armourRoll: number | null = null;
   /** A mission's rank for every squad formed from here on. Null rolls one from the threat level. */
   private fixedGrade: Rank | null = null;
   private readonly dropped: DroppedWeapons;
@@ -699,6 +700,7 @@ export class Outpost {
     const { limit, gap } = fireRules(wave);
     this.w.director.setFireRules(limit, gap);
     this.level = wave;
+    this.armourRoll = null;
   }
 
   /** Overtime: squads are trained by the round's own shares (overtime/plan.ts `ranks`), not the threat level's table. */
@@ -851,7 +853,18 @@ export class Outpost {
     e.probeAt = Infinity;
     e.footbound = true;
     e.yaw = Math.atan2(-e.position.x, -e.position.z);
-    if (!e.def.plates && ARMOUR[role].length > 0) this.manager.fitPlates(e, ARMOUR[role]);
+    const kit = ARMOUR[role];
+    if (!e.def.plates && kit.length > 0) {
+      // Guests start with all slots and apply the host's intact plate bits in replicas.ts.
+      let count = kit.length;
+      if (kit === INFANTRY_KIT && this.waves.wave > 0 && ACTIVE.def.id === 'outpost' && !MISSION_ID && !this.guest()) {
+        // A random start and golden-ratio steps spread kit across even the seven eligible opening spawns.
+        const roll = this.armourRoll ?? Math.random();
+        this.armourRoll = (roll + 0.61803398875) % 1;
+        count = endlessPlateCount(this.waves.wave, roll);
+      }
+      this.manager.fitPlates(e, kit, count);
+    }
     this.wounds.onSpawn(s);
     // An Elite too: it clears what a garrison man left on the pooled body, and gives him nothing.
     if (!this.commanderDisabled) this.commander.onSpawn(s);

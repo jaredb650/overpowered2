@@ -84,7 +84,7 @@ describe('wishlist Phase 0 data and mods', () => {
     for (const gun of DRAGON_GUNS) {
       const d = moddedDef(gun, new Set([dragonOf(gun)]));
       expect(d.load).toBe('dragon');
-      expect(d.tracer).toBe('dragon');
+      expect(d.tracer).toBe(gun === 'mattock' ? 'mattockDragon' : 'dragon');
     }
     expect(ignites('dragon', 0.5)).toBe(true);
     expect(ignites('dragon', AMMO.dragon.ignite + 0.01)).toBe(false);

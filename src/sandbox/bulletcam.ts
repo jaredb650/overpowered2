@@ -1,4 +1,5 @@
 /** /?sandbox=bulletcam  ·  Space plays again, hold Ctrl to stretch, Enter skips.
+ * Try &weapon=ultramag&mod=ultramagHyper. Repeat mod for attachments.
  * Staged in the Test Range. The demo can delay its one shot until contact because
  * the soldier is held still. Live play uses a confirmed result (docs/proposals/bullet-cam.md). */
 import * as THREE from 'three';
@@ -7,11 +8,13 @@ import { Game, createCtx } from '../core/Game';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Waves } from '../enemies/waves';
 import { HumanoidBone } from '../characters/rig';
-import { BulletCam, REACTION_SCALE } from '../player/bulletCam';
-import { radius, ShotVisual } from '../player/shotVisual';
+import { BulletCam, STRETCH } from '../player/bulletCam';
 import { BulletImpact } from '../player/bulletImpact';
 import { BulletSound } from '../player/bulletSound';
 import { ImpactReveal } from '../characters/anatomy/impactReveal';
+import { WEAPONS } from '../weapons/data';
+import { moddedDef, MOD_ORDER, MODS } from '../weapons/mods';
+import { models, shapeOf, ShotVisual } from '../player/shotVisual';
 
 const V = THREE.Vector3;
 const SCALE = 'bulletCamDemo';
@@ -33,9 +36,22 @@ export default async function bulletcam(params: URLSearchParams) {
   const projectiles = new THREE.Group();
   render.scene.add(projectiles);
   let strike: BulletImpact | undefined, stop = Infinity;
+  // Stage a single ray so different calibers can be compared on the same path.
+  const base = Object.values(WEAPONS).find(w => w.id === params.get('weapon')
+    && !w.round && !w.bellows && (w.mode === 'auto' || w.mode === 'semi' || w.mode === 'spin')) ?? WEAPONS.harrow;
+  ctx.weapons.give(base.id);
+  const mods = params.getAll('mod');
+  for (const id of MOD_ORDER) {
+    if (!mods.includes(id) || MODS[id].weapon !== base.id || MODS[id].patch.round) continue;
+    ctx.weapons.grantMod?.(id);
+    ctx.weapons.fitMod?.(id);
+  }
+  const weapon = moddedDef(base.id, ctx.weapons.fitted ?? new Set());
+  const kind = shapeOf(weapon);
+  const rings = render.scene.getObjectByName('fx.trailRings');
+  const ringLayers = rings?.layers.mask;
   document.getElementById('ui')!.style.visibility = 'hidden';
-  ctx.weapons.give('harrow');
-  ctx.weapons.switchTo('harrow');
+  ctx.weapons.switchTo(weapon.id);
   player.teleport(start, 0);
   player.pitch = -0.3 / distance;
   const variant = params.get('take');
@@ -65,18 +81,18 @@ export default async function bulletcam(params: URLSearchParams) {
     target.scriptedNpc = target.dummy = false;
     if (shot) reveal.capture(target.char.mesh.skeleton);
     const result = ctx.combat.fireRay(origin, dir, {
-      team: 'player', source: 'harrow', damage: variant === 'plate' ? 8 : variant === 'front' ? 60 : 160,
+      team: 'player', source: weapon.id, damage: variant === 'plate' ? 8 : variant === 'front' ? 60 : 160,
       force: 20, armour: variant === 'plate' ? 'light' : undefined, armorPiercing: variant !== 'plate', pierce: variant === 'plate' ? 0 : 1,
     });
     if (shot && strike) {
-      stop = strike.resolve('round', dir, shot.distance, origin.distanceTo(result.end), physics);
+      stop = strike.resolve(kind, dir, shot.distance, origin.distanceTo(result.end), physics);
       reveal.prepare(target.char.mesh.skeleton, strike.exitAge);
     }
   }
 
   function finish() {
     time.popScale(SCALE);
-    render.post.setSpeed(0);
+    render.post.bulletDrift = 0;
     camera.setSeat(null);
     render.viewScene.visible = true;
     target.char.impactReveal = undefined;
@@ -84,6 +100,7 @@ export default async function bulletcam(params: URLSearchParams) {
     sound.cancel();
     strike = undefined;
     stop = Infinity;
+    if (rings && ringLayers !== undefined) rings.layers.mask = ringLayers;
     shot = null;
   }
 
@@ -106,14 +123,15 @@ export default async function bulletcam(params: URLSearchParams) {
     dir.setFromMatrixPosition(bone.matrixWorld).add(new V(0, 0.045, 0)).sub(origin).normalize();
     target.scriptedNpc = false;
     const contact = enemies.raycast(origin, dir, distance + 2, true);
-    ctx.audio.play('harrow2_shot', { unaffectedByTime: true });
+    if (weapon.sounds.length) ctx.audio.play(weapon.sounds[0].id, { unaffectedByTime: true });
     ctx.viewmodel.fire();
-    ctx.fx.muzzleFlash(ctx.viewmodel.muzzle(new V()), dir, 'carbine');
+    ctx.fx.muzzleFlash(ctx.viewmodel.muzzle(new V()), dir, weapon.muzzle);
     if (contact && contact.enemy === target && !params.has('baseline')) {
-      shot = BulletCam.replay(origin, contact.point, dir, radius.round, clear, [], variant !== 'plate', params.has('left') ? -1 : 1);
+      shot = BulletCam.replay(origin, contact.point, dir, models[kind], clear, params.has('left') ? -1 : 1, target.center.y, [], variant !== 'plate');
       if (shot) strike = new BulletImpact(contact.point, contact.normal);
     }
     if (!shot) return impact();
+    rings?.layers.disableAll();
     elapsed = -0.055;
     time.pushScale(SCALE, 0, 0, 0, true);
   }
@@ -127,7 +145,7 @@ export default async function bulletcam(params: URLSearchParams) {
       if (requested && wait >= 0.85) launch();
     }
     if (!shot) return;
-    const rate = stretch ? 0.48 : 1;
+    const rate = stretch ? STRETCH : 1;
     const before = elapsed;
     elapsed += time.realDt * rate;
     if (elapsed < 0) return;
@@ -138,8 +156,8 @@ export default async function bulletcam(params: URLSearchParams) {
     }
     const cam = shot.sample(elapsed);
     if (elapsed >= cam.contact) {
-      time.pushScale(SCALE, REACTION_SCALE * rate, 0, 0, true);
       impact();
+      time.pushScale(SCALE, cam.reactionScale(elapsed) * rate, 0, 0, true);
     }
     if (elapsed >= cam.duration) return finish();
     seat.position.copy(cam.eye);
@@ -155,13 +173,13 @@ export default async function bulletcam(params: URLSearchParams) {
     projectiles.clear();
     visual.beginFrame();
     if (age > 0 && strike!.outcome !== 'through') {
-      visual.deform('round', strike!, dir, age);
+      visual.deform(kind, strike!, dir, age);
       projectiles.add(visual.spentRounds()!);
-    } else if (cam.travel <= stop) projectiles.add(visual.place('round', cam, []));
+    } else if (cam.travel <= stop) projectiles.add(visual.place(kind, cam, [], elapsed, weapon.load));
   };
   render.beforeDraw!.add(() => {
     if (!shot || elapsed < 0) return;
-    render.post.setSpeed(elapsed < shot.cut ? 0.88 : 0);
+    render.post.bulletDrift = shot.drift * (stretch ? STRETCH : 1);
     render.camera.fov = shot.fov;
     render.camera.updateProjectionMatrix();
   });

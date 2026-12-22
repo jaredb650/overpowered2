@@ -1,12 +1,12 @@
 /**
- * Main menu, over the live flythrough. A tree, one level on screen at a time:
+ * Main menu over the helicopter or flythrough. A tree, one level on screen at a time:
  *
  *   Singleplayer > Campaign, Survival, Sandbox and Training
  *   Multiplayer > Co-op lobby or PvP server browser
- *   Guide, Settings
+ *   Guide, Settings, Quit
  *
- * Esc, Backspace or Back goes up a level. A mission or mode shows the Council's notice for it while it has focus, and choosing
- * it plays it. One still shut can be read and not played.
+ * Esc, Backspace or Back goes up a level. Focus previews even locked maps. The full Council notice is available
+ * from the preview and gear screens.
  *
  * The Crucible's notice carries its rules on any survival map that plays it (only while Crucible mode is highlighted): a button
  * under it opens them, from any page, because they live in storage and Play takes them to the run's page. Never from pause: a run
@@ -31,6 +31,7 @@ import type { MapId } from '../../world/map/maps';
 import { div, h, span } from '../dom';
 import type { Hud } from '../Hud';
 import type { Nav, NavItem } from './nav';
+import { mapImage, mapPreview } from './mapPreview';
 import { menuButton, wordmark } from './parts';
 import type { Screen } from './Screens';
 
@@ -102,7 +103,7 @@ const here = (m: Mode): boolean => sameContractMap(m) && !officeTimeNeedsReload(
 
 const isCrucible = (contract: ContractDef | null): boolean => contract?.id === 'crucible';
 
-interface Help { title: string; description: string; tip?: string; caption?: string }
+interface Help { title: string; description: string; tip?: string; caption?: string; map?: MapId }
 type Preview = Mode | Help;
 
 interface Level {
@@ -116,8 +117,8 @@ interface Level {
   map?: MapId;
   /** Index of the Crucible mode row inside `items`, if this map offers Crucible mode. */
   crucibleAt?: number;
-  /** Lookup from contract id to its row inside `items`, so Left from a brief button returns to the highlighted mode. */
-  modeItems?: Map<string, NavItem>;
+  picker?: 'campaign' | 'survival';
+  gear?: Mode;
 }
 
 export class MainMenu implements Screen {
@@ -129,6 +130,10 @@ export class MainMenu implements Screen {
   private notice: HTMLElement;
   private briefActions: HTMLElement;
   private rules: NavItem;
+  private details: NavItem;
+  private expanded = false;
+  private previewRow?: NavItem;
+  private progress = div('mm-progress');
   private officeTime: NavItem;
   private officeTimeVal: HTMLElement;
   private root: Level;
@@ -153,6 +158,8 @@ export class MainMenu implements Screen {
     this.rules.el.classList.add('mi-small');
     this.rules.focused = () => this.show(mode(crucibleDef, this.level.map ?? crucibleDef.map));
 
+    this.details = menuButton('Full briefing', () => this.toggleDetails());
+    this.details.el.classList.add('mi-small');
     this.officeTimeVal = span('mm-val', '');
     const officeTimeEl = h('button', 'mi mi-small', span('mi-t', 'Time: ', this.officeTimeVal));
     officeTimeEl.type = 'button';
@@ -167,11 +174,13 @@ export class MainMenu implements Screen {
     };
     this.refreshOfficeTimeLabel();
 
-    this.root = this.makeLevel(ctx.render?.softwareRendering ? 'Software rendering · Settings → Performance' : '', null, []);
+    this.root = this.makeLevel(ctx.render?.softwareRendering ? 'Software rendering · Settings → Performance' : 'Main menu', null, []);
     const solo = this.makeLevel('Singleplayer', this.root, []);
     this.multiplayer = this.makeLevel('Multiplayer', this.root, []);
-    const campaign = this.makeLevel('Singleplayer / Campaign', solo, CAMPAIGN.map((c, i) => [this.leaf(`${i + 1} ${c.name}`, mode(c)), mode(c)]));
+    const campaign = this.makeLevel('Singleplayer / Campaign', solo, CAMPAIGN.map((c, i) => [this.leaf(c.name, mode(c), i + 1), mode(c)]));
+    campaign.picker = 'campaign';
     const survival = this.makeLevel('Singleplayer / Survival', solo, []);
+    survival.picker = 'survival';
     const choice = (level: Level, label: string, action: () => void, help: Help) => {
       const item = menuButton(label, () => {
         level.at = level.items.indexOf(item);
@@ -203,18 +212,26 @@ export class MainMenu implements Screen {
         : 'Game running slowly? Open Performance to check frame times and settings.',
     }).el.classList.add('mm-secondary');
 
+    choice(this.root, 'Quit', () => {
+      // Public builds move the game to /play/. Local Vite keeps it at /.
+      location.assign(/^\/play(?:\/index\.html|\/)?$/.test(location.pathname) ? '/' : '/landing/');
+    }, {
+      title: 'Quit to landing page', description: 'Leave the game and return to the Overpowered 2 home page.',
+    }).el.classList.add('mm-secondary');
+
     choice(solo, 'Campaign', () => this.enter(campaign), {
-      title: 'Play the story', description: 'Choose a mission. Start with The Outpost to unlock more missions.',
+      map: CAMPAIGN[0]!.map, title: 'Campaign', description: 'Storm The Outpost, raid a bank and take the fight into the skies.',
+      tip: 'Clear a mission to replay it with your own loadout.',
     });
     choice(solo, 'Survival', () => this.enter(survival), {
-      title: 'See how long you last', description: 'Choose a map and face waves of enemies. Each map has its own challenges and high score.',
+      map: 'crucible', title: 'Survival', description: 'Hold the line against endless waves on foot, in a Frame or in the air. Each map tracks its own high score.',
     });
     choice(solo, 'Sandbox', () => this.play(mode(SANDBOX)), {
-      title: 'Practice freely', description: 'Explore a testing ground, try vehicles and practice movement. Enemies only appear when you request them.',
+      map: SANDBOX.map, title: 'Practice freely', description: 'Explore a testing ground, try vehicles and practice movement. Enemies only appear when you request them.',
       tip: 'No scores or unlocks are recorded here.',
     });
     choice(solo, 'Training', () => this.play(mode(TRAINING)), {
-      title: 'Meridian training', description: 'Run the skyline, master your kit and pilot a Distraint Frame. Resume your last drill or use the course index to jump in anywhere.',
+      map: TRAINING.map, title: 'Meridian training', description: 'Run the skyline, master your kit and pilot a Distraint Frame. Resume your last drill or use the course index to jump in anywhere.',
       tip: 'Pause for the course index and field manual. Try weapons, implants and Frame builds without losing your place.',
     });
 
@@ -241,10 +258,9 @@ export class MainMenu implements Screen {
       level.map = map;
       const crucibleAt = modes.findIndex(isCrucible);
       if (crucibleAt >= 0) level.crucibleAt = crucibleAt;
-      level.modeItems = new Map(rows.map(([row, m]) => [m.contract.id, row]));
       mapLevels.push(level);
       const item = choice(survival, name, () => this.enter(level), {
-        title: name, description: `Choose a mode on this map. Options include ${modes.map(modeName).join(' and ')}.`,
+        map, title: name, description: `Choose between ${modes.map(modeName).join(' and ')}.`,
         tip: map === 'office' ? 'You can also switch between day and night.' : undefined,
       });
       this.playable.push({ item, contracts: modes });
@@ -262,9 +278,12 @@ export class MainMenu implements Screen {
     this.list = div('mm-list');
     this.crumb = div('mm-crumb');
     this.notice = div('nt');
-    this.briefActions = div('mm-brief-actions', this.rules.el, this.officeTime.el);
+    this.briefActions = div('mm-brief-actions', this.rules.el, this.officeTime.el, this.details.el);
     this.brief = div('mm-brief', this.notice, this.briefActions);
-    this.el = div('scr scr-menu', this.crumb, this.list, this.brief, span('mm-sub', 'OVERDRIVE'), wordmark());
+    this.el = div('scr scr-menu mm-main', this.crumb, this.progress, this.list, this.brief,
+      span('mm-sub', 'OVERDRIVE'), wordmark(),
+      div('mm-keys', h('kbd', '', '↑ ↓'), 'Navigate', h('kbd', '', 'Enter'), 'Select',
+        span('mm-side-key', h('kbd', '', '→'), 'Options'), span('mm-back-key', h('kbd', '', 'Esc'), 'Back')));
   }
 
   private refreshOfficeTimeLabel(): void {
@@ -282,24 +301,35 @@ export class MainMenu implements Screen {
   private addItem(level: Level, item: NavItem, preview?: Preview): void {
     item.hover = true;
     if (preview) item.focused = () => {
+      this.previewRow?.el.classList.remove('mm-current');
+      this.previewRow = item;
+      item.el.classList.add('mm-current');
       if ('contract' in preview) {
         this.show(preview);
         return;
       }
+      this.expanded = false;
+      this.notice.classList.remove('mm-document');
       this.shown = null;
       this.brief.style.display = '';
       this.notice.replaceChildren(
-        div('nt-head', span('nt-title', preview.title)),
-        h('p', 'nt-p mm-description', preview.description),
-        ...(preview.tip ? [div('mm-tip', preview.tip)] : []),
+        ...(preview.map ? [mapImage(preview.map, preview.title)] : []),
+        div('mm-help', div('nt-head', span('nt-title', preview.title)),
+          h('p', 'nt-p mm-description', preview.description),
+          preview.tip && div('mm-tip', preview.tip)),
       );
       this.syncBrief(null);
     };
     level.items.push(item);
   }
 
-  private leaf(label: string, m: Mode): NavItem {
+  private leaf(label: string, m: Mode, number?: number): NavItem {
     const item = menuButton(label, () => this.play(m));
+    if (number) {
+      const index = span('mm-number', number + ' ');
+      if (number < 10) index.classList.add('mm-single');
+      item.el.replaceChildren(index, span('mi-t', label));
+    }
     this.playable.push({ item, contracts: [m.contract] });
     return item;
   }
@@ -329,7 +359,9 @@ export class MainMenu implements Screen {
     const { rules, officeTime } = briefButtonsFor(level.map ?? (level.crucibleAt !== undefined ? m?.map : undefined), m?.contract.id ?? null);
     this.rules.el.style.display = rules ? '' : 'none';
     this.officeTime.el.style.display = officeTime ? '' : 'none';
-    this.briefActions.style.display = rules || officeTime ? '' : 'none';
+    this.details.el.style.display = m ? '' : 'none';
+    this.briefActions.style.display = m ? '' : 'none';
+    this.el.classList.toggle('mm-has-mode', !!m);
 
     const nav = this.nav;
     if (!nav) return;
@@ -343,6 +375,23 @@ export class MainMenu implements Screen {
       items.splice(Math.max(0, items.length - 1), 0, this.officeTime);
     }
 
+    // The briefing is a side action. Preserve Up/Down wrapping between the first row and Back.
+    if (m) {
+      items.push(this.details);
+      const first = level.items[0]!;
+      const back = level.items[level.items.length - 1]!;
+      first.vertical = dir => {
+        if (dir !== -1) return false;
+        nav.focus(nav.items.indexOf(back));
+        return true;
+      };
+      back.vertical = dir => {
+        if (dir !== 1) return false;
+        nav.focus(0);
+        return true;
+      };
+    }
+
     const same = items.length === nav.items.length && items.every((item, i) => item === nav.items[i]);
     if (!same) {
       const cur = nav.items[nav.index];
@@ -350,11 +399,19 @@ export class MainMenu implements Screen {
       nav.set(items, keep >= 0 ? keep : 0);
     }
 
-    const briefBtns = [rules ? this.rules : null, officeTime ? this.officeTime : null].filter((b): b is NavItem => b !== null);
+    const briefBtns = [rules ? this.rules : null, officeTime ? this.officeTime : null, m ? this.details : null].filter((b): b is NavItem => b !== null);
     if (briefBtns.length > 0) {
+      let returnItem = this.previewRow ?? level.items[0]!;
+      this.details.vertical = dir => {
+        const rows = level.items;
+        const next = rows[(rows.indexOf(returnItem) + dir + rows.length) % rows.length]!;
+        nav.focus(nav.items.indexOf(next));
+        return true;
+      };
       nav.right = () => {
         const cur = nav.items[nav.index];
         const bi = cur ? briefBtns.indexOf(cur) : -1;
+        if (bi < 0 && cur) returnItem = cur;
         const target = bi >= 0 ? briefBtns[bi + 1] : briefBtns[0];
         if (!target) return;
         const ti = nav.items.indexOf(target);
@@ -364,9 +421,7 @@ export class MainMenu implements Screen {
         const cur = nav.items[nav.index];
         const bi = cur ? briefBtns.indexOf(cur) : -1;
         if (bi < 0) return;
-        const target = bi > 0
-          ? briefBtns[bi - 1]
-          : (this.shown ? level.modeItems?.get(this.shown.contract.id) : undefined) ?? level.items[level.crucibleAt ?? 0];
+        const target = bi > 0 ? briefBtns[bi - 1] : returnItem;
         if (!target) return;
         const ti = nav.items.indexOf(target);
         if (ti >= 0) nav.focus(ti);
@@ -380,18 +435,25 @@ export class MainMenu implements Screen {
   private paintLevel(index: number): void {
     const level = this.level;
     this.shown = null;
+    this.previewRow?.el.classList.remove('mm-current');
+    this.previewRow = undefined;
+    this.el.classList.toggle('mm-picker', !!level.picker);
+    this.el.classList.toggle('mm-modes', !!level.map);
+    this.el.classList.toggle('mm-campaign', level.picker === 'campaign');
     this.list.replaceChildren(...(level.header ? [level.header] : []), ...level.items.map(i => i.el));
     this.el.classList.toggle('mm-sublevel', level !== this.root);
-    this.el.classList.toggle('mm-dense', level !== this.root && (level.items.length >= 6 || Boolean(level.header)));
     this.crumb.textContent = level.crumb;
     this.crumb.style.display = level.crumb ? '' : 'none';
     const nav = this.nav;
     if (!nav) return;
     nav.set([...level.items], index);
-    nav.back = level.up ? () => this.up(level) : null;
+    nav.back = level.up ? () => {
+      if (this.expanded) this.toggleDetails();
+      else this.up(level);
+    } : null;
     const focused = nav.items[nav.index];
     if (focused?.focused) focused.focused();
-    else this.syncBrief(this.shown);
+    else this.show(level.gear ?? null);
   }
 
   /** The record of the mode on screen. The one in play may be ahead of what storage holds. */
@@ -402,27 +464,42 @@ export class MainMenu implements Screen {
 
   private show(m: Mode | null): void {
     this.shown = m;
+    this.expanded = false;
     this.brief.style.display = m ? '' : 'none';
     if (m) this.paint(m);
     this.syncBrief(m);
   }
 
+  private toggleDetails(): void {
+    if (!this.shown) return;
+    this.expanded = !this.expanded;
+    this.paint(this.shown);
+  }
+
   private paint(m: Mode): void {
-    const { contract } = m;
+    const { contract, map } = m;
+    this.details.el.textContent = this.expanded ? 'Map preview' : 'Full briefing';
+    this.details.el.setAttribute('aria-expanded', String(this.expanded));
+    this.notice.classList.toggle('mm-document', this.expanded);
+    this.notice.scrollTop = 0;
     const briefing = contract.alsoOn?.[m.map] ?? contract.briefing;
+    if (this.expanded) {
+      this.notice.replaceChildren(
+        span('nt-office', COUNCIL_OFFICE),
+        div('nt-head', span('nt-title', NOTICE_TITLE), span('nt-ref', briefing.ref)),
+        div('nt-subject', briefing.subject),
+        ...briefing.body.map(text => h('p', 'nt-p', text)),
+        div('nt-terms', ...briefing.terms.flatMap(([key, value]) => [span('nt-k', key), span('nt-v', value)])),
+        div('nt-foot', NOTICE_FOOTER),
+      );
+      return;
+    }
     const high = this.highScore(m);
-    this.notice.replaceChildren(
-      span('nt-office', COUNCIL_OFFICE),
-      div('nt-head', span('nt-title', NOTICE_TITLE), span('nt-ref', briefing.ref)),
-      div('nt-subject', briefing.subject),
-      ...briefing.body.map(text => h('p', 'nt-p', text)),
-      div('nt-terms', ...briefing.terms.flatMap(([key, value]) => [span('nt-k', key), span('nt-v', value)])),
-      div('nt-foot', NOTICE_FOOTER),
-    );
+    this.notice.replaceChildren(mapPreview(map, contract));
     if (high > 0) this.notice.append(div('nt-high', span('nt-high-k', 'High score'), span('nt-high-v', high.toLocaleString('en-US'))));
     if (isCrucible(contract) && storedRulesCustom()) this.notice.append(div('nt-rules', 'Custom rules are on. Runs on them are unranked and set no record.'));
-    if (isShut(contract)) this.notice.append(div('nt-lock', 'Locked. Complete The Outpost, the first Campaign mission, to unlock this.'));
-    else if (this.shown && !this.level.header) {
+    if (isShut(contract)) this.notice.append(div('nt-lock', 'Locked. Complete The Outpost in Campaign to unlock.'));
+    else if (!this.level.gear) {
       const next = CAMPAIGN.includes(contract) ? 'Select to review your mission gear.'
         : hasStarter(contract.id) ? 'Select to choose your starting gear.' : 'Select to start playing.';
       this.notice.append(div('nt-move', next));
@@ -436,6 +513,7 @@ export class MainMenu implements Screen {
     else if (hasStarter(contract.id) || CAMPAIGN.includes(contract)) {
       const path = this.level.map ? this.level.crumb : `${this.level.crumb} / ${contract.name}`;
       const level = this.makeLevel(contract.mission ? path : `${path} / Starter gun`, this.level, []);
+      level.gear = m;
       const launch = (starter?: string) => {
         const params = new URLSearchParams(contractSearch(contract.id, location.search, map));
         if (starter) params.set('starter', starter);
@@ -453,7 +531,6 @@ export class MainMenu implements Screen {
             this.loadout = customLoadout(this.nav!, this.hud.screens.gunStage, launch, () => {
               this.closed();
               this.paintLevel(level.items.indexOf(custom));
-              this.show(m);
             });
             this.list.replaceChildren(this.loadout.el);
           });
@@ -469,7 +546,6 @@ export class MainMenu implements Screen {
       }
       level.items.push(this.backButton(level));
       this.enter(level);
-      this.show(m);
     }
     else if (here(m)) this.hud.startRun();
     else location.search = contractSearch(contract.id, location.search, map);
@@ -488,7 +564,18 @@ export class MainMenu implements Screen {
 
   open(nav: Nav): void {
     this.closed();
-    for (const { item, contracts } of this.playable) item.el.classList.toggle('off', contracts.every(isShut));
+    let cleared = 0;
+    for (const { item, contracts } of this.playable) {
+      const locked = contracts.every(isShut);
+      const mission = contracts[0]!;
+      const complete = !!mission.mission && customLoadoutUnlocked(mission.id);
+      if (complete) cleared++;
+      item.el.classList.toggle('off', locked);
+      item.el.classList.toggle('mm-clear', complete);
+      item.el.setAttribute('aria-disabled', String(locked));
+      item.el.setAttribute('aria-description', locked ? 'Locked. Complete The Outpost to unlock.' : complete ? 'Cleared' : 'Available');
+    }
+    this.progress.textContent = `${cleared} / ${CAMPAIGN.length} cleared`;
     this.refreshOfficeTimeLabel();
     this.nav = nav;
     nav.left = nav.right = null;

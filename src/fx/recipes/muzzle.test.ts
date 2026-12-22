@@ -68,3 +68,11 @@ it.each(['rotary', 'minigun'] as const)('rotates the three staggered %s jets bet
   expect(first[0]![9]).toBeLessThan(first[1]![9]);
   expect(first[1]![9]).toBeLessThan(first[2]![9]);
 });
+
+it('places the Piledriver jets at each of the three recessed side ports', () => {
+  const def = moddedDef('piledriver', new Set());
+  const jets = draw(def.muzzle, def.muzzlePattern).petal.mock.calls.slice(-6);
+  expect(jets.map(j => [j[0], j[2]])).toEqual([
+    [-0.029, 0.058], [0.029, 0.058], [-0.029, 0.037], [0.029, 0.037], [-0.029, 0.016], [0.029, 0.016],
+  ]);
+});

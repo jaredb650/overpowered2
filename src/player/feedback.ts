@@ -6,7 +6,7 @@
  * wall-run scrape and the slam fall whistle.
  */
 import * as THREE from 'three';
-import type { AudioPlayHandle, Ctx, DamageInfo, LoopHandle, PlayOptions } from '../core/contracts';
+import type { AudioPlayHandle, Ctx, DamageInfo, LoopHandle, PlayOptions, SurfaceKind } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { scatterLanding, scatterStep } from './debrisResponse';
@@ -15,6 +15,11 @@ import type { Player } from './Player';
 import { FEEDBACK, MOVE } from './tuning';
 
 const FOOTSTEPS = ['player_footstep1', 'player_footstep2', 'player_footstep3'] as const;
+// Wall runs keep the original contacts. The ground uses the recorded surface packs.
+const WALL_STEPS: Partial<Record<SurfaceKind, string>> = {
+  metal: 'footstep_metal_synth', armor: 'footstep_metal_synth', energy: 'footstep_metal_synth',
+  grate: 'footstep_grate_synth', glass: 'footstep_glass_synth', dirt: 'footstep_dirt_synth', lava: 'footstep_dirt_synth',
+};
 const UP = new THREE.Vector3(0, 1, 0);
 /** Jump Jet's nozzles, in the body's frame (metres right, up from the feet, back): either side of the spine, at the waist. */
 const JET_NOZZLE = { side: 0.08, up: 1.02, back: 0.3 } as const;
@@ -120,7 +125,7 @@ export class MovementFeedback {
           audio.play('parkour_pipe_kickoff', { volume: FEEDBACK.jumpVolume, pitchJitter: 0.05 });
         } else if (e.wall) {
           audio.play('wall_kick');
-          this.body('boot_scuff', { volume: FEEDBACK.bodyVolume, pitch: 1.15, pitchJitter: 0.08 });
+          this.body('boot_scuff_synth', { volume: FEEDBACK.bodyVolume, pitch: 1.15, pitchJitter: 0.08 });
         } else if (e.double) {
           audio.play('double_jump');
           this.body('gear_rustle', { volume: FEEDBACK.bodyVolume, pitchJitter: 0.1 });
@@ -369,7 +374,7 @@ export class MovementFeedback {
     if (p.wallRunning && p.alive) {
       if (this.wallPlantT >= 0) {
         this.wallPlantT -= dt;
-        if (this.wallPlantT < 0) this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.7, pitch: 1.2, pitchJitter: 0.08 });
+        if (this.wallPlantT < 0) this.body('hand_plant_synth', { volume: FEEDBACK.bodyVolume * 0.7, pitch: 1.2, pitchJitter: 0.08 });
       }
       if (!this.wallSlipped && p.wallFatigue >= MOVE.wallSlipAt) {
         this.wallSlipped = true;
@@ -647,9 +652,10 @@ export class MovementFeedback {
     const options = this.stepOpts;
     options.volume = FEEDBACK.footstepVolume * k * (p.crouched ? 0.5 : 1);
     options.pitch = FEEDBACK.footstepPitch + FEEDBACK.footstepPitchFromSpeed * k + (p.wallRunning ? 0.15 : 0);
-    // The first game's trio is the concrete step. Other surfaces get their synthesized set.
+    // The first game's trio is the concrete step. Other surfaces use their own sets.
     const surface = p.wallRunning ? p.wallSurface : p.groundSurface;
     if (!surface || surface === 'concrete') audio.playOneOf(FOOTSTEPS, options);
+    else if (p.wallRunning && WALL_STEPS[surface]) audio.play(WALL_STEPS[surface], options);
     else audio.play(`footstep_${surface}`, options);
     if (!p.wallRunning && !p.crouched && !p.sliding && p.speed > 4) {
       this.feet.copy(p.position).addScaledVector(p.velocity, 0.024);
