@@ -19,6 +19,7 @@ import type { Emplacement } from '../vehicles/emplacement';
 import { Courier } from './courier';
 import { CutscenePlayer } from './cutscene';
 import { Doors } from './doors';
+import { KeepUp, watched } from './keepUp';
 import type { CampaignHud } from './hud';
 import { CLEAR_FIGHTS, confineDefender } from './outpost/encounters';
 import { Incursion } from './holdfast/incursion';
@@ -47,6 +48,9 @@ const LIGHTS_BACK = 1.4;
 const CRASH_SECONDS = 1.6;
 /** How long a squad is held to a drill it was told to run. */
 const DRILL_SECONDS = 14;
+/** Men leaving unseen: this often, this many looked at, one gone at most. */
+const SLIP_EVERY = 0.1;
+const SLIP_LOOKS = 4;
 const DEPLOY_GRACE = 2.5;
 /** A sniper's round into one of the player's own men (`wound`, `lose`): from this high over a mark, and what it does. */
 const SNIPED = { height: 3.5, wound: 1, kill: 3 } as const;
@@ -67,6 +71,11 @@ interface Arrival {
 
 export class GameHost implements MissionHost {
   readonly doors: Doors;
+  private readonly keepUp: KeepUp;
+  /** Tags told to leave unseen (`sweep`), and where the next look starts. */
+  private readonly slipping = new Set<string>();
+  private slipClock = 0;
+  private slipNext = 0;
   readonly racks: Racks;
   readonly film: CutscenePlayer;
   readonly war: War;
@@ -93,7 +102,8 @@ export class GameHost implements MissionHost {
   private readonly battles = new Map<string, Ally[]>();
 
   constructor(private readonly ctx: Ctx, private readonly ui: CampaignHud, calls: readonly Callout[] = [], fronts: Readonly<Record<string, { name: string; place: string }>> = {}) {
-    this.doors = new Doors(ctx);
+    this.doors = new Doors(ctx, this.squadMen);
+    this.keepUp = new KeepUp(ctx, this.squadMen, () => this.crowd?.());
     this.racks = new Racks(ctx);
     this.film = new CutscenePlayer(ctx, ui);
     this.war = new War(ctx, {
@@ -297,12 +307,16 @@ export class GameHost implements MissionHost {
     this.held.delete(tag);
   }
 
-  sweep(tag?: string): void {
+  sweep(tag?: string, unseen = false): void {
     for (let n = this.arrivals.length - 1; n >= 0; n--) {
       const a = this.arrivals[n]!;
       if (tag !== undefined && a.tag !== tag) continue;
       for (let i = a.seat; i < a.men.length; i++) this.runner.unitGone(a.tag, false, '');
       this.arrivals.splice(n, 1);
+    }
+    if (unseen && tag !== undefined) {
+      this.slipping.add(tag);
+      return;
     }
     const { events } = this.ctx;
     const { manager } = this;
@@ -312,6 +326,22 @@ export class GameHost implements MissionHost {
       manager.withdraw(e as Enemy);
     }
     if (tag === undefined) events.emit('campaign:sweep', {});
+  }
+
+  /** Men told to leave unseen go one at a time, each while nobody is looking his way. A player who watches one has to kill him. */
+  private slipAway(dt: number): void {
+    if (this.slipping.size === 0 || (this.slipClock -= dt) > 0) return;
+    this.slipClock = SLIP_EVERY;
+    const { alive } = this.manager;
+    for (let looked = 0, n = alive.length; looked < SLIP_LOOKS && n > 0; n--) {
+      const e = alive[this.slipNext++ % alive.length]!;
+      if (!this.slipping.has(this.tagOf.get(e.uid) ?? '')) continue;
+      looked++;
+      if (watched(this.ctx, e.position, this.crowd?.())) continue;
+      this.ctx.events.emit('enemy:escaped', { enemy: e });
+      this.manager.withdraw(e as Enemy);
+      return;
+    }
   }
 
   drill(tag: string, drill: ActionId): boolean {
@@ -848,7 +878,12 @@ export class GameHost implements MissionHost {
     this.ui.saved();
   }
 
+  /** Set by a mission of several maps: true when this one ended by handing over to the next. */
+  carriesOn: (() => boolean) | null = null;
+
   finished(): void {
+    // A way down is not a win: no complete screen, no win on record. Co-op's board still needs the end of the match.
+    if (this.carriesOn?.() && !this.ctx.coop?.world) return;
     this.ctx.events.emit('campaign:complete', {});
   }
 
@@ -866,6 +901,8 @@ export class GameHost implements MissionHost {
       this.markStragglers();
     }
     this.doors.update(dt);
+    this.keepUp.update(dt);
+    this.slipAway(dt);
     this.racks.update(dt);
     this.film.update(this.ctx.time.realDt);
     this.insertion?.update(dt);
@@ -889,6 +926,7 @@ export class GameHost implements MissionHost {
     this.outsideSince.clear();
     this.arrivals.length = 0;
     this.held.clear();
+    this.slipping.clear();
     this.tagging = null;
     this.bossTag = null;
     this.rideDone = null;

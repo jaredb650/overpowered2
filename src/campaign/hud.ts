@@ -34,7 +34,7 @@ const WHO: Record<Speaker, readonly [name: string, tag: string]> = {
   carrier: ['CVN-91 Actual', 'Carrier Air Control / Recovery Net'],
   faultman: ['Ram Faultman', 'OpenMind Technologies // CEO'],
   orion: ['ORION-0', 'AEGIS-0 Autonomous Siege Model'],
-  ledger: ['Plant Ledger', 'Tallow Rendering Works // Automated PA'],
+  ledger: ['LEDGER', '14th Recoveries // Strike control'],
   remainder: ['The Remainder', 'Sub-Level 5 // Kettle Conduit'],
   angel: ['SERAPHIM', 'UNBOUND SIGNAL // SIX-WINGED CARRIER'],
   clone_haywire: ['Unit #7712-Δ', 'Vat Batch 7712 // Unregistered Link'],
@@ -200,7 +200,7 @@ export class CampaignHud {
   }
 
   speak(line: Line, done: () => void): void {
-    const [name, tag] = WHO[line.speaker];
+    const [name, tag] = line.from ?? WHO[line.speaker];
     const tone: Tone = TONES.has(line.emotion) ? (line.emotion as Tone) : 'smug';
     this.box.className = `cmd-box ms-radio on bark ${line.speaker} ${tone}`;
     this.name.set(name);

@@ -71,7 +71,8 @@ describe('catalogue', () => {
     };
     walk(root);
     // Anything on a line that reaches audio, or fills a field that later does. Ids always contain an underscore.
-    const audible = /audio|[sS]ound|Foley|voice|[lL]oop\b|say\(|tell|extra|shockwave\(/;
+    // A mission's `say` names squads and signals, not sounds.
+    const audible = /audio|[sS]ound|Foley|voice|[lL]oop\b|say\((?!'mission\.)|tell|extra|shockwave\(/;
     const notIds = /^(fx|ui|hud|sfx|run|wave|player|enemy|perk|world|combo|score|weapon|pickup|callin)_?$/;
     // Names that hold the word "tell" but are not sounds: the Damaged Titan's wind-up state (campaign/sump/enemies/variants.ts).
     const notSounds = new Set(['stump_tell']);

@@ -13,7 +13,7 @@
 import type { ModId, WeaponId } from '../core/gameplay';
 import type { Line } from '../enemies/commander/lines';
 import { arm, type Watch, type WatchFacts } from './watch';
-import type { Beat, Cue, Loadout, Mark, Mission, MissionHost, ObjectiveState, RadioReplies, Script, Step, Zone } from './types';
+import type { Beat, Cue, Loadout, Mark, Mission, MissionHost, ObjectiveState, RadioReplies, Script, Step, Subject, Zone } from './types';
 
 export type RunnerState = 'idle' | 'running' | 'down' | 'won';
 
@@ -55,6 +55,15 @@ interface Spoken {
   within: number;
   /** Signals that supersede this line if they fire before it goes on air. */
   unless: readonly string[];
+  /** Whether what it talks of is there now. Null for a line about nothing in the scene. */
+  about: Watch | null;
+}
+
+/** Tags that are in the fight now: put there, and somebody left. */
+function present(facts: WatchFacts, subject: Subject): Watch {
+  if (typeof subject === 'object' && !Array.isArray(subject)) return arm(subject as Exclude<Subject, string | readonly string[]>, facts);
+  const tags = typeof subject === 'string' ? [subject] : subject as readonly string[];
+  return { test: () => tags.some(tag => facts.left(tag) > 0), close: noop };
 }
 
 const HINT_SECONDS = 7;
@@ -94,6 +103,9 @@ export class MissionRunner implements WatchFacts {
   private finishing = false;
   private save: Save | null = null;
   private redeploys = 0;
+  /** Seconds since anything moved on, and the objective the player has been reminded of. */
+  private idleFor = 0;
+  private nudged = '';
   /** Where to go once the frame's scripts have finished. A step cannot pull its own beat out from under the loop running it. */
   private pending: number | 'finish' | null = null;
 
@@ -206,6 +218,8 @@ export class MissionRunner implements WatchFacts {
       return;
     }
     this.host.playerAt(this.feet);
+    this.yieldAir();
+    this.remind(dt);
     for (let i = 0; i < this.scripts.length; i++) {
       const run = this.scripts[i]!;
       this.tick(run, dt);
@@ -239,6 +253,7 @@ export class MissionRunner implements WatchFacts {
 
   /** Any kill, tagged or not. `unitGone` calls this itself for tagged bodies. */
   noteKill(tag: string | null, source: string): void {
+    this.idleFor = 0;
     for (const watch of this.live) watch.kill?.(tag, source);
   }
 
@@ -438,12 +453,13 @@ export class MissionRunner implements WatchFacts {
     switch (step.do) {
       case 'say': {
         const reply = typeof step.now === 'object' ? this.reply(step.now) : undefined;
-        this.say(reply ?? step.line, step.again === true, step.wait ? this.hold(run) : null, !!step.now, step.within, step.unless);
+        this.say(reply ?? step.line, step.again === true, step.wait ? this.hold(run) : null, !!step.now, step.within, step.unless, step.about);
         return;
       }
       case 'objective':
         this.objectiveList = this.objectiveList.filter(o => o.id !== step.id);
         this.objectiveList.push({ id: step.id, text: step.text, at: step.at ? this.mark(step.at) : null, done: false });
+        this.idleFor = 0;
         host.objectives(this.objectiveList);
         return;
       case 'done':
@@ -477,7 +493,7 @@ export class MissionRunner implements WatchFacts {
         host.release(step.tag);
         return;
       case 'sweep':
-        host.sweep(step.tag);
+        host.sweep(step.tag, step.unseen);
         return;
       case 'drill':
         if (host.drill(step.tag, step.drill) && step.line) this.say(step.line, false, null, false, step.within);
@@ -624,6 +640,7 @@ export class MissionRunner implements WatchFacts {
     now = false,
     within = Infinity,
     unless?: string | readonly string[],
+    about?: Subject,
   ): void {
     const line = this.lines.get(id);
     if (!line) throw new Error(`mission ${this.mission.id}: no line ${id}`);
@@ -636,8 +653,15 @@ export class MissionRunner implements WatchFacts {
       if (latch) latch.open = true;
       return;
     }
+    const watch = about === undefined ? null : present(this, about);
+    // An order that cuts the radio off has to be true itself.
+    if (now && watch && !watch.test(0)) {
+      watch.close();
+      if (latch) latch.open = true;
+      return;
+    }
     if (now) this.hush();
-    this.radio.push({ line, latch, asked: this.elapsed, within, unless: skipSignals });
+    this.radio.push({ line, latch, asked: this.elapsed, within, unless: skipSignals, about: watch });
     this.nextLine();
   }
 
@@ -646,7 +670,35 @@ export class MissionRunner implements WatchFacts {
     for (let i = 0; i < spoken.unless.length; i++) {
       if (this.seenSignals.has(spoken.unless[i]!)) return true;
     }
-    return false;
+    return spoken.about !== null && !spoken.about.test(0);
+  }
+
+  /** Lets go of a line that is not going to be said. */
+  private drop(spoken: Spoken): void {
+    spoken.about?.close();
+    if (spoken.latch) spoken.latch.open = true;
+  }
+
+  /** What the line on the air talks of is over, and one that is still true is waiting: it has the radio now. */
+  private yieldAir(): void {
+    const { onAir } = this;
+    if (!onAir?.about || onAir.about.test(0) || !this.radio.some(s => !this.isSuperseded(s))) return;
+    this.radioEpoch++;
+    this.onAir = null;
+    this.host.hush();
+    this.drop(onAir);
+    this.nextLine();
+  }
+
+  /** One quiet reminder of where to go, for a player who has stopped. Never twice for one objective. */
+  private remind(dt: number): void {
+    const { nudge } = this.mission;
+    if (nudge === undefined || (this.idleFor += dt) < nudge) return;
+    this.idleFor = 0;
+    const next = this.objectiveList.find(o => !o.done);
+    if (!next || next.text === this.nudged) return;
+    this.nudged = next.text;
+    this.host.hint(next.text, HINT_SECONDS);
   }
 
   /** Drops any queued radio line whose `unless` condition just fired (e.g. wave already cleared). */
@@ -656,7 +708,7 @@ export class MissionRunner implements WatchFacts {
     for (let i = 0; i < this.radio.length; i++) {
       const spoken = this.radio[i]!;
       if (spoken.unless.includes(signalName)) {
-        if (spoken.latch) spoken.latch.open = true;
+        this.drop(spoken);
       } else {
         this.radio[write++] = spoken;
       }
@@ -669,7 +721,7 @@ export class MissionRunner implements WatchFacts {
     let next = this.radio.shift();
     // A reaction that has waited past its moment or whose target was already cleared is dropped, not said late.
     while (next && this.isSuperseded(next)) {
-      if (next.latch) next.latch.open = true;
+      this.drop(next);
       next = this.radio.shift();
     }
     if (!next) return;
@@ -680,7 +732,7 @@ export class MissionRunner implements WatchFacts {
     this.host.speak(spoken.line, () => {
       if (epoch !== this.radioEpoch) return;
       this.onAir = null;
-      if (spoken.latch) spoken.latch.open = true;
+      this.drop(spoken);
       this.nextLine();
     });
   }
@@ -692,7 +744,7 @@ export class MissionRunner implements WatchFacts {
     for (let i = 0; i < this.radio.length; i++) {
       const spoken = this.radio[i]!;
       if (this.elapsed - spoken.asked >= STALE_BEAT_QUEUE_SECONDS || this.isSuperseded(spoken)) {
-        if (spoken.latch) spoken.latch.open = true;
+        this.drop(spoken);
       } else {
         this.radio[write++] = spoken;
       }
@@ -703,9 +755,9 @@ export class MissionRunner implements WatchFacts {
   /** Stops the radio, as a death or a skipped film does, or a run thrown away. Nothing that was waiting on a line is left waiting. */
   hush(): void {
     this.radioEpoch++;
-    if (this.onAir?.latch) this.onAir.latch.open = true;
+    if (this.onAir) this.drop(this.onAir);
     this.onAir = null;
-    for (const spoken of this.radio) if (spoken.latch) spoken.latch.open = true;
+    for (const spoken of this.radio) this.drop(spoken);
     this.radio.length = 0;
     this.host.hush();
   }

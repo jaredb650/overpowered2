@@ -37,6 +37,8 @@ export interface Line {
   speaker: Speaker;
   emotion: Emotion;
   text: string;
+  /** Who the box says is speaking, where one speaker is several people. */
+  from?: readonly [name: string, tag: string];
 }
 
 /** What a reaction can be about. Each is a row in `pick.ts` that says when it applies. */

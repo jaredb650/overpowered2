@@ -50,6 +50,11 @@ export interface DoorDef {
   start: number;
   /** What the leaf is made of. Hazard paint unless it says otherwise. */
   look?: WorldMaterialName;
+  /**
+   * Shuts behind the player for good: it waits, and rises again, while they are back on the side they came from, and calls in any of
+   * their squad left on a post. A door meant to be slipped under as it shuts (the Outpost's blast door) must not have this.
+   */
+  seals?: boolean;
 }
 
 /** How a squad behaves when it arrives. Everyone drops what they were told the moment they are shot at. */
@@ -142,6 +147,9 @@ export type Trigger =
   | { all: readonly Trigger[] }
   | { any: readonly Trigger[] };
 
+/** What a spoken line is about: squad tags, any of them still in the fight, or a trigger that has to hold (a zone, most often). */
+export type Subject = string | readonly string[] | Trigger;
+
 // -------------------------------------------------------------------------------------------------
 // Steps: what the mission does. A script runs its steps in order, and only a waiting step holds it up.
 // -------------------------------------------------------------------------------------------------
@@ -160,8 +168,10 @@ export type Step =
    * `within` drops the line unsaid if it has not started this many seconds after it was asked for, for a reaction
    * that would rather not be heard than be heard late. `unless` drops the line unsaid if any listed signal has already fired before it
    * goes on air (e.g. an enemy wave or target was already cleared while earlier radio lines were still playing).
+   * `about` is what the line talks of, and is looked at as it would go on air: said only if that is there now, dropped if it is over or
+   * has not turned up. A line on the air whose subject has gone gives way to the next one that is still true.
    */
-  | { do: 'say'; line: string; wait?: boolean; again?: boolean; now?: boolean | RadioReplies; within?: number; unless?: string | readonly string[] }
+  | { do: 'say'; line: string; wait?: boolean; again?: boolean; now?: boolean | RadioReplies; within?: number; unless?: string | readonly string[]; about?: Subject }
   /** Puts an objective on the HUD. `at` is a mark for a world marker. */
   | { do: 'objective'; id: string; text: string; at?: string }
   /** Ticks one off. */
@@ -176,7 +186,7 @@ export type Step =
   /** Lets a holding squad go. */
   | { do: 'release'; tag: string }
   /** Takes everyone still on the map off it, or everyone under a tag, unseen and unscored: the fight has moved on and they cannot follow. */
-  | { do: 'sweep'; tag?: string }
+  | { do: 'sweep'; tag?: string; unseen?: boolean }
   /**
    * What the Commander said he would do, done: his men under this tag are told to run the drill, and `line` is said only if one of their
    * squads really can. He must not be heard ordering something that does not then happen.
@@ -302,6 +312,8 @@ export interface Mission {
   lines: readonly Line[];
   /** Said after a restart, in turn. */
   redeployLines: readonly string[];
+  /** Seconds with nothing killed and no new objective before the player is reminded, once, of the one they have. Unset: never. */
+  nudge?: number;
   beats: readonly Beat[];
   /** At most this many corpses lie about (under the gore setting's cap): a war's dead are the draw budget's biggest share. */
   corpses?: number;
@@ -357,7 +369,8 @@ export interface MissionHost {
   squad(order: SquadOrder, at: Mark): void;
   release(tag: string): void;
   /** Each body taken off still ends in `unitGone`. */
-  sweep(tag?: string): void;
+  /** `unseen`: each goes once no player could see him go, and is counted gone only then. */
+  sweep(tag?: string, unseen?: boolean): void;
   /** True if a squad under the tag took the order. */
   drill(tag: string, drill: ActionId): boolean;
   place(at: Mark): void;

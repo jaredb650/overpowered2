@@ -566,7 +566,7 @@ const beat: Beat = {
 };
 ```
 
-A beat opens by saving its checkpoint, then runs `start`. `cues` fire once each, or every time with `repeat`. `until` moves on to the next row. A script's steps run back to back, and only `wait`, `until`, a `say` with `wait`, a `door` with `wait`, `cutscene` and `ride` hold it up. Scripts stop with their beat. A beat with `cutRadio` also stops active and queued speech on entry.
+A beat opens by saving its checkpoint, then runs `start`. `cues` fire once each, or every time with `repeat`. `until` moves on to the next row. A script's steps run back to back, and only `wait`, `until`, a `say` with `wait`, a `door` with `wait`, `cutscene` and `ride` hold it up. Scripts stop with their beat. `Mission.nudge` (seconds, unset for none) repeats the objective on screen once to a player who has killed nothing and been given nothing new for that long. A beat can have its own `redeployLines`. A beat with `cutRadio` also stops active and queued speech on entry.
 
 **The radio** says one line at a time, in turn. A line holds it for its recording or for its reading time (2.6 words a second, 2 s at least), whichever is longer, then 0.35 s of breath: `airtime.ts`. A line counts as heard once it has started. The mission is not won until the last line has been said, so the complete screen never cuts one off. The Outpost uses scripted dialogue only. The crash call can continue into the pit. Other beat changes clear the channel, and short combat reactions expire after three seconds. A beat can set `cutRadio` to `{ replies, otherwise }` to choose its opening line by the interrupted line ID. An order within a beat can use the same reply map for `now`, with `line` as its fallback. Queued lines and the breath after a line never trigger replies.
 
@@ -589,13 +589,13 @@ A beat opens by saving its checkpoint, then runs `start`. `cues` fire once each,
 
 | Step | Does |
 |---|---|
-| `say` | Queues a line. Heard once a mission, unless `again`. `wait` holds the script until it is said. `now` cuts in: the line being said stops, anything waiting is dropped. `within: 6` drops it unsaid if it has not started 6 s after it was asked for |
+| `say` | Queues a line. Heard once a mission, unless `again`. `wait` holds the script until it is said. `now` cuts in: the line being said stops, anything waiting is dropped. `within: 6` drops it unsaid if it has not started 6 s after it was asked for. `about` names what it talks of, squad tags (any of them still fighting) or a trigger, and is looked at as the line would go on air: it is dropped if that is over or not there yet. A line on air whose subject has gone gives way to the next one that is still true. Prefer `about` to a guessed `within` |
 | `objective`, `done` | Puts one up, with an optional marker, and ticks it |
 | `hint` | A teaching prompt. `{jump}` becomes the player's own key |
 | `banner` | The HUD's stamp |
-| `door` | `open` is a share. 0 shut, 1 open, 0.4 stopped there |
+| `door` | `open` is a share. 0 shut, 1 open, 0.4 stopped there. A shutting door never closes on anyone and waits up to 4 s for the squad. A `DoorDef` with `seals` has to have the player inside: it waits, or rises again, while they are back on the side they came from |
 | `squad`, `release` | Men at a mark: `hunt`, `hold` (springs at 15 m, on being stared at, or on a shot) or `ambush` (a shot or arm's length only). `light` takes their plates off. `release` lets a holding squad go, as being shot at does |
-| `sweep`, `place` | Takes everyone off the map, unseen and unscored. Puts the player on a mark |
+| `sweep`, `place` | Takes everyone off the map, unscored. With `unseen` each goes only when no player could see it happen. `place` puts the player on a mark |
 | `vehicle`, `boss` | One body under a tag, crew under theirs |
 | `give`, `grenades`, `rack`, `drop` | Hands over, or leaves on the map. A rack raises `took:<weapon>` |
 | `wait`, `until`, `signal`, `goto`, `finish` | Flow |

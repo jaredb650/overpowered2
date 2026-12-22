@@ -4,7 +4,7 @@
  */
 import { MAX_HOSTILE } from '../enemies/outpost/doctrine';
 import { WEAPONS } from '../weapons/data';
-import type { Mission, RadioReplies, Script, Step, Trigger } from './types';
+import type { Mission, RadioReplies, Script, Step, Subject, Trigger } from './types';
 
 function eachStep(script: Script | undefined, fn: (step: Step) => void): void {
   for (const step of script ?? []) fn(step);
@@ -16,6 +16,9 @@ function eachTrigger(trigger: Trigger, fn: (t: Trigger) => void): void {
   if ('any' in trigger) for (const t of trigger.any) eachTrigger(t, fn);
   if ('not' in trigger) eachTrigger(trigger.not, fn);
 }
+
+/** A line's subject as a trigger, for the checks: tags it names have to be spawned, like any trigger's. */
+const subject = (about: Subject): Trigger => typeof about === 'object' && !Array.isArray(about) ? about as Trigger : { cleared: about as string | readonly string[] };
 
 /** A beat that leaves for itself or somewhere earlier before anything can stop it would spin the runner for ever. */
 const HOLDS: ReadonlySet<Step['do']> = new Set<Step['do']>(['wait', 'until', 'cutscene', 'ride', 'sortie', 'frame']);
@@ -49,6 +52,7 @@ export function validateMission(m: Mission): string[] {
       case 'say':
         need(lineIds.has(step.line), `line ${step.line}`);
         if (typeof step.now === 'object') checkReplies(where, step.now);
+        if (step.about) checkTrigger(where, subject(step.about));
         break;
       case 'drill': if (step.line) need(lineIds.has(step.line), `line ${step.line}`); break;
       case 'objective': if (step.at) need(m.marks[step.at], `mark ${step.at}`); break;
@@ -148,6 +152,7 @@ export function validateMission(m: Mission): string[] {
       if (!m.marks[step.holds]) problems.push(`vehicle ${step.tag}: no mark ${step.holds}`);
     }
     if (step.do === 'until') eachTrigger(step.when, t => noteZone(t));
+    if (step.do === 'say' && step.about) eachTrigger(subject(step.about), t => noteZone(t));
   };
   const noteZone = (t: Trigger): void => {
     if ('zone' in t) named.zones.add(t.zone);
@@ -186,6 +191,7 @@ export function validateMission(m: Mission): string[] {
       eachStep(script, step => {
         checkStep(where, step);
         if ('when' in step) checkTags(where, index, step.when);
+        if (step.do === 'say' && step.about) checkTags(where, index, subject(step.about));
         if (step.do === 'give' || (step.do === 'rack' && !step.optional)) given.add(step.weapon);
       });
     }
