@@ -137,6 +137,8 @@ export interface StructuralNodeSpec {
   mat: Mat;
   /** Local single-material shell for a rigid part. Return fresh geometry on each build (including reset). */
   geometry?: () => THREE.BufferGeometry;
+  /** The modelled shell is only the unbroken look: the first damaging hit breaks the part around it as a plain panel in `color`. */
+  skinBreaks?: boolean;
   /** A hollow shell or laminated span can tear into smaller physical debris when it lands. */
   breakup?: 'sheet' | 'slab';
   /** A permanent traversal surface that comes off only in the final sweep. */
