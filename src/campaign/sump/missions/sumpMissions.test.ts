@@ -162,14 +162,14 @@ describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
     }
   });
 
-  it('covers all 20 section IDs from SUMP_SECTIONS in canonical order across the 4 missions', () => {
+  it('covers all 21 section IDs from SUMP_SECTIONS in canonical order across the 4 missions', () => {
     expect(sumpRimMission.beats.map(b => b.id)).toEqual(SUMP_SECTIONS_BY_MAP[SUMP_MAPS.rim]);
     expect(sumpWorksMission.beats.map(b => b.id)).toEqual(SUMP_SECTIONS_BY_MAP[SUMP_MAPS.works]);
     expect(sumpDeepMission.beats.map(b => b.id)).toEqual(SUMP_SECTIONS_BY_MAP[SUMP_MAPS.deep]);
     expect(sumpKettleMission.beats.map(b => b.id)).toEqual(SUMP_SECTIONS_BY_MAP[SUMP_MAPS.kettle]);
 
     const coveredSections = SUMP_MISSION_DEFS.flatMap(m => m.beats.map(b => b.id));
-    expect(coveredSections).toHaveLength(20);
+    expect(coveredSections).toHaveLength(21);
     expect(new Set(coveredSections)).toEqual(new Set(Object.values(SUMP_SECTIONS)));
   });
 
@@ -210,6 +210,7 @@ describe('The Sump (Form 7743-R) — All 4 Mission Definitions', () => {
   it('covers the mission signals and leaves visor pulses and airstrikes to the boss controller', () => {
     const knownCalls = new Set<string>(Object.values(SUMP_CALLS));
     knownCalls.delete(SUMP_CALLS.visorInterferencePulse);
+    knownCalls.add(SUMP_EXTRA_CALLS.lipDuel);
     knownCalls.add(SUMP_EXTRA_CALLS.remainderWake);
     knownCalls.add(SUMP_EXTRA_CALLS.vatStatsInject);
     const knownSignals = new Set<string>(Object.values(SUMP_SIGNALS));

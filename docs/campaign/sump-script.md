@@ -6,7 +6,7 @@ The script follows eight Bailiffs down four maps. Count the live beacons and wat
 
 ## Running the script
 
-- Each of the twenty sections saves its own entrance, equipment and route. Movement and combat advance independently of most radio traffic. Fast clears cancel outdated instructions. A supply rack can be missed without losing the route.
+- Each of the twenty sections (and the Lip duel) saves its own entrance, equipment and route. Movement and combat advance independently of most radio traffic. Fast clears cancel outdated instructions. A supply rack can be missed without losing the route.
 - TIAMAT is friendly. He starts on orbital standby, takes the second Juggernaut and leaves the first to the player. The Council keeps him above ground.
 - The Remainder speaks through the plant from Receiving onward. Keep ORION-0 off the air until the column dies. The first clue to the scale of the operation is the cracked news monitor.
 - The tables use the 137 entries in `src/campaign/sump/lines.ts`, including their original audio IDs. The speaker and voice columns identify the actual take even when a legacy ID names a different character. Bracketed actions belong to the captions. The two vat totals come from the current run. Their recordings say “So many”.
@@ -39,7 +39,7 @@ The script follows eight Bailiffs down four maps. Count the live beacons and wat
 
 ### Section 1 · `briefing` — Aerial Flyover of Tallow Basin
 
-Follow the haul road in reverse, then look down the gun line as the first husks arrive. The flyover is skippable. The order for one unit and its 400-credit price appear on the dispatch captions.
+Each shot shows what is being said over it: the basin, the sealed pit, the 14th on Line One, the Haul Ramp down to its gate, the moon for TIAMAT (he is in orbit), and the landing pad. The flyover runs 48 s, a second longer than its four lines, and is skippable. The order for one unit and its 400-credit price appear on the dispatch captions.
 
 | Line ID | Speaker | Emotion | Voice ID | Trigger Context | Dialogue |
 |---|---|---|---|---|---|
@@ -87,15 +87,33 @@ Either gate works. Skitters come through the west drain, Hounds split around the
 | `mission.sump.rim.tiamat.spoil_wreck_flip` | `tiamat` | `orders` | `desert_tiamat` | TIAMAT watches from orbit | HAHAHA! WATCHING YOUR FEED FROM ORBIT, LITTLE RAT! THAT TROMMEL SOUNDS PRETTY — KEEP PUSHING TO THE LIP, SOMETHING BIG IS WAKING UP DOWN THERE! |
 | `mission.sump.rim.ledger.spoil_strike_2` | `ledger` | `orders` | `sump_ledger` | The cut opens | The Spoil is clear! Berm Cut is open — push through onto The Lip! |
 
-### Section 5 · `lip_juggernaut` — The Lip (The Borer)
+### Section 5 · `lip_juggernaut`, then `lip_duel` — The Lip (The Borer)
 
-Two Juggernauts and their escort breach the Lip. TIAMAT drops on the second. The Borer drills a chain of strikes across the road. Jump the amber rings and dodge across the red charge lane. A collision with the wall jams the drills and extends the white vent window. The boom stays down until the Borer dies. Leave the escort to the 14th on the way down.
+**Two of them.** Both Juggernauts stand at the ramp head, in sight of the cut. They come alive when the player steps onto the Lip, and the objective is to kill both. The player has them for 3.35 s, or from 1.2 s if a shot lands sooner. Until the film ends neither can lose a limb or fall under 70 % health: small rounds count, rockets and blades do not.
+
+**The film** (`lipDrop`, 14.9 s, skippable). Everyone goes to fixed marks under the first cut, so it plays the same wherever the fight had drifted. `bosses/lip/film.ts` moves the actors (`LIP`, `LIP_CUES`), `lipDrop` in `missions/rim.ts` is the camera, and both run on the world's clock. The shot TIAMAT speaks his last line in waits for the recording to end (`untilSpoken`), so a new take cannot be cut off.
+
+| Seconds | Picture | Line over it |
+|---|---|---|
+| 0 to 1.75 | Both walk at the camera, low and wide | The last words of `lip_juggs` |
+| 1.75 to 4.05 | The moon: TIAMAT comes out of it, burning, over the doomed one's head | `lip_leap`, "Stand aside, little clone!" |
+| 4.05 to 5.65 | He lands behind his man (4.35), the escort is thrown, and he stands up out of the dust | "That one is mine!" |
+| 5.65 to 8.25 | From under it: the hoist, the tear (6.6), the halves going out both sides | `lip_rip_done` from 6.75, his laugh |
+| 8.25 to 10.25 | He beats his chest | "Soft as wet cardboard!" |
+| 10.25 to the end of the line (about 13) | He looks down at the player and beckons | "Your turn on the other one, little bug!" |
+| The last 1.9 | The Borer, waiting past the torn body | |
+
+He really falls (his own leap, from 86 m up), so co-op guests see it too. The Borer, the escort, the squad and the gun trucks hold, and nobody can be hurt.
+
+**The duel** (`lip_duel`) has its own checkpoint. `sump.lipDuel` leaves the same scene whether the film ran out, was skipped or was never shown: one Juggernaut dead, TIAMAT by the ramp with his fire held and his own barks off, the Borer across the yard with 2.6 s before his first move. A death restarts here, without the film and without the second Juggernaut.
+
+The Borer drills a chain of strikes across the road. Jump the amber rings and dodge across the red charge lane. A collision with the wall jams the drills and extends the white vent window. The boom stays down until the Borer dies. Leave the escort to the 14th on the way down.
 
 | Line ID | Speaker | Emotion | Voice ID | Trigger Context | Dialogue |
 |---|---|---|---|---|---|
-| `mission.sump.rim.radio.lip_juggs` | `radio` | `urgent` | `desert_radio` | Two heavy contacts | TWO JUGGERNAUTS ON THE LIP! Hold the gun trucks back — we can't take two of those monsters at once! |
-| `mission.sump.rim.tiamat.lip_leap` | `tiamat` | `orders` | `desert_tiamat` | Orbital drop | STAND ASIDE, LITTLE CLONE! DROPPING FROM ORBIT — THAT ONE IS MINE! |
-| `mission.sump.rim.tiamat.lip_rip_done` | `tiamat` | `orders` | `desert_tiamat` | Second Juggernaut down | HAHAHA! SOFT AS WET CARDBOARD! Now I am stepping back — show me what four hundred credits can do against the other one, little bug! |
+| `mission.sump.rim.radio.lip_juggs` | `radio` | `urgent` | `desert_radio` | The player steps onto the Lip | TWO JUGGERNAUTS ON THE LIP! Hold the gun trucks back — we can't take two of those monsters at once! |
+| `mission.sump.rim.tiamat.lip_leap` | `tiamat` | `orders` | `desert_tiamat` | Film, 1.75 s | STAND ASIDE, LITTLE CLONE! DROPPING FROM ORBIT — THAT ONE IS MINE! |
+| `mission.sump.rim.tiamat.lip_rip_done` | `tiamat` | `orders` | `desert_tiamat` | Film, 6.75 s, on the tear | HAHAHA! SOFT AS WET CARDBOARD! Now I am stepping back — show me what four hundred credits can do against the other one, little bug! |
 | `mission.sump.rim.ledger.lip_jugg_1` | `ledger` | `urgent` | `sump_ledger` | Duel | Tiamat's holding fire to watch! One Juggernaut still standing on The Lip — hit it with that Rocket Launcher and keep moving! |
 | `mission.sump.rim.radio.lip_clear` | `radio` | `orders` | `desert_radio` | First Juggernaut down | Juggernaut's down! Haul Ramp is wide open — rally on the 14th and move down to the Blast Gate! |
 

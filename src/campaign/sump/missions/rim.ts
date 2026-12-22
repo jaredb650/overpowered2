@@ -6,7 +6,8 @@
  *   2. flyin          — Packmule door-gun orbit over Line One, mowing down ground husk waves pressing the 14th
  *   3. line           — Downed Packmule wreck (tear-off TROMMEL), solo reinforcement reaction, massive Line One horde
  *   4. spoil          — The Spoil slag heaps with two friendly gun trucks, drain Skitters, Hounds, Bile Spitters & Rocket rack
- *   5. lip_juggernaut — Dual Juggernaut breach, TIAMAT orbital drop rip on Juggernaut #2, passive watch solo duel vs Juggernaut #1
+ *   5. lip_juggernaut — Two Juggernauts come at the player, then the film: TIAMAT drops from orbit and tears one in half
+ *      lip_duel       — Its second half: the Borer alone, with TIAMAT watching. Its own checkpoint, so a death never plays the film again
  *   6. haul_ramp      — Haul Ramp descent, Council 400-credit amortization ruling, Blast Gate handoff
  */
 import type { AllyType } from '../../../allies/data';
@@ -22,10 +23,12 @@ import {
   SUMP_RIM_RACKS,
   TRIGGERS,
 } from '../../../world/map/sumpRim/plan';
-import type { Cutscene, DoorDef, Loadout, Mark, Mission, Zone } from '../../types';
+import type { Cutscene, DoorDef, Loadout, Mark, Mission, Script, Zone } from '../../types';
+import { LIP } from '../bosses/lip/film';
 import {
   SUMP_ANCHORS,
   SUMP_CALLS,
+  SUMP_EXTRA_CALLS,
   SUMP_MAPS,
   SUMP_MISSIONS,
   SUMP_RACKS,
@@ -62,6 +65,11 @@ const RIM_LIP_LOADOUT: Loadout = {
   grenades: 4,
   chip: 'sonar',
 };
+
+const LIP_ESCORT: Script = [
+  squad('lip_escort', 'lipRampHusks', [...husks(8), 'bomber', 'bomber', 'hound', 'hound']),
+  squad('lip_escort_2', A.juggSpawn1, [...husks(8), 'bomber', 'hound']),
+];
 
 const toDoor = (g: (typeof GATES)[keyof typeof GATES], seconds = 1.6): DoorDef => ({
   at: g.at,
@@ -122,8 +130,11 @@ const MARKS: Readonly<Record<string, Mark>> = {
   spitterPerch3: { at: SPITTER_PERCHES[2]!.at, yaw: SPITTER_PERCHES[2]!.yaw },
   spoilHoundsWest: { at: [-52, 0, 34], yaw: -Math.PI / 2 },
   spoilHoundsEast: { at: [19, 0, 32], yaw: Math.PI / 2 },
-  lipJugg1: { at: [-8, 0, 5], yaw: Math.PI },
-  lipJugg2: { at: [4, 0, 7], yaw: Math.PI },
+  lipJugg1: { at: [-8, 0, 2], yaw: Math.PI },
+  lipJugg2: { at: [3, 0, 1], yaw: Math.PI },
+  lipBorer: { at: LIP.borerAt.toArray(), yaw: Math.PI },
+  // Across the yard from the Borer, looking at him.
+  lipDuel: { at: LIP.player.toArray(), yaw: Math.atan2(LIP.player.x - LIP.borerAt.x, LIP.player.z - LIP.borerAt.z) },
   lipRampHusks: { at: [4, rampY(4), -8], yaw: 0 },
   tiamatRampOverlook: { at: SUMP_RIM_PLACES.tiamatRampOverlook.at, yaw: SUMP_RIM_PLACES.tiamatRampOverlook.yaw },
   rampLowerHusks: { at: [-48, rampY(-48), -8], yaw: -Math.PI / 2 },
@@ -154,54 +165,106 @@ const DOORS: Readonly<Record<string, DoorDef>> = {
 };
 
 const CUTSCENES: Readonly<Record<string, Cutscene>> = {
+  // Each shot shows what is being said over it. The four lines start at 0, 23.3, 33.3 and 38.8 s and the last ends at 46.9.
   rimBriefing: {
     shots: [
+      // "Tallow Rendering Works has ceased compliant digestion."
       {
         from: [-92, 44, 124],
         to: [-46, 34, 62],
         lookFrom: [-14, 4, 24],
         lookTo: [-14, -10, -28],
-        seconds: 10,
+        seconds: 11,
         fov: 50,
         fadeIn: 0.7,
         caption: 'THE SUMP   /   PART 01   /   FORM 7743-R   /   TALLOW BASIN',
       },
+      // "Holdfast inventory... unauthorized locomotion": what is climbing out of here.
       {
         from: [-34, 16, -24], via: [-22, 6, -34], to: [-2, -6, -25],
         lookFrom: [-16, -24, -40], lookTo: [-16, -28, -40],
-        seconds: 10, fov: 48,
+        seconds: 12.2, fov: 48,
         caption: 'INBOUND   /   HOLDFAST 7742-F   /   TREAT AS INERT',
       },
+      // "You are attached to the 14th Recoveries to clear the Western Approach."
       {
-        from: [-44, 12, 56],
-        to: [-31, 6.8, 47],
-        lookFrom: [-36, 8, 39.5],
-        lookTo: [-36, 9, 39.5],
-        seconds: 8,
-        fov: 48,
-        caption: 'LINE ONE & THE SPOIL // 14TH RECOVERIES HOLDING THE PERIMETER',
-      },
-      {
-        from: [-24, 6, 57], to: [-5, 4, 53],
-        lookFrom: [-14, 1.5, 44], lookTo: [-14, 1.6, 44],
-        seconds: 10, fov: 55,
+        from: [-19, 2.6, 68], to: [-16, 2.2, 67.5],
+        lookFrom: [0, 0.4, 61], lookTo: [-1, 0.3, 63.5],
+        seconds: 5.3, fov: 46,
         caption: '14TH RECOVERIES   /   REQUESTED ONE PLATOON   /   APPROVED ONE UNIT',
       },
+      // "Descend the Haul Ramp, and terminate the blockage in the Kettle": from over the pit, down the ramp to its gate.
       {
-        from: [55, 18, -8], to: [41, 43, -35],
-        lookFrom: [78, 13, -33], lookTo: [84, 48, -36],
-        seconds: 12, fov: 52,
-        caption: 'TIAMAT   /   STANDBY   /   OPEN CHANNEL',
+        from: [-14, 6, -44], to: [-30, 0, -42],
+        lookFrom: [-10, -2, -6], lookTo: [-68, -13, -8],
+        seconds: 4.7, fov: 52,
+        caption: 'HAUL RAMP   /   BLAST GATE   /   THE KETTLE',
       },
+      // TIAMAT is "back on my channel": the sky he is in.
+      {
+        from: [-6, 9, -14], to: [-8, 8, -16],
+        lookFrom: [-24, 12, -64], lookTo: [-29, 37, -64],
+        seconds: 5.4, fov: 52,
+        caption: 'TIAMAT   /   IN ORBIT   /   OPEN CHANNEL',
+      },
+      // "Surface air support is leased per sortie. Underground losses are non-refundable": the pad you land on.
       {
         from: [-48, 26, 134],
         to: [-14, 14, 122],
         lookFrom: [-14, 2, 108],
         lookTo: [-14, 0, 62],
-        seconds: 9,
+        seconds: 9.4,
         fov: 52,
         fadeOut: 0.5,
         caption: 'DISPATCH CONFIRMED   /   CONTRACTOR 7712   /   400 CR',
+      },
+    ],
+  },
+  // Every camera is on the player's side, looking north. bosses/lip/film.ts moves the actors to the same clock (`LIP_CUES`).
+  lipDrop: {
+    simulationTime: true,
+    shots: [
+      // Two of them, and one of you. The radio is still saying so.
+      {
+        from: [8.6, 0.9, 14.2], to: [7.2, 1, 12.6],
+        lookFrom: [-1.8, 2.3, 1], lookTo: [-1.8, 2.5, 3],
+        seconds: 1.75, fov: 38,
+      },
+      // "STAND ASIDE, LITTLE CLONE!" Out of the moon, over the doomed one's head.
+      {
+        from: [8.2, 0.7, 11.8], to: [7.8, 0.7, 11.4],
+        lookFrom: [-1.5, 11.5, -5], lookTo: [0.5, 7, -4],
+        seconds: 2.3, fov: 48,
+      },
+      // The landing, from the ground, right behind his man.
+      {
+        from: [9.4, 0.7, 9.6], to: [9, 0.8, 9.2],
+        lookFrom: [3.4, 3.4, 2], lookTo: [3.4, 2.4, 2],
+        seconds: 1.6, fov: 54, shake: 1.2,
+      },
+      // "THAT ONE IS MINE": the hoist and the tear, from under it.
+      {
+        from: [2, 0.5, 11.2], to: [2.7, 0.55, 10.4],
+        lookFrom: [3.6, 3.6, 2], lookTo: [3.6, 3.7, 1.6],
+        seconds: 2.6, fov: 54, shake: 0.9,
+      },
+      // "SOFT AS WET CARDBOARD"
+      {
+        from: [7, 1.5, 7.4], to: [6.4, 1.7, 6.8],
+        lookFrom: [3.4, 2.7, 1.5], lookTo: [3.4, 2.9, 1.5],
+        seconds: 2, fov: 44,
+      },
+      // "Your turn on the other one, little bug!" He has the frame until he has finished saying it.
+      {
+        from: [6.6, 1.5, 9], to: [6.3, 1.5, 8],
+        lookFrom: [3.8, 3, 1.5], lookTo: [3.8, 3.1, 1.5],
+        seconds: 2.5, fov: 36, untilSpoken: true,
+      },
+      // The other one.
+      {
+        from: [0.4, 1, 12], to: [-1.4, 1.1, 10.4],
+        lookFrom: [-8, 2, 3.5], lookTo: [-8, 2.2, 3.5],
+        seconds: 1.9, fov: 38,
       },
     ],
   },
@@ -410,7 +473,7 @@ export const sumpRimMission: Mission = {
       ],
     },
 
-    // Section 5: lip_juggernaut — The Lip (TIAMAT Orbital Drop Rip & Solo Watch Standoff)
+    // Section 5: lip_juggernaut — The Lip (two Juggernauts, then TIAMAT's film)
     {
       id: S.lipJuggernaut,
       title: 'The Lip',
@@ -425,28 +488,51 @@ export const sumpRimMission: Mission = {
         { do: 'roster', men: EIGHT_BAILIFFS, at: 'lipRally' },
         { do: 'drop', item: 'ammo', at: 'lipRally' },
         { do: 'drop', item: 'health', at: 'lipRally' },
+        // Both stand at the ramp head, in plain sight of the cut, and come alive when the player steps through it.
+        squad('lip_jugg_1', 'lipJugg1', ['juggernaut']),
+        squad('lip_jugg_2', 'lipJugg2', ['juggernaut']),
         { do: 'banner', text: 'THE LIP', sub: 'HAUL RAMP HEAD // DUAL JUGGERNAUT BREACH' },
         { do: 'objective', id: 'push_lip', text: 'Push through the open Berm Cut onto The Lip', at: 'spoilCutGate' },
         { do: 'until', when: { zone: 'lipEnter' } },
         { do: 'done', id: 'push_lip' },
         { do: 'door', door: 'aditDoor', open: 1 },
-        { do: 'objective', id: 'kill_jugg_1', text: 'Hold the Lip. Keep both heavies off the trucks.' },
-        { do: 'hint', text: 'Jump the amber rings. Dash out of the red lane. Fire when the drills vent white.', seconds: 8 },
-        squad('lip_jugg_1', 'lipJugg1', ['juggernaut']),
-        squad('lip_jugg_2', 'lipJugg2', ['juggernaut']),
-        squad('lip_escort', 'lipRampHusks', [...husks(8), 'bomber', 'bomber', 'hound', 'hound']),
-        squad('lip_escort_2', A.juggSpawn1, [...husks(8), 'bomber', 'hound']),
+        { do: 'objective', id: 'kill_jugg_1', text: 'Kill both Juggernauts' },
+        ...LIP_ESCORT,
         say('mission.sump.rim.radio.lip_juggs', { now: true }),
-        { do: 'wait', seconds: 2.6 },
-        // TIAMAT drops from orbit onto Juggernaut #2, rips it in half, then steps back to watch you solo Juggernaut #1
-        say('mission.sump.rim.tiamat.lip_leap', { now: true }),
+        // Long enough to believe it is two against one. The film opens on the last words of that line.
+        { do: 'until', when: { any: [{ after: 3.35 }, { all: [{ after: 1.2 }, { signal: SIG.lipHit }] }] } },
+        { do: 'place', at: 'lipDuel' },
         { do: 'call', name: C.tiamatLeapRipJugg, arg: `${A.tiamatLeapTarget},${A.juggSpawn2}` },
-        { do: 'until', when: { any: [{ signal: SIG.tiamatRipDone }, { after: 8 }] } },
-        { do: 'sweep', tag: 'lip_jugg_2' },
-        say('mission.sump.rim.tiamat.lip_rip_done'),
-        { do: 'call', name: C.tiamatReturnEastRim, arg: `${A.tiamatEastAnchor},${A.tiamatEastSurge2}` },
-        say('mission.sump.rim.ledger.lip_jugg_1', { unless: 'duelOver' }),
+        { do: 'cutscene', id: 'lipDrop' },
+        { do: 'goto', beat: S.lipDuel },
+      ],
+      cues: [
+        { when: { signal: SIG.lipDrop }, run: [say('mission.sump.rim.tiamat.lip_leap', { now: true })] },
+        { when: { signal: SIG.tiamatRipDone }, run: [say('mission.sump.rim.tiamat.lip_rip_done', { now: true })] },
+      ],
+    },
+
+    // Section 5, second half: lip_duel — The Borer alone, TIAMAT watching with his fire held
+    {
+      id: S.lipDuel,
+      title: 'The Lip',
+      checkpoint: { at: 'lipDuel', loadout: RIM_LIP_LOADOUT },
+      start: [
+        { do: 'callins', held: false },
+        { do: 'threat', level: 7, grade: 'veteran' },
+        { do: 'music', state: 'hard' },
+        { do: 'call', name: C.setDarkness, arg: 'surface' },
+        // Leaves the same scene however the film ended, and with no film at all on a retry.
+        { do: 'call', name: SUMP_EXTRA_CALLS.lipDuel },
+        { do: 'call', name: C.tiamatHoldEastRim, arg: `${A.tiamatEastAnchor},${A.tiamatEastSurge2}` },
+        { do: 'door', door: 'spoilCut', open: 1, seconds: 0 },
+        { do: 'door', door: 'aditDoor', open: 1, seconds: 0 },
+        { do: 'roster', men: EIGHT_BAILIFFS, at: 'lipRally' },
+        squad('lip_jugg_1', 'lipBorer', ['juggernaut']),
+        ...LIP_ESCORT,
         { do: 'objective', id: 'kill_jugg_1', text: 'Kill the Borer. Bait a charge into a wall.' },
+        { do: 'hint', text: 'Jump the amber rings. Dash out of the red lane. Fire when the drills vent white.', seconds: 8 },
+        say('mission.sump.rim.ledger.lip_jugg_1', { unless: 'duelOver' }),
         { do: 'until', when: { cleared: 'lip_jugg_1' } },
         { do: 'signal', name: 'duelOver' },
         { do: 'done', id: 'kill_jugg_1' },

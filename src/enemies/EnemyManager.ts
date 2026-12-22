@@ -266,7 +266,7 @@ export class EnemyManager implements EnemySystem {
   /** Their machines. Null with no outpost, mission or range, for the same reason. */
   readonly vehicles: VehicleSystem | null;
 
-  private readonly w: AiWorld;
+  readonly w: AiWorld;
   readonly model: DamageModel;
   private readonly director: Director;
   private readonly telegraphs: Telegraphs;

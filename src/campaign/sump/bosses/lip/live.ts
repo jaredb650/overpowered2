@@ -13,10 +13,31 @@ import { DRILL, DRILL_TIME, JAM, RAM, RAM_TIME } from './moves';
 const AMBER = 0xff920e, RED = 0xff3318, WHITE = 0xbbefff;
 const UP = new THREE.Vector3(0, 1, 0);
 const GAP = 0.26, HALF_WIDTH = 1.85, REACH = 2.1;
+/** Metres from his mark at which an actor in the film stops. */
+const ARRIVED = 0.35;
 type Action = 'approach' | 'drill' | 'brace' | 'ram' | 'vent' | 'recover';
 
+/** One frame of an actor walking to his mark: the pace is half his own, a man who means to be seen coming. */
+export function walkStaged(e: Enemy, to: THREE.Vector3): void {
+  const there = Math.hypot(to.x - e.position.x, to.z - e.position.z) < ARRIVED;
+  e.mode = there ? 'hold' : 'point';
+  e.pace = there ? 1 : 0.5;
+  e.moveTarget.copy(to);
+  e.flowUntil = 0;
+  if (there) e.velocity.setScalar(0);
+}
+
+export interface LipBossRig {
+  update(dt: number): void;
+  /** Takes the fight out of him while the film runs: he only walks to `to`, or stands where he is on null. */
+  stage(to: THREE.Vector3 | null): void;
+  /** Gives him his fight back. He sizes the player up for `seconds` before his first move. */
+  resume(seconds: number): void;
+  dispose(): void;
+}
+
 /** Only the survivor at the Lip gets the boring gear. Keep his real plates, death and execution hooks. */
-export function mountLipBoss(ctx: Ctx, enemy: Enemy): { update(dt: number): void; dispose(): void } {
+export function mountLipBoss(ctx: Ctx, enemy: Enemy): LipBossRig {
   const uid = enemy.uid, c = enemy.char;
   const kit = fitAugers(c);
   const marks: THREE.Vector3[] = [];
@@ -27,7 +48,8 @@ export function mountLipBoss(ctx: Ctx, enemy: Enemy): { update(dt: number): void
   let recovery = 0, steam = 0, drilling = false;
   let warnings: AiWorld['telegraphs'] | undefined;
   let lane = -1, laser = -1;
-  let disposed = false;
+  let disposed = false, staged = false;
+  const goal = new THREE.Vector3();
 
   function release() {
     if (lane >= 0) warnings?.releaseLane(lane);
@@ -154,6 +176,11 @@ export function mountLipBoss(ctx: Ctx, enemy: Enemy): { update(dt: number): void
 
   function drive(e: Enemy, w: AiWorld, dt: number) {
     if (disposed || dt <= 0 || !e.alive || e.uid !== uid || w.cosmetic || isGuest(ctx)) return;
+    if (staged) {
+      walkStaged(e, goal);
+      updateMovement(e, w, dt, w.enemies.alive);
+      return;
+    }
     elapsed += dt;
     if (!e.maim.legs) {
       // Hand the crawler back to the regular brain so Dead Weight and Back Breaker can still be offered.
@@ -224,6 +251,22 @@ export function mountLipBoss(ctx: Ctx, enemy: Enemy): { update(dt: number): void
   const boss = new LipJuggernaut(enemy);
   enemy.boss = boss;
   return {
+    stage(to) {
+      if (disposed) return;
+      staged = true;
+      goal.copy(to ?? enemy.position);
+      release();
+      c.anim.endMove?.(0.12);
+      action = 'approach';
+      nextRam = false;
+      marks.length = 0;
+      boss.stunnedUntil = 0;
+    },
+    resume(seconds) {
+      staged = false;
+      action = 'approach';
+      elapsed = -seconds;
+    },
     update(dt) {
       if (disposed || !enemy.alive || enemy.uid !== uid) return;
       kit.update(dt, enemy.maim, action === 'ram' || action === 'brace' || action === 'drill', action === 'vent');
