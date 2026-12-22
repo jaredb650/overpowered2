@@ -18,8 +18,9 @@ import { husk } from './archetypes/creatures';
 import { buildBloaterCyst, buildButcherHook, CYST_AMBER } from './archetypes/sumpCreaturesA';
 import { buildTitanHoistShackle, buildTitanStumpCables } from './archetypes/sumpCreaturesB';
 import { headOnly, sideBlown, toHead, topBlown } from './parts/headWreck';
+import { launcherRound } from './parts/ordnance';
 import { B, Sk } from './parts/skeleton';
-import { darkSteel, glass, glow, hazard, hexc, leather, paintedMetal, rubber, rust, scrapPaint, steel } from './parts/materials';
+import { cloth, darkSteel, glass, glow, hazard, hexc, leather, paintedMetal, rubber, rust, scrapPaint, steel } from './parts/materials';
 
 export interface PropDef {
   build(m: Model): Record<string, Socket>;
@@ -27,6 +28,8 @@ export interface PropDef {
   voxelScale?: number;
   scale?: number;
   atlas?: number;
+  /** Normal map size, when smaller than the colour atlas (the Elites share one size budget). */
+  normalAtlas?: number;
   accent?: readonly [number, number, number];
 }
 
@@ -457,23 +460,36 @@ const twinTanks: PropDef = {
   },
 };
 
-/** Rack of rockets for the rocketeer's back. Noses rise over the shoulders. */
+/** The rocketeer's pack: a canvas carrier with three spare rounds strapped in it, warheads up behind his shoulders. */
 const rocketPack: PropDef = {
-  tris: 3200,
+  tris: 3600,
   atlas: 512,
   voxelScale: 1,
   build(m) {
-    const frame = paintedMetal(0x2e3d36, 0.55, 1);
-    const teal = glow(hexc(0x10ffb0), 1);
-    m.add(rbox([0, -0.08, -0.03], [0.21, 0.2, 0.065], 0.016), frame, 0);
-    for (let i = 0; i < 4; i++) {
-      const x = -0.165 + i * 0.11;
-      m.add(cyl([x, -0.26, 0.0], [x, 0.3, 0.0], 0.052, 0.006), frame, 0);
-      m.add(cone([x, 0.3, 0], [x, 0.46, 0], 0.044, 0.008), hazard(0xd8d8d0, 0x10a070, 0.04), 0);
-      m.add(cyl([x, 0.25, 0], [x, 0.27, 0], 0.056, 0.002), darkSteel, 0);
+    const canvas = cloth(0x33342a, 0.6);
+    const frame = paintedMetal(0x262b26, 0.6, 1);
+    const web = cloth(0x1d1f18, 0.4);
+    const z = -0.014;
+    // The bag the tails stand in, its lip, and a pouch with a flap on the back.
+    m.add(rbox([0, -0.2, -0.025], [0.2, 0.09, 0.07], 0.022), canvas, 0);
+    m.add(rbox([0, -0.112, -0.025], [0.206, 0.011, 0.075], 0.008), web, 0);
+    m.add(rbox([0, -0.215, -0.1], [0.115, 0.058, 0.022], 0.014), canvas, 0);
+    m.add(rbox([0, -0.17, -0.106], [0.121, 0.022, 0.022], 0.01), canvas, 0);
+    for (const s of [1, -1]) {
+      m.add(rbox([s * 0.07, -0.185, -0.129], [0.0125, 0.045, 0.004], 0.003), web, 0);
+      m.add(rbox([s * 0.07, -0.196, -0.133], [0.017, 0.011, 0.004], 0.003), steel, 0);
+      // The frame: a rail up each side and a bar across his back.
+      m.add(tube(spline([[s * 0.196, -0.24, 0.03], [s * 0.202, -0.05, 0.034], [s * 0.188, 0.07, 0.034], [s * 0.15, 0.09, 0.034]], 14), 0.0105), frame, 0);
     }
-    m.add(rbox([0, 0.05, -0.1], [0.12, 0.05, 0.018], 0.006), darkSteel, 0);
-    m.add(rbox([0, 0.05, -0.12], [0.08, 0.012, 0.004], 0.002), teal, 0);
+    m.add(rbox([0, 0.09, 0.034], [0.155, 0.011, 0.01], 0.005), frame, 0);
+    m.add(rbox([0, -0.02, 0.036], [0.195, 0.02, 0.008], 0.004), frame, 0);
+    for (const [x, top] of [[-0.142, 0.42], [0, 0.468], [0.142, 0.42]] as const) launcherRound(m, [x, top, z], -0.2);
+    // One strap round all three motor tubes, with a buckle.
+    m.add(rbox([0, 0.046, z - 0.037], [0.184, 0.0165, 0.0055], 0.004), web, 0);
+    for (const s of [1, -1]) m.add(rbox([s * 0.184, 0.046, 0.0], [0.0055, 0.0165, 0.042], 0.004), web, 0);
+    m.add(rbox([0.071, 0.046, z - 0.044], [0.024, 0.022, 0.006], 0.004), steel, 0);
+    // His team light: one thin line on the pouch.
+    m.add(rbox([0, -0.243, -0.1215], [0.06, 0.0045, 0.003], 0.002), glow(hexc(0x10ffb0), 0.8), 0);
     return {};
   },
 };

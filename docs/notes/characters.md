@@ -120,7 +120,7 @@ chipped, faded and rusting through, its rust brown). **No red on them**: red is 
 | Trooper | Turquoise `#22d6c4` (was cyan) | Turquoise plate, a yellow band round the helmet, patched sand fatigues, a cream and turquoise check wrap, olive radio |
 | Gunner | Amber `#ffb020` | Amber-yellow bucket helm (a teal stripe down it), collar and pauldrons; a patched ochre duster over slate blue; green shells |
 | Brute | Hot magenta `#ff2ab4` (was red) | Magenta cuirass and pauldrons, a yellow gorget, green, yellow and bare lames, patched denim, a green drum pack; the iron mask stays dark |
-| Rocketeer | Mint `#10ffb0` | Green plate and helmet, patched olive overalls, an orange check headscarf |
+| Rocketeer | Mint `#10ffb0` | Green plate and helmet, patched olive overalls, an orange check headscarf; a canvas pack with three olive launcher rounds strapped in it (`tools/bake/parts/ordnance.ts`) |
 | Sniper | Violet `#9a5cff` (was red-pink) | Sand suit, ghillie rags in six colours, a violet check hood |
 | Riot | Blue `#2a6cff` | Cobalt plate with a yellow chevron, a yellow stripe over the helmet, patched sand under it, and `militiaShield`: the riot shield painted cobalt with a yellow band. `riotShield` stays dark for the Bailiffs |
 | Warden | Cream `#ffe9a0` | A teal robe, a cream vestment, a plum mantle and mitre |

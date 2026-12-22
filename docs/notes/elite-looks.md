@@ -22,7 +22,7 @@ shoulders (rabbit ears).
 | `elite_smg` | Low and lean with a swept red crest, bare shoulders, red forearms and narrow red shin guards | Mouth sewn shut, lenses for eyes | Short SMG, lit magazine |
 | `elite_lmg` | Tall bronze guard on the right shoulder, bare left shoulder, bronze-banded box at the left hip | Faceted mask broken over a ruined eye | Belt-fed gun (the enemy FLAIL) |
 | `elite_brute` | Tallest and widest, sloped shoulders with triple red vents, drum and slat skirt | Toothed steel muzzle | Long six-barrel minigun |
-| `elite_rocketeer` | Three rockets high above the head, steel and red stripes on the thighs | Rangefinder eye | Eight-sided launcher |
+| `elite_rocketeer` | Three finned guided missiles, upright and parallel, high above the head, steel and red stripes on the thighs | Rangefinder eye | Eight-sided launcher |
 | `elite_sniper` | Long diagonal case, layered slate shoulder plates, low hood and short cape | Lens cluster, wrapped mouth | Very long rifle |
 | `elite_riot` | A 2.2 m wall with feet and two dark red chevrons | Closed wedge helm, braced face under it | Shield and heavy sidearm |
 | `elite_warden` | Pale drip bar with a glowing cross on both faces, pale shoulders and knees | Shaved, seamed, ported, surgical mask | Carbine |
@@ -41,6 +41,8 @@ shoulders (rabbit ears).
   big hard pieces carved by each other also bake as smeared texture.
 - `tools/bake/archetypes/elites.ts`: the eleven bodies and the nine helmets (props, so they shoot off).
 - `tools/bake/eliteProps.ts`: weapons, the minigun's barrel cluster, the shield and its wing, the three back packs.
+- `tools/bake/parts/ordnance.ts`: the rockets on both rocketeers' packs. Owner, 2026-12-22: military rockets, never fireworks.
+  So: a curved nose, fins, matte paint; no plain cones on pipes, no stripes, no glowing bands on a rocket, no fanning out.
 - `src/characters/elite/`: `ids`, `dims` (shield sizes, from the plan's hit surface), `carry` (hands per unit),
   `geometry` (code-built plates and attachments), `cape` (the Advisor's), `kit` (fitted by the library to every body, so
   a Lab body, a guest's replica and a sandbox all show the whole unit).
@@ -53,7 +55,7 @@ face it baked as a zigzag).
 
 ## Sizes
 
-36 models, **29.97 MB** on disk (30 MB budget), largest file 0.89 MB. Bodies 12.4k to 15.5k triangles, 1.9 to
+36 models, **29.99 MB** on disk (30 MB budget, a test holds it; almost full), largest file 0.89 MB. Bodies 12.4k to 15.5k triangles, 1.9 to
 2.3 MB each. Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet,
 pack, carrier, outline gear, red lines), the belt one instanced draw; the cape is its own draw, not batched.
 
