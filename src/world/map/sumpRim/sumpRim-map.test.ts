@@ -55,9 +55,9 @@ beforeAll(async () => {
   ctxAny.camera ??= { addTrauma: () => {} };
   physics = game.ctx.physics;
   const stubMat = new THREE.MeshStandardMaterial({ color: 0x8899aa });
-  const render = game.ctx.render as unknown as { scene: THREE.Scene; materials: { world: () => THREE.Material } };
+  const render = game.ctx.render as unknown as { scene: THREE.Scene; materials: { world: () => THREE.Material; patch: <T>(m: T) => T } };
   render.scene ??= new THREE.Scene();
-  render.materials = { world: () => stubMat };
+  render.materials = { world: () => stubMat, patch: <T>(m: T) => m };
 
   kit = new Kit(physics);
   spec = new MapSpec();
@@ -88,6 +88,24 @@ describe('sump_rim: the Rim as built', () => {
     expect(spec.killY).toBe(SUMP_RIM_FELL_OUT_Y);
     expect(spec.playerSpawns.length).toBe(PLAYER_SPAWNS.length);
     console.info('sump_rim', JSON.stringify({ lightDims: dims, triangles, colliders: kit.colliders, lights: kit.lights.length, navNodes: nav.nodeCount, structures: spec.structures.length }));
+  });
+
+  it('leaves the drain open to look into: nothing is laid over its burst leaves', () => {
+    const over = (x: number, z: number) => [...kit.geo.buckets.values()].flatMap(b => {
+      const hits: string[] = [];
+      for (let i = 0; i < b.ni; i += 3) {
+        const [p, q, r] = [0, 1, 2].map(n => b.idx[i + n]! * 3) as [number, number, number];
+        if (Math.abs(b.p[p + 1]!) > 0.06 || Math.abs(b.p[q + 1]!) > 0.06 || Math.abs(b.p[r + 1]!) > 0.06) continue;
+        const side = (m: number, n: number) => (b.p[n]! - b.p[m]!) * (z - b.p[m + 2]!) - (b.p[n + 2]! - b.p[m + 2]!) * (x - b.p[m]!);
+        const s = [side(p, q), side(q, r), side(r, p)];
+        if (s.every(v => v > 0) || s.every(v => v < 0)) hits.push(b.mat);
+      }
+      return hits;
+    });
+    expect(over(-36.9, 38.4)).toEqual([]);
+    expect(over(-35.1, 41.6)).toEqual([]);
+    // The check can see a road: the one TALLY 1 drives on.
+    expect(over(10.3, 47)).toContain('asphalt');
   });
 
   it('builds the stages once, whichever way the map is authored', async () => {

@@ -4,11 +4,12 @@
  */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
+import { plume } from '../../kit/plume';
 import { barrier, cable, container, wallLamp } from '../../kit/props';
 import { floorStencil } from '../../kit/stencil';
 import type { MapSpec } from '../spec';
 import { GLACIS, glacisY, PAD, RACK_ALCOVE, TRENCH, TRENCH_ENTRIES, TRENCH_MID } from './layout';
-import { beacon, crater, floodTower, ground, paint, patch, playerBarrier, quadTo, sandbags, shutterFrame, tWall, TONE, wire, WORN } from './parts';
+import { beacon, crater, floodTower, ground, paint, patch, playerBarrier, type P3, quadTo, sandbags, shutterFrame, tWall, TONE, wire, WORN } from './parts';
 import { COVER_LINES, DEPTH, GATES, LANE, LINE_ONE, LV, SUMP_RIM_ANCHORS, SUMP_RIM_RACKS } from './plan';
 import { SUMP_ANCHORS, SUMP_RACKS } from '../../../campaign/sump/ids';
 
@@ -160,39 +161,117 @@ function downedPackmule(k: Kit, spec: MapSpec): void {
   // Tilted hull: pitched slightly down at the nose, rolled slightly toward the open east door.
   k.push(cx, 0, cz, 0.28, -0.06, -0.14);
   // Crushed landing skids.
-  g.use('steelDark').tint(0.65);
+  g.use('steelDark').tint(0.95);
   for (const sx of [-1.25, 1.25]) {
     g.bevel(sx, 0.12, 0.2, 0.08, 0.08, 2.4, 0.02);
     for (const sz of [-1.2, 1.2]) g.cyl(sx, 0.16, sz, sx * 0.78, 0.65, sz, 0.06, 0.06, 6, false, true);
   }
-  // Main cargo cabin + nose cockpit + engine cowling.
-  g.use('panel').tint(0.36, 0.42, 0.34);
-  g.bevel(0, 1.38, 0.2, 1.35, 0.88, 2.55, 0.16);
-  // Sloped armored nose & cracked cockpit visor.
-  g.bevel(0, 1.12, -2.55, 1.05, 0.62, 0.95, 0.14);
-  g.use('glass').tint(0.18, 0.22, 0.24).bevel(0, 1.56, -2.55, 0.92, 0.34, 0.68, 0.06);
-  // Dorsal turbine cowling & burnt exhaust stacks.
-  g.use('steelDark').tint(0.75).bevel(0, 2.42, 0.4, 0.78, 0.34, 1.65, 0.08);
-  g.use('steel').tint(0.55).cyl(-0.52, 2.42, 1.9, -0.58, 2.46, 2.5, 0.22, 0.26, 8, false, true);
-  g.cyl(0.52, 2.42, 1.9, 0.58, 2.46, 2.5, 0.22, 0.26, 8, false, true);
-  // Snapped tail boom & bent vertical fin.
-  g.use('panel').tint(0.34, 0.4, 0.32);
-  g.cyl(0, 1.65, 2.6, 0.35, 1.25, 5.2, 0.46, 0.24, 8, false, true);
-  g.bevel(0.45, 1.95, 5.15, 0.12, 0.85, 0.48, 0.04);
-  // Hazard stripe along cabin flank & glowing emergency cabin strip.
-  g.use('hazard').tint(1).box(1.37, 0.72, 0.2, 0.01, 0.16, 2.2, FACE.px);
-  g.use('emissiveOrange').box(1.26, 1.88, 0.0, 0.02, 0.06, 1.25, FACE.px);
-  // Main rotor mast + two twisted broken rotor blades splayed across the dirt.
+  // The hold: floor, roof, west side, and an east side with its door gone, so the light in it shows a cabin and not a crate.
+  const hull = [0.86, 0.98, 0.78] as const, skin = (s = 1) => paint(g.use('panel'), hull, s);
+  skin(0.8).bevel(0, 0.62, 0.2, 1.33, 0.12, 2.52, 0.05);
+  skin().bevel(0, 2.16, 0.2, 1.3, 0.1, 2.5, 0.08);
+  skin().bevel(-1.28, 1.4, 0.2, 0.07, 0.72, 2.5, 0.04);
+  skin().bevel(1.28, 1.4, 2.08, 0.07, 0.72, 0.62, 0.04);
+  skin().bevel(1.28, 1.4, -1.68, 0.07, 0.72, 0.62, 0.04);
+  skin(0.8).bevel(0, 1.4, 2.62, 1.28, 0.72, 0.08, 0.04);
+  skin(0.7).bevel(0, 1.4, -2.22, 1.28, 0.72, 0.08, 0.04);
+  // Chamfered shoulders where the sides meet the roof, and ribs down the outside.
+  for (const s of [-1, 1]) quadTo(g, [s * 1.35, 2.06, -2.3], [s * 1.35, 2.06, 2.7], [s * 1.1, 2.27, 2.7], [s * 1.1, 2.27, -2.3], s, 0.8, 0);
+  g.use('steelDark').tint(0.9, 0.95, 0.9);
+  for (const z of [-2.2, -1.12, 1.52, 2.6]) for (const s of [-1, 1]) g.bevel(s * 1.36, 1.4, z, 0.035, 0.74, 0.05, 0.015);
+  // Door frame in worn yellow, its rail bent where the door left.
+  g.use('hazard').tint(0.9);
+  for (const z of [-1.03, 1.43]) g.box(1.362, 1.4, z, 0.004, 0.66, 0.05, FACE.px);
+  g.box(1.362, 0.7, 0.2, 0.004, 0.04, 1.2, FACE.px);
+  g.use('steel').tint(0.8).tube([1.4, 2.1, 1.5, 1.42, 2.1, 0.4, 1.5, 2.04, -0.6, 1.72, 1.86, -1.3], 0.03, 5);
+  // Inside: webbing seats, a stretcher rack, a red lamp and what it is shining on.
+  g.use('plywood').tint(0.4, 0.44, 0.38);
+  g.box(-0.98, 1.08, 0.2, 0.24, 0.03, 2.0, FACE.py | FACE.px | FACE.ny);
   g.use('steelDark').tint(0.8);
-  g.cyl(0, 2.7, 0.1, 0, 3.25, 0.1, 0.16, 0.18, 8, false, true);
-  g.bevel(-2.2, 2.55, -0.4, 2.2, 0.04, 0.18, 0.01);
-  g.bevel(1.4, 2.85, 1.5, 1.5, 0.04, 0.18, 0.01);
-  // Pintle swing-arm protruding out of the open east cargo door toward the player pickup.
-  g.use('steel').tint(0.85);
-  g.cyl(1.32, 1.05, 0.0, 2.05, 1.05, 0.0, 0.07, 0.06, 6, false, true);
-  g.bevel(2.05, 1.08, 0.0, 0.18, 0.18, 0.18, 0.03);
+  for (let z = -1.6; z <= 2.1; z += 0.62) g.cyl(-1.18, 1.08, z, -1.18, 2.0, z, 0.018, 0.018, 5, false, false);
+  g.use('emissiveRed').tint(0.5).box(-0.2, 2.045, 0.2, 0.3, 0.012, 0.05, FACE.ny);
+  // Nose: two windscreens in a proper frame, one starred, over a chin with its sensor ball torn half out.
+  skin().bevel(0, 1.0, -2.62, 1.05, 0.5, 0.86, 0.16);
+  for (const s of [-1, 1]) {
+    quadTo(g, [s * 1.02, 1.42, -3.3], [s * 1.02, 1.42, -2.3], [s * 1.02, 2.1, -2.3], [s * 0.96, 2.02, -2.62], s, 0, 0);
+    g.use('glass').tint(0.5, 0.62, 0.68);
+    quadTo(g, [s * 0.05, 1.46, -3.34], [s * 0.96, 1.46, -3.34], [s * 0.9, 2.04, -2.66], [s * 0.05, 2.04, -2.66], 0, 0.6, -1);
+    g.use('rubber').tint(0.05);
+    quadTo(g, [s * 0.05, 1.46, -3.31], [s * 0.96, 1.46, -3.31], [s * 0.9, 2.04, -2.62], [s * 0.05, 2.04, -2.62], 0, 0.6, -1);
+    skin();
+    k.beam(s * 0.99, 1.44, -3.35, s * 0.93, 2.06, -2.66, 0.07, 0.07, 'panel');
+  }
+  skin().bevel(0, 2.09, -2.42, 0.98, 0.07, 0.3, 0.03);
+  k.beam(0, 1.44, -3.36, 0, 2.06, -2.66, 0.08, 0.07, 'panel');
+  g.use('paintWhite').tint(0.75, 0.8, 0.85);
+  for (let i = 0; i < 9; i++) {
+    const t = i * 0.7, r = 0.2 + (i % 3) * 0.1, at = (d: number): P3 => { const v = Math.sin(t) * r * d * 0.7; return [0.5 + Math.cos(t) * r * d, 1.76 + v, -3.02 + v * 1.17 - 0.012]; };
+    const p = at(0.12), q = at(1); quadTo(g, [p[0] - 0.008, p[1], p[2]], [p[0] + 0.008, p[1], p[2]], [q[0] + 0.003, q[1], q[2]], [q[0] - 0.003, q[1], q[2]], 0, 0.6, -1);
+  }
+  g.use('steelDark').tint(0.7).lathe([0.02, 0.36, 0.17, 0.42, 0.22, 0.56, 0.17, 0.7], 0.3, 0, -3.36, 10, true);
+  // Engine deck: a cowl over two turbines, one of them open to the sky and black.
+  g.use('steelDark').tint(1.0, 1.05, 1.0).bevel(0, 2.47, 0.4, 0.78, 0.3, 1.62, 0.14);
+  g.use('grate').tint(0.7);
+  for (const s of [-1, 1]) g.box(s * 0.785, 2.47, 0.1, 0.004, 0.16, 0.9, s > 0 ? FACE.px : FACE.nx);
+  for (const s of [-1, 1]) {
+    g.use('rust').tint(0.85, 0.75, 0.7).lathe([0.2, 0, 0.26, 0.1, 0.24, 0.6, 0.28, 0.66], s * 0.5, 2.3, 1.96, 10, true);
+    g.use('rubber').tint(0.04).cyl(s * 0.5, 2.93, 1.96, s * 0.5, 2.935, 1.96, 0.25, 0.25, 10, false, true);
+  }
+  // Tail boom, broken at a joint, its skin peeled back; the fin leans.
+  skin();
+  g.cyl(0, 1.7, 2.6, 0.2, 1.52, 3.95, 0.48, 0.34, 12, false, false);
+  g.cyl(0.24, 1.42, 4.05, 0.42, 1.24, 5.3, 0.33, 0.2, 12, true, true);
+  g.use('steel').tint(0.85, 0.85, 0.8);
+  for (let i = 0; i < 9; i++) { const a = i * 0.7, c = Math.cos(a), s = Math.sin(a); g.tri(0.2 + c * 0.34, 1.52 + s * 0.34, 3.93, 0.2 + Math.cos(a + 0.5) * 0.34, 1.52 + Math.sin(a + 0.5) * 0.34, 3.93, 0.22 + c * 0.5, 1.5 + s * 0.5, 4.16); g.tri(0.2 + Math.cos(a + 0.5) * 0.34, 1.52 + Math.sin(a + 0.5) * 0.34, 3.93, 0.2 + c * 0.34, 1.52 + s * 0.34, 3.93, 0.22 + c * 0.5, 1.5 + s * 0.5, 4.16); }
+  skin(1.1).bevel(0.45, 1.95, 5.15, 0.07, 0.85, 0.42, 0.03);
+  g.use('paintWhite').tint(0.85).box(0.525, 2.4, 5.15, 0.003, 0.07, 0.36, FACE.px);
+  // The rotor: a hub with four grips. One blade is drooped to the ground, one is snapped short, two are stumps.
+  g.use('steelDark').tint(1.0);
+  g.lathe([0.2, 2.72, 0.14, 2.9, 0.14, 3.18, 0.3, 3.22, 0.3, 3.36, 0.12, 3.42, 0.02, 3.44], 0, 0, 0.1, 12, true);
+  const blade = (yaw: number, pts: readonly (readonly [number, number])[]) => {
+    k.push(0, 0, 0.1, yaw);
+    g.use('steelDark').tint(0.85).bevel(0.42, 3.29, 0, 0.2, 0.045, 0.08, 0.02);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [u0, y0] = pts[i]!, [u1, y1] = pts[i + 1]!;
+      g.use('rubber').tint(0.5, 0.54, 0.6);
+      for (const s of [1, -1]) quadTo(g, [u0, y0 + s * 0.014, -0.17], [u0, y0 + s * 0.014, 0.17], [u1, y1 + s * 0.014, 0.17], [u1, y1 + s * 0.014, -0.17], 0, s, 0);
+      for (const s of [1, -1]) quadTo(g, [u0, y0 - 0.014, s * 0.17], [u1, y1 - 0.014, s * 0.17], [u1, y1 + 0.014, s * 0.17], [u0, y0 + 0.014, s * 0.17], 0, 0, s);
+    }
+    k.pop();
+  };
+  blade(2.75, [[0.55, 3.29], [1.6, 3.2], [2.7, 2.75], [3.5, 1.9], [4.0, 0.9]]);
+  blade(1.2, [[0.55, 3.29], [1.7, 3.3], [2.4, 3.5]]);
+  blade(-0.42, [[0.55, 3.29], [1.0, 3.33]]);
+  blade(-1.95, [[0.55, 3.29], [1.25, 3.22]]);
+  // The door gun's mount, swung out over the sill: post, arm, yoke, spade cradle, feed tray, and its ammunition still up.
+  g.use('steel').tint(0.9, 0.95, 1);
+  g.cyl(1.16, 0.72, 0.2, 1.16, 1.3, 0.2, 0.06, 0.05, 8, false, true);
+  g.cyl(1.16, 1.24, 0.2, 1.98, 1.26, 0.14, 0.048, 0.042, 8, true, true);
+  g.cyl(1.98, 1.16, 0.14, 1.98, 1.42, 0.14, 0.06, 0.06, 10, true, true);
+  for (const s of [-1, 1]) g.bevel(2.02, 1.52, 0.14 + s * 0.12, 0.08, 0.13, 0.018, 0.01);
+  g.use('steelDark').tint(1.1).bevel(2.02, 1.42, 0.14, 0.1, 0.022, 0.14, 0.01);
+  // The ammunition box by the sill.
+  g.use('panel').tint(0.55, 0.62, 0.48).bevel(1.02, 0.98, -0.55, 0.2, 0.24, 0.32, 0.03);
+  g.use('paintYellow').tint(0.9).box(1.225, 1.02, -0.55, 0.003, 0.05, 0.26, FACE.px);
+  // The belt runs out of the box, over the sill and down to the mud.
+  const belt = [[1.06, 1.24], [1.24, 1.28], [1.42, 1.12], [1.5, 0.8], [1.56, 0.45], [1.72, 0.28], [2.1, 0.34]] as const;
+  for (let i = 0; i + 1 < belt.length; i++) for (let n = 0; n < 5; n++) {
+    const t = n / 5, bx = belt[i]![0] + (belt[i + 1]![0] - belt[i]![0]) * t, by = belt[i]![1] + (belt[i + 1]![1] - belt[i]![1]) * t, bz = -0.5 + (i + t) * 0.09;
+    g.use('paintYellow').tint(0.95, 0.62, 0.22).cyl(bx, by, bz - 0.07, bx, by, bz + 0.05, 0.016, 0.014, 5, false, false);
+    g.use('steelDark').tint(0.9).cyl(bx, by, bz + 0.05, bx, by, bz + 0.09, 0.013, 0.002, 5, false, false);
+  }
+  g.tint(1);
+  // A crewman's harness line, still clipped in, out through the door.
+  g.use('hazard').tint(0.8).tube([0.6, 2.0, 0.9, 1.1, 1.5, 1.0, 1.42, 0.95, 1.05, 1.7, 0.4, 1.12, 2.3, 0.33, 1.2], 0.014, 4);
+  g.tint(1);
+  k.light(0.1, 1.75, 0.2, 'red', 9, 4);
   // Follow the wreck's heading and taper. The former square hull blocked
   // the empty aisle by the gun yet let the player walk through the nose.
+  // The turbines are still burning. The column off them is what the Pad sees first.
+  plume(k, 0.1, 2.75, 1.7, { fire: 1.5, smoke: 0.8, rise: 26, cover: 0.7 });
+  plume(k, -0.5, 2.5, 0.7, { fire: 0.8 });
+  plume(k, 0.25, 1.6, 4, { fire: 0.6 });
+  k.light(0.4, 3.7, 2.6, 0xff7a2a, 40, 10);
   k.collide(0, 1.16, 0.2, 1.36, 1.15, 2.56, 'metal');
   k.collide(0, 1.12, -2.92, 1.05, 0.62, 0.57, 'metal');
   k.collide(0, 2.47, 0.4, 0.78, 0.3, 1.65, 'metal');
@@ -200,9 +279,11 @@ function downedPackmule(k: Kit, spec: MapSpec): void {
   k.collide(0.45, 1.95, 5.15, 0.12, 0.85, 0.48, 'metal');
   k.pop();
 
-  // Warm emergency spotlight right over the door-mounted TROMMEL pintle (`[-13.5, 0, 88]`).
+  // A small warm light where the TROMMEL lies, in reach of its mount; a cold one off the bow shows the wreck.
   beacon(k, cx + 1.8, 2.55, cz, 'emissiveOrange', 0.24);
-  k.light(-13.5, 2.4, 88, 'orange', 22, 12);
+  k.light(-13.5, 2.4, 88, 'orange', 9, 6);
+  k.light(cx + 6.5, 4.4, cz + 1.5, 0xd4e8ff, 44, 13);
+  k.light(cx - 5, 4, cz - 4, 0xd4e8ff, 40, 12);
 
   spec.plan?.blocks.push({ x0: cx - 2, z0: cz - 3.7, x1: cx + 2.3, z1: cz + 5.5 });
 }
@@ -370,9 +451,10 @@ function trench(k: Kit, spec: MapSpec): void {
   k.light(rx, fy + 1.3, rz + 0.6, 'orange', 12, 7);
   g.use('steelDark').bevel(rx, fy + 0.05, rz, 1.1, 0.03, 0.5, 0.02);
 
-  // Cold work lamps along the rear wall.
-  for (const x of [-27.6, -17.5, -2, 2.6]) wallLamp(k, x, fy + 1.25, zr - 0.06, NORTH, 'white', 7, 7);
-  wallLamp(k, -47, fy + 1.25, zr - 0.06, NORTH, 'white', 6, 6);
+  // Cold work lamps along the rear wall, and their spill on the boards between them.
+  for (const x of [-23, -12.5, -7, 0.4]) k.light(x, fy + 2.3, zr - 2.4, 0xc4dcf4, 15, 8);
+  for (const x of [-27.6, -17.5, -2, 2.6]) wallLamp(k, x, fy + 1.25, zr - 0.06, NORTH, 'white', 17, 10);
+  wallLamp(k, -47, fy + 1.25, zr - 0.06, NORTH, 'white', 15, 9);
 }
 
 function glacis(k: Kit): void {
