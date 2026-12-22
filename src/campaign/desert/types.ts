@@ -82,6 +82,12 @@ export interface SetpiecesController {
   pulseLoudspeaker(): void;
   /** Shatter and remove the solid Bulldozer Main Gate (invoked by Warthog strike). */
   shatterMainGate(): void;
+  /** The gate as every section after the breach finds it, with no bang. */
+  settleMainGate(): void;
+  /** The tower as every section after the pump yard finds it: down, and quiet. */
+  settleWaterTower(): void;
+  /** The player is out of the storm sewer for good. */
+  drySewer?(): void;
   /** Arm the Pump Yard water tower collapse trigger. */
   armWaterTower(): void;
   /** Execute the dramatic Water Tower collapse + flood knockback + street rubble block. */

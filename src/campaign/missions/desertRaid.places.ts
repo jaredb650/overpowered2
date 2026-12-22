@@ -13,8 +13,9 @@ import {
   PUMP_YARD,
   SALT_CAVE,
   WALL_TOWERS,
-  WARREN_MINIGUN,
 } from '../../world/map/desert/plan';
+import { ROPES } from '../desert/perches';
+import { ROOF_GUN, STREET_GUN } from '../desert/warrenGuns';
 import type { Cutscene, DoorDef, Mark, Zone } from '../types';
 
 export const MARKS: Readonly<Record<string, Mark>> = {
@@ -39,7 +40,8 @@ export const MARKS: Readonly<Record<string, Mark>> = {
 
   // ---- Objectives, Landmarks & Optional Minigun ----
   mainGateObj: { at: [MAIN_GATE.x, 3.2, MAIN_GATE.z], yaw: 0 },
-  warrenMinigun: { at: [WARREN_MINIGUN.pos[0], WARREN_MINIGUN.pos[1], WARREN_MINIGUN.pos[2]], yaw: WARREN_MINIGUN.yaw },
+  warrenMinigun: { at: [ROOF_GUN.pos[0], ROOF_GUN.pos[1] + 1.4, ROOF_GUN.pos[2]], yaw: ROOF_GUN.yaw },
+  streetGun: { at: [STREET_GUN.pos[0], 1.6, STREET_GUN.pos[2]], yaw: STREET_GUN.yaw },
   waterTowerObj: { at: [PUMP_YARD.towerBase[0], 4, PUMP_YARD.towerBase[2]], yaw: 0 },
   sewerGrate: { at: [PUMP_YARD.sewerDropPos[0], PUMP_YARD.sewerDropPos[1], PUMP_YARD.sewerDropPos[2]], yaw: 0 },
   sewerExit: { at: [PUMP_YARD.sewerExitTop[0], PUMP_YARD.sewerExitTop[1], PUMP_YARD.sewerExitTop[2]], yaw: 0 },
@@ -62,44 +64,53 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   wallTowersWest: { at: [WALL_TOWERS[1]!.x, 3.6, WALL_TOWERS[1]!.z - 1.5], yaw: Math.PI },
   wallTowersEast: { at: [WALL_TOWERS[4]!.x, 3.6, WALL_TOWERS[4]!.z - 1.5], yaw: Math.PI },
 
-  // ---- Section 3: Warren Shantytown Wave 1 & Water Bounty Wave 2 ----
-  warrenSouthPost: { at: [0, 0, 38], yaw: Math.PI },
-  warrenWestRoof: { at: [-18, 3.6, 28], yaw: Math.PI },
-  warrenEastAlley: { at: [18, 0, 26], yaw: Math.PI },
-  warrenBountyWest: { at: [-24, 0, 8], yaw: Math.PI * 0.75 },
-  warrenBountyEast: { at: [24, 3.6, 6], yaw: -Math.PI * 0.75 },
-  warrenBountyNorth: { at: [0, 0, -4], yaw: Math.PI },
+  // Everybody on foot arrives where the player cannot see him do it, from wherever the player is when he is ordered
+  // (tools/scripts/desert-hidden.mjs finds the spots, desert-play.mjs checks them).
 
-  // ---- Section 4: Pump Yard Surface & Extended 50 m Dark Storm Sewer ----
-  pumpWest: { at: [-16, 0, -26], yaw: Math.PI },
-  pumpEast: { at: [16, 0, -32], yaw: Math.PI },
-  pumpTowerGuard: { at: [0, 0, -42], yaw: Math.PI },
-  sewerSump: { at: [-10, PUMP_YARD.sewerFloorY, -38], yaw: Math.PI },
+  // ---- Section 3: Warren ----
+  warrenSouthPost: { at: [-22.5, 0, 39.5], yaw: Math.PI },
+  warrenWestRoof: { at: [-17.5, 3.6, 9.2], yaw: Math.PI },
+  warrenEastAlley: { at: [21.5, 0, 22.5], yaw: Math.PI },
+  warrenGunCrew: { at: [18.6, 0, 21.8], yaw: Math.PI },
+  warrenBountyWest: { at: [-34, 0, 2], yaw: Math.PI * 0.75 },
+  warrenBountyEast: { at: [28.5, 0, -9.5], yaw: -Math.PI * 0.75 },
+  warrenBountyNorth: { at: [-3.5, 0, -10.5], yaw: Math.PI },
+  // The water carrier's truck: in from the east side, through the wall of the shack at (22, 4), and out into the avenue.
+  warrenTruck0: { at: [55, 0, 1.5], yaw: Math.PI / 2 },
+  warrenTruck1: { at: [36, 0, 3.6] },
+  warrenTruck2: { at: [20, 0, 4] },
+  warrenTruck3: { at: [7, 0, 5] },
+  warrenTruck4: { at: [1, 0, 8.5] },
+
+  // ---- Section 4: Pump Yard & Storm Sewer ----
+  pumpWest: { at: [-28, 0, -33], yaw: Math.PI },
+  pumpEast: { at: [25.5, 0, -43], yaw: Math.PI },
+  // Through the street arch and in under the tank.
+  pumpTowerGuard: { at: [10.5, 0, -59.5], yaw: Math.PI },
+  sewerSump: { at: [1.6, PUMP_YARD.sewerFloorY, -35.4], yaw: Math.PI },
   sewerGallery: { at: [-4, PUMP_YARD.sewerFloorY, -54], yaw: Math.PI },
   sewerExitGuard: { at: [0, PUMP_YARD.sewerFloorY, -72], yaw: Math.PI },
 
-  // ---- Section 5: High Terraces ("The Perches" — y = 0 / 3.6 / 7.2) ----
-  terraceTowersLow: {
-    at: [HIGH_TERRACES.towers[0]![0], HIGH_TERRACES.tier2Y, HIGH_TERRACES.towers[0]![2]],
-    yaw: Math.PI,
-  },
-  terraceTentsMid: {
-    at: [HIGH_TERRACES.tents[3]![0], HIGH_TERRACES.tier2Y, HIGH_TERRACES.tents[3]![2]],
-    yaw: Math.PI,
-  },
-  terraceCourtyard: { at: [0, HIGH_TERRACES.tier1Y, -100], yaw: Math.PI },
-  terraceUpperGuard: { at: [0, HIGH_TERRACES.tier3Y, -134], yaw: Math.PI },
+  // ---- Section 5: High Terraces (y = 0 / 3.6 / 7.2) ----
+  perchWest: { at: [HIGH_TERRACES.towers[0]![0], 3.6, HIGH_TERRACES.towers[0]![2]], yaw: Math.PI },
+  perchEast: { at: [HIGH_TERRACES.towers[1]![0], 3.6, HIGH_TERRACES.towers[1]![2]], yaw: Math.PI },
+  perchNorthWest: { at: [HIGH_TERRACES.towers[4]![0], 7.2, HIGH_TERRACES.towers[4]![2]], yaw: Math.PI },
+  perchNorthEast: { at: [HIGH_TERRACES.towers[5]![0], 7.2, HIGH_TERRACES.towers[5]![2]], yaw: Math.PI },
+  terraceCourtyard: { at: [-25, 0, -98.8], yaw: Math.PI },
+  terraceTentsMid: { at: [31, HIGH_TERRACES.tier2Y, -120], yaw: Math.PI },
+  terraceCliff: { at: [ROPES[0]!.from[0], ROPES[0]!.from[1], ROPES[0]!.from[2]], yaw: Math.PI / 2 },
+  terraceUpperGuard: { at: [24.5, HIGH_TERRACES.tier3Y, -143], yaw: Math.PI },
 
-  // ---- Section 6: Salt Cave ("The Cistern Tunnels" — floor y = -2.5) ----
-  caveMouthGuard: { at: [0, SALT_CAVE.floorY, DESERT_Z.caveSouth - 10], yaw: Math.PI },
-  caveChamberMain: {
-    at: [SALT_CAVE.midChamber[0], SALT_CAVE.midChamber[1], SALT_CAVE.midChamber[2]],
-    yaw: Math.PI,
-  },
-  caveExitAmbush: { at: [0, SALT_CAVE.floorY, DESERT_Z.caveNorth + 6], yaw: Math.PI },
+  // ---- Section 6: Salt Cave (floor y = -2.5) ----
+  caveMouthWest: { at: [-9.6, SALT_CAVE.floorY, -158], yaw: Math.PI },
+  caveMouthEast: { at: [9.6, SALT_CAVE.floorY, -158], yaw: Math.PI },
+  caveChamberMain: { at: [-10.2, SALT_CAVE.floorY, -178], yaw: Math.PI },
+  caveChamberEast: { at: [8.8, SALT_CAVE.floorY, -188], yaw: Math.PI },
+  caveExitAmbush: { at: [9, SALT_CAVE.floorY, -191], yaw: Math.PI },
 
   // ---- Section 7: Crashed Cargo Plane (Plane Canyon z = -208 -> -266) ----
-  planeForecourtGuard: { at: [0, 0, DESERT_Z.planeForecourt - 5], yaw: Math.PI },
+  planeForecourtGuard: { at: [-8.5, 0, -224], yaw: Math.PI },
+  planeForecourtEast: { at: [8.5, 0, -224], yaw: Math.PI },
   planeBay1: { at: [CARGO_PLANE.centerX, CARGO_PLANE.floorY, CARGO_PLANE.rampZ - 8], yaw: Math.PI },
   planeBay2: { at: [CARGO_PLANE.centerX, CARGO_PLANE.floorY, CARGO_PLANE.door1Z - 7], yaw: Math.PI },
   planeTailGuard: { at: [CARGO_PLANE.centerX, CARGO_PLANE.floorY, CARGO_PLANE.door2Z - 4], yaw: Math.PI },
@@ -109,19 +120,24 @@ export const MARKS: Readonly<Record<string, Mark>> = {
 
   // ---- Ammo & Medkit Drops ----
   warrenDropAmmo: { at: [-8, 0, 42], yaw: 0 },
-  warrenDropHealth: { at: [10, 0, 14], yaw: 0 },
+  warrenDropHealth: { at: [-9, 0, 26], yaw: 0 },
+  warrenRoofAmmo: { at: [-15.6, 3.6, 23.6], yaw: 0 },
+  warrenNorthHealth: { at: [5, 0, -7], yaw: 0 },
   pumpDropAmmo: { at: [-10, 0, -20], yaw: 0 },
   pumpDropHealth: { at: [12, 0, -22], yaw: 0 },
-  sewerDropHealth: { at: [-10, PUMP_YARD.sewerFloorY, -42], yaw: 0 },
+  sewerDropHealth: { at: [-5.6, PUMP_YARD.sewerFloorY, -49.5], yaw: 0 },
   sewerDropAmmo: { at: [-2, PUMP_YARD.sewerFloorY, -62], yaw: 0 },
   terracesDropAmmo: { at: [-10, 0, -86], yaw: 0 },
   terracesDropHealth: { at: [10, 0, -88], yaw: 0 },
   terracesUpperAmmo: { at: [-8, HIGH_TERRACES.tier2Y, -122], yaw: 0 },
   caveDropAmmo: { at: [-6, 0, -150], yaw: 0 },
-  caveDropHealth: { at: [6, 0, -150], yaw: 0 },
-  caveMidHealth: { at: [6, SALT_CAVE.floorY, -182], yaw: 0 },
+  caveDropHealth: { at: [4.6, 0, -147], yaw: 0 },
+  caveMidHealth: { at: [-7.5, SALT_CAVE.floorY, -171.5], yaw: 0 },
+  caveMidAmmo: { at: [7.6, SALT_CAVE.floorY, -170.5], yaw: 0 },
   planeDropAmmo: { at: [-8, 0, DESERT_Z.planeForecourt + 2], yaw: 0 },
   planeDropHealth: { at: [8, 0, DESERT_Z.planeForecourt + 2], yaw: 0 },
+  planeBayAmmo: { at: [2.2, CARGO_PLANE.floorY, -231], yaw: 0 },
+  planeBayHealth: { at: [-2.2, CARGO_PLANE.floorY, -245.5], yaw: 0 },
 
   // ---- Hidden Easter Egg Weapon Caches (no HUD beacons — reward off-path exploration) ----
   // 1. Piledriver .50 BMG: secluded far-east corner of the outer wall battlement walkway past East Side Gate (stairs at x = 70)
@@ -136,7 +152,6 @@ export const MARKS: Readonly<Record<string, Mark>> = {
 
 export const ZONES: Readonly<Record<string, Zone>> = {
   wallFront: { min: [-78, -2, DESERT_Z.wallLine + 1], max: [78, 16, 94] },
-  warrenSouth: { min: [-68, -2, DESERT_Z.warrenMid + 4], max: [68, 14, DESERT_Z.wallLine - 1] },
   warrenMid: { min: [-68, -2, DESERT_Z.warrenNorth + 12], max: [68, 14, DESERT_Z.warrenMid + 4] },
   pumpApproach: { min: [-58, -2, DESERT_Z.pumpSouth - 6], max: [58, 16, DESERT_Z.warrenNorth + 12] },
   pumpTrigger: { min: [-48, -2, DESERT_Z.pumpNorthGate + 4], max: [48, 16, DESERT_Z.sewerDrop] },
@@ -144,18 +159,18 @@ export const ZONES: Readonly<Record<string, Zone>> = {
     min: [-24, PUMP_YARD.sewerFloorY - 2.5, DESERT_Z.sewerExit - 3],
     max: [20, PUMP_YARD.sewerFloorY + 4.2, DESERT_Z.sewerDrop + 6],
   },
+  /** The sewer's last stretch: near enough the ladder for the towers up top to be manned before he puts his head out. */
+  sewerNorth: { min: [-6, PUMP_YARD.sewerFloorY - 1, DESERT_Z.sewerExit - 6], max: [14, PUMP_YARD.sewerFloorY + 3.6, -63] },
   terracesEntry: { min: [-36, -1.0, DESERT_Z.terracesSouth - 14], max: [36, 14, DESERT_Z.sewerExit + 2] },
   terraceMidZone: { min: [-54, -2, DESERT_Z.terracesNorth + 14], max: [54, 18, DESERT_Z.terracesMid + 8] },
   caveEntry: { min: [-26, -5, DESERT_Z.caveSouth - 8], max: [26, 14, DESERT_Z.terracesNorth] },
   caveMidZone: { min: [-30, SALT_CAVE.floorY - 2, DESERT_Z.caveNorth + 14], max: [30, 8, DESERT_Z.caveMid + 8] },
+  /** The cave's last third, with the daylight in sight and the plane not. */
+  caveNorthZone: { min: [-13, SALT_CAVE.floorY - 1, DESERT_Z.caveNorth + 1], max: [13, 6, -181] },
   planeForecourtZone: { min: [-36, -2, DESERT_Z.planeRamp - 2], max: [36, 14, DESERT_Z.caveNorth + 2] },
   planeMid: {
     min: [-CARGO_PLANE.hullHalfW - 1.5, CARGO_PLANE.floorY - 1, CARGO_PLANE.door2Z + 0.5],
     max: [CARGO_PLANE.hullHalfW + 1.5, CARGO_PLANE.floorY + CARGO_PLANE.hullHeight + 1, CARGO_PLANE.door1Z - 0.5],
-  },
-  planeTail: {
-    min: [-CARGO_PLANE.hullHalfW - 1.5, CARGO_PLANE.floorY - 1, DESERT_Z.planeEnd - 2],
-    max: [CARGO_PLANE.hullHalfW + 1.5, CARGO_PLANE.floorY + CARGO_PLANE.hullHeight + 1, CARGO_PLANE.door2Z - 0.5],
   },
 };
 
@@ -183,7 +198,9 @@ export const DOORS: Readonly<Record<string, DoorDef>> = {
   },
 };
 
-export const ROUTES: Readonly<Record<string, readonly string[]>> = {};
+export const ROUTES: Readonly<Record<string, readonly string[]>> = {
+  warrenTruck: ['warrenTruck1', 'warrenTruck2', 'warrenTruck3', 'warrenTruck4'],
+};
 
 /** Brief dawn desert camera sweep toward Surplus and the crashed cargo plane on the horizon. */
 export const CUTSCENES: Readonly<Record<string, Cutscene>> = {
