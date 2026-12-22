@@ -8,7 +8,7 @@
 //
 // `fast` never stops and kills three a second; `slow` stands 12 s at each turn of the way and kills one every two seconds; `play` is
 // between them and takes its time over a boss. A run ends when its map does. The page a handoff leads to is photographed from the
-// curtain to the first frame of play. &beat= starts later: RUNS=fast:sump_works@drop_shaft. SKIP=1 skips the Lip's film with the player's key; RECORD=1 films the run, 1280x720, to <run>.mp4.
+// curtain to the first frame of play. THROUGH lines at the end: where a man, an enemy or the player stood inside drawn scenery. &beat= starts later: RUNS=fast:sump_works@drop_shaft. SKIP=1 skips the Lip's film with the player's key; RECORD=1 films the run, 1280x720, to <run>.mp4.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -78,7 +78,49 @@ async function driver({ pace, contract, skip }) {
   const down = c.input.simulate.bind(c.input);
   const die = P.die.bind(P);
   P.die = source => { log(`DIED  of ${source} ${where()}`); die(source); };
-  const stop = () => { for (const k of ['forward', 'jump', 'dash']) down(k, false); };
+  const stop = () => { for (const k of ['forward', 'jump', 'dash', 'slide']) down(k, false); };
+
+  // Every quarter metre anyone stood on, and afterwards what of the drawn world is there between his shins and his chest.
+  const stood = new Map(), CELL = 0.25;
+  const mark = (p, kind) => {
+    const x = Math.round(p.x / CELL), z = Math.round(p.z / CELL), key = `${x},${z}`, list = stood.get(key) ?? stood.set(key, []).get(key);
+    if (!list.some(m => m.kind === kind && Math.abs(m.y - p.y) < 0.4)) list.push({ x: x * CELL, y: p.y, z: z * CELL, kind });
+  };
+  const through = THREE => {
+    const box = new THREE.Box3(), tri = new THREE.Triangle(), m4 = new THREE.Matrix4(), hits = new Map(), v = [tri.a, tri.b, tri.c];
+    c.world.group.updateMatrixWorld(true);
+    c.world.group.traverseVisible(o => {
+      if (!o.isMesh || !o.geometry.attributes.position || [o.material].flat().every(m => m.transparent)) return;
+      const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count;
+      for (let k = 0; k < (o.isInstancedMesh ? o.count : 1); k++) {
+        m4.copy(o.matrixWorld);
+        if (o.isInstancedMesh) { const i4 = new THREE.Matrix4(); o.getMatrixAt(k, i4); m4.multiply(i4); }
+        for (let i = 0; i < n; i += 3) {
+          for (let j = 0; j < 3; j++) v[j].fromBufferAttribute(pos, idx ? idx.getX(i + j) : i + j).applyMatrix4(m4);
+          const x1 = Math.max(tri.a.x, tri.b.x, tri.c.x), x0 = Math.min(tri.a.x, tri.b.x, tri.c.x), z1 = Math.max(tri.a.z, tri.b.z, tri.c.z), z0 = Math.min(tri.a.z, tri.b.z, tri.c.z);
+          if ((x1 - x0) * (z1 - z0) > 400) continue;
+          const y1 = Math.max(tri.a.y, tri.b.y, tri.c.y), y0 = Math.min(tri.a.y, tri.b.y, tri.c.y);
+          for (let x = Math.round((x0 - 0.1) / CELL); x <= Math.round((x1 + 0.1) / CELL); x++) for (let z = Math.round((z0 - 0.1) / CELL); z <= Math.round((z1 + 0.1) / CELL); z++) {
+            for (const s of stood.get(`${x},${z}`) ?? []) {
+              if (y1 < s.y + 0.5 || y0 > s.y + 1.4) continue;
+              box.min.set(s.x - 0.1, s.y + 0.5, s.z - 0.1);
+              box.max.set(s.x + 0.1, s.y + 1.4, s.z + 0.1);
+              if (!box.intersectsTriangle(tri)) continue;
+              const what = [o.name || o.parent?.name, [o.material].flat()[0].name].filter(Boolean).join('/') || 'unnamed';
+              const id = `${s.kind} ${what}`, spots = hits.get(id) ?? hits.set(id, new Set()).get(id);
+              spots.add(`${s.x},${s.y.toFixed(1)},${s.z}`);
+            }
+          }
+        }
+      }
+    });
+    log(`THROUGH ${stood.size} spots stood on, ${hits.size} kinds of thing there`);
+    for (const [id, spots] of [...hits].sort((p, q) => q[1].size - p[1].size)) log(`THROUGH ${id}: ${spots.size} at ${[...spots].filter((_, i) => i % Math.ceil(spots.size / 12) === 0).join(' ')}`);
+  };
+  const THREE = await import('/node_modules/.vite/deps/three.js').catch(() => null);
+  let checked = false;
+  const check = () => { if (!checked) { checked = true; if (THREE) through(THREE); else log('THROUGH not checked: no three'); } };
+  addEventListener('beforeunload', check);
 
   const route = new Route(), dir = new V3(), a = new V3(), b = new V3();
   let beat = '', path = [], point = 0, wait = 0, leg = 0, legs = 0, replan = 0, kill = 0, idle = 0, was = P.position.clone(), moved = now();
@@ -102,7 +144,7 @@ async function driver({ pace, contract, skip }) {
   /** One frame of walking. True on arrival. */
   const walk = (to, within, dt) => {
     const p = P.position;
-    if (Math.hypot(to[0] - p.x, to[2] - p.z) < within && Math.abs(to[1] - p.y) < 2.5) { down('forward', false); return true; }
+    if (Math.hypot(to[0] - p.x, to[2] - p.z) < within && Math.abs(to[1] - p.y) < (beat === 'extraction' ? 0.6 : 2.5)) { down('forward', false); return true; }
     if (goalOf !== to || (replan -= dt) <= 0) {
       goalOf = to;
       replan = 1.2;
@@ -110,6 +152,11 @@ async function driver({ pace, contract, skip }) {
       legs = (c.enemies.outpost?.routes ?? c.allies?.routes)?.find(a.copy(p).setY(p.y + 0.1), b.set(to[0], to[1] + 0.1, to[2]), route) ? route.count : 0;
     }
     while (leg < legs && Math.hypot(route.x[leg] - p.x, route.z[leg] - p.z) < 0.9) leg++;
+    // Up a rib or off a ledge with jumps; down off anything he caught hold of on the way.
+    const up = to[1] > p.y + 0.8;
+    const leap = to === path.at(-1) && beat === 'extraction';
+    down('jump', leap ? p.z < 25 && now() % 0.7 < 0.3 : up && now() % 0.5 < 0.2);
+    down('slide', P.hanging && !up && now() % 0.5 < 0.2);
     const x = leg < legs ? route.x[leg] : to[0], z = leg < legs ? route.z[leg] : to[2];
     P.yaw = Math.atan2(-(x - p.x), -(z - p.z));
     P.pitch = 0;
@@ -142,6 +189,7 @@ async function driver({ pace, contract, skip }) {
     const t = now(), dt = t - last;
     last = t;
     P.health = P.maxHealth = 1e5;
+    if (runner.state === 'won') check();
     if (runner.state !== 'running' || dt <= 0) return;
     const d = runner.describe();
     if (runner.beat && runner.beat.id !== beat) {
@@ -149,6 +197,7 @@ async function driver({ pace, contract, skip }) {
       // On through the door at the end of it, into the next section.
       path = [...(paths[beat] ?? [])];
       const next = plan.ROUTE[plan.ROUTE.findIndex(r => r.section === beat) + 1];
+      if (beat === 'extraction') path = path.slice(0, 5);
       if (path.length && next) path.push([...next.path[0]]);
       point = 0;
       wait = who.dawdle;
@@ -167,6 +216,7 @@ async function driver({ pace, contract, skip }) {
       if (!old) { if (watched(c, p) && !host.film.playing) log(`POP   ${m.type} turned up in view ${n1(p.distanceTo(P.position))} m off`); }
       else if (old.distanceTo(p) > 2.5) log(`moved ${m.type} ${n1(old.distanceTo(p))} m to ${n1(p.distanceTo(P.position))} m off${watched(c, p) || watched(c, old) ? ' POP in view' : ''}`);
       seenMen.set(m, (old ?? new V3()).copy(p));
+      if (m.state === 'up') mark(p, 'squad');
       m.wasState = m.state;
     }
     for (const [m, p] of seenMen) if (!here.has(m)) {
@@ -182,6 +232,7 @@ async function driver({ pace, contract, skip }) {
         if (far < 7 || (seen && far < 40)) log(`spawn ${e.type ?? e.id} ${host.tagOf.get(e.uid) ?? ''} ${n1(far)} m off${seen ? ' in view' : ''}`);
       }
       seenFoes.set(e, (old ?? new V3()).copy(e.position));
+      if (!e.isBoss) mark(e.position, 'enemy');
       e.lastHp = e.health;
     }
     for (const [e, p] of seenFoes) if (!here.has(e)) {
@@ -223,15 +274,17 @@ async function driver({ pace, contract, skip }) {
     if (fighting) { stop(); face(near.center); moved = t; return; }
     const rack = (beat === 'the_cage' || !fast) && host.racks.racks.find(r => r.mesh.position.distanceTo(P.position) < 14);
     if (rack && t - moved < 6) { walk([rack.mesh.position.x, rack.mesh.position.y - 0.9, rack.mesh.position.z], 0.5, dt); return; }
+    // Fell short of the ramp: up the rib again.
+    if (beat === 'extraction' && point > 1 && P.position.y < 8 && P.grounded) { log(`missed the ramp ${where()}`); point = 0; }
     const goal = path[point];
     if (goal && !walk(goal, 1.6, dt)) {
-      if (t - moved < 5) return;
+      if (t - moved < 5) { if (near && t - moved > 1.2 && !P.hanging) { stop(); face(near.center); } return; }
       // Something to shoot first, or a shut door.
       if (near) { walk([near.position.x, near.position.y, near.position.z], 5, dt); if (t - moved < 14) return; }
       if (t - moved > 25) { log(`CHEAT stuck ${where()}, on to ${goal} | leg ${leg}/${legs}${c.enemies.outpost ?? c.allies?.routes ? '' : ', no routes here'}`); P.teleport(new V3(goal[0], goal[1] + 0.15, goal[2])); moved = t; }
       return;
     }
-    if (goal) { point++; wait = who.dawdle; moved = t; return; }
+    if (goal) { if (beat === 'extraction') log(`      point ${point} ${where()}`); point++; wait = who.dawdle; moved = t; return; }
     if (near && best >= 35) walk([near.position.x, near.position.y, near.position.z], 5, dt);
     else stop();
     if (!near && !runner.onAir) { if ((dead += dt) > 6) { log(`IDLE  6 s with nothing on: ${objective}`); dead = 0; } } else dead = 0;
