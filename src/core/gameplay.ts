@@ -384,7 +384,7 @@ export interface WeaponSystem extends GameSystem {
   loadMagazine?(fraction: number, fromReserve: boolean): number;
   switchTo(id: WeaponId): void;
   /** Hides the gun and blocks firing, for call-in targeting. */
-  setHolstered(holstered: boolean): void;
+  setHolstered(holstered: boolean, maxDraw?: number): void;
   /** Active single-slot restriction (e.g. slot 6 pistols while driving a Quad/Moto in 1P), or null when unrestricted. */
   readonly allowedSlot?: number | null;
   /**

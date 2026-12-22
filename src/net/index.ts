@@ -370,7 +370,7 @@ export class CoopSession implements GameSystem {
     const team = this.world?.team;
     const move: Move = p.downed ? 'downed' : team?.reviving ? 'revive'
       : this.localPaused ? (p.crouched ? 'crouch' : p.grounded ? 'walk' : 'airborne')
-      : hold ?? (p.wallRunning ? (p.wallSide > 0 ? 'wallrunR' : 'wallrun') : p.mantling || p.vaulting ? 'mantle' : p.sliding ? 'slide' : p.jetting ? 'jet' : !p.grounded ? 'airborne'
+      : hold ?? (p.wallRunning ? (p.wallSide > 0 ? 'wallrunR' : 'wallrun') : p.boardingFrame || p.mantling || p.vaulting ? 'mantle' : p.sliding ? 'slide' : p.jetting ? 'jet' : !p.grounded ? 'airborne'
       : p.crouched ? 'crouch' : p.speed > 8 ? 'sprint' : 'walk');
     const clamp = (n: number, bound: number) => (Number.isFinite(n) ? Math.max(-bound, Math.min(bound, n)) : 0);
     const rawWeapon = weapons.akimbo ? `${weapons.current}${AKIMBO_TAG}` : weapons.current;

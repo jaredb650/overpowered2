@@ -22,6 +22,8 @@
  * Bandwidth: a vehicle is 33 bytes in a snapshot. Past 8 vehicles a client is sent the ones that matter to it: its own,
  * then the occupied, moving or burning ones nearest to it, and the parked ones one a snapshot, each in its turn.
  */
+import { Vector3 } from 'three';
+import { FrameLaunch } from '../../src/frame/launch';
 import { PvpFrameCombat } from '../../src/pvp/frameCombat';
 import { armsOf, type FrameLoadout } from '../../src/frame/loadout';
 import { PVP_BUTTON, type PvpVehicleEventKind } from '../../src/net/pvpWire';
@@ -181,6 +183,9 @@ export class VehicleSystem {
   private readonly turrets: Turret[];
   /** Turns over as snapshots are built, so each parked vehicle gets its turn. */
   private idleTurn = 0;
+  private readonly launch = new FrameLaunch();
+  private readonly feet = new Vector3();
+  private readonly inherited = new Vector3();
   private readonly picked: ServerVehicle[] = [];
   private readonly activeList: { v: ServerVehicle; d: number }[] = [];
   private readonly idleList: ServerVehicle[] = [];
@@ -307,7 +312,7 @@ export class VehicleSystem {
     actor.vehicleSeat = 0;
   }
 
-  /** Steps out beside the hull. Returns true if the player was aboard. */
+  /** Launches from a Frame or steps out beside the hull. */
   exit(slot: number): boolean {
     const actor = this.host.actor(slot);
     if (!actor || actor.vehicleSlot < 0) return false;
@@ -316,7 +321,17 @@ export class VehicleSystem {
     if (!v) return true;
     const seat = v.seats.indexOf(slot);
     if (seat >= 0) v.seats[seat] = -1;
-    this.putBeside(actor, v, seat % 2 === 0 ? 1 : -1);
+    const physics = this.host.physics;
+    if (v.kind === 'frame' && physics) {
+      const yaw = v.yaw + v.turretYaw;
+      this.feet.fromArray(v.pos);
+      if (!this.launch.plan({ physics }, this.feet, yaw, v.airborne ? this.inherited.fromArray(v.vel) : undefined)) {
+        if (!this.launch.findExitSpot({ physics }, this.feet, yaw, !v.airborne, this.launch.start)) this.launch.start.copy(this.feet);
+        this.launch.velocity.setScalar(0);
+      }
+      this.launch.start.toArray(actor.pos);
+      this.launch.velocity.toArray(actor.vel);
+    } else this.putBeside(actor, v, seat % 2 === 0 ? 1 : -1);
     if (!this.occupied(v)) v.emptySinceMs = this.host.timeMs;
     this.emit('exit', v, slot, Math.max(0, seat));
     return true;

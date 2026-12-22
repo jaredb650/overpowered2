@@ -1234,7 +1234,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.reloading) this.endReload(false);
   }
 
-  setHolstered(holstered: boolean): void {
+  setHolstered(holstered: boolean, maxDraw = Infinity): void {
     if (this.holstered === holstered) return;
     this.holstered = holstered;
     if (holstered) {
@@ -1244,7 +1244,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.stopEverything(true);
       this.ctx.viewmodel.holster(0.18);
     } else {
-      this.beginDraw(this.current);
+      this.beginDraw(this.current, false, maxDraw);
       if (this.ammoEmpty(this.current)) this.autoReload = TUNING.autoReloadDelay;
     }
   }
@@ -1854,7 +1854,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.ammoEmpty(id)) this.autoReload = TUNING.autoReloadDelay;
   }
 
-  private beginDraw(id: WeaponId, fromSwitch = false): void {
+  private beginDraw(id: WeaponId, fromSwitch = false, maxDraw = Infinity): void {
     const def = this.slots[id].def;
     this.searRedraw(id);
     if (id === 'sword') {
@@ -1880,9 +1880,9 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.viewmodel.equip(id, heldAim ? 0.08 : drawDur);
       return;
     }
-    this.drawLeft = def.drawTime;
+    this.drawLeft = Math.min(maxDraw, def.drawTime);
     if (def.mode === 'melee') this.sword.equip(id);
-    this.ctx.viewmodel.equip(id, def.drawTime);
+    this.ctx.viewmodel.equip(id, this.drawLeft);
     this.syncRateCharge();
     this.ctx.audio.play(def.drawSound);
   }

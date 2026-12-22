@@ -1762,6 +1762,8 @@ export interface MovePose {
 }
 
 export interface PlayerSystem extends GameSystem {
+  /** Send the mantle pose while carried to the rear hatch. */
+  boardingFrame?: boolean;
   /** Feet position. */
   readonly position: THREE.Vector3;
   /** Camera position after the view offsets, before shake. */
@@ -1787,7 +1789,7 @@ export interface PlayerSystem extends GameSystem {
   heal(amount: number, overheal?: boolean): void;
   addArmor(amount: number): void;
   /** Replaces vertical speed and adds horizontal speed, as jump pads and blasts do. */
-  launch(velocity: THREE.Vector3): void;
+  launch(velocity: THREE.Vector3, fixedImpulse?: boolean): void;
   /** Places the player, clearing motion. */
   teleport(position: THREE.Vector3, yaw?: number): void;
   /** Instant blink to `position` aimed at `(yaw, pitch)`, clearing motion/roll and setting eye height. */

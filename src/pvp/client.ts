@@ -303,6 +303,7 @@ export class PvpSession {
     const scene = options.scene ?? null;
     if (scene) {
       this.players = new RemotePlayerManager(scene, {
+        vehicle: id => this.vehicles?.get(id),
         viewmodel: options.viewmodel, characters: options.characters,
         onDeath: burst => this.bridge.spawnGoreBurst(burst),
         onShot: (player, muzzle, dir) => {

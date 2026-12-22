@@ -19,6 +19,8 @@
  * Clocks: `update(dt)` only. A player faces -Z at yaw 0, as the camera does.
  */
 import * as THREE from 'three';
+import { smoothstep, wrapAngle } from '../core/math';
+import type { PvpVehicleView } from './vehicles';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { intersectPlayerHitbox, stanceOf, type PvpBodyHit, type PvpStance } from './bodyShapes';
 import { heldModel } from '../weapons/heldModel';
@@ -293,6 +295,7 @@ export class RemotePvpPlayer {
   armor = 0;
   weaponId: WeaponId | null = null;
   vehicleSlot = -1;
+  readonly climbedFrom = new THREE.Vector3();
   bot = false;
   /** In a recent snapshot: the newest, or one within `PVP_ABSENT_GRACE_MS` of it (a far player is in every other one). */
   present = false;
@@ -378,6 +381,7 @@ export interface PvpRemoteHit {
 }
 
 export interface RemotePlayerManagerOptions {
+  vehicle?(id: number): PvpVehicleView | null | undefined;
   /** Optional so headless clients and sandboxes still work without loaded models. */
   viewmodel?: unknown;
   characters?: CharacterLibrary;
@@ -746,6 +750,7 @@ export class RemotePlayerManager {
   private readonly shields: THREE.InstancedMesh;
   private readonly beacons: THREE.InstancedMesh;
   private readonly plates: Nameplates;
+  private readonly vehicle: RemotePlayerManagerOptions['vehicle'];
   private readonly onDeath: RemotePlayerManagerOptions['onDeath'];
   private readonly onShot: RemotePlayerManagerOptions['onShot'];
   private readonly hit: PvpRemoteHit = { slot: -1, zone: 'torso', point: new THREE.Vector3(), dist: 0 };
@@ -758,6 +763,7 @@ export class RemotePlayerManager {
   private disposed = false;
 
   constructor(readonly scene: THREE.Scene, options: RemotePlayerManagerOptions = {}) {
+    this.vehicle = options.vehicle;
     this.viewmodel = options.viewmodel;
     // Model-free test scenes and standalone sandboxes have no character library.
     this.characters = options.characters && 'sockets' in options.characters ? options.characters : undefined;
@@ -929,6 +935,7 @@ export class RemotePlayerManager {
       p.hp = s.hp;
       p.armor = s.armor;
       p.weaponId = s.weaponId;
+      if (p.vehicleSlot < 0 && s.vehicleSlot >= 0) p.climbedFrom.copy(p.position);
       p.vehicleSlot = s.vehicleSlot;
       p.bot = (s.flags & F.bot) !== 0;
       p.track.push(snap.timeMs, s);
@@ -1019,7 +1026,23 @@ export class RemotePlayerManager {
       p.pitch = _pose.pitch;
       p.flags = _pose.flags;
       // A crew member is drawn by the vehicle (vehicles.ts).
-      if (p.vehicleSlot >= 0) { p.releaseBody(); continue; }
+      if (p.vehicleSlot >= 0) {
+        // The host already owns the pilot. Draw their climb without adding
+        // a second target to the local infantry hit checks.
+        const v = this.vehicle?.(p.vehicleSlot);
+        if (v?.kind === 'frame' && v.boarding >= 0 && v.boarding < 1.06) {
+          const t = v.boarding, u = smoothstep(0, 0.31, t);
+          const dx = p.climbedFrom.x - v.position.x, dz = p.climbedFrom.z - v.position.z;
+          const yaw = 2 * Math.atan2(v.quaternion.y, v.quaternion.w) + v.turretYaw;
+          p.yaw = yaw + wrapAngle(Math.atan2(dx, dz) - yaw) * (1 - u);
+          const r = Math.hypot(dx, dz) * (1 - u) + 3.86 * u - 0.69 * smoothstep(0.31, 0.5, t) - 0.95 * smoothstep(0.7, 1, t);
+          p.position.set(v.position.x + r * Math.sin(p.yaw), v.position.y + 2.55 * smoothstep(0, 0.51, t)
+            + 1.14 * smoothstep(0.53, 0.88, t), v.position.z + r * Math.cos(p.yaw));
+          p.weaponId = null;
+          this.pose(p, this.teams[this.ffa ? 0 : p.team], undefined, false, dt, false, true, camera);
+        } else p.releaseBody();
+        continue;
+      }
       p.weaponId = _pose.weaponId ?? null;
       p.visible = true;
       const set = this.teams[this.ffa ? 0 : p.team];

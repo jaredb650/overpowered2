@@ -2,7 +2,7 @@
  * The Distraint Frame: a persistent heavy-armoured Bureau walker (`4000 HP` standard) that stays on the map until destroyed.
  *
  *   Lifecycle     `deploy(feet, yaw)` parks a fresh Frame in the world; `board(feet, yaw)` deploys and climbs
- *                 straight in; `E` disembarks safely beside it (leaving it parked with preserved health and position)
+ *                 straight in; `E` launches the pilot out of the back (leaving it parked with preserved health and position)
  *                 and `E` beside a parked Frame climbs back in. At 0 HP it explodes, ejecting the pilot safely.
  *   Movement      WASD walk, free mouse look, tap T to track a contact, Space jump-jets /
  *                 flight / hover, crouch in mid-air stomps (or Spider leg sweep), Shift charges / jet-mode / run,
@@ -35,6 +35,8 @@ import {
   armPart, armsOf, DEFAULT_FRAME_LOADOUT, defaultLoadout, frameStats, kitIds, normalizeLoadout, paintOf, shouldersOf,
   type ArmKind, type ArmSide, type FrameLoadout, type FrameStats,
 } from './loadout';
+import { Boarding, HatchDrive } from './hatch';
+import { FrameLaunch } from './launch';
 import { ArmorDamage } from './armorDamage';
 import { FrameWreckage } from './wreckage';
 import { resolvePalette } from './models/palette';
@@ -74,6 +76,8 @@ export const MECH_AIRBORNE = 256;
 export const MECH_CHARGING = 512;
 export const MECH_STOMP = 1024;
 export const MECH_REDLINE = 2048;
+export const MECH_CLOSING = 4096;
+export const MECH_KNEEL = 8192;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -106,7 +110,6 @@ interface KneelState {
   done: () => void;
   unprompt: (() => void) | null;
   unmark: (() => void) | null;
-  standing: number;
 }
 
 interface EjectState {
@@ -116,11 +119,6 @@ interface EjectState {
   done: () => void;
   slowed: boolean;
 }
-
-/** Candidate local (right, forward) exit offsets around the mech when disembarking (metres). */
-const EXIT_OFFSETS: readonly (readonly [number, number])[] = [
-  [-3.2, 1.4], [3.2, 1.4], [3.5, 0], [-3.5, 0], [0, 3.6], [0, -3.6], [2.6, -2.4], [-2.6, -2.4],
-];
 
 const _pivot = new THREE.Vector3();
 const _to = new THREE.Vector3();
@@ -227,6 +225,10 @@ export class Frame {
   /** True while Old Mother is breaching the hull prior to canopy eject. */
   breach = false;
   private readonly body: StandIn;
+  readonly hatch: HatchDrive;
+  private readonly climb: Boarding;
+  private readonly launch = new FrameLaunch();
+  private rideSeconds = Infinity;
   private readonly armor: ArmorDamage;
   private readonly wreckage: FrameWreckage;
   private readonly sensor = new FrameCockpitSensor();
@@ -326,6 +328,12 @@ export class Frame {
     const { scene } = ctx.render;
     this.walker = new Walker(ctx.physics, ctx.world.bounds?.min?.y ?? -Infinity);
     this.body = new StandIn(materials, scene);
+    this.hatch = new HatchDrive(ctx, this.body);
+    this.climb = new Boarding(ctx);
+    const cancel = () => this.cancelClimb();
+    ctx.events.on('campaign:complete', cancel);
+    ctx.events.on('run:end', cancel);
+    ctx.events.on('player:died', cancel);
     this.armor = new ArmorDamage(ctx);
     this.wreckage = new FrameWreckage(ctx, materials);
     // The standard Frame's guns and Foreclosure's howitzer now; any other only when a loadout first wears it.
@@ -594,9 +602,10 @@ export class Frame {
     this.tellIn -= dt;
     if (this.tellIn > 0) return;
     const w = this.walker;
-    this.tellIn = w.grounded && w.speed === 0 ? 0.5 : TELL_EVERY;
+    this.tellIn = !this.climb.active && w.grounded && w.speed === 0 ? 0.5 : TELL_EVERY;
     this.told = true;
-    const flags = MECH_PARKED | (this.stats.gait === 'treads' ? MECH_TREADS : 0);
+    const flags = MECH_PARKED | (this.kneelState ? MECH_KNEEL : 0)
+      | (this.climb.active && !this.hatch.open ? MECH_CLOSING : 0) | (this.stats.gait === 'treads' ? MECH_TREADS : 0);
     _to.set(-Math.sin(w.viewYaw), -0.35, -Math.cos(w.viewYaw)).multiplyScalar(20).add(this.eye);
     this.net.pose([w.feet.x, w.feet.y, w.feet.z, w.legYaw, w.viewYaw, w.stride, 0, 0, 0, _to.x, _to.y, _to.z, flags, ...kitIds(this.kitNow)]);
   }
@@ -647,7 +656,9 @@ export class Frame {
    * Deploy a fresh Frame standing parked at `feet`, facing `yaw`, built from `loadout` (a call-in passes the player's;
    * a mission's beat the standard Frame). Replaces any previously deployed Frame.
    */
-  deploy(feet: THREE.Vector3, yaw: number, loadout: Readonly<FrameLoadout> = DEFAULT_FRAME_LOADOUT): void {
+  deploy(feet: THREE.Vector3, yaw: number, loadout: Readonly<FrameLoadout> = DEFAULT_FRAME_LOADOUT, direct = false): void {
+    this.cancelClimb();
+    this.hatch.reset();
     if (this.seat) {
       this.seat.leave(true);
       this.releaseSeat();
@@ -674,7 +685,10 @@ export class Frame {
     this.melee.reset();
     this.trampleTimes.clear();
     this.interactGuard = 0.15;
+
     this.poseParked();
+    if (direct) return;
+    this.hatch.move(true);
     this.showParkedMarker();
     this.tellIn = 0;
     this.sayParked(0);
@@ -682,15 +696,33 @@ export class Frame {
 
   /** Deploy a fresh Frame at `feet`, facing `yaw`, and climb straight in. */
   board(feet: THREE.Vector3, yaw: number, seconds = Infinity, playBoot = false, loadout: Readonly<FrameLoadout> = DEFAULT_FRAME_LOADOUT): void {
-    this.deploy(feet, yaw, loadout);
+    this.deploy(feet, yaw, loadout, true);
     this.rise = playBoot ? 0 : 1;
-    this.enter(seconds);
+    this.sit(seconds);
     if (playBoot) this.ctx.audio.play('frame_vent', { pitch: 0.92, volume: 0.8 });
   }
 
   /** Climb into the already-deployed parked Frame, preserving its health, position, and weapon state. */
   enter(seconds = Infinity): void {
-    if (!this.deployed || this.occupied || this.health <= 0) return;
+    if (!this.deployed || this.occupied || this.health <= 0 || this.climb.active) return;
+    this.rideSeconds = seconds;
+    this.clearParkedUi();
+    this.launch.reset();
+    this.climb.begin(this.hatch, this.walker.viewYaw);
+    this.tellIn = 0;
+  }
+
+  private cancelClimb(): void {
+    this.launch.reset();
+    if (!this.climb.active) return;
+    this.climb.release();
+    if (this.deployed) this.hatch.move(true);
+    if (this.deployed && !this.kneelState) this.showParkedMarker();
+  }
+
+  private sit(seconds: number): void {
+    this.hatch.reset();
+    this.tellIn = 0;
     const { audio, player } = this.ctx;
     this.clearParkedUi();
     this.ignitionTime = 0;
@@ -736,18 +768,16 @@ export class Frame {
    * Boarding plays the hydraulic rise + cockpit boot diagnostic and fires `done()`.
    */
   kneel(feet: THREE.Vector3, yaw: number, done: () => void): void {
-    if (this.seat) this.leave(true);
-    this.clearKneel();
-    this.clearParkedUi();
-    this.deployed = false;
-    this.collapsedPose = null;
+    this.deploy(feet, yaw, DEFAULT_FRAME_LOADOUT, true);
     const f = feet.clone();
     // Holdfast already routes the player to this pad and hands over to the proximity prompt.
     const unmark = this.ctx.campaign?.runner?.mission.id === 'foreclosure' ? null
       : this.ctx.hud.marker(_at.copy(f).setY(f.y + 4.5).clone(), 'DISTRAINT FRAME', FRAME_COLOR);
-    this.kneelState = { feet: f, yaw, done, unprompt: null, unmark, standing: -1 };
+    this.kneelState = { feet: f, yaw, done, unprompt: null, unmark };
     this.poseKneeling(1);
-    this.ctx.audio.play('frame_vent', { position: f, pitch: 0.92, volume: 0.8 });
+    this.hatch.move(true);
+    this.tellIn = 0;
+    this.sayParked(0);
   }
 
   /**
@@ -755,6 +785,8 @@ export class Frame {
    * and the player arcs 25 m through the air onto `target` with a brief slow-mo slam window.
    */
   ejectTo(target: THREE.Vector3, done: () => void): void {
+    this.cancelClimb();
+    this.hatch.reset();
     const { audio, camera, fx, player, render } = this.ctx;
     const from = this.occupied ? this.eye.clone() : player.position.clone().setY(player.position.y + 2);
     const feet = this.walker.feet.clone();
@@ -812,7 +844,7 @@ export class Frame {
     return this.aircraftAdapter;
   }
 
-  /** Disembark beside the Frame cleanly, leaving it parked where you stood with its health preserved. */
+  /** Launch out of the Frame, leaving it parked where you stood with its health preserved. */
   leave(quiet = false): void {
     const seat = this.seat;
     if (!seat) return;
@@ -820,12 +852,10 @@ export class Frame {
     seat.leave(quiet);
     this.releaseSeat();
     this.interactGuard = INTERACT_GUARD;
-    this.findExitSpot(_at);
-    player.teleport(_at, this.walker.viewYaw);
-    if (!this.walker.grounded) {
-      _v.copy(this.walker.velocity).multiplyScalar(0.62);
-      _v.y = Math.max(3, _v.y + 4);
-      player.push(_v);
+    const w = this.walker;
+    if (quiet || !this.launch.fire(this.ctx, w.feet, w.viewYaw, w.grounded ? undefined : w.velocity)) {
+      this.findExitSpot(_at);
+      player.teleport(_at, w.viewYaw);
     }
     if (this.deployed && this.health > 0) {
       this.poseParked();
@@ -833,6 +863,7 @@ export class Frame {
       this.tellIn = 0;
       this.sayParked(0);
       if (!quiet) {
+        this.hatch.move(true, true);
         audio.play('frame_eject');
       }
     } else {
@@ -864,6 +895,8 @@ export class Frame {
 
   /** A new run: out and gone, nothing left on the map or in the air. */
   clear(): void {
+    this.cancelClimb();
+    this.hatch.reset();
     this.armor.clear();
     this.wreckage.clear();
     this.clearKneel();
@@ -924,6 +957,24 @@ export class Frame {
     this.balance.tick(dt);
     this.dodge = Math.max(0, this.dodge - dt);
     if (this.interactGuard > 0) this.interactGuard = Math.max(0, this.interactGuard - dt);
+    this.hatch.tick(dt);
+    this.launch.follow(this.ctx, dt, this.walker.feet, this.walker.viewYaw);
+    if (this.climb.active) {
+      const player = this.ctx.player;
+      if (!this.kneelState && (!this.walker.grounded || this.walker.speed > 0)) {
+        this.walker.coast(dt);
+        this.poseParked();
+      }
+      if (!player.alive || player.parked === false || !this.deployed) this.cancelClimb();
+      else if (this.climb.tick(dt, this.hatch)) {
+        const mission = this.kneelState;
+        this.clearKneel();
+        if (mission) this.rise = 0;
+        this.sit(this.rideSeconds);
+        mission?.done();
+      } else this.sayParked(dt);
+      return;
+    }
     if (this.ejectState) this.updateEject(dt);
     if (this.kneelState) {
       this.updateKneel(dt);
@@ -945,6 +996,7 @@ export class Frame {
       this.releaseSeat();
       if (this.deployed && this.health > 0) {
         this.poseParked();
+        this.hatch.move(true);
         this.showParkedMarker();
         this.tellIn = 0;
         this.sayParked(0);
@@ -984,7 +1036,7 @@ export class Frame {
     if (!this.seat) return;
     const staggered = this.balance.stagger > 0;
     const { input, player, camera } = this.ctx;
-    // E disembarks cleanly like a vehicle, leaving the mech parked on the map.
+    // E launches the pilot, leaving the mech parked on the map.
     if (!seat.noWayOut && this.interactGuard <= 0 && input.pressed('interact') && !this.interactionReserved?.()) {
       this.leave();
       return;
@@ -1084,24 +1136,14 @@ export class Frame {
    * hijack the same press or put a second interaction over the pilot prompt. */
   get claimsInteract(): boolean {
     const k = this.kneelState;
-    return !!(k && (k.unprompt || k.standing >= 0)) || !!this.interactionReserved?.();
+    return this.climb.active || !!k?.unprompt || !!this.interactionReserved?.();
   }
 
   private updateKneel(dt: number): void {
     const ks = this.kneelState;
     if (!ks) return;
     const { hud, input, player } = this.ctx;
-    if (ks.standing >= 0) {
-      ks.standing = Math.min(1, ks.standing + dt / 0.85);
-      this.poseKneeling(1 - ks.standing);
-      if (ks.standing >= 1) {
-        const { feet, yaw, done } = ks;
-        this.clearKneel();
-        this.board(feet, yaw, Infinity, true);
-        done();
-      }
-      return;
-    }
+    this.sayParked(dt);
     this.poseKneeling(1);
     const near = player.alive
       && Math.hypot(player.position.x - ks.feet.x, player.position.z - ks.feet.z) < FRAME.hull.boardReach
@@ -1117,12 +1159,7 @@ export class Frame {
       ks.unprompt = null;
       ks.unmark?.();
       ks.unmark = null;
-      this.ctx.audio.play('frame_latch', { pitch: 0.95, volume: 0.9 });
-      this.ctx.audio.play('frame_vent', { pitch: 0.92, volume: 0.85 });
-      const { feet, yaw, done } = ks;
-      this.clearKneel();
-      this.board(feet, yaw, Infinity, true);
-      done();
+      this.enter();
     }
   }
 
@@ -1183,6 +1220,7 @@ export class Frame {
 
   /** Parked empty on the map: cool/reload weapons passively, show board prompt when near, E climbs back in. */
   private updateParked(dt: number): void {
+    this.hatch.move(true);
     const w = this.walker;
     if (!w.grounded || w.speed > 0) {
       w.coast(dt);
@@ -1249,43 +1287,12 @@ export class Frame {
     this.unprompt = null;
   }
 
-  /** Finds a clear, walkable ground spot beside the mech so exiting never clips into walls or drops through geometry. */
   private findExitSpot(out: THREE.Vector3): THREE.Vector3 {
-    const { physics, world } = this.ctx;
-    const feet = this.walker.feet;
-    const yaw = this.walker.viewYaw;
-    const c = Math.cos(yaw);
-    const s = Math.sin(yaw);
-    _origin.set(feet.x, feet.y + 1.5, feet.z);
-    for (const [rx, fwd] of EXIT_OFFSETS) {
-      // Right = (c, 0, -s), Forward = (-s, 0, -c).
-      const dx = c * rx - s * fwd;
-      const dz = -s * rx - c * fwd;
-      const dist = Math.hypot(dx, dz);
-      _v.set(dx / dist, 0, dz / dist);
-      // 1. No wall between the mech center and the exit spot.
-      if (physics.raycastInto(_origin, _v, dist + 0.6, CG.World, _hit)) continue;
-      if (!this.walker.grounded) {
-        _cand.set(feet.x + dx, feet.y + 0.9, feet.z + dz);
-        if (!physics.raycastInto(_cand, UP, 2.1, CG.World, _hit)) return out.copy(_cand);
-        continue;
-      }
-      // 2. Solid floor underneath within step range.
-      _cand.set(feet.x + dx, feet.y + 2.8, feet.z + dz);
-      if (physics.raycastInto(_cand, DOWN, 6.0, CG.World, _hit)) {
-        const fy = _hit.point.y;
-        if (Math.abs(fy - feet.y) <= 2.6) {
-          // 3. Headroom above the landing spot.
-          _cand.set(feet.x + dx, fy + 0.25, feet.z + dz);
-          if (!physics.raycastInto(_cand, UP, 2.0, CG.World, _hit)) {
-            return out.set(feet.x + dx, fy + 0.05, feet.z + dz);
-          }
-        }
-      }
+    const { feet, viewYaw, grounded } = this.walker;
+    if (!this.launch.findExitSpot(this.ctx, feet, viewYaw, grounded, out)) {
+      if (!grounded || !this.ctx.world.nav.nearest(feet, 8, out)) out.copy(feet);
     }
-    if (!this.walker.grounded) return out.copy(feet).addScaledVector(UP, 1);
-    if (world.nav.nearest(feet, 8, out)) return out;
-    return out.set(feet.x + c * 3.2, feet.y, feet.z - s * 3.2);
+    return out;
   }
 
   // ---- the body and the view ----------------------------------------------------------------------------------
@@ -2308,6 +2315,9 @@ export class Frame {
     const H = FRAME.hull;
     const wasOccupied = this.occupied;
     this.deployed = false;
+    this.cancelClimb();
+    this.clearKneel();
+    this.hatch.reset();
     this.parts.hp = 0;
     this.clearParkedUi();
 
