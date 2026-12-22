@@ -87,9 +87,20 @@ export function fittedForGun(gun: WeaponId, fitted: ReadonlySet<ModId>): Set<Mod
   return out;
 }
 
+/** The Quiver has no magazine and no stock: what its parts are called on it. */
+const QUIVER_TITLES: Readonly<Record<string, string>> = { ammo: 'Warhead', loader: 'Pod', mag: 'Reload', stock: 'Rear vent', helix: 'Right click' };
+
+/** Tiles a slot column holds before it folds in two (the Quiver's ten warheads), and how many columns wide it then is. */
+export const FOLD_OVER = 6;
+export const columnSpan = (tiles: number): 1 | 2 => (tiles > FOLD_OVER ? 2 : 1);
+
 /** Human-readable column/slot title. A `sight` slot holding only Akimbo / Riot shield reads as "Off hand". */
 export function slotTitle(slot: string | undefined, mods?: readonly ModId[]): string {
   if (!slot) return 'Always on';
+  if (mods && mods.length > 0 && mods.every(id => MODS[id]?.weapon === 'quiver')) {
+    const own = QUIVER_TITLES[slot];
+    if (own) return own;
+  }
   if (slot === 'sight' && mods && mods.length > 0) {
     const offhandOnly = mods.every(id => {
       const p = MODS[id]?.patch;

@@ -5,6 +5,10 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Quiver mods 2 (branch `feat/quiver-mods-2`, 2026-12-22): push-ready, NOT merged into `dev` and NOT pushed.** Seventeen new mods, an
+  ending of its own for every warhead on a right click, the SAM as the jumbo of each. `docs/notes/weapons.md`, "The Quiver's second
+  batch". Nobody has played it: every number is a first guess. All its sounds are the game's own, re-pitched.
+
 - **Squad chatter 2 (branch `chatter-2`, 2026-12-02): push-ready, NOT merged into `dev` and NOT pushed.** Soldiers who talk to
   each other (rescues, helmet checks, own goals, "Where is he?"), notice the player's gear and tricks, react to call-ins, hazards
   and prisoners, brief each wave, make small talk, with four voices of one personality each (t2 Veteran, t3 Stickler, t4 Rookie,

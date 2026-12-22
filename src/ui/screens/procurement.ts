@@ -42,6 +42,7 @@ import {
   railCounts,
   railGuns,
   clashNote,
+  columnSpan,
   replacedMods,
   slotTitle,
   weaponKind,
@@ -81,6 +82,13 @@ const MAKER_SHORT: Readonly<Record<MakerId, string>> = {
 const TIER_ROMAN: Readonly<Record<StreakTier, string>> = { 1: 'Mk I', 2: 'Mk II', 3: 'Mk III' };
 
 const LOCK_ICON = '<svg class="pc-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4a3 3 0 0 1 6 0v2h1.5v8h-9V6Zm1.6 0h2.8V4a1.4 1.4 0 0 0-2.8 0Z"/></svg>';
+
+/** A long column's tiles in two halves side by side, read down and then across. */
+function fold(tiles: readonly HTMLElement[]): HTMLElement {
+  const el = div('pc-fold', ...tiles);
+  el.style.gridTemplateRows = `repeat(${Math.ceil(tiles.length / 2)}, auto)`;
+  return el;
+}
 
 const credits = (n: number): string => n.toLocaleString('en-US');
 /** Mod names joined for the shop's "replacing" lines: "A", "A and B". */
@@ -625,10 +633,12 @@ export class ProcurementScreen implements Screen {
       this.cat.grid.style.removeProperty('--pc-cols');
       this.cat.grid.replaceChildren(div('pc-cat-empty', gun ? `No weapon mods for the ${INFO[gun].name}.` : 'No guns owned.'));
     } else {
-      const colsPerRow = this.slotCols.length <= 7 ? this.slotCols.length : Math.ceil(this.slotCols.length / 2);
+      // A folded column takes two places (catalogue.ts `columnSpan`).
+      const places = this.slotCols.reduce((sum, c) => sum + columnSpan(c.offers.length), 0);
+      const colsPerRow = places <= 7 ? places : Math.ceil(places / 2);
       this.cat.grid.style.setProperty('--pc-cols', String(colsPerRow));
-      this.cat.grid.classList.toggle('few', this.slotCols.length <= 4);
-      this.cat.grid.classList.toggle('two-rows', this.slotCols.length > 7);
+      this.cat.grid.classList.toggle('few', places <= 4);
+      this.cat.grid.classList.toggle('two-rows', places > 7);
 
       for (let cIdx = 0; cIdx < this.slotCols.length; cIdx++) {
         const col = this.slotCols[cIdx]!;
@@ -656,6 +666,14 @@ export class ProcurementScreen implements Screen {
               return true;
             },
             adjust: dir => {
+              // Across the fold of its own column first.
+              const half = columnSpan(col.offers.length) === 2 ? Math.ceil(col.offers.length / 2) : 0;
+              const over = dir === 1 && rIdx < half ? Math.min(rIdx + half, col.offers.length - 1) : dir === -1 && half > 0 && rIdx >= half ? rIdx - half : -1;
+              if (over >= 0) {
+                const same = this.tileEntries.find(t => t.col === cIdx && t.row === over);
+                if (same) this.nav?.focus(same.navIndex);
+                return true;
+              }
               if (dir === -1 && cIdx === 0) {
                 const gRow = this.gunRowEntries.find(e => e.gun === this.selectedGun) ?? this.gunRowEntries[0];
                 if (gRow) this.nav?.focus(gRow.navIndex);
@@ -674,8 +692,9 @@ export class ProcurementScreen implements Screen {
         }
         const colEl = div(col.slot === null ? 'pc-col free' : 'pc-col',
           div('pc-col-h', span('pc-col-t', col.title), span('pc-col-r', col.rule)),
-          ...colTiles,
+          ...(columnSpan(colTiles.length) === 2 ? [fold(colTiles)] : colTiles),
         );
+        if (columnSpan(colTiles.length) === 2) colEl.classList.add('wide');
         colEls.push(colEl);
       }
       this.cat.grid.replaceChildren(...colEls);

@@ -149,7 +149,36 @@ function blast(
 /** The jumbo's own look on top of the blast: the big missile's dome of air, fireball column and rolling dust, `reach` m of it. */
 export function jumboBlast(ctx: Ctx, at: THREE.Vector3, reach: number): void {
   // `megaBlast` at 1 is 70 m of wave. Drawn on every screen by that screen's own copy of the missile, and hurts nothing.
-  megaBlast(ctx, at, reach / 70, { source: 'quiver_sam', cosmetic: true });
+  megaBlast(ctx, at, reach / 70, { source: 'quiver_sam', cosmetic: true, placed: true });
+}
+
+/**
+ * The jumbo of a warhead that is not fire: the size of it in its own colour, with no fireball to hide what it does. Rings out to
+ * `reach` m, dust off the floor under them, a long flash and a low report.
+ */
+export function jumboShock(ctx: Ctx, at: THREE.Vector3, reach: number, color: number): void {
+  const fx = ctx.fx;
+  fx?.ring?.(at, UP, 0xffffff, reach * 1.1, 'pressure');
+  fx?.ring?.(at, UP, color, reach * 2);
+  fx?.ring?.(at, UP, color, reach * 1.25);
+  fx?.sparks?.(at, UP, 48, color);
+  fx?.heatShimmer?.(at, reach * 0.8, 0.8);
+  for (let i = 0; i < 14; i++) {
+    const t = (i / 14) * TAU;
+    _probe.set(at.x + Math.cos(t) * reach * 0.55, at.y + 0.3, at.z + Math.sin(t) * reach * 0.55);
+    fx?.dust?.(_probe, UP, 1.8);
+  }
+  ctx.render?.lights?.flash?.(at, color, 60, reach * 2.6, 0.5);
+  play(ctx, 'tank_cannon', at, 1, 0.55);
+  play(ctx, 'explosion_distant', at, 0.9, 0.8);
+  const eye = ctx.player?.eye;
+  if (eye) ctx.camera?.addTrauma?.(0.45 * clamp(1 - eye.distanceTo(at) / (reach * 4)));
+}
+
+/** The jumbo's look by its warhead: fire has the missile's fireball and dome, the rest their own size in their own colour. */
+export function jumboLook(ctx: Ctx, at: THREE.Vector3, warhead: WarheadCode, reach: number): void {
+  if (warhead === WARHEAD.plain || warhead === WARHEAD.fuse || warhead === WARHEAD.thermo) jumboBlast(ctx, at, reach);
+  else jumboShock(ctx, at, reach, BRAID_TINT[warhead] ?? 0xffba58);
 }
 
 function play(ctx: Ctx, id: string, position: THREE.Vector3, volume: number, pitch: number, delay = 0): void {
@@ -356,7 +385,7 @@ const nails: FieldStep = (ctx, combat, f, dt) => {
   _shot.severMult = 4.2;
   _shot.force = 14;
   _shot.impactScale = 0.9;
-  _shot.tracer = (f.to.x > 0 ? 'needle' : 'flechette') as TracerKind;
+  _shot.tracer = (f.to.x > 0 ? 'needle' : 'mattockDart') as TracerKind;
   _shot.armorPiercing = true;
   const cos = Math.cos(f.b + 0.05);
   const men = ctx.enemies.query(f.at, f.c, _near) || 0;
@@ -417,7 +446,10 @@ const lanceLater: FieldStep = (ctx, combat, f) => {
   }
   play(ctx, 'sabot_fire', f.at, 0.8, 0.95);
   play(ctx, '30mmshell_explode', f.at, 0.7, 0.8);
-  copperLance(ctx, combat, f.at, f.dir, lanceSpec(f.power, f.size, f.c, Math.round(f.a)), f.cosmetic);
+  const L = lanceSpec(f.power, f.size, f.c, Math.round(f.a));
+  // Down through the top of him, the length of him: what a jet from the front does to one limb this does to the man.
+  L.damage *= 1.8;
+  copperLance(ctx, combat, f.at, f.dir, L, f.cosmetic);
   return true;
 };
 
@@ -483,7 +515,7 @@ const fuelAir: FieldStep = (ctx, combat, f, dt) => {
     _c.copy(f.at);
     _c.y += 0.8;
     blast(ctx, combat, f, _c, 'thermoRocket', f.a, f.b, 'quiver_thermo', 2.6, 0.5, false, true);
-    megaBlast(ctx, _c, A.dome / 70, { source: 'quiver_thermo', cosmetic: true });
+    megaBlast(ctx, _c, A.dome / 70, { source: 'quiver_thermo', cosmetic: true, placed: true });
     play(ctx, 'hellfire_rocket_blast', _c, 1, 0.55);
     play(ctx, 'tank_cannon', _c, 1, 0.5);
     ctx.fx?.ring?.(_c, UP, '#ffd0a0', f.a * 2.6, 'pressure');
@@ -919,8 +951,9 @@ export function burstWarhead(ctx: Ctx, combat: Combat, b: Burst): void {
         const f = field(combat, b, fireRain, _side.copy(at2).setY(at2.y + 3.4), DOWN);
         if (f) { f.left = 20; f.a = 9; f.b = 0.022; f.power = 1.6; }
         fx?.dragonBreath?.(at2, UP);
+        for (let i = 0; i < 6; i++) fx?.dragonBreath?.(at2, _a.set(Math.cos((i / 6) * TAU), 0.55, Math.sin((i / 6) * TAU)).normalize());
         play(ctx, 'flame_ignite', at2, 1, 0.6);
-        jumboBlast(ctx, at2, 16);
+        jumboLook(ctx, at2, b.warhead, 16);
       }
       const pools = b.size < 0.7 ? 1 : Math.round(N.pools * Math.min(b.size, 1.6));
       for (let i = 0; i < pools; i++) {
@@ -944,8 +977,15 @@ export function burstWarhead(ctx: Ctx, combat: Combat, b: Burst): void {
       ctx.render?.lights?.flash?.(at2, SPARK_BLUE, 24 * b.size, 12 * b.size, 0.16);
       play(ctx, '30mmshell_explode', at2, 0.5, 1.5);
       if (jumbo) {
-        storm(ctx, combat, b, _side.copy(at2).setY(at2.y + 7), 11, 30, 0.085, 120);
-        jumboBlast(ctx, at2, 14);
+        storm(ctx, combat, b, _side.copy(at2).setY(at2.y + 7), 13, 44, 0.06, 120);
+        // And straight out of the case, along the floor, every way at once.
+        for (let i = 0; i < 16; i++) {
+          const t = (i / 16) * TAU + rand(-0.15, 0.15);
+          const r = 13 * rand(0.65, 1);
+          _a.set(at2.x + Math.cos(t) * r, at2.y + rand(-0.4, 2.2), at2.z + Math.sin(t) * r);
+          fx?.arc?.(at2, _a, i % 3 ? SPARK_BLUE : 0xffffff, rand(0.3, 0.6), 0.12);
+        }
+        jumboLook(ctx, at2, b.warhead, 14);
       }
       _a.copy(at2);
       lightning(ctx, combat, b, _a, A.bolt * b.power, b.size < 0.7 ? 2 : Math.round(A.chain * Math.max(1, b.size)), A.hop * Math.min(1.5, Math.max(0.7, b.size)), Math.max(0.6, b.size));
@@ -961,7 +1001,16 @@ export function burstWarhead(ctx: Ctx, combat: Combat, b: Burst): void {
       freeze(ctx, b, at2, radius, C.seconds * (b.size < 0.7 ? 0.6 : jumbo ? 1.6 : 1));
       if (!jumbo) break;
       play(ctx, 'frost_nova_blast', at2, 1, 0.75);
-      jumboBlast(ctx, at2, 16);
+      jumboLook(ctx, at2, b.warhead, 16);
+      // A glacier's worth: ice up out of the floor all round, and the cold standing over it.
+      for (let i = 0; i < 9; i++) {
+        const t = (i / 9) * TAU;
+        const r = radius * (i % 2 ? 0.8 : 0.42);
+        _side.set(at2.x + Math.cos(t) * r, at2.y, at2.z + Math.sin(t) * r);
+        ground(ctx, _side, 5);
+        fx?.frostShatter?.(_side, UP, 1.3);
+        fx?.smoke?.(_side.setY(_side.y + 1.6), 0xdff5ff, 3, 2);
+      }
       const f = field(combat, b, shatter, at2, UP);
       if (f) { f.wait = 1.1; f.a = radius; f.b = 160; f.size = 1.6; }
       break;
@@ -970,7 +1019,7 @@ export function burstWarhead(ctx: Ctx, combat: Combat, b: Burst): void {
       const G = QUIVER_MODS.gravity;
       const at2 = _d.copy(at);
       vortex(ctx, combat, b, at2, G.radius * Math.min(b.size, 2.2), G.pull * (jumbo ? 2 : b.size < 0.7 ? 0.7 : 1), G.pop * b.power, G.popRadius * Math.min(b.size, 2.4));
-      if (jumbo) jumboBlast(ctx, at2, 12);
+      if (jumbo) jumboLook(ctx, at2, b.warhead, 14);
       break;
     }
     case WARHEAD.acid: {
@@ -982,7 +1031,7 @@ export function burstWarhead(ctx: Ctx, combat: Combat, b: Burst): void {
       if (jumbo) {
         const f = field(combat, b, acidRain, _side.copy(b.at).setY(b.at.y + 3), DOWN);
         if (f) { f.left = 14; f.a = 9; f.b = 0.03; f.power = 1.5; f.size = 1.3; }
-        jumboBlast(ctx, b.at, 14);
+        jumboLook(ctx, b.at, b.warhead, 14);
       }
       break;
     }
@@ -997,8 +1046,8 @@ function vortex(
   const G = QUIVER_MODS.gravity;
   (combat as { projectiles?: Combat['projectiles'] }).projectiles?.implosions?.spawnEx(at, UP, {
     pullTime: seconds, pullRadius: radius, enemySpeed: G.speed * speed, bodyWake: -70, bodyPull: -46,
-    popRadius, popDamage: pop, popImpulse: 60 * fling, lift, cosmetic: b.cosmetic,
-    source: 'quiver_gravity', warm: true, fxScale: clamp(0.5 * (popRadius / 4), 0.35, 1.7), noSelfBlast: false,
+    popRadius, popDamage: pop, popImpulse: 60 * fling, lift: b.size > 1.4 ? Math.max(lift, 2.6) : lift, cosmetic: b.cosmetic,
+    source: 'quiver_gravity', warm: true, orb: b.size > 1.4 ? 2.4 : 1.15, fxScale: clamp(0.5 * (popRadius / 4), 0.35, 1.7), noSelfBlast: false,
   });
 }
 
@@ -1197,6 +1246,11 @@ function hoist(ctx: Ctx, b: Pick<Burst, 'cosmetic'>, to: THREE.Vector3, radius: 
 // Braid charge: the whole salvo as one
 // ---------------------------------------------------------------------------------------------
 
+/** The colour each braided warhead opens in. */
+const BRAID_TINT: Readonly<Partial<Record<WarheadCode, number>>> = {
+  1: 0xffb038, 2: 0xffc070, 3: 0xff8a30, 4: 0xe8f0ff, 5: 0xffe0b0, 6: 0xff5a18, 7: 0x7ff4ff, 8: 0x9be4ff, 9: 0xff7a1e, 10: 0x8dff3a,
+};
+
 /**
  * The braid's one ending, at the salvo's whole worth `b.power` (4 for a full one). `b.normal`: the face it struck. Plain is
  * quiverRounds.ts's own two blasts.
@@ -1208,10 +1262,11 @@ export function endBraid(ctx: Ctx, combat: Combat, b: Burst): void {
   const at = _d.copy(b.at);
   if (b.normal) at.addScaledVector(b.normal, 0.2);
   const out = through(ctx, b.at, line, b.normal, _exit);
-  fx?.ring?.(at, line, '#ff7722', B.radius * 1.6 * b.size);
-  ctx.render?.lights?.flash?.(at, 0xff8830, 30, 30, 0.2);
+  const tint = BRAID_TINT[b.warhead] ?? 0xff7722;
+  fx?.ring?.(at, line, tint, B.radius * 1.6 * b.size);
+  ctx.render?.lights?.flash?.(at, tint, 30, 30, 0.2);
   if (!b.cosmetic) ctx.world.objects?.damageExplosivesInRadius(at, B.radius * 0.8 * b.size, B.wreck * (b.size > 1.4 ? 1.5 : 1), 'quiver');
-  if (b.size > 1.4 && b.warhead !== WARHEAD.fuse) jumboBlast(ctx, at, 16 * b.size);
+  if (b.size > 1.4 && b.warhead !== WARHEAD.fuse) jumboLook(ctx, at, b.warhead, 16 * b.size);
   switch (b.warhead) {
     case WARHEAD.cluster: {
       // The door, and then a bag of bomblets thrown through it.
@@ -1458,7 +1513,7 @@ export function endStep(ctx: Ctx, combat: Combat, b: Burst): void {
       _b.copy(b.dir).multiplyScalar(0.75).addScaledVector(UP, -0.35).normalize();
       const man = pickUnder(ctx, _exit.copy(at).setY(at.y + 1), 3.4, 0);
       if (man) _b.subVectors(man.center, at).normalize();
-      copperLance(ctx, combat, _exit.copy(at), _b, lanceSpec(b.power, 1.2 * b.size, 12, 3), b.cosmetic);
+      copperLance(ctx, combat, _exit.copy(at), _b, lanceSpec(b.power * 1.5, 1.4 * b.size, 12, 3), b.cosmetic);
       break;
     }
     case WARHEAD.flechette:

@@ -8,7 +8,7 @@ import { listedWeapons, modOffers, supplyOffers, weaponOffers, type ShopView } f
 import { STARTING_WEAPONS, WEAPONS } from '../../weapons/data';
 import { MODS, MOD_ORDER, moddedDef } from '../../weapons/mods';
 import {
-  buildSlotColumns,
+  buildSlotColumns, columnSpan,
   compareBuildStats,
   describeModEffect,
   groupWeaponsPage,
@@ -105,6 +105,9 @@ describe('buildSlotColumns and fixed ordering', () => {
     const quiverCols = buildSlotColumns('quiver', offers);
     expect(quiverExpected).toBeGreaterThanOrEqual(16);
     expect(quiverCols.flatMap(c => c.offers)).toHaveLength(quiverExpected);
+    // Its own names for its parts, and the ten warheads fold in two so nothing is pushed off the page: ten places, two rows of five.
+    expect(quiverCols.map(c => c.title)).toEqual(['Sight', 'Warhead', 'Reload', 'Pod', 'Trigger', 'Rear vent', 'Motor', 'Bus', 'Right click']);
+    expect(quiverCols.reduce((sum, c) => sum + columnSpan(c.offers.length), 0)).toBe(10);
     expect(quiverCols.length).toBeGreaterThanOrEqual(6);
 
     const ultraCols = buildSlotColumns('ultramag', offers);

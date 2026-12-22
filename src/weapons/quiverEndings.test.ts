@@ -155,7 +155,7 @@ describe('every warhead by every helix charge', () => {
       aimAt(r, v(0, 1, -26));
       rightClick(r);
       step(r, 3);
-      const down = r.record.tracers.filter(t => (t.kind === 'flechette' || t.kind === 'heavy') && t.to.y < t.from.y);
+      const down = r.record.tracers.filter(t => (t.kind === 'mattockDart' || t.kind === 'heavy') && t.to.y < t.from.y);
       return down.length;
     };
     const plain = await count(['quiverAirburst']);
@@ -395,4 +395,21 @@ describe('motors, seekers, buses, triggers and vents', () => {
       }
     }
   }, 60000);
+});
+
+describe('a strand that falls short', () => {
+  it('goes off as one missile where it is, and the storm still breaks over the point', async () => {
+    const r = await makeRange();
+    equip(r, ['quiverArc', 'quiverAirburst']);
+    // A post in the way of the left of the braid only.
+    r.physics.addStaticBox(v(-0.75, 2, -8), v(0.35, 6, 0.3), null, 'concrete');
+    r.physics.flushQueries();
+    const near = r.enemies.add(-1, -9.4, 5000);
+    const men = [r.enemies.add(0, -30, 5000), r.enemies.add(3, -31, 5000)];
+    aimAt(r, men[0]!.center);
+    rightClick(r);
+    step(r, 5);
+    expect(men[1]!.hits.filter(h => h.source === 'quiver_arc').length).toBeGreaterThan(3);
+    expect(near.hits.length).toBeLessThan(8);
+  });
 });

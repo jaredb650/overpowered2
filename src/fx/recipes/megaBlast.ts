@@ -28,6 +28,8 @@ export interface MegaBlastOptions {
   cosmetic?: boolean;
   /** Co-op mirrored flag (caller's blast mirrored on other screens). */
   mirrored?: boolean;
+  /** A small one, a weapon's (the Quiver's SAM): its booms come from where it is, and it shoves no player (whoever fired it is pushed by the blast itself). */
+  placed?: boolean;
 }
 
 /** Tuned physical & timing constants for a scale-1 mega-blast (Guided Heavy Missile). */
@@ -71,6 +73,7 @@ interface BlastSlot {
   scale: number;
   source: string;
   cosmetic: boolean;
+  placed: boolean;
   readonly center: THREE.Vector3;
   floorY: number;
   killRadius: number;
@@ -100,6 +103,7 @@ function makeSlot(): BlastSlot {
     scale: 1,
     source: 'wireBomb',
     cosmetic: false,
+    placed: false,
     center: new THREE.Vector3(),
     floorY: 0,
     killRadius: MEGA_BLAST.killRadius,
@@ -294,6 +298,7 @@ class MegaBlastRunner {
     sl.scale = s;
     sl.source = source;
     sl.cosmetic = cosmetic;
+    sl.placed = opts?.placed === true;
     sl.center.copy(at);
     sl.floorY = floorY;
     sl.killRadius = MEGA_BLAST.killRadius * s;
@@ -377,11 +382,11 @@ class MegaBlastRunner {
     c.audio?.play?.('explosion_tank', this._audioOpts);
 
     // 2D deep sub-bass boom explicitly delayed by acoustic travel time (dist / 340 s).
-    this._audioOpts.position = undefined;
+    this._audioOpts.position = opts?.placed ? at : undefined;
     this._audioOpts.volume = clamp(1 - viewerDist / (280 * Math.max(1, s)), 0.22, 0.95);
     this._audioOpts.pitch = 0.72;
     this._audioOpts.pitchJitter = 0.02;
-    this._audioOpts.delay = soundDelay;
+    this._audioOpts.delay = opts?.placed ? 0 : soundDelay;
     c.audio?.play?.('explosion_distant', this._audioOpts);
 
     // Sync initial frame 0 visual meshes immediately so stage 1 bloom core is visible on frame 0.
@@ -554,7 +559,7 @@ class MegaBlastRunner {
 
     // Physical air shove on foot in the 26..55 m * scale outer shock zone (skip if parked in mech).
     const player = c.player;
-    if (player && player.alive && !player.parked && dist > sl.killRadius && dist < 55 * s) {
+    if (player && !sl.placed && player.alive && !player.parked && dist > sl.killRadius && dist < 55 * s) {
       const shoveK = clamp(1 - (dist - sl.killRadius) / (55 * s - sl.killRadius), 0, 1);
       this._dir.subVectors(player.position, sl.center).setY(0);
       const len = this._dir.length();
@@ -570,7 +575,7 @@ class MegaBlastRunner {
     sl.flickerBurstTimer = 0;
 
     // Pressure-wave impact boom + trailing debris rain & settling rumble.
-    this._audioOpts.position = undefined;
+    this._audioOpts.position = sl.placed ? sl.center : undefined;
     this._audioOpts.volume = clamp(inWave ? lerp(0.55, 0.95, nearK) : lerp(0.22, 0.55, farK), 0.15, 0.95);
     this._audioOpts.pitch = 0.76;
     this._audioOpts.pitchJitter = 0.03;

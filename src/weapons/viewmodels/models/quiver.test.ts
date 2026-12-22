@@ -163,7 +163,7 @@ describe('Quiver viewmodel & all 33 mods', () => {
     for (const def of [defTwin, defComb, defRing]) {
       expect(def.model.triangles).toBeGreaterThan(5000);
       // Every part of all 33 mods for four launchers, most of it hidden at any time. What is drawn is budgeted below.
-      expect(def.model.triangles).toBeLessThan(160000);
+      expect(def.model.triangles).toBeLessThan(165000);
     }
   });
 

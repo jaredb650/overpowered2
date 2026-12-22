@@ -87,6 +87,8 @@ export interface ImplosionParams {
   source?: string;
   /** The Quiver's gravity heads: a white-hot core in a burning orange ring, where the Lance's is violet. */
   warm?: boolean;
+  /** Multiplies the drawn orb (the SAM's jumbo). 1 unset. */
+  orb?: number;
 }
 
 interface VortexSlot {
@@ -109,6 +111,7 @@ interface VortexSlot {
   fxScale: number;
   source: string;
   warm: boolean;
+  orb: number;
   readonly center: THREE.Vector3;
   readonly normal: THREE.Vector3;
   mesh: VortexMesh | null;
@@ -156,7 +159,7 @@ export class ImplosionPool {
       this.slots.push({
         active: false, age: 0, pullTick: 0, ringTick: 0, cosmetic: false, superCombo: false, overcharged: false, mirrored: false, noSelfBlast: false,
         pullTime: IM.pullTime, pullRadius: IM.pullRadius, enemySpeed: IM.enemySpeed, bodyPull: IM.bodyPull,
-        popRadius: IM.popRadius, damage: IM.popDamage, popImpulse: IM.popImpulse, fxScale: 1.45, source: 'lance', warm: false,
+        popRadius: IM.popRadius, damage: IM.popDamage, popImpulse: IM.popImpulse, fxScale: 1.45, source: 'lance', warm: false, orb: 1,
         center: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), mesh: null,
       });
     }
@@ -214,6 +217,7 @@ export class ImplosionPool {
     slot.fxScale = params.fxScale ?? (slot.superCombo ? 3.0 : 1.45);
     slot.source = params.source ?? 'lance';
     slot.warm = params.warm === true;
+    slot.orb = params.orb ?? 1;
     if (normal && normal.lengthSq() > 1e-6) slot.normal.copy(normal).normalize();
     else slot.normal.set(0, 1, 0);
     slot.center.copy(at).addScaledVector(slot.normal, params.lift);
@@ -270,7 +274,7 @@ export class ImplosionPool {
     const grow = smoothstep(0, 0.16, t);
     const pinch = smoothstep(0.84, 1.0, t);
     const power = grow * (1 - 0.35 * pinch);
-    const scaleBoost = s.superCombo ? (s.overcharged ? 3.2 : 2.55) : (s.pullRadius / IM.pullRadius);
+    const scaleBoost = s.superCombo ? (s.overcharged ? 3.2 : 2.55) : (s.pullRadius / IM.pullRadius) * s.orb;
     const accent = accentOf(s);
     const second = s.warm ? EMBER : CYAN;
 

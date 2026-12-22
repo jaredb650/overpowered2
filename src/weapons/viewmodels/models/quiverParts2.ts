@@ -247,7 +247,8 @@ export function lineLadder(m: Mesher, hw: number, yTop: number, zFace: number): 
     m.mirror(() => {
       m.at([w, 0.01, -0.028], null, () => {
         m.use(SLATE);
-        m.side(poly([[0.05, -0.008], [0.05, 0.006], [-0.02, 0.009], [-0.062, 0.002], [-0.062, -0.003], [-0.012, -0.006]], 0.0015, 1), 0.006, { bevel: 0.0009 });
+        m.side(poly([[0.075, -0.011], [0.075, 0.004], [0.05, 0.012], [-0.02, 0.013], [-0.068, 0.004], [-0.068, -0.005], [-0.02, -0.009], [0.03, -0.012]], 0.002, 1), 0.0095, { bevel: 0.0014,
+          holes: [-0.036, -0.012, 0.012].map(z => rect(z - 0.0075, -0.0035, z + 0.0075, 0.0055, 0.0025, 1)) });
       });
       m.at([w + 0.002, 0.004, 0.01], null, () => {
         m.use(F.parkerized);
@@ -281,13 +282,19 @@ export function ramBreech(m: Mesher, hw: number, hh: number, y: number, zRear: n
     frame(m, hw - 0.003, hh - 0.003, 0.0135, 0.046, round, 0.0026);
     m.use(F.steel);
     m.at([0, 0, -0.014], null, () => frame(m, hw + 0.004, hh + 0.004, 0.0085, 0.006, round, 0.0008));
-    const d = round ? 0.72 : 0.94;
+    const d = round ? 0.76 : 0.95;
     for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
-      m.at([sx * (hw * d + 0.006), sy * (hh * d + 0.006), 0.012], null, () => {
-        m.use(F.steelDark);
-        m.lathe([[0.006, -0.03, 0], [0.0115, -0.024], [0.0115, 0.014], [0.0095, 0.02, 0]], 12, { chamfer: 0.0006 });
+      m.at([sx * (hw * d + 0.004), sy * (hh * d + 0.004), 0.008], null, () => {
+        // A gusset into the corner, the booster's body on it, a collar, and the bell.
+        m.use(SHELL);
+        m.at([-sx * 0.004, -sy * 0.004, -0.004], [0, 0, sx * sy * Math.PI / 4], () => m.box(0.026, 0.011, 0.034, 0.0012));
+        m.use(F.steel);
+        m.lathe([[0.0095, 0.024, 0], [0.0128, 0.018], [0.0128, -0.022], [0.006, -0.032, 0]], 12, { chamfer: 0.0006 });
+        m.use(F.brass);
+        m.at([0, 0, 0.008], null, () => m.pipe(0.0138, 0.012, 0.006, 12));
         m.use(F.copper);
-        m.at([0, 0, 0.03], null, () => m.lathe([[0.008, 0, 0], [0.0135, 0.016], [0.0122, 0.016], [0.0068, 0.001, 0]], 12, { chamfer: 0 }));
+        m.at([0, 0, 0.022], null, () => m.lathe([[0.0122, 0.017, 0], [0.0138, 0.017], [0.0092, 0, 0]], 12, { chamfer: 0 }));
+        m.at([0, 0, 0.022], null, () => m.lathe([[0.007, 0, 0], [0.0122, 0.017, 0]], 12, { chamfer: 0 }));
       });
     }
   });
@@ -308,13 +315,24 @@ export function scorchVent(m: Mesher, hw: number, hh: number, y: number, zRear: 
       frame(m, hw - 0.007, hh - 0.007, 0.01, 0.014, round, 0.0014);
       // The mouth, opening out: four raked plates (or a bell) with the heat gone into them.
       m.use(F.copper);
-      if (round) m.at([0, 0, 0.008], null, () => m.lathe([[hw - 0.004, 0, 0], [hw + 0.016, 0.036], [hw + 0.0135, 0.036], [hw - 0.0065, 0.001, 0]], 22, { chamfer: 0 }));
+      if (round) m.at([0, 0, 0.008], null, () => {
+        m.lathe([[hw + 0.0135, 0.036, 0], [hw + 0.016, 0.036], [hw - 0.002, 0, 0]], 22, { chamfer: 0 });
+        m.lathe([[hw - 0.0045, 0, 0], [hw + 0.0135, 0.036, 0]], 22, { chamfer: 0 });
+      });
       else {
-        for (const [ax, sx, sy, len] of [[0, 0, 1, hw], [0, 0, -1, hw], [1, 1, 0, hh], [1, -1, 0, hh]] as const) {
-          m.at([sx * (hw + 0.004), sy * (hh + 0.004), 0.024], ax ? [0, sx * 0.42, 0] : [-sy * 0.42, 0, 0], () => {
-            if (ax) m.box(0.0026, len * 2 + 0.004, 0.038, 0.0006);
-            else m.box(len * 2 + 0.004, 0.0026, 0.038, 0.0006);
-          });
+        // Each plate is a trapezoid hinged on the frame, wide enough at the lip to meet its neighbours at the corners.
+        const deep = 0.042;
+        const tilt = 0.42;
+        const out = deep * Math.sin(tilt);
+        for (const k of [1, -1] as const) {
+          m.at([0, k * (hh - 0.001), 0.004], [-k * tilt, 0, 0], () => m.top(poly([[-hw - 0.001, 0], [hw + 0.001, 0], [hw + 0.001 + out, deep], [-hw - 0.001 - out, deep]], 0), 0.0032, { bevel: 0.0007 }));
+          m.at([k * (hw - 0.001), 0, 0.004], [0, k * tilt, 0], () => m.side(poly([[0, -hh - 0.001], [deep, -hh - 0.001 - out], [deep, hh + 0.001 + out], [0, hh + 0.001]], 0), 0.0032, { bevel: 0.0007 }));
+        }
+        // A rib down the middle of each, burnt dark.
+        m.use(F.steelDark);
+        for (const k of [1, -1] as const) {
+          m.at([0, k * (hh + 0.0105), 0.0225], [-k * tilt, 0, 0], () => m.box(hw * 1.1, 0.0034, 0.006, 0.0006));
+          m.at([k * (hw + 0.0105), 0, 0.0225], [0, k * tilt, 0], () => m.box(0.0034, hh * 1.1, 0.006, 0.0006));
         }
       }
     });
@@ -336,9 +354,13 @@ export function kickerVent(m: Mesher, hw: number, hh: number, y: number, zRear: 
       m.use(F.red);
       m.at([0, 0, 0.0085], null, () => frame(m, hw - 0.004, hh - 0.004, 0.0045, 0.005, round, 0));
     });
-    m.mirror(() => m.at([hw + 0.008, 0, 0.076], [0, 0.32, 0], () => {
+    m.mirror(() => m.at([hw + 0.013, 0, 0.07], [0, 0.32, 0], () => {
       m.use(F.steel);
-      m.lathe([[0.009, -0.03, 0], [0.0145, -0.02], [0.0145, 0.004], [0.011, 0.012], [0.0205, 0.046], [0.0182, 0.046], [0.0085, 0.012, 0]], 16, { chamfer: 0.0005 });
+      m.lathe([[0.0185, 0.046, 0], [0.0208, 0.046], [0.0115, 0.012], [0.0148, 0.004], [0.0148, -0.02], [0.008, -0.031, 0]], 16, { chamfer: 0.0005 });
+      m.lathe([[0.0085, 0.01, 0], [0.0185, 0.046, 0]], 16, { chamfer: 0 });
+      // Held on by a yoke off the blast plate.
+      m.use(F.steelDark);
+      for (const y of [-0.0115, 0.0115]) m.at([-0.007, y, -0.006], null, () => m.box(0.026, 0.0065, 0.02, 0.0009));
       m.use(F.copper);
       m.at([0, 0, -0.008], null, () => m.pipe(0.0158, 0.0142, 0.007, 16));
       m.use(F.steelDark);
@@ -445,7 +467,7 @@ export function buildNewSights(m: Mesher, px: number, py: number, pz: number): v
     // The stick, by the shooter's thumb.
     m.at([-0.002, 0.004, 0.036], null, () => {
       m.use(F.rubber);
-      m.at([0, 0.002, 0], [-Math.PI / 2, 0, 0], () => m.lathe([[0.0092, -0.003, 0], [0.0072, 0.002], [0.0036, 0.006, 0]], 12, { chamfer: 0 }));
+      m.at([0, 0.002, 0], [-Math.PI / 2, 0, 0], () => m.lathe([[0.0036, 0.006, 0], [0.0072, 0.002], [0.0092, -0.003, 0]], 12, { chamfer: 0 }));
       m.use(F.steel);
       m.at([0, 0.0125, 0.001], [-1.35, 0, 0], () => m.cyl(0.0022, 0.013, 8, 0));
       m.use(F.red);
@@ -471,12 +493,20 @@ export function buildNewSights(m: Mesher, px: number, py: number, pz: number): v
     });
     m.mirror(() => m.at([0.0105, 0.013, -0.024], null, () => { m.use(F.steelDark); m.box(0.0042, 0.028, 0.01, 0.0008); }));
     m.at([0, 0.0215, -0.036], [0.12, 0, 0], () => {
+      // White inside, dark behind, with a hub, eight pressed ribs and a rolled rim: from the shooter's side it is a dish, not a ball.
+      m.use(SLATE);
+      m.lathe([[0.004, 0.0062, 0], [0.013, 0.0036], [0.0215, -0.0038], [0.0232, -0.0072, 0]], 22, { chamfer: 0, smooth: 40 });
       m.use(F.white);
-      m.lathe([[0.0025, 0.007, 0], [0.013, 0.0045], [0.0215, -0.0035], [0.0232, -0.0072], [0.0222, -0.0076], [0.0125, 0.0024], [0, 0.0048, 0]], 22, { chamfer: 0, smooth: 40 });
+      m.lathe([[0.0226, -0.0074, 0], [0.0125, 0.0024], [0, 0.0048, 0]], 22, { chamfer: 0, smooth: 40 });
+      m.use(F.steel);
+      m.at([0, 0, -0.0072], null, () => m.pipe(0.0242, 0.0224, 0.0024, 22));
+      m.at([0, 0, 0.0072], null, () => m.cyl(0.0058, 0.006, 10, 0.0005));
+      m.use(F.brass);
+      for (let k = 0; k < 8; k++) m.at([0, 0, 0], [0, 0, (k / 8) * TAU], () => m.at([0.0138, 0, 0.0014], [0, 0.55, 0], () => m.box(0.0165, 0.0014, 0.003, 0)));
       m.use(F.steel);
       for (let k = 0; k < 3; k++) m.at([0, 0, 0], [0, 0, (k / 3) * TAU + 0.52], () => m.at([0.0105, 0, -0.0155], [0, 0.86, 0], () => m.box(0.0012, 0.0012, 0.025, 0)));
       m.use(F.brass);
-      m.at([0, 0, -0.0238], null, () => m.lathe([[0.0022, -0.004, 0], [0.0044, 0.003], [0.0036, 0.004], [0, 0.004, 0]], 9, { chamfer: 0 }));
+      m.at([0, 0, -0.0238], null, () => m.lathe([[0, 0.004, 0], [0.0036, 0.004], [0.0044, 0.003], [0.0022, -0.004], [0, -0.004, 0]], 9, { chamfer: 0 }));
     });
   });
 }

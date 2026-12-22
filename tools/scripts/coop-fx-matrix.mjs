@@ -38,7 +38,7 @@ const record = () => {
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'thrust', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
     'slugImpact', 'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodJet', 'bloodMist',
-    'bulletHalves']) {
+    'bulletHalves', 'frostShatter', 'dragonBreath']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
@@ -629,6 +629,40 @@ const CASES = [
       ok(w.projectiles === 0, 'no SAM flak copy left flying', w.projectiles);
       ok(n(w.log.fx, 'tracer') >= 16, `SAM overhead flak tracers drawn on watcher (${n(w.log.fx, 'tracer')})`, w.log.fx);
     } },
+  // The Quiver's second batch (2026-12-22): each new mod once, and a warhead under every helix charge. `sees`: what the watcher
+  // must have drawn, at least so many times. The last number is the rounds sent (a chain's hops are rounds of their own).
+  ...[
+    ['thermo', ['quiverThermo'], false, { explosion: 3, ring: 4 }, 4],
+    ['napalm', ['quiverNapalm'], false, { napalmSplash: 6, explosion: 3 }, 4],
+    ['arc', ['quiverArc'], false, { arc: 4, ring: 6 }, 4],
+    ['cryo', ['quiverCryo'], false, { frostShatter: 4, smoke: 10 }, 4],
+    ['gravity', ['quiverGravity'], false, { inhale: 4, arc: 2 }, 4],
+    ['acid', ['quiverAcid'], false, { ring: 6, explosion: 3 }, 4],
+    ['skim', ['quiverSkim'], false, { explosion: 3, dust: 3 }, 4],
+    ['ram', ['quiverRam'], false, { explosion: 3 }, 4],
+    ['wire', ['quiverWire', 'quiverRing'], true, { ring: 1, explosion: 2 }, 4],
+    ['chain', ['quiverChain'], false, { explosion: 5 }, 5],
+    ['volley', ['quiverVolley', 'quiverLine'], true, { explosion: 3 }, 4],
+    ['scorch', ['quiverScorch'], false, { dragonBreath: 1, explosion: 3 }, 4],
+    ['kicker', ['quiverKicker'], false, { explosion: 3, ring: 2 }, 4],
+    ['sky-tandem', ['quiverTandem', 'quiverAirburst'], true, { beam: 6, ring: 6 }, 4],
+    ['sky-flechette', ['quiverFlechette', 'quiverAirburst'], true, { tracer: 80 }, 4],
+    ['sky-arc', ['quiverArc', 'quiverAirburst'], true, { arc: 20 }, 4],
+    ['braid-cryo', ['quiverCryo', 'quiverBraid'], true, { frostShatter: 2, smoke: 12 }, 4],
+    ['braid-fuse', ['quiverFuse', 'quiverBraid'], true, { sparks: 30, explosion: 1 }, 4],
+    ['ring-napalm', ['quiverNapalm', 'quiverRing'], true, { napalmSplash: 8, dragonBreath: 3 }, 4],
+    ['line-gravity', ['quiverGravity', 'quiverLine'], true, { inhale: 6 }, 4],
+    ['jumbo-thermo', ['quiverSam', 'quiverThermo'], false, { smoke: 40, explosion: 1 }, 1],
+    ['jumbo-cryo', ['quiverSam', 'quiverCryo'], false, { frostShatter: 6 }, 1],
+  ].map(([id, mods, right, sees, rounds]) => ({
+    id: `quiver-${id}`, weapon: 'quiver', mods, dummies: 2, tough: true, ...(mods.includes('quiverSam') ? { set: { mag: 1 } } : {}),
+    ...(right ? { action: 'aim', fire: { tap: 80 } } : { fire: { hold: 600 } }), settle: 4800, shotAt: 950,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= rounds, `every missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      for (const [name, least] of Object.entries(sees)) ok(n(w.log.fx, name) >= least, `${name} on the watcher (${n(s.log.fx, name)} there, ${n(w.log.fx, name)} here, at least ${least})`, w.log.fx);
+    },
+  })),
   { id: 'sabot', weapon: 'sabot', fire: { pump: 600, ms: 1300 }, settle: 800, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'sabot-raufoss', weapon: 'sabot', mods: ['raufoss'], fire: { tap: 80 }, settle: 900, shotAt: 120,
     expect(s, w, ok) {

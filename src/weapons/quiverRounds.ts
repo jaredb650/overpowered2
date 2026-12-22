@@ -21,7 +21,7 @@ import {
   ramBodies, samFirst, type QuiverRound,
 } from './quiverMods';
 import {
-  burstOf, burstWarhead, clearRun, endBraid, endRing, endSky, endStep, jumboBlast, jumboPlaces, pickUnder, ramThrough, sendNails, upthrust,
+  burstOf, burstWarhead, clearRun, endBraid, endRing, endSky, endStep, jumboBlast, jumboLook, jumboPlaces, pickUnder, ramThrough, sendNails, upthrust,
   walkTrail, type Burst,
 } from './quiverEndings';
 
@@ -1500,7 +1500,7 @@ export function detonateQuiverCluster(ctx: Ctx, p: Projectile, dir: THREE.Vector
   bombletCarpet(ctx, p.position, _v2, _bombletSpec);
   if (r.sam && !r.child) {
     // The jumbo's case goes with a bang of its own.
-    jumboBlast(ctx, p.position, 14);
+    jumboLook(ctx, p.position, r.warhead, 14);
     ctx.audio?.play?.('tank_cannon', { position: p.position, volume: 0.9, pitch: 0.75 });
   }
 }
@@ -1543,6 +1543,7 @@ export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: 
   if (r.sam && !r.child) {
     // The jumbo's hundred and thirty: poured over a third of a second, not all on one frame.
     ctx.fx?.ring?.(from, line, '#ffd8a0', 7);
+    jumboLook(ctx, from, r.warhead, 12);
     ctx.audio?.play?.('shotgun_fire', { position: from, volume: 1, pitch: 0.55 });
     if (sendNails(combat, p, from, line, darts, 0.34, cone * 1.35, F.reach * 1.5, _dartSpec.damage)) return;
   }
@@ -1752,7 +1753,7 @@ export function detonateTandem(
   if (jumbo) {
     // A jet as long as a street: shock rings down the length of it, and the missile's own dome behind.
     for (let d = 2; d < jetLen; d += 5) ctx.fx?.ring?.(_v3.copy(origin).addScaledVector(line, d), line, '#ffc070', 3.2 + d * 0.05);
-    jumboBlast(ctx, origin, 13);
+    jumboLook(ctx, origin, r.warhead, 13);
     ctx.audio?.play?.('tank_cannon', { position: origin, volume: 1, pitch: 0.8 });
   }
 
@@ -1903,7 +1904,7 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
       }
       endSky(ctx, combat, b, first && k === 0, samFlak ? 5 * b.power : Math.max(1, r.salvo) * b.power, low);
     }
-    if (samFlak && r.warhead !== WARHEAD.thermo) jumboBlast(ctx, p.position, 16);
+    if (samFlak && r.warhead !== WARHEAD.thermo) jumboLook(ctx, p.position, r.warhead, 16);
     return;
   }
   if (samFlak) jumboBlast(ctx, from, 18);
@@ -2009,6 +2010,20 @@ function finishSalvo(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3
   }
   if (!qs.stay) p.live = false;
   qs.stay = false;
+}
+
+/**
+ * A strand of an Air burst, a Cordon or a Procession that struck something well short of its point (a corner, a railing, a man in
+ * the way) goes off there as the one missile it is. It must not have the salvo's storm or snow with it: that belongs over the
+ * point, to the first that gets there. (A Braid's blast is had wherever the first of it ends: it is a breaching charge.)
+ */
+function fellShort(p: Projectile): boolean {
+  const r = p.quiver.round;
+  if (!p.helix || r.helix <= HELIX_END.braid || (!r.plunge && p.helix.reach - p.helixTravel < 6)) return false;
+  p.helix = null;
+  r.helix = HELIX_END.plain;
+  r.plunge = false;
+  return true;
 }
 
 /** Turns the salvo over at the top of its climb: the same braid again, straight down. */
@@ -2305,6 +2320,7 @@ export function endQuiverRound(
   const qs = p.quiver;
   if (!qs.active) return false;
   const r = qs.round;
+  fellShort(p);
   if (r.helix === HELIX_END.braid) {
     detonateBraid(ctx, combat, p, dir, normal);
     return true;
@@ -2419,7 +2435,7 @@ export function onQuiverEnemyHit(
     p.live = false;
     return true;
   }
-  if (p.helix && r.helix > HELIX_END.braid) {
+  if (p.helix && r.helix > HELIX_END.braid && !fellShort(p)) {
     // Short of its point with somebody in the way: the ending is had here.
     if (r.helix === HELIX_END.ring || r.helix === HELIX_END.line) p.position.addScaledVector(dir, -0.8);
     finishSalvo(ctx, combat, p, dir, undefined);
@@ -2492,7 +2508,7 @@ export function onQuiverWorldHit(
     p.live = false;
     return true;
   }
-  if (p.helix && r.helix > HELIX_END.braid) {
+  if (p.helix && r.helix > HELIX_END.braid && !fellShort(p)) {
     if (r.helix === HELIX_END.ring || r.helix === HELIX_END.line) p.position.addScaledVector(wall.normal, 1.3);
     finishSalvo(ctx, combat, p, dir, wall.normal);
     return true;

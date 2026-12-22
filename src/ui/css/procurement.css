@@ -120,6 +120,10 @@
 .pc-col-t { font-size: 0.84rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink); }
 .pc-col-r { font-size: 0.74rem; color: var(--dim); margin-top: 0.1rem; }
 
+/* A long column (more than six) folds in two and takes two places. */
+.pc-col.wide { grid-column: span 2; }
+.pc-fold { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 0.5rem; }
+
 .pc-tile { text-align: left; font: inherit; height: 4.7rem; padding: 0.48rem 0.62rem; margin-bottom: 0.48rem; border: 0.0625rem solid #26323d;
   background: rgba(11, 17, 24, 0.84); position: relative; cursor: pointer;
   display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
@@ -148,7 +152,7 @@
 /* Two-row wrap fallback if a gun ever has >7 slot columns */
 .pc-cat-grid.two-rows { row-gap: 0.55rem; }
 .pc-cat-grid.two-rows .pc-col-h { height: 2.3rem; margin-bottom: 0.38rem; }
-.pc-cat-grid.two-rows .pc-tile { text-align: left; font: inherit; height: 3.85rem; padding: 0.36rem 0.55rem; margin-bottom: 0.38rem; }
+.pc-cat-grid.two-rows .pc-tile { text-align: left; font: inherit; height: 3.5rem; padding: 0.3rem 0.55rem; margin-bottom: 0.38rem; }
 .pc-cat-grid.two-rows .pc-tile-k { font-size: 1.12rem; }
 
 /* Bottom legend bar on Mods page */
