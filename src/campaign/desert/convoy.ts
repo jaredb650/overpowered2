@@ -852,6 +852,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   private boardWait = 0;
   private wallSpeed: number = DESERT_CONVOY_CONSTANTS.wallLoopSpeed;
   private wallShreddedSignalled = false;
+  private surgeStage = 0;
   private readonly postsStanding = new Set<string>();
   private cameraShake = 0;
 
@@ -1119,8 +1120,11 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.ensureBuilt();
     this.ensureRegistered();
     this.root.visible = true;
+    // Rolling straight in off the approach, or put here by a checkpoint.
+    const rolling = this._phase === 'approach' || this._phase === 'wallLoop';
     this._phase = 'wallLoop';
     this.pathDist = 0;
+    this.surgeStage = 0;
     this.wallSpeed = DESERT_CONVOY_CONSTANTS.wallLoopSpeed;
     this.currentSpeed = this.wallSpeed;
     this.phaseClock = 0;
@@ -1128,6 +1132,12 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.wallShreddedSignalled = false;
     this._wallLoopPasses = 0;
     this._wallLoopHitScore = 0;
+    if (!rolling) {
+      this._hull = this.maxHull;
+      this.stock();
+      this.wallLoopPath.sample(0, _tmp, _tan);
+      this.placeConvoy(_tmp, Math.atan2(-_tan.x, -_tan.z), 0.9, 0, true, DESERT_Z.wallLine + 9);
+    }
     this.patchHull(DESERT_CONVOY_CONSTANTS.phasePatchHeal);
 
     if (!this._mounted) {
@@ -1143,6 +1153,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
    */
   surge(stage: number): void {
     this.ensureBuilt();
+    this.surgeStage = stage;
+    this.sinceWave = 0;
     this.wallSpeed = Math.min(11.5, DESERT_CONVOY_CONSTANTS.wallLoopSpeed + stage * 1.2);
     const kinds: readonly BanditVehicleKind[] = stage >= 2 ? ['truck', 'bike'] : ['quad'];
     for (const side of ['west', 'east'] as const) for (const kind of kinds) this.outOfGate(side, kind);
@@ -1165,7 +1177,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
 
     // Release turret seat cleanly & place player at (0, 0, 68) facing North (0 yaw)
-    this.dismountTurret(false, true);
+    // The Warthog's film still has 1.7 s to run: nobody shoots a man who cannot see.
+    this.dismountTurret(false, true, 3.5);
     this.stopEngineLoop();
     const dismount = _tmp2.set(
       DESERT_CONVOY_CONSTANTS.dismountPos[0],
@@ -2603,7 +2616,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
   }
 
-  private dismountTurret(lethal: boolean, keepGunStowed: boolean): void {
+  private dismountTurret(lethal: boolean, keepGunStowed: boolean, grace = 0.5): void {
     if (!this._mounted) {
       if (!keepGunStowed) {
         this.gun?.hide();
@@ -2623,7 +2636,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     player.interceptor = null;
     camera.setSeat(null);
     camera.setZoom(null);
-    player.unpark(lethal ? 0 : 0.5);
+    player.unpark(lethal ? 0 : grace);
     weapons?.setHolstered?.(false);
 
     if (!keepGunStowed) {
@@ -2731,6 +2744,15 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         this._wallLoopPasses++;
         this.checkWallLoopReady();
       }
+    }
+
+    // Once it has come to that, they keep coming until the gate goes: from one side, then the other.
+    this.sinceWave += dt;
+    if (this.surgeStage >= 2 && this.sinceWave > 5 && this._bandits.length < 4) {
+      this.sinceWave = 0;
+      const side = this.waveSpawnCursor++ % 2 ? 'west' : 'east';
+      this.outOfGate(side, 'bike');
+      this.outOfGate(side, this.waveSpawnCursor % 4 < 2 ? 'quad' : 'truck');
     }
 
     this.wallLoopPath.sample(this.pathDist, _tmp, _tan);

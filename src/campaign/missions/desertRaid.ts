@@ -158,7 +158,7 @@ export const DESERT_RAID: Mission = {
           run: [
             { do: 'call', name: 'dr.sideTruckWest' },
             say('quist.wall.trucks'),
-            say('radio.wall.sidegates', { within: 12 }),
+            say('radio.wall.sidegates', { within: 20 }),
             // The Council has been listening to all of this. Only if there is still a wall to talk over.
             say('council.approach.scold', { unless: 'dr:wall_shredded' }),
             say('tiamat.approach.defiant', { unless: 'dr:wall_shredded' }),
@@ -579,8 +579,8 @@ export const DESERT_RAID: Mission = {
         { do: 'music', state: 'hard' },
         { do: 'banner', text: 'ESCORT & EXFIL', sub: 'CONVOY BREAKOUT // SURPLUS' },
         { do: 'call', name: 'dr.exfilArrive' },
-        say('radio.exfil.arrive'),
-        say('tiamat.exfil.board'),
+        say('radio.exfil.arrive', { unless: 'dr:exfil_boarded' }),
+        say('tiamat.exfil.board', { unless: 'dr:exfil_boarded' }),
         { do: 'objective', id: 'board_convoy', text: 'Board the middle convoy truck in the forecourt', at: 'exfilPickup' },
         { do: 'hint', text: 'The trucks are coming in off the bypass. Walk up to the middle one, or press {interact} beside it, to take the gun.', seconds: 6 },
         { do: 'until', when: { signal: 'dr:exfil_boarded' } },

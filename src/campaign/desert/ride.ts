@@ -97,6 +97,11 @@ export class GroundRide {
     if (dt <= 0) return;
     const floor = this.read(x, z, yaw);
     const rise = (floor - this.lastFloor) / dt;
+    // Nothing drives this fast: it has been put somewhere else.
+    if (Math.abs(rise) > 25) {
+      this.snap(x, z, yaw);
+      return;
+    }
     this.quiet -= dt;
     let shove = 0;
     if (this.airborne) {
@@ -108,7 +113,7 @@ export class GroundRide {
         this.y = floor;
         this.airborne = false;
         this.sprung -= min(4.5, hit * 0.45);
-        this.fall = rise;
+        this.fall = clamp(rise, -7, 7);
         this.knock(hit);
       }
     } else {

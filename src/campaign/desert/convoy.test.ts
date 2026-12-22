@@ -635,6 +635,32 @@ describe('DesertConvoy — WallLoop & Gate Dismount', () => {
     convoy.clear();
   });
 
+  it('a checkpoint at the wall starts with the trucks at the wall, on the ground, whole; the last surge does not stop until the gate goes', () => {
+    const env = createMockEnv();
+    const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
+    convoy.startWallLoop();
+    for (let i = 0; i < 40; i++) {
+      env.step(convoy, 0.1);
+      for (const t of convoy.trucks) {
+        expect(t.position.y).toBe(0);
+        expect(t.position.z).toBeLessThan(100);
+      }
+    }
+    convoy.surge(2);
+    let quiet = 0, longest = 0;
+    for (let t = 0; t < 40; t += 0.25) {
+      env.step(convoy, 0.25);
+      for (const b of [...convoy.bandits]) if (b.age > 3) convoy.damageBandit(b, 999);
+      quiet = convoy.bandits.length ? 0 : quiet + 0.25;
+      longest = Math.max(longest, quiet);
+    }
+    expect(longest).toBeLessThan(3.5);
+    expect(convoy.banditVehiclesDestroyed).toBeGreaterThan(10);
+    convoy.dismountAtGate();
+    expect(convoy.bandits).toHaveLength(0);
+    convoy.clear();
+  });
+
   it('dismountAtGate parks trucks at z≈74, teleports player to (0,0,68) yaw 0, and cleanly releases all overrides', () => {
     const env = createMockEnv();
     const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);

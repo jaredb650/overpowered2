@@ -48,8 +48,8 @@ export const HAULER = {
   touchGap: 9.4,
   chargeTell: 1.7,
   chargeSeconds: 5,
-  chargeBreak: 650,
-  ramDamage: 72,
+  chargeBreak: 540,
+  ramDamage: 60,
   tubesTell: 1.5,
   tubeDamage: 17,
   tubeRadius: 5,
@@ -59,7 +59,7 @@ export const HAULER = {
   gunTell: 0.75,
   gunSeconds: 1.5,
   gunRps: 9,
-  gunDamage: 5,
+  gunDamage: 4,
   gunHit: 0.32,
   rest: 1.9,
   staggerSeconds: 2.6,
@@ -255,6 +255,7 @@ export class BrineHauler {
   private smashed = false;
   private archDown = false;
   private archHits = 0;
+  private vault = false;
   private engine: LoopHandle | null = null;
   private marker: (() => void) | null = null;
   private readonly markerAt = new THREE.Vector3();
@@ -414,7 +415,7 @@ export class BrineHauler {
     this.gunClock = 2.4;
     this.gunLeft = this.gunSlide = this.bladeDrop = this.leak = this.burst = this.archHits = 0;
     this.heat = 0.35;
-    this.smashed = this.archDown = false;
+    this.smashed = this.archDown = this.vault = false;
   }
 
   /** The convoy is through the arch. One last run at it, whatever is left. */
@@ -742,6 +743,14 @@ export class BrineHauler {
       }
       return;
     }
+    if (quarryNear(this.quarry.s, this.archS)) {
+      // The arch is coming up. It drops back to take its run at it, and there is room to bring the arch down in between.
+      if (this.move !== 'none') this.endMove();
+      this.rest = 1;
+      want.gap = 46;
+      want.lat = 0;
+      return;
+    }
     if (this.move === 'none') {
       this.rest -= dt;
       if (this.rest <= 0) this.begin(this.next());
@@ -1004,7 +1013,10 @@ export class BrineHauler {
       this.ctx.camera?.addTrauma?.(0.7);
       this.ctx.audio?.play?.('explosion_debris', { position: this.markerAt, volume: 1 });
       if (Math.abs(this.s - arch) < 15) this.die('arch');
-      else this.clock = Math.max(this.clock, HAULER.needleRev);
+      else {
+        this.vault = true;
+        this.clock = Math.max(this.clock, HAULER.needleRev);
+      }
       if (!this.fighting) return;
     }
     const hold = arch - 38;
@@ -1059,7 +1071,8 @@ export class BrineHauler {
       arch: [0.12, 1.5, 0.4, -0.7, 0.5, 6, 1, -1.4],
       boiler: [0.5, 8.5, 1.1, 2.4, 0.8, 4.5, -2, 0.6],
     };
-    const t = throws[cause];
+    // Coming at a heap of rock at full tilt, it goes up it and over, onto the convoy's side, where it can be seen to die.
+    const t = cause === 'arch' && this.vault ? [0.95, 9, 0.7, -1.5, 0.9, 8, 1.3, -1.1] as const : throws[cause];
     const tumble = (root: THREE.Group, i: number, up: number, half: THREE.Vector3): void => {
       const at = v3(0, up, 0).applyQuaternion(root.quaternion).add(root.position);
       this.tumbles.push({
@@ -1370,6 +1383,9 @@ export class BrineHauler {
     }
   }
 }
+
+/** On the last stretch to the arch. */
+const quarryNear = (s: number, arch: number): boolean => s > arch - 80;
 
 function position2d(a: THREE.Vector3, b: THREE.Vector3): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
