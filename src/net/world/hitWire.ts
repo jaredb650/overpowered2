@@ -13,7 +13,7 @@ import type { AmmoLoad, DamageInfo, DamageType, HeadOutcome, SurfaceImpact } fro
 import { DevFlags } from '../../core/devflags';
 import type { ArmourOutcome } from '../../core/gameplay';
 import type { BlastOutcome } from '../../enemies/blast';
-import { newFacts, type HitFacts, type HitStop, type KillFacts } from '../../enemies/damage';
+import { newFacts, type HitFacts, type HitStop, type KillFacts, type PlateTransfer } from '../../enemies/damage';
 import type { ReactionLevel } from '../../enemies/reactions';
 import { WEAPONS } from '../../weapons/data';
 import { skinImpactWorld } from '../../gore/surface';
@@ -186,6 +186,19 @@ export function unpackNormal(folded: number, out: THREE.Vector3): THREE.Vector3 
   return out.set(u, w, z).normalize();
 }
 
+/**
+ * Optional on hit, ack and kill events. Keep the original facts and kill numbers readable by older guests.
+ * Plate index in five bits, broken in the sixth, then the fraction of the round that got in, in thousandths.
+ */
+export function packTransfer(t: PlateTransfer): number {
+  return (Math.max(1, Math.min(1000, Math.round(t.share * 1000))) << 6) | (t.broke ? 32 : 0) | t.plate;
+}
+
+export function unpackTransfer(wire: unknown): PlateTransfer | undefined {
+  if (!whole(wire, 64, (1000 << 6) + 63)) return;
+  return { plate: wire & 31, broke: (wire & 32) !== 0, share: (wire >> 6) / 1000 };
+}
+
 /** The host's findings about a hit: [amount, bits, plate, strength]. Strength is in hundredths. */
 export type WireFacts = [number, number, number, number];
 
@@ -196,7 +209,7 @@ export function packFacts(f: HitFacts): WireFacts {
   return [int(f.amount, 10, 1e7), bits, f.plate, int(f.strength, 100, 100)];
 }
 
-export function unpackFacts(wire: unknown, out: HitFacts = newFacts()): HitFacts | null {
+export function unpackFacts(wire: unknown, out: HitFacts = newFacts(), transfer?: unknown): HitFacts | null {
   if (!Array.isArray(wire) || wire.length !== 4) return null;
   const [amount, bits, plate, strength] = wire as unknown[];
   if (!whole(amount, 0, 1e7) || !whole(bits, 0, 0xffff) || !whole(plate, -1, 31) || !whole(strength, 0, 100)) return null;
@@ -204,6 +217,7 @@ export function unpackFacts(wire: unknown, out: HitFacts = newFacts()): HitFacts
   const level = LEVELS[(bits >> 7) & 7];
   const blast = BLASTS[(bits >> 12) & 15];
   if (stop === undefined || level === undefined || blast === undefined) return null;
+  out.transfer = stop === 'none' ? unpackTransfer(transfer) : undefined;
   out.amount = amount / 10;
   out.stop = stop;
   out.armour = ARMOURS[(bits >> 3) & 3];

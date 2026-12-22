@@ -55,7 +55,7 @@ import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
 import type { Enemy } from './Enemy';
-import { attachPinnedShield, bucklePlate, DEFAULT_SHATTER_CHANCE, deformPlateLocal, isHelmetPlate, plateContact, type Plate } from './armor';
+import { attachPinnedShield, bucklePlate, DEFAULT_SHATTER_CHANCE, deformPlateLocal, isHelmetPlate, piercePlate, plateContact, type Plate } from './armor';
 import { resolveShieldHit, shieldBlocksAngleAndRegion, SHIELD_TUNING } from './shieldRules';
 import { bodyTypeOf, ELITE_SHIELD, ELITE_SPOIL, isEliteId } from './outpost/elite/plan';
 import { sharedHarpoonGeometry, sharedHarpoonMaterial } from '../weapons/harpoon';
@@ -517,8 +517,22 @@ export function classOf(source: string, round: number): ArmourClass {
 }
 
 const _armourResult = { wear: 0, through: 0 };
-const _plateLocalPt = new THREE.Vector3();
-const _plateLocalN = new THREE.Vector3();
+const _projected = { point: new THREE.Vector3(), normal: new THREE.Vector3() };
+
+/** The round that reached the body, before region bonuses. The weapon and hit event retain the original round. */
+export interface PlateTransfer {
+  plate: number;
+  broke: boolean;
+  share: number;
+}
+
+function fleshHit(d: DamageInfo, transfer?: PlateTransfer): DamageInfo {
+  return transfer && transfer.share < 1 ? { ...d, amount: d.amount * transfer.share } : d;
+}
+
+function cutsMetal(d: DamageInfo): boolean {
+  return (d.type === 'bullet' || d.type === 'pellet') && !isBlunt(d.load) && !d.vaporize;
+}
 
 /**
  * One round on one plate. `round` is the round's own damage, `amount` what it would do where it struck. Light is stopped
@@ -803,6 +817,7 @@ export type HitStop = 'none' | 'plate' | 'shield' | 'ward' | 'entrance';
  * out for itself.
  */
 export interface HitFacts {
+  transfer?: PlateTransfer;
   /** Guest only. The separate cut that arrived with this hit, made after its wound and before its reaction. */
   shownCut?: GoreRegion;
   /** Health the hit took, after every multiplier and whatever armour let through: the wound's severity and the reaction's size. For a stopped round, what it would have taken. */
@@ -827,6 +842,7 @@ export function newFacts(): HitFacts {
 }
 
 function copyFacts(to: HitFacts, from: HitFacts): HitFacts {
+  to.transfer = from.transfer;
   to.amount = from.amount;
   to.stop = from.stop;
   to.armour = from.armour;
@@ -843,6 +859,8 @@ function copyFacts(to: HitFacts, from: HitFacts): HitFacts {
 
 /** What the deciding machine found about a kill that the others cannot work out: see `DamageModel.killShown`. */
 export interface KillFacts {
+  /** A lethal hit is shown from the kill alone, ahead of its hit event. */
+  transfer?: PlateTransfer;
   /** Guest only. The separate cut that arrived with this hit, made after its wound and before its death. */
   shownCut?: GoreRegion;
   /** Health the killing hit took, for the wound it leaves on the way (0: it left none). Left out, none. */
@@ -1040,6 +1058,7 @@ export class DamageModel {
     found.stop = 'none';
     found.armour = undefined;
     found.plate = -1;
+    found.transfer = told?.transfer;
     found.broke = found.headshot = found.knockout = found.tripped = false;
     found.level = 'flinch';
     found.strength = 0;
@@ -1110,7 +1129,8 @@ export class DamageModel {
       amount = told.amount;
       res.headshot = told.headshot;
     }
-    this.headVolley = region === 'head' && !area ? this.w.ctx.gore.headPellets(e.char, d) : 0;
+    // Remember even the last plate before its debris leaves. A guest holds permanent wounds for confirmation.
+    const holdOpen = !facts && !told && wearsPlate(e);
 
     // A plate does nothing about a fire, or about blood that is already leaving.
     const reaches = (!bypassArmour || told !== null) && (!body || d.type === 'explosive' || !area) && !kneeling;
@@ -1120,21 +1140,12 @@ export class DamageModel {
     let plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e) : this.plateFor(e, region, d);
     // A katana's edge meets only a plate its cut's plane touches (gore/armourCut.ts): the neck cut goes in under the helmet.
     if (plate && !told && d.slicePlaneNormal && routesKatana(e, d) && !bladeMeets(plate, d)) plate = null;
+    // A copy may lack the host's piece, or have already sent it flying on a prediction. Its stop still counts.
+    if (told && plate && (plate.hp <= 0 || !plate.mesh.visible || plate.mesh.parent !== e.char.bones[plate.spec.bone])) plate = null;
+    let stopped = told?.stop === 'plate';
     if (plate) {
       const plateIndex = e.plates.indexOf(plate);
-      let localPt: THREE.Vector3;
-      let localN: THREE.Vector3;
-      if (d.surface && d.surface.part === plateIndex) {
-        localPt = d.surface.point;
-        localN = d.surface.normal;
-      } else {
-        plateContact(plate, d.point, d.dir, _plateLocalPt, _plateLocalN);
-        localPt = _plateLocalPt;
-        localN = _plateLocalN;
-        // Katana swings, blasts, and capsule hits without a rayKit surface still leave directional scrapes/scorch/dents on the plate.
-        markPlateMesh(this.w.ctx.render?.decals, plate.mesh, e.char.bones[0] ?? plate.mesh, localPt, localN, d);
-      }
-      deformPlateLocal(plate.mesh, localPt, localN, d, this.m.debris);
+      const { point: localPt, normal: localN } = this.dentPlate(e, plate, plateIndex, d);
       const shred = d.source === 'piledriver' ? PILEDRIVER_SHRED : 1;
       // What the plate loses, and what of the round gets past it.
       let wear: number;
@@ -1156,6 +1167,11 @@ export class DamageModel {
         // One rule in every mode, by the class of the round (docs/proposals/armour-and-headshots-plan.md, section 2).
         ({ wear, through } = armourHit(this.armourClass(plate, d), plate.hp, d.amount, amount, shred, d.load, _armourResult));
       }
+      if (through > 0 && !area) {
+        if (!told) found.transfer = { plate: plateIndex, broke: wear >= plate.hp, share: through / amount };
+        // A guest can dent a plate immediately, but a permanent hole in metal that stays on the body waits for the ack.
+        if (cutsMetal(d) && (facts || told || wear >= plate.hp)) piercePlate(plate, d.point, d.dir, d);
+      }
       if (facts) e.armor = Math.max(0, e.armor - Math.min(wear, plate.hp));
       // A guest wears its own copy of the plate, as its best guess at the host's.
       plate.hp -= wear;
@@ -1176,18 +1192,20 @@ export class DamageModel {
       found.plate = plateIndex;
       found.broke = broken;
       found.armour = res.armour;
-      if (through <= 0) {
-        if (region === 'head' && (facts || told)) this.w.ctx.gore.strikeVisor?.(e.char, d);
-        res.blocked = true;
-        res.headshot = false;
-        res.dealt = amount;
-        found.stop = 'plate';
-        found.amount = amount;
-        this.react(e, d, region, amount, res);
-        this.emitHit(e, d, res);
-        return res;
-      }
-      amount = through;
+      stopped = through <= 0;
+      if (!stopped) amount = through;
+    }
+    if (stopped) {
+      if (region === 'head' && (facts || told)) this.w.ctx.gore.strikeVisor?.(e.char, d);
+      res.blocked = true;
+      res.armour ??= told?.armour;
+      res.headshot = false;
+      res.dealt = amount;
+      found.stop = 'plate';
+      found.amount = amount;
+      this.react(e, d, region, amount, res);
+      this.emitHit(e, d, res);
+      return res;
     }
     if (res.armour) found.armour = res.armour;
 
@@ -1222,14 +1240,15 @@ export class DamageModel {
       && (d.type === 'bullet' || d.type === 'pellet' || d.type === 'slash' || d.type === 'melee' || d.type === 'explosive')
       && (e.health / e.maxHealth < 0.35 || e.darts > 0 || e.bleed > 0)
       && (!isSmallArm(d) || d.bone === B.neck || e.darts > 0 || e.bleed > 0);
-    // A guest's own guess on a man wearing plates draws no bore and no worse wound until the host says the round got in
-    // (gore's `openTold`): a plate the host says stopped it must not leave a hole through him.
-    const holdOpen = !facts && !told && wearsPlate(e);
+    // Only pellets that reached the head count towards a burst. Gore keeps the same volley across death.
+    const flesh = fleshHit(d, found.transfer);
+    this.headVolley = region === 'head' && !area ? this.w.ctx.gore.headPellets(e.char, flesh) : 0;
     // Before the death is picked, so a killing shot leaves its mark on the body too.
     if (this.w.ctx.gore.wound(
-      e.char, d, blast?.outcome === 'flesh' ? 1 : amount / e.maxHealth,
+      e.char, flesh, blast?.outcome === 'flesh' ? 1 : amount / e.maxHealth,
       willOutpostBleed || willSwarmBleed || holdOpen ? { skipSurfaceBleed: willOutpostBleed || willSwarmBleed, holdOpen } : undefined,
     )) this.updateMaim(e);
+    if (flesh.spill) d.spill = true;
     this.wearTrunk(e, region, d, amount, area);
     res.dealt = amount;
     found.amount = amount;
@@ -1915,8 +1934,13 @@ export class DamageModel {
       roll.fatal = true;
     }
     try {
-      // The killing round leaves its mark first, as it does where the kill was decided.
-      if (told.wound && e.alive && this.w.ctx.gore.wound(e.char, d, told.blast === 'flesh' ? 1 : told.wound / e.maxHealth)) this.updateMaim(e);
+      // The killing round leaves its mark first. A shooter can have drawn the wound while awaiting the metal cut.
+      if (e.alive && told.transfer) this.confirmPlate(e, d, told.transfer, !told.wound);
+      if (told.wound && e.alive) {
+        const flesh = fleshHit(d, told.transfer);
+        if (d.region === 'head' && d.type === 'pellet') this.headVolley = this.w.ctx.gore.headPellets(e.char, flesh);
+        if (this.w.ctx.gore.wound(e.char, flesh, told.blast === 'flesh' ? 1 : told.wound / e.maxHealth)) this.updateMaim(e);
+      }
       if (told.shownCut) this.sever(e, told.shownCut, d, null);
       this.kill(e, d, d.region ?? 'chest', null, roll);
     } finally {
@@ -1983,6 +2007,27 @@ export class DamageModel {
     return first;
   }
 
+  /** Use the same plate-local contact on a regular hit, a dart and a guest's replay. */
+  private dentPlate(e: Enemy, plate: Plate, index: number, d: DamageInfo) {
+    const contact = d.surface?.part === index ? d.surface : _projected;
+    if (contact === _projected) {
+      plateContact(plate, d.point, d.dir, contact.point, contact.normal);
+      markPlateMesh(this.w.ctx.render?.decals, plate.mesh, e.char.bones[0] ?? plate.mesh, contact.point, contact.normal, d);
+    }
+    deformPlateLocal(plate.mesh, contact.point, contact.normal, d, this.m.debris);
+    return contact;
+  }
+
+  /** Replay just the metal on a killing hit, or finish a guest's own predicted hit when the host confirms it. */
+  confirmPlate(e: Enemy, d: DamageInfo, transfer: PlateTransfer, predicted: boolean): void {
+    const p = e.plates[transfer.plate];
+    if (!p || p.hp <= 0 || !p.mesh.visible || p.mesh.parent !== e.char.bones[p.spec.bone]) return;
+    if (d.surface && d.bone !== undefined && p.spec.bone !== d.bone) return;
+    if (!predicted) this.dentPlate(e, p, transfer.plate, d);
+    if (cutsMetal(d)) piercePlate(p, d.point, d.dir, d);
+    if (transfer.broke) this.shootOff(e, p, d, undefined, undefined, false);
+  }
+
   /** An armour-piercing round or a shaped charge on the body: the armour in its way is gone, and the round lands in full. */
   private tearOff(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult): void {
     if (!e.isBoss && !e.machine && isBladeThrust(d)) {
@@ -1995,10 +2040,17 @@ export class DamageModel {
     // A dart only takes what covers the spot it hit; a charge (or tandem precursor) on a boss takes the nearest plate it can find.
     const only = all ? null : this.plateFor(e, region, d) ?? (d.armorPiercing && !tandem ? null : this.blastPlate(e));
     if (!all && !only) return;
+    // A dart can remove a plate without ever entering the regular wear/through branch.
+    const struck = cutsMetal(d) && d.amount > 0 ? this.plateFor(e, region, d) : null;
     let torn = 0;
     for (let i = 0; i < e.plates.length; i++) {
       const p = e.plates[i]!;
       if (p.hp <= 0 || (only && p !== only)) continue;
+      if (p === struck) {
+        this.found.transfer = { plate: i, broke: true, share: 1 };
+        this.dentPlate(e, p, i, d);
+        piercePlate(p, d.point, d.dir, d);
+      }
       if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
       this.shootOff(e, p, d);
       torn++;
@@ -2069,7 +2121,7 @@ export class DamageModel {
   }
 
   /** A plate broken off him. `shatter` the chance it bursts (else from the round), `dir` the way it goes (else back up the round). */
-  private shootOff(e: Enemy, plate: Plate, d: DamageInfo, shatter?: number, dir?: THREE.Vector3): void {
+  private shootOff(e: Enemy, plate: Plate, d: DamageInfo, shatter?: number, dir?: THREE.Vector3, authoritative = this.facts): void {
     const { ctx } = this.w;
     const overkill = Math.max(0, -plate.hp);
     const shatterChance = shatter ?? plateShatterChance(d, plate.spec.hp * e.maxHealth, overkill);
@@ -2082,7 +2134,7 @@ export class DamageModel {
     ctx.fx.sparks(_v, _n, 18, 0xffe0a0);
     ctx.fx.ring(_v, _n, 0xffd0a0, 1.1);
     ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.08 });
-    if (this.facts) e.boss?.onPlateLost?.(e, this.w);
+    if (authoritative) e.boss?.onPlateLost?.(e, this.w);
   }
 
   private hitWard(e: Enemy, d: DamageInfo, res: DamageResult): void {
@@ -2455,8 +2507,10 @@ export class DamageModel {
     const slowly = wounds?.isBleedOut(d) ?? false;
     const headshot = region === 'head' && !AREA_TYPES.has(d.type);
     const shatter = told ? told.shatter : e.frozen > 0;
-    const heavyHead = told ? told.heavyHead : headshot && this.heavyHead(e, d);
     const found = this.foundKill;
+    found.transfer = res ? this.found.transfer : told?.transfer;
+    const headHit = headshot ? fleshHit(d, found.transfer) : d;
+    const heavyHead = told ? told.heavyHead : headshot && this.heavyHead(e, headHit);
     found.blast = blast?.outcome ?? null;
     found.shatter = shatter;
     found.heavyHead = heavyHead;
@@ -2532,7 +2586,7 @@ export class DamageModel {
     } else if (headshot && !e.def.machine && !e.shieldPinned) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.
       // Head stomps and explicitly scripted bursts bypass the random wound roll.
-      const outcome = this.rollHeadOutcome(e, d, heavyHead, told?.headOutcome);
+      const outcome = this.rollHeadOutcome(e, headHit, heavyHead, told?.headOutcome);
       found.headOutcome = outcome;
       const burst = outcome !== 'hole';
       const down = e.rising > 0 || e.downed || body?.floored === true;
@@ -2541,7 +2595,7 @@ export class DamageModel {
         ctx.gore.shedShotGear?.(e.char, d.dir);
       }
       if (burst || (!down && !body)) {
-        ctx.gore.headshot(e.char, d, down ? undefined : deathVelocity(e, _dying, this.w.now), outcome);
+        ctx.gore.headshot(e.char, headHit, down ? undefined : deathVelocity(e, _dying, this.w.now), outcome);
         if (!burst && !seizureVoice(ctx.gore, e)) ctx.audio.play('vox_choke', { position: e.center, pitch: e.def.voice.pitch });
       } else {
         // A man keeps the death a light round gives him; one half up or lying down falls where it lies.

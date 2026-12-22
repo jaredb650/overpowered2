@@ -1,6 +1,8 @@
 import { DevFlags } from '../core/devflags';
 import { Gore5 } from '../core/gore5';
 import { Gore4 } from '../core/gore4';
+import type { WoundHit } from '../core/contracts';
+import { OrganTracks } from './anatomy/organTracks';
 import { Gore8 } from '../core/gore8';
 import { partSolids } from './anatomy/solidDamage';
 import { Gore6 } from '../core/gore6';
@@ -24,7 +26,7 @@ import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKi
 
 const EMPTY: readonly DamageCell[] = [];
 type SurfaceSnapshot = ReturnType<WoundBook['save']> & {
-  damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[]; cuts?: SectionCuts[];
+  tracks?: Float32Array; damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[]; cuts?: SectionCuts[];
   road?: Float32Array; history?: Float32Array; primaryAt?: number; scope?: number;
 };
 
@@ -37,6 +39,32 @@ export class SurfaceWoundBook extends WoundBook {
   }
 
   private damage?: DamageMemory;
+  tracks?: OrganTracks;
+  displayTracks = false;
+  collectingTracks = false;
+
+  /** Leave skin patch and tissue timing alone. Only the additional
+   * fitted sections need a fresh pass at the end of a volley. */
+  exposeTracks(): void {
+    if (!this.tracks || (this.displayTracks && !this.collectingTracks)) return;
+    this.collectingTracks = false;
+    this.displayTracks = true;
+    if (!this.refit) this.refit = this.lineRefit = true;
+  }
+
+  /** Record each shot independently of skin merging. Defer the mesh until
+   * a tear, a broad mouth or an explicit opening can expose the inside. */
+  projectile(hit: WoundHit): void {
+    if (!Gore8.organs || !this.damage || !this.bones || !this.anatomy?.bindPositions || hit.bone > B.chest) return;
+    if (hit.boreDepth && hit.boreRadius) {
+      (this.tracks ??= new OrganTracks()).add(hit, this.bones, this.anatomy.bindPositions);
+    } else if (hit.kind !== WoundKind.exit || hit.trackDepth === undefined || !this.tracks) return;
+    const cell = this.cells.find(c => c.slot === this.struck);
+    if (cell) cell.ballistic = true;
+    if (hit.radius >= 0.025 || this.hasPatches) this.displayTracks = true;
+    if (this.collectingTracks) return;
+    if (!this.refit && (this.displayTracks || this.hasPatches)) this.refit = this.lineRefit = true;
+  }
   private tissue?: TissueField;
   private bulk?: BodyVolumes;
   private cuts?: MaterialCuts;
@@ -302,6 +330,9 @@ export class SurfaceWoundBook extends WoundBook {
     this.scope = -1;
     this.identity?.fill(0);
     this.damage = undefined;
+    this.collectingTracks = false;
+    this.tracks = undefined;
+    this.displayTracks = false;
     this.cuts = undefined;
     if (this.bulk) this.bulk.cuts = undefined;
     this.incisions = undefined;
@@ -345,6 +376,10 @@ export class SurfaceWoundBook extends WoundBook {
     const past = from instanceof SurfaceWoundBook ? from.history?.save() : undefined;
     if (past) this.oldCuts()?.load(past, chain);
     else this.history?.clear();
+    this.collectingTracks = false;
+    this.tracks = from instanceof SurfaceWoundBook && from.tracks && (!chain || chain[B.chest])
+      ? new OrganTracks(from.tracks.save()) : undefined;
+    this.displayTracks = !!this.tracks && from instanceof SurfaceWoundBook && from.displayTracks;
     this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
     this.cuts = undefined;
     if (this.bulk) this.bulk.cuts = undefined;
@@ -362,6 +397,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.damageRevision++;
     this.contact = this.struck = -1;
     this.markTears();
+    if (this.displayTracks && !this.refit) this.refit = this.lineRefit = true;
     this.score();
     this.retainPunctures();
     this.restoreShape(now ?? 0);
@@ -372,6 +408,7 @@ export class SurfaceWoundBook extends WoundBook {
     if (this.scope !== -1) saved.scope = this.scope;
     if (this.identity && this.count) saved.identity = this.identity.slice(0, this.count * 4);
     if (this.road && this.road.bone >= 0) saved.road = this.road.data.slice();
+    if (this.tracks) saved.tracks = this.tracks.save();
     if (this.damage) saved.damage = this.damage.save();
     if (this.history?.count) saved.history = this.history.save();
     if (this.cuts) {
@@ -399,7 +436,10 @@ export class SurfaceWoundBook extends WoundBook {
     this.restoreRoad(saved.road);
     if (saved.history) this.oldCuts()?.load(saved.history);
     else this.history?.clear();
+    this.collectingTracks = false;
+    this.tracks = saved.tracks ? new OrganTracks(saved.tracks) : undefined;
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
+    this.displayTracks = !!this.tracks && this.cells.some(c => c.ballistic && c.radius >= 0.025);
     this.cuts = Gore6.tissue && Gore6.cutting && saved.cuts && this.anatomy?.volumes
       ? new MaterialCuts(this.anatomy.volumes, saved.cuts, this.scope) : undefined;
     if (this.bulk) this.bulk.cuts = this.cuts;
@@ -410,6 +450,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.damageRevision++;
     this.contact = this.struck = -1;
     this.markTears();
+    if (this.displayTracks && !this.refit) this.refit = this.lineRefit = true;
     this.score();
     this.retainPunctures();
     this.restoreShape(now ?? 0);

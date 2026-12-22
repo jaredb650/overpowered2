@@ -230,7 +230,7 @@ function split(sides: readonly CutSide[], plane: Plane, discs: readonly BoneCros
       // A disc outside the piece would float beside it.
       .filter(d => d.x > side.min.x && d.x < side.max.x && d.y > side.min.y && d.y < side.max.y && d.z > side.min.z && d.z < side.max.z);
     // One rigid piece a side: a trunk's caps and kit are islands of its mesh, and they go where the piece goes.
-    const r = cutMesh(side.geometry, p, plane.n, local, null, 1);
+    const r = cutMesh(side.geometry, p, plane.n, local, null, 1, undefined, side.geometry.hasAttribute('skinIndex'));
     if (r.above.length === 0 || r.below.length === 0) {
       for (const s of r.above) s.geometry.dispose();
       for (const s of r.below) s.geometry.dispose();
@@ -430,7 +430,8 @@ export function buildKit(char: CharacterInstance): TorsoKit {
   for (let y = spine.y; y < chest.y + 0.26 * s; y += 0.045 * s) column.push({ x: 0, y, z: spineZ, radius: 0.016 * s });
   column.push({ x: 0, y: chest.y + 0.12 * s, z: 0.09 * s, radius: 0.012 * s });
 
-  const geometry = compact(char.bakePose(true));
+  // Keep the binding as surface metadata for the rigid wound shader.
+  const geometry = compact(char.bakePose(true, true));
   geometry.computeBoundingBox();
   const box = geometry.boundingBox!;
   const whole: CutSide = {
@@ -565,7 +566,7 @@ export function buildLimb(char: CharacterInstance, bones: readonly [number, numb
   const r2 = (char.rig.bones[lower]!.hit?.radius ?? 0.05 * s) * 0.34;
   const disc = (p: THREE.Vector3, radius: number): BoneCrossing[] => [{ x: p.x, y: p.y, z: p.z, radius }];
 
-  const whole = char.bakePose(true);
+  const whole = char.bakePose(true, true);
   const index = whole.getIndex()!.array as ArrayLike<number>;
   const n = whole.getAttribute('position').count;
   const own: number[] = [];
@@ -580,7 +581,7 @@ export function buildLimb(char: CharacterInstance, bones: readonly [number, numb
   const geometry = compact(whole);
   // Closed a little below its joint, where it is a whole tube of its own skin.
   const root = a.clone().addScaledVector(along1, (upper === B.thighL || upper === B.thighR ? 0.1 : 0.06) * s);
-  const off = cutMesh(geometry, root, along1, disc(root, r1), null, 1);
+  const off = cutMesh(geometry, root, along1, disc(root, r1), null, 1, undefined, true);
   geometry.dispose();
   for (const piece of off.below) piece.geometry.dispose();
   const limb = off.above[0];

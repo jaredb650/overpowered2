@@ -112,6 +112,7 @@ const _from = new THREE.Vector3();
 const _jitter = new THREE.Vector3();
 const _skip = new Uint8Array(MAX_BONES);
 const _channel = new THREE.Vector3();
+const _end = new THREE.Vector3();
 const _exitStart = new THREE.Vector3();
 const _track = new THREE.Vector3();
 const _cav = { height: 0, radius: 0 };
@@ -179,6 +180,7 @@ export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 
 /** What can take a wound: a body, or a limb that has left one. */
 export interface Flesh {
   wound(hit: WoundHit): void;
+  batchOrganTracks?(collecting: boolean): void;
   cavitate?: CharacterInstance['cavitate'];
   readonly faceFit?: CharacterInstance['faceFit'];
   readonly bones: readonly THREE.Object3D[];
@@ -204,6 +206,10 @@ const isArmBone = (b: number): boolean => b >= B.upperArmL && b <= B.handR;
 const isLegBone = (b: number): boolean => b >= B.thighL && b <= B.footR;
 const isHumanoidRig = (rig: RigInfo['rig']): boolean =>
   rig.bones.length > B.footR && rig.bones[B.upperArmL]?.name === 'upperArmL' && rig.bones[B.footR]?.name === 'footR';
+function piercing(d: DamageInfo): boolean {
+  return !!(d.pierces || d.armorPiercing || d.load === 'ap' || d.load === 'api');
+}
+
 const isShotgunSource = (source: string): boolean => source === 'shotgun' || source === 'deuce' || source === 'thresher';
 
 /** The widest hit capsule on `bone` (metres, the rig's own size), 0 if it has none: how thick the part struck is. */
@@ -314,6 +320,7 @@ export class WoundPlanner {
     _hit.maxRadius = undefined;
     _hit.surface = undefined;
     _hit.trackDepth = undefined;
+    _hit.boreDepth = _hit.boreRadius = undefined;
     if (
       kind === WoundKind.crater
       || kind === WoundKind.gash
@@ -363,6 +370,13 @@ export class WoundPlanner {
     return out.set(0, 0, -1);
   }
 
+  private bore(d: DamageInfo, depth: number, radius: number): void {
+    if (!(depth > 0 && d.amount > 0 && WoundTuning.level > 0) || d.vaporize || d.load === 'rubber' || d.load === 'flash'
+      || (d.surface && d.surface.part !== -1)) return;
+    _hit.boreDepth = depth;
+    _hit.boreRadius = radius * (WoundTuning.level === 2 ? WoundTuning.excessiveScale : 1);
+  }
+
   private bullet(
     on: Flesh, info: RigInfo, d: DamageInfo, bite: Bite, bone: number, point: THREE.Vector3, size: number,
     machine: boolean, surface = d.surface, cavity = 0, skip: Uint8Array | null = null, trackDepth = 0, trauma = 0,
@@ -376,6 +390,31 @@ export class WoundPlanner {
     const entry = trauma ? Math.min(0.029, bite.entry * 0.66 + (bite.exit >= 0.028 ? 0.016 : 0.011) * trauma) : bite.entry;
     const depth = trauma ? Math.max(bite.depth, 0.048 + trauma * 0.059) : bite.depth;
     const crater = trauma ? entry >= 0.017 : entry >= 0.03;
+    // Resolve the far wall once. The entry carries the actual finite path so
+    // the inside never has to pair two independently recycled skin marks.
+    const exit = limb ? bite.limbExit : bite.exit || (piercing(d) ? bite.limbExit : 0);
+    const remaining = (d.trackLimit ?? Infinity) - trackDepth;
+    let exitSurface: SurfaceImpact | undefined, exitBone = bone, span = Infinity;
+    if (exit > 0 && d.load !== 'hp') {
+      if (surface && on.mesh?.isSkinnedMesh) {
+        const hit = nextCapsuleHit();
+        _exitStart.copy(point).addScaledVector(dir, 0.002);
+        if (raySkin(on.mesh, info.rig, skip, _exitStart, dir, 0.65 * size, hit, true, surface.mask)) {
+          exitBone = hit.bone;
+          exitSurface = hit.surface;
+          _end.copy(hit.point);
+          span = hit.distance + 0.002;
+        }
+      } else if (this.exitOf(info, on.bones, bone, point, dir, _end)) {
+        span = _track.subVectors(_end, point).dot(dir);
+      }
+    }
+    const exits = span < remaining && span > 0 && (!exitSurface || span >= 0.002 + Math.min(0.05, 2 * exit) * size);
+    if (!machine && isHumanoidRig(info.rig) && bone <= B.chest && d.type === 'bullet') {
+      const stopped = d.load === 'hp' ? 0.115 : 0.155;
+      this.bore(d, Math.min(remaining, Number.isFinite(span) ? span : stopped * size),
+        Math.min(0.056, Math.max(0.011, entry * 0.84 + (exits ? exit * 0.13 : 0))) * size);
+    }
     this.cut(on, crater ? WoundKind.crater : WoundKind.hole, bone, point, dir, entry * size, depth,
       trauma ? 0.48 : Math.max(0.35, bite.ragged * 0.6), 0, trauma ? undefined : smallCap, surface, trackDepth);
     // The temporary cavity: flesh only, and not on the Gore setting that leaves bodies whole.
@@ -385,20 +424,10 @@ export class WoundPlanner {
       const hold = isHumanoidRig(info.rig) && bone !== B.head && bone !== B.neck ? 'head' : 'none';
       on.cavitate(bone, point, dir, surface, pulseHeight(on, bone, _cav.height), _cav.radius, CavitationTuning.reach * size, cavityGirth(_cav.radius, capRadius(info, bone)), hold);
     }
-    const exit = limb ? bite.limbExit : bite.exit;
-    if (exit <= 0 || d.load === 'hp') return;
-    let exitSurface: SurfaceImpact | undefined;
-    if (surface && on.mesh?.isSkinnedMesh) {
-      const hit = nextCapsuleHit();
-      _exitStart.copy(point).addScaledVector(dir, 0.002);
-      if (!raySkin(on.mesh, info.rig, skip, _exitStart, dir, 0.65 * size, hit, true, surface.mask)
-        || hit.distance < Math.min(0.05, 2 * exit) * size) return;
-      bone = hit.bone;
-      exitSurface = hit.surface;
-      _q.copy(hit.point);
-    } else if (!this.exitOf(info, on.bones, bone, point, dir, _q)) return;
-    const exitDepth = trackDepth + _track.subVectors(_q, point).dot(dir);
-    if (exitDepth >= (d.trackLimit ?? Infinity)) return;
+    if (!exits) return;
+    _q.copy(_end);
+    bone = exitBone;
+    const exitDepth = trackDepth + span;
     // Inward from the far side, so the slot starts at the skin it comes out of.
     _n.copy(dir).negate();
     const torn = trauma > 0 && bone === B.head;
@@ -435,8 +464,8 @@ export class WoundPlanner {
   ): boolean {
     if (!d.surface || d.surface.part !== -1 || !char.mesh?.isSkinnedMesh || !isHumanoidRig(info.rig)) return false;
     const limit = Math.min(info.rig.height, d.trackLimit ?? Infinity);
-    const through = d.throughBody && bite.exit > 0;
-    const passesPlate = d.pierces || d.armorPiercing || d.load === 'ap' || d.load === 'api' || d.load === 'flechette' || d.armour === 'heavy';
+    const through = d.throughBody && (bite.exit > 0 || piercing(d));
+    const passesPlate = piercing(d) || d.load === 'flechette' || d.armour === 'heavy';
     // One crossing per material region (trunk and four limbs). Ignore folds of skin already crossed.
     let remaining = 31 & ~d.surface.mask;
     const hit = nextCapsuleHit();
@@ -459,10 +488,19 @@ export class WoundPlanner {
   }
 
   /** `from`: the shooter's eye when that is not the local player (co-op, `DamageInfo.from`). */
-  private pellet(on: Flesh, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, from?: THREE.Vector3, surface?: SurfaceImpact): number {
+  private pellet(on: Flesh, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number,
+      from?: THREE.Vector3, surface?: SurfaceImpact, shot?: DamageInfo): number {
     const t = WoundTuning;
     const range = clamp((point.distanceTo(from ?? this.ctx.player.eye) - t.pelletNear) / (t.pelletFar - t.pelletNear), 0, 1);
     const radius = lerp(0.047, 0.0115, Math.sqrt(range)) * size;
+    // A pellet's permanent track is narrower than the close-range skin
+    // crater. Preserve every direction before the blast swell is merged.
+    if (shot && bone <= B.chest) this.bore(shot, Math.min(shot.trackLimit ?? Infinity, lerp(0.19, 0.105, range) * size),
+      lerp(0.018, 0.011, range) * size);
+    if (_hit.boreDepth && on.batchOrganTracks) {
+      on.batchOrganTracks(true);
+      this.volleys.add(on);
+    }
     _hit.reach = lerp(t.pelletMerge, 0, Math.min(1, range * 2));
     this.cut(on, radius > 0.024 ? WoundKind.crater : WoundKind.hole, bone, point, dir, radius, lerp(0.09, 0.04, range), lerp(1, 0.35, range), 0, undefined, surface);
     _hit.reach = 0;
@@ -698,7 +736,7 @@ export class WoundPlanner {
       this.cut(char, WoundKind.graze, bone, point, this.inward(info, char.bones, bone, point, _n), lerp(0.05, 0.12, clamp(severity, 0, 1)) * size, 0.03, 0.4);
       if (!machine) this.strain(char, info, bone, d.amount * (d.type === 'crush' ? 2 : 1), size);
     } else if (d.type === 'pellet' || isShotgunSource(d.source)) {
-      const load = this.pellet(char, bone, point, d.dir, size, d.from, d.surface);
+      const load = this.pellet(char, bone, point, d.dir, size, d.from, d.surface, !machine && isHumanoidRig(info.rig) ? d : undefined);
       if (!machine) this.strain(char, info, bone, d.amount * load, size, !!d.surface);
       if (!machine) this.pelletCavity(char, info, d, bone, point, size);
     } else {
@@ -755,8 +793,17 @@ export class WoundPlanner {
     h.bone = bone;
   }
 
+  // Independent of temporary cavitation, its body budget and the swell centres.
+  private readonly volleys = new Set<Flesh>();
+
+  private finishVolleys(): void {
+    for (const body of this.volleys) body.batchOrganTracks!(false);
+    this.volleys.clear();
+  }
+
   /** The pellets kept since the last call, as their blasts' swells (`pelletCavity`). Gore runs it once a frame. */
   flushPellets(): void {
+    this.finishVolleys();
     for (let b = 0; b < this.blastCount; b++) {
       const blast = this.blasts[b]!;
       const on = blast.on!;
@@ -798,6 +845,7 @@ export class WoundPlanner {
 
   /** Pending pellets belong to the original skeleton until the end of this frame. */
   forgetPellets(on: Flesh, mask?: Uint8Array): void {
+    if (this.volleys.delete(on)) on.batchOrganTracks!(false);
     for (let b = 0; b < this.blastCount; b++) {
       const blast = this.blasts[b]!;
       if (blast.on !== on) continue;
@@ -820,6 +868,7 @@ export class WoundPlanner {
 
   /** Pellets kept for a swell are dropped (gore's `clear`). */
   clearPellets(): void {
+    this.finishVolleys();
     for (let b = 0; b < this.blastCount; b++) { this.blasts[b]!.on = null; this.blasts[b]!.info = null; }
     this.blastCount = 0;
   }

@@ -20,6 +20,8 @@ import { rand, TAU } from '../core/math';
 import type { CharacterInstance, Ctx, DamageInfo } from '../core/contracts';
 import type { Enemy } from './Enemy';
 import { PlateTether } from './plateTether';
+import { carryMetalCuts, metalSource, pierceMetal, refitMetal, resetMetal } from './metalBore';
+import { clearDecalAnchor } from '../render/Decals';
 
 export interface PlatePaint {
   body: number;
@@ -599,6 +601,7 @@ export class PlateDebris {
       mesh.visible = false;
       this.finish?.forget(mesh);
       this.shatter(plate, dir);
+      resetMetal(mesh);
       return;
     }
 
@@ -644,7 +647,8 @@ export class PlateDebris {
     const helmet = isHelmetPlate(spec);
     const count = helmet ? (Math.random() < 0.5 ? 2 : 3) : 2 + Math.floor(Math.random() * 3);
     const bake = helmet && mesh.geometry.userData.helmetShards;
-    const lostLens = spec.shape === 'helmet' && mesh.geometry.drawRange.count === mesh.geometry.userData.lensStart;
+    const shell = metalSource(mesh) ?? mesh.geometry;
+    const lostLens = spec.shape === 'helmet' && shell.drawRange.count === shell.userData.lensStart;
     const shards = bake ? bakedHelmetShards(bake, count) : plateShards(spec, count, lostLens);
     const mat = plateMaterial(this.ctx);
 
@@ -653,9 +657,9 @@ export class PlateDebris {
     let sz = this.scale.z || 1;
 
     // For worn props or custom meshes whose geometry bounds differ from spec.size, adapt shard scale gently.
-    if (!bake && plate.worn && mesh.geometry?.getAttribute('position')) {
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      const bb = mesh.geometry.boundingBox;
+    if (!bake && plate.worn && shell?.getAttribute('position')) {
+      if (!shell.boundingBox) shell.computeBoundingBox();
+      const bb = shell.boundingBox;
       if (bb && !bb.isEmpty()) {
         bb.getSize(this.boxSize);
         const [sw, sh] = spec.size;
@@ -678,6 +682,7 @@ export class PlateDebris {
       shardMesh.position.copy(this.pos).add(this.offset);
       shardMesh.quaternion.copy(this.quat);
       shardMesh.scale.set(sx, sy, sz);
+      carryMetalCuts(mesh, this.scale, shardMesh, variant.offset);
       shardMesh.visible = true;
       this.ctx.render.scene.add(shardMesh);
 
@@ -896,6 +901,7 @@ export class PlateDebris {
       this.tetherCount--;
     }
     if (!f.pooled) this.finish?.forget(f.mesh);
+    resetMetal(f.mesh);
     f.mesh.removeFromParent();
     f.mesh.scale.setScalar(1);
     f.mesh.visible = true;
@@ -1090,6 +1096,7 @@ function acquireDeformCache(mesh: THREE.Mesh): DeformCache | null {
  * Safe to call on undamaged plates or plates whose geometry was never deformed.
  */
 export function resetPlateDeform(mesh: THREE.Mesh): void {
+  resetMetal(mesh);
   const cache = deformCaches.get(mesh);
   cache?.finish?.forget(mesh);
   if (cache && mesh.geometry === cache.deformGeo) {
@@ -1097,6 +1104,15 @@ export function resetPlateDeform(mesh: THREE.Mesh): void {
   }
   if (mesh.userData.deformed) mesh.userData.deformed = false;
   if (mesh.userData.plateHits) mesh.userData.plateHits = 0;
+}
+
+/** Call only for a round that actually passes the armour. Use the line before the plate tips or flies off. */
+export function piercePlate(plate: Plate, point: THREE.Vector3, dir: THREE.Vector3, damage: DamageInfo): void {
+  const mesh = plate.mesh;
+  if (!pierceMetal(mesh, point, dir, damage)) return;
+  // A flat opaque impact stamp or a lifted paint chip would bridge the new opening.
+  clearDecalAnchor(mesh);
+  deformCaches.get(mesh)?.finish?.forget(mesh);
 }
 
 /**
@@ -1115,8 +1131,9 @@ export function plateContact(
   if (Math.abs(mesh.matrixWorld.determinant()) < 1e-10) return false;
   _defInv.copy(mesh.matrixWorld).invert();
   outLocalPoint.copy(worldPoint).applyMatrix4(_defInv);
-  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-  const bb = mesh.geometry.boundingBox;
+  const shell = metalSource(mesh) ?? mesh.geometry;
+  if (!shell.boundingBox) shell.computeBoundingBox();
+  const bb = shell.boundingBox;
   if (bb && !bb.isEmpty()) {
     // Clamp into the plate's bounds so impacts slightly outside the chamfer still land cleanly on the plate face.
     outLocalPoint.x = Math.max(bb.min.x * 0.92, Math.min(bb.max.x * 0.92, outLocalPoint.x));
@@ -1163,6 +1180,8 @@ export function deformPlateLocal(
   damage: PlateImpactInfo,
   debris?: PlateDebris,
 ): boolean {
+  const shell = metalSource(mesh);
+  if (shell) mesh.geometry = shell;
   const cache = acquireDeformCache(mesh);
   if (!cache) return false;
 
@@ -1357,11 +1376,12 @@ export function deformPlateLocal(
     if (colAttr) colAttr.needsUpdate = true;
     if (lensStart !== undefined) toCreasedNormals(geo, 0.85);
     else updatePackedNormals(geo);
-    if (debris?.finish && geo.userData.shellFinish && cache.baseCol) {
+    if (!shell && debris?.finish && geo.userData.shellFinish && cache.baseCol) {
       cache.finish = debris.finish;
       cache.finish.strike(mesh, localPoint, _defLocalN, cache.baseCol, material ?? mesh.material);
     }
   }
+  if (shell) refitMetal(mesh);
   return changed;
 }
 
@@ -1388,8 +1408,9 @@ export function bucklePlate(
   const frac = maxHp > 0 ? Math.max(0, Math.min(1, plate.hp / maxHp)) : 0.5;
   const wear = 1 - frac;
 
-  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-  const bb = mesh.geometry.boundingBox;
+  const shell = metalSource(mesh) ?? mesh.geometry;
+  if (!shell.boundingBox) shell.computeBoundingBox();
+  const bb = shell.boundingBox;
   let offX = 0;
   let offY = 0;
   if (bb && !bb.isEmpty()) {

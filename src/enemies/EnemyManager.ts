@@ -18,7 +18,8 @@ import { chance, clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
 import { mountOfVehicle, PlayerSense, type AiWorld } from './aiWorld';
 import { SPOIL } from './reactions';
-import { bucklePlate, deformPlateLocal, isHelmetPlate, plateContact, PlateDebris, plateGeometry, plateMaterial, resetPlateDeform, type Plate, type PlateSpec } from './armor';
+import { bucklePlate, deformPlateLocal, isHelmetPlate, piercePlate, plateContact, PlateDebris, plateGeometry, plateMaterial, resetPlateDeform, type Plate, type PlateSpec } from './armor';
+import { isBlunt } from '../weapons/mattock';
 import { shout } from './attacks';
 import { finishAttack, thinkAttacks, thinkBehaviours, tickAttack, type Behaviour } from './brain';
 import { fearsFire } from './behaviours';
@@ -652,6 +653,7 @@ export class EnemyManager implements EnemySystem {
         get helmet() { return isHelmetPlate(plate.spec); },
         get mesh() { return plate.mesh; },
         get hp() { return plate.hp; },
+        pierce(point, d) { piercePlate(plate, point, d.dir, d); },
         contact(worldPoint, worldDir, outLocalPoint, outLocalNormal) {
           if (plate.hp <= 0 || !plate.mesh.visible) return false;
           plateContact(plate, worldPoint, worldDir, outLocalPoint, outLocalNormal);
@@ -690,6 +692,9 @@ export class EnemyManager implements EnemySystem {
             armourHit(cls, plate.hp, d.amount, d.amount, shred, d.load, _corpsePlateWear);
             wear = _corpsePlateWear.wear;
             through = _corpsePlateWear.through;
+          }
+          if (through > 0 && (d.type === 'bullet' || d.type === 'pellet') && !isBlunt(d.load) && !d.vaporize) {
+            piercePlate(plate, d.point, d.dir, d);
           }
           plate.hp -= wear;
           const broken = plate.hp <= 0;
