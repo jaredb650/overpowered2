@@ -247,11 +247,11 @@ export function hook(k: Kit, x: number, y: number, z: number, size: number, axis
   put(0, -size * 0.7);
   // The bowl: a three-quarter circle of radius `size / 2` to the +u side of the shank's foot.
   const R = size * 0.5;
-  for (let i = 0; i <= 10; i++) {
-    const a = Math.PI + (i / 10) * Math.PI * 1.25;
+  for (let i = 0; i <= 8; i++) {
+    const a = Math.PI + (i / 8) * Math.PI * 1.25;
     put(R + Math.cos(a) * R, -size * 0.7 + Math.sin(a) * R);
   }
-  k.geo.use(mat).tint(TONE.steel[0], TONE.steel[1], TONE.steel[2]).tube(pts, r, 8);
+  k.geo.use(mat).tint(TONE.steel[0], TONE.steel[1], TONE.steel[2]).tube(pts, r, 6);
   k.geo.tint(1);
 }
 

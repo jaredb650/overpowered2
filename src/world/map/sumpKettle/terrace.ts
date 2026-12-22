@@ -101,9 +101,9 @@ function ledge(k: Kit): void {
   // Low gold along the ledge, and deeper amber in the walk under it.
   for (let i = 0; i < 12; i++) {
     const [x, , z] = ring(i * 30 + 7.5, 31, 0);
-    k.light(x, y + 2.4, z, GLOW.gold, 26, 11);
+    k.light(x, y + 2.4, z, GLOW.gold, 24, 8);
     const [ux, , uz] = ring(i * 30 + 15, 32.3, 0);
-    k.light(ux, 4.6, uz, GLOW.amber, 42, 13);
+    k.light(ux, 4.6, uz, GLOW.amber, 34, 8);
   }
 }
 
