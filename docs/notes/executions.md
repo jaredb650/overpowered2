@@ -2637,6 +2637,11 @@ The hand opens across the body, winds past the left shoulder and cuts back throu
 On each blow the player shifts weight before the hand reverses and keeps moving through contact.
 The severed head carries the last facial damage with it. Control returns at 2.4 s.
 
+At the cut, `bloodChop` opens a splash behind the collar and fans drops along the hand. The scene sets
+the launch speed. `Gore.backhandChop` starts the head tumbling sideways at 24 rad/s. The cut leads
+and the crown rolls back against the strike. A 0.78 s jet on the loose neck replaces the straight trail.
+`SpurtField` interpolates its direction between frames to keep the coil round even at low frame rates.
+
 The sandbox id remains `backhand`. This is an ordinary front-facing execution for standing and kneeling
 targets with an intact head. Dedicated weapon scenes retain their usual priority.
 

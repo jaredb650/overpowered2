@@ -197,6 +197,35 @@ function burstStreaks(
   }
 }
 
+/** The backhand sweeps across the neck. Put the opening splash just beyond the collar so it clears
+ * the glove and the camera's near fade, then let the head break free of the cloud. */
+export function bloodChop(core: FxCore, at: THREE.Vector3, across: THREE.Vector3): void {
+  const { x, y, z } = at;
+  const { x: dx, z: dz } = across;
+  const scale = bloodPuffMult('limb');
+  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), core.wallAlong(x, y, z, dx, 0, dz), BLOOD_TONE.arterial);
+  const cx = x + dz * 0.23 + dx * 0.075, cz = z - dx * 0.23 + dz * 0.075;
+  b.splash(cx, y + 0.065, cz, dx * 1.7, 0.9, dz * 1.7, 0.31 * scale, 0.32, 6, 1);
+  b.splash(cx, y + 0.035, cz, -dx * 2.6, 0.35, -dz * 2.6, 0.21 * scale, 0.26, 8, 0.94);
+  b.setTone(BLOOD_TONE.wound);
+  b.puff(cx, y + 0.075, cz, dx * 0.55, 0.9, dz * 0.55, 0.26 * scale, 0.4, 5, 0.95);
+  b.mist(cx, y + 0.06, cz, dx * 5.5, 0.55, dz * 5.5, 0.155 * scale, 0.24, 7, 0.95);
+  // Flecks off the leading edge and a shorter back-splash. Give the fastest drops a head start
+  // so the fan is already open on the contact frame.
+  for (let i = 0; i < 46; i++) {
+    const speed = i < 32 ? rand(2.2, 9.5) : rand(-5.5, -1.25);
+    const depth = rand(-0.5, 2.3);
+    const vx = dx * speed + dz * depth, vz = dz * speed - dx * depth;
+    const vy = rand(-1.45, 2.8);
+    const lead = rand(0.004, 0.028);
+    const half = rand(0.003, 0.011);
+    b.setTone(i % 3 ? BLOOD_TONE.arterial : BLOOD_TONE.venous);
+    const l = b.add(x + vx * lead, y + 0.045 + vy * lead, z + vz * lead, vx, vy, vz,
+      half, rand(0.002, 0.007), rand(2.5, 7));
+    if (i % 6 === 0) core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE);
+  }
+}
+
 const stabAxis = new THREE.Vector3();
 const stabSide = new THREE.Vector3();
 

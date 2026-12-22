@@ -1300,6 +1300,8 @@ export interface FxSystem extends GameSystem {
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Short spurt on entry or withdrawal. The blade points inward. A scene can aim the jet past the hands with `out`. */
   bloodStab?(position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void;
+  /** Flat burst along the knife hand, with a short cloud behind the cut. */
+  bloodChop?(position: THREE.Vector3, across: THREE.Vector3): void;
   /** Bullet-hit puff of blood. */
   bloodHit(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Hanging red mist. */

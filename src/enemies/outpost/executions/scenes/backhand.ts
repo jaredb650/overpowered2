@@ -183,7 +183,6 @@ const backhand: ExecScene = {
     { t: SECOND + 0.186, sound: 'exec_spear_gurgle', at: 'head', volume: 0.55, cutAt: CHOP },
     { t: CHOP - 0.066, sound: 'exec_spear_chop2_woosh', pitch: 1.15 }, { t: CHOP, call: 'decapitate' },
     { t: CHOP, sound: 'katana_behead', at: 'throat' }, { t: CHOP, shake: 0.31 },
-    { t: CHOP, blood: 'throat', amount: 1.4, dir: [1, 0.14, -0.1] },
   ],
   hooks: {
     begin: prepare,

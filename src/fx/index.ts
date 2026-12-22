@@ -19,7 +19,7 @@ import { EmitterPool } from './emitters';
 import { hot, hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
 import {
-  bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray, bloodStab,
+  bloodChop, bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray, bloodStab,
   flurryPieceLand, flurryReleasePuff, flurryRibbonStain, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray,
 } from './recipes/blood';
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
@@ -284,6 +284,10 @@ class Fx implements FxSystem {
 
   bloodStab(position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void {
     bloodStab(this.core, position, into, out);
+  }
+
+  bloodChop(position: THREE.Vector3, across: THREE.Vector3): void {
+    bloodChop(this.core, position, across);
   }
 
   bloodHit(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void {
