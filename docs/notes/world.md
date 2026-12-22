@@ -672,3 +672,17 @@ stage that dresses them. The dressing adds one collider (the crew's fuel tank, d
 - **The Kettle's roof.** Eight great mains hang between the return bells, over the top of the hologram's band (`HOLOGRAM.y1`) and 32 degrees
   or more off both brakes, with bodies stored under them. Keep new roof work out of that band: the 48 cities are drawn in it.
 - **Words** in `Stencil` are free text, drawn once to a 2048 px sheet when the map loads.
+
+## Broken buildings: what they cost to draw
+
+Standing walls are drawn in batches (`destruction.ts`, one mesh per 256 m chunk and material). A wall that cracks or falls gets
+meshes of its own, and a demolished Badlands leaves over 1,000 of them. Pieces that have been left alone for 1.5 s
+(`WRECK_REST_SECONDS`) go back into shared pages (`wreckBatch.ts`): 64 m chunks, one list per material and shadow setting, at
+most 24,000 vertices to a page, and at most one group of 48 pieces merged every quarter second, so a collapse never pays for it
+in one frame.
+
+- `touchPiece(node)` must be called before a piece changes shape, colour or place. It takes the piece out of its page at once and
+  starts the 1.5 s again. `promoteNodeFromBatch` does it for every hit.
+- `retirePiece(node)` is for a piece that is gone for good: it also frees its buffers on the graphics card.
+- Glass and burning pieces are never merged.
+- `manager.wreckStats` gives the loose pieces, the merged ones and the pages.
