@@ -63,7 +63,7 @@ export function tin(g: Geo, w: number, h: number, t: number, c: Dye, seed = 1): 
 
 /** Mud brick under old limewash: rounded edges, a face that is never quite flat, and corners where the wash has come off the bricks. */
 export function mud(g: Geo, w: number, h: number, t: number, c: Dye, seed = 1, bare = 0.5): void {
-  const rand = mulberry32(seed), nu = max(2, round(w / 0.7)), nv = max(2, round(h / 0.7)), soft = min(0.09, t * 0.5);
+  const rand = mulberry32(seed), nu = max(2, round(w / 0.42)), nv = max(2, round(h / 0.27)), soft = min(0.09, t * 0.5);
   for (const s of [1, -1]) {
     const depth = Array.from({ length: (nu + 1) * (nv + 1) }, (_, k) => {
       const i = k % (nu + 1), j = floor(k / (nu + 1));
@@ -71,7 +71,7 @@ export function mud(g: Geo, w: number, h: number, t: number, c: Dye, seed = 1, b
     });
     const at = (i: number, j: number) => [((i / nu) * 2 - 1) * (w - (j === nv ? soft * 0.4 : 0)), ((j / nv) * 2 - 1) * h, s * (t - depth[j * (nu + 1) + i]!)] as const;
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
-      const v = (0.88 + rand() * 0.14) * (j === 0 ? 0.74 : 1);
+      const v = (0.93 + rand() * 0.07) * min(1, 0.76 + 0.09 * j);
       g.tint(c[0] * v, c[1] * v, c[2] * v);
       const [a, b, d, e] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
       if (s > 0) { g.tri(...a, ...b, ...d); g.tri(...a, ...d, ...e); } else { g.tri(...b, ...a, ...d); g.tri(...a, ...e, ...d); }
