@@ -2,7 +2,7 @@
  * The Quiver: four carbon launch tubes held in ceramic yokes. The tracker on the left flank shows the payload,
  * ammunition and marks. Each tube loads from the front on its own push.
  *
- * Mod support (`quiverParts.ts`): all 16 Quiver mods across 7 slots — six-tube pod (`twin` / `comb` / `ring`), 24-cell
+ * Mod support (`quiverParts.ts`, `quiverParts2.ts`): all 33 Quiver mods across 9 slots — six-tube pod (`twin` / `comb` / `ring`), 24-cell
  * micro-missile pod, MANPADS SAM total model conversion, 4 warhead nose & flank kits, MIRV bus, 2 seeker sights, 3 motors,
  * overcharge capacitor bank, and 2 helix muzzle assemblies.
  *
@@ -16,6 +16,7 @@ import type { Mesher } from '../kit/mesher';
 import { circle, curve, poly, rect, type V2 } from '../kit/shapes';
 import { screwX } from '../kit/details';
 import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
+import type { ModId } from '../../../core/gameplay';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { pullTrigger } from './common';
@@ -216,6 +217,8 @@ function buildQuiver(kit: Kit, kind: SixKind): Model {
       loiterLed: [0xffb020, 1.6],
       mirvLed: [0xff9020, 1.8],
       abLed: [0x48e0ff, 1.8],
+      gravLed: [0xff7a1e, 2.6], arcLed: [0x6ef2ff, 2.2], pilotLed: [0xff8a30, 2.4], ringLed: [0xffc24a, 1.8], lineLed: [0xffc24a, 1.8],
+      skimLed: [0x50ff60, 1.6], chainLed: [0xff9020, 1.8], volleyLed: [0xff4a28, 1.9], wireLed: [0x40d8ff, 1.8], radarLed: [0x50ff60, 1.8],
     },
     screens: { locks: [96, 70] },
   });
@@ -243,6 +246,11 @@ function buildQuiver(kit: Kit, kind: SixKind): Model {
 /** Tubes still loaded: they empty in firing order, so tube `i` holds a round while `i` is at or past the spent ones. */
 const loaded = (a: Anim, i: number) => i >= a.magSize - a.mag;
 
+/** The second batch's payload codes on the side screen. */
+const PAYLOAD = {
+  quiverThermo: 'TB', quiverNapalm: 'NP', quiverArc: 'EL', quiverCryo: 'CR', quiverGravity: 'GR', quiverAcid: 'AC',
+} as const;
+
 function readout(a: Anim): void {
   const s = a.model!.screens.locks;
   if (!s) return;
@@ -266,8 +274,9 @@ function readout(a: Anim): void {
   g.textBaseline = 'top';
 
   // A small payload code remains readable behind the sight, even with the nose buried.
-  const code = mods?.has('quiverTandem') ? 'AP' : mods?.has('quiverCluster') ? 'CL'
+  let code = mods?.has('quiverTandem') ? 'AP' : mods?.has('quiverCluster') ? 'CL'
     : mods?.has('quiverFuse') ? 'DL' : mods?.has('quiverFlechette') ? 'FL' : 'HE';
+  if (code === 'HE' && mods) for (const id in PAYLOAD) if (mods.has(id as ModId)) code = PAYLOAD[id as keyof typeof PAYLOAD];
   g.fillText(code, 67, 4);
   g.fillRect(7, 26, 82, 1);
   if (isSam) {
@@ -581,6 +590,7 @@ export function quiverDef(kit: Kit, kind: SixKind = sixKind()): ViewDef {
           { part: 'sightMount', x: sixMount.painterX, y: sixMount.painterY },
           { part: 'deckMount', y: sixMount.top },
           { part: 'ordMount', x: sixOrd.x, y: sixOrd.y },
+          { part: 'feedMount', x: -sixOrd.x, y: sixOrd.y },
         ],
       },
       quiverMicro: {
@@ -588,6 +598,7 @@ export function quiverDef(kit: Kit, kind: SixKind = sixKind()): ViewDef {
         hides: 'boxUnit',
         alsoMoves: [
           { part: 'ordMount', x: ORD_MOUNT_SHIFT.micro.x, y: ORD_MOUNT_SHIFT.micro.y },
+          { part: 'feedMount', x: -ORD_MOUNT_SHIFT.micro.x, y: ORD_MOUNT_SHIFT.micro.y },
         ],
       },
       quiverSam: {
@@ -597,6 +608,7 @@ export function quiverDef(kit: Kit, kind: SixKind = sixKind()): ViewDef {
         alsoMoves: [
           { part: 'deckMount', y: MOUNT.sam.top },
           { part: 'ordMount', x: ORD_MOUNT_SHIFT.sam.x, y: ORD_MOUNT_SHIFT.sam.y },
+          { part: 'feedMount', x: -ORD_MOUNT_SHIFT.sam.x, y: ORD_MOUNT_SHIFT.sam.y },
         ],
       },
       // Warheads (`ammo` slot — flank ordnance module + pod-adapted warhead noses on rounds).
@@ -618,6 +630,24 @@ export function quiverDef(kit: Kit, kind: SixKind = sixKind()): ViewDef {
       // Helix (`helix` slot — forward muzzle vortex synchronizer or proximity programmer arch).
       quiverBraid: { part: 'braidBox', also: ['braidSix', 'braidMicro', 'braidSam'] },
       quiverAirburst: { part: 'airburstBox', also: ['airburstSix', 'airburstMicro', 'airburstSam'] },
+      quiverRing: { part: 'ringBox', also: ['ringSix', 'ringMicro', 'ringSam'] },
+      quiverLine: { part: 'lineBox', also: ['lineSix', 'lineMicro', 'lineSam'] },
+      // The second batch (quiverParts2.ts): six more warheads, two motors, two sights, a bus, a trigger, a loader and two vents.
+      quiverThermo: { part: 'ordThermo', also: warheadAlso('thermo') },
+      quiverNapalm: { part: 'ordNapalm', also: warheadAlso('napalm') },
+      quiverArc: { part: 'ordArc', also: warheadAlso('arc') },
+      quiverCryo: { part: 'ordCryo', also: warheadAlso('cryo') },
+      quiverGravity: { part: 'ordGravity', also: warheadAlso('gravity') },
+      quiverAcid: { part: 'ordAcid', also: warheadAlso('acid') },
+      quiverSkim: { part: 'modSkim' },
+      quiverRam: { part: 'ramBox', also: ['ramSix', 'ramMicro', 'ramSam'] },
+      quiverWire: { part: 'modWire' },
+      quiverRadar: { part: 'modRadar' },
+      quiverChain: { part: 'chainBus' },
+      quiverVolley: { part: 'modVolley' },
+      quiverFeed: { part: 'modFeed' },
+      quiverScorch: { part: 'scorchBox', also: ['scorchSix', 'scorchMicro', 'scorchSam'] },
+      quiverKicker: { part: 'kickerBox', also: ['kickerSix', 'kickerMicro', 'kickerSam'] },
     },
     recoil: { back: 0.045, lift: 0.01, pitch: 0.04, yaw: 0.012, roll: 0.02, omega: 30, zeta: 0.55 },
     right: { socket: 'gripR', pose: HANDS.grip },

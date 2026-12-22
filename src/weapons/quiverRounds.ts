@@ -2,7 +2,7 @@
  * Special Quiver missile flight, guidance, fuzing, warheads, MIRV bus splitting, delayed-fuse lodging & ragdoll thrust,
  * and helix endings (Braid charge, Air burst).
  *
- * `Projectiles.ts` delegates Quiver-tagged rockets (`p.quiver.active`) here so all 16 mods stay modular, pooled,
+ * `Projectiles.ts` delegates Quiver-tagged rockets (`p.quiver.active`) here so every mod stays modular, pooled,
  * allocation-free in hot paths, and bounded by hard caps (especially MIRV x Cluster and Delayed Fuse lodging).
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -15,11 +15,15 @@ import type { GoreRegion } from '../characters/rig';
 import type { Combat } from './Combat';
 import type { Projectile } from './Projectiles';
 import { TUNING } from './data';
-import { retarget, turnToward, weave } from './swarm';
+import { retarget, turnToward } from './swarm';
 import {
-  HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, charged, clearQuiverRound, flyingKind, isNanoRound, quiverSpecial, samFirst,
-  type QuiverRound,
+  HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, WARHEAD_SOURCE, charged, clearQuiverRound, emptyRound, flyingKind, isNanoRound, quiverSpecial,
+  ramBodies, samFirst, type QuiverRound,
 } from './quiverMods';
+import {
+  burstOf, burstWarhead, clearRun, endBraid, endRing, endSky, endStep, jumboBlast, jumboPlaces, pickUnder, ramThrough, sendNails, upthrust,
+  walkTrail, type Burst,
+} from './quiverEndings';
 
 declare module '../core/contracts' {
   interface GoreSystem {
@@ -37,6 +41,14 @@ export const QPHASE = {
   circle: 2,
   dive: 3,
   lodged: 4,
+  /** Cordon: opening out from the point to its place on the ring. */
+  open: 5,
+  /** Procession: going on past the point to its own step. */
+  walk: 6,
+  /** Loiter on a right click: turning over the point until somebody comes. */
+  hover: 7,
+  /** Ground runner: down on the floor and running. */
+  skim: 8,
 } as const;
 export type QuiverPhase = (typeof QPHASE)[keyof typeof QPHASE];
 
@@ -80,12 +92,22 @@ export interface QuiverState {
   lodgeWobble: number;
   /** Cached missile travel unit direction for Tandem/Flechette/Braid/Airburst. */
   lastDir: THREE.Vector3;
+  /** Ram motor: men it may still go through. */
+  rams: number;
+  /** Its ending let it live on (a Cordon opening, a fuse thrown in): whoever ended it must not. Read and cleared at once. */
+  stay: boolean;
+  /** It has already waited over its point (Loiter on a right click). */
+  waited: boolean;
+  /** Cordon: metres out to its place. Procession: metres still to walk. */
+  span: number;
+  /** Cordon: its place round the ring, radians. Procession: metres to its next puff. */
+  turn: number;
 }
 
 export function createQuiverState(): QuiverState {
   return {
     active: false,
-    round: { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 },
+    round: emptyRound(),
     phase: QPHASE.normal,
     timer: 0,
     prevLos: new THREE.Vector3(),
@@ -112,6 +134,11 @@ export function createQuiverState(): QuiverState {
     lodgeSparks: 0,
     lodgeWobble: 0,
     lastDir: new THREE.Vector3(0, 0, -1),
+    rams: 0,
+    stay: false,
+    waited: false,
+    span: 0,
+    turn: 0,
   };
 }
 
@@ -137,6 +164,9 @@ export function clearQuiverState(s: QuiverState): void {
   s.lodgeSparks = 0;
   s.lodgeWobble = 0;
   s.lastDir.set(0, 0, -1);
+  s.rams = 0;
+  s.stay = s.waited = false;
+  s.span = s.turn = 0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -180,7 +210,7 @@ const _childSpec: ProjectileSpec = {
   origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'rocket', team: 'player',
   damage: 55, source: 'quiver',
 };
-const _childRound: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: true, helix: 0, salvo: 0, salvoId: 0, share: 1 };
+const _childRound: QuiverRound = { ...emptyRound(), child: true };
 const _childExplosion: Omit<ExplosionSpec, 'team' | 'source'> = { radius: 3, damage: 55, kind: 'rocket' };
 
 /** Active nano rockets (`micro && child`), counted directly from `live` so Micro + MIRV stays within pool caps. */
@@ -256,6 +286,10 @@ export function initQuiverProjectile(ctx: Ctx, p: Projectile, spec: ProjectileSp
   qs.active = true;
   Object.assign(qs.round, src);
   if (p.velocity.lengthSq() > 1e-6) qs.lastDir.copy(p.velocity).normalize();
+  qs.rams = ramBodies(src);
+
+  // Ground runner: down onto the floor as soon as it is out of the tube. Not after an aircraft.
+  if (src.motor === MOTOR.skim && !p.helix && !src.child && !(p.target && samAirTarget(ctx, p.target))) qs.phase = QPHASE.skim;
 
   // Loiter motor: dumb-fired missiles climb and circle hunting for targets (within global cap).
   // With SAM fitted, climbs to a higher CAP orbit (`sam.loiterHeight`) hunting aircraft first, then vehicles & ground troops.
@@ -414,6 +448,28 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
   if (!qs.active) return false;
   const r = qs.round;
   // The motor's push is the caller's, once a frame for every round (`Projectiles.step`), before this steers.
+
+  // 0. Wire seeker: no mark of its own, so it goes where the shooter is looking now, braided or alone.
+  if (r.wire && !p.target && p.laser.on && !r.plunge && p.age >= p.steerDelay && (qs.phase === QPHASE.normal || qs.phase === QPHASE.skim)) {
+    if (p.helix) {
+      steerHelix(p, dt);
+      return true;
+    }
+    if (qs.phase === QPHASE.normal) {
+      _v1.subVectors(p.laser.at, p.position);
+      const d = _v1.length();
+      if (d > 1) {
+        turnToward(p.velocity, _v1.divideScalar(d), Math.max(QUIVER_MODS.wire.turn, r.sam ? p.velocity.length() / 14 : 0) * dt);
+        p.line.copy(p.velocity).normalize();
+      }
+      return true;
+    }
+  }
+
+  if (qs.phase === QPHASE.skim) {
+    skimAlong(ctx, p, dt);
+    return true;
+  }
 
   // 1. Loiter motor (climb -> circle & hunt -> dive). Runs before plain SAM PN so SAM + Loiter flies a high CAP orbit!
   if (r.motor === MOTOR.loiter && !p.helix) {
@@ -634,6 +690,77 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
   return false;
 }
 
+/**
+ * A braided salvo on the wire: the line it winds round turns toward the crosshair, and its point is wherever that is now. Every
+ * missile of the salvo turns alike, so the braid holds together.
+ */
+function steerHelix(p: Projectile, dt: number): void {
+  const h = p.helix!;
+  const r = p.quiver.round;
+  _v1.subVectors(p.position, p.helixOffset);
+  _v2.copy(p.laser.at);
+  if (r.helix === HELIX_END.airburst) _v2.y += r.motor === MOTOR.skim ? QUIVER_MODS.skim.burst : QUIVER_MODS.airburst.height;
+  else if (r.motor === MOTOR.loiter) _v2.y += QUIVER_MODS.hover.over;
+  _v2.sub(_v1);
+  const d = _v2.length();
+  if (d < 3) return;
+  turnToward(p.velocity, _v2.divideScalar(d), QUIVER_MODS.wire.helixTurn * dt);
+  const line = _v3.copy(p.velocity).normalize();
+  basisFrom(line, p.helixRight, p.helixUp);
+  p.line.copy(line);
+  h.reach = p.helixTravel + d - (r.helix === HELIX_END.ring || r.helix === HELIX_END.line ? 1.6 : 0);
+}
+
+/** Ground runner: along the floor under its mark, up over what it can clear, into what it cannot, and up at him from `pop` m out. */
+function skimAlong(ctx: Ctx, p: Projectile, dt: number): void {
+  const qs = p.quiver;
+  const S = QUIVER_MODS.skim;
+  if (p.age < p.steerDelay * 0.5) return;
+  const wire = qs.round.wire && !p.target && p.laser.on;
+  if (p.target && !p.target.alive) {
+    p.target = findSkimTarget(ctx, p);
+    if (!p.target) p.line.copy(p.velocity).setY(0).normalize();
+  }
+  const spd = Math.max(1, p.velocity.length());
+  const rate = Math.max(S.turn, p.turnRate, spd / 7) * dt;
+  if (p.target || wire) {
+    if (p.target) markPoint(p.target, _v1);
+    else _v1.copy(p.laser.at);
+    _v1.sub(p.position);
+    const flat = Math.hypot(_v1.x, _v1.z);
+    if (flat < S.pop + (p.target?.paintRadius ?? 0)) {
+      // Up and into him.
+      if (_v1.lengthSq() > 1e-6) turnToward(p.velocity, _v1.normalize(), rate * 2);
+      return;
+    }
+    _v1.y = 0;
+    _v1.divideScalar(flat);
+  } else {
+    _v1.set(p.line.x, 0, p.line.z);
+    if (_v1.lengthSq() < 1e-6) return;
+    _v1.normalize();
+  }
+  _v2.copy(p.position);
+  const under = rayDist(ctx, _v2, DOWN, 40);
+  let slope = Number.isFinite(under) ? clamp((S.height - under) * 0.55, -1.1, 0.8) : -0.6;
+  if (rayDist(ctx, p.position, _v1, S.look) < S.look) {
+    // Something in the way: over it if there is air 2.4 m up, else into it.
+    _v2.y += 2.4;
+    slope = rayDist(ctx, _v2, _v1, S.look + 1.5) >= S.look + 1.5 ? 1.2 : 0;
+  }
+  _v1.y = slope;
+  turnToward(p.velocity, _v1.normalize(), rate);
+}
+
+function findSkimTarget(ctx: Ctx, p: Projectile): MissileTarget | null {
+  const n = ctx.enemies.query(p.position, TUNING.quiver.retargetRange, _near) || 0;
+  _cands.length = 0;
+  for (let i = 0; i < n; i++) _cands.push(_near[i]!);
+  const best = retarget(p.position, p.velocity, _cands, TUNING.quiver.retargetRange);
+  _cands.length = _near.length = 0;
+  return best;
+}
+
 function findSamTarget(ctx: Ctx, pos: THREE.Vector3, vel: THREE.Vector3): MissileTarget | null {
   _cands.length = 0;
   const v = ctx.enemies.vehicles;
@@ -808,18 +935,24 @@ export function preStepQuiver(
   const r = qs.round;
   qs.lastDir.copy(dir);
 
-  // 1. Helix Airburst / Braid convergence arrival check (`helixTravel >= helix.reach`).
-  if (p.helix && r.helix !== HELIX_END.plain && p.helixTravel >= p.helix.reach) {
-    if (r.helix === HELIX_END.airburst) {
-      detonateAirburst(ctx, combat, p, dir);
-      p.live = false;
-      return true;
-    }
-    if (r.helix === HELIX_END.braid) {
-      detonateBraid(ctx, combat, p, dir, undefined);
-      p.live = false;
-      return true;
-    }
+  // 0. A salvo that is already past its point: opening into a ring, walking on, or waiting over it.
+  if (qs.phase === QPHASE.open || qs.phase === QPHASE.walk || qs.phase === QPHASE.hover) {
+    stepSalvo(ctx, combat, p, len / Math.max(1e-3, p.velocity.length()));
+    return true;
+  }
+
+  // 1. A helix salvo at its point (`helixTravel >= helix.reach`). A bare one with nothing to do there flies on into what it was aimed at.
+  if (p.helix && p.helixTravel >= p.helix.reach && (r.helix !== HELIX_END.plain || r.plunge || (r.motor === MOTOR.loiter && !qs.waited))) {
+    if (r.plunge) plunge(ctx, p);
+    else if (r.motor === MOTOR.loiter && !qs.waited && !pickUnder(ctx, p.position, QUIVER_MODS.hover.sense, 0)) {
+      qs.waited = true;
+      qs.phase = QPHASE.hover;
+      qs.timer = QUIVER_MODS.hover.seconds;
+      qs.anchor.copy(p.position);
+      p.life = Math.max(p.life, qs.timer + 1);
+      ctx.audio?.play?.('quiver_lock', { position: p.position, volume: 0.6, pitch: 0.7 });
+    } else finishSalvo(ctx, combat, p, dir, undefined);
+    return true;
   }
 
   // 2. MIRV bus split: full-size (16 m / 0.55 s), micro nano easter egg (10 m / 0.42 s, pool-capped), SAM bus (28 m / 0.55 s).
@@ -921,7 +1054,10 @@ function splitMirvBus(
   const fan = nano ? M.nanoFan : M.fan;
   const lead = nano ? M.nanoLead : M.lead;
   const ripple = nano ? M.nanoRipple : M.ripple;
-  const turnRate = nano ? M.nanoTurnRate : samBus ? Math.max(p.turnRate * 0.9, 10) : M.turnRate;
+  // Nanos let go in a dive (Top attack, Loiter) have ten metres to turn in at full speed: they need a tighter circle for it.
+  const turnRate = nano ? (p.quiver.phase === QPHASE.dive ? Math.max(M.nanoTurnRate, speed / 2.6) : Math.max(M.nanoTurnRate, topSpeed / 5)) : samBus ? Math.max(p.turnRate * 0.9, 10)
+    // A faster bus (Sprint, Ram) throws faster children, which need a turn to match or they fly round their man for good.
+    : Math.max(M.turnRate, topSpeed / 7.2);
   const splitRef = nano ? M.nanoSplit : samBus ? M.samSplit : M.split;
   const share = nano ? M.nanoBudget / count : M.share;
 
@@ -969,6 +1105,10 @@ function splitMirvBus(
     _childRound.salvo = 0;
     _childRound.salvoId = 0;
     _childRound.share = 1;
+    _childRound.slot = 0;
+    _childRound.hops = 0;
+    _childRound.wire = false;
+    _childRound.plunge = false;
 
     const offset = nano ? 0.11 : samBus ? 0.34 : 0.22;
     _childSpec.origin.copy(p.position).addScaledVector(_right, ca * offset).addScaledVector(_up, sa * offset);
@@ -1124,6 +1264,8 @@ function checkSamProx(
     if (_v6.lengthSq() > 1e-6) _v6.normalize();
     else _v6.copy(dir);
     detonateFlechette(ctx, combat, p, _v6);
+  } else if (r.warhead > WARHEAD.flechette) {
+    burstWarhead(ctx, combat, burstOf(p, dir, undefined));
   }
   return 'detonated';
 }
@@ -1279,7 +1421,8 @@ function checkStandoff(
   const prox2 = prox * prox;
   for (let i = 0; i < n; i++) {
     const e = _near[i]!;
-    if (!e.alive || e === t) continue;
+    // A Ram motor's round goes through him first and bursts at the next.
+    if (!e.alive || e === t || (p.quiver.rams > 0 && !e.isBoss)) continue;
     _v6.subVectors(e.center, p.position);
     const along = _v6.dot(dir);
     if (along <= 0 || along > look) continue;
@@ -1334,7 +1477,7 @@ export function detonateQuiverCluster(ctx: Ctx, p: Projectile, dir: THREE.Vector
   else if (r.child) count = C.child;
   else count = charged(C.count, C.chargedCount, r.charge);
 
-  const scale = nano ? 0.35 : r.sam && !r.child ? 1.25 + r.charge * 0.2 : r.micro ? 0.55 + r.charge * 0.15 : r.child ? 0.72 : 1 + r.charge * 0.2;
+  const scale = nano ? 0.35 : r.sam && !r.child ? 2.4 + r.charge * 0.3 : r.micro ? 0.55 + r.charge * 0.15 : r.child ? 0.72 : 1 + r.charge * 0.2;
   ctx.fx?.ring?.(p.position, dir, nano ? '#ffe680' : '#ffb038', 3.4 * scale);
   ctx.fx?.sparks?.(p.position, dir, nano ? 10 : 22, nano ? '#fff2b0' : '#ffd478');
   ctx.fx?.smoke?.(p.position, 0xd4d8de, 1.8 * scale, nano ? 0.6 : 1.3);
@@ -1348,13 +1491,18 @@ export function detonateQuiverCluster(ctx: Ctx, p: Projectile, dir: THREE.Vector
   _bombletSpec.length = C.length * scale;
   _bombletSpec.width = C.width * scale;
   _bombletSpec.ripple = nano ? C.ripple * 0.65 : C.ripple;
-  _bombletSpec.blastRadius = C.radius * (nano ? 0.52 : r.micro ? 0.7 : 1);
-  _bombletSpec.damage = C.damage * (nano ? 0.42 : r.micro ? 0.6 : r.sam && !r.child ? 1.15 : 1);
+  _bombletSpec.blastRadius = C.radius * (nano ? 0.52 : r.micro ? 0.7 : r.sam && !r.child ? 1.45 : 1);
+  _bombletSpec.damage = C.damage * (nano ? 0.42 : r.micro ? 0.6 : r.sam && !r.child ? 1.5 : 1);
   // Steep downward approach (Top attack / Loiter): open a circular overhead carpet straight onto the target area!
   _bombletSpec.circular = _v2.y < -0.65;
   _bombletSpec.source = 'quiver_cluster';
   _bombletSpec.cosmetic = p.cosmetic;
   bombletCarpet(ctx, p.position, _v2, _bombletSpec);
+  if (r.sam && !r.child) {
+    // The jumbo's case goes with a bang of its own.
+    jumboBlast(ctx, p.position, 14);
+    ctx.audio?.play?.('tank_cannon', { position: p.position, volume: 0.9, pitch: 0.75 });
+  }
 }
 
 /** Flechette heads: small canister pop (no fireball!) + dense visible cone of severing dart tracers. */
@@ -1391,6 +1539,13 @@ export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: 
   _dartSpec.severMult = F.severMult;
   _dartSpec.tracer = 'flechette';
   _dartSpec.armorPiercing = true;
+
+  if (r.sam && !r.child) {
+    // The jumbo's hundred and thirty: poured over a third of a second, not all on one frame.
+    ctx.fx?.ring?.(from, line, '#ffd8a0', 7);
+    ctx.audio?.play?.('shotgun_fire', { position: from, volume: 1, pitch: 0.55 });
+    if (sendNails(combat, p, from, line, darts, 0.34, cone * 1.35, F.reach * 1.5, _dartSpec.damage)) return;
+  }
 
   // Aimed guarantee: up to `F.aimed` enemies inside the cone each receive a dart straight at them, its mark first.
   let aimed = 0;
@@ -1481,11 +1636,12 @@ export function detonateTandem(
   const chargeBoost = 1 + r.charge * 0.2;
   // The jet's amount on a vehicle. Armour raises it (`directDamage`, `TANDEM_ARMOUR_GAIN`); a boss, a jet or a site takes it as is.
   const vehicleDmg = T.damage * T.vehicle * vehicleScale * samMult * chargeBoost;
-  const reach = charged(T.reach, T.chargedReach, r.charge) * (nano ? 0.45 : r.micro ? 0.65 : r.sam && !r.child ? 1.25 : 1);
-  const maxBodies = nano ? 1 : r.micro ? (r.charge > 0.5 ? 2 : 1) : r.child ? 2 : charged(T.bodies, T.chargedBodies, r.charge);
+  const reach = charged(T.reach, T.chargedReach, r.charge) * (nano ? 0.45 : r.micro ? 0.65 : r.sam && !r.child ? T.samReach : 1);
+  const jumbo = r.sam && !r.child;
+  const maxBodies = nano ? 1 : r.micro ? (r.charge > 0.5 ? 2 : 1) : r.child ? 2 : jumbo ? T.samBodies : charged(T.bodies, T.chargedBodies, r.charge);
   const line = _v1.copy(dir).normalize();
   const origin = _v2.copy(p.position);
-  const fxScale = nano ? 0.36 : r.micro ? 0.55 : r.child ? 0.75 : r.sam ? 1.2 : 1;
+  const fxScale = nano ? 0.36 : r.micro ? 0.55 : r.child ? 0.75 : r.sam ? T.samFx : 1;
   const wallNormal = wall ? _wallNormal.copy(wall.normal) : null;
 
   // 1. Precursor visual flash at impact point (damage blast runs after the jet so it never kills/moves targets before the jet fires).
@@ -1503,7 +1659,7 @@ export function detonateTandem(
     ctx.world.objects?.damageExplosive(wall.collider, vehicleDmg * 0.6, 'quiver_tandem', origin);
     ctx.world.objects?.damageExplosivesInRadius(origin, 2.8, vehicleDmg * 0.6, 'quiver_tandem');
   }
-  const pierce = r.charge > 0.4 ? T.wall : 0;
+  const pierce = jumbo ? T.samWall : r.charge > 0.4 ? T.wall : 0;
   const jetLen = tandemJetLength(ctx, origin, line, reach, pierce, wall ? 0 : null, _farOut);
   const far = _farOut.far;
   if (!p.cosmetic && !hitVehicle) {
@@ -1580,8 +1736,8 @@ export function detonateTandem(
 
   // 4. Precursor splash blast at impact point (after jet hits so it never disrupts the jet).
   if (!p.cosmetic) {
-    _blastSpec.radius = T.radius * (nano ? 0.55 : r.micro ? 0.7 : 1);
-    _blastSpec.damage = T.blast * scale;
+    _blastSpec.radius = jumbo ? T.samRadius : T.radius * (nano ? 0.55 : r.micro ? 0.7 : 1);
+    _blastSpec.damage = jumbo ? T.samBlast : T.blast * scale;
     _blastSpec.kind = nano ? 'hellfireBullet' : 'shell';
     _blastSpec.source = 'quiver_tandem';
     _blastSpec.team = p.team;
@@ -1591,6 +1747,13 @@ export function detonateTandem(
     _blastSpec.ignoresCover = false;
     _blastSpec.normal = wallNormal ?? undefined;
     combat.explode(origin, _blastSpec);
+  }
+
+  if (jumbo) {
+    // A jet as long as a street: shock rings down the length of it, and the missile's own dome behind.
+    for (let d = 2; d < jetLen; d += 5) ctx.fx?.ring?.(_v3.copy(origin).addScaledVector(line, d), line, '#ffc070', 3.2 + d * 0.05);
+    jumboBlast(ctx, origin, 13);
+    ctx.audio?.play?.('tank_cannon', { position: origin, volume: 1, pitch: 0.8 });
   }
 
   // 5. The jet itself: a thick copper-white line that holds for a sixth of a second, from a hand's width before the
@@ -1665,16 +1828,22 @@ export function detonateBraid(
     return;
   }
 
+  if (r.warhead !== WARHEAD.plain) {
+    endBraid(ctx, combat, salvoBurst(p, dir, normal, true));
+    return;
+  }
+
   const line = _v1.copy(dir).normalize();
   const nearAt = _v2.copy(p.position);
   if (normal) nearAt.addScaledVector(normal, 0.15);
   const farAt = _v3.copy(p.position).addScaledVector(line, B.through);
-  const totalDmg = B.damage * Math.max(1, r.salvo) * r.share;
+  const totalDmg = B.damage * Math.max(1, r.salvo) * r.share * (1 + r.charge * 0.6);
 
   ctx.fx?.ring?.(nearAt, line, '#ff7722', B.radius * 2.1);
   ctx.fx?.ring?.(farAt, line, '#ffbb44', B.radius * 1.5);
   ctx.fx?.sparks?.(farAt, line, 36, '#ffcc66');
   ctx.render?.lights?.flash?.(nearAt, 0xff8830, 36, 36, 0.24);
+  if (r.sam) jumboBlast(ctx, nearAt, 26);
 
   if (p.cosmetic) return;
 
@@ -1716,8 +1885,28 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
   // A missile's share of a salvo (`QuiverRound.share`): eight micro missiles hit as hard as four plain ones; SAM = single heavy flak burst.
   const share = r.share;
   const samFlak = r.sam;
+  const low = r.motor === MOTOR.skim;
+  if (r.warhead === WARHEAD.fuse) {
+    lawnDart(ctx, p);
+    return;
+  }
   const from = _v1.copy(p.position);
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, from);
+  if (r.warhead !== WARHEAD.plain) {
+    const first = braidFirst(r.salvoId, p.cosmetic);
+    // The SAM's one missile is the whole salvo: four places' worth, from the one case.
+    for (let k = 0; k < (samFlak ? 4 : 1); k++) {
+      const b = salvoBurst(p, dir, undefined, false);
+      if (samFlak) {
+        b.slot = k;
+        b.count = 4;
+      }
+      endSky(ctx, combat, b, first && k === 0, samFlak ? 5 * b.power : Math.max(1, r.salvo) * b.power, low);
+    }
+    if (samFlak && r.warhead !== WARHEAD.thermo) jumboBlast(ctx, p.position, 16);
+    return;
+  }
+  if (samFlak) jumboBlast(ctx, from, 18);
 
   ctx.fx?.ring?.(from, DOWN, samFlak ? '#ff8828' : '#ff9938', A.radius * (samFlak ? 2.8 : 2.2));
   ctx.fx?.sparks?.(from, DOWN, samFlak ? 44 : 28, '#ffd478');
@@ -1752,7 +1941,9 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
   let aimed = 0;
   const maxAimed = samFlak ? A.aimed + 4 : A.aimed;
   const n = ctx.enemies.query(from, A.reach, _near) || 0;
-  const cosCone = Math.cos(A.cone + 0.08);
+  // A Ground runner's bursts waist high, so it sprays out and not down.
+  const cone = low ? QUIVER_MODS.skim.cone : A.cone;
+  const cosCone = Math.cos(cone + 0.08);
   for (let i = 0; i < n && aimed < maxAimed; i++) {
     const e = _near[i]!;
     if (!e.alive) continue;
@@ -1766,12 +1957,334 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
   }
   _near.length = 0;
 
-  const pellets = samFlak ? QUIVER_MODS.sam.airburstDarts : A.pellets;
+  const pellets = Math.round((samFlak ? QUIVER_MODS.sam.airburstDarts * 2 : A.pellets) * (1 + r.charge * 0.7));
   for (let i = 0; i < pellets; i++) {
-    randomInCone(DOWN, A.cone, _v3);
+    randomInCone(DOWN, cone, _v3);
     combat.fireRay(from, _v3, _dartSpec);
   }
   void dir;
+}
+
+const _salvo: Burst = {
+  warhead: 0, at: new THREE.Vector3(), dir: new THREE.Vector3(), normal: undefined, power: 1, size: 1, charge: 0, cosmetic: false, team: 'player',
+  slot: 0, count: 1,
+};
+const _salvoNormal = new THREE.Vector3();
+
+/**
+ * A helix salvo's missile as one of the endings' bursts (quiverEndings.ts): its share of the salvo, or with `whole` the lot. The
+ * pod does not come into it (eight micros are worth four plain ones); the SAM's one missile is every share, and bigger.
+ */
+function salvoBurst(p: Projectile, dir: THREE.Vector3, normal: THREE.Vector3 | undefined, whole: boolean): Burst {
+  const r = p.quiver.round;
+  const b = _salvo;
+  const hot = 1 + r.charge * 0.6;
+  b.warhead = r.warhead;
+  b.at.copy(p.position);
+  b.dir.copy(dir).normalize();
+  b.normal = normal ? _salvoNormal.copy(normal) : undefined;
+  b.power = (whole ? Math.max(1, r.salvo) * r.share : r.sam ? 1 : r.share) * hot;
+  b.size = (r.sam ? 1.5 : 1) * (1 + r.charge * 0.2);
+  b.charge = r.charge;
+  b.cosmetic = p.cosmetic;
+  b.team = p.team;
+  b.slot = r.slot;
+  b.count = Math.max(1, r.salvo);
+  return b;
+}
+
+/** Ends a helix salvo's missile at its point the way its charge says. It lives on (`stay`) where the ending is a further flight. */
+function finishSalvo(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3, normal: THREE.Vector3 | undefined): void {
+  const qs = p.quiver;
+  const r = qs.round;
+  qs.stay = false;
+  if (r.helix === HELIX_END.airburst) detonateAirburst(ctx, combat, p, dir);
+  else if (r.helix === HELIX_END.braid) detonateBraid(ctx, combat, p, dir, normal);
+  else if (r.helix === HELIX_END.ring) openRing(ctx, combat, p, dir);
+  else if (r.helix === HELIX_END.line) startWalk(ctx, combat, p, dir);
+  else {
+    p.helix = null;
+    // No charge fitted (it only waited over its point): each goes off as itself.
+    if (!endQuiverRound(ctx, combat, p, DOWN, undefined, null, EMPTY_LIVE)) combat.projectiles.explode(p, undefined);
+  }
+  if (!qs.stay) p.live = false;
+  qs.stay = false;
+}
+
+/** Turns the salvo over at the top of its climb: the same braid again, straight down. */
+function plunge(ctx: Ctx, p: Projectile): void {
+  const r = p.quiver.round;
+  const h = p.helix!;
+  r.plunge = false;
+  const depth = rayDist(ctx, p.position, DOWN, 90);
+  const over = r.helix === HELIX_END.airburst ? QUIVER_MODS.airburst.height
+    : r.helix === HELIX_END.ring ? QUIVER_MODS.ring.height : r.helix === HELIX_END.line ? QUIVER_MODS.line.height : 0;
+  h.reach = Math.max(1, (Number.isFinite(depth) ? depth : 30) - over);
+  h.startRadius = 0;
+  h.convergence = Math.min(h.convergence, h.reach * 0.6);
+  p.helixTravel = 0;
+  p.helixOffset.set(0, 0, 0);
+  p.helixRight.set(1, 0, 0);
+  p.helixUp.set(0, 0, -1);
+  p.velocity.set(0, -Math.max(46, p.velocity.length()), 0);
+  p.line.copy(DOWN);
+  ctx.fx?.ring?.(p.position, UP, '#ffcf80', 2.2);
+}
+
+/** Air burst + Delayed fuse: they turn over at the top and go down like darts, one a man, and burn in the floor or in him. */
+function lawnDart(ctx: Ctx, p: Projectile): void {
+  const r = p.quiver.round;
+  const mark = pickUnder(ctx, p.position, r.motor === MOTOR.skim ? 12 : 7, r.slot);
+  if (mark) _v4.subVectors(mark.center, p.position).normalize();
+  else {
+    const t = (r.slot / Math.max(1, r.salvo)) * Math.PI * 2 + 0.5;
+    _v4.set(Math.cos(t) * 0.35, -1, Math.sin(t) * 0.35).normalize();
+  }
+  ctx.fx?.ring?.(p.position, UP, '#ff9038', 2.6);
+  ctx.fx?.sparks?.(p.position, UP, 12, '#ffcc66');
+  ctx.audio?.play?.('quiver_fire', { position: p.position, volume: 0.6, pitch: 1.3 });
+  throwOn(p, _v4, 52, mark);
+}
+
+/** The missile flies on from where it is as an ordinary one, out of its braid: `speed` m/s along `dir`, after `mark` if there is one. */
+function throwOn(p: Projectile, dir: THREE.Vector3, speed: number, mark: MissileTarget | null): void {
+  const qs = p.quiver;
+  const r = qs.round;
+  p.helix = null;
+  r.helix = HELIX_END.plain;
+  r.wire = false;
+  r.motor = MOTOR.plain;
+  qs.phase = QPHASE.normal;
+  qs.stay = true;
+  qs.rams = 0;
+  p.velocity.copy(dir).multiplyScalar(speed);
+  p.line.copy(dir);
+  p.target = mark;
+  p.turnRate = mark ? 9 : 0;
+  p.steerDelay = 0;
+  p.weave = 0;
+  p.topSpeed = speed;
+  p.life = Math.max(p.life, 1.2);
+}
+
+/** Cordon: from the point out to its own place round it. */
+function openRing(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3): void {
+  const qs = p.quiver;
+  const r = qs.round;
+  const R = QUIVER_MODS.ring;
+  if (r.sam) {
+    if (r.warhead === WARHEAD.fuse) {
+      lawnDart(ctx, p);
+      return;
+    }
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
+    const b = salvoBurst(p, dir, undefined, false);
+    jumboPlaces(ctx, combat, b, true, 6, R.radius * 1.65, dir, 0.85 * b.power, 1.45);
+    return;
+  }
+  qs.stay = true;
+  qs.phase = QPHASE.open;
+  qs.timer = 0;
+  qs.turn = (r.slot / Math.max(1, r.salvo)) * Math.PI * 2 + 0.35;
+  qs.anchor.copy(p.position);
+  p.helix = null;
+  // Chest high round the point, whether it got there along the floor or from over it (Loiter).
+  const under = rayDist(ctx, qs.anchor, DOWN, 9);
+  qs.climbY = qs.anchor.y;
+  if (Number.isFinite(under)) qs.anchor.y += R.height - under;
+  _v4.set(Math.cos(qs.turn), 0, Math.sin(qs.turn));
+  qs.span = Math.max(0.6, clearRun(ctx, qs.anchor, _v4, R.radius));
+  p.velocity.copy(_v4).multiplyScalar(18);
+  p.life = Math.max(p.life, 1.5);
+  if (r.slot === 0) {
+    ctx.fx?.ring?.(qs.anchor, UP, '#ffcf80', R.radius * 2);
+    ctx.audio?.play?.('quiver_fire', { position: qs.anchor, volume: 0.7, pitch: 1.45 });
+  }
+}
+
+/** Procession: on past the point, flat along the floor, or along the wall if there is one in the way. */
+function startWalk(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3): void {
+  const qs = p.quiver;
+  const r = qs.round;
+  const L = QUIVER_MODS.line;
+  const flat = _v4.set(dir.x, 0, dir.z);
+  // Straight down (Top attack): the way it came from the shooter.
+  if (flat.lengthSq() < 0.05) flat.set(p.position.x - p.spawnOrigin.x, 0, p.position.z - p.spawnOrigin.z);
+  if (flat.lengthSq() < 1e-4) flat.set(0, 0, -1);
+  flat.normalize();
+  let steps = r.slot;
+  if (clearRun(ctx, p.position, flat, 2.6) < 1.7) {
+    // A wall: the walk goes both ways along it.
+    flat.set(-flat.z, 0, flat.x);
+    if (r.slot % 2 === 1) flat.negate();
+    steps = Math.ceil(r.slot / 2);
+  }
+  if (r.sam) {
+    if (r.warhead === WARHEAD.fuse) {
+      lawnDart(ctx, p);
+      return;
+    }
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
+    const b = salvoBurst(p, dir, undefined, false);
+    jumboPlaces(ctx, combat, b, false, 5, 6, flat, b.power, 1.45);
+    return;
+  }
+  qs.stay = true;
+  qs.phase = QPHASE.walk;
+  qs.timer = 0;
+  qs.turn = 0;
+  qs.span = clearRun(ctx, p.position, flat, steps * L.step);
+  p.helix = null;
+  p.velocity.copy(flat).multiplyScalar(L.speed);
+  p.line.copy(flat);
+  p.life = Math.max(p.life, 2);
+}
+
+/** One step of a salvo's missile that is past its point. */
+function stepSalvo(ctx: Ctx, combat: Combat, p: Projectile, dt: number): void {
+  const qs = p.quiver;
+  const r = qs.round;
+  qs.timer += qs.phase === QPHASE.hover ? -dt : dt;
+  if (qs.phase === QPHASE.hover) {
+    const H = QUIVER_MODS.hover;
+    const t = qs.timer * -H.spin + (r.slot / Math.max(1, r.salvo)) * Math.PI * 2;
+    const rad = r.sam ? 0.35 : H.radius;
+    p.position.set(qs.anchor.x + Math.cos(t) * rad, qs.anchor.y + Math.sin(t * 0.5) * 0.12, qs.anchor.z + Math.sin(t) * rad);
+    p.velocity.set(-Math.sin(t), 0.02, Math.cos(t)).multiplyScalar(8);
+    if (qs.timer > 0 && !pickUnder(ctx, qs.anchor, H.sense, 0)) return;
+    p.position.copy(qs.anchor);
+    qs.phase = QPHASE.normal;
+    // Over their heads when it goes: down is the way it was going.
+    finishSalvo(ctx, combat, p, DOWN, undefined);
+    return;
+  }
+  if (qs.phase === QPHASE.open) {
+    const R = QUIVER_MODS.ring;
+    const k = clamp(qs.timer / R.open, 0, 1);
+    const out = 1 - (1 - k) * (1 - k);
+    // A quarter turn on the way out, so it opens like a flower and not like a cross.
+    const t = qs.turn - (1 - out) * 1.2;
+    p.position.set(qs.anchor.x + Math.cos(t) * qs.span * out, qs.anchor.y + (qs.climbY - qs.anchor.y) * (1 - out), qs.anchor.z + Math.sin(t) * qs.span * out);
+    p.velocity.set(Math.cos(t), 0, Math.sin(t)).multiplyScalar(k < 0.75 ? 18 : -18);
+    if (qs.timer >= R.open + R.hang) placeOff(ctx, combat, p);
+    return;
+  }
+  const L = QUIVER_MODS.line;
+  const go = Math.min(qs.span, L.speed * dt);
+  p.position.addScaledVector(p.line, go);
+  qs.span -= go;
+  qs.turn -= go;
+  const under = rayDist(ctx, p.position, DOWN, 12);
+  if (Number.isFinite(under)) p.position.y += clamp(L.height - under, -16 * dt, 16 * dt);
+  p.velocity.copy(p.line).multiplyScalar(L.speed);
+  if (qs.turn <= 0) {
+    qs.turn = 1.2;
+    walkTrail(ctx, combat, p);
+  }
+  if (qs.span <= 0.01) placeOff(ctx, combat, p);
+}
+
+/** Its place reached: a Cordon's missile goes off inward, a Procession's where it stands. */
+function placeOff(ctx: Ctx, combat: Combat, p: Projectile): void {
+  const qs = p.quiver;
+  const r = qs.round;
+  const ring = qs.phase === QPHASE.open;
+  if (ring) _v4.set(-Math.cos(qs.turn), 0, -Math.sin(qs.turn));
+  else _v4.copy(p.line);
+  if (r.warhead === WARHEAD.fuse) {
+    // Thrown in from all round, or stood in the floor: the fuse itself does the rest.
+    if (ring) {
+      const mark = pickUnder(ctx, _v5.copy(qs.anchor).setY(qs.anchor.y + 1.5), qs.span, r.slot);
+      if (mark) _v4.subVectors(mark.center, p.position).normalize();
+      throwOn(p, _v4, 38, mark);
+      p.life = Math.min(p.life, (qs.span * 2) / 38);
+    } else throwOn(p, _v4.set(p.line.x * 0.2, -1, p.line.z * 0.2).normalize(), 40, null);
+    qs.stay = false;
+    return;
+  }
+  if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
+  const b = salvoBurst(p, _v4, undefined, false);
+  if (ring) {
+    const t = qs.turn + (Math.PI * 2) / Math.max(1, r.salvo);
+    _v6.set(qs.anchor.x + Math.cos(t) * qs.span, qs.anchor.y, qs.anchor.z + Math.sin(t) * qs.span);
+    endRing(ctx, combat, b, qs.span, _v6);
+  } else endStep(ctx, combat, b);
+  p.live = false;
+}
+
+/** True, once, when an ending gave the round a further flight: the caller must leave it alive. */
+export function quiverStays(p: Projectile): boolean {
+  const qs = p.quiver;
+  const stay = qs.stay;
+  qs.stay = false;
+  return stay || qs.phase === QPHASE.lodged;
+}
+
+const _hopRound: QuiverRound = emptyRound();
+const _hopSpec: ProjectileSpec = {
+  origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'rocket', team: 'player', damage: 1, source: 'quiver',
+};
+const _hopBlast: Omit<ExplosionSpec, 'team' | 'source'> = { radius: 3, damage: 60, kind: 'rocket' };
+
+/**
+ * What a round leaves behind the moment it is gone (`Projectiles.update`): the Ground runner's kick upward, and the Chain
+ * bus's next missile. The hop is a missile of its own, told to the other screens as any is, so only the shooter's makes one.
+ */
+export function afterQuiver(ctx: Ctx, combat: Combat, p: Projectile): void {
+  const r = p.quiver.round;
+  if (r.motor === MOTOR.skim && !r.child && r.mirv === 0 && r.slot === 0) upthrust(ctx, p.position, r.micro ? 0.5 : r.sam ? 1.8 : 1);
+  if (r.hops <= 0 || p.cosmetic || p.team !== 'player') return;
+  const C = QUIVER_MODS.chain;
+  // The nearest left standing; a salvo that went off together shares them out.
+  const n = ctx.enemies.query(p.position, C.range, _near) || 0;
+  let live = 0;
+  for (let i = 0; i < n; i++) if (_near[i]!.alive && _near[i]!.center.distanceTo(p.position) <= C.range) _near[live++] = _near[i]!;
+  _near.length = live;
+  if (live === 0) return;
+  _near.sort((a, b) => a.center.distanceToSquared(p.position) - b.center.distanceToSquared(p.position));
+  // Not the man it has just gone off on, unless he is the only one there.
+  let first = 0;
+  while (first < live - 1 && _near[first]!.center.distanceTo(p.position) < C.clear) first++;
+  const mark = _near[first + (r.slot % (live - first))]!;
+  _near.length = 0;
+  Object.assign(_hopRound, r);
+  _hopRound.child = true;
+  _hopRound.motor = MOTOR.plain;
+  _hopRound.helix = HELIX_END.plain;
+  _hopRound.mirv = _hopRound.salvo = _hopRound.salvoId = 0;
+  _hopRound.share = 1;
+  _hopRound.wire = _hopRound.plunge = false;
+  _hopRound.hops = r.hops - 1;
+  const s = _hopSpec;
+  s.origin.copy(p.position).addScaledVector(p.quiver.lastDir, -0.5);
+  s.origin.y += 0.7;
+  s.velocity.subVectors(mark.center, s.origin).setY(0);
+  if (s.velocity.lengthSq() > 1e-4) s.velocity.normalize();
+  s.velocity.y = C.lift;
+  s.velocity.normalize().multiplyScalar(C.speed);
+  s.damage = p.damage * C.share;
+  s.source = p.source;
+  s.team = p.team;
+  s.trail = p.trail === 'none' ? 'swarm' : p.trail;
+  s.lifetime = 4;
+  s.target = mark;
+  s.turnRate = C.turnRate;
+  s.steerDelay = C.steer;
+  s.weave = 0.04;
+  s.accel = 95;
+  s.topSpeed = C.topSpeed;
+  s.size = p.size * (r.child ? 1 : C.size);
+  s.gib = p.gib;
+  s.quiver = _hopRound;
+  _hopBlast.radius = p.blastRadius * C.radius;
+  _hopBlast.damage = p.blastDamage * C.share;
+  _hopBlast.kind = p.blastKind;
+  _hopBlast.instakill = p.blastInstakill;
+  _hopBlast.scale = (p.blastScale ?? 0.6) * 0.85;
+  _hopBlast.shake = (p.blastShake ?? 0.02) * 0.7;
+  s.explosion = _hopBlast;
+  combat.spawnProjectile(s);
+  ctx.audio?.play?.('quiver_fire', { position: p.position, volume: 0.55, pitch: 1.5 });
 }
 
 /**
@@ -1798,6 +2311,17 @@ export function endQuiverRound(
   }
   if (r.helix === HELIX_END.airburst && p.helix) {
     detonateAirburst(ctx, combat, p, dir);
+    return true;
+  }
+  if (p.helix && (r.helix === HELIX_END.ring || r.helix === HELIX_END.line)) {
+    if (r.helix === HELIX_END.ring) openRing(ctx, combat, p, dir);
+    else startWalk(ctx, combat, p, dir);
+    return true;
+  }
+  if (r.warhead > WARHEAD.flechette) {
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
+    if (near && near.alive && !p.cosmetic) strikeHead(combat, p, near, near.center, _v5.copy(dir).negate(), dir, undefined, undefined);
+    burstWarhead(ctx, combat, burstOf(p, dir, normal));
     return true;
   }
   if (r.warhead === WARHEAD.cluster) {
@@ -1865,6 +2389,22 @@ export function onQuiverEnemyHit(
   if (!qs.active) return false;
   const r = qs.round;
 
+  // Ram motor: through him and on. His mark, a boss, a machine or a shield is where it stops.
+  if (qs.rams > 0 && enemy !== p.target && enemy.alive && !enemy.isBoss && !enemy.machine && !(enemy as { shield?: boolean }).shield) {
+    const M = QUIVER_MODS.ram;
+    qs.rams--;
+    p.lastHit = enemy.uid;
+    ramThrough(ctx, point, dir);
+    if (!p.cosmetic) {
+      const o = combat.strikeOptions('bullet', 'quiver_ram');
+      o.force = M.force;
+      o.severMult = M.sever;
+      o.pierces = true;
+      combat.strike(enemy, point, normal, dir, bone, region, p.damage * M.damage, o);
+    }
+    return true;
+  }
+
   // Direct hit from any modded Quiver rocket warhead shatters an active frontal riot shield before the warhead fires.
   if (!p.cosmetic && enemy.alive && r.warhead !== WARHEAD.fuse && (enemy as { shield?: boolean }).shield) {
     const so = combat.strikeOptions('explosive', p.source);
@@ -1879,8 +2419,16 @@ export function onQuiverEnemyHit(
     p.live = false;
     return true;
   }
-  if (r.helix === HELIX_END.airburst && p.helix) {
-    detonateAirburst(ctx, combat, p, dir);
+  if (p.helix && r.helix > HELIX_END.braid) {
+    // Short of its point with somebody in the way: the ending is had here.
+    if (r.helix === HELIX_END.ring || r.helix === HELIX_END.line) p.position.addScaledVector(dir, -0.8);
+    finishSalvo(ctx, combat, p, dir, undefined);
+    return true;
+  }
+  if (r.warhead > WARHEAD.flechette) {
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, point);
+    if (!p.cosmetic) strikeHead(combat, p, enemy, point, normal, dir, bone, region);
+    burstWarhead(ctx, combat, burstOf(p, dir, undefined));
     p.live = false;
     return true;
   }
@@ -1914,6 +2462,18 @@ export function onQuiverEnemyHit(
   return false;
 }
 
+/** The missile itself arriving in a man, before its warhead does what it does. */
+function strikeHead(
+  combat: Combat, p: Projectile, enemy: EnemyInstance, point: THREE.Vector3, normal: THREE.Vector3, dir: THREE.Vector3,
+  bone: number | undefined, region: GoreRegion | undefined,
+): void {
+  const o = combat.strikeOptions('explosive', WARHEAD_SOURCE[p.quiver.round.warhead] ?? p.source);
+  o.force = p.force;
+  o.shieldMode = 'directBlast';
+  o.killStop = p.killStop;
+  combat.strike(enemy, point, normal, dir, bone, region, p.damage, o);
+}
+
 /** Handles world/vehicle hit for special Quiver warheads. Returns `true` if handled. */
 export function onQuiverWorldHit(
   ctx: Ctx,
@@ -1932,8 +2492,19 @@ export function onQuiverWorldHit(
     p.live = false;
     return true;
   }
-  if (r.helix === HELIX_END.airburst && p.helix) {
-    detonateAirburst(ctx, combat, p, dir);
+  if (p.helix && r.helix > HELIX_END.braid) {
+    if (r.helix === HELIX_END.ring || r.helix === HELIX_END.line) p.position.addScaledVector(wall.normal, 1.3);
+    finishSalvo(ctx, combat, p, dir, wall.normal);
+    return true;
+  }
+  if (r.warhead > WARHEAD.flechette) {
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, wall.point);
+    if (!p.cosmetic && wall.collider) {
+      const src = WARHEAD_SOURCE[r.warhead]!;
+      ctx.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, 'rocket', src);
+      ctx.world.objects?.damageExplosive(wall.collider, p.damage, src, wall.point);
+    }
+    burstWarhead(ctx, combat, burstOf(p, dir, wall.normal));
     p.live = false;
     return true;
   }
@@ -2451,7 +3022,11 @@ function detonateDelayedFuse(ctx: Ctx, combat: Combat, p: Projectile, normal: TH
   ctx.fx?.ring?.(p.position, UP, nano ? '#ffe680' : '#ff7828', radius * 1.9);
   ctx.fx?.sparks?.(p.position, UP, nano ? 12 : 32, '#ffcc66');
   if (nano) ctx.audio?.play?.('hellfirebullet_explode', { position: p.position, volume: 0.42, pitch: 2.05 });
+  if (heavy && !airBlast) jumboBlast(ctx, p.position, QUIVER_MODS.sam.dome);
   if (p.cosmetic) return;
+
+  // Lifted off the face it stands in, or every line from it to a man starts inside the floor and the blast hurts nobody.
+  if (normal) p.position.addScaledVector(normal, 0.2);
 
   // If lodged on a vehicle collider, apply direct hull damage before the splash so moving/rotating armour takes full force.
   if (qs.lodgeColl && qs.lodgeColl.isValid?.()) {
@@ -2492,6 +3067,30 @@ export function landCosmeticQuiver(ctx: Ctx, combat: Combat, p: Projectile, at: 
     detonateAirburst(ctx, combat, p, dir);
     return true;
   }
+  if (r.helix === HELIX_END.ring || r.helix === HELIX_END.line) {
+    // Theirs is at its place already: so is this one.
+    if (r.sam) finishSalvo(ctx, combat, p, dir, undefined);
+    else {
+      if (p.helix || qs.phase === QPHASE.normal || qs.phase === QPHASE.hover) {
+        if (r.helix === HELIX_END.ring) {
+          qs.turn = (r.slot / Math.max(1, r.salvo)) * Math.PI * 2 + 0.35;
+          qs.span = QUIVER_MODS.ring.radius;
+        } else p.line.copy(dir).setY(0).normalize();
+        qs.phase = r.helix === HELIX_END.ring ? QPHASE.open : QPHASE.walk;
+      }
+      if (qs.phase === QPHASE.open) qs.anchor.set(at.x - Math.cos(qs.turn) * qs.span, at.y, at.z - Math.sin(qs.turn) * qs.span);
+      placeOff(ctx, combat, p);
+    }
+    return true;
+  }
+  if (r.warhead > WARHEAD.flechette) {
+    burstWarhead(ctx, combat, burstOf(p, dir, undefined));
+    return true;
+  }
+  if (r.warhead === WARHEAD.plain && r.sam && !r.child) {
+    jumboBlast(ctx, at, QUIVER_MODS.sam.dome);
+    return true;
+  }
   if (r.warhead === WARHEAD.cluster) {
     detonateQuiverCluster(ctx, p, dir);
     return true;
@@ -2507,6 +3106,7 @@ export function landCosmeticQuiver(ctx: Ctx, combat: Combat, p: Projectile, at: 
   if (r.warhead === WARHEAD.fuse) {
     ctx.fx?.ring?.(at, UP, '#ff7828', QUIVER_MODS.fuse.radius * 1.6);
     ctx.fx?.sparks?.(at, UP, 24, '#ffcc66');
+    if (r.sam && !r.child && !qs.lodgeAir) jumboBlast(ctx, at, QUIVER_MODS.sam.dome);
     return true;
   }
   if (isNanoRound(r)) {
@@ -2517,17 +3117,17 @@ export function landCosmeticQuiver(ctx: Ctx, combat: Combat, p: Projectile, at: 
 }
 
 /**
- * Encodes/decodes `QuiverRound` as a compact 8-number tuple for co-op wire (`ProjEvent.qv`).
- * Tuple: [warhead, motor, mirv, charge*100, flags(sam=1,micro=2,child=4), helix, salvo, salvoId]. `share` stays home: a
- * watcher's copy hurts nothing. A 7-number tuple (no salvo number) is still read.
+ * Encodes/decodes `QuiverRound` as a compact 10-number tuple for co-op wire (`ProjEvent.qv`).
+ * Tuple: [warhead, motor, mirv, charge*100, flags(sam=1,micro=2,child=4,wire=8,plunge=16), helix, salvo, salvoId, slot, hops]. `share` stays home: a
+ * watcher's copy hurts nothing. A 7-number tuple (no salvo number) and an 8-number one (no place, no hops) are still read.
  */
 export function encodeQuiverWire(r: QuiverRound): number[] {
-  const flags = (r.sam ? 1 : 0) | (r.micro ? 2 : 0) | (r.child ? 4 : 0);
-  return [r.warhead, r.motor, r.mirv, Math.round(r.charge * 100), flags, r.helix, r.salvo, r.salvoId];
+  const flags = (r.sam ? 1 : 0) | (r.micro ? 2 : 0) | (r.child ? 4 : 0) | (r.wire ? 8 : 0) | (r.plunge ? 16 : 0);
+  return [r.warhead, r.motor, r.mirv, Math.round(r.charge * 100), flags, r.helix, r.salvo, r.salvoId, r.slot, r.hops];
 }
 
 export function decodeQuiverWire(arr: unknown, out: QuiverRound): boolean {
-  if (!Array.isArray(arr) || (arr.length !== 7 && arr.length !== 8)) return false;
+  if (!Array.isArray(arr) || (arr.length !== 7 && arr.length !== 8 && arr.length !== 10)) return false;
   for (let i = 0; i < arr.length; i++) {
     const n = arr[i];
     if (typeof n !== 'number' || !Number.isFinite(n)) return false;
@@ -2539,9 +3139,11 @@ export function decodeQuiverWire(arr: unknown, out: QuiverRound): boolean {
   const flags = Math.floor(arr[4] as number);
   const hx = Math.floor(arr[5] as number);
   const salvo = Math.floor(arr[6] as number);
-  const salvoId = arr.length === 8 ? Math.floor(arr[7] as number) : 0;
-  if (w < 0 || w > 4 || m < 0 || m > 3 || mirv < 0 || mirv > 8 || hx < 0 || hx > 2 || salvo < 0 || salvo > 32) return false;
-  if (salvoId < 0 || salvoId > 0xfffff) return false;
+  const salvoId = arr.length >= 8 ? Math.floor(arr[7] as number) : 0;
+  const slot = arr.length === 10 ? Math.floor(arr[8] as number) : 0;
+  const hops = arr.length === 10 ? Math.floor(arr[9] as number) : 0;
+  if (w < 0 || w > 10 || m < 0 || m > 5 || mirv < 0 || mirv > 8 || hx < 0 || hx > 4 || salvo < 0 || salvo > 32) return false;
+  if (salvoId < 0 || salvoId > 0xfffff || slot < 0 || slot > 32 || hops < 0 || hops > 4) return false;
   out.warhead = w as QuiverRound['warhead'];
   out.motor = m as QuiverRound['motor'];
   out.mirv = mirv;
@@ -2553,14 +3155,18 @@ export function decodeQuiverWire(arr: unknown, out: QuiverRound): boolean {
   out.salvo = salvo;
   out.salvoId = salvoId;
   out.share = 1;
+  out.slot = slot;
+  out.hops = hops;
+  out.wire = (flags & 8) !== 0;
+  out.plunge = (flags & 16) !== 0;
   return quiverSpecial(out);
 }
 
 /** Helper to compute airburst ceiling-clamped target point over `groundPoint` (used by `Weapons.ts` for `quiverAirburst`). */
-export function airburstPointOver(ctx: Ctx, groundPoint: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+export function airburstPointOver(ctx: Ctx, groundPoint: THREE.Vector3, out: THREE.Vector3, height: number = QUIVER_MODS.airburst.height): THREE.Vector3 {
   const A = QUIVER_MODS.airburst;
-  const ceil = ceilingAt(ctx, groundPoint.x, groundPoint.y, groundPoint.z, A.height + 2);
-  const h = Number.isFinite(ceil) ? Math.max(1.2, Math.min(A.height, ceil - groundPoint.y - A.clearance)) : A.height;
+  const ceil = ceilingAt(ctx, groundPoint.x, groundPoint.y, groundPoint.z, height + 2);
+  const h = Number.isFinite(ceil) ? Math.max(1.2, Math.min(height, ceil - groundPoint.y - A.clearance)) : height;
   return out.set(groundPoint.x, groundPoint.y + h, groundPoint.z);
 }
 

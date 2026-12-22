@@ -3,32 +3,47 @@
  * that are pure arithmetic (what overrides what, how a charge scales a warhead, how many children a bus carries). Nothing here
  * touches the world: `Weapons.ts` reads the fit to paint and fire, `quiverRounds.ts` flies and bursts what it fires.
  *
- * Slots (mods.ts): a warhead (`ammo`), a pod (`loader`), a seeker (`sight`), a motor (`motor`), the MIRV bus (`bus`), the
- * overcharge trigger (`trigger`) and a helix charge (`helix`). One of each; different slots stack.
+ * Slots (mods.ts): a warhead (`ammo`), a pod (`loader`), a seeker (`sight`), a motor (`motor`), a bus (`bus`), a trigger
+ * (`trigger`), a helix charge (`helix`), a loader's assistant (`mag`) and a rear vent (`stock`). One of each; different slots
+ * stack. What a right click does is warhead times helix charge, a table of its own: quiverEndings.ts.
  */
 import type { MissileTarget } from '../core/gameplay';
 
-export type QuiverWarhead = 'cluster' | 'tandem' | 'fuse' | 'flechette';
+export type QuiverWarhead = 'cluster' | 'tandem' | 'fuse' | 'flechette' | 'thermo' | 'napalm' | 'arc' | 'cryo' | 'gravity' | 'acid';
 export type QuiverPod = 'six' | 'micro' | 'sam';
-export type QuiverMotor = 'sprint' | 'loiter' | 'top';
-export type QuiverHelix = 'braid' | 'airburst';
+export type QuiverMotor = 'sprint' | 'loiter' | 'top' | 'skim' | 'ram';
+export type QuiverHelix = 'braid' | 'airburst' | 'ring' | 'line';
+export type QuiverSeeker = 'wide' | 'spotter' | 'wire' | 'radar';
+export type QuiverVent = 'scorch' | 'kicker';
 
 /** What is fitted to the Quiver, part by part. Unset is the plain part. */
 export interface QuiverFit {
   warhead?: QuiverWarhead;
   pod?: QuiverPod;
   mirv?: boolean;
-  seeker?: 'wide' | 'spotter';
+  /** Chain bus: a missile that has gone off throws a smaller one at the next man. */
+  chain?: boolean;
+  seeker?: QuiverSeeker;
   motor?: QuiverMotor;
   overcharge?: boolean;
+  /** Salvo link: every tube at once. */
+  volley?: boolean;
   helix?: QuiverHelix;
+  /** Loader's assistant: a shorter reload. */
+  feed?: boolean;
+  vent?: QuiverVent;
 }
 
 /** A warhead and a motor as a missile carries them: small numbers, so they cross the wire and sit in the pool as they are. */
-export const WARHEAD = { plain: 0, cluster: 1, tandem: 2, fuse: 3, flechette: 4 } as const;
-export const MOTOR = { plain: 0, sprint: 1, loiter: 2, top: 3 } as const;
-/** How a helix salvo ends: at its point as four blasts, as one breaching charge, or in the air over it. */
-export const HELIX_END = { plain: 0, braid: 1, airburst: 2 } as const;
+export const WARHEAD = {
+  plain: 0, cluster: 1, tandem: 2, fuse: 3, flechette: 4, thermo: 5, napalm: 6, arc: 7, cryo: 8, gravity: 9, acid: 10,
+} as const;
+export const MOTOR = { plain: 0, sprint: 1, loiter: 2, top: 3, skim: 4, ram: 5 } as const;
+/**
+ * How a helix salvo ends: at its point as four blasts, as one breaching charge, in the air over it, from a ring round it firing
+ * inward, or walking on past it one step a missile.
+ */
+export const HELIX_END = { plain: 0, braid: 1, airburst: 2, ring: 3, line: 4 } as const;
 export type WarheadCode = (typeof WARHEAD)[keyof typeof WARHEAD];
 export type MotorCode = (typeof MOTOR)[keyof typeof MOTOR];
 export type HelixEndCode = (typeof HELIX_END)[keyof typeof HELIX_END];
@@ -64,13 +79,29 @@ export interface QuiverRound {
    * a watcher's copy hurts nothing, so it is not on the wire.
    */
   share: number;
+  /** Which missile of the helix salvo it is, from 0: its place on the ring, its step in the line, its own man under an air burst. */
+  slot: number;
+  /** Chain bus: how many more men it may hop on to after it goes off. */
+  hops: number;
+  /** Wire seeker: with no mark of its own it steers for the shooter's crosshair as it is now (weapons/laser.ts). */
+  wire: boolean;
+  /** Top attack on a right click: the salvo is still on its way up, and turns straight down over its point. */
+  plunge: boolean;
+}
+
+/** A round with nothing special about it: a fresh record to fill. */
+export function emptyRound(): QuiverRound {
+  return {
+    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1,
+    slot: 0, hops: 0, wire: false, plunge: false,
+  };
 }
 
 export const QUIVER_MODS = {
   /** Cluster heads: pops `standoff` m short and throws bomblets over a `length` by `width` patch, rippling over `ripple` s. */
   cluster: {
     standoff: 5, prox: 2.2,
-    count: 7, chargedCount: 11, child: 4, micro: 3, microCharged: 5, nano: 2, sam: 11, samCharged: 15,
+    count: 7, chargedCount: 11, child: 4, micro: 3, microCharged: 5, nano: 2, sam: 36, samCharged: 48,
     length: 7, width: 5.5, ripple: 0.45,
     radius: 2.4, damage: 48,
   },
@@ -85,6 +116,8 @@ export const QUIVER_MODS = {
     damage: 340, vehicle: 2.2, boss: 520,
     reach: 7, chargedReach: 13, bodies: 2, chargedBodies: 4, wall: 1.2,
     falloff: 0.7, micro: 0.35, microVehicle: 0.25, child: 0.5, nano: 0.16, nanoVehicle: 0.125, samMult: 1.25,
+    /** The SAM's jet: this many times as long and as thick, through this many bodies and a wall this thick, with a blast to match. */
+    samReach: 4.6, samBodies: 9, samWall: 2.4, samFx: 2.6, samRadius: 6, samBlast: 260,
   },
   /**
    * Delayed fuse: it stays in what it hit with its motor burning. `thrust` s of shove at the lodge point (`force` newtons on
@@ -97,17 +130,32 @@ export const QUIVER_MODS = {
     force: 3600, maxSpeed: 10, lift: 0.75, drive: 0.65, shove: 9, wobble: 0.55,
     radius: 5, damage: 170, chargedScale: 1.45,
     lodged: 12, severMult: 4, micro: 0.4, child: 0.55, nano: 0.25,
-    samAir: 1600, samGround: 640, samRadius: 12, samImpact: 400, airLodgeDist: 3.5, airLodgeProx: 5.5,
+    samAir: 1600, samGround: 980, samRadius: 16, samImpact: 400, airLodgeDist: 3.5, airLodgeProx: 5.5,
   },
   /** Flechette heads: `standoff` m short it throws `darts` down its line in a cone of `cone` rad, each good for `reach` m. */
   flechette: {
     standoff: 6, prox: 2.2,
-    darts: 18, chargedDarts: 30, child: 8, micro: 6, microCharged: 10, nano: 3, sam: 26, samCharged: 40,
+    darts: 18, chargedDarts: 30, child: 8, micro: 6, microCharged: 10, nano: 3, sam: 130, samCharged: 180,
     cone: 0.2, chargedCone: 0.32,
     damage: 34, reach: 24, pierce: 2, severMult: 3.2,
     /** One dart at each body in the cone, up to this many, so nobody it covers is missed. */
     aimed: 8,
   },
+  /**
+   * Thermobaric heads: a small fuel-air charge. Its wall of air travels (`EXPLOSIONS.thermoRocket`), so it throws bodies further
+   * than it burns them. A micro or nano one is a plain pop with a pressure ring (`waveFrom`: the smallest that gets a wave).
+   */
+  thermo: { radius: 6, damage: 105, scale: 0.55, shake: 0.035, waveFrom: 0.5 },
+  /** Napalm heads: a small burst, then `pools` of it lying about on fire. Men within `coat` m catch. */
+  napalm: { radius: 3, damage: 55, pools: 3, spread: 1.9, coat: 3, burn: 6 },
+  /** Arc heads: a capacitor. It goes from the struck man to `chain` more, `hop` m at a time, `keep` of its damage each. */
+  arc: { radius: 2.6, damage: 60, bolt: 85, chain: 4, hop: 7.5, keep: 0.86, daze: 1.3 },
+  /** Cryo heads: men within `radius` are frozen for `seconds`; anything after that lands three times as hard and they shatter. */
+  cryo: { radius: 4.2, damage: 38, seconds: 3.2 },
+  /** Gravity heads: `pull` s of dragging everyone within `radius` to the point, then `pop` over `popRadius`. */
+  gravity: { radius: 6.5, pull: 0.7, speed: 9, pop: 150, popRadius: 4 },
+  /** Acid heads: `damage` straight through plates, and a pool that keeps at it. */
+  acid: { radius: 3.2, damage: 85, pool: 2.6, seconds: 5.5 },
   /** Six-tube pod. */
   six: { tubes: 6, reload: 3.8, reserve: 18, maxReserve: 36 },
   /**
@@ -129,7 +177,12 @@ export const QUIVER_MODS = {
     tubes: 1, reload: 2.6, reserve: 6, maxReserve: 12,
     cone: 0.3, range: 520, paintEvery: 0.16,
     launchSpeed: 34, accel: 260, topSpeed: 190, turnRate: 5.5, gain: 4, steerDelay: 0.1,
-    fuse: 9, direct: 700, blast: 520, radius: 11.5, scale: 1.8, shake: 0.095, size: 1.25, life: 9,
+    // A jumbo (owner, 2026-12-22): one big rocket makes one big hole, and every warhead on it is the jumbo of itself.
+    fuse: 9, direct: 900, blast: 780, radius: 15, scale: 2.4, shake: 0.2, size: 1.25, life: 9,
+    /** Its dome of air on the ground, metres. Only to look at: `radius` is what it reaches. */
+    dome: 27,
+    /** With Thermobaric heads: `mist` s of fuel, then `damage` over `radius` m through cover under a `dome` m wave; `back` s later the air comes home. */
+    fuelAir: { mist: 0.5, radius: 25, damage: 1700, dome: 62, back: 0.55, pull: 120 },
     /** What its fuse does to an aircraft inside it, on top of the blast: enough to down a jet in one. */
     air: 1600,
     /** Top attack & CAP loiter altitudes/speeds, and flak airburst shrapnel. */
@@ -151,9 +204,19 @@ export const QUIVER_MODS = {
     /** SAM + MIRV multi-target mini-SAM interceptors. */
     samSplit: 28, samSpeed: 0.85, samSize: 0.72, samFuse: 6, samAir: 850,
     // Interceptors keep roughly a 5 m, 160 damage burst each, even with the larger carrier warhead.
-    samBlastShare: 0.31, samRadius: 0.44, samScale: 0.46,
+    samBlastShare: 0.24, samRadius: 0.36, samScale: 0.4,
   },
-  wide: { cone: 0.3, samCone: 0.45, paintEvery: 0.12 },
+  /**
+   * Chain bus: `hops` more missiles in turn (`micro` for a small one), each at the nearest man within `range` m the last one left
+   * standing. `share` of the parent's punch and `radius` of its reach a hop.
+   */
+  chain: { hops: 2, sam: 4, micro: 1, range: 18, clear: 2.6, share: 0.7, radius: 0.85, size: 0.8, speed: 30, topSpeed: 62, turnRate: 9, lift: 0.75, steer: 0.1 },
+  /** `snap`: a right click with a wide seeker takes the man nearest the crosshair inside this many radians as its point. */
+  wide: { cone: 0.3, samCone: 0.45, paintEvery: 0.12, snap: 0.14 },
+  /** Wire seeker: turns toward the crosshair at `turn` rad/s, `range` m out at most. */
+  wire: { turn: 4.6, helixTurn: 1.6, range: 220 },
+  /** Ground radar: marks men through walls out to `range` m. Vehicles too. */
+  radar: { range: 45, snap: 0.14 },
   /** Spotter paint: a marked enemy is outlined through walls and takes `bonus` more from every source for `seconds`. */
   spotter: { seconds: 5, bonus: 0.25, max: 24 },
   /** Sprint motor: multipliers on the launch speed, acceleration, top speed, turn rate and weave. */
@@ -169,6 +232,25 @@ export const QUIVER_MODS = {
    * `tip` m out from it to come straight down. Under a ceiling lower than `least` it flies the direct line.
    */
   top: { height: 16, clearance: 1.5, least: 5, tip: 5, turn: 6 },
+  /**
+   * Ground runner: it drops to `height` m over the floor and runs there, over anything it finds within `look` m ahead, `speed`
+   * times as fast, and comes up under its mark from `pop` m out. Its air burst goes off at `burst` m, waist high.
+   */
+  skim: { height: 0.9, look: 7, speed: 1.25, pop: 5, turn: 7, burst: 1.5, cone: 1.2 },
+  /**
+   * Ram motor: it goes clean through `bodies` men who are not its mark (`micro`, `sam`), `damage` times its punch to each, and
+   * on. A boss, a machine or a shield stops it.
+   */
+  ram: { bodies: 2, micro: 1, sam: 4, damage: 1.35, force: 95, sever: 3, speed: 1.15 },
+  /** Loader's assistant: the share of the reload that is left. */
+  feed: { reload: 0.62 },
+  /** Salvo link: a micro pod's `pair` leaves at once at `rate` of the interval; a right click's two halves are `gap` s apart. */
+  volley: { rate: 1.5, pair: 2, gap: 0.42 },
+  /** Vents. Scorch: `reach` m of flame behind the shoulder, `damage` a missile. Kicker: m/s off the feet a missile, `ground` of it on them. */
+  vent: {
+    scorch: { reach: 6.5, cone: 0.62, damage: 48, micro: 14, sam: 170, burn: 4 },
+    kicker: { push: 2.9, micro: 0.55, sam: 11, ground: 0.35, most: 24 },
+  },
   /** Overcharge: `seconds` held past the locks to full; a plain warhead at full has `radius` times the reach and `damage` times the punch. */
   overcharge: { seconds: 1.2, radius: 1.5, damage: 1.6, scale: 1.45 },
   /**
@@ -181,6 +263,16 @@ export const QUIVER_MODS = {
    * down in a cone of `cone` rad, `damage` each out to `reach`.
    */
   airburst: { height: 7, clearance: 0.8, pellets: 14, cone: 0.62, damage: 46, reach: 16, pierce: 1, aimed: 6, radius: 3, blast: 40 },
+  /** Cordon: the salvo opens out round its point to `radius` m in `open` s, turns in, and goes off inward together. */
+  ring: { radius: 4.6, open: 0.3, hang: 0.1, height: 1.5, blast: 78, blastRadius: 6.4 },
+  /** Procession: each missile goes `step` m further on past the point than the last at `speed`, `height` m up, and goes off there. */
+  line: { step: 3.4, speed: 34, height: 1.7, blast: 92, blastRadius: 4.2 },
+  /** Loiter on a right click: the salvo circles over its point for up to `seconds` until somebody comes within `sense` m. */
+  hover: { over: 2.6, seconds: 6, sense: 6.5, radius: 0.9, spin: 7 },
+  /** Top attack on a right click: the salvo climbs `height` m over its point first and ends coming straight down. */
+  plunge: { height: 15, least: 6, clearance: 1.2 },
+  /** The MIRV bus on a right click: each tube throws a second, smaller strand, each `share` of a whole one. */
+  double: { share: 0.62, size: 0.72 },
 } as const;
 
 /** The tubes a fit loads: the pod's, else four. */
@@ -217,6 +309,18 @@ export function mirvChildren(charge: number, micro = false): number {
 /** True for a nano rocket (child of a Micro-missile pod + MIRV bus). */
 export function isNanoRound(r: QuiverRound): boolean {
   return r.micro && r.child;
+}
+
+/** The warheads quiverEndings.ts bursts by itself, each with its own name on the kill. */
+export const WARHEAD_SOURCE: Readonly<Partial<Record<WarheadCode, string>>> = {
+  5: 'quiver_thermo', 6: 'quiver_napalm', 7: 'quiver_arc', 8: 'quiver_cryo', 9: 'quiver_gravity', 10: 'quiver_acid',
+};
+
+/** Men a ram motor's round may go through before it has to go off. */
+export function ramBodies(r: QuiverRound): number {
+  if (r.motor !== MOTOR.ram) return 0;
+  const R = QUIVER_MODS.ram;
+  return r.child && r.micro ? 0 : r.micro ? R.micro : r.sam && !r.child ? R.sam : R.bodies;
 }
 
 /** A target the SAM goes for first: an aircraft or a vehicle (anything with a hull to paint), before a man. */
@@ -268,14 +372,12 @@ export function helixCount(fit: QuiverFit | undefined): number {
   return fit?.pod === 'micro' ? QUIVER_MODS.micro.helix : quiverTubes(fit);
 }
 
-/** Share of a warhead each missile of a Braid or Air burst salvo carries: a full salvo is worth the plain four-tube one (SAM = 4x single). */
+/** Share of a warhead each missile of a helix charge's salvo carries: a full salvo is worth the plain four-tube one (SAM = 4x single). */
 export function helixShare(fit: QuiverFit | undefined): number {
   return 4 / Math.max(1, helixCount(fit));
 }
 
-const EMPTY: QuiverRound = {
-  warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1,
-};
+const EMPTY: QuiverRound = emptyRound();
 
 /** Fills `out` with what a missile of this fit carries at `charge`. */
 export function quiverRound(out: QuiverRound, fit: QuiverFit | undefined, charge: number): QuiverRound {
@@ -291,6 +393,11 @@ export function quiverRound(out: QuiverRound, fit: QuiverFit | undefined, charge
   out.salvo = 0;
   out.salvoId = 0;
   out.share = 1;
+  out.slot = 0;
+  const C = QUIVER_MODS.chain;
+  out.hops = !f.chain ? 0 : f.pod === 'micro' ? C.micro : f.pod === 'sam' ? C.sam : C.hops;
+  out.wire = f.seeker === 'wire';
+  out.plunge = false;
   return out;
 }
 
@@ -300,5 +407,5 @@ export function clearQuiverRound(out: QuiverRound): QuiverRound {
 
 /** True when a round carries anything a plain Quiver missile does not: a watcher's copy then needs it told. */
 export function quiverSpecial(q: QuiverRound | undefined | null): q is QuiverRound {
-  return !!q && (q.warhead !== 0 || q.motor !== 0 || q.mirv > 0 || q.charge > 0 || q.sam || q.micro || q.child || q.helix !== 0);
+  return !!q && (q.warhead !== 0 || q.motor !== 0 || q.mirv > 0 || q.charge > 0 || q.sam || q.micro || q.child || q.helix !== 0 || q.hops > 0 || q.wire);
 }

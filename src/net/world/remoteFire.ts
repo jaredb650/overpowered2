@@ -29,11 +29,11 @@ import { TUNING, WEAPONS } from '../../weapons/data';
 import { THROWBACK } from '../../weapons/throwback';
 import { LANCE_LOOK } from '../../weapons/lance';
 import { LANCE_BALL_WIRE } from '../../weapons/lanceMods';
-import { ROCKET_LASER } from '../../weapons/laser';
+import { QUIVER_WIRE, ROCKET_LASER } from '../../weapons/laser';
 import type { Combat } from '../../weapons/Combat';
 import { carrierLinks } from '../../weapons/hold';
 import { validHullKey } from './driveBodies';
-import { isEnemyTarget, quiverSpecial, type QuiverRound } from '../../weapons/quiverMods';
+import { emptyRound, isEnemyTarget, quiverSpecial, type QuiverRound } from '../../weapons/quiverMods';
 import { decodeQuiverWire, encodeQuiverWire } from '../../weapons/quiverRounds';
 import { SPOT_ENEMY, SPOT_VEHICLE, spotterMarkUid } from '../../weapons/quiverSpotter';
 import { STIM } from '../../progression/data';
@@ -171,7 +171,7 @@ export class RemoteFire implements WorldModule {
   private readonly spec: ProjectileSpec = { origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'rocket', team: 'player', damage: 0, source: '', cosmetic: true };
   /** Scratch for `vehicles.paintable`, so resolving a missile's vehicle target builds nothing. */
   private readonly hulls: import('../../core/gameplay').MissileTarget[] = [];
-  private readonly quiverRound: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 };
+  private readonly quiverRound: QuiverRound = emptyRound();
   private hoseAt = -Infinity;
   private nextTag = 0;
   /** Cache the current kit so checking it on every shot only compares the weapon and fitted version. */
@@ -762,7 +762,8 @@ export class RemoteFire implements WorldModule {
     const w = ctx.weapons;
     let flags = 0;
     if (performance.now() < this.stimUntil) flags |= DOING.stim;
-    if (ROCKET_LASER.sight && WEAPONS[w.current].laser === true) flags |= DOING.laser;
+    // The Quiver's wire seeker too: its missiles follow the crosshair on every screen.
+    if ((ROCKET_LASER.sight && WEAPONS[w.current].laser === true) || (QUIVER_WIRE.on && w.current === 'quiver')) flags |= DOING.laser;
     if (w.current === 'lance' && w.charge > 0) flags |= DOING.charge | (LANCE_LOOK.ball ? DOING.ball : 0);
     if (w.shield?.active) flags |= DOING.shield;
     if (w.guarding) flags |= DOING.guard;

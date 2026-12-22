@@ -1,5 +1,5 @@
 /**
- * Mod geometry for the Quiver missile launcher: all 16 mods across its 7 slots (3 pods including all 3 six-tube layouts,
+ * Mod geometry for the Quiver missile launcher: the first 16 mods (quiverParts2.ts has the second batch) across its slots (3 pods including all 3 six-tube layouts,
  * 4 warheads, MIRV bus, 2 sights, 3 motors, overcharge trigger, and 2 helix muzzle assemblies).
  *
  * Every piece is built from bevelled 2D profiles, turned solids and fasteners with 2–3 contrasting finishes, never bare
@@ -14,6 +14,10 @@ import {
   AXIS, BELLY, DECK, FACE, HALF, MICRO_CELLS, MICRO_GROUPS, MOUNT, REAR, RING_Y, ROUND_Z,
   SAM, SIX_TUBES, TOP, type SixKind, type Tube,
 } from './quiverSpec';
+import {
+  MICRO_LOOK, NEW_WARHEADS, buildFeed, buildNewDeck, buildNewOrd, buildNewSights, kickerVent, lineLadder, newNoseGeo, ramBreech, ringCrown,
+  scorchVent, type NewWarhead,
+} from './quiverParts2';
 
 // Blue-grey ceramic armour on black woven pressure vessels. Vermilion marks releases.
 export const SHELL = { ...F.anodizedGrey, color: 0x879ba6, rough: 0.4 };
@@ -49,8 +53,8 @@ export function consoleFace(m: Mesher, sam = false): void {
   ], 0.003, 1), 0.005, { bevel: 0.001 }));
 }
 
-export type WarheadKind = 'cluster' | 'tandem' | 'fuse' | 'flechette';
-export const WARHEADS: readonly WarheadKind[] = ['cluster', 'tandem', 'fuse', 'flechette'];
+export type WarheadKind = 'cluster' | 'tandem' | 'fuse' | 'flechette' | NewWarhead;
+export const WARHEADS: readonly WarheadKind[] = ['cluster', 'tandem', 'fuse', 'flechette', ...NEW_WARHEADS];
 
 /** Draws a decal when present in the kit's atlas (skipped cleanly in headless unit tests with mock materials). */
 export function optDecal(m: Mesher, name: string, w: number, h: number, color: number): void {
@@ -83,6 +87,10 @@ export function warheadNoseGeo(m: Mesher, kind: WarheadKind, zBase: number, scal
   const s = scale;
   const seg = s > 1.2 ? 14 : 8;
   m.at([0, 0, zBase], null, () => {
+    if ((NEW_WARHEADS as readonly string[]).includes(kind)) {
+      newNoseGeo(m, kind as NewWarhead, s);
+      return;
+    }
     if (kind === 'cluster') {
       // Perforated scatter-head collar with safety-yellow band and radial submunition dimples.
       m.use(F.yellow);
@@ -158,7 +166,7 @@ export function warheadNoseGeo(m: Mesher, kind: WarheadKind, zBase: number, scal
   });
 }
 
-/** Attaches the 4 warhead nose parts directly onto the currently open round part (`round0..3`, `sixRound0..5`, `samRound`). */
+/** Attaches the ten warhead nose parts directly onto the currently open round part (`round0..3`, `sixRound0..5`, `samRound`). */
 export function attachRoundWarheads(m: Mesher, prefix: string, zBase: number, scale: number): void {
   for (const kind of WARHEADS) {
     m.part(`nose${cap(kind)}${prefix}`, [0, 0, 0], () => warheadNoseGeo(m, kind, zBase, scale));
@@ -312,6 +320,19 @@ function airburstArch(m: Mesher, hw: number, yTop: number, zFace: number): void 
   });
 }
 
+/**
+ * The second batch's muzzle, breech and vent assemblies on one pod, named for it (`ringBox`, `lineSix`...). `hw`, `hh`: the pod's
+ * half size at `y`; `top`: its deck; `round`: the SAM's tube.
+ */
+function pod2(m: Mesher, pod: 'Box' | 'Six' | 'Micro' | 'Sam', hw: number, hh: number, y: number, top: number, face: number, rear: number, round = false): void {
+  m.part(`ring${pod}`, [0, 0, 0], () => ringCrown(m, hw, hh, y, face, round));
+  m.part(`line${pod}`, [0, 0, 0], () => lineLadder(m, hw, top, face));
+  m.part(`ram${pod}`, [0, 0, 0], () => ramBreech(m, hw, hh, y, rear, round));
+  m.part(`scorch${pod}`, [0, 0, 0], () => scorchVent(m, hw, hh, y, rear, round));
+  m.part(`kicker${pod}`, [0, 0, 0], () => kickerVent(m, hw, hh, y, rear, round));
+}
+export const POD2 = ['ring', 'line', 'ram', 'scorch', 'kicker'] as const;
+
 /** Builds the 4 box-pod specific attachments inside `boxUnit` (`mirvCollarBox`, `sprintBox`, `braidBox`, `airburstBox`). */
 export function buildBoxPodAttachments(m: Mesher): void {
   m.part('mirvCollarBox', [0, 0, 0], () => {
@@ -331,6 +352,7 @@ export function buildBoxPodAttachments(m: Mesher): void {
   m.part('sprintBox', [0, 0, 0], () => sprintBlock(m, HALF, HALF, AXIS, REAR));
   m.part('braidBox', [0, 0, 0], () => braidFrame(m, HALF, HALF, AXIS, FACE));
   m.part('airburstBox', [0, 0, 0], () => airburstArch(m, HALF, TOP, FACE));
+  pod2(m, 'Box', HALF, HALF, AXIS, TOP, FACE, REAR);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -467,6 +489,7 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
       m.part('sprintSix', [0, 0, 0], () => sprintBlock(m, 0.104, 0.056, 0.078, REAR));
       m.part('braidSix', [0, 0, 0], () => braidFrame(m, 0.104, 0.056, 0.078, FACE));
       m.part('airburstSix', [0, 0, 0], () => airburstArch(m, 0.096, TOP, FACE));
+      pod2(m, 'Six', 0.104, 0.056, 0.078, TOP, FACE, REAR);
     } else if (kind === 'comb') {
       // Staggered 2x3 wide honeycomb block (`x = ±0.102`, `y = BELLY..TOP`).
       const combProf = poly([
@@ -511,6 +534,7 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
       m.part('sprintSix', [0, 0, 0], () => sprintBlock(m, 0.102, HALF, AXIS, REAR));
       m.part('braidSix', [0, 0, 0], () => braidFrame(m, 0.102, HALF, AXIS, FACE));
       m.part('airburstSix', [0, 0, 0], () => airburstArch(m, 0.096, TOP, FACE));
+      pod2(m, 'Six', 0.102, HALF, AXIS, TOP, FACE, REAR);
     } else {
       // Ring: cylindrical 6-tube rotary cluster around a central hub spindle (`RING_Y = 0.122`, `RING_R = 0.056`).
       const drumR = 0.086;
@@ -558,6 +582,7 @@ export function buildSixPod(m: Mesher, kind: SixKind): void {
       m.part('sprintSix', [0, 0, 0], () => sprintBlock(m, drumR - 0.004, drumR - 0.004, RING_Y, REAR));
       m.part('braidSix', [0, 0, 0], () => braidFrame(m, drumR - 0.004, drumR - 0.004, RING_Y, FACE));
       m.part('airburstSix', [0, 0, 0], () => airburstArch(m, 0.072, TOP + MOUNT.ring.top, FACE));
+      pod2(m, 'Six', drumR - 0.004, drumR - 0.004, RING_Y, TOP + MOUNT.ring.top, FACE, REAR);
     }
 
     // Bores, collars & rear venturis common to all 3 layouts.
@@ -686,11 +711,12 @@ export function buildMicroPod(m: Mesher): void {
           }
         });
       }
-      // Micro cassette warhead tips (`noseClusterMicro`, `noseTandemMicro`, `noseFuseMicro`, `noseFlechetteMicro`).
+      // Micro cassette warhead tips (`noseClusterMicro`, `noseTandemMicro`...).
       for (const kind of WARHEADS) {
         m.part(`nose${cap(kind)}Micro`, [0, 0, 0], () => {
-          const finish = kind === 'cluster' ? F.yellow : kind === 'tandem' ? F.copper : kind === 'fuse' ? F.red : F.steel;
-          const tipFin = kind === 'cluster' ? F.steelDark : kind === 'tandem' ? F.brass : kind === 'fuse' ? F.blued : F.red;
+          const look = MICRO_LOOK[kind as NewWarhead] as (typeof MICRO_LOOK)[NewWarhead] | undefined;
+          const finish = look ? look.band : kind === 'cluster' ? F.yellow : kind === 'tandem' ? F.copper : kind === 'fuse' ? F.red : F.steel;
+          const tipFin = look ? look.tip : kind === 'cluster' ? F.steelDark : kind === 'tandem' ? F.brass : kind === 'fuse' ? F.blued : F.red;
           // Colour-coded front ordnance band framing the cassette + distinct protruding tips on the inner 7 cells!
           m.use(finish);
           m.at([0, 0, fz - 0.012], null, () => m.front(rect(-0.059, -0.054, 0.059, 0.054, 0.008, 1), 0.005, {
@@ -700,8 +726,9 @@ export function buildMicroPod(m: Mesher): void {
             const [cx, cy] = MICRO_CELLS[idx]!;
             m.at([cx, cy, fz - 0.022], null, () => {
               m.use(tipFin);
-              if (kind === 'tandem') m.lathe([[0.0036, 0.006, 0], [0.0022, -0.012], [0.0006, -0.022, 0]], 8, { chamfer: 0 });
+              if (kind === 'tandem' || look?.shape === 'spike') m.lathe([[0.0036, 0.006, 0], [0.0022, -0.012], [0.0006, -0.022, 0]], 8, { chamfer: 0 });
               else if (kind === 'flechette') m.lathe([[0.005, 0.006, 0], [0.0046, -0.006], [0.001, -0.014, 0]], 8, { chamfer: 0 });
+              else if (look?.shape === 'dome') m.lathe([[0.0058, 0.005, 0], [0.0054, -0.003], [0.0036, -0.0075], [0, -0.0092, 0]], 8, { chamfer: 0, smooth: 50 });
               else m.lathe([[0.0056, 0.005, 0], [0.0052, -0.005], [0.002, -0.009, 0]], 8, { chamfer: 0 });
             });
           }
@@ -725,6 +752,7 @@ export function buildMicroPod(m: Mesher): void {
     m.part('sprintMicro', [0, 0, 0], () => sprintBlock(m, hw, HALF, AXIS, REAR));
     m.part('braidMicro', [0, 0, 0], () => braidFrame(m, hw, HALF, AXIS, FACE));
     m.part('airburstMicro', [0, 0, 0], () => airburstArch(m, hw, TOP, FACE));
+    pod2(m, 'Micro', hw, HALF, AXIS, TOP, FACE, REAR);
   });
 }
 
@@ -964,6 +992,7 @@ export function buildSamLauncher(m: Mesher): void {
       });
     });
     m.part('airburstSam', [0, 0, 0], () => airburstArch(m, R + 0.014, deckY, SAM.face - 0.006));
+    pod2(m, 'Sam', R + 0.012, R + 0.012, Y, deckY, SAM.face - 0.004, SAM.rear + 0.008, true);
   });
 }
 
@@ -973,6 +1002,7 @@ export function buildSamLauncher(m: Mesher): void {
 
 export function buildDeckMods(m: Mesher): void {
   m.part('deckMount', [0, 0, 0], () => {
+    buildNewDeck(m);
     // --- `quiverOvercharge`: rear-top HV capacitor bank (`z = +0.01..+0.155`, `x = ±0.037`) ---
     m.part('modOvercharge', [0, TOP, 0.082], () => {
       // Chamfered parkerized mounting cradle bolted to the deck.
@@ -1148,6 +1178,7 @@ export function buildSightMods(m: Mesher): void {
   const pz = -0.12;
 
   m.part('sightMount', [0, 0, 0], () => {
+    buildNewSights(m, px, py, pz);
     // --- `quiverWide`: wider chamfered dual-aperture phased-array seeker head at the front of the painter ---
     m.part('modWide', [px, py + 0.004, pz - 0.116], () => {
       // Extending slightly left (`x = -0.012` center) so it widens boldly outward without touching the launcher body!
@@ -1233,7 +1264,9 @@ export function buildOrdMods(m: Mesher): void {
   const oy = AXIS;        // 0.098
   const oz = -0.35;       // z = -0.40..-0.30 (cleanly ahead of painter & wide seeker, behind MIRV collar!)
 
+  buildFeed(m);
   m.part('ordMount', [0, 0, 0], () => {
+    buildNewOrd(m, ox, oy, oz);
     // --- `quiverCluster`: submunition dispersion programmer with yellow hazard ribs & brass air-burst dial ---
     m.part('ordCluster', [ox, oy, oz], () => {
       m.use(SLATE);
@@ -1348,6 +1381,13 @@ export function quiverAoPasses(): { on: readonly string[]; shade: readonly (read
         ['mirvBus', 'mirvCollarBox'],
         ['modWide'],
         ['modSpotter'],
+        ['modWire'],
+        ['modRadar'],
+        ['modSkim'],
+        ['modVolley'],
+        ['chainBus'],
+        ['modFeed'],
+        ...POD2.map(k => [`${k}Box`]),
         ['sprintBox'],
         ['modLoiter'],
         ['modTop'],
@@ -1367,6 +1407,7 @@ export function quiverAoPasses(): { on: readonly string[]; shade: readonly (read
         ['sprintSix'],
         ['braidSix'],
         ['airburstSix'],
+        ...POD2.map(k => [`${k}Six`]),
       ],
     },
     // Pass 3: Micro-missile pod + removable 24-cell cassette + attachments.
@@ -1379,6 +1420,7 @@ export function quiverAoPasses(): { on: readonly string[]; shade: readonly (read
         ['sprintMicro'],
         ['braidMicro'],
         ['airburstMicro'],
+        ...POD2.map(k => [`${k}Micro`]),
       ],
     },
     // Pass 4: SAM MANPADS total model conversion + big finned missile + attachments.
@@ -1391,6 +1433,7 @@ export function quiverAoPasses(): { on: readonly string[]; shade: readonly (read
         ['sprintSam'],
         ['braidSam'],
         ['airburstSam'],
+        ...POD2.map(k => [`${k}Sam`]),
       ],
     },
   ];

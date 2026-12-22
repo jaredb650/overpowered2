@@ -6,3 +6,9 @@
 import * as THREE from 'three';
 
 export const ROCKET_LASER = { sight: false, on: false, at: new THREE.Vector3() };
+
+/**
+ * The Quiver's wire seeker (weapons/quiverMods.ts): `at` is where the crosshair points while the launcher is in hand with the
+ * seeker fitted, `on` while it is. Its missiles without a mark steer for it. Nothing is drawn: only the missiles show it.
+ */
+export const QUIVER_WIRE = { on: false, at: new THREE.Vector3() };

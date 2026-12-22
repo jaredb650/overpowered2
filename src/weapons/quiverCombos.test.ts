@@ -56,7 +56,7 @@ function stepSim(r: Range, seconds: number, fps = 60): void {
 function round(over: Partial<QuiverRound> = {}): QuiverRound {
   return {
     warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false,
-    helix: 0, salvo: 0, salvoId: 0, share: 1, ...over,
+    helix: 0, salvo: 0, salvoId: 0, share: 1, slot: 0, hops: 0, wire: false, plunge: false, ...over,
   };
 }
 

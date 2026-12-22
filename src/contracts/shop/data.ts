@@ -822,7 +822,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverSam: {
     price: 2200, wave: 10,
-    lore: 'Trade four tubes for one heavy interceptor. Its standard warhead hits for 700 plus a 520-damage blast out to 11.5 metres. Locks aircraft first and detonates within nine metres of them. Fits every other slot, including MIRV for a spread of smaller interceptors.',
+    lore: 'Trade four tubes for one heavy interceptor. Its standard warhead hits for 900 plus a 780-damage blast out to fifteen metres, and any other warhead fitted becomes the jumbo version of itself. Locks aircraft first and detonates within nine metres of them. Fits every other slot, including MIRV for a spread of smaller interceptors.',
   },
   quiverMirv: {
     price: 2600, wave: 14,
@@ -854,11 +854,79 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverBraid: {
     price: 1500, wave: 9,
-    lore: 'A braid charge for the helix salvo. The four meet at the aim point as one shaped blast that goes through the wall and continues on the far side. Doors are a courtesy.',
+    lore: 'A braid charge for the helix salvo. The four meet at the aim point as one shaped blast that goes through the wall and continues on the far side, as whatever the warhead is: one long copper jet, a corridor of fire, a drill. Doors are a courtesy.',
   },
   quiverAirburst: {
     price: 1500, wave: 11,
-    lore: 'An air burst for the helix salvo. It goes off seven metres over the aim point and sends its fragments straight down, where the people behind the cover had filed themselves.',
+    lore: 'An air burst for the helix salvo. It goes off seven metres over the aim point and sends whatever is in the warhead straight down, where the people behind the cover had filed themselves. Tandem heads fire their jets through the roof; flechettes simply rain.',
+  },
+  quiverThermo: {
+    price: 2000, wave: 12,
+    lore: 'Thermobaric heads. A missile that would rather use the room\'s own air. The fire is modest; the wall of pressure behind it is not, and arrives in every corner at once. On a SAM the case opens for half a second first. The Council recommends not being on the same map.',
+  },
+  quiverNapalm: {
+    price: 1700, wave: 10,
+    lore: 'Napalm heads. A small burst and three burning pools, which stay to discuss the matter. Personnel within three metres are included in the discussion.',
+  },
+  quiverArc: {
+    price: 1900, wave: 11,
+    lore: 'Arc heads. A capacitor on a rocket motor. The charge enters one employee and is passed along to the next four, each of whom sits down for a moment to think about it.',
+  },
+  quiverCryo: {
+    price: 1800, wave: 11,
+    lore: 'Cryo heads. Everyone within four metres stops what they are doing for three seconds. Anything that touches them in that time counts triple, and they do not go back together.',
+  },
+  quiverGravity: {
+    price: 2300, wave: 14,
+    lore: 'Gravity heads. For two thirds of a second the warhead is the most attractive thing in the room. Then it lets go of everyone at once.',
+  },
+  quiverAcid: {
+    price: 1600, wave: 10,
+    lore: 'Acid heads. Armour plate is rated for impact, not for chemistry. Leaves a pool on the floor for whoever comes to look.',
+  },
+  quiverRing: {
+    price: 1700, wave: 12,
+    lore: 'A cordon charge for the helix salvo. At the aim point the missiles open out into a ring, turn round, and go off inward together. Nobody inside has been singled out.',
+  },
+  quiverLine: {
+    price: 1600, wave: 11,
+    lore: 'A procession charge for the helix salvo. The first missile goes off at the aim point, the next one step further on, and so on down the corridor in good order. Along the wall, if there is a wall.',
+  },
+  quiverSkim: {
+    price: 1300, wave: 9,
+    lore: 'A ground runner. The missile drops to knee height, follows the floor, steps over what it can and comes up underneath its mark. Everything it does, it does upward.',
+  },
+  quiverRam: {
+    price: 1500, wave: 12,
+    lore: 'A ram motor. The missile goes through the first two people between it and its appointment and does not consider either of them the appointment.',
+  },
+  quiverWire: {
+    price: 1400, wave: 9,
+    lore: 'Wire guidance. A missile with no mark goes wherever you are looking, for as long as you keep looking there. This includes round corners, provided you go too.',
+  },
+  quiverRadar: {
+    price: 1500, wave: 12,
+    lore: 'Ground radar. Marks personnel through walls out to forty-five metres. What the missile then does about the wall is between it and its motor; Top attack is suggested.',
+  },
+  quiverChain: {
+    price: 2400, wave: 15,
+    lore: 'A chain bus. Having gone off, each missile sends a smaller one to the nearest survivor, who may in turn refer it on. The Council calls this a mailing list.',
+  },
+  quiverVolley: {
+    price: 1200, wave: 10,
+    lore: 'A salvo link. Every tube at once. A right click goes as two halves instead, the second arriving just as the first is being discussed; a micro pod fires in pairs.',
+  },
+  quiverFeed: {
+    price: 1000, wave: 8,
+    lore: 'A loader\'s assistant: powered rails that take the round out of your hand halfway. Over a third off the reload of whatever pod is fitted. It has asked not to be named.',
+  },
+  quiverScorch: {
+    price: 1100, wave: 9,
+    lore: 'A scorch vent. The motor\'s exhaust is collected and sent back the other way as six metres of flame. The person behind you had been about to say something.',
+  },
+  quiverKicker: {
+    price: 1200, wave: 8,
+    lore: 'A kicker vent. The recoil is no longer absorbed. Aim down and go up; aim forward and leave. Procurement accepts no responsibility for ceilings.',
   },
   autocannonBarrel: {
     price: 1200, wave: 7,

@@ -177,10 +177,12 @@ const LIGHT_EXPLOSIVES = new Set<string>([
   'ac130_wp', 'chopper_rocket', 'test', 'team_shell',
   // The Quiver's Cluster warhead bomblets: grenade-sized, named here before the `_cluster` (bomb-bay) fallback takes them.
   'quiver_cluster',
+  // And its smaller warheads: what they break is what a grenade breaks.
+  'quiver_napalm', 'quiver_arc', 'quiver_cryo', 'quiver_gravity', 'quiver_acid',
 ]);
 
 const HEAVY_EXPLOSIVES = new Set<string>([
-  'rocket', 'quiver', 'satchel', 'c4', 'atgm', 'missile', 'airstrike',
+  'rocket', 'quiver', 'quiver_thermo', 'quiver_ring', 'quiver_line', 'quiver_fuse', 'satchel', 'c4', 'atgm', 'missile', 'airstrike',
   'kestrel_rocket', 'harrier_rocket', 'warthog_rocket', 'hornet_rocket',
   'aegis_atgm', 'kestrel_atgm', 'warthog_atgm', 'harrier_atgm',
 ]);

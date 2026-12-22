@@ -53,7 +53,7 @@ function aimAt(r: Range, target: THREE.Vector3): void {
 /** A lone Quiver round of `round` from `from` at `dir`, flying straight (no mark), as `Weapons.fireMissile` would launch it. */
 function straightRound(r: Range, round: Partial<QuiverRound>, from: THREE.Vector3, dir: THREE.Vector3, speed = 40): void {
   const q: QuiverRound = {
-    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1,
+    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1, slot: 0, hops: 0, wire: false, plunge: false,
     ...round,
   };
   r.combat.spawnProjectile({
@@ -111,7 +111,7 @@ describe('quiverMods pure rules & overrides', () => {
     expect(mirvChildren(0)).toBe(3);
     expect(mirvChildren(1)).toBe(5);
 
-    const out: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 };
+    const out: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1, slot: 0, hops: 0, wire: false, plunge: false };
     quiverRound(out, { warhead: 'cluster', motor: 'top', mirv: true, overcharge: true }, 1);
     expect(out.warhead).toBe(WARHEAD.cluster);
     expect(out.motor).toBe(MOTOR.top);
@@ -123,15 +123,21 @@ describe('quiverMods pure rules & overrides', () => {
   it('round-trips QuiverRound through co-op wire encoding and rejects invalid tuples', () => {
     const src: QuiverRound = {
       warhead: WARHEAD.fuse, motor: MOTOR.loiter, mirv: 4, charge: 0.75,
-      sam: false, micro: false, child: true, helix: HELIX_END.braid, salvo: 6, salvoId: 4321, share: 1,
+      sam: false, micro: false, child: true, helix: HELIX_END.braid, salvo: 6, salvoId: 4321, share: 1, slot: 5, hops: 2, wire: true, plunge: true,
     };
     const wire = encodeQuiverWire(src);
-    expect(wire.length).toBe(8);
-    const dst: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 };
+    expect(wire.length).toBe(10);
+    const dst: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1, slot: 0, hops: 0, wire: false, plunge: false };
     expect(decodeQuiverWire(wire, dst)).toBe(true);
     expect(dst).toEqual(src);
 
-    // An older 7-number tuple still reads (no salvo number).
+    // Every new warhead, motor and ending crosses, and one past the end does not.
+    for (let w = 0; w <= 10; w++) expect(decodeQuiverWire([w, 5, 0, 0, 1, 4, 4, 1, 3, 0], dst), `${w}`).toBe(true);
+    expect(decodeQuiverWire([11, 0, 0, 0, 1, 0, 0, 0, 0, 0], dst)).toBe(false);
+    expect(decodeQuiverWire([1, 0, 0, 0, 0, 5, 0, 0, 0, 0], dst)).toBe(false);
+    // Older 8- and 7-number tuples still read (no place, no hops; no salvo number).
+    expect(decodeQuiverWire(wire.slice(0, 8), dst)).toBe(true);
+    expect(dst.slot + dst.hops).toBe(0);
     expect(decodeQuiverWire(wire.slice(0, 7), dst)).toBe(true);
     expect(dst.salvoId).toBe(0);
     expect(decodeQuiverWire([0, 0, 0, 0, 0, 0, 0], dst)).toBe(false);
@@ -263,7 +269,7 @@ describe('Quiver mods range integration', () => {
     equipQuiver(r, ['quiverSam']);
     const target = r.enemies.add(0, -32, 5000);
     const flank = r.enemies.add(9, -32, 200);
-    const far = r.enemies.add(13, -32, 200);
+    const far = r.enemies.add(18, -32, 200);
     const covered = r.enemies.add(-9, -32, 200);
     r.physics.addStaticBox(v(-5, 2, -32), v(0.5, 3, 4), null, 'concrete');
     r.physics.flushQueries();
@@ -622,7 +628,7 @@ describe('Quiver mods range integration', () => {
     r.combat.spawnProjectile({
       origin: v(0, 1.5, -1), velocity: v(0, -0.18, -1).normalize().multiplyScalar(40), kind: 'rocket', team: 'player',
       damage: 110, source: 'quiver', turnRate: 6.5, steerDelay: 0.15, accel: 0, topSpeed: 40, size: 0.6, target: d,
-      quiver: { warhead: WARHEAD.flechette, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: true, helix: 0, salvo: 0, salvoId: 0, share: 1 },
+      quiver: { warhead: WARHEAD.flechette, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: true, helix: 0, salvo: 0, salvoId: 0, share: 1, slot: 0, hops: 0, wire: false, plunge: false },
       explosion: { radius: 3.5, damage: 90, kind: 'rocket' },
     });
     r.run(1.2);

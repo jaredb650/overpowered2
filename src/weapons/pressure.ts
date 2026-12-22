@@ -108,6 +108,7 @@ export class PressureWaves {
     s.throwTag = spec.throwTag;
     s.thrower = spec.thrower;
     s.trick = spec.trick;
+    s.ignoresCover = spec.ignoresCover;
     w.def = def;
     w.wave = wave;
     w.id = id;

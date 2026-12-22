@@ -33,13 +33,17 @@ function addBox(r: Range, x: number, y: number, z: number, hx: number, hy: numbe
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-const WARHEADS: readonly (ModId | null)[] = [null, 'quiverCluster', 'quiverTandem', 'quiverFuse', 'quiverFlechette'];
+const WARHEADS: readonly (ModId | null)[] = [
+  null, 'quiverCluster', 'quiverTandem', 'quiverFuse', 'quiverFlechette', 'quiverThermo', 'quiverNapalm', 'quiverArc', 'quiverCryo', 'quiverGravity',
+  'quiverAcid',
+];
 const PODS: readonly (ModId | null)[] = [null, 'quiverSix', 'quiverMicro', 'quiverSam'];
-const MIRVS: readonly (ModId | null)[] = [null, 'quiverMirv'];
-const SEEKERS: readonly (ModId | null)[] = [null, 'quiverWide', 'quiverSpotter'];
-const MOTORS: readonly (ModId | null)[] = [null, 'quiverSprint', 'quiverLoiter', 'quiverTop'];
-const OVERCHARGES: readonly (ModId | null)[] = [null, 'quiverOvercharge'];
-const HELICES: readonly (ModId | null)[] = [null, 'quiverBraid', 'quiverAirburst'];
+const MIRVS: readonly (ModId | null)[] = [null, 'quiverMirv', 'quiverChain'];
+const SEEKERS: readonly (ModId | null)[] = [null, 'quiverWide', 'quiverSpotter', 'quiverWire', 'quiverRadar'];
+const MOTORS: readonly (ModId | null)[] = [null, 'quiverSprint', 'quiverLoiter', 'quiverTop', 'quiverSkim', 'quiverRam'];
+const OVERCHARGES: readonly (ModId | null)[] = [null, 'quiverOvercharge', 'quiverVolley'];
+const HELICES: readonly (ModId | null)[] = [null, 'quiverBraid', 'quiverAirburst', 'quiverRing', 'quiverLine'];
+const VENTS: readonly (ModId | null)[] = [null, 'quiverScorch', 'quiverKicker'];
 
 function aimAt(r: Range, pt: THREE.Vector3): void {
   r.player.forward.subVectors(pt, r.player.eye).normalize();
@@ -160,7 +164,7 @@ async function runFitScenario(mods: ModId[], mode: 'dummy' | 'tank', useHelix = 
   const finalHp = currentHp();
   expect(spawned).toBe(true);
   expect(Number.isFinite(finalHp)).toBe(true);
-  const dartOnlyOnArmour = mode === 'tank' && ((mods.includes('quiverFlechette') && !useHelix) || (useHelix && mods.includes('quiverAirburst')));
+  const dartOnlyOnArmour = mode === 'tank' && (mods.includes('quiverFlechette') || (useHelix && mods.includes('quiverAirburst')));
   if (dartOnlyOnArmour) {
     expect(vehicleImpacts > 0 || finalHp < initialHp).toBe(true);
   } else {
@@ -187,21 +191,22 @@ describe('Quiver combo matrix & fast-check property tests', () => {
       motor: fc.constantFrom(...MOTORS),
       overcharge: fc.constantFrom(...OVERCHARGES),
       helix: fc.constantFrom(...HELICES),
+      vent: fc.constantFrom(...VENTS),
       useHelix: fc.boolean(),
     });
 
     await fc.assert(
       fc.asyncProperty(fitArb, async (cfg) => {
-        const mods = [cfg.warhead, cfg.pod, cfg.mirv, cfg.seeker, cfg.motor, cfg.overcharge, cfg.helix]
+        const mods = [cfg.warhead, cfg.pod, cfg.mirv, cfg.seeker, cfg.motor, cfg.overcharge, cfg.helix, cfg.vent]
           .filter((m): m is ModId => m !== null);
         // Only exercise RMB helix when a helix mod is actually fitted (or occasionally default helix)
         const rmb = cfg.useHelix && cfg.helix !== null;
         await runFitScenario(mods, 'dummy', rmb);
         await runFitScenario(mods, 'tank', rmb);
       }),
-      { numRuns: 24, seed: 20261202 },
+      { numRuns: 80, seed: 20261222 },
     );
-  }, 45000);
+  }, 60000);
 
   it('exercises every pod x warhead and pod x motor/mirv/helix/overcharge pair against both dummy and tank', async () => {
     const pairs: { mods: ModId[]; rmb?: boolean }[] = [];
@@ -215,7 +220,7 @@ describe('Quiver combo matrix & fast-check property tests', () => {
     }
     // Every pod x motor (4 x 3 = 12)
     for (const pod of PODS) {
-      for (const motor of ['quiverSprint', 'quiverLoiter', 'quiverTop'] as const) {
+      for (const motor of ['quiverSprint', 'quiverLoiter', 'quiverTop', 'quiverSkim', 'quiverRam'] as const) {
         pairs.push({ mods: pod ? [pod, motor] : [motor] });
       }
     }
@@ -229,7 +234,7 @@ describe('Quiver combo matrix & fast-check property tests', () => {
     }
     // Every pod x Helix (RMB, 4 x 2 = 8)
     for (const pod of PODS) {
-      for (const helix of ['quiverBraid', 'quiverAirburst'] as const) {
+      for (const helix of ['quiverBraid', 'quiverAirburst', 'quiverRing', 'quiverLine'] as const) {
         pairs.push({ mods: pod ? [pod, helix] : [helix], rmb: true });
       }
     }
@@ -243,5 +248,5 @@ describe('Quiver combo matrix & fast-check property tests', () => {
       await runFitScenario(pair.mods, 'dummy', pair.rmb ?? false);
       await runFitScenario(pair.mods, 'tank', pair.rmb ?? false);
     }
-  }, 45000);
+  }, 60000);
 });

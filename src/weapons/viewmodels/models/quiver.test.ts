@@ -21,6 +21,8 @@ const ALL_QUIVER_MODS: readonly ModId[] = [
   'quiverSprint', 'quiverLoiter', 'quiverTop',
   'quiverOvercharge',
   'quiverBraid', 'quiverAirburst',
+  'quiverThermo', 'quiverNapalm', 'quiverArc', 'quiverCryo', 'quiverGravity', 'quiverAcid', 'quiverRing', 'quiverLine', 'quiverSkim', 'quiverRam',
+  'quiverWire', 'quiverRadar', 'quiverChain', 'quiverVolley', 'quiverFeed', 'quiverScorch', 'quiverKicker',
 ];
 
 function makeMockKit(): Kit {
@@ -94,7 +96,7 @@ function defsByKind(): Record<SixKind, ViewDef> {
   return { twin: defTwin, comb: defComb, ring: defRing };
 }
 
-describe('Quiver viewmodel & all 16 mods', () => {
+describe('Quiver viewmodel & all 33 mods', () => {
   it('fits all 24 micro rounds inside the bezel with a lip between adjacent cells', () => {
     expect(MICRO_CELLS).toHaveLength(24);
     for (const [i, [x, y]] of MICRO_CELLS.entries()) {
@@ -104,7 +106,7 @@ describe('Quiver viewmodel & all 16 mods', () => {
     }
   });
 
-  it('registers all 16 mods with single-string hides and valid scene targets', () => {
+  it('registers all 33 mods with single-string hides and valid scene targets', () => {
     const mods = defTwin.mods!;
     expect(Object.keys(mods).sort()).toEqual([...ALL_QUIVER_MODS].sort());
 
@@ -160,7 +162,30 @@ describe('Quiver viewmodel & all 16 mods', () => {
     expect(hasShadedAo('modOvercharge')).toBe(true);
     for (const def of [defTwin, defComb, defRing]) {
       expect(def.model.triangles).toBeGreaterThan(5000);
-      expect(def.model.triangles).toBeLessThan(90000);
+      // Every part of all 33 mods for four launchers, most of it hidden at any time. What is drawn is budgeted below.
+      expect(def.model.triangles).toBeLessThan(160000);
+    }
+  });
+
+  it('draws no more than 42,000 triangles in any full fit', () => {
+    const rest = restingModel('quiver', defTwin);
+    const slots: readonly (readonly ModId[])[] = [
+      ['quiverCluster', 'quiverFlechette', 'quiverThermo', 'quiverGravity', 'quiverAcid', 'quiverCryo'], ['quiverMirv', 'quiverChain'], ['quiverWire', 'quiverRadar', 'quiverWide'],
+      ['quiverRam', 'quiverSkim', 'quiverSprint'], ['quiverOvercharge', 'quiverVolley'], ['quiverRing', 'quiverLine', 'quiverBraid'],
+      ['quiverFeed'], ['quiverScorch', 'quiverKicker'],
+    ];
+    for (const pod of [null, 'quiverSix', 'quiverMicro', 'quiverSam'] as const) {
+      for (let pick = 0; pick < 6; pick++) {
+        const fit = new Set<ModId>(slots.map(list => list[pick % list.length]!));
+        if (pod) fit.add(pod);
+        dressModel(rest.root, defTwin, fit);
+        let shown = 0;
+        rest.root.traverse(o => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh && isShown(mesh)) shown += (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3;
+        });
+        expect(shown, `${pod} ${[...fit].join('+')}`).toBeLessThan(42000);
+      }
     }
   });
 
@@ -245,6 +270,28 @@ describe('Quiver viewmodel & all 16 mods', () => {
     expect(isShown(rest.root.getObjectByName('modWide'))).toBe(true);
     expect(isShown(rest.root.getObjectByName('sprintSam'))).toBe(true);
     expect(isShown(rest.root.getObjectByName('modOvercharge'))).toBe(true);
+  });
+
+  it('every new mod shows its own part on every pod, and only on the pod in hand', () => {
+    const rest = restingModel('quiver', defTwin);
+    const pods = [['Box', null], ['Six', 'quiverSix'], ['Micro', 'quiverMicro'], ['Sam', 'quiverSam']] as const;
+    for (const [name, pod] of pods) {
+      for (const [mod, part] of [['quiverRing', 'ring'], ['quiverLine', 'line'], ['quiverRam', 'ram'], ['quiverScorch', 'scorch'], ['quiverKicker', 'kicker']] as const) {
+        dressModel(rest.root, defTwin, new Set<ModId>(pod ? [pod, mod] : [mod]));
+        for (const [other] of pods) expect(isShown(rest.root.getObjectByName(`${part}${other}`)), `${part}${other} on ${name}`).toBe(other === name);
+      }
+      for (const w of ['Thermo', 'Napalm', 'Arc', 'Cryo', 'Gravity', 'Acid'] as const) {
+        const mod = `quiver${w}` as ModId;
+        dressModel(rest.root, defTwin, new Set<ModId>(pod ? [pod, mod] : [mod]));
+        const nose = name === 'Box' ? `nose${w}Box0` : name === 'Six' ? `nose${w}Six0` : `nose${w}${name}`;
+        expect(isShown(rest.root.getObjectByName(nose)), `${nose}`).toBe(true);
+        expect(isShown(rest.root.getObjectByName(`ord${w}`))).toBe(true);
+      }
+      for (const [mod, part] of [['quiverSkim', 'modSkim'], ['quiverChain', 'chainBus'], ['quiverVolley', 'modVolley'], ['quiverWire', 'modWire'], ['quiverRadar', 'modRadar'], ['quiverFeed', 'modFeed']] as const) {
+        dressModel(rest.root, defTwin, new Set<ModId>(pod ? [pod, mod] : [mod]));
+        expect(isShown(rest.root.getObjectByName(part)), `${part} on ${name}`).toBe(true);
+      }
+    }
   });
 
   it('builds and positions mounts cleanly across all three SixKind layouts (twin, comb, ring)', () => {

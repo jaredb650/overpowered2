@@ -27,7 +27,7 @@ import { makeRange, type Range } from './testkit';
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 function round(over: Partial<QuiverRound> = {}): QuiverRound {
-  return { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1, ...over };
+  return { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1, slot: 0, hops: 0, wire: false, plunge: false, ...over };
 }
 
 /** A lone Quiver round flying straight from `from` along `dir`, as `Weapons.fireMissile` launches one. */
@@ -364,7 +364,7 @@ describe('helix salvos', () => {
     expect(helixShare(undefined)).toBe(1);
   });
 
-  it('helix missiles never MIRV-split, with or without a helix charge', async () => {
+  it('helix missiles never MIRV-split in flight: the bus gives each tube its second strand at the launch', async () => {
     for (const mods of [['quiverMirv'], ['quiverMirv', 'quiverAirburst']] as ModId[][]) {
       const r = await makeRange();
       equip(r, mods);
@@ -372,15 +372,15 @@ describe('helix salvos', () => {
       r.input.simulate('aim', true);
       r.run(1 / 60);
       r.input.simulate('aim', false);
+      const launched = r.combat.projectiles.active.length;
+      expect(launched).toBe(8);
+      expect(r.weapons.ammo('quiver').mag).toBe(0);
       let most = 0;
-      let child = false;
       for (let i = 0; i < 90; i++) {
         r.run(1 / 60);
         most = Math.max(most, r.combat.projectiles.active.length);
-        child ||= r.combat.projectiles.active.some(p => p.quiver.round.child);
       }
-      expect(most, mods.join('+')).toBeLessThanOrEqual(4);
-      expect(child).toBe(false);
+      expect(most, mods.join('+')).toBe(launched);
     }
   });
 

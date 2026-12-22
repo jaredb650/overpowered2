@@ -82,7 +82,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   quiver: {
     name: 'Quiver', key: '3',
     role: `Four tubes. Hold to paint up to ${TUNING.quiver.marks} targets, let go and the missiles home on them`,
-    note: `Press 3 again to swap with the rocket. A tap fires all four straight; right click braids all four in a helix onto the aim point. Each blast is ${TUNING.quiver.radius} m; all four on one target is a lot.`,
+    note: `Press 3 again to swap with the rocket. A tap fires all four straight; right click braids all four in a helix onto the aim point, and what they do there depends on the warhead and the helix charge fitted. Each blast is ${TUNING.quiver.radius} m; all four on one target is a lot.`,
   },
   mgl: {
     name: 'RGL', key: '3',

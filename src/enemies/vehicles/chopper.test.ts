@@ -12,7 +12,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 function quiver(warhead: WarheadCode): QuiverRound {
   return { warhead, motor: 0, mirv: 0, charge: 0, sam: false, micro: false,
-    child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 };
+    child: false, helix: 0, salvo: 0, salvoId: 0, share: 1, slot: 0, hops: 0, wire: false, plunge: false };
 }
 
 /** Real gunship, Rapier and projectile pipeline, frozen in flight facing +X. */

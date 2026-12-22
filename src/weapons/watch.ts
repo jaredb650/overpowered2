@@ -33,6 +33,7 @@ import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
+import { ventFlame } from './quiverEndings';
 import { flashBurst, slugWave } from './mattockFire';
 import { AUGER } from './auger';
 import { AUGER_WATCHED, augerWave } from './augerFire';
@@ -207,7 +208,24 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   quiverTop: { look: 'shell', sees: 'the missile climbing over its mark and coming straight down' },
   quiverOvercharge: { look: 'shell', sees: 'the brighter, hotter missile (and heated-up Micro stream) and its bigger end: more bomblets, darts, children, a longer jet or ride' },
   quiverBraid: { look: 'shell', sees: 'the helix salvo ending as one large blast and its second blast beyond the wall' },
-  quiverAirburst: { look: 'shell', sees: 'the helix salvo bursting in the air and its shrapnel tracers raining down' },
+  quiverAirburst: { look: 'shell', sees: 'the helix salvo bursting in the air and what its warhead sends down: shrapnel, copper jets, nails, fire, a storm' },
+  quiverThermo: { look: 'shell', sees: 'the pale puff of fuel and the wall of air travelling out of it; on a SAM the half-second fuel cloud and the dome over the whole field' },
+  quiverNapalm: { look: 'shell', sees: 'the burst, the burning pools it leaves and the men it sets alight' },
+  quiverArc: { look: 'shell', sees: 'the blue burst and the lightning going from man to man' },
+  quiverCryo: { look: 'shell', sees: 'the ice burst, the cold rolling out and the men frozen in it' },
+  quiverGravity: { look: 'shell', sees: 'the white-hot point in its burning ring, everyone dragged into it, and the pop' },
+  quiverAcid: { look: 'shell', sees: 'the green splash and the pool it leaves' },
+  quiverRing: { look: 'shell', sees: 'the helix salvo opening into a ring round its point and going off inward, each warhead in its own way' },
+  quiverLine: { look: 'shell', sees: 'the helix salvo walking on past its point and going off a step at a time, each warhead in its own way' },
+  quiverSkim: { look: 'shell', sees: 'the missile running along the floor and coming up under its mark, throwing it upward' },
+  quiverRam: { look: 'shell', sees: 'the missile going clean through men on the way to its mark' },
+  quiverWire: { look: 'shell', sees: 'the unmarked missiles turning after their crosshair' },
+  quiverRadar: { look: 'none', sees: SIGHT },
+  quiverChain: { look: 'shell', sees: 'the smaller missile jumping out of each blast to the next man' },
+  quiverVolley: { look: 'shell', sees: 'every missile of a salvo leaving together' },
+  quiverFeed: { look: 'none', sees: 'a quicker reload: the same gesture, sooner over' },
+  quiverScorch: { look: 'shell', sees: 'six metres of flame out of the back of the launcher' },
+  quiverKicker: { look: 'shell', sees: 'the big backblast as it throws them' },
   metalstorm40mm: { look: 'shell', sees: 'stacked 40 mm HE grenades arcing from the FireStorm barrel matrix, with a heavy launcher thump' },
   mglSticky: { look: 'shell', sees: '40 mm sticky bombs clamping onto surfaces or targets with a pulsing red-amber LED until remote detonation' },
   kilnNozzle: { look: 'round', sees: 'the stream leaving faster and flatter and landing half as far again' },
@@ -658,7 +676,10 @@ export class Watcher {
     } else if (def.casing) this.eject(def.casing, at);
     // The Quiver's tubes, the 105mm Howitzer's recoilless venturi, and the Mule's booster vent behind the shoulder.
     if (def.booster) backblast(this.ctx, s.eye, s.forward, true);
-    else if (def.mode === 'paint' || def.id === 'howitzer') backblast(this.ctx, s.eye, s.forward);
+    else if (def.mode === 'paint' || def.id === 'howitzer') {
+      backblast(this.ctx, s.eye, s.forward, def.quiver?.vent === 'kicker');
+      if (def.quiver?.vent === 'scorch') ventFlame(this.ctx, this.combat, s.eye, s.forward, 0);
+    }
     s.gesture('shoot', { left });
   }
 
@@ -819,7 +840,7 @@ export class Watcher {
     spec.team = 'player';
     // It leaves their gun and slides onto its true line, as the shooter's own does. A grenade leaves the hand; a deflected explosive leaves the cut.
     spec.visualFrom = thrown || deflected || spec.source === THROWBACK.flashSource ? undefined : s.muzzle(this.muzzleAt);
-    spec.laser = spec.wired ? this.laser : undefined;
+    spec.laser = spec.wired || spec.quiver?.wire ? this.laser : undefined;
     if (thrown) {
       s.muzzle(this.muzzleAt);
       this.say('grenade_throw');
@@ -1027,9 +1048,10 @@ export class Watcher {
       this.say('stim_hiss', REPORT, 1, 0.45);
     }
     const laser = this.laser;
-    laser.on = now.laser && this.def.laser === true;
+    const wire = this.def.quiver?.seeker === 'wire';
+    laser.on = now.laser && (this.def.laser === true || wire);
     if (laser.on) {
-      if (!was.laser) {
+      if (!was.laser && !wire) {
         WATCHED.lasers++;
         s.muzzle(this.muzzleAt);
         this.say('rocket_laser', REPORT, 1.15);
@@ -1040,7 +1062,7 @@ export class Watcher {
       const body = enemies.raycast(s.eye, s.forward, reach);
       if (body) reach = body.distance;
       laser.at.copy(s.eye).addScaledVector(s.forward, Math.max(0, reach - 0.04));
-      fx.beam(s.muzzle(this.muzzleAt), laser.at, 'laser');
+      if (!wire) fx.beam(s.muzzle(this.muzzleAt), laser.at, 'laser');
     }
     if (now.charge) {
       // As the shooter's own charge draws it (lance.ts `charge`), at a middling level: how full it is is not sent.

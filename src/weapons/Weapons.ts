@@ -41,7 +41,7 @@ import { Bayonet, bladeHit } from './bayonet';
 import { BAYONET } from './bayonetData';
 import { Melee } from './melee/Melee';
 import { LANCE_ON, Lance } from './lance';
-import { ROCKET_LASER } from './laser';
+import { QUIVER_WIRE, ROCKET_LASER } from './laser';
 import { helixOffset, type HelixSpec } from './helix';
 import { SmartAim, type SmartHooks, type SmartLock } from './smartaim';
 import { KATA, bearing, kataTargets } from './kata';
@@ -51,8 +51,9 @@ import { keepsAGun, type GunKit } from './handover';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { RiotShield, type RiotShieldState } from './shield';
-import { HELIX_END, QUIVER_MODS, helixShare, quiverRound, quiverSpecial, quiverTubes, type QuiverRound } from './quiverMods';
+import { HELIX_END, QUIVER_MODS, type QuiverFit, emptyRound, helixShare, quiverRound, quiverSpecial, quiverTubes, type QuiverRound } from './quiverMods';
 import { airburstPointOver } from './quiverRounds';
+import { ventFlame } from './quiverEndings';
 import { spotterMark } from './quiverSpotter';
 import { rumbleDecay, rumbleShot } from './rumble';
 import { SPRIG, bloomDecay, bloomShot, searConeOf, searLevelOf } from './sprig';
@@ -341,9 +342,16 @@ export class Weapons implements WeaponSystem, Guard {
   private microCharge = 0;
   /** The last helix salvo's number (`QuiverRound.salvoId`), starting somewhere random so two players' rarely meet. */
   private helixSalvo = Math.floor(Math.random() * 0xfffff);
-  private readonly projQuiver: QuiverRound = {
-    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1,
-  };
+  private readonly projQuiver: QuiverRound = emptyRound();
+  /** Overcharge on a right click: seconds the salvo has been held back, or -1. */
+  private helixHold = -1;
+  /** Salvo link: the right click's second half, how many and when, at the charge the first half had. */
+  private helixLeft = 0;
+  private helixClock = 0;
+  private helixCharge = 0;
+  /** Where this right click is pointed: the crosshair, or the man a wide seeker or the ground radar took for it. */
+  private readonly helixAim = new THREE.Vector3();
+  private helixMark: MissileTarget | null = null;
   private readonly airburstAt = new THREE.Vector3();
   private readonly inView: PaintCandidate[] = [];
   private readonly candidatePool: PaintCandidate[] = [];
@@ -1461,6 +1469,7 @@ export class Weapons implements WeaponSystem, Guard {
     const dt = c.time.playerDt;
     // Guidance is on only on a frame the launcher is up with its sight on, so a holster, a death or a switch lets go.
     ROCKET_LASER.on = false;
+    QUIVER_WIRE.on = false;
     const smartSpec = WEAPONS[this.current].smart;
     this.smart.on = this.smartOn && smartSpec !== undefined && !this.holstered && c.player.alive !== false;
     this.smart.akimbo = this.smart.on && this.slots[this.current].def.akimbo === true;
@@ -3647,8 +3656,34 @@ export class Weapons implements WeaponSystem, Guard {
     const { audio, input, viewmodel } = this.ctx;
     const fit = s.def.quiver;
     const p = this.painter;
+    if (fit?.seeker === 'wire') this.updateWire();
+    if (this.helixLeft > 0) {
+      this.helixClock -= dt;
+      if (this.helixClock <= 0) this.secondHalf(s);
+      return;
+    }
     if (this.salvoLeft > 0) {
       this.stepSalvo(s, dt);
+      return;
+    }
+    // Overcharge holds the right click back too: it leaves on the release, with what it has gathered.
+    if (this.helixHold >= 0) {
+      if (input.isDown('aim') && !held) {
+        this.helixHold += dt;
+        p.overcharge = clamp(this.helixHold / QUIVER_MODS.overcharge.seconds, 0, 1);
+        setQuiverOvercharge(p.overcharge);
+        if (p.overcharge >= 1 && !this.salvoOverchargedSound) {
+          this.salvoOverchargedSound = true;
+          audio.play('quiver_full', { pitch: 1.38 });
+        }
+        return;
+      }
+      const charge = p.overcharge;
+      this.helixHold = -1;
+      p.overcharge = 0;
+      this.salvoOverchargedSound = false;
+      setQuiverOvercharge(0);
+      this.squareSalvo(s, charge);
       return;
     }
     // Micro-missile pod: full-auto stream on hold, no lock painting; right click fires an 8-round helix salvo.
@@ -3669,7 +3704,7 @@ export class Weapons implements WeaponSystem, Guard {
         setQuiverOvercharge(0);
       }
       if (input.pressed('aim') && s.cooldown <= 0) {
-        this.squareSalvo(s);
+        this.pressHelix(s);
         return;
       }
       if ((held || this.pressBuffer > 0) && s.cooldown <= 0) {
@@ -3690,7 +3725,16 @@ export class Weapons implements WeaponSystem, Guard {
         this.salvoDumb = target === null;
         this.salvoCharge = fit.overcharge ? this.microCharge : 0;
         this.fireMissile(s, this.microShot++, false, 0, target);
-        const rateBoost = 1 + QUIVER_MODS.micro.overchargeRateBoost * this.salvoCharge;
+        // Salvo link: two at a time, the second for the next man along.
+        for (let k = 1; fit.volley && k < QUIVER_MODS.volley.pair && this.canShoot(s); k++) {
+          let next: PaintCandidate | null = null;
+          for (let i = 0; i < cands.length; i++) {
+            const c = cands[i]!;
+            if (c.target.alive && c.target !== target && (!next || c.angle < next.angle)) next = c;
+          }
+          this.fireMissile(s, this.microShot++, false, 0, next?.target ?? target);
+        }
+        const rateBoost = (1 + QUIVER_MODS.micro.overchargeRateBoost * this.salvoCharge) / (fit.volley ? QUIVER_MODS.volley.rate : 1);
         s.cooldown = QUIVER_MODS.micro.interval / Math.max(0.25, this.modifiers.fireRate * rateBoost);
       }
       return;
@@ -3698,7 +3742,7 @@ export class Weapons implements WeaponSystem, Guard {
 
     if (!p.painting) {
       if (input.pressed('aim') && s.cooldown <= 0) {
-        this.squareSalvo(s);
+        this.pressHelix(s);
         return;
       }
       if (this.pressBuffer <= 0 || s.cooldown > 0) return;
@@ -3776,39 +3820,137 @@ export class Weapons implements WeaponSystem, Guard {
     this.stepSalvo(s, 0);
   }
 
-  private squareSalvo(s: Slot): void {
+  /** A right click: the salvo goes at once, or, with Overcharge, when the button comes up. */
+  private pressHelix(s: Slot): void {
+    if (s.def.quiver?.overcharge && this.canShoot(s)) {
+      this.helixHold = 0;
+      this.salvoOverchargedSound = false;
+      this.ctx.audio.play('quiver_arm');
+      return;
+    }
+    this.squareSalvo(s, 0);
+  }
+
+  private squareSalvo(s: Slot, charge = 0): void {
     if (!this.canShoot(s)) {
       if (!this.startReload()) this.wentDry();
       return;
     }
     const fit = s.def.quiver;
-    // SAM is one large missile: right click fires straight unlocked, or as a heavy single Braid breacher / overhead Flak Air burst when fitted.
+    this.salvoCharge = charge;
+    this.aimHelix(fit);
+    // SAM is one large missile: right click fires straight unlocked, or as the one jumbo of whatever helix charge is fitted.
     if (fit?.pod === 'sam') {
       this.salvoDumb = true;
-      this.salvoCharge = 0;
       if (fit.helix) {
         this.helixSalvo = this.helixSalvo % 0xfffff + 1;
         this.fireMissile(s, 0, true, 1);
+        this.vent(fit, 1);
       } else {
         this.fireMissile(s, 0, false);
       }
+      this.salvoCharge = 0;
       s.cooldown = TUNING.quiver.recover;
       return;
     }
     const n = fit?.pod === 'micro'
       ? Math.min(QUIVER_MODS.micro.helix, this.salvoRounds(s))
       : this.salvoRounds(s);
+    // Salvo link: half now, and the other half on its heels.
+    const now = fit?.volley && n > 1 ? Math.ceil(n / 2) : n;
+    this.helixVolley(s, now);
+    if (n > now) {
+      this.helixLeft = n - now;
+      this.helixClock = QUIVER_MODS.volley.gap;
+      this.helixCharge = charge;
+    }
     this.salvoCharge = 0;
-    // One number for the whole salvo: a Braid's missiles set off its one blast once between them (quiverRounds.ts).
-    this.helixSalvo = this.helixSalvo % 0xfffff + 1;
-    for (let i = 0; i < n; i++) this.fireMissile(s, i, true, n);
     s.cooldown = TUNING.quiver.recover;
   }
+
+  private secondHalf(s: Slot): void {
+    const n = Math.min(this.helixLeft, this.salvoRounds(s));
+    this.helixLeft = 0;
+    if (n <= 0 || !this.canShoot(s)) return;
+    this.salvoCharge = this.helixCharge;
+    this.aimHelix(s.def.quiver);
+    this.helixVolley(s, n);
+    this.salvoCharge = 0;
+    s.cooldown = TUNING.quiver.recover;
+  }
+
+  /** `n` tubes in one braid, under one number: a Braid's missiles set off its one blast once between them (quiverRounds.ts). */
+  private helixVolley(s: Slot, n: number): void {
+    const fit = s.def.quiver;
+    this.helixSalvo = this.helixSalvo % 0xfffff + 1;
+    // A MIRV bus lets its second stage go in the tube: two strands from each, the second a smaller one.
+    const strands = fit?.mirv ? 2 : 1;
+    for (let i = 0; i < n; i++) this.fireMissile(s, i, true, n * strands);
+    for (let i = 0; strands > 1 && i < n; i++) this.fireMissile(s, i, true, n * strands, null, true);
+    this.vent(fit, n);
+  }
+
+  /** Points a right click: down the crosshair, or at the man nearest it with a seeker that can find him (Wide, Ground radar). */
+  private aimHelix(fit: QuiverFit | undefined): void {
+    this.helixAim.copy(this.ctx.player.forward);
+    this.helixMark = null;
+    if (fit?.seeker !== 'wide' && fit?.seeker !== 'radar') return;
+    const cands = this.gatherInView();
+    let best: PaintCandidate | null = null;
+    for (let i = 0; i < cands.length; i++) if (!best || cands[i]!.angle < best.angle) best = cands[i]!;
+    if (!best || best.angle > QUIVER_MODS[fit.seeker].snap) return;
+    this.helixMark = best.target;
+    this.helixAim.copy(best.target.center);
+    this.helixAim.y += best.target.aimLift ?? 0;
+    this.helixAim.sub(this.ctx.player.eye).normalize();
+    this.ctx.audio.play('quiver_lock', { pitch: 1.3 });
+  }
+
+  /** The wire seeker's point: the first wall or body under the crosshair, or a long way off. */
+  private updateWire(): void {
+    const c = this.ctx;
+    const { eye, forward } = c.player;
+    let reach: number = QUIVER_MODS.wire.range;
+    const wall = c.physics.raycast(eye, forward, reach, CG.World | CG.Air);
+    if (wall) reach = wall.distance;
+    const body = c.enemies.raycast(eye, forward, reach);
+    if (body) reach = body.distance;
+    QUIVER_WIRE.at.copy(eye).addScaledVector(forward, Math.max(0, reach - 0.04));
+    QUIVER_WIRE.on = true;
+  }
+
+  /** What the rear vent does with `missiles` leaving at once: burns whoever is behind, or throws the player the other way. */
+  private vent(fit: QuiverFit | undefined, missiles: number): void {
+    if (!fit?.vent) return;
+    const V = QUIVER_MODS.vent;
+    const { player } = this.ctx;
+    if (fit.vent === 'scorch') {
+      const each = fit.pod === 'micro' ? V.scorch.micro : fit.pod === 'sam' ? V.scorch.sam : V.scorch.damage;
+      ventFlame(this.ctx, this.combat, player.eye, player.forward, each * missiles * this.modifiers.damage);
+      return;
+    }
+    const K = V.kicker;
+    const push = Math.min(K.most, (fit.pod === 'micro' ? K.micro : fit.pod === 'sam' ? K.sam : K.push) * missiles);
+    const f = player.forward;
+    // Pointed at the floor it is a jump, from standing too.
+    if (player.grounded && f.y < -0.45) {
+      this.kick.copy(f).multiplyScalar(-push * 1.15);
+      player.launch(this.kick);
+      return;
+    }
+    // Falling, the fall is stopped first: a shot at the floor always lifts.
+    if (!player.grounded && f.y < -0.3 && player.velocity.y < 0) player.velocity.y *= 0.35;
+    this.shoveBack(push, K.ground);
+    const speed = player.velocity.length();
+    if (speed > K.most * 1.6) player.velocity.multiplyScalar((K.most * 1.6) / speed);
+  }
+  private readonly kick = new THREE.Vector3();
 
   /** One tube after another, `interval` apart, on the player's clock. */
   private stepSalvo(s: Slot, dt: number): void {
     this.salvoClock -= dt;
-    const gap = this.interval(s.def);
+    // Salvo link: no gap, every tube on this frame.
+    const gap = s.def.quiver?.volley ? 0 : this.interval(s.def);
     while (this.salvoLeft > 0 && this.salvoClock <= 0) {
       if (!this.canShoot(s)) {
         this.salvoLeft = 0;
@@ -3826,11 +3968,13 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private stopPaint(): void {
-    if (this.painter.painting || this.salvoLeft > 0 || this.fan.busy) this.ctx.viewmodel.setCharge(0);
+    if (this.painter.painting || this.salvoLeft > 0 || this.helixHold >= 0 || this.fan.busy) this.ctx.viewmodel.setCharge(0);
     setQuiverOvercharge(0);
     this.salvoCharge = 0;
     this.microCharge = 0;
     this.salvoOverchargedSound = false;
+    this.helixHold = -1;
+    this.helixLeft = 0;
     this.smart.drop();
     this.fan.cancel();
     this.ctx.time.popScale(FAN_SLOWMO);
@@ -3869,8 +4013,8 @@ export class Weapons implements WeaponSystem, Guard {
         : t.range;
     const cone = fit?.pod === 'sam'
       ? (fit.seeker === 'wide' ? QUIVER_MODS.wide.samCone : QUIVER_MODS.sam.cone)
-      : fit?.seeker === 'wide'
-        ? QUIVER_MODS.wide.cone
+      : fit?.seeker === 'wide' || fit?.seeker === 'radar'
+        ? (fit.seeker === 'wide' ? QUIVER_MODS.wide.cone : t.cone * 1.35)
         : fit?.pod === 'micro'
           ? QUIVER_MODS.micro.cone
           : t.cone;
@@ -3882,8 +4026,10 @@ export class Weapons implements WeaponSystem, Guard {
     const dir = this.w.subVectors(at, eye);
     const dist = dir.length();
     dir.divideScalar(dist);
+    // The ground radar needs no line of sight, close enough.
+    const seen = fit?.seeker === 'radar' && dist < QUIVER_MODS.radar.range;
     // A painted mark is a line of sight: a wall in the way hides the target, its own hull and invisible containment do not.
-    const wall = c.physics.raycast(eye, dir, dist, CG.World | CG.Air);
+    const wall = seen ? null : c.physics.raycast(eye, dir, dist, CG.World | CG.Air);
     if (wall && wall.distance < dist - (target.paintRadius ?? 0.6)) return;
     const k = this.inView.length;
     const slot = this.candidatePool[k] ?? (this.candidatePool[k] = { target, angle });
@@ -3898,6 +4044,8 @@ export class Weapons implements WeaponSystem, Guard {
     square = false,
     helixCount = 0,
     directTarget: MissileTarget | null = null,
+    /** The second, smaller strand a MIRV bus gives a right click: no round, no recoil and no report of its own. */
+    strand = false,
   ): void {
     const c = this.ctx;
     const def = s.def;
@@ -3913,19 +4061,28 @@ export class Weapons implements WeaponSystem, Guard {
         : m.bottomlessMag
           ? index % tubes
           : clamp(def.magSize - s.ammo.mag, 0, Math.min(5, tubes - 1));
-    this.consume(s);
-    this.shotFeedback(def, false, 1, barrel);
-    this.backblast();
+    if (!strand) {
+      this.consume(s);
+      this.shotFeedback(def, false, 1, barrel);
+      this.backblast(fit?.vent === 'kicker');
+      if (!square) this.vent(fit, 1);
+    }
 
-    const q = quiverRound(this.projQuiver, fit, square ? 0 : this.salvoCharge);
+    const q = quiverRound(this.projQuiver, fit, this.salvoCharge);
     // A helix salvo's missiles never split: they fly the braid to its point, bus or none.
-    if (square) q.mirv = 0;
+    if (square) {
+      q.mirv = 0;
+      q.slot = strand ? index + (helixCount >> 1) : index;
+      q.salvo = Math.max(1, helixCount);
+      // With no helix charge to share the salvo out, each of the bus's strands is a MIRV child's worth.
+      if (fit?.mirv && !fit.helix) q.child = true;
+    }
     if (square && fit?.helix) {
-      q.helix = fit.helix === 'braid' ? HELIX_END.braid : HELIX_END.airburst;
+      q.helix = HELIX_END[fit.helix];
       // Every missile knows the salvo, so whichever ends first can set off the braid for all of it.
       q.salvo = Math.max(1, helixCount);
       q.salvoId = this.helixSalvo;
-      q.share = helixShare(fit);
+      q.share = helixShare(fit) * (fit.mirv ? QUIVER_MODS.double.share : 1);
     } else if (!square && q.sam && fit?.helix === 'airburst') {
       // Guided SAM + Air burst arms a flak-style proximity shrapnel burst against aircraft (without overriding ground warheads).
       q.helix = HELIX_END.airburst;
@@ -3980,11 +4137,16 @@ export class Weapons implements WeaponSystem, Guard {
       topSpeed *= SP.top;
       turnRate *= SP.turn;
       weaveAmt *= SP.weave;
+    } else if (fit?.motor === 'skim' || fit?.motor === 'ram') {
+      const k = QUIVER_MODS[fit.motor].speed;
+      accel *= k;
+      topSpeed *= k;
     }
 
     if (q.charge > 0) {
       const OC = QUIVER_MODS.overcharge;
       if (q.warhead === 0) {
+        // (A thermobaric, an arc and the rest grow with the charge where they go off: quiverEndings.ts.)
         blastRadius *= lerp(1, OC.radius, q.charge);
         blastDamage *= lerp(1, OC.damage, q.charge);
         blastScale *= lerp(1, OC.scale, q.charge);
@@ -3993,11 +4155,13 @@ export class Weapons implements WeaponSystem, Guard {
     }
 
     const hell = m.instakillBlast;
-    const damage = (q.micro ? QUIVER_MODS.micro.damage : def.damage) * m.damage;
+    const strands = square && fit?.mirv ? QUIVER_MODS.double.share : 1;
+    blastDamage *= strands;
+    const damage = (q.micro ? QUIVER_MODS.micro.damage : def.damage) * m.damage * strands;
     const p = this.fillProjectile('rocket', def, launchSpeed, damage, trail);
     if (life !== undefined) p.lifetime = life;
 
-    const fwd = c.player.forward;
+    const fwd = square ? this.helixAim : c.player.forward;
     const right = this.right.crossVectors(fwd, UP).normalize();
     const up = this.w.crossVectors(right, fwd).normalize();
     const sx = barrel % 2 === 0 ? -1 : 1;
@@ -4007,27 +4171,47 @@ export class Weapons implements WeaponSystem, Guard {
     if (square) {
       const wall = c.physics.raycast(p.origin, fwd, t.range, CG.World);
       const body = c.enemies.raycast(p.origin, fwd, wall?.distance ?? t.range);
-      const hitDist = Math.max(0.1, body?.distance ?? wall?.distance ?? t.range);
+      let hitDist = Math.max(0.1, body?.distance ?? wall?.distance ?? t.range);
+      const mark = this.helixMark?.alive ? this.helixMark : null;
       const h = this.projHelix;
       const total = Math.max(1, helixCount || tubes);
       // The four-tube block: each missile from its own corner, whatever is left loaded (as before the mods). A pod spaces
       // its salvo evenly round the line.
       h.phase = tubes === 4 && !q.micro ? Math.atan2(sy, sx) : (index / total) * Math.PI * 2 + Math.PI / 4;
-      h.radius = q.sam ? 0 : q.micro ? t.helixRadius * 0.72 : t.helixRadius;
+      if (fit?.mirv) h.phase += strand ? Math.PI / Math.max(1, total >> 1) : 0;
+      h.radius = q.sam ? 0 : (q.micro ? t.helixRadius * 0.72 : t.helixRadius) * (strand ? 0.55 : 1);
       h.pitch = t.helixPitch;
       h.startRadius = q.sam ? 0 : t.square / Math.SQRT2;
       h.convergence = t.helixConvergence;
-      if (q.helix === HELIX_END.airburst) {
-        // Aim above the target point so the braided salvo bursts overhead and rains shrapnel over cover.
-        const groundPt = this.v.copy(p.origin).addScaledVector(fwd, hitDist);
-        if (wall && !body) groundPt.addScaledVector(wall.normal, 0.35);
-        const airPt = airburstPointOver(c, groundPt, this.airburstAt);
+      // The point: what the crosshair is on, or under a mark's feet when a seeker took one (behind a wall too, with the radar).
+      const groundPt = this.v.copy(p.origin).addScaledVector(fwd, hitDist);
+      if (mark) groundPt.copy(mark.center);
+      else if (wall && !body) groundPt.addScaledVector(wall.normal, 0.35);
+      // How high over it this salvo is to be had: an Air burst's height, a Loiter's, or the top of a Top attack's climb.
+      const low = fit?.motor === 'skim';
+      let over = q.helix === HELIX_END.airburst ? (low ? QUIVER_MODS.skim.burst : QUIVER_MODS.airburst.height)
+        : fit?.motor === 'loiter' ? QUIVER_MODS.hover.over : 0;
+      if (fit?.motor === 'top') {
+        const top = airburstPointOver(c, groundPt, this.airburstAt, QUIVER_MODS.plunge.height);
+        dir.subVectors(top, p.origin);
+        const climb = dir.length();
+        // Only with room over it, and a clear way up there.
+        if (top.y - groundPt.y >= QUIVER_MODS.plunge.least && !c.physics.raycast(p.origin, dir.divideScalar(climb), climb, CG.World)) {
+          q.plunge = true;
+          over = QUIVER_MODS.plunge.height;
+        }
+      }
+      if (over > 0) {
+        // Aim above the target point so the braided salvo ends overhead, over cover.
+        const airPt = airburstPointOver(c, groundPt, this.airburstAt, over);
         dir.subVectors(airPt, p.origin);
         h.reach = Math.max(1.5, dir.length());
         dir.divideScalar(h.reach);
         right.crossVectors(dir, UP).normalize();
         up.crossVectors(right, dir).normalize();
       } else {
+        // A Cordon and a Procession begin a step short of what they were aimed at, not inside it.
+        if (q.helix === HELIX_END.ring || q.helix === HELIX_END.line) hitDist = Math.max(1, hitDist - 1.6);
         h.reach = hitDist;
         dir.copy(fwd);
       }
@@ -4054,7 +4238,8 @@ export class Weapons implements WeaponSystem, Guard {
     if (!square) p.helix = undefined;
     p.accel = accel;
     p.topSpeed = topSpeed;
-    p.size = size;
+    p.size = strand ? size * QUIVER_MODS.double.size : size;
+    p.laser = q.wire ? QUIVER_WIRE : undefined;
     p.gib = q.warhead !== 3; // Delayed fuse knocks chunks off & ragdolls intact before the big boom.
     p.killStop = q.micro ? 0 : HIT_STOP.heavyKill;
     p.quiver = quiverSpecial(q) ? q : undefined;
@@ -4554,6 +4739,7 @@ function clearProjectileSpec(p: ProjectileSpec): void {
   p.cluster = undefined;
   p.airburstDist = undefined;
   p.quiver = undefined;
+  p.laser = undefined;
   p.bossDamage = undefined;
   p.kiln = undefined;
   p.bomb = undefined;

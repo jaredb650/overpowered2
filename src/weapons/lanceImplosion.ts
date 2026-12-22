@@ -25,6 +25,11 @@ const MAGENTA = 0xf058ff;
 const CYAN = 0x6ef2ff;
 const WHITE_VIOLET = 0xf8e8ff;
 
+/** The Quiver's gravity heads: the ring's orange and the slivers' yellow. */
+const BLAZE = 0xff7a1e;
+const EMBER = 0xffc860;
+const accentOf = (s: { warm: boolean; overcharged: boolean }): number => (s.warm ? BLAZE : s.overcharged ? MAGENTA : VIOLET);
+
 const HALO_VERT = /* glsl */ `
 varying vec3 vN;
 varying vec3 vView;
@@ -78,6 +83,10 @@ export interface ImplosionParams {
   mirrored?: boolean;
   noSelfBlast?: boolean;
   fxScale?: number;
+  /** Whose kill it is. Unset is the Lance's. */
+  source?: string;
+  /** The Quiver's gravity heads: a white-hot core in a burning orange ring, where the Lance's is violet. */
+  warm?: boolean;
 }
 
 interface VortexSlot {
@@ -98,6 +107,8 @@ interface VortexSlot {
   damage: number;
   popImpulse: number;
   fxScale: number;
+  source: string;
+  warm: boolean;
   readonly center: THREE.Vector3;
   readonly normal: THREE.Vector3;
   mesh: VortexMesh | null;
@@ -145,7 +156,7 @@ export class ImplosionPool {
       this.slots.push({
         active: false, age: 0, pullTick: 0, ringTick: 0, cosmetic: false, superCombo: false, overcharged: false, mirrored: false, noSelfBlast: false,
         pullTime: IM.pullTime, pullRadius: IM.pullRadius, enemySpeed: IM.enemySpeed, bodyPull: IM.bodyPull,
-        popRadius: IM.popRadius, damage: IM.popDamage, popImpulse: IM.popImpulse, fxScale: 1.45,
+        popRadius: IM.popRadius, damage: IM.popDamage, popImpulse: IM.popImpulse, fxScale: 1.45, source: 'lance', warm: false,
         center: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), mesh: null,
       });
     }
@@ -201,6 +212,8 @@ export class ImplosionPool {
     slot.damage = params.popDamage;
     slot.popImpulse = params.popImpulse;
     slot.fxScale = params.fxScale ?? (slot.superCombo ? 3.0 : 1.45);
+    slot.source = params.source ?? 'lance';
+    slot.warm = params.warm === true;
     if (normal && normal.lengthSq() > 1e-6) slot.normal.copy(normal).normalize();
     else slot.normal.set(0, 1, 0);
     slot.center.copy(at).addScaledVector(slot.normal, params.lift);
@@ -211,21 +224,22 @@ export class ImplosionPool {
       mesh.group.position.copy(slot.center);
       mesh.group.scale.setScalar(slot.superCombo ? 0.5 : 0.15);
       mesh.ring2.visible = slot.superCombo;
-      (mesh.haloMat.uniforms.uInner!.value as THREE.Color).set(slot.overcharged ? '#f066ff' : '#72eaff');
-      (mesh.haloMat.uniforms.uOuter!.value as THREE.Color).set(slot.overcharged ? '#c43cff' : '#be6bff');
-      mesh.ringMat.color.setHex(slot.overcharged ? MAGENTA : VIOLET).multiplyScalar(slot.superCombo ? 4.4 : 3.2);
+      (mesh.haloMat.uniforms.uInner!.value as THREE.Color).set(slot.warm ? '#fff0c8' : slot.overcharged ? '#f066ff' : '#72eaff');
+      (mesh.haloMat.uniforms.uOuter!.value as THREE.Color).set(slot.warm ? '#ff7a1e' : slot.overcharged ? '#c43cff' : '#be6bff');
+      mesh.ringMat.color.setHex(accentOf(slot)).multiplyScalar(slot.superCombo ? 4.4 : 3.2);
       mesh.ring2Mat.color.setHex(slot.overcharged ? WHITE_VIOLET : CYAN).multiplyScalar(3.6);
     }
 
     const c = this.ctx;
-    const accent = slot.overcharged ? MAGENTA : VIOLET;
+    const accent = accentOf(slot);
+    const second = slot.warm ? EMBER : CYAN;
     c.audio.play('lance_implode_pull', {
       position: slot.center,
       pitch: slot.superCombo ? (slot.overcharged ? 0.56 : 0.64) : 1.0,
       volume: slot.superCombo ? 1.0 : 0.85,
     });
     c.fx.ring(slot.center, UP, accent, slot.pullRadius * 0.95);
-    c.fx.ring(slot.center, slot.normal, CYAN, slot.pullRadius * 0.65);
+    c.fx.ring(slot.center, slot.normal, second, slot.pullRadius * 0.65);
     if (slot.superCombo) {
       c.fx.ring(slot.center, TILT_A, accent, slot.pullRadius * 1.15);
       c.fx.ring(slot.center, TILT_B, CYAN, slot.pullRadius * 0.85);
@@ -257,7 +271,8 @@ export class ImplosionPool {
     const pinch = smoothstep(0.84, 1.0, t);
     const power = grow * (1 - 0.35 * pinch);
     const scaleBoost = s.superCombo ? (s.overcharged ? 3.2 : 2.55) : (s.pullRadius / IM.pullRadius);
-    const accent = s.overcharged ? MAGENTA : VIOLET;
+    const accent = accentOf(s);
+    const second = s.warm ? EMBER : CYAN;
 
     // Visual singularity orb + swirling accretion halo.
     if (s.mesh) {
@@ -317,7 +332,7 @@ export class ImplosionPool {
       const arcs = s.superCombo ? 3 : 1;
       for (let a = 0; a < arcs; a++) {
         randomUnit(this.arcFrom).multiplyScalar(rand(0.35, 0.92) * s.pullRadius * (1 - 0.38 * t)).add(s.center);
-        c.fx.arc(this.arcFrom, s.center, a === 0 ? accent : CYAN, s.superCombo ? 0.14 : 0.11, s.superCombo ? 0.045 : 0.024);
+        c.fx.arc(this.arcFrom, s.center, a === 0 ? accent : second, s.superCombo ? 0.14 : 0.11, s.superCombo ? 0.045 : 0.024);
       }
       c.render.lights?.flash?.(s.center, accent, (s.superCombo ? 28 : 12) + (s.superCombo ? 26 : 10) * t, s.pullRadius * 2.2, 0.09);
 
@@ -341,7 +356,7 @@ export class ImplosionPool {
     s.ringTick -= dt;
     if (s.ringTick <= 0) {
       s.ringTick += s.superCombo ? 0.18 : 0.22;
-      c.fx.ring(s.center, UP, s.superCombo ? accent : CYAN, s.pullRadius * (0.92 - 0.65 * t));
+      c.fx.ring(s.center, UP, s.superCombo ? accent : second, s.pullRadius * (0.92 - 0.65 * t));
       if (s.superCombo) c.fx.ring(s.center, TILT_A, CYAN, s.pullRadius * (0.78 - 0.55 * t));
     }
 
@@ -355,7 +370,8 @@ export class ImplosionPool {
     s.active = false;
     if (s.mesh) s.mesh.group.visible = false;
     this.stats.popped++;
-    const accent = s.overcharged ? MAGENTA : VIOLET;
+    const accent = accentOf(s);
+    const second = s.warm ? EMBER : CYAN;
 
     if (s.superCombo) {
       this.stats.superPopped++;
@@ -398,17 +414,19 @@ export class ImplosionPool {
       this.popSpec.radius = s.popRadius;
       this.popSpec.damage = s.damage;
       this.popSpec.scale = s.fxScale;
+      this.popSpec.source = s.source;
+      this.popSpec.kind = s.warm ? 'rocket' : 'plasma';
       combat.explode(s.center, this.popSpec);
     }
     // Strong outward burst so the whole pile of sucked-in ragdolls and limbs pops out in every direction!
     c.physics.radialImpulse?.(s.center, s.pullRadius * 1.35, s.popImpulse);
     c.fx.ring(s.center, UP, accent, s.popRadius * 2.0);
-    c.fx.ring(s.center, s.normal, CYAN, s.popRadius * 1.35);
-    c.fx.sparks(s.center, UP, 28, CYAN);
+    c.fx.ring(s.center, s.normal, second, s.popRadius * 1.35);
+    c.fx.sparks(s.center, UP, 28, second);
     c.fx.sparks(s.center, UP, 20, accent);
     c.fx.embers(s.center, 22, s.popRadius * 0.35);
     c.fx.heatShimmer(s.center, s.popRadius, 0.55);
-    c.render.lights?.flash?.(s.center, CYAN, 34, s.popRadius * 3.2, 0.35);
+    c.render.lights?.flash?.(s.center, second, 34, s.popRadius * 3.2, 0.35);
   }
 
   private ensureMesh(slot: VortexSlot): VortexMesh | null {

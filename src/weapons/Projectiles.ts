@@ -27,12 +27,15 @@ import { ProjectileVisuals } from './ProjectileVisuals';
 import { flakBurst, flakFuze, nearestAhead } from './flak';
 import { WpCloud } from './wp';
 import { AcidPuddleSystem } from './acid';
+import { QuiverFields } from './quiverFields';
+import { jumboBlast } from './quiverEndings';
+import { QUIVER_MODS } from './quiverMods';
 import { HOLD_BONE, HOLD_NONE, Hold, boneOnBody, carrierLinks, carrierOf, seat } from './hold';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, announceReturn, isFlashSource, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import {
   QPHASE, clearQuiverState, createQuiverState, endQuiverRound, guideQuiverMissile, initQuiverProjectile,
-  landCosmeticQuiver, lodgeCosmeticFuse, noteFuseDeath, onQuiverEnemyHit, onQuiverWorldHit, preStepQuiver,
+  afterQuiver, landCosmeticQuiver, lodgeCosmeticFuse, noteFuseDeath, onQuiverEnemyHit, onQuiverWorldHit, preStepQuiver, quiverStays,
   stepLodgedFuse, type QuiverState,
 } from './quiverRounds';
 import { isGuest } from '../core/coop';
@@ -393,6 +396,8 @@ export class Projectiles {
   readonly acid: AcidPuddleSystem;
   readonly implosions: ImplosionPool;
   readonly arcStorms: ArcStormPool;
+  /** What the Quiver's warheads leave going: rains, storms, fences, drills (quiverFields.ts). */
+  readonly fields: QuiverFields;
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {
     this.visuals = new ProjectileVisuals(ctx);
@@ -400,6 +405,7 @@ export class Projectiles {
     this.acid = new AcidPuddleSystem(ctx);
     this.implosions = new ImplosionPool(ctx);
     this.arcStorms = new ArcStormPool(ctx);
+    this.fields = new QuiverFields(ctx, combat);
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.free.push(createProjectile());
     }
@@ -430,6 +436,7 @@ export class Projectiles {
     this.acid.reset();
     this.implosions.clear();
     this.arcStorms.clear();
+    this.fields.clear();
     this.visuals.clear();
   }
 
@@ -654,6 +661,7 @@ export class Projectiles {
     this.acid.update(dt);
     this.implosions.update(dt, this.combat);
     this.arcStorms.update(dt, this.combat);
+    this.fields.update(dt);
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
@@ -675,6 +683,8 @@ export class Projectiles {
           else this.stepBomb(p, dt);
         } else this.step(p, dt);
         if (p.live && p.life <= 0) this.expire(p);
+        // Gone this step, by whatever way: the Ground runner's kick and the Chain bus's next missile.
+        if (!p.live && p.quiver.active) afterQuiver(this.ctx, this.combat, p);
       } finally {
         if (watched) this.combat.watching--;
       }
@@ -706,7 +716,7 @@ export class Projectiles {
     }
     // A modded Quiver round whose time runs out still goes off as its warhead (a braid, an air burst, a jet), not as a plain blast.
     if (p.quiver.active && this.endQuiver(p, undefined, null)) {
-      p.live = false;
+      if (!quiverStays(p)) p.live = false;
       return;
     }
     if (p.tripwire && p.resting) {
@@ -1084,6 +1094,8 @@ export class Projectiles {
     // When a non-Quiver rocket is hitting (or about to hit) a solid wall or vehicle right ahead, let `hitWorld`
     // resolve the direct impact (tank hull, bunker wall) instead of letting a nearby gunner/enemy hijack it via proximity fuse.
     if (!isRocket || p.tripwire) return false;
+    // A Ram motor's round without a mark wants to touch them.
+    if (p.quiver.rams > 0 && !p.target) return false;
     if (!p.quiver.active && (hasWall || this.solidAhead(p.position, dir, limit + PROXIMITY + 1))) return false;
     const end = this.end.copy(p.position).addScaledVector(dir, limit);
     const n = c.enemies.query(end, PROXIMITY + 1, this.nearby) || 0;
@@ -1099,7 +1111,7 @@ export class Projectiles {
         // A modded Quiver round's near-miss fuse sets off its own warhead (jet, braid, air burst, fuse), not a plain blast.
         // A Delayed fuse lodges in its mark instead, and lives on.
         if (p.quiver.active && this.endQuiver(p, undefined, e)) {
-          if (p.quiver.phase !== QPHASE.lodged) p.live = false;
+          if (!quiverStays(p)) p.live = false;
           return true;
         }
         this.explode(p, undefined);
@@ -2517,6 +2529,8 @@ export class Projectiles {
     if (p.quiver.active && p.quiver.round.sam && !p.quiver.round.child) {
       this.ctx.fx.ring(p.position, normal ?? UP, '#ffba58', p.blastRadius * 1.8);
       this.ctx.audio.play('tank_cannon', { position: p.position, pitch: 0.68, volume: 0.8 });
+      // One big rocket, one big explosion: the dome, the column and the dust of it, on every screen.
+      jumboBlast(this.ctx, p.position, QUIVER_MODS.sam.dome);
     }
     // Tandem precursor strips shields & armour before main blast (runs once per rocket, even on near-miss/wall impact).
     if (p.tandem && !p.tandemFired) {
@@ -2935,6 +2949,7 @@ export class Projectiles {
         this.combat.watching++;
         try {
           landCosmeticQuiver(this.ctx, this.combat, p, at);
+          afterQuiver(this.ctx, this.combat, p);
         } finally {
           this.combat.watching--;
         }

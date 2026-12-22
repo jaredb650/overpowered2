@@ -133,10 +133,13 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'gimletLam' | 'harrowLam' | 'shearLam' | 'bodkinLam' | 'flailLam' | 'awlLam' | 'sabotLam' | 'shotgunLam' | 'thresherLam' | 'deuceLam'
   // Flail lightened bolt (1200 rpm MG42-class rate) and EOTech-style holographic sights.
   | 'flailBolt' | 'flailHolo' | 'gimletHolo' | 'harrowHolo' | 'piledriverHolo'
-  // The Quiver's mods (weapons/quiverMods.ts): four warheads, three pods, the MIRV bus, two seekers, three motors, the
+  // The Quiver's mods (weapons/quiverMods.ts). The second batch (2026-12-22): six warheads, two motors, two seekers, two helix
+  // charges, the chain bus, the salvo link, the loader's assistant and two rear vents. The first: four warheads, three pods, the MIRV bus, two seekers, three motors, the
   // overcharge trigger and two helix charges.
   | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
   | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst'
+  | 'quiverThermo' | 'quiverNapalm' | 'quiverArc' | 'quiverCryo' | 'quiverGravity' | 'quiverAcid' | 'quiverSkim' | 'quiverRam'
+  | 'quiverWire' | 'quiverRadar' | 'quiverRing' | 'quiverLine' | 'quiverChain' | 'quiverVolley' | 'quiverFeed' | 'quiverScorch' | 'quiverKicker'
   // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
   | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion'
   // The Furrow's mods (docs/proposals/furrow-rifle.md section 3): bayonet, trench scope, cut-down, long barrel, rounds.
