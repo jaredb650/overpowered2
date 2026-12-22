@@ -62,8 +62,10 @@ export const QUIST_DOOR2_TRIGGER_Z = CARGO_PLANE.door1Z - 6;
 export const QUIST_TAIL_TRIGGER_Z = CARGO_PLANE.door2Z - 1;
 
 export const QUIST_SPEECH_DURATION = 17.5;
-/** This near him, he talks whoever else is still in the bay. */
-export const QUIST_FACE_TO_FACE = 5;
+/** Longest he waits for the radio to go quiet before he speaks. */
+export const QUIST_HUSH = 9;
+/** Seconds the player has to have been in his bay before he talks with a guard still standing, so that one lost man cannot hold the ending. */
+export const QUIST_BAY_PATIENCE = 25;
 export const QUIST_SPEECH_BEATS: readonly { readonly at: number; readonly key: string }[] = [
   { at: 0.0, key: 'quist.speech.1' },
   { at: 4.4, key: 'quist.speech.2' },
@@ -801,6 +803,8 @@ export class DesertSetpieces implements SetpiecesController {
   private quistAnimPhase = 0;
   private quistDoor1Slammed = false;
   private quistDoor2Slammed = false;
+  private inBay = 0;
+  private hushFor = 0;
   private _speechElapsed = 0;
   private nextSpeechBeat = 0;
   private quistReplyIndex = 0;
@@ -1873,7 +1877,9 @@ export class DesertSetpieces implements SetpiecesController {
       this._quistState === 'wait_ramp' ||
       this._quistState === 'sprint_mid' ||
       this._quistState === 'wait_mid' ||
-      this._quistState === 'sprint_tail'
+      this._quistState === 'sprint_tail' ||
+      // Behind his last guards: a round meant for one of them must not be what decides how he ends.
+      this._quistState === 'wait_tail'
     ) {
       _v.set(this.quistPos.x, this.quistPos.y + 1.45, this.quistPos.z);
       this.ctx.fx?.sparks?.(_v, _south, 8, 0xffd27a);
@@ -1926,6 +1932,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.lastAllowedDamageType = 'bullet';
     this.quistDoor1Slammed = false;
     this.quistDoor2Slammed = false;
+    this.inBay = 0;
     this._speechElapsed = 0;
     this.nextSpeechBeat = 0;
     this.quistReplyIndex = 0;
@@ -2119,7 +2126,6 @@ export class DesertSetpieces implements SetpiecesController {
 
   private isQuistKillableState(): boolean {
     return (
-      this._quistState === 'wait_tail' ||
       this._quistState === 'speech' ||
       this._quistState === 'grenade_warning' ||
       this._quistState === 'suicide_draw' ||
@@ -2188,8 +2194,7 @@ export class DesertSetpieces implements SetpiecesController {
    */
   private isCornered(playerZ: number): boolean {
     if (playerZ >= QUIST_TAIL_TRIGGER_Z) return false;
-    const player = this.ctx.player;
-    if (player && player.position.distanceTo(this.quistPos) < QUIST_FACE_TO_FACE) return true;
+    if (this.inBay > QUIST_BAY_PATIENCE) return true;
     for (const e of this.ctx.enemies?.alive ?? []) {
       if (!e.alive || e === this.quistEnemy || (e as Enemy).nonHostile) continue;
       if (Math.abs(e.position.x) < 5 && e.position.z < CARGO_PLANE.door2Z && e.position.z > CARGO_PLANE.quistCornerPos[2] - 12) return false;
@@ -2213,8 +2218,9 @@ export class DesertSetpieces implements SetpiecesController {
       this.quistEnemy.velocity?.set?.(0, 0, 0);
       this.setQuistPosture('stand');
     }
+    this.hushFor = QUIST_HUSH;
     this.showSpeechHud();
-    this.emitDueSpeechBeats();
+    if (!this.stillTalking) this.emitDueSpeechBeats();
   }
 
   private emitDueSpeechBeats(): void {
@@ -2229,6 +2235,7 @@ export class DesertSetpieces implements SetpiecesController {
   private updateQuist(dt: number): void {
     if (this._quistState === 'inactive') return;
     this.quistAnimPhase += dt;
+    if ((this.ctx.player?.position.z ?? 0) < QUIST_TAIL_TRIGGER_Z) this.inBay += dt;
 
     // Monitor real Enemy NPC liveness every frame so headshots, dismemberment, blasts, or crushes resolve immediately!
     if (this.quistEnemy) {
@@ -2514,6 +2521,12 @@ export class DesertSetpieces implements SetpiecesController {
       this.captureHoldTime = 0;
       this.ctx.hud?.hold?.(0);
       this.updateSpeechHudProgress(0);
+    }
+
+    // He lets whoever is on the radio finish before he starts. His clock ran on through them, and his last line was cut off for it.
+    if (this.nextSpeechBeat === 0 && this.stillTalking && this.hushFor > 0) {
+      this.hushFor -= dt;
+      return;
     }
 
     // Advance 17.5-second calm last speech clock (never paused by Tap-E replies!)

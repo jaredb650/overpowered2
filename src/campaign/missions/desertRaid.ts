@@ -31,6 +31,13 @@ const RAID_LOADOUT: Loadout = {
   chip: 'thermal',
 };
 
+/** Three ambushes in the dark, in water up to their knees. Ordered while he is still busy in the yard over their heads, or as the tower goes. */
+const SEWER_AMBUSHES: readonly Step[] = [
+  { do: 'squad', tag: 'sewer_gallery', men: ['trooper', 'gunner', 'brute', 'riot', 'gunner'], at: 'sewerGallery', orders: 'ambush', ensure: true },
+  { do: 'squad', tag: 'sewer_exit_guard', men: ['trooper', 'warden', 'gunner'], at: 'sewerExitGuard', orders: 'ambush', ensure: true },
+  { do: 'squad', tag: 'sewer_sump', men: ['trooper', 'riot', 'gunner'], at: 'sewerSump', orders: 'ambush', ensure: true },
+];
+
 /** Somebody who runs straight through the Warren and on. The next section picks him up wherever he has got to. */
 const PAST_THE_WARREN: readonly Trigger[] = [{ zone: 'pumpTrigger' }, { zone: 'sewer' }, { zone: 'terracesEntry' }];
 
@@ -304,10 +311,7 @@ export const DESERT_RAID: Mission = {
         { do: 'objective', id: 'enter_sewer', text: 'The street is shut. Drop into the storm sewer by the west grate', at: 'sewerGrate' },
         { do: 'drop', item: 'health', at: 'sewerDropHealth' },
         { do: 'drop', item: 'ammo', at: 'sewerDropAmmo' },
-        // Three ambushes in the dark, in water up to their knees.
-        { do: 'squad', tag: 'sewer_sump', men: ['trooper', 'riot', 'gunner'], at: 'sewerSump', orders: 'ambush', ensure: true },
-        { do: 'squad', tag: 'sewer_gallery', men: ['trooper', 'gunner', 'brute', 'riot', 'gunner'], at: 'sewerGallery', orders: 'ambush', ensure: true },
-        { do: 'squad', tag: 'sewer_exit_guard', men: ['trooper', 'warden', 'gunner'], at: 'sewerExitGuard', orders: 'ambush', ensure: true },
+        ...SEWER_AMBUSHES,
         { do: 'until', when: { zone: 'terracesEntry' } },
         { do: 'done', id: 'enter_sewer' },
         { do: 'done', id: 'exit_sewer' },
@@ -329,7 +333,8 @@ export const DESERT_RAID: Mission = {
             say('quist.sewer.dark.2'),
           ],
         },
-        // The towers are manned, and the men in the yard above, before he puts his head out.
+        { when: { kills: 6 }, run: SEWER_AMBUSHES },
+        // The towers are manned before he puts his head out.
         {
           when: { zone: 'sewerNorth' },
           run: [
@@ -437,6 +442,9 @@ export const DESERT_RAID: Mission = {
             { do: 'drop', item: 'ammo', at: 'caveMidAmmo' },
             { do: 'wait', seconds: 2.4 },
             { do: 'call', name: 'dr.caveBreaker' },
+            { do: 'wait', seconds: 3 },
+            // The plane's first bay, which he could see straight into from the mouth of the cave.
+            { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'ambush', ensure: true },
           ],
         },
         // In the dark, by the player's own hand or by Quist's, they stop waiting for him.
@@ -456,9 +464,8 @@ export const DESERT_RAID: Mission = {
         {
           when: { zone: 'caveNorthZone' },
           run: [
-            { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'gunner', 'trooper'], at: 'planeForecourtGuard', orders: 'hold', ensure: true },
+            { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'trooper', 'trooper'], at: 'planeForecourtGuard', orders: 'hold', ensure: true },
             { do: 'squad', tag: 'plane_forecourt_e', men: ['riot', 'gunner'], at: 'planeForecourtEast', orders: 'hold', ensure: true },
-            { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'hold', ensure: true },
           ],
         },
       ],
@@ -484,12 +491,11 @@ export const DESERT_RAID: Mission = {
         { do: 'drop', item: 'health', at: 'planeDropHealth' },
         { do: 'drop', item: 'ammo', at: 'planeBayAmmo' },
         { do: 'drop', item: 'health', at: 'planeBayHealth' },
-        // The bay first: it is the one he can see into.
-        { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'gunner', 'trooper'], at: 'planeForecourtGuard', orders: 'hold', ensure: true },
+        // The bay first: it is the one he can see into. They keep quiet until he is up the ramp and the door has gone behind them.
+        { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'ambush', ensure: true },
+        { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'trooper', 'trooper'], at: 'planeForecourtGuard', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'plane_forecourt_e', men: ['riot', 'gunner'], at: 'planeForecourtEast', orders: 'hold', ensure: true },
         { do: 'release', tag: 'plane_forecourt' },
-        { do: 'release', tag: 'plane_forecourt_e' },
         { do: 'call', name: 'dr.planeStart' },
         say('tiamat.plane.enter'),
         { do: 'objective', id: 'corner_quist', text: 'Storm the Cargo Plane and corner Hadrek Quist at the tail', at: 'quistTail' },
@@ -501,6 +507,12 @@ export const DESERT_RAID: Mission = {
         { do: 'goto', beat: 'exfil' },
       ],
       cues: [
+        // The east pair come round the other side of the hull once the first lot are thinned out. Never as the door slams: somebody who ran
+        // straight up the ramp had nine men on him from both ends.
+        {
+          when: { any: [{ left: 1, tag: 'plane_forecourt' }, { after: 45 }] },
+          run: [{ do: 'release', tag: 'plane_forecourt_e' }],
+        },
         {
           when: { signal: 'dr:door1_slam' },
           run: [
@@ -510,8 +522,6 @@ export const DESERT_RAID: Mission = {
             { do: 'wait', seconds: 0.7 },
             { do: 'squad', tag: 'plane_bay2', men: ['brute', 'warden', 'gunner', 'riot'], at: 'planeBay2', orders: 'hold', ensure: true },
             say('tiamat.door1.locked'),
-            { do: 'wait', seconds: 2.3 },
-            { do: 'signal', name: 'dr:bay2_in' },
           ],
         },
         {
@@ -536,8 +546,6 @@ export const DESERT_RAID: Mission = {
             { do: 'wait', seconds: 0.7 },
             { do: 'squad', tag: 'plane_tail_guard', men: ['warden', 'brute', 'gunner'], at: 'planeTailGuard', orders: 'hold', ensure: true },
             say('tiamat.door2.locked'),
-            { do: 'wait', seconds: 1.8 },
-            { do: 'signal', name: 'dr:tail_in' },
           ],
         },
         {

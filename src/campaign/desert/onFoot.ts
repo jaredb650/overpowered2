@@ -36,6 +36,9 @@ export const GROUND: Readonly<Record<string, THREE.Box3>> = {
   plane_bay1: box(-3.7, 0, -233.5, 3.7, 6, -211), plane_bay2: box(-3.7, 0, -247.6, 3.7, 6, -234.4), plane_tail_guard: box(-3.7, 0, -262, 3.7, 6, -248.4),
 };
 const GROUND_EVERY = 0.4;
+/** The men behind each of the plane's doors, and what is said when the last of them is in. The door stays shut until then, however fast the bay
+ * in front of it was cleared: it used to open on men appearing. */
+const BEHIND_DOOR: Readonly<Record<string, string>> = { plane_bay2: 'dr:bay2_in', plane_tail_guard: 'dr:tail_in' };
 
 export class DesertOnFoot {
   readonly guns: WarrenGuns;
@@ -50,6 +53,7 @@ export class DesertOnFoot {
   private active = false;
 
   private groundIn = 0;
+  private readonly manned = new Set<string>();
   private readonly men: Enemy[] = [];
 
   constructor(private readonly ctx: Ctx, private readonly runner: MissionRunner) {
@@ -118,10 +122,20 @@ export class DesertOnFoot {
     this.barrierCollider = null;
   }
 
+  private doorsManned(): void {
+    const host = this.runner.host as unknown as { arriving?(tag: string): boolean };
+    for (const tag in BEHIND_DOOR) {
+      if (this.manned.has(tag) || this.runner.spawned(tag) === 0 || host.arriving?.(tag)) continue;
+      this.manned.add(tag);
+      this.runner.signal(BEHIND_DOOR[tag]!);
+    }
+  }
+
   private keepGround(dt: number): void {
     this.groundIn -= dt;
     if (this.groundIn > 0) return;
     this.groundIn = GROUND_EVERY;
+    this.doorsManned();
     const host = this.runner.host as unknown as { bodies?(tag: string, out: Enemy[]): Enemy[] };
     if (!host.bodies) return;
     for (const tag in GROUND) {
@@ -144,6 +158,7 @@ export class DesertOnFoot {
 
   clear(): void {
     this.active = this.perching = false;
+    this.manned.clear();
     this.guns.clear();
     this.footing.clear();
     this.leaving.clear();

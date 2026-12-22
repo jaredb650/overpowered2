@@ -6,7 +6,7 @@
  *           sandbag and dipping 0.15: every round into the street hit the bags or the deck. desert-minigun.mjs is the check.) Nothing hurts
  *           it until the player has been on it once.
  *   street  a .50 behind a shield on the east side of the avenue, worked by the enemy through the war's crews (campaign/war.ts). It covers
- *           the avenue and nothing else, and swings slowly, so the way past it is round the side. Kill the crew and it is the player's,
+ *           the middle of the avenue and nothing else, and swings slowly, so the way past it is round the side. Kill the crew and it is the player's,
  *           free to turn on what comes down from the north.
  *
  * And the truck that brings the bounty's biggest customers, which does not go round the house in its way.
@@ -41,13 +41,16 @@ export const ROOF_GUN = {
   pitchMax: 0.4,
 } as const;
 
-const STREET_MOUNT: MountLevel = { ...MOUNT_LEVELS[1]!, name: 'M2A1 .50 // STREET MOUNT', maxHp: 420, hostileDamage: 7, traverse: 0.75 };
+const STREET_MOUNT: MountLevel = { ...MOUNT_LEVELS[1]!, name: 'M2A1 .50 // STREET MOUNT', maxHp: 420, hostileDamage: 3, traverse: 0.7 };
 
 export const STREET_GUN = {
   pos: [8.6, 0, 15.5] as const,
-  /** South-west, at the middle of the avenue by the gate. */
-  yaw: Math.atan2(8.6, -28.5),
-  arc: 0.62,
+  /**
+   * South-west, across the middle of the avenue. The gate itself is just outside its arc: the section starts there, and so does everybody who
+   * dies in it. So is the avenue's east side, once he has crossed to it, which is the way round.
+   */
+  yaw: Math.PI * 0.75,
+  arc: 0.5,
   /** How far it turns once the player has it. */
   takenArc: 2.7,
 } as const;

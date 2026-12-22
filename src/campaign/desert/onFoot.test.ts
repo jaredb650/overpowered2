@@ -141,8 +141,9 @@ describe('the Warren\'s guns', () => {
       const yaw = Math.atan2(-(x - STREET_GUN.pos[0]), -(z - STREET_GUN.pos[2]));
       return Math.abs(Math.atan2(Math.sin(yaw - STREET_GUN.yaw), Math.cos(yaw - STREET_GUN.yaw)));
     };
-    for (const [x, z] of [[0, 46], [-2, 34], [2, 28]] as const) expect(off(x, z)).toBeLessThan(STREET_GUN.arc);
-    for (const [x, z] of [[20, 22], [21, 12], [-14, 16]] as const) expect(off(x, z)).toBeGreaterThan(STREET_GUN.arc);
+    for (const [x, z] of [[0, 40], [-2, 34], [-6, 26]] as const) expect(off(x, z)).toBeLessThan(STREET_GUN.arc);
+    // Nor is the gate, where he starts and starts again.
+    for (const [x, z] of [[0, 52], [0, 47], [11, 34], [11, 24], [20, 22], [21, 12]] as const) expect(off(x, z)).toBeGreaterThan(STREET_GUN.arc);
 
     wg.update();
     expect(w.signals).toEqual([]);
@@ -412,5 +413,27 @@ describe('the sections together', () => {
     foot.exfil();
     expect(w.colliders.size).toBe(0);
     foot.clear();
+  });
+});
+
+describe('where a squad arrives', () => {
+  it('takes the first of its places no player can see into, and its own mark when every one of them is in view', () => {
+    for (const [seen, want] of [[[], 0], [[0], 1], [[0, 10], 2], [[0, 10, 20], 0]] as const) {
+      const fake = new FakeHost();
+      const spawnedAt: number[] = [];
+      // One wall per hidden place: a look at x = `seen` is clear, any other is stopped.
+      const raycast = (from: THREE.Vector3, dir: THREE.Vector3, max: number) =>
+        ((seen as readonly number[]).includes(Math.round(from.x + dir.x * (max + 0.3))) ? null : { distance: 1 });
+      const ctx = {
+        enemies: { alive: [], outpost: { hostile: 0, formSquad: vi.fn(), squads: [] }, spawn: (_id: string, at: THREE.Vector3) => { spawnedAt.push(at.x); return { uid: 1 }; } },
+        events: fake.bus, time: { elapsed: 0, realDt: 0 }, player: { eye: new THREE.Vector3(0, 1.6, 60), position: new THREE.Vector3(0, 0, 60) },
+        physics: { raycast }, world: { nav: { nearest: (_p: THREE.Vector3, _d: number, out: THREE.Vector3) => !!out } },
+      } as unknown as Ctx;
+      const host = new GameHost(ctx, {} as CampaignHud);
+      host.runner = new MissionRunner(DESERT_RAID, fake);
+      host.squad({ do: 'squad', tag: 't', men: ['trooper'], at: 'm' }, { at: [0, 0, 0], or: [[10, 0, 0], [20, 0, 0]] });
+      (host as unknown as { spawnNext(dt: number): void }).spawnNext(1);
+      expect(spawnedAt).toEqual([[0, 10, 20][want]]);
+    }
   });
 });

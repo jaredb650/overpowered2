@@ -18,7 +18,7 @@ const OPT = {
 
 /** The way through, a point at a time: x, y, z, and how near counts. */
 const WAY = {
-  the_warren: [[0, 0, 40], [-2, 0, 30], [-2, 0, 20], [0, 0, 10], [4, 0, 0], [2, 0, -9], [0, 0, -13]],
+  the_warren: [[6, 0, 47], [11, 0, 37], [11.5, 0, 26], [10.5, 0, 18.5], [3, 0, 9], [4, 0, 0], [2, 0, -9], [0, 0, -13]],
   pump_yard: [[0, 0, -20], [-6, 0, -24], [-4, 0, -30], [-16, 0, -28], [-9, -2.1, -28], [-1, -5.5, -28], [0, -5.5, -36], [0, -5.5, -46], [0, -5.5, -56], [0, -5.5, -66], [0, -5.5, -76], [11.5, -5.5, -78], [11.4, -5.5, -81], [5, -2.6, -81], [-1, 0, -81]],
   high_terraces: [[0, 0, -90], [0, 3.6, -104], [0, 3.6, -116], [0, 3.6, -126], [0, 0, -139], [0, 0, -147]],
   salt_cave: [[0, -2.5, -158], [0, -2.5, -168], [0, -2.5, -178], [0, -2.5, -190], [0, 0, -202], [0, 0, -206]],
@@ -35,7 +35,7 @@ function driver([ways, opt]) {
   bot.oddSeen = new Set();
   const a = new V(), b = new V(), dir = new V(), down = new V(0, -1, 0);
   const hold = (k, on = true) => ctx.input.simulate(k, on);
-  const stopKeys = () => { for (const k of ['forward', 'back', 'fire', 'left', 'right', 'jump', 'interact', 'melee', 'grenade', 'dash']) hold(k, false); };
+  const stopKeys = () => { for (const k of ['forward', 'back', 'fire', 'left', 'right', 'jump', 'interact', 'melee', 'grenade', 'dash', 'stim']) hold(k, false); };
   bot.release = stopKeys;
 
   // ---- ears ----
@@ -147,7 +147,7 @@ function driver([ways, opt]) {
     if (want === 'talk') hold('interact', bot.qt % 3 < 0.15);
     if (want === 'talk' && bot.qt > 9) hold('fire', (bot.pulse = !bot.pulse));
     if (want === 'shoot' && bot.qt > 2) hold('fire', (bot.pulse = !bot.pulse));
-    if (want === 'far') { hold('back', d < 9.5); }
+    if (want === 'far') { hold('back', d < 11); }
     if (want === 'near' && sp.quistState === 'grenade_warning') { hold('forward', false); hold('back', true); hold('dash', (bot.pulse = !bot.pulse)); }
     return true;
   };
@@ -163,7 +163,7 @@ function driver([ways, opt]) {
     const s = (bot.beats[beat] ??= { seconds: 0, hurt: 0, by: {}, spawned: 0, kills: {}, most: 0, quiet: 0, longestQuiet: 0, low: 999, deaths: 0, slow: 0 });
     s.seconds += dt; s.most = Math.max(s.most, ctx.enemies.alive.length); if (dt > 0.034) s.slow++;
     if (p.alive) s.low = Math.min(s.low, Math.round(p.health));
-    if (!p.alive) { stopKeys(); return; }
+    if (!p.alive) { stopKeys(); bot.shy = false; legClock = 0; return; }
     if (p.position.y < -12) odd(`the player fell out of the world at ${at(p.position)}`);
     // ---- who is standing on nothing, buried, or stuck ----
     sampleIn -= dt;
@@ -188,6 +188,19 @@ function driver([ways, opt]) {
     const { weapons } = ctx, ammo = weapons.ammo(weapons.current);
     if (ammo.mag === 0 && ammo.reserve > 0) { hold('reload', (bot.rp = !bot.rp)); } else hold('reload', false);
     if (ammo.mag === 0 && ammo.reserve === 0) { const other = [...weapons.owned].find(w => { const n = weapons.ammo(w); return w !== 'knife' && w !== 'satchel' && n.mag + n.reserve > 0; }); if (other) weapons.switchTo(other); else odd('out of ammunition for everything'); }
+    // Hurt, he does what a person does: a stim if he has one, and back the way he came, jinking, until it has come back.
+    if (opt.hp) {
+      const was = bot.shy;
+      bot.shy = p.health < 48 ? true : p.health > 88 ? false : bot.shy;
+      hold('stim', bot.shy && !was && (bot.prick = !bot.prick));
+      if (bot.shy) {
+        if (!was) { bot.shyFor = 0; s.shy = (s.shy ?? 0) + 1; }
+        bot.shyFor += dt;
+        const way = ways[beat], home = way?.[Math.max(0, bot.leg - (bot.shyFor > 3 ? 2 : 1))];
+        if (home && bot.shyFor < 9) { hold('fire', false); hold('left', strafe < 0); hold('right', strafe > 0); hold('dash', Math.floor(bot.clock * 2.2) % 3 === 0); walkTo(...home); return; }
+      }
+      hold('dash', !!seen && Math.floor(bot.clock * 1.4) % 4 === 0);
+    }
     if (target) {
       const e = target, d = e.center.distanceTo(p.eye);
       pause -= dt; shake += dt * 7;
@@ -218,6 +231,13 @@ function driver([ways, opt]) {
       if (bot.leg < way.length - 1) { bot.leg++; legClock = 0; reroute = 0; still = 0; }
       else { hold('forward', false); legClock += dt; }
     } else { walkTo(...leg); legClock += dt; }
+    // Shoved or drawn off the route by the fight: go on from the point of it he is nearest to.
+    if (legClock > 9 && !bot.relocated) {
+      let near = bot.leg, best = Infinity;
+      way.forEach((w, i) => { const d = Math.hypot(w[0] - p.position.x, (w[1] - p.position.y) * 3, w[2] - p.position.z); if (d < best) { best = d; near = i; } });
+      bot.relocated = true; if (near !== bot.leg) { bot.leg = near; legClock = 0; reroute = 0; }
+    }
+    if (legClock < 1) bot.relocated = false;
     // ---- stuck ----
     if (!lastPos || Math.hypot(p.position.x - lastPos[0], p.position.z - lastPos[1]) > 0.5) { lastPos = [p.position.x, p.position.z]; still = 0; }
     else {

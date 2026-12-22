@@ -22,6 +22,8 @@ export const ROPES: readonly { from: readonly [number, number, number]; to: read
 /** Feet under the line, and metres a second along it. */
 const HANG = 2.1;
 const SLIDE = 6.5;
+/** North of this the player is on his way up. */
+const FAR_PAIR_FROM = -97;
 /** Timber the player's own rifle can bring down: what holds up a tower, a tent and a gantry. By the start of the cluster's tag. */
 const DRY_TIMBER = ['terraces.tower.', 'terraces.tent.', 'terraces.catwalk.', 'cave.shoring.'] as const;
 
@@ -89,10 +91,13 @@ export class Perches {
     if (this.in > 0 || !this.host.bodies) return;
     this.in = 0.05;
     let up = 0, sent = 0;
+    // The far pair hold their fire until he is on the stairs or the near pair are down: a duel, not four rifles at the head of a ladder.
+    const up1 = this.ctx.player.position.z < FAR_PAIR_FROM || this.runner.left('perch_w') + this.runner.left('perch_e') === 0;
     for (const tag of PERCH_TAGS) {
+      const far = tag === 'perch_nw' || tag === 'perch_ne';
       sent += this.runner.spawned(tag);
       up += this.runner.left(tag);
-      for (const e of this.host.bodies(tag, this.list)) this.keepUp(e);
+      for (const e of this.host.bodies(tag, this.list)) this.keepUp(e, far && !up1);
     }
     if (sent >= PERCH_TAGS.length && up !== this.left) {
       if (this.left > up) this.ctx.hud?.feed?.(up === 0 ? 'THE TOWERS ARE CLEAR' : `SNIPER DOWN — ${up} STILL ON THE TOWERS`, '#5ce08a');
@@ -102,12 +107,12 @@ export class Perches {
   }
 
   /** He holds his tower. Left to his squad's planning he climbs down to join the fight, and a sniper on the ground is just a man with a rifle. */
-  private keepUp(e: Enemy): void {
+  private keepUp(e: Enemy, quiet: boolean): void {
     const s = soldierOf(e);
     if (!s) return;
     if (!this.posted.has(e.uid)) this.posted.set(e.uid, e.position.clone());
     s.squad.directed = true;
-    s.silent = false;
+    s.silent = quiet;
     if (e.laser >= 0 && !this.aiming.has(e.uid)) {
       this.aiming.add(e.uid);
       _eye.copy(e.center).y += 0.55;

@@ -950,10 +950,17 @@ describe('DesertSetpieces (Mission 5 — Desert Raid)', () => {
   it('Outcome 5c: waits for Quist speech & final line to finish talking and animates holster -> pistol -> temple before shooting', () => {
     const env = makeSetpiecesEnv({ realEnemyManager: true });
     const uiMock = env.ui as unknown as { talking: boolean };
+    // Somebody else is on the radio as he is cornered: he waits for them, a while, and his clock waits with him.
     uiMock.talking = true;
-
     env.setpieces.startPlaneChase(env.hooks);
     env.setpieces.advanceQuistToTail();
+    env.step(3, 0.1);
+    expect(env.setpieces.speechElapsed).toBe(0);
+    expect(env.lines).toEqual([]);
+    uiMock.talking = false;
+    env.step(0.2, 0.1);
+    expect(env.lines.map(l => l.key)).toEqual(['quist.speech.1']);
+    uiMock.talking = true;
     const quist = env.aliveEnemies[0] as unknown as { anim: { postures: string[]; play: ReturnType<typeof vi.fn> } };
     expect(quist).toBeTruthy();
     env.player.position.set(0, CARGO_PLANE.floorY, CARGO_PLANE.quistCornerPos[2] + 10.5);

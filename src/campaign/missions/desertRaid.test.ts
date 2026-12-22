@@ -165,7 +165,8 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     expect(countBeatEnemies('the_wall')).toBe(16);
     // The hunt (12) and the bounty (13), and the pump yard's five under their tower. The truck's four come with the truck.
     expect(countBeatEnemies('the_warren')).toBe(30);
-    expect(countBeatEnemies('pump_yard')).toBe(28); // 13 in the yard, 11 in the sewer, and the towers beyond it manned early
+    expect(new Set(DESERT_RAID.beats[3]!.start!.concat(...DESERT_RAID.beats[3]!.cues!.map(c => c.run)).flatMap(s => (s.do === 'squad' ? [s.tag] : []))).size).toBe(10);
+    expect(countBeatEnemies('pump_yard')).toBe(39); // counting the sewer's 11 at both of the places that can send them: 13 in the yard, 11 in the sewer, and the towers beyond it manned early
     expect(countBeatEnemies('high_terraces')).toBeGreaterThanOrEqual(20);
     expect(countBeatEnemies('salt_cave')).toBe(23); // 14 in the cave, and the plane's first nine behind its rock
     expect(countBeatEnemies('the_plane')).toBe(16);
@@ -402,6 +403,9 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
         } else if (!sent.has('clear:plane_bay1')) {
           sent.add('clear:plane_bay1');
           for (let i = 0; i < 4; i++) run.unitGone('plane_bay1', true, 'smg');
+          // The men behind the door are in (desert/onFoot.ts says so).
+          expect(host.doorStates['plane.door1']).toBe(0);
+          fireOnce('dr:bay2_in');
         } else if (host.doorStates['plane.door1'] === 1 && !sent.has('in_mid')) {
           sent.add('in_mid');
           host.feet = centerOf('planeMid');
@@ -409,6 +413,7 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
         } else if (sent.has('in_mid') && !sent.has('clear:plane_bay2')) {
           sent.add('clear:plane_bay2');
           for (let i = 0; i < 4; i++) run.unitGone('plane_bay2', true, 'smg');
+          fireOnce('dr:tail_in');
         } else if (sent.has('clear:plane_bay2') && host.doorStates['plane.door2'] === 1 && !sent.has('dr:quist_done')) {
           host.feet = { x: 0, y: 1.5, z: -252 };
           fireOnce('dr:quist_cornered');

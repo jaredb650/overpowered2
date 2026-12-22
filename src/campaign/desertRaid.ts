@@ -87,6 +87,9 @@ type DirectorPhase =
   | 'exfil_chase'
   | 'ending';
 
+/** Seconds a bay has to stand empty before its door gives, whatever the books say: long enough that men still coming on are not missed. */
+const BAY_EMPTY = 3.5;
+
 const _v = new THREE.Vector3();
 
 export class DesertRaid {
@@ -466,7 +469,7 @@ export class DesertRaid {
       if (this.door1Slammed && !this.door1Opened) {
         if (this.countLivingInHull(CARGO_PLANE.door1Z - 0.5, CARGO_PLANE.rampZ + 4) === 0) {
           this.door1ClearClock += dt;
-          if (this.door1ClearClock >= 1.0) {
+          if (this.door1ClearClock >= BAY_EMPTY) {
             this.door1Opened = true;
             this.emitOnce('dr:door1_open');
           }
@@ -477,7 +480,7 @@ export class DesertRaid {
       if (this.door2Slammed && !this.door2Opened) {
         if (this.countLivingInHull(CARGO_PLANE.door2Z - 0.5, CARGO_PLANE.door1Z + 0.5) === 0) {
           this.door2ClearClock += dt;
-          if (this.door2ClearClock >= 1.0) {
+          if (this.door2ClearClock >= BAY_EMPTY) {
             this.door2Opened = true;
             this.emitOnce('dr:door2_open');
           }
