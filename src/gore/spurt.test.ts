@@ -109,6 +109,36 @@ function makeHarness(opts?: {
 }
 
 describe('SpurtField pulse slugs, drops, mist, and floor strokes', () => {
+  it('samples the rotating cut through long frames and resets its cadence on reuse', () => {
+    const flight = (hz: number) => {
+      const h = makeHarness();
+      const axis = new THREE.Vector3(0, -1, 0);
+      h.spurt.start(h.bone, new THREE.Vector3(), axis, h.root, 0.78, 0.76, 0, 2.15, 'tumble');
+      h.step(0);
+      for (let i = 1; i <= hz / 5; i++) {
+        h.bone.rotation.z = 24 * i / hz;
+        h.bone.position.x = 7 * i / hz;
+        h.step(1 / hz);
+      }
+      const arc = h.hoseFrames.at(-1)!;
+      h.spurt.clear();
+      h.spurt.start(h.bone, new THREE.Vector3(), axis, h.root, 1);
+      h.step(0.05);
+      expect(h.hoseFrames.at(-1)!.count).toBe(2 + Math.floor(0.05 * SpurtTuning.rate));
+      return arc;
+    };
+    const slow = flight(20), fast = flight(120);
+    expect(slow.count).toBeGreaterThan(15);
+    expect(slow.count).toBe(fast.count);
+    // The leading points should follow the same curve even with four releases in one frame.
+    for (let i = 0; i < slow.count - 1; i++) {
+      const o = i * BLOOD_STRIDE;
+      const a = new THREE.Vector3().fromArray(slow.chain, o);
+      const b = new THREE.Vector3().fromArray(fast.chain, o);
+      expect(a.distanceTo(b)).toBeLessThan(0.065);
+    }
+  });
+
   it('gives a wide vessel a cohesive pulse without accelerating the globs, and resets bore on reuse', () => {
     const h = makeHarness();
     const start = (bore?: number) => h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(1, 0, 0), h.root, 2.45, 1.32, 0.095, bore);

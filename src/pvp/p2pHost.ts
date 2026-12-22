@@ -1271,9 +1271,12 @@ export class PvpMatchAuthority {
     if (!v) return;
     const seat = v.crew.indexOf(p.slot);
     if (seat >= 0) v.crew[seat] = -1;
-    // Out beside the hull, on its left.
-    p.pos = [v.pos[0] - Math.cos(v.yaw) * 3, v.pos[1], v.pos[2] + Math.sin(v.yaw) * 3];
-    p.placed = !p.bot && p.alive;
+    // The pilot's client sweeps the launch arc against its map. Accept its
+    // first on-foot report even if a wall required an angled exit.
+    const launch = v.kind === 'frame' && why === 'exit' && p.alive && !p.bot;
+    p.pos = launch ? [v.pos[0] + Math.sin(v.yaw) * 3.62, v.pos[1] + 3.58, v.pos[2] + Math.cos(v.yaw) * 3.62]
+      : [v.pos[0] - Math.cos(v.yaw) * 3, v.pos[1], v.pos[2] + Math.sin(v.yaw) * 3];
+    p.placed = !launch && !p.bot && p.alive;
     if (why === 'exit') this.vehicleEvent('exit', v, p.slot, Math.max(0, seat), 0);
     if (!v.crew.some(s => s >= 0)) v.vel = [0, 0, 0];
   }

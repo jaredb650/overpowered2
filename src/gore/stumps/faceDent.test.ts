@@ -2,14 +2,16 @@ import { readFileSync } from 'node:fs';
 import { archetypeById, rigFor } from '../../characters/archetypes';
 import { parseModel } from '../../characters/model';
 import { HumanoidBone as B } from '../../characters/rig';
-import type { CharacterInstance } from '../../core/contracts';
-import { describe, expect, it } from 'vitest';
+import type { CharacterInstance, FxSystem } from '../../core/contracts';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { farGeometryFor } from '../../characters/Character';
 import {
-  buildFaceDent, buildPunchFaces, danglingEyeGeometry, dentAmountAt, eyeballGibAsset, FACE_DENT_CENTER, FACE_DENT_DEPTH,
+  buildFaceDent, buildPunchFaces, danglingEyeGeometry, dentAmountAt, eyeballGibAsset, eyeGlobe, FACE_DENT_CENTER, FACE_DENT_DEPTH,
   faceDentFarGeometry, faceDentGeometry, faceDentTriangles, leftEyeSocket, rightEyePivot,
 } from './faceDent';
+import { FaceBlood } from './faceBlood';
+import { Soup } from './kit';
 import { fitFor, UNIT_HEAD, UNIT_NECK, type StumpFit } from './index';
 
 const UNIT: StumpFit = { scale: 1, neck: [UNIT_NECK, UNIT_NECK], head: UNIT_HEAD, neckColor: 0x223038, headColor: 0x806558 };
@@ -85,6 +87,51 @@ describe('faceDent prebuilt gore head', () => {
     expect(far).not.toBeNull();
     expect(far!.getIndex()!.count / 3).toBeLessThan(400);
     expect(faceDentFarGeometry(UNIT)).toBe(far);
+  });
+});
+
+describe('bleeding punch faces', () => {
+  it('keeps the cheek bleeding through the swap without staining the eyes or another victim', () => {
+    const { bruised, shattered, left, right } = buildPunchFaces(UNIT);
+    const dry = bruised.material;
+    const head = new THREE.Group();
+    const blood = new FaceBlood();
+    const bloodDrip = vi.fn();
+    const fx = { bloodDrip } as unknown as FxSystem;
+    head.add(bruised);
+    blood.mount(bruised);
+    expect(bruised.material).not.toBe(dry);
+    const dispose = vi.spyOn(bruised.material as THREE.Material, 'dispose');
+    blood.advance(fx, 0.3, -0.34);
+    expect(bloodDrip).not.toHaveBeenCalled();
+    blood.advance(fx, 0.4, -0.24);
+    expect(bloodDrip).toHaveBeenCalledOnce();
+    head.remove(bruised);
+    expect(dispose).toHaveBeenCalledOnce();
+    head.add(shattered);
+    head.position.x = 2;
+    blood.mount(shattered);
+    blood.advance(fx, 0.65, 0.01);
+    expect(blood.ages.toArray()).toEqual([0.65, 0.01]);
+    expect(bloodDrip).toHaveBeenCalledTimes(2);
+    expect(bloodDrip.mock.lastCall![0].x).toBeCloseTo(2.03, 2);
+    expect(shattered.material).not.toBe(dry);
+    expect(left.material).toBe(dry);
+    expect(right.material).toBe(dry);
+    expect(buildPunchFaces(UNIT).bruised.material).toBe(dry);
+  });
+
+  it('reddens the white of the open eye while preserving the iris and pupil', () => {
+    const clear = new Soup(), red = new Soup();
+    const at = new THREE.Vector3(), look = new THREE.Vector3(0, 0, 1);
+    eyeGlobe(clear, at, look, 0.012, 2);
+    eyeGlobe(red, at, look, 0.012, 2, true);
+    let stained = 0;
+    for (let i = 0; i < clear.pos.length; i += 3) {
+      if (clear.pos[i + 2]! > 0.011) expect(red.col.slice(i, i + 3)).toEqual(clear.col.slice(i, i + 3));
+      else if (red.col[i + 1]! < clear.col[i + 1]! * 0.6) stained++;
+    }
+    expect(stained).toBeGreaterThan(100);
   });
 });
 

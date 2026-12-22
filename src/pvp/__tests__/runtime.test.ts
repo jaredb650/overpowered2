@@ -1003,6 +1003,30 @@ describe('PvpVehicleReplicas (vehicles.ts)', () => {
     r.dispose();
   });
 
+  it('plays one Frame climb per pilot, including a hijack without an empty snapshot', () => {
+    const r = new PvpVehicleReplicas(new THREE.Scene(), { localSlot: 0, request() {} });
+    const snap = (time: number, slot: number) => r.applySnapshot({
+      ...snapshot(time, time, slot < 0 ? [] : [player(slot, 1, [20, 0, 0], { vehicleSlot: 3, vehicleSeat: 0 })]),
+      vehicles: [vehicle({ kind: 'frame' })],
+    });
+    snap(1000, 1);
+    const v = r.get(3)!;
+    r.update(DT, null, 1100);
+    expect(v.boarding).toBe(0);
+    r.update(1.2, null, 1150);
+    expect(v.boarding).toBeGreaterThan(1);
+    r.applyEvent({ op: 70, event: 'hijack', vehicle: 3, kind: 'frame', team: 2, slot: 2, seat: 0, pos: [20, 0, 0], timerMs: 0 });
+    r.update(DT, null, 1160);
+    expect(v.boarding).toBe(0);
+    snap(1170, 2);
+    r.update(DT, null, 1180);
+    expect(v.boarding).toBe(DT);
+    r.applyEvent({ op: 70, event: 'exit', vehicle: 3, kind: 'frame', team: 2, slot: 2, seat: 0, pos: [20, 0, 0], timerMs: 0 });
+    r.update(DT, null, 1190);
+    expect(v.boarding).toBe(-1);
+    r.dispose();
+  });
+
   it('moves a vehicle between snapshots, says what E would do, and asks the server for it', () => {
     const asks: string[] = [];
     const prompts: string[] = [];

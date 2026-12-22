@@ -3828,9 +3828,9 @@ export class Player implements PlayerSystem {
 
   // --- External motion -----------------------------------------------------------------------------------------
 
-  launch(velocity: THREE.Vector3): void {
+  launch(velocity: THREE.Vector3, fixedImpulse = false): void {
     if (this.parked) return;
-    const k = this.knockbackScale;
+    const k = fixedImpulse ? 1 : this.knockbackScale;
     if (k < 1) {
       const mag = velocity.length() * k;
       if (mag < 0.4) return;

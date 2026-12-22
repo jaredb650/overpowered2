@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MaterialLibrary } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { BLOOD } from '../palette';
-import { BLOOD_PUFF_SCALE, bloodHit, bloodJet, bloodMist, bloodPuff, bloodStab, PUFF } from '../recipes/blood';
+import { BLOOD_PUFF_SCALE, bloodChop, bloodHit, bloodJet, bloodMist, bloodPuff, bloodPunch, bloodStab, PUFF } from '../recipes/blood';
 import { BloodLayer, crossing, FINE_HALF_MAX, strandShape, type StrandShape } from './blood';
 import { makeUniforms } from './shared';
 
@@ -232,6 +232,40 @@ describe('blood spurts overhaul', () => {
   } as unknown as FxCore);
   const at = new THREE.Vector3(0, 1.2, 0);
   const dir = new THREE.Vector3(0, 0, -1);
+
+  it('clears the punch mist before the next blow and puts most drops past the cheek', () => {
+    for (const crushed of [false, true]) {
+      const blood = layer();
+      const add = vi.spyOn(blood, 'add');
+      const puff = vi.spyOn(blood, 'puff');
+      const splash = vi.spyOn(blood, 'splash');
+      bloodPunch(hitCore(blood), at, dir, crushed);
+      expect(puff).toHaveBeenCalledOnce();
+      expect(splash).toHaveBeenCalledOnce();
+      expect(puff.mock.calls[0]![0]).toBeGreaterThan(at.x);
+      expect(add.mock.calls.length).toBeLessThan(24);
+      expect(add.mock.calls.filter(d => d[3] > 0).length).toBeGreaterThan(10);
+      expect(blood.ring.countLive(1)).toBeGreaterThan(10);
+      expect(blood.ring.countLive(1.5)).toBe(0);
+    }
+  });
+
+  it('opens a short web and throws mostly forward droplets on the knife-hand frame', () => {
+    const blood = layer();
+    const add = vi.spyOn(blood, 'add');
+    const splash = vi.spyOn(blood, 'splash');
+    const puff = vi.spyOn(blood, 'puff');
+    bloodChop(hitCore(blood), at, dir);
+    expect(splash).toHaveBeenCalled();
+    expect(puff).toHaveBeenCalledOnce();
+    const drops = add.mock.calls;
+    expect(drops.length).toBeGreaterThan(24);
+    expect(drops.filter(d => d[5] < 0).length).toBeGreaterThan(drops.length * 0.6);
+    expect(drops.some(d => d[5] > 0)).toBe(true);
+    expect(drops.every(d => d[7] < 0.01)).toBe(true);
+    expect(blood.ring.countLive(1)).toBeGreaterThan(24);
+    expect(blood.ring.countLive(3)).toBe(0);
+  });
 
   it('fires one short, tight pulse from the entry, including on vertical plunges', () => {
     for (const into of [dir, new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0.48, -0.88)]) {

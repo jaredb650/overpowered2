@@ -119,7 +119,7 @@ export class CoopBody {
       else p.velocity.toArray(pose.velocity);
       pose.yaw = p.yaw;
       pose.pitch = p.pitch;
-      pose.move = f & F.jet ? 'jet' : f & F.wallrunL ? 'wallrun' : f & F.wallrunR ? 'wallrunR'
+      pose.move = p.vehicleSlot >= 0 ? 'mantle' : f & F.jet ? 'jet' : f & F.wallrunL ? 'wallrun' : f & F.wallrunR ? 'wallrunR'
         : f & F.slide ? 'slide' : f & F.airborne ? 'airborne' : f & F.crouch ? 'crouch'
         : Math.hypot(pose.velocity[0], pose.velocity[2]) > 8 ? 'sprint' : 'walk';
       pose.flags = (f & F.ads ? DOING.ads : 0) | (f & F.blocking ? DOING.guard : 0);

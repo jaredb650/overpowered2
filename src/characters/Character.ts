@@ -1439,6 +1439,17 @@ export class Character implements CharacterInstance {
     this.showWounds();
   }
 
+  /** The two unused components of the fire header stay with this body through a cut or bake. */
+  setBlastSide(x: number, z: number, heat: number, glow: number): void {
+    const h = this.extras + EXTRA_BURN * 4;
+    this.data[h + 2] = x;
+    this.data[h + 3] = z;
+    // Leave props on the cool half alone. setBurn would also char every attachment.
+    this.data[this.extras + EXTRA_PARAMS * 4 + 2] = heat;
+    this.setBurnOpen(heat * 0.92);
+    this.setEmber(heat * glow);
+  }
+
   get burnOpen(): number {
     return this.opens.fire;
   }

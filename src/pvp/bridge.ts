@@ -29,6 +29,8 @@ import { ACTIVE, isMapId } from '../contracts/select';
 import type { Ctx, DamageInfo, GameState, SeatView } from '../core/contracts';
 import type { WeaponId } from '../core/gameplay';
 import type { TimeGate } from '../core/time';
+import { Boarding, HatchDrive } from '../frame/hatch';
+import { FrameLaunch } from '../frame/launch';
 import { FrameWreckage } from '../frame/wreckage';
 import { StandIn } from '../frame/cockpit';
 import { ArmRack } from '../frame/arms';
@@ -201,6 +203,11 @@ export class PvpBridge {
   private materials: ModelMaterials | null = null;
   private wreckage?: FrameWreckage;
   private frameAlert = 0;
+  private readonly climb: Boarding;
+  private readonly launch = new FrameLaunch();
+  private readonly exitFeet = new THREE.Vector3();
+  private exitYaw = 0;
+  private readonly heading = new THREE.Euler();
   private overlay: PvpLoadoutScreen | null = null;
   private overlayHost: HTMLElement | null = null;
   private gateEl: HTMLElement | null = null;
@@ -230,6 +237,7 @@ export class PvpBridge {
   private healthWas = { max: 100, health: 100, armor: 0 };
 
   constructor(private readonly ctx: Ctx, private readonly game: PvpGameHost, request: PvpRequest) {
+    this.climb = new Boarding(ctx);
     this.request = request;
     this.hud = ctx.hud as unknown as Hud;
     this.state = { pos: this.pos, vel: this.vel, yaw: 0, pitch: 0, flags: 0, weaponId: null, buttons: 0, moveX: 0, moveZ: 0 };
@@ -395,17 +403,18 @@ export class PvpBridge {
     const { ctx } = this;
     const dt = ctx.time.realDt;
     this.wreckage?.update(dt);
+    this.launch.follow(ctx, dt, this.exitFeet, this.exitYaw);
     const playing = this.game.state === 'playing';
     this.bodies = 0;
     this.firedFor += dt;
     if (this.settleFor > 0) this.settleFor -= dt;
 
-    const local = this.read(playing, dt);
+    const local = this.read(playing && !this.climb.active, dt);
     this.guard(local, playing && !this.overlay);
     session.setKeys({
       chipHeld: playing && !this.dead && ctx.input.isDown('sonar'),
-      usePressed: playing && ctx.input.pressed('interact'),
-      useHeld: playing && ctx.input.isDown('interact'),
+      usePressed: playing && !this.climb.active && ctx.input.pressed('interact'),
+      useHeld: playing && !this.climb.active && ctx.input.isDown('interact'),
     });
     if (playing && !this.dead && !this.seated) this.hands();
     session.update(dt, local, ctx.render.camera.getWorldPosition(_eye));
@@ -822,12 +831,13 @@ export class PvpBridge {
         if (turret) turret.rotation.y = yaw;
         if (barrel) barrel.rotation.x = pitch;
       },
-      disposeModel: model => { model.removeFromParent(); },
+      disposeModel: model => { model.userData.hatch?.reset(); model.removeFromParent(); },
       onLocalEnter: (vehicle, seat) => this.enterSeat(vehicle, seat),
       onLocalSeat: (vehicle, seat) => { if (this.seated) this.seated = { vehicle, seat }; },
-      onLocalExit: () => this.leaveSeat(),
+      onLocalExit: (_, why) => this.leaveSeat(why === 'exit'),
       onDestroyed: vehicle => {
         if (vehicle.kind === 'frame') {
+          vehicle.model?.userData.hatch?.reset();
           const wreckage = this.wreckage ??= new FrameWreckage(this.ctx, this.materials ??= new ModelMaterials(this.ctx));
           if (vehicle.model?.userData.breakFrame) vehicle.model.userData.breakFrame(wreckage, vehicle);
           else wreckage.burst(vehicle.position, '#555b63', '#eca447');
@@ -861,13 +871,17 @@ export class PvpBridge {
           [rack.gun('right', arms.right), body.places.rightArm]] as const;
         const feet = new THREE.Vector3(), eye = new THREE.Vector3(), pivot = new THREE.Vector3();
         const velocity = new THREE.Vector3(), inverse = new THREE.Quaternion();
-        let stride = 0, buckle = 0;
+        const hatch = new HatchDrive(this.ctx, body);
+        group.userData.hatch = hatch;
+        let stride = 0, buckle = 0, wasPiloted = false;
         group.userData.breakFrame = (debris: FrameWreckage, vehicle: PvpVehicleView) => {
           const yaw = new THREE.Euler().setFromQuaternion(vehicle.quaternion, 'YXZ').y;
           debris.disassemble(body, mounts[0][0].root, mounts[1][0].root, vehicle.position, yaw);
         };
         group.userData.poseFrame = (vehicle: PvpVehicleView, dt: number) => {
-          const parked = !vehicle.occupied;
+          const local = this.seated?.vehicle === vehicle;
+          const entering = local ? this.climb.active : vehicle.boarding >= 0 && vehicle.boarding < 1.1;
+          const parked = !vehicle.occupied || entering;
           velocity.copy(vehicle.velocity).applyQuaternion(inverse.copy(vehicle.quaternion).invert());
           const speed = parked ? 0 : Math.hypot(velocity.x, velocity.z);
           const walk = Math.min(1, speed / FRAME.walk.forward);
@@ -879,6 +893,9 @@ export class PvpBridge {
           body.pose(feet, 0, yaw, stride, walk, 0, 0, false, eye, {
             parked, dt, speed, aimPitch: pitch, hoverHeight: stats.hoverHeight, velocity,
           });
+          if (!local || !entering) hatch.move(!vehicle.occupied || (entering && vehicle.boarding < 0.87), wasPiloted && !vehicle.occupied);
+          hatch.tick(dt);
+          wasPiloted = vehicle.occupied;
           for (const [gun, place] of mounts) {
             gun.snap(yaw, pitch);
             gun.point(body.place(place, pivot), yaw, pitch, dt);
@@ -912,16 +929,23 @@ export class PvpBridge {
     this.driveYaw = this.state.yaw;
     this.driveSpeed = 0;
     this.frameAlert = 0;
+    this.launch.reset();
+    if (vehicle.kind === 'frame' && vehicle.model?.userData.hatch) {
+      this.lookYaw = this.heading.setFromQuaternion(vehicle.quaternion, 'YXZ').y + vehicle.turretYaw;
+      this.climb.begin(vehicle.model.userData.hatch, this.lookYaw);
+      return;
+    }
     ctx.weapons.setHolstered(true);
     ctx.player.park(_v.copy(vehicle.position));
     this.ride(0, true);
     ctx.camera.setSeat(this.seatView);
   }
 
-  private leaveSeat(): void {
+  private leaveSeat(voluntary = false): void {
     const { ctx } = this;
     const was = this.seated;
     if (!was) return;
+    this.climb.release();
     this.seated = null;
     ctx.camera.setSeat(null);
     if (this.dead) return;
@@ -929,6 +953,18 @@ export class PvpBridge {
     const at = this.host ? this.drivePos : was.vehicle.position;
     _w.set(-Math.cos(this.lookYaw), 0, Math.sin(this.lookYaw)).multiplyScalar(was.vehicle.halfWidth + 1.4);
     if (ctx.player.parked) ctx.player.unpark(0.5);
+    if (voluntary && was.vehicle.kind === 'frame') {
+      const v = was.vehicle;
+      this.exitFeet.copy(v.position);
+      this.exitYaw = this.heading.setFromQuaternion(v.quaternion, 'YXZ').y + v.turretYaw;
+      ctx.audio.play('frame_eject');
+      const airborne = !!(v.flags & PVP_VEHICLE_FLAG.airborne);
+      if (this.launch.fire(ctx, this.exitFeet, this.exitYaw, airborne ? v.velocity : undefined)) return;
+      if (!this.launch.findExitSpot(ctx, this.exitFeet, this.exitYaw, !airborne, _v)) _v.copy(this.exitFeet);
+      ctx.player.teleport(_v, this.exitYaw);
+      ctx.weapons.setHolstered(false, 0.26);
+      return;
+    }
     ctx.player.teleport(_v.copy(at).add(_w), this.lookYaw);
     ctx.weapons.setHolstered(false);
     this.settleFor = 0.6;
@@ -944,6 +980,13 @@ export class PvpBridge {
     const seated = this.seated;
     if (!seated) return;
     const v = seated.vehicle;
+    if (this.climb.active) {
+      const hatch = v.model?.userData.hatch;
+      if (hatch && !this.climb.tick(dt, hatch)) return;
+      this.climb.release(false);
+      ctx.camera.setSeat(this.seatView);
+      ctx.audio.play('frame_boot');
+    }
     if (playing) {
       const look = ctx.input.frameLook;
       const k = ctx.player.sensitivity * (ctx.player.lookScale || 1);
@@ -1152,6 +1195,8 @@ export class PvpBridge {
     removeEventListener('keydown', this.onKey, true);
     for (const off of this.unlisten.splice(0)) off();
     this.deployed = false;
+    this.climb.release();
+    this.launch.reset();
     if (this.seated || this.dead) ctx.camera.setSeat(null);
     this.seated = null;
     this.dead = false;

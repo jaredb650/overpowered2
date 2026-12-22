@@ -15,7 +15,7 @@ const SPOTS = [
   ['elite_sniper', 'rifle case top', 'eliteRifleCase', [0, 0.66, 0]],
   ['elite_warden', 'drip bar', 'eliteDripFrame', [0.28, 0.695, 0]],
   ['elite_flamer', 'tank beside his head', 'eliteTanks', [0.29, 0.46, -0.02]],
-  ['elite_rocketeer', 'rocket over his head', 'eliteRocketPack', [0.25, 0.34, -0.02]],
+  ['elite_rocketeer', 'rocket over his head', 'eliteRocketPack', [0.2, 0.34, -0.02]],
   ['elite_advisor', 'cape beside him', 'eliteCape', 'edge'],
 ];
 

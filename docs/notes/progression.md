@@ -213,7 +213,7 @@ The walkie and designator are the viewmodel's `Offhand`, driven by `progression.
 | Orbital | Pilot laser 0.9 s, beam 6 s | Steers at 34 m/s, 420 damage a second in 6 m. RMB lets go: the beam parks, burns out, and the gun comes back |
 | AC-130 | Inbound 0 to 9, on station to 129, gone by 141 | No mark: tap or hold the key. See below |
 | Black Sun | Grows 1 s, pulls to 6.2, collapses, implodes at 6.75 | Dragged by the feet, walls hold them, crush within 3.5 m from T+2.6. Corpses orbit at 10 m. Implosion radius 28, bodies leave at about 55 m/s. Uses `finisher`, so the nuke keeps its own recipe |
-| Nuke | Siren 6 s, missile for the last 2.8 s, white, front at 105 m/s | Kills every enemy it reaches, bosses within a few frames despite their per-hit cap. Sky, ash, cloud and moonlight stay for 45 s, gone by 70 s |
+| Nuke | Siren 6 s, missile for the last 2.8 s, flash, front from 38 to 105 m/s | Kills every enemy it reaches, bosses within a few frames despite their per-hit cap. Sky, ash, cloud and moonlight stay for 45 s, gone by 70 s |
 
 ### Co-op: every call-in on every screen
 
@@ -261,7 +261,31 @@ Two traps, both fixed here, that any new blast or pull should know:
 - **`combat.explode` on an exact floor point reaches nobody.** Its line-of-sight ray starts on the floor and stops there. Use `aboveFloor(p)` from `callins/shared.ts`.
 - **Rapier drops impulses applied inside its query callback.** Use `BodyQuery`: collect, then push. Resting corpses have no body at all: `BodyQuery.wake` makes gore wake what its budget of 14 allows.
 
-A ragdoll inherits `enemy.velocity` at death, so the nuke sets that just before the killing blow. It is the only throw that moves a whole body evenly.
+### Tactical Nuke
+
+`callins/nukeBands.ts` holds the tuning and the integral of the pressure speed. The first 0.6 s run at 38 m/s.
+The front then gains 48 m/s each second up to 105. Full white lasts roughly a quarter second. The flash ends at
+0.39 s and the warm exposure pulse fades by 0.99 s. The radius-60 fireball starts at 15% scale. It and the wide cloud base grow back to
+full size over 1.78 to 2.38 s. Front glare, dust and heat haze come back with them. The first white frames spread the
+fireball upload, the first draw of the cloud and the opening of the individual body surfaces. Foreclosure keeps its own whiteout, hit stop, front and wreckage timing. `?nukebodies=0` restores
+the earlier strike. PvP has a separate tactical nuke.
+
+At first light, before `nukeSweep` can remove walls, sample the line from each enemy's centre to four metres above
+the mark. The thresholds are 12, 32, 75 and 140 m on the Crucible. Multiply by the longest side of the map bounds
+divided by 344, clamped to 0.2 through 1. The exposed inner band dies immediately. Everyone else dies at the front.
+A wall moves A to B at the front and every other band to E. Bosses stay on the existing repeated damage path.
+Pressure shakes the camera and shoves the player at 2.6 m/s, then launches them 1.39 s later at the original
+velocity computed on contact. Foreclosure still launches at once. Drops roll and reserve their slots on the kill.
+Visibility, collection and the expiry clock wait 2.2 s for A, 1.75 s for B and 1.32 s for C through E. Body effects are in the gore notes under “Nuclear blast”.
+
+Only the caller deals damage. The mirror can start the flash from local poses. A guest's claim and the host's kill
+carry the band, throw speed and standing choice as optional fields outside the positional hit tuple. The host also sends the number
+of cuts before cosmetic dismemberment. Each side uses the same uid for variations. The kill feed and score remain
+active while floating bonuses over the bodies are suppressed.
+
+The nuke sets the whole chain moving at 46 to 20 m/s, falling off over 220 m. A living body already on physics
+gets that velocity on each part. The front wakes loose objects 12 m ahead of it and records each rigid body it
+pushes so a piece travelling with the slower front cannot take an impulse every frame.
 
 Strike, overlay and aftermath shaders are compiled at load by unrendered stand-ins on layer 31. three's compile pass only walks visible objects, hence a layer and not `visible = false`. In the last measured run no custom shader compiled during a strike. Standard-material programs still appear on the first bodies of a run: at least some of those are gore's, which `docs/notes/fx.md` already flags.
 
