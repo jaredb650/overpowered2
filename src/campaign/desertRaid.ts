@@ -8,18 +8,19 @@
  *   - `DesertSetpieces`   (`src/campaign/desert/setpieces.ts`)   — loudspeaker poles, bulldozer gate, water tower flood, Quist 5-outcome finale
  *   - `SaltbloodStyler`   (`src/campaign/desert/saltbloods.ts`)  — scarves, amber dust goggles & welded scrap armor
  *
- * Also places the optional Warren rooftop rotary Minigun emplacement, pulses loudspeaker poles
- * whenever Quist speaks over the PA, handles bulkhead door breach-override fail-safes, and
+ *   - `DesertOnFoot`      (`src/campaign/desert/onFoot.ts`)      — the Warren's mounted guns, snipers and ropes, cave lamps, Quist's sightings
+ *
+ * Also pulses loudspeaker poles whenever Quist speaks over the PA, handles bulkhead door breach-override fail-safes, and
  * tracks `quistCaptured` into Exfil and the town-flattening ending.
  */
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import type { Line } from '../enemies/commander/lines';
 import type { OvertimeBossHud } from '../ui/state';
-import type { Emplacement, Emplacements } from '../vehicles/emplacement';
-import { CARGO_PLANE, DESERT_Z, WARREN_MINIGUN } from '../world/map/desert/plan';
+import { CARGO_PLANE, DESERT_Z } from '../world/map/desert/plan';
 import { DesertAirAndSquads } from './desert/airAndSquads';
 import { DesertConvoy } from './desert/convoy';
+import { DesertOnFoot } from './desert/onFoot';
 import { SaltbloodStyler } from './desert/saltbloods';
 import { DesertSetpieces } from './desert/setpieces';
 import type {
@@ -50,7 +51,11 @@ export const DESERT_RAID_CALLS: ReadonlySet<string> = new Set([
   'dr.terracesStart',
   'dr.caveStart',
   'dr.planeStart',
-  'dr.planeAdvanceTail',
+  'dr.leave',
+  'dr.perch',
+  'dr.quistSeen',
+  'dr.quistRuns',
+  'dr.caveBreaker',
   'dr.exfilArrive',
   'dr.exfilChase',
   'dr.endingCutscene',
@@ -72,12 +77,6 @@ const LINE_KEY_ALIASES: Readonly<Record<string, string>> = {
   'quist.reply2': 'quist.reply.2',
 };
 
-interface CallinsAccess {
-  callInsManager?: {
-    emplacements?: Emplacements;
-  };
-}
-
 type DirectorPhase =
   | 'idle'
   | 'approach'
@@ -98,17 +97,13 @@ export class DesertRaid {
   readonly airAndSquads: AirAndSquadsController;
   readonly setpieces: SetpiecesController;
   readonly saltbloods: SaltbloodStyler;
+  readonly foot: DesertOnFoot;
 
   private built = false;
   private speakWrapped = false;
   private phase: DirectorPhase = 'idle';
   private readonly emitted = new Set<string>();
   private readonly deferredSignals: string[] = [];
-  private readonly directorQueue: Line[] = [];
-  private directorSpeaking = false;
-
-  // Optional Warren rooftop M134 rotary minigun emplacement
-  private warrenMinigun: Emplacement | null = null;
 
   // Plane bulkhead breach-override tracking (prevents any softlock)
   private door1Slammed = false;
@@ -131,10 +126,7 @@ export class DesertRaid {
     this.airAndSquads = new DesertAirAndSquads(ctx, runner, ui);
     this.setpieces = new DesertSetpieces(ctx, runner, ui);
     this.saltbloods = new SaltbloodStyler(ctx);
-  }
-
-  private get emplacements(): Emplacements | undefined {
-    return (this.ctx.progression as unknown as CallinsAccess | undefined)?.callInsManager?.emplacements;
+    this.foot = new DesertOnFoot(ctx, runner);
   }
 
   /** The Brine Hauler's bar, while it is on their tail. */
@@ -143,10 +135,11 @@ export class DesertRaid {
   }
 
   ensureBuilt(): void {
+    // Every time: a run opens with a `clear`, and the set has to be stood up again after it.
+    this.setpieces.ensureBuilt();
     if (this.built) return;
     this.built = true;
 
-    this.setpieces.ensureBuilt();
     this.wrapSpeakForLoudspeakers();
 
     const op2 = typeof window !== 'undefined'
@@ -185,52 +178,10 @@ export class DesertRaid {
     return this.runner.mission.lines.find(l => l.id === fullId);
   }
 
+  /** Off a set piece's own clock, through the mission's one radio queue: two queues had Quist and TIAMAT talking over each other. */
   private speakDirectorLine(key: string, now = false): void {
     const line = this.resolveLine(key);
-    if (!line || !this.ui || typeof this.ui.speak !== 'function') return;
-    if (now) {
-      this.directorQueue.length = 0;
-      this.directorSpeaking = false;
-      this.runner.hush();
-      this.playDirectorLineNow(line);
-      return;
-    }
-    if (!this.directorSpeaking && !this.ui.talking) {
-      this.playDirectorLineNow(line);
-    } else {
-      this.directorQueue.push(line);
-    }
-  }
-
-  private playDirectorLineNow(line: Line): void {
-    this.directorSpeaking = true;
-    this.ui.speak(line, () => {
-      this.directorSpeaking = false;
-      const next = this.directorQueue.shift();
-      if (next) this.playDirectorLineNow(next);
-    });
-  }
-
-  private placeWarrenMinigun(): void {
-    if (this.warrenMinigun) return;
-    const emplacements = this.emplacements;
-    if (!emplacements) return;
-    const targetPos = new THREE.Vector3(WARREN_MINIGUN.pos[0], WARREN_MINIGUN.pos[1], WARREN_MINIGUN.pos[2]);
-    const existing = Array.isArray(emplacements.all)
-      ? emplacements.all.find(e => !e.destroyed && e.spec.pos.distanceTo(targetPos) <= 2.5)
-      : undefined;
-    if (existing) {
-      this.warrenMinigun = existing;
-      return;
-    }
-    // Camera yaw 0 looks down -Z (north); angle slightly northeast (-0.32 rad) from x = -14 down the central Warren avenue.
-    const aimNorthYaw = WARREN_MINIGUN.yaw === Math.PI ? -0.32 : WARREN_MINIGUN.yaw;
-    this.warrenMinigun = emplacements.place({
-      pos: targetPos,
-      yaw: aimNorthYaw,
-      arc: (140 * Math.PI) / 360,
-      level: 3,
-    });
+    if (line) this.runner.voice(line.id, now);
   }
 
   private makeQuistHooks(): QuistHooks {
@@ -279,8 +230,6 @@ export class DesertRaid {
 
     if (outcome === 'killed') {
       // Cut off Quist's speech mid-word cleanly.
-      this.directorQueue.length = 0;
-      this.directorSpeaking = false;
       this.runner.hush();
     }
 
@@ -366,31 +315,35 @@ export class DesertRaid {
 
       case 'dr.warrenStart':
         this.phase = 'warren';
-        if (!this.setpieces.gateBreached) this.setpieces.shatterMainGate();
-        this.placeWarrenMinigun();
+        this.setpieces.settleMainGate();
+        this.foot.warren();
         this.airAndSquads.advanceSquads('warren');
         return;
 
       case 'dr.pumpStart':
         this.phase = 'pump';
-        if (!this.setpieces.gateBreached) this.setpieces.shatterMainGate();
+        this.setpieces.settleMainGate();
         this.setpieces.armWaterTower();
+        this.foot.pump();
         this.airAndSquads.advanceSquads('pumpyard');
         return;
 
       case 'dr.terracesStart':
         this.phase = 'terraces';
-        if (!this.setpieces.gateBreached) this.setpieces.shatterMainGate();
-        if (!this.setpieces.towerDropped) this.setpieces.triggerWaterTowerDrop();
+        this.setpieces.settleMainGate();
+        this.setpieces.settleWaterTower();
         this.setpieces.clearSewerBeacon?.();
+        this.foot.terraces();
         this.airAndSquads.advanceSquads('terraces');
         return;
 
       case 'dr.caveStart':
         this.phase = 'cave';
-        if (!this.setpieces.gateBreached) this.setpieces.shatterMainGate();
-        if (!this.setpieces.towerDropped) this.setpieces.triggerWaterTowerDrop();
+        this.setpieces.settleMainGate();
+        this.setpieces.settleWaterTower();
         this.setpieces.clearSewerBeacon?.();
+        this.setpieces.drySewer?.();
+        this.foot.cave();
         this.airAndSquads.advanceSquads('cave');
         return;
 
@@ -404,20 +357,41 @@ export class DesertRaid {
         this.door2Slammed = false;
         this.door2Opened = false;
         this.door2ClearClock = 0;
-        if (!this.setpieces.gateBreached) this.setpieces.shatterMainGate();
+        this.setpieces.settleMainGate();
+        this.setpieces.settleWaterTower();
         this.setpieces.clearSewerBeacon?.();
+        this.setpieces.drySewer?.();
+        this.foot.plane();
+        // One Quist at a time.
+        this.foot.sightings.clear();
         this.setpieces.startPlaneChase(this.makeQuistHooks());
-        if (!this.setpieces.towerDropped) this.setpieces.triggerWaterTowerDrop();
         return;
 
-      case 'dr.planeAdvanceTail':
-        this.setpieces.advanceQuistToTail();
+      case 'dr.leave':
+        if (arg) this.foot.leave(arg);
+        return;
+
+      case 'dr.perch':
+        this.foot.perch();
+        return;
+
+      case 'dr.quistSeen':
+        if (arg) this.foot.see(arg);
+        return;
+
+      case 'dr.quistRuns':
+        this.foot.sightings.bolt();
+        return;
+
+      case 'dr.caveBreaker':
+        this.foot.lamps.cut();
         return;
 
       case 'dr.exfilArrive':
         this.phase = 'exfil_arrive';
-        if (!this.setpieces.gateBreached) this.setpieces.shatterMainGate();
-        if (!this.setpieces.towerDropped) this.setpieces.triggerWaterTowerDrop();
+        this.foot.exfil();
+        this.setpieces.settleMainGate();
+        this.setpieces.settleWaterTower();
         this.setpieces.clearSewerBeacon?.();
         this.convoy.arriveForExfil(this.quistCaptured);
         // Coming back at the gate after the rig, there is nobody to walk to the truck and nobody in the way.
@@ -482,6 +456,7 @@ export class DesertRaid {
     this.convoy.update(dt);
     this.airAndSquads.update(dt);
     this.setpieces.update(dt);
+    this.foot.update(dt);
     this.saltbloods.update();
 
     // Sync subsystem state -> mission runner signals (fail-safe against missed emits)
@@ -545,9 +520,6 @@ export class DesertRaid {
     this.phase = 'idle';
     this.emitted.clear();
     this.deferredSignals.length = 0;
-    this.directorQueue.length = 0;
-    this.directorSpeaking = false;
-    this.warrenMinigun = null;
     this.door1Slammed = false;
     this.door1Opened = false;
     this.door1ClearClock = 0;
@@ -558,6 +530,8 @@ export class DesertRaid {
 
     this.convoy.clear();
     this.airAndSquads.clear();
+    // Before the set: the cave's lamps hang on the same hook the gate and the tower listen on.
+    this.foot.clear();
     this.setpieces.clear();
     this.saltbloods.clear();
   }

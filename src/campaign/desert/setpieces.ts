@@ -4,8 +4,9 @@
  * Owns:
  *   1. Loudspeaker PA poles (`LOUDSPEAKER_POLES`) with twin megaphone horns, amber/red beacons & expanding wave rings.
  *   2. Solid Bulldozer-Blade Main Gate (`MAIN_GATE`) with metallic ricochet feedback & Warthog shatter debris.
- *   3. Pump Yard 18.5 m riveted Water Tower (`PUMP_YARD`) — leg squibs, 1.8 s northward collapse onto z = -52,
- *      permanent surface rubble blockers, surging brown-white flood wave with knockback, and pulsing Sewer Grate flare.
+ *   3. Pump Yard 18.5 m riveted Water Tower (`PUMP_YARD`) — Quist has charges on its two north legs. Shoot a charge or a leg and it
+ *      comes down there and then; walk under it (z < -28) and he drops it himself. Either way: 1.8 s northward onto z = -52, crushing
+ *      whoever is under it, rubble across the street, a wave through the yard and into the storm sewer (waterworks.ts).
  *   4. Hadrek Quist sculpted warlord actor inside the Cargo Plane — Phase A cowardly bulkhead retreat & Phase B
  *      17.5-second cornered last speech with all 5 exact outcomes:
  *        - Outcome 1: Hold [E] 1.5 s (<= 3.8 m) -> Captured (+$2,500)
@@ -31,6 +32,7 @@ import {
 } from '../../world/map/desert/plan';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
+import { SewerWater, YardFlood } from './waterworks';
 import { stripQuistGear, styleQuistNpc, type QuistNpcProps } from './saltbloods';
 import type { QuistHooks, QuistOutcome, SetpiecesController } from './types';
 
@@ -41,6 +43,13 @@ import type { QuistHooks, QuistOutcome, SetpiecesController } from './types';
 export const TOWER_TRIGGER_Z = -28;
 export const TOWER_FALL_DURATION = 1.8;
 export const TOWER_FLOOD_DURATION = 2.6;
+/** What each of the tower's two mined legs takes before it goes. The charge strapped to it goes much sooner. */
+export const TOWER_LEG_HP = 320;
+export const TOWER_CHARGE_HP = 45;
+/** Seconds from a leg giving way to the whole thing going over. */
+export const TOWER_TEETER = 0.55;
+/** Where the tank and its legs land: anyone in here as they do is under it. */
+export const TOWER_FOOTPRINT = { x: 4.8, z0: -58, z1: -43.5, y: 4 } as const;
 
 /** Cargo Plane chase trigger Z thresholds derived directly from `CARGO_PLANE` in `plan.ts`. */
 export const QUIST_RAMP_TRIGGER_Z = CARGO_PLANE.rampZ - 2;
@@ -48,6 +57,8 @@ export const QUIST_DOOR2_TRIGGER_Z = CARGO_PLANE.door1Z - 6;
 export const QUIST_TAIL_TRIGGER_Z = CARGO_PLANE.door2Z - 1;
 
 export const QUIST_SPEECH_DURATION = 17.5;
+/** This near him, he talks whoever else is still in the bay. */
+export const QUIST_FACE_TO_FACE = 5;
 export const QUIST_SPEECH_BEATS: readonly { readonly at: number; readonly key: string }[] = [
   { at: 0.0, key: 'quist.speech.1' },
   { at: 4.4, key: 'quist.speech.2' },
@@ -742,9 +753,21 @@ export class DesertSetpieces implements SetpiecesController {
   private towerFallElapsed = 0;
   private towerCreakPlayed = false;
 
-  private floodWaveGroup: THREE.Group | null = null;
-  private floodWaveMat: THREE.MeshBasicMaterial | null = null;
-  private floodFoamMat: THREE.MeshBasicMaterial | null = null;
+  private yardFlood: YardFlood | null = null;
+  /** The storm sewer's water and lamps (waterworks.ts). */
+  sewer: SewerWater | null = null;
+  private towerCharges: THREE.Group | null = null;
+  private readonly chargeLights: THREE.MeshBasicMaterial[] = [];
+  /** The two north legs, west then east, and the charges on them. */
+  private readonly legHp = [TOWER_LEG_HP, TOWER_LEG_HP];
+  private readonly chargeHp = [TOWER_CHARGE_HP, TOWER_CHARGE_HP];
+  private readonly chargeColliders: RAPIER.Collider[] = [];
+  private teeter = 0;
+  /** Who dropped it, for the feed. */
+  private towerBy: 'player' | 'quist' = 'quist';
+  private towerCrushed = 0;
+  /** The colliders and hooks are in place. `clear` takes them out, and whatever asks next for the set puts them back as they should be. */
+  private live = false;
   private floodActive = false;
   private floodElapsed = 0;
   private floodKnockedPlayer = false;
@@ -881,7 +904,10 @@ export class DesertSetpieces implements SetpiecesController {
   // -----------------------------------------------------------------------------------------------
 
   ensureBuilt(): void {
-    if (this.built) return;
+    if (this.built) {
+      this.goLive();
+      return;
+    }
     this.built = true;
 
     const scene = this.ctx.render.scene;
@@ -923,7 +949,6 @@ export class DesertSetpieces implements SetpiecesController {
     this.gateGroup = buildMainGateModel(materials);
     freezeStaticSubtree(this.gateGroup);
     scene.add(this.gateGroup);
-    this.createMainGateCollider();
 
     // 3. Pump Yard Water Tower, Rubble Pile, Flood Wave & Sewer Flare Beacon
     const tower = buildWaterTowerModel(materials);
@@ -932,8 +957,9 @@ export class DesertSetpieces implements SetpiecesController {
     freezeStaticSubtree(this.towerRubbleGroup);
     scene.add(this.towerPivot);
     scene.add(this.towerRubbleGroup);
-    this.createTowerLegColliders();
-    this.buildFloodWaveVisual(scene);
+    this.buildTowerCharges(materials);
+    this.yardFlood = new YardFlood(this.ctx);
+    this.sewer = new SewerWater(this.ctx, materials);
     this.buildSewerBeacon(scene, materials);
 
     // 4. Defer fallback sculpted Hadrek Quist rig until needed (real gameplay spawns an Enemy NPC)
@@ -941,8 +967,48 @@ export class DesertSetpieces implements SetpiecesController {
     this.quistClothMat = matCloth;
     this.buildQuistHudDom();
 
-    // 5. Hook WorldObjects shot/blast callbacks cleanly
+    // 5. Colliders and shot/blast hooks
+    this.goLive();
+  }
+
+  /**
+   * Puts the colliders and hooks in, to match what still stands. Every run opens with a `clear`, which takes them out, and nothing used to
+   * put them back: from the first second of any run the main gate and the tower's legs could be walked and shot through, and after a
+   * restart so could the wreck across the street.
+   */
+  private goLive(): void {
+    if (this.live) return;
+    this.live = true;
+    if (!this.gateBreached) this.createMainGateCollider();
+    if (this.towerDropped) this.installStreetRubbleColliders();
+    else this.createTowerLegColliders();
     this.attachWorldHooks();
+  }
+
+  /** Quist's charges: a taped brick and a blinking light on each north leg, on the side the player comes from. */
+  private buildTowerCharges(materials: ModelMaterials): void {
+    if (!this.towerPivot) return;
+    const group = new THREE.Group();
+    group.name = 'desert.towerCharges';
+    for (const sx of [-1, 1] as const) {
+      const b = new ModelBuilder();
+      for (const k of [-1, 0, 1]) b.cyl(0.1, 0.1, 0.62, 8, '#a83226', { at: [k * 0.19, 0, 0.02] });
+      b.box(0.68, 0.09, 0.26, '#2a2c2f', { at: [0, 0.16, 0] });
+      b.box(0.68, 0.09, 0.26, '#2a2c2f', { at: [0, -0.16, 0] });
+      b.box(0.24, 0.2, 0.1, '#c99a2a', { at: [0, 0.02, 0.17] });
+      b.cyl(0.02, 0.02, 1.1, 5, '#191a1c', { at: [0.27, 0.6, -0.04], rot: [0, 0, 0.12] });
+      const brick = materials.group(b);
+      const mat = new THREE.MeshBasicMaterial({ color: '#ff2a18', toneMapped: false });
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mat);
+      eye.position.set(0, 0.04, 0.25);
+      const leg = new THREE.Group();
+      leg.add(brick, eye);
+      leg.position.set(sx * 2.86, 2.3, -2.86 + 0.34);
+      group.add(leg);
+      this.chargeLights.push(mat);
+    }
+    this.towerPivot.add(group);
+    this.towerCharges = group;
   }
 
   private ensureQuistFallbackRig(): QuistRig | null {
@@ -981,13 +1047,18 @@ export class DesertSetpieces implements SetpiecesController {
       this.ctx.physics.markNoClimb?.(col);
       this.towerLegColliders.push(col);
     }
+    for (const sx of [-1, 1] as const) {
+      this.chargeColliders.push(this.ctx.physics.addStaticBox(
+        new THREE.Vector3(bx + sx * 2.86, by + 2.3, bz - 1.98), new THREE.Vector3(0.42, 0.36, 0.2), null, 'metal'));
+    }
   }
 
   private removeTowerLegColliders(): void {
     for (const col of this.towerLegColliders) {
       this.ctx.physics?.world?.removeCollider(col, false);
     }
-    this.towerLegColliders.length = 0;
+    for (const col of this.chargeColliders) this.ctx.physics?.world?.removeCollider(col, false);
+    this.towerLegColliders.length = this.chargeColliders.length = 0;
   }
 
   private installStreetRubbleColliders(): void {
@@ -1016,41 +1087,6 @@ export class DesertSetpieces implements SetpiecesController {
       this.ctx.physics?.world?.removeCollider(col, false);
     }
     this.rubbleColliders.length = 0;
-  }
-
-  private buildFloodWaveVisual(scene: THREE.Scene): void {
-    const group = new THREE.Group();
-    group.name = 'desert.floodWave';
-
-    const waterMat = new THREE.MeshBasicMaterial({
-      color: '#7c6244',
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(24, 14), waterMat);
-    sheet.rotation.x = -Math.PI / 2;
-    sheet.position.set(0, 0.35, -7);
-    group.add(sheet);
-
-    const foamMat = new THREE.MeshBasicMaterial({
-      color: '#ebe3d5',
-      transparent: true,
-      opacity: 0.88,
-      depthWrite: false,
-    });
-    // Surging frothy leading crest wall
-    const crest = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.9, 24, 10), foamMat);
-    crest.rotation.z = Math.PI / 2;
-    crest.position.set(0, 0.72, 0);
-    group.add(crest);
-
-    group.visible = false;
-    scene.add(group);
-    this.floodWaveGroup = group;
-    this.floodWaveMat = waterMat;
-    this.floodFoamMat = foamMat;
   }
 
   private buildSewerBeacon(scene: THREE.Scene, materials: ModelMaterials): void {
@@ -1159,6 +1195,15 @@ export class DesertSetpieces implements SetpiecesController {
       this.onMainGateRicochet();
       return true;
     }
+    // The water tower's legs. The south pair are braced; the north pair are the ones he mined.
+    if (this.towerArmed) {
+      const charge = this.chargeColliders.findIndex(c => c.handle === collider.handle);
+      const leg = charge >= 0 ? charge : this.towerLegColliders.findIndex(c => c.handle === collider.handle);
+      if (leg >= 0) {
+        if (leg < 2) this.hurtTower(leg as 0 | 1, amount, source, charge >= 0);
+        return leg < 2;
+      }
+    }
     // Hadrek Quist fallback target collider (only present when running headless without `enemies.spawn`)
     if (this.quistCollider && collider.handle === this.quistCollider.handle) {
       this.damageQuist(amount, source);
@@ -1170,6 +1215,14 @@ export class DesertSetpieces implements SetpiecesController {
   private readonly onBlast = (center: THREE.Vector3, radius: number, amount: number, source: string): void => {
     this.prevBlastHandler?.(center, radius, amount, source);
     if (radius <= 0 || amount <= 0) return;
+    if (this.towerArmed) {
+      const [bx, by, bz] = PUMP_YARD.towerBase;
+      for (const leg of [0, 1] as const) {
+        _v.set(bx + (leg ? 2.75 : -2.75), clamp(center.y, by, by + 6), bz - 2.75);
+        const d = _v.distanceTo(center);
+        if (d < radius) this.hurtTower(leg, amount * (1 - (d / radius) * 0.6), source, true);
+      }
+    }
     // Real Enemy NPC takes blast damage directly through Combat.explode -> EnemyManager.applyDamage
     if (this.quistEnemy) return;
     if (!this.quistRig?.root.visible) return;
@@ -1309,6 +1362,15 @@ export class DesertSetpieces implements SetpiecesController {
     this.gateSmokeTick = 0;
   }
 
+  /** The gate as it is for everything after the breach: gone, and quietly. A restart further on must not blow it up again behind him. */
+  settleMainGate(): void {
+    this.ensureBuilt();
+    if (this.gateBreached) return;
+    this.gateBreached = true;
+    this.removeMainGateCollider();
+    if (this.gateGroup) this.gateGroup.visible = false;
+  }
+
   private spawnMainGateDebris(): void {
     this.clearGateDebris();
     const scene = this.ctx.render.scene;
@@ -1400,8 +1462,43 @@ export class DesertSetpieces implements SetpiecesController {
   armWaterTower(): void {
     this.ensureBuilt();
     this.sewerBeaconSuppressed = false;
+    this.sewer?.light();
     if (this.towerDropped) return;
     this.towerArmed = true;
+  }
+
+  /** The player's fire on a mined leg, or on the charge strapped to it. Either going takes the tower down. */
+  private hurtTower(leg: 0 | 1, amount: number, source: string, onCharge: boolean): void {
+    if (this.teeter > 0 || isAllyDamageSource(source) || isEnemyDamageSource(source)) return;
+    const [bx, by, bz] = PUMP_YARD.towerBase;
+    _v.set(bx + (leg ? 2.8 : -2.8), by + 2.3, bz - 2.4);
+    this.legHp[leg] -= amount;
+    if (onCharge) this.chargeHp[leg] -= amount;
+    this.ctx.fx?.sparks?.(_v, _south, 7, 0xffc070);
+    this.ctx.hud?.hitMarker?.('armor');
+    if (this.legHp[leg]! > 0 && this.chargeHp[leg]! > 0) return;
+    this.towerBy = 'player';
+    this.teeter = TOWER_TEETER;
+    this.ctx.hud?.hitMarker?.('kill');
+    this.ctx.fx?.explosion?.(_v, { radius: 3, kind: 'barrel', scale: 0.9 });
+    this.ctx.render.lights?.flash?.(_v, 0xff7722, 7, 20, 0.25);
+    this.ctx.audio?.play?.('explosion_small', { position: _v, volume: 1 });
+    this.ctx.audio?.play?.('metal_groan', { position: _v, volume: 1, pitch: 0.7 });
+    this.ctx.hud?.feed?.("QUIST'S OWN CHARGE TOOK THE LEG OUT — THE TOWER IS GOING NORTH", '#ffc14a');
+  }
+
+  /** The tower as it lies for everything after the pump yard: down, the street shut, the wave long gone. No bang, no shake, no notice. */
+  settleWaterTower(): void {
+    this.ensureBuilt();
+    if (this.towerDropped) return;
+    this.towerDropped = this.towerImpacted = true;
+    this.towerArmed = this.towerCollapsing = false;
+    this.teeter = 0;
+    if (this.towerPivot) this.towerPivot.rotation.x = -Math.PI * 0.485;
+    if (this.towerCharges) this.towerCharges.visible = false;
+    if (this.towerRubbleGroup) this.towerRubbleGroup.visible = true;
+    this.removeTowerLegColliders();
+    this.installStreetRubbleColliders();
   }
 
   triggerWaterTowerDrop(): void {
@@ -1414,6 +1511,9 @@ export class DesertSetpieces implements SetpiecesController {
     this.towerImpacted = false;
     this.towerFallElapsed = 0;
     this.towerCreakPlayed = false;
+    this.teeter = 0;
+    this.towerCrushed = 0;
+    if (this.towerCharges) this.towerCharges.visible = false;
 
     this.removeTowerLegColliders();
 
@@ -1437,16 +1537,28 @@ export class DesertSetpieces implements SetpiecesController {
     if (this.towerArmed && !this.towerDropped && this.ctx.player) {
       const p = this.ctx.player.position;
       if (p.z < TOWER_TRIGGER_Z && p.y > -3.0 && Math.abs(p.x) < 55) {
+        this.towerBy = this.teeter > 0 ? 'player' : 'quist';
         this.triggerWaterTowerDrop();
       }
     }
+    if (this.teeter > 0) {
+      this.teeter -= dt;
+      if (this.towerPivot) this.towerPivot.rotation.z = Math.sin(this.teeter * 40) * 0.006;
+      if (this.teeter <= 0) this.triggerWaterTowerDrop();
+    }
+    if (this.towerArmed) {
+      const on = (this.ctx.time?.elapsed ?? 0) % 0.9 < 0.12;
+      for (const m of this.chargeLights) m.color.set('#ff2a18').multiplyScalar(on ? 6 : 0.35);
+    }
+    this.yardFlood?.update(dt);
+    this.sewer?.update(dt);
 
     if (this.towerCollapsing) {
       this.towerFallElapsed += dt;
       const u = clamp(this.towerFallElapsed / TOWER_FALL_DURATION);
       const angle = -Math.pow(u, 2.2) * (Math.PI * 0.485);
       if (this.towerPivot) {
-        this.towerPivot.rotation.x = angle;
+        this.towerPivot.rotation.set(angle, 0, 0);
       }
 
       if (!this.towerCreakPlayed && u >= 0.35) {
@@ -1479,6 +1591,7 @@ export class DesertSetpieces implements SetpiecesController {
     if (this.towerRubbleGroup) {
       this.towerRubbleGroup.visible = true;
     }
+    this.crushUnderTower();
 
     const impactAt = _v.set(
       PUMP_YARD.blockedStreetCenter[0],
@@ -1514,11 +1627,8 @@ export class DesertSetpieces implements SetpiecesController {
     this.floodKnockedPlayer = false;
     this.floodSprayTick = 0;
     this.floodKnockedEnemies.clear();
-    if (this.floodWaveGroup) {
-      this.floodWaveGroup.visible = true;
-      this.floodWaveGroup.position.set(0, 0, -50);
-      this.floodWaveGroup.scale.set(0.75, 1.0, 0.75);
-    }
+    this.yardFlood?.show(0, -50, 0);
+    this.sewer?.open();
 
     // Activate pulsing Sewer Grate Drop beacon & flare light
     this.activateSewerBeacon();
@@ -1532,18 +1642,7 @@ export class DesertSetpieces implements SetpiecesController {
     const u = clamp(this.floodElapsed / TOWER_FLOOD_DURATION);
     const waveZ = lerp(-50, -14, u);
 
-    if (this.floodWaveGroup) {
-      this.floodWaveGroup.position.set(0, 0, waveZ);
-      const widthScale = lerp(0.8, 1.55, u);
-      const heightScale = Math.max(0.15, 1.0 - u * 0.75);
-      this.floodWaveGroup.scale.set(widthScale, heightScale, lerp(0.75, 1.35, u));
-    }
-    if (this.floodWaveMat) {
-      this.floodWaveMat.opacity = (1 - u * 0.85) * 0.72;
-    }
-    if (this.floodFoamMat) {
-      this.floodFoamMat.opacity = (1 - u * 0.9) * 0.9;
-    }
+    this.yardFlood?.show(u, waveZ, this.floodElapsed);
 
     // Surging spray particles along the wave crest
     this.floodSprayTick -= dt;
@@ -1590,10 +1689,8 @@ export class DesertSetpieces implements SetpiecesController {
           e.position.z >= -56
         ) {
           this.floodKnockedEnemies.add(e.uid);
-          if (e.velocity) {
-            e.velocity.z += 12.0;
-            e.velocity.y += 3.5;
-          }
+          // Off his feet and along with it. Speed written onto a man standing is gone by his next step.
+          this.ctx.enemies.knockdown?.(e, _south, 7.5);
         }
       }
     }
@@ -1603,13 +1700,45 @@ export class DesertSetpieces implements SetpiecesController {
 
     if (this.floodElapsed >= TOWER_FLOOD_DURATION) {
       this.floodActive = false;
-      if (this.floodWaveGroup) this.floodWaveGroup.visible = false;
+      this.yardFlood?.settle();
+    }
+  }
+
+  /**
+   * Whoever is standing where it lands. The player gets away with a bad bruise and is put back on the yard's side of it: the wreck is
+   * solid from this moment, and he was left inside it.
+   */
+  private crushUnderTower(): void {
+    const { x: hx, z0, z1, y } = TOWER_FOOTPRINT;
+    const under = (p: THREE.Vector3, half: number): boolean => p.y < y && p.y > -1 && Math.abs(p.x) < half && p.z > z0 && p.z < z1;
+    for (const raw of [...(this.ctx.enemies?.alive ?? [])]) {
+      const e = raw as Enemy;
+      if (!e.alive || e.scriptedNpc || !under(e.position, hx)) continue;
+      this.towerCrushed++;
+      this.applyEnemyDamage(e, {
+        amount: 5000, type: 'crush', point: e.center.clone(), dir: new THREE.Vector3(0, -1, 0), force: 240, source: 'structural_collapse', gib: true,
+      });
+    }
+    if (this.towerCrushed > 0) {
+      this.ctx.hud?.feed?.(`${this.towerCrushed} UNDER THE WATER TOWER${this.towerBy === 'player' ? '' : ' — HIS OWN MEN'}`, '#5ce08a');
+    }
+    const player = this.ctx.player;
+    if (player?.alive && !player.parked && under(player.position, 13.2) && player.position.z > -55.7) {
+      _v.copy(player.position);
+      _v.y += 1;
+      player.takeDamage({ amount: Math.min(40, Math.max(0, player.health - 1)), from: _v.clone(), type: 'crush', source: 'water_tower' });
+      player.teleport(_v2.set(clamp(player.position.x, -10, 10), 0.05, -46.4), player.yaw);
     }
   }
 
   clearSewerBeacon(): void {
     this.sewerBeaconSuppressed = true;
     this.deactivateSewerBeacon();
+  }
+
+  /** The player is out of the sewer for good. */
+  drySewer(): void {
+    this.sewer?.clear();
   }
 
   private activateSewerBeacon(): void {
@@ -1690,6 +1819,7 @@ export class DesertSetpieces implements SetpiecesController {
 
     enemy.damageFilter = null;
     enemy.scriptedNpc = false;
+    enemy.escorted = false;
     enemy.nonHostile = false;
     enemy.displayName = undefined;
     stripQuistGear(enemy);
@@ -2040,8 +2170,24 @@ export class DesertSetpieces implements SetpiecesController {
     this.quistHooks?.onDoorSlam('plane.door2');
   }
 
+  /**
+   * He talks when there is nobody left to hide behind. His clock used to start two rooms early, with the player still at the second door
+   * and four guards between them, so he had usually shot himself before anyone was there to hear why.
+   */
+  private isCornered(playerZ: number): boolean {
+    if (playerZ >= QUIST_TAIL_TRIGGER_Z) return false;
+    const player = this.ctx.player;
+    if (player && player.position.distanceTo(this.quistPos) < QUIST_FACE_TO_FACE) return true;
+    for (const e of this.ctx.enemies?.alive ?? []) {
+      if (!e.alive || e === this.quistEnemy || (e as Enemy).nonHostile) continue;
+      if (Math.abs(e.position.x) < 5 && e.position.z < CARGO_PLANE.door2Z && e.position.z > CARGO_PLANE.quistCornerPos[2] - 12) return false;
+    }
+    return true;
+  }
+
   private enterCorneredSpeech(): void {
     this._quistState = 'speech';
+    this.runner.signal('dr:quist_cornered');
     this._speechElapsed = 0;
     this.nextSpeechBeat = 0;
     this.quistReplyIndex = 0;
@@ -2138,7 +2284,7 @@ export class DesertSetpieces implements SetpiecesController {
           dt,
         );
         this.syncQuistEnemyPose((this.quistPos.x - prevX) / dt, (this.quistPos.z - prevZ) / dt);
-        if (pz < QUIST_TAIL_TRIGGER_Z) {
+        if (this.isCornered(pz)) {
           this.quistPos.set(
             CARGO_PLANE.quistCornerPos[0],
             CARGO_PLANE.quistCornerPos[1],
@@ -2157,7 +2303,7 @@ export class DesertSetpieces implements SetpiecesController {
 
       case 'wait_tail':
         this.syncQuistEnemyPose(0, 0);
-        if (pz < QUIST_TAIL_TRIGGER_Z) {
+        if (this.isCornered(pz)) {
           this.enterCorneredSpeech();
         }
         break;
@@ -2297,6 +2443,11 @@ export class DesertSetpieces implements SetpiecesController {
     return step >= dist - 1e-4;
   }
 
+  /** Somebody is on the radio or waiting to be: between two lines of a queue the box is empty for a moment, and that is not the end of it. */
+  private get stillTalking(): boolean {
+    return this.ui?.talking === true || this.runner.quiet === false;
+  }
+
   private updateQuistSpeech(dt: number): void {
     const player = this.ctx.player;
     const dist = player ? this.quistPos.distanceTo(player.position) : Infinity;
@@ -2358,7 +2509,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.emitDueSpeechBeats();
 
     // Never cut off Quist's final speech line while real voice audio is still playing (safety cap +12 s).
-    const speechVoiceDone = !this.ui?.talking || this._speechElapsed >= QUIST_SPEECH_DURATION + 12.0;
+    const speechVoiceDone = !this.stillTalking || this._speechElapsed >= QUIST_SPEECH_DURATION + 12.0;
     if (this._speechElapsed + 1e-6 >= QUIST_SPEECH_DURATION && speechVoiceDone) {
       this.ctx.hud?.hold?.(0);
       this.interactHeld = false;
@@ -2395,6 +2546,8 @@ export class DesertSetpieces implements SetpiecesController {
 
     // Keep Quist ALIVE in the world as a cuffed follower NPC!
     if (this.quistEnemy && this.quistEnemy.alive) {
+      // The next section opens with a sweep of everyone left on the map. It used to take him too, and the radio said he had been shot.
+      this.quistEnemy.escorted = true;
       this.quistEnemy.nonHostile = true;
       this.quistEnemy.scriptedNpc = true;
       this.quistEnemy.damageFilter = (d: DamageInfo) => this.filterQuistDamage(d);
@@ -2705,7 +2858,7 @@ export class DesertSetpieces implements SetpiecesController {
 
     // Wait for Quist's final line ("Not by your hand.") to finish speaking before pulling the trigger (safety cap +4.5 s).
     const minTriggerAt = QUIST_SUICIDE_DRAW + QUIST_SUICIDE_TEMPLE;
-    const finalLineDone = !this.ui?.talking || this.suicideElapsed >= minTriggerAt + 4.5;
+    const finalLineDone = !this.stillTalking || this.suicideElapsed >= minTriggerAt + 4.5;
     if (this.suicideElapsed + 1e-6 >= minTriggerAt && finalLineDone) {
       this.executePistolSuicide();
     }
@@ -2958,7 +3111,8 @@ export class DesertSetpieces implements SetpiecesController {
       ring.active = false;
       ring.mesh.visible = false;
     }
-    if (this.floodWaveGroup) this.floodWaveGroup.visible = false;
+    this.yardFlood?.hide();
+    this.sewer?.clear();
     if (this.sewerBeaconGroup) this.sewerBeaconGroup.visible = false;
     if (this.sewerFlareLight) this.sewerFlareLight.intensity = 0;
     if (this.quistRig) this.quistRig.root.visible = false;
@@ -2971,7 +3125,9 @@ export class DesertSetpieces implements SetpiecesController {
     this._quistState = 'inactive';
     this.lastAllowedDamageType = 'bullet';
     this.quistHooks = null;
+    this.teeter = 0;
     this.detachWorldHooks();
+    this.live = false;
   }
 
   reset(): void {
@@ -2991,7 +3147,13 @@ export class DesertSetpieces implements SetpiecesController {
     this.floodElapsed = 0;
     this.floodKnockedPlayer = false;
     this.floodKnockedEnemies.clear();
-    if (this.floodWaveGroup) this.floodWaveGroup.visible = false;
+    this.yardFlood?.hide();
+    this.sewer?.clear();
+    this.teeter = 0;
+    this.towerBy = 'quist';
+    this.legHp.fill(TOWER_LEG_HP);
+    this.chargeHp.fill(TOWER_CHARGE_HP);
+    if (this.towerCharges) this.towerCharges.visible = true;
 
     this.sewerBeaconOn = false;
     this.sewerBeaconSuppressed = false;
@@ -3049,9 +3211,8 @@ export class DesertSetpieces implements SetpiecesController {
 
     if (this.built) {
       if (this.gateGroup) this.gateGroup.visible = true;
-      this.createMainGateCollider();
-      this.createTowerLegColliders();
-      this.attachWorldHooks();
+      this.live = false;
+      this.goLive();
     }
   }
 }

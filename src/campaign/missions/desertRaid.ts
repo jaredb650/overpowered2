@@ -7,11 +7,11 @@
  * Eight full sections with checkpoints on every beat and Thermal Vision brain chip equipped:
  *   1. approach      — Dawn 3-truck convoy rollout under the Needle's Eye and over the dunes, 4 lookout posts & raiders off every crest
  *   2. the_wall      — Broadside pass along the scrap wall that hits back in three rising stages (battlements, side gates, everything), Warthog breach & dismount
- *   3. the_warren    — Multi-stage cut-your-own-way shantytown fight on foot (Wave 1 + Quist water-bounty Wave 2 horde) & optional rooftop Minigun
- *   4. pump_yard     — Fortified Pump Yard, Quist drops the 18.5 m Water Tower to flood & seal the street, 50 m dark Storm Sewer push with Thermal Vision & 3 ambush squads
- *   5. high_terraces — 3-tier vertical village ("The Perches") with watchtowers, stilted canvas tents & 21 enemies across y = 0 / 3.6 / 7.2
- *   6. salt_cave     — Subterranean sandstone cistern tunnels (y = -2.5) with timber mine-shoring & 14 cave elites
- *   7. the_plane     — Relocated northern Plane Canyon hull, 16 welded-armor guards, slammed bulkhead locks & Quist's goreable 5-outcome tail finale
+ *   3. the_warren    — A crewed .50 owns the avenue: get round it. Then the bounty: the town comes back down the street with a truck through a shack wall, and the rooftop minigun is there to meet it
+ *   4. pump_yard     — The Water Tower is mined: shoot a charge and it lands on the men in the street, or walk under it and Quist drops it. The flood goes down the drain after the player, through a dark sewer with the lamps going
+ *   5. high_terraces — A marksman to each of four timber towers, with a glint and a laser before every shot; cut the legs. Men on ropes off the west cliff
+ *   6. salt_cave     — Close quarters under gantries that drop, until the lamps are shot out or Quist throws the breaker, and then they come
+ *   7. the_plane     — The corridor behind the slamming doors, then Quist himself: five endings
  *   8. exfil         — Forecourt pickup, live cuffed Quist escort, running fight down the bypass canyon, the Brine Hauler over the dunes to the Needle's Eye & the town-flattening ending
  */
 import type { Loadout, Mission, Step } from '../types';
@@ -174,7 +174,7 @@ export const DESERT_RAID: Mission = {
     },
 
     // -------------------------------------------------------------------------------------------
-    // Section 3: The Warren (multi-stage cut-your-own-way shantytown on foot)
+    // Section 3: The Warren — a hunt north through the town with a gun at the end of the street, and then the town turns round
     // -------------------------------------------------------------------------------------------
     {
       id: 'the_warren',
@@ -184,16 +184,12 @@ export const DESERT_RAID: Mission = {
         { do: 'callins', held: true },
         { do: 'threat', level: 5, grade: 'regular' },
         { do: 'music', state: 'hard' },
-        { do: 'sweep', tag: 'wall_west_top' },
-        { do: 'sweep', tag: 'wall_center_top' },
-        { do: 'sweep', tag: 'wall_east_top' },
-        { do: 'sweep', tag: 'wall_towers_w' },
-        { do: 'sweep', tag: 'wall_towers_e' },
-        { do: 'sweep', tag: 'wall_reserve' },
+        { do: 'call', name: 'dr.leave', arg: 'wall_west_top,wall_center_top,wall_east_top,wall_towers_w,wall_towers_e,wall_reserve' },
         { do: 'banner', text: 'THE WARREN', sub: 'SHANTYTOWN // CUT YOUR OWN WAY' },
-        { do: 'call', name: 'dr.warrenStart', arg: 'warrenMinigun' },
+        { do: 'call', name: 'dr.warrenStart' },
         { do: 'drop', item: 'ammo', at: 'warrenDropAmmo' },
         { do: 'drop', item: 'health', at: 'warrenDropHealth' },
+        { do: 'drop', item: 'ammo', at: 'warrenRoofAmmo' },
         // Hidden off-path Easter egg weapon caches (no HUD beacons)
         { do: 'rack', weapon: 'piledriver', at: 'secretPiledriver', optional: true, hidden: true, label: 'PILEDRIVER .50 BMG' },
         {
@@ -205,43 +201,53 @@ export const DESERT_RAID: Mission = {
           mods: ['billhookFlechette', 'billhookDot'],
           label: 'BILLHOOK (FLECHETTE + REFLEX)',
         },
-        // Wave 1 (South/Mid Warren): 12 Saltblood raiders across shacks, alleys, and roofs
+        // The hunt: a .50 that owns the avenue, a squad either side of it, and three on the roofs who cross by the catwalk.
+        { do: 'squad', tag: 'warren_gunner', men: ['gunner', 'trooper'], at: 'warrenGunCrew', ensure: true },
         { do: 'squad', tag: 'warren_south', men: ['trooper', 'trooper', 'gunner', 'riot'], at: 'warrenSouthPost', ensure: true },
-        { do: 'squad', tag: 'warren_west_roof', men: ['trooper', 'gunner', 'sniper', 'trooper'], at: 'warrenWestRoof', orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'warren_east_alley', men: ['trooper', 'gunner', 'trooper', 'riot'], at: 'warrenEastAlley', ensure: true },
+        { do: 'squad', tag: 'warren_west_roof', men: ['trooper', 'gunner', 'trooper'], at: 'warrenWestRoof', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'warren_east_alley', men: ['trooper', 'gunner', 'trooper'], at: 'warrenEastAlley', ensure: true },
         say('tiamat.warren.enter'),
+        { do: 'objective', id: 'street_gun', text: 'Get round the side of the heavy gun pinning the avenue', at: 'streetGun' },
+        { do: 'hint', text: 'That .50 covers the avenue and nothing else. Go round it through the shacks. Grenades and satchels open walls; rifle fire does not.', seconds: 9 },
+        { do: 'until', when: { any: [{ signal: 'dr:street_gun_out' }, { signal: 'dr:bounty' }] } },
+        { do: 'done', id: 'street_gun' },
         { do: 'objective', id: 'push_warren', text: 'Fight north through the Warren to the Pump Yard', at: 'pumpEntry' },
-        { do: 'hint', text: 'Shack walls splinter under fire — blast through buildings, leap rooftops, or man the optional west rooftop Minigun.', seconds: 8 },
         {
           do: 'until',
           when: {
             any: [
-              { all: [{ zone: 'pumpApproach' }, { kills: 6 }] },
-              { cleared: ['warren_south', 'warren_west_roof', 'warren_east_alley', 'warren_bounty_w', 'warren_bounty_e', 'warren_bounty_n'] },
-              { signal: 'dr:pump_reached' },
+              { all: [{ signal: 'dr:bounty' }, { zone: 'pumpApproach' }, { any: [{ kills: 10 }, { after: 40 }] }] },
+              { cleared: ['warren_south', 'warren_west_roof', 'warren_east_alley', 'warren_gunner', 'warren_bounty_w', 'warren_bounty_e', 'warren_bounty_n', 'warren_truck_crew'] },
+              // Somebody who runs straight past all of it. The next section picks him up wherever he has got to.
+              { zone: 'pumpTrigger' },
+              { zone: 'sewer' },
+              { zone: 'terracesEntry' },
             ],
           },
         },
         { do: 'done', id: 'push_warren' },
+        { do: 'done', id: 'roof_gun' },
         { do: 'goto', beat: 'pump_yard' },
       ],
       cues: [
         {
-          when: { zone: 'warrenSouth' },
-          run: [
-            { do: 'wait', seconds: 3.0 },
-            say('tiamat.warren.minigun'),
-          ],
+          when: { all: [{ after: 14 }, { not: { signal: 'dr:bounty' } }] },
+          run: [say('tiamat.warren.minigun', { within: 12, unless: 'dr:bounty' })],
         },
-        // Wave 2 (Water Bounty Horde — 12 fresh flankers & rooftop raiders + Quist/TIAMAT/Council banter)
+        // The turn: a year of water for a head, and the whole town comes down the avenue, a truck with it, through whatever is in the way.
         {
-          when: { any: [{ zone: 'warrenMid' }, { cleared: ['warren_south', 'warren_west_roof', 'warren_east_alley'] }] },
+          when: { any: [{ zone: 'warrenMid' }, { signal: 'dr:street_gun_out' }, { cleared: ['warren_south', 'warren_east_alley'] }] },
           run: [
+            { do: 'signal', name: 'dr:bounty' },
             say('quist.warren.bounty', { now: true }),
+            { do: 'objective', id: 'roof_gun', text: 'Optional: man the rooftop minigun and hold the street', at: 'warrenMinigun' },
             { do: 'release', tag: 'warren_west_roof' },
-            { do: 'squad', tag: 'warren_bounty_w', men: ['trooper', 'trooper', 'gunner', 'riot'], at: 'warrenBountyWest', ensure: true },
-            { do: 'squad', tag: 'warren_bounty_e', men: ['trooper', 'gunner', 'brute', 'trooper'], at: 'warrenBountyEast', ensure: true },
-            { do: 'squad', tag: 'warren_bounty_n', men: ['trooper', 'gunner', 'sniper', 'riot'], at: 'warrenBountyNorth', ensure: true },
+            { do: 'squad', tag: 'warren_bounty_n', men: ['trooper', 'trooper', 'gunner', 'riot', 'trooper'], at: 'warrenBountyNorth', ensure: true },
+            { do: 'squad', tag: 'warren_bounty_e', men: ['trooper', 'gunner', 'trooper', 'riot'], at: 'warrenBountyEast', ensure: true },
+            { do: 'wait', seconds: 5 },
+            { do: 'vehicle', tag: 'warren_truck', kind: 'truck', at: 'warrenTruck0', route: 'warrenTruck', crew: ['trooper', 'brute', 'gunner', 'trooper'], crewTag: 'warren_truck_crew', ensure: true },
+            { do: 'squad', tag: 'warren_bounty_w', men: ['trooper', 'gunner', 'trooper', 'trooper'], at: 'warrenBountyWest', ensure: true },
+            { do: 'drop', item: 'health', at: 'warrenNorthHealth' },
             say('radio.warren.squad'),
             say('quist.warren.banter'),
             say('tiamat.warren.push'),
@@ -253,7 +259,7 @@ export const DESERT_RAID: Mission = {
     },
 
     // -------------------------------------------------------------------------------------------
-    // Section 4: The Pump Yard & Extended 50 m Dark Storm Sewer
+    // Section 4: The Pump Yard & Storm Sewer — his tower, his charges, and everything in it on its way down the drain after the player
     // -------------------------------------------------------------------------------------------
     {
       id: 'pump_yard',
@@ -265,13 +271,9 @@ export const DESERT_RAID: Mission = {
         { do: 'threat', level: 6, grade: 'veteran' },
         { do: 'music', state: 'hard' },
         { do: 'banner', text: 'THE PUMP YARD', sub: 'SURPLUS WATER WORKS // STORM SEWER' },
-        { do: 'sweep', tag: 'warren_south' },
-        { do: 'sweep', tag: 'warren_west_roof' },
-        { do: 'sweep', tag: 'warren_east_alley' },
-        { do: 'sweep', tag: 'warren_bounty_w' },
-        { do: 'sweep', tag: 'warren_bounty_e' },
-        { do: 'sweep', tag: 'warren_bounty_n' },
+        { do: 'call', name: 'dr.leave', arg: 'warren_south,warren_west_roof,warren_east_alley,warren_gunner,warren_bounty_w,warren_bounty_e,warren_bounty_n,warren_truck_crew' },
         { do: 'call', name: 'dr.pumpStart' },
+        { do: 'call', name: 'dr.quistSeen', arg: 'pumpStation' },
         { do: 'drop', item: 'ammo', at: 'pumpDropAmmo' },
         { do: 'drop', item: 'health', at: 'pumpDropHealth' },
         // Hidden Flail MG42 Spec cache behind the NW steel water cistern
@@ -284,27 +286,28 @@ export const DESERT_RAID: Mission = {
           mods: ['flailHeavy', 'flailAp', 'flailStock', 'flailHolo', 'flailLam', 'flailBox', 'flailBolt'],
           label: 'FLAIL MG42 SPEC (HOLO + LIGHTENED BOLT)',
         },
-        // Phase A (Pump Yard Surface): 12 fortified Saltblood pump guards
+        // The tower's guard come in by the street arch, and stand where it will land.
+        { do: 'squad', tag: 'pump_tower_guard', men: ['trooper', 'gunner', 'brute', 'trooper', 'warden'], at: 'pumpTowerGuard', ensure: true },
         { do: 'squad', tag: 'pump_west', men: ['trooper', 'gunner', 'warden', 'riot'], at: 'pumpWest', ensure: true },
         { do: 'squad', tag: 'pump_east', men: ['trooper', 'riot', 'sniper', 'gunner'], at: 'pumpEast', ensure: true },
-        { do: 'squad', tag: 'pump_tower_guard', men: ['trooper', 'gunner', 'brute', 'warden'], at: 'pumpTowerGuard', ensure: true },
         say('tiamat.pump.enter'),
-        { do: 'objective', id: 'cross_pump', text: 'Fight through the Pump Yard toward the Water Tower', at: 'waterTowerObj' },
-        { do: 'until', when: { any: [{ signal: 'dr:tower_dropped' }, { zone: 'pumpTrigger' }, { zone: 'sewer' }, { zone: 'terracesEntry' }] } },
+        { do: 'objective', id: 'cross_pump', text: 'Cross the Pump Yard to the Water Tower', at: 'waterTowerObj' },
+        { do: 'hint', text: 'Quist has mined the tower\'s two north legs. Shoot a charge and it comes down on the street, and on anyone standing in it.', seconds: 9 },
+        { do: 'until', when: { any: [{ signal: 'dr:tower_dropped' }, { zone: 'sewer' }, { zone: 'terracesEntry' }] } },
         { do: 'done', id: 'cross_pump' },
+        { do: 'call', name: 'dr.quistRuns' },
         say('quist.pump.tower', { now: true }),
-        { do: 'wait', seconds: 1.6 },
         say('tiamat.pump.sewer'),
-        { do: 'hint', text: 'Press [T] for your Thermal Vision brain chip — 50 m of pitch-black vaulted storm sewer ahead, packed with Saltblood ambushers!', seconds: 9 },
-        { do: 'objective', id: 'enter_sewer', text: 'Drop into the west storm sewer and fight north to the exit ladder', at: 'sewerGrate' },
+        { do: 'objective', id: 'enter_sewer', text: 'The street is shut. Drop into the storm sewer by the west grate', at: 'sewerGrate' },
         { do: 'drop', item: 'health', at: 'sewerDropHealth' },
         { do: 'drop', item: 'ammo', at: 'sewerDropAmmo' },
-        // Phase B (Extended Dark Storm Sewer): 3 staged underground ambush squads (11 enemies total)
-        { do: 'squad', tag: 'sewer_sump', men: ['trooper', 'gunner', 'riot'], at: 'sewerSump', orders: 'ambush', ensure: true },
+        // Three ambushes in the dark, in water up to their knees.
+        { do: 'squad', tag: 'sewer_sump', men: ['trooper', 'riot', 'gunner'], at: 'sewerSump', orders: 'ambush', ensure: true },
         { do: 'squad', tag: 'sewer_gallery', men: ['trooper', 'gunner', 'brute', 'riot', 'gunner'], at: 'sewerGallery', orders: 'ambush', ensure: true },
         { do: 'squad', tag: 'sewer_exit_guard', men: ['trooper', 'warden', 'gunner'], at: 'sewerExitGuard', orders: 'ambush', ensure: true },
-        { do: 'until', when: { any: [{ zone: 'terracesEntry' }, { signal: 'dr:sewer_cleared' }] } },
+        { do: 'until', when: { zone: 'terracesEntry' } },
         { do: 'done', id: 'enter_sewer' },
+        { do: 'done', id: 'exit_sewer' },
         { do: 'goto', beat: 'high_terraces' },
       ],
       cues: [
@@ -312,20 +315,34 @@ export const DESERT_RAID: Mission = {
           when: { zone: 'sewer' },
           run: [
             { do: 'music', state: 'easy' },
-            { do: 'objective', id: 'exit_sewer', text: 'Fight through the storm sewer and climb the north ladder to the High Terraces', at: 'sewerExit' },
+            { do: 'done', id: 'enter_sewer' },
+            { do: 'objective', id: 'exit_sewer', text: 'Follow the water north to the ramp up to the High Terraces', at: 'sewerExit' },
+            { do: 'hint', text: 'Press [T] for Thermal. The lamps will not last, and the water is coming in behind you.', seconds: 8 },
+            { do: 'call', name: 'dr.leave', arg: 'pump_west,pump_east,pump_tower_guard' },
             say('quist.sewer.dark.1'),
             { do: 'wait', seconds: 4.5 },
             say('tiamat.sewer.ambush'),
             { do: 'wait', seconds: 4.0 },
             say('quist.sewer.dark.2'),
+          ],
+        },
+        // The towers are manned, and the men in the yard above, before he puts his head out.
+        {
+          when: { zone: 'sewerNorth' },
+          run: [
             say('tiamat.sewer.exit'),
+            { do: 'call', name: 'dr.perch' },
+            { do: 'squad', tag: 'perch_w', men: ['sniper'], at: 'perchWest', orders: 'hold', ensure: true },
+            { do: 'squad', tag: 'perch_e', men: ['sniper'], at: 'perchEast', orders: 'hold', ensure: true },
+            { do: 'squad', tag: 'perch_nw', men: ['sniper'], at: 'perchNorthWest', orders: 'hold', ensure: true },
+            { do: 'squad', tag: 'perch_ne', men: ['sniper'], at: 'perchNorthEast', orders: 'hold', ensure: true },
           ],
         },
       ],
     },
 
     // -------------------------------------------------------------------------------------------
-    // Section 5: The High Terraces ("The Perches" — 3-tier vertical village, y = 0 / 3.6 / 7.2)
+    // Section 5: The High Terraces — a duel straight up: a marksman to a tower, and the towers are only timber
     // -------------------------------------------------------------------------------------------
     {
       id: 'high_terraces',
@@ -334,50 +351,51 @@ export const DESERT_RAID: Mission = {
       start: [
         { do: 'callins', held: true },
         { do: 'call', name: 'chip', arg: 'thermal' },
-        { do: 'done', id: 'exit_sewer' },
-        { do: 'sweep', tag: 'pump_west' },
-        { do: 'sweep', tag: 'pump_east' },
-        { do: 'sweep', tag: 'pump_tower_guard' },
-        { do: 'sweep', tag: 'sewer_sump' },
-        { do: 'sweep', tag: 'sewer_gallery' },
-        { do: 'sweep', tag: 'sewer_exit_guard' },
+        { do: 'call', name: 'dr.leave', arg: 'pump_west,pump_east,pump_tower_guard,sewer_sump,sewer_gallery,sewer_exit_guard' },
         { do: 'threat', level: 6, grade: 'veteran' },
         { do: 'music', state: 'hard' },
         { do: 'banner', text: 'THE HIGH TERRACES', sub: 'THE PERCHES // VERTICAL VILLAGE' },
         { do: 'call', name: 'dr.terracesStart' },
+        { do: 'call', name: 'dr.quistSeen', arg: 'terraceLedge' },
         { do: 'drop', item: 'ammo', at: 'terracesDropAmmo' },
         { do: 'drop', item: 'health', at: 'terracesDropHealth' },
         // Hidden RGL Grenade Launcher right after emerging from the storm sewer (behind SW watchtower)
         { do: 'rack', weapon: 'mgl', at: 'secretRgl', optional: true, hidden: true, label: 'RGL GRENADE LAUNCHER' },
-        // Dense vertical combat across 3 elevations (15 upfront + 6 upper-ridge cue = 21 enemies)
-        { do: 'squad', tag: 'terrace_towers_low', men: ['sniper', 'gunner', 'trooper', 'sniper'], at: 'terraceTowersLow', orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'terrace_tents_mid', men: ['trooper', 'trooper', 'gunner', 'sniper', 'trooper', 'gunner'], at: 'terraceTentsMid', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'perch_w', men: ['sniper'], at: 'perchWest', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'perch_e', men: ['sniper'], at: 'perchEast', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'perch_nw', men: ['sniper'], at: 'perchNorthWest', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'perch_ne', men: ['sniper'], at: 'perchNorthEast', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'terrace_courtyard', men: ['trooper', 'gunner', 'riot', 'trooper', 'brute'], at: 'terraceCourtyard', ensure: true },
+        { do: 'squad', tag: 'terrace_tents_mid', men: ['trooper', 'gunner', 'trooper', 'gunner', 'warden'], at: 'terraceTentsMid', orders: 'hold', ensure: true },
+        say('quist.terraces.mock'),
         say('tiamat.terraces.start'),
-        { do: 'objective', id: 'climb_terraces', text: 'Fight uphill through the High Terraces to the Salt Cave mouth', at: 'caveMouthObj' },
-        { do: 'hint', text: 'Watch the upper perches — shoot out the timber legs under watchtowers and stilted tents to drop Saltblood snipers!', seconds: 8 },
-        { do: 'until', when: { any: [{ zone: 'caveEntry' }, { signal: 'dr:cave_reached' }] } },
+        { do: 'objective', id: 'climb_terraces', text: 'Climb the High Terraces to the Salt Cave mouth', at: 'caveMouthObj' },
+        { do: 'hint', text: 'A glint and a red line mean a sniper has you: break sideways. Any gun will cut the timber legs out from under him.', seconds: 9 },
+        { do: 'until', when: { zone: 'caveEntry' } },
         { do: 'done', id: 'climb_terraces' },
         { do: 'goto', beat: 'salt_cave' },
       ],
       cues: [
         {
-          when: { any: [{ zone: 'terraceMidZone' }, { cleared: ['terrace_courtyard', 'terrace_towers_low'] }] },
+          when: { any: [{ zone: 'terraceMidZone' }, { cleared: 'terrace_courtyard' }] },
           run: [
-            say('quist.terraces.mock', { now: true }),
-            { do: 'squad', tag: 'terrace_upper_guard', men: ['sniper', 'gunner', 'warden', 'brute', 'sniper', 'trooper'], at: 'terraceUpperGuard', orders: 'hold', ensure: true },
-            { do: 'release', tag: 'terrace_towers_low' },
             { do: 'release', tag: 'terrace_tents_mid' },
+            { do: 'squad', tag: 'cliff_ropes', men: ['trooper', 'gunner', 'trooper', 'trooper'], at: 'terraceCliff', ensure: true },
             { do: 'drop', item: 'ammo', at: 'terracesUpperAmmo' },
             say('quist.terraces.banter'),
             say('tiamat.terraces.push'),
+            { do: 'until', when: { any: [{ cleared: 'cliff_ropes' }, { after: 14 }] } },
+            { do: 'squad', tag: 'terrace_upper_guard', men: ['gunner', 'warden', 'trooper', 'brute'], at: 'terraceUpperGuard', ensure: true },
+            // Waiting inside the mouth of the cave, from before he can see into it.
+            { do: 'squad', tag: 'cave_mouth_guard', men: ['trooper', 'gunner'], at: 'caveMouthWest', orders: 'hold', ensure: true },
+            { do: 'squad', tag: 'cave_mouth_east', men: ['riot', 'gunner'], at: 'caveMouthEast', orders: 'hold', ensure: true },
           ],
         },
       ],
     },
 
     // -------------------------------------------------------------------------------------------
-    // Section 6: The Salt Cave ("The Cistern Tunnels" — subterranean cavern at y = -2.5)
+    // Section 6: The Salt Cave — close work under hanging loads, until somebody puts the lights out
     // -------------------------------------------------------------------------------------------
     {
       id: 'salt_cave',
@@ -386,47 +404,64 @@ export const DESERT_RAID: Mission = {
       start: [
         { do: 'callins', held: true },
         { do: 'call', name: 'chip', arg: 'thermal' },
-        { do: 'sweep', tag: 'terrace_towers_low' },
-        { do: 'sweep', tag: 'terrace_tents_mid' },
-        { do: 'sweep', tag: 'terrace_courtyard' },
-        { do: 'sweep', tag: 'terrace_upper_guard' },
+        { do: 'call', name: 'dr.leave', arg: 'perch_w,perch_e,perch_nw,perch_ne,terrace_tents_mid,terrace_courtyard,cliff_ropes,terrace_upper_guard' },
         { do: 'threat', level: 7, grade: 'veteran' },
         { do: 'music', state: 'hard' },
         { do: 'banner', text: 'THE SALT CAVE', sub: 'THE CISTERN TUNNELS // SUBTERRANEAN PUSH' },
         { do: 'call', name: 'dr.caveStart' },
         { do: 'drop', item: 'ammo', at: 'caveDropAmmo' },
         { do: 'drop', item: 'health', at: 'caveDropHealth' },
-        // 14 Saltblood Cave Elites across entry descent (4), main pillar chamber (6) & exit vanguard (4)
-        { do: 'squad', tag: 'cave_mouth_guard', men: ['trooper', 'gunner', 'riot', 'gunner'], at: 'caveMouthGuard', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'cave_mouth_guard', men: ['trooper', 'gunner'], at: 'caveMouthWest', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'cave_mouth_east', men: ['riot', 'gunner'], at: 'caveMouthEast', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'cave_chamber_main', men: ['brute', 'gunner', 'trooper'], at: 'caveChamberMain', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'cave_chamber_east', men: ['warden', 'gunner', 'riot'], at: 'caveChamberEast', orders: 'hold', ensure: true },
         say('tiamat.cave.start'),
-        { do: 'objective', id: 'push_cave', text: 'Fight through the Salt Cave to emerge at the Crashed Cargo Plane', at: 'planeEntry' },
-        { do: 'hint', text: 'Close-quarters cavern fight — drop the timber mine-shoring gantries and use Thermal [T] to spot elites behind the salt pillars.', seconds: 8 },
-        { do: 'until', when: { any: [{ zone: 'planeForecourtZone' }, { signal: 'dr:plane_reached' }] } },
+        { do: 'objective', id: 'push_cave', text: 'Fight through the Salt Cave to the crashed cargo plane', at: 'planeEntry' },
+        { do: 'hint', text: 'Shoot a post and the gantry drops its crates on whoever is under it. The lamps shoot out too: Thermal [T] sees without them.', seconds: 9 },
+        { do: 'until', when: { zone: 'planeForecourtZone' } },
         { do: 'done', id: 'push_cave' },
         { do: 'goto', beat: 'the_plane' },
       ],
       cues: [
         {
-          when: { any: [{ zone: 'caveMidZone' }, { cleared: 'cave_mouth_guard' }] },
+          when: { any: [{ zone: 'caveMidZone' }, { cleared: ['cave_mouth_guard', 'cave_mouth_east'] }] },
           run: [
+            { do: 'call', name: 'dr.quistSeen', arg: 'caveExit' },
             say('quist.cave.warn', { now: true }),
-            { do: 'squad', tag: 'cave_chamber_main', men: ['brute', 'gunner', 'gunner', 'riot', 'warden', 'trooper'], at: 'caveChamberMain', ensure: true },
-            { do: 'squad', tag: 'cave_exit_ambush', men: ['warden', 'brute', 'riot', 'gunner'], at: 'caveExitAmbush', orders: 'hold', ensure: true },
+            { do: 'release', tag: 'cave_chamber_main' },
             { do: 'drop', item: 'health', at: 'caveMidHealth' },
+            { do: 'drop', item: 'ammo', at: 'caveMidAmmo' },
+            { do: 'wait', seconds: 2.4 },
+            { do: 'call', name: 'dr.caveBreaker' },
+          ],
+        },
+        // In the dark, by the player's own hand or by Quist's, they stop waiting for him.
+        {
+          when: { signal: 'dr:cave_dark' },
+          run: [
+            { do: 'release', tag: 'cave_mouth_guard' },
+            { do: 'release', tag: 'cave_mouth_east' },
+            { do: 'release', tag: 'cave_chamber_main' },
+            { do: 'release', tag: 'cave_chamber_east' },
+            { do: 'squad', tag: 'cave_exit_ambush', men: ['brute', 'warden', 'trooper', 'riot'], at: 'caveExitAmbush', ensure: true },
+            { do: 'hint', text: 'LIGHTS OUT. They are coming to you.', seconds: 5 },
             say('tiamat.cave.push'),
           ],
         },
+        // The plane's garrison, while there is still rock between him and them.
         {
-          when: { cleared: 'cave_chamber_main' },
+          when: { zone: 'caveNorthZone' },
           run: [
-            { do: 'release', tag: 'cave_exit_ambush' },
+            { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'gunner', 'trooper'], at: 'planeForecourtGuard', orders: 'hold', ensure: true },
+            { do: 'squad', tag: 'plane_forecourt_e', men: ['riot', 'gunner'], at: 'planeForecourtEast', orders: 'hold', ensure: true },
+            { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'hold', ensure: true },
           ],
         },
       ],
     },
 
     // -------------------------------------------------------------------------------------------
-    // Section 7: The Crashed Cargo Plane (Plane Canyon hull, bulkhead locks & Quist 5-outcome finale)
+    // Section 7: The Crashed Cargo Plane — a corridor of slamming doors, and the man who slams them
     // -------------------------------------------------------------------------------------------
     {
       id: 'the_plane',
@@ -435,9 +470,7 @@ export const DESERT_RAID: Mission = {
       start: [
         { do: 'callins', held: true },
         { do: 'call', name: 'chip', arg: 'thermal' },
-        { do: 'sweep', tag: 'cave_mouth_guard' },
-        { do: 'sweep', tag: 'cave_chamber_main' },
-        { do: 'sweep', tag: 'cave_exit_ambush' },
+        { do: 'call', name: 'dr.leave', arg: 'cave_mouth_guard,cave_mouth_east,cave_chamber_main,cave_chamber_east,cave_exit_ambush' },
         { do: 'threat', level: 7, grade: 'veteran' },
         { do: 'music', state: 'hard' },
         { do: 'banner', text: 'THE PLANE', sub: 'HADREK QUIST // CRASHED FUSELAGE' },
@@ -445,17 +478,21 @@ export const DESERT_RAID: Mission = {
         { do: 'door', door: 'plane.door2', open: 1, seconds: 0 },
         { do: 'drop', item: 'ammo', at: 'planeDropAmmo' },
         { do: 'drop', item: 'health', at: 'planeDropHealth' },
-        // 16 welded-armor elite guards across forecourt, bay 1, bay 2, and tail
-        { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'gunner', 'riot', 'trooper'], at: 'planeForecourtGuard', ensure: true },
+        { do: 'drop', item: 'ammo', at: 'planeBayAmmo' },
+        { do: 'drop', item: 'health', at: 'planeBayHealth' },
+        { do: 'squad', tag: 'plane_forecourt', men: ['warden', 'gunner', 'trooper'], at: 'planeForecourtGuard', orders: 'hold', ensure: true },
+        { do: 'squad', tag: 'plane_forecourt_e', men: ['riot', 'gunner'], at: 'planeForecourtEast', orders: 'hold', ensure: true },
+        { do: 'release', tag: 'plane_forecourt' },
+        { do: 'release', tag: 'plane_forecourt_e' },
         { do: 'squad', tag: 'plane_bay1', men: ['warden', 'riot', 'gunner', 'trooper'], at: 'planeBay1', orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'plane_bay2', men: ['brute', 'warden', 'gunner', 'riot'], at: 'planeBay2', orders: 'hold', ensure: true },
-        { do: 'squad', tag: 'plane_tail_guard', men: ['warden', 'brute', 'gunner', 'riot'], at: 'planeTailGuard', orders: 'hold', ensure: true },
         { do: 'call', name: 'dr.planeStart' },
         say('tiamat.plane.enter'),
         { do: 'objective', id: 'corner_quist', text: 'Storm the Cargo Plane and corner Hadrek Quist at the tail', at: 'quistTail' },
         { do: 'until', when: { signal: 'dr:quist_done' } },
         { do: 'done', id: 'corner_quist' },
-        { do: 'wait', seconds: 2.6 },
+        // What TIAMAT has to say about it, all of it, before the trucks.
+        { do: 'until', when: { any: [{ signal: 'dr:quist_said' }, { after: 14 }] } },
+        { do: 'wait', seconds: 0.6 },
         { do: 'goto', beat: 'exfil' },
       ],
       cues: [
@@ -464,7 +501,9 @@ export const DESERT_RAID: Mission = {
           run: [
             { do: 'door', door: 'plane.door1', open: 0, seconds: 0.55 },
             { do: 'release', tag: 'plane_bay1' },
-            say('quist.door1', { now: true }),
+            // Behind the shut door, where nobody can see them take their places.
+            { do: 'wait', seconds: 0.7 },
+            { do: 'squad', tag: 'plane_bay2', men: ['brute', 'warden', 'gunner', 'riot'], at: 'planeBay2', orders: 'hold', ensure: true },
             say('tiamat.door1.locked'),
           ],
         },
@@ -480,7 +519,6 @@ export const DESERT_RAID: Mission = {
           when: { zone: 'planeMid' },
           run: [
             { do: 'release', tag: 'plane_bay2' },
-            { do: 'call', name: 'dr.planeAdvanceTail' },
           ],
         },
         {
@@ -488,7 +526,8 @@ export const DESERT_RAID: Mission = {
           run: [
             { do: 'door', door: 'plane.door2', open: 0, seconds: 0.55 },
             { do: 'release', tag: 'plane_bay2' },
-            say('quist.door2', { now: true }),
+            { do: 'wait', seconds: 0.7 },
+            { do: 'squad', tag: 'plane_tail_guard', men: ['warden', 'brute', 'gunner'], at: 'planeTailGuard', orders: 'hold', ensure: true },
             say('tiamat.door2.locked'),
           ],
         },
@@ -502,27 +541,27 @@ export const DESERT_RAID: Mission = {
           ],
         },
         {
-          when: { zone: 'planeTail' },
+          when: { signal: 'dr:quist_cornered' },
           run: [
             { do: 'music', state: 'menu' },
-            { do: 'hint', text: 'Quist is cornered: Hold {interact} to capture him, tap {interact} to talk, shoot him, or let him finish.', seconds: 10 },
+            { do: 'hint', text: 'Quist is cornered. Hold {interact} to take him alive, tap {interact} to talk, shoot him, or let him finish.', seconds: 10 },
           ],
         },
         {
           when: { signal: 'dr:quist_captured' },
-          run: [say('tiamat.quist.captured')],
+          run: [say('tiamat.quist.captured', { wait: true }), { do: 'signal', name: 'dr:quist_said' }],
         },
         {
           when: { signal: 'dr:quist_killed' },
-          run: [say('tiamat.quist.killed', { now: true })],
+          run: [say('tiamat.quist.killed', { now: true, wait: true }), { do: 'signal', name: 'dr:quist_said' }],
         },
         {
           when: { signal: 'dr:quist_suicide' },
-          run: [say('tiamat.quist.suicide')],
+          run: [say('tiamat.quist.suicide', { wait: true }), { do: 'signal', name: 'dr:quist_said' }],
         },
         {
           when: { signal: 'dr:quist_grenade_survived' },
-          run: [say('tiamat.quist.grenade')],
+          run: [say('tiamat.quist.grenade', { wait: true }), { do: 'signal', name: 'dr:quist_said' }],
         },
       ],
     },

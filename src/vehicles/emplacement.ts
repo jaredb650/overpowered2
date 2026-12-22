@@ -48,6 +48,13 @@ export interface EmplacementSpec {
   level?: number;
   /** Maximum upward pitch in radians (defaults to 0.45; set higher to engage helicopters). */
   pitchMax?: number;
+  /**
+   * Furthest it dips, radians (defaults to -0.15, for a gun on the ground). A gun on a roof needs more, or the street under it is out of
+   * reach. Past the default the shield tips with the barrel, so the gunner looks over its edge and not into it. `'mg'` only.
+   */
+  pitchMin?: number;
+  /** Nothing hurts it until the player has been on it once: a set piece must not be wrecked by a stray grenade before it is found. */
+  sheltered?: boolean;
   /** A gun off the ladder (the Elite crew's, emplacements/elite.ts), used instead of `level`. */
   mount?: MountLevel;
 }
@@ -201,6 +208,8 @@ const STAND_BACK = 0.95;
 const SHIELD_AHEAD = 0.45;
 const SHIELD_THICK = 0.04;
 const STOWED_PITCH = -0.12;
+/** How far a mounted gun dips unless its spec says otherwise. */
+const DIP = -0.15;
 /** Below this, the sight is on something right in front of the gun, the shield's own edge, and rounds go down the bore. */
 const NEAR_SIGHT = 4;
 /** Radians a second at full spin. */
@@ -217,13 +226,14 @@ const _to = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _casing = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _tip = new THREE.Euler(0, 0, 0, 'YXZ');
 const _v = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
-function seatPlan(level: MountLevel, arc: number, pitchMax = 0.45): SeatPlan {
+function seatPlan(level: MountLevel, arc: number, pitchMax = 0.45, pitchMin = DIP): SeatPlan {
   return {
     label: level.name, tone: 'mount', seconds: Infinity, fov: 72, zoomFov: 42, aimZooms: true,
-    arcCenter: 0, arcHalf: arc, pitchMin: -0.15, pitchMax, lock: 0, roll: 0, eye: [0, 0.38, 0.75], reach: 300,
+    arcCenter: 0, arcHalf: arc, pitchMin, pitchMax, lock: 0, roll: 0, eye: [0, 0.38, 0.75], reach: 300,
     grade: null, enemyColor: '#ff7a30', grace: 0, shake: 1, exposed: true,
   };
 }
@@ -323,7 +333,9 @@ export class Emplacement {
   /** Over the gun, for the prompt. */
   readonly top = new THREE.Vector3();
   readonly root = new THREE.Group();
-  private readonly arc: number;
+  private arc: number;
+  /** The player has not been on it yet, and its spec says it waits for him (`EmplacementSpec.sheltered`). */
+  private sheltered: boolean;
   private readonly baseGroup: THREE.Group | null = null;
   private readonly wreckGroup: THREE.Group | null = null;
   private readonly guns = new Map<GunSpec, Gun>();
@@ -372,6 +384,7 @@ export class Emplacement {
     const resolvedArc = spec.arc ?? (this.kind === 'mg' ? 1 : EXTENDED_META[this.kind as ExtendedEmplacementKind].defaultArc);
     this.spec = { ...spec, kind: this.kind, arc: resolvedArc };
     this.arc = resolvedArc;
+    this.sheltered = spec.sheltered === true;
     this.yaw = yaw;
     this.frame.setFromAxisAngle(UP, yaw + Math.PI);
     this.root.name = this.kind === 'mg' ? 'emplacement' : `emplacement_${this.kind}`;
@@ -531,7 +544,7 @@ export class Emplacement {
    * Returns `true` if this hit destroyed the emplacement.
    */
   damage(amount: number, source: string, at?: THREE.Vector3): boolean {
-    if (this.destroyed || amount <= 0) return false;
+    if (this.destroyed || this.sheltered || amount <= 0) return false;
     const { audio, fx, hud } = this.ctx;
     const hitAt = at ?? this.pivot;
     this.hp = Math.max(0, this.hp - amount);
@@ -789,12 +802,18 @@ export class Emplacement {
     this.held = held;
   }
 
+  /** Lets it swing further than it was placed to, until the next run: a captured gun is hauled round on the men who left it. */
+  widen(arc: number): void {
+    this.arc = Math.max(this.arc, arc);
+  }
+
   // ---- the player on the gun ----------------------------------------------------------------------------------
 
   /** The player takes the gun. The owner holsters the player's own weapon. */
   man(rig: SeatRig): void {
     if (this.destroyed) return;
-    const plan = this.controller ? this.controller.seatPlan(this.arc) : seatPlan(this.level, this.arc, this.spec.pitchMax ?? 0.45);
+    this.sheltered = false;
+    const plan = this.controller ? this.controller.seatPlan(this.arc) : seatPlan(this.level, this.arc, this.spec.pitchMax ?? 0.45, this.spec.pitchMin);
     const seat = new GunnerSeat(this.ctx, rig, plan);
     seat.fixed(this.standAt);
     seat.noWayOut = false;
@@ -830,6 +849,8 @@ export class Emplacement {
     this.silence();
     this.clearScrap();
     this.destroyed = false;
+    this.arc = this.spec.arc;
+    this.sheltered = this.spec.sheltered === true;
     this.hp = this.maxHp;
     this.hadSupport = false;
     this.supportCheckIn = 0;
@@ -973,7 +994,7 @@ export class Emplacement {
     // An enemy on a heavy mount swings it no faster than the mount says: crossing it is the answer.
     const step = (this.kind === 'aa' ? 4.5 : (this.hostile && this.level.traverse) || 2.5) * dt;
     this.yaw += clamp(wrapAngle(want - this.yaw), -step, step);
-    const pMin = this.kind === 'aa' ? -0.22 : this.kind === 'gl' ? -0.26 : -0.15;
+    const pMin = this.kind === 'aa' ? -0.22 : this.kind === 'gl' ? -0.26 : this.spec.pitchMin ?? DIP;
     const pMax = this.kind === 'aa' ? 1.32 : this.kind === 'gl' ? 0.62 : (this.spec.pitchMax ?? 0.45);
     this.pitch += clamp(clamp(Math.atan2(_to.y, Math.hypot(_to.x, _to.z)), pMin, pMax) - this.pitch, -step, step);
   }
@@ -987,9 +1008,10 @@ export class Emplacement {
   }
 
   private placeShield(): void {
-    this.shieldPivot.rotation.y = this.yaw;
+    // A gun that dips further than the usual tips its shield with it.
+    const tip = (this.spec.pitchMin ?? DIP) < DIP ? this.pitch : 0;
     const s = this.level.shield;
-    _q.setFromAxisAngle(UP, this.yaw);
+    this.shieldPivot.quaternion.copy(_q.setFromEuler(_tip.set(tip, this.yaw, 0)));
     _v.set(0, (s.top + s.bottom) / 2 - PIVOT, -SHIELD_AHEAD).applyQuaternion(_q).add(this.pivot);
     this.shieldCollider.setTranslation(_v);
     this.shieldCollider.setRotation(_q);
