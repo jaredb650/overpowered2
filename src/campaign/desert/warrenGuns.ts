@@ -1,13 +1,15 @@
 /**
  * The Warren's two mounted guns.
  *
- *   roof    the optional rotary on the rooftop deck. It stands at the deck's north-east corner, not its middle, and dips 0.62 rad, so its
- *           rounds clear the edge and land from 4 m past the deck to the pump yard. (In the middle of the deck, behind 0.96 m of sandbag
- *           and dipping 0.15, every round into the street hit the bags or the deck: desert-minigun.mjs.) Nothing hurts it until the player
- *           has been on it once.
+ *   roof    the optional rotary on the rooftop deck, at its north-east corner behind a low lip of bags. It dips 0.62 rad, so its rounds
+ *           clear the edge and land from about 5 m past the deck to the pump yard. (It was in the middle of a wider deck, behind 0.96 m of
+ *           sandbag and dipping 0.15: every round into the street hit the bags or the deck. desert-minigun.mjs is the check.) Nothing hurts
+ *           it until the player has been on it once.
  *   street  a .50 behind a shield on the east side of the avenue, worked by the enemy through the war's crews (campaign/war.ts). It covers
- *           the avenue and nothing else, and swings slowly, so the way past it is round the side. Kill the crew and it is the player's,
+ *           the middle of the avenue and nothing else, and swings slowly, so the way past it is round the side. Kill the crew and it is the player's,
  *           free to turn on what comes down from the north.
+ *
+ * And the truck that brings the bounty's biggest customers, which does not go round the house in its way.
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
@@ -31,7 +33,7 @@ const ROOF_MOUNT: MountLevel = {
 };
 
 export const ROOF_GUN = {
-  pos: [WARREN_MINIGUN.pos[0] + 2, WARREN_MINIGUN.pos[1], WARREN_MINIGUN.pos[2] - 1.6] as const,
+  pos: WARREN_MINIGUN.pos,
   /** North-east, down the avenue. The arc takes in the pump yard to the north and the whole street to the east. */
   yaw: -0.75,
   arc: 1.35,
@@ -39,19 +41,30 @@ export const ROOF_GUN = {
   pitchMax: 0.4,
 } as const;
 
-const STREET_MOUNT: MountLevel = { ...MOUNT_LEVELS[1]!, name: 'M2A1 .50 // STREET MOUNT', maxHp: 420, hostileDamage: 7, traverse: 0.75 };
+const STREET_MOUNT: MountLevel = { ...MOUNT_LEVELS[1]!, name: 'M2A1 .50 // STREET MOUNT', maxHp: 420, hostileDamage: 5, traverse: 0.7 };
 
 export const STREET_GUN = {
   pos: [8.6, 0, 15.5] as const,
-  /** South-west, at the middle of the avenue by the gate. */
-  yaw: Math.atan2(8.6, -28.5),
-  arc: 0.62,
+  /**
+   * South-west, across the middle of the avenue. The gate itself is just outside its arc: the section starts there, and so does everybody who
+   * dies in it. So is the avenue's east side, once he has crossed to it, which is the way round.
+   */
+  yaw: Math.PI * 0.75,
+  arc: 0.5,
   /** How far it turns once the player has it. */
   takenArc: 2.7,
 } as const;
 
+/** The truck's tag, and the two walls of the shack at (22, 4) it comes through, east then west. */
+export const TRUCK_TAG = 'warren_truck';
+const THROUGH: readonly (readonly [number, number, number])[] = [[25, 1.4, 4], [19, 1.4, 4.2]];
+const BUMPER = 5.6;
+
 const near = (e: Emplacement, [x, y, z]: readonly [number, number, number], within: number): boolean =>
   Math.hypot(e.spec.pos.x - x, e.spec.pos.y - y, e.spec.pos.z - z) <= within;
+
+const _v = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
 
 export class WarrenGuns {
   roof: Emplacement | null = null;
@@ -59,6 +72,7 @@ export class WarrenGuns {
   private crewed = false;
   private manned = false;
   private out = false;
+  private walls = 0;
 
   constructor(private readonly ctx: Ctx, private readonly runner: MissionRunner) {}
 
@@ -83,24 +97,47 @@ export class WarrenGuns {
 
   start(): void {
     this.crewed = this.manned = this.out = false;
-    // The map puts a plain one in the middle of the deck. Two guns on one spot was the other half of the trouble.
+    this.walls = 0;
+    // In place of the plain one the map puts there: that one cannot dip.
     this.roof = this.stand({
       pos: new THREE.Vector3(...ROOF_GUN.pos), yaw: ROOF_GUN.yaw, arc: ROOF_GUN.arc, pitchMin: ROOF_GUN.pitchMin, pitchMax: ROOF_GUN.pitchMax,
       mount: ROOF_MOUNT, sheltered: true,
-    }, ROOF_GUN.pos, 4);
+    }, ROOF_GUN.pos, 2.5);
     this.street = this.stand({
       pos: new THREE.Vector3(...STREET_GUN.pos), yaw: STREET_GUN.yaw, arc: STREET_GUN.arc, mount: STREET_MOUNT,
     }, STREET_GUN.pos);
+    // Before his squad is ordered: the first of them comes on behind the gun, not round the corner from it, and has it from the first second.
+    if (this.street) this.war?.crew(this.street, CREW_TAG);
+  }
+
+  /** The walls go ahead of its bumper, all at once. Mud brick stops a truck's ram dead, and it would have driven through the wall unbroken. */
+  private breakThrough(): void {
+    const at = THROUGH[this.walls];
+    if (!at) return;
+    const live = (this.ctx.enemies as unknown as { vehicles?: { live: readonly { alive: boolean; tag: string | null; position: THREE.Vector3 }[] } | null }).vehicles?.live;
+    for (const v of live ?? []) {
+      if (!v.alive || v.tag !== TRUCK_TAG || v.position.x - at[0] > BUMPER) continue;
+      this.walls++;
+      _v.set(...at);
+      const { fx, audio, camera, world, player } = this.ctx;
+      world.objects.damageExplosivesInRadius(_v, 2.9, 1400, 'breach_charge');
+      fx.dust(_v, _up, 3.4);
+      fx.smoke(_v, 0x9a7a56, 3.4, 2.2);
+      fx.chips(_v, 0xb08a5c, 26);
+      audio.play('wood_destroyed', { position: _v, volume: 1 });
+      audio.play('concrete_destroyed', { position: _v, volume: 0.9 });
+      audio.play('veh_hit_heavy', { position: _v, volume: 0.9, pitch: 0.85 });
+      if (player.position.distanceTo(_v) < 40) camera.addTrauma(0.3);
+      return;
+    }
   }
 
   update(): void {
+    this.breakThrough();
     const gun = this.street;
     if (!gun || this.out) return;
     if (!this.crewed) {
-      // The crew arrive round the corner and walk to it. Ordered onto it before the first of them exists, they would appear on it.
-      if (this.runner.left(CREW_TAG) === 0 || !this.war) return;
-      this.war.crew(gun, CREW_TAG);
-      this.crewed = true;
+      this.crewed = this.runner.spawned(CREW_TAG) > 0;
       return;
     }
     if (gun.hostile) this.manned = true;

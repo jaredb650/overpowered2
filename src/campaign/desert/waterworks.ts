@@ -40,6 +40,9 @@ const ROOMS: readonly (readonly [number, number, number, number])[] = [
   [-3.8, -38, 3.8, -25.8], [-7, -63.9, 7, -38], [-3.8, -73.7, 3.8, -63.9], [-3.8, -82.9, 13, -73.7],
 ];
 
+const SCUM = 150;
+
+const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 const _push = new THREE.Vector3();
 const _north = new THREE.Vector3(0, 0.15, -1).normalize();
@@ -54,10 +57,23 @@ interface Lamp {
   dying: number;
 }
 
-function waterMaterial(ctx: Ctx, opacity: number): THREE.MeshStandardMaterial {
-  return ctx.render.materials.patch(new THREE.MeshStandardMaterial({
-    color: '#4a3b28', roughness: 0.1, metalness: 0, transparent: true, opacity, depthWrite: false,
-  }));
+/** Lit like everything round it: an unlit crest glowed white in the dark of the tunnel. */
+function waterMaterial(ctx: Ctx, opacity: number, color = '#5a4730', roughness = 0.12): THREE.MeshStandardMaterial {
+  return ctx.render.materials.patch(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, transparent: true, opacity, depthWrite: false }));
+}
+
+/** A roll of broken water across a tunnel: a lumpy tube lying on its side, one unit wide. */
+function rollGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(0.62, 0.62, 1, 11, 18, true);
+  geo.rotateZ(Math.PI / 2);
+  const p = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), a = Math.atan2(p.getY(i), p.getZ(i));
+    const r = 1 + 0.26 * Math.sin(x * 23 + a * 2) + 0.16 * Math.sin(x * 51 - a * 3);
+    p.setXYZ(i, x, p.getY(i) * r * 0.85, p.getZ(i) * r * 1.35);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /** The yard: a wall of water with a broken crest, and what it leaves behind. */
@@ -65,12 +81,14 @@ export class YardFlood {
   private readonly root = new THREE.Group();
   private readonly wave: THREE.Mesh;
   private readonly foam: THREE.Mesh;
-  private readonly foamMat: THREE.MeshBasicMaterial;
+  private readonly foamMat: THREE.MeshStandardMaterial;
   private readonly waveMat: THREE.MeshStandardMaterial;
   private readonly sheet: THREE.Mesh;
   private readonly sheetMat: THREE.MeshStandardMaterial;
   private readonly rest: Float32Array;
   private lying = 0;
+  /** Seconds left of `ready`. */
+  private hidden = 0;
 
   constructor(ctx: Ctx) {
     this.root.name = 'desert.floodWave';
@@ -91,12 +109,12 @@ export class YardFlood {
     this.waveMat = waterMaterial(ctx, 0.9);
     this.waveMat.side = THREE.DoubleSide;
     this.wave = new THREE.Mesh(geo, this.waveMat);
-    this.foamMat = new THREE.MeshBasicMaterial({ color: '#d9cfbd', transparent: true, opacity: 0.8, depthWrite: false });
-    const lumps = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.42, 0), this.foamMat, 44);
+    this.foamMat = waterMaterial(ctx, 0.85, '#c9bda6', 0.75);
+    const lumps = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.42, 1), this.foamMat, 70);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     for (let i = 0; i < lumps.count; i++) {
       s.set(rand(0.8, 2), rand(0.35, 0.8), rand(0.5, 1.2));
-      m.compose(_v.set((i / (lumps.count - 1) - 0.5) * W, rand(1.05, 1.5), rand(-0.6, 1)), q.setFromEuler(new THREE.Euler(rand(-1, 1), rand(-3, 3), rand(-1, 1))), s);
+      m.compose(_v.set((i / (lumps.count - 1) - 0.5) * W, rand(0.85, 1.45), rand(-0.9, 1.5)), q.setFromEuler(new THREE.Euler(rand(-1, 1), rand(-3, 3), rand(-1, 1))), s);
       lumps.setMatrixAt(i, m);
     }
     this.foam = lumps;
@@ -110,9 +128,20 @@ export class YardFlood {
     ctx.render.scene.add(this.root);
   }
 
+  /** Under the ground, once, so the first sight of it is not also the first time its materials are built (a 0.4 s stall as the tower fell). */
+  ready(): void {
+    for (const o of [this.wave, this.foam, this.sheet]) {
+      o.visible = true;
+      o.position.set(0, -4, -34);
+    }
+    this.sheetMat.opacity = 0.01;
+    this.hidden = 0.5;
+  }
+
   /** `u` 0..1 of its run from the wreck, with its front at `z`. */
   show(u: number, z: number, now: number): void {
-    const height = Math.max(0.12, 1 - u * 0.82);
+    this.hidden = 0;
+    const height = Math.max(0.3, 1.45 - u * 1.1);
     for (const o of [this.wave, this.foam]) {
       o.visible = true;
       o.position.set(0, 0, z);
@@ -128,6 +157,7 @@ export class YardFlood {
     this.waveMat.opacity = 0.9 - u * 0.45;
     this.foamMat.opacity = 0.85 * (1 - u);
     this.sheet.visible = true;
+    this.sheet.position.set(0, 0, -34);
     this.lying = 1;
     this.sheetMat.opacity = 0.7 * clamp(u * 2);
     this.sheet.position.y = 0.05 + 0.1 * Math.min(1, u * 2);
@@ -139,6 +169,11 @@ export class YardFlood {
   }
 
   update(dt: number): void {
+    if (this.hidden > 0) {
+      this.hidden -= dt;
+      if (this.hidden <= 0) this.hide();
+      return;
+    }
     if (!this.sheet.visible || this.wave.visible) return;
     this.lying = Math.max(0, this.lying - dt / 24);
     this.sheetMat.opacity = 0.7 * this.lying;
@@ -148,7 +183,7 @@ export class YardFlood {
 
   hide(): void {
     this.wave.visible = this.foam.visible = this.sheet.visible = false;
-    this.lying = 0;
+    this.lying = this.hidden = 0;
   }
 }
 
@@ -162,8 +197,10 @@ export class SewerWater {
   private readonly root = new THREE.Group();
   private readonly surface: THREE.Mesh;
   private readonly crest: THREE.Mesh;
-  private readonly crestMat: THREE.MeshBasicMaterial;
+  private readonly crestMat: THREE.MeshStandardMaterial;
   private readonly pour: THREE.Mesh;
+  private readonly scum: THREE.InstancedMesh;
+  private readonly flecks: { x: number; z: number; s: number; v: number }[] = [];
   private readonly lamps: Lamp[] = [];
   private readonly caught = new Set<number>();
   private running = false;
@@ -188,13 +225,17 @@ export class SewerWater {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(index);
     geo.computeVertexNormals();
-    this.surface = new THREE.Mesh(geo, waterMaterial(ctx, 0.86));
-    this.crestMat = new THREE.MeshBasicMaterial({ color: '#a89a82', transparent: true, opacity: 0, depthWrite: false });
-    const roll = new THREE.CylinderGeometry(0.55, 0.75, 1, 9, 1);
-    roll.rotateZ(Math.PI / 2);
-    this.crest = new THREE.Mesh(roll, this.crestMat);
+    this.surface = new THREE.Mesh(geo, waterMaterial(ctx, 0.84, '#1b1712', 0.05));
+    // Scum on it, going the way the water goes: without something moving it is only a darker floor.
+    this.scum = new THREE.InstancedMesh(new THREE.CircleGeometry(0.05, 7).rotateX(-Math.PI / 2), waterMaterial(ctx, 0.75, '#8d8069', 0.8), SCUM);
+    this.scum.frustumCulled = false;
+    for (let i = 0; i < SCUM; i++) this.flecks.push({ x: rand(-1, 1), z: rand(SURGE.to + 3, SURGE.from), s: rand(0.5, 2.1), v: rand(0.7, 1.5) });
+    this.root.add(this.scum);
+    this.crestMat = waterMaterial(ctx, 0.9, '#8f8069', 0.5);
+    this.crest = new THREE.Mesh(rollGeometry(), this.crestMat);
     const fall = new THREE.CylinderGeometry(0.35, 0.7, 1, 8, 1, true);
-    this.pour = new THREE.Mesh(fall, new THREE.MeshBasicMaterial({ color: '#8d7f68', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    this.pour = new THREE.Mesh(fall, waterMaterial(ctx, 0.6, '#8a7a60', 0.35));
+    (this.pour.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     this.pour.scale.set(1.6, 4.6, 0.8);
     this.pour.position.set(-3.1, FLOOR + 2.2, -29.4);
     this.root.add(this.surface, this.crest, this.pour);
@@ -220,7 +261,10 @@ export class SewerWater {
     if (this.lit) return;
     this.lit = true;
     this.root.visible = true;
-    this.surface.visible = this.crest.visible = this.pour.visible = false;
+    // Drawn from the start, under the floor, for the same reason as the wave.
+    this.surface.visible = this.crest.visible = this.pour.visible = true;
+    this.surface.position.y = this.crest.position.y = FLOOR - 1.5;
+    this.pour.position.y = FLOOR - 6;
     for (const l of this.lamps) {
       l.dying = -1;
       l.mat.color.set('#ffb066').multiplyScalar(2.6);
@@ -233,7 +277,7 @@ export class SewerWater {
     this.light();
     this.running = true;
     this.fill = already ? 1 : Math.max(this.fill, 0.02);
-    this.surface.visible = this.pour.visible = true;
+    this.pour.position.y = FLOOR + 2.2;
   }
 
   private stand(l: Lamp, dt: number, px: number, py: number, pz: number): void {
@@ -288,15 +332,13 @@ export class SewerWater {
     const was = this.surgeZ;
     this.surgeZ -= SURGE.speed * dt;
     const wide = this.surgeZ > -38 || this.surgeZ < -63.9 ? 7.4 : 13.8;
-    this.crest.visible = true;
-    this.crest.position.set(0, this.level + 0.12, this.surgeZ);
+    this.crest.position.set(0, this.level + 0.1, this.surgeZ);
     this.crest.scale.set(wide, 1 + Math.sin(this.clock * 17) * 0.12, 1);
-    this.crestMat.opacity = 0.62;
     this.sprayIn -= dt;
     if (this.sprayIn <= 0) {
       this.sprayIn = 0.09;
       _v.set(rand(-0.45, 0.45) * wide, this.level + 0.5, this.surgeZ);
-      ctx.fx.chips?.(_v, 0xb7ab95, 5);
+      ctx.fx.dust?.(_v, _up, 0.35);
     }
     if (!this.hitPlayer && inIt && player.alive && !player.parked && player.position.z <= was + 0.6 && player.position.z >= this.surgeZ - 0.6) {
       this.hitPlayer = true;
@@ -310,7 +352,7 @@ export class SewerWater {
       this.caught.add(e.uid);
       ctx.enemies.knockdown?.(e, _north, 5);
     }
-    if (this.surgeZ <= SURGE.to) this.crest.visible = false;
+    if (this.surgeZ <= SURGE.to) this.crest.position.y = FLOOR - 1.5;
   }
 
   get level(): number { return FLOOR + 0.02 + this.fill * SEWER_DEPTH; }
@@ -323,6 +365,16 @@ export class SewerWater {
     if (!this.running) return;
     this.fill = Math.min(1, this.fill + dt / SEWER_FILL_SECONDS);
     this.surface.position.y = this.level + Math.sin(this.clock * 1.7) * 0.02;
+    const fast = this.surging ? 3 : 1;
+    for (let i = 0; i < SCUM; i++) {
+      const f = this.flecks[i]!;
+      f.z -= f.v * fast * dt;
+      if (f.z < SURGE.to + 2) f.z = SURGE.from;
+      const half = f.z > -38 || f.z < -63.9 ? 3.6 : 6.8;
+      _m.makeScale(f.s, 1, f.s * 1.6).setPosition(f.x * half, this.surface.position.y + 0.012, f.z);
+      this.scum.setMatrixAt(i, _m);
+    }
+    this.scum.instanceMatrix.needsUpdate = true;
     this.pour.scale.x = 1.6 + Math.sin(this.clock * 21) * 0.09;
     this.pour.rotation.y = this.clock * 2.4;
     this.surge(dt);

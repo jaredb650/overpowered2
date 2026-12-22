@@ -6,19 +6,24 @@
  * And from the west cliff, men on ropes.
  */
 import * as THREE from 'three';
-import { CG, type Ctx } from '../../core/contracts';
+import type { PostureName } from '../../characters/animation/postures';
+import type { Ctx } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
 import { soldierOf } from '../../enemies/outpost/soldier';
 import type { MissionRunner } from '../runner';
 
 export const PERCH_TAGS = ['perch_w', 'perch_e', 'perch_nw', 'perch_ne'] as const;
 export const ROPE_TAG = 'cliff_ropes';
-/** Down the west cliff: over the top at `from`, feet on the terrace at `to`. */
+/** Lines from the rim of the west cliff to the second terrace, over the gap at its foot: top anchor, bottom anchor. Men ride down hanging off them. */
 export const ROPES: readonly { from: readonly [number, number, number]; to: readonly [number, number, number] }[] = [
-  { from: [-39.2, 11.7, -109], to: [-37.2, 3.6, -109] },
-  { from: [-39.2, 11.7, -114.5], to: [-37.2, 3.6, -114.5] },
+  { from: [-46.6, 16.8, -109.4], to: [-35.6, 3.6, -109.4] },
+  { from: [-46.6, 16.8, -114.5], to: [-35.6, 3.6, -114.5] },
 ];
-const SLIDE = 4.6;
+/** Feet under the line, and metres a second along it. */
+const HANG = 2.1;
+const SLIDE = 6.5;
+/** North of this the player is on his way up. */
+const FAR_PAIR_FROM = -97;
 /** Timber the player's own rifle can bring down: what holds up a tower, a tent and a gantry. By the start of the cluster's tag. */
 const DRY_TIMBER = ['terraces.tower.', 'terraces.tent.', 'terraces.catwalk.', 'cave.shoring.'] as const;
 
@@ -30,22 +35,32 @@ interface Climber {
   e: Enemy;
   uid: number;
   rope: number;
+  /** Share of the way down. */
+  down: number;
 }
 
+const posture = (e: Enemy, p: PostureName): void => (e.char.anim as { setPosture?: (p: PostureName) => void }).setPosture?.(p);
+
 const _eye = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
-/** The legs under these stop only a round that would stop at a house. Marked weak, they take what any gun does (140 each, two bring it down). */
+/** A leg takes this much more than the map gives it, so a burst that misses the man does not also take his tower. */
+const STOUT = 2;
+
+/** The legs under these shrug off a rifle, as every timber house does. Marked weak, they take what any gun does, and two bring the thing down. */
 export function weakenTimber(ctx: Ctx): number {
-  const clusters = (ctx.world as unknown as { objects?: { destruction?: { allClusters?(): readonly { tag?: string; id: string; nodes: readonly { spec: { kind: string; breakaway?: boolean } }[] }[] } } } | undefined)
+  const clusters = (ctx.world as unknown as { objects?: { destruction?: { allClusters?(): readonly { tag?: string; id: string; nodes: readonly { hp: number; maxHp: number; spec: { kind: string; breakaway?: boolean } }[] }[] } } } | undefined)
     ?.objects?.destruction?.allClusters?.();
   let n = 0;
   for (const c of clusters ?? []) {
     const id = c.tag ?? c.id;
     if (!DRY_TIMBER.some(t => id.startsWith(t))) continue;
     for (const node of c.nodes) {
-      if (node.spec.kind !== 'column') continue;
+      if (node.spec.kind !== 'column' || node.spec.breakaway) continue;
       node.spec.breakaway = true;
+      node.hp = node.maxHp = node.maxHp * STOUT;
       n++;
     }
   }
@@ -76,10 +91,13 @@ export class Perches {
     if (this.in > 0 || !this.host.bodies) return;
     this.in = 0.05;
     let up = 0, sent = 0;
+    // The far pair hold their fire until he is on the stairs or the near pair are down: a duel, not four rifles at the head of a ladder.
+    const up1 = this.ctx.player.position.z < FAR_PAIR_FROM || this.runner.left('perch_w') + this.runner.left('perch_e') === 0;
     for (const tag of PERCH_TAGS) {
+      const far = tag === 'perch_nw' || tag === 'perch_ne';
       sent += this.runner.spawned(tag);
       up += this.runner.left(tag);
-      for (const e of this.host.bodies(tag, this.list)) this.keepUp(e);
+      for (const e of this.host.bodies(tag, this.list)) this.keepUp(e, far && !up1);
     }
     if (sent >= PERCH_TAGS.length && up !== this.left) {
       if (this.left > up) this.ctx.hud?.feed?.(up === 0 ? 'THE TOWERS ARE CLEAR' : `SNIPER DOWN — ${up} STILL ON THE TOWERS`, '#5ce08a');
@@ -89,12 +107,12 @@ export class Perches {
   }
 
   /** He holds his tower. Left to his squad's planning he climbs down to join the fight, and a sniper on the ground is just a man with a rifle. */
-  private keepUp(e: Enemy): void {
+  private keepUp(e: Enemy, quiet: boolean): void {
     const s = soldierOf(e);
     if (!s) return;
     if (!this.posted.has(e.uid)) this.posted.set(e.uid, e.position.clone());
     s.squad.directed = true;
-    s.silent = false;
+    s.silent = quiet;
     if (e.laser >= 0 && !this.aiming.has(e.uid)) {
       this.aiming.add(e.uid);
       _eye.copy(e.center).y += 0.55;
@@ -112,13 +130,15 @@ export class Perches {
     e.mode = 'hold';
     e.face = 'player';
     e.velocity.set(0, 0, 0);
-    e.position.set(from[0], from[1], from[2]);
-    this.climbers.push({ e, uid: e.uid, rope });
+    e.position.set(from[0], from[1] - HANG, from[2]);
+    posture(e, 'handsUp');
+    this.climbers.push({ e, uid: e.uid, rope, down: 0 });
     if (!this.lines[rope]) {
-      const length = from[1] - to[1];
-      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, length, 5), new THREE.MeshStandardMaterial({ color: '#2b2620', roughness: 0.95 }));
-      line.position.set((from[0] + to[0]) / 2 + 0.2, (from[1] + to[1]) / 2, from[2]);
-      line.rotation.z = Math.atan2(from[0] - to[0], length) * -0.9;
+      _a.set(...from);
+      _b.set(...to);
+      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, _a.distanceTo(_b), 5), new THREE.MeshStandardMaterial({ color: '#2b2620', roughness: 0.95 }));
+      line.position.lerpVectors(_a, _b, 0.5);
+      line.quaternion.setFromUnitVectors(_up, _a.sub(_b).normalize());
       this.ctx.render.scene.add(line);
       this.lines[rope] = line;
     }
@@ -127,7 +147,8 @@ export class Perches {
 
   private slide(dt: number): void {
     for (let i = this.climbers.length - 1; i >= 0; i--) {
-      const { e, uid, rope } = this.climbers[i]!;
+      const c = this.climbers[i]!;
+      const { e, uid, rope } = c;
       const { from, to } = ROPES[rope]!;
       if (!e.alive || e.uid !== uid || e.downed) {
         // Shot off it: he drops from where he was.
@@ -135,19 +156,19 @@ export class Perches {
         this.climbers.splice(i, 1);
         continue;
       }
-      const y = e.position.y - SLIDE * dt;
-      if (y > to[1]) {
-        const u = (from[1] - y) / (from[1] - to[1]);
-        e.position.set(from[0] + (to[0] - from[0]) * u, y, from[2]);
-        e.groundY = y;
-        continue;
-      }
-      e.position.set(to[0], to[1], to[2]);
-      e.groundY = to[1];
-      e.groundSampleAt?.set(to[0], to[2]);
+      _a.set(...from);
+      _b.set(...to);
+      c.down += (SLIDE * dt) / _a.distanceTo(_b);
+      _a.lerp(_b, Math.min(1, c.down));
+      const y = _a.y - HANG;
+      e.position.set(_a.x, Math.max(y, to[1]), _a.z);
+      e.groundY = e.position.y;
+      if (y > to[1]) continue;
+      e.groundSampleAt?.set(_a.x, _a.z);
       e.lastProgress?.copy(e.position);
       e.pinned = false;
       e.mode = 'flow';
+      posture(e, 'stand');
       e.char.anim.play('land', 1.2);
       this.climbers.splice(i, 1);
     }
@@ -167,10 +188,4 @@ export class Perches {
     this.left = -1;
     this.in = 0;
   }
-}
-
-/** Whether a tower deck still has a floor to post a man on (raycast down from head height). */
-export function deckStands(ctx: Ctx, at: readonly [number, number, number]): boolean {
-  _eye.set(at[0], at[1] + 0.6, at[2]);
-  return ctx.physics.raycast(_eye, _up.clone().negate(), 1.2, CG.World) !== null;
 }

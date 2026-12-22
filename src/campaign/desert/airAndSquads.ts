@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import type { Ally, AllyType } from '../../allies';
-import type { Ctx, EmitterHandle, SeatView } from '../../core/contracts';
+import { CG, type Ctx, type EmitterHandle, type SeatView } from '../../core/contracts';
 import type {} from '../../core/gameplay';
 import { clamp, damp, lerp, rand, smoothstep, TAU } from '../../core/math';
 import { megaBlast, resetMegaBlasts } from '../../fx/recipes/megaBlast';
@@ -504,6 +504,19 @@ const _navPt = new THREE.Vector3();
 // Controller Implementation
 // ---------------------------------------------------------------------------------------------
 
+/** Where the fireteam catches the player up at the start of each section: behind him, a step apart. West man first. */
+const SQUAD_ENTRY: Readonly<Record<SquadStage, readonly (readonly [number, number])[]>> = {
+  warren: [[-7, 57], [-3, 59], [3, 59], [7, 57]],
+  pumpyard: [[-9, -4], [-5, -2], [7, -2], [11, -4]],
+  terraces: [[-7, -78.5], [-4, -77], [-10, -77], [-13, -79]],
+  // They hold the gorge outside, and never go under.
+  cave: [[-16, -130], [-8, -134], [8, -128], [16, -132]],
+};
+/** A man left further behind than this, where the player cannot see him, is brought up. A shut street is not a thing he can walk through. */
+const LEFT_BEHIND = 34;
+/** Seconds to go on trying to put men on the ground while their bodies load. */
+const MUSTER_FOR = 12;
+
 export class DesertAirAndSquads implements AirAndSquadsController {
   private built = false;
   private materials: ModelMaterials | null = null;
@@ -526,6 +539,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
   private squadStage: SquadStage | null = null;
   private warrenPaceTimer = 0;
   private warrenPaceZ = 40;
+  private musterFor = 0;
 
   // Camera & letterbox override state (always cleanly restored on finish, clear, or reset).
   private readonly cutView: SeatView = {
@@ -700,26 +714,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
       const rawStage = _v3.set(bp.warrenPost[0], 0, Math.min(46, bp.warrenPost[1] + 10));
       const postPos = this.snapToNav(rawStage, _navPt).clone();
 
-      const ally = allies.spawn(bp.type, spawnPos, postPos, SQUAD_POST_RADIUS, Math.PI);
-      if (!ally) continue;
-
-      // Detached so a stray squad toggle never pulls the fireteam off their flank cover posts.
-      ally.detached = true;
-      ally.order = 'post';
-      ally.postRadius = SQUAD_POST_RADIUS;
-      // Slightly lean HP so squads contribute flank fire and suffer authentic casualties without solo-clearing.
-      if (ally.maxHealth > 0) {
-        ally.maxHealth = Math.round(ally.maxHealth * 0.85);
-        ally.health = ally.maxHealth;
-      }
-
-      this.squadMembers.push({
-        ally,
-        blueprint: bp,
-        currentPost: postPos,
-      });
-
-      this.ctx.fx?.dust?.(spawnPos, UP, 1.3);
+      if (this.field(bp, spawnPos, postPos)) this.ctx.fx?.dust?.(spawnPos, UP, 1.3);
     }
 
     this.squadStage = 'warren';
@@ -727,21 +722,59 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.warrenPaceTimer = 0;
   }
 
+  /** One man on the ground, on his post's orders. */
+  private field(bp: SquadBlueprint, spawnPos: THREE.Vector3, postPos: THREE.Vector3): boolean {
+    const ally = this.ctx.allies?.spawn(bp.type, spawnPos, postPos, SQUAD_POST_RADIUS, Math.PI);
+    if (!ally) return false;
+    // Detached so a stray squad toggle never pulls the fireteam off their flank cover posts.
+    ally.detached = true;
+    ally.order = 'post';
+    ally.postRadius = SQUAD_POST_RADIUS;
+    // Slightly lean HP so squads contribute flank fire and suffer authentic casualties without solo-clearing.
+    if (ally.maxHealth > 0) {
+      ally.maxHealth = Math.round(ally.maxHealth * 0.85);
+      ally.health = ally.maxHealth;
+    }
+    this.squadMembers.push({ ally, blueprint: bp, currentPost: postPos });
+    return true;
+  }
+
+  /**
+   * The fireteam for a run that starts at `stage`. A death took all four off the map and only the drop from the gunships ever put them on it,
+   * so the first death in the Warren left the player on his own for the rest of the mission.
+   */
+  private muster(stage: SquadStage): void {
+    for (let i = 0; i < SQUAD_BLUEPRINT.length; i++) {
+      const bp = SQUAD_BLUEPRINT[i]!;
+      if (this.squadMembers.some(m => m.blueprint === bp)) continue;
+      const [x, z] = SQUAD_ENTRY[stage][i]!;
+      const at = this.snapToNav(_v1.set(x, 0, z), _v2).clone();
+      const [px, pz] = this.postFor(bp, stage);
+      if (!this.field(bp, at, this.snapToNav(_v3.set(px, 0, pz), _navPt).clone())) return;
+    }
+    this.squadsDropped = true;
+    this.musterFor = 0;
+  }
+
+  private postFor(bp: SquadBlueprint, stage: SquadStage): readonly [number, number] {
+    return stage === 'warren' ? bp.warrenPost : stage === 'pumpyard' ? bp.pumpyardPost : stage === 'terraces' ? bp.terracesPost : bp.cavePost;
+  }
+
   /** Advance friendly fireteam across Warren, Pump Yard, High Terraces, and Salt Cave perimeter overwatch. */
   advanceSquads(stage: SquadStage): void {
     this.squadStage = stage;
     const allies = this.ctx.allies;
+    if (!this.squadsDropped) {
+      this.musterFor = MUSTER_FOR;
+      this.muster(stage);
+    }
 
     for (let i = 0; i < this.squadMembers.length; i++) {
       const m = this.squadMembers[i]!;
       if (m.ally.state === 'dead' || m.ally.body?.alive === false) continue;
 
-      let coords: readonly [number, number];
-      if (stage === 'warren') coords = m.blueprint.warrenPost;
-      else if (stage === 'pumpyard') coords = m.blueprint.pumpyardPost;
-      else if (stage === 'terraces') coords = m.blueprint.terracesPost;
-      else coords = m.blueprint.cavePost;
-
+      this.catchUp(m, stage);
+      const coords = this.postFor(m.blueprint, stage);
       const rawTarget = _v1.set(coords[0], 0, coords[1]);
       const snapped = this.snapToNav(rawTarget, _v2);
       m.currentPost.copy(snapped);
@@ -759,6 +792,24 @@ export class DesertAirAndSquads implements AirAndSquadsController {
       this.warrenPaceZ = 38;
       this.warrenPaceTimer = 0;
     }
+  }
+
+  /** A man the section has left behind, out of the player's sight, is at his heels when the next one opens. */
+  private catchUp(m: SquadMember, stage: SquadStage): void {
+    const body = m.ally.body;
+    const player = this.ctx.player;
+    if (!body?.position || !player?.eye || m.ally.state !== 'up') return;
+    const [x, z] = SQUAD_ENTRY[stage][SQUAD_BLUEPRINT.indexOf(m.blueprint)]!;
+    if (Math.hypot(body.position.x - x, body.position.z - z) < LEFT_BEHIND) return;
+    _v1.copy(body.position).y += 1.2;
+    const far = _dir.subVectors(_v1, player.eye).length();
+    if (!this.ctx.physics?.raycast?.(player.eye, _dir.divideScalar(far), far - 0.6, CG.World)) return;
+    this.snapToNav(_v1.set(x, 0, z), _v2);
+    body.position.copy(_v2);
+    body.groundY = _v2.y;
+    body.groundSampleAt?.set(_v2.x, _v2.z);
+    body.lastProgress?.copy(_v2);
+    body.velocity?.set(0, 0, 0);
   }
 
   /** Run the scenic town-flattening ending cutscene behind the retreating convoy (with cuffed Quist close-up if captured). */
@@ -839,6 +890,11 @@ export class DesertAirAndSquads implements AirAndSquadsController {
 
     if (this._gunshipMode !== 'idle') {
       this.updateGunships(dt);
+    }
+
+    if (this.musterFor > 0 && this.squadStage) {
+      this.musterFor -= dt;
+      this.muster(this.squadStage);
     }
 
     if (this.squadStage === 'warren' && this.squadMembers.length > 0 && !this.ending.active) {
@@ -1435,6 +1491,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.squadsDropped = false;
     this.squadStage = null;
     this.warrenPaceTimer = 0;
+    this.musterFor = 0;
   }
 
   // -------------------------------------------------------------------------------------------

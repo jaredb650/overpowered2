@@ -49,7 +49,12 @@ export const TOWER_CHARGE_HP = 45;
 /** Seconds from a leg giving way to the whole thing going over. */
 export const TOWER_TEETER = 0.55;
 /** Where the tank and its legs land: anyone in here as they do is under it. */
-export const TOWER_FOOTPRINT = { x: 4.8, z0: -58, z1: -43.5, y: 4 } as const;
+export const TOWER_FOOTPRINT = { x: 4.8, z0: -56.5, z1: -42, y: 4 } as const;
+/**
+ * How it lies: on its side, the feet kicked back 2.7 m and up as the legs fold, so the tank rests on the street at z = -51. Turned about
+ * the middle of its base it went down until half the tank was in the ground, and hung through the roof of the sewer.
+ */
+export const TOWER_LIES = { angle: -Math.PI * 0.492, up: 3.5, back: 2.7 } as const;
 
 /** Cargo Plane chase trigger Z thresholds derived directly from `CARGO_PLANE` in `plan.ts`. */
 export const QUIST_RAMP_TRIGGER_Z = CARGO_PLANE.rampZ - 2;
@@ -57,8 +62,10 @@ export const QUIST_DOOR2_TRIGGER_Z = CARGO_PLANE.door1Z - 6;
 export const QUIST_TAIL_TRIGGER_Z = CARGO_PLANE.door2Z - 1;
 
 export const QUIST_SPEECH_DURATION = 17.5;
-/** This near him, he talks whoever else is still in the bay. */
-export const QUIST_FACE_TO_FACE = 5;
+/** Longest he waits for the radio to go quiet before he speaks. */
+export const QUIST_HUSH = 9;
+/** Seconds the player has to have been in his bay before he talks with a guard still standing, so that one lost man cannot hold the ending. */
+export const QUIST_BAY_PATIENCE = 25;
 export const QUIST_SPEECH_BEATS: readonly { readonly at: number; readonly key: string }[] = [
   { at: 0.0, key: 'quist.speech.1' },
   { at: 4.4, key: 'quist.speech.2' },
@@ -796,6 +803,8 @@ export class DesertSetpieces implements SetpiecesController {
   private quistAnimPhase = 0;
   private quistDoor1Slammed = false;
   private quistDoor2Slammed = false;
+  private inBay = 0;
+  private hushFor = 0;
   private _speechElapsed = 0;
   private nextSpeechBeat = 0;
   private quistReplyIndex = 0;
@@ -1069,6 +1078,9 @@ export class DesertSetpieces implements SetpiecesController {
       [[cx, cy + 2.6, cz], [8.5, 2.8, 3.6]],
       [[cx - 9.5, cy + 2.2, cz], [3.5, 2.4, 3.2]],
       [[cx + 9.5, cy + 2.2, cz], [3.5, 2.4, 3.2]],
+      // The two legs lying on the ground, waist high: something to get behind, and over.
+      [[cx - 2.7, cy + 0.5, cz + 9.4], [0.34, 0.5, 5.2]],
+      [[cx + 2.7, cy + 0.5, cz + 9.4], [0.34, 0.5, 5.2]],
     ];
     for (const [pos, half] of specs) {
       const col = this.ctx.physics.addStaticBox(
@@ -1077,7 +1089,7 @@ export class DesertSetpieces implements SetpiecesController {
         null,
         'metal',
       );
-      this.ctx.physics.markNoClimb?.(col);
+      if (half[1] > 1) this.ctx.physics.markNoClimb?.(col);
       this.rubbleColliders.push(col);
     }
   }
@@ -1464,6 +1476,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.sewerBeaconSuppressed = false;
     this.sewer?.light();
     if (this.towerDropped) return;
+    this.yardFlood?.ready();
     this.towerArmed = true;
   }
 
@@ -1487,6 +1500,14 @@ export class DesertSetpieces implements SetpiecesController {
     this.ctx.hud?.feed?.("QUIST'S OWN CHARGE TOOK THE LEG OUT — THE TOWER IS GOING NORTH", '#ffc14a');
   }
 
+  /** 0 standing, 1 down. */
+  private leanTower(k: number): void {
+    if (!this.towerPivot) return;
+    const [x, y, z] = PUMP_YARD.towerBase;
+    this.towerPivot.rotation.set(TOWER_LIES.angle * k, 0, 0);
+    this.towerPivot.position.set(x, y + TOWER_LIES.up * k * k, z + TOWER_LIES.back * k);
+  }
+
   /** The tower as it lies for everything after the pump yard: down, the street shut, the wave long gone. No bang, no shake, no notice. */
   settleWaterTower(): void {
     this.ensureBuilt();
@@ -1494,7 +1515,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.towerDropped = this.towerImpacted = true;
     this.towerArmed = this.towerCollapsing = false;
     this.teeter = 0;
-    if (this.towerPivot) this.towerPivot.rotation.x = -Math.PI * 0.485;
+    this.leanTower(1);
     if (this.towerCharges) this.towerCharges.visible = false;
     if (this.towerRubbleGroup) this.towerRubbleGroup.visible = true;
     this.removeTowerLegColliders();
@@ -1556,10 +1577,7 @@ export class DesertSetpieces implements SetpiecesController {
     if (this.towerCollapsing) {
       this.towerFallElapsed += dt;
       const u = clamp(this.towerFallElapsed / TOWER_FALL_DURATION);
-      const angle = -Math.pow(u, 2.2) * (Math.PI * 0.485);
-      if (this.towerPivot) {
-        this.towerPivot.rotation.set(angle, 0, 0);
-      }
+      this.leanTower(Math.pow(u, 2.2));
 
       if (!this.towerCreakPlayed && u >= 0.35) {
         this.towerCreakPlayed = true;
@@ -1585,9 +1603,7 @@ export class DesertSetpieces implements SetpiecesController {
   private onWaterTowerImpact(): void {
     this.towerCollapsing = false;
     this.towerImpacted = true;
-    if (this.towerPivot) {
-      this.towerPivot.rotation.x = -Math.PI * 0.485;
-    }
+    this.leanTower(1);
     if (this.towerRubbleGroup) {
       this.towerRubbleGroup.visible = true;
     }
@@ -1726,7 +1742,7 @@ export class DesertSetpieces implements SetpiecesController {
     if (player?.alive && !player.parked && under(player.position, 13.2) && player.position.z > -55.7) {
       _v.copy(player.position);
       _v.y += 1;
-      player.takeDamage({ amount: Math.min(40, Math.max(0, player.health - 1)), from: _v.clone(), type: 'crush', source: 'water_tower' });
+      player.takeDamage({ amount: Math.min(40, Math.max(0, player.health - 1)), from: _v.clone(), type: 'crush', source: 'structural_collapse' });
       player.teleport(_v2.set(clamp(player.position.x, -10, 10), 0.05, -46.4), player.yaw);
     }
   }
@@ -1861,7 +1877,9 @@ export class DesertSetpieces implements SetpiecesController {
       this._quistState === 'wait_ramp' ||
       this._quistState === 'sprint_mid' ||
       this._quistState === 'wait_mid' ||
-      this._quistState === 'sprint_tail'
+      this._quistState === 'sprint_tail' ||
+      // Behind his last guards: a round meant for one of them must not be what decides how he ends.
+      this._quistState === 'wait_tail'
     ) {
       _v.set(this.quistPos.x, this.quistPos.y + 1.45, this.quistPos.z);
       this.ctx.fx?.sparks?.(_v, _south, 8, 0xffd27a);
@@ -1914,6 +1932,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.lastAllowedDamageType = 'bullet';
     this.quistDoor1Slammed = false;
     this.quistDoor2Slammed = false;
+    this.inBay = 0;
     this._speechElapsed = 0;
     this.nextSpeechBeat = 0;
     this.quistReplyIndex = 0;
@@ -2107,7 +2126,6 @@ export class DesertSetpieces implements SetpiecesController {
 
   private isQuistKillableState(): boolean {
     return (
-      this._quistState === 'wait_tail' ||
       this._quistState === 'speech' ||
       this._quistState === 'grenade_warning' ||
       this._quistState === 'suicide_draw' ||
@@ -2176,8 +2194,7 @@ export class DesertSetpieces implements SetpiecesController {
    */
   private isCornered(playerZ: number): boolean {
     if (playerZ >= QUIST_TAIL_TRIGGER_Z) return false;
-    const player = this.ctx.player;
-    if (player && player.position.distanceTo(this.quistPos) < QUIST_FACE_TO_FACE) return true;
+    if (this.inBay > QUIST_BAY_PATIENCE) return true;
     for (const e of this.ctx.enemies?.alive ?? []) {
       if (!e.alive || e === this.quistEnemy || (e as Enemy).nonHostile) continue;
       if (Math.abs(e.position.x) < 5 && e.position.z < CARGO_PLANE.door2Z && e.position.z > CARGO_PLANE.quistCornerPos[2] - 12) return false;
@@ -2201,8 +2218,9 @@ export class DesertSetpieces implements SetpiecesController {
       this.quistEnemy.velocity?.set?.(0, 0, 0);
       this.setQuistPosture('stand');
     }
+    this.hushFor = QUIST_HUSH;
     this.showSpeechHud();
-    this.emitDueSpeechBeats();
+    if (!this.stillTalking) this.emitDueSpeechBeats();
   }
 
   private emitDueSpeechBeats(): void {
@@ -2217,6 +2235,7 @@ export class DesertSetpieces implements SetpiecesController {
   private updateQuist(dt: number): void {
     if (this._quistState === 'inactive') return;
     this.quistAnimPhase += dt;
+    if ((this.ctx.player?.position.z ?? 0) < QUIST_TAIL_TRIGGER_Z) this.inBay += dt;
 
     // Monitor real Enemy NPC liveness every frame so headshots, dismemberment, blasts, or crushes resolve immediately!
     if (this.quistEnemy) {
@@ -2502,6 +2521,12 @@ export class DesertSetpieces implements SetpiecesController {
       this.captureHoldTime = 0;
       this.ctx.hud?.hold?.(0);
       this.updateSpeechHudProgress(0);
+    }
+
+    // He lets whoever is on the radio finish before he starts. His clock ran on through them, and his last line was cut off for it.
+    if (this.nextSpeechBeat === 0 && this.stillTalking && this.hushFor > 0) {
+      this.hushFor -= dt;
+      return;
     }
 
     // Advance 17.5-second calm last speech clock (never paused by Tap-E replies!)
@@ -3164,7 +3189,7 @@ export class DesertSetpieces implements SetpiecesController {
 
     this.removeStreetRubbleColliders();
     if (this.towerRubbleGroup) this.towerRubbleGroup.visible = false;
-    if (this.towerPivot) this.towerPivot.rotation.set(0, 0, 0);
+    this.leanTower(0);
 
     for (const pole of this.poles) {
       pole.pulseTimer = 0;

@@ -5,7 +5,7 @@
 import { CHIPS, migrateChipId, type ChipRack } from '../contracts/chips';
 import * as THREE from 'three';
 import type { Ally, AllyType } from '../allies';
-import type { Ctx, GameEvents, MusicState } from '../core/contracts';
+import { CG, type Ctx, type GameEvents, type MusicState } from '../core/contracts';
 import type { CallInId, EnemyId, EnemyInstance, ModId, PickupKind, WeaponId } from '../core/gameplay';
 import type { AdaptationId } from '../enemies/commander/adaptations';
 import type { Rank } from '../enemies/outpost/rank';
@@ -36,6 +36,8 @@ const MAN_GAP = 0.55;
 /** A squad spreads over this much ground when it arrives, so nobody spawns inside anybody. */
 const SPREAD = 1.6;
 const SPAWN_SEARCH = 4;
+/** Nobody picks a place this near a player to come on at, if his mark gives him another. */
+const SPAWN_CLEAR = 9;
 const INTERMISSION = 8;
 /** Share of the score the Council keeps for each replacement. */
 const REDEPLOY_FEE = 0.1;
@@ -55,6 +57,8 @@ const _paneRotation = new THREE.Quaternion();
 const _paneHalf = new THREE.Vector3();
 
 const _v = new THREE.Vector3();
+const _eye = new THREE.Vector3();
+const _look = new THREE.Vector3();
 
 interface Arrival {
   tag: string;
@@ -63,6 +67,8 @@ interface Arrival {
   seat: number;
   orders: SquadOrders;
   light: boolean;
+  /** Where else it may come on, if somebody can see `at` (types.ts, Mark.or). */
+  or: readonly (readonly [number, number, number])[];
 }
 
 export class GameHost implements MissionHost {
@@ -285,7 +291,7 @@ export class GameHost implements MissionHost {
   }
 
   squad(order: SquadOrder, at: Mark): void {
-    this.arrivals.push({ tag: order.tag, men: order.men, at: new THREE.Vector3(...at.at), seat: 0, orders: order.orders ?? 'hunt', light: order.light === true });
+    this.arrivals.push({ tag: order.tag, men: order.men, at: new THREE.Vector3(...at.at), seat: 0, orders: order.orders ?? 'hunt', light: order.light === true, or: at.or ?? [] });
   }
 
   release(tag: string): void {
@@ -318,6 +324,11 @@ export class GameHost implements MissionHost {
     return out;
   }
 
+  /** Some of the men ordered under a tag have still to come on. */
+  arriving(tag: string): boolean {
+    return this.arrivals.some(a => a.tag === tag);
+  }
+
   /** Men ordered under a tag who have not come on yet will not. */
   callOff(tag: string): void {
     for (let n = this.arrivals.length - 1; n >= 0; n--) {
@@ -348,6 +359,31 @@ export class GameHost implements MissionHost {
     this.ctx.player.teleport(_v.set(...at.at), at.yaw);
   }
 
+  private inSight(at: THREE.Vector3): boolean {
+    const crowd = this.crowd?.();
+    const { player, physics } = this.ctx;
+    const from = (x: number, y: number, z: number): boolean => {
+      if (Math.hypot(x - at.x, z - at.z) < SPAWN_CLEAR && Math.abs(y - at.y) < 4) return true;
+      for (const up of [1.5, 0.5]) {
+        _look.set(at.x - x, at.y + up - y, at.z - z);
+        const far = _look.length();
+        if (!physics.raycast(_eye.set(x, y, z), _look.divideScalar(far), far - 0.3, CG.World)) return true;
+      }
+      return false;
+    };
+    return crowd ? crowd.some(p => from(p.x, p.y + 1.6, p.z)) : from(player.eye.x, player.eye.y, player.eye.z);
+  }
+
+  /** The first of a squad's places nobody can see into. */
+  private takeCover(a: Arrival): void {
+    if (a.or.length === 0 || !this.inSight(a.at)) return;
+    for (const p of a.or) {
+      if (this.inSight(_v.set(...p))) continue;
+      a.at.copy(_v);
+      return;
+    }
+  }
+
   private spawnNext(dt: number): void {
     const head = this.arrivals[0];
     if (!head) return;
@@ -358,6 +394,7 @@ export class GameHost implements MissionHost {
     if (head.seat === 0 && o) {
       // The same rule as the waves: the rest wait outside the wire until there is room in the fight.
       if (o.hostile + head.men.length > cap) return;
+      this.takeCover(head);
       o.formSquad(head.men.length, head.at);
       if (head.orders !== 'hunt') {
         const squad = o.squads[o.squads.length - 1]!;
