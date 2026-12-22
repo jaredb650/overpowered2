@@ -4473,7 +4473,7 @@ export class Gore implements GoreSystem {
     head.getWorldQuaternion(_q);
     this.chunks.spawn('part:eyeball', eyeWorld.x, eyeWorld.y, eyeWorld.z, _v3.x, _v3.y, _v3.z, fit.scale, _q, 18);
 
-    // Blood burst from his face toward the camera: 3 short sprays and a mist.
+    // Three sprays toward the camera and a short puff past the glove.
     const faceAt = _v4.set(0, 0.09 * fit.scale, 0.08 * fit.scale).applyMatrix4(head.matrixWorld);
     fx.bloodHit(faceAt, toward, 1.55);
     fx.bloodSpray?.(faceAt, toward, 1.25);
@@ -4481,7 +4481,7 @@ export class Gore implements GoreSystem {
     fx.bloodSpray?.(faceAt, _v5, 0.95);
     _v5.copy(toward).addScaledVector(_up, -0.22).normalize();
     fx.bloodSpray?.(faceAt, _v5, 0.9);
-    fx.bloodMist(faceAt, 0.44, 'headshot');
+    fx.bloodPunch?.(faceAt, toward, true);
     fx.boneFlecks?.(faceAt, toward, 9);
     this.blood.spray(faceAt, toward, 10, 4.2, 0.5, 0.12);
     this.blood.stainBelow(faceAt, 0.75);

@@ -391,6 +391,8 @@ describe('faceDent live simulation (real Rapier physics, Character, GoreSystem, 
         materials: { patch: <T>(m: T) => m },
       } as unknown as Ctx['render'],
     });
+    const bloodPunch = vi.fn();
+    Object.assign(ctx, { fx: Object.create(ctx.fx, { bloodPunch: { value: bloodPunch } }) });
     const gore = createGoreSystem(ctx);
     (ctx as unknown as { gore: unknown }).gore = gore;
     gore.init();
@@ -526,7 +528,7 @@ describe('faceDent live simulation (real Rapier physics, Character, GoreSystem, 
 
     return {
       ctx, gore, player, x, s, legs, hands, cam, viewCam, soundEvents, shakes, kicks, holsteredCalls, scales, takeDamage,
-      step, start, seizure,
+      step, start, seizure, bloodPunch,
       kneePad: () => ({ posed: kneePadPosed, view: lastKneePadView.clone() }),
     };
   }
@@ -1140,6 +1142,8 @@ describe('faceDent live simulation (real Rapier physics, Character, GoreSystem, 
       expect(m.surfaceBloodTotalFrames, `${mode} surfaceBloodTotalFrames`).toBeGreaterThan(60);
       expect(m.surfaceBloodActiveFrames, `${mode} surfaceBloodActiveFrames`).toBe(m.surfaceBloodTotalFrames);
       expect(m.dentSwapped).toBe(true);
+      expect(h.bloodPunch).toHaveBeenCalledOnce();
+      expect(h.bloodPunch).toHaveBeenCalledWith(expect.any(THREE.Vector3), expect.any(THREE.Vector3), true);
       expect(m.eyeGibsAfterPunch).toBeGreaterThanOrEqual(1);
       expect(m.danglingEyeAttachedAfterPunch).toBe(true);
       expect(m.eyeSwingDeg, `${mode} eyeSwingDeg`).toBeGreaterThanOrEqual(20);

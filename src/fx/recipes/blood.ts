@@ -197,6 +197,27 @@ function burstStreaks(
   }
 }
 
+/** A fist fills the view at impact. Open the puff just past the cheek on the exit side
+ * and carry the small drops across the silhouette as the knuckles pull away. */
+export function bloodPunch(core: FxCore, at: THREE.Vector3, outward: THREE.Vector3, crushed: boolean): void {
+  const { x, y, z } = at;
+  const side = _v.crossVectors(outward, UP).normalize();
+  const scale = bloodPuffMult('headshot') * (crushed ? 1.12 : 0.9);
+  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), null, BLOOD_TONE.arterial);
+  const px = x + side.x * 0.135 - outward.x * 0.31;
+  const pz = z + side.z * 0.135 - outward.z * 0.31;
+  b.splash(px, y, pz, side.x * 2.3, 0.7, side.z * 2.3, 0.18 * scale, 0.235, 8, 1);
+  b.puff(px, y + 0.018, pz, side.x * 1.6, 0.92, side.z * 1.6, 0.205 * scale, 0.29, 6, 1);
+  b.mist(px, y + 0.025, pz, side.x * 3.8, 0.55, side.z * 3.8, 0.103 * scale, 0.21, 7, 1);
+  for (let i = 0; i < 18; i++) {
+    const speed = i < 14 ? rand(1.6, 6.2) : rand(-3.8, -1);
+    const depth = rand(-2, 0.7);
+    const vx = side.x * speed + outward.x * depth, vz = side.z * speed + outward.z * depth;
+    const vy = rand(-1.2, 2.6);
+    b.add(x + vx * 0.015, y + vy * 0.015, z + vz * 0.015, vx, vy, vz, rand(0.002, 0.006), 0.004, 5, 0, 0.32);
+  }
+}
+
 /** The backhand sweeps across the neck. Put the opening splash just beyond the collar so it clears
  * the glove and the camera's near fade, then let the head break free of the cloud. */
 export function bloodChop(core: FxCore, at: THREE.Vector3, across: THREE.Vector3): void {

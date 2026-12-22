@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MaterialLibrary } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { BLOOD } from '../palette';
-import { BLOOD_PUFF_SCALE, bloodChop, bloodHit, bloodJet, bloodMist, bloodPuff, bloodStab, PUFF } from '../recipes/blood';
+import { BLOOD_PUFF_SCALE, bloodChop, bloodHit, bloodJet, bloodMist, bloodPuff, bloodPunch, bloodStab, PUFF } from '../recipes/blood';
 import { BloodLayer, crossing, FINE_HALF_MAX, strandShape, type StrandShape } from './blood';
 import { makeUniforms } from './shared';
 
@@ -232,6 +232,23 @@ describe('blood spurts overhaul', () => {
   } as unknown as FxCore);
   const at = new THREE.Vector3(0, 1.2, 0);
   const dir = new THREE.Vector3(0, 0, -1);
+
+  it('clears the punch mist before the next blow and puts most drops past the cheek', () => {
+    for (const crushed of [false, true]) {
+      const blood = layer();
+      const add = vi.spyOn(blood, 'add');
+      const puff = vi.spyOn(blood, 'puff');
+      const splash = vi.spyOn(blood, 'splash');
+      bloodPunch(hitCore(blood), at, dir, crushed);
+      expect(puff).toHaveBeenCalledOnce();
+      expect(splash).toHaveBeenCalledOnce();
+      expect(puff.mock.calls[0]![0]).toBeGreaterThan(at.x);
+      expect(add.mock.calls.length).toBeLessThan(24);
+      expect(add.mock.calls.filter(d => d[3] > 0).length).toBeGreaterThan(10);
+      expect(blood.ring.countLive(1)).toBeGreaterThan(10);
+      expect(blood.ring.countLive(1.5)).toBe(0);
+    }
+  });
 
   it('opens a short web and throws mostly forward droplets on the knife-hand frame', () => {
     const blood = layer();
