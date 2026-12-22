@@ -54,6 +54,9 @@ export interface SurfaceImpact {
 
 /** A single application of damage to an enemy. */
 export interface DamageInfo {
+  nukeBand?: import('../progression/callins/nukeBands').Fate;
+  nukeSpeed?: number;
+  nukeStand?: boolean;
   /** How this hit was made when the weapon name alone cannot say. */
   trick?: import('../progression/skillshots').KillTrick;
   amount: number;
@@ -155,6 +158,8 @@ export interface DamageInfo {
      * spraying but not cut. The precut is asked with `spray` too, so it is worked out with his insides.
      */
     spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
+    /** A scene has torn him already and draws the pieces (enemies/hound/split.ts): no cut, the body is only given back. */
+    torn?: boolean;
     /** Immediate chop apart on contact: skips the katana's delayed hold/slide and launches both halves dynamically on frame 0. */
     instant?: boolean;
   };
@@ -577,6 +582,24 @@ export interface FaceFit {
   readonly front: number;
 }
 
+/** Part of a body with its own skeleton, posed by the scene that tore it off (enemies/hound/split.ts). */
+export interface TornPiece {
+  readonly root: THREE.Object3D;
+  /** Index-aligned with rig.bones. */
+  readonly bones: readonly THREE.Bone[];
+  /** Skinned, in bind space: the skin on material group 0, `GoreSystem.tornFlesh` on group 1. */
+  readonly geometry: THREE.BufferGeometry;
+  readonly skin: THREE.Material;
+  readonly skeleton: THREE.Skeleton;
+  readonly rig: RigDef;
+  /** 1 for each bone this piece has. */
+  readonly mask: Uint8Array;
+  /** The bone the wound sprays from, where on it, and which way it faces, in that bone's space. */
+  readonly anchor: number;
+  readonly wound: THREE.Vector3;
+  readonly facing: THREE.Vector3;
+}
+
 /** One live character mesh: skinned model, skeleton, animation and gore state. Pooled per archetype. */
 export interface CharacterInstance {
   /** Present only during a bullet camera draw. */
@@ -889,6 +912,10 @@ export interface HeadSplit {
 }
 
 export interface GoreSystem extends GameSystem {
+  owns?(char: CharacterInstance): boolean;
+  nuclear?: Pick<import('../gore/nukeBodies').NukeBodies, 'light'>;
+  nuclearDeath?(char: CharacterInstance, uid: number, damage: DamageInfo, machine: boolean): boolean;
+  nuclearGround?(zero: THREE.Vector3, scale: number): void;
   /** Ray test against the drawn surface for gunfire, or the rig's hit capsules for other callers. */
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CapsuleHit | null;
   /** Marks a stripped segment and opens the wound. True only on the first strip. */
@@ -927,6 +954,10 @@ export interface GoreSystem extends GameSystem {
   warm?(paint?: () => Promise<void>): void | Promise<void>;
   /** A character's foot came down at this point, `strength` as the animator gives it: wet feet leave prints (`gore/tracks.ts`). */
   footfall?(char: CharacterInstance, x: number, y: number, z: number, strength: number): void;
+  /** The wet cut face every opened body shows inside, for a scene that opens one itself. */
+  readonly tornFlesh?: THREE.Material;
+  /** Takes over a piece a scene tore off by hand, as a ragdoll. `motion`: six numbers a bone, as `handOver` takes them. */
+  dropTorn?(piece: TornPiece, motion: Float32Array): void;
   /** Bisects the character along a world plane into two physics halves. Releases the instance. */
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void;
   /**
@@ -1218,6 +1249,8 @@ export interface ExplosionOptions {
   kind?: ExplosionKind;
   /** A travelling front already owns the screen flash and shock rings for this nuke. */
   externalFront?: boolean;
+  /** Scale the fireball out from its origin while the light clears. */
+  revealBodies?: boolean;
   /** Multiplies particle counts and sizes. */
   scale?: number;
   /** Surface normal when the blast is on a wall, so the scorch lands there. */
@@ -1308,6 +1341,10 @@ export interface FxSystem extends GameSystem {
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Short spurt on entry or withdrawal. The blade points inward. A scene can aim the jet past the hands with `out`. */
   bloodStab?(position: THREE.Vector3, into: THREE.Vector3, out?: THREE.Vector3): void;
+  /** Small puff and short spray at a broken cheek or crushed face. */
+  bloodPunch?(position: THREE.Vector3, outward: THREE.Vector3, crushed: boolean): void;
+  /** Flat burst along the knife hand, with a short cloud behind the cut. */
+  bloodChop?(position: THREE.Vector3, across: THREE.Vector3): void;
   /** Bullet-hit puff of blood. */
   bloodHit(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** Hanging red mist. */
@@ -1751,6 +1788,8 @@ export interface MovePose {
 }
 
 export interface PlayerSystem extends GameSystem {
+  /** Send the mantle pose while carried to the rear hatch. */
+  boardingFrame?: boolean;
   /** Feet position. */
   readonly position: THREE.Vector3;
   /** Camera position after the view offsets, before shake. */
@@ -1776,7 +1815,7 @@ export interface PlayerSystem extends GameSystem {
   heal(amount: number, overheal?: boolean): void;
   addArmor(amount: number): void;
   /** Replaces vertical speed and adds horizontal speed, as jump pads and blasts do. */
-  launch(velocity: THREE.Vector3): void;
+  launch(velocity: THREE.Vector3, fixedImpulse?: boolean): void;
   /** Places the player, clearing motion. */
   teleport(position: THREE.Vector3, yaw?: number): void;
   /** Instant blink to `position` aimed at `(yaw, pitch)`, clearing motion/roll and setting eye height. */

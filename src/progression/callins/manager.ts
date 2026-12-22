@@ -221,7 +221,8 @@ export class CallInManager implements CallinLink {
         const loadout = loadFrameLoadout();
         const pad = padForSlot();
         if (board && !this.seats.occupied && ctx.player.alive) {
-          this.frame.board(pad, frameYaw, Infinity, false, loadout);
+          this.frame.deploy(pad, frameYaw, loadout);
+          this.frame.enter();
           ctx.hud.feed('DISTRAINT FRAME DEPLOYED — NEW LOADOUT ACTIVE', CALLINS.frame.color);
         } else {
           this.frame.deploy(pad, frameYaw, loadout);

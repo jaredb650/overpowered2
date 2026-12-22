@@ -931,14 +931,14 @@ function integratedSight(m: Mesher): void {
     ], 40);
     m.use(F.black);
     m.at([0, 0, IS_EYE_BACK + 0.0004], null, () => m.pipe(IS_EYE_R + 0.0005, IS_EYE_R - 0.0004, 0.0012, 36));
-    m.glass(() => m.at([0, 0, IS_EYE_BACK], null, () => m.cyl(IS_EYE_R, 0.0006, 36, 0)));
+    m.sightGlass(() => m.at([0, 0, IS_EYE_BACK], null, () => m.cyl(IS_EYE_R, 0.0006, 36, 0)));
 
     // The objective in the housing's front face, on the line of sight: a black bezel, the blue-tinted lens set back in it.
     m.use(F.black);
     m.at([0, 0, zF - 0.0008], null, () => m.pipe(IS_HOLE_R + 0.0022, IS_HOLE_R, 0.0034, 36));
     m.use(IS_LENS_BLUE);
     m.at([0, 0, zF + 0.0004], null, () => m.cyl(IS_HOLE_R, 0.0008, 32, 0));
-    m.glass(() => m.at([0, 0, zF - 0.0006], null, () => m.cyl(IS_HOLE_R, 0.0005, 32, 0)));
+    m.sightGlass(() => m.at([0, 0, zF - 0.0006], null, () => m.cyl(IS_HOLE_R, 0.0005, 32, 0)));
   });
 
   // The small round window on the chamfer above: a raised ring, dark red glass and a thin red-orange glint along its top.

@@ -331,7 +331,7 @@ function carryRib(m: Mesher): void {
     m.at([0, RIB_AXIS + 0.022, -0.064], [Math.PI / 2, 0, 0], () => knurl(m, 0.0046, 0.003, F.steelDark, 14, 0.0004));
 
     // Single crisp clear front optical glass lens.
-    m.glass(() => {
+    m.sightGlass(() => {
       m.at([0, RIB_AXIS, -0.106], null, () => m.cyl(boreR - 0.0006, 0.0006, 32, 0));
     });
 

@@ -44,7 +44,7 @@ const HOOD = [
   [205, 24, -35, 20], [208, 0, -8, -8],
 ] as const;
 
-function hoodAt(d: THREE.Vector3, inset: number, out: THREE.Vector3): void {
+export function hoodAt(d: THREE.Vector3, inset: number, out: THREE.Vector3): void {
   const y = 87 + 121 * d.y;
   let i = 1;
   while (i < HOOD.length - 1 && y > HOOD[i]![0]) i++;
@@ -76,7 +76,7 @@ export const LEFT_EYE_SOCKET = v3(0.032, 0.108, 0.068);
 
 const HEAD_LOW = -0.028;
 /** Swollen skin on the slope of the dent: a deep bruise. */
-const BRUISE = new THREE.Color(0x4a1f3c);
+export const BRUISE = new THREE.Color(0x4a1f3c);
 
 /**
  * Inward dent displacement (metres, >= 0) for a point on the unit head surface.
@@ -409,7 +409,7 @@ const VEIN = new THREE.Color(0x9a1418);
  * streaked iris and a pupil blown wide, blood from the socket running down over the top of it, and a thicker stalk in a
  * sheath of torn muscle. So it reads as an eye and not as a white ball.
  */
-export function eyeGlobe(s: Soup, at: THREE.Vector3, look: THREE.Vector3, r: number, detail = 1): void {
+export function eyeGlobe(s: Soup, at: THREE.Vector3, look: THREE.Vector3, r: number, detail = 1, bloodshot = false): void {
   const l = look.clone().normalize();
   // In close-ups align the mesh rings with the pupil, so the iris stays round as the eye swings.
   const orient = detail > 1 ? new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), l) : null;
@@ -434,6 +434,15 @@ export function eyeGlobe(s: Soup, at: THREE.Vector3, look: THREE.Vector3, r: num
     const n = noise(p.x * 430, p.y * 430, p.z * 430);
     const vein = sstep(0.16, 0.02, Math.abs(n)) * (0.25 + 0.75 * back);
     out.tint(VEIN, clamp01(back * back * 0.8 + vein * 0.85));
+    if (bloodshot) {
+      // Dismissed's one open eye. A broken vessel pools along the outer corner, with
+      // winding capillaries coming in from both lids. Keep a lighter ring by the iris.
+      const x = _eyeD.x, y = _eyeD.y;
+      const pool = sstep(0.46, 0.8, -x + 0.3 * y + 0.19 * n);
+      const angle = Math.atan2(y - l.y, x - l.x);
+      const veins = sstep(0.52, 0.08, Math.abs(Math.sin(angle * 9 + 1.8 * n + 4 * a)));
+      out.tint(VEIN, clamp01(0.48 + 0.48 * (1 - a) + 0.49 * veins + 0.51 * pool));
+    }
     // Blood from the socket has run down over the top of it and gathers under it.
     const up = (p.y - at.y) / r;
     const run = noise(p.x * 150, 2.7, p.z * 150);
@@ -504,7 +513,7 @@ function buildFarFaceDentSoup(): Soup {
   return s;
 }
 
-function makeWarp(fit: Pick<StumpFit, 'neck' | 'head'>): (p: THREE.Vector3) => void {
+export function makeWarp(fit: Pick<StumpFit, 'neck' | 'head'>): (p: THREE.Vector3) => void {
   const nx = fit.neck[0] / UNIT_NECK, nz = fit.neck[1] / UNIT_NECK;
   const hx = fit.head[0] / UNIT_HEAD[0], hy = fit.head[1] / UNIT_HEAD[1], hz = fit.head[2] / UNIT_HEAD[2];
   return p => {
@@ -531,7 +540,8 @@ const farSoup = (): Soup => (farSoupCache ??= buildFarFaceDentSoup());
 const headGeos = new Map<string, THREE.BufferGeometry>();
 const eyeGeos = new Map<string, THREE.BufferGeometry>();
 const farGeos = new Map<string, THREE.BufferGeometry>();
-const headGeoMeta = new WeakMap<THREE.BufferGeometry, Pick<StumpFit, 'neck' | 'head'>>();
+/** The fit each dented head was made to, for its stand-in in the far batch. */
+export const headGeoMeta = new WeakMap<THREE.BufferGeometry, Pick<StumpFit, 'neck' | 'head'>>();
 let gibGeoCache: THREE.BufferGeometry | null = null;
 let gibMatCache: THREE.MeshPhysicalMaterial | null = null;
 
@@ -703,7 +713,7 @@ function bentCheek(): Soup {
   for (const side of [-1, 1]) {
     const x = 0.032 * side, z = side > 0 ? 0.068 : 0.082;
     const y = side > 0 ? 0.104 : 0.108;
-    eyeGlobe(s, v3(x, y, z), v3(-0.09, 0.12, 1), 0.012);
+    eyeGlobe(s, v3(x, y, z), v3(-0.09, 0.12, 1), 0.012, side < 0 ? 2 : 1, side < 0);
     for (const sign of [-1, 1]) {
       const height = side > 0 ? 0.005 : 0.009;
       tube(s, curve([v3(x - 0.018, y, z), v3(x, y + sign * height, z + 0.011), v3(x + 0.018, y, z)], 10),
@@ -724,7 +734,7 @@ function bentCheek(): Soup {
 
 // Tint the cloth before interpolation. Interpolating both the white fabric
 // and its dark dye across the exposed skin would leave a bright outline.
-function dyeHood(g: THREE.BufferGeometry, hood: THREE.Color): void {
+export function dyeHood(g: THREE.BufferGeometry, hood: THREE.Color): void {
   const c = g.getAttribute('color'), coat = g.getAttribute('aCoat');
   for (let i = 0; i < c.count; i++) {
     const t = coat.getZ(i);

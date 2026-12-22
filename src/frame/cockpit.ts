@@ -32,6 +32,7 @@ import {
 import { frameMaterials } from './models/finish';
 import { SHOULDER_MODELS } from './models/shoulders';
 import { buildStruts } from './models/struts';
+import { RearHatch, fitBulkhead } from './models/hatch';
 import { bureauHull } from './models/chassis/foundry';
 import { buildChassisVisual } from './models/chassis';
 import { buildHeadVisual } from './models/heads';
@@ -236,6 +237,7 @@ export class StandIn {
   private cockpitStandard: THREE.Group;
   private shields!: THREE.Group;
   readonly hull: THREE.Group;
+  hatch: RearHatch;
   private hullCore: THREE.Group;
 
   private readonly headAnchor = new THREE.Group();
@@ -288,7 +290,8 @@ export class StandIn {
 
     this.hull = new THREE.Group();
     this.hullCore = this.buildHullCore();
-    this.hull.add(this.hullCore);
+    this.hatch = new RearHatch(this.materials, this.palette);
+    this.hull.add(this.hullCore, this.hatch.root);
 
     this.headAnchor.position.set(FRAME_PLACES.head[0], FRAME_PLACES.head[1], FRAME_PLACES.head[2]);
     this.hull.add(this.headAnchor);
@@ -342,7 +345,7 @@ export class StandIn {
       const n = DEFAULT_JET_NOZZLES[i]!;
       const s = i === 0 ? -1 : 1;
       const cone = new THREE.Mesh(coneGeo, this.jetConeMat);
-      cone.position.set(n[0], n[1], n[2]);
+      cone.position.set(n[0], n[1], Math.min(n[2], 1.78));
       cone.rotation.set(0.22, 0, s * -0.1);
       cone.visible = false;
       this.hull.add(cone);
@@ -386,7 +389,7 @@ export class StandIn {
   private buildHullCore(): THREE.Group {
     const h = frameBuilder(this.palette);
     bureauHull(h);
-    return this.materials.group(h);
+    return fitBulkhead(this.materials.group(h));
   }
 
   /** Rebuilds base geometry and clears cached modular attachments when the active paint livery changes. */
@@ -418,9 +421,11 @@ export class StandIn {
     this.cockpitStandard = this.buildCockpitStandard();
     this.cockpit.add(this.cockpitStandard);
 
+    release(this.hatch.root);
     release(this.hullCore);
     this.hullCore = this.buildHullCore();
-    this.hull.add(this.hullCore);
+    this.hatch = new RearHatch(this.materials, this.palette);
+    this.hull.add(this.hullCore, this.hatch.root);
 
     // Clear modular caches so every equipped attachment rebuilds in the new palette.
     for (let slot = 0; slot < this.shoulderAnchors.length; slot++) {
@@ -458,7 +463,7 @@ export class StandIn {
     const nozzles = p.jetNozzles ?? DEFAULT_JET_NOZZLES;
     for (let i = 0; i < this.jetCones.length; i++) {
       const n = nozzles[i] ?? DEFAULT_JET_NOZZLES[i]!;
-      this.jetCones[i]!.position.set(n[0], n[1], n[2]);
+      this.jetCones[i]!.position.set(n[0], n[1], Math.min(n[2], 1.78));
     }
   }
 
@@ -468,6 +473,7 @@ export class StandIn {
     this.applyPalette(palette);
 
     const stats = frameStats(loadout);
+    this.hatch.setGate(stats.openSeat);
 
     // Cockpit / full Chassis visual swap.
     const nextCockpit = this.cockpitVisualFor(loadout.cockpit);
@@ -519,6 +525,7 @@ export class StandIn {
     const nextEngine = this.engineVisualFor(stats.drive);
     if (this.activeEngine && this.activeEngine !== nextEngine) this.activeEngine.group.visible = false;
     this.activeEngine = nextEngine;
+    this.hatch.carry(nextEngine?.group);
     if (nextEngine) nextEngine.group.visible = true;
   }
 
@@ -547,7 +554,7 @@ export class StandIn {
     const built = buildChassisVisual(id, this.materials, this.palette);
     if (built?.exterior) {
       built.exterior.visible = false;
-      this.hull.add(built.exterior);
+      this.hull.add(fitBulkhead(built.exterior));
     }
     if (built?.interior) {
       built.interior.visible = false;
@@ -574,6 +581,9 @@ export class StandIn {
     const built = buildEngineVisual(drive, this.materials, this.palette);
     if (built) {
       built.group.visible = false;
+      // Move the manifold forward under the seat pan. Outboard gimbals and
+      // the coaxial rotors keep their full travel.
+      built.group.position.z -= drive === 'assault' ? 1.45 : drive === 'afterburner' ? 1.1 : 0.64;
       this.hull.add(built.group);
     }
     this.engineCache[drive] = built;

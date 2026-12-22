@@ -147,6 +147,8 @@ export class FacialTrauma {
   private impacts = new WeakMap<CharacterInstance, { epoch: number; at: THREE.Vector3; radius: number }>();
   private readonly nearby: Face[] = [];
   private jawMaterial?: THREE.MeshPhysicalMaterial;
+  /** Eyes on a stand-in head that a scene has let go of: they swing on with the ragdoll. */
+  private readonly hung: { char: CharacterInstance; epoch: number; head: THREE.Object3D; eye: FaceStrand }[] = [];
 
   constructor(private readonly ctx: Ctx, private readonly chunks: ChunkField, private readonly patch: () => StumpPatch | undefined,
     private readonly sliced?: SliceField, private readonly bleeding?: HeadBloodFields) {}
@@ -776,7 +778,29 @@ export class FacialTrauma {
     f.pendingEyes = 0;
   }
 
+  /** `eye` hangs from the stand-in `head` of `char` from now on (the handshake's, once its spin is over). */
+  hang(char: CharacterInstance, head: THREE.Object3D, eye: FaceStrand): void {
+    this.hung.push({ char, epoch: epochOf(char), head, eye });
+  }
+
+  private swingHung(dt: number): void {
+    for (let i = this.hung.length - 1; i >= 0; i--) {
+      const { char, epoch, head, eye } = this.hung[i]!;
+      if (epochOf(char) !== epoch || !head.parent || !char.root.parent) {
+        eye.dispose();
+        this.hung.splice(i, 1);
+        continue;
+      }
+      head.updateWorldMatrix(true, false);
+      world.setFromMatrixPosition(head.matrixWorld);
+      if (this.ctx.render.camera.position.distanceToSquared(world) > 24 * 24) continue;
+      const floor = this.ctx.physics.raycastInto(world, down, 4, CG.World, floorHit) ? floorHit.point.y : -Infinity;
+      eye.update(head.matrixWorld, dt, floor);
+    }
+  }
+
   update(dt: number, gone: (char: CharacterInstance) => boolean): void {
+    if (this.hung.length) this.swingHung(dt);
     this.nearby.length = 0;
     for (const [char, f] of this.faces) {
       const fit = char.faceFit;
@@ -872,5 +896,7 @@ export class FacialTrauma {
     this.impacts = new WeakMap();
     this.nearby.length = 0;
     for (const char of this.faces.keys()) this.forget(char);
+    for (const h of this.hung) h.eye.dispose();
+    this.hung.length = 0;
   }
 }

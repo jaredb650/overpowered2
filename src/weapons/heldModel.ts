@@ -107,7 +107,7 @@ function batch(model: Model, right: THREE.Vector3, owned: THREE.BufferGeometry[]
   model.root.traverseVisible(o => {
     if (!(o instanceof THREE.Mesh)) return;
     const mat = o.material as THREE.Material;
-    const material = mat.userData.base?.isColor ? glow : worldMaterial(mat);
+    const material = mat.userData.base?.isColor ? glow : (mat.userData.held as THREE.Material | undefined) ?? worldMaterial(mat);
     let layer = layers.get(material);
     if (!layer) layers.set(material, layer = []);
     layer.push(o);

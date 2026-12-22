@@ -251,6 +251,11 @@ export class Mesher {
     this.inLayer('glass', fn);
   }
 
+  /** A pane the player aims through: near clear (`VmMaterials.sightGlass`), where `glass` is tinted. */
+  sightGlass(fn: () => void): void {
+    this.inLayer('sightGlass', fn);
+  }
+
   // --- Low level ---------------------------------------------------------------------------------
 
   private vtx(x: number, y: number, z: number, nx: number, ny: number, nz: number, edge = 0): number {

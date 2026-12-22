@@ -1078,7 +1078,7 @@ export class DamageModel {
       this.hitWard(e, d, res);
       return res;
     }
-    const bypassArmour = DevFlags.fireRules && d.type === 'fire';
+    const bypassArmour = (DevFlags.fireRules && d.type === 'fire') || (!!d.nukeBand && !e.isBoss);
     const shieldRes = this.handleShield(e, d, res, told, bypassArmour);
     if (shieldRes === 'stopped') return res;
     const gaffShieldKill = shieldRes === 'gaffKill';
@@ -2104,11 +2104,11 @@ export class DamageModel {
   }
 
   /** Every plate still on him flies off or shatters ahead of what is about to happen to the body under it. */
-  private platesOff(e: Enemy, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE): void {
+  private platesOff(e: Enemy, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE, speed?: number): void {
     for (const plate of e.plates) {
       if (plate.hp <= 0) continue;
       plate.hp = 0;
-      this.m.debris.launch(plate, dir, shatterChance);
+      this.m.debris.launch(plate, dir, shatterChance, undefined, speed);
     }
   }
 
@@ -2537,7 +2537,21 @@ export class DamageModel {
     let gibbed = false;
     let sliced = false;
 
-    if (e.boss && e.def.id === 'juggernaut' && d.source === 'ally_tiamat_rip') {
+    const nuclear = DevFlags.nukeBodies && d.source === 'nuke' && d.nukeBand && !e.isBoss && !e.boss && ctx.gore.nuclearDeath;
+    const priorCuts = e.char.severed.size;
+    const wouldGib = DevFlags.gibbing && !e.shieldPinned && (shatter || (blownUp && DevFlags.explosiveDeaths));
+    if (nuclear) {
+      // Style/streak credit follows the old damage roll. Cosmetic cuts are local to each screen.
+      gibbed = e.def.id !== 'drone' && wouldGib;
+      if (gibbed && !shatter && !e.machine) ctx.audio.play('gib_squelch', { position: e.center, pitchJitter: 0.1 });
+      if (d.nukeBand !== 'E') this.platesOff(e, d.dir, 0, d.nukeSpeed);
+      const detached = ctx.gore.nuclearDeath!(e.char, e.uid, d, e.machine);
+      if (e.def.id === 'drone') this.m.startCrash(e);
+      else if (!detached) {
+        if (d.nukeSpeed !== undefined) e.velocity.copy(d.dir).normalize().multiplyScalar(d.nukeSpeed);
+        this.ragdoll(e, d, force, undefined, true);
+      }
+    } else if (e.boss && e.def.id === 'juggernaut' && d.source === 'ally_tiamat_rip') {
       // TIAMAT overhead rip-in-half takedown: bisect the Juggernaut cleanly across the abdomen into two
       // violently separated ragdoll halves with ZERO boss_death stinger, ZERO slowmo, and ZERO delayed explosion.
       this.platesOff(e, d.dir, 1.0);
@@ -2566,7 +2580,7 @@ export class DamageModel {
     } else if (d.vaporize && !d.slicePlaneNormal && !shatter && ctx.gore.vaporize) {
       // A vaporizing cut (the energy blade) still cuts: its halves burn away (gore/sliced.ts), below.
       ctx.gore.vaporize(e.char, deathVelocity(e, _dying, this.w.now));
-    } else if (DevFlags.gibbing && !e.shieldPinned && (shatter || (blownUp && DevFlags.explosiveDeaths))) {
+    } else if (wouldGib) {
       gibbed = true;
       if (shatter) ctx.fx.sparks(e.center, _n.set(0, 1, 0), 40, 0xa0e8ff);
       else if (!e.def.machine) ctx.audio.play('gib_squelch', { position: e.center, pitchJitter: 0.1 });
@@ -2673,7 +2687,7 @@ export class DamageModel {
       gibbed,
       sliced,
       // A head swelling to burst is off as far as the kill is concerned (gore `headGoing`).
-      severedCount: e.char.severed.size + (ctx.gore.headGoing?.(e.char) ? 1 : 0),
+      severedCount: (nuclear ? priorCuts : e.char.severed.size) + (ctx.gore.headGoing?.(e.char) ? 1 : 0),
       playerAirborne: !ctx.player.grounded,
       playerSliding: ctx.player.sliding,
       playerWallRunning: ctx.player.wallRunning,
@@ -2950,6 +2964,7 @@ export class DamageModel {
       this.m.ragdollOptions.impulses![0]!.torque = undefined;
     }
     deathVelocity(e, this.m.ragdollOptions.velocity!, this.w.now);
+    if (d?.nukeSpeed) this.m.ragdollOptions.velocity!.copy(d.dir).setLength(d.nukeSpeed);
     // Every kick throws what it kills whole, as it throws the living (`spartaKick`, `kickedDown`): the owner's "we should be
     // able to kick dead ragdolls", plan 3.10. A kill in the air is thrown as the juggle would have thrown him.
     const cap = d && KICK_SOURCES.has(d.source) && !e.def.machine && !e.isBoss ? this.kickThrowOf(e, d, _kickThrow, true) : 0;

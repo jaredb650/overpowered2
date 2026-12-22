@@ -17,7 +17,7 @@ import { HEAT_BUCKLE, HEAT_RIM, HEAT_SCALES, heatEnabled } from './anatomy/heat'
 import { REOPEN_MASK, REOPEN_FINISH } from './anatomy/aging';
 import { CUT_PROGRESS, IMPRINT_BEGIN, IMPRINT_FIND, IMPRINT_FINISH } from './anatomy/identitySurface';
 import { CONTACT_FOLD, IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
-import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
+import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
 
 export { FIRE_REACH };
 
@@ -683,6 +683,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     // the burn walks out across the body from there with a ragged edge, and is whole by about 0.75. Without one (a
     // blast's burn, lava) it comes up through the noise everywhere at once, as it always did.
     vec4 fireAt = op2Extra(${EXTRA_FIRE});
+    vec2 blastWind = op2Extra(${EXTRA_BURN}).zw;
+    if (dot(blastWind,blastWind) > 0.25 && vapor == 0.0)
+      burn *= clamp(0.5 - 12.0 * (dot(vBind.xz,blastWind) + (grain - 0.5) * 0.09),0.0,1.0);
     if (fireAt.w > 0.5) n = n * 0.42 + clamp(distance(vBind, fireAt.xyz) / OP2_FIRE_REACH, 0.0, 1.0) * 0.72;
     ${BURN_SURFACE}
     ${HEAT_SCALES}

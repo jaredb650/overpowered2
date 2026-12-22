@@ -1,5 +1,7 @@
-import { MeshBasicMaterial, Vector3 } from 'three';
+import { Matrix4, MeshBasicMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { fitFor } from '../../../../gore/stumps';
+import { buildSideCrush, CRUSH_SOCKET } from '../../../../gore/stumps/sideCrush';
 import { armCheck } from '../armCheck';
 import fingerGun from './fingerGun';
 import handshake, { DROP, SLAP, TURNS, WHIRL, whirl } from './handshake';
@@ -22,6 +24,29 @@ describe('the three gags', () => {
     expect(whirl(WHIRL)).toBeCloseTo(-TURNS * 2 * Math.PI);
     expect(Number.isInteger(TURNS)).toBe(true);
     expect(SLAP + WHIRL).toBeLessThan(DROP);
+  });
+
+  it('the eye out of the crushed side is thrown outward by the spin and hangs from its stalk after it', () => {
+    const { head, eye } = buildSideCrush(fitFor('trooper', 1));
+    expect([...head.geometry.getAttribute('position').array].every(Number.isFinite)).toBe(true);
+    const at = new Vector3(), socket = new Vector3(), turn = new Matrix4(), up = new Vector3(0, 1.6, 0);
+    const out = () => { eye.tip(at); return Math.hypot(at.x, at.z); };
+    eye.stretch = 1.7;
+    let angle = 0, furthest = 0;
+    for (let i = 0; i < 90; i++) {
+      eye.update(turn.makeRotationY(angle -= 0.2).setPosition(up), 1 / 240, 0);
+      furthest = Math.max(furthest, out());
+    }
+    const seat = Math.hypot(CRUSH_SOCKET.x, CRUSH_SOCKET.z);
+    expect(furthest).toBeGreaterThan(seat + 0.03);
+    eye.stretch = 1.1;
+    for (let i = 0; i < 480; i++) eye.update(turn, 1 / 240, 0);
+    eye.tip(at);
+    socket.copy(CRUSH_SOCKET).applyMatrix4(turn);
+    expect(at.y).toBeLessThan(socket.y);
+    expect(at.distanceTo(socket)).toBeLessThan(0.16);
+    // Not in his skull.
+    expect(out()).toBeGreaterThan(0.06);
   });
 
   it('the cord is fast in the belly and the fist however far it is pulled, and hangs from the fist once it snaps', () => {

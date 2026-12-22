@@ -129,6 +129,7 @@ export const DevFlags = {
    * (`?burnlook=0`) is the look of 23 Nov to 2 Dec 2026: burnt through to a cream skeleton, orange ember triangles.
    */
   burnLook: on('burnlook'),
+  nukeBodies: on('nukebodies'),
   /**
    * The layer under the skin (gore overhaul 2, stage 1; characters/anatomy): the rebuilt inner body (bones that read,
    * shaped muscle, a skull with jaw and teeth, hands, feet), drawn at the next level of detail too, in a raw and a charred

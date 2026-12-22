@@ -90,6 +90,9 @@ const FOV_BACK = 0.2;
 const LOOK_HOLD = 0.15;
 /** How far from where the scene put the player counts as someone else moving them (a teleport): the scene gives way. */
 const MOVED_AWAY = 0.25;
+/** A lying man's head going away from the player (`keepReach`): how far before the player goes with it, and the most they go, metres. */
+const FOLLOW_SLACK = 0.12;
+const FOLLOW_MAX = 0.8;
 /** Bones whose jumps the metrics watch: head, chest, hips, both hands, both feet. */
 const WATCH: readonly number[] = [HB.head, HB.chest, HB.hips, HB.handL, HB.handR, HB.footL, HB.footR];
 /** Seconds he blends out of the pose he was in when a scene takes him. */
@@ -203,6 +206,9 @@ interface Run {
   /** Player feet at the start and the spot; the look at the start. */
   readonly from: THREE.Vector3;
   readonly spot: THREE.Vector3;
+  /** The spot as placed, and how far off a lying man's head may be before the player goes with it (`keepReach`). */
+  readonly spot0: THREE.Vector3;
+  reach: number;
   yaw0: number;
   pitch0: number;
   /** His feet at the start, where he is put (`victim`), and his yaw at the start. */
@@ -1485,7 +1491,7 @@ export class Executions {
     const keepBodyInPlace = !!landing || ragdoll || scene.ground !== undefined || scene.takedown === true || scene.behind === true;
     const run: Run = {
       scene, s, e, char: e.char, state, body, ragdoll, t: 0, prev: -1,
-      from: p.position.clone(), spot: at.spot.clone(), yaw0: p.yaw, pitch0: p.pitch,
+      from: p.position.clone(), spot: at.spot.clone(), spot0: at.spot.clone(), reach: NaN, yaw0: p.yaw, pitch0: p.pitch,
       vFrom: e.position.clone(), vAt: keepBodyInPlace ? e.position.clone() : at.victim.clone(), vYaw0: e.yaw,
       vYaw: keepBodyInPlace || scene.approach ? e.yaw : Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
       carried: p.position.clone(), aimYaw: p.yaw, aimPitch: p.pitch, fatal: false, killed: false, drawn: false, freed: false, postureKey: -2,
@@ -1531,6 +1537,8 @@ export class Executions {
     mh?.setBladeProp?.(run.bladeProp);
     mh?.setKatana?.({ energy: run.energy });
     ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
+    // He lies where he fell, and nobody else's blast takes him from under the boot (`release` lets him go).
+    if (ragdoll) ctx.gore.holdDown?.(e.char, true);
     if (scene.fours) {
       run.fours = new FoursPlayback(run.api, scene.fours, at.yaw, run.energy);
       run.vYaw = run.fours.yaw;
@@ -1617,6 +1625,7 @@ export class Executions {
     }
 
     // The player: along the glide, the eye lowered by the framing and the camera keys, turned to aim at the point on him.
+    if (run.ragdoll && !run.killed && run.e.alive) this.keepReach(run);
     this.carryPoint(run, t, _a);
     p.carry(_a);
     run.carried.copy(_a);
@@ -1794,8 +1803,7 @@ export class Executions {
    */
   private groundContactValid(run: Run): boolean {
     const { ctx } = this.w;
-    const anchor = run.scene.ground?.anchor ?? 'head';
-    const head = anchor === 'head' ? (this.headWorldOf(run.e, _h) ?? run.e.center) : victimPoint(run.char, anchor, undefined, _h);
+    const head = this.groundPoint(run);
     const down = ctx.gore.downed?.(run.char) ?? null;
     if (down) {
       if (down.landed === false) return false;
@@ -1808,6 +1816,27 @@ export class Executions {
     const dist = _b.length();
     if (dist > 0.12 && ctx.physics.raycastInto(ctx.player.eye, _b.divideScalar(dist), dist - 0.08, CG.World, _ray)) return false;
     return true;
+  }
+
+  /** The scene's point on a man lying down, live. */
+  private groundPoint(run: Run): THREE.Vector3 {
+    const anchor = run.scene.ground?.anchor ?? 'head';
+    return anchor === 'head' ? (this.headWorldOf(run.e, _h) ?? run.e.center) : victimPoint(run.char, anchor, undefined, _h);
+  }
+
+  /**
+   * Caught propped on its arms, a body topples and its head comes down up to half a metre further off: the player's spot goes
+   * with it, `FOLLOW_MAX` at most, and never into a wall or over an edge. A body lying still moves nothing.
+   */
+  private keepReach(run: Run): void {
+    const head = this.groundPoint(run);
+    const flat = Math.hypot(head.x - run.spot.x, head.z - run.spot.z);
+    if (Number.isNaN(run.reach)) run.reach = flat + FOLLOW_SLACK;
+    if (flat <= run.reach) return;
+    const k = 1 - run.reach / flat;
+    _b.set(run.spot.x + (head.x - run.spot.x) * k, run.spot.y, run.spot.z + (head.z - run.spot.z) * k);
+    if (Math.hypot(_b.x - run.spot0.x, _b.z - run.spot0.z) > FOLLOW_MAX) return;
+    if (this.hasFloorSupport(_b, 0.35) && !playerBlocked(this.w.ctx.physics, _b)) run.spot.copy(_b);
   }
 
   /**
@@ -2219,6 +2248,7 @@ export class Executions {
     if (run.holding && run.limb) this.w.ctx.gore.holdPart?.(run.limb, null);
     run.holding = false;
     run.s.executing = null;
+    if (run.ragdoll) this.w.ctx.gore.holdDown?.(run.char, false);
     // Killed, and alive again: the pool has given the body to someone new.
     if (!e.alive || run.killed) return;
     e.scriptedNpc = e.carried = e.pinned = false;

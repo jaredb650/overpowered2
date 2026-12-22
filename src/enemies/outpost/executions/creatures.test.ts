@@ -40,8 +40,10 @@ function character(id: EnemyId): CharacterInstance {
 function game(contract: 'sump' | 'sump_works' | 'crucible') {
   Object.assign(ACTIVE, pickContract(contract, null));
   let down = false;
+  const body = { led: false, standing: false, landed: true, groundY: 0 };
+  const holdDown = vi.fn();
   const gore = new Proxy({ owns: () => false, wound: () => false, sever: () => null, handedBack: () => null, rising: () => false,
-    downed: () => (down ? { led: false, standing: false, landed: true, groundY: 0 } : null) } as Record<string, unknown>,
+    downed: () => (down ? body : null), holdDown } as Record<string, unknown>,
   { get: (t, k: string) => (t[k] ??= vi.fn(() => null)) });
   const explode = vi.fn();
   const ray = (o: THREE.Vector3, d: THREE.Vector3, max: number, _m: number, out: { distance: number; point: THREE.Vector3 }) => {
@@ -114,7 +116,7 @@ function game(contract: 'sump' | 'sump_works' | 'crucible') {
       e.char.root.updateMatrixWorld(true);
     }
   };
-  return { ctx, manager, x, player, weapons, hands, spawn, run, explode, lie };
+  return { ctx, manager, x, player, weapons, hands, spawn, run, explode, lie, body, holdDown };
 }
 
 const saved = { ...ACTIVE };
@@ -235,5 +237,52 @@ describe('executions on creatures', () => {
     // Caught in the blast of someone else's execution.
     kill('execute_grenade', false);
     expect(g.explode).toHaveBeenCalledTimes(2);
+  });
+
+  /** A stomp on a lurker whose head goes `metres` away from the player, evenly, before the boot lands. */
+  const topple = (metres: number) => {
+    const e = g.spawn('lurker');
+    e.health = e.maxHealth * 0.5;
+    g.lie();
+    g.run(0.2);
+    expect(g.x.startOn(standIn(e), 'stomp')).toBe(true);
+    g.run(1 / 60);
+    const head = e.char.bones[HB.head]!.getWorldPosition(new THREE.Vector3());
+    const off = head.sub(g.player.position).setY(0).normalize().multiplyScalar(metres / 18);
+    const from = g.player.position.clone();
+    for (let i = 0; i < 18 && executingOn(e); i++) {
+      e.char.root.position.add(off);
+      e.char.root.updateMatrixWorld(true);
+      g.run(1 / 60);
+    }
+    g.run(0.8);
+    return { e, went: g.player.position.distanceTo(from) };
+  };
+
+  it('goes with a head that topples away, and still lets a body go that leaves for good', () => {
+    const near = topple(0.85);
+    expect(near.e.alive).toBe(false);
+    expect(g.player.health).toBeGreaterThan(40);
+    g = game('sump');
+    const far = topple(3);
+    expect(far.e.alive).toBe(true);
+    expect(g.player.health).toBe(40);
+  });
+
+  it('has hold of a body on the floor for its scene, and lets go of it when the body falls away all the same', () => {
+    const e = g.spawn('lurker');
+    e.health = e.maxHealth * 0.5;
+    g.lie();
+    g.run(0.2);
+    expect(g.holdDown).not.toHaveBeenCalled();
+    expect(g.x.startOn(standIn(e), 'stomp')).toBe(true);
+    expect(g.holdDown.mock.calls).toEqual([[e.char, true]]);
+    // Off a ledge: no floor under it. No kill, no reward, its own again.
+    g.body.landed = false;
+    g.run(0.05);
+    expect(executingOn(e)).toBe(false);
+    expect(e.alive).toBe(true);
+    expect(g.player.health).toBe(40);
+    expect(g.holdDown).toHaveBeenLastCalledWith(e.char, false);
   });
 });

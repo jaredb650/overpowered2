@@ -1,21 +1,25 @@
 /** Severance Package. The player offers a hand, he takes it, they shake on it, and the player keeps the arm. Then he is
- * slapped with it so hard that his head goes round three times. The handshake is never let go: his hand stays in the
+ * hit with it so hard that the side of his head caves in and it goes round three times, the eye on that side out on its
+ * stalk and the blood thrown off in a ring. The handshake is never let go: his hand stays in the
  * player's from the clasp to the toss, first with his whole arm on it (gore's `breaks.arm`), then with the torn-off one. */
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import type { BreakGore } from '../../../../gore/breaks';
+import type { FacialTrauma } from '../../../../gore/facialTrauma';
 import type { LimpArm } from '../../../../gore/limpArm';
+import { fitFor } from '../../../../gore/stumps';
+import { buildSideCrush, CRUSH_AT } from '../../../../gore/stumps/sideCrush';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
 import { packPose } from '../../../../weapons/viewmodels/arms';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { ROOT_STILL, type ExecScene, type SceneApi, type V3 } from '../scene';
-import { guard, low, on, slack, stripHelmet, view } from './backhand';
+import { guard, low, on, patchOf, slack, stripHelmet, view } from './backhand';
 import { looseLive, looseOf, palmWorld, quatNear } from './headRip';
 
 /** He starts to reach; the hands meet; the arm comes off; it lands on his face; it is thrown away; he goes down. */
-export const OFFER = 0.4, CLASP = 0.58, YANK = 1.2, SLAP = 1.7, TOSS = 2.0, DROP = 2.2;
+export const OFFER = 0.38, CLASP = 0.56, YANK = 1.12, SLAP = 1.54, TOSS = 1.86, DROP = 2.22;
 /** Whole turns of his head, and the seconds they take. A whole number: his ragdoll starts from a neck facing forward. */
-export const TURNS = 3, WHIRL = 0.42;
+export const TURNS = 3, WHIRL = 0.64;
 
 const shake = packPose({
   thumb: [0.55, 0.3, 0.4, 0.25], index: [0.42, 0.62, 0.42, 0.04], middle: [0.5, 0.7, 0.45, 0],
@@ -29,6 +33,7 @@ const crush = packPose({
 interface Held {
   arm: LimpArm | null; from: Vector3; along: Vector3; end: Vector3; last: Vector3; palm: Vector3; vel: Vector3;
   torn: boolean; gone: boolean; neck: Quaternion; head: Quaternion; neckOut: Quaternion; headOut: Quaternion; turned: boolean;
+  crush: ReturnType<typeof buildSideCrush> | null; hit: boolean; hung: boolean; turn: number; lens: boolean;
 }
 const runs = new WeakMap<SceneApi, Held>();
 const breaksOf = (api: SceneApi): BreakGore | undefined => (api.ctx.gore as unknown as { breaks?: BreakGore }).breaks;
@@ -75,9 +80,24 @@ function wield(api: SceneApi, s: Held, t: number, dt: number): void {
   // Never into the lens.
   const eye = api.ctx.player.eye;
   if (s.end.distanceTo(eye) < 0.3) s.end.sub(eye).setLength(0.3).add(eye);
-  s.end.sub(E).setLength(l1).add(E);
-  layBone(fore, v.copy(D).negate(), DOWN, qFore);
-  layBone(upper, v.subVectors(E, s.end).normalize(), DOWN, qUpper);
+  // Nor through him: laid over his chest and across his face, on the player's side of both.
+  outside(api, E);
+  D.subVectors(E, W).normalize();
+  E.copy(W).addScaledVector(D, l2);
+  for (let i = 0; i < 3; i++) {
+    outside(api, s.end);
+    s.end.sub(E).setLength(l1).add(E);
+    v.lerpVectors(E, s.end, 0.5);
+    outside(api, a.copy(v));
+    s.end.addScaledVector(a.sub(v), 2);
+  }
+  // His elbow bends so far and no further, and is not wrung: the upper arm's back follows the forearm's round the bend.
+  v.subVectors(s.end, E).normalize();
+  const bent = v.angleTo(D);
+  if (bent > BEND) v.lerpVectors(D, v, BEND / bent).normalize();
+  s.end.copy(E).addScaledVector(v, l1);
+  layBone(fore, a2.copy(D).negate(), DOWN, qFore);
+  layBone(upper, v.negate(), DOWN.applyQuaternion(qs.setFromUnitVectors(a2, v)), qUpper);
   api.holdLimb(api.toView(E, v));
   const loose = looseOf(api);
   if (!looseLive(loose) || !loose.rag?.partFor) return;
@@ -95,6 +115,31 @@ function wield(api: SceneApi, s: Held, t: number, dt: number): void {
   loose.rag.poseFresh = false;
   loose.rag.drive?.();
 }
+
+/** Moves `p` off his trunk and his head, toward the player. */
+function outside(api: SceneApi, p: Vector3): void {
+  const k = api.char.rig.height / 1.85, bones = api.char.bones;
+  const hips = bones[HB.hips], neck = bones[HB.neck], head = bones[HB.head];
+  if (!hips || !neck || !head) return;
+  g0.setFromMatrixPosition(hips.matrixWorld);
+  g1.setFromMatrixPosition(neck.matrixWorld).sub(g0);
+  g0.addScaledVector(g1, Math.min(1, Math.max(0, g2.subVectors(p, g0).dot(g1) / g1.lengthSq())));
+  off(api, p, g0, TRUNK * k);
+  off(api, p, head.localToWorld(g0.set(0, 0.09 * k, 0)), SKULL * k);
+}
+function off(api: SceneApi, p: Vector3, from: Vector3, r: number): void {
+  g1.subVectors(p, from);
+  if (g1.lengthSq() >= r * r) return;
+  // Along the way to the player until it is on the round of it.
+  g2.subVectors(api.ctx.player.eye, from).setY(0).normalize();
+  const along = g1.dot(g2);
+  p.addScaledVector(g2, Math.sqrt(along * along + r * r - g1.lengthSq()) - along);
+}
+/** Half his chest with its plate, and his head, each with half the thickness of an arm (metres on a 1.85 m man). */
+const TRUNK = 0.235, SKULL = 0.135;
+/** The furthest the torn arm's elbow bends, radians. */
+const BEND = 1.5;
+const a2 = new Vector3(), g0 = new Vector3(), g1 = new Vector3(), g2 = new Vector3();
 
 function toss(api: SceneApi, s: Held): void {
   if (!s.torn || s.gone) return;
@@ -142,8 +187,56 @@ function turnHead(api: SceneApi, s: Held, t: number): void {
   neck.updateMatrixWorld(true);
 }
 
+/**
+ * His crushed head this frame: the eye out on its stalk and the blood coming off the wound, each at the speed it is being
+ * carried round. The turn since the last frame is up to a radian, so both are followed round it and not cut across.
+ */
+function fling(api: SceneApi, s: Held, t: number, dt: number): void {
+  if (!s.crush || dt <= 0) return;
+  const { head, eye } = s.crush, { fx } = api.ctx;
+  const bone = api.char.bones[HB.head]!;
+  head.updateWorldMatrix(true, false);
+  const turn = whirl(t - SLAP), swept = turn - s.turn, rate = swept / dt;
+  s.turn = turn;
+  up2.set(0, 1, 0).transformDirection(bone.matrixWorld);
+  c0.setFromMatrixPosition(bone.matrixWorld);
+  eye.stretch = 1.1 + 0.6 * Math.min(1, Math.abs(rate) / 50);
+  const n = Math.max(1, Math.ceil(Math.abs(swept) / 0.055));
+  for (let i = 1; i <= n; i++) {
+    // Where it was `back` radians ago.
+    const back = swept * (i / n - 1);
+    m1.makeRotationAxis(up2, back).setPosition(v.copy(c0).applyAxisAngle(up2, back).negate().add(c0));
+    m0.multiplyMatrices(m1, head.matrixWorld);
+    eye.update(m0, dt / n, api.enemy.position.y);
+    if (Math.abs(swept) < 0.04) continue;
+    for (let j = 0; j < 2; j++) {
+      // Off the rim of the wound, and every third drop off the eye, which is further out and so faster.
+      if (j && i % 2) continue;
+      if (j) eye.tip(a);
+      else a.copy(CRUSH_AT).multiplyScalar(1.12).add(b.set(0, 0.07 * (Math.random() - 0.5), 0.05 * (Math.random() - 0.5))).applyMatrix4(m0);
+      b.subVectors(a, c0);
+      v.copy(up2).multiplyScalar(rate).cross(b).multiplyScalar(0.4 + 0.45 * Math.random()).addScaledVector(b, 3);
+      v.y += 0.2 + 1.1 * Math.random();
+      fx.bloodJetDrop?.(a, v, 0.6 + Math.random(), api.enemy.position.y);
+    }
+  }
+  // One of them finds the lens.
+  if (!s.lens && t > SLAP + 0.12) {
+    s.lens = true;
+    fx.lensBlood(0.3);
+  }
+}
+const up2 = new Vector3(), c0 = new Vector3();
+
+/** The eye is gore's from here: it swings on as he falls. */
+function letGo(api: SceneApi, s: Held): void {
+  if (!s.crush) return;
+  if (s.hit && !s.hung) (api.ctx.gore as unknown as { faces?: FacialTrauma }).faces?.hang(api.char, s.crush.head, s.crush.eye);
+  s.hung = true;
+}
+
 // Across the view, so that both hands are seen in it: his on the near side, in the player's palm.
-const offered: V3 = [0.045, -0.165, -0.4];
+const offered: V3 = [0.005, -0.165, -0.4];
 const flat: V3 = [-0.76, 0, 0.65], ahead: V3 = [-0.65, 0.05, -0.76];
 
 const handshake: ExecScene = {
@@ -156,43 +249,46 @@ const handshake: ExecScene = {
   // A Brute's hand hangs under the edge of the screen, and the shake is the joke.
   allowed: f => f.headWhole && f.armL && f.type !== 'brute',
   steps: [
-    { t: 0, fwd: -0.06, right: 0 }, { t: CLASP, fwd: -0.1, right: 0 }, { t: YANK - 0.1, fwd: -0.04, right: 0, hold: true },
-    { t: YANK + 0.07, fwd: -0.12, right: 0.03 }, { t: 1.5, fwd: -0.14, right: 0.05, hold: true },
-    { t: SLAP, fwd: 0.04, right: 0 }, { t: SLAP + 0.12, fwd: 0.05, right: -0.03, hold: true }, { t: 2.38, fwd: -0.16, right: 0 },
+    // A step back to shake: at arm's length his forearm is in front of him and not in his chest.
+    { t: 0, fwd: -0.1, right: 0 }, { t: CLASP - 0.06, fwd: -0.27, right: 0 }, { t: 0.92, fwd: -0.225, right: 0 }, { t: YANK - 0.06, fwd: -0.17, right: 0, hold: true },
+    { t: YANK + 0.07, fwd: -0.24, right: 0.03 }, { t: 1.36, fwd: -0.24, right: 0.05, hold: true },
+    { t: SLAP, fwd: -0.06, right: 0 },
+    // In for a look.
+    { t: SLAP + 0.24, fwd: 0.1, right: 0 }, { t: 2.12, fwd: 0.12, right: 0, hold: true }, { t: 2.38, fwd: -0.16, right: 0 },
   ],
   camera: [
     { t: 0 }, { t: 0.22, level: 0.85, pitch: -0.2 }, { t: CLASP, level: 0.85, pitch: -0.27, yaw: 0.02 },
     // The view nods along with the shake.
-    { t: 0.67, level: 0.85, pitch: -0.29, yaw: 0.03 }, { t: 0.78, level: 0.85, pitch: -0.25, yaw: 0.03 }, { t: 0.89, level: 0.85, pitch: -0.285, yaw: 0.03 },
-    { t: 1, level: 0.85, pitch: -0.245, yaw: 0.03 }, { t: YANK - 0.06, level: 0.85, pitch: -0.25, yaw: 0.04 },
-    { t: YANK + 0.06, level: 0.82, pitch: -0.1, yaw: -0.13 }, { t: 1.36, level: 0.85, pitch: -0.05, yaw: -0.09 },
-    { t: 1.57, level: 0.85, pitch: 0, yaw: -0.15 }, { t: SLAP, level: 0.85, pitch: -0.03, yaw: 0 },
-    { t: SLAP + 0.08, level: 0.85, pitch: -0.05, yaw: 0.12 }, { t: 1.95, level: 0.86, pitch: -0.05, yaw: 0.02 },
-    { t: DROP, level: 0.8, pitch: -0.09 }, { t: 2.34, level: 0.4, pitch: -0.2, free: 1 }, { t: 2.4, free: 1 },
+    { t: 0.65, level: 0.85, pitch: -0.29, yaw: 0.03 }, { t: 0.75, level: 0.85, pitch: -0.25, yaw: 0.03 }, { t: 0.85, level: 0.85, pitch: -0.285, yaw: 0.03 },
+    { t: 0.95, level: 0.85, pitch: -0.245, yaw: 0.03 }, { t: YANK - 0.06, level: 0.85, pitch: -0.25, yaw: 0.04 },
+    { t: YANK + 0.06, level: 0.82, pitch: -0.1, yaw: -0.13 }, { t: 1.26, level: 0.85, pitch: -0.05, yaw: -0.09 },
+    { t: 1.43, level: 0.85, pitch: 0, yaw: -0.15 }, { t: SLAP, level: 0.85, pitch: -0.03, yaw: 0 },
+    { t: SLAP + 0.08, level: 0.85, pitch: -0.05, yaw: 0.07 }, { t: 1.78, level: 0.86, pitch: -0.02, yaw: 0 },
+    { t: DROP, level: 0.8, pitch: -0.05 }, { t: 2.34, level: 0.4, pitch: -0.2, free: 1 }, { t: 2.4, free: 1 },
   ],
   left: [
-    low(0, -1), low(0.86, -1),
+    low(0, -1), low(0.78, -1),
     // A friendly hand on the shoulder, which turns out to be there to push.
-    on(1.04, 'shoulderR', [0.015, 0.05, 0.075], [0.15, -0.35, -0.92], [0.1, 0.92, -0.37], HANDS.relaxed),
+    on(0.97, 'shoulderR', [0.015, 0.05, 0.075], [0.15, -0.35, -0.92], [0.1, 0.92, -0.37], HANDS.relaxed),
     on(YANK - 0.05, 'shoulderR', [0.015, 0.045, 0.07], [0.15, -0.3, -0.94], [0.1, 0.93, -0.35], HANDS.foregrip, true),
     on(YANK, 'shoulderR', [0.015, 0.045, 0.07], [0.15, -0.3, -0.94], [0.1, 0.93, -0.35], HANDS.foregrip),
     view(YANK + 0.07, [-0.21, -0.12, -0.5], [0.3, -0.1, -0.95], [0.15, 0.9, -0.4], HANDS.open),
-    low(1.52, -1),
+    low(1.42, -1),
   ],
   right: [
     low(0, 1),
     view(0.24, offered, flat, ahead, HANDS.open, true), view(CLASP - 0.06, offered, flat, ahead, HANDS.open, true),
-    view(CLASP, [0.035, -0.165, -0.42], flat, ahead, shake),
-    view(0.68, [0.035, -0.225, -0.41], flat, [-0.64, -0.12, -0.76], shake), view(0.79, [0.035, -0.105, -0.415], flat, [-0.64, 0.2, -0.74], shake),
-    view(0.9, [0.035, -0.225, -0.41], flat, [-0.64, -0.12, -0.76], shake), view(1.01, [0.035, -0.115, -0.415], flat, [-0.64, 0.16, -0.75], shake),
+    view(CLASP, [0, -0.165, -0.42], flat, ahead, shake),
+    view(0.66, [0, -0.225, -0.41], flat, [-0.64, -0.12, -0.76], shake), view(0.76, [0, -0.105, -0.415], flat, [-0.64, 0.2, -0.74], shake),
+    view(0.86, [0, -0.225, -0.41], flat, [-0.64, -0.12, -0.76], shake), view(0.96, [0, -0.115, -0.4], flat, [-0.64, 0.16, -0.75], shake),
     // It goes on a little too long, and tightens.
-    view(YANK - 0.08, [0.02, -0.16, -0.43], flat, ahead, crush, true),
-    view(YANK, [0.12, -0.14, -0.36], [-0.86, 0, 0.5], [-0.5, 0.08, -0.86], crush),
+    view(YANK - 0.08, [0.01, -0.16, -0.36], flat, ahead, crush, true),
+    view(YANK, [0.12, -0.14, -0.33], [-0.86, 0, 0.5], [-0.5, 0.08, -0.86], crush),
     view(YANK + 0.08, [0.27, -0.12, -0.26], [-1, 0.05, 0.05], [-0.22, 0.3, -0.93], crush),
     // Held up and looked at.
-    view(1.4, [0.2, -0.13, -0.37], [-0.97, 0.12, -0.15], [-0.05, 0.86, -0.5], crush),
-    view(1.47, [0.21, -0.12, -0.365], [-0.97, 0.12, -0.12], [0, 0.88, -0.47], crush),
-    view(1.6, [0.35, 0.02, -0.28], [-0.8, 0.55, -0.1], [0.55, 0.72, -0.42], crush, true),
+    view(1.29, [0.2, -0.13, -0.37], [-0.97, 0.12, -0.15], [-0.05, 0.86, -0.5], crush),
+    view(1.34, [0.21, -0.12, -0.365], [-0.97, 0.12, -0.12], [0, 0.88, -0.47], crush),
+    view(1.45, [0.35, 0.02, -0.28], [-0.8, 0.55, -0.1], [0.55, 0.72, -0.42], crush, true),
     view(SLAP, [0.2, -0.05, -0.38], [-0.9, 0.05, 0.42], [-0.42, 0.14, -0.9], crush),
     view(SLAP + 0.065, [-0.06, -0.08, -0.42], [-0.4, -0.05, 0.92], [-0.92, 0.04, -0.4], crush),
     view(SLAP + 0.16, [-0.16, -0.13, -0.38], [-0.3, -0.15, 0.94], [-0.93, 0.16, -0.32], crush, true),
@@ -205,22 +301,22 @@ const handshake: ExecScene = {
     // Down at the hand, up at the player, down again.
     { t: 0.3, shape: { ...guard, y: -0.2, head: 0.3, tremble: 0.6 }, rate: 16 },
     { t: CLASP, shape: { ...slack, head: 0.24, bend: 0.06 }, rate: 12, pull: 0.02 },
-    { t: 0.68, shape: { ...slack, head: 0.3, bend: 0.09 }, rate: 20, pull: 0.02 }, { t: 0.79, shape: { ...slack, head: -0.06, bend: 0.02 }, rate: 20, pull: 0.02 },
-    { t: 0.9, shape: { ...slack, head: 0.28, bend: 0.09 }, rate: 20, pull: 0.02 }, { t: 1.01, shape: { ...slack, head: -0.04, bend: 0.02 }, rate: 20, pull: 0.02 },
+    { t: 0.66, shape: { ...slack, head: 0.3, bend: 0.09 }, rate: 20, pull: 0.02 }, { t: 0.76, shape: { ...slack, head: -0.06, bend: 0.02 }, rate: 20, pull: 0.02 },
+    { t: 0.86, shape: { ...slack, head: 0.28, bend: 0.09 }, rate: 20, pull: 0.02 }, { t: 0.96, shape: { ...slack, head: -0.04, bend: 0.02 }, rate: 20, pull: 0.02 },
     { t: YANK - 0.07, shape: { ...slack, head: 0.36, bend: 0.1, tremble: 1.5, quake: 0.5 }, rate: 22, pull: 0.03 },
     { t: YANK, shape: { ...slack, head: -0.35, bend: 0.12, roll: 0.22, x: 0.5, y: 0 }, rate: 40, pull: 0.09, yaw: 0.16 },
     { t: YANK + 0.12, shape: { ...slack, head: -0.3, bend: -0.2, roll: -0.12, x: 0.5, y: 0.1, z: 0.2, tremble: 2 }, rate: 24, pull: -0.07, yaw: -0.05 },
     // Where it was.
-    { t: 1.42, shape: { ...slack, head: 0.3, turn: -1, roll: 0.05, x: 0.2, y: 0.1, z: 0.35, tremble: 2.4, breath: 2 }, rate: 15, pull: -0.04, yaw: 0 },
-    { t: 1.6, shape: { ...slack, head: -0.1, turn: 0.12, y: 0.2, z: 0.35, tremble: 2.4, breath: 2 }, rate: 22, pull: -0.02 },
+    { t: 1.3, shape: { ...slack, head: 0.3, turn: -1, roll: 0.05, x: 0.2, y: 0.1, z: 0.35, tremble: 2.4, breath: 2 }, rate: 15, pull: -0.04, yaw: 0 },
+    { t: 1.44, shape: { ...slack, head: -0.1, turn: 0.12, y: 0.2, z: 0.35, tremble: 2.4, breath: 2 }, rate: 22, pull: -0.02 },
     { t: SLAP, shape: { ...slack, roll: 0.3, bend: -0.05, x: 0.5, y: -0.1 }, rate: 46, pull: -0.02, yaw: -0.12 },
     { t: SLAP + 0.12, shape: { ...slack, roll: 0.16, x: 0.55, y: -0.05, bend: 0.03 }, rate: 18, pull: -0.05, yaw: -0.24 },
-    { t: 1.98, shape: { ...slack, roll: -0.08, bend: 0.05 }, rate: 10, pull: -0.04, yaw: -0.1 },
+    { t: 1.9, shape: { ...slack, roll: -0.08, bend: 0.05 }, rate: 10, pull: -0.04, yaw: -0.1 },
     { t: DROP - ROOT_STILL, shape: { ...slack, roll: 0.12, bend: 0.1, head: 0.1 }, rate: 10, pull: -0.04, yaw: -0.06 },
   ],
   cues: [
     { t: CLASP, sound: 'gear_rustle', at: 'wristR' }, { t: CLASP, sound: 'hit_punch', at: 'wristR', volume: 0.22, pitch: 1.5 },
-    { t: 0.68, sound: 'gear_rustle', at: 'wristR', volume: 0.5 }, { t: 0.9, sound: 'gear_rustle', at: 'wristR', volume: 0.5 },
+    { t: 0.66, sound: 'gear_rustle', at: 'wristR', volume: 0.5 }, { t: 0.86, sound: 'gear_rustle', at: 'wristR', volume: 0.5 },
     { t: YANK - 0.13, sound: 'bone_crack', at: 'wristR', volume: 0.6, pitch: 1.3 }, { t: YANK - 0.1, sound: 'exec_spear_pull' },
     { t: YANK, call: 'tear' }, { t: YANK, sound: 'limb_rip', at: 'shoulderR' }, { t: YANK, sound: 'exec_head_pop', at: 'shoulderR', pitch: 0.85 },
     { t: YANK, shake: 0.4 }, { t: YANK, fov: [-4, 0.2] }, { t: YANK, blood: 'shoulderR', amount: 1.4, dir: [-0.4, 0.3, 0.9] },
@@ -228,15 +324,17 @@ const handshake: ExecScene = {
     { t: SLAP - 0.09, sound: 'exec_spear_face_woosh', pitch: 0.9 }, { t: SLAP, call: 'slap' },
     { t: SLAP, sound: 'wet_slap', at: 'head' }, { t: SLAP, sound: 'fist_heavy', at: 'head', pitch: 1.15 },
     { t: SLAP, sound: 'exec_neck_snap', at: 'head' }, { t: SLAP, shake: 0.42 }, { t: SLAP, fov: [-4, 0.18] },
-    { t: SLAP, blood: 'chin', amount: 1, dir: [-1, 0.25, 0.1] },
+    { t: SLAP, blood: 'head', amount: 1.2, dir: [-1, 0.25, 0.1] }, { t: SLAP, sound: 'exec_spear_face_burst', at: 'head', volume: 0.7 },
     // One crack a turn, running down.
-    { t: SLAP + 0.077, sound: 'bone_crack', at: 'head', pitch: 1.35 }, { t: SLAP + 0.177, sound: 'bone_crack', at: 'head', pitch: 1.15 },
+    { t: SLAP + 0.117, sound: 'bone_crack', at: 'head', pitch: 1.35 }, { t: SLAP + 0.27, sound: 'bone_crack', at: 'head', pitch: 1.15 },
     { t: TOSS, call: 'toss' }, { t: TOSS, sound: 'gear_rustle', at: 'player', volume: 0.6 },
     { t: SLAP + WHIRL, sound: 'bone_crack', at: 'head', pitch: 0.9 },
   ],
   hooks: {
     begin(api) {
+      const fit = fitFor(api.char.archetype, api.char.rig.height / 1.85);
       runs.set(api, {
+        crush: api.char.standIn ? buildSideCrush(fit, patchOf(api), api.char) : null, hit: false, hung: false, turn: 0, lens: false,
         arm: null, from: new Vector3(), along: new Vector3(), end: new Vector3(), last: new Vector3(), palm: new Vector3(), vel: new Vector3(),
         torn: false, gone: false, neck: new Quaternion(), head: new Quaternion(), neckOut: new Quaternion(), headOut: new Quaternion(), turned: false,
       });
@@ -259,6 +357,14 @@ const handshake: ExecScene = {
       } else if (name === 'slap') {
         api.silence?.();
         stripHelmet(api);
+        if (!s.crush) return;
+        const { char } = api;
+        char.fold?.(HB.neck);
+        char.standIn?.(HB.head, s.crush.head, true);
+        s.hit = true;
+        const out = api.bodyDir([0.9, 0.1, 0.4], a).normalize(), at = api.point('head', b).addScaledVector(out, 0.07);
+        api.ctx.gore.bleedWound?.(char, HB.head, at, 2, { normal: out, zone: 'sideCrush', duration: 6 });
+        api.ctx.fx.boneFlecks?.(at, out, 9);
       } else if (name === 'toss') toss(api, s);
     },
     frame(api, t, dt) {
@@ -271,7 +377,8 @@ const handshake: ExecScene = {
         }
         if (s.arm) {
           clasp(api);
-          s.arm.pole.set(0, -1, 0).addScaledVector(DOWN, 0.4);
+          // His elbow down and out from his side.
+          api.bodyDir([-0.75, -0.65, 0], s.arm.pole).normalize();
           s.arm.grip(v.lerpVectors(s.from, W, inOut(seg(t, OFFER, CLASP))));
           s.arm.update(dt);
         }
@@ -279,6 +386,11 @@ const handshake: ExecScene = {
       if (s.torn && !s.gone) wield(api, s, t, dt);
       if (t >= SLAP && api.enemy.alive) turnHead(api, s, t);
       else unturn(api, s);
+      if (s.hit && !s.hung) fling(api, s, t, dt);
+    },
+    killed(api) {
+      const s = runs.get(api);
+      if (s) letGo(api, s);
     },
     abort(api) {
       const s = runs.get(api);
@@ -291,6 +403,7 @@ const handshake: ExecScene = {
       if (!s) return;
       if (s.arm) breaksOf(api)?.drop(s.arm);
       toss(api, s);
+      letGo(api, s);
       runs.delete(api);
     },
   },

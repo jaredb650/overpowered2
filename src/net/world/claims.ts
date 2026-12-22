@@ -28,7 +28,7 @@ import type { Replicas } from './replicas';
 import type { Targeting } from './targeting';
 import { VehicleHits } from './vehicleHits';
 import type { Vehicles } from './vehicles';
-import { packNack, packSurface, unpackSurface, type NackReason, type WireNack } from './hitWire';
+import { nuclearBand, packNack, packSurface, unpackSurface, type NackReason, type WireNack } from './hitWire';
 import { ENEMY_IDS, packDamage, REGIONS, validVec, type Vec, type WireDamage } from './wire';
 
 /**
@@ -105,6 +105,7 @@ export function claimedDamage(wire: unknown): DamageInfo | null {
     if (!bayonet || (d.source === 'furrow' && d.type === 'slash')) d.trick = w.trick;
   }
   if (w.throughWall === true) d.throughWall = true;
+  nuclearBand(d, w.nukeBand, w.nukeSpeed, w.nukeStand);
   if (w.gib === true) d.gib = true;
   if (w.pierces === true) d.pierces = true;
   if (w.armorPiercing === true) d.armorPiercing = true;

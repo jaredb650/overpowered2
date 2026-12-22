@@ -2638,6 +2638,16 @@ The hand opens across the body, winds past the left shoulder and cuts back throu
 On each blow the player shifts weight before the hand reverses and keeps moving through contact.
 The severed head carries the last facial damage with it. Control returns at 2.4 s.
 
+Each punch sends a short `bloodPunch` puff and droplets past the cheek. The first leaves one bloodshot eye.
+`FaceBlood` tracks the age of each wound in head space. The first stain keeps spreading down the mask
+when the second face takes over, and drops fall from the lower edge. In the knee execution the punch
+starts both wounds at once. The swinging eyes keep their own material.
+
+At the cut, `bloodChop` opens a splash behind the collar and fans drops along the hand. The scene sets
+the launch speed. `Gore.backhandChop` starts the head tumbling sideways at 24 rad/s. The cut leads
+and the crown rolls back against the strike. A 0.78 s jet on the loose neck replaces the straight trail.
+`SpurtField` interpolates its direction between frames to keep the coil round even at low frame rates.
+
 The sandbox id remains `backhand`. This is an ordinary front-facing execution for standing and kneeling
 targets with an intact head. Dedicated weapon scenes retain their usual priority.
 
@@ -2659,18 +2669,30 @@ head. At 1.2 s the thumb drops and it goes off with the Ultramag's report, a rea
 finger (1.74). The smoke is `fx.smokeWisp` with `close`: the ordinary smoke fades out within 0.4 m of the camera.
 
 **Severance Package** (`scenes/handshake.ts`, 150). The right hand is held out across the view, so his own hand is on the near
-side and seen. He looks at it, takes it (0.58) and is shaken twice, nodding. From 0.4 s his right arm is a `LimpArm` driven by the
-player's palm. At 1.2 s the player pushes on the shoulder and keeps the arm (`sever('armR')`). The clasp does not change: the
-torn forearm is stiff in the grip and the upper arm swings loose at the elbow (`wield`). He looks at the stump. At 1.7 s it lands on his face
-and his head goes round three whole times in 0.42 s, slowing down (`whirl`). Whole turns, so that his ragdoll starts at 2.2 s from
-a neck that faces forward. Needs his right arm and his head. Not offered on a Brute, whose hand hangs under
-the edge of the screen.
+side and seen. He looks at it, takes it (0.56) and is shaken twice, nodding. From 0.38 s his right arm is a `LimpArm` driven by the
+player's palm. At 1.12 s the player pushes on the shoulder and keeps the arm (`sever('armR')`). The clasp does not change: the
+torn forearm is stiff in the grip and the upper arm swings loose at the elbow (`wield`). He looks at the stump. At 1.54 s it lands on
+the side of his head, which caves in and goes round three whole times in 0.64 s, slowing down (`whirl`). Whole turns, so that his
+ragdoll starts at 2.22 s from a neck that faces forward. Needs his right arm and his head. Not offered on a Brute, whose hand hangs
+under the edge of the screen.
+
+- *Nothing goes through him.* The player steps back 0.27 m to shake and his elbow is kept down and out from his side, so his forearm
+  is in front of his chest and not in it (it was 10 to 13 cm inside). The torn arm is pushed off his trunk and his head, toward the
+  player (`outside`), and its elbow bends no further than `BEND`.
+- *The crushed side* (`src/gore/stumps/sideCrush.ts`) replaces his head at the hit: his own hood round a crater over the left eye and
+  temple, five pieces of skull driven in, brain in the gap, both ends of the cheekbone. The helmet comes off first.
+- *The eye* on that side is out on a `FaceStrand` made with `swing`: finer steps, a higher top speed and a skull it cannot enter. His
+  head turns up to a radian a frame, so `fling` follows it round the turn in small steps. At the ragdoll the eye is given to
+  `gore.faces.hang`, which keeps it swinging on the falling body until the body is cleared.
+- *The ring of blood* comes off the rim of the wound and off the eye, each drop at the speed it was being carried round
+  (`fx.bloodJetDrop`), one every 0.055 rad, so it thins out as the spin runs down.
 
 **Self Starter** (`scenes/pullStart.ts`, 175). A flat hand opens his belly (0.4), takes hold of a length of gut and pulls it three times
 (0.86, 1.13, 1.45). Two pulls cough; the third catches. He revs up to 1.92 s (`quake`, four steps of `moto_engine_loop`,
 exhaust from the mouth) and leaves straight up at 17 m/s, the player shading their eyes to watch. `Cord` is its own strand of 14 points in
 gore's gut material: fast in the hole and the fist, drawn out thinner as it is pulled, and handed to `gore.ropes` as a loose strand when
 it is thrown away. Not offered on a Brute, whose belly is under the edge of the screen. Under a low ceiling he hits it.
+Rare on purpose (owner, 2026-12-22: "almost too comical"): `weight` 0.15, about one draw in 75 to 90. `pick.test.ts` holds it under one in 40.
 
 ## Creatures (The Sump)
 
@@ -2688,6 +2710,13 @@ own system), anything pinned, carried, scripted, airborne or still making its en
 **Not a soldier.** A creature gets a blank `Soldier` record that only the scenes read (`standIn`). It is never enlisted, so
 `soldierOf` stays undefined and its brain, wounds and morale know nothing of it. Ask `executingOn(e)`, not `soldierOf(e)?.executing`,
 when code must leave a body alone during its scene.
+
+**Held under the boot, soldiers too.** A squad's rockets used to cancel most scenes on a lying body beside them. Its rounds never
+touched the body (`damageFilter`), but a blast throws bodies through `gore.blast`, out to 1.35 times its damage radius, and asks nobody:
+the ground check then let the victim go with no kill. And a body that was sliding or getting up went out of reach by itself. While a scene
+has a ragdoll, `Gore.holdDown` keeps it: no blast throws it, its slide stops, it does not start up. Caught propped on its arms, it still
+topples, and its head comes down up to half a metre further off: the player's spot goes with it (`keepReach`, 0.8 m at most). `groundContactValid` still calls the
+scene off when the floor goes from under it. Proof: `tools/scripts/exec-hold-live.mjs`.
 
 **No bursting on the player.** Spitter, butcher, bloater, howler, bomber and burner carry a tank that bursts at death (the bloater: 115 in 6 m).
 `blowTank` (`src/enemies/damage.ts`) does nothing for a creature killed by a scene, then or later. The rest of the time it bursts as before.
@@ -2723,3 +2752,68 @@ slicing treats attached parts everywhere, not something the scenes do.
 allowed or not. `tools/scripts/exec-creatures.mjs` films a set of scenes on a creature as a contact sheet (first person and side,
 with the numbers); `tools/scripts/exec-creatures-live.mjs` kills creatures in a real level with a real press of F. Tests:
 `executions/creatures.test.ts`.
+
+## Hounds (`src/enemies/hound/`)
+
+The Graft-Hound (`hound`) has four executions of its own. They are their own small system, like the Juggernaut's: the soldier
+scenes are built on the 17-bone human rig. `HoundExecutions` chains `ctx.weapons.meleeHold` and is wired in `EnemyManager`
+beside `juggernautExecutions`. Single player only.
+
+| Kind | When | Prompt | Length | Kill at |
+| --- | --- | --- | ---: | ---: |
+| `houndJawRip` | Counter | `[F] Counter` | 2.50 s | 1.44 s |
+| `houndSlam` | Counter | `[F] Counter` | 1.88 s | 1.43 s, on the second slam (it first lands at 1.03 s) |
+| `houndStomp` | On the floor | `[F] Execute` | 1.12 s | 0.57 s |
+| `houndWrench` | On the floor | `[F] Execute` | 2.02 s | 1.46 s, when it is thrown down (the neck goes at 1.32 s) |
+
+A counter adds 0.10 to 0.34 s before those times while the dog comes the rest of the way into the hands.
+
+**The counter window** (`rules.ts`). It works at any health. In the pounce it opens 0.12 s into the 0.32 s windup
+(`POUNCE_OPENS`) and shuts when the bite can land, 0.34 to 0.38 s after it leaves the ground: 540 to 580 ms. In the close `maul`
+it is the whole 280 ms windup. The dog has to be aimed at this player, in front and in sight, within 9.5 m. A press outside the
+window is an ordinary kick, and a missed one is a bite. A dog in the air goes ahead of anyone kneeling; one on the floor waits
+for whatever had the key before it. There has to be 1.5 m of open air ahead at both
+shoulders, so no pillar ends up between the eye and the dog, and the slam also needs 2.3 m of clear floor, 1.9 m of
+air over the eye and 1.7 m to the side the dog is swung up by (it picks the side that has it). The same one never plays twice
+running when another fits.
+
+**Weight** (`body.ts`, `HoundBody`). Nothing poses the dog. One bone is held (the head in the jaw rip, the neck in the slam, the ribs
+under the boot) and goes where the script says; every other bone hangs off the one before it on a sprung joint and is thrown about
+by how that joint really accelerates, so the hips come late, swing through past the hands and drag on the arms (`sag`). Fighting is
+short kicks at odd times, limb by limb, off a seed. Joints stop at their limits and the floor stops what falls on it. It runs in
+fixed steps of 1/480 s and draws between two of them, so 30, 60 and 144 frames a second play the same, and it makes nothing while it
+runs. At the kill, and as each torn half leaves the hand, `motion()` gives the ragdoll every bone's own speed and spin
+(`Gore.handOver`, `Gore.dropTorn`).
+
+**The script** (`direction.ts`) is written afresh for each playing from a seed: tracks for the eye, the held bone, the jaw, and how
+hard the dog holds itself together, fights and drags. Each key says how it is reached: `flow` passes through, `in` speeds up all the
+way and stops dead (every blow), `out` leaves fast and runs down (every recoil). A knock to the eye is a damped spring that is lowest
+55 ms after the blow. Never ease in and out of a blow: that is what made the first version look robotic.
+
+**Nothing may reach the lens.** The world camera cuts what is nearer than 0.1 m, and a head cut open by it is a broken model, not a
+heavy one. `hound.test.ts` ("the eye") plays the scenes at 240 frames a second against the real model's vertices and fails under
+0.15 m. In the slam the head goes past to one side at the top with the mouth shut and the eye leaning back.
+
+**The wrench** is done from past the dog's head, looking back along the neck, so neither arm crosses it, with the boot of the leg on
+the body's side; it needs 0.3 m of clear floor there, or the stomp is played. It bucks the player up, is put down, takes the first
+wrench and drags it back, and goes on the second. The eye follows the neck (`gaze`), which stays in the middle of the picture until it
+is on the floor. Its ribs are tipped up by the script (the fifth number of a `dog` key), so its shoulders come off the floor after the head.
+
+**The jaw rip's split** (`split.ts`). The gore's plane cuts are straight and know only the human torso, so the hound's skin is cut
+here along a curved line from the corners of the mouth to the tail: skull, back and tail above, jaw, legs and belly below. Each half
+gets its own insides (spine and rib cage above; bowel, lungs, heart, windpipe and rib ends below) and its own skeleton, so it
+bends open from the mouth back and hangs from the hand. `Gore.dropTorn` makes each half an ordinary torn ragdoll when it is
+thrown. The kill carries `sliceOpts.torn`, which tells `Gore.slice` that the body is already in two.
+
+**A living hound can be knocked flat.** It could not before: `Gore.knockdown` refuses a body whose animator has no `getUp`, and
+the hound's had none, so a hard hit only staggered it. `HoundAnimator.getUp` rolls it onto its belly and shoves it up, and
+`reactions.ts` gives it its times: its lie is 2 to 3 s, which a light hit shortens to about 1 s, time enough to walk up to it. It goes straight over: the
+balance-catching stagger is for two legs. This holds for every weapon, kick and blast, not only for executions.
+
+While a scene plays the rest of the pack is held outside 2.4 m of it (`keepOff`). Without `Gore.handOver`
+at the kill the ragdoll reads the animator's pose as motion and does a headstand.
+
+To look: `/?sandbox=hound&exec=houndJawRip` (`&view=side`, `&hud`, `&manual`), then `__hound.play(kind, view)`; `&seed=1` plays the
+same one every time. `tools/scripts/hound-film.mjs` films them frame by frame and logs the speeds, which `hound-plot.py` draws: a
+good blow is a slow load, a spike, a dead stop, then the hips late. `hound-down.mjs` films a knockdown and the get-up, `hound-live.mjs` plays all four
+in the real first Sump level with a real F.

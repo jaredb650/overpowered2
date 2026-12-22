@@ -271,7 +271,7 @@ function sight(m: Mesher): void {
     collar(m, F.blued, 0, 0.016, 0.035, 0.031, 40);
     collar(m, ceramic, -0.005, 0.013, 0.038, 0.034, 12);
     collar(m, F.steel, 0.008, 0.002, 0.033, 0.031, 40);
-    m.glass(() => m.at([0, 0, -0.004], null, () => m.cyl(0.032, 0.001, 40, 0)));
+    m.sightGlass(() => m.at([0, 0, -0.004], null, () => m.cyl(0.032, 0.001, 40, 0)));
     m.glow('reticle', () => {
       m.lathe([[0.0075, 0.001, 0], [0.0081, 0.001, 0]], 36,
         { a0: -0.24, a1: Math.PI + 0.24, chamfer: 0 });

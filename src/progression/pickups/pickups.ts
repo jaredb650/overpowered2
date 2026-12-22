@@ -9,6 +9,7 @@
  *
  * The `health` kind is a stim: it goes into the player's kit (../stims.ts), and stays on the ground while the kit is full.
  */
+import { Fallout } from '../callins/nukeBands';
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import type { Ctx } from '../../core/contracts';
@@ -306,7 +307,12 @@ export class Pickups {
     const wAmmo = 1 + dry * 2.5;
     const wArmor = 0.7;
     const r = rand(0, wHealth + wAmmo + wArmor);
-    this.spawn(r < wHealth ? 'health' : r < wHealth + wAmmo ? 'ammo' : 'armor', e.enemy.center, 'drop');
+    const drop = this.spawn(r < wHealth ? 'health' : r < wHealth + wAmmo ? 'ammo' : 'armor', e.enemy.center, 'drop');
+    if (drop && e.damage.nukeBand) {
+      // Roll and reserve the usual pickup now. Its flight, TTL and collection all wait together.
+      drop.active = false;
+      drop.age = -Fallout.dropDelay[e.damage.nukeBand];
+    }
   }
 
   private nextPowerup(): PowerupId {
@@ -463,6 +469,8 @@ export class Pickups {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
       p.age += dt;
+      if (p.age < 0) continue;
+      p.active = true;
       if (p.life > 0 && p.age >= p.life) {
         this.remove(i);
         continue;

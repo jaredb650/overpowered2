@@ -9,7 +9,10 @@ import { noise, Soup, sstep, thickShell, tissue } from './kit';
 // Cache by source geometry, never the pooled character or its current pose.
 const cache = new WeakMap<THREE.BufferGeometry, WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>>();
 
-export function fitFaceShell(face: THREE.BufferGeometry, char: CharacterInstance | undefined, scale: number, shattered: boolean) {
+/** Another blow than a punch from the front: the metres `p` is outside its window, and how the surface round it is bent. */
+export interface ShellCut { edge(p: THREE.Vector3): number; bend(p: THREE.Vector3): void }
+
+export function fitFaceShell(face: THREE.BufferGeometry, char: CharacterInstance | undefined, scale: number, shattered: boolean, blow?: ShellCut) {
   const source = char?.mesh?.geometry;
   if (!source?.index || !char) return face;
   let fitted = cache.get(source);
@@ -42,10 +45,11 @@ export function fitFaceShell(face: THREE.BufferGeometry, char: CharacterInstance
       const r = shattered
         ? Math.hypot(p.x / 0.073, (p.y - 0.066) / 0.078)
         : Math.hypot((p.x - 0.009) / 0.066, (p.y - 0.094) / 0.037);
-      const edge = Math.max(0.033 - p.z, (r - 1) * 0.066 + 0.004 * noise(p.x * 80, p.y * 120, 1));
+      const edge = blow ? blow.edge(p) : Math.max(0.033 - p.z, (r - 1) * 0.066 + 0.004 * noise(p.x * 80, p.y * 120, 1));
       keep.push(Math.min(edge, p.y + 0.045));
       const crush = sstep(0.04, -0.005, edge);
       p.z -= Math.max(0, p.z - 0.084) * crush;
+      blow?.bend(p);
       if (shattered && p.z > 0.09) {
         // Crush the centre of the filter. Keep its outer ends on the jaw.
         p.z -= (p.z - 0.09) * 0.94 * sstep(0.079, 0.034, Math.abs(p.x));
@@ -74,12 +78,12 @@ export function fitFaceShell(face: THREE.BufferGeometry, char: CharacterInstance
       const v = vertices[i]!;
       if (!cut && keep[i]! > 0.017 && p.z < 0.09) smooth.set(cover.vertices, v);
       tint.setRGB(color.getX(v), color.getY(v), color.getZ(v), THREE.SRGBColorSpace);
-      const stain = (cut ? 1 : sstep(0.019, 0, keep[i]!)) * sstep(0.025, 0.07, p.z) * sstep(-0.02, 0.01, p.y);
+      const stain = (cut ? 1 : sstep(blow ? 0.03 : 0.019, 0, keep[i]!)) * (blow ? 1 : sstep(0.025, 0.07, p.z)) * sstep(-0.02, 0.01, p.y);
       return out.set(tint, 0.1).stain(stain * (0.74 + 0.28 * noise(150 * p.x, 170 * p.y, 0)));
     },
     paintRim: (p, out, _, band) => {
-      if (p.z < 0.04 || p.y < -0.02) return tissue.neck(out);
-      const wet = sstep(0.153, 0.104, p.y);
+      if ((!blow && p.z < 0.04) || p.y < -0.02) return tissue.neck(out);
+      const wet = blow ? 1 : sstep(0.153, 0.104, p.y);
       return out.set(torn, 0.24).blood((band ? 0.9 : 0.38) * wet, 0.5).stain(0.64 * wet);
     },
   });
