@@ -88,9 +88,10 @@ const _back = new THREE.Vector3();
  */
 export function wallExit(
   physics: Raycaster, entry: THREE.Vector3, dir: THREE.Vector3, maxDepth: number, out: THREE.Vector3, normal?: THREE.Vector3,
+  most: number = PENETRATION.maxWall,
 ): number {
   const step = PENETRATION.step;
-  const deepest = Math.min(maxDepth, PENETRATION.maxWall);
+  const deepest = Math.min(maxDepth, most);
   if (deepest <= 0.01) return -1;
   _back.copy(dir).negate();
   for (let depth = Math.min(step, deepest); ; depth = Math.min(depth + step, deepest)) {

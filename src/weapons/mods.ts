@@ -750,6 +750,28 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       sounds: [...d.sounds, { id: 'quiver_tube', volume: 0.48, pitch: 0.92, pitchJitter: 0.04 }],
     }),
   },
+  // Siege rocket (mag slot, so it and the twin rack exclude each other): one oversize rocket for three plain ones, slow and
+  // steerable, over 18 m. Every warhead, the longer tube, the airburst fuze and the booster all work with it.
+  rocketSiege: {
+    id: 'rocketSiege', weapon: 'rocket', name: 'Siege rocket', slot: 'mag',
+    patch: {
+      siege: true, ammoUnit: TUNING.rocketSiege.ammo, magSize: 1,
+      reserve: TUNING.rocketSiege.reserve, maxReserve: TUNING.rocketSiege.maxReserve,
+      reloadTime: TUNING.rocketSiege.reloadTime, interval: TUNING.rocketSiege.interval,
+      recoil: 1.9, kick: 0.062, shake: 0.12, fovPunch: 5, slow: 0.72,
+      reloadFoley: [[0.1, 'howitzer_open'], [0.52, 'howitzer_insert'], [0.66, 'howitzer_ram'], [0.76, 'rocket_lock'], [0.86, 'howitzer_lock']],
+    },
+    adjust: d => {
+      const r = d.rocket ?? { speed: TUNING.rocket.speed, laserTurn: TUNING.rocket.laserTurn };
+      return {
+        rocket: { speed: r.speed * TUNING.rocketSiege.speed, laserTurn: r.laserTurn * TUNING.rocketSiege.turn },
+        sounds: [
+          ...d.sounds.map(l => l.id === 'mule_launch' ? { ...l, pitch: 0.72 } : l),
+          { id: 'howitzer_shot', volume: 0.55, pitch: 0.7 },
+        ],
+      };
+    },
+  },
   // Bunker buster (ammo slot): replaces standard HE while fitted; penetrates one wall and detonates on the far side.
   rocketBunker: {
     id: 'rocketBunker', weapon: 'rocket', name: 'Bunker buster', slot: 'ammo',
@@ -1155,7 +1177,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
   'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
-  'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'mglLong', 'mglTrigger', 'howitzerCluster',
+  'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'rocketSiege', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',
   'metalstorm40mm', 'mglSticky',
   'kilnNozzle', 'kilnGel', 'kilnThermite', 'kilnTank',

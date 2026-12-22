@@ -499,6 +499,7 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   rocketTandem: 'Replaces standard rockets with tandem warheads that strip shields/armour and destroy tanks in one direct hit.',
   rocketBunker: 'Replaces standard rockets with delay-fuzed penetrators that breach through one wall.',
   rocketTripwire: 'Replaces standard rockets with wall-sticking laser tripwire mines (up to 6 active).',
+  rocketSiege: 'Spends three rockets on one slow, steerable giant with an 18 m blast. Works with every warhead.',
   rocketBooster: 'Counter-vents launch backblast behind the shoulder, cancelling firing knockback.',
   rocketAirburst: 'Hold fire to dial a mid-air detonation distance and rain shrapnel over cover.',
   lanceScope: 'Adds a magnified 4x optic with extended focus zoom.',

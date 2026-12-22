@@ -95,7 +95,7 @@ export type LoopEvent = {
 export type ProjEvent = {
   t: 'round'; slot?: number; k: string; src: string; o: Vec; v: Vec; i?: number;
   g?: number; l?: number; fu?: number; tr?: string; sz?: number; tc?: string; x?: 1; w?: 1; fk?: 1; st?: 1; wp?: 1; tb?: 1; cl?: 1; lm?: 1 | 2;
-  td?: 1; bk?: 1; tw?: 1;
+  td?: 1; bk?: 1; tw?: 1; sg?: 1;
   ab?: number; tg?: number; tk?: 1; q?: number[]; hx?: number[]; qv?: number[];
 };
 /** The gun a player holds and the mods fitted to it. */
@@ -346,6 +346,7 @@ export class RemoteFire implements WorldModule {
     }
     if (spec.tandem) event.td = 1;
     if (spec.bunker) event.bk = 1;
+    if (spec.siege) event.sg = 1;
     if (spec.tripwire) event.tw = 1;
     if (spec.airburstDist !== undefined && spec.airburstDist > 0) event.ab = mm(spec.airburstDist);
     if (spec.turnRate) {
@@ -692,6 +693,7 @@ export class RemoteFire implements WorldModule {
       : undefined;
     spec.tandem = event.td === 1;
     spec.bunker = event.bk === 1;
+    spec.siege = event.sg === 1;
     spec.tripwire = event.tw === 1;
     spec.airburstDist = finite(event.ab, 0.5, 500) ? event.ab : undefined;
     const q = Array.isArray(event.q) && event.q.length === 5 && event.q.every(n => finite(n, 0, 1000)) ? event.q : null;

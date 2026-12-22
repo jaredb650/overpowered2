@@ -122,4 +122,35 @@ describe('Mule loading bed', () => {
     expect(cancelled.twinRocket!.visible).toBe(false);
     expect(cancelled.rocket!.visible).toBe(false);
   });
+
+  it('carries the siege round outside the muzzle, one nose a warhead, and forward with the longer tube', () => {
+    const z: number[] = [];
+    for (const tube of [false, true]) for (const [mod, nose] of [
+      [null, 'He'], ['rocketTandem', 'Tandem'], ['rocketWp', 'Wp'], ['rocketThermo', 'Thermo'], ['rocketTripwire', 'Tripwire'], ['rocketBunker', 'Bunker'],
+    ] as const) {
+      const parts = pose(-1, ['rocketSiege', ...(tube ? ['rocketTube' as const] : []), ...(mod ? [mod] : [])], 1);
+      expect(parts.plainLoad!.visible).toBe(false);
+      expect(parts.siegeLoad!.visible && parts.siegeRound!.visible && parts.siegeCradle!.visible).toBe(true);
+      for (const n of ['He', 'Tandem', 'Wp', 'Thermo', 'Tripwire', 'Bunker']) expect(parts['siege' + n]!.visible, `${nose} ${n}`).toBe(n === nose);
+      z.push(parts.siegeRound!.getWorldPosition(new THREE.Vector3()).z);
+    }
+    expect(z[6]! - z[0]!).toBeCloseTo(-0.268);
+    const bare = pose(-1, [], 1);
+    expect(bare.siegeKit!.visible || bare.siegeLoad!.visible || bare.siegeCradle!.visible).toBe(false);
+    expect(bare.plainLoad!.visible).toBe(true);
+  });
+
+  it('loads the siege round from the front: empty until it is brought up, straight before it goes in, then home', () => {
+    const mods: ModId[] = ['rocketSiege'];
+    expect(pose(-1, mods, 0).siegeRound!.visible).toBe(false);
+    expect(pose(0.1, mods, 0).siegeRound!.visible).toBe(false);
+    for (let f = 51; f <= 65; f++) {
+      const round = pose(f / 100, mods, 0).siegeRound!;
+      expect(round.position.x).toBeCloseTo(0);
+      expect(round.position.y).toBeCloseTo(0.082);
+      expect(round.quaternion.angleTo(new THREE.Quaternion())).toBeCloseTo(0);
+    }
+    expect(pose(0.5, mods, 0).siegeRound!.position.z).toBeCloseTo(-0.47);
+    expect(pose(0.67, mods, 0).siegeRound!.position.z).toBeCloseTo(0);
+  });
 });

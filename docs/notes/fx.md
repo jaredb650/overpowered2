@@ -333,6 +333,7 @@ blasts have one is `SHOCK_WALLS`:
 
 | Kind | Speed | Drawn to | Throws bodies as it passes |
 |---|---|---|---|
+| `siege` (the siege rocket) | 105 m/s | 1.7 radii | no, drawn only |
 | `thermoRocket` (the Rocket's thermobaric round) | 46 m/s | 1.75 radii | yes: `EXPLOSIONS.thermoRocket.wave`, same speed (a test holds the two together) |
 | `thermobaric` (the planes' fuel-air bomb, and every other caller of that recipe) | 95 m/s | 1.9 radii | yes where the blast goes through `Combat.explode`; the fireball is as it was |
 | `howitzer` (every 105 mm shell) | 120 m/s | 1.5 radii, at half strength | no: drawn only, the 105's damage and throw are of the frame it lands |

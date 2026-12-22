@@ -770,6 +770,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 1350, wave: 8,
     lore: 'A clamped parallel launch tube giving the Mule two ready rockets at a rapid follow-up cadence. Reloading both tubes takes longer; Procurement expects the first two rounds to buy the time.',
   },
+  rocketSiege: {
+    price: 1900, wave: 9,
+    lore: 'A cradle for one very large rocket, assembled from the price of three. It is slow, it can be steered, and it clears eighteen metres of whatever was there. Procurement suggests addressing it to a courtyard rather than a person.',
+  },
   rocketBunker: {
     price: 1300, wave: 7,
     lore: 'Hardened delay-fuzed penetrator warheads replacing standard rockets while fitted. Punches cleanly through one wall or barricade and detonates on the far side with a tight interior blast.',

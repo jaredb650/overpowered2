@@ -105,7 +105,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
   | 'shotgunSawedOff' | 'shotgunBolt' | 'shotgunCan' | 'shotgunDot' | 'thresherDragon' | 'thresherDot' | 'billhookDragon' | 'deuceLong' | 'deuceDot'
   // Launchers & key 4 wishlist: Rocket tube, WP, thermobaric, tandem, airburst, twin-tube, bunker buster, booster, tripwire; MGL long barrel & trigger; Howitzer cluster; Autocannon barrel.
-  | 'rocketTube' | 'rocketWp' | 'rocketThermo' | 'rocketTandem' | 'rocketAirburst' | 'rocketTwin' | 'rocketBunker' | 'rocketBooster' | 'rocketTripwire'
+  | 'rocketTube' | 'rocketWp' | 'rocketThermo' | 'rocketTandem' | 'rocketAirburst' | 'rocketTwin' | 'rocketBunker' | 'rocketBooster' | 'rocketTripwire' | 'rocketSiege'
   | 'mglLong' | 'mglTrigger' | 'howitzerCluster' | 'autocannonBarrel'
   // Pistols wishlist: Judge extended barrel & compensator; Rivet comp, suppressor, reflex, laser; Riot shield (SHIELD_GUNS).
   | 'judgeLong' | 'judgeComp' | 'rivetComp' | 'rivetCan' | 'rivetDot' | 'rivetLam'
@@ -936,6 +936,8 @@ export interface ProjectileSpec {
   bunker?: boolean;
   /** The Rocket's tripwire warhead (rocketTripwire): sticks to surface, projects an armed beam, and detonates when an enemy crosses. */
   tripwire?: boolean;
+  /** The Rocket's siege round (rocketSiege): the oversize rocket, whichever warhead it carries (TUNING.rocketSiege). */
+  siege?: boolean;
   /** The laser a `wired` rocket steers for, when it is not the player's own: the friend's whose rocket it is. */
   laser?: { on: boolean; at: THREE.Vector3 };
   /**
