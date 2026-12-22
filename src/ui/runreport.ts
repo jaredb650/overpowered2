@@ -5,6 +5,9 @@ import { WEAPONS } from './data';
 import { bladeHit, bladeNotShot } from '../weapons/bayonet';
 import { ELITE_DISCIPLINE } from '../enemies/outpost/elite/survivalPlan';
 
+/** What a chained mission's next map goes on counting from: each map is a page of its own. `weaponKills` goes beside them. */
+const CARRIED = ['seconds', 'shots', 'hits', 'bestCombo', 'bestMultiplier', 'topSpeed', 'limbs', 'gibs', 'slices', 'damageTaken', 'callIns'] as const;
+
 export class RunReport {
   score = 0;
   highAtStart = 0;
@@ -72,6 +75,16 @@ export class RunReport {
     this.highAtStart = highScore;
     this.weaponKills.clear();
     this.perks.clear();
+  }
+
+  carry(): { counts: Record<string, number>; tools: Record<string, number> } {
+    return { counts: Object.fromEntries(CARRIED.map(key => [key, this[key]])), tools: Object.fromEntries(this.weaponKills) };
+  }
+
+  /** Right after `begin`: the run goes on from an earlier map's numbers. */
+  resume({ counts, tools }: ReturnType<RunReport['carry']>): void {
+    for (const key of CARRIED) this[key] = counts[key] ?? this[key];
+    for (const [source, kills] of Object.entries(tools)) this.weaponKills.set(source, kills);
   }
 
   /** Called each frame of a run. */

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TiamatAlly } from '../../allies/tiamat/controller';
 import type { Ctx } from '../../core/contracts';
 import { EventBus } from '../../core/events';
+import { RunReport } from '../../ui/runreport';
 import { SLURRY_TRENCH } from '../../world/map/sumpRim/plan';
 import { MissionRunner } from '../runner';
 import type { Mission, MissionHost, Script, Step } from '../types';
@@ -842,6 +843,44 @@ describe('SumpDirector — Multi-Map Handoffs & Lifecycle Cleanup', () => {
       SUMP_CALLS.handoffToDeep,
       SUMP_CALLS.handoffToKettle,
     ]);
+  });
+
+  it('carries the whole bill down four maps, and leaves no chain behind once the mission is over', () => {
+    const parts = [[sumpRimMission, SUMP_CALLS.handoffToWorks], [sumpWorksMission, SUMP_CALLS.handoffToDeep], [sumpDeepMission, SUMP_CALLS.handoffToKettle], [sumpKettleMission, null]] as const;
+    for (const [mission, handoff] of parts) {
+      const { director, ctx, events } = createHarness(mission);
+      const progression = { score: 0, kills: 0, headshots: 0 };
+      const report = new RunReport({ events: { on: () => undefined } } as unknown as Ctx);
+      let vehicles = 0;
+      Object.assign(ctx, { progression, hud: { report }, campaign: { tally: () => ({ vehicles }) } });
+      director.ensureBuilt();
+      // As the runtime does it at the start of a run.
+      const up = director.carried!;
+      report.begin(0);
+      report.resume(up);
+      vehicles = up.vehicles;
+      progression.score = up.score;
+      // The same play on every map, with the best run of it on the first.
+      progression.score += 1000;
+      vehicles += 2;
+      report.limbs += 5;
+      report.shots += 100;
+      report.hits += 40;
+      report.bestCombo = Math.max(report.bestCombo, mission === sumpRimMission ? 31 : 9);
+      report.weaponKills.set('harrow', (report.weaponKills.get('harrow') ?? 0) + 3);
+      report.weaponKills.set('shotgun', (report.weaponKills.get('shotgun') ?? 0) + (mission === sumpDeepMission ? 20 : 0));
+      if (handoff) {
+        director.call(handoff);
+        continue;
+      }
+      expect({ vehicles, score: progression.score, limbs: report.limbs, shots: report.shots, hits: report.hits, combo: report.bestCombo })
+        .toEqual({ vehicles: 8, score: 4000, limbs: 20, shots: 400, hits: 160, combo: 31 });
+      expect(report.topWeapons(2)).toEqual([['shotgun', 20], ['harrow', 12]]);
+      director.call(SUMP_CALLS.completeMission);
+      events.emit('enemy:killed', {});
+      events.emit('enemy:severed', {});
+      expect(loadSumpChain()).toBeNull();
+    }
   });
 
   it('cleans up event subscriptions and resets cleanly on clear() / reset()', () => {

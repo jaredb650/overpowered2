@@ -8,6 +8,7 @@ import { ACTIVE } from '../contracts/select';
 import { customLoadoutUnlocked, recordCampaignBeaten, recordMissionWin } from '../contracts/unlocks';
 import { importRetry } from '../core/chunkRetry';
 import { isGuest } from '../core/coop';
+import type { RunReport } from '../ui/runreport';
 import { setMissionCorpseCap } from '../ui/settings';
 import type { CampaignSystem, CarriedTally, MissionResult } from './events';
 import { outpostWarmup } from './outpost/warmup';
@@ -247,7 +248,7 @@ export class Campaign implements CampaignSystem {
     const up = this.director?.carried;
     return {
       title: up?.title ?? mission.title, seconds: elapsed + (up?.seconds ?? 0), deaths: deaths + (up?.deaths ?? 0),
-      vehicles: this.vehicles, unlocked: false,
+      vehicles: this.vehicles + (up?.vehicles ?? 0), unlocked: false,
     };
   }
 
@@ -305,7 +306,10 @@ export class Campaign implements CampaignSystem {
       this.vehicles = 0;
       this.result = null;
       const up = this.director?.carried;
-      if (up) this.ctx.progression.resume(up.score, up.kills, up.headshots);
+      if (up) {
+        this.ctx.progression.resume(up.score, up.kills, up.headshots);
+        (this.ctx.hud as unknown as { report?: RunReport }).report?.resume(up);
+      }
       this.runner.start(this.training ? this.training.start(START_BEAT) : START_BEAT);
     }
   }

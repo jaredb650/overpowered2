@@ -120,6 +120,10 @@ export interface SumpScoreSheet {
   score: number;
   kills: number;
   headshots: number;
+  vehicles: number;
+  /** Limbs, shots, hits, best combo and the rest of the run report, and its kills by weapon (`ui/runreport.ts` `carry`). */
+  counts: Record<string, number>;
+  tools: Record<string, number>;
 }
 
 /** Carry-over snapshot supplied when advancing to the next Sump part. */
@@ -218,10 +222,18 @@ function sanitizeAmmoMap(raw: Readonly<Record<string, number>>): Record<string, 
   return out;
 }
 
+/** Only real numbers come back out of storage. Speeds and multipliers keep their fraction. */
+function cleanNumbers(v: unknown): Record<string, number> {
+  return Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, n]) => isFiniteNonNeg(n)));
+}
+
 function cleanSheet(v: unknown): SumpScoreSheet {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const count = (n: unknown): number => (isFiniteNonNeg(n) ? Math.floor(n) : 0);
-  return { score: count(o.score), kills: count(o.kills), headshots: count(o.headshots) };
+  return {
+    score: count(o.score), kills: count(o.kills), headshots: count(o.headshots), vehicles: count(o.vehicles),
+    counts: cleanNumbers(o.counts), tools: cleanNumbers(o.tools),
+  };
 }
 
 function hasSessionStorage(): boolean {

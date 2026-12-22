@@ -76,7 +76,8 @@ import { AiVehicleFleet } from '../../vehicles/drive/aiDriver';
 import { floors } from '../doors';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
-import type { CarriedTally } from '../events';
+import type { CarriedTally, MissionResult } from '../events';
+import type { RunReport } from '../../ui/runreport';
 import {
   MisprintBossController,
   type MisprintControllerOptions,
@@ -1492,7 +1493,13 @@ export class SumpDirector {
       deathsDelta: Number.isFinite(this.runner.deaths) ? this.runner.deaths : undefined,
     };
     const { progression } = this.ctx;
-    if (progression) snapshot.sheet = { score: progression.score, kills: progression.kills, headshots: progression.headshots };
+    if (progression) {
+      const { hud, campaign } = this.ctx as unknown as { hud?: { report?: RunReport }; campaign?: { tally?(): MissionResult } };
+      snapshot.sheet = {
+        score: progression.score, kills: progression.kills, headshots: progression.headshots, vehicles: campaign?.tally?.().vehicles ?? 0,
+        ...(hud?.report?.carry() ?? { counts: {}, tools: {} }),
+      };
+    }
 
     if (typeof player?.health === 'number' && Number.isFinite(player.health)) {
       snapshot.health = player.health;
@@ -1665,15 +1672,16 @@ export class SumpDirector {
         this.misprintRig = mountMisprint(this.ctx, enemy, this._misprint!);
       }
     });
+    // A body that drops under the last screen must not start a new chain after the mission has closed its own.
     const offKill = events.on('enemy:killed', payload => {
-      recordSumpKill(1);
+      if (!this._lastCompletedState) recordSumpKill(1);
       const kill = payload as KillEvent;
       if (kill?.enemy === this._liveMisprintEnemy) this._liveMisprintEnemy = null;
       if (kill?.enemy?.id === 'damaged_titan') this.runner.signal(SUMP_SIGNALS.titanDown);
       if (this._remainder && kill?.enemy) this.fight?.feed(this._remainder, kill);
     });
     const offSever = events.on('enemy:severed', () => {
-      recordSumpLimbSever(1);
+      if (!this._lastCompletedState) recordSumpLimbSever(1);
     });
     this._eventUnsubs.push(offSpawn, offKill, offSever);
   }
