@@ -841,7 +841,7 @@ function sights(m: Mesher): void {
     m.lathe([[EYE_R + 0.0005, EYE_BACK, 0], [0.0228, EYE_BACK], [0.0238, EYE_BACK - 0.003], [0.0222, EYE_BACK - 0.02], [0.0152, -0.02], [0.0118, -0.03], [0.0102, -0.03, 0], [0.012, -0.018], [EYE_R + 0.0005, EYE_GLASS - 0.002], [EYE_R + 0.0005, EYE_BACK, 0]], 32, { chamfer: 0.0006, smooth: 50 });
     m.use(WORN_DARK);
     m.lathe([[0.0153, -0.019, 0], [0.0164, -0.0195], [0.0164, -0.0245], [0.0136, -0.025, 0]], 28, { chamfer: 0.0004 });
-    m.glass(() => m.at([0, 0, EYE_GLASS], null, () => m.cyl(EYE_R, 0.0005, 32, 0)));
+    m.sightGlass(() => m.at([0, 0, EYE_GLASS], null, () => m.cyl(EYE_R, 0.0005, 32, 0)));
     // The reticle: three posts and a fine cross, unlit black, drawn through the eyepiece's mask.
     m.glow('reticle', () => m.at([0, 0, EYE_GLASS - 0.001], null, () => {
       m.prism(rect(-0.0145, -0.0006, -0.0034, 0.0006, 0), 0.0002, { bevel: 0 });

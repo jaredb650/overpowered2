@@ -123,7 +123,7 @@ function sight(m: Mesher): void {
     m.use(F.anodizedGrey);
     m.at([0.0185, 0.022, 0.002], null, () => m.box(0.004, 0.018, 0.018, 0.0008));
     m.at([0.0, 0.0458, 0.002], null, () => m.box(0.012, 0.0045, 0.014, 0.0008));
-    m.glass(() => m.at([0, 0.02, -0.012], null, () => m.front(windowCut, 0.0012, { bevel: 0 })));
+    m.sightGlass(() => m.at([0, 0.02, -0.012], null, () => m.front(windowCut, 0.0012, { bevel: 0 })));
     // The reticle floats on the glass, facing the shooter: one small dot and nothing round it, so it never covers a man
     // at range (owner, 2026-11-15: the dot and its three ticks hid targets).
     m.glow('sight', () => {

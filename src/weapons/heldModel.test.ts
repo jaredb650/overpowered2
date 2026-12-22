@@ -16,6 +16,9 @@ const hard = new THREE.MeshStandardMaterial();
 const clean = new THREE.MeshStandardMaterial();
 hard.userData.clean = clean;
 clean.name = 'vm-hard';
+const glass = new THREE.MeshStandardMaterial();
+const sightGlass = new THREE.MeshStandardMaterial();
+sightGlass.userData.held = glass;
 const localScope = { value: new THREE.Vector4(0, 0, 0.3, 0.5) };
 clean.onBeforeCompile = shader => { shader.uniforms.uScope = localScope; };
 
@@ -30,7 +33,7 @@ beforeAll(() => {
     }),
   });
   kit = new Kit({
-    hard, clean, glass: new THREE.MeshStandardMaterial(), decal: new THREE.MeshStandardMaterial(),
+    hard, clean, glass, sightGlass, decal: new THREE.MeshStandardMaterial(),
     decalRegions: new Proxy({}, { get: () => [0, 0, 1, 1] }),
     glow(color: number, intensity: number) {
       const m = new THREE.MeshBasicMaterial({ color });

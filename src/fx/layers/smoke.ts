@@ -1,3 +1,4 @@
+import { Fallout } from '../../progression/callins/nukeBands';
 import * as THREE from 'three';
 import { CONTACT_FRAGMENT } from '../contactVisibility';
 import { INCANDESCENCE } from '../gpu/combustion';
@@ -20,7 +21,7 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  * vErode carries threshold, softness, mode, unused for the original puffs.
  * For combustion it carries normalised age, flash intensity, mode and fog.
  */
-const ATTRS = ['aP', 'aV', 'aC', 'aF', 'aR'] as const;
+const ATTRS = ['aP', 'aV', 'aC', 'aF', 'aR', 'aBlast'] as const;
 
 export enum SmokeMode {
   ViewWisp = -1, // First-person smoke thins briefly over a fresh contact
@@ -43,6 +44,7 @@ attribute vec4 aV;
 attribute vec4 aC;
 attribute vec4 aF;
 attribute vec4 aR;
+attribute vec4 aBlast;
 varying vec4 vColor;
 varying vec2 vUv;
 varying vec2 vCell;
@@ -66,6 +68,11 @@ void main() {
   float inv = 1.0 - k;
   bool wisp = aR.w == ${SmokeMode.Wisp}.0;
   float size = mix(aF.x, aF.y, wisp ? k * (0.52 + 0.48 * k) : 1.0 - inv * inv * inv);
+  if (aBlast.w > 0.) {
+    float scale = mix(.15, 1., smoothstep(${Fallout.growFrom}, ${Fallout.growTo}, uTime - (aBlast.w - 1.)));
+    pos = mix(aBlast.xyz, pos, scale);
+    size *= scale;
+  }
   if (wisp) {
     // Neighbouring samples share a phase. Separate their paths slowly as they rise.
     float phase = aR.x + age * 3.3;
@@ -272,6 +279,8 @@ void main() {
 `;
 
 export class SmokeLayer {
+  /** Per-puff birth and centre, so simultaneous call-ins can grow independently. */
+  readonly blast = new THREE.Vector4(0, 0, 0, 0);
   readonly ring: InstanceRing;
   readonly material: THREE.ShaderMaterial;
 
@@ -371,6 +380,7 @@ export class SmokeLayer {
     d[o + 17] = spin;
     d[o + 18] = this.soft;
     d[o + 19] = this.mode;
+    this.blast.toArray(d, o + 20);
   }
 
   sync(now: number): void {

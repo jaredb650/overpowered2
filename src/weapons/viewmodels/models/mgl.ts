@@ -77,7 +77,7 @@ function receiverAndFront(m: Mesher): void {
       0.062,
       { bevel: 0.0015, holes: [poly([[-0.013, -0.011], [0.013, -0.011], [0.014, 0.011], [-0.014, 0.011]], 0.003)] },
     ));
-    m.glass(() => m.at([0, 0.026, -0.02], null, () => m.box(0.026, 0.021, 0.0012, 0)));
+    m.sightGlass(() => m.at([0, 0.026, -0.02], null, () => m.box(0.026, 0.021, 0.0012, 0)));
     // Range-drum knob on the left of the optic.
     m.use(F.steelDark);
     m.at([-0.022, 0.02, 0.006], [0, Math.PI / 2, 0], () => m.cyl(0.008, 0.008, 12, 0.0006));

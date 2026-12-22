@@ -589,7 +589,7 @@ export class PlateDebris {
    * Takes the plate off its bone and either throws it intact or shatters it into jagged flying shards.
    * `shatterChance` defaults to `DEFAULT_SHATTER_CHANCE` (~0.45); heavy/overkill/explosive/piercing hits pass higher.
    */
-  launch(plate: Plate, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE, wearer?: Enemy): void {
+  launch(plate: Plate, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE, wearer?: Enemy, blastSpeed?: number): void {
     const { mesh } = plate;
     mesh.updateWorldMatrix(true, false);
     mesh.matrixWorld.decompose(this.pos, this.quat, this.scale);
@@ -624,6 +624,11 @@ export class PlateDebris {
       rand(-4, 4),
       rand(1.1, 1.7),
     );
+    if (blastSpeed) {
+      flight.vx = dir.x * blastSpeed;
+      flight.vy = dir.y * blastSpeed;
+      flight.vz = dir.z * blastSpeed;
+    }
     // Preserve the exact throw draws even if this one catches. Only already
     // broken pieces can spend a slot on the more expensive support checks.
     if (wearer && this.tetherCount < 4) {

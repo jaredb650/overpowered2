@@ -21,6 +21,7 @@
 import * as THREE from 'three';
 import type { AnimAction, CharacterAnimation, LocomotionInput } from '../../../core/contracts';
 import { HoundBone as H, houndRig } from '../../../characters/rig';
+import type { GetUpKind } from '../../../characters/animation/getUp';
 import { BodyImpact, rootYaw } from '../../../characters/animation/impact';
 
 export type HoundGait = 'idle' | 'walk' | 'lope' | 'gallop';
@@ -134,6 +135,7 @@ const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 const TAU = Math.PI * 2;
 const eul = new THREE.Euler(0, 0, 0, 'YXZ');
+const eulQ = new THREE.Quaternion();
 
 const setEulerQ = (bone: THREE.Bone, rx: number, ry: number, rz: number): void => {
   eul.set(rx, ry, rz, 'YXZ');
@@ -231,6 +233,11 @@ export class HoundAnimator implements CharacterAnimation {
   private readonly lastRootPos = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
   private readonly impact = new BodyImpact(0.27);
+  /** Getting up off the floor: seconds into it (-1: not), how long, and the bones as the ragdoll left them. */
+  private riseT = -1;
+  private riseFor = 1;
+  private readonly fellAt = new THREE.Vector3();
+  private readonly fell: THREE.Quaternion[];
   private readonly markListeners = new Set<(mark: string, action: HoundAction) => void>();
 
   private initialized = false;
@@ -264,6 +271,55 @@ export class HoundAnimator implements CharacterAnimation {
     }
     this.restPelvisY = bones[H.pelvis]!.position.y;
     this.restPelvisZ = bones[H.pelvis]!.position.z;
+    this.fell = bones.map(() => new THREE.Quaternion());
+  }
+
+  /** The gore lets go of a living hound where its ragdoll lies (`Gore.handBack`): from exactly there back onto its feet. */
+  getUp(_kind: GetUpKind, seconds: number, _hurt: number): number {
+    this.stopAction();
+    this.impact.clear();
+    this.vel.set(0, 0, 0);
+    this.speedIn = 0;
+    this.initialized = false;
+    this.riseT = 0;
+    this.riseFor = Math.max(0.5, seconds);
+    this.fellAt.copy(this.bones[H.pelvis]!.position);
+    this.fell.forEach((q, i) => q.copy(this.bones[i]!.quaternion));
+    return this.riseFor;
+  }
+
+  /** Belly to the floor, legs gathered under it: what its ragdoll pulls itself toward before it is let go of. */
+  poseGetUpStart(_kind: GetUpKind, hips: THREE.Vector3): void {
+    for (const b of this.bones) b.quaternion.identity();
+    this.tuck(1);
+    hips.set(0, 0.24, this.restPelvisZ);
+  }
+
+  /** Legs folded by `u`. */
+  private tuck(u: number): void {
+    for (const [upper, lower] of [[H.upperFL, H.lowerFL], [H.upperFR, H.lowerFR]] as const) {
+      this.bones[upper]!.quaternion.multiply(eulQ.setFromEuler(eul.set(-1.1 * u, 0, 0)));
+      this.bones[lower]!.quaternion.multiply(eulQ.setFromEuler(eul.set(1.6 * u, 0, 0)));
+    }
+    for (const [thigh, shin, hock] of [[H.thighBL, H.shinBL, H.hockBL], [H.thighBR, H.shinBR, H.hockBR]] as const) {
+      this.bones[thigh]!.quaternion.multiply(eulQ.setFromEuler(eul.set(-0.8 * u, 0, 0)));
+      this.bones[shin]!.quaternion.multiply(eulQ.setFromEuler(eul.set(-0.7 * u, 0, 0)));
+      this.bones[hock]!.quaternion.multiply(eulQ.setFromEuler(eul.set(1.2 * u, 0, 0)));
+    }
+  }
+
+  /** Rolls onto its belly with its legs under it, then shoves itself up: from the fallen pose into this frame's own. */
+  private rise(step: number): void {
+    this.riseT += step;
+    const u = clamp(this.riseT / this.riseFor, 0, 1);
+    const pelvis = this.bones[H.pelvis]!;
+    const roll = smoothstep(0, 0.6, u), up = smoothstep(0.45, 1, u);
+    this.tuck(1 - up);
+    this.bones.forEach((b, i) => b.quaternion.slerp(this.fell[i]!, 1 - roll));
+    pelvis.position.x = this.fellAt.x * (1 - roll);
+    pelvis.position.z = lerp(this.fellAt.z, pelvis.position.z, roll);
+    pelvis.position.y = lerp(lerp(this.fellAt.y, 0.24, roll), pelvis.position.y, up);
+    if (u >= 1) this.riseT = -1;
   }
 
   setLocomotion(input: LocomotionInput): void {
@@ -330,6 +386,8 @@ export class HoundAnimator implements CharacterAnimation {
     this.prevPlanted = [true, true, true, true];
     this.impact.clear();
     this.stopAction();
+    this.riseT = -1;
+    this.bones[H.pelvis]!.position.x = 0;
     this.bones[H.pelvis]!.position.y = this.restPelvisY;
     this.bones[H.pelvis]!.position.z = this.restPelvisZ;
     for (const b of this.bones) b.quaternion.identity();
@@ -437,6 +495,8 @@ export class HoundAnimator implements CharacterAnimation {
     if (this.activeAction !== null) {
       this.applyActionOverlay(this.activeAction, this.actionTime, mode);
     }
+
+    if (this.riseT >= 0) this.rise(step);
 
     // Clamp every hinged bone to guarantee rig limits regardless of overlay combination.
     this.enforceHingeLimits();

@@ -59,6 +59,8 @@ const CYBER: ReactionProfile = {
 const CYBER_HEAVY: ReactionProfile = { ...CYBER, reel: 0.6, trip: 0.2, rise: 1.9, cooldown: 1.7 };
 
 const BODIES: Partial<Record<EnemyId, ReactionProfile>> = {
+  // The dog lies long enough to be walked up to and finished (enemies/hound).
+  hound: { ...FLESH, lie: [2, 3], rise: 0.9, daze: 0 },
   husk: UNDEAD, leaper: UNDEAD, bomber: UNDEAD, stalker: NIMBLE, brute: HEAVY,
   ...Object.fromEntries(ELITE_IDS.map(id => [id, id === 'elite_brute' ? CYBER_HEAVY : CYBER])),
 };

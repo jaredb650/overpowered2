@@ -8,6 +8,7 @@ scene. Plan and contract: `docs/proposals/executions-build.md`; spec: `docs/prop
 (the core) really built, with its numbers. Each later stage adds its own section at the end.
 
 Single player only. No slow motion, no hit-stop. Head stomps and kicks are unchanged (`Kick.ts` is not edited).
+The same system also runs on the swarm's creatures: see "Creatures (The Sump)" at the end.
 
 ## Stage A: the core
 
@@ -2655,3 +2656,164 @@ Dismissed and the face dent and knee both use the soldier's original head surfac
 behind that opening. The two scenes share the shattered geometry, with a second swinging eye only in Dismissed.
 Use `/?sandbox=executions&exec=backhand&helmet=0` or `exec=faceDent` with the same flag to check without a helmet.
 The trooper's glowing eye slit and respirator are part of his base mesh and stay on until the punch.
+
+## The three gags: You're Fired, Severance Package, Self Starter
+
+Bare-hand scenes for standing and kneeling men, 2.4 s each, in the shared pool (every weapon but the blades that own their
+pool). Sandbox ids `fingerGun`, `handshake`, `pullStart`. `scenes/gags.test.ts` checks the reach, the head's turns and the cord.
+
+**You're Fired** (`scenes/fingerGun.ts`, 125). Collar in the left hand; the right folds into a gun beside his face (0.44 s), the
+thumb goes back (0.56) and the fingertip goes to his forehead (0.76). He sees that it is a finger, stops shaking and tips his
+head. At 1.2 s the thumb drops and it goes off with the Ultramag's report, a real muzzle flash from the fingertip and
+`gore.kneeBurstHead`. He is dead on his feet (`ragdollAt` 1.98), held by the collar, while the player blows the smoke off the
+finger (1.74). The smoke is `fx.smokeWisp` with `close`: the ordinary smoke fades out within 0.4 m of the camera.
+
+**Severance Package** (`scenes/handshake.ts`, 150). The right hand is held out across the view, so his own hand is on the near
+side and seen. He looks at it, takes it (0.56) and is shaken twice, nodding. From 0.38 s his right arm is a `LimpArm` driven by the
+player's palm. At 1.12 s the player pushes on the shoulder and keeps the arm (`sever('armR')`). The clasp does not change: the
+torn forearm is stiff in the grip and the upper arm swings loose at the elbow (`wield`). He looks at the stump. At 1.54 s it lands on
+the side of his head, which caves in and goes round three whole times in 0.64 s, slowing down (`whirl`). Whole turns, so that his
+ragdoll starts at 2.22 s from a neck that faces forward. Needs his right arm and his head. Not offered on a Brute, whose hand hangs
+under the edge of the screen.
+
+- *Nothing goes through him.* The player steps back 0.27 m to shake and his elbow is kept down and out from his side, so his forearm
+  is in front of his chest and not in it (it was 10 to 13 cm inside). The torn arm is pushed off his trunk and his head, toward the
+  player (`outside`), and its elbow bends no further than `BEND`.
+- *The crushed side* (`src/gore/stumps/sideCrush.ts`) replaces his head at the hit: his own hood round a crater over the left eye and
+  temple, five pieces of skull driven in, brain in the gap, both ends of the cheekbone. The helmet comes off first.
+- *The eye* on that side is out on a `FaceStrand` made with `swing`: finer steps, a higher top speed and a skull it cannot enter. His
+  head turns up to a radian a frame, so `fling` follows it round the turn in small steps. At the ragdoll the eye is given to
+  `gore.faces.hang`, which keeps it swinging on the falling body until the body is cleared.
+- *The ring of blood* comes off the rim of the wound and off the eye, each drop at the speed it was being carried round
+  (`fx.bloodJetDrop`), one every 0.055 rad, so it thins out as the spin runs down.
+
+**Self Starter** (`scenes/pullStart.ts`, 175). A flat hand opens his belly (0.4), takes hold of a length of gut and pulls it three times
+(0.86, 1.13, 1.45). Two pulls cough; the third catches. He revs up to 1.92 s (`quake`, four steps of `moto_engine_loop`,
+exhaust from the mouth) and leaves straight up at 17 m/s, the player shading their eyes to watch. `Cord` is its own strand of 14 points in
+gore's gut material: fast in the hole and the fist, drawn out thinner as it is pulled, and handed to `gore.ropes` as a loose strand when
+it is thrown away. Not offered on a Brute, whose belly is under the edge of the screen. Under a low ceiling he hits it.
+Rare on purpose (owner, 2026-12-22: "almost too comical"): `weight` 0.15, about one draw in 75 to 90. `pick.test.ts` holds it under one in 40.
+
+## Creatures (The Sump)
+
+Executions used to exist only where there is an Outpost, so no creature could be executed, and the plain stomp was dead in
+every swarm mode too: `Kick` stood back whenever `weapons.meleeHold` was set, and the Juggernaut's system sets it everywhere.
+`Kick` now asks `weapons.execOwnsStomp`, which only a live `Executions` turns on.
+
+**Who gets what.** In a mode without an Outpost, `EnemyManager` owns the `Executions` through `CreatureHost`
+(`executions/creatures.ts`). The head stomp works on everything with a head that is no boss, machine or hound, in every
+swarm mode, The Crucible included. The other scenes need a Sump contract and a place in `CREATURE_SCENES`, an allowlist by body:
+**a new scene never reaches a creature until someone has watched it there and written its id in.** The gates, the prompt, the
+reward and "single player only" are the soldiers'. Not targets: bosses (misprint, titan, remainder, Juggernaut), the hound (its
+own system), anything pinned, carried, scripted, airborne or still making its entrance (a hanging lurker). In co-op the plain stomp stays.
+
+**Not a soldier.** A creature gets a blank `Soldier` record that only the scenes read (`standIn`). It is never enlisted, so
+`soldierOf` stays undefined and its brain, wounds and morale know nothing of it. Ask `executingOn(e)`, not `soldierOf(e)?.executing`,
+when code must leave a body alone during its scene.
+
+**Held under the boot, soldiers too.** A squad's rockets used to cancel most scenes on a lying body beside them. Its rounds never
+touched the body (`damageFilter`), but a blast throws bodies through `gore.blast`, out to 1.35 times its damage radius, and asks nobody:
+the ground check then let the victim go with no kill. And a body that was sliding or getting up went out of reach by itself. While a scene
+has a ragdoll, `Gore.holdDown` keeps it: no blast throws it, its slide stops, it does not start up. Caught propped on its arms, it still
+topples, and its head comes down up to half a metre further off: the player's spot goes with it (`keepReach`, 0.8 m at most). `groundContactValid` still calls the
+scene off when the floor goes from under it. Proof: `tools/scripts/exec-hold-live.mjs`.
+
+**No bursting on the player.** Spitter, butcher, bloater, howler, bomber and burner carry a tank that bursts at death (the bloater: 115 in 6 m).
+`blowTank` (`src/enemies/damage.ts`) does nothing for a creature killed by a scene, then or later. The rest of the time it bursts as before.
+
+**Fit.** `CREATURE_FIT` holds how much further ahead of its feet (m) and higher (m) each creature carries its head than a trooper; the
+player's distance and eye height move with it. Husk +0.20/-0.12, spitter +0.22/-0.22, butcher +0.20/+0.25, bloater +0.10/+0.09,
+howler +0.12/-0.02, lurker +0.38/0, turned Bailiff +0.03/+0.05, bomber +0.08/-0.05, burner 0/+0.06, leaper +0.18/-0.26,
+stalker +0.08/0, haywire clone 0/0.
+
+**What was watched.** Every scene that can start on a creature was filmed on each body, first person and from the side. "All" below means
+every scene of the row that existed on 2026-12-22. Never possible on a creature: `whipSnap`, `katanaDisarm` (needs a gun in the
+victim's hands), `takedownBrute`, `airTakedown`, Instinct (soldiers only). The stomp is on for every body.
+
+| Body | On | Off, and why |
+|---|---|---|
+| Husk | All | |
+| Turned Bailiff | All but one | `spearHand`: the camera cuts into the helmet |
+| Haywire clone | All but three | `spearHand`: the camera cuts into the second head. `takedownStab`, `takedownSlit`: the player's arm passes through the spare arm |
+| Leaper | All but three | `backhand`, `katanaBash`: the snout is swapped for a flat human face. `takedownSlit`: the back spines go through the player's arm |
+| Spitter | All but seven | `spearHand`: the sacs fill the camera. `grenade`: tank. `foursStock`, `foursPistol`: the gun goes through the sacs. Takedowns: the back is all sacs |
+| Howler | All but eight | `spearHand`, `faceDent`, `backhand`, `katanaBash`: the horn tears or stretches. `grenade`: tank. `floorPistol`, `floorKnife`: the horn fills the view. `furrowReap`: the horn stops the blade |
+| Stalker | All but five | `spearHand`: helmet and arm blade cut the camera. `floorPistol`, `floorKnife`: its arm blades swing up through the camera. `takedownStab`, `takedownSlit`: they sweep through the player's arm |
+| Lurker | All but eight | `knife`, `spearHand`: a back limb covers the camera. `backhand`, `katanaBash`: the mouth is swapped for a human face. `furrowReap`: the head whips upside down and the stock misses. Takedowns: skull and back limbs fill the camera |
+| Butcher | All but nine | `spearHand`: the camera is inside the body. `grenade`: tank. `boneSpear`: tears off the cleaver or hook arm. `katanaBash`: the mask folds into the chest. `katanaYSplit`: the cleaver hides the cut. `claymoreStake`: did not start on the lying body, never seen. Takedowns: never on this body |
+| Burner | All but ten | `boneSpear`: the gun arm's sleeve stretches. `grenade`: tank. `spearHand`: the camera cuts into the helmet. `katanaDraw`: the tanks vanish in sight. `katanaFours`, `claymoreFours`, `furrowFours`: the blade goes through the tanks. Takedowns: the tanks are the back (not filmed) |
+| Bloater | `headRip`, `faceDent`, `headChop`, `backhand`, `floorKnife`, `foursFace`, `katanaFours`, `claymoreFours`; standing blade scenes but `katanaBehead`; `claymoreAnvil`, `furrowChop` | `pistol`, `knife`, `foursStock`, `foursPistol`, `furrowFours`, `floorPistol`: gun or hand goes into the belly, the grille or a vent. `boneSpear`, `spearHand`, `katanaStab`: the camera is in the flesh. `grenade`: tank. `katanaBehead`, `katanaReversal`: the body hides the head. `claymoreStake`, `furrowPin`: the blade or hand meets belly or cyst, not chest. Takedowns: never on this body |
+| Bomber | `pistol`, `knife`, `boneSpear`, `faceDent`, `headChop`, `backhand`, `floorPistol`, `floorKnife`, `foursFace`, `foursPistol`, `katanaFace`, `katanaYSplit`, `claymoreReaper`; standing Furrow scenes but `furrowCrosscut`; all blade scenes on a lying body | `headRip`, `katanaBehead`, `spearHand`: the cylinder is in the way. `grenade`: tank. `foursStock`, `katanaFours`, `claymoreFours`, `furrowFours`: through the steel cylinder. The other katana and claymore scenes, `furrowCrosscut`: a cut through the body makes the cylinder vanish in sight. Takedowns: the cylinder is the back |
+
+A cut through the body drops whatever is fixed to it (the stalker's arm blades, the burner's tanks, the clone's gun). That is how
+slicing treats attached parts everywhere, not something the scenes do.
+
+**Tools.** `/?sandbox=executions&type=<creature>&exec=<id>&state=<stand|floor|downed|fours|back>` opens any scene on a creature,
+allowed or not. `tools/scripts/exec-creatures.mjs` films a set of scenes on a creature as a contact sheet (first person and side,
+with the numbers); `tools/scripts/exec-creatures-live.mjs` kills creatures in a real level with a real press of F. Tests:
+`executions/creatures.test.ts`.
+
+## Hounds (`src/enemies/hound/`)
+
+The Graft-Hound (`hound`) has four executions of its own. They are their own small system, like the Juggernaut's: the soldier
+scenes are built on the 17-bone human rig. `HoundExecutions` chains `ctx.weapons.meleeHold` and is wired in `EnemyManager`
+beside `juggernautExecutions`. Single player only.
+
+| Kind | When | Prompt | Length | Kill at |
+| --- | --- | --- | ---: | ---: |
+| `houndJawRip` | Counter | `[F] Counter` | 2.50 s | 1.44 s |
+| `houndSlam` | Counter | `[F] Counter` | 1.88 s | 1.43 s, on the second slam (it first lands at 1.03 s) |
+| `houndStomp` | On the floor | `[F] Execute` | 1.12 s | 0.57 s |
+| `houndWrench` | On the floor | `[F] Execute` | 2.02 s | 1.46 s, when it is thrown down (the neck goes at 1.32 s) |
+
+A counter adds 0.10 to 0.34 s before those times while the dog comes the rest of the way into the hands.
+
+**The counter window** (`rules.ts`). It works at any health. In the pounce it opens 0.12 s into the 0.32 s windup
+(`POUNCE_OPENS`) and shuts when the bite can land, 0.34 to 0.38 s after it leaves the ground: 540 to 580 ms. In the close `maul`
+it is the whole 280 ms windup. The dog has to be aimed at this player, in front and in sight, within 9.5 m. A press outside the
+window is an ordinary kick, and a missed one is a bite. A dog in the air goes ahead of anyone kneeling; one on the floor waits
+for whatever had the key before it. There has to be 1.5 m of open air ahead at both
+shoulders, so no pillar ends up between the eye and the dog, and the slam also needs 2.3 m of clear floor, 1.9 m of
+air over the eye and 1.7 m to the side the dog is swung up by (it picks the side that has it). The same one never plays twice
+running when another fits.
+
+**Weight** (`body.ts`, `HoundBody`). Nothing poses the dog. One bone is held (the head in the jaw rip, the neck in the slam, the ribs
+under the boot) and goes where the script says; every other bone hangs off the one before it on a sprung joint and is thrown about
+by how that joint really accelerates, so the hips come late, swing through past the hands and drag on the arms (`sag`). Fighting is
+short kicks at odd times, limb by limb, off a seed. Joints stop at their limits and the floor stops what falls on it. It runs in
+fixed steps of 1/480 s and draws between two of them, so 30, 60 and 144 frames a second play the same, and it makes nothing while it
+runs. At the kill, and as each torn half leaves the hand, `motion()` gives the ragdoll every bone's own speed and spin
+(`Gore.handOver`, `Gore.dropTorn`).
+
+**The script** (`direction.ts`) is written afresh for each playing from a seed: tracks for the eye, the held bone, the jaw, and how
+hard the dog holds itself together, fights and drags. Each key says how it is reached: `flow` passes through, `in` speeds up all the
+way and stops dead (every blow), `out` leaves fast and runs down (every recoil). A knock to the eye is a damped spring that is lowest
+55 ms after the blow. Never ease in and out of a blow: that is what made the first version look robotic.
+
+**Nothing may reach the lens.** The world camera cuts what is nearer than 0.1 m, and a head cut open by it is a broken model, not a
+heavy one. `hound.test.ts` ("the eye") plays the scenes at 240 frames a second against the real model's vertices and fails under
+0.15 m. In the slam the head goes past to one side at the top with the mouth shut and the eye leaning back.
+
+**The wrench** is done from past the dog's head, looking back along the neck, so neither arm crosses it, with the boot of the leg on
+the body's side; it needs 0.3 m of clear floor there, or the stomp is played. It bucks the player up, is put down, takes the first
+wrench and drags it back, and goes on the second. The eye follows the neck (`gaze`), which stays in the middle of the picture until it
+is on the floor. Its ribs are tipped up by the script (the fifth number of a `dog` key), so its shoulders come off the floor after the head.
+
+**The jaw rip's split** (`split.ts`). The gore's plane cuts are straight and know only the human torso, so the hound's skin is cut
+here along a curved line from the corners of the mouth to the tail: skull, back and tail above, jaw, legs and belly below. Each half
+gets its own insides (spine and rib cage above; bowel, lungs, heart, windpipe and rib ends below) and its own skeleton, so it
+bends open from the mouth back and hangs from the hand. `Gore.dropTorn` makes each half an ordinary torn ragdoll when it is
+thrown. The kill carries `sliceOpts.torn`, which tells `Gore.slice` that the body is already in two.
+
+**A living hound can be knocked flat.** It could not before: `Gore.knockdown` refuses a body whose animator has no `getUp`, and
+the hound's had none, so a hard hit only staggered it. `HoundAnimator.getUp` rolls it onto its belly and shoves it up, and
+`reactions.ts` gives it its times: its lie is 2 to 3 s, which a light hit shortens to about 1 s, time enough to walk up to it. It goes straight over: the
+balance-catching stagger is for two legs. This holds for every weapon, kick and blast, not only for executions.
+
+While a scene plays the rest of the pack is held outside 2.4 m of it (`keepOff`). Without `Gore.handOver`
+at the kill the ragdoll reads the animator's pose as motion and does a headstand.
+
+To look: `/?sandbox=hound&exec=houndJawRip` (`&view=side`, `&hud`, `&manual`), then `__hound.play(kind, view)`; `&seed=1` plays the
+same one every time. `tools/scripts/hound-film.mjs` films them frame by frame and logs the speeds, which `hound-plot.py` draws: a
+good blow is a slow load, a spike, a dead stop, then the hips late. `hound-down.mjs` films a knockdown and the get-up, `hound-live.mjs` plays all four
+in the real first Sump level with a real F.

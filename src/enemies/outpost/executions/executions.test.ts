@@ -33,6 +33,9 @@ import { layDown, realHands } from './armCheck';
 import { foursScenes } from './fours/scenes';
 import { furrowScenes } from './scenes/furrow';
 import backhand, { FIRST, SECOND } from './scenes/backhand';
+import fingerGun from './scenes/fingerGun';
+import handshake from './scenes/handshake';
+import pullStart from './scenes/pullStart';
 import { claymoreScenes } from './scenes/claymore';
 
 function character(id: EnemyId): CharacterInstance {
@@ -2091,6 +2094,35 @@ describe('bare hand executions with an SMG equipped', () => {
       expect(g.weapons.setHolstered).toHaveBeenLastCalledWith(false);
       expect(g.gore.sever).toHaveBeenCalledOnce();
       expect(g.gore.sever).toHaveBeenCalledWith(s.e.char, 'head', expect.anything());
+    });
+  }
+});
+
+describe('the three gags, played through', () => {
+  for (const scene of [fingerGun, handshake, pullStart]) for (const body of ['stand', 'kneel']) {
+    it(`${scene.id} on ${body} kills once and gives the gun back`, () => {
+      const g = game();
+      bladeCameras(g);
+      const hands = realHands();
+      Object.assign(g.ctx.viewmodel, { execHands: hands });
+      g.x.scenes = [scene];
+      const s = g.man();
+      if (body === 'kneel') g.surrender(s);
+      else s.injuries.condition = 'mortal';
+      expect(g.x.startOn(s, scene.id)).toBe(true);
+      const falls = scene.ragdollAt ?? scene.killAt;
+      g.run(falls - g.ctx.time.elapsed - 0.03);
+      // Still held up, dead or not, until he is let go.
+      expect(s.e.alive).toBe(true);
+      g.run(0.06);
+      expect(s.e.alive).toBe(false);
+      g.run(scene.length - g.ctx.time.elapsed + 0.05);
+      expect(g.events['enemy:killed']).toBe(1);
+      expect(g.events['execution:kill']).toBe(1);
+      expect(g.events['execution:end']).toBe(1);
+      expect(hands.owns).toBe(false);
+      expect(g.player.parked).toBe(false);
+      expect(g.weapons.setHolstered).toHaveBeenLastCalledWith(false);
     });
   }
 });

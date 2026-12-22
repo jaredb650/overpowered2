@@ -139,6 +139,8 @@ export function fireOpenAt(d: Float32Array, extras: number, x: number, y: number
       open = Math.max(open, Math.min(SPECK_DEEPEST, Math.max(0, (r - dist) / Math.max(r * 0.5, 0.008) * 0.5 + 0.5 - (patches - 0.5) * 0.6)));
     }
   }
+  const dx = d[bh + 2]!, dz = d[bh + 3]!;
+  if (dx || dz) open *= Math.min(1, Math.max(0, 0.5 - 12 * (x * dx + z * dz + (patches - 0.5) * 0.09)));
   // The burnt face that keeps its mask does not open above the neck.
   if (mask && d[head + 2]! > 0.5) {
     const neck = d[head + 3]!;
@@ -686,6 +688,7 @@ float op2FireOpen(vec3 p, float patches) {
       open = max(open, min(${SPECK_DEEPEST.toFixed(2)}, max(0.0, (r - dist) / max(r * 0.5, 0.008) * 0.5 + 0.5 - (patches - 0.5) * 0.6)));
     }
   }
+  if (dot(bh.zw,bh.zw) > 0.25) open *= clamp(0.5 - 12.0 * (dot(p.xz,bh.zw) + (patches - 0.5) * 0.09),0.0,1.0);
   return head.z > 0.5 ? open * (1.0 - smoothstep(head.w - 0.03, head.w + 0.03, p.y)) : open;
 }
 `;

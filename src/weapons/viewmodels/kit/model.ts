@@ -69,6 +69,9 @@ export class Model {
       } else if (name === 'glass') {
         mesh = new THREE.Mesh(layerGeometry(layer, false), mats.glass);
         mesh.renderOrder = 2;
+      } else if (name === 'sightGlass') {
+        mesh = new THREE.Mesh(layerGeometry(layer, false), mats.sightGlass);
+        mesh.renderOrder = 2;
       } else if (name === 'decal') {
         mesh = new THREE.Mesh(decalGeometry(layer), mats.decal);
         mesh.renderOrder = 1;

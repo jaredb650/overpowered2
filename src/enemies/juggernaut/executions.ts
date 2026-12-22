@@ -148,7 +148,7 @@ export class JuggernautExecutions {
     const { ctx, enemies } = this.w;
     const run = this.run;
     if (!run) {
-      this.prompt(enemies.outpost?.executions.focused ? null : this.find());
+      this.prompt(enemies.executions?.focused ? null : this.find());
       return;
     }
     const { e, kind } = run;

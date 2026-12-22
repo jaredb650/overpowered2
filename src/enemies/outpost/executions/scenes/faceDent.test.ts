@@ -245,8 +245,8 @@ describe('faceDent scene: contract, registry, timing, and audio cues', () => {
 describe('the camera options the face dent added to the core (opt-in)', () => {
   it('only the designated scenes opt into height tracking or camera rise', () => {
     for (const s of SCENES) {
-      // The head chop opts in too (its eye's height is his head's, and it bursts the head itself).
-      if (s === faceDent || s.id === 'headChop') continue;
+      // The head chop opts in too (its eye's height is his head's, and it bursts the head itself), and so do the three gags.
+      if (s === faceDent || ['headChop', 'fingerGun', 'handshake', 'pullStart'].includes(s.id)) continue;
       if (s === backhand) {
         expect(s.follow).toBe(0.055);
         expect(levelAt(s, s.killAt)).toBeGreaterThan(0);

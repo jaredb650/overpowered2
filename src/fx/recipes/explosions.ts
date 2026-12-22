@@ -896,7 +896,9 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
   }
   render.lights.flash(position, 0xffe2b0, 40, R * 4, 2.2);
 
-  groundDust(core, x, floor, z, R * 1.6, 40);
+  const reveal = options.revealBodies;
+  groundDust(core, x, floor, z, R * (reveal ? 0.14 : 1.6), 40);
+  if (reveal) s.blast.set(x, y, z, b + 1);
 
   // Stem first, so everything hot later draws over it.
   for (let i = 0; i < 38; i++) {
@@ -923,14 +925,15 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
     s.add(x + rand(-0.2, 0.2) * R, y + (0.1 + t * 0.25) * R, z + rand(-0.2, 0.2) * R, rand(-3, 3), (0.4 + t * 0.26) * R, rand(-3, 3), rand(-1, 1));
   }
 
-  const chipSpeed = 2.6;
-  const counts = Math.round(420 * Math.min(scale, 2));
+  if (reveal) s.blast.w = 0;
+  const chipSpeed = reveal ? 1 : 2.6;
+  const counts = reveal ? 60 : Math.round(420 * Math.min(scale, 2));
   hellfireBurst(core, x, y, z, CHIP.yellow, counts, floor, chipSpeed, 0.24);
   hellfireBurst(core, x, y, z, CHIP.amber, counts, floor, chipSpeed, 0.24);
   hellfireBurst(core, x, y, z, CHIP.orange, counts, floor, chipSpeed, 0.24);
   hellfireBurst(core, x, y, z, CHIP.red, counts, floor, chipSpeed, 0.24);
-  sparkCone(core, x, y, z, 0, 1, 0, SPARK.yellow, 400, floor, 70, 0.8, 0.09, 1.4);
-  embers(core, x, y + 0.2 * R, z, R * 0.4, 300);
+  sparkCone(core, x, y, z, 0, 1, 0, SPARK.yellow, reveal ? 48 : 400, floor, reveal ? 28 : 70, 0.8, 0.09, 1.4);
+  embers(core, x, y + 0.2 * R, z, R * (reveal ? 0.07 : 0.4), reveal ? 80 : 300);
 
   if (!options.externalFront) {
     core.shock.add(x, y, z, core.shockColor, n, 0.5, 0.5, R * 1.2, 1, 0.5);
@@ -946,6 +949,6 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
     _p.set(x, floor + 0.02, z);
     render.decals.add('scorch', _p, UP, R * 0.6, rand(0, 6.2832));
   }
-  core.shimmer.add(x, y, z, R, core.now, 3, 1.2, 0);
-  core.shimmer.add(x, y, z, R * 1.6, core.now, 0.6, 1.6, 1);
+  core.shimmer.add(x, y, z, reveal ? R * 0.15 : R, core.now, 3, 1.2, 0);
+  core.shimmer.add(x, y, z, R * (reveal ? 0.15 : 1.6), core.now, 0.6, 1.6, 1);
 }

@@ -277,3 +277,13 @@ export function unpackNack(wire: unknown): { claim: number; uid: number; why: Na
   if (!whole(claim, 1, 0xffff) || !whole(uid, 0, Number.MAX_SAFE_INTEGER) || !whole(why, 0, NACK_REASONS.length - 1)) return null;
   return { claim, uid, why: NACK_REASONS[why]! };
 }
+
+/** Optional on a kill or a guest's claim. Keep the positional hit tuple readable by older clients. */
+export function nuclearBand(d: DamageInfo, value: unknown, speed?: unknown, stand?: unknown): void {
+  if (DevFlags.nukeBodies && d.source === 'nuke' && d.type === 'true' &&
+      (value === 'A' || value === 'B' || value === 'C' || value === 'D' || value === 'E')) {
+    d.nukeBand = value;
+    if (value === 'B' && stand === true) d.nukeStand = true;
+    if (typeof speed === 'number' && speed >= 0 && speed <= 46.01) d.nukeSpeed = speed;
+  }
+}

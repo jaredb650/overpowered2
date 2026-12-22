@@ -298,7 +298,7 @@ export function armCheck(
   };
   const context = {
     player: scene.air ? { yaw: 0 } : nothing,
-    render: { camera, viewCamera }, time: { dt, playerDt: dt, realDt: dt },
+    render: { camera, viewCamera, scene: new THREE.Scene() }, time: { dt, playerDt: dt, realDt: dt },
     viewmodel: { execHands: hands }, weapons: { fitted: opts.mods },
   };
   const real: Record<string, unknown> = {

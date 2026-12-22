@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import { CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
+import { CAVITY_VERTEX, EXTRA_BURN, EXTRA_BLOOD_MAP, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { CUT_LINING, CUT_PROGRESS } from './identitySurface';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
@@ -215,6 +215,8 @@ const VERT_MAIN = /* glsl */ `
     burnt = smoothstep(-0.1, 0.08, behind);
   }
   float charV = max(smoothstep(OP2_OPEN_SKIN - 0.15, OP2_OPEN_SKIN + 0.1, fire), burnt);
+  vec2 blastWind = op2Extra(${EXTRA_BURN}).zw;
+  if (dot(blastWind,blastWind) > 0.25) charV *= 1.0 - smoothstep(-0.05,0.04,dot(position.xz,blastWind));
   vFire = vec2(fire, charV);
   #ifdef OP2_STRATA
   if (vPart == ${Part.tear}) {
@@ -687,6 +689,9 @@ if (ex.z > 0.001) {
   sChar = max(sChar, smoothstep(-0.1, 0.08, min(ex.z, 1.0) * 1.45 - 0.2 - n));
   sHeat = op2Extra(${EXTRA_FIRE + 1}).x;
 }
+vec2 sWind = op2Extra(${EXTRA_BURN}).zw;
+bool sBlasted = dot(sWind, sWind) > 0.25;
+if (sBlasted) sChar *= 1.0 - smoothstep(-0.05, 0.04, dot(vBind.xz, sWind));
 float sDry = op2Extra(${EXTRA_FIRE + 1}).w;
 
 // Channel g of the detail texture is cloth weave, and shows up on anything it is used for as a bandage.
@@ -927,6 +932,12 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
   vec3 crust = mix(vec3(0.055, 0.037, 0.029), vec3(0.02, 0.016, 0.014), smoothstep(0.25, 0.7, streak * 0.6 + macro.r * 0.4));
   crust = mix(crust, vec3(0.078, 0.053, 0.04), smoothstep(0.6, 0.8, macro.a * 0.6 + micro.r * 0.4) * 0.6);
   crust = mix(crust, mix(vec3(0.022, 0.005, 0.004), vec3(0.1, 0.009, 0.006), sHeat), crack);
+  if (sBlasted) {
+    // Missing strips on the blast side expose the actual shin and foot bones.
+    if (sFireO > .56 && macro.a * .58 + micro.a * .42 > .54) discard;
+    float fibre = smoothstep(.34,.68,streak * .7 + fine * .3);
+    crust = mix(vec3(.012,.006,.005),vec3(.171,.009,.008),fibre * (.3 + .7 * macro.a));
+  }
   sAlb = mix(sAlb, crust, sChar);
   sRough = mix(sRough, 0.88 - crack * 0.3 * sHeat, sChar);
   sHeight = mix(sHeight, (macro.a - 0.5) * 0.009 + (micro.a - 0.5) * 0.0015 - crack * 0.0012, sChar);
@@ -965,6 +976,7 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
     burntBone = mix(burntBone * mix(1.0, 0.45, smoothstep(0.3, 0.6, macro.r)), mix(vec3(0.045, 0.03, 0.022), vec3(0.016, 0.012, 0.01), micro.a), stuck);
     sHeight += stuck * 0.0025 * sChar;
   }` : ''}
+  if (sBlasted) burntBone = mix(burntBone, vec3(.32,.23,.16), .42 * micro.r);
   sAlb = mix(sAlb, burntBone, sChar);
   sRough = mix(sRough, 0.74, sChar);
   sMost = tooth ? OP2_COAL_TOOTH : OP2_COAL_BONE * shade;

@@ -783,6 +783,7 @@ export class VmMaterials {
   readonly clean: THREE.MeshStandardMaterial;
   readonly blood: { gun: BloodUniforms; handR: BloodUniforms; handL: BloodUniforms };
   readonly glass: THREE.MeshStandardMaterial;
+  readonly sightGlass: THREE.MeshStandardMaterial;
   readonly decal: THREE.MeshStandardMaterial;
   readonly uniforms: VmUniforms;
   readonly decalRegions: Record<string, Region>;
@@ -840,6 +841,16 @@ export class VmMaterials {
     glass.onBeforeCompile = lightBand;
     glass.customProgramCacheKey = () => 'vm-glass';
     this.glass = this.patched(glass);
+
+    // Panes aimed through: neutral, not metal and barely there, so the world keeps its own colour.
+    const sightGlass = new THREE.MeshStandardMaterial({
+      color: 0xb4b8bc, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.025, depthWrite: false, name: 'vm-sight-glass',
+    });
+    sightGlass.onBeforeCompile = lightBand;
+    sightGlass.customProgramCacheKey = () => 'vm-sight-glass';
+    this.sightGlass = this.patched(sightGlass);
+    // Nobody aims through a held gun in the world: one glass draw there (heldModel.ts).
+    this.sightGlass.userData.held = this.glass;
 
     const decal = new THREE.MeshStandardMaterial({
       map: texture, transparent: true, depthWrite: false, roughness: 0.65, metalness: 0, vertexColors: true,

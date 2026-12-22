@@ -1039,7 +1039,7 @@ function scopePart(m: Mesher): ModLook {
       [SCOPE_EYE_R + 0.0002, SCOPE_EYE_END],
     ], 34);
     // Eyepiece glass pane at SCOPE_EYE_BACK.
-    m.glass(() => m.at([0, 0, SCOPE_EYE_BACK + 0.001], null, () => m.cyl(SCOPE_EYE_R, 0.0006, 34, 0)));
+    m.sightGlass(() => m.at([0, 0, SCOPE_EYE_BACK + 0.001], null, () => m.cyl(SCOPE_EYE_R, 0.0006, 34, 0)));
 
     // Reticle at z = SCOPE_RETICLE_Z (-0.030): pure unlit black (`stadia`, zero glow) so it survives the uScope discard mask.
     // Classic trench-scope reticle: pointed vertical post from below with its tip dead on [0, 0], flanked by a thin bar each side.
@@ -1065,7 +1065,7 @@ function scopePart(m: Mesher): ModLook {
       // Dark coated objective lens + glass.
       m.use(LENS);
       m.at([0, 0, -0.2035], null, () => m.cyl(0.0102, 0.0005, 24, 0));
-      m.glass(() => m.at([0, 0, -0.2045], null, () => m.cyl(0.0102, 0.0005, 24, 0)));
+      m.sightGlass(() => m.at([0, 0, -0.2045], null, () => m.cyl(0.0102, 0.0005, 24, 0)));
 
       // Front offset ring base at z = -0.142.
       scopeRing(m, -0.142, plateX, plateY);

@@ -183,6 +183,8 @@ declare module '../core/contracts' {
   interface GoreSystem {
     /** The actual posture on a living or dead body, until it is interrupted or the body is released. */
     seizure?(char: CharacterInstance): SeizeState | null;
+    /** An execution has hold of a living body on the floor (or lets it go): no blast throws it and it does not get up. */
+    holdDown?(char: CharacterInstance, on: boolean): void;
     /**
      * A death with time in it. Takes ownership, like ragdoll, but muscles hold the live animation and fade out:
      * upper body first, then the legs give way. Falls back to a plain ragdoll past `GoreTuning.maxCollapses`.
