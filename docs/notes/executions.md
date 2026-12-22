@@ -2742,3 +2742,44 @@ slicing treats attached parts everywhere, not something the scenes do.
 allowed or not. `tools/scripts/exec-creatures.mjs` films a set of scenes on a creature as a contact sheet (first person and side,
 with the numbers); `tools/scripts/exec-creatures-live.mjs` kills creatures in a real level with a real press of F. Tests:
 `executions/creatures.test.ts`.
+
+## Hounds (`src/enemies/hound/`)
+
+The Graft-Hound (`hound`) has four executions of its own. They are their own small system, like the Juggernaut's: the soldier
+scenes are built on the 17-bone human rig. `HoundExecutions` chains `ctx.weapons.meleeHold` and is wired in `EnemyManager`
+beside `juggernautExecutions`. Single player only.
+
+| Kind | When | Prompt | Length | Kill at |
+| --- | --- | --- | ---: | ---: |
+| `houndJawRip` | Counter | `[F] Counter` | 2.12 s | 1.20 s |
+| `houndSlam` | Counter | `[F] Counter` | 1.28 s | 0.86 s (it lands at 0.72 s) |
+| `houndStomp` | On the floor | `[F] Execute` | 1.00 s | 0.56 s |
+| `houndWrench` | On the floor | `[F] Execute` | 1.66 s | 1.18 s |
+
+A counter adds 0.10 to 0.34 s before those times while the dog comes the rest of the way into the hands.
+
+**The counter window** (`rules.ts`). It works at any health. In the pounce it opens 0.12 s into the 0.32 s windup
+(`POUNCE_OPENS`) and shuts when the bite can land, 0.34 to 0.38 s after it leaves the ground: 540 to 580 ms. In the close `maul`
+it is the whole 280 ms windup. The dog has to be aimed at this player, in front and in sight, within 9.5 m. A press outside the
+window is an ordinary kick, and a missed one is a bite. A dog in the air goes ahead of anyone kneeling; one on the floor waits
+for whatever had the key before it. There has to be 1.5 m of open air ahead at both
+shoulders, so no pillar ends up between the eye and the dog, and the slam also needs 2.1 m of clear floor. The same one never plays twice running when
+another fits.
+
+**The jaw rip's split** (`split.ts`). The gore's plane cuts are straight and know only the human torso, so the hound's skin is cut
+here along a curved line from the corners of the mouth to the tail: skull, back and tail above, jaw, legs and belly below. Each half
+gets its own insides (spine and rib cage above; bowel, lungs, heart, windpipe and rib ends below) and its own skeleton, so it
+bends open from the mouth back and hangs from the hand. `Gore.dropTorn` makes each half an ordinary torn ragdoll when it is
+thrown. The kill carries `sliceOpts.torn`, which tells `Gore.slice` that the body is already in two.
+
+**A living hound can be knocked flat.** It could not before: `Gore.knockdown` refuses a body whose animator has no `getUp`, and
+the hound's had none, so a hard hit only staggered it. `HoundAnimator.getUp` rolls it onto its belly and shoves it up, and
+`reactions.ts` gives it its times: its lie is 2 to 3 s, which a light hit shortens to about 1 s, time enough to walk up to it. It goes straight over: the
+balance-catching stagger is for two legs. This holds for every weapon, kick and blast, not only for executions.
+
+While a scene plays the rest of the pack is held outside 2.4 m of it (`keepOff`). At the kill `Gore.handOver` starts the body from
+the scene's pose at rest; without it the ragdoll reads the animator's pose as motion and does a headstand.
+
+To look: `/?sandbox=hound&exec=houndJawRip` (`&view=side`, `&hud`, `&manual`), then `__hound.play(kind, view)`.
+`tools/scripts/hound-film.mjs` films them frame by frame, `hound-down.mjs` a knockdown and the get-up, `hound-live.mjs` all four
+in the real first Sump level with a real F.

@@ -14,12 +14,12 @@ import { supported } from './support';
 import { placeRecovery } from '../characters/bodyCollision';
 import { ARCHETYPES } from '../characters/archetypes';
 import { ELITE_IDS } from '../characters/elite/ids';
-import { HumanoidBone, isLegRegion, type GoreRegion } from '../characters/rig';
+import { HoundBone, HumanoidBone, isLegRegion, type GoreRegion } from '../characters/rig';
 import { fallPose } from '../characters/animation/fall';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type CorpsePlate, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeadSplit, type HeadSplitOptions, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
-  type RadialBand, type SlicePlate, type SurfaceKind,
+  type RadialBand, type SlicePlate, type SurfaceKind, type TornPiece,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { isLimbRound, limbCut } from './limbDamage';
@@ -1412,6 +1412,8 @@ export class Gore implements GoreSystem {
     this.back.delete(char);
     const t = GoreTuning;
     const stumble = options?.stumble;
+    // Catching its balance is a two-legged body's. A dog goes straight over.
+    if (stumble && char.rig.bones[HoundBone.jaw]?.name === 'jaw') return false;
     // Losing its balance takes two feet to lose it on, and one of the few places for it. Refused, the caller has the old way.
     // Catching it has places of its own, and takes level ground under both feet when running legacy ghost playback.
     const catching = stumble?.budget !== undefined;
@@ -5606,7 +5608,21 @@ export class Gore implements GoreSystem {
     if (body) body.plates = plates.length > 0 ? plates : EMPTY_PLATES;
   }
 
+  get tornFlesh(): THREE.Material {
+    return this.sliced.flesh;
+  }
+
+  dropTorn(piece: TornPiece, velocity: THREE.Vector3, spin: THREE.Vector3): void {
+    this.sliced.adoptTorn(piece, velocity, spin);
+  }
+
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void {
+    if (damage.sliceOpts?.torn) {
+      this.pendingSlicePlates.delete(char);
+      this.releaseChar(char);
+      char.release();
+      return;
+    }
     const queuedPlates = this.pendingSlicePlates.get(char);
     if (queuedPlates) this.pendingSlicePlates.delete(char);
     const body = this.owned.get(char);

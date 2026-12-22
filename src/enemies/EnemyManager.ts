@@ -33,6 +33,7 @@ import { armourHit, classOf, DamageModel, PILEDRIVER_SHRED, plateShatterChance, 
 import { SHIELD_TUNING } from './shieldRules';
 import { Director } from './director';
 import { Enemy } from './Enemy';
+import { HoundExecutions } from './hound/executions';
 import { JuggernautExecutions } from './juggernaut/executions';
 import { Executions } from './outpost/executions';
 import { CreatureHost, executingOn } from './outpost/executions/creatures';
@@ -259,6 +260,7 @@ export class EnemyManager implements EnemySystem {
   /** F's scenes: the Outpost's own, or with no Outpost the creatures' (outpost/executions/creatures.ts). */
   readonly executions: Executions;
   readonly juggernautExecutions: JuggernautExecutions;
+  readonly houndExecutions: HoundExecutions;
   /** Overtime Linked Pair controller (runs in Overtime and on the Test Range). */
   readonly linkedPairs: LinkedPairSystem;
   /** Overtime Item 9 cyborg controller (runs in Overtime and on the Test Range). */
@@ -341,6 +343,7 @@ export class EnemyManager implements EnemySystem {
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
     this.executions = this.outpost?.executions ?? new Executions(this.w, new CreatureHost(this.w, this));
     this.juggernautExecutions = new JuggernautExecutions(this.w);
+    this.houndExecutions = new HoundExecutions(this.w);
     this.linkedPairs = new LinkedPairSystem(ctx, this);
     setActiveLinkedPairSystem(this.linkedPairs);
     this.item9 = new Item9System(ctx, this);
@@ -367,6 +370,7 @@ export class EnemyManager implements EnemySystem {
     this.outpost?.init();
     if (!this.outpost && ctx.weapons) this.executions.init();
     this.juggernautExecutions.init();
+    this.houndExecutions.init();
     this.vehicles?.init();
     // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on
     // every screen of a co-op match too (a guest's waves never start, but its replicas wear these bodies).
@@ -396,6 +400,7 @@ export class EnemyManager implements EnemySystem {
   reset(): void {
     if (!this.outpost) this.executions.reset();
     this.juggernautExecutions.reset();
+    this.houndExecutions.reset();
     for (let i = this.alive.length - 1; i >= 0; i--) {
       const e = this.alive[i]!;
       this.stopEffects(e);
@@ -821,6 +826,7 @@ export class EnemyManager implements EnemySystem {
     this.outpost?.update(dt);
     if (!this.outpost) this.executions.update();
     this.juggernautExecutions.update();
+    this.houndExecutions.update();
     updateOpticGlows(this.ctx);
     this.linkedPairs.update(dt);
     this.item9.update(dt);
@@ -852,7 +858,7 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < list.length; i++) {
       const e = list[i]!;
       // An execution's man moves on the player's clock, so a world slowed by an earlier Focus does not split the two bodies.
-      if (e.alive && e !== this.juggernautExecutions.victim) this.updateEnemy(e, e.scriptedNpc && executingOn(e) ? ctx.time.playerDt : dt);
+      if (e.alive && e !== this.juggernautExecutions.victim && e !== this.houndExecutions.victim) this.updateEnemy(e, e.scriptedNpc && executingOn(e) ? ctx.time.playerDt : dt);
     }
     if (ctx.coop?.world) {
       ctx.coop.world.targetPlayer = null;
@@ -2414,7 +2420,7 @@ export class EnemyManager implements EnemySystem {
 
   private flushRecycle(): void {
     // The player can still be recovering after the blast. Keep the event subject stable through execution:end.
-    const held = this.juggernautExecutions.victim;
+    const held = this.juggernautExecutions.victim ?? this.houndExecutions.victim;
     const creature = this.outpost ? undefined : this.executions.victim?.e;
     let keep = 0;
     for (const e of this.recycle) {

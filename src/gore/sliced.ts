@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type RayHit, type SliceFxKind, type SlicePlate } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type RayHit, type SliceFxKind, type SlicePlate, type TornPiece } from '../core/contracts';
 import { supported } from './support';
 import { cloneGear } from '../characters/plateStress';
 import { groups } from '../physics/Physics';
@@ -1294,7 +1294,7 @@ function skullLiningTexture(): THREE.CanvasTexture {
 }
 
 /** Builds a `THREE.Skeleton` backed by a `BONE_TEXTURE_SIZE` zero-padded DataTexture matching `Character.ts`. */
-function makeSliceSkeleton(bones: THREE.Bone[], inverses: THREE.Matrix4[]): THREE.Skeleton {
+export function makeSliceSkeleton(bones: THREE.Bone[], inverses: THREE.Matrix4[]): THREE.Skeleton {
   const skeleton = new THREE.Skeleton(bones, inverses);
   const size = BONE_TEXTURE_SIZE;
   const data = new Float32Array(size * size * 4);
@@ -1987,6 +1987,7 @@ const _mTransNegOrigin = new THREE.Matrix4();
 const _mRootWorld = new THREE.Matrix4();
 const _mBoneInv = new THREE.Matrix4();
 const _sScale = new THREE.Vector3();
+const _qIdentity = new THREE.Quaternion();
 const _bPos = new THREE.Vector3();
 const _bRight = new THREE.Vector3();
 const _com = new THREE.Vector3();
@@ -5341,6 +5342,35 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.halves.push(half);
     this.enforce();
     return half;
+  }
+
+  /** A piece torn off by a scene, skinned and posed already: a ragdoll corpse from here on, like any cut half. */
+  adoptTorn(t: TornPiece, velocity: THREE.Vector3, spin: THREE.Vector3): void {
+    t.root.updateWorldMatrix(true, true);
+    const at = t.bones[t.anchor]!;
+    const origin = new THREE.Vector3().setFromMatrixPosition(at.matrixWorld);
+    const r = 0.12;
+    const side: CutSide = {
+      geometry: t.geometry, origin,
+      capCenter: at.localToWorld(t.wound.clone()).sub(origin),
+      capNormal: t.facing.clone().transformDirection(at.matrixWorld),
+      hull: new Float32Array([r, r, r, -r, -r, r, -r, r, -r, r, -r, -r]),
+      min: new THREE.Vector3(-r, -r, -r), max: new THREE.Vector3(r, r, r), capArea: 0.3,
+    };
+    const h = this.throwPiece(side, t.skin, origin, _qIdentity, velocity, 0);
+    h.shared = false;
+    h.body!.setAngvel(spin, true);
+    h.ragPrep = {
+      rig: t.rig, chainRoot: 0, anchorBone: t.anchor, mask: t.mask, bodyCount: t.mask.length,
+      localPos: t.bones.map(b => b.position), localQuat: t.bones.map(b => b.quaternion),
+      parentRootWorld: t.root.matrixWorld, boneInverses: t.skeleton.boneInverses,
+      skin: t.skin, buckleLegs: false, isUpper: false, scale: 1, seed: 0,
+    };
+    this.handoffToRag(h);
+    // Same bones, same wounds: only the texture is new.
+    if (h.skeleton) (h.skeleton.boneMatrices as Float32Array).set(t.skeleton.boneMatrices as Float32Array);
+    t.root.removeFromParent();
+    t.skeleton.dispose();
   }
 
   /**

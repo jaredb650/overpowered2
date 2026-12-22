@@ -153,6 +153,8 @@ export interface DamageInfo {
      * spraying but not cut. The precut is asked with `spray` too, so it is worked out with his insides.
      */
     spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
+    /** A scene has torn him already and draws the pieces (enemies/hound/split.ts): no cut, the body is only given back. */
+    torn?: boolean;
     /** Immediate chop apart on contact: skips the katana's delayed hold/slide and launches both halves dynamically on frame 0. */
     instant?: boolean;
   };
@@ -575,6 +577,24 @@ export interface FaceFit {
   readonly front: number;
 }
 
+/** Part of a body with its own skeleton, posed by the scene that tore it off (enemies/hound/split.ts). */
+export interface TornPiece {
+  readonly root: THREE.Object3D;
+  /** Index-aligned with rig.bones. */
+  readonly bones: readonly THREE.Bone[];
+  /** Skinned, in bind space: the skin on material group 0, `GoreSystem.tornFlesh` on group 1. */
+  readonly geometry: THREE.BufferGeometry;
+  readonly skin: THREE.Material;
+  readonly skeleton: THREE.Skeleton;
+  readonly rig: RigDef;
+  /** 1 for each bone this piece has. */
+  readonly mask: Uint8Array;
+  /** The bone the wound sprays from, where on it, and which way it faces, in that bone's space. */
+  readonly anchor: number;
+  readonly wound: THREE.Vector3;
+  readonly facing: THREE.Vector3;
+}
+
 /** One live character mesh: skinned model, skeleton, animation and gore state. Pooled per archetype. */
 export interface CharacterInstance {
   /** Present only during a bullet camera draw. */
@@ -925,6 +945,10 @@ export interface GoreSystem extends GameSystem {
   warm?(paint?: () => Promise<void>): void | Promise<void>;
   /** A character's foot came down at this point, `strength` as the animator gives it: wet feet leave prints (`gore/tracks.ts`). */
   footfall?(char: CharacterInstance, x: number, y: number, z: number, strength: number): void;
+  /** The wet cut face every opened body shows inside, for a scene that opens one itself. */
+  readonly tornFlesh?: THREE.Material;
+  /** Takes over a piece a scene tore off by hand, as a ragdoll thrown at `velocity` m/s and tumbling at `spin` rad/s. */
+  dropTorn?(piece: TornPiece, velocity: THREE.Vector3, spin: THREE.Vector3): void;
   /** Bisects the character along a world plane into two physics halves. Releases the instance. */
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void;
   /**
