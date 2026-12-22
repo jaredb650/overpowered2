@@ -1,24 +1,15 @@
 /**
- * Surplus — Desert Raid 2.0 (Mission 5, `map: 'desert'`) map orchestrator.
- *
- * Composes 7 modular architectural stages:
- *   1. `dunes.ts`    — 10-band desert floor with surgical Sewer & Salt Cave cutouts, sculpted dawn
- *                      dunes, sandstone mesas, convoy tracks, and 4 Tier-0 Approach lookout posts.
- *   2. `wall.ts`     — 32 sturdy corrugated metal wall panels (fractureGrid 2x2), waist-high firing
- *                      embrasures, widened y=3.6 battlements, 6 wood-legged watchtowers, 3 isolated drums.
- *   3. `warren.ts`   — 20 Tier-0 destructible wood/metal shacks (h = 3.6 / 7.2), 4 rooftop catwalks,
- *                      3 solid cistern/rock landmarks, and the Optional Minigun Nest at [-14, 3.6, 22].
- *   4. `pumpyard.ts` — 4 colossal water cisterns, overhead pipes, tower foundation pad at [0,0,-40],
- *                      North Dividing Wall arch, and Extended 50 m 3-Chamber Dark Storm Sewer (y = -5.5).
- *   5. `terraces.ts` — NEW Section 5: The High Terraces ("The Perches", y = 0 / 3.6 / 7.2) vertical
- *                      village with 6 timber-stilt guard towers, 6 stilted tents, 4 overhead catwalks,
- *                      switchback ramps, and flat Eastern Convoy Bypass Road.
- *   6. `cave.ts`     — NEW Section 6: The Salt Cave ("The Cistern Tunnels", y = -2.5) carved sandstone
- *                      cavern with crystalline salt boulders, 4 destructible timber mine-shoring gantries,
- *                      and hanging amber miner lamps.
- *   7. `plane.ts`    — 100% solid relocated Crashed Cargo Plane (z = -212..-275, floor y = 1.5, open
- *                      rear ramp, 3 interior compartments, ±28 m wings, 18.5 m tail) framed by sandstone
- *                      canyon cliffs with a wide eastern exfil breach onto the bypass road.
+ * Surplus (`map: 'desert'`, mission 5, Desert Raid), put together from its parts:
+ *   land.ts      the height field outside the town, drawn, solid and driven on (`groundY`)
+ *   dunes.ts     the town floor and its pits, the road in, the Needle's Eye arch, mesas, lookout posts
+ *   rock.ts      cliffs, boulders, banked sand      craft.ts  tin, mud brick, planks, cloth, bags, crates, as destructible parts
+ *   flora.ts     palms, scrub, dead trees, bones    life.ts   blowing sand, vultures, flags, wind pumps, dust devils
+ *   wall.ts      the scrap wall, side gates, six towers, the main gate's piers, the battlements
+ *   warren.ts    32 homes, yard walls, stalls, catwalks, the well, the minigun's perch
+ *   pumpyard.ts  cisterns, pump jacks, the control station, and the storm sewer under it (y = -5.5)
+ *   terraces.ts  the village on three tiers (0 / 3.6 / 7.2) and the canyon round it and the bypass road
+ *   cave.ts      the salt cave (y = -2.5)           plane.ts  the crashed plane, Quist's hall in it, and its basin
+ * Everything people built breaks with the irregular fracture (`fracture: 'irregular'`, round the hit); the rock and the plane do not.
  */
 import * as THREE from 'three';
 import type { SpawnPoint } from '../../../core/contracts';
@@ -27,6 +18,7 @@ import type { MapSpec } from '../spec';
 import { authorDesertCave } from './cave';
 import { authorDesertDunes } from './dunes';
 import { groundY } from './land';
+import { desertLife, flagPoles, windPumps } from './life';
 import {
   CARGO_PLANE,
   CONVOY_PATHS,
@@ -112,6 +104,9 @@ export const DESERT_STAGES = [
     run: (k: Kit, spec: MapSpec) => {
       start(spec);
       authorDesertDunes(k, spec);
+      windPumps(k);
+      flagPoles(k);
+      spec.scenery = desertLife;
       STAGES_BUILT.add(spec);
     },
   },
