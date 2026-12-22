@@ -1627,6 +1627,8 @@ The rest are additive, in `contracts.ts`. `PhysicsSystem`: `preStep`, `radialLis
   `out` (kicks-and-parkour plan, K2) receives the whole dead bodies it threw as corpse hits (handle, chest bone), at most 8,
   from its start; entries past the last have `handle` null, and the array is never shrunk, so a caller that keeps one allocates
   nothing once it has grown. A kick hands them to its flight tracker (`weapons/melee/kickFlight.ts`).
+- `holdDown(char, on)`: an execution has hold of a body down and alive (outpost/executions). Blasts pass it by, the slide of the whole
+  body stops (not the limbs' own movement), and its reflex neither fights up nor gathers until it is let go. Its floor can still go.
 - `aloft(char, lie)`: a body down and alive that is held off the floor: its reflex is put back to its fall whenever it thinks it
   has landed, so it does not gather itself to get up in the hand, and `lie` is how long it lies once it does land.
 - `centerOf(target, out)`: where a body gore has is.

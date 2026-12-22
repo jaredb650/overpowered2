@@ -11,6 +11,7 @@ import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import type { Ctx, DamageInfo } from '../core/contracts';
 import { createGoreSystem, GoreTuning, type Gore } from './index';
+import { EXPLOSIONS } from '../weapons/data';
 import { MuscleState } from './muscles';
 import { RagTuning, type Rag } from './rag';
 import { ReflexTuning, STRUGGLE_PASS } from './reflex';
@@ -1090,4 +1091,71 @@ it('looks for a wall with only the approaching shoulder and releases it as the f
     gore.clear();
     physics.world.removeCollider(wall, false);
   }
+});
+
+describe('a body on the floor that an execution has hold of (`Gore.holdDown`)', () => {
+  const lying = (x: number, lie: number, frames: number) => {
+    const c = spawnLiving(x, 30);
+    gore.knockdown(c, { topple: v(0, 0, 1), lie, rise: 1.6, hurt: 0.6 });
+    run(c, frames);
+    expect(gore.downed(c)!.landed, 'landed').toBe(true);
+    return c;
+  };
+  /** The furthest its head goes along the floor in the 0.4 s of a stomp, and whether it was on the floor all the while. */
+  const stomp = (c: TestDummy) => {
+    const from = at(c, B.head);
+    let far = 0, landed = true;
+    for (let i = 0; i < 24; i++) {
+      frame(c);
+      landed &&= gore.downed(c)?.landed === true;
+      const head = at(c, B.head);
+      far = Math.max(far, Math.hypot(head.x - from.x, head.z - from.z));
+    }
+    return { far, landed };
+  };
+
+  it('is not thrown by a blast beside it, and is once let go', () => {
+    const c = lying(30, 6, 150);
+    // The allied rocketeer's rocket, 0.9 m off (allies/data.ts), pushing as Combat.blast does.
+    const rocket = () => {
+      physics.radialImpulse(gore.downed(c)!.center.clone().add(v(0.8, 0.2, 0.4)), 5 * 1.35, EXPLOSIONS.rocket.impulse * 5);
+      return stomp(c);
+    };
+    gore.holdDown(c, true);
+    const kept = rocket();
+    expect(kept.landed).toBe(true);
+    expect(kept.far).toBeLessThan(0.25);
+    gore.holdDown(c, false);
+    const thrown = rocket();
+    expect(thrown.landed).toBe(false);
+    expect(thrown.far).toBeGreaterThan(0.5);
+  });
+
+  it('stops sliding, does not get up in the grip, and gets up once let go', () => {
+    const c = lying(34, 0.3, 60);
+    ragOf(c).shove(v(3, 0, 0).multiplyScalar(ragOf(c).mass));
+    run(c, 1);
+    gore.holdDown(c, true);
+    expect(stomp(c).far).toBeLessThan(0.3);
+    run(c, 60 * 4);
+    expect(gore.downed(c)?.landed).toBe(true);
+    gore.holdDown(c, false);
+    expect(watch(c).back).toBeGreaterThan(0);
+  });
+
+  it('still falls when the floor goes from under it', () => {
+    const slab = physics.addStaticBox(v(38, 2, 30), v(2, 0.1, 2), null, 'concrete');
+    physics.flushQueries();
+    const c = spawnLiving(38, 30);
+    c.root.position.y = 2.1;
+    for (let i = 0; i < 20; i++) stand(c);
+    c.root.updateMatrixWorld(true);
+    gore.knockdown(c, { topple: v(0, 0, 1), lie: 6, rise: 1.6, hurt: 0.6 });
+    run(c, 150);
+    expect(at(c, B.head).y).toBeGreaterThan(2);
+    gore.holdDown(c, true);
+    physics.world.removeCollider(slab, true);
+    run(c, 60);
+    expect(at(c, B.head).y).toBeLessThan(1);
+  });
 });

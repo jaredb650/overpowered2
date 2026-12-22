@@ -319,6 +319,7 @@ const _ray: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), 
 
 export class Reflex {
   phase: ReflexPhase = 'fall';
+  private kept = false;
   /** Seconds in this phase. */
   time = 0;
   /** Seconds since the hit. */
@@ -531,6 +532,12 @@ export class Reflex {
   }
 
   /** Aborts an active push-up/get-up struggle (e.g. an arm or leg was severed or broken mid-struggle). */
+  /** Somebody has hold of it on the floor (`Gore.holdDown`): it stops getting up, and does not start again until it is let go. */
+  keepDown(on: boolean): void {
+    this.kept = on;
+    if (on && this.dying < 0 && (this.phase === 'struggle' || this.phase === 'gather')) this.abortStruggle();
+  }
+
   private abortStruggle(): void {
     this.lift.force = 0;
     this.startU = 0;
@@ -996,7 +1003,7 @@ export class Reflex {
    * No assistance on the first unsupported frame. Let a tiny bounce settle,
    * then return to the actual fall if the entire support has gone. */
   private support(hips: RagPart, dt: number): void {
-    if (!Recovery.rise || this.phase === 'fall' || this.dying >= 0 || this.seize?.active ||
+    if (!Recovery.rise || this.phase === 'fall' || this.dying >= 0 || this.kept || this.seize?.active ||
         !humanChain(this.rag.source.rig)) return;
     // Even early in a long rest a collapsing floor can put the body back in flight.
     if (this.phase === 'lying' && this.time + 0.16 < this.lie && hips.v.y >= -1.6 * this.rag.throwScale) return;
@@ -1033,7 +1040,7 @@ export class Reflex {
       return;
     } else if (this.phase === 'lying') {
       const calm = hips.v.length() < t.gatherSpeed || this.time > this.lie + t.gatherPatience;
-      if (this.dying < 0 && !this.seize?.active && this.time > this.lie && calm) this.rise();
+      if (this.dying < 0 && !this.kept && !this.seize?.active && this.time > this.lie && calm) this.rise();
     } else if (this.phase === 'struggle') {
       // Dead, it gets no further up and is not handed back.
       if (this.dying < 0) {

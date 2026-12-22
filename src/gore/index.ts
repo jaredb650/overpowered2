@@ -509,6 +509,8 @@ class Knockdown implements DownedBody {
   roused = false;
   groundY = 0;
   retryAt = 0;
+  /** `holdDown`: no blast throws it. */
+  held = false;
   constructor(public rise: number, public hurt: number) {}
 }
 
@@ -1781,6 +1783,31 @@ export class Gore implements GoreSystem {
     if (!reflex) return;
     reflex.lie = lie;
     if (reflex.phase !== 'fall') reflex.thrown();
+  }
+
+  /**
+   * An execution has hold of a living body on the floor, or lets it go: no blast throws it, it does not get up, and whatever
+   * slide it had stops, so it is still under the boot when the boot comes down. The floor can still go from under it.
+   */
+  holdDown(char: CharacterInstance, on: boolean): void {
+    const body = this.owned.get(char);
+    const down = body?.down;
+    const rag = body?.rag;
+    if (!down || !rag || down.held === on) return;
+    down.held = on;
+    rag.muscle?.reflex?.keepDown(on);
+    if (!on || !rag.active) return;
+    // The slide of the whole, not the limbs' own movement: it stops where it is without going stiff.
+    let mass = 0;
+    _v.set(0, 0, 0);
+    for (const part of rag.parts) {
+      const v = part.body.linvel();
+      _v.addScaledVector(_v2.set(v.x, Math.max(v.y, 0), v.z), part.mass);
+      mass += part.mass;
+    }
+    if (mass <= 0) return;
+    _v.divideScalar(-mass);
+    for (const part of rag.parts) part.body.applyImpulse(_v2.copy(_v).multiplyScalar(part.mass), true);
   }
 
   /** Where a body gore has is: its hips, written to `out`. A character (dead, or down and alive) or a corpse hit. False if gore has no such body. */
@@ -6735,7 +6762,7 @@ export class Gore implements GoreSystem {
 
   private throwFromBlast(target: PinTarget, rag: Rag, center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     const distance = rag.center.distanceTo(center);
-    if (distance > radius) return;
+    if (distance > radius || (target instanceof DeadBody && target.down?.held)) return;
     // A travelling wave (Physics.radialBand) throws a body when its front gets there, and once: thrown, it flies on into
     // the wave's next band.
     if (band) {

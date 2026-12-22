@@ -2701,6 +2701,13 @@ own system), anything pinned, carried, scripted, airborne or still making its en
 `soldierOf` stays undefined and its brain, wounds and morale know nothing of it. Ask `executingOn(e)`, not `soldierOf(e)?.executing`,
 when code must leave a body alone during its scene.
 
+**Held under the boot, soldiers too.** A squad's rockets used to cancel most scenes on a lying body beside them. Its rounds never
+touched the body (`damageFilter`), but a blast throws bodies through `gore.blast`, out to 1.35 times its damage radius, and asks nobody:
+the ground check then let the victim go with no kill. And a body that was sliding or getting up went out of reach by itself. While a scene
+has a ragdoll, `Gore.holdDown` keeps it: no blast throws it, its slide stops, it does not start up. Caught propped on its arms, it still
+topples, and its head comes down up to half a metre further off: the player's spot goes with it (`keepReach`, 0.8 m at most). `groundContactValid` still calls the
+scene off when the floor goes from under it. Proof: `tools/scripts/exec-hold-live.mjs`.
+
 **No bursting on the player.** Spitter, butcher, bloater, howler, bomber and burner carry a tank that bursts at death (the bloater: 115 in 6 m).
 `blowTank` (`src/enemies/damage.ts`) does nothing for a creature killed by a scene, then or later. The rest of the time it bursts as before.
 
