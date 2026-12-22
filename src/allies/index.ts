@@ -30,7 +30,7 @@ import { constrainPose } from '../characters/animation/poseCollision';
 import { reachableStep, updateMovement } from '../enemies/movement';
 import { ACTIVE } from '../contracts/select';
 import { CoverMap, type CoverSpot, type SpotQuery, type SpotReading } from '../enemies/outpost/cover';
-import { RouteFinder, type NavGrid, type Route } from '../enemies/outpost/routes';
+import { RouteFinder, type NavGrid, Route } from '../enemies/outpost/routes';
 import { soldierOf, type Foe, type Soldier } from '../enemies/outpost/soldier';
 import type { Telegraphs } from '../enemies/telegraph';
 import { WoundTuning, ZONES } from '../enemies/wounds/rules';
@@ -92,6 +92,9 @@ const GATE_FRONT = 2.5;
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
+const _join = new THREE.Vector3();
+const _spot = new THREE.Vector3();
+const _way = new Route();
 const _dir = new THREE.Vector3();
 const _slot = { x: 0, z: 0 };
 const _reading: SpotReading = { hidden: false, canShoot: false, side: 0 };
@@ -1164,6 +1167,8 @@ export class AllySystem implements GameSystem {
       a.health = Math.max(a.maxHealth * 0.25, a.health - amount);
       return;
     }
+    // A spared man's worst hit puts him down, and nothing finishes him there.
+    if (a.spared) amount = Math.min(amount, a.state === 'down' ? 0 : a.maxHealth);
     const outcome = takeHit(a, amount, floors && a.state === 'up');
     if (outcome === 'down') {
       if (a.expendable) this.die(a, dir);
@@ -1173,7 +1178,7 @@ export class AllySystem implements GameSystem {
 
   private goDown(a: Ally, now: number): void {
     const e = a.body;
-    a.bleedsOutAt = now + ALLY.downSeconds;
+    a.bleedsOutAt = now + (a.spared ? ALLY.sparedSeconds : ALLY.downSeconds);
     a.target = null;
     a.hasArmour = false;
     a.burstLeft = 0;
@@ -1192,6 +1197,10 @@ export class AllySystem implements GameSystem {
 
   private updateDown(a: Ally, now: number): void {
     if (now >= a.bleedsOutAt && !a.treatedBy?.treatUntil) {
+      if (a.spared) {
+        this.reviveAlly(a);
+        return;
+      }
       a.state = 'dead';
       this.die(a, UP);
       return;
@@ -1252,6 +1261,69 @@ export class AllySystem implements GameSystem {
   dismiss(a: Ally): void {
     const i = this.allies.indexOf(a);
     if (i >= 0) this.release(a, true);
+  }
+
+  /** A scene has him pull the trigger at a point, whatever he makes of it himself. */
+  shootAt(a: Ally, at: THREE.Vector3): void {
+    a.body.yaw = Math.atan2(at.x - a.body.position.x, at.z - a.body.position.z);
+    this.guns.fire(a, at, 1, this.ctx.time.elapsed);
+  }
+
+  /** A scene kills him where he stands: a real body, thrown along `velocity`. */
+  kill(a: Ally, velocity: THREE.Vector3): void {
+    if (this.allies.includes(a)) this.die(a, velocity);
+  }
+
+  /** A scene takes him, and has its own body in his place already: dead to everyone who keeps count, with nothing left behind. */
+  lose(a: Ally): void {
+    if (!this.allies.includes(a)) return;
+    a.state = 'dead';
+    this.ctx.events.emit('ally:dead', { ally: a });
+    this.release(a, true);
+  }
+
+  /** The floor joins him to his leader. A leader off the floor (a roof, a jump) says nothing either way, and counts as joined. */
+  joined(a: Ally): boolean {
+    const leader = this.leaderOf(a).position;
+    if (!this.prepare() || !this.ctx.world.nav.nearest(leader, 1.5, _join)) return true;
+    return this.routes!.find(a.body.position, _join, _way);
+  }
+
+  /**
+   * Brings a man to his leader with nobody seeing him go or arrive: he comes round from behind, or from behind something, on floor that
+   * joins up. `watched` says whether a body standing at a point is in any player's sight. False when it cannot be done yet.
+   */
+  bringUp(a: Ally, watched: (feet: THREE.Vector3) => boolean): boolean {
+    const e = a.body;
+    if (!this.prepare() || watched(e.position)) return false;
+    const leader = this.leaderOf(a);
+    const back = Math.atan2(-leader.forward.x, -leader.forward.z);
+    const { nav } = this.ctx.world;
+    if (!nav.nearest(leader.position, 1.5, _join)) return false;
+    for (const metres of ALLY.joinAt) {
+      for (let i = 0; i < 9; i++) {
+        // Straight behind first, then out to either side.
+        const turn = back + Math.ceil(i / 2) * (i % 2 ? 0.42 : -0.42);
+        _spot.set(leader.position.x + Math.sin(turn) * metres, leader.position.y + 0.5, leader.position.z + Math.cos(turn) * metres);
+        if (!nav.nearest(_spot, 2, _spot) || Math.abs(_spot.y - leader.position.y) > 4 || watched(_spot)) continue;
+        if (this.allies.some(o => o !== a && o.body.position.distanceToSquared(_spot) < 1.2)) continue;
+        if (this.enemies.query(_spot, 5, this.candidates) > 0) continue;
+        if (!this.routes!.find(_spot, _join, _way) || _way.length > metres * 2.5) continue;
+        this.claim(a, null);
+        e.position.copy(_spot);
+        e.groundY = _spot.y;
+        e.groundSampleAt.set(_spot.x, _spot.z);
+        e.lastProgress.copy(_spot);
+        e.velocity.set(0, 0, 0);
+        e.airborne = false;
+        a.route.clear();
+        a.dest.copy(_spot);
+        a.longUntil = a.stalls = a.thinkAt = 0;
+        this.place(a);
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Off the roster. `keepBody` false: gore owns the body now. */

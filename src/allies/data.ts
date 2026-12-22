@@ -155,6 +155,10 @@ export const ALLY = {
   /** Down: seconds before he bleeds out, and the health pool he lies on. A hit that empties it kills. */
   downSeconds: 45,
   downPool: 0.3,
+  /** A spared man's seconds on the floor before he gets himself up. */
+  sparedSeconds: 14,
+  /** A follower shut out or left behind comes up this far from his leader, nearest first, out of every player's sight. */
+  joinAt: [7, 11, 16, 23] as const,
   /** One hit of this share of his health or more kills where he stands. */
   overwhelming: 1.6,
   /** Health he gets back from a revive, as a share. */
