@@ -410,7 +410,7 @@ describe('SumpDirector — Part 1 (sump_rim): TIAMAT & Slurry Trench Guard', () 
     const { ctx, director, playerPos } = createHarness(sumpRimMission);
     director.ensureBuilt();
     // `position` is a mirror: every frame it shows where the body is, and only `teleport` moves that.
-    const body = new THREE.Vector3(24, -2.5, 40), player = ctx.player as unknown as { parked: boolean; teleport: ReturnType<typeof vi.fn> };
+    const body = new THREE.Vector3(24, -2.5, 40), player = ctx.player as unknown as { parked: boolean; grounded: boolean; teleport: ReturnType<typeof vi.fn> };
     player.teleport = vi.fn((to: THREE.Vector3) => { body.copy(to); playerPos.copy(to); });
     const frame = () => {
       playerPos.copy(body);
@@ -425,6 +425,15 @@ describe('SumpDirector — Part 1 (sump_rim): TIAMAT & Slurry Trench Guard', () 
     expect(body.y).toBeGreaterThan(0);
     for (let i = 0; i < 5; i++) frame();
     expect(player.teleport).toHaveBeenCalledOnce();
+
+    // Thrown in beside the berm, where the bank itself is solid: back to where he last stood.
+    player.grounded = true;
+    body.set(15, 0, 18);
+    frame();
+    player.grounded = false;
+    body.set(24, -2.5, 21);
+    frame();
+    expect(body.toArray()).toEqual([15, 0, 18]);
   });
 
   it('emits sump:tiamat_rip_done via fallback leap timer when running headless without TiamatAlly', () => {

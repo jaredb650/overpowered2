@@ -72,7 +72,7 @@ import {
   SUMP_WORKS_ANCHORS,
   WINCHES,
 } from '../../world/map/sumpWorks/plan';
-import { ROADS as RIM_ROADS } from '../../world/map/sumpRim/plan';
+import { ROADS as RIM_ROADS, SLURRY_TRENCH } from '../../world/map/sumpRim/plan';
 import { AiVehicleFleet } from '../../vehicles/drive/aiDriver';
 import { floors } from '../doors';
 import type { CampaignHud } from '../hud';
@@ -391,6 +391,8 @@ export class SumpDirector {
   private readonly _playerPos = new THREE.Vector3();
   /** What the trench guard moves; `holdFromTrench` carries it over to the body. */
   private readonly _slurryActor = { position: new THREE.Vector3(), velocity: new THREE.Vector3() };
+  /** Where the player last stood short of the kerb: the way back out of the trench. The berm fills the bank for part of its length. */
+  private readonly _slurryBank = new THREE.Vector3(NaN);
 
   constructor(
     private readonly ctx: Ctx,
@@ -1579,6 +1581,7 @@ export class SumpDirector {
     if (!p?.position || p.parked || p.alive === false) return null;
     this._slurryActor.position.copy(p.position);
     this._slurryActor.velocity.copy(p.velocity);
+    if (p.grounded && p.position.x < SLURRY_TRENCH.x0 - 0.8) this._slurryBank.copy(p.position);
     return this._slurryActor;
   }
 
@@ -1586,8 +1589,10 @@ export class SumpDirector {
   private holdFromTrench(): void {
     const { player } = this.ctx, { position } = this._slurryActor;
     if (position.equals(player.position)) return;
+    const rescued = position.y !== player.position.y;
+    if (rescued && !Number.isNaN(this._slurryBank.x)) position.copy(this._slurryBank);
     // Stopped in the air he keeps his fall, or holding the key would hang him there.
-    (player as { teleport(p: THREE.Vector3, yaw?: number, keepMotion?: boolean): void }).teleport(position, undefined, position.y === player.position.y);
+    (player as { teleport(p: THREE.Vector3, yaw?: number, keepMotion?: boolean): void }).teleport(position, undefined, !rescued);
   }
 
   private readCameraLampPose(originOut: THREE.Vector3, forwardOut: THREE.Vector3): boolean {
