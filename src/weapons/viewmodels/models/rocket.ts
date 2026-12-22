@@ -462,7 +462,7 @@ function optic(m: Mesher): void {
     m.at([0, 0.006, -0.075], null, () => {
       m.use(F.rubber);
       m.lathe([[0.021, 0.004, 0], [0.024, 0.0], [0.0245, -0.018], [0.0225, -0.03], [0.0195, -0.031], [0.0185, -0.02, 0]], 26);
-      m.glass(() => m.at([0, 0, -0.0125], null, () => m.cyl(0.0184, 0.0006, 20, 0)));
+      m.sightGlass(() => m.at([0, 0, -0.0125], null, () => m.cyl(0.0184, 0.0006, 20, 0)));
     });
     // Integrated guided-laser emitter pod under the optic housing (aligned with `lam` socket).
     m.at([0, -0.022, -0.048], null, () => {

@@ -36,7 +36,7 @@ export function redDot(m: Mesher, at: Tuple3, name = 'reddot'): ModLook {
       m.at([0, 0.0205, 0.002], [Math.PI / 2, 0, 0], () => m.cyl(0.0068, 0.008, 16));
       m.at([0.0205, 0, 0.002], [0, Math.PI / 2, 0], () => m.cyl(0.0068, 0.008, 16));
       m.at([0.0248, 0, 0.002], [0, Math.PI / 2, 0], () => knurl(m, 0.007, 0.002, F.steelDark, 16, 0.0004));
-      m.glass(() => m.at([0, 0, -0.016], null, () => m.cyl(0.0138, 0.0008, 28, 0)));
+      m.sightGlass(() => m.at([0, 0, -0.016], null, () => m.cyl(0.0138, 0.0008, 28, 0)));
     });
     m.glow('dot', () => m.at([0, DOT_Y, DOT_Z], null, () => m.cyl(RED_DOT_RADIUS, 0.0002, 12, 0)));
   });
@@ -127,7 +127,7 @@ export function holoSight(m: Mesher, at: Tuple3, name = 'holo'): ModLook {
     });
 
     // Clear panoramic rectangular holographic glass pane.
-    m.glass(() => m.at([0, 0, HOLO_Z + 0.0012], null, () => m.front(innerWin, 0.0006, { bevel: 0 })));
+    m.sightGlass(() => m.at([0, 0, HOLO_Z + 0.0012], null, () => m.front(innerWin, 0.0006, { bevel: 0 })));
 
     // Iconic EOTech holographic reticle: 65-MOA outer donut ring + 4 cardinal ticks + finer 1-MOA center dot.
     m.glow('dot', () => {
@@ -184,7 +184,7 @@ export function acog(m: Mesher, at: Tuple3, name = 'acog'): ModLook {
       m.lathe([[EYE_R, EYE_END - 0.006], [0.0213, EYE_END - 0.006], [0.0213, EYE_BACK + 0.002], [0.0195, EYE_BACK - 0.002], [EYE_R, EYE_BACK - 0.002], [EYE_R, EYE_END - 0.006]], 36);
       m.use(F.rubber);
       m.lathe([[EYE_R + 0.0003, EYE_END], [0.0219, EYE_END - 0.0012], [0.0219, EYE_END - 0.007], [EYE_R + 0.0003, EYE_END - 0.007], [EYE_R + 0.0003, EYE_END]], 36);
-      m.glass(() => m.at([0, 0, EYE_BACK + 0.001], null, () => m.cyl(EYE_R, 0.0006, 36, 0)));
+      m.sightGlass(() => m.at([0, 0, EYE_BACK + 0.001], null, () => m.cyl(EYE_R, 0.0006, 36, 0)));
     });
     // The reticle on its plane inside the body: the chevron's point is the aim, the post and the drop bars under it.
     m.at([0, AXIS, RETICLE_Z], null, () => {
@@ -210,7 +210,7 @@ export function acog(m: Mesher, at: Tuple3, name = 'acog'): ModLook {
       // The objective bell, flared, its lens set back under a short shade.
       m.use(F.anodized);
       m.lathe([[0, -0.047], [0.0165, -0.047], [0.0165, -0.054], [0.0222, -0.067], [0.0222, -0.09], [0.0192, -0.09], [0.0192, -0.083], [0, -0.083]], 32);
-      m.glass(() => m.at([0, 0, -0.084], null, () => m.cyl(0.0192, 0.0006, 32, 0)));
+      m.sightGlass(() => m.at([0, 0, -0.084], null, () => m.cyl(0.0192, 0.0006, 32, 0)));
       m.at([-0.0166, -0.002, -0.005], [0, -Math.PI / 2, 0], () => m.decal('optic4x', 0.022, 0.0046, 0xb9bec4));
     });
   });
@@ -376,7 +376,7 @@ export function openReflex(m: Mesher, at: Tuple3, opts: OpenReflexOpts = {}): Mo
     }
 
     // Clear panoramic glass window and crisp glowing red dot.
-    m.glass(() => m.at([0, 0, -0.0108], null, () => m.front(win, 0.0005, { bevel: 0 })));
+    m.sightGlass(() => m.at([0, 0, -0.0108], null, () => m.front(win, 0.0005, { bevel: 0 })));
     m.glow('dot', () => m.at([0, OPEN_REFLEX_DOT_Y, OPEN_REFLEX_DOT_Z], null, () => m.cyl(0.00048, 0.00018, 12, 0)));
   }));
     opts.extra?.();
