@@ -389,6 +389,8 @@ export class SumpDirector {
   private readonly _lampOrigin = new THREE.Vector3();
   private readonly _lampForward = new THREE.Vector3(0, 0, -1);
   private readonly _playerPos = new THREE.Vector3();
+  /** What the trench guard moves; `holdFromTrench` carries it over to the body. */
+  private readonly _slurryActor = { position: new THREE.Vector3(), velocity: new THREE.Vector3() };
 
   constructor(
     private readonly ctx: Ctx,
@@ -758,17 +760,17 @@ export class SumpDirector {
     if (this._rimFleet && !this.lipFilm.running) {
       this._rimFleet.update(dt);
     }
-    const playerActor = this.getPlayerSlurryActor();
+    const playerActor = this.runner.mission.id === SUMP_MISSIONS.rim ? this.getPlayerSlurryActor() : null;
     if (this._tiamatSector) {
       this._tiamatSector.update(
         dt,
-        this.runner.mission.id === SUMP_MISSIONS.rim ? playerActor ?? undefined : undefined,
+        playerActor ?? undefined,
         this._packmuleExtractActive ? this._packmulePosition : undefined,
       );
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       // Headless / pre-ally Slurry Trench boundary guard for Part 1
-      if (this.runner.mission.id === SUMP_MISSIONS.rim && playerActor && !this.isCutscenePlaying()) {
+      if (playerActor && !this.isCutscenePlaying()) {
         enforceSlurryTrenchBoundary(playerActor, { side: 'player' });
       }
       // Fallback leap timer when running Part 1 without a live 3D TiamatAlly
@@ -781,6 +783,7 @@ export class SumpDirector {
         }
       }
     }
+    if (playerActor) this.holdFromTrench();
 
     // 3. Part 2 (`sump_works`): Batch 7712-Ø "The Misprint" 3-winch boss simulation
     if (this._misprint && !this._misprint.isDead) {
@@ -1570,12 +1573,21 @@ export class SumpDirector {
     return null;
   }
 
-  private getPlayerSlurryActor(): { position: THREE.Vector3; velocity?: THREE.Vector3 } | null {
-    const p = this.ctx?.player as
-      | { position?: THREE.Vector3; velocity?: THREE.Vector3 }
-      | undefined;
-    if (!p?.position) return null;
-    return { position: p.position, velocity: p.velocity };
+  /** Null while a ride, a film or a death has the body. */
+  private getPlayerSlurryActor(): { position: THREE.Vector3; velocity: THREE.Vector3 } | null {
+    const p = this.ctx?.player;
+    if (!p?.position || p.parked || p.alive === false) return null;
+    this._slurryActor.position.copy(p.position);
+    this._slurryActor.velocity.copy(p.velocity);
+    return this._slurryActor;
+  }
+
+  /** `player.position` only mirrors the body, so what the guard decided goes through `teleport`: out of the trench at rest, or stopped at its middle. */
+  private holdFromTrench(): void {
+    const { player } = this.ctx, { position } = this._slurryActor;
+    if (position.equals(player.position)) return;
+    // Stopped in the air he keeps his fall, or holding the key would hang him there.
+    (player as { teleport(p: THREE.Vector3, yaw?: number, keepMotion?: boolean): void }).teleport(position, undefined, position.y === player.position.y);
   }
 
   private readCameraLampPose(originOut: THREE.Vector3, forwardOut: THREE.Vector3): boolean {

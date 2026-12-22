@@ -146,6 +146,7 @@ function createMockCtx(): MockCtxBundle {
     player: {
       position: playerPos,
       velocity: playerVel,
+      teleport: (to: THREE.Vector3) => { playerPos.copy(to); },
       health: 92,
       armor: 64,
       weapons: {
@@ -403,7 +404,27 @@ describe('SumpDirector — Part 1 (sump_rim): TIAMAT & Slurry Trench Guard', () 
     director.update(0.016);
 
     expect(playerPos.x).toBeLessThanOrEqual(SLURRY_TRENCH.denyX);
-    expect(playerVel.x).toBeLessThanOrEqual(0);
+  });
+
+  it('lifts the body of a player who falls in the trench out of it, and not only the camera', () => {
+    const { ctx, director, playerPos } = createHarness(sumpRimMission);
+    director.ensureBuilt();
+    // `position` is a mirror: every frame it shows where the body is, and only `teleport` moves that.
+    const body = new THREE.Vector3(24, -2.5, 40), player = ctx.player as unknown as { parked: boolean; teleport: ReturnType<typeof vi.fn> };
+    player.teleport = vi.fn((to: THREE.Vector3) => { body.copy(to); playerPos.copy(to); });
+    const frame = () => {
+      playerPos.copy(body);
+      director.update(0.016);
+    };
+    player.parked = true;
+    frame();
+    expect(player.teleport).not.toHaveBeenCalled();
+    player.parked = false;
+    frame();
+    expect(body.x).toBeLessThan(SLURRY_TRENCH.x0);
+    expect(body.y).toBeGreaterThan(0);
+    for (let i = 0; i < 5; i++) frame();
+    expect(player.teleport).toHaveBeenCalledOnce();
   });
 
   it('emits sump:tiamat_rip_done via fallback leap timer when running headless without TiamatAlly', () => {
