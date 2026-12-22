@@ -224,7 +224,7 @@ export const DESERT_RAID: Mission = {
           do: 'until',
           when: {
             any: [
-              { all: [{ signal: 'dr:bounty' }, { zone: 'pumpApproach' }, { any: [{ kills: 10 }, { after: 40 }] }] },
+              { all: [{ signal: 'dr:bounty' }, { zone: 'pumpApproach' }, { any: [{ kills: 15 }, { after: 40 }] }] },
               { cleared: ['warren_south', 'warren_west_roof', 'warren_east_alley', 'warren_gunner', 'warren_bounty_w', 'warren_bounty_e', 'warren_bounty_n', 'warren_truck_crew'] },
               ...PAST_THE_WARREN,
             ],

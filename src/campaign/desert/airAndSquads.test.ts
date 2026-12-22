@@ -525,6 +525,25 @@ describe('DesertAirAndSquads', () => {
       expect(env.dismissedAllies).toHaveLength(4);
       expect(air.aliveFriendlies).toBe(0);
     });
+
+    it('comes back after a death at the section he died in, behind the player, once, and leaves a man who fell where he fell', () => {
+      const env = makeFakeEnv();
+      const air = new DesertAirAndSquads(env.ctx, env.runner, env.ui);
+      air.dropWarrenSquads();
+      // The run is rebuilt: everybody is off the map, and there are no gunships to drop more.
+      air.reset();
+      env.spawnedAllies.length = 0;
+      env.player.position.set(0, 0, -12);
+      air.advanceSquads('pumpyard');
+      expect(env.spawnedAllies).toHaveLength(4);
+      expect(env.spawnedAllies.every(a => a.body.position.z > -12)).toBe(true);
+      expect(env.spawnedAllies.every(a => a.post.z <= -10 && a.post.z >= -20)).toBe(true);
+      env.step(air, 1, 0.1);
+      env.spawnedAllies[2]!.state = 'dead';
+      air.advanceSquads('terraces');
+      expect(env.spawnedAllies).toHaveLength(4);
+      expect(air.aliveFriendlies).toBe(3);
+    });
   });
 
   describe('Scenic ending cutscene (startEndingCutscene)', () => {
