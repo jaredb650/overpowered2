@@ -78,8 +78,14 @@ float bRelease = 1.0;
 if (uReplayEntry.w >= 0.0) {
   // Replay the first impulse from its origin. A far-side jet cannot lead the round.
   vec3 delta = aP.xyz - uReplayEntry.xyz;
-  if (dot(delta, delta) < 0.64) {
-    float delay = dot(delta, uReplayExit.xyz) > 0.018 ? uReplayExit.w : 0.0;
+  // Beyond the usual 80 cm burst, include only spray close to the measured
+  // path. A raised arm can be more than that far from the back of the torso.
+  float along = clamp(dot(delta, uReplayExit.xyz) / max(dot(uReplayExit.xyz, uReplayExit.xyz), 1e-8), 0.0, 1.0);
+  vec3 offset = delta - along * uReplayExit.xyz;
+  if (dot(delta, delta) < 0.64 || dot(offset, offset) < 0.04) {
+    // Invert the same travel as impactAge for each intermediate jet.
+    float depth = along * length(uReplayExit.xyz);
+    float delay = depth > 1.196 ? (depth + 0.8) / 4.99 : (sqrt(0.99 * 0.99 + 20.0 * depth) - 0.99) / 10.0;
     bRelease = smoothstep(0.0, 0.19, uReplayEntry.w - delay);
     bAge *= bRelease;
   }

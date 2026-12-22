@@ -26,6 +26,7 @@ export class BulletCam {
   private focus?: Vector3;
   private pullback = 0;
   private cross = false;
+  private crossing = 0;
   readonly tangent = new Vector3();
   private readonly side: Vector3;
   private readonly up: Vector3;
@@ -64,7 +65,8 @@ export class BulletCam {
 
   /** The macro shot and the impact angle are separate camera moves. Match the arriving
    * slope of gravity-driven projectiles with a quadratic through both endpoints. */
-  static replay(start: Vector3, point: Vector3, terminal: Vector3, radius: number, clear: CameraClear, contacts: readonly Vector3[] = [], cross = false, hand: 1 | -1 = 1): BulletCam | null {
+  static replay(start: Vector3, point: Vector3, terminal: Vector3, radius: number, clear: CameraClear,
+                contacts: readonly Vector3[] = [], cross = false, hand: 1 | -1 = 1, exitDepth = 0): BulletCam | null {
     const distance = start.distanceTo(point);
     if (!Number.isFinite(distance) || distance < 5 || Math.abs(point.y - start.y) > distance * 0.96) return null;
     const run = Math.hypot(point.x - start.x, point.z - start.z);
@@ -76,6 +78,8 @@ export class BulletCam {
       cam.radius = radius;
       cam.arc = arc;
       cam.cross = cross && !contacts.length;
+      if (cam.cross && exitDepth > 0.35 && Number.isFinite(exitDepth)) cam.crossing = exitDepth;
+      const exit = cam.crossing ? point.clone().addScaledVector(cam.direction, cam.crossing) : undefined;
       if (contacts.length) {
         // Look down the incoming rays so a raised arm cannot hide the entire
         // chest. Fit the vertical spread even when the lethal hit is an outlier.
@@ -90,10 +94,12 @@ export class BulletCam {
       const end = cam.sample(cam.duration).eye.clone();
       if (cam.cross) {
         const reverse = cam.sample(cam.contact + 0.52).eye;
-        if (!clear(impact, reverse) || !clear(reverse, end) || !clear(reverse, point)) cam.cross = false;
+        if (!clear(impact, reverse) || !clear(reverse, end) || !clear(reverse, point)
+          || (exit && !clear(reverse, exit))) cam.cross = false;
       }
       if (!clear(approach, impact) || !clear(impact, end) || !clear(approach, point)
-        || !clear(impact, point) || !clear(end, point)) continue;
+        || !clear(impact, point) || !clear(end, point)
+        || (exit && (!clear(approach, exit) || !clear(impact, exit) || !clear(end, exit)))) continue;
       const previous = cam.sample(0).eye.clone();
       if (!clear(previous, cam.bullet)) continue;
       const steps = Math.max(2, Math.ceil(Math.sqrt(Math.abs(arc) / 0.08)));
@@ -169,6 +175,13 @@ export class BulletCam {
         const track = this.cross ? smooth(age / 0.52) * (1 - smooth((age - 0.52) / (REACTION - 0.52))) : 0;
         eye.addScaledVector(direction, 0.96 * track);
         look.addScaledVector(direction, 0.20 * track);
+        if (this.crossing) {
+          // Frame both skins with room for the emerging nose. The orbit moves
+          // the eye around their midpoint instead of panning past the entry.
+          eye.addScaledVector(side, Math.max(0, this.crossing * 1.55 - 0.73));
+          eye.addScaledVector(up, -0.45); // Stay below a raised forearm throughout the orbit.
+          look.addScaledVector(direction, (0.12 + 0.5 * this.crossing - 0.20 * track) * close * (1 - fall));
+        }
         this.fov = 42 - 14 * close + 20 * fall + 4 * smooth(age / 0.62) * (1 - fall);
       } else this.fov = 42 - 7 * close + 13 * fall;
     }

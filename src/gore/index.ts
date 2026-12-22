@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
 import { PeelField } from './peelField';
-import { headImpact, roundTrauma, type HeadImpact } from './headTrauma';
+import { headImpact, localHeadOutcome, roundTrauma, type HeadImpact } from './headTrauma';
 import { supported } from './support';
 import { placeRecovery } from '../characters/bodyCollision';
 import { ARCHETYPES } from '../characters/archetypes';
@@ -6249,9 +6249,10 @@ export class Gore implements GoreSystem {
         if (volley ? volley === threshold : target.damage[dmgSlot]! >= lasts) {
           target.damage[dmgSlot] = 0;
           const fitted = HEAD_PARTIAL_ENABLED && canStump(char) && target.partialHeadKind !== 'spike';
-          const result = target.partialHeadKind !== null
+          const roll = target.partialHeadKind !== null
             ? (fitted && Math.random() < 0.35 ? 'partial' : 'burst')
             : roundTrauma(damage.type, true, damage.amount, fitted, Math.random(), headImpact(damage), volley);
+          const result = localHeadOutcome(char, damage, roll, hit.point);
           if (result !== 'hole') this.headshot(char, damage, undefined, result);
         }
       } else if (b >= 0 && target.damage[dmgSlot]! >= lasts) {

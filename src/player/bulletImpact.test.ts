@@ -12,20 +12,63 @@ const normal = new Vector3(0.6, 0, 0.8);
 const world = { raycast: () => null } as unknown as PhysicsSystem;
 
 describe('bullet camera terminal motion', () => {
-  it('carries a measured exit through the skin to the next wall, preserving a recorded stop', () => {
+  it.each([0.265, 0.74, 1.35])('carries a measured %f m crossing to the next wall, preserving a recorded stop', depth => {
     const raycast = vi.fn(() => ({ distance: 1.4 }));
     const physics = { raycast } as unknown as PhysicsSystem;
     const hit = new BulletImpact(point, normal);
-    hit.exitDepth = 0.265;
+    hit.exitDepth = depth;
     expect(hit.resolve('round', dir, 12, 12, physics)).toBeCloseTo(13.4);
     expect(hit.outcome).toBe('through');
     const cam = BulletCam.replay(origin, point, dir, 0.22, () => true, [], true)!;
-    expect(cam.sample(cam.contact + hit.exitAge).travel).toBeCloseTo(12.265);
+    expect(cam.sample(cam.contact + hit.exitAge).travel).toBeCloseTo(12 + depth, 6);
     expect(hit.resolve('round', dir, 12, 23, physics)).toBe(23);
     expect(raycast).toHaveBeenCalledOnce();
   });
 
-  it('penetrates soft tissue, flattens, comes back through the entry, tumbles and drops', () => {
+  it('seats a spent round on the moving exit bone, without inventing a flight behind it', () => {
+    const arm = new Object3D(), shoulder = new Object3D(), pose = new Object3D();
+    const hit = new BulletImpact(point, normal, shoulder);
+    const exit = point.clone().addScaledVector(dir, 0.12);
+    arm.position.copy(point);
+    hit.recordExit(point, exit, arm);
+    const raycast = vi.fn(() => null);
+    const physics = { raycast } as unknown as PhysicsSystem;
+    expect(hit.resolve('round', dir, 12, 12, physics)).toBe(12);
+    expect(hit.outcome).toBe('embed');
+    expect(hit.depth).toBeCloseTo(0.12);
+    const cam = BulletCam.replay(origin, point, dir, 0.22, () => true, [], true)!;
+    const nose = (age: number) => {
+      hit.sample(pose, dir, age, 0.037);
+      return pose.localToWorld(new Vector3(0, 0, 0.037));
+    };
+    expect(nose(hit.exitAge / 2).distanceTo(cam.sample(cam.contact + hit.exitAge / 2).bullet)).toBeLessThan(1e-6);
+    expect(nose(hit.exitAge).distanceTo(exit)).toBeLessThan(1e-6);
+    expect(pose.scale.z).toBeLessThan(1);
+    shoulder.position.y += 1;
+    arm.position.y -= 0.4;
+    arm.rotation.x = Math.PI / 2;
+    expect(nose(0.6).distanceTo(arm.localToWorld(new Vector3(0, 0, -0.12)))).toBeLessThan(1e-6);
+    expect(hit.resolve('round', dir, 12, 20, physics)).toBe(20);
+    expect(hit.outcome).toBe('through');
+    expect(raycast).not.toHaveBeenCalled();
+  });
+
+  it('embeds a square stopped round in flesh and still rebounds from a plate', () => {
+    const square = dir.clone().negate(), pose = new Object3D();
+    const flesh = new BulletImpact(point, square);
+    flesh.resolve('round', dir, 12, 12, world);
+    expect(flesh.outcome).toBe('embed');
+    flesh.sample(pose, dir, 0.6, 0.037);
+    expect(pose.position.z).toBeLessThan(point.z);
+    const plate = new BulletImpact(point, square);
+    plate.recordExit(point, point.clone().addScaledVector(dir, 0.12), new Object3D());
+    plate.material = 'plate';
+    plate.resolve('round', dir, 12, 12, world);
+    expect(plate.outcome).toBe('rebound');
+    expect(plate.velocity.dot(dir)).toBeLessThan(0);
+  });
+
+  it('penetrates oblique soft tissue, flattens, comes back through the entry, tumbles and drops', () => {
     const p = point.clone(), n = normal.clone(), hit = new BulletImpact(p, n);
     p.setScalar(99); n.setScalar(0);
     hit.resolve('round', dir, 12, 12, world);

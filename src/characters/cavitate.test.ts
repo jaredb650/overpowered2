@@ -519,6 +519,54 @@ describe('slow motion shot damage', () => {
     c.reset();
   });
 
+  it('opens each measured entry and exit as the nose reaches it in replay and ordinary slow motion', () => {
+    const { a, c, hit, frame, data, wound } = body();
+    const reveal = new ImpactReveal();
+    reveal.capture(c.skeleton);
+    a.time.slowmo = 0.2;
+    const depths = [0, 0.12, 0.33, 0.74];
+    for (const [i, trackDepth] of depths.entries()) {
+      c.wound({ ...hit, trackDepth, point: hit.point.clone().addScaledVector(hit.dir, trackDepth),
+        kind: i % 2 ? WoundKind.exit : WoundKind.hole, dir: i % 2 ? hit.dir.clone().negate() : hit.dir });
+    }
+    reveal.prepare(c.skeleton, 0.3);
+    const slots = depths.map((_, i) => wound + i * WOUND_TEXELS * 4);
+    const resolved = slots.map(o => data[o + 7]);
+    for (const t of [0.05, 0.13, 0.23, 0.35]) {
+      a.time.elapsed = t * 0.15;
+      reveal.age = t;
+      for (const replay of [undefined, reveal]) {
+        c.impactReveal = replay;
+        const drawn = frame();
+        for (const [i, o] of slots.entries()) {
+          expect(drawn[o + 7] > 0.001).toBe(depths[i] < 0.99 * t + 5 * t * t);
+          expect(data[o + 7]).toBe(resolved[i]);
+        }
+      }
+    }
+    c.reset();
+  });
+
+  it('ignores a reused row and drops its measured delay on the next capture', () => {
+    const { c, hit, frame, data, wound } = body();
+    const reveal = new ImpactReveal();
+    reveal.capture(c.skeleton);
+    c.wound({ ...hit, trackDepth: 0.74 });
+    reveal.prepare(c.skeleton, 0.14);
+    reveal.age = 0.09;
+    c.impactReveal = reveal;
+    expect(frame()[wound + 7]).toBeLessThan(0.001);
+    c.reset();
+    c.wound({ ...hit, point: hit.point.clone().setX(0.13) });
+    c.impactReveal = reveal;
+    expect(frame()[wound + 7]).toBe(data[wound + 7]);
+    reveal.capture(c.skeleton);
+    c.wound(hit);
+    reveal.prepare(c.skeleton, 0.14);
+    expect(frame()[wound + WOUND_TEXELS * 4 + 7]).toBeGreaterThan(0.001);
+    c.reset();
+  });
+
   it('stages a growing burst ring even as the simulation widens it in place', () => {
     const { a, c, frame, data, bore } = body();
     const reveal = new ImpactReveal();

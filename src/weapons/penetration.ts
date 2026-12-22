@@ -58,12 +58,17 @@ export function damageKept(b: Budget): number {
   return b.keep + (1 - b.keep) * Math.max(0, b.left / b.full);
 }
 
+const bodyCost = (b: Budget, blocked: boolean): number => b.body * (blocked ? PENETRATION.blocked : 1);
+
+/** Wound placement needs the same decision before the hit has finished resolving. */
+export function canPassBody(b: Budget, blocked: boolean): boolean {
+  return b.full > 0 && bodyCost(b, blocked) <= b.left + 1e-6;
+}
+
 /** Spends a body from the budget. False, and nothing spent, when the round stops in it. */
 export function passBody(b: Budget, blocked: boolean): boolean {
-  if (b.full <= 0) return false;
-  const cost = b.body * (blocked ? PENETRATION.blocked : 1);
-  if (cost > b.left + 1e-6) return false;
-  b.left -= cost;
+  if (!canPassBody(b, blocked)) return false;
+  b.left -= bodyCost(b, blocked);
   return true;
 }
 

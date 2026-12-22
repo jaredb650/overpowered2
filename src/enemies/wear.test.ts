@@ -37,7 +37,7 @@ function world() {
   const player = { position: new THREE.Vector3(), eye: new THREE.Vector3(0, 1.6, 0), velocity: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1),
     grounded: true, alive: true, sliding: false, wallRunning: false, speed: 0 };
   const gore = new Proxy({
-    wound: () => false, headPellets: () => 1, knockdown: () => true, downed: () => null, handedBack: () => null, owns: () => false,
+    wound: vi.fn(() => false), headPellets: () => 1, knockdown: () => true, downed: () => null, handedBack: () => null, owns: () => false,
     sever: (char: Body, region: GoreRegion) => { char.severed.add(region); return { regions: [region], stump: new THREE.Vector3() }; },
   } as Record<string, unknown>, { get: (t, k: string) => t[k] ?? (t[k] = vi.fn()) });
   const ctx = makeCtx({
@@ -65,53 +65,36 @@ const body = (e: { char: CharacterInstance }) => e.char as unknown as Body;
 afterEach(() => { DevFlags.wear = true; });
 
 describe('wear follows the pools proportionally by weapon class', () => {
-  it('shows an arm torn through 1:1 with its pool under heavy fire until it comes off', () => {
-    const { manager, spawn } = world();
+  it.each([['shotgun', 'pellet'], ['smg', 'bullet']] as const)('keeps %s damage local while still spending the arm pool and severing', (source, type) => {
+    const { manager, spawn, gore } = world();
     const e = spawn('trooper');
     const whole = e.limbHp.get('armR')!;
-    const seen: number[] = [];
-    for (let i = 0; i < 12 && !e.char.severed.has('armR'); i++) {
-      manager.applyDamage(e, hit('armR', 8, 'pellet', { source: 'shotgun' }));
-      const left = e.limbHp.get('armR');
-      seen.push(body(e).wearOf('armR'));
-      if (left !== undefined) expect(seen.at(-1)).toBeCloseTo(1 - left / whole, 5);
+    manager.applyDamage(e, hit('armR', 8, type, { source }));
+    expect(e.limbHp.get('armR')).toBeLessThan(whole);
+    expect(gore.wound).toHaveBeenCalledTimes(1);
+    for (let i = 1; i < 12 && !e.char.severed.has('armR'); i++) {
+      manager.applyDamage(e, hit('armR', 8, type, { source }));
     }
     expect(e.char.severed.has('armR')).toBe(true);
-    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1]!);
-    expect(seen.at(-1)).toBe(1);
-    expect(body(e).worn.get('armR')!.kind).toBe(WearKind.tear);
-    // The other arm is untouched.
-    expect(body(e).wearOf('armL')).toBe(0);
+    expect(body(e).worn.size).toBe(0);
   });
 
-  it('keeps 9mm/small-arms torso hits free of region-wide skin flaying while ramping limb wear near severing', () => {
-    const { manager, spawn } = world();
+  it.each(['rivet', 'smg', 'harrow', 'awl'])('leaves %s trunk hits to the wound planner', source => {
+    const { manager, spawn, gore } = world();
     const torso = spawn('trooper');
-    manager.applyDamage(torso, hit('chest', 25, 'bullet', { source: 'rivet' }));
-    expect(body(torso).wearOf('chest')).toBe(0);
-    manager.applyDamage(torso, hit('chest', 25, 'bullet', { source: 'smg' }));
-    expect(body(torso).wearOf('chest')).toBe(0);
-    // First SMG arm hit stays subtle, then ramps sharply as the limb approaches severing.
-    const arm = spawn('trooper');
-    manager.applyDamage(arm, hit('armR', 8, 'bullet', { source: 'smg' }));
-    const early = body(arm).wearOf('armR');
-    expect(early).toBeGreaterThan(0);
-    expect(early).toBeLessThan(0.12);
-    for (let i = 0; i < 12 && !arm.char.severed.has('armR'); i++) {
-      manager.applyDamage(arm, hit('armR', 8, 'bullet', { source: 'smg' }));
-    }
-    expect(arm.char.severed.has('armR')).toBe(true);
-    expect(body(arm).wearOf('armR')).toBeGreaterThan(0.7);
+    manager.applyDamage(torso, hit('chest', 25, 'bullet', { source }));
+    expect(gore.wound).toHaveBeenCalledTimes(1);
+    expect(body(torso).worn.size).toBe(0);
   });
 
-  it('changes nothing a hit does: the same rounds take the same pools and the same limb with it off', () => {
+  it('changes nothing a hit does: the same strikes take the same pools and the same limb with it off', () => {
     const run = (on: boolean) => {
       DevFlags.wear = on;
       const { manager, spawn } = world();
       const e = spawn('trooper');
       const log: (number | undefined)[] = [];
       for (let i = 0; i < 8; i++) {
-        manager.applyDamage(e, hit(i % 2 ? 'armR' : 'chest', 7, 'pellet', { source: 'shotgun' }));
+        manager.applyDamage(e, hit(i % 2 ? 'armR' : 'chest', 7, 'slash', { source: 'knife' }));
         log.push(e.limbHp.get('armR'), e.health, e.char.severed.size);
       }
       return { log, worn: body(e).worn.size };
@@ -132,16 +115,17 @@ describe('wear follows the pools proportionally by weapon class', () => {
     expect(body(e).worn.get('armR')!.kind).toBe(WearKind.cut);
   });
 
-  it('wears the trunk under blasts and heavy weapons, and stops short of bare', () => {
+  it('wears the trunk under blasts and keeps that wear unchanged by pellets', () => {
     const { manager, spawn } = world();
     const e = spawn('trooper');
     const before = e.health;
     manager.applyDamage(e, hit('chest', 10, 'explosive', { source: 'rocket' }));
     expect(body(e).wearOf('chest')).toBeCloseTo((before - e.health) / e.maxHealth * WearTuning.trunk * 0.6, 5);
     expect(body(e).wearOf('abdomen')).toBeCloseTo((before - e.health) / e.maxHealth * WearTuning.trunk * 0.6, 5);
+    const blast = body(e).wearOf('chest');
     e.health = e.maxHealth = 1e6;
     for (let i = 0; i < 40; i++) manager.applyDamage(e, hit('chest', 1e5, 'pellet', { source: 'shotgun' }));
-    expect(body(e).wearOf('chest')).toBeLessThanOrEqual(WearTuning.trunkMost);
+    expect(body(e).wearOf('chest')).toBe(blast);
   });
 
   it('wears nothing under the katana, any of its moves, on trunk, limbs or head: its gashes show instead', () => {
@@ -167,19 +151,38 @@ describe('wear follows the pools proportionally by weapon class', () => {
     expect(body(e).wearOf('chest')).toBe(0);
   });
 
-  it('prevents a single shot or same-frame shotgun blast from completely skinning a head', () => {
+  it('keeps a heavy round and same-frame pellets off the rest of the head', () => {
     const { manager, spawn } = world();
     const heavy = spawn('trooper');
     heavy.health = heavy.maxHealth = 1000;
     manager.applyDamage(heavy, hit('head', 220, 'bullet', { source: 'awl' }));
-    expect(body(heavy).wearOf('head')).toBeLessThanOrEqual(WearTuning.headStep + 1e-6);
-    expect(body(heavy).wearOf('head')).toBeLessThan(0.5);
+    expect(body(heavy).worn.size).toBe(0);
 
-    // Multiple shotgun pellets hitting the head on the same frame share the per-frame head wear cap.
     const pellets = spawn('trooper');
     pellets.health = pellets.maxHealth = 1000;
     for (let i = 0; i < 8; i++) manager.applyDamage(pellets, hit('head', 26, 'pellet', { source: 'shotgun' }));
-    expect(body(pellets).wearOf('head')).toBeLessThanOrEqual(WearTuning.headStep + 1e-6);
+    expect(body(pellets).worn.size).toBe(0);
+  });
+
+  it.each([0.5, 0.99])('keeps lethal Harrow jaw hits local on both host and prediction at roll %s', roll => {
+    const { manager, spawn, gore } = world();
+    const e = spawn('trooper');
+    e.health = 1;
+    const head = e.char.bones[B.head]!;
+    head.rotation.x = 0.84;
+    const point = head.localToWorld(new THREE.Vector3(0, 0.01, 0.115));
+    const d = hit('head', 60, 'bullet', { source: 'harrow', point });
+    const random = vi.spyOn(Math, 'random').mockReturnValue(roll);
+    try {
+      const predicted = manager.model.guessKill(e, d, { blast: null, shatter: false, heavyHead: false, wound: 0 });
+      expect(predicted.headOutcome).toBe('hole');
+      expect(manager.applyDamage(e, d).killed).toBe(true);
+      expect(manager.model.foundKill.headOutcome).toBe('hole');
+      expect(gore.wound).toHaveBeenCalledTimes(1);
+      expect(body(e).worn.size).toBe(0);
+    } finally {
+      random.mockRestore();
+    }
   });
 });
 
@@ -207,17 +210,16 @@ describe('the katana bleeds tight (owner, 2026-12-06: no coat of blood over his 
 });
 
 describe('a co-op guest wears its own copy', () => {
-  it('from its own count of the limb pools, and from a count of its own for the head', () => {
+  it('keeps predicted rounds local while still counting limb damage', () => {
     const { manager, spawn } = world();
     const e = spawn('trooper');
     const whole = e.limbHp.get('armR')!, head = e.limbHp.get('head')!;
     manager.predictDamage(e, hit('armR', 8, 'pellet', { source: 'shotgun' }));
-    expect(body(e).wearOf('armR')).toBeCloseTo(1 - e.limbHp.get('armR')! / whole, 5);
-    expect(body(e).wearOf('armR')).toBeGreaterThan(0);
+    expect(e.limbHp.get('armR')).toBeLessThan(whole);
     const res = manager.predictDamage(e, hit('head', 5, 'pellet', { source: 'shotgun' }));
-    // The head's pool is the host's: the guest's copy of it is not spent, only the skin is told.
+    expect(res.dealt).toBeGreaterThan(0);
     expect(e.limbHp.get('head')).toBe(head);
-    expect(body(e).wearOf('head')).toBeCloseTo(res.dealt / head, 5);
+    expect(body(e).worn.size).toBe(0);
     expect(e.health).toBe(e.maxHealth);
   });
 });

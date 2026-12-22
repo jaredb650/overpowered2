@@ -1167,6 +1167,7 @@ export class Character implements CharacterInstance {
     }
     const before = this.book.count;
     placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0 && DevFlags.insideCap > 0);
+    if (hit.trackDepth !== undefined) ImpactReveal.record(this.skeleton, spec, hit.trackDepth);
     // A precise hit appends a fresh slot even when the book has to recycle one.
     const fresh = this.book.count > before || (DevFlags.preciseHits && hit.surface?.part === -1);
     if (fresh && (spec.regions & WoundRegion.cranial) && spec.kind <= WoundKind.crater && !hit.length) {

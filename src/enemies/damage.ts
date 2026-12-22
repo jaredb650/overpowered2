@@ -34,7 +34,7 @@ import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxC
 import { peelFrame } from '../gore/peelBuild';
 import { isClaymoreSource, isBladeExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { BREAKAWAY_VISOR, kitMesh, markKitImpact, markPlateMesh } from '../gore/surface';
-import { headImpact, roundTrauma, type HeadImpact } from '../gore/headTrauma';
+import { headImpact, localHeadOutcome, roundTrauma, type HeadImpact } from '../gore/headTrauma';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { isBladeThrust } from '../gore/stabHole';
 import { bladeSoak } from '../gore/bladeGash';
@@ -406,12 +406,9 @@ const DEATH_CARRY = 0.6;
  * every round. And a body carries itself hurt: bent over and lower from `hurtFrom` of its health down to `hurtFull`, limping
  * on a leg by what its wounds have taken off it. Only for a body that feels (`ReactionProfile.pain`); the limp is for any.
  *
- * The limp goes with what the leg looks like. Wear (W1) tears a leg's skin from the first round, in proportion to how
- * much of its pool is spent, while a leg only weakens from `POOL_WEAK_FROM` (0.45) of it: at a third spent a leg was
- * visibly torn open and walked like a whole one. So the limp, which is only how he walks, starts where the tear can be
- * seen (`limpFrom` of the pool spent) and is whole at `limpFull`, and is never less than the leg's weakness asks. What a
- * leg's weakness DOES (when it gives way, how a body catches its balance, what a ragdoll's leg can hold) is still the
- * pool's own rule and is not touched. With `?wear=0` nothing shows on the leg, and the limp is by its weakness alone.
+ * The limp follows pool damage even when rounds leave only local wounds. It starts at `limpFrom` and is full at
+ * `limpFull`. Actual weakness (giving way, balance, ragdoll support) still starts at `POOL_WEAK_FROM` (0.45).
+ * With `?wear=0` the limp is by weakness alone.
  */
 export const CLUTCH = { share: 0.06, delay: 0.2, seconds: 1.1, perShare: 2, most: 2.2, gap: 1.1, guard: 0.45, hurtFrom: 0.5, hurtFull: 0.25, limpFrom: 0.1, limpFull: 0.9 };
 
@@ -891,7 +888,7 @@ export class DamageModel {
   private volleyAt = -1;
   /** Pellets of this frame's blast on the head the last hit struck, counting it. 0 for anything else. */
   private headVolley = 0;
-  /** Head wear already added this frame per enemy, capping any single shot (including multi-pellet blasts) to `WearTuning.headStep`. */
+  /** Head wear already added this frame per enemy, capped at `WearTuning.headStep`. */
   private readonly headWorn = new Map<Enemy, number>();
   private headWornAt = -1;
   /** Limbs the blast `seenIn` has taken so far. */
@@ -1410,7 +1407,7 @@ export class DamageModel {
     out.shatter = false;
     out.heavyHead = region === 'head' && !AREA_TYPES.has(d.type) && this.heavyHead(e, d);
     out.headOutcome = region === 'head' && !AREA_TYPES.has(d.type) && !e.def.machine
-      ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id, Math.random(), d.type, headImpact(d), this.headVolley))
+      ? this.rollHeadOutcome(e, d, out.heavyHead)
       : undefined;
     out.wound = 0;
     out.kickGore = this.kickGoreOf(e, d);
@@ -1568,7 +1565,7 @@ export class DamageModel {
     char.setWear(region, Math.min(target, prev + WearTuning.step), wearKindOf(d.type));
   }
 
-  /** The trunk has no pool of its own: heavy rounds, blades, shotguns and blasts wear it; small arms leave clean holes. */
+  /** The trunk has no pool of its own. */
   private wearTrunk(e: Enemy, region: GoreRegion, d: DamageInfo, amount: number, area: boolean): void {
     const char = e.char;
     if (!DevFlags.wear || !char.addWear || e.def.machine || !(amount > 0)) return;
@@ -2027,6 +2024,11 @@ export class DamageModel {
       return hits >= 2 ? 'medium' : 'light';
     }
     return d.armour ?? classOf(d.source, d.amount);
+  }
+
+  private rollHeadOutcome(e: Enemy, d: DamageInfo, heavy: boolean, told?: HeadOutcome): HeadOutcome {
+    if (isStompSource(d.source) || d.headBurst) return 'burst';
+    return told ?? localHeadOutcome(e.char, d, headOutcome(d.amount, heavy, e.def.id, Math.random(), d.type, headImpact(d), this.headVolley));
   }
 
   /** A round eligible for a head burst: `HEAD_BURSTERS`, 7.62 mm Trommel, multi-pellet head blasts, or the Judge up close. */
@@ -2529,7 +2531,7 @@ export class DamageModel {
     } else if (headshot && !e.def.machine && !e.shieldPinned) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.
       // Head stomps and explicitly scripted bursts bypass the random wound roll.
-      const outcome = isStompSource(d.source) || d.headBurst ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id, Math.random(), d.type, headImpact(d), this.headVolley));
+      const outcome = this.rollHeadOutcome(e, d, heavyHead, told?.headOutcome);
       found.headOutcome = outcome;
       const burst = outcome !== 'hole';
       const down = e.rising > 0 || e.downed || body?.floored === true;

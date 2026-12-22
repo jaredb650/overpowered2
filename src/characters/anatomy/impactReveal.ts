@@ -1,8 +1,9 @@
 import type { Skeleton } from 'three';
+import { impactAge } from '../../player/bulletImpact';
 import { EXTRA_BURN, EXTRA_INFO, EXTRA_OPEN, EXTRA_WEAR, EXTRA_WOUNDS } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { wearAmount, WEAR_REGIONS } from './wear';
-import { WOUND_TEXELS, WoundKind } from './wounds';
+import { MAX_WOUNDS, WOUND_TEXELS, WoundKind, type WoundSpec } from './wounds';
 
 const ease = (x: number) => {
   const u = Math.max(0, Math.min(1, x));
@@ -14,7 +15,16 @@ interface Change {
   kind: number;
   opening: boolean;
   oldRadius: number;
+  delay: number;
 }
+
+// A slow-motion capture can overlap the director's capture of the same volley.
+// Each reader starts at its own cursor. Discarded replays retain no character.
+interface Track {
+  count: number;
+  rows: Float32Array;
+}
+const tracks = new WeakMap<Skeleton, Track>();
 
 /** Snapshot just the surface rows before the first pellet, once per body per volley.
  * Only the selected victim needs the second copy and the per-draw upload. */
@@ -24,12 +34,45 @@ export class ImpactReveal {
   private final!: Float32Array;
   private drawn!: Float32Array;
   private base = 0;
+  private track?: Track;
+  private first = 0;
   age = 0;
   exitAge = 0;
 
   capture(skeleton: Skeleton): void {
     this.base = skeleton.bones.length * 16;
     this.before.set(skeleton.boneMatrices!.subarray(this.base, this.base + this.before.length));
+    let track = tracks.get(skeleton);
+    if (!track) {
+      track = { count: 0, rows: new Float32Array(MAX_WOUNDS * 5) };
+      tracks.set(skeleton, track);
+    }
+    this.track = track;
+    this.first = track.count;
+  }
+
+  /** Use the book's float precision and bind centre. Compaction can move a cut to another slot. */
+  static record(skeleton: Skeleton, spec: WoundSpec, depth: number): void {
+    const track = tracks.get(skeleton);
+    if (!track || !Number.isFinite(depth) || depth < 0) return;
+    const i = (track.count++ % MAX_WOUNDS) * 5, rows = track.rows;
+    rows[i] = spec.cx; rows[i + 1] = spec.cy; rows[i + 2] = spec.cz;
+    rows[i + 3] = spec.kind;
+    rows[i + 4] = depth;
+  }
+
+  private delay(at: number, kind: number): number {
+    const track = this.track, b = this.final;
+    if (track) {
+      const { rows, count } = track;
+      const first = Math.max(this.first, count - MAX_WOUNDS);
+      for (let n = count - 1; n >= first; n--) {
+        const i = (n % MAX_WOUNDS) * 5;
+        if (rows[i] === b[at] && rows[i + 1] === b[at + 1] && rows[i + 2] === b[at + 2] && rows[i + 3] === kind)
+          return impactAge(rows[i + 4]);
+      }
+    }
+    return kind === WoundKind.exit ? this.exitAge : 0;
   }
 
   prepare(skeleton: Skeleton, exitAge: number): void {
@@ -39,7 +82,9 @@ export class ImpactReveal {
     this.final ??= new Float32Array(this.before.length);
     this.final.set(data.subarray(this.base, this.base + this.before.length));
     this.changes.length = 0;
+    if (this.track !== tracks.get(skeleton)) this.track = undefined;
     this.collect(EXTRA_INFO, EXTRA_WOUNDS, WOUND_TEXELS, false);
+    this.track = undefined;
     this.collect(EXTRA_OPEN, EXTRA_OPEN + OPEN_HEAD_TEXELS, OPEN_TEXELS, true);
   }
 
@@ -58,7 +103,7 @@ export class ImpactReveal {
           oldRadius = Math.max(oldRadius, a[o + 7]);
         }
       }
-      if (oldRadius < b[at + 7]) this.changes.push({ at, kind, opening, oldRadius });
+      if (oldRadius < b[at + 7]) this.changes.push({ at, kind, opening, oldRadius, delay: opening ? 0 : this.delay(at, kind) });
     }
   }
 
@@ -67,7 +112,7 @@ export class ImpactReveal {
   frame(source: Float32Array, data: Float32Array): Float32Array {
     const { age, drawn: out, final, base } = this;
     out.set(source);
-    for (const { at, kind, opening, oldRadius } of this.changes) {
+    for (const { at, kind, opening, oldRadius, delay } of this.changes) {
       const o = base + at;
       // A fresh head ring grows in place on the world clock. Keep staging its
       // current radius until the burst, without applying this hit to a reused slot.
@@ -77,8 +122,7 @@ export class ImpactReveal {
         && data[o + 8] === 1 && final[at + 8] === 1 && data[o + 10] === 0;
       if (!growing && data[o + 7] !== final[at + 7]) continue;
       if (!opening) {
-        const exit = kind === WoundKind.exit;
-        const t = exit ? age - this.exitAge : age;
+        const t = age - delay;
         // A pinprick, then the stretched rim splits, overshoots and settles.
         const open = 0.24 * ease(t / 0.055) + 0.76 * ease((t - 0.026) / 0.21)
           + 0.13 * ease((t - 0.11) / 0.12) * (1 - ease((t - 0.23) / 0.15));

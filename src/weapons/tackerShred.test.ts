@@ -68,10 +68,10 @@ describe('the firehose meter', () => {
 });
 
 describe('the Tacker\'s rounds shred', () => {
-  it('is no longer a 9 mm small arm: it scuffs the skin, oozes wide, and its puff has a floor', () => {
+  it('tears the skin locally, oozes wide, and its puff has a floor', () => {
     const d = { type: 'bullet' as const, source: 'tacker', amount: WEAPONS.tacker.damage, force: WEAPONS.tacker.force, load: undefined, bone: B.chest };
     expect(isSmallArm(d)).toBe(false);
-    expect(wearScaleOf(d, 'trunk')).toBeGreaterThan(0);
+    expect(wearScaleOf(d, 'trunk')).toBe(0);
     expect(woundBloodTier(d, false)).toBe(2);
     expect(isSmallArm({ type: 'bullet', source: 'smg' })).toBe(true);
     expect(hitPuff(d)).toBeGreaterThan(puffOf({ type: 'bullet', amount: WEAPONS.smg.damage, force: WEAPONS.smg.force }));

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { HumanoidBone as B } from '../characters/rig';
 import { fractureHeight } from '../characters/anatomy/cranialProfile';
-import type { HeadImpact } from './headTrauma';
+import { belowCranium, type HeadImpact } from './headTrauma';
 import type { FaceFit } from '../core/contracts';
 import { cutMesh, weldTable, type CutSide } from './cut';
 import { layCranialRim, trimCranialRim } from './cranialMaterial';
@@ -78,7 +78,7 @@ export function cranialCut(f: FaceFit, entry: THREE.Vector3, exit: THREE.Vector3
   exitR: number, repeated: boolean): CranialCut | undefined {
   const s = f.scale;
   const low = Math.min(entry.y, exit.y);
-  if (low < f.eyeY - 0.015 * s || exitR < 0.034 * s || entry.distanceTo(exit) < 0.058 * s) return;
+  if (belowCranium(f, low) || exitR < 0.034 * s || entry.distanceTo(exit) < 0.058 * s) return;
   if (entryR < 0.0185 * s && !repeated) return;
   const centre = new V().lerpVectors(entry, exit, 0.5);
   const vault = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);

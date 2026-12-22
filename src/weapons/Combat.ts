@@ -21,7 +21,7 @@ import { Feel } from './Feel';
 import { Flames } from './Flames';
 import { Needles } from './needles';
 import { closestOnSegment, closestSegmentPoints } from './geometry';
-import { damageKept, loadBudget, makeBudget, passBody, passWall, perWall, wallExit, type Budget } from './penetration';
+import { canPassBody, damageKept, loadBudget, makeBudget, passBody, passWall, perWall, wallExit, type Budget } from './penetration';
 import { Spall } from './augerFire';
 import { AUGER } from './auger';
 import { PressureWaves, waveReach, type WaveTally } from './pressure';
@@ -166,6 +166,8 @@ export interface StrikeOptions {
   bossDamage: number | undefined;
   /** True when the round penetrated wall or cover geometry before striking this body. */
   throughWall: boolean;
+  throughBody?: boolean;
+  trackLimit?: number;
   /** Optional slice options (e.g. delayed split hold for katana Dash Slash). */
   sliceOpts: DamageInfo['sliceOpts'] | undefined;
   /** Optional Knee Flurry held-slice payload (raised cut cap, external release, carried velocity). */
@@ -374,6 +376,8 @@ export class Combat implements CombatSystem {
     this.damageHead = (this.damageHead + 1) % DAMAGE_RING;
     d.region = undefined;
     d.surface = undefined;
+    d.throughBody = undefined;
+    d.trackLimit = undefined;
     d.bone = undefined;
     d.slicePlaneNormal = undefined;
     d.gib = undefined;
@@ -470,6 +474,8 @@ export class Combat implements CombatSystem {
     o.armour = undefined;
     o.bossDamage = undefined;
     o.throughWall = false;
+    o.throughBody = undefined;
+    o.trackLimit = undefined;
     o.sliceOpts = undefined;
     o.flurrySlice = undefined;
     return o;
@@ -493,6 +499,8 @@ export class Combat implements CombatSystem {
     d.region = region;
     d.bone = bone;
     d.surface = surface;
+    d.throughBody = o.throughBody;
+    d.trackLimit = o.trackLimit;
     d.severMult = o.severMult;
     d.headshotMult = o.headshotMult;
     d.gib = o.gib || undefined;
@@ -838,6 +846,9 @@ export class Combat implements CombatSystem {
         o.armour = spec.armour;
         o.bossDamage = spec.bossDamage;
         o.throughWall = throughWall;
+        // Wounds are placed inside strike, before passBody debits this victim. A blocked hit never reaches flesh.
+        o.throughBody = pierce > 0 || canPassBody(budget, false);
+        o.trackLimit = limit - h.distance;
         if (bounces < (spec.ricochet ?? 0)) o.trick = 'bank';
         else if (r.kills > 0) o.trick = 'collateral';
         else if (r.hitEnemy) o.trick = 'throughBody';
@@ -880,7 +891,8 @@ export class Combat implements CombatSystem {
         // False for a body an earlier burst of this same round already killed.
         const struck = res.killed || h.enemy.alive;
         if (passBody(budget, blocked)) {
-          this.exitBody(h.point, st.dir, blocked || h.enemy.machine);
+          // Precise skin wounds already spray at each measured exit. A fixed offset can land in empty air.
+          if (blocked || h.enemy.machine || h.surface?.part !== -1) this.exitBody(h.point, st.dir, blocked || h.enemy.machine);
           if (spec.spall) this.spall.note(spec.spall, 'body', h.point, st.dir, h.enemy);
           // Hellfire Rounds go off on every body the round struck, not only the one that stops it: a round that goes
           // through its target would otherwise burst on whatever is behind, or on nothing.

@@ -1,7 +1,32 @@
-import { isDart, type DamageInfo, type HeadOutcome } from '../core/contracts';
+import { Vector3 } from 'three';
+import { HumanoidBone as B } from '../characters/rig';
+import { isDart, type CharacterInstance, type DamageInfo, type FaceFit, type HeadOutcome } from '../core/contracts';
 
 type HeadRound = Pick<DamageInfo, 'type' | 'source' | 'load' | 'vaporize'>;
 export type HeadImpact = 'rifle' | 'heavyRifle' | 'slug' | 'buck';
+
+/** Same lower bound for a fitted crossing and for the extra break on death. */
+export const belowCranium = (fit: FaceFit, y: number): boolean => y < fit.eyeY - 0.015 * fit.scale;
+
+const local = new Vector3();
+
+/** The neck and jaw share the head's health pool. A fatal hit there keeps
+ * the actual wounds (including a real exit and any broken facial parts)
+ * without rolling those up into a missing skull or a replacement stump. */
+export function localHeadOutcome(char: CharacterInstance, d: DamageInfo, outcome: HeadOutcome, point = d.point): HeadOutcome {
+  if ((outcome !== 'partial' && outcome !== 'burst') || d.headBurst || d.vaporize ||
+      (d.type !== 'bullet' && d.type !== 'pellet')) return outcome;
+  const head = char.bones[B.head];
+  if (!head || char.rig.bones[B.head]?.name !== 'head' || char.rig.bones[B.hips]?.name !== 'hips') return outcome;
+  if (d.bone === B.neck) return 'hole';
+  const fit = char.faceFit;
+  const y = head.worldToLocal(local.copy(point)).y;
+  // Reduced-detail humanoids can lack a fitted interior. Use the same
+  // clearance below the centre of their head capsule in that case.
+  const hit = char.rig.bones[B.head]!.hit;
+  const low = fit ? belowCranium(fit, y) : hit && y < (hit.from[1] + hit.to[1]) * 0.5 - 0.015 * char.rig.height / 1.85;
+  return low ? 'hole' : outcome;
+}
 
 /** A pellet can also be a fragment from a shell. Only the shotgun families
  * get the wide break. Darts and non-lethal loads keep their original hit. */

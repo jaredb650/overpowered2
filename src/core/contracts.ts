@@ -69,6 +69,10 @@ export interface DamageInfo {
   /** Bone index that was struck. */
   bone?: number;
   surface?: SurfaceImpact;
+  /** Hitscan only. Can the remaining round pass this victim if it strikes flesh? */
+  throughBody?: boolean;
+  /** Distance from the first contact to the next world face or the end of the ray, in metres. */
+  trackLimit?: number;
   /** Sword only: the plane of the cut, used for slice kills. */
   slicePlaneNormal?: THREE.Vector3;
   /** Forces a full gib on a lethal hit (a rocket's own contact, a crusher, and the like). */
@@ -746,6 +750,8 @@ export interface WoundAttachment {
 /** One wound, in world space. `WoundKind` in `characters/anatomy/wounds.ts` lists the kinds. */
 export interface WoundHit {
   kind: number;
+  /** Metres along the shot from the first entry on this body, for impact replay. */
+  trackDepth?: number;
   /** Surface response only. Travel can differ from the inward axis of a scrape. */
   family?: import('../gore/damageFamily').DamageFamily;
   travel?: THREE.Vector3;

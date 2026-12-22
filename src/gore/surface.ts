@@ -807,12 +807,20 @@ function boundsOf(mesh: THREE.SkinnedMesh, cache: PosedVertices, g: SkinGroups):
 const bitAt = (bone: number): number => bone <= 4 ? 1 : bone <= 7 ? 2 : bone <= 10 ? 4 : bone <= 13 ? 8 : bone <= 16 ? 16 : 31;
 const lane = (attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, vertex: number, i: number): number => attr.getComponent(vertex, i);
 
+/** Match the shader's flat region at the last corner, including on blended seams. */
+function flatBoneAt(geo: THREE.BufferGeometry, i: number): number {
+  const { skinIndex, skinWeight } = geo.attributes;
+  let best = 0;
+  for (let k = 1; k < 4; k++) if (lane(skinWeight, i, k) > lane(skinWeight, i, best)) best = k;
+  return lane(skinIndex, i, best);
+}
+
 /** The nearest triangle so far (or the farthest, for an exit) of the ray being tested. */
 const found = { best: 0, ai: -1, bi: -1, ci: -1 };
 
 function tryTriangle(
   mesh: THREE.SkinnedMesh, cache: PosedVertices, g: SkinGroups | null, ix: THREE.TypedArray, t: number,
-  origin: THREE.Vector3, limit: number, exit: boolean,
+  origin: THREE.Vector3, limit: number, exit: boolean, regions: number,
 ): void {
   const ia = ix[t]!, ib = ix[t + 1]!, ic = ix[t + 2]!;
   vertex(mesh, cache, g, ia, a);
@@ -822,6 +830,8 @@ function tryTriangle(
   const distance = point.distanceTo(origin);
   // An exit belongs on the far side. A rim or folded layer just inside the entry may also have a back face.
   if (distance >= limit || (exit ? distance <= found.best : distance >= found.best)) return;
+  // Filter before choosing the farthest back face. A torso behind an arm must not steal the arm's exit.
+  if (regions !== 31 && !(bitAt(flatBoneAt(mesh.geometry, ic)) & regions)) return;
   found.best = distance;
   found.ai = ia; found.bi = ib; found.ci = ic;
 }
@@ -829,7 +839,7 @@ function tryTriangle(
 /** The exact triangle being drawn. Keep its bind point so a multi-bone joint can't pull the mark away from it. */
 export function raySkin(
   mesh: THREE.SkinnedMesh, rig: RigDef, skip: Uint8Array | null,
-  origin: THREE.Vector3, dir: THREE.Vector3, limit: number, out: CapsuleHit, exit = false,
+  origin: THREE.Vector3, dir: THREE.Vector3, limit: number, out: CapsuleHit, exit = false, regions = 31,
 ): boolean {
   const geo = mesh.geometry;
   const { position, skinIndex, skinWeight } = geo.attributes;
@@ -877,11 +887,11 @@ export function raySkin(
       for (let k = cull.from[gi]!; k < cull.to[gi]!; k++) {
         const t = cull.tris[k]!;
         if (t < start || t >= end) continue;
-        tryTriangle(mesh, cache, cull, ix, t, origin, limit, exit);
+        tryTriangle(mesh, cache, cull, ix, t, origin, limit, exit, regions);
       }
     }
   } else {
-    for (let t = start; t < end; t += 3) tryTriangle(mesh, cache, groups, ix, t, origin, limit, exit);
+    for (let t = start; t < end; t += 3) tryTriangle(mesh, cache, groups, ix, t, origin, limit, exit, regions);
   }
   if (found.ai < 0) return false;
   const best = found.best, ai = found.ai, bi = found.bi, ci = found.ci;
@@ -895,18 +905,13 @@ export function raySkin(
   THREE.Triangle.getNormal(a, b, c, out.normal);
 
   weights.fill(0, 0, rig.bones.length);
-  let flatBone = 0;
-  let flatWeight = -1;
+  const flatBone = flatBoneAt(geo, ci);
   for (let k = 0; k < 4; k++) {
     const ab = lane(skinIndex, ai, k), bb = lane(skinIndex, bi, k), cb = lane(skinIndex, ci, k);
     const cw = lane(skinWeight, ci, k);
     weights[ab] = weights[ab]! + bary.x * lane(skinWeight, ai, k);
     weights[bb] = weights[bb]! + bary.y * lane(skinWeight, bi, k);
     weights[cb] = weights[cb]! + bary.z * cw;
-    if (cw > flatWeight) {
-      flatWeight = cw;
-      flatBone = cb;
-    }
   }
   let bone = -1;
   let most = 0;

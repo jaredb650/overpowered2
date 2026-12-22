@@ -207,7 +207,7 @@ describe('the AUGER on a body', () => {
     expect(AUGER_TUNGSTEN_FORCE).toBe(250);
     expect(boreOf({ type: 'pellet', source: 'auger', force: 20 })).toBe(0);
     expect(isSmallArm({ type: 'bullet', source: 'auger' })).toBe(false);
-    expect(wearScaleOf({ type: 'bullet', source: 'auger' }, 'trunk')).toBe(0.9);
+    expect(wearScaleOf({ type: 'bullet', source: 'auger' }, 'trunk')).toBe(0);
   });
 });
 

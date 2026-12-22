@@ -9,6 +9,12 @@ const attached = new Vector3();
 const tumble = new Vector3(0.83, 0.52, 0.2).normalize();
 const gravity = 2.7;
 
+/** Invert BulletCam.sample's 0.99t + 5t². At 0.4 s (1.196 m) the acceleration ends. */
+export function impactAge(depth: number): number {
+  if (depth > 1.196) return (depth + 0.8) / 4.99;
+  return (Math.sqrt(0.99 ** 2 + 20 * depth) - 0.99) / 10;
+}
+
 /** One recorded surface. Combat recycles all hit vectors before the replay starts. */
 export class BulletImpact {
   readonly point: Vector3;
@@ -22,6 +28,7 @@ export class BulletImpact {
   exitAge = 0;
   depth = 0;
   private rest = Infinity;
+  private spentAtExit?: Object3D;
   private anchor?: Vector3;
   private localRotation?: Quaternion;
 
@@ -36,28 +43,43 @@ export class BulletImpact {
     this.material = result.blocked || result.armour === 'stopped' ? 'plate' : result.armour ? 'armoured' : 'flesh';
   }
 
+  /** Save the far skin in its own bone frame before the death pose changes. */
+  recordExit(entry: Vector3, exit: Vector3, spentAtExit?: Object3D): void {
+    this.exitDepth = entry.distanceTo(exit);
+    this.spentAtExit = this.exitDepth > 0 ? spentAtExit : undefined;
+    if (this.spentAtExit) this.attach(this.spentAtExit, exit, attached.subVectors(exit, entry).normalize());
+  }
+
+  private attach(bone: Object3D, point: Vector3, dir: Vector3): void {
+    this.anchor = bone.worldToLocal(point.clone());
+    this.localRotation = bone.getWorldQuaternion(new Quaternion()).invert().multiply(spin.setFromUnitVectors(forward, dir));
+  }
+
   /** The damage ray can end at the skin even when the wound planner found
    * a real exit. Only extend that case, bounded by the next world surface. */
   resolve(kind: Shape, dir: Vector3, entry: number, stop: number, physics: PhysicsSystem): number {
     if (this.normal.lengthSq() < 0.5) this.normal.copy(dir).negate();
     if (this.normal.dot(dir) > 0) this.normal.negate();
     const plate = this.material === 'plate';
+    if (!plate && this.spentAtExit && stop <= entry + 1e-5) {
+      this.outcome = 'embed';
+      this.depth = this.exitDepth;
+      this.exitAge = impactAge(this.depth);
+      return entry;
+    }
     if (!plate && (stop > entry + 1e-5 || this.exitDepth > 0)) {
       this.outcome = 'through';
       if (stop <= entry + 1e-5) stop = entry + (physics.raycast(this.point, dir, 12)?.distance ?? 12);
-      // Inverse of the replay's post-contact distance, 0.99t + 5t².
-      this.exitAge = (Math.sqrt(0.99 ** 2 + 20 * (this.exitDepth || 0.22)) - 0.99) / 10;
+      this.exitAge = impactAge(this.exitDepth || 0.22);
       return stop;
     }
     const facing = -this.normal.dot(dir);
     const dart = kind === 'flechette' || kind === 'sabot';
     this.depth = plate ? 0.004 : (kind === 'pellet' ? 0.023 : dart ? 0.088 : 0.058) * (0.48 + 0.52 * facing);
     this.exitAge = plate ? 0.038 : 0.065 + this.depth * 1.6;
-    if (!plate && dart) {
-      if (this.bone) {
-        this.anchor = this.bone.worldToLocal(this.point.clone().addScaledVector(dir, this.depth));
-        this.localRotation = this.bone.getWorldQuaternion(new Quaternion()).invert().multiply(spin.setFromUnitVectors(forward, dir));
-      }
+    if (!plate && (dart || facing > 0.85)) {
+      this.outcome = 'embed';
+      if (this.bone) this.attach(this.bone, attached.copy(this.point).addScaledVector(dir, this.depth), dir);
       return entry;
     }
     this.outcome = 'rebound';
@@ -97,11 +119,15 @@ export class BulletImpact {
     pose.scale.set(0.56 + 0.44 * flare, 0.56 + 0.44 * flare, half / halfLength);
     pose.quaternion.setFromUnitVectors(forward, dir);
     if (this.outcome === 'embed') {
-      const k = 1 - (1 - u) ** 3;
-      pose.position.copy(this.point).addScaledVector(dir, this.depth * k);
-      if (this.anchor && this.localRotation && this.bone) {
-        pose.position.lerp(this.bone.localToWorld(attached.copy(this.anchor)), k);
-        pose.quaternion.slerp(this.bone.getWorldQuaternion(spin).multiply(this.localRotation), k);
+      // A measured crossing stays on the replay nose clock all the way to the far skin.
+      const travel = age > 0.4 ? 4.99 * age - 0.8 : age * (0.99 + 5 * age);
+      const k = this.spentAtExit ? Math.min(1, travel / this.depth) : 1 - (1 - u) ** 3;
+      const bone = this.spentAtExit ?? this.bone;
+      pose.position.copy(this.point);
+      if (!this.spentAtExit) pose.position.addScaledVector(dir, this.depth * k);
+      if (this.anchor && this.localRotation && bone) {
+        pose.position.lerp(bone.localToWorld(attached.copy(this.anchor)), k);
+        pose.quaternion.slerp(bone.getWorldQuaternion(spin).multiply(this.localRotation), k);
       }
       pose.position.addScaledVector(attached.copy(forward).applyQuaternion(pose.quaternion), -half);
       return;

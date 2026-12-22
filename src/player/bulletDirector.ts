@@ -213,9 +213,9 @@ export class BulletDirector {
   }
 
   /** The wound planner has both sides of this contact while the strike is resolving. */
-  pelletExit(source: string, entry: Vector3, exit: Vector3): void {
+  pelletExit(source: string, entry: Vector3, exit: Vector3, spentAtExit?: Object3D): void {
     if (this.volley?.id === source && this.contact && this.contact.point.distanceToSquared(entry) < 0.0004)
-      this.contact.exitDepth = entry.distanceTo(exit);
+      this.contact.recordExit(entry, exit, spentAtExit);
   }
 
   /** Later pellets can hit the newly dead target, debris, or another body. */
@@ -288,7 +288,8 @@ export class BulletDirector {
     }
     const cam = BulletCam.replay(shot.start, shot.point, shot.dir, radius[shot.kind],
       (a, b) => !c.physics.sweepCapsule(a, 0.1, 0, delta.subVectors(b, a)), contacts,
-      !!shot.impact && shot.impact.material !== 'plate' && (shot.impact.exitDepth > 0 || (shot.stop ?? 0) > shot.start.distanceTo(shot.point) + 1e-5));
+      !!shot.impact && shot.impact.material !== 'plate' && (shot.impact.exitDepth > 0 || (shot.stop ?? 0) > shot.start.distanceTo(shot.point) + 1e-5),
+      1, shot.impact?.exitDepth);
     if (!cam) { this.discardPending(); return; }
     this.pending = null;
     if (shot.impact) shot.stop = shot.impact.resolve(shot.kind, shot.dir, cam.distance, shot.stop ?? cam.distance, c.physics);

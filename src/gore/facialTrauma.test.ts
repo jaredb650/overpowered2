@@ -11,6 +11,7 @@ import { Gore6 } from '../core/gore6';
 import { SeatedFace } from './seatedFace';
 import type { ChunkField } from './chunks';
 import { faceContact, FacialTrauma } from './facialTrauma';
+import { localHeadOutcome } from './headTrauma';
 import { ballisticSection, cranialCut, cutSlot, flapSites, rimHeight, sectionDistance, sectionGeometry, trimSection } from './cranial';
 import { CranialMaterial } from './cranialMaterial';
 import { ROWS, SIDES } from './cranialMotion';
@@ -503,6 +504,40 @@ describe('facial trauma', () => {
     expect(mesh.parent).toBeNull();
     if (name === 'hinged-jaw') expect(spawn).toHaveBeenCalledTimes(1);
     else expect(throwPiece).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a real jaw break while blocking a random skull break on a tilted head', () => {
+    const { c, head, hit, effects, step } = setup();
+    head.rotation.x = -0.83;
+    head.updateWorldMatrix(true, false);
+    const point = jaw.clone().applyMatrix4(head.matrixWorld);
+    const dir = new V(0, 0, -1).transformDirection(head.matrixWorld);
+    const d: DamageInfo = { point, dir, amount: 60, force: 0, type: 'bullet', source: 'harrow', bone: B.head };
+    hit(jaw, 0.026, jaw.clone().setZ(-0.08), d);
+    expect(c.organsGone & (1 << FacePart.jaw)).toBeTruthy();
+    expect(c.openPatch).toHaveBeenCalled();
+    expect(localHeadOutcome(c, d, 'partial')).toBe('hole');
+    expect(localHeadOutcome(c, d, 'burst')).toBe('hole');
+    expect(localHeadOutcome(c, { ...d, headBurst: true }, 'burst')).toBe('burst');
+    step();
+    expect(effects.hasSection(c)).toBe(false);
+    expect(c.openCranium).not.toHaveBeenCalled();
+    const high = new V(0, fit.eyeY + 0.075, 0.09).applyMatrix4(head.matrixWorld);
+    expect(localHeadOutcome(c, { ...d, point: high }, 'partial')).toBe('partial');
+    expect(localHeadOutcome(c, { ...d, point: high }, 'burst')).toBe('burst');
+    expect(localHeadOutcome(c, { ...d, point: high, bone: B.neck }, 'burst')).toBe('hole');
+  });
+
+  it('never promotes a low replayed partial to a skull cut in the absence of a dental hit', () => {
+    const { c, head, effects, step } = setup();
+    const dir = new V(-1, 0, 0).transformDirection(head.matrixWorld);
+    const point = new V(0.091, fit.mouthY, 0).applyMatrix4(head.matrixWorld);
+    expect(effects.breakOnKill(c, { point, dir, type: 'bullet', source: 'harrow', amount: 60,
+      force: 0, bone: B.head }, 'rifle', true)).toBe(true);
+    step();
+    expect(c.openCranium).not.toHaveBeenCalled();
+    expect(effects.hasSection(c)).toBe(false);
+    expect(c.organsGone).toBe(0);
   });
 
   it('keeps the crown, lower jaw and back around a frontal blast across body sizes', () => {

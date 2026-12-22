@@ -13,7 +13,7 @@ import { releaseChips } from './visorChips';
 import { CranialMaterial, type RimWear } from './cranialMaterial';
 import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
-import type { HeadImpact } from './headTrauma';
+import { belowCranium, type HeadImpact } from './headTrauma';
 import { mulberry32 } from '../core/math';
 import { seedOf } from './torso';
 import { ballisticSection, shellPieces, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
@@ -204,6 +204,10 @@ export class FacialTrauma {
       }
       return true;
     }
+    // A replayed partial can arrive without a matching dental hit. A low
+    // contact has already left its local wounds. Returning false here
+    // would replace the entire head with a generic stump.
+    if (belowCranium(fit, entry.y)) return true;
     // Split partial breaks evenly without consuming another gameplay roll.
     // The original surface hit and weapon also travel with a replayed kill.
     const classic = mulberry32(seedOf(d))() < 0.5;

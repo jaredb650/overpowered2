@@ -309,7 +309,7 @@ describe('every head burst swells, whatever burst it (owner, 2026-12-03)', () =>
     const pellet = { ...hit(c, 'pellet', 'shotgun'), amount: 12 };
     for (let i = 0; i < 4; i++) gore.headPellets(c, pellet);
     gore.headshot(c, pellet, undefined, 'hole');
-    const from = c.bones[H.head]!.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0, 3));
+    const from = c.bones[H.head]!.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.14, 3));
     const random = Math.random;
     try {
       Math.random = () => 0.99;
@@ -325,26 +325,28 @@ describe('every head burst swells, whatever burst it (owner, 2026-12-03)', () =>
     expect(c.severed.has('head')).toBe(false);
   });
 
-  it('a pellet volley that bursts a corpse\'s head swells it too', () => {
+  it.each([[0.01, false], [0.14, true]] as const)('limits corpse volley bursts to skull contacts (height %s)', (height, burst) => {
     CavitationTuning.strength = 10;
     const c = body();
     gore.headshot(c, hit(c, 'bullet', 'smg'), undefined, 'hole');
     const head = c.bones[H.head]!.getWorldPosition(new THREE.Vector3());
-    const from = head.clone().add(new THREE.Vector3(0, 0, 3));
+    const from = head.clone().add(new THREE.Vector3(0, height, 3));
     const into = new THREE.Vector3(0, 0, -1);
     // The volley rolls a partial head against a full burst: this test wants the burst.
-    const random = Math.random;
-    Math.random = () => 0.99;
-    for (let i = 0; i < 8 && !gore.headGoing?.(c) && !c.severed.has('head'); i++) {
-      const h = gore.raycastCorpses(from, into, 6);
-      if (!h || h.region !== 'head') continue;
-      gore.damageCorpse(h, { ...hit(c, 'pellet', 'shotgun'), amount: 12, point: h.point.clone() });
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      for (let i = 0; i < 8 && !gore.headGoing(c) && !c.severed.has('head'); i++) {
+        const h = gore.raycastCorpses(from, into, 6);
+        expect(h?.region).toBe('head');
+        gore.damageCorpse(h!, { ...hit(c, 'pellet', 'shotgun'), amount: 12, point: h!.point.clone() });
+      }
+    } finally {
+      random.mockRestore();
     }
-    Math.random = random;
-    expect(gore.headGoing?.(c)).toBe(true);
+    expect(gore.headGoing(c)).toBe(burst);
     expect(bursts).toHaveLength(0);
     run(CavitationTuning.headBeat + 0.1);
-    expect(bursts).toHaveLength(1);
+    expect(bursts).toHaveLength(burst ? 1 : 0);
   });
 });
 
