@@ -1208,8 +1208,9 @@ export function deformPlateLocal(
   const isSlash = damage.type === 'slash';
   const isBlast = damage.type === 'explosive';
 
-  // Maximum cumulative inward displacement per vertex relative to pristine geometry (keeps plates readable & never inside-out).
-  const maxIndent = Math.min(0.034, plateSpan * 0.11);
+  // A baked helmet sits just off the balaclava. Keep even repeated dents
+  // outside it or the next shot hits the exposed head before the metal.
+  const maxIndent = Math.min(geo.userData.helmetShards ? 0.005 : 0.034, plateSpan * 0.11);
 
   let changed = false;
   const lensStart = geo.userData.lensStart;
@@ -1386,7 +1387,7 @@ export function deformPlateLocal(
 }
 
 /**
- * Progressively cants/buckles a surviving plate toward the struck corner/side on every hit (all modes + corpses),
+ * Progressively cants/buckles a surviving body plate toward the struck corner/side on every hit (all modes + corpses),
  * and hangs it visibly crooked once damaged below 55% HP. Restored cleanly by `EnemyManager.fitPlates`.
  */
 export function bucklePlate(
@@ -1398,6 +1399,9 @@ export function bucklePlate(
   const mesh = plate.mesh;
   const hits = ((mesh.userData.plateHits as number | undefined) ?? 0) + 1;
   mesh.userData.plateHits = hits;
+  // A fitted shell has no slack to hang from. Dropping it like a chest plate
+  // exposes the crown and moves the perforation off the wound. Keep the local dent.
+  if (isHelmetPlate(plate.spec)) return;
 
   const baseX = plate.worn ? 0 : plate.spec.offset[0];
   const baseY = plate.worn ? 0 : plate.spec.offset[1];

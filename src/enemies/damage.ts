@@ -1180,7 +1180,7 @@ export class DamageModel {
       else {
         const full = plate.spec.hp * e.maxHealth;
         bucklePlate(plate, full, localPt);
-        if (DevFlags.plateMotion && d.type === 'bullet' && !d.source?.startsWith('execute_') && !e.scriptedNpc &&
+        if (DevFlags.plateMotion && !isHelmetPlate(plate.spec) && d.type === 'bullet' && !d.source?.startsWith('execute_') && !e.scriptedNpc &&
             this.w.ctx.render?.camera?.position.distanceToSquared(d.point) <= 16 ** 2) {
           this.w.ctx.render.rockPlate?.(plate.mesh, localPt, localN, 1 - plate.hp / Math.max(1, full), !!plate.worn);
         }

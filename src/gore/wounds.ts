@@ -10,7 +10,7 @@ import { fittedStrips, type FittedStrips } from '../characters/anatomy/fractureS
 import { HumanoidBone as B } from '../characters/rig';
 import { isDart, type CharacterInstance, type Ctx, type DamageInfo, type SurfaceImpact, type WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
-import { rayKit, raySkin } from './surface';
+import { kitIndex, rayKit, raySkin } from './surface';
 import { alignStabFrame, snapStabToSkin, stabConfigOf, stabScale, type StabConfig } from './stabHole';
 import { bladeGashes, bladeLine, GASH, newGashLine } from './bladeGash';
 import { isClaymoreSource, isKatanaSource } from '../audio/severSound';
@@ -206,6 +206,18 @@ const isArmBone = (b: number): boolean => b >= B.upperArmL && b <= B.handR;
 const isLegBone = (b: number): boolean => b >= B.thighL && b <= B.footR;
 const isHumanoidRig = (rig: RigInfo['rig']): boolean =>
   rig.bones.length > B.footR && rig.bones[B.upperArmL]?.name === 'upperArmL' && rig.bones[B.footR]?.name === 'footR';
+
+/** Keep the mask inside a rigid shell without hiding the wound underneath.
+ * Check the mount when drawing the pulse, since an earlier pellet may have shed it. */
+function cavityHold(on: Flesh, info: RigInfo, bone: number): CavityHold {
+  if (!isHumanoidRig(info.rig)) return 'none';
+  if (bone !== B.head && bone !== B.neck) return 'head';
+  for (const child of on.bones[B.head]!.children) {
+    if (child.visible && kitIndex(child, 'head') !== undefined) return 'head';
+  }
+  return 'none';
+}
+
 function piercing(d: DamageInfo): boolean {
   return !!(d.pierces || d.armorPiercing || d.load === 'ap' || d.load === 'api');
 }
@@ -420,8 +432,7 @@ export class WoundPlanner {
     // The temporary cavity: flesh only, and not on the Gore setting that leaves bodies whole.
     if (cavity > 0 && !machine && WoundTuning.level > 0 && CavitationTuning.strength > 0 && on.cavitate) {
       cavitySize(cavity, size, _cav);
-      // The head keeps still on a body shot: a helmet is a rigid prop the skin would push through.
-      const hold = isHumanoidRig(info.rig) && bone !== B.head && bone !== B.neck ? 'head' : 'none';
+      const hold = cavityHold(on, info, bone);
       on.cavitate(bone, point, dir, surface, pulseHeight(on, bone, _cav.height), _cav.radius, CavitationTuning.reach * size, cavityGirth(_cav.radius, capRadius(info, bone)), hold);
     }
     if (!exits) return;
@@ -825,7 +836,7 @@ export class WoundPlanner {
         cavitySize(s.k, blast.size, _cav);
         // As wide as the pellets landed, at least as a round of its weight.
         const width = Math.max(_cav.radius, s.spread * CavitationTuning.pelletSpread);
-        const hold: CavityHold = isHumanoidRig(blast.info!.rig) && s.bone !== B.head && s.bone !== B.neck ? 'head' : 'none';
+        const hold = cavityHold(on, blast.info!, s.bone);
         // As thick as the widest part its pellets struck: a blast across the chest and neck balloons the chest.
         let thick = capRadius(blast.info!, s.bone);
         const reach2 = (CavitationTuning.pelletReach * blast.size) ** 2;

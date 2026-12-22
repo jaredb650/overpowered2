@@ -9,6 +9,7 @@ import { nextCapsuleHit } from '../gore/raycast';
 import { markPlateMesh, rayKit, registerImpactPlate } from '../gore/surface';
 import { bucklePlate, deformPlateLocal, piercePlate, plateGeometry, PlateDebris, resetPlateDeform, type Plate } from './armor';
 import { ENEMIES } from './data';
+import { metalSource } from './metalBore';
 import { CARRIER, HELMET } from './wounds/armour';
 
 const dir = new THREE.Vector3(0, 0, -1);
@@ -105,6 +106,39 @@ describe('ballistic metal cuts', () => {
       expect(out.array.slice(0, attr.array.length)).toEqual(attr.array);
     }
     expect(contacts(plate(g).mesh, point, axis)).toHaveLength(pristine.length);
+    resetPlateDeform(p.mesh);
+    expect(p.mesh.geometry).toBe(g);
+  });
+
+  it('keeps a cracked trooper helmet on the original shot line after more hits to the same spot', () => {
+    const raw = readFileSync('public/assets/characters/trooperHelmet.bin');
+    const g = parseModel(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)).lods[0];
+    const p = plate(g, HELMET);
+    p.worn = true;
+    p.hp = 9;
+    const aim = new THREE.Vector3(0.031, 0.125, 0);
+    const axis = new THREE.Vector3(0, -0.85, -2).normalize();
+    const entry = contacts(p.mesh, aim, axis)[0]!;
+    const normal = entry.face!.normal;
+    deformPlateLocal(p.mesh, entry.point, normal, hit);
+    piercePlate(p, entry.point, axis, hit);
+    for (let i = 0; i < 4; i++) {
+      bucklePlate(p, 21, entry.point);
+      expect(contacts(p.mesh, aim, axis)).toHaveLength(0);
+      expect(p.mesh.position.length()).toBe(0);
+      expect(p.mesh.quaternion.w).toBe(1);
+      deformPlateLocal(p.mesh, entry.point, normal, { ...hit, amount: 4 });
+    }
+    // Compare the gameplay shell to the actual balaclava in the head socket's frame.
+    const body = readFileSync('public/assets/characters/trooper.bin');
+    const model = parseModel(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
+    const skin = new THREE.Mesh(model.lods[0], new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    skin.position.fromArray(model.meta.skeleton[HELMET.bone]!.pos).negate();
+    const forehead = contacts(skin, aim, axis)[0]!.point;
+    const shell = metalSource(p.mesh)!;
+    const near = contacts(plate(shell, HELMET).mesh, aim, axis)[0]!;
+    expect(near.distance).toBeGreaterThan(entry.distance);
+    expect(near.point.clone().sub(forehead).dot(axis)).toBeLessThan(0);
     resetPlateDeform(p.mesh);
     expect(p.mesh.geometry).toBe(g);
   });
