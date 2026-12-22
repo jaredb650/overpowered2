@@ -44,7 +44,7 @@ const HOOD = [
   [205, 24, -35, 20], [208, 0, -8, -8],
 ] as const;
 
-function hoodAt(d: THREE.Vector3, inset: number, out: THREE.Vector3): void {
+export function hoodAt(d: THREE.Vector3, inset: number, out: THREE.Vector3): void {
   const y = 87 + 121 * d.y;
   let i = 1;
   while (i < HOOD.length - 1 && y > HOOD[i]![0]) i++;
@@ -76,7 +76,7 @@ export const LEFT_EYE_SOCKET = v3(0.032, 0.108, 0.068);
 
 const HEAD_LOW = -0.028;
 /** Swollen skin on the slope of the dent: a deep bruise. */
-const BRUISE = new THREE.Color(0x4a1f3c);
+export const BRUISE = new THREE.Color(0x4a1f3c);
 
 /**
  * Inward dent displacement (metres, >= 0) for a point on the unit head surface.
@@ -513,7 +513,7 @@ function buildFarFaceDentSoup(): Soup {
   return s;
 }
 
-function makeWarp(fit: Pick<StumpFit, 'neck' | 'head'>): (p: THREE.Vector3) => void {
+export function makeWarp(fit: Pick<StumpFit, 'neck' | 'head'>): (p: THREE.Vector3) => void {
   const nx = fit.neck[0] / UNIT_NECK, nz = fit.neck[1] / UNIT_NECK;
   const hx = fit.head[0] / UNIT_HEAD[0], hy = fit.head[1] / UNIT_HEAD[1], hz = fit.head[2] / UNIT_HEAD[2];
   return p => {
@@ -540,7 +540,8 @@ const farSoup = (): Soup => (farSoupCache ??= buildFarFaceDentSoup());
 const headGeos = new Map<string, THREE.BufferGeometry>();
 const eyeGeos = new Map<string, THREE.BufferGeometry>();
 const farGeos = new Map<string, THREE.BufferGeometry>();
-const headGeoMeta = new WeakMap<THREE.BufferGeometry, Pick<StumpFit, 'neck' | 'head'>>();
+/** The fit each dented head was made to, for its stand-in in the far batch. */
+export const headGeoMeta = new WeakMap<THREE.BufferGeometry, Pick<StumpFit, 'neck' | 'head'>>();
 let gibGeoCache: THREE.BufferGeometry | null = null;
 let gibMatCache: THREE.MeshPhysicalMaterial | null = null;
 
@@ -733,7 +734,7 @@ function bentCheek(): Soup {
 
 // Tint the cloth before interpolation. Interpolating both the white fabric
 // and its dark dye across the exposed skin would leave a bright outline.
-function dyeHood(g: THREE.BufferGeometry, hood: THREE.Color): void {
+export function dyeHood(g: THREE.BufferGeometry, hood: THREE.Color): void {
   const c = g.getAttribute('color'), coat = g.getAttribute('aCoat');
   for (let i = 0; i < c.count; i++) {
     const t = coat.getZ(i);

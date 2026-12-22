@@ -141,6 +141,8 @@ export class Weapons implements WeaponSystem, Guard {
   private preRestrictWeapon: WeaponId | null = null;
   /** Executions' hold on the melee key (enemies/outpost/executions): set by that system. Null: F kicks on the press. */
   meleeHold: MeleeHold | null = null;
+  /** Set by the soldiers' executions: every grounded finisher is a scene, so F never falls back to the plain stomp. */
+  execOwnsStomp = false;
   /** Executions' katana Instinct trigger (enemies/outpost/executions): set by that system in single-player. */
   instinctExec: InstinctExec | null = null;
   /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */

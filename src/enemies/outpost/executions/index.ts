@@ -42,7 +42,6 @@ import { lookup } from '../../../audio/catalog';
 import type { AiWorld } from '../../aiWorld';
 import { finishAttack } from '../../brain';
 import type { Enemy } from '../../Enemy';
-import type { Outpost } from '../index';
 import { soldierOf, type Soldier } from '../soldier';
 import type { DroppedWeapons } from '../dropped';
 import {
@@ -52,6 +51,7 @@ import {
   shouldUseShortInstinctScene, type InstinctCandidate,
 } from './instinct';
 import { InstinctVisuals } from './instinctVisuals';
+import { CREATURE_FIT, type ExecHost } from './creatures';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
 import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, diveClear, roomBehind, roomClear, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
@@ -72,6 +72,7 @@ const glideOf = (sc: Pick<ExecScene, 'takedown' | 'air'>): number => (sc.air ? G
 
 /** The F part of a prompt, in the red-orange of the spec. */
 export const PROMPT_COLOR = '#ff6a3a';
+const NO_FIT = { ahead: 0, up: 0 };
 /** Seconds between looks for the focused man. */
 const LOOK_EVERY = 0.1;
 /** The furthest any man's feet/hips are checked (covers Sparta kick reach + body radius + lying ragdoll head offset). */
@@ -447,7 +448,7 @@ export class Executions {
   /** For katana Instinct mode: set on `ctx.weapons.instinctExec` at init. */
   readonly instinct: InstinctExec;
 
-  constructor(readonly w: AiWorld, readonly o: Outpost) {
+  constructor(readonly w: AiWorld, readonly o: ExecHost) {
     const self = this;
     this.instinct = {
       get active(): boolean { return self.instinctActive; },
@@ -460,8 +461,12 @@ export class Executions {
   init(): void {
     const { ctx } = this.w;
     (ctx.weapons as { meleeHold?: unknown }).meleeHold = this.hold;
-    (ctx.weapons as { instinctExec?: InstinctExec | null }).instinctExec = this.instinct;
-    ctx.player.airAssassinateExec = landing => this.beginAirAssassinate(landing);
+    // Soldiers only: the katana's Instinct and the dive's own scene. Creatures keep the plain dive and the plain head stomp.
+    if (!this.o.scenesFor) {
+      (ctx.weapons as { instinctExec?: InstinctExec | null }).instinctExec = this.instinct;
+      (ctx.weapons as { execOwnsStomp?: boolean }).execOwnsStomp = true;
+      ctx.player.airAssassinateExec = landing => this.beginAirAssassinate(landing);
+    }
     ctx.render?.beforeDraw?.add(this.late);
     const on = ctx.events.on.bind(ctx.events);
     this.unsub.push(
@@ -539,6 +544,16 @@ export class Executions {
   // -------------------------------------------------------------------------------------------
   // Who is in focus
   // -------------------------------------------------------------------------------------------
+
+  /** The scenes this body may be given: all of them for a man, a creature's own list (creatures.ts). */
+  private scenesOf(s: Soldier): readonly ExecScene[] {
+    return this.o.scenesFor?.(s.e.id, this.scenes) ?? this.scenes;
+  }
+
+  /** Where a creature on its feet carries its head, off a man's (creatures.ts): the stand spot and the eye go with it. */
+  private fitOf(e: EnemyInstance, body: Body): { ahead: number; up: number } {
+    return (this.o.scenesFor && (body === 'stand' || body === 'back') && CREATURE_FIT[e.id]) || NO_FIT;
+  }
 
   /** Safely reads the live head bone world position, or null on minimal test stubs without bones. */
   private headWorldOf(e: EnemyInstance, out: THREE.Vector3): THREE.Vector3 | null {
@@ -791,7 +806,7 @@ export class Executions {
     const facts = this.manFacts(s, this.facts);
     const isTakedown = state === 'takedown';
     const eligible = isTakedown ? canTakedown(facts) : execState(facts) === state;
-    let ok = this.playerFree(isTakedown) && eligible && bodyOffered(this.scenes, BODY_OF[state], ctx.weapons.current);
+    let ok = this.playerFree(isTakedown) && eligible && bodyOffered(this.scenesOf(s), BODY_OF[state], ctx.weapons.current);
     if (ok) {
       const p = ctx.player;
       if (isTakedown) {
@@ -858,7 +873,7 @@ export class Executions {
       if (!pickedState && canNormal) {
         const state = execState(facts);
         if (!state) continue;
-        if (!bodyOffered(this.scenes, BODY_OF[state], ctx.weapons.current)) continue;
+        if (!bodyOffered(this.scenesOf(s), BODY_OF[state], ctx.weapons.current)) continue;
         const aim = this.aimCheck(s, state, _aimPt);
         if (!aim.ok) continue;
         const score = aim.cos * 4 - aim.flat;
@@ -896,7 +911,7 @@ export class Executions {
     const { ctx } = this.w;
     if (body === 'back' || sc.takedown || sc.behind) {
       // Behind a man lying down, the distance is to his feet end: his legs are as long as he is tall.
-      const dist = sc.behind ? f.dist * ((s.e.char?.rig?.height ?? 1.85) / 1.85) : f.dist;
+      const dist = (sc.behind ? f.dist * ((s.e.char?.rig?.height ?? 1.85) / 1.85) : f.dist) - this.fitOf(s.e, body).ahead;
       return findRearSpot(ctx.physics, s.e.position, s.e.yaw, ctx.player.position, dist, f.side ?? 0, out, sc.steps, this.stepMemo.test)
         && (!sc.room || roomClear(ctx.physics, out.spot, out.yaw, sc.room));
     }
@@ -905,7 +920,7 @@ export class Executions {
       // player stands beside the scene's point on him, and he is never slid.
       return findSpot(ctx.physics, this.groundAnchor(s.e, sc.ground?.anchor ?? 'head', _anchor), ctx.player.position, f.dist, out, false, sc.steps, this.stepMemo.test);
     }
-    return findSpot(ctx.physics, s.e.position, ctx.player.position, f.dist, out, true, sc.steps, this.stepMemo.test);
+    return findSpot(ctx.physics, s.e.position, ctx.player.position, f.dist + this.fitOf(s.e, body).ahead, out, true, sc.steps, this.stepMemo.test);
   }
 
   /** The floor projection of a point on a man lying down (the head's is the stomp's), falling back to his feet. */
@@ -928,7 +943,7 @@ export class Executions {
     if (lane) this.hasLane = true;
     const facts = this.pickFacts(s, state);
     if (lane) this.hasLane = savedLane;
-    const allowed = allowedScenes(this.scenes, facts, this.allowedBuf);
+    const allowed = allowedScenes(this.scenesOf(s), facts, this.allowedBuf);
     const placeable = this.placeableBuf;
     placeable.length = 0;
     let first = true;
@@ -1057,7 +1072,7 @@ export class Executions {
       this.clearPrompt();
       return;
     }
-    this.updateInstinct(dt);
+    if (!this.o.scenesFor) this.updateInstinct(dt);
     if (this.run) return;
     if (this.holding) {
       // The hold's own man, checked whole each frame; gone, the hold ends with no kick (the weapon reads `offer`).
@@ -1092,7 +1107,7 @@ export class Executions {
     // The spot again, with the grenade's kick lane, for the pick.
     if (!this.place(s, state, true)) return false;
     const facts = this.pickFacts(s, state);
-    const allowed = allowedScenes(this.scenes, facts, this.allowedBuf);
+    const allowed = allowedScenes(this.scenesOf(s), facts, this.allowedBuf);
     const placeable = this.placeableBuf;
     placeable.length = 0;
     for (const sc of allowed) {
@@ -1358,7 +1373,7 @@ export class Executions {
     if (!bodyOffered(this.scenes, BODY_OF[state], 'sword')) return false;
 
     const facts: PickFacts = { ...this.pickFacts(s, state), weapon: 'sword' };
-    const allowed = allowedScenes(this.scenes, facts, this.allowedBuf);
+    const allowed = allowedScenes(this.scenesOf(s), facts, this.allowedBuf);
     const placeable = this.placeableBuf;
     placeable.length = 0;
     for (const sc of allowed) {
@@ -1683,7 +1698,7 @@ export class Executions {
     }
     const lvl = levelAt(sc, t, _span);
     // A key's `rise` gives the framing's drop back (a kneeling man stood on his feet: the player straightens up).
-    const drop = fr.drop * (1 - riseAt(sc, t, _span));
+    const drop = fr.drop * (1 - riseAt(sc, t, _span)) - this.fitOf(run.e, run.body).up;
     if (lvl > 0) {
       const own = eye.y - drop * k;
       eye.y = own + (run.aimPoint.y - own) * lvl * k - _cam.z * k;
@@ -2204,7 +2219,8 @@ export class Executions {
     if (run.holding && run.limb) this.w.ctx.gore.holdPart?.(run.limb, null);
     run.holding = false;
     run.s.executing = null;
-    if (!e.alive) return;
+    // Killed, and alive again: the pool has given the body to someone new.
+    if (!e.alive || run.killed) return;
     e.scriptedNpc = e.carried = e.pinned = false;
     e.damageFilter = null;
     e.mode = 'flow';

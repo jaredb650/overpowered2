@@ -8,6 +8,7 @@ scene. Plan and contract: `docs/proposals/executions-build.md`; spec: `docs/prop
 (the core) really built, with its numbers. Each later stage adds its own section at the end.
 
 Single player only. No slow motion, no hit-stop. Head stomps and kicks are unchanged (`Kick.ts` is not edited).
+The same system also runs on the swarm's creatures: see "Creatures (The Sump)" at the end.
 
 ## Stage A: the core
 
@@ -2655,3 +2656,92 @@ Dismissed and the face dent and knee both use the soldier's original head surfac
 behind that opening. The two scenes share the shattered geometry, with a second swinging eye only in Dismissed.
 Use `/?sandbox=executions&exec=backhand&helmet=0` or `exec=faceDent` with the same flag to check without a helmet.
 The trooper's glowing eye slit and respirator are part of his base mesh and stay on until the punch.
+
+## The three gags: You're Fired, Severance Package, Self Starter
+
+Bare-hand scenes for standing and kneeling men, 2.4 s each, in the shared pool (every weapon but the blades that own their
+pool). Sandbox ids `fingerGun`, `handshake`, `pullStart`. `scenes/gags.test.ts` checks the reach, the head's turns and the cord.
+
+**You're Fired** (`scenes/fingerGun.ts`, 125). Collar in the left hand; the right folds into a gun beside his face (0.44 s), the
+thumb goes back (0.56) and the fingertip goes to his forehead (0.76). He sees that it is a finger, stops shaking and tips his
+head. At 1.2 s the thumb drops and it goes off with the Ultramag's report, a real muzzle flash from the fingertip and
+`gore.kneeBurstHead`. He is dead on his feet (`ragdollAt` 1.98), held by the collar, while the player blows the smoke off the
+finger (1.74). The smoke is `fx.smokeWisp` with `close`: the ordinary smoke fades out within 0.4 m of the camera.
+
+**Severance Package** (`scenes/handshake.ts`, 150). The right hand is held out across the view, so his own hand is on the near
+side and seen. He looks at it, takes it (0.56) and is shaken twice, nodding. From 0.38 s his right arm is a `LimpArm` driven by the
+player's palm. At 1.12 s the player pushes on the shoulder and keeps the arm (`sever('armR')`). The clasp does not change: the
+torn forearm is stiff in the grip and the upper arm swings loose at the elbow (`wield`). He looks at the stump. At 1.54 s it lands on
+the side of his head, which caves in and goes round three whole times in 0.64 s, slowing down (`whirl`). Whole turns, so that his
+ragdoll starts at 2.22 s from a neck that faces forward. Needs his right arm and his head. Not offered on a Brute, whose hand hangs
+under the edge of the screen.
+
+- *Nothing goes through him.* The player steps back 0.27 m to shake and his elbow is kept down and out from his side, so his forearm
+  is in front of his chest and not in it (it was 10 to 13 cm inside). The torn arm is pushed off his trunk and his head, toward the
+  player (`outside`), and its elbow bends no further than `BEND`.
+- *The crushed side* (`src/gore/stumps/sideCrush.ts`) replaces his head at the hit: his own hood round a crater over the left eye and
+  temple, five pieces of skull driven in, brain in the gap, both ends of the cheekbone. The helmet comes off first.
+- *The eye* on that side is out on a `FaceStrand` made with `swing`: finer steps, a higher top speed and a skull it cannot enter. His
+  head turns up to a radian a frame, so `fling` follows it round the turn in small steps. At the ragdoll the eye is given to
+  `gore.faces.hang`, which keeps it swinging on the falling body until the body is cleared.
+- *The ring of blood* comes off the rim of the wound and off the eye, each drop at the speed it was being carried round
+  (`fx.bloodJetDrop`), one every 0.055 rad, so it thins out as the spin runs down.
+
+**Self Starter** (`scenes/pullStart.ts`, 175). A flat hand opens his belly (0.4), takes hold of a length of gut and pulls it three times
+(0.86, 1.13, 1.45). Two pulls cough; the third catches. He revs up to 1.92 s (`quake`, four steps of `moto_engine_loop`,
+exhaust from the mouth) and leaves straight up at 17 m/s, the player shading their eyes to watch. `Cord` is its own strand of 14 points in
+gore's gut material: fast in the hole and the fist, drawn out thinner as it is pulled, and handed to `gore.ropes` as a loose strand when
+it is thrown away. Not offered on a Brute, whose belly is under the edge of the screen. Under a low ceiling he hits it.
+Rare on purpose (owner, 2026-12-22: "almost too comical"): `weight` 0.15, about one draw in 75 to 90. `pick.test.ts` holds it under one in 40.
+
+## Creatures (The Sump)
+
+Executions used to exist only where there is an Outpost, so no creature could be executed, and the plain stomp was dead in
+every swarm mode too: `Kick` stood back whenever `weapons.meleeHold` was set, and the Juggernaut's system sets it everywhere.
+`Kick` now asks `weapons.execOwnsStomp`, which only a live `Executions` turns on.
+
+**Who gets what.** In a mode without an Outpost, `EnemyManager` owns the `Executions` through `CreatureHost`
+(`executions/creatures.ts`). The head stomp works on everything with a head that is no boss, machine or hound, in every
+swarm mode, The Crucible included. The other scenes need a Sump contract and a place in `CREATURE_SCENES`, an allowlist by body:
+**a new scene never reaches a creature until someone has watched it there and written its id in.** The gates, the prompt, the
+reward and "single player only" are the soldiers'. Not targets: bosses (misprint, titan, remainder, Juggernaut), the hound (its
+own system), anything pinned, carried, scripted, airborne or still making its entrance (a hanging lurker). In co-op the plain stomp stays.
+
+**Not a soldier.** A creature gets a blank `Soldier` record that only the scenes read (`standIn`). It is never enlisted, so
+`soldierOf` stays undefined and its brain, wounds and morale know nothing of it. Ask `executingOn(e)`, not `soldierOf(e)?.executing`,
+when code must leave a body alone during its scene.
+
+**No bursting on the player.** Spitter, butcher, bloater, howler, bomber and burner carry a tank that bursts at death (the bloater: 115 in 6 m).
+`blowTank` (`src/enemies/damage.ts`) does nothing for a creature killed by a scene, then or later. The rest of the time it bursts as before.
+
+**Fit.** `CREATURE_FIT` holds how much further ahead of its feet (m) and higher (m) each creature carries its head than a trooper; the
+player's distance and eye height move with it. Husk +0.20/-0.12, spitter +0.22/-0.22, butcher +0.20/+0.25, bloater +0.10/+0.09,
+howler +0.12/-0.02, lurker +0.38/0, turned Bailiff +0.03/+0.05, bomber +0.08/-0.05, burner 0/+0.06, leaper +0.18/-0.26,
+stalker +0.08/0, haywire clone 0/0.
+
+**What was watched.** Every scene that can start on a creature was filmed on each body, first person and from the side. "All" below means
+every scene of the row that existed on 2026-12-22. Never possible on a creature: `whipSnap`, `katanaDisarm` (needs a gun in the
+victim's hands), `takedownBrute`, `airTakedown`, Instinct (soldiers only). The stomp is on for every body.
+
+| Body | On | Off, and why |
+|---|---|---|
+| Husk | All | |
+| Turned Bailiff | All but one | `spearHand`: the camera cuts into the helmet |
+| Haywire clone | All but three | `spearHand`: the camera cuts into the second head. `takedownStab`, `takedownSlit`: the player's arm passes through the spare arm |
+| Leaper | All but three | `backhand`, `katanaBash`: the snout is swapped for a flat human face. `takedownSlit`: the back spines go through the player's arm |
+| Spitter | All but seven | `spearHand`: the sacs fill the camera. `grenade`: tank. `foursStock`, `foursPistol`: the gun goes through the sacs. Takedowns: the back is all sacs |
+| Howler | All but eight | `spearHand`, `faceDent`, `backhand`, `katanaBash`: the horn tears or stretches. `grenade`: tank. `floorPistol`, `floorKnife`: the horn fills the view. `furrowReap`: the horn stops the blade |
+| Stalker | All but five | `spearHand`: helmet and arm blade cut the camera. `floorPistol`, `floorKnife`: its arm blades swing up through the camera. `takedownStab`, `takedownSlit`: they sweep through the player's arm |
+| Lurker | All but eight | `knife`, `spearHand`: a back limb covers the camera. `backhand`, `katanaBash`: the mouth is swapped for a human face. `furrowReap`: the head whips upside down and the stock misses. Takedowns: skull and back limbs fill the camera |
+| Butcher | All but nine | `spearHand`: the camera is inside the body. `grenade`: tank. `boneSpear`: tears off the cleaver or hook arm. `katanaBash`: the mask folds into the chest. `katanaYSplit`: the cleaver hides the cut. `claymoreStake`: did not start on the lying body, never seen. Takedowns: never on this body |
+| Burner | All but ten | `boneSpear`: the gun arm's sleeve stretches. `grenade`: tank. `spearHand`: the camera cuts into the helmet. `katanaDraw`: the tanks vanish in sight. `katanaFours`, `claymoreFours`, `furrowFours`: the blade goes through the tanks. Takedowns: the tanks are the back (not filmed) |
+| Bloater | `headRip`, `faceDent`, `headChop`, `backhand`, `floorKnife`, `foursFace`, `katanaFours`, `claymoreFours`; standing blade scenes but `katanaBehead`; `claymoreAnvil`, `furrowChop` | `pistol`, `knife`, `foursStock`, `foursPistol`, `furrowFours`, `floorPistol`: gun or hand goes into the belly, the grille or a vent. `boneSpear`, `spearHand`, `katanaStab`: the camera is in the flesh. `grenade`: tank. `katanaBehead`, `katanaReversal`: the body hides the head. `claymoreStake`, `furrowPin`: the blade or hand meets belly or cyst, not chest. Takedowns: never on this body |
+| Bomber | `pistol`, `knife`, `boneSpear`, `faceDent`, `headChop`, `backhand`, `floorPistol`, `floorKnife`, `foursFace`, `foursPistol`, `katanaFace`, `katanaYSplit`, `claymoreReaper`; standing Furrow scenes but `furrowCrosscut`; all blade scenes on a lying body | `headRip`, `katanaBehead`, `spearHand`: the cylinder is in the way. `grenade`: tank. `foursStock`, `katanaFours`, `claymoreFours`, `furrowFours`: through the steel cylinder. The other katana and claymore scenes, `furrowCrosscut`: a cut through the body makes the cylinder vanish in sight. Takedowns: the cylinder is the back |
+
+A cut through the body drops whatever is fixed to it (the stalker's arm blades, the burner's tanks, the clone's gun). That is how
+slicing treats attached parts everywhere, not something the scenes do.
+
+**Tools.** `/?sandbox=executions&type=<creature>&exec=<id>&state=<stand|floor|downed|fours|back>` opens any scene on a creature,
+allowed or not. `tools/scripts/exec-creatures.mjs` films a set of scenes on a creature as a contact sheet (first person and side,
+with the numbers); `tools/scripts/exec-creatures-live.mjs` kills creatures in a real level with a real press of F. Tests:
+`executions/creatures.test.ts`.

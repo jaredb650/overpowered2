@@ -7,7 +7,7 @@
  *                every 20 s, replacing `manDown` / `deathSeen`; surrendered men keep the existing `prisonerSeen` conversation
  *   cut          the kill stops whatever the victim was saying within one frame (`comms:cut`)
  */
-import type { Outpost } from '../index';
+import type { ExecHost } from './creatures';
 import { EXEC_VICTIM } from '../chatter/rules';
 import type { Soldier } from '../soldier';
 import type { ExecId, ExecState } from './scene';
@@ -25,18 +25,18 @@ const VICTIM_FLAG: Readonly<Record<ExecState, 'execKneel' | 'execDying' | 'execP
 };
 
 /** The victim's last words, said now over anything else he had going. Silent for muffled rear takedowns. */
-export function victimLine(o: Outpost, s: Soldier, state: ExecState): void {
-  o.comms.silence(s.e);
+export function victimLine(o: ExecHost, s: Soldier, state: ExecState): void {
+  o.comms?.silence(s.e);
   if (state === 'takedown') return;
-  o.comms.say(EXEC_VICTIM, s, null, { force: true, flags: { [VICTIM_FLAG[state]]: true } });
+  o.comms?.say(EXEC_VICTIM, s, null, { force: true, flags: { [VICTIM_FLAG[state]]: true } });
 }
 
 /** One man who saw a non-surrendered execution reacts 0.4 to 1.2 s after the kill. */
-export function witnessLine(o: Outpost, victim: Soldier, id: ExecId): boolean {
-  return o.comms.talk?.witness.execution(victim, id) ?? false;
+export function witnessLine(o: ExecHost, victim: Soldier, id: ExecId): boolean {
+  return o.comms?.talk?.witness.execution(victim, id) ?? false;
 }
 
 /** The kill: whatever he was saying stops within one frame. */
-export function cut(o: Outpost, s: Soldier): void {
-  o.comms.silence(s.e);
+export function cut(o: ExecHost, s: Soldier): void {
+  o.comms?.silence(s.e);
 }
