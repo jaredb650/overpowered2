@@ -161,7 +161,7 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
 
     // Verify dense human combat counts across all 8 sections
     expect(countBeatEnemies('approach')).toBe(10);
-    expect(countBeatEnemies('the_wall')).toBe(16);
+    expect(countBeatEnemies('the_wall')).toBe(20); // 16 on the battlements, 4 more when they are sent up again
     expect(countBeatEnemies('the_warren')).toBe(24);
     expect(countBeatEnemies('pump_yard')).toBe(23); // 12 Pump Yard + 11 Storm Sewer
     expect(countBeatEnemies('high_terraces')).toBeGreaterThanOrEqual(20);
@@ -345,7 +345,6 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
 
       if (beat.id === 'approach') {
         if (host.said.includes('mission.desert_raid.quist.approach.warn')) {
-          host.feet = centerOf('wallFront');
           fireOnce('dr:approach_done');
         }
       } else if (beat.id === 'the_wall') {
@@ -410,7 +409,12 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
           fireOnce('dr:escort_active');
           fireOnce('dr:exfil_boarded');
         }
-        if (host.calls.some(([n]) => n === 'dr.exfilChase')) fireOnce('dr:exfil_clear');
+        if (host.calls.some(([n]) => n === 'dr.exfilChase')) {
+          fireOnce('dr:hauler_out');
+          fireOnce('dr:hauler_needle');
+          fireOnce('dr:hauler_dead');
+          fireOnce('dr:exfil_clear');
+        }
         if (host.calls.some(([n]) => n === 'dr.endingCutscene')) {
           fireOnce('dr:ending_quist_captured');
           fireOnce('dr:ending_done');
@@ -435,14 +439,16 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     expect(host.doorStates['plane.door1']).toBe(1);
     expect(host.doorStates['plane.door2']).toBe(1);
 
-    // Check staged approach waves, side trucks, terraces, cave, and exfil arg '6'
-    expect(host.calls).toContainEqual(['dr.banditsApproach', '4']);
-    expect(host.calls).toContainEqual(['dr.banditsApproach', '5']);
+    // The column is there for the film before the player is on it, and the wall hits back twice
+    const order = host.calls.map(([n]) => n);
+    expect(order.indexOf('dr.approachStage')).toBeLessThan(order.indexOf('dr.approachStart'));
+    expect(host.calls).toContainEqual(['dr.wallSurge', '1']);
+    expect(host.calls).toContainEqual(['dr.wallSurge', '2']);
     expect(host.calls).toContainEqual(['dr.sideTruckWest', undefined]);
     expect(host.calls).toContainEqual(['dr.sideTruckEast', undefined]);
     expect(host.calls).toContainEqual(['dr.terracesStart', undefined]);
     expect(host.calls).toContainEqual(['dr.caveStart', undefined]);
-    expect(host.calls).toContainEqual(['dr.exfilChase', '6']);
+    expect(host.calls).toContainEqual(['dr.exfilChase', undefined]);
 
     expect(host.said).toContain('mission.desert_raid.tiamat.approach.start');
     expect(host.said).toContain('mission.desert_raid.council.approach.scold');
@@ -498,7 +504,6 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     director.convoy.getQuistBedPosition = getQuistBedPositionSpy;
     const startChaseSpy = vi.spyOn(director.convoy, 'startExfilChase').mockImplementation(() => {});
     const arriveSpy = vi.spyOn(director.convoy, 'arriveForExfil').mockImplementation(() => {});
-    const spawnBanditsSpy = vi.spyOn(director.convoy, 'spawnBanditWave').mockImplementation(() => {});
 
     const callOrder: string[] = [];
     enterCruiseSpy.mockImplementation(() => callOrder.push('enterEndingCruise'));
@@ -524,11 +529,10 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     director.call('dr.exfilArrive');
     expect(arriveSpy).toHaveBeenCalledWith(true);
 
-    director.call('dr.exfilChase', '6');
+    director.call('dr.exfilChase');
     expect(boardSpy).toHaveBeenCalledTimes(1);
     expect(setQuistCapturedSpy).toHaveBeenCalledWith(true);
     expect(startChaseSpy).toHaveBeenCalledWith(true);
-    expect(spawnBanditsSpy).toHaveBeenCalledWith('exfil', 6);
 
     director.call('dr.endingCutscene');
     expect(callOrder).toEqual(['enterEndingCruise', 'startEndingCutscene']);
@@ -554,9 +558,20 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     expect(setQuistCapturedSpy).toHaveBeenCalledWith(false);
     expect(spoken).toContain('mission.desert_raid.tiamat.escort.crushed');
 
-    director.call('dr.exfilChase', '6');
+    director.call('dr.exfilChase');
     expect(startChaseSpy).toHaveBeenLastCalledWith(false);
     director.call('dr.endingCutscene');
+
+    // Scenario D: dead on the way out. The game resets everything on the way back to the checkpoint, and Quist is still his prisoner.
+    director.reset();
+    director.call('dr.planeStart');
+    capturedHooks!.onOutcome('captured');
+    (fakeCtx as unknown as { campaign: { returning: boolean } }).campaign = { returning: true };
+    director.reset();
+    expect(director.quistCaptured).toBe(true);
+    (fakeCtx as unknown as { campaign: { returning: boolean } }).campaign = { returning: false };
+    director.reset();
+    expect(director.quistCaptured).toBe(false);
 
     // Scenario C: Quist captured, then shot by player during escort -> flips quistCaptured false
     director.reset();

@@ -48,7 +48,7 @@ export default async function rideBot(page, h) {
         st.wx = (Math.random() - 0.5) * wob * 2; st.wy = (Math.random() - 0.5) * wob;
       }
       if (!tgt || (tgt.b && !tgt.b.alive) || (tgt.e && !tgt.e.alive)) { st.fire = false; hold = Math.min(hold, 0.15); return; }
-      if (tgt.arch) at.set(6, 14, 338); else if (tgt.part) rig.partAt(tgt.part, at); else if (tgt.b) at.copy(tgt.b.center); else at.copy(tgt.e.center);
+      if (tgt.arch) at.set(6, 19.5, 338); else if (tgt.part) rig.partAt(tgt.part, at); else if (tgt.b) at.copy(tgt.b.center); else at.copy(tgt.e.center);
       const d = at.sub(eye), flat = Math.hypot(d.x, d.z);
       cv.setAim(Math.atan2(-d.x, -d.z) + st.wx, Math.atan2(d.y - 0.1, flat) + st.wy);
       st.fire = true;

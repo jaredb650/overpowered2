@@ -39,7 +39,7 @@ import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
 import { BrineHauler, type HaulerPart, type Quarry } from './hauler';
 import { Prisoner, PRISONER_SEAT } from './prisoner';
-import { GroundRide, RIDE_BIKE, RIDE_QUAD, RIDE_TRUCK, rayGround, sandNormal } from './ride';
+import { GroundRide, RIDE_BIKE, RIDE_QUAD, RIDE_TRUCK, lyingHeight, rayGround, sandNormal, settlePitch } from './ride';
 import { chaseRoom, CHASE_ROUTE, columnSpread, needleRoom, steerClear } from './route';
 import type { ConvoyController } from './types';
 
@@ -456,8 +456,10 @@ const SALTBLOOD_LIVERIES: readonly number[] = [
   0x6b4c30, // weathered bronze-rust
 ];
 
-/** Height of a vehicle's middle over its wheels: what a wreck turns about. */
-const WRECK_MID: Record<BanditVehicleKind, number> = { bike: 0.62, quad: 0.7, truck: 1.1 };
+/** A vehicle's half width, height and length. Its middle, which a wreck turns about, is the half height over its wheels. */
+const WRECK_HALF: Record<BanditVehicleKind, { readonly x: number; readonly y: number; readonly z: number }> = {
+  bike: { x: 0.36, y: 0.62, z: 0.9 }, quad: { x: 0.6, y: 0.66, z: 0.95 }, truck: { x: 1.1, y: 1.05, z: 2.1 },
+};
 
 const _liveryTarget = new THREE.Color();
 const _vertColor = new THREE.Color();
@@ -1069,6 +1071,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
 
   /** Everything a run down the approach starts with. */
   private prepare(): void {
+    this.haulerMet = false;
     this.ensureBuilt();
     this.ensureRegistered();
     this.clearBanditsAndWrecks();
@@ -1323,7 +1326,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     let behind = 0;
     for (const b of this._bandits) if (b.behavior === 'sideGate' && Math.abs(b.position.x - gate.x) < 4 && b.position.z < gate.z + 6) behind += 6.5;
     _tmp.set(gate.x, 1.8, gate.z);
-    this.ctx.world?.objects?.destruction?.blast?.(_tmp, 4.4, 900, 'saltblood_technical');
+    this.ctx.world?.objects?.destruction?.blast?.(_tmp, 4.4, 900, 'satchel');
     this.ctx.fx?.smoke?.(_tmp, SAND, 5, 1.8);
     const spawnPos = new THREE.Vector3(gate.x, 0, gate.z - 2 - behind);
     const bv = this.spawnBanditVehicle(kind, spawnPos, Math.PI, 'sideGate');
@@ -2821,7 +2824,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
 
     // Over when the rig is dead and there has been a moment to look at it. The end of the road is the end of it whatever happens.
     const over = this.haulerClock >= DESERT_CONVOY_CONSTANTS.exfilClearDelay
-      || (this.pathDist >= length - 1 && (hauler.state === 'away' || hauler.dead) && this.haulerClock !== 0);
+      || (this.pathDist >= length - 1 && hauler.state === 'away');
     if (over && !this.exfilClearSignalled) {
       this.exfilClearSignalled = true;
       this.runner?.signal?.('dr:exfil_clear');
@@ -2845,8 +2848,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
     // Out on the dunes the rig is the fight. A couple of bikes keep the flanks busy.
     this.duneWave -= dt;
-    if (this.duneWave > 0 || this._bandits.length >= 3 || this.pathDist < this.gateS + 40) return;
-    this.duneWave = 8;
+    if (this.duneWave > 0 || this._bandits.length >= 2 || this.pathDist < this.gateS + 40) return;
+    this.duneWave = 11;
     const side = Math.random() < 0.5 ? -1 : 1;
     this.raider('bike', 'exfil', 'station', -8, side * 34, -5, side * 12);
     this.raider(Math.random() < 0.4 ? 'truck' : 'quad', 'exfil', 'station', -26, -side * 34, -10, -side * 13);
@@ -2860,6 +2863,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       this.haulerCalled = true;
       this.haulerMet = true;
       hauler.start(this.gateS - 34);
+      this.patchHull(DESERT_CONVOY_CONSTANTS.phasePatchHeal);
       this.ctx.hud?.feed?.('SOMETHING BIG IS COMING THROUGH THE GATE', '#ff5a3c');
       this.ctx.audio?.play?.('boss_alarm', { volume: 0.8 });
       this.ctx.camera?.addTrauma?.(0.3);
@@ -3716,7 +3720,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       rand(-3, 3),
       (Math.random() < 0.5 ? -1 : 1) * (isLight ? rand(4, 9) : rand(3, 6)) * (1.2 - over * 0.8),
     );
-    const mid = WRECK_MID[bv.kind];
+    const mid = WRECK_HALF[bv.kind].y;
     _tmp2.set(0, mid, 0).applyQuaternion(bv.root.quaternion);
     pos.add(_tmp2);
 
@@ -3764,19 +3768,21 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       w.root.quaternion.multiply(_stepQ.setFromEuler(_euler));
 
       // Which way up it lies says how far its middle is off the sand. It sinks into that for its last second.
-      const mid = WRECK_MID[w.kind];
+      const mid = WRECK_HALF[w.kind].y;
+      const lie = lyingHeight(w.root.quaternion, WRECK_HALF[w.kind]);
+      const fall = settlePitch();
       _hitNorm.copy(UP).applyQuaternion(w.root.quaternion);
-      const upright = Math.abs(_hitNorm.y);
-      const floor = groundY(w.position.x, w.position.z) + mid * (0.62 + 0.38 * upright) - clamp(w.age - w.maxAge + 1.2) * mid * 2;
+      const floor = groundY(w.position.x, w.position.z) + lie - clamp(w.age - w.maxAge + 1.2) * mid * 2.4;
       if (w.position.y <= floor) {
         w.position.y = floor;
+        w.angVel.x += fall * 10 * dt;
         if (w.velocity.y < -3.0) {
           w.bounces++;
           w.velocity.y = -w.velocity.y * 0.34;
           w.velocity.x *= 0.7;
           w.velocity.z *= 0.7;
           w.angVel.multiplyScalar(0.72);
-          _tmp2.set(w.position.x, floor - mid * 0.6, w.position.z);
+          _tmp2.set(w.position.x, floor - lie * 0.8, w.position.z);
           this.ctx.audio?.play?.('wreck_land', { position: w.position, volume: 0.7 });
           this.ctx.fx?.sparks?.(_tmp2, UP, 14, 0xffaa33);
           this.ctx.fx?.smoke?.(_tmp2, SAND, w.kind === 'truck' ? 3 : 2, 1.1);

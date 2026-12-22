@@ -21,7 +21,7 @@ import type { OvertimeBossHud, OvertimeBossPip } from '../../ui/state';
 import { DESERT_Z, NEEDLE_ARCH } from '../../world/map/desert/plan';
 import { groundY } from '../../world/map/desert/land';
 import { buildHaulerModel, HAULER_WHEEL, HITCH_BACK, HITCH_LENGTH, PLOUGH_CARRY, type HaulerModel } from './haulerModel';
-import { GroundRide, sandNormal } from './ride';
+import { GroundRide, lyingHeight, sandNormal, settlePitch } from './ride';
 import { steerClear } from './route';
 
 export type HaulerPart =
@@ -32,7 +32,7 @@ export type HaulerState = 'away' | 'breakout' | 'hunt' | 'stagger' | 'needle' | 
 export type HaulerMove = 'none' | 'charge' | 'broadside' | 'plough';
 
 export const HAULER = {
-  frame: 10_500,
+  frame: 15_000,
   hp: {
     tyreFL: 620, tyreFR: 620, tyreDL: 700, tyreDR: 700, tyreBL: 700, tyreBR: 700,
     plough: 1700, plate: 3400, driver: 2300, gun: 900, tubesL: 780, tubesR: 780, tank: 2300, grille: 4600, hull: Infinity,
@@ -121,11 +121,25 @@ interface Tumble {
   readonly v: THREE.Vector3;
   readonly spin: THREE.Vector3;
   up: number;
-  wide: number;
+  /** Half its width, height and length. */
+  readonly half: THREE.Vector3;
   bounces: number;
 }
 
 interface Debris extends Tumble { age: number }
+
+/** A lump of the red rock the blade turns up. */
+function boulder(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.34, 1);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = 0.82 + 0.3 * Math.sin(x * 13 + z * 5) * Math.cos(y * 11 - x * 4);
+    p.setXYZ(i, x * k * 1.25, y * k * 0.85, z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 
 const v3 = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const zone = (part: HaulerPart, unit: 0 | 1, at: THREE.Vector3, half: THREE.Vector3): Zone => ({ part, unit, at, half });
@@ -166,6 +180,11 @@ const _e = new THREE.Euler();
 const _lo = new THREE.Vector3(), _ld = new THREE.Vector3();
 const _clear = { x: 0, z: 0 };
 
+/** Masonry only gives to things it knows for explosives, by name. */
+const DEMOLITION = 'satchel';
+/** The middle of the arch's crown, over the road. */
+const ARCH_CROWN = 18.5;
+const DEBRIS_HALF = v3(0.5, 0.35, 0.45);
 const SAND = 0xb3a48c, SOOT = 0x1c1a18, BRINE = 0xdfeef2;
 
 /** Distance along a ray to a box in the same space, or -1. */
@@ -243,23 +262,22 @@ export class BrineHauler {
   private readonly debris: Debris[] = [];
   private readonly tumbles: Tumble[] = [];
   private readonly fires: EmitterHandle[] = [];
-  private readonly pips: (OvertimeBossPip & { part: HaulerPart | 'tyres' })[] = [];
+  private readonly pips: (OvertimeBossPip & { part: HaulerPart | 'tyres' | 'tubes' })[] = [];
   private readonly bar: { id: string; name: string; health: number; maxHealth: number; pips: readonly OvertimeBossPip[] };
 
   constructor(private readonly ctx: Ctx, private readonly materials: ModelMaterials, private readonly quarry: Quarry, private readonly news: HaulerNews) {
-    const pip = (part: HaulerPart | 'tyres', label: string) => {
-      const p = { id: part, part, label, broken: false, health: 1, maxHealth: 1 } as unknown as OvertimeBossPip & { part: HaulerPart | 'tyres' };
+    const pip = (part: HaulerPart | 'tyres' | 'tubes', label: string) => {
+      const p = { id: part, part, label, broken: false, health: 1, maxHealth: 1 } as unknown as OvertimeBossPip & { part: HaulerPart | 'tyres' | 'tubes' };
       this.pips.push(p);
     };
     pip('tyres', 'TYRES');
     pip('grille', 'GRILLE');
     pip('plate', 'CAB');
     pip('gun', 'GUN');
-    pip('tubesL', 'PORT TUBES');
-    pip('tubesR', 'STBD TUBES');
-    pip('plough', 'PLOUGH');
+    pip('tubes', 'TUBES');
+    pip('plough', 'BLADE');
     pip('tank', 'TANK');
-    this.bar = { id: 'brine_hauler', name: 'THE BRINE HAULER', health: HAULER.frame, maxHealth: HAULER.frame, pips: this.pips };
+    this.bar = { id: 'brine_hauler', name: 'BRINE HAULER', health: HAULER.frame, maxHealth: HAULER.frame, pips: this.pips };
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -301,12 +319,13 @@ export class BrineHauler {
     this.bar.health = this.frame;
     for (const p of this.pips) {
       const w = p as { broken: boolean; health: number; maxHealth: number; stage?: string };
-      if (p.part === 'tyres') {
-        const left = this.tyresLeft;
+      if (p.part === 'tyres' || p.part === 'tubes') {
+        const of = p.part === 'tyres' ? TYRES.length : 2;
+        const left = p.part === 'tyres' ? this.tyresLeft : (this.broken.has('tubesL') ? 0 : 1) + (this.broken.has('tubesR') ? 0 : 1);
         w.health = left;
-        w.maxHealth = TYRES.length;
+        w.maxHealth = of;
         w.broken = left === 0;
-        w.stage = `${left}/${TYRES.length}`;
+        w.stage = `${left}/${of}`;
         continue;
       }
       // Once its plate is off, the cab's pip is the driver's.
@@ -351,9 +370,9 @@ export class BrineHauler {
     const model = this.model = buildHaulerModel(this.materials);
     const { scene } = this.ctx.render;
     scene.add(model.tractor, model.trailer);
-    const rock = new THREE.DodecahedronGeometry(0.42, 0), can = new THREE.CapsuleGeometry(0.13, 0.34, 4, 10);
+    const rock = boulder(), can = new THREE.CapsuleGeometry(0.13, 0.34, 4, 10);
     can.rotateX(Math.PI / 2);
-    const stone = new THREE.MeshStandardMaterial({ color: 0xb89a6c, roughness: 0.95 });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x6e4632, roughness: 1, flatShading: true });
     const hot = new THREE.MeshBasicMaterial({ color: 0xff6a22, toneMapped: false });
     for (let i = 0; i < HAULER.shells; i++) {
       const isRock = i >= HAULER.shells / 2;
@@ -407,7 +426,7 @@ export class BrineHauler {
     this.archDown = !this.archStands();
     this.ctx.audio?.play?.('vehicle_horn', { position: this.position, volume: 1, pitch: 0.46 });
     if (!this.archDown) {
-      this.markerAt.set(NEEDLE_ARCH.x, groundY(NEEDLE_ARCH.x, NEEDLE_ARCH.z) + 13, NEEDLE_ARCH.z);
+      this.markerAt.set(NEEDLE_ARCH.x, groundY(NEEDLE_ARCH.x, NEEDLE_ARCH.z) + ARCH_CROWN, NEEDLE_ARCH.z);
       this.mark("SHOOT THE ARCH", this.markerAt);
     }
   }
@@ -604,7 +623,7 @@ export class BrineHauler {
     if (this.debris.length >= 14) this.debris.shift()!.root.removeFromParent();
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     this.debris.push({
-      root, at: root.position.clone(), age: 0, up: 0, wide: 0.45, bounces: 0,
+      root, at: root.position.clone(), age: 0, up: 0, half: DEBRIS_HALF, bounces: 0,
       v: v3(this.velocity.x * 0.7 + c * side * rand(3, 6), up + rand(-1, 1), this.velocity.z * 0.7 - s * side * rand(3, 6)),
       spin: v3(rand(-7, 7), rand(-4, 4), rand(-7, 7)),
     });
@@ -960,14 +979,14 @@ export class BrineHauler {
     const d = this.destruction;
     if (!d || !this.archStands()) return;
     const y = groundY(NEEDLE_ARCH.x, NEEDLE_ARCH.z);
-    for (const at of [[0, 12], [-1, 5], [1, 5], [0, 16]] as const) {
-      _a.set(NEEDLE_ARCH.x + at[0] * (NEEDLE_ARCH.span / 2 + 2), y + at[1], NEEDLE_ARCH.z);
-      d.blast?.(_a, 14, 60_000, 'brine_hauler');
+    for (const at of [[0, ARCH_CROWN], [-1, 7], [1, 7]] as const) {
+      _a.set(NEEDLE_ARCH.x + at[0] * (NEEDLE_ARCH.span / 2 + 1), y + at[1], NEEDLE_ARCH.z);
+      d.blast?.(_a, 7, 6000, DEMOLITION);
       this.ctx.fx?.explosion?.(_a, { radius: 6, kind: 'barrel', scale: 1.4 });
     }
     // Whatever is still up is told directly.
     const cluster = d.getCluster?.('needle.arch');
-    if (this.archStands()) for (const n of cluster?.nodes ?? []) if (n.state === 'intact' && n.collider) d.damageCollider?.(n.collider, 60_000, 'brine_hauler', _a);
+    if (this.archStands()) for (const n of cluster?.nodes ?? []) if (n.state === 'intact' && n.collider) d.damageCollider?.(n.collider, 6000, DEMOLITION, _a);
     this.ctx.audio?.play?.('concrete_destroyed', { position: _a, volume: 1 });
     this.ctx.camera?.addTrauma?.(0.6);
   }
@@ -1041,17 +1060,16 @@ export class BrineHauler {
       boiler: [0.5, 8.5, 1.1, 2.4, 0.8, 4.5, -2, 0.6],
     };
     const t = throws[cause];
-    const tumble = (root: THREE.Group, i: number, up: number, wide: number): void => {
+    const tumble = (root: THREE.Group, i: number, up: number, half: THREE.Vector3): void => {
       const at = v3(0, up, 0).applyQuaternion(root.quaternion).add(root.position);
       this.tumbles.push({
-        root, at, up, wide, bounces: 0,
+        root, at, up, half, bounces: 0,
         v: v3(v.x * t[i]! + cx * side * 2.5, t[i + 1]!, v.z * t[i]! + cz * side * 2.5),
         spin: v3(t[i + 3]!, rand(-0.5, 0.5), -side * t[i + 2]!),
       });
     };
-    tumble(tractor, 0, 1.5, 1.35);
-    // The trailer's own middle is 3.4 m ahead of its bogie.
-    tumble(trailer, 4, 2.2, 1.45);
+    tumble(tractor, 0, 1.5, v3(1.4, 1.35, 3.6));
+    tumble(trailer, 4, 2.2, v3(1.45, 1.75, 4.6));
     const at = this.partAt(cause === 'driver' ? 'driver' : 'grille', _a);
     fx?.explosion?.(at, { radius: 10, kind: 'barrel', scale: 2 });
     fx?.ring?.(at, UP, 0xffa040, 22);
@@ -1070,12 +1088,12 @@ export class BrineHauler {
     _e.set(t.spin.x * dt, t.spin.y * dt, t.spin.z * dt);
     t.root.quaternion.multiply(_step.setFromEuler(_e));
     // How far its middle can come down to the sand depends on which way up it is.
+    const lie = groundY(t.at.x, t.at.z) + lyingHeight(t.root.quaternion, t.half);
     _n.copy(UP).applyQuaternion(t.root.quaternion);
-    const upright = Math.abs(_n.y);
-    const lie = groundY(t.at.x, t.at.z) + t.up * upright * 0.8 + t.wide * (1 - upright);
     let landed = false;
     if (t.at.y < lie) {
       t.at.y = lie;
+      t.spin.x += settlePitch() * 9 * dt;
       if (t.v.y < -3) {
         landed = true;
         t.bounces++;
@@ -1327,7 +1345,7 @@ export class BrineHauler {
     const { fx, audio, camera } = this.ctx;
     for (const x of [-9.5, 9.5, -5, 5]) {
       _a.set(x, 2.6, DESERT_Z.wallLine);
-      this.destruction?.blast?.(_a, 6.5, 2400, 'brine_hauler');
+      this.destruction?.blast?.(_a, 6.5, 2400, DEMOLITION);
       fx?.explosion?.(_a, { radius: 7, kind: 'barrel', scale: 1.3 });
       fx?.smoke?.(_a, SAND, 6, 2.2);
       fx?.chips?.(_a, 0x8e5638, 22);

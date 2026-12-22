@@ -34,8 +34,10 @@ const DAMPING = 7.2;
 /** The most the ground can shove the springs, m/s². */
 const SHOVE = 26;
 /** A landing or a squash harder than this is a thump: it is heard, and it kicks up sand. */
-const THUMP_SPEED = 1.15;
+const THUMP_SPEED = 0.8;
 const THUMP_GAP = 0.7;
+
+const travelled = (shape: RideShape): number => shape.travel * 0.3;
 
 export class GroundRide {
   /** Height of the wheels' own plane at the middle of the unit. */
@@ -123,13 +125,16 @@ export class GroundRide {
       }
     }
     if (!this.airborne) {
-      const k = min(1, dt * 14);
+      const k = min(1, dt * 24);
       this.pitch += (this.floorPitch - this.pitch) * k;
       this.roll += (this.floorRoll - this.roll) * k;
     }
     const { travel } = this.shape;
-    this.sprung += (-SPRING * this.bounce - DAMPING * this.sprung - shove * 0.8) * dt;
+    const falling = this.sprung < 0;
+    this.sprung += (-SPRING * this.bounce - DAMPING * this.sprung - shove * 1.5) * dt;
     this.bounce += this.sprung * dt;
+    // The bottom of a squash, if it was a real one: the springs taking the weight again after a crest.
+    if (falling && this.sprung >= 0 && this.bounce < -travelled(this.shape)) this.knock(-this.bounce * 22);
     if (this.bounce < -travel) {
       if (this.sprung < -THUMP_SPEED * 0.5) this.knock(-this.sprung * 1.4);
       this.bounce = -travel;
@@ -185,3 +190,18 @@ export function rayGround(from: THREE.Vector3, dir: THREE.Vector3, reach: number
 export function sandNormal(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
   return out.set(groundY(x - 1, z) - groundY(x + 1, z), 2, groundY(x, z - 1) - groundY(x, z + 1)).normalize();
 }
+
+const _up = new THREE.Vector3(), _right = new THREE.Vector3(), _ahead = new THREE.Vector3();
+
+/**
+ * How far off the ground the middle of a thrown vehicle is when some part of it touches, whichever way it lies: on its wheels, on its
+ * side, on its nose. `half` is its half width, half height and half length. `settlePitch` then says which way it falls.
+ */
+export function lyingHeight(q: THREE.Quaternion, half: { readonly x: number; readonly y: number; readonly z: number }): number {
+  _up.set(0, 1, 0).applyQuaternion(q);
+  _right.set(1, 0, 0).applyQuaternion(q);
+  _ahead.set(0, 0, -1).applyQuaternion(q);
+  return Math.abs(_up.y) * half.y + Math.abs(_right.y) * half.x + Math.abs(_ahead.y) * half.z;
+}
+/** Which way, about its own x, brings the last body asked about down flat: call straight after `lyingHeight`. */
+export const settlePitch = (): number => -_ahead.y * (_up.y < 0 ? -1 : 1);

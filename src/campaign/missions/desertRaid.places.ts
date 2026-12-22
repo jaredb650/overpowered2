@@ -45,7 +45,7 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   },
 
   // ---- Objectives, Landmarks & Optional Minigun ----
-  needleArch: { at: over(NEEDLE_ARCH.x, 10, NEEDLE_ARCH.z), yaw: 0 },
+  needleArch: { at: over(NEEDLE_ARCH.x, 18.5, NEEDLE_ARCH.z), yaw: 0 },
   mainGateObj: { at: [MAIN_GATE.x, 3.2, MAIN_GATE.z], yaw: 0 },
   warrenMinigun: { at: [ROOF_GUN.pos[0], ROOF_GUN.pos[1] + 1.4, ROOF_GUN.pos[2]], yaw: ROOF_GUN.yaw },
   streetGun: { at: [STREET_GUN.pos[0], 1.6, STREET_GUN.pos[2]], yaw: STREET_GUN.yaw },
@@ -158,7 +158,6 @@ export const MARKS: Readonly<Record<string, Mark>> = {
 };
 
 export const ZONES: Readonly<Record<string, Zone>> = {
-  wallFront: { min: [-78, -2, DESERT_Z.wallLine + 1], max: [78, 16, 94] },
   warrenMid: { min: [-68, -2, DESERT_Z.warrenNorth + 12], max: [68, 14, DESERT_Z.warrenMid + 4] },
   pumpApproach: { min: [-58, -2, DESERT_Z.pumpSouth - 6], max: [58, 16, DESERT_Z.warrenNorth + 12] },
   pumpTrigger: { min: [-48, -2, DESERT_Z.pumpNorthGate + 4], max: [48, 16, DESERT_Z.sewerDrop] },

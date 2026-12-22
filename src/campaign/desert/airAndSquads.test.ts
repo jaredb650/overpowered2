@@ -11,6 +11,7 @@ import type { Ally, AllyType } from '../../allies';
 import type { Ctx, SeatView } from '../../core/contracts';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
+import { groundY } from '../../world/map/desert/land';
 import { CARGO_PLANE, DESERT_Z, HIGH_TERRACES, MAIN_GATE } from '../../world/map/desert/plan';
 import {
   DesertAirAndSquads,
@@ -528,68 +529,67 @@ describe('DesertAirAndSquads', () => {
   });
 
   describe('Scenic ending cutscene (startEndingCutscene)', () => {
-    it('captured ending (11.8s): frames cuffed Quist < 6m in Phase 1, enforces setSeat every frame, cranes out in Phase 2, flattens Wall/Warren/PumpYard/HighTerraces while sparing Cargo Plane', () => {
+    it('with Quist: his face, over his shoulder, the crane, his face again; the town flattened and the plane spared; the last picture held until cleared', () => {
       const env = makeFakeEnv({ playerParked: true });
       const air = new DesertAirAndSquads(env.ctx, env.runner, env.ui);
       const onDone = vi.fn();
 
-      let convoyZ = 88;
-      const getConvoyPos = vi.fn((out: THREE.Vector3) => out.set(0, 0, convoyZ));
-      const getQuistBedPos = vi.fn((out: THREE.Vector3) => out.set(-0.56, 1.55, convoyZ - 2.22));
-      const getTruckYaw = vi.fn(() => Math.PI);
+      const [cx, , convoyZ] = [12, 0, 173];
+      const getConvoyPos = vi.fn((out: THREE.Vector3) => out.set(cx, 2.1, convoyZ));
+      const getQuistBedPos = vi.fn((out: THREE.Vector3) => out.set(cx - 0.72, 3.9, convoyZ - 2.3));
 
       air.startEscort();
-      air.startEndingCutscene(getConvoyPos, true, onDone, getQuistBedPos, getTruckYaw);
+      air.startEndingCutscene(getConvoyPos, true, onDone, getQuistBedPos, () => Math.PI);
 
       expect(air.isEndingCutsceneActive).toBe(true);
       expect(air.hasCameraOverride).toBe(true);
       expect(env.getState().activeHudSeat).toBe(env.cinemaPanel);
       expect(env.getState().lastCaption).toContain('QUIST SECURED');
 
-      // Phase 1 (0 .. 4.8 s): Close-up over the open truck bed framed tightly on cuffed Quist (< 6 m) looking north (-Z).
       const fillLights = env.scene.children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight);
       expect(fillLights).toHaveLength(1);
-
-      const bedNow = new THREE.Vector3();
-      const seatStart = env.getState().activeSeat!;
-      getQuistBedPos(bedNow);
-      expect(seatStart.position.distanceTo(bedNow)).toBeLessThan(6);
-      expect(Number.isFinite(seatStart.position.x)).toBe(true);
-      expect(Number.isFinite(seatStart.yaw)).toBe(true);
-      expect(Number.isFinite(seatStart.pitch)).toBe(true);
-      expect(Math.abs(seatStart.yaw)).toBeLessThan(0.75);
-      expect(env.getState().activeZoom).toBeLessThanOrEqual(46);
-      expect(fillLights[0]!.visible).toBe(true);
-      expect(fillLights[0]!.intensity).toBeGreaterThan(1.5);
-
-      const seatsBeforeWave1 = env.seatHistory.length;
-
-      // Step through Wave 1 & Phase 1 (t = 0 -> 4.6 s): Warthogs strafe while camera stays tightly on Quist & re-asserts setSeat.
-      for (let i = 0; i < 92; i++) {
-        convoyZ += 0.55;
-        env.step(air, 0.05, 0.05);
+      const bed = getQuistBedPos(new THREE.Vector3());
+      /** How far off the middle of the picture a point is, in radians. */
+      const off = (p: THREE.Vector3): number => {
         const s = env.getState().activeSeat!;
-        getQuistBedPos(bedNow);
-        expect(s.position.distanceTo(bedNow)).toBeLessThan(6);
-        expect(Number.isFinite(s.yaw)).toBe(true);
-        expect(Number.isFinite(s.pitch)).toBe(true);
-      }
+        const d = new THREE.Vector3().subVectors(p, s.position).normalize();
+        const f = new THREE.Vector3(-Math.sin(s.yaw) * Math.cos(s.pitch), Math.sin(s.pitch), -Math.cos(s.yaw) * Math.cos(s.pitch));
+        return Math.acos(Math.min(1, d.dot(f)));
+      };
+      const watch = (seconds: number): void => {
+        for (let i = 0; i < seconds * 20; i++) {
+          env.step(air, 0.05, 0.05);
+          const s = env.getState().activeSeat!;
+          expect(Number.isFinite(s.yaw) && Number.isFinite(s.pitch)).toBe(true);
+          expect(s.position.y).toBeGreaterThan(groundY(s.position.x, s.position.z) + 1);
+        }
+      };
+      // His face: the camera is on the town's side of him, close, with a light on him.
+      let seat = env.getState().activeSeat!;
+      expect(seat.position.z).toBeLessThan(bed.z);
+      expect(seat.position.distanceTo(bed)).toBeLessThan(3);
+      expect(off(bed)).toBeLessThan(0.15);
+      expect(fillLights[0]!.visible).toBe(true);
 
-      // setSeat was re-enforced every single frame (zero seat fighting).
-      expect(env.seatHistory.length - seatsBeforeWave1).toBeGreaterThanOrEqual(92);
+      const seatsBefore = env.seatHistory.length;
+      watch(ENDING_CUTSCENE.faceEnd + 0.5);
+      // Over his shoulder: behind him, him in the picture, and the town in it too.
+      seat = env.getState().activeSeat!;
+      expect(seat.position.z).toBeGreaterThan(bed.z);
+      expect(off(bed)).toBeLessThan(0.45);
+      expect(off(new THREE.Vector3(0, 4, 62))).toBeLessThan(0.3);
+      expect(fillLights[0]!.intensity).toBe(0);
+      // The seat is taken again every frame: nobody else can have it.
+      expect(env.seatHistory.length - seatsBefore).toBeGreaterThanOrEqual(70);
+      watch(2.5);
       expect(env.tracers.some(t => t.kind === 'heavy')).toBe(true);
       expect(env.sounds.some(s => s.id === 'warthog_flyby')).toBe(true);
       expect(env.damageBlasts.some(b => b.source === 'airstrike')).toBe(true);
       expect(onDone).not.toHaveBeenCalled();
-
-      // Step through Wave 2 & Phase 2 crane-out (t = 4.6 -> 8.2 s): camera cranes smoothly back/up & bombs sweep High Terraces.
-      for (let i = 0; i < 72; i++) {
-        convoyZ += 0.55;
-        env.step(air, 0.05, 0.05);
-      }
+      watch(ENDING_CUTSCENE.craneEnd - 0.2 - ENDING_CUTSCENE.faceEnd - 3);
       const seatMidPhase2 = env.getState().activeSeat!;
-      expect(seatMidPhase2.position.y).toBeGreaterThan(7);
-      expect(seatMidPhase2.position.z).toBeGreaterThan(convoyZ + 6);
+      expect(seatMidPhase2.position.y).toBeGreaterThan(10);
+      expect(seatMidPhase2.position.z).toBeGreaterThan(convoyZ + 15);
       expect(fillLights[0]!.intensity).toBe(0);
 
       expect(env.tracers.some(t => t.kind === 'hellfire')).toBe(true);
@@ -612,62 +612,65 @@ describe('DesertAirAndSquads', () => {
         expect(b.center.z - b.radius).toBeGreaterThan(CARGO_PLANE.rampZ);
       }
 
-      // Still active at t = 11.2 s (capturedDuration is 11.8 s), smoke & embers rising across ruins.
-      const smokeBeforeWave3 = env.smokeCalls.length;
-      const embersBeforeWave3 = env.emberCalls.length;
-      for (let i = 0; i < 60; i++) {
-        convoyZ += 0.4;
-        env.step(air, 0.05, 0.05);
-      }
-      expect(air.isEndingCutsceneActive).toBe(true);
-      expect(env.smokeCalls.length).toBeGreaterThan(smokeBeforeWave3 + 10);
-      expect(env.emberCalls.length).toBeGreaterThan(embersBeforeWave3 + 10);
+      // Him again while he talks, then the ruins, with smoke standing over them.
+      const smoke = env.smokeCalls.length, embers = env.emberCalls.length;
+      watch(1);
+      expect(off(bed)).toBeLessThan(0.15);
+      expect(fillLights[0]!.intensity).toBeGreaterThan(1.5);
+      watch(ENDING_CUTSCENE.capturedDuration - ENDING_CUTSCENE.craneEnd - 1.2);
+      expect(onDone).not.toHaveBeenCalled();
+      expect(env.smokeCalls.length).toBeGreaterThan(smoke + 100);
+      expect(env.emberCalls.length).toBeGreaterThan(embers + 10);
 
-      // Complete remaining 0.8 s to pass 11.8 s -> finishes cleanly.
-      for (let i = 0; i < 16; i++) {
-        convoyZ += 0.4;
-        env.step(air, 0.05, 0.05);
-      }
+      // Over: said once. The picture stays, because the radio may still be talking, and nobody is put back on his feet out there.
+      watch(1.5);
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(env.signals).toEqual(['dr:ending_done']);
+      watch(12);
+      expect(air.hasCameraOverride).toBe(true);
+      expect(env.getState().activeSeat).not.toBeNull();
+      expect(env.signals).toEqual(['dr:ending_done']);
+
+      air.clear();
       expect(air.isEndingCutsceneActive).toBe(false);
       expect(air.hasCameraOverride).toBe(false);
       expect(env.getState().activeSeat).toBeNull();
       expect(env.getState().activeZoom).toBeNull();
       expect(env.getState().activeHudSeat).toBeNull();
       expect(env.getState().lastCaption).toBe('');
-      expect(onDone).toHaveBeenCalledTimes(1);
-      expect(env.signals).toEqual(['dr:ending_done']);
     });
 
-    it('uncaptured ending (10.5s): starts in aerial chase camera behind convoy and completes at 10.5s', () => {
+    it('without him: a wide shot over the trucks from the crest, done on time, and it can be skipped', () => {
       const env = makeFakeEnv({ playerParked: true });
       const air = new DesertAirAndSquads(env.ctx, env.runner, env.ui);
       const onDone = vi.fn();
+      const start = () => air.startEndingCutscene(out => out.set(12, 2.1, 173), false, onDone);
 
-      let convoyZ = 92;
       air.startEscort();
-      air.startEndingCutscene(out => out.set(0, 0, convoyZ), false, onDone);
-
+      start();
       expect(env.getState().lastCaption).toContain('TARGET NEUTRALIZED');
       const seat = env.getState().activeSeat!;
-      expect(seat.position.z).toBeGreaterThan(convoyZ + 15);
-      expect(seat.position.y).toBeGreaterThan(7);
+      expect(seat.position.z).toBeGreaterThan(173 + 8);
+      expect(seat.position.y).toBeGreaterThan(5);
       expect(Math.abs(seat.yaw)).toBeLessThan(0.5);
-
-      // Still active at 10.2 s
-      for (let i = 0; i < 204; i++) {
-        convoyZ += 0.35;
-        env.step(air, 0.05, 0.05);
-      }
-      expect(air.isEndingCutsceneActive).toBe(true);
-
-      // Completes by 10.6 s (> 10.5 s duration)
-      for (let i = 0; i < 8; i++) {
-        convoyZ += 0.35;
-        env.step(air, 0.05, 0.05);
-      }
-      expect(air.isEndingCutsceneActive).toBe(false);
+      env.step(air, ENDING_CUTSCENE.duration - 0.3, 0.05);
+      expect(onDone).not.toHaveBeenCalled();
+      env.step(air, 0.6, 0.05);
       expect(onDone).toHaveBeenCalledTimes(1);
-      expect(env.signals).toEqual(['dr:ending_done']);
+
+      // Again, with the player wanting to go home: the radio stops and the film is over there and then.
+      air.clear();
+      start();
+      let down = true;
+      const hush = vi.fn();
+      (env.runner as unknown as { hush: () => void }).hush = hush;
+      (env.ctx as unknown as { input: unknown }).input = { pressed: (a: string) => a === 'interact' && down };
+      env.step(air, 0.5, 0.05);
+      expect(onDone).toHaveBeenCalledTimes(1);
+      env.step(air, 1, 0.05);
+      down = false;
+      expect(hush).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledTimes(2);
     });
 
     it('restores camera, turns off fill light, stops loops/trails & cancels callback if clear() is called mid-ending', () => {

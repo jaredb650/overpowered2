@@ -536,10 +536,12 @@ export class DesertRaid {
     this.saltbloods.clear();
   }
 
+  /** A new run. The game also resets everything on the way back to a checkpoint, and then what the player has done has to outlive it. */
   reset(): void {
-    this.quistCaptured = false;
+    const returning = this.ctx.campaign?.returning === true;
+    if (!returning) this.quistCaptured = false;
     this.clear();
-    this.convoy.reset();
+    if (!returning) this.convoy.reset();
     this.airAndSquads.reset();
     this.setpieces.reset();
   }

@@ -4,10 +4,12 @@ import { lookup } from '../../audio/catalog';
 import type { Ctx, DamageInfo, PlayerDamage, SeatView } from '../../core/contracts';
 import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import type { ExtraTarget } from '../../enemies/vehicles';
+import { groundY } from '../../world/map/desert/land';
 import { CARGO_PLANE, CONVOY_PATHS, DESERT_Z, SIDE_GATES } from '../../world/map/desert/plan';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
-import { DESERT_CONVOY_CONSTANTS, DesertConvoy, MK19, SplinePath } from './convoy';
+import { APPROACH_EVENTS, CHASE_EVENTS, DESERT_CONVOY_CONSTANTS, DesertConvoy, MK19, SplinePath } from './convoy';
+import { CHASE_ROUTE, chaseRoom, steerClear } from './route';
 
 interface FakeCollider {
   handle: number;
@@ -475,19 +477,19 @@ describe('SplinePath helper', () => {
     closed.sample(closed.length, pWrap, tStart);
     expect(p0.distanceTo(pWrap)).toBeLessThan(0.05);
 
-    const exfil = new SplinePath(CONVOY_PATHS.exfil, false);
-    expect(exfil.length).toBeGreaterThan(300);
+    const exfil = new SplinePath(CHASE_ROUTE, false);
+    expect(exfil.length).toBeGreaterThan(900);
     const exStart = new THREE.Vector3();
     const exEnd = new THREE.Vector3();
     exfil.sample(0, exStart, tStart);
     exfil.sample(exfil.length, exEnd, tStart);
-    expect(exStart.z).toBeCloseTo(-204, 1);
-    expect(exEnd.z).toBeCloseTo(168, 1);
+    expect(exStart.z).toBeCloseTo(CONVOY_PATHS.exfil[0]![2], 1);
+    expect(exEnd.z).toBeGreaterThan(DESERT_Z.needle + 30);
   });
 });
 
 describe('DesertConvoy — 3-truck formation & Approach', () => {
-  it('spawns 3 ally trucks in formation, mounts Mk 19 turret, drives Approach from z=222 to z=84 at ~15.2 m/s, and signals dr:approach_done', () => {
+  it('spawns 3 ally trucks in formation, mounts Mk 19 turret, drives the Approach from z=400 to z=84 in 25 to 35 s, and signals dr:approach_done', () => {
     const env = createMockEnv();
     const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
 
@@ -504,7 +506,7 @@ describe('DesertConvoy — 3-truck formation & Approach', () => {
     expect(convoy.quistVisible).toBe(false);
     expect(MK19.name).toBe('mk19-40mm');
 
-    // Check 3-truck formation offsets around middle truck at z = 222
+    // Check 3-truck formation offsets around middle truck at the start line
     const midPos = convoy.getTruckPosition(new THREE.Vector3());
     expect(midPos.z).toBeCloseTo(DESERT_Z.approachStart, 1);
 
@@ -517,15 +519,16 @@ describe('DesertConvoy — 3-truck formation & Approach', () => {
 
     const initialWheelRot = convoy.trucks[1]!.wheels[0]!.rotation.x;
 
-    // Advance along Approach spline (~155m at 15.2 m/s -> ~10.2s)
-    env.step(convoy, 12.5);
+    env.step(convoy, 24);
+    expect(env.signals).not.toContain('dr:approach_done');
+    env.step(convoy, 11);
 
     const endPos = convoy.getTruckPosition(new THREE.Vector3());
     expect(endPos.z).toBeLessThanOrEqual(86);
     expect(env.signals).toContain('dr:approach_done');
     expect(env.signals.filter(s => s === 'dr:approach_done')).toHaveLength(1);
     expect(convoy.trucks[1]!.wheels[0]!.rotation.x).not.toBe(initialWheelRot);
-    expect(env.dustCalls.length).toBeGreaterThan(0);
+    expect(env.smokeCalls.length).toBeGreaterThan(0);
 
     convoy.clear();
   });
@@ -673,23 +676,24 @@ describe('DesertConvoy — Exfil Pickup, Quist Bed Tracking, Chase & Ending Crui
     convoy.startApproach();
     convoy.dismountAtGate();
 
-    // Place player 6.5m away from forecourt exfil point (inside prompt radius 8.5m, outside auto-board 4.5m)
-    env.player.position.set(
-      CARGO_PLANE.forecourtExfilPos[0] + 6.5,
-      0,
-      CARGO_PLANE.forecourtExfilPos[2],
-    );
+    // 7 m from where the middle truck stops: inside the prompt's 8.5 m, outside the 5.6 m at which he boards by himself
+    env.player.position.set(DESERT_CONVOY_CONSTANTS.exfilStop - 7, 0, CARGO_PLANE.forecourtExfilPos[2]);
 
     convoy.arriveForExfil(true);
     expect(convoy.quistCaptured).toBe(true);
     expect(convoy.quistVisible).toBe(true);
 
-    // Let trucks roll into the forecourt (~1.6s)
-    env.step(convoy, 2.2);
+    // The trucks back in through the east breach
+    const far = convoy.getTruckPosition(new THREE.Vector3());
+    expect(far.x).toBeGreaterThan(35);
+    env.step(convoy, 3.2);
     expect(convoy.phase).toBe('exfilWaiting');
     expect(convoy.isPlayerBoarded()).toBe(false);
     const parkedPos = convoy.getTruckPosition(new THREE.Vector3());
-    expect(parkedPos.z).toBeCloseTo(CARGO_PLANE.forecourtExfilPos[2], 0);
+    expect(Math.abs(parkedPos.z - CARGO_PLANE.forecourtExfilPos[2])).toBeLessThan(2);
+    expect(parkedPos.x).toBeCloseTo(DESERT_CONVOY_CONSTANTS.exfilStop, 0);
+    // Nose to the road out: it leaves the way it is pointing.
+    expect(Math.sin(convoy.getTruckYaw())).toBeLessThan(-0.8);
     expect(env.promptsShown.some(p => p.text.toUpperCase().includes('BOARD EXFIL TRUCK'))).toBe(true);
 
     // Press [E] (`interact`) to board
@@ -707,7 +711,7 @@ describe('DesertConvoy — Exfil Pickup, Quist Bed Tracking, Chase & Ending Crui
     convoy.clear();
   });
 
-  it('arriveForExfil(false) hides Quist mesh and auto-boards player within 4.5m', () => {
+  it('arriveForExfil(false) hides Quist mesh and takes a player standing there aboard once they have stopped', () => {
     const env = createMockEnv();
     const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
 
@@ -724,7 +728,11 @@ describe('DesertConvoy — Exfil Pickup, Quist Bed Tracking, Chase & Ending Crui
     expect(convoy.quistCaptured).toBe(false);
     expect(convoy.quistVisible).toBe(false);
 
-    env.step(convoy, 2.2);
+    // He sees them come in and stop before he is on the gun.
+    env.step(convoy, 2.8);
+    expect(convoy.phase).toBe('exfilWaiting');
+    expect(convoy.isPlayerBoarded()).toBe(false);
+    env.step(convoy, 1);
 
     expect(convoy.isPlayerBoarded()).toBe(true);
     expect(env.signals).toContain('dr:exfil_boarded');
@@ -771,59 +779,92 @@ describe('DesertConvoy — Exfil Pickup, Quist Bed Tracking, Chase & Ending Crui
     convoy.clear();
   });
 
-  it('startExfilChase runs south along the eastern bypass road, signals dr:exfil_clear at z>=108, and caps cleanly at z<=185', () => {
+  it('chase: bypass, Warren, gate, a loop of the dunes and under the arch; raiders in range behind all the way; it ends and stops', () => {
     const env = createMockEnv();
     const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
-
-    convoy.startApproach();
-    convoy.dismountAtGate();
+    convoy.arriveForExfil(true);
+    env.step(convoy, 3);
+    env.player.position.set(DESERT_CONVOY_CONSTANTS.exfilStop, 0, CARGO_PLANE.forecourtExfilPos[2]);
+    env.step(convoy, 1);
     convoy.startExfilChase(true);
-
     expect(convoy.phase).toBe('exfilChase');
-    expect(convoy.isPlayerBoarded()).toBe(true);
     expect(convoy.quistVisible).toBe(true);
 
-    let maxX = -Infinity;
-    for (let i = 0; i < 20; i++) {
-      env.step(convoy, 1.0);
-      const p = convoy.getTruckPosition(new THREE.Vector3());
-      if (p.x > maxX) maxX = p.x;
+    const at = new THREE.Vector3();
+    let maxX = -Infinity, empty = 0, longest = 0, outOfTown = 0, visited = 0;
+    const gate = convoy.wayOut.gate;
+    for (let t = 0; t < 120 && !env.signals.includes('dr:exfil_clear'); t += 0.1) {
+      env.step(convoy, 0.1);
+      convoy.getTruckPosition(at);
+      maxX = Math.max(maxX, at.x);
+      const chasing = convoy.bandits.filter(b => b.position.distanceTo(at) < 60).length + (convoy.hauler.fighting ? 1 : 0);
+      empty = chasing > 0 ? 0 : empty + 0.1;
+      longest = Math.max(longest, empty);
+      // Somebody who never fires back must not be spared: the raiders are behind the truck, not ahead of it, once they have caught up.
+      if (convoy.along < gate && convoy.along > 60) for (const b of convoy.bandits) if (b.plan === 'station' && b.age > 6) {
+        visited++;
+        expect(b.position.distanceTo(at)).toBeLessThan(45);
+        expect(Math.abs(b.lat)).toBeLessThan(chaseRoom(b.position.x, b.position.z) + 1);
+      }
+      if (at.z > 100) outOfTown += 0.1;
+      convoy.patchHull(500);
     }
-
-    // Confirmed eastern bypass route sweep (x reaches ~+48..+50)
-    expect(maxX).toBeGreaterThan(40);
-
-    // Step another 4 seconds to reach past exfilClearZ (108)
-    env.step(convoy, 4.0);
-    const midRun = convoy.getTruckPosition(new THREE.Vector3());
-    expect(midRun.z).toBeGreaterThanOrEqual(DESERT_CONVOY_CONSTANTS.exfilClearZ);
-    expect(env.signals).toContain('dr:exfil_clear');
+    expect(maxX).toBeGreaterThan(49);
+    expect(visited).toBeGreaterThan(50);
+    expect(longest).toBeLessThan(3);
+    // A minute of the dunes, then the arch, and it is over.
+    expect(outOfTown).toBeGreaterThan(40);
+    expect(env.signals).toContain('dr:hauler_out');
+    expect(env.signals).toContain('dr:hauler_needle');
+    expect(env.signals).toContain('dr:hauler_dead');
     expect(env.signals.filter(s => s === 'dr:exfil_clear')).toHaveLength(1);
 
-    // Continue well past path end — truck stays smoothly capped at endingCruiseMaxZ (185)
-    env.step(convoy, 15.0);
-    const lateRun = convoy.getTruckPosition(new THREE.Vector3());
-    expect(lateRun.z).toBeGreaterThanOrEqual(168);
-    expect(lateRun.z).toBeLessThanOrEqual(DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ + 0.05);
-
+    env.step(convoy, 20);
+    const speed = convoy.getTruckPosition(new THREE.Vector3());
+    env.step(convoy, 1);
+    expect(convoy.getTruckPosition(at).distanceTo(speed)).toBeLessThan(0.5);
     convoy.clear();
   });
 
-  it('enterEndingCruise unmounts turret without calling camera.setSeat(null) or unparking player, and cruises south capped at z<=185', () => {
+  it('a death once the rig is out starts again at the gate, on the gun, with a whole truck and a new rig', () => {
+    const env = createMockEnv();
+    const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
+    convoy.startExfilChase(false);
+    for (let i = 0; i < 400 && !env.signals.includes('dr:hauler_out'); i++) {
+      env.step(convoy, 0.1);
+      convoy.patchHull(500);
+    }
+    env.step(convoy, 4);
+    expect(convoy.hauler.fighting).toBe(true);
+    convoy.damageConvoyHull(9999, new THREE.Vector3(), 'brine_hauler_ram');
+    expect(env.player.alive).toBe(false);
+
+    // The game clears everything for the checkpoint.
+    convoy.clear();
+    expect(convoy.hauler.state).toBe('away');
+    expect(convoy.resumesAtGate).toBe(true);
+    env.signals.length = 0;
+    convoy.arriveForExfil(false);
+    expect(env.signals).toContain('dr:exfil_boarded');
+    convoy.startExfilChase(false);
+    expect(convoy.hull).toBe(convoy.maxHull);
+    expect(convoy.getTruckPosition(new THREE.Vector3()).z).toBeGreaterThan(45);
+    env.step(convoy, 4);
+    expect(convoy.hauler.fighting).toBe(true);
+    expect(convoy.hauler.frame).toBeGreaterThan(14_000);
+
+    // A new run starts from nothing.
+    convoy.reset();
+    expect(convoy.resumesAtGate).toBe(false);
+  });
+
+  it('the ending: stops on the crest without touching the camera or the player, stands, then rolls for home and stops', () => {
     const env = createMockEnv();
     const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
 
     convoy.startApproach();
     convoy.spawnBanditWave('approach', 2);
     convoy.fireSingleShot();
-    expect(convoy.bandits.length).toBe(2);
-    expect(convoy.projectiles.length).toBe(1);
-
-    // Simulate truck arriving near z = 120 during exfil before ending handoff
-    const pt = convoy.trucks.find(t => t.role === 'player')!;
-    pt.position.set(14, 0, 120);
-    pt.yaw = Math.PI;
-
     const setSeatCountBefore = env.setSeatCalls.length;
     const unparkBefore = env.unparkCalls;
     const teleportsBefore = env.teleportCalls.length;
@@ -835,25 +876,179 @@ describe('DesertConvoy — Exfil Pickup, Quist Bed Tracking, Chase & Ending Crui
     expect(env.player.interceptor).toBeNull();
     expect(convoy.bandits).toHaveLength(0);
     expect(convoy.projectiles).toHaveLength(0);
-
-    // CRITICAL: ending cutscene owns the camera uninterruptedly — no setSeat(null), unpark, or teleport!
+    // The film owns the camera: no setSeat(null), unpark or teleport.
     expect(env.setSeatCalls.length).toBe(setSeatCountBefore);
-    expect(env.seat).not.toBeNull();
     expect(env.unparkCalls).toBe(unparkBefore);
     expect(env.teleportCalls.length).toBe(teleportsBefore);
 
-    // Cruise south smoothly from z = 120 -> capped at z <= 185, centering x -> 0
-    env.step(convoy, 4.0);
-    const midCruise = convoy.getTruckPosition(new THREE.Vector3());
-    expect(midCruise.z).toBeGreaterThan(135);
-    expect(Math.abs(midCruise.x)).toBeLessThan(5);
+    const [x, , z] = DESERT_CONVOY_CONSTANTS.endingCrest;
+    env.step(convoy, 5);
+    const stood = convoy.getTruckPosition(new THREE.Vector3());
+    expect(Math.hypot(stood.x - x, stood.z - z)).toBeLessThan(0.5);
+    // On the top of a dune, tailgate to the town, with nothing but air between it and the wall.
+    expect(stood.y).toBeGreaterThan(1.6);
+    expect(Math.cos(convoy.getTruckYaw())).toBeCloseTo(-1, 2);
+    for (let t = 0.05; t < 1; t += 0.05) expect(groundY(x * (1 - t), z + (62 - z) * t)).toBeLessThan(stood.y + 1.2);
 
-    env.step(convoy, 25.0);
-    const endCruise = convoy.getTruckPosition(new THREE.Vector3());
-    expect(endCruise.z).toBeLessThanOrEqual(DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ + 0.05);
-    expect(endCruise.z).toBeGreaterThanOrEqual(175);
-
+    env.step(convoy, DESERT_CONVOY_CONSTANTS.endingHalt + 40);
+    const end = convoy.getTruckPosition(new THREE.Vector3());
+    expect(end.z).toBeGreaterThan(DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ - 2);
+    expect(end.z).toBeLessThanOrEqual(DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ + 0.05);
     convoy.clear();
+  });
+});
+
+describe('DesertConvoy — on the sand', () => {
+  /** How far the bottom of each wheel is over the ground under it. */
+  const wheelGaps = (wheels: readonly THREE.Object3D[], radius: number): number[] => {
+    const p = new THREE.Vector3();
+    return wheels.map(w => {
+      w.getWorldPosition(p);
+      return p.y - radius - groundY(p.x, p.z);
+    });
+  };
+
+  it('keeps every truck on the ground over the whole approach: wheels on the sand, noses up the crests, over the open road and under the arch', () => {
+    const env = createMockEnv();
+    const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
+    convoy.startApproach();
+    let high = 0, steep = 0, worst = 0, n = 0;
+    const hub = convoy.trucks[1]!.wheels[0]!.getWorldPosition(new THREE.Vector3()).y - convoy.trucks[1]!.position.y;
+    for (let t = 0; t < 27; t += 0.05) {
+      env.step(convoy, 0.05, 1 / 60);
+      for (const truck of convoy.trucks) {
+        truck.root.updateMatrixWorld(true);
+        high = Math.max(high, truck.position.y);
+        steep = Math.max(steep, Math.abs(truck.root.rotation.x));
+        for (const g of wheelGaps(truck.wheels, hub)) {
+          worst = Math.max(worst, Math.abs(g));
+          n++;
+        }
+        // The arch's feet are 11 m from the middle of the lane.
+        if (Math.abs(truck.position.z - DESERT_Z.needle) < 5) expect(Math.abs(truck.position.x - 6)).toBeLessThan(7.5);
+      }
+    }
+    expect(n).toBeGreaterThan(5000);
+    expect(high).toBeGreaterThan(1.8);
+    expect(steep).toBeGreaterThan(0.08);
+    // A truck is stiffer than a dune: the odd wheel is a hand's breadth off or in, never more.
+    expect(worst).toBeLessThan(0.24);
+    // The camera is on the truck and rides with it.
+    expect(env.seat!.position.y).toBeGreaterThan(convoy.trucks[1]!.position.y + 2);
+    convoy.clear();
+  });
+
+  it('keeps raiders on the ground too, except the ones that jump', () => {
+    const env = createMockEnv();
+    const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
+    convoy.startApproach();
+    let leapt = 0, across = 0;
+    for (let t = 0; t < 26; t += 0.05) {
+      env.step(convoy, 0.05, 1 / 60);
+      convoy.patchHull(500);
+      for (const b of convoy.bandits) {
+        const over = b.position.y - groundY(b.position.x, b.position.z);
+        expect(over).toBeGreaterThan(-0.35);
+        if (b.plan === 'leap') {
+          leapt = Math.max(leapt, over);
+          if (over > 1 && Math.abs(b.lat) < 4) across++;
+        }
+      }
+    }
+    // Well clear of the sand in the middle of the road, in front of the trucks.
+    expect(leapt).toBeGreaterThan(2);
+    expect(across).toBeGreaterThan(0);
+    convoy.clear();
+  });
+
+  it('a wreck comes to rest on the dune it lands on, and a grenade goes off on the sand and not under it', () => {
+    const env = createMockEnv();
+    const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
+    convoy.startApproach();
+    env.step(convoy, 8);
+    const bv = convoy.spawnBanditVehicle('truck', new THREE.Vector3(12, 0, 228), 0, 'approach');
+    expect(bv.position.y).toBeCloseTo(groundY(12, 228), 0);
+    convoy.damageBandit(bv, 999);
+    env.step(convoy, 6);
+    const w = convoy.wrecks.find(o => o.id === bv.id)!;
+    const up = w.position.y - groundY(w.position.x, w.position.z);
+    expect(up).toBeGreaterThan(0.4);
+    expect(up).toBeLessThan(1.9);
+
+    // Straight down over a crest 2 m high.
+    env.explodeCalls.length = 0;
+    convoy.fireSingleShot(new THREE.Vector3(12, 14, 228), new THREE.Vector3(0, -1, 0));
+    env.step(convoy, 0.5);
+    expect(env.explodeCalls[0]!.pos.y).toBeCloseTo(groundY(12, 228), 1);
+    convoy.clear();
+  });
+
+  it('the road the chase uses is clear of everything known to stand out there, and never leaves the open ground', () => {
+    const path = new SplinePath(CHASE_ROUTE, false);
+    const p = new THREE.Vector3(), t = new THREE.Vector3(), out = { x: 0, z: 0 };
+    for (let s = 0; s < path.length; s += 1) {
+      path.sample(s, p, t);
+      if (p.z < 96) continue;
+      steerClear(p.x, p.z, out, 1);
+      expect(Math.hypot(out.x - p.x, out.z - p.z), `road at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).toBeLessThan(0.01);
+    }
+  });
+});
+
+describe('DesertConvoy — who comes, and when', () => {
+  it('never leaves the approach empty for 3 s, brings something at every lookout post, and shows the town before the wall', () => {
+    const env = createMockEnv();
+    const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
+    convoy.startApproach();
+    const mid = new THREE.Vector3();
+    let empty = 0, longest = 0;
+    for (let t = 0; t < 40 && !env.signals.includes('dr:approach_done'); t += 0.1) {
+      env.step(convoy, 0.1);
+      convoy.getTruckPosition(mid);
+      const near = convoy.bandits.filter(b => b.position.distanceTo(mid) < 100);
+      empty = near.length > 0 ? 0 : empty + 0.1;
+      longest = Math.max(longest, empty);
+      // A gunner who drops each of them two seconds after he sees it.
+      for (const b of near) if (b.age > 2) convoy.damageBandit(b, 999);
+      expect(convoy.bandits.length).toBeLessThanOrEqual(DESERT_CONVOY_CONSTANTS.maxBandits);
+    }
+    expect(longest).toBeLessThan(3);
+    expect(convoy.banditVehiclesDestroyed).toBeGreaterThan(18);
+    expect(APPROACH_EVENTS.map(e => e.post).filter(p => p !== undefined)).toEqual([0, 1, 2, 3]);
+    expect(APPROACH_EVENTS.some(e => e.raiders.some(r => r[1] === 'leap'))).toBe(true);
+    expect(APPROACH_EVENTS.some(e => e.raiders.some(r => r[2] < 0))).toBe(true);
+    for (let i = 1; i < APPROACH_EVENTS.length; i++) expect(APPROACH_EVENTS[i]!.z).toBeLessThan(APPROACH_EVENTS[i - 1]!.z);
+    for (let i = 1; i < CHASE_EVENTS.length; i++) expect(CHASE_EVENTS[i]!.z).toBeGreaterThan(CHASE_EVENTS[i - 1]!.z);
+    expect(env.signals).toContain('dr:town_sighted');
+    convoy.clear();
+  });
+
+  it('a boarder pulls alongside, lights a satchel, and throws it; shot with it lit, he keeps it', () => {
+    for (const shoot of [false, true]) {
+      const env = createMockEnv();
+      const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
+      convoy.startExfilChase(false);
+      for (const b of [...convoy.bandits]) convoy.damageBandit(b, 999);
+      env.step(convoy, 9);
+      let seen = false;
+      for (let t = 0; t < 14; t += 1 / 60) {
+        const beeps = env.playedSounds.filter(id => id === 'bomber_beep').length;
+        env.step(convoy, 1 / 60);
+        const b = convoy.bandits.find(o => o.plan === 'board');
+        if (!b || env.playedSounds.filter(id => id === 'bomber_beep').length === beeps) continue;
+        seen = true;
+        expect(b.position.distanceTo(convoy.getTruckPosition(new THREE.Vector3()))).toBeLessThan(8);
+        if (shoot) {
+          convoy.damageBandit(b, 999);
+          break;
+        }
+        if (env.feeds.length > 200) break;
+      }
+      expect(seen).toBe(true);
+      expect(env.feeds.includes('HIS OWN SATCHEL!')).toBe(shoot);
+      if (!shoot) expect(env.playedSounds).toContain('grenade_explode');
+      convoy.clear();
+    }
   });
 });
 
@@ -910,7 +1105,8 @@ describe('DesertConvoy — Jackal Combination .50-Cal HMG + 40mm Smart-AGL (RMB 
     const env = createMockEnv();
     const convoy = new DesertConvoy(env.ctx, env.runner, env.ui);
 
-    convoy.startApproach();
+    // Past the last of the raiders, where the flank trucks have nobody to shoot at: only his own gun is heard.
+    convoy.startWallLoop();
     env.downActions.add('fire');
 
     // Fire 1.0s at 10.5 rps -> ~10-11 rounds
@@ -1100,6 +1296,8 @@ describe('DesertConvoy — Saltblood 2-Up Motos, 2-Up Quads, Colored Technicals 
     expect(westTruck.position.x).toBeCloseTo(westGate.x, 0);
     expect(eastTruck.position.x).toBeCloseTo(eastGate.x, 0);
     expect(westTruck.liveryColor).not.toBe(eastTruck.liveryColor);
+    // Out from under the wall, not out of thin air in front of it.
+    expect(westTruck.position.z).toBeLessThan(westGate.z);
 
     // Position a technical directly ahead of the player Jackal turret
     const targetTruck = trucks[0]!;
@@ -1140,8 +1338,9 @@ describe('DesertConvoy — Saltblood 2-Up Motos, 2-Up Quads, Colored Technicals 
     expect(env.feeds.length).toBeGreaterThanOrEqual(3);
 
     // Step wrecks to verify tumbling physics & eventual expiry cleanup
-    env.step(convoy, 5.0);
-    expect(convoy.wrecks).toHaveLength(0);
+    const old = convoy.wrecks.map(w => w.id);
+    env.step(convoy, 14);
+    expect(convoy.wrecks.some(w => old.includes(w.id))).toBe(false);
 
     convoy.clear();
   });
@@ -1287,9 +1486,12 @@ describe('DesertConvoy — Cleanup, Reset & Real Audio Catalog Validation', () =
     convoy.dismountAtGate();
     env.player.position.set(CARGO_PLANE.forecourtExfilPos[0], 0, CARGO_PLANE.forecourtExfilPos[2]);
     convoy.arriveForExfil(true);
-    env.step(convoy, 2.2);
+    env.step(convoy, 4);
     convoy.startExfilChase(true);
-    env.step(convoy, 2.0);
+    for (let i = 0; i < 100; i++) {
+      env.step(convoy, 1);
+      convoy.patchHull(500);
+    }
     convoy.enterEndingCruise();
     env.step(convoy, 1.0);
     convoy.clear();
