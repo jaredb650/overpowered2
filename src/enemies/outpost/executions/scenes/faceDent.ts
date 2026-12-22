@@ -33,6 +33,7 @@ import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import type { PostureShape } from '../../../../characters/animation/postures';
 import { clamp } from '../../../../core/math';
+import { FaceBlood } from '../../../../gore/stumps/faceBlood';
 import type { SeizeOptions } from '../../../../gore/seize';
 import { DANGLING_EYE_REST } from '../../../../gore/stumps/faceDent';
 import { packPose } from '../../../../weapons/viewmodels/arms';
@@ -420,6 +421,7 @@ class Lay {
 }
 
 const state = {
+  blood: null as FaceBlood | null,
   floorY: 0,
   danglingEye: null as THREE.Object3D | null,
   punchStarted: false,
@@ -704,6 +706,7 @@ export const headPitch = (t: number): number => joint(t, 0.03, 0, HEAD.jolt, HEA
 function begin(api: SceneApi): void {
   resetMetrics();
   state.danglingEye = null;
+  state.blood = null;
   state.punchStarted = false;
   state.punchPrevT = -1;
   state.punchHasPrevQ = false;
@@ -773,6 +776,10 @@ function cue(api: SceneApi, name: string): void {
     if (plates) for (const pl of plates) if (pl.spec.regions.includes('head')) _plates.push(pl.mesh);
     const res = ctx.gore.dentFace?.(char, _w2, _plates);
     _plates.length = 0;
+    if (res?.head) {
+      state.blood = new FaceBlood();
+      state.blood.mount(res.head);
+    }
     state.danglingEye = res?.danglingEye ?? null;
     state.headDentActive = true;
     // The eye comes out of its socket with the blow: it starts thrown forward and across, and swings from there.
@@ -1221,6 +1228,7 @@ function frame(api: SceneApi, t: number, dt: number): void {
   //    bone of him is moving through the pop-up (for his ragdoll).
   poseVictimOverlay(api, t);
   if (!state.kneeExploded) swingEye(t, dt);
+  if (t >= PUNCH && t < KNEE_HIT) state.blood?.advance(ctx.fx, t - PUNCH, t - PUNCH);
   if (t >= KNEE_HIT - 0.06 && !state.thrown && api.enemy.alive) trackMotion(char, dt);
 
   // The jolt: how far back his chest has gone and how high his hips have risen within 100 ms of the punch.
@@ -1557,6 +1565,7 @@ function cleanup(api: SceneApi): void {
     api.ctx.viewmodel.clearExecLeg?.();
   }
   state.danglingEye = null;
+  state.blood = null;
 }
 
 // ---------------------------------------------------------------------------------------------

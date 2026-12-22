@@ -71,6 +71,18 @@ export class PvpVehicleView {
   readonly position = new THREE.Vector3();
   readonly quaternion = new THREE.Quaternion();
   readonly velocity = new THREE.Vector3();
+  /** Seconds since a new pilot took the Frame. Negative while empty. */
+  boarding = -1;
+  private lastPilot = -1;
+
+  /** Events and snapshots can arrive in either order. A hijack can replace
+   * the pilot without a single empty frame in between. */
+  advanceBoarding(dt: number): void {
+    const pilot = this.crew[0] ?? -1;
+    this.boarding = pilot < 0 ? -1 : pilot !== this.lastPilot ? 0 : this.boarding + dt;
+    this.lastPilot = pilot;
+  }
+
   turretYaw = 0;
   turretPitch = 0;
   /** Seat by seat: the player's slot, or -1. */
@@ -590,6 +602,7 @@ export class PvpVehicleReplicas {
     let bestD = Infinity;
     for (const v of this.vehicles.values()) {
       if (!this.sample(v, at)) continue;
+      if (v.kind === 'frame') v.advanceBoarding(dt);
       const show = !v.destroyed && !v.localDriven;
       if (show || v.model) {
         const model = this.model(v);
@@ -612,7 +625,8 @@ export class PvpVehicleReplicas {
       _v.set(local.pos.x, local.pos.y, local.pos.z).sub(v.position).applyQuaternion(_q.copy(v.quaternion).invert());
       const dx = Math.max(0, Math.abs(_v.x) - v.halfWidth), dz = Math.max(0, Math.abs(_v.z) - v.halfLength);
       const d = Math.hypot(dx, dz);
-      if (d < REACH_M && _v.y > -1.5 && _v.y < v.halfHeight * 2 + 1.5 && d < bestD) { best = v; bestD = d; }
+      const inReach = d < REACH_M || (v.kind === 'frame' && Math.hypot(_v.x, _v.z) <= 5.2);
+      if (inReach && _v.y > -1.5 && _v.y < v.halfHeight * 2 + 1.5 && d < bestD) { best = v; bestD = d; }
     }
 
     const can = best ? vehiclePromptFor(best, this.localTeam, this.ffa) : null;

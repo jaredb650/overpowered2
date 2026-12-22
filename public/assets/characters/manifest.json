@@ -129,8 +129,8 @@
   },
   "rocketPack": {
    "file": "rocketPack.bin",
-   "bytes": 83288,
-   "triangles": 3200,
+   "bytes": 105288,
+   "triangles": 3600,
    "kind": "prop"
   },
   "riot": {
@@ -573,7 +573,7 @@
   },
   "eliteRocketPack": {
    "file": "eliteRocketPack.bin",
-   "bytes": 73308,
+   "bytes": 80504,
    "triangles": 2800,
    "kind": "prop"
   },

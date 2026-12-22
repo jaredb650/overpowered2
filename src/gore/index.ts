@@ -2863,6 +2863,7 @@ export class Gore implements GoreSystem {
   private stopLimbEmitters(l: LooseLimb): void {
     l.emitter?.stop();
     l.endSpray?.stop();
+    this.spurts.forget(l.piece.root);
     l.emitter = null;
     l.endSpray = null;
     l.crawler?.kill();
@@ -3185,7 +3186,9 @@ export class Gore implements GoreSystem {
     // operations before listeners can reuse the shared cut mask.
     const carry = !!this.blood.contacts && !dry && !isMachine(char);
     if (!carry) this.stopCutSources(char, _mask);
-    const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry, false, carry);
+    const chop = region === 'head' && damage.source === 'execute_backhand';
+    const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry,
+      { carry, ribbon: !chop });
     if (body?.rag?.active && limb?.rag?.active) {
       const parentBone = char.rig.bones[bone]!.parent >= 0 ? char.rig.bones[bone]!.parent : 0;
       body.rag.suppressContact(limb.rag, parentBone, bone, 0.22);
@@ -3252,11 +3255,29 @@ export class Gore implements GoreSystem {
       this.ctx.fx.sparks(stump, damage.dir, 8, 0xffb060);
       this.ctx.fx.embers(stump, 3, 0.15);
     }
+    if (chop) this.backhandChop(char, limb, stump);
     if (region !== 'head' && region !== 'abdomen') this.cutBones(char, bone, stump, damage, torn, dry);
     this.enforceBudget();
     // The loose piece itself, for whoever wants to hold it (an execution's torn-off arm: `holdPart`).
     const handle: CorpseHit = { distance: 0, point: stump.clone(), normal: new THREE.Vector3(0, 1, 0), handle: limb, bone, region };
     return torso ? { regions, stump, torso, limb: handle } : { regions, stump, limb: handle };
+  }
+
+  /** The knife hand catches the neck below the centre of mass. The cut leads the throw, the crown rolls back. */
+  private backhandChop(char: CharacterInstance, limb: LooseLimb, at: THREE.Vector3): void {
+    char.root.getWorldQuaternion(_q);
+    const across = _v.set(1, 0, -0.32).applyQuaternion(_q).normalize();
+    if (limb.rag.active) {
+      const spin = _v2.crossVectors(_down, across).multiplyScalar(24);
+      limb.rag.partFor(limb.rootBone).body.setAngvel(spin, true);
+      limb.rag.invalidateVelocity();
+    }
+    if (limb.sealed || limb.machine) return;
+
+    this.ctx.fx.bloodChop?.(at, across);
+    // Keep the nozzle on the spinning cut. A wider bore gives the stream weight without tearing the arc apart.
+    const neck = limb.piece.bones[limb.rootBone]!;
+    this.spurts.start(neck, _v2.set(0, -0.018, 0), _down, limb.piece.root, 0.78, 0.76, 0, 2.15, 'tumble');
   }
 
   /**
@@ -3460,7 +3481,7 @@ export class Gore implements GoreSystem {
     const info = rigInfo(rig);
     markSubtree(info, bone, _mask);
     fillVelocity(info.count, null, _seeds);
-    const limb = this.addLimb(stand, piece, bone, _mask, _seeds, false, false, true);
+    const limb = this.addLimb(stand, piece, bone, _mask, _seeds, false, false, { quiet: true });
     this.enforceBudget();
     return limb.rag.parts;
   }
@@ -3485,7 +3506,10 @@ export class Gore implements GoreSystem {
     this.blood.splatterAlong(at, dir, 5, 8, 0.55);
   }
 
-  private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false, quiet = false, carry = false): LooseLimb {
+  private addLimb(
+    char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false,
+    opts?: { quiet?: boolean; carry?: boolean; ribbon?: boolean },
+  ): LooseLimb {
     const info = rigInfo(char.rig);
     const rag = new Rag(this.ctx.physics, { rig: char.rig, root: piece.root, bones: piece.bones, isFractured: b => piece.isFractured(b) }, {
       chainRoot: bone,
@@ -3520,7 +3544,7 @@ export class Gore implements GoreSystem {
     limb.material = ragdollMaterialOf(char.archetype);
     limb.sealed = dry;
     if (!limb.machine && !dry) this.blood.contacts?.split(char, piece, rag, !filmHasSet(limb.dry));
-    if (carry) this.stopCutSources(char, mask);
+    if (opts?.carry) this.stopCutSources(char, mask);
     if (!dry) limb.emitter = this.ctx.fx.attachEmitter(piece.bones[bone]!, limb.machine ? 'sparkTrail' : 'bloodTrail', undefined, 3) ?? null;
     if (!limb.machine && !dry) {
       // The limb's own cut end spits back the way it came, for a moment.
@@ -3528,12 +3552,12 @@ export class Gore implements GoreSystem {
       _v4.set(-a[bone * 3]!, -a[bone * 3 + 1]!, -a[bone * 3 + 2]!).multiplyScalar(0.02);
       limb.endSpray = this.ctx.fx.attachEmitter(piece.bones[bone]!, 'stumpSpray', _v4, 1.3) ?? null;
       // Thrown hard, it draws its arc in blood from its cut end (trail.ts): a limb off a living man as much as a gib's.
-      limb.ribbon = this.trail.open(limb);
+      if (opts?.ribbon !== false) limb.ribbon = this.trail.open(limb);
     }
     this.limbs.push(limb);
     // Whatever was stuck to those bones goes with the limb (a planted charge, weapons/hold.ts). `quiet`: the leg of a whip
     // snap was told of when it left him, and there may be no him by now.
-    if (!quiet) {
+    if (!opts?.quiet) {
       const told = this.limbOff;
       told.char = char;
       told.limb = piece;
@@ -4480,7 +4504,7 @@ export class Gore implements GoreSystem {
     head.getWorldQuaternion(_q);
     this.chunks.spawn('part:eyeball', eyeWorld.x, eyeWorld.y, eyeWorld.z, _v3.x, _v3.y, _v3.z, fit.scale, _q, 18);
 
-    // Blood burst from his face toward the camera: 3 short sprays and a mist.
+    // Three sprays toward the camera and a short puff past the glove.
     const faceAt = _v4.set(0, 0.09 * fit.scale, 0.08 * fit.scale).applyMatrix4(head.matrixWorld);
     fx.bloodHit(faceAt, toward, 1.55);
     fx.bloodSpray?.(faceAt, toward, 1.25);
@@ -4488,7 +4512,7 @@ export class Gore implements GoreSystem {
     fx.bloodSpray?.(faceAt, _v5, 0.95);
     _v5.copy(toward).addScaledVector(_up, -0.22).normalize();
     fx.bloodSpray?.(faceAt, _v5, 0.9);
-    fx.bloodMist(faceAt, 0.44, 'headshot');
+    fx.bloodPunch?.(faceAt, toward, true);
     fx.boneFlecks?.(faceAt, toward, 9);
     this.blood.spray(faceAt, toward, 10, 4.2, 0.5, 0.12);
     this.blood.stainBelow(faceAt, 0.75);

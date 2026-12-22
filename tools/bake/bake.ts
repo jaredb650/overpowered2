@@ -271,7 +271,7 @@ async function bakeProp(id: string, def: PropDef, q: Quality): Promise<void> {
   const wide = nv > 65535;
   let atlas: ModelMeta['atlas'] = null;
   if (unwrapped) {
-    atlas = await bakeAtlas(id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: atlasSize, voxel });
+    atlas = await bakeAtlas(id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: atlasSize, voxel, normalSize: def.normalAtlas });
   }
   const lod1 = lodIndices(finalIdx, position, Math.round(target * 0.3));
   const scaled: Record<string, Socket> = {};

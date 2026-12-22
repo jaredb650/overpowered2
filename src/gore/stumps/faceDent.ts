@@ -409,7 +409,7 @@ const VEIN = new THREE.Color(0x9a1418);
  * streaked iris and a pupil blown wide, blood from the socket running down over the top of it, and a thicker stalk in a
  * sheath of torn muscle. So it reads as an eye and not as a white ball.
  */
-export function eyeGlobe(s: Soup, at: THREE.Vector3, look: THREE.Vector3, r: number, detail = 1): void {
+export function eyeGlobe(s: Soup, at: THREE.Vector3, look: THREE.Vector3, r: number, detail = 1, bloodshot = false): void {
   const l = look.clone().normalize();
   // In close-ups align the mesh rings with the pupil, so the iris stays round as the eye swings.
   const orient = detail > 1 ? new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), l) : null;
@@ -434,6 +434,15 @@ export function eyeGlobe(s: Soup, at: THREE.Vector3, look: THREE.Vector3, r: num
     const n = noise(p.x * 430, p.y * 430, p.z * 430);
     const vein = sstep(0.16, 0.02, Math.abs(n)) * (0.25 + 0.75 * back);
     out.tint(VEIN, clamp01(back * back * 0.8 + vein * 0.85));
+    if (bloodshot) {
+      // Dismissed's one open eye. A broken vessel pools along the outer corner, with
+      // winding capillaries coming in from both lids. Keep a lighter ring by the iris.
+      const x = _eyeD.x, y = _eyeD.y;
+      const pool = sstep(0.46, 0.8, -x + 0.3 * y + 0.19 * n);
+      const angle = Math.atan2(y - l.y, x - l.x);
+      const veins = sstep(0.52, 0.08, Math.abs(Math.sin(angle * 9 + 1.8 * n + 4 * a)));
+      out.tint(VEIN, clamp01(0.48 + 0.48 * (1 - a) + 0.49 * veins + 0.51 * pool));
+    }
     // Blood from the socket has run down over the top of it and gathers under it.
     const up = (p.y - at.y) / r;
     const run = noise(p.x * 150, 2.7, p.z * 150);
@@ -704,7 +713,7 @@ function bentCheek(): Soup {
   for (const side of [-1, 1]) {
     const x = 0.032 * side, z = side > 0 ? 0.068 : 0.082;
     const y = side > 0 ? 0.104 : 0.108;
-    eyeGlobe(s, v3(x, y, z), v3(-0.09, 0.12, 1), 0.012);
+    eyeGlobe(s, v3(x, y, z), v3(-0.09, 0.12, 1), 0.012, side < 0 ? 2 : 1, side < 0);
     for (const sign of [-1, 1]) {
       const height = side > 0 ? 0.005 : 0.009;
       tube(s, curve([v3(x - 0.018, y, z), v3(x, y + sign * height, z + 0.011), v3(x + 0.018, y, z)], 10),
