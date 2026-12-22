@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { archetypeById, rigFor } from './archetypes';
 import { Character, SeveredPart, type ArchetypeData } from './Character';
-import { WOUND_TEXELS, WoundKind } from './anatomy/wounds';
+import { MAX_WOUNDS, WOUND_TEXELS, WoundKind } from './anatomy/wounds';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth } from './anatomy/open';
 import { CAV_TEXELS, EXTRA_CAV, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_WOUNDS } from './anatomy/glsl';
 import { HumanoidBone as B, type RigDef } from './rig';
@@ -470,7 +470,7 @@ describe('a head wound opening during cavitation', () => {
   });
 });
 
-describe('slow motion shot damage', () => {
+describe('shot damage on the uploaded surface', () => {
   function body() {
     const a = archetype();
     a.interior = a.interiorFar = a.model.lods[0]!;
@@ -589,10 +589,141 @@ describe('slow motion shot damage', () => {
     c.reset();
   });
 
-  it('leaves realtime hits alone and settles an ordinary slow motion hit on the world clock', () => {
+  it.each([Family.rapid, Family.heavy, Family.spread])('shows immediate entry, split, exit and settle for family %i', family => {
+    const { c, a, hit, data, frame, wound, bore } = body();
+    const exit = wound + WOUND_TEXELS * 4;
+    c.wound({ ...hit, family, trackDepth: 0 });
+    c.wound({ ...hit, family, kind: WoundKind.exit, point: hit.point.clone().setZ(-0.12),
+      dir: hit.dir.clone().negate(), radius: 0.05, trackDepth: 0.74 });
+    c.boreThrough(hit.bone, hit.point, hit.dir, 0.06);
+    c.setBonesFrozen(true);
+    const start = frame();
+    expect(start[wound + 7]).toBeGreaterThan(hit.radius * 0.2);
+    expect(start[wound + 7]).toBeLessThan(hit.radius * 0.5);
+    expect(start[exit + 7]).toBeLessThan(0.001);
+    expect(start[bore + 8]).toBeLessThan(OpenDepth.skin);
+    expect(c.snapshot().surface[EXTRA_WOUNDS * 4 + 7]).toBeCloseTo(hit.radius, 6);
+    a.time.elapsed = 1 / 60;
+    const stretch = frame();
+    expect(stretch[wound + 7]).toBeGreaterThan(hit.radius * 0.6);
+    expect(stretch[wound + 7]).toBeLessThan(hit.radius);
+    expect(stretch[exit + 7]).toBeLessThan(0.001);
+    expect(Math.abs(stretch[bore + 6])).toBeLessThan(Math.abs(data[bore + 6]));
+    a.time.elapsed = 2 / 60;
+    const split = frame();
+    expect(split[wound + 7]).toBeGreaterThan(data[wound + 7]);
+    expect(split[exit + 7]).toBeGreaterThan(0.005);
+    expect(split[exit + 7]).toBeLessThan(data[exit + 7]);
+    expect(split[bore + 8]).toBeGreaterThan(OpenDepth.skin);
+    a.time.elapsed = 0.064;
+    expect(frame()[exit + 7]).toBeGreaterThan(data[exit + 7]);
+    expect(data[exit + 7]).toBeCloseTo(0.05, 6);
+    a.time.elapsed = 0.095;
+    expect(frame()).toBe(data);
+    c.reset();
+  });
+
+  it.each([true, false])('keeps the head tear on its own clock in a mixed volley (head first %s)', headFirst => {
+    const { c, a, hit, data, frame, wound, bore } = body();
+    const point = a.bindPositions[B.head]!.clone().setZ(0.1);
+    const pellet = { ...hit, family: Family.spread };
+    const head = () => {
+      c.wound({ ...pellet, bone: B.head, point });
+      c.openPatch(B.head, point, 0.04, OpenDepth.toBone);
+    };
+    if (headFirst) head();
+    c.wound(pellet);
+    if (!headFirst) head();
+    c.wound({ ...pellet, point: hit.point.clone().setX(0.1) });
+    const next = wound + WOUND_TEXELS * 4, last = next + WOUND_TEXELS * 4;
+    const face = headFirst ? wound : next, chest = headFirst ? next : wound;
+    const start = frame();
+    expect(start[face + 7]).toBeCloseTo(data[face + 7] * 0.32, 6);
+    expect(start[bore + 7]).toBeCloseTo(data[bore + 7] * 0.16, 6);
+    expect(start[bore + 8]).toBe(data[bore + 8]);
+    expect(start[chest + 7]).toBeLessThan(hit.radius / 2);
+    expect(start[last + 7]).toBe(start[chest + 7]);
+    a.time.elapsed = 0.033;
+    expect(frame()[face + 7]).toBeLessThan(data[face + 7]);
+    expect(frame()[chest + 7]).toBeGreaterThan(data[chest + 7]);
+    c.reset();
+  });
+
+  it('settles earlier hits on a rapid followup and clears a pending volley on reuse', () => {
     const { c, a, hit, data, frame, wound } = body();
     c.wound(hit);
+    const first = frame()[wound + 7];
+    a.time.elapsed = 0.016;
+    c.wound({ ...hit, point: hit.point.clone().setX(0.12) });
+    expect(frame()[wound + 7]).toBe(data[wound + 7]);
+    expect(frame()[wound + WOUND_TEXELS * 4 + 7]).toBe(first);
+    c.wound({ ...hit, point: hit.point.clone().setX(-0.12) });
+    expect(frame()[wound + 2 * WOUND_TEXELS * 4 + 7]).toBe(first);
+    const saved = c.snapshot();
+    c.reset();
+    c.restore(saved);
     expect(frame()).toBe(data);
+    c.reset();
+    c.wound(hit);
+    c.reset();
+    expect(frame()).toBe(data);
+    c.wound(hit);
+    expect(frame()[wound + 7]).toBe(first);
+    c.reset();
+  });
+
+  it('stages only the new precise contact when a full wound book compacts', () => {
+    const { c, a, hit, data, frame, wound } = body();
+    const normal = hit.dir.clone().negate();
+    const shoot = (x: number) => {
+      const point = hit.point.clone().setX(x);
+      c.wound({ ...hit, point, surface: { point, normal, part: -1, mask: 1 } });
+    };
+    for (let i = 0; i < MAX_WOUNDS; i++) shoot(i * 0.005);
+    a.time.elapsed = 0.123;
+    shoot(-0.12);
+    const drawn = frame();
+    const last = wound + (MAX_WOUNDS - 1) * WOUND_TEXELS * 4;
+    for (let o = wound; o < last; o += WOUND_TEXELS * 4) expect(drawn[o + 7]).toBe(data[o + 7]);
+    expect(drawn[last + 7]).toBeLessThan(data[last + 7] / 2);
+    c.reset();
+  });
+
+  it('widens a merged cut from its old radius even when the centre moves', () => {
+    const { c, a, hit, data, frame, wound } = body();
+    c.wound(hit);
+    a.time.elapsed = 0.18;
+    c.wound({ ...hit, point: hit.point.clone().setX(0.01) });
+    expect(data[wound]).toBeGreaterThan(0);
+    expect(frame()[wound + 7]).toBeGreaterThan(hit.radius);
+    expect(frame()[wound + 7]).toBeLessThan(data[wound + 7]);
+    c.reset();
+  });
+
+  it('leaves distant shots and nonbullet cuts alone, including a blast on the same tick', () => {
+    const { c, hit, data, frame, wound } = body();
+    for (const lod of [1, 2]) {
+      c.setLod(lod);
+      c.wound(hit);
+      expect(frame()).toBe(data);
+      c.reset();
+    }
+    c.wound({ ...hit, family: Family.blunt });
+    expect(frame()).toBe(data);
+    c.reset();
+    c.wound(hit);
+    c.wound({ ...hit, point: hit.point.clone().setX(0.12), kind: WoundKind.crater, family: Family.blast });
+    const blast = wound + WOUND_TEXELS * 4 + 7;
+    expect(frame()[blast]).toBe(data[blast]);
+    c.setLod(1);
+    expect(frame()).toBe(data);
+    c.reset();
+  });
+
+  it('preserves the ordinary slow motion clock even when the mode changes mid-tick', () => {
+    const { c, a, hit, data, frame, wound } = body();
+    c.wound(hit);
+    expect(frame()[wound + 7]).toBeGreaterThan(0.001);
     a.time.slowmo = 0.2;
     c.wound({ ...hit, point: hit.point.clone().setX(0.12) });
     const next = wound + WOUND_TEXELS * 4 + 7;
