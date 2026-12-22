@@ -3,19 +3,27 @@
  * and its four modular runtime subsystems (`convoy.ts`, `airAndSquads.ts`, `setpieces.ts`, `saltbloods.ts`).
  */
 import type * as THREE from 'three';
+import type { OvertimeBossHud } from '../../ui/state';
 
 export type QuistOutcome = 'captured' | 'killed' | 'grenade_survived' | 'grenade_killed' | 'suicide';
 
 export interface ConvoyController {
+  /** The column rolling up to its start line, for the opening film. The player is not aboard yet. */
+  stageApproach?(): void;
   /** Build or reset the 3-truck ally-driven convoy and place at Approach start. */
   startApproach(): void;
   /** Transition the convoy into the slow Section 2 broadside shooting-gallery loop along the Wall. */
   startWallLoop(): void;
+  /** The wall sends more out of its side gates and the column speeds up: 1, then 2. */
+  surge?(stage: number): void;
   /** Halt convoy at the breached Main Gate and dismount the player on foot into the Warren. */
   dismountAtGate(): void;
   /** Drive convoy trucks through the rubble into the Plane forecourt for exfil pickup. */
   arriveForExfil(quistCaptured: boolean): void;
-  /** Begin high-speed desert exfil chase with pursuing bandit bikes & trucks. */
+  /**
+   * Begin the way out: raiders down the bypass and through the Warren, then the Brine Hauler over the dunes to the Needle's Eye.
+   * Signals `dr:hauler_out`, `dr:hauler_needle`, `dr:hauler_dead` and, when it is over, `dr:exfil_clear`.
+   */
   startExfilChase(quistCaptured: boolean): void;
   /** Unmount turret HUD and lock convoy into smooth scenic highway cruise for the ending cutscene. */
   enterEndingCruise?(): void;
@@ -27,6 +35,10 @@ export interface ConvoyController {
   spawnSideGateTruck(side: 'west' | 'east'): void;
   /** Spawn a wave of desert bandit bikes/trucks during Approach or Exfil. */
   spawnBanditWave(phase: 'approach' | 'exfil', count: number): void;
+  /** A death after the rig was met starts again at the gate. */
+  readonly resumesAtGate?: boolean;
+  /** The rig's bar for the HUD, while there is one to fight. */
+  readonly bossHud?: OvertimeBossHud | null;
   /** Returns true while the player is mounted on the middle truck's heavy gun. */
   isPlayerBoarded(): boolean;
   /** Current world position of the player's middle convoy truck. */

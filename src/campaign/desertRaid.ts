@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import type { Line } from '../enemies/commander/lines';
+import type { OvertimeBossHud } from '../ui/state';
 import type { Emplacement, Emplacements } from '../vehicles/emplacement';
 import { CARGO_PLANE, DESERT_Z, WARREN_MINIGUN } from '../world/map/desert/plan';
 import { DesertAirAndSquads } from './desert/airAndSquads';
@@ -33,12 +34,14 @@ import type { MissionRunner } from './runner';
 
 /** Every `dr.*` script call supported by `DesertRaid.call`. */
 export const DESERT_RAID_CALLS: ReadonlySet<string> = new Set([
+  'dr.approachStage',
   'dr.approachStart',
   'dr.escortStart',
   'dr.banditsApproach',
   'dr.wallLoop',
   'dr.sideTruckWest',
   'dr.sideTruckEast',
+  'dr.wallSurge',
   'dr.warthogGate',
   'dr.dropSquads',
   'dr.dismount',
@@ -132,6 +135,11 @@ export class DesertRaid {
 
   private get emplacements(): Emplacements | undefined {
     return (this.ctx.progression as unknown as CallinsAccess | undefined)?.callInsManager?.emplacements;
+  }
+
+  /** The Brine Hauler's bar, while it is on their tail. */
+  get bossHud(): OvertimeBossHud | null {
+    return this.convoy.bossHud ?? null;
   }
 
   ensureBuilt(): void {
@@ -300,6 +308,12 @@ export class DesertRaid {
   call(name: string, arg?: string): void {
     this.ensureBuilt();
     switch (name) {
+      case 'dr.approachStage':
+        this.quistCaptured = false;
+        this.quistOutcome = null;
+        this.convoy.stageApproach?.();
+        return;
+
       case 'dr.approachStart':
         this.quistCaptured = false;
         this.quistOutcome = null;
@@ -328,6 +342,10 @@ export class DesertRaid {
 
       case 'dr.sideTruckEast':
         this.convoy.spawnSideGateTruck('east');
+        return;
+
+      case 'dr.wallSurge':
+        this.convoy.surge?.(Number(arg) || 1);
         return;
 
       case 'dr.warthogGate':
@@ -402,7 +420,9 @@ export class DesertRaid {
         if (!this.setpieces.towerDropped) this.setpieces.triggerWaterTowerDrop();
         this.setpieces.clearSewerBeacon?.();
         this.convoy.arriveForExfil(this.quistCaptured);
-        if (this.quistCaptured) {
+        // Coming back at the gate after the rig, there is nobody to walk to the truck and nobody in the way.
+        if (this.convoy.resumesAtGate) this.setpieces.boardCapturedQuistToConvoy?.();
+        else if (this.quistCaptured) {
           this.emitOnce('dr:escort_active');
         }
         return;
@@ -412,8 +432,6 @@ export class DesertRaid {
         this.setpieces.boardCapturedQuistToConvoy?.();
         this.convoy.setQuistCaptured?.(this.quistCaptured);
         this.convoy.startExfilChase(this.quistCaptured);
-        const count = Number(arg);
-        this.convoy.spawnBanditWave('exfil', Number.isFinite(count) && count > 0 ? count : 6);
         return;
       }
 
@@ -516,12 +534,7 @@ export class DesertRaid {
       this.emitOnce('dr:exfil_boarded');
     }
 
-    if (this.phase === 'exfil_chase') {
-      const pos = this.convoy.getTruckPosition(_v);
-      if (pos.z >= DESERT_Z.wallLine + 34) {
-        this.emitOnce('dr:exfil_clear');
-      }
-    }
+    // The convoy says when the chase is over (`dr:exfil_clear`): it ends with the Brine Hauler, not with the gate.
   }
 
   // -----------------------------------------------------------------------------------------------

@@ -10,16 +10,21 @@ import {
   DESERT_Z,
   HIGH_TERRACES,
   MAIN_GATE,
+  NEEDLE_ARCH,
   PUMP_YARD,
   SALT_CAVE,
   WALL_TOWERS,
   WARREN_MINIGUN,
 } from '../../world/map/desert/plan';
+import { groundY } from '../../world/map/desert/land';
 import type { Cutscene, DoorDef, Mark, Zone } from '../types';
+
+/** A point this far above the sand. */
+const over = (x: number, up: number, z: number): [number, number, number] => [x, groundY(x, z) + up, z];
 
 export const MARKS: Readonly<Record<string, Mark>> = {
   // ---- 8 Section Checkpoints ----
-  approachStart: { at: [0, 0, DESERT_Z.approachStart], yaw: 0 },
+  approachStart: { at: over(0, 0.05, DESERT_Z.approachStart), yaw: 0 },
   wallGate: { at: [0, 0, DESERT_Z.convoyLoop], yaw: 0 },
   warrenStart: { at: [0, 0, DESERT_Z.warrenSouth + 2], yaw: 0 },
   pumpEntry: { at: [0, 0, DESERT_Z.pumpSouth + 2], yaw: 0 },
@@ -38,6 +43,7 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   },
 
   // ---- Objectives, Landmarks & Optional Minigun ----
+  needleArch: { at: over(NEEDLE_ARCH.x, 10, NEEDLE_ARCH.z), yaw: 0 },
   mainGateObj: { at: [MAIN_GATE.x, 3.2, MAIN_GATE.z], yaw: 0 },
   warrenMinigun: { at: [WARREN_MINIGUN.pos[0], WARREN_MINIGUN.pos[1], WARREN_MINIGUN.pos[2]], yaw: WARREN_MINIGUN.yaw },
   waterTowerObj: { at: [PUMP_YARD.towerBase[0], 4, PUMP_YARD.towerBase[2]], yaw: 0 },
@@ -185,27 +191,39 @@ export const DOORS: Readonly<Record<string, DoorDef>> = {
 
 export const ROUTES: Readonly<Record<string, readonly string[]>> = {};
 
-/** Brief dawn desert camera sweep toward Surplus and the crashed cargo plane on the horizon. */
+/**
+ * The column coming up to its start line, the road through the Needle's Eye with Surplus at the end of it, and the man at the far end.
+ * It is as long as most of TIAMAT's first line. Cameras stand on the sand they are over, and none goes under the arch.
+ */
 export const CUTSCENES: Readonly<Record<string, Cutscene>> = {
   opening: {
     shots: [
       {
-        from: [-28, 7.5, DESERT_Z.approachStart + 16],
-        to: [20, 10, DESERT_Z.approachMid + 24],
-        lookFrom: [0, 3, DESERT_Z.approachMid],
-        lookTo: [0, 8, DESERT_Z.wallLine],
+        from: over(-7.5, 1.5, 397),
+        to: over(-10, 2.2, 391),
+        lookFrom: over(1, 1.6, 424),
+        lookTo: over(0, 2, 402),
         seconds: 3.6,
-        fov: 56,
+        fov: 52,
         fadeIn: 0.7,
         caption: 'SURPLUS // DAWN RAID',
       },
       {
-        from: [30, 17, DESERT_Z.wallLine + 44],
-        to: [0, 12, DESERT_Z.approachStart - 12],
-        lookFrom: [0, 10, DESERT_Z.planeRamp],
-        lookTo: [0, 3.5, DESERT_Z.approachMid],
-        seconds: 3.2,
-        fov: 52,
+        from: over(30, 14, 412),
+        to: over(16, 21, 372),
+        lookFrom: over(NEEDLE_ARCH.x, 6, DESERT_Z.needle),
+        lookTo: [0, 5, DESERT_Z.wallLine],
+        seconds: 3.6,
+        fov: 50,
+        caption: 'THE NEEDLE\'S EYE // ONE ROAD IN',
+      },
+      {
+        from: over(36, 19, 134),
+        to: over(18, 15, 112),
+        lookFrom: [0, 9, DESERT_Z.planeRamp],
+        lookTo: [0, 5, DESERT_Z.warrenMid],
+        seconds: 3.4,
+        fov: 50,
         fadeOut: 0.35,
         caption: 'TARGET: HADREK QUIST — THE SALT KING',
       },

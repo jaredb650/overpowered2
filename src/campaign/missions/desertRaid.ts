@@ -5,20 +5,20 @@
  * against Hadrek Quist ("the Salt King").
  *
  * Eight full sections with checkpoints on every beat and Thermal Vision brain chip equipped:
- *   1. approach      — Dawn 3-truck convoy rollout on the Jackal .50-cal + 40mm turret, 4 manned lookout posts & 2 bandit bike/technical packs
- *   2. the_wall      — Slow broadside shooting gallery along the sturdier scrap wall, 16 elevated defenders on battlements & watchtowers, side-gate trucks, Warthog breach & dismount
+ *   1. approach      — Dawn 3-truck convoy rollout under the Needle's Eye and over the dunes, 4 lookout posts & raiders off every crest
+ *   2. the_wall      — Broadside pass along the scrap wall that hits back in three rising stages (battlements, side gates, everything), Warthog breach & dismount
  *   3. the_warren    — Multi-stage cut-your-own-way shantytown fight on foot (Wave 1 + Quist water-bounty Wave 2 horde) & optional rooftop Minigun
  *   4. pump_yard     — Fortified Pump Yard, Quist drops the 18.5 m Water Tower to flood & seal the street, 50 m dark Storm Sewer push with Thermal Vision & 3 ambush squads
  *   5. high_terraces — 3-tier vertical village ("The Perches") with watchtowers, stilted canvas tents & 21 enemies across y = 0 / 3.6 / 7.2
  *   6. salt_cave     — Subterranean sandstone cistern tunnels (y = -2.5) with timber mine-shoring & 14 cave elites
  *   7. the_plane     — Relocated northern Plane Canyon hull, 16 welded-armor guards, slammed bulkhead locks & Quist's goreable 5-outcome tail finale
- *   8. exfil         — Forecourt convoy arrival, live cuffed Quist escort (with stragglers & crush/shot handling), eastern canyon bypass chase & town-flattening ending cutscene
+ *   8. exfil         — Forecourt pickup, live cuffed Quist escort, running fight down the bypass canyon, the Brine Hauler over the dunes to the Needle's Eye & the town-flattening ending
  */
 import type { Loadout, Mission, Step } from '../types';
 import { LINES, REDEPLOY_LINES } from './desertRaid.lines';
 import { CUTSCENES, DOORS, MARKS, ROUTES, ZONES } from './desertRaid.places';
 
-const say = (key: string, opts: { wait?: boolean; now?: boolean; again?: boolean; within?: number } = {}): Step => ({
+const say = (key: string, opts: { wait?: boolean; now?: boolean; again?: boolean; within?: number; unless?: string } = {}): Step => ({
   do: 'say',
   line: `mission.desert_raid.${key}`,
   ...opts,
@@ -58,46 +58,39 @@ export const DESERT_RAID: Mission = {
         { do: 'music', state: 'easy' },
         { do: 'door', door: 'plane.door1', open: 1, seconds: 0 },
         { do: 'door', door: 'plane.door2', open: 1, seconds: 0 },
+        // The column rolls up to its start line under the film, and TIAMAT starts shouting over it.
+        { do: 'call', name: 'dr.approachStage' },
+        { do: 'call', name: 'dr.escortStart' },
+        say('tiamat.approach.start'),
         { do: 'cutscene', id: 'opening' },
         { do: 'banner', text: 'DESERT RAID', sub: 'SURPLUS // DAWN APPROACH' },
         { do: 'call', name: 'dr.approachStart' },
-        { do: 'call', name: 'dr.escortStart' },
         // 4 manned lookout posts across the dawn dunes (10 human lookouts total)
         { do: 'squad', tag: 'lookout_1', men: ['trooper', 'trooper', 'gunner'], at: 'lookoutPost1', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'lookout_2', men: ['trooper', 'sniper'], at: 'lookoutPost2', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'lookout_3', men: ['trooper', 'gunner', 'sniper'], at: 'lookoutPost3', orders: 'hold', ensure: true },
         { do: 'squad', tag: 'lookout_4', men: ['trooper', 'gunner'], at: 'lookoutPost4', orders: 'hold', ensure: true },
-        say('tiamat.approach.start'),
-        say('council.approach.scold'),
-        say('tiamat.approach.defiant'),
+        // The raiders come with the road (`APPROACH_EVENTS` in desert/convoy.ts), and so do these.
+        say('radio.approach.lookouts'),
+        say('quist.approach.warn'),
         { do: 'objective', id: 'approach_surplus', text: 'Ride the convoy across the dunes to Surplus', at: 'mainGateObj' },
         { do: 'hint', text: 'You man the Jackal technical turret — LMB fire, RMB zoom, hold [R] to switch between .50-cal HMG and 40mm grenades. Shred Saltblood lookouts, motos, quads, and technicals!', seconds: 8 },
-        { do: 'until', when: { any: [{ signal: 'dr:approach_done' }, { zone: 'wallFront' }] } },
+        { do: 'until', when: { any: [{ signal: 'dr:approach_done' }, { after: 60 }] } },
         { do: 'done', id: 'approach_surplus' },
         { do: 'goto', beat: 'the_wall' },
       ],
       cues: [
         {
-          when: { after: 2.5 },
+          // The second pack comes off the crest beyond the Needle's Eye, and one of them from behind.
+          when: { signal: 'dr:second_pack' },
+          run: [say('radio.approach.bikes', { within: 6 })],
+        },
+        {
+          when: { signal: 'dr:town_sighted' },
           run: [
-            { do: 'call', name: 'dr.banditsApproach', arg: '4' },
-            say('radio.approach.lookouts'),
+            say('tiamat.approach.horizon'),
+            { do: 'banner', text: 'SURPLUS', sub: 'THE SALT KING AT HOME' },
           ],
-        },
-        {
-          when: { after: 8.5 },
-          run: [
-            { do: 'call', name: 'dr.banditsApproach', arg: '5' },
-            say('radio.approach.bikes'),
-          ],
-        },
-        {
-          when: { after: 12 },
-          run: [say('quist.approach.warn')],
-        },
-        {
-          when: { after: 18 },
-          run: [say('tiamat.approach.horizon')],
         },
       ],
     },
@@ -129,21 +122,27 @@ export const DESERT_RAID: Mission = {
         say('tiamat.wall.broadside'),
         { do: 'objective', id: 'shred_wall', text: 'Tear apart the outer wall, watchtowers & Saltblood defenders', at: 'mainGateObj' },
         { do: 'hint', text: 'Hammer the scrap wall with LMB .50-cal HMG, RMB zoom, and hold [R] to switch to 40mm grenades — blast holes through panels, drop watchtowers by their legs, and clear the battlements!', seconds: 8 },
+        // 1: the battlements. The west gate opens at 9 s and the east at 15 (the cues).
         {
           do: 'until',
           when: {
             any: [
-              { signal: 'dr:wall_shredded' },
               { cleared: ['wall_west_top', 'wall_center_top', 'wall_east_top', 'wall_towers_w', 'wall_towers_e'] },
-              { after: 30 },
+              { after: 22 },
             ],
           },
         },
+        // 2: quads out of both gates, and new men up on the walkway where the first ones fell.
+        { do: 'call', name: 'dr.wallSurge', arg: '1' },
+        { do: 'squad', tag: 'wall_reserve', men: ['gunner', 'trooper', 'gunner', 'trooper'], at: 'wallCenterTop', orders: 'hold', ensure: true },
+        { do: 'until', when: { any: [{ signal: 'dr:wall_shredded' }, { after: 14 }] } },
+        // 3: everything they have left. TIAMAT has had enough of the gate.
+        { do: 'call', name: 'dr.wallSurge', arg: '2' },
         { do: 'done', id: 'shred_wall' },
-        say('quist.wall.gate', { wait: true }),
+        { do: 'objective', id: 'breach_gate', text: 'Hold them off the convoy until the Warthog reaches the Bulldozer Gate', at: 'mainGateObj' },
+        say('quist.wall.gate'),
         say('tiamat.wall.warthog'),
-        say('radio.wall.warthog'),
-        { do: 'objective', id: 'breach_gate', text: 'Warthog gun run inbound on the Bulldozer Gate', at: 'mainGateObj' },
+        say('radio.wall.warthog', { wait: true }),
         { do: 'call', name: 'dr.warthogGate' },
         { do: 'until', when: { any: [{ signal: 'dr:gate_breached' }, { after: 12 }] } },
         { do: 'done', id: 'breach_gate' },
@@ -155,15 +154,18 @@ export const DESERT_RAID: Mission = {
       ],
       cues: [
         {
-          when: { after: 5 },
+          when: { after: 9 },
           run: [
-            say('quist.wall.trucks'),
             { do: 'call', name: 'dr.sideTruckWest' },
-            say('radio.wall.sidegates'),
+            say('quist.wall.trucks'),
+            say('radio.wall.sidegates', { within: 12 }),
+            // The Council has been listening to all of this. Only if there is still a wall to talk over.
+            say('council.approach.scold', { unless: 'dr:wall_shredded' }),
+            say('tiamat.approach.defiant', { unless: 'dr:wall_shredded' }),
           ],
         },
         {
-          when: { after: 11 },
+          when: { after: 15 },
           run: [
             { do: 'call', name: 'dr.sideTruckEast' },
           ],
@@ -187,6 +189,7 @@ export const DESERT_RAID: Mission = {
         { do: 'sweep', tag: 'wall_east_top' },
         { do: 'sweep', tag: 'wall_towers_w' },
         { do: 'sweep', tag: 'wall_towers_e' },
+        { do: 'sweep', tag: 'wall_reserve' },
         { do: 'banner', text: 'THE WARREN', sub: 'SHANTYTOWN // CUT YOUR OWN WAY' },
         { do: 'call', name: 'dr.warrenStart', arg: 'warrenMinigun' },
         { do: 'drop', item: 'ammo', at: 'warrenDropAmmo' },
@@ -540,21 +543,25 @@ export const DESERT_RAID: Mission = {
         say('radio.exfil.arrive'),
         say('tiamat.exfil.board'),
         { do: 'objective', id: 'board_convoy', text: 'Board the middle convoy truck in the forecourt', at: 'exfilPickup' },
-        { do: 'hint', text: 'Press {interact} at the middle Jackal technical to mount the roof turret and break out!', seconds: 8 },
+        { do: 'hint', text: 'The trucks are coming in off the bypass. Walk up to the middle one, or press {interact} beside it, to take the gun.', seconds: 6 },
         { do: 'until', when: { signal: 'dr:exfil_boarded' } },
         { do: 'done', id: 'board_convoy' },
         { do: 'sweep', tag: 'exfil_stragglers' },
-        { do: 'call', name: 'dr.exfilChase', arg: '6' },
+        { do: 'call', name: 'dr.exfilChase' },
         say('radio.exfil.chase', { now: true }),
         { do: 'objective', id: 'escape_surplus', text: 'Fight off pursuing Saltbloods down the bypass canyon road' },
-        { do: 'until', when: { signal: 'dr:exfil_clear' } },
+        // It ends with the Brine Hauler. The convoy always gets there: the time limit is only for a run that has gone wrong.
+        { do: 'until', when: { any: [{ signal: 'dr:exfil_clear' }, { after: 240 }] } },
         { do: 'done', id: 'escape_surplus' },
+        { do: 'done', id: 'kill_hauler' },
+        { do: 'done', id: 'drop_arch' },
+        { do: 'music', state: 'menu' },
         say('tiamat.exfil.airstrike', { now: true }),
         say('radio.exfil.strikes'),
+        { do: 'call', name: 'dr.endingCutscene' },
         say('council.exfil.scold'),
         say('tiamat.exfil.defiant'),
-        { do: 'call', name: 'dr.endingCutscene' },
-        { do: 'until', when: { any: [{ signal: 'dr:ending_done' }, { after: 20 }] } },
+        { do: 'until', when: { any: [{ signal: 'dr:ending_done' }, { after: 60 }] } },
         { do: 'wait', seconds: 0.25 },
         { do: 'finish' },
       ],
@@ -565,6 +572,31 @@ export const DESERT_RAID: Mission = {
             say('tiamat.escort.start'),
             { do: 'squad', tag: 'exfil_stragglers', men: ['trooper', 'trooper', 'gunner', 'riot', 'gunner'], at: 'exfilStragglers', ensure: true },
             { do: 'hint', text: 'Escort cuffed Quist from the tail to the middle truck — watch for falling scrap and Saltblood stragglers!', seconds: 9 },
+          ],
+        },
+        {
+          when: { signal: 'dr:hauler_out' },
+          run: [
+            { do: 'done', id: 'escape_surplus' },
+            { do: 'banner', text: 'THE BRINE HAULER', sub: 'QUIST\'S WAR RIG // ON YOUR TAIL' },
+            { do: 'objective', id: 'kill_hauler', text: 'Take the Brine Hauler apart: tyres, tubes, blade, cab' },
+            { do: 'hint', text: 'It warns before it hits. Tyres or grille break a charge, the lit tubes blow up in their rack, the blade digs its own nose in.', seconds: 9 },
+            say('radio.approach.bikes', { again: true, within: 14 }),
+          ],
+        },
+        {
+          when: { signal: 'dr:hauler_needle' },
+          run: [
+            { do: 'done', id: 'kill_hauler' },
+            { do: 'objective', id: 'drop_arch', text: 'Bring the Needle\'s Eye down on the rig', at: 'needleArch' },
+            { do: 'hint', text: 'It is lining up for one last run. Hold [R] for grenades and shoot the arch.', seconds: 6 },
+          ],
+        },
+        {
+          when: { signal: 'dr:hauler_dead' },
+          run: [
+            { do: 'done', id: 'kill_hauler' },
+            { do: 'done', id: 'drop_arch' },
           ],
         },
         {
