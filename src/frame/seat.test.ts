@@ -42,11 +42,17 @@ const underfoot = vi.fn(() => false);
 const vehicleKick = vi.fn(() => 1);
 const played: string[] = [];
 const log = { parked: [] as { feet: THREE.Vector3; exposed: boolean }[], carried: [] as THREE.Vector3[], unparked: 0, teleported: 0 };
+const camera = new THREE.PerspectiveCamera(84, 1.6, 0.05, 2000);
+const viewScene = new THREE.Scene();
+const hooks = new Map<string, () => void>();
+let heldView: unknown;
+let holstered = false;
 const player = {
+  parked: false, boardingFrame: false,
   position: new THREE.Vector3(), alive: true, sensitivity: 0.002, lookScale: 1, invertY: false, grounded: true,
   interceptor: null as ((d: PlayerDamage) => boolean) | null,
-  park: (feet: THREE.Vector3, exposed = false) => log.parked.push({ feet: feet.clone(), exposed }),
-  unpark: () => log.unparked++,
+  park: (feet: THREE.Vector3, exposed = false) => { player.parked = true; log.parked.push({ feet: feet.clone(), exposed }); },
+  unpark: () => { player.parked = false; log.unparked++; },
   carry: (feet: THREE.Vector3) => log.carried.push(feet.clone()),
   teleport: (at: THREE.Vector3) => {
     player.position.copy(at);
@@ -60,7 +66,8 @@ beforeAll(async () => {
   physics.flushQueries();
   const ctx = stub<Ctx>({
     physics,
-    camera: { movementMotion: 1 },
+    camera: { movementMotion: 1, setSeat: (v: unknown) => { heldView = v; } },
+    weapons: { setHolstered: (b: boolean) => { holstered = b; } },
     time: { dt: DT },
     campaign,
     audio: { play: (id: string) => played.push(id) },
@@ -69,13 +76,13 @@ beforeAll(async () => {
       frameLook: look, isDown: (a: string) => keys.down.has(a), pressed: (a: string) => keys.pressed.has(a), labelFor: (a: string) => labels[a] ?? a,
     },
     render: {
-      scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(84, 1.6, 0.05, 2000), materials: { patch: (m: THREE.Material) => m },
+      scene: new THREE.Scene(), camera, viewScene, materials: { patch: (m: THREE.Material) => m },
       renderer: { domElement: { clientHeight: 900, style: {} } },
     },
     world: { bounds: new THREE.Box3(new THREE.Vector3(-100, -1, -100), new THREE.Vector3(100, 30, 100)), nav: { nearest: () => false } },
     progression: { driveables: { crushUnderTracks: underfoot, frameKick: vehicleKick } },
     enemies: { alive: contacts, query: () => 0, vehicles: null },
-    events: { on: () => () => undefined },
+    events: { on: (event: string, cb: () => void) => { hooks.set(event, cb); return () => {}; } },
   });
   rig = {
     seat: null, get occupied() { return rig.seat !== null; },
@@ -86,6 +93,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   frame.clear();
+  player.alive = true;
+  camera.position.set(0, 1.62, 4.5);
   played.length = 0;
   campaign.runner.mission.id = '';
   contacts.length = 0;
@@ -101,6 +110,76 @@ beforeEach(() => {
 const frames = (n: number) => {
   for (let i = 0; i < n; i++) frame.update(DT);
 };
+
+describe('rear hatch', () => {
+  it('skips direct starts, stages the plates on deploy, seals on entry and bursts open on launch', () => {
+    const hatch = frame.hatch.body.hatch;
+    expect(frame.occupied).toBe(true);
+    expect(hatch.progress).toBe(0);
+    frame.deploy(new THREE.Vector3(), 0);
+    frames(11);
+    expect(hatch.cheeks[1]!.position.x).toBeGreaterThan(1);
+    expect(hatch.step.rotation.x).toBe(0);
+    frames(32);
+    expect(hatch.progress).toBe(1);
+    expect(hatch.step.rotation.x).toBeCloseTo(Math.PI / 2);
+    frame.enter();
+    frames(28);
+    expect(player.boardingFrame && frame.claimsInteract && holstered).toBe(true);
+    expect(hatch.progress).toBe(1);
+    frames(31);
+    expect(hatch.progress).toBeLessThan(1);
+    expect(frame.occupied).toBe(false);
+    frames(12);
+    expect(frame.occupied).toBe(true);
+    expect(hatch.progress).toBe(0);
+    frame.leave();
+    expect(hatch.progress).toBeGreaterThan(0);
+    frames(37);
+    expect(hatch.progress).toBe(1);
+    frame.enter();
+    frames(72);
+    expect(frame.occupied).toBe(true);
+    expect(hatch.progress).toBe(0);
+  });
+
+  it.each(['death', 'destroy', 'clear', 'mission end'])('releases hands, view and controls on %s', reason => {
+    frame.deploy(new THREE.Vector3(), 0);
+    frame.enter();
+    frames(55);
+    expect(heldView).toBeTruthy();
+    expect(viewScene.children).toHaveLength(1);
+    expect(player.parked && player.boardingFrame && holstered).toBe(true);
+    if (reason === 'death') { player.alive = false; frames(1); }
+    if (reason === 'destroy') frame.destroy();
+    if (reason === 'clear') frame.clear();
+    if (reason === 'mission end') hooks.get('campaign:complete')!();
+    expect(player.parked || player.boardingFrame || holstered).toBe(false);
+    expect(frame.occupied || frame.claimsInteract).toBe(false);
+    expect(heldView).toBeNull();
+    expect(viewScene.children).toHaveLength(0);
+    player.alive = true;
+    if (!frame.deployed) frame.deploy(new THREE.Vector3(), 0);
+    frame.enter();
+    frames(72);
+    expect(frame.occupied).toBe(true);
+  });
+
+  it('can board from the front in place when the step is against a wall', () => {
+    const wall = physics.addStaticBox(new THREE.Vector3(30, 3, 3.55), new THREE.Vector3(7, 3, 0.3), null, 'concrete');
+    physics.flushQueries();
+    try {
+      frame.deploy(new THREE.Vector3(30, 0, 0), 0);
+      player.position.set(30, 0, -4);
+      camera.position.set(30, 1.62, -4);
+      frame.enter();
+      frames(18);
+      expect((heldView as { position: THREE.Vector3 }).position).toEqual(camera.position);
+      frames(12);
+      expect(frame.occupied).toBe(true);
+    } finally { physics.world.removeCollider(wall, true); }
+  });
+});
 
 describe('mech duels', () => {
   it('blocks a second stagger during recovery, and ignores ordinary infantry fire for strain', () => {
@@ -302,6 +381,7 @@ describe('boarding', () => {
     expect(played.filter(id => id === 'frame_link')).toHaveLength(1);
     frame.leave();
     frame.enter();
+    for (let i = 0; i < 90 && !frame.occupied; i++) frame.update(DT);
     expect(rig.seat!.frameHud!.boot).toBe(0);
     expect(rig.seat!.frameHud!.hp).toBe(Math.ceil(damaged));
     expect(rig.seat!.frameHud!.display).toBe(0);
@@ -347,6 +427,8 @@ describe('boarding', () => {
     keys.pressed.add('interact');
     frames(1);
     keys.pressed.clear();
+    expect(online).toBe(false);
+    for (let i = 0; i < 90 && !frame.occupied; i++) frame.update(DT);
     expect(online && frame.occupied).toBe(true);
     expect(frame.claimsInteract).toBe(false);
     const hit = () => player.interceptor!({ amount: 500, type: 'bullet', source: 'test' });
@@ -610,6 +692,7 @@ describe('the way out and re-boarding', () => {
     expect(frame.walker.speed).toBeGreaterThan(0);
     expect(frame.walker.speed).toBeLessThan(releaseSpeed);
     frame.enter();
+    for (let i = 0; i < 90 && !frame.occupied; i++) frame.update(DT);
     frames(12);
     expect(frame.walker.charging).toBe(0);
     frames(45);
@@ -618,7 +701,7 @@ describe('the way out and re-boarding', () => {
     expect(frame.walker.charging).toBe(0);
   });
 
-  it('E disembarks cleanly beside the parked mech and E beside it climbs back in with health preserved', () => {
+  it('E launches the pilot and E beside the parked mech climbs back in with health preserved', () => {
     // Take some hull damage first so we can verify persistence across exit/re-board.
     player.interceptor!({ amount: 500, type: 'explosive', source: 'rocket' });
     const damagedHp = frame.health;
@@ -634,11 +717,14 @@ describe('the way out and re-boarding', () => {
     expect(log.unparked).toBe(1);
     expect(log.teleported).toBe(1);
     expect(player.interceptor).toBeNull();
-    // Advance past guard and press E beside the parked mech to climb back in.
+    // Put the stub at the end of the ballistic arc.
+    player.position.set(0, 0, 4.5);
     frames(20);
     keys.pressed.add('interact');
     frames(1);
     keys.pressed.clear();
+    expect(frame.occupied).toBe(false);
+    frames(80);
     expect(frame.occupied).toBe(true);
     expect(frame.health).toBe(damagedHp);
     expect(player.interceptor).not.toBeNull();
@@ -663,7 +749,7 @@ describe('the way out and re-boarding', () => {
     expect(player.interceptor).toBeNull();
   });
 
-  it('leaves by a script with the body put down beside it, keeping the Frame parked', () => {
+  it('leaves by a script with the body launched, keeping the Frame parked', () => {
     frame.leave();
     expect(frame.occupied).toBe(false);
     expect(frame.deployed).toBe(true);

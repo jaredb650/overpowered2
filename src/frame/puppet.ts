@@ -36,6 +36,7 @@ import { PLASMA_SWORD } from './arms/sword';
 import type { ArmStrike } from './strike';
 import { ARM_REGISTRY, dispatchArmRemoteNews } from './arms/registry';
 import type { Arm, ArmRemoteState } from './arms/types';
+import { HatchDrive } from './hatch';
 import { StandIn } from './cockpit';
 import { FRAME } from './data';
 import { dispatchExpansionRemoteNews } from './expansions/registry';
@@ -46,7 +47,7 @@ import {
 import { FrameWreckage } from './wreckage';
 import { resolvePalette } from './models/palette';
 import {
-  MECH_AIRBORNE, MECH_CHARGING, MECH_REDLINE, MECH_STOMP,
+  MECH_KNEEL, MECH_CLOSING, MECH_AIRBORNE, MECH_CHARGING, MECH_REDLINE, MECH_STOMP,
   MECH_FIRING, MECH_FIRING_RIGHT, MECH_FLYING, MECH_HOVER, MECH_JET_MODE, MECH_JETS, MECH_PARKED, MECH_TREADS,
 } from './seat';
 import { dispatchShoulderRemoteNews } from './shoulders/registry';
@@ -91,6 +92,8 @@ export class FramePuppet implements DroppedFrame {
   /** Live on the map (either piloted or parked empty). */
   deployed = false;
   private readonly body: StandIn;
+  readonly hatch: HatchDrive;
+  private burst = false;
   private readonly wreckage: FrameWreckage;
   private readonly rack: ArmRack;
   /** What each arm carries, from the pilot's last pose. */
@@ -130,6 +133,7 @@ export class FramePuppet implements DroppedFrame {
   constructor(private readonly ctx: Ctx, materials: ModelMaterials) {
     const { scene } = ctx.render;
     this.body = new StandIn(materials, scene);
+    this.hatch = new HatchDrive(ctx, this.body);
     this.wreckage = new FrameWreckage(ctx, materials);
     this.rack = new ArmRack(materials, scene, [['left', 'rotary'], ['right', 'cannon40']]);
     this.rounds = new Ac130Rounds(ctx, materials, 'frame');
@@ -208,6 +212,7 @@ export class FramePuppet implements DroppedFrame {
     this.wearKit(values);
     this.quiet = 0;
     const parked = ((values[12]! | 0) & MECH_PARKED) !== 0;
+    if (this.occupied && parked) this.burst = true;
     this.occupied = !parked;
     if (this.deployed) {
       if (parked) this.silence();
@@ -353,6 +358,8 @@ export class FramePuppet implements DroppedFrame {
   }
 
   private empty(): void {
+    this.hatch.reset();
+    this.burst = false;
     this.deployed = false;
     this.occupied = false;
     this.flags = 0;
@@ -417,11 +424,15 @@ export class FramePuppet implements DroppedFrame {
     const airborne = !!(this.flags & MECH_AIRBORNE) || jets || flying || hover;
     const charging = !!(this.flags & MECH_CHARGING);
 
+    this.body.setPoseState(this.flags & MECH_KNEEL ? 1 : 0, 0, 0, 0, false);
     this.body.pose(feet, this.legYaw, this.viewYaw, this.stride, this.walk, this.dip, this.sway, false, _eye, {
       parked, jets, flying, jetMode, hover, hoverHeight: this.hoverHeight, treads, dt,
       airborne, charging, stomping: !!(this.flags & MECH_STOMP), redline: this.flags & MECH_REDLINE ? 1 : 0,
       deferGear: !parked,
     });
+    this.hatch.move(parked && !(this.flags & MECH_CLOSING), this.burst);
+    this.burst = false;
+    this.hatch.tick(dt);
     if (parked) {
       for (const [gun, place] of this.armPlaces()) {
         this.body.place(place, _pivot);
