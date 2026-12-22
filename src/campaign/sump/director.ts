@@ -34,6 +34,7 @@ import type { Ctx } from '../../core/contracts';
 import type { KillEvent } from '../../core/gameplay';
 import { SumpTargets } from './bosses/targets';
 import { KettleFight } from './bosses/remainder/live';
+import { LipFilm } from './bosses/lip/film';
 import { mountLipBoss } from './bosses/lip/live';
 import { mountMisprint } from './bosses/misprint/live';
 import { onExtractionRamp, SumpExtraction } from './extraction';
@@ -337,7 +338,8 @@ export class SumpDirector {
   private boarded = false;
   private extraction: SumpExtraction | null = null;
   private lipRig: ReturnType<typeof mountLipBoss> | null = null;
-  private lipDuelist: number | null = null;
+  private lipDuelist: Enemy | null = null;
+  private readonly lipFilm: LipFilm;
   private misprintRig: ReturnType<typeof mountMisprint> | null = null;
 
   private hoist: BlackoutHoist | null = null;
@@ -396,6 +398,13 @@ export class SumpDirector {
     options: SumpDirectorOptions = {},
   ) {
     this.options = options;
+    this.lipFilm = new LipFilm(ctx, {
+      sector: () => this._tiamatSector,
+      borer: () => (this.lipRig && this.lipDuelist ? { enemy: this.lipDuelist, rig: this.lipRig } : null),
+      squad: () => this.options.squad ?? [],
+      signal: name => this.runner.signal(name),
+      speaking: () => this.runner.host.isSpeaking?.() ?? false,
+    });
     this.transitionFn = options.transitionFn ?? transitionToSumpPart;
     this.fallbackRipDuration = Math.max(0.05, options.fallbackRipDuration ?? 1.2);
 
@@ -671,6 +680,8 @@ export class SumpDirector {
           return this.handleTiamatRampFarewell();
         }
         return this.handleTiamatHoldEastRim(arg);
+      case SUMP_EXTRA_CALLS.lipDuel:
+        return this.handleLipDuel();
       case SUMP_EXTRA_CALLS.tiamatRampFarewell:
         return this.handleTiamatRampFarewell();
       case SUMP_EXTRA_CALLS.tiamatExfilWave:
@@ -742,7 +753,9 @@ export class SumpDirector {
 
     // 2. Part 1 (`sump_rim`): Slurry Trench boundary enforcement, friendly gun trucks & TIAMAT sector
     this.lipRig?.update(dt);
-    if (this._rimFleet) {
+    if (this._liveAutoTiamat) this.lipFilm.update(dt);
+    // The gun trucks hold their fire for the Lip's film.
+    if (this._rimFleet && !this.lipFilm.running) {
       this._rimFleet.update(dt);
     }
     const playerActor = this.getPlayerSlurryActor();
@@ -829,6 +842,7 @@ export class SumpDirector {
   clear(): void {
     this._fallbackLeapTimer = null;
     this._rimJuggRipCompleted = false;
+    this.lipFilm.clear();
     if (this._liveAutoTiamat && this._tiamatSector?.tiamat.deployed) {
       this._tiamatSector.tiamat.dismiss(true);
     }
@@ -930,31 +944,21 @@ export class SumpDirector {
   }
 
   private handleTiamatLeapRipJugg(): boolean {
-    if (this._tiamatSector) {
-      const jugg = this.options.findJuggernaut?.() ?? this.findLiveJuggernautForRip();
-      if (this._liveAutoTiamat) {
-        this._tiamatSector.triggerOrbitalDropRip(jugg, {
-          ctx: this.ctx,
-          onSignal: (signal) => {
-            if (signal === SUMP_SIGNALS.tiamatRipDone) {
-              this._rimJuggRipCompleted = true;
-            }
-            this.runner.signal(signal);
-          },
-        });
-      } else {
-        if (!this._tiamatSector.tiamat.deployed) {
-          this._tiamatSector.startEastHold({ deployIfNeeded: true });
-        }
-        this._tiamatSector.triggerLeapJuggernaut(jugg, {
-          onSignal: (signal) => {
-            if (signal === SUMP_SIGNALS.tiamatRipDone) {
-              this._rimJuggRipCompleted = true;
-            }
-            this.runner.signal(signal);
-          },
-        });
+    if (this._tiamatSector && this._liveAutoTiamat) {
+      this.lipFilm.start();
+      this._tiamatMode = this._tiamatSector.currentMode;
+    } else if (this._tiamatSector) {
+      if (!this._tiamatSector.tiamat.deployed) {
+        this._tiamatSector.startEastHold({ deployIfNeeded: true });
       }
+      this._tiamatSector.triggerLeapJuggernaut(this.options.findJuggernaut?.() ?? null, {
+        onSignal: (signal) => {
+          if (signal === SUMP_SIGNALS.tiamatRipDone) {
+            this._rimJuggRipCompleted = true;
+          }
+          this.runner.signal(signal);
+        },
+      });
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       this._tiamatMode = 'leap_juggernaut';
@@ -963,8 +967,18 @@ export class SumpDirector {
     return true;
   }
 
+  /** The duel at the Lip: whatever came before it, one Juggernaut is in halves and TIAMAT stands by with his fire held. */
+  private handleLipDuel(): boolean {
+    this._fallbackLeapTimer = null;
+    this._rimJuggRipCompleted = true;
+    if (this._liveAutoTiamat) this.lipFilm.settle();
+    if (this._tiamatSector) this._tiamatMode = this._tiamatSector.currentMode;
+    return true;
+  }
+
   private handleTiamatRampFarewell(): boolean {
     this._fallbackLeapTimer = null;
+    this.lipFilm.unmute();
     this._rimJuggRipCompleted = true;
     if (this._tiamatSector) {
       if (this._liveAutoTiamat) {
@@ -1627,27 +1641,6 @@ export class SumpDirector {
     return prog?.callInsManager?.tiamat ?? null;
   }
 
-  private findLiveJuggernautForRip(): Enemy | null {
-    const alive = (this.ctx?.enemies as unknown as { alive?: readonly Enemy[] } | undefined)?.alive;
-    if (!alive || alive.length === 0) return null;
-    const juggs = alive.filter((e) => e.alive && e.id === 'juggernaut' && e.uid !== this.lipDuelist);
-    if (juggs.length === 0) return null;
-    if (juggs.length === 1) return juggs[0]!;
-    // Prefer the Juggernaut closest to `tiamat_leap_target` (Juggernaut #2) so the player keeps Juggernaut #1.
-    const tx = TIAMAT_SECTOR_CONFIG.leapTarget[0];
-    const tz = TIAMAT_SECTOR_CONFIG.leapTarget[2];
-    let best = juggs[juggs.length - 1]!;
-    let bestD = Infinity;
-    for (const j of juggs) {
-      const d = Math.hypot(j.position.x - tx, j.position.z - tz);
-      if (d < bestD) {
-        bestD = d;
-        best = j;
-      }
-    }
-    return best;
-  }
-
   private bindChainEvents(): void {
     this.unbindChainEvents();
     const events = this.ctx?.events as
@@ -1658,10 +1651,14 @@ export class SumpDirector {
     const offSpawn = events.on('enemy:spawned', (payload) => {
       const enemy = (payload as { enemy?: Enemy } | undefined)?.enemy;
       if (!enemy) return;
-      if (enemy.id === 'juggernaut' && this.runner.beat?.id === 'lip_juggernaut' && !this.lipRig) {
-        enemy.displayName = 'The Borer';
-        this.lipDuelist = enemy.uid;
-        this.lipRig = mountLipBoss(this.ctx, enemy);
+      const beat = this.runner.beat?.id;
+      if (enemy.id === 'juggernaut' && (beat === SUMP_SECTIONS.lipJuggernaut || beat === SUMP_SECTIONS.lipDuel)) {
+        if (!this.lipRig) {
+          enemy.displayName = 'The Borer';
+          this.lipDuelist = enemy;
+          this.lipRig = mountLipBoss(this.ctx, enemy);
+        }
+        if (beat === SUMP_SECTIONS.lipJuggernaut) this.lipFilm.guard(enemy);
       } else if (enemy.id === 'damaged_titan') {
         enemy.groundY = PRESS.floorY;
         this.handleDamagedTitanDrop();

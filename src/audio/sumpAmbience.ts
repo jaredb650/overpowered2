@@ -60,7 +60,7 @@ export const sumpZones: Record<string, Scene> = {
   bore: open, rim: sky,
 };
 export const sumpSections: Record<SumpSectionId, Scene> = {
-  [S.briefing]: sky, [S.flyin]: sky, [S.line]: yard, [S.spoil]: trench, [S.lipJuggernaut]: lip, [S.haulRamp]: ramp,
+  [S.briefing]: sky, [S.flyin]: sky, [S.line]: yard, [S.spoil]: trench, [S.lipJuggernaut]: lip, [S.lipDuel]: lip, [S.haulRamp]: ramp,
   [S.intakeLock]: sort, [S.receivingHall]: hall, [S.vatGallery]: gallery, [S.vatBreach]: breach, [S.dropShaft]: drop,
   [S.flareLine]: flare, [S.abattoirBridge]: bridge, [S.tallowBlackout]: line, [S.theCage]: booth, [S.pressHall]: press,
   [S.throatDescent]: throat, [S.remainderBoss]: kettle, [S.seraphimHack]: override, [S.extraction]: rescue,

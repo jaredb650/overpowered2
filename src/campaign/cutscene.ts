@@ -19,6 +19,10 @@ import type { Cutscene, Mark, Shot } from './types';
 const SKIP_AFTER = 0.5;
 /** Seconds up from black once a film has handed back. */
 const LIFT_SECONDS = 0.9;
+/** How much of a nearby shake reaches the film's camera, unless the shot says otherwise. */
+const SHAKE = 0.4;
+/** The longest a shot waits past its end for its line. */
+const HOLD_MOST = 5;
 const STILL: LocomotionInput = { speed: 0, moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, grounded: true };
 
 const _eye = new THREE.Vector3();
@@ -27,7 +31,7 @@ const _b = new THREE.Vector3();
 const _to = new THREE.Vector3();
 
 export class CutscenePlayer {
-  private readonly view: SeatView = { position: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, shake: 0.4 };
+  private readonly view: SeatView = { position: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, shake: SHAKE };
   private scene: Cutscene | null = null;
   private index = 0;
   private clock = 0;
@@ -50,8 +54,11 @@ export class CutscenePlayer {
   }
 
   private setViewVisible(visible: boolean): void {
-    const viewScene = this.ctx.render?.viewScene;
+    const { viewScene, scene } = this.ctx.render ?? {};
     if (viewScene) viewScene.visible = visible;
+    // The light that says "a pickup is here" is for a player on his feet.
+    const columns = scene?.getObjectByName?.('pickup-columns');
+    if (columns) columns.visible = visible;
   }
 
   /** `from`: seconds into it, for a co-op player who arrives while it runs. Past its end, it is over at once. */
@@ -132,6 +139,7 @@ export class CutscenePlayer {
   private cut(): void {
     const shot = this.scene!.shots[this.index]!;
     this.outpost?.cut(shot.outpost);
+    this.view.shake = shot.shake ?? SHAKE;
     this.ctx.camera.setZoom(shot.fov ?? null);
     this.ui.caption(shot.caption ?? '');
   }
@@ -183,7 +191,9 @@ export class CutscenePlayer {
       return;
     }
     while (this.clock >= scene.shots[this.index]!.seconds) {
-      this.clock -= scene.shots[this.index]!.seconds;
+      const { seconds, untilSpoken } = scene.shots[this.index]!;
+      if (untilSpoken && this.clock < seconds + HOLD_MOST && this.ui.isSpeaking()) break;
+      this.clock = untilSpoken ? 0 : this.clock - seconds;
       if (++this.index >= scene.shots.length) {
         this.stop(false);
         return;

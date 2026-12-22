@@ -2544,14 +2544,15 @@ export class DamageModel {
       _n.copy(d.dir);
       if (_n.lengthSq() < 1e-4) _n.set(1, 0, 0);
       else _n.normalize();
-      _ripVel.set(_n.x * 16, 6.2, _n.z * 16);
+      const pull = d.ripPull ?? 1;
+      _ripVel.set(_n.x * 16 * pull, 6.2, _n.z * 16 * pull);
       ctx.gore.sever(e.char, 'abdomen', d, _ripVel);
       ctx.audio.play('gib_squelch', { position: d.point, volume: 1.0, pitch: 0.78 });
       // Seed opposite velocity onto the remaining lower half (hips & legs) before ragdolling it away.
-      e.velocity.set(-_n.x * 13, 0, -_n.z * 13);
+      e.velocity.set(-_n.x * 13 * pull, 0, -_n.z * 13 * pull);
       e.verticalSpeed = 4.6;
       e.airborne = true;
-      this.ragdoll(e, d, force, undefined, true);
+      this.ragdoll(e, d, force * pull, undefined, true);
     } else if (e.boss) {
       e.dyingKind = 'boss';
       e.dying = e.boss.deathSeconds;

@@ -12,7 +12,8 @@ import { ROUTE as works } from '../../../world/map/sumpWorks/plan';
 import { GAP_SECONDS, readSeconds } from '../../airtime';
 import { MissionRunner } from '../../runner';
 import { FakeHost } from '../../testkit';
-import type { Mission, Vec3 } from '../../types';
+import type { Cutscene, Mission, Vec3 } from '../../types';
+import { LIP_CUES } from '../bosses/lip/film';
 import { SUMP_CALLS as C, SUMP_EXTRA_CALLS as X, SUMP_SECTIONS as S, SUMP_SIGNALS as SIG } from '../ids';
 import { SUMP_LINES } from '../lines';
 import { SUMP_MISSION_DEFS } from './index';
@@ -44,6 +45,7 @@ const PLAYERS: Player[] = [
 
 /** What has to be so as a line starts, read off the game and not off the script: men in the squad, bodies up under a tag. */
 const COUNT: Record<string, number> = {
+  'rim.radio.lip_clear': 8,
   'rim.radio.ramp_gate': 8,
   'works.radio.misprint_tether_loss': 6,
   'works.radio.breach_clear': 6,
@@ -57,6 +59,9 @@ const THERE: Record<string, string[]> = {
   'rim.ledger.line_spitters': ['line_spitters'],
   'rim.radio.spoil_skitters': ['spoil_skitters'],
   'rim.radio.spoil_hounds': ['spoil_hounds_w', 'spoil_hounds_e'],
+  'rim.radio.lip_juggs': ['lip_jugg_2'],
+  'rim.tiamat.lip_leap': ['lip_jugg_2'],
+  'rim.ledger.lip_jugg_1': ['lip_jugg_1'],
   'works.radio.intake_bloater': ['yard_bloaters'],
   'works.radio.intake_butcher': ['yard_butcher'],
   'works.radio.breach_clones': ['breach_clones_1', 'breach_clones_2'],
@@ -70,6 +75,8 @@ const THERE: Record<string, string[]> = {
 /** Said of a fight that is over: nobody left of it. */
 const OVER: Record<string, string[]> = {
   'rim.ledger.line_clear': ['line_wave_1', 'line_wave_2', 'line_spitters'],
+  'rim.tiamat.lip_rip_done': ['lip_jugg_2'],
+  'rim.radio.lip_clear': ['lip_jugg_1', 'lip_jugg_2'],
   'works.radio.breach_clear': ['breach_clones_1', 'breach_clones_3', 'breach_howler'],
 };
 /** Everything the player has to be told in time, and how long it may wait for the radio. */
@@ -80,14 +87,14 @@ const RESTS: string[] = [S.briefing, S.flyin, S.seraphimHack, S.remainderBoss];
 
 const MILESTONES: Record<string, string[]> = {
   /** The last of these is the kill; `half` is the health bar. */
-  [S.lipJuggernaut]: [SIG.tiamatRipDone, 'duel'],
+  [S.lipDuel]: ['duel'],
   [S.receivingHall]: [SIG.firstWinchDown, SIG.limbRestored, SIG.secondWinchDown, SIG.westRailLost, SIG.lastWinchDown, SIG.misprintDown],
   [S.pressHall]: ['half', SIG.titanDown],
   [S.remainderBoss]: [SIG.firstIntakeDown, SIG.remainderIntakesDown, SIG.firstArmDown, SIG.remainderArmsDown, SIG.lidOpened, SIG.firstStrike, SIG.remainderDead],
   [S.extraction]: [SIG.extractionBoarded],
 };
 const BOSS: Record<string, string> = {
-  [S.lipJuggernaut]: 'lip_jugg_1', [S.receivingHall]: 'misprint_boss', [S.pressHall]: 'press_titan', [S.remainderBoss]: 'kettle_chute_1',
+  [S.lipDuel]: 'lip_jugg_1', [S.receivingHall]: 'misprint_boss', [S.pressHall]: 'press_titan', [S.remainderBoss]: 'kettle_chute_1',
 };
 /** What the director answers a call with, and how long the scene takes. */
 const ANSWERS: Record<string, readonly (readonly [string, number])[]> = {
@@ -131,6 +138,7 @@ function play(mission: Mission, who: Player) {
     log(`SAY   ${id} (${s.length.toFixed(1)})${t - at > 2 ? ` LATE by ${(t - at).toFixed(1)}` : ''}`);
     if (id in COUNT && host.rosterMen.length !== COUNT[id]) wrong.push(`${id}: ${host.rosterMen.length} men up`);
     if (id in THERE && !THERE[id]!.some(tag => runner.left(tag) > 0)) wrong.push(`${id}: nothing there`);
+    if (id === 'rim.ledger.lip_jugg_1' && !guns.has('rocket') && !racks.some(r => r.weapon === 'rocket')) wrong.push(`${id}: no rocket launcher`);
     if (id in OVER && OVER[id]!.some(tag => runner.left(tag) > 0)) wrong.push(`${id}: not over`);
   };
   host.door = (id, _def, open, secs, done) => {
@@ -139,7 +147,18 @@ function play(mission: Mission, who: Player) {
     if (secs <= 0) done();
     else after(secs, done);
   };
-  host.place = m => log(`PLACE ${m.at.join(',')}`);
+  host.place = m => {
+    log(`PLACE ${m.at.join(',')}`);
+    at = [...m.at];
+  };
+  const showing = host.cutscene.bind(host);
+  let film: Cutscene | null = null;
+  host.cutscene = (id, scene, done) => {
+    showing(id, scene, done);
+    film = scene as Cutscene;
+  };
+  /** TIAMAT's man, torn in the film or by the skip of it. */
+  const torn = () => { if (runner.left('lip_jugg_2')) runner.unitGone('lip_jugg_2', true, 'ally_tiamat_rip'); };
   host.banner = b => log(`banner ${b}`);
   host.rounds = ((weapon: string) => (guns.has(weapon) ? 100 : Infinity)) as FakeHost['rounds'];
   let leaving = false;
@@ -150,6 +169,7 @@ function play(mission: Mission, who: Player) {
   const call = host.call.bind(host);
   host.call = (name, arg) => {
     call(name, arg);
+    if (name === X.lipDuel) torn();
     leaving ||= name.startsWith('sump.handoff');
     for (const [signal, secs] of ANSWERS[name + (name === X.bailiffStage ? arg : '')] ?? []) after(secs, () => runner.signal(signal));
   };
@@ -186,7 +206,18 @@ function play(mission: Mission, who: Player) {
     for (const l of due) l.run();
     if (host.cutsceneDone && !filming) {
       filming = true;
-      after(Object.values(mission.cutscenes)[0]!.shots.reduce((sum, s) => sum + s.seconds, 0), () => { filming = false; host.film.end(false); });
+      const lip = film === mission.cutscenes.lipDrop, skip = lip && !who.thorough;
+      const end = () => {
+        // His last shot waits for his last word.
+        if (lip && !skip && air) return after(dt, end);
+        filming = false;
+        host.film.end(skip);
+      };
+      if (lip) {
+        after(LIP_CUES.line, () => { if (filming) runner.signal(SIG.lipDrop); });
+        after(LIP_CUES.rip, () => { if (filming) { torn(); runner.signal(SIG.tiamatRipDone); } });
+      }
+      after(skip ? 1 : film!.shots.reduce((sum, s) => sum + s.seconds, 0), end);
     }
     if (host.rideDone && t >= riding) {
       const names = Object.values(mission.routes)[0]!;
@@ -200,7 +231,7 @@ function play(mission: Mission, who: Player) {
     }
     if (!host.rideDone && !host.cutsceneDone) {
       const tags = Object.keys(runner.describe().tags as object).filter(tag => runner.left(tag) > 0);
-      const bosses = Object.values(BOSS);
+      const bosses = [...Object.values(BOSS), 'lip_jugg_2'];
       // They take a few seconds to come.
       kills = tags.length ? kills + dt * who.kill : -4 * who.kill;
       if (kills >= 1) {
@@ -248,7 +279,7 @@ function play(mission: Mission, who: Player) {
     }
     const steps = MILESTONES[beat], begun = beat === S.extraction ? point >= path.length - 3 : runner.spawned(BOSS[beat] ?? '') > 0;
     if (steps && begun && stage < steps.length) {
-      next ||= t + ((stage === 0 && beat === S.lipJuggernaut) || beat === S.extraction ? 5 : who.boss / steps.length);
+      next ||= t + (beat === S.extraction ? 5 : who.boss / steps.length);
       if (t >= next) {
         const signal = steps[stage++]!;
         next = 0;
@@ -284,6 +315,5 @@ describe.each(runs)('The Sump at the pace of a $who.name', ({ maps }) => {
 
 it('gives every line of the Sump a pace at which it is heard', () => {
   const heard = new Set(runs.flatMap(r => r.maps.flatMap(m => m.said.filter(s => s.heard > (clip('mission.sump.' + s.id) || s.length) * 0.6).map(s => 'mission.sump.' + s.id))));
-  // The lip's lines belong to a film with its own clock.
-  expect(SUMP_LINES.map(l => l.id).filter(id => !/redeploy|\.lip_/.test(id) && !heard.has(id))).toEqual([]);
+  expect(SUMP_LINES.map(l => l.id).filter(id => !/redeploy/.test(id) && !heard.has(id))).toEqual([]);
 });

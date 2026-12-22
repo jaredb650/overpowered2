@@ -575,6 +575,9 @@ const _throwSplashDmg: DamageInfo = {
   gib: false,
 };
 
+/** Metres from a Juggernaut's feet to where he comes apart. Held overhead, that is what TIAMAT centres. */
+const JUGG_WAIST = 1.5;
+
 const _juggRipDmg: DamageInfo = {
   amount: 99999,
   type: 'melee',
@@ -1366,7 +1369,7 @@ export class TiamatAlly {
   }
 
   /** Deploys (or redeploys at full HP) TIAMAT at `at` facing `yaw` with a dramatic ground slam arrival! */
-  deploy(at: THREE.Vector3, yaw: number): void {
+  deploy(at: THREE.Vector3, yaw: number, announce = true): void {
     this.releaseGrab(false);
     this.dropCarriedWreck();
     this.releaseBeamSlots();
@@ -1519,7 +1522,7 @@ export class TiamatAlly {
     this.tap.shake(this.position, 28, 0.32, false);
 
     this.radio.bark('deploy', this.position, true);
-    this.ctx.hud?.feed?.('TIAMAT DEPLOYED — COUNCIL ANNIHILATION ENGINE ONLINE', '#ff4e26');
+    if (announce) this.ctx.hud?.feed?.('TIAMAT DEPLOYED — COUNCIL ANNIHILATION ENGINE ONLINE', '#ff4e26');
   }
 
   /** Cleanly removes TIAMAT from the battlefield (terminal dismiss or run reset). */
@@ -5145,6 +5148,7 @@ export class TiamatAlly {
     jugg: Enemy,
     force = false,
     onRipExecuted?: (jugg: Enemy, at: THREE.Vector3) => void,
+    pull = 1,
   ): boolean {
     if (!this.deployed || !this.alive || !jugg.alive || jugg.dyingKind !== 'none') return false;
     if (!force && (this.action !== 'none' || this.palmShotAnim > 0 || this.palmBurstRemaining > 0)) return false;
@@ -5157,10 +5161,12 @@ export class TiamatAlly {
     }
     this.onJuggRipCallback = onRipExecuted ?? null;
     this.startJuggernautRip(jugg);
+    _juggRipDmg.ripPull = pull;
     return true;
   }
 
   private startJuggernautRip(jugg: Enemy): void {
+    _juggRipDmg.ripPull = 1;
     this.grabbedEnemy = jugg;
     this.juggRipExecuted = false;
     jugg.pinned = true;
@@ -5202,10 +5208,11 @@ export class TiamatAlly {
       // Hoist the 3.1 m Juggernaut from chest height up overhead above TIAMAT's 3.55 m horns and tilt him horizontal!
       const liftY = this.position.y + 0.65 + ease * 3.65;
       const reachFwd = 1.65 - ease * 1.20;
+      const across = ease * JUGG_WAIST;
       jugg.position.set(
-        this.position.x + _fwd.x * reachFwd,
+        this.position.x + _fwd.x * reachFwd - _right.x * across,
         liftY,
-        this.position.z + _fwd.z * reachFwd,
+        this.position.z + _fwd.z * reachFwd - _right.z * across,
       );
       jugg.velocity.set(0, 0, 0);
       jugg.yaw = this.yaw + Math.PI;
@@ -5220,9 +5227,9 @@ export class TiamatAlly {
       // Pre-rip overhead strain vibration right above TIAMAT's head!
       const jitter = Math.sin(this.actionClock * 58) * 0.08;
       jugg.position.set(
-        this.position.x + _fwd.x * 0.45 + _right.x * jitter,
+        this.position.x + _fwd.x * 0.45 + _right.x * (jitter - JUGG_WAIST),
         this.position.y + 4.35 + Math.abs(jitter) * 0.5,
-        this.position.z + _fwd.z * 0.45 + _right.z * jitter,
+        this.position.z + _fwd.z * 0.45 + _right.z * (jitter - JUGG_WAIST),
       );
       jugg.velocity.set(0, 0, 0);
       if (jugg.char?.root) {
@@ -5278,9 +5285,9 @@ export class TiamatAlly {
 
     jugg.pinned = false;
     jugg.carried = false;
-    jugg.position.copy(_v0);
+    jugg.position.copy(_v0).addScaledVector(_right, -JUGG_WAIST);
     if (jugg.char?.root) {
-      jugg.char.root.position.copy(_v0);
+      jugg.char.root.position.copy(jugg.position);
       jugg.char.root.rotation.set(0, jugg.yaw, Math.PI * 0.5);
       jugg.char.root.updateMatrixWorld(true);
     }

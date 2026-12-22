@@ -47,7 +47,7 @@ export const SUMP_MISSIONS = {
 } as const;
 export type SumpMissionId = (typeof SUMP_MISSIONS)[keyof typeof SUMP_MISSIONS];
 
-/** All 20 sections across the 4 chained maps (say "sections", never "beats"). */
+/** All 21 sections across the 4 chained maps (say "sections", never "beats"). */
 export const SUMP_SECTIONS = {
   // Part 1 — sump_rim (Surface War & Purely Friendly TIAMAT)
   briefing: 'briefing',
@@ -55,6 +55,7 @@ export const SUMP_SECTIONS = {
   line: 'line',
   spoil: 'spoil',
   lipJuggernaut: 'lip_juggernaut',
+  lipDuel: 'lip_duel',
   haulRamp: 'haul_ramp',
 
   // Part 2 — sump_works (Rendering Works, Clone Vats & The Misprint)
@@ -86,6 +87,7 @@ export const SUMP_SECTIONS_BY_MAP: Readonly<Record<SumpMapId, readonly SumpSecti
     SUMP_SECTIONS.line,
     SUMP_SECTIONS.spoil,
     SUMP_SECTIONS.lipJuggernaut,
+    SUMP_SECTIONS.lipDuel,
     SUMP_SECTIONS.haulRamp,
   ],
   [SUMP_MAPS.works]: [
@@ -319,6 +321,7 @@ export const SUMP_CALLS = {
 export type SumpCallName = (typeof SUMP_CALLS)[keyof typeof SUMP_CALLS];
 
 export const SUMP_EXTRA_CALLS = {
+  lipDuel: 'sump.lipDuel',
   tiamatRampFarewell: 'sump.tiamatRampFarewell',
   misprintStart: 'sump.misprintStart',
   vatStatsInject: 'sump.vatStatsInject',
@@ -359,6 +362,10 @@ export const SUMP_SIGNALS = {
   firstIntakeDown: 'sump:first_intake_down',
   firstArmDown: 'sump:first_arm_down',
   firstStrike: 'sump:first_strike',
+  /** The Lip: the player has hit a Juggernaut; a hit that would have killed the player; TIAMAT speaks; the tear. */
+  lipHit: 'sump:lip_hit',
+  lipSaved: 'sump:lip_saved',
+  lipDrop: 'sump:lip_drop',
   tiamatRipDone: 'sump:tiamat_rip_done',
   misprintDown: 'sump:misprint_down',
   dropShaftCleared: 'sump:drop_shaft_cleared',

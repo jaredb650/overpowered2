@@ -527,6 +527,7 @@ export class MissionRunner implements WatchFacts {
         return;
       case 'rack': {
         const { weapon, mods, label, hidden } = step;
+        if (step.ifMissing && host.rounds(weapon) !== Infinity) return;
         const took = (): void => {
           this.taken.add(weapon);
           if (mods) for (const m of mods) this.takenMods.add(m);

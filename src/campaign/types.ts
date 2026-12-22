@@ -102,6 +102,10 @@ export interface Shot {
   outpost?: 'inbound' | 'scramble' | 'point' | 'boarding' | 'crash' | 'leaving';
   /** Vertical field of view. A long lens flattens a compound; a wide one sells a drop. */
   fov?: number;
+  /** Share of a nearby shake the camera takes. Default 0.4: a film is steadier than a man on his feet. */
+  shake?: number;
+  /** Stays on the end of this shot until the line on the air is over, however long its recording is. */
+  untilSpoken?: boolean;
   /** Seconds up from black at the start of the shot, and down to it at the end. */
   fadeIn?: number;
   fadeOut?: number;
@@ -207,8 +211,8 @@ export type Step =
   /** Hands over a weapon on the spot. */
   | { do: 'give'; weapon: WeaponId }
   | { do: 'grenades'; count: number }
-  /** A weapon lying on the map, to be walked over. Raises `took:<weapon>`. `optional` is off the path: no checkpoint has to promise it. `hidden` suppresses the HUD beacon for secret caches. */
-  | { do: 'rack'; weapon: WeaponId; at: string; optional?: boolean; mods?: readonly ModId[]; label?: string; hidden?: boolean }
+  /** A weapon lying on the map, to be walked over. Raises `took:<weapon>`. `optional` is off the path: no checkpoint has to promise it. `ifMissing` lays it only for a player without one. `hidden` suppresses the HUD beacon for secret caches. */
+  | { do: 'rack'; weapon: WeaponId; at: string; optional?: boolean; ifMissing?: boolean; mods?: readonly ModId[]; label?: string; hidden?: boolean }
   | { do: 'drop'; item: PickupKind; at: string }
   | { do: 'wait'; seconds: number }
   | { do: 'until'; when: Trigger }
