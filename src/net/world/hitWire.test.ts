@@ -4,7 +4,7 @@ import type { DamageInfo } from '../../core/contracts';
 import { newFacts, type HitFacts } from '../../enemies/damage';
 import { planGib } from '../../gore/torso';
 import { seedOf } from '../../gore/torso';
-import { packFacts, packHit, packKill, packNormal, unpackFacts, unpackHit, unpackKill, unpackNormal } from './hitWire';
+import { packFacts, packHit, packKill, packNormal, packTransfer, unpackFacts, unpackHit, unpackKill, unpackNormal, unpackTransfer } from './hitWire';
 
 const round = (extra: Partial<DamageInfo> = {}): DamageInfo => ({
   amount: 26.4, type: 'pellet', point: new THREE.Vector3(12.3456, 1.2071, -48.9912), dir: new THREE.Vector3(0.6, -0.1, -0.79).normalize(),
@@ -167,6 +167,18 @@ describe('what the host found', () => {
       { amount: 0, stop: 'ward', armour: 'stopped', plate: -1, broke: false, headshot: false, level: 'fall', strength: 0.33, knockout: false, tripped: false, blast: 'sparks' },
     ];
     for (const facts of all) expect(unpackFacts(JSON.parse(JSON.stringify(packFacts(facts))))).toEqual(facts);
+  });
+
+  it('keeps plate transfer optional and clears a previous hit on stops and legacy packets', () => {
+    const out = newFacts();
+    for (const t of [{ plate: 0, broke: false, share: 0.5 }, { plate: 31, broke: true, share: 1 }, { plate: 1, broke: true, share: 0.75 }]) {
+      const p = packTransfer(t);
+      expect(unpackTransfer(p)).toEqual(t);
+      expect(unpackFacts(packFacts({ ...newFacts(), plate: t.plate, broke: t.broke }), out, p)?.transfer).toEqual(t);
+      expect(unpackFacts(packFacts(newFacts()), out)?.transfer).toBeUndefined();
+      expect(unpackFacts(packFacts({ ...newFacts(), stop: 'plate' }), out, p)?.transfer).toBeUndefined();
+    }
+    for (const junk of [undefined, -1, 0, 63, 100.2, 64064, '1', {}, null]) expect(unpackTransfer(junk)).toBeUndefined();
   });
 
   it('about a death, too', () => {

@@ -32,7 +32,7 @@ import type { Credit } from './credit';
 import type { WorldContext, WorldModule } from './context';
 import { moveKitImpact, skinImpactWorld } from '../../gore/surface';
 import { packKickWire, unpackKickWire, unpackSplatGore } from '../../weapons/melee/kickGore';
-import { packFacts, packHit, packKill, packNormal, sameSkinHit, unpackFacts, unpackHit, unpackKill, unpackNack, unpackNormal, type WireFacts, type WireHit } from './hitWire';
+import { packFacts, packHit, packKill, packNormal, packTransfer, sameSkinHit, unpackFacts, unpackHit, unpackKill, unpackNack, unpackNormal, unpackTransfer, type WireFacts, type WireHit } from './hitWire';
 import type { Replicas } from './replicas';
 import { ENEMY_IDS, REGIONS, validVec, type Vec } from './wire';
 
@@ -41,15 +41,16 @@ export type HitEvent =
    * Host to every guest but the shooter: enemy `u` was hit. `d` the round (hitWire.ts), `f` what the host found, `by` the
    * shooter's slot, `h` and `a` its health and armour after, in tenths.
    */
-  | { t: 'hitfx'; u: number; by: number; h: number; a: number; f: WireFacts; d: WireHit }
+  | { t: 'hitfx'; p?: number; u: number; by: number; h: number; a: number; f: WireFacts; d: WireHit }
   /** Host to the shooter: the answer to its hit number `c`. `k`: it killed. */
-  | { t: 'ack'; c: number; u: number; h: number; a: number; f: WireFacts; k: number }
+  | { t: 'ack'; p?: number; c: number; u: number; h: number; a: number; f: WireFacts; k: number }
   /**
    * `by` is the killer's slot (-1 the world's own), `head` the host's headshot verdict: the killer's browser pays itself.
    * `k` is what the host found about the death (hitWire.ts `packKill`), `d` the killing round. `kg`: packed kick-kill gore
    * and/or wall-splat outcome (weapons/melee/kickGore.ts `packKickWire`), left out when none.
+   * `p`: a plate the hit penetrated, also on hitfx/ack. `c`: its claim, to avoid wounding twice on the shooter's copy.
    */
-  | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; trick?: DamageInfo['trick']; d: WireHit }
+  | { t: 'kill'; p?: number; c?: number; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; trick?: DamageInfo['trick']; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
   | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
   /**
@@ -92,7 +93,12 @@ const WORLD_SOURCES: readonly string[] = ['bleed', 'hazard', 'trample', 'coop'];
  * response, preserving the original round for credit and non-visual listeners. */
 function onCopy(enemy: Enemy, damage: DamageInfo): DamageInfo {
   const { bone, surface } = damage;
-  if (surface?.part !== -1 || bone === undefined) return damage;
+  if (!surface || bone === undefined) return damage;
+  if (surface.part >= 0) {
+    const plate = enemy.plates[surface.part];
+    if (plate && plate.hp > 0 && plate.spec.bone === bone) return { ...damage, point: plate.mesh.localToWorld(surface.point.clone()) };
+  }
+  if (surface.part !== -1) return damage;
   const { mesh, bones } = enemy.char;
   if (!mesh?.skeleton?.boneInverses[bone] || mesh.skeleton.bones[bone] !== bones[bone]) return damage;
   const point = new THREE.Vector3();
@@ -176,6 +182,7 @@ export class Hits implements WorldModule {
         const trick = killTrick(event);
         w.send({ t: 'kill', uid: event.enemy.uid, id: event.enemy.id, at: event.enemy.position.toArray() as Vec, yaw: event.enemy.yaw,
           ...(trick && { trick }),
+          ...(found.transfer && { p: packTransfer(found.transfer), c: event.damage.claim }),
           gib: event.gibbed, by, head: event.headshot, k: packKill(found), ...(found.kickGore ? { kg: found.kickGore } : {}), d: packHit(event.damage) });
       });
       // With each plate's bone, lowest bit first: a guest's copy of a soldier wears another list (damage.ts `armourCutShown`).
@@ -234,17 +241,19 @@ export class Hits implements WorldModule {
     const { w } = this;
     const shooter = this.claims.applying;
     const h = Math.round(enemy.health * 10), a = Math.round(enemy.armor * 10);
-    const f = packFacts(w.manager.model.found);
+    const found = w.manager.model.found;
+    const f = packFacts(found);
+    const p = found.transfer && packTransfer(found.transfer);
     // A permanent wound needs to reach every guest, including the shooter who only predicted the ordinary hit.
     if (damage.torso === 'blowout' && !result.killed) w.send({ t: 'torsoOpen', u: enemy.uid, d: packHit(damage) });
     if (shooter === null) {
-      w.send({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage, true) });
+      w.send({ t: 'hitfx', ...(p && { p }), u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage, true) });
       return;
     }
     // A guest's claim. The shooter drew it when it fired: it gets the answer and no picture. Everyone else gets the hit.
     const claim = damage.claim;
-    if (typeof claim === 'number' && Number.isInteger(claim) && claim > 0 && claim <= 0xffff) w.send({ t: 'ack', c: claim, u: enemy.uid, h, a, f, k: result.killed ? 1 : 0 }, shooter);
-    if (w.session.lobby.players.length > 2) w.relay({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage, true) }, shooter);
+    if (typeof claim === 'number' && Number.isInteger(claim) && claim > 0 && claim <= 0xffff) w.send({ t: 'ack', ...(p && { p }), c: claim, u: enemy.uid, h, a, f, k: result.killed ? 1 : 0 }, shooter);
+    if (w.session.lobby.players.length > 2) w.relay({ t: 'hitfx', ...(p && { p }), u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage, true) }, shooter);
     // And the host's own screen, which the guest's gun never drew on: the blood or the sparks where it landed.
     w.ctx.combat.remoteHit?.(enemy, damage, result);
   }
@@ -387,13 +396,15 @@ export class Hits implements WorldModule {
     this.settle(slot);
     // A whole death played ahead for this hit, and the host says the enemy lives: brought back (and counted).
     if (sure === 'kill' && value.k !== 1 && Number.isFinite(value.h) && value.h > 0 && this.foretold.get(value.u)?.claim === value.c) this.undoDeath(value.u);
-    const facts = unpackFacts(value.f, this.facts);
+    const facts = unpackFacts(value.f, this.facts, value.p);
     // A bore or a worse wound this hit held back on a body wearing plates (gore's `holdOpen`) is drawn now the host says the
     // round got in; one a plate stopped is never drawn. Before the checks below: a killing round's hole goes on the corpse.
     if (facts && facts.stop === 'none') ctx.gore.openTold?.(value.c);
     if (!facts || !enemy.alive || this.replicas.enemy(value.u) !== enemy) return;
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
     if (Number.isFinite(value.a)) enemy.armor = value.a / 10;
+    // A guessed penetration only dented a surviving plate. A wrong stop is shown in full below.
+    if (facts.transfer && !slot.blocked && value.k !== 1) manager.model.confirmPlate(enemy, onCopy(enemy, slot.damage), facts.transfer, true);
     // A kill this player was told of that the host did not find (a man's wounds decided otherwise, or a hit was cut): the
     // next round into it is a hit on a living enemy again.
     if (value.k !== 1 && this.toldKill.has(enemy.uid) && enemy.owed <= 1e-6 && enemy.health > 0) { this.toldKill.delete(enemy.uid); this.seen.wrongTold++; }
@@ -493,7 +504,7 @@ export class Hits implements WorldModule {
     if (!enemy) { this.replicas.whenSeen(value.u, () => this.hitfxIn(value)); return; }
     if (!enemy.alive || this.replicas.dead.has(value.u)) return;
     const damage = unpackHit(value.d, enemy.char.rig.bones.length, enemy.char);
-    const facts = unpackFacts(value.f, this.facts);
+    const facts = unpackFacts(value.f, this.facts, value.p);
     if (!damage || !facts) return;
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
     if (Number.isFinite(value.a)) enemy.armor = value.a / 10;
@@ -709,17 +720,24 @@ export class Hits implements WorldModule {
     {
       const mine = value.by !== undefined && value.by === session.lobby.me?.slot;
       const told = unpackKill(value.k);
+      const transfer = unpackTransfer(value.p);
+      if (transfer) told.transfer = transfer;
       const parsed = unpackKickWire(value.kg);
       const kickWire = parsed ? packKickWire(parsed.kill, parsed.splat) : 0;
       if (kickWire) told.kickGore = kickWire;
       // The shooter drew the killing round itself, when it fired.
       const precise = damage.surface?.part === -1 && (damage.type === 'bullet' || damage.type === 'pellet');
-      if (mine && told.wound && (precise ? this.drewContact(enemy, damage, value.d) : this.toldKill.has(value.uid))) told.wound = 0;
+      if (mine && told.wound) {
+        if (transfer && value.c !== undefined && Number.isInteger(value.c) && value.c > 0 && value.c <= 0xffff) {
+          const slot = this.pending[value.c % PENDING]!;
+          if (slot.live && slot.claim === value.c && slot.enemy === enemy && slot.uid === value.uid && !slot.blocked && slot.owed > 0) told.wound = 0;
+        } else if (precise ? this.drewContact(enemy, damage, value.d) : this.toldKill.has(value.uid)) told.wound = 0;
+      }
       // Dropped for dead ahead of this word: it is the corpse where it lies, and the round does not kick it a second time.
       if (enemy.predead !== 0) {
         this.seen.fallsRight++;
         enemy.predead = 0;
-        if (mine && !precise) told.wound = 0;
+        if (mine && !precise && !transfer) told.wound = 0;
         if (value.gib !== true) damage.force = CONFIRM_FORCE;
       }
       // An unseen enemy was just spawned for this death. It has no drawn pose yet.
