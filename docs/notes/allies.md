@@ -164,8 +164,7 @@ every 0.1 s. A man with no floor left to walk to the player on (a scripted door 
 5 s, is brought up beside the player (`AllySystem.bringUp`): on the player's side, on ground joined to them, and only where neither the
 place he leaves nor the place he lands can be seen by any player (`watched`: 68 degrees either side of the view, walls count, and never
 within 2.5 m). Posted, detached, scripted, carried, mounted, treating and downed men are left alone, and so are a mission's staged
-battles. Doors do their half (`doors.ts`, `docs/campaign/MISSION.md`): they wait for men who are nearly through (4 s, counted from when
-the player is on the right side) and walk anyone out from under the leaf. `spawnSquad` takes the ends of the line in closer in a room too
+battles. Doors do their half (`doors.ts`, `docs/campaign/MISSION.md`): they wait up to 4 s for men within 14 m and walk anyone out from under the leaf. `spawnSquad` takes the ends of the line in closer in a room too
 narrow for it, rather than lose the men.
 
 `Ally.spared`: he goes down and gets up, and nothing in a fight finishes him. The Sump sets it on its Bailiffs, whose deaths are all

@@ -24,8 +24,8 @@ const BESIDE = 0.6;
 const ROUTE_SHUT = 0.5;
 /** Held for the squad: still a way through, and still over a man's head. */
 const HOLD_OPEN = 0.55;
-/** A man this near the opening is nearly through it, and the door waits this long for him. */
-const NEARLY = 9;
+/** A man this near the opening can run through it in the time the door waits. */
+const NEARLY = 14;
 const HOLD_SECONDS = 4;
 /** How fast someone under a leaf is walked out from under it, and how far. */
 const CLEAR_SPEED = 2.4;
@@ -234,11 +234,7 @@ export class Doors {
   /** How open a shutting door has to stay this frame, whatever it was told. 0 for no reason to wait. */
   private waits(door: Door, dt: number): number {
     if (door.target >= ROUTE_SHUT) return 0;
-    if (door.def.seals && this.along(door, this.ctx.player.position) * door.side < 0) {
-      // The squad's few seconds start when the player is in: until then they are out there with them.
-      door.held = 0;
-      return HOLD_OPEN;
-    }
+    if (door.def.seals && this.along(door, this.ctx.player.position) * door.side < 0) return HOLD_OPEN;
     if (door.open >= ROUTE_SHUT && door.held < HOLD_SECONDS && this.squadComing(door)) {
       door.held += dt;
       return HOLD_OPEN;

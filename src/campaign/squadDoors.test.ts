@@ -174,6 +174,20 @@ describe('a scripted door and the squad', () => {
     expect(leaf()).toBe(0);
   });
 
+  it('waits for men who followed the player back out and are a few steps behind on the way in again', () => {
+    doors.set('hall', shutter, 0, 1.8, shut);
+    player(0, 28);
+    const a = stand(0, 33);
+    run(8);
+    player(0, 12);
+    run(5, () => {
+      if (a.body.position.z > 17) a.body.position.z -= 4.5 * DT;
+      if (a.body.position.z > 22) expect(leaf()).toBeGreaterThan(0.5);
+    });
+    expect(a.body.position.z).toBeCloseTo(17, 0);
+    expect(leaf()).toBe(0);
+  });
+
   it('lets the player slip under a door that was never meant to seal', () => {
     // The Outpost's blast door, in this doorway: a door keeps the def it was first given.
     doors = new Doors(ctx, men);
