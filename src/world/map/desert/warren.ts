@@ -119,6 +119,8 @@ function buildWarrenShackCluster(s: ShackSpec): StructuralClusterSpec {
   const wash = dye(P.washes[(n * 5 + 2) % 6]!), paint = dye(P.tins[(n * 3 + 1) % 6]!), paint2 = dye(P.tins[(n * 3 + 3) % 6]!);
   const t = brick ? 0.2 : 0.12, stuff = brick ? 'mud' as const : 'tin' as const, yaw = s.yaw;
   const wallHp = brick ? 210 : 165;
+  // Mud runs round the corners and hides its posts. Tin stops at them.
+  const lap = brick ? -0.18 : 0.26, cheek = brick ? 0.63 : 0.595, cheekW = brick ? 0.39 : 0.355;
   const skinOf = (w: number, h: number, seed: number, dyeing = paint): Draw => brick ? g => mud(g, w, h, t, wash, seed) : g => tin(g, w, h, t, dyeing, seed);
   // A side wall is drawn along its own length and turned.
   const turned = (draw: Draw): Draw => g => { g.push(0, 0, 0, Math.PI / 2); draw(g); g.pop(); };
@@ -131,12 +133,12 @@ function buildWarrenShackCluster(s: ShackSpec): StructuralClusterSpec {
     ...([['fl', -1, 1], ['fr', 1, 1], ['bl', -1, -1], ['br', 1, -1]] as const).map(([k, sx, sz]) =>
       part('post_' + k, 'column', pt(sx * (hw - 0.15), wallH / 2, sz * (hd - 0.15)), [0.16, wallH / 2, 0.16], 'timber', P.woodDark,
         { hp: 135, anchored: true, yaw, loadCapacity: 24_000 }, g => pole(g, 0.14, wallH / 2, POLE, n + sx + sz * 2))),
-    side('wall_w', -hw, wallH / 2, wallH / 2, hd - 0.3, n * 11 + 1),
-    side('wall_e', hw, wallH / 2, wallH / 2, hd - 0.3, n * 11 + 2),
-    wall('wall_b', 0, wallH / 2, -hd, hw - 0.3, wallH / 2, n * 11 + 3),
+    side('wall_w', -hw, wallH / 2, wallH / 2, hd - lap, n * 11 + 1),
+    side('wall_e', hw, wallH / 2, wallH / 2, hd - lap, n * 11 + 2),
+    wall('wall_b', 0, wallH / 2, -hd, hw - Math.max(lap, -0.16), wallH / 2, n * 11 + 3),
     // Front cheeks either side of a 1.8 m doorway, and the head over it.
-    wall('wall_fl', -hw * 0.58, wallH / 2, hd, hw * 0.34, wallH / 2, n * 11 + 4),
-    wall('wall_fr', hw * 0.58, wallH / 2, hd, hw * 0.34, wallH / 2, n * 11 + 5),
+    wall('wall_fl', -hw * cheek, wallH / 2, hd, hw * cheekW, wallH / 2, n * 11 + 4),
+    wall('wall_fr', hw * cheek, wallH / 2, hd, hw * cheekW, wallH / 2, n * 11 + 5),
     part('lintel', 'slab', pt(0, wallH - 0.42, hd), [hw * 0.26, 0.4, t * 0.9], 'timber', P.wood, { hp: 90, yaw, supportRole: 'infill' }, g => planks(g, hw * 0.26, 0.4, t * 0.9, P.wood, n)),
     // Roof 1: beams run out through the wall, and boards or packed mud lie on them. Its top is the street above.
     part('roof_1', 'roof', pt(0, SINGLE_H - roofHalfY, 0), [hw + 0.25, roofHalfY, hd + 0.25], 'timber', brick ? wash : P.wood, { hp: 155, yaw, impactRadius: 7.5, navWalkable: !!s.walkableRoof }, g => {
@@ -159,9 +161,9 @@ function buildWarrenShackCluster(s: ShackSpec): StructuralClusterSpec {
     nodes.push(
       part('int_drywall', 'wall', pt(0, wallH / 2, -hd * 0.15), [0.09, wallH / 2 - 0.04, hd * 0.45], 'cloth', [0.74, 0.62, 0.47],
         { hp: 55, anchored: true, yaw, supportRole: 'infill', navBlock: true }),
-      side('up_wall_w', -hw + 0.12, yMid, uh / 2, hd - 0.25, n * 11 + 6, up, paint),
-      side('up_wall_e', hw - 0.12, yMid, uh / 2, hd - 0.25, n * 11 + 7, up, paint),
-      wall('up_wall_b', 0, yMid, -hd + 0.12, hw - 0.25, uh / 2, n * 11 + 8, up, paint2),
+      side('up_wall_w', -hw + 0.12, yMid, uh / 2, brick ? hd : hd - 0.25, n * 11 + 6, up, paint),
+      side('up_wall_e', hw - 0.12, yMid, uh / 2, brick ? hd : hd - 0.25, n * 11 + 7, up, paint),
+      wall('up_wall_b', 0, yMid, -hd + 0.12, brick ? hw : hw - 0.25, uh / 2, n * 11 + 8, up, paint2),
       part('up_parapet_f', 'wall', pt(0, SINGLE_H + 0.62, hd - 0.12), [hw - 0.25, 0.62, 0.12], brick ? 'mud' : 'timber', brick ? wash : P.wood, { hp: 130, yaw, supportRole: 'infill' },
         g => brick ? mud(g, hw - 0.25, 0.62, 0.12, wash, n + 70) : planks(g, hw - 0.25, 0.62, 0.12, P.wood, n + 70)),
       ...[-1, 1].map(k => part('up_post' + k, 'column', pt(k * (hw - 0.35), SINGLE_H + 2.28, hd - 0.12), [0.1, uh / 2 - 0.62, 0.1], 'timber', P.woodDark, { hp: 95, yaw, loadCapacity: 14_000 }, g => pole(g, 0.09, uh / 2 - 0.62, POLE, n + k))),
