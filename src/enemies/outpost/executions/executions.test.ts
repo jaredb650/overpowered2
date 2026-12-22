@@ -2048,6 +2048,8 @@ describe('bare hand executions with an SMG equipped', () => {
       const s = g.man();
       if (body === 'kneel') g.surrender(s);
       else s.injuries.condition = 'mortal';
+      const bloodPunch = vi.fn();
+      Object.assign(g.ctx, { fx: Object.create(g.ctx.fx, { bloodPunch: { value: bloodPunch } }) });
       const swaps: THREE.Object3D[] = [];
       Object.assign(s.e.char!, {
         standIn(bone: number, prop: THREE.Object3D, replace: boolean) {
@@ -2062,10 +2064,12 @@ describe('bare hand executions with an SMG equipped', () => {
       expect(swaps).toHaveLength(0);
       g.frame(0.05);
       expect(swaps.map(p => p.name)).toEqual(['dismissed:cheek']);
+      expect(bloodPunch.mock.calls.map(c => c[2])).toEqual([false]);
       g.run(SECOND - g.ctx.time.elapsed - 0.03);
       expect(swaps).toHaveLength(1);
       g.frame(0.05);
       expect(swaps).toHaveLength(2);
+      expect(bloodPunch.mock.calls.map(c => c[2])).toEqual([false, true]);
       const eyes = swaps[1]!.children;
       expect(eyes).toHaveLength(2);
       const angles = eyes.map(eye => eye.rotation.x);

@@ -1,7 +1,11 @@
-import { solverCells } from './organMaterial';
-import { SECTION_VERTICES, type CutMaterial } from './organId';
+import { sectionFromCut, solverCells } from './organMaterial';
+import { Organ, SECTION_VERTICES, type CutMaterial, type OrganInjury } from './organId';
 import type { DamageCell } from './damageMemory';
-import type { OrganVolume } from './organVolume';
+import { organVolumes, type OrganVolume } from './organVolume';
+import { TRACK_STRIDE, type OrganTracks } from './organTracks';
+import { HumanoidBone as B } from '../rig';
+import type { BufferGeometry } from 'three';
+import { Gore11 } from '../../core/gore11';
 import { WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 
 export const LINED_ORGAN = 16;
@@ -21,7 +25,7 @@ export interface OrganCut {
 }
 
 export function reachesOrgans(c: DamageCell): boolean {
-  if (!(c.regions & WoundRegion.trunk) || c.regions & WoundRegion.cranial || c.bone < 0 || c.bone > 2) return false;
+  if (c.ballistic || !(c.regions & WoundRegion.trunk) || c.regions & WoundRegion.cranial || c.bone < 0 || c.bone > 2) return false;
   return c.surface ? c.muscle < 0.9 && (c.hits > 1 || c.kind === WoundKind.crater)
     : c.visible && (c.kind === WoundKind.gash || c.kind === WoundKind.sear);
 }
@@ -72,18 +76,66 @@ function determinant(p: number[] | Float32Array, a: number, b: number, c: number
     p[a+1]*(p[b+2]*p[c] - p[b]*p[c+2]) + p[a+2]*(p[b]*p[c+1] - p[b+1]*p[c]);
 }
 
+/** A finite, flat-ended channel. Distance outside either end stays
+ * positive even when the projectile stopped a millimetre short. */
+function bore(shape: OrganVolume, tracks: OrganTracks, hidden?: Uint8Array): boolean {
+  const { points, centre, grain } = shape;
+  const lower = shape.id === Organ.liver || shape.id === Organ.stomach;
+  if (hidden?.[lower ? B.spine : B.chest]) return false;
+  const d = tracks.data;
+  let removed = false;
+  for (let i = 0; i < tracks.used; i += TRACK_STRIDE) {
+    const a = lower ? i + 6 : i;
+    const x = d[a] - centre.x, y = d[a+1] - centre.y, z = d[a+2] - centre.z;
+    const u = d[a+3] - d[a], v = d[a+4] - d[a+1], w = d[a+5] - d[a+2];
+    const length = Math.sqrt(u*u + v*v + w*w);
+    if (!(length > 0.0001)) continue;
+    const nx = u/length, ny = v/length, nz = w/length;
+    const at = Math.max(0, Math.min(length, -(nx*x + ny*y + nz*z)));
+    const radius = d[i+12];
+    if ((x + at*nx)**2 + (y + at*ny)**2 + (z + at*nz)**2 > (shape.radius + radius * 1.4)**2) continue;
+    for (let j = 0, k = 0; j < points.length; j += 3, k++) {
+      const px = points[j]-x, py = points[j+1]-y, pz = points[j+2]-z;
+      const t = px*nx + py*ny + pz*nz;
+      const cap = Math.max(-t, t-length);
+      if (cap >= distance[k]) continue;
+      const r = radius * (0.92 + 0.08 * grain[k] + 0.21 * Math.min(1, Math.max(0, t/length)));
+      const radial = Math.sqrt((px-nx*t)**2 + (py-ny*t)**2 + (pz-nz*t)**2) - r;
+      const value = Math.max(cap, radial);
+      if (value >= distance[k]) continue;
+      distance[k] = value < 0 ? Math.min(-1e-6, value) : Math.max(1e-6, value);
+      if (value < 0) removed = true;
+    }
+  }
+  return removed;
+}
+
+/** A closed torso can be split or eject a piece before the near mesh
+ * ever draws. Resolve the same field on demand without a temporary mesh. */
+export function internalInjuries(g: BufferGeometry, tracks: OrganTracks, cells: readonly DamageCell[],
+    data: Float32Array, first: number, hidden: Uint8Array): OrganInjury[] | undefined {
+  const wounds: OrganInjury[] = [];
+  for (const shape of organVolumes(g)) {
+    const cut = cutOrgan(shape, cells, data, first, hidden, Gore11.shape, tracks);
+    if (!cut) continue;
+    const { x, y, z, loss } = cut;
+    wounds.push({ id: shape.id, x, y, z, loss, surface: sectionFromCut(cut) });
+  }
+  return wounds.length ? wounds : undefined;
+}
+
 /** Clip the original membrane and polygonize the interior at the same
  * zero crossings. Every crossing has one shared vertex, including where
  * the exposed lining meets the existing skin. */
 export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data: Float32Array, first: number,
-    hidden?: Uint8Array, retain = false): OrganCut | undefined {
+    hidden?: Uint8Array, retain = false, tracks?: OrganTracks): OrganCut | undefined {
   const count = shape.points.length / 3;
   if (distance.length < count) {
     distance = new Float32Array(count);
     remap = new Int32Array(count);
   }
   distance.fill(Infinity, 0, count);
-  let removed = false;
+  let removed = tracks ? bore(shape, tracks, hidden) : false;
   for (const c of cells) if (reachesOrgans(c) && !hidden?.[c.bone] && carve(shape,c,data,first)) removed = true;
   if (!removed) return;
   return polygonizeOrgan(shape, distance.subarray(0, count), retain);

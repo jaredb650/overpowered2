@@ -70,7 +70,7 @@ export const EXTRA_TEXELS = EXTRA_BURN + 1 + BURN_POINTS;
  * point in xyz, and in w the swell's height now in metres (0: the slot is empty). The second: the round's path into the
  * body in bind space, as long as the swell reaches along it, and in w the swell's width in metres. The third: in x its
  * girth, the 1/e radius round the path out to which the part struck balloons sideways (`cavityGirth`); in y the height
- * (bind space) of the base of the neck, and in z half a fade round it: over 0 the head keeps still above it (a body
+ * (bind space) of the base of the neck (-1 for torso weights only), and in z half a fade round it: over 0 the head keeps still above it (a body
  * shot; a helmet is rigid), under 0 the body keeps still below it (a head swelling to burst), 0 none. They lie after
  * `EXTRA_TEXELS` on purpose: a pulse lives half a second, so a severed limb's copy and a corpse's snapshot (which
  * copy `EXTRA_TEXELS`) never carry one along frozen.
@@ -866,6 +866,9 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     // Fade through the neck for either part of the movement.
     float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)
       : t2.z < 0.0 ? smoothstep(t2.y + t2.z, t2.y - t2.z, p.y) : 1.0;
+    // The Pasted wave follows the trunk through its pose. An arm crossing the
+    // chest stays still, with a continuous transition at the shoulder seam.
+    if (t2.y == -1.0 && t2.z == 0.0) moves = dot(skinWeight, 1.0 - step(vec4(${HumanoidBone.neck}.0), skinIndex));
     #ifdef OP2_PRESS
     if (t2.w < 0.0 && t0.w < 0.0) {
       // A shallow local cup, with material pulled inward and lifted at

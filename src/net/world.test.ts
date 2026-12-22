@@ -19,7 +19,7 @@ import { RULES } from '../enemies/outpost/chatter/lines';
 import { TUNING } from '../weapons/data';
 import type { CommsLine } from '../enemies/outpost/events';
 import { eventOf, batchOf } from './world/pack';
-import { packFacts, packHit, packKill } from './world/hitWire';
+import { packFacts, packHit, packKill, packTransfer } from './world/hitWire';
 import { cutFrom, cutPoint } from '../weapons/melee/deflect';
 
 class Relay {
@@ -819,6 +819,53 @@ describe('a hit the host refuses, and a death started ahead of the host\'s word'
     expect(killed).toHaveBeenCalledTimes(mine ? 1 : 0);
     expect(gw.hitsSeen).toMatchObject({ predicted: draws, kills: 1, lateKills: mine && !predicted ? 1 : 0 });
     game.hw.dispose(); gw.dispose();
+  });
+
+  it.each(['none', 'plate'] as const)('confirms predicted metal only on a host penetration, once (%s)', stop => {
+    const game = fight();
+    const { guest, replica } = game;
+    const confirmPlate = vi.fn();
+    Object.assign(guest.manager.model, { confirmPlate });
+    const transfer = { plate: 0, broke: false, share: 0.5 };
+    const d = game.shot();
+    game.fire();
+    game.gw.claim(replica, d);
+    const ack = { t: 'ack', c: d.claim, u: replica.uid, h: 800, a: 40, k: 0, p: packTransfer(transfer),
+      f: packFacts({ ...newFacts(), amount: 20, stop, plate: 0, armour: stop === 'none' ? 'through' : 'stopped' }) };
+    game.hostRoom.channel('action').send(batchOf('world-test', [ack, ack]));
+    game.relay.flush();
+    expect(confirmPlate).toHaveBeenCalledTimes(stop === 'none' ? 1 : 0);
+    expect(guest.manager.showDamage).not.toHaveBeenCalled();
+    game.hw.dispose(); game.gw.dispose();
+  });
+
+  it.each(['observer', 'shooter', 'wrong stop', 'other claim'])('replays one plate kill at the moving contact (%s)', scenario => {
+    const game = fight();
+    const { replica, guest } = game;
+    const mesh = new THREE.Mesh();
+    const transfer = { plate: 0, broke: true, share: 0.75 };
+    Object.assign(replica, { plates: [{ mesh, hp: 40, spec: { bone: 0, regions: ['chest'] } }] });
+    const point = new THREE.Vector3(0.1, 0.04, 0.02);
+    const shot = { ...game.shot(), bone: 0, region: 'chest' as const, surface: { point, normal: new THREE.Vector3(0, 0, 1), part: 0, mask: 0 } };
+    const mine = scenario !== 'observer';
+    if (mine) {
+      guest.manager.guess.blocked = scenario === 'wrong stop';
+      game.fire();
+      game.gw.claim(replica, shot);
+    }
+    mesh.position.set(1.2, 1.6, -9);
+    mesh.rotation.y = 0.4;
+    const kill = { t: 'kill', uid: replica.uid, id: 'husk', at: [0, 0, -10], yaw: 0, by: mine ? game.guestLobby.me!.slot : 0,
+      gib: false, d: packHit(shot), k: packKill({ blast: null, shatter: false, heavyHead: false, wound: 30 }),
+      p: packTransfer(transfer), c: scenario === 'other claim' ? 99 : shot.claim };
+    game.hostRoom.channel('action').send(batchOf('world-test', [kill, kill]));
+    game.relay.flush();
+    expect(guest.manager.replayDeath).toHaveBeenCalledOnce();
+    const [, shown, , told] = guest.manager.replayDeath.mock.calls[0]!;
+    expect(shown.point.distanceTo(mesh.localToWorld(point.clone()))).toBeLessThan(1e-6);
+    expect(told?.transfer).toEqual(transfer);
+    expect(told?.wound).toBe(scenario === 'shooter' ? 0 : 30);
+    game.hw.dispose(); game.gw.dispose();
   });
 
   it('a refused hit stops counting against the enemy at once: the health base, the limb pool, the kill it was told, the body it floored', () => {

@@ -186,12 +186,12 @@ export type HeadSample = Pick<WoundPlanner, 'entryRadius' | 'exitPlaced' | 'exit
 export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] }> {
   private readonly ring = Array.from({ length: 8 }, () => ({
     claim: 0, char: null as C | null, bone: 0, at: 0,
-    face: undefined as HeadSample | undefined,
+    sample: undefined as HeadSample | undefined, entry: undefined as number | undefined,
     d: { amount: 0, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '' } as DamageInfo,
   }));
   private next = 0;
 
-  hold(char: C, d: DamageInfo, bone: number, point: THREE.Vector3, now: number, face?: HeadSample): void {
+  hold(char: C, d: DamageInfo, bone: number, point: THREE.Vector3, now: number, sample?: HeadSample, entry?: number): void {
     const b = char.bones[bone];
     if (!b || !d.claim) return;
     const h = this.ring[this.next]!;
@@ -200,18 +200,21 @@ export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] 
     h.char = char;
     h.bone = bone;
     h.at = now;
+    h.entry = entry;
     const k = h.d;
     k.amount = d.amount; k.type = d.type; k.force = d.force; k.source = d.source; k.load = d.load;
     k.region = d.region; k.bone = bone;
+    k.armour = d.armour; k.pierces = d.pierces; k.armorPiercing = d.armorPiercing;
+    k.throughBody = d.throughBody; k.trackLimit = d.trackLimit;
     // In the bone's frame: by the time the host answers the body has moved.
     b.updateWorldMatrix(true, false);
     _hm.copy(b.matrixWorld).invert();
     k.point.copy(point).applyMatrix4(_hm);
     k.dir.copy(d.dir).transformDirection(_hm);
     // Like the entry, save the far sample in bone space. The planner is reused on the next hit.
-    h.face = face && {
-      entryRadius: face.entryRadius, exitPlaced: face.exitPlaced, exitBone: face.exitBone, exitRadius: face.exitRadius,
-      exitPoint: face.exitPoint.clone().applyMatrix4(_hm), exitNormal: face.exitNormal.clone(),
+    h.sample = sample && {
+      entryRadius: sample.entryRadius, exitPlaced: sample.exitPlaced, exitBone: sample.exitBone, exitRadius: sample.exitRadius,
+      exitPoint: sample.exitPoint.clone().applyMatrix4(_hm), exitNormal: sample.exitNormal.clone(),
     };
   }
 
@@ -223,7 +226,7 @@ export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] 
   }
 
   /** The hit held for `claim`, its point and direction back in the world where the bone is now; once. Null if none. */
-  take(claim: number, now: number): { char: C; bone: number; d: DamageInfo; face?: HeadSample } | null {
+  take(claim: number, now: number): { char: C; bone: number; d: DamageInfo; sample?: HeadSample; entry?: number } | null {
     for (let i = 0; i < this.ring.length; i++) {
       const h = this.ring[i]!;
       const char = h.char;
@@ -234,8 +237,8 @@ export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] 
       b.updateWorldMatrix(true, false);
       h.d.point.applyMatrix4(b.matrixWorld);
       h.d.dir.transformDirection(b.matrixWorld);
-      h.face?.exitPoint.applyMatrix4(b.matrixWorld);
-      return { char, bone: h.bone, d: h.d, face: h.face };
+      h.sample?.exitPoint.applyMatrix4(b.matrixWorld);
+      return { char, bone: h.bone, d: h.d, sample: h.sample, entry: h.entry };
     }
     return null;
   }

@@ -4,6 +4,7 @@ import { WoundKind } from '../characters/anatomy/wounds';
 import { HumanoidBone as B, humanoidRig } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, WoundHit } from '../core/contracts';
 import { TestDummy } from './testDummy';
+import { registerImpactPlate } from './surface';
 import { WoundPlanner, WoundTuning } from './wounds';
 
 /** Records what a body was given, because the planner reuses its one hit object. */
@@ -198,6 +199,25 @@ describe('the Gore setting', () => {
 });
 
 describe('local head trauma', () => {
+  it('keeps the wounded head within the shell only while the helmet is visible and mounted', () => {
+    const { body, planner } = setup();
+    const mesh = new THREE.Mesh();
+    registerImpactPlate(mesh, 1);
+    body.bones[B.head]!.add(mesh);
+    const holds: unknown[] = [];
+    (body as CharacterInstance).cavitate = (...args) => { holds.push(args[8]); return true; };
+    const hit = damage({ source: 'harrow', load: 'ap', bone: B.head, point: place(body, B.head, 0, 0.08, 0.1) });
+    planner.onBody(body, hit, 0.25);
+    expect(body.hits).toHaveLength(2);
+    expect(body.hits[1]!.kind).toBe(WoundKind.exit);
+    mesh.visible = false;
+    planner.onBody(body, hit, 0.25);
+    mesh.visible = true;
+    mesh.removeFromParent();
+    planner.onBody(body, hit, 0.25);
+    expect(holds).toEqual(['head', 'none', 'none']);
+  });
+
   it('opens deeper layers as severity rises, with a separate exit on the far side', () => {
     const { body, planner } = setup();
     const hit = damage({ source: 'harrow', bone: B.head, point: place(body, B.head, 0, 0.08, 0.1) });

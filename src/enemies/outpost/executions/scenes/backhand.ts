@@ -3,6 +3,7 @@
 import { Vector3 } from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { fitFor, type StumpPatch } from '../../../../gore/stumps';
+import { FaceBlood } from '../../../../gore/stumps/faceBlood';
 import { buildPunchFaces } from '../../../../gore/stumps/faceDent';
 import { packPose } from '../../../../weapons/viewmodels/arms';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
@@ -36,14 +37,14 @@ function stripHelmet(api: SceneApi): void {
 export const FIRST = 0.625, SECOND = 1.265, CHOP = 1.966;
 const edge: V3 = [0, -1, 0];
 const flat: V3 = [-0.5, 0.015, -0.86];
-const faces = new WeakMap<SceneApi, ReturnType<typeof buildPunchFaces>>();
+const faces = new WeakMap<SceneApi, ReturnType<typeof buildPunchFaces> & { blood: FaceBlood }>();
 const patches = new WeakMap<object, StumpPatch>();
 
 function prepare(api: SceneApi): void {
   const mats = api.ctx.render.materials;
   if (mats?.patch && !patches.has(mats)) patches.set(mats, m => mats.patch(m));
   const fit = fitFor(api.char.archetype, api.char.rig.height / 1.85);
-  faces.set(api, buildPunchFaces(fit, patches.get(mats), api.char));
+  faces.set(api, { ...buildPunchFaces(fit, patches.get(mats), api.char), blood: new FaceBlood() });
 }
 
 function impact(api: SceneApi, second: boolean): void {
@@ -52,9 +53,12 @@ function impact(api: SceneApi, second: boolean): void {
   if (!f) return;
   const char = api.char;
   char.fold?.(HB.neck);
-  char.standIn?.(HB.head, second ? f.shattered : f.bruised, true);
+  const mask = second ? f.shattered : f.bruised;
+  char.standIn?.(HB.head, mask, true);
+  f.blood.mount(mask);
   const normal = api.bodyDir([0, 0, 1], new Vector3());
   const at = api.point('head', new Vector3()).addScaledVector(normal, second ? 0.055 : 0.08);
+  api.ctx.fx.bloodPunch?.(at, normal, second);
   api.ctx.gore.bleedWound?.(char, HB.head, at, second ? 2 : 1, { normal, zone: 'faceDent', duration: 2 });
   if (second) api.ctx.fx.boneFlecks?.(at, normal, 8);
 }
@@ -183,7 +187,6 @@ const backhand: ExecScene = {
     { t: SECOND + 0.186, sound: 'exec_spear_gurgle', at: 'head', volume: 0.55, cutAt: CHOP },
     { t: CHOP - 0.066, sound: 'exec_spear_chop2_woosh', pitch: 1.15 }, { t: CHOP, call: 'decapitate' },
     { t: CHOP, sound: 'katana_behead', at: 'throat' }, { t: CHOP, shake: 0.31 },
-    { t: CHOP, blood: 'throat', amount: 1.4, dir: [1, 0.14, -0.1] },
   ],
   hooks: {
     begin: prepare,
@@ -195,9 +198,11 @@ const backhand: ExecScene = {
       }
     },
     frame(api, t) {
-      if (t < SECOND || t >= CHOP) return;
+      if (t < FIRST || t >= CHOP) return;
       const f = faces.get(api);
       if (!f) return;
+      f.blood.advance(api.ctx.fx, t - FIRST, t - SECOND);
+      if (t < SECOND) return;
       // Damped pendulums with different periods. The recoil throws both
       // forward, then the falling chin kicks them out once more.
       const u = t - SECOND, a = Math.exp(-3.6 * u);

@@ -31,6 +31,9 @@ import { heatEnabled, heatPull } from './heat';
 import { EXTRA_BLOOD_MAP, EXTRA_BEND, EXTRA_IDENTITY, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { Gore4 } from '../../core/gore4';
 import { Part, Organ } from './build';
+import { HumanoidBone as B } from '../rig';
+import { fitRibs } from './organRibs';
+import type { OrganTracks } from './organTracks';
 import { organVolumes } from './organVolume';
 import type { OrganSpan } from './sliceOrgans';
 import type { OrganInjury } from './organId';
@@ -453,6 +456,8 @@ class TearBuilder {
   strips?: Strip[];
   private kerfs = 0;
   private lined = 0;
+  private ribs = 0;
+  private ribSpan?: OrganSpan;
   private injuries?: OrganInjury[];
   private organSpans?: OrganSpan[];
   private count = 0;
@@ -683,7 +688,7 @@ class TearBuilder {
       const hems = this.garment(m, all, roots);
       this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot,
         start, end: this.count, hems, spans, cell, solid });
-      if (this.interior && cell && cell.fracture > 0) {
+      if (this.interior && cell && !cell.ballistic && cell.fracture > 0) {
         // Rigid end faces share the mesh and draw, outside every spring span.
         boneSections(this.interior, m, cell, (p, cortex, shade) => this.section(cell, p, cortex, shade),
           (a, b, c) => this.triangle(a, b, c),
@@ -698,12 +703,28 @@ class TearBuilder {
    * Unchanged organs continue using the shared interior. A collapsed lobe
    * moves with its original weights, cut-aware grid and local vessels. */
   organs(g: THREE.BufferGeometry, cells: readonly DamageCell[], data: Float32Array, first: number,
-      hidden?: Uint8Array): void {
-    if (!this.used || !cells.some(reachesOrgans)) return;
+      hidden?: Uint8Array, tracks?: OrganTracks): void {
+    if (!tracks && (!this.used || !cells.some(reachesOrgans))) return;
+    if (tracks && !hidden?.[B.chest]) {
+      const start = this.count, first = this.used;
+      this.ribs = fitRibs(g, tracks, (p, marrow) => {
+        const id = this.point(p, 0, -1, 0), k = id * 4;
+        const { tint, bones, weights } = vertices;
+        bones[k] = B.chest;
+        weights[k] = 1;
+        for (let j = 1; j < 4; j++) weights[k+j] = bones[k+j] = 0;
+        tint[k] = marrow ? 101 : 168;
+        tint[k+1] = marrow ? 12 : 150;
+        tint[k+2] = marrow ? 10 : 115;
+        tint[k+3] = Part.bone;
+        return id;
+      }, (a,b,c) => this.triangle(a,b,c));
+      if (this.ribs) this.ribSpan = { id: 0, start, count: this.count-start, first, length: this.used-first };
+    }
     const { skinIndex, skinWeight, aTint } = g.attributes;
     const at = new V();
     for (const shape of organVolumes(g)) {
-      const cut = cutOrgan(shape, cells, data, first, hidden, Gore11.flex || Gore11.reopen);
+      const cut = cutOrgan(shape, cells, data, first, hidden, Gore11.flex || Gore11.reopen, tracks);
       if (!cut) continue;
       const { id, centre, source } = shape;
       const { vertices: p, triangles, lining, x, y, z, loss } = cut;
@@ -862,6 +883,10 @@ class TearBuilder {
     if (!this.used) return null;
     const geometry = new THREE.BufferGeometry();
     if (this.kerfs) geometry.userData.kerfs = this.kerfs;
+    if (this.ribs) {
+      geometry.userData.ribs = this.ribs;
+      geometry.userData.ribSpan = this.ribSpan;
+    }
     if (this.lined) {
       geometry.userData.linedOrgans = this.lined;
       geometry.userData.injuries = this.injuries;
@@ -894,7 +919,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
                              cells?: readonly DamageCell[], edges?: LooseEdge[],
                              lines?: readonly DamageCell[], interior?: THREE.BufferGeometry,
                              cuts?: SurfaceWoundBook['materialCuts'], fits?: LineFits,
-                             retained?: ReadonlySet<DamageCell>, organs?: THREE.BufferGeometry): THREE.BufferGeometry | null {
+                             retained?: ReadonlySet<DamageCell>, organs?: THREE.BufferGeometry, tracks?: OrganTracks): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   const pins: Mouth[] = [];
@@ -938,7 +963,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     }
   }
   if (edges) edges.push(...mesh.edges);
-  if (Gore8.organs && organs && cells) mesh.organs(organs, cells, d, first, hidden);
+  if (Gore8.organs && organs && cells) mesh.organs(organs, cells, d, first, hidden, tracks);
   const geometry = mesh.finish();
   if (cells && Gore6.splinters) bindStrips(cells, geometry ?? undefined, mesh.strips);
   return geometry;
@@ -981,13 +1006,15 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
   if (Gore8.organs) data[lined] = 0;
   const struck = close ? book.struck : -1;
   book.struck = -1;
-  if (!book.hasPatches && inside.children.length === 0) return;
+  const tracks = Gore8.organs && !book.collectingTracks ? book.tracks : undefined;
+  const fitted = book.hasPatches || (tracks && book.displayTracks);
+  if (!fitted && inside.children.length === 0) return;
   let patch = inside.children.find(o => o.name === 'torn-surface') as THREE.SkinnedMesh | undefined;
   if (patch) patch.visible = close;
-  if (!book.hasPatches || (close && (book.refit || needsSectionFit(inside)))) {
+  if (!fitted || (close && (book.refit || needsSectionFit(inside)))) {
     const edges: LooseEdge[] = [];
-    const onlyLines = !!book.incisions && !book.torn && !book.archived;
-    const refitSections = !book.refit && book.hasPatches;
+    const onlyLines = (!!book.incisions || !!tracks) && !book.torn && !book.archived;
+    const refitSections = !book.refit && fitted;
     const isolate = onlyLines || book.lineRefit || refitSections;
     const previous = Math.random;
     let g: THREE.BufferGeometry | null;
@@ -998,19 +1025,19 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
       // Detached limbs share attributes but have a filtered draw index. Keep the
       // original anatomy for fitting cuts and organ sections in bind space.
       const fits = keepFits(book);
-      g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
-        fractured ? anatomy : undefined, book.materialCuts, fits, book.retainedSites, anatomy) : null;
+      g = fitted ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
+        fractured ? anatomy : undefined, book.materialCuts, fits, book.retainedSites, anatomy, tracks) : null;
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;
     if (!g && cells && Gore6.splinters) bindStrips(cells);
     if (patch) patch.geometry.dispose();
     // Even a miss at coarse detail may intersect a finer membrane.
-    if (g && (fractured || (Gore8.organs && cells?.some(reachesOrgans)))) sectionSources.set(inside, inside.geometry);
+    if (tracks || (g && (fractured || (Gore8.organs && cells?.some(reachesOrgans))))) sectionSources.set(inside, inside.geometry);
     else sectionSources.delete(inside);
     if (!g) { bindEdges(inside); patch?.removeFromParent(); return; }
     if (close) pinSections(g, book, data, first);
-    if (close && g.userData.linedOrgans) data[lined] = g.userData.linedOrgans;
+    if (close && Gore8.organs) data[lined] = g.userData.linedOrgans | g.userData.ribs;
     if (patch && !onlyLines && lineMeshes.has(patch)) {
       // The first ordinary torn surface would have constructed a mesh now.
       patch.removeFromParent();
@@ -1031,6 +1058,6 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     bindEdges(inside, patch, edges, struck);
   } else if (close && patch) {
     pinSections(patch.geometry, book, data, first);
-    if (Gore8.organs) data[lined] = patch.geometry.userData.linedOrgans ?? 0;
+    if (Gore8.organs) data[lined] = patch.geometry.userData.linedOrgans | patch.geometry.userData.ribs;
   }
 }

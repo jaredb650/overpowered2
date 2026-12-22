@@ -6,6 +6,7 @@ import { SECTION_INDICES, SECTION_VERTICES, type OrganInjury, type OrganSection 
 /** Contiguous closed section in the live patch. Each fitted organ has a
  * single binding, including the mixed chest/spine binding in the abdomen. */
 export interface OrganSpan {
+  /** Zero for the fitted rigid cage span. */
   id: number;
   start: number;
   count: number;
@@ -67,7 +68,7 @@ export function writeSliceOrgans(g: BufferGeometry, sections: readonly OrganSpan
   const { position, normal, aTint, skinIndex, skinWeight } = g.attributes;
   const faces = g.index!.array;
   const m = skin.elements;
-  for (const { start, count, first, length } of sections) {
+  for (const { id, start, count, first, length } of sections) {
     m.fill(0);
     for (let j = 0; j < 4; j++) {
       const w = skinWeight!.getComponent(start, j);
@@ -83,12 +84,12 @@ export function writeSliceOrgans(g: BufferGeometry, sections: readonly OrganSpan
     m[15] = 1;
     for (let i = 0; i < count; i++) {
       const src = start+i, dst = 3*(base+i);
-      parts[base+i] = Part.organ;
+      parts[base+i] = id ? Part.organ : Part.bone;
       v.fromBufferAttribute(position!,src).applyMatrix4(skin).toArray(pos,dst);
       v.fromBufferAttribute(normal!,src).transformDirection(skin).toArray(nor,dst);
       // On exposed walls the blue byte stores depth, not colour.
       const blue = aTint!.getZ(src);
-      const shade = blue < 128 ? 1.56 : 0.73 - (blue-128)*0.0035;
+      const shade = !id ? 1 : blue < 128 ? 1.56 : 0.73 - (blue-128)*0.0035;
       col[dst] = Math.min(1, aTint!.getX(src)*shade/255);
       col[dst+1] = Math.min(1, aTint!.getY(src)*shade/255);
       col[dst+2] = blue < 128 ? Math.min(1,blue*shade/255) : 0.014*shade;

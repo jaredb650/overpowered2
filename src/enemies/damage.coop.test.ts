@@ -14,6 +14,7 @@ import { SeizeState } from '../gore/seize';
 import { BREAKAWAY_VISOR } from '../gore/surface';
 import { makeCtx } from '../sandbox/harness';
 import { WEAPONS } from '../weapons/data';
+import { metalSource } from './metalBore';
 import { newFacts, poolStrengths, type HitFacts } from './damage';
 import type { Enemy } from './Enemy';
 import { EnemyManager } from './EnemyManager';
@@ -906,5 +907,147 @@ describe('a guest is on the host\'s wave and counts what is left as the host doe
     const d = gimlet.spawn('trooper'); d.health = 1;
     gimlet.manager.applyDamage(d, round('gimlet', 'head', { amount: 30 }));
     expect(gimlet.manager.model.foundKill.heavyHead).toBe(true);
+  });
+});
+
+describe('a round through armour', () => {
+  function target(helmet = false) {
+    const w = world();
+    if (helmet) w.manager.tune({ healthPct: 100, damagePct: 100, helmetsFrom: 1 });
+    const e = w.spawn(helmet ? 'gunner' : 'brute');
+    const plate = e.plates[0]!;
+    const surface = { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1), part: 0, mask: 0 };
+    plate.mesh.geometry.computeBoundingBox();
+    const box = plate.mesh.geometry.boundingBox!;
+    box.getCenter(surface.point);
+    surface.point.z = box.max.z;
+    const point = plate.mesh.localToWorld(surface.point.clone());
+    const dir = new THREE.Vector3(0, 0, -1).transformDirection(plate.mesh.matrixWorld);
+    const shot = (extra: Partial<DamageInfo> = {}) => round('harrow', helmet ? 'head' : 'chest', { point, dir, surface, amount: 20, armour: 'heavy', ...extra });
+    return { ...w, e, plate, shot };
+  }
+
+  it.each([
+    { load: undefined, share: 0.5 }, { load: 'ap' as const, share: 0.75 }, { load: 'flechette' as const, share: 0.9 },
+  ])('cuts an intact plate and sends just the $share share into flesh', ({ load, share }) => {
+    const { manager, gore, e, plate, shot } = target();
+    const d = shot({ load });
+    const hp = e.health, armor = e.armor, metal = plate.hp;
+    const result = manager.applyDamage(e, d);
+    expect(result).toMatchObject({ blocked: false, armour: 'through', dealt: 20 * share });
+    expect(e.health).toBeCloseTo(hp - 20 * share);
+    expect(e.armor).toBeCloseTo(armor - 20);
+    expect(plate.hp).toBeCloseTo(metal - 20);
+    expect(metalSource(plate.mesh)).toBeDefined();
+    expect(gore.wound).toHaveBeenCalledOnce();
+    const [, flesh, severity] = gore.wound.mock.calls[0]!;
+    expect(flesh.amount).toBeCloseTo(20 * share);
+    expect(flesh.surface).toBe(d.surface);
+    expect(flesh.point).toBe(d.point);
+    expect(flesh.dir).toBe(d.dir);
+    expect(severity).toBeCloseTo(result.dealt / e.maxHealth);
+    expect(d.amount).toBe(20);
+  });
+
+  it.each([false, true])('pierces before launch and wounds before death, including a dart (%s)', dart => {
+    const { manager, gore, e, plate, shot } = target();
+    plate.hp = 5;
+    e.health = 1;
+    const seen: string[] = [];
+    vi.spyOn(manager.debris, 'launch').mockImplementation(p => {
+      expect(p).toBe(plate);
+      expect(metalSource(p.mesh)).toBeDefined();
+      seen.push('launch');
+    });
+    gore.wound.mockImplementation(() => { seen.push('wound'); return false; });
+    const d = shot({ pierces: dart, armorPiercing: dart });
+    const result = manager.applyDamage(e, d);
+    expect(result).toMatchObject({ killed: true, blocked: false, armour: 'broken', dealt: dart ? 20 : 10 });
+    expect(seen).toEqual(['launch', 'wound']);
+    expect(manager.model.foundKill.transfer).toEqual({ plate: 0, broke: true, share: dart ? 1 : 0.5 });
+    expect(gore.wound.mock.calls[0]![1].amount).toBe(dart ? 20 : 10);
+  });
+
+  it('leaves no hole or wound on a stop, even when it breaks the plate', () => {
+    const { manager, gore, e, plate, shot } = target();
+    const hp = e.health;
+    const res = manager.applyDamage(e, shot({ armour: 'medium' }));
+    expect(res).toMatchObject({ armour: 'broken', blocked: true });
+    expect(metalSource(plate.mesh)).toBeUndefined();
+    expect(e.health).toBe(hp);
+    expect(gore.wound).not.toHaveBeenCalled();
+    expect(manager.model.found.transfer).toBeUndefined();
+  });
+
+  it('a knee can break the plate and wound without drilling a bullet hole', () => {
+    const { manager, gore, e, plate, shot } = target();
+    const res = manager.applyDamage(e, shot({ type: 'melee', source: 'flyingKnee' }));
+    expect(res).toMatchObject({ armour: 'broken', blocked: false });
+    expect(metalSource(plate.mesh)).toBeUndefined();
+    expect(gore.wound).toHaveBeenCalledOnce();
+  });
+
+  it('counts only pellets reaching the head and passes the volley on to the corpse', () => {
+    const { manager, gore, e, plate, shot } = target(true);
+    plate.hp = 100;
+    e.health = 75;
+    e.limbHp.set('head', 75);
+    let pellets = 0;
+    gore.headPellets.mockImplementation(() => ++pellets);
+    const pellet = shot({ type: 'pellet', source: 'shotgun', amount: 22 });
+    expect(manager.applyDamage(e, pellet).blocked).toBe(true);
+    expect(manager.applyDamage(e, pellet).blocked).toBe(true);
+    expect(pellets).toBe(0);
+    expect(plate.hp).toBe(0);
+    expect(manager.applyDamage(e, pellet).killed).toBe(false);
+    expect(manager.applyDamage(e, pellet).killed).toBe(true);
+    expect(pellets).toBe(2);
+    expect(gore.wound).toHaveBeenCalledTimes(2);
+    expect(manager.model.foundKill.heavyHead).toBe(true);
+  });
+
+  it('replays the plate, the scaled wound and the host’s burst once in order', () => {
+    const { manager, gore, e, plate, shot } = target(true);
+    const launch = vi.spyOn(manager.debris, 'launch').mockImplementation(() => {});
+    const d = shot({ type: 'pellet', source: 'shotgun', amount: 32, load: 'ap' });
+    manager.replayDeath(e, d, false, { wound: 48, blast: null, shatter: false, heavyHead: true, headOutcome: 'burst',
+      transfer: { plate: 0, broke: true, share: 0.75 } });
+    expect(metalSource(plate.mesh)).toBeDefined();
+    expect(launch).toHaveBeenCalledOnce();
+    expect(gore.wound).toHaveBeenCalledOnce();
+    expect(gore.wound.mock.calls[0]![1].amount).toBe(24);
+    expect(launch).toHaveBeenCalledBefore(gore.wound);
+    expect(gore.wound).toHaveBeenCalledBefore(gore.headshot);
+    expect(gore.headshot.mock.calls[0]![3]).toBe('burst');
+    expect(gore.headPellets).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a host stop even on a guest missing that piece', () => {
+    const { manager, gore, spawn } = world();
+    const e = spawn('husk');
+    const result = manager.showDamage(e, round('harrow'), told({ amount: 20, plate: 3, stop: 'plate', armour: 'broken', broke: true }), null);
+    expect(result).toMatchObject({ blocked: true, armour: 'broken' });
+    expect(gore.wound).not.toHaveBeenCalled();
+  });
+
+  it('uses the host’s transmitted fraction on a nonlethal replay without charging HP twice', () => {
+    const { manager, gore, e, plate, shot } = target();
+    const hp = e.health, armor = e.armor;
+    manager.showDamage(e, shot(), told({ amount: 15, plate: 0, armour: 'through', transfer: { plate: 0, broke: false, share: 0.75 } }), null);
+    expect(metalSource(plate.mesh)).toBeDefined();
+    expect(gore.wound.mock.calls[0]![1].amount).toBe(15);
+    expect(e.health).toBe(hp);
+    expect(e.armor).toBe(armor);
+  });
+
+  it('keeps a guessed hole out of surviving metal and confirms it without a second wound', () => {
+    const { manager, gore, e, plate, shot } = target();
+    const d = shot({ claim: 54 });
+    manager.predictDamage(e, d);
+    expect(metalSource(plate.mesh)).toBeUndefined();
+    manager.replayDeath(e, d, false, { wound: 0, blast: null, shatter: false, heavyHead: false,
+      transfer: { plate: 0, broke: false, share: 0.5 } });
+    expect(metalSource(plate.mesh)).toBeDefined();
+    expect(gore.wound).toHaveBeenCalledOnce();
   });
 });

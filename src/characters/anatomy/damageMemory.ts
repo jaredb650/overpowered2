@@ -36,6 +36,8 @@ export interface DamageCell {
   /** Missing inner and outer solid sectors in the original skin fit. */
   chips?: number;
   undercut?: number;
+  /** A separate finite track owns the interior, never this mark's surface normal. */
+  ballistic?: boolean;
 }
 
 // Work needed to remove each successive layer. An ordinary contact spends
@@ -183,9 +185,9 @@ export class DamageMemory {
       // keep the same stride and remain exact in a Float32 snapshot.
       out[i++] = c.regions; out[i++] = c.bone; out[i++] = +c.surface | ((c.chips ?? 0) << 1);
       out[i++] = c.kind | ((c.undercut ?? 0) << 3); out[i++] = c.radius; out[i++] = c.depth;
-      // The old 0..3 tear stage occupies the low two bits. All 18 bits
-      // together remain exact in a float. Old snapshots start fully linked.
-      out[i++] = c.hits; out[i++] = c.loss; out[i++] = c.slot; out[i++] = c.tear | (c.breaks << 2);
+      // Two bits of tear stage, 16 broken links, and one flag for a
+      // separately measured channel. Older saves have that flag clear.
+      out[i++] = c.hits; out[i++] = c.loss; out[i++] = c.slot; out[i++] = c.tear | (c.breaks << 2) | (c.ballistic ? 1 << 18 : 0);
     }
     return out;
   }
@@ -203,9 +205,10 @@ export class DamageMemory {
           regions: source[i + 6]!, bone: source[i + 7]!, surface: !!(source[i + 8]! & 1),
           kind: (source[i + 9]! & 7) as WoundKindId, radius: source[i + 10]!, depth: source[i + 11]!,
           hits: source[i + 12]!, loss: source[i + 13]!, slot: source[i + 14]!,
-          visible: source[i + 14]! >= 0, tear: source[i + 15]! & 3, breaks: source[i + 15]! >>> 2,
+          visible: source[i + 14]! >= 0, tear: source[i + 15]! & 3, breaks: (source[i + 15]! >>> 2) & 65535,
           cloth: 1, skin: 1, muscle: 1, boneIntegrity: 1, fracture: 0,
         };
+        if (source[i + 15]! & (1 << 18)) c.ballistic = true;
         if (source[i + 8]! >= 2) c.chips = source[i + 8]! >>> 1;
         if (source[i + 9]! >= 8) c.undercut = source[i + 9]! >>> 3;
         erode(c, c.loss);

@@ -12,6 +12,8 @@ import { DevFlags } from '../core/devflags';
 import type { HeadImpact } from './headTrauma';
 import { OrganDetail } from './organDetail';
 import { Organ } from '../characters/anatomy/organId';
+import { FacePart } from '../characters/anatomy/build';
+import { FragmentSkin, type FragmentSurface } from './fragmentSkin';
 import { intersectSection, openLoose, prepareLoose, reopenSection } from './organReopen';
 import type { DamageInfo } from '../core/contracts';
 import { coating, laminate } from './visorChips';
@@ -559,16 +561,20 @@ export class ChunkField {
    * not on the first gib, and after that only while one of them is in the world: thirteen archetypes of six slabs would
    * otherwise be a hundred and fifty draws of nothing every frame.
    */
-  register(kind: CutKind, geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], half: THREE.Vector3, cap: number): void {
+  register(kind: CutKind, geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], half: THREE.Vector3, cap: number, origin?: THREE.Vector3): void {
     if (this.meshes.has(kind)) return;
     this.ensure();
-    const mesh = this.make(kind, geometry, material, cap);
+    // A temporary damaged skin must never replace an entry in the caller's material array.
+    const mesh = this.make(kind, geometry, Array.isArray(material) ? material.slice() : material, cap);
     this.extent.set(kind, half.clone().multiplyScalar(0.85));
     RIBBONED.add(kind);
     this.cut.set(kind, 0);
+    if (origin && Array.isArray(material) && geometry.hasAttribute('skinWeight')) {
+      this.cutSkins.set(kind, { original: material[0]!, origin });
+    }
     // All humanoid archetypes share the exact same character shader program; warm only one representative mesh per unique
     // program signature so we pre-compile the shader at load without uploading 100+ MB of unused archetype 1024^2 textures.
-    const mats = Array.isArray(material) ? material : [material];
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const progKey = mats.map(m => `${m.type}:${m.customProgramCacheKey?.() ?? ''}:${JSON.stringify((m as THREE.MeshStandardMaterial).defines ?? '')}`).join('|');
     if (this.warmedPrograms.has(progKey)) {
       this.drawn.add(kind);
@@ -576,10 +582,21 @@ export class ChunkField {
       return;
     }
     this.warmedPrograms.add(progKey);
+    // The first representative warms the rigid wound shader as well. The clean
+    // instanced skin already warms on the waist piece (SliceField.warm).
+    const draw = this.cutSkins.get(kind);
+    if (draw && this.ctx.game?.state === 'boot') {
+      draw.skin = new FragmentSkin(draw.original, draw.origin, cap);
+      draw.skin.write(0);
+      mats[0] = draw.skin.material;
+    }
     // Drawn with each of its own materials, that is: a depth pass draws it with another, and compiles nothing of these.
+    const firstSkin = mats[0]!;
     const own = new Set(mats);
     mesh.onAfterRender = (_renderer, _scene, _camera, _geometry, used) => {
-      own.delete(used);
+      // The slot can acquire or release a damaged skin before its first draw.
+      if (used === mats[0]) own.delete(firstSkin);
+      else own.delete(used);
       if (own.size > 0) return;
       mesh.onAfterRender = () => {};
       this.drawn.add(kind);
@@ -589,6 +606,17 @@ export class ChunkField {
 
   /** Pieces alive of each registered kind, and the kinds whose mesh has been drawn once. */
   private readonly cut = new Map<ChunkKind, number>();
+  private readonly cutSkins = new Map<ChunkKind, { original: THREE.Material; origin: THREE.Vector3; skin?: FragmentSkin }>();
+
+  private releaseSkin(kind: ChunkKind): void {
+    const draw = this.cutSkins.get(kind);
+    if (!draw?.skin) return;
+    const mesh = this.meshes.get(kind)!;
+    if (Array.isArray(mesh.material)) mesh.material[0] = draw.original;
+    draw.skin.dispose();
+    draw.skin = undefined;
+  }
+
   private readonly drawn = new Set<ChunkKind>();
   private readonly warmedPrograms = new Set<string>();
 
@@ -619,13 +647,16 @@ export class ChunkField {
    * A head coming apart: the kit's nine pieces start where they sit in the head (`turn` is the head's facing, `r` its
    * radius) and fly out from its centre together, pushed on along `dir`.
    */
-  burstHead(center: THREE.Vector3, turn: THREE.Quaternion, r: number, dir: THREE.Vector3, impact?: HeadImpact): void {
+  burstHead(center: THREE.Vector3, turn: THREE.Quaternion, r: number, dir: THREE.Vector3, impact?: HeadImpact, gone = 0): void {
     this.ensure();
     // Same kit and draw budget. Buckshot drives a wide cone while a fast
     // rifle round carries the far wall downrange ahead of the softer pieces.
     const spread = impact === 'buck' ? 1.75 : impact === 'rifle' ? 1.12 : 1;
     const drive = !impact ? 1 : impact === 'buck' ? 1.25 : impact === 'rifle' ? 1.85 : 2.35;
     for (const k of this.kit) {
+      if (gone && (k.kind === 'brain' && gone & (1 << Organ.brain)
+        || k.kind === 'jaw' && gone & (1 << FacePart.jaw)
+        || k.kind === 'eye' && gone & (1 << (k.at.x > 0 ? FacePart.leftEye : FacePart.rightEye)))) continue;
       const p = _p.copy(k.at).applyQuaternion(turn);
       const out = _o.copy(p).normalize();
       p.multiplyScalar(r).add(center);
@@ -643,7 +674,7 @@ export class ChunkField {
   /** Throws one piece. Oldest in its kind is reclaimed when the slots are full. */
   spawn(
     kind: ChunkKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number,
-    rotation?: THREE.Quaternion, spin = 30, instanceData = 0,
+    rotation?: THREE.Quaternion, spin = 30, instanceData = 0, surface?: FragmentSurface,
   ): (FlyingPiece & { readonly inertia?: OrganInertia }) | void {
     if (!Number.isFinite(x + y + z + vx + vy + vz + size + spin + (rotation?.lengthSq() ?? 0))) return;
     this.ensure();
@@ -684,6 +715,14 @@ export class ChunkField {
     c.sy = box === undefined ? 0.75 + Math.random() * 0.5 : 1;
     c.sz = box === undefined ? 0.75 + Math.random() * 0.5 : 1;
     if (own !== undefined) {
+      // A slot in the shared mesh owns its surface until it retires. A clean
+      // replacement must erase the previous occupant even if its siblings are wounded.
+      const draw = this.cutSkins.get(kind);
+      if (draw && surface && !draw.skin && Array.isArray(tinted.material)) {
+        draw.skin = new FragmentSkin(draw.original, draw.origin, slots.length);
+        tinted.material[0] = draw.skin.material;
+      }
+      draw?.skin?.write(c.slot, surface);
       this.cut.set(kind, own + 1);
       tinted.visible = true;
     }
@@ -896,7 +935,10 @@ export class ChunkField {
       const own = this.cut.get(c.kind);
       if (own !== undefined) {
         this.cut.set(c.kind, own - 1);
-        if (own <= 1 && this.drawn.has(c.kind)) mesh.visible = false;
+        if (own <= 1) {
+          this.releaseSkin(c.kind);
+          if (this.drawn.has(c.kind)) mesh.visible = false;
+        }
       } else if (nextAlive === 0 && this.drawn.has(c.kind)) {
         mesh.visible = false;
       }
@@ -1463,6 +1505,7 @@ export class ChunkField {
     // In slot order, as before the alive list: the order bodies leave the physics world sets the order the next ones get, and
     // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
     for (const c of this.all) if (c.alive) this.retire(c);
+    for (const kind of this.cutSkins.keys()) this.releaseSkin(kind);
     this.ghosts.length = 0;
     this.organContacts?.clear();
     this.nextSlosh = 0;

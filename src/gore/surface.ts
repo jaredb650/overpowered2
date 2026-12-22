@@ -4,6 +4,7 @@ import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import { ArmourMark } from '../render/decalSheet';
 import type { RigDef } from '../characters/rig';
+import { metalSource, overMetalOpening } from '../enemies/metalBore';
 
 const ray = new THREE.Ray();
 const a = new THREE.Vector3();
@@ -1002,7 +1003,15 @@ export function rayKit(
       if (PACKS.test(mesh.name) && facing.setFromMatrixColumn(mesh.matrixWorld, 2).normalize().dot(dir) <= 0.2) continue;
       contacts.length = 0;
       raycaster.far = best;
-      mesh.raycast(raycaster, contacts);
+      // The holes are visual. Keep charging later rounds against the same dented
+      // shell, without letting a burr intercept a shot that missed it before.
+      const shell = metalSource(mesh);
+      if (shell) {
+        const display = mesh.geometry;
+        mesh.geometry = shell;
+        try { mesh.raycast(raycaster, contacts); }
+        finally { mesh.geometry = display; }
+      } else mesh.raycast(raycaster, contacts);
       if (contacts.length === 0) continue;
       // A guard clips to a helmet and shares its plate. Worn alone, it leaves a genuine
       // face hit on the skin and only catches the ray itself where it projects past the head.
@@ -1134,7 +1143,7 @@ export function markPlateMesh(
   decals: DecalSystem | undefined, mesh: THREE.Mesh, owner: object, localPoint: THREE.Vector3, localNormal: THREE.Vector3,
   damage?: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'force' | 'blastKind' | 'slicePlaneNormal' | 'dir'>,
 ): void {
-  if (!decals) return;
+  if (!decals || overMetalOpening(mesh, localPoint)) return;
   const scale = Math.abs(mesh.getWorldScale(point).x) || 1;
   if (DevFlags.armourMarks && damage && decals.addArmourMark) {
     armourMarkOf(damage, choice);
