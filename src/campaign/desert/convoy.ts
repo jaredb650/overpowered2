@@ -38,6 +38,7 @@ import { APPROACH_POSTS, CARGO_PLANE, CONVOY_PATHS, DESERT_Z, SIDE_GATES, type P
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
 import { BrineHauler, type HaulerPart, type Quarry } from './hauler';
+import { Prisoner, PRISONER_SEAT } from './prisoner';
 import { GroundRide, RIDE_BIKE, RIDE_QUAD, RIDE_TRUCK, rayGround, sandNormal } from './ride';
 import { chaseRoom, CHASE_ROUTE, columnSpread, needleRoom, steerClear } from './route';
 import type { ConvoyController } from './types';
@@ -157,7 +158,6 @@ export interface RaidTruck {
   readonly headlights: THREE.Object3D | null;
   readonly allyTurret: THREE.Object3D | null;
   readonly allyMuzzleOffset: THREE.Vector3;
-  readonly quistMesh: THREE.Group | null;
   readonly inTheWay: readonly THREE.Object3D[];
   readonly position: THREE.Vector3;
   readonly offset: readonly [number, number, number];
@@ -204,7 +204,8 @@ export const DESERT_CONVOY_CONSTANTS = {
   dismountPos: [0, 0, 68] as Pt3,
   leadOffset: [-11, 0, -10] as Pt3,
   rearOffset: [11, 0, 10] as Pt3,
-  quistBedLocal: [0.54, 1.58, 1.92] as Pt3,
+  /** The middle of his chest, sitting on the tailgate: what the film looks at. */
+  quistBedLocal: [PRISONER_SEAT[0], PRISONER_SEAT[1] + 0.42, PRISONER_SEAT[2]] as Pt3,
   maxHull: 500,
   phasePatchHeal: 160,
   /** Active mode 1 (.50-cal HMG, ~10.5 rps, shreds bandits, enemies & wooden walls/watchtowers). */
@@ -446,59 +447,6 @@ export class SplinePath {
 // Procedural Vehicle & Character Visual Builders
 // -------------------------------------------------------------------------------------------------
 
-function buildCapturedQuist(materials: ModelMaterials): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'desert.convoy.quistCaptured';
-  const b = new ModelBuilder();
-  const COAT = '#cbb992';
-  const COAT_SHADE = '#a99672';
-  const VEST = '#523e2e';
-  const SCARF = '#c82820';
-  const SKIN = '#d6aa84';
-  const HAIR = '#463f38';
-  const PANTS = '#463e36';
-  const BOOT = '#27211d';
-  const ZIP = '#f4f8fc';
-  const BENCH = '#4a4339';
-
-  // Rear cargo bench plank under Quist (facing +Z, looking aft back toward burning Surplus)
-  b.box(0.68, 0.08, 0.42, BENCH, { at: [0, 0.04, -0.02] });
-  // Seated thighs & booted shins planted forward toward the rear tailgate (+Z)
-  for (const s of [-1, 1]) {
-    b.box(0.17, 0.16, 0.48, PANTS, { at: [s * 0.14, 0.15, 0.22], rot: [-0.1, 0, 0] });
-    b.box(0.15, 0.34, 0.16, PANTS, { at: [s * 0.14, 0.02, 0.44] });
-    b.box(0.15, 0.12, 0.22, BOOT, { at: [s * 0.14, -0.08, 0.5] });
-  }
-  // Upright torso + desert duster coat tails & dark leather tactical vest
-  b.box(0.48, 0.62, 0.3, COAT, { at: [0, 0.48, -0.02], rot: [-0.06, 0, 0] });
-  b.box(0.52, 0.24, 0.34, COAT_SHADE, { at: [0, 0.18, -0.05] });
-  b.box(0.44, 0.38, 0.33, VEST, { at: [0, 0.52, -0.01], rot: [-0.06, 0, 0] });
-  // Signature crimson Saltblood scarf wrapped around neck with draped chest tail
-  b.box(0.44, 0.14, 0.34, SCARF, { at: [0, 0.78, 0.0] });
-  b.box(0.15, 0.32, 0.08, SCARF, { at: [0.1, 0.6, 0.16], rot: [0.08, 0, -0.14] });
-  // Arms pulled tightly together in front over his lap + bright white zip-tie wrist cuffs!
-  for (const s of [-1, 1]) {
-    b.box(0.13, 0.36, 0.13, COAT, { at: [s * 0.24, 0.54, 0.08], rot: [0.42, 0, -s * 0.22] });
-    b.box(0.11, 0.11, 0.26, COAT_SHADE, { at: [s * 0.12, 0.36, 0.24], rot: [0.1, -s * 0.45, 0] });
-    b.box(0.09, 0.08, 0.09, SKIN, { at: [s * 0.05, 0.35, 0.34] });
-  }
-  // Crisp white zip-ties clearly binding both wrists together (plus short tail tab)
-  b.box(0.22, 0.075, 0.085, ZIP, { at: [0, 0.36, 0.31] });
-  b.box(0.03, 0.12, 0.025, ZIP, { at: [0.06, 0.31, 0.36], rot: [0.35, 0, -0.25] });
-  // Head, weathered beard/hair & iconic amber desert dust goggles facing +Z!
-  b.solid(new THREE.SphereGeometry(0.155, 10, 8), SKIN, { at: [0, 0.96, 0.02] });
-  b.box(0.25, 0.11, 0.25, HAIR, { at: [0, 1.06, -0.01] });
-  b.box(0.19, 0.1, 0.12, HAIR, { at: [0, 0.87, 0.09] });
-  // Goggle strap + dark frames + glowing amber lenses
-  b.box(0.32, 0.06, 0.24, '#242220', { at: [0, 0.98, 0.01] });
-  for (const s of [-1, 1]) {
-    b.glow(new THREE.BoxGeometry(0.1, 0.065, 0.05), '#ffaa28', 2.4, { at: [s * 0.068, 0.98, 0.16] });
-  }
-  g.add(materials.group(b));
-  g.visible = false;
-  return g;
-}
-
 /** Distinct Saltblood warband paint palettes for enemy technicals, motos, and quads. */
 const SALTBLOOD_LIVERIES: readonly number[] = [
   0xb83428, // Saltblood crimson rust
@@ -571,7 +519,6 @@ function buildRaidTruckVisual(
   antenna: THREE.Object3D;
   headlights: THREE.Object3D;
   allyTurret: THREE.Object3D | null;
-  quistMesh: THREE.Group | null;
   /** The lamp bar and what else would be in the roof gunner's eyes. */
   inTheWay: readonly THREE.Object3D[];
 } {
@@ -624,16 +571,7 @@ function buildRaidTruckVisual(
   const wheels: THREE.Object3D[] = [...rig.wheelsFront, ...rig.wheelsRear];
   const allyTurret: THREE.Object3D | null = role !== 'player' ? rig.turret : null;
 
-  // Middle (player) truck carries optional captured zip-tied Hadrek Quist seated in the rear bed facing +Z!
-  let quistMesh: THREE.Group | null = null;
-  if (role === 'player') {
-    quistMesh = buildCapturedQuist(materials);
-    quistMesh.position.set(0.54, 1.04, 1.92);
-    quistMesh.rotation.y = 0;
-    body.add(quistMesh);
-  }
-
-  return { root, body, wheels, antenna, headlights, allyTurret, quistMesh, inTheWay: rig.fpHideParts ?? [] };
+  return { root, body, wheels, antenna, headlights, allyTurret, inTheWay: rig.fpHideParts ?? [] };
 }
 
 /**
@@ -915,6 +853,9 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   private readonly postsStanding = new Set<string>();
   private cameraShake = 0;
 
+  private readonly prisoner: Prisoner;
+  private quistAboard = false;
+
   // The Brine Hauler
   readonly hauler: BrineHauler;
   private readonly quarry: Quarry & { s: number; speed: number };
@@ -969,6 +910,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     private readonly ui: CampaignHud,
   ) {
     this.materials = new ModelMaterials(ctx);
+    this.prisoner = new Prisoner(ctx);
     this.root.name = 'desert.convoy.root';
     this.root.visible = false;
     this.gateS = this.roadWhere(p => p.z >= DESERT_Z.wallLine, 1);
@@ -1060,7 +1002,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   }
 
   get quistVisible(): boolean {
-    return this.playerTruck?.quistMesh?.visible ?? false;
+    return this._quistCaptured && this.quistAboard;
   }
 
   get trucks(): readonly RaidTruck[] {
@@ -1485,6 +1427,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       this.updateEndingCruise(step);
     }
 
+    this.prisoner.update(step);
     if (this._phase !== 'idle') {
       this.updateTruckVisuals(step);
       this.updateAllyGunners(step);
@@ -2543,7 +2486,6 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         headlights: vis.headlights,
         allyTurret: vis.allyTurret,
         allyMuzzleOffset: new THREE.Vector3(0, 0.04, -1.4),
-        quistMesh: vis.quistMesh,
         inTheWay: vis.inTheWay,
         position: new THREE.Vector3(spec.offset[0], 0, CONVOY_PATHS.approach[0]![2] + spec.offset[2]),
         offset: spec.offset,
@@ -2600,9 +2542,9 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   }
 
   private setQuistVisible(visible: boolean): void {
-    if (this.playerTruck?.quistMesh) {
-      this.playerTruck.quistMesh.visible = visible;
-    }
+    this.quistAboard = visible;
+    if (visible && this.playerTruck) this.prisoner.board(this.playerTruck.body);
+    else this.prisoner.leave();
   }
 
   private hideHud(): void {
@@ -3050,7 +2992,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       this.syncTruckObject(t, (backing ? -spd : spd) / 0.54 * dt);
       const clear = t.role === 'player' && this._mounted;
       for (const o of t.inTheWay) o.visible = !clear;
-      t.antenna.visible = !clear;
+      // Nor in the film's.
+      t.antenna.visible = !clear && !(t.role === 'player' && this._phase === 'endingCruise');
 
       // The whip aerial lies back with speed and flicks on the bumps.
       t.antenna.rotation.x = clamp(spd * 0.024 + Math.sin(t.bumpPhase * 1.9) * 0.08 - t.ride.bounce * 1.6, -0.35, 0.6);

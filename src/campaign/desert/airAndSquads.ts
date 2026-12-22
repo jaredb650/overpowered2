@@ -403,6 +403,10 @@ const ENDING_BOMBS: readonly BombEvent[] = [
 
 /** Smoldering ruins columns emitted across Wall, Warren, Pump Yard & High Terraces during Wave 3. */
 const RUIN_PLUMES: readonly (readonly [number, number, number])[] = [
+  [-64, 0.5, 58],
+  [64, 0.5, 58],
+  [-22, 0.5, 60],
+  [20, 0.5, 61],
   [-44, 0.5, 54],
   [44, 0.5, 54],
   [-24, 0.5, 32],
@@ -1506,20 +1510,27 @@ export class DesertAirAndSquads implements AirAndSquadsController {
       this.ctx.render?.post?.chromatic?.(0.55, 0.4);
     }
 
-    // Wave 3 (7.4 s -> end): Smoke columns & embers rising across levelled ruins.
-    if (t >= ENDING_CUTSCENE.wave2End - 0.4) {
+    // From the first of the big ones on, and for as long as anyone is looking: columns of smoke standing over the town, a bank of dust
+    // along the foot of the wall, fires under them. What the bombs leave standing stands in that.
+    if (t >= 2.6) {
       e.plumeTimer -= dt;
-      if (e.plumeTimer <= 0) {
-        e.plumeTimer = 0.14;
-        const p = RUIN_PLUMES[e.plumeIdx % RUIN_PLUMES.length]!;
-        e.plumeIdx++;
-        _v1.set(p[0] + rand(-5, 5), p[1] + rand(1, 5), p[2] + rand(-5, 5));
-        this.ctx.fx?.smoke?.(_v1, 0x262220, rand(6, 11), rand(2.2, 3.6));
-        this.ctx.fx?.embers?.(_v1, 14, 7);
-        this.ctx.fx?.flameLick?.(_v1, rand(2.2, 4.0), 0.75);
-        if (e.plumeIdx % 3 === 0) {
-          this.ctx.fx?.heatShimmer?.(_v1, 18, 2.0);
+      while (e.plumeTimer <= 0) {
+        e.plumeTimer += 0.036;
+        const i = e.plumeIdx++;
+        const p = RUIN_PLUMES[(i * 4) % RUIN_PLUMES.length]!;
+        const big = smoothstep(2.6, 7, t);
+        _v1.set(p[0] + rand(-6, 6), p[1] + rand(2, 16) * big, p[2] + rand(-5, 5));
+        this.ctx.fx?.smoke?.(_v1, i % 3 ? 0x2a2522 : 0x3d352e, rand(13, 24) * (0.45 + 0.55 * big), rand(4, 6.5));
+        if (i % 2 === 0) {
+          _v2.set(rand(-74, 74), rand(0.5, 3), DESERT_Z.wallLine + rand(-6, 7));
+          this.ctx.fx?.smoke?.(_v2, 0xa3937e, rand(12, 19) * (0.4 + 0.6 * big), rand(3.5, 5.5));
         }
+        if (i % 5 === 0) {
+          _v1.y = p[1] + 1;
+          this.ctx.fx?.flameLick?.(_v1, rand(7, 13), 1.2);
+          this.ctx.fx?.embers?.(_v1, 10, 9);
+        }
+        if (i % 60 === 0) this.ctx.render?.lights?.flash?.(_v1, '#ff7a28', 120, 60, 1.2);
       }
     }
 
@@ -1672,8 +1683,8 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     let fov: number;
     let lit = 0;
     const wide = (k: number): void => {
-      eye.set(crest.x + lerp(9, -2, k), crest.y + lerp(5.5, 15, k), crest.z + lerp(15, 27, k));
-      _look.set(lerp(2, 0, k), lerp(6, 4, k), lerp(58, -30, k));
+      eye.set(crest.x + lerp(9, -4, k), crest.y + lerp(4.6, 11, k), crest.z + lerp(13, 24, k));
+      _look.set(lerp(2, 0, k), lerp(7, 5, k), lerp(58, 0, k));
     };
 
     const { faceEnd, shoulderEnd, craneEnd, secondFaceEnd } = ENDING_CUTSCENE;
@@ -1692,9 +1703,9 @@ export class DesertAirAndSquads implements AirAndSquadsController {
       } else {
         // And what he is looking at.
         const k = t < shoulderEnd ? smoothstep(faceEnd, shoulderEnd, t) : smoothstep(secondFaceEnd, e.duration, t);
-        eye.set(bed.x + out * lerp(0.62, 0.95, k), bed.y + lerp(0.78, 1.0, k) + bob, bed.z + lerp(1.5, 2.1, k));
-        _look.set(lerp(bed.x, 4, 0.35), lerp(bed.y + 0.5, 4, 0.4), lerp(bed.z - 6, 62, 0.4));
-        fov = lerp(50, 46, k);
+        eye.set(bed.x + out * lerp(0.62, 0.8, k), bed.y + lerp(0.62, 0.78, k) + bob, bed.z + lerp(2.3, 3, k));
+        _look.set(lerp(bed.x, 4, 0.5), lerp(bed.y + 0.3, 7, 0.5), lerp(bed.z, 62, 0.5));
+        fov = lerp(34, 31, k);
       }
     } else {
       const from = e.quistCaptured ? shoulderEnd : 0;
@@ -1707,7 +1718,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
         eye.y += k * 9;
         eye.z += k * 14;
       }
-      fov = lerp(50, 56, smoothstep(from, to, t));
+      fov = lerp(40, 44, smoothstep(from, to, t));
     }
 
     // Never in the sand, whatever the crest is like under it.
