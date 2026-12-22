@@ -26,13 +26,14 @@ export class Dresser {
   /** A straight of pipe with a bolted flange every `every` metres. */
   run(a: P3, b: P3, r: number, mat: Mat, tint: Rgb, every = 3.4, seg = 9): void {
     const g = this.paint(mat, tint);
+    if (r < 0.12) seg = 6;
     g.cyl(...a, ...b, r, r, seg, false, false);
     const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(1, Math.round(len / every));
     const at = (d: number): P3 => [a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len, a[2] + ((b[2] - a[2]) * d) / len];
     this.paint('steelDark', TONE.steel, 0.8);
     for (let i = 0; i < n; i++) {
       const d = (len * (i + 0.5)) / n;
-      g.cyl(...at(d - 0.055), ...at(d + 0.055), r * 1.42, r * 1.42, Math.max(7, seg - 3), true, true);
+      g.cyl(...at(d - 0.055), ...at(d + 0.055), r * 1.42, r * 1.42, Math.max(6, seg - 3), true, true);
     }
   }
 

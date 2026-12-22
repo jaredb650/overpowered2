@@ -8,7 +8,7 @@ import { FACE, type Mat } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import { Dresser, WAX } from './dress';
 import { CAGE, CEIL, CHAMBER, FLARE, GATES, PRESS, PRESS_BLOCKS, SUMP_DEEP_RACKS, TALLOW } from './plan';
-import { cageLamp, chain, GLOW, hook, TONE, trim, valve, type Rgb } from './shell';
+import { cageLamp, chain, GLOW, TONE, trim, valve, type Rgb } from './shell';
 import { SUMP_RACKS } from '../../../campaign/sump/ids';
 import type { P3 } from './stage';
 import { deepScenery } from './scenery';
@@ -33,7 +33,7 @@ function rack(art: Dresser, x0: number, x1: number, wallZ: number, d: 1 | -1): v
     art.run([a, y, z], [b, y, z], r, mat, tint, 5.5);
     for (const x of [a, b]) {
       art.run([x, y, z], [x, CEIL.gallery, z], r, mat, tint, 2.2);
-      art.paint('steelDark', TONE.steel).lathe([0, -r * 1.25, r * 1.2, -r * 0.45, r * 1.2, r * 0.45, 0, r * 1.25], x, y, z, 7, true);
+      art.paint('steelDark', TONE.steel).lathe([0, -r * 1.25, r * 1.2, -r * 0.45, r * 1.2, r * 0.45, 0, r * 1.25], x, y, z, 6, true);
     }
     art.drips([a, y - r, z], [b, y - r, z], Math.max(2, Math.round((b - a) * 0.5)), 0.34, r * 0.3);
   });
@@ -209,8 +209,8 @@ function bridge(art: Dresser): void {
   // The three mains the Lurkers use: lagging, flanges and long tallow off their bellies, over the boil and never over the walk's head height.
   for (const x of [20, 25, 30]) {
     for (let z = -19; z < 19; z += 3.8) {
-      art.paint('steelDark', TONE.steel, 1.1).cyl(x, 7.75, z - 0.09, x, 7.75, z + 0.09, 0.74, 0.74, 12, true, true);
-      art.paint('plaster', [0.5, 0.42, 0.3], art.dice.range(0.7, 1)).cyl(x, 7.75, z + 0.5, x, 7.75, z + 2.4, 0.61, 0.61, 12, true, true);
+      art.paint('steelDark', TONE.steel, 1.1).cyl(x, 7.75, z - 0.09, x, 7.75, z + 0.09, 0.74, 0.74, 10, true, true);
+      art.paint('plaster', [0.5, 0.42, 0.3], art.dice.range(0.7, 1)).cyl(x, 7.75, z + 0.5, x, 7.75, z + 2.4, 0.61, 0.61, 10, true, true);
     }
     art.drips([x, 7.18, -19], [x, 7.18, 19], 34, 1.5, 0.1);
   }
@@ -228,8 +228,7 @@ function bridge(art: Dresser): void {
       k.beam(x, 8.3, z0, x, 8.3, z1, 0.09, 0.14, 'steelDark');
       for (let z = z0 + 0.5; z < z1; z += 1.45) {
         const foot = art.dice.range(3.1, 3.9);
-        chain(k, x, foot + 1.95, 8.2, z, 0.2);
-        hook(k, x, foot + 2.2, z, 0.34, 'z', 0.03);
+        art.paint('steelDark', TONE.steel).cyl(x, foot + 1.9, z, x, 8.25, z, 0.022, 0.022, 4, false, false);
         carcass(art, x, foot, z, art.dice.range(0, 6));
       }
     }
@@ -246,9 +245,9 @@ function bridge(art: Dresser): void {
     for (let z = -19; z < 19; z += 5.4) {
       art.paint('rust', TONE.steel, art.dice.range(0.5, 0.8)).bevel(x + d * 0.26, 1.2, z + 1.9, 0.06, 3.1, 2.3, 0.05);
       art.paint('steel', TONE.steel);
-      for (let y = -1.5; y < 4.2; y += 1.35) for (const o of [0, 3.8]) g.cyl(x + d * 0.3, y, z + o, x + d * 0.37, y, z + o, 0.06, 0.045, 4, false, true);
+      for (let y = -1.5; y < 4.2; y += 1.9) for (const o of [0, 3.8]) g.cyl(x + d * 0.3, y, z + o, x + d * 0.37, y, z + o, 0.06, 0.045, 4, false, true);
     }
-    art.run([x + d * 0.75, 5.4, C.z0 + 1], [x + d * 0.75, 5.4, C.z1 - 1], 0.36, 'rust', PIPE, 4, 12);
+    art.run([x + d * 0.75, 5.4, C.z0 + 1], [x + d * 0.75, 5.4, C.z1 - 1], 0.36, 'rust', PIPE, 5, 9);
     art.drips([x + d * 0.75, 5.05, C.z0 + 2], [x + d * 0.75, 5.05, C.z1 - 2], 20, 1.2, 0.09);
   }
   art.plate('SUMP 3 - NOTHING SWIMS HERE ANY MORE', [15, 3.2, C.z0 + 0.62], [0, 0, 1], 6.6, 0.8, 0.5);
@@ -316,8 +315,8 @@ function pressHall(art: Dresser): void {
     g.use('emissiveOrange').tint(1).box(cx, seam, dz, 4.05, 0.035, 0.02, FACE.nz);
     art.drips([cx - 4, seam - 0.04, dz - 0.03], [cx + 4, seam - 0.04, dz - 0.03], 26, 1.5, 0.09);
     for (const o of [-3.1, -0.9, 0.5, 2.7]) art.flames.push({ at: [cx + o, seam, dz - 0.14], w: 0.7, h: 1.95, pour: true });
-    k.light(cx - 2.2, seam - 0.1, b.z0 + 0.4, 0xff5a1e, 58, 8.5);
-    k.light(cx + 2.2, seam - 0.1, b.z0 + 0.4, 0xff5a1e, 58, 8.5);
+    k.light(cx - 2.2, seam - 0.1, b.z0 + 0.1, 0xff421a, 66, 14.5);
+    k.light(cx + 2.2, seam - 0.1, b.z0 + 0.1, 0xff421a, 66, 14.5);
     // The crown's face: its number, two rams the height of a man's house, and the gallows that feeds it from the roof.
     art.plate(`PRESS ${i + 1}`, [cx, 6.35, front], [0, 0, -1], 6.6, 1.9, 1.75, '#d9cfb4', TONE.pressDark);
     art.plate('FORTY PERSONS PER STROKE', [cx, 5.02, front], [0, 0, -1], 4.6, 0.5, 0.34, '#d8a83c', TONE.pressDark);
@@ -338,10 +337,10 @@ function pressHall(art: Dresser): void {
   // The plant round the walls: mains at three heights, risers between the bays, a lamp here and there to give the far side a distance.
   const west = P.x0 + 0.5, east = P.x1, north = P.z0 + 0.5, south = P.z1;
   for (const [y, r, off, tint, mat] of [[8.4, 0.62, 1.1, PIPE, 'rust'], [10.1, 0.4, 0.8, TONE.steel, 'steel'], [11.2, 0.28, 0.6, [0.55, 0.26, 0.2], 'paintRed']] as const) {
-    art.run([west + 1, y, north + off], [east - 1, y, north + off], r, mat, tint, 6, 12);
-    art.run([west + 1, y, south - off], [east - 1, y, south - off], r, mat, tint, 6, 12);
-    art.run([east - off, y, north + 1], [east - off, y, south - 1], r, mat, tint, 6, 12);
-    art.run([west + off, y, north + 1], [west + off, y, south - 1], r, mat, tint, 6, 12);
+    art.run([west + 1, y, north + off], [east - 1, y, north + off], r, mat, tint, 9, 9);
+    art.run([west + 1, y, south - off], [east - 1, y, south - off], r, mat, tint, 9, 9);
+    art.run([east - off, y, north + 1], [east - off, y, south - 1], r, mat, tint, 9, 9);
+    art.run([west + off, y, north + 1], [west + off, y, south - 1], r, mat, tint, 9, 9);
   }
   for (let x = -92; x < -34; x += 12) art.drips([x, 7.8, north + 1.1], [x + 4, 7.8, north + 1.1], 7, 1.8, 0.13);
   for (const [x, z, nx, nz] of [[-88, north, 0, 1], [-70, north, 0, 1], [-34, -8, -1, 0], [-34, 12, -1, 0], [-64, south, 0, -1], [west, -10, 1, 0], [west, 20, 1, 0]] as const) {
@@ -366,9 +365,9 @@ function pressHall(art: Dresser): void {
     chain(k, -64 + dx, 12.6 - l, 12.8, 5 + dz, 0.3);
     art.paint('steelDark', TONE.steel).lathe([0.05, 0.16, 0.22, 0.1, 0.24, -0.1, 0.07, -0.16], -64 + dx, 12.5 - l, 5 + dz, 8);
   }
-  art.pool(-64, F + 0.024, 6, 2.6, [0.1, 0.03, 0.022], 'rubber');
+  art.pool(-64, F + 0.024, 6, 2.2, [0.12, 0.05, 0.04], 'paintWhite');
   art.pool(-62.4, F + 0.022, 8.4, 1.4, WAX, 'paintWhite');
-  for (let i = 0; i < 9; i++) art.pool(art.dice.range(-92, -36), F + 0.007, art.dice.range(-7, 13), art.dice.range(0.7, 1.7), i % 3 ? [0.08, 0.05, 0.035] : WAX, i % 3 ? 'rubber' : 'paintWhite');
+  for (let i = 0; i < 9; i++) art.pool(art.dice.range(-92, -36), F + 0.007, art.dice.range(-7, 13), art.dice.range(0.7, 1.7), i % 3 ? [0.13, 0.09, 0.07] : WAX, 'paintWhite');
   art.shafts.push({ from: [-64, 15.6, 6], to: [-64, F, 6], r0: 2.2, r: 6.6, color: 0x9fcfff, strength: 0.17 });
   art.plate('THE FLOOR IS PART OF THE MACHINE', [-64, 3.2, south - 0.22], [0, 0, -1], 9, 1.1, 0.74, '#d8a83c');
   bulkhead(art);

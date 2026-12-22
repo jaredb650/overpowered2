@@ -79,12 +79,12 @@ function throat(art: Dresser): void {
 }
 
 /** One of them in its wrapping, let down from the roof on a cord. `y` is the feet. */
-function hanging(art: Dresser, foot: P3, roof: number, yaw: number): void {
+function hanging(art: Dresser, foot: P3, roof: number, yaw: number, sides = 7): void {
   const g = art.k.geo;
   art.k.push(...foot, yaw);
   art.paint('plaster', [0.56, 0.44, 0.31], art.dice.range(0.55, 0.95));
-  for (const s of [-0.08, 0.08]) g.lathe([0, 0, 0.07, 0.03, 0.1, 0.3, 0.13, 0.75, 0.16, 1.15, 0.13, 1.42, 0.05, 1.56], s, 0, 0, 7, true);
-  g.lathe([0.07, 1.5, 0.11, 1.62, 0.1, 1.76, 0.04, 1.88, 0.02, 2.05], 0, 0, 0, 7, true);
+  for (const s of [-0.08, 0.08]) g.lathe([0, 0, 0.07, 0.03, 0.1, 0.3, 0.13, 0.75, 0.16, 1.15, 0.13, 1.42, 0.05, 1.56], s, 0, 0, sides, true);
+  g.lathe([0.07, 1.5, 0.11, 1.62, 0.1, 1.76, 0.04, 1.88, 0.02, 2.05], 0, 0, 0, sides, true);
   art.paint('rubber', [0.07, 0.06, 0.06]).cyl(0, 2, 0, 0, Math.max(2.1, roof - foot[1]), 0, 0.02, 0.02, 5, false, false);
   g.cyl(0, 1.05, 0, 0, 1.1, 0, 0.25, 0.25, 8, false, false);
   g.cyl(0, 0.5, 0, 0, 0.55, 0, 0.21, 0.21, 8, false, false);
@@ -127,7 +127,7 @@ function floor(art: Dresser): void {
     onRay(k, b, () => {
       art.paint('steelDark', TINT.steelDark, 0.62).box(20.3, 0.007, 0, 8.3, 0.003, 0.42, FACE.py);
       art.paint('steel', TINT.steel, 0.7);
-      for (let x = 12.6; x < 28.4; x += 1.95) for (const z of [-0.33, 0.33]) g.cyl(x, 0.01, z, x, 0.03, z, 0.05, 0.035, 4, false, true);
+      for (let x = 12.6; x < 28.4; x += 2.6) for (const z of [-0.33, 0.33]) g.cyl(x, 0.01, z, x, 0.03, z, 0.05, 0.035, 4, false, true);
     });
   }
   REMAINDER.intakeBearings.forEach((b, i) => {
@@ -164,7 +164,7 @@ function wall(art: Dresser): void {
         const pts: number[] = [], lean = dice.range(-0.14, 0.14);
         for (let j = 0; j <= (flesh ? 7 : 1); j++) pts.push(x - (flesh ? 0.05 * (j % 2) : 0), 1.586 * j * (flesh ? 1 : 7), z + (flesh ? Math.sin(j * 1.1 + f) * lean : 0));
         g.tube(pts, r, 8);
-        if (!flesh) for (const y of [1.6, 6.4]) art.paint('steelDark', TINT.steelDark).cyl(x - 0.02, y, z, x - 0.02, y + 0.16, z, r * 1.35, r * 1.35, 7, true, true);
+        if (!flesh) for (const y of [1.6, 6.4]) art.paint('steelDark', TINT.steelDark).cyl(x - 0.02, y, z, x - 0.02, y + 0.16, z, r * 1.35, r * 1.35, 7, true, false);
         else art.seam(pts, () => [-1, 0, 0], r);
       }
       art.drips([WALL_R - 0.75, 9.4, -1.6], [WALL_R - 0.75, 9.4, 1.6], 4, 2.4, 0.13);
@@ -212,7 +212,7 @@ function roof(art: Dresser): void {
     // Split down both sides of the belly, wide enough to see from the door.
     const [ox, , oz] = outward(b), [sx, , sz] = along(b);
     for (const s of [-1, 1]) art.seam(pts, () => [-ox * 0.45 + sx * 0.55 * s, -0.7, -oz * 0.45 + sz * 0.55 * s], r, 1.9);
-    for (const i of [4, 5]) hanging(art, [pts[i * 3]!, pts[i * 3 + 1]! - r - 2.3 - dice.range(0, 0.5), pts[i * 3 + 2]!], pts[i * 3 + 1]! - r * 0.8, dice.range(0, 6));
+    for (const i of [4, 5]) hanging(art, [pts[i * 3]!, pts[i * 3 + 1]! - r - 2.3 - dice.range(0, 0.5), pts[i * 3 + 2]!], pts[i * 3 + 1]! - r * 0.8, dice.range(0, 6), 5);
   }
   k.geo.tint(1);
 }
@@ -220,7 +220,7 @@ function roof(art: Dresser): void {
 function lights(art: Dresser): void {
   const { k } = art;
   // Inside the door, so nobody steps off the ramp into black.
-  k.light(...onBearing(180, 25, 3.2), GLOW.amber, 44, 10);
+  k.light(...onBearing(180, 25, 3.2), GLOW.amber, 26, 10);
   // The two climbs to the ledge are the brightest gold in the room after the column.
   for (const b of [RIB_BEARINGS.southEast, RIB_BEARINGS.southWest]) {
     const up = (r: number, y: number): Vec3 => onBearing(b, r, y);

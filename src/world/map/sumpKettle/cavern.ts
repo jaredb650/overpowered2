@@ -326,7 +326,7 @@ function returnLines(k: Kit): void {
 function glow(k: Kit): void {
   for (let i = 0; i < 6; i++) {
     const [x, , z] = ring(i * 60 + 30, 17, 0);
-    k.light(x, 4.6, z, GLOW.gold, 72, 15.5);
+    k.light(x, 5.4, z, GLOW.gold, 98, 19);
   }
   for (let i = 0; i < 8; i++) {
     const [x, , z] = ring(i * 45 + 22.5, 23, 0);

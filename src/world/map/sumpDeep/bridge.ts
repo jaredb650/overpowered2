@@ -268,8 +268,10 @@ function winches(k: Kit): void {
 
 function lights(k: Kit): void {
   const y = HANG.boilSurface + 1.3;
-  for (const [x, z] of [[14, 12], [36, 12], [14, -12], [36, -12]] as const) k.light(x, y, z, GLOW.boil, 90, 14);
-  k.light(25, y - 0.2, 0, GLOW.boil, 60, 13);
+  for (const [x, z] of [[14, 12], [36, 12], [14, -12], [36, -12]] as const) k.light(x, y, z, GLOW.boil, 96, 15);
+  k.light(25, y - 0.2, 0, GLOW.boil, 64, 14);
+  // What comes up past the edges of the walk and the deck: on the rails, the grating and the legs of whoever stands there.
+  for (const [x, z] of [[21.4, 13], [28.6, 13], [21.4, -13], [28.6, -13], [15.4, 4.5], [34.6, 4.5], [15.4, -4.5], [34.6, -4.5]] as const) k.light(x, -0.7, z, GLOW.boil, 54, 5.5);
   k.light(25, y - 0.2, 13, GLOW.boilDeep, 50, 15);
   k.light(25, y - 0.2, -13, GLOW.boilDeep, 50, 15);
 }

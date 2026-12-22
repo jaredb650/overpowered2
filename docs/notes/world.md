@@ -597,6 +597,12 @@ stage that dresses them. The dressing adds one collider (the crew's fuel tank, d
   or a flame to that hall: a baked light cannot be switched off.
 - **Lights** are pools: small radius, dark between, each with a lamp, flame or seam to come from. Overlapping big radii fill the fog and
   turn the room one colour, which is what both maps looked like before.
+- **The boil** glows from its own picture (`moltenGlow` in `sumpDeep/scenery.ts`): hot seams and hot plates, slid by the kit's own offset.
+  Its level is `BOIL_GLOW`, set outright every frame, never multiplied. It must stay the brightest thing in the chamber. Eight small
+  lights at the edges of the walk and the deck put it on the rails and on legs; wider ones fill the air and hide the far shutter.
+- **The arena has to show bodies.** In the Press Hall four cold lights 4 m over the floor and the red spill from the presses' mouths are
+  there so a Hound at 30 m stands off the floor and the wall. Judge any change to them, or to the Kettle's six gold floor lights
+  (`glow` in `sumpKettle/cavern.ts`), with live enemies at 10, 20 and 30 m, not on an empty room.
 - **Colour.** The glowing materials ignore `tint`: only their own colour shows, so gold cracks are `lava`, not a tinted `emissiveDim`
   (that is always white). Gut (`FLESH`) goes on `paintWhite`; `rubber` is near black before any tint reaches it.
 - **The Kettle's roof.** Eight great mains hang between the return bells, over the top of the hologram's band (`HOLOGRAM.y1`) and 32 degrees

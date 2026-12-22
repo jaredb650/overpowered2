@@ -315,7 +315,7 @@ function inspectionRing(k: Kit): void {
       g.use('steel').tint(...TONE.steel).bevel(8.2, -0.56, 0, 0.49, 0.16, 1.12, 0.08);
       g.use('emissiveWhite').tint(1).box(8.2, -0.728, 0, 0.12, 0.01, 0.92, FACE.ny);
       g.box(8.7, -0.56, 0, 0.01, 0.05, 0.94, FACE.px);
-      k.light(7.6, -1.3, 0, 0xa7dfff, i % 4 === 0 ? 58 : 28, 8.5);
+      k.light(7.6, -1.3, 0, 0xa7dfff, i % 4 === 0 ? 80 : 38, 14);
     } else {
       const drop = i % 3 === 0 ? 5.4 : 2.9;
       chain(k, 8.2, -drop, -0.4, 0, 0.22);
@@ -324,7 +324,9 @@ function inspectionRing(k: Kit): void {
     k.pop();
   }
   // A cold pool on the drop plate. The load's own light is with the hook (`dressing.ts`).
-  k.light(x, 0.4, z, 0x9dcfff, 34, 6.5);
+  k.light(x, 1.6, z, 0x9dcfff, 70, 13);
+  // And the arena round it: enough that a body thirty metres off is a shape on the floor, not a sound.
+  for (const px of [-81, -47]) for (const pz of [0.5, 11.5]) k.light(px, 0, pz, 0x9dcfff, 48, 16);
   for (const px of [-83, -45]) {
     for (const dx of [-4.6, 4.6]) {
       k.beam(px + dx, 7.9, 20, px + dx, TOP, 20, 0.36, 0.34, 'steelDark');
