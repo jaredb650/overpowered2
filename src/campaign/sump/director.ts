@@ -1170,6 +1170,8 @@ export class SumpDirector {
     const { losses } = this;
     this.enterSection();
     switch (arg) {
+      case 'trench': losses.holdTrench(); break;
+      case 'join': losses.stand(); break;
       case 'stair': losses.sendToStair(); break;
       case 'rear': losses.sendToRear(); break;
       case 'line': losses.sendDownLine(); break;
@@ -1226,7 +1228,7 @@ export class SumpDirector {
     if (!this._rimFleet || this.section !== SUMP_SECTIONS.spoil) return;
     const two = this._rimFleet.getById('rim_guntruck_2');
     const drain = RIM_ROADS.tally2.stops[3].at;
-    if (two && Math.hypot(two.position.x - drain[0], two.position.z - drain[2]) < 9) this.runner.signal(SUMP_SIGNALS.truckAtDrain);
+    if (two && !this.runner.heardSignal(SUMP_SIGNALS.truckAtDrain) && Math.hypot(two.position.x - drain[0], two.position.z - drain[2]) < 9) this.runner.signal(SUMP_SIGNALS.truckAtDrain);
   }
 
   private watchMuster(): void {

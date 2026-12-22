@@ -59,6 +59,8 @@ const _paneRotation = new THREE.Quaternion();
 const _paneHalf = new THREE.Vector3();
 
 const _v = new THREE.Vector3();
+const _spot = new THREE.Vector3();
+const _berth = new THREE.Vector3();
 
 interface Arrival {
   tag: string;
@@ -389,6 +391,7 @@ export class GameHost implements MissionHost {
     const seat = head.seat === 0 && this.war.crewPost(head.tag);
     if (seat) _v.copy(seat);
     else if (!this.ctx.world.nav.nearest(_v, SPAWN_SEARCH, _v)) _v.copy(head.at);
+    if (head.orders === 'hunt') this.giveBerth(_v);
     this.tagging = head.tag;
     const body = this.ctx.enemies.spawn(head.men[head.seat]!, _v);
     this.tagging = null;
@@ -404,6 +407,28 @@ export class GameHost implements MissionHost {
     this.arrivalClock = this.runner.mission.id === 'foreclosure' ? 0.23 : head.tag.startsWith('in.') && this.runner.mission.id === 'outpost'
       ? 0.17 : head.men.length >= 10 ? 0.14 : MAN_GAP;
     if (head.seat >= head.men.length) this.arrivals.shift();
+  }
+
+  /** Moves the place a man is about to turn up at off the player, if somebody quick has got there first (`Mission.berth`). */
+  private giveBerth(at: THREE.Vector3): void {
+    const { berth } = this.runner.mission;
+    if (berth === undefined) return;
+    const { player: { position: feet }, world } = this.ctx;
+    // Over or under them is another floor, or a perch he drops from.
+    if (Math.abs(at.y - feet.y) > 3 || at.distanceTo(feet) > berth) return;
+    let best = Infinity;
+    for (let i = 0; i < 16; i++) {
+      const angle = i * Math.PI / 4, far = berth * (i < 8 ? 1.2 : 1.8);
+      _spot.set(feet.x + Math.cos(angle) * far, feet.y, feet.z + Math.sin(angle) * far);
+      if (!world.nav.nearest(_spot, 2, _spot) || Math.abs(_spot.y - feet.y) > 2.5) continue;
+      // Not behind a wall or a shut door from the fight.
+      if (_spot.distanceTo(feet) < berth || world.nav.pathDistance(_spot) > far * 2.5) continue;
+      const score = _spot.distanceTo(at) + (watched(this.ctx, _spot, this.crowd?.()) ? 100 : 0);
+      if (score >= best) continue;
+      best = score;
+      _berth.copy(_spot);
+    }
+    if (best < Infinity) at.copy(_berth);
   }
 
   /** The pool keeps a man's plates on his body, so they have to be hidden as well as taken off the books. */
@@ -424,6 +449,10 @@ export class GameHost implements MissionHost {
   health(tag: string): number {
     for (const e of this.ctx.enemies.alive) if (this.tagOf.get(e.uid) === tag) return e.health / e.maxHealth;
     return 1;
+  }
+
+  arrived(tag: string): boolean {
+    return !this.arrivals.some(a => a.tag === tag) || this.ctx.enemies.alive.some(e => this.tagOf.get(e.uid) === tag);
   }
 
   rounds(weapon: WeaponId): number {

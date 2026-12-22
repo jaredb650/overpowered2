@@ -352,7 +352,11 @@ export class AllySystem implements GameSystem {
       const across = (i - (n - 1) / 2) * 3.4;
       const back = type === 'sniper' || type === 'medic' ? -5 : type === 'shotgunner' || type === 'riot' ? -2 : 0;
       _a.set(center.x + fx * (ahead + back) - fz * across, center.y + 1, center.z + fz * (ahead + back) + fx * across);
-      if (!nav.nearest(_a, 6, _b)) continue;
+      // A room too narrow for the line (the Sump's airlock) takes its ends in closer, rather than lose the men.
+      if (!nav.nearest(_a, 6, _b)) {
+        _a.set(center.x - fz * across * 0.25, center.y + 1, center.z + fx * across * 0.25);
+        if (!nav.nearest(_a, 6, _b)) continue;
+      }
       _a.set(center.x - fz * across * 0.5 - fx * 1.5, center.y + 1, center.z + fx * across * 0.5 - fz * 1.5);
       const at = nav.nearest(_a, 6, _dir) ? _dir : _b;
       const a = this.spawn(type, at.clone(), _b.clone(), type === 'shotgunner' ? 4 : 5, yaw);

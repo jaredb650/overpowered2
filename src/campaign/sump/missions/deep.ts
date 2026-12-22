@@ -168,6 +168,7 @@ export const sumpDeepMission: Mission = {
   lines: sumpMissionLines(SUMP_MAPS.deep),
   redeployLines: SUMP_REDEPLOY_LINES_BY_MAP[SUMP_MAPS.deep],
   nudge: 40,
+  berth: 10,
   marks: MARKS,
   zones: ZONES,
   doors: DOORS,

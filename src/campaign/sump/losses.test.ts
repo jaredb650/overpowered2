@@ -34,6 +34,14 @@ beforeEach(() => {
 
 const run = (seconds: number) => { for (let t = 0; t < seconds; t += 0.05) losses.update(0.05); };
 
+it('keeps the 14th in their trench until the player gets there', () => {
+  for (const a of squad) a.post.set(3, 0, 60);
+  losses.holdTrench();
+  expect(squad.every(a => a.detached && a.order === 'post' && a.dest.z === 60)).toBe(true);
+  losses.stand();
+  expect(squad.every(a => !a.detached && a.order === 'follow')).toBe(true);
+});
+
 it('takes the two on the west rail with one cable, and says so after the second', () => {
   losses.sendToRail();
   losses.cable(new THREE.Vector3(-20, 9, 0), 2);

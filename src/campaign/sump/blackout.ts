@@ -3,6 +3,7 @@ import type { Ally } from '../../allies/ally';
 import { HumanoidBone as B } from '../../characters/rig';
 import type { CharacterInstance, Ctx } from '../../core/contracts';
 import { HANG, MEAT_RAIL } from '../../world/map/sumpDeep/plan';
+import { lightUp } from './losses';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -29,6 +30,7 @@ export class BlackoutHoist {
   private readonly dir = new THREE.Vector3();
   private readonly yaw: number;
   private age = 0;
+  private glowAt = 0;
 
   constructor(private readonly ctx: Ctx, private readonly actor: CharacterInstance) {
     this.start.copy(actor.root.position);
@@ -72,6 +74,11 @@ export class BlackoutHoist {
     this.wire.position.lerpVectors(this.rail, this.snag, 0.5);
     this.wire.scale.y = this.dir.subVectors(this.rail, this.snag).length();
     this.wire.quaternion.setFromUnitVectors(UP, this.dir.normalize());
+    // His beacon still burns up there, and gives out as he does.
+    if (t > this.glowAt && t < 7) {
+      this.glowAt = t + (t < 4 ? 0.1 : 0.1 + 0.5 * Math.random());
+      lightUp(this.ctx, this.snag, 0x58cfff, 60, 10, 0.3);
+    }
     if (previous < 0.63 && t >= 0.63) {
       this.ctx.fx.bloodJet(this.snag, DOWN, 1.2);
       this.ctx.render.lights.flash(this.snag, 0xff4a24, 185, 12, 1.3);

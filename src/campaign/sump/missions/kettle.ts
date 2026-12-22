@@ -177,6 +177,7 @@ export const sumpKettleMission: Mission = {
   lines: sumpMissionLines(SUMP_MAPS.kettle),
   redeployLines: [ROUTED, ANOTHER_ONE],
   nudge: 40,
+  berth: 10,
   marks: MARKS,
   zones: ZONES,
   doors: DOORS,

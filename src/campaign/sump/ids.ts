@@ -326,7 +326,7 @@ export const SUMP_EXTRA_CALLS = {
   remainderWake: 'sump.remainderWake',
   boreAirstrike: 'sump.boreAirstrike',
   tiamatExfilWave: 'sump.tiamatExfilWave',
-  // Staged losses (losses.ts). `bailiffStage` takes which: rail, stair, rear, line, snuff, stand, last.
+  // Staged losses (losses.ts). `bailiffStage` takes which: trench, join, rail, stair, rear, line, snuff, stand, last.
   bailiffStage: 'sump.bailiffStage',
   breachGlass: 'sump.breachGlass',
   muster: 'sump.muster',

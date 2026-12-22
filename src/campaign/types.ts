@@ -314,6 +314,8 @@ export interface Mission {
   redeployLines: readonly string[];
   /** Seconds with nothing killed and no new objective before the player is reminded, once, of the one they have. Unset: never. */
   nudge?: number;
+  /** Metres. A hunting man whose place to turn up is nearer the player than this turns up clear of them, out of sight if he can. Unset: where the script says. */
+  berth?: number;
   beats: readonly Beat[];
   /** At most this many corpses lie about (under the gore setting's cap): a war's dead are the draw budget's biggest share. */
   corpses?: number;
@@ -379,6 +381,8 @@ export interface MissionHost {
   boss(tag: string, at: Mark): void;
   /** Share of health of the tag's first living body, or 1 when none has arrived. */
   health(tag: string): number;
+  /** Somebody of this tag is on the field, and not still on his way in. */
+  arrived(tag: string): boolean;
   /** Rounds left for a weapon the player owns. Infinity for one they do not, so nothing is short of a gun nobody has found. */
   rounds(weapon: WeaponId): number;
 

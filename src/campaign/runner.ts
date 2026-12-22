@@ -57,12 +57,18 @@ interface Spoken {
   unless: readonly string[];
   /** Whether what it talks of is there now. Null for a line about nothing in the scene. */
   about: Watch | null;
+  /** Squads it talks of. It waits for the first of them to be on the field: a man still on his way in is not there to be pointed at. */
+  tags: readonly string[];
+}
+
+function tagsOf(subject: Subject | undefined): readonly string[] {
+  return typeof subject === 'string' ? [subject] : Array.isArray(subject) ? subject as readonly string[] : [];
 }
 
 /** Tags that are in the fight now: put there, and somebody left. */
 function present(facts: WatchFacts, subject: Subject): Watch {
-  if (typeof subject === 'object' && !Array.isArray(subject)) return arm(subject as Exclude<Subject, string | readonly string[]>, facts);
-  const tags = typeof subject === 'string' ? [subject] : subject as readonly string[];
+  const tags = tagsOf(subject);
+  if (tags.length === 0) return arm(subject as Exclude<Subject, string | readonly string[]>, facts);
   return { test: () => tags.some(tag => facts.left(tag) > 0), close: noop };
 }
 
@@ -661,7 +667,7 @@ export class MissionRunner implements WatchFacts {
       return;
     }
     if (now) this.hush();
-    this.radio.push({ line, latch, asked: this.elapsed, within, unless: skipSignals, about: watch });
+    this.radio.push({ line, latch, asked: this.elapsed, within, unless: skipSignals, about: watch, tags: tagsOf(about) });
     this.nextLine();
   }
 
@@ -673,6 +679,10 @@ export class MissionRunner implements WatchFacts {
     return spoken.about !== null && !spoken.about.test(0);
   }
 
+  private arrived(spoken: Spoken): boolean {
+    return spoken.tags.length === 0 || spoken.tags.some(tag => this.host.arrived(tag));
+  }
+
   /** Lets go of a line that is not going to be said. */
   private drop(spoken: Spoken): void {
     spoken.about?.close();
@@ -682,7 +692,8 @@ export class MissionRunner implements WatchFacts {
   /** What the line on the air talks of is over, and one that is still true is waiting: it has the radio now. */
   private yieldAir(): void {
     const { onAir } = this;
-    if (!onAir?.about || onAir.about.test(0) || !this.radio.some(s => !this.isSuperseded(s))) return;
+    if (!onAir) return this.nextLine();
+    if (!onAir.about || onAir.about.test(0) || !this.radio.some(s => !this.isSuperseded(s) && this.arrived(s))) return;
     this.radioEpoch++;
     this.onAir = null;
     this.host.hush();
@@ -718,14 +729,15 @@ export class MissionRunner implements WatchFacts {
 
   private nextLine(): void {
     if (this.onAir) return;
-    let next = this.radio.shift();
-    // A reaction that has waited past its moment or whose target was already cleared is dropped, not said late.
-    while (next && this.isSuperseded(next)) {
-      this.drop(next);
-      next = this.radio.shift();
+    let at = 0;
+    for (let next = this.radio[at]; next && (this.isSuperseded(next) || !this.arrived(next)); next = this.radio[at]) {
+      // A reaction that has waited past its moment or whose target was already cleared is dropped, not said late.
+      if (this.isSuperseded(next)) this.drop(this.radio.splice(at, 1)[0]!);
+      else at++;
     }
-    if (!next) return;
-    const spoken = next;
+    const spoken = this.radio[at];
+    if (!spoken) return;
+    this.radio.splice(at, 1);
     this.onAir = spoken;
     this.heard.add(spoken.line.id);
     const epoch = this.radioEpoch;

@@ -750,6 +750,26 @@ describe('starting from a beat', () => {
 describe('what a line is about', () => {
   const husks = { do: 'squad', tag: 'husks', men: ['husk', 'husk'], at: 'a' } as const;
 
+  it('waits for the first of them to be on the field, and lets others speak meanwhile', () => {
+    const { host, run, step } = play(mission([{ id: 'a', title: 'A', until: { after: 99 }, start: [
+      husks,
+      { do: 'say', line: 'one', about: 'husks' },
+      { do: 'say', line: 'two' },
+    ] }]));
+    let here = false;
+    host.arrived = () => here;
+    host.autoSpeak = false;
+    host.said.length = 0;
+    run.start();
+    expect(host.said).toEqual(['two']);
+    host.speaking!();
+    step();
+    expect(host.said).toEqual(['two']);
+    here = true;
+    step();
+    expect(host.said).toEqual(['two', 'one']);
+  });
+
   it('is not said once what it names is gone, and not before it is there', () => {
     const { host, run, step } = play(mission([{ id: 'a', title: 'A', until: { after: 99 }, start: [
       husks,

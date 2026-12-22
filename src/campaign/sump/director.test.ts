@@ -82,6 +82,7 @@ function createNoopHost(): MissionHost {
     vehicle: () => {},
     boss: () => {},
     health: () => 1,
+    arrived: () => true,
     rounds: () => Infinity,
     give: () => {},
     grenades: () => {},

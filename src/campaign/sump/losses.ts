@@ -36,7 +36,8 @@ const WEST_RAIL = [[-25, 0, 1], [-25.6, 0, 6.5]] as const;
 const GRAVITY = 18;
 const MILLER_HOLDS = 3.1;
 const FIRE_HOLDS = 6;
-const FIRE_BURNS = 1.7;
+/** Longest they are let run. */
+const FIRE_BURNS = 3;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3();
@@ -44,6 +45,12 @@ const _b = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
+
+/** A flash on the side of a body the player sees. One inside or behind him leaves a black shape in a dark room. */
+export function lightUp(ctx: Ctx, at: THREE.Vector3, color: number, intensity: number, radius: number, seconds: number): void {
+  _s.subVectors(ctx.player.eye, at);
+  ctx.render.lights.flash(_s.setLength(Math.min(1.7, 0.5 * _s.length())).add(at), color, intensity, radius, seconds);
+}
 
 /** A steel cable lashing across the floor from where it broke, through each man in turn, and dropping. */
 class Lash {
@@ -174,6 +181,11 @@ export class Losses {
     this.ctx.allies!.kill(man, velocity);
   }
 
+  /** Line One: they hold the trench until the player gets there, and do not walk up to the pad to meet them. */
+  holdTrench(): void {
+    for (const a of this.squad) if (!this.posted.includes(a)) this.post(a, a.post.x, a.post.y, a.post.z);
+  }
+
   // ---- The Misprint's hall: two on the west rail --------------------------------------------------------------
 
   sendToRail(): void {
@@ -264,7 +276,7 @@ export class Losses {
         bend(leaper, B.shinL, 1.7);
         bend(leaper, B.shinR, 1.7);
         bend(leaper, B.head, 0.4 + 0.3 * kick);
-        this.glow(_a.copy(at).add(_b.set(0, 1.2, -1.4)), t);
+        this.glow(_a.copy(miller.root.position).setY(miller.root.position.y + 1.2), t);
         return false;
       }
       if (this.actors.length) {
@@ -287,7 +299,7 @@ export class Losses {
   private glow(at: THREE.Vector3, t: number): void {
     if (t < this.glowAt && this.glowAt - t < 0.2) return;
     this.glowAt = t + 0.1;
-    this.ctx.render.lights.flash(at, BEACON, 60, 11, 0.3);
+    lightUp(this.ctx, at, BEACON, 60, 11, 0.3);
   }
 
   // ---- The flare line: two behind the fire ----------------------------------------------------------------------
@@ -299,7 +311,7 @@ export class Losses {
     this.post(this.squad.filter(a => a.type === 'rifleman').pop(), -38, 0, z + 1.4);
   }
 
-  /** They shoot through the flames at what is on the player's side, until the fire comes back along the floor for them. */
+  /** They shoot through the flames at what is on the player's side until the fire has them, then run for it and fall this side of it. */
   fire(at: THREE.Vector3): void {
     const { ctx } = this;
     const pair = this.posted.filter(a => this.squad.includes(a)).slice(0, 2);
@@ -310,7 +322,13 @@ export class Losses {
       const seen = pair.some(a => watched(ctx, a.body.position, undefined, LOOKING));
       if (!lit && (t > 14 || (t > FIRE_HOLDS && seen))) {
         lit = t;
-        for (const a of pair) ctx.audio.play('burn_scream', { position: a.body.center });
+        for (const a of pair) {
+          ctx.audio.play('burn_scream', { position: a.body.center });
+          // The routes are shut at the flames, so he goes straight at them.
+          a.post.x = at.x + (a === pair[0] ? 4.5 : 3.2);
+          a.body.speedMul = 1.5;
+          a.thinkAt = 0;
+        }
       }
       if (!lit && t > shotAt) {
         shotAt = t + (Math.random() < 0.25 ? 0.7 : 0.13);
@@ -319,12 +337,18 @@ export class Losses {
       }
       if (lit) {
         for (const a of pair) {
-          a.body.char.setBurn?.(Math.min(1, (t - lit) / FIRE_BURNS));
+          a.body.char.setBurn?.(Math.min(1, 1.5 * (t - lit)));
           ctx.fx.flame(_a.copy(a.body.position).setY(a.body.position.y + 0.3 + Math.random()), UP, 1.5);
         }
       }
-      if (!lit || t - lit < FIRE_BURNS) return false;
-      for (const a of pair) this.kill(a, _b.set(-1.5, 0.4, 0));
+      if (!lit) return false;
+      for (let i = pair.length - 1; i >= 0; i--) {
+        const a = pair[i]!;
+        if (t - lit < FIRE_BURNS && a.body.position.x < a.post.x - 0.8) continue;
+        this.kill(a, _b.set(2.6, 0.8, 0));
+        pair.splice(i, 1);
+      }
+      if (pair.length) return false;
       this.signal(SIG.fireLost);
       return true;
     });
@@ -352,7 +376,7 @@ export class Losses {
     const man = this.take('rifleman');
     if (!man) return this.signal(SIG.beaconOneLost);
     this.play(() => man.body.position, 2.5, () => {
-      this.ctx.render.lights.flash(man.body.center, 0xff4a30, 150, 9, 0.35);
+      lightUp(this.ctx, man.body.center, 0xff4a30, 150, 9, 0.35);
       this.sfx.lurkerTendrilSnap();
       const away = man.body.position.clone().sub(this.ctx.player.position).setY(0).normalize().multiplyScalar(7).setY(1.6);
       this.kill(man, away);
@@ -378,7 +402,7 @@ export class Losses {
       sweep += 0.5 * dt + 0.35 * (Math.random() - 0.4);
       const { position } = man.body;
       this.ctx.allies!.shootAt(man, _b.set(position.x + 9 * Math.sin(sweep), 1.2 + Math.random(), position.z + 9 * Math.cos(sweep)));
-      this.ctx.render.lights.flash(man.body.center, 0xffc070, 55, 10, 0.07);
+      lightUp(this.ctx, man.body.center, 0xffc070, 55, 10, 0.07);
       return false;
     });
   }
@@ -388,6 +412,7 @@ export class Losses {
     this.lastMan = null;
     if (man && this.squad.includes(man)) {
       this.sfx.lurkerTendrilSnap();
+      lightUp(this.ctx, man.body.center, 0xff4a30, 150, 9, 0.35);
       this.kill(man, man.body.position.clone().sub(this.ctx.player.position).setY(0).normalize().multiplyScalar(7).setY(2));
     }
     this.signal(SIG.lastBeaconLost);

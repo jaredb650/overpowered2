@@ -179,6 +179,7 @@ export const sumpWorksMission: Mission = {
   lines: sumpMissionLines(SUMP_MAPS.works),
   redeployLines: [ROUTED_TO_ONE, WARRANTY, OFF_THE_BELT],
   nudge: 40,
+  berth: 10,
   marks: MARKS,
   zones: ZONES,
   doors: DOORS,
