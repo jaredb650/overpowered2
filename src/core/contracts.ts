@@ -361,6 +361,8 @@ export interface MaterialLibrary {
 }
 
 export interface RenderSystem extends GameSystem {
+  readonly contextLost?: boolean;
+  prepareEnvironment?(preset: import('../render/Sky').Atmosphere): Promise<void>;
   renderer: THREE.WebGLRenderer;
   /** CSS viewport height cached on resize, independent of drawing-buffer resolution. */
   readonly cssHeight?: number;

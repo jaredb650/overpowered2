@@ -10,7 +10,7 @@ function harness() {
   const renderer = {
     getRenderTarget: () => current,
     setRenderTarget: (target: THREE.WebGLRenderTarget | null) => { current = target; },
-    getContext: () => ({ invalidateFramebuffer() {} }),
+    getContext: () => ({ isContextLost: () => false, invalidateFramebuffer() {} }),
     compileAsync, render,
   };
   return { previous, renderer, baker: new TextureBaker(renderer as unknown as THREE.WebGLRenderer, 1) };

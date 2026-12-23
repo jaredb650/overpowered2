@@ -9,11 +9,15 @@ import { graphicsProfile, QUALITY, savedQuality, type GraphicsProfile, type Qual
 import { MaterialPatcher } from './materials/patch';
 import { WorldMaterials } from './materials/MaterialLibrary';
 import type { BakedSet } from './materials/TextureBaker';
+import { loadSafeDecals } from './materials/safeDecals';
 import { DynamicLightPool } from './DynamicLightPool';
 import { Decals } from './Decals';
 import { decalSound } from './decalSound';
 import { CRATER_ATLAS } from './craterAtlas';
-import { Sky, type Atmosphere } from './Sky';
+import { Sky, SUN_DIRECTION, type Atmosphere } from './Sky';
+import { loadEnvironment } from './skyEnvironment';
+import { contextLost, requireContext, shaderFailureStage, waitForGpu, watchContext } from './contextHealth';
+import { safeGraphics } from '../core/safeGraphics';
 import { MoonShadows, type ShadowPassKind } from './MoonShadows';
 import { PostState } from './post/PostState';
 import { Bloom } from './post/Bloom';
@@ -215,6 +219,7 @@ export class Renderer implements RenderSystem {
     this.renderer = new THREE.WebGLRenderer({
       canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference,
     });
+    watchContext(this.renderer.getContext());
     // Select before creating lights, shadows and render targets. Previously even a saved
     // Low preset allocated High buffers first, then replaced them when the HUD started.
     this.graphicsProfile = graphicsProfile(rendererModel(this.renderer.getContext()), navigator.hardwareConcurrency,
@@ -225,8 +230,7 @@ export class Renderer implements RenderSystem {
       Object.assign(diagnostics.info, { gpu: this.graphicsProfile.gpu, quality: this.qualityLevel });
       diagnostics.mark('targets');
       this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
-        const stage = !gl.getShaderParameter(vertex, gl.COMPILE_STATUS) ? 'vertex'
-          : !gl.getShaderParameter(fragment, gl.COMPILE_STATUS) ? 'fragment' : 'link';
+        const stage = shaderFailureStage(gl, vertex, fragment);
         recordError('SHADER_COMPILE', { stage, error: new Error() });
         console.error('Shader failure', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment));
       };
@@ -258,7 +262,9 @@ export class Renderer implements RenderSystem {
       { ...this.engine, opActiveLights: this.pool.opActiveLights, opPoolLights: this.pool.opPoolLights },
       this.quality.shadowTaps,
     );
-    this.worldMaterials = new WorldMaterials(this.renderer, this.patcher, { opNoise: this.engine.opNoise, opViewPass: this.engine.opViewPass, opTime: this.engine.opTime });
+    this.worldMaterials = new WorldMaterials(this.renderer, this.patcher, {
+      opNoise: this.engine.opNoise, opViewPass: this.engine.opViewPass, opTime: this.engine.opTime,
+    }, safeGraphics ? 0.5 : 1);
     this.materials = this.worldMaterials;
     this.post = this.postState;
 
@@ -274,7 +280,7 @@ export class Renderer implements RenderSystem {
 
     this.moon.color.setRGB(0.7, 0.79, 1.0);
     this.moon.intensity = 2.2;
-    this.engine.opMoonDir.value.set(-0.42, 0.56, -0.71).normalize();
+    this.engine.opMoonDir.value.set(...SUN_DIRECTION.night).normalize();
     this.engine.opMoonColor.value.copy(this.moon.color).multiplyScalar(this.moon.intensity);
     this.moon.position.copy(this.engine.opMoonDir.value).multiplyScalar(100);
     this.moon.matrixAutoUpdate = false;
@@ -315,11 +321,17 @@ export class Renderer implements RenderSystem {
     this.propBatcher.unregister(mesh);
   }
 
-  /** Bakes textures, atlas and environment, yielding between sets so a loading screen can paint. */
+  get contextLost(): boolean { return contextLost(this.renderer.getContext()); }
+
+  /** Build the sheet before the world. The map chooses its reflection texture during world setup. */
   async ready(): Promise<void> {
     // Sized by the quality the player last chose, so a machine on Low or Medium never holds the full sheet (89 MB).
     this.worldMaterials.sheetScale = this.quality.decalSheet;
-    this.decalAtlas = await this.worldMaterials.bakeAll();
+    this.decalAtlas = safeGraphics
+      ? await loadSafeDecals(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()))
+      : await this.worldMaterials.bakeAll();
+    // Drain the large sheet before adding map work to the same GPU queue.
+    await waitForGpu(this.renderer.getContext() as WebGL2RenderingContext);
     this.decalSystem = new Decals(this.patcher, this.decalAtlas);
     this.decals = this.decalSystem;
     this.decalSystem.mesh.layers.set(DECAL_LAYER);
@@ -330,12 +342,26 @@ export class Renderer implements RenderSystem {
     // Not waited for: until it arrives a blast's mark is simply not seen.
     void this.loadCraterAtlas(saved.craterFull);
 
-    this.sky = new Sky(this.renderer, this.engine);
+    this.sky = new Sky(this.engine, safeGraphics);
     this.sky.mesh.matrixAutoUpdate = false;
     this.sky.mesh.updateMatrix();
     this.scene.add(this.sky.mesh);
-    this.scene.environment = this.sky.environment;
-    this.viewScene.environment = this.sky.environment;
+    // Standalone model viewers have no World.build to select an atmosphere.
+    if (new URLSearchParams(location.search).has('sandbox')) await this.prepareEnvironment('night');
+  }
+
+  private environmentPreset?: Atmosphere;
+  async prepareEnvironment(preset: Atmosphere): Promise<void> {
+    if (this.environmentPreset === preset) return;
+    this.environmentPreset = preset;
+    const map = await loadEnvironment(preset);
+    if (this.environmentPreset !== preset || this.contextLost) {
+      map?.dispose();
+      return;
+    }
+    this.scene.environment?.dispose();
+    this.scene.environment = this.viewScene.environment = map;
+    this.sky.setEnvironment(map);
   }
 
   init(ctx: Ctx): void {
@@ -423,8 +449,6 @@ export class Renderer implements RenderSystem {
     if (preset === 'day') {
       this.moon.color.setRGB(1.0, 0.965, 0.91);
       this.moon.intensity = 3.5;
-      // High south-east sun: lights the Office plaza and storefront directly, pours through skylights and sends the west tower shadow off-map.
-      this.engine.opMoonDir.value.set(0.42, 0.72, 0.55).normalize();
       this.volume.skyZenith = [0.30, 0.44, 0.66];
       this.volume.skyHorizon = [0.64, 0.72, 0.82];
       this.fog.density = 0.0016;
@@ -433,7 +457,6 @@ export class Renderer implements RenderSystem {
     } else if (preset === 'overcast') {
       this.moon.color.setRGB(0.84, 0.88, 0.93);
       this.moon.intensity = 2.45;
-      this.engine.opMoonDir.value.set(0.32, 0.72, -0.61).normalize();
       this.volume.skyZenith = [0.22, 0.245, 0.28];
       this.volume.skyHorizon = [0.39, 0.41, 0.44];
       this.fog.density = 0.0029;
@@ -442,7 +465,6 @@ export class Renderer implements RenderSystem {
     } else if (preset === 'harbour') {
       this.moon.color.setRGB(1.0, 0.655, 0.37);
       this.moon.intensity = 2.75;
-      this.engine.opMoonDir.value.set(0.63, 0.245, -0.76).normalize();
       this.volume.skyZenith = [0.135, 0.205, 0.326];
       this.volume.skyHorizon = [0.46, 0.275, 0.272];
       this.fog.density = 0.00445;
@@ -451,8 +473,6 @@ export class Renderer implements RenderSystem {
     } else if (preset === 'dawn' || preset === 'canyon') {
       this.moon.color.setRGB(1.0, 0.79, 0.54);
       this.moon.intensity = 3.2;
-      if (preset === 'canyon') this.engine.opMoonDir.value.set(0.54, 0.47, -0.71).normalize();
-      else this.engine.opMoonDir.value.set(0.46, 0.32, -0.83).normalize();
       this.volume.skyZenith = [0.22, 0.27, 0.38];
       this.volume.skyHorizon = [0.68, 0.43, 0.24];
       this.fog.density = 0.0044;
@@ -461,24 +481,20 @@ export class Renderer implements RenderSystem {
     } else {
       this.moon.color.setRGB(0.7, 0.79, 1.0);
       this.moon.intensity = 2.2;
-      this.engine.opMoonDir.value.set(-0.42, 0.56, -0.71).normalize();
       this.volume.skyZenith = [0.05, 0.068, 0.108];
       this.volume.skyHorizon = [0.135, 0.175, 0.225];
       this.fog.density = 0.007;
       this.fog.bakedGain = 1.6;
       this.fog.moonGain = 3.5;
     }
+    this.engine.opMoonDir.value.set(...SUN_DIRECTION[preset]).normalize();
     this.engine.opMoonColor.value.copy(this.moon.color).multiplyScalar(this.moon.intensity);
     this.moon.position.copy(this.engine.opMoonDir.value).multiplyScalar(100);
     this.moon.updateMatrix();
     this.moon.updateMatrixWorld();
     this.viewMoon.color.copy(this.moon.color);
     this.viewMoon.intensity = this.moon.intensity;
-    if (this.sky) {
-      this.sky.setAtmosphere(this.renderer, preset);
-      this.scene.environment = this.sky.environment;
-      this.viewScene.environment = this.sky.environment;
-    }
+    this.sky?.setAtmosphere(preset);
   }
 
   highlight(meshes: readonly THREE.Object3D[], color: THREE.ColorRepresentation, strength = 1, visibleFill = 0): void {
@@ -596,6 +612,7 @@ export class Renderer implements RenderSystem {
   }
 
   private readonly resize = (): void => {
+    if (this.contextLost) return;
     const cssW = Math.max(innerWidth, 1);
     const cssH = Math.max(innerHeight, 1);
     this.cssHeight = cssH;
@@ -700,6 +717,7 @@ export class Renderer implements RenderSystem {
   }
 
   async bakeLightVolume(input: LightVolumeBakeInput): Promise<void> {
+    requireContext(this.renderer.getContext());
     this.scene.updateMatrixWorld();
     this.scene.traverse(o => {
       if ((o as THREE.Light).isLight) o.layers.enable(DECAL_LAYER);
@@ -763,6 +781,7 @@ export class Renderer implements RenderSystem {
    * against the HDR scene target so gameplay frames never stall linking new shaders.
    */
   async compileScene(includePermutations = false): Promise<void> {
+    requireContext(this.renderer.getContext());
     this.scene.updateMatrixWorld();
     this.propBatcher.sync(this.scene, this.camera);
     const keepTarget = this.renderer.getRenderTarget();
@@ -914,7 +933,7 @@ export class Renderer implements RenderSystem {
     if (this.decalSystem) {
       this.decalSystem.floor.tileLimit = next.bloodTiles;
       this.decalSystem.scorchFloor.tileLimit = next.bloodTiles;
-      if (next.decalSheet !== this.worldMaterials.sheetScale) void this.resizeSheet(next.decalSheet);
+      if (!safeGraphics && next.decalSheet !== this.worldMaterials.sheetScale) void this.resizeSheet(next.decalSheet);
       this.decalSystem.setCraterLimit(next.craters);
       if (next.craterFull !== this.craterFull) void this.loadCraterAtlas(next.craterFull);
     }
@@ -945,7 +964,7 @@ export class Renderer implements RenderSystem {
       const loader = new THREE.ImageBitmapLoader();
       loader.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       const bitmap = await loader.loadAsync(url);
-      if (job !== this.craterJob) {
+      if (job !== this.craterJob || this.contextLost) {
         bitmap.close();
         return;
       }
@@ -1207,19 +1226,7 @@ export class Renderer implements RenderSystem {
     if (!this.backdrop) return;
     for (let i = this.frames; i < BACKDROP_AFTER; i++) this.render();
     this.render();
-    // Submission can return before the first frame has finished on the GPU. Poll once per
-    // event-loop turn so the loading screen and audio queue keep moving during shader work.
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (!fence) return;
-    try {
-      gl.flush();
-      while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
-        await new Promise<void>(resolve => setTimeout(resolve, 8));
-      }
-    } finally {
-      gl.deleteSync(fence);
-    }
+    await waitForGpu(this.renderer.getContext() as WebGL2RenderingContext);
   }
 
   /** Draws `backdrop` through bloom and the composite only. A still one stops drawing once the canvas holds it. */
@@ -1397,6 +1404,7 @@ export class Renderer implements RenderSystem {
   private readonly decalOnly: THREE.Object3D[] = [];
 
   render(): void {
+    requireContext(this.renderer.getContext());
     if (!this.plateMotion.active || !this.ctx) return this.renderFrame();
     try {
       this.plateMotion.begin(this.ctx.time.elapsed);
@@ -1497,6 +1505,7 @@ export class Renderer implements RenderSystem {
       engine.opViewPass.value = 0;
       gl.depthRange(0, 1);
       this.viewOccDepthFix!.render(renderer, this.depthCopy, true);
+      requireContext(gl);
       renderer.copyTextureToTexture(this.depthCopy.depthTexture!, this.sceneTarget.depthTexture!, this.depthRegion);
     } else {
       // three resolves and invalidates at the end of every render(). Hiding the sample count for this
@@ -1524,6 +1533,7 @@ export class Renderer implements RenderSystem {
         worldFrame = renderer.info.render.frame;
       }
       this.transCapture = null;
+      requireContext(gl);
       renderer.copyTextureToTexture(this.sceneTarget.depthTexture!, this.depthCopy.depthTexture!, this.depthRegion);
     }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { requireContext } from '../contextHealth';
 import { FullscreenPass } from '../fullscreen';
 import { SURFACE_HEAD, SURFACES_GLSL } from './surfaces.glsl';
 import { NOISE_GLSL } from './noise.glsl';
@@ -98,6 +99,7 @@ export class TextureBaker {
       const ready = passes.map(pass => pass.compile(this.renderer, target));
       this.renderer.setRenderTarget(previous);
       await Promise.all(ready);
+      requireContext(this.renderer.getContext());
       for (let i = 0; i < batch.length; i++) {
         const { name, size, strength, mode } = batch[i]!;
         const scratch = this.scratchFor(size);
@@ -157,12 +159,15 @@ void main() {
     // All at once: the browser compiles them side by side, so the wait is the slowest one's and not their sum.
     // Queue the final normal pass too. Compiling it after drawing the sheet can stall behind every bake draw.
     await Promise.all([this.normalPass.compile(this.renderer, scratch), ...passes.map(pass => pass.compile(this.renderer, scratch))]);
+    requireContext(gl);
     const t1 = performance.now();
     passes.forEach((pass, i) => {
       // The first part clears what the scratch target last held; the rest draw over it.
+      requireContext(gl);
       pass.render(this.renderer, scratch, i > 0);
       pass.dispose();
     });
+    requireContext(gl);
     if (timed) {
       wait();
       console.log(`[bake] sheet: ${parts.length} parts compiled in ${(t1 - t0).toFixed(0)} ms (in the background), drawn in ${(performance.now() - t1).toFixed(0)} ms`);

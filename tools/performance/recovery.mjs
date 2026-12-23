@@ -1,6 +1,6 @@
 // Offline Pages regression. All requests, including the production hostname, terminate here.
 import { chromium } from 'playwright-core';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import assert from 'node:assert/strict';
 import worker from './worker.js';
@@ -15,7 +15,14 @@ try {
     assert(events.some(check), JSON.stringify({errors, kinds:events.map(e => e.kind)}));
   }
   const page = await browser.newPage({ serviceWorkers: 'block', viewport: {width: 960, height: 540} });
-  page.setDefaultTimeout(90000);
+  const shots = process.env.OP2_RECOVERY_SHOTS;
+  if (shots) mkdirSync(shots, { recursive: true });
+  page.setDefaultTimeout(150000);
+  page.on('console', msg => {
+    if (/Shader failure|Invalid value used as weak map key|INVALID_OPERATION|without sky reflections|GL_INVALID/i.test(msg.text())) {
+      errors.push(msg.text().slice(0, 200));
+    }
+  });
   let blockEntry = true;
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', async route => {
@@ -46,6 +53,21 @@ try {
   await page.reload({waitUntil:'domcontentloaded'});
   await page.waitForFunction(() => window.__op2?.game.state === 'menu' || document.querySelector('.op2-error'));
   assert.equal(await page.locator('.op2-error').count(), 0);
+  const verifySky = async safe => {
+    const state = await page.evaluate(() => {
+      const render = window.__op2.ctx.render;
+      const map = render.scene.environment;
+      return {
+        pmrem: map?.isPMREMTexture, same: map === render.viewScene.environment,
+        faces: map?.image.length, mips: map?.image[0].mipmaps.length,
+        safe: window.op2Diagnostics.info.safe, width: render.decalSheetWidth,
+        staticDecals: !!render.decalAtlas.albedo.isDataTexture,
+        error: render.renderer.getContext().getError(),
+      };
+    });
+    assert.deepEqual(state, { pmrem: true, same: true, faces: 6, mips: 6, safe, width: safe ? 1024 : 2048, staticDecals: safe, error: 0 });
+  };
+  await verifySky(false);
   await page.keyboard.press('F8');
   const dialog = page.locator('#op2-feedback');
   await dialog.locator('textarea').fill('Synthetic test');
@@ -65,8 +87,48 @@ try {
   const lost = events.find(e => e.kind === 'fatal' && e.code === 'WEBGL_CONTEXT_LOST');
   assert(lost && samples.some(s => s.session === lost.session));
   assert(events.some(e => e.kind === 'ready'));
+  if (shots) await page.screenshot({path:resolve(shots, 'lost.png')});
+  console.log('Passed blocked entry, normal sky, gameplay, F8, context loss and shared ID.');
+
+  // Lose the real WebGL context on the first fence after the sheet, before sky/world setup.
+  // Restore it immediately afterwards to catch a stale continuation from the original boot.
+  await page.addInitScript(() => {
+    if (!location.search.includes('lossTest') || location.search.includes('safe=1')) return;
+    const proto = WebGL2RenderingContext.prototype;
+    const original = proto.fenceSync;
+    proto.fenceSync = function (...args) {
+      if (this.canvas.id !== 'game') return original.apply(this, args);
+      proto.fenceSync = original;
+      const loss = this.getExtension('WEBGL_lose_context');
+      window.lossProgress = document.querySelector('.ld-pct')?.textContent;
+      this.canvas.addEventListener('webglcontextlost', () => setTimeout(() => loss.restoreContext(), 50), {once:true});
+      this.canvas.addEventListener('webglcontextrestored', () => { window.restored = true; }, {once:true});
+      loss.loseContext();
+      return null;
+    };
+  });
+  await page.goto(site + '/play/?lossTest=1', {waitUntil:'domcontentloaded'});
+  await page.locator('#op2-fatal-error').waitFor();
+  await page.waitForFunction(() => window.restored);
+  const bootId = await page.evaluate(() => window.op2Diagnostics.session);
+  await received(e => e.session === bootId && e.kind === 'fatal' && e.code === 'WEBGL_CONTEXT_LOST');
+  assert.equal(await page.evaluate(() => window.lossProgress), '6%');
+  assert.equal(await page.evaluate(() => !!window.__op2), false);
+  if (shots) await page.screenshot({path:resolve(shots, 'boot-loss.png')});
+  await page.getByRole('button', {name:'Retry with safe graphics'}).click();
+  await page.waitForURL('**/play/?lossTest=1&safe=1');
+  await page.waitForFunction(() => window.__op2?.game.state === 'menu' || document.querySelector('.op2-error'));
+  assert.equal(await page.locator('.op2-error').count(), 0);
+  await verifySky(true);
+  await received(e => e.kind === 'ready' && e.safe);
+  await page.evaluate(() => window.__op2.game.newRun());
+  await page.waitForFunction(() => window.__op2.game.state === 'playing');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await verifySky(true);
+  assert(!events.some(e => e.session === bootId && (e.kind === 'ready' || e.code === 'SHADER_COMPILE')));
+  if (shots) await page.screenshot({path:resolve(shots, 'safe-play.png')});
   assert.deepEqual(errors, []);
-  console.log('Passed blocked entry, PR gameplay metrics, F8 with image, context loss, shared ID and crash overlay.');
+  console.log('Passed forced loss and restoration at 6%, stopped boot and safe retry.');
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

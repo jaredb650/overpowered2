@@ -22,7 +22,7 @@ function fixture(level = 3, starved = false, parallel = true) {
     warmedOccluders: new WeakSet(), ensureViewOccTargets() {}, listMode: 'opaque',
     propBatcher: { sync() {} }, patcher: { apply: (m: THREE.Material) => m }, shadows: { async warm() {} },
     sceneTarget: {}, warmPinMats: [], quality: QUALITY[level], dynamicResolution: { starved },
-    renderer: { render, compileAsync, compile, extensions: { has: () => parallel }, getRenderTarget: () => null, setRenderTarget, getContext: () => ({ depthRange }), info },
+    renderer: { render, compileAsync, compile, extensions: { has: () => parallel }, getRenderTarget: () => null, setRenderTarget, getContext: () => ({ depthRange, isContextLost: () => false }), info },
   }) as Renderer;
   const privateRenderer = renderer as unknown as {
     drawViewOccluderDepth(frame: number): void;
@@ -47,7 +47,7 @@ describe('First menu frame', () => {
     const { renderer } = fixture();
     const sync = {};
     const gl = {
-      SYNC_GPU_COMMANDS_COMPLETE: 1, TIMEOUT_EXPIRED: 2,
+      isContextLost: () => false, SYNC_GPU_COMMANDS_COMPLETE: 1, TIMEOUT_EXPIRED: 2,
       fenceSync: vi.fn(() => sync), flush: vi.fn(), deleteSync: vi.fn(),
       clientWaitSync: vi.fn().mockReturnValueOnce(2).mockReturnValue(3),
     };

@@ -3,6 +3,12 @@ import type { EngineUniforms } from './engine';
 
 export type Atmosphere = 'night' | 'dawn' | 'canyon' | 'overcast' | 'day' | 'harbour';
 
+/** Shared with the offline reflection map generator. */
+export const SUN_DIRECTION: Record<Atmosphere, [number, number, number]> = {
+  night: [-0.42, 0.56, -0.71], day: [0.42, 0.72, 0.55], overcast: [0.32, 0.72, -0.61],
+  harbour: [0.63, 0.245, -0.76], canyon: [0.54, 0.47, -0.71], dawn: [0.46, 0.32, -0.83],
+};
+
 /** Radiance of the sky in a world direction. Shared by the dome and the environment bake. */
 export const SKY_GLSL = /* glsl */ `
 uniform vec3 opMoonDir;
@@ -368,17 +374,29 @@ void main() {
   gl_FragColor = vec4(skyRadiance(normalize(vDir)), 1.0);
 }`;
 
+// A retry must also avoid compiling the original dome shader when the first world frame draws.
+const SAFE_FRAG = /* glsl */ `
+varying vec3 vDir;
+uniform samplerCube skyMap;
+uniform bool hasSkyMap;
+void main() {
+  vec3 d = normalize(vDir);
+  vec3 c = hasSkyMap ? textureCube(skyMap, vec3(-d.x, d.yz)).rgb
+                     : mix(vec3(0.12, 0.17, 0.23), vec3(0.01, 0.02, 0.04), max(0.0, d.y));
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
 /** Procedural dome (blue-hour night default, golden dawn desert, overcast storm war front, or clear city day) plus PMREM environment. */
 export class Sky {
   readonly mesh: THREE.Mesh;
-  environment: THREE.Texture;
   private readonly material: THREE.ShaderMaterial;
 
-  constructor(renderer: THREE.WebGLRenderer, engine: EngineUniforms) {
+  constructor(engine: EngineUniforms, safe = false) {
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
-      fragmentShader: FRAG,
+      fragmentShader: safe ? SAFE_FRAG : FRAG,
       uniforms: {
+        skyMap: { value: null }, hasSkyMap: { value: false },
         opMoonDir: engine.opMoonDir,
         opNoise: engine.opNoise,
         uSkyTime: { value: 0 },
@@ -399,22 +417,14 @@ export class Sky {
     this.mesh.renderOrder = 1e6;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
-
-    this.environment = this.bakeEnv(renderer);
   }
 
-  private bakeEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    const envMesh = new THREE.Mesh(this.mesh.geometry, this.material);
-    envMesh.frustumCulled = false;
-    envScene.add(envMesh);
-    const tex = pmrem.fromScene(envScene, 0, 0.1, 100, { size: 256 }).texture;
-    pmrem.dispose();
-    return tex;
+  setEnvironment(texture: THREE.Texture | null): void {
+    this.material.uniforms.skyMap!.value = texture;
+    this.material.uniforms.hasSkyMap!.value = !!texture;
   }
 
-  setAtmosphere(renderer: THREE.WebGLRenderer, preset: Atmosphere): void {
+  setAtmosphere(preset: Atmosphere): void {
     const harbour = preset === 'harbour' ? 1 : 0;
     const dawn = preset === 'canyon' ? 2 : preset === 'dawn' || harbour ? 1 : 0;
     const overcast = preset === 'overcast' ? 1 : 0;
@@ -429,12 +439,6 @@ export class Sky {
     this.material.uniforms.uHarbour!.value = harbour;
     this.material.uniforms.uOvercast!.value = overcast;
     this.material.uniforms.uDay!.value = day;
-    this.environment.dispose();
-    this.environment = this.bakeEnv(renderer);
-  }
-
-  setDawn(renderer: THREE.WebGLRenderer, on: boolean): void {
-    this.setAtmosphere(renderer, on ? 'dawn' : 'night');
   }
 
   update(time: number): void {

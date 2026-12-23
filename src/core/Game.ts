@@ -95,6 +95,10 @@ export class Game {
 
   async init(onProgress: Progress, opensMenu = false): Promise<void> {
     const c = this.ctx;
+    const checkGraphics = () => {
+      if (c.render.contextLost) throw new Error('WebGL context lost');
+    };
+    checkGraphics();
     this.ordered = this.frameOrder();
     // Kick off character .bin and atlas PNG fetches + off-thread createImageBitmap early so they overlap with wiring and world build.
     c.characters.prefetch?.();
@@ -110,6 +114,7 @@ export class Game {
     onProgress(BOOT.systems, 'Wiring the systems');
     await breathe();
     for (const sys of [c.render, c.physics, c.input, ...this.ordered]) {
+      checkGraphics();
       if (!this.freeRoamSkips(sys)) await sys.init?.(c);
       else this.deferredCoopInit.push(sys);
     }
@@ -119,6 +124,7 @@ export class Game {
     const plan = c.campaign?.warmup;
     let prepared = false;
     const prepareArmy = async () => {
+      checkGraphics();
       if (!plan) onProgress(BOOT.army, 'Waking the army', { to: BOOT.shaders, seconds: 2 });
       diagnostics?.mark('characters');
       await c.characters.load?.();
@@ -131,11 +137,13 @@ export class Game {
       const weapons = plan?.weapons ?? new Set<WeaponId>([...(c.weapons.owned ?? []), 'fists', 'sword', 'greatsword']);
       for (const id of weapons) {
         await breathe();
+        checkGraphics();
         c.viewmodel.warm?.(id);
       }
       prepared = true;
     };
     await c.world.build?.((f, label) => {
+      checkGraphics();
       // World's fractions follow its steps, not the clock, and its last step takes the light bake.
       if (f < WORLD_LIGHT_STEP) onProgress(BOOT.world + (f / WORLD_LIGHT_STEP) * (BOOT.light - BOOT.world), label);
       else if (f < 1) onProgress(BOOT.light, label, { to: BOOT.army, seconds: LIGHT_SECONDS });
@@ -143,6 +151,7 @@ export class Game {
     if (!prepared) await prepareArmy(); // Stand-in worlds may skip the map-ready callback.
     if (plan) onProgress(BOOT.army, 'Preparing the briefing');
     await breathe();
+    checkGraphics();
     c.fx.warm?.();
     onProgress(BOOT.shaders, 'Preparing combat effects');
     diagnostics?.progress('shaders');
@@ -154,6 +163,7 @@ export class Game {
       await breathe();
     }
     // Prepare the cabin alongside the remaining audio work, after the world has had its first draw.
+    checkGraphics();
     const menu = drawMenu?.().then(breathe);
     const sounds = async () => {
       if (c.audio.ready) {
@@ -171,8 +181,10 @@ export class Game {
       if (menu) onProgress(BOOT.menu, 'Boarding the helicopter', { to: 0.99, seconds: 1.5 });
     };
     await Promise.all([sounds(), menu]);
+    checkGraphics();
     diagnostics?.mark('connection');
     await c.coop?.init();
+    checkGraphics();
     onProgress(1, 'Ready');
   }
 
@@ -312,6 +324,7 @@ export class Game {
     let windowStart = last;
     let frames = 0;
     const step = (now: number) => {
+      if (this.ctx.render.contextLost) return;
       const raw = Math.max(0, (now - last) / 1000);
       last = Math.max(last, now);
       const t0 = performance.now();
@@ -351,6 +364,7 @@ export class Game {
     // Test pages only (core/proofmode.ts): the loop on a timer, so a busy GPU process cannot hold it back. False for a player.
     const clocked = tickOnProofClock(proofSwitches()?.clock ?? 0, step);
     const tick = (now: number) => {
+      if (this.ctx.render.contextLost) return;
       requestAnimationFrame(tick);
       if (!clocked) step(now);
     };
@@ -486,6 +500,7 @@ export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress 
     input,
   } as unknown as Ctx;
 
+  if (render.contextLost) throw new Error('WebGL context lost');
   onProgress(BOOT.audio, 'Tuning the mix');
   ctx.audio = (await audio).createAudio(ctx);
   ctx.fx = (await fx).createFx(ctx);

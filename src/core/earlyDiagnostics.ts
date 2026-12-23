@@ -1,5 +1,6 @@
 // Bundled inline before the module graph. Keep dependencies independent of the engine.
 import { performanceSite, performancePrivacy } from './perfPrivacy';
+import { safeGraphics } from './safeGraphics';
 import { platform } from './perfDevice';
 import { isPhone } from './phone';
 import { BUILD } from '../net/build';
@@ -43,7 +44,7 @@ export function createDiagnostics() {
   let last = now(), count = 0;
   const seen = new Set<string>();
   const trail: [number, string][] = [];
-  const info = { session, build: BUILD, safe: false, ...platform(navigator.userAgent),
+  const info = { session, build: BUILD, safe: safeGraphics, ...platform(navigator.userAgent),
     cores: Math.min(256, navigator.hardwareConcurrency || 0), ram: (navigator as Navigator & {deviceMemory?: number}).deviceMemory || 0,
     screenW: screen.width, screenH: screen.height, role: 'solo', gpu: 'Unknown', map: '', contract: '', beat: '',
     width: 0, height: 0, quality: -1, textures: 0, geometries: 0, fps: 0, enemies: 0, draws: 0 };

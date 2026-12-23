@@ -1,3 +1,4 @@
+import { safeGraphics, safeGraphicsUrl } from '../core/safeGraphics';
 import { diagnostics } from '../core/diagnostics';
 import { ERRORS, type ErrorCode } from '../core/errors';
 import { reporter, scrub } from '../core/report';
@@ -27,13 +28,24 @@ export function errorPanel(code: ErrorCode, technical: unknown = ''): HTMLElemen
     try { await navigator.clipboard.writeText(payload); copy.textContent = 'Copied'; }
     catch { const field = document.createElement('textarea'); field.value = payload; details.append(field); field.select(); copy.textContent = 'Select text and copy'; }
   };
-  for (const button of [reload, copy]) {
+  const graphicsError = code === 'WEBGL_CONTEXT_LOST' || code === 'WEBGL_UNAVAILABLE' || code === 'SHADER_COMPILE';
+  const buttons = [reload, copy];
+  if (graphicsError && !safeGraphics) {
+    const safe = document.createElement('button');
+    safe.textContent = 'Retry with safe graphics';
+    safe.onclick = () => location.replace(safeGraphicsUrl(location.href));
+    buttons.push(safe);
+    panel.append(title, safe);
+  } else {
+    panel.append(title);
+  }
+  for (const button of buttons) {
     button.type = 'button';
     button.style.cssText = BUTTON;
     button.onpointerenter = () => { button.style.background = 'var(--hot, #ff5a14)'; };
     button.onpointerleave = () => { button.style.background = 'var(--ink, #eef4f7)'; };
   }
-  details.append(summary, text, copy); panel.append(title, reload, details);
+  details.append(summary, text, copy); panel.append(reload, details);
   return panel;
 }
 export function showFatalError(code: ErrorCode, error: unknown): void {

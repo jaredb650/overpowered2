@@ -123,6 +123,8 @@ export class World implements WorldSystem {
       this.bounds.copy(this._def.bounds);
     }
     const def = this._def;
+    // Fetch only this map's reflections, overlapping geometry and material generation.
+    const environment = ctx.render.prepareEnvironment?.(def.atmosphere ?? 'night');
     for (let i = 0; i < def.stages.length; i++) {
       const stage = def.stages[i]!;
       await report(0.02 + (i / def.stages.length) * 0.25, stage.label);
@@ -145,6 +147,7 @@ export class World implements WorldSystem {
       if (geo) for (const b of geo.buckets.values()) if (b.ni > 0) surfaces.add(b.mat);
     }
     await Promise.all([
+      environment,
       ctx.render.materials?.prepareWorld?.(surfaces),
       kit.vox.bake(kit.geo, f => report(0.27 + f * 0.13, 'Weathering steel')),
     ]);
