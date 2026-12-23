@@ -1,3 +1,4 @@
+import { diagnostics } from '../core/diagnostics';
 import { Renderer } from './Renderer';
 import type { RenderSystem } from '../core/contracts';
 
@@ -14,6 +15,7 @@ export async function createRenderSystem(canvas: HTMLCanvasElement): Promise<Ren
     // even if that probe succeeds. Reuse it, or give a restarting GPU one retry.
     // Only retry context creation, before any game resources have been uploaded.
     if (!(error instanceof Error) || !error.message.includes('Error creating WebGL context')) throw error;
+    diagnostics?.warn('webgl-retry');
     if (!error.message.includes('selected attributes')) await new Promise(resolve => setTimeout(resolve, 500));
     renderer = new Renderer(canvas, 'default');
   }

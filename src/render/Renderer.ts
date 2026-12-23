@@ -4,7 +4,8 @@ import { Gore6 } from '../core/gore6';
 import { DevFlags } from '../core/devflags';
 import type { Ctx, DecalSystem, DynamicLights, LightVolumeBakeInput, MaterialLibrary, PostFx, RenderSystem } from '../core/contracts';
 import { createEngineUniforms, VIEW_DEPTH_MAX, type EngineUniforms } from './engine';
-import { diagnostics, recordError } from '../core/diagnostics';
+import { reportShaderFailure } from './shaderDiagnostics';
+import { diagnostics } from '../core/diagnostics';
 import { graphicsProfile, QUALITY, savedQuality, type GraphicsProfile, type QualityPreset } from './quality';
 import { MaterialPatcher } from './materials/patch';
 import { WorldMaterials } from './materials/MaterialLibrary';
@@ -215,7 +216,7 @@ export class Renderer implements RenderSystem {
   private readonly occluderBatch = new ViewOccluderBatch();
 
   constructor(canvas: HTMLCanvasElement, powerPreference: WebGLPowerPreference = 'high-performance') {
-    diagnostics?.mark('webgl');
+    diagnostics?.progress('webgl');
     this.renderer = new THREE.WebGLRenderer({
       canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference,
     });
@@ -228,11 +229,10 @@ export class Renderer implements RenderSystem {
     this.quality = QUALITY[savedQuality(this.graphicsProfile.level)]!;
     if (diagnostics) {
       Object.assign(diagnostics.info, { gpu: this.graphicsProfile.gpu, quality: this.qualityLevel });
-      diagnostics.mark('targets');
+      diagnostics.progress('targets');
       this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
         const stage = shaderFailureStage(gl, vertex, fragment);
-        recordError('SHADER_COMPILE', { stage, error: new Error() });
-        console.error('Shader failure', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment));
+        reportShaderFailure(gl, program, vertex, fragment, stage);
       };
     }
     this.renderer.autoClear = false;
@@ -326,11 +326,13 @@ export class Renderer implements RenderSystem {
   /** Build the sheet before the world. The map chooses its reflection texture during world setup. */
   async ready(): Promise<void> {
     // Sized by the quality the player last chose, so a machine on Low or Medium never holds the full sheet (89 MB).
+    diagnostics?.progress('materials');
     this.worldMaterials.sheetScale = this.quality.decalSheet;
     this.decalAtlas = safeGraphics
       ? await loadSafeDecals(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()))
       : await this.worldMaterials.bakeAll();
     // Drain the large sheet before adding map work to the same GPU queue.
+    diagnostics?.progress('gpu-fence');
     await waitForGpu(this.renderer.getContext() as WebGL2RenderingContext);
     this.decalSystem = new Decals(this.patcher, this.decalAtlas);
     this.decals = this.decalSystem;
@@ -342,6 +344,7 @@ export class Renderer implements RenderSystem {
     // Not waited for: until it arrives a blast's mark is simply not seen.
     void this.loadCraterAtlas(saved.craterFull);
 
+    diagnostics?.progress('sky');
     this.sky = new Sky(this.engine, safeGraphics);
     this.sky.mesh.matrixAutoUpdate = false;
     this.sky.mesh.updateMatrix();
@@ -354,7 +357,9 @@ export class Renderer implements RenderSystem {
   async prepareEnvironment(preset: Atmosphere): Promise<void> {
     if (this.environmentPreset === preset) return;
     this.environmentPreset = preset;
+    diagnostics?.progress('environment');
     const map = await loadEnvironment(preset);
+    if (!map) diagnostics?.warn('environment');
     if (this.environmentPreset !== preset || this.contextLost) {
       map?.dispose();
       return;
@@ -717,6 +722,7 @@ export class Renderer implements RenderSystem {
   }
 
   async bakeLightVolume(input: LightVolumeBakeInput): Promise<void> {
+    diagnostics?.progress('light-bake');
     requireContext(this.renderer.getContext());
     this.scene.updateMatrixWorld();
     this.scene.traverse(o => {

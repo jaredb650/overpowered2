@@ -74,9 +74,12 @@ export default {
     if (!(length > 0 && length <= (diagnostics ? 170000 : 1024))) return reply(413);
     // Minute-scoped digest for the edge limiter only. No headers, addresses or country in R2.
     const digest = await crypto.subtle.digest('SHA-256', bytes(Math.floor(Date.now() / 60000) + '/' + request.headers.get('CF-Connecting-IP')));
-    if (!(await env.WRITES.limit({ key: Array.from(new Uint8Array(digest)).join('-') })).success) return reply(429);
     let row;
     try { row = await request.json(); } catch { return reply(400); }
+    // Repeated loads can generate many checkpoints. They must not spend the
+    // allowance for an actual failure, a player report or performance samples.
+    const bucket = diagnostics && row?.kind === 'checkpoint' ? 'checkpoint:' : '';
+    if (!(await env.WRITES.limit({ key: bucket + Array.from(new Uint8Array(digest)).join('-') })).success) return reply(429);
     if (diagnostics) {
       if (!validDiagnostic(row, common)) return reply(400);
       const key = 'diagnostics/' + (9999999999999 - Date.now()) + '/' + crypto.randomUUID();

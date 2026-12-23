@@ -1,4 +1,4 @@
-import { labels, preset, browser, matches, incidents, stats, breakdown } from './report-data.js';
+import { labels, preset, browser, matches, incidents, unfinishedStarts, stats, breakdown } from './report-data.js';
 
 const pageSize = 20;
 const num = n => n.toLocaleString();
@@ -14,7 +14,7 @@ const shortId = row => row.session.slice(0, 8);
 const context = row => join([row.map, row.beat || row.contract, row.role]);
 const kindName = row => row.kind === 'ready' && row.stream === 'performance' ? 'Performance ready' : labels[row.kind];
 const summary = row => row.kind === 'play' ? one(row.fps) + ' FPS · ' + duration(row.durationMs) :
-  row.note || join([row.code, row.exception, row.stage || row.trail?.at(-1)?.[1]]) || context(row);
+  row.note || join([row.code, row.exception, row.stage, row.trail?.findLast(([,name]) => !/^(warn|error):/.test(name))?.[1], row.shader?.id]) || context(row);
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -64,6 +64,7 @@ export function createReports({ $, request, table, button }) {
     for (const [value, label] of Object.entries(labels)) {
       if (!bugs || ['feedback', 'fatal', 'error', 'stall', 'interrupted'].includes(value)) kind.add(new Option(label, value));
     }
+    if (!bugs) kind.add(new Option('Unfinished starts', 'unfinished'));
     state.value = '';
     page = 0;
     if (started) render();
@@ -141,13 +142,17 @@ export function createReports({ $, request, table, button }) {
 
   function render() {
     const query = search.value.trim().toLowerCase();
-    filtered = (bugs ? incidents(rows) : rows).filter(r => (!kind.value || kind.value === r.kind) &&
+    const unfinished = !bugs && kind.value === 'unfinished';
+    const source = bugs ? incidents(rows) : unfinished ? unfinishedStarts(rows) : rows;
+    filtered = source.filter(r => (unfinished || !kind.value || kind.value === r.kind) &&
       (!bugs || !state.value || state.value === r.state) && matches(r, query));
     const count = filtered.length;
     const pending = partial();
     const status = loading ? 'Loading…' : pending ? 'Partial results.' : 'Complete for this period.';
     $('#coverage').textContent = status + ' ' + plural(count, 'match', 'matches') + ' in ' + plural(rows.length, 'loaded record') + '.';
-    $('#report-warning').textContent = Object.entries(errors).map(([stream, error]) => stream + ' — ' + error).join(' ');
+    const warnings = Object.entries(errors).map(([stream, error]) => stream + ' — ' + error);
+    if (unfinished) warnings.push('Last checkpoint after three minutes of silence. Missing uploads can look like crashes.');
+    $('#report-warning').textContent = warnings.join(' ');
     $('#load-older').hidden = loading || !pending;
     $('#load-older').textContent = Object.keys(errors).length ? 'Retry loading' : 'Load older records';
     $('#download').disabled = loading || !count;
@@ -282,6 +287,13 @@ export function createReports({ $, request, table, button }) {
     fact('Game', join([row.map, row.contract, row.beat, row.role]));
     fact('Error', join([row.code, row.exception, row.stage]));
     fact('Asset', row.asset);
+    if (row.shader) {
+      const s = row.shader;
+      const status = ok => ok == null ? 'unknown' : ok ? 'passed' : 'failed';
+      fact('Shader', s.id);
+      fact('Compile', join(['Vertex ' + status(s.vertexOK), 'Fragment ' + status(s.fragmentOK), 'Link ' + status(s.linked)]));
+      fact('WebGL context', s.lost ? 'Lost' : 'Active');
+    }
     if (row.ms != null) fact('Elapsed', (row.ms / 1000).toFixed(2) + 's');
     if (row.kind === 'play') {
       fact('Gameplay', join([duration(row.durationMs), one(row.fps) + ' FPS', one(row.low) + ' FPS at 1% low']));
@@ -290,6 +302,9 @@ export function createReports({ $, request, table, button }) {
       if (row.ping >= 0) fact('Ping', row.ping + ' ms');
     }
     body.append(facts);
+    if (row.shader) for (const [key, label] of [['vertex','Vertex shader'], ['fragment','Fragment shader'], ['program','Program linker']]) {
+      if (row.shader[key]) body.append(el('h3', label), el('pre', row.shader[key]));
+    }
     if (row.trail?.length) {
       body.append(el('h3', 'Recent game events'), el('p', row.trail.map(([ms, name]) =>
         (ms / 1000).toFixed(1) + 's ' + name).join(' → ')));

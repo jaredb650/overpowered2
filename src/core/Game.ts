@@ -159,11 +159,13 @@ export class Game {
     // A real draw uploads the buffers and fills the static shadow cache. Keep it behind
     // the loading screen so a direct deployment doesn't pay for it in the opening shot.
     if (!this.proof) {
+      diagnostics?.progress('first-draw');
       c.render.render();
       await breathe();
     }
     // Prepare the cabin alongside the remaining audio work, after the world has had its first draw.
     checkGraphics();
+    diagnostics?.progress('menu-warm');
     const menu = drawMenu?.().then(breathe);
     const sounds = async () => {
       if (c.audio.ready) {
@@ -173,6 +175,7 @@ export class Game {
         try {
           await Promise.race([c.audio.ready, new Promise<void>(done => { timer = setTimeout(done, SOUND_WAIT_MS); })]);
         } catch (error) {
+          diagnostics?.warn('audio');
           console.warn('[audio] continuing without sound effects', error);
         } finally {
           clearTimeout(timer);
@@ -508,6 +511,7 @@ export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress 
   ctx.characters = (await characters).createCharacterLibrary(ctx);
   ctx.gore = (await gore).createGoreSystem(ctx);
 
+  diagnostics?.mark('armoury');
   onProgress(BOOT.gameplay, 'Loading the armoury');
   ctx.player = (await player).createPlayer(ctx);
   ctx.camera = (await player).createCameraRig(ctx);

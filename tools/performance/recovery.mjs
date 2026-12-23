@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import assert from 'node:assert/strict';
 import worker from './worker.js';
+import { translate } from './issues.mjs';
 
 const site = 'https://overpowered2.com';
 const root = resolve(process.env.OP2_DIST || 'dist');
@@ -112,6 +113,9 @@ try {
   await page.waitForFunction(() => window.restored);
   const bootId = await page.evaluate(() => window.op2Diagnostics.session);
   await received(e => e.session === bootId && e.kind === 'fatal' && e.code === 'WEBGL_CONTEXT_LOST');
+  const atFence = e => e.session === bootId && e.trail.at(-1)?.[1] === 'gpu-fence';
+  await received(e => atFence(e) && e.kind === 'checkpoint');
+  assert(events.some(e => atFence(e) && e.kind === 'fatal'));
   assert.equal(await page.evaluate(() => window.lossProgress), '6%');
   assert.equal(await page.evaluate(() => !!window.__op2), false);
   if (shots) await page.screenshot({path:resolve(shots, 'boot-loss.png')});
@@ -129,6 +133,34 @@ try {
   if (shots) await page.screenshot({path:resolve(shots, 'safe-play.png')});
   assert.deepEqual(errors, []);
   console.log('Passed forced loss and restoration at 6%, stopped boot and safe retry.');
+  // Exercise the real Three callback and intake with a broken GLSL program.
+  // No reload, player action, copied console text or next-visit recovery.
+  await page.addInitScript(() => {
+    const proto = WebGL2RenderingContext.prototype;
+    const source = proto.shaderSource;
+    proto.shaderSource = function (shader, text) {
+      if (this.canvas.id === 'game' && text.includes('surface_decals(vUv)')) {
+        proto.shaderSource = source;
+        text += '\nvoid op2Fault() { op2MissingSymbol(); }';
+      }
+      return source.call(this, shader, text);
+    };
+  });
+  await page.goto(site + '/play/', {waitUntil:'domcontentloaded'});
+  const broken = await page.evaluate(() => window.op2Diagnostics.session);
+  await received(e => e.session === broken && e.shader);
+  const failure = events.find(e => e.session === broken && e.shader);
+  assert.equal(failure.stage, 'fragment');
+  assert.equal(failure.shader.fragmentOK, false);
+  assert.equal(failure.shader.lost, false);
+  assert.match(failure.shader.fragment, /op2MissingSymbol/);
+  assert(failure.trail.some(([, stage]) => stage === 'materials'));
+  assert(failure.frames.length > 6);
+  const frames = failure.frames.map(f => translate(f, resolve(root, 'assets')));
+  if (existsSync(resolve(root, 'assets', failure.frames[0].split(':')[0] + '.map'))) {
+    assert(frames.some(f => f.includes('TextureBaker.ts')), frames.join('\n'));
+  }
+  console.log('Captured first-load shader failure in the same visit.', failure.shader, frames);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

@@ -1,3 +1,4 @@
+import { diagnostics } from './diagnostics';
 import type { ErrorCode } from './errors';
 import { report } from './report';
 /**
@@ -78,6 +79,7 @@ export async function importRetry<T>(load: () => Promise<T>, pause: (ms: number)
     try {
       return await load();
     } catch (first) {
+      diagnostics?.warn('chunk-retry');
       console.warn('[chunks] import failed, trying once more', first);
       await pause(800);
       return await load();

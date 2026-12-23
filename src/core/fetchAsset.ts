@@ -1,3 +1,4 @@
+import { diagnostics } from './diagnostics';
 import { classifyError } from './errors';
 import { report } from './report';
 /**
@@ -30,6 +31,7 @@ export async function fetchAsset<T>(url: string, read: (response: Response) => P
       report(classifyError(error), { error, stage: 'asset', reason: /^HTTP \d+$/.test(reason) ? reason : 'download interrupted' });
       throw error;
     }
+    diagnostics?.warn('asset-retry');
     console.warn(`[assets] ${url}: ${reason}, trying again`);
     await pause(500 * attempt);
   }
