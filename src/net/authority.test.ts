@@ -81,6 +81,27 @@ describe('friends-only hit sanity checks', () => {
     for (let shot = 1; shot <= 2000; shot++) if (fast.check('guest', claim(shot, shot * 1000), shot, scene()).ok) ahead++;
     expect(ahead).toBeLessThan(1900);
   });
+  it("takes a guest's mortar barrages whole: two racks of cluster into a crowd, and full HE damage", () => {
+    const validator = new ClaimValidator();
+    const hit = (n: number, at: number, amount: number, source: string): HitClaim => {
+      const value = claim(n, at);
+      Object.assign(value.damage, { source, type: 'explosive', amount, claim: n });
+      return value;
+    };
+    let n = 0;
+    // 288 bomblets inside 1.15 s, each on five men; then six HE shells on forty.
+    for (let i = 0; i < 288 * 5; i++) {
+      const at = 1000 + i / (288 * 5) * 1150;
+      expect(validator.check('guest', hit(++n, at, 70, 'frame_mortar_cluster'), at, scene())).toEqual({ ok: true, kind: 'callin' });
+    }
+    for (let i = 0; i < 240; i++) {
+      const at = 3000 + Math.floor(i / 40) * 90;
+      const value = hit(++n, at, 260, 'frame_mortar_he');
+      expect(validator.check('guest', value, at, scene()).ok).toBe(true);
+      expect(value.damage.amount).toBe(260);
+    }
+    expect(validator.clamped).toBe(0);
+  });
   it('follows a shooter whose clock starts again (a reloaded page)', () => {
     const validator = new ClaimValidator();
     for (let shot = 1; shot <= 200; shot++) validator.check('guest', claim(shot, 600_000 + shot * 75), 1000 + shot * 75, scene());

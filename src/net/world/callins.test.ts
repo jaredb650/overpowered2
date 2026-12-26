@@ -163,6 +163,26 @@ describe('call-ins over the mocked lobby transport', () => {
     p.dispose();
   });
 
+  it("a guest's mortar barrages reach every screen whole: one note each, three racks fired as fast as they go", () => {
+    const p = party();
+    const slot = p.slotOf(1);
+    const pose = Array.from({ length: 13 }, (_, i) => i + 0.5);
+    const notes: number[][] = [];
+    // A second of it with the pose going out ten times: two barrages a rack.
+    for (let i = 0; i < 10; i++) p.games[1]!.link.send!.mech(pose);
+    for (let i = 0; i < 6; i++) {
+      const note = [2, 12.345, 0.5, -170.25, 3.55, 1, 5, -2, 999_999 - i];
+      notes.push(note);
+      p.games[1]!.link.send!.mechNews('mortar', note);
+    }
+    p.games[1]!.link.send!.mechNews('mortar', [-1, 999_994, 3]);
+    p.relay.flush();
+    for (const game of [p.games[0]!, p.games[2]!]) {
+      expect(game.log.mechNews).toEqual([...notes, [-1, 999_994, 3]].map(values => ({ slot, kind: 'mortar', values })));
+    }
+    p.dispose();
+  });
+
   it("a player's Frame: the pose, what it fires, and leaving it", () => {
     const p = party();
     const pose = Array.from({ length: 13 }, (_, i) => i + 0.5);

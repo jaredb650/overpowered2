@@ -1,7 +1,7 @@
 /**
- * Tests for the Mortar Rack shoulder weapon (`shoulders/mortar.ts`): 6-round rack, 0.5 s cadence, 6.5 s reload,
- * HE / WP / Cluster cycling, 25–180 m range clamping, 2.5 s flight time at 100 m, WP burning patches, Cluster
- * 32-bomblet shower, and co-op `remoteNews`.
+ * Tests for the Mortar Rack shoulder weapon (`shoulders/mortar.ts`): six-shell barrages, six a rack, 6.5 s reload, mark and
+ * round fixed at release, barrages cut short, HE / WP / Cluster, 25–180 m range clamping, 2.5 s flight time at 100 m, the
+ * pools at their worst, and the one co-op note a barrage sends.
  */
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,7 +15,9 @@ import {
   activeMortarShellCount,
   activeWpPatchCount,
   clearMortarWorld,
+  MAX_MORTAR_SHELLS,
   MORTAR_PLUGIN,
+  MORTAR_REACH,
   MORTAR_ROUNDS,
   MORTAR_TUNING,
   mortarFlightTime,
@@ -174,40 +176,73 @@ function makeShoulderUpdate(
   };
 }
 
+/** Hold for a frame, let go: one barrage ordered, its first shell away. */
+function release(h: MortarHarness, mortar: MortarShoulder, sight: Sight): void {
+  mortar.update(DT, makeShoulderUpdate(h, sight, { held: true, pressed: true }));
+  mortar.update(DT, makeShoulderUpdate(h, sight));
+}
+
+function run(h: MortarHarness, mortar: MortarShoulder, seconds: number, sight = makeSight(0, 0, -100, 100), over: Partial<ShoulderUpdateContext> = {}): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    h.now.t += DT;
+    mortar.update(DT, makeShoulderUpdate(h, sight, over));
+  }
+}
+
+/** Another player's screen: the shells fly on the physics hook alone. */
+function hooks(h: MortarHarness, seconds: number): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    h.now.t += DT;
+    for (const hook of [...h.preStep]) hook(DT);
+  }
+}
+
 afterEach(() => {
   clearMortarWorld();
   clearBomblets();
 });
 
 describe('MortarRack clock, cycling, range, and flight time', () => {
-  it('fires 6 rounds at >= 0.5 s cadence on hold-release, then reloads in 6.5 s', () => {
+  it('fires 6 barrages of 6 shells 0.09 s apart, and reloads 6.5 s after the last shell has left', () => {
     const rack = new MortarRack();
-    expect(rack.ammo).toBe(6);
-
-    // Rapid hold/release faster than 0.5 s cannot fire a second round until cooldown expires.
-    expect(rack.update(DT, true)).toBe(false);
-    expect(rack.aiming).toBe(true);
-    expect(rack.update(DT, false)).toBe(true);
-    expect(rack.ammo).toBe(5);
-
-    // Immediately re-holding & releasing 0.1 s later does not fire yet.
-    expect(rack.update(0.1, true)).toBe(false);
-    expect(rack.update(0.05, false)).toBe(false);
-    expect(rack.ammo).toBe(5);
-
-    // Fire remaining 5 rounds spaced by 0.55 s.
-    for (let r = 0; r < 5; r++) {
-      rack.update(0.55, true);
-      expect(rack.update(DT, false)).toBe(true);
+    const step = 0.01;
+    let clock = 0;
+    let lastShell = 0;
+    for (let barrage = 0; barrage < 6; barrage++) {
+      expect(rack.ammo).toBe(6 - barrage);
+      rack.update(0, true);
+      expect(rack.aiming).toBe(true);
+      expect(rack.update(0, false)).toBe(true);
+      const left = [clock];
+      expect(rack.due).toBe(1);
+      while (rack.pending > 0) {
+        // Another tap while shells are still leaving orders nothing.
+        rack.update(0, true);
+        expect(rack.update(0, false)).toBe(false);
+        expect(rack.reloading).toBe(-1);
+        rack.update(step, false);
+        clock += step;
+        for (let i = 0; i < rack.due; i++) left.push(clock);
+      }
+      expect(left).toHaveLength(MORTAR_TUNING.barrage);
+      for (let i = 1; i < 6; i++) expect(left[i]! - left[i - 1]!).toBeCloseTo(MORTAR_TUNING.gap, 5);
+      lastShell = clock;
+      if (barrage < 5) for (let t = 0; t < MORTAR_TUNING.cadence + step; t += step) { rack.update(step, false); clock += step; }
     }
     expect(rack.ammo).toBe(0);
-    expect(rack.reloading).toBeCloseTo(MORTAR_TUNING.reload, 2);
-
-    // Advance until reload completes (~6.5 s).
-    let elapsed = 0;
-    for (; rack.reloading >= 0 && elapsed < 8; elapsed += DT) rack.update(DT, false);
+    expect(rack.reloading).toBe(MORTAR_TUNING.reload);
+    while (rack.reloading >= 0) { rack.update(step, false); clock += step; }
+    expect(clock - lastShell).toBeCloseTo(6.5, 1);
     expect(rack.ammo).toBe(6);
-    expect(elapsed).toBeCloseTo(6.5, 1);
+  });
+
+  it('loses no shell on a slow frame', () => {
+    const rack = new MortarRack();
+    rack.update(0.2, true);
+    rack.update(0.2, false);
+    let shells = rack.due;
+    for (let i = 0; i < 4; i++) { rack.update(0.2, false); shells += rack.due; }
+    expect(shells).toBe(6);
   });
 
   it('cycles HE -> WP -> CLUSTER -> HE on cyclePressed and formats HUD rows', () => {
@@ -266,7 +301,7 @@ describe('MortarRack clock, cycling, range, and flight time', () => {
 });
 
 describe('Mortar Rack munitions (HE, WP, Cluster) and co-op', () => {
-  it('HE round arcs for 2.5 s at 100 m, whistles on descent, and deals 260 damage in 6 m blast', () => {
+  it('HE barrage: six 260-damage blasts one after another, the first on the mark 2.5 s after release at 100 m', () => {
     const h = makeHarness({ groundY: 0 });
     const mortar = new MortarShoulder(h.ctx);
     const sight = makeSight(0, 0, -100, 100);
@@ -281,6 +316,7 @@ describe('Mortar Rack munitions (HE, WP, Cluster) and co-op', () => {
     expect(h.news[0]!.values[0]).toBe(0); // HE index
     expect(h.news[0]!.values[3]).toBeCloseTo(-100, 1);
     expect(h.news[0]!.values[4]).toBeCloseTo(2.5, 2);
+    expect(h.news[0]!.values.slice(5, 8)).toEqual([1, 5, 0]);
 
     // Step 2.0 s: in flight, descending whistle triggered, not landed yet.
     for (let i = 0; i < Math.round(2.0 / DT); i++) {
@@ -290,22 +326,102 @@ describe('Mortar Rack munitions (HE, WP, Cluster) and co-op', () => {
     expect(h.sounds).toContain('missile_incoming');
     expect(h.blasts.length).toBe(0);
 
-    // Step remaining 0.6 s: impacts right around 2.5 s.
-    for (let i = 0; i < Math.round(0.6 / DT); i++) {
-      h.now.t += DT;
-      mortar.update(DT, makeShoulderUpdate(h, sight));
-    }
+    run(h, mortar, 1.2);
     expect(activeMortarShellCount(h.ctx)).toBe(0);
-    expect(h.blasts.length).toBe(1);
-    expect(h.blasts[0]!.spec.kind).toBe('shell');
-    expect(h.blasts[0]!.spec.radius).toBe(6);
-    expect(h.blasts[0]!.spec.damage).toBe(260);
-    expect(h.blasts[0]!.at.z).toBeCloseTo(-100, 1);
+    expect(h.news.length).toBe(1);
+    expect(h.sounds.filter(s => s === 'mgl_shot')).toHaveLength(6);
+    expect(h.blasts).toHaveLength(6);
+    const off = h.blasts.map(b => Math.hypot(b.at.x, b.at.z + 100));
+    expect(off[0]).toBeCloseTo(0, 5);
+    for (let i = 0; i < 6; i++) {
+      expect(h.blasts[i]!.spec).toMatchObject({ kind: 'shell', radius: 6, damage: 260 });
+      expect(off[i]! + 6).toBeLessThanOrEqual(MORTAR_REACH[0]!);
+      if (i > 0) {
+        expect(off[i]).toBeGreaterThan(2);
+        expect(h.blasts[i]!.time - h.blasts[i - 1]!.time).toBeCloseTo(MORTAR_TUNING.gap, 1);
+      }
+    }
   });
 
-  it('WP round creates a 9 m burning patch lasting 14 s with white smoke plume and ignites enemies inside', () => {
-    const inside = makeEnemy(1, 3, 0, -96);   // ~5 m from (0, 0, -100) -> inside 9 m patch
-    const outside = makeEnemy(2, 15, 0, -100); // 15 m away -> outside 9 m patch
+  it('keeps the mark and the round of the release, whatever the pilot does next', () => {
+    const h = makeHarness();
+    const mortar = new MortarShoulder(h.ctx);
+    release(h, mortar, makeSight(0, 0, -100, 100));
+    // Straight after: another round, and the key held on a mark 100 m away.
+    mortar.update(DT, makeShoulderUpdate(h, makeSight(100, 0, 0, 100), { cyclePressed: true, held: true, pressed: true }));
+    run(h, mortar, 3.5, makeSight(100, 0, 0, 100), { held: true });
+    expect(mortar.clock.round).toBe('WP');
+    expect(h.blasts).toHaveLength(6);
+    expect(h.blasts.every(b => b.spec.source === 'frame_mortar_he' && Math.hypot(b.at.x, b.at.z + 100) <= 4.001)).toBe(true);
+    expect(activeWpPatchCount(h.ctx)).toBe(0);
+  });
+
+  it('stops the shells in the tubes when the pilot leaves, the mount is lost or the Frame is reset', () => {
+    const stops: Record<string, (h: MortarHarness, m: MortarShoulder) => void> = {
+      leaves: (_h, m) => m.silence(),
+      'stands empty': (_h, m) => m.idleUpdate(DT),
+      'loses the mount': (h, m) => m.update(DT, makeShoulderUpdate(h, makeSight(0, 0, -100, 100), { online: false })),
+    };
+    for (const [name, stop] of Object.entries(stops)) {
+      const h = makeHarness();
+      const mortar = new MortarShoulder(h.ctx);
+      release(h, mortar, makeSight(0, 0, -100, 100));
+      run(h, mortar, 0.2);
+      const left = 6 - mortar.clock.pending;
+      expect(left, name).toBe(3);
+      stop(h, mortar);
+      expect(mortar.clock.pending, name).toBe(0);
+      expect(mortar.clock.ammo, name).toBe(5);
+      for (let i = 0; i < 240; i++) mortar.idleUpdate(DT);
+      // What was in the air lands; nothing else leaves. The others are told how many did.
+      expect(h.blasts, name).toHaveLength(left);
+      expect(h.news.slice(1), name).toEqual([{ kind: 'mortar', values: [-1, h.news[0]!.values[8], left] }]);
+    }
+    const h = makeHarness();
+    const mortar = new MortarShoulder(h.ctx);
+    release(h, mortar, makeSight(0, 0, -100, 100));
+    mortar.reset();
+    for (let i = 0; i < 240; i++) mortar.idleUpdate(DT);
+    expect(h.blasts).toHaveLength(0);
+    expect(mortar.clock.ammo).toBe(6);
+  });
+
+  it('reloads after a last barrage that was cut short', () => {
+    const rack = new MortarRack();
+    rack.ammo = 1;
+    rack.update(0, true);
+    rack.update(0, false);
+    expect(rack.cut()).toBe(1);
+    expect(rack.reloading).toBe(MORTAR_TUNING.reload);
+  });
+
+  it('holds every shell and bomblet of racks fired back to back at full range, none recycled', () => {
+    const h = makeHarness({ withPreStep: true });
+    const racks = [0, 1, 2].map(() => new MortarShoulder(h.ctx));
+    const far = makeSight(0, 0, -180, 180);
+    for (const m of racks) m.clock.roundIndex = 2;
+    let most = 0;
+    let fired = 0;
+    for (let i = 0; i < 12 / DT; i++) {
+      h.now.t += DT;
+      for (const hook of [...h.preStep]) hook(DT);
+      for (const m of racks) {
+        // The trigger as fast as the rack allows, for one full rack.
+        const empty = m.clock.reloading >= 0 || i > 6 / DT;
+        m.update(DT, makeShoulderUpdate(h, far, { held: !empty && !m.clock.aiming && m.clock.ready }));
+        fired += m.clock.due;
+      }
+      most = Math.max(most, activeMortarShellCount(h.ctx));
+    }
+    expect(fired).toBe(3 * 36);
+    expect(most).toBeGreaterThan(80);
+    expect(most).toBeLessThan(MAX_MORTAR_SHELLS);
+    expect(h.blasts).toHaveLength(3 * 36 * 24);
+  });
+
+  it('WP barrage: one burning patch, 9 m growing to at most 13 m, for 14 s, that ignites enemies inside', () => {
+    const inside = makeEnemy(1, 3, 0, -96);   // ~5 m from the mark: inside
+    const outside = makeEnemy(2, 15, 0, -100); // 15 m away: outside
     const h = makeHarness({ groundY: 0, enemies: [inside, outside] });
     const mortar = new MortarShoulder(h.ctx);
     const sight = makeSight(0, 0, -100, 100);
@@ -316,8 +432,8 @@ describe('Mortar Rack munitions (HE, WP, Cluster) and co-op', () => {
     mortar.update(DT, makeShoulderUpdate(h, sight, { held: true, pressed: true }));
     mortar.update(DT, makeShoulderUpdate(h, sight, { held: false }));
 
-    // Step 2.7 s for shell landing.
-    for (let i = 0; i < Math.round(2.7 / DT); i++) {
+    // Step 3.1 s: all six shells are down.
+    for (let i = 0; i < Math.round(3.1 / DT); i++) {
       h.now.t += DT;
       mortar.update(DT, makeShoulderUpdate(h, sight));
     }
@@ -330,6 +446,10 @@ describe('Mortar Rack munitions (HE, WP, Cluster) and co-op', () => {
     }
     expect(h.napalmCalls.length).toBeGreaterThan(10);
     expect(h.napalmCalls[0]!.radius).toBe(9);
+    const widest = h.napalmCalls[h.napalmCalls.length - 1]!.radius;
+    expect(widest).toBeGreaterThan(11);
+    expect(widest).toBeLessThanOrEqual(MORTAR_REACH[1]!);
+    expect(h.blasts.map(b => b.spec.damage)).toEqual([90, 90, 90, 90, 90, 90]);
     expect(h.smokes.some(s => s.color === 0xf4f6f8)).toBe(true);
     expect(h.burned.some(b => b.uid === 1)).toBe(true);
     expect(h.burned.some(b => b.uid === 2)).toBe(false);
@@ -345,85 +465,61 @@ describe('Mortar Rack munitions (HE, WP, Cluster) and co-op', () => {
     expect(activeWpPatchCount(h.ctx)).toBe(0);
   });
 
-  it('Cluster round airbursts 18 m above landing circle and drops 32 circular bomblets rippling over 0.7 s', () => {
+  it('Cluster barrage: six airbursts, 144 bomblets, all inside the circle', () => {
     const h = makeHarness({ groundY: 0 });
     const mortar = new MortarShoulder(h.ctx);
-    const sight = makeSight(0, 0, -100, 100);
-
-    // Cycle twice to CLUSTER (index 2).
-    mortar.update(DT, makeShoulderUpdate(h, sight, { cyclePressed: true }));
-    mortar.update(DT, makeShoulderUpdate(h, sight, { cyclePressed: true }));
-    expect(mortar.clock.round).toBe('CLUSTER');
-
-    mortar.update(DT, makeShoulderUpdate(h, sight, { held: true, pressed: true }));
-    mortar.update(DT, makeShoulderUpdate(h, sight, { held: false }));
-
-    // Step 2.6 s: shell bursts 18 m overhead and releases 32 bomblets.
-    for (let i = 0; i < Math.round(2.6 / DT); i++) {
-      h.now.t += DT;
-      mortar.update(DT, makeShoulderUpdate(h, sight));
-    }
+    mortar.clock.roundIndex = 2;
+    release(h, mortar, makeSight(0, 0, -100, 100));
+    run(h, mortar, 5);
     expect(activeMortarShellCount(h.ctx)).toBe(0);
-    expect(activeBombletCount(h.ctx)).toBe(32);
-
-    // Step 1.5 s: all 32 bomblets ripple and detonate over 0.7 s across the 18 m circle.
-    for (let i = 0; i < Math.round(1.5 / DT); i++) {
-      h.now.t += DT;
-      mortar.update(DT, makeShoulderUpdate(h, sight));
-    }
     expect(activeBombletCount(h.ctx)).toBe(0);
-    expect(h.blasts.length).toBe(32);
+    expect(h.blasts).toHaveLength(144);
     expect(h.blasts.every(b => b.spec.radius === 2.4 && b.spec.damage === 70 && b.spec.source === 'frame_mortar_cluster')).toBe(true);
-
-    const times = h.blasts.map(b => b.time);
-    const span = Math.max(...times) - Math.min(...times);
-    expect(span).toBeGreaterThanOrEqual(0.65);
-    expect(span).toBeLessThanOrEqual(0.76);
-
-    // Circular footprint spans ~18 m around (0, 0, -100).
-    const maxRadius = Math.max(...h.blasts.map(b => Math.hypot(b.at.x, b.at.z + 100)));
-    expect(maxRadius).toBeGreaterThan(5);
-    expect(maxRadius).toBeLessThan(12);
+    // On the ground or in the hop off it, not in the air over everyone.
+    expect(h.blasts.filter(b => b.at.y > 2.1)).toHaveLength(0);
+    const off = h.blasts.map(b => Math.hypot(b.at.x, b.at.z + 100)).sort((p, q) => p - q);
+    expect(off[Math.floor(off.length * 0.95)]).toBeLessThan(MORTAR_REACH[2]!);
+    expect(off[off.length - 1]).toBeGreaterThan(9);
   });
 
-  it('plays cosmetic mortar arcs, WP clouds (no burn afflict), and Cluster bomblets on co-op remoteNews', () => {
-    const enemy = makeEnemy(7, 0, 0, -60);
-    const h = makeHarness({ groundY: 0, enemies: [enemy], withPreStep: true });
+  it("shows a friend's barrage from its one note: the same six places, the same rhythm, and no harm done", () => {
+    for (const round of [0, 1, 2]) {
+      const mine = makeHarness();
+      const mortar = new MortarShoulder(mine.ctx);
+      mortar.clock.roundIndex = round;
+      release(mine, mortar, makeSight(0, 0, -100, 100));
+      run(mine, mortar, 5);
+      expect(mine.news).toHaveLength(1);
 
-    // Remote WP round (roundIdx = 1) at (0, 0, -60), flight 1.5 s.
-    MORTAR_PLUGIN.remoteNews?.(h.ctx, 'mortar', [1, 0, 0, -60, 1.5]);
-    expect(activeMortarShellCount(h.ctx)).toBe(1);
-    expect(h.preStep.size).toBe(1);
-
-    // Advance via preStep hooks (as real co-op Physics does).
-    for (let i = 0; i < Math.round(2.5 / DT); i++) {
-      h.now.t += DT;
-      for (const hook of [...h.preStep]) hook(DT);
+      const enemy = makeEnemy(7, 0, 0, -100);
+      const theirs = makeHarness({ enemies: [enemy], withPreStep: true });
+      const heard = (id: string) => theirs.sounds.filter(s => s === id).length;
+      MORTAR_PLUGIN.remoteNews?.(theirs.ctx, 'mortar', mine.news[0]!.values);
+      expect(heard('mgl_shot')).toBe(1);
+      hooks(theirs, 5);
+      expect(heard('mgl_shot')).toBe(6);
+      expect(theirs.blasts).toHaveLength(mine.blasts.length);
+      expect(theirs.blasts.every(b => b.spec.cosmetic === true)).toBe(true);
+      expect(theirs.burned).toHaveLength(0);
+      if (round === 2) continue;
+      for (let i = 0; i < 6; i++) {
+        expect(theirs.blasts[i]!.at.distanceTo(mine.blasts[i]!.at)).toBeLessThan(1e-6);
+        expect(Math.abs(theirs.blasts[i]!.time - mine.blasts[i]!.time)).toBeLessThan(0.05);
+      }
+      expect(activeWpPatchCount(theirs.ctx)).toBe(round);
     }
-    expect(activeWpPatchCount(h.ctx)).toBe(1);
-    expect(h.blasts.length).toBe(1);
-    expect(h.blasts[0]!.spec.cosmetic).toBe(true);
-    // Cosmetic WP must never afflict local enemies.
-    expect(h.burned.length).toBe(0);
+  });
 
-    // Remote Cluster round (roundIdx = 2).
-    MORTAR_PLUGIN.remoteNews?.(h.ctx, 'mortar', [2, 10, 0, -80, 1.2]);
-    for (let i = 0; i < Math.round(3.0 / DT); i++) {
-      h.now.t += DT;
-      for (const hook of [...h.preStep]) hook(DT);
-    }
-    const clusterBlasts = h.blasts.filter(b => b.spec.source === 'frame_mortar_cluster');
-    expect(clusterBlasts.length).toBe(32);
-    expect(clusterBlasts.every(b => b.spec.cosmetic === true)).toBe(true);
-
-    // Finish WP cloud lifetime so preStep detaches cleanly.
-    for (let i = 0; i < Math.round(14 / DT); i++) {
-      h.now.t += DT;
-      for (const hook of [...h.preStep]) hook(DT);
-    }
+  it("flies only the shells that left when a friend's barrage was cut short", () => {
+    const h = makeHarness({ withPreStep: true });
+    MORTAR_PLUGIN.remoteNews?.(h.ctx, 'mortar', [0, 0, 0, -60, 1.9, 0, 5, 0, 4242]);
+    hooks(h, 0.3);
+    MORTAR_PLUGIN.remoteNews?.(h.ctx, 'mortar', [-1, 4242, 2]);
+    expect(activeMortarShellCount(h.ctx)).toBe(2);
+    hooks(h, 3);
+    expect(h.blasts).toHaveLength(2);
+    // Nothing left to do: off the physics hook.
     expect(h.preStep.size).toBe(0);
-
-    // Sanity check direct manual world stepping helper.
     updateMortarWorld(DT, h.ctx);
     updateBomblets(DT, h.ctx);
   });

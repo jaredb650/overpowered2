@@ -15,7 +15,7 @@ import type { ExplosionSpec } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 
 export interface BombletSpec {
-  /** Number of bomblets in the carpet (e.g. 28 for Bomblet Cannon, 32 for Mortar Cluster, 52 for CBU-105 Aerial). */
+  /** Number of bomblets in the carpet (e.g. 28 for Bomblet Cannon, 24 for a Mortar Cluster shell, 52 for CBU-105 Aerial). */
   count: number;
   /** Forward length of the carpet in metres (e.g. 14, or 44 for CBU-105 Aerial). */
   length: number;
@@ -41,7 +41,8 @@ export interface BombletSpec {
   cosmetic?: boolean;
 }
 
-export const MAX_BOMBLETS = 384;
+/** Three Mortar Racks fired without a pause keep up to 1008 cluster bomblets alive at once. */
+export const MAX_BOMBLETS = 1024;
 export const BOMBLET_GRAVITY = 24;
 export const BOMBLET_RESTITUTION = 0.45;
 
@@ -187,7 +188,8 @@ class BombletField {
         this.active++;
         return b;
       }
-      if (b.serial < oldest.serial) oldest = b;
+      // Full: another player's picture gives way before a bomblet that hurts.
+      if (b.cosmetic === oldest.cosmetic ? b.serial < oldest.serial : b.cosmetic) oldest = b;
     }
     return oldest;
   }
@@ -214,7 +216,8 @@ class BombletField {
       0.45,
       1.15,
     );
-    const baseDelay = aerial ? aerialBaseDelay : circular ? 0.45 : 0.18;
+    // A mortar's bomblets take up to 0.85 s to fall the 18 m: any sooner and the first of them burst in the air over everyone.
+    const baseDelay = aerial ? aerialBaseDelay : circular ? 0.85 : 0.18;
 
     for (let i = 0; i < count; i++) {
       const b = this.alloc();

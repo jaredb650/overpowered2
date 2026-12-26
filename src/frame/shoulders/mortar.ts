@@ -1,19 +1,23 @@
 /**
  * Mortar Rack shoulder weapon plug-in (`mortarRack`).
  *
- * Indirect-fire 6-tube mortar battery (25–180 m range, 0.5 s cadence, 6.5 s rack reload).
- * Hold the shoulder key (G / V / B) to project a glowing ground landing circle over cover; release fires a high-arc
- * mortar shell whose flight time scales with horizontal range (~2.5 s at 100 m, clamped 1.2..4.0 s).
- * Tap `3` / `4` / `5` to cycle three munitions:
+ * Indirect-fire 6-tube mortar battery (25–180 m range). One release of the shoulder key (G / V / B) fires a barrage: all six
+ * tubes, 0.09 s apart, at the landing circle. Six barrages a rack (36 shells), then a 6.5 s reload that starts as the last
+ * shell leaves. The first shell lands on the mark, the other five up to `scatter` (4 m) round it; the circle on the ground is
+ * the scatter plus one shell's reach, so nothing lands outside it. Flight scales with range (~2.5 s at 100 m, 1.2..4.0 s).
+ * Mark, round and scatter are fixed at release. Leaving the seat, a stagger, a wreck or losing the mount stops the shells
+ * still in the tubes (the barrage is spent); shells already in the air land.
+ * Tap `3` / `4` / `5` to cycle three munitions, each shell as strong as it was alone:
  *   1. HE      — 6 m blast, 260 damage (`Combat.explode`, kind `'shell'`).
- *   2. WP      — 9 m white-hot burning patch lasting 14 s (Kiln `fx.napalm` + rising white smoke plume, igniting
- *                enemies via `enemies.afflict(e, 'burn', ...)`).
- *   3. CLUSTER — airbursts 18 m above the landing circle and releases 32 circular bomblets via `bombletCarpet`.
+ *   2. WP      — 4.5 m burst, 90 damage, and one white-hot patch a barrage that grows from 9 m to 13 m as its shells land and
+ *                burns for 14 s (Kiln `fx.napalm` + white smoke, igniting enemies via `enemies.afflict(e, 'burn', ...)`).
+ *   3. CLUSTER — airbursts 18 m up and releases 24 bomblets a shell (144 a barrage) via `bombletCarpet`.
+ * Co-op: one `mortar` note a barrage with a seed (every screen works out the same six places), and one more if it is cut short.
  */
 import * as THREE from 'three';
 import { CG, type Ctx } from '../../core/contracts';
 import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
-import { clamp, rand } from '../../core/math';
+import { clamp, mulberry32, rand, TAU } from '../../core/math';
 import { GroundRing } from '../../progression/callins/ground';
 import { DevFlags } from '../../core/devflags';
 import { groundSpits, WP_FLOOR_FLAMES } from '../../weapons/wp';
@@ -26,8 +30,15 @@ export const MORTAR_ROUNDS = ['HE', 'WP', 'CLUSTER'] as const;
 export type MortarRound = (typeof MORTAR_ROUNDS)[number];
 
 export const MORTAR_TUNING = {
+  /** Barrages a rack holds. */
   rack: 6,
-  cadence: 0.5,
+  /** Shells a barrage, and seconds between two of them. */
+  barrage: 6,
+  gap: 0.09,
+  /** Seconds from a barrage's last shell to the next barrage. */
+  cadence: 0.25,
+  /** Metres from the mark the shells after the first may land. */
+  scatter: 4,
   reload: 6.5,
   minRange: 25,
   maxRange: 180,
@@ -57,7 +68,7 @@ export const MORTAR_TUNING = {
 } as const;
 
 export const MORTAR_CLUSTER_SPEC: Readonly<BombletSpec> = {
-  count: 32,
+  count: 24,
   length: 18,
   width: 18,
   ripple: 0.7,
@@ -73,14 +84,20 @@ const MORTAR_CLUSTER_COSMETIC_SPEC: Readonly<BombletSpec> = {
 };
 
 const RING_COLORS: readonly string[] = ['#ff8a2a', '#e8f4ff', '#ffcc30'];
-const RING_RADII: readonly number[] = [
-  MORTAR_TUNING.he.radius,
-  MORTAR_TUNING.wp.patchRadius,
-  MORTAR_CLUSTER_SPEC.width * 0.5,
+/** The landing circle by round: how far a barrage reaches from its mark. */
+export const MORTAR_REACH: readonly number[] = [
+  MORTAR_TUNING.scatter + MORTAR_TUNING.he.radius,
+  MORTAR_TUNING.scatter + MORTAR_TUNING.wp.patchRadius,
+  MORTAR_TUNING.scatter + MORTAR_CLUSTER_SPEC.width * 0.5,
 ];
 
-const MAX_MORTAR_SHELLS = 24;
-const MAX_WP_PATCHES = 12;
+const BARRAGE = MORTAR_TUNING.barrage;
+/** Four players, three racks each, every shell of every rack in the air: a shell is never recycled before it lands. */
+export const MAX_MORTAR_SHELLS = 4 * 3 * MORTAR_TUNING.rack * BARRAGE;
+/** One patch a barrage: three racks fired without a pause keep at most 36 burning. The rest is room for other players. */
+export const MAX_WP_PATCHES = 64;
+/** In a `mortar` note, the round number that says a barrage was cut short: `[-1, seed, shells that left]`. */
+const CUT_SHORT = -1;
 const WP_BODY_PAD = 0.35;
 const WP_HEIGHT_TOL = 3.5;
 
@@ -98,6 +115,7 @@ const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _color = new THREE.Color();
 const _near: EnemyInstance[] = [];
+const _spots = Array.from({ length: BARRAGE }, () => new THREE.Vector3());
 
 const _heBlast: ExplosionSpec = {
   radius: MORTAR_TUNING.he.radius,
@@ -197,12 +215,34 @@ export function mortarTargetPoint(ctx: Ctx, feet: THREE.Vector3, sight: Sight, o
   return range;
 }
 
-/** Pure clock for the 6-round Mortar Rack (hold to aim landing circle, release to fire, 0.5 s cadence, 6.5 s reload). */
+/**
+ * Where a barrage's shells land, written into `out`: the first on the mark, the rest round it, jumping across the circle.
+ * The same seed gives the same places on every screen. Each is dropped onto the ground under it.
+ */
+export function mortarSpots(ctx: Ctx, mark: THREE.Vector3, seed: number, out: readonly THREE.Vector3[]): void {
+  const random = mulberry32(seed);
+  const turn = random() * TAU;
+  out[0]!.copy(mark);
+  for (let i = 1; i < out.length; i++) {
+    const a = turn + ((i * 2) / (out.length - 1)) * TAU + (random() - 0.5) * 0.7;
+    const d = MORTAR_TUNING.scatter * (0.65 + 0.35 * random());
+    const p = out[i]!.set(mark.x + Math.cos(a) * d, mark.y, mark.z + Math.sin(a) * d);
+    const ground = ctx.physics?.raycast?.(_probe.set(p.x, mark.y + 60, p.z), DOWN, 160, CG.World);
+    if (ground) p.y = ground.point.y;
+  }
+}
+
+/** Pure clock for the Mortar Rack: hold to aim, release for a six-shell barrage, six barrages, then the reload. */
 export class MortarRack {
+  /** Barrages left. */
   ammo: number = MORTAR_TUNING.rack;
+  /** Shells of the current barrage still in the tubes, and how many left on this update. */
+  pending = 0;
+  due = 0;
+  private gapIn = 0;
   /** Remaining reload time in seconds, or -1 when not reloading. */
   reloading = -1;
-  /** Minimum delay between launches in seconds (0.5 s). */
+  /** Seconds until the next barrage may start, counted from the last shell of the one before. */
   cooldown = 0;
   roundIndex = 0;
   aiming = false;
@@ -216,7 +256,7 @@ export class MortarRack {
   }
 
   get ready(): boolean {
-    return this.ammo > 0 && this.reloading < 0 && this.cooldown <= 0;
+    return this.ammo > 0 && this.pending === 0 && this.reloading < 0 && this.cooldown <= 0;
   }
 
   cycle(): MortarRound {
@@ -226,9 +266,20 @@ export class MortarRack {
 
   /**
    * Advances rack timers and trigger state.
-   * Returns true on the exact release frame that launches a mortar shell.
+   * Returns true on the release that orders a barrage. `due` is how many shells leave now, that release's first included.
    */
   update(dt: number, held: boolean): boolean {
+    this.due = 0;
+    if (this.pending > 0) {
+      this.gapIn -= dt;
+      while (this.pending > 0 && this.gapIn <= 1e-6) {
+        this.gapIn += MORTAR_TUNING.gap;
+        this.pending--;
+        this.due++;
+      }
+      if (this.pending === 0) this.finish();
+      dt = 0;
+    }
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.reloading >= 0) {
       this.reloading -= dt;
@@ -245,15 +296,31 @@ export class MortarRack {
       this.aiming = false;
       if (this.ready) {
         this.ammo--;
-        this.cooldown = MORTAR_TUNING.cadence;
-        if (this.ammo === 0) this.reloading = MORTAR_TUNING.reload;
+        this.pending = BARRAGE - 1;
+        this.due = 1;
+        this.gapIn = MORTAR_TUNING.gap;
         return true;
       }
     }
     return false;
   }
 
+  private finish(): void {
+    this.cooldown = MORTAR_TUNING.cadence;
+    if (this.ammo === 0) this.reloading = MORTAR_TUNING.reload;
+  }
+
+  /** Stops a barrage part-way: the shells still in the tubes are lost. Returns how many had left, or -1 if none was running. */
+  cut(): number {
+    if (this.pending === 0) return -1;
+    const left = BARRAGE - this.pending;
+    this.pending = 0;
+    this.finish();
+    return left;
+  }
+
   reset(): void {
+    this.pending = this.due = 0;
     this.ammo = MORTAR_TUNING.rack;
     this.reloading = -1;
     this.cooldown = 0;
@@ -264,8 +331,11 @@ export class MortarRack {
 
 interface MortarShell {
   live: boolean;
-  serial: number;
+  /** The barrage it belongs to (its seed), and which of the six it is. */
+  barrage: number;
+  index: number;
   roundIdx: number;
+  /** Seconds since it left the tube. Below zero it is still in it (another player's barrage). */
   age: number;
   flightTime: number;
   whistled: boolean;
@@ -281,6 +351,7 @@ interface MortarShell {
 interface WpPatch {
   live: boolean;
   serial: number;
+  barrage: number;
   age: number;
   duration: number;
   radius: number;
@@ -294,7 +365,8 @@ interface WpPatch {
 function makeShell(): MortarShell {
   return {
     live: false,
-    serial: 0,
+    barrage: 0,
+    index: 0,
     roundIdx: 0,
     age: 0,
     flightTime: 2.5,
@@ -313,6 +385,7 @@ function makeWpPatch(): WpPatch {
   return {
     live: false,
     serial: 0,
+    barrage: 0,
     age: 0,
     duration: MORTAR_TUNING.wp.duration,
     radius: MORTAR_TUNING.wp.patchRadius,
@@ -322,6 +395,20 @@ function makeWpPatch(): WpPatch {
     lightIn: 0,
     pos: new THREE.Vector3(),
   };
+}
+
+const isFree = (s: MortarShell): boolean => !s.live;
+
+/** One tube going off: the thump, the flash and the plume, on the pilot's screen and on the others'. */
+function tubeShot(ctx: Ctx, at: THREE.Vector3, cosmetic: boolean): void {
+  const { audio, fx, render } = ctx;
+  const heard = cosmetic ? 0.8 : 1;
+  fx?.smoke?.(at, 0xc8ccd2, 1.4, 1.3);
+  fx?.sparks?.(at, UP, 14, '#ffbb55');
+  fx?.ring?.(at, UP, '#ffaa44', 1.8);
+  render?.lights?.flash?.(at, 0xffaa44, 6, 8, 0.08);
+  audio?.play?.('mgl_shot', { position: at, volume: 1.15 * heard, pitch: rand(0.59, 0.66) });
+  audio?.play?.('quiver_fire', { position: at, volume: 0.5 * heard, pitch: 0.72 });
 }
 
 class MortarField {
@@ -371,30 +458,27 @@ class MortarField {
     this.hooked = false;
   }
 
+  /** `delay`: seconds until it leaves the tube, for another player's barrage, which arrives as one note. */
   launch(
     roundIdx: number,
     origin: THREE.Vector3,
     target: THREE.Vector3,
     flightTime: number,
     cosmetic: boolean,
+    barrage: number,
+    index: number,
+    delay = 0,
   ): void {
-    let slot: MortarShell | null = null;
-    let oldest = this.shells[0]!;
-    for (let i = 0; i < MAX_MORTAR_SHELLS; i++) {
-      const s = this.shells[i]!;
-      if (!s.live) {
-        slot = s;
-        this.shellCount++;
-        break;
-      }
-      if (s.serial < oldest.serial) oldest = s;
-    }
-    const s = slot ?? oldest;
+    const s = this.shells.find(isFree);
+    // Full only if a peer floods this screen: a shell in the air is never taken for a new one.
+    if (!s) return;
+    this.shellCount++;
     const T = clamp(flightTime, 0.3, 6);
     s.live = true;
-    s.serial = ++this.serial;
+    s.barrage = barrage;
+    s.index = index;
     s.roundIdx = clamp(Math.round(roundIdx), 0, MORTAR_ROUNDS.length - 1);
-    s.age = 0;
+    s.age = -delay;
     s.flightTime = T;
     s.whistled = false;
     s.cosmetic = cosmetic;
@@ -409,11 +493,28 @@ class MortarField {
     s.velocity.subVectors(s.aim, s.origin).divideScalar(T);
     s.velocity.y += 0.5 * MORTAR_TUNING.gravity * T;
 
+    if (delay <= 0) tubeShot(this.ctx, origin, cosmetic);
     this.attach();
     this.syncMesh();
   }
 
-  addWpPatch(at: THREE.Vector3, cosmetic: boolean): void {
+  /** Another player's barrage was cut short after `left` shells: the rest never flew. */
+  cut(barrage: number, left: number): void {
+    for (const s of this.shells) {
+      if (!s.live || !s.cosmetic || s.barrage !== barrage || s.index < left) continue;
+      s.live = false;
+      this.shellCount--;
+    }
+    this.syncMesh();
+  }
+
+  /** One patch a barrage: a later shell of the same barrage widens it, unless it came down on another level. */
+  addWpPatch(at: THREE.Vector3, cosmetic: boolean, barrage: number): void {
+    for (const p of this.patches) {
+      if (!p.live || p.barrage !== barrage || p.cosmetic !== cosmetic || Math.abs(p.pos.y - at.y) > WP_HEIGHT_TOL) continue;
+      p.radius = Math.max(p.radius, Math.hypot(at.x - p.pos.x, at.z - p.pos.z) + MORTAR_TUNING.wp.patchRadius);
+      return;
+    }
     let slot: WpPatch | null = null;
     let oldest = this.patches[0]!;
     for (let i = 0; i < MAX_WP_PATCHES; i++) {
@@ -428,6 +529,7 @@ class MortarField {
     const p = slot ?? oldest;
     p.live = true;
     p.serial = ++this.serial;
+    p.barrage = barrage;
     p.age = 0;
     p.duration = MORTAR_TUNING.wp.duration;
     p.radius = MORTAR_TUNING.wp.patchRadius;
@@ -455,13 +557,16 @@ class MortarField {
     for (let i = 0; i < MAX_MORTAR_SHELLS; i++) {
       const s = this.shells[i]!;
       if (!s.live) continue;
+      const waiting = s.age < 0;
       s.age += dt;
+      if (s.age < 0) continue;
+      if (waiting) tubeShot(c, s.origin, s.cosmetic);
       const t = Math.min(s.age, s.flightTime);
       s.pos.copy(s.origin).addScaledVector(s.velocity, t);
       s.pos.y -= 0.5 * MORTAR_TUNING.gravity * t * t;
 
-      // Whistle on descent.
-      if (!s.whistled && s.flightTime - s.age <= MORTAR_TUNING.whistleLead) {
+      // Whistle on descent: every second shell, or six of them are one smear.
+      if (!s.whistled && s.index % 2 === 0 && s.flightTime - s.age <= MORTAR_TUNING.whistleLead) {
         s.whistled = true;
         c.audio?.play?.('missile_incoming', {
           position: s.target,
@@ -527,11 +632,11 @@ class MortarField {
       c.audio?.play?.('hellfirebullet_explode', { position: s.aim, volume: 1.0, pitch: 0.72 });
       c.audio?.play?.('flame_ignite', { position: s.aim, volume: 1.0 });
       c.audio?.play?.('char_sizzle', { position: s.aim, volume: 0.85 });
-      this.addWpPatch(s.aim, s.cosmetic);
+      this.addWpPatch(s.aim, s.cosmetic, s.barrage);
       return;
     }
 
-    // 3. Cluster: airburst 18 m above landing circle, showering 32 circular bomblets across an 18 m patch.
+    // 3. Cluster: airburst 18 m above landing circle, showering its bomblets across an 18 m patch.
     c.fx?.ring?.(s.aim, DOWN, '#ffcc40', 9.0);
     c.fx?.smoke?.(s.aim, 0xd4d8de, 3.4, 2.0);
     c.fx?.sparks?.(s.aim, DOWN, 28, '#ffd278');
@@ -625,7 +730,7 @@ class MortarField {
     let count = 0;
     for (let i = 0; i < MAX_MORTAR_SHELLS; i++) {
       const s = this.shells[i]!;
-      if (!s.live) continue;
+      if (!s.live || s.age < 0) continue;
       _vel.copy(s.velocity);
       _vel.y -= MORTAR_TUNING.gravity * Math.min(s.age, s.flightTime);
       if (_vel.lengthSq() > 1e-4) {
@@ -709,6 +814,12 @@ export class MortarShoulder implements FrameShoulderWeapon {
   private readonly lastTarget = new THREE.Vector3();
   private lastRange: number = MORTAR_TUNING.minRange;
   private ringClock = 0;
+  /** The barrage under way, fixed at release. */
+  private readonly spots = Array.from({ length: BARRAGE }, () => new THREE.Vector3());
+  private roundIdx = 0;
+  private flightTime = 0;
+  private seed = 0;
+  private onNews: ShoulderUpdateContext['onNews'] = null;
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -738,6 +849,7 @@ export class MortarShoulder implements FrameShoulderWeapon {
 
     const wasLoading = this.clock.reloading >= 0;
     const activeHold = u.online && u.held;
+    if (!u.online) this.cut();
     const fired = this.clock.update(dt, activeHold);
 
     if (wasLoading && this.clock.reloading < 0) {
@@ -750,7 +862,7 @@ export class MortarShoulder implements FrameShoulderWeapon {
       const ring = this.ensureRing();
       if (ring) {
         const idx = this.clock.roundIndex;
-        const radius = RING_RADII[idx]!;
+        const radius = MORTAR_REACH[idx]!;
         ring.setColor(RING_COLORS[idx]!, 2.2);
         ring.show(this.lastTarget, radius, idx === 2 ? radius * 0.45 : 0);
         ring.tick(this.ringClock);
@@ -760,14 +872,22 @@ export class MortarShoulder implements FrameShoulderWeapon {
     }
 
     if (fired) {
-      this.launch(u);
+      this.order(u);
     } else if (u.pressed && (!u.online || this.clock.ammo === 0 || this.clock.reloading >= 0)) {
       audio?.play?.('weapon_dry', { pitch: 0.72 });
     }
+    if (this.clock.due > 0) this.launch(u);
+  }
+
+  /** Nobody is at the trigger: whatever is still in the tubes stays there. */
+  private cut(): void {
+    const left = this.clock.cut();
+    if (left >= 0) this.onNews?.('mortar', [CUT_SHORT, this.seed, left]);
   }
 
   idleUpdate(dt: number): void {
     this.hideRing();
+    this.cut();
     this.clock.update(dt, false);
     const field = mortarFields.get(this.ctx);
     if (field && !field.hooked) field.step(dt);
@@ -789,6 +909,7 @@ export class MortarShoulder implements FrameShoulderWeapon {
 
   silence(): void {
     this.hideRing();
+    this.cut();
     this.clock.aiming = false;
   }
 
@@ -799,24 +920,29 @@ export class MortarShoulder implements FrameShoulderWeapon {
     clearBomblets(this.ctx);
   }
 
-  private launch(u: ShoulderUpdateContext): void {
-    const { audio, camera, fx, render } = this.ctx;
+  /** The release: the mark, the round and all six landing places are settled here, and the others are told once. */
+  private order(u: ShoulderUpdateContext): void {
+    const mark = this.lastTarget;
+    this.roundIdx = this.clock.roundIndex;
+    this.flightTime = mortarFlightTime(this.lastRange);
+    // Under a million: what a note's number may be (net/world/callins.ts).
+    this.seed = Math.floor(Math.random() * 1e6);
+    this.onNews = u.onNews;
+    mortarSpots(this.ctx, mark, this.seed, this.spots);
     u.mountPos(_origin);
-    const flightTime = mortarFlightTime(this.lastRange);
-    const roundIdx = this.clock.roundIndex;
+    u.onNews?.('mortar', [this.roundIdx, mark.x, mark.y, mark.z, this.flightTime, _origin.x, _origin.y, _origin.z, this.seed]);
+  }
 
-    mortarFieldOf(this.ctx).launch(roundIdx, _origin, this.lastTarget, flightTime, false);
-
-    // Mortar tube launch thump + backblast plume.
-    fx?.smoke?.(_origin, 0xc8ccd2, 1.4, 1.3);
-    fx?.sparks?.(_origin, UP, 14, '#ffbb55');
-    fx?.ring?.(_origin, UP, '#ffaa44', 1.8);
-    render?.lights?.flash?.(_origin, 0xffaa44, 6, 8, 0.08);
-    audio?.play?.('mgl_shot', { position: _origin, volume: 1.15, pitch: 0.62 });
-    audio?.play?.('quiver_fire', { position: _origin, volume: 0.5, pitch: 0.72 });
-    camera?.addTrauma?.(0.08);
-
-    u.onNews?.('mortar', [roundIdx, this.lastTarget.x, this.lastTarget.y, this.lastTarget.z, flightTime]);
+  /** The shells due now, from wherever the mount is by now. */
+  private launch(u: ShoulderUpdateContext): void {
+    const { camera } = this.ctx;
+    const { due, pending } = this.clock;
+    u.mountPos(_origin);
+    for (let i = BARRAGE - pending - due; i < BARRAGE - pending; i++) {
+      mortarFieldOf(this.ctx).launch(this.roundIdx, _origin, this.spots[i]!, this.flightTime, false, this.seed, i);
+      camera?.addTrauma?.(0.05);
+      camera?.kick?.(0.004, i % 2 ? 0.0015 : -0.0015);
+    }
   }
 }
 
@@ -825,17 +951,20 @@ export const MORTAR_PLUGIN: ShoulderPlugin = {
   newsKinds: ['mortar'],
   create: ctx => new MortarShoulder(ctx),
   remoteNews(ctx, _kind, values): void {
-    if (values.length < 5) return;
+    const field = mortarFieldOf(ctx);
+    if (values[0] === CUT_SHORT) {
+      if (values.length >= 3) field.cut(values[1]!, values[2]!);
+      return;
+    }
+    if (values.length < 9) return;
     const roundIdx = clamp(Math.round(values[0]!), 0, MORTAR_ROUNDS.length - 1);
     _target.set(values[1]!, values[2]!, values[3]!);
-    const flightTime = clamp(values[4]!, 0.4, 5.0);
-    if (values.length >= 8) {
-      _origin.set(values[5]!, values[6]!, values[7]!);
-    } else {
-      // Derive an indirect-fire launch point when only target + flightTime were transmitted.
-      _origin.set(_target.x, _target.y + 10, _target.z + 35);
+    const flightTime = clamp(values[4]!, MORTAR_TUNING.minFlight, MORTAR_TUNING.maxFlight);
+    _origin.set(values[5]!, values[6]!, values[7]!);
+    const seed = values[8]!;
+    mortarSpots(ctx, _target, seed, _spots);
+    for (let i = 0; i < BARRAGE; i++) {
+      field.launch(roundIdx, _origin, _spots[i]!, flightTime, true, seed, i, i * MORTAR_TUNING.gap);
     }
-    ctx.audio?.play?.('mgl_shot', { position: _origin, volume: 0.9, pitch: 0.62 });
-    mortarFieldOf(ctx).launch(roundIdx, _origin, _target, flightTime, true);
   },
 };

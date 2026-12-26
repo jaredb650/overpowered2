@@ -143,6 +143,8 @@ export const PROOFS = [
   P('chips-host', 'weapons-fx', 'coop-chips-host', { mode: 'outpost', sim: null, count: 'COOP_PLAYERS', ...look, t: 600 }),
 
   // call-ins ("Call-ins on every screen")
+  // The Frame's Mortar Rack: six shells from one note, every claim taken, a barrage cut short.
+  P('mortar', 'call-ins', 'coop-mortar', { sim: null, t: 300 }),
   P('callins-matrix', 'call-ins', 'coop-callins-matrix', { players: 3, sim: sim('CALLINS_SIM'), count: 'CALLINS_PLAYERS', tag: 'CALLINS_TAG', rtc: true, four: true, t: 1800 }),
   P('frame-loadout', 'call-ins', 'coop-frame-loadout', { t: 400 }),
   P('frame-threat', 'call-ins', 'coop-frame-threat', { t: 400 }),

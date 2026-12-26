@@ -333,7 +333,7 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
   },
   mortarRack: {
     id: 'mortarRack', slot: 'shoulder', shoulder: 'mortar', name: 'Mortar Rack',
-    does: 'Hold shoulder key (G / V / B) to place a high-arc landing circle (25–180 m); 6 rounds, 6.5 s reload. Tap 3 / 4 / 5 to cycle HE, White Phosphorus and Cluster.',
+    does: 'Hold shoulder key (G / V / B) to place a high-arc landing circle (25–180 m); release fires all 6 tubes at it. 6 barrages, 6.5 s reload. Tap 3 / 4 / 5 to cycle HE, White Phosphorus and Cluster.',
     lore: 'For accounts settled from behind a wall.',
   },
   fpvHive: {

@@ -260,7 +260,8 @@ export class CallinMirror {
 
   mechNews(slot: number, kind: MechKind, values: readonly number[]): void {
     const frame = this.hangars[slot]?.framed;
-    if (frame?.deployed && (frame.occupied || kind === 'wreck')) frame.news(kind, values);
+    // A mortar barrage cut short is told as the pilot leaves or the Frame goes up, so it may find the seat already empty.
+    if (frame && ((frame.deployed && (frame.occupied || kind === 'wreck')) || (kind === 'mortar' && values[0] === -1))) frame.news(kind, values);
   }
 
   /** Decoys out from under an aircraft, as anti-air draws them for the player's own (antiAir.ts `flared`). */

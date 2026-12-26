@@ -71,7 +71,8 @@ export interface CallNews {
  * storm    Metal Storm Pod burst: `[fromX, fromY, fromZ, toX, toY, toZ]`
  * mirv     MIRV launch / split: `[phase, x, y, z, tx, ty, tz]`
  * wire     Guided Heavy Missile launch / megaBlast: `[phase, x, y, z, vx, vy, vz]`
- * mortar   Mortar Rack launch / impact: `[round, x, y, z, tx, ty, tz]`
+ * mortar   Mortar Rack barrage of six shells: `[round, markX, markY, markZ, flight seconds, fromX, fromY, fromZ, seed]`, or one
+ *          cut short: `[-1, seed, shells that left]`
  * fpv      FPV Drone launch / burst: `[phase, x, y, z, tx, ty, tz]`
  * pointdef Point Defence intercept tracer: `[fromX, fromY, fromZ, atX, atY, atZ]`
  * sweep    Spider Legs 360° leg sweep: `[x, y, z]`

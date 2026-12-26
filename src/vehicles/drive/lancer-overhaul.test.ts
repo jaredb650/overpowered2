@@ -406,7 +406,7 @@ describe('Phase 1: B-1B Lancer Overhaul & Juiced-Up Thermobaric FX', () => {
   });
 
   it('CBU-105 aerialCluster airbursts at ~28m into 52 heavy AP bomblets across a 44m x 28m carpet and lifts bomblet/napalm caps', () => {
-    expect(MAX_BOMBLETS).toBe(384);
+    expect(MAX_BOMBLETS).toBe(1024);
     expect(TUNING.napalm.patch.max).toBe(64);
     expect(AERIAL_CLUSTER.airburstHeight).toBe(28);
     expect(AERIAL_CLUSTER.count).toBe(52);
