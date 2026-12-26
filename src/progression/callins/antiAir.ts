@@ -5,8 +5,9 @@
  * Juggernaut and the Titan. It is never a flood: one hunter at a time is picked across the whole map, and the next only
  * after a rest. A boss being pounded from the air turns on the aircraft doing it, outside the rest, which can make two.
  *
- * The lock. A few seconds in which the seat hears a lock tone that beeps faster as it closes, then a launch warning. No
- * marker: the missile itself is the warning, a hot point with a thick smoke trail climbing and turning onto the aircraft.
+ * The lock. A few seconds in which the seat hears a lock tone that beeps faster as it closes, then a launch warning. In an
+ * aircraft there is no marker: the missile itself is the warning, a hot point with a thick smoke trail climbing and turning
+ * onto the aircraft. The Frame's pilot, who cannot see behind him, gets marks on both (`frame:threats`, frame/threats.ts).
  *
  * Flares. Each pop throws decoys; a missile still far enough out turns onto one and bursts on it in mid-air. The player
  * throws them in the chopper and gunship seats; the door gunner's pilot throws his own, and so does any crew. Those are
@@ -145,6 +146,14 @@ export class AntiAir {
   net: { launch(target: Aircraft, from: THREE.Vector3): void; burst(target: Aircraft, at: THREE.Vector3): void } | null = null;
 
   constructor(private readonly ctx: Ctx, private readonly sky: Sky, private readonly prisoners: ReadonlySet<number>) {
+    ctx.events.on('frame:threats', sink => {
+      for (const h of this.hunts) {
+        if (h.target.sources !== 'frame_' || !h.target.flown) continue;
+        // A missile a flare has pulled off is no longer coming.
+        if (!h.missile) sink.add(h.enemy.center, false, true);
+        else if (h.missile.target) sink.add(h.missile.body.position, true, true);
+      }
+    });
     ctx.events.on('enemy:hit', e => this.pounded(e.enemy, e.damage.source));
   }
 

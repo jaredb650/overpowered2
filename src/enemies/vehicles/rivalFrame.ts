@@ -23,6 +23,7 @@ import { FrameImpact, touchesPlate } from '../../frame/impact';
 import { FrameWreckage } from '../../frame/wreckage';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, ExplosionKind, LoopHandle } from '../../core/contracts';
+import type { ThreatSink } from '../../frame/threats';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand, wrapAngle } from '../../core/math';
 import { FrameBalance, frameImpact, skidDistance } from '../../frame/duel';
@@ -1360,6 +1361,11 @@ export class RivalFrame implements ExtraTarget {
     const mult = counter ? 1.8 : plated ? 0.85 : 1.15 * zone.mult;
     this.applyDamage(damage * mult, zone, at, counter ? 0 : frameImpact(source, damage), source, dir, damage);
     return 1;
+  }
+
+  /** The pod's wind-up. `missile_incoming` has called it already. */
+  frameThreats(sink: ThreatSink): void {
+    if (this.alive && this.attack === 'missile') sink.add(this.paintTarget.center, false, true);
   }
 
   radarTargets(out: VehicleRadarTarget[]): void {

@@ -14,6 +14,7 @@ import { FrameWreckage } from '../../frame/wreckage';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, DestructionManagerLike, ExplosionKind, LoopHandle, RayHit } from '../../core/contracts';
 import { CG } from '../../core/contracts';
+import type { ThreatSink } from '../../frame/threats';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand, wrapAngle } from '../../core/math';
 import { ModelMaterials } from '../../progression/modelkit';
@@ -2183,6 +2184,11 @@ export class OrionBoss implements ExtraTarget {
     } else if (this.stage === 'crippled_core') {
       out.push(this.paintTargets.get('neuralCore')!);
     }
+  }
+
+  /** The salvo's wind-up. `missile_incoming` has called it already. */
+  frameThreats(sink: ThreatSink): void {
+    if (this.alive && this.attack === 'missile_salvo') sink.add(this.radarTarget.position, false, true);
   }
 
   radarTargets(out: VehicleRadarTarget[]): void {

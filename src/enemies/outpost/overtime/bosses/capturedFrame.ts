@@ -19,6 +19,7 @@ import { HumanoidBone as B } from '../../../../characters/rig';
 import { isGuest } from '../../../../core/coop';
 import { CG, type CharacterInstance, type Ctx, type ExplosionKind, type LoopHandle, type RayHit } from '../../../../core/contracts';
 import { capturedPlateShare, FrameBalance, frameImpact, type DuelReadout } from '../../../../frame/duel';
+import type { ThreatSink } from '../../../../frame/threats';
 import type { ExplosionSpec, MissileTarget } from '../../../../core/gameplay';
 import { clamp, damp, dampAngle, rand, wrapAngle } from '../../../../core/math';
 import { ArmRack } from '../../../../frame/arms';
@@ -1859,6 +1860,11 @@ export class CapturedFrame implements ExtraTarget {
     const raw = spec.instakill ? 9999 : spec.damage * falloff;
     this.applyHit(closest.id, raw, center, spec.source, true);
     return 1;
+  }
+
+  /** The hatches are open, or it is lining up the second pair. `missile_incoming` has called it already. */
+  frameThreats(sink: ThreatSink): void {
+    if (this.alive && this.attack === 'missiles') sink.add(this.paintTarget.center, false, true);
   }
 
   paintable(out: MissileTarget[]): void {

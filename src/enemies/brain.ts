@@ -47,6 +47,8 @@ export interface AttackDef {
   readonly shots?: number;
   /** Higher wins when several attacks are available. */
   readonly weight?: number;
+  /** Its shot homes on a player in a vehicle or a Frame, so the wind-up is a lock on them. */
+  readonly homes?: boolean;
   /** Limb, armour or phase gate. Losing the gun arm removes gun attacks through this. */
   requires?(e: Enemy): boolean;
   /** Start of the wind-up: pose, audio and visual tell. */

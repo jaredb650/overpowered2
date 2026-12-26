@@ -239,6 +239,24 @@ fits in the strip under the left screen (`LIFT` in `instruments.ts`; the log's o
 Frame the log is wider (35.5 rem), sits on the sill and keeps its three newest lines; in the chase view it stands above the hull bar.
 Co-op's chat box opens over the key strip and its kill list above the gauges.
 
+**Locks and missiles.** `threats.ts` asks once a frame, with the event `frame:threats`, who has a guided weapon on this screen's pilot;
+each source answers with the attacker's or the missile's true position, and nothing is kept, so a mark ends with its lock.
+`vehicles/threatMarks.ts` draws up to six, missiles first and then the nearest: an amber bracket marked LOCK or a red one with the
+missile's distance on what is in the picture, and a chevron on a ring round the sight for the rest (straight behind is the foot of the
+ring). The same in both views.
+
+| Source | Lock | Missile | Warning sound |
+|---|---|---|---|
+| `callins/antiAir.ts`: rocketeer, Juggernaut, Titan | yes | until smoke draws it off | its own `aa_lock`, `aa_launch` |
+| Rocketeer's `rocket`, Juggernaut's `salvo` (`enemies/attacks.ts`) | wind-up | yes | one `aa_lock`, one `aa_launch` |
+| Rook's captured Frame, Ironclad, ORION-0 | salvo wind-up | yes | their `missile_incoming`, one `aa_launch` |
+| The crawler | no lock to show | yes | one `aa_launch` |
+| Enemy jets (Badlands, the air wings) and SAM sites | over 8 % | until flares | one `aa_lock`, one `aa_launch` |
+
+Not guided, so never marked: human rocketeers' own rockets, tank shells, chopper rockets. The Commander's `aaLock` never picks the
+Frame. A new guided weapon answers `frame:threats` (or `frameThreats` on a vehicle extra). In co-op each pilot's own machine runs the
+anti-air hunt on their Frame, so a guest needs no message; the host's other homing missiles steer at the host alone and are marked there.
+
 **Change of ammunition.** `FrameGuns.update` compares a weapon's selector before and after its cycle key and sets `loaded` for 1.2 s,
 which the HUD shows under the sight: light on the glass in the cab, a plate in the chase view. A weapon with one kind says nothing, and
 fitting, boarding or resetting never sets it. A new weapon keeps its selector as `mode`, `clock.mode` or `clock.round` to be noticed.

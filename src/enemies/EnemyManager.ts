@@ -341,6 +341,11 @@ export class EnemyManager implements EnemySystem {
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
+    // A homing rocket's wind-up on the pilot of a Frame. The rockets steer at the host's own player, so a guest has none.
+    ctx.events?.on?.('frame:threats', sink => {
+      if (this.ctx.coop?.world && !this.ctx.coop.hosting) return;
+      for (const e of this.alive) if (e.alive && e.locksFrame && e.attackPhase === 'windup' && e.attack?.homes) sink.add(e.center, false);
+    });
     this.executions = this.outpost?.executions ?? new Executions(this.w, new CreatureHost(this.w, this));
     this.juggernautExecutions = new JuggernautExecutions(this.w);
     this.houndExecutions = new HoundExecutions(this.w);

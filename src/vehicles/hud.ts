@@ -13,6 +13,7 @@ import type { GunnerSeat, SeatRig } from './seat';
 import { EnemyBracketPool, MAX_ENEMY_BRACKETS, VehicleVision } from './vision';
 import { FrameInstruments } from '../frame/instruments';
 import { FrameConsole } from './frameConsole';
+import { ThreatMarks } from './threatMarks';
 import type { FrameHullHud } from '../frame/parts';
 import './gunner.css';
 import './frameConsole.css';
@@ -276,6 +277,7 @@ export class GunnerHud implements SeatPanel {
   private readonly hullWarnShown: Shown;
   private readonly console: FrameConsole;
   private instruments?: FrameInstruments;
+  private readonly threats = new ThreatMarks();
   private readonly loaded: Shown;
   private readonly loadedMount: Label;
   private readonly loadedAmmo: Label;
@@ -477,7 +479,7 @@ export class GunnerHud implements SeatPanel {
       chargeEl,
       mslWarnEl,
       div('gn-top', label, div('gn-time', div('gn-tbar', timeFill), seconds), hull, legs),
-      loaded, focus, duel,
+      this.threats.el, loaded, focus, duel,
       hullWarn,
       vehEl,
       spin,
@@ -579,8 +581,9 @@ export class GunnerHud implements SeatPanel {
     this.pilotCues(null);
   }
 
-  /** The Frame pilot's change of ammunition. */
+  /** The Frame pilot's lock marks and the change of ammunition. */
   private pilotCues(h: FrameHullHud | null): void {
+    this.threats.update(h?.threats, this.ctx.render.camera, this.width, this.height);
     const n = h?.loaded;
     const on = !!n && n.left > 0;
     this.loaded.set(on);

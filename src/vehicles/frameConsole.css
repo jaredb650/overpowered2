@@ -79,3 +79,24 @@
   text-shadow: 0 0 .5rem #2bffb68c, .07rem .07rem 0 #00120d, -.07rem -.07rem 0 #00120d, .07rem -.07rem 0 #00120d, -.07rem .07rem 0 #00120d;
 }
 .frame-chase .gn-loaded { padding: .35rem 1.1rem .4rem; background: #07111bd9; border-bottom: .16rem solid currentColor; }
+
+/* Locks and missiles (threatMarks.ts). Every line has a dark edge under it, for sky and snow. */
+.ft { position: absolute; left: 0; top: 0; --ft: #ffc53d; }
+.ft-mark { position: absolute; left: 0; top: 0; color: var(--ft); }
+.ft-mark svg {
+  position: absolute; left: -2.1rem; top: -2.1rem; width: 4.2rem; height: 4.2rem; overflow: visible;
+  fill: none; stroke: currentColor; stroke-width: 3.2; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+}
+.ft-text {
+  position: absolute; top: 3.1rem; left: -5rem; width: 10rem; text-align: center; font: 800 1.15rem/1 var(--mono);
+  letter-spacing: .05em; text-shadow: 0 0 .2rem #000, .08rem .08rem 0 #000, -.08rem -.08rem 0 #000;
+}
+.ft-msl, .ft-arrow, .ft-dart, .off .ft-lock, .missile .ft-lock, .off.missile :is(.ft-msl, .ft-arrow) { display: none; }
+.missile .ft-msl, .off .ft-arrow, .off.missile .ft-dart { display: inline; }
+.ft-mark.missile { --ft: #ff4632; }
+.ft-mark.missile svg { animation: ft-pulse .32s steps(2, jump-none) infinite; }
+.missile .ft-dart, .missile .ft-msl { fill: currentColor; stroke: #fff; stroke-width: 1.6; fill-rule: evenodd; }
+.missile .ft-text { top: 2.5rem; color: #fff; font-size: 1.4rem; }
+.ft-mark.off .ft-text { top: 2.1rem; }
+@keyframes ft-pulse { to { opacity: .62; } }
+@media (prefers-reduced-motion: reduce) { .ft-mark.missile svg { animation: none; } }

@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, ExplosionKind } from '../../core/contracts';
+import type { ThreatSink } from '../../frame/threats';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand } from '../../core/math';
 import type { ModelMaterials } from '../../progression/modelkit';
@@ -605,6 +606,10 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
 
   paintable(out: MissileTarget[]): void {
     if (this.alive && this.team === 'enemy') out.push(this);
+  }
+
+  frameThreats(sink: ThreatSink): void {
+    if (this.isLockingPlayer) sink.add(this.position, false);
   }
 
   radarTargets(out: VehicleRadarTarget[]): void {

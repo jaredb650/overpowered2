@@ -213,6 +213,8 @@ export class Enemy implements EnemyInstance {
   readonly aimPoint = new THREE.Vector3();
   /** Handle into the telegraph pool, or -1. */
   laser = -1;
+  /** The wind-up of an attack that homes (`AttackDef.homes`) is on a Distraint Frame's pilot. */
+  locksFrame = false;
   /** Sound that lasts as long as the attack: a minigun, a flame, a beam. */
   attackLoop: LoopHandle | null = null;
   /** Sound the body always makes: rotors, legs. */

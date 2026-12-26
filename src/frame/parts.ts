@@ -68,6 +68,8 @@ export interface FrameHullHud {
   boosting?: boolean;
   focus?: string;
   duel?: import('./duel').DuelReadout;
+  /** Who has a guided weapon on the Frame, and what is in the air. */
+  threats?: import('./threats').FrameThreats;
   /** The last change of ammunition, while `left` seconds of it are to be shown. */
   loaded?: Readonly<import('./weapons').AmmoNotice>;
   strain?: number;

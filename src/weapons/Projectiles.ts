@@ -424,6 +424,14 @@ export class Projectiles {
 
   init(): void {
     this.visuals.init();
+    // What steers at the player (`steer`) and has not been drawn off by a decoy, for a Frame's pilot.
+    this.ctx.events?.on?.('frame:threats', sink => {
+      for (const p of this.live) {
+        if (!p.live || p.team !== 'enemy' || p.kind !== 'rocket' || p.homing <= 0 || p.cosmetic) continue;
+        if (this.ctx.decoys?.count && this.ctx.decoys.pickTarget(p.position, 80)) continue;
+        sink.add(p.position, true);
+      }
+    });
     // Planted charges go with what they are on (hold.ts): a cut limb takes its charge, and each is put right as the frame is drawn.
     this.ctx.events?.on?.('gore:limb', e => this.limbOff(e.char, e.limb, e.mask));
     // A Delayed fuse a co-op teammate lodged in a body that is already dead on this screen still finds it (quiverRounds.ts).

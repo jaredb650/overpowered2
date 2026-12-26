@@ -44,6 +44,7 @@ import { routeOpenSeatHit } from './openSeat';
 import { FrameMelee, type MeleeEvent } from './melee';
 import { KICK_BLAST, kickBurst } from './kick';
 import { antiFrameDamage, FrameBalance, pilotImpact } from './duel';
+import { FrameThreats } from './threats';
 import { FrameParts } from './parts';
 import type { Sight } from './arms/types';
 import {
@@ -282,6 +283,7 @@ export class Frame {
   private aircraftAdapter: Aircraft | null = null;
   /** Third-person over-the-shoulder chase camera (`X` / `F5`) and right/left shoulder swap (`Z` / `H`). */
   private _thirdPerson = false;
+  private readonly threats = new FrameThreats();
   /** Active over-the-shoulder camera side: `+1` = right shoulder (default), `-1` = left shoulder. */
   private _shoulderSide: 1 | -1 = 1;
   readonly balance = new FrameBalance(0.56, 1.8);
@@ -2058,6 +2060,8 @@ export class Frame {
     snap.display = this.display;
     snap.spill = this.body.windshield.spill;
     snap.external = this._thirdPerson;
+    this.threats.gather(this.ctx, this.eye);
+    snap.threats = this.threats;
     snap.loaded = this.guns.loaded;
     // Range starts at the shot plane, independent of how far the chase camera pulls back.
     if (this._thirdPerson) snap.shotRange = this.gunSight3P.range;
@@ -2361,6 +2365,7 @@ export class Frame {
     this.scanIn = this.dodge = 0;
     this.focusMiss = 0;
     this.camClearance = Infinity;
+    this.threats.clear();
     this.unbindViewKey();
     this.clearSlamAim();
     if (this.ctx.player.interceptor === this.intercept) this.ctx.player.interceptor = null;

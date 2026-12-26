@@ -145,6 +145,7 @@ export const PROOFS = [
   // call-ins ("Call-ins on every screen")
   P('callins-matrix', 'call-ins', 'coop-callins-matrix', { players: 3, sim: sim('CALLINS_SIM'), count: 'CALLINS_PLAYERS', tag: 'CALLINS_TAG', rtc: true, four: true, t: 1800 }),
   P('frame-loadout', 'call-ins', 'coop-frame-loadout', { t: 400 }),
+  P('frame-threat', 'call-ins', 'coop-frame-threat', { t: 400 }),
   P('tiamat', 'call-ins', 'coop-tiamat', { mode: 'badlands', count: 'COOP_PLAYERS', rtc: true, four: true, ...look, t: 900 }),
   P('tiamat/endless_war', 'call-ins', 'coop-tiamat', { mode: 'endless_war', env: { TIAMAT_MAP: 'endless_war' }, count: 'COOP_PLAYERS', suites: ['clean'], t: 900 }),
 

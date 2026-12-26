@@ -113,12 +113,17 @@ export class CrossfireAirWing {
   private readonly allyMissileInst: THREE.InstancedMesh;
   private instAdded = false;
 
+  private readonly offThreats: (() => void) | undefined;
+
   constructor(
     private readonly ctx: Ctx,
     private readonly cb: CrossfireAirWingCallbacks = {},
     private readonly theater: AiJetTheater = CROSSFIRE_AIR_THEATER,
   ) {
     this.missileGeo.rotateX(Math.PI / 2);
+    this.offThreats = ctx.events?.on?.('frame:threats', sink => {
+      for (const p of this.projectiles) if (p.team === 'enemy' && p.missile && p.targetPlayer) sink.add(p.pos, true);
+    });
     this.enemyTracerInst = this.makeInst(this.tracerGeo, this.enemyTracerMat);
     this.allyTracerInst = this.makeInst(this.tracerGeo, this.allyTracerMat);
     this.enemyMissileInst = this.makeInst(this.missileGeo, this.enemyMissileMat);
@@ -683,6 +688,7 @@ export class CrossfireAirWing {
 
   dispose(): void {
     this.clear();
+    this.offThreats?.();
     if (this.instAdded) {
       this.ctx.render?.scene?.remove(
         this.enemyTracerInst,

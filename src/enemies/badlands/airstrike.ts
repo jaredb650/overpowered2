@@ -107,6 +107,11 @@ export class BadlandsJetController {
       this.triggerLocalFlares();
     });
     if (typeof offFlares === 'function') this.offs.push(offFlares);
+    // A Fox-2 steers at this screen's player whoever it was fired for (`tickProjectiles`).
+    const offThreats = ctx.events?.on?.('frame:threats', sink => {
+      for (const p of this.projectiles) if (p.homing && !p.decoyed) sink.add(p.pos, true);
+    });
+    if (typeof offThreats === 'function') this.offs.push(offThreats);
   }
 
   /** Plugs or clears the co-op network bridge (called by `DogfightSync`). */

@@ -469,6 +469,8 @@ export class BaseDefenseSite implements MissileTarget {
   yaw: number;
   pitch = 0.25;
   lockProgress = 0;
+  /** `lockProgress` is on the player, not on a jet of theirs. */
+  lockingPlayer = false;
   fireCooldown: number;
   ciwsBurstRemaining = 5;
   shotsFired = 0;
@@ -654,6 +656,11 @@ export class BaseDefenseSystem implements ExtraTarget {
       this.unsubs.push(
         ctx.events.on('dogfight:player_flares', () => {
           this.notifyPlayerFlares();
+        }),
+        // Only over the height the sites shoot at: a Frame high on its jets.
+        ctx.events.on('frame:threats', sink => {
+          for (const s of this.sites) if (s.lockingPlayer && s.lockProgress > 0.08) sink.add(s.position, false);
+          for (const m of this.sams) if (m.targetPlayer && !m.decoyed) sink.add(m.pos, true);
         }),
       );
     }
@@ -1005,6 +1012,7 @@ export class BaseDefenseSystem implements ExtraTarget {
       }
 
       const airTarget = this.pickAirTarget(s, playerPos, playerVel, playerAirborne, playerCountermeasures, alliedJets);
+      s.lockingPlayer = airTarget?.isPlayer === true;
       if (!airTarget) {
         s.lockProgress = Math.max(0, s.lockProgress - dt * 0.85);
         s.fireCooldown = Math.max(0, s.fireCooldown - dt);

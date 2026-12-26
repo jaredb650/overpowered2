@@ -24,6 +24,7 @@ import { MISSION_ID } from '../../campaign/select';
 import { ACTIVE } from '../../contracts/select';
 import type { ExplosionKind, RayHit } from '../../core/contracts';
 import { CG, type Ctx, type PlayerSystem } from '../../core/contracts';
+import type { ThreatSink } from '../../frame/threats';
 import type { EnemyId, EnemyInstance, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleTargets } from '../../core/gameplay';
 import type { Ally } from '../../allies/ally';
 import { clamp, rand } from '../../core/math';
@@ -185,6 +186,8 @@ export interface ExtraTarget {
   blast(center: THREE.Vector3, spec: ExplosionSpec): number;
   paintable?(out: MissileTarget[]): void;
   radarTargets?(out: VehicleRadarTarget[]): void;
+  /** Answers a Frame's pilot while this one is locking a guided weapon on them (frame/threats.ts). */
+  frameThreats?(sink: ThreatSink): void;
   /** Light scenery has its own contact bounds and never arrests a rush. */
   ramThrough?(at: THREE.Vector3): boolean;
   frameBlow?(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string): number;
@@ -226,6 +229,7 @@ export class VehicleSystem implements VehicleTargets {
     this.ctx = world.ctx;
     this.manager = world.enemies;
     this.guns = new GunRack(spec => this.buildGun(spec));
+    this.ctx.events?.on?.('frame:threats', sink => { for (const x of this.extras) x.frameThreats?.(sink); });
   }
 
   /** Primary live enemy chopper (backwards-compatible accessor when up to 3 choppers are active). */

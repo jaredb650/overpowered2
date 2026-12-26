@@ -422,9 +422,11 @@ export function rocket(t: RocketTuning): AttackDef {
     shots: t.shots ?? 1,
     recover: 0.6,
     moveMul: 0.2,
+    homes: true,
     requires: t.requires ?? hasGun,
     begin(e, w) {
       e.face = 'player';
+      e.locksFrame = w.player.mount === 'frame';
       e.char.anim.play('throw', 0.7);
       w.ctx.audio.play('autocannon_zoom', { position: e.center, volume: 0.6, pitch: 1.3 });
       e.laser = w.telegraphs.acquireLaser(0x30ffc0, 0.8);
