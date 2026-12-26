@@ -10,6 +10,8 @@ import type { FrameHullHud } from './parts';
 
 const RUBBER = '#0c1014', IRON = '#283036', STEEL = '#697578', PLATE = '#424b50', BRASS = '#c58d35';
 const DEPTH = 812;
+/** How far the two consoles and the gauge pillars ride above the sill: the radio log takes the strip under the left one. */
+const LIFT = 146, PILLAR_LIFT = 40;
 
 // Fixed task lighting in the cab, with a cool skylight and warm reflected instrument light.
 // Vertex colours carry the paint, and the local grain stays on the casting while it moves.
@@ -197,6 +199,16 @@ export class FrameInstruments {
       b.box(3, 11, 2, '#d4c8a3', { at: [dial + k * 25, -65, 36], rot: [0, 0, k * .32] });
     }
     for (let i = 0; i < 11; i++) b.box(5, 12, 6, RUBBER, { at: [dial + 8 * (i - 5), 92, 2], rot: [0, 0, -.21] });
+    // The pedestal under the raised console, down past the bottom of the window.
+    b.plate(x * .5, -236, -64, 300, 176, 44, IRON, 7);
+    b.plate(x * .5, -168, -44, 336, 24, 40, PLATE, 4);
+    for (const k of [-1, 1]) {
+      b.cyl(11, 11, 190, 12, STEEL, { at: [x * .5 + k * 121, -240, -30] });
+      b.cyl(16, 16, 52, 12, RUBBER, { at: [x * .5 + k * 121, -196, -30] });
+      b.bolt(x * .5 + k * 156, -168, -22);
+      b.cable(x * .5 + k * 40, -176, -30, x * .5 + k * 66, -330, -60, 7, k > 0 ? '#674534' : RUBBER);
+    }
+    for (let i = 0; i < 6; i++) b.box(150, 5, 5, PLATE, { at: [x * .5, -196 - i * 13, -40] });
     b.mount(group);
     const needle = new THREE.Mesh(new THREE.BoxGeometry(2.4, 38, 2).translate(0, 19, 0), new THREE.MeshBasicMaterial({ color: '#ff962c' }));
     needle.position.set(dial, 15, 49);
@@ -250,10 +262,10 @@ export class FrameInstruments {
 
   private position(side: typeof this.port, edge: number, ratio: number, opening: number): void {
     const { s, group, pillar } = side;
-    group.position.set(s * (edge - 239 * ratio - Math.max(0, edge - 720) * .08), -334 - opening * 92, -DEPTH);
+    group.position.set(s * (edge - 239 * ratio - Math.max(0, edge - 720) * .08), LIFT - 334 - opening * 92, -DEPTH);
     group.rotation.set(-.23 + opening * .26, -s * .31, s * .035, 'YXZ');
     group.scale.setScalar(ratio * .95);
-    pillar.position.set(s * (edge - 87 * ratio - Math.max(0, edge - 720) * .05 + opening * 103), -18, -DEPTH);
+    pillar.position.set(s * (edge - 87 * ratio - Math.max(0, edge - 720) * .05 + opening * 103), PILLAR_LIFT - 18, -DEPTH);
     pillar.rotation.y = -s * (.41 + opening * .48);
     pillar.scale.setScalar(ratio * .95);
   }

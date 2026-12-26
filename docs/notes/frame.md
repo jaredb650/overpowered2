@@ -234,6 +234,11 @@ texture for the arm counters, fire control, damage schematic, drive readouts, in
 The gauges and switches move independently. Third person hides the whole rack and shows flat ammunition and
 hull readouts. Range beside the reticle starts at the gun sight plane, so camera pullback adds no extra metres.
 
+Both consoles stand 146 mm (of the window's 900) up on pedestals, and the gauge pillars 40 mm higher than they were, so the radio log
+fits in the strip under the left screen (`LIFT` in `instruments.ts`; the log's own rules are at the foot of `frameConsole.css`). In a
+Frame the log is wider (35.5 rem), sits on the sill and keeps its three newest lines; in the chase view it stands above the hull bar.
+Co-op's chat box opens over the key strip and its kill list above the gauges.
+
 **The walker** (`controller.ts`). The body is a capsule (radius 1.5) from a step's height (1.2 m) over the feet to the hull's top
 (6.2 m), so anything lower than a step is under it, not in its way. Walls stop the capsule and it slides along them; a contact on the
 round of the capsule's end pushes straight out from the axis, so a wall just over step height is a wall. The ground is five rays,

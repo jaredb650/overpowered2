@@ -55,3 +55,14 @@
 .frame-chase.tone-frame .gn-hull-num { margin-left: auto; font-size: 1.85rem; }
 .fc-max { color: var(--gn-dim); font-size: 1rem; }
 .fc-max::before { content: '/'; }
+
+/* The radio log. Wider, pinned to the sill and one line shorter, so its three newest stay in the strip under the left
+   console even at their longest (instruments.ts, LIFT), and above the hull bar in the chase view. */
+.hud:has(> .gn.tone-frame) .comms { width: 35.5rem; margin-bottom: -1.6rem; }
+.hud:has(> .gn.tone-frame) .comms-ln { max-width: 35.5rem; }
+.hud:has(> .gn.tone-frame) .comms-ln:nth-last-child(n+4) { display: none !important; }
+.hud:has(> .gn.tone-frame.frame-chase) .comms { margin-bottom: 5.2rem; }
+/* The rest of what co-op and a mission put on the sides, clear of the consoles and the gauges. */
+.hud:has(> .gn.tone-frame) .cq-kills { top: 26%; }
+.hud:has(> .gn.tone-frame:not(.frame-chase)) .cq-chat { left: 50%; bottom: 11.5rem; transform: translateX(-50%); }
+.hud:has(> .gn.tone-frame) .ms-saved { bottom: 24rem; }
