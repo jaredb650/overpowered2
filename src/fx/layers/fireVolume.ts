@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { clamp, mulberry32, smoothstep } from '../../core/math';
-import { gpuQueue } from '../../render/gpuQueue';
 import type { Ctx } from '../../core/contracts';
 import { INCANDESCENCE } from '../gpu/combustion';
 import { OUTPUT_FRAG } from '../gpu/glsl';
@@ -303,9 +302,9 @@ export class FireVolumeLayer {
       this.slots.push({ mesh, material, birth: -Infinity });
     }
     const { renderer } = render;
-    if (!renderer?.compile) return;
+    if (!renderer?.compileAsync) return;
     renderer.initTexture?.(noise.value);
-    void gpuQueue(renderer).compile(this.slots[0]!.mesh, render.camera, render.scene).catch(() => undefined);
+    void renderer.compileAsync(this.slots[0]!.mesh, render.camera, render.scene).catch(() => undefined);
   }
 
   /** A blast on the ground at (x, floor, z). `scale` 1 is the missile's. With every slot alight the oldest gives way. */
