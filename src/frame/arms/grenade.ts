@@ -331,9 +331,6 @@ export class GrenadeArmGun implements FrameArmGun {
     if (u.cyclePressed) {
       const mode = this.clock.toggleMode();
       audio.play('reload_bolt', { pitch: mode === 'NAPALM' ? 0.94 : 0.78, volume: 0.86 });
-      this.ctx.hud?.callout?.(
-        mode === 'NAPALM' ? '60MM GL // NAPALM INCENDIARY' : '60MM GL // HIGH EXPLOSIVE',
-      );
       this.glowPulse = 0.75;
     }
 

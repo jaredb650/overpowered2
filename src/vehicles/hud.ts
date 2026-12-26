@@ -13,6 +13,7 @@ import type { GunnerSeat, SeatRig } from './seat';
 import { EnemyBracketPool, MAX_ENEMY_BRACKETS, VehicleVision } from './vision';
 import { FrameInstruments } from '../frame/instruments';
 import { FrameConsole } from './frameConsole';
+import type { FrameHullHud } from '../frame/parts';
 import './gunner.css';
 import './frameConsole.css';
 
@@ -275,6 +276,9 @@ export class GunnerHud implements SeatPanel {
   private readonly hullWarnShown: Shown;
   private readonly console: FrameConsole;
   private instruments?: FrameInstruments;
+  private readonly loaded: Shown;
+  private readonly loadedMount: Label;
+  private readonly loadedAmmo: Label;
   private readonly vehBox: Shown;
   private readonly vehSpd: Num;
   private readonly vehBoost: Meter;
@@ -404,6 +408,13 @@ export class GunnerHud implements SeatPanel {
     this.strainLabel = new Label(strainLabel);
     this.fFocus = new Label(focus);
     this.fLocked = new Flag(this.reticleHost, 'tracking');
+    const loadedMount = span('gn-loaded-mount'), loadedAmmo = span('gn-loaded-ammo');
+    const loaded = div('gn-loaded', loadedMount, loadedAmmo);
+    loaded.dataset.hudPart = 'weapons';
+    this.loaded = new Shown(loaded, 'flex');
+    this.loaded.set(false);
+    this.loadedMount = new Label(loadedMount);
+    this.loadedAmmo = new Label(loadedAmmo);
     const fHullHp = span('gn-hull-num');
     const fHullFill = div('gn-hull-fill');
     const hullWarn = div('gn-hull-warn');
@@ -466,7 +477,7 @@ export class GunnerHud implements SeatPanel {
       chargeEl,
       mslWarnEl,
       div('gn-top', label, div('gn-time', div('gn-tbar', timeFill), seconds), hull, legs),
-      focus, duel,
+      loaded, focus, duel,
       hullWarn,
       vehEl,
       spin,
@@ -565,6 +576,17 @@ export class GunnerHud implements SeatPanel {
   hideInstruments(): void {
     if (this.instruments) this.instruments.root.visible = false;
     this.console.hide();
+    this.pilotCues(null);
+  }
+
+  /** The Frame pilot's change of ammunition. */
+  private pilotCues(h: FrameHullHud | null): void {
+    const n = h?.loaded;
+    const on = !!n && n.left > 0;
+    this.loaded.set(on);
+    if (!on) return;
+    this.loadedMount.set(`${n.mount} · ${n.weapon}`);
+    this.loadedAmmo.set(n.ammo);
   }
 
   private measure = (): void => {
@@ -684,7 +706,10 @@ export class GunnerHud implements SeatPanel {
     this.boarding.set(seat.stage !== 'seated');
     this.tagEnemies();
     this.tagBody();
-    if (seat.stage !== 'seated') return;
+    if (seat.stage !== 'seated') {
+      this.pilotCues(null);
+      return;
+    }
     const { plan } = seat;
     this.el.classList.toggle('bracing', plan.tone === 'door' && seat.noWayOut && !seat.boxes);
     this.label.set(seat.frameHud ? seat.frameHud.action ?? '' : seat.status ? `${plan.label} // ${seat.status}` : plan.label);
@@ -911,6 +936,7 @@ export class GunnerHud implements SeatPanel {
 
   private updateHull(seat: GunnerSeat): void {
     const h = seat.frameHud;
+    this.pilotCues(h);
     this.fHullBox.set(!!h?.external);
     this.fLocked.set(!!h?.focus?.startsWith('LOCK'));
     this.fFocus.set(h?.focus ?? '');

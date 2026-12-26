@@ -9,7 +9,7 @@ import { FRAME } from './data';
 import { FrameMelee } from './melee';
 import {
   airburstPoint, backhand, boostKick, Cannon, crush, directionalBlow, FrameGuns, Howitzer, howitzerShockwave,
-  Pod, Rotary, shove, Smoke, smokePulse, stomp, trample, type Arm, type Sight,
+  NOTICE_SECONDS, Pod, Rotary, shove, Smoke, smokePulse, stomp, trample, type Arm, type Sight,
 } from './weapons';
 
 const DT = 1 / 60;
@@ -139,11 +139,10 @@ describe('the 105 mm howitzer upgrade', () => {
     const down = new Set<string>();
     const pressed = new Set<string>();
     const firedRounds: string[] = [];
-    const callouts: string[] = [];
     const ctx = {
       input: { isDown: (a: string) => down.has(a), pressed: (a: string) => pressed.has(a) },
       audio: { play: () => undefined, startLoop: () => ({ stop: () => undefined, setPitch: () => undefined }) },
-      hud: { callout: (t: string) => callouts.push(t) },
+      hud: {},
       fx: { muzzleFlash: () => undefined, ring: () => undefined, smoke: () => undefined, sparks: () => undefined, shellCasing: () => undefined, tracer: () => undefined },
       camera: { addTrauma: () => undefined, kick: () => undefined },
       combat: { fireRay: () => undefined, explode: () => undefined, spawnProjectile: () => undefined },
@@ -173,13 +172,24 @@ describe('the 105 mm howitzer upgrade', () => {
     const guns = new FrameGuns(ctx, rounds, arm, arm, out => out.set(1, 5, 0));
     expect(guns.rows[0]!.name).toBe('LMB ROTARY [STD] // 1');
     expect(guns.rows[1]!.name).toContain('RMB 40MM HE');
-    // Tap 1 cycles left arm (rotary) to airburst and updates HUD + callout.
+    // Tap 1 cycles left arm (rotary) to airburst and updates the HUD row and the notice.
     pressed.add('weapon1');
     guns.update(DT, sight);
     pressed.clear();
     expect(guns.rotary.mode).toBe('airburst');
     expect(guns.rows[0]!.name).toBe('LMB ROTARY [AIRBURST] // 1');
-    expect(callouts).toContain('LEFT ROTARY // AIRBURST');
+    expect(guns.loaded).toEqual({ mount: 'Left arm', weapon: '20 mm Rotary', ammo: 'airburst', left: NOTICE_SECONDS });
+    // It runs out on its own, a quick second change replaces it, and leaving the seat ends it.
+    for (let t = 0; t < NOTICE_SECONDS; t += DT) guns.update(DT, sight);
+    expect(guns.loaded.left).toBe(0);
+    pressed.add('weapon2');
+    guns.update(DT, sight);
+    expect(guns.loaded).toMatchObject({ mount: 'Right arm', weapon: '40 mm Autocannon', ammo: 'AP' });
+    guns.update(DT, sight);
+    expect(guns.loaded).toMatchObject({ mount: 'Right arm', ammo: 'FLAK', left: NOTICE_SECONDS });
+    pressed.clear();
+    guns.silence();
+    expect(guns.loaded.left).toBe(0);
     // Install 105 mm Howitzer.
     guns.installArmWeapon('howitzer105');
     expect(guns.armWeapon).toBe('howitzer105');
@@ -192,6 +202,8 @@ describe('the 105 mm howitzer upgrade', () => {
     guns.update(DT, sight);
     pressed.clear();
     expect(guns.cannon.round).toBe(roundBefore);
+    // One kind of shell, and a refit: nothing to tell the pilot.
+    expect(guns.loaded.left).toBe(0);
     expect(guns.rows[1]!.name).toBe('RMB 105MM HOWITZER');
     // Firing RMB launches 'g105' and immediately starts reload (ammo 0, reload >= 0).
     down.add('aim');

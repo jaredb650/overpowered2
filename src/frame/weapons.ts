@@ -22,7 +22,7 @@ import type { GunnerWeapon } from '../vehicles/hud';
 import { angleOff, type PaintCandidate } from '../weapons/swarm';
 import { FRAME, type FrameArmWeapon, type RotaryMode } from './data';
 import type { DirectionalBlow } from './melee';
-import type { ArmKind, ArmSide, ExpansionKind, ShoulderKind } from './loadout';
+import { partName, type ArmKind, type ArmSide, type ExpansionKind, type ShoulderKind } from './loadout';
 import { ARM_REGISTRY } from './arms/registry';
 import { Cannon, Cannon40ArmGun } from './arms/cannon40';
 import { Howitzer, Howitzer105ArmGun } from './arms/howitzer105';
@@ -585,7 +585,30 @@ export interface FrameGunsUpdateOptions {
   clearSapper?: () => boolean;
 }
 
+/** What a weapon with a choice is loaded with: each plug-in keeps its selector under one of these names. */
+interface Selector { mode?: string; round?: string; clock?: { mode?: string; round?: string } }
+
+function ammoIn(weapon: unknown): string | undefined {
+  const w = weapon as Selector;
+  return w.mode ?? w.clock?.round ?? w.clock?.mode;
+}
+
+/** The selectors whose own word is not the name on the panel. */
+const AMMO_NAMES: Readonly<Record<string, string>> = { ...ROUND_NAMES, standard: '20 mm AP', WP: 'White phosphorus' };
+const SHOULDER_SIDES = ['Right shoulder', 'Left shoulder', 'Top mount'] as const;
+
+/** The pilot has just changed ammunition: shown on the glass, or on screen in the chase view, for `left` seconds. */
+export interface AmmoNotice {
+  mount: string;
+  weapon: string;
+  ammo: string;
+  left: number;
+}
+export const NOTICE_SECONDS = 1.2;
+
 export class FrameGuns {
+  /** Set in `update` alone, so fitting, resetting or boarding the Frame never shows one. */
+  readonly loaded: AmmoNotice = { mount: '', weapon: '', ammo: '', left: 0 };
   readonly smoke = new Smoke();
   /** The left arm (LMB / key 1) and the right arm (RMB / key 2). */
   readonly left: ArmMount;
@@ -805,6 +828,7 @@ export class FrameGuns {
   update(dt: number, sight: Sight, opts?: FrameGunsUpdateOptions): void {
     const { input } = this.ctx;
     this.sight = sight;
+    this.loaded.left = Math.max(0, this.loaded.left - dt);
     const recoilMult = opts?.recoilMult ?? 1;
     const energyMult = opts?.energyMult ?? 1;
     this.lockRangeMultRef = opts?.lockRangeMult ?? 1;
@@ -858,7 +882,10 @@ export class FrameGuns {
           this.onNews?.('smoke', []);
         },
       };
-      this.shoulders[slot]!.update(dt, u);
+      const w = this.shoulders[slot]!;
+      const was = cyclePressed ? ammoIn(w) : undefined;
+      w.update(dt, u);
+      if (cyclePressed) this.notice(w, was, SHOULDER_SIDES[slot]!);
     }
 
     // Smoke, Core Expansion & in-flight rounds.
@@ -866,6 +893,17 @@ export class FrameGuns {
     this.expansion.update(dt, this.makeExpansionCtx(this.feetRef, this.yawRef));
     this.rounds.update(dt);
     this.label();
+  }
+
+  /** Shows what `weapon` is loaded with if a cycle key has just changed it from `was`. */
+  private notice(weapon: FrameArmGun | FrameShoulderWeapon, was: string | undefined, mount: string): void {
+    const now = ammoIn(weapon);
+    if (!now || now === was) return;
+    const n = this.loaded;
+    n.mount = mount;
+    n.weapon = partName(weapon.kind);
+    n.ammo = AMMO_NAMES[now] ?? now;
+    n.left = NOTICE_SECONDS;
   }
 
   private stepArm(
@@ -899,7 +937,9 @@ export class FrameGuns {
       onShell: this.onShell,
       onNews: this.onNews,
     };
+    const was = cyclePressed ? ammoIn(m.gun) : undefined;
     m.gun.update(dt, u);
+    if (cyclePressed) this.notice(m.gun, was, m.side === 'left' ? 'Left arm' : 'Right arm');
   }
 
   /** The painted marks for the HUD panel (from whichever fitted shoulder currently has marks). */
@@ -940,6 +980,7 @@ export class FrameGuns {
 
   /** Passive cooling, reloads, smoke/expansion refill, and in-flight shells while parked empty on the map. */
   idleUpdate(dt: number): void {
+    this.loaded.left = Math.max(0, this.loaded.left - dt);
     this.left.idleUpdate(dt);
     this.right.idleUpdate(dt);
     for (let i = 0; i < this.shoulders.length; i++) this.shoulders[i]!.idleUpdate(dt);
@@ -1037,6 +1078,7 @@ export class FrameGuns {
 
   /** Off the trigger, quietly: a new run or out of the seat. Shells and missiles in the air still land. */
   silence(): void {
+    this.loaded.left = 0;
     this.left.silence();
     this.right.silence();
     for (let i = 0; i < this.shoulders.length; i++) this.shoulders[i]!.silence?.();

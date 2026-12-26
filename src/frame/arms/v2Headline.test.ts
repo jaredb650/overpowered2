@@ -59,7 +59,6 @@ interface TestHarness {
   actives: { amount: number; mode?: number }[];
   traumas: number[];
   played: string[];
-  callouts: string[];
   news: { kind: MechKind; values: number[] }[];
   makeUpdate: (overrides?: Partial<ArmUpdateContext>) => ArmUpdateContext;
 }
@@ -82,7 +81,6 @@ function makeHarness(opts?: {
   const actives: TestHarness['actives'] = [];
   const traumas: number[] = [];
   const played: string[] = [];
-  const callouts: string[] = [];
   const news: TestHarness['news'] = [];
 
   const raycastWorld = (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null => {
@@ -135,7 +133,7 @@ function makeHarness(opts?: {
     },
     hud: {
       hitMarker: () => undefined,
-      callout: (msg: string) => { callouts.push(msg); },
+      callout: () => undefined,
     },
     fx: {
       muzzleFlash: () => undefined,
@@ -275,7 +273,6 @@ function makeHarness(opts?: {
     actives,
     traumas,
     played,
-    callouts,
     news,
     makeUpdate,
   };
@@ -316,7 +313,6 @@ describe('60 mm Dual-Mode Grenade Launcher (grenade)', () => {
     gun.update(1 / 60, h.makeUpdate({ cyclePressed: true }));
     expect(gun.clock.mode).toBe('NAPALM');
     expect(h.played).toContain('reload_bolt');
-    expect(h.callouts.some(c => c.includes('NAPALM'))).toBe(true);
 
     // Fire 1 NAPALM round and step to impact.
     gun.update(1 / 60, h.makeUpdate({ held: true, pressed: true }));

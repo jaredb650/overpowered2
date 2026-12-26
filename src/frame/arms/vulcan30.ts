@@ -256,8 +256,6 @@ export class Vulcan30ArmGun implements FrameArmGun {
       const round = this.clock.cycle();
       const pitch = round === 'g40' ? 0.82 : round === 'ap' ? 1.05 : 1.22;
       audio.play('reload_bolt', { pitch, volume: 0.9 });
-      const prefix = u.side === 'left' ? 'LEFT' : 'RIGHT';
-      this.ctx.hud.callout?.(`${prefix} 30MM // ${ROUND_NAMES[round]}`);
     }
 
     const n = this.clock.update(dt, u.held);

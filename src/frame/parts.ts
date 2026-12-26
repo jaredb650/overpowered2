@@ -68,6 +68,8 @@ export interface FrameHullHud {
   boosting?: boolean;
   focus?: string;
   duel?: import('./duel').DuelReadout;
+  /** The last change of ammunition, while `left` seconds of it are to be shown. */
+  loaded?: Readonly<import('./weapons').AmmoNotice>;
   strain?: number;
   stagger?: number;
   hp: number;

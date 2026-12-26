@@ -29,7 +29,6 @@ interface MockHarness {
   pressed: Set<string>;
   shots: { origin: THREE.Vector3; dir: THREE.Vector3; spec: ShotSpec }[];
   explosions: { at: THREE.Vector3; spec: ExplosionSpec }[];
-  callouts: string[];
   sounds: { id: string; opts?: unknown }[];
   loops: { id: string; stopped: boolean; stopCalls: number; pitches: number[] }[];
   tracers: { from: THREE.Vector3; to: THREE.Vector3; kind: string }[];
@@ -49,7 +48,6 @@ function makeHarness(): MockHarness {
   const pressed = new Set<string>();
   const shots: MockHarness['shots'] = [];
   const explosions: MockHarness['explosions'] = [];
-  const callouts: string[] = [];
   const sounds: MockHarness['sounds'] = [];
   const loops: MockHarness['loops'] = [];
   const tracers: MockHarness['tracers'] = [];
@@ -79,7 +77,6 @@ function makeHarness(): MockHarness {
     pressed,
     shots,
     explosions,
-    callouts,
     sounds,
     loops,
     tracers,
@@ -126,7 +123,6 @@ function makeHarness(): MockHarness {
       },
     },
     hud: {
-      callout: (text: string) => { callouts.push(text); },
     },
     fx: {
       muzzleFlash: () => { harness.flashes++; },
@@ -322,7 +318,7 @@ describe('Vulcan30 clock', () => {
 });
 
 describe('Vulcan30ArmGun cycling, HUD, and per-arm independence', () => {
-  it('cycles ONLY on cyclePressed (never reloadPressed) and formats side-prefixed callouts & HUD row', () => {
+  it('cycles ONLY on cyclePressed (never reloadPressed) and formats the HUD row', () => {
     const h = makeHarness();
     const gun = new Vulcan30ArmGun(h.ctx);
     const row: GunnerWeapon = { name: '', ammo: 0, max: 0, reload: -1 };
@@ -336,9 +332,8 @@ describe('Vulcan30ArmGun cycling, HUD, and per-arm independence', () => {
     // Pressing R (`reloadPressed`) must NOT cycle ammo.
     gun.update(DT, makeUpdateCtx(h, { reloadPressed: true }));
     expect(gun.clock.round).toBe('g40');
-    expect(h.callouts).toEqual([]);
 
-    // Tap cyclePressed cycles HE -> AP -> FLAK -> HE with side-prefixed callout.
+    // Tap cyclePressed cycles HE -> AP -> FLAK -> HE.
     gun.update(DT, makeUpdateCtx(h, { cyclePressed: true, side: 'left' }));
     expect(gun.clock.round).toBe('ap');
     gun.fillRow(row, 'LMB', '1');
@@ -352,11 +347,6 @@ describe('Vulcan30ArmGun cycling, HUD, and per-arm independence', () => {
     gun.update(DT, makeUpdateCtx(h, { cyclePressed: true, side: 'left' }));
     expect(gun.clock.round).toBe('g40');
 
-    expect(h.callouts).toEqual([
-      'LEFT 30MM // AP',
-      'LEFT 30MM // FLAK',
-      'LEFT 30MM // HE',
-    ]);
   });
 
   it('runs independently on left (key 1) and right (key 2) arms via FrameGuns', () => {
@@ -373,7 +363,7 @@ describe('Vulcan30ArmGun cycling, HUD, and per-arm independence', () => {
     h.pressed.clear();
     expect(guns.rows[0]!.name).toBe('LMB 30MM AP // 1');
     expect(guns.rows[1]!.name).toBe('RMB 30MM HE // 2');
-    expect(h.callouts).toContain('LEFT 30MM // AP');
+    expect(guns.loaded).toMatchObject({ mount: 'Left arm', weapon: '30 mm Rotary Cannon', ammo: 'AP' });
 
     // Tap 2 twice cycles ONLY right arm to FLAK.
     h.pressed.add('weapon2');
@@ -382,7 +372,7 @@ describe('Vulcan30ArmGun cycling, HUD, and per-arm independence', () => {
     h.pressed.clear();
     expect(guns.rows[0]!.name).toBe('LMB 30MM AP // 1');
     expect(guns.rows[1]!.name).toBe('RMB 30MM FLAK // 2');
-    expect(h.callouts).toContain('RIGHT 30MM // FLAK');
+    expect(guns.loaded).toMatchObject({ mount: 'Right arm', weapon: '30 mm Rotary Cannon', ammo: 'FLAK' });
 
     // Tap R ignores both arms.
     h.pressed.add('reload');

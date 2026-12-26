@@ -2058,6 +2058,7 @@ export class Frame {
     snap.display = this.display;
     snap.spill = this.body.windshield.spill;
     snap.external = this._thirdPerson;
+    snap.loaded = this.guns.loaded;
     // Range starts at the shot plane, independent of how far the chase camera pulls back.
     if (this._thirdPerson) snap.shotRange = this.gunSight3P.range;
     snap.gait = this.stats.gait;

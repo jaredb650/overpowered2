@@ -158,9 +158,6 @@ export class ShieldArmGun implements FrameArmGun {
     if (u.cyclePressed && !u.held) {
       this.mode = this.mode === 'STANDARD' ? 'BUCKLER' : 'STANDARD';
       audio?.play?.('frame_latch', { pitch: this.mode === 'BUCKLER' ? 1.06 : 0.94, volume: 0.82 });
-      this.ctx.hud?.callout?.(
-        this.mode === 'BUCKLER' ? 'ENERGY SHIELD // BUCKLER (0.7s PG)' : 'ENERGY SHIELD // STANDARD (80% DR)',
-      );
     }
 
     if (u.held) {

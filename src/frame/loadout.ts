@@ -790,6 +790,10 @@ export const MAX_SHOULDERS = 3;
 
 type Parts = Readonly<Partial<Record<string, FramePart>>>;
 
+/** The catalogue's name for an arm or a shoulder weapon. */
+export const partName = (kind: ArmKind | ShoulderKind): string =>
+  Object.values(FRAME_PARTS).find(p => p.arm === kind || p.shoulder === kind)?.name ?? '';
+
 /** Every part for `slot`, in the catalogue's order. */
 export const partsFor = (slot: FrameSlot, parts: Parts = FRAME_PARTS): FramePart[] =>
   Object.values(parts).filter((p): p is FramePart => !!p && p.slot === slot);

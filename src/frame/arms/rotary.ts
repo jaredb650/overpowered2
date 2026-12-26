@@ -112,8 +112,6 @@ export class RotaryArmGun implements FrameArmGun {
     if (u.cyclePressed) {
       const mode = this.clock.cycle();
       audio.play('reload_bolt', { pitch: mode === 'airburst' ? 1.15 : 0.85, volume: 0.9 });
-      const prefix = u.side === 'left' ? 'LEFT' : 'RIGHT';
-      this.ctx.hud.callout?.(mode === 'airburst' ? `${prefix} ROTARY // AIRBURST` : `${prefix} ROTARY // 20MM AP`);
     }
     const n = this.clock.update(dt, u.held);
     u.arm.turn(this.clock.spin * R.barrelRate * dt);

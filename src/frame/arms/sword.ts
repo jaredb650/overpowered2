@@ -232,9 +232,6 @@ export class SwordArmGun implements FrameArmGun {
     if (u.cyclePressed) {
       this.mode = this.mode === 'CLEAVE' ? 'IMPALE' : 'CLEAVE';
       audio.play('frame_latch', { pitch: this.mode === 'IMPALE' ? 1.06 : 0.94, volume: 0.82 });
-      this.ctx.hud?.callout?.(
-        this.mode === 'IMPALE' ? 'PLASMA SWORD // IMPALE LUNGE' : 'PLASMA SWORD // WAVE CLEAVE',
-      );
     }
 
     // Cooldown & combo-reset decay.

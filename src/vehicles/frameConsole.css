@@ -66,3 +66,16 @@
 .hud:has(> .gn.tone-frame) .cq-kills { top: 26%; }
 .hud:has(> .gn.tone-frame:not(.frame-chase)) .cq-chat { left: 50%; bottom: 11.5rem; transform: translateX(-50%); }
 .hud:has(> .gn.tone-frame) .ms-saved { bottom: 24rem; }
+
+/* A change of ammunition, under the sight: light on the glass from the seat, a plate in the chase view. */
+.gn-loaded {
+  position: absolute; left: 50%; top: calc(50% + 8.2rem); transform: translateX(-50%); display: none;
+  flex-direction: column; align-items: center; gap: .1rem; white-space: nowrap; text-transform: uppercase; color: var(--gn);
+}
+.gn-loaded-mount { font: 800 1.25rem/1.25 var(--mono); letter-spacing: .05em; }
+.gn-loaded-ammo { font: 2.6rem/1 var(--display); letter-spacing: .04em; }
+.tone-frame:not(.frame-chase) .gn-loaded {
+  color: #d2ffef;
+  text-shadow: 0 0 .5rem #2bffb68c, .07rem .07rem 0 #00120d, -.07rem -.07rem 0 #00120d, .07rem -.07rem 0 #00120d, -.07rem .07rem 0 #00120d;
+}
+.frame-chase .gn-loaded { padding: .35rem 1.1rem .4rem; background: #07111bd9; border-bottom: .16rem solid currentColor; }
