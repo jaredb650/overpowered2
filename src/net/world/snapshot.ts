@@ -19,23 +19,24 @@
  * | 15 | u8 | ms between the host's ticks as they really run (50 at 20 fps or better; more on a slow host) |
  *
  * A states chunk then carries its records. Every record has the 27 motion bytes; a **full** record (bit 0 of `bits`) has 17
- * more, the slow-changing rest. A guest can only make an enemy from a full record: the host sends one when an enemy is new,
+ * more for slow-changing state and optionally three more for armor. A guest can only make an enemy from a full record: the host sends one when an enemy is new,
  * for `FULL_TICKS` after anything in it changes, and at least every `KEY_EVERY` ticks.
  *
  * | 0 | u32 | uid |
  * | 4 | u8 | bits: 1 full, 2|4 tier (0 near, 1 far, 2 far and thinned), 8|16 legs it can stand on (0-2), 32 getting up, 64 aiming at its target, 128 burning with white phosphorus (`PHOSPHORUS`) |
  * | 5 | u8 | flags: 1 airborne, 2 downed, 4 frozen, 8 burning, 16 shield, 32 ward, 64 boss entry, 128 can be cuffed |
- * | 6 | u8 | state: 1|2 coarse animation (0 move, 1 windup, 2 attack, 3 stagger), 4|8 the slot of the player it is after |
+ * | 6 | u8 | state: 1|2 coarse animation (0 move, 1 windup, 2 attack, 3 stagger), 4|8 the slot of the player it is after, 16 extended plate mask |
  * | 7 | 3 x f32 | feet position |
  * | 19 | i16 | yaw, radians x 10000 |
  * | 21 | 3 x i16 | velocity, cm/s |
  * | 27 | u8 | archetype (index into `ENEMY_IDS`) |
- * | 28 | u8 | intact plates |
+ * | 28 | u8 | intact plates 0–7 |
  * | 29 | u8 | posture (index into `POSTURES`) |
  * | 30 | u16 | severed regions |
  * | 32 | f32 | health |
  * | 36 | f32 | max health |
  * | 40 | f32 | armour |
+ * | 44 | optional u24 | intact plates 8–31, when bit 4 of byte 6 is set |
  *
  * A roster chunk carries the uid (u32) of every living enemy: a guest withdraws a copy the roster no longer names.
  */
@@ -43,7 +44,7 @@ import type { EnemyId, WavePhase } from '../../core/gameplay';
 import { UNRELIABLE_SAFE_BYTES } from '../room';
 import { ENEMY_IDS, REGIONS, type Vec } from './wire';
 
-export const SNAPSHOT_MAGIC = 0xc204;
+export const SNAPSHOT_MAGIC = 0xc206; // 0xc205 is reserved for side packets (context.ts).
 /** The host's send tick, ms: near enemies go every tick (20 a second). */
 export const TICK_MS = 50;
 /** A far enemy goes every this many ticks (5 a second); over the byte ceiling, every `FAR_EVERY_TIGHT` (2 a second). */
@@ -80,6 +81,8 @@ export const FALL_BACK_TICKS = 12;
 export const HEADER_BYTES = 16;
 export const MOTION_BYTES = 27;
 export const FULL_BYTES = 44;
+const EXTENDED_PLATES = 16;
+const fullBytes = (extended: boolean) => FULL_BYTES + (extended ? 3 : 0);
 /**
  * The most a chunk weighs: it then crosses in one packet (WebRTC cuts anything larger into packets of about 1,200 bytes, and
  * with no resend one lost packet would lose the lot).
@@ -173,8 +176,8 @@ export class ChunkWriter {
   get count(): number { return this.records; }
 
   /** Room for one more record of this kind (a uid, in a roster)? */
-  fits(full: boolean): boolean {
-    return this.records < 255 && this.at + (this.view.getUint8(2) === 1 ? 4 : full ? FULL_BYTES : MOTION_BYTES) <= CHUNK_BYTES;
+  fits(full: boolean, plates = 0): boolean {
+    return this.records < 255 && this.at + (this.view.getUint8(2) === 1 ? 4 : full ? fullBytes(!!(plates >>> 8)) : MOTION_BYTES) <= CHUNK_BYTES;
   }
 
   add(e: WireEnemy): void {
@@ -182,7 +185,8 @@ export class ChunkWriter {
     v.setUint32(o, e.uid, true);
     v.setUint8(o + 4, (e.full ? 1 : 0) | (e.tier & 3) << 1 | (e.legs & 3) << 3 | (e.rising ? 32 : 0) | (e.aiming ? 64 : 0) | (e.flags & PHOSPHORUS ? 128 : 0));
     v.setUint8(o + 5, e.flags & 255);
-    v.setUint8(o + 6, (e.animation & 3) | (e.target & 3) << 2);
+    const extended = e.full && !!(e.plates >>> 8);
+    v.setUint8(o + 6, (e.animation & 3) | (e.target & 3) << 2 | (extended ? EXTENDED_PLATES : 0));
     // Whatever the game holds, what goes out can be read: one enemy with a broken number (a `NaN` health, a fall past the
     // edge of the world) must not cost every enemy that shares its chunk their state on every guest.
     v.setFloat32(o + 7, sane(e.x, -PLACE_MOST, PLACE_MOST), true); v.setFloat32(o + 11, sane(e.y, -PLACE_MOST, PLACE_MOST), true); v.setFloat32(o + 15, sane(e.z, -PLACE_MOST, PLACE_MOST), true);
@@ -193,11 +197,15 @@ export class ChunkWriter {
     if (e.full) {
       v.setUint8(o + 27, e.id);
       v.setUint8(o + 28, e.plates & 255);
+      if (extended) {
+        v.setUint16(o + 44, e.plates >>> 8, true);
+        v.setUint8(o + 46, e.plates >>> 24);
+      }
       v.setUint8(o + 29, e.posture);
       v.setUint16(o + 30, e.severed & 0xffff, true);
       v.setFloat32(o + 32, sane(e.health, 0, HEALTH_MOST), true); v.setFloat32(o + 36, sane(e.maxHealth, 0, HEALTH_MOST), true); v.setFloat32(o + 40, sane(e.armor, 0, HEALTH_MOST), true);
     }
-    this.at = o + (e.full ? FULL_BYTES : MOTION_BYTES);
+    this.at = o + (e.full ? fullBytes(extended) : MOTION_BYTES);
     this.records++;
   }
 
@@ -260,7 +268,8 @@ export class ChunkReader {
       if (kind === 1) { at += 4; continue; }
       if (at + MOTION_BYTES > bytes.byteLength) return null;
       const full = (v.getUint8(at + 4) & 1) !== 0;
-      if (full && at + FULL_BYTES > bytes.byteLength) return null;
+      const extended = !!(v.getUint8(at + 6) & EXTENDED_PLATES);
+      if (full && at + fullBytes(extended) > bytes.byteLength) return null;
       let usable = true;
       for (let axis = 0; axis < 3; axis++) {
         const p = v.getFloat32(at + 7 + axis * 4, true);
@@ -274,7 +283,7 @@ export class ChunkReader {
         }
       }
       if (!usable) bad[index] = true;
-      at += full ? FULL_BYTES : MOTION_BYTES;
+      at += full ? fullBytes(extended) : MOTION_BYTES;
     }
     if (at !== bytes.byteLength) return null;
     this.index = 0;
@@ -294,7 +303,7 @@ export class ChunkReader {
     if (!v || this.header.kind !== 0) return null;
     // Past any record `open` found unusable.
     while (this.left > 0 && this.bad[this.index] === true) {
-      this.at += (v.getUint8(this.at + 4) & 1) !== 0 ? FULL_BYTES : MOTION_BYTES;
+      this.at += (v.getUint8(this.at + 4) & 1) !== 0 ? fullBytes(!!(v.getUint8(this.at + 6) & EXTENDED_PLATES)) : MOTION_BYTES;
       this.left--;
       this.index++;
       this.skipped++;
@@ -308,17 +317,19 @@ export class ChunkReader {
     e.full = (bits & 1) !== 0; e.tier = bits >> 1 & 3; e.legs = Math.min(2, bits >> 3 & 3); e.rising = (bits & 32) !== 0; e.aiming = (bits & 64) !== 0;
     e.flags = v.getUint8(o + 5) | (bits & 128 ? PHOSPHORUS : 0);
     const state = v.getUint8(o + 6);
+    const extended = !!(state & EXTENDED_PLATES);
     e.animation = state & 3; e.target = state >> 2 & 3;
     e.x = v.getFloat32(o + 7, true); e.y = v.getFloat32(o + 11, true); e.z = v.getFloat32(o + 15, true);
     e.yaw = v.getInt16(o + 19, true) / 10000;
     e.vx = v.getInt16(o + 21, true) / 100; e.vy = v.getInt16(o + 23, true) / 100; e.vz = v.getInt16(o + 25, true) / 100;
     if (e.full) {
       e.id = v.getUint8(o + 27); e.plates = v.getUint8(o + 28);
+      if (extended) e.plates += v.getUint16(o + 44, true) * 256 + v.getUint8(o + 46) * 0x1000000;
       e.posture = Math.min(POSTURES.length - 1, v.getUint8(o + 29));
       e.severed = v.getUint16(o + 30, true) & ((1 << REGIONS.length) - 1);
       e.health = v.getFloat32(o + 32, true); e.maxHealth = v.getFloat32(o + 36, true); e.armor = v.getFloat32(o + 40, true);
     }
-    this.at = o + (e.full ? FULL_BYTES : MOTION_BYTES);
+    this.at = o + (e.full ? fullBytes(extended) : MOTION_BYTES);
     return e;
   }
 
@@ -384,7 +395,7 @@ export function encodeChunk(chunk: WorldChunk): ArrayBuffer {
     [e.x, e.y, e.z] = enemy.position; [e.vx, e.vy, e.vz] = enemy.velocity; e.yaw = enemy.yaw;
     e.id = Math.max(0, ENEMY_IDS.indexOf(enemy.id)); e.plates = enemy.plates; e.posture = Math.max(0, POSTURES.indexOf(enemy.posture ?? 'stand'));
     e.severed = enemy.severed; e.health = enemy.health; e.maxHealth = enemy.maxHealth; e.armor = enemy.armor;
-    if (!writer.fits(e.full)) throw new Error('Too many enemies for one chunk');
+    if (!writer.fits(e.full, e.plates)) throw new Error('Too many enemies for one chunk');
     writer.add(e);
   }
   return writer.end();

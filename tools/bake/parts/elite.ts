@@ -5,7 +5,7 @@
  * flesh where any skin shows; red light only in the eyes and in thin inset lines (an owner-approved exception to
  * "warm colour only for the player").
  */
-import { Op, type Mat, type MatSample, type Model } from '../model';
+import { Op, type Edit, type Mat, type MatSample, type Model } from '../model';
 import {
   add, at, capsule, cyl, fbm, frameE, frameY, frameZ, mix, noise, norm, scale, sphere, spline, sstep, sub, torus, tube,
   type Frame, type Shape, type V3,
@@ -317,6 +317,8 @@ export const tankPaint = (): Mat => carbon(0.1, 0x1d2422);
  * A thin red line set into a plate: a dark recess painted round a lit core. `c` its middle on the surface, `dir` along
  * its length, `n` the surface's normal. Texture only, so it costs no triangles.
  */
+export const insets = new WeakMap<Edit, number[]>();
+
 export function inset(m: Model, c: V3, dir: V3, n: V3, len: number, w = 0.0072, strength = 0.8): void {
   const on = seat(m, c, norm(n));
   const fr = frameZ(on.at, on.n, norm(dir));
@@ -324,6 +326,7 @@ export function inset(m: Model, c: V3, dir: V3, n: V3, len: number, w = 0.0072, 
   // any deeper and the texels projected into it slide sideways along a tilted face.
   m.cut(at(fr, cbox([0, 0, 0.0055], [w * 1.15, len / 2 + 0.004, 0.0065], 0.0015)), { detail: true, mat: darkSteel });
   m.paint(at(fr, cbox([0, 0, 0], [w / 2, len / 2, 0.03], 0.001)), redGlow(strength), 0.0028);
+  insets.set(m.edits[m.edits.length - 1]!, [...add(fr.o, scale(fr.z, 0.002)), ...scale(fr.x, w / 2), ...scale(fr.y, len / 2)]);
 }
 
 /**

@@ -106,7 +106,7 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     tris: 26000, atlas: 2048, props: [], stumps: 'flesh', weight: 0.8, stance: 'heavy', onRequest: true,
   },
   // The Elite Troops of Overtime (tools/bake/archetypes/elites.ts, docs/notes/elite-looks.md): the id is the unit's own.
-  // Helmets are props so they shoot off; the chest carriers are runtime plates (src/characters/elite/plates.ts).
+  // Helmets are props. Each body file includes its own removable armor (elite/readShell.ts).
   elite('elite_trooper', 'Elite Rifleman', h(1.02, 1.08, 1), 13000, 'rifle', 0.3, ['eliteCarbine', 'eliteHelmetTrooper']),
   elite('elite_gunner', 'Elite Breacher', h(1.05, 1.2, 1), 13500, 'rifle', 0.42, ['eliteShotgun', 'eliteHelmetGunner']),
   elite('elite_smg', 'Elite SMG Trooper', h(0.99, 0.9, 1.01), 12500, 'rifle', 0.14, ['eliteSmg', 'eliteHelmetSmg']),

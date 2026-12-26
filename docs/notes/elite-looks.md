@@ -39,7 +39,11 @@ shoulders (rabbit ears).
   every stride). **Anything that crosses a joint is two pieces, one on each bone** (tubes, pistons): a single piece, or
   two that overlap in the rest pose, is welded into one skin and drawn out in spikes and fans when the joint moves; two
   big hard pieces carved by each other also bake as smeared texture.
-- `tools/bake/archetypes/elites.ts`: the eleven bodies and the nine helmets (props, so they shoot off).
+- `tools/bake/archetypes/elites.ts` builds eleven body and armor sets, plus nine helmet props.
+  `cyborg.ts` adds the ribs, spinal column, actuators and ports to the skinned body. The helmet stays a separate prop.
+- `tools/bake/eliteShell.ts` groups the outer sculpt by bone and explicit slot, then meshes each group independently.
+  Each guard is a closed solid with local vertex colors and separate light strips. The optional `eliteShell` section
+  of each character file holds the solids in `shellSlots(id)` order. Re-bake the bodies when that order changes.
 - `tools/bake/eliteProps.ts`: weapons, the minigun's barrel cluster, the shield and its wing, the three back packs.
 - `tools/bake/parts/ordnance.ts`: the rockets on both rocketeers' packs. Owner, 2026-12-22: military rockets, never fireworks.
   So: a curved nose, fins, matte paint; no plain cones on pipes, no stripes, no glowing bands on a rocket, no fanning out.
@@ -48,32 +52,31 @@ shoulders (rabbit ears).
   a Lab body, a guest's replica and a sandbox all show the whole unit).
 - `src/enemies/outpost/elite/dress.ts`: what the game calls.
 
-Re-bake: `npx tsx tools/bake/bake.ts elite_trooper ... eliteHelmetTrooper ...` (names in `--list`). Elite bodies are meshed
-on a 3.8 mm grid (5.2 mm for others: their long bevels came out as a sawtooth on it) and write their normal atlas at 592
-texels beside a 1024 colour atlas. `inset` seats each red line on the surface it finds (placed a millimetre off a tilted
-face it baked as a zigzag).
+Re-bake selected units with `npx tsx tools/bake/bake.ts elite_trooper elite_gunner`. Run with `--list` for the full roster.
+The body uses a 3.8 mm grid, a 1024 color atlas and a 448 normal atlas. Each rigid guard uses a 4 mm grid and shares
+its geometry with other copies of that unit.
 
-## Sizes
+## Sizes and hits
 
-36 models, **29.99 MB** on disk (30 MB budget, a test holds it; almost full), largest file 0.89 MB. Bodies 12.4k to 15.5k triangles, 1.9 to
-2.3 MB each. Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet,
-pack, carrier, outline gear, red lines), the belt one instanced draw; the cape is its own draw, not batched.
+The complete elite set takes about 27.3 MB within the 30 MB budget. Bodies have 12.4k to 15.5k skinned triangles.
+Each role wears 23 to 29 independent armor items, counting its helmet and hard equipment. The adaptive visor can
+add one more. `src/characters/elite/shell.ts` defines the slots, bones and base durability. The original carrier,
+helmet and heavy plate indices come first in `units.ts`. The remaining guards scale by role. A full co-op snapshot
+adds three bytes when any plate above index 7 is still intact.
 
-## Outline gear and what rounds hit
-
-Thin gear that gives a role its outline is **built in code, hung on the chest and is not him**: the Marksman's rifle case,
-the Breacher's ram, the Corpsman's drip frame, the Advisor's cape (`kit.ts` `outline`, `geometry.ts`, `cape.ts`). The
-game's bullet test never sees it, so rounds pass.
-
-| Piece | A round |
+| Piece | Hit behavior |
 |---|---|
-| Rifle case, ram, drip frame, cape | passes |
-| Rifleman’s mast and SMG crest | passes above the helmet crown (`gore/surface.ts` `CROWN`) |
-| Flamer's tanks, Ordnance's rockets | from behind lands and sets off the back weak point; from the front passes (`PACKS`) |
-| Advisor's wide helmet | is his helmet |
-| Breacher's collar, Machine gunner's hip box (baked into the body) | counts as chest and hips |
+| Shoulder, bicep, bracer, glove, thigh, knee, shin, calf and boot guards | Each fitted guard has its own durability and follows its bone |
+| Chest, back, flanks, collar, abdomen and belt | Each comes off separately to reveal the body |
+| Face guard, cowl or jaw hardware | Comes off independently of any helmet |
+| Rifle case, ram, drip frame | Separate armor items |
+| Advisor’s cloth cape | Rounds pass through |
+| Rifleman’s mast and SMG crest | Hits count against the fitted helmet |
+| Flamer's tanks and Ordnance's rockets | Rear hits reach the pack weak point |
+| Breacher's collar and Machine Gunner's hip box | Hit the collar and belt assemblies respectively |
 
-Probe: `tools/scripts/elite-tall-hits.mjs`.
+See the three stages of each suit with `/?sandbox=elites&only=elite_trooper&stages=1`. This comparison hides
+handheld equipment. Add `&view=back` to inspect the spine and rear guards.
 
 **The cape** is a sheet laid again each frame it is drawn: it falls with the world's down and a little with the body's own,
 stays behind his back and lies out along the floor where it reaches it. No physics and no memory.
@@ -93,7 +96,7 @@ stays behind his back and lies out along the floor where it reaches it. No physi
 |---|---|
 | `preloadEliteModels(ctx)` | Loads the eleven and their kit |
 | `dressElite(enemy, id, ctx)` | Swaps in the Elite body (before plates are fitted); returns `{ spinner, wings }`; plays the reload whenever his soldier reloads |
-| `bindElitePlates(enemy)` | Run by `EnemyManager.fitPlates`: the game's carrier, helmet and heavy plates become the pieces he wears |
+| `bindElitePlates(enemy)` | Run by `EnemyManager.fitPlates`: registers the actual worn meshes as damageable plates |
 | `setEliteAdaptation(char, kind, on)` | `coating`, `extinguisher`, `flashVisor`, `visorArmour`. Off on every spawn |
 | `setEliteShieldCant(enemy, rad)` | Turns the shield edge-on |
 | `reloadElite(enemy, seconds)` | The reload by hand (a Lab body) |
@@ -127,7 +130,7 @@ Dragging, extinguishing, executing, kicks, dives and vaults are not made.
 ## Gore
 
 Ordinary flesh humanoids: caps, partial heads and neck stumps (rows measured in `gore/stumps`), ragdolls (counted as
-armoured), wounds, wear and burning all as other soldiers. Helmets and carriers fly and shatter as the game's plates.
+armoured), wounds, wear and burning all as other soldiers. Each guard can fly off intact or break into shards.
 
 ## Looking at them
 

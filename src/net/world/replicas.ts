@@ -504,7 +504,7 @@ export class Replicas implements WorldModule {
     let plates = 0, severed = 0;
     for (let index = 0; index < enemy.plates.length; index++) if (enemy.plates[index]!.hp > 0) plates |= 1 << index;
     for (let index = 0; index < REGIONS.length; index++) if (enemy.char.severed.has(REGIONS[index]!)) severed |= 1 << index;
-    return plates + POSTURES.indexOf(postureOf(enemy)) * 256 + severed * 65536;
+    return (plates >>> 0) + (POSTURES.indexOf(postureOf(enemy)) + severed * POSTURES.length) * 2 ** 32;
   }
 
   private sendTo(id: string, now: number, tick: number, roster: boolean): void {
@@ -540,7 +540,7 @@ export class Replicas implements WorldModule {
       // A new enemy goes to everyone on its first two ticks, wherever it is, so it appears on time.
       if (!held && !dueOn(enemy.uid, tick, tier, guest.farEvery) && tick > sent.first + 1) continue;
       this.fill(e, enemy, sentTier, tick <= sent.fullUntil || keyOn(enemy.uid, tick), sent.target);
-      if (open && !writer.fits(e.full)) { this.flush(id, guest); open = false; }
+      if (open && !writer.fits(e.full, e.plates)) { this.flush(id, guest); open = false; }
       if (!open) { writer.begin(0, now, tick, waves.wave, waves.phase, waves.nextWaveIn, alive.length, tickMs); open = true; }
       writer.add(e);
     }

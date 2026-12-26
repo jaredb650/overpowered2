@@ -423,68 +423,68 @@
   },
   "elite_trooper": {
    "file": "elite_trooper.bin",
-   "bytes": 760824,
-   "triangles": 12860,
+   "bytes": 890944,
+   "triangles": 12984,
    "kind": "character"
   },
   "elite_gunner": {
    "file": "elite_gunner.bin",
-   "bytes": 785548,
-   "triangles": 13406,
+   "bytes": 938612,
+   "triangles": 13480,
    "kind": "character"
   },
   "elite_smg": {
    "file": "elite_smg.bin",
-   "bytes": 716864,
-   "triangles": 12484,
+   "bytes": 841908,
+   "triangles": 12480,
    "kind": "character"
   },
   "elite_lmg": {
    "file": "elite_lmg.bin",
-   "bytes": 788876,
-   "triangles": 13494,
+   "bytes": 900836,
+   "triangles": 13482,
    "kind": "character"
   },
   "elite_brute": {
    "file": "elite_brute.bin",
-   "bytes": 889776,
-   "triangles": 15462,
+   "bytes": 1032252,
+   "triangles": 15464,
    "kind": "character"
   },
   "elite_rocketeer": {
    "file": "elite_rocketeer.bin",
-   "bytes": 784548,
-   "triangles": 13334,
+   "bytes": 902896,
+   "triangles": 13476,
    "kind": "character"
   },
   "elite_sniper": {
    "file": "elite_sniper.bin",
-   "bytes": 731820,
-   "triangles": 12412,
+   "bytes": 825548,
+   "triangles": 12488,
    "kind": "character"
   },
   "elite_riot": {
    "file": "elite_riot.bin",
-   "bytes": 791316,
-   "triangles": 13484,
+   "bytes": 914696,
+   "triangles": 13468,
    "kind": "character"
   },
   "elite_warden": {
    "file": "elite_warden.bin",
-   "bytes": 778984,
-   "triangles": 13352,
+   "bytes": 899900,
+   "triangles": 13490,
    "kind": "character"
   },
   "elite_flamer": {
    "file": "elite_flamer.bin",
-   "bytes": 779112,
-   "triangles": 13444,
+   "bytes": 878144,
+   "triangles": 13498,
    "kind": "character"
   },
   "elite_advisor": {
    "file": "elite_advisor.bin",
-   "bytes": 835572,
-   "triangles": 14392,
+   "bytes": 969608,
+   "triangles": 14490,
    "kind": "character"
   },
   "eliteCarbine": {

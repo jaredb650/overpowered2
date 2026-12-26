@@ -2,11 +2,16 @@
  * The survival side's two changes to the shared damage model, through the real one: a bolt-on visor (`PlateSpec.over`) is
  * met before the helmet under it, and a fire coating (`Enemy.burnRules`) sheds most of a flame.
  */
+import { readFileSync } from 'node:fs';
+import { parseModel } from '../../../characters/model';
+import { eliteLook, fitElite, refitElite } from '../../../characters/elite/kit';
+import type { Character } from '../../../characters/Character';
+import { rayKit, raySkin } from '../../../gore/surface';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
 import { HumanoidBone as B } from '../../../characters/rig';
-import type { CharacterInstance, Ctx, DamageInfo } from '../../../core/contracts';
+import type { CapsuleHit, CharacterInstance, Ctx, DamageInfo } from '../../../core/contracts';
 import type { EnemyId } from '../../../core/gameplay';
 import { makeCtx } from '../../../sandbox/harness';
 import { WEAPONS } from '../../../weapons/data';
@@ -46,6 +51,60 @@ function spawn(id: EnemyId): { manager: EnemyManager; e: Enemy } {
 const faceShot = (): DamageInfo => ({
   amount: WEAPONS.harrow.damage, type: 'bullet', point: new THREE.Vector3(0, 1.65, -5.85), dir: new THREE.Vector3(0, 0, -1), force: WEAPONS.harrow.force,
   source: 'harrow', region: 'head', bone: B.head,
+});
+
+it('shoots the actual knee off, exposes the limb and restores the same guards on reuse', () => {
+  const { manager, e } = spawn('elite_trooper');
+  const c = character('elite_trooper') as Character;
+  const def = archetypeById('elite_trooper');
+  const buf = readFileSync('public/assets/characters/elite_trooper.bin');
+  const model = parseModel(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  const helmet = new THREE.Mesh();
+  helmet.name = 'eliteHelmetTrooper';
+  c.bones[B.head]!.add(helmet);
+  c.rig.bones.forEach((b, i) => c.bones[i]!.position.fromArray(b.offset));
+  const mesh = new THREE.SkinnedMesh(model.lods[0]);
+  c.root.add(mesh);
+  c.root.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton([...c.bones]));
+  mesh.skeleton.update();
+  Object.assign(c, { props: [{ object: helmet, bone: B.head }], mesh });
+  Object.assign(c.anim, { setCarry: vi.fn() });
+  const ctx = { render: { materials: { patch: <T>(m: T) => m } } } as unknown as Ctx;
+  fitElite(ctx, c, def, { shell: model.eliteShell, make: () => null, sockets: () => ({}) });
+  e.char = c;
+  manager.fitPlates(e, e.def.plates!);
+  const look = eliteLook(c)!;
+  const knee = look.plates.get('kneeL')!.mesh;
+  const shin = look.plates.get('shinL')!.mesh;
+  const plate = e.plates.find(p => p.mesh === knee)!;
+  const health = e.health, armor = e.armor, guardHp = plate.hp;
+  c.root.updateMatrixWorld(true);
+  const dir = new THREE.Vector3(0, 0, -1);
+  const from = knee.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, -1);
+  from.y -= 0.035; // Just below the joint, where the exposed skin belongs to the shin.
+  const hit = { point: new THREE.Vector3(), normal: new THREE.Vector3() } as CapsuleHit;
+  const fire = () => {
+    expect(raySkin(mesh, c.rig, null, from, dir, 2, hit)).toBe(true);
+    return rayKit(c.bones, c.rig, null, from, dir, hit.distance, hit, hit.bone);
+  };
+  expect(fire()).toBe(true);
+  expect(hit.surface!.part).toBe(e.plates.indexOf(plate));
+  const shot = { ...faceShot(), dir, point: hit.point, bone: hit.bone, region: hit.region, surface: hit.surface };
+  manager.applyDamage(e, shot);
+  expect(plate.hp).toBe(0);
+  expect(e.health).toBe(health);
+  expect(e.armor).toBeCloseTo(armor - guardHp);
+  expect(shin.visible).toBe(true);
+  expect(fire()).toBe(false);
+  expect(hit.surface!.part).toBe(-1);
+  expect(hit.bone).toBe(B.shinL);
+  manager.applyDamage(e, { ...shot, surface: hit.surface, point: hit.point, bone: hit.bone, region: hit.region });
+  expect(e.health).toBeLessThan(health);
+  refitElite(c);
+  manager.fitPlates(e, e.def.plates!);
+  expect(e.armor).toBeCloseTo(armor);
+  expect(look.plates.get('kneeL')!.mesh.parent).toBe(c.bones[B.shinL]);
 });
 
 describe('a bolt-on visor', () => {

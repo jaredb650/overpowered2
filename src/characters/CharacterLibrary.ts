@@ -540,6 +540,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   private fitEliteKit(e: Entry, c: Character): void {
     fitElite(this.ctx, c, e.def, {
+      shell: e.model.eliteShell,
       make: model => {
         const mesh = this.makeProp(model, model);
         return mesh;

@@ -12,6 +12,9 @@ import { HumanoidAnimator } from '../animation/HumanoidAnimator';
 import type { Character } from '../Character';
 import type { CapsuleHit, Ctx } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
+import { ENEMIES } from '../../enemies/data';
+import { parseModel } from '../model';
+import { hasRigidGear, SHELL, shellSlots } from './shell';
 import { CARRIER, HELMET } from '../../enemies/wounds/armour';
 import type { Plate, PlateSpec } from '../../enemies/armor';
 import type { Manifest, ModelMeta, Socket } from '../format';
@@ -132,7 +135,9 @@ function fakeBody(id: EliteId) {
     mesh: new THREE.Mesh(column, new THREE.MeshStandardMaterial()),
   } as unknown as Character;
   const ctx = { render: { materials: { patch: <T>(m: T) => m } } } as unknown as Ctx;
+  const file = readFileSync(`${DIR}/${id}.bin`);
   const source: PropSource = {
+    shell: parseModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)).eliteShell,
     make: named,
     sockets: (model: string): Record<string, Socket> => metaOf(model).sockets,
   };
@@ -146,13 +151,23 @@ const plate = (spec: PlateSpec): Plate => {
 };
 
 describe('the Elite kit on a body', () => {
-  it('gives every unit but the Bulwark a chest carrier, and the Heavy Gunner his five plates', () => {
-    for (const id of ELITE_IDS) {
-      const { c } = fakeBody(id);
-      const slots = [...eliteLook(c)!.plates.keys()].sort();
-      if (id === 'elite_riot') expect(slots).toEqual([]);
-      else if (id === 'elite_brute') expect(slots).toEqual(['abdomen', 'armL', 'armR', 'back', 'front']);
-      else expect(slots, id).toEqual(['front']);
+  it.each(ELITE_IDS)('fits the complete %s shell with a distinct hit index per guard', id => {
+    const { c, bones } = fakeBody(id);
+    const look = eliteLook(c)!;
+    const plates = ENEMIES[id].plates!.map(plate);
+    bindElitePlates({ char: c, plates } as unknown as Enemy);
+    expect([...look.plates.keys()]).toEqual([...shellSlots(id), ...(hasRigidGear(id) ? ['gear'] : [])]);
+    expect(plates.length).toBe(look.plates.size + Number(!!look.helmet));
+    expect(plates.length).toBeLessThan(31); // room for the adaptive visor and a positive cut mask
+    expect(new Set(plates.map(p => p.mesh)).size).toBe(plates.length);
+    for (const [slot, mount] of look.plates) {
+      const index = plates.findIndex(p => p.mesh === mount.mesh);
+      expect(index, slot).toBeGreaterThanOrEqual(0);
+      expect(kitIndex(mount.mesh, '')).toBe(index);
+      expect(plates[index]!.spec.bone, slot).toBe(slot === 'gear' ? B.chest : SHELL[slot][0]);
+      expect(mount.mesh.parent).toBe(bones[mount.bone]);
+      expect(mount.size.every(v => v > 0 && v < c.rig.height), slot).toBe(true);
+      expect(mount.mesh.geometry.attributes.position!.array.every(Number.isFinite)).toBe(true);
     }
   });
 
@@ -339,7 +354,31 @@ describe('the Elite arms', () => {
 describe('what stands clear of an Elite and the rounds that reach it', () => {
   const hit = (): CapsuleHit => ({ point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, bone: 0, region: 'chest' }) as unknown as CapsuleHit;
 
-  it('hangs outline gear on the chest of four roles, and no round stops on it', () => {
+  it('hits the knee, shin and calf independently and leaves a clear shot after removal', () => {
+    const { c, root, bones } = fakeBody('elite_trooper');
+    const plates = ENEMIES.elite_trooper.plates!.map(plate);
+    bindElitePlates({ char: c, plates } as unknown as Enemy);
+    root.updateMatrixWorld(true);
+    const aim = (slot: 'kneeL' | 'shinL' | 'calfL') => {
+      const index = plates.findIndex(p => p.spec.eliteSlot === slot);
+      const target = plates[index]!.mesh;
+      const direction = new THREE.Vector3(0, 0, slot === 'calfL' ? 1 : -1);
+      const from = target.getWorldPosition(new THREE.Vector3()).addScaledVector(direction, -1);
+      const shot = hit();
+      const fire = () => rayKit(bones, c.rig, null, from, direction, 1.07, shot);
+      expect(fire(), slot).toBe(true);
+      expect(shot.surface?.part).toBe(index);
+      target.visible = false;
+      expect(fire(), slot).toBe(false);
+    };
+    aim('kneeL');
+    aim('shinL');
+    aim('calfL');
+    refitElite(c);
+    expect(plates.every(p => p.mesh.visible)).toBe(true);
+  });
+
+  it('lets rounds knock rigid equipment off while passing through the cloth cape', () => {
     const wears: Partial<Record<EliteId, string>> = { elite_sniper: 'eliteRifleCase', elite_gunner: 'eliteRam', elite_warden: 'eliteDripFrame', elite_advisor: 'eliteCape' };
     for (const id of ELITE_IDS) {
       const b = fakeBody(id);
@@ -347,7 +386,11 @@ describe('what stands clear of an Elite and the rounds that reach it', () => {
       expect(gear?.name ?? null, id).toBe(wears[id] ?? null);
       if (!gear) continue;
       expect(gear.parent, id).toBe(b.bones[B.chest]);
-      expect(kitIndex(gear, 'chest'), `${id} is not armour and not him`).toBeUndefined();
+      const plates = ENEMIES[id].plates!.map(plate);
+      bindElitePlates({ char: b.c, plates } as unknown as Enemy);
+      const index = kitIndex(gear, 'chest');
+      if (id === 'elite_advisor') expect(index).toBeUndefined();
+      else expect(plates[index!]!.spec.eliteSlot).toBe('gear');
     }
   });
 
@@ -373,7 +416,7 @@ describe('gear above the helmet crown', () => {
   it.each([
     ['elite_trooper', 'eliteHelmetTrooper', 0.37],
     ['elite_smg', 'eliteHelmetSmg', 0.32],
-  ] as const)('%s registers the helmet but not the mast or crest above it', (id, model, height) => {
+  ] as const)('%s lets the mast or crest take a hit only when fitted as armor', (id, model, height) => {
     const b = fakeBody(id);
     const helmet = eliteLook(b.c)!.helmet!;
     expect(helmet.name).toBe(model);
@@ -391,6 +434,8 @@ describe('gear above the helmet crown', () => {
     };
     expect(shoot(at(0, 0.2))).toBe(true);
     expect(shoot(at(0, height))).toBe(false);
+    bindElitePlates({ char: b.c, plates: [plate(HELMET)] } as unknown as Enemy);
+    expect(shoot(at(0, height))).toBe(true);
   });
 });
 

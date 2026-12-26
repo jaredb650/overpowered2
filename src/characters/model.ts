@@ -5,6 +5,7 @@ import { readModelHeader, type CapRef, type ModelMeta, type SectionName } from '
 
 export interface LoadedModel {
   meta: ModelMeta;
+  eliteShell?: Uint8Array;
   attributes: {
     position: THREE.BufferAttribute;
     normal: THREE.BufferAttribute;
@@ -116,5 +117,5 @@ export function parseModel(buf: ArrayBuffer): LoadedModel {
     capByBone.set(c.bone, c);
     if (chainData) chains.set(c.bone, make(chainData.subarray(c.chainStart, c.chainStart + c.chainCount)));
   }
-  return { meta, attributes, lods, lodsWithCaps, chains, capByBone, indices: lod0, capIndices };
+  return { meta, eliteShell: u8('eliteShell') ?? undefined, attributes, lods, lodsWithCaps, chains, capByBone, indices: lod0, capIndices };
 }

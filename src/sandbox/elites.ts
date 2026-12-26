@@ -6,7 +6,8 @@
  *   &compare=bailiffHeavy,trooper                     others beside him (&fov= to close in on the row)
  *   &demo=idle|walk|run|aim|fire|walkfire|reload|hit|kneel|fold|death
  *   &adapt=coating,extinguisher,flashVisor,visorArmour
- *   &helmets=off&plates=off                           bare heads, carriers gone
+ *   &helmets=off&plates=off                           bare heads, full shell removed
+ *   &stages=1 with only=...                           intact, partly stripped, exposed
  *   &far=1                                            the 30 m read: the line-up seen from 30 m through the game's lens
  *                                                     (`only` too; &fov=6 for a long lens on one man from there)
  *   &sil=1                                            flat black silhouettes on white: what shape alone says
@@ -79,7 +80,8 @@ export default async function elites(params: URLSearchParams): Promise<void> {
   render.scene.add(lines);
 
   const only = params.get('only');
-  const compare = (params.get('compare') ?? '').split(',').filter(Boolean);
+  const stages = only && isEliteId(only) && params.has('stages');
+  const compare = stages ? [only, only] : (params.get('compare') ?? '').split(',').filter(Boolean);
   const ids = only ? [only, ...compare] : [...ORDER];
   await lib.load([...ids]);
 
@@ -99,7 +101,7 @@ export default async function elites(params: URLSearchParams): Promise<void> {
     live.push(c);
     if (!only || compare.length) {
       const el = document.createElement('div');
-      el.textContent = NAMES[id] ?? id;
+      el.textContent = stages ? ['Intact', 'Partly stripped', 'Exposed'][i]! : NAMES[id] ?? id;
       el.style.cssText = 'position:fixed;transform:translate(-50%,0);color:#e8eaee;font:12px/1.2 system-ui,sans-serif;text-align:center;text-shadow:0 1px 2px #000;pointer-events:none;z-index:10;';
       document.body.appendChild(el);
       labels.push({ at: new THREE.Vector3(c.root.position.x, -0.06, 0.4), el });
@@ -109,10 +111,20 @@ export default async function elites(params: URLSearchParams): Promise<void> {
   const kit = () => live.filter(c => isEliteId(c.archetype));
 
   const hidden = { helmets: params.get('helmets') === 'off', plates: params.get('plates') === 'off' };
-  for (const c of kit()) {
+  const stripped = new Set(['front', 'armR', 'forearmR', 'bicepR', 'handR', 'mask', 'outerL', 'thighL', 'kneeL', 'shinL', 'calfL', 'flankR', 'gear']);
+  for (const [i, c] of kit().entries()) {
     const look = eliteLook(c)!;
-    if (hidden.helmets && look.helmet) look.helmet.visible = false;
-    if (hidden.plates) for (const m of look.plates.values()) m.mesh.visible = false;
+    if (stages) {
+      // Leave the sternum and both arm guards visible for the comparison.
+      const anim = c.anim as unknown as HumanoidAnimator;
+      anim.setGrip(null);
+      anim.setCarry(null);
+      for (const mesh of [look.gun, look.shield, look.belt]) if (mesh) mesh.visible = false;
+    }
+    if ((hidden.helmets || (stages && i > 0)) && look.helmet) look.helmet.visible = false;
+    for (const [slot, m] of look.plates) {
+      if (hidden.plates || (stages && (i === 2 || (i === 1 && stripped.has(slot))))) m.mesh.visible = false;
+    }
   }
   const adapt = (list: string[]) => {
     for (const c of kit()) for (const k of ['coating', 'extinguisher', 'flashVisor', 'visorArmour'] as EliteAdaptation[]) setEliteAdaptation(c, k, list.includes(k));
@@ -147,7 +159,7 @@ export default async function elites(params: URLSearchParams): Promise<void> {
     }
     if (compare.length) {
       for (const c of live) c.root.rotation.y = turn;
-      set(Number(params.get('fov') ?? 26), 0, 1.45, Math.max(5.4, total * 1.5), 0, 1.15, 0);
+      set(Number(params.get('fov') ?? 26), 0, 1.45, Math.max(5.4, total * 1.5), 0, stages ? 1.06 : 1.15, 0);
       return;
     }
     // One man alone turns on his own feet too: the light and the backdrop stay where they are.

@@ -5,13 +5,14 @@
  * lights and blocks of role paint; implants, tubes and hardware bolted through ruined skin. Each role is told apart by its
  * outline first (shoulders, back, head, legs, what it carries), and each head is its own ruin.
  *
- * What comes off comes off as on any soldier: the helmets (and the SMG's visor) are props worn on the head, built here
- * and baked in `eliteProps.ts`; the chest carriers are the runtime's own plates (`src/characters/elite/plates.ts`), over
- * the exposed machinery this bake puts under them.
+ * The role sculpt goes into two fields. The inner body gets skin weights, wound surfaces and caps.
+ * The outer field is split into closed rigid pieces by eliteShell.ts. Helmets remain separate props.
  */
 import type { ArchetypeDef } from '../../../src/characters/archetypes';
 import type { Socket } from '../../../src/characters/format';
-import type { Mat, Model } from '../model';
+import { cyborg } from './cyborg';
+import { shells, markShell } from '../eliteShell';
+import { type Mat, Model } from '../model';
 import {
   add, at, blend, capsule, cone, cut, cyl, ellipsoid, frameE, frameY, frameZ, frustum, inter, mix, norm, rbox, scale, sphere,
   spline, sub, torus, tube, type Shape, type V3,
@@ -31,7 +32,12 @@ import { clothedBody } from './soldiers';
 // The shared base
 // ---------------------------------------------------------------------------------------------------------------------
 
+class ShellModel extends Model {
+  constructor(readonly inner: Model) { super(); }
+}
+
 interface Base {
+  inner: Model;
   body: Shape;
   under: Shape;
   sockets: Record<string, Socket>;
@@ -42,17 +48,23 @@ interface Base {
   back(y: number, x?: number): number;
 }
 
-function base(m: Model, sk: Sk, mass: number, o: { handsL?: 'grip' | 'open'; blood?: number } = {}): Base {
-  const { body, sockets } = clothedBody(m, sk, {
+function base(m: ShellModel, sk: Sk, mass: number, o: { handsL?: 'grip' | 'open'; blood?: number } = {}): Base {
+  const { inner } = m;
+  const { body, sockets } = clothedBody(inner, sk, {
     suit: knit(o.blood ?? 0.14), mass, folds: 0.45, glove: leather(0x0e0e11), bootMat: leather(0x0b0b0e), handsL: o.handsL ?? 'grip',
   });
-  const under = m.snapshot();
+  // The stock boot has a steel toe. Here the toe cap belongs to the removable sabaton.
+  for (const s of sides) inner.paint(ellipsoid(sk.p(sk.legBones(s).foot, 0, -0.015, 0.16), [0.08, 0.08, 0.07]), leather(0x16151a));
+  const under = inner.snapshot();
   const W = sk.pos[B.upperArmL]![0] / 0.2;
-  return {
-    body, under, sockets, W,
+  const b: Base = {
+    inner, body, under, sockets, W,
     front: (y, x = 0) => hitOn(under, [x, y, 0.5], [0, 0, -1])[2],
     back: (y, x = 0) => hitOn(under, [x, y, -0.5], [0, 0, 1])[2],
   };
+  cyborg(inner, sk, b, mass);
+  underCarrier(inner, b);
+  return b;
 }
 
 /** The belt, its buckle block and pouches round the hips, and the slab skirt: a groin plate and a tasset on each hip. */
@@ -93,6 +105,7 @@ function belt(m: Model, b: Base, o: { y?: number; pouches?: number; width?: numb
  * body whose carrier comes off shows it).
  */
 function torsoArmour(m: Model, b: Base, o: { size?: number; open?: boolean; belly?: number; backless?: boolean; blood?: number } = {}): void {
+  const start = m.edits.length;
   const q = o.size ?? 1;
   const W = b.W;
   const blood = o.blood ?? 0.22;
@@ -112,10 +125,18 @@ function torsoArmour(m: Model, b: Base, o: { size?: number; open?: boolean; bell
     m.add(slab([0, 1.378, z + 0.05 * q], cap, 0.03 * q, [0, s * 0.3, 0], 0.011), frame, B.chest, { rigid: true });
     stud(m, [s * 0.13 * W, 1.424, z + 0.07 - 0.13 * W * 0.3], B.chest, 0.008);
     // Flank plate under the arm.
+    const flank = m.edits.length;
     m.add(plateBox([s * (0.162 * W + 0.012), 1.258, 0.012], [0.026, 0.088, 0.088 * q], [0, s * 0.25, s * 0.08], 0.017), plate, B.chest, { rigid: true });
     inset(m, [s * (0.162 * W + 0.039), 1.262, 0.03], [0, 1, 0], [s, 0, 0.25], 0.08, 0.0065, 0.5);
+    markShell(m, flank, s > 0 ? 'flankL' : 'flankR');
   }
-  if (!o.open) {
+  if (o.open) {
+    // Raised central strike face bridging the two halves of the carrier.
+    const c = b.front(1.385) + 0.046;
+    m.add(slab([0, 1.385, c], [[-0.092, 0.082], [0.092, 0.082], [0.115, 0.032], [0.07, -0.08], [0, -0.106], [-0.07, -0.08], [-0.115, 0.032]], 0.062, [-0.06, 0, 0], 0.019), plate, B.chest, { rigid: true });
+    m.add(plateBox([0, 1.41, c + 0.033], [0.079, 0.026, 0.012], [-0.06, 0, 0], 0.009), frame, B.chest, { rigid: true });
+    inset(m, [0, 1.41, c + 0.046], [1, 0, 0], [0, 0, 1], 0.1, 0.009, 1);
+  } else {
     // The keel down the sternum, a red dash on it.
     m.add(plateBox([0, 1.385, z + 0.05], [0.028, 0.09, 0.024], [-0.06, 0, 0], 0.012), frame, B.chest, { rigid: true });
     inset(m, [0, 1.392, z + 0.076], [0, 1, 0], [0, 0, 1], 0.078, 0.009, 0.9);
@@ -123,6 +144,7 @@ function torsoArmour(m: Model, b: Base, o: { size?: number; open?: boolean; bell
   // The V under the chest.
   const zl = b.front(1.27) + 0.022;
   m.add(slab([0, 1.266, zl], [[-0.142 * W, 0.046], [0.142 * W, 0.046], [0.092 * W, -0.036], [0, -0.068], [-0.092 * W, -0.036]], 0.052, [0, 0, 0], 0.018), plate, B.chest, { rigid: true });
+  markShell(m, start, 'front');
   // Belly slats, each overlapping the one under it.
   const n = o.belly ?? 3;
   for (let i = 0; i < n; i++) {
@@ -183,7 +205,7 @@ function pauldron(m: Model, sk: Sk, s: Side, o: { size?: number; tiers?: number;
 }
 
 /** The arm below the shoulder: a bicep band, an elbow cup, a heavy layered vambrace and a plated gauntlet. */
-function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?: boolean; bracer?: boolean; line?: boolean; blood?: number; bicep?: boolean; cuff?: number } = {}): void {
+function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?: boolean; bracer?: boolean; line?: boolean; blood?: number; bicep?: boolean | 'bandOnly'; cuff?: number } = {}): void {
   const { upper, fore, hand } = sk.armBones(s);
   const U = sk.pos[upper]!, F = sk.pos[fore]!, H = sk.pos[hand]!;
   const q = o.q ?? 1;
@@ -192,6 +214,8 @@ function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?:
     const bicep = frameY(mix(U, F, 0.64), sub(U, F));
     m.add(at(bicep, cut(cbox([0, 0, 0], [0.07 * q, 0.044, 0.07 * q], 0.03), cyl([0, -0.1, 0], [0, 0.1, 0], 0.046 * q, 0.002))), plate, upper, { rigid: true });
   }
+  // The SMG has no pauldrons. Its bands are the entire upper-arm guard.
+  if (o.bicep !== false && o.bicep !== 'bandOnly') markShell(m, m.edits.length - 1, s > 0 ? 'bicepL' : 'bicepR');
   // Elbow.
   m.add(plateBox([F[0] + s * 0.018, F[1], F[2] - 0.062 * q], [0.046 * q, 0.058 * q, 0.03], [-0.1, 0, s * 0.25], 0.018), gunmetal(0.2), fore, { rigid: true });
   if (o.bracer !== false) {
@@ -257,18 +281,22 @@ function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: 
   const zAt = (p: V3) => hitOn(b.under, [p[0], p[1], 0.5], [0, 0, -1])[2];
   if (o.thigh !== false) {
     const c = mix(T, K, 0.46);
-    const z = zAt(c);
-    m.add(slab([c[0] + s * 0.012, c[1] - 0.012, z + 0.016], [[-0.074 * q, 0.13], [0.09 * q, 0.14], [0.08 * q, -0.082], [0.026, -0.14], [-0.064 * q, -0.095]], 0.05, [0.02, s * 0.2, 0], 0.019), plate, thigh, { rigid: true });
+    const z = zAt(c) + 0.014;
+    m.add(slab([c[0] + s * 0.012, c[1] - 0.012, z + 0.016], [[-0.083 * q, 0.14], [0.096 * q, 0.15], [0.09 * q, -0.107], [0.026, -0.15], [-0.074 * q, -0.12]], 0.05, [0.02, s * 0.2, 0], 0.019), plate, thigh, { rigid: true });
     m.add(slab([c[0] + s * 0.018, c[1] - 0.002, z + 0.046], [[-0.038 * q, 0.092], [0.05 * q, 0.102], [0.032, -0.086], [-0.03, -0.064]], 0.026, [0.02, s * 0.2, 0], 0.01), gunmetal(0.15), thigh, { rigid: true });
+    const outer = m.edits.length;
     const ox = outerThigh(b, sk, s, c[1]);
     m.add(plateBox([ox + s * 0.018, c[1] + 0.006, -0.002], [0.03, 0.138, 0.072 * q], [0, 0, s * 0.06], 0.02), plate, thigh, { rigid: true });
     if (o.line !== false) inset(m, [ox + s * 0.049, c[1] - 0.004, 0.012], [0, 1, 0], [s, 0, 0], 0.12, 0.008, 0.7);
+    markShell(m, outer, s > 0 ? 'outerL' : 'outerR');
     m.add(padOn(b.under, 0.012, rbox(mix(T, K, 0.66), [0.13, 0.011, 0.16], 0.002), 0.002), strapMat(), thigh);
   }
+  const knee = m.edits.length;
   // Knee.
   const zk = zAt(K);
   m.add(slab([K[0] + s * 0.004, K[1] + 0.006, zk + 0.026], ngon(6, 0.08 * q, 0.098 * q), 0.064, [0, 0, 0], 0.024), o.knee ? carbon(0.18, o.knee) : plate, shin, { rigid: true });
   m.add(slab([K[0] + s * 0.004, K[1] + 0.006, zk + 0.064], ngon(6, 0.042 * q, 0.052 * q), 0.022, [0, 0, 0], 0.008), gunmetal(0.3), shin, { rigid: true });
+  markShell(m, knee, s > 0 ? 'kneeL' : 'kneeR');
   if (o.shin !== false) {
     const c = mix(K, A, 0.47);
     const z = zAt(c);
@@ -280,6 +308,7 @@ function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: 
     // Calf wrap: a back plate and a strap.
     const zb = hitOn(b.under, [c[0], c[1] + 0.04, -0.5], [0, 0, 1])[2];
     m.add(plateBox([c[0], c[1] + 0.036, zb - 0.01], [0.052 * q, 0.088, 0.024], [0.05, 0, 0], 0.016), plate, shin, { rigid: true });
+    markShell(m, m.edits.length - 1, s > 0 ? 'calfL' : 'calfR');
   }
   // Ankle cuff.
   m.add(cut(cbox([A[0], A[1] + 0.136, -0.004], [0.088 * q, 0.044, 0.096 * q], 0.034), cyl([A[0], A[1], -0.006], [A[0], A[1] + 0.3, -0.006], 0.05, 0.002)), plate, shin, { rigid: true });
@@ -304,12 +333,14 @@ function collar(m: Model, sk: Sk, o: { r?: number; h?: number; flare?: number; y
   // The front is cut down for the chin; an open collar has the front face out altogether.
   ring = cut(ring, rbox([0, h, r + 0.02], [r * 0.7, h * ((o.open ?? 0) > 0 ? 1.7 : 0.9), 0.07], 0.012), 0.004);
   m.add(at(frameE([0, y, -0.008], tilt * 0.8, 0, 0), ring), mat, B.chest, { rigid: true });
+  markShell(m, m.edits.length - 1, 'collar');
 }
 
 /** Shoulder straps with a buckle each, over everything under them. */
 function harness(m: Model, b: Base, o: { x?: number } = {}): void {
   const W = b.W;
-  const snap = m.snapshot();
+  const snap = blend(0.002, b.under, m.snapshot());
+  const straps = m.edits.length;
   for (const s of sides) {
     const x = s * (o.x ?? 0.108) * W;
     const front = hitOn(snap, [x, 1.46, 0.5], [0, 0, -1]);
@@ -322,6 +353,7 @@ function harness(m: Model, b: Base, o: { x?: number } = {}): void {
     ], 0.04, 0.017, [0, 0, 1]), strapMat(), B.chest);
     buckle(m, add(front, [0, -0.006, 0.014]), [-0.25, 0, 0], B.chest);
   }
+  markShell(m, straps, 'front');
 }
 
 /** A box of electronics for a back: vents, a status line, lugs. */
@@ -395,8 +427,10 @@ function teeth(m: Model, P: P3, o: { y?: number; z?: number; w?: number; n?: num
 }
 
 /** Gas mask and goggles: the Rifleman. A cheek bared and stitched, a hose into the collar. */
-function headRespirator(m: Model, sk: Sk): void {
-  const P = skull(m, sk);
+function headRespirator(m: Model, inner: Model, sk: Sk): void {
+  const P = skull(inner, sk);
+  teeth(inner, P, { y: 0.021, z: 0.088, gape: 0.004 });
+  for (const s of sides) lens(inner, P(s * 0.033, 0.09, 0.089), [s * 0.16, 0, 1], 0.013);
   const frame = carbon(0.2);
   // Goggle frame: one dark angular band.
   m.add(slab(P(0, 0.092, 0.092), [[-0.078, 0.014], [-0.03, 0.026], [0, 0.012], [0.03, 0.026], [0.078, 0.014], [0.062, -0.022], [0.018, -0.02], [0, -0.006], [-0.018, -0.02], [-0.062, -0.022]], 0.024, [0, 0, 0], 0.007), frame, B.head, { rigid: true });
@@ -411,35 +445,35 @@ function headRespirator(m: Model, sk: Sk): void {
     m.add(cbox(P(s * 0.082, 0.075, 0.02), [0.014, 0.03, 0.026], 0.008), gunmetal(0.2), B.head, { rigid: true });
   }
   // The right cheek is bare, split and stitched.
-  m.paint(ellipsoid(P(-0.055, 0.045, 0.075), [0.03, 0.032, 0.03]), ruin(1), 0.006);
-  stitches(m, P(-0.066, 0.07, 0.066), P(-0.048, 0.018, 0.084), [-0.6, 0, 0.8], B.head, 5, 0.009);
+  inner.paint(ellipsoid(P(-0.055, 0.045, 0.075), [0.03, 0.032, 0.03]), ruin(1), 0.006);
+  stitches(inner, P(-0.066, 0.07, 0.066), P(-0.048, 0.018, 0.084), [-0.6, 0, 0.8], B.head, 5, 0.009);
   cable(m, [P(0.012, -0.012, 0.13), P(0.05, -0.058, 0.108), P(0.085, -0.095, 0.05), P(0.09, -0.12, -0.01)], B.neck, 0.014);
   bloodLine(m, [P(-0.07, 0.02, 0.04), P(-0.092, -0.035, 0.036), P(-0.088, -0.095, 0.03), P(-0.07, -0.13, 0.02)], B.neck, 0.0105);
 }
 
 /** Rebuilt steel jaw, both rows of teeth bared: the Breacher. */
-function headJaw(m: Model, sk: Sk): void {
+function headJaw(m: Model, shell: Model, sk: Sk): void {
   const P = skull(m, sk, { gaunt: 0.8 });
   teeth(m, P, { y: 0.024, w: 0.043, n: 8, gape: 0.006 });
   const jaw = gunmetal(0.55);
-  m.add(tube(spline([P(-0.072, 0.058, 0.012), P(-0.062, 0.004, 0.058), P(-0.032, -0.02, 0.09), P(0, -0.027, 0.1), P(0.032, -0.02, 0.09), P(0.062, 0.004, 0.058), P(0.072, 0.058, 0.012)], 30), 0.0105), jaw, B.head);
-  m.add(plateBox(P(0, -0.024, 0.098), [0.026, 0.017, 0.016], [-0.2, 0, 0], 0.008), carbon(0.4), B.head, { rigid: true });
+  shell.add(tube(spline([P(-0.072, 0.058, 0.012), P(-0.062, 0.004, 0.058), P(-0.032, -0.02, 0.09), P(0, -0.027, 0.1), P(0.032, -0.02, 0.09), P(0.062, 0.004, 0.058), P(0.072, 0.058, 0.012)], 30), 0.0105), jaw, B.head);
+  shell.add(plateBox(P(0, -0.024, 0.098), [0.026, 0.017, 0.016], [-0.2, 0, 0], 0.008), carbon(0.4), B.head, { rigid: true });
   for (const s of sides) {
-    m.add(cyl(P(s * 0.066, 0.052, 0.012), P(s * 0.09, 0.052, 0.012), 0.017, 0.004), steel, B.head, { rigid: true });
-    stud(m, P(s * 0.092, 0.052, 0.012), B.head, 0.006);
-    piston(m, P(s * 0.078, 0.046, 0.02), P(s * 0.04, -0.012, 0.086), B.head, 0.006);
+    shell.add(cyl(P(s * 0.066, 0.052, 0.012), P(s * 0.09, 0.052, 0.012), 0.017, 0.004), steel, B.head, { rigid: true });
+    stud(shell, P(s * 0.092, 0.052, 0.012), B.head, 0.006);
+    piston(shell, P(s * 0.078, 0.046, 0.02), P(s * 0.04, -0.012, 0.086), B.head, 0.006);
   }
   // One eye a great bolted lens, the other a slit; a brow plate stapled over both.
   lens(m, P(0.036, 0.09, 0.098), [0.18, 0, 1], 0.019);
   eyeSlit(m, P, -1, 0.1, { w: 0.016, h: 0.0062, tilt: 0.28 });
-  m.add(slab(P(0, 0.122, 0.084), [[-0.07, -0.006], [-0.014, -0.016], [0.014, -0.016], [0.07, -0.006], [0.056, 0.02], [-0.056, 0.02]], 0.024, [-0.15, 0, 0], 0.006), carbon(0.35), B.head, { rigid: true });
+  shell.add(slab(P(0, 0.122, 0.084), [[-0.07, -0.006], [-0.014, -0.016], [0.014, -0.016], [0.07, -0.006], [0.056, 0.02], [-0.056, 0.02]], 0.024, [-0.15, 0, 0], 0.006), carbon(0.35), B.head, { rigid: true });
   stitches(m, P(-0.062, 0.078, 0.07), P(-0.03, 0.045, 0.095), [-0.5, 0, 0.86], B.head, 4, 0.0085);
   bloodLine(m, [P(0.07, 0.03, 0.02), P(0.098, -0.03, 0.025), P(0.094, -0.09, 0.02), P(0.075, -0.13, 0.012)], B.neck, 0.0115);
   m.paint(sphere(P(0, -0.04, 0.07), 0.035), raw, 0.02);
 }
 
 /** Mouth sewn shut, both eyes replaced by bolted lenses, a plate screwed over half the scalp: the SMG trooper. */
-function headSewn(m: Model, sk: Sk): void {
+function headSewn(m: Model, shell: Model, sk: Sk): void {
   const P = skull(m, sk, { hood: false, gaunt: 1.2 });
   for (const s of sides) lens(m, P(s * 0.034, 0.091, 0.092), [s * 0.2, 0, 1], 0.0145);
   // The mouth: a puckered line and crude cross-stitches through both lips.
@@ -454,7 +488,7 @@ function headSewn(m: Model, sk: Sk): void {
   stitches(m, P(0.046, 0.062, 0.08), P(0.062, 0.012, 0.052), [0.75, 0, 0.66], B.head, 5, 0.0085);
   stitches(m, P(-0.02, 0.17, 0.055), P(-0.056, 0.115, 0.07), [-0.35, 0.5, 0.8], B.head, 6, 0.009);
   // Scalp plate and ports.
-  m.add(inter(ellipsoid(P(0, 0.108, -0.008), [0.09, 0.102, 0.106]), cbox(P(0.052, 0.15, -0.015), [0.052, 0.055, 0.075], 0.016)), gunmetal(0.5), B.head, { rigid: true });
+  shell.add(inter(ellipsoid(P(0, 0.108, -0.008), [0.09, 0.102, 0.106]), cbox(P(0.052, 0.15, -0.015), [0.052, 0.055, 0.075], 0.016)), gunmetal(0.5), B.head, { rigid: true });
   port(m, P(0.078, 0.14, -0.015), [1, 0.4, 0], B.head, 0.017, true);
   port(m, P(-0.082, 0.1, -0.02), [-1, 0.1, -0.1], B.head, 0.015, true);
   port(m, P(0, 0.17, -0.07), [0, 0.6, -0.8], B.head, 0.016, true);
@@ -464,8 +498,10 @@ function headSewn(m: Model, sk: Sk): void {
 }
 
 /** A faceted full mask with one half broken away over a ruined eye: the machine gunner. */
-function headMask(m: Model, sk: Sk): void {
-  const P = skull(m, sk);
+function headMask(m: Model, inner: Model, sk: Sk): void {
+  const P = skull(inner, sk);
+  teeth(inner, P, { y: 0.021, z: 0.088, gape: 0.004 });
+  for (const s of sides) lens(inner, P(s * 0.033, 0.09, 0.089), [s * 0.16, 0, 1], 0.013);
   const mask = carbon(0.3);
   // The left half of the face plate (+x), whole.
   m.add(slab(P(0.034, 0.065, 0.098), [[-0.034, 0.062], [0.028, 0.066], [0.046, 0.018], [0.034, -0.044], [-0.034, -0.066]], 0.026, [0, 0.36, 0], 0.01), mask, B.head, { rigid: true });
@@ -475,10 +511,10 @@ function headMask(m: Model, sk: Sk): void {
   m.add(plateBox(P(0, 0.125, 0.092), [0.062, 0.014, 0.018], [-0.2, 0, 0], 0.006), mask, B.head, { rigid: true });
   eyeSlit(m, P, 1, 0.116, { w: 0.021, h: 0.0055, y: 0.092, tilt: 0.14 });
   // The ruined eye behind the break.
-  bared(m, ellipsoid(P(-0.038, 0.083, 0.08), [0.027, 0.028, 0.024]), B.head, torus(P(-0.038, 0.088, 0.09), [-0.2, 0, 1], 0.024, 0.0065));
-  m.add(sphere(P(-0.036, 0.09, 0.094), 0.0125), ruin(1), B.head);
-  m.add(sphere(P(-0.036, 0.09, 0.104), 0.0062), redGlow(1), B.head, { rigid: true });
-  stitches(m, P(-0.062, 0.12, 0.062), P(-0.05, 0.045, 0.09), [-0.55, 0, 0.84], B.head, 5, 0.0085);
+  bared(inner, ellipsoid(P(-0.038, 0.083, 0.08), [0.027, 0.028, 0.024]), B.head, torus(P(-0.038, 0.088, 0.09), [-0.2, 0, 1], 0.024, 0.0065));
+  inner.add(sphere(P(-0.036, 0.09, 0.094), 0.0125), ruin(1), B.head);
+  inner.add(sphere(P(-0.036, 0.09, 0.104), 0.0062), redGlow(1), B.head, { rigid: true });
+  stitches(inner, P(-0.062, 0.12, 0.062), P(-0.05, 0.045, 0.09), [-0.55, 0, 0.84], B.head, 5, 0.0085);
   for (let i = 0; i < 4; i++) m.cut(cbox(P(0.008 - i * 0.016, 0.012, 0.114), [0.0035, 0.018, 0.012], 0.001), { mat: rubber, detail: true });
   for (const s of sides) m.add(cyl(P(s * 0.07, 0.07, 0.01), P(s * 0.098, 0.07, 0.01), 0.026, 0.006), gunmetal(0.2), B.head, { rigid: true });
   cable(m, [P(0.04, -0.01, 0.1), P(0.082, -0.05, 0.07), P(0.1, -0.11, 0.0), P(0.08, -0.14, -0.06)], B.neck, 0.0125);
@@ -506,12 +542,12 @@ function headOptic(m: Model, sk: Sk): void {
 }
 
 /** Shaved, seamed skull bristling with ports, a surgical half-mask and a triage optic: the Corpsman. */
-function headTriage(m: Model, sk: Sk): void {
+function headTriage(m: Model, shell: Model, sk: Sk): void {
   const P = skull(m, sk, { hood: false, gaunt: 0.7 });
   for (const s of sides) eyeSlit(m, P, s, 0.098, { w: 0.015, h: 0.006, tilt: 0.06 });
-  m.add(slab(P(0, 0.034, 0.096), [[-0.056, 0.03], [0, 0.042], [0.056, 0.03], [0.04, -0.034], [0, -0.048], [-0.04, -0.034]], 0.032, [0.06, 0, 0], 0.012), carbon(0.4), B.head, { rigid: true });
-  inset(m, P(0, 0.016, 0.114), [1, 0, 0], [0, 0, 1], 0.045, 0.006, 0.7);
-  inset(m, P(0, 0.016, 0.115), [0, 1, 0], [0, 0, 1], 0.036, 0.006, 0.7);
+  shell.add(slab(P(0, 0.034, 0.096), [[-0.056, 0.03], [0, 0.042], [0.056, 0.03], [0.04, -0.034], [0, -0.048], [-0.04, -0.034]], 0.032, [0.06, 0, 0], 0.012), carbon(0.4), B.head, { rigid: true });
+  inset(shell, P(0, 0.016, 0.114), [1, 0, 0], [0, 0, 1], 0.045, 0.006, 0.7);
+  inset(shell, P(0, 0.016, 0.115), [0, 1, 0], [0, 0, 1], 0.036, 0.006, 0.7);
   stitches(m, P(0, 0.2, 0.01), P(0, 0.135, 0.09), [0, 0.6, 0.8], B.head, 7, 0.01);
   stitches(m, P(-0.03, 0.185, 0.03), P(-0.08, 0.12, 0.04), [-0.7, 0.5, 0.5], B.head, 5, 0.009);
   port(m, P(0.052, 0.175, -0.02), [0.55, 0.8, -0.15], B.head, 0.015, true);
@@ -524,7 +560,7 @@ function headTriage(m: Model, sk: Sk): void {
 }
 
 /** A face held together with steel braces, for the man under a closed helm: the Bulwark, the Ordnance man, the Pyrotech. */
-function headBraced(m: Model, sk: Sk, kind: 'brace' | 'ranger' | 'burnt'): void {
+function headBraced(m: Model, shell: Model, sk: Sk, kind: 'brace' | 'ranger' | 'burnt'): void {
   const P = skull(m, sk, { gaunt: 0.6 });
   if (kind === 'ranger') {
     lens(m, P(-0.036, 0.09, 0.098), [-0.15, 0, 1], 0.0205);
@@ -534,13 +570,13 @@ function headBraced(m: Model, sk: Sk, kind: 'brace' | 'ranger' | 'burnt'): void 
   }
   if (kind === 'burnt') {
     m.paint(sphere(P(0, 0.04, 0.07), 0.09), { albedo: [0.19, 0.09, 0.075], rough: 0.4, detail: 0, paint: (x, y, z, o) => bloodOn(o, x, y, z, 0.8) }, 0.02);
-    m.add(cyl(P(0, 0.016, 0.092), P(0, 0.006, 0.128), 0.026, 0.005), gunmetal(0.3), B.head, { rigid: true });
+    shell.add(cyl(P(0, 0.016, 0.092), P(0, 0.006, 0.128), 0.026, 0.005), gunmetal(0.3), B.head, { rigid: true });
     teeth(m, P, { y: 0.045, z: 0.09, w: 0.03, n: 6, gape: 0.002 });
   } else {
     teeth(m, P, { y: 0.024, w: 0.034, n: 7, gape: 0.002 });
     for (const s of sides) {
-      m.add(band(spline([P(s * 0.072, 0.115, 0.03), P(s * 0.066, 0.06, 0.082), P(s * 0.03, -0.01, 0.098), P(0, -0.02, 0.098)], 16), 0.015, 0.007, [s, 0, 0.6]), gunmetal(0.35), B.head);
-      stud(m, P(s * 0.071, 0.07, 0.08), B.head, 0.0052);
+      shell.add(band(spline([P(s * 0.072, 0.115, 0.03), P(s * 0.066, 0.06, 0.082), P(s * 0.03, -0.01, 0.098), P(0, -0.02, 0.098)], 16), 0.015, 0.007, [s, 0, 0.6]), gunmetal(0.35), B.head);
+      stud(shell, P(s * 0.071, 0.07, 0.08), B.head, 0.0052);
     }
     stitches(m, P(0.026, 0.065, 0.1), P(0.055, 0.02, 0.082), [0.45, 0, 0.9], B.head, 4, 0.0085);
   }
@@ -549,8 +585,10 @@ function headBraced(m: Model, sk: Sk, kind: 'brace' | 'ranger' | 'burnt'): void 
 }
 
 /** A heavy toothed muzzle bolted over what was his lower face: the Heavy Gunner. */
-function headMaw(m: Model, sk: Sk): void {
-  const P = skull(m, sk, { gaunt: 0.2 });
+function headMaw(m: Model, inner: Model, sk: Sk): void {
+  const P = skull(inner, sk, { gaunt: 0.2 });
+  teeth(inner, P, { y: 0.021, z: 0.088, gape: 0.004 });
+  for (const s of sides) lens(inner, P(s * 0.033, 0.09, 0.089), [s * 0.16, 0, 1], 0.013);
   for (const s of sides) eyeSlit(m, P, s, 0.099, { w: 0.019, h: 0.0072, tilt: 0.3, y: 0.092 });
   m.add(slab(P(0, 0.126, 0.085), [[-0.082, -0.012], [-0.012, -0.022], [0.012, -0.022], [0.082, -0.012], [0.062, 0.022], [-0.062, 0.022]], 0.036, [-0.18, 0, 0], 0.008), carbon(0.4), B.head, { rigid: true });
   const maw = cut(
@@ -576,7 +614,7 @@ function headMaw(m: Model, sk: Sk): void {
 }
 
 /** The Advisor: a lens cluster where an eye and a cheek were, a wire cage on a bared jaw, tubes into the neck. */
-function headAdvisor(m: Model, sk: Sk): void {
+function headAdvisor(m: Model, shell: Model, sk: Sk): void {
   const P = skull(m, sk, { hood: false, gaunt: 0.9 });
   // His right eye (-x) still his own, burning red.
   m.add(capsule(P(-0.05, 0.105, 0.088), P(-0.016, 0.099, 0.098), 0.0095), ruin(0.7), B.head, { k: 0.008 });
@@ -593,12 +631,12 @@ function headAdvisor(m: Model, sk: Sk): void {
   // Cage: two steel wires from temple to chin each side, a chin block.
   for (const s of sides) {
     for (let i = 0; i < 2; i++) {
-      m.add(tube(spline([P(s * (0.078 - i * 0.002), 0.075 - i * 0.032, 0.025), P(s * 0.068, 0.038 - i * 0.034, 0.078), P(s * 0.03, 0.002 - i * 0.026, 0.105), P(0, -0.004 - i * 0.024, 0.108)], 18), 0.0036), steel, B.head);
+      shell.add(tube(spline([P(s * (0.078 - i * 0.002), 0.075 - i * 0.032, 0.025), P(s * 0.068, 0.038 - i * 0.034, 0.078), P(s * 0.03, 0.002 - i * 0.026, 0.105), P(0, -0.004 - i * 0.024, 0.108)], 18), 0.0036), steel, B.head);
     }
-    m.add(cbox(P(s * 0.074, 0.055, 0.032), [0.01, 0.034, 0.013], 0.005), gunmetal(0.4), B.head, { rigid: true });
-    stud(m, P(s * 0.084, 0.07, 0.032), B.head, 0.0046);
+    shell.add(cbox(P(s * 0.074, 0.055, 0.032), [0.01, 0.034, 0.013], 0.005), gunmetal(0.4), B.head, { rigid: true });
+    stud(shell, P(s * 0.084, 0.07, 0.032), B.head, 0.0046);
   }
-  m.add(cbox(P(0, -0.027, 0.098), [0.034, 0.011, 0.016], 0.006), gunmetal(0.5), B.head, { rigid: true });
+  shell.add(cbox(P(0, -0.027, 0.098), [0.034, 0.011, 0.016], 0.006), gunmetal(0.5), B.head, { rigid: true });
   stitches(m, P(-0.03, 0.17, 0.062), P(-0.062, 0.1, 0.07), [-0.5, 0.35, 0.8], B.head, 6, 0.009);
   stitches(m, P(0.05, 0.045, 0.085), P(0.022, -0.012, 0.09), [0.4, 0, 0.9], B.head, 5, 0.0085);
   port(m, P(0.086, 0.12, -0.015), [1, 0.25, 0], B.head, 0.016, true);
@@ -856,10 +894,9 @@ export function eliteHelmAdvisor(m: Model, sk: Sk): void {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Rifleman: the base soldier of the faction. Gas mask, sensor-block helmet, relay pack and antenna. */
-export function elite_trooper(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_trooper(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 1.04);
   torsoArmour(m, b, { open: true });
-  underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b);
   for (const s of sides) {
@@ -867,36 +904,35 @@ export function elite_trooper(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
     armArmour(m, b, sk, s, { piston: s < 0, bicep: s < 0 });
     legArmour(m, b, sk, s);
   }
-  ruinedArm(m, sk, 1, 1.0);
+  ruinedArm(b.inner, sk, 1, 1.0);
   collar(m, sk, { r: 0.1, h: 0.032 });
   const zb = b.back(1.36) - 0.07;
   relayPack(m, [0, 1.36, zb], [0.092, 0.1, 0.046]);
   whip(m, [0.07, 1.45, zb - 0.01], [0.09, 1.84, zb - 0.07], B.chest);
   bloodLine(m, [[-0.075, 1.4, zb], [-0.11, 1.5, zb + 0.05], [-0.085, 1.56, -0.03], [-0.062, 1.565, 0.03]], B.chest, 0.012);
   cable(m, [[0.05, 1.28, zb], [0.12, 1.2, zb + 0.03], [0.17, 1.2, -0.03], [0.13, 1.27, 0.07]], B.chest, 0.012);
-  headRespirator(m, sk);
+  headRespirator(m, b.inner, sk);
   return b.sockets;
 }
 
 /** SMG trooper: the lightest. Stripped legs with bare struts, one bare ruined arm, a squared visor cap. */
-export function elite_smg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_smg(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 0.86);
   torsoArmour(m, b, { size: 0.84, open: true, belly: 2, blood: 0.3 });
-  underCarrier(m, b, { y: 1.375 });
   belt(m, b, { pouches: 1, tassets: false });
   harness(m, b);
   // No shoulder plate on either side (his outline: narrow, bare). The right is ruined meat with a port in it and pistons down it.
   const { upper, fore } = sk.armBones(-1);
   const U = sk.pos[upper]!, F = sk.pos[fore]!;
-  bared(m, cone(add(U, [-0.005, -0.012, 0]), mix(U, F, 0.7), 0.062, 0.043), upper, torus(mix(U, F, 0.72), norm(sub(F, U)), 0.04, 0.008));
-  bared(m, sphere(add(U, [-0.012, 0.006, 0]), 0.064), upper);
-  port(m, add(U, [-0.066, 0.016, 0.008]), [-1, 0.45, 0.1], upper, 0.022, true);
-  stitches(m, add(U, [-0.052, -0.02, 0.046]), add(mix(U, F, 0.62), [-0.034, 0, 0.032]), [-0.6, 0.1, 0.8], upper, 7, 0.012);
-  piston(m, add(U, [-0.06, -0.03, -0.045]), add(mix(U, F, 0.92), [-0.05, 0, -0.04]), upper, 0.01);
-  bloodLine(m, [add(U, [-0.075, 0.025, 0.008]), add(U, [-0.06, 0.09, -0.04])], upper, 0.011, [true, false]);
-  bloodLine(m, [add(U, [-0.06, 0.09, -0.04]), [-0.08, 1.56, -0.08], [-0.04, 1.5, -0.13]], B.chest, 0.011, [false, true]);
-  armArmour(m, b, sk, 1, { q: 0.74, cuff: 0xd12a29 });
-  armArmour(m, b, sk, -1, { q: 0.7, piston: true, cuff: 0xd12a29 });
+  bared(b.inner, cone(add(U, [-0.005, -0.012, 0]), mix(U, F, 0.7), 0.062, 0.043), upper, torus(mix(U, F, 0.72), norm(sub(F, U)), 0.04, 0.008));
+  bared(b.inner, sphere(add(U, [-0.012, 0.006, 0]), 0.064), upper);
+  port(b.inner, add(U, [-0.066, 0.016, 0.008]), [-1, 0.45, 0.1], upper, 0.022, true);
+  stitches(b.inner, add(U, [-0.052, -0.02, 0.046]), add(mix(U, F, 0.62), [-0.034, 0, 0.032]), [-0.6, 0.1, 0.8], upper, 7, 0.012);
+  piston(b.inner, add(U, [-0.06, -0.03, -0.045]), add(mix(U, F, 0.92), [-0.05, 0, -0.04]), upper, 0.01);
+  bloodLine(b.inner, [add(U, [-0.075, 0.025, 0.008]), add(U, [-0.06, 0.09, -0.04])], upper, 0.011, [true, false]);
+  bloodLine(b.inner, [add(U, [-0.06, 0.09, -0.04]), [-0.08, 1.56, -0.08], [-0.04, 1.5, -0.13]], B.chest, 0.011, [false, true]);
+  armArmour(m, b, sk, 1, { q: 0.74, bicep: 'bandOnly', cuff: 0xd12a29 });
+  armArmour(m, b, sk, -1, { q: 0.7, bicep: 'bandOnly', piston: true, cuff: 0xd12a29 });
   for (const s of sides) {
     // No thigh plate and a short shin: knee pads, bare hydraulic struts down the calf, crimson cables behind the knee.
     legArmour(m, b, sk, s, { q: 0.66, thigh: false, shin: false });
@@ -919,15 +955,14 @@ export function elite_smg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   relayPack(m, [0, 1.38, zb], [0.062, 0.07, 0.026], { lines: 2 });
   cable(m, [[-0.04, 1.42, zb], [-0.06, 1.52, zb + 0.02], [-0.035, 1.58, -0.07]], B.chest, 0.01);
   cable(m, [[0.04, 1.42, zb], [0.06, 1.52, zb + 0.02], [0.035, 1.58, -0.07]], B.chest, 0.01);
-  headSewn(m, sk);
+  headSewn(b.inner, m, sk);
   return b.sockets;
 }
 
 /** Light machine gunner: a wide flat helmet, a broken full mask, a feed brace over the right shoulder, a coolant line. */
-export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_lmg(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 1.14);
   torsoArmour(m, b, { size: 1.04, open: true });
-  underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b);
   // Counterweight to the low left box: one tall, canted shoulder with a ribbed brass face.
@@ -946,7 +981,7 @@ export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
     armArmour(m, b, sk, s, { q: 1.08, bicep: s < 0 });
     legArmour(m, b, sk, s, { q: 1.08 });
   }
-  ruinedArm(m, sk, 1, 1.08);
+  ruinedArm(b.inner, sk, 1, 1.08);
   collar(m, sk, { r: 0.108, h: 0.034 });
   // The right-shoulder feed brace: a bolted rail from back box over the shoulder, red-lit.
   const U = sk.pos[B.upperArmR]!;
@@ -980,7 +1015,7 @@ export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   port(m, [-0.185, 1.22, 0.04], [-1, 0, 0.35], B.chest, 0.022, true);
   bloodLine(m, [[-0.2, 1.22, 0.046], [-0.24, 1.16, 0.09], [-0.18, 1.12, 0.17], [-0.1, 1.16, 0.19]], B.chest, 0.014);
   cable(m, [[-0.1, 1.36, zb], [-0.2, 1.3, zb + 0.05], [-0.21, 1.23, 0.0], [-0.19, 1.22, 0.04]], B.chest, 0.014);
-  headMask(m, sk);
+  headMask(m, b.inner, sk);
   return b.sockets;
 }
 
@@ -1009,10 +1044,9 @@ function blastCollar(m: Model): void {
 }
 
 /** Breacher: huge shoulders in a bomb-suit collar, a ram across his back, a rack of shells, the steel jaw. */
-export function elite_gunner(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_gunner(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 1.22, { blood: 0.3 });
   torsoArmour(m, b, { size: 1.12, open: true, blood: 0.42 });
-  underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b, { x: 0.12 });
   for (const s of sides) {
@@ -1033,8 +1067,10 @@ export function elite_gunner(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     armArmour(m, b, sk, s, { q: 1.18, piston: true, blood: 0.4, bicep: s < 0 });
     legArmour(m, b, sk, s, { q: 1.16, knee: 0x9e171b });
   }
-  ruinedArm(m, sk, 1, 1.18, { tube: false });
+  ruinedArm(b.inner, sk, 1, 1.18, { tube: false });
+  const blast = m.edits.length;
   blastCollar(m);
+  markShell(m, blast, 'collar');
   // The shell rack: a red-lined rail of stubby shells slung across the belly.
   const y = 1.155, z = b.front(y) + 0.045;
   m.add(plateBox([0, y - 0.03, z - 0.016], [0.15 * b.W, 0.012, 0.016], [0, 0, 0.1], 0.005), gunmetal(0.3), B.spine, { rigid: true });
@@ -1053,21 +1089,23 @@ export function elite_gunner(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     inset(m, [s * 0.055, 1.31, zb - 0.07], [0, 1, 0], [0, 0, -1], 0.1, 0.007, 0.8);
     cable(m, [[s * 0.055, 1.43, zb - 0.03], [s * 0.1, 1.55, zb + 0.03], [s * 0.09, 1.58, -0.02], [s * 0.065, 1.56, 0.05]], B.chest, 0.016);
   }
-  headJaw(m, sk);
+  headJaw(b.inner, m, sk);
   return b.sockets;
 }
 
 /** Heavy gunner: a walking bunker. A gorget that swallows the neck, slat skirt, forearm slabs, spine cables. */
-export function elite_brute(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_brute(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 1.5, { blood: 0.3 });
   const plate = carbon(0.36);
   torsoArmour(m, b, { size: 1.4, belly: 3, blood: 0.42 });
+  const breast = m.edits.length;
   // A second, bigger breast slab over the first.
   const z = b.front(1.38) + 0.062;
   m.add(slab([0, 1.375, z], [[-0.17, 0.07], [-0.09, 0.115], [0.09, 0.115], [0.17, 0.07], [0.13, -0.04], [0.06, -0.085], [-0.06, -0.085], [-0.13, -0.04]], 0.05, [-0.08, 0, 0], 0.018), plate, B.chest, { rigid: true });
   inset(m, [-0.075, 1.4, z + 0.027], [1, -0.28, 0], [0, 0, 1], 0.07, 0.01, 1);
   inset(m, [0.075, 1.4, z + 0.027], [1, 0.28, 0], [0, 0, 1], 0.07, 0.01, 1);
   for (const [x, y] of [[-0.13, 1.45], [0.13, 1.45], [-0.09, 1.31], [0.09, 1.31]] as const) stud(m, [x, y, z + 0.027], B.chest, 0.011);
+  markShell(m, breast, 'front');
   belt(m, b, { pouches: 2, y: 1.0, tassets: false });
   harness(m, b, { x: 0.15 });
   for (const s of sides) {
@@ -1086,7 +1124,7 @@ export function elite_brute(m: Model, sk: Sk, _def: ArchetypeDef): Record<string
     }
     for (let i = -1; i <= 1; i++) inset(m, roof(0.286, i * 0.044 - 0.015, 0), [0, 0, 1], [s, -0.08, 0], 0.178, 0.013, 0.72);
     armArmour(m, b, sk, s, { q: 1.5, piston: true, blood: 0.4, bicep: s < 0 });
-    if (s > 0) ruinedArm(m, sk, s, 1.45);
+    if (s > 0) ruinedArm(b.inner, sk, s, 1.45);
     legArmour(m, b, sk, s, { q: 1.45 });
     // Slab forearms: the big gauntlet block of the concept.
     const { fore, hand } = sk.armBones(s);
@@ -1110,25 +1148,25 @@ export function elite_brute(m: Model, sk: Sk, _def: ArchetypeDef): Record<string
   collar(m, sk, { r: 0.138, h: 0.07, flare: 0.16, y: 1.55, open: 1 });
   m.add(plateBox([0, 1.5, 0.15], [0.075, 0.032, 0.028], [-0.35, 0, 0], 0.014), plate, B.chest, { rigid: true });
   inset(m, [0, 1.5, 0.182], [1, 0, 0], [0, 0.35, 1], 0.06, 0.009, 1);
+  markShell(m, m.edits.length - 2, 'collar');
   // Ruined flesh in the gap by the right collarbone, lines into it.
-  bared(m, ellipsoid([-0.17, 1.47, 0.09], [0.055, 0.055, 0.045]), B.chest, torus([-0.17, 1.47, 0.1], [-0.3, 0.3, 1], 0.055, 0.012));
-  port(m, [-0.172, 1.48, 0.134], [-0.2, 0.3, 1], B.chest, 0.024, true);
-  bloodLine(m, [[-0.172, 1.485, 0.145], [-0.2, 1.58, 0.11], [-0.15, 1.66, 0.02], [-0.07, 1.66, -0.02]], B.chest, 0.019);
-  bloodLine(m, [[-0.15, 1.45, 0.14], [-0.12, 1.34, 0.21], [-0.07, 1.25, 0.2]], B.chest, 0.014);
+  bared(b.inner, ellipsoid([-0.17, 1.47, 0.09], [0.055, 0.055, 0.045]), B.chest, torus([-0.17, 1.47, 0.1], [-0.3, 0.3, 1], 0.055, 0.012));
+  port(b.inner, [-0.172, 1.48, 0.134], [-0.2, 0.3, 1], B.chest, 0.024, true);
+  bloodLine(b.inner, [[-0.172, 1.485, 0.145], [-0.2, 1.58, 0.11], [-0.15, 1.66, 0.02], [-0.07, 1.66, -0.02]], B.chest, 0.019);
+  bloodLine(b.inner, [[-0.15, 1.45, 0.14], [-0.12, 1.34, 0.21], [-0.07, 1.25, 0.2]], B.chest, 0.014);
   // Spinal cables up the back into the skull, beside the drum the pack carries.
   const zk = b.back(1.4) - 0.03;
   for (const s of sides) cable(m, [[s * 0.09, 1.24, zk], [s * 0.14, 1.46, zk - 0.05], [s * 0.1, 1.64, -0.1], [s * 0.05, 1.67, -0.06]], B.chest, 0.022);
   m.add(cbox([0, 1.3, zk - 0.005], [0.15, 0.17, 0.045], 0.022), gunmetal(0.2), B.chest, { rigid: true });
-  headMaw(m, sk);
+  headMaw(m, b.inner, sk);
   b.sockets.back = { bone: B.chest, pos: [0, 0.07, zk - 0.12], rot: [0, 0, 0, 1] };
   return b.sockets;
 }
 
 /** Ordnance: a servo brace bolted through the left collarbone and a rear pack behind it; a rangefinder eye. */
-export function elite_rocketeer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_rocketeer(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 1.12);
   torsoArmour(m, b, { size: 1.06, open: true });
-  underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b);
   pauldron(m, sk, -1, { size: 1.14, tiers: 1, paint: 0x656e79 });
@@ -1142,7 +1180,7 @@ export function elite_rocketeer(m: Model, sk: Sk, _def: ArchetypeDef): Record<st
     const z = hitOn(b.under, [mid[0], mid[1], 0.5], [0, 0, -1])[2];
     for (let i = -1; i <= 1; i++) m.paint(plateBox(add(mid, [s * 0.013, i * 0.053, z + 0.014]), [0.096, 0.015, 0.05], [0, s * 0.2, s * 0.38], 0.002), carbon(0.15, i ? 0x85878a : 0xb01e22), 0.002);
   }
-  ruinedArm(m, sk, 1, 1.06, { tube: false });
+  ruinedArm(b.inner, sk, 1, 1.06, { tube: false });
   collar(m, sk, { r: 0.1, h: 0.03 });
   // The brace: a jointed strut from the back plate over the left shoulder, bolted into the collarbone.
   const U = sk.pos[B.upperArmL]!;
@@ -1157,7 +1195,7 @@ export function elite_rocketeer(m: Model, sk: Sk, _def: ArchetypeDef): Record<st
   bloodLine(m, [add(p3, [-0.025, 0, 0.012]), [0.05, 1.54, 0.12], [0.065, 1.58, 0.05]], B.chest, 0.011);
   const zb = b.back(1.3) - 0.03;
   m.add(cbox([0, 1.28, zb], [0.13, 0.14, 0.03], 0.015), gunmetal(0.15), B.chest, { rigid: true });
-  headBraced(m, sk, 'ranger');
+  headBraced(b.inner, m, sk, 'ranger');
   b.sockets.back = { bone: B.chest, pos: [0, 0.06, zb - 0.072], rot: [0, 0, 0, 1] };
   return b.sockets;
 }
@@ -1166,11 +1204,10 @@ export function elite_rocketeer(m: Model, sk: Sk, _def: ArchetypeDef): Record<st
  * Marksman: tall and lean, a low crested hood with a bill, a short split cape and the long rifle case slung across his
  * back (`characters/elite/kit.ts`), the lens cluster for an eye.
  */
-export function elite_sniper(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_sniper(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const P = headP(sk);
   const b = base(m, sk, 0.88);
   torsoArmour(m, b, { size: 0.8, open: true, belly: 2, backless: true });
-  underCarrier(m, b, { y: 1.375 });
   belt(m, b, { pouches: 1 });
   harness(m, b);
   for (const s of sides) {
@@ -1216,12 +1253,12 @@ export function elite_sniper(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     const c = add(mix(T, K, 0.3 + i * 0.08), [0.1, 0, 0]);
     m.add(cyl(add(c, [0, 0, -0.03]), add(c, [0, 0, 0.032]), 0.0095, 0.002), brass, B.thighL, { rigid: true });
   }
-  headOptic(m, sk);
+  headOptic(b.inner, sk);
   return b.sockets;
 }
 
 /** Bulwark: a broad closed exo-torso, the left arm servo-locked, a thick tubed collar. His shield is his silhouette. */
-export function elite_riot(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_riot(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 1.28, { blood: 0.24 });
   torsoArmour(m, b, { size: 1.24, belly: 3, blood: 0.34 });
   const z = b.front(1.38) + 0.05;
@@ -1234,7 +1271,7 @@ export function elite_riot(m: Model, sk: Sk, _def: ArchetypeDef): Record<string,
     armArmour(m, b, sk, s, { q: 1.26, piston: s > 0, bicep: s > 0 });
     legArmour(m, b, sk, s, { q: 1.28 });
   }
-  ruinedArm(m, sk, -1, 1.24);
+  ruinedArm(b.inner, sk, -1, 1.24);
   // Servo lock on the left arm: a thick actuator housing and rods into the shield hand.
   const { upper, fore, hand } = sk.armBones(1);
   const U = sk.pos[upper]!, F = sk.pos[fore]!, H = sk.pos[hand]!;
@@ -1250,15 +1287,14 @@ export function elite_riot(m: Model, sk: Sk, _def: ArchetypeDef): Record<string,
     bloodLine(m, [[s * 0.09, 1.45, zb - 0.02], [s * 0.17, 1.58, zb + 0.07], [s * 0.15, 1.62, 0.04], [s * 0.1, 1.55, 0.1]], B.chest, 0.018);
     cable(m, [[s * 0.06, 1.21, zb - 0.02], [s * 0.15, 1.16, zb + 0.04], [s * 0.2, 1.18, 0.0]], B.chest, 0.018);
   }
-  headBraced(m, sk, 'brace');
+  headBraced(b.inner, m, sk, 'brace');
   return b.sockets;
 }
 
 /** Corpsman: lit crosses, injector bottles of blood and clear fluid standing over his shoulders, lines to nozzles. */
-export function elite_warden(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_warden(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 0.98, { blood: 0.3 });
   torsoArmour(m, b, { size: 0.96, open: true, blood: 0.36 });
-  underCarrier(m, b, { y: 1.37 });
   belt(m, b, { pouches: 2 });
   harness(m, b);
   const cross = (c: V3, n: V3, h = 0.07, w = 0.018) => {
@@ -1305,32 +1341,17 @@ export function elite_warden(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     const c = add(mix(T, K, 0.34), [-0.11, 0, -0.04 + i * 0.036]);
     m.add(capsule(add(c, [0, 0.06, 0]), add(c, [0, -0.05, 0]), 0.0115), i === 1 ? fluid : steel, B.thighR, { rigid: true });
   }
-  headTriage(m, sk);
+  headTriage(b.inner, m, sk);
   return b.sockets;
 }
 
 /** Pyrotech: a sealed ribbed hazard suit, umbilicals from the back tanks into his chest. */
-export function elite_flamer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_flamer(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 1.18, { blood: 0.05 });
   // The suit: swollen ribs over the whole body, hands, head and feet left out.
   const suitMat = carbon(0.08, 0x1a1a1b);
-  const hands = [sk.pos[B.handL]!, sk.pos[B.handR]!];
-  const head = sk.pos[B.head]!;
-  const body = b.body;
-  m.add({
-    f: (x, y, z) => {
-      const d = body.f(x, y, z) - 0.018 - Math.abs(Math.sin(y * 62)) * 0.0075;
-      let ex = Math.hypot(x - head[0], y - head[1] - 0.08, z - head[2]) - 0.16;
-      for (const h of hands) ex = Math.min(ex, Math.hypot(x - h[0], y - h[1] + 0.03, z - h[2]) - 0.14);
-      ex = Math.min(ex, y - 0.2);
-      return Math.max(d, -ex);
-    },
-    lo: body.lo,
-    hi: body.hi,
-  }, { ...knit(0.06), rough: 0.55 }, -1);
-  const suited: Base = { ...b, under: m.snapshot(), front: (y, x = 0) => b.front(y, x) + 0.018, back: (y, x = 0) => b.back(y, x) - 0.018 };
+  const suited: Base = { ...b, front: (y, x = 0) => b.front(y, x) + 0.018, back: (y, x = 0) => b.back(y, x) - 0.018 };
   torsoArmour(m, suited, { size: 1.06, open: true, backless: true, blood: 0.06 });
-  underCarrier(m, suited, { y: 1.37 });
   belt(m, suited, { pouches: 1, y: 1.02 });
   harness(m, suited);
   for (const s of sides) {
@@ -1350,9 +1371,10 @@ export function elite_flamer(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
   }
   // A heavy seal collar the hood sits in.
   m.add(cut(frustum(sk.p(B.neck, 0, -0.07, -0.006), sk.p(B.neck, 0, 0.045, 0.0), 0.162, 0.13, 0.012), cyl(sk.p(B.neck, 0, -0.2, 0), sk.p(B.neck, 0, 0.2, 0), 0.098, 0.003)), suitMat, B.chest, { rigid: true });
+  markShell(m, m.edits.length - 1, 'collar');
   const U = suited.back(1.32) - 0.02;
   m.add(cbox([0, 1.3, U], [0.14, 0.16, 0.03], 0.015), gunmetal(0.1), B.chest, { rigid: true });
-  headBraced(m, sk, 'burnt');
+  headBraced(b.inner, m, sk, 'burnt');
   b.sockets.back = { bone: B.chest, pos: [0, 0.07, U - 0.1], rot: [0, 0, 0, 1] };
   return b.sockets;
 }
@@ -1361,15 +1383,14 @@ export function elite_flamer(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
  * Advisor: male, broad shoulders over straight narrow hips, lean. Tall flared collar, a spine of hardware, smoke
  * canisters on the hips, bare carbon pistons below the knee.
  */
-export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+function elite_advisor(m: ShellModel, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 0.96, { blood: 0.12 });
   const plate = carbon(0.16, 0x1e232c);
   // Broad shoulders: a wedge of upper back and lats over a narrow waist.
   for (const s of sides) {
-    m.add(at(frameE([s * 0.125, 1.405, -0.015], 0, 0, s * 0.5), ellipsoid([0, 0, 0], [0.085, 0.07, 0.092])), knit(0.1), B.chest, { k: 0.04 });
+    b.inner.add(at(frameE([s * 0.125, 1.405, -0.015], 0, 0, s * 0.5), ellipsoid([0, 0, 0], [0.085, 0.07, 0.092])), knit(0.1), B.chest, { k: 0.04 });
   }
-  torsoArmour(m, { ...b, under: m.snapshot() }, { size: 0.98, open: true, belly: 3, backless: true, blood: 0.14 });
-  underCarrier(m, b, { y: 1.385 });
+  torsoArmour(m, b, { size: 0.98, open: true, belly: 3, backless: true, blood: 0.14 });
   // A narrow flat belt, no hip pouches: straight hips.
   m.add(padOn(b.under, 0.016, rbox([0, 1.0, 0], [0.22, 0.026, 0.3], 0.002), 0.003), strapMat(), B.hips);
   m.add(plateBox([0, 1.0, b.front(1.0) + 0.024], [0.05, 0.028, 0.012], [0, 0, 0], 0.008), gunmetal(0.15), B.hips, { rigid: true });
@@ -1380,8 +1401,8 @@ export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
     const { upper, fore } = sk.armBones(s);
     const U = sk.pos[upper]!, F = sk.pos[fore]!;
     if (s < 0) {
-      bared(m, cone(mix(U, F, 0.42), mix(U, F, 0.82), 0.052, 0.042), upper, torus(mix(U, F, 0.82), norm(sub(F, U)), 0.039, 0.007));
-      stitches(m, add(mix(U, F, 0.42), [-0.042, 0, 0.032]), add(mix(U, F, 0.8), [-0.034, 0, 0.024]), [-0.7, 0, 0.7], upper, 6, 0.01);
+      bared(b.inner, cone(mix(U, F, 0.42), mix(U, F, 0.82), 0.052, 0.042), upper, torus(mix(U, F, 0.82), norm(sub(F, U)), 0.039, 0.007));
+      stitches(b.inner, add(mix(U, F, 0.42), [-0.042, 0, 0.032]), add(mix(U, F, 0.8), [-0.034, 0, 0.024]), [-0.7, 0, 0.7], upper, 6, 0.01);
     }
     // Legs: thigh plate and knee; below it, exposed carbon pistons beside a slim greave.
     legArmour(m, b, sk, s, { q: 0.94, shin: false, blood: 0.1 });
@@ -1404,6 +1425,7 @@ export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
   }
   // The clasp his half cape hangs from (the cape itself moves: characters/elite/cape.ts).
   m.add(plateBox([-0.26, 1.5, -0.11], [0.09, 0.022, 0.026], [0, -0.2, 0.2], 0.01), gunmetal(0.12), B.chest, { rigid: true });
+  const blades = m.edits.length;
   // The tall collar: two flared blades standing past the ears, and a back plate behind the head.
   for (const s of sides) {
     // Faces turned forward and out, so the blades stand either side of the jaw from the front.
@@ -1413,9 +1435,10 @@ export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
     inset(m, add(c, add(scale(n, 0.015), [s * 0.022, 0.012, 0])), [s * 0.18, 1, 0], n, 0.085, 0.0075, 1);
   }
   m.add(slab([0, 1.56, -0.122], [[-0.1, -0.08], [0.1, -0.08], [0.125, 0.07], [0.045, 0.1], [-0.045, 0.1], [-0.125, 0.07]], 0.028, [-0.12, 0, 0], 0.01), plate, B.chest, { rigid: true });
+  markShell(m, blades, 'collar');
   // The spine: a stack of vertebra blocks down the back, each lit, cables looped between them.
   const zk = b.back(1.4) - 0.034;
-  bared(m, ellipsoid([0, 1.36, zk + 0.045], [0.1, 0.13, 0.024]), B.chest, torus([0, 1.36, zk + 0.034], [0, 0, 1], 0.108, 0.01));
+  bared(b.inner, ellipsoid([0, 1.36, zk + 0.045], [0.1, 0.13, 0.024]), B.chest, torus([0, 1.36, zk + 0.034], [0, 0, 1], 0.108, 0.01));
   for (let i = 0; i < 7; i++) {
     const y = 1.5 - i * 0.07;
     const z = b.back(Math.min(1.46, y)) - 0.024;
@@ -1431,14 +1454,17 @@ export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
     // Back armour left and right of the spine.
     m.add(slab([s * 0.12, 1.37, zk + 0.012], [[-0.05, 0.12], [0.075, 0.09], [0.05, -0.08], [-0.03, -0.12]].map(([x, y]) => [x! * s, y!] as [number, number]), 0.026, [0, -s * 0.22, 0], 0.009), plate, B.chest, { rigid: true });
   }
-  headAdvisor(m, sk);
+  headAdvisor(b.inner, m, sk);
   return b.sockets;
 }
 
 /** A body with its collar, packs and plates cut clear of the shoulders, and its bracers of its upper arms. */
-function unwelded(build: typeof elite_trooper): typeof elite_trooper {
+type BodyBuilder = (m: Model, sk: Sk, def: ArchetypeDef) => Record<string, Socket>;
+function unwelded(build: typeof elite_trooper): BodyBuilder {
   return (m, sk, def) => {
-    const sockets = build(m, sk, def);
+    const shell = new ShellModel(m);
+    const sockets = build(shell, sk, def);
+    shells.set(m, shell);
     for (const s of sides) {
       const { upper, fore } = sk.armBones(s);
       clearance(m, B.chest, upper);
@@ -1482,4 +1508,4 @@ export const ELITE_BUILDERS = Object.fromEntries(
   Object.entries({
     elite_trooper, elite_gunner, elite_smg, elite_lmg, elite_brute, elite_rocketeer, elite_sniper, elite_riot, elite_warden, elite_flamer, elite_advisor,
   }).map(([id, build]) => [id, unwelded(build)]),
-) as Record<string, typeof elite_trooper>;
+) as Record<string, BodyBuilder>;

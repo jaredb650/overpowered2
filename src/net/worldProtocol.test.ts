@@ -7,6 +7,14 @@ const enemy = (uid = 1): EnemyFrame => ({ uid, id: 'husk', position: [1.25, -2, 
   full: true, tier: 1, legs: 1, rising: true, aiming: true, target: 3 });
 
 describe('enemy snapshot chunks', () => {
+  it('preserves high elite plate bits between ordinary records and rejects truncated masks', () => {
+    const enemies = [enemy(1), { ...enemy(2), id: 'elite_trooper' as const, plates: 0x5a005501 }, enemy(3)];
+    const chunk = encodeChunk({ time: 1, tick: 1, wave: 1, phase: 'boss', alive: 3, tickMs: 50, enemies });
+    expect(chunk.byteLength).toBe(HEADER_BYTES + FULL_BYTES * 3 + 3);
+    expect(decodeChunk(chunk)?.enemies.map(e => e.plates)).toEqual(enemies.map(e => e.plates));
+    expect(decodeChunk(chunk.slice(0, HEADER_BYTES + FULL_BYTES * 2 + 1))).toBeNull();
+  });
+
   it('round trips every archetype, wounds, armour, animation, tier, aim and the header', () => {
     const all = ENEMY_IDS.map((id, index) => ({ ...enemy(index + 1), id }));
     // As many full records as one chunk holds at a time: there are more kinds than that.

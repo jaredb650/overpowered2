@@ -1018,7 +1018,8 @@ export function rayKit(
       const guard = mesh.name === BREAKAWAY_VISOR;
       const plate = guard && bone.children.find(o => o.visible && armour.has(o));
       if (guard && !plate && skinBone === i) continue;
-      const crown = CROWN[mesh.name];
+      // A mounted armor item takes hits on the whole assembly, including its mast.
+      const crown = part < 0 ? CROWN[mesh.name] : undefined;
       for (const contact of contacts) {
         if (contact.distance >= best || !contact.face) continue;
         if (crown !== undefined && over.copy(contact.point).applyMatrix4(local.copy(mesh.matrixWorld).invert()).y > crown) continue;

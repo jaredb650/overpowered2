@@ -45,6 +45,7 @@ import { preloadOvertimeModels } from './outpost/overtime/models';
 import { prepareOvertimeModels } from './overtimePreload';
 import { MISSION_ID } from '../campaign/select';
 import { eliteBody, quietEliteBody, tickEliteBody } from './outpost/elite/body';
+import { eliteLook } from '../characters/elite/kit';
 import { bindElitePlates, dressElite, preloadEliteModels } from './outpost/elite/dress';
 import { isEliteId } from './outpost/elite/plan';
 import { shieldRay } from './outpost/elite/shield';
@@ -588,6 +589,27 @@ export class EnemyManager implements EnemySystem {
 
   /** Cache the whole kit on the pooled character. Only the first `count` pieces are issued this life. */
   fitPlates(e: Enemy, specs: readonly PlateSpec[], count = specs.length): void {
+    // The shell already consists of registered, pooled props. Never allocate a second set of
+    // generic slabs, or put spent debris back on the character after refit replaced its mesh.
+    const look = eliteLook(e.char);
+    if (look?.plates.size && specs.every(s => s.eliteSlot ? look.plates.has(s.eliteSlot) : s.regions.includes('head') && look.helmet)) {
+      e.plates = [];
+      e.armor = 0;
+      for (let i = 0; i < specs.length; i++) {
+        const spec = specs[i]!;
+        const mesh = spec.eliteSlot ? look.plates.get(spec.eliteSlot)!.mesh : look.helmet!;
+        this.debris.release(mesh);
+        mesh.visible = i < count;
+        if (!mesh.visible) continue;
+        const hp = spec.hp * e.maxHealth;
+        e.armor += hp;
+        e.plates.push({ spec, mesh, hp });
+      }
+      bindElitePlates(e);
+      this.attachCorpsePlates(e);
+      return;
+    }
+    if (isEliteId(e.id)) specs = specs.filter(s => s.size[0] > 0);
     let meshes = this.plateMeshes.get(e.char);
     if (!meshes) {
       const def = archetypeById(e.char.archetype);

@@ -3,6 +3,7 @@
  * health, plates, speed and weak points. Their guns are put in their hands at spawn (weapons.ts), not here, so the cast's
  * table never has to load the Outpost's AI.
  */
+import { hasRigidGear, SHELL, shellSlots, type EliteSlot } from '../../../characters/elite/shell';
 import type { EnemyId } from '../../../core/gameplay';
 import type { PlatePaint, PlateSpec } from '../../armor';
 import type { AttackDef } from '../../brain';
@@ -15,6 +16,10 @@ export const LIMB_TRIM = 0.6;
 
 /** Black plate, a red stripe. */
 const PAINT: PlatePaint = { body: 0x101216, rib: 0x1a1d23, edge: 0x2c313a, bolt: 0x4a505a, stripe: 0xd0180c };
+
+const ORIGINAL: Partial<Record<ElitePlateSlot, EliteSlot>> = {
+  carrier: 'front', bruteChest: 'front', bruteBack: 'back', bruteAbdomen: 'abdomen', bruteArmL: 'armL', bruteArmR: 'armR',
+};
 
 /** The Brute's plates by the name the sheet gives them, in the order enemies/data.ts lists them. */
 const BRUTE_SLOTS: readonly ElitePlateSlot[] = ['bruteChest', 'bruteBack', 'bruteAbdomen', 'bruteArmL', 'bruteArmR', 'bruteHead'];
@@ -30,8 +35,25 @@ function platesOf(id: EliteId, brute: readonly PlateSpec[]): PlateSpec[] {
     const slot = key as ElitePlateSlot;
     const flat = sheet.plates[slot]!;
     const from = slot === 'carrier' ? CARRIER : slot === 'helmet' ? HELMET : brute[BRUTE_SLOTS.indexOf(slot)]!;
-    out.push({ ...from, hp: flat / sheet.hp, paint: PAINT });
+    out.push({ ...from, eliteSlot: ORIGINAL[slot], hp: flat / sheet.hp, paint: PAINT });
   }
+  // Keep old indices and durability. Extra guards cost less to break than a breastplate.
+  const strength = id === 'elite_brute' || id === 'elite_riot' ? 1.35 : (sheet.plates.carrier ?? 62) / 62;
+  for (const slot of shellSlots(id)) {
+    if (out.some(spec => spec.eliteSlot === slot)) continue;
+    const [bone, region, base] = SHELL[slot];
+    const hp = Math.round(base * strength) / sheet.hp;
+    out.push({
+      eliteSlot: slot, bone, regions: [region], hp, paint: PAINT, shape: 'slab',
+      facing: slot === 'back' ? 'back' : slot === 'front' || slot.startsWith('knee') ? 'front' : undefined,
+      // Replaced by the baked bounds at fitting. There is no physical guard on a fallback body.
+      offset: [0, 0, 0], size: [0, 0, 0],
+    });
+  }
+  if (hasRigidGear(id)) out.push({
+    eliteSlot: 'gear', bone: SHELL.back[0], regions: ['chest'], hp: 18 / sheet.hp,
+    paint: PAINT, shape: 'slab', facing: 'back', offset: [0, 0, 0], size: [0, 0, 0],
+  });
   return out;
 }
 

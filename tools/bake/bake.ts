@@ -20,6 +20,8 @@ import { OUT_DIR, writeModel } from './write';
 import { Sk } from './parts/skeleton';
 import { BUILDERS } from './archetypes/index';
 import { PROPS, type PropDef } from './props';
+import { bakeShell, shells } from './eliteShell';
+import type { EliteId } from '../../src/characters/elite/ids';
 import { helmetShards } from './helmetShards';
 
 interface Quality {
@@ -83,6 +85,8 @@ async function bakeCharacter(def: ArchetypeDef, q: Quality): Promise<void> {
   const sockets = BUILDERS[def.id]!(model, sk, def);
   console.log(`  ${model.edits.length} edits`);
 
+  const armor = shells.get(model);
+  const eliteShell = armor && bakeShell(armor, def.id as EliteId);
   const target = Math.round(def.tris * q.tris);
   // The Elites are slab plate: on the usual grid their long bevels came out as a sawtooth, their red lines wavy.
   const grid = def.id.startsWith('elite_') && q.tris === 1 ? 0.0038 : q.voxel;
@@ -203,12 +207,13 @@ async function bakeCharacter(def: ArchetypeDef, q: Quality): Promise<void> {
 
   let atlas: ModelMeta['atlas'] = null;
   if (unwrapped) {
-    // The eleven Elites share one 30 MB budget: their normal atlas is 592 texels against the colour atlas's 1024.
-    const normalSize = def.id.startsWith('elite_') ? Math.round(q.atlas * 0.578) : undefined;
+    // The eleven Elites share one 30 MB budget: their normal atlas is 448 texels against the colour atlas's 1024.
+    const normalSize = def.id.startsWith('elite_') ? Math.round(q.atlas * 0.4375) : undefined;
     atlas = await bakeAtlas(def.id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: q.atlas, voxel: grid, normalSize });
   }
 
   const sections: Partial<Record<SectionName, ArrayBufferView>> = {
+    ...(eliteShell ? { eliteShell } : {}),
     position, normal, color, material,
     ...(unwrapped ? { uv } : {}),
     skinIndex, skinWeight,

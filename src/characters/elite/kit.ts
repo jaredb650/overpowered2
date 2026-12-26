@@ -3,12 +3,12 @@
  * (docs/notes/elite-looks.md). The library fits it once to each new body (`fitElite`) and squares it up at every spawn
  * (`refitElite`), so every way a body can appear (a wave, the lab, a guest's replica, a sandbox) shows the whole unit:
  *
- *  - the chest carrier (and the Heavy Gunner's other four plates), which `bindElitePlates` hands to the game's armour
+ *  - the shell of individually baked plates, which `bindElitePlates` hands to the game's armour
  *    so they shoot off;
  *  - the minigun's barrel cluster, and the belt from his back pack to the gun;
  *  - the Bulwark's two shield wings;
  *  - the thin gear that gives a role its outline (the Marksman's rifle case, the Breacher's ram, the Corpsman's drip
- *    frame, the Advisor's half cape), none of it armour: rounds pass it;
+ *    frame and the Advisor's cloth cape). The rigid pieces have their own hit surfaces.
  *  - the adaptations, off until asked for: the coated fire suit, the hip extinguisher, the flash shutter, the bolt-on
  *    visor armour.
  *
@@ -20,7 +20,7 @@ import type { Ctx } from '../../core/contracts';
 import type { Character } from '../Character';
 import type { ArchetypeDef } from '../archetypes';
 import type { Socket } from '../format';
-import { HumanoidBone as B, upperArmPlateTilt } from '../rig';
+import { HumanoidBone as B } from '../rig';
 import type { HumanoidAnimator } from '../animation/index';
 import { lampCeiling } from '../material';
 import { plateFinish } from '../plateFinish';
@@ -28,13 +28,13 @@ import { capeGeometry, layCape } from './cape';
 import { ELITE_CARRY } from './carry';
 import { ELITE_SHIELD_WORLD } from './dims';
 import {
-  abdomenPlate, armPlate, beltLink, boltVisor, breachRam, carrierBack, carrierFront, dripFrame, extinguisher, fireMantle, fireWrap, flashShutter,
+  beltLink, boltVisor, breachRam, dripFrame, extinguisher, fireMantle, fireWrap, flashShutter,
   heldRound, rifleCase, type ElitePiece,
 } from './geometry';
 import type { EliteId } from './ids';
-
-/** The places a plate can be on an Elite: the chest carrier, and the Heavy Gunner's other four. His helmet is a prop. */
-export type EliteSlot = 'front' | 'back' | 'abdomen' | 'armL' | 'armR';
+import { hasRigidGear, SHELL, type EliteSlot } from './shell';
+import { readShell } from './readShell';
+export type { EliteSlot } from './shell';
 
 export type EliteAdaptation = 'coating' | 'extinguisher' | 'flashVisor' | 'visorArmour';
 export const ELITE_ADAPTATIONS: readonly EliteAdaptation[] = ['coating', 'extinguisher', 'flashVisor', 'visorArmour'];
@@ -43,6 +43,7 @@ export interface EliteMount {
   /** The plate's own mesh, in its bone's space, and its unbloodied material. */
   mesh: THREE.Mesh;
   material: THREE.Material;
+  geometry: THREE.BufferGeometry;
   bone: number;
   offset: readonly [number, number, number];
   tilt: readonly [number, number, number];
@@ -77,6 +78,7 @@ export const eliteLook = (char: object): EliteLook | null => looks.get(char) ?? 
 
 /** What the library lends the fit: a mesh of a baked prop it has loaded, and that prop's sockets. */
 export interface PropSource {
+  shell?: Uint8Array;
   make(model: string): THREE.Mesh | null;
   sockets(model: string): Record<string, Socket>;
 }
@@ -94,7 +96,7 @@ export const ELITE_SURFACE = { spec: 0.24, rim: 0.4, most: 1.2 } as const;
 
 /** A flat-faceted material for the code-built pieces, its shine cut as the models' is. */
 function matte(ctx: Ctx, roughness: number, metalness: number, armor = false): THREE.Material {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness, metalness });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !armor, side: THREE.DoubleSide, roughness, metalness });
   m.onBeforeCompile = shader => {
     if (armor) plateFinish(shader);
     const held = lampCeiling(ELITE_SURFACE.most.toFixed(2));
@@ -134,12 +136,10 @@ export function pieceMesh(ctx: Ctx, p: ElitePiece, name: string, material: THREE
 }
 
 interface Measured {
-  /** Front and back of the body at the chest and the belly, and the face's front at eye height: from the bone, metres. */
+  /** Front and back of the body at the chest, and the face's front at eye height: from the bone, metres. */
   chestFront: number;
   chestBack: number;
-  bellyFront: number;
   faceFront: number;
-  armOut: number;
 }
 
 const measured = new Map<string, Measured>();
@@ -149,8 +149,8 @@ function measure(c: Character, id: string, bind: readonly THREE.Vector3[], helme
   let m = measured.get(id);
   if (m) return m;
   const pos = c.mesh.geometry.getAttribute('position');
-  const chest = bind[B.chest]!, spine = bind[B.spine]!, head = bind[B.head]!, upper = bind[B.upperArmL]!;
-  let front = 0, back = 0, belly = 0, face = 0, arm = 0;
+  const chest = bind[B.chest]!, head = bind[B.head]!;
+  let front = 0, back = 0, face = 0;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const ax = Math.abs(x);
@@ -159,10 +159,8 @@ function measure(c: Character, id: string, bind: readonly THREE.Vector3[], helme
         front = Math.max(front, z);
         back = Math.min(back, z);
       }
-      if (ax < 0.07 * scale && y > spine.y + 0.02 * scale && y < spine.y + 0.1 * scale) belly = Math.max(belly, z);
     }
     if (ax < 0.04 * scale && y > head.y + 0.07 * scale && y < head.y + 0.12 * scale) face = Math.max(face, z);
-    if (Math.abs(y - (upper.y - 0.12 * scale)) < 0.04 * scale && x > upper.x && Math.abs(z) < 0.04 * scale) arm = Math.max(arm, x);
   }
   if (helmet) {
     const g = helmet.geometry;
@@ -172,9 +170,7 @@ function measure(c: Character, id: string, bind: readonly THREE.Vector3[], helme
   m = {
     chestFront: front - chest.z,
     chestBack: back - chest.z,
-    bellyFront: belly - spine.z,
     faceFront: face - head.z,
-    armOut: Math.min(arm - (upper.x + 0.03 * scale), 0.12 * scale),
   };
   measured.set(id, m);
   return m;
@@ -210,24 +206,8 @@ function mirrorGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
 // Outline gear
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Hangs on his chest what tells his role apart that is not him and not armour, so no round stops on it. */
-function outline(ctx: Ctx, c: Character, id: EliteId, scale: number, m: Measured): THREE.Mesh | null {
-  const wear = (mesh: THREE.Mesh, x: number, y: number, z: number): THREE.Mesh => {
-    mesh.position.set(x, y, z);
-    mesh.scale.setScalar(scale);
-    ctx.render.registerBatchedProp?.(mesh);
-    c.attachProp(B.chest, mesh);
-    return mesh;
-  };
-  if (id === 'elite_sniper') {
-    const mesh = wear(pieceMesh(ctx, piece('rifleCase', () => rifleCase(1.42)), 'eliteRifleCase'), 0.045 * scale, 0.2 * scale, -0.228 * scale);
-    // From under his right arm to well over his left shoulder.
-    mesh.rotation.z = -0.7;
-    return mesh;
-  }
-  if (id === 'elite_gunner') return wear(pieceMesh(ctx, piece('breachRam', breachRam), 'eliteRam'), 0, 0.262 * scale, -0.24 * scale);
-  if (id === 'elite_warden') return wear(pieceMesh(ctx, piece('dripFrame', dripFrame), 'eliteDripFrame'), 0, 0, m.chestBack + 0.04 * scale);
-  if (id !== 'elite_advisor') return null;
+/** The cloth cape passes rounds. */
+function advisorCape(ctx: Ctx, c: Character, scale: number): THREE.Mesh {
   // His cape has its own geometry (it is laid for him alone) and is not batched.
   const g = capeGeometry();
   const cape = new THREE.Mesh(g.sheet, eliteMaterial(ctx));
@@ -255,9 +235,6 @@ const RELOADS: Partial<Record<EliteId, Parameters<typeof heldRound>[0]>> = {
   elite_trooper: 'mag', elite_smg: 'mag', elite_gunner: 'drum', elite_lmg: 'box', elite_rocketeer: 'rocket', elite_sniper: 'mag',
   elite_warden: 'mag', elite_flamer: 'cell', elite_advisor: 'mag',
 };
-
-const LIGHT: ReadonlySet<EliteId> = new Set(['elite_smg', 'elite_sniper', 'elite_advisor']);
-const NO_CARRIER: ReadonlySet<EliteId> = new Set(['elite_riot']);
 
 /** The world-bind position of every rig bone of a freshly built body (its bones are at rest). */
 function bindOf(c: Character): THREE.Vector3[] {
@@ -294,23 +271,13 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
     mesh.position.set(...offset);
     mesh.rotation.set(...tilt);
     c.attachProp(bone, mesh);
-    look.plates.set(slot, { mesh, material: mesh.material as THREE.Material, bone, offset, tilt, size });
+    look.plates.set(slot, { mesh, geometry: p.solid, material: mesh.material as THREE.Material, bone, offset, tilt, size });
   };
 
   const heavy = id === 'elite_brute';
-  if (!NO_CARRIER.has(id)) {
-    const light = LIGHT.has(id);
-    const wide = 1 + (bulk - 1) * 0.55;
-    const w = (heavy ? 0.385 : light ? 0.26 : 0.30) * wide * scale;
-    const h = (heavy ? 0.225 : light ? 0.21 : 0.25) * scale;
-    const y = (heavy ? 0.135 : 0.14) * scale;
-    mount('front', B.chest, piece(`front:${id}`, () => carrierFront(w, h, light)), [0, y, m.chestFront - 0.004 * scale], [-0.07, 0, 0], [w, h, 0.06 * scale]);
-  }
-  if (heavy) {
-    mount('back', B.chest, piece('back:brute', () => carrierBack(0.4 * scale, 0.3 * scale)), [0, 0.13 * scale, m.chestBack + 0.004 * scale], [0.05, Math.PI, 0], [0.4 * scale, 0.3 * scale, 0.05 * scale]);
-    mount('abdomen', B.spine, piece('abdomen:brute', () => abdomenPlate(0.3 * scale, 0.14 * scale)), [0, 0.05 * scale, m.bellyFront + 0.004 * scale], [0, 0, 0], [0.3 * scale, 0.14 * scale, 0.07 * scale]);
-    for (const [slot, bone, s] of [['armL', B.upperArmL, 1], ['armR', B.upperArmR, -1]] as const) {
-      mount(slot, bone, piece('arm:brute', () => armPlate(0.14 * scale, 0.2 * scale)), [s * 0.16 * scale, -0.21 * scale, 0], upperArmPlateTilt(s), [0.14 * scale, 0.2 * scale, 0.06 * scale]);
+  if (source.shell) {
+    for (const [slot, p] of readShell(source.shell, id, bind, scale)) {
+      mount(slot, SHELL[slot][0], p, p.offset, [0, 0, 0], p.size);
     }
   }
 
@@ -348,7 +315,20 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
     }
   }
 
-  look.gear = outline(ctx, c, id, scale, m);
+  if (hasRigidGear(id)) {
+    const rifle = id === 'elite_sniper', ram = id === 'elite_gunner';
+    const gear = piece(`gear:${id}`, () => {
+      const p = rifle ? rifleCase(1.42) : ram ? breachRam() : dripFrame();
+      for (const g of [p.solid, p.glow]) g?.scale(scale, scale, scale);
+      p.solid.computeBoundingBox();
+      return p;
+    });
+    const offset: [number, number, number] = rifle ? [0.045 * scale, 0.2 * scale, -0.228 * scale]
+      : ram ? [0, 0.262 * scale, -0.24 * scale] : [0, 0, m.chestBack + 0.04 * scale];
+    mount('gear', B.chest, gear, offset, [0, 0, rifle ? -0.7 : 0], gear.solid.boundingBox!.getSize(new THREE.Vector3()).toArray());
+    look.gear = look.plates.get('gear')!.mesh;
+    look.gear.name = rifle ? 'eliteRifleCase' : ram ? 'eliteRam' : 'eliteDripFrame';
+  } else if (id === 'elite_advisor') look.gear = advisorCape(ctx, c, scale);
 
   // The adaptations: built now, worn only when asked (`setEliteAdaptation`).
   const attach = (kind: EliteAdaptation, mesh: THREE.Mesh, bone: number) => {
@@ -412,7 +392,12 @@ export function refitElite(c: Character): void {
   look.on.clear();
   for (const [slot, mount] of look.plates) {
     const mesh = back(c, mount.mesh, mount.bone);
-    if (mesh !== mount.mesh) look.plates.set(slot, { ...mount, mesh });
+    if (mesh !== mount.mesh) {
+      // A plate still flying may have a private, dented mesh. Start the replacement pristine.
+      mesh.geometry = mount.geometry;
+      look.plates.set(slot, { ...mount, mesh });
+    }
+    if (slot === 'gear') look.gear = mesh;
     mesh.material = mount.material;
     mesh.position.set(...mount.offset);
     mesh.rotation.set(...mount.tilt);

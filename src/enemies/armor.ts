@@ -36,6 +36,8 @@ export interface PlatePaint {
 }
 
 export interface PlateSpec {
+  /** Identifies the exact sculpt when two guards share a bone. */
+  eliteSlot?: import('../characters/elite/shell').EliteSlot;
   /** Regions this plate covers. A hit on any of them spends it. */
   regions: readonly GoreRegion[];
   bone: number;

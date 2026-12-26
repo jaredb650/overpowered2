@@ -6,7 +6,7 @@
  *    parts that move (`spinner`: the minigun's barrels, about their local Z; `wings`: the shield's two, about their local
  *    Y, the one on his left first). It also plays the weapon's reload whenever his soldier reloads.
  *  - `bindElitePlates(enemy)` (called by `EnemyManager.fitPlates`) gives each plate the game fitted to the piece the body
- *    really wears there, so what shoots off is his carrier, his helmet, his heavy plates.
+ *    really wears there, so hits and debris use the visible guard.
  *  - `setEliteAdaptation`, `setEliteShieldCant`, `reloadElite`: for the behaviour builders.
  */
 import type * as THREE from 'three';
@@ -85,6 +85,7 @@ export function setEliteShieldCant(e: { char: { anim: unknown } }, radians: numb
 }
 
 const slotOf = (spec: PlateSpec): EliteSlot | null => {
+  if (spec.eliteSlot) return spec.eliteSlot;
   if (spec.bone === B.chest) return spec.facing === 'back' ? 'back' : 'front';
   if (spec.bone === B.spine) return 'abdomen';
   if (spec.bone === B.upperArmL) return 'armL';
@@ -114,8 +115,8 @@ function stow(mesh: THREE.Mesh): void {
 }
 
 /**
- * Hands each fitted plate to the piece the Elite's body wears there. A head plate is his helmet or visor; a chest, back,
- * belly or arm plate his carrier and heavy plates. Safe to call again.
+ * Hands each fitted plate to the piece the Elite wears. Several guards can share a bone,
+ * including a helmet and a separate face assembly. Safe to call again.
  */
 export function bindElitePlates(e: Enemy): void {
   if (!e.char || !isEliteId(e.char.archetype)) return;
@@ -124,14 +125,14 @@ export function bindElitePlates(e: Enemy): void {
   for (let i = 0; i < e.plates.length; i++) {
     const plate: Plate = e.plates[i]!;
     const spec = plate.spec;
-    if (spec.regions.includes('head')) {
+    if (!spec.eliteSlot && spec.regions.includes('head')) {
       const helmet = look.helmet;
       if (!helmet) continue;
       if (plate.mesh !== helmet) {
         stow(plate.mesh);
         plate.mesh = helmet;
-        registerImpactPlate(helmet, i);
       }
+      registerImpactPlate(helmet, i);
       resetPlateDeform(helmet);
       clearDecalAnchor(helmet);
       plate.worn = true;
