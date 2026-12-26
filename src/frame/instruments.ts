@@ -10,8 +10,8 @@ import type { FrameHullHud } from './parts';
 
 const RUBBER = '#0c1014', IRON = '#283036', STEEL = '#697578', PLATE = '#424b50', BRASS = '#c58d35';
 const DEPTH = 812;
-/** How far the two consoles and the gauge pillars ride above the sill: the radio log takes the strip under the left one. */
-const LIFT = 146, PILLAR_LIFT = 40;
+/** The left screen hangs over the line of the biggest arm guns. The right desk stands on its pedestal, where the owner wants it. */
+const MONITOR_Y = -4, DESK_Y = -188;
 
 // Fixed task lighting in the cab, with a cool skylight and warm reflected instrument light.
 // Vertex colours carry the paint, and the local grain stays on the casting while it moves.
@@ -109,6 +109,7 @@ export class FrameInstruments {
   private readonly glass = new InstrumentGlass();
   private readonly metal = metal();
   private readonly base = new THREE.Group();
+  private readonly needle = new THREE.Mesh(new THREE.BoxGeometry(2.4, 38, 2).translate(0, 19, 0), new THREE.MeshBasicMaterial({ color: '#ff962c' }));
   private readonly port = this.console(-1);
   private readonly starboard = this.console(1);
   private readonly controls = new THREE.Group();
@@ -126,16 +127,17 @@ export class FrameInstruments {
     this.root.add(this.base);
     this.base.add(this.starter);
     const b = new Casting(this.glass, this.metal);
-    b.plate(0, -21, -32, 514, 162, 55, IRON, 7);
-    b.plate(0, 0, -8, 490, 93, 15, PLATE, 4);
-    b.screen('keys', 0, 0, 6);
+    b.plate(0, -14, -32, 666, 106, 45, IRON, 6);
+    b.plate(0, 0, -8, 646, 64, 15, PLATE, 4);
+    b.screen('keys', 0, 0, 6, 3);
     for (const s of [-1, 1]) {
-      for (const y of [-31, 31]) b.bolt(s * 240, y, 1, 3);
-      b.box(60, 21, 36, RUBBER, { at: [s * 258, 16, -38] });
+      for (const y of [-22, 22]) b.bolt(s * 316, y, 1, 2.5);
+      b.box(46, 15, 30, RUBBER, { at: [s * 332, 8, -38] });
     }
     const controls = this.controls;
     b.mount(controls);
-    controls.position.set(0, -402, -DEPTH + 4);
+    controls.position.set(0, -414, -DEPTH + 4);
+    controls.scale.setScalar(.92);
     controls.rotation.x = -.24;
     this.base.add(controls);
 
@@ -166,16 +168,39 @@ export class FrameInstruments {
     scene.add(this.root);
   }
 
-  private console(s: number) {
-    const group = new THREE.Group(), pillar = new THREE.Group();
+  /** The left screen: one small hooded casting on two arms, clamped to the pillar over the arm gun, its loom behind it. */
+  private monitor(s: number): THREE.Group {
+    const group = new THREE.Group();
+    const b = new Casting(this.glass, this.metal);
+    b.plate(s * 4, 0, -30, 222, 238, 40, RUBBER, 8);
+    b.plate(0, -2, -10, 216, 232, 20, PLATE, 5);
+    b.screen('arms', 0, -3, 5, 4);
+    b.plate(0, 113, 2, 220, 11, 40, IRON, 3);
+    b.box(196, 1.6, 2, STEEL, { at: [0, 117, 22] });
+    for (let i = 0; i < 6; i++) b.box(8, 3.4, 2, BRASS, { at: [s * (28 + i * 12), 112, 23], rot: [0, 0, -.26] });
+    for (const k of [-1, 1]) {
+      b.bolt(k * 103, -110, 2, 3);
+      b.plate(k * 107, -4, 6, 8, 172, 20, IRON);
+      b.plate(s * 92, k * 72, -48, 76, 26, 34, IRON, 4);
+      b.cyl(9, 9, 34, 12, STEEL, { at: [s * 118, k * 72, -34] });
+      b.cable(s * (62 + k * 16), -116, -30, s * (96 + k * 14), -190, -34, 5, k > 0 ? '#674534' : RUBBER);
+    }
+    for (let i = 0; i < 7; i++) b.box(5, 6, 6, RUBBER, { at: [-s * (92 - i * 8), 107, 6], rot: [0, 0, -.21] });
+    b.mount(group);
+    return group;
+  }
+
+  /** The right one is the cab's heavy desk: the armour screen under its fuel strip, with a real dial and its knobs beside them. */
+  private desk(s: number): THREE.Group {
+    const group = new THREE.Group();
     const b = new Casting(this.glass, this.metal);
     const x = s * 56, dial = -s * 122;
     // The display casting has a separate sun hood, a raised gauge barrel and an armoured cable loom.
     b.plate(0, -24, -46, 390, 290, 65, RUBBER, 9);
     b.plate(0, -10, -19, 382, 234, 34, PLATE, 6);
     b.plate(x, -12, -5, 253, 160, 19, IRON, 4);
-    b.screen(s < 0 ? 'arms' : 'hull', x, -12, 7);
-    b.screen(s < 0 ? 'leftStrip' : 'rightStrip', x, 82, 4, 3);
+    b.screen('hull', x, -12, 7);
+    b.screen('fuel', x, 82, 4, 3);
     for (const k of [-1, 1]) {
       b.bolt(x + k * 118, 59, 7, 3);
       b.bolt(x + k * 118, -83, 7, 3);
@@ -189,7 +214,7 @@ export class FrameInstruments {
     b.cyl(63, 66, 36, 32, IRON, { at: [dial, 15, 15], rot: ALONG_Z });
     b.cyl(57, 60, 9, 40, STEEL, { at: [dial, 15, 36], rot: ALONG_Z });
     b.cyl(55, 56, 7, 40, RUBBER, { at: [dial, 15, 41], rot: ALONG_Z });
-    b.screen(s < 0 ? 'heat' : 'speed', dial, 15, 45, 0);
+    b.screen('speed', dial, 15, 45, 0);
     b.solid(new THREE.TorusGeometry(51, 4.5, 7, 40), IRON, { at: [dial, 15, 48] });
     b.cyl(7, 8, 6, 12, STEEL, { at: [dial, 15, 52], rot: ALONG_Z });
     for (const k of [-1, 1]) {
@@ -210,37 +235,35 @@ export class FrameInstruments {
     }
     for (let i = 0; i < 6; i++) b.box(150, 5, 5, PLATE, { at: [x * .5, -196 - i * 13, -40] });
     b.mount(group);
-    const needle = new THREE.Mesh(new THREE.BoxGeometry(2.4, 38, 2).translate(0, 19, 0), new THREE.MeshBasicMaterial({ color: '#ff962c' }));
-    needle.position.set(dial, 15, 49);
-    group.add(needle);
+    this.needle.position.set(dial, 15, 49);
+    group.add(this.needle);
+    return group;
+  }
 
+  private console(s: number) {
+    const group = s < 0 ? this.monitor(s) : this.desk(s), pillar = new THREE.Group();
     const p = new Casting(this.glass, this.metal);
     p.plate(s * 70, 0, -62, 94, 730, 87, IRON, 6);
     for (let i = 0; i < 3; i++) {
       const a = s * (5 + i * 18);
-      p.cable(a, 75, -17, a + s * 151, 390, 235, 7, i === 1 ? '#674534' : RUBBER);
-      p.cable(a, -247, -9, a + s * 18, -73, 118, 7, RUBBER);
+      // The left screen hangs where the right pillar has its gauge.
+      p.cable(a, s < 0 ? 130 : 75, -17, a + s * 151, 390, s < 0 ? 180 : 235, 7, i === 1 ? '#674534' : RUBBER);
+      p.cable(a, -247, -9, a + s * 18, s < 0 ? -140 : -73, s < 0 ? 60 : 118, 7, RUBBER);
     }
-    for (const k of [-1, 1]) {
-      p.plate(s * 15, 105 * k, -16, 80, 18, 36, PLATE);
-      p.bolt(-s * 11, 105 * k, 4);
-      p.cyl(10, 10, 14, 10, STEEL, { at: [-s * 27, k * 146, -24] });
-      p.cyl(6, 6, 91, 10, PLATE, { at: [-s * 27, k * 119, -24] });
-    }
-    if (s < 0) {
+    if (s > 0) {
       for (const k of [-1, 1]) {
-        p.plate(0, 40 * k, -19, 138, 77, 46, IRON, 4);
-        p.screen(k > 0 ? 'left' : 'right', 0, 40 * k, 7);
-        p.bolt(61, 40 * k, 6);
+        p.plate(s * 15, 105 * k, -16, 80, 18, 36, PLATE);
+        p.bolt(-s * 11, 105 * k, 4);
+        p.cyl(10, 10, 14, 10, STEEL, { at: [-s * 27, k * 146, -24] });
+        p.cyl(6, 6, 91, 10, PLATE, { at: [-s * 27, k * 119, -24] });
       }
-    } else {
       p.plate(0, 0, -16, 118, 160, 42, IRON, 5);
       p.screen('drive', 0, 0, 8);
       for (const k of [-1, 1]) p.bolt(-50, 65 * k, 6, 3);
     }
     // Keep the piston ends captive. Two curved wire runs disappear behind the upper
     // canopy and a striped service collar sits on each return line.
-    for (const k of [-1, 1]) {
+    for (const k of s < 0 ? [1] : [-1, 1]) {
       p.plate(14 * s, k * 160, -26, 105, 18, 29, IRON, 2);
       p.bolt(-s * 25, k * 160, -10, 4);
       for (let i = 0; i < 4; i++) p.box(6, 12, 2, BRASS, { at: [s * (5 + i * 12), k * 160, -10], rot: [0, 0, -.45] });
@@ -257,20 +280,29 @@ export class FrameInstruments {
     p.screen(s < 0 ? 'bus' : 'optic', -s * 64, 401, -6, 3);
     p.mount(pillar);
     this.base.add(group, pillar);
-    return { group, pillar, needle, s };
+    return { group, pillar, s };
   }
 
   private position(side: typeof this.port, edge: number, ratio: number, opening: number): void {
-    const { s, group, pillar } = side;
-    group.position.set(s * (edge - 239 * ratio - Math.max(0, edge - 720) * .08), LIFT - 334 - opening * 92, -DEPTH);
-    group.rotation.set(-.23 + opening * .26, -s * .31, s * .035, 'YXZ');
-    group.scale.setScalar(ratio * .95);
-    pillar.position.set(s * (edge - 87 * ratio - Math.max(0, edge - 720) * .05 + opening * 103), PILLAR_LIFT - 18, -DEPTH);
+    const { s, group, pillar } = side, wide = Math.max(0, edge - 720);
+    if (s < 0) {
+      // Swings in on its arms from behind the pillar. A narrow window takes less off so small a screen than off its width.
+      const k = Math.max(.9, ratio);
+      group.position.set(s * (edge - 124 * k - wide * .08 + opening * 190), MONITOR_Y - opening * 30, -DEPTH);
+      group.rotation.set(-.05, -s * (.27 + opening * .7), s * .02, 'YXZ');
+      group.scale.setScalar(k * .91);
+    } else {
+      group.position.set(s * (edge - 239 * ratio - wide * .08), DESK_Y - opening * 92, -DEPTH);
+      group.rotation.set(-.23 + opening * .26, -s * .31, s * .035, 'YXZ');
+      group.scale.setScalar(ratio * .95);
+    }
+    pillar.position.set(s * (edge - 87 * ratio - wide * .05 + opening * 103), 22, -DEPTH);
     pillar.rotation.y = -s * (.41 + opening * .48);
     pillar.scale.setScalar(ratio * .95);
   }
 
-  update(camera: THREE.PerspectiveCamera, seat: GunnerSeat, h: FrameHullHud, hint: string, pressed: number, dt: number): void {
+  update(camera: THREE.PerspectiveCamera, seat: GunnerSeat, h: FrameHullHud, hint: string, pressed: number, dt: number, jolt = 0): void {
+    this.glass.jolt.value = jolt;
     const t = h.boot;
     this.metal.uniforms.spill!.value = h.spill ?? 0;
     if (!this.root.visible || t === 0) {
@@ -288,7 +320,7 @@ export class FrameInstruments {
     this.position(this.port, edge, ratio, left * left);
     this.position(this.starboard, edge, ratio, right * right);
     const lift = clamp((t - .87) / .13);
-    this.controls.scale.x = ratio;
+    this.controls.scale.x = ratio * .92;
     this.starter.scale.x = ratio;
     this.starter.visible = t < 1;
     this.starter.position.set(0, -272 - 220 * lift * lift, -DEPTH - 37);
@@ -297,8 +329,7 @@ export class FrameInstruments {
       this.levers[i]!.rotation.x = .67 - 1.34 * clamp((t - CIRCUITS[i]!.at + .033) / .046);
     }
     const test = t >= .66 ? 0 : Math.sin(Math.PI * clamp((t - .18) / .48));
-    this.port.needle.rotation.z = 2.25 - 4.5 * Math.max(test, seat.heat);
-    this.starboard.needle.rotation.z = 2.25 - 4.5 * Math.max(test, clamp((h.speed ?? 0) / 40));
+    this.needle.rotation.z = 2.25 - 4.5 * Math.max(test, clamp((h.speed ?? 0) / 40));
     // Small inertial offsets in the cab only. Weapon aim and target markers stay on the world camera.
     this.clock += dt;
     const spring = 1 - Math.exp(-dt * 11);

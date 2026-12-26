@@ -5,20 +5,33 @@ import { CIRCUITS, ONLINE } from './ignition';
 import type { FrameHullHud } from './parts';
 
 const INK = '#9affcb', WHITE = '#d3fff1', DIM = '#65b598', AMBER = '#ffb550', RED = '#ff5840';
-const W = 768, H = 288;
+const W = 768, H = 268;
 type Region = readonly [number, number, number, number];
 export const GLASS = {
-  arms: [0, 0, 225, 128], hull: [230, 0, 225, 128],
-  heat: [460, 0, 100, 100], speed: [566, 0, 100, 100],
-  left: [0, 134, 104, 56], right: [108, 134, 104, 56], drive: [216, 134, 82, 124],
-  boot: [306, 134, 346, 42], keys: [306, 182, 456, 60],
-  leftStrip: [0, 196, 206, 20], rightStrip: [0, 222, 206, 20],
-  switches: [306, 248, 346, 22], bus: [670, 0, 84, 19], optic: [670, 25, 84, 19],
+  arms: [0, 0, 200, 214], hull: [204, 0, 225, 128], fuel: [204, 132, 206, 20],
+  speed: [433, 0, 100, 100], drive: [537, 0, 82, 124],
+  bus: [623, 0, 84, 19], optic: [623, 23, 84, 19],
+  boot: [414, 132, 346, 42], switches: [414, 178, 346, 22],
+  keys: [0, 218, 616, 46],
 } as const satisfies Record<string, Region>;
+
+/** The tube: the red and blue guns a hair out of true, a soft copy of whatever is lit round it, and the raster over both.
+ * `jolt` slips the lines sideways for a moment when the cab takes a hit. */
+const TUBE = `
+  vec2 px = vec2(1. / ${W}., 1. / ${H}.);
+  float row = floor(vMapUv.y * ${H}. / 3.);
+  vec2 at = vMapUv + vec2(px.x * jolt * 9. * (fract(sin(row * 12.99) * 437.5) - .5), 0.);
+  vec3 lit = vec3(texture2D(map, at + vec2(px.x * .34, 0.)).r, texture2D(map, at).g, texture2D(map, at - vec2(px.x * .34, 0.)).b);
+  vec3 halo = texture2D(map, at + px * vec2(2.6, .8)).rgb + texture2D(map, at - px * vec2(2.6, .8)).rgb
+    + texture2D(map, at + px * vec2(-.8, 2.6)).rgb + texture2D(map, at + px * vec2(.8, -2.6)).rgb;
+  float raster = .9 + .13 * cos(vMapUv.y * ${(H * 2 * Math.PI / 3).toFixed(2)});
+  diffuseColor.rgb *= lit * raster + halo * halo * .06;`;
 
 /** All glass faces share a single upload. Values are laid out in local screen coordinates. */
 export class InstrumentGlass {
   readonly material: THREE.MeshBasicMaterial;
+  /** 0..1 of the picture slipping, set by the sight as it takes a hit. */
+  readonly jolt = { value: 0 };
   private readonly ctx: CanvasRenderingContext2D;
   private readonly coating = new Map<Region, CanvasGradient>();
   private time = 0;
@@ -26,6 +39,10 @@ export class InstrumentGlass {
   private pressed = 0;
   private hint = '';
   private prompts: string[] = [];
+  private readonly colors: [string, string, string, string] = [INK, INK, INK, INK];
+  private picture = 0;
+  /** 0..1 of the Frame's picture come in, from the top. */
+  private scan = 0;
 
   constructor() {
     const canvas = document.createElement('canvas');
@@ -39,6 +56,11 @@ export class InstrumentGlass {
     map.generateMipmaps = false;
     map.minFilter = THREE.LinearFilter;
     this.material = new THREE.MeshBasicMaterial({ map, toneMapped: false, color: new THREE.Color(1.15, 1.18, 1.15) });
+    this.material.onBeforeCompile = shader => {
+      shader.uniforms.jolt = this.jolt;
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform float jolt;\nvoid main() {')
+        .replace('#include <map_fragment>', TUBE);
+    };
   }
 
   face(region: Region): THREE.PlaneGeometry {
@@ -82,7 +104,6 @@ export class InstrumentGlass {
   private end(r: Region, progress = 1): void {
     const c = this.ctx;
     const [, , w, h] = r;
-    for (let y = 1; y < h; y += 3) this.rect(0, y, w, .5, '#00000022');
     if (progress < 1) {
       const y = Math.floor(clamp(progress) * h);
       this.rect(0, y, w, h, '#030909');
@@ -101,125 +122,104 @@ export class InstrumentGlass {
     c.restore();
   }
 
-  private dial(r: Region, value: number, hot: boolean, power: number): void {
-    this.begin(r);
+  /** Every trigger on one screen: the arms large, then the shoulders and the expansion. A row is its name, count and clock. */
+  private armament(seat: GunnerSeat, t: number): void {
+    const weapons = seat.weapons;
+    this.begin(GLASS.arms);
+    const unit = 210 / (3.4 + weapons.length - 2);
+    let y = 3;
+    for (let i = 0; i < weapons.length; i++) {
+      const w = weapons[i]!, arm = i < 2, h = arm ? unit * 1.7 : unit;
+      const load = w.reload ?? -1, dry = w.ammo <= 0;
+      const color = load >= 0 && dry ? AMBER : dry ? RED : INK;
+      const cut = w.name.indexOf(' // ');
+      const name = cut < 0 ? w.name : w.name.slice(0, cut);
+      if (i) this.rect(3, y - 1, 194, .7, '#2c6656');
+      if (arm) {
+        this.text(name, 5, y + 10, 14, load >= 0 ? AMBER : INK, 190);
+        const of = w.max === 100 ? '%' : '/' + w.max;
+        this.text(of, 195, y + h * .62, 13, INK, 32, true);
+        this.text(w.ammo, 191 - of.length * 8, y + h * .57, h > 56 ? 32 : 26, dry ? color : WHITE, 100, true);
+        this.text(load >= 0 ? 'NOT RDY' : dry ? 'EMPTY' : '', 5, y + h * .58, 11, load >= 0 ? AMBER : RED, 62);
+        this.bar(5, y + h - 9, 190, 5, 20, load >= 0 ? load : w.ammo / w.max, load >= 0 ? AMBER : INK);
+      } else {
+        this.text(name, 5, y + h * .4, 14, color, 148);
+        this.text(w.ammo, 195, y + h * .4, 18, dry ? color : WHITE, 40, true);
+        this.bar(5, y + h - 7, 190, 3, 24, load >= 0 ? load : w.ammo / w.max, load >= 0 ? AMBER : INK);
+      }
+      y += h;
+    }
+    this.end(GLASS.arms, (t - .17) / .33);
+  }
+
+  /** Speed, on the barrel gauge. Its needle is a real one: see FrameInstruments. */
+  private dial(value: number, t: number): void {
+    this.begin(GLASS.speed);
     const c = this.ctx;
     c.translate(50, 50);
-    c.fillStyle = '#0b1518';
-    c.fillRect(-50, -50, 100, 100);
+    this.rect(-50, -50, 100, 100, '#0b1518');
     for (let i = 0; i <= 40; i++) {
       const a = (i / 40 - .5) * 4.5;
       c.save();
       c.rotate(a);
       this.rect(-.7, -45, i % 5 ? 1 : 2, i % 5 ? 4 : 9, i >= 33 ? AMBER : INK);
       c.restore();
-      if (!(i % 10)) this.text(i * (hot ? 2.5 : 1), Math.sin(a) * 31 - 6, -Math.cos(a) * 31, 9, INK);
+      if (!(i % 10)) this.text(i, Math.sin(a) * 31 - 6, -Math.cos(a) * 31, 9, INK);
     }
-    this.text(hot ? 'TEMP' : 'M/S', -12, -15, 10, DIM);
-    this.text(hot ? value + '%' : value, 16, 24, 17, hot && value >= 80 ? AMBER : WHITE, 34, true);
+    this.text('M/S', -12, -15, 10, DIM);
+    this.text(value, 16, 24, 17, WHITE, 34, true);
     c.translate(-50, -50);
-    this.end(r, power);
-  }
-
-  private armament(seat: GunnerSeat, t: number): void {
-    const weapons = seat.weapons;
-    for (let i = 0; i < 2; i++) {
-      const r = i ? GLASS.right : GLASS.left;
-      const w = weapons[i]!;
-      const load = w.reload ?? -1;
-      this.begin(r);
-      const separator = w.name.indexOf(' // ');
-      this.text(separator < 0 ? w.name : w.name.slice(0, separator), 4, 9, 10, DIM, 96);
-      this.text(w.ammo, 68, 30, 32, load >= 0 ? AMBER : w.ammo ? WHITE : RED, 64, true);
-      this.text(w.max === 100 ? '%' : '/' + w.max, 99, 36, 13, INK, 28, true);
-      this.bar(5, 48, 94, 4, 12, load >= 0 ? load : w.ammo / w.max, load >= 0 ? AMBER : INK);
-      this.end(r, (t - .29 - i * .075) / .15);
-    }
-    this.begin(GLASS.arms);
-    this.text('FIRE CONTROL', 6, 10, 12, WHITE);
-    this.text(seat.overheated ? 'VENTING' : seat.marks.length ? 'PAINT ' + seat.marks.length : 'LINK / ' + weapons.length, 218, 10, 11, AMBER, 85, true);
-    this.rect(4, 18, 217, 1, DIM);
-    const step = 104 / weapons.length;
-    for (let i = 0; i < weapons.length; i++) {
-      const w = weapons[i]!, y = 21 + step * i;
-      const load = w.reload ?? -1;
-      const color = load >= 0 ? AMBER : w.ammo > 0 ? INK : RED;
-      this.text(w.name, 5, y + step * .38, step < 20 ? 11 : 13, color, 170);
-      this.text(w.ammo, 218, y + step * .38, step < 20 ? 13 : 16, color, 36, true);
-      this.bar(5, y + step - 5, 215, 3, 24, load >= 0 ? load : w.ammo / w.max, color);
-    }
-    this.end(GLASS.arms, (t - .17) / .33);
-    this.begin(GLASS.leftStrip);
-    this.text('SPIN', 2, 10, 11, DIM);
-    this.bar(36, 4, 168, 12, 36, seat.spin, AMBER);
-    this.end(GLASS.leftStrip, (t - .27) / .15);
+    this.end(GLASS.speed, (t - .16) / .22);
   }
 
   private chassis(seat: GunnerSeat, h: FrameHullHud): void {
     const t = h.boot, hull = h.hp / h.max;
-    const c = this.ctx;
     this.begin(GLASS.hull);
-    for (let x = 4; x < 92; x += 9) this.rect(x, 3, .6, 122, '#235045');
-    for (let y = 4; y < 126; y += 9) this.rect(4, y, 88, .6, '#235045');
-    // Projected armour sections. Each damaged plate has the same colour as its telemetry.
     const shade = (v: number) => v <= .25 ? RED : v < .55 ? AMBER : INK;
-    const plate = (x: number, y: number, w: number, height: number, level: number) => {
-      c.strokeStyle = shade(level);
-      c.lineWidth = 1.2;
-      this.rect(x, y, w, height, shade(level) + '42');
-      c.strokeRect(x, y, w, height);
-    };
-    plate(36, 13, 20, 10, hull);
-    plate(28, 26, 36, 29, h.rearFlash > .1 ? 0 : hull);
-    this.rect(34, 32, 24, 4, AMBER);
-    plate(36, 58, 20, 9, hull);
-    plate(64, 7, 19, 14, h.pod);
-    for (const s of [-1, 1]) {
-      const leg = s < 0 ? h.leftLeg : h.rightLeg;
-      plate(37 + 29 * s, 26, 18, 16, hull);
-      plate(40 + 32 * s, 45, 12, 25, hull);
-      if (h.gait === 'wheels' || h.gait === 'treads') {
-        plate(31 + 21 * s, 71, 30, 46, leg);
-        for (let i = 0; i < 5; i++) this.rect(33 + 21 * s, 75 + i * 9, 26, 2, shade(leg));
-      } else if (h.gait === 'hover') {
-        plate(28 + 20 * s, 72, 36, 17, leg);
-      } else {
-        plate(39 + 14 * s, 70, 14, 16, leg);
-        plate(39 + 19 * s, 89, 14, 22, leg);
-        plate(35 + 21 * s, 114, 22, 6, leg);
-        if (h.gait === 'spider' || h.gait === 'aeroQuad') plate(41 + 35 * s, 76, 10, 31, leg);
-      }
+    // The Frame itself over a survey grid, each part in the colour of its telemetry. A new picture is scanned in.
+    for (let x = 4; x < 104; x += 9) this.rect(x, 3, .6, 122, '#1b4038');
+    for (let y = 4; y < 126; y += 9) this.rect(4, y, 99, .6, '#1b4038');
+    this.colors[0] = shade(h.leftLeg);
+    this.colors[1] = shade(h.rightLeg);
+    this.colors[2] = h.rearFlash > .1 ? RED : shade(hull);
+    this.colors[3] = shade(h.pod);
+    const picture = h.portrait?.image(this.colors);
+    if (picture) {
+      const k = Math.min(100 / picture.width, 122 / picture.height), w = picture.width * k, high = picture.height * k;
+      const x = 54 - w / 2, y = 126 - high, shown = Math.min(1, this.scan);
+      this.ctx.drawImage(picture, 0, 0, picture.width, picture.height * shown, x, y, w, high * shown);
+      if (shown < 1) this.rect(4, y + high * shown, 99, 1.5, WHITE);
     }
-    this.text(h.stagger ? 'STAGGER' : h.strain ? 'STRAIN' : 'ARMOUR', 99, 11, 11, h.stagger ? RED : DIM);
-    if (h.stagger || h.strain) this.bar(100, 121, 120, 5, 16, h.stagger || h.strain || 0, AMBER);
-    this.text('/' + h.max, 221, 11, 12, DIM, 54, true);
-    this.text(h.hp, 99, 35, 34, shade(hull), 120);
-    this.bar(100, 55, 121, 7, 17, hull, shade(hull));
+    this.text(h.stagger ? 'STAGGER' : h.strain ? 'STRAIN' : 'ARMOUR', 110, 11, 12, h.stagger ? RED : h.strain ? AMBER : DIM, 62);
+    this.text('/' + h.max, 221, 11, 12, DIM, 46, true);
+    this.text(h.hp, 109, 35, 34, shade(hull), 112);
+    if (h.stagger || h.strain) this.bar(110, 55, 111, 7, 16, h.stagger || h.strain || 0, h.stagger ? RED : AMBER);
+    else this.bar(110, 55, 111, 7, 16, hull, shade(hull));
     const part = (name: string, value: number, y: number) => {
-      this.text(name, 100, y, 10, DIM);
-      this.bar(132, y - 3, 53, 6, 9, value, shade(value));
-      this.text(Math.round(value * 100), 220, y, 12, shade(value), 32, true);
+      this.text(name, 110, y, 12, DIM);
+      this.bar(136, y - 3, 53, 6, 9, value, shade(value));
+      this.text(Math.round(value * 100), 221, y, 14, shade(value), 30, true);
     };
-    part('L', h.leftLeg, 76);
-    part('R', h.rightLeg, 93);
-    part('POD', h.pod, 110);
+    part('L', h.leftLeg, 75);
+    part('R', h.rightLeg, 95);
+    part('POD', h.pod, 115);
     this.end(GLASS.hull, (t - .08) / .28);
     this.begin(GLASS.drive);
     this.text(h.drive ?? 'DRV', 4, 10, 12, WHITE, 74);
     this.text(h.boost ?? '', 4, 27, 14, h.boosting ? AMBER : INK, 74);
     this.bar(4, 40, 75, 7, 10, h.reserve ?? 0);
-    this.text('RNG', 4, 62, 10, DIM);
+    this.text('RNG', 4, 62, 11, DIM);
     this.text(Math.round(seat.range), 78, 62, 15, WHITE, 42, true);
-    this.text('ALT', 4, 83, 10, DIM);
+    this.text('ALT', 4, 83, 11, DIM);
     this.text(Math.round(seat.altitude), 78, 83, 15, WHITE, 42, true);
-    this.text('MAG', 4, 104, 10, DIM);
+    this.text('MAG', 4, 104, 11, DIM);
     this.text(seat.zoomed ? '2.0' : '1.0', 78, 104, 14, WHITE, 42, true);
     this.end(GLASS.drive, (t - .39) / .2);
-    this.begin(GLASS.rightStrip);
-    this.text('FUEL', 2, 10, 11, DIM);
-    this.bar(34, 4, 124, 12, 25, h.reserve ?? 0);
-    this.text(Math.round((h.reserve ?? 0) * 100) + '%', 204, 10, 12, WHITE, 43, true);
-    this.end(GLASS.rightStrip, (t - .24) / .22);
+    this.begin(GLASS.fuel);
+    this.text('FUEL', 2, 10, 12, DIM);
+    this.bar(36, 4, 122, 12, 25, h.reserve ?? 0);
+    this.text(Math.round((h.reserve ?? 0) * 100) + '%', 204, 10, 13, WHITE, 43, true);
+    this.end(GLASS.fuel, (t - .24) / .22);
   }
 
   update(seat: GunnerSeat, h: FrameHullHud, hint: string, pressed: number, dt: number): void {
@@ -234,14 +234,18 @@ export class InstrumentGlass {
     }
     if (t === this.last && !dt && this.pressed === pressed && this.hint === hint) return;
     this.time += dt;
+    if (h.portrait && this.picture !== h.portrait.version) {
+      this.picture = h.portrait.version;
+      this.scan = 0;
+    }
+    if (this.picture) this.scan += dt * 1.6;
     if (t >= 1 && this.last === 1 && this.time < 1 / 24 && hint === this.hint && pressed === this.pressed) return;
     this.pressed = pressed;
     this.time = 0;
     this.last = t;
     this.armament(seat, t);
     this.chassis(seat, h);
-    this.dial(GLASS.heat, Math.round(seat.heat * 100), true, (t - .12) / .22);
-    this.dial(GLASS.speed, h.speed ?? 0, false, (t - .16) / .22);
+    this.dial(h.speed ?? 0, t);
     // Independent lamp banks chase as their contacts close. Once online they report
     // actual damage and targeting state, even when the startup controls have stowed.
     this.begin(GLASS.bus);
@@ -282,11 +286,11 @@ export class InstrumentGlass {
     this.begin(GLASS.keys);
     const split = Math.ceil(this.prompts.length / 2);
     for (let i = 0; i < this.prompts.length; i++) {
-      const width = 452 / (i < split ? split : this.prompts.length - split);
-      const x = 3 + (i % split) * width, y = i < split ? 3 : 32;
+      const width = 612 / (i < split ? split : this.prompts.length - split);
+      const x = 3 + (i % split) * width, y = i < split ? 2 : 24;
       const held = !!(pressed & (1 << i));
-      this.rect(x, y, width - 3, 24, held ? AMBER : '#223633');
-      this.text(this.prompts[i]!, x + 4, y + 12, 13, held ? '#091815' : i < split ? WHITE : AMBER, width - 12);
+      this.rect(x, y, width - 3, 20, held ? AMBER : '#223633');
+      this.text(this.prompts[i]!, x + 4, y + 10.5, 13, held ? '#091815' : i < split ? WHITE : AMBER, width - 12);
     }
     this.end(GLASS.keys, (t - .41) / .14);
   }

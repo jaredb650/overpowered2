@@ -27,6 +27,7 @@ import { GunnerSeat, type SeatRig } from '../vehicles/seat';
 import { VehicleVision } from '../vehicles/vision';
 import { ArmRack } from './arms';
 import { FRAME_PLACES, STANDARD_CHASSIS_PLACES, StandIn } from './cockpit';
+import { FramePortrait } from './portrait';
 import { FrameCockpitSensor } from './cockpitSensor';
 import { Walker, type WalkerIntent } from './controller';
 import { FRAME, framePlan, type FrameArmWeapon } from './data';
@@ -235,6 +236,7 @@ export class Frame {
   private readonly sensor = new FrameCockpitSensor();
   /** The arm guns, built per side and kind as the loadout wants them (arms.ts). */
   private readonly rack: ArmRack;
+  private readonly portrait = new FramePortrait();
   /** The loadout this Frame is built from (loadout.ts), and what its parts add up to. */
   private kitNow: FrameLoadout = defaultLoadout();
   private stats: FrameStats = frameStats(this.kitNow);
@@ -2053,9 +2055,9 @@ export class Frame {
     this.threats.gather(this.ctx, this.eye);
     snap.threats = this.threats;
     snap.loaded = this.guns.loaded;
+    snap.portrait = this.portrait.take(this.ctx.render.renderer, this.kitNow, this.body, this.leftGun, this.rightGun, w.viewYaw, this.rise >= 1);
     // Range starts at the shot plane, independent of how far the chase camera pulls back.
     if (this._thirdPerson) snap.shotRange = this.gunSight3P.range;
-    snap.gait = this.stats.gait;
     snap.cracks = this.crackStage;
     seat.frameHud = snap;
     seat.marks = this.guns.marks;

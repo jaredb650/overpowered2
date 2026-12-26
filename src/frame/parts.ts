@@ -14,7 +14,6 @@
 import * as THREE from 'three';
 import type { PlayerDamage } from '../core/contracts';
 import { clamp } from '../core/math';
-import type { GaitKind } from './loadout';
 import { FRAME } from './data';
 
 export type FramePart = 'hull' | 'leftLeg' | 'rightLeg' | 'pod' | 'reactor' | 'canopy';
@@ -57,7 +56,6 @@ export interface FrameHullHud {
   external?: boolean;
   shotRange?: number;
   action?: string;
-  gait?: GaitKind;
   speed?: number;
   /** Sprung instrument rack displacement in metres and roll in radians. */
   cabHeave?: number;
@@ -72,6 +70,8 @@ export interface FrameHullHud {
   threats?: import('./threats').FrameThreats;
   /** The last change of ammunition, while `left` seconds of it are to be shown. */
   loaded?: Readonly<import('./weapons').AmmoNotice>;
+  /** The Frame as it is fitted out, from the front. */
+  portrait?: import('./portrait').FramePortrait;
   strain?: number;
   stagger?: number;
   hp: number;
