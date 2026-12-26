@@ -1,7 +1,7 @@
 /**
  * The Rocket's thermobaric round (`rocketThermo`) and the blast wave that travels (pressure.ts): the mod and its slot, its
  * numbers against the rocket's, its shop row, what the other screens are told, and the wave itself: bodies struck and
- * thrown when the wall of air reaches them, each once, and not on the frame the charge goes off.
+ * thrown once each as the wall passes, starting on the frame the charge goes off.
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
@@ -96,11 +96,12 @@ describe('the wall that is drawn', () => {
     expect(SHOCK_WALLS.thermobaric!.reach).toBeGreaterThanOrEqual(EXPLOSIONS.thermobaric.wave!.reach);
   });
 
-  it('is the round, where the fire is not: a smaller fireball than a rocket of its size would have', () => {
-    const r = EXPLOSION_RECIPES.thermoRocket;
-    expect(r.fireScale).toBeLessThan(EXPLOSION_RECIPES.rocket.fireScale);
-    expect(r.fireScale * T.radius).toBeGreaterThan(4);
-    expect(r.lingerFlames ?? 0).toBe(0);
+  it.each(['thermoRocket', 'thermobaric'] as const)('sends the %s front out at sound speed and leaves fire and smoke', kind => {
+    expect(EXPLOSIONS[kind].wave!.speed).toBe(343);
+    const r = EXPLOSION_RECIPES[kind];
+    expect(r.fireScale).toBeGreaterThanOrEqual(0.9);
+    expect(r.lingerFlames).toBeGreaterThan(0);
+    expect(r.smoke).toBeGreaterThan(0);
   });
 
   it('gives a 105 a fast front that is only drawn, and the bomb the wave that throws', () => {
@@ -198,11 +199,6 @@ describe('the launcher', () => {
     expect(spawned.at(-1)!.wp).toBe(true);
     expect(spawned.at(-1)!.thermo).toBeFalsy();
   });
-
-  it('runs the thermobaric shockwave and visual wall in lockstep at 92 m/s', () => {
-    expect(WAVE.speed).toBe(92);
-    expect(SHOCK_WALLS.thermoRocket!.speed).toBe(92);
-  });
 });
 
 describe('the wave', () => {
@@ -230,7 +226,7 @@ describe('the wave', () => {
     const struckAt = new Map<number, number>();
     const all = [near, mid, far, out];
     blast();
-    // The frame of the blast: only what stood at the centre.
+    // First frame covers 5.72 m. The next two cross 6 m and 11.5 m respectively.
     expect(near.hits.length).toBe(1);
     expect(mid.hits.length).toBe(0);
     expect(far.hits.length).toBe(0);
@@ -242,10 +238,8 @@ describe('the wave', () => {
     expect(far.hits.length).toBe(1);
     // Past the radius the wall still throws what lies loose, and hurts nobody.
     expect(out.hits.length).toBe(0);
-    // On time: the distance over the wave's speed, to within the two frames a step and its report take.
-    expect(struckAt.get(mid.uid)!).toBeCloseTo(waveDelay('thermoRocket', 5), 1);
-    expect(struckAt.get(far.uid)!).toBeCloseTo(waveDelay('thermoRocket', 11.5), 1);
-    expect(struckAt.get(mid.uid)!).toBeLessThan(struckAt.get(far.uid)!);
+    expect(struckAt.get(mid.uid)!).toBeCloseTo(1 / 60, 5);
+    expect(struckAt.get(far.uid)!).toBeCloseTo(2 / 60, 5);
     // What it was struck with is a blast like any other: its kind, where in its reach, the damage falling off with it.
     const m = mid.hits[0]!;
     const f = far.hits[0]!;
@@ -257,6 +251,12 @@ describe('the wave', () => {
     expect(f.amount).toBeGreaterThanOrEqual(WEAPONS.rocket.damage * T.damage * THERMO.edgeDamage - 1e-6);
     expect(m.explosionId).toBe(f.explosionId);
     expect(r.combat.waves.active).toBe(0);
+  });
+
+  it('delivers the thump even when a small Quiver wave finishes on impact', () => {
+    r.combat.explode(at, { kind: 'thermoRocket', source: 'quiver_thermo', team: 'player', radius: 3.9, damage: 50 });
+    expect(r.combat.waves.active).toBe(0);
+    expect(r.record.sounds.filter(id => id === 'launcher_thump')).toHaveLength(1);
   });
 
   it('pushes a body harder than a rocket would, and one the rocket cannot reach at all', () => {

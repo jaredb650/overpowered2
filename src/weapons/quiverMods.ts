@@ -143,9 +143,9 @@ export const QUIVER_MODS = {
   },
   /**
    * Thermobaric heads: a small fuel-air charge. Its wall of air travels (`EXPLOSIONS.thermoRocket`), so it throws bodies further
-   * than it burns them. A micro or nano one is a plain pop with a pressure ring (`waveFrom`: the smallest that gets a wave).
+   * than it burns them. Below `waveFrom` (a nano or uncharged micro) it is a plain pop with sparks.
    */
-  thermo: { radius: 6, damage: 105, scale: 0.55, shake: 0.035, waveFrom: 0.5 },
+  thermo: { radius: 6, damage: 105, scale: 0.55, shake: 0.035, waveFrom: 0.65 },
   /** Napalm heads: a small burst, then `pools` of it lying about on fire. Men within `coat` m catch. */
   napalm: { radius: 3, damage: 55, pools: 3, spread: 1.9, coat: 3, burn: 6 },
   /** Arc heads: a capacitor. It goes from the struck man to `chain` more, `hop` m at a time, `keep` of its damage each. */
@@ -181,8 +181,8 @@ export const QUIVER_MODS = {
     fuse: 9, direct: 900, blast: 780, radius: 15, scale: 2.4, shake: 0.2, size: 1.25, life: 9,
     /** Its dome of air on the ground, metres. Only to look at: `radius` is what it reaches. */
     dome: 27,
-    /** With Thermobaric heads: `mist` s of fuel, then `damage` over `radius` m through cover under a `dome` m wave; `back` s later the air comes home. */
-    fuelAir: { mist: 0.5, radius: 25, damage: 1700, dome: 62, back: 0.55, pull: 120 },
+    /** With Thermobaric heads: `damage` over `radius` m through cover on impact; `back` s later the air comes home. */
+    fuelAir: { radius: 25, damage: 1700, back: 0.55, pull: 120 },
     /** What its fuse does to an aircraft inside it, on top of the blast: enough to down a jet in one. */
     air: 1600,
     /** Top attack & CAP loiter altitudes/speeds, and flak airburst shrapnel. */

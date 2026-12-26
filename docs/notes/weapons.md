@@ -847,14 +847,14 @@ Weapon ids still written in `Weapons.ts`, each for a reason: `smg` for akimbo, b
 | Tandem | NLAW: each picks a hull or a man under it and fires its jet down through the top of him, one after another | one jet 36 m long through 4 walls and 12 bodies | jets crossing in the middle | jets stitched down and forward |
 | Delayed fuse | darts: down into men or the floor, burn, blow | a drill that grinds through for 0.95 s and goes off beyond | thrown inward, lodge | stood in the floor, go off in turn |
 | Flechette | 46 darts a missile straight down | a storm of darts through the hole | crossfire | the first ahead, then broadsides |
-| Thermobaric | 0.42 s of fuel mist, then lit, through cover | breach, then the air out of the room behind | walls of air meeting | a wave a step |
+| Thermobaric | immediate blast through cover | breach and blast behind it on the same frame | walls of air meeting | a wave a step |
 | Napalm | rain of fire | a tongue of fire 19 m down the line | a wall of fire round them | a burning strip |
 | Arc | a storm cloud, 20 bolts | the whole charge down a chain of 12, three times | a live fence for 2.6 s | pylons with the line strung between |
 | Cryo | freeze, then hail | freeze 9 m, shatter 0.75 s later | freeze inward, shatter in the middle | ice up out of the floor, broken in order |
 | Gravity | hoists everyone off the floor into it | everything in 12.5 m into one knot | pulled every way at once, torn | handed on down the line |
 | Acid | acid rain | both sides of the wall | a moat | a trail |
 
-- *The SAM is the jumbo of each.* Fire (plain, fuse, thermobaric) gets the mega-blast's fireball and dome (`jumboBlast`: `megaBlast` with `cosmetic` and `placed`, so it hurts and shoves nobody and its booms come from where it is); the rest get their own effect at size in their own colour (`jumboShock`), because the fireball hid them. Cluster 36 bomblets, Flechette 130 darts, Tandem a 32 m jet through 9 bodies. **SAM + Thermobaric is absurd on purpose** (owner): 0.5 s of fuel, 1700 over 25 m through cover, a 62 m dome, burning fuel raining back, then the air pulling the dead in.
+- *The SAM is the jumbo of each.* Plain and fuse use the mega-blast fireball and dome. Thermobaric heads detonate on impact for 1700 over 25 m through cover. Burning fuel starts falling after 0.25 s and the backdraft pulls bodies in after 0.55 s. Cordon and Procession keep their firing order, with no ignition delay on any charge. Other heads use `jumboShock` in their own colour. Cluster gets 36 bomblets, Flechette 130 darts and Tandem a 32 m jet through 9 bodies.
 - *Found and fixed on the way (all live before):* MIRV + Sprint missed with the whole salvo about one time in four (children too fast for their turn, now `topSpeed / 7.2`); a Delayed fuse lodged in a floor or wall went off inside the surface and hurt nobody; a travelling wave forgot `ignoresCover`.
 - *Pictures:* `tools/scripts/quiver-endings.mjs` (a sheet of any fit), `quiver-looks.mjs` (the parts), `quiver-cost.mjs` (frame times). Co-op: 22 `quiver-*` rows in `coop-fx-matrix.mjs`.
 
@@ -1644,12 +1644,12 @@ Fitting any rocket ammo mod overrides plain HE completely (no hold-R toggle; `R`
 | Fastest it may throw a body | 10 m/s (a ragdoll), 16 (debris) | 17 and 27 (`wave.top` 1.7) |
 | How far a body thrown from 6 to 10 m out ends up (Test Range, 10 troopers) | 1 to 2 m further | 9 to 14 m further, up to 4 m high |
 | Rocket jump (`playerPush`) | 27 | 34. Self-damage is the rocket's: 14%, capped at 16 |
-| When bodies are struck and thrown | on the frame it lands | as the wall reaches them: 92 m/s (both `EXPLOSIONS.thermoRocket.wave.speed` and `SHOCK_WALLS.thermoRocket.speed`), so 0.14 s to the edge |
+| When bodies are struck and thrown | on the frame it lands | as the wall reaches them at 343 m/s, about 38 ms to the edge |
 | Sound | `rocket_explosion` | a crack and a thump (`autocannon_blast` 0.72, `tank_cannon`, `stomp_impact` 0.55), and a second thump unplaced when the wall passes the player |
 
 **The wave (`src/weapons/pressure.ts`).** A kind of explosion with `EXPLOSIONS[kind].wave` (the thermobaric rocket, and the
-planes' fuel-air bomb `thermobaric`) is drawn, heard and felt by the player on the frame it goes off, but what it does to
-enemies and to everything loose waits for its wall of air. `Combat.blast` hands it to `PressureWaves.start`; each frame the
+planes' fuel-air bomb `thermobaric`) flashes and sounds on impact. Both skip near-blast hit-stop. The visible wall and the
+wave that throws bodies share `THERMOBARIC_SPEED` and start one 60 Hz step out. `Combat.blast` hands it to `PressureWaves.start`; each frame the
 front moves on by `speed`, every enemy it has reached is struck once with exactly what `Combat.blastEnemies` would have given
 it (`Combat.blastOne`: falloff, cover, damage table, a guest's claim), and `Physics.radialBand` throws the ragdolls, limbs,
 gibs, debris and chairs in the band the front crossed, with the falloff of a blast `flat` radii wide and the speed ceilings
@@ -1687,7 +1687,7 @@ Tests: `src/weapons/rocket-mods.test.ts`.
 | `rocketTube` + any ammo (`wp`, `thermo`, `tandem`, `bunker`, `tripwire`) | Long tube raises launch speed (40 -> 56 m/s), keeping each ammo's full warhead effect. |
 | `rocketTwin` + any ammo | Fires two overridden special rounds per reload (0.22 s apart), alternating twin tubes. |
 | `rocketBooster` + any ammo / `rocketTube` / `rocketTwin` / `rocketAirburst` | Zero shooter knockback on every shot; amplified backblast FX & audio preserved. |
-| `rocketAirburst` + `rocketWp` / `rocketThermo` / `rocketTandem` | Quick tap fires standard impact round; held fire >= 0.10 s dials range (6..80 m) and bursts mid-air with the ammo's warhead + downward shrapnel (WP ignites floor below, Thermobaric spawns 92 m/s pressure wave, Tandem strips armour in precursor radius). |
+| `rocketAirburst` + `rocketWp` / `rocketThermo` / `rocketTandem` | Quick tap fires standard impact round; held fire >= 0.10 s dials range (6..80 m) and bursts mid-air with the ammo's warhead + downward shrapnel (WP ignites floor below, Thermobaric sends out a 343 m/s pressure wave, Tandem strips armour in precursor radius). |
 | `rocketAirburst` + `rocketBunker` / `rocketTripwire` | A quick tap fires the ammo's own round (it breaches, or sticks and arms its beam). Held fire dials the airburst as with HE, and that rocket bursts mid-air at the dialled range with the ammo's blast and the downward shrapnel: it never reaches a wall, so it neither breaches nor plants. |
 | Laser guidance (RMB) + all mods | Wire-guides in-flight rockets toward laser dot (`rocketTripwire` steers into chosen walls; `rocketBunker` steers onto breach targets; `rocketAirburst` steers before bursting at dialled distance). |
 

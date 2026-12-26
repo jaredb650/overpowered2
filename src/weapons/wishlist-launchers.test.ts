@@ -309,7 +309,9 @@ describe('Howitzer artillery explosion recipe and mech 105 mm arm wiring', () =>
     // A fast shock front, drawn only: the 105's damage and throw are as they were, on the frame it lands.
     expect(how.walls.length).toBeGreaterThan(0);
     expect(how.walls[0]!.speed).toBe(SHOCK_WALLS.howitzer!.speed);
-    expect(how.walls[0]!.speed).toBeGreaterThan(SHOCK_WALLS.thermoRocket!.speed);
+    // Faster than the siege rocket's, slower than a fuel-air charge's, which leaves at the speed of sound.
+    expect(how.walls[0]!.speed).toBeGreaterThan(SHOCK_WALLS.siege!.speed);
+    expect(how.walls[0]!.speed).toBeLessThan(SHOCK_WALLS.thermoRocket!.speed);
 
     // Earth where the floor is dirt, grey dust and chips on anything else.
     const dirt = makeMockCore('dirt');

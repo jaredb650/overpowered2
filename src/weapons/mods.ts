@@ -721,7 +721,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     patch: { wp: true },
   },
   // Thermobaric rockets: replaces standard HE while fitted. 90% of the rocket's damage over 13 m where the rocket has 8,
-  // and a 92 m/s wall of air that throws every body it reaches (TUNING.rocketThermo, EXPLOSIONS.thermoRocket).
+  // and a sonic pressure wave that throws every body it reaches (TUNING.rocketThermo, EXPLOSIONS.thermoRocket).
   rocketThermo: {
     id: 'rocketThermo', weapon: 'rocket', name: 'Thermobaric rockets', slot: 'ammo',
     patch: { thermo: true },

@@ -6,7 +6,7 @@
  * Feel.shake converts them to camera trauma.
  */
 import { PILEDRIVER_RELOAD as PD } from './piledriver';
-import type { AmmoLoad, ExplosionKind, MuzzleKind, MuzzlePattern, SurfaceKind, TracerKind } from '../core/contracts';
+import { THERMOBARIC_SPEED, type AmmoLoad, type ExplosionKind, type MuzzleKind, type MuzzlePattern, type SurfaceKind, type TracerKind } from '../core/contracts';
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { Ellipse } from '../core/math';
 import type { FanSpec } from './fan';
@@ -1323,7 +1323,7 @@ export const TUNING = {
     laserTurn: 2.4, laserRange: 400,
   },
   /**
-   * The Rocket's thermobaric warhead (`rocketThermo`): less of a fireball and far more air. `damage` is its share
+   * The Rocket's thermobaric warhead (`rocketThermo`): a wide, fast blast. `damage` is its share
    * of the rocket's own at the centre, `radius` its reach (the rocket's is 8), `playerPush` the rocket jump it gives. How
    * its wall travels and throws is EXPLOSIONS.thermoRocket.wave.
    */
@@ -1783,7 +1783,7 @@ export interface ExplosionDef {
   fovPunch: number;
   /** How much of `playerPush` is gone at the edge of the radius, 0 to 1. Unset: 0.65. A wide blast needs more, or it throws a bystander. */
   pushFall?: number;
-  /** Its kills do not stop the clock: for a burst that comes in a chain, where a stop a burst would read as a stutter. */
+  /** Skip both near-blast and kill hit-stop so chains and fast pressure fronts run uninterrupted. */
   noKillStop?: boolean;
   /** Its pressure wave travels: bodies are struck and thrown as the wall reaches them (weapons/pressure.ts). */
   wave?: WaveDef;
@@ -1904,26 +1904,25 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
       { id: 'rocket_explosion', volume: 0.95, pitch: 0.62 },
       { id: 'tank_cannon', volume: 0.9, pitch: 0.7 },
     ],
-    flash: 0.55, fovPunch: 8.5,
-    // The bomb's wall of air: 95 m/s, so a 28 m blast's bodies are thrown over 0.3 s and what lies loose out to 42 m.
+    flash: 0.55, fovPunch: 8.5, noKillStop: true,
+    // The 48 m bomb reaches the edge in 140 ms and throws loose objects out to 72 m.
     wave: {
-      speed: 95, reach: 1.5, flat: 1.6, top: 1.8,
+      speed: THERMOBARIC_SPEED, reach: 1.5, flat: 1.6, top: 1.8,
       arrive: [{ id: 'explosion_distant', volume: 0.9, pitch: 0.8 }, { id: 'stomp_impact', volume: 0.9, pitch: 0.45 }],
     },
   },
-  // The Rocket's thermobaric round: a moderate fireball and a wall of air. Its bodies are struck and thrown as the wall
-  // reaches them (92 m/s: the 13 m of its radius in 0.14 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
-  // loose goes out to 1.45 radii. Heard as a sharp crack and a thump, short, with a second thump as the wall passes the player.
+  // The pressure front crosses 13 m in 38 ms. Bodies fly at up to 17 m/s, loose objects out to 1.45 radii.
+  // The crack at ignition is followed by a thump as the wall passes the player.
   thermoRocket: {
     ...BLAST, shake: 0.1, shakeRange: 44, edgeDamage: 0.45, selfDamage: TUNING.rocket.selfDamage, selfCap: 16,
-    playerPush: TUNING.rocketThermo.playerPush, impulse: 14, flash: 0.12, fovPunch: 3.4,
+    playerPush: TUNING.rocketThermo.playerPush, impulse: 14, flash: 0.12, fovPunch: 3.4, noKillStop: true,
     sounds: [
       { id: 'autocannon_blast', volume: 1, pitch: 0.72, pitchJitter: 0.03 },
       { id: 'tank_cannon', volume: 0.7, pitch: 1.05 },
       { id: 'stomp_impact', volume: 0.9, pitch: 0.55 },
     ],
     wave: {
-      speed: 92, reach: 1.45, flat: 1.4, top: 1.7,
+      speed: THERMOBARIC_SPEED, reach: 1.45, flat: 1.4, top: 1.7,
       arrive: [{ id: 'stomp_impact', volume: 0.8, pitch: 0.48 }, { id: 'launcher_thump', volume: 0.6, pitch: 0.55 }],
     },
   },

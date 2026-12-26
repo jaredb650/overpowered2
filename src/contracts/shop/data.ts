@@ -866,7 +866,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverThermo: {
     price: 2000, wave: 12,
-    lore: 'Thermobaric heads. A missile that would rather use the room\'s own air. The fire is modest; the wall of pressure behind it is not, and arrives in every corner at once. On a SAM the case opens for half a second first. The Council recommends not being on the same map.',
+    lore: 'Thermobaric heads. The blast sends a wall of air across the room on impact. On a SAM it hits through cover out to twenty-five metres. The Council recommends not being on the same map.',
   },
   quiverNapalm: {
     price: 1700, wave: 10,

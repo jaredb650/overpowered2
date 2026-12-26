@@ -1244,8 +1244,8 @@ crosshair into a man passes (`authority.test.ts` documents it). Proof: `coop-fx-
 `sprig-sear-can`, host and guest firing.
 
 **A blast whose wall of air travels** (the Rocket's thermobaric round `rocketThermo`, the planes' fuel-air bomb; `src/weapons/pressure.ts`,
-`docs/notes/weapons.md`). On the shooter's screen each enemy is struck when the wall reaches it, so its claims leave over the
-quarter second the wall takes and the host checks each as any blast claim (range and rate, nothing about when). The `boom` carries
+`docs/notes/weapons.md`). On the shooter's screen each enemy is struck when the wall reaches it, so its claims leave as the
+343 m/s front crosses the blast radius. The host checks each claim for range and rate. The `boom` carries
 the kind as always; a watcher draws that kind's explosion, wall included, hears its own sounds, and `Combat.pressureWave` runs a
 copy of the wave that only throws what lies loose there (ragdolls, limbs, gibs, debris), band by band as the wall passes, where a
 `boom` used to throw it all at once. A bomb is `mirrored` (each screen flies its own copy), and its cosmetic blast runs the same

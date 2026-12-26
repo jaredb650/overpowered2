@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../../core/math';
-import type { ExplosionKind, ExplosionOptions, SurfaceKind } from '../../core/contracts';
+import { THERMOBARIC_SPEED, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
 import { hot, type Rgb } from '../layers/shared';
@@ -51,6 +51,8 @@ interface Recipe {
   fireLife?: number;
   /** Optional secondary lingering flame tongues emitted above the crater for a brief moment. */
   lingerFlames?: number;
+  /** A fuel-air charge: `fuelAirFire` in place of the fireball, the smoke column and the floor dust. `fireScale` is then the fire's edge in blast radii. */
+  fuelAir?: true;
   smoke: number;
   debris: number;
   dust: boolean;
@@ -79,6 +81,10 @@ export interface WallSpec {
   warmth: number;
   /** Rings of dust it lifts off the floor on its way out. */
   dustRings: number;
+  /** Speed (m/s) that dust is pushed out at. A fifth of the wall's when left out, which at the speed of sound would carry it off. */
+  dustOut?: number;
+  /** A wall too fast to be seen flies on past `reach`, thinning, for at least this many seconds, and is a frame out when first drawn. */
+  minLife?: number;
 }
 
 interface Fountain {
@@ -394,25 +400,23 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     fountain: { speed: 33, puffs: 44, chunks: 110 },
   },
   /**
-   * BLU-121/B Thermobaric ("Fuel-Air") Bomb: juiced-up 105 mm Howitzer blast — snapping shockwave,
-   * towering rolling fiery fireball, dense incandescent chip storm, 18 lingering flame tongues, heavy dark debris &
-   * rising ember shower, intense fiery light flash, and huge ground scorch (never uses `megaBlast` dome).
+   * BLU-121/B thermobaric ("fuel-air") bomb: all its fire is there within a few frames, out to the blast radius, behind a
+   * wall of air at the speed of sound, then burns and smokes where it stands. Never uses the `megaBlast` dome.
    */
   thermobaric: {
     ...ROCKET,
     base: 28,
     chips: [[CHIP.yellow, 150], [CHIP.amber, 130], [CHIP.orange, 120], [CHIP.red, 95]],
     hellfire: false,
-    shockReach: 0.95,
-    shockLife: 0.20,
-    shockCut: 0.85,
+    shockReach: 0,
     sparks: 120,
     sparkColor: SPARK.yellow,
     fire: FLAME,
-    fireScale: 1.45,
-    fireLife: 2.35,
-    lingerFlames: 18,
-    smoke: 9,
+    fuelAir: true,
+    fireScale: 1,
+    fireLife: 1.35,
+    lingerFlames: 20,
+    smoke: 16,
     debris: 56,
     dust: true,
     scorch: 0.85,
@@ -422,23 +426,25 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     flash: FIRE.core,
   },
   /**
-   * The Rocket's thermobaric round (`rocketThermo`): a moderate fireball and little fire after it, because the round is
-   * its wall of air (`SHOCK_WALLS.thermoRocket`). Pale chips and dust, few sparks.
+   * The Rocket's thermobaric round (`rocketThermo`): the bomb's blast at a rocket's size. The fire stops just inside the
+   * radius and the wall of air (`SHOCK_WALLS.thermoRocket`) goes on.
    */
   thermoRocket: {
     ...ROCKET,
     base: 13,
     chips: [[CHIP.amber, 30], [CHIP.orange, 22], [CHIP.greyLight, 18]],
     shockReach: 0,
-    sparks: 24,
-    fireScale: 0.58,
-    fireLife: 1.2,
-    smoke: 3,
+    sparks: 40,
+    fuelAir: true,
+    fireScale: 0.95,
+    fireLife: 1,
+    lingerFlames: 14,
+    smoke: 12,
     debris: 14,
     scorch: 0.3,
-    embers: 10,
+    embers: 30,
     light: 0xffa050,
-    lightGain: 1.3,
+    lightGain: 2,
   },
   nuke: { ...ROCKET, base: 60, hellfire: true },
   acid: {
@@ -468,11 +474,11 @@ export const EXPLOSION_RECIPES: Readonly<Record<ExplosionRecipeKind, Recipe>> = 
 
 /**
  * The blasts that are seen to send a wall of air out. The thermobaric rocket's and the fuel-air bomb's throw bodies as
- * they pass (their `speed` is the gameplay wave's); the 105's is a fast front that is only drawn.
+ * they pass (their `speed`, that of sound, is the gameplay wave's); the 105's is a fast front that is only drawn.
  */
 export const SHOCK_WALLS: Readonly<Partial<Record<ExplosionRecipeKind, WallSpec>>> = {
-  thermoRocket: { speed: 92, reach: 1.75, start: 0.1, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5 },
-  thermobaric: { speed: 95, reach: 1.9, start: 0.16, opacity: 1, refraction: 1.15, warmth: 0.7, dustRings: 6 },
+  thermoRocket: { speed: THERMOBARIC_SPEED, reach: 1.75, start: 0, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5, dustOut: 5, minLife: 0.075 },
+  thermobaric: { speed: THERMOBARIC_SPEED, reach: 1.9, start: 0, opacity: 1, refraction: 1.15, warmth: 0.7, dustRings: 6, dustOut: 7, minLife: 0.075 },
   siege: { speed: 105, reach: 1.7, start: 0.14, opacity: 0.8, refraction: 1, warmth: 0.6, dustRings: 4 },
   howitzer: { speed: 120, reach: 1.5, start: 0.1, opacity: 0.5, refraction: 0.8, warmth: 0.3, dustRings: 3 },
 };
@@ -504,6 +510,8 @@ export function hasExplosionRecipe(kind: string): kind is ExplosionRecipeKind {
 }
 
 const RAY = hot(0xffd070, 5);
+/** The white heat a fuel-air charge lights its surroundings with, for a few frames. */
+const FUEL_GLOW = hot(0xffd9a8, 1.4);
 /** Pulverised concrete, not bonfire smoke: lighter and more neutral than anything else in the game. */
 const NUKE_SMOKE = hot(0xb4bac2, 0.92);
 const NUKE_DARK = hot(0x8e949e, 0.9);
@@ -539,6 +547,81 @@ export function fireball(
   lobes(s, x, y, z, R, Math.ceil(6 * density), 0.22, push, 0.3, floor + 0.175 * R);
   s.begin(pal.inner, 1, b, 0.135 * lifeScale, 0.15 * R, 0.25 * R, 7, 0, 0.03, mode);
   lobes(s, x, y, z, R, Math.ceil(4 * density), 0.11, push * 1.6, 0, floor + 0.105 * R);
+}
+
+/** Drag on a fuel-air blast's fire and smoke: thrown nearly all its way in 0.1 s, then stopped dead. */
+const FUEL_DRAG = 30;
+
+// Distances, size and rise are fractions of the fire radius. Share the profiles across impacts.
+const FUEL_SMOKE = {
+  near: 0.4, far: 1, minSize: 0.24, maxSize: 0.38, rise: 0.12, spin: 0.3,
+  mode: SmokeMode.Backlit, primary: SMOKE.mid, secondary: SMOKE.dark,
+};
+const FUEL_EDGE = {
+  near: 0.78, far: 1.06, minSize: 0.17, maxSize: 0.3, rise: 0.03, spin: 1.6,
+  mode: SmokeMode.Fire, primary: FIRE.amber, secondary: FIRE.orange,
+};
+const FUEL_BODY = { ...FUEL_EDGE, near: 0.35, far: 0.8, minSize: 0.22, maxSize: 0.34, rise: 0.06, spin: 1.2 };
+const FUEL_CORE = {
+  near: 0.3, far: 0.6, minSize: 0.2, maxSize: 0.3, rise: 0, spin: 1,
+  mode: SmokeMode.Fire, primary: FIRE.yellow, secondary: FIRE.yellow,
+};
+
+/** Scatter by the golden angle. Launch from a quarter of the way out, then let drag stop each lobe at its own edge. */
+function fuelLobes(
+  core: FxCore, x: number, y: number, z: number, R: number, floor: number, nearFloor: boolean,
+  profile: typeof FUEL_EDGE, count: number, span: number,
+): void {
+  const { near, far, minSize, maxSize, rise, spin, mode, primary, secondary } = profile;
+  const smoke = mode === SmokeMode.Backlit;
+  const kick = 0.75 * FUEL_DRAG;
+  const n = Math.ceil(count);
+  for (let i = 0; i < n; i++) {
+    const size = rand(minSize, maxSize) * R;
+    const a = i * 2.39996 + rand(-0.4, 0.4);
+    const up = nearFloor ? rand(0, 0.85) * ((i % 3) / 2) : rand(-0.9, 0.9);
+    const flat = Math.sqrt(1 - up * up);
+    const d = Math.max(0, R * rand(near, far) - size);
+    const dx = Math.cos(a) * flat * d, dy = up * d, dz = Math.sin(a) * flat * d;
+    core.smoke.begin(i % 2 ? primary : secondary, smoke ? 0.55 : 1, core.birth, rand(0.75, 1.25) * span,
+      size * 0.8, size, FUEL_DRAG, rise * R * FUEL_DRAG, smoke ? 0.5 : 0.03, mode);
+    core.smoke.add(x + dx * 0.25, Math.max(y + dy * 0.25, floor + size * 0.4), z + dz * 0.25,
+      dx * kick, dy * kick, dz * kick, rand(-spin, spin));
+  }
+}
+
+/** The front stops expanding in a few frames. Behind it the fire rolls in place and smoke climbs out of the burn. */
+function fuelAirFire(core: FxCore, x: number, y: number, z: number, R: number, r: Recipe, floor: number, nearFloor: boolean, density: number): void {
+  const b = core.birth;
+  const s = core.smoke;
+  const k = Math.min(density, 1.6);
+  const life = r.fireLife ?? 1;
+  // Back to front: smoke, the edge of the fire, its body, its heart.
+  fuelLobes(core, x, y, z, R, floor, nearFloor, FUEL_SMOKE, r.smoke * k, 2.5 * life);
+  s.begin(FUEL_GLOW, 1, b, 0.3, 1.1 * R, 1.3 * R, 7, 0, 0.75, SmokeMode.Glow);
+  s.add(x, y, z, 0, 0, 0, 0);
+  fuelLobes(core, x, y, z, R, floor, nearFloor, FUEL_EDGE, 18 * k, 0.6 * life);
+  fuelLobes(core, x, y, z, R, floor, nearFloor, FUEL_BODY, 12 * k, 1.05 * life);
+  fuelLobes(core, x, y, z, R, floor, nearFloor, FUEL_CORE, 6 * k, 0.2);
+
+  // What is left burning: tongues rooted where the fire reached, and wisps of fuel hanging over them.
+  let n = Math.ceil((r.lingerFlames ?? 0) * k);
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.39996 + rand(-0.4, 0.4);
+    const d = R * 0.92 * Math.sqrt((i + 0.5) / n);
+    const size = rand(0.06, 0.12) * R;
+    s.begin(i % 2 ? FIRE.orange : FIRE.amber, 1, b + rand(0.02, 0.1), rand(1.1, 1.9) * life, size * 0.7, size, 4, 0.1 * R, 0.03, SmokeMode.Flame);
+    s.add(x + Math.cos(a) * d, nearFloor ? floor + 0.05 : y + rand(-0.4, 0.4) * R, z + Math.sin(a) * d, 0, 0, 0, rand(-1.5, 1.5));
+  }
+  const st = core.streaks.begin(SPARK.ember, b + 0.03, 1, 0, -1e6, 0.06, 0.4, 2, 0.5);
+  n = Math.ceil(r.embers * k);
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, 6.2832);
+    const d = R * 0.95 * Math.sqrt(Math.random());
+    st.setLife(rand(0.9, 2) * life);
+    st.add(x + Math.cos(a) * d, (nearFloor ? floor : y) + rand(0.02, 0.4) * R, z + Math.sin(a) * d,
+      rand(-1, 1), rand(0.5, 2.5), rand(-1, 1), rand(0.02, 0.045));
+  }
 }
 
 /**
@@ -661,10 +744,10 @@ const RUBBLE = { puff: hot(0xa3aab2, 0.95), dark: hot(0x747c86, 0.95), pale: hot
  * shell's own low haze and this dust. All of it is booked here, on the frame of the blast, and runs on the world clock.
  */
 function shockWall(core: FxCore, x: number, y: number, z: number, R: number, floor: number, nearFloor: boolean, w: WallSpec): void {
-  const now = core.now;
+  const now = w.minLife ? core.birth : core.now;
   const reach = R * w.reach;
   const start = R * w.start;
-  core.walls.add(x, y, z, now, w.speed, reach, floor, w.opacity, w.refraction, start, w.warmth);
+  core.walls.add(x, y, z, now, w.speed, Math.max(reach, start + w.speed * (w.minLife ?? 0)), floor, w.opacity, w.refraction, start, w.warmth);
   if (!nearFloor) return;
   const s = core.smoke;
   for (let j = 0; j < w.dustRings; j++) {
@@ -676,7 +759,7 @@ function shockWall(core: FxCore, x: number, y: number, z: number, R: number, flo
     const fade = 1 - 0.7 * (j / w.dustRings);
     // A bomb's rings are a hundred metres round: its puffs are fewer to the metre and bigger for it.
     const size = Math.max(0.5, 0.05 * R + 0.022 * r) * (1 + Math.max(0, r - 26) * 0.012);
-    const out = w.speed * 0.2 * fade;
+    const out = (w.dustOut ?? w.speed * 0.2) * fade;
     const turn = rand(0, 6.2832);
     for (let i = 0; i < n; i++) {
       const a = turn + (i / n) * 6.2832 + rand(-0.18, 0.18);
@@ -794,9 +877,9 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
 
   // Thin overlapping secondary particles, keeping flash, light, shock radius, duration and crater intact.
   const density = scale * core.blastDetail(R);
-  if (r.smoke) smokeColumn(core, x, y, z, R * (r.hellfire ? 0.62 : 1), Math.ceil(r.smoke * density), r.fire === FLAME);
+  if (r.smoke && !r.fuelAir) smokeColumn(core, x, y, z, R * (r.hellfire ? 0.62 : 1), Math.ceil(r.smoke * density), r.fire === FLAME);
   const nearFloor = y - floor < R * 0.75;
-  if (r.dust && nearFloor) groundDust(core, x, floor, z, R, Math.ceil((kind === 'thermobaric' ? 24 : 12) * density));
+  if (r.dust && nearFloor && !r.fuelAir) groundDust(core, x, floor, z, R, Math.ceil(12 * density));
   if (r.fountain && nearFloor) {
     fountain(core, x, z, floor, R, density, r.fountain, r.base, core.surfaceAt(x, y, z));
     groundDust(core, x, floor, z, R * 1.5, 16);
@@ -804,7 +887,9 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
   const wall = SHOCK_WALLS[kind];
   if (wall) shockWall(core, x, y, z, R, floor, nearFloor, wall);
 
-  if (r.fire) {
+  if (r.fuelAir) {
+    fuelAirFire(core, x, y, z, R * r.fireScale, r, floor, nearFloor, density);
+  } else if (r.fire) {
     // Leave room for Hellfire's chip storm around the fireball.
     const fireR = (r.hellfire ? 0.61 : 1) * R * r.fireScale * Math.sqrt(scale);
     fireball(core, x, y, z, fireR, r.fire, floor, density, r.fireLife ?? 1);
@@ -853,7 +938,7 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
     const v = 25 * speed;
     for (let i = 0; i < n; i++) s.add(x, y, z, rand(-h, h), rand(0, v), rand(-h, h), rand(0.02, 0.04));
   }
-  if (r.embers) embers(core, x, y, z, Math.max(1, R * 0.3), Math.ceil(r.embers * density));
+  if (r.embers && !r.fuelAir) embers(core, x, y, z, Math.max(1, R * 0.3), Math.ceil(r.embers * density));
 
   if (r.shockReach > 0) shockSphere(core, x, y, z, R, r);
 
@@ -866,11 +951,11 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
     core.flashes.star(x, y, z, FIRE.amber, coreR * 2.2, b, 0.14, 10, 0.06, 0.65, 0.4, 18);
   }
 
+  // A fuel-air charge kicks: a jagged white star over half the blast, two frames of it even at 30 fps.
+  if (r.fuelAir) core.flashes.star(x, y, z, r.flash, R * 0.5, b, 0.06, 11, 0.5, 0.5, 0.7, 30);
+
   if (r.shockReach > 0 && nearFloor) {
     core.waves.add(x, floor + 0.06, z, 0, 1, 0, core.waveColor, r.fire === FLAME ? 0.13 : 0.23, b, r.shockLife * 1.6, R, 0.006, 1, 0);
-    if (kind === 'thermobaric') {
-      core.waves.add(x, floor + 0.08, z, 0, 1, 0, CHIP.amber, 0.42, b + 0.05, r.shockLife * 2.2, R * 1.15, 0.009, 1, 0);
-    }
   }
 
   const render = core.ctx.render;

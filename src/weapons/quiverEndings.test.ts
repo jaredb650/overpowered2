@@ -9,7 +9,11 @@ import { clearBomblets, updateBomblets } from '../frame/bomblets';
 import { directDamage } from '../enemies/vehicles/armour';
 import { TANK } from '../enemies/vehicles/data';
 import { moddedDef } from './mods';
-import { QUIVER_MODS } from './quiverMods';
+import { activeMegaBlastCount } from '../fx/recipes/megaBlast';
+import { waveDelay } from './pressure';
+import { burstWarhead, endBraid, endSky, jumboPlaces, type Burst } from './quiverEndings';
+import { MAX_FIELDS } from './quiverFields';
+import { QUIVER_MODS, WARHEAD } from './quiverMods';
 import { resetBraids, resetFuseDeaths } from './quiverRounds';
 import { spotterReset } from './quiverSpotter';
 import { makeRange, type Range } from './testkit';
@@ -190,7 +194,7 @@ describe('the SAM is the jumbo of every warhead', () => {
     }
   }, 30000);
 
-  it('with Thermobaric heads it reaches twenty metres, through a wall, after half a second of fuel', async () => {
+  it('with Thermobaric heads the blast starts on the hit and travels through a wall to a target 18 m away', async () => {
     const r = await makeRange();
     equip(r, ['quiverSam', 'quiverThermo']);
     const mark = r.enemies.add(0, -60, 9000);
@@ -201,17 +205,110 @@ describe('the SAM is the jumbo of every warhead', () => {
     r.input.simulate('fire', true);
     r.run(0.3);
     r.input.simulate('fire', false);
-    let at = -1;
-    for (let i = 0; i < 300 && at < 0; i++) {
-      step(r, 1 / 60);
-      if (mark.health < 9000) at = i;
-    }
-    const direct = 9000 - mark.health;
-    step(r, 0.3);
+    for (let i = 0; i < 300 && !mark.hits.length; i++) step(r, 1 / 60);
+    expect(mark.hits.length).toBeGreaterThan(0);
+    expect(r.record.explosions).toBe(1);
+    expect(r.record.sounds).toContain('hellfire_rocket_blast');
+    expect(r.record.sounds).not.toContain('steam_burst');
     expect(hidden.health).toBe(9000);
-    step(r, 1);
+    step(r, waveDelay('thermoRocket', 18) + 1 / 60);
     expect(hidden.health).toBeLessThan(9000 - 400);
-    expect(9000 - mark.health).toBeGreaterThan(direct + 1200);
+    expect(hidden.hits[0]?.source).toBe('quiver_thermo');
+    expect(9000 - mark.health).toBeGreaterThan(QUIVER_MODS.sam.direct + 1200);
+  });
+});
+
+describe('thermobaric timing', () => {
+  function head(size: number): Burst {
+    return {
+      warhead: WARHEAD.thermo, at: v(0, 1, -40), dir: v(0, 0, -1), normal: undefined,
+      power: 4, size, charge: 0, cosmetic: false, team: 'player', slot: 0, count: 4,
+    };
+  }
+
+  function fillFields(r: Range, b: Burst): void {
+    for (let i = 0; i < MAX_FIELDS; i++) r.combat.projectiles.fields.start(() => false, b.at, b.dir, true, b.team);
+  }
+
+  it.each([0.42, 0.6])('keeps the small shell burst at size %s', async size => {
+    const r = await makeRange();
+    const explode = vi.spyOn(r.combat, 'explode');
+    burstWarhead(r.ctx, r.combat, head(size));
+    expect(explode).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ kind: 'shell', source: 'quiver_thermo' }));
+    expect(r.record.puffs).toHaveLength(0);
+    expect(r.combat.projectiles.fields.active).toBe(0);
+  });
+
+  it.each([
+    ['impact', 1, 6, 105], ['impact', 2.3, 25, 1700],
+    ['air', 1, 10, 472], ['air', 1.5, 25, 1700],
+    ['breach', 1, 13, 540], ['breach', 1.5, 25, 1955],
+  ] as const)('%s at size %s fires once on the burst frame with a full field pool', async (ending, size, radius, damage) => {
+    const r = await makeRange();
+    const b = head(size);
+    fillFields(r, b);
+    const blasts: ExplosionSpec[] = [];
+    vi.spyOn(r.combat, 'explode').mockImplementation((_at, spec) => { blasts.push({ ...spec }); });
+    if (ending === 'air') {
+      b.at.y = 7;
+      endSky(r.ctx, r.combat, b, true, 4, false);
+      endSky(r.ctx, r.combat, b, false, 4, false);
+    } else if (ending === 'breach') {
+      endBraid(r.ctx, r.combat, b);
+    } else {
+      b.power = size === 1 ? 1 : 4;
+      burstWarhead(r.ctx, r.combat, b);
+    }
+    if (ending === 'breach') expect(blasts.shift()?.source).toBe('quiver_braid');
+    expect(blasts).toHaveLength(1);
+    expect(blasts[0]).toMatchObject({
+      kind: 'thermoRocket', source: 'quiver_thermo', team: 'player', radius, ignoresCover: size > 1 || ending !== 'impact',
+    });
+    expect(blasts[0]!.damage).toBeCloseTo(damage);
+    expect(r.record.puffs).toHaveLength(0);
+    expect(r.record.sounds).not.toContain('steam_burst');
+    expect(activeMegaBlastCount(r.ctx)).toBe(0);
+    step(r, 1);
+    expect(blasts).toHaveLength(1);
+  });
+
+  it.each([true, false])('keeps the SAM firing sequence and ends on time under pool pressure (ring %s)', async into => {
+    const r = await makeRange();
+    const b = head(1.5);
+    const count = into ? 6 : 5;
+    jumboPlaces(r.ctx, r.combat, b, into, count, 6, b.dir, 1, 1.45);
+    fillFields(r, b);
+    const fields = r.combat.projectiles.fields;
+    fields.update(0.03);
+    expect(r.record.explosions).toBe(into ? 0 : 1);
+    fields.update((into ? 0.45 : 0.65) - 0.04);
+    expect(r.record.explosions).toBe(count);
+    fields.update(0.02);
+    expect(r.record.explosions).toBe(count + 1);
+    expect(r.record.sounds).toContain('hellfire_rocket_blast');
+  });
+
+  it.each([false, true])('keeps rain and backdraft after the SAM blast (cosmetic %s)', async cosmetic => {
+    const r = await makeRange();
+    const b = head(2.3);
+    b.cosmetic = cosmetic;
+    const target = r.enemies.add(0, -40, 9000);
+    const impulse = vi.spyOn(r.physics, 'radialImpulse');
+    burstWarhead(r.ctx, r.combat, b);
+    expect(r.record.explosions).toBe(cosmetic ? 0 : 1);
+    expect(r.record.sounds).toContain('hellfire_rocket_blast');
+    const fields = r.combat.projectiles.fields;
+    fields.update(0.24);
+    expect(r.record.tracers).toHaveLength(0);
+    fields.update(0.02);
+    expect(r.record.tracers[0]?.kind).toBe('dragon');
+    expect(impulse.mock.calls.some(c => c[2] < 0)).toBe(false);
+    fields.update(0.3);
+    expect(impulse.mock.calls.filter(c => c[2] === -120)).toHaveLength(1);
+    fields.update(0.8);
+    expect(fields.active).toBe(0);
+    expect(r.record.tracers).toHaveLength(22);
+    if (cosmetic) expect(target.hits).toHaveLength(0);
   });
 });
 

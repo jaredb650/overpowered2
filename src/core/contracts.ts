@@ -1238,6 +1238,8 @@ export type TracerKind = 'piledriver' | 'piledriverRaufoss' | 'scout' | 'bullet'
   | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash' | 'mattockDragon'
   // The AUGER's (docs/proposals/auger.md): the fat pale-amber 20 mm shot and its fragments' short dull-orange streaks.
   | 'auger' | 'augerSpall';
+/** Metres per second for both the drawn thermobaric front and the band that throws bodies. */
+export const THERMOBARIC_SPEED = 343;
 export type ExplosionKind = 'rocket' | 'siege' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';

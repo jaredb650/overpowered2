@@ -334,10 +334,22 @@ blasts have one is `SHOCK_WALLS`:
 | Kind | Speed | Drawn to | Throws bodies as it passes |
 |---|---|---|---|
 | `siege` (the siege rocket) | 105 m/s | 1.7 radii | no, drawn only |
-| `thermoRocket` (the Rocket's thermobaric round) | 46 m/s | 1.75 radii | yes: `EXPLOSIONS.thermoRocket.wave`, same speed (a test holds the two together) |
-| `thermobaric` (the planes' fuel-air bomb, and every other caller of that recipe) | 95 m/s | 1.9 radii | yes where the blast goes through `Combat.explode`; the fireball is as it was |
+| `thermoRocket` (the Rocket's thermobaric round) | 343 m/s | 1.75 radii, with a 75 ms minimum | yes: `EXPLOSIONS.thermoRocket.wave`, same speed (a test holds the two together) |
+| `thermobaric` (the planes' fuel-air bomb, and every other caller of that recipe) | 343 m/s | 1.9 radii, with a 75 ms minimum | yes where the blast goes through `Combat.explode` |
 | `howitzer` (every 105 mm shell) | 120 m/s | 1.5 radii, at half strength | no: drawn only, the 105's damage and throw are of the frame it lands |
 | `kneeBoom` (`KNEE_BOOM`, flying knee and spinning back kick) | ease-out (`addEaseOut`, 0 → 2.25 m radius / 4.5 m across in 0.12 s, fades out by 0.25 s) | 2.25 m radius, refraction 1.2, warmth 0.2, crisp thin cold-white rim | Visual only. The flying knee adds 2 dust rings within 1.2 m of the floor. The back kick skips floor dust and the `kickBurst` smoke. |
+
+**Thermobaric blasts** (2026-12-25). The rocket, Quiver heads and aircraft bomb use `fuelAirFire` in
+`recipes/explosions.ts`. A 60 ms white flash lights the impact. The outer fire reaches most of its width within two
+frames at 60 Hz. High drag stops its outward motion within 0.1 s. The lobes then roll and cool in place. Their
+outer edge depends on blast radius, independent of particle density and weapon scale.
+
+For the rocket, ground flames last 1.1 to 1.9 s and smoke rises for about 1.9 to 3.1 s. The bomb's flames and
+smoke last 35% longer. `blastDetail` limits secondary particles during overlapping blasts.
+
+The wall and gameplay wave both start one 60 Hz step out and travel at `THERMOBARIC_SPEED`. The wall fades for
+at least 75 ms so small charges still show up at 30 fps. Dust lifts as the front reaches it and drifts at 5 m/s
+for the rocket or 7 m/s for the bomb. The performance figures below predate this change.
 
 **The 105 as artillery (`howitzer`).** It was a rolling orange fireball with lingering flames. It is a shell landing now: the
 white core flash, a fireball 0.3 of the radius that is gone in a fifth of a second, few hot chips, then the ground thrown up

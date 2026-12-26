@@ -14,7 +14,7 @@ import { clamp } from '../core/math';
 import { EXPLOSIONS, type ExplosionDef, type WaveDef } from './data';
 import type { Feel } from './Feel';
 
-/** Waves at once. A rocket's lasts a third of a second and a bomb's under a second, so four players' worth fit. */
+/** Waves at once. The standard rocket throws for 55 ms and the 48 m bomb for 210 ms. */
 export const MAX_WAVES = 8;
 /** The first step is taken when the charge goes off, this long, so whatever stood at the centre is hit on that frame. */
 const FIRST_STEP = 1 / 60;
@@ -129,10 +129,12 @@ export class PressureWaves {
    * The player stands `distance` m out, inside the wall's reach: it is felt (`closeness` 0..1 of the blast's shake) when the
    * wall gets there. Called for the wave just started.
    */
-  feelLater(center: THREE.Vector3, distance: number, closeness: number): void {
+  feelLater(id: number, distance: number, closeness: number): void {
     for (let i = 0; i < this.waves.length; i++) {
       const w = this.waves[i]!;
-      if (!w.live || w.feelAt >= 0 || w.center.distanceToSquared(center) > 1e-6) continue;
+      // A small wave can already have crossed its entire reach in the first step. Match this
+      // blast even then, without attaching its thump to another wave at the same position.
+      if (w.id !== id) continue;
       if (distance <= w.front) this.smack(w, closeness);
       else { w.feelAt = distance; w.feel = closeness; }
       return;

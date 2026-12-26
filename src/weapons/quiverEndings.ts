@@ -51,6 +51,7 @@ const _burst: Burst = {
   team: 'player', slot: 0, count: 1,
 };
 const _normal = new THREE.Vector3();
+const _samCenter = new THREE.Vector3();
 
 // Scratch. Each function names its own; none is held across a call that could come back here.
 const _a = new THREE.Vector3();
@@ -177,7 +178,9 @@ export function jumboShock(ctx: Ctx, at: THREE.Vector3, reach: number, color: nu
 
 /** The jumbo's look by its warhead: fire has the missile's fireball and dome, the rest their own size in their own colour. */
 export function jumboLook(ctx: Ctx, at: THREE.Vector3, warhead: WarheadCode, reach: number): void {
-  if (warhead === WARHEAD.plain || warhead === WARHEAD.fuse || warhead === WARHEAD.thermo) jumboBlast(ctx, at, reach);
+  // Thermobaric heads already have a fast pressure front of their own.
+  if (warhead === WARHEAD.thermo) return;
+  if (warhead === WARHEAD.plain || warhead === WARHEAD.fuse) jumboBlast(ctx, at, reach);
   else jumboShock(ctx, at, reach, BRAID_TINT[warhead] ?? 0xffba58);
 }
 
@@ -453,99 +456,58 @@ const lanceLater: FieldStep = (ctx, combat, f) => {
   return true;
 };
 
-/** A blast `wait` s from now. `a` radius, `b` damage, `c` over 0: it reaches through cover. */
-const thermoLater: FieldStep = (ctx, combat, f) => {
-  thermoBlast(ctx, combat, f, f.at, f.a, f.b, f.size, f.c > 0);
-  return true;
-};
-
 function thermoBlast(
   ctx: Ctx, combat: Combat, b: Pick<Burst, 'cosmetic' | 'team'>, at: THREE.Vector3, radius: number, damage: number, size: number, cover: boolean,
 ): void {
   blast(ctx, combat, b, at, 'thermoRocket', radius, damage, 'quiver_thermo', clamp(QUIVER_MODS.thermo.scale * size, 0.4, 1.6),
     QUIVER_MODS.thermo.shake * size, false, cover);
-  ctx.fx?.ring?.(at, UP, '#ffb070', radius * 2, 'pressure');
-  ctx.fx?.heatShimmer?.(at, radius, 0.7);
-  if (size > 1.5) jumboBlast(ctx, at, radius * 1.7);
+  // The explosion recipe draws the travelling wall. A second ring would lag behind it.
+  ctx.fx?.heatShimmer?.(at, radius, 0.35);
 }
 
-/** Fuel hung in the air and then lit: `left` s of pale mist sinking over `a` m, then a wall of air. */
-const fuelMist: FieldStep = (ctx, combat, f, dt) => {
-  f.tick -= dt;
-  if (f.tick <= 0) {
-    f.tick = 0.045;
-    for (let i = 0; i < 3; i++) {
-      const r = f.a * Math.sqrt(Math.random()) * clamp(f.age / f.life + 0.25);
-      const t = rand(0, TAU);
-      _a.set(f.at.x + Math.cos(t) * r, f.at.y - rand(0.4, 3.4) * clamp(f.age / f.life + 0.2), f.at.z + Math.sin(t) * r);
-      ctx.fx?.smoke?.(_a, 0xe8d9b8, 1.5 * f.size, 0.75);
-    }
-  }
-  if (f.age < f.life) return false;
-  _c.copy(f.at);
-  _c.y -= 2.2;
-  thermoBlast(ctx, combat, f, _c, f.a, f.b, Math.max(1.2, f.size), true);
-  ctx.fx?.embers?.(_c, 26, f.a * 0.5);
-  return true;
-};
-
-/**
- * The jumbo thermobaric (SAM + Thermobaric heads): the absurd one, on purpose. The case opens and half a second of fuel rolls
- * out over `a` m, then all of it goes: a dome of air you can see from the far end of the map, every man in reach of it struck
- * through his cover, burning fuel raining back down, and a breath later the air falling back in and dragging the dead with it.
- */
-const fuelAir: FieldStep = (ctx, combat, f, dt) => {
+/** The SAM blasts through cover now. Only the falling fire and the inward pull need field slots. */
+function samThermo(ctx: Ctx, combat: Combat, b: Pick<Burst, 'cosmetic' | 'team' | 'charge'>, at: THREE.Vector3, share: number): void {
   const A = QUIVER_MODS.sam.fuelAir;
-  if (f.left === 0) {
-    f.tick -= dt;
-    const t = clamp(f.age / A.mist);
-    if (f.tick <= 0) {
-      f.tick = 0.03;
-      for (let i = 0; i < 5; i++) {
-        const g = rand(0, TAU);
-        const r = f.a * 0.62 * Math.sqrt(Math.random()) * (0.2 + 0.8 * t);
-        _a.set(f.at.x + Math.cos(g) * r, f.at.y + rand(0, 2.6), f.at.z + Math.sin(g) * r);
-        ctx.fx?.smoke?.(_a, 0xe8d9b8, 3.2, 0.7);
-      }
-      ctx.fx?.ring?.(f.at, UP, '#ffe0b0', f.a * 1.2 * t + 2);
-    }
-    if (t < 1) return false;
-    f.left = 1;
-    f.age = 0;
-    _c.copy(f.at);
-    _c.y += 0.8;
-    blast(ctx, combat, f, _c, 'thermoRocket', f.a, f.b, 'quiver_thermo', 2.6, 0.5, false, true);
-    megaBlast(ctx, _c, A.dome / 70, { source: 'quiver_thermo', cosmetic: true, placed: true });
-    play(ctx, 'hellfire_rocket_blast', _c, 1, 0.55);
-    play(ctx, 'tank_cannon', _c, 1, 0.5);
-    ctx.fx?.ring?.(_c, UP, '#ffd0a0', f.a * 2.6, 'pressure');
-    ctx.fx?.heatShimmer?.(_c, f.a, 2.4);
-    const eye = ctx.player?.eye;
-    if (eye) {
-      const near = clamp(1 - eye.distanceTo(_c) / (f.a * 4));
-      ctx.camera?.addTrauma?.(0.85 * near);
-      ctx.render?.post?.flash?.(0xffc890, 0.7 * near, 0.3);
-      ctx.render?.post?.radialBlur?.(0.5 * near, 0.45);
-    }
-    const rain = combat.projectiles?.fields?.start(fireRain, _side.copy(_c).setY(_c.y + 7), DOWN, f.cosmetic, f.team);
-    if (rain) { rain.left = 22; rain.a = f.a * 0.6; rain.b = 0.03; rain.power = 1.2; rain.wait = 0.25; }
-    return false;
+  const radius = A.radius * (1 + b.charge * 0.2);
+  const damage = A.damage * share * (1 + b.charge * 0.4);
+  const center = _samCenter.copy(at);
+  center.y += 0.8;
+  blast(ctx, combat, b, center, 'thermoRocket', radius, damage, 'quiver_thermo', 2.6, 0.5, false, true);
+  // Keep the jumbo flash and report without layering the slow mega-blast dome over the pressure front.
+  ctx.render?.lights?.flash?.(center, 0xfff3de, 210, radius * 4.8, 0.16);
+  ctx.fx?.sparks?.(center, UP, 44, 0xffe29a);
+  ctx.fx?.embers?.(center, 48, 7);
+  ctx.fx?.heatShimmer?.(center, radius, 0.5);
+  play(ctx, 'hellfire_rocket_blast', center, 1, 0.55);
+  play(ctx, 'tank_cannon', center, 1, 0.5);
+  const eye = ctx.player?.eye;
+  if (eye) {
+    const near = clamp(1 - eye.distanceTo(center) / (radius * 4));
+    ctx.camera?.addTrauma?.(0.85 * near);
+    ctx.render?.post?.flash?.(0xffc890, 0.7 * near, 0.3);
+    ctx.render?.post?.radialBlur?.(0.5 * near, 0.45);
   }
-  if (f.age < A.back) return false;
-  ctx.physics?.radialImpulse?.(f.at, f.a * 1.3, -A.pull);
+  const fields = combat.projectiles?.fields;
+  if (!fields) return;
+  const back = fields.start(backdraft, at, UP, b.cosmetic, b.team);
+  back.a = radius;
+  back.wait = A.back;
+  const rain = fields.start(fireRain, _side.copy(center).setY(center.y + 7), DOWN, b.cosmetic, b.team);
+  rain.left = 22; rain.a = radius * 0.6; rain.b = 0.03; rain.power = 1.2; rain.wait = 0.25;
+}
+
+const backdraft: FieldStep = (ctx, _combat, f) => {
+  ctx.physics?.radialImpulse?.(f.at, f.a * 1.3, -QUIVER_MODS.sam.fuelAir.pull);
   ctx.fx?.inhale?.(f.at, f.a, 40, '#ffb070');
   play(ctx, 'explosion_distant', f.at, 0.9, 0.6);
   return true;
 };
 
-function startFuelAir(combat: Combat, b: Burst, at: THREE.Vector3, share: number, wait = 0): void {
-  const A = QUIVER_MODS.sam.fuelAir;
-  const f = field(combat, b, fuelAir, at, UP);
-  if (!f) return;
-  f.a = A.radius * (1 + b.charge * 0.2);
-  f.b = A.damage * share * (1 + b.charge * 0.4);
-  f.wait = wait;
-}
+/** Cordon and Procession end with a final charge, timed from the opening of the case. */
+const samFinale: FieldStep = (ctx, combat, f) => {
+  samThermo(ctx, combat, f, f.at, 0.8);
+  return true;
+};
 
 /**
  * Burning fuel falling out of the sky: `left` globs over a disc of `a` m, `b` s apart, from the middle outward. They are
@@ -932,22 +894,14 @@ export function burstWarhead(ctx: Ctx, combat: Combat, b: Burst): void {
   switch (b.warhead) {
     case WARHEAD.thermo: {
       const T = QUIVER_MODS.thermo;
-      const at2 = _d.copy(at);
       if (jumbo) {
-        play(ctx, 'steam_burst', at2, 1, 0.6);
-        startFuelAir(combat, b, at2, 1);
-        break;
+        samThermo(ctx, combat, b, at, 1);
+      } else if (b.size < T.waveFrom) {
+        blast(ctx, combat, b, at, 'shell', T.radius * b.size, T.damage * b.power, 'quiver_thermo', 0.4, 0.008);
+        fx?.sparks?.(at, UP, 10, '#ffb070');
+      } else {
+        thermoBlast(ctx, combat, b, at, T.radius * Math.min(b.size, 2.6), T.damage * b.power, b.size, false);
       }
-      if (b.size < T.waveFrom + 0.15) {
-        blast(ctx, combat, b, at2, 'shell', T.radius * b.size, T.damage * b.power, 'quiver_thermo', 0.4, 0.008);
-        fx?.ring?.(at2, UP, '#ffb070', T.radius * b.size * 2, 'pressure');
-        break;
-      }
-      for (let i = 0; i < 4; i++) {
-        _a.set(at2.x + rand(-1, 1) * b.size, at2.y + rand(0, 0.8), at2.z + rand(-1, 1) * b.size);
-        fx?.smoke?.(_a, 0xe8d9b8, 0.9 * b.size, 0.4);
-      }
-      thermoBlast(ctx, combat, b, at2, T.radius * Math.min(b.size, 2.6), T.damage * b.power, b.size, false);
       break;
     }
     case WARHEAD.napalm: {
@@ -1100,7 +1054,7 @@ function carpet(ctx: Ctx, b: Burst, at: THREE.Vector3, dir: THREE.Vector3, count
 
 /**
  * One missile of an Air burst salvo at its height. `first`: the first of the salvo to get there, which is the one that makes
- * what a salvo makes one of (a mist, a storm, a snow, a pull), at the whole salvo's worth `total`. `low`: a Ground runner's,
+ * what a salvo makes one of (a pressure wave, a storm, a snow, a pull), at the whole salvo's worth `total`. `low`: a Ground runner's,
  * waist high, so it goes out where the others go down. Plain and Delayed fuse are quiverRounds.ts's own.
  */
 export function endSky(ctx: Ctx, combat: Combat, b: Burst, first: boolean, total: number, low: boolean): void {
@@ -1148,21 +1102,16 @@ export function endSky(ctx: Ctx, combat: Combat, b: Burst, first: boolean, total
       break;
     }
     case WARHEAD.thermo: {
-      fx?.smoke?.(at, 0xe8d9b8, 2.4 * b.size, 0.7);
-      play(ctx, 'steam_burst', at, 0.5, 1.2);
       if (!first) break;
+      _d.copy(at);
       if (b.size > 1.4) {
-        _d.copy(at);
         ground(ctx, _d, 24);
-        startFuelAir(combat, b, _d, 1);
-        break;
+        samThermo(ctx, combat, b, _d, 1);
+      } else {
+        _d.y -= 2.2;
+        thermoBlast(ctx, combat, b, _d, 10 * b.size, 118 * total, Math.max(1.2, b.size), true);
+        fx?.embers?.(_d, 26, 5 * b.size);
       }
-      const f = field(combat, b, fuelMist, at, DOWN);
-      if (!f) break;
-      f.life = 0.42;
-      f.a = 10 * b.size;
-      f.b = 118 * total;
-      f.size = b.size;
       break;
     }
     case WARHEAD.napalm: {
@@ -1271,7 +1220,7 @@ export function endBraid(ctx: Ctx, combat: Combat, b: Burst): void {
   if (b.normal) at.addScaledVector(b.normal, 0.2);
   const out = through(ctx, b.at, line, b.normal, _exit);
   const tint = BRAID_TINT[b.warhead] ?? 0xff7722;
-  fx?.ring?.(at, line, tint, B.radius * 1.6 * b.size);
+  if (b.warhead !== WARHEAD.thermo) fx?.ring?.(at, line, tint, B.radius * 1.6 * b.size);
   ctx.render?.lights?.flash?.(at, tint, 30, 30, 0.2);
   if (!b.cosmetic) ctx.world.objects?.damageExplosivesInRadius(at, B.radius * 0.8 * b.size, B.wreck * (b.size > 1.4 ? 1.5 : 1), 'quiver');
   if (b.size > 1.4 && b.warhead !== WARHEAD.fuse) jumboLook(ctx, at, b.warhead, 16 * b.size);
@@ -1316,20 +1265,10 @@ export function endBraid(ctx: Ctx, combat: Combat, b: Burst): void {
       break;
     }
     case WARHEAD.thermo: {
-      // Open it, then blow the air out of the room behind.
+      // The breach and the pressure front on the far side start on the same frame.
       blast(ctx, combat, b, at, 'howitzer', 4.5 * b.size, 45 * b.power, 'quiver_braid', 0.9, 0.05, false, true, b.normal);
-      if (b.size > 1.4) {
-        startFuelAir(combat, b, out, 1.15);
-        break;
-      }
-      const f = field(combat, b, thermoLater, out, line);
-      if (!f) break;
-      f.wait = 0.16;
-      f.a = 13 * b.size;
-      f.b = 135 * b.power;
-      f.c = 1;
-      f.size = 1.4 * b.size;
-      for (let i = 0; i < 6; i++) fx?.smoke?.(_a.copy(out).addScaledVector(line, i * 0.9), 0xe8d9b8, 1.6, 0.4);
+      if (b.size > 1.4) samThermo(ctx, combat, b, out, 1.15);
+      else thermoBlast(ctx, combat, b, out, 13 * b.size, 135 * b.power, 1.4 * b.size, true);
       break;
     }
     case WARHEAD.napalm: {
@@ -1622,7 +1561,11 @@ export function jumboPlaces(
     // The places only drive them in, or along: the last word is the big one's.
     _a.copy(from);
     if (!into) _a.addScaledVector(way, clearRun(ctx, from, way, count * QUIVER_MODS.line.step * 1.5));
-    startFuelAir(combat, b, _a, 0.8, into ? 0.45 : count * 0.13);
+    const finale = field(combat, b, samFinale, _a, UP);
+    if (finale) {
+      finale.wait = into ? 0.45 : count * 0.13;
+      finale.pendingBlast = !b.cosmetic;
+    }
   }
   for (let i = 0; i < count; i++) {
     const f = field(combat, b, placeLater, from, way);
@@ -1643,6 +1586,7 @@ export function jumboPlaces(
       f.a = 2;
     }
     fx?.tracer?.(from, f.at, 'sabot');
+    f.pendingBlast = b.warhead === WARHEAD.thermo && !b.cosmetic;
     f.left = b.warhead;
     f.power = each;
     f.size = size;

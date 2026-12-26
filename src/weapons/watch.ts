@@ -210,7 +210,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   quiverOvercharge: { look: 'shell', sees: 'the brighter, hotter missile (and heated-up Micro stream) and its bigger end: more bomblets, darts, children, a longer jet or ride' },
   quiverBraid: { look: 'shell', sees: 'the helix salvo ending as one large blast and its second blast beyond the wall' },
   quiverAirburst: { look: 'shell', sees: 'the helix salvo bursting in the air and what its warhead sends down: shrapnel, copper jets, nails, fire, a storm' },
-  quiverThermo: { look: 'shell', sees: 'the pale puff of fuel and the wall of air travelling out of it; on a SAM the half-second fuel cloud and the dome over the whole field' },
+  quiverThermo: { look: 'shell', sees: 'a flash and a wall of air on impact, followed on a SAM by falling fire and an inward pull' },
   quiverNapalm: { look: 'shell', sees: 'the burst, the burning pools it leaves and the men it sets alight' },
   quiverArc: { look: 'shell', sees: 'the blue burst and the lightning going from man to man' },
   quiverCryo: { look: 'shell', sees: 'the ice burst, the cold rolling out and the men frozen in it' },

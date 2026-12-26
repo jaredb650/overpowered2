@@ -1737,7 +1737,7 @@ export class Combat implements CombatSystem {
     if (waved && eyeDist <= waveReach(spec.kind, radius)) {
       // The flash is light and is seen at once. The thump is air, and comes with the wall.
       this.feel.shake((spec.shake ?? def.shake) * closeness * WAVE_FLASH_SHAKE);
-      this.waves.feelLater(center, eyeDist, closeness);
+      this.waves.feelLater(id, eyeDist, closeness);
     } else {
       this.feel.shake((spec.shake ?? def.shake) * closeness);
       if (def.fovPunch > 0 && closeness > 0.05) c.camera.fovPunch(def.fovPunch * closeness, 0.18);
