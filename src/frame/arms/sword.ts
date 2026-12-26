@@ -330,7 +330,8 @@ export class SwordArmGun implements FrameArmGun {
     row.name = `${button} PLASMA SWORD [${tag}] // ${cycleKey}`;
     row.ammo = Math.round(PLASMA_SWORD.maxHeat - this.heatValue);
     row.max = PLASMA_SWORD.maxHeat;
-    row.reload = this.overheated ? clamp(1 - this.heatValue / PLASMA_SWORD.maxHeat) : -1;
+    // It is let go at `overheatUnlock`, so that is where the bar is full.
+    row.reload = this.overheated ? clamp((PLASMA_SWORD.maxHeat - this.heatValue) / (PLASMA_SWORD.maxHeat - PLASMA_SWORD.overheatUnlock)) : -1;
     row.selected = this.firing;
   }
 

@@ -1,6 +1,6 @@
 /* The pilot reads the instruments in the 3D pass. Only sight alignment, lock and danger
    cues are projected on the glass. The chase camera gets flat combat readouts. */
-.fc-capacity, .fc-sweep, .fc-display { display: none; }
+.fc-capacity, .fc-display { display: none; }
 
 /* Only the initial cut to black covers the cab. All signal effects live on the 3D windshield. */
 .tone-frame:not(.frame-chase) .fc-display:not([hidden]) {
@@ -14,28 +14,16 @@
 .tone-frame .gn-top { top: 7.5%; }
 .tone-frame .gn-label:empty { display: none; }
 .tone-frame .gn-label { color: #ffcb74; }
-.tone-frame .gn-ret { stroke-width: 1.85; filter: drop-shadow(0 1px 1px #00120d); }
 .tone-frame .gn-legs { margin-top: 0; border-color: #87e9c4a8; }
 .tone-frame .gn-legtick { background: #ffbc58; }
-.tone-frame:not(.frame-chase) :is(.gn-read, .gn-arms, .gn-spin) { display: none !important; }
-.tone-frame:not(.frame-chase) .fc-sweep:not([hidden]) {
-  display: block; position: absolute; width: 6.6rem; height: 4.8rem;
-  left: calc(50% - 3.3rem); top: calc(50% - 2.4rem);
-}
-.fc-wing { position: absolute; left: 0; inset-block: 0; width: 21%; border: .14rem solid currentColor; border-right: 0; }
-.fc-wing + .fc-wing { left: auto; right: 0; transform: scaleX(-1); }
+/* The range, the heat and the lock are in the sight, in both views (frameSight.ts). */
+.gn.tone-frame :is(.gn-read, .gn-spin) { display: none !important; }
+.tone-frame:not(.frame-chase) .gn-arms { display: none !important; }
+.gn.tone-frame .gn-reticle { inset: 0; width: auto; height: auto; margin: 0; }
+.fs { position: absolute; display: block; }
+.fs-glow { opacity: .8; }
 
 .tone-frame.frame-chase { --gn: #e6fbff; --gn-dim: #c1d4dc; }
-.frame-chase.tone-frame .gn-read {
-  left: calc(50% + 4.4rem); right: auto; top: 50%; transform: translateY(-50%);
-  bottom: auto; width: max-content; filter: drop-shadow(0 1px 1px #000);
-}
-.frame-chase.tone-frame .gn-read :is(.gn-key, .gn-row:not(:first-child)) { display: none; }
-.frame-chase.tone-frame .gn-read .gn-val { font: 700 1.15rem var(--mono); }
-.frame-chase.tone-frame .gn-read .gn-val::after { content: ' M'; }
-.gn.tone-frame.frame-chase .gn-spin { top: calc(50% + 3.3rem); width: 5.2rem; margin-left: -2.6rem; height: .22rem; }
-.gn.tone-frame.frame-chase .gn-spin::before { content: none; }
-.gn.tone-frame.frame-chase.hot .gn-spin::before { content: 'OVERHEAT'; top: .45rem; }
 .frame-chase.tone-frame .gn-arms { left: auto; right: 2.2rem; bottom: 2rem; gap: .3rem; width: min(25rem, 35vw); }
 .frame-chase.tone-frame .gn-weapon {
   grid-template-columns: 1fr auto auto; padding: .12rem .55rem .25rem; gap: .1rem .3rem;
@@ -56,31 +44,38 @@
 .fc-max { color: var(--gn-dim); font-size: 1rem; }
 .fc-max::before { content: '/'; }
 
-/* The radio log. Wider, pinned to the sill and one line shorter, so its three newest stay in the strip under the left
-   console even at their longest (instruments.ts, LIFT), and above the hull bar in the chase view. */
+/* The radio log. Wider, pinned to the sill and one line shorter, so its three newest stay on the sill, under the left
+   arm gun and well under its console, even at their longest, and above the hull bar in the chase view. */
 .hud:has(> .gn.tone-frame) .comms { width: 35.5rem; margin-bottom: -1.6rem; }
 .hud:has(> .gn.tone-frame) .comms-ln { max-width: 35.5rem; }
 .hud:has(> .gn.tone-frame) .comms-ln:nth-last-child(n+4) { display: none !important; }
 .hud:has(> .gn.tone-frame.frame-chase) .comms { margin-bottom: 5.2rem; }
+/* In the cab it stops short of the key strip, whose half width is 34 % of the window's height, or 21 % of a narrow one's width. */
+.hud:has(> .gn.tone-frame:not(.frame-chase)) .comms { width: min(35.5rem, 50vw - min(34.5vh, 21.6vw) - 2.4rem); }
 /* The rest of what co-op and a mission put on the sides, clear of the consoles and the gauges. */
 .hud:has(> .gn.tone-frame) .cq-kills { top: 26%; }
 .hud:has(> .gn.tone-frame:not(.frame-chase)) .cq-chat { left: 50%; bottom: 11.5rem; transform: translateX(-50%); }
 .hud:has(> .gn.tone-frame) .ms-saved { bottom: 24rem; }
 
-/* A change of ammunition, under the sight: light on the glass from the seat, a plate in the chase view. */
-.gn-loaded {
-  position: absolute; left: 50%; top: calc(50% + 8.2rem); transform: translateX(-50%); display: none;
-  flex-direction: column; align-items: center; gap: .1rem; white-space: nowrap; text-transform: uppercase; color: var(--gn);
+/* What the page draws on the glass beside the sight wears the same tube: the red and blue guns a hair out of true, a dark
+   edge for sky and snow, and the scan lines. None of it moves, so none of it costs a frame. Less of it in the chase view. */
+.tone-frame { --tube: .07rem; --scan: repeating-linear-gradient(#000 0 2px, #0009 2px 3px); }
+.tone-frame.frame-chase { --tube: .035rem; --scan: repeating-linear-gradient(#000 0 2px, #000c 2px 3px); }
+.tone-frame :is(.ft-text, .gn-duel, .gn-hull-warn) {
+  text-shadow: var(--tube) 0 #ff2f50b0, calc(-1 * var(--tube)) 0 #2f7dffc0, 0 0 .2rem #000, 0 0 .7rem currentColor;
 }
-.gn-loaded-mount { font: 800 1.25rem/1.25 var(--mono); letter-spacing: .05em; }
-.gn-loaded-ammo { font: 2.6rem/1 var(--display); letter-spacing: .04em; }
-.tone-frame:not(.frame-chase) .gn-loaded {
-  color: #d2ffef;
-  text-shadow: 0 0 .5rem #2bffb68c, .07rem .07rem 0 #00120d, -.07rem -.07rem 0 #00120d, .07rem -.07rem 0 #00120d, -.07rem .07rem 0 #00120d;
-}
-.frame-chase .gn-loaded { padding: .35rem 1.1rem .4rem; background: #07111bd9; border-bottom: .16rem solid currentColor; }
+.tone-frame :is(.ft-mark svg, .ft-text, .gn-duel, .gn-hull-warn) { mask-image: var(--scan); }
 
-/* Locks and missiles (threatMarks.ts). Every line has a dark edge under it, for sky and snow. */
+/* The shoulder missiles' marks: each new one closes on its target from outside, round the ones already there. */
+.tone-frame .gn-mark {
+  --out: calc(.9rem + var(--ring, 0) * .26rem);
+  left: calc(-1 * var(--out)); top: calc(-1 * var(--out)); width: calc(2 * var(--out)); height: calc(2 * var(--out));
+  border: 0; outline: .15rem solid #ff5a3c; box-shadow: inset 0 0 0 .08rem #000a; animation: gn-snap .18s ease-out;
+}
+@keyframes gn-snap { from { outline-offset: 2.4rem; opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .tone-frame .gn-mark { animation: none; } }
+
+/* Locks and missiles (threatMarks.ts). */
 .ft { position: absolute; left: 0; top: 0; --ft: #ffc53d; }
 .ft-mark { position: absolute; left: 0; top: 0; color: var(--ft); }
 .ft-mark svg {
@@ -89,7 +84,7 @@
 }
 .ft-text {
   position: absolute; top: 3.1rem; left: -5rem; width: 10rem; text-align: center; font: 800 1.15rem/1 var(--mono);
-  letter-spacing: .05em; text-shadow: 0 0 .2rem #000, .08rem .08rem 0 #000, -.08rem -.08rem 0 #000;
+  letter-spacing: .05em;
 }
 .ft-msl, .ft-arrow, .ft-dart, .off .ft-lock, .missile .ft-lock, .off.missile :is(.ft-msl, .ft-arrow) { display: none; }
 .missile .ft-msl, .off .ft-arrow, .off.missile .ft-dart { display: inline; }

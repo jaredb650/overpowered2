@@ -16,7 +16,7 @@ import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { Painter } from '../../weapons/swarm';
 import { NEAR_SIGHT } from '../arms/shared';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const PLASMA_MISSILES = {
   cells: 6,
@@ -302,6 +302,14 @@ export class PlasmaMissilesShoulder implements FrameShoulderWeapon {
     }
     this.stepMissiles(dt, null);
     this.stepDomes(dt);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    const p = this.painter;
+    cue.max = PLASMA_MISSILES.cells;
+    cue.count = p.marks.length;
+    cue.good = p.painting && p.full;
+    cue.word = !p.painting ? '' : cue.good ? 'LOCKED' : cue.count ? 'LOCKING' : 'SEEKING';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

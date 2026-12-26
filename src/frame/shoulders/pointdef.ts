@@ -16,7 +16,7 @@ import type { EnemyInstance } from '../../core/gameplay';
 import { clamp } from '../../core/math';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const POINTDEF_INTERCEPT_RADIUS = 15;
 export const POINTDEF_MAX_CHARGES = 6;
@@ -138,6 +138,13 @@ export class PointDefShoulder implements FrameShoulderWeapon {
   idleUpdate(dt: number): void {
     this.tickClocks(dt);
     if (this.zapCooldown > 0) this.zapCooldown = Math.max(0, this.zapCooldown - dt);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = POINTDEF_MAX_CHARGES;
+    cue.count = this.charges;
+    cue.good = this.charges > 0;
+    cue.word = 'AUTOMATIC';
   }
 
   fillRow(row: GunnerWeapon, _keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

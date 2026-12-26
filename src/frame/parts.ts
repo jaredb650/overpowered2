@@ -70,6 +70,10 @@ export interface FrameHullHud {
   threats?: import('./threats').FrameThreats;
   /** The last change of ammunition, while `left` seconds of it are to be shown. */
   loaded?: Readonly<import('./weapons').AmmoNotice>;
+  /** The arms, the waits and the held shoulder weapon, for the sight. */
+  guns?: import('./pilotSight').PilotSight;
+  /** Whom the T lock holds. */
+  target?: import('../core/gameplay').MissileTarget | null;
   /** The Frame as it is fitted out, from the front. */
   portrait?: import('./portrait').FramePortrait;
   strain?: number;

@@ -22,7 +22,7 @@ import { clamp } from '../../core/math';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { Painter, type PaintCandidate } from '../../weapons/swarm';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const STORM = {
   /** Maximum distinct targets painted in a single sweep. */
@@ -600,6 +600,16 @@ export class StormShoulder implements FrameShoulderWeapon {
   idleUpdate(dt: number): void {
     this.silence();
     this.clock.idleUpdate(dt);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    const c = this.clock, phase = c.phase;
+    cue.max = STORM.maxTargets;
+    cue.count = phase === 'firing' ? c.remainingTargets : c.painter.marks.length;
+    cue.level = c.chargeProgress;
+    cue.live = phase === 'firing';
+    cue.good = cue.live || (cue.count > 0 && c.charged);
+    cue.word = cue.live ? 'FIRING' : phase !== 'painting' ? '' : cue.good ? 'CHARGED' : cue.count ? 'CHARGING' : 'SEEKING';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

@@ -11,7 +11,7 @@ import { TUNING } from '../../weapons/data';
 import { Painter, type PaintCandidate } from '../../weapons/swarm';
 import { NEAR_SIGHT } from '../arms/shared';
 import { FRAME } from '../data';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 const P = FRAME.pod;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -116,6 +116,14 @@ export class Pod6Shoulder implements FrameShoulderWeapon {
 
   idleUpdate(dt: number): void {
     this.clock.update(dt, false, () => []);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    const p = this.clock.painter;
+    cue.max = P.tubes;
+    cue.count = p.marks.length;
+    cue.good = p.painting && p.full;
+    cue.word = !p.painting ? '' : cue.good ? 'LOCKED' : cue.count ? 'LOCKING' : 'SEEKING';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

@@ -13,6 +13,8 @@ import type { GunnerSeat, SeatRig } from './seat';
 import { EnemyBracketPool, MAX_ENEMY_BRACKETS, VehicleVision } from './vision';
 import { FrameInstruments } from '../frame/instruments';
 import { FrameConsole } from './frameConsole';
+import type { HitKind } from '../ui/hud/crosshair';
+import { FrameSight } from './frameSight';
 import { ThreatMarks } from './threatMarks';
 import type { FrameHullHud } from '../frame/parts';
 import './gunner.css';
@@ -35,12 +37,11 @@ const MAX_WEAPONS = 8;
 const MAX_LEADS = 6;
 const EDGE = 0.92;
 
-const RETICLES: Readonly<Record<GunnerTone, string>> = {
+const RETICLES: Readonly<Record<Exclude<GunnerTone, 'frame'>, string>> = {
   thermal: `<svg class="gn-ret" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-62-62h20M-62-62v20M62-62h-20M62-62v20M-62 62h20M-62 62v-20M62 62h-20M62 62v-20M-30 0h-16M30 0h16M0-30v-16M0 30v16"/><rect x="-1.6" y="-1.6" width="3.2" height="3.2"/></svg>`,
   gunship: `<svg class="gn-ret" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-90 0h-40M90 0h40M0-90v-40M0 90v40M-14 0h-40M14 0h40M0-14v-40M0 14v40M-62-62h16M-62-62v16M62-62h-16M62-62v16M-62 62h16M-62 62v-16M62 62h-16M62 62v-16"/><rect x="-1.6" y="-1.6" width="3.2" height="3.2"/></svg>`,
   door: `<svg class="gn-ret" viewBox="-100 -100 200 200" aria-hidden="true"><circle r="34"/><path d="M-46 0h-14M46 0h14M0-46v-14M0 46v14"/><rect x="-1.6" y="-1.6" width="3.2" height="3.2"/></svg>`,
   mount: `<svg class="gn-ret" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-30 0h-18M30 0h18M0 30v18"/><rect x="-1.6" y="-1.6" width="3.2" height="3.2"/></svg>`,
-  frame: `<svg class="gn-ret" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-44-20v-12h12M44-20v-12h-12M-44 20v12h12M44 20v12h-12M-22 0h-10M22 0h10M0 14v10"/><rect x="-1.6" y="-1.6" width="3.2" height="3.2"/></svg>`,
   vehicle: `<svg class="gn-ret" viewBox="-100 -100 200 200" aria-hidden="true"><circle r="24" stroke-dasharray="10 8"/><path d="M-42 0h-14M42 0h14M0-42v-14M0 42v14"/><rect x="-1.8" y="-1.8" width="3.6" height="3.6"/></svg>`,
 };
 
@@ -177,9 +178,12 @@ const _p = new THREE.Vector3();
 class Mark {
   readonly el = div('gn-mark');
   private readonly shown = new Shown(this.el, 'block');
+  private ring = 0;
 
-  place(x: number, y: number): void {
+  /** `ring`: how many marks the Frame's pilot has already closed round the same target. */
+  place(x: number, y: number, ring: number): void {
     this.shown.set(true);
+    if (ring !== this.ring) this.el.style.setProperty('--ring', String(this.ring = ring));
     this.el.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) rotate(45deg)`;
   }
 
@@ -258,7 +262,6 @@ export class GunnerHud implements SeatPanel {
   private readonly hullText: Label;
   private readonly hullLow: Flag;
   private readonly hullCrit: Flag;
-  private readonly fFocus: Label;
   private readonly duelShown: Shown;
   private readonly rivalName: Label;
   private readonly rivalCue: Label;
@@ -267,7 +270,6 @@ export class GunnerHud implements SeatPanel {
   private readonly strainShown: Shown;
   private readonly strainLabel: Label;
   private readonly strainBar: Meter;
-  private readonly fLocked: Flag;
   private readonly fHullBox: Shown;
   private readonly fHullHp: Num;
   private readonly fHullMax = new Num(span('fc-max'));
@@ -278,9 +280,7 @@ export class GunnerHud implements SeatPanel {
   private readonly console: FrameConsole;
   private instruments?: FrameInstruments;
   private readonly threats = new ThreatMarks();
-  private readonly loaded: Shown;
-  private readonly loadedMount: Label;
-  private readonly loadedAmmo: Label;
+  private readonly sight = new FrameSight();
   private readonly vehBox: Shown;
   private readonly vehSpd: Num;
   private readonly vehBoost: Meter;
@@ -395,7 +395,6 @@ export class GunnerHud implements SeatPanel {
     const legs = div('gn-legs', this.legs);
 
     // Chase HUD, lock and damage warnings. Cockpit instruments live in the view scene.
-    const focus = div('gn-focus');
     const name = span('gn-rival-name'), cue = span('gn-rival-cue'), impact = div('gn-impact-fill');
     const duel = div('gn-duel', name, cue, div('gn-impact-track', impact));
     this.duelShown = new Shown(duel, 'grid');
@@ -408,15 +407,6 @@ export class GunnerHud implements SeatPanel {
     this.strainShown = new Shown(strain, 'block');
     this.strainBar = new Meter(strainFill);
     this.strainLabel = new Label(strainLabel);
-    this.fFocus = new Label(focus);
-    this.fLocked = new Flag(this.reticleHost, 'tracking');
-    const loadedMount = span('gn-loaded-mount'), loadedAmmo = span('gn-loaded-ammo');
-    const loaded = div('gn-loaded', loadedMount, loadedAmmo);
-    loaded.dataset.hudPart = 'weapons';
-    this.loaded = new Shown(loaded, 'flex');
-    this.loaded.set(false);
-    this.loadedMount = new Label(loadedMount);
-    this.loadedAmmo = new Label(loadedAmmo);
     const fHullHp = span('gn-hull-num');
     const fHullFill = div('gn-hull-fill');
     const hullWarn = div('gn-hull-warn');
@@ -479,7 +469,7 @@ export class GunnerHud implements SeatPanel {
       chargeEl,
       mslWarnEl,
       div('gn-top', label, div('gn-time', div('gn-tbar', timeFill), seconds), hull, legs),
-      this.threats.el, loaded, focus, duel,
+      this.threats.el, duel,
       hullWarn,
       vehEl,
       spin,
@@ -581,15 +571,19 @@ export class GunnerHud implements SeatPanel {
     this.pilotCues(null);
   }
 
-  /** The Frame pilot's lock marks and the change of ammunition. */
-  private pilotCues(h: FrameHullHud | null): void {
-    this.threats.update(h?.threats, this.ctx.render.camera, this.width, this.height);
-    const n = h?.loaded;
-    const on = !!n && n.left > 0;
-    this.loaded.set(on);
-    if (!on) return;
-    this.loadedMount.set(`${n.mount} · ${n.weapon}`);
-    this.loadedAmmo.set(n.ammo);
+  /** The Frame pilot's lock marks, and the sight with all it says. */
+  private pilotCues(h: FrameHullHud | null, range = 0): void {
+    const { render, time } = this.ctx;
+    this.threats.update(h?.threats, render.camera, this.width, this.height);
+    if (h) this.sight.update(h, range, render.camera, this.width, this.height, time.paused ? 0 : time.playerDt);
+    else this.sight.hide();
+  }
+
+  /** The Frame's sight tells its pilot's hits itself. */
+  hit(kind: HitKind): boolean {
+    if (this.tone !== 'frame' || this.rig.seat?.stage !== 'seated') return false;
+    this.sight.hit(kind);
+    return true;
   }
 
   private measure = (): void => {
@@ -661,8 +655,9 @@ export class GunnerHud implements SeatPanel {
           ? VEHICLE_RETICLES.aa
           : nextMount === 'gl'
             ? VEHICLE_RETICLES.emplacement
-            : RETICLES[plan.tone];
-      this.reticleHost.replaceChildren(markup(retSvg));
+            : plan.tone === 'frame' ? null : RETICLES[plan.tone];
+      if (retSvg) this.reticleHost.replaceChildren(markup(retSvg));
+      else this.reticleHost.replaceChildren(this.sight.glow, this.sight.el);
     }
     this.el.classList.toggle('mission-door', seat.noWayOut && plan.tone === 'door');
     this.label.set(plan.label);
@@ -685,7 +680,7 @@ export class GunnerHud implements SeatPanel {
     this.visionKeyQueued = false;
     this.refreshHint(seat, VehicleVision.enabled && this.rig.enemyVision !== false);
     this.el.style.setProperty('--gn-hot', plan.enemyColor);
-    this.spinShown.set(plan.tone !== 'thermal' && plan.tone !== 'gunship' && !(mh?.hideHeat));
+    this.spinShown.set(plan.tone !== 'thermal' && plan.tone !== 'gunship' && plan.tone !== 'frame' && !(mh?.hideHeat));
   }
 
   update(): void {
@@ -735,7 +730,6 @@ export class GunnerHud implements SeatPanel {
     this.altitude.set(Math.round(seat.altitude));
     this.heading.set(Math.round((((-seat.yaw * 180) / Math.PI) % 360 + 360) % 360));
     this.zoom.set(seat.zoomed ? `x${(plan.fov / plan.zoomFov).toFixed(1)}` : 'x1.0');
-    if (plan.tone === 'frame') this.spinShown.set(!!seat.frameHud?.external && (seat.heat > 0 || seat.overheated));
     this.spin.set(plan.tone === 'mount' || plan.tone === 'frame' || plan.tone === 'vehicle' ? seat.heat : seat.spin);
     this.hot.set(seat.overheated);
     this.inverted.set(seat.inverted);
@@ -939,10 +933,8 @@ export class GunnerHud implements SeatPanel {
 
   private updateHull(seat: GunnerSeat): void {
     const h = seat.frameHud;
-    this.pilotCues(h);
+    this.pilotCues(h, h?.shotRange ?? seat.range);
     this.fHullBox.set(!!h?.external);
-    this.fLocked.set(!!h?.focus?.startsWith('LOCK'));
-    this.fFocus.set(h?.focus ?? '');
     const rival = h?.duel;
     this.duelShown.set(!!rival);
     if (rival) {
@@ -977,22 +969,22 @@ export class GunnerHud implements SeatPanel {
     if (!h.external) {
       const { render, time } = this.ctx;
       this.instruments ??= new FrameInstruments(render.viewScene);
-      this.instruments.update(render.viewCamera, seat, h, this.console.hint, this.console.pressed, time.paused ? 0 : time.dt);
+      this.instruments.update(render.viewCamera, seat, h, this.console.hint, this.console.pressed, time.paused ? 0 : time.dt, this.sight.jolt);
     } else if (this.instruments) this.instruments.root.visible = false;
   }
 
   private markTargets(marks: readonly MissileTarget[]): void {
-    const camera = this.ctx.render.camera;
+    const camera = this.ctx.render.camera, nested = this.tone === 'frame';
     let used = 0;
     for (let i = 0; i < marks.length && used < MAX_MARKS; i++) {
       const t = marks[i]!;
       let before = 0;
       for (let j = 0; j < i; j++) if (marks[j] === t) before++;
       _p.copy(t.center);
-      _p.y += (t.aimLift ?? 0) + before * 0.7;
+      _p.y += (t.aimLift ?? 0) + (nested ? 0 : before * 0.7);
       _p.project(camera);
       if (_p.z > 1) continue;
-      this.marks[used++]!.place((_p.x * 0.5 + 0.5) * this.width, (0.5 - _p.y * 0.5) * this.height);
+      this.marks[used++]!.place((_p.x * 0.5 + 0.5) * this.width, (0.5 - _p.y * 0.5) * this.height, nested ? before : 0);
     }
     for (let i = used; i < MAX_MARKS; i++) this.marks[i]!.hide();
   }

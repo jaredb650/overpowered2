@@ -13,7 +13,7 @@ import { clamp, randomInCone } from '../../core/math';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { NEAR_SIGHT } from '../arms/shared';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const SHOULDER_GATLING_MODES = ['AP', 'INCENDIARY'] as const;
 export type ShoulderGatlingMode = (typeof SHOULDER_GATLING_MODES)[number];
@@ -201,6 +201,12 @@ export class ShoulderGatlingShoulder implements FrameShoulderWeapon {
     } else if (this.heat > 0) {
       this.heat = Math.max(0, this.heat - SHOULDER_GATLING.heatCoolPerSec * dt);
     }
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.level = clamp(this.heat / SHOULDER_GATLING.heatMax);
+    cue.good = this.wasFiring;
+    cue.word = this.mode;
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, cycleKeyLabel: string, online: boolean): void {

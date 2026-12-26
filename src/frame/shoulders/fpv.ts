@@ -20,7 +20,7 @@ import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import type { Projectile } from '../../weapons/Projectiles';
 import { NEAR_SIGHT } from '../arms/shared';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const FPV_MAX_STOCK = 4;
 export const FPV_REBUILD_SECONDS = 4.0;
@@ -690,6 +690,14 @@ export class FpvHiveShoulder implements FrameShoulderWeapon {
   idleUpdate(dt: number): void {
     this.tickRebuild(dt);
     this.stepOwnedDrones(dt, null);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = FPV_MAX_PER_MECH;
+    cue.count = this.activeCount;
+    cue.level = this.stock / FPV_MAX_STOCK;
+    cue.good = cue.count > 0;
+    cue.word = cue.good ? 'STEERING' : this.stock > 0 ? '' : 'HIVE EMPTY';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

@@ -13,7 +13,7 @@ import type { EnemyInstance, ShotSpec } from '../../core/gameplay';
 import { clamp } from '../../core/math';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const LASER_ORBIT = {
   droneCount: 2,
@@ -207,6 +207,16 @@ export class LaserOrbitShoulder implements FrameShoulderWeapon {
     } else if (this.cooldown > 0) {
       this.cooldown = Math.max(0, this.cooldown - dt);
     }
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = LASER_ORBIT.droneCount;
+    cue.count = this.activeDroneCount;
+    cue.good = this.active;
+    if (!this.active) return;
+    cue.level = clamp(this.remaining / LASER_ORBIT.duration);
+    cue.seconds = this.remaining;
+    cue.word = 'ON STATION';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

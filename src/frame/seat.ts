@@ -2055,6 +2055,8 @@ export class Frame {
     this.threats.gather(this.ctx, this.eye);
     snap.threats = this.threats;
     snap.loaded = this.guns.loaded;
+    snap.guns = this.guns.glass;
+    snap.target = this.focus;
     snap.portrait = this.portrait.take(this.ctx.render.renderer, this.kitNow, this.body, this.leftGun, this.rightGun, w.viewYaw, this.rise >= 1);
     // Range starts at the shot plane, independent of how far the chase camera pulls back.
     if (this._thirdPerson) snap.shotRange = this.gunSight3P.range;

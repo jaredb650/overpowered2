@@ -10,7 +10,7 @@
 import type { Ctx } from '../../core/contracts';
 import { clamp } from '../../core/math';
 import type { GunnerWeapon } from '../../vehicles/hud';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext, SmokeModifier } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext, SmokeModifier } from './types';
 
 export const FLARES_AUTO_COOLDOWN = 5.0;
 export const FLARES_DETECT_RADIUS = 45;
@@ -51,6 +51,13 @@ export class FlaresShoulder implements FrameShoulderWeapon {
 
   idleUpdate(dt: number): void {
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = 1;
+    cue.count = this.ready ? 1 : 0;
+    cue.good = this.ready;
+    cue.word = 'AUTOMATIC';
   }
 
   fillRow(row: GunnerWeapon, _keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

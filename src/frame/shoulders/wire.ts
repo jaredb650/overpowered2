@@ -13,7 +13,7 @@ import { megaBlast } from '../../fx/recipes/megaBlast';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { turnToward } from '../../weapons/swarm';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const WIRE = {
   speed: 16,
@@ -249,6 +249,16 @@ export class WireShoulder implements FrameShoulderWeapon {
       this.stepMissile(dt, null);
     }
     if (this.dot) this.dot.visible = false;
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    const m = this.missile;
+    cue.live = cue.good = m.live;
+    if (!m.live) return;
+    cue.level = clamp(1 - m.age / WIRE.maxFlight);
+    cue.seconds = Math.max(0, WIRE.maxFlight - m.age);
+    cue.at = m.pos;
+    cue.word = 'GUIDING';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

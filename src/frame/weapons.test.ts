@@ -179,15 +179,15 @@ describe('the 105 mm howitzer upgrade', () => {
     pressed.clear();
     expect(guns.rotary.mode).toBe('airburst');
     expect(guns.rows[0]!.name).toBe('LMB ROTARY [AIRBURST] // 1');
-    expect(guns.loaded).toEqual({ mount: 'Left arm', weapon: '20 mm Rotary', ammo: 'airburst', left: NOTICE_SECONDS });
+    expect(guns.loaded).toEqual({ mount: 'L.ARM', weapon: 'ROTARY', ammo: 'AIRBURST', left: NOTICE_SECONDS });
     // It runs out on its own, a quick second change replaces it, and leaving the seat ends it.
     for (let t = 0; t < NOTICE_SECONDS; t += DT) guns.update(DT, sight);
     expect(guns.loaded.left).toBe(0);
     pressed.add('weapon2');
     guns.update(DT, sight);
-    expect(guns.loaded).toMatchObject({ mount: 'Right arm', weapon: '40 mm Autocannon', ammo: 'AP' });
+    expect(guns.loaded).toMatchObject({ mount: 'R.ARM', weapon: '40MM', ammo: 'AP' });
     guns.update(DT, sight);
-    expect(guns.loaded).toMatchObject({ mount: 'Right arm', ammo: 'FLAK', left: NOTICE_SECONDS });
+    expect(guns.loaded).toMatchObject({ mount: 'R.ARM', ammo: 'FLAK', left: NOTICE_SECONDS });
     pressed.clear();
     guns.silence();
     expect(guns.loaded.left).toBe(0);

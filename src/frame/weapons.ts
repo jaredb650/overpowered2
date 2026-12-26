@@ -22,7 +22,8 @@ import type { GunnerWeapon } from '../vehicles/hud';
 import { angleOff, type PaintCandidate } from '../weapons/swarm';
 import { FRAME, type FrameArmWeapon, type RotaryMode } from './data';
 import type { DirectionalBlow } from './melee';
-import { partName, type ArmKind, type ArmSide, type ExpansionKind, type ShoulderKind } from './loadout';
+import { GLASS_NAMES, MOUNT_NAMES, PilotSight, stepWait } from './pilotSight';
+import { type ArmKind, type ArmSide, type ExpansionKind, type ShoulderKind } from './loadout';
 import { ARM_REGISTRY } from './arms/registry';
 import { Cannon, Cannon40ArmGun } from './arms/cannon40';
 import { Howitzer, Howitzer105ArmGun } from './arms/howitzer105';
@@ -595,9 +596,8 @@ function ammoIn(weapon: unknown): string | undefined {
 
 /** The selectors whose own word is not the name on the panel. */
 const AMMO_NAMES: Readonly<Record<string, string>> = { ...ROUND_NAMES, standard: '20 mm AP', WP: 'White phosphorus' };
-const SHOULDER_SIDES = ['Right shoulder', 'Left shoulder', 'Top mount'] as const;
 
-/** The pilot has just changed ammunition: shown on the glass, or on screen in the chase view, for `left` seconds. */
+/** The pilot has just changed ammunition: typed out under the sight for `left` seconds. */
 export interface AmmoNotice {
   mount: string;
   weapon: string;
@@ -609,6 +609,8 @@ export const NOTICE_SECONDS = 1.2;
 export class FrameGuns {
   /** Set in `update` alone, so fitting, resetting or boarding the Frame never shows one. */
   readonly loaded: AmmoNotice = { mount: '', weapon: '', ammo: '', left: 0 };
+  /** What the sight shows of the weapons. Like `loaded`, stepped in `update` alone. */
+  readonly glass = new PilotSight();
   readonly smoke = new Smoke();
   /** The left arm (LMB / key 1) and the right arm (RMB / key 2). */
   readonly left: ArmMount;
@@ -653,14 +655,22 @@ export class FrameGuns {
     /** Optional per-slot shoulder mount lookup (0 = right, 1 = left, 2 = top). Falls back to `tubes`. */
     private readonly shoulderMountPos?: (slot: number, out: THREE.Vector3) => THREE.Vector3,
   ) {
-    this.left = new ArmMount(ctx, 'left', 'fire', leftArm, 'rotary');
-    this.right = new ArmMount(ctx, 'right', 'aim', rightArm, 'cannon40');
+    this.left = new ArmMount(ctx, 'left', 'fire', this.watched(leftArm, 0), 'rotary');
+    this.right = new ArmMount(ctx, 'right', 'aim', this.watched(rightArm, 1), 'cannon40');
     const smokeExp = EXPANSION_REGISTRY.smoke.create(ctx);
     this.expansionCache.smoke = smokeExp;
     this.expansion = smokeExp;
     rounds.onImpact = (kind, point, normal, dir) => this.impact(kind, point, normal, dir);
     this.fitShoulders(['pod6']);
     this.label();
+  }
+
+  /** The arm as it is, with its strokes counted for the sight. */
+  private watched(arm: Arm, side: 0 | 1): Arm {
+    return { ...arm, recoil: metres => {
+      this.glass.shot(side, metres);
+      arm.recoil(metres);
+    } };
   }
 
   /** The arm carrying `kind`, the default's side first; null if neither does. */
@@ -885,7 +895,7 @@ export class FrameGuns {
       const w = this.shoulders[slot]!;
       const was = cyclePressed ? ammoIn(w) : undefined;
       w.update(dt, u);
-      if (cyclePressed) this.notice(w, was, SHOULDER_SIDES[slot]!);
+      if (cyclePressed) this.notice(w, was, MOUNT_NAMES[2 + slot]!);
     }
 
     // Smoke, Core Expansion & in-flight rounds.
@@ -893,6 +903,7 @@ export class FrameGuns {
     this.expansion.update(dt, this.makeExpansionCtx(this.feetRef, this.yawRef));
     this.rounds.update(dt);
     this.label();
+    this.watch(dt);
   }
 
   /** Shows what `weapon` is loaded with if a cycle key has just changed it from `was`. */
@@ -901,8 +912,8 @@ export class FrameGuns {
     if (!now || now === was) return;
     const n = this.loaded;
     n.mount = mount;
-    n.weapon = partName(weapon.kind);
-    n.ammo = AMMO_NAMES[now] ?? now;
+    n.weapon = GLASS_NAMES[weapon.kind][0];
+    n.ammo = (AMMO_NAMES[now] ?? now).toUpperCase();
     n.left = NOTICE_SECONDS;
   }
 
@@ -939,7 +950,7 @@ export class FrameGuns {
     };
     const was = cyclePressed ? ammoIn(m.gun) : undefined;
     m.gun.update(dt, u);
-    if (cyclePressed) this.notice(m.gun, was, m.side === 'left' ? 'Left arm' : 'Right arm');
+    if (cyclePressed) this.notice(m.gun, was, MOUNT_NAMES[m.side === 'left' ? 0 : 1]);
   }
 
   /** The painted marks for the HUD panel (from whichever fitted shoulder currently has marks). */
@@ -977,6 +988,25 @@ export class FrameGuns {
       if (button !== 'Q') expRow.name = button + expRow.name.slice(1);
     }
   }
+
+  /** The rows just written, read into the sight. */
+  private watch(dt: number): void {
+    const { input } = this.ctx, g = this.glass;
+    for (const side of [0, 1] as const) {
+      const m = side ? this.right : this.left, row = this.rows[side]!;
+      const spin = m.kind === 'rotary' || m.kind === 'vulcan30' ? (m.gun as RotaryArmGun).clock.spin : 0;
+      stepWait(g.waits[side]!, dt, row, m.kind, m.button, input.pressed(m.trigger));
+      g.arm(side, dt, row, m.kind, m.heat, spin);
+    }
+    for (let slot = 0; slot < 3; slot++) {
+      const w = this.shoulders[slot], wait = g.waits[2 + slot]!, trigger = SHOULDER_TRIGGERS[slot]!;
+      if (w) stepWait(wait, dt, this.rows[2 + slot]!, w.kind, input.labelFor?.(trigger) ?? SHOULDER_KEYS[slot]!, input.pressed(trigger), slot > 0 || this.podOnline);
+      else wait.state = 0;
+    }
+    g.shoulder(dt, this.shoulders, this.shoulderDown);
+  }
+
+  private readonly shoulderDown = (slot: number): boolean => this.ctx.input.isDown(SHOULDER_TRIGGERS[slot]!);
 
   /** Passive cooling, reloads, smoke/expansion refill, and in-flight shells while parked empty on the map. */
   idleUpdate(dt: number): void {
@@ -1079,6 +1109,7 @@ export class FrameGuns {
   /** Off the trigger, quietly: a new run or out of the seat. Shells and missiles in the air still land. */
   silence(): void {
     this.loaded.left = 0;
+    this.glass.clear();
     this.left.silence();
     this.right.silence();
     for (let i = 0; i < this.shoulders.length; i++) this.shoulders[i]!.silence?.();

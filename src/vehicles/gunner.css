@@ -115,9 +115,9 @@
 .gn.tone-mount .gn-corner, .gn.tone-mount:not([data-mount="aa"]) .gn-tags, .gn.tone-mount .gn-time, .gn.tone-mount .gn-read { display: none; }
 .gn.tone-mount[data-mount="aa"] .gn-tag, .gn.tone-mount[data-mount="aa"] .gn-body { display: none; }
 .gn.tone-mount .gn-spin { top: calc(50% + 5rem); }
-.gn.tone-mount .gn-spin::before, .gn.tone-frame .gn-spin::before { content: 'HEAT'; position: absolute; left: 0; right: 0; bottom: 0.7rem; text-align: center; font-size: 0.95rem; color: var(--gn-dim); }
-.gn.tone-mount.hot .gn-spin::before, .gn.tone-frame.hot .gn-spin::before { content: 'OVERHEAT'; color: var(--blood); }
-.gn.tone-mount.hot .gn-sfill, .gn.tone-frame.hot .gn-sfill { background: var(--blood); }
+.gn.tone-mount .gn-spin::before { content: 'HEAT'; position: absolute; left: 0; right: 0; bottom: 0.7rem; text-align: center; font-size: 0.95rem; color: var(--gn-dim); }
+.gn.tone-mount.hot .gn-spin::before { content: 'OVERHEAT'; color: var(--blood); }
+.gn.tone-mount.hot .gn-sfill { background: var(--blood); }
 
 /* Extended emplacements (mortar range strip, AA green lead ring, GL belt-fed mount). */
 .gn.tone-mount[data-mount="aa"] { --gn: #6ef29e; --gn-dim: rgba(110, 242, 158, 0.62); }
@@ -144,13 +144,8 @@
 /* The Distraint Frame. The canopy is the frame round the screen, so no corners; a row for each clock, the legs on a strip. */
 /* The body rides in the cockpit, so it needs no tag. */
 .gn.tone-frame .gn-corner, .gn.tone-frame .gn-time, .gn.tone-frame .gn-body { display: none; }
-.gn-focus { display: none; }
-.gn.tone-frame .gn-focus:not(:empty) {
-  display: block; position: absolute; left: 50%; top: calc(50% - 7.2rem); transform: translateX(-50%);
-  color: #97f4ff; background: #06131bcc; padding: .2rem .85rem; font-size: 1.2rem; letter-spacing: .08em;
-}
 .gn-duel {
-  position: absolute; bottom: calc(50% + 8rem); left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: calc(50% + 14rem); left: 50%; transform: translateX(-50%);
   min-width: 24rem; padding: .45rem .8rem .55rem; grid-template-columns: auto auto; align-items: center;
   gap: .28rem 1.35rem; color: #ffc16e; font-size: 1.14rem; letter-spacing: .065em; white-space: nowrap;
   background: linear-gradient(90deg, #151b23da, #08111cf2); border-inline: .2rem solid currentColor;
@@ -166,7 +161,6 @@
 .gn-duel.open { color: #95fff5; box-shadow: 0 0 1.1rem #64f8f455; }
 .gn-strain { color: #ffac52; }
 .gn-strain .gn-key { color: inherit; }
-.gn.tone-frame .gn-reticle.tracking { --gn: #79f4ff; filter: drop-shadow(0 0 .35rem #0bbdda); }
 .gn.tone-frame .gn-hint { display: none; }
 .gn-hull { display: none; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.7rem; width: 26rem; margin: 0.45rem auto 0; }
 .gn-hkey { font-size: 0.95rem; color: var(--gn-dim); letter-spacing: 0.08em; }

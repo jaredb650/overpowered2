@@ -54,6 +54,27 @@ export interface ShoulderUpdateContext {
   popFreeFlares(): void;
 }
 
+/** What a shoulder weapon shows in the sight while its key is held, or while it works with the key up. Blank before each
+ * `fillCue`; a weapon writes only what it keeps, so the sight never shows a made-up number. */
+export interface ShoulderCue {
+  /** Marks painted, rounds left or drones flying, out of `max`. */
+  count: number;
+  max: number;
+  /** 0..1: a charge, the heat, or how much is left of what is running. */
+  level: number;
+  /** Metres to where it lands, or -1. */
+  range: number;
+  /** Seconds of flight or of running time, or -1. */
+  seconds: number;
+  /** Letting go now does what the pilot wants: locked, charged, in range. */
+  good: boolean;
+  word: string;
+  /** Working with the key up. */
+  live: boolean;
+  /** Something in the air being steered to the aim point. */
+  at: THREE.Vector3 | null;
+}
+
 export interface FrameShoulderWeapon {
   readonly kind: ShoulderKind;
   /** True when this shoulder supports ammo/round cycling (used for `3` fallback routing). */
@@ -65,6 +86,7 @@ export interface FrameShoulderWeapon {
   update(dt: number, u: ShoulderUpdateContext): void;
   idleUpdate(dt: number): void;
   fillRow(row: GunnerWeapon, keyLabel: string, cycleKeyLabel: string, online: boolean): void;
+  fillCue(cue: ShoulderCue): void;
   silence?(): void;
   reset(): void;
 }

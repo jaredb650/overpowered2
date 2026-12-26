@@ -24,7 +24,7 @@ import { groundSpits, WP_FLOOR_FLAMES } from '../../weapons/wp';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import type { Sight } from '../arms/types';
 import { bombletCarpet, clearBomblets, stepBombletsIfUnhooked, type BombletSpec } from '../bomblets';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const MORTAR_ROUNDS = ['HE', 'WP', 'CLUSTER'] as const;
 export type MortarRound = (typeof MORTAR_ROUNDS)[number];
@@ -892,6 +892,18 @@ export class MortarShoulder implements FrameShoulderWeapon {
     const field = mortarFields.get(this.ctx);
     if (field && !field.hooked) field.step(dt);
     stepBombletsIfUnhooked(dt, this.ctx);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = MORTAR_TUNING.rack;
+    cue.count = this.clock.ammo;
+    if (!this.clock.aiming) return;
+    const T = MORTAR_TUNING, r = this.lastRange;
+    cue.range = r;
+    cue.seconds = mortarFlightTime(r);
+    cue.level = (r - T.minRange) / (T.maxRange - T.minRange);
+    cue.good = r > T.minRange && r < T.maxRange;
+    cue.word = r >= T.maxRange ? 'MAX RANGE' : r <= T.minRange ? 'MIN RANGE' : this.clock.round;
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, cycleKeyLabel: string, online: boolean): void {

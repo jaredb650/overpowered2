@@ -14,7 +14,7 @@ import { clamp } from '../../core/math';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { NEAR_SIGHT } from '../arms/shared';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const ARC_NEEDLE = {
   maxCharges: 3,
@@ -179,6 +179,13 @@ export class ArcNeedleShoulder implements FrameShoulderWeapon {
   idleUpdate(dt: number): void {
     this.tickClocks(dt);
     this.stepEmbedded(dt, null);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = ARC_NEEDLE.maxCharges;
+    cue.count = this.charges;
+    cue.good = this.embeddedCount > 0;
+    cue.word = cue.good ? 'NEEDLE SET' : '';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

@@ -1111,7 +1111,7 @@ export class Hud implements HudSystem {
   }
 
   hitMarker(kind: HitKind): void {
-    this.crosshair.hit(kind);
+    if (!this.seatPanel?.hit?.(kind)) this.crosshair.hit(kind);
   }
 
   hold(fill: number): void {

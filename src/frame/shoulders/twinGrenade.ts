@@ -13,7 +13,7 @@ import { clamp } from '../../core/math';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { NEAR_SIGHT } from '../arms/shared';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const TWIN_GRENADE_MODES = ['HE', 'NAPALM'] as const;
 export type TwinGrenadeMode = (typeof TWIN_GRENADE_MODES)[number];
@@ -196,6 +196,13 @@ export class TwinGrenadeShoulder implements FrameShoulderWeapon {
   idleUpdate(dt: number): void {
     this.tickTimers(dt);
     this.stepShells(dt);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = TWIN_GRENADE.salvos;
+    cue.count = this.salvos;
+    cue.good = this.cooldown <= 1e-6 && this.salvos > 0;
+    cue.word = this.mode;
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, cycleKeyLabel: string, online: boolean): void {

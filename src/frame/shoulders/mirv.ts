@@ -12,7 +12,7 @@ import { TAU } from '../../core/math';
 import { GroundRing } from '../../progression/callins/ground';
 import type { MechKind } from '../../progression/callins/link';
 import type { GunnerWeapon } from '../../vehicles/hud';
-import type { FrameShoulderWeapon, ShoulderPlugin, ShoulderUpdateContext } from './types';
+import type { FrameShoulderWeapon, ShoulderCue, ShoulderPlugin, ShoulderUpdateContext } from './types';
 
 export const MIRV = {
   maxRange: 200,
@@ -440,6 +440,15 @@ export class MirvShoulder implements FrameShoulderWeapon {
   idleUpdate(dt: number): void {
     this.tickReload(dt);
     this.stepBuses(dt);
+  }
+
+  fillCue(cue: ShoulderCue): void {
+    cue.max = 1;
+    cue.count = this.reloadLeft > 0 ? 0 : 1;
+    if (!this.aiming) return;
+    cue.good = this.valid;
+    cue.range = this.valid ? this.markerRange : -1;
+    cue.word = this.valid ? 'MARKED' : 'OUT OF RANGE';
   }
 
   fillRow(row: GunnerWeapon, keyLabel: string, _cycleKeyLabel: string, online: boolean): void {

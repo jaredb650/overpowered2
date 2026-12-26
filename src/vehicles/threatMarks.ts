@@ -6,8 +6,8 @@ import type * as THREE from 'three';
 import { bearingOf, MAX_THREATS, type Bearing, type FrameThreats } from '../frame/threats';
 import { Flag, Label, Shown, div, markup, span } from '../ui/dom';
 
-/** The ring's radius, in window heights. */
-const RING = 0.265;
+/** The ring's radius, in window heights: outside everything the sight shows (frameSight.ts). */
+const RING = 0.34;
 const _b: Bearing = { onScreen: false, x: 0, y: 0 };
 
 class Slot {

@@ -363,7 +363,7 @@ describe('Vulcan30ArmGun cycling, HUD, and per-arm independence', () => {
     h.pressed.clear();
     expect(guns.rows[0]!.name).toBe('LMB 30MM AP // 1');
     expect(guns.rows[1]!.name).toBe('RMB 30MM HE // 2');
-    expect(guns.loaded).toMatchObject({ mount: 'Left arm', weapon: '30 mm Rotary Cannon', ammo: 'AP' });
+    expect(guns.loaded).toMatchObject({ mount: 'L.ARM', weapon: '30MM', ammo: 'AP' });
 
     // Tap 2 twice cycles ONLY right arm to FLAK.
     h.pressed.add('weapon2');
@@ -372,7 +372,7 @@ describe('Vulcan30ArmGun cycling, HUD, and per-arm independence', () => {
     h.pressed.clear();
     expect(guns.rows[0]!.name).toBe('LMB 30MM AP // 1');
     expect(guns.rows[1]!.name).toBe('RMB 30MM FLAK // 2');
-    expect(guns.loaded).toMatchObject({ mount: 'Right arm', weapon: '30 mm Rotary Cannon', ammo: 'FLAK' });
+    expect(guns.loaded).toMatchObject({ mount: 'R.ARM', weapon: '30MM', ammo: 'FLAK' });
 
     // Tap R ignores both arms.
     h.pressed.add('reload');

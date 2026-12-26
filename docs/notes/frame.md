@@ -256,6 +256,7 @@ Keep `FRAME_PART_ORDER` append-only. The new IDs occupy indices 87 through 93. T
 | `expansions/` | Core Expansion plug-ins (`nova.ts`, `aegis.ts`, `dome.ts`, `terminal.ts`, `reserve.ts`, `visuals.ts`) |
 | `models/` | Palette resolver (`palette.ts`), shared beveled primitives (`shared.ts`), 10 chassis (`chassis/` + `cockpit-*.ts`), 7 heads (`heads/`), all arm/shoulder/leg/engine 3D builders |
 | `bomblets.ts` | Shared pooled wall-bouncing `bombletCarpet` used by Bomblet Cannon and Mortar Cluster |
+| `pilotSight.ts`, `portrait.ts`, `src/vehicles/frameSight.ts`, `sightShapes.ts` | What the sight is told, the picture on the armour screen, the sight and its shapes |
 | `cockpitSensor.ts`, `openSeat.ts` | Sensor Cockpit & Chitin Bio-Core Thermal outlines and Open Frame exposed seat hit routing |
 | `controller.ts`, `seat.ts`, `weapons.ts`, `parts.ts`, `arms.ts`, `cockpit.ts`, `puppet.ts` | Walker physics, persistent Frame vehicle, 1P/3P camera (`X`/`Z`), weapon & expansion coordinator, locational armour, model assembly, co-op puppet |
 | `src/fx/recipes/megaBlast.ts`, `megaBlastWave.ts`, `redBeam.ts` | Wave-timed 4-stage `megaBlast` explosion and pooled Red Beam FX |
@@ -294,20 +295,51 @@ of its parked crouch (`crouch`), its visor opens from the middle after 0.45 s, a
 The extra switches retract once online. Movement and firing stay live throughout. The scripted kneeling rise and Foreclosure damage grace
 use a separate clock.
 In first person, `instruments.ts` mounts the 3D rack in the view scene. `instrumentGlass.ts` paints one shared
-texture for the arm counters, fire control, damage schematic, drive readouts, instrument faces and key strip.
+texture for the weapon list, the Frame's picture, the gauges, lamps and key strip.
 The gauges and switches move independently. Third person hides the whole rack and shows flat ammunition and
 hull readouts. Range beside the reticle starts at the gun sight plane, so camera pullback adds no extra metres.
 
-Both consoles stand 146 mm (of the window's 900) up on pedestals, and the gauge pillars 40 mm higher than they were, so the radio log
-fits in the strip under the left screen (`LIFT` in `instruments.ts`; the log's own rules are at the foot of `frameConsole.css`). In a
-Frame the log is wider (35.5 rem), sits on the sill and keeps its three newest lines; in the chase view it stands above the hull bar.
-Co-op's chat box opens over the key strip and its kill list above the gauges.
+The two sides are different on purpose (owner, 2026-12-26: "NEW left side, OLD right side"). **Left:** one small screen on the pillar
+with every trigger on it, arms large: 200 by 214 mm of glass (of a 900 mm high window) at 0.91 scale, its middle 4 mm under eye height
+(`MONITOR_Y`), high enough to leave the whole left gun in view. **Right:** the heavy desk on its pedestal, with the speed dial and its
+real needle, two knobs, the fuel strip and the armour screen (225 by 128 mm), and the drive gauge on the pillar above it. The desk stands
+where it always has (`DESK_Y`) and covers the back half of the right gun; do not shrink it. The key strip is along the sill. The radio
+log in a Frame sits on the sill and keeps its three newest lines: up to 35.5 rem wide, in the cab no wider than the key strip leaves
+room for; in the chase view it stands above the hull bar. Its rules, and those of co-op's chat box and kill list, are at the foot of
+`frameConsole.css`.
+
+**The picture on the armour screen** is this Frame as it is fitted out, from the front (`portrait.ts`). `FramePortrait.take` draws the
+live models once into a 512 px target when the loadout or an arm changes and the Frame stands, arms swung out to the sides so the
+guns show, and reads it back; `develop` crops it and turns it round, so the left arm is on the left. After that it is only coloured
+again when the hull, a leg or the right shoulder goes under 55 % (amber) or 25 % (red). Every new part shows up in it by itself.
+
+**The sight** (`vehicles/frameSight.ts`, shapes in `vehicles/sightShapes.ts`) is one canvas of 500 by 410 units round the aim point, a
+unit being a CSS pixel at 1440x900. It is 88 strokes on springs, and a state only sets where they go, so every sight turns into the
+next: a slow broken ring at rest, an arc a side for each arm (what is left, amber through its reload, thrown out by each shot), a shape
+of its own for each of the 13 shoulder weapons while its key is held, the T lock's brackets that fly in and break up, crosses for a hit
+and a kill (`SeatPanel.hit`; the on-foot marker stays quiet), everything red and out of place in a stagger. On boarding it comes together
+on the start-up clock. The pip in the middle is painted last and never moves, and no stroke comes within 10 units of it.
+
+What it shows comes from `pilotSight.ts`, filled at the end of `FrameGuns.update`: nothing there is made up. A shoulder weapon tells it
+what it is doing in `fillCue` (count, charge, range, seconds, whether letting go is good). A new arm or shoulder needs its two short
+words in `GLASS_NAMES`, and a shoulder a shape in `SHAPES`; `tsc` refuses without them.
+
+**What is not ready** is listed under the sight in both views while it lasts: key, name, twelve cells, the word and the seconds, then
+READY for 0.55 s. The seconds come from how fast the weapon's own clock moves. A pull on it too soon turns the line red and shakes it for
+0.4 s. Waits under a second show no READY, a shot-off mount only answers a pull (OFFLINE), and weapons that can fire show nothing.
+The setting "Weapons & ammo" off hides this list and the ammunition notice.
+
+**The tube.** Everything on the glass looks like one: red and blue a hair out of true, scan lines, a trail from a second canvas a third
+of the size, and a slip of the lines when a sight switches on, the hull is hit (once in 0.7 s at most) or the Frame is staggered. The
+screens do the same in their shader (`TUBE`, `instrumentGlass.ts`) and slip with it. The chase view has about half of it. "Reduce screen
+flashes" and the system's reduced motion stop the slips, the turning, the springs' swing, the trail and the typing. The page's own marks
+get theirs from still CSS (`--tube`, `--scan`).
 
 **Locks and missiles.** `threats.ts` asks once a frame, with the event `frame:threats`, who has a guided weapon on this screen's pilot;
 each source answers with the attacker's or the missile's true position, and nothing is kept, so a mark ends with its lock.
 `vehicles/threatMarks.ts` draws up to six, missiles first and then the nearest: an amber bracket marked LOCK or a red one with the
-missile's distance on what is in the picture, and a chevron on a ring round the sight for the rest (straight behind is the foot of the
-ring). The same in both views.
+missile's distance on what is in the picture, and a chevron on a ring round the sight, outside all it shows (0.34 of the window's height), for the rest
+(straight behind is the foot of the ring). The same in both views.
 
 | Source | Lock | Missile | Warning sound |
 |---|---|---|---|
@@ -322,7 +354,7 @@ Frame. A new guided weapon answers `frame:threats` (or `frameThreats` on a vehic
 anti-air hunt on their Frame, so a guest needs no message; the host's other homing missiles steer at the host alone and are marked there.
 
 **Change of ammunition.** `FrameGuns.update` compares a weapon's selector before and after its cycle key and sets `loaded` for 1.2 s,
-which the HUD shows under the sight: light on the glass in the cab, a plate in the chase view. A weapon with one kind says nothing, and
+which the sight types out under itself (`> R.SHOULDER // ROTARY POD`, `LOAD: INCENDIARY`) in both views. A weapon with one kind says nothing, and
 fitting, boarding or resetting never sets it. A new weapon keeps its selector as `mode`, `clock.mode` or `clock.round` to be noticed.
 
 **The walker** (`controller.ts`). The body is a capsule (radius 1.5) from a step's height (1.2 m) over the feet to the hull's top
@@ -429,6 +461,9 @@ For another system that needs to know where a teammate's Frame is: `ctx.progress
 Recorded on 2026-11-14. Browser runs at dpr 2, 1440 x 900, through `tools/shot.mjs`:
 `node tools/shot.mjs --url "/?map=range&frame=1" --script tools/scripts/frame-live.mjs --wait 500 --timeout 300 --dpr 2 --w 1440 --h 900 --out tools/out/frame/y.png`
 (`FRAME_STEP=turn` for the turn check, add `&frameturn=limited` to compare; `FRAME_STEP=stomp` for the knockdown count).
+
+The cab, the sight and its readouts: `tools/scripts/frame-sight.mjs` (its header lists the scenes; a frozen clock, so a flash can be caught).
+The radio log and the missile marks: `tools/scripts/frame-hud.mjs`.
 
 | Target | Result |
 |---|---|

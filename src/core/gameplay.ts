@@ -1438,6 +1438,8 @@ export interface ContractSystem extends GameSystem {
 export interface SeatPanel {
   readonly el: HTMLElement;
   update(): void;
+  /** A hit marker due. True if the panel shows it in its own sight, and the crosshair's is not wanted. */
+  hit?(kind: import('../ui/hud/crosshair').HitKind): boolean;
 }
 
 export interface InstinctHudMarker {
