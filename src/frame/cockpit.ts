@@ -15,10 +15,11 @@
  * jets aligned between single-player (`Frame`) and co-op (`FramePuppet`).
  */
 import * as THREE from 'three';
-import { clamp, wrapAngle } from '../core/math';
+import { clamp, smoothstep, wrapAngle } from '../core/math';
 import { ModelBuilder, type ModelMaterials } from '../progression/modelkit';
 import { FRAME } from './data';
-import { Windshield } from './windshield';
+import { crouch, DISPLAY_SECONDS, EQUIPMENT_SECONDS, shieldLift, shudder, STAND_SECONDS, WAKE_SECONDS } from './ignition';
+import { calmStartup, Windshield } from './windshield';
 import { FrameMotion } from './motion';
 import type { StrikePose } from './strike';
 import {
@@ -162,7 +163,7 @@ function makeCrackLayer(segments: readonly (readonly [number, number, number, nu
   const mat = new THREE.LineBasicMaterial({ color: '#d8eeff', transparent: true, opacity, depthTest: false, fog: false });
   const lines = new THREE.LineSegments(geo, mat);
   lines.visible = false;
-  lines.renderOrder = 2;
+  lines.renderOrder = 91;
   return lines;
 }
 
@@ -267,6 +268,8 @@ export class StandIn {
   private palette: FramePalette = BUREAU_PALETTE;
   private paletteSig: string = paletteKey(BUREAU_PALETTE);
   private hoverClock = 0;
+  /** Seconds since a pilot took the machine out of its parked crouch. */
+  awake = Infinity;
   readonly motion = new FrameMotion();
   private options?: StandInOptions;
   private gearSink = 0;
@@ -660,8 +663,10 @@ export class StandIn {
     const hoverLift = hoverHeight > 0 && !parked && this.collapse < 0.2
       ? hoverHeight + Math.sin(this.hoverClock * 3.2) * 0.08
       : 0;
-    const standby = parked || this.kneel > 0.1 || this.collapse > 0.1;
-    const effectiveSink = (parked ? sink - 0.42 : sink) - this.kneel * 1.35 - this.collapse * 1.9 + hoverLift;
+    this.awake = parked ? 0 : this.awake + dt;
+    const low = this.awake < STAND_SECONDS ? crouch(this.awake) : 0;
+    const standby = this.awake < WAKE_SECONDS || this.kneel > 0.1 || this.collapse > 0.1;
+    const effectiveSink = sink - 0.42 * low - this.kneel * 1.35 - this.collapse * 1.9 + hoverLift;
     this.gearSink = effectiveSink - hoverLift + m.lift;
     const limpRoll = this.limpSide * 0.08 * (0.4 + 0.6 * Math.abs(Math.sin(stride * Math.PI)));
     const p = this.places;
@@ -671,7 +676,7 @@ export class StandIn {
     this.legs.rotation.y = legYaw;
     this.torso.position.set(feet.x + Math.cos(viewYaw) * sway, feet.y + FRAME_PLACES.hips + effectiveSink, feet.z - Math.sin(viewYaw) * sway);
     this.torso.rotation.set(
-      (p.posturePitch ?? 0) + (parked ? -0.1 : 0) + m.pitch - diveTilt * 0.42 + this.kneel * 0.22 + this.collapse * 0.42,
+      (p.posturePitch ?? 0) - 0.1 * low + m.pitch - diveTilt * 0.42 + this.kneel * 0.22 + this.collapse * 0.42,
       viewYaw + m.twist,
       m.bank + limpRoll + this.collapse * 0.26,
       'YXZ',
@@ -688,7 +693,13 @@ export class StandIn {
     const hideVisor = this.activeCockpit?.hideStandardVisor === true || this.activeCockpit?.replacesHull === true;
     this.visorActive.visible = !hideVisor && !standby;
     this.visorStandby.visible = !hideVisor && standby;
-    if (this.activeCockpit?.visorActive) this.activeCockpit.visorActive.visible = !standby;
+    // The eye opens from the middle outwards.
+    const iris = clamp((this.awake - WAKE_SECONDS) / 0.3);
+    this.visorActive.scale.x = 0.04 + 0.96 * iris * (2 - iris);
+    if (this.activeCockpit?.visorActive) {
+      this.activeCockpit.visorActive.visible = !standby;
+      this.activeCockpit.visorActive.scale.x = this.visorActive.scale.x;
+    }
     if (this.activeCockpit?.visorStandby) this.activeCockpit.visorStandby.visible = standby;
 
     if (options?.cracks !== undefined) this.setCracks(options.cracks);
@@ -711,10 +722,10 @@ export class StandIn {
     const jetMode = !!o?.jetMode;
     const inside = m.inside = this.cockpit.visible;
     if (inside) {
-      const lift = clamp(((o?.ignition ?? 1) - 0.26) / 0.28);
-      this.shields.position.y = -0.046 - 0.13 * (1 - lift * lift * (3 - 2 * lift));
+      const ignition = o?.ignition ?? 1, elapsed = DISPLAY_SECONDS + ignition * EQUIPMENT_SECONDS, calm = calmStartup();
+      this.shields.position.y = -0.046 - 0.13 * (1 - (ignition >= 1 ? 1 : calm ? smoothstep(0.26, 0.54, ignition) : shieldLift(elapsed)));
       // The cab moves on its dampers around the eye. The reticle and the camera remain on the pilot's aim.
-      this.cockpit.position.y += clamp(m.lift * 0.11, -0.06, 0.04);
+      this.cockpit.position.y += clamp(m.lift * 0.11, -0.06, 0.04) + (ignition > 0 && ignition < 1 && !calm ? shudder(elapsed) : 0);
       this.cockpit.rotation.set(
         (o?.aimPitch ?? 0) + m.pitch * 0.105 + (strike?.pitch ?? 0) * 0.095 - (strike?.boot ?? 0) * 0.12,
         this.viewYaw + (strike?.twist ?? 0) * 0.092,
@@ -722,7 +733,7 @@ export class StandIn {
       );
     }
     if (this.windshield.pane.visible || (inside && o?.display !== undefined && o.display < 1)) {
-      this.windshield.update(this.cockpit, o?.display ?? 1);
+      this.windshield.update(this.cockpit, o?.display ?? 1, o?.ignition ?? 1);
     }
     const burn = jets || m.flying || jetMode || (o?.diveTilt ?? 0) > 0.15 || m.rush > 0.05;
     const boost = Math.max(m.rush, m.flight, thrust);

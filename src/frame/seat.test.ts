@@ -865,7 +865,8 @@ describe('chassis feedback', () => {
   });
 
   it('banks the instrument rack into a lateral boost, vents once and leaves pilot aim alone', () => {
-    frames(3);
+    frames(200);
+    played.length = 0;
     const seat = rig.seat!;
     const aim = seat.aim.clone();
     keys.down.add('right');
@@ -905,7 +906,8 @@ describe('third-person view', () => {
   it('toggles cleanly between 1P cockpit and pulled-back over-the-right-shoulder 3P camera, and swaps shoulders smoothly', () => {
     expect(frame.thirdPerson).toBe(false);
     expect(frame.shoulderSide).toBe(1);
-    frames(2);
+    // Past the stand-up out of the parked crouch, which carries the eye with it.
+    frames(80);
     const firstPersonPos = rig.seat!.view.position.clone();
     frame.toggleThirdPerson();
     expect(frame.thirdPerson).toBe(true);

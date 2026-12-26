@@ -251,6 +251,8 @@ Keep `FRAME_PART_ORDER` append-only. The new IDs occupy indices 87 through 93. T
 | `arms/` | Arm weapon plug-in registry (`registry.ts`, `types.ts`, `shared.ts`) + 14 arm plug-ins (`rotary`, `cannon40`, `howitzer105`, `vulcan30`, `beam`, `cluster`, `shotgun`, `grenade`, `sword`, `bunker`, `shield`, `flamer`, `plasma`, `rail`) |
 | `shoulders/` | Shoulder weapon plug-in registry (`registry.ts`, `types.ts`) + 13 shoulder plug-ins (`pod6`, `storm`, `mirv`, `wire`, `mortar`, `fpv`, `pointdef`, `flares`, `twinGrenade`, `laserOrbit`, `arcNeedle`, `plasmaMissiles`, `shoulderGatling`) |
 | `move/` | Movement plug-in registry (`registry.ts`), 9 leg gaits including Hound (registered alongside Walker in `registry.ts`) and the original eight (`gait/{walker,sprinter,heavy,treads,spider,hover,wheels,aeroQuad}.ts`), 9 engine drives (`drive/{jets,flight,hover,afterburner,overcharge,diesel,blink,redline,assault}.ts`) |
+| `hatch.ts`, `models/hatch.ts`, `models/cabin.ts` | The climb in, the hatch plates and their drive, the cab seen through the opening |
+| `ignition.ts`, `windshield.ts`, `models/selfTest.ts` | The startup's timetable and sounds, the windscreen and the cab's lights, the text on the glass |
 | `expansions/` | Core Expansion plug-ins (`nova.ts`, `aegis.ts`, `dome.ts`, `terminal.ts`, `reserve.ts`, `visuals.ts`) |
 | `models/` | Palette resolver (`palette.ts`), shared beveled primitives (`shared.ts`), 10 chassis (`chassis/` + `cockpit-*.ts`), 7 heads (`heads/`), all arm/shoulder/leg/engine 3D builders |
 | `bomblets.ts` | Shared pooled wall-bouncing `bombletCarpet` used by Bomblet Cannon and Mortar Cluster |
@@ -264,12 +266,33 @@ Outside `src/frame/`: the `frame` tone and Hull Integrity bar in `src/vehicles/h
 
 ## How it works
 
-**Cockpit startup.** Boarding starts in darkness. The cab comes into view before the first pulse at 150 ms.
-The depth-tested pane in `windshield.ts` sits behind the pillars, shields and switches. Its signal drives a
-moving light in the cage and the reflected light on the instrument rack. The picture settles by 700 ms,
-then the equipment runs a 2.4 s instrument check. Open seats and chase view skip the windshield effect. The five switch contacts in
-`ignition.ts` drive the sounds and the switch bank. Standard canopy glare shields retract, the two lower screens
-power up independently, and the sight aligns. The extra switches retract once online. Movement and firing stay live throughout. The scripted kneeling rise and Foreclosure damage grace use a separate clock.
+**Cockpit startup** (3.1 s from the shut hatch). `ignition.ts` holds every moment: the switch shares (`CIRCUITS`), the same in seconds
+(`RELAYS`, `ONLINE_SECONDS`), the sounds (`CUES`, all from the catalogue, re-pitched) and the cage's knocks (`shudder`).
+
+| Seconds | What happens |
+|---|---|
+| 0 to 0.15 | Dark. The first of two red heartbeats of standby light (0.12, 0.36) |
+| 0.15 to 0.7 | The windscreen strikes as a bright line, tears, loses the signal once, locks and snaps sharp. The world shows by 0.7 |
+| 0.36 on | Two columns of text type down the sides of the glass: the circuits with their readings, and a memory check with one line WAIVED |
+| 0.99, 1.32, 1.68, 2.02, 2.33 | The five relays. Each knocks the cage and sends an amber light up one side of the cab, left and right in turn |
+| 1.32 | The glare shields drop off their latches and are thrown up |
+| 1.68 to 2.5 | The reactor winds up with a rising tremor and drops onto its mounts |
+| 2.64 to 3.07 | The columns go out; ONLINE / AUTHORITY GRANTED warms up from a line and collapses to one |
+
+Everything on the glass is one depth-tested pane in `windshield.ts`, behind the pillars, shields and switches, and clear of the sight. It is
+drawn as an old projection tube: the instruments' green with amber warnings, scanlines, a little colour fringing, a glow, and phosphor
+that is bright as it is written and then settles. Smoked glass behind the text keeps it readable against a bright sky. The pane is gone at
+3.1 s; nothing stays over the world. `models/selfTest.ts` paints the text once (1.9 ms, in the dark of the first startup) with the moment each
+character is written in the blue channel, so the shader only runs a clock. The pane costs one draw and no time that could be measured,
+with two small lamps in the cage while it runs; `windshield.spill` passes their light to the instrument rack.
+
+"Reduce screen flashes" opens the picture once, without the signal loss, at under half the light. `prefers-reduced-motion` also
+drops the tearing, the typing, the calibration grid, the shaking and the bounce: the picture and the text just fade in and out.
+Open seats and the chase view have no windscreen. **From outside** (chase view, co-op and PvP) the machine wakes in 1.1 s: it stands up out
+of its parked crouch (`crouch`), its visor opens from the middle after 0.45 s, and its vents blow at 0.9 s (`HatchDrive.exhale`).
+`StandIn.awake` counts from the last parked pose, so a puppet needs no message for it.
+The extra switches retract once online. Movement and firing stay live throughout. The scripted kneeling rise and Foreclosure damage grace
+use a separate clock.
 In first person, `instruments.ts` mounts the 3D rack in the view scene. `instrumentGlass.ts` paints one shared
 texture for the arm counters, fire control, damage schematic, drive readouts, instrument faces and key strip.
 The gauges and switches move independently. Third person hides the whole rack and shows flat ammunition and

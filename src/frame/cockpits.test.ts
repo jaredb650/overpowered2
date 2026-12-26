@@ -15,6 +15,7 @@ import { FramePreview, PREVIEW_TURN_SPEED } from '../ui/screens/framePreview';
 import type { Nav, NavItem } from '../ui/screens/nav';
 import { StandIn } from './cockpit';
 import { FrameCockpitSensor } from './cockpitSensor';
+import { CIRCUITS } from './ignition';
 import { FRAME_PART_ORDER, FRAME_PARTS, defaultLoadout, fitPart } from './loadout';
 import { buildOpenCockpit } from './models/cockpit-open';
 import { buildSensorCockpit } from './models/cockpit-sensor';
@@ -77,39 +78,73 @@ describe('cockpit 3D models', () => {
     expect(vis.hideStandardInterior).toBe(false);
   });
 
-  it('lights the cage and rack from the same windshield pulse and releases the light on exit', () => {
+  it('lights the cage and rack from the same windshield pulse and releases both lights on exit', () => {
     const mat = makeMaterials();
-    const addFixture = vi.fn(() => 17), setFixtureIntensity = vi.fn(), removeFixture = vi.fn();
+    let id = 16;
+    const lit = new Set<number>();
+    const addFixture = vi.fn(() => { lit.add(++id); return id; }), setFixtureIntensity = vi.fn();
+    const removeFixture = vi.fn((gone: number) => { lit.delete(gone); });
     mat.ctx.render.lights = { flash: vi.fn(), addFixture, setFixtureIntensity, removeFixture };
     const body = new StandIn(mat, new THREE.Scene());
-    const pose = (display: number, inside = true) =>
-      body.pose(new THREE.Vector3(), 0, 0, 0, 0, 0, 0, inside, new THREE.Vector3(), { display });
+    const pose = (display: number, inside = true, ignition = 0) =>
+      body.pose(new THREE.Vector3(), 0, 0, 0, 0, 0, 0, inside, new THREE.Vector3(), { display, ignition });
     const window = body.windshield;
     pose(0);
     expect(window.pane.parent).toBe(body.cockpit);
     expect(window.pane.material.depthTest).toBe(true);
     expect(window.pane.visible).toBe(true);
     expect(window.spill).toBe(0);
+    expect(lit.size).toBe(0);
     pose(.51);
-    const lit = window.spill;
-    expect(lit).toBeGreaterThan(.7);
-    expect(addFixture).toHaveBeenCalledOnce();
+    const partial = window.spill;
+    expect(partial).toBeGreaterThan(.7);
     pose(.59);
-    expect(window.spill).toBeLessThan(lit * .2);
-    expect(setFixtureIntensity).toHaveBeenCalledWith(17, expect.any(Number), expect.any(THREE.Vector3));
+    expect(window.spill).toBeLessThan(partial * .2);
+    // The tube's light and the heartbeat's, never more.
+    expect(lit.size).toBe(2);
+    expect(setFixtureIntensity).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), expect.any(THREE.Vector3));
     pose(.72);
-    expect(window.spill).toBeGreaterThan(lit);
+    expect(window.spill).toBeGreaterThan(partial);
     pose(.73, false);
-    expect(removeFixture).toHaveBeenCalledWith(17);
+    expect(lit.size).toBe(0);
     expect(window.spill).toBe(0);
     expect(window.pane.visible).toBe(false);
     pose(.76);
-    pose(1);
+    // The text runs on through the instrument check, and nothing of it stays on the glass afterwards.
+    pose(1, true, CIRCUITS[0].at + .02);
+    expect(window.pane.visible).toBe(true);
+    expect(window.spill).toBeGreaterThan(.1);
+    pose(1, true, 1);
     expect(window.pane.visible).toBe(false);
-    expect(removeFixture).toHaveBeenCalledTimes(2);
+    expect(lit.size).toBe(0);
     pose(.51);
     body.hide();
-    expect(removeFixture).toHaveBeenCalledTimes(3);
+    expect(lit.size).toBe(0);
+    // An open seat starts with a finished display: no glass, no light.
+    pose(1, true, .3);
+    expect(window.pane.visible).toBe(false);
+    expect(lit.size).toBe(0);
+  });
+
+  it('stands up out of its parked crouch and opens its visor once a pilot takes over, and not on a direct start', () => {
+    const body = new StandIn(makeMaterials(), new THREE.Scene());
+    const eye = new THREE.Vector3(), feet = new THREE.Vector3();
+    const pose = (parked: boolean, seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) body.pose(feet, 0, 0, 0, 0, 0, 0, false, eye, { parked, dt: 1 / 60 });
+      return body.torso.position.y;
+    };
+    const standing = pose(false, .1);
+    expect(body.awake).toBe(Infinity);
+    const parked = pose(true, .5);
+    expect(standing - parked).toBeCloseTo(.42, 1);
+    expect(pose(false, .1)).toBeLessThan(standing - .15);
+    const visor = (body as unknown as { visorActive: THREE.Mesh }).visorActive;
+    expect(visor.visible).toBe(false);
+    pose(false, .5);
+    expect(visor.visible).toBe(true);
+    // Within the idle breathing.
+    expect(Math.abs(pose(false, .8) - standing)).toBeLessThan(.08);
+    expect(visor.scale.x).toBe(1);
   });
 
   it('swaps cleanly across all 4 cockpits on StandIn and suppresses canopy cracks only on Open Frame', () => {

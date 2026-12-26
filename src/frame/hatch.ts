@@ -11,6 +11,9 @@ const at = new THREE.Vector3(), delta = new THREE.Vector3(), prev = new THREE.Ve
 const palm = new THREE.Vector3(), fingers = new THREE.Vector3(), hand = new THREE.Vector3();
 const inv = new THREE.Quaternion(), rotation = new THREE.Euler();
 
+/** Seconds after a pilot has taken over that the vents blow clear. */
+const BREATH = 0.9;
+
 /** Shared by the actual vehicle, the co-op puppet and the PvP replica. */
 export class HatchDrive {
   private age = 0;
@@ -18,6 +21,7 @@ export class HatchDrive {
   private from = 0;
   private servo?: LoopHandle | null;
   private lamp?: number;
+  private awake = Infinity;
   private readonly lampPosition = new THREE.Vector3();
   open = false;
 
@@ -68,7 +72,20 @@ export class HatchDrive {
     this.age = t * this.duration;
   }
 
+  /** The reactor's first breath, for everybody who can see the machine wake. */
+  private exhale(): void {
+    for (const s of [-1, 1]) {
+      this.body.torso.localToWorld(at.set(s * 1.2, 0.5, 2.1));
+      this.ctx.fx.smoke(at, '#c9d6dd', 0.8, 0.7);
+      this.ctx.fx.sparks(at, up, 4, '#ffb45c');
+    }
+    this.ctx.audio.play('frame_vent', { position: at, pitch: 0.8, volume: 0.5 });
+  }
+
   tick(dt: number): void {
+    const { awake } = this.body;
+    if (awake >= BREATH && this.awake < BREATH) this.exhale();
+    this.awake = awake;
     if (this.lamp !== undefined) {
       this.body.torso.localToWorld(this.lampPosition.set(0, 1.24, 2.76));
       this.ctx.render.lights.setFixtureIntensity?.(this.lamp, 2.9 * smoothstep(0.23, 0.76, this.body.hatch.progress), this.lampPosition);

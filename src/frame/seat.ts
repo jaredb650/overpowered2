@@ -30,7 +30,7 @@ import { FRAME_PLACES, STANDARD_CHASSIS_PLACES, StandIn } from './cockpit';
 import { FrameCockpitSensor } from './cockpitSensor';
 import { Walker, type WalkerIntent } from './controller';
 import { FRAME, framePlan, type FrameArmWeapon } from './data';
-import { BLACK_SECONDS, CIRCUITS, DISPLAY_SECONDS, equipment, IGNITION_SECONDS, ONLINE } from './ignition';
+import { CUES, DISPLAY_SECONDS, equipment, IGNITION_SECONDS } from './ignition';
 import {
   armPart, armsOf, DEFAULT_FRAME_LOADOUT, defaultLoadout, frameStats, kitIds, normalizeLoadout, paintOf, shouldersOf,
   type ArmKind, type ArmSide, type FrameLoadout, type FrameStats,
@@ -1018,19 +1018,9 @@ export class Frame {
     if (this.ignitionTime < IGNITION_SECONDS) {
       const previous = this.ignitionTime;
       this.ignitionTime = Math.min(IGNITION_SECONDS, previous + dt);
-      if (!this._thirdPerson && !this.stats.openSeat && previous < BLACK_SECONDS && this.ignitionTime >= BLACK_SECONDS) {
-        this.ctx.audio.play('frame_monitor');
-      }
-      const from = equipment(previous), to = equipment(this.ignitionTime);
-      for (const circuit of CIRCUITS) {
-        if (from < circuit.at && to >= circuit.at) {
-          if (circuit === CIRCUITS[0]) this.ctx.audio.play('frame_spool');
-          this.ctx.audio.play('frame_lock', { pitch: 0.8 + circuit.at * 0.64, volume: 0.49 });
-        }
-      }
-      if (from < ONLINE && to >= ONLINE) {
-        this.ctx.audio.play('frame_ready', { volume: 0.72 });
-        this.ctx.audio.play('frame_link');
+      for (const cue of CUES) {
+        if (previous >= cue.at || this.ignitionTime < cue.at || (cue.cab && (this._thirdPerson || this.stats.openSeat))) continue;
+        this.ctx.audio.play(cue.id, { pitch: cue.pitch, volume: cue.volume });
       }
     }
     this.parts.tick(dt);

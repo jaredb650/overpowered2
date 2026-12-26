@@ -63,6 +63,7 @@ describe('Frame motion', () => {
       body.setLoadout(fitPart(defaultLoadout(), leg));
       const velocity = new THREE.Vector3(1, 0, leg === 'legsHeavy' ? 0 : -1).setLength(FRAME.walk.forward);
       body.pose(feet, 0, 0, 0, 0, 0, 0, false, eye, { parked: true });
+      body.awake = Infinity;
       const active = body.legs.children.find(c => c.visible)!;
       for (const pair of [0, 1]) {
         const pads = (pair ? ['RF', 'LB'] : ['LF', 'RB']).map(id => active.getObjectByName('skid.' + id)).filter(Boolean);
