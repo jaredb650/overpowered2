@@ -214,7 +214,7 @@ const CANNON = {
 };
 const HOWITZER = {
   name: '105 mm Howitzer',
-  does: 'One shell at a time: a 15 m blast and a 22 m shockwave. 3.1 s to load the next.',
+  does: 'One shell at a time: a 15 m blast and a 22 m shockwave. 2.1 s to load the next.',
   lore: 'Field artillery, bolted to a forearm. Approved on the understanding that nobody stands in front of it.',
 };
 const VULCAN30 = {

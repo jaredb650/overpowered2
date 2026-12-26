@@ -32,6 +32,7 @@ import { ArmRack } from './arms';
 import { FrameMelee } from './melee';
 import { kickBurst } from './kick';
 import { armStrike, cuts, stakeStroke } from './arms/motion';
+import { poseHowitzer } from './arms/howitzer105';
 import { PLASMA_SWORD } from './arms/sword';
 import type { ArmStrike } from './strike';
 import { ARM_REGISTRY, dispatchArmRemoteNews } from './arms/registry';
@@ -124,6 +125,8 @@ export class FramePuppet implements DroppedFrame {
   private readonly fireLoop: (LoopHandle | null)[] = [null, null];
   private readonly remoteState: [ArmRemoteState, ArmRemoteState] = [{ accum: 0, fired: 0 }, { accum: 0, fired: 0 }];
   private readonly armProxies: [Arm, Arm];
+  /** Per arm, how far a 105 mm is through its reload (0..1), or -1: the barrel's run and the breech, as its pilot sees them. */
+  private readonly siege = [-1, -1];
   private flameIn = 0;
   private readonly melee = new FrameMelee();
   private readonly strikes: ({ move: ArmStrike; elapsed: number; duration: number; contact: number; bore?: { at: THREE.Vector3; axis: THREE.Vector3 } } | undefined)[] = [];
@@ -256,7 +259,7 @@ export class FramePuppet implements DroppedFrame {
           fx.ring(_v.copy(_muzzle).addScaledVector(_dir, 0.8), _dir, '#ffaa44', 3.4, 'pressure');
           fx.smoke(_v.copy(_muzzle).addScaledVector(_dir, 3.6), 0x9aa0a6, 2.6, 1.8);
           audio.play('howitzer_shot', { position: _muzzle, volume: 1.35, pitch: 0.96 });
-          gun.recoil(1.1);
+          this.siege[v[8] === 0 ? 0 : 1] = 0;
         } else {
           audio.play('autocannon_fire', { position: _muzzle, volume: 1.4, pitch: round === 'ap' ? 0.8 : 0.72 });
           gun.recoil(0.45);
@@ -371,6 +374,7 @@ export class FramePuppet implements DroppedFrame {
   private resetStrikes(): void {
     this.melee.reset();
     this.strikes.length = 0;
+    this.siege.fill(-1);
     for (const arm of this.armProxies) {
       arm.setPose?.(0, 0, 0, 0);
       arm.setActive?.(0);
@@ -521,6 +525,12 @@ export class FramePuppet implements DroppedFrame {
         else arm.setPose?.(0, 0, 0, 0);
         arm.setActive?.(active ? 0.72 : 0);
       }
+    }
+    if (kind === 'howitzer105') {
+      const p = this.siege[i]!;
+      if (p >= 0) this.siege[i] = p + dt / FRAME.howitzer.reload;
+      if (this.siege[i]! >= 1) this.siege[i] = -1;
+      poseHowitzer(this.armProxies[i]!, this.siege[i]!);
     }
     if (kind !== 'rotary') {
       if (this.fireLoop[i]) {

@@ -15,6 +15,7 @@ import { MISSION_ID } from '../../campaign/select';
 import type { Ctx } from '../../core/contracts';
 import type { KillEvent, PickupKind, PowerupId } from '../../core/gameplay';
 import { chance, clamp, pick, rand, TAU } from '../../core/math';
+import { FloorWatch } from '../../world/floorWatch';
 import { GroundProbe } from '../callins/ground';
 import { CAPSULE, MEGA, PICKUP as P, PICKUP_LOOK, POWERUPS, type EffectId } from '../data';
 import type { ModelMaterials } from '../modelkit';
@@ -162,6 +163,7 @@ export class Pickups {
   private readonly halos: THREE.InstancedMesh;
   private readonly columns: THREE.InstancedMesh;
   private readonly probe: GroundProbe;
+  private readonly floors = new FloorWatch();
   private readonly bag: PowerupId[] = [];
   private clock = 0;
   private supplyIn: number = P.supplyEvery;
@@ -465,9 +467,11 @@ export class Pickups {
     const eyeY = player.position.y + 1;
     let halos = 0;
     let columns = 0;
+    const lost = this.floors.lost(this.ctx.world);
 
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
+      if (lost) p.floor = this.floorBelow(p.position);
       p.age += dt;
       if (p.age < 0) continue;
       p.active = true;

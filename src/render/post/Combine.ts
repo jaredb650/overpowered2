@@ -80,6 +80,15 @@ void main() {
     float e3 = abs(texelFetch(tHalfDepth, q3, 0).r - z);
     if (max(max(e0, e1), max(e2, e3)) < z * 0.025) {
       vec2 uv = min(vUv * uHalfScale, uHalfEdge);
+      #if USE_SSR
+      vec2 bent = uv;
+      if (needSsr && uSsr > 1.0) {
+        // Wet ground (SceneLook.wet): its grain, which is in the reflectivity, breaks the picture lying on it.
+        float r0 = sceneTexel.a;
+        vec2 grain = vec2(texelFetch(tScene, p + ivec2(2, 0), 0).a, texelFetch(tScene, p + ivec2(0, 2), 0).a) - r0;
+        bent = clamp(uv + clamp(grain, -0.12, 0.12) * vec2(0.05, 0.16) * uHalfScale, vec2(0.0), uHalfEdge);
+      }
+      #endif
       #if USE_AO
       if (needAo) ao = texture(tAo, uv).r;
       #endif
@@ -87,7 +96,7 @@ void main() {
       fog = texture(tFog, uv);
       #endif
       #if USE_SSR
-      if (needSsr) ssr = texture(tSsr, uv);
+      if (needSsr) ssr = texture(tSsr, bent);
       #endif
     } else {
       ivec2 q = q0;
@@ -118,7 +127,7 @@ void main() {
   // forward pass guessed from the volume, so it only adds where it finds something brighter.
   if (needSsr) {
     if (any(isnan(ssr)) || any(isinf(ssr))) ssr = vec4(0.0);
-    float reflectivity = (1.0 - sceneTexel.a) * ssr.a * uSsr;
+    float reflectivity = min((1.0 - sceneTexel.a) * uSsr, 1.0) * ssr.a;
     c = mix(c, max(c, c * (1.0 - reflectivity) + ssr.rgb * reflectivity), min(reflectivity * 8.0, 1.0));
   }
   #endif

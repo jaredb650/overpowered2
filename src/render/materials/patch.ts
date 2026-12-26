@@ -35,6 +35,7 @@ uniform mat4 opShadowMatD;
 uniform vec4 opShadowInfo;
 uniform float opShadowAmount;
 uniform vec3 opAmbientFloor;
+uniform vec3 opSurfaceFloor;
 uniform float opBakedLightScale;
 uniform vec3 opMoonDir;
 uniform int opActiveLights;
@@ -127,7 +128,11 @@ const VOLUME_LIGHTING = /* glsl */ `
 
   // iblIrradiance rather than irradiance: it passes through three's multi-scatter split, so diffuse
   // gives up exactly the energy the specular lobe took.
+  #ifdef OP_WORLD
+  iblIrradiance = max(opDiffIrr, opSurfaceFloor * opBakedLightScale);
+  #else
   iblIrradiance = max(opDiffIrr, opAmbientFloor * opBakedLightScale);
+  #endif
 
   vec3 opR = opCamRot * reflect(-geometryViewDir, geometryNormal);
   vec3 opQr = max(0.5 + 0.5 * vec3(dot(opR, opNr), dot(opR, opNg), dot(opR, opNb)) * opShInvLen, vec3(0.0));
@@ -139,7 +144,15 @@ const VOLUME_LIGHTING = /* glsl */ `
   // A smooth surface at a grazing angle would mirror the whole bright horizon, which turns wet
   // ground into pale sheets. Screen-space reflections fill in what is actually there.
   radiance *= smoothstep(0.02, 0.7, opSkyVis) * mix(0.42, 1.0, smoothstep(0.05, 0.3, material.roughness));
+  #if defined(OP_SHEEN) && !defined(OP_RAIN)
+  // At full strength the room's own light lies over polished stone like a veil and hides the chips in it.
+  opReflIrr *= 0.3;
+  #endif
   radiance += opReflIrr * RECIPROCAL_PI;
+  #ifdef OP_RAIN
+  // Wet ground seen at a low angle would lie under the same veil. Screen-space reflections draw the real lamps.
+  radiance *= 0.25;
+  #endif
 
   // Treats the volume's dominant direction as one soft light, which gives wet floors a real sheen
   // toward whatever lights the room.
@@ -153,8 +166,16 @@ const VOLUME_LIGHTING = /* glsl */ `
       vec3 opDomView = opDom * opCamRot;
       // Capped, because the volume peaks right next to a lamp and glossy tile turns that into a hot spot.
       vec3 opDomCol = min(max(vec3(dot(opNr, opDom), dot(opNg, opDom), dot(opNb, opDom)) * (opC0 * 2.6), vec3(0.0)), vec3(3.0));
+      #ifdef OP_SHEEN
+      opDomCol *= OP_SHEEN;
+      #endif
       PhysicalMaterial opSoft = material;
+      #ifdef OP_RAIN
+      // Sharper, a puddle draws the seams between the volume's cells as bright arcs.
+      opSoft.roughness = max(material.roughness, 0.42);
+      #else
       opSoft.roughness = max(material.roughness, 0.22);
+      #endif
       reflectedLight.directSpecular += opDomCol * opNdL * BRDF_GGX(opDomView, geometryViewDir, geometryNormal, opSoft);
     }
   }
@@ -173,6 +194,10 @@ if (material.roughness < 0.4) {
   float op1m = 1.0 - opNV;
   float op1m2 = op1m * op1m;
   float opFres = opF0 + (1.0 - opF0) * (op1m2 * op1m2 * op1m);
+  #if defined(OP_SHEEN) && !defined(OP_RAIN)
+  // SceneLook.wet turns reflections up for rain. At full strength they would paint over the pattern of a polished floor.
+  opFres *= 0.3;
+  #endif
   gl_FragColor.a = 1.0 - opFres * (1.0 - smoothstep(0.06, 0.4, material.roughness));
 } else {
   gl_FragColor.a = 1.0;

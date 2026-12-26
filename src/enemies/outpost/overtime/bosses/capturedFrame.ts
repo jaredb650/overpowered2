@@ -39,7 +39,7 @@ import type { EnemyManager } from '../../../EnemyManager';
 import type { ExtraTarget, VehicleSystem } from '../../../vehicles';
 import type { Outpost } from '../../index';
 import { soldierOf, type Soldier } from '../../soldier';
-import { marksFor } from '../marks';
+import { marksFor, stands } from '../marks';
 import {
   BOSSES, FRAME_PARTS, type FramePart, type FrameWeapon, type MechPad, type NetBoss, type OvertimeRound, type Point,
 } from '../plan';
@@ -52,6 +52,8 @@ export const MAX_FRAME_ATTACK_HIT = 80;
 export const MAX_HULL_HIT = Math.round(CFG.hull * CFG.hitCap);
 /** Distance inside a 7 m pad (radius 3.5 m) the Frame center may shift while keeping its 1.5 m body strictly clear of walls. */
 export const PAD_INNER_MARGIN = 1.75;
+/** How fast it comes down with a roof that is shot from under it, m/s. */
+const FALL_SPEED = 14;
 /** Close-range arm sweep damage (fallback when legs cannot jump or stomp is on cooldown). */
 export const ARM_SWEEP_DAMAGE = 55;
 export const ARM_SWEEP_TELL = 0.7;
@@ -1302,6 +1304,16 @@ export class CapturedFrame implements ExtraTarget {
           this.unseenSeconds = 0;
         }
       }
+      // The map was put back: it is up on its roof again, not under it.
+      const whole = this.currentPad && !this.ctx.world.lostFloors ? marksFor(ACTIVE.map)?.mechPads.find(p => p.id === this.currentPad!.id) : undefined;
+      if (whole && whole.y > this.currentPad!.y) {
+        this.currentPad = whole;
+        this.position.y = whole.y;
+      }
+      // The roof went from under it: it comes down with it, and fights on from the ruins until it jumps clear.
+      if (this.currentPad && !stands(this.currentPad, this.ctx.world)) {
+        this.currentPad = { ...this.currentPad, y: this.ctx.world.nav.groundHeight(this.position.x, this.position.y, this.position.z) || 0 };
+      }
 
       if (!this.jumpInAir) {
         if (!sliding && this.attack !== 'sweep') this.updatePadLocomotion(dt, toX, toZ, dist);
@@ -1316,6 +1328,7 @@ export class CapturedFrame implements ExtraTarget {
     // Pad-strict invariant + wall-clipping check.
     if (!this.jumpInAir && this.currentPad) {
       clampToPad(this.position, this.currentPad, PAD_INNER_MARGIN);
+      if (this.position.y > this.currentPad.y) this.position.y = Math.max(this.currentPad.y, this.position.y - FALL_SPEED * dt);
       if (!isOnPad(this.position, this.currentPad, 0)) this.wallClipFrames++;
     }
 
@@ -2798,6 +2811,7 @@ export class CapturedFrameController {
             if (f.targetPad) s.add(f.targetPad.id);
           }
         }
+        for (const p of marksFor(ACTIVE.map)?.mechPads ?? []) if (!stands(p, this.ctx.world)) s.add(p.id);
         return s;
       },
       onRookSpawn: (frame, pos) => this.spawnRookFor(frame, pos),

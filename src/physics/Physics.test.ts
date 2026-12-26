@@ -52,3 +52,32 @@ describe('the physics step', () => {
     expect((await stepsFor(0.0336)).steps).toBe(3);
   });
 });
+
+describe('taking a body out', () => {
+  it('takes its own colliders and joints along, leaves the rest known, and looks through no other collider', async () => {
+    const { world, R } = await Physics.create();
+    const make = (parts: number) => {
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic());
+      const colliders = Array.from({ length: parts }, () => world.createCollider(R.ColliderDesc.ball(0.5), body));
+      return { body, colliders };
+    };
+    const wall = world.createCollider(R.ColliderDesc.cuboid(1, 1, 1)), a = make(3), b = make(2);
+    world.createImpulseJoint(R.JointData.spherical({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }), a.body, b.body, true);
+    world.step();
+    let looked = 0;
+    const getAll = world.colliders.getAll.bind(world.colliders);
+    world.colliders.getAll = () => { looked++; return getAll(); };
+    world.removeRigidBody(a.body);
+    // Twice is once: some owners give back a body that a reset has already taken.
+    world.removeRigidBody(a.body);
+    expect(looked).toBe(0);
+    expect(a.colliders.map(c => world.getCollider(c.handle) ?? null)).toEqual([null, null, null]);
+    expect(b.colliders.every(c => world.getCollider(c.handle) === c)).toBe(true);
+    expect(world.getCollider(wall.handle)).toBe(wall);
+    expect([world.colliders.len(), world.bodies.len(), world.impulseJoints.len()]).toEqual([3, 1, 0]);
+    world.step();
+    // The place of a taken collider is used again, and the new one is found under it.
+    const c = make(1);
+    expect(world.getCollider(c.colliders[0]!.handle)).toBe(c.colliders[0]);
+  });
+});

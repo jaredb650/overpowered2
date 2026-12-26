@@ -12,6 +12,16 @@ export function marksFor(map: MapId): OvertimeMarks | null {
   return map === 'killhouse' ? KILLHOUSE_MARKS : map === 'office' ? OFFICE_MARKS : null;
 }
 
+interface Floors {
+  readonly lostFloors?: number;
+  readonly nav?: { groundHeight(x: number, y: number, z: number): number };
+}
+
+/** True while the floor a mark stands on is still there: an upper floor or a roof can be shot away. */
+export function stands(m: { x: number; y: number; z: number }, world: Floors | undefined): boolean {
+  return !world?.lostFloors || !world.nav || !(world.nav.groundHeight(m.x, m.y, m.z) < m.y - 1);
+}
+
 /** Metres a mark must be from every player for a squad to land on it: further than a player can close while they come down. */
 export const LAND_CLEAR = 15;
 /** Seconds a mark rests after use, so two squads do not land on each other's heads. */

@@ -18,8 +18,28 @@ interface Sample {
 export function fractureSurface(
   f: FracturePiece, tint: number | RGB | undefined, mat: MaterialClass, reinforced: boolean,
 ): THREE.BufferGeometry {
+  return surface(f, tint, mat, reinforced, f.half.getComponent(f.plan.nAxis), true).geometry;
+}
+
+/** Only the torn sides, for a piece whose faces are the map's own (structuralSkin.ts), and the outline those faces are cut to:
+ * [u, v, 1 where torn or 0 along the member's own end] per point, once for each side of the panel. */
+export function fractureEdges(f: FracturePiece, t: number, mat: MaterialClass, reinforced: boolean): {
+  front: number[]; back: number[]; edge: { mat: 'concrete'; p: Float32Array; n: Float32Array; uv: Float32Array; c: Uint8Array; idx: Uint32Array };
+} {
+  const { geometry: g, outline } = surface(f, undefined, mat, reinforced, t, false);
+  const side = (at: 0 | 3) => outline.flatMap(o => [o.layers[at]![0], o.layers[at]![1], o.interior ? 1 : 0]);
+  const p = g.getAttribute('position').array as Float32Array, idx = new Uint32Array(p.length / 3);
+  for (let i = 0; i < idx.length; i++) idx[i] = i;
+  return {
+    front: side(3), back: side(0),
+    edge: { mat: 'concrete', p, n: g.getAttribute('normal').array as Float32Array, uv: g.getAttribute('uv').array as Float32Array, c: g.getAttribute('color').array as Uint8Array, idx },
+  };
+}
+
+function surface(
+  f: FracturePiece, tint: number | RGB | undefined, mat: MaterialClass, reinforced: boolean, t: number, faces: boolean,
+): { geometry: THREE.BufferGeometry; outline: Sample[] } {
   const { uAxis, vAxis, nAxis, handedness } = f.plan;
-  const t = f.half.getComponent(nAxis);
   const ou = f.localOffset.getComponent(uAxis), ov = f.localOffset.getComponent(vAxis);
   const wood = mat === 'wood', metal = mat === 'metal';
   const paint: RGB = typeof tint === 'number' ? new THREE.Color(tint).toArray() as [number, number, number] : tint ?? [1, 1, 1];
@@ -61,9 +81,11 @@ export function fractureSurface(
       const layers: P[] = [];
       for (let r = 0; r < 4; r++) {
         const delta = tooth * (base + (noise(seed, r + 1) * 2 - 1) * 0.37);
-        const depth = j ? Math.min(t * 0.39, metal ? 0.026 : 0.074) * (0.12 + 0.88 * noise(seed, r + 5)) : 0;
+        const depth = j && faces ? Math.min(t * 0.39, metal ? 0.026 : 0.074) * (0.12 + 0.88 * noise(seed, r + 5)) : 0;
         const n = r === 0 ? -t + depth : r === 3 ? t - depth : (r === 1 ? -0.36 : 0.32) * t;
-        layers.push([u - dv * delta / len, v + du * delta / len, n]);
+        // A hair's breadth between two pieces that still stand: the crack you see before either falls.
+        const crack = faces || !shared ? 1 : 1 - Math.min(0.03, 0.009 / Math.hypot(u, v));
+        layers.push([(u - dv * delta / len) * crack, (v + du * delta / len) * crack, n]);
       }
       const lip = clamp((0.022 + noise(seed, 11) * (metal ? 0.032 : 0.083)) / Math.hypot(u, v), 0.008, 0.24);
       outline.push({ layers, reverse: sign < 0, interior: shared, lip, seed });
@@ -78,6 +100,7 @@ export function fractureSurface(
   }
   for (let i = 0; i < outline.length; i++) {
     const a = outline[i]!, b = outline[(i + 1) % outline.length]!;
+    if (!faces && !a.interior) continue;
     for (let layer = 0; layer < 3; layer++) {
       const p = a.layers[layer]!, q = b.layers[layer]!, r = b.layers[layer + 1]!, s = a.layers[layer + 1]!;
       const colour = a.interior ? core : paint;
@@ -92,7 +115,7 @@ export function fractureSurface(
         tri(p, r, s, colour, variation);
       }
     }
-    for (const side of [-1, 1]) {
+    if (faces) for (const side of [-1, 1]) {
       const at = side > 0 ? 3 : 0;
       const p = a.layers[at]!, q = b.layers[at]!;
       const s: P = [p[0] * (1 - a.lip), p[1] * (1 - a.lip), side * t];
@@ -148,7 +171,7 @@ export function fractureSurface(
   g.setAttribute('color', new THREE.Uint8BufferAttribute(colours, 4, true));
   g.computeVertexNormals();
   g.computeBoundingSphere();
-  return g;
+  return { geometry: g, outline };
 }
 
 /** A low fan of spoil with broad broken slabs in the middle and fine scree

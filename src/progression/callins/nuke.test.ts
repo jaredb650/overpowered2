@@ -9,7 +9,7 @@ import { Kit } from '../../world/kit/kit';
 import { MapSpec } from '../../world/map/spec';
 import { Objects } from '../../world/objects';
 import { NUKE } from '../data';
-import { Nuke, type NukeAftermath } from './nuke';
+import { Nuke, NukeAftermath } from './nuke';
 import type { StrikeKit } from './shared';
 
 vi.mock('../../campaign/select', () => ({ MISSION_ID: 'foreclosure' }));
@@ -162,4 +162,16 @@ describe('Holdfast pressure front', () => {
     expect(row.nodes.filter(n => n.state === 'gone')).toHaveLength(12);
     expect(row.nodes.some(n => n.state === 'settled')).toBe(false);
   });
+});
+
+it("gives a map's own sun back when a run starts, though the map loaded after the nuke was built", () => {
+  const moon = new THREE.DirectionalLight(0xffffff, 2.2);
+  const render: Record<string, unknown> = { scene: new THREE.Scene(), moon };
+  const aftermath = new NukeAftermath({ render } as unknown as Ctx);
+  aftermath.clear();
+  expect(moon.intensity).toBe(2.2);
+  render.look = { sun: { dir: [0, 1, 0], color: [1, 0.5, 0.25], intensity: 17 } };
+  aftermath.clear();
+  expect(moon.intensity).toBe(17);
+  expect(moon.color.toArray()).toEqual([1, 0.5, 0.25]);
 });

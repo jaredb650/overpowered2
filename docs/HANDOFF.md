@@ -5,6 +5,18 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **The Office overhaul (2026-12-26): pushed on the 26th.** The Office has a new look, by night and by day (a golden sun, turned down on
+  2026-12-26 because it blinded), new signs, trees, parked cars and rain. Walls, doors, furniture and cars take damage by what they are
+  made of, and the building really comes apart: floors, columns, the car park and the tower stand on what holds them up and fall
+  when it goes. Only big bore guns and real explosives break it; small guns, shotguns, grenades and the grenade launcher never do. Satchels are
+  the tool for bringing it down, and a set of them goes off as a quick ripple. Aircraft that crash on it smash what they land on. "Reset destruction"
+  in the pause menu puts it back. The Distraint Frame's new weapons are fitted in: a Heavy Missile wrecks a section, it does not flatten the place.
+  `docs/notes/world.md`, "The Office comes apart". **Not in co-op yet:** the building breaks only on the host's screen, and a guest's blasts do
+  nothing to it there; what has to be sent is in that note under "Co-op: not wired yet". Known leftovers: the minimap and the baked light do
+  not change when walls go; broken concrete lying about cannot be stood on (piles and steel can); the building is close to its limits
+  for triangles and lights, so new dressing must first save some. On other maps the Heavy Missile's damage name (`wireBomb`) is on no list in
+  `destructionMaterials.ts`, so it counts as a small gun against their walls; that was so before and is not fixed.
+
 - **Quiver mods 2 (branch `feat/quiver-mods-2`, 2026-12-22): on `dev` and live, not yet played by the owner.** Seventeen new mods, an
   ending of its own for every warhead on a right click, the SAM as the jumbo of each. `docs/notes/weapons.md`, "The Quiver's second
   batch". Nobody has played it: every number is a first guess. All its sounds are the game's own, re-pitched.

@@ -27,6 +27,7 @@ import { GROUND_ENGINES } from './sounds';
 import { Vehicle, type PartState } from './vehicle';
 import { Wreck, type Flung } from './wreck';
 import { dentHull, releasePanels } from '../../vehicles/drive/panels';
+import { FloorWatch } from '../../world/floorWatch';
 import { cutAir, makeAirSpeaker, sayAir, type AirSpeaker } from '../outpost/chatter/airRadio';
 
 /** What the mission or the lab asks for. */
@@ -150,6 +151,9 @@ export class GroundVehicle extends Vehicle {
   private ramReady = 0;
   private ramWallIn = 0;
   private placed = false;
+  private readonly floors = new FloorWatch();
+  /** The roof it was told to stand on is gone: it follows the ground from here on. */
+  private adrift = false;
 
   private stage: GunStage = 'loading';
   private reloadLeft = 1.5;
@@ -501,8 +505,18 @@ export class GroundVehicle extends Vehicle {
     this.seenAt = now;
   }
 
+  /** Told to stand still, on a roof that is no longer there. */
+  private overNothing(): boolean {
+    return this.sys.ctx.world.nav.groundHeight(this.drive.x, this.y, this.drive.z) < this.y - 1;
+  }
+
   private pose(dt: number): void {
     const { drive, model, def } = this;
+    if (this.adrift && !this.sys.ctx.world.lostFloors) {
+      // The map was put back, and it with the roof it stood on.
+      this.adrift = false;
+      this.y = this.order.y;
+    }
     const { grade } = this.order;
     let pitch = 0;
     if (grade?.length && def.drive.wheelbase > 0) {
@@ -512,7 +526,7 @@ export class GroundVehicle extends Vehicle {
       const rear = roadHeight(grade, drive.x - dx, drive.z - dz);
       this.y = (front + rear) / 2;
       pitch = Math.atan2(rear - front, def.drive.wheelbase);
-    } else if (!this.order.stationary || this.lift > 0) {
+    } else if ((this.adrift ||= this.floors.lost(this.sys.ctx.world) && this.overNothing()) || !this.order.stationary || this.lift > 0) {
       this.groundIn -= dt;
       if (this.groundIn <= 0) {
         this.groundIn = GROUND_EVERY;

@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { EmitterHandle, LoopHandle, PlayerSystem } from '../../core/contracts';
+import { CG, type EmitterHandle, type LoopHandle, type PlayerSystem } from '../../core/contracts';
 import { rand } from '../../core/math';
 import { TrackCrush, type Footprint } from '../../vehicles/drive/impact';
 import { releasePanels } from '../../vehicles/drive/panels';
@@ -19,6 +19,11 @@ const FIRE_TICK = 0.25;
 const FIRE_RISE = 3.2;
 /** Share of the spin it keeps through a landing. Heavy things do not bounce much. */
 const BOUNCE = 0.22;
+/** An aircraft's hull that falls on through what it broke strikes again with this share of its blow, down to `SPENT` of the first. */
+export const FALLS_ON = 0.55;
+const SPENT = 0.25;
+/** Seconds between two looks at what a wreck lies on, on a map whose floors can go. */
+const LOOK_EVERY = 0.2;
 const SMOKE_EVERY = 0.45;
 const SMOKE_HEIGHT = 11;
 /** The column stands this many times as long as the fire. */
@@ -26,6 +31,8 @@ const SMOKE_OUTLASTS = 2;
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _p = new THREE.Vector3();
+/** The collider a flung piece must not take for the floor. */
+const _own: RAPIER.Collider[] = [];
 const _q = new THREE.Quaternion();
 
 /** A part thrown clear: a turret, a tail. It lands, and stays as a piece of cover of its own. */
@@ -61,6 +68,9 @@ export class Wreck {
   private restY: number;
   private tossed = false;
   private blocking = true;
+  /** Share of its blow a fallen aircraft has left for the next floor it lands on (`CrashHit.force`). */
+  blow = 0;
+  private lookIn = LOOK_EVERY;
   private readonly colliderOffsets: { pos: THREE.Vector3; rot: THREE.Quaternion }[] = [];
   private readonly flung: Flung[] = [];
 
@@ -93,6 +103,8 @@ export class Wreck {
 
   /** Throws a piece clear. It carries its own collider once it has come to rest. */
   fling(piece: Flung): void {
+    // Where floors come and go it lands on whatever is there when it gets there.
+    if (this.sys.framed) piece.groundOffset ??= 0.3;
     this.flung.push(piece);
   }
 
@@ -269,8 +281,10 @@ export class Wreck {
     if (root.position.y > this.restY) return;
     const hard = -this.velocityY;
     if (hard > 2.2) {
-      // One small bounce, and a slump into the rest pose it will keep.
-      this.velocityY = hard * BOUNCE;
+      const breaks = this.blow > SPENT && hard > 5 && this.sys.framed && !this.ghost;
+      if (breaks) this.strike(hard);
+      // One small bounce, and a slump into the rest pose it will keep. Through a floor it goes on down.
+      this.velocityY = breaks ? 0.5 : hard * BOUNCE;
       this.velXZ.multiplyScalar(0.5);
       this.tumble.multiplyScalar(-BOUNCE);
       this.thud(root.position, hard);
@@ -280,7 +294,14 @@ export class Wreck {
     if (this.velXZ.lengthSq() > 0.09) return;
     this.velXZ.set(0, 0);
     this.tumble.set(0, 0, 0);
-    if (this.tossed) {
+    if (this.tossed && this.sys.framed) {
+      this.lie();
+      this.syncColliders();
+      if (!this.flattened) {
+        this.sys.closeGround(root.position, this.rest.y, this.halfWidth, this.halfLength, true);
+        this.blocking = true;
+      }
+    } else if (this.tossed) {
       this.rest.set(rand(-0.12, 0.12), root.rotation.y, rand(-0.2, 0.2));
       root.rotation.copy(this.rest);
       this.syncColliders();
@@ -293,10 +314,67 @@ export class Wreck {
     }
   }
 
+  /** An aircraft's hull lands on a building: what is under it may well not hold. */
+  private strike(hard: number): void {
+    const { root, def } = this;
+    this.sys.ctx.combat.explode(root.position, {
+      radius: 0, damage: 0, kind: 'barrel', source: 'vehicle_blast', team: 'player', worldObject: true,
+      crash: { point: root.position.clone().setY(root.position.y - (def.belly ?? 0)), velocity: new THREE.Vector3(this.velXZ.x, -hard, this.velXZ.y), size: 'chopper', force: this.blow },
+    });
+    this.blow *= FALLS_ON;
+  }
+
+  /** It settles along what is under its nose and its tail: down into the hole, or up on the rubble. */
+  private lie(): void {
+    const { root, halfLength } = this, nose = _p.set(0, 0, 1).applyQuaternion(root.quaternion).setY(0).normalize(), yaw = Math.atan2(nose.x, nose.z);
+    const far = halfLength * 0.5, middle = root.position.y - (this.def.belly ?? 0);
+    const x = nose.x * far, z = nose.z * far;
+    const under = (s: number): number => {
+      const y = this.sys.groundUnder(_p.set(root.position.x + x * s, root.position.y + 0.6, root.position.z + z * s), _p.y, 0, this.colliders);
+      return Math.abs(y - middle) < 2 ? y : middle;
+    };
+    this.rest.set(Math.atan2(under(-1) - under(1), far * 2), yaw, rand(-0.12, 0.12), 'YXZ');
+    root.rotation.copy(this.rest);
+  }
+
+  /** On a map whose floors can go: what it and its pieces lie on is looked at now and then, and they fall with it. */
+  private look(): void {
+    const { root, sys } = this, belly = this.def.belly ?? 0;
+    if (!this.carried && !this.airborne && this.velXZ.lengthSq() === 0) {
+      const y = sys.groundUnder(root.position, root.position.y, belly, this.colliders) + belly;
+      if (y < root.position.y - 0.25) {
+        this.ensureTossedOffsets();
+        this.restY = y;
+        this.velocityY = -0.5;
+        this.tumble.set(rand(-0.5, 0.5), rand(-0.3, 0.3), rand(-0.4, 0.4));
+      }
+    }
+    for (const f of this.flung) {
+      if (f.flying || sys.groundUnder(f.mesh.position, f.mesh.position.y, 0, [f.collider!]) + f.groundOffset! > f.mesh.position.y - 0.25) continue;
+      f.velocity.set(0, 0, 0);
+      f.spin.set(rand(-2, 2), 0, rand(-2, 2));
+      f.collider?.setEnabled(false);
+      f.flying = true;
+    }
+  }
+
+  /** Whether the hull lies under a roof, or it or a piece thrown clear is inside something solid: on a map just put back, the hole it came through is shut. */
+  shutIn(blocked: (feet: THREE.Vector3, radius: number, height: number, own: readonly RAPIER.Collider[]) => boolean): boolean {
+    const { root, halfWidth, halfLength } = this, own = [...this.colliders, ...this.flung.flatMap(f => f.collider ?? [])];
+    if (this.sys.ctx.physics.raycast(_p.copy(root.position).setY(root.position.y + 0.5), _up, 60, CG.World, c => !own.includes(c))) return true;
+    for (let i = -1; i <= 1; i++) {
+      const at = new THREE.Vector3(0, 0, i * halfLength * 0.6).applyQuaternion(root.quaternion).add(root.position);
+      at.y += 0.3 - (this.def.belly ?? 0);
+      if (blocked(at, Math.min(0.8, halfWidth * 0.7), 1.9, own)) return true;
+    }
+    return this.flung.some(f => blocked(_p.copy(f.mesh.position).setY(f.mesh.position.y - 0.1), 0.2, 0.6, own));
+  }
+
   private thud(at: THREE.Vector3, hard: number): void {
     const { audio, fx } = this.sys.ctx;
     _p.copy(at);
-    fx.dust(_p, _up, 3 + hard * 0.5);
+    // The building it breaks into makes its own dust, and a puff this size over a roof is a white balloon.
+    fx.dust(_p, _up, this.sys.framed ? Math.min(5, 3 + hard * 0.5) : 3 + hard * 0.5);
     audio.play('wreck_land', { position: _p, volume: Math.min(1, hard / 7) });
   }
 
@@ -309,7 +387,8 @@ export class Wreck {
       f.mesh.rotation.y += f.spin.y * dt;
       f.mesh.rotation.z += f.spin.z * dt;
       if (f.groundOffset !== undefined && f.velocity.y <= 0) {
-        f.floor = this.sys.groundUnder(f.mesh.position) + f.groundOffset;
+        _own[0] = f.collider!;
+        f.floor = this.sys.groundUnder(f.mesh.position, f.mesh.position.y, 0, _own) + f.groundOffset;
       }
       if (f.mesh.position.y > f.floor) continue;
       f.mesh.position.y = f.floor;
@@ -317,6 +396,7 @@ export class Wreck {
       f.mesh.rotation.x *= 0.12;
       f.mesh.rotation.z *= 0.12;
       this.thud(f.mesh.position, 9);
+      if (!this.ghost) this.sys.ctx.world?.objects?.clatter?.(f.mesh.position);
       if (f.collider) {
         f.collider.setTranslation(f.mesh.position);
         if (f.groundOffset !== undefined) f.collider.setEnabled(true);
@@ -379,6 +459,10 @@ export class Wreck {
   update(dt: number): void {
     this.clock += dt;
     this.crush?.update(dt);
+    if (this.sys.framed && (this.lookIn -= dt) <= 0) {
+      this.lookIn = LOOK_EVERY;
+      this.look();
+    }
     if (!this.flattened || this.airborne || this.velXZ.lengthSq() > 0.04) this.fall(dt);
     if (this.flung.length > 0) this.flight(dt);
     this.cook();

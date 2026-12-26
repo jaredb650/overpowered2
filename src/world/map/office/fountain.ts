@@ -42,9 +42,9 @@ const surface = /* glsl */`
     vec3 v = normalize(cameraPosition - worldPos);
     float f = pow(1.-clamp(dot(v,n),0.,1.),3.);
     float shine = pow(max(dot(reflect(-v,n),normalize(vec3(-0.3,0.9,0.4))),0.),32.);
-    vec3 c = mix(vec3(0.012,0.18,0.22),vec3(0.04,0.44,0.46),0.45*(a.b+b.b)+ring);
+    vec3 c = mix(mix(vec3(0.012,0.18,0.22),vec3(0.04,0.44,0.46),0.45*(a.b+b.b)+ring),mix(vec3(0.03,0.13,0.14),vec3(0.2,0.36,0.35),0.45*(a.b+b.b)+ring),daylight);
     c *= 0.54 + 0.46*daylight;
-    c = mix(c,vec3(0.35,0.72,0.94)*(0.44+daylight*0.56),f);
+    c = mix(c,mix(vec3(0.154,0.317,0.414),vec3(0.5,0.52,0.46),daylight),f);
     float foam = 1.-smoothstep(0.06,0.42,d + (b.r-0.5)*0.26);
     gl_FragColor=vec4(c+vec3(0.68,0.95,1.)*(foam+shine+0.25*crest+0.18*ring),0.84+0.16*f);
     #include <tonemapping_fragment>
@@ -89,13 +89,13 @@ export class Fountain {
       return new THREE.Vector3(0.75 + (F.landing - 0.75) * u, 0.1 * (1 - u) + 8.8 * u * (1 - u), 0);
     }));
     const jets = new THREE.InstancedMesh(new THREE.TubeGeometry(arc, 32, 0.042, 8, false), new THREE.ShaderMaterial({
-      uniforms: { clock: this.clock, waves: { value: this.waves } }, transparent: true, depthWrite: false,
+      uniforms: { clock: this.clock, waves: { value: this.waves }, daylight: { value: Number(isOfficeDay()) } }, transparent: true, depthWrite: false,
       vertexShader: `varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }`,
-      fragmentShader: `varying vec2 v; uniform float clock; uniform sampler2D waves;
+      fragmentShader: `varying vec2 v; uniform float clock, daylight; uniform sampler2D waves;
         void main(){
           float t=texture2D(waves,vec2(v.x*2.-clock*1.6,v.y*0.23)).r;
           float glint=pow(abs(cos(v.y*6.283+0.5*t)),8.);
-          gl_FragColor=vec4(mix(vec3(0.08,0.56,0.77),vec3(1.35),glint+0.45*t),0.39+0.44*t);
+          gl_FragColor=vec4(mix(mix(vec3(0.08,0.56,0.77),vec3(0.6,0.55,0.45),daylight),mix(vec3(1.35),vec3(1.7,1.5,1.15),daylight),glint+0.45*t),0.39+0.44*t);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

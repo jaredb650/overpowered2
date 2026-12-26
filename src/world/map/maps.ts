@@ -1,10 +1,12 @@
 /** Every playable map and how to pick one. Add a map by adding a loader row: World never needs to know which one it runs. */
 import * as THREE from 'three';
+import type { Mat } from '../kit/geo';
 import type { Kit } from '../kit/kit';
 import type { NavBuildOptions } from '../nav';
 import type { MapStage } from './crucible';
 import type { MapSpec } from './spec';
-import type { FireWindSpec, MapZone } from '../../core/contracts';
+import type { Ctx, FireWindSpec, MapZone } from '../../core/contracts';
+import type { SceneLook } from '../../render/look';
 import type { Atmosphere } from '../../render/Sky';
 import { isOfficeDay } from '../../contracts/officeTime';
 import { ACTIVE } from '../../contracts/select';
@@ -39,8 +41,12 @@ export interface MapDef {
   atmosphere?: Atmosphere;
   /** Optional exponential fog density override applied after setAtmosphere. */
   fogDensity?: number;
+  /** Optional light and air of the map's own, over the preset. */
+  look?: SceneLook;
   /** Optional atmospheric wind & dryness profile for systemic world fire. */
   wind?: FireWindSpec;
+  /** Optional looks this map brings itself, by name, each built when first drawn. They come before the shared ones. */
+  materials?(ctx: Ctx): Partial<Record<Mat, () => THREE.Material>>;
   zoneOverride?(position: THREE.Vector3, zones: readonly MapZone[]): MapZone | null;
 }
 
@@ -175,9 +181,11 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
   },
 
   async office() {
-    const [{ authorOffice, OFFICE_BOUNDS, OFFICE_HUB, OFFICE_STAGES }, { LV: OFFICE_LEVEL }] = await Promise.all([
+    const [{ authorOffice, OFFICE_BOUNDS, OFFICE_HUB, OFFICE_STAGES }, { LV: OFFICE_LEVEL }, { officeLook }, { officePrint }, { hoardingPaper }] = await Promise.all([
       importRetry(() => import('./office')),
       importRetry(() => import('./office/plan')),
+      importRetry(() => import('./office/look')),
+      importRetry(() => import('./office/signs/art')), importRetry(() => import('./office/hoarding')),
     ]);
     const OF = OFFICE_BOUNDS, day = isOfficeDay();
     return {
@@ -187,9 +195,11 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
       lightBounds: box(OF.x0, -2, OF.z0, OF.x1, 30, OF.z1),
       lightCell: 1,
       minimapExtent: Math.max(-OF.x0, OF.x1, -OF.z0, OF.z1),
-      // Open-sided parking decks receive bounce from the pavement even under the solid ramps.
       atmosphere: day ? 'day' : 'night',
-      ambientFloor: day ? [0.52, 0.56, 0.62] : [0.275, 0.315, 0.38],
+      // High, because it lights only people and the gun here: a man in navy must stand out in a dark car park. `look.surfaceFloor` is the walls'.
+      ambientFloor: day ? [2.9, 3.2, 3.8] : [2.8, 3.1, 3.7],
+      look: officeLook(day),
+      materials: ctx => ({ ...officePrint(ctx), hoarding: () => hoardingPaper(ctx) }),
       navHub: OFFICE_HUB,
       // The ground, the first floor and both roofs. Desks, planters, cover, the canopy and the scaffold are no floor.
       nav: { mutual: true, levels: Object.values(OFFICE_LEVEL) },

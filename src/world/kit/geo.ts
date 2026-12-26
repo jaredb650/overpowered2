@@ -11,13 +11,19 @@ import { finalizeSignUVs, signRect } from './signs';
 import { finalizeNeonUVs } from './neonSign';
 import { finalizeStencilUVs } from './stencil';
 
-export type Mat = WorldMaterialName | 'signs' | 'stencil' | 'plywood' | 'neon' | 'foliage';
+/**
+ * 'print', 'printLit', 'signPaint' and 'hoarding' have no look of their own: a map that uses them brings it (`MapDef.materials`). 'display' is what
+ * a monitor shows: the plain 'screen' unless the map brings more.
+ */
+export type Mat = WorldMaterialName | 'signs' | 'stencil' | 'plywood' | 'neon' | 'foliage' | 'print' | 'printLit' | 'signPaint' | 'hoarding' | 'display';
 
 export const MATERIALS: readonly Mat[] = [
   'concrete', 'concreteDark', 'asphalt', 'steel', 'steelDark', 'rust', 'grate', 'hazard', 'panel', 'tile',
   'dirt', 'glass', 'rubber', 'paintRed', 'paintYellow', 'paintWhite',
   'emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'stencil', 'plywood', 'neon',
-  'plaster', 'carpet', 'emissiveDim', 'screen', 'foliage', 'sand', 'tarmac', 'dryConcrete',
+  'plaster', 'carpet', 'emissiveDim', 'screen', 'foliage', 'sand', 'tarmac', 'dryConcrete', 'dryRoad', 'dryPaving',
+  'terrazzo', 'marble', 'wallPaint', 'ceilTile', 'weave', 'glazed', 'cladding', 'paver', 'blacktop', 'wetConcrete', 'gridMetal', 'wood', 'brass', 'carPaint', 'panelLit', 'lampWarm', 'neonTeal',
+  'print', 'printLit', 'signPaint', 'hoarding', 'display',
 ];
 
 /** Chunks across the map per material. */
@@ -25,13 +31,27 @@ const CHUNKS_ACROSS: Partial<Record<Mat, number>> = {
   concrete: 2, concreteDark: 2, steelDark: 2, panel: 2, asphalt: 2, rust: 2, plaster: 2,
   steel: 1, plywood: 1, tile: 1, dirt: 1, grate: 1, paintWhite: 1, paintRed: 1, paintYellow: 1,
   hazard: 1, glass: 1, rubber: 1, carpet: 1,
+  wallPaint: 2, cladding: 2, paver: 1, blacktop: 1, terrazzo: 1, marble: 1, ceilTile: 1, weave: 1, glazed: 1, wood: 1, brass: 1,
 };
 const MAP_MIN = -180;
 const MAP_SIZE = 360;
 
 export const MAT_INDEX = new Map<Mat, number>(MATERIALS.map((m, i) => [m, i]));
-const emissiveMats = new Set<Mat>(['emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'neon', 'emissiveDim', 'screen']);
+const emissiveMats = new Set<Mat>(['emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'neon', 'emissiveDim', 'screen', 'panelLit', 'lampWarm', 'neonTeal', 'printLit', 'display']);
 export const isEmissive = (m: Mat) => emissiveMats.has(m);
+/** Lies on something that casts already, and the shadow pass ignores its cut-out alpha. */
+export const isFlat = (m: Mat) => m === 'stencil' || m === 'print' || m === 'hoarding';
+
+export interface GeometryArrays { p: Float32Array; n: Float32Array; uv: Float32Array; c: Uint8Array; idx: Uint32Array }
+/** Takes a finished mesh's arrays apart by owner before they are uploaded: structuralSkin.ts. */
+export interface GeometryClaim {
+  claim(mat: Mat, arrays: GeometryArrays, marks: readonly number[]): (GeometryArrays & { bind(mesh: THREE.Mesh): void }) | null;
+}
+
+/** For `Geo.own`: see `Geo.owner`. */
+export const THING = 0;
+export const SURFACE = -1;
+export const STREET = -2;
 
 export class Bucket {
   nv = 0;
@@ -41,6 +61,10 @@ export class Bucket {
   uv: Float32Array;
   c: Uint8Array;
   idx: Uint32Array;
+  /** Where each authored object starts in `idx`, as [index, object id] pairs. Only with `Geo.track`. */
+  readonly marks: number[] = [];
+  /** The finished mesh it went into, and its first vertex there. */
+  home: { mesh: THREE.Mesh; at: number } | null = null;
   constructor(public readonly mat: Mat, public readonly chunk: number, cap = 2048) {
     this.p = new Float32Array(cap * 3);
     this.n = new Float32Array(cap * 3);
@@ -141,6 +165,14 @@ export class Geo {
   private lastKey = -1;
   private last: Bucket | null = null;
   private chunkMin = MAP_MIN;
+  /** Notes which primitives were authored together (one push/pop frame, or one box), for maps whose structure comes apart. */
+  track = false;
+  private objectId = 0;
+  /** While set, what is authored belongs to this unit of the structure (`Kit.unit`); THING is one object that is never cut, SURFACE is cut however small it is, STREET is no part of it however near it stands. */
+  owner: number | null = null;
+  /** The unit of each object that has one. */
+  readonly owners = new Map<number, number>();
+  private nested = 0;
   private chunkSize = MAP_SIZE;
 
   /** Overrides the spatial chunking domain for maps larger than the default 360 m square. Call before writing geometry. */
@@ -174,7 +206,27 @@ export class Geo {
     return this;
   }
 
+  /** What `fn` draws belongs to `unit`. */
+  own(unit: number, fn: () => void): void {
+    const was = this.owner;
+    this.owner = unit;
+    this.objectId++;
+    try {
+      fn();
+    } finally {
+      this.owner = was;
+      this.objectId++;
+    }
+  }
+
+  /** The object being authored: everything in one outermost frame, or a primitive on its own. */
+  get object(): number {
+    if (this.depth === 0 && this.nested === 0) this.objectId++;
+    return this.objectId;
+  }
+
   push(x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0): void {
+    if (this.depth === 0) this.objectId++;
     const m = this.m;
     const nextDepth = ++this.depth;
     let n = this.stack[nextDepth];
@@ -221,7 +273,15 @@ export class Geo {
 
   private bucketAtLocal(x: number, y: number, z: number): Bucket {
     const m = this.m;
-    return this.bucket(m[0]! * x + m[1]! * y + m[2]! * z + m[3]!, m[8]! * x + m[9]! * y + m[10]! * z + m[11]!);
+    const b = this.bucket(m[0]! * x + m[1]! * y + m[2]! * z + m[3]!, m[8]! * x + m[9]! * y + m[10]! * z + m[11]!);
+    if (this.track) {
+      const id = this.object, marks = b.marks;
+      if (marks[marks.length - 1] !== id) {
+        marks.push(b.ni, id);
+        if (this.owner !== null) this.owners.set(id, this.owner);
+      }
+    }
+    return b;
   }
 
   /** Writes one vertex with an explicit UV. Position and normal are in the current frame. */
@@ -345,12 +405,14 @@ export class Geo {
   /** Plain box. `faces` drops sides nobody sees. */
   box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, faces: number = FACE.all): void {
     const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz;
+    if (this.depth === 0 && this.nested++ === 0) this.objectId++;
     if (faces & FACE.px) this.quad(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1);
     if (faces & FACE.nx) this.quad(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
     if (faces & FACE.py) this.quad(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0);
     if (faces & FACE.ny) this.quad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
     if (faces & FACE.pz) this.quad(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
     if (faces & FACE.nz) this.quad(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0);
+    if (this.depth === 0) this.nested--;
   }
 
   /** Box tessellated to `step`, for big surfaces. */
@@ -636,7 +698,7 @@ export class Geo {
   }
 
   /** Turns the buckets into meshes under one group. `material` resolves names to shared materials. */
-  finish(material: (mat: Mat) => THREE.Material): THREE.Group {
+  finish(material: (mat: Mat) => THREE.Material, skin?: GeometryClaim): THREE.Group {
     const group = new THREE.Group();
     group.name = 'world-static';
     const byMat = new Map<Mat, Bucket[]>();
@@ -646,8 +708,13 @@ export class Geo {
       if (!list) byMat.set(b.mat, (list = []));
       list.push(b);
     }
-    const emit = (mat: Mat, chunkLabel: number, nv: number, p: Float32Array, n: Float32Array, uv: Float32Array, c: Uint8Array, idx: Uint32Array) => {
+    const emit = (mat: Mat, chunkLabel: number, nv: number, p: Float32Array, n: Float32Array, uv: Float32Array, c: Uint8Array, idx: Uint32Array, marks: number[]) => {
       const g = new THREE.BufferGeometry();
+      const claimed = skin?.claim(mat, { p, n, uv, c, idx }, marks);
+      if (claimed) {
+        ({ p, n, uv, c, idx } = claimed);
+        nv = p.length / 3;
+      }
       if (mat === 'signs') finalizeSignUVs(uv, nv);
       else if (mat === 'neon') finalizeNeonUVs(uv, nv);
       else if (mat === 'stencil') finalizeStencilUVs(uv, nv);
@@ -663,10 +730,11 @@ export class Geo {
       mesh.matrixAutoUpdate = false;
       const emissive = isEmissive(mat);
       const skyHigh = g.boundingBox !== null && g.boundingBox.min.y > 160;
-      // Stencils lie on a surface that already casts, and the shadow pass ignores their cut-out alpha.
-      mesh.castShadow = !emissive && !skyHigh && mat !== 'glass' && mat !== 'stencil';
+      mesh.castShadow = !emissive && !skyHigh && mat !== 'glass' && !isFlat(mat);
       mesh.receiveShadow = !emissive && !skyHigh;
+      claimed?.bind(mesh);
       group.add(mesh);
+      return mesh;
     };
     for (const [mat, list] of byMat) {
       let totalV = 0;
@@ -678,6 +746,7 @@ export class Geo {
         const uv = new Float32Array(totalV * 2);
         const c = new Uint8Array(totalV * 4);
         const idx = new Uint32Array(totalI);
+        const marks: number[] = [];
         let vOff = 0;
         let iOff = 0;
         for (const b of list) {
@@ -687,14 +756,17 @@ export class Geo {
           c.set(b.c.subarray(0, b.nv * 4), vOff * 4);
           const bIdx = b.idx;
           for (let i = 0; i < b.ni; i++) idx[iOff + i] = bIdx[i]! + vOff;
+          for (let i = 0; i < b.marks.length; i += 2) marks.push(b.marks[i]! + iOff, b.marks[i + 1]!);
           vOff += b.nv;
           iOff += b.ni;
         }
-        emit(mat, 0, totalV, p, n, uv, c, idx);
+        const mesh = emit(mat, 0, totalV, p, n, uv, c, idx, marks);
+        let at = 0;
+        for (const b of list) { b.home = { mesh, at }; at += b.nv; }
         continue;
       }
       for (const b of list) {
-        emit(
+        const mesh = emit(
           b.mat,
           b.chunk,
           b.nv,
@@ -703,7 +775,9 @@ export class Geo {
           b.uv.slice(0, b.nv * 2),
           b.c.slice(0, b.nv * 4),
           b.idx.slice(0, b.ni),
+          b.marks,
         );
+        b.home = { mesh, at: 0 };
       }
     }
     return group;

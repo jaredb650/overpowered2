@@ -108,11 +108,11 @@ function stepPhysics(manager: DestructionManager, frames: number, dt = 1 / 60): 
 
 describe('armor tier gating and source multipliers', () => {
   it('enforces all 4 material armor tiers accurately', () => {
-    // Tier 0: timber — immune to light small arms (AR/SMG/pistol), shredded by .50 cal / HMG / fire / explosives
-    for (const blocked of ['smg', 'rifle', 'pistol']) {
+    // Tier 0: timber — immune to every bullet under 12 mm and to pellets, shredded by .50 cal / HMG / fire / explosives
+    for (const blocked of ['smg', 'rifle', 'pistol', 'shotgun', 'awl', 'minigun']) {
       expect(canDamageTier(0, blocked), `tier 0 should block ${blocked}`).toBe(false);
     }
-    for (const src of ['piledriver', 'hmg', 'minigun', 'flame', 'rocket', 'satchel', 'frame_rotary_airburst', 'frame_40mm', 'frame_howitzer', 'nuke']) {
+    for (const src of ['piledriver', 'hmg', '50cal', 'flame', 'rocket', 'satchel', 'frame_rotary_airburst', 'frame_40mm', 'frame_howitzer', 'nuke']) {
       expect(canDamageTier(0, src), `tier 0 vs ${src}`).toBe(true);
     }
 
@@ -766,8 +766,8 @@ describe('Destruction Overhaul — Material Matrix, Zero-Floating Solver, Concre
     expect(canDamageMaterial('glass', 'pistol')).toBe(true);
     expect(canDamageMaterial('glass', 'rifle')).toBe(true);
 
-    // Drywall: shotguns, HMGs, explosives, and any vehicle ram shred it
-    expect(canDamageMaterial('drywall', 'shotgun')).toBe(true);
+    // Drywall: HMGs, explosives, and any vehicle ram shred it; pellets only mark it
+    expect(canDamageMaterial('drywall', 'shotgun')).toBe(false);
     expect(canDamageMaterial('drywall', 'hmg')).toBe(true);
     expect(canDamageMaterial('drywall', 'ram_light')).toBe(true);
 
@@ -963,7 +963,7 @@ describe('Destruction Overhaul — Material Matrix, Zero-Floating Solver, Concre
     expect(played()).toContain('wood_destroyed');
 
     audioPlay.mockClear();
-    manager.damageCollider(cluster.getNode('d_part')!.staticCollider, 200, 'shotgun', V(16, 2, 0));
+    manager.damageCollider(cluster.getNode('d_part')!.staticCollider, 200, 'hmg', V(16, 2, 0));
     expect(played()).toContain('wood_crunch');
 
     audioPlay.mockClear();

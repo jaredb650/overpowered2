@@ -3,9 +3,12 @@
  *
  * Replaces the old blunt `tier === 0 -> everything damages it` check with physically grounded
  * structural materials and weapon/vehicle damage classes:
+ * A bullet breaks structure (anything but glass) only if it is big bore, 12 mm and up, or a cannon's (owner, 2026-12-25).
+ * Every shotgun, pistol, SMG, rifle and 7.62 machine gun marks a wall and never takes it down. HEAVY_MGS and AUTOCANNONS below
+ * are the whole list of what may.
  *   - glass               : shattered by any weapon, melee, or vehicle
- *   - drywall             : interior office/house partitions — shredded by shotguns, .50 cal/HMGs,
- *                           explosives, and ANY moving vehicle ram; small arms only chip/penetrate
+ *   - drywall             : interior office/house partitions — broken by .50 cal/HMGs, explosives, and ANY moving
+ *                           vehicle ram; everything smaller only chips/penetrates
  *   - timber              : wooden shacks, watchtowers, wood frames — IMMUNE to pistols/SMGs/ARs;
  *                           shredded by .50 cal / HMGs / autocannons, fire, explosives, and medium+ rams
  *   - masonry             : brick / cinderblock house walls & perimeter walls — immune to small arms & HMGs;
@@ -27,6 +30,7 @@ export type { StructuralMaterial, VehicleRamClass };
 export type DamageClass =
   | 'small_arms'
   | 'shotgun'
+  | 'full_power'
   | 'heavy_mg'
   | 'autocannon'
   | 'fire'
@@ -141,15 +145,19 @@ export function isSmallArmsSource(source: string): boolean {
 }
 
 const SHOTGUNS = new Set<string>([
-  'shotgun', 'thresher', 'deuce', 'billhook', 'ultramag', 'mattock',
+  'shotgun', 'thresher', 'deuce', 'billhook', 'ultramag', 'mattock', 'frame_shotgun',
 ]);
 
+/** Rifles and machine guns under 12 mm: hard on glass, nothing to a wall. */
+const FULL_POWER = new Set<string>([
+  'awl', 'furrow', 'buzzsaw', 'metalstorm', 'minigun', 'lmg', 'valkyrie_m134', 'kestrel_mg', 'aegis_mg',
+]);
+
+/** 12 mm and up. The Awl's .50 conversion and the Trommel's 12 mm barrels count as '50cal' (`WeaponDef.bigBore`). */
 const HEAVY_MGS = new Set<string>([
-  'piledriver', 'awl', 'furrow', 'sabot', 'auger', 'buzzsaw', 'metalstorm',
-  'minigun', 'hmg', '50cal', 'heavy_mg', 'lmg',
+  'piledriver', 'sabot', 'auger', 'hmg', '50cal', 'heavy_mg',
   'frame_rotary', 'frame_rotary_airburst', 'frame_flak',
-  'jackal_hmg', 'jackal_auto_turret', 'valkyrie_m134', 'bastion_vulcan',
-  'kestrel_mg', 'kestrel_hmg', 'aegis_mg', 'aegis_hmg',
+  'jackal_hmg', 'jackal_auto_turret', 'bastion_vulcan', 'kestrel_hmg', 'aegis_hmg',
 ]);
 
 const AUTOCANNONS = new Set<string>([
@@ -221,6 +229,7 @@ export function classifyDamageSource(source: string): DamageClass {
   if (LIGHT_EXPLOSIVES.has(source)) return 'light_explosive';
   if (AUTOCANNONS.has(source)) return 'autocannon';
   if (HEAVY_MGS.has(source)) return 'heavy_mg';
+  if (FULL_POWER.has(source)) return 'full_power';
   if (SHOTGUNS.has(source)) return 'shotgun';
   if (FIRE_SOURCES.has(source)) return 'fire';
   if (MELEE_BREACH.has(source)) return 'melee_breach';
@@ -235,11 +244,17 @@ export function classifyDamageSource(source: string): DamageClass {
   if (source.endsWith('_cannon')) return source.startsWith('aegis') || source.startsWith('tank') ? 'armor_ordnance' : 'autocannon';
   if (source.endsWith('_atgm') || source.endsWith('_rocket')) return 'heavy_explosive';
   if (source.endsWith('_agl') || source.endsWith('_mortar')) return 'light_explosive';
-  if (source.endsWith('_hmg') || source.endsWith('_vulcan') || source.endsWith('_m134')) return 'heavy_mg';
+  if (source.endsWith('_hmg') || source.endsWith('_vulcan')) return 'heavy_mg';
+  if (source.endsWith('_m134')) return 'full_power';
   if (source.endsWith('_mg')) return 'small_arms';
-  if (source.endsWith('_kamikaze') || source.endsWith('_wreck')) return 'heavy_explosive';
+  if (source.endsWith('_kamikaze') || source.endsWith('_wreck') || source.endsWith('_crash')) return 'heavy_explosive';
   if (source.startsWith('frame_')) return 'armor_ordnance';
   return 'small_arms';
+}
+
+/** A gun too small to break structure. A blast its round carries (Hellfire) is no stronger. */
+export function isSmallBoreSource(source: string): boolean {
+  return (SMALL_ARMS.has(source) && source !== 'stakegun') || SHOTGUNS.has(source) || FULL_POWER.has(source) || /_(mg|m134)$/.test(source);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -254,6 +269,7 @@ const MATERIAL_DAMAGE_MATRIX: Readonly<Record<StructuralMaterial, Readonly<Parti
   glass: {
     small_arms: 1.5,
     shotgun: 2.5,
+    full_power: 3.0,
     heavy_mg: 3.0,
     autocannon: 4.0,
     fire: 1.0,
@@ -269,8 +285,7 @@ const MATERIAL_DAMAGE_MATRIX: Readonly<Record<StructuralMaterial, Readonly<Parti
     ram_heavy: 14.0,
   },
   drywall: {
-    // Small arms do NOT collapse drywall panels (they penetrate / chip cosmestically).
-    shotgun: 1.1,
+    // Nothing under 12 mm collapses a drywall panel (it penetrates / chips cosmetically).
     heavy_mg: 1.6,
     autocannon: 2.4,
     fire: 0.7,
@@ -435,13 +450,13 @@ export function blockedHintFor(
   source: string,
 ): { text: string; color: string } | null {
   const cls = classifyDamageSource(source);
-  if (material === 'timber' && (cls === 'small_arms' || cls === 'melee_light')) {
+  if (material === 'timber' && (cls === 'small_arms' || cls === 'full_power' || cls === 'melee_light')) {
     return { text: 'TIMBER STRUCTURE — .50 CAL, HMG OR EXPLOSIVES REQUIRED', color: '#d8b464' };
   }
-  if (material === 'masonry' && (cls === 'small_arms' || cls === 'heavy_mg')) {
+  if (material === 'masonry' && (cls === 'small_arms' || cls === 'full_power' || cls === 'heavy_mg')) {
     return { text: 'MASONRY WALL — EXPLOSIVES OR HEAVY ARMOR REQUIRED', color: '#e6a855' };
   }
-  if (material === 'concrete' && (cls === 'small_arms' || cls === 'heavy_mg' || cls === 'light_explosive' || cls === 'ram_light' || cls === 'ram_medium')) {
+  if (material === 'concrete' && (cls === 'small_arms' || cls === 'full_power' || cls === 'heavy_mg' || cls === 'light_explosive' || cls === 'ram_light' || cls === 'ram_medium')) {
     return { text: 'CONCRETE STRUCTURE — HEAVY EXPLOSIVES OR TANK CANNON REQUIRED', color: '#f5a623' };
   }
   if (material === 'heavy_steel' && (cls === 'heavy_explosive' || cls === 'light_explosive')) {

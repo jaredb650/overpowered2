@@ -17,7 +17,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { CG, type Ctx, type DamageInfo, type PlayOptions, type RayHit } from '../../core/contracts';
+import { CG, PRESSURE_WAVE, type Ctx, type DamageInfo, type PlayOptions, type RayHit } from '../../core/contracts';
 import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import { clamp, lerp, rand, TAU } from '../../core/math';
 import { MegaBlastVisualPool, type MegaBlastVisualFrame } from './megaBlastWave';
@@ -690,7 +690,7 @@ class MegaBlastRunner {
       const frac = SHATTER_RINGS[sl.shatterIdx]!;
       sl.shatterIdx++;
       const ringDamage = lerp(260, 45, clamp((frac - 0.5) / 0.5, 0, 1)) * sl.scale;
-      objs.damageExplosivesInRadius(sl.center, targetR, ringDamage, sl.source);
+      objs.damageExplosivesInRadius(sl.center, targetR, ringDamage, sl.source, PRESSURE_WAVE);
     }
   }
 

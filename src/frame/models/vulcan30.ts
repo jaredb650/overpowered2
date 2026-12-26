@@ -21,6 +21,8 @@ const BARRELS = 3;
 const CLUSTER_R = 0.168;
 /** Outer radius of each heavy 30 mm barrel along its main run. */
 const BARREL_R = 0.094;
+/** The barrels run from the drive plate (z -0.96) to the mouth of the shroud: 2.5 m, a third longer than the first cut of 1.9 m. */
+const MOUTH = -3.48;
 /** Two barrels on top and one below at rest: flat across the top, matching GAU-19 / `trommel12`. */
 const barrelAngle = (i: number): number => -Math.PI / 2 + (i / BARRELS) * TAU;
 
@@ -213,8 +215,8 @@ export const VULCAN30_ARM: GunSpec = {
 
   moving: b => {
     // Central heavy rotor spindle shaft + front hex spinner nut.
-    b.cyl(0.062, 0.068, 2.02, 20, IRON, { at: [0, 0, -1.68], rot: ALONG_Z });
-    b.cyl(0.078, 0.064, 0.14, 6, STEEL, { at: [0, 0, -2.72], rot: ALONG_Z });
+    b.cyl(0.062, 0.068, 2.64, 20, IRON, { at: [0, 0, -1.99], rot: ALONG_Z });
+    b.cyl(0.078, 0.064, 0.14, 6, STEEL, { at: [0, 0, MOUTH + 0.14], rot: ALONG_Z });
 
     // Three heavy 30 mm barrels arranged in a tight GAU-19 rounded triangle (2 top, 1 bottom at rest).
     for (let i = 0; i < BARRELS; i++) {
@@ -227,9 +229,9 @@ export const VULCAN30_ARM: GunSpec = {
       // Brass witness / chamber pressure ring (echoes trommel12's heavy-calibre brass mark).
       b.cyl(0.114, 0.114, 0.065, 24, BRASS, { at: [bx, by, -1.2], rot: ALONG_Z });
       // Main heavy 30 mm tapered cannon barrel.
-      b.cyl(BARREL_R, BARREL_R - 0.005, 1.38, 24, STEEL, { at: [bx, by, -1.91], rot: ALONG_Z });
+      b.cyl(BARREL_R, BARREL_R - 0.005, 2, 24, STEEL, { at: [bx, by, -2.22], rot: ALONG_Z });
       // Crowned muzzle collar & deep recessed dark bore.
-      bore(b, bx, by, -2.78, 0.098, 0.058, 0.18, IRON, 24);
+      bore(b, bx, by, MOUTH + 0.08, 0.098, 0.058, 0.18, IRON, 24);
     }
 
     // Rear circular rotor drive plate seated at the bearing mouth + 3 hex clamping bolts.
@@ -239,8 +241,8 @@ export const VULCAN30_ARM: GunSpec = {
       b.cyl(0.032, 0.032, 0.05, 6, STEEL, { at: [Math.cos(a) * 0.21, Math.sin(a) * 0.21, -1.03], rot: ALONG_Z });
     }
 
-    // Two heavy perforated rounded-triangle barrel stabilizer clamp rings.
-    for (const z of [-1.48, -2.1]) {
+    // Three heavy perforated rounded-triangle barrel stabilizer clamp rings.
+    for (const z of [-1.48, -2.09, -2.7]) {
       b.solid(trefoilClamp(0.12, 0.012, 0.138, BARREL_R + 0.016, 0.02), PLATE, { at: [0, 0, z] });
       b.solid(trefoilSleeve(0.04, 0.006, 0.144, 0.118), IRON, { at: [0, 0, z + 0.065] });
       for (let i = 0; i < BARRELS; i++) {
@@ -250,8 +252,8 @@ export const VULCAN30_ARM: GunSpec = {
     }
 
     // Sculpted GAU-19-inspired hollow rounded-triangle muzzle shroud / flash hider encircling all three muzzles.
-    const shroudBack = -2.5;
-    const shroudMouth = -2.86;
+    const shroudBack = MOUTH + 0.36;
+    const shroudMouth = MOUTH;
     const shroudMid = (shroudBack + shroudMouth) / 2;
     const shroudLen = shroudBack - shroudMouth;
     b.solid(trefoilSleeve(shroudLen - 0.04, 0.009, 0.15, 0.122), OBSIDIAN, { at: [0, 0, shroudMid + 0.02] });
@@ -277,7 +279,7 @@ export const VULCAN30_ARM: GunSpec = {
     }
   },
 
-  muzzle: [0, 0, -2.92],
+  muzzle: [0, 0, MOUTH - 0.06],
   follow: 19,
   return: 24,
 };

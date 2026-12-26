@@ -36,7 +36,7 @@ import type { ExtraTarget } from '../../vehicles/index';
 import type { GroundModel } from '../../vehicles/models';
 import type { CommsLine } from '../events';
 import { VOICE_INDEX } from '../chatter/voices';
-import { approachFrom } from './marks';
+import { approachFrom, stands } from './marks';
 import {
   COMBINED_STAGGER_SECONDS,
   DROP_OUTCOMES,
@@ -886,6 +886,12 @@ export class TankDropSystem implements ExtraTarget {
     return count;
   }
 
+  /** This pad, or the first one with its floor still under it. The ground pads always have. */
+  private standing(pad: TankPad): TankPad {
+    const { world } = this.ctx;
+    return stands(pad, world) ? pad : this.marks?.pads.find(p => stands(p, world)) ?? pad;
+  }
+
   /**
    * Immediately launches a tank drop onto `pad` (or `marks.pads[padIndex]` if omitted).
    * Used both by scheduled Overtime rounds and by the Dev Lab / Test Range trigger.
@@ -1409,7 +1415,7 @@ export class TankDropSystem implements ExtraTarget {
       s.delay -= dt;
       if (s.delay <= 0) {
         this.scheduled.splice(i, 1);
-        this.startDrop(s.pad, s.approach, s.seed);
+        this.startDrop(this.standing(s.pad), s.approach, s.seed);
       }
     }
 

@@ -1,4 +1,5 @@
 /** The building: slabs, walls, the stairs, the lift shaft, the roof and the tower over it. */
+import * as THREE from 'three';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
@@ -22,7 +23,7 @@ export const ROOF_HOLES: readonly Rect[] = [
 
 function floors(b: Builder): void {
   for (const r of ROOMS) {
-    const tint = b.day && r.mat === 'carpet'
+    const tint = b.day && r.mat === 'weave'
       ? [Math.min(0.9, r.tint[0] + 0.14), Math.min(0.9, r.tint[1] + 0.14), Math.min(0.9, r.tint[2] + 0.15)] as const
       : r.tint;
     for (const p of r.floor === 'g' ? [r] : cut(r, F2_HOLES)) b.finish(r.mat, tint, p, floorY(r.floor) + 0.006, 2);
@@ -35,15 +36,18 @@ function floors(b: Builder): void {
   b.slab(B, CEIL.f2, LV.roof, ROOF_HOLES, CEILING, { mat: 'concreteDark', tint: b.day ? [0.60, 0.62, 0.65] : [0.42, 0.44, 0.46] });
 }
 
+/** The corridor's north wall and the walls round the stairs and the lift carry the floors above; the other rooms are divided by drywall. */
+const CORE = (w: (typeof INNER)[number]) => (w.axis === 'x' ? w.at === -6 : w.to === -6 && w.at >= -4 && w.at <= 6);
+
 function walls(b: Builder): void {
   for (const w of OUTER) b.wall(w, true);
   for (const w of INNER) {
     if (w.glass) glassWall(b, w);
-    else b.wall(w);
+    else b.wall(w, false, undefined, CORE(w) ? 'core' : 'partition');
   }
-  for (const w of LIFT_WALLS) b.wall(w);
+  for (const w of LIFT_WALLS) b.wall(w, false, undefined, 'core');
   // The lift's machine room has a lid.
-  b.box('concreteDark', [0.6, 0.6, 0.62], LIFT.x0 - 0.2, LIFT.top, LIFT.z0 - 0.2, LIFT.x1 + 0.2, LIFT.top + 0.3, LIFT.z1 + 0.2);
+  b.k.structure('floor', () => b.box('concreteDark', [0.6, 0.6, 0.62], LIFT.x0 - 0.2, LIFT.top, LIFT.z0 - 0.2, LIFT.x1 + 0.2, LIFT.top + 0.3, LIFT.z1 + 0.2));
   // The parapet's coping and a lit line at each floor round the outside.
   const g = b.g;
   const e = T_OUT / 2;
@@ -52,7 +56,7 @@ function walls(b: Builder): void {
     [B.x0 - e - 0.06, B.z0, B.x0 + e + 0.06, B.z1], [B.x1 - e - 0.06, B.z0, B.x1 + e + 0.06, B.z1]] as const) {
     g.bevel((x0 + x1) / 2, PARAPET + 0.05, (z0 + z1) / 2, (x1 - x0) / 2, 0.05, (z1 - z0) / 2, 0.02);
   }
-  g.tint(1).use('emissiveCyan');
+  g.tint(1).use('neonTeal');
   for (const y of [LV.f2 - 0.15, LV.roof - 0.15]) {
     g.box(0, y, B.z1 + e + 0.03, (B.x1 - B.x0) / 2, 0.025, 0.02, FACE.pz);
     g.box(0, y, B.z0 - e - 0.03, (B.x1 - B.x0) / 2, 0.025, 0.02, FACE.nz);
@@ -125,10 +129,12 @@ function roof(b: Builder): void {
 /** A glass tower over the west of the roof: dark and lit at night, sky-reflecting steel-blue in daytime. Out of bounds: one collider, no climb. */
 function tower(k: Kit, b: Builder): void {
   const T = TOWER, g = k.geo;
-  k.noClimb(() => b.solid(T.x0, LV.roof, T.z0, T.x1, T.top, T.z1, 'glass'));
+  k.noClimb(() => k.unit('tower', () => b.solid(T.x0, LV.roof, T.z0, T.x1, T.top, T.z1, 'glass')));
   const w = T.x1 - T.x0, d = T.z1 - T.z0, h = T.top - LV.roof, cx = (T.x0 + T.x1) / 2, cz = (T.z0 + T.z1) / 2, cy = (LV.roof + T.top) / 2;
   if (b.day) g.use('steelDark').tint(0.46, 0.58, 0.72).slab(cx, cy, cz, w / 2, h / 2, d / 2, 4, FACE.sides | FACE.py);
   else g.use('steelDark').tint(0.32, 0.38, 0.48).slab(cx, cy, cz, w / 2, h / 2, d / 2, 4, FACE.sides | FACE.py);
+  // Its underside, for whoever looks up through a hole in the roof.
+  g.use('concreteDark').tint(0.4).box(cx, LV.roof + 0.05, cz, w / 2, 0.03, d / 2, FACE.ny);
   g.tint(1);
   // Spandrels and mullions: a grid of lines proud of the glass, and a scatter of lit (or sky-lit) windows.
   const floors = Math.floor(h / 3.6);
@@ -172,9 +178,17 @@ function tower(k: Kit, b: Builder): void {
 /** The fire escape on the north face: steel flights and grated landings, rails on the open side. */
 function fireEscape(b: Builder): void {
   const E = ESCAPE, z = (E.z0 + E.z1) / 2, w = E.z1 - E.z0;
-  b.k.stairs(E.f1[0], z, LV.g, E.f1[1], z, LV.f2, w, 'steel', false);
-  b.k.stairs(E.f2[0], z, LV.f2, E.f2[1], z, LV.roof, w, 'steel', false);
-  for (const [[x0, x1], y] of [[E.land1, LV.f2], [E.land2, LV.roof]] as const) {
+  // Each landing hangs on its brackets, each flight on the landings it meets.
+  const p = (x: number, y: number, at = z) => new THREE.Vector3(x, y, at), wall = B.z0 - T_OUT / 2;
+  b.k.unit('deck', () => {
+    b.k.stairs(E.f1[0], z, LV.g, E.f1[1], z, LV.f2, w, 'steel', false);
+    b.rail([E.f1[0], LV.g, E.z0 + 0.05, E.f1[1], LV.f2, E.z0 + 0.05]);
+  }, [p(E.land1[0] + 0.2, LV.f2 - 0.15)]);
+  b.k.unit('deck', () => {
+    b.k.stairs(E.f2[0], z, LV.f2, E.f2[1], z, LV.roof, w, 'steel', false);
+    b.rail([E.f2[0], LV.f2, E.z0 + 0.05, E.f2[1], LV.roof, E.z0 + 0.05]);
+  }, [p(E.land1[1] - 0.2, LV.f2 - 0.15), p(E.land2[0] + 0.2, LV.roof - 0.15)]);
+  for (const [[x0, x1], y, brackets] of [[E.land1, LV.f2, [11, 13.5, 16]], [E.land2, LV.roof, [25, 27.5]]] as const) b.k.unit('deck', () => {
     b.k.catwalk(x0, z, x1, z, y, w, 'none');
     // Enter the first landing from the parcel dock without passing through a railing.
     if (y === LV.f2) {
@@ -182,11 +196,8 @@ function fireEscape(b: Builder): void {
       b.rail([14.9, y, E.z0 + 0.05, x1, y, E.z0 + 0.05]);
     } else b.rail([x0, y, E.z0 + 0.05, x1, y, E.z0 + 0.05]);
     b.plan.decks.push({ x0, z0: E.z0, x1, z1: E.z1 });
-  }
-  b.rail([E.f1[0], LV.g, E.z0 + 0.05, E.f1[1], LV.f2, E.z0 + 0.05]);
-  b.rail([E.f2[0], LV.f2, E.z0 + 0.05, E.f2[1], LV.roof, E.z0 + 0.05]);
-  // Brackets into the wall under each landing.
-  for (const x of [11, 16, 25, 27.5]) b.k.beam(x, (x < 20 ? LV.f2 : LV.roof) - 0.25, B.z0 - T_OUT / 2, x, (x < 20 ? LV.f2 : LV.roof) - 0.25, E.z0, 0.06, 0.1);
+    for (const x of brackets) if (x !== 13.5) b.k.beam(x, y - 0.25, wall, x, y - 0.25, E.z0, 0.06, 0.1);
+  }, brackets.map(x => p(x, y - 0.25, wall)));
 }
 
 /**

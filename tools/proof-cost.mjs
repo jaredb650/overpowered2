@@ -17,7 +17,7 @@
 //                      timings prove nothing: measure again)
 // Linux only (it reads /proc). The command's own output passes through untouched.
 import { spawn } from 'node:child_process';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 
 const argv = process.argv.slice(2);
@@ -35,6 +35,8 @@ const read = path => { try { return readFileSync(path, 'utf8'); } catch { return
 /** Every process under `root`: { pid, type ('node' or Chrome's --type, 'browser' for the main one), cpu seconds, pss kB }. */
 function tree(root) {
   const parent = new Map(), stat = new Map();
+  // shortcut: Linux only. On a Mac the proof runs and its cost reads 0; read `ps` here if that is ever wanted.
+  if (!existsSync('/proc')) return [];
   for (const name of readdirSync('/proc')) {
     if (!/^\d+$/.test(name)) continue;
     const text = read(`/proc/${name}/stat`);

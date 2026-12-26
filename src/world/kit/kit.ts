@@ -68,12 +68,27 @@ const _h = new THREE.Vector3();
 /** Rapier group word for invisible containment: world to every body and query, except a query from the air (CG.Air). */
 const CONTAINMENT = ((CG.World << 16) | (0xffff & ~CG.Air)) >>> 0;
 
+/** One collider box as authored. `unit` ties it to what `Kit.unit` or `Kit.fixedTo` made with it (0: nothing). */
+export interface MadeBox {
+  collider: RAPIER.Collider; half: THREE.Vector3; stuff: string | null; proud: number; unit: number;
+  /** Points it hangs from, instead of standing on what is under it. */
+  holds: readonly THREE.Vector3[];
+}
+
 export class Kit {
-  readonly geo = new Geo();
+  geo = new Geo();
   readonly vox = new Voxels();
   readonly lights: BakedLight[] = [];
   readonly rng = mulberry32(0xc0ffee);
   colliders = 0;
+  /** Every box made, and what part of the building's frame it is (null: furniture and the rest). Only on maps that come apart. */
+  made: MadeBox[] | null = null;
+  private stuff: string | null = null;
+  private proud = 0;
+  /** While set, every collider made is listed here instead (`into`): furniture that comes apart looks after its own. */
+  private caught: RAPIER.Collider[] | null = null;
+  private unitId = 0;
+  private units = 0;
   /** While set, every collider made is "no climb". Set it with `noClimb`. */
   private climbless = false;
 
@@ -99,6 +114,21 @@ export class Kit {
     this.pop();
   }
 
+  /** Runs `fn` writing its geometry into `geo` instead, in the same frame. Returns the colliders it made. */
+  into(geo: Geo, fn: () => void): RAPIER.Collider[] {
+    const own = this.geo, before = this.caught, made: RAPIER.Collider[] = [];
+    geo.m.set(own.m);
+    this.geo = geo;
+    this.caught = made;
+    try {
+      fn();
+    } finally {
+      this.geo = own;
+      this.caught = before;
+    }
+    return made;
+  }
+
   // ---- collision ---------------------------------------------------------------------------------------------
 
   /** Every collider `fn` makes, by any builder, refuses the player's wall climb: for a face a level needs out of one jump's reach. */
@@ -109,6 +139,53 @@ export class Kit {
       fn();
     } finally {
       this.climbless = was;
+    }
+  }
+
+  /** Every collider `fn` makes is structure of this kind: src/world/map/office/frame.ts. `proud` is how far it stands off the drawn face. */
+  structure<T>(stuff: string, fn: () => T, proud = 0): T {
+    const was = this.stuff, off = this.proud;
+    this.stuff = stuff;
+    this.proud = proud;
+    try {
+      return fn();
+    } finally {
+      this.stuff = was;
+      this.proud = off;
+    }
+  }
+
+  /**
+   * One piece of structure that is never cut: the first box `fn` makes, with everything else it makes or draws. It stands while
+   * more than half of `holds` do, each a point on the part of the building it is fixed to.
+   */
+  unit(stuff: string, fn: () => void, holds: readonly THREE.Vector3[] = []): number {
+    const id = ++this.units, from = this.made?.length ?? 0;
+    this.fixedTo(id, fn);
+    const first = this.made?.[from];
+    if (first) { first.stuff = stuff; first.holds = holds; }
+    return id;
+  }
+
+  /** The unit of the structure at this point, so that other things can be fixed to it. It may still be cut. */
+  unitAt(p: THREE.Vector3): number {
+    let best: MadeBox | null = null, d = Infinity;
+    for (const m of this.made ?? []) {
+      if (!m.stuff) continue;
+      const t = m.collider.translation(), e = Math.hypot(Math.max(0, Math.abs(p.x - t.x) - m.half.x), Math.max(0, Math.abs(p.y - t.y) - m.half.y), Math.max(0, Math.abs(p.z - t.z) - m.half.z));
+      if (e < d) { d = e; best = m; }
+    }
+    return best ? (best.unit ||= ++this.units) : 0;
+  }
+
+  /** What `fn` makes and draws goes with that unit, however far off it is. */
+  fixedTo(unit: number, fn: () => void): void {
+    const was = this.unitId;
+    this.unitId = unit;
+    try {
+      this.geo.own(unit, fn);
+    } finally {
+      this.unitId = was;
     }
   }
 
@@ -129,6 +206,8 @@ export class Kit {
     const c = this.physics.addStaticBox(_c, _h, identity ? null : _q, surface);
     if (this.climbless) this.physics.markNoClimb(c);
     this.colliders++;
+    if (this.caught) this.caught.push(c);
+    else this.made?.push({ collider: c, half: _h.clone(), stuff: this.stuff, proud: this.proud, unit: this.unitId, holds: [] });
     if (vox) this.vox.fillBox(m, cx, cy, cz, hx, hy, hz);
     return c;
   }
@@ -317,12 +396,12 @@ export class Kit {
 
   // ---- slopes ------------------------------------------------------------------------------------------------
 
-  /** Solid ramp from (ax, y0, az) to (bx, y1, bz). The collider is one clean plane. */
-  ramp(ax: number, az: number, y0: number, bx: number, bz: number, y1: number, w: number, mat: Mat = 'concrete', thick = 0.8, skirt = true): void {
+  /** Solid ramp from (ax, y0, az) to (bx, y1, bz). The collider is one clean plane, in `bays` lengths where the structure comes apart. */
+  ramp(ax: number, az: number, y0: number, bx: number, bz: number, y1: number, w: number, mat: Mat = 'concrete', thick = 0.8, skirt = true, bays = 1): void {
     this.along(ax, y0, az, bx, y1, bz, len => {
       const g = this.geo.use(mat);
       g.gridStep(0, 0, w / 2, len, 0, 0, 0, 0, -w, 3);
-      this.collide(len / 2, -thick / 2, 0, len / 2, thick / 2, w / 2, surfaceOf(mat));
+      for (let i = 0; i < bays; i++) this.collide((len * (i + 0.5)) / bays, -thick / 2, 0, len / bays / 2, thick / 2, w / 2, surfaceOf(mat));
       if (skirt) {
         g.use('steelDark');
         g.bevel(len / 2, -thick / 2, w / 2 + 0.06, len / 2, thick / 2 + 0.04, 0.08, 0.03);

@@ -16,6 +16,7 @@ import type { Ctx, EmitterHandle } from '../../core/contracts';
 import type { WeaponId } from '../../core/gameplay';
 import { lerp, pick, rand, smoothstep, TAU } from '../../core/math';
 import { GroundProbe, GroundRing } from '../callins/ground';
+import { FloorWatch } from '../../world/floorWatch';
 import { aboveFloor } from '../callins/shared';
 import { SHOP_ANYTIME, SHOP_FREE } from '../../contracts/shop/data';
 import { CACHE_ORDER, DROP_POD as D, PICKUP, PICKUP_LOOK } from '../data';
@@ -81,6 +82,9 @@ function door(): ModelBuilder {
   return b;
 }
 
+/** How fast a standing pod goes down with its floor, m/s. */
+const DROP_SPEED = 12;
+
 type PodPhase = 'warning' | 'falling' | 'landed' | 'open' | 'spent';
 
 interface Pod {
@@ -88,6 +92,8 @@ interface Pod {
   weapon: WeaponId | null;
   /** HUD minimap entry, kept live while there is something to fetch. */
   entry: { kind: 'weaponCache'; position: THREE.Vector3; active: boolean };
+  /** Where it was marked on the HUD and lit. */
+  markedAt: THREE.Vector3;
   group: THREE.Group;
   doors: THREE.Group[];
   ring: GroundRing;
@@ -119,6 +125,7 @@ export class DropPods {
   private unprompt: (() => void) | null = null;
   private readonly beacons: THREE.Mesh[] = [];
   private serial = 0;
+  private readonly floors = new FloorWatch();
   private readonly center = new THREE.Vector3();
 
   constructor(private readonly ctx: Ctx, materials: ModelMaterials, readonly supply = false) {
@@ -154,7 +161,7 @@ export class DropPods {
       ctx.render.scene.add(group);
       const entry = { kind: 'weaponCache' as const, position: new THREE.Vector3(), active: false };
       this.pods.push({
-        phase: 'spent', weapon: null, entry, group, doors, ring: new GroundRing(ctx), timer: 0, trail: null, marker: null,
+        phase: 'spent', weapon: null, entry, markedAt: new THREE.Vector3(), group, doors, ring: new GroundRing(ctx), timer: 0, trail: null, marker: null,
         id: 0, yaw: 0, age: 0, born: 0, taken: false, takers: new Set(), stale: 0,
       });
       this.entries.push(entry);
@@ -264,16 +271,26 @@ export class DropPods {
     pod.stale = 0;
     pod.takers.clear();
     pod.entry.active = true;
-    this.beacons[this.pods.indexOf(pod)]?.position.copy(pod.entry.position).setY(pod.entry.position.y + SUPPLY.beaconHeight / 2 + 1);
     this.beaconOf(pod, true);
     const color = this.supply ? SUPPLY.color : COLOR;
     pod.ring.setColor(color, 2);
-    pod.marker = hud.marker(_p.copy(pod.entry.position).setY(pod.entry.position.y + 3), this.supply ? SUPPLY.label : PICKUP_LOOK.weaponCache.label, color);
+    this.mark(pod);
     if (age < 1) audio.play('cache_incoming');
     // A guest who arrives with it already standing is told so, not that it is on its way.
     const down = age >= D.warnSeconds + D.height / D.speed;
     hud.feed(this.supply ? `SUPPLY POD ${down ? 'DOWN' : 'INBOUND'}: THE SHOP IS IN IT UNTIL THE BREAK ENDS` : `WEAPON CACHE ${down ? 'DOWN' : 'INBOUND'}`, color);
     if (age > 0) this.skipTo(pod, age);
+  }
+
+  /** The pod, its beacon and its marker, at `pod.entry.position`. */
+  private mark(pod: Pod): void {
+    const at = pod.entry.position;
+    pod.markedAt.copy(at);
+    pod.group.position.x = at.x;
+    pod.group.position.z = at.z;
+    this.beacons[this.pods.indexOf(pod)]?.position.copy(at).setY(at.y + SUPPLY.beaconHeight / 2 + 1);
+    pod.marker?.();
+    pod.marker = this.ctx.hud.marker(_p.copy(at).setY(at.y + 3), this.supply ? SUPPLY.label : PICKUP_LOOK.weaponCache.label, this.supply ? SUPPLY.color : COLOR);
   }
 
   /** Puts a pod just called where it would be `age` seconds on, without the landing: what a late guest missed has happened. */
@@ -362,6 +379,7 @@ export class DropPods {
     // Co-op: the pod is one clock on every screen, so each pod's age is read off the wall clock from the moment it was called.
     // The game's `realDt` is capped at 50 ms a frame: a page that hitched would fly its pod that much behind the others for good.
     const now = this.session ? performance.now() : 0;
+    if (this.floors.lost(this.ctx.world)) this.settleDown();
     for (const pod of this.pods) if (pod.phase !== 'spent') this.step(pod, now ? Math.max(0, (now - pod.born) / 1000 - pod.age) : dt);
     if (this.supply) this.readSupply();
   }
@@ -387,10 +405,25 @@ export class DropPods {
     if (near && input.pressed('interact')) events.emit('shop:open', {});
   }
 
+  /** A floor went somewhere: what stood on it or was coming down on it goes on to the next one. */
+  private settleDown(): void {
+    for (const pod of this.pods) {
+      if (pod.phase === 'spent') continue;
+      const at = pod.entry.position;
+      const floor = this.probe.heightAt(at.x, at.y + 0.5, at.z, 40);
+      if (floor < at.y - 0.1) at.y = floor;
+    }
+  }
+
   private step(pod: Pod, dt: number): void {
     pod.timer += dt;
     pod.age += dt;
     const target = pod.entry.position;
+    // The map was put back and it stood where a wall is (world/restore.ts).
+    if (pod.markedAt.x !== target.x || pod.markedAt.z !== target.z) this.mark(pod);
+    if ((pod.phase === 'landed' || pod.phase === 'open') && pod.group.position.y > target.y) {
+      pod.group.position.y = Math.max(target.y, pod.group.position.y - DROP_SPEED * dt);
+    }
     switch (pod.phase) {
       case 'warning':
         pod.ring.show(target, D.impactRadius);

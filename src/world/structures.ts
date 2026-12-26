@@ -813,7 +813,7 @@ export class Structures {
   /**
    * Direct hit on a piece collider, gated by the global material-vs-damage matrix:
    * - Wooden shacks (`timber`) are immune to small arms (AR/SMG/pistol) and shredded by .50 cal/HMGs/autocannons/fire/explosives.
-   * - Market stalls (`drywall`) are shredded by shotguns, HMGs, explosives, and vehicle rams.
+   * - Market stalls (`drywall`) are shredded by HMGs, explosives, and vehicle rams.
    * - Walls/gates (`masonry`) require explosives, autocannons, or heavy armor.
    * - Pillars (`heavy_steel`) and Tier-3 fortifications (`reinforced_concrete`) require heavy/siege ordnance.
    */

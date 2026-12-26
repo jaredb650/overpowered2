@@ -18,13 +18,14 @@ import type { EnemyInstance, ExplosionSpec, KillEvent, ShotSpec } from '../../co
 import { clamp, rand, TAU } from '../../core/math';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { GunnerSeat, type SeatRig } from '../../vehicles/seat';
+import { framed, roomAt } from '../../world/comingDown';
 import { CALLINS } from '../data';
 import type { ModelMaterials } from '../modelkit';
 import { Airframe, EngineSound, OrbitPath } from './airframe';
 import { AC130 as A } from './ac130Data';
 import { Battery, FireControl, GUN_ORDER } from './ac130Guns';
 import { AC130_AIRFRAME, type Ac130Mount } from './ac130Model';
-import { Crash } from './crash';
+import { Crash, throwAt } from './crash';
 import { AIR, Ac130Rounds, flakCone, ROUND_KINDS, type ImpactKind } from './ac130Rounds';
 import { GroundProbe, GroundRing } from './ground';
 import { Radio } from './radio';
@@ -67,6 +68,9 @@ const _sound: PlayOptions = {};
 const _look: ExplosionOptions = { radius: 1 };
 const _pellets = Array.from({ length: B.flak.pellets }, () => new THREE.Vector3());
 const _near: EnemyInstance[] = [];
+
+/** The bomb counts for this many metres against a building, or one a sortie would take a fifth of it: 18 is about an airstrike. */
+const FRAME_MOST = 18;
 
 /** The blast each round leaves. `kind` here sets damage falloff, gibbing and shake. Looks are in `Ac130.impact`. */
 function blast(kind: ExplosionKind, source: string, radius: number, damage: number, shake: number): ExplosionSpec {
@@ -335,6 +339,9 @@ export class Ac130 implements Aircraft {
     _vel.subVectors(path.center, position).setY(0).normalize().multiplyScalar(C.inward);
     path.heading(this.t, _fwd);
     _vel.addScaledVector(_fwd, C.along);
+    // From this far out it would miss a map of one block altogether. Where there is a building to come down on it does not, and it comes
+    // down where wings and tail have room: beside a tower, not standing in it.
+    if (framed(this.kit.ctx)) throwAt(position, roomAt(this.kit.ctx, _at.copy(path.center).addScaledVector(_fwd, 8), C.room), C.gravity, _vel);
     this.crash = new Crash(this.kit.ctx, rig.airframe.root, _vel, (x, z) => seats.skyline.ground(x, z), C, 'ac130_crash');
   }
 
@@ -390,7 +397,8 @@ export class Ac130 implements Aircraft {
   update(dt: number): boolean {
     if (this.crash) {
       this.radio.update(dt);
-      this.rig.airframe.update(dt * 0.4);
+      // Seen from close by on a roof, a wreck whose propellers still turn is no wreck.
+      if (!this.crash.landed || !framed(this.kit.ctx)) this.rig.airframe.update(dt * 0.4);
       this.rig.rounds.update(this.kit.ctx.time.dt);
       this.phosphorus.update(this.kit.ctx.time.dt);
       this.throwFlares(dt);
@@ -594,6 +602,8 @@ export class Ac130 implements Aircraft {
     // Over the walls of the room it lands in, so they do not shelter the men round it.
     if (kind === 'g105' || kind === 'bomb') _at.y += H.burstHeight;
     combat.explode(_at, BLASTS[kind]);
+    // Not through combat, which would set off the map's barrels too.
+    if (!this.kit.cosmetic && kind !== 'wp') this.kit.ctx.world.objects?.blastFrame?.(_at, Math.min(BLASTS[kind].radius, FRAME_MOST), BLASTS[kind].source);
     switch (kind) {
       case 'g25': this.hit25(point, normal); break;
       case 'g40': this.hit40(point, normal); break;

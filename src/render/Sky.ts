@@ -369,9 +369,10 @@ void main() {
 
 const FRAG = /* glsl */ `
 varying vec3 vDir;
+uniform vec3 uSkyTint;
 ${SKY_GLSL}
 void main() {
-  gl_FragColor = vec4(skyRadiance(normalize(vDir)), 1.0);
+  gl_FragColor = vec4(skyRadiance(normalize(vDir)) * uSkyTint, 1.0);
 }`;
 
 // A retry must also avoid compiling the original dome shader when the first world frame draws.
@@ -389,6 +390,8 @@ void main() {
 /** Procedural dome (blue-hour night default, golden dawn desert, overcast storm war front, or clear city day) plus PMREM environment. */
 export class Sky {
   readonly mesh: THREE.Mesh;
+  /** Multiplies the drawn dome (`SceneLook`). */
+  readonly tint = new THREE.Vector3(1, 1, 1);
   private readonly material: THREE.ShaderMaterial;
 
   constructor(engine: EngineUniforms, safe = false) {
@@ -400,6 +403,7 @@ export class Sky {
         opMoonDir: engine.opMoonDir,
         opNoise: engine.opNoise,
         uSkyTime: { value: 0 },
+        uSkyTint: { value: this.tint },
         uDawn: { value: 0 },
         uHarbour: { value: 0 },
         uOvercast: { value: 0 },

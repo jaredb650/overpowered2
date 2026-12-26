@@ -348,7 +348,8 @@ Part 2 of `docs/proposals/air-support.md` (section 3). `AntiAir` (`callins/antiA
   spinning up to 4.5 rad/s, the gunship nosing over and carried in toward its circle's middle so it lands on the map, falling at 11 and 9
   m/s². Where it meets `skyline.ground` (or after 14 s): a blast of 420 in 9 m (helicopter) or 900 in 16 m (gunship) as the player's team
   with `selfDamage 0`, `playerPush 0` and `worldObject` (no barrel goes off), the finisher fireball, a scorch, then the wreck burns 9 or 12 s
-  and the strike ends. Source `door_crash`, `chopper_crash`, `ac130_crash`. A mission's fixed flight is never hunted and takes no rounds.
+  and the strike ends. In the Office it hits the first solid thing in its way instead and breaks it (`docs/notes/world.md`, "Aircraft that
+  come down"). Source `door_crash`, `chopper_crash`, `ac130_crash`. A mission's fixed flight is never hunted and takes no rounds.
 - **Enemy choppers** see one friendly at a time (`VehicleTargets.setFriendly`). Anti-air hands them a stand-in that follows the
   helicopter the player is in, or else any helicopter still up, so two helicopters no longer clear each other. A burst on a crew-flown
   helicopter now comes off its time (`clock`), where it used to do nothing. The gunship is never their target.

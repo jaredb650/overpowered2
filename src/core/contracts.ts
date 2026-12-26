@@ -19,8 +19,9 @@ import type { SeizeOptions } from '../gore/seize';
 
 export type SurfaceKind = 'concrete' | 'metal' | 'grate' | 'dirt' | 'glass' | 'flesh' | 'armor' | 'energy' | 'lava';
 
-/** Visible finishes can differ from the underlying collider's physics. */
-export type ImpactSurface = SurfaceKind | 'wood' | 'drywall';
+/** What a face is finished with, where that differs from what its collider is to walk on or shoot through. */
+export type Finish = 'wood' | 'drywall' | 'stone' | 'plaster' | 'carpet' | 'sheet' | 'electronics' | 'paper' | 'upholstery' | 'car';
+export type ImpactSurface = SurfaceKind | Finish;
 export type PenetrationFace = 'entry' | 'exit';
 
 export type DamageType =
@@ -233,6 +234,11 @@ export const CG = {
    * containment round it (Kit.containment), which stops every body and every other query as before.
    */
   Air: 1 << 9,
+  /**
+   * Nothing is made of it either. Signs, lamps and what stands on a desk stop rounds and sight lines only (world/furniture.ts): bodies
+   * pass them, and so does a query that carries this, for cover that shelters a man.
+   */
+  Sturdy: 1 << 10,
 } as const;
 
 /** Lifecycle shared by all systems. `update` is called by Game once per frame. */
@@ -336,6 +342,8 @@ export interface VoxelGridDescriptor {
 export interface LightVolumeBakeInput {
   /** Minimum indirect diffuse light (linear RGB), including on characters in deep shade. */
   ambientFloor?: readonly [number, number, number];
+  /** The same for world surfaces only. Defaults to `ambientFloor`. */
+  surfaceFloor?: readonly [number, number, number];
   bounds: THREE.Box3;
   lights: BakedLight[];
   /** Solid-space test used for occlusion, in world coordinates. */
@@ -348,8 +356,10 @@ export interface LightVolumeBakeInput {
 
 export type WorldMaterialName =
   | 'concrete' | 'concreteDark' | 'asphalt' | 'steel' | 'steelDark' | 'rust' | 'grate' | 'hazard' | 'panel' | 'tile'
-  | 'dirt' | 'sand' | 'tarmac' | 'dryConcrete' | 'glass' | 'rubber' | 'paintRed' | 'paintYellow' | 'paintWhite'
-  | 'emissiveCyan' | 'emissiveMagenta' | 'emissiveOrange' | 'emissiveRed' | 'emissiveWhite' | 'lava' | 'plaster' | 'carpet' | 'emissiveDim' | 'screen';
+  | 'dirt' | 'sand' | 'tarmac' | 'dryConcrete' | 'dryRoad' | 'dryPaving' | 'glass' | 'rubber' | 'paintRed' | 'paintYellow' | 'paintWhite'
+  | 'emissiveCyan' | 'emissiveMagenta' | 'emissiveOrange' | 'emissiveRed' | 'emissiveWhite' | 'lava' | 'plaster' | 'carpet' | 'emissiveDim' | 'screen'
+  // The Office's finishes, lights and brass.
+  | 'terrazzo' | 'marble' | 'wallPaint' | 'ceilTile' | 'weave' | 'glazed' | 'cladding' | 'paver' | 'blacktop' | 'wetConcrete' | 'gridMetal' | 'wood' | 'brass' | 'carPaint' | 'panelLit' | 'lampWarm' | 'neonTeal';
 
 export interface MaterialLibrary {
   /** Prepare the procedural textures used by the map and its debris while the CPU bakes occlusion. */
@@ -378,10 +388,14 @@ export interface RenderSystem extends GameSystem {
   lights: DynamicLights;
   decals: DecalSystem;
   /** Scene controls for mission power cuts. Moving lights and the player's beam stay independent. */
+  /** A map's own light and air (`MapDef.look`), after its atmosphere and before the light bake. */
+  setLook?(look: import('../render/look').SceneLook | undefined): void;
   setBakedLightScale?(scale: number): void;
   setSceneExposure?(scale: number): void;
   /** Bakes static lights. Call once after the map is built. */
   bakeLightVolume(input: LightVolumeBakeInput): Promise<void>;
+  /** Bakes the same world again with its lights (`LightVolumeBakeInput.lights`) as they are now. */
+  relight?(): Promise<void>;
   /** Pre-compiles scene, viewmodel, shadow, and runtime shader permutations against the HDR render target. */
   compileScene?(includePermutations?: boolean): Promise<void>;
   /** Scene depth from this frame, for soft particles. Null until the first render or when unavailable. */
@@ -405,6 +419,8 @@ export interface RenderSystem extends GameSystem {
   setQuality(level: number): void;
   setAdaptive?(enabled: boolean): void;
   readonly qualityLevel?: number;
+  /** World texture size as a share of the full edge: 0.5 in safe graphics, else 1. */
+  readonly textureScale?: number;
   /** Whether screen-space ambient occlusion is applied to the scene this frame. */
   readonly ambientOcclusion?: boolean;
   readonly softwareRendering?: boolean;
@@ -915,6 +931,8 @@ export interface HeadSplit {
 
 export interface GoreSystem extends GameSystem {
   owns?(char: CharacterInstance): boolean;
+  /** The map was put back: blood and loose pieces go, and each body and limb `place` has another spot for (the point under it) is laid there. */
+  resettle?(place: (at: THREE.Vector3) => THREE.Vector3 | null): void;
   nuclear?: Pick<import('../gore/nukeBodies').NukeBodies, 'light'>;
   nuclearDeath?(char: CharacterInstance, uid: number, damage: DamageInfo, machine: boolean): boolean;
   nuclearGround?(zero: THREE.Vector3, scale: number): void;
@@ -1240,6 +1258,8 @@ export type TracerKind = 'piledriver' | 'piledriverRaufoss' | 'scout' | 'bullet'
   | 'auger' | 'augerSpall';
 /** Metres per second for both the drawn thermobaric front and the band that throws bodies. */
 export const THERMOBARIC_SPEED = 343;
+/** Cause of a blast that is only the wave racing out from one: it breaks glass and props, never a framed building. */
+export const PRESSURE_WAVE = 'pressure_wave';
 export type ExplosionKind = 'rocket' | 'siege' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
@@ -1435,6 +1455,12 @@ export interface FxSystem extends GameSystem {
   embers(position: THREE.Vector3, count: number, spread?: number): void;
   /** Low cold dust. Landing, slides and footfalls. */
   dust(position: THREE.Vector3, normal: THREE.Vector3, scale?: number): void;
+  /** Loose sheets that flutter down and lie there, or tufts of stuffing. Absent on a build without them. */
+  paper?(position: THREE.Vector3, velocity: THREE.Vector3, count: number, kind?: 'sheet' | 'tuft' | 'leaf', tint?: readonly [number, number, number], spread?: number): void;
+  /** A faint veil of plaster dust off a wall, hanging a few seconds. Budgeted (fx/recipes/air.ts): many calls never make a fog. */
+  haze?(position: THREE.Vector3, normal: THREE.Vector3, size?: number): void;
+  /** `count` drops of a leak along `dir`; `wide` for a sprinkler's umbrella. The caller paces it. */
+  water?(position: THREE.Vector3, dir: THREE.Vector3, count: number, speed: number, wide?: boolean): void;
   /** Ground slam shockwave. `impact` is about 0..1. */
   slam(position: THREE.Vector3, impact: number): void;
   dashStreaks(position: THREE.Vector3, dir: THREE.Vector3): void;
@@ -1996,6 +2022,8 @@ export interface WorldSystem extends GameSystem {
   /** Candidate spots for pickups and powerups. */
   readonly pickupSpots: readonly THREE.Vector3[];
   readonly nav: NavQuery;
+  /** Goes up whenever a floor has gone from under whatever stood on it (a building that comes apart). */
+  readonly lostFloors?: number;
   readonly minimap: MinimapData;
   /** Builds everything once. The optional callback runs after navigation is ready,
    * alongside the light bake. Both finish before the final scene compile. */
@@ -2003,6 +2031,10 @@ export interface WorldSystem extends GameSystem {
   zoneAt(position: THREE.Vector3): MapZone | null;
   /** Interactive map objects. See WorldObjects. */
   readonly objects: WorldObjects;
+  /** The map has buildings that come down and can be put back with `restore`. */
+  readonly restorable?: boolean;
+  /** Puts the whole map back as it was built, under the run as it is, and moves whoever would be inside a wall. One long frame: cover it. */
+  restore?(): void;
 }
 
 export type HazardKind = 'lava' | 'crusher' | 'electric' | 'fall';
@@ -2154,8 +2186,16 @@ export interface WorldObjects {
   unstableSupport?(collider: RAPIER.Collider): boolean;
   /** Local cosmetic response only. Never applies damage or moves gameplay colliders. */
   scatterLoose?(at: THREE.Vector3, radius: number, speed: number): void;
+  /** Facing that chips off walls, columns and ceilings: world/facing.ts. `bare` is true where it is already gone. */
+  readonly facing?: { hit(point: THREE.Vector3, amount: number): number; bare(point: THREE.Vector3): unknown };
+  /** A round flew from `from` to `to`: the tree crowns on its way lose leaves (world/trees.ts). They have no collider. */
+  rustle?(from: THREE.Vector3, to: THREE.Vector3, damage: number, source: string): void;
+  /** What a round meets there, when the map or the furniture knows better than the collider: stone, carpet, a monitor, a sofa. */
+  finishAt?(collider: RAPIER.Collider | null, at: THREE.Vector3, normal: THREE.Vector3): ImpactSurface | null;
   /** A fast player physically met a light prop. True only after its solid collider is gone. */
   bumpProp?(collider: RAPIER.Collider | null, velocity: THREE.Vector3, rush: boolean): boolean;
+  /** A round someone else fired, replayed here, met this collider: if it is a car it is marked, and nothing more. */
+  markCar?(collider: RAPIER.Collider | null, at: THREE.Vector3): void;
   /** Moving timber makes its own splinters and dust instead of fixed marks and sparks. */
   isWoodenDoor?(collider: RAPIER.Collider | null): boolean;
   /** Timber panels, shacks and stalls share collision surfaces with dirt and masonry. */
@@ -2169,10 +2209,19 @@ export interface WorldObjects {
   isBreakableGlass?(collider: RAPIER.Collider | null): boolean;
   /** Instantly shatters a breakable glass collider (and optionally adjacent glass panes within `adjacentRadius`). */
   shatterGlass?(collider: RAPIER.Collider | null, hitPoint?: THREE.Vector3, source?: string, adjacentRadius?: number): boolean;
-  /** Damages the explosive owning `collider`. Returns true if the collider was an explosive. */
-  damageExplosive(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3): boolean;
+  /** Damages the explosive owning `collider`. Returns true if the collider was an explosive. `wallSource` is what counts against structure. */
+  damageExplosive(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3, wallSource?: string): boolean;
   /** Damages every explosive in range, with distance falloff. Rockets and grenades call this so barrels chain. */
-  damageExplosivesInRadius(center: THREE.Vector3, radius: number, amount: number, source: string): void;
+  /** `cause`: what went off, where `source` names whoever set it off or the blast is only its pressure wave. */
+  damageExplosivesInRadius(center: THREE.Vector3, radius: number, amount: number, source: string, cause?: string): void;
+  /** The map's building stands on a frame, so its floors and walls can go. */
+  readonly framed?: boolean;
+  /** An aircraft's hull strikes the map's framed building. False on a map without one, where it does nothing. */
+  crash?(hit: import('./gameplay').CrashHit, source: string): boolean;
+  /** A blast on the framed building alone: a shell that must not set off the map's barrels. Does nothing on other maps. */
+  blastFrame?(center: THREE.Vector3, radius: number, source: string): void;
+  /** A piece that came off an aircraft in the air lands: glass and props there break, on a map with a framed building. */
+  clatter?(center: THREE.Vector3): void;
   /** Attempts to smash a moving vehicle through a destructible structure/wall collider. */
   tryVehicleRam?(
     collider: RAPIER.Collider | null,
@@ -2236,6 +2285,8 @@ export interface GameEvents {
   'player:mantle': { height: number };
   'player:vault': { height: number; seconds: number };
   'world:hazard': { kind: string; position: THREE.Vector3 };
+  /** Something that sheltered a man there (a desk top, a cabinet, a divider) has just gone. */
+  'world:coverGone': { position: THREE.Vector3 };
   /** A window pane or structural glass panel actually shattered. */
   'world:glassBreak': { position: THREE.Vector3 };
   /** An explosive went off. The combat system applies `damage` with falloff over `radius` to enemies and the player. */

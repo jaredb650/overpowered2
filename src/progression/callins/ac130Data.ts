@@ -134,9 +134,10 @@ export const AC130 = {
   armour: { hits: 3, flares: 3 },
   /**
    * Shot down: it noses over and falls from the circle, carried in toward its centre so it comes down on the map. See
-   * crash.ts. `inward` and `along` are the m/s it starts the fall with, toward the centre and along the circle.
+   * crash.ts. `inward` and `along` are the m/s it starts the fall with, toward the centre and along the circle. `life`: the model is
+   * drawn 1.8 times as large as the real aircraft (ac130Model.ts), 73 m across, and comes down among real walls at 40.
    */
-  crash: { gravity: 9, spin: 0.5, spinUp: 0.4, pitchRate: 0.3, pitch: 0.8, belly: 3, radius: 16, damage: 900, wreck: 12, scale: 2.2, inward: 26, along: 22 },
+  crash: { gravity: 9, spin: 0.5, spinUp: 0.4, pitchRate: 0.3, pitch: 0.8, belly: 3, radius: 16, damage: 900, wreck: 12, scale: 2.2, size: 'plane', life: 1 / 1.8, room: 20, inward: 26, along: 22 },
   /** Thrown on arrival and on leaving, and by `Ac130.popFlares`. */
   flares: { pairs: 8, gap: 0.16, speed: 15, gravity: 9, drag: 0.55, life: 3.4 },
   /** Enemies within this of each other count as one target for the heavy guns. */

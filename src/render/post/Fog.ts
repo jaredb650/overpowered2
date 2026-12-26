@@ -14,6 +14,7 @@ uniform vec3 opVolOrigin;
 uniform vec3 opVolInvSize;
 uniform vec3 opMoonDir;
 uniform vec3 opMoonColor;
+uniform float opSunAir;
 uniform mat4 uCamToWorld;
 uniform vec2 uTanHalf;
 uniform float uTime;
@@ -103,7 +104,7 @@ void main() {
       // Moonlit air outdoors would be one flat veil. Indoors the same light is a shaft, so the gain goes
       // where the contrast is.
       float enclosed = 1.0 - smoothstep(0.4, 0.95, vol.a);
-      vec3 L = vol.rgb * bakedScale + moon * (shadow * (0.22 + 0.78 * enclosed));
+      vec3 L = vol.rgb * bakedScale + moon * (shadow * mix(opSunAir, 1.0, enclosed));
       // Energy-conserving integration over the segment (Hillaire 2015).
       float e = exp2(sigma * dt);
       scatter += T * L * (1.0 - e);
@@ -281,6 +282,7 @@ export class Fog {
         opVolInvSize: e.opVolInvSize,
         opMoonDir: e.opMoonDir,
         opMoonColor: e.opMoonColor,
+        opSunAir: e.opSunAir,
         uCamToWorld: { value: new THREE.Matrix4() },
         uTanHalf: { value: new THREE.Vector2() },
         uTime: { value: 0 },

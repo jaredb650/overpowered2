@@ -142,7 +142,7 @@ export const FRAME = {
   cannon: { magazine: 10, reload: 3.8, interval: 0.28, speed: 145, spread: 0.0012, trauma: 0.24, kick: 0.022 },
   /** Permanent right-arm upgrade: single-shot 105 mm siege howitzer with massive blast and concussive shockwave. */
   howitzer: {
-    magazine: 1, reload: 3.1, interval: 0.4, speed: 98, spread: 0.0008,
+    magazine: 1, reload: 2.1, interval: 0.4, speed: 98, spread: 0.0008,
     trauma: 0.72, kick: 0.068, blastRadius: 15, blastDamage: 680, shockRadius: 22,
   },
   /** The 6-tube lock-on missile pod: fast painting, wide cone, heavy salvo, 8.5 s reload. */

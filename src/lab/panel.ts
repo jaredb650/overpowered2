@@ -196,6 +196,8 @@ export interface PanelActions {
   /** Endless Humans: every man's morale to nothing, so they break on the next morale tick and run (outpost/flight.ts). */
   breakNerve(): void;
   clearBodies(): void;
+  /** Puts the map back under the run. Only where there is something to put back, and never in co-op. */
+  resetDestruction?: (() => void) | undefined;
   grant(id: PerkId | PowerupId): void;
   grantCallIn(id: CallInId): void;
   setCombo(combo: number): void;
@@ -683,6 +685,13 @@ export class LabPanel {
     this.button(clear, 'Break nerve', () => this.on.breakNerve());
     this.button(clear, 'Clear bodies', () => this.on.clearBodies());
     body.appendChild(clear);
+    const { resetDestruction } = this.on;
+    if (resetDestruction) {
+      const rebuild = el('div', 'lab-row');
+      rebuild.style.marginBottom = '6px';
+      this.button(rebuild, 'Reset destruction', resetDestruction);
+      body.appendChild(rebuild);
+    }
 
     // Standard & Crucible enemies
     const std = this.subSection(body, 'Standard & Crucible', String(ORDER.length));

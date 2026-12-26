@@ -41,8 +41,9 @@ export function bulletScale(shot: Round, scale: number): number {
 /** Write the visible contact to `at`. Destructible doors cut their own holes. */
 export function bulletSurface(ctx: Ctx, wall: RayHit, dir: Vector3, at: Vector3): ImpactSurface | null {
   const finish = wallContact(wall.collider, wall.point, wall.normal, dir, at);
-  if (finish) return finish;
   const objects = ctx.world?.objects;
-  if (objects?.isWoodenDoor?.(wall.collider)) return null;
+  if (!finish && objects?.isWoodenDoor?.(wall.collider)) return null;
+  const known = objects?.finishAt?.(wall.collider, at, wall.normal) ?? finish;
+  if (known) return known;
   return objects?.isWoodenStructure?.(wall.collider) ? 'wood' : wall.surface;
 }

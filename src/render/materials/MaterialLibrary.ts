@@ -6,7 +6,8 @@ import { worldSurfaceHook } from './worldSurface';
 import { SHEET } from '../decalSheet';
 import { DECAL_PARTS } from './decalAtlas.glsl';
 
-type SetName = 'concrete' | 'concreteDark' | 'asphalt' | 'steel' | 'steelDark' | 'rust' | 'grate' | 'hazard' | 'panel' | 'tile' | 'dirt' | 'sand' | 'rubber' | 'paint' | 'lava';
+type SetName = 'concrete' | 'concreteDark' | 'asphalt' | 'steel' | 'steelDark' | 'rust' | 'grate' | 'hazard' | 'panel' | 'tile' | 'dirt' | 'sand' | 'rubber' | 'paint' | 'lava'
+  | 'terrazzo' | 'marble' | 'wallPaint' | 'ceilTile' | 'weave' | 'glazed' | 'cladding' | 'paver' | 'wood';
 
 interface SetSpec {
   size: number;
@@ -32,6 +33,16 @@ const SETS: Record<SetName, SetSpec> = {
   rubber: { size: 512, tile: 1, bump: 7 },
   paint: { size: 512, tile: 2, bump: 3 },
   lava: { size: 1024, tile: 6, bump: 11, extraMode: 2 },
+  // The Office.
+  terrazzo: { size: 1024, tile: 2, bump: 3 },
+  marble: { size: 1024, tile: 4, bump: 3 },
+  wallPaint: { size: 1024, tile: 4, bump: 3 },
+  ceilTile: { size: 512, tile: 1.2, bump: 4 },
+  weave: { size: 512, tile: 1, bump: 5 },
+  glazed: { size: 512, tile: 1.2, bump: 4 },
+  cladding: { size: 1024, tile: 4, bump: 7 },
+  paver: { size: 1024, tile: 4, bump: 6 },
+  wood: { size: 512, tile: 1, bump: 3 },
 };
 
 interface MaterialSpec {
@@ -43,7 +54,14 @@ interface MaterialSpec {
   emissiveIntensity?: number;
   transparent?: boolean;
   opacity?: number;
+  /** Puddles. Above 1 it has rained: the whole surface is wet, with standing water in the dips. */
   wet?: number;
+  /** Dry ground under a low sun: no patch of it shines, and the broad stains are faint. */
+  dry?: boolean;
+  /** Share of the baked lights' soft highlight a polished surface keeps. All of it whitens a floor, and reflections do the job. */
+  sheen?: number;
+  /** A grating with no holes in it: the gaps are drawn dark. */
+  deck?: boolean;
   macro?: number;
   normalScale?: number;
 }
@@ -80,6 +98,27 @@ const MATERIALS: Record<WorldMaterialName, MaterialSpec> = {
   // Low glows for what should read as lit without blooming: far windows, monitors, still water.
   emissiveDim: { color: 0x050505, roughness: 0.4, metalness: 0, emissive: 0xffd9a8, emissiveIntensity: 1.4 },
   screen: { color: 0x030405, roughness: 0.2, metalness: 0, emissive: 0x8fdcff, emissiveIntensity: 2.2 },
+  // The Office. Its lamps stop short of the bloom that turns a ceiling white: small, crisp and only just over the threshold.
+  terrazzo: { set: 'terrazzo', sheen: 0.25, macro: 0.15 },
+  marble: { set: 'marble', sheen: 0.25, macro: 0.2 },
+  wallPaint: { set: 'wallPaint', sheen: 0.3, macro: 0.16 },
+  ceilTile: { set: 'ceilTile', macro: 0.25 },
+  weave: { set: 'weave', macro: 0.3 },
+  glazed: { set: 'glazed', sheen: 0.25, macro: 0.25 },
+  cladding: { set: 'cladding', sheen: 0.25, macro: 0.3 },
+  paver: { set: 'paver', sheen: 0.4, macro: 0.4, wet: 1.5 },
+  blacktop: { set: 'asphalt', sheen: 0.4, macro: 0.4, wet: 1.6 },
+  wetConcrete: { set: 'concrete', sheen: 0.14, macro: 0.5, wet: 1.4 },
+  dryRoad: { set: 'asphalt', macro: 0.25, dry: true },
+  dryPaving: { set: 'concrete', macro: 0.35, dry: true },
+  // The server room's floor: the grating over a dark plate, one flat surface to the eye of a reflection.
+  gridMetal: { set: 'grate', roughness: 0.5, macro: 0.2, deck: true },
+  wood: { set: 'wood', sheen: 0.25, macro: 0.25 },
+  brass: { color: 0xc09a4e, roughness: 0.27, metalness: 0.85 },
+  carPaint: { roughness: 0.2, metalness: 0.45 },
+  panelLit: { color: 0x050505, roughness: 0.35, metalness: 0, emissive: 0xfff6e6, emissiveIntensity: 2.4 },
+  lampWarm: { color: 0x050403, roughness: 0.4, metalness: 0, emissive: 0xffd096, emissiveIntensity: 2.6 },
+  neonTeal: { color: 0x020404, roughness: 0.35, metalness: 0, emissive: 0x3fe0dc, emissiveIntensity: 3 },
 };
 
 export class WorldMaterials implements MaterialLibrary {
@@ -96,7 +135,7 @@ export class WorldMaterials implements MaterialLibrary {
   constructor(
     renderer: THREE.WebGLRenderer,
     private readonly patcher: MaterialPatcher,
-    private readonly shared: { opNoise: THREE.IUniform; opViewPass: THREE.IUniform; opTime: THREE.IUniform },
+    private readonly shared: { opNoise: THREE.IUniform; opViewPass: THREE.IUniform; opTime: THREE.IUniform; opRain: THREE.IUniform },
     sizeScale = 1,
   ) {
     this.sizeScale = sizeScale;
@@ -173,7 +212,7 @@ export class WorldMaterials implements MaterialLibrary {
     let m = this.cache.get(name);
     if (m) return m;
     const s = MATERIALS[name];
-    const masked = name === 'grate';
+    const masked = s.set === 'grate' && !s.deck;
     m = new THREE.MeshStandardMaterial({
       name: `world:${name}`,
       color: s.color ?? 0xffffff,
@@ -188,6 +227,8 @@ export class WorldMaterials implements MaterialLibrary {
       alphaToCoverage: masked,
       side: masked ? THREE.DoubleSide : THREE.FrontSide,
     });
+    m.defines!.OP_WORLD = '';
+    if (s.sheen !== undefined) m.defines!.OP_SHEEN = s.sheen.toFixed(2);
     if (s.set) {
       const tex = this.set(s.set);
       const hook = worldSurfaceHook({
@@ -200,8 +241,10 @@ export class WorldMaterials implements MaterialLibrary {
         lava: s.set === 'lava',
         sand: s.set === 'sand',
         masked,
+        deck: s.deck,
+        dry: s.dry,
       }, this.shared);
-      const variantKey = `world:${s.wet ? 'w' : ''}${s.set === 'lava' ? 'l' : ''}${masked ? 'm' : ''}${s.set === 'sand' ? 's' : ''}`;
+      const variantKey = `world:${s.wet ? s.wet > 1 ? 'r' : 'w' : ''}${s.set === 'lava' ? 'l' : ''}${masked ? 'm' : ''}${s.deck ? 'd' : ''}${s.dry ? 'y' : ''}${s.set === 'sand' ? 's' : ''}`;
       this.patcher.apply(m, hook, variantKey);
     } else {
       this.patcher.apply(m);

@@ -7,6 +7,7 @@ import type { Ctx } from '../../core/contracts';
 import { rand } from '../../core/math';
 import { HumanoidBone as B } from '../../characters/rig';
 import type { Enemy } from '../Enemy';
+import { FloorWatch } from '../../world/floorWatch';
 
 const MAX_DROPPED = 16;
 const GRAVITY = 16;
@@ -38,6 +39,7 @@ const _flat = new THREE.Euler();
 export class DroppedWeapons {
   private readonly drops: Drop[] = [];
   private cursor = 0;
+  private readonly floors = new FloorWatch();
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -125,7 +127,13 @@ export class DroppedWeapons {
 
   update(dt: number): void {
     const nav = this.ctx.world.nav;
+    const lost = this.floors.lost(this.ctx.world);
     for (const d of this.drops) {
+      if (lost && d.resting) {
+        d.resting = false;
+        d.velocity.setScalar(0);
+        d.spin.setScalar(0);
+      }
       if (d.resting || !d.mesh.visible) continue;
       d.velocity.y -= GRAVITY * dt;
       d.mesh.position.addScaledVector(d.velocity, dt);

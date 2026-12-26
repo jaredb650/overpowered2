@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx, PlayerDamage } from '../../core/contracts';
 import { makeRange, type Range } from '../../weapons/testkit';
-import type { Kit } from '../../world/kit/kit';
+import { Kit } from '../../world/kit/kit';
 import { MapSpec } from '../../world/map/spec';
 import { OfficeDoors } from '../../world/map/office/doors';
 import { Objects } from '../../world/objects';
@@ -15,10 +15,21 @@ import { batchOf } from './pack';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** Numbers on the wire: explosives 0 and 1 stand 4 m apart (a chain), 2 is far off. Props: 0 pane, 1 copier, 2 chair, 3 monitor. */
-function layout(): MapSpec {
+function layout(physics: Range['physics']): MapSpec {
   const spec = new MapSpec();
   spec.reactor = null;
   spec.explosives.push({ kind: 'barrel', pos: V(0, 0, -10) }, { kind: 'barrel', pos: V(4, 0, -10) }, { kind: 'barrel', pos: V(60, 0, 0) });
+  spec.facings.push({ axis: 'z', sign: 1, at: 30, u0: 0, u1: 12, v0: 0, v1: 4, kind: 'plaster', backing: 'block', tint: [1, 1, 1] });
+  // A table: two legs, and a top in two halves that needs both.
+  const kit = new Kit(physics), set = spec.furniture;
+  kit.push(20, 0, 5);
+  set.item(kit, {}, () => {
+    const box = (x: number, y: number, hx: number, hy: number) => () => kit.geo.use('plaster').box(x, y, 0, hx, hy, 0.4);
+    const legs = [-1, 1].map(s => set.part({ stuff: 'metal', solid: true }, box(s * 0.7, 0.35, 0.05, 0.35)));
+    for (const s of [1, -1]) set.part({ stuff: 'board', on: legs, need: 2, solid: true }, box(s * 0.4, 0.72, 0.4, 0.02));
+    kit.collide(0, 0.37, 0, 0.8, 0.37, 0.4);
+  });
+  kit.pop();
   spec.breakable('pane', 10, 1.5, -5, 0, 2, 2);
   spec.breakable('copier', -20, 0, -20);
   spec.breakable('chair', 10, 0, 5);
@@ -32,7 +43,7 @@ async function side(): Promise<Omit<Side, 'seat'>> {
   const r = await makeRange();
   r.reset();
   const ctx = r.ctx;
-  const objects = new Objects(ctx, layout(), { rng: Math.random } as unknown as Kit, () => new THREE.MeshBasicMaterial());
+  const objects = new Objects(ctx, layout(r.physics), { rng: Math.random } as unknown as Kit, () => new THREE.MeshBasicMaterial());
   objects.walls.attach(null);
   objects.props.attach(null);
   r.physics.flushQueries();
@@ -86,6 +97,45 @@ const stand = (s: Side, x: number, z: number) => { s.r.player.position.set(x, 0,
 describe('barrels and props are one world in co-op', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); vi.spyOn(console, 'info').mockImplementation(() => {}); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('shows the same holes in the walls on every screen, and to a guest who arrives late', async () => {
+    const { game, all, run, a, host } = await table();
+    const hole = (s: Side, x: number) => s.objects.facing.bare(V(x, 1.5, 30));
+    for (let i = 0; i < 3; i++) a.objects.facing.hit(V(2, 1.5, 30), 60);
+    host.objects.facing.hit(V(6, 1.5, 30), 160);
+    run(0.6);
+    for (const s of all) { expect(hole(s, 2)).toBe('block'); expect(hole(s, 6)).toBe('block'); }
+    // A guest's stray damage goes when the host sends its whole state.
+    a.objects.facing.tracking = false;
+    a.objects.facing.hit(V(10, 1.5, 30), 160);
+    (host.seat.world as unknown as { props: { catchUp(id: string): void } }).props.catchUp(a.seat.lobby.you);
+    run(0.2);
+    expect(hole(a, 10)).toBeNull();
+    expect(a.objects.facing.state().sort()).toEqual(host.objects.facing.state().sort());
+    game.dispose();
+  });
+
+  it('takes the same furniture apart on every screen, and hands a late guest the wreck of it', async () => {
+    const { game, all, run, a, b, host } = await table();
+    // Still tumbling (3) or lying (4) is each screen's own business.
+    const states = (s: Side) => s.objects.props.parts.parts.map(p => p.state === 4 ? 3 : p.state);
+    // A guest's rounds: its own table goes at once, the host's a moment later, the other guest's when the host says so.
+    a.r.player.position.set(20, 0, 8);
+    a.objects.damageExplosive(under(a, 20.4, 5), 100, 'smg', V(20.4, 0.74, 5));
+    expect(states(a)[2]).toBeGreaterThan(1);
+    expect(states(host)[2]).toBe(0);
+    run(0.6);
+    for (const s of all) { expect(states(s)[2]).toBeGreaterThan(1); expect(states(s)[1]).toBe(0); }
+    // The host brings the rest down by a leg.
+    host.objects.props.parts.hitById(0, 200, V(20, 1, 8));
+    run(0.6);
+    expect(states(b)).toEqual(states(host));
+    b.objects.props.parts.adopt([]);
+    (host.seat.world as unknown as { props: { catchUp(id: string): void } }).props.catchUp(b.seat.lobby.you);
+    run(0.2);
+    expect(states(b)).toEqual(states(host));
+    game.dispose();
+  });
 
   it('shares door motion and missing sections between a host and two guests', async () => {
     const { game, all, run, a, host } = await table(2, true, true);

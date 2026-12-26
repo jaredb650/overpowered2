@@ -2,7 +2,9 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { lookup } from '../audio/catalog';
 import { attenuation } from '../audio/voices';
+import type { Finish, ImpactSurface } from '../core/contracts';
 import type { ModId, ShotSpec, WeaponId } from '../core/gameplay';
+import { FINISH } from './data';
 import { moddedDef } from './mods';
 import { fillShot } from './shot';
 import { makeRange } from './testkit';
@@ -64,6 +66,23 @@ describe('bullet strikes on cover', () => {
         const gain = cue.volume * attenuation(20, cue.near, cue.far);
         expect(gain).toBeGreaterThan(3 * old.volume * attenuation(20, old.near, old.far));
       }
+    }
+  });
+
+  it('gives every finish a recorded material, and electronics a crackle over it', async () => {
+    const r = await makeRange();
+    r.wall(-8, 1, 'concrete');
+    let finish: ImpactSurface = 'stone';
+    r.ctx.world = { objects: { finishAt: () => finish, damageExplosive: () => false } } as unknown as typeof r.ctx.world;
+    const drawn: unknown[] = [];
+    r.ctx.fx = new Proxy({}, { get: (_, k) => (...a: unknown[]) => { if (k === 'impact') drawn.push(a[2]); } }) as never;
+    for (finish of Object.keys(FINISH) as Finish[]) {
+      r.record.sounds.length = drawn.length = 0;
+      r.combat.fireRay(r.player.eye, forward, { team: 'player', source: 'gimlet', damage: 40 });
+      const f = FINISH[finish as Finish];
+      expect(drawn[0], finish).toBe(finish);
+      expect(r.record.sounds, finish).toContain(`impact_rifle_${f.pack ?? f.as}`);
+      expect(r.record.sounds.includes('electric_zap')).toBe(finish === 'electronics');
     }
   });
 });

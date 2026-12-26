@@ -6,11 +6,18 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { clamp, lerp, smoothstep, TAU } from '../core/math';
-import type { Ctx, HazardKind, HazardState, NukeSweepOptions, ReactorState, Structure, WorldObjects } from '../core/contracts';
+import type { Ctx, HazardKind, HazardState, ImpactSurface, NukeSweepOptions, ReactorState, Structure, WorldObjects } from '../core/contracts';
+import { flakes } from './flakes';
 import { FACE, Geo, type Mat } from './kit/geo';
 import type { Kit } from './kit/kit';
+import { type CrashHit, spares } from '../core/gameplay';
 import { Breakables, type PropLink } from './breakables';
-import { DestructionManager } from './destruction';
+import { Carriers, type CarrierSource } from './carriers';
+import { Cars } from './cars';
+import { NUKE_SWEEP_SPEED, DestructionManager } from './destruction';
+import { Facing } from './facing';
+import type { FloorFinish } from './map/spec';
+import { colliderFinishes } from './wallFinish';
 import { FireSim } from './fire';
 import { Structures } from './structures';
 import { ballistic, type CrusherSpec, type ElectricSpec, type GantrySpec, type LaunchRampSpec, type MapSpec, type PadSpec, type ReactorSpec } from './map/spec';
@@ -160,6 +167,12 @@ export class Objects implements WorldObjects {
   readonly props: Breakables;
   /** Physics-enabled multi-node structural destruction engine (clusters, load-bearing collapses, nuke sweeps). */
   readonly destruction: DestructionManager;
+  /** Stone, plaster and board that rounds and blasts knock off walls, columns and ceilings (MapSpec.facings). */
+  readonly facing: Facing;
+  /** The parked cars (MapSpec.cars). Attached after the nav sample too. */
+  readonly cars: Cars;
+  private readonly floors: readonly FloorFinish[];
+  private carriers: Carriers | null = null;
   /** Systemic wind- and slope-driven world fire simulation. */
   readonly fire: FireSim;
   private link: PropLink | null = null;
@@ -178,6 +191,7 @@ export class Objects implements WorldObjects {
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();
     this.lava = spec.lava;
+    this.floors = spec.floors;
     this.killY = spec.killY ?? null;
     this.ramps = spec.ramps.map(r => ({ ...r, cooldown: 0 }));
     this.buildPads(spec, kit);
@@ -187,12 +201,26 @@ export class Objects implements WorldObjects {
     this.buildGantries(spec);
     if (spec.reactor) this.buildReactor(spec.reactor);
     this.walls = new Structures(ctx, spec.structures, material);
-    this.props = new Breakables(ctx, spec.breakables, material, (c, r, d, s) => this.damageExplosivesInRadius(c, r, d, s));
+    this.props = new Breakables(ctx, spec.breakables, material, (c, r, d, s) => this.damageExplosivesInRadius(c, r, d, s, 'barrel'), spec.furniture, kit.lights);
     this.walls.debris.profiles = this.props.debris.profiles = spec.debrisProfiles;
-    this.destruction = new DestructionManager(ctx, material, (c, r, d, s) => {
+    this.props.debris.profiles ??= flakes;
+    this.destruction = new DestructionManager(ctx, material, (c, r, d, s, crush) => {
       this.walls.blast(c, r, d, s);
-      this.blastOwn(c, r, d, s);
+      // A door goes with its wall, one a frame. Splitting several under one falling slab costs a frame.
+      this.blastOwn(c, r, d, s, !crush);
     }, this.walls.debris);
+    this.facing = new Facing(ctx, spec.facings, this.props.debris);
+    this.cars = new Cars(ctx, spec.cars, material, {
+      // Not `destruction.blast`: a car takes the glass and the finishes off the building, never the frame.
+      boom: (c, r, d, s) => {
+        this.walls.blast(c, r, d, s);
+        this.destruction.shatterGlassInRadius(c, r * 0.8, s);
+        this.blastHandler?.(c, r, d, s);
+        this.blastOwn(c, r, d, s);
+      },
+      shadows: every => this.destruction.recastShadows(every),
+      left: box => this.frame?.undercut(box),
+    });
     this.fire = new FireSim(ctx, spec.wind, {
       heatStructures: (pos, radius, energy, source) => {
         this.walls.addThermalHeat(pos, radius, energy);
@@ -201,6 +229,7 @@ export class Objects implements WorldObjects {
       heatProps: (pos, radius, energy) => {
         this.props.addThermalHeat(pos, radius, energy);
         this.heatExplosives(pos, radius, energy);
+        this.cars.heat(pos, radius, energy);
       },
       extinguishWorld: (pos, radius) => {
         this.walls.extinguishRadius(pos, radius);
@@ -208,9 +237,25 @@ export class Objects implements WorldObjects {
         this.coolExplosives(pos, radius);
       },
     });
+    // Fire goes out with the floor it burns on.
+    this.destruction.onRelease((cluster, node) => {
+      if (cluster.frame && node.navWalkable && this.fire.activeCount) this.fire.extinguishRadius(node.basePos, Math.hypot(node.half.x, node.half.z) + 0.3);
+    });
     this.scenery = spec.scenery?.(ctx, material, this.destruction);
     if (this.scenery) this.root.add(this.scenery.root);
-    this.root.add(this.walls.root, this.walls.debris.root, this.props.root, this.destruction.root);
+    this.root.add(this.walls.root, this.walls.debris.root, this.props.root, this.destruction.root, this.facing.root, this.cars.root);
+  }
+
+  /** Once the map's clusters stand (World, and again on every reset): what each of them holds up. */
+  bindCarriers(): void {
+    this.carriers?.dispose();
+    this.carriers = new Carriers(this.destruction as CarrierSource, this.props.carried(), box => {
+      this.facing.drop(box);
+      this.props.drop(box);
+      this.cars.drop(box);
+      // Whoever had his back to that wall or column finds other cover.
+      if (box.max.y - box.min.y > 0.9) this.ctx.events?.emit('world:coverGone', { position: box.getCenter(new THREE.Vector3()).setY(box.min.y) });
+    });
   }
 
   get structures(): readonly Structure[] {
@@ -227,7 +272,7 @@ export class Objects implements WorldObjects {
 
   set net(link: PropLink | null) {
     this.link = link;
-    this.props.net = link;
+    this.props.net = this.props.parts.net = this.props.trees.net = this.cars.net = link;
   }
 
   // ---- jump pads ---------------------------------------------------------------------------------------------
@@ -412,7 +457,7 @@ export class Objects implements WorldObjects {
   /** These can all be parentless boxes, like ordinary ground. */
   unstableSupport(collider: RAPIER.Collider): boolean {
     return this.machinery.has(collider) || this.destruction.owns(collider) || this.props.isProp(collider) ||
-      this.isWoodenDoor(collider) || this.isExplosive(collider) || !!this.walls.pieceOf(collider);
+      this.isWoodenDoor(collider) || this.isExplosive(collider) || this.cars.owns(collider) || !!this.walls.pieceOf(collider);
   }
 
   isWoodenStructure(collider: RAPIER.Collider | null): boolean {
@@ -421,8 +466,19 @@ export class Objects implements WorldObjects {
     return kind === 'shack' || kind === 'stall' || this.destruction.isWood(collider);
   }
 
+  finishAt(collider: RAPIER.Collider | null, at: THREE.Vector3, normal: THREE.Vector3): ImpactSurface | null {
+    if (!collider) return null;
+    if (this.props.isProp(collider)) return this.props.finishAt(collider, at);
+    if (this.cars.owns(collider)) return 'car';
+    const known = this.facing.finish(at) ?? colliderFinishes.get(collider);
+    if (known || normal.y < 0.9) return known ?? null;
+    for (const f of this.floors) if (Math.abs(at.y - f.y) < 0.08 && at.x > f.x0 && at.x < f.x1 && at.z > f.z0 && at.z < f.z1) return f.finish;
+    return null;
+  }
+
+  /** Wood that shows its own hits and may be gone from behind a decal: doors, and the street trees. */
   isWoodenDoor(collider: RAPIER.Collider | null): boolean {
-    return !!collider && (this.doors?.owns(collider) ?? false);
+    return !!collider && ((this.doors?.owns(collider) ?? false) || this.props.trees.owns(collider));
   }
 
   isExplosive(collider: RAPIER.Collider | null): boolean {
@@ -438,6 +494,9 @@ export class Objects implements WorldObjects {
   bumpProp(collider: RAPIER.Collider | null, velocity: THREE.Vector3, rush: boolean): boolean {
     return this.props.bump(collider, velocity, rush);
   }
+
+  /** A friend's round on a car, drawn here (Combat's replay). */
+  markCar(collider: RAPIER.Collider | null, at: THREE.Vector3): void { this.cars.mark(collider, at); }
 
   isBreakableGlass(collider: RAPIER.Collider | null): boolean {
     if (!collider) return false;
@@ -470,15 +529,18 @@ export class Objects implements WorldObjects {
     amount: number,
     source: string,
     hitPoint?: THREE.Vector3,
+    wallSource = source,
   ): boolean {
     if (!collider) return false;
     const e = this.byCollider.get(collider.handle);
     if (!e) {
       if (this.doors?.hit(collider, amount, source, hitPoint)) return false;
       if (this.colliderHitHandler?.(collider, amount, source)) return false;
+      if (this.cars.hit(collider, amount, source, hitPoint)) return false;
       if (!this.props.hit(collider, amount, source, hitPoint)) {
-        if (!this.destruction.damageCollider(collider, amount, source, hitPoint)) {
-          this.walls.hit(collider, amount, source);
+        if (hitPoint) this.facing.hit(hitPoint, amount);
+        if (!this.destruction.damageCollider(collider, amount, wallSource, hitPoint)) {
+          this.walls.hit(collider, amount, wallSource);
         }
       }
       return false;
@@ -506,30 +568,58 @@ export class Objects implements WorldObjects {
       }
       return { hit: true, breached: false, speedRetain: 0.65 };
     }
+    if (this.cars.ram(collider, speed, hitPoint, forwardDir)) return { hit: true, breached: speed >= 3, speedRetain: ramClass === 'heavy' ? 0.85 : 0.5 };
     const dRes = this.destruction.tryVehicleRam(collider, ramClass, speed, hitPoint, forwardDir);
     if (dRes.hit) return dRes;
     return this.walls.tryVehicleRam(collider, ramClass, speed, hitPoint, forwardDir);
   }
 
-  damageExplosivesInRadius(center: THREE.Vector3, radius: number, amount: number, source: string): void {
+  damageExplosivesInRadius(center: THREE.Vector3, radius: number, amount: number, source: string, cause = source): void {
     this.walls.blast(center, radius, amount, source);
-    this.destruction.blast(center, radius, amount, source);
+    // The player's own aircraft crashing sets off nothing that could hurt them: elsewhere the ruins hold fuel tanks (Holdfast's port).
+    if (this.framed || !spares(source)) this.destruction.blast(center, radius, amount, source, undefined, false, cause);
     this.blastHandler?.(center, radius, amount, source);
     // Co-op guest: the host runs this blast against its own barrels and props; here it is the same guess as a hit.
     if (this.link?.guest) this.link.blast(center, radius, amount, source);
     this.blastOwn(center, radius, amount, source);
   }
 
+  private get frame() { return this.destruction.getCluster('office')?.frame; }
+
+  get framed(): boolean { return !!this.frame; }
+
+  crash(hit: CrashHit, source: string): boolean {
+    this.frame?.crash(hit, spares(source));
+    return this.framed;
+  }
+
+  blastFrame(center: THREE.Vector3, radius: number, source: string): void { this.frame?.blast(center, radius, source); }
+
+  /** What came off an aircraft in the air lands here: it breaks glass and what stands about, never the building. */
+  clatter(center: THREE.Vector3): void {
+    if (!this.framed) return;
+    this.destruction.shatterGlassInRadius(center, 1.6, 'debris_crash');
+    this.blastOwn(center, 1.8, 90, 'debris_crash', false);
+  }
+
   /** Launches an expanding shockwave ring that shatters structural clusters and walls/pillars/gates sequentially by distance. */
   nukeSweep(center: THREE.Vector3, maxRadius = 340, options?: NukeSweepOptions): void {
     this.destruction.nukeSweep(center, maxRadius, options);
     this.walls.nukeSweep(center, maxRadius, options?.speed);
+    this.props.trees.nuke(center, maxRadius, options?.speed ?? NUKE_SWEEP_SPEED);
+  }
+
+  rustle(from: THREE.Vector3, to: THREE.Vector3, damage: number, source: string): void {
+    this.props.trees.rustle(from, to, damage, source);
   }
 
   /** A blast on the props and the explosives (not the walls). */
-  private blastOwn(center: THREE.Vector3, radius: number, amount: number, source: string): void {
-    this.doors?.blast(center, radius, amount);
+  private blastOwn(center: THREE.Vector3, radius: number, amount: number, source: string, doors = true): void {
+    if (doors) this.doors?.blast(center, radius, amount);
     this.props.blast(center, radius, amount, source);
+    this.facing.blast(center, radius, amount);
+    this.cars.blast(center, radius, amount, source, !doors);
+    if (spares(source)) return;
     for (const e of this.explosives) {
       if (!e.alive) continue;
       const d = e.pos.distanceTo(center);
@@ -548,7 +638,10 @@ export class Objects implements WorldObjects {
   // ---- co-op: a guest's hits on the host, and the host's word on a guest (net/world/props.ts) -------------------
 
   /** Host: a guest's round, blade or flame on explosive or prop `id`, from where that guest stands. */
-  hostHit(set: 'x' | 'b', id: number, amount: number, source: string, from: THREE.Vector3, at?: THREE.Vector3): void {
+  hostHit(set: 'x' | 'b' | 'f' | 'c' | 't', id: number, amount: number, source: string, from: THREE.Vector3, at?: THREE.Vector3): void {
+    if (set === 't') return this.props.trees.hitById(id, amount, source, from, at);
+    if (set === 'f') return this.props.parts.hitById(id, amount, from, at);
+    if (set === 'c') return this.cars.hitById(id, amount, source, from, at);
     if (set === 'b') return this.props.hitById(id, amount, source, from, at);
     const e = this.explosives[id];
     if (e) this.hurt(e, amount, source);
@@ -612,6 +705,8 @@ export class Objects implements WorldObjects {
     this.blastHandler?.(c, spec.radius, spec.damage, chainSource);
     this.doors?.blast(c, spec.radius, spec.damage);
     this.props.blast(c, spec.radius, spec.damage, source);
+    this.facing.blast(c, spec.radius, spec.damage);
+    this.cars.blast(c, spec.radius, spec.damage, chainSource);
 
     // Neighbours go a beat later, so a row of barrels ripples instead of popping at once.
     const now = this.ctx.time.elapsed;
@@ -1060,7 +1155,10 @@ export class Objects implements WorldObjects {
     this.water?.update(dt);
     this.walls.update(dt);
     this.props.update(dt);
+    this.cars.update(dt);
+    this.facing.update();
     this.destruction.update(dt);
+    this.carriers?.update();
     this.fire.update(dt);
     if (this.playerReal && this.ctx.player.alive) {
       this.triggerPads();
@@ -1086,6 +1184,8 @@ export class Objects implements WorldObjects {
     this.scenery?.reset();
     this.walls.reset();
     this.props.reset();
+    this.cars.reset();
+    this.facing.reset();
     this.fire.reset();
   }
 
@@ -1094,6 +1194,7 @@ export class Objects implements WorldObjects {
     this.setReactorState('stable');
     this.reactorHeat = 0;
     this.destruction.reset();
+    if (this.carriers) this.bindCarriers();
   }
 
   dispose(): void {
@@ -1102,6 +1203,9 @@ export class Objects implements WorldObjects {
     this.scenery?.dispose();
     this.walls.debris.dispose();
     this.props.dispose();
+    this.cars.dispose();
+    this.facing.dispose();
+    this.carriers?.dispose();
     this.fire.dispose();
     this.destruction.dispose();
   }

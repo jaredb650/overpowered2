@@ -11,12 +11,12 @@ import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, t
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, MissileTarget, ProjectileSpec, ShotResult, ShotSpec, StruckList,
 } from '../core/gameplay';
-import { toldKill, type GrenadeReturn } from '../core/gameplay';
+import { spares, toldKill, type CrashHit, type GrenadeReturn } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
 import type { MuzzleKind } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { BURST_ON, Bursts } from './burst';
-import { EXPLOSIONS, HIT_STOP, PENETRATION, SHAPED_CHARGE, SURFACE_SOUND, SWORD, TUNING, bossHit, type ShapedCharge, type SoundLayer } from './data';
+import { EXPLOSIONS, HIT_STOP, PENETRATION, SHAPED_CHARGE, SURFACE_SOUND, SWORD, TUNING, bossHit, under, type ShapedCharge, type SoundLayer } from './data';
 import { BulletFlight, bulletImpact, nearMiss } from './bulletAudio';
 import { wallContact } from '../world/wallFinish';
 import { bulletScale, bulletSurface } from './roundImpact';
@@ -84,6 +84,7 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
   to.throwTag = from.throwTag;
   to.thrower = from.thrower;
   to.trick = from.trick;
+  to.crash = from.crash;
 }
 
 interface HitSlot {
@@ -337,9 +338,9 @@ export class Combat implements CombatSystem {
       blast.damage = e.damage;
       blast.source = e.source;
       blast.trick = e.chained ? 'chainBlast' : e.kind;
-      const execBlast = e.source.startsWith('execute_');
-      blast.selfDamage = execBlast ? 0 : undefined;
-      blast.playerPush = execBlast ? 0 : undefined;
+      const harmless = e.source.startsWith('execute_') || spares(e.source);
+      blast.selfDamage = harmless ? 0 : undefined;
+      blast.playerPush = harmless ? 0 : undefined;
       this.explode(e.position, blast);
     });
     ctx.events.on('enemy:killed', e => {
@@ -721,6 +722,7 @@ export class Combat implements CombatSystem {
       this.rayDepth = depth;
     }
     r.end.copy(st.end);
+    this.ctx.world.objects?.rustle?.(origin, st.end, spec.damage, spec.source);
     if (depth === 0 && spec.team === 'player') {
       this.flight.play(this.ctx, spec, origin, st.end);
       this.ctx.bulletCam?.followRay(spec.source, origin, dir, st.end, st.corpseAt);
@@ -954,10 +956,11 @@ export class Combat implements CombatSystem {
         c.render.decals.add('scorch', wall.point, wall.normal, rand(0.32, 0.52), rand(0, 6.2832));
         if (!watching) c.world.objects?.fire?.addHeat(wall.point, 1.2, 0.55, spec.source);
       }
-      if (!watching) c.world.objects?.damageExplosive(wall.collider, atWall, spec.source, wall.point);
       const vehicleDmg = spec.bossDamage ? spec.bossDamage * damageKept(budget) : atWall;
-      // AUGER exit/wall spall fragments keep source 'auger' on enemies, but bounce off tank/chopper armour like shrapnel.
+      // AUGER exit/wall spall fragments keep source 'auger' on enemies, but bounce off tank/chopper armour and walls like shrapnel.
       const vehicleSource = spec.type === 'pellet' && spec.source === 'auger' ? 'auger_spall' : spec.source;
+      if (watching) c.world.objects?.markCar?.(wall.collider, wall.point);
+      else c.world.objects?.damageExplosive(wall.collider, atWall, spec.source, wall.point, spec.wallSource ?? vehicleSource);
       const vehicle = !watching && (c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, vehicleSource)
         ?? c.progression?.driveables?.hitParked(wall.collider, wall.point, vehicleDmg)) === true;
       left -= wall.distance;
@@ -1027,7 +1030,7 @@ export class Combat implements CombatSystem {
   private augerStop(point: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void {
     const c = this.ctx;
     c.fx.augerImpact(point, normal, surface);
-    this.play(AUGER_IMPACT_SOUND[surface === 'wood' ? 'dirt' : surface === 'drywall' ? 'concrete' : surface], point, 1, 0.05);
+    this.play(AUGER_IMPACT_SOUND[under(surface)], point, 1, 0.05);
     const close = 1 - Math.min(1, point.distanceTo(c.player.eye) / AUGER.impactShake.reach);
     if (close > 0) this.feel.shake(AUGER.impactShake.shake * close * close);
   }
@@ -1041,12 +1044,15 @@ export class Combat implements CombatSystem {
     const c = this.ctx;
     const face = this.vF.copy(normal);
     const at = this.exitContact;
-    surface = wallContact(collider, exit, face, dir, at) ?? surface;
+    const finish = wallContact(collider, exit, face, dir, at);
+    surface = c.world.objects?.finishAt?.(collider, at, face) ?? finish ?? surface;
     c.fx.impact(at, face, surface, scale, 'exit');
-    const debris = surface === 'wood' ? 'dirt' : surface === 'drywall' ? 'concrete' : surface;
+    // It bursts out wider than it went in.
+    if (!this.watching) c.world.objects?.facing?.hit(at, 46 * scale);
+    const debris = under(surface);
     this.play(SURFACE_SOUND[debris], exit, 0.9, 0.06);
     // Only masonry sheds the wide pale cone of spall.
-    if (surface === 'concrete') {
+    if (surface === 'concrete' || surface === 'stone') {
       c.render.decals.add('exit', at, face, EXIT_CRATER * scale, rand(0, 6.28));
     }
     const out = this.vA.copy(exit).addScaledVector(dir, 0.12);
@@ -1672,6 +1678,8 @@ export class Combat implements CombatSystem {
     const id = ++this.explosionSerial;
     const center = this.blastCenter.copy(position);
 
+    if (spec.crash && !spec.cosmetic && !spec.playerOnly) this.crush(spec.crash, spec.source);
+    if (spec.radius <= 0) return;
     if (!spec.worldObject) {
       const look = this.fxBlast;
       look.radius = radius;
@@ -1707,7 +1715,7 @@ export class Combat implements CombatSystem {
     if (!waved) c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
     this.blastPlayer(center, spec);
     this.projectiles.caughtInBlast(center, radius);
-    if (!spec.worldObject && !spec.playerOnly) {
+    if ((!spec.worldObject || spec.crash) && !spec.playerOnly) {
       c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.source);
     }
     if (!spec.playerOnly) {
@@ -1754,6 +1762,16 @@ export class Combat implements CombatSystem {
     if (stop > 0 && spec.team === 'player' && !def.noKillStop) this.feel.stop(stop);
   }
 
+  /** An aircraft's hull goes through what it struck, and whoever is under it is dead. */
+  private crush(hit: CrashHit, source: string): void {
+    if (!this.ctx.world.objects?.crash?.(hit, source)) return;
+    const hull = this.hull;
+    hull.source = source;
+    hull.radius = hit.size === 'plane' ? 5.5 : 3.4;
+    this.blastEnemies(hit.point, hull, ++this.explosionSerial);
+  }
+
+  private readonly hull: ExplosionSpec = { radius: 0, damage: 420, kind: 'rocket', source: '', team: 'player', ignoresCover: true };
   private readonly blastTally = { count: 0, kills: 0 };
   private readonly noHits = { count: 0, kills: 0 };
   private readonly fxBlast: ExplosionOptions = { radius: 0 };

@@ -380,7 +380,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   trommel12: {
     id: 'trommel12', weapon: 'buzzsaw', name: '12 mm rechamber',
     patch: {
-      muzzlePattern: 'trommel12',
+      muzzlePattern: 'trommel12', bigBore: true,
       damage: hmg.damage, severMult: hmg.severMult, force: hmg.force, headshotMult: hmg.headshotMult, penetration: hmg.penetration,
       bodyCost: hmg.bodyCost, gib: hmg.gib, killStop: hmg.killStop, impactScale: hmg.impactScale, burst: undefined, loopPitch: 0.8,
     },
@@ -1067,7 +1067,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   awl50: {
     id: 'awl50', weapon: 'awl', name: '.50 Cal conversion',
     patch: {
-      muzzlePattern: 'awl50',
+      muzzlePattern: 'awl50', bigBore: true,
       armour: 'heavy',
       casing: 'cannon',
       muzzle: 'sabot',

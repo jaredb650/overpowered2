@@ -77,6 +77,7 @@ export class DoorFx {
 
   constructor(private ctx: Ctx, private root: THREE.Group, private wood: THREE.Material) {
     this.chips.name = 'Door • splinters';
+    (this.chips.material as THREE.Material).defines!.OP_WORLD = ''; // scenery: the walls' least light, not the people's
     this.dust.name = 'Door • sawdust';
     // Allocate instanceColor before shader warmup so the first hit uses the same program.
     this.chips.setColorAt(0, colour.setHex(chipColors[0]!));

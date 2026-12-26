@@ -70,10 +70,18 @@ const SOOT = [hot(0x6a7079, 0.9), hot(0x858b93, 0.9), hot(0x9ea3aa, 0.9)] as con
 /** Glass powder: pale and cold, very thin. */
 const FROST = [hot(0xa9bcc8, 0.9), hot(0xc6d6e0, 0.9), hot(0xdce8ef, 0.9)] as const;
 
+/** Gypsum: whiter and finer than stone. */
+const POWDER = [hot(0xa8a59c, 0.95), hot(0xc8c5bc, 0.95), hot(0xe0ddd4, 0.95)] as const;
+/** Lint and foam. */
+const LINT = [hot(0x6e6a66, 0.9), hot(0x8f8a84, 0.9), hot(0xb0aaa2, 0.9)] as const;
+
 const STONE_DUST: DustFx = { tones: STONE, jet: 5, crown: 2, size: 0.42, speed: 7, lift: 0.12, alpha: 0.5, haze: 0.085, life: 1 };
 const EARTH_DUST: DustFx = { tones: EARTH, jet: 6, crown: 3, size: 0.5, speed: 8, lift: -0.9, alpha: 0.55, haze: 0.08, life: 1.1 };
 const SOOT_WISP: DustFx = { tones: SOOT, jet: 1, crown: 0, size: 0.22, speed: 3, lift: 0.3, alpha: 0.3, haze: 0, life: 0.7 };
 const GLASS_DUST: DustFx = { tones: FROST, jet: 2, crown: 1, size: 0.28, speed: 4, lift: 0.1, alpha: 0.22, haze: 0, life: 0.7 };
+
+const POWDER_DUST: DustFx = { tones: POWDER, jet: 6, crown: 3, size: 0.48, speed: 5.5, lift: 0.06, alpha: 0.5, haze: 0.085, life: 1.25 };
+const LINT_DUST: DustFx = { tones: LINT, jet: 2, crown: 1, size: 0.3, speed: 3, lift: -0.1, alpha: 0.3, haze: 0, life: 0.9 };
 
 const BASE: SurfaceFx = {
   chunks: 3,
@@ -97,6 +105,16 @@ export const SURFACES: Record<ImpactSurface, SurfaceFx> = {
   drywall: { ...BASE, chunks: 2, chunk: hot(0xe2dac9, 0.95), gritColor: hot(0xdcd6ca, 0.9),
     dust: { ...STONE_DUST, jet: 4, crown: 1, lift: 0.23 }, decalSize: 0.13 },
   concrete: { ...BASE, chunks: 4, grit: 8, gritColor: hot(0xa0a8b0, 0.85), sparks: 3, spark: hot(0xffe2b0, 3), pop: hot(0xdfe6ee, 3) },
+  // Polished slabs: hard pale shards, a dry crack, a spark or two.
+  stone: { ...BASE, chunks: 6, chunk: hot(0xcfc8bb, 0.95), grit: 10, gritColor: hot(0xc4bdb0, 0.9), sparks: 3, spark: hot(0xffe2b0, 3), pop: hot(0xeee8dc, 3), decalSize: 0.18 },
+  plaster: { ...BASE, chunks: 4, chunk: hot(0xe4e0d6, 0.95), grit: 5, gritColor: hot(0xdedad0, 0.9), dust: POWDER_DUST, decalSize: 0.17 },
+  carpet: { ...BASE, chunks: 5, chunk: hot(0x3a3c42, 0.95), shape: 'rod', grit: 3, gritColor: hot(0x5a5c62, 0.9), dust: LINT_DUST, decalSize: 0.085 },
+  sheet: { ...BASE, chunks: 3, chunk: hot(0xb4b8bc, 0.95), shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 9, spark: SPARK.amber, pop: POP_HOT, decal: 'bulletDent', decalSize: 0.14 },
+  electronics: { ...BASE, chunks: 6, chunk: hot(0x23262b, 0.95), shape: 'plate', grit: 5, gritColor: CHIP.glass, dust: { ...SOOT_WISP, jet: 3, size: 0.3, lift: 0.5, life: 1.3 }, sparks: 16, spark: SPARK.cyan, pop: POP_COLD, decal: 'bulletDent', decalSize: 0.1 },
+  paper: { ...BASE, chunks: 9, chunk: hot(0xefebdf, 0.95), shape: 'plate', grit: 4, gritColor: hot(0xe6e2d6, 0.9), dust: { ...LINT_DUST, tones: POWDER, jet: 1 }, decalSize: 0.07 },
+  upholstery: { ...BASE, chunks: 6, chunk: hot(0xe9dfc2, 0.95), shape: 'gem', grit: 3, gritColor: hot(0xd8ceb4, 0.9), dust: { ...LINT_DUST, tones: POWDER, jet: 3, size: 0.34 }, decalSize: 0.08 },
+  // Thick paint over steel: flakes of it, a long shower, a deep dent.
+  car: { ...BASE, chunks: 5, chunk: hot(0x8d949c, 0.95), shape: 'plate', grit: 4, gritColor: hot(0x6d747c, 0.9), dust: { ...SOOT_WISP, jet: 2 }, sparks: 20, pop: POP_HOT, decal: 'bulletDent', decalSize: 0.16 },
   metal: { ...BASE, chunks: 2, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 16, pop: POP_HOT, decal: 'bulletDent', decalSize: 0.13 },
   wood: { ...BASE, chunks: 5, chunk: hot(0xc18e59, 0.95), shape: 'rod', grit: 5, gritColor: hot(0xcb9a65, 0.9),
     dust: { ...EARTH_DUST, jet: 3, crown: 0, lift: 0.15 }, decal: 'bulletWood', decalSize: 0.15 },
@@ -256,7 +274,7 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   }
   if (p.sparks) {
     // Stone throws a few short dull sparks; metal a full shower.
-    if (f.dust === STONE_DUST) sparkCone(core, x, y, z, nx, ny, nz, f.spark, p.sparks, floor, 9, 0.6, 0.009, 0.2);
+    if (surface === 'concrete' || surface === 'stone') sparkCone(core, x, y, z, nx, ny, nz, f.spark, p.sparks, floor, 9, 0.6, 0.009, 0.2);
     else {
       // Two kinds: a fast white-hot spray gone in a fifth of a second, and fewer slower ones that cool, fall and bounce.
       const fast = Math.ceil(p.sparks * 0.6);
@@ -268,8 +286,9 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   if (f.pop) core.flashes.star(x, y, z, f.pop, (surface === 'concrete' ? 0.1 : 0.16) * k, core.now, 0.03, 4, 0.3, 0.7, 0.5, 8);
   // Concrete exits already get a wider spall mark in Combat.exitWall. A second
   // cavity underneath would slide independently of the first when viewed obliquely.
-  if (f.decal && !(face === 'exit' && surface === 'concrete')) {
-    const mark = surface === 'metal' && face ? 'bulletMetal' : f.decal;
+  // A parked car wears its own holes (world/carSkin.ts): a mark laid on the world would stay in the air when it moves.
+  if (f.decal && surface !== 'car' && !(face === 'exit' && (surface === 'concrete' || surface === 'stone'))) {
+    const mark = (surface === 'metal' || surface === 'sheet') && face ? 'bulletMetal' : f.decal;
     // Brittle stone chips out in proportion to the round. The reach of glass
     // cracks grows more slowly, as does the loose earth around a soil impact.
     const diameter = surface === 'glass' ? k : surface === 'dirt' ? k * Math.sqrt(k) : clamp(scale, 0.3, 3);

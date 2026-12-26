@@ -422,6 +422,8 @@ interface DebrisChunk {
   spin: THREE.Vector3;
   floorY: number;
   life: number;
+  /** The engine and what is round it: the piece that goes through a roof, on a map with one to lose. */
+  heavy: boolean;
 }
 
 let nextOtMachineId = 100_000;
@@ -764,7 +766,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
     this.currentPlan = null;
     this.vehicles.airburst(airPos);
     const safeSpot = this.resolveCrash(airPos, new THREE.Vector3());
-    this.spawnSafeDebris(airPos, safeSpot);
+    this.spawnSafeDebris(airPos, safeSpot, true);
     this.park();
     this.removeColliderAndExtra();
     if (source.length > 0) {
@@ -774,7 +776,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
     this.onDowned(this, safeSpot, source, airPos);
   }
 
-  private spawnSafeDebris(from: THREE.Vector3, safeSpot: THREE.Vector3): void {
+  private spawnSafeDebris(from: THREE.Vector3, safeSpot: THREE.Vector3, real = false): void {
     const { fx, render } = this.ctx;
     fx.smoke(safeSpot, '#282420', 3.2, 5.5);
     render.decals?.add?.('scorch', safeSpot, _up, 7.5, rand(0, Math.PI * 2));
@@ -801,6 +803,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
         spin: new THREE.Vector3(rand(-7, 7), rand(-7, 7), rand(-7, 7)),
         floorY: safeSpot.y + sy * 0.5,
         life: 14,
+        heavy: i === 0 && real,
       });
     }
   }
@@ -809,6 +812,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i]!;
       d.life -= dt;
+      if (this.vehicles.framed) d.floorY = this.vehicles.groundUnder(d.mesh.position) + 0.2;
       if (d.mesh.position.y > d.floorY) {
         d.vel.y -= 18 * dt;
         d.mesh.position.addScaledVector(d.vel, dt);
@@ -817,6 +821,13 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
         d.mesh.rotation.z += d.spin.z * dt;
         if (d.mesh.position.y <= d.floorY) {
           d.mesh.position.y = d.floorY;
+          if (d.heavy && this.vehicles.framed) {
+            d.heavy = false;
+            this.ctx.combat.explode(d.mesh.position, {
+              radius: 0, damage: 0, kind: 'barrel', source: 'vehicle_blast', team: 'player', worldObject: true,
+              crash: { point: d.mesh.position.clone(), velocity: d.vel.clone(), size: 'chopper', force: 1 },
+            });
+          }
           d.vel.set(0, 0, 0);
           d.spin.set(0, 0, 0);
           this.ctx.fx.dust(d.mesh.position, _up, 3.2);
@@ -1215,7 +1226,10 @@ export class OvertimeMachines implements OvertimeHooks {
       steerCrashAwayFromPlayers(at, drift, this.livePlayerPositions(), dt);
     };
     chopper.crashResolver = (at, out) => {
+      const { x, y, z } = at;
       const safe = this.resolveCrashPoint(at, out);
+      // Over a building that can break, a hull that may come down where it is falls there by itself (wreck.ts).
+      if (vehicles.framed) safe.y = safe.x === x && safe.z === z ? y : safe.y + CHOPPER.wreck.belly!;
       this.stats.crashSites.push(safe.clone());
     };
 
@@ -1379,7 +1393,7 @@ export class OvertimeMachines implements OvertimeHooks {
       gates,
       center,
       groundAt: (x, z) => {
-        if (vehicles) return vehicles.groundUnder(_v.set(x, 12, z));
+        if (vehicles) return vehicles.groundUnder(_v.set(x, vehicles.framed ? bounds.max.y - 1 : 12, z));
         return Math.max(0, bounds.min.y);
       },
       routes: this.o?.routes ?? null,

@@ -154,6 +154,8 @@ export interface Projectile {
   /** A vehicle charge whose remote detonation is resolved on the host. */
   vehicleSticky: boolean;
   popPending: boolean;
+  /** Set off together with other charges: the frames until its turn. 0 is not set off. */
+  goesIn: number;
   /** Beeps it has given, and seconds left of the light that blinks with each. */
   beeps: number;
   blink: number;
@@ -291,7 +293,7 @@ function createProjectile(): Projectile {
     gib: false, severMult: 1, force: 0, headshotMult: 2, killStop: 0,
     stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false,
     stuckEnemy: null, stuckEnemyUid: 0, stuckOnShield: false, beeps: 0, blink: 0,
-    vehicleSticky: false, popPending: false,
+    vehicleSticky: false, popPending: false, goesIn: 0,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
     budget: makeBudget(), throughWall: false, baseDamage: 0, armorPiercing: false,
@@ -582,6 +584,7 @@ export class Projectiles {
     p.stuckOnShield = false;
     p.vehicleSticky = false;
     p.popPending = false;
+    p.goesIn = 0;
     // Lance ball mods only ever apply to Lance plasma balls (defense in depth against shared-spec leaks).
     p.lanceMod = p.kind === 'plasma' && p.source === 'lance' ? (spec.lanceMod ?? null) : null;
     p.arcClock = 0;
@@ -690,7 +693,8 @@ export class Projectiles {
       const watched = p.cosmetic;
       if (watched) this.combat.watching++;
       try {
-        if (p.kind === 'grenade') this.stepGrenade(p, dt);
+        if (p.goesIn > 0 && --p.goesIn === 0) this.goOff(p);
+        else if (p.kind === 'grenade') this.stepGrenade(p, dt);
         else if (p.resting) {
           if (p.quiver.active && p.quiver.phase === QPHASE.lodged) stepLodgedFuse(this.ctx, this.combat, p, dt);
           else if (p.tripwire) this.stepTripwire(p, dt);
@@ -3110,7 +3114,7 @@ export class Projectiles {
     let n = 0;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && (p.resting || p.hold.dropped) && !p.cosmetic && !p.popPending && (!source || p.source === source)) n++;
+      if (p.live && p.sticky && (p.resting || p.hold.dropped) && !p.cosmetic && !p.popPending && !p.goesIn && (!source || p.source === source)) n++;
     }
     return n;
   }
@@ -3126,32 +3130,32 @@ export class Projectiles {
   }
 
   /**
-   * Immediately detonates all sticky bombs for `source` (planted only, or including in-flight when `includeInFlight` is true).
-   * Returns how many stickies were detonated.
+   * Sets off all sticky bombs for `source` (planted only, or including in-flight when `includeInFlight` is true): the first at once,
+   * the rest one every second frame, because fourteen satchels in one frame froze the game for up to half a second.
+   * Returns how many stickies were set off.
    */
   detonateStickies(source?: string, includeInFlight = false): number {
     const targets: Projectile[] = [];
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && !p.cosmetic && !p.popPending && (includeInFlight || p.resting || p.hold.dropped) && (!source || p.source === source)) {
+      if (p.live && p.sticky && !p.cosmetic && !p.popPending && !p.goesIn && (includeInFlight || p.resting || p.hold.dropped) && (!source || p.source === source)) {
         targets.push(p);
       }
     }
-    let count = 0;
-    for (let i = 0; i < targets.length; i++) {
-      const p = targets[i]!;
-      if (!p.live) continue;
-      count++;
-      if (this.requestVehiclePop(p)) continue;
-      if (p.vehicleSticky && p.resting) this.ride(p, 0);
-      // Mark dead before exploding so re-entrant chain blasts cannot detonate this sticky twice.
-      p.live = false;
-      this.shatterStuckShield(p);
-      this.explode(p, p.stuckNormal.lengthSq() > 0 ? p.stuckNormal : undefined);
-      const at = this.live.indexOf(p);
-      if (at >= 0) this.retire(at);
-    }
-    return count;
+    for (let i = 1; i < targets.length; i++) targets[i]!.goesIn = i * 2 + 1;
+    if (targets.length) this.goOff(targets[0]!);
+    return targets.length;
+  }
+
+  private goOff(p: Projectile): void {
+    if (this.requestVehiclePop(p)) return;
+    if (p.vehicleSticky && p.resting) this.ride(p, 0);
+    // Mark dead before exploding so re-entrant chain blasts cannot detonate this sticky twice.
+    p.live = false;
+    this.shatterStuckShield(p);
+    this.explode(p, p.stuckNormal.lengthSq() > 0 ? p.stuckNormal : undefined);
+    const at = this.live.indexOf(p);
+    if (at >= 0) this.retire(at);
   }
 
   /** Shatters an enemy's active riot shield when a satchel or sticky MGL charge sitting on it detonates. */

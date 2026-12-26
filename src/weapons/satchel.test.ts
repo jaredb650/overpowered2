@@ -312,8 +312,12 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
     r.run(2);
     expect(r.weapons.current).toBe('satchel');
 
+    // One press sets them all off, one every second frame: sixteen in one frame froze the game. None is left to count from the first.
     r.tap('aim');
-    r.run(0.1);
+    expect(r.combat.projectiles.stickyCount('satchel')).toBe(0);
+    let most = 0;
+    for (let i = 0; i < 16; i++) { const before = r.record.explosions; r.run(1 / 30); most = Math.max(most, r.record.explosions - before); }
+    expect(most).toBe(1);
     expect(r.record.explosions).toBe(16);
     expect(r.combat.projectiles.chargesOut('satchel')).toBe(0);
     r.run(1);

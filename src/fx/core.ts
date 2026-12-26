@@ -7,6 +7,7 @@ import { BloodLayer, type BloodWall } from './layers/blood';
 import { ChipLayer, type ChipShape } from './layers/chips';
 import { GlassLayer } from './layers/glass';
 import { FireVolumeLayer } from './layers/fireVolume';
+import { PaperLayer } from './layers/paper';
 import { FlashLayer } from './layers/flashes';
 import { BLOOD_HOSE, HoseLayer } from './layers/hose';
 import { LensLayer } from './layers/lens';
@@ -23,6 +24,7 @@ import { StreakLayer } from './layers/streaks';
 import { VaporLayer } from './layers/vapor';
 import { FlurryStainBudget } from './flurryStains';
 import { ImpactHistory } from './impactHistory';
+import { HazeBudget } from './recipes/air';
 import { ViewFlashes } from './recipes/viewFlashes';
 import { StainQueue } from './stains';
 import { Splashback } from './splashback';
@@ -74,12 +76,14 @@ export class FxCore {
   }
 
   readonly impacts = new ImpactHistory(24);
+  readonly hazes = new HazeBudget();
   readonly slugImpacts = new ImpactHistory(8);
   readonly augerImpacts = new ImpactHistory(8);
   readonly uniforms: FxUniforms;
   readonly contacts?: ContactVisibility;
   readonly chips: ChipLayer;
   readonly glass: GlassLayer;
+  readonly paper: PaperLayer;
   readonly blood: BloodLayer;
   readonly crowns = new SeededRandom();
   readonly stains = new StainQueue();
@@ -177,6 +181,7 @@ export class FxCore {
 
     this.chips = new ChipLayer(scene, u, ctx);
     this.glass = new GlassLayer(scene, u);
+    this.paper = new PaperLayer(scene, u, ctx.render.materials);
     this.blood = new BloodLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
     this.splashback = new Splashback(ctx.render, this.blood);
     this.streaks = new StreakLayer(scene, u);
@@ -319,6 +324,7 @@ export class FxCore {
     }
     for (const k in this.chips.rings) this.chips.rings[k as ChipShape].warm();
     this.glass.ring.warm();
+    this.paper.ring.warm();
     this.blood.ring.warm();
     this.streaks.ring.warm();
     this.smoke.ring.warm();
@@ -378,6 +384,7 @@ export class FxCore {
 
     this.chips.sync(now);
     this.glass.ring.sync(now);
+    this.paper.sync(now);
     this.liquid?.sync(this.bloodNow);
     this.blood.sync(this.bloodNow);
     this.streaks.sync(now);
@@ -492,7 +499,7 @@ export class FxCore {
   countParticles(): number {
     const now = this.now;
     return (
-      this.chips.countLive(now) + this.glass.ring.countLive(now) + this.blood.ring.countLive(this.bloodNow) + this.streaks.ring.countLive(now) +
+      this.chips.countLive(now) + this.glass.ring.countLive(now) + this.paper.ring.countLive(now) + this.blood.ring.countLive(this.bloodNow) + this.streaks.ring.countLive(now) +
       this.smoke.ring.countLive(now) + this.puffs.ring.countLive(now)
     );
   }
@@ -500,12 +507,14 @@ export class FxCore {
   clear(): void {
     this.blastLoad = this.glassShards = 0;
     this.impacts.clear();
+    this.hazes.clear();
     this.contacts?.clear();
     this.slugImpacts.clear();
     this.augerImpacts.clear();
     this.activeImpactTag = 0;
     this.chips.clear();
     this.glass.ring.clear();
+    this.paper.ring.clear();
     this.blood.ring.clear();
     this.crowns.seed(0);
     this.stains.clear();

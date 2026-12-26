@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three';
-import type { Ctx, ImpactSurface, RayHit } from '../core/contracts';
+import type { Ctx, Finish, ImpactSurface, RayHit } from '../core/contracts';
 import type { ShotSpec } from '../core/gameplay';
-import { SURFACE_SOUND } from './data';
+import { FINISH, SURFACE_SOUND } from './data';
 import { caliber, type Round } from './roundImpact';
 
 /** One positional report per entry. A penetration's exit keeps its quieter debris sound. */
@@ -13,10 +13,12 @@ export function bulletImpact(ctx: Ctx, wall: RayHit, shot: Round, volume: number
     if (material) ctx.audio.play(SURFACE_SOUND[surface], { position, volume: volume * 0.9, pitchJitter: 0.06 });
     return;
   }
-  const id = `impact_${size}_${material === 'drywall' ? 'concrete' : material ?? 'wood'}`;
+  const f = material ? FINISH[material as Finish] : undefined;
+  const id = `impact_${size}_${f ? f.pack ?? f.as : material ?? 'wood'}`;
   // Separate the crack from the muzzle report. Cap propagation time so a distant automatic burst stays responsive.
   const delay = Math.min(0.085, position.distanceTo(ctx.player.eye) / 343);
-  ctx.audio.play(id, { position, volume, delay });
+  ctx.audio.play(id, { position, volume: volume * (f?.volume ?? 1), delay, pitch: f?.pitch });
+  if (f?.also) ctx.audio.play(f.also, { position, volume: volume * 0.4, delay, pitch: f.alsoPitch, pitchJitter: 0.15 });
 }
 
 /** The regular whizz at quarter speed loses its high end. Give it a bounded

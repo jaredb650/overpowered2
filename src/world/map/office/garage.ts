@@ -1,17 +1,20 @@
 /** The decks share a concrete frame. Use the same grid for painted bays, cars, lighting and the service runs. */
+import * as THREE from 'three';
 import { FACE } from '../../kit/geo';
 import { floorStencil, stencil } from '../../kit/stencil';
 import type { Builder } from './build';
 import { car } from './cars';
+import { tube } from './dressing';
 import { LV, PARK, type Rgb } from './plan';
-import { sign } from './props';
+import { waterMain } from './props';
+import { face, parkSign, rampSign, roadSign } from './signage';
 
 const WHITE: Rgb = [0.96, 0.94, 0.82];
 const AMBER: Rgb = [1, 0.47, 0.045];
 const LAGOON: Rgb = [0.035, 0.51, 0.49];
 const SLATE: Rgb = [0.105, 0.15, 0.18];
 const RED: Rgb = [0.75, 0.075, 0.038];
-const PAINT: Rgb[] = [[0.105, 0.24, 0.31], [0.86, 0.82, 0.73], [0.47, 0.044, 0.024], [0.31, 0.39, 0.45], [0.08, 0.105, 0.15]];
+const PAINT: Rgb[] = [[0.14, 0.3, 0.4], [0.8, 0.78, 0.72], [0.5, 0.04, 0.025], [0.36, 0.44, 0.5], [0.1, 0.13, 0.17]];
 const HALF = Math.PI / 2;
 
 function stripe(b: Builder, x: number, y: number, z: number, w: number, d: number, color = WHITE): void {
@@ -72,7 +75,7 @@ function ceiling(b: Builder, y: number): void {
     }
   }
   for (const x of [45.1, 60.3]) {
-    g.use('paintWhite').tint(...RED).cyl(x, y + 3.41, -17.9, x, y + 3.41, 19.9, 0.067, 0.067, 8);
+    waterMain(b, x, y + 3.41, -17.9, 19.9, RED);
     g.use('steel').tint(0.74).cyl(x + 0.25, y + 3.45, -17.9, x + 0.25, y + 3.45, 19.9, 0.048, 0.048, 7);
     for (let z = -16; z < 20; z += 4) {
       g.use('steelDark').tint(0.58).box(x + 0.12, y + 3.33, z, 0.29, 0.028, 0.055);
@@ -82,9 +85,11 @@ function ceiling(b: Builder, y: number): void {
   }
   g.tint(1);
   const row = (x: number, z: number, lit: boolean) => {
-    k.lampBar(x, y + 3.64, z, 0, 2.25, 'white', 0, 0);
+    // Warm by the ramp, cold along the lane and at the far end: the two tubes were bought from different budgets.
+    const cold = !b.day && (z <= -4 || (x < 45 && z < 5));
+    tube(b, x, y + 3.62, z, 0, 2.25, cold ? 'screen' : b.day ? 'panelLit' : 'lampWarm', [0.42, 0.06, 0.04]);
     for (const s of [-1, 1]) g.use('steelDark').box(x + s * 0.84, y + 3.89, z, 0.018, 0.11, 0.018);
-    if (lit) k.light(x, y + 3.06, z, b.day ? 0xfff7e9 : 0xe5f6ff, b.day ? 42 : 34, 15);
+    if (lit) k.light(x, y + 3.06, z, b.day ? 0xfff6e8 : cold ? 0x74bcff : 0xffecd2, b.day ? 38 : cold ? 54 : 36, 15);
   };
   for (const z of [-14, -9, -4, 3, 8, 15]) {
     const lit = z !== -9 && z !== 8;
@@ -96,12 +101,12 @@ function ceiling(b: Builder, y: number): void {
   const ramp = y ? PARK.ramp2 : PARK.ramp1;
   for (const s of [-1, 1]) {
     const z = y ? 8 : -5, x = ramp.x + s * 2.42;
-    k.lampBar(x, y + 2.71, z, HALF, 1.75, 'white', 0, 0);
+    tube(b, x, y + 2.7, z, HALF, 1.75, 'lampWarm');
     for (const dz of [-0.63, 0.63]) {
       const underside = LV.f2 * (z + dz - ramp.z0) / (ramp.z1 - ramp.z0) - 0.4;
       g.use('steelDark').box(x, y + (2.87 + underside) / 2, z + dz, 0.023, (underside - 2.87) / 2, 0.023);
     }
-    k.light(x, y + 2.23, z, 0xffe8bb, 22, 11);
+    k.light(x, y + 2.23, z, b.day ? 0xf4f6ff : 0xffd9a4, 11, 11);
   }
 }
 
@@ -123,14 +128,13 @@ function rampFinish(b: Builder, ramp: typeof PARK.ramp1 | typeof PARK.ramp2, y: 
     g.tint(1);
   });
   const signZ = z0 + (y ? -0.7 : 0.7);
-  sign(b, x, y + 3.14, signZ, y ? Math.PI : 0, y ? 'ROOF' : 'P1', 2.65);
-  for (const s of [-1, 1]) g.use('steel').box(x + s * 1.12, y + 3.74, signZ, 0.02, 0.27, 0.02);
+  rampSign(b, x, y + 3.4, signZ, y ? Math.PI : 0, y ? 'level-roof' : 'level-1', !y, y + 4);
   if (!y) {
     // Guide the uphill lane through the shade between buildings.
     for (const z of [-6, 3, 12]) {
-      k.lampBar(x, LV.roof - 0.76, z, 0, 2.8, 'white', 0, 0);
+      tube(b, x, LV.roof - 0.76, z, 0, 2.8, 'panelLit');
       for (const s of [-1, 1]) g.use('steelDark').box(x + s * 1.14, LV.roof - 0.49, z, 0.021, 0.1, 0.021);
-      k.light(x, 6.9, z, 0xeaf5ff, 62, 17);
+      k.light(x, 6.9, z, 0xffecd0, 26, 17);
     }
   }
 }
@@ -138,6 +142,7 @@ function rampFinish(b: Builder, ramp: typeof PARK.ramp1 | typeof PARK.ramp2, y: 
 /** A cantilever over the western roof bays. Keep the north end clear for the sign run. */
 function chargingBays(b: Builder): void {
   const { g, k } = b, y = LV.roof;
+  const roof = k.unit('deck', () => {
   b.box('steelDark', SLATE, 40.43, y + 3.15, -10.55, 46.15, y + 3.34, -0.55, 0.025, 'metal');
   g.use('paintWhite').tint(...LAGOON).box(46.15, y + 3.24, -5.55, 0.023, 0.084, 4.95);
   g.use('steel').tint(0.77).box(43.29, y + 3.35, -5.55, 2.84, 0.014, 4.98, FACE.py);
@@ -146,15 +151,17 @@ function chargingBays(b: Builder): void {
     g.use('steel').tint(0.085, 0.21, 0.36).box(x, y + 3.368, z, 0.55, 0.005, 0.978, FACE.py);
     for (const s of [-1, 1]) g.tint(0.54).box(x + s * 0.18, y + 3.375, z, 0.008, 0.001, 0.97, FACE.py);
   }
+  }, [-9, -3].map(z => new THREE.Vector3(40.63, y + 3, z)));
   for (const z of [-9, -3]) {
-    b.box('steel', SLATE, 40.49, y, z - 0.14, 40.77, y + 3.15, z + 0.14, 0.02, 'metal');
+    k.unit('post', () => b.box('steel', SLATE, 40.49, y, z - 0.14, 40.77, y + 3.15, z + 0.14, 0.02, 'metal'));
+    k.fixedTo(roof, () => {
     g.use('steel').tint(0.75).box(43.11, y + 3.05, z, 2.6, 0.11, 0.076);
     g.cyl(40.65, y + 2.04, z, 42.53, y + 3.06, z, 0.087, 0.087, 6);
-    g.use('emissiveWhite').box(44.43, y + 2.936, z, 1.04, 0.015, 0.055, FACE.ny);
+    g.use('panelLit').box(44.43, y + 2.936, z, 1.04, 0.015, 0.055, FACE.ny);
+    });
     // Charger with an inset display, status strip and a hanging cable.
     g.use('paintWhite').tint(...WHITE).bevel(40.86, y + 1.25, z, 0.13, 0.46, 0.233, 0.044);
-    g.use('screen').box(41, y + 1.39, z, 0.014, 0.133, 0.154);
-    g.use('emissiveCyan').box(41, y + 1.62, z, 0.012, 0.019, 0.163);
+    face(b, 40.995, y + 1.42, z, HALF, 'screen-charge');
     for (let i = 0; i < 12; i++) {
       const a = i * Math.PI / 12, c = (i + 1) * Math.PI / 12;
       g.use('rubber').tint(0.6).cyl(41, y + 1.07 - 0.77 * Math.sin(a), z + 0.21 * Math.cos(a),
@@ -187,25 +194,30 @@ function exterior(b: Builder): void {
     }
   }
   g.tint(1);
-  sign(b, 40 - 0.25, 4.81, 1, -HALF, 'CAR PARK', 4.55);
-  sign(b, 55, 5.03, -18.26, Math.PI, 'CAR PARK', 4.55);
+  parkSign(b, 40 - 0.24, 4.95, 1, -HALF);
+  parkSign(b, 55, 5.03, -18.24, Math.PI);
+  roadSign(b, 39.4, 20.8, 0, ['road-5']);
+  roadSign(b, 47.2, 30.4, 0, ['road-park']);
+  roadSign(b, 71.6, 20.8, 0, ['road-no-entry']);
   // Lighting in the through lane stays on even during daylight. This is a ground entrance.
   for (const z of [-11, 3.8, 15]) {
     k.push(73.94, 3.38, z, -HALF);
     g.use('steelDark').box(0, 0, 0, 0.96, 0.17, 0.12);
-    g.use('emissiveWhite').tint(0.67).box(0, -0.05, 0.13, 0.8, 0.068, 0.02);
+    g.use('panelLit').tint(0.67).box(0, -0.05, 0.13, 0.8, 0.068, 0.02);
     g.tint(1);
-    k.light(0, -0.5, 1.4, 0xffeacc, 42, 16);
+    k.light(0, -0.5, 1.4, 0xffe0b4, 24, 16);
     k.pop();
   }
   for (const [x, z] of [[44, -14], [41.2, 12], [66, -14], [66, 16]] as const) {
     k.push(x, LV.roof, z);
+    k.unit('post', () => {
     g.use('steelDark').cyl(0, 0, 0, 0, 5, 0, 0.11, 0.075, 8);
     g.box(0, 5, 0, 0.52, 0.05, 0.19);
-    g.use(b.day ? 'steel' : 'emissiveWhite').box(0, 4.94, 0, 0.46, 0.02, 0.17, FACE.ny);
+    g.use(b.day ? 'steel' : 'panelLit').box(0, 4.94, 0, 0.46, 0.02, 0.17, FACE.ny);
     k.collide(0, 2.5, 0, 0.12, 2.5, 0.12, 'metal', false);
+    });
     k.pop();
-    if (!b.day) k.light(x, LV.roof + 4.4, z, 0xe6eeff, 34, 14);
+    if (!b.day) k.light(x, LV.roof + 4.4, z, 0xffe6c0, 20, 14);
   }
 }
 

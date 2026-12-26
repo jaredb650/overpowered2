@@ -691,6 +691,8 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
+  /** What the round counts as against walls and floors, where its gun's own name would say too little (world/destructionMaterials.ts). */
+  wallSource?: string;
   /** Mark and report on hard cover, taken from the fitted weapon before perks can replace its tracer. */
   impactCaliber?: 'light' | 'rifle' | 'heavy' | 'buck';
   /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
@@ -802,6 +804,17 @@ export interface ShotResult {
   end: THREE.Vector3;
 }
 
+/** An aircraft's hull striking the map: what it does to a building that stands on a frame, before its fuel goes up. */
+export interface CrashHit {
+  /** What it struck, and the m/s it did so with. */
+  point: THREE.Vector3;
+  velocity: THREE.Vector3;
+  /** A helicopter goes through a roof and the floor under it. A plane goes on through a stretch of the building. */
+  size: 'chopper' | 'plane';
+  /** Share of the full blow: 1 the first time, less when the same hull falls on through and lands again. */
+  force: number;
+}
+
 export interface ExplosionSpec {
   /** Carried to each victim, including when the blast is queued. */
   trick?: DamageInfo['trick'];
@@ -849,6 +862,8 @@ export interface ExplosionSpec {
   mirrored?: boolean;
   /** Reaches through cover (Quiver Braid charge breaching blast). */
   ignoresCover?: boolean;
+  /** It is an aircraft coming down (world/framedBuilding.ts `crash`). With `radius` 0 the hull strikes and nothing blows up. */
+  crash?: CrashHit;
 }
 
 /**
@@ -1484,6 +1499,9 @@ export function countsAsHeadshot(d: DamageInfo): boolean {
   return (d.type === 'bullet' || d.type === 'pellet') && d.trick !== 'selfPistol'
     && d.source !== 'scramble_pistol' && !d.source.startsWith('execute_');
 }
+
+/** The crash of the player's own called-in aircraft (progression/callins/crash.ts): it never hurts the player and sets off no barrel, nor does what it breaks. */
+export const spares = (source: string): boolean => source.endsWith('_crash');
 
 /** Scripted finishers name their scene. Older kill events use the generic source. */
 export function isExecutionSource(source: string): boolean {

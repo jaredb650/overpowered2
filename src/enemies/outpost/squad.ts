@@ -1324,6 +1324,11 @@ export class OutpostSquad implements Squad {
       (s.attention.coverUntil > now || !!s.e.attack);
   }
 
+  /** Furniture went to pieces at `at`: whoever shelters beside it checks what is left. */
+  coverBroke(at: THREE.Vector3): void {
+    for (const s of this.members) if (s.spot && s.spot.position.distanceToSquared(at) < 2.4 ** 2) s.coverGone = true;
+  }
+
   /** Between manoeuvres: a man who cannot see the fight from where he is should go somewhere he can. */
   private fixFiringLines(now: number): void {
     const { outpost: o } = this;
@@ -1333,7 +1338,8 @@ export class OutpostSquad implements Squad {
       const blocked = !s.canShoot && s.noShotSince > 0 && now - s.noShotSince >= NO_SHOT_PATIENCE;
       if (!blocked) {
         // Flanked, or the wall has come down. Move only for a verified improvement.
-        if (ot || s.elite || now - this.seenAt > 1.25 || now < s.checkCoverAt || this.covering(s, now) || s.reloadUntil > now) continue;
+        if (s.elite || (!s.coverGone && (ot || now - this.seenAt > 1.25 || now < s.checkCoverAt || this.covering(s, now) || s.reloadUntil > now))) continue;
+        s.coverGone = false;
         s.checkCoverAt = now + 1.25;
         if (o.cover.protectedFrom(s.spot, this.threat)) continue;
       }

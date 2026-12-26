@@ -28,6 +28,8 @@ import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion, kneeBoom, thermoPulse } from './recipes/explosions';
 import { heavyBlast, heavyTrail } from './recipes/heavyBlast';
 import { glassBreak, impact } from './recipes/impacts';
+import { haze, water } from './recipes/air';
+import { paper } from './recipes/paper';
 import { slugImpact } from './recipes/slugImpact';
 import { kickBurst } from './recipes/kickBurst';
 import { KneeTrailPool, type KneeTrailStats } from './recipes/kneeTrail';
@@ -169,6 +171,18 @@ class Fx implements FxSystem {
 
   glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3, impact?: THREE.Vector3, region?: GlassRegion): void {
     glassBreak(this.core, center, rotation, half, impact, region);
+  }
+
+  paper(position: THREE.Vector3, velocity: THREE.Vector3, count: number, kind: 'sheet' | 'tuft' | 'leaf' = 'sheet', tint?: readonly [number, number, number], spread?: number): void {
+    paper(this.core, position, velocity, count, kind, tint, spread);
+  }
+
+  haze(position: THREE.Vector3, normal: THREE.Vector3, size?: number): void {
+    haze(this.core, position, normal, size);
+  }
+
+  water(position: THREE.Vector3, dir: THREE.Vector3, count: number, speed: number, wide?: boolean): void {
+    water(this.core, position, dir, count, speed, wide);
   }
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number, dust = true): boolean {

@@ -495,6 +495,7 @@ const CHEST = 2;
 const PUNT_OUT_MAX = 8;
 const EMPTY_PLATES: readonly CorpsePlate[] = [];
 const _corpseLocalPt = new THREE.Vector3();
+const _under = new THREE.Vector3();
 const _corpseLocalN = new THREE.Vector3();
 const _tugAt = new THREE.Vector3();
 const _flingPush = new THREE.Vector3();
@@ -1030,17 +1031,7 @@ export class Gore implements GoreSystem {
       }
     }
     if (hasBakedLimbs) this.farLimbSweep = now;
-    this.pendingSliceSpills.length = 0;
-    this.trail.clear();
-    this.chunks.dismiss();
-    this.fabric.clear();
-    this.sliced.dismiss();
-    this.ropes.clear();
-    this.pours.clear();
-    // Clear active blood pools/wet spots/tracks/queued stains so the cleaned floor isn't re-stained or walked through.
-    this.blood.sweep();
-    this.tracks.clear();
-    (this.ctx.fx as unknown as { core?: { stains?: { clear?(): void } } })?.core?.stains?.clear?.();
+    this.sweepPieces();
     // The baked ones sink together, as one mesh.
     if (this.farBodies.length > 0) {
       this.farSweep = now;
@@ -1054,6 +1045,49 @@ export class Gore implements GoreSystem {
       }
     }
     (this.ctx.render.decals as { fadeOut?(seconds: number): void }).fadeOut?.(GoreTuning.sinkSeconds);
+  }
+
+  private sweepPieces(): void {
+    this.pendingSliceSpills.length = 0;
+    this.trail.clear();
+    this.chunks.dismiss();
+    this.fabric.clear();
+    this.sliced.dismiss();
+    this.ropes.clear();
+    this.pours.clear();
+    // Clear active blood pools/wet spots/tracks/queued stains so the cleaned floor isn't re-stained or walked through.
+    this.blood.sweep();
+    this.tracks.clear();
+    (this.ctx.fx as unknown as { core?: { stains?: { clear?(): void } } })?.core?.stains?.clear?.();
+  }
+
+  resettle(place: (at: THREE.Vector3) => THREE.Vector3 | null): void {
+    this.pastes.clear(char => this.retireEffects(char, true));
+    this.sweepPieces();
+    for (const f of [...this.farBodies]) if (f.sinking < 0 && place(this.under(f.rag))) this.standUp(f);
+    for (const b of [...this.bodies]) if (b.vapor < 0) this.layElsewhere(b, place);
+    for (const l of [...this.limbs]) this.layElsewhere(l, place);
+  }
+
+  /** The point on the floor under a body. */
+  private under(rag: Rag): THREE.Vector3 {
+    return _under.set(rag.center.x, rag.resting ? rag.restMin.y : rag.center.y - 0.15, rag.center.z);
+  }
+
+  /** Moves a body or a limb as it lies, a hand above the spot, and lets it settle there. One nailed to a wall stays. */
+  private layElsewhere(target: PinTarget, place: (at: THREE.Vector3) => THREE.Vector3 | null): void {
+    const { rag } = target;
+    if (!rag || target.sinking >= 0 || target.stakes.length > 0) return;
+    const to = place(this.under(rag));
+    if (!to) return;
+    const by = to.clone().sub(_under);
+    this.wake(target);
+    for (const part of rag.parts) {
+      const t = part.body.translation();
+      part.body.setTranslation({ x: t.x + by.x, y: t.y + by.y + 0.1, z: t.z + by.z }, true);
+    }
+    rag.poseFresh = false;
+    rag.drive();
   }
 
   // -------------------------------------------------------------------------------------------

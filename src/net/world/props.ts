@@ -12,6 +12,8 @@
  *  - On a guest a barrel or an exploding prop is drawn and felt, never counted: the host's copy hurt the enemies. Each player's
  *    own game works out what the blast does to that player (damage, push, shake) from where they really stand (`feel`).
  *  - A guest whose world comes up late gets the lot (`state`): what is broken, and where the moved chairs lie.
+ *  - Facing knocked off the walls (`face`, world/facing.ts) goes both ways as the cells that are gone, a few times a second: a guest
+ *    sends what its own rounds took off, the host adds it to its own and tells everyone. Only the look is at stake.
  *  - The map's timed machinery (crushers, live plates, gantries) runs on the host's clock on every screen, and the reactor is in
  *    the state the host's waves put it in (`clock`, every `CLOCK_MS` and at once when the reactor changes).
  */
@@ -26,18 +28,24 @@ import type { Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
 
 /**
- * Guest to host: `hit` (set 'x' explosive or 'b' prop, by `id`), `blast`, `bump` (movement), `pane` (structural glass), `ask`.
+ * Guest to host: `hit` (set 'x' explosive, 'b' prop, 'c' parked car or 't' street tree, by `id`), `blast`, `bump` (movement), `pane` (structural glass), `ask`.
  * The host sends structural glass breaks by cluster and node key, grouped in `panes`.
- * Host to guests: `break`, `restore` (explosive `id` is back), `knock` (chair `id` thrown at `v`), `rest` (chair `id` lies at
+ * Host to guests: `break` (`f`: parts of the furniture that came away, a number and a mode in one, world/furniture.ts), `restore` (explosive `id` is back), `knock` (chair `id` thrown at `v`), `rest` (chair `id` lies at
  * `p`, turned `q`), `state` (`x`: explosives gone, `b`: props broken, `chairs`: moved chairs), `clock` (`now`: the host's world
- * clock in seconds, `reactor`: its state), `rebuild` (restore all Badlands structures).
+ * clock in seconds, `reactor`: its state), `car` (`cars`: parked cars as they are now), `tree` (`trees`: street trees as they are now), `rebuild` (restore all Badlands structures).
  */
 export type PropEvent = {
-  t: 'prop'; op: 'door' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild';
+  t: 'prop'; op: 'door' | 'face' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild' | 'car' | 'tree';
+  /** Parked cars that changed, or in a `state` all that have (world/cars.ts `row`). */
+  cars?: number[][];
+  face?: [number, string][];
   pane?: string; panes?: string[]; holes?: GlassUpdate[];
   side?: number; doors?: DoorState[]; rush?: boolean; moving?: number[];
   now?: number; reactor?: string;
-  set?: 'x' | 'b'; id?: number; amount?: number; source?: string; at?: Vec; r?: number; v?: Vec; p?: Vec; q?: number[];
+  /** Street trees as the host has them, a row of numbers each (world/trees.ts `row`). */
+  trees?: number[][];
+  set?: 'x' | 'b' | 'f' | 'c' | 't'; id?: number; amount?: number; source?: string; at?: Vec; r?: number; v?: Vec; p?: Vec; q?: number[];
+  f?: number[];
   x?: number[]; b?: number[]; chairs?: [number, number[], number[]][];
 };
 
@@ -58,6 +66,9 @@ const BUMPS_PER_SECOND = 24;
 /** Host: how often guests are told its world clock, and how far a guest's may be off before it jumps instead of easing. */
 const CLOCK_MS = 2000;
 const CLOCK_SNAP = 0.75;
+/** Tiles of facing in one message, and how often a game sends them. */
+const FACES = 48;
+const FACE_MS = 120;
 const REACTOR = ['stable', 'unstable', 'critical'];
 /** Entries in a `state` list, at most. */
 const LIST = 4096;
@@ -66,9 +77,16 @@ interface Felt { at: THREE.Vector3; radius: number; damage: number; kind: 'barre
 
 const validPanes = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length <= LIST && v.every(id => typeof id === 'string' && id.length <= 256);
+const faces = (rows: unknown): [number, string][] =>
+  (Array.isArray(rows) && rows.length <= FACES ? rows.filter(r => Array.isArray(r) && r.length === 2 && Number.isInteger(r[0]) && r[0] >= 0 && typeof r[1] === 'string' && r[1].length === 57) : []);
 const ints = (list: unknown): number[] | null =>
   (Array.isArray(list) && list.length <= LIST && list.every(n => Number.isInteger(n) && n >= 0 && n < 1e6) ? list as number[] : null);
+const rows = (list: unknown): number[][] => (Array.isArray(list) && list.length <= 64 ? list.filter(r => ints(r)?.length) : []);
 const nums = (list: unknown, n: number): list is number[] => Array.isArray(list) && list.length === n && list.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5);
+
+/** Rows of world/cars.ts: every number whole and in range, or the row is dropped. */
+const cars = (rows: unknown): number[][] =>
+  (Array.isArray(rows) && rows.length <= 256 ? rows.filter(r => nums(r, 17) && r.slice(0, 10).every(n => Number.isInteger(n) && n >= 0)) : []);
 
 function glassUpdates(rows: unknown): GlassUpdate[] {
   if (!Array.isArray(rows) || rows.length > LIST) return [];
@@ -83,7 +101,7 @@ export class Props implements WorldModule, PropLink {
   feeling = false;
   private objects: Objects | null = null;
   /** Guest: this frame's hits, added up per target and gun. */
-  private readonly outbox = new Map<string, { set: 'x' | 'b'; id: number; amount: number; source: string }>();
+  private readonly outbox = new Map<string, { set: 'x' | 'b' | 'f' | 'c' | 't'; id: number; amount: number; source: string }>();
   /** Guest: what this game broke ahead of the host's word, and when. */
   private readonly guesses = new Map<string, number>();
   private readonly felt: Felt[] = [];
@@ -93,8 +111,12 @@ export class Props implements WorldModule, PropLink {
   private knocks = 0;
   private knockSecond = 0;
   private nextClock = 0;
+  private nextFace = 0;
   private readonly spot = new THREE.Vector3();
   private readonly brokenGlass: string[] = [];
+  /** Host: parts of the furniture that came away this frame. */
+  private readonly parts: number[] = [];
+  private readonly trees: number[][] = [];
 
   constructor(private readonly w: WorldContext, private readonly credit: Credit, private readonly targeting: Targeting) {
     w.router.both('prop', (value, from, now) => (w.hosting ? this.hostIn(value, from, now) : this.guestIn(value)));
@@ -114,6 +136,7 @@ export class Props implements WorldModule, PropLink {
     if (!objects || !('net' in objects)) return;
     this.objects = objects;
     objects.net = this;
+    objects.facing.tracking = true;
     if (objects.destruction) objects.destruction.glassLink = {
       guest: this.guest,
       request: (pane, at, amount, source) => {
@@ -143,6 +166,7 @@ export class Props implements WorldModule, PropLink {
       if (this.objects.doors) this.objects.doors.link = null;
       if (this.objects.destruction) this.objects.destruction.glassLink = null;
       this.objects.net = null;
+      this.objects.facing.tracking = false;
       this.objects.clockSkew = 0;
     }
     this.objects = null;
@@ -154,7 +178,7 @@ export class Props implements WorldModule, PropLink {
     this.tell({ t: 'prop', op: 'pane', holes: [[id, mark]] });
   }
 
-  hit(set: 'x' | 'b', id: number, amount: number, source: string, at?: THREE.Vector3): void {
+  hit(set: 'x' | 'b' | 'f' | 'c' | 't', id: number, amount: number, source: string, at?: THREE.Vector3): void {
     // Do not sum spatially distinct glass hits into a single heavy hit.
     if (at && this.w.ready) {
       this.stats.hits++;
@@ -181,7 +205,7 @@ export class Props implements WorldModule, PropLink {
     return true;
   }
 
-  guessed(set: 'x' | 'b' | 'chair', id: number): void {
+  guessed(set: 'x' | 'b' | 'f' | 'chair', id: number): void {
     this.stats.guesses++;
     this.guesses.set(set + id, performance.now());
   }
@@ -194,6 +218,20 @@ export class Props implements WorldModule, PropLink {
   broke(set: 'x' | 'b', id: number, source: string): void {
     this.stats.breaks++;
     this.tell({ t: 'prop', op: 'break', set, id, source: source.slice(0, 32) });
+  }
+
+  cars(rows: number[][]): void { this.tell({ t: 'prop', op: 'car', cars: rows }); }
+
+  parted(code: number): void {
+    this.stats.breaks++;
+    this.parts.push(code);
+  }
+
+  tree(row: number[]): void { this.trees.push(row); }
+
+  feelHere(run: () => void): void {
+    this.feeling = true;
+    try { run(); } finally { this.feeling = false; }
   }
 
   restored(id: number): void {
@@ -240,11 +278,19 @@ export class Props implements WorldModule, PropLink {
   // ---- frame ---------------------------------------------------------------------------------------------------
 
   update(now: number): void {
+    if (this.objects && this.w.ready && now >= this.nextFace) {
+      this.nextFace = now + FACE_MS;
+      const face = this.objects.facing.drain(FACES);
+      if (face.length) this.tell({ t: 'prop', op: 'face', face });
+    }
     if (this.w.hosting) {
       if (this.brokenGlass.length) {
         for (let i = 0; i < this.brokenGlass.length; i += 64) this.tell({ t: 'prop', op: 'pane', panes: this.brokenGlass.slice(i, i + 64) });
         this.brokenGlass.length = 0;
       }
+      for (let i = 0; i < this.parts.length; i += 128) this.tell({ t: 'prop', op: 'break', f: this.parts.slice(i, i + 128) });
+      this.parts.length = 0;
+      if (this.trees.length) this.tell({ t: 'prop', op: 'tree', trees: this.trees.splice(0) });
       if (now >= this.nextClock) {
         this.nextClock = now + CLOCK_MS;
         this.clock();
@@ -291,7 +337,10 @@ export class Props implements WorldModule, PropLink {
     const props: PropState = o.props.state();
     this.stats.states++;
     const holes = [...o.props.glassHoles(), ...(o.destruction?.glassHoles() ?? [])];
-    this.tell({ t: 'prop', op: 'state', holes, x: o.deadExplosives(), b: props.dead, chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()) }, id);
+    this.tell({ t: 'prop', op: 'state', holes, x: o.deadExplosives(), b: props.dead, f: props.parts, trees: o.props.trees.state(), chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()), cars: o.cars?.state() }, id);
+    // The first of these clears what the guest had, the rest add to it.
+    const face = o.facing.state();
+    for (let i = 0; i === 0 || i < face.length; i += FACES) this.tell({ t: 'prop', op: 'face', face: face.slice(i, i + FACES), now: i }, id);
     this.clock(id);
   }
 
@@ -325,6 +374,13 @@ export class Props implements WorldModule, PropLink {
       this.stats.got++;
       return;
     }
+    if (value.op === 'face') {
+      const rows = faces(value.face);
+      if (++allowance.hits > HITS_PER_SECOND || !rows.length) return void this.stats.refused++;
+      this.stats.got++;
+      o.facing.adopt(rows, false, true);
+      return;
+    }
     if (value.op === 'bump') {
       const prop = Number.isInteger(value.id) ? o.props.props[value.id!] : undefined;
       if (++allowance.bumps > BUMPS_PER_SECOND || !prop?.alive || !prop.collider || typeof value.rush !== 'boolean'
@@ -342,7 +398,7 @@ export class Props implements WorldModule, PropLink {
       o.doors.hostRequest(value.id!, value.side!, this.spot.set(...value.at), body, amount, source);
     } else if (value.op === 'hit') {
       const id = value.id;
-      const at = !Number.isInteger(id) ? undefined : value.set === 'x' ? o.explosives[id!]?.pos : value.set === 'b' ? o.props.props[id!]?.p : undefined;
+      const at = !Number.isInteger(id) ? undefined : value.set === 'x' ? o.explosives[id!]?.pos : value.set === 'b' ? o.props.props[id!]?.p : value.set === 'f' ? o.props.parts.parts[id!]?.c : value.set === 'c' ? o.cars.cars[id!]?.pos : value.set === 't' ? o.props.trees.trees[id!]?.boughs[0]?.at : undefined;
       if (!at || at.distanceTo(body) > REACH || ++allowance.hits > HITS_PER_SECOND) return void this.stats.refused++;
       this.stats.got++;
       const contact = validVec(value.at) ? this.spot.set(...value.at) : undefined;
@@ -375,6 +431,9 @@ export class Props implements WorldModule, PropLink {
         this.w.ctx.hud.feed('BADLANDS STRUCTURES RESTORED', '#38e8ff');
         return;
       }
+      case 'face':
+        o.facing.adopt(faces(value.face), value.now === 0);
+        return;
       case 'pane': {
         for (const [key, mark] of glassUpdates(value.holes)) {
           this.guesses.delete((typeof key === 'number' ? 'b' : 'pane') + key);
@@ -387,6 +446,11 @@ export class Props implements WorldModule, PropLink {
         return;
       }
       case 'break': {
+        for (const code of ints(value.f) ?? []) {
+          this.stats.got++;
+          this.guesses.delete('f' + Math.floor(code / 4));
+          o.props.parts.partById(code);
+        }
         if (id < 0 || (value.set !== 'x' && value.set !== 'b')) return;
         this.stats.got++;
         this.guesses.delete(value.set + id);
@@ -396,6 +460,10 @@ export class Props implements WorldModule, PropLink {
         else o.props.breakById(id, source);
         return;
       }
+      case 'car':
+        for (const row of cars(value.cars)) o.cars.adopt(row);
+        return;
+      case 'tree': for (const row of rows(value.trees)) o.props.trees.adopt(row, false); return;
       case 'restore': if (id >= 0) o.restoreById(id); return;
       case 'knock': {
         if (id < 0 || !validVec(value.v) || value.v.some(n => Math.abs(n) > 40)) return;
@@ -424,9 +492,11 @@ export class Props implements WorldModule, PropLink {
         this.stats.states++;
         this.guesses.clear();
         o.adoptExplosives(x);
+        o.cars?.adoptAll(cars(value.cars));
         const holes = new Map(glassUpdates(value.holes));
         if (validPanes(value.panes)) o.destruction?.adoptPanes(value.panes, true, holes);
-        o.props.adopt({ dead: b, chairs, moving: ints(value.moving) ?? [] }, holes);
+        o.props.adopt({ dead: b, chairs, moving: ints(value.moving) ?? [], parts: ints(value.f) ?? [] }, holes);
+        for (const row of rows(value.trees)) o.props.trees.adopt(row, true);
         for (const [key, mark] of holes) {
           if (typeof key === 'number') o.props.adoptHole(key, mark, false);
           else o.destruction?.adoptHole(key, mark, false);

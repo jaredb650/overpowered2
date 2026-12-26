@@ -117,6 +117,9 @@ const sectorOf = (angle: number): number => {
   return s < 0 ? s + SECTORS : s;
 };
 
+/** What can shelter a man: the world, without its signs, lamps and desk clutter. */
+const SHELTER = CG.World | CG.Sturdy;
+
 /** Sector index (0..11) from `spot` toward world coordinates `(threatX, threatZ)`. */
 export function coverSector(spot: CoverSpot, threatX: number, threatZ: number): number {
   return sectorOf(Math.atan2(threatX - spot.position.x, threatZ - spot.position.z));
@@ -172,9 +175,9 @@ export class CoverMap {
 
   constructor(private readonly physics: PhysicsSystem) {
     this.raycaster = {
-      raycast: (origin, dir, maxDist, mask = CG.World) => {
+      raycast: (origin, dir, maxDist, mask = SHELTER) => {
         _probeHit.surface = 'concrete';
-        if (!this.physics.raycastInto(origin, dir, maxDist, mask, _probeHit)) return null;
+        if (!this.physics.raycastInto(origin, dir, maxDist, mask | SHELTER, _probeHit)) return null;
         return _probeHit;
       },
     };
@@ -186,7 +189,7 @@ export class CoverMap {
     for (let i = 0; i < SECTORS; i++) {
       const a = i * SECTOR_ANGLE;
       _dir.set(Math.sin(a), 0, Math.cos(a));
-      if (this.physics.raycastInto(_from, _dir, REACH, CG.World, _hit)) mask |= 1 << i;
+      if (this.physics.raycastInto(_from, _dir, REACH, SHELTER, _hit)) mask |= 1 << i;
     }
     return mask;
   }
@@ -203,7 +206,7 @@ export class CoverMap {
     let maxDist = REACH;
     for (let layer = 0; layer < MAX_COVER_LAYERS; layer++) {
       _hit.surface = 'concrete';
-      if (!this.physics.raycastInto(_from, _dir, maxDist, CG.World, _hit)) {
+      if (!this.physics.raycastInto(_from, _dir, maxDist, SHELTER, _hit)) {
         return layer === 0 ? 'thick' : 'thin';
       }
       if (_hit.distance <= 0.002) {
@@ -213,7 +216,7 @@ export class CoverMap {
         _back.copy(_dir).negate();
         _to.copy(_outer).addScaledVector(_dir, 0.02);
         _hit.surface = 'concrete';
-        if (this.physics.raycastInto(_to, _back, 0.1, CG.World, _hit)) {
+        if (this.physics.raycastInto(_to, _back, 0.1, SHELTER, _hit)) {
           _hit.point.copy(_to).addScaledVector(_back, _hit.distance);
           if (!passWall(this.raycaster, _budget, _hit, _back, _exit)) return 'thick';
         } else {
@@ -247,9 +250,49 @@ export class CoverMap {
 
   /** Runs once per load. About 60k rays on the Kill House. */
   build(nav: NavGrid): void {
+    this.revision = nav.revision;
+    for (const _ of this.survey(nav));
+  }
+
+  private revision: number | undefined;
+  private next: CoverMap | null = null;
+  private work: Generator<void, void> | null = null;
+
+  /**
+   * Call every frame. When floors have gone (`nav.revision`), the spots on them go at once, and the map is walked again a
+   * little a frame for the cover that is left. True when spots went.
+   */
+  keepUp(nav: NavGrid): boolean {
+    if (nav.revision !== this.revision) {
+      this.revision = nav.revision;
+      this.next = new CoverMap(this.physics);
+      this.work = this.next.survey(nav);
+      const stands = (s: CoverSpot): boolean => {
+        const n = nav.locate(s.position, 1);
+        return n >= 0 && Math.abs(nav.py[n]! - s.position.y) < 0.7;
+      };
+      const before = this.spots.length;
+      this.spots = this.spots.filter(stands);
+      this.grid = this.grid.map(list => list.filter(stands));
+      return this.spots.length < before;
+    }
+    if (this.work?.next().done) {
+      const next = this.next!;
+      this.work = this.next = null;
+      // Who holds a spot now holds the new one in its place.
+      for (const s of this.spots) if (s.claimedBy) for (const n of next.cell(s.position.x, s.position.z) ?? []) if (n.position.distanceToSquared(s.position) < 1) n.claimedBy = s.claimedBy;
+      this.spots = next.spots;
+      this.grid = next.grid;
+    }
+    return false;
+  }
+
+  /** `build` in short steps. */
+  private *survey(nav: NavGrid): Generator<void, void> {
     interface Candidate { node: number; low: number; tall: number; quality: number }
     const found: Candidate[] = [];
     for (let i = 0; i < nav.nodeCount; i++) {
+      if ((i & 255) === 255) yield;
       if (nav.clearance[i]! > MAX_CLEARANCE) continue;
       if (Math.abs(nav.slopeX[i]!) + Math.abs(nav.slopeZ[i]!) > 0.05) continue;
       const low = this.ring(nav.px[i]!, nav.py[i]!, nav.pz[i]!, CROUCH_Y);
@@ -268,7 +311,9 @@ export class CoverMap {
     this.grid = Array.from({ length: this.cols * this.rows }, () => []);
     this.spots = [];
     const at = new THREE.Vector3();
-    for (const c of found) {
+    for (let i = 0; i < found.length; i++) {
+      const c = found[i]!;
+      if ((i & 255) === 255) yield;
       at.set(nav.px[c.node]!, nav.py[c.node]!, nav.pz[c.node]!);
       if (this.crowded(at)) continue;
       const spot: CoverSpot = {
@@ -280,6 +325,7 @@ export class CoverMap {
     }
     const tClassify = performance.now();
     for (let i = 0; i < this.spots.length; i++) {
+      if ((i & 31) === 31) yield;
       const spot = this.spots[i]! as { position: THREE.Vector3; low: number; thin: number; thick: number };
       const { thin, thick } = this.classify(spot.position, spot.low);
       spot.thin = thin;
@@ -366,7 +412,7 @@ export class CoverMap {
     const d = _dir.length();
     if (d < 0.05) return true;
     _dir.multiplyScalar(1 / d);
-    return !this.physics.raycastInto(_from, _dir, d - 0.1, CG.World, _hit);
+    return !this.physics.raycastInto(_from, _dir, d - 0.1, SHELTER, _hit);
   }
 
   /** Recheck movable or destructible cover against the latest known bearing. */
@@ -409,7 +455,7 @@ export class CoverMap {
       if (dist < 0.3) continue;
       _dir.multiplyScalar(1 / dist);
       _hit.surface = 'concrete';
-      if (!this.physics.raycastInto(threatEye, _dir, dist - 0.15, CG.World, _hit)) continue;
+      if (!this.physics.raycastInto(threatEye, _dir, dist - 0.15, SHELTER, _hit)) continue;
       const factor = PENETRATION.surface[_hit.surface] ?? 1;
       if (!Number.isFinite(factor)) continue;
       const maxW = (maxCost + 0.05) / factor;

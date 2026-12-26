@@ -180,7 +180,7 @@ describe('Surplus (Desert Raid 2.0) map', () => {
     expect(canDamageMaterial('glass', 'smg')).toBe(true);
     expect(canDamageTier(0, 'smg')).toBe(false);
     expect(canDamageTier(0, 'piledriver')).toBe(true);
-    expect(canDamageTier(0, 'minigun')).toBe(true);
+    expect(canDamageTier(0, 'minigun')).toBe(false);
     expect(canDamageMaterial('masonry', 'jackal_agl')).toBe(true);
     expect(canDamageMaterial('concrete', 'piledriver')).toBe(false);
     expect(canDamageMaterial('concrete', 'satchel')).toBe(true);

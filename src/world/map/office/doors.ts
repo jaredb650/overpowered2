@@ -48,6 +48,14 @@ class Leaf {
   speed = 0;
   start = 0;
   readonly latch: number;
+  /** Metres from its hinges to what it hangs on: in a glass front that is the nearest masonry. */
+  hold = 0.3;
+
+  /** A point in the wall beside its hinges. */
+  hinges(out: THREE.Vector3): THREE.Vector3 {
+    out.copy(this.pivot).addScaledVector(this.door.across, this.side * 0.25).y += 1.25;
+    return out;
+  }
 
   constructor(ctx: Ctx, readonly door: Door, readonly side: number) {
     const { width, height, id } = door;
@@ -150,7 +158,7 @@ export class OfficeDoors {
       if (h.kind !== 'door' || h.y1 - y < 2) continue; // open parapet at the fire escape
       const along = w.axis === 'x';
       const exterior = OUTER.includes(w) || LIFT_WALLS.includes(w);
-      const color = w.glass ? 0xc59272 : exterior ? 0xa4715a : y ? 0xe9b789 : 0xbe8768;
+      const color = w.glass ? 0xb08c6c : exterior ? 0x8f6b52 : y ? 0xcda680 : 0xa67f5f;
       this.doors.push(new Door(ctx, this.doors.length, along ? h.at : w.at, y, along ? w.at : h.at,
         along ? 0 : -Math.PI / 2, h.w, h.y1 - y - 0.11, color));
     }
@@ -162,11 +170,13 @@ export class OfficeDoors {
     this.mesh.name = 'Office • swing doors';
     this.mesh.add(this.hardware, this.panels);
     for (const m of [this.hardware, this.panels]) {
+      m.material.defines!.OP_WORLD = ''; // scenery: the walls' least light, not the people's
       ctx.render.materials?.patch?.(m.material);
       m.castShadow = m.receiveShadow = m.userData.dynamicShadow = true;
       m.frustumCulled = false;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     }
+    this.wood.defines!.OP_WORLD = '';
     ctx.render.materials?.patch?.(this.wood);
     this.fx = new DoorFx(ctx, this.mesh, this.wood);
     for (const d of this.doors) for (const l of d.leaves) {
@@ -372,6 +382,7 @@ export class OfficeDoors {
   blast(at: THREE.Vector3, radius: number, amount: number): void {
     if (this.link?.guest || amount <= 0) return;
     const reach = radius * Math.min(1, amount / 180);
+    let first: Door | null = null;
     for (const d of this.doors) {
       if (d.center.distanceTo(at) > reach + 5) continue;
       for (const l of d.leaves) {
@@ -380,8 +391,42 @@ export class OfficeDoors {
         const x = clamp(local.x, 0, d.width), y = clamp(local.y, 0, d.height);
         const r2 = reach * reach - local.z ** 2 - (x - local.x) ** 2 - (y - local.y) ** 2;
         if (r2 <= 0) continue;
-        this.damage(l, x, y, l.sideOf(at), Math.sqrt(r2), true);
+        const side = l.sideOf(at), r = Math.sqrt(r2);
+        if ((first ??= d) === d) this.damage(l, x, y, side, r, true);
+        else this.torn.push(() => { if (l.count) this.damage(l, x, y, side, r, true); });
       }
+    }
+  }
+
+  /** Finds what each leaf hangs on. `near` is the distance from a point to the nearest part of the building. */
+  hang(near: (p: THREE.Vector3) => number): void {
+    for (const d of this.doors) for (const l of d.leaves) l.hold = Math.max(0.3, near(l.hinges(point)) + 0.05);
+  }
+
+  /** Leaves whose wall has gone, and those of the second door and on that one blast tears. Splitting one is dear, so they go one a frame. */
+  private readonly unhung = new Set<Leaf>();
+  private readonly torn: (() => void)[] = [];
+
+  /** The wall a leaf hangs on, or the floor under it, has gone (`far` is the distance from a point to what went): it splits and falls. */
+  unhang(far: (p: THREE.Vector3) => number): void {
+    if (this.link?.guest) return;
+    for (const d of this.doors) for (const l of d.leaves) {
+      if (!l.count) continue;
+      if (far(l.hinges(point)) > l.hold) {
+        point.copy(l.pivot).addScaledVector(d.across, l.side * -0.4).y -= 0.2;
+        if (far(point) > 0.3) continue;
+      }
+      this.unhung.add(l);
+    }
+  }
+
+  private letGo(): void {
+    if (this.torn.length) return this.torn.shift()!();
+    for (const l of this.unhung) {
+      this.unhung.delete(l);
+      if (!l.count) continue;
+      const { door: d } = l;
+      return this.damage(l, d.width / 2, d.height / 2, l.angle < 0 ? -1 : 1, d.height * 2, true);
     }
   }
 
@@ -559,6 +604,7 @@ export class OfficeDoors {
 
   update(dt: number): void {
     this.interact();
+    this.letGo();
     this.fx.update(dt);
     // Defer reshaping until the hit's penetration and exit queries have finished.
     if (this.dirty.size) this.repack();
@@ -597,6 +643,8 @@ export class OfficeDoors {
     this.hide?.();
     this.hide = undefined;
     this.prompt = '';
+    this.unhung.clear();
+    this.torn.length = 0;
     this.fx.reset();
     for (const d of this.doors) {
       d.swing = d.target = d.initial;

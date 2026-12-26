@@ -48,6 +48,8 @@ render.render();                      // once per frame, after the camera is pla
 
 **Lights.** `lights.flash` and `BakedLight` use three's units: irradiance is `intensity / distance²`, faded to zero at `radius`. Flashes peak on the first frame and decay with the square of the remaining time, on world time. Up to 64 requests are held, and the brightest at the camera get real lights. They also light the fog.
 
+**Baking again.** `Renderer.relight()` bakes the volume once more from the same `BakedLight` objects after some were dimmed (shot-out lamps), in the workers, and swaps it in when done. The Office: about 0.32 s in three workers, 5 ms on the main thread, no dropped frame.
+
 **Shadows.** `castShadow = true` is all a mesh needs. Everything casting at the time of `bakeLightVolume()` goes in the static map, except skinned meshes and meshes with `userData.dynamicShadow = true`. **Set that flag on anything built before the bake that later moves**, such as crushers and doors, or its shadow stays behind. Anything added later is dynamic. Dynamic shadows reach 34 m from the camera. Call `refreshStaticShadows()` after changing static geometry.
 
 **Decals.** `decals.add(kind, point, normal, size, rotation)`. `size` is the full quad edge in meters. For `bloodSmear` and `slash`, rotation sets the drag direction along local +X. Pools spread from their middle over a few seconds. Decals test depth in the shader, so nothing z-fights or overhangs a ledge. They do not wrap around corners: the part past a corner is cut off. For the same reason a decal must be given the normal of the face it lies on: one laid along a slanted shot stands off the wall and is cut down to a sliver.
@@ -181,6 +183,40 @@ On `LightVolumeBakeInput` in `contracts.ts`: `voxelSize?`. The rest live on the 
 | `refreshStaticShadows()` | Re-render the static map once |
 | `renderSize()` | Internal size after quality and dynamic resolution |
 | `backdrop` | `{ scene, camera, still }` or null. See Backdrop below |
+
+## A map's own look
+
+`MapDef.look` (`SceneLook`, `src/render/look.ts`) lays one map's sun, sky, fog, exposure and wetness over its atmosphere preset.
+`World` calls `render.setLook(def.look)` after `setAtmosphere` and before the bake. A map without one draws exactly as before: twelve other
+maps compared at 1000x640 had no changed pixel. Only the Office has a look so far (`docs/notes/world.md`, "The Office").
+
+- **`surfaceFloor`** is the least light on scenery (`OP_WORLD`: every `materials.world()` material, plus the signs, leaves, stencils and boards
+  `World` makes). People, the gun and anything only `patch`ed keep `ambientFloor`. Without a `surfaceFloor` the two are the same.
+  Give a new piece of scenery with its own patched material `defines.OP_WORLD = ''`.
+- **`wet`** is the strength of screen-space reflections, and turns on their long smear (`Ssr.smear`), as on wet ground. A smeared ray ignores the
+  floor it left, or the floor reflects itself and turns milky.
+- **`rain`** is how far the pools spread on the rain materials (`opRain`), **`sunAir`** the share of the sun that open air scatters (`opSunAir`, 0.22 without a
+  look), and `fog.anisotropy` how tightly that glow gathers round the sun.
+- **Leaf shadows** in a map with a look come from a second, alpha-tested mesh on `SHADOW_ONLY_LAYER` (9), which only the static shadow camera sees.
+- **GTAO** averages depth on flat surfaces when a look is set (`Gtao.planar`). Without it walls seen at a glance get stripes. It would help
+  every map, but it changes their pictures.
+- **Surface switches** in `MaterialLibrary.ts`: `sheen` (`OP_SHEEN`) keeps only a share of the baked lights' soft highlight on a polished surface, `wet`
+  above 1 (`OP_RAIN`) makes the whole surface wet with water standing in the dips, `deck` (`OP_DECK`) draws a grating's gaps dark instead of open so it
+  can reflect.
+- **Surfaces added:** terrazzo, marble, wallPaint, ceilTile, weave, glazed, cladding, paver, wood, and `carPaint` (no baked set). All baked files are now 38.6 MB, the largest
+  4.05 MB. `node tools/bake/startup.mjs terrazzo` draws only the sets named, to try something; run `textures` before committing.
+- **The nuke** tints the sun and hands it back (`burnMoon` in `callins/nuke.ts`). It gives back a look's sun, but on maps lit only by a preset it gives
+  back the default moon, at the start of every run. So on a map such as `desert` the light on scenery is right but the lamp three.js uses is not. Not fixed: it would
+  change those maps.
+
+**Cost on the Office** after the second pass, against the map before any look (`5b80ca9e7`), M5 Max, GPU timer, 18 views, old and new in turn:
+
+| Preset | Average | Dearest view | Textures |
+|---|---|---|---|
+| High (1440x900 drawn) | +7.2 % | server room +14.7 % | 398 to 472 MB |
+| Medium | +5.1 % | ground corridor +10.8 % | 269 to 340 MB |
+
+The map bakes 178 lights (148 before), which cost load time only. Not measured on a mid-range Windows machine.
 
 ## Backdrop
 

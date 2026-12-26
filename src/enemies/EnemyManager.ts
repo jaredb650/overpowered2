@@ -37,7 +37,8 @@ import { HoundExecutions } from './hound/executions';
 import { JuggernautExecutions } from './juggernaut/executions';
 import { Executions } from './outpost/executions';
 import { CreatureHost, executingOn } from './outpost/executions/creatures';
-import { updateMovement } from './movement';
+import { FloorWatch } from '../world/floorWatch';
+import { loseFooting, updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
 import { preloadOvertimeModels } from './outpost/overtime/models';
@@ -803,6 +804,8 @@ export class EnemyManager implements EnemySystem {
   // Frame
   // -------------------------------------------------------------------------------------------
 
+  private readonly floors = new FloorWatch();
+
   update(): void {
     const { ctx, w, director } = this;
     const dt = ctx.time.dt;
@@ -853,6 +856,8 @@ export class EnemyManager implements EnemySystem {
     } else {
       this.hasHazards = true;
     }
+
+    if (this.floors.lost(ctx.world)) for (let i = 0; i < this.alive.length; i++) loseFooting(this.alive[i]!, w);
 
     this.grid.rebuild(this.alive);
     // The nearest few onto their bodies, and the rest off, before any of them is run this frame (stage 4b).

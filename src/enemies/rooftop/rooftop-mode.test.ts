@@ -197,6 +197,8 @@ function makeHarness() {
     live: [] as unknown[],
     wrecks: [] as unknown[],
     target: vi.fn(),
+    hitsWall: () => false,
+    strikes: () => {},
     groundUnder: () => 28,
     airburst: vi.fn(),
     callout: vi.fn(),

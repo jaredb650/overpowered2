@@ -32,7 +32,13 @@ export function createEngineUniforms() {
     opMoonColor: { value: new THREE.Color(0, 0, 0) },
     /** Least irradiance anywhere, so an unlit tunnel stays readable instead of going black. */
     opAmbientFloor: { value: new THREE.Vector3(...DEFAULT_AMBIENT_FLOOR) },
+    /** The same for world surfaces: a map may let its walls go darker than the people in front of them (`SceneLook`). */
+    opSurfaceFloor: { value: new THREE.Vector3(...DEFAULT_AMBIENT_FLOOR) },
     opTime: { value: 0 },
+    /** How much it has rained on the ground that lies in the rain (`SceneLook.rain`). */
+    opRain: { value: 1 },
+    /** Share of the sun's light that the open air scatters. Indoors it is always all of it (`SceneLook.sunAir`). */
+    opSunAir: { value: 0.22 },
     /** Finished fog, for patched transparent surfaces. rgb in-scatter, a transmittance. */
     opFogTex: { value: null as THREE.Texture | null },
     /** Size of the scene target in pixels. */

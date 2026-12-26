@@ -8,16 +8,19 @@ import { FACE, type Mat } from '../../kit/geo';
 import { wallFinishes } from '../../wallFinish';
 import type { Kit } from '../../kit/kit';
 import type { MapPlan, MapSpec } from '../spec';
-import { B, type Hole, type Rect, type Rgb, SKIN, T_IN, type WallLine } from './plan';
+import { B, type Hole, LV, type Rect, type Rgb, SKIN, T_IN, type WallLine } from './plan';
+import type { Stuff } from './frame';
+import { faceLooks, type Paint } from './wallLook';
 
 /** Off-white drywall and the outside cladding (night and daytime palettes). */
-export const DRYWALL: Rgb = [0.94, 0.885, 0.79];
-export const CLAD: Rgb = [0.3, 0.34, 0.4];
-export const CLAD_DAY: Rgb = [0.56, 0.61, 0.68];
-export const CEILING: Rgb = [0.74, 0.76, 0.78];
-export const WAINSCOT: Rgb = [0.095, 0.25, 0.29];
+export const DRYWALL: Rgb = [0.92, 0.86, 0.74];
+export const CLAD: Rgb = [0.9, 0.93, 1];
+export const CLAD_DAY: Rgb = [0.06, 0.08, 0.12];
+export const CEILING: Rgb = [0.36, 0.37, 0.37];
 const DADO = 1.05;
 const FLOORS = [0, 4.4] as const;
+/** A wall standing through a floor is a piece on each side of it. */
+const STOREYS = [LV.f2, LV.roof] as const;
 
 /** Pane widths a window hole is cut into, mullion to mullion. Breakable panes and the frames both use it. */
 export function paneSplit(h: Hole, most = 2.4): [number, number][] {
@@ -43,6 +46,14 @@ export function cut(r: Rect, holes: readonly Rect[]): Rect[] {
   }
   return out;
 }
+
+/** A length in even pieces no longer than `most`. */
+export function bays(from: number, to: number, most: number): [number, number][] {
+  const n = Math.max(1, Math.ceil((to - from) / most - 0.05));
+  return Array.from({ length: n }, (_, i) => [from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n]);
+}
+/** The largest bay of a floor or a wall: what falls in one piece. */
+const TILE = 4.8;
 
 export class Builder {
   readonly day: boolean;
@@ -83,13 +94,15 @@ export class Builder {
     g.tint(1);
   }
 
-  /** A slab from y0 to y1 over `r` with holes, one collider per piece. Its top is drawn only with `top`. */
-  slab(r: Rect, y0: number, y1: number, holes: readonly Rect[], under: Rgb, top?: { mat: Mat; tint: Rgb }, side: Mat = 'concreteDark'): void {
+  /** A slab from y0 to y1 over `r` with holes, one collider per bay. Its top is drawn only with `top`. */
+  slab(r: Rect, y0: number, y1: number, holes: readonly Rect[], under: Rgb, top?: { mat: Mat; tint: Rgb }, side: Mat = 'concreteDark', ceil: Mat = 'ceilTile', stuff: Stuff = 'floor'): void {
     const g = this.g;
     for (const p of cut(r, holes)) {
       const cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2, hx = (p.x1 - p.x0) / 2, hz = (p.z1 - p.z0) / 2, cy = (y0 + y1) / 2, hy = (y1 - y0) / 2;
-      this.k.collide(cx, cy, cz, hx, hy, hz, 'concrete');
-      g.use('plaster').tint(under[0], under[1], under[2]).slab(cx, cy, cz, hx, hy, hz, 3, FACE.ny);
+      this.k.structure(stuff, () => {
+        for (const [a, c] of bays(p.x0, p.x1, TILE)) for (const [d, e] of bays(p.z0, p.z1, TILE)) this.solid(a, y0, d, c, y1, e);
+      });
+      g.use(ceil).tint(under[0], under[1], under[2]).slab(cx, cy, cz, hx, hy, hz, 3, FACE.ny);
       g.use(side).tint(0.7).slab(cx, cy, cz, hx, hy, hz, 3, FACE.sides);
       if (top) g.use(top.mat).tint(top.tint[0], top.tint[1], top.tint[2]).slab(cx, cy, cz, hx, hy, hz, 3, FACE.py);
       g.tint(1);
@@ -100,7 +113,7 @@ export class Builder {
    * A wall, cut into strips at every hole's edge, each strip solid where no hole is. Inside walls are drywall both sides; an outside
    * wall is clad on its outer face. Doors and their frames go on the plan.
    */
-  wall(w: WallLine, outer = false, look: { mat: Mat; tint: Rgb } = { mat: 'plaster', tint: DRYWALL }): void {
+  wall(w: WallLine, outer = false, look: { mat: Mat; tint: Rgb } = { mat: 'wallPaint', tint: DRYWALL }, stuff: Stuff = outer ? 'facade' : 'partition'): void {
     const t = (w.t ?? T_IN) / 2;
     const alongX = w.axis === 'x';
     // Outward is away from the building's middle.
@@ -135,26 +148,34 @@ export class Builder {
       for (const [v0, v1] of spans) {
         if (v1 - v0 < 0.01) continue;
         const cy = (v0 + v1) / 2, hy = (v1 - v0) / 2, hu = (u1 - u0) / 2;
-        const collider = alongX
-          ? this.k.collide(um, cy, w.at, hu, hy, t + SKIN, 'concrete')
-          : this.k.collide(w.at, cy, um, t + SKIN, hy, hu, 'concrete');
-        const finish = look.mat === 'plaster' ? 'drywall' : look.mat === 'panel' ? 'metal' : 'concrete';
-        wallFinishes.set(collider, {
-          axis: alongX ? 'z' : 'x', center: w.at, half: t, padding: SKIN,
-          from: u0, to: u1, bottom: v0, top: v1,
-          positive: out > 0 ? 'metal' : finish, negative: out < 0 ? 'metal' : finish,
-        });
+        const finish = look.mat === 'wallPaint' ? 'drywall' : look.mat === 'panel' ? 'metal' : 'concrete';
+        // A piece for every bay and storey: what comes down on its own.
+        const rows = [v0, ...STOREYS.filter(y => y > v0 + 0.05 && y < v1 - 0.05), v1];
+        this.k.structure(stuff, () => {
+          for (let r = 0; r < rows.length - 1; r++) for (const [a, c] of bays(u0, u1, TILE)) {
+            const bottom = rows[r]!, top = rows[r + 1]!;
+            const collider = alongX
+              ? this.k.collide((a + c) / 2, (bottom + top) / 2, w.at, (c - a) / 2, (top - bottom) / 2, t + SKIN, 'concrete')
+              : this.k.collide(w.at, (bottom + top) / 2, (a + c) / 2, t + SKIN, (top - bottom) / 2, (c - a) / 2, 'concrete');
+            wallFinishes.set(collider, {
+              axis: alongX ? 'z' : 'x', center: w.at, half: t, padding: SKIN,
+              from: a, to: c, bottom, top,
+              positive: out > 0 ? 'metal' : finish, negative: out < 0 ? 'metal' : finish,
+            });
+          }
+        }, SKIN);
         const inFace = alongX ? (out > 0 ? FACE.nz : FACE.pz) : (out > 0 ? FACE.nx : FACE.px);
         const outFace = alongX ? (out > 0 ? FACE.pz : FACE.nz) : (out > 0 ? FACE.px : FACE.nx);
         const ends = FACE.py | FACE.ny | (alongX ? FACE.px | FACE.nx : FACE.pz | FACE.nz);
         const drawn = out ? inFace | ends : FACE.all;
         g.use(look.mat).tint(look.tint[0], look.tint[1], look.tint[2]);
-        if (alongX) g.slab(um, cy, w.at, hu, hy, t, 2.4, drawn);
-        else g.slab(w.at, cy, um, t, hy, hu, 2.4, drawn);
-        if (look.mat === 'plaster') this.dado(alongX, w.at, t, um, hu, v0, v1, out ? inFace : FACE.pz | FACE.nz | FACE.px | FACE.nx);
+        const rooms = look.mat === 'wallPaint';
+        if (alongX) g.slab(um, cy, w.at, hu, hy, t, 2.4, rooms ? ends : drawn);
+        else g.slab(w.at, cy, um, t, hy, hu, 2.4, rooms ? ends : drawn);
+        if (rooms) for (const side of out ? [-out] : [-1, 1]) this.face(w, side, t, u0, u1, v0, v1);
         if (out) {
           const clad = this.day ? CLAD_DAY : CLAD;
-          g.use('panel').tint(clad[0], clad[1], clad[2]);
+          g.use('cladding').tint(clad[0], clad[1], clad[2]);
           if (alongX) g.slab(um, cy, w.at, hu, hy, t, 3, outFace);
           else g.slab(w.at, cy, um, t, hy, hu, 3, outFace);
         }
@@ -166,25 +187,32 @@ export class Builder {
   }
 
   /**
-   * Two-tone drywall: a painted lower band, a rail on it and a dark skirting, on each face of a strip that reaches a floor. Strips
-   * stop at holes, so the band never crosses a doorway.
+   * One side of a strip, as the rooms it looks into have it (`wallLook.ts`): the wall, a band below it, a rail between and a dark
+   * skirting. Strips stop at holes, so the band never crosses a doorway.
    */
-  private dado(alongX: boolean, at: number, t: number, um: number, hu: number, v0: number, v1: number, faces: number): void {
-    const g = this.g;
-    for (const f of FLOORS) {
-      const a = Math.max(v0, f), top = Math.min(v1, f + DADO);
-      if (top - a < 0.05 || a > f + 0.01) continue;
-      const side = (y0: number, y1: number, d: number, mat: Mat, tint: Rgb) => {
-        g.use(mat).tint(tint[0], tint[1], tint[2]);
-        const cy = (y0 + y1) / 2, hy = (y1 - y0) / 2;
-        if (alongX) g.box(um, cy, at, hu, hy, t + d, faces & (FACE.pz | FACE.nz));
-        else g.box(at, cy, um, t + d, hy, hu, faces & (FACE.px | FACE.nx));
-      };
-      side(a, top, 0.004, 'plaster', WAINSCOT);
-      side(a, Math.min(top, a + 0.1), 0.012, 'steelDark', [0.18, 0.19, 0.21]);
-      if (top >= f + DADO - 0.01) side(top - 0.03, top + 0.03, 0.015, 'paintWhite', [0.95, 0.56, 0.19]);
-      g.tint(1);
+  private face(w: WallLine, side: number, t: number, u0: number, u1: number, v0: number, v1: number): void {
+    const g = this.g, alongX = w.axis === 'x';
+    const dir = alongX ? (side > 0 ? FACE.pz : FACE.nz) : (side > 0 ? FACE.px : FACE.nx);
+    for (const [i, f] of FLOORS.entries()) {
+      const a = Math.max(v0, i ? f : v0), b = Math.min(v1, FLOORS[i + 1] ?? v1);
+      if (b - a < 0.01) continue;
+      for (const l of faceLooks(w.axis, w.at, side, u0, u1, f)) {
+        const put = (y0: number, y1: number, d: number, p: Paint, extra = 0) => {
+          if (y1 - y0 < 0.01) return;
+          const um = (l.from + l.to) / 2, hu = (l.to - l.from) / 2, cy = (y0 + y1) / 2, hy = (y1 - y0) / 2;
+          g.use(p.mat).tint(p.tint[0], p.tint[1], p.tint[2]);
+          if (alongX) g.slab(um, cy, w.at, hu, hy, t + d, 2.4, dir | extra);
+          else g.slab(w.at, cy, um, t + d, hy, hu, 2.4, dir | extra);
+        };
+        const top = a <= f + 0.01 ? Math.min(b, f + DADO) : a;
+        put(top, b, 0, l.wall);
+        if (top - a < 0.05) continue;
+        put(a, top, 0.004, l.dado);
+        put(a, Math.min(top, a + 0.1), 0.012, { mat: 'steelDark', tint: [0.18, 0.19, 0.21] });
+        if (top >= f + DADO - 0.01) put(top - 0.024, top + 0.024, 0.017, { mat: 'paintWhite', tint: [0.5, 0.36, 0.13] }, FACE.py | FACE.ny);
+      }
     }
+    g.tint(1);
   }
 
   /** Jambs and a head round a hole; a door's floor plate and its place on the plan; a window's sill and mullions. */
@@ -223,8 +251,14 @@ export class Builder {
     this.g.tint(1);
     this.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w });
     if (out && y0 === 0) {
-      // A lit sign over an outside door, so the ways in read from the street.
-      put(h.at, y1 + 0.18, Math.min(0.5, h.w / 2), 0.07, d + 0.06, 'emissiveCyan');
+      // A bulkhead lamp over an outside door, so the ways in read from the street.
+      const g = this.g, off = w.at + out * (t + 0.07);
+      for (const [hu, hy, hd, mat, k] of [[0.3, 0.075, 0.07, 'steelDark', 0.3], [0.25, 0.045, 0.1, 'lampWarm', 0.8]] as const) {
+        g.use(mat).tint(k);
+        if (alongX) g.bevel(h.at, y1 + 0.19, off, hu, hy, hd, 0.015);
+        else g.bevel(off, y1 + 0.19, h.at, hd, hy, hu, 0.015);
+      }
+      g.tint(1);
     }
   }
 
@@ -246,7 +280,7 @@ export class Builder {
     k.pop();
     k.along(ax, y0, az, bx, y1, bz, len => {
       const deep = Math.abs(rise) + 0.6;
-      k.collide(len / 2, -deep / 2, 0, len / 2, deep / 2, w / 2, 'concrete');
+      k.structure('stair', () => k.collide(len / 2, -deep / 2, 0, len / 2, deep / 2, w / 2, 'concrete'));
     });
     // Solid sides down to the lower floor, so the wedge reads as concrete and not as a hovering plank.
     const nx = -(bz - az) / run, nz = (bx - ax) / run;

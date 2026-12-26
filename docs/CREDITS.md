@@ -12,6 +12,12 @@ walls: no text, logos or existing artwork. 39 pictures were generated: 34 kept, 
 or a mark too close to the frame's edge). They were cleaned, cropped, scaled and packed by `tools/craters/pack.py`; the
 sources stay out of git. `docs/notes/fx.md`, "Craters".
 
+## The Office's billboard poster (AI-generated)
+
+The AUNTIE poster on the hoarding over the Office's lane, `src/world/map/office/signs/auntie.webp`: the picture was generated with
+ChatGPT image generation (owner's choice, 2026-12-25), an original design with no people and no real brand. Its lettering is set in
+Jost (SIL Open Font Licence 1.1); only the picture ships, not the font. Every other sign on the Office map is drawn by the game.
+
 ## The Sump creature sounds
 
 The 198 mono takes in `public/audio/sfx/sump` use 29 source recordings generated with ElevenLabs Sound

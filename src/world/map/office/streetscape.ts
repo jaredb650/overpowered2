@@ -1,11 +1,14 @@
 /** The public side of the block. All the leaves, signs and shop fronts join the map's existing material batches. */
+import * as THREE from 'three';
 import { mulberry32 } from '../../../core/math';
-import { FACE } from '../../kit/geo';
-import type { SignName } from '../../kit/signs';
+import type { TreeSpec } from '../../trees';
+import { FACE, STREET } from '../../kit/geo';
 import { floorStencil, stencil } from '../../kit/stencil';
 import type { Builder } from './build';
 import { CROSSINGS, FOUNTAIN, SITE, STREET_Z, type Rgb } from './plan';
-import { sign } from './props';
+import { item, loose, P } from './props';
+import { plate, shopFront } from './signage';
+import { SHOPS } from './signs/art';
 
 const CREAM: Rgb = [0.97, 0.91, 0.78];
 const BRASS: Rgb = [0.86, 0.53, 0.17];
@@ -13,42 +16,59 @@ const SEA: Rgb = [0.034, 0.32, 0.33];
 const BRICK: Rgb = [0.64, 0.15, 0.06];
 const INK: Rgb = [0.12, 0.16, 0.2];
 
-/** An uneven skirt and crown per bough, with loose sprays of leaves breaking up the outline. */
-function tree(b: Builder, x: number, z: number, height: number, autumn: boolean): void {
-  const { g, k } = b;
+/**
+ * An uneven skirt and crown per bough, with loose sprays of leaves breaking up the outline. Trunk and boughs each get a bone, so
+ * they come apart (world/trees.ts, which counts on the order things are written in here).
+ */
+export function tree(b: Pick<Builder, 'g' | 'k' | 'spec'>, x: number, z: number, height: number, autumn: boolean): void {
+  const { g, k } = b, set = b.spec.furniture;
   // Keep the dressing independent of the seeded office layout and item order.
   const random = mulberry32(10007 * x + 97 * z);
   k.push(x, 0, z);
   g.use('steelDark').tint(0.45).box(0, 0.021, 0, 1.03, 0.02, 1.03);
   g.use('grate').tint(0.67).box(0, 0.044, 0, 0.955, 0.008, 0.955, FACE.py);
-  g.use('dirt').tint(0.43, 0.29, 0.18).cyl(0, 0.05, 0, 0, 0.078, 0, 0.49, 0.48, 10);
-  g.use('plywood').tint(0.46, 0.32, 0.24).cyl(0, 0, 0, 0.06, 2.45, 0, 0.195, 0.135, 8);
-  g.cyl(0.06, 2.4, 0, -0.26, height - 0.45, 0.12, 0.145, 0.044, 7);
-  k.collide(0, 1.67, 0, 0.17, 1.67, 0.17, 'concrete', false);
+  set.bone(k, () => k.geo.use('dirt').tint(0.43, 0.29, 0.18).cyl(0, 0.05, 0, 0, 0.078, 0, 0.49, 0.48, 10, false));
+  const trunk = set.bone(k, () => {
+    k.geo.use('plywood').tint(0.46, 0.32, 0.24).cyl(0, 0, 0, 0.06, 2.45, 0, 0.195, 0.135, 8, true, false);
+    k.geo.cyl(0.06, 2.4, 0, -0.26, height - 0.45, 0.12, 0.145, 0.044, 7, false);
+  });
+  const collider = k.collide(0, 1.67, 0, 0.17, 1.67, 0.17, 'concrete', false);
+  const boughs: TreeSpec['boughs'] = [], leaf = [0, 0, 0] as [number, number, number];
   for (let i = 0; i < 9; i++) {
     const angle = i * 2.4 + random() * 0.33;
     const rise = height - 1.66 + i * 0.21 + random() * 0.35;
     const spread = i < 6 ? 1.34 + random() * 0.54 : (8 - i) * 0.58;
     const cx = Math.cos(angle) * spread, cz = Math.sin(angle) * spread;
-    const tint: Rgb = autumn ? [0.92, 0.21 + random() * 0.29, 0.042] : [0.19 + random() * 0.16, 0.39 + random() * 0.18, 0.064];
+    const tint: Rgb = autumn ? [1, 0.3 + random() * 0.38, 0.05] : [0.19 + random() * 0.16, 0.39 + random() * 0.18, 0.064];
     const size = 1.05 + random() * 0.52;
-    g.use('plywood').tint(0.37, 0.24, 0.15);
-    g.cyl(0, 2.3 + i * 0.089, 0, cx * 0.72, rise - 0.83, cz * 0.65, 0.094, 0.052, 5, false, false);
-    g.cyl(cx * 0.72, rise - 0.83, cz * 0.65, cx, rise, cz, 0.054, 0.016, 5, false, false);
-    // The bottom of every spray starts at the twig. Rotate the sprays independently to fill out the canopy.
-    for (let j = 0; j < 22; j++) {
-      const reach = (0.68 + random() * 0.62) * size;
-      const yaw = j * 2.39996 + angle;
-      const lean = 0.45 + random() * 1.58;
-      const gain = 1.55 - 0.4 * lean + random() * 0.19;
-      k.push(cx, rise - 0.32, cz, yaw, 0, lean);
-      k.push(0, 0, 0, random() * Math.PI, (random() - 0.5) * 0.46);
-      g.use('foliage').tint(tint[0] * gain, tint[1] * gain, tint[2] * gain)
-        .quadRect(-reach * 0.63, 0, 0, reach * 0.63, reach * 1.34, 0, 0, 1, 1);
-      k.pop();
-      k.pop();
-    }
+    for (let a = 0; a < 3; a++) leaf[a]! += tint[a]! * 0.6 / 9;
+    const bone = set.bone(k, () => {
+      const g = k.geo;
+      g.use('plywood').tint(0.37, 0.24, 0.15);
+      g.cyl(0, 2.3 + i * 0.089, 0, cx * 0.72, rise - 0.83, cz * 0.65, 0.094, 0.052, 5, false, false);
+      g.cyl(cx * 0.72, rise - 0.83, cz * 0.65, cx, rise, cz, 0.054, 0.016, 5, false, false);
+      // The bottom of every spray starts at the twig. Rotate the sprays independently to fill out the canopy.
+      for (let j = 0; j < 22; j++) {
+        const reach = (0.68 + random() * 0.62) * size;
+        const yaw = j * 2.39996 + angle;
+        const lean = 0.45 + random() * 1.58;
+        const gain = 1.55 - 0.4 * lean + random() * 0.19;
+        k.push(cx, rise - 0.32, cz, yaw, 0, lean);
+        k.push(0, 0, 0, random() * Math.PI, (random() - 0.5) * 0.46);
+        g.use('foliage').tint(tint[0] * gain, tint[1] * gain, tint[2] * gain);
+        // Folded along the stalk, so that no spray is one flat card.
+        for (const s of [0, 1]) {
+          k.push(0, 0, 0, s ? 0.42 : -0.42);
+          g.quadRect(reach * 0.66 * (s - 1), 0, 0, reach * 0.66 * s, reach * 1.34, s / 2, 0, (s + 1) / 2, 1);
+          k.pop();
+        }
+        k.pop();
+        k.pop();
+      }
+    });
+    boughs.push({ bone, at: new THREE.Vector3(x, 2.3 + i * 0.089, z), tip: new THREE.Vector3(x + cx, rise, z + cz) });
   }
+  set.trees.push({ x, z, height, tint: leaf, collider, trunk, boughs });
   // Clusters of fallen leaves collect by the grates, out of the centre of the path.
   for (let i = 0; i < 48; i++) {
     const a = random() * Math.PI * 2, r = 1.16 + random() ** 2 * 2.92;
@@ -63,8 +83,8 @@ function tree(b: Builder, x: number, z: number, height: number, autumn: boolean)
 function promenade(b: Builder): void {
   const { g, k } = b;
   // Keep the fountain approaches open, with a pair of planted walks flanking the pool.
-  for (const x of [-48, -27, -6, 16, 30, 53, 67]) tree(b, x, 40, 5.2 + Math.cos(x) * 0.48, x === -27 || x === 16 || x === 53);
-  for (const x of [-39, -16, 25, 47, 66]) tree(b, x, 25, 5.75 + 0.63 * Math.sin(x), x === -16 || x === 47);
+  for (const x of [-48, -27, -6, 16, 30, 53, 67]) b.g.own(STREET, () => tree(b, x, 40, 5.2 + Math.cos(x) * 0.48, x === -27 || x === 16 || x === 53));
+  for (const x of [-39, -16, 25, 47, 66]) b.g.own(STREET, () => tree(b, x, 25, 5.75 + 0.63 * Math.sin(x), x === -16 || x === 47));
   const { x, z } = FOUNTAIN;
   for (const r of [7.6, 7.92]) {
     g.use('paintWhite').tint(...SEA).lathe([r, 0.014, r - 0.13, 0.014], x, 0, z, 88);
@@ -76,13 +96,14 @@ function promenade(b: Builder): void {
   }
   for (const tx of [-27, -6, 16, 30, 53]) {
     // Narrow seats at the tree grates, recessed legs and separate slats.
-    for (const dx of [-1.09, 1.09]) g.use('steelDark').tint(...INK).box(tx + dx, 0.224, 38.58, 0.083, 0.224, 0.28);
-    for (let j = 0; j < 5; j++) {
-      g.use('plywood').tint(0.85, 0.56, 0.28).box(tx, 0.47, 38.32 + 0.129 * j, 1.43, 0.044, 0.055);
-    }
+    item(b, tx, 0, 38.58, 0, () => {
+      const legs = [-1.09, 1.09].map(dx => P(b, { stuff: 'metal', solid: true }, () => b.g.use('steelDark').tint(...INK).box(dx, 0.224, 0, 0.083, 0.224, 0.28)));
+      for (let j = 0; j < 5; j++) P(b, { stuff: 'wood', on: legs, need: 2, solid: true }, () => b.g.use('plywood').tint(0.85, 0.56, 0.28).box(0, 0.47, -0.26 + 0.129 * j, 1.43, 0.044, 0.055));
+      b.g.tint(1);
+    }, { thin: true });
   }
-  for (const x of [-62, -42, -19, 23, 41, 59]) {
-    k.push(x, 0, 35.5);
+  for (const x of [-62, -42, -19, 23, 41, 59]) item(b, x, 0, 35.5, 0, () => P(b, { stuff: 'metal', hp: 150, solid: true, paper: 5 }, () => {
+    const g = b.g;
     g.use('steelDark').tint(...INK).cyl(0, 0.02, 0, 0, 0.98, 0, 0.28, 0.32, 12);
     for (let i = 0; i < 12; i++) {
       k.push(0, 0, 0, i * Math.PI / 6);
@@ -91,16 +112,15 @@ function promenade(b: Builder): void {
     }
     g.use('steel').tint(0.68).lathe([0.349, 0.92, 0.31, 1.02, 0.177, 1.02], 0, 0, 0, 12);
     k.collide(0, 0.5, 0, 0.26, 0.5, 0.26, 'metal', false);
-    k.pop();
-  }
+    g.tint(1);
+  }));
   g.tint(1);
 }
 
 /** Narrow retail units below the office blocks. The shop windows share a column grid. */
 function shops(b: Builder): void {
   const { g, k } = b;
-  const names: SignName[] = ['RECORDS', 'NOODLES', 'THE GALLERY', 'SUPPLY', 'TRANSIT', 'NOODLES', 'PRINT ROOM', 'THE GALLERY', 'RETRAINING', 'RECORDS'];
-  for (let i = 0; i < names.length; i++) {
+  for (let i = 0; i < SHOPS.length; i++) {
     const x = SITE.x0 + 8 + 14 * i;
     const color = [SEA, BRICK, INK, BRASS][i % 4]!;
     k.push(x, 0, SITE.z1 - 0.12, Math.PI);
@@ -121,13 +141,12 @@ function shops(b: Builder): void {
     g.use('steelDark').tint(...INK).box(0, 3.87, 0.22, 5.7, 0.88, 0.21);
     for (let j = 0; j < 20; j++) {
       k.push((j - 9.5) * 0.55, 3.18, 0.97, 0, 0, 0.33);
-      g.use('paintWhite').tint(...(i % 3 && j % 2 ? CREAM : color)).box(0, 0, 0, 0.275, 0.043, 0.84);
+      g.use('paintWhite').tint(...(i % 3 && j % 2 ? CREAM : color)).box(0, 0, 0, 0.275, 0.043, 0.84, j === 0 ? FACE.all - FACE.px : j === 19 ? FACE.all - FACE.nx : FACE.all - FACE.px - FACE.nx);
       k.pop();
     }
     g.use('paintWhite').tint(...color).box(0, 2.84, 1.76, 5.49, 0.111, 0.052);
     g.tint(1);
-    sign(b, 0, 4.04, 0.46, 0, names[i]!, 4);
-    for (const side of [-1, 1]) g.use('emissiveDim').box(side * 3.86, 4.05, 0.453, 1.37, 0.026, 0.025);
+    shopFront(b, i);
     // One climbable canopy per shop, set back from the moving traffic.
     k.push(0, 3.18, 0.97, 0, 0, 0.33);
     k.collide(0, 0, 0, 5.5, 0.043, 0.84, 'metal', false);
@@ -179,18 +198,20 @@ function serviceGate(b: Builder, x: number, z: number, yaw: number, number: numb
   g.use('paintWhite').tint(...accent).box(0, 5.19, 0.32, 5.73, 0.68, 0.05);
   g.use('emissiveDim').box(0, 4.232, 0.81, 3.66, 0.033, 0.05);
   g.tint(1);
-  sign(b, 0, 5.2, 0.392, 0, number > 0 && number < 5 ? 'LOADING' : 'TRANSIT', 3.9);
+  plate(b, 0, 5.2, 0.375, 0, `gate-${(number + 9) % 10}`);
   k.noClimb(() => k.collide(0, 2.95, 0.2, 5.75, 2.95, 0.2, 'concrete', false));
   // The mast stands just outside the drive. Its cantilever throws light back across the entrance.
   // Keep the eastern alley and western yard landing circles free of masts.
   const offset = [1, 5, 6, 7, 9].includes(number) ? 4.16 : -4.16;
-  g.use('steelDark').tint(0.8).cyl(offset, 0, apron, offset, 6, apron, 0.132, 0.089, 8);
-  g.box(offset * 0.64, 6, apron, 1.59, 0.077, 0.083);
-  g.use('steel').tint(0.62).box(offset * 0.35, 5.88, apron, 0.69, 0.11, 0.29);
-  g.use('emissiveWhite').box(offset * 0.35, 5.75, apron, 0.56, 0.021, 0.21, FACE.ny);
-  g.use('paintWhite').tint(...BRASS).cyl(offset, 0.06, apron, offset, 1.08, apron, 0.19, 0.16, 8);
-  k.collide(offset, 3, apron, 0.16, 3, 0.16, 'metal', false);
-  k.light(offset * 0.35, 5.18, apron, 0xffefda, b.day ? 86 : 62, 21);
+  k.unit('post', () => {
+    k.collide(offset, 3, apron, 0.16, 3, 0.16, 'metal', false);
+    g.use('steelDark').tint(0.8).cyl(offset, 0, apron, offset, 6, apron, 0.132, 0.089, 8);
+    g.box(offset * 0.64, 6, apron, 1.59, 0.077, 0.083);
+    g.use('steel').tint(0.62).box(offset * 0.35, 5.88, apron, 0.69, 0.11, 0.29);
+    g.use('paintWhite').tint(...BRASS).cyl(offset, 0.06, apron, offset, 1.08, apron, 0.19, 0.16, 8);
+  });
+  loose(b, offset, 5.75, apron, 0, { stuff: 'lamp', hp: 30 }, () => b.g.use('panelLit').box(offset * -0.65, 0, 0, 0.56, 0.021, 0.21, FACE.ny));
+  k.light(offset * 0.35, 5.18, apron, 0xffefda, b.day ? 50 : 34, 21);
   g.tint(1);
   k.pop();
 }
@@ -214,7 +235,7 @@ function yards(b: Builder): void {
       g.use('paintWhite').tint(...BRASS).box(t, 0.01, -36.3, 1.42, 0.003, 0.055, FACE.py);
     }
     g.tint(1);
-    sign(b, x, 3.55, -41.77, 0, 'RECORDS', 3.65);
+    plate(b, x, 3.55, -41.86, 0, 'archive', { stand: 0.05 });
     if (b.day) k.light(x, 4.4, -37, 0xffedce, 26, 17);
   }
   // A covered wall light over the eastern service entrance under the skybridge approach.
@@ -223,9 +244,9 @@ function yards(b: Builder): void {
     g.box(39.86, 3.93, z, 0.24, 0.08, 0.074);
   }
   g.use('steelDark').tint(...INK).box(39.61, 3.28, 14.2, 0.17, 0.13, 1.09);
-  g.use('emissiveWhite').box(39.43, 3.23, 14.2, 0.025, 0.061, 0.97);
+  g.use('panelLit').box(39.43, 3.23, 14.2, 0.025, 0.061, 0.97);
   g.tint(1);
-  k.light(37.6, 2.99, 14.2, 0xeaf4ff, 33, 14);
+  k.light(37.6, 2.99, 14.2, 0xffe9c8, 20, 14);
 }
 
 export function streetscape(b: Builder): void {

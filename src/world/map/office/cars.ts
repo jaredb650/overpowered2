@@ -1,16 +1,32 @@
-import { FACE, type Mat } from '../../kit/geo';
+import { type Bucket, FACE, type Mat, STREET } from '../../kit/geo';
 import type { Builder } from './build';
 import type { Rgb } from './plan';
 
 type Profile = [height: number, rear: number, nose: number, halfWidth: number, bevel: number];
 const CHROME: Rgb = [0.89, 0.94, 0.99];
-const GLASS: Rgb = [0.1, 0.19, 0.29];
+const GLASS: Rgb = [0.035, 0.06, 0.09];
 
-/** A four-door saloon or estate. The long axis points down local +X. */
+/**
+ * A four-door saloon or estate. The long axis points down local +X. Its triangles go into the map's merged meshes like anything
+ * else, and are noted in `spec.cars`: world/cars.ts takes them out again when the car is first hit, and gives it its colliders.
+ */
 export function car(b: Builder, x: number, y: number, z: number, yaw: number, paint: Rgb, estate = false): void {
+  const { g } = b, was = new Map<Bucket, [number, number]>();
+  for (const q of g.buckets.values()) was.set(q, [q.nv, q.ni]);
+  let glass: [number, number] = [0, 0];
+  // STREET: no part of the building, whatever floor it stands on.
+  g.own(STREET, () => { glass = draw(b, x, y, z, yaw, paint, estate); });
+  const runs = [...g.buckets.values()].filter(q => q.ni > (was.get(q)?.[1] ?? 0)).map(q => {
+    const [, i0] = was.get(q) ?? [0, 0];
+    return { bucket: q, mat: q.mat, first: q.idx[i0]!, count: q.ni - i0, glass: q.mat === 'carPaint' ? [glass[0] - i0, glass[1] - i0] as const : null };
+  });
+  b.spec.cars.push({ x, y, z, yaw, paint, estate, top: (estate ? 1.49 : 1.4) + 0.055, runs });
+}
+
+function draw(b: Builder, x: number, y: number, z: number, yaw: number, paint: Rgb, estate: boolean): [number, number] {
   const { k, g } = b;
   k.push(x, y, z, yaw);
-  const body = () => g.use('paintWhite').tint(...paint);
+  const body = () => g.use('carPaint').tint(...paint);
   const ring = ([h, a, c, w, r]: Profile) => [
     [a + r, h, w], [c - r, h, w], [c, h, w - r], [c, h, r - w],
     [c - r, h, -w], [a + r, h, -w], [a, h, r - w], [a, h, w - r],
@@ -33,16 +49,19 @@ export function car(b: Builder, x: number, y: number, z: number, yaw: number, pa
   const roof: Profile = [estate ? 1.49 : 1.4, estate ? -1.84 : -1.04, 0.47, 0.694, 0.095];
   const lid: Profile = [roof[0] + 0.055, roof[1] + 0.07, 0.38, 0.625, 0.07];
   shell('rubber', CHROME, [0.18, -2.07, 2.04, 0.82, 0.17], skirt);
-  shell('paintWhite', paint, skirt, [0.49, -2.21, 2.21, 0.933, 0.14], waist, sill);
-  shell('steel', GLASS, sill, roof);
-  shell('paintWhite', paint, roof, lid);
+  shell('carPaint', paint, skirt, [0.49, -2.21, 2.21, 0.933, 0.14], waist, sill);
+  const painted = () => { let n = 0; for (const q of g.buckets.values()) if (q.mat === 'carPaint') n = q.ni; return n; };
+  const glass: [number, number] = [painted(), 0];
+  shell('carPaint', GLASS, sill, roof);
+  glass[1] = painted();
+  shell('carPaint', paint, roof, lid);
   const cap = ring(lid);
   for (let i = 1; i < 7; i++) g.tri(...cap[0], ...cap[i]!, ...cap[i + 1]!);
   g.use('rubber').tint(1).box(0, 0.22, 0, 2, 0.04, 0.78, FACE.ny);
   for (const s of [-1, 1]) {
     // A, B and C pillars. Dark window reveals and a chrome belt below the glazing.
     const pillar = (a: number, c: number, width: number, color: Rgb) => {
-      g.use('paintWhite').tint(...color);
+      g.use('carPaint').tint(...color);
       g.quad(a - s * width, 0.92, s * 0.842, a + s * width, 0.92, s * 0.842,
         c + s * width, roof[0], s * 0.707, c - s * width, roof[0], s * 0.707);
     };
@@ -77,9 +96,11 @@ export function car(b: Builder, x: number, y: number, z: number, yaw: number, pa
   g.use('rubber').tint(1).box(2.184, 0.673, 0, 0.034, 0.112, 0.32);
   for (let i = -2; i <= 2; i++) g.use('steel').tint(0.56).box(2.221, 0.679 + i * 0.037, 0, 0.004, 0.005, 0.295);
   g.tint(1);
-  k.collide(0, 0.54, 0, 2.2, 0.37, 0.92, 'metal');
-  k.collide(estate ? -0.52 : -0.24, (lid[0] + 0.9) / 2, 0, estate ? 1.36 : 1.1, (lid[0] - 0.9) / 2, 0.745, 'glass');
+  // Shade and light only: the colliders go up after the nav sample (world/cars.ts), because a car can leave.
+  k.vox.fillBox(g.m, 0, 0.54, 0, 2.2, 0.37, 0.92);
+  k.vox.fillBox(g.m, estate ? -0.52 : -0.24, (lid[0] + 0.9) / 2, 0, estate ? 1.36 : 1.1, (lid[0] - 0.9) / 2, 0.745);
   k.pop();
+  return glass;
 }
 
 function wheel(b: Builder, x: number, side: number): void {

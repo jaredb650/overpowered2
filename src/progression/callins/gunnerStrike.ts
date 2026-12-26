@@ -32,7 +32,7 @@ const WIND_DOWN = 5;
 /** The crew says so once for this many bursts that land, and no more. */
 const HITS_PER_CALL = 5;
 /** A helicopter shot down: it spins as it falls, and the blast where it lands is a big rocket's. */
-const CRASH: CrashPlan = { gravity: 11, spin: 4.5, spinUp: 3, pitchRate: 0.5, pitch: 0.5, belly: 1.2, radius: 9, damage: 420, wreck: 9, scale: 1.3 };
+export const CRASH: CrashPlan = { gravity: 11, spin: 4.5, spinUp: 3, pitchRate: 0.5, pitch: 0.5, belly: 1.2, radius: 9, damage: 420, wreck: 9, scale: 1.3, size: 'chopper' };
 
 /** Co-op: seconds a copy flies on along its last heading when its caller goes quiet, and after how long it is taken for gone. */
 const COAST = 0.4;

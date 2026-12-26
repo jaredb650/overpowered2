@@ -13,6 +13,8 @@ const OCCUPANCY_BUDGET_S = 3;
 /** Minimum coarse voxel count before spinning up multiple worker threads pays off. */
 const MULTI_WORKER_MIN_VOXELS = 40_000;
 const MAX_BAKE_WORKERS = 6;
+/** Workers a second bake may use while the game is being played. */
+const RELIGHT_WORKERS = 3;
 
 const yieldToBrowser = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
@@ -143,6 +145,9 @@ export interface BakeStats {
  */
 export class LightVolume {
   stats: BakeStats | null = null;
+  private last: LightVolumeBakeInput | null = null;
+  private relighting: Promise<void> | null = null;
+  private again = false;
   /** The sky colours the bake integrates. Linear irradiance-scale radiance. */
   skyZenith: [number, number, number] = [0.05, 0.068, 0.108];
   skyHorizon: [number, number, number] = [0.135, 0.175, 0.225];
@@ -183,7 +188,19 @@ export class LightVolume {
     e.opVol3.value = texture3D(data[3], nx, ny, nz, THREE.UnsignedByteType);
   }
 
-  async bake(input: LightVolumeBakeInput): Promise<void> {
+  /** Bakes again with the same world and its lights as they are now (a lamp shot out). Calls during a bake make one more after it. */
+  relight(): Promise<void> {
+    if (!this.last) return Promise.resolve();
+    if (this.relighting) { this.again = true; return this.relighting; }
+    return this.relighting = (async () => {
+      try {
+        do { this.again = false; await this.bake(this.last!, RELIGHT_WORKERS); } while (this.again);
+      } finally { this.relighting = null; }
+    })();
+  }
+
+  async bake(input: LightVolumeBakeInput, most = MAX_BAKE_WORKERS): Promise<void> {
+    this.last = input;
     const { bounds, lights, isSolid, voxelGrid } = input;
     const size = bounds.getSize(new THREE.Vector3());
     const target = input.voxelSize ?? DEFAULT_CELL;
@@ -244,13 +261,16 @@ export class LightVolume {
       skyZenith: this.skyZenith, skyHorizon: this.skyHorizon, bounce: this.bounce,
     };
     const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
-    const workerCount = nx * ny * nz >= MULTI_WORKER_MIN_VOXELS ? Math.min(MAX_BAKE_WORKERS, Math.max(2, cores)) : 1;
+    const workerCount = nx * ny * nz >= MULTI_WORKER_MIN_VOXELS ? Math.min(most, Math.max(2, cores)) : 1;
     const result = workerCount > 1
       ? await runMultiWorkerBake(job, workerCount)
       : await runSingleWorkerBake(job);
     const t2 = performance.now();
+    // Another map was loaded meanwhile.
+    if (this.last !== input) return;
 
     this.engine.opAmbientFloor.value.set(...(input.ambientFloor ?? DEFAULT_AMBIENT_FLOOR));
+    this.engine.opSurfaceFloor.value.set(...(input.surfaceFloor ?? input.ambientFloor ?? DEFAULT_AMBIENT_FLOOR));
     this.assign(result.textures, nx, ny, nz);
     this.engine.opVolOrigin.value.copy(bounds.min);
     this.engine.opVolInvSize.value.set(1 / size.x, 1 / size.y, 1 / size.z);

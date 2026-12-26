@@ -20,7 +20,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type MuzzleSource, type PlayerDamage, type RayHit } from '../../core/contracts';
 import type { VehicleKind } from '../../campaign/types';
 import { hullFlags, hullHealth } from './types';
-import type { EnemyInstance, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
+import type { CrashHit, EnemyInstance, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand, randomInCone, wrapAngle } from '../../core/math';
 import type { GoreRegion } from '../../characters/rig';
 import type { ModelMaterials } from '../../progression/modelkit';
@@ -199,6 +199,8 @@ export class DriveableVehicle {
   private roadkillTimer = 0;
   private ramVehicleCooldown = 0;
   private wallCrashCooldown = 0;
+  /** Its velocity before this frame's step: a crash has already taken it off by the time it is known. */
+  private readonly inbound = new THREE.Vector3();
   private smokeTimer = 0;
   private dustTimer = 0;
   private crashAudioCooldown = 0;
@@ -1151,6 +1153,7 @@ export class DriveableVehicle {
       // completely abandoned airborne aircraft spiral and crash under gravity!).
       const driveActive = occupied && this._seatIndex === 0;
       const ownHandle = this.collider?.handle;
+      this.inbound.copy(this.phys.velocity);
       stepVehiclePhysics(this.def, this.phys, this.inputScratch, dt, this.ctx.world, this.ctx.physics, driveActive, ownHandle, occupied);
 
       // Boost ignition whoosh on rising edge! (Non-positional when occupied so 3P sounds identical to 1P!)
@@ -2686,6 +2689,9 @@ export class DriveableVehicle {
       if (occupied) this.ctx.camera?.addTrauma?.(clamp(impact * 0.011, 0.16, 0.55));
       this.absorbDamage(dmg, undefined, isCatastrophicJetDive, 'crash', false);
       if (!this.alive) return;
+      // It came through that, and the wall it hit less well.
+      const hit = this.crashHit(0.5);
+      if (hit) this.ctx.world?.objects?.crash?.(hit, `${this.def.id}_wreck`);
     }
 
     // 4. Ramming LIVE enemy trucks, humvees, tanks & choppers — heavily favors the player (no bounce-spam self-destruction)!
@@ -3143,6 +3149,13 @@ export class DriveableVehicle {
     this.engineAudio.stopAll();
   }
 
+  /** An aircraft that struck something: what the building there takes of it. Undefined for anything that drives or was not moving. */
+  private crashHit(force: number): CrashHit | undefined {
+    const { category } = this.def, { phys } = this;
+    if ((category !== 'jet' && category !== 'helicopter') || this.inbound.lengthSq() < 36) return undefined;
+    return { point: (phys.hasCrashPoint ? phys.crashPoint : phys.position).clone(), velocity: this.inbound.clone(), size: category === 'jet' ? 'plane' : 'chopper', force };
+  }
+
   private explodeAndDestroy(kamikaze = false): void {
     if (!this.alive) return;
     this.alive = false;
@@ -3166,6 +3179,7 @@ export class DriveableVehicle {
       team: 'player',
       selfDamage: 0,
       scale: kamikaze ? 2.0 : 1.5,
+      crash: this.crashHit(1),
     });
     this.ctx.audio?.play('veh_destroyed', wasOccupied ? { volume: 1 } : { position: pos, volume: 1 });
     this.dispose();

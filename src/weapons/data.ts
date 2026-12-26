@@ -6,7 +6,7 @@
  * Feel.shake converts them to camera trauma.
  */
 import { PILEDRIVER_RELOAD as PD } from './piledriver';
-import { THERMOBARIC_SPEED, type AmmoLoad, type ExplosionKind, type MuzzleKind, type MuzzlePattern, type SurfaceKind, type TracerKind } from '../core/contracts';
+import { THERMOBARIC_SPEED, type AmmoLoad, type ExplosionKind, type Finish, type ImpactSurface, type MuzzleKind, type MuzzlePattern, type SurfaceKind, type TracerKind } from '../core/contracts';
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { Ellipse } from '../core/math';
 import type { FanSpec } from './fan';
@@ -227,6 +227,8 @@ export interface WeaponDef {
   shell?: { readonly speed: number; readonly bossDamage?: number };
   /** Optional damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
+  /** Rechambered to 12 mm or more, so its rounds break walls like a .50's (world/destructionMaterials.ts). */
+  bigBore?: boolean;
   /** White phosphorus rockets fitted: every rocket is a WP cloud round while it is (`rocketWp`). */
   wp?: boolean;
   /** Thermobaric rockets fitted: every rocket is one while it is (TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
@@ -1970,6 +1972,26 @@ export const SURFACE_SOUND: Record<SurfaceKind, string> = {
   concrete: 'impact_concrete', metal: 'impact_metal', grate: 'impact_grate', dirt: 'impact_dirt', glass: 'impact_glass',
   flesh: 'impact_flesh', armor: 'impact_armor', energy: 'impact_energy', lava: 'impact_lava',
 };
+
+/**
+ * How a finish sounds: the nearest recorded material (`as`, the `impact_<round>_<material>` packs and SURFACE_SOUND), pitched, with a
+ * second sound over it where one gives it away. `as` is also what its dust and its far side count as.
+ */
+export const FINISH: Record<Finish, { as: 'concrete' | 'metal' | 'dirt'; pack?: 'wood'; pitch: number; volume: number; also?: string; alsoPitch?: number }> = {
+  wood: { as: 'dirt', pack: 'wood', pitch: 1, volume: 1 },
+  drywall: { as: 'concrete', pitch: 1, volume: 1 },
+  stone: { as: 'concrete', pitch: 1.12, volume: 1 },
+  plaster: { as: 'concrete', pitch: 0.86, volume: 0.9 },
+  carpet: { as: 'dirt', pitch: 0.8, volume: 0.7 },
+  sheet: { as: 'metal', pitch: 0.8, volume: 0.95 },
+  electronics: { as: 'metal', pitch: 1.45, volume: 0.7, also: 'electric_zap', alsoPitch: 1.6 },
+  paper: { as: 'dirt', pitch: 1.5, volume: 0.75 },
+  upholstery: { as: 'dirt', pitch: 0.66, volume: 0.8 },
+  car: { as: 'metal', pitch: 0.66, volume: 1.05 },
+};
+
+/** The plain surface under a finish. */
+export const under = (s: ImpactSurface): SurfaceKind => (s in FINISH ? FINISH[s as Finish].as : (s as SurfaceKind));
 
 /** Hit-stop by event, seconds of frozen world. Tiny on purpose: 30 ms reads as a punch, 100 ms as a stumble. */
 export const HIT_STOP = {

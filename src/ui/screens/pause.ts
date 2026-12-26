@@ -28,6 +28,7 @@ export class PauseScreen implements Screen {
   private armedAt = -Infinity;
   private checkpoint: ReturnType<typeof menuButton> | null = null;
 
+  private readonly rebuild = menuButton('Reset destruction', () => this.hud.resetDestruction());
   private readonly skip = menuButton('Skip this drill', () => this.training?.()?.skip());
   private quit = menuButton('Quit to menu', () => this.leave());
 
@@ -45,8 +46,10 @@ export class PauseScreen implements Screen {
       menuButton('Mech loadout', () => this.hud.screens.show('frame')),
       ...(MISSION_ID ? [this.checkpoint = menuButton('Restart from checkpoint', () => this.hud.restartCheckpoint())] : []),
       ...(MISSION_ID === 'retraining' ? [] : [this.restart]),
+      this.rebuild,
       this.quit,
     ];
+    this.rebuild.el.dataset.caption = 'The premises are returned to their approved condition. Personnel are not.';
     const hint = span('pz-hint');
     this.stats = div('stats');
     this.el = div('scr scr-pause',
@@ -71,6 +74,8 @@ export class PauseScreen implements Screen {
     const coop = this.isCoop();
     this.title.textContent = coop ? 'Co-op menu · world live' : 'Paused';
     this.restart.el.style.display = coop ? 'none' : '';
+    const whole = !this.hud.canResetDestruction;
+    this.rebuild.el.style.display = whole ? 'none' : '';
     // A guest has no checkpoint to restart: the mission is the host's. The host's sends the whole team back.
     const guest = coop && !this.isCoopHost();
     if (this.checkpoint) {
@@ -79,7 +84,7 @@ export class PauseScreen implements Screen {
     }
     this.armedAt = -Infinity;
     this.label();
-    nav.set(this.items.filter(i => (!coop || i !== this.restart) && !(guest && i === this.checkpoint)));
+    nav.set(this.items.filter(i => (!coop || i !== this.restart) && !(guest && i === this.checkpoint) && !(whole && i === this.rebuild)));
     nav.back = () => this.hud.resume(false);
     nav.left = nav.right = null;
     this.hintShown.set(false);

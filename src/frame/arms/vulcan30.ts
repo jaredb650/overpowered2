@@ -337,7 +337,8 @@ export class Vulcan30ArmGun implements FrameArmGun {
     const ejectSign = u.side === 'left' ? -1 : 1;
     _v.set(-_bore.z, 0, _bore.x).multiplyScalar(ejectSign * 2.4);
     _v.y = rand(1.4, 2.8);
-    fx.shellCasing(_blastPos.copy(_muzzle).addScaledVector(_bore, -1.35), _v, 'cannon');
+    // Out of the receiver's front collar, 2 m behind the mouth.
+    fx.shellCasing(_blastPos.copy(_muzzle).addScaledVector(_bore, -1.97), _v, 'cannon');
 
     u.arm.recoil(VULCAN30.armRecoil);
     if (u.recoilMult > 0) {

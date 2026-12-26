@@ -172,6 +172,8 @@ const browser = await chromium.launch({
   args: [
     ...gpuArgs,
     '--autoplay-policy=no-user-gesture-required',
+    // OP2_UNCAPPED=1: frames as fast as they come, to compare the cost of two builds that both hold 60.
+    ...(process.env.OP2_UNCAPPED ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []),
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
   ],
 });

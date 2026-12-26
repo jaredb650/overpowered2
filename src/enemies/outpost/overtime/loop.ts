@@ -31,7 +31,7 @@ import { soldierOf, type Soldier } from '../soldier';
 import { setSquadCap } from '../squad';
 import type { OutpostSquad } from '../squad';
 import { composeOvertimeRound, type OtSquad, type OtWave, type Seat } from './compose';
-import { approachFrom, marksFor, pickMark } from './marks';
+import { approachFrom, marksFor, pickMark, stands } from './marks';
 import { OvertimeMachines } from './machines';
 import {
   ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, ITEM9_CHANCE, MINI_BOSS_CLEAR_BONUS, OT_MAX_ALIVE, overtimeRound, statWave,
@@ -490,10 +490,14 @@ export class OvertimeLoop {
     return n;
   }
 
-  /** Marks with an arrival still on them (a transport with men aboard or on the ropes, men still coming down): a hard no. */
+  /** Marks with an arrival still on them (a transport with men aboard or on the ropes, men still coming down), or with no floor left: a hard no. */
   private busyMarks(): Set<string> {
     const busy = new Set<string>();
     for (const a of this.air) if (a.mark) busy.add(a.mark);
+    if (this.marks && this.ctx.world.lostFloors) {
+      for (const m of this.marks.hover) if (!stands(m, this.ctx.world)) busy.add(m.id);
+      for (const m of this.marks.drop) if (!stands(m, this.ctx.world)) busy.add(m.id);
+    }
     return busy;
   }
 

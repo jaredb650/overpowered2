@@ -491,6 +491,7 @@ export class Outpost {
     listenForWorldSounds(this);
     const { events } = ctx;
     events.on('enemy:killed', k => this.onKilled(k));
+    events.on('world:coverGone', c => { for (const q of this.squads) q.coverBroke(c.position); });
     events.on('enemy:hit', h => this.onHit(h.enemy, h.damage, h.result));
     events.on('enemy:severed', s => this.onSevered(s.enemy));
     this.elite.init();
@@ -929,6 +930,13 @@ export class Outpost {
     this.executions.update();
     this.captives.update(dt);
     this.routesLeft = ROUTES_PER_FRAME;
+    if (this.mapReady && this.cover.keepUp(w.ctx.world.nav as unknown as NavGrid)) {
+      for (const s of this.soldiers) {
+        if (s.spot && !this.cover.spots.includes(s.spot)) s.leaveCover();
+        // A way over a floor that has gone: he stalls at once and asks for another.
+        if (!s.route.done) { s.progressAt = now; s.progressFrom.copy(s.e.position); }
+      }
+    }
     if (!this.guest()) this.grenadeResponse.update(this);
 
     const otRoom = this.overtimeActive && this.platoon.graph.built ? this.platoon.graph.roomAt(w.player.position) : null;

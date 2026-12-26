@@ -455,9 +455,15 @@ export class EnemyChopper extends Vehicle {
     // Nose down in a dive, and held near level in a drop, so each reads as what it is.
     const nose = this.fate === 'diving' ? clamp(this.fallSpeed * 0.03, 0, 0.7) : 0.12;
     _fwd.set(Math.sin(this.yaw) * Math.cos(nose), -Math.sin(nose), Math.cos(this.yaw) * Math.cos(nose));
+    if (sys.hitsWall(this, _pos, this.drift, this.fallSpeed, dt)) {
+      rig.frame.fly(_pos, _fwd, this.dropRoll);
+      this.position.copy(_pos);
+      return this.destroy(this.source, _pos);
+    }
     const ground = sys.groundUnder(_pos, root.position.y, BELLY);
     rig.frame.fly(_pos, _fwd, this.dropRoll);
     if (_pos.y - BELLY > ground) return;
+    sys.strikes(this, _p.copy(_pos).setY(ground), this.drift, this.fallSpeed);
     _pos.y = ground + BELLY;
     this.position.copy(_pos);
     this.destroy(this.source, _pos);
@@ -515,7 +521,9 @@ export class EnemyChopper extends Vehicle {
     this.retired = true;
     this.teardown();
     if (this.crashResolver) {
+      _p.copy(this.position);
       this.crashResolver(this.position, this.position);
+      if (!_p.equals(this.position)) this.landing?.point.copy(this.position).setY(this.position.y - BELLY);
     }
     const wreck = sys.wreckGunship(this, rig.tail.visible);
     // One of them gets out of what is left, sometimes.

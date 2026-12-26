@@ -11,8 +11,11 @@ import { DevFlags } from '../core/devflags';
 
 /** Rapier group word: memberships in the high 16 bits, filter in the low 16 bits. */
 export const groups = (membership: number, filter: number): number => ((membership & 0xffff) << 16) | (filter & 0xffff);
-/** Filter word for a query that should hit everything in `mask`. With CG.Air in it, the invisible containment is not met. */
-const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : 0xffff, mask);
+/**
+ * Filter word for a query that should hit everything in `mask`. With CG.Air in it, the invisible containment is not met. With CG.Sturdy,
+ * or CG.Barrier (the player's own movement), slight things that stop only rounds are not.
+ */
+const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : mask & (CG.Sturdy | CG.Barrier) ? 0xffff & ~CG.Sturdy : 0xffff, mask);
 
 /** A body with this as its userData is thrown by whoever owns it, from `radialListeners`. radialImpulse skips it. */
 export const OWN_BLAST = { ownBlast: true };
@@ -36,6 +39,22 @@ const MAX_BLAST_SPEED = 16;
  * as fast as if a rocket had hit it.
  */
 const DEBRIS_SPEED = 0.2;
+
+/**
+ * Rapier's wrapper looks through every collider on the map for each body that goes: 0.8 ms apiece on the Office, and a crash or a
+ * collapse retires dozens in a frame. Only the body's own colliders can have gone with it, so only those are let go.
+ */
+function quickRemoval(world: RAPIER.World): void {
+  const { colliders } = world, remove = world.removeRigidBody.bind(world), all = colliders.unmapRemovedColliders.bind(colliders);
+  const own: number[] = [], mine = () => { for (const handle of own) colliders.unmap(handle); };
+  world.removeRigidBody = body => {
+    if (!body.isValid()) return;
+    own.length = 0;
+    for (let i = body.numColliders(); i-- > 0;) own.push(body.collider(i).handle);
+    colliders.unmapRemovedColliders = mine;
+    try { remove(body); } finally { colliders.unmapRemovedColliders = all; }
+  };
+}
 
 export class Physics implements PhysicsSystem {
   readonly R = RAPIER;
@@ -80,6 +99,7 @@ export class Physics implements PhysicsSystem {
     const p = new Physics();
     p.world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
     p.world.numSolverIterations = 4;
+    quickRemoval(p.world);
     p.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
     return p;
   }

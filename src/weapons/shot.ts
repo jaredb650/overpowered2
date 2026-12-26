@@ -26,6 +26,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   const explosive = m.explosiveRounds;
   s.damage = explosive ? damage * TUNING.hellfireRounds.damageMult : damage;
   s.source = def.id;
+  s.wallSource = def.bigBore ? '50cal' : undefined;
   s.team = 'player';
   s.maxDistance = undefined;
   s.tracer = m.tracer ?? def.tracer;

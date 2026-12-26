@@ -40,6 +40,7 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _pad = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
 const _rayHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _fallDamage: DamageInfo = {
   amount: 0,
@@ -344,6 +345,16 @@ function tryJumpUp(e: Enemy, w: AiWorld, dir: THREE.Vector3): boolean {
   e.char.anim.play('leap');
   leapTo(e, _q, clamp(0.45 + rise * 0.07, 0.45, 0.9), 1);
   return true;
+}
+
+/** Lets him fall when there is nothing under his feet any more: standing still, he would never have looked. */
+export function loseFooting(e: Enemy, w: AiWorld): void {
+  if (e.airborne || e.pinned || e.carried) return;
+  _p.copy(e.position).y += 0.6;
+  if (w.ctx.physics.raycastInto(_p, DOWN, 0.6 + STEP_DOWN, CG.World, _rayHit)) return;
+  e.airborne = true;
+  e.verticalSpeed = 0;
+  e.groundSampleAt.set(1e9, 1e9);
 }
 
 export function updateMovement(e: Enemy, w: AiWorld, dt: number, alive: readonly Enemy[]): void {

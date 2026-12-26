@@ -574,6 +574,29 @@ average, 16.8 worst, either build.
 
 
 
+## Finishes, dust in the air, paper and water (2026-12-25)
+
+**A round is answered by what it hits, not only by its collider.** `Objects.finishAt(collider, point)` looks at the thing hit, then the
+wall's facing, then the floor, and gives one of the finishes in `FINISH` (`src/weapons/data.ts`): stone, plaster, drywall, wood, carpet, sheet,
+electronics, paper, upholstery, car. Each has its row in `recipes/impacts.ts` and `slugImpact.ts` and a sound made from the surface sounds
+already there, pitched and levelled. No new sound files. Damage and penetration still use the plain surface (`under()`).
+
+| Finish | Particles | Sound |
+|---|---|---|
+| Stone | pale jet, angular chips, a few sparks | concrete, +12 % pitch |
+| Plaster | wide soft dust, crumbs | concrete, -14 % |
+| Carpet | short tufts, no spark | dirt, -20 % |
+| Sheet metal | sparks, paint flakes, little dust | metal, -20 % |
+| Electronics | blue-white sparks, plastic | metal, +45 %, and a zap |
+| Paper | torn scraps | dirt, +50 % |
+| Upholstery | stuffing that floats | dirt, -34 % |
+| Car | long sparks and paint | metal, -34 % |
+
+**Haze** (`recipes/air.ts`, `fx.haze`): broken plaster leaves a thin veil that hangs 6.5 s. 3, 6, 10 or 14 in the world by graphics
+level, 2 within 1.7 m, alpha 0.065: three veils deep still let four fifths of a man through. **Water** (`fx.water`): the jet or rain of a holed
+pipe, 230 to 270 drops a second, at most 26 a frame. **Paper** (`layers/paper.ts`, `recipes/paper.ts`): sheets and cushion tufts that flutter,
+rock and settle in one instanced draw; the oldest goes first.
+
 ## The hard kick's impact burst (2026-12-06)
 
 `recipes/kickBurst.ts`, `fx.kickBurst(point, dir, speed)`: a really hard kick landing on a man (which kicks:

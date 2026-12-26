@@ -351,6 +351,7 @@ export class EnemyDoorGunner extends Vehicle {
     this.position.z += this.drift.z * dt;
     this.position.y -= this.fallSpeed * dt;
 
+    if (sys.hitsWall(this, this.position, this.drift, this.fallSpeed, dt)) return this.destroy(this.source, _pos.copy(this.position));
     const killY = sys.ctx.world.objects?.killY;
     const ground = sys.groundUnder(this.position, this.position.y + this.fallSpeed * dt, BELLY);
     const hitRoof = killY == null ? this.position.y - BELLY <= ground : ground > killY && this.position.y - BELLY <= ground;
@@ -358,7 +359,11 @@ export class EnemyDoorGunner extends Vehicle {
     if (!hitRoof && !fellIntoChasm) return;
 
     _pos.copy(this.position);
-    if (hitRoof) _pos.y = ground + BELLY;
+    if (hitRoof) {
+      _pos.y = ground;
+      sys.strikes(this, _pos, this.drift, this.fallSpeed);
+      _pos.y = ground + BELLY;
+    }
     this.destroy(this.source, _pos);
   }
 

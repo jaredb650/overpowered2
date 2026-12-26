@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { EngineUniforms } from './engine';
 
+/** Drawn into the static shadow map and nowhere else. */
+export const SHADOW_ONLY_LAYER = 9;
 const LIGHT_DEPTH = 900;
 const DYNAMIC_HALF = 34;
 
@@ -38,7 +40,9 @@ export class MoonShadows {
   private bounds = new THREE.Box3(new THREE.Vector3(-170, -10, -170), new THREE.Vector3(170, 60, 170));
   private staticDirty = false;
 
-  constructor(private readonly engine: EngineUniforms) {}
+  constructor(private readonly engine: EngineUniforms) {
+    this.staticCamera.layers.enable(SHADOW_ONLY_LAYER);
+  }
 
   /** Static shadow map as a comparison sampler, for the fog march. */
   get staticTexture(): THREE.DepthTexture | null {

@@ -1,11 +1,15 @@
 /** Everything the authored map declares besides static geometry. Filled in by the zone files, read by World. */
 import * as THREE from 'three';
-import type { DestructionTier, FireWindSpec, MapZone, SpawnPoint } from '../../core/contracts';
+import type { FacingSpec } from '../facing';
+import { FurnitureSet } from '../furniture';
+import type { DestructionTier, Finish, FireWindSpec, MapZone, SpawnPoint } from '../../core/contracts';
 import type { EmplacementSpec } from '../../vehicles/emplacement';
+import type { CarSpec } from '../carSkin';
 import type { Debris } from '../debris';
 import type { DestructionManager, StructuralClusterSpec } from '../destruction';
 import { Geo } from '../kit/geo';
 import type { DesignatedLink } from '../nav';
+import type { StructuralMember } from '../structuralSkin';
 import { SHACK, STALL, WALL, type StructureSpec, type WallStyle } from '../structures';
 import { LEVEL } from './layout';
 
@@ -128,6 +132,9 @@ export interface Scenery {
   dispose(): void;
 }
 
+/** A stretch of floor at height `y` with a finish of its own. */
+export interface FloorFinish { x0: number; x1: number; z0: number; z1: number; y: number; finish: Finish }
+
 export class MapSpec {
   scenery?: (ctx: import('../../core/contracts').Ctx, material: (mat: import('../kit/geo').Mat) => THREE.Material, destruction: DestructionManager) => Scenery;
   debrisProfiles?: Debris['profiles'];
@@ -160,8 +167,24 @@ export class MapSpec {
   readonly structures: StructureSpec[] = [];
   /** Multi-node physics-enabled destructible structures attached after the nav sample: see src/world/destruction.ts. */
   readonly destructionClusters: StructuralClusterSpec[] = [];
+  /** A building whose own merged geometry and colliders come apart (src/world/structuralSkin.ts). `fittings` are its other colliders. */
+  frame: {
+    cluster: Omit<StructuralClusterSpec, 'nodes' | 'skin'>;
+    members: readonly StructuralMember[];
+    fittings: readonly { collider: StructuralMember['collider']; half: THREE.Vector3; unit: number }[];
+    /** The member of each of the kit's units. */
+    units: ReadonlyMap<number, number>;
+  } | null = null;
   /** Props that break, spark and explode: world/breakables.ts. They go up after the nav sample, as walls do. */
   readonly breakables: BreakableSpec[] = [];
+  /** Flat faces that chip and break away under fire: world/facing.ts. */
+  readonly facings: FacingSpec[] = [];
+  /** Floors that take a round their own way (carpet). */
+  readonly floors: FloorFinish[] = [];
+  /** Parked cars that can be shot to pieces (world/cars.ts). */
+  readonly cars: CarSpec[] = [];
+  /** Fixed things that come apart (world/furniture.ts). */
+  readonly furniture = new FurnitureSet();
   /** Optional fragile set-piece dressing kept in its own scene group so scripted events (like the Annex nuke) can vaporize it cleanly. */
   fragile: Geo | null = null;
   /** Atmospheric wind and surface dryness profile for the systemic world fire simulation. */

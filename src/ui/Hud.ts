@@ -187,6 +187,7 @@ export class Hud implements HudSystem {
   private touchAt = -Infinity;
   private touchTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly touchHint: HTMLElement;
+  private readonly curtain = div('curtain', span('touch-t', 'Restoring the premises'));
 
   constructor(private readonly ctx: Ctx) {
     // The renderer already resolved the stored preset or the first-run fallback.
@@ -322,7 +323,7 @@ export class Hud implements HudSystem {
     this.screens.show('loading');
     this.touchHint = div('touch-hint', span('touch-t', 'Click or press any key to resume'), span('touch-s', 'Esc: pause menu'));
     this.touchHint.style.display = 'none';
-    this.root.append(this.touchHint);
+    this.root.append(this.touchHint, this.curtain);
 
     addEventListener('resize', this.onResize);
     // Capture so the key that dismisses touchHint (e.g. Space, W, Escape) never leaks into Input on frame 1.
@@ -686,6 +687,30 @@ export class Hud implements HudSystem {
     }
     this.requestLock('resume', fromGesture);
     return true;
+  }
+
+  /**
+   * There are buildings here to put back, and they are this player's alone: what breaks is not shared in co-op yet, and a
+   * mission breaks some of its own on the way.
+   */
+  get canResetDestruction(): boolean {
+    const { coop, pvp, world } = this.ctx;
+    return !coop && !pvp?.active && !MISSION_ID && world.restorable === true;
+  }
+
+  /** "Reset destruction": the map as it was built and the run as it is. One long frame, behind a curtain. */
+  resetDestruction(): void {
+    if (!this.canResetDestruction) return;
+    const { style } = this.curtain;
+    style.transition = 'none';
+    style.opacity = '1';
+    this.resume(true);
+    // The curtain has to be on the screen before the frame that takes the time.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      this.ctx.world.restore!();
+      style.transition = 'opacity .6s .1s';
+      style.opacity = '0';
+    }));
   }
 
   /** The menu goes and the run waits for a click or a key (see `touching`). */

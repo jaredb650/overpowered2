@@ -6,6 +6,7 @@ const PREP = /* glsl */ `
 uniform sampler2D tDepth;
 uniform vec2 uProj;
 uniform vec2 uFullSize;
+uniform bool uPlanar;
 in vec2 vUv;
 out vec4 outColor;
 float linear(float d) { return d >= 1.0 ? 30000.0 : -uProj.y / (d * 2.0 - 1.0 + uProj.x) * -1.0; }
@@ -20,6 +21,12 @@ void main() {
   // upsample always finds a sample on the right side of an edge.
   bool odd = (((p.x >> 1) ^ (p.y >> 1)) & 1) == 1;
   float m = odd ? max(max(a, b), max(c, d)) : min(min(a, b), min(c, d));
+  if (uPlanar) {
+    // Depth is linear in screen space, so on one surface the mean of four is its exact depth at this texel's centre. Min and max
+    // would lift every other texel off a wall seen at a glance, which reads as stripes of occlusion.
+    float n = linear(min(min(a, b), min(c, d))), f = linear(max(max(a, b), max(c, d)));
+    if (f - n < n * 0.05) m = (a + b + c + d) * 0.25;
+  }
   outColor = vec4(linear(m), 0.0, 0.0, 1.0);
 }`;
 
@@ -151,12 +158,14 @@ export class Gtao {
   private raw!: THREE.WebGLRenderTarget;
   private blurTmp!: THREE.WebGLRenderTarget;
   private blurred!: THREE.WebGLRenderTarget;
-  private readonly prep = new FullscreenPass(PREP, { tDepth: { value: null }, uProj: { value: new THREE.Vector2() }, uFullSize: { value: new THREE.Vector2() } });
+  private readonly prep = new FullscreenPass(PREP, { tDepth: { value: null }, uProj: { value: new THREE.Vector2() }, uFullSize: { value: new THREE.Vector2() }, uPlanar: { value: false } });
   private readonly aoCache = new Map<string, FullscreenPass>();
   private ao: FullscreenPass | null = null;
   private readonly blurH = new FullscreenPass(BLUR_1D, { tAo: { value: null }, uLast: { value: new THREE.Vector2() } }, { AXIS_X: 1, AXIS_Y: 0 });
   private readonly blurV = new FullscreenPass(BLUR_1D, { tAo: { value: null }, uLast: { value: new THREE.Vector2() } }, { AXIS_X: 0, AXIS_Y: 1 });
   radius = 1.6;
+  /** Smooth occlusion on surfaces seen at a glance (`SceneLook`). Off on the other maps, whose pictures must not move. */
+  planar = false;
   private width = 1;
   private height = 1;
   private readonly scale = new THREE.Vector2(1, 1);
@@ -219,6 +228,7 @@ export class Gtao {
     const e = camera.projectionMatrix.elements;
     const p = this.prep.uniforms;
     p.tDepth!.value = depth;
+    p.uPlanar!.value = this.planar;
     (p.uProj!.value as THREE.Vector2).set(e[10]!, e[14]!);
     this.prep.render(renderer, this.depth);
   }

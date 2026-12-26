@@ -3,12 +3,16 @@
  * coordinates; a prop's `yaw` turns its front (local +z) from south (0) through east (pi / 2).
  */
 import { FACE } from '../../kit/geo';
+import { plume } from '../../kit/plume';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
+import { binders, bookcase, bottle, deskLamp, paperStack, pigeonholes, tube } from './dressing';
+import { authorFacings } from './facings';
 import { lobbyDetails, wayfinding } from './finishes';
-import { Builder } from './build';
-import { acUnit, cabinets, ceiling, clock, counter, panel, pod, reception, roundTable, shelves, sign, sofa, table, tall, turnstile } from './props';
-import { CEIL, LV, ROOMS, type Room } from './plan';
+import { Builder, paneSplit } from './build';
+import { acUnit, blind, cabinets, ceiling, clock, counter, loose, panel, pod, reception, roundTable, shelves, sofa, sprinkler, table, tall, turnstile } from './props';
+import { indoorSigns, print } from './signage';
+import { CEIL, LV, OUTER, ROOMS, T_OUT, type Rgb, type Room } from './plan';
 
 const N = 0, S = Math.PI, E = Math.PI / 2, W = -Math.PI / 2;
 const NO_CEILING = /stair|lift|server/;
@@ -27,12 +31,38 @@ function lights(b: Builder): void {
     const ceil = r.floor === 'g' ? CEIL.g : CEIL.f2;
     if (r.lux <= 0) continue;
     const lamps = lampsOf(r);
-    const lux = b.day ? Math.round(r.lux * 1.12) : r.lux;
+    // By day the windows do some of the work, and what is on is warmer.
+    const lux = b.day ? Math.round(r.lux * 0.8) : r.lux;
     for (const [x, z] of lamps) {
-      b.k.light(x, ceil - 1, z, r.light, lux, Math.max(9, Math.min(15, Math.max((r.x1 - r.x0) / Math.max(1, Math.round((r.x1 - r.x0) / 8)), (r.z1 - r.z0) / Math.max(1, Math.round((r.z1 - r.z0) / 8))) * 1.3)));
+      b.k.light(x, ceil - 1.5, z, b.day && r.lux === 20 ? 0xffeedb : r.light, lux, Math.max(9, Math.min(15, Math.max((r.x1 - r.x0) / Math.max(1, Math.round((r.x1 - r.x0) / 8)), (r.z1 - r.z0) / Math.max(1, Math.round((r.z1 - r.z0) / 8))) * 1.3)));
     }
-    if (!NO_CEILING.test(r.id)) ceiling(b, r.x0 + 0.15, r.z0 + 0.15, r.x1 - 0.15, r.z1 - 0.15, ceil, lamps);
-    else if (!/server/.test(r.id)) for (const [x, z] of lamps) b.k.lampBar(x, ceil - 0.2, z, 0, 1.2, 'white', 0, 0);
+    if (!NO_CEILING.test(r.id)) ceiling(b, r.x0 + 0.15, r.z0 + 0.15, r.x1 - 0.15, r.z1 - 0.15, ceil, lamps, /break/.test(r.id) ? 'lampWarm' : 'panelLit');
+    else if (!/server/.test(r.id)) for (const [x, z] of lamps) tube(b, x, ceil - 0.2, z, 0, 1.2, 'panelLit', [0.22, 0.2, 0.18]);
+  }
+}
+
+/** Blinds over the windows upstairs, none drawn to quite the same height, all clear of a man's eyes. */
+function blinds(b: Builder): void {
+  for (const w of OUTER) for (const h of w.holes) {
+    if (h.kind !== 'pane' || (h.y0 ?? 0) < LV.f2) continue;
+    const inside = -Math.sign(w.at), at = w.at + inside * (T_OUT / 2 + 0.045), yaw = w.axis === 'x' ? (inside > 0 ? N : S) : inside > 0 ? E : W;
+    paneSplit(h).forEach(([u0, u1], i) => {
+      const u = (u0 + u1) / 2, drop = 0.52 + 0.34 * Math.abs(Math.sin(u * 7.3 + w.at + i * 2.1));
+      blind(b, w.axis === 'x' ? u : at, h.y1 + 0.03, w.axis === 'x' ? at : u, yaw, u1 - u0, drop);
+    });
+  }
+}
+
+/** Sprinkler heads between the ceiling lamps of the big rooms and the corridors. */
+function sprinklers(b: Builder): void {
+  for (const r of ROOMS) {
+    if (!/open|lobby|corridor|cubicles|break|exec|meeting|records/.test(r.id)) continue;
+    const y = r.floor === 'g' ? CEIL.g : CEIL.f2, w = r.x1 - r.x0, d = r.z1 - r.z0, nx = Math.max(1, Math.floor(w / 7.5)), nz = Math.max(1, Math.floor(d / 7.5));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      // The middle of a tile that has no lamp: lamps sit on every other row.
+      const x = 0.6 + 1.2 * Math.round((r.x0 + ((i + 0.5) / nx) * w - 0.6) / 1.2), z = 0.6 + 1.2 * Math.round((r.z0 + ((j + 0.5) / nz) * d - 0.6) / 1.2);
+      if (!(r.id === 'refinery-lobby' && x > 1 && x < 9 && z > 2 && z < 14)) sprinkler(b, x, y - 0.002, z);
+    }
   }
 }
 
@@ -41,21 +71,28 @@ function lights(b: Builder): void {
 // -------------------------------------------------------------------------------------------------
 
 function whiteboard(b: Builder, x: number, y: number, z: number, yaw: number): void {
-  panel(b, x, y, z, yaw, 2.2, 1.18, [0.96, 0.98, 0.98]);
-  b.k.push(x, y, z, yaw);
-  const g = b.g;
-  g.use('steel').box(0, -0.59, 0.06, 1.07, 0.018, 0.062);
-  for (let i = 0; i < 4; i++) {
-    const u = i * 0.52 - 0.79;
-    g.use('paintWhite').tint(0.12, 0.29, 0.33).box(u, 0.43, 0.032, 0.15, 0.02, 0.003);
-    for (let j = 0; j <= i; j++) {
-      g.use('plaster').tint(0.95, j % 2 ? 0.5 : 0.78, j % 2 ? 0.33 : 0.24);
-      g.box(u - 0.09 + j % 2 * 0.17, 0.19 - (j >> 1) * 0.18, 0.036, 0.07, 0.07, 0.006);
-    }
-    g.use('paintWhite').tint(0.09, 0.25, 0.5).box(u, -0.555, 0.08, 0.064, 0.014, 0.014);
-  }
-  g.tint(1);
-  b.k.pop();
+  panel(b, x, y, z, yaw, 2.2, 1.18, [0.96, 0.98, 0.98], true, board => {
+    const g = b.g, part = b.spec.furniture;
+    part.part({ stuff: 'metal', hp: 30, on: board, need: 2, light: true }, () => {
+      g.use('steel').box(0, -0.59, 0.06, 1.07, 0.018, 0.062);
+      for (let i = 0; i < 4; i++) g.use('paintWhite').tint(0.09, 0.25, 0.5).box(i * 0.52 - 0.79, -0.555, 0.08, 0.064, 0.014, 0.014);
+    });
+    for (let i = 0; i < 4; i++) part.part({ stuff: 'paper', hp: 10, on: [board[Math.min(2, Math.floor((i * 0.52 + 0.31) / 0.734))]!], light: true, paper: 2 }, () => {
+      const u = i * 0.52 - 0.79;
+      g.use('paintWhite').tint(0.12, 0.29, 0.33).box(u, 0.43, 0.032, 0.15, 0.02, 0.003);
+      for (let j = 0; j <= i; j++) {
+        g.use('plaster').tint(0.95, j % 2 ? 0.5 : 0.78, j % 2 ? 0.33 : 0.24);
+        g.box(u - 0.09 + j % 2 * 0.17, 0.19 - (j >> 1) * 0.18, 0.036, 0.07, 0.07, 0.006);
+      }
+    });
+    g.tint(1);
+  });
+}
+
+/** A lit screen on a wall panel, given the panel's pieces. */
+function screen(b: Builder, on: number[], fn: () => void): void {
+  b.spec.furniture.part({ stuff: 'lamp', hp: 16, on, need: 2 }, fn);
+  b.g.tint(1);
 }
 
 function server(b: Builder, s: MapSpec): void {
@@ -68,28 +105,44 @@ function server(b: Builder, s: MapSpec): void {
   // Cable trays over the rows.
   g.use('grate').tint(0.6);
   for (const z of [-14.5, -10]) g.box(-22, 3.3, z, 5, 0.04, 0.3, FACE.py | FACE.ny);
-  g.use('emissiveCyan').tint(0.5);
+  g.use('neonTeal').tint(0.5);
   for (const z of [-15.3, -13.7, -10.8, -9.2]) g.box(-22, 3.95, z, 4.6, 0.01, 0.02, FACE.ny);
   g.tint(1);
   if (b.day) {
     for (const x of [-25, -21, -17]) {
-      b.k.lampBar(x, CEIL.g - 0.2, -12.2, 0, 1.6, 'white', 0, 0);
+      tube(b, x, CEIL.g - 0.2, -12.2, 0, 1.6, 'panelLit');
     }
-    b.k.light(-24.5, 3.0, -12.2, 0xd4ebff, 42, 13);
-    b.k.light(-18.5, 3.0, -12.2, 0xd4ebff, 42, 13);
-    b.k.light(-22, 3.0, -7.8, 0xd4ebff, 36, 12);
-    b.k.light(-22, 3.0, -16.4, 0xc8e2ff, 34, 11);
-    b.k.light(-15.6, 2.8, -8.2, 0x8cc8ff, 26, 10);
+    b.k.light(-24.5, 3.0, -12.2, 0xd4ebff, 16, 13);
+    b.k.light(-18.5, 3.0, -12.2, 0xd4ebff, 16, 13);
+    b.k.light(-22, 3.0, -7.8, 0xd4ebff, 13, 12);
+    b.k.light(-22, 3.0, -16.4, 0xc8e2ff, 12, 11);
+    b.k.light(-15.6, 2.8, -8.2, 0x8cc8ff, 10, 10);
   } else {
-    b.k.light(-22, 2.4, -12.2, 0x2f8dff, 22, 10);
-    b.k.light(-15.8, 2.6, -8, 0x2f8dff, 14, 8);
-    b.k.light(-22, 2.4, -16.4, 0xff2a24, 8, 6);
+    b.k.light(-20.5, 2.9, -11.4, 0x9fe6ea, 26, 12);
+    b.k.light(-17.5, 3, -7.4, 0xa8e8ea, 22, 10);
+    b.k.light(-23, 3, -7.4, 0x8fdce4, 14, 9);
+    b.k.light(-26.4, 2.4, -7.9, 0xff4a30, 9, 6);
   }
+  // Cold air spills from under the racks.
+  for (const [x, z] of [[-26, -8.4], [-24.4, -8.8], [-22.6, -8.6], [-20.7, -8.9], [-18.8, -8.7], [-16.8, -9]] as const) plume(b.k, x, 0.05, z, { smoke: 0.62, rise: 0.8, pale: 1.9, cover: 0.15 });
   s.breakable('extinguisher', -14.35, 1, -8.2, W);
-  sign(b, -18, 3.25, -5.8, N, 'SERVER ROOM', 1.6);
+  // Patch leads hang from the trays, and a loom of them runs down the wall by the door.
+  const lead = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, sag: number, r: number, tint: Rgb, bow = 0) => {
+    g.use('rubber').tint(...tint);
+    const at = (t: number) => [x0 + (x1 - x0) * t + bow * Math.sin(t * 9), y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t] as const;
+    for (let i = 0; i < 12; i++) g.cyl(...at(i / 12), ...at((i + 1) / 12), r, r, 5, false, false);
+  };
+  const inks: Rgb[] = [[0.3, 0.3, 0.32], [0.1, 0.32, 0.5], [0.5, 0.12, 0.08], [0.45, 0.36, 0.12]];
+  for (let i = 0; i < 26; i++) {
+    const row = i % 2 ? -10 : -14.5, x = -26.6 + (i >> 1) * 0.76;
+    lead(x, 3.28, row + (i % 3 - 1) * 0.12, x + 0.3 * Math.sin(i * 1.7), 2.02, row + (row > -12 ? -0.3 : 0.3), 0.1 + 0.08 * (i % 3), 0.011, inks[i % 4]!);
+  }
+  for (let i = 0; i < 7; i++) lead(-19.9 - i * 0.05, 3.9, -6.2, -20.6 - i * 0.16, 0.08 + 0.02 * i, -6.28 - 0.05 * (i % 3), -0.04 * i, 0.014, inks[i % 4]!, 0.05 + 0.03 * (i % 4));
+  g.use('steelDark').tint(0.5).box(-20.35, 1.75, -6.24, 0.5, 0.05, 0.06);
+  g.tint(1);
 }
 
-function copy(b: Builder, s: MapSpec, y: number, room: 'COPY ROOM' | 'PRINT ROOM'): void {
+function copy(b: Builder, s: MapSpec, y: number): void {
   s.breakable('copier', -12.6, y, -17.1, N);
   s.breakable('copier', -5.6, y, -17.1, N);
   if (y > 0) s.breakable('copier', -12.6, y, -8.8, E);
@@ -97,14 +150,12 @@ function copy(b: Builder, s: MapSpec, y: number, room: 'COPY ROOM' | 'PRINT ROOM
   table(b, -8.5, y, -11.5, E, 2.4, 1);
   for (const [x, z] of [[-6.6, -7.2], [-13.4, -7.2]] as const) b.box('plaster', [0.2, 0.36, 0.6], x - 0.3, y, z - 0.3, x + 0.3, y + 0.7, z + 0.3, 0.03);
   s.breakable('extinguisher', -4.35, y + 1, -7.4, W);
-  sign(b, -9, y + 3.25, -5.8, N, room, 1.6);
   whiteboard(b, -4.19, y + 1.8, -9, W);
 }
 
 function supply(b: Builder): void {
   for (let z = -16.6; z <= -8.2; z += 2.1) shelves(b, 6.2, 0, z, E, 2, 2.4, 0.5);
   for (let z = -16.6; z <= -12.3; z += 2.1) shelves(b, 13.8, 0, z, W, 2, 2.4, 0.5);
-  sign(b, 10, 3.25, -5.8, N, 'SUPPLY', 1.2);
 }
 
 function corridor(b: Builder, s: MapSpec, y: number): void {
@@ -112,9 +163,11 @@ function corridor(b: Builder, s: MapSpec, y: number): void {
   s.breakable('cooler', -13, y, -2.5, S);
   s.breakable('plant', -27.3, y, -5.3, N);
   whiteboard(b, -16.8, y + 1.7, -2.18, S);
-  sign(b, y ? 0.6 : -2.1, y + 3.25, -5.8, N, 'STAIRS', 1.2);
-  sign(b, 4, y + 3.35, -5.8, N, 'THE LIFT IS UNDER REVIEW', 2.4);
-  sign(b, -6, y + 2.6, -2.18, S, y > 0 ? 'MORALE IS MONITORED' : 'COMPLIANCE IS MANDATORY', 2.2);
+  // The cooling plant's cold air, at the end nobody walks to.
+  if (!b.day && !y) {
+    for (const [x, z] of [[8.2, -4.4], [9.6, -3.6], [11, -4.4], [12.3, -3.6], [13.4, -4.2]] as const) plume(b.k, x, 0.2, z, { smoke: 1.5, rise: 2.4, pale: 3.8, cover: 0.24 });
+    b.k.light(11, 2.7, -4, 0xe4f2f6, 26, 6);
+  }
   clock(b, 8, y + 3, -5.8, N);
 }
 
@@ -134,6 +187,8 @@ function breakRoom(b: Builder, s: MapSpec): void {
   tall(b, -14.6, 0, 0.6, W, 0.9, 2, [0.86, 0.86, 0.84]);
   s.breakable('vending', -14.62, 0, 6.6, W);
   s.breakable('vending', -14.62, 0, 9.4, W);
+  b.k.light(-15.9, 2, 8, 0xbfd2ff, 14, 7);
+  for (const z of [6.6, 9.4]) b.k.light(-15.6, 0.9, z, 0xff5a4a, 6, 3.5);
   s.breakable('cooler', -26.8, 0, 17.3, S);
   for (const [x, z] of [[-23.5, 5], [-18.5, 5], [-23.5, 12], [-18.5, 12]] as const) {
     roundTable(b, x, 0, z);
@@ -147,11 +202,7 @@ function breakRoom(b: Builder, s: MapSpec): void {
   for (const x of [-22.6, -21, -19.4]) s.breakable('chair', x, 0, 9.4, S);
   s.breakable('plant', -15, 0, 17, N);
   s.breakable('plant', -27.1, 0, 11, N);
-  sign(b, -21, 3.25, -1.82, N, 'BREAK ROOM', 1.6);
-  sign(b, -21, 3.25, -2.18, S, 'BREAK ROOM', 1.6);
-  panel(b, -14.18, 2.4, 8, W, 1.6, 0.9, [0.08, 0.1, 0.12]);
-  b.g.use('emissiveCyan').tint(0.4).box(-14.21, 2.4, 8, 0.004, 0.4, 0.74, FACE.nx);
-  b.g.tint(1);
+
   s.breakable('extinguisher', -14.35, 1, 1.4, W);
 }
 
@@ -162,13 +213,11 @@ function records(b: Builder, s: MapSpec): void {
   table(b, -9, 0, 3, N, 2.2, 1);
   s.breakable('chair', -9.6, 0, 3.9, S);
   s.breakable('monitor', -9, 0.77, 2.8, N);
-  sign(b, -9, 3.25, -2.18, S, 'RECORDS', 1.4);
+  for (const [x, z, h] of [[-13.5, 0.2, 0.9], [-13.45, 0.8, 0.6], [-13.5, 5.2, 1], [-4.5, 5.4, 0.8], [-4.5, 6, 1.05], [-4.9, 5.7, 0.4]] as const) paperStack(b, x, 0, z, 0.08, h);
 }
 
 function waiting(b: Builder, s: MapSpec): void {
   for (const z of [10.6, 15.8]) for (let x = -12.6; x <= -5.4; x += 0.8) s.breakable('chair', x, 0, z, S + b.k.rand(-0.08, 0.08));
-  sign(b, -9, 2.9, 8.18, N, 'NOW SERVING 0000', 2.6);
-  sign(b, -9, 2.2, 8.18, N, 'PLEASE TAKE A NUMBER', 2.2);
   s.breakable('plant', -13.3, 0, 17.3, N);
   s.breakable('plant', -4.7, 0, 8.8, N);
   table(b, -9, 0, 8.65, N, 1.6, 0.6, [0.3, 0.3, 0.32]);
@@ -177,12 +226,15 @@ function waiting(b: Builder, s: MapSpec): void {
 function lobby(b: Builder, s: MapSpec): void {
   reception(b, 5, 0, 5, N, 6);
   for (const x of [3.2, 5, 6.8]) { s.breakable('monitor', x, 0.78, 4.3, S); s.breakable('chair', x, 0, 3.4, N); }
-  sign(b, 5, 3.22, 6.2, N, 'RECEPTION', 2.4);
-  sign(b, 5, 3.22, 6.1, S, 'NOW SERVING 0000', 2.4);
   lobbyDetails(b);
+  pigeonholes(b, -3.83, 2, 1.1, E);
+  b.k.light(-3.2, 2.5, 1.1, 0xffd29a, 6, 3);
+  for (const [x, z, yaw, h] of [[-3.5, -0.75, 0.1, 0.92], [-3.45, -1.3, -0.1, 0.7], [-3.05, -1.05, 0.25, 0.5], [13.5, 1.5, 0.1, 0.95], [13.45, 0.95, -0.12, 0.75], [13.5, 0.35, 0.06, 1.05], [13.1, 1.2, 0.3, 0.42], [13.45, -0.3, 0.1, 0.6]] as const) paperStack(b, x, 0, z, yaw, h * 1.25, 1.4);
+  paperStack(b, 6.9, 1.14, 5.3, 1.5, 0.46, 1.15);
+  paperStack(b, 6.32, 1.14, 5.31, 1.62, 0.38, 1.15);
   for (const x of [-1.5, 1, 9, 11.5]) turnstile(b, x, 0, 1, E);
   for (const x of [0, 10]) {
-    b.box('plaster', [0.72, 0.74, 0.78], x - 0.45, 0, 11.55, x + 0.45, CEIL.g, 12.45, 0.04);
+    b.k.structure('column', () => b.box('plaster', [0.72, 0.74, 0.78], x - 0.45, 0, 11.55, x + 0.45, CEIL.g, 12.45, 0.04));
 
     s.breakable('extinguisher', x, 1, 12.57, N);
     b.block(x - 0.45, 11.55, x + 0.45, 12.45);
@@ -190,24 +242,29 @@ function lobby(b: Builder, s: MapSpec): void {
   sofa(b, -3.8, 0, 8, E, 2.6, [0.2, 0.36, 0.42]);
   sofa(b, 13.8, 0, 10, W, 2.6, [0.2, 0.36, 0.42]);
   for (const [x, z] of [[-3.3, 15.3], [13.3, 17.3], [-3.3, -1.3], [13.3, -1.3]] as const) s.breakable('plant', x, 0, z, N);
-  sign(b, 13.8, 3.1, 1.6, W, 'SOCIETAL COMPLIANCE', 3.6);
-  sign(b, -3.8, 3.1, 10.5, E, 'THANK YOU FOR YOUR COMPLIANCE', 3.6);
-  sign(b, -1.6, 3.68, 17.65, S, 'EXIT', 1.2);
-  sign(b, 5, 3.68, 17.65, S, 'REGIONAL OFFICE 9', 2);
   s.breakable('cooler', 13.4, 0, 3.2, W);
 }
 
+/** What four clerks keep on a pod's desks: binders by the divider, a lamp, more forms. Never the same twice in a row. */
+function clutter(b: Builder, x: number, y: number, z: number): void {
+  // One for all the lamps on the pod: the light volume's cells are a metre wide.
+  b.k.light(x, y + 1.3, z, 0xffc070, 16, 3.6);
+  for (const s of [-1, 1]) for (const e of [-1, 1]) {
+    const n = Math.abs(Math.round(x * 3 + z * 5 + s * 2 + e)) % 4, yaw = s > 0 ? N : S;
+    if (n !== 1) binders(b, x + e * 1.4, y + 0.76, z + s * 0.22, yaw, 2 + n, n === 2 ? [0.3, 0.06, 0.05] : undefined);
+    if (n !== 2) deskLamp(b, x + e * 0.2, y + 0.76, z + s * 0.2, yaw + e * s * 0.5);
+    if (n === 3) paperStack(b, x + e * 0.33, y + 0.74, z + s * 0.58, 0.1, 0.17);
+  }
+}
+
 function cubicles(b: Builder, s: MapSpec): void {
-  for (const x of [18, 24.2]) for (const z of [-12.5, 2.5, 12]) pod(b, x, 0, z);
+  for (const x of [18, 24.2]) for (const z of [-12.5, 2.5, 12]) { pod(b, x, 0, z); clutter(b, x, 0, z); }
   s.breakable('copier', 24, 0, -4.6, E);
   cabinets(b, 18, 0, -17.68, N, 6);
   cabinets(b, 24.5, 0, -17.68, N, 5);
   s.breakable('cooler', 27.3, 0, 4.6, W);
   for (const [x, z] of [[14.8, -17.2], [27.2, 17.2], [14.8, 17.2]] as const) s.breakable('plant', x, 0, z, N);
   whiteboard(b, 14.18, 1.8, -14.2, E);
-  sign(b, 14.18, 3.25, -10, E, 'SUPPLY', 1.3);
-  sign(b, 21, 3.25, 17.68, S, 'EXIT', 1);
-  for (const z of [-10, 8]) sign(b, 27.68, 3.25, z, W, 'CAR PARK', 1.2);
   s.breakable('extinguisher', 27.65, 1, -6.5, W);
 }
 
@@ -217,15 +274,22 @@ function cubicles(b: Builder, s: MapSpec): void {
 
 function director(b: Builder, s: MapSpec): void {
   const y = LV.f2;
-  b.finish('carpet', [0.5, 0.36, 0.22], { x0: -24, z0: -15.5, x1: -18, z1: -10.5 }, y + 0.012);
-  table(b, -21, y, -13.4, N, 2.6, 1.1, [0.36, 0.22, 0.14]);
+  b.finish('weave', [0.36, 0.38, 0.33], { x0: -24, z0: -15.5, x1: -18, z1: -10.5 }, y + 0.012);
+  for (const [cx, cz, hx, hz] of [[-21, -15.4, 3, 0.03], [-21, -10.6, 3, 0.03], [-23.9, -13, 0.03, 2.5], [-18.1, -13, 0.03, 2.5]] as const)
+    b.g.use('rubber').tint(0.6).box(cx, y + 0.014, cz, hx, 0.001, hz, FACE.py);
+  b.g.tint(1);
+  deskLamp(b, -22.05, y + 0.77, -13.65, 0.5);
+  deskLamp(b, -19.95, y + 0.77, -13.65, -0.5);
+  binders(b, -20.45, y + 0.77, -13.75, N, 3, [0.3, 0.05, 0.045]);
+  paperStack(b, -22.05, y + 0.75, -13.15, 0.2, 0.2);
+  for (const x of [-22, -20]) b.k.light(x, y + 1.05, -13.1, 0xffbe74, 28, 4.2);
+  table(b, -21, y, -13.4, N, 2.6, 1.1, [0.36, 0.19, 0.1]);
   s.breakable('monitor', -21.4, y + 0.77, -13.6, S);
   s.breakable('chair', -21, y, -14.5, N);
   for (const x of [-22, -20]) s.breakable('chair', x, y, -12, S);
-  for (const x of [-25.6, -23.4, -18.6, -16.4]) shelves(b, x, y, -17.68, N, 2.1, 2.4);
+  for (const x of [-25.6, -23.4, -18.6, -16.4]) bookcase(b, x, y, -17.68, N, 2.1, 2.4);
   sofa(b, -14.4, y, -8.5, W, 2.6, [0.3, 0.12, 0.12]);
   for (const [x, z] of [[-27.2, -7], [-15, -17], [-27.2, -16.8]] as const) s.breakable('plant', x, y, z, N);
-  sign(b, -18, y + 3.25, -5.8, N, 'DIRECTOR', 1.4);
   panel(b, -14.18, y + 2, -15, W, 1.2, 1.6, [0.4, 0.1, 0.12]);
   clock(b, -21, y + 3, -17.7, N);
 }
@@ -236,22 +300,22 @@ function it(b: Builder, s: MapSpec): void {
   table(b, 13.29, y, -8.45, W, 3.1, 0.9, [0.4, 0.42, 0.46]);
   for (const z of [-9.4, -8.45, -7.5]) s.breakable('monitor', 13.5, y + 0.77, z, W);
   for (const z of [-9.25, -7.65]) s.breakable('chair', 12.3, y, z, E);
-  sign(b, 10, y + 3.25, -5.8, N, 'IT', 0.8);
-  sign(b, 12, y + 3, -17.66, N, 'FIRE ESCAPE', 1.6);
 }
 
 function exec(b: Builder, s: MapSpec): void {
   const y = LV.f2;
-  table(b, -21, y, 3.6, N, 2.2, 1, [0.4, 0.26, 0.16]);
+  table(b, -21, y, 3.6, N, 2.2, 1, [0.2, 0.1, 0.06]);
   s.breakable('monitor', -21, y + 0.77, 3.4, S);
   s.breakable('chair', -21, y, 2.5, N);
   s.breakable('chair', -21.5, y, 5, S);
-  for (const x of [-25.5, -16.5]) shelves(b, x, y, 7.82, S, 2.6, 2.2);
+  for (const x of [-25.5, -16.5]) bookcase(b, x, y, 7.82, S, 2.6, 2.2);
+  deskLamp(b, -21.8, y + 0.77, 3.4, 0.4);
+  binders(b, -20.3, y + 0.77, 3.35, N, 4, [0.06, 0.13, 0.1]);
   sofa(b, -14.4, y, 0.2, W, 2, [0.28, 0.24, 0.2]);
   s.breakable('plant', -27.2, y, -1.2, N);
-  sign(b, -21, y + 3.25, -2.18, S, 'EXECUTIVE SUITE', 2);
   // The second office through the suite door.
   table(b, -20, y, 14.4, S, 2.2, 1, [0.4, 0.26, 0.16]);
+  deskLamp(b, -20.8, y + 0.77, 14.7, S);
   s.breakable('monitor', -20, y + 0.77, 14.6, N);
   s.breakable('chair', -20, y, 15.5, S);
   sofa(b, -16.8, y, 8.18, N, 2.4, [0.2, 0.2, 0.24]);
@@ -259,43 +323,42 @@ function exec(b: Builder, s: MapSpec): void {
   s.breakable('extinguisher', -14.35, y + 1, 10.2, W);
 }
 
-function meeting(b: Builder, s: MapSpec, z: number, name: 'MEETING A' | 'MEETING B'): void {
+function meeting(b: Builder, s: MapSpec, z: number): void {
   const y = LV.f2;
   table(b, -9, y, z, N, 4.4, 1.4, [0.82, 0.82, 0.8]);
   for (const x of [-10.6, -9, -7.4]) for (const side of [-1, 1]) s.breakable('chair', x, y, z + side * 1.15, side > 0 ? S : N);
   const screenZ = z + (z < 8 ? 2.95 : -2.95);
-  panel(b, -13.82, y + 1.8, screenZ, E, 2.4, 1.3, [0.04, 0.05, 0.07]);
-  b.g.use('screen').box(-13.78, y + 1.8, screenZ, 0.004, 0.6, 1.15, FACE.px);
-  for (let i = 0; i < 9; i++) {
-    const h = 0.08 + (i * 7 % 5) * 0.056 + i * 0.035;
-    b.g.use('paintWhite').tint(0.05, 0.18, 0.24).box(-13.77, y + 1.34 + h / 2, screenZ + 0.9 - i * 0.22, 0.004, h / 2, 0.07, FACE.px);
-  }
-  for (const x of [-10.6, -9, -7.4]) for (const side of [-1, 1]) {
-    b.g.use('paintWhite').tint(0.9).box(x, y + 0.776, z + side * 0.42, 0.15, 0.005, 0.11);
-    b.g.use('steelDark').box(x + 0.21, y + 0.78, z + side * 0.42, 0.009, 0.009, 0.08);
-  }
-  b.g.tint(1);
+  panel(b, -13.82, y + 1.8, screenZ, E, 2.4, 1.3, [0.04, 0.05, 0.07], true, on => screen(b, on, () => {
+    b.g.use('steel').tint(0.03, 0.035, 0.04).box(0, 0, 0.036, 1.15, 0.6, 0.004, FACE.pz);
+    // A thin metal bezel, its camera and its status light.
+    b.g.use('steel').tint(0.85);
+    for (const e of [-1, 1]) {
+      b.g.bevel(0, e * 0.64, 0.045, 1.21, 0.022, 0.025, 0.008);
+      b.g.bevel(e * 1.19, 0, 0.045, 0.022, 0.64, 0.025, 0.008);
+    }
+    b.g.bevel(0, 0.72, 0.05, 0.13, 0.035, 0.03, 0.01);
+    b.g.use('emissiveDim').tint(1).box(1.1, -0.64, 0.075, 0.02, 0.006, 0.003, FACE.pz);
+    print(b, 'slide', 0.043, { lit: true });
+  }));
+  for (const x of [-10.6, -9, -7.4]) for (const side of [-1, 1]) loose(b, x, y + 0.77, z + side * 0.42, 0, { stuff: 'paper', paper: 4, light: true }, () => {
+    b.g.use('paintWhite').tint(0.9).box(0, 0.006, 0, 0.15, 0.005, 0.11);
+    b.g.use('steelDark').box(0.21, 0.01, 0, 0.009, 0.009, 0.08);
+  });
+  for (const [x, dz] of [[-9.9, 0.1], [-9.7, -0.12], [-8.4, 0.06], [-8.15, -0.1], [-7, 0.12]] as const) bottle(b, x, y + 0.77, z + dz);
   s.breakable('plant', -4.8, y, z + (z < 8 ? -4.2 : 4.2), N);
-  sign(b, -3.8, y + 3.18, z, E, name, 1.4);
 }
 
 function openOffice(b: Builder, s: MapSpec): void {
   const y = LV.f2;
-  for (const x of [1, 8, 15, 22]) for (const z of [3.5, 12.5]) pod(b, x, y, z);
+  for (const x of [1, 8, 15, 22]) for (const z of [3.5, 12.5]) { pod(b, x, y, z); clutter(b, x, y, z); }
   pod(b, 20.5, y, -10);
+  clutter(b, 20.5, y, -10);
   s.breakable('copier', 25.6, y, -4.6, W);
   s.breakable('copier', -3.2, y, 8, E);
   s.breakable('cooler', 27.3, y, 0.5, W);
   s.breakable('cooler', 14.6, y, -16.8, E);
   for (const [x, z] of [[27.2, 17.2], [-3.2, 17.2], [27.2, -17.2], [11.5, -2.7], [14.6, -3]] as const) s.breakable('plant', x, y, z, N);
   s.breakable('extinguisher', 13, y + 1, -5.75, N);
-  for (const x of [10.15, 11.85]) b.g.use('steelDark').box(x, y + 3.8, 8.01, 0.016, 0.2, 0.016);
-  sign(b, 11, y + 3.3, 8, N, 'OPEN OFFICE', 2);
-  sign(b, 11, y + 3.3, 8.02, S, 'FILE IN TRIPLICATE', 2.2);
-  sign(b, 27.68, y + 3.35, -10, W, 'CAR PARK', 1.2);
-  sign(b, 14.18, y + 2.85, -15.4, E, 'ROOF', 1);
-  sign(b, 15, y + 3.68, 17.65, S, 'SMILE: YOU ARE BEING AUDITED', 2.1);
-  sign(b, -3.78, y + 2.9, -1.2, E, 'BREAKAGES ARE ITEMISED', 2.4);
   clock(b, 14.18, y + 2.65, -8, E);
 }
 
@@ -326,11 +389,9 @@ function roof(b: Builder, s: MapSpec): void {
   g.use('paintWhite').tint(0.8).lathe([0, 0, 0.9, 0.25, 1.05, 0.4], 26, y + 1.2, 14, 16, true);
   g.use('steelDark').cyl(26, y, 14, 26, y + 1.2, 14, 0.08, 0.08, 6);
   g.tint(1);
-  sign(b, 4, LIFT_DOOR_Y, -13.8, N, 'THE LIFT IS UNDER REVIEW', 2.4);
   s.breakable('gasline', 25, y, 17.4, S);
   s.breakable('gasline', 22, y, 17.4, S);
 }
-const LIFT_DOOR_Y = LV.roof + 2.9;
 
 // -------------------------------------------------------------------------------------------------
 // Outside: the props that break
@@ -343,17 +404,19 @@ function outsideBreakables(s: MapSpec): void {
   for (const z of [-15, -9, -3, 3]) s.breakable('gasline', -28.4, 0, z, W);
   for (const x of [-14, -6, 18, 24]) s.breakable('gasline', x, 0, -18.4, S);
   // A vending machine and planters by the plaza doors.
-  s.breakable('vending', 27, 0, 19, S);
+  s.breakable('vending', 27, 0, 19, N);
   for (const [x, z] of [[-4.6, 19.6], [13.3, 19.9]] as const) s.breakable('plant', x, x > 0 ? 0.9 : 0, z, N);
 }
 
 export function authorRooms(k: Kit, spec: MapSpec): void {
   const b = new Builder(k, spec);
   lights(b);
+  blinds(b);
+  sprinklers(b);
   wayfinding(b);
   server(b, spec);
-  copy(b, spec, 0, 'COPY ROOM');
-  copy(b, spec, LV.f2, 'PRINT ROOM');
+  copy(b, spec, 0);
+  copy(b, spec, LV.f2);
   supply(b);
   corridor(b, spec, 0);
   corridor(b, spec, LV.f2);
@@ -367,9 +430,11 @@ export function authorRooms(k: Kit, spec: MapSpec): void {
   director(b, spec);
   it(b, spec);
   exec(b, spec);
-  meeting(b, spec, 3, 'MEETING A');
-  meeting(b, spec, 13, 'MEETING B');
+  meeting(b, spec, 3);
+  meeting(b, spec, 13);
   openOffice(b, spec);
   roof(b, spec);
   outsideBreakables(spec);
+  indoorSigns(b);
+  authorFacings(spec);
 }

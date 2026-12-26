@@ -110,7 +110,8 @@ describe('the 40 mm', () => {
 });
 
 describe('the 105 mm howitzer upgrade', () => {
-  it('fires a single monolithic shell and auto-reloads in 3.1 s', () => {
+  it('fires a single monolithic shell and auto-reloads in 2.1 s', () => {
+    expect(FRAME.howitzer.reload).toBe(2.1);
     const h = new Howitzer();
     expect(h.mag.ammo).toBe(1);
     expect(h.mag.ready).toBe(true);

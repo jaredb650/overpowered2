@@ -1256,6 +1256,8 @@ export class SplinterPool {
       roughness: 0.92,
       metalness: 0.02,
     });
+    // Scenery: the walls' least light, not the people's.
+    for (const m of [this.woodMat, this.metalMat, this.concreteMat]) m.defines!.OP_WORLD = '';
 
     const makeInst = (geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, name: string) => {
       const m = new THREE.InstancedMesh(geo, mat, this.cap);

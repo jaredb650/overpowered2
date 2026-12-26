@@ -32,7 +32,8 @@ export class EmissiveLines {
     for (const mesh of found) {
       // A plain child would draw the untransformed prototype at the batch origin,
       // even after its individual lights were destroyed. Leave instanced props to their own material.
-      if ((mesh as THREE.InstancedMesh).isInstancedMesh) continue;
+      // Furniture's moved twin (world/furniture.ts) shares its plain mesh's geometry, and would leave lines where a broken lamp was.
+      if ((mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) continue;
       let underStatic = false;
       for (let p = mesh.parent; p; p = p.parent) {
         if (p === worldStatic) { underStatic = true; break; }
@@ -64,9 +65,12 @@ export class EmissiveLines {
         const col = new THREE.Color();
         let vOff = 0;
         let iOff = 0;
+        const index = new THREE.BufferAttribute(indices, 1);
         for (const m of staticMeshes) {
           const pos = m.geometry.getAttribute('position');
           if (!pos) continue;
+          // A building that comes apart switches its triangles off here too (structuralSkin.ts).
+          m.userData.lines = { index, start: iOff, base: vOff };
           const src = m.material as THREE.MeshStandardMaterial;
           col.copy(src.emissive).multiplyScalar(src.emissiveIntensity);
           const count = pos.count;
@@ -91,7 +95,7 @@ export class EmissiveLines {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
         geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        geo.setIndex(new THREE.BufferAttribute(indices, 1));
+        geo.setIndex(index);
         geo.computeBoundingSphere();
         const mat = new THREE.MeshBasicMaterial({ wireframe: true, vertexColors: true, toneMapped: false });
         const merged = new THREE.Mesh(geo, mat);

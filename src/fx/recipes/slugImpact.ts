@@ -81,19 +81,34 @@ const STONE_LOOK: SlugLook = {
   sparks: 0, spark: COLD_SPARK, decal: 'bullet', decalSize: 0.34, crack: true,
 };
 
+const STEEL: SlugLook = {
+  ...STONE_LOOK, tones: SOOT, jet: 6, speed: 8, size: 0.8, lift: 0.3, alpha: 0.4, ring: 10, ringAlpha: 0.12, haze: 1, life: 1,
+  grit: 0, chunks: 5, chunk: CHIP.steel, shape: 'plate', chunkSize: 0.05, sparks: 24, decal: 'bulletDent', decalSize: 0.3,
+  crack: false,
+};
+/** Cloth, foam and paper: it bursts, and there is no stone in it to smoke. */
+const SOFT: SlugLook = {
+  ...STONE_LOOK, jet: 5, speed: 9, size: 0.6, lift: -0.2, alpha: 0.3, ring: 6, ringAlpha: 0.1, haze: 0, life: 1.1,
+  grit: 8, chunks: 16, chunkSize: 0.045, decalSize: 0.16, crack: false,
+};
+
 export const SLUG_LOOKS: Readonly<Record<ImpactSurface, SlugLook | null>> = {
   concrete: STONE_LOOK,
   drywall: { ...STONE_LOOK, chunks: 6, chunk: hot(0xe2dac9, 0.95), decalSize: 0.29, crack: false },
+  stone: { ...STONE_LOOK, chunks: 14, chunk: hot(0xcfc8bb, 0.95), gritColor: hot(0xb8b1a4, 0.8) },
+  plaster: { ...STONE_LOOK, chunks: 9, chunk: hot(0xe4e0d6, 0.95), gritColor: hot(0xd6d2c8, 0.85), decalSize: 0.3 },
+  carpet: { ...SOFT, chunk: hot(0x3a3c42, 0.95), shape: 'rod' },
+  upholstery: { ...SOFT, chunk: hot(0xe9dfc2, 0.95), shape: 'gem' },
+  paper: { ...SOFT, chunk: hot(0xefebdf, 0.95), shape: 'plate' },
+  sheet: { ...STEEL, chunks: 7, chunk: hot(0xb4b8bc, 0.95) },
+  car: { ...STEEL, chunks: 9, chunk: hot(0x8d949c, 0.95), sparks: 24 },
+  electronics: { ...STEEL, chunks: 12, chunk: hot(0x23262b, 0.95), grit: 14, gritColor: CHIP.glass, decalSize: 0.18 },
   dirt: {
     ...STONE_LOOK, tones: EARTH, jet: 13, speed: 18, size: 1, lift: -2.6, alpha: 0.5, ring: 16, ringAlpha: 0.24, life: 1.3,
     grit: 44, gritColor: hot(0x7d6c57, 0.85), chunks: 12, chunk: CHIP.dirt, shape: 'gem', chunkSize: 0.09, crack: false,
     decal: 'bulletDirt', decalSize: 0.38,
   },
-  metal: {
-    ...STONE_LOOK, tones: SOOT, jet: 6, speed: 8, size: 0.8, lift: 0.3, alpha: 0.4, ring: 10, ringAlpha: 0.12, haze: 1, life: 1,
-    grit: 0, chunks: 5, chunk: CHIP.steel, shape: 'plate', chunkSize: 0.05, sparks: 24, decal: 'bulletDent', decalSize: 0.3,
-    crack: false,
-  },
+  metal: STEEL,
   wood: {
     ...STONE_LOOK, tones: EARTH, chunks: 12, chunk: hot(0xc18e59, 0.95), shape: 'rod', gritColor: hot(0xcb9a65, 0.9),
     decal: 'bulletWood', decalSize: 0.32, crack: false,

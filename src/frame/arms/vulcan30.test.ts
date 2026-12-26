@@ -573,8 +573,11 @@ describe('VULCAN30_ARM 3D model', () => {
       expect(geo.boundingBox).not.toBeNull();
     }
     // Moving barrel assembly extends forward toward the muzzle along -Z.
-    expect(movingSolid!.boundingBox!.min.z).toBeLessThan(-2.8);
-    expect(VULCAN30_ARM.muzzle[2]).toBeLessThan(-2.5);
+    expect(movingSolid!.boundingBox!.min.z).toBeLessThan(-3.4);
+    // The flash and the tracers start just off the mouth, however long the barrels are.
+    const gap = movingSolid!.boundingBox!.min.z - VULCAN30_ARM.muzzle[2];
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(0.15);
     expect(VULCAN30_ARM.follow).toBeGreaterThan(0);
     expect(VULCAN30_ARM.return).toBeGreaterThan(0);
   });

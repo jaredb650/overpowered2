@@ -132,6 +132,8 @@ export class Soldier {
   canShoot = false;
   noShotSince = 0;
   checkCoverAt = 0;
+  /** Part of what he hides behind has just been shot away: he looks at once, whatever he is at. */
+  coverGone = false;
   nextPeekAt = 0;
   peekUntil = 0;
   /** Weapon up and able to fire. */
@@ -302,6 +304,7 @@ export class Soldier {
     this.fireSide = 0;
     this.canShoot = false;
     this.noShotSince = this.checkCoverAt = 0;
+    this.coverGone = false;
     this.nextPeekAt = this.peekUntil = 0;
     this.exposed = this.blind = this.suppressing = false;
     this.watch.set(0, 0, 0);

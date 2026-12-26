@@ -11,6 +11,7 @@
  * leads to the target.
  */
 import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type NavLinkKind, type NavQuery, type PhysicsSystem, type RayHit } from '../core/contracts';
 
 const CELL = 1;
@@ -123,6 +124,8 @@ export class NavGraph implements NavQuery {
   private forget = false;
   /** Node expansions per frame. */
   budget = 4500;
+  /** Goes up when the nodes themselves change (navKeeper.ts), so whoever built something on their ids builds it again. */
+  revision = 0;
 
   constructor(private readonly physics: PhysicsSystem) {}
 
@@ -149,6 +152,20 @@ export class NavGraph implements NavQuery {
     onProgress: (f: number) => Promise<void>, options: NavBuildOptions = {},
   ): Promise<NavBuildStats> {
     const t0 = performance.now();
+    const work = this.sample(bounds, links, hub, options);
+    for (let last = -1; ;) {
+      const step = work.next();
+      if (step.done) return { ...step.value, ms: performance.now() - t0 };
+      if (step.value - last < 0.06 && step.value < 1) continue;
+      last = step.value;
+      await onProgress(last);
+    }
+  }
+
+  /** `build` in short steps, each yielding how far along it is. `solid` leaves colliders out: whatever stood up after the first sample. */
+  *sample(
+    bounds: THREE.Box3, links: readonly DesignatedLink[], hub: THREE.Vector3, options: NavBuildOptions = {}, solid?: (c: RAPIER.Collider) => boolean,
+  ): Generator<number, Omit<NavBuildStats, 'ms'>> {
     const { physics } = this;
     const world = physics.world;
     const R = physics.R;
@@ -187,7 +204,7 @@ export class NavGraph implements NavQuery {
         const x = this.minX + (ix + 0.5) * cell;
         ray.origin.x = x; ray.origin.z = z; ray.origin.y = TOP_Y;
         hitY.length = 0; hitNx.length = 0; hitNy.length = 0; hitNz.length = 0;
-        world.intersectionsWithRay(ray, TOP_Y - BOTTOM_Y, true, collect, undefined, groups);
+        world.intersectionsWithRay(ray, TOP_Y - BOTTOM_Y, true, collect, undefined, groups, undefined, undefined, solid);
         colY.length = 0; colSlx.length = 0; colSlz.length = 0;
         for (let h = 0; h < hitY.length; h++) {
           const ny = hitNy[h]!;
@@ -195,7 +212,7 @@ export class NavGraph implements NavQuery {
           const y = hitY[h]!;
           if (ny > 0.999 && !this.onLevel(y)) continue;
           pos.x = x; pos.y = y + BODY_LIFT; pos.z = z;
-          if (world.intersectionWithShape(pos, rot, capsule, undefined, groups)) continue;
+          if (world.intersectionWithShape(pos, rot, capsule, undefined, groups, undefined, undefined, solid)) continue;
           // Stable insertion sort by ascending height within this column (usually 1..4 hits).
           const slxV = -hitNx[h]! / ny;
           const slzV = -hitNz[h]! / ny;
@@ -234,7 +251,7 @@ export class NavGraph implements NavQuery {
           count++;
         }
       }
-      if ((iz & 15) === 0) await onProgress((iz / nz) * 0.6);
+      yield (iz / nz) * 0.6;
     }
 
     // Columns are already strictly ascending in (col, y) with coplanar duplicates merged.
@@ -307,14 +324,14 @@ export class NavGraph implements NavQuery {
         }
         if (b >= 0) addLink(a, b, d < 4 ? cardCost : diagCost, LINK_WALK);
       }
-      if ((a & 8191) === 0) await onProgress(0.6 + (a / n0) * 0.08);
+      if ((a & 1023) === 0) yield 0.6 + (a / n0) * 0.08;
     }
 
     // Drops off ledges. Walkers just run off the edge, so these are one-way and need no action.
     for (let a = 0; a < n0; a++) {
       const mask = walkMask[a]!;
       if (mask === 15) {
-        if ((a & 8191) === 0) await onProgress(0.68 + (a / n0) * 0.12);
+        if ((a & 1023) === 0) yield 0.68 + (a / n0) * 0.12;
         continue;
       }
       const cx = colOf[a]! % nx, cz = (colOf[a]! / nx) | 0;
@@ -332,14 +349,14 @@ export class NavGraph implements NavQuery {
           const drop = py[a]! - py[b]!;
           if (drop > MAX_DROP) break;
           pos.x = px[b]!; pos.y = py[a]! + BODY_LIFT; pos.z = pz[b]!;
-          if (world.intersectionWithShape(pos, rot, capsule, undefined, groups)) break;
+          if (world.intersectionWithShape(pos, rot, capsule, undefined, groups, undefined, undefined, solid)) break;
           addLink(a, b, 10 * reach * cell + drop * 4, LINK_DROP);
           // A short ledge can be vaulted back up.
           if (drop <= 1.9) addLink(b, a, 10 * reach * cell + drop * 14 + 10, LINK_JUMP);
           break;
         }
       }
-      if ((a & 8191) === 0) await onProgress(0.68 + (a / n0) * 0.12);
+      if ((a & 1023) === 0) yield 0.68 + (a / n0) * 0.12;
     }
 
     this.px = px; this.py = py; this.pz = pz; this.colStart = colStart; this.colNodes = new Int32Array(n0);
@@ -437,7 +454,7 @@ export class NavGraph implements NavQuery {
       const r = fillIn[b]!++;
       this.inFrom[r] = a; this.inCost[r] = linkC[i]!; this.inKind[r] = linkK[i]!;
     }
-    await onProgress(0.9);
+    yield 0.9;
     this.computeClearance();
 
     this.blocked = new Uint8Array(n1);
@@ -452,8 +469,8 @@ export class NavGraph implements NavQuery {
     this.doneStamp = new Int32Array(n1);
     this.entryNode = new Int32Array(m1 + 8);
     this.entryNext = new Int32Array(m1 + 8);
-    await onProgress(1);
-    return { nodes: n1, links: m1, removed: n0 - n1, ms: performance.now() - t0 };
+    yield 1;
+    return { nodes: n1, links: m1, removed: n0 - n1 };
   }
 
   /**
@@ -489,6 +506,52 @@ export class NavGraph implements NavQuery {
       }
     }
   }
+
+  /** Takes over another graph's nodes, links and flow, with what stands on this one's floors now. */
+  adopt(next: NavGraph): void {
+    next.carry(this);
+    const revision = this.revision + 1;
+    Object.assign(this, next);
+    this.revision = revision;
+    this.lastLocX = NaN;
+  }
+
+  /** Copies the blockers and fires on `old` to the same floors here. */
+  carry(old: NavGraph): void {
+    for (let c = 0; c < this.nx * this.nz; c++) {
+      for (let i = this.colStart[c]!; i < this.colStart[c + 1]!; i++) {
+        let blocked = 0, hazard = 0, d = 0.75;
+        for (let j = old.colStart[c]!; j < old.colStart[c + 1]!; j++) {
+          const e = Math.abs(old.py[j]! - this.py[i]!);
+          if (e < d) { d = e; blocked = old.blocked[j]!; hazard = old.hazard[j]!; }
+        }
+        if (blocked && !this.blocked[i]) { this.dist[i] = INF; this.next[i] = -1; this.forget = true; this.fullDoneForSeed = false; this.dirty = this.hasTarget; }
+        this.blocked[i] = blocked;
+        this.hazard[i] = hazard;
+      }
+    }
+  }
+
+  /** Back to an earlier graph's floors, with nothing on them but `blocked`. */
+  restore(whole: NavGraph, blocked: Uint8Array): void {
+    const revision = this.revision + 1, target = this.target.clone(), { hasTarget } = this;
+    Object.assign(this, whole, {
+      revision, hasTarget, dirty: hasTarget, running: false, forget: false, fullDoneForSeed: false, lastSeed: -1, lastLocX: NaN,
+      blocked: blocked.slice(), hazard: new Uint8Array(whole.nodeCount),
+    });
+    this.target.copy(target);
+    this.dist.fill(INF);
+    this.next.fill(-1);
+  }
+
+  /** Heads for where another graph's flow is heading. */
+  follow(other: NavGraph): void {
+    if (other.hasTarget) this.setTarget(other.target);
+  }
+
+  get hasGoal(): boolean { return this.hasTarget && this.locate(this.target, 8) >= 0; }
+  /** The whole field has been worked out for where the target is. */
+  get settled(): boolean { return this.fullDoneForSeed && !this.running; }
 
   // ---- lookup ------------------------------------------------------------------------------------------------
 

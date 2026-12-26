@@ -4,12 +4,13 @@
  * (docs/notes/player.md): a jump is 1.4 m, a jump and mantle reaches 3 m, a jump and wall climb about 5.5 m, a run 12.5 m/s.
  * office-map.test.ts plays each line with the real Player.
  */
-import { FACE } from '../../kit/geo';
-import { signId } from '../../kit/signs';
+import * as THREE from 'three';
+import { FACE, SURFACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
-import { Builder } from './build';
+import { bays, Builder } from './build';
 import { outdoorClimbs } from './approaches';
+import { hoarding } from './hoarding';
 import { B, LV, PARAPET, PARK, T_OUT, TOWER } from './plan';
 
 /**
@@ -38,10 +39,14 @@ export const PERCH = { x0: -20, x1: -14, z0: TOWER.z1 + 0.3, z1: TOWER.z1 + 1.5,
 export const SIGN = { x0: B.x1 - 0.6, x1: PARK.x0 + 0.6, z: -13.6, t: 0.3, y0: 8.6, y1: 15 } as const;
 
 function scaffold(b: Builder): void {
-  const g = b.g, S = SCAFFOLD, w = S.x1 - S.x0;
+  const g = b.g, S = SCAFFOLD, k = b.k;
+  const lifts: { unit: number; z0: number; z1: number }[] = [];
   for (const tier of S.tiers) for (const [z0, z1] of tier.spans) {
-    // Planks on a deck you can stand on; a toe board on the outer edge.
-    b.solid(S.x0, tier.y - 0.08, z0, S.x1, tier.y, z1, 'metal', false);
+    // Planks on a deck you can stand on, in bays tied to the wall behind; the lowest stands on its own tubes. A toe board on the outer edge.
+    for (const [a, c] of bays(z0, z1, 4)) {
+      const unit = k.unit('deck', () => { b.solid(S.x0, tier.y - 0.08, a, S.x1, tier.y, c, 'metal', false); }, [a + 0.4, c - 0.4].map(z => new THREE.Vector3(B.x0 - T_OUT / 2, tier === S.tiers[0] ? 0 : tier.y - 0.3, z)));
+      lifts.unshift({ unit, z0: a, z1: c });
+    }
     g.use('plywood').tint(0.66, 0.56, 0.42);
     for (let x = S.x0 + 0.15; x < S.x1; x += 0.3) g.box(x, tier.y - 0.02, (z0 + z1) / 2, 0.13, 0.02, (z1 - z0) / 2, FACE.py | FACE.ny | FACE.px | FACE.nx);
     g.use('steel').tint(0.62, 0.62, 0.6).box(S.x0 + 0.03, tier.y + 0.08, (z0 + z1) / 2, 0.02, 0.08, (z1 - z0) / 2, FACE.sides);
@@ -53,28 +58,32 @@ function scaffold(b: Builder): void {
   const top = 7.8;
   const g2 = g.use('steel').tint(0.66, 0.66, 0.62);
   for (let z = -16; z <= 16; z += 2) {
-    const used = S.tiers.some(t => t.spans.some(([a, c]) => z >= a - 0.01 && z <= c + 0.01));
-    if (!used) continue;
+    // They come down with the highest bay they hold.
+    const lift = lifts.find(l => z >= l.z0 - 0.01 && z <= l.z1 + 0.01);
+    if (!lift) continue;
+    k.fixedTo(lift.unit, () => {
     for (const x of [S.x0 + 0.05, S.x1 - 0.05]) g2.cyl(x, 0, z, x, top, z, 0.025, 0.025, 6, false, false);
     for (const t of S.tiers) g2.cyl(S.x0 + 0.05, t.y - 0.1, z, S.x1 - 0.05, t.y - 0.1, z, 0.022, 0.022, 6, false, false);
     if (Math.round(z / 2) % 2 === 0) g2.cyl(S.x0 + 0.05, 0.2, z, S.x0 + 0.05, top - 0.4, z + 2, 0.02, 0.02, 6, false, false);
     g2.box(S.x0 + 0.05, 0.03, z, 0.12, 0.03, 0.12, FACE.py | FACE.sides);
+    });
   }
   g.tint(1);
   // Plywood: across each sheeted end, and down the first tier's outer face.
   const ply = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
-    b.solid(x0, y0, z0, x1, y1, z1, 'concrete', false);
-    g.use('plywood').tint(0.7, 0.6, 0.46).box((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2);
+    k.structure('ply', () => b.solid(x0, y0, z0, x1, y1, z1, 'concrete', false));
+    // One that stands on a bay is lashed to it, and to the one over it.
+    if (y0 > 0) k.made!.at(-1)!.holds = [y0 - 0.04, y1 - 0.04].map((y, i) => new THREE.Vector3((x0 + x1) / 2, y, (z0 + z1) / 2 + ((y0 > 3) === (i === 0) ? -0.4 : 0.4)));
+    g.own(SURFACE, () => { g.use('plywood').tint(0.7, 0.6, 0.46).box((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2); });
     g.tint(1);
   };
   for (const [z, y0, y1] of S.sheets) ply(S.x0, y0, z - 0.03, S.x1, y1, z + 0.03);
   ply(S.x0 - 0.03, 0, -2, S.x0 + 0.03, 2.2, 4);
   g.use('hazard').tint(1).box(S.x0 - 0.035, 1.1, 1, 0.005, 0.15, 2.9, FACE.nx);
   g.tint(1);
-  void w;
 }
 
-function gondola(b: Builder, G: { x0: number; x1: number; z0: number; z1: number; y: number }, hangTo: number): void {
+function gondola(b: Builder, G: { x0: number; x1: number; z0: number; z1: number; y: number }): void {
   const g = b.g;
   b.solid(G.x0, G.y - 0.12, G.z0, G.x1, G.y, G.z1, 'metal', false);
   g.use('grate').tint(0.7).box((G.x0 + G.x1) / 2, G.y - 0.06, (G.z0 + G.z1) / 2, (G.x1 - G.x0) / 2, 0.06, (G.z1 - G.z0) / 2);
@@ -84,40 +93,42 @@ function gondola(b: Builder, G: { x0: number; x1: number; z0: number; z1: number
   for (const x of [G.x0 + 0.03, G.x1 - 0.03]) g.box(x, G.y + 0.15, (G.z0 + G.z1) / 2, 0.03, 0.15, (G.z1 - G.z0) / 2, FACE.sides | FACE.py);
   g.tint(1);
   b.rail([G.x0, G.y, G.z1, G.x1, G.y, G.z1]);
-  // Hung on four cables from davits above.
-  g.use('steelDark').tint(0.4);
-  for (const x of [G.x0 + 0.3, G.x1 - 0.3]) for (const z of [G.z0 + 0.1, G.z1 - 0.1]) g.cyl(x, G.y, z, x, hangTo, z, 0.012, 0.012, 4, false, false);
-  for (const x of [G.x0 + 0.3, G.x1 - 0.3]) b.k.beam(x, hangTo, G.z0 - 1.2, x, hangTo, G.z1 + 0.2, 0.06, 0.08, 'steelDark');
   g.use('emissiveOrange').tint(0.5).box(G.x0 + 0.2, G.y + 0.32, G.z1 - 0.07, 0.06, 0.03, 0.01, FACE.pz);
   g.tint(1);
 }
 
-/** A billboard across the gap: a lit face of the Bureau's, on a frame, posts on each roof. */
+/** Two davits above, with two cables each, on what `held` names. */
+function hung(b: Builder, G: Parameters<typeof gondola>[1], hangTo: number, held: (x: number) => number): void {
+  const g = b.g;
+  for (const x of [G.x0 + 0.3, G.x1 - 0.3]) b.k.fixedTo(held(x), () => {
+    g.use('steelDark').tint(0.4);
+    for (const z of [G.z0 + 0.1, G.z1 - 0.1]) g.cyl(x, G.y, z, x, hangTo, z, 0.012, 0.012, 4, false, false);
+    b.k.beam(x, hangTo, G.z0 - 1.2, x, hangTo, G.z1 + 0.2, 0.06, 0.08, 'steelDark');
+  });
+  g.tint(1);
+}
+
+/** A billboard across the gap, held at each roof. */
 function sign(b: Builder): void {
   const S = SIGN, g = b.g, cx = (S.x0 + S.x1) / 2, w = S.x1 - S.x0;
   // One solid face: a wall run must not catch on a seam.
-  b.solid(S.x0, S.y0, S.z - S.t / 2, S.x1, S.y1, S.z + S.t / 2, 'metal', false);
+  b.k.structure('sign', () => b.solid(S.x0, S.y0, S.z - S.t / 2, S.x1, S.y1, S.z + S.t / 2, 'metal', false));
+  b.k.made!.at(-1)!.holds = [S.x0 + 0.3, S.x1 - 0.3].map(x => new THREE.Vector3(x, LV.roof - 0.1, S.z));
   g.use('steelDark').tint(0.3, 0.32, 0.36).bevel(cx, (S.y0 + S.y1) / 2, S.z, w / 2, (S.y1 - S.y0) / 2, S.t / 2, 0.04);
-  g.use('signs').tint(1);
-  const sh = Math.min(S.y1 - S.y0 - 0.6, w / 4);
-  b.k.push(cx, (S.y0 + S.y1) / 2 + 0.3, S.z + S.t / 2 + 0.01, 0);
-  g.quadUV(-sh * 2, -sh / 2, 0, sh * 2, sh / 2, signId('SMILE: YOU ARE BEING AUDITED'));
-  b.k.pop();
-  b.k.push(cx, (S.y0 + S.y1) / 2 + 0.3, S.z - S.t / 2 - 0.01, Math.PI);
-  g.quadUV(-sh * 2, -sh / 2, 0, sh * 2, sh / 2, signId('COMPLIANCE IS MANDATORY'));
-  b.k.pop();
-  g.use('emissiveWhite').tint(0.5);
-  g.box(cx, S.y1 + 0.05, S.z + 0.4, w / 2 - 0.3, 0.03, 0.06, FACE.ny);
-  g.box(cx, S.y1 + 0.05, S.z - 0.4, w / 2 - 0.3, 0.03, 0.06, FACE.ny);
   g.tint(1);
-  b.k.light(cx, S.y1 - 1, S.z + 3, 0xdfe8ff, 26, 14);
+  hoarding(b, S);
 }
 
 export function authorParkour(k: Kit, spec: MapSpec): void {
   const b = new Builder(k, spec);
   outdoorClimbs(b);
   scaffold(b);
-  gondola(b, GONDOLA, PARAPET + 0.6);
-  gondola(b, PERCH, PERCH.y + 6);
+  // One hangs from the parapet, which keeps its davits; the other goes with the tower.
+  const parapet = (x: number) => new THREE.Vector3(x, PARAPET - 0.1, B.z1);
+  hung(b, GONDOLA, PARAPET + 0.6, x => k.unitAt(parapet(x)));
+  k.unit('deck', () => gondola(b, GONDOLA), [GONDOLA.x0 + 0.3, GONDOLA.x1 - 0.3].map(parapet));
+  const tower = k.made!.find(m => m.stuff === 'tower')!.unit;
+  k.fixedTo(tower, () => gondola(b, PERCH));
+  hung(b, PERCH, PERCH.y + 6, () => tower);
   sign(b);
 }

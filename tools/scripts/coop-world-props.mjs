@@ -150,8 +150,13 @@ export default async function (host, { sleep, outDir }) {
       }, [set, target.id]);
       const t0 = Date.now();
       await shooter.evaluate(at => { window.__props.aim(window.__op2.ctx.player.position.toArray(), at); window.__op2.ctx.input.simulate('fire', true); }, target.centre);
+      // The first rounds only take a patch out of a pane and the rest fly through it: walk the burst off the hole.
+      if (kind === 'pane') await shooter.evaluate(() => {
+        const p = window.__op2.ctx.player, yaw = p.yaw, pitch = p.pitch, t0 = performance.now();
+        window.__props.walk = setInterval(() => { const t = (performance.now() - t0) / 1000; p.yaw = yaw + Math.sin(t * 2) * 0.12; p.pitch = pitch + Math.sin(t * 3.1) * 0.06; }, 30);
+      });
       for (const page of party.pages) await page.waitForFunction(([set, id]) => !window.__props.alive(set, id), [set, target.id], { timeout: 20000 });
-      await shooter.evaluate(() => window.__op2.ctx.input.simulate('fire', false));
+      await shooter.evaluate(() => { clearInterval(window.__props.walk); window.__op2.ctx.input.simulate('fire', false); });
       await settle();
       const at = await Promise.all(party.pages.map(p => p.evaluate(() => { clearInterval(window.__props.watch); return window.__props.brokeAt; })));
       const shooterAt = at[party.pages.indexOf(shooter)];
@@ -247,6 +252,70 @@ export default async function (host, { sleep, outDir }) {
     check(all.every(s => JSON.stringify(s.x) === JSON.stringify(all[0].x) && JSON.stringify(s.b) === JSON.stringify(all[0].b)) && all[0].b.length + all[0].x.length >= 2,
       'Every page has exactly the same things broken', all.map(s => [s.x, s.b]));
 
+    // --- 4b. Walls that chip and furniture that comes apart: a burst each from the host and a guest, then every page has the same
+    // stone off and the same parts down.
+    const wreck = page => page.evaluate(() => {
+      const o = window.__op2.ctx.world.objects;
+      return { face: (o.facing?.state() ?? []).map(r => r.join(':')).sort(), parts: [...(o.props.parts?.state() ?? [])].sort((a, b) => a - b) };
+    });
+    const furnished = await host.evaluate(() => (window.__op2.ctx.world.objects.props.parts?.parts.length ?? 0) > 0);
+    const sameWreck = list => list.every(w => JSON.stringify(w) === JSON.stringify(list[0]));
+    if (furnished) {
+      for (const [shooter, stand, at] of [
+        [host, [10.6, 0, 12.6], [14, 1.5, 12.3]], [guests[0], [-7, 0, 6.4], [-4.15, 1.6, 6]], // a stone wall, a board wall
+        [guests[0], [-12, 0, 1.2], [-12, 0.8, -1.3]], [host, [5, 0, 10.5], [4, 0.8, 5.4]], // filing cabinets, the reception desk
+      ]) {
+        await shooter.evaluate(([stand, at]) => {
+          const { ctx } = window.__op2;
+          ctx.weapons.modifiers.bottomlessMag = true;
+          window.__props.aim(stand, at);
+          ctx.input.simulate('fire', true);
+        }, [stand, at]);
+        await sleep(2200);
+        await shooter.evaluate(() => window.__op2.ctx.input.simulate('fire', false));
+        await sleep(300);
+      }
+      await sleep(sim ? 3000 : 1800);
+      const seen = await Promise.all(pages.map(wreck));
+      out.wreck = seen.map(w => ({ tiles: w.face.length, parts: w.parts.length }));
+      check(seen[0].face.length >= 2 && seen[0].parts.length >= 2, 'The bursts took facing off the walls and parts off the furniture', out.wreck);
+      check(sameWreck(seen), 'Every page has the same facing gone and the same parts down', seen);
+      await shot(guests[0], '1-wrecked-furniture');
+    }
+
+    // --- 4c. Street trees (world/trees.ts): the guest thins one crown and puts a rocket into another tree's trunk; the host sets a
+    // third on fire. The same trees are down, the same way, and the same are burnt, on every page.
+    const grove = page => page.evaluate(() => (window.__op2.ctx.world.objects.props.trees?.trees ?? []).map(t => ({
+      phase: t.phase, yaw: t.yaw, cut: t.cut, lean: Math.round(t.lean * 50) / 50, char: t.char, off: t.boughs.map(b => (b.state ? 1 : 0)).join(''), leaves: t.size.reduce((n, v) => n + (v ? 1 : 0), 0) })));
+    const shape = trees => JSON.stringify(trees.map(({ leaves, lean, ...t }) => t));
+    const wooded = (await grove(host)).length > 0;
+    if (wooded) {
+      const g = guests[0];
+      await g.evaluate(() => { const { ctx } = window.__op2; window.__props.aim([16, 0, 33], [16, 4.5, 40]); ctx.weapons.switchTo('smg'); });
+      await sleep(500);
+      await g.evaluate(() => window.__op2.ctx.input.simulate('fire', true));
+      await sleep(2500);
+      await g.evaluate(() => {
+        const { ctx } = window.__op2;
+        ctx.input.simulate('fire', false);
+        ctx.weapons.give('rocket'); ctx.weapons.switchTo('rocket');
+        window.__props.aim([30, 0, 34.5], [30, 1.4, 40]);
+      });
+      await sleep(1200);
+      await g.evaluate(() => window.__op2.ctx.input.simulate('fire', true));
+      await sleep(300);
+      await g.evaluate(() => window.__op2.ctx.input.simulate('fire', false));
+      await host.evaluate(() => { const { ctx } = window.__op2; for (let i = 0; i < 40; i++) ctx.world.objects.props.trees.heat(ctx.player.position.clone().set(-6, 0.2, 40), 1.5, 0.05); });
+      for (const page of pages) await page.waitForFunction(() => { const t = window.__op2.ctx.world.objects.props.trees.trees; return t.some(o => o.phase === 'down') && t.some(o => o.char >= 1); }, null, { timeout: 45000 });
+      await sleep(1500);
+      const seen = await Promise.all(pages.map(grove));
+      out.trees = seen;
+      check(seen[0].some(t => t.phase === 'down') && seen[0].some(t => t.char >= 1 && t.leaves === 0), "The guest's rocket felled a tree on the host, and the burning one is bare", seen[0]);
+      check(seen.every(t => shape(t) === shape(seen[0])), 'Every page has the same trees down, the same way, the same boughs off and the same ones burnt', seen.map(shape));
+      check(seen.every(t => t.every((o, i) => Math.abs(o.lean - seen[0][i].lean) < 0.06 && Math.abs(o.leaves - seen[0][i].leaves) < 30)), 'and about the same leaves left on them', seen.map(t => t.map(o => o.leaves)));
+      await shot(host, '1-felled-tree-seen-by-host');
+    }
+
     // --- 5. A player who joins now finds the world as broken as it is, and hears none of it happen again.
     if (players === 2) {
       progress('a late joiner arrives');
@@ -259,6 +328,14 @@ export default async function (host, { sleep, outDir }) {
       all = await state();
       out.late = mine;
       check(JSON.stringify(mine.x) === JSON.stringify(all[0].x) && JSON.stringify(mine.b) === JSON.stringify(all[0].b), 'The late joiner has the same barrels gone and the same props broken as the host', [mine.x, mine.b]);
+      if (furnished) {
+        const both = [await wreck(host), await wreck(late)];
+        check(sameWreck(both), 'The late joiner has the same facing gone and the same parts down as the host', both);
+      }
+      if (wooded) {
+        const both = [await grove(host), await grove(late)];
+        check(shape(both[0]) === shape(both[1]) && both[1].every((t, i) => Math.abs(t.lean - both[0][i].lean) < 0.06), 'The late joiner has the same trees down and burnt as the host', both.map(shape));
+      }
       check(mine.booms === 0, 'and none of it was drawn again for the late joiner', mine.booms);
       // It looks at the first thing that was broken.
       const first = out.steps.find(s => s.id !== undefined);

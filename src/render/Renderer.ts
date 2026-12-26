@@ -15,6 +15,7 @@ import { DynamicLightPool } from './DynamicLightPool';
 import { Decals } from './Decals';
 import { decalSound } from './decalSound';
 import { CRATER_ATLAS } from './craterAtlas';
+import type { SceneLook } from './look';
 import { Sky, SUN_DIRECTION, type Atmosphere } from './Sky';
 import { loadEnvironment } from './skyEnvironment';
 import { contextLost, requireContext, shaderFailureStage, waitForGpu, watchContext } from './contextHealth';
@@ -263,8 +264,8 @@ export class Renderer implements RenderSystem {
       this.quality.shadowTaps,
     );
     this.worldMaterials = new WorldMaterials(this.renderer, this.patcher, {
-      opNoise: this.engine.opNoise, opViewPass: this.engine.opViewPass, opTime: this.engine.opTime,
-    }, safeGraphics ? 0.5 : 1);
+      opNoise: this.engine.opNoise, opViewPass: this.engine.opViewPass, opTime: this.engine.opTime, opRain: this.engine.opRain,
+    }, this.textureScale);
     this.materials = this.worldMaterials;
     this.post = this.postState;
 
@@ -377,7 +378,7 @@ export class Renderer implements RenderSystem {
   }
 
   setSceneExposure(scale: number): void {
-    this.composite.exposure = scale;
+    this.composite.exposure = scale * (this.look?.exposure ?? 1);
   }
 
   setBakedLightScale(scale: number): void {
@@ -493,13 +494,43 @@ export class Renderer implements RenderSystem {
       this.fog.moonGain = 3.5;
     }
     this.engine.opMoonDir.value.set(...SUN_DIRECTION[preset]).normalize();
+    this.applyMoon();
+    this.sky?.setAtmosphere(preset);
+  }
+
+  private applyMoon(): void {
     this.engine.opMoonColor.value.copy(this.moon.color).multiplyScalar(this.moon.intensity);
     this.moon.position.copy(this.engine.opMoonDir.value).multiplyScalar(100);
     this.moon.updateMatrix();
     this.moon.updateMatrixWorld();
     this.viewMoon.color.copy(this.moon.color);
     this.viewMoon.intensity = this.moon.intensity;
-    this.sky?.setAtmosphere(preset);
+  }
+
+  readonly textureScale = safeGraphics ? 0.5 : 1;
+
+  look: SceneLook | undefined;
+
+  /** A map's own light and air over its preset. Call after `setAtmosphere` and before the light bake. */
+  setLook(look: SceneLook | undefined): void {
+    this.look = look;
+    if (look?.sun) {
+      this.moon.color.setRGB(...look.sun.color);
+      this.moon.intensity = look.sun.intensity;
+      this.engine.opMoonDir.value.set(...look.sun.dir).normalize();
+      this.applyMoon();
+    }
+    if (look?.sky) {
+      this.volume.skyZenith = [...look.sky.zenith];
+      this.volume.skyHorizon = [...look.sky.horizon];
+    }
+    Object.assign(this.fog, look?.fog);
+    this.sky?.tint.set(...(look?.skyTint ?? [1, 1, 1] as const));
+    this.gtao.planar = !!look;
+    this.ssr.smear = !!look?.wet;
+    this.engine.opRain.value = look?.rain ?? 1;
+    this.engine.opSunAir.value = look?.sunAir ?? 0.22;
+    this.setSceneExposure(1);
   }
 
   highlight(meshes: readonly THREE.Object3D[], color: THREE.ColorRepresentation, strength = 1, visibleFill = 0): void {
@@ -719,6 +750,11 @@ export class Renderer implements RenderSystem {
 
   get depthTexture(): THREE.DepthTexture | null {
     return this.depthCopy?.depthTexture ?? null;
+  }
+
+  /** The baked light again, in the workers, after a lamp went out. */
+  relight(): Promise<void> {
+    return this.volume.relight();
   }
 
   async bakeLightVolume(input: LightVolumeBakeInput): Promise<void> {
@@ -1571,7 +1607,7 @@ export class Renderer implements RenderSystem {
     if (ssrOn) this.ssr.render(renderer, this.gtao.depth.texture, this.sceneTarget.texture, this.hdrTarget.texture, camera, this.tanHalf);
     // Render Combine directly into hdrTarget (which shares sceneTarget's depth attachment while Combine reads depthCopy),
     // so Combine + Transparent stay in one TBDR tile pass without storing and reloading hdrTarget's RGBA16F buffer.
-    this.combine.render(renderer, this.hdrTarget, this.sceneTarget.texture, depth, this.gtao.depth.texture, this.gtao.texture, this.fogPass.texture, this.ssr.texture, camera, aoOn ? 1 : 0, fogOn ? 1 : 0, ssrOn ? 1 : 0);
+    this.combine.render(renderer, this.hdrTarget, this.sceneTarget.texture, depth, this.gtao.depth.texture, this.gtao.texture, this.fogPass.texture, this.ssr.texture, camera, aoOn ? 1 : 0, fogOn ? 1 : 0, ssrOn ? this.look?.wet ?? 1 : 0);
 
     // Transparent pass into the resolved image, against the world's depth (already bound in hdrTarget).
     engine.opFogTex.value = this.fogPass.texture;

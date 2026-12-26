@@ -18,13 +18,16 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type Ctx, type RadialBand, type RadialListener, type SurfaceKind } from '../core/contracts';
+import { CG, type BakedLight, type Ctx, type Finish, type ImpactSurface, type RadialBand, type RadialListener, type SurfaceKind } from '../core/contracts';
 import { wetFields } from '../gore/wetBindings';
 import { propContacts } from '../gore/restProps';
 import { groups } from '../physics/Physics';
 import { Debris, type DebrisMat } from './debris';
+import type { Carried } from './carriers';
+import { Furniture, UNREST, type FurnitureSet, type Part } from './furniture';
+import { Trees } from './trees';
 import { fitsPane, PiercedGlass, punctureAt, type GlassMark, type GlassUpdate } from './glassPane';
-import { Geo, type Mat } from './kit/geo';
+import { isEmissive, Geo, type Mat } from './kit/geo';
 import type { BreakableSpec, BreakKind } from './map/spec';
 import type { NavGraph } from './nav';
 
@@ -59,6 +62,8 @@ interface KindDef {
   blocks: boolean;
   /** Keeps its collider (and its nav block) as a wreck. */
   keep: boolean;
+  /** Light enough to be thrown, and to fall when what it stands on goes. */
+  loose?: boolean;
   wreck: boolean;
   boom?: Boom;
   /** At this share of its health it starts sparking. */
@@ -67,25 +72,31 @@ interface KindDef {
   pitch?: number;
 }
 
+/** What a round meets on a prop, where its collider's surface does not say. */
+const FINISHES: Partial<Record<BreakKind, Finish>> = {
+  monitor: 'electronics', copier: 'electronics', rack: 'electronics', microwave: 'electronics', vending: 'sheet', extinguisher: 'sheet',
+  chair: 'upholstery', divider: 'upholstery', carton: 'paper',
+};
+
 const KINDS: Record<BreakKind, KindDef> = {
-  carton: { hp: 9, blast: 1.5, half: [0.33, 0.23, 0.24], cy: 0.23, surface: 'dirt', blocks: false, keep: false, wreck: false, sound: 'body_thud', pitch: 1.6 },
+  carton: { hp: 9, blast: 1.5, half: [0.33, 0.23, 0.24], cy: 0.23, surface: 'dirt', blocks: false, loose: true, keep: false, wreck: false, sound: 'body_thud', pitch: 1.6 },
   fieldCase: { hp: 36, blast: 1, half: [0.54, 0.29, 0.35], cy: 0.29, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'metal_clang' },
   meal: { hp: 4, blast: 2, half: [0.21, 0.08, 0.155], cy: 0.08, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'metal_clang', pitch: 1.7 },
-  monitor: { hp: 12, blast: 1, half: [0.28, 0.22, 0.09], cy: 0.24, surface: 'metal', blocks: false, keep: false, wreck: true, sound: 'electric_zap' },
-  chair: { hp: 60, blast: 0.4, half: [0.3, 0.45, 0.3], cy: 0.45, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'metal_clang', pitch: 1.4 },
-  plant: { hp: 10, blast: 1, half: [0.24, 0.6, 0.24], cy: 0.6, surface: 'dirt', blocks: false, keep: false, wreck: true, sound: 'frozen_shatter', pitch: 0.7 },
+  monitor: { hp: 12, blast: 1, half: [0.28, 0.22, 0.09], cy: 0.24, surface: 'metal', blocks: false, loose: true, keep: false, wreck: true, sound: 'electric_zap' },
+  chair: { hp: 60, blast: 0.4, half: [0.3, 0.45, 0.3], cy: 0.45, surface: 'metal', blocks: false, loose: true, keep: false, wreck: false, sound: 'metal_clang', pitch: 1.4 },
+  plant: { hp: 10, blast: 1, half: [0.24, 0.6, 0.24], cy: 0.6, surface: 'dirt', blocks: false, loose: true, keep: false, wreck: true, sound: 'frozen_shatter', pitch: 0.7 },
   divider: { hp: 30, blast: 1, half: [0.5, 0.5, 0.035], cy: 0.5, surface: 'concrete', blocks: true, keep: false, wreck: false, sound: 'body_thud', pitch: 1.2 },
   pane: { hp: 8, blast: 2, half: [0.5, 0.5, 0.02], cy: 0, surface: 'glass', blocks: true, keep: false, wreck: false, sound: 'glass_break' },
   microwave: {
-    hp: 20, blast: 1, half: [0.26, 0.16, 0.19], cy: 0.16, surface: 'metal', blocks: false, keep: true, wreck: true, sound: 'electric_zap',
+    hp: 20, blast: 1, half: [0.26, 0.16, 0.19], cy: 0.16, surface: 'metal', blocks: false, loose: true, keep: true, wreck: true, sound: 'electric_zap',
     boom: { radius: 2, damage: 20, sound: 'explosion_small', flash: 18, fire: true, scale: 0.35 },
   },
   cooler: {
-    hp: 20, blast: 1, half: [0.18, 0.65, 0.18], cy: 0.65, surface: 'metal', blocks: false, keep: false, wreck: true, sound: 'steam_burst',
+    hp: 20, blast: 1, half: [0.18, 0.65, 0.18], cy: 0.65, surface: 'metal', blocks: false, loose: true, keep: false, wreck: true, sound: 'steam_burst',
     boom: { radius: 2.5, damage: 25, sound: 'steam_burst', flash: 0, fire: false, scale: 0 },
   },
   extinguisher: {
-    hp: 15, blast: 1, half: [0.1, 0.3, 0.1], cy: 0, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'steam_burst',
+    hp: 15, blast: 1, half: [0.1, 0.3, 0.1], cy: 0, surface: 'metal', blocks: false, loose: true, keep: false, wreck: false, sound: 'steam_burst',
     boom: { radius: 3, damage: 35, sound: 'steam_burst', flash: 0, fire: false, scale: 0 },
   },
   copier: {
@@ -130,6 +141,33 @@ const PLASTIC: Rgb = [0.12, 0.13, 0.15];
 const BEIGE: Rgb = [0.78, 0.76, 0.7];
 const CANS: readonly Rgb[] = [[0.8, 0.1, 0.1], [0.1, 0.4, 0.8], [0.9, 0.7, 0.1], [0.2, 0.7, 0.3]];
 
+/** A leaf that rises, arches and droops, seen from both sides. */
+function leaf(g: Geo, x: number, y: number, z: number, yaw: number, len: number, wide: number, rise: number): void {
+  g.push(x, y, z, yaw);
+  const at = [0, 0.4, 0.75, 1].map((t, i) => [wide * [0.25, 1, 0.7, 0][i]!, rise * (1.9 * t - 1.7 * t * t), len * t] as const);
+  for (let i = 0; i < 3; i++) {
+    const [w0, y0, z0] = at[i]!, [w1, y1, z1] = at[i + 1]!;
+    // Folded along the middle rib.
+    for (const s of [-1, 1]) {
+      const a = [s * w0, y0 + w0 * 0.35, z0] as const, b = [s * w1, y1 + w1 * 0.35, z1] as const;
+      const c = [0, y0, z0] as const, d = [0, y1, z1] as const;
+      g.tri(...c, ...a, ...d); g.tri(...c, ...d, ...a);
+      if (w1) { g.tri(...a, ...b, ...d); g.tri(...a, ...d, ...b); }
+    }
+  }
+  g.pop();
+}
+
+/** Cracks from where the round went in: thin slivers fanned out over a face at `z`. */
+function cracks(g: Geo, x: number, y: number, z: number, hx: number, hy: number, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.283 + (i % 3) * 0.21, r = 0.55 + 0.45 * ((i * 7) % 5) / 4;
+    const ex = Math.max(-hx, Math.min(hx, x + Math.cos(a) * r * hx * 1.5)), ey = Math.max(-hy, Math.min(hy, y + Math.sin(a) * r * hy * 1.6));
+    const px = -Math.sin(a) * 0.007, py = Math.cos(a) * 0.007;
+    g.tri(x + px * 2, y + py * 2, z, x - px * 2, y - py * 2, z, ex, ey, z);
+  }
+}
+
 const MODELS: Record<BreakKind, Model> = {
   carton(g) {
     // Kraft board, parcel tape over the seam and a consignment label.
@@ -159,35 +197,80 @@ const MODELS: Record<BreakKind, Model> = {
     tint(g, 0.14, 0.08, 0.05).cyl(0.13, 0.16, -0.06, 0.13, 0.162, -0.06, 0.046, 0.046, 8);
   },
   monitor(g, w) {
-    if (w) g.push(0, 0.02, -0.05, 0, -1.2, 0.15);
-    B(g, 'plaster', PLASTIC, -0.28, 0.12, -0.03, 0.28, 0.46, 0.03);
-    B(g, 'plaster', PLASTIC, -0.04, 0, -0.06, 0.04, 0.14, 0);
-    B(g, 'plaster', PLASTIC, -0.14, 0, -0.12, 0.14, 0.015, 0.06, 0.005);
-    if (w) { B(g, 'plaster', [0.05, 0.05, 0.06], -0.25, 0.15, 0.03, 0.25, 0.43, 0.034, 0); g.pop(); return; }
-    g.use('screen').tint(1).box(0, 0.29, 0.031, 0.25, 0.14, 0.002);
+    if (w) g.push(0, 0.035, -0.12, 0, -1.32, 0.12);
+    B(g, 'plaster', PLASTIC, -0.28, 0.13, -0.012, 0.28, 0.46, 0.022, 0.012);
+    B(g, 'plaster', [0.09, 0.1, 0.11], -0.17, 0.19, -0.04, 0.17, 0.4, -0.01, 0.02);
+    tint(g.use('plaster'), 0.42, 0.44, 0.47);
+    g.push(0, 0.012, -0.05, 0, -0.1);
+    g.box(0, 0.13, 0, 0.026, 0.14, 0.007);
+    g.pop();
+    B(g, 'plaster', [0.42, 0.44, 0.47], -0.12, 0, -0.13, 0.12, 0.012, 0.07, 0.005);
+    if (w) {
+      B(g, 'plaster', [0.035, 0.04, 0.05], -0.26, 0.15, 0.02, 0.26, 0.445, 0.0235, 0);
+      tint(g.use('plaster'), 0.62, 0.68, 0.74);
+      g.push(0, 0.3, 0);
+      cracks(g, 0.05, 0.02, 0.0245, 0.26, 0.145, 11);
+      g.pop();
+      tint(g.use('plaster'), 0.01).box(0.05, 0.32, 0.0245, 0.022, 0.018, 0.001);
+      g.pop();
+      return;
+    }
+    g.use('display').tint(1).quadRect(-0.262, 0.153, 0.0245, 0.262, 0.447, 0, 0, 1, 1);
+    tint(g.use('emissiveCyan'), 0.4).box(0.25, 0.142, 0.0225, 0.008, 0.003, 0.002);
   },
   chair(g) {
-    B(g, 'plaster', PLASTIC, -0.26, 0.42, -0.24, 0.26, 0.5, 0.24, 0.03);
-    B(g, 'plaster', PLASTIC, -0.24, 0.55, -0.28, 0.24, 1.0, -0.22, 0.03);
-    B(g, 'plaster', [0.3, 0.32, 0.36], -0.03, 0.08, -0.03, 0.03, 0.42, 0.03, 0);
+    const steel: Rgb = [0.3, 0.32, 0.36];
+    // A waterfall seat, and a back in two pads that lean.
+    B(g, 'plaster', PLASTIC, -0.25, 0.43, -0.22, 0.25, 0.51, 0.2, 0.035);
+    g.push(0, 0.468, 0.2, 0, 0.42);
+    B(g, 'plaster', PLASTIC, -0.24, -0.035, -0.02, 0.24, 0.035, 0.07, 0.03);
+    g.pop();
+    g.push(0, 0.59, -0.235, 0, -0.06);
+    B(g, 'plaster', PLASTIC, -0.2, 0, -0.026, 0.2, 0.21, 0.034, 0.026);
+    g.pop();
+    g.push(0, 0.79, -0.25, 0, -0.17);
+    B(g, 'plaster', PLASTIC, -0.23, 0, -0.026, 0.23, 0.26, 0.03, 0.026);
+    g.pop();
+    tint(g.use('plaster'), ...steel);
+    g.push(0, 0.44, -0.24, 0, -0.06);
+    g.box(0, 0.2, -0.03, 0.035, 0.2, 0.008);
+    g.pop();
+    for (const s of [-1, 1]) {
+      g.box(s * 0.275, 0.56, -0.02, 0.009, 0.1, 0.022);
+      tint(g, PLASTIC[0], PLASTIC[1], PLASTIC[2]).box(s * 0.275, 0.67, 0.0, 0.024, 0.013, 0.12);
+      tint(g, ...steel);
+    }
+    g.cyl(0, 0.09, 0, 0, 0.43, 0, 0.034, 0.022, 7);
     for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      g.push(Math.sin(a) * 0.14, 0.04, Math.cos(a) * 0.14, -a);
-      B(g, 'plaster', [0.3, 0.32, 0.36], -0.02, -0.03, -0.14, 0.02, 0.02, 0.14, 0.005);
+      g.push(0, 0.075, 0, (i / 5) * Math.PI * 2, 0.09);
+      tint(g, ...steel).box(0, 0, 0.14, 0.017, 0.014, 0.14);
+      tint(g, 0.07).cyl(-0.018, -0.026, 0.27, 0.018, -0.026, 0.27, 0.026, 0.026, 6);
       g.pop();
     }
   },
   plant(g, w) {
+    const greens: readonly Rgb[] = [[0.13, 0.36, 0.16], [0.18, 0.44, 0.2], [0.1, 0.3, 0.15]];
     if (w) {
-      B(g, 'plaster', [0.32, 0.22, 0.14], -0.32, 0, -0.28, 0.3, 0.08, 0.3, 0.04);
-      B(g, 'plaster', [0.62, 0.32, 0.2], -0.2, 0, 0.1, 0.02, 0.12, 0.24, 0.02);
-      for (let i = 0; i < 4; i++) B(g, 'plaster', [0.14, 0.34, 0.16], -0.5 + i * 0.12, 0.04, -0.1 + i * 0.05, -0.2 + i * 0.12, 0.12, 0.02 + i * 0.05, 0.04);
+      // The pot in sherds, the earth in a heap and the plant on its side.
+      tint(g.use('plaster'), 0.24, 0.17, 0.11).lathe([0.34, 0, 0.27, 0.035, 0.12, 0.1, 0, 0.12], 0, 0, 0.02, 9, false);
+      tint(g, 0.66, 0.34, 0.2).lathe([0.16, 0, 0.2, 0.16, 0.18, 0.16, 0.14, 0.01], 0, 0, 0, 10, false, 0.4, 3.4);
+      for (const [x, z, yaw] of [[0.36, 0.12, 0.5], [-0.3, 0.26, 2], [0.12, 0.4, 3.6], [-0.38, -0.14, 5]] as const) {
+        g.push(x, 0.012, z, yaw, 0.12);
+        g.lathe([0.2, 0, 0.22, 0.15, 0.205, 0.15, 0.185, 0], 0, 0, -0.2, 10, false, 1.1, 1.9);
+        g.pop();
+      }
+      greens.forEach((c, k) => { tint(g, ...c); for (let i = 0; i < 4; i++) leaf(g, 0.05, 0.09, 0.02, k * 0.45 + i * 0.62 + 0.2, 0.42 + (i % 3) * 0.09, 0.055, 0.05 + k * 0.03); });
       return;
     }
-    tint(g.use('plaster'), 0.66, 0.34, 0.2).lathe([0.16, 0, 0.22, 0.42, 0.24, 0.46, 0, 0.46], 0, 0, 0, 10, false);
-    tint(g.use('plaster'), 0.12, 0.36, 0.16);
-    for (const [x, y, z, r] of [[0, 0.8, 0, 0.26], [0.12, 1.02, 0.05, 0.18], [-0.1, 0.98, -0.06, 0.2], [0.02, 1.16, -0.02, 0.14]] as const) g.bevel(x, y, z, r, r * 1.1, r, r * 0.45);
-    tint(g.use('plaster'), 0.3, 0.22, 0.14).box(0, 0.62, 0, 0.02, 0.18, 0.02);
+    tint(g.use('plaster'), 0.66, 0.34, 0.2).lathe([0.16, 0, 0.215, 0.36, 0.24, 0.37, 0.24, 0.43, 0.215, 0.43, 0.2, 0.4], 0, 0, 0, 12, false);
+    tint(g, 0.2, 0.14, 0.09).lathe([0.205, 0.4, 0, 0.41], 0, 0, 0, 12, false);
+    // Three whorls of leaves on canes.
+    greens.forEach((c, k) => {
+      const h = 0.42 + k * 0.2, x = [0.04, -0.05, 0.02][k]!, z = [-0.03, 0.02, 0.05][k]!;
+      tint(g, 0.36, 0.3, 0.2).cyl(x, 0.4, z, x, h + 0.14, z, 0.014, 0.01, 5);
+      tint(g, ...c);
+      for (let i = 0; i < 8; i++) leaf(g, x, h + (i % 3) * 0.05, z, i * 0.785 + k * 0.5, 0.36 - k * 0.04 + (i % 2) * 0.07, 0.055, 0.3 + (i % 3) * 0.07);
+    });
   },
   divider(g) {
     // A unit panel, scaled to the run: fabric over a frame, a rail on top.
@@ -198,48 +281,126 @@ const MODELS: Record<BreakKind, Model> = {
     tint(g.use('glass'), 1).box(0, 0, 0, 0.5, 0.5, 0.012);
   },
   microwave(g, w) {
-    B(g, 'plaster', burnt([0.86, 0.86, 0.84], w), -0.26, 0, -0.19, 0.26, 0.31, 0.19, 0.02);
-    B(g, 'plaster', w ? [0.04, 0.03, 0.03] : [0.08, 0.09, 0.1], -0.22, 0.04, 0.19, 0.1, 0.27, 0.2, 0);
-    if (!w) tint(g.use('emissiveOrange'), 0.4).box(0.17, 0.22, 0.195, 0.05, 0.02, 0.005);
+    B(g, 'plaster', burnt([0.86, 0.86, 0.84], w), -0.26, 0.012, -0.19, 0.26, 0.31, 0.18, 0.02);
+    // The door: shut, or hanging open on one hinge.
+    g.push(-0.25, 0.02, 0.185, w ? -1.25 : 0, 0, w ? -0.12 : 0);
+    B(g, 'plaster', burnt([0.7, 0.7, 0.69], w), 0, 0, 0, 0.37, 0.28, 0.018, 0.007);
+    tint(g.use('plaster'), 0.05, 0.055, 0.06).box(0.17, 0.14, 0.0185, 0.13, 0.1, 0.002);
+    tint(g, 0.3).box(0.345, 0.14, 0.032, 0.008, 0.09, 0.006);
+    g.pop();
+    tint(g, 0.03).box(-0.07, 0.16, 0.18, 0.17, 0.12, 0.004);
+    tint(g, ...burnt([0.2, 0.21, 0.23], w)).box(0.19, 0.16, 0.181, 0.055, 0.125, 0.004);
+    if (w) return;
+    tint(g, 0.62);
+    for (let i = 0; i < 9; i++) g.box(0.16 + (i % 3) * 0.03, 0.07 + Math.floor(i / 3) * 0.035, 0.186, 0.01, 0.012, 0.002);
+    tint(g.use('emissiveOrange'), 0.4).box(0.19, 0.235, 0.186, 0.042, 0.018, 0.002);
   },
   cooler(g, w) {
-    B(g, 'plaster', [0.88, 0.88, 0.9], -0.17, 0, -0.17, 0.17, 0.95, 0.17, 0.03);
-    B(g, 'plaster', [0.2, 0.2, 0.22], -0.08, 0.7, 0.17, 0.08, 0.76, 0.2, 0.01);
-    if (w) { B(g, 'plaster', [0.5, 0.7, 0.86], -0.15, 0.95, -0.12, 0.1, 1.05, 0.14, 0.03); return; }
-    tint(g.use('glass'), 1).lathe([0, 0.95, 0.15, 0.97, 0.16, 1.2, 0.14, 1.3, 0.05, 1.33, 0, 1.33], 0, 0, 0, 10, true);
+    B(g, 'plaster', [0.88, 0.88, 0.9], -0.17, 0, -0.17, 0.17, 0.95, 0.15, 0.03);
+    B(g, 'plaster', [0.8, 0.8, 0.83], -0.15, 0.06, 0.14, 0.15, 0.52, 0.165, 0.012);
+    tint(g.use('plaster'), 0.16, 0.17, 0.19).box(0, 0.69, 0.151, 0.125, 0.12, 0.003);
+    tint(g, 0.34).box(0, 0.575, 0.18, 0.11, 0.008, 0.035);
+    for (const [x, r, b] of [[-0.05, 0.75, 0.12], [0.05, 0.12, 0.75]] as const) {
+      tint(g, 0.86).cyl(x, 0.75, 0.15, x, 0.75, 0.19, 0.014, 0.014, 6);
+      tint(g, r, 0.2, b).box(x, 0.772, 0.19, 0.012, 0.012, 0.018);
+    }
+    tint(g, 0.6).lathe([0.1, 0.94, 0.09, 0.97, 0.05, 0.97], 0, 0, -0.01, 10, false);
+    // What water there is, then the bottle, or what is left of its neck.
+    tint(g, 0.5, 0.7, 0.84).lathe(w ? [0.05, 0.965, 0.12, 0.985, 0, 0.985] : [0.05, 0.965, 0.13, 1.005, 0.14, 1.05, 0.14, 1.2, 0, 1.2], 0, 0, -0.01, 12, false);
+    tint(g.use('glass'), 1);
+    if (w) g.lathe([0.05, 0.96, 0.14, 1.0, 0.155, 1.07], 0, 0, -0.01, 9, false, 0.5, 5.2);
+    else g.lathe([0.05, 0.96, 0.14, 1.0, 0.155, 1.04, 0.145, 1.1, 0.155, 1.12, 0.145, 1.18, 0.155, 1.2, 0.15, 1.31, 0.05, 1.335, 0, 1.335], 0, 0, -0.01, 12, true);
   },
   extinguisher(g) {
-    tint(g.use('paintRed'), 1).lathe([0, -0.28, 0.09, -0.27, 0.09, 0.2, 0.06, 0.26, 0, 0.27], 0, 0, 0, 10, true);
-    B(g, 'plaster', PLASTIC, -0.02, 0.24, -0.02, 0.06, 0.32, 0.02, 0.005);
-    B(g, 'plaster', PLASTIC, 0.06, 0.1, -0.015, 0.09, 0.3, 0.015, 0.004);
+    tint(g.use('paintRed'), 1).lathe([0, -0.28, 0.085, -0.27, 0.09, -0.25, 0.09, 0.15, 0.07, 0.22, 0.03, 0.25, 0, 0.25], 0, 0, 0, 12, true);
+    tint(g.use('plaster'), 0.9, 0.88, 0.8).lathe([0.0915, -0.1, 0.0915, 0.06], 0, 0, 0, 8, true, 0.7, 2.44);
+    tint(g, 0.6, 0.55, 0.36).cyl(0, 0.24, 0, 0, 0.29, 0, 0.022, 0.022, 7);
+    tint(g, 0.1).tube([0.01, 0.27, 0, 0.09, 0.25, 0.02, 0.115, 0.1, 0.02, 0.1, -0.12, 0.03], 0.011, 5);
+    g.cyl(0.1, -0.12, 0.03, 0.095, -0.2, 0.035, 0.013, 0.02, 6);
+    g.push(0, 0.3, 0, 0, 0, 0.22);
+    g.box(0.05, 0.012, 0, 0.06, 0.005, 0.011);
+    g.pop();
+    g.box(0.045, 0.285, 0, 0.05, 0.005, 0.011);
   },
   copier(g, w) {
-    B(g, 'plaster', burnt(BEIGE, w), -0.55, 0, -0.4, 0.55, 0.95, 0.4, 0.03);
-    B(g, 'plaster', burnt([0.62, 0.62, 0.6], w), -0.5, 0.95, -0.38, 0.5, 1.12, 0.36, 0.02);
-    B(g, 'plaster', burnt([0.9, 0.9, 0.88], w), -0.4, 1.12, -0.32, 0.3, 1.18, 0.3, 0.01);
-    for (let i = 0; i < 3; i++) B(g, 'plaster', burnt([0.7, 0.7, 0.68], w), -0.5, 0.12 + i * 0.25, 0.4, 0.5, 0.33 + i * 0.25, 0.42, 0.005);
-    B(g, 'plaster', burnt([0.9, 0.9, 0.86], w), 0.55, 0.6, -0.25, 0.85, 0.64, 0.25, 0.005);
-    if (!w) tint(g.use('emissiveCyan'), 0.5).box(0.32, 1.13, 0.3, 0.12, 0.02, 0.05);
+    B(g, 'plaster', burnt(BEIGE, w), -0.55, 0.05, -0.4, 0.55, 0.92, 0.38, 0.03);
+    tint(g.use('plaster'), 0.08).box(0, 0.03, 0, 0.5, 0.03, 0.34);
+    // Paper drawers: shut, or half out and askew.
+    for (let i = 0; i < 3; i++) {
+      g.push(0, 0.09 + i * 0.22, 0.38 + (w ? [0.13, 0.02, 0.24][i]! : 0), w ? [0.08, 0, -0.1][i]! : 0, w ? [0.06, 0, 0.12][i]! : 0);
+      B(g, 'plaster', burnt([0.7, 0.7, 0.68], w), -0.48, 0, w ? -0.22 : 0, 0.48, 0.2, 0.022, 0.008);
+      tint(g.use('plaster'), 0.2).box(0, 0.165, 0.022, 0.13, 0.014, 0.003);
+      g.pop();
+    }
+    B(g, 'plaster', burnt([0.6, 0.6, 0.59], w), -0.53, 0.92, -0.38, 0.53, 1.03, 0.36, 0.02);
+    tint(g.use('plaster'), 0.04, 0.05, 0.06).box(-0.1, 1.031, -0.02, 0.36, 0.003, 0.28);
+    // The lid, thrown back once it has gone off.
+    g.push(-0.1, 1.035, -0.32, w ? 0.12 : 0, w ? -1.15 : 0, w ? 0.1 : 0);
+    B(g, 'plaster', burnt([0.88, 0.88, 0.86], w), -0.4, 0, 0, 0.4, 0.07, 0.62, 0.018);
+    if (!w) B(g, 'plaster', [0.76, 0.76, 0.74], -0.36, 0.07, 0.08, 0.1, 0.15, 0.5, 0.02);
+    g.pop();
+    g.push(0.42, 1.03, 0.14, 0, 0.3);
+    B(g, 'plaster', burnt([0.24, 0.25, 0.28], w), -0.1, 0, -0.16, 0.11, 0.03, 0.18, 0.008);
+    if (!w) {
+      tint(g.use('emissiveCyan'), 0.5).box(0, 0.031, -0.06, 0.075, 0.002, 0.06);
+      tint(g.use('plaster'), 0.7);
+      for (let i = 0; i < 6; i++) g.box(-0.05 + (i % 3) * 0.05, 0.031, 0.06 + Math.floor(i / 3) * 0.045, 0.015, 0.003, 0.013);
+    }
+    g.pop();
+    g.push(0.55, 0.6, 0, 0, 0, w ? -0.9 : 0.16);
+    B(g, 'plaster', burnt([0.84, 0.84, 0.81], w), 0, 0, -0.24, 0.32, 0.018, 0.24, 0.006);
+    if (!w) tint(g.use('plaster'), 0.95, 0.95, 0.92).box(0.15, 0.03, 0, 0.12, 0.012, 0.17);
+    g.pop();
   },
   rack(g, w) {
-    B(g, 'plaster', burnt([0.12, 0.13, 0.15], w), -0.4, 0, -0.5, 0.4, 2.1, 0.5, 0.02);
+    const frame = burnt([0.12, 0.13, 0.15], w);
+    // An open cabinet with its units in it. Burnt, they hang out of their rails with the cables after them.
+    B(g, 'plaster', frame, -0.4, 0, -0.5, -0.36, 2.1, 0.5, 0.01);
+    B(g, 'plaster', frame, 0.36, 0, -0.5, 0.4, 2.1, 0.5, 0.01);
+    B(g, 'plaster', frame, -0.37, 0, -0.5, 0.37, 2.09, -0.46, 0.006);
+    B(g, 'plaster', frame, -0.37, 2.04, -0.48, 0.37, 2.1, 0.48, 0.01);
+    B(g, 'plaster', frame, -0.37, 0, -0.48, 0.37, 0.09, 0.48, 0.01);
     for (let i = 0; i < 12; i++) {
-      B(g, 'plaster', burnt([0.22, 0.24, 0.28], w), -0.36, 0.12 + i * 0.16, 0.48, 0.36, 0.25 + i * 0.16, 0.51, 0.004);
+      const y = 0.11 + i * 0.16, k = (i * 7) % 5;
+      g.push(0, y, w ? [0, 0.16, 0.02, 0.3, 0.06][k]! : 0, w ? [0, 0.09, 0, -0.07, 0.02][k]! : 0, w ? [0, 0.1, 0.02, 0.2, 0][k]! : 0);
+      tint(g.use('plaster'), ...burnt([0.22, 0.24, 0.28], w)).box(0, 0.068, 0.02, 0.35, 0.066, 0.46);
+      tint(g, ...burnt([0.09, 0.1, 0.12], w));
+      if (!w) for (let j = 0; j < 4; j++) g.box(-0.06 + j * 0.085, 0.068, 0.481, 0.034, 0.045, 0.002);
+      g.pop();
     }
+    tint(g, ...burnt([0.1, 0.24, 0.42], w));
+    if (w) for (const [x, y, r] of [[-0.24, 1.7, 0.2], [0.18, 1.2, -0.16], [-0.05, 0.8, 0.22]] as const) g.tube([x, y, 0.5, x + r * 0.4, y - 0.12, 0.66, x + r, y - 0.42, 0.63, x + r * 1.1, y - 0.62, 0.6], 0.011, 4);
     if (w) return;
     tint(g.use('emissiveCyan'), 0.6);
-    for (let i = 0; i < 12; i++) g.box(-0.3, 0.18 + i * 0.16, 0.512, 0.02, 0.012, 0.002);
+    for (let i = 0; i < 12; i++) g.box(-0.3, 0.18 + i * 0.16, 0.482, 0.02, 0.008, 0.002);
     tint(g.use('emissiveRed'), 0.6);
-    for (let i = 0; i < 12; i += 3) g.box(0.28, 0.2 + i * 0.16, 0.512, 0.015, 0.012, 0.002);
+    for (let i = 0; i < 12; i += 3) g.box(0.31, 0.2 + i * 0.16, 0.482, 0.01, 0.008, 0.002);
   },
   vending(g, w) {
-    B(g, 'plaster', burnt([0.62, 0.08, 0.1], w), -0.5, 0, -0.45, 0.5, 1.9, 0.45, 0.03);
-    B(g, 'plaster', w ? [0.03, 0.03, 0.03] : [0.08, 0.09, 0.12], -0.42, 0.55, 0.45, 0.2, 1.75, 0.47, 0.005);
-    if (w) return;
-    g.use('emissiveDim').tint(1).box(-0.11, 1.15, 0.471, 0.3, 0.58, 0.002);
-    tint(g.use('emissiveCyan'), 0.5).box(0.33, 1.4, 0.46, 0.1, 0.25, 0.012);
-    for (let r = 0; r < 5; r++) for (let c = 0; c < 4; c++) {
-      B(g, 'plaster', CANS[c]!, -0.38 + c * 0.14, 0.62 + r * 0.22, 0.36, -0.28 + c * 0.14, 0.78 + r * 0.22, 0.44, 0);
+    const red = burnt([0.45, 0.035, 0.045], w);
+    B(g, 'plaster', red, -0.5, 0.04, -0.45, 0.5, 1.9, 0.36, 0.03);
+    // The door: a frame round the window, the coin panel beside it, the flap below.
+    for (const [x0, y0, x1, y1] of [[-0.5, 0.04, 0.5, 0.52], [-0.5, 1.76, 0.5, 1.9], [-0.5, 0.52, -0.43, 1.76], [0.2, 0.52, 0.5, 1.76]] as const) B(g, 'plaster', red, x0, y0, 0.35, x1, y1, 0.45, 0.015);
+    tint(g.use('plaster'), 0.03, 0.035, 0.04).box(-0.115, 1.14, 0.362, 0.315, 0.62, 0.002);
+    tint(g, 0.05).box(-0.1, 0.29, 0.452, 0.27, 0.085, 0.003);
+    tint(g, ...burnt([0.56, 0.58, 0.6], w)).box(0.35, 1.05, 0.453, 0.085, 0.16, 0.004);
+    tint(g, 0.05).box(0.35, 1.12, 0.458, 0.012, 0.03, 0.002);
+    if (w) {
+      // Teeth of the window left in the frame, and what is left of the stock on the shelves.
+      tint(g, 0.6, 0.7, 0.75);
+      for (let i = 0; i < 9; i++) {
+        const x = -0.42 + i * 0.066, h = 0.05 + ((i * 5) % 7) * 0.022;
+        g.tri(x, 0.52, 0.42, x + 0.07, 0.52, 0.42, x + 0.03, 0.52 + h, 0.42);
+        if (i % 2) g.tri(x, 1.76, 0.42, x + 0.03, 1.76 - h, 0.42, x + 0.08, 1.76, 0.42);
+      }
+      for (let i = 0; i < 6; i++) tint(g, ...burnt(CANS[i % 4]!, i > 3)).cyl(-0.36 + i * 0.09, 0.56 + (i % 3) * 0.22, 0.39, -0.28 + i * 0.09, 0.56 + (i % 3) * 0.22, 0.4 + (i % 2) * 0.02, 0.028, 0.028, 6);
+      return;
+    }
+    g.use('screen').tint(0.5).box(-0.115, 1.15, 0.3655, 0.31, 0.6, 0.002);
+    tint(g.use('emissiveCyan'), 0.25).box(0.35, 1.44, 0.453, 0.09, 0.14, 0.004);
+    for (let r = 0; r < 5; r++) {
+      tint(g.use('plaster'), 0.5).box(-0.115, 0.6 + r * 0.225, 0.39, 0.31, 0.006, 0.022);
+      for (let c = 0; c < 4; c++) tint(g, ...CANS[(c + r) % 4]!).cyl(-0.35 + c * 0.155, 0.606 + r * 0.225, 0.395, -0.35 + c * 0.155, 0.74 + r * 0.225, 0.395, 0.034, 0.03, 7);
     }
   },
   generator(g, w) {
@@ -279,6 +440,8 @@ interface Prop {
   body: RAPIER.RigidBody | null;
   still: number;
   thrownAt: number;
+  /** Its vertical speed last frame, so a landing shows. */
+  drop: number;
 }
 
 interface Pending { at: number; c: THREE.Vector3; radius: number; damage: number; source: string; owner: string | null }
@@ -291,18 +454,26 @@ export interface PropLink {
   /** A guest: the host decides. This game guesses at its own hits and draws what the host says. */
   readonly guest: boolean;
   /** Guest: my round, blade or flame hit that one. */
-  hit(set: 'x' | 'b', id: number, amount: number, source: string, at?: THREE.Vector3): void;
+  hit(set: 'x' | 'b' | 'f' | 'c' | 't', id: number, amount: number, source: string, at?: THREE.Vector3): void;
+  /** Host: these cars have changed (world/cars.ts). */
+  cars?(rows: number[][]): void;
   pierced?(id: number | string, mark: GlassMark): void;
   /** Request a contact on a light prop. Predict only when the host can receive it. */
   requestBump(id: number, velocity: THREE.Vector3, rush: boolean): boolean;
   /** Guest: my blast reached the world here. */
   blast(center: THREE.Vector3, radius: number, amount: number, source: string): void;
   /** Guest: my own hit broke that one here, ahead of the host's word. */
-  guessed(set: 'x' | 'b' | 'chair', id: number): void;
+  guessed(set: 'x' | 'b' | 'f' | 'chair', id: number): void;
   /** Guest: a world object's blast, drawn here: this player feels it (damage, push, shake), and loose bodies are thrown. */
   feel(center: THREE.Vector3, radius: number, damage: number, kind: 'barrel' | 'tank', source: string): void;
   /** Host: that one broke, or went off. */
   broke(set: 'x' | 'b', id: number, source: string): void;
+  /** Host: a part of the furniture came away (world/furniture.ts). */
+  parted?(code: number): void;
+  /** Host: a street tree as it is now (world/trees.ts `row`). */
+  tree?(row: number[]): void;
+  /** Guest: something of the world's that fell here fell on this player too: `run` hurts them. */
+  feelHere?(run: () => void): void;
   /** Host: that explosive is back. */
   restored(id: number): void;
   /** Host: that chair was thrown, and later came to rest. */
@@ -318,7 +489,7 @@ export interface PropLink {
 }
 
 /** What a guest who arrives late is told of the props: the broken ones, and the chairs that are not where the map put them. */
-export interface PropState { dead: number[]; chairs: [number, number[], number[]][]; moving?: number[] }
+export interface PropState { dead: number[]; chairs: [number, number[], number[]][]; moving?: number[]; parts?: number[] }
 
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
@@ -374,7 +545,7 @@ class Look {
   private activeCount = 0;
   private dirtyMin = Infinity;
   private dirtyMax = -1;
-  constructor(root: THREE.Group, model: Model, wreck: boolean, count: number, material: (m: Mat) => THREE.Material, name: string) {
+  constructor(root: THREE.Group, model: Model, wreck: boolean, count: number, material: (m: Mat) => THREE.Material, name: string, shaded: boolean) {
     this.index = new Int32Array(count).fill(-1);
     this.slots = new Int32Array(count);
     const geo = new Geo();
@@ -386,6 +557,7 @@ class Look {
       mesh.updateMatrix();
       mesh.count = 0;
       mesh.visible = false;
+      mesh.receiveShadow = shaded && !isEmissive(p.mat);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       root.add(mesh);
       this.meshes.push(mesh);
@@ -449,11 +621,20 @@ export class Breakables {
   private readonly looks = new Map<BreakKind, { whole: Look; wreck: Look | null }>();
   private readonly byCollider = new Map<number, Prop>();
   private readonly moving: Prop[] = [];
-  private readonly chairs: Prop[] = [];
+  private unsettled = -1;
+  /** Every prop that has left its place this run. */
+  private readonly thrown = new Set<Prop>();
+  private nextLook = 0;
+  private readonly light: Prop[] = [];
   private readonly hear: RadialListener = (c, r, s, band) => this.shove(c, r, s, band);
   private readonly pending: Pending[] = [];
   private readonly burning: Prop[] = [];
   readonly debris: Debris;
+  /** The fixed furniture that comes apart. */
+  readonly parts: Furniture;
+  readonly trees: Trees;
+  /** Props standing on a part of it: they go when it does. */
+  private readonly resting = new Map<Part, Prop[]>();
   private nav: NavGraph | null = null;
   private attached = false;
   private looksDirty = false;
@@ -470,12 +651,17 @@ export class Breakables {
     private readonly material: (m: Mat) => THREE.Material,
     /** Hurts every world object in a radius: Objects.damageExplosivesInRadius. */
     private readonly onBlast: (center: THREE.Vector3, radius: number, damage: number, source: string) => void,
+    furniture?: FurnitureSet,
+    lights: readonly BakedLight[] = [],
   ) {
     this.root.name = 'breakables';
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();
-    this.debris = new Debris(ctx, material, ['plaster', 'glass', 'dirt', 'steelDark']);
-    this.root.add(this.debris.root);
+    this.debris = new Debris(ctx, material, ['plaster', 'glass', 'dirt', 'steelDark', 'concrete', 'plywood']);
+    this.parts = new Furniture(ctx, furniture, this.debris, material, lights);
+    this.parts.onGone = part => this.unrest(part);
+    this.trees = new Trees(ctx, furniture?.trees ?? [], this.parts, this.debris, this, material);
+    this.root.add(this.debris.root, this.parts.root, this.trees.root);
     const counts = new Map<BreakKind, number>();
     for (const s of specs) {
       const slot = counts.get(s.kind) ?? 0;
@@ -485,23 +671,25 @@ export class Breakables {
       const sc = new THREE.Vector3(s.w ?? 1, s.h ?? 1, 1);
       this.props.push({
         kind: s.kind, def, spec: s, slot, hp: def.hp, alive: true, sparking: false, burnUntil: 0, collider: null, blocked: false,
-        p: new THREE.Vector3(s.x, s.y, s.z), q, s: sc, body: null, still: 0, thrownAt: 0,
+        p: new THREE.Vector3(s.x, s.y, s.z), q, s: sc, body: null, still: 0, thrownAt: 0, drop: 0,
       });
     }
+    // shortcut: only a furnished map (the Office) shades its props, or its low sun lights them through the walls; the others were lit without.
+    const shaded = !!furniture?.parts.length;
     for (const [kind, n] of counts) {
       const def = KINDS[kind];
-      const whole = new Look(this.root, MODELS[kind], false, n, material, kind);
-      const wreck = def.wreck ? new Look(this.root, MODELS[kind], true, n, material, kind) : null;
+      const whole = new Look(this.root, MODELS[kind], false, n, material, kind, shaded);
+      const wreck = def.wreck ? new Look(this.root, MODELS[kind], true, n, material, kind, shaded) : null;
       this.looks.set(kind, { whole, wreck });
     }
     for (const p of this.props) {
-      if (p.kind === 'chair') this.chairs.push(p);
+      if (p.def.loose) this.light.push(p);
       this.show(p);
     }
     this.flushLooks();
-    // Wrecks start hidden, so their bounds are unknown: they are never culled. Nothing whole moves but a chair.
-    for (const [kind, l] of this.looks) { l.whole.fit(kind === 'chair'); l.wreck?.fit(true); }
-    if (this.chairs.length) {
+    // Wrecks start hidden, so their bounds are unknown: they are never culled. Nor is anything whole that can move.
+    for (const [kind, l] of this.looks) { l.whole.fit(!!KINDS[kind].loose); l.wreck?.fit(true); }
+    if (this.light.length) {
       ctx.physics.radialListeners?.add(this.hear);
       ctx.physics.bandListeners?.add(this.hear);
     }
@@ -525,7 +713,53 @@ export class Breakables {
     if (this.attached) return;
     this.attached = true;
     this.nav = nav;
-    for (const p of this.props) this.stand(p);
+    this.parts.attach();
+    this.trees.attach(nav);
+    for (const p of this.props) {
+      this.stand(p);
+      const under = p.kind === 'pane' ? null : this.parts.under(p.p);
+      if (under) this.resting.set(under, [...(this.resting.get(under) ?? []), p]);
+    }
+  }
+
+  /** The desk went from under these. A screen slides off after it; a divider comes down in pieces. */
+  private unrest(part: Part): void {
+    if (part.spec.solid && !part.item.thin) this.ctx.events?.emit('world:coverGone', { position: part.c });
+    for (const p of this.resting.get(part) ?? []) {
+      this.fall(p, _w.set((Math.random() - 0.5) * 1.6, 0.4, (Math.random() - 0.5) * 1.6));
+    }
+  }
+
+  /** Every prop, for what holds it up (world/carriers.ts): it falls and breaks when the floor or wall under it goes. */
+  carried(): Carried[] {
+    return [...this.props.map(p => ({ point: p.p.clone(), fall: () => this.fall(p) })), ...this.parts.carried()];
+  }
+
+  /** A piece of the building went in this box. */
+  drop(box: THREE.Box3): void {
+    this.unsettled = this.time + UNREST;
+    this.parts.drop(box);
+  }
+
+  /** The same for thrown and fallen props as `Furniture.recheck`: nothing stays up on a floor that has gone since. */
+  private recheck(): void {
+    for (const p of this.props) {
+      if (this.moving.length >= BreakTuning.chairs) return;
+      if (p.body || (!p.alive && !p.def.wreck) || !this.thrown.has(p)) continue;
+      const { half, cy } = p.def;
+      _v.set(0, cy, 0).applyQuaternion(p.q).add(p.p);
+      let h = 0;
+      for (let i = 0; i < 3; i++) h += Math.abs(_h.set(0, 0, 0).setComponent(i, half[i]!).applyQuaternion(p.q).y);
+      if (!this.ctx.physics.raycast(_v, _w.set(0, -1, 0), h + 0.3, CG.World, c => c !== p.collider)) this.knock(p, _w.set(0, -0.4, 0));
+    }
+  }
+
+  /** Nothing holds it: it drops as it is, standing or wrecked, and smashes where it lands. Glass and thin panels just go. */
+  private fall(p: Prop, vel: THREE.Vector3 = _w.set(0, -0.4, 0)): void {
+    if (p.body || this.net?.guest || (!p.alive && !p.def.wreck)) return;
+    if (p.kind === 'pane' || p.kind === 'divider') return this.hurt(p, p.hp, 'collapse');
+    this.unstand(p, true);
+    this.knock(p, vel);
   }
 
   private show(p: Prop): void {
@@ -570,7 +804,12 @@ export class Breakables {
   }
 
   isProp(collider: RAPIER.Collider | null): boolean {
-    return !!collider && this.byCollider.has(collider.handle);
+    return !!collider && (this.byCollider.has(collider.handle) || this.parts.owns(collider));
+  }
+
+  finishAt(collider: RAPIER.Collider, at: THREE.Vector3): ImpactSurface | null {
+    const p = this.byCollider.get(collider.handle);
+    return p ? FINISHES[p.spec.kind] ?? null : this.parts.impactAt(collider, at);
   }
 
   /** True when `collider` belongs to an intact glass breakable (window pane, skylight, glass partition). */
@@ -611,7 +850,7 @@ export class Breakables {
   /** A round, a blade or a flame on one prop. True if it was one. */
   hit(collider: RAPIER.Collider | null, amount: number, source: string, at?: THREE.Vector3): boolean {
     const p = collider ? this.byCollider.get(collider.handle) : undefined;
-    if (!p) return false;
+    if (!p) return this.trees.hit(collider, amount, source, at) || this.parts.hit(collider, amount, source, at);
     // Co-op guest: the host is told, and decides. What this hit breaks here is broken at once, as a guess.
     if (this.net?.guest) this.net.hit('b', this.props.indexOf(p), amount, source, p.kind === 'pane' ? at : undefined);
     this.strike(p, amount, source, this.ctx.player?.position, at);
@@ -703,6 +942,9 @@ export class Breakables {
       const share = this.behindWall(p, center) ? BreakTuning.throughWall : 1;
       this.hurt(p, amount * (1 - (Math.max(0, d) / radius) * 0.6) * p.def.blast * share, source, center);
     }
+    const open = (at: THREE.Vector3): boolean => !this.walled(at, center);
+    this.parts.blast(center, radius, amount, open, BreakTuning.throughWall);
+    this.trees.blast(center, radius, amount, source, open, BreakTuning.throughWall);
   }
 
   /**
@@ -711,6 +953,7 @@ export class Breakables {
    */
   addThermalHeat(center: THREE.Vector3, radius: number, energy: number): void {
     if (this.net?.guest || energy <= 0 || radius <= 0) return;
+    this.trees.heat(center, radius, energy);
     const r2 = (radius + 0.6) * (radius + 0.6);
     for (const p of this.props) {
       if (!p.alive) continue;
@@ -751,23 +994,25 @@ export class Breakables {
 
   /** True if something solid that is not this prop stands between it and `from`. */
   private behindWall(p: Prop, from: THREE.Vector3): boolean {
-    _v.set(0, p.def.cy * p.s.y, 0).applyQuaternion(p.q).add(p.p);
-    _w.subVectors(_v, from);
+    return this.walled(_v.set(0, p.def.cy * p.s.y, 0).applyQuaternion(p.q).add(p.p), from);
+  }
+
+  private walled(at: THREE.Vector3, from: THREE.Vector3): boolean {
+    _w.subVectors(at, from);
     const lenSq = _w.lengthSq();
     if (lenSq < 0.25) return false;
     const len = Math.sqrt(lenSq);
     _w.multiplyScalar(1 / len);
     if (!this.ctx.physics.raycastInto(from, _w, len - 0.3, CG.World, _bRayHit) || !_bRayHit.collider) return false;
-    const other = this.byCollider.get(_bRayHit.collider.handle);
     // Another prop in the way still counts as open air: a row of racks goes off down the row.
-    return !other;
+    return !this.isProp(_bRayHit.collider) && !this.trees.owns(_bRayHit.collider);
   }
 
-  /** Physics.radialImpulse's listener: chairs at rest in a blast are thrown out of it. */
+  /** Physics.radialImpulse's listener: light props at rest in a blast are thrown out of it. */
   private shove(center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     if (strength <= 0 || radius <= 0 || this.net?.guest) return;
     const r2 = radius * radius;
-    for (const p of this.chairs) {
+    for (const p of this.light) {
       if (!p.alive || p.body) continue;
       const d2 = p.p.distanceToSquared(center);
       if (d2 > r2) continue;
@@ -807,7 +1052,11 @@ export class Breakables {
     p.hp = 0;
     this.stats.broken++;
     if (p.body) this.settle(p);
-    if (!d.keep) this.unstand(p, true);
+    if (d.loose && d.wreck) this.ground(p);
+    // One that fell leaves nothing in the way.
+    const fell = source === 'collapse';
+    if (!d.keep || fell) this.unstand(p, true);
+    if (d.blocks && !d.keep && p.kind !== 'pane') this.ctx.events?.emit('world:coverGone', { position: p.p });
     this.show(p);
     const c = _v.set(0, d.cy * p.s.y, 0).applyQuaternion(p.q).add(p.p).clone();
     ctx.audio.play(d.sound, { position: c, pitch: d.pitch, pitchJitter: 0.08 });
@@ -815,12 +1064,20 @@ export class Breakables {
     this.shatter(p, c, at);
     p.pierced?.dispose();
     p.pierced = undefined;
-    if (d.boom) this.boom(p, c, d.boom, source);
+    if (d.boom && !fell) this.boom(p, c, d.boom, source);
     if (d.boom?.fire || p.kind === 'monitor') {
       p.burnUntil = this.time + (p.kind === 'rack' ? BreakTuning.burn : p.kind === 'monitor' ? 3 : 8);
       if (!this.burning.includes(p)) this.burning.push(p);
     }
     if (this.net && !this.net.guest) this.net.broke('b', this.props.indexOf(p), source);
+  }
+
+  /** A wreck lies on something, the right way up, wherever the thing was when it broke. */
+  private ground(p: Prop): void {
+    const yaw = _e.setFromQuaternion(p.q, 'YXZ').y;
+    _v.copy(p.p).setY(p.p.y + 0.3);
+    if (this.ctx.physics.raycastInto?.(_v, _h.set(0, -1, 0), 20, CG.World, _bRayHit)) p.p.y = _bRayHit.point.y;
+    p.q.setFromEuler(_e.set(0, yaw, 0, 'YXZ'));
   }
 
   // ---- co-op: the host's word, applied on a guest (net/world/props.ts) ------------------------------------------
@@ -831,16 +1088,16 @@ export class Breakables {
     if (p?.alive) this.breakProp(p, source);
   }
 
-  /** Guest: the host threw chair `id`. */
+  /** Guest: the host threw prop `id`, or it fell. */
   knockById(id: number, velocity: THREE.Vector3): void {
     const p = this.props[id];
-    if (p?.alive && p.kind === 'chair') this.knock(p, velocity);
+    if (p) this.knock(p, velocity);
   }
 
   /** Guest: the host's chair `id` came to rest here. */
   restById(id: number, at: THREE.Vector3, q: THREE.Quaternion): void {
     const p = this.props[id];
-    if (!p || p.kind !== 'chair') return;
+    if (!p) return;
     if (p.body) {
       this.ctx.physics.world.removeRigidBody(p.body);
       p.body = null;
@@ -855,11 +1112,11 @@ export class Breakables {
 
   /** Host: what a guest arriving now must be told: which props are broken, and where the moved chairs lie. */
   state(): PropState {
-    const out: PropState = { dead: [], chairs: [], moving: [] };
+    const out: PropState = { dead: [], chairs: [], moving: [], parts: this.parts.state() };
     this.props.forEach((p, id) => {
       if (!p.alive) out.dead.push(id);
       else if (p.body) out.moving!.push(id);
-      else if (p.kind === 'chair' && (Math.abs(p.p.x - p.spec.x) > 0.01 || Math.abs(p.p.y - p.spec.y) > 0.01 || Math.abs(p.p.z - p.spec.z) > 0.01)) {
+      else if (p.def.loose && (Math.abs(p.p.x - p.spec.x) > 0.01 || Math.abs(p.p.y - p.spec.y) > 0.01 || Math.abs(p.p.z - p.spec.z) > 0.01)) {
         out.chairs.push([id, p.p.toArray().map(n => Math.round(n * 1000) / 1000), p.q.toArray().map(n => Math.round(n * 10000) / 10000)]);
       }
     });
@@ -871,6 +1128,7 @@ export class Breakables {
    * never confirmed is put right (a prop this game broke that still stands on the host stands again).
    */
   adopt(state: PropState, holes: ReadonlyMap<number | string, GlassMark> = new Map()): void {
+    this.parts.adopt(state.parts ?? []);
     const dead = new Set(state.dead);
     this.props.forEach((p, id) => {
       if (p.pierced && (dead.has(id) || !holes.has(id))) this.adoptHole(id, undefined, false);
@@ -897,7 +1155,7 @@ export class Breakables {
       this.restById(id, _v.fromArray(at), _q.fromArray(q));
     }
     this.props.forEach((p, id) => {
-      if (p.kind !== 'chair' || !p.alive || moved.has(id)) return;
+      if (!p.def.loose || !p.alive || moved.has(id)) return;
       const { x, y, z, yaw } = p.spec;
       _v.set(x, y, z);
       if (p.body || p.p.distanceToSquared(_v) > 0.0001) {
@@ -975,8 +1233,9 @@ export class Breakables {
         break;
       }
       case 'cooler':
-        fx.smoke(c, 0xdfe8ee, 1.6, 1.5);
+        fx.smoke(c, 0xdfe8ee, 1.1, 1.2);
         fx.chips(c, 0x9fd4ff, 30);
+        fx.water?.(_w.copy(c).setY(c.y + 0.6), UP, 110, 1.9, true);
         this.pieces('glass', c.clone().setY(c.y + 0.6), 5, 0.08, [0.7, 0.85, 1], 4);
         this.ctx.world?.objects?.fire?.extinguishRadius(c, 4.5);
         break;
@@ -1088,7 +1347,9 @@ export class Breakables {
       p.body = body;
       p.still = 0;
       p.thrownAt = this.time;
+      p.drop = 0;
       this.moving.push(p);
+      this.thrown.add(p);
     }
     p.body.setLinvel(_kick, true);
     p.body.setAngvel({ x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 }, true);
@@ -1115,9 +1376,12 @@ export class Breakables {
   }
 
   update(dt: number): void {
-    if (!this.props.length) return;
     this.time += dt;
     this.debris.update(dt);
+    // First, since its bones go up with the furniture's.
+    this.trees.update(dt);
+    this.parts.update(dt);
+    if (this.time < this.unsettled && this.time >= this.nextLook && !this.net?.guest) { this.nextLook = this.time + 0.4; this.recheck(); }
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const b = this.pending[i]!;
       if (this.time < b.at) continue;
@@ -1135,6 +1399,9 @@ export class Breakables {
       p.p.set(t.x, t.y, t.z).sub(_w.set(0, p.def.cy, 0).applyQuaternion(p.q));
       this.show(p);
       p.still = v.x * v.x + v.y * v.y + v.z * v.z < 0.09 ? p.still + dt : 0;
+      // Anything but a chair smashes when it comes down hard.
+      if (p.drop < -3.4 && v.y > p.drop * 0.4 && p.alive && p.kind !== 'chair' && !this.net?.guest) { this.hurt(p, p.hp, 'collapse'); continue; }
+      p.drop = v.y;
       if (t.y < -20) { p.alive = false; this.ctx.physics.world.removeRigidBody(body); p.body = null; this.moving.splice(i, 1); this.show(p); }
       else if (p.still > 0.5 || this.time - p.thrownAt > 6) this.settle(p);
     }
@@ -1155,12 +1422,16 @@ export class Breakables {
     this.ctx.physics.radialListeners?.delete(this.hear);
     this.ctx.physics.bandListeners?.delete(this.hear);
     this.debris.dispose();
+    this.trees.dispose();
+    this.parts.dispose();
   }
 
   reset(): void {
     this.pending.length = 0;
     this.burning.length = 0;
+    this.unsettled = -1;
     for (const p of [...this.moving]) this.settle(p);
+    this.thrown.clear();
     for (const p of this.props) {
       p.pierced?.dispose();
       p.pierced = undefined;
@@ -1174,6 +1445,8 @@ export class Breakables {
       if (this.attached) this.stand(p);
     }
     this.flushLooks();
+    this.trees.reset();
+    this.parts.reset();
     this.debris.clear();
   }
 }

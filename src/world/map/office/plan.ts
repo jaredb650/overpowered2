@@ -73,34 +73,36 @@ export interface Room extends Rect {
   lux: number;
 }
 
-const CARPET: Mat = 'carpet';
-const room = (floor: Floor, id: string, name: string, r: Rect, mat: Mat, tint: Rgb, paint: Rgb, light = 0xdfe9ff, lux = 34): Room =>
+const CARPET: Mat = 'weave';
+// Dim, warm and uneven on purpose: a room is a few pools of light with darkness between them, not one white ceiling.
+const PALE: Rgb = [0.92, 0.94, 0.92];
+const room = (floor: Floor, id: string, name: string, r: Rect, mat: Mat, tint: Rgb, paint: Rgb, light = 0xf2f8f4, lux = 20): Room =>
   ({ ...r, floor, id, name, mat, tint, paint, light, lux });
 
 export const ROOMS: readonly Room[] = [
-  room('g', 'refinery-server', 'SERVER ROOM', rect(-28, -18, -14, -6), 'grate', [0.62, 0.66, 0.72], [0.1, 0.5, 0.9], 0x3fb4ff, 0),
-  room('g', 'refinery-copy', 'COPY ROOM', rect(-14, -18, -4, -6), 'tile', [0.7, 0.72, 0.7], [0.86, 0.62, 0.2]),
-  room('g', 'refinery-stair', 'STAIRS', rect(-4, -18, 2, -6), 'concrete', [0.8, 0.8, 0.82], [0.7, 0.72, 0.76], 0xe8f0ff, 26),
-  room('g', 'refinery-lift', 'LIFT LOBBY', rect(2, -14, 6, -6), 'tile', [0.6, 0.62, 0.66], [0.7, 0.72, 0.76], 0xe8f0ff, 18),
-  room('g', 'refinery-supply', 'SUPPLY', rect(6, -18, 14, -6), 'concrete', [0.7, 0.7, 0.72], [0.62, 0.66, 0.4], 0xfff0d8, 26),
-  room('g', 'refinery-corridor', 'CORRIDOR', rect(-28, -6, 14, -2), 'tile', [0.74, 0.76, 0.8], [0.86, 0.88, 0.9]),
-  room('g', 'refinery-break', 'BREAK ROOM', rect(-28, -2, -14, 18), 'tile', [0.86, 0.8, 0.66], [0.92, 0.56, 0.24], 0xfff0dc, 34),
-  room('g', 'refinery-records', 'RECORDS', rect(-14, -2, -4, 8), CARPET, [0.34, 0.32, 0.3], [0.56, 0.5, 0.42], 0xfff2dc, 28),
-  room('g', 'refinery-waiting', 'WAITING', rect(-14, 8, -4, 18), CARPET, [0.3, 0.34, 0.4], [0.3, 0.7, 0.66]),
-  room('g', 'refinery-lobby', 'LOBBY', rect(-4, -2, 14, 18), 'tile', [0.9, 0.92, 0.96], [0.2, 0.8, 1], 0xffecd4, 34),
-  room('g', 'refinery-cubicles', 'CUBICLES', rect(14, -18, 28, 18), CARPET, [0.28, 0.3, 0.36], [0.5, 0.62, 0.9]),
-  room('f2', 'refinery-director', 'DIRECTOR', rect(-28, -18, -14, -6), CARPET, [0.38, 0.12, 0.14], [0.8, 0.2, 0.3], 0xffe6cc, 30),
-  room('f2', 'refinery-print', 'PRINT ROOM', rect(-14, -18, -4, -6), 'tile', [0.68, 0.7, 0.7], [0.86, 0.62, 0.2]),
-  room('f2', 'refinery-stair2', 'STAIRS', rect(-4, -18, 2, -6), 'concrete', [0.8, 0.8, 0.82], [0.7, 0.72, 0.76], 0xe8f0ff, 22),
-  room('f2', 'refinery-lift2', 'LIFT LOBBY', rect(2, -14, 6, -6), 'tile', [0.6, 0.62, 0.66], [0.7, 0.72, 0.76], 0xe8f0ff, 18),
-  room('f2', 'refinery-it', 'IT', rect(6, -18, 14, -6), 'grate', [0.6, 0.64, 0.7], [0.2, 0.9, 0.6], 0xc8ffe8, 24),
-  room('f2', 'refinery-corridor2', 'CORRIDOR', rect(-28, -6, 14, -2), CARPET, [0.3, 0.3, 0.34], [0.86, 0.88, 0.9]),
-  room('f2', 'refinery-exec', 'EXECUTIVE', rect(-28, -2, -14, 8), CARPET, [0.36, 0.24, 0.18], [0.8, 0.66, 0.4], 0xffe8cc, 30),
-  room('f2', 'refinery-exec3', 'EXECUTIVE', rect(-28, 8, -14, 18), CARPET, [0.36, 0.24, 0.18], [0.8, 0.66, 0.4], 0xffe8cc, 30),
-  room('f2', 'refinery-meeting', 'MEETING A', rect(-14, -2, -4, 8), CARPET, [0.26, 0.3, 0.36], [0.4, 0.86, 1]),
-  room('f2', 'refinery-meeting2', 'MEETING B', rect(-14, 8, -4, 18), CARPET, [0.26, 0.3, 0.36], [0.4, 0.86, 1]),
-  room('f2', 'refinery-open', 'OPEN OFFICE', rect(-4, -2, 28, 18), CARPET, [0.26, 0.28, 0.34], [0.5, 0.62, 0.9]),
-  room('f2', 'refinery-open2', 'OPEN OFFICE', rect(14, -18, 28, -2), CARPET, [0.26, 0.28, 0.34], [0.5, 0.62, 0.9]),
+  room('g', 'refinery-server', 'SERVER ROOM', rect(-28, -18, -14, -6), 'gridMetal', [0.8, 0.84, 0.86], [0.1, 0.5, 0.9], 0x3fb4ff, 0),
+  room('g', 'refinery-copy', 'COPY ROOM', rect(-14, -18, -4, -6), 'glazed', PALE, [0.86, 0.62, 0.2]),
+  room('g', 'refinery-stair', 'STAIRS', rect(-4, -18, 2, -6), 'concrete', [0.8, 0.8, 0.82], [0.7, 0.72, 0.76], 0xfff4e6, 15),
+  room('g', 'refinery-lift', 'LIFT LOBBY', rect(2, -14, 6, -6), 'glazed', PALE, [0.7, 0.72, 0.76], 0xffecd2, 9),
+  room('g', 'refinery-supply', 'SUPPLY', rect(6, -18, 14, -6), 'concrete', [0.7, 0.7, 0.72], [0.62, 0.66, 0.4], 0xffe6c4, 11),
+  room('g', 'refinery-corridor', 'CORRIDOR', rect(-28, -6, 14, -2), 'glazed', PALE, [0.86, 0.88, 0.9], 0xfff8ee, 15),
+  room('g', 'refinery-break', 'BREAK ROOM', rect(-28, -2, -14, 18), 'glazed', [0.42, 0.33, 0.21], [0.92, 0.56, 0.24], 0xffd8a2, 15),
+  room('g', 'refinery-records', 'RECORDS', rect(-14, -2, -4, 8), CARPET, [0.3, 0.29, 0.25], [0.56, 0.5, 0.42], 0xffe2b8, 11),
+  room('g', 'refinery-waiting', 'WAITING', rect(-14, 8, -4, 18), CARPET, [0.25, 0.3, 0.29], [0.3, 0.7, 0.66]),
+  room('g', 'refinery-lobby', 'LOBBY', rect(-4, -2, 14, 18), 'terrazzo', [1, 1, 1], [0.2, 0.8, 1], 0xfff4e8, 19),
+  room('g', 'refinery-cubicles', 'CUBICLES', rect(14, -18, 28, 18), CARPET, [0.3, 0.355, 0.36], [0.5, 0.62, 0.9]),
+  room('f2', 'refinery-director', 'DIRECTOR', rect(-28, -18, -14, -6), CARPET, [0.33, 0.36, 0.32], [0.8, 0.2, 0.3], 0xfff0dc, 13),
+  room('f2', 'refinery-print', 'PRINT ROOM', rect(-14, -18, -4, -6), 'glazed', PALE, [0.86, 0.62, 0.2]),
+  room('f2', 'refinery-stair2', 'STAIRS', rect(-4, -18, 2, -6), 'concrete', [0.8, 0.8, 0.82], [0.7, 0.72, 0.76], 0xfff4e6, 15),
+  room('f2', 'refinery-lift2', 'LIFT LOBBY', rect(2, -14, 6, -6), 'glazed', PALE, [0.7, 0.72, 0.76], 0xffecd2, 9),
+  room('f2', 'refinery-it', 'IT', rect(6, -18, 14, -6), 'grate', [0.6, 0.64, 0.7], [0.2, 0.9, 0.6], 0xc8ffe8, 9),
+  room('f2', 'refinery-corridor2', 'CORRIDOR', rect(-28, -6, 14, -2), CARPET, [0.27, 0.29, 0.27], [0.86, 0.88, 0.9], 0xfff8ee, 15),
+  room('f2', 'refinery-exec', 'EXECUTIVE', rect(-28, -2, -14, 8), CARPET, [0.33, 0.25, 0.18], [0.8, 0.66, 0.4], 0xffe8c8, 15),
+  room('f2', 'refinery-exec3', 'EXECUTIVE', rect(-28, 8, -14, 18), CARPET, [0.33, 0.25, 0.18], [0.8, 0.66, 0.4], 0xffe8c8, 15),
+  room('f2', 'refinery-meeting', 'MEETING A', rect(-14, -2, -4, 8), CARPET, [0.2, 0.22, 0.27], [0.4, 0.86, 1], 0xfff0d8, 25),
+  room('f2', 'refinery-meeting2', 'MEETING B', rect(-14, 8, -4, 18), CARPET, [0.2, 0.22, 0.27], [0.4, 0.86, 1], 0xfff0d8, 25),
+  room('f2', 'refinery-open', 'OPEN OFFICE', rect(-4, -2, 28, 18), CARPET, [0.3, 0.355, 0.36], [0.5, 0.62, 0.9]),
+  room('f2', 'refinery-open2', 'OPEN OFFICE', rect(14, -18, 28, -2), CARPET, [0.3, 0.355, 0.36], [0.5, 0.62, 0.9]),
 ];
 
 export const floorY = (f: Floor): number => (f === 'g' ? LV.g : LV.f2);

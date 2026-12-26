@@ -132,6 +132,9 @@ the wounded and the Elite teams keep their own behaviour.
   as they move. A squad predicts a runner's destination from the last observed velocity and checks nearby
   exits. A successful cut-off needs someone near the exit who can see the runner. A reversal or lost
   contact ends the attempt. A squad follows a grenade in only once the thrower has released it.
+- **Cover that is shot away.** `world:coverGone` (a big piece of furniture or a blocking prop has gone) makes every soldier with a
+  spot within 2.4 m check it at once instead of at his next look (1.25 s), in Overtime too. Elites keep their own logic. Cover rays
+  ignore signs, lamps and blinds.
 - **Cover and danger.** A soldier under fire tries the other side of cover on the next peek. If the wall no
   longer protects him, he looks for a reachable spot with shelter and a firing line. During a protected lull
   he can reload a nearly empty magazine if he has at least two spares and another soldier can cover an active

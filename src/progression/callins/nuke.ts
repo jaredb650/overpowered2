@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
+import type { SceneLook } from '../../render/look';
 import type { Ctx, DamageInfo, LoopHandle, RadialBand } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, lerp, mulberry32, rand, smoothstep, TAU } from '../../core/math';
@@ -388,8 +389,13 @@ export class NukeAftermath {
   /** The moonlight turns the colour of the sky, so the map itself looks burnt and not just the air above it. */
   private burnMoon(amount: number): void {
     if (!this.moon) return;
-    this.moon.color.copy(this.moonColor).lerp(EMBER_LIGHT, amount);
-    this.moon.intensity = this.moonIntensity * (1 + amount * 0.5);
+    // A map's own sun is set after this is built, and has to come back when the sky clears.
+    // shortcut: a map lit by its preset alone still gets the default moon back; read the preset here once those maps may change.
+    const sun = (this.ctx.render as { look?: SceneLook }).look?.sun;
+    if (sun) this.moon.color.setRGB(...sun.color);
+    else this.moon.color.copy(this.moonColor);
+    this.moon.color.lerp(EMBER_LIGHT, amount);
+    this.moon.intensity = (sun?.intensity ?? this.moonIntensity) * (1 + amount * 0.5);
   }
 
   clear(): void {

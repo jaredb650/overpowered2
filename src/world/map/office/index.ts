@@ -6,20 +6,25 @@ import * as THREE from 'three';
 import type { SpawnPoint } from '../../../core/contracts';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
+import { members } from './frame';
 import { authorOutside } from './outside';
 import { authorParkour } from './parkour';
 import { authorRooms } from './rooms';
 import { BOUNDS, ENTRANCES, FLYERS, LV, PICKUPS_IN, PICKUPS_OUT, ROOMS, SKY, floorY } from './plan';
 import { authorShell } from './shell';
+import { createWeather } from './weather';
+import { isOfficeDay } from '../../../contracts/officeTime';
 
 export const OFFICE_STAGES = [
-  { label: 'Pouring the slabs', run: (k: Kit, spec: MapSpec) => { start(spec); authorShell(k, spec); } },
+  { label: 'Pouring the slabs', run: (k: Kit, spec: MapSpec) => { start(k, spec); authorShell(k, spec); } },
   { label: 'Laying the plaza', run: authorOutside },
   { label: 'Furnishing the floors', run: authorRooms },
-  { label: 'Hanging the scaffold', run: authorParkour },
+  { label: 'Hanging the scaffold', run: (k: Kit, spec: MapSpec) => { authorParkour(k, spec); spec.scenery = (ctx, _, destruction) => createWeather(k, ctx, isOfficeDay(), destruction); } },
 ] as const;
 
-function start(spec: MapSpec): void {
+function start(k: Kit, spec: MapSpec): void {
+  k.geo.track = true;
+  k.made = [];
   spec.reactor = null;
   spec.plan = { fills: [], walls: [], blocks: [], decks: [], gates: [], doors: [] };
 }
@@ -97,7 +102,11 @@ function views(spec: MapSpec): void {
   spec.view('gapSide', 34, 12, 4, 34, 9, -14);
 }
 
-export function authorOffice(_k: Kit, spec: MapSpec): void {
+export function authorOffice(k: Kit, spec: MapSpec): void {
+  spec.frame = {
+    cluster: { id: 'office', tag: 'office', kind: 'office', label: 'REGIONAL OFFICE 9', value: 2_400_000, fracture: 'irregular', collapseThreshold: 0.7 },
+    ...members(k),
+  };
   zones(spec);
   spawns(spec);
   views(spec);

@@ -41,6 +41,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'Kill all': 'Kills every enemy alive right now (same as key K).',
   'Break nerve': 'Endless Humans only: drains every soldier\'s morale so they panic and run on the next check.',
   'Clear bodies': 'Removes every corpse and loose body part from the level (same as key L).',
+  'Reset destruction': 'Puts the whole map back as it was built and keeps the run: wave, score, credits, weapons and enemies.',
   'Fold all': 'Collapses every open section in the cheat panel.',
   // Player
   'Every weapon, infinite ammo': 'Gives you every gun and never runs the magazine dry.',

@@ -589,7 +589,8 @@ hits at 20 fps, damage numbers and reuse. Smoke follows the actual curved positi
 
 Key 3 (`satchel`, `src/weapons/data.ts`, `TUNING.satchel`): a canvas demolition pack lobbed in a heavy arc (19 m/s, 3.5 m/s of
 lift, gravity 22). It always sticks, and right click squeezes the clacker: every planted charge goes off, 420 damage in 10.5 m
-with the structural blast (`source: 'satchel'`). Planted charges stay armed through a weapon switch; they go off when the player
+with the structural blast (`source: 'satchel'`), the first at once and the rest one every second frame (`Projectile.goesIn`; sticky grenades of
+the MGL too), because 14 in one frame froze the Office for up to 0.47 s. Planted charges stay armed through a weapon switch; they go off when the player
 dies or parts with the gun, and are cleared silently on a reset.
 
 **The pack is bottomless** (owner, 2026-12-02): `WeaponDef.bottomless`. A toss spends nothing, so there is no reload, no reload

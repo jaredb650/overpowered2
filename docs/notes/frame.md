@@ -88,8 +88,8 @@ The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link kn
 |---|---|---|
 | `rotaryL/R` | **20 mm Vulcan Rotary** | 6 barrels; 0.25 s spin-up; 24 rds/s STD (`68` dmg, 0.7 m burst) / 16 rds/s AIRBURST (tap `1`/`2`); ~6.7 s to overheat, 2.2 s vent. |
 | `cannonL/R` | **40 mm Autocannon** | 10-shell mag, 0.28 s cadence, 3.8 s reload; HE / AP / FLAK cycled on tap `1`/`2` independently per arm. |
-| `howitzerL/R` | **105 mm Howitzer** | 1-shell breech, 3.1 s auto-reload; monolithic shell with 22 m shockwave knockdown. |
-| `vulcan30L/R` | **30 mm Rotary Cannon** | 3 barrels in rounded triangle; 0.35 s spin-up, 14 rds/s; ~5.0 s continuous fire to overheat, 2.5 s vent; HE / AP / FLAK cycled on tap `1`/`2`. |
+| `howitzerL/R` | **105 mm Howitzer** | 1-shell breech, 2.1 s auto-reload; monolithic shell with 22 m shockwave knockdown. |
+| `vulcan30L/R` | **30 mm Rotary Cannon** | 3 barrels in rounded triangle; 0.35 s spin-up, 24.5 rds/s; ~5.0 s continuous fire to overheat, 2.5 s vent; HE / AP / FLAK cycled on tap `1`/`2`. |
 | `beamL/R` | **Red Beam** | Hold 1.6 s to charge (walk ×0.6); release fires 2.0 s continuous 4.2 m beam to 180 m piercing 3 walls, 900 dmg to bosses, 9.0 s cooldown. |
 | `clusterL/R` | **Bomblet Cannon** | 1-shell breech, 3.6 s reload; bursts 7 m short of first enemy/wall, throwing 28 wall-bouncing bomblets across ~14 m × 9 m. |
 | `shotgunL/R` | **Mech Shotgun** | 6-shell tube, 0.42 s semi-auto, 26 heavy pellets in 5.5° cone, 85 dmg/pellet to 25 m, interruptible shell-by-shell reload. |
@@ -100,6 +100,31 @@ The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link kn
 | `flamerL/R` | **Thermite Flamethrower** | Continuous pressurized stream to 24 m; 100-unit fuel tank; ignites enemies & leaves 6 s burning puddles; ignores armor. |
 | `plasmaL/R` | **Plasma Rifle** | Semi-auto bolt (3.2/s, 4.5 m plasma bubble, 130 dmg + stagger). Hold 0.9 s for **Supercharge** (10 m plasma sphere, 480 dmg + 3 s plasma DoT). |
 | `railL/R` | **Linear Rail Rifle** | Precision electromagnetics (14-rd mag). Tap = 180 dmg hitscan (2.8/s); hold 0.8 s = 620 dmg hyper-velocity slug piercing 5 targets + 1 wall. |
+
+**The 30 mm model** (`models/vulcan30.ts`): the barrels run 2.52 m from the drive plate to the shroud's mouth (they were 1.9 m), held by
+three clamps. `MOUTH` places the shroud, the bores and the muzzle point together; the case leaves from the receiver's front collar
+(`arms/vulcan30.ts`, 1.97 m behind the muzzle). Aimed hard down (-1.28 rad) the mouth is 0.6 m clear of the ground.
+
+**The 105 mm model** (`models/howitzer105.ts`): a magazine house over the wrist, an open loading bay, a gun shield the barrel slides
+through, two recuperators over it, a buffer under it, two slotted rails that carry the cradle 1 m on ahead of the shield to a yoke,
+a slim barrel that tapers to a compact brake 3.1 m ahead of the shield (5.4 m from the pivot; the owner wants the barrel
+noticeable, so keep it long and thin), and two ready shells on the pilot's side. `poseHowitzer`
+(`arms/howitzer105.ts`) plays the 2.1 s reload from one number, the share of it done, for the pilot and for the co-op copy
+(`puppet.ts` keeps its own clock from the `shell` note):
+
+| Share of the reload | What happens |
+|---|---|
+| 0 to 0.3 | The barrel is driven back 0.8 m in 50 ms (`HOWITZER_STROKE`) and drawn out again by 0.62 s; seams in the brake glow and cool |
+| 0.24 | The breech block slides toward the pilot, the empty case drops away from the cab (`howitzer_eject`) |
+| 0.36 to 0.54 | The next shell comes out of the house onto the tray |
+| 0.6 to 0.7 | The rammer drives it home (`reload_shell_in`, 0.44 s long at this pitch) and draws back by 0.84 |
+| 0.84 to 1 | The breech shuts; `metal_clang` falls on the frame the gun is ready |
+
+The gun is longer than the arm is high, so when the pilot aims at something nearer than 7.5 m (`NEAR`) `clearGround` keeps the
+muzzle at least 0.45 m over the feet, and the shell goes down the bore. Nothing on the barrel between the shield and the brake may be wider than the shield's bore (tested). The handheld 105 mm
+(`TUNING.howitzer`) shares none of this. PvP has no reload of its own for this arm: every heavy arm there is `frame_heavy` at 40
+rounds a minute, one shot each 1.5 s, in `src/pvp/balance.ts`, which the server and the peer-to-peer host both read.
+`tools/scripts/mech-guns.mjs` takes the close-ups of any arm pair, `coop-howitzer.mjs` is the co-op proof.
 
 ### Shoulder Weapons (`G` slot 1 / `V` slot 2 / `B` slot 3 · tap `3`/`4`/`5` cycle round) — 13 Weapons
 

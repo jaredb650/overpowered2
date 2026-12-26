@@ -15,6 +15,8 @@ export interface WorldSurfaceParams {
   lava?: boolean;
   sand?: boolean;
   masked?: boolean;
+  deck?: boolean;
+  dry?: boolean;
 }
 
 const PARS = /* glsl */ `
@@ -26,6 +28,9 @@ uniform vec4 opSurf;
 uniform float opViewPass;
 #endif
 uniform float opTime;
+#ifdef OP_RAIN
+uniform float opRain;
+#endif
 `;
 
 /**
@@ -95,6 +100,9 @@ float opRough = opS.z;
 float opMetal = opS.w;
 float opHeight = opA.w;
 vec3 opAlbedo = opA.rgb;
+#ifdef OP_DECK
+opAlbedo *= mix(0.12, 1.0, opA.a);
+#endif
 
 // Macro variation at scales the tile cannot repeat: broad stains, plus vertical runs on walls.
 vec3 opPosDx = opViewPass > 0.5 ? dFdx(opPos) : opRawDx;
@@ -112,7 +120,41 @@ float opVar = (opMacro.r - 0.5) * opSurf.w;
 opAlbedo *= 1.0 + opVar - opWall * smoothstep(0.42, 0.7, opRun) * opSurf.w * 0.8;
 opRough = clamp(opRough * (1.0 - opVar * 0.55), 0.04, 1.0);
 
+#ifdef OP_DRY
+{
+  // The tar seals and worn hollows of the tile, half a metre and wider, read as frost in a low sun. The grain stays.
+  float lod = max(5.0, 0.5 * log2(max(max(dot(opDx, opDx), dot(opDy, opDy)) * 1048576.0, 1.0)));
+  vec3 broad = textureLod(opT0, opP.xz, lod).rgb, even = textureLod(opT0, opP.xz, 10.0).rgb;
+  opAlbedo *= mix(vec3(1.0), even / max(broad, vec3(0.004)), 0.8 * step(0.5, opW.y));
+  opRough = max(opRough, 0.88);
+}
+#endif
+
 #ifdef OP_WET
+#ifdef OP_RAIN
+{
+  // It has rained. Damp ground is dark and dully shining and keeps its own grain; water stands only where it dips, joints first,
+  // in patches with ragged edges. Only those are smooth enough to mirror a lamp.
+  float up = smoothstep(0.82, 0.97, opGeoN.y);
+  if (up > 0.0) {
+    float wide = textureGrad(opNoise, opPos.xz * 0.013 + 0.17, opPosDx.xz * 0.013, opPosDy.xz * 0.013).r;
+    float mid = textureGrad(opNoise, opPos.xz * 0.047, opPosDx.xz * 0.047, opPosDy.xz * 0.047).g;
+    float fine = textureGrad(opNoise, opPos.xz * 0.21 + 0.3, opPosDx.xz * 0.21, opPosDy.xz * 0.21).b;
+    float level = wide * 0.5 + mid * 0.7 + fine * 0.34 + (0.5 - opHeight) * 0.26 + (opSurf.z - 1.5) * 0.3 + (opRain - 1.0) * 0.16;
+    float puddle = up * smoothstep(0.79, 0.815, level);
+    float soaked = smoothstep(0.62, 0.8, level);
+    opAlbedo *= mix(1.0, mix(1.0 - 0.2 * opRain, 0.6, soaked) * (1.0 - puddle * 0.3), up);
+    opRough = mix(opRough, mix(mix(0.34, 0.18, opRain) + opRough * 0.2, 0.12 + opRough * 0.17, soaked), up);
+    opRough = mix(opRough, 0.07, puddle);
+    opMetal *= 1.0 - up * soaked;
+    if (puddle > 0.0) {
+      vec2 ripple = (textureGrad(opNoise, opPos.xz * 0.9 + opTime * 0.013, opPosDx.xz * 0.9, opPosDy.xz * 0.9).gb - 0.5) * 0.05;
+      vec3 still = normalize(opGeoN + vec3(ripple.x, 0.0, ripple.y));
+      opNrm = normalize(mix(opNrm, still, puddle * 0.86));
+    }
+  }
+}
+#else
 {
   // Water collects in dips at three scales. The broad term makes whole areas dry or wet, so puddles
   // cluster like they do on a real slab instead of covering it in an even camouflage.
@@ -141,6 +183,7 @@ opRough = clamp(opRough * (1.0 - opVar * 0.55), 0.04, 1.0);
     }
   }
 }
+#endif
 #endif
 
 #ifdef OP_SAND
@@ -181,7 +224,7 @@ const LAVA = /* glsl */ `
 }
 `;
 
-export function worldSurfaceHook(p: WorldSurfaceParams, shared: { opNoise: THREE.IUniform; opViewPass: THREE.IUniform; opTime: THREE.IUniform }): ShaderHook {
+export function worldSurfaceHook(p: WorldSurfaceParams, shared: { opNoise: THREE.IUniform; opViewPass: THREE.IUniform; opTime: THREE.IUniform; opRain?: THREE.IUniform }): ShaderHook {
   const own = {
     opT0: { value: p.albedo },
     opT1: { value: p.surface },
@@ -190,7 +233,7 @@ export function worldSurfaceHook(p: WorldSurfaceParams, shared: { opNoise: THREE
   return shader => {
     Object.assign(shader.uniforms, own, shared);
     let f = shader.fragmentShader;
-    const defines = `#define OP_WORLD_SURF\n${p.wetness > 0 ? '#define OP_WET\n' : ''}${p.masked ? '#define OP_MASKED\n' : ''}`;
+    const defines = `#define OP_WORLD_SURF\n${p.wetness > 0 ? '#define OP_WET\n' : ''}${p.wetness > 1 ? '#define OP_RAIN\n' : ''}${p.masked ? '#define OP_MASKED\n' : ''}${p.deck ? '#define OP_DECK\n' : ''}${p.dry ? '#define OP_DRY\n' : ''}`;
     f = f.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${defines}${PARS}`);
     f = f.replace('#include <map_fragment>', SURFACE);
     f = f.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * opRough;');

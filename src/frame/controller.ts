@@ -241,6 +241,14 @@ export class Walker implements MoveState {
     return this.drivePlugin.hudLabel ?? 'JETS';
   }
 
+  /** Somewhere else, as it is: the map was put back round it. */
+  moveTo(feet: THREE.Vector3): void {
+    this.support = undefined;
+    this.feet.copy(feet);
+    this.safe.copy(feet);
+    this.velocity.set(0, 0, 0);
+  }
+
   /** Stands it on `feet`, facing `yaw`, with everything full. */
   place(feet: THREE.Vector3, yaw: number): void {
     this.support = undefined;

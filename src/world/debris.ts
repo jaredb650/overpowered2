@@ -10,7 +10,9 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RadialBand, type RadialListener } from '../core/contracts';
 import { wetFields } from '../gore/wetBindings';
 import { propContacts } from '../gore/restProps';
+import { supported } from '../gore/support';
 import { groups } from '../physics/Physics';
+import { FloorWatch } from './floorWatch';
 import { Geo, type Mat } from './kit/geo';
 
 export type DebrisMat = 'plywood' | 'rust' | 'steelDark' | 'concrete' | 'plaster' | 'glass' | 'dirt';
@@ -70,6 +72,8 @@ interface Piece {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** Resting scraps looked under in one frame after a floor has gone. */
+const LOOKS = 24;
 const _m = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
@@ -106,6 +110,9 @@ export class Debris {
   private sequence = 0;
   private nextContact = 0;
   private wakes = 0;
+  private readonly floors = new FloorWatch();
+  /** Resting pieces still to look under since a floor went. */
+  private unrested = 0;
   private readonly hear: RadialListener = (c, r, s, band) => this.blast(c, r, s, band);
 
   /** `mats` are the materials this pool throws; the walls' own four by default. */
@@ -393,6 +400,12 @@ export class Debris {
     this.write(c, 1);
   }
 
+  /** Leaves one fragment hanging or lying at `pos`, until a blast or a kick takes it. */
+  hang(mat: DebrisMat, pos: THREE.Vector3, q: THREE.Quaternion, half: THREE.Vector3, tint?: number | readonly [number, number, number]): void {
+    this.throw(mat, pos, q, half, _s.set(0, 0, 0), 0, tint);
+    this.freeze(this.moving[this.moving.length - 1]!);
+  }
+
   /** Gives a moving piece's body back; it stays where it lies. */
   private freeze(c: Piece): void {
     if (c.body) {
@@ -500,6 +513,14 @@ export class Debris {
       // Fallen off the world, or flying too long: let it go.
       if (c.p.y < -20) this.retire(c);
       else if (c.still > t.settle || this.time - c.born > t.maxFlight) this.freeze(c);
+    }
+    if (this.floors.lost(this.ctx.world)) this.unrested = this.resting.length;
+    // With no body to spare the rest wait their turn: one passed over would stay in the air.
+    for (let n = 0; n < LOOKS && this.unrested > 0 && this.moving.length < t.maxBodies - 8; n++) {
+      const c = this.resting[--this.unrested];
+      if (!c || this.time - c.restedAt >= t.linger) continue;
+      _v.copy(c.p).y += 0.1;
+      if (!supported(this.ctx.physics, _v, 0.5 + c.half.y)) this.throw(c.mat, c.p, c.q, c.half, _v.setScalar(0), 1, undefined, c);
     }
     for (let i = this.resting.length - 1; i >= 0; i--) {
       const c = this.resting[i]!;

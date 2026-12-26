@@ -21,6 +21,7 @@ uniform vec2 uPrevEdge;
 uniform vec2 uLast;
 uniform int uSteps;
 uniform float uInvSteps;
+uniform bool uSolid;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -54,7 +55,7 @@ void main() {
 
   // Clip the ray to the near plane, then walk it in screen space, interpolating 1/z so the march
   // stays perspective-correct.
-  float maxLen = min(z * 2.5 + 16.0, 90.0);
+  float maxLen = min(z * 2.5 + (uSolid ? 36.0 : 16.0), 90.0);
   float len = R.z > 0.0 ? min(maxLen, (-0.2 - P.z) / R.z) : maxLen;
   vec3 E = P + R * len;
   vec2 uv0 = vUv;
@@ -75,6 +76,7 @@ void main() {
   float invSteps = uInvSteps;
   float fBase = (0.5 + jitter * 0.8) * invSteps;
   float tLast = 0.0;
+  float zFrom = -P.z;
   float hit = -1.0;
   float zHit = 0.0;
   for (int i = 0; i < 40; i++) {
@@ -84,10 +86,14 @@ void main() {
     float rayZ = 1.0 / mix(iz0, iz1, t);
     float sceneZ = textureLod(tDepth, min(uv0S + spanS * t, uEdge), 0.0).r;
     float thickness = 0.25 + rayZ * 0.05;
-    if (rayZ > sceneZ && rayZ - sceneZ < thickness && sceneZ > uViewCut) {
+    // uSolid takes any surface the step passed through. Without it a long step jumps over a facade across the street.
+    // It also has to ignore the floor the ray left, which a long step dips under at a low angle.
+    if (rayZ > sceneZ && (uSolid ? min(zFrom, rayZ) : rayZ) - sceneZ < thickness && sceneZ > uViewCut
+      && (!uSolid || dot(viewPos(uv0 + span * t, sceneZ) - P, N) > 0.06)) {
       float lo = tLast, hi = t;
       zHit = sceneZ;
-      for (int b = 0; b < 4; b++) {
+      // Two more halvings for the wet street: a neon tube is thinner than what four leave, and breaks into columns that crawl.
+      for (int b = 0; b < (uSolid ? 6 : 4); b++) {
         float m = (lo + hi) * 0.5;
         float rz = 1.0 / mix(iz0, iz1, m);
         float zm = textureLod(tDepth, min(uv0S + spanS * m, uEdge), 0.0).r;
@@ -97,6 +103,7 @@ void main() {
       break;
     }
     tLast = t;
+    zFrom = rayZ;
   }
   if (hit < 0.0 || zHit > 2e4) return;
   vec2 uvHit = uv0 + span * hit;
@@ -108,11 +115,45 @@ void main() {
   vec2 edge = min(uvPrev, 1.0 - uvPrev);
   float fade = smoothstep(0.0, 0.07, min(edge.x, edge.y));
   fade *= smoothstep(0.45, 0.05, R.z);
-  fade *= 1.0 - smoothstep(0.75, 1.0, hit / max(tMax, 1e-3));
+  if (!uSolid) fade *= 1.0 - smoothstep(0.75, 1.0, hit / max(tMax, 1e-3));
+  // A ray that passed behind a thin lamp and not through it: fade it with the miss, or every tube leaves a solid block of light.
+  else fade *= exp(-max(1.0 / mix(iz0, iz1, hit) - zHit, 0.0) * 3.2 / (0.5 + zHit * 0.05));
   outColor = vec4(min(texture(tPrev, min(uvPrev * uPrevScale, uPrevEdge)).rgb, vec3(24.0)), fade);
 }`;
 
+/**
+ * Averages the 4x4 jitter of the march (steps of an odd number of rows meet every one of the four) and drags it out up and down, the way a wet
+ * street smears a lamp. Without it a thin tube is hit by a ray here and there, which shows as loose white dots.
+ */
+const SMEAR = /* glsl */ `
+uniform sampler2D tSsr;
+uniform sampler2D tScene;
+uniform vec2 uScale;
+uniform vec2 uLast;
+uniform int uStep;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  outColor = vec4(0.0);
+  if (textureLod(tScene, vUv * uScale, 0.0).a > 0.98) return;
+  ivec2 p = ivec2(gl_FragCoord.xy), last = ivec2(uLast);
+  float total = 0.0;
+  for (int y = -4; y <= 4; y++) {
+    float w = 5.0 - abs(float(y));
+    for (int x = -1; x <= 2; x++) {
+      vec4 s = texelFetch(tSsr, clamp(p + ivec2(x, y * uStep + (x * uStep) / 4), ivec2(0), last), 0);
+      outColor += vec4(s.rgb * s.a, s.a) * w;
+      total += w;
+    }
+  }
+  outColor = vec4(outColor.rgb / max(outColor.a, 1e-4), outColor.a / total);
+}`;
+
 export class Ssr {
+  /** Smeared, wet reflections (`SceneLook.wet`). The other maps keep the plain march. */
+  smear = false;
+  private smearPass: FullscreenPass | null = null;
+  private smeared: THREE.WebGLRenderTarget | null = null;
   private pass: FullscreenPass | null = null;
   private target!: THREE.WebGLRenderTarget;
   private width = 1;
@@ -128,7 +169,7 @@ export class Ssr {
   private readonly uInvSteps = { value: 1 / 24 };
 
   get texture(): THREE.Texture {
-    return this.target.texture;
+    return (this.smear && this.smeared ? this.smeared : this.target).texture;
   }
 
   configure(steps: number): void {
@@ -141,13 +182,15 @@ export class Ssr {
         uTexel: { value: new THREE.Vector2() }, uTanHalf: { value: new THREE.Vector2() },
         uCurToPrev: { value: new THREE.Matrix4() }, uViewCut: { value: 0.16 },
         uScale: { value: this.scale }, uEdge: { value: this.edge }, uPrevScale: { value: this.prevScale }, uPrevEdge: { value: this.prevEdge },
-        uLast: { value: this.last }, uSteps: this.uSteps, uInvSteps: this.uInvSteps,
+        uLast: { value: this.last }, uSteps: this.uSteps, uInvSteps: this.uInvSteps, uSolid: { value: false },
       });
     }
   }
 
   resize(fullWidth: number, fullHeight: number): void {
     this.target?.dispose();
+    this.smeared?.dispose();
+    this.smeared = null;
     this.target = new THREE.WebGLRenderTarget(fullWidth / 2, fullHeight / 2, {
       type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -159,12 +202,14 @@ export class Ssr {
     this.width = width / 2;
     this.height = height / 2;
     this.target.viewport.set(0, 0, this.width, this.height);
+    this.smeared?.viewport.copy(this.target.viewport);
     readArea(this.target, this.scale, this.edge);
     this.last.set(this.width - 1, this.height - 1);
   }
 
   render(renderer: THREE.WebGLRenderer, depth: THREE.Texture, scene: THREE.Texture, previous: THREE.Texture, camera: THREE.PerspectiveCamera, tanHalf: THREE.Vector2): void {
     const u = this.pass!.uniforms;
+    u.uSolid!.value = this.smear;
     u.tDepth!.value = depth;
     u.tScene!.value = scene;
     u.tPrev!.value = previous;
@@ -172,6 +217,18 @@ export class Ssr {
     (u.uTanHalf!.value as THREE.Vector2).copy(tanHalf);
     (u.uCurToPrev!.value as THREE.Matrix4).multiplyMatrices(this.prevViewProj, camera.matrixWorld);
     this.pass!.render(renderer, this.target);
+    if (!this.smear) return;
+    this.makeSmear();
+    this.smearPass!.uniforms.tSsr!.value = this.target.texture;
+    this.smearPass!.uniforms.tScene!.value = scene;
+    // The same length on every screen, and odd.
+    this.smearPass!.uniforms.uStep!.value = Math.round(this.last.y / 160) * 2 + 1;
+    this.smearPass!.render(renderer, this.smeared!);
+  }
+
+  private makeSmear(): void {
+    this.smearPass ??= new FullscreenPass(SMEAR, { tSsr: { value: null }, tScene: { value: null }, uScale: { value: this.scale }, uLast: { value: this.last }, uStep: { value: 3 } });
+    this.smeared ??= this.target.clone();
   }
 
   /** Call after the frame's image is finished, so next frame can reproject into it. `image` is that frame's target. */
@@ -183,13 +240,19 @@ export class Ssr {
   async warm(renderer: THREE.WebGLRenderer): Promise<void> {
     if (!this.pass || !this.target) return;
     const keep = renderer.getRenderTarget();
-    const job = this.pass.compile(renderer, this.target);
+    const jobs = [this.pass.compile(renderer, this.target)];
+    if (this.smear) {
+      this.makeSmear();
+      jobs.push(this.smearPass!.compile(renderer, this.smeared!));
+    }
     renderer.setRenderTarget(keep);
-    await job;
+    await Promise.all(jobs);
   }
 
   dispose(): void {
     this.pass?.dispose();
+    this.smearPass?.dispose();
     this.target?.dispose();
+    this.smeared?.dispose();
   }
 }

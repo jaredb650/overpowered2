@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import type { CrashHit } from '../../core/gameplay';
 import type { PartDef, VehicleDef, WeakZone } from './data';
 import type { VehicleSystem } from './index';
 
@@ -43,6 +44,8 @@ export abstract class Vehicle {
   retired = false;
   /** Whoever last hurt it, for the kill. */
   source = '';
+  /** An aircraft: what it struck on its way down (`VehicleSystem.strikes`). Null on anything that did not fall. */
+  landing: CrashHit | null = null;
   /** `ctx.time.elapsed` of the last thermite pool sear it took (`THERMITE_SEAR_GAP`): many pools around it sear it as one. */
   searedAt = -Infinity;
   /** Takes its HUD marker down, if the mission gave it one. */

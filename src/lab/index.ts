@@ -81,6 +81,7 @@ export class Lab {
     if (ON_RANGE) (ctx.render as unknown as { fog: { density: number } }).fog.density = RANGE_FOG;
     this.spawner = new LabSpawner(ctx);
     this.overlay = new AimOverlay(ctx);
+    const rebuilds = ctx.hud as unknown as { readonly canResetDestruction: boolean; resetDestruction(): void };
     const actions: PanelActions = {
       changed: () => this.changed(),
       spawn: n => this.spawn(n),
@@ -116,6 +117,7 @@ export class Lab {
         if (o) for (const s of o.soldiers) o.breakNerve(s);
       },
       clearBodies: () => this.spawner.clearBodies(),
+      resetDestruction: rebuilds.canResetDestruction ? () => rebuilds.resetDestruction() : undefined,
       grant: id => ctx.progression.grant(id),
       grantCallIn: id => ctx.progression.grantCallIn(id),
       setCombo: combo => ctx.progression.setCombo(combo),

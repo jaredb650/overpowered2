@@ -161,7 +161,7 @@ const _q = new THREE.Quaternion();
 const _at = new THREE.Vector3();
 
 type Pooled = { readonly epoch?: number };
-type Moved = { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number }; isValid?(): boolean };
+type Moved = { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number }; isValid?(): boolean; isEnabled?(): boolean };
 
 /** A bone's own scale under this has been folded away (Character.hideLimb sets 1e-5). */
 const FOLDED_SCALE = 1e-2;
@@ -366,7 +366,8 @@ export class Hold {
       }
       case HOLD_BOX: {
         const c = this.collider as unknown as Moved;
-        if (c.isValid?.() === false) return false;
+        // A wall that fell is switched off, not taken away: a reset brings it back.
+        if (c.isValid?.() === false || c.isEnabled?.() === false) return false;
         if (this.still > STILL && this.still++ % EVERY !== 0) {
           _at.copy(this.heldAt);
           out.copy(this.heldOut);

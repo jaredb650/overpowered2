@@ -439,6 +439,7 @@ export class AllySystem implements GameSystem {
     const now = ctx.time.elapsed;
     w.now = now;
     this.sensePlayer();
+    if (this.cover && this.cover !== this.enemies.outpost?.cover) this.cover.keepUp(ctx.world.nav as unknown as NavGrid);
     this.orders.update(ctx.time.playerDt ?? dt);
     if (this.allies.length === 0) {
       if (this.extraFoeProvider) {

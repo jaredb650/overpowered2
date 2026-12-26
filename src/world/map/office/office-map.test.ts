@@ -57,9 +57,11 @@ describe('The Office', () => {
     const r = world.report;
     expect(world.def.id).toBe('office');
     console.info('office', JSON.stringify({ triangles: r.triangles, colliders: r.colliders, lights: r.lights, meshes: r.meshes, nav: nav().nodeCount, links: r.navLinks }));
-    expect(r.triangles as number).toBeLessThan(300000);
-    expect(r.colliders as number).toBeLessThan(900);
-    expect(r.lights as number).toBeLessThan(150);
+    // The furniture is built of the parts it breaks into (world/furniture.ts), about 140,000 of these; the signs are 25,000 more.
+    expect(r.triangles as number).toBeLessThan(401000);
+    expect(r.colliders as number).toBeLessThan(1300); // walls and floors stand in bays that can come down one by one
+    // Baked into the light volume: they cost map load (about a millisecond each), nothing a frame.
+    expect(r.lights as number).toBeLessThan(185);
   });
 
   it('keeps shaded characters lit in both settings and gives the daytime map more fill', async () => {
@@ -637,7 +639,8 @@ describe('The Office', () => {
       hold('forward', false);
       hold('left', false);
       expect(ran, `wall ran: ${trace.join(' | ')}`).toBe(true);
-      expect(on(plan.LV.roof) && body().position.x > plan.PARK.x0, `car park roof, at ${body().position.toArray().map(v => v.toFixed(2))}`).toBe(true);
+      // The roof or what stands on it: clipping the parapet's edge can throw him up onto the stair head.
+      expect(body().position.y > plan.LV.roof - 0.1 && body().position.x > plan.PARK.x0, `car park roof, at ${body().position.toArray().map(v => v.toFixed(2))}`).toBe(true);
     });
 
     it('reaches the perch on the tower from the AC unit', () => {
@@ -645,5 +648,37 @@ describe('The Office', () => {
       climbAhead();
       expect(on(parkour.PERCH.y), `perch, at ${body().position.toArray().map(v => v.toFixed(2))}`).toBe(true);
     });
+  });
+
+  it('lets a round find every sign on a wall before the wall behind it', () => {
+    const { items } = world.objects.props.parts as unknown as { items: { q: THREE.Quaternion; mid: THREE.Vector3; skin: number; whole: { handle: number }[] }[] };
+    const signs = items.filter(i => i.skin), out = V(0, 0, 0);
+    expect(signs.length).toBeGreaterThan(100);
+    const lost = signs.filter(i => {
+      out.set(0, 0, 1).applyQuaternion(i.q);
+      const hit = physics.raycast(i.mid.clone().addScaledVector(out, 0.45), out.clone().negate(), 0.6, CG.World);
+      return !i.whole.some(c => c.handle === hit?.collider?.handle);
+    });
+    expect(lost.map(i => i.mid.toArray().map(v => v.toFixed(2)).join())).toEqual([]);
+  });
+
+  it('stops sheltering a man once the furniture he hides behind is shot away, and shelters him again after a reset', async () => {
+    const { CoverMap } = await import('../../../enemies/outpost/cover');
+    const cover = new CoverMap(physics), f = world.objects.props.parts, gone: THREE.Vector3[] = [];
+    (world as unknown as { ctx: Ctx }).ctx.events.on('world:coverGone', c => gone.push(c.position.clone()));
+    // The records room's cabinets, from the front.
+    const cabinet = f.items.filter(i => i.whole.length && i.mid.distanceTo(V(-12, 0.7, -1.4)) < 1.5)[0]!;
+    const out = V(0, 0, 1).applyQuaternion(cabinet.q), man = cabinet.mid.clone().addScaledVector(out, -0.1).setY(0), foe = cabinet.mid.clone().addScaledVector(out, 4);
+    const spot = { position: man } as unknown as import('../../../enemies/outpost/cover').CoverSpot;
+    man.addScaledVector(out, 0.0);
+    const flush = () => (physics as unknown as { flushQueries(): void }).flushQueries();
+    expect(cover.protectedFrom(spot, foe)).toBe(true);
+    for (const p of cabinet.parts) f.hitById(p.id, 5000, foe);
+    flush();
+    expect(gone.length).toBeGreaterThan(0);
+    expect(cover.protectedFrom(spot, foe)).toBe(false);
+    world.objects.reset();
+    flush();
+    expect(cover.protectedFrom(spot, foe)).toBe(true);
   });
 });

@@ -89,8 +89,8 @@ export function padGrid(p: { x: number; z: number; yaw: number }, w: number, l: 
 const groups = (membership: number, filter: number): number => ((membership & 0xffff) << 16) | (filter & 0xffff);
 /** nav.ts's LINK_WALK; buildMarkWorld checks it still is. */
 const LINK_WALK = 0;
-/** The query word for `mask`, as Physics builds it: with `Air` in it the invisible containment is not met. */
-const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : 0xffff, mask);
+/** The query word for `mask`, as Physics builds it: with `Air` in it the invisible containment is not met. What bodies pass (a bench's seat, a lamp's glass) is in nobody's way. */
+const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : 0xffff & ~CG.Sturdy, mask);
 /**
  * Solids start this far above a mark's floor: just clear of the floor itself, so anything standing on it, of any size, is
  * inside the shape. Every mark's floor is flat to well under this (floorFaults allows 0.15 only for its rays).
@@ -132,7 +132,7 @@ export class MarkChecks {
 
   /** The floor's height under (x, z), searching down from `y + 1`, or null with none within 2 m. */
   floorUnder(x: number, y: number, z: number): number | null {
-    const hit = this.w.physics.raycast(V(x, y + 1, z), DOWN, 3, CG.World);
+    const hit = this.w.physics.raycast(V(x, y + 1, z), DOWN, 3, CG.World | CG.Sturdy);
     return hit ? hit.point.y : null;
   }
 

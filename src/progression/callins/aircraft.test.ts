@@ -248,6 +248,15 @@ describe('the AC-130', () => {
     expect(g.fired.filter(k => k === 'bomb').length).toBe(1);
   });
 
+  it('hits a building that can come down with every round but the phosphorus, the bomb as an airstrike', () => {
+    const w = world(), g = gunship(w, true), told: [string, number][] = [];
+    Object.assign(w.ctx.world.objects, { blastFrame: (_at: THREE.Vector3, radius: number, source: string) => told.push([source, radius]) });
+    const impact = (g.strike as unknown as { impact(kind: string, at: THREE.Vector3, normal: null, dir: THREE.Vector3): void });
+    for (const kind of ['g25', 'g40', 'g105', 'wp', 'bomb']) impact.impact(kind, new THREE.Vector3(), null, new THREE.Vector3(0, -1, 0));
+    expect(told.map(t => t[0])).toEqual(['ac130_25mm', 'ac130_40mm', 'ac130_105mm', 'ac130_bomb']);
+    expect(told[3]![1]).toBe(18);
+  });
+
   it('tapped, puts the player in the seat, and E hands it to the crew for good', () => {
     const w = world();
     const g = gunship(w, false);

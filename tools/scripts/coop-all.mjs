@@ -159,6 +159,7 @@ export const PROOFS = [
   P('world-drops', 'world-a', 'coop-world-drops', { players: 3, count: 'COOP_PLAYERS', rtc: true }),
   P('world-props', 'world-a', 'coop-world-props', { count: 'COOP_PLAYERS' }),
   P('world-props/office', 'world-a', 'coop-world-props', { map: 'office', env: { COOP_MAP: 'office' }, count: 'COOP_PLAYERS' }),
+  P('office-cars', 'world-a', 'coop-office-cars', { map: 'office' }),
   P('world-cache/campaign', 'world-a', 'coop-world-cache', { mode: 'campaign', env: { COOP_MODE: 'campaign' }, count: 'COOP_PLAYERS' }),
   P('world-cache/foreclosure', 'world-a', 'coop-world-cache', { mode: 'foreclosure', env: { COOP_MODE: 'foreclosure' }, count: 'COOP_PLAYERS' }),
 

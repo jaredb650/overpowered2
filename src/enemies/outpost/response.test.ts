@@ -158,6 +158,30 @@ describe('squad initiative', () => {
     expect(a.fireSide).toBe(1);
   });
 
+  it('leaves cover that has just been shot to pieces at once, in Overtime too, and stays if some of it still stands', () => {
+    const { a, q, o, w } = field();
+    const old = cover(0), better = cover(5);
+    a.spot = old;
+    old.claimedBy = a.e.uid;
+    q.seenAt = w.now;
+    a.checkCoverAt = w.now + 9;
+    const pick = vi.fn((_query: unknown, reading: SpotReading) => { Object.assign(reading, { hidden: true, canShoot: true, side: 1 }); return better; });
+    let stands = true;
+    Object.assign(o, { order: Outpost.prototype.order, fireFrom: Outpost.prototype.fireFrom, routes: { find: () => true }, cover: { protectedFrom: () => stands, pick } });
+    const squad = q as unknown as { fixFiringLines(now: number): void };
+    q.coverBroke(new THREE.Vector3(30, 0, 0));
+    squad.fixFiringLines(w.now);
+    expect(pick).not.toHaveBeenCalled();
+    q.coverBroke(new THREE.Vector3(0.8, 0.7, 0.8));
+    squad.fixFiringLines(w.now);
+    expect(a.spot).toBe(old);
+    stands = false;
+    q.coverBroke(new THREE.Vector3(0.8, 0.7, 0.8));
+    squad.fixFiringLines(w.now);
+    expect(pick.mock.calls[0]![0]).toMatchObject({ exclude: old, needShelter: true });
+    expect(a.spot).toBe(better);
+  });
+
   it('uses a protected lull to reload a nearly empty magazine while a partner covers', () => {
     const { a, b, q, o, w } = field();
     Object.assign(o, { cover: { protectedFrom: () => true } });

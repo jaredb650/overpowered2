@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import type { ImpactSurface, RayHit } from '../core/contracts';
+import type { Finish, ImpactSurface, RayHit } from '../core/contracts';
 
 interface WallFinish {
   axis: 'x' | 'z';
@@ -16,6 +16,9 @@ interface WallFinish {
 
 /** Some walls enclose their trim in the physics box. Only the two broad faces are inset. */
 export const wallFinishes = new WeakMap<NonNullable<RayHit['collider']>, WallFinish>();
+
+/** Whole colliders with a finish of their own (a parked car). */
+export const colliderFinishes = new WeakMap<NonNullable<RayHit['collider']>, Finish>();
 
 /** Intersect the shot with the visible face, leaving the physics point and penetration budget intact. */
 export function wallContact(

@@ -1,5 +1,6 @@
 /** The map as a system: runs the build pipeline for the selected map, then ticks objects and the nav flow field. */
 import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import type {
   Ctx, MapZone, MinimapData, NavQuery, SpawnPoint, WorldMaterialName, WorldSystem,
 } from '../core/contracts';
@@ -7,14 +8,20 @@ import type { Atmosphere } from '../render/Sky';
 import { Kit } from './kit/kit';
 import type { Mat } from './kit/geo';
 import { buildSignMaterial, resetSignAtlas } from './kit/signs';
-import { buildFoliageMaterial } from './kit/foliage';
+import { rainOnGlass } from './kit/rainGlass';
+import { buildFoliageMaterial, foliageShadow } from './kit/foliage';
 import { buildNeonMaterial, resetNeonAtlas } from './kit/neonSign';
 import { buildPlywoodMaterial, buildStencilMaterial, resetStencilAtlas } from './kit/stencil';
 import { type MapDef, selectMap } from './map/maps';
 import { MapSpec } from './map/spec';
 import { NavGraph, type NavBuildStats } from './nav';
+import { NavKeeper } from './navKeeper';
 import { registerDestructionNavProxies } from './destruction';
+import { StructuralSkin } from './structuralSkin';
 import { Objects } from './objects';
+import { CG } from '../core/contracts';
+import { groups } from '../physics/Physics';
+import { restoreMap } from './restore';
 import { buildSpawns } from './spawns';
 import { drawMinimap } from './minimap';
 
@@ -46,6 +53,10 @@ export class World implements WorldSystem {
   group: THREE.Group | null = null;
   private fragile: THREE.Group | null = null;
   private readonly materials = new Map<Mat, THREE.Material>();
+  private ownMaterials: Partial<Record<Mat, () => THREE.Material>> | null = null;
+  private keeper: NavKeeper | null = null;
+  /** Where the map put its spawns and pickups, for when the floor under one has gone. */
+  private spots: { at: THREE.Vector3; from: THREE.Vector3 }[] = [];
 
   constructor(private readonly ctx: Ctx, def?: MapDef) {
     this._def = def ?? null;
@@ -69,8 +80,18 @@ export class World implements WorldSystem {
   private material = (name: Mat): THREE.Material => {
     let m = this.materials.get(name);
     if (m) return m;
-    if (name === 'signs') m = buildSignMaterial(this.ctx);
-    else if (name === 'foliage') m = buildFoliageMaterial(this.ctx);
+    const own = (this.ownMaterials ??= this._def?.materials?.(this.ctx) ?? {})[name];
+    if (own) m = own();
+    else if (name === 'display') return this.material('screen');
+    else if (name === 'signs') {
+      m = buildSignMaterial(this.ctx);
+      // A sun as strong as a look's would bleach a lit sign that faces it.
+      if (this._def?.look?.sun && m instanceof THREE.MeshStandardMaterial) {
+        m.color.setScalar(0.1);
+        m.roughness = 1;
+      }
+    }
+    else if (name === 'foliage') m = buildFoliageMaterial(this.ctx, !!this._def?.look);
     else if (name === 'neon') m = buildNeonMaterial(this.ctx);
     else if (name === 'stencil') m = buildStencilMaterial(this.ctx);
     else if (name === 'plywood') m = buildPlywoodMaterial(this.ctx);
@@ -80,9 +101,12 @@ export class World implements WorldSystem {
         // A private variant: baked AO lives in vertex colours, but other systems put the shared library
         // materials on geometry with no colour attribute, which would render black if the flag were global.
         const variant = lib.clone();
+        // three resets these on a copy.
+        variant.defines = { ...lib.defines };
         const key = lib.customProgramCacheKey;
         variant.onBeforeCompile = lib.onBeforeCompile;
         variant.customProgramCacheKey = () => `${key.call(lib)}:baked`;
+        if (name === 'glass' && this._def?.look?.rain === 1) rainOnGlass(variant);
         m = variant;
       } else {
         const e = FALLBACK_EMISSIVE[name];
@@ -94,6 +118,8 @@ export class World implements WorldSystem {
       (m as THREE.MeshStandardMaterial).vertexColors = true;
       m.needsUpdate = true;
     }
+    // Signs, leaves, stencils and boards are scenery too: they take the walls' least light, not the people's.
+    if (m instanceof THREE.MeshStandardMaterial) (m.defines ??= {}).OP_WORLD = '';
     this.materials.set(name, m);
     return m;
   };
@@ -143,7 +169,7 @@ export class World implements WorldSystem {
     const t1 = performance.now();
     // Include the debris pools: a first-use bake there would block behind the scene shader queue.
     const surfaces = new Set<Mat>([...this.objects.walls.debris.mats, ...this.objects.props.debris.mats]);
-    for (const geo of [kit.geo, spec.fragile]) {
+    for (const geo of [kit.geo, spec.fragile, spec.furniture.geo]) {
       if (geo) for (const b of geo.buckets.values()) if (b.ni > 0) surfaces.add(b.mat);
     }
     await Promise.all([
@@ -151,9 +177,16 @@ export class World implements WorldSystem {
       ctx.render.materials?.prepareWorld?.(surfaces),
       kit.vox.bake(kit.geo, f => report(0.27 + f * 0.13, 'Weathering steel')),
     ]);
+    if (spec.furniture.parts.length) await kit.vox.bake(spec.furniture.geo, () => report(0.4, 'Weathering steel'));
     this.report.bakeMs = Math.round(performance.now() - t1);
 
-    const group = kit.geo.finish(this.material);
+    const frame = spec.frame;
+    const skin = frame ? new StructuralSkin(frame.members, this.material, frame.units, kit.geo.owners) : undefined;
+    if (skin) for (const f of frame!.fittings) skin.fit(f.collider, f.half, f.unit);
+    const group = kit.geo.finish(this.material, skin);
+    if (this._def?.look) for (const o of [...group.children]) {
+      if (o.name.startsWith('foliage:')) group.add(foliageShadow(o as THREE.Mesh));
+    }
     if (spec.fragile) {
       this.fragile = spec.fragile.finish(this.material);
       this.fragile.name = 'fragile-dressing';
@@ -162,8 +195,9 @@ export class World implements WorldSystem {
     }
     this.group = group;
     if (ctx.render.scene instanceof THREE.Scene) ctx.render.scene.add(group, this.objects.root);
-    this.report.triangles = kit.geo.triangles();
-    this.report.vertices = kit.geo.vertices();
+    this.report.triangles = kit.geo.triangles() + spec.furniture.geo.triangles();
+    this.report.vertices = kit.geo.vertices() + spec.furniture.geo.vertices();
+    this.objects.props.parts.finish();
     this.report.meshes = group.children.length;
     this.report.colliders = kit.colliders;
     this.report.lights = kit.lights.length;
@@ -178,6 +212,7 @@ export class World implements WorldSystem {
       const fog = (ctx.render as unknown as { fog?: { density: number } }).fog;
       if (fog) fog.density = def.fogDensity;
     }
+    ctx.render.setLook?.(def.look);
 
     // The light bake runs in a worker, so start it first and let nav use the main thread in the meantime.
     const t3 = performance.now();
@@ -188,16 +223,19 @@ export class World implements WorldSystem {
       voxelGrid: kit.vox.grid(),
       voxelSize: def.lightCell,
       ambientFloor: def.ambientFloor,
+      surfaceFloor: def.look?.surfaceFloor,
     });
 
     const navBounds = def.navBounds ?? this.bounds;
     const releaseNavProxies = registerDestructionNavProxies(ctx.physics, spec.destructionClusters);
     let stats: NavBuildStats;
+    let bare: number[] = [];
     try {
       stats = await this.navGraph.build(navBounds, spec.jumpLinks, def.navHub, f => report(0.42 + f * 0.4, 'Walking the floors'), def.nav);
     } finally {
       releaseNavProxies();
     }
+    if (skin) bare = NavKeeper.colliders(ctx.physics);
     this.report.navNodes = stats.nodes;
     this.report.navLinks = stats.links;
     this.report.navRemoved = stats.removed;
@@ -206,9 +244,12 @@ export class World implements WorldSystem {
     this.report.navCell = this.navGraph.cell;
     this.objects.walls.attach(this.navGraph);
     this.objects.props.attach(this.navGraph);
+    this.objects.cars.attach(this.navGraph);
     this.objects.destruction.attachNav(this.navGraph);
     this.objects.fire.attachNav(this.navGraph);
     for (const c of spec.destructionClusters) this.objects.destruction.addCluster(c);
+    if (skin) this.objects.destruction.addCluster({ ...frame!.cluster, nodes: skin.members.map(m => m.spec), skin });
+    this.objects.bindCarriers();
     this.objects.destruction.flushBatches();
     this.objects.walls.debris.warm();
     this.objects.props.debris.warm();
@@ -220,6 +261,15 @@ export class World implements WorldSystem {
     this.spawnPoints = buildSpawns(ctx.physics, this.navGraph, spec, p => this.zoneAt(p));
     this.report.spawnMs = Math.round(performance.now() - t2);
     this.report.spawns = this.spawnPoints.length;
+    if (skin) {
+      const { destruction } = this.objects, id = frame!.cluster.id!, original = new Set(bare);
+      const furniture = new Set(spec.furniture.items.flatMap(i => i.colliders.map(c => c.handle)));
+      destruction.ground = new Set(bare.filter(h => !skin!.fitted.has(h) && !furniture.has(h)));
+      this.keeper = new NavKeeper(ctx.physics, this.navGraph, { bounds: navBounds, links: spec.jumpLinks, hub: def.navHub, options: def.nav }, original,
+        () => destruction.getCluster(id)!.frame!, whole => this.relocate(whole));
+      this.spots = [...this.spawnPoints.filter(s => s.kind !== 'air').map(s => s.position), ...this.playerSpawns.map(s => s.position), ...this.pickupSpots]
+        .map(at => ({ at, from: at.clone() }));
+    }
 
     // Hinged doors are traversable routes. Only add their moving collision after sampling walkable space.
     if (def.id === 'office') {
@@ -227,6 +277,10 @@ export class World implements WorldSystem {
       this.objects.doors = new doors.OfficeDoors(ctx, this.objects.walls.debris);
       this.objects.water = new water.Fountain(ctx);
       this.objects.root.add(this.objects.doors.mesh, this.objects.water.root);
+      const { doors: hung, destruction } = this.objects;
+      const office = destruction.getCluster('office')!;
+      hung.hang(p => office.nodes.reduce((d, n) => Math.min(d, destruction.distanceTo(n, p)), Infinity));
+      destruction.onRelease((_, node) => hung.unhang(p => destruction.distanceTo(node, p)));
     }
     await report(0.85, 'Charting');
     this.minimap = drawMinimap(this.navGraph, spec, kit, def.minimapExtent);
@@ -256,8 +310,44 @@ export class World implements WorldSystem {
     return null;
   }
 
+  /** Goes up whenever a floor has gone from under whatever stood on it. */
+  get lostFloors(): number { return this.objects.destruction.lostFloors; }
+
+  /** Every spawn and pickup spot stays where the map put it while the ground there is as it was, and moves to the nearest there is when not. */
+  private relocate(whole: boolean): void {
+    const p = new THREE.Vector3();
+    for (const { at, from } of this.spots) {
+      at.copy(from);
+      if (whole || (this.navGraph.nearest(from, 1.6, p) && Math.abs(p.y - from.y) < 0.3)) continue;
+      if (!this.clearSpot(from, p)) p.copy(this.def.navHub);
+      at.set(p.x, p.y + 0.1, p.z);
+    }
+  }
+
+  /** True when a body with its feet there would be inside something of the map's. */
+  blocked(feet: THREE.Vector3, radius = 0.35, height = 1.7, own?: readonly RAPIER.Collider[]): boolean {
+    const { R, world } = this.ctx.physics;
+    // Off the floor it stands on, or that would count.
+    const lift = 0.15, half = Math.max(0.01, (height - lift) / 2 - radius);
+    return world.intersectionWithShape(
+      { x: feet.x, y: feet.y + lift + half + radius, z: feet.z }, { x: 0, y: 0, z: 0, w: 1 }, new R.Capsule(half, radius), undefined, groups(0xffff, CG.World),
+      undefined, undefined, own && (c => !own.includes(c)),
+    ) !== null;
+  }
+
+  /** The nearest walkable place with room for a body: a desk or a leaning slab leaves no mark on ground that is new. */
+  clearSpot(from: THREE.Vector3, out: THREE.Vector3, radius = 0.35, height = 1.7): boolean {
+    const near = new THREE.Vector3();
+    for (let i = 0; i < 260; i++) {
+      const r = Math.ceil(i / 8) * 1.5, a = i * Math.PI / 4;
+      if (this.navGraph.nearest(near.set(from.x + Math.cos(a) * r, from.y, from.z + Math.sin(a) * r), 24, out) && !this.blocked(out, radius, height)) return true;
+    }
+    return false;
+  }
+
   update(): void {
     this.objects.update();
+    this.keeper?.update(this.ctx.time.dt);
     // Every enemy chases the player, so the flow field follows them without anyone having to ask.
     const p = this.ctx.player?.position;
     if (p instanceof THREE.Vector3) this.navGraph.setTarget(p);
@@ -266,6 +356,13 @@ export class World implements WorldSystem {
 
   reset(): void {
     this.objects.reset();
+    this.keeper?.reset();
     if (this.fragile) this.fragile.visible = true;
   }
+
+  /** There is something here that comes down and can be put back. */
+  get restorable(): boolean { return this.objects.destruction.size > 0; }
+
+  /** `reset()` under a run that goes on. */
+  restore(): void { restoreMap(this.ctx, this); }
 }

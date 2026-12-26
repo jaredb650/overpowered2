@@ -25,7 +25,7 @@ import { ACTIVE } from '../../contracts/select';
 import type { ExplosionKind, RayHit } from '../../core/contracts';
 import { CG, type Ctx, type PlayerSystem } from '../../core/contracts';
 import type { ThreatSink } from '../../frame/threats';
-import type { EnemyId, EnemyInstance, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleTargets } from '../../core/gameplay';
+import type { CrashHit, EnemyId, EnemyInstance, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleTargets } from '../../core/gameplay';
 import type { Ally } from '../../allies/ally';
 import { clamp, rand } from '../../core/math';
 import { Airframe } from '../../progression/callins/airframe';
@@ -39,6 +39,7 @@ import { Skyline } from '../../vehicles/skyline';
 import { VehicleVision } from '../../vehicles/vision';
 import { EXPLOSIONS, SHAPED_CHARGE } from '../../weapons/data';
 import { spotterMultiplier } from '../../weapons/quiverSpotter';
+import { framed, solidAhead, solidBelow } from '../../world/comingDown';
 import type { AiWorld } from '../aiWorld';
 import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
@@ -55,7 +56,7 @@ import { CHIN_GUN, Fleet, GUNSHIP_AIRFRAME, gunshipTailGroup } from './models';
 import { Crew } from './crew';
 import { FastRopeHeli } from './transport';
 import { Vehicle, type PartState } from './vehicle';
-import { Wreck } from './wreck';
+import { FALLS_ON, Wreck } from './wreck';
 
 export { VEHICLES } from './data';
 export { EnemyDoorGunner } from './doorGunner';
@@ -144,11 +145,14 @@ const SEAT_MARK = '#ff5a3a';
 const SEAT_MARK_STRENGTH = 0.6;
 const KILL_COLOR = '#ff7a30';
 const BLAST_SOURCE = 'vehicle_blast';
+/** Metres from the middle of a falling aircraft to the side it meets a wall with. */
+const NOSE = 1.4;
 const LOS_STEPS = 3;
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _step = new THREE.Vector3();
 /** Most pooled radar tracks `listTargetsPooled` hands out in one call. */
 const RADAR_POOL_MAX = 32;
 const _claimed = new THREE.Vector3();
@@ -1491,14 +1495,38 @@ export class VehicleSystem implements VehicleTargets {
    * Nav ignores some solid roofs, so also sweep the last vertical step against the world. */
   groundUnder(at: THREE.Vector3, previousY = at.y, belly = 0, ignore?: readonly RAPIER.Collider[]): number {
     const top = previousY - belly;
+    // Where floors come and go, only what is there this moment counts: the nav graph hears of a lost one later.
+    if (this.framed) {
+      const y = solidBelow(this.ctx, _a.set(at.x, top + 0.5, at.z), c => !!this.part(c) || !!ignore?.includes(c));
+      return Number.isNaN(y) ? this.ctx.world.bounds.min.y + 1 : y;
+    }
     const y = this.ctx.world.nav.groundHeight(at.x, top - 0.4, at.z);
     let ground = Number.isFinite(y) ? y : this.ctx.world.bounds.min.y + 1;
     if (belly > 0 && this.ctx.physics.raycastInto(_a.set(at.x, top + 0.08, at.z), _dir.set(0, -1, 0),
-      Math.max(0.1, previousY - at.y + 0.1), CG.World, _hit) && !this.part(_hit.collider)
+      Math.max(0.1, previousY - at.y + 0.1), CG.World | CG.Sturdy, _hit) && !this.part(_hit.collider)
       && !(_hit.collider && ignore?.includes(_hit.collider)) && _hit.normal.y > 0.3) {
       ground = Math.max(ground, _hit.point.y);
     }
     return ground;
+  }
+
+  /** The map's building can go from under a wreck. */
+  get framed(): boolean { return framed(this.ctx); }
+
+  /** On such a map a falling aircraft meets a wall beside it too: true, with `at` moved back to the face it struck, and `v.landing` set. */
+  hitsWall(v: Vehicle, at: THREE.Vector3, drift: THREE.Vector3, fallSpeed: number, dt: number): boolean {
+    if (!this.framed) return false;
+    _step.set(drift.x * dt, 0, drift.z * dt);
+    const wall = solidAhead(this.ctx, _b.copy(at).sub(_step), _step, NOSE, c => !!this.part(c));
+    if (!wall || wall.normal.y > 0.5) return false;
+    at.copy(wall.point).addScaledVector(wall.normal, NOSE);
+    this.strikes(v, wall.point, drift, fallSpeed);
+    return true;
+  }
+
+  /** It struck the map at `point`: `bury` lets the building have it. */
+  strikes(v: Vehicle, point: THREE.Vector3, drift: THREE.Vector3, fallSpeed: number): void {
+    v.landing = { point: point.clone(), velocity: new THREE.Vector3(drift.x, -fallSpeed, drift.z), size: 'chopper', force: 1 };
   }
 
   callout(at: THREE.Vector3, text: string): void {
@@ -1507,9 +1535,9 @@ export class VehicleSystem implements VehicleTargets {
   }
 
   /** A blast with this system's name on it, for wrecks going up. */
-  detonate(at: THREE.Vector3, radius: number, damage: number, scale: number, source: string): void {
+  detonate(at: THREE.Vector3, radius: number, damage: number, scale: number, source: string, crash?: CrashHit): void {
     // A new object each time: this can be called from inside another blast, which is still reading its own.
-    this.ctx.combat.explode(at, { radius, damage, kind: 'barrel', source, team: 'player', scale });
+    this.ctx.combat.explode(at, { radius, damage, kind: 'barrel', source, team: 'player', scale, crash });
   }
 
   /** Takes ground off the soldiers' routes, or gives it back. A strip at a time, because that is what a shut door is to them. */
@@ -1554,7 +1582,9 @@ export class VehicleSystem implements VehicleTargets {
     if (v.tag !== null) ctx.campaign.unitGone(v.tag, true, source);
     events.emit('vehicle:destroyed', { kind: def.kind, source, position: point });
     // Last, because it can set off the truck beside this one, and that comes back through here.
-    this.detonate(_b, w.blastRadius, w.blastDamage, w.blastScale, BLAST_SOURCE);
+    // Shot to pieces in the air, its hull still has the whole of its blow to come.
+    if (w.belly) wreck.blow = v.landing ? FALLS_ON : 1;
+    this.detonate(_b, w.blastRadius, w.blastDamage, w.blastScale, BLAST_SOURCE, v.landing ?? undefined);
   }
 
   /** Retires a live ground vehicle that TIAMAT lifted intact for throwing, registering its carried wreck hull. */

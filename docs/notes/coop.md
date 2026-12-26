@@ -877,7 +877,7 @@ and what proves it. "Arrive" is `team.arrive` and the catch-ups it runs.
 | Vehicles, garrison, wrecks | Repeat 5 times a second; wrecks in `vehicles.catchUp` | `vehicleParts.test.ts`, `coop-worldb-vehicles` |
 | Supply pods and caches | `pods.catchUp`, with their age | `pods.test.ts`, `coop-world-pods` |
 | Dropped guns | `guns.catchUp`, with their age | `coop-drops` |
-| Barrels, tanks, props, chairs | `props.catchUp` | `props.test.ts` |
+| Barrels, tanks, props, chairs, cars | `props.catchUp` | `props.test.ts` |
 | The fort: walls, gates, shacks, shops, guns, hires | `fort.catchUp`, then `fortstate` repeats | `fort.test.ts`, `coop-worldb-defense` |
 | The villain's devices, shutters, smoke | `villainProps.catchUp` | `villainProps.test.ts` |
 | Prisoners: questioned, held, cuffed | `capture.catchUp` | `capture.test.ts` |
@@ -1577,9 +1577,22 @@ A drop is how players share guns. It carries the gun's mods (held and fitted), i
   the repeat impact when the host confirms the throw (`knock`, up to 90 per second). Every screen takes the final pose from `rest`.
   Teammates stir loose debris locally using the distance their visible bodies travel and how hard they land.
 - **Partial glass breaks** use `holes` in live `pane` events and late-join `state` snapshots. A numeric key selects a prop and a string selects structural glass. The local impact coordinates, radius and entry side reproduce the same opening on each screen. Guest shots on a pane carry their individual hit positions so two distinct hits can break it in stages.
+- **Furniture parts** ride `break` and `state` as `f`: one number a part, `id * 4 + mode` (0 open or leaking, 1 hung, 2 down, 3 gone),
+  up to 128 a message. A guest's hit names the part; it predicts what it breaks, and `ask` puts a wrong guess back.
+- **Facing** (`op: 'face'`): the host sends each changed tile as its number and its 225 missing cells in 57 hex characters. A guest chips its
+  own hits at once and lays the host's cells on top. A late guest gets every damaged tile, and lies the fallen parts where the host's fell, without a sound.
+- **Street trees** (`op: 'tree'`, and `trees` in `state`; `world/trees.ts` `row`): a row of numbers for each tree that changed: standing,
+  falling or down, alight, which way and where it is cut, its lean, its lost boughs and its lost leaves as bits. A guest's rounds thin
+  a crown on its own screen at once; its hits on a trunk or bough go to the host as set `'t'`. The host alone decides a lost bough, a snap and
+  a fire, and each guest then runs the same fall. A late guest finds the trees as they lie.
 - **Structural glass** uses the cluster and node IDs. A guest sends `pane` for contact or a direct hit. The host checks the hit
   against the oriented pane and applies area damage from the existing `blast` event. The host groups up to 64 broken panes
   per message. Predictions let the player cross immediately. An unconfirmed break triggers the same state request as a prop.
+- **Cars** (the Office, `src/world/cars.ts`). A guest's hit goes as set `c` with where it landed, and marks the car at once on its own screen.
+  The host alone decides stage, parts, place and the explosion, and sends rows (`op: 'car'`, 17 numbers a car, at most ten times a second,
+  changed cars only). A guest draws the explosion and feels it, but its copy hurts nobody else. A late guest gets every damaged car in
+  `state`. **Not the same on every screen:** where a panel that flew off comes to rest, and, for a late guest, the bullet holes made before
+  it came. A car rolling into a guest does not hurt them.
 - **Barrels come back** on the host's clock only (`restore`), and never within 20 m of any player.
 - **A late guest** silently applies the host's `state` for missing explosives, broken props, structural glass and moved chairs.
 - **The map's machinery.** Crushers, live plates and gantries are a function of the world clock; a guest adds `clockSkew` so they are
@@ -1599,7 +1612,8 @@ Unit: `src/net/world/pods.test.ts` (9), `src/weapons/dropped.test.ts` (9), `src/
 `handover.test.ts` and `progression/pickups/pods.test.ts` unchanged.
 
 Browser, each asserting on every page (`node tools/shot.mjs --port <port> --script tools/scripts/<name>.mjs ...`, options in each
-file's header): `coop-world-pods.mjs`, `coop-world-drops.mjs`, `coop-world-props.mjs`, `coop-world-cache.mjs`.
+file's header): `coop-world-pods.mjs`, `coop-world-drops.mjs`, `coop-world-props.mjs`, `coop-world-cache.mjs`,
+`coop-office-cars.mjs`.
 
 Runs of 2026-11-18, loopback transport, on a machine loaded by eleven other agents (load average 60 to 90, so frame rates and
 waits are worse than a quiet machine's). "Bad network" is the game's simulator at `lag:120,jitter:40,loss:0.05` on every page.

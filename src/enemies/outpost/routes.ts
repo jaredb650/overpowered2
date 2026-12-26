@@ -39,6 +39,8 @@ export interface NavGrid {
   readonly colStart: Int32Array;
   /** Nodes a wall, gate or shack stands on since the sample (NavGraph.setBlocked). Not floor while above zero. */
   readonly blocked?: Uint8Array;
+  /** Changes when the nodes do: a building came down and the floors were sampled again (world/navKeeper.ts). */
+  readonly revision?: number;
   locate(p: THREE.Vector3, ring?: number): number;
 }
 
@@ -115,6 +117,9 @@ export class RouteFinder {
   private pass = 0;
   /** Nodes a barricade has taken off the graph. */
   private closed = new Uint8Array(0);
+  /** The same barricades by place, for when the graph under them is sampled again. */
+  private readonly shut = new Map<string, Parameters<RouteFinder['setClosed']>>();
+  private revision: number | undefined = 0;
 
   get ready(): boolean {
     return this.nav !== null;
@@ -122,6 +127,7 @@ export class RouteFinder {
 
   build(nav: NavGrid): void {
     this.nav = nav;
+    this.revision = nav.revision;
     const n = nav.nodeCount;
     const start = new Int32Array(n + 1);
     const to: number[] = [];
@@ -177,12 +183,21 @@ export class RouteFinder {
     this.trail = new Int32Array(n);
     this.closed = new Uint8Array(n);
     this.pass = 0;
+    for (const door of this.shut.values()) this.setClosed(...door);
+  }
+
+  /** The graph, with the links here matching its nodes. */
+  private get grid(): NavGrid | null {
+    if (this.nav && this.nav.revision !== this.revision) this.build(this.nav);
+    return this.nav;
   }
 
   /** Takes a door off the graph, or puts it back. Only the door's own frame goes: the rooms either side stay as they were. `y` is its own floor, on a map with storeys. */
   setClosed(x: number, z: number, dx: number, dz: number, width: number, shut: boolean, y?: number): void {
-    const nav = this.nav;
+    const nav = this.grid;
     if (!nav) return;
+    const key = `${x},${z},${y}`;
+    if (shut) this.shut.set(key, [x, z, dx, dz, width, shut, y]); else this.shut.delete(key);
     const cell = nav.cell ?? 1;
     const reach = Math.ceil((width / 2) / cell) + 1;
     const cx = Math.floor((x - nav.minX) / cell), cz = Math.floor((z - nav.minZ) / cell);
@@ -209,7 +224,7 @@ export class RouteFinder {
    * frames without tying up the A* scratch arrays. The yielded position is reused.
    */
   *reachable(from: THREE.Vector3, passable?: (point: THREE.Vector3) => boolean): Generator<THREE.Vector3> {
-    const nav = this.nav;
+    const nav = this.grid;
     if (!nav) return;
     const first = nav.locate(from, 4);
     if (first < 0) return;
@@ -293,7 +308,7 @@ export class RouteFinder {
   find(from: THREE.Vector3, to: THREE.Vector3, out: Route, avoid: Exposure | null = null, budget = MAX_EXPANSIONS, bounds?: THREE.Box3 | null): boolean {
     out.clear();
     if (bounds && !bounds.containsPoint(to)) return false;
-    const nav = this.nav;
+    const nav = this.grid;
     if (!nav) return false;
     const a = nav.locate(from, 4);
     const b = nav.locate(to, 4);
