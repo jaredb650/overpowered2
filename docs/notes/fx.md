@@ -373,6 +373,48 @@ The thin wall (2026-12-02), same scene, three runs each, old and new build in tu
 average, 20 to 22 at the 95th percentile, 71 to 84 worst (old: 17.2 to 17.4, 21 to 21.5, 81 to 87).
 
 
+## The heavy missile (2026-12-25)
+
+The Frame's Guided Heavy Missile has its own blast, the biggest there is short of the nuke. `megaBlast(..., { heavy: true })`
+keeps every number of the old one (kill radius, damage, wave, push) and swaps the look, the shake and the sound. The other two
+callers, the Quiver's SAM and the desert campaign, do not pass `heavy` and look as they did.
+
+What was wrong with the old one: the first frame was a dot; the lights (240 cd) lit nothing past 20 m; the fire was one closed
+mesh that hid its own smoke and embers, turned tan and was gone in 3.8 s; and the colour split of the arriving wave smeared the
+screen while the fire was at full size.
+
+- **The fire (`layers/fireVolume.ts`, `core.fire`)** is ray-marched in a box, four at most. The shape is a distance field, a
+  ball with a heave on its shoulder climbing off a column nearly as wide (a tower, so it never reads as a mushroom), pushed in
+  and out by a tiling 48-cube noise texture that rises through it. Folds stay hot after the faces have sooted over. A ray jumps
+  through empty air and stops a few metres into the smoke; 20, 28, 40 or 52 steps by quality preset. It writes depth where it
+  is thick, and draws just before the smoke layer, so particles behind it are hidden and those in front are not. It lasts 10 s
+  and wears through from the ground up. `fireShape(t)` is the whole timeline.
+- **Built ahead of time.** `fx.primeHeavyBlast()` makes the texture and links the program. The missile's shoulder calls it when
+  the Frame is built, and other screens when the missile is launched, so no blast pays for it. No Frame, no cost.
+- **What flies out of it (`recipes/heavyBlast.ts`)** is all booked on the frame of the blast: the white flash and rays, a
+  `sonic` pressure wall at the 85 m/s of the real push, eight dust rings each born as the wall gets there, a low rolling surge,
+  24 jets of earth (brown on `dirt`, grey elsewhere), 110 stones, nine burning pieces on smoke trails, sparks, embers for 7 s,
+  ground fires for 5 s and haze to 11 s. Its smoke has a ring of its own (`core.heavySmoke`, 2000): in the shared one the
+  crates and stalls its wave breaks pushed the blast out after a second. One books at most `HEAVY.smokeCap` (800), three
+  quarters of that on Medium, half on Low, and less again while another one burns. High in the air it digs nothing and lifts no dust.
+- **Light:** 26,000 cd white for 0.4 s, 19,000 cd orange for 2.7 s and an ember glow for 6 s. It takes that much to light a
+  facade 60 m off.
+- **Flash:** an exposure pulse of a quarter of a second that falls off to nothing at 190 m. "Reduce screen flashes" removes it
+  and the rays and halves the white disc.
+- **Shake** comes with the wave: trauma 0.66 at 70 m up to 1 at the centre, down to 0.08 at 180 m. The colour split and radial
+  blur are 0.3 of the old ones.
+- **Sound** is layered from the catalogue: `hellfirerocket_explode` and `howitzer_shot` for the crack, `explosion_distant` at
+  half pitch for the bottom, then `concrete_crumble` and `explosion_debris` out to 3 s. The engine delays the placed ones by
+  distance; the two that are not placed carry the delay themselves.
+- **In flight** (`heavyTrail`) it leaves a rope of smoke that stands for about three seconds and throws 75 cd of orange light.
+
+**Cost** (Mac, High preset, 1440x900 at dpr 2, the Office street at night, whole frame finished on the GPU, two runs each in
+turn): 7.2 ms median over the first second against 7.5 for the old look on an empty street, 11.2 against 10.3 with 40 troopers in
+it; the worst frame of any run was 15.5 ms against 21.8. That is inside the spread between runs.
+
+`tools/scripts/heavy-missile.mjs` takes the motion sheets and videos (cockpit, chase, side, in flight).
+`tools/scripts/coop-heavy-missile.mjs` proves a teammate's missile and blast.
+
 ## Craters (2026-12-02)
 
 Every blast leaves a mark sized to it, on the surface it struck, drawn from a texture atlas of pictures generated with

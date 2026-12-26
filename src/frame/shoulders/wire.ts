@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle } from '../../core/contracts';
-import type { EnemyInstance, MissileTarget, ProjectileSpec } from '../../core/gameplay';
+import type { EnemyInstance, MissileTarget } from '../../core/gameplay';
 import { clamp } from '../../core/math';
 import { megaBlast } from '../../fx/recipes/megaBlast';
 import type { MechKind } from '../../progression/callins/link';
@@ -23,6 +23,12 @@ export const WIRE = {
   maxFlight: 18,
   proximityRadius: 0.95,
   surfaceOffset: 0.25,
+  /** Seconds between the notes that steer the copy on other screens. */
+  newsEvery: 0.15,
+  /** Copies in the air at once: a Frame has one missile up at a time and there are three teammates. */
+  copies: 3,
+  /** A copy that has heard nothing for this long has lost its pilot. */
+  copyPatience: 1.5,
 } as const;
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -32,36 +38,20 @@ const _want = new THREE.Vector3();
 const _end = new THREE.Vector3();
 const _hit = new THREE.Vector3();
 const _trailAt = new THREE.Vector3();
-const _quat = new THREE.Quaternion();
 const _enemyScratch: EnemyInstance[] = [];
 const _vehicleScratch: MissileTarget[] = [];
-
-const _remoteMissileSpec: ProjectileSpec = {
-  origin: new THREE.Vector3(),
-  velocity: new THREE.Vector3(),
-  kind: 'rocket',
-  team: 'player',
-  damage: 0,
-  source: 'wireBomb',
-  trail: 'big',
-  size: 2.4,
-  lifetime: WIRE.maxFlight,
-  cosmetic: true,
-  ghost: true,
-};
 
 export interface WireMissileState {
   live: boolean;
   readonly pos: THREE.Vector3;
   readonly vel: THREE.Vector3;
   age: number;
-  smokeClock: number;
-  ringClock: number;
 }
 
-/** Builds a fat, high-visibility heavy cruise missile mesh with bright tail flare (nose along +Y). */
+/** Builds a fat, high-visibility heavy cruise missile mesh with bright tail flare (nose along +Y). The flare is its first child. */
 function createHeavyMissileMesh(): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'heavyMissile';
   const bodyMat = new THREE.MeshStandardMaterial({ color: '#2b313a', metalness: 0.74, roughness: 0.4, flatShading: true });
   const noseMat = new THREE.MeshStandardMaterial({ color: '#586270', metalness: 0.65, roughness: 0.36, flatShading: true });
   const bandMat = new THREE.MeshStandardMaterial({ color: '#a5894b', metalness: 0.82, roughness: 0.3, flatShading: true });
@@ -85,10 +75,10 @@ function createHeavyMissileMesh(): THREE.Group {
   ring.position.y = 0.56;
 
   // Bright guidance flare cone at the tail so the missile stays readable at long distance.
-  const flare = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.55, 10), flareMat);
-  flare.rotation.x = Math.PI;
-  flare.position.y = -1.52;
-  g.add(body, collar, nose, ring, flare);
+  // Its origin is at the nozzle, so it lengthens and shortens from there.
+  const flare = new THREE.Mesh(new THREE.ConeGeometry(0.3, 2.3, 10).rotateX(Math.PI).translate(0, -1.15, 0), flareMat);
+  flare.position.y = -0.76;
+  g.add(flare, body, collar, nose, ring);
 
   // Cruciform stabilizer fins.
   for (let i = 0; i < 4; i++) {
@@ -100,6 +90,65 @@ function createHeavyMissileMesh(): THREE.Group {
   }
   g.visible = false;
   return g;
+}
+
+/** The missile in the air: the body, a guttering flame, its trail and the light it throws. The pilot's and the copies' alike. */
+class MissileLook {
+  readonly mesh: THREE.Group | null = null;
+  private trailClock = 0;
+  private lightClock = 0;
+  private ringClock = 0;
+
+  constructor(private readonly ctx: Ctx) {
+    if (ctx.render?.scene && typeof ctx.render.scene.add === 'function') ctx.render.scene.add(this.mesh = createHeavyMissileMesh());
+  }
+
+  launch(from: THREE.Vector3, dir: THREE.Vector3, volume: number): void {
+    this.trailClock = this.lightClock = this.ringClock = 0;
+    this.place(from, dir);
+    const { audio, fx, render } = this.ctx;
+    fx?.smoke?.(from, 0xd4d0c8, 1.9, 2.0);
+    fx?.sparks?.(from, _want.copy(dir).negate(), 18, 0xffaa38);
+    fx?.ring?.(from, dir, 0xff9428, 3.6);
+    render?.lights?.flash?.(from, 0xff9428, 90, 30, 0.3);
+    audio?.play('rocket_fire', { position: from, pitch: 0.58, volume: 1.25 * volume });
+    audio?.play('mortar_tube', { position: from, pitch: 0.68, volume: 0.8 * volume });
+  }
+
+  fly(at: THREE.Vector3, dir: THREE.Vector3, age: number, dt: number): void {
+    this.place(at, dir);
+    this.mesh?.children[0]!.scale.set(1, 1 + 0.22 * Math.sin(age * 71) + 0.16 * Math.sin(age * 113), 1);
+    const { fx, render } = this.ctx;
+    this.trailClock += dt;
+    if (this.trailClock >= 0.035) {
+      this.trailClock = 0;
+      _trailAt.copy(at).addScaledVector(dir, -1.3);
+      fx?.heavyTrail?.(_trailAt, dir);
+    }
+    this.lightClock += dt;
+    if (this.lightClock >= 0.09) {
+      this.lightClock = 0;
+      _trailAt.copy(at).addScaledVector(dir, -1.6);
+      render?.lights?.flash?.(_trailAt, 0xff8a28, 75, 30, 0.2);
+    }
+    this.ringClock += dt;
+    if (this.ringClock >= 0.24) {
+      this.ringClock = 0;
+      _trailAt.copy(at).addScaledVector(dir, -1);
+      fx?.ring?.(_trailAt, dir, 0xffaa44, 1.2);
+    }
+  }
+
+  hide(): void {
+    if (this.mesh) this.mesh.visible = false;
+  }
+
+  private place(at: THREE.Vector3, dir: THREE.Vector3): void {
+    if (!this.mesh) return;
+    this.mesh.visible = true;
+    this.mesh.position.copy(at);
+    this.mesh.quaternion.setFromUnitVectors(UP, dir);
+  }
 }
 
 /** Subtle glowing laser-guidance reticle dot on the live aim point while guiding. */
@@ -151,21 +200,20 @@ export class WireShoulder implements FrameShoulderWeapon {
     pos: new THREE.Vector3(),
     vel: new THREE.Vector3(),
     age: 0,
-    smokeClock: 0,
-    ringClock: 0,
   };
 
-  private mesh: THREE.Group | null = null;
+  private readonly look: MissileLook;
+  private newsClock = 0;
   private dot: THREE.Mesh | null = null;
   private motorLoop: LoopHandle | null = null;
   private guideLoop: LoopHandle | null = null;
   private onNews: ((kind: MechKind, values: number[]) => void) | null = null;
 
   constructor(private readonly ctx: Ctx) {
+    ctx.fx?.primeHeavyBlast?.();
+    this.look = new MissileLook(ctx);
     if (ctx.render?.scene && typeof ctx.render.scene.add === 'function') {
-      this.mesh = createHeavyMissileMesh();
       this.dot = createGuidanceDotMesh();
-      ctx.render.scene.add(this.mesh);
       ctx.render.scene.add(this.dot);
     }
   }
@@ -238,7 +286,7 @@ export class WireShoulder implements FrameShoulderWeapon {
     this.missile.live = false;
     this.missile.age = 0;
     this.reloadLeft = 0;
-    if (this.mesh) this.mesh.visible = false;
+    this.look.hide();
     if (this.dot) this.dot.visible = false;
   }
 
@@ -274,28 +322,16 @@ export class WireShoulder implements FrameShoulderWeapon {
     m.pos.copy(from);
     m.vel.copy(_dir).multiplyScalar(WIRE.speed);
     m.age = 0;
-    m.smokeClock = 0;
-    m.ringClock = 0;
+    this.newsClock = 0;
     this.reloadLeft = WIRE.reload;
 
-    if (this.mesh) {
-      this.mesh.visible = true;
-      this.mesh.position.copy(from);
-      _quat.setFromUnitVectors(UP, _dir);
-      this.mesh.quaternion.copy(_quat);
-    }
     if (this.dot) {
       this.dot.visible = true;
       this.dot.position.copy(aimPoint);
     }
 
-    const { audio, camera, fx, render } = this.ctx;
-    fx?.smoke?.(from, 0xd4d0c8, 1.9, 2.0);
-    fx?.sparks?.(from, _want.copy(_dir).negate(), 18, 0xffaa38);
-    fx?.ring?.(from, _dir, 0xff9428, 3.6);
-    render?.lights?.flash?.(from, 0xff9428, 8, 20, 0.2);
-    audio?.play('rocket_fire', { position: from, pitch: 0.58, volume: 1.25 });
-    audio?.play('mortar_tube', { position: from, pitch: 0.68, volume: 0.8 });
+    this.look.launch(from, _dir, 1);
+    const { audio, camera } = this.ctx;
     audio?.play('rocket_laser', { pitch: 1.1 });
     camera?.addTrauma?.(0.24);
 
@@ -366,30 +402,17 @@ export class WireShoulder implements FrameShoulderWeapon {
     }
 
     // Update visuals, contrail, and guidance audio.
-    if (this.mesh) {
-      this.mesh.position.copy(m.pos);
-      _quat.setFromUnitVectors(UP, _dir);
-      this.mesh.quaternion.copy(_quat);
-    }
+    this.look.fly(m.pos, _dir, m.age, dt);
     this.motorLoop?.setPosition(m.pos);
     if (this.guideLoop && aimPoint) {
       const dist = m.pos.distanceTo(aimPoint);
       this.guideLoop.setPitch(1.22 + (1 - clamp(dist / 120)) * 0.42);
     }
 
-    m.smokeClock += dt;
-    if (m.smokeClock >= 0.035) {
-      m.smokeClock = 0;
-      _trailAt.copy(m.pos).addScaledVector(_dir, -1.1);
-      this.ctx.fx?.smoke?.(_trailAt, 0xddd9d0, 1.05, 1.85);
-      this.ctx.fx?.sparks?.(_trailAt, _want.copy(_dir).negate(), 3, 0xffaa38);
-    }
-    m.ringClock += dt;
-    if (m.ringClock >= 0.24) {
-      m.ringClock = 0;
-      _trailAt.copy(m.pos).addScaledVector(_dir, -1.0);
-      this.ctx.fx?.ring?.(_trailAt, _dir, 0xffaa44, 1.2);
-      this.ctx.render?.lights?.flash?.(_trailAt, 0xff9428, 4.5, 12, 0.12);
+    this.newsClock += dt;
+    if (this.newsClock >= WIRE.newsEvery) {
+      this.newsClock = 0;
+      this.onNews?.('wire', [2, m.pos.x, m.pos.y, m.pos.z, _dir.x, _dir.y, _dir.z]);
     }
   }
 
@@ -430,12 +453,124 @@ export class WireShoulder implements FrameShoulderWeapon {
   private detonate(at: THREE.Vector3): void {
     this.missile.live = false;
     this.stopLoops();
-    if (this.mesh) this.mesh.visible = false;
+    this.look.hide();
     if (this.dot) this.dot.visible = false;
 
-    megaBlast(this.ctx, at, 1, { source: 'wireBomb' });
+    megaBlast(this.ctx, at, 1, { source: 'wireBomb', heavy: true });
     this.onNews?.('wire', [1, at.x, at.y, at.z]);
   }
+}
+
+interface Copy {
+  live: boolean;
+  readonly pos: THREE.Vector3;
+  readonly dir: THREE.Vector3;
+  /** What is left to make up between where it was drawn and where the pilot's screen had it. */
+  readonly drift: THREE.Vector3;
+  age: number;
+  heard: number;
+  readonly look: MissileLook;
+  loop: LoopHandle | null;
+}
+
+/** Teammates' missiles on this screen: the same missile, flown on by the notes of its pilot and gone at its blast. */
+class MissileCopies {
+  readonly copies: Copy[] = [];
+  private readonly step = (dt: number): void => this.update(dt);
+
+  constructor(private readonly ctx: Ctx) {
+    ctx.fx?.primeHeavyBlast?.();
+    for (let i = 0; i < WIRE.copies; i++) {
+      this.copies.push({
+        live: false, pos: new THREE.Vector3(), dir: new THREE.Vector3(), drift: new THREE.Vector3(), age: 0, heard: 0, look: new MissileLook(ctx), loop: null,
+      });
+    }
+    ctx.events?.on?.('game:state', e => {
+      if (e.to === 'menu' || e.to === 'boot') for (const c of this.copies) this.retire(c);
+    });
+  }
+
+  launch(from: THREE.Vector3, dir: THREE.Vector3): void {
+    this.start(from, dir).look.launch(from, dir, 0.94);
+  }
+
+  /** Where the pilot has it now. One nobody saw leave (a late joiner's) starts here. */
+  steer(at: THREE.Vector3, dir: THREE.Vector3): void {
+    const c = this.nearest(at, 20) ?? this.start(at, dir);
+    c.drift.subVectors(at, c.pos);
+    c.dir.copy(dir);
+    c.heard = 0;
+  }
+
+  land(at: THREE.Vector3): void {
+    const c = this.nearest(at, 40);
+    if (c) this.retire(c);
+  }
+
+  update(dt: number): void {
+    let live = 0;
+    for (const c of this.copies) {
+      if (!c.live) continue;
+      c.age += dt;
+      c.heard += dt;
+      if (c.heard > WIRE.copyPatience) {
+        this.retire(c);
+        continue;
+      }
+      live++;
+      const catchUp = Math.min(1, dt * 9);
+      c.pos.addScaledVector(c.dir, WIRE.speed * dt).addScaledVector(c.drift, catchUp);
+      c.drift.multiplyScalar(1 - catchUp);
+      c.look.fly(c.pos, c.dir, c.age, dt);
+      c.loop?.setPosition(c.pos);
+    }
+    if (!live) this.ctx.physics?.preStep?.delete(this.step);
+  }
+
+  private start(from: THREE.Vector3, dir: THREE.Vector3): Copy {
+    let c = this.copies[0]!;
+    for (const x of this.copies) {
+      if (!x.live) { c = x; break; }
+      if (x.age > c.age) c = x;
+    }
+    this.retire(c);
+    c.live = true;
+    c.pos.copy(from);
+    c.dir.copy(dir);
+    c.drift.setScalar(0);
+    c.age = c.heard = 0;
+    c.loop = this.ctx.audio?.startLoop?.('flame_loop', { position: from, volume: 0.42, pitch: 0.62, fadeIn: 0.05 }) ?? null;
+    this.ctx.physics?.preStep?.add(this.step);
+    return c;
+  }
+
+  private retire(c: Copy): void {
+    c.live = false;
+    c.look.hide();
+    c.loop?.stop(0.08);
+    c.loop = null;
+  }
+
+  private nearest(at: THREE.Vector3, within: number): Copy | null {
+    let best: Copy | null = null;
+    for (const c of this.copies) {
+      const d = c.live ? c.pos.distanceTo(at) : Infinity;
+      if (d < within) {
+        best = c;
+        within = d;
+      }
+    }
+    return best;
+  }
+}
+
+const copies = new WeakMap<Ctx, MissileCopies>();
+
+/** This screen's copies of teammates' missiles. */
+export function missileCopies(ctx: Ctx): MissileCopies {
+  let c = copies.get(ctx);
+  if (!c) copies.set(ctx, c = new MissileCopies(ctx));
+  return c;
 }
 
 export const WIRE_PLUGIN: ShoulderPlugin = {
@@ -445,26 +580,18 @@ export const WIRE_PLUGIN: ShoulderPlugin = {
   remoteNews(ctx: Ctx, _kind: MechKind, values: number[]): void {
     if (values.length < 4) return;
     const phase = values[0]!;
-    if (phase === 0 && values.length >= 7) {
-      _launch.set(values[1]!, values[2]!, values[3]!);
+    _launch.set(values[1]!, values[2]!, values[3]!);
+    if (values.length >= 7) {
       _dir.set(values[4]!, values[5]!, values[6]!);
       if (_dir.lengthSq() < 1e-4) _dir.set(0, 0, -1);
       else _dir.normalize();
-
-      _remoteMissileSpec.origin.copy(_launch);
-      _remoteMissileSpec.velocity.copy(_dir).multiplyScalar(WIRE.speed);
-      ctx.combat.spawnProjectile(_remoteMissileSpec);
-
-      ctx.fx?.smoke?.(_launch, 0xd4d0c8, 1.9, 2.0);
-      ctx.fx?.sparks?.(_launch, _want.copy(_dir).negate(), 16, 0xffaa38);
-      ctx.fx?.ring?.(_launch, _dir, 0xff9428, 3.4);
-      ctx.audio?.play('rocket_fire', { position: _launch, pitch: 0.58, volume: 1.15 });
-      ctx.audio?.play('mortar_tube', { position: _launch, pitch: 0.68, volume: 0.75 });
+      if (phase === 0) missileCopies(ctx).launch(_launch, _dir);
+      else if (phase === 2) missileCopies(ctx).steer(_launch, _dir);
       return;
     }
     if (phase === 1) {
-      _hit.set(values[1]!, values[2]!, values[3]!);
-      megaBlast(ctx, _hit, 1, { source: 'wireBomb', cosmetic: true, mirrored: true });
+      missileCopies(ctx).land(_launch);
+      megaBlast(ctx, _launch, 1, { source: 'wireBomb', cosmetic: true, mirrored: true, heavy: true });
     }
   },
 };

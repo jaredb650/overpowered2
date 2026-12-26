@@ -12,6 +12,8 @@
  * Physics, combat, breakables, light flicker, camera shake, and sound are timed to physical wave arrival
  * (`dist / waveSpeed` at ~85 m/s for the pressure wave, `dist / 340` for acoustic delay) rather than firing
  * everything on frame 0. Pooled, capped, and allocation-free per frame.
+ *
+ * Since 2026-12-25 the missile itself passes `heavy`: stages 1 to 4 are then recipes/heavyBlast.ts instead of these shapes.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
@@ -30,6 +32,8 @@ export interface MegaBlastOptions {
   mirrored?: boolean;
   /** A small one, a weapon's (the Quiver's SAM): its booms come from where it is, and it shoves no player (whoever fired it is pushed by the blast itself). */
   placed?: boolean;
+  /** The Guided Heavy Missile's own look, shake and sound (recipes/heavyBlast.ts). What it hits and pushes is the same. */
+  heavy?: boolean;
 }
 
 /** Tuned physical & timing constants for a scale-1 mega-blast (Guided Heavy Missile). */
@@ -74,6 +78,7 @@ interface BlastSlot {
   source: string;
   cosmetic: boolean;
   placed: boolean;
+  heavy: boolean;
   readonly center: THREE.Vector3;
   floorY: number;
   killRadius: number;
@@ -104,6 +109,7 @@ function makeSlot(): BlastSlot {
     source: 'wireBomb',
     cosmetic: false,
     placed: false,
+    heavy: false,
     center: new THREE.Vector3(),
     floorY: 0,
     killRadius: MEGA_BLAST.killRadius,
@@ -299,6 +305,7 @@ class MegaBlastRunner {
     sl.source = source;
     sl.cosmetic = cosmetic;
     sl.placed = opts?.placed === true;
+    sl.heavy = opts?.heavy === true;
     sl.center.copy(at);
     sl.floorY = floorY;
     sl.killRadius = MEGA_BLAST.killRadius * s;
@@ -349,24 +356,30 @@ class MegaBlastRunner {
     }
 
     // --- Stage 1 (t = 0.0 s): Flash without white-out ---
-    // Hard warm-white point light illuminating the whole surrounding area + warm fireball fill light.
-    c.render?.lights?.flash?.(at, 0xfff3de, 240 * s, 135 * s, 0.52);
-    this._pos.set(at.x, Math.max(at.y, floorY) + 4 * s, at.z);
-    c.render?.lights?.flash?.(this._pos, 0xff7b24, 95 * s, 85 * s, 1.55);
+    if (sl.heavy) {
+      c.fx?.heavyBlast?.(at, s);
+    } else {
+      // Hard warm-white point light illuminating the whole surrounding area + warm fireball fill light.
+      c.render?.lights?.flash?.(at, 0xfff3de, 240 * s, 135 * s, 0.52);
+      this._pos.set(at.x, Math.max(at.y, floorY) + 4 * s, at.z);
+      c.render?.lights?.flash?.(this._pos, 0xff7b24, 95 * s, 85 * s, 1.55);
+    }
 
     // The crater at ground zero (craters.ts): a bomb's.
     this._pos.set(at.x, floorY + 0.5, at.z);
-    if (!blastMark(c, this._pos, 30 * s, 'finisher')) {
+    if (!blastMark(c, this._pos, (sl.heavy ? 40 : 30) * s, 'finisher')) {
       this._pos.y = floorY + 0.03;
       c.render?.decals?.add?.('scorch', this._pos, UP, 22 * s, rand(0, TAU));
       c.render?.decals?.add?.('crack', this._pos, UP, 14 * s, rand(0, TAU));
     }
 
     // Initial spark & ember burst + thermal shimmer over ground zero (no full-screen white-out!).
-    c.fx?.sparks?.(at, UP, Math.min(80, Math.round(48 * s)), 0xffe29a);
-    c.fx?.embers?.(at, Math.min(90, Math.round(55 * s)), 8 * s);
+    if (!sl.heavy) {
+      c.fx?.sparks?.(at, UP, Math.min(80, Math.round(48 * s)), 0xffe29a);
+      c.fx?.embers?.(at, Math.min(90, Math.round(55 * s)), 8 * s);
+    }
     c.fx?.heatShimmer?.(at, 32 * s, 2.8);
-    c.fx?.ring?.(this._pos, UP, 0xffd28a, 32 * s);
+    if (!sl.heavy) c.fx?.ring?.(this._pos, UP, 0xffd28a, 32 * s);
 
     // --- Delayed acoustic boom (arrives at dist / 340 s) ---
     const viewer = this.viewerPosition();
@@ -388,10 +401,34 @@ class MegaBlastRunner {
     this._audioOpts.pitchJitter = 0.02;
     this._audioOpts.delay = opts?.placed ? 0 : soundDelay;
     c.audio?.play?.('explosion_distant', this._audioOpts);
+    if (sl.heavy) this.heavyBoom(at, viewerDist, soundDelay);
 
     // Sync initial frame 0 visual meshes immediately so stage 1 bloom core is visible on frame 0.
     this.syncVisuals(slotIdx, sl);
     this.ensureHooked();
+  }
+
+  /** The missile's own voice over the two booms every mega-blast has: a hard crack on top, a sub under them, a long roll after. */
+  private heavyBoom(at: THREE.Vector3, viewerDist: number, soundDelay: number): void {
+    const near = clamp(1 - viewerDist / 320, 0.2, 1);
+    this.boom('hellfirerocket_explode', at, 1, 0.86, 0);
+    this.boom('howitzer_shot', at, 1, 0.6, 0);
+    this.boom('explosion_distant', undefined, near, 0.5, soundDelay + 0.05);
+    this.boom('vehicle_explode', at, 0.8, 0.52, 0.22);
+    this.boom('explosion_distant', undefined, 0.6 * near, 0.42, soundDelay + 1.1);
+    this.boom('concrete_crumble', at, 0.8, 0.62, 1.3);
+    this.boom('explosion_debris', at, 0.75, 0.68, 1.9);
+    this.boom('concrete_crumble', at, 0.55, 0.5, 2.8);
+  }
+
+  private boom(id: string, at: THREE.Vector3 | undefined, volume: number, pitch: number, delay: number): void {
+    const o = this._audioOpts;
+    o.position = at;
+    o.volume = volume;
+    o.pitch = pitch;
+    o.pitchJitter = 0.03;
+    o.delay = delay;
+    this.ctx.audio?.play?.(id, o);
   }
 
   /** Vaporizes non-boss enemies caught inside the innermost 10 m * scale thermal core. */
@@ -503,12 +540,14 @@ class MegaBlastRunner {
           this.sweepBreakableRings(sl, currWave);
         }
         this.sweepDynamicBodies(sl, prevWave, currWave, dt);
-        this.sweepLightFlicker(sl, currWave);
-        this.sweepPerimeterDust(sl, currWave, dt);
+        if (!sl.heavy) {
+          this.sweepLightFlicker(sl, currWave);
+          this.sweepPerimeterDust(sl, currWave, dt);
+        }
       }
 
       // 4. Ongoing fireball crown smoke & ember puffs during Stage 4 rise/collapse.
-      if (sl.age >= 0.1 && sl.age <= 2.2) {
+      if (!sl.heavy && sl.age >= 0.1 && sl.age <= 2.2) {
         sl.smokeTimer -= dt;
         if (sl.smokeTimer <= 0) {
           sl.smokeTimer = 0.16;
@@ -543,15 +582,19 @@ class MegaBlastRunner {
     // Strong trauma inside 70 m * scale, tapering to a felt shock thump out to 180 m * scale.
     const nearK = clamp(1 - dist / sl.maxWaveRadius, 0, 1);
     const farK = clamp(1 - (dist - sl.maxWaveRadius) / Math.max(sl.feelRadius - sl.maxWaveRadius, 1), 0, 1);
-    const trauma = inWave ? lerp(0.34, 1.0, nearK * nearK) : lerp(0.08, 0.34, farK);
+    // Shake is felt as the square of this, so the missile's stays high right out to the edge of its wave.
+    const edge = sl.heavy ? 0.66 : 0.34;
+    const trauma = inWave ? lerp(edge, 1.0, sl.heavy ? nearK : nearK * nearK) : lerp(0.08, edge, farK);
 
     c.camera?.addTrauma?.(clamp(trauma * Math.min(s, 1.4), 0.05, 1.0));
-    const kickMag = (inWave ? lerp(0.02, 0.075, nearK) : lerp(0.004, 0.02, farK)) * Math.min(s, 1.35);
+    const kickMag = (inWave ? lerp(0.02, 0.075, nearK) : lerp(0.004, 0.02, farK)) * Math.min(s, 1.35) * (sl.heavy ? 1.6 : 1);
     c.camera?.kick?.(kickMag, rand(-kickMag * 0.4, kickMag * 0.4), rand(-kickMag * 0.6, kickMag * 0.6));
     if (inWave) {
       c.camera?.fovPunch?.(lerp(2.5, 9.5, nearK) * Math.min(s, 1.3), 0.28);
-      c.render?.post?.chromatic?.(lerp(0.18, 0.75, nearK), 0.32);
-      c.render?.post?.radialBlur?.(lerp(0.08, 0.36, nearK), 0.24);
+      // The missile's wave lands while its fire is at full size: smear that and there is nothing left to see.
+      const smear = sl.heavy ? 0.3 : 1;
+      c.render?.post?.chromatic?.(lerp(0.18, 0.75, nearK) * smear, 0.32);
+      c.render?.post?.radialBlur?.(lerp(0.08, 0.36, nearK) * smear, 0.24);
     } else {
       c.camera?.fovPunch?.(lerp(0.8, 2.5, farK), 0.2);
       c.render?.post?.chromatic?.(lerp(0.05, 0.18, farK), 0.22);
@@ -571,7 +614,7 @@ class MegaBlastRunner {
     }
 
     // Trigger 3-beat nearby light flicker burst as the shockwave rattles fixtures around the player.
-    sl.flickerBurstLeft = 3;
+    if (!sl.heavy) sl.flickerBurstLeft = 3;
     sl.flickerBurstTimer = 0;
 
     // Pressure-wave impact boom + trailing debris rain & settling rumble.
@@ -755,6 +798,7 @@ class MegaBlastRunner {
   }
 
   private syncVisuals(index: number, sl: BlastSlot): void {
+    if (sl.heavy) return;
     const f = this._visualFrame;
     f.age = sl.age;
     f.scale = sl.scale;

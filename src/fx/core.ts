@@ -6,6 +6,7 @@ import { ArcLayer } from './layers/arcs';
 import { BloodLayer, type BloodWall } from './layers/blood';
 import { ChipLayer, type ChipShape } from './layers/chips';
 import { GlassLayer } from './layers/glass';
+import { FireVolumeLayer } from './layers/fireVolume';
 import { FlashLayer } from './layers/flashes';
 import { BLOOD_HOSE, HoseLayer } from './layers/hose';
 import { LensLayer } from './layers/lens';
@@ -85,7 +86,11 @@ export class FxCore {
   readonly splashback: Splashback;
   readonly streaks: StreakLayer;
   readonly smoke: SmokeLayer;
+  /** The heavy missile's own smoke: the props its wave breaks fill the shared ring and would push the blast out of it. */
+  readonly heavySmoke: SmokeLayer;
   readonly puffs: PuffLayer;
+  /** Ray-marched fireballs (the Guided Heavy Missile). Empty until the first Frame that carries one. */
+  readonly fire: FireVolumeLayer;
   readonly flashes: FlashLayer;
   /** On the player clock, so a gun fired in SLOWMO still flashes for one or two real frames. */
   readonly muzzle: FlashLayer;
@@ -176,7 +181,9 @@ export class FxCore {
     this.splashback = new Splashback(ctx.render, this.blood);
     this.streaks = new StreakLayer(scene, u);
     this.smoke = new SmokeLayer(scene, u, atlas);
+    this.heavySmoke = new SmokeLayer(scene, u, atlas);
     this.puffs = new PuffLayer(scene, u, atlas);
+    this.fire = new FireVolumeLayer(ctx, u);
     this.flashes = new FlashLayer(scene, u, 256, 'fx.flashes');
     const playerClock = { ...u, uTime: u.uTimePlayer };
     // Simultaneous remote bursts share the world ring. A ported cannon can use 17 records.
@@ -222,6 +229,7 @@ export class FxCore {
     const image = depth.image as { width: number; height: number };
     u.uDepthRes.value.set(image.width, image.height);
     this.smoke.enableSoftDepth();
+    this.heavySmoke.enableSoftDepth();
     this.puffs.enableSoftDepth();
     this.shimmer.enableSoftDepth();
     this.realShimmer.enableSoftDepth();
@@ -314,6 +322,7 @@ export class FxCore {
     this.blood.ring.warm();
     this.streaks.ring.warm();
     this.smoke.ring.warm();
+    this.heavySmoke.ring.warm();
     this.puffs.ring.warm();
     this.flashes.ring.warm();
     this.muzzle.ring.warm();
@@ -373,7 +382,9 @@ export class FxCore {
     this.blood.sync(this.bloodNow);
     this.streaks.sync(now);
     this.smoke.sync(now);
+    this.heavySmoke.sync(now);
     this.puffs.sync(now);
+    this.fire.sync(now);
     this.flashes.sync(now);
     this.trailRings.sync(now);
     this.waves.sync(now);
@@ -502,7 +513,9 @@ export class FxCore {
     this.flurryStains = null;
     this.streaks.ring.clear();
     this.smoke.ring.clear();
+    this.heavySmoke.ring.clear();
     this.puffs.ring.clear();
+    this.fire.clear();
     this.flashes.ring.clear();
     this.muzzle.ring.clear();
     this.viewFlashes.clear();

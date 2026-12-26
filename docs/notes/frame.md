@@ -108,7 +108,7 @@ The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link kn
 | `pod6` | **Six-tube Missile Pod** | Hold to paint up to 6 targets (0.11 s/mark to 200 m), release fires 6 homing missiles (145 direct, 115 in 4.2 m); 8.5 s reload. |
 | `stormPod` | **Metal Storm Pod** | Hold to paint up to 8 targets + 0.7 s charge; release snaps 120 rds × 30 dmg across painted targets, 7.5 s reload. |
 | `mirv` | **MIRV Launcher** | Hold to place ground marker; launches to +70 m, dives, splits at 25 m into 8 homing sub-missiles (5 m, 220 dmg each), 11 s reload. |
-| `wireBomb` | **Guided Heavy Missile** | Slow 16 m/s agile missile steered live to crosshair, detonates via `megaBlast` (26 m kill radius, 70 m shockwave), 28 s reload. |
+| `wireBomb` | **Guided Heavy Missile** | Slow 16 m/s agile missile steered live to crosshair, detonates via `megaBlast` with `heavy: true` (26 m kill radius, 70 m shockwave; its look is `recipes/heavyBlast.ts`, `fx.md` "The heavy missile"), 28 s reload. In co-op the pilot sends the launch, its place and heading every 0.15 s and the blast; `MissileCopies` in `wire.ts` flies the same missile, trail and motor sound on the other screens (3 at most, dropped after 1.5 s of silence) and takes it down at the blast. |
 | `mortarRack` | **Mortar Rack** | 6 rounds, high arc to 25–180 m. Tap `3`/`4`/`5` cycles **HE** (6 m, 260 dmg), **WP** (9 m white-hot burn for 14 s), and **Cluster** (32 bomblets). |
 | `fpvHive` | **FPV Drone Hive** | 4-drone stock (rebuilds 1 every 4 s); 28 m/s autonomous seekers, 4 m / 200 dmg blast, 20 HP shootable. |
 | `pointDefence` | **Point Defence** | Passive APS turret: intercepts enemy rockets/grenades/mortars within 15 m + clips infantry within 6 m. |

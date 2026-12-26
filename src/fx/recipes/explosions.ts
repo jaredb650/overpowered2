@@ -735,8 +735,8 @@ function shockSphere(core: FxCore, x: number, y: number, z: number, radius: numb
 
 /** Pale dust the wall lifts, and what a shell throws up from a floor that is not earth. */
 const WALL_DUST = hot(0xb4b6b8, 0.95);
-const EARTH = { puff: hot(0x8a7964, 0.95), dark: hot(0x5e5246, 0.95), pale: hot(0xa29684, 0.95), chunk: CHIP.dirt, grit: hot(0x7a6a55, 0.8) };
-const RUBBLE = { puff: hot(0xa3aab2, 0.95), dark: hot(0x747c86, 0.95), pale: hot(0xbcc2c8, 0.95), chunk: CHIP.debris, grit: CHIP.grey };
+export const EARTH = { puff: hot(0x8a7964, 0.95), dark: hot(0x5e5246, 0.95), pale: hot(0xa29684, 0.95), chunk: CHIP.dirt, grit: hot(0x7a6a55, 0.8) };
+export const RUBBLE = { puff: hot(0xa3aab2, 0.95), dark: hot(0x747c86, 0.95), pale: hot(0xbcc2c8, 0.95), chunk: CHIP.debris, grit: CHIP.grey };
 
 /** Small Quiver heads already fire a shell. Add only its pressure front, without a second explosion or impulse. */
 export function thermoPulse(core: FxCore, position: THREE.Vector3, radius: number): void {

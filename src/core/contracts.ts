@@ -1332,6 +1332,12 @@ export interface FxSystem extends GameSystem {
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Quiver Micro and Nano use shell damage with a small visual pressure front. */
   thermoPulse?(position: THREE.Vector3, radius: number): void;
+  /** The Guided Heavy Missile's blast, looks only (fx/recipes/heavyBlast.ts). */
+  heavyBlast?(position: THREE.Vector3, scale?: number): void;
+  /** Builds its fireball's texture and shader ahead of time. Free after the first call. */
+  primeHeavyBlast?(): void;
+  /** One length of that missile's exhaust, behind the nozzle. Called about 28 times a second. */
+  heavyTrail?(position: THREE.Vector3, dir: THREE.Vector3): void;
   /** Brief air displacement around a thrusting blade. Radius in world metres. */
   thrust?(position: THREE.Vector3, dir: THREE.Vector3, radius: number): void;
   /** Wireframe shock ring, the original's signature accent. */

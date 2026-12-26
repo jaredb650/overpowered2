@@ -575,4 +575,33 @@ describe('megaBlast', () => {
     resetMegaBlasts(h.ctx);
     expect(activeMegaBlastCount(h.ctx)).toBe(0);
   });
+
+  it('swaps only the look for the heavy missile: same damage, same wave, none of the old shapes', () => {
+    const run = (heavy: boolean) => {
+      const h = createHarness({ playerX: 60, enemies: [makeEnemy(1, 5), makeEnemy(2, 20), makeEnemy(3, 45), makeEnemy(4, 90)] });
+      const look = vi.fn();
+      Object.assign(h.ctx.fx, { heavyBlast: look });
+      const body = h.addDynamicBody(1, 40);
+      megaBlast(h.ctx, new THREE.Vector3(0, 0, 0), 1, heavy ? { heavy } : undefined);
+      h.advance(0.4);
+      const meshes = visibleMegaBlastMeshes(h.ctx);
+      h.advance(5);
+      return { h, look, body, meshes };
+    };
+    const plain = run(false), heavy = run(true);
+    expect(heavy.h.damages).toEqual(plain.h.damages);
+    expect(heavy.h.breakables).toEqual(plain.h.breakables);
+    expect(heavy.h.explodes).toEqual(plain.h.explodes);
+    expect(heavy.body.applyImpulse.mock.calls).toEqual(plain.body.applyImpulse.mock.calls);
+    expect(plain.look).not.toHaveBeenCalled();
+    expect(plain.meshes).toBeGreaterThan(0);
+    expect(heavy.look).toHaveBeenCalledTimes(1);
+    expect(heavy.meshes).toBe(0);
+    expect(heavy.h.dustHits).toHaveLength(0);
+    // The shake comes with the wave, once, and harder.
+    expect(heavy.h.shakes).toHaveLength(1);
+    expect(heavy.h.shakes[0]!.time).toBeCloseTo(60 / MEGA_BLAST.waveSpeed, 1);
+    expect(heavy.h.shakes[0]!.trauma).toBeGreaterThan(plain.h.shakes[0]!.trauma * 1.5);
+    expect(activeMegaBlastCount(heavy.h.ctx)).toBe(0);
+  });
 });

@@ -26,6 +26,7 @@ import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion, kneeBoom, thermoPulse } from './recipes/explosions';
+import { heavyBlast, heavyTrail } from './recipes/heavyBlast';
 import { glassBreak, impact } from './recipes/impacts';
 import { slugImpact } from './recipes/slugImpact';
 import { kickBurst } from './recipes/kickBurst';
@@ -232,6 +233,18 @@ class Fx implements FxSystem {
 
   thermoPulse(position: THREE.Vector3, radius: number): void {
     thermoPulse(this.core, position, radius);
+  }
+
+  heavyBlast(position: THREE.Vector3, scale = 1): void {
+    heavyBlast(this.core, position, scale);
+  }
+
+  heavyTrail(position: THREE.Vector3, dir: THREE.Vector3): void {
+    heavyTrail(this.core, position, dir);
+  }
+
+  primeHeavyBlast(): void {
+    this.core.fire.prime();
   }
 
   thrust(position: THREE.Vector3, dir: THREE.Vector3, radius: number): void {

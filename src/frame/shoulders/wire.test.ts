@@ -10,7 +10,7 @@ import type { GunnerWeapon } from '../../vehicles/hud';
 import { activeMegaBlastCount } from '../../fx/recipes/megaBlast';
 import { buildWireBomb, SHOULDER_WIRE } from '../models/shoulder-wire';
 import type { ShoulderUpdateContext } from './types';
-import { steerWireMissile, WIRE, WIRE_PLUGIN, WireShoulder } from './wire';
+import { missileCopies, steerWireMissile, WIRE, WIRE_PLUGIN, WireShoulder } from './wire';
 
 const DT = 1 / 60;
 
@@ -272,7 +272,7 @@ describe('Guided Heavy Missile', () => {
     expect(row.reload).toBe(-1);
   });
 
-  it('emits co-op launch/detonation news and plays cosmetic missile flight + cosmetic megaBlast in remoteNews', () => {
+  it('tells teammates of the launch, the steering and the blast, and flies the same missile on their screens', () => {
     const env = makeEnv();
     env.setWorldRay((origin, dir, maxDist) => {
       if (dir.z >= 0) return null;
@@ -286,33 +286,62 @@ describe('Guided Heavy Missile', () => {
         collider: null,
       };
     });
+    const peer = makeEnv();
+    const steps = new Set<(dt: number) => void>();
+    Object.assign(peer.ctx.physics, { preStep: steps });
+    const copies = missileCopies(peer.ctx).copies;
+    const live = () => copies.filter(c => c.live);
 
+    // Launched at one point and then steered hard to the side: the copy has to follow, not fly on down its first line.
     const wire = WIRE_PLUGIN.create(env.ctx) as WireShoulder;
-    const aim = new THREE.Vector3(1.5, 6.2, -50);
-    wire.update(DT, makeUpdateCtx(env, aim, { pressed: true }));
-    for (let i = 0; i < 120 && wire.missile.live; i++) wire.update(DT, makeUpdateCtx(env, aim));
+    const start = new THREE.Vector3(1.5, 6.2, -50), aside = new THREE.Vector3(40, 6.2, -12);
+    let heard = 0, worst = 0;
+    for (let i = 0; i < 400 && (i === 0 || wire.missile.live); i++) {
+      wire.update(DT, makeUpdateCtx(env, i < 20 ? start : aside, { pressed: i === 0 }));
+      for (; heard < env.news.length; heard++) WIRE_PLUGIN.remoteNews?.(peer.ctx, 'wire', env.news[heard]!.values);
+      for (const step of [...steps]) step(DT);
+      if (wire.missile.live && i > 0) {
+        expect(live()).toHaveLength(1);
+        worst = Math.max(worst, live()[0]!.pos.distanceTo(wire.missile.pos));
+      }
+      if (i === 100) wire.idleUpdate(DT);
+    }
+    // The clock ran out of steering before the wall: let it time out where it is.
+    for (let i = 0; i < 1200 && wire.missile.live; i++) {
+      wire.update(DT, makeUpdateCtx(env, new THREE.Vector3(aside.x, 6.2, -60)));
+      for (; heard < env.news.length; heard++) WIRE_PLUGIN.remoteNews?.(peer.ctx, 'wire', env.news[heard]!.values);
+      for (const step of [...steps]) step(DT);
+    }
+    expect(wire.missile.live).toBe(false);
+    expect(worst).toBeLessThan(1.6);
 
-    // Verify local emitted phase 0 (launch) and phase 1 (detonation).
-    expect(env.news).toHaveLength(2);
-    expect(env.news[0]!.kind).toBe('wire');
-    expect(env.news[0]!.values[0]).toBe(0);
+    const phases = env.news.map(n => n.values[0]);
+    expect(phases[0]).toBe(0);
+    expect(phases.filter(p => p === 1)).toHaveLength(1);
+    expect(phases.at(-1)).toBe(1);
     expect(env.news[0]!.values).toHaveLength(7);
-    expect(env.news[1]!.kind).toBe('wire');
-    expect(env.news[1]!.values[0]).toBe(1);
-    expect(env.news[1]!.values).toHaveLength(4);
+    expect(env.news.at(-1)!.values).toHaveLength(4);
+    // About seven notes a second: poses and every other Frame part share forty.
+    expect(WIRE.newsEvery).toBeGreaterThanOrEqual(0.1);
 
-    // Replay on a teammate's screen via remoteNews.
-    const peerEnv = makeEnv();
-    WIRE_PLUGIN.remoteNews?.(peerEnv.ctx, 'wire', env.news[0]!.values);
-    expect(peerEnv.spawned).toHaveLength(1);
-    expect(peerEnv.spawned[0]!.cosmetic).toBe(true);
-    expect(peerEnv.spawned[0]!.ghost).toBe(true);
-    expect(peerEnv.spawned[0]!.velocity.length()).toBeCloseTo(16, 3);
-    expect(peerEnv.spawned[0]!.size).toBeGreaterThan(2);
+    // The blast takes the copy with it, hurts nothing here and leaves nothing stepping.
+    expect(live()).toHaveLength(0);
+    expect(activeMegaBlastCount(peer.ctx)).toBe(1);
+    expect(peer.explosions).toHaveLength(0);
+    expect(peer.spawned).toHaveLength(0);
+  });
 
-    WIRE_PLUGIN.remoteNews?.(peerEnv.ctx, 'wire', env.news[1]!.values);
-    expect(activeMegaBlastCount(peerEnv.ctx)).toBe(1);
-    expect(peerEnv.explosions).toHaveLength(0);
+  it('lets go of a copy whose pilot has gone quiet, and never flies more than its pool', () => {
+    const peer = makeEnv();
+    const steps = new Set<(dt: number) => void>();
+    Object.assign(peer.ctx.physics, { preStep: steps });
+    const { copies } = missileCopies(peer.ctx);
+    for (let i = 0; i < WIRE.copies + 2; i++) WIRE_PLUGIN.remoteNews?.(peer.ctx, 'wire', [0, i * 60, 5, 0, 0, 0, -1]);
+    expect(copies).toHaveLength(WIRE.copies);
+    expect(copies.every(c => c.live)).toBe(true);
+    for (let t = 0; t < WIRE.copyPatience + 0.1; t += DT) for (const step of [...steps]) step(DT);
+    expect(copies.some(c => c.live)).toBe(false);
+    expect(steps.size).toBe(0);
   });
 
   it('builds the Guided Heavy Missile 3D shoulder model with solid and glow geometry', () => {
