@@ -83,8 +83,8 @@ export interface WallSpec {
   dustRings: number;
   /** Speed (m/s) that dust is pushed out at. A fifth of the wall's when left out, which at the speed of sound would carry it off. */
   dustOut?: number;
-  /** A wall too fast to be seen flies on past `reach`, thinning, for at least this many seconds, and is a frame out when first drawn. */
-  minLife?: number;
+  /** A sharp condensation rim that stays visible as the front clears the fireball. */
+  sonic?: boolean;
 }
 
 interface Fountain {
@@ -477,8 +477,8 @@ export const EXPLOSION_RECIPES: Readonly<Record<ExplosionRecipeKind, Recipe>> = 
  * they pass (their `speed`, that of sound, is the gameplay wave's); the 105's is a fast front that is only drawn.
  */
 export const SHOCK_WALLS: Readonly<Partial<Record<ExplosionRecipeKind, WallSpec>>> = {
-  thermoRocket: { speed: THERMOBARIC_SPEED, reach: 1.75, start: 0, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5, dustOut: 5, minLife: 0.075 },
-  thermobaric: { speed: THERMOBARIC_SPEED, reach: 1.9, start: 0, opacity: 1, refraction: 1.15, warmth: 0.7, dustRings: 6, dustOut: 7, minLife: 0.075 },
+  thermoRocket: { speed: THERMOBARIC_SPEED, reach: 1.75, start: 0, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5, dustOut: 5, sonic: true },
+  thermobaric: { speed: THERMOBARIC_SPEED, reach: 1.9, start: 0, opacity: 1, refraction: 1.15, warmth: 0.7, dustRings: 6, dustOut: 7, sonic: true },
   siege: { speed: 105, reach: 1.7, start: 0.14, opacity: 0.8, refraction: 1, warmth: 0.6, dustRings: 4 },
   howitzer: { speed: 120, reach: 1.5, start: 0.1, opacity: 0.5, refraction: 0.8, warmth: 0.3, dustRings: 3 },
 };
@@ -738,16 +738,24 @@ const WALL_DUST = hot(0xb4b6b8, 0.95);
 const EARTH = { puff: hot(0x8a7964, 0.95), dark: hot(0x5e5246, 0.95), pale: hot(0xa29684, 0.95), chunk: CHIP.dirt, grit: hot(0x7a6a55, 0.8) };
 const RUBBLE = { puff: hot(0xa3aab2, 0.95), dark: hot(0x747c86, 0.95), pale: hot(0xbcc2c8, 0.95), chunk: CHIP.debris, grit: CHIP.grey };
 
+/** Small Quiver heads already fire a shell. Add only its pressure front, without a second explosion or impulse. */
+export function thermoPulse(core: FxCore, position: THREE.Vector3, radius: number): void {
+  const { x, y, z } = position;
+  const w = SHOCK_WALLS.thermoRocket!;
+  // A Nano crosses its whole reach in 13 ms. A full frame of pre-roll would skip the expansion.
+  core.walls.add(x, y, z, core.now - 0.004, w.speed, radius * w.reach, core.floorAt(x, y, z), 0.9, 0.65, 0, w.warmth, true);
+}
+
 /**
  * The wall of air leaving a blast: one thin shell (the layer draws the bending and the faint haze) and low rings of dust
  * that each start when the wall gets to them. No line along the floor: where the shell meets the ground is only the
  * shell's own low haze and this dust. All of it is booked here, on the frame of the blast, and runs on the world clock.
  */
 function shockWall(core: FxCore, x: number, y: number, z: number, R: number, floor: number, nearFloor: boolean, w: WallSpec): void {
-  const now = w.minLife ? core.birth : core.now;
+  const now = w.sonic ? core.birth : core.now;
   const reach = R * w.reach;
   const start = R * w.start;
-  core.walls.add(x, y, z, now, w.speed, Math.max(reach, start + w.speed * (w.minLife ?? 0)), floor, w.opacity, w.refraction, start, w.warmth);
+  core.walls.add(x, y, z, now, w.speed, reach, floor, w.opacity, w.refraction, start, w.warmth, w.sonic);
   if (!nearFloor) return;
   const s = core.smoke;
   for (let j = 0; j < w.dustRings; j++) {

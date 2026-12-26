@@ -485,7 +485,8 @@ function samThermo(ctx: Ctx, combat: Combat, b: Pick<Burst, 'cosmetic' | 'team' 
     const near = clamp(1 - eye.distanceTo(center) / (radius * 4));
     ctx.camera?.addTrauma?.(0.85 * near);
     ctx.render?.post?.flash?.(0xffc890, 0.7 * near, 0.3);
-    ctx.render?.post?.radialBlur?.(0.5 * near, 0.45);
+    // Keep the edge of the pressure wave sharp enough to see through the flash.
+    ctx.render?.post?.radialBlur?.(0.09 * near, 0.12);
   }
   const fields = combat.projectiles?.fields;
   if (!fields) return;
@@ -897,7 +898,9 @@ export function burstWarhead(ctx: Ctx, combat: Combat, b: Burst): void {
       if (jumbo) {
         samThermo(ctx, combat, b, at, 1);
       } else if (b.size < T.waveFrom) {
-        blast(ctx, combat, b, at, 'shell', T.radius * b.size, T.damage * b.power, 'quiver_thermo', 0.4, 0.008);
+        const radius = T.radius * b.size;
+        blast(ctx, combat, b, at, 'shell', radius, T.damage * b.power, 'quiver_thermo', 0.4, 0.008);
+        fx?.thermoPulse?.(at, radius);
         fx?.sparks?.(at, UP, 10, '#ffb070');
       } else {
         thermoBlast(ctx, combat, b, at, T.radius * Math.min(b.size, 2.6), T.damage * b.power, b.size, false);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Ctx } from '../../core/contracts';
 import { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
-import { EXPLOSION_RECIPES, SHOCK_WALLS, explosion, type ExplosionRecipeKind } from './explosions';
+import { EXPLOSION_RECIPES, SHOCK_WALLS, explosion, thermoPulse, type ExplosionRecipeKind } from './explosions';
 import { flameLick, smokeWisp } from './fire';
 import { flame, jet } from './misc';
 import { napalm } from './napalm';
@@ -116,12 +116,23 @@ describe('fire and explosion particles', () => {
     expect(particles.length).toBeLessThan(ring.cap / 6);
   });
 
+  it.each([2.52, 3.6])('keeps a visible rim on a small %s m head without giving it a full-size wall', radius => {
+    const core = makeCore();
+    thermoPulse(core, new THREE.Vector3(0, 1, 0), radius);
+    const d = core.walls.ring.data;
+    expect(d[4]).toBe(343);
+    expect(d[5]).toBeCloseTo(radius * SHOCK_WALLS.thermoRocket!.reach);
+    expect(d[11]).toBeLessThan(0);
+    expect(d[3]! + d[10]!).toBeGreaterThan(core.now + 2 / 30);
+  });
+
   it('shows a wall at the speed of sound for several frames, however small the blast', () => {
     for (const kind of ['thermoRocket', 'thermobaric'] as const) {
       const core = makeCore();
       expect(SHOCK_WALLS[kind]!.speed).toBe(343);
       explosion(core, new THREE.Vector3(0, 0.25, 0), { kind, radius: 6 });
       const d = core.walls.ring.data;
+      expect(d[11]).toBeLessThan(0);
       // Already moving on its first frame (the shader draws nothing at age 0), and up for another frame at 30 fps.
       expect(d[3]).toBeLessThan(core.now);
       expect(d[3]! + d[10]!).toBeGreaterThan(core.now + 1 / 30);

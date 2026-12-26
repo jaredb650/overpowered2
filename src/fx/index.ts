@@ -25,7 +25,7 @@ import {
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
-import { embers, explosion, kneeBoom } from './recipes/explosions';
+import { embers, explosion, kneeBoom, thermoPulse } from './recipes/explosions';
 import { glassBreak, impact } from './recipes/impacts';
 import { slugImpact } from './recipes/slugImpact';
 import { kickBurst } from './recipes/kickBurst';
@@ -228,6 +228,10 @@ class Fx implements FxSystem {
   explosion(position: THREE.Vector3, options: ExplosionOptions): void {
     this.core.liquid?.pressure(position, null, options.radius, options.radius * 1.6);
     explosion(this.core, position, options);
+  }
+
+  thermoPulse(position: THREE.Vector3, radius: number): void {
+    thermoPulse(this.core, position, radius);
   }
 
   thrust(position: THREE.Vector3, dir: THREE.Vector3, radius: number): void {

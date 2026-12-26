@@ -1330,6 +1330,8 @@ export interface FxSystem extends GameSystem {
   augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void;
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon', soundOnly?: boolean): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
+  /** Quiver Micro and Nano use shell damage with a small visual pressure front. */
+  thermoPulse?(position: THREE.Vector3, radius: number): void;
   /** Brief air displacement around a thrusting blade. Radius in world metres. */
   thrust?(position: THREE.Vector3, dir: THREE.Vector3, radius: number): void;
   /** Wireframe shock ring, the original's signature accent. */

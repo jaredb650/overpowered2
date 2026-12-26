@@ -143,7 +143,7 @@ export const QUIVER_MODS = {
   },
   /**
    * Thermobaric heads: a small fuel-air charge. Its wall of air travels (`EXPLOSIONS.thermoRocket`), so it throws bodies further
-   * than it burns them. Below `waveFrom` (a nano or uncharged micro) it is a plain pop with sparks.
+   * than it burns them. Below `waveFrom` (a nano or uncharged micro) the pressure wave is visual only.
    */
   thermo: { radius: 6, damage: 105, scale: 0.55, shake: 0.035, waveFrom: 0.65 },
   /** Napalm heads: a small burst, then `pools` of it lying about on fire. Men within `coat` m catch. */

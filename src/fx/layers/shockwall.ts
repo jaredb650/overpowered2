@@ -12,7 +12,10 @@ import { ORDER, type FxUniforms } from './shared';
  * touched after it is added and the gameplay wave (weapons/pressure.ts), which leaves at the same speed, stays with it.
  *
  *   aP  centre xyz, birth              aS  speed m/s, reach m, opacity, refraction
- *   aF  floor y, start radius m, life s, warmth (0 cold vapour .. 1 lit by the fireball)
+ *   aF  floor y, start radius m, life s, warmth (0 cold vapour .. 1 lit by the fireball; -1 - warmth marks a sonic wall)
+ *
+ * A sonic wall (thermobaric only) is the exception to the faint look: a torn, bright white ridge at the limb and along the
+ * ground with a ragged skirt over it and a hard kick of bent, darkened air behind, held until it reaches the edge.
  */
 const ATTRS = ['aP', 'aS', 'aF'] as const;
 
@@ -30,6 +33,7 @@ varying vec4 vK;
 varying vec3 vH;
 varying float vViewZ;
 varying float vBoom;
+varying float vSonic;
 ${COMMON_VERT}
 
 void main() {
@@ -40,10 +44,19 @@ void main() {
     return;
   }
   float k = age / life;
+  float sonic = step(aF.w, -0.5);
   float r;
   float boom = 0.0;
   if (aS.x >= 0.0) {
     r = aF.y + aS.x * age;
+    if (sonic > 0.5) {
+      // The air crosses the footprint at game speed. Let its condensation break up at
+      // the edge for a few frames, even if the whole charge fits inside one step.
+      float travel = (aS.y - aF.y) / max(aS.x, 0.01);
+      float tail = clamp((age - travel) / max(life - travel, 0.001), 0.0, 1.0);
+      r = min(r, aS.y) + aS.y * 0.09 * tail;
+      k = 0.8 * min(age / max(travel, 0.001), 1.0) + 0.2 * tail;
+    }
   } else {
     // Ease-out expansion (flying knee boom): fastest at the start, reaching full size by -aS.x s, then drifting gently as it fades.
     boom = 1.0;
@@ -63,17 +76,18 @@ void main() {
   float seed = aP.x * 1.7 + aP.z * 2.3 + aF.y * 3.1;
   float bank = sin(position.x * 6.3 + seed) * sin(position.y * 5.1 + seed * 1.7) * sin(position.z * 5.7 - seed * 0.6)
     + 0.5 * sin(position.x * 13.0 - seed * 2.0) * sin(position.z * 11.0 + seed) * sin(position.y * 9.0 + 1.3);
-  r *= 1.0 + bank * (0.005 + 0.011 * k);
+  r *= 1.0 + bank * mix(0.005 + 0.011 * k, 0.012 + 0.012 * k, sonic);
   vec3 world = aP.xyz + position * r;
   vec4 view = viewMatrix * vec4(world, 1.0);
   vN = mat3(viewMatrix) * position;
   vV = -view.xyz;
   vDir = position;
-  vK = vec4(k, aS.z, aS.w, aF.w);
+  vK = vec4(k, aS.z, aS.w, mix(aF.w, -1.0 - aF.w, sonic));
   // Height above the floor in wave radii, the radius, and a seed so no two walls streak alike.
   vH = vec3((world.y - aF.x) / max(r, 0.001), r, seed);
   vViewZ = view.z;
   vBoom = boom;
+  vSonic = sonic;
   gl_Position = projectionMatrix * view;
 }
 `;
@@ -90,6 +104,7 @@ varying vec4 vK;
 varying vec3 vH;
 varying float vViewZ;
 varying float vBoom;
+varying float vSonic;
 ${SOFT_FRAG}
 
 float swHash(vec3 p) { return fract(sin(dot(p, vec3(17.1, 113.7, 53.3))) * 43758.5453); }
@@ -110,7 +125,7 @@ void main() {
   vec3 V = normalize(vV);
   // 0 seen face on, 1 at the limb. A thin shell is only seen where the eye looks along it: at the limb.
   float f = 1.0 - abs(dot(N, V));
-  if (f < 0.25 && vH.x > 0.22) discard;
+  if (f < 0.25 && vH.x > (vSonic > 0.5 ? 0.36 : 0.22)) discard;
   float limb = smoothstep(0.5, 1.0, f);
   limb *= limb;
   // The leading front: a hairline at the very edge.
@@ -135,7 +150,30 @@ void main() {
     0.0, mix(0.5, 0.8, vBoom)
   );
   float bend = smoothstep(0.25, 0.97, f) * (0.75 + 0.5 * mist) * fadeB * vK.z;
-  float m = max(vapour, min(bend * 4.0, 1.0)) * softFade(vViewZ, 0.8);
+  float kick = 0.0;
+  float soft = 0.8;
+  if (vSonic > 0.5) {
+    // The vertex shader reserves the last fifth of k for the fading condensation.
+    float hold = smoothstep(0.0, 0.03, k) * (1.0 - smoothstep(0.8, 1.0, k));
+    // Tears stand upright: fine round the wave, stretched up it.
+    vec3 t = d * vec3(13.0, 4.0, 13.0) + vec3(vH.z, -k * 2.0, vH.z);
+    float rag = smoothstep(0.2, 0.8, swNoise(t) * 0.6 + swNoise(t * 2.6 + 5.3) * 0.4);
+    float h = vH.x;
+    float ground = smoothstep(-0.04, 0.0, h);
+    float top = mix(0.05, 0.19, rag);
+    float curtain = ground * (1.0 - smoothstep(top * 0.5, top, h));
+    float ridge = ground * (1.0 - smoothstep(0.015, 0.04 + 0.045 * rag, h));
+    // A few percent of the radius thick with a torn inner edge, and weaker overhead so it reads as a front, not a bubble.
+    float lip = smoothstep(0.59 + 0.23 * rag, 0.94, f) * (0.46 + 0.54 * rag) * mix(1.0, 0.52, smoothstep(0.2, 0.9, d.y));
+    // Break the upper rim into wisps as the wave passes. Keep a thinner kick at the floor.
+    float wisps = 1.0 - smoothstep(0.8, 0.94, k) * (1.0 - rag * mist);
+    vapour = max(lip * wisps, max(ridge * (0.42 + 0.39 * rag), curtain * (0.22 + 0.34 * mist)));
+    vapour = min(vapour * vK.y, 0.85) * hold;
+    kick = max(smoothstep(0.3, 0.75, f) * wisps, ground * (1.0 - smoothstep(top, top + 0.08, h))) * hold;
+    bend = kick * (0.75 + 0.5 * mist) * vK.z;
+    soft = 0.25;
+  }
+  float m = max(vapour, min(bend * 4.0, 1.0)) * softFade(vViewZ, soft);
   if (m <= 0.004) discard;
 
   // Pale, cold condensation, never brighter than white: no bloom off it. The fireball only tints its first moments.
@@ -144,6 +182,8 @@ void main() {
   vec3 col = mix(cold, lit, vK.w * left * left * left * 0.6);
   // Crisp cold-white sheen right on the knee boom's leading rim.
   col = mix(col, vec3(0.95, 0.98, 1.02), rim * 0.72);
+  // The sonic ridge has to beat fire behind it, so it alone goes a little over white.
+  if (vSonic > 0.5) col = vec3(1.46, 1.5, 1.56);
 
   vec3 scene = col;
   float through = 0.0;
@@ -151,15 +191,19 @@ void main() {
     vec2 uv = gl_FragCoord.xy / uGrabRes;
     // Bent toward the limb, with a ripple from the same patches so it reads as moving air, not glass.
     vec2 off = (N.xy * 0.034 + (vec2(tear, swNoise(q * 1.9 + 7.0)) - 0.5) * 0.008) * bend;
+    // Extra throw, and a shove upward where the skirt faces the eye and the normal alone would bend nothing.
+    if (vSonic > 0.5) off = off * 1.45 + vec2(0.0, 0.015) * bend * (1.0 - f);
     scene = vec3(
       texture2D(uGrab, clamp(uv + off * 1.04, vec2(0.001), uGrabEdge)).r,
       texture2D(uGrab, clamp(uv + off, vec2(0.001), uGrabEdge)).g,
       texture2D(uGrab, clamp(uv + off * 0.96, vec2(0.001), uGrabEdge)).b
     );
+    // Squeezed air is a shade darker right at the sonic front, which sets the white ridge off from the fire.
+    scene *= 1.0 - 0.3 * kick;
     through = 1.0;
   }
   float a = through > 0.5 ? vapour / max(m, 0.001) : 1.0;
-  float alpha = through > 0.5 ? m : vapour * softFade(vViewZ, 0.8);
+  float alpha = through > 0.5 ? m : vapour * softFade(vViewZ, soft);
   gl_FragColor = vec4(mix(scene, col, clamp(a, 0.0, 1.0)) * alpha, alpha);
   ${OUTPUT_FRAG}
 }
@@ -228,13 +272,14 @@ export class ShockWallLayer {
   /**
    * A wall leaving (x, y, z) at `speed` m/s from `start` m out to `reach` m. `opacity` scales the white of it and
    * `refraction` the bending; `warmth` (0..1) tints its first moments with the fireball's light.
+   * `sonic` draws the bright torn thermobaric front instead (`warmth` is then unused by the look), stored as `-1 - warmth`.
    */
   add(
     x: number, y: number, z: number, birth: number, speed: number, reach: number, floorY: number,
-    opacity = 1, refraction = 1, start = 0, warmth = 0,
+    opacity = 1, refraction = 1, start = 0, warmth = 0, sonic = false,
   ): void {
     const d = this.ring.data;
-    const life = Math.max(0.01, (reach - start) / Math.max(speed, 0.01));
+    const life = Math.max(0.01, (reach - start) / Math.max(speed, 0.01)) + (sonic ? 0.085 : 0);
     const o = this.ring.alloc(birth + life);
     d[o] = x;
     d[o + 1] = y;
@@ -247,7 +292,7 @@ export class ShockWallLayer {
     d[o + 8] = floorY;
     d[o + 9] = start;
     d[o + 10] = life;
-    d[o + 11] = warmth;
+    d[o + 11] = sonic ? -1 - warmth : warmth;
   }
 
   /**

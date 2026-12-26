@@ -230,13 +230,19 @@ describe('thermobaric timing', () => {
     for (let i = 0; i < MAX_FIELDS; i++) r.combat.projectiles.fields.start(() => false, b.at, b.dir, true, b.team);
   }
 
-  it.each([0.42, 0.6])('keeps the small shell burst at size %s', async size => {
+  it.each([0.42, 0.6])('draws a pressure front with the small shell burst at size %s', async size => {
     const r = await makeRange();
+    const pulse = vi.fn();
+    r.ctx.fx = { ...r.ctx.fx, thermoPulse: pulse, explosion: vi.fn() };
     const explode = vi.spyOn(r.combat, 'explode');
     burstWarhead(r.ctx, r.combat, head(size));
+    expect(pulse).toHaveBeenCalledExactlyOnceWith(expect.anything(), QUIVER_MODS.thermo.radius * size);
     expect(explode).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ kind: 'shell', source: 'quiver_thermo' }));
     expect(r.record.puffs).toHaveLength(0);
     expect(r.combat.projectiles.fields.active).toBe(0);
+    burstWarhead(r.ctx, r.combat, { ...head(size), cosmetic: true });
+    expect(pulse).toHaveBeenCalledTimes(2);
+    expect(explode).toHaveBeenCalledTimes(1);
   });
 
   it.each([
