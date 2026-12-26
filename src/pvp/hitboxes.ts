@@ -1030,12 +1030,12 @@ export class RemotePlayerManager {
         // The host already owns the pilot. Draw their climb without adding
         // a second target to the local infantry hit checks.
         const v = this.vehicle?.(p.vehicleSlot);
-        if (v?.kind === 'frame' && v.boarding >= 0 && v.boarding < 1.06) {
+        if (v?.kind === 'frame' && v.boarding >= 0 && v.boarding < 1.12) {
           const t = v.boarding, u = smoothstep(0, 0.31, t);
           const dx = p.climbedFrom.x - v.position.x, dz = p.climbedFrom.z - v.position.z;
           const yaw = 2 * Math.atan2(v.quaternion.y, v.quaternion.w) + v.turretYaw;
           p.yaw = yaw + wrapAngle(Math.atan2(dx, dz) - yaw) * (1 - u);
-          const r = Math.hypot(dx, dz) * (1 - u) + 3.86 * u - 0.69 * smoothstep(0.31, 0.5, t) - 0.95 * smoothstep(0.7, 1, t);
+          const r = Math.hypot(dx, dz) * (1 - u) + 3.86 * u - 0.69 * smoothstep(0.31, 0.5, t) - 2.6 * smoothstep(0.62, 1.2, t);
           p.position.set(v.position.x + r * Math.sin(p.yaw), v.position.y + 2.55 * smoothstep(0, 0.51, t)
             + 1.14 * smoothstep(0.53, 0.88, t), v.position.z + r * Math.cos(p.yaw));
           p.weaponId = null;

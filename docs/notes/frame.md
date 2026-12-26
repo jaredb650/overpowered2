@@ -51,13 +51,27 @@ and `[E] BOARD` prompt until destroyed (`0 HP` triggers an explosion and safely 
 Try the full loop on the range. Press **E** and leave the mouse still to see the plates open below you. After you land,
 press **E** again. To test a front approach, walk around to the visor first. **X** still selects chase view after the climb.
 
-- `models/hatch.ts` builds the interlocking back plates, lift rams, tread, seat, harness, rails and lit consoles in torso space.
+- `models/hatch.ts` builds the interlocking back plates, lift rams, tread, rails and lit jambs in torso space.
   The Open Frame uses folding tubes on the same pins. The upper lift carries the engine block forward and up.
+- **The cab behind the opening** (`models/cabin.ts`) is 3 m deep: a tunnel of hoop frames with looms and switchgear, a chair on a
+  slewing ring, the consoles, and the very cage buffers of the equipped chassis (`Cabin.fit`). Nothing is running yet, so the
+  windscreen and every screen are black glass that only mirrors the lamps behind the pilot; the light is a cold roof trough, amber
+  floor strips and the doorway, and comes up from the door forward as the plates part.
+  The solid hull starts 7 cm behind the hatch, so the cab is real geometry drawn *through* the opening: `CabinOptics` squeezes
+  its depth into those 7 cm (`SQUEEZE`, 2 %) and drops every pixel whose line of sight does not pass the opening. A parallax-mapped
+  picture was the other option. It stretches at grazing angles, cannot be walked into and has to be downloaded; this holds
+  at any angle and up to the lens, weighs nothing and costs 9 draws, 11 300 triangles and about 0.1 ms, only while a hatch is
+  open. `StandIn.enterCabin(true)` hides the hull and gives the cab its own depth once the pilot's eye is through.
+  The Open Frame has no cab: its gate shows the real cage and the reactor behind the seat.
 - `HatchDrive` in `hatch.ts` opens the armour in 0.70 s on landing or parking. Latches pop, shoulder plates separate, the crown
   lifts and the tread drops. The plates settle and stay open while empty. During entry they close in reverse over 0.23 s.
-- `Frame.enter()` starts a first-person climb. Allow 1.11 s from the rear and up to 1.25 s from the front. The pilot's hands
-  grip the tread and reach for the rail. Capsule sweeps check the camera path. With no safe route the view stays in place
-  for a 0.45 s transition. The cockpit ignition clock starts once seated. A kneeling mission calls `done()` then.
+- `Frame.enter()` starts a first-person climb. Allow 1.38 s from the rear and up to 1.52 s from the front. The pilot's hands
+  grip the tread and reach for the rail; then the pilot steps over the sill, passes the chair on its right and drops into it as
+  it swings round. The hatch shuts behind (0.9 s after the approach) and takes the light with it, so the last thing in view
+  is dead glass and a few standby lamps, and the ignition starts from that dark. `seat.test.ts` keeps the eye 12 cm off the chair.
+  Capsule sweeps check the camera path as far as the sill. With no safe route the view stays in place for a 0.45 s
+  transition. The Open Frame's climb ends in the gate (1.11 s), because the reactor stands in the way of its seat. The
+  cockpit ignition clock starts once seated. A kneeling mission calls `done()` then.
 - Call-ins, Badlands and Endless War pads and terminals, mission kneels and replacements, and the initial Meridian Frame
   drill use this entry. Scripted `board()` starts, including range and duel starts, begin seated with the hatch shut.
 - `FrameLaunch` in `launch.ts` previews the arc, then hands velocity to the ordinary player controller. A clear launch rises
@@ -66,7 +80,9 @@ press **E** again. To test a front approach, walk around to the visor first. **X
   The plates burst open in 0.60 s. Hull failure and the scripted `ejectTo()` retain their own sequences.
 - Quick Host and dedicated PvP use the same climb, folding assembly and local launch. PvP resumes its existing chase
   camera with boot audio. The campaign cockpit instruments belong to the separate gunner seat. Remote PvP pilots
-  animate from replicated crew changes. The host still owns the seat and resolves hits during that transition.
+  animate from replicated crew changes, on the rear climb's times (`REMOTE_CLIMB`). The host still owns the seat and resolves hits during that transition.
+
+- Pictures: `tools/scripts/frame-boarding.mjs` takes stills of the open hatch and films the climb and the startup, on any chassis.
 
 ## Loadout and part catalogue
 

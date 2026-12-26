@@ -29,7 +29,7 @@ import { ACTIVE, isMapId } from '../contracts/select';
 import type { Ctx, DamageInfo, GameState, SeatView } from '../core/contracts';
 import type { WeaponId } from '../core/gameplay';
 import type { TimeGate } from '../core/time';
-import { Boarding, HatchDrive } from '../frame/hatch';
+import { Boarding, HatchDrive, REMOTE_CLIMB } from '../frame/hatch';
 import { FrameLaunch } from '../frame/launch';
 import { FrameWreckage } from '../frame/wreckage';
 import { StandIn } from '../frame/cockpit';
@@ -880,7 +880,7 @@ export class PvpBridge {
         };
         group.userData.poseFrame = (vehicle: PvpVehicleView, dt: number) => {
           const local = this.seated?.vehicle === vehicle;
-          const entering = local ? this.climb.active : vehicle.boarding >= 0 && vehicle.boarding < 1.1;
+          const entering = local ? this.climb.active : vehicle.boarding >= 0 && vehicle.boarding < REMOTE_CLIMB.done;
           const parked = !vehicle.occupied || entering;
           velocity.copy(vehicle.velocity).applyQuaternion(inverse.copy(vehicle.quaternion).invert());
           const speed = parked ? 0 : Math.hypot(velocity.x, velocity.z);
@@ -893,7 +893,7 @@ export class PvpBridge {
           body.pose(feet, 0, yaw, stride, walk, 0, 0, false, eye, {
             parked, dt, speed, aimPitch: pitch, hoverHeight: stats.hoverHeight, velocity,
           });
-          if (!local || !entering) hatch.move(!vehicle.occupied || (entering && vehicle.boarding < 0.87), wasPiloted && !vehicle.occupied);
+          if (!local || !entering) hatch.move(!vehicle.occupied || (entering && vehicle.boarding < REMOTE_CLIMB.shut), wasPiloted && !vehicle.occupied);
           hatch.tick(dt);
           wasPiloted = vehicle.occupied;
           for (const [gun, place] of mounts) {

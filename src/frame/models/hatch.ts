@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../core/math';
 import type { ModelMaterials } from '../../progression/modelkit';
-import { AMBER, BRASS, DARK, frameBuilder, GUNMETAL, IRON, OBSIDIAN, PLATE, prism, RED, STEEL, type FramePalette } from './shared';
+import { Cabin, type CabinOptics } from './cabin';
+import { AMBER, BRASS, frameBuilder, GUNMETAL, IRON, OBSIDIAN, PLATE, prism, RED, STEEL, type FramePalette } from './shared';
 
 /** Torso space. The lip and rail are also the pilot's actual palm targets. */
 export const LIP = 0.596, EDGE = 3.33, RAIL = 2.14;
@@ -71,21 +72,16 @@ export class RearHatch {
   private readonly trusses: THREE.Group[] = [];
   private engine?: THREE.Group;
   private engineZ = 0;
+  /** The cab behind the opening. A sibling of the hull, because the pilot's own screen hides the hull once inside. */
+  readonly cabin: Cabin;
+  gate = false;
   progress = 0;
 
-  constructor(materials: ModelMaterials, paint: FramePalette) {
+  constructor(materials: ModelMaterials, paint: FramePalette, optics: CabinOptics) {
+    this.cabin = new Cabin(materials, paint, optics);
     this.root.name = 'frame.hatch';
     const b = frameBuilder(paint);
-    // Recessed bucket with bolsters, ribbed upholstery and two harness straps.
-    b.solid(prism(outline(0.83, 0.93, 0.19), 0.12, 0.035), DARK, { at: [0, 1.36, 1.86] });
-    b.solid(prism(outline(0.36, 0.51, 0.13), 0.14, 0.05), IRON, { at: [0, 1.09, 1.97] });
-    b.solid(prism(outline(0.24, 0.15, 0.05), 0.18, 0.04), GUNMETAL, { at: [0, 1.84, 1.98] });
-    for (let i = 0; i < 5; i++) b.solid(prism(outline(0.16, 0.042, 0.022), 0.06, 0.012), OBSIDIAN,
-      { at: [0, 0.88 + i * 0.132, 2.06] });
     for (const s of [-1, 1]) {
-      b.solid(prism(outline(0.087, 0.48, 0.065), 0.25, 0.04), GUNMETAL, { at: [s * 0.38, 1.16, 1.99], rot: [0, 0, -s * 0.09] });
-      b.solid(prism(outline(0.039, 0.41, 0.02), 0.052, 0.012), PLATE, { at: [s * 0.22, 1.24, 2.07], rot: [0, 0, -s * 0.18] });
-      b.solid(prism(outline(0.054, 0.069, 0.02), 0.044, 0.009), BRASS, { at: [s * 0.23, 1.32, 2.11] });
       // Cast jambs, inset seals and luminous landing guides.
       b.solid(prism(outline(0.138, 0.89, 0.1), 0.91, 0.045), GUNMETAL, { at: [s * 0.82, 1.36, 2.045] });
       b.solid(prism(outline(0.085, 0.68, 0.06), 0.096, 0.014), IRON, { at: [s * 0.783, 1.36, 2.51] });
@@ -190,7 +186,10 @@ export class RearHatch {
     this.pose(0);
   }
 
+  /** The Open Frame has no closed cab: its trusses open onto the real cage, the reactor and the seat. */
   setGate(open: boolean): void {
+    this.gate = open;
+    this.cabin.root.visible = !open && this.progress > 0;
     for (const g of this.trusses) g.visible = open;
     for (const p of this.plates) p.visible = !open;
   }
@@ -206,6 +205,8 @@ export class RearHatch {
 
   pose(t: number): void {
     this.progress = t;
+    this.cabin.root.visible = !this.gate && (t > 0 || this.cabin.optics.inside);
+    this.cabin.light(t);
     const pop = smoothstep(0, 0.13, t), split = smoothstep(0.13, 0.51, t);
     const fold = smoothstep(0.26, 0.56, t), lift = smoothstep(0.28, 0.84, t);
     const drop = smoothstep(0.32, 0.79, t);

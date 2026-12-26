@@ -29,10 +29,11 @@ import {
   frameBuilder, paletteKey, prism, resolvePalette,
   type ChassisPlaces, type CockpitVisual, type EngineVisual, type FramePalette, type HeadVisual, type LegsVisual,
 } from './models/shared';
-import { frameMaterials } from './models/finish';
+import { frameMaterials, rolledSteel } from './models/finish';
 import { SHOULDER_MODELS } from './models/shoulders';
 import { buildStruts } from './models/struts';
 import { RearHatch, fitBulkhead } from './models/hatch';
+import { CabinOptics } from './models/cabin';
 import { bureauHull } from './models/chassis/foundry';
 import { buildChassisVisual } from './models/chassis';
 import { buildHeadVisual } from './models/heads';
@@ -238,6 +239,7 @@ export class StandIn {
   private shields!: THREE.Group;
   readonly hull: THREE.Group;
   hatch: RearHatch;
+  private readonly optics = new CabinOptics(rolledSteel());
   private hullCore: THREE.Group;
 
   private readonly headAnchor = new THREE.Group();
@@ -290,7 +292,7 @@ export class StandIn {
 
     this.hull = new THREE.Group();
     this.hullCore = this.buildHullCore();
-    this.hatch = new RearHatch(this.materials, this.palette);
+    this.hatch = new RearHatch(this.materials, this.palette, this.optics);
     this.hull.add(this.hullCore, this.hatch.root);
 
     this.headAnchor.position.set(FRAME_PLACES.head[0], FRAME_PLACES.head[1], FRAME_PLACES.head[2]);
@@ -354,7 +356,8 @@ export class StandIn {
 
     this.torso = new THREE.Group();
     this.torso.name = 'frame.torso';
-    this.torso.add(this.hull);
+    this.torso.add(this.hull, this.hatch.cabin.root);
+    this.hatch.cabin.fit([this.cockpitStandard], this.shields);
 
     this.expansions = new ExpansionVisuals(scene);
     this.torso.add(this.expansions.root);
@@ -422,10 +425,12 @@ export class StandIn {
     this.cockpit.add(this.cockpitStandard);
 
     release(this.hatch.root);
+    this.hatch.cabin.dispose();
     release(this.hullCore);
     this.hullCore = this.buildHullCore();
-    this.hatch = new RearHatch(this.materials, this.palette);
+    this.hatch = new RearHatch(this.materials, this.palette, this.optics);
     this.hull.add(this.hullCore, this.hatch.root);
+    this.torso.add(this.hatch.cabin.root);
 
     // Clear modular caches so every equipped attachment rebuilds in the new palette.
     for (let slot = 0; slot < this.shoulderAnchors.length; slot++) {
@@ -486,6 +491,7 @@ export class StandIn {
     this.cockpitStandard.visible = !(nextCockpit?.hideStandardInterior);
     if (nextCockpit?.exterior) nextCockpit.exterior.visible = true;
     if (nextCockpit?.interior) nextCockpit.interior.visible = true;
+    this.hatch.cabin.fit([nextCockpit?.hideStandardInterior ? undefined : this.cockpitStandard, nextCockpit?.interior], this.shields);
     this.syncHardpoints();
 
     // Head / Sensor Crown visual swap.
@@ -674,7 +680,7 @@ export class StandIn {
     eye.set(...p.eye).applyAxisAngle(_up, viewYaw).add(this.torso.position);
     this.torso.position.y += m.lift;
 
-    this.hull.visible = !inside;
+    this.hull.visible = !inside && !this.optics.inside;
     this.cockpit.visible = inside;
     this.cockpit.position.copy(eye);
     this.cockpit.rotation.set(0, viewYaw, 0);
@@ -756,6 +762,13 @@ export class StandIn {
     if (local === this.places.eye) out.applyAxisAngle(_up, this.torso.rotation.y);
     else out.applyQuaternion(this.torso.quaternion);
     return out.add(this.torso.position);
+  }
+
+  /** The local pilot's eye has passed the hatch: the cab is all round it, and the hull it does not fit in is hidden. */
+  enterCabin(on: boolean): void {
+    if (this.optics.inside === on) return;
+    this.optics.inside = on;
+    this.hull.visible = !on && !this.cockpit.visible;
   }
 
   hide(): void {

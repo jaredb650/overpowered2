@@ -7,12 +7,13 @@ import { ModelMaterials } from '../progression/modelkit';
 import { StandIn } from './cockpit';
 import { defaultLoadout, FRAME_PART_ORDER, FRAME_PARTS } from './loadout';
 import { FrameLaunch } from './launch';
+import { GATE, SEATED, SQUEEZE } from './models/cabin';
 
 it('leaves an unobstructed rear passage and space for the unfolding armour on all 90 builds', () => {
   const ctx = { render: { materials: { patch: (m: THREE.Material) => m } } } as unknown as Ctx;
   const body = new StandIn(new ModelMaterials(ctx), new THREE.Scene());
   const slots = (slot: string) => FRAME_PART_ORDER.filter(key => FRAME_PARTS[key].slot === slot);
-  const passage = new THREE.Box3(new THREE.Vector3(-0.47, 0.64, 2.17), new THREE.Vector3(0.47, 2.07, 4.2));
+  const passage = new THREE.Box3(new THREE.Vector3(-0.47, 0.64, GATE), new THREE.Vector3(0.47, 2.07, 4.2));
   const swept = new THREE.Box3(new THREE.Vector3(-2.22, 0.44, 2.59), new THREE.Vector3(2.22, 2.28, 4.34));
   const tri = new THREE.Triangle();
   const checked = new Set<THREE.Mesh>();
@@ -39,6 +40,16 @@ it('leaves an unobstructed rear passage and space for the unfolding armour on al
   }
   expect(builds).toBe(90);
   expect(checked.size).toBeGreaterThan(35);
+});
+
+it('keeps the whole cab behind the opening and in front of the hull, from any distance', () => {
+  const windscreen = SEATED.z - 0.87;
+  for (let near = 0.2; near < 400; near *= 1.3) {
+    // Depth is linear in 1 / distance, so this is where the squeezed far wall lands.
+    const drawn = 1 / ((1 - SQUEEZE) / near + SQUEEZE / (near + GATE - windscreen));
+    expect(drawn).toBeGreaterThan(near);
+    expect(drawn - near).toBeLessThan(GATE - 1.83);
+  }
 });
 
 describe('Frame launch', () => {

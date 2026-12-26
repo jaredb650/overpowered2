@@ -3,6 +3,7 @@
  * and optional contact tracking, no way out, and everything given back on the way out. Real Rapier under the walker; the rest stands in.
  */
 import * as THREE from 'three';
+import { SEATED } from './models/cabin';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx, PlayerDamage } from '../core/contracts';
 import { wrapAngle } from '../core/math';
@@ -127,10 +128,10 @@ describe('rear hatch', () => {
     frames(28);
     expect(player.boardingFrame && frame.claimsInteract && holstered).toBe(true);
     expect(hatch.progress).toBe(1);
-    frames(31);
+    frames(43);
     expect(hatch.progress).toBeLessThan(1);
     expect(frame.occupied).toBe(false);
-    frames(12);
+    frames(17);
     expect(frame.occupied).toBe(true);
     expect(hatch.progress).toBe(0);
     frame.leave();
@@ -138,7 +139,7 @@ describe('rear hatch', () => {
     frames(37);
     expect(hatch.progress).toBe(1);
     frame.enter();
-    frames(72);
+    frames(90);
     expect(frame.occupied).toBe(true);
     expect(hatch.progress).toBe(0);
   });
@@ -146,7 +147,8 @@ describe('rear hatch', () => {
   it.each(['death', 'destroy', 'clear', 'mission end'])('releases hands, view and controls on %s', reason => {
     frame.deploy(new THREE.Vector3(), 0);
     frame.enter();
-    frames(55);
+    frames(68);
+    expect(frame.hatch.body.hatch.cabin.optics.inside).toBe(true);
     expect(heldView).toBeTruthy();
     expect(viewScene.children).toHaveLength(1);
     expect(player.parked && player.boardingFrame && holstered).toBe(true);
@@ -158,11 +160,44 @@ describe('rear hatch', () => {
     expect(frame.occupied || frame.claimsInteract).toBe(false);
     expect(heldView).toBeNull();
     expect(viewScene.children).toHaveLength(0);
+    expect(frame.hatch.body.hatch.cabin.optics.inside).toBe(false);
     player.alive = true;
     if (!frame.deployed) frame.deploy(new THREE.Vector3(), 0);
     frame.enter();
-    frames(72);
+    frames(90);
     expect(frame.occupied).toBe(true);
+  });
+
+  it('climbs through the cab, round the chair and into it without touching it', () => {
+    frame.deploy(new THREE.Vector3(), 0);
+    frames(43);
+    player.position.set(0, 0, 5);
+    camera.position.set(0, 1.62, 5);
+    frame.enter();
+    const { torso, hatch } = frame.hatch.body;
+    const chair = torso.getObjectByName('frame.chair')!;
+    const eye = new THREE.Vector3(), near = new THREE.Vector3(), tri = new THREE.Triangle();
+    let closest = 9, inside = 0, deepest = 9;
+    for (let i = 0; i < 90 && !frame.occupied; i++) {
+      frames(1);
+      if (frame.occupied || !hatch.cabin.optics.inside) continue;
+      inside++;
+      torso.updateMatrixWorld(true);
+      const world = (heldView as { position: THREE.Vector3 }).position;
+      deepest = Math.min(deepest, torso.worldToLocal(eye.copy(world)).z);
+      chair.traverse(o => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const p = o.geometry.getAttribute('position'), index = o.geometry.index;
+        for (let k = 0; k < (index?.count ?? p.count); k += 3) {
+          const [a, b, c] = [tri.a, tri.b, tri.c].map((v, n) => v.fromBufferAttribute(p, index ? index.getX(k + n) : k + n).applyMatrix4(o.matrixWorld));
+          closest = Math.min(closest, new THREE.Triangle(a, b, c).closestPointToPoint(world, near).distanceTo(world));
+        }
+      });
+    }
+    expect(frame.occupied).toBe(true);
+    expect(inside).toBeGreaterThan(20);
+    expect(deepest).toBeCloseTo(SEATED.z, 1);
+    expect(closest).toBeGreaterThan(0.12);
   });
 
   it('can board from the front in place when the step is against a wall', () => {
@@ -724,7 +759,7 @@ describe('the way out and re-boarding', () => {
     frames(1);
     keys.pressed.clear();
     expect(frame.occupied).toBe(false);
-    frames(80);
+    frames(95);
     expect(frame.occupied).toBe(true);
     expect(frame.health).toBe(damagedHp);
     expect(player.interceptor).not.toBeNull();

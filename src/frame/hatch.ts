@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Ctx, LoopHandle, SeatView } from '../core/contracts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../core/math';
 import { HANDS } from '../weapons/viewmodels/poses';
+import { GATE, SEATED } from './models/cabin';
 import { EDGE, LIP, RAIL } from './models/hatch';
 import type { StandIn } from './cockpit';
 
@@ -98,15 +99,21 @@ export class HatchDrive {
   }
 }
 
-/** The approach goes round the hull in the horizontal plane. The pull and duck
+/** Seconds after the approach: when the hatch is told to shut behind the pilot, and when the seat takes over. The Open
+ * Frame has a reactor behind its seat and no way past it, so its climb ends in the gate. */
+const CAB = { shut: 0.9, done: 1.18 }, OPEN = { shut: 0.67, done: 0.91 };
+
+/** The same moments of somebody else's climb, from the rear: what a PvP screen shows of it. */
+export const REMOTE_CLIMB = { shut: 0.2 + CAB.shut, done: 0.2 + CAB.done };
+
+/** The approach goes round the hull in the horizontal plane. The pull, the step over the sill and the turn into the seat
  * follow the actual tilted torso, including the much lower mission kneel. */
 export class Boarding {
   private readonly view: SeatView = { position: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, shake: 0.1 };
   private readonly start = new THREE.Vector3();
   private readonly origin = new THREE.Vector3();
   private readonly back = new THREE.Vector3();
-  // The shadow of the four seals closes across the view after the pilot
-  // has passed the step. The ignition pane takes over at full occlusion.
+  // The last of the light goes with the hatch. The ignition pane takes over at full occlusion.
   private readonly closure = { value: 0 };
   private readonly shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
@@ -132,6 +139,10 @@ export class Boarding {
   private approach = 0;
   private short = false;
   private hands = false;
+  private body?: StandIn;
+  private when = CAB;
+  /** The eye's own depth in the torso. */
+  private depth = 0;
   active = false;
 
   constructor(private readonly ctx: Ctx) {
@@ -143,6 +154,8 @@ export class Boarding {
   begin(drive: HatchDrive, yaw: number): void {
     const { player, render, weapons, camera } = this.ctx;
     const torso = drive.body.torso;
+    this.body = drive.body;
+    this.when = drive.body.hatch.gate ? OPEN : CAB;
     this.age = 0;
     this.active = true;
     this.origin.copy(player.position);
@@ -176,9 +189,11 @@ export class Boarding {
   }
 
   private clear(torso: THREE.Group): boolean {
+    // Past the sill the way leads through the machine itself.
+    const end = this.approach + (this.when === CAB ? 0.74 : 0.9);
     prev.copy(this.start);
     for (let i = 1; i <= 56; ++i) {
-      this.path(torso, (this.approach + 0.9) * i / 56, at);
+      this.path(torso, end * i / 56, at);
       if (this.ctx.physics.sweepCapsule(prev, 0.165, 0.01, delta.subVectors(at, prev))) return false;
       prev.copy(at);
     }
@@ -187,10 +202,23 @@ export class Boarding {
 
   private path(torso: THREE.Group, age: number, out: THREE.Vector3): void {
     const t = age - this.approach;
-    const reach = smoothstep(0, 0.21, t), pull = smoothstep(0.29, 0.59, t), duck = smoothstep(0.5, 0.775, t);
+    const reach = smoothstep(0, 0.21, t), pull = smoothstep(0.29, 0.59, t);
     const dip = Math.sin(Math.PI * smoothstep(0.19, 0.37, t));
-    torso.localToWorld(out.set(-0.085 * pull + 0.14 * duck, LIP - 0.6 + 0.53 * reach - 0.094 * dip + 0.98 * pull - 0.16 * duck,
-      EDGE + 1.12 - 0.47 * reach - 0.35 * pull - 1.34 * duck));
+    out.set(-0.085 * pull, LIP - 0.6 + 0.53 * reach - 0.094 * dip + 0.98 * pull, EDGE + 1.12 - 0.47 * reach - 0.35 * pull);
+    if (this.when === OPEN) {
+      const duck = smoothstep(0.5, 0.775, t);
+      out.x += 0.14 * duck;
+      out.y -= 0.16 * duck;
+      out.z -= 1.34 * duck;
+    } else {
+      // Under the lintel, past the right of the chair, and down into it as it swings home.
+      const step = smoothstep(0.42, 1.1, t), aside = smoothstep(0.58, 0.86, t) * (1 - smoothstep(0.96, 1.14, t));
+      out.lerp(SEATED, step);
+      out.x += 0.42 * aside;
+      out.y += 0.1 * aside - 0.05 * Math.sin(Math.PI * smoothstep(1.0, this.when.done, t));
+    }
+    this.depth = out.z;
+    torso.localToWorld(out);
     if (t >= 0) return;
     const u = smoothstep(0, this.approach, age);
     const a = this.facing + this.angle * (1 - u);
@@ -211,23 +239,31 @@ export class Boarding {
       v.pitch = this.pitch - 0.23 * smoothstep(0, 0.38, this.age);
     } else {
       this.path(torso, this.age, v.position);
+      const cab = this.when === CAB, cabin = drive.body.hatch.cabin;
       const pull = smoothstep(0.26, 0.61, t), duck = smoothstep(0.55, 0.88, t);
+      const glance = cab ? smoothstep(0.5, 1.06, t) : duck;
       v.yaw = this.facing + wrapAngle(this.yaw - this.facing - this.angle) * (1 - smoothstep(0, 0.16, this.age))
-        + this.angle * (1 - u) + 0.31 * Math.sin(Math.PI * duck);
-      v.pitch = lerp(this.pitch, 0.56, u) - 0.29 * smoothstep(0, 0.21, t) - 0.49 * pull + 0.16 * duck;
-      v.roll = 0.089 * Math.sin(Math.PI * pull) - 0.068 * Math.sin(Math.PI * duck);
+        + this.angle * (1 - u) + 0.31 * Math.sin(Math.PI * glance);
+      v.pitch = lerp(this.pitch, 0.56, u) - 0.29 * smoothstep(0, 0.21, t) - 0.49 * pull
+        + (cab ? (torso.rotation.x + 0.22) * smoothstep(0.7, 1.08, t) : 0.16 * duck);
+      v.roll = 0.089 * Math.sin(Math.PI * pull) - 0.068 * Math.sin(Math.PI * glance);
       at.copy(v.position).y -= 1.6 - 0.38 * duck;
       player.carry(at);
       player.yaw = v.yaw;
       if (t >= 0) this.grip(torso, t);
+      if (cab) {
+        drive.body.enterCabin(this.depth < GATE + 0.14);
+        cabin.sit(clamp((t - 0.96) / 0.17));
+      }
       if (t >= 0.215 && t - dt < 0.215) audio.play('frame_latch', { pitch: 1.3, volume: 0.46 });
       if (t >= 0.53 && t - dt < 0.53) audio.play('frame_land', { pitch: 1.3, volume: 0.34 });
     }
-    const close = this.short ? this.age - 0.21 : t - 0.67;
-    if (close >= 0) drive.move(false);
-    this.shade.visible = close > 0;
-    this.closure.value = smoothstep(0, 0.205, close);
-    if (close < 0.24) return false;
+    const now = this.short ? this.age : t, when = this.short ? { shut: 0.21, done: 0.45 } : this.when;
+    if (now >= when.shut) drive.move(false);
+    const dark = smoothstep(when.done - (this.short || when === OPEN ? 0.24 : 0.14), when.done - 0.03, now);
+    this.shade.visible = dark > 0;
+    this.closure.value = dark;
+    if (now < when.done) return false;
     this.release(false);
     return true;
   }
@@ -266,6 +302,8 @@ export class Boarding {
   release(cancel = true): void {
     if (!this.active) return;
     this.active = false;
+    this.body?.enterCabin(false);
+    this.body?.hatch.cabin.sit(0);
     const { camera, player, weapons, viewmodel } = this.ctx;
     player.boardingFrame = false;
     this.shade.removeFromParent();

@@ -3,7 +3,7 @@ import { ModelMaterials } from '../../progression/modelkit';
 
 // One tile per metre and a half. Generate once without a browser or a random gameplay seed.
 let finish: THREE.DataTexture | undefined;
-function rolledSteel(): THREE.DataTexture {
+export function rolledSteel(): THREE.DataTexture {
   if (finish) return finish;
   const size = 256;
   let state = 1349;
