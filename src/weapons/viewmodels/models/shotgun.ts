@@ -13,7 +13,7 @@ import { bump, hold, inOut, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { GREASE } from '../../mods';
 import { HANDS } from '../poses';
-import { drawCount, pullTrigger, shell12 } from './common';
+import { pullTrigger, shell12 } from './common';
 import { TORCH } from './light';
 import { LASER_GLOW, lamSocket } from './laser';
 import { OPTIC_GLOWS } from './optics';
@@ -24,8 +24,7 @@ const TUBE = 0.0;
 const PUMP_TRAVEL = 0.088;
 
 function receiver(m: Mesher): void {
-  // Rolled receiver bridge over the open bolt race. The left shell rack sits
-  // below a separate lip so the full counter is readable from the hip.
+  // Rolled receiver bridge over the open bolt race.
   m.use(PARK);
   m.loft([section(-175, 19, 52, 42), section(-170, 21, 55, 40, 0.46),
     section(15, 21, 55, 40, 0.46), section(33, 20, 53, 40, 0.53)], { capStart: true });
@@ -42,11 +41,6 @@ function receiver(m: Mesher): void {
     holes: [rect(-0.012, -0.081, 0.012, 0.003, 0.009)], bevel: 0.001 }));
   m.mirror(() => {
     for (const z of [-0.158, 0.017]) screwX(m, 0.021, -0.006, z, 1, 0.0035);
-  });
-  m.at([-0.022, 0.043, -0.075], [0, -Math.PI / 2, 0], () => {
-    m.use(F.blued);
-    m.front(rect(-0.055, -0.008, 0.055, 0.008, 0.005), 0.006, { bevel: 0.001 });
-    m.at([0, 0, 0.0032], null, () => m.screen('ammo', 0.094, 0.0082));
   });
   m.at([-0.0211, 0.018, 0.015], [0, -Math.PI / 2, 0], () => m.decal('cal12', 0.036, 0.006, 0xc3b59c));
   m.at([0.0211, 0, -0.074], [0, Math.PI / 2, 0], () => m.decal('crucible', 0.071, 0.007, 0xaca690));
@@ -312,7 +306,6 @@ function buildShotgun(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
 
   const model = new Model(m, kit.mats, {
     glows: { sight: [0x9cff3a, 6], dot: OPTIC_GLOWS.dot, torch: TORCH, laser: LASER_GLOW },
-    screens: { ammo: [240, 22] },
   });
   lamSocket(model);
   model.socket('muzzle', [0, BORE, -0.702]);
@@ -419,7 +412,6 @@ export function shotgunDef(kit: Kit): ViewDef {
     left: { socket: 'pumpL', pose: HANDS.support },
     heatPerShot: 0.09,
     animate: clip,
-    readout: a => drawCount(a, 'ammo', 0, a.magSize, '#9cff3a'),
     mods: {
       // Reflex sight before sawed-off so fitting both uses the red dot's ADS sight picture.
       // The short barrel also supplies an aim point but still uses the ring.
