@@ -27,12 +27,12 @@ export function at(b: Builder, x: number, y: number, z: number, yaw: number, fn:
   b.k.pop();
 }
 
-/** A local box, bevelled, painted. With `solid` it gets a collider in the same frame. */
-function part(b: Builder, mat: Mat, tint: Rgb, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, solid = false, bev = 0.02): void {
+/** A local box, bevelled, painted. A plain one can leave out `faces` that always lie against something. With `solid` it gets a collider in the same frame. */
+export function part(b: Builder, mat: Mat, tint: Rgb, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, solid = false, bev = 0.02, faces: number = FACE.all): void {
   b.g.use(mat).tint(tint[0], tint[1], tint[2]);
   // To 10 mm a bevel hardly shows, and it is 44 triangles where a box is 12.
   if (bev > 0.01) b.g.bevel((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, bev);
-  else b.g.box((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2);
+  else b.g.box((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, faces);
   b.g.tint(1);
   if (solid) b.k.collide((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, mat === 'plywood' ? 'concrete' : 'metal');
 }
@@ -60,11 +60,11 @@ export const rag = (a: number, c: number): number => { const n = Math.sin(a * 12
 
 /**
  * A board lying from (x0, z0) to (x1, z1), y0 to y1, already cracked across into `n` ragged pieces, each a part. Whole, the joints do
- * not show. `half` gives the half width at each z for a board that is not a rectangle. Returns the pieces' numbers.
+ * not show. `half` gives the half width at each z for a round board, cut closer together at its two ends. Returns the pieces' numbers.
  */
 function boards(b: Builder, spec: PartSpec, mat: Mat, tint: Rgb, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, n: number, half?: (z: number) => number): number[] {
   const g = b.g, d = z1 - z0, rows = Math.max(2, Math.round(d / 0.16)), c = half ? 0 : Math.min(0.007, (y1 - y0) / 3), salt = 99 * rag(b.k.geo.m[3]! + x0, b.k.geo.m[11]! + y0);
-  const zs = [z0, ...(c ? [z0 + c] : []), ...Array.from({ length: rows - 1 }, (_, i) => z0 + (d * (i + 1)) / rows), ...(c ? [z1 - c] : []), z1];
+  const zs = [z0, ...(c ? [z0 + c] : []), ...Array.from({ length: rows - 1 }, (_, i) => (half ? (z0 + z1 - d * Math.cos((Math.PI * (i + 1)) / rows)) / 2 : z0 + (d * (i + 1)) / rows)), ...(c ? [z1 - c] : []), z1];
   const cutAt = (i: number, z: number, j: number): number => {
     const reach = half ? half(z) : Infinity, mid = (x0 + x1) / 2;
     const x = i === 0 ? x0 : i === n ? x1 : x0 + ((x1 - x0) * i) / n + (rag(j + salt, i) - 0.5) * Math.min(0.17, ((x1 - x0) / n) * 0.55) + (rag(i, salt) - 0.5) * 0.08;
@@ -121,11 +121,11 @@ function drawer(b: Builder, on: readonly number[], mat: Mat, tint: Rgb, x0: numb
 /** An open steel box, its front on +z at `z1`: what drawers and doors go into. */
 function carcass(b: Builder, spec: PartSpec, mat: Mat, tint: Rgb, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shelves = 0): number {
   return P(b, spec, () => {
-    for (const x of [x0, x1 - 0.016]) part(b, mat, tint, x, y0, z0, x + 0.016, y1, z1, false, 0);
+    for (const x of [x0, x1 - 0.016]) part(b, mat, tint, x, y0, z0, x + 0.016, y1, z1, false, 0, FACE.sides);
     part(b, mat, tint, x0, y1 - 0.02, z0, x1, y1, z1, false, 0.007);
-    part(b, mat, tint, x0, y0, z0, x1, y0 + 0.05, z1 - 0.02, false, 0);
-    part(b, mat, tint, x0, y0, z0, x1, y1, z0 + 0.012, false, 0);
-    for (let i = 1; i <= shelves; i++) part(b, mat, tint, x0, y0 + ((y1 - y0) * i) / (shelves + 1), z0, x1, y0 + ((y1 - y0) * i) / (shelves + 1) + 0.012, z1 - 0.02, false, 0);
+    part(b, mat, tint, x0, y0, z0, x1, y0 + 0.05, z1 - 0.02, false, 0, FACE.pz | FACE.py | FACE.ny);
+    part(b, mat, tint, x0, y0, z0, x1, y1, z0 + 0.012, false, 0, FACE.pz | FACE.nz);
+    for (let i = 1; i <= shelves; i++) part(b, mat, tint, x0, y0 + ((y1 - y0) * i) / (shelves + 1), z0, x1, y0 + ((y1 - y0) * i) / (shelves + 1) + 0.012, z1 - 0.02, false, 0, FACE.pz | FACE.py | FACE.ny);
   });
 }
 
@@ -140,7 +140,7 @@ export function desk(b: Builder, x: number, y: number, z: number, yaw: number, t
     }
     // The far end stands on a welded frame.
     const leg = P(b, { stuff: 'metal', hp: 70, solid: true }, () => {
-      for (const e of [-0.34, 0.3]) part(b, 'steel', METAL, -0.77, 0.03, e, -0.725, 0.7, e + 0.045, false, 0);
+      for (const e of [-0.34, 0.3]) part(b, 'steel', METAL, -0.77, 0.03, e, -0.725, 0.7, e + 0.045, false, 0, FACE.sides);
       part(b, 'steel', METAL, -0.78, 0, -0.38, -0.715, 0.03, 0.38, false, 0.01);
       part(b, 'steel', METAL, -0.77, 0.69, -0.36, -0.725, 0.72, 0.36, false, 0);
     });
@@ -217,25 +217,25 @@ function rollShelves(b: Builder, w: number, rows: number): void {
   }
 }
 
-/** A shelving unit of binders and archive boxes, its back on local -z. */
-export function shelves(b: Builder, x: number, y: number, z: number, yaw: number, w = 1.8, h = 2.1, d = 0.45): void {
+/** A shelving unit of binders and archive boxes, its back on local -z. `rolled` is the width the dice are thrown for, where a longer one stood. */
+export function shelves(b: Builder, x: number, y: number, z: number, yaw: number, w = 1.8, h = 2.1, d = 0.45, rolled = w): void {
   item(b, x, y, z, yaw, () => {
     const g = b.g, rows = Math.round(h / 0.42), step = h / rows;
     const rng = mulberry32(Math.floor(rag(x, z) * 1e9)), rand = (lo: number, hi: number): number => lo + rng() * (hi - lo);
-    rollShelves(b, w, rows);
+    rollShelves(b, rolled, rows);
     // Two ends of punched angle and tie bars, numbered 0 and 1. They go over when too few boards are left to hold them up.
     const boardsAt = Array.from({ length: rows + 1 }, (_, r) => r + 2);
     for (const s of [-1, 1]) P(b, { stuff: 'metal', hp: 130, solid: true, on: boardsAt, need: 2 }, () => {
       const u = s * (w / 2 - 0.02);
-      for (const v of [0.02, d - 0.02]) part(b, 'steel', METAL, u - 0.02, 0, v - 0.02, u + 0.02, h + 0.03, v + 0.02, false, 0);
+      for (const v of [0.02, d - 0.02]) part(b, 'steel', METAL, u - 0.02, 0, v - 0.02, u + 0.02, h + 0.03, v + 0.02, false, 0, FACE.noBottom);
       g.use('steel').tint(...METAL);
       for (let r = 0; r < rows; r++) g.cyl(u, r * step + 0.05, r % 2 ? 0.03 : d - 0.03, u, (r + 1) * step - 0.03, r % 2 ? d - 0.03 : 0.03, 0.006, 0.006, 3, false, false);
       g.tint(1);
     });
     for (let r = 0; r <= rows; r++) P(b, { stuff: 'metal', hp: 62, solid: true, on: [0, 1], need: 2 }, () => {
       const y0 = r * step;
-      part(b, 'steel', METAL, -w / 2 + 0.03, y0, 0.01, w / 2 - 0.03, y0 + 0.012, d - 0.01, false, 0);
-      part(b, 'steel', METAL, -w / 2 + 0.03, y0 - 0.018, d - 0.014, w / 2 - 0.03, y0 + 0.014, d - 0.004, false, 0);
+      part(b, 'steel', METAL, -w / 2 + 0.03, y0, 0.01, w / 2 - 0.03, y0 + 0.012, d - 0.01, false, 0, FACE.nz | FACE.py | FACE.ny);
+      part(b, 'steel', METAL, -w / 2 + 0.03, y0 - 0.018, d - 0.014, w / 2 - 0.03, y0 + 0.014, d - 0.004, false, 0, FACE.pz | FACE.nz | FACE.py | FACE.ny);
     });
     for (let r = 0; r < rows; r++) {
       const y0 = r * step + 0.013;
@@ -245,8 +245,8 @@ export function shelves(b: Builder, x: number, y: number, z: number, yaw: number
         if (rng() > 0.8) {
           if (u + 0.32 > w / 2 - 0.06) break;
           P(b, { stuff: 'paper', hp: 24, on, paper: 6 }, () => {
-            part(b, 'plywood', [0.66, 0.53, 0.36], u, y0, 0.05, u + 0.32, y0 + 0.22, d - 0.03, false, 0.006);
-            part(b, 'plywood', [0.6, 0.47, 0.31], u - 0.005, y0 + 0.19, 0.045, u + 0.325, y0 + 0.25, d - 0.024, false, 0.006);
+            part(b, 'plywood', [0.66, 0.53, 0.36], u, y0, 0.05, u + 0.32, y0 + 0.22, d - 0.03, false, 0.006, FACE.sides | FACE.ny);
+            part(b, 'plywood', [0.6, 0.47, 0.31], u - 0.005, y0 + 0.19, 0.045, u + 0.325, y0 + 0.25, d - 0.024, false, 0.006, FACE.noBottom);
             g.use('paintWhite').tint(0.86, 0.84, 0.76).box(u + 0.16, y0 + 0.11, d - 0.028, 0.055, 0.035, 0.002, FACE.pz);
             g.use('rubber').tint(0.1).box(u + 0.16, y0 + 0.16, d - 0.028, 0.03, 0.01, 0.002, FACE.pz);
             g.tint(1);
@@ -258,13 +258,17 @@ export function shelves(b: Builder, x: number, y: number, z: number, yaw: number
         const start = u, wide: number[] = [];
         for (let i = Math.floor(rand(2, 5)); i > 0 && start + wide.reduce((q, v) => q + v, 0) < w / 2 - 0.16; i--) wide.push(rand(0.055, 0.1));
         P(b, { stuff: 'paper', on, paper: 3 }, () => {
-          for (const bw of wide) {
+          let touching = false;
+          for (const [i, bw] of wide.entries()) {
             const bh = Math.min(step - 0.05, rand(0.26, 0.33)), c = SPINES[Math.floor(rng() * SPINES.length)]!, lean = rng() > 0.86 ? 0.09 : 0;
+            // A side against its neighbour is never seen: they fall together. Only an upright one ends flush.
+            const flush = touching;
+            touching = !lean && i < wide.length - 1;
             b.k.push(u, y0, 0, 0, -lean);
             // The spine is rounded: two slim faces turn its corners.
             const z0 = 0.06, z1 = d - 0.05, a = 0.002, e = bw - 0.002, k = 0.009;
-            g.use('paintWhite').tint(...c);
-            g.box(bw / 2, bh / 2, (z0 + z1 - k) / 2, bw / 2 - 0.002, bh / 2, (z1 - k - z0) / 2, FACE.px | FACE.nx | FACE.py);
+            g.use('plaster').tint(...c);
+            g.box(bw / 2, bh / 2, (z0 + z1 - k) / 2, bw / 2 - 0.002, bh / 2, (z1 - k - z0) / 2, (touching ? 0 : FACE.px) | (flush && !lean ? 0 : FACE.nx) | FACE.py);
             g.quad(a + k, 0, z1, e - k, 0, z1, e - k, bh, z1, a + k, bh, z1);
             g.quad(a, 0, z1 - k, a + k, 0, z1, a + k, bh, z1, a, bh, z1 - k);
             g.quad(e - k, 0, z1, e, 0, z1 - k, e, bh, z1 - k, e - k, bh, z1);
@@ -373,7 +377,7 @@ export function sofa(b: Builder, x: number, y: number, z: number, yaw: number, w
 /** A poster or whiteboard flat on a wall, facing local +z. `more` writes what is on it, given the numbers of its three pieces. */
 export function panel(b: Builder, x: number, y: number, z: number, yaw: number, w: number, h: number, tint: Rgb, frame = true, more?: (board: number[]) => void): void {
   item(b, x, y, z, yaw, () => {
-    const board = upright(b, { stuff: 'board', hp: 26, solid: true }, 'paintWhite', tint, -w / 2, -h / 2, w / 2, h / 2, 0.006, 0.025, 3);
+    const board = upright(b, { stuff: 'board', hp: 26, solid: true }, 'plaster', tint, -w / 2, -h / 2, w / 2, h / 2, 0.006, 0.025, 3);
     if (frame) for (const s of [-1, 1]) {
       P(b, { stuff: 'metal', hp: 40, on: board, need: 2 }, () => part(b, 'steel', METAL, -w / 2 - 0.03, s * (h / 2 + 0.012) - 0.018, 0, w / 2 + 0.03, s * (h / 2 + 0.012) + 0.018, 0.032, false, 0.007));
       P(b, { stuff: 'metal', hp: 40, on: board, need: 2 }, () => part(b, 'steel', METAL, s * (w / 2 + 0.012) - 0.018, -h / 2, 0, s * (w / 2 + 0.012) + 0.018, h / 2, 0.032, false, 0.007));
@@ -394,7 +398,7 @@ export function troffer(b: Builder, x: number, y: number, z: number, lit: Mat = 
       for (const s of [-1, 1]) {
         g.box(s * (w / 2 - 0.01), -0.03, 0, 0.01, 0.022, d / 2, FACE.px | FACE.nx | FACE.ny);
         g.box(0, -0.03, s * (d / 2 - 0.01), w / 2 - 0.02, 0.022, 0.01, FACE.pz | FACE.nz | FACE.ny);
-        g.use('paintWhite').tint(0.5).cyl(-w / 2 + 0.05, -0.03, s * d * 0.22, w / 2 - 0.05, -0.03, s * d * 0.22, 0.013, 0.013, 4, false, false);
+        g.use('paintWhite').tint(0.5).cyl(-w / 2 + 0.05, -0.03, s * d * 0.22, w / 2 - 0.05, -0.03, s * d * 0.22, 0.013, 0.013, 3, false, false);
         g.use('steelDark').tint(0.5);
       }
       g.tint(1);
@@ -488,8 +492,11 @@ export function ceiling(b: Builder, x0: number, z0: number, x1: number, z1: numb
 /** A wall clock: always a little after five. */
 export function clock(b: Builder, x: number, y: number, z: number, yaw: number): void {
   item(b, x, y, z, yaw, () => P(b, { stuff: 'plastic', hp: 8 }, () => {
+    // Turned about its own axis, which looks out of the wall.
+    b.k.push(0, 0, 0, 0, 0, Math.PI / 2);
     b.g.use('steelDark').tint(0.2).lathe([0.2, 0, 0.235, 0.01, 0.235, 0.05, 0.215, 0.06, 0.205, 0.045], 0, 0, 0, 20, false);
-    b.g.use('paintWhite').tint(0.92).cyl(0, 0, 0, 0, 0, 0.045, 0.21, 0.21, 20);
+    b.k.pop();
+    b.g.use('plaster').tint(0.92).cyl(0, 0, 0, 0, 0, 0.045, 0.21, 0.21, 20);
     b.g.use('steelDark').tint(0.2).box(0, 0.08, 0.048, 0.008, 0.08, 0.002, FACE.pz);
     b.g.box(0.03, -0.04, 0.048, 0.01, 0.05, 0.002, FACE.pz);
     for (let i = 0; i < 12; i++) {
@@ -539,20 +546,12 @@ export function reception(b: Builder, x: number, y: number, z: number, yaw: numb
   });
 }
 
-/** A low turnstile: a post and an arm. No collider: the gate is for show and the nav must pass. */
-export function turnstile(b: Builder, x: number, y: number, z: number, yaw: number): void {
-  at(b, x, y, z, yaw, () => {
-    part(b, 'steel', [0.7, 0.72, 0.76], -0.12, 0, -0.5, 0.12, 0.95, 0.5, false, 0.03);
-    part(b, 'steel', [0.7, 0.72, 0.76], 0.12, 0.85, -0.03, 0.62, 0.89, 0.03, false, 0.01);
-  });
-}
-
 /** A tall fridge or a stationery locker, its door on local +z. */
 export function tall(b: Builder, x: number, y: number, z: number, yaw: number, w: number, h: number, tint: Rgb): void {
   item(b, x, y, z, yaw, () => {
-    const box = carcass(b, { stuff: 'metal', hp: 420, solid: true }, 'paintWhite', tint, -w / 2, 0, 0, w / 2, h, 0.66, 4);
+    const box = carcass(b, { stuff: 'metal', hp: 420, solid: true }, 'plaster', tint, -w / 2, 0, 0, w / 2, h, 0.66, 4);
     for (const [y0, y1] of [[0.05, h * 0.66], [h * 0.66 + 0.01, h - 0.01]] as const) P(b, { stuff: 'metal', hp: 110, on: [box], opens: 0.09, solid: true }, () => {
-      part(b, 'paintWhite', tint, -w / 2, y0, 0.66, w / 2, y1, 0.7, false, 0.02);
+      part(b, 'plaster', tint, -w / 2, y0, 0.66, w / 2, y1, 0.7, false, 0.02);
       const v = (y0 + y1) / 2;
       part(b, 'steelDark', DARK, w / 2 - 0.11, v - 0.13, 0.722, w / 2 - 0.085, v + 0.13, 0.742, false, 0.008);
       for (const e of [-0.12, 0.1]) part(b, 'steelDark', DARK, w / 2 - 0.107, v + e, 0.695, w / 2 - 0.09, v + e + 0.02, 0.73, false, 0);
@@ -561,13 +560,3 @@ export function tall(b: Builder, x: number, y: number, z: number, yaw: number, w
   });
 }
 
-/** A rooftop AC unit: fans on its top, louvres on its sides. Solid: it is a ledge. */
-export function acUnit(b: Builder, x: number, y: number, z: number, yaw: number, w = 2.2, h = 2.2, d = 1.8): void {
-  at(b, x, y, z, yaw, () => b.k.unit('hull', () => {
-    part(b, 'panel', [0.66, 0.68, 0.7], -w / 2, 0, -d / 2, w / 2, h, d / 2, true, 0.05);
-    const g = b.g.use('steelDark').tint(0.3);
-    for (const s of [-1, 1]) g.cyl(s * w / 4, h, 0, s * w / 4, h + 0.03, 0, Math.min(w / 4, d / 2) - 0.08, Math.min(w / 4, d / 2) - 0.08, 14);
-    for (let i = 1; i < 8; i++) g.box(-w / 2 + (w * i) / 8, h * 0.5, d / 2 + 0.01, 0.03, h * 0.35, 0.01, FACE.pz);
-    g.tint(1);
-  }, [new THREE.Vector3(x, y - 0.1, z)]));
-}

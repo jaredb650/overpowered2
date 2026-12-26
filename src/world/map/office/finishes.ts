@@ -84,9 +84,8 @@ export function wayfinding(b: Builder): void {
   g.box(-1, 8.385, -12, 2.85, 0.012, 5.85, FACE.ny);
   g.box(0.63, 3.985, -12, 1.22, 0.012, 5.85, FACE.ny);
   // The step lights along the tiled side.
-  for (let i = 0; i < 9; i += 2) {
-    const t = (i + 0.5) / 9;
-    b.k.light(-3.3, LV.f2 * t + 0.62, -7.5 - 7.5 * t, 0xffb258, 9, 3);
+  for (const t of [1 / 6, 1 / 2, 5 / 6]) {
+    b.k.light(-3.3, LV.f2 * t + 0.62, -7.5 - 7.5 * t, 0xffb258, 14, 4);
   }
   g.tint(1);
   for (const floor of [0, LV.f2]) {
@@ -106,7 +105,7 @@ export function wayfinding(b: Builder): void {
     }
     // A large floor number on the wall visible across the stairwell.
     g.use('plaster').tint(...accent).box(-0.95, floor + 2, -17.655, 2.7, 1.94, 0.044, FACE.pz);
-    g.use('paintWhite').tint(1, 0.87, 0.62);
+    g.use('plaster').tint(0.93, 0.86, 0.68);
     if (!floor) {
       g.box(-0.9, 2, -17.59, 0.18, 1.12, 0.012);
       g.box(-1.28, 2.96, -17.59, 0.2, 0.16, 0.012);

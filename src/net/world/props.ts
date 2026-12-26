@@ -19,7 +19,7 @@
  */
 import * as THREE from 'three';
 import type { GlassMark, GlassUpdate } from '../../world/glassPane';
-import type { PropLink, PropState } from '../../world/breakables';
+import type { PropLink, PropSet, PropState } from '../../world/breakables';
 import type { DoorState } from '../../world/map/office/doors';
 import type { Objects } from '../../world/objects';
 import type { WorldContext, WorldModule } from './context';
@@ -28,23 +28,25 @@ import type { Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
 
 /**
- * Guest to host: `hit` (set 'x' explosive, 'b' prop, 'c' parked car or 't' street tree, by `id`), `blast`, `bump` (movement), `pane` (structural glass), `ask`.
+ * Guest to host: `hit` (set 'x' explosive, 'b' prop, 'c' parked car, 't' street tree or 'g' window cleaners' cradle, by `id`), `blast`, `bump` (movement), `pane` (structural glass), `ask`.
  * The host sends structural glass breaks by cluster and node key, grouped in `panes`.
  * Host to guests: `break` (`f`: parts of the furniture that came away, a number and a mode in one, world/furniture.ts), `restore` (explosive `id` is back), `knock` (chair `id` thrown at `v`), `rest` (chair `id` lies at
  * `p`, turned `q`), `state` (`x`: explosives gone, `b`: props broken, `chairs`: moved chairs), `clock` (`now`: the host's world
- * clock in seconds, `reactor`: its state), `car` (`cars`: parked cars as they are now), `tree` (`trees`: street trees as they are now), `rebuild` (restore all Badlands structures).
+ * clock in seconds, `reactor`: its state), `car` (`cars`: parked cars as they are now), `cradle` (`cradles`: the same for the cradles), `tree` (`trees`: street trees as they are now), `rebuild` (restore all Badlands structures).
  */
 export type PropEvent = {
-  t: 'prop'; op: 'door' | 'face' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild' | 'car' | 'tree';
+  t: 'prop'; op: 'door' | 'face' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild' | 'car' | 'tree' | 'cradle';
   /** Parked cars that changed, or in a `state` all that have (world/cars.ts `row`). */
   cars?: number[][];
+  /** Window cleaners' cradles, as the cars (world/cradles.ts `row`). */
+  cradles?: number[][];
   face?: [number, string][];
   pane?: string; panes?: string[]; holes?: GlassUpdate[];
   side?: number; doors?: DoorState[]; rush?: boolean; moving?: number[];
   now?: number; reactor?: string;
   /** Street trees as the host has them, a row of numbers each (world/trees.ts `row`). */
   trees?: number[][];
-  set?: 'x' | 'b' | 'f' | 'c' | 't'; id?: number; amount?: number; source?: string; at?: Vec; r?: number; v?: Vec; p?: Vec; q?: number[];
+  set?: PropSet; id?: number; amount?: number; source?: string; at?: Vec; r?: number; v?: Vec; p?: Vec; q?: number[];
   f?: number[];
   x?: number[]; b?: number[]; chairs?: [number, number[], number[]][];
 };
@@ -88,6 +90,10 @@ const nums = (list: unknown, n: number): list is number[] => Array.isArray(list)
 const cars = (rows: unknown): number[][] =>
   (Array.isArray(rows) && rows.length <= 256 ? rows.filter(r => nums(r, 17) && r.slice(0, 10).every(n => Number.isInteger(n) && n >= 0)) : []);
 
+/** Rows of world/cradles.ts. */
+const cradles = (rows: unknown): number[][] =>
+  (Array.isArray(rows) && rows.length <= 64 ? rows.filter(r => nums(r, 12) && r.slice(0, 5).every(n => Number.isInteger(n) && n >= 0)) : []);
+
 function glassUpdates(rows: unknown): GlassUpdate[] {
   if (!Array.isArray(rows) || rows.length > LIST) return [];
   return rows.filter(row => Array.isArray(row) && row.length === 2 && nums(row[1], 4)
@@ -99,9 +105,10 @@ export class Props implements WorldModule, PropLink {
   readonly stats = { hits: 0, blasts: 0, breaks: 0, got: 0, guesses: 0, asks: 0, refused: 0, states: 0 };
   /** Guest: true while a world blast is being felt, so the player takes its damage (`CoopWorld.allowsLocalDamage`). */
   feeling = false;
+  get remotes(): PropLink['remotes'] { return this.w.session.remotes; }
   private objects: Objects | null = null;
   /** Guest: this frame's hits, added up per target and gun. */
-  private readonly outbox = new Map<string, { set: 'x' | 'b' | 'f' | 'c' | 't'; id: number; amount: number; source: string }>();
+  private readonly outbox = new Map<string, { set: PropSet; id: number; amount: number; source: string }>();
   /** Guest: what this game broke ahead of the host's word, and when. */
   private readonly guesses = new Map<string, number>();
   private readonly felt: Felt[] = [];
@@ -178,7 +185,7 @@ export class Props implements WorldModule, PropLink {
     this.tell({ t: 'prop', op: 'pane', holes: [[id, mark]] });
   }
 
-  hit(set: 'x' | 'b' | 'f' | 'c' | 't', id: number, amount: number, source: string, at?: THREE.Vector3): void {
+  hit(set: PropSet, id: number, amount: number, source: string, at?: THREE.Vector3): void {
     // Do not sum spatially distinct glass hits into a single heavy hit.
     if (at && this.w.ready) {
       this.stats.hits++;
@@ -221,6 +228,8 @@ export class Props implements WorldModule, PropLink {
   }
 
   cars(rows: number[][]): void { this.tell({ t: 'prop', op: 'car', cars: rows }); }
+
+  cradles(rows: number[][]): void { this.tell({ t: 'prop', op: 'cradle', cradles: rows }); }
 
   parted(code: number): void {
     this.stats.breaks++;
@@ -337,7 +346,7 @@ export class Props implements WorldModule, PropLink {
     const props: PropState = o.props.state();
     this.stats.states++;
     const holes = [...o.props.glassHoles(), ...(o.destruction?.glassHoles() ?? [])];
-    this.tell({ t: 'prop', op: 'state', holes, x: o.deadExplosives(), b: props.dead, f: props.parts, trees: o.props.trees.state(), chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()), cars: o.cars?.state() }, id);
+    this.tell({ t: 'prop', op: 'state', holes, x: o.deadExplosives(), b: props.dead, f: props.parts, trees: o.props.trees.state(), chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()), cars: o.cars?.state(), cradles: o.cradles?.state() }, id);
     // The first of these clears what the guest had, the rest add to it.
     const face = o.facing.state();
     for (let i = 0; i === 0 || i < face.length; i += FACES) this.tell({ t: 'prop', op: 'face', face: face.slice(i, i + FACES), now: i }, id);
@@ -398,7 +407,7 @@ export class Props implements WorldModule, PropLink {
       o.doors.hostRequest(value.id!, value.side!, this.spot.set(...value.at), body, amount, source);
     } else if (value.op === 'hit') {
       const id = value.id;
-      const at = !Number.isInteger(id) ? undefined : value.set === 'x' ? o.explosives[id!]?.pos : value.set === 'b' ? o.props.props[id!]?.p : value.set === 'f' ? o.props.parts.parts[id!]?.c : value.set === 'c' ? o.cars.cars[id!]?.pos : value.set === 't' ? o.props.trees.trees[id!]?.boughs[0]?.at : undefined;
+      const at = !Number.isInteger(id) ? undefined : value.set === 'x' ? o.explosives[id!]?.pos : value.set === 'b' ? o.props.props[id!]?.p : value.set === 'f' ? o.props.parts.parts[id!]?.c : value.set === 'c' ? o.cars.cars[id!]?.pos : value.set === 't' ? o.props.trees.trees[id!]?.boughs[0]?.at : value.set === 'g' ? o.cradles.at(id!) : undefined;
       if (!at || at.distanceTo(body) > REACH || ++allowance.hits > HITS_PER_SECOND) return void this.stats.refused++;
       this.stats.got++;
       const contact = validVec(value.at) ? this.spot.set(...value.at) : undefined;
@@ -463,6 +472,9 @@ export class Props implements WorldModule, PropLink {
       case 'car':
         for (const row of cars(value.cars)) o.cars.adopt(row);
         return;
+      case 'cradle':
+        for (const row of cradles(value.cradles)) o.cradles.adopt(row);
+        return;
       case 'tree': for (const row of rows(value.trees)) o.props.trees.adopt(row, false); return;
       case 'restore': if (id >= 0) o.restoreById(id); return;
       case 'knock': {
@@ -493,6 +505,7 @@ export class Props implements WorldModule, PropLink {
         this.guesses.clear();
         o.adoptExplosives(x);
         o.cars?.adoptAll(cars(value.cars));
+        o.cradles?.adoptAll(cradles(value.cradles));
         const holes = new Map(glassUpdates(value.holes));
         if (validPanes(value.panes)) o.destruction?.adoptPanes(value.panes, true, holes);
         o.props.adopt({ dead: b, chairs, moving: ints(value.moving) ?? [], parts: ints(value.f) ?? [] }, holes);

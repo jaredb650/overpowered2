@@ -220,22 +220,24 @@ export class Builder {
     const alongX = w.axis === 'x';
     const y0 = h.y0 ?? w.y0, y1 = Math.min(h.y1, w.y1);
     const a = h.at - h.w / 2, b = h.at + h.w / 2, d = t + 0.04;
-    const put = (u: number, y: number, hu: number, hy: number, hd: number, mat: Mat, tint: Rgb = [1, 1, 1]) => {
+    // `run`: which way a bar goes whose ends are out of sight in the wall, the floor or another bar.
+    const put = (u: number, y: number, hu: number, hy: number, hd: number, mat: Mat, tint: Rgb = [1, 1, 1], run?: 'up' | 'along') => {
       this.g.use(mat).tint(tint[0], tint[1], tint[2]);
-      if (alongX) this.g.bevel(u, y, w.at, hu, hy, hd, 0.015);
-      else this.g.bevel(w.at, y, u, hd, hy, hu, 0.015);
+      const open = run && (run === 'up' ? 1 : alongX ? 0 : 2);
+      if (alongX) this.g.bevel(u, y, w.at, hu, hy, hd, 0.015, open);
+      else this.g.bevel(w.at, y, u, hd, hy, hu, 0.015, open);
       this.g.tint(1);
     };
     const trim: Rgb = h.kind === 'door' ? [0.26, 0.28, 0.32] : [0.5, 0.54, 0.6];
     if (y1 - y0 > 0.2) {
-      put(a + 0.04, (y0 + y1) / 2, 0.04, (y1 - y0) / 2, d, 'steelDark', trim);
-      put(b - 0.04, (y0 + y1) / 2, 0.04, (y1 - y0) / 2, d, 'steelDark', trim);
-      if (y1 < w.y1 - 0.01) put(h.at, y1 - 0.04, h.w / 2, 0.04, d, 'steelDark', trim);
+      const head = y1 < w.y1 - 0.01;
+      for (const u of [a + 0.04, b - 0.04]) put(u, (y0 + y1) / 2, 0.04, (y1 - y0) / 2, d, 'steelDark', trim, head ? 'up' : undefined);
+      if (head) put(h.at, y1 - 0.04, h.w / 2, 0.04, d, 'steelDark', trim, 'along');
     }
     if (h.kind === 'pane') {
       put(h.at, y0 + 0.03, h.w / 2 + 0.02, 0.03, d + 0.05, 'steelDark', trim);
       const split = paneSplit(h);
-      for (let i = 1; i < split.length; i++) put(split[i]![0], (y0 + y1) / 2, 0.035, (y1 - y0) / 2, t * 0.6, 'steelDark', trim);
+      for (let i = 1; i < split.length; i++) put(split[i]![0], (y0 + y1) / 2, 0.035, (y1 - y0) / 2, t * 0.6, 'steelDark', trim, 'up');
       return;
     }
     if (h.kind === 'bay') {
@@ -258,38 +260,6 @@ export class Builder {
         if (alongX) g.bevel(h.at, y1 + 0.19, off, hu, hy, hd, 0.015);
         else g.bevel(off, y1 + 0.19, h.at, hd, hy, hu, 0.015);
       }
-      g.tint(1);
-    }
-  }
-
-  /** Stairs on a solid wedge: treads to look at, one plane to run on, nothing to crawl under. A to B, rising. */
-  stairs(ax: number, az: number, y0: number, bx: number, bz: number, y1: number, w: number, mat: Mat = 'concrete', tint: Rgb = [0.8, 0.8, 0.82]): void {
-    const k = this.k, g = this.g;
-    const rise = y1 - y0, run = Math.hypot(bx - ax, bz - az);
-    const steps = Math.max(2, Math.round(Math.abs(rise) / 0.25));
-    k.push(ax, y0, az, Math.atan2(-(bz - az), bx - ax));
-    const sr = run / steps, sh = rise / steps;
-    for (let i = 0; i < steps; i++) {
-      const s = 0.9 + k.rng() * 0.12;
-      g.use(mat).tint(tint[0] * s, tint[1] * s, tint[2] * s);
-      g.box((i + 0.5) * sr, (i + 1) * sh - 0.04, 0, sr / 2 + 0.02, 0.04, w / 2, FACE.py | FACE.nx | FACE.px);
-      g.box(i * sr + 0.015, (i + 1) * sh - sh / 2, 0, 0.015, Math.abs(sh) / 2, w / 2 - 0.02, FACE.nx);
-      g.use('hazard').tint(1).box((i + 1) * sr - 0.05, (i + 1) * sh + 0.001, 0, 0.04, 0.001, w / 2 - 0.05, FACE.py);
-    }
-    g.tint(1);
-    k.pop();
-    k.along(ax, y0, az, bx, y1, bz, len => {
-      const deep = Math.abs(rise) + 0.6;
-      k.structure('stair', () => k.collide(len / 2, -deep / 2, 0, len / 2, deep / 2, w / 2, 'concrete'));
-    });
-    // Solid sides down to the lower floor, so the wedge reads as concrete and not as a hovering plank.
-    const nx = -(bz - az) / run, nz = (bx - ax) / run;
-    for (const s of [1, -1]) {
-      const ox = (nx * w * s) / 2, oz = (nz * w * s) / 2;
-      const x0 = ax + ox, z0 = az + oz, x1 = bx + ox, z1 = bz + oz;
-      g.use('concrete').tint(0.66);
-      if (s > 0) g.tri(x0, y0, z0, x1, y0, z1, x1, y1, z1);
-      else g.tri(x1, y0, z1, x0, y0, z0, x1, y1, z1);
       g.tint(1);
     }
   }

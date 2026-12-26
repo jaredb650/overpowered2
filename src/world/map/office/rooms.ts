@@ -10,9 +10,13 @@ import { binders, bookcase, bottle, deskLamp, paperStack, pigeonholes, tube } fr
 import { authorFacings } from './facings';
 import { lobbyDetails, wayfinding } from './finishes';
 import { Builder, paneSplit } from './build';
-import { acUnit, blind, cabinets, ceiling, clock, counter, loose, panel, pod, reception, roundTable, shelves, sofa, sprinkler, table, tall, turnstile } from './props';
-import { indoorSigns, print } from './signage';
-import { CEIL, LV, OUTER, ROOMS, T_OUT, type Rgb, type Room } from './plan';
+import { beamSeats, coatStand, credenza, picture, rug } from './comforts';
+import { acUnit, dish, duct, vent } from './fixtures';
+import { securityLine } from './gates';
+import { blind, cabinets, ceiling, clock, counter, loose, panel, pod, reception, roundTable, shelves, sofa, sprinkler, table, tall } from './props';
+import { indoorSigns, plate, poster, print } from './signage';
+import { cartons, guillotine, pedalBin, reams, recycling, sorter, stock } from './stationery';
+import { B, CEIL, LV, OUTER, ROOMS, SKIN, T_OUT, TOWER, type Rgb, type Room } from './plan';
 
 const N = 0, S = Math.PI, E = Math.PI / 2, W = -Math.PI / 2;
 const NO_CEILING = /stair|lift|server/;
@@ -142,15 +146,30 @@ function server(b: Builder, s: MapSpec): void {
   g.tint(1);
 }
 
+/** The copy room and, over it, the print room: machines and paper round the walls, and the floor between the three doors left clear. */
 function copy(b: Builder, s: MapSpec, y: number): void {
   s.breakable('copier', -12.6, y, -17.1, N);
   s.breakable('copier', -5.6, y, -17.1, N);
   if (y > 0) s.breakable('copier', -12.6, y, -8.8, E);
-  shelves(b, -4.2, y, -12, W, 3, 2.1);
+  shelves(b, -4.2, y, -12.75, W, 1.5, 2.1, 0.45, 3);
   table(b, -8.5, y, -11.5, E, 2.4, 1);
-  for (const [x, z] of [[-6.6, -7.2], [-13.4, -7.2]] as const) b.box('plaster', [0.2, 0.36, 0.6], x - 0.3, y, z - 0.3, x + 0.3, y + 0.7, z + 0.3, 0.03);
+  recycling(b, -6.45, y, -6.43, S, y > 0 ? ['paper', 'other'] : ['paper', 'secret']);
+  recycling(b, -13.25, y, -6.43, S, y > 0 ? ['paper', 'secret'] : ['paper', 'other', 'paper']);
+  cartons(b, -11.55, y, -17.4, N, 3);
+  cartons(b, -7.05, y, -17.45, N, y > 0 ? 2 : 3);
+  // The table where things are cut, stapled and put down for good.
+  guillotine(b, -8.5, y + 0.77, -12.15, E);
+  reams(b, -8.62, y + 0.77, -10.62, 0.3, 3);
+  reams(b, -8.28, y + 0.77, -10.75, -0.2, 1);
+  paperStack(b, -8.4, y + 0.75, -11.35, 0.4, 0.14);
   s.breakable('extinguisher', -4.35, y + 1, -7.4, W);
   whiteboard(b, -4.19, y + 1.8, -9, W);
+  stock(b, -13.8, y, -15.05, E, 2.2);
+  if (y > 0) sorter(b, -4.2, y, -11.55, W); else {
+    stock(b, -4.2, y, -11.2, W, 1.5);
+    sorter(b, -13.8, y, -8.9, E);
+  }
+  poster(b, -4.155, y + 1.75, y > 0 ? -16.6 : -15.4, W, y > 0 ? 'poster-breakages' : 'poster-triplicate');
 }
 
 function supply(b: Builder): void {
@@ -185,6 +204,8 @@ function breakRoom(b: Builder, s: MapSpec): void {
   s.breakable('microwave', -26.4, 0.92, -1.5, N);
   s.breakable('microwave', -16, 0.92, -1.5, N);
   tall(b, -14.6, 0, 0.6, W, 0.9, 2, [0.86, 0.86, 0.84]);
+  pedalBin(b, -22, 0, -1.6, N);
+  pedalBin(b, -14.4, 0, -0.35, W);
   s.breakable('vending', -14.62, 0, 6.6, W);
   s.breakable('vending', -14.62, 0, 9.4, W);
   b.k.light(-15.9, 2, 8, 0xbfd2ff, 14, 7);
@@ -213,11 +234,17 @@ function records(b: Builder, s: MapSpec): void {
   table(b, -9, 0, 3, N, 2.2, 1);
   s.breakable('chair', -9.6, 0, 3.9, S);
   s.breakable('monitor', -9, 0.77, 2.8, N);
+  binders(b, -8.2, 0.77, 2.8, N, 4);
+  deskLamp(b, -9.75, 0.77, 2.75, 0.4);
+  cartons(b, -4.5, 0, 0.4, W, 3);
   for (const [x, z, h] of [[-13.5, 0.2, 0.9], [-13.45, 0.8, 0.6], [-13.5, 5.2, 1], [-4.5, 5.4, 0.8], [-4.5, 6, 1.05], [-4.9, 5.7, 0.4]] as const) paperStack(b, x, 0, z, 0.08, h);
 }
 
 function waiting(b: Builder, s: MapSpec): void {
-  for (const z of [10.6, 15.8]) for (let x = -12.6; x <= -5.4; x += 0.8) s.breakable('chair', x, 0, z, S + b.k.rand(-0.08, 0.08));
+  // The dice of the twenty chairs that stood here are still thrown: what is placed after them stays where it is.
+  for (let i = 0; i < 20; i++) b.k.rand(-0.08, 0.08);
+  // In two halves, for the way through the middle; the doors' own way across lies between the rows.
+  for (const z of [10.85, 16.05]) for (const x of [-11.6, -6.4]) beamSeats(b, x, 0, z, S, 4, z < 12 ? [0.09, 0.24, 0.24] : [0.42, 0.2, 0.07]);
   s.breakable('plant', -13.3, 0, 17.3, N);
   s.breakable('plant', -4.7, 0, 8.8, N);
   table(b, -9, 0, 8.65, N, 1.6, 0.6, [0.3, 0.3, 0.32]);
@@ -232,7 +259,7 @@ function lobby(b: Builder, s: MapSpec): void {
   for (const [x, z, yaw, h] of [[-3.5, -0.75, 0.1, 0.92], [-3.45, -1.3, -0.1, 0.7], [-3.05, -1.05, 0.25, 0.5], [13.5, 1.5, 0.1, 0.95], [13.45, 0.95, -0.12, 0.75], [13.5, 0.35, 0.06, 1.05], [13.1, 1.2, 0.3, 0.42], [13.45, -0.3, 0.1, 0.6]] as const) paperStack(b, x, 0, z, yaw, h * 1.25, 1.4);
   paperStack(b, 6.9, 1.14, 5.3, 1.5, 0.46, 1.15);
   paperStack(b, 6.32, 1.14, 5.31, 1.62, 0.38, 1.15);
-  for (const x of [-1.5, 1, 9, 11.5]) turnstile(b, x, 0, 1, E);
+  for (const s of [-1, 1]) securityLine(b, s);
   for (const x of [0, 10]) {
     b.k.structure('column', () => b.box('plaster', [0.72, 0.74, 0.78], x - 0.45, 0, 11.55, x + 0.45, CEIL.g, 12.45, 0.04));
 
@@ -242,7 +269,7 @@ function lobby(b: Builder, s: MapSpec): void {
   sofa(b, -3.8, 0, 8, E, 2.6, [0.2, 0.36, 0.42]);
   sofa(b, 13.8, 0, 10, W, 2.6, [0.2, 0.36, 0.42]);
   for (const [x, z] of [[-3.3, 15.3], [13.3, 17.3], [-3.3, -1.3], [13.3, -1.3]] as const) s.breakable('plant', x, 0, z, N);
-  s.breakable('cooler', 13.4, 0, 3.2, W);
+  s.breakable('cooler', 13.4, 0, 2.3, W);
 }
 
 /** What four clerks keep on a pod's desks: binders by the divider, a lamp, more forms. Never the same twice in a row. */
@@ -259,7 +286,7 @@ function clutter(b: Builder, x: number, y: number, z: number): void {
 
 function cubicles(b: Builder, s: MapSpec): void {
   for (const x of [18, 24.2]) for (const z of [-12.5, 2.5, 12]) { pod(b, x, 0, z); clutter(b, x, 0, z); }
-  s.breakable('copier', 24, 0, -4.6, E);
+  s.breakable('copier', 27.05, 0, -7.6, W);
   cabinets(b, 18, 0, -17.68, N, 6);
   cabinets(b, 24.5, 0, -17.68, N, 5);
   s.breakable('cooler', 27.3, 0, 4.6, W);
@@ -274,23 +301,26 @@ function cubicles(b: Builder, s: MapSpec): void {
 
 function director(b: Builder, s: MapSpec): void {
   const y = LV.f2;
-  b.finish('weave', [0.36, 0.38, 0.33], { x0: -24, z0: -15.5, x1: -18, z1: -10.5 }, y + 0.012);
-  for (const [cx, cz, hx, hz] of [[-21, -15.4, 3, 0.03], [-21, -10.6, 3, 0.03], [-23.9, -13, 0.03, 2.5], [-18.1, -13, 0.03, 2.5]] as const)
-    b.g.use('rubber').tint(0.6).box(cx, y + 0.014, cz, hx, 0.001, hz, FACE.py);
-  b.g.tint(1);
+  rug(b, -24, -15.5, -18, -10.5, y, [0.07, 0.17, 0.12]);
   deskLamp(b, -22.05, y + 0.77, -13.65, 0.5);
   deskLamp(b, -19.95, y + 0.77, -13.65, -0.5);
   binders(b, -20.45, y + 0.77, -13.75, N, 3, [0.3, 0.05, 0.045]);
   paperStack(b, -22.05, y + 0.75, -13.15, 0.2, 0.2);
   for (const x of [-22, -20]) b.k.light(x, y + 1.05, -13.1, 0xffbe74, 28, 4.2);
   table(b, -21, y, -13.4, N, 2.6, 1.1, [0.36, 0.19, 0.1]);
+  // The wall he looks at has the charter on it, over a sideboard; a corner to be told things in.
+  credenza(b, -14.18, y, -15.05, W, [0.2, 0.1, 0.055]);
+  picture(b, -14.16, y + 1.85, -15.05, W, 'charter', 1.25);
+  picture(b, -27.68, y + 1.95, -8.4, E, 'picture-office', 1.5);
+  roundTable(b, -25.4, y, -8.6);
+  for (const [x, z, a] of [[-26.3, -8.6, E], [-24.6, -8.3, W]] as const) s.breakable('chair', x, y, z, a);
+  coatStand(b, -14.75, y, -6.7);
   s.breakable('monitor', -21.4, y + 0.77, -13.6, S);
   s.breakable('chair', -21, y, -14.5, N);
   for (const x of [-22, -20]) s.breakable('chair', x, y, -12, S);
   for (const x of [-25.6, -23.4, -18.6, -16.4]) bookcase(b, x, y, -17.68, N, 2.1, 2.4);
   sofa(b, -14.4, y, -8.5, W, 2.6, [0.3, 0.12, 0.12]);
   for (const [x, z] of [[-27.2, -7], [-15, -17], [-27.2, -16.8]] as const) s.breakable('plant', x, y, z, N);
-  panel(b, -14.18, y + 2, -15, W, 1.2, 1.6, [0.4, 0.1, 0.12]);
   clock(b, -21, y + 3, -17.7, N);
 }
 
@@ -300,6 +330,10 @@ function it(b: Builder, s: MapSpec): void {
   table(b, 13.29, y, -8.45, W, 3.1, 0.9, [0.4, 0.42, 0.46]);
   for (const z of [-9.4, -8.45, -7.5]) s.breakable('monitor', 13.5, y + 0.77, z, W);
   for (const z of [-9.25, -7.65]) s.breakable('chair', 12.3, y, z, E);
+  // Under the bench and on it: what came in to be mended, and the forms that came with it.
+  cartons(b, 13.45, y, -6.6, W, 2);
+  binders(b, 13.62, y + 0.77, -8.92, W, 4, [0.06, 0.13, 0.1]);
+  paperStack(b, 13.2, y + 0.75, -7.98, 0.2, 0.22);
 }
 
 function exec(b: Builder, s: MapSpec): void {
@@ -312,6 +346,11 @@ function exec(b: Builder, s: MapSpec): void {
   deskLamp(b, -21.8, y + 0.77, 3.4, 0.4);
   binders(b, -20.3, y + 0.77, 3.35, N, 4, [0.06, 0.13, 0.1]);
   sofa(b, -14.4, y, 0.2, W, 2, [0.28, 0.24, 0.2]);
+  rug(b, -23.4, 1.2, -18.6, 6, y, [0.1, 0.17, 0.2]);
+  credenza(b, -25.2, y, -1.82, N, [0.2, 0.1, 0.06]);
+  picture(b, -25.2, y + 1.8, -1.84, N, 'chart-staff', 1.25, [0.09, 0.06, 0.045]);
+  roundTable(b, -16.7, y, 5.7);
+  for (const [x, z, a] of [[-17.6, 5.9, E], [-15.8, 5.6, W]] as const) s.breakable('chair', x, y, z, a);
   s.breakable('plant', -27.2, y, -1.2, N);
   // The second office through the suite door.
   table(b, -20, y, 14.4, S, 2.2, 1, [0.4, 0.26, 0.16]);
@@ -319,6 +358,12 @@ function exec(b: Builder, s: MapSpec): void {
   s.breakable('monitor', -20, y + 0.77, 14.6, N);
   s.breakable('chair', -20, y, 15.5, S);
   sofa(b, -16.8, y, 8.18, N, 2.4, [0.2, 0.2, 0.24]);
+  rug(b, -22.5, 12, -17.5, 16.6, y, [0.2, 0.075, 0.06]);
+  credenza(b, -25.2, y, 8.18, N, [0.3, 0.18, 0.1]);
+  picture(b, -25.2, y + 1.85, 8.16, N, 'picture-office', 1.5);
+  picture(b, -16.8, y + 1.8, 8.16, N, 'charter');
+  coatStand(b, -23.2, y, 8.75);
+  binders(b, -25.9, y + 0.77, 8.42, N, 4, [0.3, 0.06, 0.05]);
   for (const [x, z] of [[-27.2, 17.2], [-14.8, 17.2]] as const) s.breakable('plant', x, y, z, N);
   s.breakable('extinguisher', -14.35, y + 1, 10.2, W);
 }
@@ -353,7 +398,7 @@ function openOffice(b: Builder, s: MapSpec): void {
   for (const x of [1, 8, 15, 22]) for (const z of [3.5, 12.5]) { pod(b, x, y, z); clutter(b, x, y, z); }
   pod(b, 20.5, y, -10);
   clutter(b, 20.5, y, -10);
-  s.breakable('copier', 25.6, y, -4.6, W);
+  s.breakable('copier', 27.05, y, -6.9, W);
   s.breakable('copier', -3.2, y, 8, E);
   s.breakable('cooler', 27.3, y, 0.5, W);
   s.breakable('cooler', 14.6, y, -16.8, E);
@@ -376,33 +421,35 @@ function roof(b: Builder, s: MapSpec): void {
   }
   // Vents and a run of duct.
   const g = b.g;
-  for (const [x, z] of [[2, 2], [10, -2], [-4, -2], [22, 14], [-24, 14]] as const) {
-    g.use('steel').tint(0.62).cyl(x, y, z, x, y + 1.1, z, 0.3, 0.3, 10);
-    g.use('steelDark').tint(0.5).cyl(x, y + 1.1, z, x, y + 1.35, z, 0.45, 0.2, 10);
-  }
-  g.tint(1);
-  b.k.beam(-12, y + 0.5, 2, 4, y + 0.5, 2, 0.35, 0.3, 'steel', false);
-  b.box('steel', [0.6, 0.62, 0.66], -12, y, 1.65, 4, y + 0.8, 2.35, 0.04);
+  for (const [x, z] of [[2, -1.2], [10, -2], [-4, -2], [22, 14], [-24, 14]] as const) vent(b, x, y, z);
+  // It feeds the unit it runs through.
+  duct(b, -12, 4, y, 2, [-11.02, -9.02]);
   // A dish and a mast with a red light on the lift's machine room.
   g.use('steelDark').cyl(4, 12.3, -16, 4, 15.5, -16, 0.06, 0.04, 6);
   g.use('emissiveRed').box(4, 15.6, -16, 0.08, 0.08, 0.08);
-  g.use('paintWhite').tint(0.8).lathe([0, 0, 0.9, 0.25, 1.05, 0.4], 26, y + 1.2, 14, 16, true);
-  g.use('steelDark').cyl(26, y, 14, 26, y + 1.2, 14, 0.08, 0.08, 6);
   g.tint(1);
-  s.breakable('gasline', 25, y, 17.4, S);
-  s.breakable('gasline', 22, y, 17.4, S);
+  dish(b, 26, y, 14, 0.5);
+  // The tower's gas comes up through the roof and in at its east wall.
+  for (const z of [-14.6, -10.2]) gasRiser(b, s, TOWER.x1, y, z, E);
 }
 
 // -------------------------------------------------------------------------------------------------
 // Outside: the props that break
 // -------------------------------------------------------------------------------------------------
 
-function outsideBreakables(s: MapSpec): void {
+/** A gas riser with its warning beside it. (x, z) is on the wall it goes into. */
+function gasRiser(b: Builder, s: MapSpec, x: number, y: number, z: number, yaw: number): void {
+  const nx = Math.sin(yaw), nz = Math.cos(yaw), out = SKIN + 0.26;
+  s.breakable('gasline', x + nx * out, y, z + nz * out, yaw);
+  plate(b, x + nz * 0.42, y + 1.62, z - nx * 0.42, yaw, 'gas', { edge: [0.12, 0.14, 0.15] });
+}
+
+function outsideBreakables(b: Builder, s: MapSpec): void {
   // The generator in its pen, beside the fuel tank.
   s.breakable('generator', -41, 0.25, -10, E);
-  // The gas line up the yard face of the building and along the alley: valves that set each other off.
-  for (const z of [-15, -9, -3, 3]) s.breakable('gasline', -28.4, 0, z, W);
-  for (const x of [-14, -6, 18, 24]) s.breakable('gasline', x, 0, -18.4, S);
+  // The gas line up the yard face of the building, clear of the scaffold's tubes and sheets, and along the alley: valves that set each other off.
+  for (const z of [-15, -11, -7, -3]) gasRiser(b, s, B.x0 - T_OUT / 2, 0, z, W);
+  for (const x of [-14, -6, 18, 24]) gasRiser(b, s, x, 0, B.z0 - T_OUT / 2, S);
   // A vending machine and planters by the plaza doors.
   s.breakable('vending', 27, 0, 19, N);
   for (const [x, z] of [[-4.6, 19.6], [13.3, 19.9]] as const) s.breakable('plant', x, x > 0 ? 0.9 : 0, z, N);
@@ -434,7 +481,7 @@ export function authorRooms(k: Kit, spec: MapSpec): void {
   meeting(b, spec, 13);
   openOffice(b, spec);
   roof(b, spec);
-  outsideBreakables(spec);
+  outsideBreakables(b, spec);
   indoorSigns(b);
   authorFacings(spec);
 }

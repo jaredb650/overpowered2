@@ -9,7 +9,7 @@ const SCENES = {
   break: { at: [-22, 0, 16.5], look: [-17.5, 1.1, 6], hit: p => p.kind === 'vending' && p.spec.z > 9 },
   server: { at: [-15.2, 0, -12.2], look: [-26, 1.2, -9.5], hit: p => p.kind === 'rack' && p.spec.y === 0 && p.spec.x > -18 && p.spec.z < -12 },
   copy: { at: [-8, 0, -8], look: [-10, 1, -17], hit: p => p.kind === 'copier' && p.spec.y === 0 && p.spec.x < -10 },
-  yard: { at: [-52, 0, 8], look: [-34, 1.5, -8], hit: p => p.kind === 'gasline' && p.spec.x < -28 && p.spec.z > 0 },
+  yard: { at: [-52, 0, 8], look: [-34, 1.5, -8], hit: p => p.kind === 'gasline' && p.spec.x < -28 && p.spec.z > -4 },
   glass: { at: [4, 4.4, 12], look: [-6, 5.8, 13], hit: null },
 };
 

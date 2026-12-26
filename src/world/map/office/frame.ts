@@ -33,8 +33,10 @@ export const FABRIC = {
   parapet: { kind: 'wall', material: 'concrete', role: 'infill', hp: 80, mat: 'concrete', color: [0.62, 0.62, 0.64] },
   tower: { kind: 'tower', material: 'masonry', role: 'infill', hp: 2700, mat: 'concrete', color: [0.6, 0.6, 0.62] },
   stair: { kind: 'catwalk', material: 'concrete', role: 'infill', hp: 420, mat: 'concrete', color: [0.66, 0.66, 0.68] },
+  // The tiled wall under the main stairs' open side.
+  spandrel: { kind: 'wall', material: 'masonry', role: 'infill', hp: 90, mat: 'concrete', color: [0.74, 0.71, 0.66] },
   ramp: { kind: 'catwalk', material: 'concrete', role: 'infill', hp: 150, mat: 'concrete', color: [0.6, 0.6, 0.62] },
-  // What hangs on the outside: landings and flights, scaffold and canopy bays, gondolas; posts; plywood sheets; the stone fin; the sign.
+  // What hangs on the outside: landings and flights, scaffold and canopy bays; posts; plywood sheets; the stone fin; the sign.
   deck: { kind: 'catwalk', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 85, mat: 'steelDark', color: [0.4, 0.42, 0.46] },
   post: { kind: 'column', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 80, mat: 'steelDark', color: [0.5, 0.52, 0.56] },
   // The ticket booth and the louvred plant beside it: a steel box that goes over in one piece.

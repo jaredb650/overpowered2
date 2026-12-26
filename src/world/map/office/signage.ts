@@ -265,18 +265,25 @@ function corridorSigns(b: Builder, y: number): void {
   poster(b, up ? -5.1 : -5.4, y + 1.75, up ? NORTH : SOUTH, up ? N : S, up ? 'poster-morale' : 'poster-compliance');
 }
 
-function groundSigns(b: Builder): void {
-  // Break room: what the staff tell each other.
-  panel(b, -14.155, 1.75, 8, W, 1.5, 0.95, [0.72, 0.5, 0.3], true, board => {
+/** A felt board on a wall and what is pinned to it, five sheets. */
+function pinboard(b: Builder, x: number, y: number, z: number, yaw: number, sheets: readonly string[]): void {
+  panel(b, x, y, z, yaw, 1.5, 0.95, [0.72, 0.5, 0.3], true, board => {
     // Felt over the board, a strip to each piece of it.
     board.forEach((on, i) => P(b, { stuff: 'cloth', hp: 26, on: [on] }, () => box(b, 'weave', [0.2, 0.34, 0.3], (i - 1) * 0.5, 0, 0.026, 0.25, 0.475, 0.001, FACE.pz)));
-    ['sheet-drill', 'sheet-mug', 'sheet-rota', 'sheet-leaving', 'sheet-suggest'].forEach((id, i) =>
-    P(b, { stuff: 'paper', hp: 5, on: [board[Math.min(2, Math.floor(i * 0.6))]!], light: true, paper: 1 }, () => {
+    sheets.forEach((id, i) => P(b, { stuff: 'paper', hp: 5, on: [board[Math.min(2, Math.floor(i * 0.6))]!], light: true, paper: 1 }, () => {
       b.k.push(-0.56 + i * 0.28, 0.16 * (i % 2 ? -1 : 0.9), 0.028, 0, (rag(i, 3) - 0.5) * 0.16);
       print(b, id, 0);
       b.k.pop();
     }));
   });
+}
+
+function groundSigns(b: Builder): void {
+  // Break room: what the staff tell each other. The copy rooms and IT have a board each too.
+  pinboard(b, -14.155, 1.75, 8, W, ['sheet-drill', 'sheet-mug', 'sheet-rota', 'sheet-leaving', 'sheet-suggest']);
+  pinboard(b, -12.05, 1.85, -17.695, N, ['sheet-toner', 'sheet-drill', 'sheet-copies', 'sheet-jam', 'sheet-leaving']);
+  pinboard(b, -13.845, LV.f2 + 1.8, -8.6, E, ['sheet-copies', 'sheet-jam', 'sheet-suggest', 'sheet-toner', 'sheet-rota']);
+  pinboard(b, 13.845, LV.f2 + 1.75, -8.45, W, ['sheet-ticket', 'sheet-password', 'sheet-off', 'sheet-drill', 'sheet-ticket']);
   poster(b, -14.155, 1.75, 4.75, W, 'poster-breakages');
   extinguisherPlate(b, -14.155, 0, 1.4, W);
   lightbox(b, -27.695, 3.15, 8, E, 'exit');
@@ -301,8 +308,6 @@ function groundSigns(b: Builder): void {
   plate(b, 13.845, 3.35, 6, W, 'way-lobby-east', { stand: 0.02 });
   for (const x of [-1.6, 5]) lightbox(b, x, 3.68, 17.695, S, 'exit');
   for (const x of [0, 10]) extinguisherPlate(b, x, 0, 12.535, N);
-  // Which way through, on top of each turnstile.
-  for (const x of [-1.5, 1, 9, 11.5]) at(b, x, 0.951, 1, E, () => { b.k.push(0, 0, 0, 0, 0, -Math.PI / 2); print(b, 'turnstile', 0); b.k.pop(); });
   // Cubicles.
   plate(b, 14.155, 1.55, -8.35, E, 'room-G09');
   lightbox(b, 21, 3.15, 17.695, S, 'exit');
@@ -458,7 +463,7 @@ export function streetSigns(b: Builder): void {
   }, { thin: true });
   plate(b, -35.1, 1.5, 48.84, S, 'timetable', { stand: 0.03, edge: INK });
   plate(b, -37.6, 1.75, 48.84, S, 'loitering', { stand: 0.02 });
-  for (const [x, z, yaw] of [[8.2, 45.1, N], [-34.6, 45.1, N], [54, 58.9, S]] as const) item(b, x, 0, z, yaw, () => {
+  for (const [x, z, yaw] of [[8.2, 45.1, N], [-36, 45.1, N], [54, 58.9, S]] as const) item(b, x, 0, z, yaw, () => {
     const posts = [-0.5, 0.5].map(u => P(b, { stuff: 'metal', hp: 80 }, () => { b.g.use('steelDark').tint(0.35).cyl(u, 0, -0.03, u, 1.12, -0.03, 0.028, 0.028, 8); b.g.tint(1); }));
     P(b, { stuff: 'metal', hp: 44, on: posts, need: 1, solid: true }, () => { box(b, 'steel', ALUMINIUM, 0, 0.93, 0, 0.655, 0.155, 0.006); for (const s of [0, 1]) at(b, 0, 0.93, 0, s * S, () => print(b, 'street-name', s ? 0.0075 : 0.0075)); });
   }, { thin: true });

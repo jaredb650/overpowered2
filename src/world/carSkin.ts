@@ -12,14 +12,19 @@ import { Bones } from './furniture';
 import { type Bucket, FACE, Geo, type Mat } from './kit/geo';
 import { clip, FLOATS } from './structuralSkin';
 
-/** A car as the map drew it: where, and which triangles of the merged meshes are its own (`first`: the first index of the run). */
+export type CarBody = 'saloon' | 'estate' | 'van';
+
+/** Some of the merged map's triangles, all of one material (`first`: the first index of the run). */
+export interface MeshRun { bucket: Bucket; mat: Mat; first: number; count: number }
+
+/** A car as the map drew it: where, and which triangles of the merged meshes are its own. */
 export interface CarSpec {
   x: number; y: number; z: number; yaw: number;
   paint: readonly [number, number, number];
-  estate: boolean;
+  body: CarBody;
   /** Height of the roof. */
   top: number;
-  runs: { bucket: Bucket; mat: Mat; first: number; count: number; glass: readonly [number, number] | null }[];
+  runs: (MeshRun & { glass: readonly [number, number] | null })[];
 }
 
 /** The parts. A pane goes with the door it is in; `k` is 0 for the -z side, 1 for +z. */
@@ -28,12 +33,12 @@ export const BONES = 26;
 /** Panes: windscreen, rear, front doors, rear doors, rear quarters. */
 export const PANES = 8;
 /** The panel each pane is set in. */
-export const PANE_IN = (i: number, estate: boolean): number => (i === 0 || i > 5 ? 0 : i === 1 ? (estate ? BONE.boot : 0) : BONE.door + i - 2);
-const DOORS = [-1.01, -0.265, 0.98] as const;
-export const WHEELS = { x: 1.42, y: 0.352, z: 0.86, r: 0.392 } as const;
+export const PANE_IN = (i: number, body: CarBody): number => (i === 0 || i > 5 ? 0 : i === 1 ? (body === 'estate' ? BONE.boot : 0) : BONE.door + i - 2);
 
 /** The materials a damaged car is drawn with. Red and yellow paint are the white with a tint: one draw instead of three. */
-const MATS: readonly Mat[] = ['carPaint', 'rubber', 'steel', 'steelDark', 'paintWhite', 'screen', 'emissiveRed', 'emissiveOrange'];
+const MATS: readonly Mat[] = ['carPaint', 'rubber', 'steel', 'steelDark', 'paintWhite', 'screen', 'emissiveRed', 'emissiveOrange', 'print'];
+/** What takes marks: the paint, and the lettering on it. */
+const MARKED = (mat: Mat): boolean => mat === 'carPaint' || mat === 'print';
 const RETINT: Partial<Record<Mat, readonly [number, number, number]>> = { paintRed: [0.69, 0.014, 0.013], paintYellow: [0.99, 0.51, 0.011] };
 
 /** One material's share of a car, in the car's own frame. */
@@ -79,15 +84,16 @@ class Writer {
 const W = 256, H = 384;
 /** Rows of the picture: the +z side, the -z side, the top, then nose and tail side by side. */
 const ROWS = [0, 92, 184, 296, 384] as const;
-const LONG = 4.6, TALL = 1.65;
+/** The length and height of car the picture has room for. */
+type Picture = readonly [long: number, tall: number];
 
 /** The place in the picture of a point on a face looking along `n`, in pixels. */
-function markAt(x: number, y: number, z: number, nx: number, ny: number, nz: number, out: { u: number; v: number }): 0 | 1 | 2 | 3 {
+function markAt([long, tall]: Picture, x: number, y: number, z: number, nx: number, ny: number, nz: number, out: { u: number; v: number }): 0 | 1 | 2 | 3 {
   const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
   const row = ay > ax && ay > az ? 2 : az >= ax ? (nz > 0 ? 0 : 1) : 3;
   const h = ROWS[row + 1]! - ROWS[row]! - 2;
-  out.u = row === 3 ? (((z + 1.05) / 2.1) * 0.48 + (nx > 0 ? 0.01 : 0.51)) * W : ((x + LONG / 2) / LONG) * W;
-  out.v = ROWS[row]! + 1 + Math.max(0, Math.min(1, row === 2 ? (z + 1.05) / 2.1 : y / TALL)) * h;
+  out.u = row === 3 ? (((z + 1.05) / 2.1) * 0.48 + (nx > 0 ? 0.01 : 0.51)) * W : ((x + long / 2) / long) * W;
+  out.v = ROWS[row]! + 1 + Math.max(0, Math.min(1, row === 2 ? (z + 1.05) / 2.1 : y / tall)) * h;
   return row;
 }
 const _uv = { u: 0, v: 0 };
@@ -96,9 +102,9 @@ const _uv = { u: 0, v: 0 };
 export class Marks {
   readonly texture: THREE.DataArrayTexture;
   private readonly data: Uint8Array;
-  constructor(cars: number) {
-    this.data = new Uint8Array(W * H * 2 * cars);
-    const t = this.texture = new THREE.DataArrayTexture(this.data, W, H, cars);
+  constructor(private readonly cars: readonly Picture[]) {
+    this.data = new Uint8Array(W * H * 2 * cars.length);
+    const t = this.texture = new THREE.DataArrayTexture(this.data, W, H, cars.length);
     t.format = THREE.RGFormat;
     t.minFilter = t.magFilter = THREE.LinearFilter;
     t.unpackAlignment = 1;
@@ -107,14 +113,14 @@ export class Marks {
 
   private touched(car: number): void { this.texture.addLayerUpdate(car); this.texture.needsUpdate = true; }
 
-  /** A round of `size` metres across at a point on the metal. */
-  hole(car: number, at: THREE.Vector3, n: THREE.Vector3, size: number): void { this.stamp(car, 0, at, n, size * 2.7, 1); }
+  /** A round `across` metres wide at a point on the metal. */
+  hole(car: number, at: THREE.Vector3, n: THREE.Vector3, across: number): void { this.stamp(car, 0, at, n, across * 2.7, 1); }
 
   /** A round through glass: a hole, spokes and a ring or two of crazing. */
   star(car: number, at: THREE.Vector3, n: THREE.Vector3, reach: number): void {
     this.stamp(car, 0, at, n, 0.075, 1);
-    const row = markAt(at.x, at.y, at.z, n.x, n.y, n.z, _uv), { u, v } = _uv, turn = Math.random() * 6.283;
-    const mu = row === 3 ? 2.1 / (W * 0.48) : LONG / W, mv = (row === 2 ? 2.1 : TALL) / (ROWS[row + 1]! - ROWS[row]! - 2), base = car * W * H;
+    const size = this.cars[car]!, row = markAt(size, at.x, at.y, at.z, n.x, n.y, n.z, _uv), { u, v } = _uv, turn = Math.random() * 6.283;
+    const mu = row === 3 ? 2.1 / (W * 0.48) : size[0] / W, mv = (row === 2 ? 2.1 : size[1]) / (ROWS[row + 1]! - ROWS[row]! - 2), base = car * W * H;
     const put = (x: number, y: number, s: number) => {
       const px = Math.floor(u + x / mu), py = Math.floor(v + y / mv);
       if (px < 0 || px >= W || py < ROWS[row]! || py >= ROWS[row + 1]!) return;
@@ -132,8 +138,8 @@ export class Marks {
   soot(car: number, at: THREE.Vector3, n: THREE.Vector3, reach: number, strength: number): void { this.stamp(car, 1, at, n, reach, strength); }
 
   private stamp(car: number, channel: 0 | 1, at: THREE.Vector3, n: THREE.Vector3, reach: number, strength: number): void {
-    const row = markAt(at.x, at.y, at.z, n.x, n.y, n.z, _uv), { u, v } = _uv;
-    const mu = row === 3 ? 2.1 / (W * 0.48) : LONG / W, mv = (row === 2 ? 2.1 : TALL) / (ROWS[row + 1]! - ROWS[row]! - 2);
+    const size = this.cars[car]!, row = markAt(size, at.x, at.y, at.z, n.x, n.y, n.z, _uv), { u, v } = _uv;
+    const mu = row === 3 ? 2.1 / (W * 0.48) : size[0] / W, mv = (row === 2 ? 2.1 : size[1]) / (ROWS[row + 1]! - ROWS[row]! - 2);
     const du = Math.ceil(reach / mu), dv = Math.ceil(reach / mv), base = car * W * H;
     for (let y = Math.max(ROWS[row]!, Math.floor(v - dv)); y <= Math.min(ROWS[row + 1]! - 1, v + dv); y++) {
       for (let x = Math.max(0, Math.floor(u - du)); x <= Math.min(W - 1, u + du); x++) {
@@ -243,32 +249,65 @@ function inside(estate: boolean): Geo {
   return g;
 }
 
-/** The indicators all round, lit while the alarm sounds. */
-function glows(): Geo {
+/** The van's: a cab with a bench, a bulkhead, and what it was sent for, boxed and shelved. */
+function insideVan(): Geo {
   const g = new Geo();
-  g.use('emissiveOrange').tint(1);
-  for (const s of [-1, 1]) for (const e of [-1, 1]) g.box(e * 2.222, e > 0 ? 0.65 : 0.67, s * 0.71, 0.008, 0.042, 0.045);
+  const box = (mat: Mat, t: number, x: number, y: number, z: number, hx: number, hy: number, hz: number, bev = 0) => {
+    g.use(mat).tint(t);
+    if (bev) g.bevel(x, y, z, hx, hy, hz, bev); else g.box(x, y, z, hx, hy, hz, FACE.all);
+  };
+  box('rubber', 0.5, -0.1, 0.45, 0, 2.4, 0.03, 0.58);
+  box('rubber', 0.5, 0, 0.45, 0, 1.2, 0.03, 0.93);
+  box('rubber', 0.4, 1.95, 0.85, 0, 0.02, 0.4, 0.86);
+  box('rubber', 0.75, 1.6, 1.12, 0, 0.24, 0.1, 0.84, 0.05);
+  box('steelDark', 0.5, 1.37, 1.16, 0, 0.012, 0.06, 0.2);
+  box('steelDark', 0.7, 0.14, 1.22, 0, 0.012, 0.76, 0.87);
+  for (const [z, w] of [[-0.45, 0.27], [0.36, 0.44]] as const) {
+    box('rubber', 1, 0.66, 0.76, z, 0.25, 0.1, w, 0.06);
+    box('rubber', 0.6, 0.66, 0.57, z, 0.2, 0.1, w * 0.85);
+    g.push(0.36, 0.84, z, 0, 0.1);
+    box('rubber', 1, 0, 0.3, 0, 0.06, 0.32, w, 0.05);
+    g.pop();
+  }
+  g.push(1.28, 1.2, -0.45, 0, 0.75);
+  g.use('rubber').tint(0.45).tube(Array.from({ length: 13 }, (_, i) => [0, Math.cos(i * Math.PI / 6) * 0.2, Math.sin(i * Math.PI / 6) * 0.2]).flat(), 0.015, 5);
+  g.box(0, 0, 0, 0.012, 0.022, 0.19);
+  g.cyl(0, 0, 0, 0.3, 0, 0, 0.04, 0.05, 6);
+  g.pop();
+  // Racking down the far side, and the files.
+  for (const y of [0.62, 1.1, 1.58]) {
+    box('steelDark', 0.8, -1.25, y, -0.62, 1.2, 0.012, 0.24);
+    for (let i = 0; i < 5; i++) if ((i * 7 + y * 100) % 4 > 0.7) { g.use('paintWhite').tint(0.36, 0.25, 0.14); g.box(-2.2 + i * 0.47, y + 0.17, -0.62, 0.19, 0.155, 0.17); }
+  }
+  for (const x of [-2.44, -0.06]) for (const z of [-0.84, -0.4]) box('steelDark', 0.8, x, 1.1, z, 0.018, 0.62, 0.018);
+  g.use('paintWhite').tint(0.4, 0.28, 0.16).box(-1.9, 0.66, 0.4, 0.22, 0.18, 0.3);
+  for (const s of [-1, 1]) {
+    // Over the back wheels, and the lamps' backs.
+    box('steelDark', 0.5, -1.7, 0.85, s * 0.76, 0.5, 0.03, 0.17);
+    box('steelDark', 0.4, 2.34, 0.82, s * 0.68, 0.12, 0.09, 0.14);
+    box('steelDark', 0.45, s * 2.42, 0.52, 0, 0.03, 0.07, 0.8);
+  }
+  box('steelDark', 0.55, 2.16, 0.72, 0, 0.17, 0.17, 0.32, 0.03);
+  box('steel', 0.6, 2.14, 0.93, 0, 0.14, 0.04, 0.18, 0.02);
+  box('rubber', 0.35, 2.12, 0.86, -0.58, 0.13, 0.1, 0.1, 0.015);
+  box('steelDark', 0.3, 2.42, 0.76, 0, 0.03, 0.2, 0.5);
+  g.tint(1);
   return g;
 }
 
-let cabins: Map<boolean, Geo> | null = null;
-let lamps: Geo | null = null;
-
 const span = (from: number, to: number, step: number): number[] => { const n = Math.round((to - from) / step); return Array.from({ length: n - 1 }, (_, i) => from + ((to - from) * (i + 1)) / n); };
-/** The panel gaps, and lines between them close enough for a dent to have a shape. */
-const CUT_X = [-1.98, ...span(-1.98, -1.01, 0.19), -1.01, ...span(-1.01, -0.265, 0.19), -0.265, ...span(-0.265, 0.98, 0.18), 0.98, ...span(0.98, 1.98, 0.2), 1.98];
-const CUT_Y = [0.56, 0.7, 1.07, 1.24];
-const CUT_Z = [-0.62, -0.29, 0, 0.29, 0.62];
-
+const DOORS = [-1.01, -0.265, 0.98] as const, VAN_DOORS = [-0.98, 0.2, 1.26] as const;
 const side = (z: number): number => (z > 0 ? 1 : 0);
-/** The part a scrap of the car belongs to, by its middle and the way it faces. */
-function boneOf(mat: Mat, shell: boolean, glass: boolean, x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
+type BoneOf = (mat: Mat, shell: boolean, glass: boolean, x: number, y: number, z: number, nx: number, ny: number, nz: number) => number;
+
+/** The part a scrap of a car belongs to, by its middle and the way it faces. */
+const carBone: BoneOf = (mat, shell, glass, x, y, z, nx, ny, nz) => {
   const k = side(z), az = Math.abs(z);
   if (glass) {
     if (Math.abs(nx) > 0.35) return BONE.pane + (x > 0 ? 0 : 1);
     return BONE.pane + (x > DOORS[1] ? 2 : x > DOORS[0] ? 4 : 6) + k;
   }
-  if (!shell && az > 0.68 && Math.hypot(Math.abs(x) - WHEELS.x, y - WHEELS.y) < 0.43) return BONE.wheel + (x > 0 ? 0 : 2) + k;
+  if (!shell && az > 0.68 && Math.hypot(Math.abs(x) - 1.42, y - 0.352) < 0.43) return BONE.wheel + (x > 0 ? 0 : 2) + k;
   if (Math.abs(x) > 1.98 && y < 0.56) return x > 0 ? BONE.bumperF : BONE.bumperR;
   if (!shell && Math.abs(x) > 2.1 && y > 0.58 && az > 0.3 && mat !== 'rubber') return BONE.lamp + (x > 0 ? 0 : 2) + k;
   if (y > 0.34 && y < 1.07 && az > 0.76 && x > DOORS[0] - 0.01 && x < DOORS[2] && (!shell || Math.abs(nz) > 0.6)) return BONE.door + (x > DOORS[1] ? 0 : 2) + k;
@@ -276,7 +315,102 @@ function boneOf(mat: Mat, shell: boolean, glass: boolean, x: number, y: number, 
   if (ny > 0.8 && x > 1.12 && y < 0.93) return BONE.bonnet;
   if (x < -1.68 && y < 0.93 && ((y > 0.82 && Math.abs(nz) < 0.3) || (nx < -0.7 && y > 0.56 && az < 0.29))) return BONE.boot;
   return BONE.body;
+};
+
+/** A van's: cab doors, one sliding door on its +z side in the boot's place, and two doors across the back in the rear doors'. */
+const vanBone: BoneOf = (mat, shell, glass, x, y, z, nx, ny, nz) => {
+  const k = side(z), az = Math.abs(z);
+  if (glass) return BONE.pane + (x < -2 ? 4 + k : nx > 0.35 ? 0 : 2 + k);
+  const flank = az > 0.85 && y > 0.45 && y < 2.06 && (x < 1 || !shell || Math.abs(nz) > 0.85);
+  if (!shell) {
+    if (az > 0.66 && Math.hypot(Math.abs(x) - 1.7, y - 0.352) < 0.43) return BONE.wheel + (x > 0 ? 0 : 2) + k;
+    if (Math.abs(x) > 2.42 && y < 0.68) return x > 0 ? BONE.bumperF : BONE.bumperR;
+    if (Math.abs(x) > 2.4 && y < 1.3 && az > (x > 0 ? 0.45 : 0.8) && mat !== 'rubber') return BONE.lamp + (x > 0 ? 0 : 2) + k;
+  }
+  if (shell && ny > 0.8 && x > 1.95 && y < 1.21 && az < 0.86) return BONE.bonnet;
+  if (x < -2.5 && az < 0.8 && y > 0.45 && y < 2.06) return BONE.door + 2 + k;
+  if (flank && x > VAN_DOORS[1] && x < VAN_DOORS[2]) return BONE.door + k;
+  if (flank && k && x > VAN_DOORS[0] && x < VAN_DOORS[1]) return BONE.boot;
+  return BONE.body;
+};
+
+type V3 = readonly [number, number, number];
+/** A panel: what it can take (`CarTuning`), its hinge and axis, and the way it leaves when the car goes up. Then how far it hangs open. */
+type PanelPlan = readonly [bone: number, hp: 'bonnet' | 'boot' | 'door' | 'bumper', hinge: V3, axis: V3, way: 'lid' | 'door' | 'end', rests?: number];
+
+/** Everything that differs from one body to the next, in the car's own frame: nose along +x, on the ground under its middle. */
+export interface BodyPlan {
+  /** Half its length and width, and its height as far as weight and blasts go. */
+  x: number; z: number; h: number;
+  /** Its two boxes: the lower one's middle height and half height, the upper one's middle, foot and half size, and what that is made of. */
+  low: readonly [y: number, hy: number];
+  cab: readonly [x: number, foot: number, hx: number, hz: number];
+  glazed: boolean;
+  /** Under it, for the weight: middle height and half size. */
+  chassis: readonly [y: number, hx: number, hy: number, hz: number];
+  wheel: { x: number; y: number; z: number };
+  lamp: { x: number; y: number; z: number };
+  engine: { x: number; y: number; /** A round ahead of this is in it. */ from: number };
+  /** Metal above `from` comes down under a slab: the roof's box by `roof`, the metal by `metal`. */
+  crush: { from: number; roof: number; metal: number };
+  /** How far a blast throws it, a saloon being 1. */
+  thrown: number;
+  picture: Picture;
+  /** Panes that look along the car. */
+  screens: readonly number[];
+  /** The panel gaps, and lines between them close enough for a dent to have a shape. Then the gaps alone. */
+  lines: readonly [x: readonly number[], y: readonly number[], z: readonly number[]];
+  gaps: readonly number[];
+  bone: BoneOf;
+  inside: () => Geo;
+  /** The indicators, lit while the alarm sounds. */
+  glow: readonly V3[];
+  panels: readonly PanelPlan[];
 }
+
+const UP: V3 = [0, 1, 0], DOWN: V3 = [0, -1, 0], X: V3 = [1, 0, 0], BACK: V3 = [-1, 0, 0], Z: V3 = [0, 0, 1], AWAY: V3 = [0, 0, -1];
+const saloon: BodyPlan = {
+  x: 2.2, z: 0.92, h: 1.4, low: [0.54, 0.37], cab: [-0.24, 0.9, 1.1, 0.745], glazed: true, chassis: [0.18, 1.78, 0.17, 0.9],
+  wheel: { x: 1.42, y: 0.352, z: 0.86 }, lamp: { x: 2.2, y: 0.68, z: 0.54 }, engine: { x: 1.5, y: 0.9, from: 1.1 },
+  crush: { from: 0.8, roof: 0.36, metal: 0.34 }, thrown: 1, picture: [4.6, 1.65], screens: [0, 1],
+  lines: [
+    [-1.98, ...span(-1.98, -1.01, 0.19), -1.01, ...span(-1.01, -0.265, 0.19), -0.265, ...span(-0.265, 0.98, 0.18), 0.98, ...span(0.98, 1.98, 0.2), 1.98],
+    [0.56, 0.7, 1.07, 1.24], [-0.62, -0.29, 0, 0.29, 0.62],
+  ],
+  gaps: DOORS, bone: carBone, inside: () => inside(false),
+  glow: [[2.222, 0.65, 0.71], [-2.222, 0.67, 0.71]],
+  panels: [
+    [BONE.bonnet, 'bonnet', [1.15, 0.92, 0], Z, 'lid'], [BONE.boot, 'boot', [-1.72, 0.92, 0], AWAY, 'lid'],
+    [BONE.door, 'door', [0.98, 0.6, -0.9], DOWN, 'door'], [BONE.door + 1, 'door', [0.98, 0.6, 0.9], UP, 'door'],
+    [BONE.door + 2, 'door', [-0.265, 0.6, -0.9], DOWN, 'door'], [BONE.door + 3, 'door', [-0.265, 0.6, 0.9], UP, 'door'],
+    [BONE.bumperF, 'bumper', [2.05, 0.5, 0.75], X, 'end'], [BONE.bumperR, 'bumper', [-2.05, 0.5, 0.75], BACK, 'end'],
+  ],
+};
+export const BODIES: Readonly<Record<CarBody, BodyPlan>> = {
+  saloon,
+  estate: {
+    ...saloon, cab: [-0.52, 0.9, 1.36, 0.745], inside: () => inside(true),
+    panels: saloon.panels.map(p => (p[0] === BONE.boot ? [BONE.boot, 'boot', [-1.84, 1.49, 0], AWAY, 'lid'] : p)),
+  },
+  van: {
+    x: 2.6, z: 0.99, h: 2.2, low: [0.63, 0.46], cab: [-0.5, 1.09, 2.1, 0.93], glazed: false, chassis: [0.2, 2.2, 0.19, 0.95],
+    wheel: { x: 1.7, y: 0.352, z: 0.86 }, lamp: { x: 2.55, y: 0.86, z: 0.68 }, engine: { x: 2.15, y: 1.1, from: 1.6 },
+    crush: { from: 1.05, roof: 0.72, metal: 0.68 }, thrown: 0.62, picture: [5.4, 2.4], screens: [0, 1, 4, 5],
+    lines: [
+      [-2.45, ...span(-2.45, -0.98, 0.24), ...VAN_DOORS, ...span(-0.98, 0.2, 0.24), ...span(0.2, 1.26, 0.22), ...span(1.26, 2.45, 0.24), 2.45].sort((a, b) => a - b),
+      [0.45, 0.66, 0.84, 1.42, 1.62, 1.84], [-0.8, -0.4, 0, 0.4, 0.8],
+    ],
+    gaps: VAN_DOORS, bone: vanBone, inside: insideVan,
+    glow: [[2.575, 0.86, 0.855], [-2.6, 0.9, 0.9]],
+    panels: [
+      [BONE.bonnet, 'bonnet', [2.02, 1.2, 0], Z, 'lid'], [BONE.boot, 'boot', [-0.4, 2.04, 0.92], BACK, 'door', 0.13],
+      [BONE.door, 'door', [1.26, 1, -0.97], DOWN, 'door'], [BONE.door + 1, 'door', [1.26, 1, 0.97], UP, 'door'],
+      [BONE.door + 2, 'door', [-2.59, 1, -0.8], DOWN, 'end'], [BONE.door + 3, 'door', [-2.59, 1, 0.8], UP, 'end'],
+      [BONE.bumperF, 'bumper', [2.45, 0.5, 0.8], X, 'end'], [BONE.bumperR, 'bumper', [-2.5, 0.5, 0.8], BACK, 'end'],
+    ],
+  },
+};
+const cabins = new Map<CarBody, [cabin: Geo, glow: Geo]>();
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _q = new THREE.Quaternion();
 const poly: [Float32Array, Float32Array] = [new Float32Array(FLOATS * 40), new Float32Array(FLOATS * 40)];
@@ -285,6 +419,7 @@ const poly: [Float32Array, Float32Array] = [new Float32Array(FLOATS * 40), new F
 export function cut(spec: CarSpec): CutCar {
   const writers = new Map<Mat, Writer>();
   const writer = (mat: Mat) => { let w = writers.get(mat); if (!w) writers.set(mat, (w = new Writer())); return w; };
+  const plan = BODIES[spec.body], van = spec.body === 'van', boneOf = plan.bone, [CUT_X, CUT_Y, CUT_Z] = plan.lines;
   const cos = Math.cos(spec.yaw), sin = Math.sin(spec.yaw);
   let salt = 0;
   for (const run of spec.runs) {
@@ -324,14 +459,15 @@ export function cut(spec: CarSpec): CutCar {
       const mid = (o: number, m = 3) => { let s = 0; for (let k = 0; k < m; k++) s += v[k * FLOATS + o]!; return s / m; };
       // The shell is what the panels are cut from: the pillars and mirrors in the same paint keep their shape.
       const wide = Math.max(Math.abs(v[0]! - v[FLOATS]!), Math.abs(v[FLOATS]! - v[2 * FLOATS]!), Math.abs(v[0]! - v[2 * FLOATS]!));
-      const shell = run.mat === 'carPaint' && !glass && ((mid(1) < 0.93 || mid(1) > spec.top - 0.06) && (wide > 0.2 || Math.abs(mid(0)) > 1.6 || mid(1) > 1.3) || (Math.abs(v[4]!) < 0.6 && mid(1) < 0.93));
+      // A van's is drawn first, before its glass. Lettering goes with the metal it is on.
+      const ink = run.mat === 'print', shell = van ? ink || (run.mat === 'carPaint' && t - start < run.glass![0]) : run.mat === 'carPaint' && !glass && ((mid(1) < 0.93 || mid(1) > spec.top - 0.06) && (wide > 0.2 || Math.abs(mid(0)) > 1.6 || mid(1) > 1.3) || (Math.abs(v[4]!) < 0.6 && mid(1) < 0.93));
       const emit = (m: number) => {
         if (m < 3) return;
         const bone = boneOf(run.mat, shell, glass, mid(0, m), mid(1, m), mid(2, m), v[3]!, v[4]!, v[5]!);
         const first = w.bone.length;
         for (let k = 0; k < m; k++) w.vertex(v, k * FLOATS, bone);
         for (let k = 1; k < m - 1; k++) w.idx.push(first, first + k, first + k + 1);
-        if (!shell || bone === BONE.bumperF || bone === BONE.bumperR) return;
+        if (!shell || ink || bone === BONE.bumperF || bone === BONE.bumperR) return;
         // The metal's other side, dull and dark, for when the panel is open or gone.
         const under = back.bone.length;
         for (let k = 0; k < m; k++) {
@@ -342,16 +478,22 @@ export function cut(spec: CarSpec): CutCar {
         }
         for (let k = 1; k < m - 1; k++) back.idx.push(under, under + k + 1, under + k);
       };
-      const gaps = !shell && !glass && Math.abs(mid(2)) > 0.76 && mid(1) > 0.36 && mid(1) < 0.93 && wide > 0.4;
+      const gaps = !shell && !glass && Math.abs(mid(2)) > 0.76 && mid(1) > 0.36 && (van || mid(1) < 0.93) && wide > 0.4;
       if (shell) divide(3, 0, CUT_X, m => divide(m, 1, CUT_Y, m2 => divide(m2, 2, CUT_Z, emit)));
-      else if (gaps || (glass && Math.abs(v[5]!) > 0.35)) divide(3, 0, DOORS, emit);
+      else if (gaps || (!van && glass && Math.abs(v[5]!) > 0.35)) divide(3, 0, plan.gaps, emit);
       else {
         const bone = boneOf(run.mat, false, glass, mid(0), mid(1), mid(2), v[3]!, v[4]!, v[5]!);
         for (let k = 0; k < 3; k++) w.idx.push(w.vertex(v, k * FLOATS, bone, base + idx[t + k]!));
       }
     }
   }
-  cabins ??= new Map([[false, inside(false)], [true, inside(true)]]);
+  if (!cabins.has(spec.body)) {
+    const glow = new Geo();
+    glow.use('emissiveOrange').tint(1);
+    for (const s of [-1, 1]) for (const [x, y, z] of plan.glow) glow.box(x, y, s * z, 0.008, 0.042, 0.045);
+    cabins.set(spec.body, [plan.inside(), glow]);
+  }
+  const [cabin, glow] = cabins.get(spec.body)!;
   const extra = (geo: Geo, bone: number) => {
     for (const b of geo.buckets.values()) {
       const w = writer(b.mat), first = w.bone.length, v = new Float32Array(FLOATS);
@@ -362,8 +504,8 @@ export function cut(spec: CarSpec): CutCar {
       for (let i = 0; i < b.ni; i++) w.idx.push(first + b.idx[i]!);
     }
   };
-  extra(cabins.get(spec.estate)!, BONE.body);
-  extra(lamps ??= glows(), BONE.glow);
+  extra(cabin, BONE.body);
+  extra(glow, BONE.glow);
 
   const box = Array.from({ length: BONES }, () => new THREE.Box3());
   const parts: CarPart[] = [];
@@ -371,7 +513,7 @@ export function cut(spec: CarSpec): CutCar {
     const n = w.bone.length;
     const part: CarPart = {
       mat, rest: new Float32Array(n * 3), p: new Float32Array(n * 3), n: new Float32Array(n * 3), uv: new Float32Array(n * 2), c: new Uint8Array(n * 4),
-      bone: Uint8Array.from(w.bone), mark: new Float32Array(mat === 'carPaint' ? n * 2 : 0), idx: Uint32Array.from(w.idx), at: 0,
+      bone: Uint8Array.from(w.bone), mark: new Float32Array(MARKED(mat) ? n * 2 : 0), idx: Uint32Array.from(w.idx), at: 0,
     };
     for (let i = 0; i < n; i++) {
       const o = i * FLOATS;
@@ -379,8 +521,8 @@ export function cut(spec: CarSpec): CutCar {
       part.uv[i * 2] = w.v[o + 6]!; part.uv[i * 2 + 1] = w.v[o + 7]!;
       for (let j = 0; j < 4; j++) part.c[i * 4 + j] = Math.min(255, Math.round(w.v[o + 8 + j]!));
       box[w.bone[i]!]!.expandByPoint(_a.set(w.v[o]!, w.v[o + 1]!, w.v[o + 2]!));
-      if (mat === 'carPaint') {
-        markAt(w.v[o]!, w.v[o + 1]!, w.v[o + 2]!, w.v[o + 3]!, w.v[o + 4]!, w.v[o + 5]!, _uv);
+      if (MARKED(mat)) {
+        markAt(plan.picture, w.v[o]!, w.v[o + 1]!, w.v[o + 2]!, w.v[o + 3]!, w.v[o + 4]!, w.v[o + 5]!, _uv);
         part.mark[i * 2] = _uv.u / W; part.mark[i * 2 + 1] = _uv.v / H;
       }
     }
@@ -389,10 +531,29 @@ export function cut(spec: CarSpec): CutCar {
   return { parts, box };
 }
 
-/** Where a car's run starts in the finished mesh: the building's skin may have moved it, but keeps it in one piece. */
-export function startOf(run: CarSpec['runs'][number]): number {
+/** Where a run starts in the finished mesh: the building's skin may have moved it, but keeps it in one piece. */
+export function startOf(run: MeshRun): number {
   const home = run.bucket.home!;
   return Math.max(0, home.mesh.geometry.index!.array.indexOf(run.first + home.at));
+}
+
+/** Switches triangles off in the merged map. Returns what to call to have them back. */
+export function switchOff(runs: readonly MeshRun[]): () => void {
+  const back = runs.filter(r => r.bucket.home).map(run => {
+    const mesh = run.bucket.home!.mesh, index = mesh.geometry.index!, start = startOf(run), was = index.array.slice(start, start + run.count);
+    const lines = mesh.userData.lines as { index: THREE.BufferAttribute; start: number; base: number } | undefined;
+    const set = (on: boolean) => {
+      if (on) index.array.set(was as never, start); else index.array.fill(0, start, start + run.count);
+      index.addUpdateRange(start, run.count);
+      index.needsUpdate = true;
+      if (!lines) return;
+      for (let i = 0; i < run.count; i++) lines.index.array[lines.start + start + i] = lines.base + (on ? was[i]! : 0);
+      lines.index.needsUpdate = true;
+    };
+    set(false);
+    return () => set(true);
+  });
+  return () => { for (const f of back) f(); };
 }
 
 // ---- drawing --------------------------------------------------------------------------------------------------
@@ -421,7 +582,7 @@ class Pool {
     for (const [name, size] of ATTRS) g.setAttribute(name, new THREE.BufferAttribute(name === 'color' ? new Uint8Array(nv * size) : new Float32Array(nv * size), size, name === 'color'));
     g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(nv * 4), 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(nv * 4), 4, true));
-    if (this.mat === 'carPaint') g.setAttribute('mark', new THREE.BufferAttribute(new Float32Array(nv * 2), 2));
+    if (MARKED(this.mat)) g.setAttribute('mark', new THREE.BufferAttribute(new Float32Array(nv * 2), 2));
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(ni), 1));
     g.setDrawRange(0, 0);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 500);
@@ -479,37 +640,21 @@ export class CarSkin {
   readonly marks: Marks;
   private readonly pools = new Map<Mat, Pool>();
 
-  constructor(private readonly count: number, material: (m: Mat) => THREE.Material) {
+  private readonly count: number;
+
+  constructor(specs: readonly CarSpec[], material: (m: Mat) => THREE.Material) {
+    const count = this.count = specs.length;
     this.root.name = 'cars';
     this.root.matrixAutoUpdate = false;
     this.bones = new Bones(count * BONES);
-    this.marks = new Marks(count);
+    this.marks = new Marks(specs.map(s => BODIES[s.body].picture));
     for (const mat of MATS) {
       const m = material(mat);
-      this.pools.set(mat, new Pool(mat, mat === 'carPaint' && m instanceof THREE.MeshStandardMaterial ? marked(m, this.marks.texture) : m, this.bones, this.root));
+      this.pools.set(mat, new Pool(mat, MARKED(mat) && m instanceof THREE.MeshStandardMaterial ? marked(m, this.marks.texture) : m, this.bones, this.root));
     }
   }
 
   get draws(): number { return [...this.pools.values()].filter(p => p.mesh.visible).length; }
-
-  /** Switches a car's triangles off in the merged map. Returns what to call to have them back. */
-  hide(spec: CarSpec): () => void {
-    const back = spec.runs.filter(r => r.bucket.home).map(run => {
-      const mesh = run.bucket.home!.mesh, index = mesh.geometry.index!, start = startOf(run), was = index.array.slice(start, start + run.count);
-      const lines = mesh.userData.lines as { index: THREE.BufferAttribute; start: number; base: number } | undefined;
-      const set = (on: boolean) => {
-        if (on) index.array.set(was as never, start); else index.array.fill(0, start, start + run.count);
-        index.addUpdateRange(start, run.count);
-        index.needsUpdate = true;
-        if (!lines) return;
-        for (let i = 0; i < run.count; i++) lines.index.array[lines.start + start + i] = lines.base + (on ? was[i]! : 0);
-        lines.index.needsUpdate = true;
-      };
-      set(false);
-      return () => set(true);
-    });
-    return () => { for (const f of back) f(); };
-  }
 
   add(id: number, car: CutCar): void { for (const p of car.parts) this.pools.get(p.mat)!.add(p, id); }
 

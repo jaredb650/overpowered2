@@ -5,6 +5,7 @@ import { FurnitureSet } from '../furniture';
 import type { DestructionTier, Finish, FireWindSpec, MapZone, SpawnPoint } from '../../core/contracts';
 import type { EmplacementSpec } from '../../vehicles/emplacement';
 import type { CarSpec } from '../carSkin';
+import type { CradleSpec } from '../cradles';
 import type { Debris } from '../debris';
 import type { DestructionManager, StructuralClusterSpec } from '../destruction';
 import { Geo } from '../kit/geo';
@@ -52,7 +53,7 @@ export interface ExplosiveSpec {
 /** Props that break: world/breakables.ts has what each one does. */
 export type BreakKind =
   | 'monitor' | 'chair' | 'plant' | 'divider' | 'pane' | 'copier' | 'rack' | 'cooler' | 'extinguisher' | 'vending' | 'microwave'
-  | 'generator' | 'gasline' | 'carton' | 'fieldCase' | 'meal';
+  | 'generator' | 'gasline' | 'gaspost' | 'carton' | 'fieldCase' | 'meal';
 
 /** One breakable prop: its foot (a pane's middle), turn, and for dividers and panes the width and height. `flat` lays a pane down. */
 export interface BreakableSpec {
@@ -141,11 +142,15 @@ export class MapSpec {
   readonly zones: MapZone[] = [];
   readonly playerSpawns: { position: THREE.Vector3; yaw: number }[] = [];
   readonly pickupSpots: THREE.Vector3[] = [];
+  /** Hidden pickups: each there once a run, on no map and under no beam of light. */
+  readonly stashes: { kind: 'megaHealth' | 'heavyArmor'; position: readonly [number, number, number] }[] = [];
   /** Authored entrances. Ground and air spawns are derived from the nav graph unless `spawns` is set. */
   readonly gates: SpawnPoint[] = [];
   readonly pads: PadSpec[] = [];
   readonly ramps: LaunchRampSpec[] = [];
   readonly explosives: ExplosiveSpec[] = [];
+  /** Its tanks have their ladder, pipework and pad: world/tank.ts. */
+  tankFitted = false;
   readonly lava: THREE.Box3[] = [];
   readonly crushers: CrusherSpec[] = [];
   readonly electric: ElectricSpec[] = [];
@@ -183,6 +188,8 @@ export class MapSpec {
   readonly floors: FloorFinish[] = [];
   /** Parked cars that can be shot to pieces (world/cars.ts). */
   readonly cars: CarSpec[] = [];
+  /** Window cleaners' platforms whose cables and arms can go (world/cradles.ts). */
+  readonly cradles: CradleSpec[] = [];
   /** Fixed things that come apart (world/furniture.ts). */
   readonly furniture = new FurnitureSet();
   /** Optional fragile set-piece dressing kept in its own scene group so scripted events (like the Annex nuke) can vaporize it cleanly. */

@@ -5,6 +5,7 @@ import { floorStencil, stencil } from '../../kit/stencil';
 import type { Builder } from './build';
 import { car } from './cars';
 import { tube } from './dressing';
+import { deckLamp } from './fixtures';
 import { LV, PARK, type Rgb } from './plan';
 import { waterMain } from './props';
 import { face, parkSign, rampSign, roadSign } from './signage';
@@ -16,6 +17,8 @@ const SLATE: Rgb = [0.105, 0.15, 0.18];
 const RED: Rgb = [0.75, 0.075, 0.038];
 const PAINT: Rgb[] = [[0.14, 0.3, 0.4], [0.8, 0.78, 0.72], [0.5, 0.04, 0.025], [0.36, 0.44, 0.5], [0.1, 0.13, 0.17]];
 const HALF = Math.PI / 2;
+/** The columns round the edge, one over the other: inside the low walls, the same way in from the edge of the slab on every side and level. */
+export const EDGE = [PARK.x0 + 0.45, PARK.x1 - 0.45].flatMap(x => [PARK.z0 + 0.45, -6, 6, PARK.z1 - 0.45].map(z => [x, z] as const));
 
 function stripe(b: Builder, x: number, y: number, z: number, w: number, d: number, color = WHITE): void {
   b.g.use('paintWhite').tint(...color).box(x, y + 0.012, z, w / 2, 0.002, d / 2, FACE.py);
@@ -63,17 +66,27 @@ function columns(b: Builder, y: number, color: Rgb): void {
     }
     k.pop();
   }
+  // The edge columns stand on a kicker cast with the slab and take the edge beam on a head.
+  for (const [x, z] of EDGE) {
+    g.use('concreteDark').tint(0.68).box(x, y + 0.06, z, 0.36, 0.06, 0.36, FACE.sides | FACE.py);
+    g.box(x, y + 3.52, z, 0.38, 0.08, 0.38, FACE.sides | FACE.ny);
+  }
   g.tint(1);
 }
 
 function ceiling(b: Builder, y: number): void {
   const { g, k } = b;
   // Keep both beams and utilities out of the openings in the slab above.
-  for (const [left, right] of y ? [[40, 50], [56, 70]] as const : [[40, 62], [68, 70]] as const) {
+  const [x0, z0] = EDGE[0]!, [x1, z1] = EDGE.at(-1)!;
+  for (const [left, right] of y ? [[x0, 50], [56, x1]] as const : [[x0, 62], [68, x1]] as const) {
     for (const z of [-12, 0, 12]) {
       g.use('concrete').tint(0.86).box((left + right) / 2, y + 3.8, z, (right - left) / 2, 0.2, 0.29, FACE.ny | FACE.nz | FACE.pz);
     }
   }
+  // They end in a beam that goes round over the edge columns.
+  g.use('concrete').tint(0.8);
+  for (const x of [x0, x1]) g.box(x, y + 3.8, (z0 + z1) / 2, 0.27, 0.2, (z1 - z0) / 2 + 0.27, FACE.ny | FACE.sides);
+  for (const z of [z0, z1]) g.box((x0 + x1) / 2, y + 3.8, z, (x1 - x0) / 2 - 0.27, 0.2, 0.27, FACE.ny | FACE.nz | FACE.pz);
   for (const x of [45.1, 60.3]) {
     waterMain(b, x, y + 3.41, -17.9, 19.9, RED);
     g.use('steel').tint(0.74).cyl(x + 0.25, y + 3.45, -17.9, x + 0.25, y + 3.45, 19.9, 0.048, 0.048, 7);
@@ -208,17 +221,7 @@ function exterior(b: Builder): void {
     k.light(0, -0.5, 1.4, 0xffe0b4, 24, 16);
     k.pop();
   }
-  for (const [x, z] of [[44, -14], [41.2, 12], [66, -14], [66, 16]] as const) {
-    k.push(x, LV.roof, z);
-    k.unit('post', () => {
-    g.use('steelDark').cyl(0, 0, 0, 0, 5, 0, 0.11, 0.075, 8);
-    g.box(0, 5, 0, 0.52, 0.05, 0.19);
-    g.use(b.day ? 'steel' : 'panelLit').box(0, 4.94, 0, 0.46, 0.02, 0.17, FACE.ny);
-    k.collide(0, 2.5, 0, 0.12, 2.5, 0.12, 'metal', false);
-    });
-    k.pop();
-    if (!b.day) k.light(x, LV.roof + 4.4, z, 0xffe6c0, 20, 14);
-  }
+  for (const [x, z, yaw] of [[44, -14, Math.PI], [41.2, 12, -HALF], [66, -14, Math.PI], [66, 16, 0]] as const) deckLamp(b, x, LV.roof, z, yaw, AMBER);
 }
 
 export function fitGarage(b: Builder): void {

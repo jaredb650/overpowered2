@@ -621,6 +621,28 @@ export class NavGraph implements NavQuery {
    * The next flow pass is a full one, so nothing keeps following a pointer through the change.
    */
   setBlocked(x: number, z: number, y: number, ux: number, uz: number, halfLength: number, halfDepth: number, on: boolean, slope = 0): void {
+    this.over(x, z, y, ux, uz, halfLength, halfDepth, slope, i => {
+      if (on) {
+        this.blocked[i]!++;
+        this.dist[i] = INF;
+        this.next[i] = -1;
+      } else if (this.blocked[i]! > 0) this.blocked[i]!--;
+    });
+    this.lastLocX = NaN;
+    this.fullDoneForSeed = false;
+    this.passCount = FULL_EVERY * Math.ceil(this.passCount / FULL_EVERY + 1) - 1;
+    this.dirty = this.hasTarget;
+    this.forget = true;
+  }
+
+  /** Something low to step onto lies there now (`by` its height, or that less than nothing once it has gone): still a way, a little higher up. */
+  raise(x: number, z: number, y: number, ux: number, uz: number, halfLength: number, halfDepth: number, by: number): void {
+    this.over(x, z, y, ux, uz, halfLength, halfDepth, 0, i => { this.py[i]! += by; });
+    this.lastLocX = NaN;
+  }
+
+  /** Every node in a box that lies along (ux, uz), within a metre of its height. */
+  private over(x: number, z: number, y: number, ux: number, uz: number, halfLength: number, halfDepth: number, slope: number, each: (node: number) => void): void {
     const cell = this.cell;
     const reach = Math.ceil(Math.hypot(halfLength, halfDepth) / cell) + 1;
     const cx = Math.floor((x - this.minX) / cell), cz = Math.floor((z - this.minZ) / cell);
@@ -631,20 +653,10 @@ export class NavGraph implements NavQuery {
         for (let i = this.colStart[c]!; i < this.colStart[c + 1]!; i++) {
           const dx = this.px[i]! - x, dz = this.pz[i]! - z;
           const along = dx * ux + dz * uz;
-          if (Math.abs(along) > halfLength || Math.abs(dz * ux - dx * uz) > halfDepth || Math.abs(this.py[i]! - y - along * slope) > 1) continue;
-          if (on) {
-            this.blocked[i]!++;
-            this.dist[i] = INF;
-            this.next[i] = -1;
-          } else if (this.blocked[i]! > 0) this.blocked[i]!--;
+          if (Math.abs(along) <= halfLength && Math.abs(dz * ux - dx * uz) <= halfDepth && Math.abs(this.py[i]! - y - along * slope) <= 1) each(i);
         }
       }
     }
-    this.lastLocX = NaN;
-    this.fullDoneForSeed = false;
-    this.passCount = FULL_EVERY * Math.ceil(this.passCount / FULL_EVERY + 1) - 1;
-    this.dirty = this.hasTarget;
-    this.forget = true;
   }
 
   /**

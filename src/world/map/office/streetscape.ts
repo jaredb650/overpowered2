@@ -6,7 +6,7 @@ import { FACE, STREET } from '../../kit/geo';
 import { floorStencil, stencil } from '../../kit/stencil';
 import type { Builder } from './build';
 import { CROSSINGS, FOUNTAIN, SITE, STREET_Z, type Rgb } from './plan';
-import { item, loose, P } from './props';
+import { clean, gateMast, litterBin, treeSeat } from './fixtures';
 import { plate, shopFront } from './signage';
 import { SHOPS } from './signs/art';
 
@@ -15,6 +15,8 @@ const BRASS: Rgb = [0.86, 0.53, 0.17];
 const SEA: Rgb = [0.034, 0.32, 0.33];
 const BRICK: Rgb = [0.64, 0.15, 0.06];
 const INK: Rgb = [0.12, 0.16, 0.2];
+/** Fixed flat to the boundary's facade, which never comes down: nobody sees its back. */
+const FRONT = FACE.all - FACE.nz;
 
 /**
  * An uneven skirt and crown per bough, with loose sprays of leaves breaking up the outline. Trunk and boughs each get a bone, so
@@ -94,26 +96,8 @@ function promenade(b: Builder): void {
     g.use('paintWhite').tint(...BRASS).box(6.96, 0.01, 0, 0.57, 0.002, i % 3 ? 0.016 : 0.067, FACE.py);
     k.pop();
   }
-  for (const tx of [-27, -6, 16, 30, 53]) {
-    // Narrow seats at the tree grates, recessed legs and separate slats.
-    item(b, tx, 0, 38.58, 0, () => {
-      const legs = [-1.09, 1.09].map(dx => P(b, { stuff: 'metal', solid: true }, () => b.g.use('steelDark').tint(...INK).box(dx, 0.224, 0, 0.083, 0.224, 0.28)));
-      for (let j = 0; j < 5; j++) P(b, { stuff: 'wood', on: legs, need: 2, solid: true }, () => b.g.use('plywood').tint(0.85, 0.56, 0.28).box(0, 0.47, -0.26 + 0.129 * j, 1.43, 0.044, 0.055));
-      b.g.tint(1);
-    }, { thin: true });
-  }
-  for (const x of [-62, -42, -19, 23, 41, 59]) item(b, x, 0, 35.5, 0, () => P(b, { stuff: 'metal', hp: 150, solid: true, paper: 5 }, () => {
-    const g = b.g;
-    g.use('steelDark').tint(...INK).cyl(0, 0.02, 0, 0, 0.98, 0, 0.28, 0.32, 12);
-    for (let i = 0; i < 12; i++) {
-      k.push(0, 0, 0, i * Math.PI / 6);
-      g.use('plywood').tint(0.82, 0.52, 0.28).box(0.31, 0.46, 0, 0.024, 0.38, 0.064);
-      k.pop();
-    }
-    g.use('steel').tint(0.68).lathe([0.349, 0.92, 0.31, 1.02, 0.177, 1.02], 0, 0, 0, 12);
-    k.collide(0, 0.5, 0, 0.26, 0.5, 0.26, 'metal', false);
-    g.tint(1);
-  }));
+  for (const tx of [-27, -6, 16, 30, 53]) treeSeat(b, tx, 38.58);
+  for (const x of [-62, -42, -19, 23, 41, 59]) litterBin(b, x, 35.5);
   g.tint(1);
 }
 
@@ -124,27 +108,27 @@ function shops(b: Builder): void {
     const x = SITE.x0 + 8 + 14 * i;
     const color = [SEA, BRICK, INK, BRASS][i % 4]!;
     k.push(x, 0, SITE.z1 - 0.12, Math.PI);
-    g.use('concreteDark').tint(0.76).box(0, 0.26, 0, 6.2, 0.26, 0.27);
+    g.use('concreteDark').tint(0.76).box(0, 0.26, 0, 6.2, 0.26, 0.27, FRONT);
     for (const side of [-1, 1]) {
-      g.use('plaster').tint(...CREAM).box(side * 6.01, 2.34, 0.1, 0.32, 2.34, 0.23);
-      g.use('paintWhite').tint(...color).box(side * 5.62, 2.22, 0.28, 0.09, 2.2, 0.16);
-      g.use('steel').tint(0.17, 0.32, 0.35).box(side * 0.74, 1.53, 0.13, 0.72, 1.5, 0.03);
-      g.use('steel').tint(0.8).box(side * 0.16, 1.11, 0.23, 0.026, 0.34, 0.034);
+      g.use('plaster').tint(...CREAM).box(side * 6.01, 2.34, 0.1, 0.32, 2.34, 0.23, FRONT);
+      clean(g, color).box(side * 5.62, 2.22, 0.28, 0.09, 2.2, 0.16, FRONT);
+      g.use('steel').tint(0.17, 0.32, 0.35).box(side * 0.74, 1.53, 0.13, 0.72, 1.5, 0.03, FRONT);
+      g.use('steel').tint(0.8).box(side * 0.16, 1.11, 0.23, 0.026, 0.34, 0.034, FRONT);
       for (let j = 0; j < 3; j++) {
         const tx = side * (2.18 + j * 1.34);
-        g.use('steel').tint(0.15, 0.26, 0.32).box(tx, 1.77, 0.05, 0.66, 1.34, 0.06);
-        g.use('steelDark').tint(...INK).box(tx - 0.65, 1.77, 0.18, 0.047, 1.36, 0.055);
-        g.use('emissiveDim').box(tx, 2.72, 0.134, 0.53, 0.029, 0.034);
-        g.use('paintWhite').tint(...color).box(tx, 1.15, 0.15, 0.66, 0.084, 0.017);
+        g.use('steel').tint(0.15, 0.26, 0.32).box(tx, 1.77, 0.05, 0.66, 1.34, 0.06, FRONT);
+        g.use('steelDark').tint(...INK).box(tx - 0.65, 1.77, 0.18, 0.047, 1.36, 0.055, FRONT);
+        g.use('emissiveDim').box(tx, 2.72, 0.134, 0.53, 0.029, 0.034, FRONT);
+        g.use('paintWhite').tint(...color).box(tx, 1.15, 0.15, 0.66, 0.084, 0.017, FRONT);
       }
     }
-    g.use('steelDark').tint(...INK).box(0, 3.87, 0.22, 5.7, 0.88, 0.21);
+    g.use('steelDark').tint(...INK).box(0, 3.87, 0.22, 5.7, 0.88, 0.21, FRONT);
     for (let j = 0; j < 20; j++) {
       k.push((j - 9.5) * 0.55, 3.18, 0.97, 0, 0, 0.33);
-      g.use('paintWhite').tint(...(i % 3 && j % 2 ? CREAM : color)).box(0, 0, 0, 0.275, 0.043, 0.84, j === 0 ? FACE.all - FACE.px : j === 19 ? FACE.all - FACE.nx : FACE.all - FACE.px - FACE.nx);
+      clean(g, i % 3 && j % 2 ? CREAM : color).box(0, 0, 0, 0.275, 0.043, 0.84, j === 0 ? FACE.all - FACE.px : j === 19 ? FACE.all - FACE.nx : FACE.all - FACE.px - FACE.nx);
       k.pop();
     }
-    g.use('paintWhite').tint(...color).box(0, 2.84, 1.76, 5.49, 0.111, 0.052);
+    clean(g, color).box(0, 2.84, 1.76, 5.49, 0.111, 0.052, FRONT);
     g.tint(1);
     shopFront(b, i);
     // One climbable canopy per shop, set back from the moving traffic.
@@ -177,41 +161,34 @@ function serviceGate(b: Builder, x: number, z: number, yaw: number, number: numb
   k.push(x, 0, z, yaw);
   const accent = number % 3 === 0 ? BRICK : SEA;
   // Deep precast surround, rolling shutter, glazed lights and side channels.
-  g.use('plaster').tint(...CREAM).box(0, 2.95, 0.11, 5.75, 2.95, 0.16);
-  g.use('steelDark').tint(...INK).box(0, 2.11, 0.29, 3.9, 2.11, 0.038);
+  g.use('plaster').tint(...CREAM).box(0, 2.95, 0.11, 5.75, 2.95, 0.16, FRONT);
+  g.use('steelDark').tint(...INK).box(0, 2.11, 0.29, 3.9, 2.11, 0.038, FRONT);
   for (let i = 0; i < 20; i++) {
-    g.use('paintWhite').tint(0.72, 0.78, 0.77).box(0, 0.112 + 0.208 * i, 0.348, 3.61, 0.098, 0.022, FACE.pz | FACE.py);
+    clean(g, [0.72, 0.78, 0.77]).box(0, 0.112 + 0.208 * i, 0.348, 3.61, 0.098, 0.022, FACE.pz | FACE.py);
   }
   for (let j = -3; j <= 3; j++) {
-    g.use('rubber').tint(0.8).box(j, 3.22, 0.382, 0.443, 0.189, 0.018);
+    g.use('rubber').tint(0.8).box(j, 3.22, 0.382, 0.443, 0.189, 0.018, FRONT);
     g.use('steel').tint(...SEA).box(j, 3.22, 0.404, 0.4, 0.15, 0.014, FACE.pz);
     g.use('emissiveDim').box(j, 3.33, 0.423, 0.38, 0.014, 0.006, FACE.pz);
   }
   for (const s of [-1, 1]) {
-    g.use('paintWhite').tint(...accent).box(s * 4.83, 2.13, 0.32, 0.925, 2.13, 0.06);
-    g.use('hazard').tint(1).box(s * 3.78, 0.94, 0.402, 0.14, 0.94, 0.06);
-    g.use('emissiveDim').box(s * 3.78, 3.02, 0.402, 0.029, 0.99, 0.06);
+    clean(g, accent).box(s * 4.83, 2.13, 0.32, 0.925, 2.13, 0.06, FRONT);
+    g.use('hazard').tint(1).box(s * 3.78, 0.94, 0.402, 0.14, 0.94, 0.06, FRONT);
+    g.use('emissiveDim').box(s * 3.78, 3.02, 0.402, 0.029, 0.99, 0.06, FRONT);
     stencil(k, String(number % 10), s * 4.83, 2.37, 0.394, 2.04, CREAM);
     g.use('paintWhite').tint(...BRASS).box(s * 3.59, 0.012, 3.26, 0.075, 0.004, 2.79, FACE.py);
   }
-  g.use('steelDark').tint(...INK).box(0, 4.37, 0.34, 5.8, 0.11, 0.62);
-  g.use('paintWhite').tint(...accent).box(0, 5.19, 0.32, 5.73, 0.68, 0.05);
-  g.use('emissiveDim').box(0, 4.232, 0.81, 3.66, 0.033, 0.05);
+  g.use('steelDark').tint(...INK).box(0, 4.37, 0.34, 5.8, 0.11, 0.62, FRONT);
+  clean(g, accent).box(0, 5.19, 0.32, 5.73, 0.68, 0.05, FRONT);
+  g.use('emissiveDim').box(0, 4.232, 0.81, 3.66, 0.033, 0.05, FRONT);
   g.tint(1);
   plate(b, 0, 5.2, 0.375, 0, `gate-${(number + 9) % 10}`);
   k.noClimb(() => k.collide(0, 2.95, 0.2, 5.75, 2.95, 0.2, 'concrete', false));
   // The mast stands just outside the drive. Its cantilever throws light back across the entrance.
   // Keep the eastern alley and western yard landing circles free of masts.
   const offset = [1, 5, 6, 7, 9].includes(number) ? 4.16 : -4.16;
-  k.unit('post', () => {
-    k.collide(offset, 3, apron, 0.16, 3, 0.16, 'metal', false);
-    g.use('steelDark').tint(0.8).cyl(offset, 0, apron, offset, 6, apron, 0.132, 0.089, 8);
-    g.box(offset * 0.64, 6, apron, 1.59, 0.077, 0.083);
-    g.use('steel').tint(0.62).box(offset * 0.35, 5.88, apron, 0.69, 0.11, 0.29);
-    g.use('paintWhite').tint(...BRASS).cyl(offset, 0.06, apron, offset, 1.08, apron, 0.19, 0.16, 8);
-  });
-  loose(b, offset, 5.75, apron, 0, { stuff: 'lamp', hp: 30 }, () => b.g.use('panelLit').box(offset * -0.65, 0, 0, 0.56, 0.021, 0.21, FACE.ny));
-  k.light(offset * 0.35, 5.18, apron, 0xffefda, b.day ? 50 : 34, 21);
+  gateMast(b, offset, apron, BRASS);
+  if (!b.day) k.light(offset * 0.35, 5.18, apron, 0xffefda, 34, 21);
   g.tint(1);
   k.pop();
 }
@@ -236,7 +213,6 @@ function yards(b: Builder): void {
     }
     g.tint(1);
     plate(b, x, 3.55, -41.86, 0, 'archive', { stand: 0.05 });
-    if (b.day) k.light(x, 4.4, -37, 0xffedce, 26, 17);
   }
   // A covered wall light over the eastern service entrance under the skybridge approach.
   for (const z of [13.42, 14.98]) {

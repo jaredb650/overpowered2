@@ -25,6 +25,7 @@ import { Geo, isEmissive, type Bucket, type Mat } from './kit/geo';
 import { foliageShadow } from './kit/foliage';
 import type { Kit } from './kit/kit';
 import type { TreeSpec } from './trees';
+import type { GateSpec } from './gates';
 
 export const FurnitureTuning = {
   /** Parts moving as real bodies at once, by graphics level. */
@@ -142,6 +143,8 @@ export class FurnitureSet {
   /** Bones that something else moves, and the trees that use them (world/trees.ts). A thing with one that nobody moves just shares the draws here. */
   bones = 0;
   readonly trees: TreeSpec[] = [];
+  /** Security gates, whose wings are parts here (world/gates.ts). */
+  readonly gates: GateSpec[] = [];
 
   constructor() {
     // One bucket a material, however many chunks it is cut into elsewhere: a part must not straddle two buffers.
@@ -421,6 +424,32 @@ export class Furniture {
   /** Where one of `FurnitureSet.bone`'s bones is, from where it was written. */
   poseBone(i: number, m: THREE.Matrix4): void {
     this.bones?.set(this.parts.length + i, m);
+  }
+
+  whole(id: number): boolean {
+    return this.parts[id]?.state === S.Whole;
+  }
+
+  /** Turns a whole part of a thin item about the item's own upright axis, for what moves by itself (world/gates.ts). Turned out of the way it is out of a round's way too. */
+  turn(id: number, angle: number): void {
+    const p = this.parts[id];
+    if (p?.state !== S.Whole || (!angle && !this.moved)) return;
+    this.awaken();
+    p.q.copy(p.item.q).multiply(_q2.setFromAxisAngle(AXES[1]!, angle));
+    this.turnAbout(p, [0, 0, 0]);
+    this.pose(p);
+    const g = Math.abs(angle) > 0.6 ? 0 : solidity(p.item);
+    if (p.item.split) p.collider?.setCollisionGroups(g);
+    else for (const c of p.item.whole) c.setCollisionGroups(g);
+  }
+
+  /** Shows or hides a whole part where it is: a lamp's face over the one behind it. */
+  show(id: number, on: boolean): void {
+    const p = this.parts[id];
+    if (p?.state !== S.Whole || (on && !this.moved)) return;
+    this.awaken();
+    if (on) this.pose(p);
+    else this.bones?.set(p.id, _m.makeScale(0, 0, 0).setPosition(p.c));
   }
 
   /** A tree was hit: from here to the next reset all of it is drawn on its bones. */
@@ -847,7 +876,13 @@ export class Furniture {
     const flat = new THREE.Vector3().setComponent(least, 1).applyQuaternion(p.q);
     if (flat.y < 0) flat.negate();
     const qb = new THREE.Quaternion().setFromUnitVectors(flat, _w.set(0, 1, 0)).multiply(p.q).premultiply(_q2.setFromAxisAngle(_w, chance(p.id, 7) * 2 - 1));
-    const b = p.p.clone().addScaledVector(_v.copy(vel).setY(0), 0.35);
+    // From a little out into the room, clear of the wall's collider, which stands proud of what hangs on it; and no farther than the
+    // next wall. A look down that began inside one would find the floor right there, in the air.
+    const b = p.p.clone().add(_v.set(0, 0, 0.15).applyQuaternion(p.item.q)), way = _d.copy(vel).setY(0), far = way.length() * 0.35;
+    if (far > 0.01) {
+      const wall = this.ctx.physics.raycastInto(b, way.normalize(), far + 0.1, CG.World, _ray);
+      b.addScaledVector(way, wall ? Math.max(0, _ray.distance - 0.1) : far);
+    }
     const found = this.ctx.physics.raycastInto(_v.copy(b).setY(b.y + 0.05), DOWN, 30, CG.World, _ray);
     b.y = (found ? _ray.point.y : b.y - 30) + Math.max(0.006, p.half.getComponent(least));
     return { b, qb };

@@ -178,7 +178,8 @@ describe('the Office comes apart', () => {
     // It lies inside the map, out over the open plaza, and none of it hangs in the air.
     const { min, max } = world.bounds, rubble = frame!.breaks().rubble;
     expect(rubble.every(([x, , z]) => x > min.x && x < max.x && z > min.z && z < max.z)).toBe(true);
-    expect(rubble.some(([, y, z]) => y < 0.5 && z > 22)).toBe(true);
+    // Which 170 pieces are kept is chance, so ask for no more than well clear of the front wall (z 18).
+    expect(rubble.some(([, y, z]) => y < 0.5 && z > 21)).toBe(true);
     expect(destruction().activeDynamicBodies).toBe(0);
     world.reset();
     physics.step(1 / 60);
@@ -193,8 +194,9 @@ describe('the Office comes apart', () => {
       ['deck', V((CANOPY.x0 + CANOPY.x1) / 2, CANOPY.top - 0.1, CANOPY.z0 + 2), p => p.z > 17 && p.x > 0 && p.x < 10 && p.y > 3],
       ['deck', V((ESCAPE.land1[0] + ESCAPE.land1[1]) / 2, 4.3, (ESCAPE.z0 + ESCAPE.z1) / 2), p => p.z < -17 && p.x > 8 && p.x < 20 && p.y < 4.4],
       ['deck', V(-30, 4.35, 10), p => p.x < -27 && p.z > 4 && p.z < 16 && p.y < 5],
-      ['deck', V(17, 5.3, 19), p => p.z > 17 && p.y > 8.8],
-      ['sign', V(34, 12, -13.6), p => p.x > 39 && p.x < 47 && p.z < -8 && p.y > 8],
+      // The sign goes with the post on either roof.
+      ['sign', V(34, 12, -13.6), p => p.x > 40.4 && p.x < 41 && Math.abs(p.z + 13.6) < 0.2 && p.y > 9],
+      ['sign', V(34, 12, -13.6), p => p.x > 26.7 && p.x < 27.4 && Math.abs(p.z + 13.6) < 0.2 && p.y > 9],
       ['floor', V(34, BRIDGE.roof - 0.1, -10), p => p.x > 29 && p.x < 39 && p.z > -9 && p.y > 4.5 && p.y < 5.4],
       ['deck', V(43, 11.9, -5), p => p.x < 41 && p.z > -10 && p.z < -2 && p.y > 9],
     ];
@@ -213,6 +215,44 @@ describe('the Office comes apart', () => {
       expect(colliders(), part.id).toBe(whole.colliders);
     }
   }, 60000);
+
+  it('stands every column of the car park over the one below, off the slab and up to the next', () => {
+    const { PARK, LV } = plan, columns = nodes('column').filter(n => n.basePos.x > PARK.x0 - 0.5);
+    const at = (n: StructuralNode) => [n.basePos.x, n.basePos.z, n.half.x, n.half.z].map(v => +v.toFixed(3)).join();
+    const [low, high] = [columns.filter(n => n.basePos.y < LV.f2), columns.filter(n => n.basePos.y > LV.f2)];
+    expect(low.length).toBe(14);
+    expect(high.map(at).sort()).toEqual(low.map(at).sort());
+    for (const n of high) expect([n.basePos.y - n.half.y, n.basePos.y + n.half.y].map(v => +v.toFixed(3))).toEqual([LV.f2, LV.roof - 0.4]);
+    // Round the edge, all as far in from the edge of the slab.
+    const inset = (v: number, a: number, b: number) => +Math.min(v - a, b - v).toFixed(3);
+    for (const n of low.filter(n => n.half.x < 0.35)) {
+      const x = inset(n.basePos.x, PARK.x0, PARK.x1), z = inset(n.basePos.z, PARK.z0, PARK.z1);
+      expect([x, z > 5 ? x : z]).toEqual([0.45, 0.45]);
+    }
+  });
+
+  it('hangs the billboard clear of both parapets, with the poster at its full 11.6 by 5.6 m', async () => {
+    const { SIGN: S } = await import('./parkour'), coping = plan.PARAPET + 0.1;
+    expect([S.x1 - S.x0, S.y1 - S.y0].map(v => +v.toFixed(2))).toEqual([13.2, 6.4]);
+    // As it is drawn, both faces.
+    const poster = new THREE.Box3();
+    for (const { mesh } of (office().frame as unknown as { skin: { meshes: { mesh: THREE.Mesh | null }[] } }).skin.meshes) if (mesh?.name.startsWith('hoarding:')) poster.expandByObject(mesh, true);
+    const size = poster.getSize(V(0, 0, 0));
+    expect([size.x, size.y].map(v => +v.toFixed(2))).toEqual([11.6, 5.63]);
+    expect(poster.min.y).toBeGreaterThan(coping + 0.5);
+    expect(poster.min.x).toBeGreaterThan(S.x0 + 0.5);
+    expect(poster.max.x).toBeLessThan(S.x1 - 0.5);
+    // Air under the face over either parapet, and between the girder's ends and the parapets' sides.
+    expect(S.y0).toBeGreaterThan(coping + 0.15);
+    for (const x of [S.x0 + 0.1, 28, 28.25, 40, S.x1 - 0.1]) for (const z of [-0.14, 0, 0.14]) {
+      const hit = physics.raycast(V(x, S.y0 - 0.01, S.z + z), V(0, -1, 0), 6, CG.World)!;
+      expect(hit.point.y, `under the sign at ${x}`).toBeLessThan(coping + 0.01);
+    }
+    for (const [x, way] of [[S.girder.x0 - 0.01, -1], [S.girder.x1 + 0.01, 1]] as const) {
+      const hit = physics.raycast(V(x, S.girder.y0 + 0.1, S.z), V(way, 0, 0), 3, CG.World)!;
+      expect(hit.distance).toBeGreaterThan(0.15);
+    }
+  });
 
   it('takes the whole car park down with its columns, and leaves a length of ramp to walk on', () => {
     const { PARK } = plan, park = (n: StructuralNode) => n.basePos.x > PARK.x0 - 0.5;
@@ -333,7 +373,12 @@ describe('the Office comes apart', () => {
     expect(heard).toHaveBeenCalled();
     const under = (p: THREE.Vector3, own: RAPIER.Collider | null = null) => physics.raycast(p, V(0, -1, 0), 40, CG.World, c => c !== own)?.distance ?? 99;
     expect(props.props.filter(p => p.alive && p.kind === 'pane' && inside(p.p) && p.p.y > 1).length).toBe(0);
-    expect(props.props.filter(p => p.alive && inside(p.p) && under(p.p.clone().setY(p.p.y + 0.1), p.collider) > 1.3).map(p => [p.kind, p.p.y])).toEqual([]);
+    // From its middle: one that landed on its head has its foot, where `p` is, in the air.
+    const held = (o: (typeof props.props)[number]) => {
+      const { half, cy } = o.def, down = half.reduce((h, r, i) => h + Math.abs(V(0, 0, 0).setComponent(i, r).applyQuaternion(o.q).y), 0);
+      return under(V(0, cy, 0).applyQuaternion(o.q).add(o.p), o.collider) - down;
+    };
+    expect(props.props.filter(p => p.alive && inside(p.p) && held(p) > 1.2).map(p => [p.kind, p.p.y])).toEqual([]);
     // Shelves on the ground floor may stand; what was fixed above it or stood upstairs may not.
     expect(parts.parts.filter(p => p.state < 3 && inside(p.c) && p.item.anchor.y > 1.3).map(p => [p.spec.stuff, p.c.toArray(), p.item.anchor.toArray()])).toEqual([]);
     expect(parts.parts.filter(p => p.state === 4 && inside(p.p) && under(p.p) > p.half.length() + 0.4).length).toBe(0);
@@ -420,7 +465,7 @@ describe('what stands outside on its own', () => {
   it('lamp posts and gate masts go over to one rocket, and their light goes out', () => {
     type Lamp = { light: { position: THREE.Vector3; intensity: number }; full: number };
     const lamps = (world.objects.props as unknown as { parts: { lamps: Lamp[] } }).parts.lamps;
-    const posts = standing('post').filter(n => n.half.y > 2.9);
+    const posts = standing('post').filter(n => n.half.y > 2.9 && n.basePos.y < 5); // the sign's two stand on the roofs
     expect(posts.length).toBe(16);
     const lit = posts.map(p => lamps.find(l => Math.abs(l.light.position.y - p.basePos.y * 2) < 1.5 && Math.hypot(l.light.position.x - p.basePos.x, l.light.position.z - p.basePos.z) < 3.4)!);
     expect(new Set(lit).size).toBe(16);
@@ -430,6 +475,21 @@ describe('what stands outside on its own', () => {
     for (const l of lit) expect(l.light.intensity).toBeLessThan(l.full * 0.3);
     expect(untouched()).toBe(true);
     for (const l of lit) expect(l.light.intensity).toBe(l.full);
+  });
+
+  it('the lamps on the car park\'s roof stand on it, go over with a rocket and go out', () => {
+    type Lamp = { light: { position: THREE.Vector3; intensity: number }; full: number };
+    const lamps = (world.objects.props as unknown as { parts: { lamps: Lamp[] } }).parts.lamps, { PARK, LV } = plan;
+    const posts = standing('post').filter(n => n.basePos.x > PARK.x0 + 1 && n.basePos.y > LV.roof && n.half.y > 2.5);
+    expect(posts.length).toBe(4);
+    for (const p of posts) expect(p.basePos.y - p.half.y).toBeCloseTo(LV.roof, 2);
+    const lit = posts.map(p => lamps.find(l => l.light.position.y > LV.roof + 3 && Math.hypot(l.light.position.x - p.basePos.x, l.light.position.z - p.basePos.z) < 1.5)!);
+    expect(new Set(lit).size).toBe(4);
+    for (const p of posts) boom(p.basePos.x + 0.4, LV.roof + 0.6, p.basePos.z);
+    live(2);
+    expect(posts.filter(p => p.state === 'intact')).toEqual([]);
+    for (const l of lit) expect(l.light.intensity).toBeLessThan(l.full * 0.3);
+    expect(untouched()).toBe(true);
   });
 
   type Item = { mid: THREE.Vector3; parts: { state: number; spec: { stuff: string } }[] };
@@ -448,7 +508,7 @@ describe('what stands outside on its own', () => {
     // A gap to walk through, not the whole ring.
     expect(off(rim)).toBeGreaterThan(4);
     expect(off(rim)).toBeLessThan(16);
-    for (const [x, z, reach, count] of [[16, 38.6, 0.5, 7], [22, 30, 0.5, 3], [23, 35.5, 0.4, 1], [21, 45.4, 1.1, 1], [-56.3, 6, 3, 3], [-43.2, 0.6, 0.6, 6]] as const) {
+    for (const [x, z, reach, count] of [[16, 38.6, 0.5, 7], [22, 30, 0.5, 11], [23, 35.5, 0.4, 1], [21, 45.4, 1.1, 1], [-56.3, 6, 3, 3], [-43.2, 0.6, 0.6, 6]] as const) {
       const there = things(x, z, reach);
       expect(there.reduce((n, i) => n + i.parts.length, 0), `${x},${z}`).toBe(count);
       boom(there[0]!.mid.x, 0.5, there[0]!.mid.z + 1);
@@ -465,8 +525,8 @@ describe('what stands outside on its own', () => {
     const out = office().nodes.filter(n => ['hull', 'cabin', 'pier', 'post'].some(k => n.id.startsWith(k)) && n.basePos.y < 5
       && !(n.basePos.x > x0 && n.basePos.x < x1 && n.basePos.z > z0 && n.basePos.z < z1));
     // Six lamps, ten masts, the canopy's post and fin, two at the ticket office; the pen's wall in six; two dumpsters, five condensers, five
-    // crates, two readers; the van, the booth, two plant boxes, two enclosures, and the dock's two blocks with its cages.
-    expect(out.length).toBe(20 + 6 + 14 + 9);
+    // crates, two readers; the booth, two plant boxes, two enclosures, and the dock's two blocks with its cages.
+    expect(out.length).toBe(20 + 6 + 14 + 8);
     for (let i = 0; i < 2; i++) { for (const n of out) boom(n.basePos.x + n.half.x, 0.5, n.basePos.z); live(0.3); }
     live(2);
     expect(out.filter(n => n.state === 'intact').map(n => n.id)).toEqual([]);

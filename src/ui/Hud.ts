@@ -77,7 +77,7 @@ export interface GameHost {
 }
 
 interface PickupSource {
-  pickups?: readonly { kind: PickupKind; position: THREE.Vector3; active?: boolean }[];
+  pickups?: readonly { kind: PickupKind; position: THREE.Vector3; active?: boolean; source?: string }[];
 }
 
 /** The screens that show the helicopter behind them. The rest of the menu keeps the map: the Crucible's rules are about it. */
@@ -1078,7 +1078,7 @@ export class Hud implements HudSystem {
     }
     let n = 0;
     for (const p of source) {
-      if (p.active === false) continue;
+      if (p.active === false || p.source === 'stash') continue;
       const point = out[n] ?? (out[n] = { x: 0, y: 0, z: 0, color: '' });
       point.x = p.position.x;
       point.y = p.position.y;

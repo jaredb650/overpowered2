@@ -26,8 +26,9 @@ import { Debris, type DebrisMat } from './debris';
 import type { Carried } from './carriers';
 import { Furniture, UNREST, type FurnitureSet, type Part } from './furniture';
 import { Trees } from './trees';
+import { Gates } from './gates';
 import { fitsPane, PiercedGlass, punctureAt, type GlassMark, type GlassUpdate } from './glassPane';
-import { isEmissive, Geo, type Mat } from './kit/geo';
+import { FACE, isEmissive, Geo, type Mat } from './kit/geo';
 import type { BreakableSpec, BreakKind } from './map/spec';
 import type { NavGraph } from './nav';
 
@@ -78,6 +79,11 @@ const FINISHES: Partial<Record<BreakKind, Finish>> = {
   chair: 'upholstery', divider: 'upholstery', carton: 'paper',
 };
 
+const GAS: KindDef = {
+  hp: 40, blast: 1, half: [0.22, 0.6, 0.16], cy: 0.6, surface: 'metal', blocks: false, keep: false, wreck: true, sound: 'steam_burst',
+  boom: { radius: 7, damage: 120, sound: 'explosion_barrel', flash: 80, fire: true, scale: 1.4 },
+};
+
 const KINDS: Record<BreakKind, KindDef> = {
   carton: { hp: 9, blast: 1.5, half: [0.33, 0.23, 0.24], cy: 0.23, surface: 'dirt', blocks: false, loose: true, keep: false, wreck: false, sound: 'body_thud', pitch: 1.6 },
   fieldCase: { hp: 36, blast: 1, half: [0.54, 0.29, 0.35], cy: 0.29, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'metal_clang' },
@@ -115,10 +121,8 @@ const KINDS: Record<BreakKind, KindDef> = {
     hp: 100, blast: 1, half: [1.4, 0.8, 0.7], cy: 0.8, surface: 'metal', blocks: true, keep: true, wreck: true, sound: 'metal_groan', sparkAt: 0.5,
     boom: { radius: 9, damage: 160, sound: 'explosion_tank', flash: 100, fire: true, scale: 2.2 },
   },
-  gasline: {
-    hp: 40, blast: 1, half: [0.22, 0.6, 0.16], cy: 0.6, surface: 'metal', blocks: false, keep: false, wreck: true, sound: 'steam_burst',
-    boom: { radius: 7, damage: 120, sound: 'explosion_barrel', flash: 80, fire: true, scale: 1.4 },
-  },
+  gasline: GAS,
+  gaspost: GAS,
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -166,6 +170,69 @@ function cracks(g: Geo, x: number, y: number, z: number, hx: number, hy: number,
     const px = -Math.sin(a) * 0.007, py = Math.cos(a) * 0.007;
     g.tri(x + px * 2, y + py * 2, z, x - px * 2, y - py * 2, z, ex, ey, z);
   }
+}
+
+/** The pipe's middle, behind the box. */
+const GAS_Z = -0.08;
+/** What every gas line is made of below its bend: the pad it comes up through, the valve and its wheel, the meter, the regulator. */
+function gasSet(g: Geo, w: boolean): void {
+  const metal = burnt([0.5, 0.51, 0.53], w), cast = burnt([0.2, 0.21, 0.23], w), grey = burnt([0.66, 0.68, 0.69], w);
+  const pipe = (): Geo => tint(g.use('paintYellow'), w ? 0.25 : 1), iron = (c: Rgb): Geo => tint(g.use('plaster'), ...c);
+  B(g, 'plaster', burnt([0.55, 0.55, 0.53], w), -0.16, 0, GAS_Z - 0.15, 0.16, 0.06, GAS_Z + 0.16);
+  iron(metal).cyl(0, 0.06, GAS_Z, 0, 0.09, GAS_Z, 0.12, 0.12, 12, false);
+  for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) g.box(x * 0.068, 0.097, GAS_Z + z * 0.068, 0.013, 0.01, 0.013);
+  pipe().cyl(0, 0, GAS_Z, 0, 0.78, GAS_Z, 0.06, 0.06, 10, false, false);
+  // The gate valve: a flanged body, a bonnet and a spoked wheel on its stem.
+  iron(cast).cyl(0, 0.44, GAS_Z, 0, 0.56, GAS_Z, 0.085, 0.085, 10);
+  for (const y of [0.4, 0.57]) g.cyl(0, y, GAS_Z, 0, y + 0.03, GAS_Z, 0.1, 0.1, 12);
+  g.cyl(0, 0.5, 0, 0, 0.5, 0.075, 0.055, 0.035, 10, false);
+  iron(metal).cyl(0, 0.5, 0.07, 0, 0.5, 0.165, 0.014, 0.014, 6, false);
+  g.push(0, 0.5, 0.14, w ? 0.5 : 0, w ? 0.6 : 0, 0.3);
+  const ring: number[] = [];
+  for (let i = 0; i <= 14; i++) ring.push(Math.cos((i / 14) * Math.PI * 2) * 0.12, Math.sin((i / 14) * Math.PI * 2) * 0.12, 0);
+  tint(g.use('paintRed'), w ? 0.2 : 1).tube(ring, 0.015, 6);
+  g.cyl(0, 0, -0.015, 0, 0, 0.02, 0.032, 0.026, 8);
+  for (let i = 0; i < 3; i++) { g.push(0, 0, 0, 0, 0, (i * Math.PI) / 3); g.box(0, 0, 0, 0.115, 0.01, 0.006); g.pop(); }
+  g.pop();
+  // The meter in its cabinet: a dial, the reading under it, a hinged door with a lock.
+  B(g, 'plaster', grey, -0.2, 0.78, -0.16, 0.2, 1.2, 0.09, 0.02);
+  g.push(-0.18, 0, 0.09, w ? -1.1 : 0);
+  B(g, 'plaster', burnt([0.74, 0.76, 0.76], w), 0, 0.805, 0, 0.36, 1.175, 0.022, 0.008);
+  for (const y of [0.87, 1.11]) B(g, 'plaster', cast, -0.012, y - 0.03, 0, 0.012, y + 0.03, 0.03, 0);
+  B(g, 'plaster', cast, 0.325, 0.95, 0.02, 0.345, 1.01, 0.036, 0);
+  iron(cast).cyl(0.13, 1.06, 0.015, 0.13, 1.06, 0.036, 0.085, 0.078, 16, false);
+  iron(burnt([0.93, 0.92, 0.86], w)).cyl(0.13, 1.06, 0.03, 0.13, 1.06, 0.038, 0.068, 0.068, 16, false);
+  B(g, 'plaster', cast, 0.05, 0.9, 0.018, 0.21, 0.945, 0.03, 0);
+  if (!w) {
+    for (let i = 0; i < 7; i++) { const a = -2.2 + i * 0.733; iron(i > 4 ? [0.7, 0.08, 0.06] : [0.1, 0.1, 0.1]); g.push(0.13 + Math.sin(a) * 0.054, 1.06 + Math.cos(a) * 0.054, 0.0385, 0, 0, -a); g.box(0, 0, 0, 0.0025, 0.008, 0.0008, FACE.pz); g.pop(); }
+    g.push(0.13, 1.06, 0.0395, 0, 0, -1.1);
+    iron([0.7, 0.08, 0.06]).box(0, 0.02, 0, 0.0035, 0.033, 0.001, FACE.pz);
+    g.pop();
+    iron([0.9, 0.9, 0.86]);
+    for (let i = 0; i < 5; i++) g.box(0.067 + i * 0.0315, 0.9225, 0.0305, 0.011, 0.015, 0.0006, FACE.pz);
+    // A flame in a black triangle.
+    iron([0.95, 0.72, 0.05]).tri(0.235, 0.84, 0.0235, 0.325, 0.84, 0.0235, 0.28, 0.918, 0.0235);
+    iron([0.05, 0.05, 0.05]).tri(0.268, 0.85, 0.0245, 0.292, 0.85, 0.0245, 0.281, 0.893, 0.0245);
+    tint(g.use('emissiveOrange'), 0.5).box(0.29, 1.12, 0.024, 0.02, 0.012, 0.003);
+  }
+  g.pop();
+  for (const y of w ? [0.73] : [0.73, 1.2]) iron(metal).cyl(0, y, GAS_Z, 0, y + 0.05, GAS_Z, 0.088, 0.088, 6);
+  if (w) {
+    // What is left of the pipe: bent over, and split open like a peel.
+    pipe().cyl(0, 1.18, GAS_Z, 0.06, 1.42, GAS_Z + 0.03, 0.06, 0.066, 8, false, false);
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.257, c = Math.cos(a), n = Math.sin(a), t = 0.6;
+      const p = [0.06 + c * 0.066, 1.42, GAS_Z + 0.03 + n * 0.066] as const, q = [0.06 + Math.cos(a + t) * 0.066, 1.42, GAS_Z + 0.03 + Math.sin(a + t) * 0.066] as const, tip = [0.07 + c * 0.15, 1.47 + (i % 2) * 0.05, GAS_Z + 0.03 + n * 0.15] as const;
+      g.tri(...p, ...q, ...tip); g.tri(...p, ...tip, ...q);
+    }
+    return;
+  }
+  // The regulator: a flat drum on the pipe with its bolted rim and its vent.
+  iron(cast).cyl(0, 1.38, GAS_Z, 0, 1.56, GAS_Z, 0.078, 0.078, 10);
+  iron(metal).cyl(0, 1.47, GAS_Z + 0.03, 0, 1.47, 0.05, 0.1, 0.115, 16, false);
+  g.cyl(0, 1.47, 0.05, 0, 1.47, 0.066, 0.135, 0.135, 16);
+  g.cyl(0, 1.47, 0.066, 0, 1.47, 0.12, 0.115, 0.05, 16, false);
+  iron(cast).cyl(0, 1.47, 0.12, 0, 1.47, 0.155, 0.034, 0.03, 8, false);
 }
 
 const MODELS: Record<BreakKind, Model> = {
@@ -411,11 +478,33 @@ const MODELS: Record<BreakKind, Model> = {
     if (!w) tint(g.use('emissiveRed'), 0.8).box(-1.1, 1.3, 0.715, 0.06, 0.04, 0.005);
   },
   gasline(g, w) {
+    gasSet(g, w);
+    const metal = burnt([0.5, 0.51, 0.53], w);
+    // Clamps to the wall behind, which stands 0.24 to 0.30 m back, and the rosette the pipe goes in through.
+    for (const y of w ? [0.3] : [0.3, 1.78]) {
+      B(g, 'plaster', metal, -0.07, y - 0.07, -0.33, 0.07, y + 0.07, -0.225, 0);
+      B(g, 'plaster', metal, -0.02, y - 0.025, -0.23, 0.02, y + 0.025, -0.08, 0);
+      g.cyl(0, y - 0.03, GAS_Z, 0, y + 0.03, GAS_Z, 0.074, 0.074, 10);
+    }
+    tint(g.use('plaster'), ...metal).cyl(0, 2.35, -0.34, 0, 2.35, -0.222, 0.125, 0.11, 14, false);
+    g.cyl(0, 2.35, -0.23, 0, 2.35, -0.19, 0.078, 0.078, 10, false);
+    for (const [x, y] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) g.box(x * 0.064, 2.35 + y * 0.064, -0.218, 0.013, 0.013, 0.008);
     tint(g.use('paintYellow'), w ? 0.25 : 1);
-    g.cyl(0, 0, -0.06, 0, w ? 0.7 : 2.4, -0.06, 0.06, 0.06, 8);
-    B(g, 'plaster', burnt([0.62, 0.64, 0.66], w), -0.2, 0.75, -0.15, 0.2, 1.15, 0.12, 0.02);
-    tint(g.use('paintRed'), w ? 0.2 : 1).cyl(0, 0.5, 0, 0, 0.5, 0.16, 0.13, 0.13, 10);
-    if (!w) tint(g.use('emissiveOrange'), 0.5).box(0, 1.05, 0.125, 0.08, 0.04, 0.003);
+    if (w) { g.cyl(0, 2.35, -0.24, 0.02, 2.33, -0.12, 0.06, 0.066, 8); return; }
+    g.tube([0, 1.2, GAS_Z, 0, 2.2, GAS_Z, 0, 2.275, GAS_Z - 0.02, 0, 2.33, GAS_Z - 0.075, 0, 2.35, GAS_Z - 0.15, 0, 2.35, -0.34], 0.06, 10);
+    tint(g.use('plaster'), ...metal).cyl(0, 2.13, GAS_Z, 0, 2.19, GAS_Z, 0.074, 0.074, 10);
+  },
+  // The same set where there is no wall: the pipe turns over and goes back into the ground.
+  gaspost(g, w) {
+    gasSet(g, w);
+    const x = 0.62, metal = burnt([0.5, 0.51, 0.53], w);
+    B(g, 'plaster', burnt([0.55, 0.55, 0.53], w), x - 0.15, 0, GAS_Z - 0.15, x + 0.15, 0.06, GAS_Z + 0.15);
+    tint(g.use('plaster'), ...metal).cyl(x, 0.06, GAS_Z, x, 0.09, GAS_Z, 0.11, 0.11, 12, false);
+    tint(g.use('paintYellow'), w ? 0.25 : 1);
+    if (w) { g.cyl(x, 0, GAS_Z, x - 0.05, 0.5, GAS_Z, 0.06, 0.07, 8); return; }
+    g.tube([0, 1.2, GAS_Z, 0, 1.72, GAS_Z, 0.04, 1.83, GAS_Z, 0.15, 1.87, GAS_Z, x - 0.15, 1.87, GAS_Z, x - 0.04, 1.83, GAS_Z, x, 1.72, GAS_Z, x, 0, GAS_Z], 0.06, 10);
+    tint(g.use('plaster'), ...metal);
+    for (const u of [0, x]) g.cyl(u, 1.64, GAS_Z, u, 1.7, GAS_Z, 0.074, 0.074, 10);
   },
 };
 
@@ -446,6 +535,9 @@ interface Prop {
 
 interface Pending { at: number; c: THREE.Vector3; radius: number; damage: number; source: string; owner: string | null }
 
+/** What a guest's hit was on: explosive, breakable prop, part of the furniture, car, tree, window cleaners' cradle. */
+export type PropSet = 'x' | 'b' | 'f' | 'c' | 't' | 'g';
+
 /**
  * Co-op: the wire, as the props and the barrels (world/objects.ts) see it. `set` is 'x' for an explosive (a barrel, a tank) and
  * 'b' for a breakable prop; `id` is its place in the map's list, the same on every screen (the map is built from one seed).
@@ -453,10 +545,14 @@ interface Pending { at: number; c: THREE.Vector3; radius: number; damage: number
 export interface PropLink {
   /** A guest: the host decides. This game guesses at its own hits and draws what the host says. */
   readonly guest: boolean;
+  /** The other players, as this screen shows them. */
+  readonly remotes?: ReadonlyMap<string, { char: { root: THREE.Object3D } }>;
   /** Guest: my round, blade or flame hit that one. */
-  hit(set: 'x' | 'b' | 'f' | 'c' | 't', id: number, amount: number, source: string, at?: THREE.Vector3): void;
+  hit(set: PropSet, id: number, amount: number, source: string, at?: THREE.Vector3): void;
   /** Host: these cars have changed (world/cars.ts). */
   cars?(rows: number[][]): void;
+  /** Host: these cradles have changed (world/cradles.ts). */
+  cradles?(rows: number[][]): void;
   pierced?(id: number | string, mark: GlassMark): void;
   /** Request a contact on a light prop. Predict only when the host can receive it. */
   requestBump(id: number, velocity: THREE.Vector3, rush: boolean): boolean;
@@ -633,6 +729,7 @@ export class Breakables {
   /** The fixed furniture that comes apart. */
   readonly parts: Furniture;
   readonly trees: Trees;
+  readonly gates: Gates;
   /** Props standing on a part of it: they go when it does. */
   private readonly resting = new Map<Part, Prop[]>();
   private nav: NavGraph | null = null;
@@ -661,6 +758,7 @@ export class Breakables {
     this.parts = new Furniture(ctx, furniture, this.debris, material, lights);
     this.parts.onGone = part => this.unrest(part);
     this.trees = new Trees(ctx, furniture?.trees ?? [], this.parts, this.debris, this, material);
+    this.gates = new Gates(ctx, furniture?.gates ?? [], this.parts);
     this.root.add(this.debris.root, this.parts.root, this.trees.root);
     const counts = new Map<BreakKind, number>();
     for (const s of specs) {
@@ -964,6 +1062,7 @@ export class Breakables {
       let mul = 0;
       switch (p.kind) {
         case 'gasline':
+        case 'gaspost':
         case 'generator':
           mul = 20;
           break;
@@ -1266,6 +1365,7 @@ export class Breakables {
         this.pieces('steelDark', c, 8, 0.2, [0.5, 0.46, 0.1], 9);
         break;
       case 'gasline':
+      case 'gaspost':
         this.pieces('steelDark', c, 4, 0.08, [0.8, 0.7, 0.1], 7);
         break;
       case 'microwave':
@@ -1378,8 +1478,9 @@ export class Breakables {
   update(dt: number): void {
     this.time += dt;
     this.debris.update(dt);
-    // First, since its bones go up with the furniture's.
+    // First, since their bones go up with the furniture's.
     this.trees.update(dt);
+    this.gates.update(dt);
     this.parts.update(dt);
     if (this.time < this.unsettled && this.time >= this.nextLook && !this.net?.guest) { this.nextLook = this.time + 0.4; this.recheck(); }
     for (let i = this.pending.length - 1; i >= 0; i--) {
@@ -1446,6 +1547,7 @@ export class Breakables {
     }
     this.flushLooks();
     this.trees.reset();
+    this.gates.reset();
     this.parts.reset();
     this.debris.clear();
   }

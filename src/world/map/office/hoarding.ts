@@ -14,11 +14,11 @@ import { print } from './signage';
 import { ART } from './signs/art';
 import { box, type C2D, line } from './signs/pictures';
 
-/** Metres. Narrower than the face, whose ends stand behind the parapets of both roofs: the poster's small print must clear them. */
-const PAPER = { w: 11.6, h: 5.631, up: 0.14 } as const;
+/** Metres. */
+export const PAPER = { w: 11.6, h: 5.631, up: 0.14 } as const;
 const FRAME: Rgb = [0.24, 0.27, 0.28];
 
-export function hoarding(b: Builder, S: { x0: number; x1: number; y0: number; y1: number; z: number; t: number }): void {
+export function hoarding(b: Builder, S: { x0: number; x1: number; y0: number; y1: number; z: number; t: number; girder: { y0: number } }): void {
   const cx = (S.x0 + S.x1) / 2, cy = (S.y0 + S.y1) / 2, h = S.y1 - S.y0;
   for (const yaw of [0, Math.PI]) at(b, cx, cy, S.z, yaw, () => {
     const z = S.t / 2;
@@ -40,7 +40,7 @@ export function hoarding(b: Builder, S: { x0: number; x1: number; y0: number; y1
     if (!b.day) b.k.light(0, h / 2 - 1.4, 4.6, 0xffe2b8, 140, 15);
   });
   const id = 'contractor', a = ART[id]!;
-  item(b, cx, S.y0 - 0.17, S.z, 0, () => P(b, { stuff: 'metal', hp: 40, solid: true, hang: { at: [-0.4, 0.15, 0], axis: [0, 0, 1], angle: -1.1 } }, () => {
+  item(b, cx, S.girder.y0 - 0.17, S.z, 0, () => P(b, { stuff: 'metal', hp: 40, solid: true, hang: { at: [-0.4, 0.15, 0], axis: [0, 0, 1], angle: -1.1 } }, () => {
     b.g.use('steel').tint(0.6).box(0, 0, 0, a.w / 2 + 0.01, a.h / 2 + 0.01, 0.006);
     for (const s of [-1, 1]) b.g.box(s * 0.36, 0.16, 0, 0.012, 0.05, 0.004);
     for (const yaw of [0, Math.PI]) at(b, 0, 0, 0, yaw, () => print(b, id, 0.0075));

@@ -2021,6 +2021,8 @@ export interface WorldSystem extends GameSystem {
   readonly spawnPoints: readonly SpawnPoint[];
   /** Candidate spots for pickups and powerups. */
   readonly pickupSpots: readonly THREE.Vector3[];
+  /** Hidden pickups, each there once a run. */
+  readonly stashes?: readonly { kind: 'megaHealth' | 'heavyArmor'; position: readonly [number, number, number] }[];
   readonly nav: NavQuery;
   /** Goes up whenever a floor has gone from under whatever stood on it (a building that comes apart). */
   readonly lostFloors?: number;

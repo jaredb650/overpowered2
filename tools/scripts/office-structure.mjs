@@ -11,7 +11,7 @@ import * as steady from './lib/steady.mjs';
 
 const line = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 // Every support of the car park's ground floor, and the side its charge is thrown at.
-const LEGS = [...[-12, 0, 12].flatMap(z => [[46, z, 1], [59, z, -1]]), ...[-17.6, -6, 6, 19.6].flatMap(z => [[40, z, 1], [70, z, -1]])];
+const LEGS = [...[-12, 0, 12].flatMap(z => [[46, z, 1], [59, z, -1]]), ...[-17.55, -6, 6, 19.55].flatMap(z => [[40.45, z, 1], [69.55, z, -1]])];
 export const SCENES = {
   // A rocket through the front wall, from the plaza and from the room behind it.
   wall: { eye: [-9, 1.8, 28], look: [-15, 2.2, 18], blasts: [[200, -15, 1.5, 18.2, 'rocket', 8, 100]] },
@@ -36,8 +36,8 @@ export const SCENES = {
   implodeIn: { eye: [50, 1.7, 18.6], look: [57, 2.4, -4], satchels: LEGS, blasts: [[200, 'trigger']] },
   implodeOut: { eye: [37.5, 1.8, 33], look: [55, 5, 6], satchels: LEGS, blasts: [[200, 'trigger']] },
   // Three on one side only.
-  implodeSide: { eye: [25, 13.5, 15], look: [56, 1.5, 0], satchels: LEGS.filter(([x, z]) => x === 40 && z > -10), blasts: [[200, 'trigger']] },
-  implodeSideIn: { eye: [33, 2, 24], look: [44, 3.6, 10], satchels: LEGS.filter(([x, z]) => x === 40 && z > -10), blasts: [[200, 'trigger']] },
+  implodeSide: { eye: [25, 13.5, 15], look: [56, 1.5, 0], satchels: LEGS.filter(([x, z]) => x < 41 && z > -10), blasts: [[200, 'trigger']] },
+  implodeSideIn: { eye: [33, 2, 24], look: [44, 3.6, 10], satchels: LEGS.filter(([x, z]) => x < 41 && z > -10), blasts: [[200, 'trigger']] },
   // The charges on what the office's own floors lie on inside.
   core: { eye: [30, 14, 52], look: [-6, 12, -2], satchels: [[-25.8, -6, 0, 1], [-21.4, -6, 0, 1], [-15.1, -6, 0, 1], [-11.9, -6, 0, 1], [-5.6, -6, 0, 1], [0.8, -6, 0, 1], [7.2, -6, 0, 1], [12.6, -6, 0, 1], [-4, -8, -1], [2, -8, -1], [6, -8, 1], [0, 12, 1], [10, 12, -1]], blasts: [[200, 'trigger']] },
   legs: { eye: [-41, 2, 24.5], look: [-31.5, 2.6, 9], blasts: [[200, -30, 0.3, 10, 'satchel', 10.5, 420]] },

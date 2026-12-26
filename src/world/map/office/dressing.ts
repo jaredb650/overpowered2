@@ -38,7 +38,7 @@ export function deskLamp(b: Builder, x: number, y: number, z: number, yaw: numbe
     });
     P(b, { stuff: 'lamp', hp: 5, on: [body] }, () => {
       b.k.push(0, 0.42, 0.15, 0, 0, 0.35);
-      b.g.use('lampWarm').tint(1).cyl(0, -0.085, 0, 0, -0.06, 0, 0.09, 0.1, 10);
+      b.g.use('lampWarm').tint(1).cyl(0, -0.085, 0, 0, -0.06, 0, 0.09, 0.1, 10, true, false);
       b.k.pop();
     });
   }, { thin: true, anchor: [0, 0, 0] });

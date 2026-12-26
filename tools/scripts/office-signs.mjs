@@ -13,7 +13,7 @@ const on = (name, x, y, z, [dx, dz], d, fov = 60, aside = 0) => [name, x + dx * 
 export const SIGNS = [
   ['facade', 5, 1.7, 33, 5, 6.2, 18, 62], ['facade-near', 9, 7.4, 23.5, 3.5, 9, 18.3, 60], on('hours', 10.6, 1.65, 20.3, W, 1.1), on('entrance', -28.3, 1.6, 9.75, W, 2.2),
   ['lobby', 9, 1.7, 15.5, 4, 2, 0, 66], on('reception', 5, 2.2, 6.2, N, 3), on('desk', 5, 0.75, 5.49, N, 1.5), on('compliance', 13.845, 2.6, 1.6, W, 3), on('thanks', -3.845, 1.75, 16.5, E, 1.6),
-  on('way-lobby', 5, 3.05, -1.7, N, 3.4), on('way-lobby-back', 5, 3.05, -1.7, S, 2.6), ['turnstile', 1.6, 1.75, 2.1, 1, 0.95, 1, 60], on('exit', 5, 3.68, 17.695, S, 2.6), on('way-east', 13.845, 3, 6, W, 5),
+  on('way-lobby', 5, 3.05, -1.7, N, 3.4), on('way-lobby-back', 5, 3.05, -1.7, S, 2.6), ['turnstile', 7.4, 1.6, 6.6, 8.6, 0.7, 4.6, 60], on('exit', 5, 3.68, 17.695, S, 2.6), on('way-east', 13.845, 3, 6, W, 5),
   on('directory', 1.1, 1.7, -5.84, N, 1.3), on('evacuation', 7.7, 1.6, -5.84, N, 1.1), on('evacuation-first', 7.7, F + 1.6, -5.84, N, 1.1), on('room-g06', -7.3, 1.55, -5.84, N, 1), on('room-101', -16.3, F + 1.55, -5.84, N, 1),
   on('room-106', -3.9, F + 1.55, 4.2, E, 1), ['corridor', -13, 1.65, -3.6, 2, 2.1, -4.4, 58], ['corridor-first', 5, F + 1.65, -3.4, -12, F + 1.9, -4.4, 58], on('lift-notice', 6.1, 1.55, -5.84, N, 0.8), ['lift', 4.4, 1.6, -8.4, 3.2, 1.3, -14, 62],
   on('compliance-poster', -5.4, 1.75, -2.155, S, 1.6), on('morale', -5.1, F + 1.75, -5.84, N, 1.6), on('triplicate', 14.16, F + 1.7, -8.2, E, 2.2), on('noticeboard', -14.16, 1.75, 8, W, 1.5), ['serving', -9, 1.65, 12.5, -9, 2.2, 8.2, 60],

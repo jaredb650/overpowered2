@@ -172,6 +172,8 @@ export const INNER: readonly WallLine[] = [
   wx(8, -28, -14, F0, F1, [F2DOOR(-21, 2)]),
   wx(8, -14, -4, F0, F1, [], true),
   wz(-4, -2, 18, F0, F1, [F2DOOR(3, 2), F2DOOR(13, 2)], true),
+  // The front of the cleaner's store, under the tall end of the main stairs (stairwell.ts).
+  wx(STAIR_A.z1, -4, STAIR_A.x + STAIR_A.w / 2, G0, G1, [door(-2, 1.9, 0, 2.3)]),
 ];
 
 /** The lift shaft, one piece from the ground to its machine room on the roof, with a door on every floor. */

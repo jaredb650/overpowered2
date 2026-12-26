@@ -23,7 +23,8 @@ import type { Stims } from '../stims';
 import { pickupModel } from './models';
 
 type ModelKind = Exclude<PickupKind, 'weaponCache'>;
-export type PickupSource = 'drop' | 'supply' | 'map' | 'capsule';
+/** A `stash` is a map item nobody is told about: no beam of light, no dot on the minimap, and it does not come back. */
+export type PickupSource = 'drop' | 'supply' | 'map' | 'capsule' | 'stash';
 
 /** The HUD minimap reads kind, position and active. */
 export interface Pickup {
@@ -211,6 +212,7 @@ export class Pickups {
   /** Called at the start of a run, once the map exists. */
   layout(): void {
     this.slots.length = 0;
+    for (const s of this.ctx.world.stashes ?? []) this.spawn(s.kind, _p.set(...s.position), 'stash');
     const spots = this.ctx.world.pickupSpots;
     if (!spots || spots.length === 0) return;
     // Spread items over the list so they do not cluster in whichever zone was generated first.
@@ -243,7 +245,7 @@ export class Pickups {
     p.source = source;
     p.age = 0;
     p.phase = rand(0, TAU);
-    p.life = source === 'capsule' ? CAPSULE.life : source === 'map' ? 0 : P.dropLife;
+    p.life = source === 'capsule' ? CAPSULE.life : source === 'map' || source === 'stash' ? 0 : P.dropLife;
     p.fall = 0;
     p.drift.set(0, 0, 0);
     p.marker = null;
@@ -494,7 +496,7 @@ export class Pickups {
       const dist = _d.length();
       const loose = p.source === 'drop' || p.source === 'supply';
       const reach = magnet ? P.magnetRadius : salvage && loose ? P.salvageRadius : P.attractRadius;
-      if (dist < reach && this.wants(p) && (magnet || p.source !== 'map')) {
+      if (dist < reach && this.wants(p) && (magnet || (p.source !== 'map' && p.source !== 'stash'))) {
         const speed = magnet ? P.magnetSpeed : P.attractSpeed * (1 - dist / reach) + 4;
         p.position.addScaledVector(_d, Math.min(1, (speed * dt) / Math.max(dist, 0.01)));
         p.floor = Math.min(p.floor, p.position.y);
@@ -527,7 +529,7 @@ export class Pickups {
         this.halos.setColorAt(halos, _c);
         halos++;
       }
-      if (p.source !== 'drop' && p.source !== 'supply' && columns < 16) {
+      if ((p.source === 'map' || p.source === 'capsule') && columns < 16) {
         // The column of light that says "go get that" from across a zone.
         _c.copy(this.tints.get(p.kind)!).multiplyScalar(1.1);
         _s.set(1.1, 22, 1);

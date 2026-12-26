@@ -5,9 +5,10 @@ export const officeLook = (day: boolean): SceneLook => day ? {
   // Low in the south-west: across the fountain, along the front of the tower and deep into its windows.
   // Stronger than 20 and the paving and pale walls that face it burn out to one flat white.
   sun: { dir: [-0.75, 0.42, 0.52], color: [1, 0.68, 0.36], intensity: 20 },
-  sky: { zenith: [0.2, 0.23, 0.29], horizon: [0.52, 0.44, 0.34] },
+  // All the light the shaded sides get: the alley lies in the building's shadow all day, and at a third of this it looked like night.
+  sky: { zenith: [0.72, 0.87, 1.1], horizon: [0.95, 0.93, 0.9] },
   skyTint: [1, 0.88, 0.76],
-  fog: { density: 0.0052, bakedGain: 0.3, moonGain: 1.2, anisotropy: 0.6 },
+  fog: { density: 0.0052, bakedGain: 0.16, moonGain: 1.2, anisotropy: 0.6 },
   sunAir: 0.3,
   surfaceFloor: [1.05, 1.05, 1.08],
   wet: 5,

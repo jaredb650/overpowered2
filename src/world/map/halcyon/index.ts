@@ -875,7 +875,7 @@ function authorArmoryAndAirfield(k: Kit, spec: MapSpec): void {
   // Volatile JP-8 fuel bowsers & gaslines bridging the parked flight line for huge chain blasts!
   for (const [fx, fz] of [[62, -16], [62, 0], [62, 16], [62, 32], [82, 48]] as const) {
     spec.tank(fx, 0, fz);
-    spec.breakable('gasline', fx + 3.2, 0, fz, 0);
+    spec.breakable('gaspost', fx + 3.2, 0, fz, 0);
   }
   spec.barrels(80, 0, -14, 3);
   spec.barrels(80, 0, 30, 3);
@@ -1069,7 +1069,7 @@ function authorNorthAndCitadel(k: Kit, spec: MapSpec): void {
   for (const [gx, gz] of [
     [-92, -60], [-72, -60], [-92, -76], [-72, -76], [-102, -68], [-82, -68], [-62, -68],
   ] as const) {
-    spec.breakable('gasline', gx, 0, gz, 0);
+    spec.breakable('gaspost', gx, 0, gz, 0);
     spec.tank(gx, 0, gz + 2.4);
   }
   k.light(-82, 13, -68, HALCYON_PALETTE.floodAmber, 48, 42);

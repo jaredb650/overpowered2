@@ -144,7 +144,9 @@ const BEVEL = (() => {
     idx.push(f[0]!, f[1]!, f[2]!, f[0]!, f[2]!, f[3]!);
   }
   for (const t of tris) idx.push(...fix(t));
-  return { signs, indices: new Uint16Array(idx) };
+  // Without the two ends along an axis: 4 faces and the 4 chamfers between them.
+  const open = [0, 1, 2].map(a => new Uint16Array(quads.flatMap((_, q) => ((q < 6 ? q >> 1 !== a : (q - 6) >> 2 === a) ? idx.slice(q * 6, q * 6 + 6) : []))));
+  return { signs, indices: new Uint16Array(idx), open };
 })();
 
 export const FACE = { px: 1, nx: 2, py: 4, ny: 8, pz: 16, nz: 32, all: 63, noBottom: 55, sides: 51 } as const;
@@ -426,22 +428,27 @@ export class Geo {
     if (faces & FACE.nz) this.gridStep(x0 + w, y0, z0, -w, 0, 0, 0, h, 0, step);
   }
 
-  /** Box with chamfered edges whose normals blend across the bevel, so every edge catches a highlight. */
-  bevel(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, bev = 0.05): void {
-    const e = Math.min(bev, hx * 0.45, hy * 0.45, hz * 0.45);
+  /**
+   * Box with chamfered edges whose normals blend across the bevel, so every edge catches a highlight. `open` is the axis (0 x, 1 y, 2 z)
+   * a bar runs along when both its ends are out of sight in something else: 16 triangles instead of 44.
+   */
+  bevel(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, bev = 0.05, open?: 0 | 1 | 2): void {
+    const e = Math.min(bev, open === 0 ? Infinity : hx * 0.45, open === 1 ? Infinity : hy * 0.45, open === 2 ? Infinity : hz * 0.45);
+    const lx = hx - (open === 0 ? 0 : e), ly = hy - (open === 1 ? 0 : e), lz = hz - (open === 2 ? 0 : e);
+    const src = open === undefined ? BEVEL.indices : BEVEL.open[open]!;
     const b = this.bucketAtLocal(cx, cy, cz);
-    b.reserve(24, BEVEL.indices.length);
+    b.reserve(24, src.length);
     const base = b.nv;
     const signs = BEVEL.signs;
     for (let i = 0; i < 8; i++) {
       const s = signs[i]!;
       const sx = s[0], sy = s[1], sz = s[2];
-      const ix = cx + sx * (hx - e), iy = cy + sy * (hy - e), iz = cz + sz * (hz - e);
+      const ix = cx + sx * lx, iy = cy + sy * ly, iz = cz + sz * lz;
       this.putW(b, cx + sx * hx, iy, iz, sx, 0, 0);
       this.putW(b, ix, cy + sy * hy, iz, 0, sy, 0);
       this.putW(b, ix, iy, cz + sz * hz, 0, 0, sz);
     }
-    const d = b.idx, src = BEVEL.indices;
+    const d = b.idx;
     let k = b.ni;
     for (let i = 0; i < src.length; i++) d[k++] = base + src[i]!;
     b.ni = k;

@@ -58,10 +58,17 @@ describe('The Office', () => {
     expect(world.def.id).toBe('office');
     console.info('office', JSON.stringify({ triangles: r.triangles, colliders: r.colliders, lights: r.lights, meshes: r.meshes, nav: nav().nodeCount, links: r.navLinks }));
     // The furniture is built of the parts it breaks into (world/furniture.ts), about 140,000 of these; the signs are 25,000 more.
-    expect(r.triangles as number).toBeLessThan(401000);
+    expect(r.triangles as number).toBeLessThan(430000);
     expect(r.colliders as number).toBeLessThan(1300); // walls and floors stand in bays that can come down one by one
     // Baked into the light volume: they cost map load (about a millisecond each), nothing a frame.
     expect(r.lights as number).toBeLessThan(185);
+  });
+
+  it('keeps the ways through the furnished rooms clear', () => {
+    // The nav charges for cells beside furniture, so straight is up to 1.6 times the distance; round through the corridors is far more.
+    // Between the doors of the copy and print rooms, down the middle of the waiting room and from its one door to the other.
+    const ways = [0, 4.4].flatMap(y => [[V(-9, y, -7.5), V(-12.5, y, -12)], [V(-12.5, y, -12), V(-10.5, y, -16)]] as const);
+    for (const [a, c] of [...ways, [V(-9, 0, 9.8), V(-9, 0, 17)], [V(-12.8, 0, 13), V(-5.2, 0, 13)]] as const) expect(route(a, c), `${a.toArray()} to ${c.toArray()}`).toBeLessThan(a.distanceTo(c) * 1.6 + 0.6);
   });
 
   it('keeps shaded characters lit in both settings and gives the daytime map more fill', async () => {
@@ -211,7 +218,7 @@ describe('The Office', () => {
       doors.reset();
       for (const d of doors.doors) doors.adopt([d.id, 1, -1, -1], true);
       tick();
-      expect(doors.doors.length).toBe(43);
+      expect(doors.doors.length).toBe(44);
       for (const d of doors.doors) {
         for (const y of [-0.78, 0.26]) for (const offset of [-0.38, 0, 0.38]) {
           const a = d.center.clone().addScaledVector(d.normal, -1.1).addScaledVector(d.across, offset);
@@ -622,25 +629,28 @@ describe('The Office', () => {
       place(18, plan.LV.roof, 2, 40, 2);
       run(46, 2, () => body().position.x > 26.6, () => body().grounded && body().position.x > 29.5, 4);
       expect(body().position.y, 'a plain jump falls').toBeLessThan(plan.LV.f2 + 0.5);
-      // Along the sign's face: a jump over the parapet, then strafing into the wall as the run takes.
-      place(18, plan.LV.roof, S.z + 0.7, 46, S.z + 0.7);
-      let ran = false, jumped = false, again = false, f = 0;
-      const trace: string[] = [];
-      hold('forward');
-      until(() => {
-        const p = body().position;
-        face(46, S.z + 0.7);
-        if (!jumped && p.x > 26.6) { tap('jump'); jumped = true; hold('left'); }
-        if (jumped && !again && p.x > 38) { tap('jump'); again = true; }
-        if (f++ % 6 === 0) trace.push(`${p.toArray().map(v => v.toFixed(1)).join(',')} g${+body().grounded} w${+body().wallRunning}`);
-        ran ||= body().wallRunning;
-        return body().grounded && p.x > 30;
-      }, 5);
-      hold('forward', false);
-      hold('left', false);
-      expect(ran, `wall ran: ${trace.join(' | ')}`).toBe(true);
-      // The roof or what stands on it: clipping the parapet's edge can throw him up onto the stair head.
-      expect(body().position.y > plan.LV.roof - 0.1 && body().position.x > plan.PARK.x0, `car park roof, at ${body().position.toArray().map(v => v.toFixed(2))}`).toBe(true);
+      // Along either face of the sign: a jump over the parapet, then strafing into the wall as the run takes.
+      for (const side of [1, -1]) {
+        const z = S.z + side * 0.7, into = side > 0 ? 'left' : 'right';
+        place(18, plan.LV.roof, z, 46, z);
+        let ran = false, jumped = false, again = false, f = 0;
+        const trace: string[] = [];
+        hold('forward');
+        until(() => {
+          const p = body().position;
+          face(46, z);
+          if (!jumped && p.x > 26.6) { tap('jump'); jumped = true; hold(into); }
+          if (jumped && !again && p.x > 38) { tap('jump'); again = true; }
+          if (f++ % 6 === 0) trace.push(`${p.toArray().map(v => v.toFixed(1)).join(',')} g${+body().grounded} w${+body().wallRunning}`);
+          ran ||= body().wallRunning;
+          return body().grounded && p.x > 30;
+        }, 5);
+        hold('forward', false);
+        hold(into, false);
+        expect(ran, `wall ran, side ${side}: ${trace.join(' | ')}`).toBe(true);
+        // The roof or what stands on it: clipping the parapet's edge can throw him up onto the stair head.
+        expect(body().position.y > plan.LV.roof - 0.1 && body().position.x > plan.PARK.x0, `car park roof, side ${side}, at ${body().position.toArray().map(v => v.toFixed(2))}`).toBe(true);
+      }
     });
 
     it('reaches the perch on the tower from the AC unit', () => {

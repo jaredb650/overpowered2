@@ -24,7 +24,7 @@ import { slabAt, slabStock, type Slab } from './rubbleSlabs';
 import type { Placed, SkinPart, StructuralSkin } from './structuralSkin';
 
 /** Share of a blast's radius within which masonry feels it. */
-const BLAST_REACH = 0.55;
+export const BLAST_REACH = 0.55;
 /** Broken at once when a burst goes off, and per frame after that. A member costs CUT when it has to be divided first. */
 const AT_ONCE = 4;
 const PER_FRAME = 4;

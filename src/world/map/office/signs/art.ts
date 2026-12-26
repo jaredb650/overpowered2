@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../../../../core/contracts';
 import { INNER, LIFT_WALLS, LV, OUTER, type WallLine } from '../plan';
 import {
-  arrow, box, crest, disc, FIRE, FIRST, GROUND, INK, leaving, line, ORDER, PAPER, para, pictogram, PLANT, poly, SAFE, text, WARN, wear, WHITE,
+  arrow, box, crest, disc, FIRE, FIRST, GREY, GROUND, INK, leaving, line, ORDER, PAPER, para, pictogram, PLANT, poly, SAFE, text, WARN, wear, WHITE,
   type C2D, type Pictogram,
 } from './pictures';
 
@@ -67,6 +67,7 @@ room('G04', 'Break room', 'Breaks: 1 per employee', GROUND);
 room('G05', 'Server room', 'Authorised staff only', GROUND);
 room('G06', 'Copy room', 'Originals will be retained', GROUND);
 room('G07', 'Stairs', 'Up to first floor', GROUND);
+room('G08', 'Cleaner’s store', 'Mops by appointment', GROUND);
 room('G09', 'Supply', 'Key holder: vacant', GROUND);
 room('G10', 'Cubicles', 'Desks 1 to 24', GROUND);
 room('101', 'Director', 'By appointment only', FIRST, { brass: true });
@@ -142,7 +143,7 @@ const fire = (id: string, picture: Pictogram, words: string): void => art(id, 20
 fire('extinguisher', 'extinguisher', 'Fire extinguisher');
 fire('call-point', 'press', 'Fire alarm call point');
 
-const floorPlan = (floor: 0 | 1): void => art(`evacuation-${floor}`, 620, 520, 950, (c, w, h) => {
+const floorPlan = (floor: 0 | 1): void => art(`evacuation-${floor}`, 620, 520, 820, (c, w, h) => {
   const colour = floor ? FIRST : GROUND, y0 = floor ? LV.f2 : 0, X = (x: number): number => w / 2 + x * 10, Z = (z: number): number => 262 + z * 9.4;
   box(c, WHITE, 0, 0, w, h);
   box(c, SAFE, 0, 0, w, 58);
@@ -185,7 +186,7 @@ floorPlan(0);
 floorPlan(1);
 
 /** By the stairs on both floors: strips in a rack. */
-art('directory', 760, 1000, 800, (c, w, h) => {
+art('directory', 760, 1000, 700, (c, w, h) => {
   box(c, '#262f32', 0, 0, w, h);
   crest(c, 78, 84, 100, WHITE, '#262f32');
   text(c, WHITE, 'Regional Office 9', 150, 82, 42, { fit: 570 });
@@ -228,11 +229,75 @@ art('stand-lift', 300, 560, 760, (c, w, h) => {
   text(c, INK, 'It is load-bearing.', w / 2, 520, 13, { align: 'center' });
   wear(c, w, h, 12, 1);
 });
-/** On top of each turnstile. */
-art('turnstile', 170, 800, 480, (c, w, h) => { box(c, '#8d9294', 0, 0, w, h); disc(c, SAFE, w / 2, 400, 66); arrow(c, w / 2, 400, 90, WHITE, 1); crest(c, w / 2, 660, 96, '#4b5254', '#8d9294'); wear(c, w, h, 9, 0.8); });
+// The security gates: the lamps in the cabinets' noses, the readers, the glass and the floor.
+const lampFace = (id: string, colour: string, paint: (c: C2D, m: number) => void): void => art(id, 92, 92, 900, (c, w, h) => {
+  box(c, '#050706', 0, 0, w, h);
+  paint(c, w / 2);
+  // It is made of dots.
+  for (let i = 0; i < 16; i++) { box(c, 'rgba(0,0,0,.45)', i * 5.75, 0, 1.3, h); box(c, 'rgba(0,0,0,.45)', 0, i * 5.75, w, 1.3); }
+  c.strokeStyle = colour;
+});
+lampFace('gate-go', '#2dff7a', (c, m) => { line(c, '#2dff7a', 12, m, 78, m, 34); poly(c, '#2dff7a', m, 10, m - 27, 44, m + 27, 44); });
+lampFace('gate-stop', '#ff3322', (c) => { line(c, '#ff3322', 13, 18, 18, 74, 74); line(c, '#ff3322', 13, 74, 18, 18, 74); });
+art('gate-stripe', 60, 24, 500, (c, w, h) => { box(c, '#3f6f68', 0, 0, w, h); box(c, '#7fb5aa', 0, 7, w, 10); });
+art('gate-card', 96, 146, 900, (c, w, h) => {
+  box(c, '#14181a', 0, 0, w, h); box(c, SAFE, 0, 0, w, 30);
+  text(c, WHITE, 'Pass', w / 2, 23, 15, { align: 'center' });
+  c.save(); c.translate(w / 2, 74); c.rotate(-0.2); box(c, '#e9e5d8', -24, -16, 48, 32, 4); box(c, '#7c8587', -19, -10, 13, 17); box(c, '#7c8587', -2, -8, 20, 3); box(c, '#7c8587', -2, -1, 14, 3); c.restore();
+  for (const r of [12, 19]) { c.strokeStyle = '#d9d4c4'; c.lineWidth = 3; c.beginPath(); c.arc(w / 2, 112, r, Math.PI * 1.2, Math.PI * 1.8); c.stroke(); }
+  text(c, '#aeb8b8', 'Present, then hope', w / 2, 134, 7.5, { align: 'center' });
+});
+art('gate-rules', 200, 300, 1000, (c, w, h) => {
+  box(c, '#ebe7da', 0, 0, w, h); box(c, GROUND, 0, 0, w, 48);
+  text(c, WHITE, 'Staff passes only', w / 2, 32, 16, { align: 'center', fit: w - 24 });
+  let y = 78;
+  for (const s of ['Visitors who walk through will be recorded as an incident.', 'Visitors who run through will be recorded as two.', 'The gate is not to be reasoned with.']) y = para(c, INK, s, 16, y, 13, w - 32) + 12;
+  text(c, '#6a7375', 'Regional Office 9', w / 2, h - 14, 9, { align: 'center' });
+  wear(c, w, h, 31, 0.5);
+});
+art('gate-leaving', 200, 300, 1000, (c, w, h) => {
+  box(c, '#ebe7da', 0, 0, w, h); box(c, ORDER, 0, 0, w, 48);
+  text(c, WHITE, 'Leaving already?', w / 2, 32, 16, { align: 'center', fit: w - 24 });
+  let y = 78;
+  for (const s of ['You are now a member of the public.', 'Please adjust your expectations before reaching the doors.', 'Pens remain the property of the Bureau.']) y = para(c, INK, s, 16, y, 13, w - 32) + 12;
+  wear(c, w, h, 32, 0.5);
+});
+art('gate-wide', 440, 230, 900, (c, w, h) => {
+  box(c, ORDER, 0, 0, w, h);
+  pictogram(c, 'wheelchair', 74, h / 2, 112, WHITE);
+  text(c, WHITE, 'Wide gate', 146, 66, 34, { fit: w - 164 });
+  let y = 104;
+  for (const s of ['Wheelchairs and trolleys.', 'Exceptional circumstances', 'by appointment (Form 12).']) { text(c, WHITE, s, 146, y, 17, { fit: w - 164 }); y += 30; }
+  heads(c, screws(w, h, 14), 5);
+  wear(c, w, h, 33, 0.6);
+});
+/** Worn into the matting by people who had no choice either. */
+art('gate-floor', 420, 420, 300, (c, w, h) => { box(c, '#2a2d2f', 0, 0, w, h); for (let i = 0; i < 21; i++) box(c, 'rgba(0,0,0,.35)', 0, i * 20, w, 8); arrow(c, w / 2, h / 2, 330, '#c9a13a', 0); wear(c, w, h, 34, 1); });
+
+// The copy and print rooms' bins and boxes.
+const binLabel = (id: string, colour: string, head: string, rows: readonly string[]): void => art(`bin-${id}`, 230, 250, 700, (c, w, h) => {
+  box(c, '#ebe7da', 0, 0, w, h, 8); box(c, colour, 0, 0, w, 56, 8); box(c, colour, 0, 30, w, 26);
+  text(c, WHITE, head, w / 2, 40, 24, { align: 'center', fit: w - 24, weight: 0.17 });
+  // Three arrows, each after the next: the form goes round.
+  for (let i = 0; i < 3; i++) { c.save(); c.translate(w / 2, 118); c.rotate((i * Math.PI * 2) / 3); c.strokeStyle = colour; c.lineWidth = 11; c.lineCap = 'butt'; c.beginPath(); c.arc(0, 0, 32, -1.35, 0.25); c.stroke(); poly(c, colour, 18, 5, 46, 11, 26, 28); c.restore(); }
+  rows.forEach((s, i) => text(c, INK, s, w / 2, 190 + i * 24, 13.5, { align: 'center', fit: w - 20 }));
+  wear(c, w, h, seedOf(id), 0.7);
+});
+binLabel('paper', ORDER, 'Paper', ['Forms, drafts, hopes', 'Remove staples first']);
+binLabel('other', SAFE, 'Other paper', ['Paper that is not', 'paper as defined']);
+binLabel('secret', FIRE, 'Secret waste', ['Contents do not exist', 'Do not look inside']);
+art('carton', 210, 130, 800, (c, w, h) => {
+  box(c, '#e9e4d3', 0, 0, w, h); box(c, GROUND, 0, 0, w, 34);
+  text(c, WHITE, 'Copier paper', 10, 24, 16);
+  text(c, INK, 'A4  80 gsm  White, ish', 10, 58, 12, { fit: w - 20 });
+  text(c, INK, '2,500 sheets', 10, 80, 12);
+  text(c, '#6a7375', 'Do not stack above regret', 10, 116, 10, { fit: w - 60 });
+  for (let i = 0; i < 16; i++) box(c, INK, w - 56 + i * 3, 70, (i * 7) % 3 ? 1 : 2, 26);
+});
+art('ream', 120, 40, 900, (c, w, h) => { box(c, '#dfe3df', 0, 0, w, h); box(c, GROUND, 0, 0, 26, h); crest(c, 13, h / 2, 20, WHITE, GROUND); text(c, INK, '500 sheets', 34, 18, 9.5); text(c, '#6a7375', 'Regional Office 9', 34, 32, 6.5); });
 
 /** By the public doors. */
-art('hours', 520, 700, 900, (c, w, h) => {
+art('hours', 520, 700, 780, (c, w, h) => {
   box(c, '#a8822f', 0, 0, w, h);
   for (let i = 0; i < 90; i++) box(c, `rgba(${i % 2 ? '255,232,170' : '70,44,10'},.05)`, 0, (i * 97) % h, w, 1.6);
   const ink = '#241806';
@@ -348,7 +413,7 @@ const notice = (id: string, w: number, h: number, ppm: number, paint: (c: C2D, w
   poly(c, 'rgba(255,255,255,.22)', w * 0.62, 14, w * 0.86, 14, w * 0.5, h - 14, w * 0.3, h - 14);
   for (const [x, y, a] of [[24, 18, -0.7], [w - 24, 18, 0.7], [24, h - 18, 0.7], [w - 24, h - 18, -0.7]] as const) { c.save(); c.translate(x, y); c.rotate(a); box(c, tape, -30, -9, 60, 18); box(c, 'rgba(120,90,30,.18)', -30, 5, 60, 4); c.restore(); }
 });
-notice('notice-lift', 420, 594, 1050, (c, w, h) => {
+notice('notice-lift', 420, 594, 900, (c, w, h) => {
   crest(c, 64, 70, 58, INK, WHITE);
   text(c, INK, 'Estates Directorate', 106, 66, 15); text(c, INK, 'Form LR-9, sheet 1 of 1', 106, 90, 12);
   text(c, FIRE, 'The lift is', w / 2, 158, 40, { align: 'center', weight: 0.17 });
@@ -374,19 +439,122 @@ notice('notice-number', 300, 380, 1050, (c, w) => {
   let y = 118;
   for (const [n, s] of [['1', 'Take a number.'], ['2', 'Sit down.'], ['3', 'Wait until your number is shown.'], ['4', 'If your number is not shown, take a number.']] as const) { text(c, GROUND, n, 34, y, 22, { weight: 0.18 }); y = para(c, INK, s, 66, y, 16, w - 100, { lead: 1.6 }) + 18; }
 });
+/** The cleaner's store under the stairs, and what is behind its screen. */
+notice('notice-schedule', 300, 400, 1050, (c, w, h) => {
+  box(c, GROUND, 14, 14, w - 28, 50);
+  text(c, WHITE, 'Cleaning schedule', w / 2, 47, 18, { align: 'center', fit: w - 60 });
+  for (const [i, [d, a, r]] of ([['Mon', 'Stairs', 'Done'], ['Tue', 'Stairs, again', 'Done'], ['Wed', 'Server room', 'No key'], ['Thu', 'Lobby floor', 'Blood'], ['Fri', 'Lobby floor', 'See Thu'], ['Sat', 'Conscience', 'Not issued']] as const).entries()) {
+    const y = 100 + i * 36;
+    text(c, INK, d, 30, y, 14); text(c, INK, a, 78, y, 14, { fit: 120 }); text(c, '#27408b', r, 206, y, 13, { slant: 0.25, fit: 74 });
+    line(c, 'rgba(28,37,40,.35)', 1, 28, y + 11, w - 28, y + 11);
+  }
+  text(c, INK, 'One mop is on order. Please share it.', w / 2, h - 44, 11, { align: 'center' });
+});
+notice('notice-screen', 300, 380, 1050, (c, w, h) => {
+  box(c, FIRE, 14, 14, w - 28, 50);
+  text(c, WHITE, 'Temporary screen', w / 2, 47, 18, { align: 'center', fit: w - 60 });
+  let y = 104;
+  for (const s of ['Fitted for one week, eleven years ago.', 'There is nothing behind it.', 'If you hear a kettle, it is the pipes.', 'Do not lean on, move, or ask about the screen.']) y = para(c, INK, s, 32, y, 14.5, w - 64) + 12;
+  text(c, '#6a7375', 'Estates Directorate', w / 2, h - 34, 10, { align: 'center' });
+});
+art('den-suite', 620, 300, 760, (c, w, h) => {
+  // The side of a carton, cut with a kitchen knife.
+  poly(c, '#d9b07a', 6, 12, w * 0.4, 4, w - 8, 10, w - 3, h - 16, w * 0.6, h - 5, 9, h - 9);
+  for (let i = 0; i < 26; i++) line(c, 'rgba(70,44,16,.10)', 2, 8, 14 + i * 11, w - 8, 12 + i * 11);
+  text(c, '#221a12', 'Wellness suite', w / 2, 108, 62, { align: 'center', weight: 0.15, slant: 0.06, fit: w - 60 });
+  text(c, '#221a12', 'Capacity: 1 (me)', w / 2, 176, 34, { align: 'center', slant: 0.1, fit: w - 80 });
+  text(c, '#8d1f16', 'If you found it, take one. I was never here.', w / 2, 240, 22, { align: 'center', slant: 0.12, fit: w - 60 });
+});
+art('den-tally', 330, 420, 900, (c, w, h) => {
+  box(c, '#e6dfc8', 0, 0, w, h);
+  text(c, '#2b2620', 'Days nobody has', 20, 46, 24, { slant: 0.08, fit: w - 40 });
+  text(c, '#2b2620', 'asked where I am', 20, 78, 24, { slant: 0.08, fit: w - 40 });
+  for (let r = 0; r < 7; r++) for (let k = 0; k < 5; k++) {
+    const x = 26 + k * 58, y = 108 + r * 36;
+    for (let i = 0; i < 4; i++) line(c, '#2b2620', 2.4, x + i * 10 + ((r * 3 + i + k) % 3), y, x + i * 10 - 1, y + 25);
+    line(c, '#2b2620', 2.4, x - 5, y + 19, x + 38, y + 5);
+  }
+  text(c, '#8d1f16', 'Stopped counting: 4,015', 20, h - 24, 18, { slant: 0.12, fit: w - 40 });
+});
+art('den-certificate', 420, 300, 900, (c, w, h) => {
+  box(c, '#efe9d6', 0, 0, w, h);
+  c.strokeStyle = '#8d6a2e'; c.lineWidth = 5; c.strokeRect(12, 12, w - 24, h - 24);
+  crest(c, w / 2, 62, 58, '#8d6a2e', '#efe9d6');
+  text(c, INK, 'Certificate of non-existence', w / 2, 124, 22, { align: 'center', fit: w - 60 });
+  let y = 160;
+  for (const s of ['This room is not on the plan.', 'If you are standing in it, neither are you.']) { text(c, INK, s, w / 2, y, 14, { align: 'center', fit: w - 60 }); y += 24; }
+  text(c, '#27408b', 'O. Mott, Plans', w - 40, h - 34, 15, { align: 'right', slant: 0.3 });
+});
+art('stock-polish', 120, 130, 700, (c, w, h) => { box(c, '#ebe0bd', 0, 0, w, h); box(c, FIRE, 0, 0, w, 34); text(c, WHITE, 'Floor polish', w / 2, 23, 14, { align: 'center', fit: w - 12 }); text(c, INK, 'For floors that', w / 2, 66, 11, { align: 'center' }); text(c, INK, 'have earned it', w / 2, 84, 11, { align: 'center' }); text(c, INK, '10 litres', w / 2, 114, 10, { align: 'center' }); });
+art('stock-bleach', 66, 90, 800, (c, w, h) => { box(c, '#1d3f86', 0, 0, w, h); text(c, WHITE, 'Bleach', w / 2, 32, 14, { align: 'center', fit: w - 10 }); text(c, WHITE, 'Not a', w / 2, 58, 10, { align: 'center' }); text(c, WHITE, 'drink', w / 2, 72, 10, { align: 'center' }); });
+
 for (const [id, colour, title, lines] of [
   ['sheet-drill', '#f6f1df', 'Fire drill', ['Tuesday, 10.00.', 'If there is a fire', 'on Tuesday, please', 'treat it as the drill.']],
   ['sheet-mug', '#f3dc7a', 'Lost: one mug', ['White. Chipped.', 'Says "Best Auditor".', 'No questions asked.', 'One form.']],
   ['sheet-rota', '#dfe9ee', 'Kettle rota', ['Mon: Harrow', 'Tue: Harrow', 'Wed: Harrow', 'Thu: Appeal (Harrow)', 'Fri: Harrow']],
   ['sheet-leaving', '#f2cfd0', 'Leaving do', ['For Osric, 40 years.', 'Break room, 4 minutes.', 'Cake is by quota.']],
   ['sheet-suggest', '#d9e8cf', 'Your suggestions', ['We asked.', 'You suggested.', 'We have your names.']],
-] as const) art(id, 210, 270, 900, (c, w, h) => {
+  ['sheet-toner', '#f6f1df', 'Toner', ['One per floor.', 'Per year.', 'It is not make-up.', 'We know who you are.']],
+  ['sheet-copies', '#dfe9ee', 'How to copy', ['1. Copy the form.', '2. File the copy.', '3. Copy the filing.', '4. Go to 1.']],
+  ['sheet-jam', '#f3dc7a', 'Paper jam', ['Do not pull.', 'Do not push.', 'Do not discuss it', 'near the machine.']],
+  ['sheet-ticket', '#f6f1df', 'Open tickets', ['Yours: 4,112', 'Closed: 0', 'Average wait: yes']],
+  ['sheet-password', '#f2cfd0', 'Passwords', ['Must be secret.', 'Must be filed with us.', 'Must be "Compliance1".']],
+  ['sheet-off', '#d9e8cf', 'Off and on', ['Have you tried it?', 'We have not.', 'Please tell us', 'what happens.']],
+] as const) art(id, 210, 270, 820, (c, w, h) => {
   box(c, colour, 0, 0, w, h);
   text(c, INK, title, 16, 52, 23, { weight: 0.17, fit: w - 32 });
   line(c, INK, 2, 16, 66, w - 16, 66);
   lines.forEach((s, i) => text(c, INK, s, 16, 104 + i * 27, 13.5, { fit: w - 32 }));
   crest(c, w - 30, h - 32, 32, 'rgba(28,37,40,.6)', colour);
   disc(c, FIRE, w / 2, 11, 6); disc(c, '#ee7768', w / 2 - 2, 9, 2);
+});
+
+art('sorter-card', 270, 56, 900, (c, w, h) => { box(c, '#1d2224', 0, 0, w, h); text(c, '#d8d4c6', 'Collator', 12, 26, 17); text(c, '#8fa09c', 'Out of order since order', 12, 45, 10, { fit: w - 24 }); });
+/** Framed, in the rooms of those who matter. */
+art('charter', 820, 1080, 440, (c, w, h) => {
+  box(c, '#e8dfc4', 0, 0, w, h);
+  c.strokeStyle = '#7c2018'; c.lineWidth = 7; c.strokeRect(38, 38, w - 76, h - 76);
+  c.lineWidth = 2; c.strokeRect(50, 50, w - 100, h - 100);
+  crest(c, w / 2, 170, 150, '#7c2018', '#e8dfc4');
+  text(c, INK, 'Regional Charter', w / 2, 330, 62, { align: 'center', weight: 0.15, fit: w - 160 });
+  let y = 410;
+  for (const s of ['The Office shall serve the public, wherever the public is found.', 'The public shall be found.', 'All that is not forbidden is awaiting a form.', 'This charter may be read on request. Requests are not read.']) y = para(c, '#2f2a22', s, 110, y, 30, w - 220) + 26;
+  line(c, INK, 2, 110, h - 170, 380, h - 170);
+  text(c, '#27408b', 'A. Harrow', 130, h - 184, 38, { slant: 0.3 });
+  text(c, '#5b5444', 'For the Galactic Council', 110, h - 134, 20);
+  disc(c, '#8d1f16', w - 190, h - 170, 58); disc(c, '#a92c20', w - 190, h - 172, 46); crest(c, w - 190, h - 172, 56, '#7c1a12', '#a92c20');
+});
+art('picture-office', 1100, 700, 400, (c, w, h) => {
+  // The building in a good year, by someone who was paid by the hour.
+  for (let i = 0; i < 20; i++) box(c, `rgb(${92 + i * 6},${112 + i * 5},${128 + i * 2})`, 0, (i * h * 0.72) / 20, w, h * 0.04);
+  for (const [x, y, r] of [[180, 140, 60], [250, 120, 80], [330, 145, 56], [860, 100, 50], [930, 92, 66]] as const) disc(c, '#c3c4bb', x, y, r);
+  poly(c, '#4c5f63', 0, 400, 120, 330, 240, 372, 380, 300, 560, 380, 700, 322, 900, 380, 1100, 316, 1100, 520, 0, 520);
+  box(c, '#5d6e48', 0, 500, w, h - 500);
+  poly(c, '#b8a988', 470, 700, 525, 520, 585, 520, 690, 700);
+  poly(c, '#c9b48e', 240, 270, 820, 270, 820, 524, 240, 524); poly(c, '#8f7d60', 820, 270, 930, 300, 930, 516, 820, 524);
+  box(c, '#7a6a50', 232, 258, 596, 16);
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 9; i++) box(c, (r + i) % 4 ? '#3c4d57' : '#f0cf82', 262 + i * 62, 300 + r * 104, 42, 60);
+  box(c, '#3c2c20', 524, 440, 62, 84);
+  for (const [x, s] of [[110, 1], [180, 0.8], [990, 1.1], [1050, 0.8]] as const) { box(c, '#4a3524', x - 5 * s, 470, 10 * s, 70 * s); disc(c, '#3f5634', x, 450, 48 * s); disc(c, '#57713f', x - 12 * s, 436, 32 * s); }
+  for (let i = 0; i < 240; i++) line(c, i % 2 ? 'rgba(255,244,214,.07)' : 'rgba(40,30,16,.07)', 3, (i * 173) % w, (i * 97) % h, ((i * 173) % w) + 46, ((i * 97) % h) + ((i % 5) - 2) * 5);
+  text(c, '#e8dfc4', 'O. Mott', w - 130, h - 26, 22, { slant: 0.3 });
+});
+art('chart-staff', 1100, 700, 460, (c, w, h) => {
+  box(c, '#e9e4d2', 0, 0, w, h);
+  text(c, INK, 'Who to ask', w / 2, 74, 44, { align: 'center', weight: 0.15 });
+  const card = (x: number, y: number, who: string, what: string, ink = GROUND): void => {
+    box(c, ink, x - 122, y - 38, 244, 76); box(c, '#f7f3e6', x - 118, y - 34, 236, 68);
+    text(c, INK, who, x, y - 4, 20, { align: 'center', fit: 220 }); text(c, '#6a7375', what, x, y + 22, 14, { align: 'center', fit: 220 });
+  };
+  const wire = (...p: number[]): void => { for (let i = 0; i + 3 < p.length; i += 2) line(c, '#56605f', 3, p[i]!, p[i + 1]!, p[i + 2]!, p[i + 3]!); };
+  for (const x of [160, 420, 680, 940]) wire(550, 180, 550, 250, x, 250, x, 340);
+  for (const x of [160, 420, 680]) wire(x, 340, x, 500);
+  // Everyone answers to someone, and in the end to a post that is vacant.
+  wire(160, 500, 160, 600, 940, 600, 940, 340); wire(420, 500, 420, 600); wire(680, 500, 680, 600);
+  card(550, 160, 'The Director', 'By appointment', '#8d6a2e');
+  card(160, 340, 'Records', 'Ask Copying'); card(420, 340, 'Copying', 'Ask Supply'); card(680, 340, 'Supply', 'Ask Records'); card(940, 340, 'Vacant', 'Ask here', FIRE);
+  card(160, 500, 'Under-records', 'Ask above'); card(420, 500, 'Under-copying', 'Ask above'); card(680, 500, 'Under-supply', 'Ask above');
+  text(c, '#6a7375', 'Form 12. Correct at the time of going wrong.', w / 2, h - 32, 16, { align: 'center' });
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -457,6 +625,70 @@ enamel('loading', 1000, 560, 480, 0.9, (c, w) => {
   text(c, INK, 'No waiting. No unloading.', w / 2, 384, 34, { align: 'center' });
   text(c, INK, 'Estates Directorate, notice D/6', w / 2, 478, 24, { align: 'center' });
 });
+/** On the street's furniture and the plant: stuck or riveted on once and never looked at again. */
+enamel('skip-waste', 620, 360, 640, 1, (c, w) => {
+  text(c, '#1d5a34', 'General waste', 34, 92, 60, { weight: 0.17, fit: 552 });
+  box(c, '#1d5a34', 34, 118, w - 68, 7);
+  text(c, INK, 'No liquids. No ashes. No minutes of meetings.', 34, 178, 24, { fit: 552 });
+  text(c, INK, 'If the lid will not close, waste less.', 34, 226, 24, { fit: 552 });
+  text(c, GREY, 'Estates Directorate, notice D/7', 34, 310, 18);
+  crest(c, w - 62, 296, 58, '#1d5a34', WHITE);
+});
+enamel('skip-paper', 620, 360, 640, 0.8, (c, w) => {
+  text(c, WHITE, 'Paper only', 34, 92, 60, { weight: 0.17, fit: 420 });
+  box(c, WHITE, 34, 118, w - 68, 7);
+  text(c, WHITE, 'Rejected applications in the left slot.', 34, 178, 24, { fit: 552 });
+  text(c, WHITE, 'Approved applications: slot not required.', 34, 226, 24, { fit: 552 });
+  text(c, '#b9c9dd', 'Reused as new application forms.', 34, 310, 18);
+  crest(c, w - 62, 296, 58, WHITE, ORDER);
+}, ORDER);
+art('crate', 420, 300, 900, (c, w, h) => {
+  box(c, '#cfc4a4', 0, 0, w, h);
+  box(c, INK, 10, 10, w - 20, 50);
+  text(c, '#cfc4a4', 'Office of Societal Compliance', w / 2, 44, 21, { align: 'center', fit: 380 });
+  text(c, INK, 'Contents: crates', 22, 116, 36, { weight: 0.15, fit: 376 });
+  text(c, INK, 'Do not open until inspected.', 22, 160, 20);
+  text(c, INK, 'Do not inspect unopened.', 22, 192, 20);
+  text(c, '#8c1d18', 'Fragile', 22, 264, 48, { weight: 0.18 });
+  text(c, GREY, 'Form 12-C', w - 22, 264, 18, { align: 'right' });
+  wear(c, w, h, 7, 1);
+});
+art('case', 360, 200, 900, (c, w, h) => {
+  box(c, '#c9c5ae', 0, 0, w, h);
+  text(c, INK, 'Confiscated goods', 18, 46, 28, { weight: 0.16, fit: 324 });
+  box(c, INK, 18, 60, w - 36, 4);
+  text(c, INK, 'Return to sender:', 18, 98, 20); text(c, INK, 'sender detained.', 18, 126, 20);
+  text(c, GREY, 'Evidence store, bay 4', 18, 176, 16);
+  wear(c, w, h, 23, 1);
+});
+art('bin', 150, 190, 900, (c, w, h) => {
+  box(c, '#d9d5c6', 0, 0, w, h);
+  box(c, PLANT, 6, 6, w - 12, 62);
+  text(c, WHITE, 'Litter', w / 2, 48, 32, { align: 'center', weight: 0.16 });
+  text(c, INK, 'Not for', w / 2, 104, 19, { align: 'center' });
+  text(c, INK, 'complaints.', w / 2, 134, 19, { align: 'center' });
+  text(c, GREY, 'See Form 12.', w / 2, 168, 12, { align: 'center' });
+  wear(c, w, h, 41, 0.9);
+});
+for (let n = 1; n <= 6; n++) art(`lamp-${n}`, 110, 170, 900, (c, w, h) => {
+  box(c, '#e7e3d3', 0, 0, w, h);
+  box(c, WARN, 0, 0, w, 30);
+  text(c, INK, 'Lamp', w / 2, 60, 18, { align: 'center' });
+  text(c, INK, `9/${n}`, w / 2, 108, 38, { align: 'center', weight: 0.17 });
+  text(c, INK, 'Report', w / 2, 134, 11, { align: 'center' }); text(c, INK, 'darkness.', w / 2, 151, 11, { align: 'center' });
+  wear(c, w, h, 50 + n, 0.8);
+});
+art('banner', 520, 1300, 380, (c, w, h) => {
+  box(c, '#0c4d52', 0, 0, w, h);
+  box(c, '#d9a441', 0, 0, w, 26); box(c, '#d9a441', 0, h - 26, w, 26);
+  crest(c, w / 2, 300, 300, WHITE, '#0c4d52');
+  text(c, WHITE, 'Compliance', w / 2, 640, 66, { align: 'center', weight: 0.16, fit: w - 60 });
+  text(c, WHITE, 'Week', w / 2, 748, 92, { align: 'center', weight: 0.17 });
+  line(c, '#d9a441', 6, 90, 810, w - 90, 810);
+  text(c, '#f0dcae', 'All year.', w / 2, 910, 56, { align: 'center' });
+  text(c, '#a9c6c4', 'Attendance is noted.', w / 2, 1180, 32, { align: 'center', fit: w - 70 });
+  wear(c, w, h, 77, 0.5);
+});
 enamel('parcels', 900, 420, 520, 0.8, (c, w) => {
   text(c, WHITE, 'Parcels', 60, 160, 84, { weight: 0.17 });
   text(c, WHITE, 'Ring bell. Leave bell.', 60, 250, 40); text(c, WHITE, 'Unclaimed items are claimed by Friday.', 60, 324, 32, { fit: w - 120 });
@@ -474,7 +706,7 @@ enamel('ticket-office', 1700, 330, 420, 0.5, (c, w) => {
   text(c, WHITE, 'Car park tickets', 330, 218, 116, { fit: 1290 });
   box(c, WHITE, 70, 55, 220, 220, 24); text(c, ORDER, 'P', 180, 236, 142, { align: 'center', weight: 0.2 });
 }, ORDER);
-enamel('tariff', 1000, 1400, 420, 0.6, (c, w) => {
+enamel('tariff', 1000, 1400, 360, 0.6, (c, w) => {
   box(c, ORDER, 0, 0, w, 270);
   box(c, WHITE, 64, 58, 154, 154, 16); text(c, ORDER, 'P', 141, 184, 98, { align: 'center', weight: 0.2 });
   text(c, WHITE, 'Tariff', 262, 142, 72, { weight: 0.17 }); text(c, WHITE, 'All days, all hours', 262, 208, 34);
@@ -521,7 +753,7 @@ art('stop-flag', 520, 700, 640, (c, w, h) => {
   pictogram(c, 'bus', w / 2, 180, 260, INK); text(c, INK, 'Stop 9', w / 2, 430, 68, { align: 'center', weight: 0.17 });
   text(c, WHITE, '9', 60, 590, 72); text(c, WHITE, '9A', 200, 590, 72); text(c, WHITE, '99', 370, 590, 72); text(c, WHITE, 'On request', w / 2, 656, 26, { align: 'center' });
 });
-art('timetable', 620, 880, 700, (c, w, h) => {
+art('timetable', 620, 880, 620, (c, w, h) => {
   box(c, WHITE, 0, 0, w, h); box(c, '#e6b321', 0, 0, w, 110);
   text(c, INK, 'Stop 9: Regional Office 9', 30, 52, 27, { fit: 560 }); text(c, INK, 'District Transit. Times are approximate.', 30, 88, 15);
   for (const [r, [route, to]] of ([['9', 'Civic Terminus'], ['9A', 'Civic Terminus, avoiding the centre'], ['99', 'Not in service']] as const).entries()) {
@@ -584,6 +816,24 @@ hanging('hang-0', '#173a2a', '#e0c072', 'key', 'Keys cut');
 hanging('hang-5', '#6e2a1c', '#f4e6c6', 'cup', 'Coffee');
 hanging('hang-8', '#e8e4d6', '#16303a', 'glasses', 'Opticians');
 hanging('hang-9', '#4a1518', '#dcb865', 'gavel', 'The Adjourned');
+
+/** On both sides of the van: ink straight onto the cream. */
+art('van', 2150, 520, 400, (c, w) => {
+  crest(c, 220, 260, 420, GROUND, '#dfd8c2');
+  text(c, GROUND, 'Home Visits', 480, 262, 250, { fit: w - 500, weight: 0.17 });
+  text(c, GROUND, 'You need not be in.', 486, 432, 118, { fit: w - 520 });
+});
+
+/** On the wall by every gas line. */
+art('gas', 340, 460, 700, (c, w, h) => {
+  box(c, '#f0b71c', 0, 0, w, h); box(c, INK, 16, 16, w - 32, h - 32); box(c, '#f0b71c', 22, 22, w - 44, h - 44);
+  poly(c, INK, w / 2, 48, w / 2 + 92, 208, w / 2 - 92, 208); poly(c, '#f0b71c', w / 2, 76, w / 2 + 68, 194, w / 2 - 68, 194);
+  poly(c, INK, w / 2 + 4, 98, w / 2 + 30, 152, w / 2 + 20, 184, w / 2 - 20, 184, w / 2 - 30, 156, w / 2 - 12, 138);
+  text(c, INK, 'Gas', w / 2, 290, 84, { align: 'center', weight: 0.18 });
+  text(c, INK, 'No ignition without', w / 2, 344, 32, { align: 'center', fit: w - 70 });
+  text(c, INK, 'an appointment.', w / 2, 380, 32, { align: 'center', fit: w - 70 });
+  text(c, INK, 'Form 40-G', w / 2, 424, 22, { align: 'center' });
+});
 
 /** What the hoarding carries until the printed pictures are in. */
 art('contractor', 900, 260, 480, (c, w, h) => { box(c, '#d8d4c6', 0, 0, w, h); text(c, INK, 'Overlook Outdoor', 40, 104, 58, { fit: w - 80 }); text(c, INK, 'Site 0009. To advertise here, look up.', 40, 178, 32, { fit: w - 80 }); wear(c, w, h, 77, 0.9, screws(w, h, 20)); heads(c, screws(w, h, 20), 8); });

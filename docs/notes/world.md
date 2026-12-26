@@ -150,7 +150,7 @@ pictograms, `lettering.ts` the typeface). `kit/signs.ts`, the glowing boxes, is 
 | Loading only, high voltage, parcels, no loitering | Estates | Enamel plates, rust at the screws | Screwed | No |
 | Bus stop, timetable, street name | District Transit; the district | Flag on a pole, timetable, plates on short posts | Pole, shelter | No |
 | Ten shops, west to east | Their owners | Pell & Daughter, Late Noodle, The Gallery, Ostrow & Co., Travel Centre, The Second Counter, Threefold Print, Tidewell Dry Cleaners, Lund Opticians, The Adjourned: painted boards, panels or cut letters, hours on each door, four hanging signs | Fascia | Swan-neck lamps; Late Noodle and the "Bar" are the map's two neon tubes |
-| The billboard | Overlook Outdoor | The AUNTIE poster, 11.6 x 5.6 m of paper in sheets on both faces, framed, contractor's plate under it | `parkour.ts` `SIGN`: one face to run along, held at both roofs | Four lamps a side |
+| The billboard | Overlook Outdoor | The AUNTIE poster, 11.6 x 5.6 m of paper in sheets on both faces, framed, contractor's plate under it | `parkour.ts` `SIGN`: a face of 13.2 x 6.4 m, both sides to run along, bolted between a braced post on each roof | Four lamps a side |
 
 - **Printing.** All 115 pictures are on one canvas, packed when the module loads, so texture coordinates are final when a sign is
   written. `print` is ink under the room's light, `printLit` the same sheet lit from behind, `signPaint` the
@@ -160,11 +160,14 @@ pictograms, `lettering.ts` the typeface). `kit/signs.ts`, the glowing boxes, is 
   signs with `signage.ts`.
 - **The poster** is `signs/auntie.webp`, 273 KB, loaded with the map. Until it is down, or if it fails, both faces are bare off-white paper.
   At 1440x900 the headline reads from the far side of the street (60 m), "The home observer" from about 28 m, the bottom strip from about
-  12 m, where the skybridge does not hide it. The paper is narrower than the steel because the roofs' parapets cover its ends.
+  12 m, where the skybridge does not hide it.
+- **The billboard touches neither roof's edge.** Its lower edge is at 10.1, 20 cm over both copings. Under it, only between the parapets, runs
+  a girder 60 cm high: a runner off the roof is lower than the face, and without the girder the wall run does not catch.
+  `office-structure.test.ts` measures the poster as drawn and the air round it.
 - **Breaking.** Signs are furniture in thin items. A wall's collider stands 6 cm off its drawn face (`SKIN`), so a flat sign says so with
   `skin` in its `ItemSpec` and its own collider comes out past it; without that rounds stop at the wall first. `office-map.test.ts`
   checks every one. Inside `item` write with `b.g`, never a `g` taken before it: that one still draws into the building.
-- **Cost**, against the build before: 400,000 triangles for 380,000 (the test's limit is now 401,000), 184 baked lights for 178, 44 meshes
+- **Cost**, against the build before: 400,000 triangles for 380,000 (the test's limit was 401,000 then), 184 baked lights for 178, 44 meshes
   for 41, the same colliders and navigation; 5 to 7 more draws in a view; 40 MB more texture memory on High and Medium (the
   pictures are laid out on 4096x3616 and painted at 0.6875 of that, 2816x2486: from a metre off nothing looks softer, at a half the
   small print breaks up), half that on Low and in safe graphics; the map loads about a quarter of a second slower.
@@ -512,24 +515,44 @@ modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Surviv
 |---|---|
 | `plan.ts` | Every number: floors (0, 4.4, 8.8, the nav levels), rooms, every wall and hole, entrances, flyers, pickups |
 | `build.ts` | `Builder`: walls cut into strips at every hole on any floor, slabs with holes, finishes, frames, the plan's walls and doors |
-| `shell.ts` | Slabs, walls, glass partitions, stairs, the lift shaft, the roof, the tower, the fire escape, every glass pane |
+| `stairwell.ts` | The main stairs, the cleaner's store under them and the den behind its screen |
+| `comforts.ts`, `stationery.ts` | What furnishes the rooms: seats, sideboards, pictures, rugs; paper racks, collators, bins, cartons |
+| `shell.ts` | Slabs, walls, glass partitions, the roof stair, the lift shaft, the roof, the tower, the fire escape, every glass pane |
 | `outside.ts` | Ground, boundary facades and containment, skyline, plaza, yard, alley, car park, skybridge |
-| `garage.ts` | Marked parking bays, level colours, overhead services, ramp lights and rooftop charging canopy |
+| `garage.ts` | The columns round the car park's edge (`EDGE`), marked parking bays, level colours, overhead services, ramp lights, rooftop charging canopy and deck lamps |
 | `streetscape.ts`, `../../kit/foliage.ts` | Shopfronts, street trees, plaza seating, pedestrian crossings, loading gates and lights |
 | `approaches.ts` | Ticket booth and service enclosures, pallet stack and freight container, parcel dock |
-| `cars.ts`, `finishes.ts` | Sedan and estate bodies, glazing and wheels, reception finishes, lighting and stair signs. What happens to a car is `src/world/cars.ts` and `carSkin.ts` (see "The cars") |
+| `cars.ts`, `finishes.ts` | Saloon, estate and panel van bodies, glazing and wheels, reception finishes, lighting and stair signs. What happens to a car is `src/world/cars.ts` and `carSkin.ts` (see "The cars") |
 | `doors.ts` | Paired swing doors, latch, hinge motion, interaction and collision |
 | `timber.ts`, `doorFx.ts` | Procedural veneer, grain fractures, falling timber, splinters and sawdust |
 | `fountain.ts` | Plaza water, jets, splash sounds, washing, wetness and footprints |
+| `fixtures.ts` | What stands about outside and on the roofs: skips, bins, benches, lamp posts and masts, bollards, wall lights, the freight container, crates and cases, cooling units, ducts, vents, the dish, the generator, skylights ("The Office's outdoor furniture") |
 | `props.ts`, `rooms.ts` | Furniture, ceilings, lamps, signs, blinds and pipes, all written as parts that come off, and where every breakable stands |
 | `facings.ts` | Which walls, columns and ceilings are stone, tile, plaster or board, what is under them, and which floors are carpet |
-| `parkour.ts` | The scaffold, the two gondolas and the sign over the gap |
+| `parkour.ts` | The scaffold, the two window-cleaning platforms with their davits and brackets ("The cradles"), and the sign over the gap |
 | `signage.ts`, `hoarding.ts`, `signs/` | Every sign, notice and poster ("The Office's signs") |
 | `look.ts`, `wallLook.ts` | The map's light and air by night and day; what each side of an inside wall wears, by the room it faces |
 | `dressing.ts` | Small things, one function each, called with a position: tubes, desk lamps, binders, paper, pigeonholes, bookcases, rails, conduit, bottles |
 | `weather.ts` | Night rain and its rings on the ground, street steam, the server room's mist (`kit/plume.ts` draws them) |
 | `frame.ts` | Which walls, floors, columns and the tower are members of the building that comes down, and how strong each is |
 | `office-map.test.ts` | Budget, spawn clearance, lighting, nav, pods, floors, breakables and seven parkour routes with the real Player |
+
+### The Office's outdoor furniture
+
+`fixtures.ts` draws it, and `outside.ts`, `streetscape.ts`, `approaches.ts`, `rooms.ts` and `shell.ts` say where it stands. The owner's words for what was
+there before (2026-12-26): "some cubes put together". Rules:
+
+- **The look stays inside the collider**, a plain box that nav, cover and the climbs count on. A new look never moves a collider.
+- **Anything that can fall over is closed underneath** (`k.unit`): the container showed the sky through its missing floor.
+- **Broad faces wear `clean(g, tint)`, not `paintWhite`.** The three `paint*` materials share one 2 m tile with rust holes baked in, and world
+  materials take their texture from world position, so mesh UVs cannot dodge them. On a big flat side it reads as holes in paper. `clean` is
+  `wallPaint` tinted to match; chipped paint is kept for rails, posts, ribs and feet.
+- **The tank** is `src/world/tank.ts`: `plainTank()` everywhere, `fittedTank()` where `MapSpec.tankFitted` is set (only the Office): pad, braced legs,
+  ladder, filling line, drain, gauge, flame diamonds and a caged valve. Collider, health and blast are the same. `objects.ts` draws one
+  geometry bucket a material and `Geo` splits some materials into quarters that meet at the origin, so a model centred there must call
+  `setChunkBounds(-10, 40)` or it loses three quarters of them. The crusher in `objects.ts` is built the same way and has not been checked.
+- **The bus stop** stands on pavement built out into the road (`BUS_STOP` in `outside.ts`); the shelter used to stand in the lane.
+- **Pictures:** `tools/scripts/office-props.mjs` (fixed cameras, or `OP2_CAMS` for your own), `office-props-break.mjs` (each thing whole, hit, after, reset).
 
 Players start facing reception. The main pair of doors starts open. The west lobby exit and the supply room shortcut give enemies
 another route if wreckage blocks the front.
@@ -568,6 +591,10 @@ the "cold blue world" rule.
 - **Rain** is at night only and never under a roof: `ROOFS` in `weather.ts` lists them, and a new roof has to go in it. When a piece of roof goes, `RoofMap`
   (a half-metre height map) lets the rain in there, down to the floor below; a restart closes it. All of it on High and Ultra, 40 %
   on Medium, none on Low. Wet reflections need High or Ultra.
+- **Shade by day** lives on the sky alone (`look.ts`, `sky`): at 0.2 to 0.5 against a sun of 20 the back alley, in the building's shadow all day, looked
+  like night. It is 0.72 to 1.1 now, with `bakedGain` cut from 0.3 to 0.16 so the air does not turn milky, and nine high cool lights over the alley
+  (`outside.ts`, `alley()`) stand in for the strip of sky between its walls. Stronger than this and the plaza loses its gold. By day the gate masts
+  are off. Indoors moved by 2 percent or less; night is untouched.
 - **Dry ground by day:** the road, lanes and car park approach wear `dryRoad` and `dryPaving` (`OP_DRY` in `worldSurface.ts`): the asphalt tile's tar seals and worn hollows are evened out and nothing shines, because under the low sun they read as frost.
 - **Wet ground** is `paver`, `blacktop` and `wetConcrete` with `rain` 1 at night. By day only the plaza's `paver` is damp, with `rain` 0.35: pools with broken edges, a damp rim, grain and joints between.
 - **Leaves** are drawn small, lobed and veined (`fineSpray` in `foliage.ts`), let the sun through, and throw their own shadow. Maps without a look keep
@@ -619,7 +646,7 @@ barrels and melee all work on them unchanged.
 | divider, pane | 30, 8 | fall or shatter in pieces; their nav cells open |
 | microwave, cooler, extinguisher | 20, 20, 15 | a pop (2 m), a burst (2.5 m), a burst and a white cloud (3 m) |
 | copier, rack, vending | 60, 70, 90 | spark at half; explode (4.5 m, 5 m, 5 m); the wreck stays and blocks, a rack keeps sparking |
-| generator, gasline | 100, 40 | explode (9 m, 7 m); a gas line goes valve by valve |
+| generator, gasline | 100, 40 | explode (9 m, 7 m); a gas line goes valve by valve. `gasline` hangs on a wall: a riser that bends into the wall through a flange, on clamps, with a valve wheel, a dial and a regulator. `gaspost` stands in the open: both its ends go into the ground |
 
 An explosion raises `world:explosion` like a barrel (Combat hurts enemies and the player and throws bodies, chairs and debris), then after
 `BreakTuning.chainDelay` hurts the other world objects in reach: a rack row ripples down the row. A wall between a blast and a prop passes
@@ -691,7 +718,8 @@ for a thing of one part standing on something (`props.ts`). A part has a `Stuff`
 ### The cars
 
 Every parked and street car can be shot to pieces and blown up: `src/world/cars.ts` (rules) and `src/world/carSkin.ts` (what is drawn).
-The numbers are in `CarTuning` and `BLAST` at the top of `cars.ts`. The bodies are still built by `map/office/cars.ts`.
+The numbers are in `CarTuning` and `BLAST` at the top of `cars.ts`. The bodies are still built by `map/office/cars.ts`. The cargo van in the
+yard is one of them (`body: 'van'`): cab doors, a sliding side door, two back doors and a load bay behind them, on the same rules and numbers.
 
 | Stage | What it is |
 |---|---|
@@ -714,8 +742,85 @@ The numbers are in `CarTuning` and `BLAST` at the top of `cars.ts`. The bodies a
   cars share one skinned mesh a material. Holes and soot are a small texture layer for each car.
 - **Reset** (`world.reset()`) puts back the index run, place, colliders, nav, glass and paint exactly. The test compares the buffers.
 
+### The cradles
+
+The window cleaners' two platforms, on the plaza face (`GONDOLA`) and on the tower (`PERCH`): `src/world/cradles.ts`, drawn by `cradle()` in
+`map/office/parkour.ts`. Each hangs on two cables, each cable on its own arm: a weighted davit on the roof with a clamp over the parapet, or a
+bracket on the tower. Untouched, they are triangles in the map's merged meshes and a few static colliders: nothing draws or ticks them.
+
+| What goes | By what | What happens |
+|---|---|---|
+| A cable (60) | Any gun or blade: three rounds of the SMG. A blast close to it | That end drops. The platform swings on the other cable as one Rapier body, knocks into what is in the way and is frozen where it comes to rest. The loose cable hangs from the arm |
+| An arm (220) | A heavy gun, a rocket or a satchel. Never a grenade, the MGL or a shotgun. Or what it stands on goes: parapet, roof, tower | The arm falls as a piece of its own, and its cable with it |
+| Both ends | | It falls and stays as wreckage |
+
+- **It never harms the building.** Glass, props, cars and people under it are hit through the source `debris_crash`.
+- **Whoever stands on it rides it down** and can walk off. A platform that hangs by one end is a ramp to walk on.
+- **The wreck at the plaza door.** Flat on the ground, the platform lies across the door from the cubicles. Its street-side rail folds outwards as
+  it lands and the floor is a step of 12 cm: `NavGraph.raise` lifts the nodes under it instead of blocking them, and only its two end frames are
+  solid. Lying any other way it blocks the nav where it is lower than a man's head, which leaves the door free.
+- **Reset** puts back triangles, colliders, joints, nav heights and place. `office-cradles.test.ts` compares them, walks an enemy's route and the
+  real player through the door both ways after every order the cables can break in, and holds a guest to the host's wreck.
+- **To film it:** `tools/scripts/office-cradles.mjs` (`CRADLE_SCENE=left|right|both|shot|last|ride|parapet|roof|perch`) with `tools/sheet.mjs`.
+
 **Two rules when adding to a room.** Dressing must not draw from `kit.rng` (it moves the chairs, and cover with them): use a private
 `mulberry32`. And a thing standing on a desk goes in `loose(...)`, or it hangs in the air when the desk is gone.
+
+## The security gates
+
+`map/office/gates.ts` draws them, `world/gates.ts` moves them, `gates.test.ts` holds them to it. One line at z = 4.35, level with the
+reception desk: on each side of it a pane of glass, three cabinets with two 1.5 m lanes between them, and a 2 m wide gate shut against
+a post by the wall.
+
+- **They never stop anyone.** The wings are thin furniture: rounds meet them, bodies do not. They swing 86 degrees away from whoever
+  comes, 0.12 s of their speed ahead of them (a dash too), and fall shut on a loose spring in about a second. Turned past 0.6 rad a
+  wing is out of a round's way as well.
+- **Cabinets are solid**, 0.19 m wide and pointed at both ends, so a run into one slides off. A collider under 0.2 m wide centred on a
+  whole metre blocks no nav cell: keep it so, and every lane keeps a row of cells.
+- **Staff and visitors.** Enemies get the green arrow. A player gets a red cross for 1.6 s and, at most every 25 s and three times a
+  run, two chirps and a red flash; after that the gates give up. `GateTuning` has all of it.
+- **Co-op:** each game swings its own wings from the bodies it sees (`PropLink.remotes`), nothing is sent. What breaks is furniture,
+  so the host decides it.
+- **To add one:** write the wings with their hinge at the item's origin and push a `GateSpec` on `FurnitureSet.gates`.
+
+## The main stairs, the cleaner's store and the den
+
+`office/stairwell.ts` (`stairwell.test.ts`). The flight is a 0.3 m slab on the old running plane (same width, slope and surface, so the
+route and the feel are unchanged), closed risers, a string and a banister on the open side, a wall handrail, lights set into the tiles and a
+plastered soffit. Before, the collider was a block 5 m deep that also stuck out behind the stairs where nothing was drawn.
+
+- **What falls together.** Slab, treads, strings, soffit and banister are one unit (`stair`). The tiled wall below is `spandrel`, four pieces.
+- **The store** (G08) is the tall end, z -15 to -12.8, behind an ordinary pair of Office doors (a wall line in `plan.ts`, so the Office has 44).
+  Mop sink with two taps that run when shot, bucket and press, rack, chair, radio, a bare bulb. Enemies walk in and out of it.
+- **The den** is behind the "temporary screen", a plain breakable `divider`: rounds, blows and blasts break it, the host decides, and it blocks
+  the nav until it goes. It is on no map, and G08 is missing from the lobby's directory on purpose. The low end past z -11 is walled off.
+- **Its pickup** is one Mega Health from `MapSpec.stashes`: placed by `Pickups.layout` at the start of a run, taken once, with no beam of light
+  and no dot on the minimap (`source: 'stash'`), and not pulled through walls. In co-op each player has their own, like every pickup.
+
+- **The nosing** is a yellow strip over the front edge of each tread (`plaster`, a duller piece in the middle). The striped `hazard` texture
+  is too coarse for anything a hand wide: it shows as loose triangles.
+
+## What furnishes the rooms
+
+`office/comforts.ts` (beam seats, sideboards, framed pictures, coat stand, rugs) and `office/stationery.ts` (bins, cartons, reams, paper racking
+`stock`, the collating machine `sorter`). All of it is furniture made of parts, so it breaks, and the host decides it in co-op.
+
+| Room | What is there and why |
+|---|---|
+| Copy, print | Racks of paper stock and binders, copiers, a collator, bins, a work table, a pinned board, a poster. All round the walls: the floor between the three doors stays clear (`office-map.test.ts` walks it) |
+| Waiting | Four beams of four moulded seats facing the counter's number, a way through the middle and one from door to door |
+| Director | The charter over a sideboard where he sees it, a rug, the building's portrait, a table for two |
+| Executive, both | Sideboard under "Who to ask" or the painting, rug, coat stand or a table for two |
+| IT, records, break room | A ticket board, binders, forms and cartons; lamp and cartons; two pedal bins and a clean fridge |
+
+- **Pinned boards** are `pinboard()` in `signage.ts`: five sheets by name. `picture()` takes any `art` and a size.
+- **The dice.** The twenty swivel chairs of the waiting room and half a binder rack in each copy room are gone, but their draws from `kit.rng`
+  are still made (`waiting`, `shelves(..., rolled)`), so everything placed after them stays where it was.
+- **`paintWhite` is chipped.** On a board, a fridge or a binder it reads as dirt: use `plaster` for a clean painted face.
+- **The sign sheet is nearly full** (4,072 of 4,096 pixels high). A new picture needs a smaller `ppm` somewhere.
+- **What comes off a wall** used to hang in the air when more flew than there are bodies for: the look down for the floor began inside the wall's
+  collider. `Furniture.rest` now begins 0.15 m out into the room and stops at the next wall. Loose sheets fall at their own pace each
+  (`PaperTuning.pace`), so a drawerful scatters and does not come down as one clump.
 
 ## Trees and planters
 
@@ -770,7 +875,8 @@ between them and carry nothing: losing one drops only itself. The tower stands o
 outside (canopy, scaffold, fire escape, gondolas, sign, skybridge) stands while more than half of its hold points do. A blast at the feet of
 the scaffold counts for the bay above, and a bay that loses its legs goes over outwards and lies in the yard. Ground, street, boundary facades and skyline never break.
 
-The car park stands on **14 columns**, 6 inside and 8 round the edge, and on nothing else. Its ramps hold nothing up: each length needs both its
+The car park stands on **14 columns**, 6 inside and 8 round the edge, and on nothing else. Each stands over the one below, with the same section;
+the edge ones are 0.45 m in from the slab's edge, from a kicker on the slab to a head under a beam that goes all the way round. Its ramps hold nothing up: each length needs both its
 ends, and what is left hangs at most 9.5 m from the top. Losing a member puts its load on the columns within reach, and a
 column carrying too much buckles, so a side that lost its columns falls and the rest follows once about half are gone.
 
@@ -785,7 +891,7 @@ the skyline.
 
 | Thing | How it is made | What takes it down |
 |---|---|---|
-| 6 street lamps, 10 gate masts | `post` | One rocket. The light goes out with the post, or when its glass is shot |
+| 6 street lamps, 10 gate masts, 4 lamps on the car park's roof | `post` | One rocket. The light goes out with the post, or when its glass is shot |
 | Freight container, generator enclosure, van, ticket booth, louvred plant | `cabin` | Two rockets or a satchel; it goes over and lies there, solid |
 | Dumpsters, condensers, steel crates, ticket readers, the roof's AC units | `hull` | One rocket |
 | Parcel dock: two concrete blocks, cages on the back one held by the front one, awning on them | `pier`, `cabin`, `deck` | One or two rockets on the front block bring down the cages and awning |
@@ -927,12 +1033,14 @@ way over the ruins. `office-views.mjs` shoots the same 38 cameras on two builds,
 
 | Check | Result |
 |---|---|
-| Static | The combined build at night: 400,317 triangles (the test's limit is 401,000, so new dressing must first save some), 184 lights (limit 185) and 39 meshes. 1,219 colliders (walls and floors stand in bays) and 17,992 navigation nodes. |
+| Static | The combined build at night: 429,019 triangles, by day 429,207 (the test's limit is 430,000, raised on 2026-12-26 for the owner's fix list after GPU time at the garden, garage and tower stayed at 1.0 to 1.5 ms a frame; new dressing must first save some), 184 lights (limit 185) and 39 meshes. 1,277 colliders (walls and floors stand in bays) and 18,014 navigation nodes. |
 | Doors and fountain | All 43 doorways clear with doors open. Tests cover use, kicks, enemy passage, damage, reset, wading, washing and drying. |
 | Nav | Every entrance and every room reaches the lobby and back; the floors join by stair A, the roof stair, the fire escape and the skybridge |
 | Supply pod | 14 spots outside, all under open sky, one within 60 m of every room; it lands in both modes |
 | Breakables | 442 props in 37 meshes. A rack row chains. The gas line goes valve by valve and stops at the server room wall. Up to 24 chairs tumble at a time. Reset restores all. |
-| Parkour | The ticket booth, freight container and parcel dock routes pass, alongside the canopy and gondola, scaffold, sign wall run and tower perch. |
+| Parkour | The ticket booth, freight container and parcel dock routes pass, alongside the canopy and gondola, scaffold, sign wall run (both faces) and tower perch. |
+| The owner's fix list, all three branches (2026-12-26, quiet machine, 1440x900 at 2x, seven views by day and seven by night, before 1540c2db6 / after) | 60 fps in every view, 95 % of frames within 16.8 ms, both. A frame drawn without waiting for the screen 0.95 to 1.16 / 0.96 to 1.15 ms. Draws 138 to 162 / 150 to 173, triangles in view 679,000 to 738,000 / 721,000 to 780,000. Two rockets into the plaza platform's arms: one long frame of 117 / 100 to 117 ms, the first explosion's |
+| Every room | `tools/scripts/office-rooms.mjs`: 60-odd cameras through every room, stair and deck; `OP2_VIEWS=lobby,copy` keeps some. The gates in motion: `office-gates.mjs`, and `SHOOT=gates` or `gatesblast` with `office-shootout.mjs` |
 | Shootout, intact (2026-12-25, 1440x900 at 2x, before / after) | Open office 118 / 134 draws, lobby 123 / 140; map 250,330 / 376,256 triangles; an uncapped frame waited out on the GPU 2.8 / 3.0 ms; load 2.0 / 2.2 s |
 | Shootout, 10 s of automatic fire, a rocket, 20 enemies | p95 16.7 to 16.8 ms before and after, worst 33 either way (one 150 ms gap in one of seven runs after, not in the game's own time and not seen again); game time median 7.5 / 8.2 ms, p95 10.9 / 13.1 ms |
 | Combined build against the one before the overhaul (2026-12-25, uncapped, 1440x900 at 2x, two rounds in turn, ms) | 10 s of fire, 20 enemies, High: median 5.4 to 6.2 / 6.5 to 7.0, p95 9 / 12, worst 26 to 35 / 97 to 117. Medium: median 4.1 to 4.3 / 6.9 to 9.3, p95 6 to 7.5 / 13 to 18, worst 21 to 25 / 47 to 48. Whole building, 24 enemies: median 2.2 / 2.4 to 3.0, p95 3.4 / 3.4 to 4.2. The nuke: p95 3.6 / 11 to 13, worst 13 to 56 / 50 to 57. To playing 5.5 / 6.3 to 8.3 s. A third round on a busy machine: High p95 24.5 / 30, Medium 23 / 23 |
@@ -951,7 +1059,7 @@ way over the ruins. `office-views.mjs` shoots the same 38 cameras on two builds,
   not the map's, but the Office's long approaches make it show.
 - **Drones fly straight.** Flyers enter over open sky; indoors they meet the same walls they meet on every map.
 - **Facing opens no hole through a wall.** A bared stud wall is still a wall: breaches are the structure's (`destruction.ts`).
-- **Turnstiles have no collider**, so rounds pass through them. Leaks leave no puddle. World fire does not burn furniture.
+- Leaks leave no puddle. World fire does not burn furniture.
 - **Allies and elite soldiers do not listen to `world:coverGone`**; they find out as they always did.
 - **The extinguisher's cloud is only a look.** It does not block an enemy's sight.
 - **The tower is out of bounds by being solid**, and its gondola is a perch with no way on but back down.

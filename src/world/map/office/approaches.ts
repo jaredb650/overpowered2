@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { FACE } from '../../kit/geo';
 import { floorStencil } from '../../kit/stencil';
 import type { Builder } from './build';
+import { cleanTint, container, generatorSet } from './fixtures';
 import { item, P } from './props';
 import { face, hungPlate, plate } from './signage';
 import { type Rgb } from './plan';
@@ -34,7 +35,7 @@ function entry(b: Builder): void {
   });
   // The booth's front is flush with the roof, giving a continuous climbing face.
   k.unit('cabin', () => {
-    b.box('paintWhite', TEAL, 53.55, 0, 22.32, 56.98, 2.97, 25.6);
+    b.box('wallPaint', cleanTint(TEAL), 53.55, 0, 22.32, 56.98, 2.97, 25.6, 0.03, 'metal');
     g.use('rubber').tint(0.6).box(55.265, 0.11, 23.96, 1.728, 0.11, 1.65, FACE.sides);
     for (const yaw of [0, Math.PI, Math.PI / 2, -Math.PI / 2]) {
       k.push(55.265, 0, 23.96, yaw);
@@ -90,21 +91,18 @@ function serviceYard(b: Builder): void {
     b.block(x - w, z - d, x + w, z + d);
     // One stands on the pen's slab, which is ground.
     k.unit('cabin', () => {
-      b.box('paintWhite', color, x - w, y, z - d, x + w, y + h, z + d, 0.045);
-      for (const s of [-1, 1]) {
-        k.push(x, y, z, s < 0 ? Math.PI : 0);
-        for (const edge of [0.09, h - 0.09]) g.use('steelDark').tint(...INK).box(0, edge, d, w, 0.09, 0.05);
-        for (let i = -10; i <= 10; i++) {
-          g.use('paintWhite').tint(...color).box(i * 0.298, h * 0.5, d, 0.061, h / 2 - 0.18, 0.042, FACE.sides);
-        }
-        if (z < 0) {
-          g.use('steelDark').tint(...INK).box(-1.19, 1.15, d + 0.07, 1.5, 0.7, 0.041);
-          for (let i = 0; i < 10; i++) g.use('steel').tint(0.63).box(-1.19, 0.62 + 0.12 * i, d + 0.116, 1.45, 0.017, 0.035);
-        }
-        g.tint(1);
-        plate(b, 1.64, 1.27, d + 0.045, 0, z < 0 ? 'volts' : 'loading');
+      if (z > 0) {
+        b.solid(x - w, y, z - d, x + w, y + h, z + d, 'metal');
+        k.push(x, y, z);
+        container(b, w, h, d, color);
         k.pop();
-        for (const offset of [-0.87, 0, 0.87]) g.use('steel').tint(0.74).box(x + s * w, y + h / 2, z + offset, 0.045, h / 2 - 0.1, 0.032);
+        for (const s of [0, Math.PI]) { k.push(x, y, z, s); plate(b, 1.64, 1.27, d - 0.01, 0, 'loading'); k.pop(); }
+      } else {
+        b.solid(x - w, y, z - d, x + w, y + h, z + d, 'metal');
+        k.push(x, y, z);
+        generatorSet(b, w, h, d, color);
+        k.pop();
+        for (const s of [0, Math.PI]) { k.push(x, y, z, s); plate(b, 2.1, 1.3, d - 0.04, 0, 'volts'); k.pop(); }
       }
       g.use('paintWhite').tint(...GOLD).box(x - w, y + h - 0.09, z, 0.034, 0.084, d);
       if (z < 0) {
@@ -140,7 +138,7 @@ function loadingDock(b: Builder): void {
   // The cages sit on a second block and the awning on them, but it is the front one that holds them: it goes, and they come down.
   k.unit('pier', () => b.box('concrete', [0.67, 0.67, 0.62], 10.9, 0, -25.38, 15.65, 1.02, -23.14));
   k.unit('cabin', () => {
-    b.box('paintWhite', INK, 10.92, 1.02, -25.42, 15.63, 2.96, -23.1);
+    b.box('wallPaint', cleanTint(INK), 10.92, 1.02, -25.42, 15.63, 2.96, -23.1, 0.03, 'metal');
     for (const x of [12.18, 14.38]) {
       g.use('steel').tint(0.72).box(x, 1.94, -25.426, 1.025, 0.91, 0.016);
       for (let i = 0; i < 12; i++) g.use('steelDark').tint(...INK).box(x, 1.08 + i * 0.139, -25.448, 0.99, 0.018, 0.016);

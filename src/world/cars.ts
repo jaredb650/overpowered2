@@ -17,7 +17,7 @@ import type { EnemyInstance } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import { groups, OWN_BLAST } from '../physics/Physics';
 import type { PropLink } from './breakables';
-import { BONE, BONES, type CarSpec, CarSkin, cut, type CutCar, PANE_IN, PANES, type Struck, turnOf } from './carSkin';
+import { BODIES, BONE, BONES, type BodyPlan, type CarSpec, CarSkin, cut, type CutCar, PANE_IN, PANES, type Struck, switchOff, turnOf } from './carSkin';
 import { spares } from '../core/gameplay';
 import { classifyDamageSource, type DamageClass } from './destructionMaterials';
 import type { Mat } from './kit/geo';
@@ -54,6 +54,9 @@ const enum P { On, Loose, Off }
 
 interface Panel {
   bone: number;
+  way: 'lid' | 'door' | 'end';
+  /** How far it hangs open, where the body says. */
+  hangs: number | undefined;
   hp: number;
   most: number;
   state: P;
@@ -70,6 +73,7 @@ interface Panel {
 export interface Car {
   readonly id: number;
   readonly spec: CarSpec;
+  readonly plan: BodyPlan;
   /** On the ground under its middle. */
   readonly pos: THREE.Vector3;
   readonly q: THREE.Quaternion;
@@ -148,14 +152,14 @@ export class Cars {
   constructor(private readonly ctx: Ctx, specs: readonly CarSpec[], material: (m: Mat) => THREE.Material, private readonly hooks: CarHooks) {
     this.root.name = 'cars';
     if (!specs.length) return;
-    this.skin = new CarSkin(specs.length, material);
+    this.skin = new CarSkin(specs, material);
     this.root.add(this.skin.root);
     for (const spec of specs) this.cars.push(this.fresh(spec, this.cars.length));
   }
 
   private fresh(spec: CarSpec, id: number): Car {
     const car: Car = {
-      id, spec, pos: new THREE.Vector3(), q: new THREE.Quaternion(), hp: 0, stage: Stage.Whole, clock: 0, live: null, restore: null, colliders: [], nav: null,
+      id, spec, plan: BODIES[spec.body], pos: new THREE.Vector3(), q: new THREE.Quaternion(), hp: 0, stage: Stage.Whole, clock: 0, live: null, restore: null, colliders: [], nav: null,
       glass: [], panes: [], lamps: 0, tyreHp: [], tyres: 0, panels: [], drop: [], dropV: [], rests: [], crush: 0, alarm: 0, body: null, age: 0, still: 0, fast: 0, corners: 3,
       dents: [], dirty: false, busy: false, told: true, puff: 0, lick: 0, lit: 0, owner: null, source: '', hurtAt: -1, goal: null,
     };
@@ -180,16 +184,10 @@ export class Cars {
     car.dirty = car.busy = false;
     car.told = true;
     car.owner = null; car.source = ''; car.hurtAt = -1; car.goal = null;
-    const panel = (bone: number, hp: number, x: number, y: number, z: number, axis: THREE.Vector3): Panel =>
-      ({ bone, hp, most: hp, state: P.On, hinge: new THREE.Vector3(x, y, z), axis, open: 0, speed: 0, rests: 0, body: null, age: 0, still: 0, p: new THREE.Vector3(), q: new THREE.Quaternion() });
-    const minus = X.clone().negate(), down = UP.clone().negate();
-    car.panels = [
-      panel(BONE.bonnet, CarTuning.bonnet, 1.15, 0.92, 0, Z),
-      spec.estate ? panel(BONE.boot, CarTuning.boot, -1.84, 1.49, 0, Z.clone().negate()) : panel(BONE.boot, CarTuning.boot, -1.72, 0.92, 0, Z.clone().negate()),
-      panel(BONE.door, CarTuning.door, 0.98, 0.6, -0.9, down), panel(BONE.door + 1, CarTuning.door, 0.98, 0.6, 0.9, UP),
-      panel(BONE.door + 2, CarTuning.door, -0.265, 0.6, -0.9, down), panel(BONE.door + 3, CarTuning.door, -0.265, 0.6, 0.9, UP),
-      panel(BONE.bumperF, CarTuning.bumper, 2.05, 0.5, 0.75, X), panel(BONE.bumperR, CarTuning.bumper, -2.05, 0.5, 0.75, minus),
-    ];
+    car.panels = car.plan.panels.map(([bone, kind, hinge, axis, way, hangs]): Panel => {
+      const hp = CarTuning[kind];
+      return { bone, way, hangs, hp, most: hp, state: P.On, hinge: new THREE.Vector3(...hinge), axis: new THREE.Vector3(...axis), open: 0, speed: 0, rests: 0, body: null, age: 0, still: 0, p: new THREE.Vector3(), q: new THREE.Quaternion() };
+    });
   }
 
   /** After the nav sample, as the props are: the floor under a car is floor, blocked for as long as it stands there. */
@@ -204,9 +202,9 @@ export class Cars {
 
   /** Middle and half size of its two boxes. */
   private boxes(car: Car): readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] {
-    const { estate, top } = car.spec, roof = top - car.crush * 0.36 - 0.02;
-    _a.set(0, 0.54, 0); _b.set(2.2, 0.37, 0.92);
-    _c.set(estate ? -0.52 : -0.24, (roof + 0.9) / 2, 0); _d.set(estate ? 1.36 : 1.1, (roof - 0.9) / 2, 0.745);
+    const { low, cab: [x, foot, hx, hz], crush, x: half, z } = car.plan, roof = car.spec.top - car.crush * crush.roof - 0.02;
+    _a.set(0, low[0], 0); _b.set(half, low[1], z);
+    _c.set(x, (roof + foot) / 2, 0); _d.set(hx, (roof - foot) / 2, hz);
     return [_a, _b, _c, _d];
   }
 
@@ -220,15 +218,16 @@ export class Cars {
       car.colliders.push(c);
     };
     add(a, ah, 'metal');
-    add(b, bh, car.stage === Stage.Wreck ? 'metal' : 'glass');
+    add(b, bh, car.stage === Stage.Wreck || !car.plan.glazed ? 'metal' : 'glass');
     if (!this.nav || car.pos.y < -20) return;
     // Its footprint along its own long side, or across if it stands on its nose, and a man's width round it.
     const along = _h.copy(X).applyQuaternion(car.q).setY(0);
     if (along.lengthSq() < 0.1) along.copy(Z).applyQuaternion(car.q).setY(0);
     along.normalize();
     _box.makeEmpty();
+    const { x, z, h } = car.plan;
     for (let i = 0; i < 8; i++) {
-      _w.set(i & 1 ? 2.2 : -2.2, i & 2 ? 1.4 : 0, i & 4 ? 0.92 : -0.92).applyQuaternion(car.q);
+      _w.set(i & 1 ? x : -x, i & 2 ? h : 0, i & 4 ? z : -z).applyQuaternion(car.q);
       _box.expandByPoint(_spot.set(_w.x * along.x + _w.z * along.z, _w.y, _w.z * along.x - _w.x * along.z));
     }
     const mid = _box.getCenter(_w), half = _box.getSize(_spot).multiplyScalar(0.5);
@@ -245,20 +244,23 @@ export class Cars {
   }
 
   private bounds(car: Car): THREE.Box3 {
+    const x = car.plan.x + 0.05, z = car.plan.z + 0.03;
     _box.makeEmpty();
-    for (let i = 0; i < 8; i++) _box.expandByPoint(_w.set(i & 1 ? 2.25 : -2.25, i & 2 ? car.spec.top : 0, i & 4 ? 0.95 : -0.95).applyQuaternion(car.q).add(car.pos));
+    for (let i = 0; i < 8; i++) _box.expandByPoint(_w.set(i & 1 ? x : -x, i & 2 ? car.spec.top : 0, i & 4 ? z : -z).applyQuaternion(car.q).add(car.pos));
     return _box;
   }
 
   /** A world point in the car's frame. */
   private local(car: Car, at: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 { return out.copy(at).sub(car.pos).applyQuaternion(_q.copy(car.q).invert()); }
   private world(car: Car, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 { return out.set(x, y, z).applyQuaternion(car.q).add(car.pos); }
+  /** Where lamp or wheel `i` is, in the car's frame. */
+  private spot(at: { x: number; y: number; z: number }, i: number, out: THREE.Vector3): THREE.Vector3 { return out.set(i < 2 ? at.x : -at.x, at.y, i & 1 ? at.z : -at.z); }
 
   /** The first hit: the car leaves the merged map for the pooled meshes. */
   private touch(car: Car): CutCar {
     if (car.live) return car.live;
     car.live = cut(car.spec);
-    car.restore = this.skin!.hide(car.spec);
+    car.restore = switchOff(car.spec.runs);
     this.skin!.add(car.id, car.live);
     car.dirty = true;
     this.active.push(car);
@@ -309,9 +311,9 @@ export class Cars {
     if (d.lengthSq() < 1e-6) d.set(0, -1, 0);
     d.normalize();
     const gone = (b: number) => this.gone(car, b);
-    if (this.skin!.ray(live, _b.copy(p).addScaledVector(d, -0.6), d, 3.4, gone, _struck)) return true;
+    if (this.skin!.ray(live, _b.copy(p).addScaledVector(d, -0.6), d, car.plan.x + 1.2, gone, _struck)) return true;
     // Past it: the box is a little bigger than the car.
-    d.set(clamp(p.x, -1.9, 1.9), clamp(p.y, 0.4, 1.2), 0).sub(p).normalize();
+    d.set(clamp(p.x, 0.3 - car.plan.x, car.plan.x - 0.3), clamp(p.y, 0.4, car.plan.h - 0.2), 0).sub(p).normalize();
     return this.skin!.ray(live, _b.copy(p).addScaledVector(d, -0.4), d, 3, gone, _struck);
   }
 
@@ -334,7 +336,7 @@ export class Cars {
       return this.hurt(car, amount * 0.3, source);
     }
     if (bone >= BONE.lamp && bone < BONE.glow) this.lampOut(car, bone - BONE.lamp);
-    else for (let i = 0; i < 4; i++) if (_a.set(i < 2 ? 2.2 : -2.2, 0.68, i & 1 ? 0.54 : -0.54).distanceTo(p) < 0.24) this.lampOut(car, i);
+    else for (let i = 0; i < 4; i++) if (this.spot(car.plan.lamp, i, _a).distanceTo(p) < 0.24) this.lampOut(car, i);
     if (bone >= BONE.wheel && bone < BONE.pane) {
       this.puncture(car, bone - BONE.wheel, amount);
       return this.hurt(car, amount * 0.25, source);
@@ -343,7 +345,7 @@ export class Cars {
     this.dent(car, p, n.clone().negate(), melee || big ? 0.42 : 0.2 + Math.min(0.12, amount / 900), melee || big ? 0.06 : 0.012 + Math.min(0.045, amount / 2600));
     if (bone > 0 && bone < BONE.wheel) this.wear(car, car.panels[bone - 1]!, amount, n);
     // The engine and the tank count for more than a door.
-    this.hurt(car, amount * (melee ? 0.4 : p.x > 1.1 ? 1.25 : p.x < -1.2 && p.y < 0.75 ? 1.3 : 0.8), source);
+    this.hurt(car, amount * (melee ? 0.4 : p.x > car.plan.engine.from ? 1.25 : p.x < -1.2 && p.y < 0.75 ? 1.3 : 0.8), source);
     if (car.stage < Stage.Burning && !car.alarm && Math.random() < 0.3 * Math.min(1, amount / 25)) this.sound(car);
   }
 
@@ -370,7 +372,7 @@ export class Cars {
     if (quiet || box.isEmpty()) return;
     const c = box.getCenter(_a), size = box.getSize(_h).multiplyScalar(0.5);
     // A pane's own frame looks along z: the side glass already does, the screens are turned and laid back.
-    if (i < 2) {
+    if (car.plan.screens.includes(i)) {
       const lean = Math.atan2(size.x, size.y);
       _r.setFromAxisAngle(UP, i ? -Math.PI / 2 : Math.PI / 2).multiply(_q.setFromAxisAngle(X, -lean));
       size.set(size.z, Math.hypot(size.x, size.y), 0.01);
@@ -386,7 +388,7 @@ export class Cars {
     car.lamps |= 1 << i;
     this.changed(car);
     if (quiet) return;
-    this.world(car, i < 2 ? 2.25 : -2.25, 0.68, i & 1 ? 0.54 : -0.54, _a);
+    this.world(car, ...this.spot(car.plan.lamp, i, _a).toArray(), _a);
     this.ctx.fx.sparks(_a, _b.set(i < 2 ? 1 : -1, 0.3, 0).applyQuaternion(car.q), 7, 0xffd9a0);
     this.ctx.fx.chips(_a, i < 2 ? 0xdfe8ee : 0xb01810, 8);
     this.ctx.audio.play('glass_break', { position: _a, volume: 0.45, pitch: 1.5 });
@@ -398,7 +400,8 @@ export class Cars {
     car.rests[i] = 0.075 + car.id % 3 * 0.006;
     this.changed(car);
     if (quiet) { car.drop[i] = car.rests[i]!; return; }
-    this.world(car, i < 2 ? 1.42 : -1.42, 0.2, i & 1 ? 1 : -1, _a);
+    const { x, z } = car.plan.wheel;
+    this.world(car, i < 2 ? x : -x, 0.2, (i & 1 ? 1 : -1) * (z + 0.14), _a);
     this.ctx.fx.dust(_a, UP, 0.7);
     this.ctx.audio.play('steam_burst', { position: _a, volume: 0.6, pitch: 1.5 });
   }
@@ -419,7 +422,7 @@ export class Cars {
     if (p.state !== P.On) return;
     p.state = P.Loose;
     const bumper = p.bone >= BONE.bumperF;
-    p.rests = bumper ? 0.16 : p.bone === BONE.bonnet ? 0.55 : p.bone === BONE.boot ? 0.8 : 0.45 + ((car.id * 7 + p.bone) % 5) * 0.12;
+    p.rests = p.hangs ?? (bumper ? 0.16 : p.bone === BONE.bonnet ? 0.55 : p.bone === BONE.boot ? 0.8 : 0.45 + ((car.id * 7 + p.bone) % 5) * 0.12);
     if (quiet) p.open = p.rests;
     else {
       p.speed = 2.5;
@@ -431,8 +434,8 @@ export class Cars {
   /** Off it comes, at `vel` in the car's frame. */
   private tear(car: Car, p: Panel, vel: THREE.Vector3 | null): void {
     if (p.state === P.Off) return;
-    const live = this.touch(car), estate = car.spec.estate, speed = vel?.clone().applyQuaternion(car.q);
-    for (let i = 0; i < PANES; i++) if (PANE_IN(i, estate) === p.bone) this.smash(car, i, undefined, !vel);
+    const live = this.touch(car), speed = vel?.clone().applyQuaternion(car.q);
+    for (let i = 0; i < PANES; i++) if (PANE_IN(i, car.spec.body) === p.bone) this.smash(car, i, undefined, !vel);
     const box = live.box[p.bone]!, c = box.getCenter(new THREE.Vector3());
     // Where it hangs now is where it leaves from.
     this.hung(p, _m);
@@ -504,7 +507,7 @@ export class Cars {
     if (stage <= car.stage) return;
     car.stage = stage;
     this.changed(car);
-    this.world(car, 1.5, 0.9, 0, _a);
+    this.world(car, car.plan.engine.x, car.plan.engine.y, 0, _a);
     if (stage === Stage.Smoking) {
       this.loosen(car, car.panels[0]!);
       this.ctx.audio.play('steam_burst', { position: _a, volume: 0.6, pitch: 0.8 });
@@ -529,9 +532,9 @@ export class Cars {
     if (this.net?.guest) return this.net.feel(c, radius, damage, 'tank', source);
     this.wake(car);
     if (car.body) {
-      const m = car.body.mass(), side = rand(-1, 1);
+      const m = car.body.mass() * car.plan.thrown, side = rand(-1, 1);
       car.body.applyImpulse({ x: rand(-1.1, 1.1) * m, y: rand(4.2, 5.8) * m, z: rand(-1.1, 1.1) * m }, true);
-      _a.set(side * 1.5, rand(-0.5, 0.5), rand(-0.7, 0.7)).applyQuaternion(car.q);
+      _a.set(side * 1.5, rand(-0.5, 0.5), rand(-0.7, 0.7)).multiplyScalar(car.plan.thrown).applyQuaternion(car.q);
       car.body.setAngvel(_a, true);
     }
     this.ctx.world?.objects?.fire?.spillFuel(car.pos, UP, 2.2, 'oil', 0.8);
@@ -555,13 +558,14 @@ export class Cars {
     this.skin!.marks.burn(car.id);
     this.skin!.char(live);
     // Blown out from inside: roof and flanks bulge, the ends buckle.
-    this.dent(car, new THREE.Vector3(0.1, 1.4, 0.1), new THREE.Vector3(0, 1, 0), 0.9, 0.07);
-    this.dent(car, new THREE.Vector3(1.75, 0.9, -0.3), new THREE.Vector3(-0.3, -1, 0.1).normalize(), 0.75, 0.13);
-    this.dent(car, new THREE.Vector3(-1.8, 0.8, 0.4), new THREE.Vector3(0.6, 0.6, -0.2).normalize(), 0.7, 0.1);
-    for (const s of [-1, 1]) this.dent(car, new THREE.Vector3(s * 0.4, 0.7, s * 0.93), new THREE.Vector3(0, 0, s), 0.8, 0.06);
+    const { x, z, h, engine } = car.plan;
+    this.dent(car, new THREE.Vector3(0.1, h, 0.1), new THREE.Vector3(0, 1, 0), 0.9, 0.07);
+    this.dent(car, new THREE.Vector3(x - 0.45, engine.y, -0.3), new THREE.Vector3(-0.3, -1, 0.1).normalize(), 0.75, 0.13);
+    this.dent(car, new THREE.Vector3(0.4 - x, 0.8, 0.4), new THREE.Vector3(0.6, 0.6, -0.2).normalize(), 0.7, 0.1);
+    for (const s of [-1, 1]) this.dent(car, new THREE.Vector3(s * 0.4, h / 2, s * (z + 0.01)), new THREE.Vector3(0, 0, s), 0.8, 0.06);
     if (this.net?.guest) return;
     for (const p of car.panels) {
-      const lid = p.bone === BONE.bonnet || p.bone === BONE.boot, door = p.bone >= BONE.door && p.bone < BONE.bumperF;
+      const lid = p.way === 'lid', door = p.way === 'door';
       if (Math.random() < (p.bone === BONE.bonnet ? 0.95 : lid ? 0.6 : door ? 0.4 : 0.5)) {
         const s = Math.sign(p.hinge.z) || 1;
         this.tear(car, p, _w.set(lid ? rand(-1.5, 1.5) : door ? rand(-1, 1) : Math.sign(p.hinge.x) * rand(3, 6), lid ? rand(8, 12) : rand(2, 5), door ? s * rand(4, 8) : rand(-2, 2)));
@@ -578,8 +582,9 @@ export class Cars {
     const kind = this.chaining ? 'car' : classifyDamageSource(source), [hurts, kicks] = BLAST[kind] ?? [2, 0.004];
     const { chaining } = this, at = center.clone();
     for (const car of this.cars) {
-      if (Math.abs(car.pos.x - center.x) > radius + 2.5 || Math.abs(car.pos.z - center.z) > radius + 2.5 || Math.abs(car.pos.y - center.y) > radius + 2.5) continue;
-      const from = this.local(car, center, new THREE.Vector3()), skin = new THREE.Vector3(clamp(from.x, -2.2, 2.2), clamp(from.y, 0.2, car.spec.top), clamp(from.z, -0.92, 0.92));
+      const { x, z } = car.plan, near = radius + x + 0.3;
+      if (Math.abs(car.pos.x - center.x) > near || Math.abs(car.pos.z - center.z) > near || Math.abs(car.pos.y - center.y) > near) continue;
+      const from = this.local(car, center, new THREE.Vector3()), skin = new THREE.Vector3(clamp(from.x, -x, x), clamp(from.y, 0.2, car.spec.top), clamp(from.z, -z, z));
       const d = from.distanceTo(skin);
       if (d > radius) continue;
       if (crush) { if (from.y > 0.7) this.squash(car, amount * (1 - (d / radius) * 0.6), from); continue; }
@@ -598,16 +603,16 @@ export class Cars {
     const power = Math.min(1, (dealt * hurts) / 1400);
     this.skin!.marks.soot(car.id, skin, inward.clone().negate(), 0.5 + power * 0.9, 0.35 + power * 0.4);
     this.dent(car, skin, inward.clone(), 0.5 + power * 0.7, 0.05 + power * 0.2);
-    for (let i = 0; i < PANES; i++) if (!live.box[BONE.pane + i]!.isEmpty() && live.box[BONE.pane + i]!.distanceToPoint(from) < d + 0.6 + power * 2.5) this.crack(car, i, dealt * 2, live.box[BONE.pane + i]!.getCenter(new THREE.Vector3()), i < 2 ? X : Z, center);
+    for (let i = 0; i < PANES; i++) if (!live.box[BONE.pane + i]!.isEmpty() && live.box[BONE.pane + i]!.distanceToPoint(from) < d + 0.6 + power * 2.5) this.crack(car, i, dealt * 2, live.box[BONE.pane + i]!.getCenter(new THREE.Vector3()), car.plan.screens.includes(i) ? X : Z, center);
     for (let i = 0; i < 4; i++) {
-      if (_a.set(i < 2 ? 2.2 : -2.2, 0.68, i & 1 ? 0.54 : -0.54).distanceTo(from) < d + 0.5 + power) this.lampOut(car, i);
-      if (_a.set(i < 2 ? 1.42 : -1.42, 0.35, i & 1 ? 0.9 : -0.9).distanceTo(from) < d + 0.4 + power * 0.5) this.puncture(car, i, dealt);
+      if (this.spot(car.plan.lamp, i, _a).distanceTo(from) < d + 0.5 + power) this.lampOut(car, i);
+      if (this.spot(car.plan.wheel, i, _a).distanceTo(from) < d + 0.4 + power * 0.5) this.puncture(car, i, dealt);
     }
     for (const p of car.panels) if (p.state !== P.Off && live.box[p.bone]!.distanceToPoint(from) < d + 0.5 + power) this.wear(car, p, dealt * (hurts > 5 ? 2 : 1), _w.copy(inward).multiplyScalar(-1.5));
     this.hurt(car, dealt * hurts, source, chaining ? CarTuning.chain : undefined);
     // It rocks on its springs, or it goes.
     for (let i = 0; i < 4; i++) car.dropV[i]! += (i < 2 ? -1 : 1) * inward.x * power * 0.9 + (i & 1 ? -1 : 1) * inward.z * power * 0.9;
-    const kick = Math.min(14, dealt * kicks);
+    const kick = Math.min(14, dealt * kicks) * car.plan.thrown;
     if (kick > 1) this.shove(car, _w.copy(inward).applyQuaternion(car.q), kick, skin);
     this.changed(car);
   }
@@ -632,7 +637,7 @@ export class Cars {
     this.touch(car);
     const p = this.local(car, at, new THREE.Vector3());
     this.dent(car, p.clone(), dir.clone().applyQuaternion(_q.copy(car.q).invert()), 0.8, 0.16);
-    this.shove(car, dir, Math.min(8, speed * 0.55), p);
+    this.shove(car, dir, Math.min(8, speed * 0.55) * car.plan.thrown, p);
     this.hurt(car, speed * 22, 'vehicle_ram');
     return true;
   }
@@ -667,7 +672,7 @@ export class Cars {
     if (this.net?.guest || energy <= 0) return;
     for (const car of this.cars) {
       if (car.stage === Stage.Wreck || Math.abs(car.pos.y - center.y) > 2) continue;
-      const p = this.local(car, center, _a), d = Math.hypot(Math.max(0, Math.abs(p.x) - 2.2), Math.max(0, Math.abs(p.z) - 0.92));
+      const p = this.local(car, center, _a), d = Math.hypot(Math.max(0, Math.abs(p.x) - car.plan.x), Math.max(0, Math.abs(p.z) - car.plan.z));
       if (d > radius) continue;
       this.touch(car);
       this.hurt(car, energy * 26 * (1 - (d / (radius + 0.01)) * 0.8), 'world_fire');
@@ -679,9 +684,10 @@ export class Cars {
 
   /** How many of its corners have floor under them. */
   private held(car: Car): number {
+    const { x, z } = car.plan.wheel;
     let n = 0;
     for (let i = 0; i < 4; i++) {
-      this.world(car, i < 2 ? 1.42 : -1.42, 0.5, i & 1 ? 0.8 : -0.8, _a);
+      this.world(car, i < 2 ? x : -x, 0.5, (i & 1 ? 1 : -1) * (z - 0.06), _a);
       if (this.ctx.physics.raycast(_a, DOWN, 1.3, CG.World, c => this.byCollider.get(c.handle) !== car)) n++;
     }
     return n;
@@ -716,7 +722,8 @@ export class Cars {
       .setFriction(0.75).setRestitution(0.08).setCollisionGroups(groups(CG.Debris, CG.World | CG.Debris)), body);
     add(a, ah, 150);
     add(b, bh, 60);
-    add(_a.set(0, 0.18, 0), _b.set(1.78, 0.17, 0.9), 220);
+    const [y, hx, hy, hz] = car.plan.chassis;
+    add(_a.set(0, y, 0), _b.set(hx, hy, hz), 220);
     body.userData = OWN_BLAST;
     car.body = body;
     car.age = car.still = car.fast = 0;
@@ -738,8 +745,9 @@ export class Cars {
       this.ctx.fx.dust(car.pos, UP, 1.6 + hard * 2.5);
       if (car.fast > 7) {
         for (let i = 0; i < PANES; i++) this.smash(car, i);
-        this.dent(car, new THREE.Vector3(1.9, 0.6, 0), new THREE.Vector3(-1, 0.25, 0).normalize(), 1, 0.12 * hard);
-        this.dent(car, new THREE.Vector3(-1.9, 0.6, 0), new THREE.Vector3(1, 0.25, 0).normalize(), 1, 0.12 * hard);
+        const end = car.plan.x - 0.3;
+        this.dent(car, new THREE.Vector3(end, 0.6, 0), new THREE.Vector3(-1, 0.25, 0).normalize(), 1, 0.12 * hard);
+        this.dent(car, new THREE.Vector3(-end, 0.6, 0), new THREE.Vector3(1, 0.25, 0).normalize(), 1, 0.12 * hard);
         for (let i = 0; i < 4; i++) this.puncture(car, i, 1e6);
         this.hurt(car, (car.fast - 5) * 90, car.source || 'structural_collapse');
       }
@@ -762,15 +770,16 @@ export class Cars {
     const you = this.ctx.player;
     if (!(you?.position instanceof THREE.Vector3) || !you.alive) return;
     const p = this.local(car, _b.copy(you.position).setY(you.position.y + 0.9), _a);
-    if (Math.abs(p.x) > 2.55 || Math.abs(p.z) > 1.3 || p.y < -0.6 || p.y > car.spec.top + 0.8) return;
-    const out = _b.copy(Z).applyQuaternion(car.q).setY(0).normalize().multiplyScalar((p.z < 0 ? -1 : 1) * (1.5 - Math.abs(p.z)));
+    const { x, z } = car.plan;
+    if (Math.abs(p.x) > x + 0.35 || Math.abs(p.z) > z + 0.38 || p.y < -0.6 || p.y > car.spec.top + 0.8) return;
+    const out = _b.copy(Z).applyQuaternion(car.q).setY(0).normalize().multiplyScalar((p.z < 0 ? -1 : 1) * (z + 0.58 - Math.abs(p.z)));
     you.teleport(out.add(you.position));
   }
 
   private runOver(car: Car, v: THREE.Vector3, speed: number): void {
     const { enemies, player } = this.ctx, dir = v.clone().divideScalar(speed), at = this.world(car, 0, 0.7, 0, new THREE.Vector3());
-    const inside = (p: THREE.Vector3) => { this.local(car, p, _a); return Math.abs(_a.x) < 2.6 && Math.abs(_a.z) < 1.35 && _a.y > -0.7 && _a.y < car.spec.top + 0.6; };
-    const n = enemies?.query?.(at, 3.2, this.near) ?? 0;
+    const inside = (p: THREE.Vector3) => { this.local(car, p, _a); return Math.abs(_a.x) < car.plan.x + 0.4 && Math.abs(_a.z) < car.plan.z + 0.43 && _a.y > -0.7 && _a.y < car.spec.top + 0.6; };
+    const n = enemies?.query?.(at, car.plan.x + 1, this.near) ?? 0;
     for (let i = 0; i < n; i++) {
       const e = this.near[i]!;
       if (e.alive && inside(e.center)) enemies.applyDamage(e, { amount: 60 * speed, type: 'crush', point: e.center.clone(), dir, force: 180, source: car.source || 'car' });
@@ -842,23 +851,24 @@ export class Cars {
       if (car.clock >= CarTuning.smoke) return false;
       car.clock += dt;
     }
+    const { engine: { x: ex, y: ey }, x, h } = car.plan, long = x / 2.2, tall = h / 1.4;
     const fire = car.stage === Stage.Burning || (wreck && car.clock < CarTuning.burn), left = wreck ? 1 - car.clock / CarTuning.burn : 1;
     if (draw && (car.puff -= dt) <= 0) {
       car.puff = fire ? 0.13 : wreck ? 0.3 : 0.17;
-      this.world(car, wreck ? rand(-1.2, 1.6) : 1.45 + rand(-0.2, 0.2), wreck ? 1.2 : 1.05, rand(-0.35, 0.35), _a);
+      this.world(car, wreck ? rand(-1.2, 1.6) * long : ex - 0.05 + rand(-0.2, 0.2), wreck ? 1.2 * tall : ey + 0.15, rand(-0.35, 0.35), _a);
       if (fire) fx.smoke(_a.setY(_a.y + 0.6), 0x17140f, 1.5 + rand(0, 0.7), 2.6);
       else if (wreck) fx.smoke(_a, 0x2a2826, 1.2, 2.8);
       else fx.smoke(_a, car.hp < CarTuning.hp * 0.25 ? 0x3a3a3c : 0x8b9094, 0.65 + rand(0, 0.35), 1.7);
     }
     if (!fire) return false;
-    this.world(car, wreck ? 0.2 : 1.3, 1, 0, _a);
+    this.world(car, wreck ? 0.2 : ex - 0.2, ey + 0.1, 0, _a);
     audio.fireBed?.('fire', car, _a, wreck ? 0.4 + left * 0.5 : 0.9);
     if (draw && (car.lick -= dt) <= 0) {
       // The last second shows: the fire has reached the cabin.
       const late = !wreck && car.clock < 1.6;
       car.lick = 0.035;
       for (let i = 0; i < (wreck || late ? 2 : 1); i++) {
-        this.world(car, wreck || late ? rand(-1.7, 1.9) : rand(0.95, 2), wreck ? rand(0.5, 1.15) : late ? rand(0.7, 1.4) : 0.95, rand(-0.65, 0.65), _b);
+        this.world(car, wreck || late ? rand(-1.7, 1.9) * long : ex + rand(-0.55, 0.5), wreck ? rand(0.5, 1.15) * tall : late ? rand(0.7, 1.4) * tall : ey + 0.05, rand(-0.65, 0.65), _b);
         fx.flameLick?.(_b, wreck ? 0.35 + left * 0.75 : late ? rand(0.8, 1.5) : rand(0.6, 1.05), wreck ? 0.35 + left * 0.65 : 1);
       }
     }
@@ -877,15 +887,15 @@ export class Cars {
 
   /** The metal that this frame's hits moved, all at once. */
   private bend(car: Car): void {
-    const dents = car.dents, { top } = car.spec;
+    const dents = car.dents, { top } = car.spec, { from, metal } = car.plan.crush;
     this.skin!.bend(car.live!, (rest, now) => {
       let moved = false;
       for (const { p, d, r, crush } of dents) {
         if (crush) {
-          if (rest.y < 0.8) continue;
+          if (rest.y < from) continue;
           // Down on the sills, further under the blow, and creased.
           const near = 1 - Math.min(1, Math.hypot(rest.x - p.x, rest.z - p.z) / 3.4), fold = 0.85 + 0.15 * Math.sin(rest.x * 9.1 + rest.z * 5.3);
-          now.y -= clamp((rest.y - 0.8) / (top - 0.8), 0, 1) * crush * (0.34 + near * 0.12) * fold;
+          now.y -= clamp((rest.y - from) / (top - from), 0, 1) * crush * (metal + near * 0.12) * fold;
           now.z += Math.sin(rest.x * 4.7 + rest.y * 3) * crush * 0.03;
           moved = true;
           continue;
@@ -943,7 +953,7 @@ export class Cars {
     car.dirty = false;
     const { bones } = this.skin!, live = car.live!, at = car.id * BONES, [fl, fr, rl, rr] = car.drop as [number, number, number, number];
     _car.compose(car.pos, car.q, ONE);
-    _r.setFromAxisAngle(Z, Math.atan(((rl + rr) / 2 - (fl + fr) / 2) / 2.84)).multiply(_q.setFromAxisAngle(X, Math.atan(((fr + rr) / 2 - (fl + rl) / 2) / 1.72)));
+    _r.setFromAxisAngle(Z, Math.atan(((rl + rr) / 2 - (fl + fr) / 2) / (2 * car.plan.wheel.x))).multiply(_q.setFromAxisAngle(X, Math.atan(((fr + rr) / 2 - (fl + rl) / 2) / (2 * car.plan.wheel.z))));
     _car.multiply(_m.compose(_a.set(0, -(fl + fr + rl + rr) / 4, 0), _r, ONE));
     for (let b = 0; b < BONES; b++) if (b === 0 || b >= BONE.wheel) bones.set(at + b, this.gone(car, b) || (b === BONE.glow && !(car.alarm > 0 && Math.floor(car.alarm / 0.42) & 1)) ? NONE : _car);
     for (const p of car.panels) {
@@ -952,7 +962,7 @@ export class Cars {
         _m.compose(p.p, p.q, ONE).multiply(_n.makeTranslation(-_b.x, -_b.y, -_b.z));
       } else _m.multiplyMatrices(_car, this.hung(p, _n));
       bones.set(at + p.bone, _m);
-      for (let i = 0; i < PANES; i++) if (car.panes[i] !== 2 && PANE_IN(i, car.spec.estate) === p.bone) bones.set(at + BONE.pane + i, _m);
+      for (let i = 0; i < PANES; i++) if (car.panes[i] !== 2 && PANE_IN(i, car.spec.body) === p.bone) bones.set(at + BONE.pane + i, _m);
     }
   }
 
@@ -977,7 +987,7 @@ export class Cars {
     if (crush! / 100 > car.crush + 0.005) {
       const more = Math.min(1, crush! / 100) - car.crush;
       car.crush += more;
-      car.dents.push({ p: new THREE.Vector3(0, 1.5, 0), d: new THREE.Vector3(), r: 0, crush: more });
+      car.dents.push({ p: new THREE.Vector3(0, car.plan.h + 0.1, 0), d: new THREE.Vector3(), r: 0, crush: more });
       if (!quiet) this.ctx.audio.play('metal_plate_destroyed', { position: car.pos, volume: 0.7 });
     }
     if (stage === Stage.Wreck && car.stage < Stage.Wreck) { if (quiet) this.gut(car, true); else this.explode(car, 'car'); }

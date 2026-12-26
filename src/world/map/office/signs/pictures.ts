@@ -203,6 +203,12 @@ export const PICTOGRAMS = {
     for (const x of [0.25, 0.75]) { c.beginPath(); c.arc(x, 0.54, 0.19, 0, 7); c.stroke(); }
     c.beginPath(); c.arc(0.5, 0.52, 0.08, Math.PI, 0); c.stroke();
   },
+  wheelchair(c: C2D): void {
+    c.beginPath(); c.arc(0.4, 0.1, 0.085, 0, 7); c.fill();
+    limb(c, 0.1, 0.4, 0.27, 0.42, 0.55, 0.68, 0.55, 0.8, 0.85, 0.9, 0.82);
+    limb(c, 0.07, 0.42, 0.39, 0.64, 0.39);
+    c.lineWidth = 0.075; c.beginPath(); c.arc(0.42, 0.67, 0.25, -0.05, 4.1); c.stroke();
+  },
   bus(c: C2D): void {
     c.beginPath(); c.roundRect(0.1, 0.08, 0.8, 0.76, 0.1); c.fill();
     for (const x of [0.24, 0.64]) c.fillRect(x, 0.82, 0.13, 0.12);

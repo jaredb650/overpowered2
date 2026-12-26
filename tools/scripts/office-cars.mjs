@@ -10,6 +10,8 @@
 import * as steady from './lib/steady.mjs';
 
 const line = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+/** A point of the van, in its own frame: along it, out from its middle, up. */
+const van = (x, z, y) => [-48 + x * Math.cos(0.3) + z * Math.sin(0.3), y, -30 - x * Math.sin(0.3) + z * Math.cos(0.3)];
 // `fire`: [ms, from, to, damage]; `blasts`: [ms, x, y, z, source, radius, damage].
 export const SCENES = {
   whole: { eye: [47.8, 1.7, 8.6], look: [43.6, 0.7, 4.6] },
@@ -20,6 +22,9 @@ export const SCENES = {
   rocket: { eye: [15.6, 2, 44.4], look: [10, 0.9, 50.5], blasts: [[300, 10.4, 0.5, 49.2, 'rocket', 8, 260]] },
   bomb: { eye: [18, 2.4, 42], look: [10, 1.6, 50.5], blasts: [[300, 10.3, 0.1, 48.6, 'bomb', 12, 1200]] },
   burn: { eye: [15, 1.9, 45.4], look: [10, 0.9, 50.5], fire: line(44, i => [200 + i * 60, [14, 1.5, 45], [11.8, 0.75, 49.6], 24]) },
+  // The van in the alley: its side, glass, a tyre and the engine, until it burns and goes up. Then a rocket under its sill.
+  van: { eye: [-44.4, 1.8, -22.8], look: [-48, 1.2, -30], fire: line(74, i => [250 + i * 65, van(1.4, 7, 1.7), i < 12 ? van(-2 + i * 0.27, 0.99, 0.6 + (i % 4) * 0.33) : i < 18 ? van(0.72, 0.96, 1.62) : i < 22 ? van(1.7, 0.99, 0.3) : i < 40 ? van(-0.4 + (i % 3) * 0.2, 0.95, 1.45) : van(1.9, 0.98, 0.78), i < 40 ? 22 : 28]) },
+  'van-rocket': { eye: [-43, 2.1, -22.4], look: [-48, 1.3, -30], blasts: [[300, ...van(-0.3, 1.5, 0.4), 'rocket', 8, 260]] },
   chain: { eye: [49.6, 2, 17], look: [45, 0.9, -2], blasts: [[300, 45.8, 0.5, 6, 'rocket', 8, 300]] },
   // Two bays of the first deck go, with the cars on them, on to the cars below.
   floor: { eye: [55.5, 6.6, 15.5], look: [43.5, 2.4, 1], shed: [44, 4.2, -2, 6, 9] },

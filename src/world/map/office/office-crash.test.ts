@@ -15,7 +15,7 @@ import { Crash, throwAt } from '../../../progression/callins/crash';
 import { CRASH } from '../../../progression/callins/gunnerStrike';
 import type { Range } from '../../../weapons/testkit';
 import { roomAt } from '../../comingDown';
-import { TOWER } from './plan';
+import { LIFT, TOWER } from './plan';
 
 // The map is chosen when the modules load.
 vi.hoisted(() => { vi.stubGlobal('location', { search: '?map=office' }); });
@@ -161,7 +161,8 @@ describe('the hull', () => {
       const hull = root.localToWorld(V(0, 4, 0));
       for (const tip of [V(20, 3, 0), V(-20, 3, 0), V(8, 3, -16), V(-8, 3, -16), V(0, 9.6, -16)]) {
         const to = root.localToWorld(tip).sub(hull), hit = r.physics.raycast(hull, to.clone().normalize(), to.length(), CG.World);
-        expect(hit && Math.abs(hit.normal.y) < 0.5 && hit.point.y > 11, `${where}: ${JSON.stringify(hit?.point)}`).toBeFalsy();
+        // The lift's head (12.1) is under the height `roomAt` looks at: a wing tip may lie against that.
+        expect(hit && Math.abs(hit.normal.y) < 0.5 && hit.point.y > LIFT.top + 0.2, `${where}: ${JSON.stringify(hit?.point)}`).toBeFalsy();
       }
       crash.dispose();
       fresh();

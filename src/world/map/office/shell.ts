@@ -1,9 +1,11 @@
 /** The building: slabs, walls, the stairs, the lift shaft, the roof and the tower over it. */
 import * as THREE from 'three';
+import { mainStairs } from './stairwell';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { Builder, CEILING, cut, paneSplit } from './build';
+import { clean, skylight } from './fixtures';
 import {
   B, BRIDGE, CEIL, CURB, ESCAPE, INNER, LIFT, LIFT_WALLS, LV, OUTER, PARAPET, rect, ROOMS, type Rect, SKYLIGHTS, STAIR_A, STAIR_R, T_OUT, TOWER,
   floorY,
@@ -71,8 +73,10 @@ function glassWall(b: Builder, w: (typeof INNER)[number]): void {
   const put = (u0: number, u1: number, y0: number, y1: number, d: number) => {
     const u = (u0 + u1) / 2, hu = (u1 - u0) / 2, y = (y0 + y1) / 2, hy = (y1 - y0) / 2;
     g.use('steel').tint(0.62, 0.66, 0.7);
-    if (alongX) g.bevel(u, y, w.at, hu, hy, d, 0.01);
-    else g.bevel(w.at, y, u, d, hy, hu, 0.01);
+    // Every bar ends in the floor, the ceiling or another bar.
+    const open = hy > hu ? 1 : alongX ? 0 : 2;
+    if (alongX) g.bevel(u, y, w.at, hu, hy, d, 0.01, open);
+    else g.bevel(w.at, y, u, d, hy, hu, 0.01, open);
     g.tint(1);
   };
   let u0 = w.from;
@@ -98,15 +102,8 @@ function glassWall(b: Builder, w: (typeof INNER)[number]): void {
 }
 
 function stairs(b: Builder): void {
-  // Stair A: up the west side of the core, the gallery along the east.
-  b.stairs(STAIR_A.x, STAIR_A.z0, LV.g, STAIR_A.x, STAIR_A.z1, LV.f2, STAIR_A.w);
+  mainStairs(b);
   b.rail([STAIR_A.gallery + 0.05, LV.f2, -6.3, STAIR_A.gallery + 0.05, LV.f2, STAIR_A.z1]);
-  // The landing at z1 is the way out. Run the handrail down the flight instead of across it.
-  b.rail([-3.62, 0, STAIR_A.z0, -3.62, LV.f2, STAIR_A.z1]);
-  for (let i = 0; i < 9; i++) {
-    const t = (i + 0.5) / 9;
-    b.g.use('emissiveDim').box(-3.8, LV.f2 * t + 0.32, STAIR_A.z0 + t * (STAIR_A.z1 - STAIR_A.z0), 0.055, 0.033, 0.16);
-  }
   // The roof stair, along the north wall of the open office.
   b.k.stairs(STAIR_R.x0, STAIR_R.z, LV.f2, STAIR_R.x1, STAIR_R.z, LV.roof, STAIR_R.w, 'steel');
   const s = STAIR_R.z + STAIR_R.w / 2 + 0.25;
@@ -122,6 +119,7 @@ function roof(b: Builder): void {
       b.box('concrete', [0.62, 0.62, 0.64], x0, LV.roof, z0, x1, LV.roof + CURB, z1, 0.03);
     }
     b.block(r.x0 - t, r.z0 - t, r.x1 + t, r.z1 + t);
+    skylight(b, r, LV.roof + CURB, CEIL.f2, LV.roof);
   }
   tower(b.k, b);
 }
@@ -153,7 +151,7 @@ function tower(k: Kit, b: Builder): void {
       if (k.rng() > 0.22) continue;
       if (b.day) {
         const bright = k.rng() > 0.45;
-        g.use('paintWhite').tint(bright ? 0.68 : 0.54, bright ? 0.80 : 0.66, bright ? 0.92 : 0.80);
+        clean(g, bright ? [0.68, 0.8, 0.92] : [0.54, 0.66, 0.8]);
       } else {
         g.use(k.rng() > 0.4 ? 'emissiveDim' : 'screen').tint(1);
       }
@@ -161,7 +159,7 @@ function tower(k: Kit, b: Builder): void {
     }
     for (let z = T.z0 + 0.75; z < T.z1 - 0.5; z += 1.5) {
       if (k.rng() > 0.18) continue;
-      if (b.day) g.use('paintWhite').tint(0.62, 0.74, 0.86);
+      if (b.day) clean(g, [0.62, 0.74, 0.86]);
       else g.use('emissiveDim').tint(1);
       g.box(T.x1 + 0.01, LV.roof + i * 3.6 + 1.7, z, 0.01, 1.3, 0.66, FACE.px);
     }

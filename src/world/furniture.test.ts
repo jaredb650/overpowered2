@@ -90,6 +90,24 @@ describe('furniture that comes apart', () => {
     expect(s.states()[5]).toBeGreaterThanOrEqual(LOOSE);
   });
 
+  it('what is thrown at a wall lies on the floor, not in the air inside the wall', async () => {
+    const w = await room([], 3, kit => {
+      const set = new FurnitureSet();
+      kit.push(4, 0, 4, Math.PI / 2);
+      // The plaster is 6 cm inside the box that stops a man.
+      kit.collide(0, 1.5, -1.4, 2, 1.5, 1.46);
+      set.item(kit, { thin: true, anchor: [0, 1.6, 0] }, () => set.part({ stuff: 'paper', hp: 5, light: true }, () => kit.geo.use('plaster').box(0, 1.6, 0.02, 0.1, 0.1, 0.002)));
+      kit.pop();
+      return set;
+    });
+    // More flies already than there are bodies for, so it glides to where a look down says the floor is.
+    w.f.stats.bodies = 99;
+    w.f.blast(V(5.2, 1.6, 4), 2.5, 40, () => true, 0);
+    w.run(4);
+    expect(w.states()[0]).toBe(LYING);
+    expect(w.f.parts[0]!.p.y).toBeLessThan(0.1);
+  });
+
   it('a lost leg brings the whole top down, and it lies on the floor', () => {
     s.hit(0, 80);
     expect(s.states().slice(2, 4)).toEqual([LOOSE, LOOSE]);

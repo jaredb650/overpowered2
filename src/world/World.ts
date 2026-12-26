@@ -44,6 +44,7 @@ export class World implements WorldSystem {
   playerSpawns: { position: THREE.Vector3; yaw: number }[] = [];
   spawnPoints: SpawnPoint[] = [];
   pickupSpots: THREE.Vector3[] = [];
+  get stashes() { return this.spec.stashes; }
   readonly navGraph: NavGraph;
   minimap!: MinimapData;
   readonly spec = new MapSpec();
@@ -245,6 +246,7 @@ export class World implements WorldSystem {
     this.objects.walls.attach(this.navGraph);
     this.objects.props.attach(this.navGraph);
     this.objects.cars.attach(this.navGraph);
+    this.objects.cradles.attach(this.navGraph);
     this.objects.destruction.attachNav(this.navGraph);
     this.objects.fire.attachNav(this.navGraph);
     for (const c of spec.destructionClusters) this.objects.destruction.addCluster(c);

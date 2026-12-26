@@ -8,7 +8,7 @@ import type { MaterialLibrary } from '../../core/contracts';
  * where they land. All of it is worked out in the vertex shader from the throw, so a hundred sheets cost one draw and no frame work.
  * They are solid and lit by the room (the shared material patch), so they never glow in a dark corner.
  */
-export const PaperTuning = { cap: 1200, drag: 2.6, fall: { sheet: 0.95, tuft: 0.55, leaf: 1.15 }, life: 45, perFrame: 48, leavesPerFrame: 96 };
+export const PaperTuning = { cap: 1200, drag: 2.6, fall: { sheet: 0.95, tuft: 0.55, leaf: 1.15 }, /** Some sheets drop, some float: times 0.75 to 1.65. Alike, a drawerful came down as one clump that seemed to hang. */ pace: [0.75, 0.9], life: 45, perFrame: 48, leavesPerFrame: 96 };
 
 export type PaperKind = 'sheet' | 'tuft' | 'leaf';
 
@@ -37,7 +37,7 @@ objectNormal = paperTurn(objectNormal, pAxis, pRock);
 const POSITION = /* glsl */ `
 float pF = (1.0 - exp(-${PaperTuning.drag.toFixed(1)} * pT)) / ${PaperTuning.drag.toFixed(1)};
 float pTuft = step(0.5, aK.w) * step(aK.w, 1.5);
-float pFall = aK.w > 1.5 ? ${PaperTuning.fall.leaf} : pTuft > 0.5 ? ${PaperTuning.fall.tuft} : ${PaperTuning.fall.sheet};
+float pFall = aK.w > 1.5 ? ${PaperTuning.fall.leaf} : pTuft > 0.5 ? ${PaperTuning.fall.tuft} : ${PaperTuning.fall.sheet} * (${PaperTuning.pace[0]} + ${PaperTuning.pace[1]} * pSeed);
 vec3 pAt = aP.xyz + aV.xyz * pF;
 pAt.y = max(aR.y + 0.004 + pSeed * 0.012, pAt.y - pFall * (pT - pF));
 pAt.xz += vec2(-pAxis.z, pAxis.x) * cos(pT * pRate + pSeed * 40.0) * (aK.w > 1.5 ? 0.34 : 0.16) * pAir * min(1.0, pT * 2.0);
@@ -97,7 +97,7 @@ export class PaperLayer {
   add(birth: number, at: THREE.Vector3, vel: THREE.Vector3, floor: number, kind: PaperKind, tint?: readonly [number, number, number]): void {
     const tuft = kind === 'tuft', leaf = kind === 'leaf';
     if (this.inFrame++ >= (leaf ? PaperTuning.leavesPerFrame : PaperTuning.perFrame)) return;
-    const fall = PaperTuning.fall[kind], land = paperLanding(Math.max(0, at.y - floor), vel.y, fall);
+    const seed = Math.random(), fall = PaperTuning.fall[kind] * (tuft || leaf ? 1 : PaperTuning.pace[0]! + PaperTuning.pace[1]! * seed), land = paperLanding(Math.max(0, at.y - floor), vel.y, fall);
     const life = land + PaperTuning.life * (0.7 + Math.random() * 0.3), d = this.ring.data, i = this.ring.alloc(birth + life);
     at.toArray(d, i);
     d[i + 3] = birth;
@@ -105,7 +105,7 @@ export class PaperLayer {
     d[i + 7] = life;
     d[i + 8] = land;
     d[i + 9] = floor;
-    d[i + 10] = Math.random();
+    d[i + 10] = seed;
     d[i + 11] = leaf ? 0.09 + Math.random() * 0.08 : tuft ? 0.035 + Math.random() * 0.055 : 0.3;
     // Mostly white forms, some carbon copies in yellow and pink.
     const c = tuft ? 0 : Math.random(), g = 0.68 + Math.random() * 0.12;

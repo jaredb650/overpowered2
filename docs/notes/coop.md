@@ -1593,6 +1593,9 @@ A drop is how players share guns. It carries the gun's mods (held and fitted), i
   changed cars only). A guest draws the explosion and feels it, but its copy hurts nobody else. A late guest gets every damaged car in
   `state`. **Not the same on every screen:** where a panel that flew off comes to rest, and, for a late guest, the bullet holes made before
   it came. A car rolling into a guest does not hurt them.
+- **The window cleaners' platforms** (the Office, `src/world/cradles.ts`) go the same way: a guest's hit is set `g`, the host decides which cable
+  or arm goes and sends rows (`op: 'cradle'`, 12 numbers a platform: arms, cables, place). A guest moves its copy to the row and folds the rail
+  by itself; a late guest gets every damaged one in `state`. **Not the same on every screen:** the loose cables and a fallen arm.
 - **Barrels come back** on the host's clock only (`restore`), and never within 20 m of any player.
 - **A late guest** silently applies the host's `state` for missing explosives, broken props, structural glass and moved chairs.
 - **The map's machinery.** Crushers, live plates and gantries are a function of the world clock; a guest adds `clockSkew` so they are
