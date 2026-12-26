@@ -162,6 +162,13 @@ The 11 ranged arms and 10 shoulder guns and launchers share the same meshes in t
 | `legsAeroQuad` | **Aero-Quad Legs** | Walk ×1.15, glide at 14 m/s with half fuel drain, leg armour ×0.75. |
 | `legsHound` | **Hound Reverse Joint** | Strafe ×1.5, turn ×1.3, jump ×1.25, leg armour ×0.8, 1.8 m ledges. |
 
+**Pile-Driver model (`models/legs-heavy.ts`).** The 1.42 m thigh and 2.05 m shin total 3.47 m over a hip 3.5 m up, so the
+legs stand with bent knees and have reach to spare. The greaves flare round a 0.62 m thick pile ram, its brass striker
+sleeve and the recoil stack at the ankle. Two hammer cylinders drive the same collar from behind the calf. Each foot has a
+steel plough edge, two hooked side claws and two heel spades, all flush with the ground (`gaits.test.ts` checks the soles
+through a stride). The rams are fixed to their own link and do not telescope. The set is 6,428 triangles in 10 draws. The
+other leg sets run from 2,820 to 8,128 triangles and 7 to 25 draws.
+
 ### Engines (`src/frame/move/drive/`) — 9 Propulsion Drives
 
 | Id | Name | Drive | Numbers & Behavior |

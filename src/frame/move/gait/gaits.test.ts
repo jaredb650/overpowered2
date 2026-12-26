@@ -306,6 +306,22 @@ describe('4 sculpted 3D LegsVisual builders', () => {
     });
   }
 
+  it('keeps every part of the wide Pile-Driver feet on or above the ground through a full stride', () => {
+    const { group, pose } = buildHeavyLegs(new ModelMaterials(ctxStub), FRAME_PLACES.hips);
+    const feet = ['skid.LF', 'skid.RF'].map(id => group.getObjectByName(id)!);
+    const soles = () => {
+      group.updateMatrixWorld(true);
+      return feet.map(foot => new THREE.Box3().setFromObject(foot, true).min.y);
+    };
+    pose(0, 0, 0, 0, 0, 0, false, false);
+    for (const sole of soles()) expect(sole).toBeCloseTo(0);
+    for (const [moveX, moveZ] of [[0, -1], [0, 1], [1, 0], [-0.7, 0.7]]) for (let i = 0; i < 20; i++) {
+      pose(i / 20, 0.75, -0.1, 0, 0, 0, false, false, { moveX, moveZ });
+      const [left, right] = soles();
+      expect(Math.min(left, right)).toBeCloseTo(0);
+    }
+  });
+
   it('Treads road wheels rotate continuously as stride advances', () => {
     const materials = new ModelMaterials(ctxStub);
     const treads = buildTreadsLegs(materials, FRAME_PLACES.hips);
