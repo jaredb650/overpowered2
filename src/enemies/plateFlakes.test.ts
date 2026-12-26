@@ -25,7 +25,7 @@ function world(qualityLevel = 2, starved = false) {
   const scene = new Scene(), camera = new PerspectiveCamera();
   const render = { scene, camera, qualityLevel, dynamicResolution: { starved }, materials: { patch: (m: unknown) => m } };
   let adapters: CorpsePlate[] = [];
-  const ctx = { render, gore: { attachPlates(_: object, plates: CorpsePlate[]) { adapters = plates; } } } as unknown as Ctx;
+  const ctx = { render, time: { frame: 17 }, gore: { attachPlates(_: object, plates: CorpsePlate[]) { adapters = plates; } } } as unknown as Ctx;
   const debris = new PlateDebris(ctx);
   const make = (part = 0) => {
     const spec = ENEMIES.brute.plates![part], mesh = new Mesh(plateGeometry(spec), new MeshStandardMaterial());
@@ -103,6 +103,7 @@ describe('pressed finish', () => {
     expect(adapter.hit(damage, at, front)).toEqual({ through: 0, broken: false });
     expect(adapter.hp).toBe(26.5);
     expect(flake.parent).toBe(scene);
+    expect(flake.userData.detachedFrame).toBe(17);
     expect(seat.parent).toBe(mesh);
     expect(flake.getWorldPosition(new Vector3()).distanceTo(prior)).toBeLessThan(1e-6);
     expect(flake.geometry.attributes.position.array).toEqual(old);
@@ -123,6 +124,7 @@ describe('pressed finish', () => {
     bone.add(mesh);
     hit();
     expect(pieces(mesh).flake).toBe(flake);
+    expect(flake.userData.detachedFrame).toBeUndefined();
     resetPlateDeform(mesh);
     expect(mesh.children).toHaveLength(0);
   });

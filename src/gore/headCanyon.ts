@@ -1098,6 +1098,7 @@ export class HeadCanyonField {
     l.soft = soft;
     l.born = this.ctx.time.elapsed;
     l.live = true;
+    l.pivot.userData.detachedFrame = this.ctx.time.frame;
     this.ctx.render.scene.add(l.pivot);
   }
 

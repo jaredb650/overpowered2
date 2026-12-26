@@ -99,6 +99,7 @@ export class DroppedWeapons {
       copy.castShadow = true;
       d.mesh.add(copy);
     }
+    d.mesh.userData.detachedFrame = this.ctx.time?.frame;
     d.mesh.visible = true;
     d.resting = false;
     d.velocity.set(e.velocity.x * 0.5 + rand(-0.8, 0.8), rand(0.6, 1.6), e.velocity.z * 0.5 + rand(-0.8, 0.8));

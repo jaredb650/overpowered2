@@ -8,6 +8,7 @@ import { messBudget } from '../gore/mess';
 import type { WeaponDef } from '../weapons/data';
 import { ImpactReveal } from '../characters/anatomy/impactReveal';
 import { BulletImpact } from './bulletImpact';
+import { BulletPose } from './bulletPose';
 import { BulletSound } from './bulletSound';
 import { BulletCam, ENTRY, STRETCH } from './bulletCam';
 import type { RoundFinish } from './bulletVisual';
@@ -15,15 +16,9 @@ import { models, shapeOf, ShotVisual, type FollowUp, type PelletRay, type Projec
 
 const SCALE = 'bulletCam';
 const HANDS = 'bulletCamHands';
-interface Pose {
-  engaged: boolean;
-  uid: number;
-  original: Object3D;
-  copy: Mesh;
-}
 
 interface Finish {
-  pose?: Pose;
+  pose: BulletPose;
   frame: number;
   uid: number;
   start: Vector3;
@@ -46,7 +41,7 @@ export class BulletDirector {
   private pending: Finish | null = null;
   private volley?: WeaponDef;
   private finish?: RoundFinish;
-  private pose?: Pose;
+  private readonly poses = new Map<number, BulletPose | null>();
   private buffered = false;
   private readonly followUps: FollowUp[] = [];
   private readonly offset = new Vector3();
@@ -109,37 +104,29 @@ export class BulletDirector {
     this.encounter = uid;
   }
 
-  /** Save the intact silhouette before severing or switching to a ragdoll.
-   * Only the world-space skin belongs to this shot. Props share their original resources. */
-  beforeDeath(enemy: EnemyInstance, hit: DamageInfo): void {
-    const c = this.ctx;
-    if (this.live || !this.eligible() || enemy.isBoss || enemy.machine || hit.throughWall ||
-      (hit.type !== 'bullet' && hit.type !== 'pellet') || underThreat(c, enemy)) return;
-    this.pose?.copy.geometry.dispose();
-    this.pose = undefined;
-    // Presentation must never interrupt the real death, including custom rigs.
+  /** Called before any plate mark, wound or flinch. Several pellets can
+   * damage different bodies before we know which one the camera will follow. */
+  beforeHit(enemy: EnemyInstance, hit: DamageInfo): void {
+    if (this.live || (hit.type !== 'bullet' && hit.type !== 'pellet')) return;
+    if (!this.volley) this.clearPoses(); // independent shell or stake
+    if (this.poses.has(enemy.uid) || !this.eligible() || enemy.isBoss || enemy.machine) return;
+    // Never recapture a damaged body mid-volley if a later pellet clears a threat.
+    this.poses.set(enemy.uid, null);
+    if (hit.throughWall || hit.trick === 'bank' || underThreat(this.ctx, enemy)) return;
     try {
-      this.savePose(enemy);
+      this.poses.set(enemy.uid, new BulletPose(enemy.char, threatensPlayer(this.ctx, enemy), this.ctx.render.decals?.markSequence));
     } catch (error) {
       recordError(classifyError(error), { stage: 'bullet-camera-pose', error });
     }
   }
 
-  private savePose(enemy: EnemyInstance): void {
-    const char = enemy.char;
-    const copy = new Mesh(char.bakePose(), char.skinMaterial);
-    this.pose = { engaged: threatensPlayer(this.ctx, enemy), uid: enemy.uid, original: char.root, copy };
-    char.root.traverseVisible(part => {
-      if (!(part instanceof Mesh) || part === char.mesh || 'isSkinnedMesh' in part || 'isInstancedMesh' in part) return;
-      const prop = new Mesh(part.geometry, part.material);
-      prop.matrixAutoUpdate = false;
-      prop.matrix.copy(part.matrixWorld);
-      copy.add(prop);
-    });
+  private clearPoses(): void {
+    for (const pose of this.poses.values()) pose?.dispose();
+    this.poses.clear();
   }
 
   private discardPending(): void {
-    this.pending?.pose?.copy.geometry.dispose();
+    this.pending?.pose.dispose();
     this.pending = null;
   }
 
@@ -151,6 +138,7 @@ export class BulletDirector {
   }
 
   beginVolley(def: WeaponDef, start: Vector3, raufoss = def.raufoss): void {
+    this.clearPoses();
     this.volley = undefined;
     if (!this.eligible() || def.load === 'flash' || def.load === 'rubber') return;
     this.surfaces.clear();
@@ -233,7 +221,7 @@ export class BulletDirector {
   /** Later pellets can hit the newly dead target, debris, or another body. */
   pelletBodyHit(source: string, root: Object3D, point: Vector3, normal?: Vector3, char?: CharacterInstance, bone?: number, plate = false): void {
     const shot = this.live?.shot ?? this.pending;
-    if (shot?.pose?.original !== root) return;
+    if (shot?.pose.original !== root) return;
     const hit = this.pelletHit(source, shot.uid, point, normal, char, bone);
     if (hit && plate) hit.material = 'plate';
   }
@@ -258,6 +246,7 @@ export class BulletDirector {
           contact: impact && origin.distanceTo(impact.point) });
       }
     }
+    this.clearPoses();
     this.contact = undefined;
     this.surfaces.clear();
     this.volley = undefined;
@@ -270,8 +259,10 @@ export class BulletDirector {
   private record(kind: Shape, start: Vector3, point: Vector3, dir: Vector3, enemy: EnemyInstance, finish?: RoundFinish): void {
     if (enemy.machine || enemy.isBoss) return;
     this.discardPending();
-    const pose = this.pose?.uid === enemy.uid ? this.pose : undefined;
-    if (pose) this.pose = undefined;
+    const pose = this.poses.get(enemy.uid);
+    this.poses.delete(enemy.uid);
+    // A missing snapshot must never show a resolved corpse during flight.
+    if (!pose) return;
     // Prefer the side the victim faces. This keeps their near shoulder and gun
     // from hiding the strike. The planner still tries the other side around cover.
     const hand = dir.x * Math.cos(enemy.yaw) - dir.z * Math.sin(enemy.yaw) < 0 ? -1 : 1;
@@ -283,10 +274,7 @@ export class BulletDirector {
 
   /** Called after waves and combat. A projectile can arrive one step after the wave's check. */
   resolve(): void {
-    if (this.pose) {
-      this.pose.copy.geometry.dispose();
-      this.pose = undefined;
-    }
+    this.clearPoses();
     // React immediately if reinforcements arrive or a distant guard acquires
     // the player during the reaction. The game is frozen during the approach.
     if (this.live && underThreat(this.ctx)) this.cancel();
@@ -296,7 +284,7 @@ export class BulletDirector {
     if (!this.eligible() || c.time.frame - shot.frame > 1) { this.discardPending(); return; }
     const clear = this.clearFrame === c.time.frame;
     const mission = c.campaign?.active && (c.enemies.remaining === 0 || this.encounter === shot.uid);
-    if (!clear && !mission && !shot.pose?.engaged) return;
+    if (!clear && !mission && !shot.pose.engaged) return;
     if (underThreat(c)) { this.discardPending(); return; }
     if (clear && messBudget().clearAtBreak) { this.discardPending(); return; }
     const delta = new Vector3();
@@ -325,6 +313,8 @@ export class BulletDirector {
       if (/^fx\.(lines|vapor|trailRings|waves)$/.test(part.name)) this.traces.push(part);
       if (part.userData.detachedFrame === shot.frame || /^fx\.(blood|bloodHose|puffs|streaks|flashes|chips|hose|smoke)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
     }
+    c.render.decals?.replayMarks?.(shot.pose.marks);
+    c.gore?.chunks?.replayChunks(shot.frame);
     this.live = { shot, cam, seconds: 0 };
     this.hud = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#ui .hud') : null;
     if (this.hud) {
@@ -359,6 +349,10 @@ export class BulletDirector {
     if (live.seconds < live.cam.contact) {
       c.input.consumeLook();
       return true;
+    }
+    if (flying) {
+      c.render.decals?.replayMarks?.();
+      c.gore?.chunks?.replayChunks();
     }
     // Scale both clocks together when stretching so holding the key grants no extra shots.
     const world = live.cam.reactionScale(live.seconds);
@@ -416,10 +410,8 @@ export class BulletDirector {
       for (const part of this.traces) this.hide(part);
       if (flying) {
         for (const part of this.hideUntilHit) this.hide(part);
-        if (shot.pose) {
-          this.hide(shot.pose.original);
-          render.scene.add(shot.pose.copy);
-        }
+        this.hide(shot.pose.original);
+        render.scene.add(shot.pose.copy);
       }
       if (surface) {
         surface.reveal.age = age;
@@ -444,7 +436,7 @@ export class BulletDirector {
       if (spray) spray.opacity = opacity;
       for (const part of this.hidden) part.visible = true;
       this.hidden.length = 0;
-      shot.pose?.copy.removeFromParent();
+      shot.pose.remove();
       burst?.removeFromParent();
       model?.removeFromParent();
       viewScene.visible = visible;
@@ -466,9 +458,8 @@ export class BulletDirector {
   private cancel(): void {
     this.discardPending();
     this.buffered = false;
-    this.pose?.copy.geometry.dispose();
-    this.pose = undefined;
-    this.live?.shot.pose?.copy.geometry.dispose();
+    this.clearPoses();
+    this.live?.shot.pose.dispose();
     this.spray = this.film = undefined;
     this.hideUntilHit.length = 0;
     this.traces.length = 0;
@@ -477,6 +468,8 @@ export class BulletDirector {
     this.volley = undefined;
     this.clearFrame = this.encounter = -1;
     if (!this.live) return;
+    this.ctx.render.decals?.replayMarks?.();
+    this.ctx.gore?.chunks?.replayChunks();
     this.sound.cancel();
     this.live = null;
     this.ctx.time.popScale(SCALE);

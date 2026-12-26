@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { Ctx } from '../core/contracts';
+import type { CharacterInstance, Ctx } from '../core/contracts';
 import {
   bucklePlate,
   DEFAULT_SHATTER_CHANCE,
@@ -59,6 +59,7 @@ const BRUTE_SLEEVE_SPEC: PlateSpec = {
 function makeCtx(): { ctx: Ctx; scene: THREE.Scene } {
   const scene = new THREE.Scene();
   const ctx = {
+    time: { frame: 41 },
     render: {
       scene,
       materials: {
@@ -103,6 +104,39 @@ function maxLuminance(geometry: THREE.BufferGeometry): number {
 }
 
 describe('all-armor shattering (PlateDebris)', () => {
+  it('marks only fresh debris with the current shot frame, including reused meshes', () => {
+    const { ctx, scene } = makeCtx();
+    const debris = new PlateDebris(ctx);
+    const dir = new THREE.Vector3(0, 0, 1);
+    const { plate, bone } = makePlate(HELMET_SPEC, ctx, true);
+    debris.launch(plate, dir, 0);
+    expect(plate.mesh.userData.detachedFrame).toBe(41);
+    ctx.time.frame++;
+    debris.launch(makePlate(BRUTE_CHEST_SPEC, ctx).plate, dir, 1);
+    const shards = scene.children.filter(m => m !== plate.mesh);
+    expect(shards.length).toBeGreaterThan(0);
+    for (const shard of shards) expect(shard.userData.detachedFrame).toBe(42);
+    expect(plate.mesh.userData.detachedFrame).toBe(41);
+    expect(plate.mesh.visible).toBe(true);
+
+    debris.release(plate.mesh);
+    expect(plate.mesh.userData.detachedFrame).toBeUndefined();
+    bone.add(plate.mesh);
+    debris.clear();
+    ctx.time.frame++;
+    debris.launch(plate, dir, 1);
+    expect(scene.children.some(m => shards.includes(m))).toBe(true);
+    for (const shard of scene.children) expect(shard.userData.detachedFrame).toBe(43);
+  });
+
+  it('tags every riot shield fragment on the frame the shield breaks', () => {
+    const { ctx, scene } = makeCtx();
+    const debris = new PlateDebris(ctx);
+    debris.shatterShield({ props: [] } as unknown as CharacterInstance, false, new THREE.Vector3(), 0, new THREE.Vector3(0, 0, 1));
+    expect(scene.children).toHaveLength(6);
+    for (const shard of scene.children) expect(shard.userData.detachedFrame).toBe(41);
+  });
+
   it('shatters fallback head plates into 2–3 pieces with darker backing, or launches intact when shatter does not trigger', () => {
     const { ctx, scene } = makeCtx();
     const debris = new PlateDebris(ctx);

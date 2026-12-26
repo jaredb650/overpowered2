@@ -130,6 +130,7 @@ class Flake {
     for (let i = 0; i < outline.length; i++) {
       this.profile[i] = direction * (i === 8 || i === 9 ? 1 : 0.79 + grain() * 0.21);
     }
+    delete this.cap.userData.detachedFrame;
     owner.add(this.bed, this.cap);
     this.cap.scale.setScalar(1);
   }
@@ -192,6 +193,7 @@ class Flake {
   detach(ctx: Ctx) {
     if (this.loose) return;
     const owner = this.cap.parent!;
+    this.cap.userData.detachedFrame = ctx.time?.frame;
     ctx.render.scene.attach(this.cap);
     this.size.copy(this.cap.scale);
     this.velocity.copy(this.outward).multiplyScalar(1.18 + 0.43 * this.load);

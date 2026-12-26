@@ -611,7 +611,6 @@ export class PlateDebris {
     mesh.quaternion.copy(this.quat);
     mesh.scale.copy(this.scale);
     mesh.visible = true;
-    this.ctx.render.scene.add(mesh);
     const flight = this.spawnFlying(
       mesh,
       false,
@@ -691,7 +690,6 @@ export class PlateDebris {
       shardMesh.scale.set(sx, sy, sz);
       carryMetalCuts(mesh, this.scale, shardMesh, variant.offset);
       shardMesh.visible = true;
-      this.ctx.render.scene.add(shardMesh);
 
       this.outDir.copy(variant.dir).applyQuaternion(this.quat).normalize();
       const carry = rand(4.5, 8.5);
@@ -763,7 +761,6 @@ export class PlateDebris {
       shardMesh.quaternion.copy(this.quat);
       shardMesh.scale.set(sx, sy, sz);
       shardMesh.visible = true;
-      this.ctx.render.scene.add(shardMesh);
 
       this.outDir.copy(variant.dir).applyQuaternion(this.quat).normalize();
       const carry = rand(3.5, 7.2);
@@ -829,6 +826,9 @@ export class PlateDebris {
       const last = this.active.pop()!;
       if (oldestIdx < this.active.length) this.active[oldestIdx] = last;
     }
+    // Bullet cam delays only pieces detached by this shot, including recycled shards.
+    mesh.userData.detachedFrame = this.ctx.time?.frame;
+    this.ctx.render.scene.add(mesh);
     slot.mesh = mesh;
     slot.pooled = pooled;
     slot.baseScaleX = baseScaleX;
@@ -910,6 +910,7 @@ export class PlateDebris {
     if (!f.pooled) this.finish?.forget(f.mesh);
     resetMetal(f.mesh);
     f.mesh.removeFromParent();
+    delete f.mesh.userData.detachedFrame;
     f.mesh.scale.setScalar(1);
     f.mesh.visible = true;
     if (f.pooled && this.shardPool.length < MAX_FLYING) this.shardPool.push(f.mesh);

@@ -38,6 +38,29 @@ function uploaded(d: Decals): [number, number][] {
   return d.mesh.instanceMatrix.updateRanges.map(r => [r.start / 16, r.count / 16] as [number, number]);
 }
 
+it('hides only the new bullet marks and blood during replay, even on the same clock tick', () => {
+  const d = new Decals(patcher, atlas);
+  const scene = new THREE.Scene(), plate = new THREE.Mesh();
+  scene.add(plate);
+  d.add('blood', at(1), up, 0.2);
+  const before = d.markSequence;
+  d.add('blood', at(2), up, 0.2);
+  d.addArmourMark(plate, plate, at(3), up, 0.1, ArmourMark.scrape);
+  d.replayMarks(before);
+  const stains = baseOf('blood');
+  const marks = baseOf('armour');
+  for (let i = 0; i < 2; i++) {
+    uploaded(d);
+    expect(xAt(d, stains)).toBe(1);
+    expect(xAt(d, stains + 1)).toBeNull();
+    expect(xAt(d, marks)).toBeNull();
+  }
+  d.replayMarks();
+  uploaded(d);
+  expect(xAt(d, stains + 1)).toBe(2);
+  expect(xAt(d, marks)).toBe(3);
+});
+
 it('wet landings keep the same contact locations, slot data, upload size and random stream', () => {
   const previous = DevFlags.wetLandings;
   const random = Math.random;

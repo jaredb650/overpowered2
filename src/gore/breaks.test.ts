@@ -148,6 +148,7 @@ describe('the tunnel through a head', () => {
     expect(gore.breaks.made.knocked).toBe(before + 2);
     const copy = scene.children.find(o => (o as THREE.Mesh).geometry === c.helmet.geometry && o !== c.helmet) as THREE.Mesh;
     expect(copy).toBeDefined();
+    expect(copy.userData.detachedFrame).toBe(ctx.time.frame);
     const start = copy.position.clone();
     run(20);
     // Along the blow (his -Z here) and up at first.

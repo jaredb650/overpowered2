@@ -389,6 +389,7 @@ export class BreakGore {
       l.mesh.geometry = src.geometry;
       l.mesh.material = src.material;
       l.mesh.castShadow = true;
+      l.mesh.userData.detachedFrame = this.ctx.time.frame;
       l.mesh.visible = true;
       this.ctx.render.scene.add(l.mesh);
       randomInCone(dir, 0.35, l.vel).multiplyScalar(rand(4.5, 6.5));

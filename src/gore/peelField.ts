@@ -323,6 +323,7 @@ export class PeelField {
       if (index < 0) index = 0;
       this.remove(index);
     }
+    surface.mesh.userData.detachedFrame = this.ctx.time.frame;
     this.ctx.render.scene.add(surface.mesh);
     const contact = Gore6.hem ? new PeelContact(this.ctx, who, frame.bone).fit(cut) : undefined;
     this.pieces.push({ ...src, motion, surface, contact, planes: [undefined, undefined], support: [receiver(), receiver()],
@@ -344,6 +345,7 @@ export class PeelField {
     const burn = initialBurn(who);
     const surface = new IslandMesh(cut, who.skinMaterial, motion, src.dry, burn);
     if (this.lifted.length >= max) this.removeLift(0);
+    surface.mesh.userData.detachedFrame = this.ctx.time.frame;
     this.ctx.render.scene.add(surface.mesh);
     this.lifted.push({ ...src, motion, surface, share: 1, support: [receiver()],
       ink: unit((1 - src.dry) * (1 - burn) * Math.min(0.14, patch.radius * 5)) });
@@ -361,6 +363,7 @@ export class PeelField {
       const support = receiver();
       support.wave = old.wave;
       const next = new IslandMesh(cut, surface.mesh.material, motion, src.dry, surface.burn);
+      next.mesh.userData.detachedFrame = this.ctx.time.frame;
       this.ctx.render.scene.add(next.mesh);
       this.lifted.push({ ...src, motion, surface: next, share, plane: undefined, support: [support], ink: wet * share });
     }
@@ -376,6 +379,7 @@ export class PeelField {
     for (const strip of strips) {
       const motion = new Splinter(before, strip, current, who.skinMaterial, load, hit.travel ?? hit.dir, dry, burn);
       if (this.chips.length >= (quality > 2 ? 4 : 2)) this.removeChip(0);
+      motion.mesh.userData.detachedFrame = this.ctx.time.frame;
       this.ctx.render.scene.add(motion.mesh);
       const contact = Gore6.catch ? new StripContact(this.ctx, who, hit.bone) : undefined;
       this.chips.push({ motion, contact, frame: motion, support: [receiver()], ink: (1 - dry) * (1 - burn) * 0.065 });

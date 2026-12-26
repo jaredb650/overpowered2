@@ -174,6 +174,9 @@ const RUN_WALL = 0.55;
 
 declare module '../core/contracts' {
   interface DecalSystem {
+    /** Draw only marks older than the first contact in a bullet replay. */
+    readonly markSequence?: number;
+    replayMarks?(through?: number): void;
     /**
      * A drop of blood arriving at `velocity`: elongated along its travel, by as much as the angle of
      * impact says, with its tail pointing the way it was going. `size` is the edge of the quad a round stain of that
@@ -309,6 +312,32 @@ export class Decals implements DecalSystem {
   /** Persistent charred floor & ash tiles stamped by wildfires, blasts, and burning structures. */
   readonly scorchFloor: ScorchMap;
   private now = 0;
+  private sequence = 0;
+  private readonly written = new Uint32Array(MAX_DECALS);
+  private readonly held: { slot: number; ring: RingState }[] = [];
+
+  get markSequence(): number { return this.sequence; }
+
+  /** The world is frozen in flight. The vertex shader already skips empty
+   * slots. Hold the new ones for the approach and restore before simulation
+   * resumes, including on skip. Older marks can share their exact timestamp. */
+  replayMarks(through?: number): void {
+    for (const { slot, ring } of this.held) {
+      this.matrices[slot * 16 + 15] = 1;
+      this.markLooseMat(slot, ring);
+    }
+    this.held.length = 0;
+    if (through === undefined || through === this.sequence) return;
+    for (const r of this.rings) {
+      for (let i = r.base; i < r.base + r.live; i++) {
+        if (this.written[i] <= through || !this.matrices[i * 16 + 15]) continue;
+        this.held.push({ slot: i, ring: r });
+        this.matrices[i * 16 + 15] = 0;
+        this.markLooseMat(i, r);
+      }
+    }
+  }
+
   private readonly fade = { value: 1 };
   /** Seconds a fade to nothing takes, 0 when none is running, and the world time it started. */
   private fading = 0;
@@ -862,6 +891,7 @@ export class Decals implements DecalSystem {
     const slot = p.place(this.now, position.x, position.y, position.z, nx, ny, nz, size, t);
     if (slot < 0) return false;
     const i = this.craterRing.base + slot;
+    this.written[i] = ++this.sequence;
     const d = i * 4;
     const g = Math.min(Math.max(glow, 0), 1) * 0.9;
     // A repeat blast can dig into an old scorch, but a burn cannot fill a hole.
@@ -1258,6 +1288,7 @@ export class Decals implements DecalSystem {
     m[o + 13] = position.y + ny * 0.002;
     m[o + 14] = position.z + nz * 0.002;
     m[o + 15] = 1;
+    this.written[i] = ++this.sequence;
     const flips = flipsOf(cell) & Math.floor((quietSeed === undefined ? next() : quietSeed * 13 % 1) * 4);
     const d = i * 4;
     // Fractional `vOpDecal.x` encodes pool mode: 0.15 pour (no initial ripple), 0.50 pour (active ripple), 0.85 death (no ripple).
@@ -1500,6 +1531,7 @@ export class Decals implements DecalSystem {
     m[o + 13] = position.y + ny * 0.002;
     m[o + 14] = position.z + nz * 0.002;
     m[o + 15] = 1;
+    this.written[i] = ++this.sequence;
     if (flips < 0) flips = flipsOf(cell) & Math.floor(random() * 4);
     const d = i * 4;
     this.data[d] = cell + Math.min(Math.max(thin, 0), 1) * 0.9;
@@ -1560,6 +1592,7 @@ export class Decals implements DecalSystem {
   }
 
   clear(): void {
+    this.held.length = 0;
     this.fading = 0;
     this.fade.value = 1;
     this.floor.clear();
@@ -1637,8 +1670,11 @@ export class Decals implements DecalSystem {
     this.updateCraters();
     const e = camera.projectionMatrix.elements;
     this.proj.value.set(e[10]!, e[14]!);
-    this.moveAttachedMarks();
-    this.moveArmourMarks();
+    // Do not re-anchor held marks to the already resolved ragdoll.
+    if (!this.held.length) {
+      this.moveAttachedMarks();
+      this.moveArmourMarks();
+    }
     let anyMat = false;
     let anyExtra = false;
     if (this.looseCount > 0) {

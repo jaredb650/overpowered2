@@ -69,6 +69,7 @@ describe('the bone kit', () => {
 describe('the shard pool', () => {
   let physics: Physics;
   let gore: Gore;
+  let ctx: Ctx;
   let scene: THREE.Scene;
   const chunks = () => (gore as unknown as { chunks: ChunkField }).chunks;
   const alive = (kind: string) => (chunks() as unknown as { kindAlive: Map<string, number> }).kindAlive.get(kind) ?? 0;
@@ -77,12 +78,36 @@ describe('the shard pool', () => {
     physics = await Physics.create();
     scene = new THREE.Scene();
     const render = { scene, camera: new THREE.PerspectiveCamera(), decal: () => {}, flash: () => {}, materials: { patch: <T extends THREE.MeshStandardMaterial>(m: T): T => m } };
-    gore = createGoreSystem(makeCtx({ physics, render: render as unknown as Ctx['render'] }));
+    ctx = makeCtx({ physics, render: render as unknown as Ctx['render'] });
+    gore = createGoreSystem(ctx);
     gore.init();
     physics.addStaticBox(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(40, 0.5, 40), null, 'concrete');
     physics.flushQueries();
   });
   afterEach(() => gore.clear());
+
+  it('holds only fresh shards in a mixed mesh until bullet contact', () => {
+    const field = chunks();
+    field.spawn('boneSliver', 1, 2, 0, 0, 1, 0, 0.03);
+    ctx.time.tick(1 / 60);
+    field.spawn('boneSliver', 2, 2, 0, 0, 1, 0, 0.04);
+    field.update(1 / 60);
+    const mesh = (field as unknown as { meshes: Map<string, THREE.InstancedMesh> }).meshes.get('boneSliver')!;
+    const matrix = (slot: number) => {
+      const m = new THREE.Matrix4();
+      mesh.getMatrixAt(slot, m);
+      return m;
+    };
+    const old = matrix(0), fresh = matrix(1);
+    expect(old.elements[12]).toBe(1);
+    expect(fresh.elements[12]).toBe(2);
+    field.replayChunks(ctx.time.frame);
+    expect(matrix(0)).toEqual(old);
+    expect(matrix(1)).toEqual(new THREE.Matrix4().makeScale(0, 0, 0));
+    field.replayChunks();
+    expect(matrix(0)).toEqual(old);
+    expect(matrix(1)).toEqual(fresh);
+  });
 
   it('is one instanced draw a kind, with room for its share of the kind and no more', () => {
     chunks().ensure();

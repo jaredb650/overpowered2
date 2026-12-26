@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BoxGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
+import {
+  Bone, BoxGeometry, DataTexture, FloatType, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, NormalBlending, Object3D, PerspectiveCamera, RGBAFormat, Scene, Skeleton, SkinnedMesh, Vector3,
+} from 'three';
 import type { Ctx, GameEvents } from '../core/contracts';
 import type { EnemyInstance, KillEvent } from '../core/gameplay';
 import { EventBus } from '../core/events';
@@ -12,7 +15,10 @@ import { shapeOf, ShotVisual } from './shotVisual';
 const from = new Vector3(0, 1.5, 0);
 const point = new Vector3(0, 1.5, -12);
 const dir = new Vector3(0, 0, -1);
-const enemy = { uid: 9, yaw: 0, center: point } as EnemyInstance;
+const enemy = {
+  uid: 9, yaw: 0, center: point, alive: true, position: new Vector3(0, 1.5, -15),
+  char: { root: new Group(), bakePose: () => new BoxGeometry(), skinMaterial: new MeshBasicMaterial() },
+} as unknown as EnemyInstance;
 const kill = { enemy, damage: { source: 'smg', type: 'bullet', point, dir } } as KillEvent;
 
 function setup() {
@@ -30,6 +36,7 @@ function setup() {
   const director = new BulletDirector(c);
   const fire = () => {
     director.beginVolley(WEAPONS.smg, from);
+    director.beforeHit(enemy, kill.damage);
     events.emit('enemy:killed', kill);
     director.endVolley();
   };
@@ -92,6 +99,116 @@ describe('solo final shot', () => {
     expect(director.draw()).toBe(true);
   });
 
+  it('holds the first pellet pose, previous wounds and dented visor until the exact contact draw', () => {
+    const { director, events, clear, render, time } = setup();
+    const root = new Group(), head = new Bone();
+    const mask = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    mask.userData.deformed = true;
+    const mat = new MeshBasicMaterial();
+    const skin = new SkinnedMesh(new BoxGeometry(), mat);
+    const skeleton = new Skeleton([head], [new Matrix4()]);
+    const rows = skeleton.boneMatrices = new Float32Array(64);
+    rows[16] = 2; // two older wounds
+    skeleton.boneTexture = new DataTexture(rows, 4, 4, RGBAFormat, FloatType);
+    skin.bind(skeleton, new Matrix4());
+    head.position.set(1, 2, 3);
+    head.add(mask);
+    root.add(head, skin);
+    render.scene.add(root);
+    const target = { ...enemy, alive: true, position: point, char: { root, mesh: skin } } as unknown as EnemyInstance;
+    const damage = { ...kill.damage, type: 'pellet' as const, source: 'shotgun' as const };
+    const oldX = mask.geometry.attributes.position.getX(0);
+    const oldCount = mask.geometry.drawRange.count;
+    const onDispose = vi.fn();
+    mask.geometry.addEventListener('dispose', onDispose);
+    skin.geometry.addEventListener('dispose', onDispose);
+    director.beginVolley(WEAPONS.shotgun, from);
+    director.ray(dir);
+    director.beforeHit(target, damage);
+    rows[16] = 3;
+    head.position.x = 5;
+    mask.geometry.attributes.position.setX(0, 123);
+    mask.geometry.setDrawRange(0, 3);
+    mask.visible = false;
+    director.ray(dir);
+    director.beforeHit(target, damage);
+    events.emit('enemy:killed', { enemy: target, damage } as KillEvent);
+    director.endVolley();
+    clear();
+    const dispose = vi.fn();
+    const check = () => {
+      expect(root.visible).toBe(false);
+      const group = render.scene.children[1] as Group;
+      const body = group.children.find(o => o instanceof SkinnedMesh) as SkinnedMesh;
+      const helmet = group.children.find(o => !(o instanceof SkinnedMesh)) as Mesh;
+      expect(body.boundingSphere).not.toBeNull();
+      body.skeleton.update();
+      expect(body.skeleton.boneMatrices![12]).toBe(1);
+      expect(body.skeleton.boneMatrices![16]).toBe(2);
+      expect(helmet.matrix.elements[12]).toBe(1);
+      expect(helmet.geometry.attributes.position.getX(0)).toBe(oldX);
+      expect(helmet.geometry.drawRange.count).toBe(oldCount);
+      body.skeleton.boneTexture!.addEventListener('dispose', dispose);
+      helmet.geometry.addEventListener('dispose', dispose);
+    };
+    render.render.mockImplementationOnce(check);
+    expect(director.draw()).toBe(true);
+    expect(root.visible).toBe(true);
+    expect(rows[16]).toBe(3);
+    for (let i = 0; i < 240 && director.advance(); i++) time.tick(1 / 60);
+    render.render.mockImplementationOnce(() => {
+      expect(root.visible).toBe(true);
+      expect(mask.visible).toBe(false);
+      expect(skin.skeleton.boneMatrices![16]).toBe(3);
+    });
+    expect(director.draw()).toBe(true);
+    events.emit('player:damaged', { amount: 10, type: 'fire' });
+    expect(dispose).toHaveBeenCalledTimes(2);
+    expect(onDispose).not.toHaveBeenCalled();
+  });
+
+  it('discards a nonlethal pose before the next shot and releases held marks if skipped in flight', () => {
+    const { c, director, clear, render, pressed, time } = setup();
+    const replayChunks = vi.fn();
+    Object.assign(c, { gore: { chunks: { replayChunks } } });
+    const early = new BoxGeometry(), next = new BoxGeometry();
+    const bakePose = vi.fn().mockReturnValueOnce(early).mockReturnValueOnce(next);
+    const target = { ...enemy, alive: true, position: point, char: {
+      root: new Group(), bakePose, skinMaterial: new MeshBasicMaterial(),
+    } } as unknown as EnemyInstance;
+    const decals = { markSequence: 12, replayMarks: vi.fn() };
+    Object.assign(render, { decals });
+    const free = vi.spyOn(early, 'dispose');
+    director.beginVolley(WEAPONS.smg, from);
+    director.beforeHit(target, kill.damage);
+    director.endVolley();
+    expect(free).toHaveBeenCalledOnce();
+    decals.markSequence++;
+    director.beforeHit(target, kill.damage);
+    decals.markSequence++;
+    director.projectile('stake', from, point, dir, target);
+    clear();
+    expect(decals.replayMarks).toHaveBeenCalledWith(13);
+    expect(replayChunks).toHaveBeenCalledWith(time.frame);
+    expect(bakePose).toHaveBeenCalledTimes(2);
+    pressed.add('jump');
+    director.advance();
+    expect(decals.replayMarks).toHaveBeenLastCalledWith();
+    expect(replayChunks).toHaveBeenLastCalledWith();
+    expect(director.draw()).toBe(false);
+  });
+
+  it('skips a replay if the first pellet could not save the target', () => {
+    const { director, clear, events } = setup();
+    director.beginVolley(WEAPONS.shotgun, from);
+    director.beforeHit(enemy, { ...kill.damage, throughWall: true });
+    director.beforeHit(enemy, kill.damage);
+    events.emit('enemy:killed', { ...kill, damage: { ...kill.damage, source: 'shotgun', type: 'pellet' } });
+    director.endVolley();
+    clear();
+    expect(director.draw()).toBe(false);
+  });
+
   it('buffers one press through the full approach and lets the weapon run faster than the reaction', () => {
     const { fire, clear, director, pressed, events, time } = setup();
     const shots = vi.fn();
@@ -147,6 +264,7 @@ describe('solo final shot', () => {
 
   it.each(['spear', 'stake', 'shell'] as const)('accepts a real %s clearing on the next update', kind => {
     const { time, director, clear, events } = setup();
+    director.beforeHit(enemy, kill.damage);
     director.projectile(kind, from, point, dir, enemy);
     director.resolve();
     time.tick(1 / 60);
@@ -183,7 +301,7 @@ describe('solo final shot', () => {
     const target = { ...enemy, alive: true, position: new Vector3(0, 0, -9),
       char: { root, bakePose: () => geometry, skinMaterial: new MeshBasicMaterial() } } as unknown as EnemyInstance;
     director.beginVolley(WEAPONS.smg, from);
-    director.beforeDeath(target, kill.damage);
+    director.beforeHit(target, kill.damage);
     events.emit('enemy:killed', { ...kill, enemy: target });
     director.endVolley();
     director.resolve();
@@ -270,12 +388,13 @@ describe('projectile presentation', () => {
     const ray = dir.clone();
     director.ray(ray.setX(0.02));
     director.ray(ray.setX(0));
+    director.beforeHit(enemy, kill.damage);
     events.emit('enemy:killed', { ...kill, damage: { ...kill.damage, type: 'pellet', source: 'shotgun' } });
     director.ray(ray.setX(-0.02));
     director.endVolley();
     ray.setScalar(50);
     clear();
-    render.render.mockImplementation(() => expect(render.scene.children[0].children[0]).toMatchObject({ count: 3 }));
+    render.render.mockImplementation(() => expect(render.scene.children.at(-1)!.children[0]).toMatchObject({ count: 3 }));
     director.draw();
     const visual = new ShotVisual();
     const cam = BulletCam.replay(from, point, dir, 0.3, () => true)!;
@@ -298,7 +417,7 @@ describe('projectile presentation', () => {
       if (entry) director.pelletHit('shotgun', enemy.uid, entry);
       if (lethal) {
         const damage = { ...kill.damage, type: 'pellet' as const, source: 'shotgun' as const };
-        director.beforeDeath(target, damage);
+        director.beforeHit(target, damage);
         events.emit('enemy:killed', { ...kill, enemy: target, damage });
       }
       if (corpseAt) director.pelletBodyHit('shotgun', root, from.clone().addScaledVector(ray, corpseAt));
@@ -347,6 +466,7 @@ describe('projectile presentation', () => {
     const miss = new Vector3(0.04, 0, -1).normalize();
     director.beginVolley(WEAPONS[source], from);
     director.ray(dir);
+    director.beforeHit(enemy, kill.damage);
     events.emit('enemy:killed', { ...kill, damage: { ...kill.damage, source } });
     director.followRay(source, from, dir, point);
     director.ray(miss);
@@ -355,7 +475,7 @@ describe('projectile presentation', () => {
     clear();
     let last = 0, stopped = false;
     render.render.mockImplementation(() => {
-      const mesh = render.scene.children[0]?.children[0] as InstancedMesh | undefined;
+      const mesh = render.scene.children.at(-1)?.children[0] as InstancedMesh | undefined;
       if (!mesh?.count) {
         expect(last).toBeGreaterThan(15.7);
         stopped = true;
@@ -384,6 +504,7 @@ describe('projectile presentation', () => {
     const { director, events, clear, render, time } = setup();
     director.beginVolley(WEAPONS.smg, from);
     director.ray(dir);
+    director.beforeHit(enemy, kill.damage);
     events.emit('enemy:killed', kill);
     director.followRay('smg', from, dir, from.clone().addScaledVector(dir, 15));
     director.endVolley();

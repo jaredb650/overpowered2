@@ -1050,6 +1050,7 @@ export class DamageModel {
     if (!e.alive) return res;
     // The hop's plant on a man out of the fight: nothing at all, not his health, his fate or his cuffs (plan 3.8, C4).
     if (d.source === HOP_SOURCE && hopSpares(e)) return res;
+    if (this.facts) this.w.ctx.bulletCam?.beforeHit(e, d);
     markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface, d);
     if (e.damageFilter && !e.damageFilter(d)) return res;
     const facts = this.facts;
@@ -2466,7 +2467,6 @@ export class DamageModel {
 
   private lethal(e: Enemy, d: DamageInfo, res: DamageResult, region: GoreRegion, severNow: boolean, blast: BlastRoll | null = null): DamageResult {
     res.killed = true;
-    this.w.ctx.bulletCam?.beforeDeath(e, d);
     // A vaporizing kill burns the whole of him: no limb is thrown off first, to lie there bleeding.
     if (severNow && !d.vaporize) this.spendLimb(e, region, d, res, true);
     this.kill(e, d, region, res, blast);

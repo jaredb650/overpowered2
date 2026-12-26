@@ -3691,6 +3691,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const oz = side.origin.z + n.z * nudge;
     mesh.position.set(ox, oy, oz);
     side.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), side.max.length());
+    mesh.userData.detachedFrame = this.ctx.time.frame;
     this.ctx.render.scene.add(mesh);
 
     // Held pieces stay kinematic (zero drift) until Beat 3 release so cut seams sit flush and follow-up slashes align cleanly.
@@ -5090,6 +5091,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       h.interior = null;
     }
 
+    ragRoot.userData.detachedFrame = h.mesh.userData.detachedFrame;
     this.ctx.render.scene.add(ragRoot);
 
     // Seed each bone with the exact rigid-body velocity field `v + w x (p_bone - worldCom)` at handoff, plus realistic joint collapse.
@@ -5307,6 +5309,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     mesh.receiveShadow = true;
     mesh.position.copy(p);
     mesh.quaternion.copy(q);
+    mesh.userData.detachedFrame = this.ctx.time.frame;
     this.ctx.render.scene.add(mesh);
     const k = Math.sqrt(RagTuning.gravityScale);
     const vx = v.x * k, vy = v.y * k, vz = v.z * k;

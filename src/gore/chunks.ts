@@ -119,6 +119,7 @@ interface Chunk {
   /** Non-uniform stretch, so instances of one shape do not look alike. */
   sx: number; sy: number; sz: number;
   born: number;
+  bornFrame: number;
   /** World time this piece's current physics body started simulating (spawn, unsettle, or kick). */
   simAt: number;
   still: number;
@@ -393,6 +394,12 @@ function markRange(attr: THREE.BufferAttribute, slot: number, stride: number): v
   attr.needsUpdate = true;
 }
 
+declare module '../core/contracts' {
+  interface GoreSystem {
+    chunks?: Pick<ChunkField, 'replayChunks'>;
+  }
+}
+
 export class ChunkField {
   private readonly meshes = new Map<ChunkKind, THREE.InstancedMesh>();
   private readonly slots = new Map<ChunkKind, Chunk[]>();
@@ -546,7 +553,7 @@ export class ChunkField {
     this.ring.set(kind, 0);
     this.kindAlive.set(kind, 0);
     const slots: Chunk[] = Array.from({ length: cap }, (_, slot) => ({
-      kind, slot, generation: 0, body: null, size: 0, bulk: 0, sx: 1, sy: 1, sz: 1, born: 0, simAt: 0, still: 0, restedAt: -1, speed: 0, splats: 0, nextThud: 0, wob: 0, wobV: 0, sag: 0, kickAt: 0, floorY: 0, trailAt: 0, ribbon: null, dry: false, hx: 0, hy: 0, hz: 0, perched: false, roused: false, ccd: false, alive: false, aliveIdx: -1, organIdx: -1,
+      kind, slot, generation: 0, body: null, size: 0, bulk: 0, sx: 1, sy: 1, sz: 1, born: 0, bornFrame: -1, simAt: 0, still: 0, restedAt: -1, speed: 0, splats: 0, nextThud: 0, wob: 0, wobV: 0, sag: 0, kickAt: 0, floorY: 0, trailAt: 0, ribbon: null, dry: false, hx: 0, hy: 0, hz: 0, perched: false, roused: false, ccd: false, alive: false, aliveIdx: -1, organIdx: -1,
       p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(),
     }));
     this.slots.set(kind, slots);
@@ -747,6 +754,7 @@ export class ChunkField {
     c.size = size;
     c.bulk = own !== undefined && extent ? Math.max(extent.x, extent.y, extent.z) * 0.6 : box === undefined ? size : hx;
     c.born = this.ctx.time.elapsed;
+    c.bornFrame = this.ctx.time.frame;
     c.simAt = c.born;
     c.still = 0;
     c.restedAt = -1;
@@ -766,7 +774,7 @@ export class ChunkField {
     c.aliveIdx = this.aliveList.length;
     this.aliveList.push(c);
     const active = this.kindAlive.get(kind) ?? 0;
-    if (!active) tinted.userData.detachedFrame = this.ctx.time.frame;
+    if (!active) tinted.userData.detachedFrame = c.bornFrame;
     this.kindAlive.set(kind, active + 1);
     if (ORGAN_SET.has(kind)) {
       c.organIdx = this.aliveOrgans.length;
@@ -942,6 +950,30 @@ export class ChunkField {
       } else if (nextAlive === 0 && this.drawn.has(c.kind)) {
         mesh.visible = false;
       }
+    }
+  }
+
+  private readonly heldChunks: { chunk: Chunk; generation: number; matrix: THREE.Matrix4 }[] = [];
+
+  /** During bullet flight the world is frozen. The director hides whole new meshes, leaving only mixed batches here. */
+  replayChunks(frame?: number): void {
+    for (const { chunk, generation, matrix } of this.heldChunks) {
+      if (!chunk.alive || chunk.generation !== generation || chunk.detail) continue;
+      const mesh = this.meshes.get(chunk.kind)!;
+      mesh.setMatrixAt(chunk.slot, matrix);
+      markRange(mesh.instanceMatrix, chunk.slot, 16);
+    }
+    this.heldChunks.length = 0;
+    if (frame === undefined) return;
+    for (const chunk of this.aliveList) {
+      if (chunk.bornFrame !== frame || chunk.detail) continue;
+      const mesh = this.meshes.get(chunk.kind)!;
+      if (mesh.userData.detachedFrame === frame) continue;
+      const matrix = new THREE.Matrix4();
+      mesh.getMatrixAt(chunk.slot, matrix);
+      this.heldChunks.push({ chunk, generation: chunk.generation, matrix });
+      mesh.setMatrixAt(chunk.slot, _hide);
+      markRange(mesh.instanceMatrix, chunk.slot, 16);
     }
   }
 
@@ -1232,6 +1264,7 @@ export class ChunkField {
           this.details.push(d);
           render.scene.add(d.mesh);
         }
+        d.mesh.userData.detachedFrame = c.bornFrame;
         d.bind(c.inertia!.section!, common, c.slot);
         c.detail = d;
         common.setMatrixAt(c.slot, _hide);
@@ -1501,6 +1534,7 @@ export class ChunkField {
     if (!this.ready) return;
     this.hit = null;
     this.hitGeneration = -1;
+    this.heldChunks.length = 0;
     if (this.ctx.render.wetFocus) this.ctx.render.wetFocus.w = 0;
     // In slot order, as before the alive list: the order bodies leave the physics world sets the order the next ones get, and
     // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
