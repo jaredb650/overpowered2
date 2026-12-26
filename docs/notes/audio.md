@@ -219,7 +219,7 @@ One call, all layers start on the same audio frame.
 | Id | Layers |
 |---|---|
 | `headshot` | `enemy_headshot` + `enemy_headshot2` + `enemy_headshot3`, at the original 0.75 / 0.5625 / 0.75 ratio. See "Headshot" below |
-| `autocannon_shot` | `autocannon_fire` cut at 500 ms + `autocannon_fire2` in full, as in the first game |
+| `autocannon_shot` | `autocannon_fire` cut at 500 ms + `autocannon_fire2` in full, as in the first game. `autocannon_fire.mp3` was trimmed on 2026-12-25 from 3.624 s to 0.815 s (faded from 0.635 s): the first game's recording held a second shot at 0.82 s, heard wherever the whole file played (the Frame's 40 mm most of all) |
 | `hellfire_rocket_blast` | `rocket_explosion` + `hellfirerocket_explode` |
 | `sword_contact` | `sword_flesh`. The katana's flesh hit until 2026-12-05 (now `katana_flesh_hit`); kept for anything still naming it |
 | `machine_hit` | `machine_clang` cut at 220 ms, before its ring. A living drone or skitter struck |

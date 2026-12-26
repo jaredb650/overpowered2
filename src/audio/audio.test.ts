@@ -1224,6 +1224,16 @@ describe('distance', () => {
   });
 });
 
+describe('autocannon_fire', () => {
+  // The first recording held a second shot at 0.82 s. Frame count comes from the MP3's Info tag.
+  it('ends before a second shot could start', () => {
+    const mp3 = readFileSync(join(__dirname, '../../public/audio/sfx/autocannon_fire.mp3'));
+    const tag = mp3.indexOf('Info');
+    expect(tag).toBeGreaterThan(0);
+    expect(mp3.readUInt32BE(tag + 8) * 1152 / 48000).toBeLessThan(0.9);
+  });
+});
+
 describe('rooms', () => {
   it('measure close to their spec, and the Foundry is the longest', () => {
     const times = ROOM_IDS.map(id => {
