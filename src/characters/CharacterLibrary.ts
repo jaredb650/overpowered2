@@ -42,7 +42,10 @@ const MILITIA: ReadonlySet<string> = new Set(ACTIVE.def.id !== 'foreclosure' ? [
   'trooperHeadPartialSide', 'trooperHeadPartialTop', 'gunnerHeadPartialSide', 'gunnerHeadPartialTop', 'bruteHeadPartialSide', 'bruteHeadPartialTop',
   'minigun', 'sniperRifle', 'militiaShield',
 ]);
-const kitOf = (def: ArchetypeDef) => (MILITIA.has(def.id) ? def.props.map(p => (p.model === 'riotShield' ? { ...p, model: 'militiaShield' } : p)) : def.props);
+/** What the militia carries instead: its own shield, and its priest's staff for the Warden's projector. */
+const MILITIA_KIT: Readonly<Record<string, string>> = { riotShield: 'militiaShield', wardProjector: 'wardenStaff' };
+const kitOf = (def: ArchetypeDef) => (MILITIA.has(def.id) ? def.props.map(p => ({ ...p, model: MILITIA_KIT[p.model] ?? p.model })) : def.props);
+const stanceOf = (def: ArchetypeDef): ArchetypeDef['stance'] => (MILITIA.has(def.id) && def.id === 'warden' ? 'staff' : def.stance);
 /** Enough for the 48 live enemies with room for corpses held by gore. */
 const MAX_INSTANCES_PER_ARCHETYPE = 96;
 const MAX_LIMBS_PER_ARCHETYPE = 24;
@@ -582,7 +585,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   /** Mounts the archetype's baked props and tells the animator how they are held. */
   private fitProps(e: Entry, c: Character): void {
-    for (const p of kitOf(e.def)) this.mount(e, c, p, e.def.stance, false);
+    for (const p of kitOf(e.def)) this.mount(e, c, p, stanceOf(e.def), false);
     if (e.def.rig === 'humanoid') this.issued.set(c, { grip: (c.anim as unknown as HumanoidAnimator).held, muzzle: c.muzzle });
   }
 
@@ -708,7 +711,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         anim.setGrip(was.grip);
         c.muzzle = was.muzzle;
       }
-      anim.setStance(e.def.stance);
+      anim.setStance(stanceOf(e.def));
     };
     return true;
   }

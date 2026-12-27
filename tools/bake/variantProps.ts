@@ -14,7 +14,7 @@ import { cloth, darkSteel, glow, hexc, leather, paintedMetal, rubber, steel } fr
 import { brute, gunner, rocketeer, trooper } from './archetypes/soldiers';
 import {
   apronChest, apronHips, beltBox, beltsWorn, blastVest, drumChest, drumShoulder, flashRig, heavyChest, heavyForearm, heavyShin, heavyShoulder,
-  heavyThigh, PAINT, shellBelt, shellRack, smokeRack, vetChest, vetHips, wornOn,
+  heavyThigh, medicArm, medicHips, medicPack, PAINT, shellBelt, shellRack, smokeRack, vetChest, vetHips, wornOn,
 } from './archetypes/variants';
 
 const sock = (pos: V3): Socket => ({ bone: 0, pos, rot: [0, 0, 0, 1] });
@@ -388,13 +388,53 @@ const flashGun: PropDef = {
   },
 };
 
+/**
+ * The Warden's field projector: a two-handed box with a coil down its spine and an open hexagonal horn at the front. It throws his
+ * bubbles and a slow bolt, and it is nobody's staff.
+ */
+const wardProjector: PropDef = {
+  tris: 3600, atlas: 512,
+  build(m) {
+    const grey = paintedMetal(0x77756c, 0.55, 0.9), gold = glow(hexc(0xffe9a0), 0.9);
+    m.add(side([[-0.12, 0.012], [-0.12, 0.1], [-0.05, 0.13], [0.2, 0.13], [0.26, 0.1], [0.26, 0.02], [0.08, 0.008]], 0.07, 0, 0.011), grey, 0);
+    m.add(side([[-0.03, 0.03], [-0.03, 0.09], [0.17, 0.09], [0.17, 0.03]], 0.082, 0, 0.005), gun, 0);
+    slots(m, 0.0, 6, 0.028, 0.06, 0.06, 0.02);
+    // The coil on top, open to the air, with a lit core.
+    m.add(cyl([0, 0.163, -0.05], [0, 0.163, 0.24], 0.0125, 0.002), gold, 0);
+    for (let i = 0; i < 9; i++) m.add(torus([0, 0.163, -0.036 + i * 0.033], [0, 0, 1], 0.0235, 0.0068), i % 4 === 1 ? brass : darkSteel, 0);
+    for (const z of [-0.062, 0.25]) m.add(cbox([0, 0.15, z], [0.03, 0.036, 0.014], 0.006), gun, 0);
+    // The horn: a six sided cage on four rails, three emitter bars converging inside it.
+    m.add(cyl([0, 0.07, 0.24], [0, 0.07, 0.36], 0.031, 0.004), darkSteel, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6, c = Math.cos(a), s = Math.sin(a);
+      m.add(cyl([c * 0.034, 0.07 + s * 0.034, 0.3], [c * 0.079, 0.07 + s * 0.079, 0.47], 0.0068, 0.002), gunLight, 0);
+      if (i % 2) m.add(cyl([c * 0.02, 0.07 + s * 0.02, 0.35], [c * 0.03, 0.07 + s * 0.03, 0.45], 0.0055, 0.002), gold, 0);
+    }
+    const horn = (r0: number, r1: number, z: number, t: number) => at(frameZ([0, 0.07, z], [0, 0, 1]), cut(prism(ngon(6, r1), t, 0.003), prism(ngon(6, r0), t * 3, 0.001)));
+    m.add(horn(0.076, 0.094, 0.47, 0.022), grey, 0);
+    m.add(horn(0.072, 0.079, 0.4825, 0.005), gold, 0);
+    m.add(horn(0.05, 0.062, 0.39, 0.014), gun, 0);
+    m.add(ellipsoid([0, 0.07, 0.365], [0.02, 0.02, 0.014]), gold, 0);
+    // A squat power cell under it, a fore grip, a wire stock.
+    m.add(side([[0.05, 0.02], [0.125, 0.02], [0.13, -0.075], [0.055, -0.08]], 0.052, 0, 0.008), gunLight, 0);
+    m.paint(cbox([0, -0.05, 0.13], [0.014, 0.006, 0.012], 0.001), gold, 0.001);
+    m.add(side([[0.2, 0.02], [0.255, 0.024], [0.244, -0.07], [0.212, -0.07]], 0.034, 0, 0.012), grip, 0);
+    for (const s of [1, -1]) m.add(tube(spline([[s * 0.026, 0.08, -0.11], [s * 0.026, 0.084, -0.2], [s * 0.026, 0.066, -0.27]], 10), 0.0075), darkSteel, 0);
+    m.add(side([[-0.262, 0.1], [-0.288, 0.098], [-0.3, -0.03], [-0.274, -0.034]], 0.06, 0, 0.009), grip, 0);
+    m.add(cbox([0.047, 0.09, 0.06], [0.011, 0.02, 0.032], 0.004), gun, 0);
+    m.paint(cbox([0.06, 0.09, 0.06], [0.006, 0.011, 0.02], 0.001), gold, 0.001);
+    handle(m);
+    return { muzzle: sock([0, 0.07, 0.5]), foregrip: sock([0, -0.03, 0.228]), emitter: sock([0, 0.07, 0.48]) };
+  },
+};
+
 const PAIR = { L: 1, R: -1 } as const;
 const T = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('trooper', trooper, bone, build, o);
 const G = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('gunner', gunner, bone, build, o);
 const R = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('rocketeer', rocketeer, bone, build, o);
 
 export const VARIANT_PROPS: Record<string, PropDef> = {
-  troopRifle, troopRifleGl, heavyRifle, troopBelt, doubleBarrel, slugGun, drumGun, gunShield, bruteCannon, drumLauncher, smokeLauncher, flashGun,
+  troopRifle, troopRifleGl, heavyRifle, troopBelt, doubleBarrel, slugGun, drumGun, gunShield, bruteCannon, drumLauncher, smokeLauncher, flashGun, wardProjector,
   vetChest: T(B.chest, vetChest),
   vetHips: T(B.hips, vetHips),
   vetHipsGunner: G(B.hips, vetHips),
@@ -415,4 +455,7 @@ export const VARIANT_PROPS: Record<string, PropDef> = {
   shellRack: wornOn('brute', brute, B.chest, shellRack, { tris: 3400, atlas: 512 }),
   smokeRack: R(B.chest, smokeRack, { tris: 3200, atlas: 512 }),
   flashRig: R(B.chest, flashRig, { tris: 3000, atlas: 512, voxelScale: 0.65 }),
+  medicPack: T(B.chest, medicPack, { tris: 3600, atlas: 512 }),
+  medicArm: T(B.upperArmL, medicArm(PAIR.L), { tris: 900, voxelScale: 0.7 }),
+  medicHips: T(B.hips, medicHips, { tris: 2200, voxelScale: 0.7 }),
 };

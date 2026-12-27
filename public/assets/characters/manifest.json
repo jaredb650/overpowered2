@@ -51,8 +51,8 @@
   },
   "warden": {
    "file": "warden.bin",
-   "bytes": 681300,
-   "triangles": 13964,
+   "bytes": 789756,
+   "triangles": 13948,
    "kind": "character"
   },
   "stalker": {
@@ -936,6 +936,48 @@
    "bytes": 723896,
    "triangles": 11738,
    "kind": "character"
+  },
+  "medicHelmet": {
+   "file": "medicHelmet.bin",
+   "bytes": 77532,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "leadCap": {
+   "file": "leadCap.bin",
+   "bytes": 68152,
+   "triangles": 2396,
+   "kind": "prop"
+  },
+  "leadHelmet": {
+   "file": "leadHelmet.bin",
+   "bytes": 83380,
+   "triangles": 3000,
+   "kind": "prop"
+  },
+  "medicPack": {
+   "file": "medicPack.bin",
+   "bytes": 95644,
+   "triangles": 3600,
+   "kind": "prop"
+  },
+  "medicArm": {
+   "file": "medicArm.bin",
+   "bytes": 27824,
+   "triangles": 896,
+   "kind": "prop"
+  },
+  "medicHips": {
+   "file": "medicHips.bin",
+   "bytes": 62436,
+   "triangles": 2200,
+   "kind": "prop"
+  },
+  "wardProjector": {
+   "file": "wardProjector.bin",
+   "bytes": 119096,
+   "triangles": 3570,
+   "kind": "prop"
   }
  }
 }

@@ -18,9 +18,11 @@ export interface DressOptions {
   helmeted?: boolean;
   /** 0..1, his own: picks between shells, cap or bare head. */
   roll?: number;
+  /** The squad's team lead. */
+  lead?: boolean;
 }
 
-const lookOf = (id: VariantId, o: DressOptions) => rankLook(id, o.rank ?? 'regular', o.helmeted ?? true, o.roll ?? 0);
+const lookOf = (id: VariantId, o: DressOptions) => rankLook(id, o.rank ?? 'regular', o.helmeted ?? true, o.roll ?? 0, o.lead);
 
 /** The body to spawn for this man. */
 export const variantBody = (id: VariantId, o: DressOptions = {}): string => lookOf(id, o).body;

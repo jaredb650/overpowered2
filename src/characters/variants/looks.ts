@@ -12,7 +12,8 @@ export type VariantId =
   | 'rifleman' | 'heavyRifleman' | 'machineGunner' | 'lightGrenadier' | 'runner'
   | 'pump' | 'doubleBarrel' | 'slugGunner' | 'drumGunner'
   | 'minigunner' | 'gunShieldBrute' | 'cannonBrute'
-  | 'rocketMan' | 'heavyGrenadier' | 'smokeMan' | 'flasher';
+  | 'rocketMan' | 'heavyGrenadier' | 'smokeMan' | 'flasher'
+  | 'combatMedic';
 
 export interface Worn { readonly model: string; readonly bone: number }
 
@@ -63,6 +64,11 @@ export const VARIANTS: Record<VariantId, VariantLook> = {
   heavyGrenadier: { name: 'Heavy Grenadier', family: 'rocketeer', body: 'rocketeer', gun: 'drumLauncher', head: 'blastHelmet', stance: 'rifle', worn: [on(B.chest, 'shellBeltHeavy'), on(B.chest, 'shellCross')] },
   smokeMan: { name: 'Smoke Man', family: 'rocketeer', body: 'rocketeer', gun: 'smokeLauncher', head: 'smokeHood', stance: 'rifle', worn: [on(B.chest, 'smokeRack')] },
   flasher: { name: 'Flasher', family: 'rocketeer', body: 'rocketeer', gun: 'flashGun', head: 'flashHelmet', stance: 'rifle', worn: [on(B.chest, 'flashRig')] },
+
+  combatMedic: {
+    name: 'Combat Medic', family: 'trooper', body: 'trooper', gun: 'smg', head: 'medicHelmet', stance: 'rifle',
+    worn: [on(B.chest, 'medicPack'), on(B.upperArmL, 'medicArm'), on(B.hips, 'medicHips')],
+  },
 };
 
 /** In a fixed order: a co-op guest is told a place in this list. Append, never insert. */
@@ -74,12 +80,17 @@ export type RankLook = 'conscript' | 'regular' | 'veteran';
  * What a man's rank changes, and it is meant to be easy to miss. A conscript is short of plate and wears the field cap or nothing.
  * A veteran has pouches over whatever armour he has, and the beret only on a bare head. Everyone else is as issued.
  * `roll` is 0..1. Only troopers wear caps and berets: the other families' heads are how they are told apart.
+ * `lead`: the squad's team lead (an ordinary trooper, always). His is the one rank meant to be seen: the crested helmet, or bare
+ * headed the officer's cap.
  */
-export function rankLook(id: VariantId, rank: RankLook, helmeted: boolean, roll: number): { head: string | null; extra: readonly Worn[]; body: string } {
+export function rankLook(id: VariantId, rank: RankLook, helmeted: boolean, roll: number, lead = false): { head: string | null; extra: readonly Worn[]; body: string } {
   const v = VARIANTS[id];
   const plain = id === 'rifleman';
   // Two or three shells among the ordinary troopers, so a squad is not one man four times.
   const shell = plain ? (roll < 0.5 ? 'trooperHelmet' : roll < 0.78 ? 'plainHelmet' : 'coveredHelmet') : v.head;
+  // A medic is a medic, whatever his rank: nothing goes over his marks.
+  if (id === 'combatMedic') return { body: v.body, head: v.head, extra: [] };
+  if (plain && lead) return { body: v.body, head: helmeted ? 'leadHelmet' : 'leadCap', extra: rank === 'veteran' ? [on(B.chest, 'vetChest'), on(B.hips, 'vetHips')] : [] };
   if (rank === 'conscript' && plain) return { body: 'trooperLight', head: helmeted ? shell : roll < 0.6 ? 'patrolCap' : null, extra: [] };
   if (rank === 'veteran' && v.family === 'trooper' && id !== 'runner') {
     const extra = [on(B.hips, 'vetHips')];
@@ -92,7 +103,7 @@ export function rankLook(id: VariantId, rank: RankLook, helmeted: boolean, roll:
 }
 
 /** Every model a rank can put on a man, beyond the subtypes' own (`rankLook`). */
-export const RANK_MODELS: readonly string[] = ['trooperLight', 'patrolCap', 'vetBeret', 'plainHelmet', 'coveredHelmet', 'vetChest', 'vetHips', 'vetHipsGunner'];
+export const RANK_MODELS: readonly string[] = ['leadCap', 'leadHelmet', 'trooperLight', 'patrolCap', 'vetBeret', 'plainHelmet', 'coveredHelmet', 'vetChest', 'vetHips', 'vetHipsGunner'];
 
 /** Every baked model a look needs, body first. */
 export function modelsOf(id: VariantId): string[] {

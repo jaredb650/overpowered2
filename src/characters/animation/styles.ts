@@ -34,7 +34,7 @@ export const STYLES: Record<string, MoveStyle> = {
   leaper: { ...base, hunch: 0.62, gazeLift: 1, crouch: 0.78, stance: 1.2, armsOut: 0.4, cadence: 1.2, bounce: 1.4, twitch: 0.3 },
   bomber: { ...base, hunch: 0.32, crouch: 0.92, cadence: 1.1, bounce: 1.3, twitch: 0.1 },
   burner: { ...base, hunch: 0.16, crouch: 0.93, stance: 1.2, cadence: 0.88, armsOut: 0.4 },
-  warden: { ...base, hunch: 0.04, gazeLift: 0.4, crouch: 0.98, stance: 0.85, cadence: 0.8, bounce: 0.4 },
+  warden: { ...base, hunch: 0.13, crouch: 0.94, stance: 1.05, cadence: 0.94, bounce: 0.8 },
   juggernaut: { ...base, hunch: 0.3, crouch: 0.94, stance: 1.5, armsOut: 0.8, cadence: 0.96, bounce: 1.1, armLift: 0.14 },
   contractor: { ...base, hunch: 0.08, crouch: 0.95 },
   bailiff: { ...base, hunch: 0.1, crouch: 0.93, cadence: 1.04, bounce: 0.85 },

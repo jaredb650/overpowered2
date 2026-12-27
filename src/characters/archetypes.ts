@@ -65,7 +65,7 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
   def('leaper', 'Leaper', h(0.96, 0.8, 1.32), 0xff30d0, 12000, 'unarmed', 0.02),
   def('bomber', 'Bomber', h(0.98, 0.98, 1), 0xffd800, 12000, 'unarmed', 0.3, [{ model: 'fuelTank', socket: 'back' }]),
   def('burner', 'Burner', h(1.04, 1.2, 1), 0xff8a20, 13000, 'rifle', 0.45, [{ model: 'flamer', socket: 'handR' }, { model: 'twinTanks', socket: 'back' }]),
-  def('warden', 'Warden', h(1.18, 0.98, 1.06), 0xffe9a0, 14000, 'staff', 0.3, [{ model: 'wardenStaff', socket: 'handR' }]),
+  def('warden', 'Warden', h(1.08, 0.98, 1.06), 0xffe9a0, 14000, 'rifle', 0.3, [{ model: 'wardProjector', socket: 'handR' }]),
   def('juggernaut', 'Juggernaut', h(1.72, 1.62, 1.14), 0xff4a10, 22000, 'heavy', 0.92),
   { ...def('titan', 'Titan', h(3.8, 1.4, 1.18), 0xff5a1e, 30000, 'heavy', 1), stumps: 'machine' },
   // The regular troops' two light bodies (docs/notes/troop-variants.md). What each subtype carries is fitted by src/characters/variants.

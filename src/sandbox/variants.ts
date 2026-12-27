@@ -5,7 +5,7 @@
  *       view: front, three, rthree, side, back    &pose=aim|low|run|stand    &labels=0    &gap=1.5    &fov=24
  *   &who=trooper|gunner|brute|rocketeer            a whole family, the ordinary man first
  *   &rank=conscript|regular|veteran  &helmet=0  &roll=0.3     one rank for everybody
- *   &men=rifleman:conscript:0:0.2,rifleman:veteran:1:0        id:rank:helmet:roll, man by man
+ *   &men=rifleman:conscript:0:0.2,rifleman:veteran:1:0        id:rank:helmet:roll[:lead], man by man
  *   &close=1  heads and shoulders
  *   &sil=1    black shapes on white, for the outline at range        &far=30    metres to the camera
  */
@@ -51,9 +51,9 @@ export default async function variants(params: URLSearchParams): Promise<void> {
   const whole: DressOptions = { rank: (params.get('rank') ?? 'regular') as RankLook, helmeted: params.get('helmet') !== '0', roll: Number(params.get('roll') ?? 0) };
   const cast: { id: VariantId; o: DressOptions; label: string }[] = params.get('men')
     ? params.get('men')!.split(',').map(s => {
-      const [id, rank, helmet, roll] = s.split(':');
+      const [id, rank, helmet, roll, lead] = s.split(':');
       const r = (rank ?? 'regular') as RankLook;
-      return { id: id as VariantId, o: { rank: r, helmeted: helmet !== '0', roll: Number(roll ?? 0) }, label: `${VARIANTS[id as VariantId].name}, ${r}` };
+      return { id: id as VariantId, o: { rank: r, helmeted: helmet !== '0', roll: Number(roll ?? 0), lead: lead === 'lead' }, label: `${lead === 'lead' ? 'Team lead' : VARIANTS[id as VariantId].name}, ${r}` };
     })
     : (params.get('who') ?? 'trooper').split(',').flatMap(w => (w in VARIANTS ? [w as VariantId] : VARIANT_IDS.filter(id => VARIANTS[id].family === w)))
       .map(id => ({ id, o: whole, label: VARIANTS[id].name }));

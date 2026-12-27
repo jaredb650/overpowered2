@@ -311,14 +311,14 @@ const burner: EnemyDef = {
 };
 
 const warden: EnemyDef = {
-  id: 'warden', name: 'Warden', hp: 160, speed: 3.2, accel: 3.5, turn: 3.5, radius: 0.5, eyeHeight: 1.92, chest: 1.42, score: 200,
+  id: 'warden', name: 'Warden', hp: 160, speed: 3.2, accel: 3.5, turn: 3.5, radius: 0.5, eyeHeight: 1.76, chest: 1.3, score: 200,
   poise: 0.7, limbFrac: 0.5, headPool: 0.85, ranged: true, sidearm: false, crawlPace: 0.36,
   muzzleBone: B.handR, muzzleForward: 0.6,
   voice: { bark: 'vox_warden_chant', attack: 'vox_warden_chant', pain: 'vox_pain', die: 'vox_dying_human', pitch: 0.9 }, mass: 0,
   behaviours: [advance(1, 0), keepAway(13, 1.1), support(14, 70, 3), ...maimedBehaviours()],
   attacks: [
     gun({
-      name: 'staffBolt', range: [3, 26], shots: 1, gap: 0.1, damage: 7, speed: 30, windup: 0.6, cooldown: [2.4, 3.6], lead: 0.25,
+      name: 'wardBolt', range: [3, 26], shots: 1, gap: 0.1, damage: 7, speed: 30, windup: 0.6, cooldown: [2.4, 3.6], lead: 0.25,
       missStill: 0.5, missFast: 5, sound: 'enemy_pistol', pitch: 0.6, muzzle: 'plasma', tracer: 'plasma',
     }),
     ...maimedAttacks(7),

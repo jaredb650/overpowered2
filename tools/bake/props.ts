@@ -15,7 +15,7 @@ import { mpHelmet } from './archetypes/overtime';
 import { ELITE_HELMETS } from './archetypes/elites';
 import { ELITE_PROPS } from './eliteProps';
 import { husk } from './archetypes/creatures';
-import { blastHelmet, coveredHelmet, drumHelmet, facePlate, flashHelmet, heavyHelmet, patrolCap, plainHelmet, runnerGoggles, smokeHood, vetBeret } from './archetypes/variants';
+import { blastHelmet, coveredHelmet, drumHelmet, facePlate, flashHelmet, heavyHelmet, leadCap, leadHelmet, medicHelmet, patrolCap, plainHelmet, runnerGoggles, smokeHood, vetBeret } from './archetypes/variants';
 import { VARIANT_PROPS } from './variantProps';
 import { buildBloaterCyst, buildButcherHook, CYST_AMBER } from './archetypes/sumpCreaturesA';
 import { buildTitanHoistShackle, buildTitanStumpCables } from './archetypes/sumpCreaturesB';
@@ -626,6 +626,9 @@ export const PROPS: Record<string, PropDef> = {
   patrolCap: { ...wornOnHead('trooper', patrolCap), tris: 1400, atlas: 256, voxelScale: 0.75 },
   vetBeret: { ...wornOnHead('trooper', vetBeret), tris: 1400, atlas: 256, voxelScale: 0.75 },
   runnerGoggles: { ...wornOnHead('trooper', runnerGoggles), tris: 1400, atlas: 256, voxelScale: 0.75 },
+  leadCap: { ...wornOnHead('trooper', leadCap), tris: 2400, atlas: 384, voxelScale: 0.7 },
+  leadHelmet: { ...wornOnHead('trooper', leadHelmet), tris: 3000, atlas: 384 },
+  medicHelmet: { ...wornOnHead('trooper', medicHelmet), tris: 2800, atlas: 384 },
   plainHelmet: wornOnHead('trooper', plainHelmet),
   coveredHelmet: wornOnHead('trooper', coveredHelmet),
   heavyHelmet: wornOnHead('trooper', heavyHelmet),
