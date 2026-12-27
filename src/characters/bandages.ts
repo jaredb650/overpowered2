@@ -462,7 +462,8 @@ const add = (char: CharacterInstance, bone: number, geo: THREE.BufferGeometry, k
  */
 export function dress(char: CharacterInstance, has: Dressings, severed: readonly number[], stumps: StumpPlace): void {
   const mask = has.bandages, { patches, soaks } = has;
-  if (mask === 0 && patches.length === 0) return;
+  // The benches' stand-in men have no skeleton to tie anything round.
+  if ((mask === 0 && patches.length === 0) || !char.rig.bones.length) return;
   let on = worn.get(char);
   // The pool took everything off this body and gave it to somebody else.
   if (!on || !(char as { props?: { object: THREE.Object3D }[] }).props?.some(p => p.object.name.startsWith(NAME))) worn.set(char, (on = { mask: 0, stumps: 0, patches: new Set(), wraps: new Map() }));
