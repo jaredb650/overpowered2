@@ -31,7 +31,7 @@ export const BraceTuning = {
    * His place in the game keeps 0.32 m off a wall, so there his body does the rest: his hips go on over to it until they are this
    * far off, on his shoulder and on his back, his feet where they are.
    */
-  hips: { shoulder: 0.2, back: 0.15 },
+  hips: { shoulder: 0.25, back: 0.17 },
   /** The most each pushes back, m/s². */
   force: { hand: 7, top: 7, shoulder: 16, back: 28 },
   /** He puts a hand out when his weight is heading this fast at the wall, m/s, or would be on it in `soon` s. */
@@ -49,8 +49,13 @@ export const BraceTuning = {
   lift: 0.05,
   slip: 0.06,
   /** How far his trunk goes over onto the wall, radians, at rest on it and as he hits it. */
-  lean: 0.17,
-  hitLean: 0.12,
+  lean: 0.1,
+  hitLean: 0.1,
+  /** Of a hunch he had, what his back on the wall takes off: he slumps there, he is not hung from it. */
+  straighten: 0.62,
+  /** Seconds a hand takes to a wall and back off it. */
+  grab: 0.2,
+  let: 0.42,
 };
 
 export type BraceKind = 'hand' | 'top' | 'shoulder' | 'back';
@@ -174,7 +179,7 @@ export class Brace {
   }
 
   private release(dt: number): void {
-    this.grab = Math.max(0, this.grab - dt / 0.22);
+    this.grab = Math.max(0, this.grab - dt / BraceTuning.let);
     if (this.grab <= 0) this.swing = 1;
   }
 
@@ -223,7 +228,7 @@ export class Brace {
           this.holds++;
           this.normal.set(this.kind === 'top' ? 0 : p.nx, this.kind === 'top' ? 1 : 0, this.kind === 'top' ? 0 : p.nz);
         }
-        this.grab = Math.min(1, this.grab + dt / 0.16);
+        this.grab = Math.min(1, this.grab + dt / t.grab);
       } else if (this.palm.distanceTo(shoulder) > length + t.slip * s) this.release(dt);
     } else this.release(dt);
     if (this.swing < 1) {
@@ -309,7 +314,7 @@ export class Brace {
     const t = BraceTuning;
     if (this.kind === null) return 0;
     const lean = (this.resting ? t.lean : 0) + t.hitLean * clamp(this.prop.load);
-    return this.on * (this.kind === 'back' ? Math.max(0, hunch) * (this.resting ? 0.9 : 0.6 * clamp(this.prop.load * 2)) + lean : lean);
+    return this.on * (this.kind === 'back' ? Math.max(0, hunch) * t.straighten * (this.resting ? 1 : clamp(this.prop.load * 2)) + lean * 0.5 : lean);
   }
 }
 

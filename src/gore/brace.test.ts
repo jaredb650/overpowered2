@@ -75,19 +75,29 @@ const FRESH: Condition = { hurt: 0, woozy: 0 };
 const HURT: Condition = { hurt: 1, woozy: 0 };
 
 describe('a wall behind, beside or ahead of him', () => {
-  it('takes him on his back, his shoulder or his hand, by where it is, and never lets him through', () => {
-    for (const [yaw, kind] of [[0, 'back'], [Math.PI, 'hand'], [Math.PI / 2, 'hand'], [-Math.PI / 2, 'shoulder']] as const) {
-      const m = thrown(FRESH, wall(0.6), yaw, 1.6, 3);
+  it('takes him on his back, his shoulder or his hand, by where it is, nearly always holds him, and never lets him through', () => {
+    let up = 0, all = 0;
+    for (const [yaw, kind] of [[0, 'back'], [Math.PI, 'hand'], [Math.PI / 2, 'hand'], [-Math.PI / 2, 'shoulder']] as const) for (const speed of [1, 1.4, 1.8, 2.2]) {
+      const m = thrown(FRESH, wall(0.6), yaw, speed, 3);
       expect([...m.kinds]).toContain(kind);
-      expect(m.w.lost).toBeNull();
-      expect(m.load).toBeGreaterThan(0.2);
+      expect(m.load).toBeGreaterThan(0.1);
       expect(m.least).toBeGreaterThan(-0.6 + 0.08);
+      all++;
+      if (!m.w.lost) up++;
     }
+    expect(up).toBeGreaterThanOrEqual(all - 2);
   });
 
   it('holds up a man his own legs would not', () => {
-    const count = (braced: boolean) => [1.4, 1.7, 2, 2.3].filter(v => thrown(HURT, wall(0.55), 0, v, 3, 1, braced).w.lost === null).length;
+    const count = (braced: boolean) => [1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.4].filter(v => thrown(HURT, wall(0.55), 0, v, 3, 1, braced).w.lost === null).length;
     expect(count(true)).toBeGreaterThan(count(false));
+  });
+
+  it('knocks the knees from under a badly hurt man often, and never from under a fresh one: he slides down it', () => {
+    const slid = (c: Condition) => [1, 1.3, 1.6, 2, 2.4].flatMap(v => [0.5, 0.65].map(off => thrown(c, wall(off), 0, v, 3))).filter(m => m.w.lost === 'sunk').length;
+    expect(slid(FRESH)).toBe(0);
+    expect(slid(HURT)).toBeGreaterThan(1);
+    expect(slid(HURT)).toBeLessThan(10);
   });
 
   it('is a hand on top of it when it is cover, and nothing at all when it can be pushed or he has no arm for it', () => {

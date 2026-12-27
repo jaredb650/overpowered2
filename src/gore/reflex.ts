@@ -1323,7 +1323,9 @@ export class Reflex {
     for (let i = 0; i < this.legs.length; i++) {
       const leg = this.legs[i]!;
       const pedal = Math.sin(w * 0.55 + leg.phase) * (1 - heightBrace);
-      this.pose(leg, t.tuckHip * (0.7 + pedal * 0.5), t.tuckKnee * (0.75 - pedal * 0.4));
+      // In between one knee goes and the other follows, never the pair of them like hinges.
+      const first = !this.shape ? 1 : (leg.side > 0) === (Math.sin(this.seed) > 0) ? 1.35 : 0.45 + 0.35 * smoothstep(0.25, 0.7, this.age);
+      this.pose(leg, t.tuckHip * (0.7 + pedal * 0.5) * first, t.tuckKnee * (0.75 - pedal * 0.4) * first);
       if (plank > 1e-3 && this.plankPose) {
         leg.hip.muscle!.pose.slerp(this.plankPose[leg.hip.bone]!, plank);
         if (leg.knee) leg.knee.muscle!.pose.slerp(this.plankPose[leg.knee.bone]!, plank);

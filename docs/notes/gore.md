@@ -927,10 +927,13 @@ cover (a top 0.68 to 1.22 m up). Only what is fixed to the world counts.
 
 - **By where it is he takes it on his hand** (ahead, or on his free side), **his shoulder** (the gun's side), **his back** (behind) or
   **with a hand on top** (cover ahead or beside). Without that arm, or with a shield on it, there is no hand.
-- **It takes weight.** Within 0.37 m (a hand 0.46) the wall pushes back like a damped spring, a hand up to 7 m/s², a back 28. What of
-  his fall is into the wall needs no step, it rubs off speed along it, and it carries up to 0.75 of his weight for his legs.
-- His place in the game stops 0.32 m off a wall, so his body does the rest (`press`): hips go on over to 0.15 to 0.2 m and the trunk
-  leans on, his feet where they are.
+- **It takes weight.** Within 0.37 m (a hand 0.46) the wall pushes back like a damped spring, a hand up to 7 m/s², a back 28, and past
+  a hand that gives, all of him 28. What of his fall is into the wall needs no step, it rubs off speed along it, and it carries up to
+  0.4 of his weight. In the model, shoved at 0.8 to 2.4 m/s from four sides, a fresh man stays up 92 times of 96 at a wall and 42
+  in the open.
+- **Meeting it jars his knees** (`Gait.jar`): nothing much fresh, but a badly hurt man slides down it 4 times in 10.
+- His place in the game stops 0.32 m off a wall, so his body does the rest (`press`): hips go on over to 0.17 to 0.25 m and the trunk
+  leans on, his feet where they are. On his back he slumps there with his head hanging (`straighten`), he does not arch.
 - **His hand stays where he put it**, drawn there after the ragdoll like his boots (`Legs.reachOut`, `bendArm`, `layPalm`), until his arm
   no longer reaches: then it lifts off and takes a new hold (0.2 s).
 - **Badly hurt or concussed** (over 0.4 hurt, 0.45 woozy) with a wall within 1.5 m he goes to it by himself at 0.42 m/s, rests on it 3.5

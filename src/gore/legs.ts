@@ -478,8 +478,8 @@ export class Legs implements Ground {
       this.turn(H.spine, _o.z * over * 0.5, _o.x * over * 0.5);
       this.turn(H.chest, _o.z * over * 0.5, _o.x * over * 0.5);
       _q3.multiply(local[H.neck]!);
-      // On his back the head goes back against it; the rest of the time it stays up.
-      this.turn(H.head, _o.z < -0.5 ? _o.z * over * 0.6 : -_o.z * over * 0.5, -_o.x * over * 0.5);
+      // His head stays where it was, and hangs if it hung.
+      this.turn(H.head, -_o.z * over * 0.6, -_o.x * over * 0.5);
     }
     this.fling(dt, off, w);
 
@@ -540,7 +540,8 @@ export class Legs implements Ground {
     const n = brace.normal;
     // Fingers up a wall ahead or beside him, down one at his back, and over the top of cover.
     if (n.y > 0.5) _fingers.set(-brace.prop.nx, 0, -brace.prop.nz);
-    else _fingers.set(0, brace.kind === 'back' ? -1 : 1, 0);
+    else if (brace.kind === 'back') _fingers.set(n.z * 0.75, -0.66, -n.x * 0.75);
+    else _fingers.set(0, 1, 0);
     // The wrist: off the face by a palm's thickness, and the length of a palm behind the fingers.
     _to.copy(brace.palm).addScaledVector(n, 0.035 * s).addScaledVector(_fingers, -0.07 * s);
     _qInv.copy(_chestQ).conjugate();
@@ -633,7 +634,7 @@ export class Legs implements Ground {
     let want = Math.max(smoothstep(t.armsFrom * this.scale, t.armsFull * this.scale, off), t.woozy * woozy);
     // Leaning on something he lets them hang.
     if (this.brace.resting) want *= 1 - 0.85 * this.brace.on;
-    this.arms = damp(this.arms, want, want > this.arms ? 11 : 2.6, dt);
+    this.arms = damp(this.arms, want, want > this.arms ? lerp(3.5, 11, smoothstep(0.05, 0.25, off)) : 2.6, dt);
     // Quicker the further gone his balance is.
     this.reachClock += dt * lerp(1.4, 6.5, smoothstep(0, t.armsFull * this.scale, off));
     const reach = this.drive.handSupport?.phase;
