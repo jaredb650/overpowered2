@@ -40,7 +40,7 @@ const TAG = process.env.CALLINS_TAG ?? (SIM ? 'lag' : 'clean');
  * air: 'same' exactly as many (a seeded strike), or at least that share of them (a helicopter flown from poses).
  */
 const PLAN = {
-  airstrike: { run: 9, shotAt: 4.6, path: 0.1, blasts: 3, fires: 'projectiles', kills: true, rounds: 'same' },
+  airstrike: { run: 11, shotAt: 4.8, path: 0.1, blasts: 3, fires: 'projectiles', kills: true, rounds: 'same' },
   warthog: { run: 10, shotAt: 4.3, path: 6, blasts: 2, fires: 'projectiles', kills: true, rounds: 'same' },
   orbital: { run: 9.5, shotAt: 4, path: 4, blasts: 4, fires: 'blasts', kills: true, steer: true },
   blackSun: { run: 9, shotAt: 3.5, path: 0.1, blasts: 2, fires: 'blasts', kills: true },

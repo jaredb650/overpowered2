@@ -833,6 +833,8 @@ export interface ExplosionSpec {
   remoteSelf?: string;
   /** Surface normal at the blast, for the scorch mark. Without it the floor below is used. */
   normal?: THREE.Vector3;
+  /** Drawn as this kind of blast. Its damage, sound, shake and push stay `kind`'s (an airstrike's iron bombs). */
+  look?: ExplosionKind;
   /** Multiplies particle counts and sizes. */
   scale?: number;
   /** Overrides the shake from the explosion table, in first-game intensity units. */
@@ -975,6 +977,8 @@ export interface ProjectileSpec {
   napalm?: boolean;
   /** High-drag Snake-Eye retarded parachute bomb: deploys cruciform drag chute after release for low-level supersonic bombing. */
   chute?: boolean;
+  /** Share of its sideways speed a falling bomb loses to the air each second, so it drops back behind the aircraft and noses over. */
+  drag?: number;
   /** Bodkin OICW 20mm smart grenade: programmed mid-air detonation distance in metres (0/unset = explode on impact). */
   airburstDist?: number;
   /** Quiver mod payload carried by the missile (weapons/quiverMods.ts). */

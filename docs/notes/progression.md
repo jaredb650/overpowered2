@@ -19,7 +19,7 @@
 | `callins/targeting.ts` | Aim solve, confirm, cancel, the Warthog drag |
 | `callins/ground.ts` | `GroundRing`, `GroundStrip` and `GroundProbe` |
 | `callins/bodies.ts` | `BodyQuery`: bodies in a ball, and waking resting corpses |
-| `callins/airstrike.ts`, `warthog.ts`, `orbital.ts`, `blacksun.ts`, `nuke.ts` | The strikes. `ordnance.ts` is the hero missiles |
+| `callins/airstrike.ts`, `warthog.ts`, `orbital.ts`, `blacksun.ts`, `nuke.ts` | The strikes. `bomber.ts` is the airstrike's Lancer, `ordnance.ts` its big bomb and the nuke |
 | `callins/sentry.ts`, `frameDrop.ts` | The AA sentry (its model, `SentryRig`, and the strike) and the Distraint Frame dropped as a call-in. See "The AA sentry and the Frame" |
 | `callins/ac130.ts`, `ac130Guns.ts`, `ac130Rounds.ts`, `ac130Model.ts`, `ac130Data.ts` | The gunship: the seat, views, impacts and white phosphorus; the four guns and the crew; what is in the air; the airframe; its numbers |
 | `callins/airframe.ts`, `radio.ts` | Shared by aircraft call-ins. See "Building another aircraft" |
@@ -208,12 +208,26 @@ The walkie and designator are the viewmodel's `Offhand`, driven by `progression.
 
 | Strike | Timeline after the click | Notes |
 |---|---|---|
-| Airstrike | Radio 0, cue 3, 15 rockets 4 to 5.4, finale fired 6.5, lands about 7.1 | Finale radius 20, instakill, only throws the player. Rockets start under any roof above their own landing point |
+| Airstrike | Radio 0, cue 3, Lancer over the mark 4.4, 24 bombs land 4.7 to 5.8, the big one lands 7.4 | Finale radius 20, instakill, only throws the player. See "The bombing run" |
 | Warthog | Cue 2, 50 shells 4 to 6.45, roar 6.5, jet overhead 6 | 60 m corridor, 1.2 m spacing. Each shell gets a clear line to its own impact, so an overhang cannot eat part of the run |
 | Orbital | Pilot laser 0.9 s, beam 6 s | Steers at 34 m/s, 420 damage a second in 6 m. RMB lets go: the beam parks, burns out, and the gun comes back |
 | AC-130 | Inbound 0 to 9, on station to 129, gone by 141 | No mark: tap or hold the key. See below |
 | Black Sun | Grows 1 s, pulls to 6.2, collapses, implodes at 6.75 | Dragged by the feet, walls hold them, crush within 3.5 m from T+2.6. Corpses orbit at 10 m. Implosion radius 28, bodies leave at about 55 m/s. Uses `finisher`, so the nuke keeps its own recipe |
 | Nuke | Siren 6 s, missile for the last 2.8 s, flash, front from 38 to 105 m/s | Kills every enemy it reaches, bosses within a few frames despite their per-hit cap. Sky, ash, cloud and moonlight stay for 45 s, gone by 70 s |
+
+**The bombing run** (2026-12-26, `airstrike.ts`, `bomber.ts`, numbers in `AIRSTRIKE`). The old strike's 15 rockets out of an empty
+sky are a pass by the flyable Lancer. It comes in from ahead of the caller, 34 degrees off their line of sight (`slant`), 56 m
+over the mark or 16 m over the tallest roof on its way, belly doors open, then sweeps its wings, lights its burners and climbs out.
+- **Worked back from the ground.** Where and when each bomb lands is rolled when the strike is called, and the release point, speed
+  and gravity are whatever puts it there. Every fall takes 2 s from any height, so the rhythm on the ground is always the same.
+- **Blocked falls.** A bomb whose path meets a wall starts straight above its own mark instead, under the roof if there is one, at
+  the speed it would have had, with a puff at the ceiling. Aims past the edge of the map are drawn in toward the mark.
+- **The stick:** 24 bombs of the old rockets' damage (100, radius 6), aimed inside 14 m so no blast leaves the 20 m ring. They
+  are real projectiles (`bomb`, with `drag`), and are drawn as a `howitzer` blast through `ExplosionSpec.look`, damage and sound as a rocket.
+- **The big one:** a 5.5 m bomb on a drogue (`ordnance.ts` `BombFall`), 3.2 s in the air. The blast is unchanged; the picture adds
+  `fx.heavyBlast` at 0.7 and a shorter screen flash. The aircraft and the fireball are built with the map.
+- `tools/scripts/airstrike-clip.mjs` films it on any map; `airstrike.test.ts` checks where and when everything lands.
+
 
 ### Co-op: every call-in on every screen
 
@@ -222,7 +236,7 @@ account (the table per call-in, the wire, the numbers) is in `docs/notes/coop.md
 needs to take part:
 
 - **`StrikeOrder.seed`.** Everything a strike rolls that decides where something lands comes from `rngOf(order)` (`shared.ts`), not
-  `Math.random()`: the airstrike's rockets, the Warthog's shells, the sentry's first facing. The manager draws a fresh seed for
+  `Math.random()`: the airstrike's bombs, the Warthog's shells, the sentry's first facing. The manager draws a fresh seed for
   every call (`launch`), so alone nothing changes; in co-op the seed goes out with the order and every copy rolls the same.
 - **`StrikeNet`** (`shared.ts`), for a strike that does things its order cannot say. The caller's own gets `tell(kind, numbers)`
   and says them as they happen; a copy is a `puppet`, does none of it by itself, and plays what it hears through

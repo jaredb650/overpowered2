@@ -3295,7 +3295,7 @@ caller's, in step with the kills and blasts that arrive on the same ordered lane
 
 | Call-in | What keeps it the same everywhere | What a watcher sees |
 |---|---|---|
-| Airstrike | The seed: the same 15 rockets from the same places | The ring, 15 rockets falling with their trails and blasts, the finale missile and its blast, flash and shake |
+| Airstrike | The seed and the heading: the same Lancer, the same 24 bombs from the same places | The ring, the Lancer's pass, 24 bombs falling and their blasts, the big bomb on its drogue and its blast, flash and shake |
 | Warthog | The seed and the heading | The strip, the jet on the same pass with its trails and flares, 50 shells with tracers from its nose, their blasts, the roar |
 | Orbital Lance | `steer` 10 times a second (the caller's aim on the ground), `release` | The pilot laser, the column and pool following the caller's aim at the beam's own speed, the ignition blast, embers, scorch marks, the hum |
 | Black Sun | The order (a place and a clock) | The singularity growing, the streaks, bodies pulled in, the implosion and its blast. The host's copy drags the real enemies; the pull tugs every player |

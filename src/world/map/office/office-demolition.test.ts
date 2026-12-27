@@ -257,10 +257,10 @@ describe('what everything else may take off the building', () => {
       expect(towerStands(), name).toBe(true);
       fresh();
     };
-    for (let i = 0; i < AIRSTRIKE.rockets; i++) {
+    for (let i = 0; i < AIRSTRIKE.bombs; i++) {
       const out = rnd() * AIRSTRIKE.scatter, a = rnd() * 6.283;
-      boom(down(18 + Math.cos(a) * out, 5 + Math.sin(a) * out), AIRSTRIKE.rocketRadius, AIRSTRIKE.rocketDamage, 'airstrike');
-      run(AIRSTRIKE.rocketGap);
+      boom(down(18 + Math.cos(a) * out, 5 + Math.sin(a) * out), AIRSTRIKE.bombRadius, AIRSTRIKE.bombDamage, 'airstrike');
+      run(AIRSTRIKE.bombGap);
     }
     boom(down(18, 5).add(V(0, 0.7, 0)), AIRSTRIKE.finaleRadius, 99999, 'airstrike');
     run(8);

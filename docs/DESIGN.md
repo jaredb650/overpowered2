@@ -176,7 +176,7 @@ The ladder is the best system in the first game. Keep its thresholds, snowball s
 | Trigger | Reward |
 |---|---|
 | 4 kills in 5 s | **Blood Thirst** 10 s: 2x damage, bottomless mags, double pellets |
-| Combo 8 | **Airstrike** (X): 15 rockets and finale |
+| Combo 8 | **Airstrike** (X): a Lancer walks 24 bombs across the mark, then one big one |
 | 10 kills in 10 s | **Hellfire** 5 s: explosive rounds, huge instakill rockets |
 | Combo 12 | **Warthog** (Z): 50-shell strafe along a chosen line |
 | Combo 15 | **Berserk** 10 s: 5x damage, 3x fire rate, unlimited ammo, invulnerable, 2x speed, akimbo. Does not reset the combo |

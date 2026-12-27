@@ -313,26 +313,45 @@ export const CALLIN_ORDER: readonly CallInId[] = ['airstrike', 'warthog', 'doorG
 // Call-in timelines (seconds after the confirming click)
 // ---------------------------------------------------------------------------------------------
 
+/** Times are when things **land**, on the strike's clock. Each release is worked back from its own (callins/airstrike.ts). */
 export const AIRSTRIKE = {
   activateAt: 3,
-  rocketsAt: 4,
-  rockets: 15,
-  rocketGap: 0.1,
-  scatter: 12,
-  rocketHeight: [30, 35],
-  rocketSpeed: 50,
-  rocketDamage: 100,
-  rocketRadius: 6,
-  rocketDrift: 0.05,
-  /** Player takes this share of a rocket's blast, about 25-50 HP as in the first game. */
-  rocketSelfDamage: 0.5,
-  finaleAt: 6.5,
-  finaleHeight: 35,
-  finaleSpeed: 60,
+  bombs: 24,
+  bombsLandAt: 4.7,
+  bombGap: 0.048,
+  /** Half the stick's length and the radius nothing is aimed outside of; with a bomb's own radius that is the ring. */
+  scatter: 14,
+  stickWidth: 8,
+  jitter: 1.2,
+  /** Seconds in the air, from any height. */
+  bombFall: 2,
+  bombDrag: 0.6,
+  bombSize: 1.5,
+  bombDamage: 100,
+  bombRadius: 6,
+  bombBlast: 1.5,
+  /** Player takes this share of a bomb's blast, about 25-50 HP as in the first game. */
+  bombSelfDamage: 0.5,
+  finaleAt: 7.4,
+  /** The incoming cue this long before the big one lands. */
+  warning: 0.6,
+  /** The big one, on its drogue: m/s and m/s^2 from `bomber.altitude`. `through` is its speed under a roof. */
+  bigBomb: { gravity: 28, terminal: 20, through: 60 },
   finaleRadius: 20,
+  /** Size of its fireball, 1 being the Guided Heavy Missile's. */
+  finaleFire: 0.7,
   /** The first game's finale was lethal at 20 m while the ring showed 12. It only throws you now. */
   finalePlayerPush: 22,
-  markerUntil: 7.3,
+  markerUntil: 7.5,
+  /**
+   * The aircraft's pass. `slant`: how far off the caller's line of sight it comes in, in radians. It is level and at `speed`
+   * from `steadyFrom` to `awayAt`, which every release falls inside. It holds `altitude` over the mark, or `clear` over the
+   * tallest roof `look` metres before and after it, up to `ceiling`.
+   */
+  bomber: {
+    slant: 0.6, speed: 66, overheadAt: 4.4, steadyFrom: 2.4, awayAt: 4.6, goneAt: 9.5, doorsAt: 1.4,
+    altitude: 56, clear: 16, ceiling: 140, look: [240, 96], brake: 30, burn: 22, climb: 5, bank: 0.35,
+  },
 } as const;
 
 export const WARTHOG = {

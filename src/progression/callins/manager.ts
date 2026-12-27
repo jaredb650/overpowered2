@@ -34,6 +34,7 @@ import { Airframe } from './airframe';
 import { Airstrike } from './airstrike';
 import { AntiAir } from './antiAir';
 import { AttackChopper } from './attackChopper';
+import { readyBomber } from './bomber';
 import { BlackSun, blackSunMaterials } from './blacksun';
 import { DoorGunner } from './doorGunner';
 import { DoorGunEffects } from './doorGunEffects';
@@ -155,6 +156,9 @@ export class CallInManager implements CallinLink {
     jet.visible = false;
     ctx.render.scene.add(jet);
     this.kit = { ctx, probe, materials, ordnance, jet };
+    // With the map: the bombing run's aircraft and its last fireball, which would stall the frame they are first seen on.
+    readyBomber(this.kit);
+    ctx.fx?.primeHeavyBlast?.();
     this.targeting = new Targeting(ctx);
     this.aftermath = new NukeAftermath(ctx);
     this.gunship = new Ac130Rig(ctx, materials);

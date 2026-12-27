@@ -278,7 +278,7 @@ const callIn = (id: CallInId, name: string, action: Action, note: string): CallI
 });
 
 export const CALLINS: Record<CallInId, CallInInfo> = {
-  airstrike: callIn('airstrike', 'Airstrike', 'streak', '15 rockets across the mark, then a finale.'),
+  airstrike: callIn('airstrike', 'Airstrike', 'streak', 'A bomber walks 24 bombs across the mark, then drops one big one.'),
   warthog: callIn('warthog', 'Warthog', 'callinWarthog', '50 shells along a line. Hold the click and drag to set its heading.'),
   doorGunner: callIn('doorGunner', 'Door Gunner', 'callinDoorGunner', 'No mark needed. You take the 20 mm gun in the door of a circling helicopter until the belt or the time runs out. Its rounds burst where they land and go through roofs and walls.'),
   sentry: callIn('sentry', 'AA Sentry', 'callinSentry', 'A twin 20 mm on a drop pod. It locks onto drones and missiles and shoots them down, and leaves the ground to you. A minute on station.'),

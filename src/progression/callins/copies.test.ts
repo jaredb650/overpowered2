@@ -154,28 +154,6 @@ describe('alone there is no seed: a strike rolls from Math.random, draw for draw
     seeded();
     expect(draws).toHaveBeenCalledTimes(2);
   });
-
-  it('the Airstrike draws five numbers a rocket, in the order it always did', () => {
-    const seen: number[][] = [];
-    const spy = new Proxy(r.ctx, { get: (t, k) => (k === 'combat' ? { ...noop<object>('combat'), spawnProjectile: (s: ProjectileSpec) => void seen.push([...s.origin.toArray(), ...s.velocity.toArray()]), explode() {} } : Reflect.get(t, k)) });
-    const kit = kitOn(spy);
-    const strike = new Airstrike(kit, alone());
-    // Up to the moment before the first rocket, then the dice are watched over that one rocket.
-    fly(strike, kit, AIRSTRIKE.rocketsAt - 0.05);
-    expect(seen).toHaveLength(0);
-    const dice = [0.5, 0.25, 0.5, 0.5, 0.5];
-    let i = 0;
-    const draws = vi.spyOn(Math, 'random').mockImplementation(() => dice[i++ % dice.length]!);
-    fly(strike, kit, 0.1);
-    expect(seen).toHaveLength(1);
-    expect(draws).toHaveBeenCalledTimes(5);
-    // The radius from the first draw, the angle from the second (a quarter turn: straight along +z).
-    expect(seen[0]![0]).toBeCloseTo(0, 5);
-    expect(seen[0]![2]).toBeCloseTo(-30 + 0.5 * AIRSTRIKE.scatter, 5);
-    // No drift at 0.5 and 0.5: straight down.
-    expect(seen[0]![3]).toBeCloseTo(0, 6);
-    expect(seen[0]![5]).toBeCloseTo(0, 6);
-  });
 });
 
 describe('the seed', () => {
@@ -188,11 +166,11 @@ describe('the seed', () => {
     return seen;
   }
 
-  it("gives two screens' airstrikes the same fifteen rockets from the same places", () => {
-    const mine = launches(kit => new Airstrike(kit, order(4242)), AIRSTRIKE.rocketsAt + AIRSTRIKE.rockets * AIRSTRIKE.rocketGap + 0.2);
-    const theirs = launches(kit => new Airstrike(kit, order(4242)), AIRSTRIKE.rocketsAt + AIRSTRIKE.rockets * AIRSTRIKE.rocketGap + 0.2);
-    const other = launches(kit => new Airstrike(kit, order(4243)), AIRSTRIKE.rocketsAt + AIRSTRIKE.rockets * AIRSTRIKE.rocketGap + 0.2);
-    expect(mine).toHaveLength(AIRSTRIKE.rockets);
+  it("gives two screens' airstrikes the same bombs from the same places", () => {
+    const mine = launches(kit => new Airstrike(kit, order(4242)), AIRSTRIKE.finaleAt);
+    const theirs = launches(kit => new Airstrike(kit, order(4242)), AIRSTRIKE.finaleAt);
+    const other = launches(kit => new Airstrike(kit, order(4243)), AIRSTRIKE.finaleAt);
+    expect(mine).toHaveLength(AIRSTRIKE.bombs);
     expect(theirs).toEqual(mine);
     expect(other).not.toEqual(mine);
   });
@@ -261,15 +239,15 @@ describe('the mirror', () => {
     for (let i = 0; i < Math.round(seconds * 60); i++) { m.update(1 / 60); r.run(1 / 60); }
   }
 
-  it("flies another player's airstrike: fifteen rockets and the finale drawn, and the men under it unhurt", () => {
+  it("flies another player's airstrike: the whole stick and the big bomb drawn, and the men under it unhurt", () => {
     const target = r.enemies.add(0, -30, 100);
     const m = mirror();
     m.begin(2, call('airstrike'));
     expect(m.copies(2)).toHaveLength(1);
     run(m, AIRSTRIKE.finaleAt + 3);
-    expect(m.stats.projectiles).toBe(AIRSTRIKE.rockets);
+    expect(m.stats.projectiles).toBe(AIRSTRIKE.bombs);
     expect(m.stats.blasts).toBe(1);
-    expect(r.record.explosions).toBe(AIRSTRIKE.rockets + 1);
+    expect(r.record.explosions).toBe(AIRSTRIKE.bombs + 1);
     expect(target.hits).toHaveLength(0);
     // Over: nothing is left of it.
     expect(m.copies(2)).toHaveLength(0);
@@ -335,7 +313,7 @@ describe('the mirror', () => {
       const rest = mirror();
       rest.begin(2, { ...call('airstrike', 9), age: AIRSTRIKE.finaleAt - 0.5 });
       play(rest, 4);
-      expect(rest.stats.projectiles).toBeLessThan(AIRSTRIKE.rockets);
+      expect(rest.stats.projectiles).toBeLessThan(AIRSTRIKE.bombs);
       expect(rest.stats.blasts).toBe(1);
     });
 
@@ -354,8 +332,8 @@ describe('the mirror', () => {
 
     // The bug of 2026-11-19: a copy 0.25 s behind was run forward silently, so a hitch during the volley (the proof's own
     // screenshot was one) cost that screen its rockets: 8 and 10 of 15 in the call-ins matrix, and once the finale's blast.
-    it('a hitch in the middle of an airstrike costs the screen none of its fifteen rockets, nor the finale: the time is made up drawn', () => {
-      for (const [at, hitch] of [[AIRSTRIKE.rocketsAt + 0.3, 0.7], [AIRSTRIKE.rocketsAt - 0.1, 3], [AIRSTRIKE.finaleAt + 0.2, 0.6]] as const) {
+    it('a hitch in the middle of an airstrike costs the screen none of its bombs, nor the big one: the time is made up drawn', () => {
+      for (const [at, hitch] of [[AIRSTRIKE.bombsLandAt - AIRSTRIKE.bombFall + 0.3, 0.7], [AIRSTRIKE.bombsLandAt - AIRSTRIKE.bombFall - 0.1, 3], [AIRSTRIKE.finaleAt - 0.4, 0.6]] as const) {
         const m = mirror();
         m.begin(2, call('airstrike', 7));
         play(m, at);
@@ -363,7 +341,7 @@ describe('the mirror', () => {
         // The screen draws nothing for `hitch` seconds: the wall clock goes on, the copy does not.
         vi.advanceTimersByTime(hitch * 1000);
         play(m, AIRSTRIKE.finaleAt + 3 - at);
-        expect(m.stats.projectiles, `rockets after a ${hitch} s hitch at ${at} s`).toBe(AIRSTRIKE.rockets);
+        expect(m.stats.projectiles, `bombs after a ${hitch} s hitch at ${at} s`).toBe(AIRSTRIKE.bombs);
         expect(m.stats.blasts, `the finale after a ${hitch} s hitch at ${at} s`).toBe(1);
         expect(m.stats.skipped).toBe(0);
         expect(m.stats.fast).toBeGreaterThan(hitch - 0.25);
@@ -392,11 +370,11 @@ describe('the mirror', () => {
       m.begin(2, call('airstrike', 7));
       // Twelve frames a second: 83 ms of wall clock a frame, of which the game clock takes 50 (MAX_STEP).
       for (let i = 0; i < Math.round((AIRSTRIKE.finaleAt + 3) * 12); i++) {
-        vi.advanceTimersByTime(1000 / 12); m.update(0.05); r.run(0.05);
+        vi.advanceTimersByTime(1000 / 12); m.update(0.05); r.run(0.05, 20);
         const c = copy(m, 2);
         if (c) expect(performance.now() / 1000 - (m.copies(2)[0] as unknown as { born: number }).born / 1000 - c.age).toBeLessThan(0.25);
       }
-      expect(m.stats.projectiles).toBe(AIRSTRIKE.rockets);
+      expect(m.stats.projectiles).toBe(AIRSTRIKE.bombs);
       expect(m.stats.blasts).toBe(1);
       expect(m.stats.skipped).toBe(0);
     });

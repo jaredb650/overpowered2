@@ -192,6 +192,8 @@ export interface Projectile {
   /** Steers for ROCKET_LASER while it is on. */
   wired: boolean;
   blastScale: number | undefined;
+  /** The kind of blast it is drawn as, when not `blastKind`. */
+  blastLook: ExplosionKind | undefined;
   blastShake: number | undefined;
   /** Co-op: a call-in copy's round (ProjectileSpec.ghost), and whether this round's blast is drawn by the other screens' copies. */
   ghost: boolean;
@@ -218,6 +220,8 @@ export interface Projectile {
   napalm: boolean;
   /** Mk-82 Snake-Eye retarded parachute bomb: deploys drag chute after release to shed forward speed for safe low-level bombing. */
   chute: boolean;
+  /** Sideways speed lost to the air, a second (ProjectileSpec `drag`). */
+  drag: number;
   /**
    * Co-op: a copy of a projectile another browser owns: an enemy's on a guest, or a friend's round (ProjectileSpec.cosmetic).
    * It flies, trails, sticks, beeps and bursts here as the real one does there, stepped under `Combat.watching`, and hurts
@@ -298,7 +302,7 @@ function createProjectile(): Projectile {
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
     budget: makeBudget(), throughWall: false, baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
-    blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
+    blastScale: undefined, blastLook: undefined, drag: 0, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
     initialFuse: 0, lastClinkAt: -Infinity, thrownBack: false, thrower: 0, returnedNet: 0, awaiting: false, awaitLeft: 0, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
     lanceMod: null, arcClock: 0, prevPosition: new THREE.Vector3(), noCombo: false,
@@ -563,6 +567,7 @@ export class Projectiles {
     p.bomb = spec.bomb ?? false;
     p.napalm = spec.napalm ?? false;
     p.chute = spec.chute ?? false;
+    p.drag = spec.drag ?? 0;
     p.whistleLoop = p.bomb
       ? (this.ctx.audio?.startLoop?.('bomb_whistle_loop', {
         position: p.position,
@@ -617,6 +622,7 @@ export class Projectiles {
       p.blastSelf = blast.selfDamage;
       p.blastPush = blast.playerPush;
       p.blastScale = blast.scale;
+      p.blastLook = blast.look;
       p.blastShake = blast.shake;
     }
     initQuiverProjectile(this.ctx, p, spec, this.live);
@@ -666,6 +672,7 @@ export class Projectiles {
     p.bomb = false;
     p.napalm = false;
     p.chute = false;
+    p.drag = 0;
     clearQuiverState(p.quiver);
     p.laser = ROCKET_LASER;
     const last = this.live.pop()!;
@@ -790,6 +797,11 @@ export class Projectiles {
     } else if (p.turnRate > 0) this.guide(p, dt);
     else if (p.homing > 0) this.steer(p, dt);
     if (p.gravity > 0) p.velocity.y -= p.gravity * dt;
+    if (p.drag > 0) {
+      const keep = Math.exp(-p.drag * dt);
+      p.velocity.x *= keep;
+      p.velocity.z *= keep;
+    }
     if (p.chute && p.age > 0.12) {
       // Mk-82 Snake-Eye drag chute pops open 0.12s after release: sheds forward velocity rapidly and caps descent!
       const drag = Math.exp(-3.4 * dt);
@@ -819,7 +831,7 @@ export class Projectiles {
     const airburstRemain = p.airburstDist > 0 ? p.airburstDist - p.traveled : Infinity;
     const checkLen = Math.min(len, Math.max(0, airburstRemain));
     const projWorldMask =
-      p.quiver.active || p.homing > 0 || p.source === 'gunship_rocket' || p.source === 'overtime_jet_rocket'
+      p.quiver.active || p.homing > 0 || p.source === 'airstrike' || p.source === 'gunship_rocket' || p.source === 'overtime_jet_rocket'
         ? CG.World | CG.Air
         : CG.World;
     const wall = checkLen > 0
@@ -1597,6 +1609,7 @@ export class Projectiles {
     blast.selfDamage = 0;
     blast.playerPush = p.blastPush;
     blast.scale = p.blastScale;
+    blast.look = p.blastLook;
     blast.shake = p.blastShake;
     blast.mirrored = undefined;
     blast.throwTag = undefined;
@@ -1644,6 +1657,7 @@ export class Projectiles {
     spec.bomb = false;
     spec.napalm = false;
     spec.chute = false;
+    spec.drag = undefined;
     spec.airburstDist = undefined;
     spec.quiver = undefined;
     spec.helix = undefined;
@@ -2643,6 +2657,7 @@ export class Projectiles {
     b.selfDamage = p.blastSelf;
     b.playerPush = p.blastPush;
     b.scale = p.blastScale;
+    b.look = p.blastLook;
     b.shake = p.blastShake;
     b.cosmetic = p.ghost;
     b.mirrored = p.blastMirrored;

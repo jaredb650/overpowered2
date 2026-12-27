@@ -1683,7 +1683,7 @@ export class Combat implements CombatSystem {
     if (!spec.worldObject) {
       const look = this.fxBlast;
       look.radius = radius;
-      look.kind = spec.kind;
+      look.kind = spec.look ?? spec.kind;
       look.scale = spec.scale;
       look.normal = spec.normal;
       c.fx.explosion(center, look);
