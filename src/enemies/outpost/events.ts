@@ -98,6 +98,20 @@ export type CommsKind =
   | 'otTankDropCall' | 'otTankDropNet'
   // Executions stage D (chatter/lines.ts, executions/voice.ts).
   | 'execVictim' | 'execWitness'
+  // Soldier AI 2 (2026-12-27): steadying a friend who is losing it, and a stray taken in (outpost/nerve.ts).
+  | 'snapOut' | 'snapReply' | 'snapFail' | 'giveUpStop' | 'giveUpTurn' | 'giveUpStay' | 'haulBack' | 'turnBack'
+  | 'strayAsk' | 'strayTell' | 'strayCalm' | 'strayOk' | 'rally' | 'rallyReply' | 'healedCheer'
+  // The last men of a wave (outpost/lastMen.ts).
+  | 'lastGroup' | 'lastGroupReply' | 'lastCharge' | 'lastRadio' | 'giveUpAll' | 'giveUpAllReply'
+  // What a squad tries, what failed, and pulling out together (outpost/plays.ts, squad.ts).
+  | 'badGround' | 'holdHere' | 'pullBack' | 'peelGo' | 'peelMove' | 'shiftFire' | 'heEmpty' | 'needHelp' | 'helpComing' | 'helpHere'
+  | 'refuseGo' | 'refuseShove' | 'refuseGoes' | 'waitHimOut' | 'baitRun' | 'bloodTrail'
+  // One man and his mate (outpost/moments.ts).
+  | 'aimedAt' | 'aimedMate' | 'gunUp' | 'gunGot' | 'gunLeave' | 'tableOver' | 'propUp' | 'propReply' | 'capBait' | 'friendFound' | 'doorWas'
+  // Regulars with Elites behind them.
+  | 'elitePush' | 'deserterSeen' | 'deserterAfter'
+  // The spotter drone the radio man flies (outpost/spotter.ts).
+  | 'droneUp' | 'droneFound' | 'droneLost' | 'droneDown'
   // The Elite Troops' own calls (Overtime; ids `ch.elite.<key>.<voice>.<n>`): the key with `el` in front, so none of them is
   // ever mistaken for a garrison concept (its gaps, priority and answers are its own).
   | EliteConcept;
