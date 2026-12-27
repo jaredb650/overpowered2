@@ -7,7 +7,7 @@
  *   claim()   at load, once a merged mesh is written and shaded: cut the long surfaces at the members' edges, sort by carrier
  *   take()    a member's triangles, relative to its centre, switched off in the static mesh
  *   shatter() the same triangles dealt out to its fracture cells along their jagged outlines, with broken edges added
- *   pool      one growing mesh per material for what is left standing or lies where it fell: draws stay flat
+ *   pool      a growing mesh per material, and another when it is full, for what is left standing or lies where it fell
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -144,7 +144,7 @@ export class StructuralSkin implements GeometryClaim {
   private readonly meshes: StaticMesh[] = [];
   /** Furniture and fittings with colliders of their own, by the member they stand on or hang from. */
   private readonly fittings: { collider: RAPIER.Collider; x: number; y: number; z: number }[][];
-  private readonly loose = new Map<Mat, Loose>();
+  private readonly loose = new Map<Mat, Loose[]>();
   private readonly shut: RAPIER.Collider[] = [];
 
   /** `bays` are the cuts the authored walls and slabs were divided at, as well as their own ends. */
@@ -516,9 +516,11 @@ export class StructuralSkin implements GeometryClaim {
   /** Draws loose geometry where it stands. Returns the way to take it back out. */
   place(parts: readonly SkinPart[], at: THREE.Vector3, turn: THREE.Quaternion): Placed {
     return parts.filter(p => p.idx.length > 0).map(p => {
-      let l = this.loose.get(p.mat);
+      let list = this.loose.get(p.mat);
+      if (!list) this.loose.set(p.mat, (list = []));
+      let l = list.find(o => o.takes(p.p.length / 3));
       if (!l) {
-        this.loose.set(p.mat, (l = new Loose(this.material(p.mat), p.mat)));
+        list.push((l = new Loose(this.material(p.mat), p.mat, list.length ? FULL / 4 : 4096)));
         this.root.add(l.mesh);
       }
       return l.add(p, at, turn);
@@ -579,11 +581,11 @@ export class StructuralSkin implements GeometryClaim {
     for (const m of this.members) m.collider.setEnabled(true);
     for (const c of this.shut) c.setEnabled(true);
     this.shut.length = 0;
-    for (const l of this.loose.values()) l.clear();
+    for (const list of this.loose.values()) for (const l of list) l.clear();
   }
 
   dispose(): void {
-    for (const l of this.loose.values()) l.mesh.geometry.dispose();
+    for (const list of this.loose.values()) for (const l of list) l.mesh.geometry.dispose();
   }
 
   /** For tests: triangles per member in the static meshes, and fittings' colliders. */
@@ -612,7 +614,14 @@ function nearestCell(cells: readonly FracturePiece[], u: number, v: number): num
 interface Slot { from: Loose; v0: number; nv: number; i0: number; ni: number }
 export type Placed = Slot[];
 
-/** One material's worth of standing remains and settled debris in a single growing mesh. */
+/**
+ * Points in one mesh of the pool, about. Growing means copying it all and sending it all again, which for the half million
+ * points a fallen tower leaves in one material was 40 ms in one frame. This much is 2.
+ */
+const FULL = 65536;
+const EVERYWHERE = new THREE.Sphere(new THREE.Vector3(), 1e4);
+
+/** Standing remains and settled debris of one material, in a single growing mesh. */
 class Loose {
   readonly mesh: THREE.Mesh;
   private nv = 0;
@@ -620,8 +629,8 @@ class Loose {
   private dead = 0;
   private readonly slots = new Set<Slot>();
 
-  constructor(material: THREE.Material, mat: Mat) {
-    this.mesh = new THREE.Mesh(this.buffers(4096, 8192), material);
+  constructor(material: THREE.Material, mat: Mat, room: number) {
+    this.mesh = new THREE.Mesh(this.buffers(room, room * 2), material);
     this.mesh.name = `structure-loose:${mat}`;
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
@@ -639,7 +648,14 @@ class Loose {
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(verts * 4), 4, true));
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
     g.setDrawRange(0, 0);
+    // It is never culled, and measuring it for the draw order goes through every point.
+    g.boundingSphere = EVERYWHERE;
     return g;
+  }
+
+  /** There is room for `nv` more, now or by growing or closing up. An empty one takes anything. */
+  takes(nv: number): boolean {
+    return !this.nv || this.nv + nv <= FULL || (this.dead > this.nv / 2 && this.nv - this.dead + nv <= FULL);
   }
 
   add(p: SkinPart, at: THREE.Vector3, turn: THREE.Quaternion): Slot {

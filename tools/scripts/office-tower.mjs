@@ -65,33 +65,34 @@ function install(opts) {
       yield* until(() => P.grounded, 2); only(); look(N, 0, 0.3); yield* wait(1.4);
     },
     *climb() {
-      place(-17, 8.8, 2.5, S, 0.35); yield* wait(0.8);
-      place(-16, 13.05, -4.3, S, 0.6); yield* wait(0.5);
+      // Up a pipe, and off the top of it on to the deck beside it (office-tower.test.ts flies the same way).
+      const up = function* (yaw, y) {
+        look(yaw, 0.45, 0.5); only('forward'); yield* until(() => P.grounded && p.y > y - 0.05, 5);
+        if (P.state === 'perch') { only(); look(yaw, -0.15, 0.2); yield* wait(0.3); only('forward'); yield* until(() => P.grounded && P.state !== 'perch', 1.5); }
+        only();
+      };
+      const round = function* (yaw, side, from) {
+        const s = Math.sign(-Math.sin(yaw));
+        look(yaw + (side === 'right' ? -0.1 : 0.1), 0, 0.3); yield* wait(0.4); only('forward'); yield* until(() => (p.x - from) * s > 0, 2); yield* tap('jump', 0.05, 'forward', side);
+        yield* until(() => P.pipeClimbing || (P.grounded && p.z < -6.6), 3.5);
+      };
+      const pipe = function* (x, y, z) { if (P.pipeClimbing) return; only(); lookAt(x, y, z, 0.3); yield* wait(0.45); yield* tap('jump', 0.06, 'forward'); yield* until(() => P.pipeClimbing, 1.5); };
+      place(-17, 8.8, 2.5, S, 0.35); yield* wait(0.9);
+      place(-16, 13.05, -4.4, S, 0.6); yield* wait(0.5);
       yield* tap('jump', 0.06, 'forward'); yield* until(() => P.pipeClimbing, 1.5);
-      look(W, 0.5, 0.6); yield* until(() => P.grounded && p.y > T(5) - 0.1, 5); only(); look(W, 0, 0.2); yield* wait(0.35);
-      only('forward'); yield* until(() => p.x < -19.5, 2); yield* tap('jump', 0.05, 'forward', 'right');
-      yield* until(() => p.z < -6.1, 2.5); only(); yield* until(() => P.grounded, 2); yield* wait(0.25);
-      lookAt(-28.81, T(5) + 3.2, -10, 0.25); yield* wait(0.3); yield* tap('jump', 0.06, 'forward'); yield* until(() => P.pipeClimbing, 1.5);
-      look(S, 0.5, 0.4); yield* until(() => P.grounded && p.y > T(7) - 0.1, 5); only();
-      look(E, 0, 0.25); yield* wait(0.3); yield* tap('jump', 0.06, 'forward'); yield* until(() => P.grounded && p.x > -27, 2);
-      // Across the refurbishment: along the hall, through the gap in the studs, and at the other open window.
-      lookAt(-16.9, T(7) + 1.5, -12.4, 0.25); yield* until(() => p.x > -17.6, 3);
-      lookAt(-16.8, T(7) + 1.4, -8.6, 0.2); yield* until(() => p.z > -9.6, 3); lookAt(-14.1, T(7) + 1.4, -8.4, 0.15); yield* until(() => p.x > -14.7, 2); look(N, 0, 0.12); yield* wait(0.05);
-      yield* tap('jump', 0.06, 'forward'); yield* until(() => P.grounded && p.z > -5.5, 2.5); only(); yield* wait(0.25);
-      lookAt(-16, T(7) + 2.8, -5.19, 0.25); yield* wait(0.3); only('forward'); yield* until(() => p.x < -15.3, 1.5);
-      yield* tap('jump', 0.06, 'forward'); yield* until(() => P.pipeClimbing, 1.5);
-      look(W, 0.5, 0.4); yield* until(() => P.grounded && p.y > T(9) - 0.1, 5); only(); look(E, 0, 0.35); yield* wait(0.45);
-      only('forward'); yield* until(() => p.x > -16.7, 2); yield* tap('jump', 0.05, 'forward', 'left');
-      yield* until(() => p.z < -6.1, 2.5); only(); yield* until(() => P.grounded, 2); yield* wait(0.25);
-      lookAt(-3.19, T(9) + 3.2, -10, 0.25); yield* wait(0.3); yield* tap('jump', 0.06, 'forward'); yield* until(() => P.pipeClimbing, 1.5);
-      look(S, 0.5, 0.4); yield* until(() => P.grounded && p.y > T(10) - 0.1, 5); only(); look(S, 0.4, 0.2); yield* wait(0.25);
-      only('forward'); yield* until(() => p.z < -13.2, 1.5); yield* tap('jump', 0.05, 'forward', 'left'); yield* until(() => P.hanging || P.grounded, 1.5);
-      for (let k = 0; k < 4 && p.y < 57; k++) {
-        only(); look(W, 0.9, 0.12); yield* wait(0.18); yield* tap('jump', 0.06, 'forward');
-        yield* until(() => (P.hanging || P.grounded) && Math.abs(P.velocity.y) < 1, 1.4);
-        if (P.hanging && p.y > 55.8) { P.pitch = 0; yield* tap('jump', 0.06, 'forward'); yield* until(() => P.grounded, 1.4); }
-      }
-      only('forward'); yield* wait(0.25); only(); look(E, -0.25, 0.6); yield* wait(1.6);
+      yield* up(W, T(5)); yield* round(W, 'right', -19.5);
+      yield* pipe(-28.86, T(5) + 3.2, -10); yield* up(S, T(7));
+      // In by the open window, across the refurbishment, and out by the other.
+      look(E, 0, 0.3); yield* wait(0.35); yield* tap('jump', 0.06, 'forward'); yield* until(() => P.grounded && p.x > -27.3, 2);
+      for (const [x, z] of [[-16.9, -12.4], [-16.8, -9], [-14, -8.8]]) { lookAt(x, T(7) + 1.45, z, 0.16); yield* wait(0.1); only('forward'); yield* until(() => { if (!aim.on) P.yaw = Math.atan2(-(x - p.x), -(z - p.z)); return Math.hypot(p.x - x, p.z - z) < 0.75; }, 3); }
+      only(); look(N, 0, 0.2); yield* wait(0.24); only('forward'); yield* until(() => p.z > -7.3, 1); yield* tap('jump', 0.06, 'forward'); yield* until(() => p.z > -5.6, 1.5); only(); yield* until(() => P.grounded, 1.5); yield* wait(0.3);
+      lookAt(-16, T(7) + 2.8, -5.14, 0.3); yield* wait(0.35); only('forward'); yield* until(() => p.x < -15.3, 1); yield* tap('jump', 0.06, 'forward'); yield* until(() => P.pipeClimbing, 1.5);
+      yield* up(W, T(9)); yield* round(E, 'left', -17.1);
+      yield* pipe(-3.14, T(9) + 3.2, -10); yield* up(S, T(10));
+      // Along under the blind bay, and straight up its rails.
+      look(S, 0.3, 0.3); yield* wait(0.3); only('forward'); yield* until(() => p.z < -14.9, 1.5); only(); look(W, 0.75, 0.3); yield* wait(0.4);
+      for (const y of [2.45, 4.65, 6.85, 8.8]) { yield* tap('jump', 0.06, 'forward'); yield* until(() => P.grounded && p.y > T(10) + y - 0.1, 2.5); only(); yield* wait(0.22); }
+      only('forward'); yield* wait(0.3); only(); look(E, -0.25, 0.8); yield* wait(1.8);
     },
     *steel() {
       place(-2, 0, 13.6, N, 0); yield* wait(0.5);
