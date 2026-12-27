@@ -73,6 +73,12 @@ const flasherSmg = bullets({
   requires: e => canFire(e) && withinFootRange(e, 36),
 });
 
+/** The medic's: enough to be left alone with. */
+const medicSmg = bullets({
+  name: 'medicSmg', range: [1, 44], ...G.medic, miss: 1.25, sound: 'enemy_smg', pitch: 1.04, muzzle: 'enemy', moveMul: 0.75, token: 'ranged',
+  requires: e => canFire(e) && withinFootRange(e, 32),
+});
+
 /** Takes a round from his magazine. False: nothing left, nothing leaves the gun. */
 function spend(e: Enemy, w: AiWorld, first: boolean): boolean {
   const s = soldierOf(e);
@@ -392,6 +398,7 @@ const OWN: Partial<Record<VariantId, readonly AttackDef[]>> = {
   heavyGrenadier: [heavyTube, buttStroke],
   smokeMan: [smokeTube, smokeLive, buttStroke],
   flasher: [flasherSmg, buttStroke, flashTube],
+  combatMedic: [medicSmg, buttStroke],
 };
 
 const lists = new Map<VariantId, AttackDef[]>();

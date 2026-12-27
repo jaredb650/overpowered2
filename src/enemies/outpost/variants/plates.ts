@@ -10,6 +10,7 @@ import { CARRIER, HELMET } from '../../wounds/armour';
 const BLUE: PlatePaint = { body: 0x3c4a5c, rib: 0x27313f, edge: 0x5b6d82, bolt: 0x9aa4ae, stripe: 0x22d6c4 };
 const IRON: PlatePaint = { body: 0x4a4238, rib: 0x3b352e, edge: 0x6b6154, bolt: 0xa09a90, stripe: 0xffb020 };
 const RED: PlatePaint = { body: 0x4a2420, rib: 0x24262a, edge: 0x6c4a44, bolt: 0x9aa2aa, stripe: 0xc02a18 };
+const PALE: PlatePaint = { body: 0xb4b7b4, rib: 0x6d7276, edge: 0xd6d8d4, bolt: 0x9aa4ae, stripe: 0x1fae86 };
 const GREEN: PlatePaint = { body: 0x394a42, rib: 0x2a3128, edge: 0x5f7368, bolt: 0x8f9a92, stripe: 0x10ffb0 };
 
 /** `size` and `offset` are the piece's own, for the shards it breaks into. */
@@ -81,6 +82,7 @@ export const VARIANT_PLATES: Partial<Record<VariantId, readonly PlateSpec[]>> = 
     piece('flashRig', B.chest, ['chest'], 0.22, GREEN, [0.3, 0.26, 0.06], [0, 0.06, 0.16], { facing: 'front', cookOff: 'flash' }),
     helmet('flashHelmet', GREEN),
   ],
+  combatMedic: [helmet('medicHelmet', PALE)],
 };
 
 /** A rifleman's: the carrier every soldier wears, and whichever helmet he drew. The carrier comes first, as in `INFANTRY_KIT`. */

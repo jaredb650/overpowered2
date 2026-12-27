@@ -804,7 +804,7 @@ export class EndlessWarWaves implements WaveSystem {
     }
 
     const base = spawnOverride ?? spawns[Math.floor(Math.random() * spawns.length)]!;
-    const squad = this.o.muster(ids.length, new THREE.Vector3(base[0], 0, base[2]));
+    const squad = this.o.muster(ids.length, new THREE.Vector3(base[0], 0, base[2]), ids);
     for (let i = 0; i < ids.length; i++) {
       this.o.enlistInto(squad, ids[i]!, new THREE.Vector3(base[0] + rand(-5, 5), 0, base[2] + rand(-5, 5)));
     }

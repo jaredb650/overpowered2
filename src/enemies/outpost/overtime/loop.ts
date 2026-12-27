@@ -593,7 +593,7 @@ export class OvertimeLoop {
     const id: EnemyId = a.sq.members[st.seat]!;
     if (st.seat === 0) {
       // A later stage's own entrance (`place` with a point), or a gate out of sight.
-      o.formSquad(a.sq.members.length, st.chosen ? st.at : undefined);
+      o.formSquad(a.sq.members.length, st.chosen ? st.at : undefined, a.sq.members);
       const os = o.squads[o.squads.length - 1]!;
       this.bind(os, a);
       o.commander.units.onSquadFormed(a.sq.plan ? a.index : -1);

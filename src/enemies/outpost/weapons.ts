@@ -14,6 +14,7 @@ import type { Enemy } from '../Enemy';
 import type { AiWorld } from '../aiWorld';
 import { aimRound, interceptPoint, missRadius } from './aim';
 import { AIM_BY_STATE } from './morale';
+import { wardCast } from './ward';
 import { calm, soldierOf, type Soldier } from './soldier';
 
 /** Metres of scatter per metre of range when firing on a position, not a target. */
@@ -226,9 +227,10 @@ export const backup = soldierGun({
   sound: 'enemy_pistol', muzzle: 'enemy', moveMul: 0.5, token: null, requires: canFireSidearm,
 });
 
-const carbine = soldierGun({
-  name: 'carbine', range: [2, 36], shots: 2, gap: 0.15, damage: 7, speed: 74, windup: 0.36, cooldown: [1, 1.8], miss: 1.1,
-  sound: 'enemy_rifle', pitch: 1.09, muzzle: 'enemy', moveMul: 0.6, token: 'ranged',
+/** The Warden's projector turned on the player: one slow bright bolt at a time. */
+const wardBolt = soldierGun({
+  name: 'wardBolt', range: [2, 40], shots: 1, gap: 0.1, damage: 12, speed: 46, windup: 0.5, cooldown: [1.7, 2.6], miss: 1.1,
+  sound: 'enemy_pistol', pitch: 0.6, muzzle: 'plasma', moveMul: 0.6, token: 'ranged',
 });
 
 /** Pump, pause, boom. Close in it is the worst thing in the building, and the pause is the only way out of it. */
@@ -479,7 +481,7 @@ const LOADOUT: Partial<Record<EnemyId, readonly AttackDef[]>> = {
   rocketeer: [rocketShot],
   sniper: [marksmanShot],
   riot: [sidearm, shieldBash],
-  warden: [carbine, buttStroke],
+  warden: [wardCast, wardBolt, buttStroke],
 };
 
 /** One shared list per type: attacks hold no per-enemy state. */

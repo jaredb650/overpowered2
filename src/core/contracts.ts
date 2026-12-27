@@ -667,6 +667,8 @@ export interface CharacterInstance {
   tearHead?(bone: number, point: THREE.Vector3, headRadius: number): boolean;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
+  /** Undoes one: a splint. */
+  mendFracture?(boneIndex: number): void;
   isFractured(boneIndex: number): boolean;
   /** What a world-space copy of this body should be drawn with. */
   readonly skinMaterial: THREE.Material;

@@ -48,7 +48,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   /** Blind fear: a dazed man can still run, beg and give up. */
   panic: ['panic', 'flee', 'surrender', 'refused', 'waitUp', 'keepUp', 'refuseBack', 'steadyReply', 'fireBeg', 'fireRefuse', 'throwAngry'],
   grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck', 'otTroopDown', 'otTroopDownAnswer', 'otTroopBurst', 'otPlatoonLeaderDown', EXEC_WITNESS],
-  hands: ['reloading', 'covering', 'rocketOut', 'tubeOut', 'smokeOut', 'cannonOut', 'runnerGo', 'doubleGo', 'set', 'dry', 'backUp', 'spareMag'],
+  hands: ['reloading', 'covering', 'rocketOut', 'tubeOut', 'smokeOut', 'cannonOut', 'runnerGo', 'doubleGo', 'patchGo', 'patchDone', 'tieOff', 'medicLost', 'wardUp', 'wardGone', 'set', 'dry', 'backUp', 'spareMag'],
   /** The call for a grenade leaving his hand: whoever really throws one says so, dazed or shaken too (outpost/weapons.ts). */
   throw: ['frag'],
   /** The flashbang's call: one-armed too (there is no one-handed variant of it). */

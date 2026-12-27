@@ -102,6 +102,58 @@ const additive = (color: THREE.ColorRepresentation, opacity: number): THREE.Mesh
     color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
   });
 
+/**
+ * The Warden's bubble: a ball of six-sided panes (twelve have five) with thin lit frames and gaps between them, a projected field and
+ * not a wire cage. One mesh: every pane is a lit frame round a faint face, bright and dim on its vertices.
+ */
+export function wardShell(detail = 2): THREE.BufferGeometry {
+  const ico = new THREE.IcosahedronGeometry(1, detail);
+  const at = ico.getAttribute('position');
+  // The panes are the ball's own points turned inside out: each point is a pane, and the faces round it are its corners.
+  const panes = new Map<string, { centre: THREE.Vector3; corners: THREE.Vector3[] }>();
+  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+  for (let i = 0; i < at.count; i += 3) {
+    for (let k = 0; k < 3; k++) p[k]!.fromBufferAttribute(at, i + k);
+    const corner = new THREE.Vector3().add(p[0]).add(p[1]).add(p[2]).normalize();
+    for (const c of p) {
+      const key = `${c.x.toFixed(3)},${c.y.toFixed(3)},${c.z.toFixed(3)}`;
+      let pane = panes.get(key);
+      if (!pane) panes.set(key, (pane = { centre: c.clone().normalize(), corners: [] }));
+      pane.corners.push(corner);
+    }
+  }
+  const pos: number[] = [], col: number[] = [];
+  const u = new THREE.Vector3(), v = new THREE.Vector3(), q = new THREE.Vector3();
+  let n = 0;
+  for (const { centre, corners } of panes.values()) {
+    u.subVectors(corners[0]!, centre).addScaledVector(centre, -u.dot(centre)).normalize();
+    v.crossVectors(centre, u);
+    corners.sort((x, y) => Math.atan2(q.subVectors(x, centre).dot(v), q.dot(u)) - Math.atan2(q.subVectors(y, centre).dot(v), q.dot(u)));
+    // No two panes quite alike, so the ball shimmers as it turns.
+    const face = 0.05 + 0.09 * (((n++ * 0.618) % 1));
+    const ring = (inner: number, outer: number, inLight: number, outLight: number): void => {
+      for (let i = 0; i < corners.length; i++) {
+        const c0 = corners[i]!, c1 = corners[(i + 1) % corners.length]!;
+        const put = (c: THREE.Vector3, k: number, light: number): void => {
+          q.copy(centre).lerp(c, k).normalize();
+          pos.push(q.x, q.y, q.z);
+          col.push(light, light, light);
+        };
+        put(c0, inner, inLight); put(c0, outer, outLight); put(c1, outer, outLight);
+        if (inner > 0) { put(c0, inner, inLight); put(c1, outer, outLight); put(c1, inner, inLight); }
+      }
+    };
+    ring(0, 0.8, face * 0.5, face);
+    ring(0.8, 0.93, face, 1);
+  }
+  ico.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+
 export class Telegraphs {
   private lasers: Laser[] = [];
   private glints: Glint[] = [];
@@ -163,10 +215,11 @@ export class Telegraphs {
       this.lanes.push({ mesh, material, life: 0, total: 1, length: 1, width: 1 });
     }
 
-    const shell = new THREE.IcosahedronGeometry(1, 1);
+    const shell = wardShell();
     for (let i = 0; i < MAX_WARDS; i++) {
       const material = additive(new THREE.Color(1.3, 1.1, 0.55), 0.55);
-      material.wireframe = true;
+      material.vertexColors = true;
+      material.side = THREE.DoubleSide;
       const mesh = new THREE.Mesh(shell, material);
       mesh.visible = false;
       scene.add(mesh);

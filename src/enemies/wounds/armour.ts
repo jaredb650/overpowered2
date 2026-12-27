@@ -35,6 +35,7 @@ export const ARMOUR: Record<Role, readonly PlateSpec[]> = {
   marksman: [],
   shield: [HELMET],
   medic: [CARRIER],
+  ward: [],
 };
 
 /** What a plate has left when it starts to hang off him, as a share of what it started with. */

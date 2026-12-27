@@ -38,7 +38,7 @@ export type CommsKind =
   | 'set' | 'playerHit'
   | 'rocketOut' | 'gunDown' | 'hold'
   // The regular troops' subtypes (variants/): their own calls, and what the others say of them.
-  | 'tubeOut' | 'smokeOut' | 'cannonOut' | 'runnerGo' | 'doubleGo' | 'kindNear' | 'kindNearReply' | 'kindDown' | 'kindNet' | 'kindNetReply'
+  | 'tubeOut' | 'smokeOut' | 'cannonOut' | 'runnerGo' | 'doubleGo' | 'patchGo' | 'patchDone' | 'tieOff' | 'medicLost' | 'wardUp' | 'wardGone' | 'kindNear' | 'kindNearReply' | 'kindDown' | 'kindNet' | 'kindNetReply'
   | 'contactReport' | 'copy' | 'status' | 'squadWiped' | 'sayAgain' | 'radioCheck' | 'radioLost' | 'radioGrab'
   | 'flee' | 'holdout' | 'fakeOut' | 'revenge' | 'taunt'
   // A cornered man with his pistol at his own head (flight.ts `selfFrame`): his personality's own words, said over anything.

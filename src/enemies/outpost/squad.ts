@@ -17,13 +17,13 @@
  * A squad says what it is doing, out loud, because a player gives credit only for what he hears announced.
  */
 import * as THREE from 'three';
-import type { KillEvent } from '../../core/gameplay';
+import type { EnemyId, KillEvent } from '../../core/gameplay';
 import { FIRE } from './fireFear';
 import { lerp, rand, wrapAngle } from '../../core/math';
 import type { Squad } from '../director';
 import type { CoverSpot, SpotQuery, SpotReading } from './cover';
 import type { EliteTeam } from './elite/module';
-import { MAX_SQUAD, SUCCESSION, type Role } from './doctrine';
+import { MAX_SQUAD, NEVER_LEADS, SUCCESSION, type Role } from './doctrine';
 import { FEAR, RAPID_SECONDS, RAPID_SHARE } from './morale';
 import type { Outpost } from './index';
 import {
@@ -32,7 +32,7 @@ import {
 } from './planner';
 import { TACTICS } from './overtime/plan';
 import type { PlatoonOrder, PrecomputedExit, PrecomputedRoom } from './platoon';
-import type { Rank } from './rank';
+import { RANKS, type Rank } from './rank';
 import { Route } from './routes';
 import { soldierOf, type Grenade, type Soldier, type Urgency } from './soldier';
 import { snapDead } from './comms';
@@ -199,6 +199,11 @@ export class OutpostSquad implements Squad {
   bearing = 0;
   readonly members: Soldier[] = [];
   leader: Soldier | null = null;
+  /** Who was sent, in the order they come, when whoever sent them said (variants/roster.ts); and how many have come so far. */
+  roster: readonly EnemyId[] | null = null;
+  arrived = 0;
+  /** A machine gun is owed to this squad: its Brute has a cannon, or it came with no Brute at all. */
+  owedGunner = false;
   mode: SquadMode = 'advance';
   /** Men it set out with. */
   strength = 0;
@@ -323,7 +328,7 @@ export class OutpostSquad implements Squad {
     while (this.members.some(m => m !== s && m.seat === s.seat)) s.seat++;
     s.silent = this.lying;
     this.strength = Math.max(this.strength, this.members.length);
-    if (!this.leader || this.outranks(s.role, this.leader.role)) this.leader = s;
+    if (this.mayLead(s) && (!this.leader || this.outranks(s.role, this.leader.role))) this.leader = s;
     this.pair(s);
     // His voice, once and for life: the next one from his buddy's, or dealt in turn from a place that moves with the squad's id
     // (so a leader is not always the same voice, and a squad of three still meets the fourth voice elsewhere), so a squad sounds
@@ -369,6 +374,11 @@ export class OutpostSquad implements Squad {
     return n;
   }
 
+  /** An Elite team's lead is its own business (elite/). */
+  private mayLead(s: Soldier): boolean {
+    return !NEVER_LEADS.has(s.e.id);
+  }
+
   private outranks(a: Role, b: Role): boolean {
     return SUCCESSION.indexOf(a) < SUCCESSION.indexOf(b);
   }
@@ -387,10 +397,16 @@ export class OutpostSquad implements Squad {
     let best = Infinity;
     for (const m of this.members) {
       const rank = SUCCESSION.indexOf(m.role);
-      if (m.fighting && rank < best) {
+      if (m.fighting && this.mayLead(m) && rank < best) {
         best = rank;
         this.leader = m;
       }
+    }
+    // A squad of conscripts has nobody better: the man who takes it over is made up on the spot. No conscript leads.
+    const lead = this.leader as Soldier | null;
+    if (lead?.rank === 'conscript') {
+      lead.rank = 'regular';
+      lead.rankDef = RANKS.regular;
     }
   }
 
@@ -420,15 +436,15 @@ export class OutpostSquad implements Squad {
       // How he died, if a man saw it (squad chatter 2, part D: "Where's his head?"); otherwise a body taken apart is said as one.
       if (!cut && !o.comms.talk?.witness.grief(kill, dead, voice)) o.comms.say('manDown', voice, dead, { flags: { brutal: kill.gibbed || kill.headshot || kill.severedCount > 0 } });
       // The squad's anchor: losing him is said, and the men hear it (chatter/listeners.ts).
-      if (dead?.variant) {
-        // One of the subtypes: what he was is what they say, and losing a gun still pins them for a beat (chatter/listeners.ts).
+      // Whoever carried the machine gun, a Brute or a trooper: "Gun's down!". A Cannon Brute was never the gunner, and he and the
+      // other subtypes are called by what they were.
+      if (dead?.variant && dead.role !== 'machinegun') {
         const uid = voice.e.uid;
         const fallen = snapDead(dead, voice);
-        const flags = { [KIND_FACT[dead.variant.id].him]: true, baseOfFire: dead.role === 'machinegun' };
+        const flags = { [KIND_FACT[dead.variant.id].him]: true };
         o.comms.after(1.5, () => {
           if (voice.e.uid === uid && voice.squad === this && voice.fighting && voice.e.alive) o.comms.say('kindDown', voice, fallen, { flags });
         });
-        if (dead.role === 'machinegun') this.hold(2);
       } else if (dead?.role === 'machinegun') {
         const uid = voice.e.uid;
         const fallen = snapDead(dead, voice);

@@ -5,10 +5,13 @@
  *       view: front, three, rthree, side, back    &pose=aim|low|run|stand    &labels=0    &gap=1.5    &fov=24
  *   &who=trooper|gunner|brute|rocketeer            a whole family, the ordinary man first
  *   &rank=conscript|regular|veteran  &helmet=0  &roll=0.3     one rank for everybody
+ *   &bandage=1 every wrap a medic has (or a mask of them)  &stumps=forearmL,shinR  those cut and tied off (characters/bandages.ts)
  *   &men=rifleman:conscript:0:0.2,rifleman:veteran:1:0        id:rank:helmet:roll[:lead], man by man
  *   &close=1  heads and shoulders
  *   &sil=1    black shapes on white, for the outline at range        &far=30    metres to the camera
  */
+import { dress, stumpBones, TIED, WRAPPABLE } from '../characters/bandages';
+import { limbFitFor, placeLimbStump } from '../gore/stumps/limbs';
 import * as THREE from 'three';
 import { createRenderSystem, type Renderer } from '../render';
 import { makeCtx, runLoop } from './harness';
@@ -61,6 +64,7 @@ export default async function variants(params: URLSearchParams): Promise<void> {
   const gap = Number(params.get('gap') ?? 1.55);
   const pose = params.get('pose') ?? 'aim';
   const black = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
+  const place = { fit: limbFitFor, place: placeLimbStump, patch: <T extends THREE.MeshStandardMaterial>(m: T): T => render.materials.patch(m) };
   const men: { c: Character; anim: HumanoidAnimator; loco: LocomotionInput & { aiming?: boolean } }[] = [];
   const labels: { at: THREE.Vector3; el: HTMLDivElement }[] = [];
   for (const [i, man] of cast.entries()) {
@@ -73,6 +77,14 @@ export default async function variants(params: URLSearchParams): Promise<void> {
     if (sil) c.root.traverse(m => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).material = black; });
     const anim = c.anim as unknown as HumanoidAnimator;
     anim.treadmill = true;
+    if (params.has('bandage')) dress(c, params.get('bandage') === '1' ? WRAPPABLE : Number(params.get('bandage')), [], place);
+    if (params.has('stumps')) {
+      const cuts = params.get('stumps')!.split(',');
+      const top = (r: string): number => c.rig.bones.findIndex(b => b.severable && b.region === r);
+      render.scene.updateMatrixWorld(true);
+      for (const r of cuts) c.spawnSevered(top(r));
+      dress(c, TIED, stumpBones(new Set(cuts)), place);
+    }
     men.push({ c, anim, loco: { speed: pose === 'run' ? 4.6 : 0, moveX: 0, moveZ: 1, aimYaw: 0, aimPitch: 0, grounded: true, aiming: pose === 'aim' } });
     if (params.get('labels') !== '0') {
       const el = document.createElement('div');

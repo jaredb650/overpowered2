@@ -33,6 +33,7 @@ import {
   FLASH_EVERY, FLASH_REST, issuedPlates, KIND_FACT, LOB_EVERY, PLAIN, seatShare, sheetFor, SITS, SMOKE_EVERY, SPECIAL_IDS, squadMost, VARIANT_SHEETS, type BaseId, type SpecialId,
   type VariantSheet,
 } from './plan';
+import { cannonFits, wantsGunner, type Coming } from './roster';
 import { trooperHelmet, VARIANT_PLATES, WALL } from './plates';
 import { canLob, crowded, variantAttacks } from './weapons';
 
@@ -41,9 +42,9 @@ const MODES: ReadonlySet<ContractId> = new Set<ContractId>(['outpost', 'rooftop'
 
 /** What a man's rank and issue look like, as one byte: rank, helmet, carrier. Crosses to co-op guests with his subtype. */
 const LOOKS: readonly RankLook[] = ['conscript', 'regular', 'veteran'];
-export interface Issue { rank: RankLook; helmet: boolean; carrier: boolean }
-export const packIssue = (i: Issue): number => LOOKS.indexOf(i.rank) | (i.helmet ? 4 : 0) | (i.carrier ? 8 : 0);
-export const readIssue = (n: number): Issue => ({ rank: LOOKS[Math.min(n & 3, 2)]!, helmet: (n & 4) !== 0, carrier: (n & 8) !== 0 });
+export interface Issue { rank: RankLook; helmet: boolean; carrier: boolean; lead?: boolean }
+export const packIssue = (i: Issue): number => LOOKS.indexOf(i.rank) | (i.helmet ? 4 : 0) | (i.carrier ? 8 : 0) | (i.lead ? 16 : 0);
+export const readIssue = (n: number): Issue => ({ rank: LOOKS[Math.min(n & 3, 2)]!, helmet: (n & 4) !== 0, carrier: (n & 8) !== 0, lead: (n & 16) !== 0 });
 const lookOf = (rank: Rank): RankLook => (rank === 'conscript' ? 'conscript' : rank === 'regular' ? 'regular' : 'veteran');
 
 /** His own roll, 0..1, the same on every screen: which shell, cap or bare head. */
@@ -146,7 +147,7 @@ export function platesFor(id: VariantId, issue: Issue, uid: number): readonly Pl
   }
   const out: PlateSpec[] = [];
   if (issue.carrier) out.push(CARRIER);
-  if (issue.helmet) out.push(trooperHelmet(id === 'rifleman' ? rankLook(id, issue.rank, true, rollOf(uid)).head! : 'gunnerHelmet'));
+  if (issue.helmet) out.push(trooperHelmet(id === 'rifleman' ? rankLook(id, issue.rank, true, rollOf(uid), issue.lead).head! : 'gunnerHelmet'));
   return out;
 }
 
@@ -158,7 +159,7 @@ const _kits = new Map<string, readonly PlateSpec[]>();
  */
 export function putTogether(e: Enemy, id: VariantId, issue: Issue, ctx: Ctx, manager: Pick<EnemyManager, 'fitPlates'>): boolean {
   const lib = wardrobe(ctx);
-  const look = rankLook(id, issue.rank, issue.helmet, rollOf(e.uid));
+  const look = rankLook(id, issue.rank, issue.helmet, rollOf(e.uid), issue.lead);
   const v = VARIANTS[id];
   const worn = [...v.worn, ...look.extra];
   const need = [look.body, v.gun, look.head, v.onGun, ...worn.map(w => w.model)].filter((m): m is string => !!m);
@@ -194,6 +195,9 @@ const CROSSING: ReadonlySet<string> = new Set(['flank', 'rush', 'cutOff', 'breac
 const OWN_PATIENCE = 3;
 const TICK = 0.2;
 const TALK_TICK = 7;
+
+/** Somebody in it carries a machine gun: a Brute with one, or a trooper. */
+const hasGunner = (squad: OutpostSquad): boolean => squad.members.some(m => m.role === 'machinegun');
 
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
@@ -261,16 +265,27 @@ export class Variants {
       this.forced = null;
       return variantReady(ctx, id) ? id : null;
     }
-    if (!this.on || this.plain > 0 || squad.directed || squad.eliteTeam) return null;
+    // Defense drives every squad it has itself (contracts/defense/director.ts): there `directed` says nothing about who they are.
+    if (!this.on || this.plain > 0 || (squad.directed && ACTIVE.def.id !== 'defense') || squad.eliteTeam) return null;
     const own = PLAIN[base];
     const seat = this.o.overtimeActive ? this.o.waves.overtimeLoop.seatOf(squad) : squad.members.length === 0 ? 'leader' : 'member';
     // A troop's seat, the platoon's, or a man of no arrival: somebody else is about to dress him.
     if (seat !== 'member' && seat !== 'leader' && seat !== 'radio') return null;
-    if (seat !== 'member') return own;
     const round = this.o.round;
     const size = Math.max(squad.size, squad.members.length + 1);
+    const coming = this.coming(squad, size);
+    if (squad.arrived === 0) squad.owedGunner = wantsGunner(coming, round, roll);
+    if (base === 'trooper') {
+      // He takes the squad over as he joins it (squad.ts `join`): the team lead, and nobody else.
+      if (seat === 'leader' || !squad.leader || squad.leader.role !== 'rifle') return own;
+      const medic = squad.members.some(m => m.role === 'medic');
+      // Overtime's radio is the first rifleman's: he keeps it if another trooper is coming to be the medic.
+      if (!medic && variantReady(ctx, 'combatMedic') && (seat === 'member' || coming.troopers === 0)) return 'combatMedic';
+      if (seat !== 'member') return own;
+      if (squad.owedGunner && !hasGunner(squad) && variantReady(ctx, 'machineGunner')) return 'machineGunner';
+    } else if (seat !== 'member') return own;
     let have = 0;
-    for (const m of squad.members) if (m.variant) have++;
+    for (const m of squad.members) if (m.variant && m.role !== 'medic') have++;
     if (have >= squadMost(size)) return own;
     // Most of a squad is troopers, so each of their seats is less likely to be somebody else than the one heavy's is.
     if (roll() >= seatShare(round) * (base === 'trooper' ? 0.62 : base === 'rocketeer' ? 1.25 : 1)) return own;
@@ -279,7 +294,8 @@ export class Variants {
     const open: [SpecialId, number][] = [];
     for (const id of SPECIAL_IDS) {
       const sheet = VARIANT_SHEETS[id];
-      if (sheet.base !== base || sheet.from > round || squad.members.some(m => m.variant === sheet)) continue;
+      if (sheet.base !== base || sheet.weight === 0 || sheet.from > round || squad.members.some(m => m.variant === sheet)) continue;
+      if (id === 'cannonBrute' && !cannonFits(coming, hasGunner(squad), squad.members.some(m => m.role === 'medic'))) continue;
       if (this.alive(id) >= sheet.alive[cap]! || !variantReady(ctx, id)) continue;
       // The round he may first come, he usually does: a new man is met, not stumbled on three rounds later.
       const weight = sheet.weight * (sheet.from === round ? 2.5 : 1);
@@ -289,9 +305,21 @@ export class Variants {
     let r = roll() * total;
     for (const [id, weight] of open) {
       r -= weight;
-      if (r <= 0) return id;
+      if (r > 0) continue;
+      // The squad's drills are built round a gun, and a cannon is not one: a Machine Gunner is owed, in the next seat that can be his.
+      if (id === 'cannonBrute' && !hasGunner(squad)) squad.owedGunner = true;
+      return id;
     }
     return own;
+  }
+
+  /** What is still to come of this squad after the man now arriving. */
+  private coming(squad: OutpostSquad, size: number): Coming {
+    const list = squad.roster;
+    if (!list) return { troopers: 0, brute: squad.members.some(m => m.e.id === 'brute'), size };
+    let troopers = 0;
+    for (let i = squad.arrived + 1; i < list.length; i++) if (list[i] === 'trooper') troopers++;
+    return { troopers, brute: list.includes('brute'), size: list.length };
   }
 
   /** Before he joins his squad: his role decides his team, his kit his ranges and magazines. */
@@ -319,7 +347,7 @@ export class Variants {
     const rank = lookOf(s.rank);
     // Only a veteran shotgunner shows it; the other three ordinary heads are how their families are told apart.
     if (!s.variant && id !== 'rifleman' && !(id === 'pump' && rank === 'veteran')) return false;
-    const issue: Issue = { rank, ...issuedPlates(s.variant ? 'regular' : rank, luck, Math.random()) };
+    const issue: Issue = { rank, ...issuedPlates(s.variant ? 'regular' : rank, luck, Math.random()), lead: id === 'rifleman' && s.isLeader };
     if (s.variant?.issue === 'full') issue.helmet = true;
     if (!putTogether(e, id, issue, this.o.w.ctx, this.o.manager)) {
       // A model went missing between the pick and here: he is an ordinary man after all.

@@ -16,7 +16,7 @@
 import { ALLY_SOURCE } from '../../allies/data';
 import * as THREE from 'three';
 import { HumanoidBone as B, type GoreRegion } from '../../characters/rig';
-import type { DamageInfo, DamageType } from '../../core/contracts';
+import type { Ctx, DamageInfo, DamageType } from '../../core/contracts';
 import { chance, clamp, pick, rand } from '../../core/math';
 import { FACTIONS } from '../../contracts/data';
 import { ACTIVE } from '../../contracts/select';
@@ -36,6 +36,9 @@ import { bursts, RINGING, SIDEARM_MAG, WoundTuning as T, ZONES, type Condition, 
 import { Sidearms } from './sidearm';
 import { dripTrail } from './trail';
 import { DevFlags } from '../../core/devflags';
+import { dress, stumpBones, TIED, wrapFor, type StumpPlace } from '../../characters/bandages';
+import { limbFitFor, placeLimbStump } from '../../gore/stumps/limbs';
+import { groanEvery } from '../outpost/medic';
 import { legsDecide } from '../reactions';
 import { SHAMBLE_SPEED, SURVIVOR_CRAWLS } from '../slowBurn';
 import { resolveZone, type ZoneHit } from './zones';
@@ -546,11 +549,81 @@ export class WoundSystem {
     return d === this.final;
   }
 
-  /** Back on his feet, with a medic's work on him. Only ever called on a man who can stand. */
+  /** Puts a dressing on every wound that has been seen to, and a tie on his stumps if they have been. Co-op guests are sent the mask. */
+  bandage(s: Soldier): void {
+    const { e, injuries: b } = s;
+    let mask = e.bandages;
+    for (let i = 0; i < b.count; i++) {
+      const w = b.wounds[i]!;
+      if (w.dressed || w.treated) mask |= wrapFor(w.zone, w.side);
+    }
+    if (b.tied && e.char.severed.size > 0) mask |= TIED;
+    if (mask === e.bandages && !(mask & TIED)) return;
+    e.bandages = mask;
+    showBandages(e, this.w.ctx);
+  }
+
+  /** A stump tied off, or a broken back made comfortable: he bleeds no more, and he is never getting up. */
+  tieOff(s: Soldier): void {
+    const { e, injuries: b } = s;
+    b.dressAll();
+    b.tied = b.stabilised = true;
+    b.bleedsOutAt = b.mortalUntil = b.dyingFrom = Infinity;
+    b.lastStand = 'none';
+    b.nextScream = this.w.now + groanEvery();
+    if (s.weapon !== 'none') this.o.dropWeapon(s, false);
+    this.w.ctx.gore.stopBleed?.(e.char);
+    this.w.ctx.gore.clutchWound?.(e.char, null);
+    this.bandage(s);
+    this.syncBody(s, b);
+  }
+
+  /** The Combat Medic has finished with him (outpost/medic.ts): bandaged, his arms and legs answering, and back in the fight. `share` of his health. */
+  mend(s: Soldier, share: number): void {
+    const { e, injuries: b } = s;
+    const floored = b.floored;
+    b.mend();
+    // A leg that gave way is a leg again; one that is gone is not, and he does not come here (`beyondHelp`).
+    b.legGone = false;
+    for (const bone of [B.upperArmL, B.upperArmR]) if (!(bone === B.upperArmL ? b.armL : b.armR)) e.char.mendFracture?.(bone);
+    this.w.ctx.gore.stopBleed?.(e.char);
+    this.w.ctx.gore.clutchWound?.(e.char, null);
+    this.bandage(s);
+    b.condition = 'wounded';
+    b.bleedsOutAt = Infinity;
+    e.health = Math.max(e.health, e.maxHealth * share);
+    this.manager.model.updateMaim(e);
+    if (floored) {
+      b.floored = false;
+      this.o.setDowned(e, false);
+      this.manager.model.updateMaim(e);
+      this.manager.model.standUp(e);
+    }
+    pose(e, terrified(s) ? 'panicRun' : 'stand');
+    this.syncBody(s, b);
+    this.announce(e, 'wounded');
+    // The medic puts his own gun back in his hands, if there are two of them to hold it.
+    const able = !b.armless && (!s.def.twoHanded || (!b.armL && !b.armR && !b.handL && !b.handR));
+    if (able && s.weapon !== 'primary' && !e.burnSurvivor) {
+      this.sidearms.holster(e);
+      s.weapon = 'none';
+      this.o.reclaimWeapon(s);
+      s.reloadUntil = this.w.now + SIDEARM_DRAW;
+    } else this.rearm(s, b);
+  }
+
+  /** Too far gone: he goes under the medic's hands. */
+  lose(s: Soldier): void {
+    this.finish(s, s.injuries);
+  }
+
+  /** Back on his feet, with a squadmate's work on him. Only ever called on a man who can stand. */
   revive(s: Soldier, health: number): void {
     const e = s.e;
     const b = s.injuries;
     b.dressAll();
+    b.tied = true;
+    this.bandage(s);
     this.w.ctx.gore.stopBleed?.(e.char);
     this.w.ctx.gore.clutchWound?.(e.char, null);
     if (!b.canStand) {
@@ -618,6 +691,12 @@ export class WoundSystem {
   private tickStanding(s: Soldier, b: Injuries, now: number): void {
     const e = s.e;
     if (b.condition === 'mortal') {
+      if (b.inHands(now)) {
+        // Hands on him: the clock stops, as it does for a man on the floor.
+        b.mortalUntil += this.w.ctx.time.dt;
+        b.mortalFrom += this.w.ctx.time.dt;
+        return;
+      }
       if (now >= b.mortalUntil && !(e.burnCollapseAt > 0)) {
         this.endMortal(s, b);
         return;
@@ -670,7 +749,7 @@ export class WoundSystem {
 
   private tickFloored(s: Soldier, b: Injuries, now: number): void {
     const e = s.e;
-    const treating = s.rescuer?.aidStage === 'treat';
+    const treating = s.rescuer?.aidStage === 'treat' || b.inHands(now);
     // Hands on him: the clock stops, because that is what the hands are for.
     if (treating) b.bleedsOutAt += this.w.ctx.time.dt;
     if (now >= b.bleedsOutAt) {
@@ -679,12 +758,12 @@ export class WoundSystem {
     }
     if (e.downed || e.fallIn > 0) return;
     pose(e, 'downed');
-    if (b.bleedsOutAt - now > 1.2) crawlOn(s, b, this.w, this.o);
+    if (b.bleedsOutAt - now > 1.2 && s.evacuee === 0) crawlOn(s, b, this.w, this.o);
     else {
       e.mode = 'hold';
       e.face = 'lock';
     }
-    if (b.lastStand === 'sidearm' && s.weapon === 'none' && !s.spentSidearm && !b.armless && e.hasLos && e.dist < LAST_STAND_RANGE) {
+    if (b.lastStand === 'sidearm' && !b.inHands(now) && s.weapon === 'none' && !s.spentSidearm && !b.armless && e.hasLos && e.dist < LAST_STAND_RANGE) {
       this.drawSidearm(s, b);
       this.o.comms.say('lastStand', s);
     }
@@ -761,7 +840,13 @@ export class WoundSystem {
   private voice(s: Soldier, b: Injuries, now: number): void {
     const e = s.e;
     const every = b.floored ? b.screams || FLOORED_SCREAM : b.screams;
-    if (b.mute || every === 0 || now < b.nextScream) return;
+    if (b.mute || every === 0 || now < b.nextScream || b.inHands(now)) return;
+    // Seen to and out of it: a groan now and then, that frightens nobody and brings nobody.
+    if (s.evacuee > 0) {
+      b.nextScream = now + groanEvery();
+      shout(e, this.w, 'vox_pain', 0.35);
+      return;
+    }
     b.nextScream = now + every * rand(0.8, 1.3);
     if (b.floored && e.dist < BEG_RANGE && e.hasLos) {
       this.o.comms.say('beg', s);
@@ -780,8 +865,8 @@ export class WoundSystem {
     const e = s.e;
     const pace = b.floored ? 1 : b.speed * (b.condition === 'mortal' ? 1 - 0.45 * b.mortalProgress(this.w.now) : 1);
     e.speedMul = s.baseSpeed * pace;
-    const stumps = e.char.severed.size > 0 ? this.stumpBleed(e) : 0;
-    e.bleed = b.floored || b.condition === 'mortal' ? 0 : (b.bleed + stumps) * e.maxHealth;
+    const stumps = e.char.severed.size > 0 && !b.tied ? this.stumpBleed(e) : 0;
+    e.bleed = b.floored || b.condition === 'mortal' || b.inHands(this.w.now) ? 0 : (b.bleed + stumps) * e.maxHealth;
     // A body gore has alive goes on as weak as he is.
     if (e.downed || legsDecide(e)) this.w.ctx.gore.setStrength(e.char, this.manager.model.strengthOf(e));
   }
@@ -801,6 +886,11 @@ export class WoundSystem {
     const s = soldierOf(e);
     if (!s) return;
     const b = s.injuries;
+    b.tied = false;
+    if (region === 'armL' || region === 'forearmL') b.goneArmL = true;
+    else if (region === 'armR' || region === 'forearmR') b.goneArmR = true;
+    else if (region === 'handL') b.goneHandL = true;
+    else if (region === 'handR') b.goneHandR = true;
     if (b.condition === 'healthy') {
       b.condition = 'wounded';
       this.announce(e, 'wounded');
@@ -815,6 +905,14 @@ export class WoundSystem {
     }
   }
 }
+
+/** Whatever `Enemy.bandages` says he wears, on his body: the host's own word, or on a guest what the host sent. */
+export function showBandages(e: Enemy, ctx: Ctx): void {
+  STUMPS.patch ??= m => ctx.render?.materials?.patch?.(m) ?? m;
+  dress(e.char, e.bandages, e.bandages & TIED ? stumpBones(e.char.severed) : NO_STUMPS, STUMPS);
+}
+const NO_STUMPS: readonly number[] = [];
+const STUMPS: StumpPlace = { fit: limbFitFor, place: placeLimbStump };
 
 /** Where a wound with no bone of its own goes. Blasts have no struck bone. */
 const BONE_FOR: Record<ZoneId, (side: 1 | -1 | 0) => number> = {

@@ -1772,7 +1772,11 @@ export class EnemyManager implements EnemySystem {
     }
     e.center.copy(e.position);
     e.center.y += e.maim.legs === 0 ? e.def.chest * 0.4 : e.def.chest;
-    if (e.ward > 0) this.telegraphs.placeWard(e.wardVisual, e.center, e.def.radius + 0.9, e.ward / 70);
+    if (e.ward > 0) {
+      // A co-op guest is told only that he has one (net/world/hits.ts): it is drawn here for them, and put away below.
+      if (e.wardVisual < 0) e.wardVisual = this.telegraphs.acquireWard();
+      this.telegraphs.placeWard(e.wardVisual, e.center, e.def.radius + 0.9, e.ward / 70);
+    } else if (e.wardVisual >= 0) this.dropWard(e);
   }
 
   /** `aiming`, `feet` and `eye` are the player's unless a co-op guest's copy says who it is after (`placeReplica`). */
@@ -2429,19 +2433,25 @@ export class EnemyManager implements EnemySystem {
         if (o.wardBy === e) given++;
         continue;
       }
-      const visual = this.telegraphs.acquireWard();
-      if (visual < 0) break;
-      o.ward = hp;
-      o.wardBy = e;
-      o.wardVisual = visual;
+      if (!this.wardOne(o, e, hp, e.id === 'howler')) break;
       given++;
-      this.ctx.fx.ring(o.center, UP, 0xffe9a0, 1.4);
       if (e.id === 'howler') renewed = true;
-      else this.ctx.audio.play('warden_shield_up', { position: o.center });
     }
     // One pulse at the caster, even when it shields four bodies. Sustaining an existing ward is silent.
     if (renewed) shout(e, this.w, 'sump_howler_ward', 1);
     _gridScratch.length = 0;
+  }
+
+  /** One bubble round `o`, from `by`. False when no more can be drawn. */
+  wardOne(o: Enemy, by: Enemy, hp: number, quiet = false): boolean {
+    const visual = this.telegraphs.acquireWard();
+    if (visual < 0) return false;
+    o.ward = hp;
+    o.wardBy = by;
+    o.wardVisual = visual;
+    this.ctx.fx.ring(o.center, UP, 0xffe9a0, 1.4);
+    if (!quiet) this.ctx.audio.play('warden_shield_up', { position: o.center });
+    return true;
   }
 
   dropWard(e: Enemy): void {

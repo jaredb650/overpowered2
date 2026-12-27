@@ -1586,6 +1586,14 @@ export class Character implements CharacterInstance {
     return true;
   }
 
+  /** A medic's splint (outpost/medic.ts): the limb answers again, and its skin loses the kink. */
+  mendFracture(bone: number): void {
+    if (!this.isFractured(bone)) return;
+    this.data[this.extras + EXTRA_INFO * 4 + 2] -= 2 ** bone;
+    this.skeletonDirty = true;
+    this.breaks.mend(bone);
+  }
+
   isFractured(bone: number): boolean {
     return (this.data[this.extras + EXTRA_INFO * 4 + 2]! / 2 ** bone) % 2 >= 1;
   }

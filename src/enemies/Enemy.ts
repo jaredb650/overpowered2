@@ -359,6 +359,8 @@ export class Enemy implements EnemyInstance {
   /** Which subtype he is, as a place in `VARIANT_IDS` plus one (0: an ordinary man, untouched), and how he was issued (outpost/variants). */
   variantCode = 0;
   variantLook = 0;
+  /** The dressings on him, a bit a bone (characters/bandages.ts). Crosses to co-op guests. */
+  bandages = 0;
   /** Share of a flash's daze he takes (shuttered visors, outpost/elite/survivalAdapt.ts). */
   flashScale = 1;
 
@@ -479,6 +481,6 @@ export class Enemy implements EnemyInstance {
     this.eliteBody = null;
     this.burnRules = null;
     this.flashScale = 1;
-    this.variantCode = this.variantLook = 0;
+    this.variantCode = this.variantLook = this.bandages = 0;
   }
 }

@@ -27,6 +27,8 @@ export interface VariantSheet {
   readonly counter: string;
   readonly role: Role;
   readonly kit: RoleDef;
+  /** Changes a magazine the way this role does, when his gun is not his role's. */
+  readonly reloads?: Role;
   /** Shares of his base man's health, walking speed and turning speed. */
   readonly health: number;
   readonly speed: number;
@@ -100,7 +102,8 @@ export const VARIANT_SHEETS: Readonly<Record<SpecialId, VariantSheet>> = {
   cannonBrute: {
     id: 'cannonBrute', base: 'brute', name: 'Cannon Brute', lab: 'Cannon Brute',
     does: 'Three slow exploding shells, one after another', counter: 'Keep moving sideways. The rack on his back goes up if you hit it',
-    role: 'machinegun', kit: kit('machinegun', { near: 16, far: 40, mag: 9, mags: 5, reload: 4.4 }),
+    // Not the squad's gunner: his is an explosive weapon, and losing him is not losing the gun (roster.ts brings one with him).
+    role: 'rocket', reloads: 'machinegun', kit: kit('machinegun', { near: 16, far: 40, mag: 9, mags: 5, reload: 4.4 }),
     health: 1, speed: 0.9, turn: 0.85, score: 300, grenades: 0, flashes: 0, issue: 'full', from: 6, weight: 0.8, alive: [1, 2],
     tank: { radius: 5, damage: 150, onDeath: 0.2 },
   },
@@ -123,6 +126,13 @@ export const VARIANT_SHEETS: Readonly<Record<SpecialId, VariantSheet>> = {
     role: 'rifle', kit: kit('rifle', { near: 8, far: 22, mag: 24, mags: 6, reload: 2 }),
     health: 1, speed: 1.08, turn: 1.1, score: 175, grenades: 0, flashes: 6, issue: 'full', from: 4, weight: 1, alive: [1, 2], tank: null,
   },
+  combatMedic: {
+    id: 'combatMedic', base: 'trooper', name: 'Combat Medic', lab: 'Combat Medic',
+    does: 'Gets his squad back on its feet: bandages, tourniquets, and a fast drag to cover', counter: 'Kill him first, or the man under his hands',
+    // One a squad, given by the squad and not by the dice (index.ts `pick`): weight 0 keeps him out of the draw.
+    role: 'medic', reloads: 'rifle', kit: kit('medic', { near: 11, far: 24, mag: 26, mags: 5, reload: 1.9, morale: 135, firesOnTheMove: true }),
+    health: 1.1, speed: 1.14, turn: 1.2, score: 200, grenades: 0, flashes: 0, issue: 'full', from: 1, weight: 0, alive: [99, 99], tank: null,
+  },
 };
 
 export const SPECIAL_IDS = Object.keys(VARIANT_SHEETS) as SpecialId[];
@@ -141,6 +151,7 @@ export const VARIANT_GUNS = {
   heavyRifle: { shots: 2, gap: 0.17, damage: 16, speed: 104, windup: 0.38, cooldown: [1.1, 1.7] },
   belt: { shots: 14, gap: 0.085, damage: 4.2, speed: 96, windup: 0.42, cooldown: [0.7, 1.3] },
   runner: { shots: 7, gap: 0.066, damage: 3.6, speed: 82, windup: 0.2, cooldown: [0.5, 0.95] },
+  medic: { shots: 5, gap: 0.08, damage: 3.4, speed: 82, windup: 0.3, cooldown: [1.1, 1.8] },
   flasher: { shots: 6, gap: 0.075, damage: 3.4, speed: 82, windup: 0.26, cooldown: [0.7, 1.25] },
   double: { shots: 2, gap: 0.3, pellets: 8, damage: 5.5, speed: 78, windup: 0.34, cooldown: [0.5, 0.8], spread: [0.068, 0.046], range: 10 },
   slug: { damage: 27, speed: 112, windup: 0.58, cooldown: [1.5, 2.2] },

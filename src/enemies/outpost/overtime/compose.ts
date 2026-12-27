@@ -9,6 +9,7 @@
  * retired (the anti-air team, snipers, the crossfire lane, hiders). Those teams take their posts by walking, so they come in by
  * gate, and they are counted inside the round's men. No burner: the Flame Trooper is the Overtime flamer.
  */
+import { arrange } from '../variants/roster';
 import type { EnemyId } from '../../../core/gameplay';
 import type { AdaptationId, TrickId } from '../../commander/adaptations';
 import { plansFor, type SquadPlan } from '../../commander/director';
@@ -113,7 +114,8 @@ export function buildSquad(size: number, round: number, roll: () => number): Ene
     // Seat order: a rifle at the front leads, so extra rifles go behind the first man and heavies at the back.
     out.push(id);
   }
-  return out;
+  // A lead and a medic in every squad; the round's men are counted, so seats change hands and none is added (variants/roster.ts).
+  return arrange(out, round, size, roll, true);
 }
 
 /** Shotgun pairs: what the Commander's men learned of a player who closes in (`refit` without the burner). */

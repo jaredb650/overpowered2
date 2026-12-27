@@ -78,6 +78,8 @@ import { dropGrenade, soldierAttacks } from './weapons';
 import { OutpostWaves } from './waves';
 import { WoundSystem } from '../wounds';
 import { ARMOUR, endlessPlateCount, INFANTRY_KIT } from '../wounds/armour';
+import { Medics } from './medic';
+import { Wards } from './ward';
 import { Variants } from './variants';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
@@ -251,6 +253,10 @@ export class Outpost {
   private armourRoll: number | null = null;
   /** The regular troops' subtypes and how each rank is dressed (variants/). */
   readonly variants = new Variants(this);
+  /** The Combat Medics' rounds (medic.ts). */
+  readonly medics = new Medics(this);
+  /** The Wardens' bubbles (ward.ts). */
+  readonly wards = new Wards(this);
   /** A mission's rank for every squad formed from here on. Null rolls one from the threat level. */
   private fixedGrade: Rank | null = null;
   private readonly dropped: DroppedWeapons;
@@ -654,6 +660,8 @@ export class Outpost {
     this.platoon.reset();
     this.elite.reset();
     this.variants.reset();
+    this.medics.reset();
+    this.wards.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -727,7 +735,9 @@ export class Outpost {
 
   /** Enemies still in the fight. */
   get hostile(): number {
-    return this.manager.alive.length - this.prisoners;
+    let out = 0;
+    for (const s of this.soldiers) if (s.evacuee > 0 && s.e.alive) out++;
+    return this.manager.alive.length - this.prisoners - out;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -742,10 +752,11 @@ export class Outpost {
   }
 
   /** Opens a new squad at a gate of its own, out of the player's sight and a walk away. A mission names the spot with `at`. */
-  formSquad(size: number, at?: THREE.Vector3): void {
+  formSquad(size: number, at?: THREE.Vector3, roster?: readonly EnemyId[]): void {
     const name = CALLSIGNS[this.squadSerial % CALLSIGNS.length]!;
     const squad = new OutpostSquad(++this.squadSerial, name, this);
     squad.size = size;
+    squad.roster = roster ?? null;
     squad.grade = this.fixedGrade ?? this.gradeRoll?.() ?? rollGrade(this.level);
     squad.thinkAt = this.w.now + 1.5;
     this.squads.push(squad);
@@ -799,9 +810,9 @@ export class Outpost {
   }
 
   /** A squad whose men arrive a few at a time, out of the back of something. Nobody else's spawns can fall into it. */
-  muster(size: number, at: THREE.Vector3): OutpostSquad {
+  muster(size: number, at: THREE.Vector3, roster?: readonly EnemyId[]): OutpostSquad {
     const waiting = this.forming;
-    this.formSquad(size, at);
+    this.formSquad(size, at, roster);
     const squad = this.forming!;
     this.forming = waiting;
     return squad;
@@ -853,6 +864,7 @@ export class Outpost {
     }
     // Who he really is: one of the subtypes built on his type, or himself (variants/). Before he joins, since his role picks his team.
     const variant = elite || this.guest() ? null : this.variants.pick(e, squad);
+    squad.arrived++;
     if (variant) this.variants.enroll(s, variant);
     squad.join(s);
     e.squad = squad;
@@ -889,7 +901,7 @@ export class Outpost {
 
   /** What he is. The leader stands a step above his squad, and nobody is handed a belt on his first day. */
   private commission(s: Soldier, squad: OutpostSquad): void {
-    const leads = squad.members.length === 1;
+    const leads = squad.leader === s;
     const base = s.def.base ? atLeastRegular(squad.grade) : squad.grade;
     s.rank = leads ? promoted(base) : base;
     s.rankDef = RANKS[s.rank];
@@ -1042,6 +1054,10 @@ export class Outpost {
     }
     this.manager.focus(null);
     if (now >= this.moraleAt) this.tickMorale(now);
+    if (!this.guest()) {
+      this.medics.update(now);
+      this.wards.update(now);
+    }
     if (now >= this.aidAt) this.assignAid(now);
     if (!this.guest()) this.fireDrill?.update(now);
     if (now >= this.crossfireAt) this.spreadSectors(now);
@@ -1219,7 +1235,9 @@ export class Outpost {
 
   order(s: Soldier, dest: THREE.Vector3, spot: CoverSpot | null, urgency: Urgency, delay: number, priority = 0, lockSec = 0): void {
     // Dazed by a blast, he does not know he was told anything.
-    if (s.injuries.concussed(this.w.now) || s.downed || this.fireDrill?.busy(s) || (s.patient && priority < 2)) return;
+    if (s.injuries.concussed(this.w.now) || s.downed || this.fireDrill?.busy(s) || (s.patient && (priority < 2 || s.role === 'medic'))) return;
+    // A medic is with him or coming to him: he stays where he can be found.
+    if (s.rescuer?.role === 'medic' && priority < 2) return;
     if (this.w.now < s.orderLockUntil && priority < s.orderPriority) return;
     if (s.patient) {
       // An emergency move takes priority over the rescue and releases the casualty for another rescuer.
@@ -1916,6 +1934,8 @@ export class Outpost {
   collapse(s: Soldier, fate: 'surrender' | 'flee'): void {
     // An Elite gives up only as the abandoned last man of a wave, and never runs (elite/index.ts `watchAlone`).
     if (s.elite && (!s.elite.abandoned || fate !== 'surrender')) return;
+    // Not while he has a man under his hands: afterwards, perhaps.
+    if (s.role === 'medic' && s.patient) return;
     if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || (!this.commanderDisabled && !s.elite && this.commander.feign(s))) return;
     const { w } = this;
     const e = s.e;
@@ -2290,6 +2310,7 @@ export class Outpost {
     for (const hurt of this.soldiers) {
       if (!hurt.downed || hurt.rescuer || hurt.injuries.stabilised) continue;
       if (this.elite.claimCasualty(hurt, now)) continue;
+      if (this.medics.willCome(hurt, now)) continue;
       if (this.playerDistance(hurt.e.position) < AID_DANGER) continue;
       if (pRoom && pRoom.isIndoorRoom && pRoom.bounds.containsPoint(hurt.e.position)) continue;
       // A man calling out is heard further than a man lying quiet, and that is the whole of the bait.
@@ -2298,9 +2319,8 @@ export class Outpost {
       let bestD = reach * reach;
       for (const s of this.soldiers) {
         if (!this.canHelp(s)) continue;
-        // A medic comes from further away than anybody else.
-        // So does his buddy: he heard his name.
-        const d = s.e.position.distanceToSquared(hurt.e.position) * (s.role === 'medic' || s === hurt.buddy ? 0.25 : 1);
+        // His buddy comes from further away than anybody else: he heard his name.
+        const d = s.e.position.distanceToSquared(hurt.e.position) * (s === hurt.buddy ? 0.25 : 1);
         if (d < bestD) {
           bestD = d;
           best = s;
@@ -2320,7 +2340,7 @@ export class Outpost {
 
   private canHelp(s: Soldier): boolean {
     // Elites rescue their own their own way (elite/survivalRescue.ts) and never run out for anybody else.
-    return !s.elite && !this.fireDrill?.busy(s) && s.e.burning <= 0 && !s.e.burnSurvivor && s.fighting && !s.silent && !s.patient && !s.scramble && !s.throwKind && s.e.maim.arms > 0 && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
+    return !s.elite && s.role !== 'medic' && !this.fireDrill?.busy(s) && s.e.burning <= 0 && !s.e.burnSurvivor && s.fighting && !s.silent && !s.patient && !s.scramble && !s.throwKind && s.e.maim.arms > 0 && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
   }
 
   /** Nobody lets him go in alone. Which is how one man left alive brings a squad out of cover. Returns the first escort sent. */

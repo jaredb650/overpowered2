@@ -15,6 +15,7 @@
  * own events, moves.ts everything else (the record's coarse animation bits are carried but no longer played). A killed uid is remembered (`dead`, bounded) so a late chunk never
  * brings it back, and something meant for an enemy not yet seen can wait for it (`whenSeen`).
  */
+import { showBandages } from '../../enemies/wounds';
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import type { DamageInfo } from '../../core/contracts';
@@ -290,6 +291,11 @@ export class Replicas implements WorldModule {
         enemy.maxHealth = e.maxHealth;
         // One of the subtypes, or a man dressed for his rank: he is put together before his plates are read (outpost/variants).
         if (e.variant) (manager as { outpost?: { variants?: { adopt(enemy: Enemy, code: number, look: number): void } } | null }).outpost?.variants?.adopt(enemy, e.variant, e.look);
+        // What a medic has put on him, and on his stumps once this screen has cut them too.
+        if (e.bandages && (e.bandages !== enemy.bandages || e.severed)) {
+          enemy.bandages = e.bandages;
+          showBandages(enemy, this.w.ctx);
+        }
         if (e.plates && enemy.plates.length === 0) manager.fitPlates(enemy, [HELMET]);
         enemy.armor = e.armor;
         for (let index = 0; index < enemy.plates.length; index++) {
@@ -542,7 +548,7 @@ export class Replicas implements WorldModule {
       // A new enemy goes to everyone on its first two ticks, wherever it is, so it appears on time.
       if (!held && !dueOn(enemy.uid, tick, tier, guest.farEvery) && tick > sent.first + 1) continue;
       this.fill(e, enemy, sentTier, tick <= sent.fullUntil || keyOn(enemy.uid, tick), sent.target);
-      if (open && !writer.fits(e.full, e.plates, e.variant)) { this.flush(id, guest); open = false; }
+      if (open && !writer.fits(e.full, e.plates, e.variant, e.bandages)) { this.flush(id, guest); open = false; }
       if (!open) { writer.begin(0, now, tick, waves.wave, waves.phase, waves.nextWaveIn, alive.length, tickMs); open = true; }
       writer.add(e);
     }
@@ -581,7 +587,7 @@ export class Replicas implements WorldModule {
     for (let index = 0; index < enemy.plates.length; index++) if (enemy.plates[index]!.hp > 0) plates |= 1 << index;
     for (let index = 0; index < REGIONS.length; index++) if (enemy.char.severed.has(REGIONS[index]!)) severed |= 1 << index;
     e.plates = plates; e.severed = severed;
-    e.variant = enemy.variantCode; e.look = enemy.variantLook;
+    e.variant = enemy.variantCode; e.look = enemy.variantLook; e.bandages = enemy.bandages;
   }
 
   /** Host, twice a second: per-enemy state of enemies no longer alive is dropped, here and in the modules that asked. */
