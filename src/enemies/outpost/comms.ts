@@ -634,7 +634,8 @@ export class Comms {
       } else if (now - p.wanted > STALE || gone) {
         this.trace?.(p.reply ? 'answerDrop' : 'waitDrop', p.kind, now - p.wanted > STALE ? 'stale' : 'gone', 0);
         continue;
-      } else if (p.reply && p.s.spokeAt > p.queued) {
+      } else if (p.reply && p.s.spokeAt > p.queued && p.kind !== 'fixAck') {
+        // (A radio man answers Command whatever else he has said meanwhile: a leader in a fight has always just said something.)
         this.trace?.('answerDrop', p.kind, 'spokeSince', 0);
         continue;
       }
