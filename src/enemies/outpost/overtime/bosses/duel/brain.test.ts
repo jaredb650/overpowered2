@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Fencer, type Orders, type Sense } from './brain';
-import { actOf, ACTS, BLOWS, BODY, DUEL_EVERY, DUEL_FROM, duelAt, DUELISTS, EYE, GUARD, SHEETS, type ActName, type DuelistId, type Strike } from './numbers';
+import { actOf, ACTS, BLOWS, BODY, DUEL_EVERY, DUEL_FROM, duelAt, DUELISTS, EYE, GUARD, LEAD, SHEETS, type ActName, type DuelistId, type Strike } from './numbers';
 import { CLIPS } from './clips';
 import { BladeGuard } from '../../../../../weapons/melee/bladeGuard';
 
@@ -33,8 +33,8 @@ describe('the tables', () => {
         const length = clip!.keys[clip!.keys.length - 1]!.t, a = actOf(id, name);
         if (!clip!.loop) expect(a.free, `${id} ${name}`).toBeLessThanOrEqual(length + 1e-6);
         for (const s of a.strikes) expect(s.at, `${id} ${name}`).toBeLessThan(a.link ?? a.free);
-        // Whatever he does, the player has time to see it: nothing lands sooner than a parry's window.
-        for (const s of a.strikes) expect(s.at, `${id} ${name}`).toBeGreaterThanOrEqual(0.28);
+        // Whatever he does, the player has time to see it: nothing lands sooner than the warning needs.
+        for (const s of a.strikes) expect(s.at, `${id} ${name}`).toBeGreaterThanOrEqual(LEAD);
       }
     }
   });
@@ -57,7 +57,7 @@ describe('the tables', () => {
 });
 
 describe('parrying him', () => {
-  it('staggers him, and four or five in a row put the samurai on his knees; the knight takes one or two more', () => {
+  it('staggers him every time, and six to nine alone put the samurai on his knees, fewer with cuts between; the knight takes more', () => {
     const count = (id: DuelistId): number => {
       let parries = 0;
       const { f, heard } = fencer(id, 3, (me, s) => { parries++; me.met('parry', BLOWS[s.blow]); });
@@ -72,10 +72,24 @@ describe('parrying him', () => {
       return parries;
     };
     const r = count('retainer'), k = count('incumbent');
-    expect(r).toBeGreaterThanOrEqual(3);
-    expect(r).toBeLessThanOrEqual(5);
+    expect(r).toBeGreaterThanOrEqual(5);
+    expect(r).toBeLessThanOrEqual(9);
     expect(k).toBeGreaterThanOrEqual(r);
-    expect(k).toBeLessThanOrEqual(7);
+    expect(k).toBeLessThanOrEqual(11);
+  });
+
+  it('leaves him open long enough to be seen, reached and cut', () => {
+    for (const id of DUELISTS) {
+      const { f, heard } = fencer(id);
+      f.state = 'stalk';
+      f.met('parry', BLOWS.duel_retainer_cut);
+      expect(heard.played.at(-1)).toBe('reel');
+      let open = 0;
+      for (; f.open && open < 5; open += 1 / 60) f.step(1 / 60, near());
+      expect(open, id).toBeGreaterThan(1.4);
+      const clip = CLIPS[BODY[id]].reel!;
+      expect(clip.keys.at(-1)!.t, id).toBeGreaterThanOrEqual(SHEETS[id].reel);
+    }
   });
 
   it('breaks him outright when he is nearly dead', () => {
@@ -158,7 +172,8 @@ describe('swinging at him', () => {
     const { f, heard } = fencer('retainer');
     f.state = 'stalk';
     f.riposte();
-    run(f, 0.4, near());
+    run(f, LEAD + 0.03, near());
+    expect(heard.tells).toEqual([false]);
     expect(heard.strikes.map(s => s.blow)).toEqual(['duel_retainer_cut']);
   });
 });
@@ -260,6 +275,45 @@ describe('what he does', () => {
     expect(hk.played.filter(c => c === 'charge').length + hk.launched.length).toBeGreaterThan(1);
   });
 
+  it('the warning comes the same time before every blow, so it is learnt once', () => {
+    for (const id of DUELISTS) {
+      const { f, heard } = fencer(id, 23);
+      f.state = 'stalk';
+      f.second = true;
+      const leads: number[] = [];
+      let toldAt = 0;
+      for (let t = 0; t < 90; t += 1 / 120) {
+        const n = heard.strikes.length, told = heard.tells.length;
+        f.step(1 / 120, near());
+        if (heard.tells.length > told) toldAt = t;
+        if (heard.strikes.length > n) leads.push(t - toldAt);
+      }
+      expect(leads.length, id).toBeGreaterThan(20);
+      for (const l of leads) expect(Math.abs(l - LEAD), id).toBeLessThan(0.02);
+    }
+  });
+
+  it('and before the dash out of the sheath, however long he waits over it', () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const { f, heard } = fencer('retainer', seed);
+      f.state = 'stalk';
+      let told = 0, dashed = 0;
+      const drawing = (): boolean => f.state === 'draw';
+      for (let t = 0; t < 12 && !dashed; t += 1 / 120) {
+        const n = heard.tells.length;
+        f.step(1 / 120, near({ dist: 9, gun: true }));
+        if (drawing() && heard.tells.length > n) told = t;
+        if (heard.dashes) dashed = t;
+      }
+      if (!dashed) continue;
+      seen++;
+      expect(dashed - told).toBeGreaterThan(LEAD - 0.1);
+      expect(dashed - told).toBeLessThan(LEAD);
+    }
+    expect(seen).toBeGreaterThan(10);
+  });
+
   it('shows red before every blow a guard will not hold', () => {
     for (const id of DUELISTS) {
       const { f, heard } = fencer(id, 11);
@@ -333,6 +387,38 @@ describe("the player's guard", () => {
     expect(g.strain).toBeLessThan(strain);
     for (let i = 0; i < 600; i++) g.tick(1 / 60);
     expect(g.strain).toBe(0);
+  });
+
+  it('a press is good for a moment, a held button for no longer, and mashing for less and less', () => {
+    const g = new BladeGuard();
+    expect(g.turning).toBe(false);
+    /** Seconds one press is good for. */
+    const good = (): number => { g.press(); let s = 0; while (g.turning) { g.tick(1 / 240); s += 1 / 240; } return s; };
+    const first = good();
+    expect(first).toBeCloseTo(GUARD.parry, 1);
+    const second = good();
+    expect(second).toBeLessThan(first * 0.6);
+    expect(good()).toBeLessThan(second * 0.7);
+    for (let i = 0; i < 120; i++) g.tick(1 / 120);
+    expect(good()).toBeCloseTo(first, 1);
+    // Hammered, it is open for a third of the time at best.
+    let open = 0, n = 0;
+    for (let i = 0; i < 240 * 6; i++) {
+      if (i % 38 === 0) g.press();
+      g.tick(1 / 240);
+      if (i > 240) { n++; if (g.turning) open++; expect(g.composed).toBe(false); }
+    }
+    expect(open / n).toBeLessThan(0.34);
+    for (let i = 0; i < 120; i++) g.tick(1 / 120);
+    // One that turned something leaves the next one whole.
+    g.press();
+    g.take(BLOWS.duel_retainer_cut, true);
+    for (let i = 0; i < 40; i++) g.tick(1 / 120);
+    expect(good()).toBeCloseTo(first, 1);
+    // And with the guard knocked down there is none.
+    g.take(BLOWS.duel_incumbent_over, false);
+    g.press();
+    expect(g.turning).toBe(false);
   });
 
   it('a greatsword stands more than a katana', () => {

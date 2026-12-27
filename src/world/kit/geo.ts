@@ -351,6 +351,28 @@ export class Geo {
     b.ni = j + 3;
   }
 
+  /**
+   * An indexed surface with its own normals and colours (0 to 1), in world space, for land that must shade smoothly.
+   * It goes whole into the chunk under (cx, cz), so cut a big sheet into pieces before calling.
+   */
+  patch(cx: number, cz: number, points: readonly number[], normals: readonly number[], colors: readonly number[], indices: readonly number[]): void {
+    const b = this.bucket(cx, cz), base = b.nv, n = points.length / 3;
+    b.reserve(n, indices.length);
+    for (let i = 0; i < n; i++) {
+      const x = points[i * 3]!, z = points[i * 3 + 2]!, at = base + i;
+      b.p[at * 3] = x; b.p[at * 3 + 1] = points[i * 3 + 1]!; b.p[at * 3 + 2] = z;
+      b.uv[at * 2] = x; b.uv[at * 2 + 1] = z;
+      for (let c = 0; c < 3; c++) {
+        b.n[at * 3 + c] = normals[i * 3 + c]!;
+        b.c[at * 4 + c] = Math.max(0, Math.min(255, colors[i * 3 + c]! * 255));
+      }
+      b.c[at * 4 + 3] = 255;
+    }
+    b.nv = base + n;
+    for (let i = 0; i < indices.length; i++) b.idx[b.ni + i] = base + indices[i]!;
+    b.ni += indices.length;
+  }
+
   /** Tessellated parallelogram, normal U x V. Fine vertices are what carry baked AO and dirt on big surfaces. */
   grid(
     ox: number, oy: number, oz: number, ux: number, uy: number, uz: number, vx: number, vy: number, vz: number,

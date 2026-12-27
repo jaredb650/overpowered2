@@ -44,7 +44,7 @@ function badge(g: Geo, radius: number, y: number): void {
 }
 
 /** Rolled lips, reinforcing hoops, faded cream band and two recessed bungs. */
-function drum(g: Geo, r: number, h: number): void {
+export function drum(g: Geo, r: number, h: number): void {
   const y = h * 0.5, seg = 16;
   g.tint(...RED).cyl(0, -y, 0, 0, y - 0.025, 0, r, r, seg);
   for (const fraction of [-0.95, -0.43, 0.43, 0.95]) {
@@ -110,7 +110,7 @@ function volatile(g: Geo, n: Part): void {
 
 /** Alternating courses of pinched canvas sacks. A seam runs across each
  * bag's widest part and every other course wraps around the end of the row. */
-function bags(g: Geo, w: number, h: number, d: number): void {
+export function bags(g: Geo, w: number, h: number, d: number): void {
   const turn = d > w, length = Math.max(w, d), depth = Math.min(w, d);
   g.push(0, 0, 0, turn ? Math.PI / 2 : 0);
   const rows = Math.max(2, Math.round(h / 0.135)), rise = h / rows;

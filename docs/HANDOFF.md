@@ -5,6 +5,11 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Five jobs pushed together (2026-12-27, second batch), none played by the owner in this form:** the readable parry on the two swordsmen
+  (`docs/notes/duelists.md`), the Harrow kits' second pass (`docs/notes/weapons.md`), the shop pod kiosk, the Desert Raid overhaul of the 22nd
+  (`docs/campaign/desert-raid-3.md`) and the performance fixes of the 22nd (mission lights that are never hidden, settled rubble drawn together:
+  `docs/notes/render.md`, `docs/notes/world.md`). A framed building (the Office) keeps its own shared meshes and is left out of the rubble pages.
+
 - **Soldier AI 2 (2026-12-27): pushed on the 27th, on alone and in co-op, not yet played by the owner.** Human soldiers fight from cover and
   remember what failed, squads work in pairs from round 5, men haul up, slap and talk round friends who are losing their nerve, a rifleman takes up a
   dead machine gunner's gun, the last few of a wave stand or charge instead of hiding, a spotter drone finds you instead of Command, and sixteen

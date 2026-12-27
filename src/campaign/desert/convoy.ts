@@ -3,36 +3,44 @@
  * and Saltblood Bandit Vehicles (Motorcycles & Armed Scrap Technicals) for Mission 5: DESERT RAID.
  *
  * The player NEVER drives. Allies steer the 3-truck column along `CONVOY_PATHS`:
- *   - Section 1 (`startApproach`): Dawn dune run from z = +222 -> +84; raises `dr:approach_done`.
- *   - Section 2 (`startWallLoop`): Slow broadside shooting-gallery loop along Surplus's outer wall;
- *     raises `dr:wall_loop_ready` after the first pass or heavy wall/bandit damage, looping until dismount.
- *   - Section 3 (`dismountAtGate`): Parks all 3 trucks at the breached Main Gate (z ≈ 74) and releases
- *     the player cleanly on foot at `(0, 0, 68)` facing north (yaw = 0).
- *   - Section 8 (`arriveForExfil` -> `startExfilChase`): Sweeps into the Plane forecourt (z = -206) with pulsing
- *     `[E] Board Exfil Truck` prompt (auto-boards <= 4.5 m or E), optionally displaying zip-tied Hadrek Quist
- *     in the middle truck bed, raises `dr:exfil_boarded`, then rockets south along the eastern bypass road while
- *     pursuing Saltblood bikes & technicals attack; raises `dr:exfil_clear` once clear of the outer wall (z >= 108).
- *   - Ending (`enterEndingCruise`): Cleanly hands camera ownership to the ending cutscene, hides turret HUD,
- *     and keeps all 3 trucks cruising smoothly south along the desert approach road (capped at z = 185).
+ *   - Section 1 (`stageApproach` under the film, then `startApproach`): the dawn run from z = 400, under the Needle's Eye and over the
+ *     dunes to the wall. `APPROACH_EVENTS` brings the raiders in by where the column is; raises `dr:approach_done`.
+ *   - Section 2 (`startWallLoop`): the broadside pass along Surplus's outer wall, faster as the script calls `surge`. Raises
+ *     `dr:wall_loop_ready` and `dr:wall_shredded`, looping until dismount.
+ *   - Section 3 (`dismountAtGate`): parks all 3 trucks at the breached Main Gate (z = 74) and puts the player on foot at (0, 0, 68).
+ *   - Section 8 (`arriveForExfil` -> `startExfilChase`): the trucks come for him, he boards, and `CHASE_ROUTE` takes them down the
+ *     bypass, through the Warren, out of the gate and round the dunes with raiders on the tailgate and then the Brine Hauler
+ *     (`hauler.ts`), to the Needle's Eye. Raises `dr:hauler_out`, `dr:hauler_needle`, `dr:hauler_dead`, `dr:exfil_clear`.
+ *   - Ending (`enterEndingCruise`): the column stops on a crest above the town, then rolls for home. The film owns the camera.
+ *
+ * Everything on wheels stands on `groundY` through `ride.ts`. On the open road raiders are held in the road's own terms, so many metres
+ * along it and so many to its right, which is what keeps them with the column and out of the canyon walls.
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type ExplosionKind, type LoopHandle, type PlayerDamage, type SeatView } from '../../core/contracts';
 import { isGuest } from '../../core/coop';
-import type { EnemyInstance, ExplosionSpec, MissileTarget } from '../../core/gameplay';
+import type { EnemyInstance, ExplosionSpec, MissileTarget, SeatPanel } from '../../core/gameplay';
 import { clamp, damp, dampAngle, lerp, rand, randomInCone, wrapAngle } from '../../core/math';
 import type { ExtraTarget, VehicleSystem } from '../../enemies/vehicles';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
+import type { OvertimeBossHud } from '../../ui/state';
 import { div, Label, span } from '../../ui/dom';
 import { Heat } from '../../vehicles/emplacement';
 import { Gun, type GunSpec } from '../../vehicles/guns';
 import { HYBRID_HMG_AGL } from '../../vehicles/drive/guns';
 import { buildVehicleModel } from '../../vehicles/drive/models';
 import { animateRider, setRiderAccent, type RiderRig } from '../../vehicles/drive/riders';
+import { getVehicleMaterials } from '../../vehicles/drive/textures';
 import { EXPLOSIONS } from '../../weapons/data';
-import { CARGO_PLANE, CONVOY_PATHS, DESERT_Z, SIDE_GATES, type Pt3 } from '../../world/map/desert/plan';
+import { groundY } from '../../world/map/desert/land';
+import { APPROACH_POSTS, CARGO_PLANE, CONVOY_PATHS, DESERT_Z, SIDE_GATES, type Pt3 } from '../../world/map/desert/plan';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
+import { BrineHauler, type HaulerPart, type Quarry } from './hauler';
+import { Prisoner, PRISONER_SEAT } from './prisoner';
+import { GroundRide, RIDE_BIKE, RIDE_QUAD, RIDE_TRUCK, lyingHeight, rayGround, sandNormal, settlePitch } from './ride';
+import { chaseRoom, CHASE_ROUTE, columnSpread, needleRoom, steerClear } from './route';
 import type { ConvoyController } from './types';
 
 // -------------------------------------------------------------------------------------------------
@@ -41,6 +49,7 @@ import type { ConvoyController } from './types';
 
 export type ConvoyPhase =
   | 'idle'
+  | 'staging'
   | 'approach'
   | 'wallLoop'
   | 'parkedGate'
@@ -52,6 +61,11 @@ export type ConvoyPhase =
 export type BanditVehicleKind = 'bike' | 'quad' | 'truck';
 export type BanditHitZoneKind = 'rider' | 'gunner' | 'engine' | 'tire' | 'chassis';
 export type BanditBehavior = 'approach' | 'sideGate' | 'exfil';
+/**
+ * What a raider is doing about the column: keeping station on it, coming at it head on, leaping a dune across its bows, coming alongside
+ * with a satchel, or (a technical) shouldering it.
+ */
+export type RaiderPlan = 'station' | 'headon' | 'leap' | 'board' | 'swipe';
 
 export interface BanditHitZone {
   readonly id: string;
@@ -96,15 +110,29 @@ export interface BanditVehicle {
   smokeTimer: number;
   dustTimer: number;
   age: number;
+  readonly ride: GroundRide;
+  readonly look: string;
+  readonly wheelY: readonly number[];
+  plan: RaiderPlan;
+  planClock: number;
+  /** Metres along the road, and to its right. */
+  s: number;
+  lat: number;
+  /** Where it keeps station: metres ahead of the player's truck (behind, below 0) and to the right of the road. */
+  lead: number;
+  station: number;
 }
 
 export interface BanditWreck {
   readonly id: number;
   readonly kind: BanditVehicleKind;
   readonly root: THREE.Group;
+  /** The middle of it. */
   readonly position: THREE.Vector3;
   readonly velocity: THREE.Vector3;
   readonly angVel: THREE.Vector3;
+  readonly look: string;
+  bounces: number;
   age: number;
   maxAge: number;
   exploded: boolean;
@@ -130,7 +158,7 @@ export interface RaidTruck {
   readonly headlights: THREE.Object3D | null;
   readonly allyTurret: THREE.Object3D | null;
   readonly allyMuzzleOffset: THREE.Vector3;
-  readonly quistMesh: THREE.Group | null;
+  readonly inTheWay: readonly THREE.Object3D[];
   readonly position: THREE.Vector3;
   readonly offset: readonly [number, number, number];
   yaw: number;
@@ -140,24 +168,44 @@ export interface RaidTruck {
   bumpPhase: number;
   dustTimer: number;
   allyFireCooldown: number;
+  readonly ride: GroundRide;
+  readonly wheelY: readonly number[];
 }
 
 export const DESERT_CONVOY_CONSTANTS = {
-  approachSpeed: 15.2,
+  approachSpeed: 12.8,
   wallLoopSpeed: 8.0,
   exfilArriveSpeed: 13,
-  exfilSpeed: 18,
+  exfilSpeed: 17,
+  duneSpeed: 14,
+  /** The film: where the column stops to look back, the best of the crests the wall can be seen from. */
+  endingCrest: [12, 0, 173] as Pt3,
+  /** Seconds it stands there before it rolls for home. With Quist aboard, until the film has finished with his face. */
+  endingHalt: 11,
+  endingHaltQuist: 27.5,
   endingCruiseSpeed: 7.5,
-  endingCruiseMinZ: 115,
-  endingCruiseMaxZ: 185,
-  exfilClearZ: 108,
-  exfilAutoBoardRadius: 4.5,
+  endingCruiseMaxZ: 300,
+  /** Seconds between the rig's death and the end of the chase: time to look at it. */
+  exfilClearDelay: 4.6,
+  /** Raiders alive at once. */
+  maxBandits: 11,
+  maxWrecks: 12,
+  boardDamage: 34,
+  boardTell: 1.7,
+  boardGap: 5.5,
+  swipeDamage: 20,
+  /** The trucks back in along the way out, from this far up it to this: tailgates to the plane, noses to the road. */
+  exfilBackFrom: 44,
+  exfilStop: 5,
+  exfilAutoBoardRadius: 5.6,
+  boardPause: 0.7,
   exfilPromptRadius: 8.5,
   gateParkZ: 74,
   dismountPos: [0, 0, 68] as Pt3,
   leadOffset: [-11, 0, -10] as Pt3,
   rearOffset: [11, 0, 10] as Pt3,
-  quistBedLocal: [0.54, 1.58, 1.92] as Pt3,
+  /** The middle of his chest, sitting on the tailgate: what the film looks at. */
+  quistBedLocal: [PRISONER_SEAT[0], PRISONER_SEAT[1] + 0.42, PRISONER_SEAT[2]] as Pt3,
   maxHull: 500,
   phasePatchHeal: 160,
   /** Active mode 1 (.50-cal HMG, ~10.5 rps, shreds bandits, enemies & wooden walls/watchtowers). */
@@ -186,6 +234,8 @@ export const DESERT_CONVOY_CONSTANTS = {
   heatCool: 0.36,
   heatVent: 0.58,
   wallLoopReadyHits: 12,
+  /** Enough damage done to the wall, its men and its trucks for the gate to be the only thing left. */
+  wallShreddedHits: 260,
   bikeMaxHp: 75,
   quadMaxHp: 115,
   truckMaxHp: 240,
@@ -195,10 +245,58 @@ export const DESERT_CONVOY_CONSTANTS = {
 } as const;
 
 // -------------------------------------------------------------------------------------------------
+// Who comes at the column, and where
+// -------------------------------------------------------------------------------------------------
+
+/** What it drives, what it does, where it comes from (metres ahead of the column, metres right of the road), where it keeps station. */
+type RaiderRow = readonly [kind: BanditVehicleKind, plan: RaiderPlan, ahead: number, right: number, lead: number, station: number];
+
+interface RoadEvent {
+  /** The way in: the z the column has reached. The way out: how much of the road to the gate is behind it. */
+  readonly z: number;
+  readonly say?: string;
+  /** A lookout post that sees them now. */
+  readonly post?: number;
+  /** Told to the mission, for its lines. */
+  readonly signal?: string;
+  readonly raiders: readonly RaiderRow[];
+}
+
+export const APPROACH_EVENTS: readonly RoadEvent[] = [
+  { z: 397, say: "BIKES THROUGH THE NEEDLE'S EYE!", raiders: [['bike', 'headon', 78, -2.5, -13, -13], ['bike', 'headon', 86, 2.5, -15, 14]] },
+  { z: 366, raiders: [['quad', 'station', 22, -40, 17, -17], ['quad', 'station', 30, -42, 25, -21]] },
+  { z: 330, say: 'LOOKOUT POST, LEFT — THEY HAVE SEEN US!', post: 0, raiders: [['truck', 'station', 44, -38, 22, -18], ['bike', 'station', 14, 40, 16, 16]] },
+  { z: 296, say: 'RIDERS JUMPING THE DUNES — DEAD AHEAD!', raiders: [['bike', 'leap', 26, 30, 20, -17], ['bike', 'leap', 33, 34, 26, -20], ['bike', 'leap', 40, 38, 31, -15]] },
+  { z: 264, say: 'SECOND POST, RIGHT — GUN TRUCK!', post: 1, raiders: [['truck', 'station', 36, 40, 21, 19], ['quad', 'station', 24, 42, 13, 23]] },
+  { z: 230, say: 'BEHIND US TOO!', signal: 'dr:second_pack', raiders: [['truck', 'station', -38, 16, -14, 14], ['bike', 'headon', 66, -4, -12, -14], ['bike', 'headon', 72, 4, 16, 18]] },
+  { z: 204, post: 2, say: 'THIRD POST, LEFT!', raiders: [['quad', 'station', 30, -40, 20, -18], ['bike', 'leap', 30, -34, 24, 17]] },
+  { z: 174, say: 'SURPLUS IN SIGHT', signal: 'dr:town_sighted', raiders: [['truck', 'station', 36, -40, 24, -16], ['truck', 'station', 38, 40, 25, 17]] },
+  { z: 146, post: 3, say: 'LAST POST, RIGHT!', raiders: [['bike', 'station', 26, 40, 18, 15], ['bike', 'station', 20, -40, 12, -15], ['quad', 'headon', 50, 5, 10, 21]] },
+];
+
+/** The way out, as far as the gate. Past it is the rig's. */
+export const CHASE_EVENTS: readonly RoadEvent[] = [
+  { z: 0, raiders: [['bike', 'station', -22, -4, -12, -3.6], ['bike', 'station', -26, 4, -15, 3.8], ['quad', 'station', -31, 0, -20, 0]] },
+  { z: 0.16, say: 'TECHNICAL ON THE TAILGATE!', raiders: [['truck', 'station', -44, 2, -17, 1.5], ['bike', 'station', -36, -3.4, -10, -4]] },
+  { z: 0.36, say: 'BIKES COMING UP THE CANYON!', raiders: [['bike', 'headon', 74, -4.6, -11, -4.4], ['bike', 'headon', 82, 4.6, -13, 4.4]] },
+  { z: 0.5, raiders: [['quad', 'station', -40, 3, -12, 3.4], ['quad', 'station', -45, -3, -18, -3]] },
+  { z: 0.68, say: 'TWO MORE TRUCKS BEHIND — AND THEY WANT THE PAINT!', raiders: [['truck', 'swipe', -42, -2.6, -15, -3], ['truck', 'station', -50, 2.6, -20, 3], ['bike', 'station', -36, 0, -10, 4]] },
+  { z: 0.86, raiders: [['bike', 'station', -34, -3, -11, -3.8], ['quad', 'station', -38, 3, -15, 3.6]] },
+];
+
+// -------------------------------------------------------------------------------------------------
 // Scratch math objects (zero per-frame heap churn)
 // -------------------------------------------------------------------------------------------------
 
 const UP = new THREE.Vector3(0, 1, 0);
+/**
+ * Dust off the sand here is sand, not the cold grey of `fx.dust`. It is paler than the ground because `fx.smoke` takes a strong warm
+ * colour for fire. Clouds of it are over 1.2 across: a smaller puff is drawn as a ball.
+ */
+const SAND = 0xb3a48c;
+const _road = new THREE.Vector3();
+const _roadTan = new THREE.Vector3();
+const _clear = { x: 0, z: 0 };
 const _muzzle = new THREE.Vector3();
 const _bore = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -349,59 +447,6 @@ export class SplinePath {
 // Procedural Vehicle & Character Visual Builders
 // -------------------------------------------------------------------------------------------------
 
-function buildCapturedQuist(materials: ModelMaterials): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'desert.convoy.quistCaptured';
-  const b = new ModelBuilder();
-  const COAT = '#cbb992';
-  const COAT_SHADE = '#a99672';
-  const VEST = '#523e2e';
-  const SCARF = '#c82820';
-  const SKIN = '#d6aa84';
-  const HAIR = '#463f38';
-  const PANTS = '#463e36';
-  const BOOT = '#27211d';
-  const ZIP = '#f4f8fc';
-  const BENCH = '#4a4339';
-
-  // Rear cargo bench plank under Quist (facing +Z, looking aft back toward burning Surplus)
-  b.box(0.68, 0.08, 0.42, BENCH, { at: [0, 0.04, -0.02] });
-  // Seated thighs & booted shins planted forward toward the rear tailgate (+Z)
-  for (const s of [-1, 1]) {
-    b.box(0.17, 0.16, 0.48, PANTS, { at: [s * 0.14, 0.15, 0.22], rot: [-0.1, 0, 0] });
-    b.box(0.15, 0.34, 0.16, PANTS, { at: [s * 0.14, 0.02, 0.44] });
-    b.box(0.15, 0.12, 0.22, BOOT, { at: [s * 0.14, -0.08, 0.5] });
-  }
-  // Upright torso + desert duster coat tails & dark leather tactical vest
-  b.box(0.48, 0.62, 0.3, COAT, { at: [0, 0.48, -0.02], rot: [-0.06, 0, 0] });
-  b.box(0.52, 0.24, 0.34, COAT_SHADE, { at: [0, 0.18, -0.05] });
-  b.box(0.44, 0.38, 0.33, VEST, { at: [0, 0.52, -0.01], rot: [-0.06, 0, 0] });
-  // Signature crimson Saltblood scarf wrapped around neck with draped chest tail
-  b.box(0.44, 0.14, 0.34, SCARF, { at: [0, 0.78, 0.0] });
-  b.box(0.15, 0.32, 0.08, SCARF, { at: [0.1, 0.6, 0.16], rot: [0.08, 0, -0.14] });
-  // Arms pulled tightly together in front over his lap + bright white zip-tie wrist cuffs!
-  for (const s of [-1, 1]) {
-    b.box(0.13, 0.36, 0.13, COAT, { at: [s * 0.24, 0.54, 0.08], rot: [0.42, 0, -s * 0.22] });
-    b.box(0.11, 0.11, 0.26, COAT_SHADE, { at: [s * 0.12, 0.36, 0.24], rot: [0.1, -s * 0.45, 0] });
-    b.box(0.09, 0.08, 0.09, SKIN, { at: [s * 0.05, 0.35, 0.34] });
-  }
-  // Crisp white zip-ties clearly binding both wrists together (plus short tail tab)
-  b.box(0.22, 0.075, 0.085, ZIP, { at: [0, 0.36, 0.31] });
-  b.box(0.03, 0.12, 0.025, ZIP, { at: [0.06, 0.31, 0.36], rot: [0.35, 0, -0.25] });
-  // Head, weathered beard/hair & iconic amber desert dust goggles facing +Z!
-  b.solid(new THREE.SphereGeometry(0.155, 10, 8), SKIN, { at: [0, 0.96, 0.02] });
-  b.box(0.25, 0.11, 0.25, HAIR, { at: [0, 1.06, -0.01] });
-  b.box(0.19, 0.1, 0.12, HAIR, { at: [0, 0.87, 0.09] });
-  // Goggle strap + dark frames + glowing amber lenses
-  b.box(0.32, 0.06, 0.24, '#242220', { at: [0, 0.98, 0.01] });
-  for (const s of [-1, 1]) {
-    b.glow(new THREE.BoxGeometry(0.1, 0.065, 0.05), '#ffaa28', 2.4, { at: [s * 0.068, 0.98, 0.16] });
-  }
-  g.add(materials.group(b));
-  g.visible = false;
-  return g;
-}
-
 /** Distinct Saltblood warband paint palettes for enemy technicals, motos, and quads. */
 const SALTBLOOD_LIVERIES: readonly number[] = [
   0xb83428, // Saltblood crimson rust
@@ -411,43 +456,59 @@ const SALTBLOOD_LIVERIES: readonly number[] = [
   0x6b4c30, // weathered bronze-rust
 ];
 
+/** A vehicle's half width, height and length. Its middle, which a wreck turns about, is the half height over its wheels. */
+const WRECK_HALF: Record<BanditVehicleKind, { readonly x: number; readonly y: number; readonly z: number }> = {
+  bike: { x: 0.36, y: 0.62, z: 0.9 }, quad: { x: 0.6, y: 0.66, z: 0.95 }, truck: { x: 1.1, y: 1.05, z: 2.1 },
+};
+
 const _liveryTarget = new THREE.Color();
 const _vertColor = new THREE.Color();
+/** Repainted panels, one of each, shared by every vehicle that wears them. */
+const painted = new WeakMap<THREE.BufferGeometry, Map<string, THREE.BufferGeometry>>();
+
+/** Paints a driveable model's armour, and nothing else on it, in a warband's colour. Keeps the shading that is in the vertices. */
+function applyVehicleLivery(root: THREE.Object3D, materials: ModelMaterials, liveryHex: number, strength = 0.78): void {
+  const armor = getVehicleMaterials(materials).armor;
+  const key = `${liveryHex}:${strength}`;
+  root.traverse(obj => {
+    if (!(obj instanceof THREE.Mesh) || obj.material !== armor) return;
+    const source = obj.geometry as THREE.BufferGeometry;
+    if (!source.getAttribute('color')) return;
+    let coats = painted.get(source);
+    if (!coats) painted.set(source, coats = new Map());
+    let coat = coats.get(key);
+    if (!coat) {
+      coat = source.clone();
+      const attr = coat.getAttribute('color') as THREE.BufferAttribute;
+      _liveryTarget.setHex(liveryHex);
+      for (let i = 0; i < attr.count; i++) {
+        _vertColor.setRGB(attr.getX(i), attr.getY(i), attr.getZ(i));
+        const lum = _vertColor.r * 0.3 + _vertColor.g * 0.59 + _vertColor.b * 0.11;
+        // Black trim stays black.
+        if (lum < 0.03) continue;
+        const scale = clamp(lum / 0.4, 0.4, 1.35);
+        attr.setXYZ(i, lerp(_vertColor.r, _liveryTarget.r * scale, strength), lerp(_vertColor.g, _liveryTarget.g * scale, strength), lerp(_vertColor.b, _liveryTarget.b * scale, strength));
+      }
+      coats.set(key, coat);
+      // A coat is only ever painted once.
+      painted.set(coat, coats);
+    }
+    obj.geometry = coat;
+  });
+}
+
+const wheelHeights = (wheels: readonly THREE.Object3D[]): readonly number[] => wheels.map(w => w.position.y);
 
 /**
- * Safely re-tints a real driveable vehicle's painted armor panels to a faction/warband livery
- * without mutating shared PBR materials or geometry caches. Preserves per-vertex luminance shading!
+ * Keeps wheels on the sand while the body they are drawn on moves over its springs. The models are drawn nose along +Z inside a holder
+ * turned half round, so a wheel's own x and z run the other way to the body's.
  */
-function applyVehicleLivery(root: THREE.Object3D, liveryHex: number, strength = 0.78): void {
-  _liveryTarget.setHex(liveryHex);
-  root.traverse(obj => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    const mat = obj.material;
-    if (!(mat instanceof THREE.MeshStandardMaterial) || !mat.vertexColors) return;
-    // Only recolor painted armor surfaces (roughness ~0.58, metalness ~0.34 in textures.ts);
-    // leave dark rubber treads, chrome/gunmetal frames, carbon grips & glass canopies untouched!
-    if (mat.roughness < 0.5 || mat.roughness > 0.68 || mat.metalness < 0.25 || mat.metalness > 0.45) return;
-    const geo = obj.geometry;
-    const colAttr = geo.getAttribute('color');
-    if (!colAttr) return;
-    const cloned = geo.clone();
-    const attr = cloned.getAttribute('color') as THREE.BufferAttribute;
-    for (let i = 0; i < attr.count; i++) {
-      _vertColor.setRGB(attr.getX(i), attr.getY(i), attr.getZ(i));
-      const lum = Math.max(0.28, _vertColor.r * 0.3 + _vertColor.g * 0.59 + _vertColor.b * 0.11);
-      // Skip very dark/black trim pieces baked into the armor mesh
-      if (lum < 0.18) continue;
-      const scale = clamp(lum / 0.58, 0.52, 1.28);
-      attr.setXYZ(
-        i,
-        lerp(_vertColor.r, clamp(_liveryTarget.r * scale, 0, 1), strength),
-        lerp(_vertColor.g, clamp(_liveryTarget.g * scale, 0, 1), strength),
-        lerp(_vertColor.b, clamp(_liveryTarget.b * scale, 0, 1), strength),
-      );
-    }
-    attr.needsUpdate = true;
-    obj.geometry = cloned;
-  });
+function seatWheels(wheels: readonly THREE.Object3D[], heights: readonly number[], body: THREE.Group, spin: number, lean: boolean): void {
+  for (let i = 0; i < wheels.length; i++) {
+    const w = wheels[i]!;
+    w.rotation.x += spin;
+    w.position.y = heights[i]! - body.position.y + (lean ? w.position.x * body.rotation.z : 0) - w.position.z * body.rotation.x;
+  }
 }
 
 function buildRaidTruckVisual(
@@ -460,7 +521,8 @@ function buildRaidTruckVisual(
   antenna: THREE.Object3D;
   headlights: THREE.Object3D;
   allyTurret: THREE.Object3D | null;
-  quistMesh: THREE.Group | null;
+  /** The lamp bar and what else would be in the roof gunner's eyes. */
+  inTheWay: readonly THREE.Object3D[];
 } {
   const root = new THREE.Group();
   root.name = `desert.convoy.truck.${role}`;
@@ -476,7 +538,7 @@ function buildRaidTruckVisual(
 
   // Friendly military desert-olive tint on flankers vs sand-tan command technical for player
   if (role !== 'player') {
-    applyVehicleLivery(rig.root, 0x8f926e, 0.42);
+    applyVehicleLivery(rig.root, materials, 0x6f7748, 0.72);
   }
 
   // Show seated ally cab driver (and roof turret gunner on flank trucks) with friendly cyan accents
@@ -511,16 +573,7 @@ function buildRaidTruckVisual(
   const wheels: THREE.Object3D[] = [...rig.wheelsFront, ...rig.wheelsRear];
   const allyTurret: THREE.Object3D | null = role !== 'player' ? rig.turret : null;
 
-  // Middle (player) truck carries optional captured zip-tied Hadrek Quist seated in the rear bed facing +Z!
-  let quistMesh: THREE.Group | null = null;
-  if (role === 'player') {
-    quistMesh = buildCapturedQuist(materials);
-    quistMesh.position.set(0.54, 1.04, 1.92);
-    quistMesh.rotation.y = 0;
-    body.add(quistMesh);
-  }
-
-  return { root, body, wheels, antenna, headlights, allyTurret, quistMesh };
+  return { root, body, wheels, antenna, headlights, allyTurret, inTheWay: rig.fpHideParts ?? [] };
 }
 
 /**
@@ -575,6 +628,8 @@ interface BanditVisualResult {
   driverRider: RiderRig | null;
   gunnerRider: RiderRig | null;
   liveryColor: number;
+  /** Hub heights as drawn. */
+  wheelY: readonly number[];
 }
 
 /**
@@ -592,7 +647,7 @@ function buildBanditVehicleVisual(
   const rig = buildVehicleModel(driveId, materials);
 
   // Recolor armor panels into distinct Saltblood warband hues
-  applyVehicleLivery(rig.root, liveryColor, kind === 'truck' ? 0.82 : 0.7);
+  applyVehicleLivery(rig.root, materials, liveryColor, 0.86);
 
   // Show BOTH driver and rear pillion / roof gunner with hostile crimson-orange accents
   const driverRider = rig.riders[0] ?? null;
@@ -621,15 +676,9 @@ function buildBanditVehicleVisual(
   const gunnerPivot: THREE.Object3D | null =
     kind === 'truck' ? rig.turret : (gunnerRider?.root ?? null);
 
-  return {
-    root,
-    body,
-    wheels,
-    gunnerPivot,
-    driverRider,
-    gunnerRider,
-    liveryColor,
-  };
+  const built: BanditVisualResult = { root, body, wheels, gunnerPivot, driverRider, gunnerRider, liveryColor, wheelY: wheelHeights(wheels) };
+  root.userData.vehicle = built;
+  return built;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -637,13 +686,12 @@ function buildBanditVehicleVisual(
 // -------------------------------------------------------------------------------------------------
 
 const CONVOY_HUD_CSS = `
-.dr-cv-hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--mono, monospace); color: #f6efe2; opacity: 0; transition: opacity 0.22s; z-index: 5; }
-.dr-cv-hud.on { opacity: 1; }
-.dr-cv-top { position: absolute; top: 5.6rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 1.35rem; padding: 0.42rem 1.05rem; background: rgba(18, 14, 10, 0.82); border-top: 0.16rem solid #d89b38; box-shadow: 0.16rem 0.16rem 0 #000; }
+.dr-cv-hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--mono, monospace); color: #f6efe2; z-index: 5; }
+.dr-cv-top { position: absolute; bottom: 5.4rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 1.35rem; padding: 0.42rem 1.05rem; background: rgba(18, 14, 10, 0.82); border-top: 0.16rem solid #d89b38; box-shadow: 0.16rem 0.16rem 0 #000; }
 .dr-cv-title { font: 700 1.02rem/1 var(--display, sans-serif); letter-spacing: 0.08em; color: #ffcf6e; }
 .dr-cv-stage { font-size: 0.84rem; letter-spacing: 0.07em; color: #ff8c42; font-weight: 700; }
 .dr-cv-speed { font-size: 0.9rem; letter-spacing: 0.08em; color: #9be88a; font-weight: 700; }
-.dr-cv-bot { position: absolute; bottom: 9.8rem; left: 50%; transform: translateX(-50%); display: flex; gap: 1.25rem; padding: 0.55rem 1.1rem; background: rgba(18, 14, 10, 0.84); border-bottom: 0.16rem solid #d89b38; box-shadow: 0.16rem 0.16rem 0 #000; }
+.dr-cv-bot { position: absolute; bottom: 1.6rem; left: 50%; transform: translateX(-50%); display: flex; gap: 1.25rem; padding: 0.55rem 1.1rem; background: rgba(18, 14, 10, 0.84); border-bottom: 0.16rem solid #d89b38; box-shadow: 0.16rem 0.16rem 0 #000; }
 .dr-cv-gauge { width: 13.8rem; padding: 0.16rem 0.32rem; border-left: 2px solid transparent; opacity: 0.62; transition: opacity 0.12s, border-color 0.12s; }
 .dr-cv-gauge.hull-g { opacity: 1; }
 .dr-cv-gauge.active { opacity: 1; border-left-color: #ffcf6e; }
@@ -700,7 +748,7 @@ function createConvoyHud(): ConvoyHudRefs | null {
 
   const root = div(
     'dr-cv-hud',
-    div('dr-cv-top', span('dr-cv-title', 'JACKAL TECHNICAL // LMB FIRE · RMB ZOOM · HOLD R SWITCH'), stageEl, speedEl),
+    div('dr-cv-top', span('dr-cv-title', 'JACKAL'), stageEl, speedEl),
     reticle,
     div(
       'dr-cv-bot',
@@ -709,8 +757,6 @@ function createConvoyHud(): ConvoyHudRefs | null {
       aglGauge,
     ),
   );
-  const host = document.querySelector('.hud') ?? document.body;
-  host?.append(root);
   return {
     root,
     stage: new Label(stageEl),
@@ -739,7 +785,10 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   // Precomputed arc-length splines
   private readonly approachPath = new SplinePath(CONVOY_PATHS.approach, false, 14);
   private readonly wallLoopPath = new SplinePath(CONVOY_PATHS.wallLoop, true, 12);
-  private readonly exfilPath = new SplinePath(CONVOY_PATHS.exfil, false, 14);
+  private readonly chasePath = new SplinePath(CHASE_ROUTE, false, 10);
+  /** Metres along the way out: the gate, and the Needle's Eye the last time round. */
+  private readonly gateS: number;
+  private readonly archS: number;
 
   // 3-truck ally-driven column
   private readonly _trucks: RaidTruck[] = [];
@@ -775,7 +824,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   });
 
   private pathDist = 0;
-  private endingCruiseZ: number = DESERT_CONVOY_CONSTANTS.endingCruiseMinZ;
+  private endingClock = 0;
+  private endingS = 0;
   private currentSpeed = 0;
   private _quistCaptured = false;
   private _banditVehiclesDestroyed = 0;
@@ -790,21 +840,33 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
 
   // Exfil forecourt arrival & boarding prompt
   private exfilArriveElapsed = 0;
-  private exfilArriveDuration = 1.6;
-  private readonly exfilArriveStart = new THREE.Vector3(
-    CARGO_PLANE.forecourtExfilPos[0] + 20,
-    0,
-    CARGO_PLANE.forecourtExfilPos[2] + 14,
-  );
-  private readonly exfilTargetPos = new THREE.Vector3(
-    CARGO_PLANE.forecourtExfilPos[0],
-    CARGO_PLANE.forecourtExfilPos[1],
-    CARGO_PLANE.forecourtExfilPos[2],
-  );
+  private exfilArriveDuration = 2.6;
   private exfilPromptUnfollow: (() => void) | null = null;
   private readonly exfilPromptPos = new THREE.Vector3();
   private exfilPulseClock = 0;
-  private exfilAutoSpawnTimer = 0;
+  private phaseClock = 0;
+  /** Which rows of `APPROACH_EVENTS` or `CHASE_EVENTS` have run. */
+  private eventRow = 0;
+  private sinceWave = 0;
+  private duneWave = 0;
+  private boardWait = 0;
+  private wallSpeed: number = DESERT_CONVOY_CONSTANTS.wallLoopSpeed;
+  private wallShreddedSignalled = false;
+  private surgeStage = 0;
+  private readonly postsStanding = new Set<string>();
+  private cameraShake = 0;
+
+  private readonly prisoner: Prisoner;
+  private quistAboard = false;
+
+  // The Brine Hauler
+  readonly hauler: BrineHauler;
+  private readonly quarry: Quarry & { s: number; speed: number };
+  private haulerClock = -1;
+  private haulerCalled = false;
+  private needleCalled = false;
+  /** It has been met, so a death in the dunes starts again at the gate and not at the plane. Kept through a checkpoint. */
+  private haulerMet = false;
 
   // Firing (LMB active mode: .50-cal HMG or 40mm AGL toggled via Hold R; RMB zooms) & audio
   private hmgCooldown = 0;
@@ -814,6 +876,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   private nextProjectileId = 1;
   private readonly _projectiles: Mk19Projectile[] = [];
   private skipBlastBanditId = -1;
+  private skipHaulerPart: HaulerPart | null = null;
 
   // Saltblood bandit vehicles & wrecks
   private nextBanditId = 1;
@@ -823,10 +886,13 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   private _banditSnapInUse = false;
   private readonly _wrecks: BanditWreck[] = [];
   private readonly banditByCollider = new Map<number, BanditVehicle>();
+  /** Vehicles that have been wrecked and cleared away, ready to be driven again. */
+  private readonly garage = new Map<string, BanditVisualResult[]>();
   private registeredOn: VehicleSystem | null = null;
 
   // HUD
   private hud: ConvoyHudRefs | null = null;
+  private seatPanel: SeatPanel | null = null;
   private hudLastKmh = -1;
   private hudLastStage = '';
   private hudLastHullText = '';
@@ -847,8 +913,55 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     private readonly ui: CampaignHud,
   ) {
     this.materials = new ModelMaterials(ctx);
+    this.prisoner = new Prisoner(ctx);
     this.root.name = 'desert.convoy.root';
     this.root.visible = false;
+    this.gateS = this.roadWhere(p => p.z >= DESERT_Z.wallLine, 1);
+    this.archS = this.roadWhere(p => p.z <= DESERT_Z.needle, -1);
+    this.quarry = {
+      position: new THREE.Vector3(),
+      s: 0,
+      speed: 0,
+      road: (s, at, tangent) => this.roadAt(this.chasePath, s, at, tangent),
+      hurt: (amount, from, source) => this.damageConvoyHull(amount, from, source),
+      shove: (side, strength) => this.shoveTruck(side, strength),
+      patch: amount => this.patchHull(amount),
+    };
+    this.hauler = new BrineHauler(ctx, this.materials, this.quarry, {
+      say: (text, color) => this.ctx.hud?.feed?.(text, color ?? '#ff8c42'),
+      part: part => this.haulerLost(part),
+      dead: cause => {
+        this._banditVehiclesDestroyed++;
+        this.haulerClock = 0;
+        this.ctx.hud?.feed?.(cause === 'arch' ? 'THE BRINE HAULER IS UNDER THE NEEDLE\'S EYE' : 'THE BRINE HAULER IS DEAD', '#9be88a');
+        if (!isGuest(this.ctx)) this.ctx.progression?.award?.(6000, 'THE BRINE HAULER', this.hauler.position);
+        this.patchHull(120);
+        this.runner?.signal?.('dr:hauler_dead');
+      },
+    });
+    this.hauler.archS = this.archS;
+  }
+
+  private haulerLost(_part: HaulerPart): void {
+    if (!isGuest(this.ctx)) this.ctx.progression?.award?.(400, 'RIG PART', this.hauler.position);
+  }
+
+  /** The first (or, backwards, the last) point on the way out where this is so. */
+  private roadWhere(test: (at: THREE.Vector3) => boolean, step: 1 | -1): number {
+    const { length } = this.chasePath;
+    for (let i = 0; i <= length; i++) {
+      const s = step > 0 ? i : length - i;
+      this.chasePath.sample(s, _road, _roadTan);
+      if (test(_road)) return s;
+    }
+    return length;
+  }
+
+  /** A road carries on straight past both its ends. */
+  private roadAt(path: SplinePath, s: number, at: THREE.Vector3, tangent: THREE.Vector3): void {
+    path.sample(s, at, tangent);
+    if (s < 0) at.addScaledVector(tangent, s);
+    else if (s > path.length) at.addScaledVector(tangent, s - path.length);
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -892,7 +1005,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   }
 
   get quistVisible(): boolean {
-    return this.playerTruck?.quistMesh?.visible ?? false;
+    return this._quistCaptured && this.quistAboard;
   }
 
   get trucks(): readonly RaidTruck[] {
@@ -923,21 +1036,49 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     return this._wallLoopHitScore;
   }
 
+  /** The rig's bar and what is left on it, while there is one to fight. */
+  get bossHud(): OvertimeBossHud | null {
+    return this.hauler.hud();
+  }
+
+  /** Metres along the road the column is on. */
+  get along(): number {
+    return this.pathDist;
+  }
+
+  /** The way out: its length, and how far along it the gate and the arch are. */
+  get wayOut(): { readonly length: number; readonly gate: number; readonly arch: number } {
+    return { length: this.chasePath.length, gate: this.gateS, arch: this.archS };
+  }
+
+  /** A death once the rig is out starts again at the gate. */
+  get resumesAtGate(): boolean {
+    return this.haulerMet;
+  }
+
   // -----------------------------------------------------------------------------------------------
   // ConvoyController API
   // -----------------------------------------------------------------------------------------------
 
-  startApproach(): void {
+  /** The column coming up to its start line, for the opening film to look at. The player has not taken the gun yet. */
+  stageApproach(): void {
+    this.prepare();
+    this._phase = 'staging';
+    this.pathDist = -30;
+    this.currentSpeed = 5;
+    this.setOffRoad(this.approachPath, 1);
+    this.startEngineLoop(0.9);
+  }
+
+  /** Everything a run down the approach starts with. */
+  private prepare(): void {
+    this.haulerMet = false;
     this.ensureBuilt();
     this.ensureRegistered();
     this.clearBanditsAndWrecks();
     this.clearProjectiles();
     this.clearExfilPrompt();
-
     this.root.visible = true;
-    this._phase = 'approach';
-    this.pathDist = 0;
-    this.currentSpeed = DESERT_CONVOY_CONSTANTS.approachSpeed;
     this._hull = this.maxHull;
     this._quistCaptured = false;
     this.setQuistVisible(false);
@@ -947,31 +1088,56 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.aglCooldown = 0;
     this.approachDoneSignalled = false;
     this.wallLoopReadySignalled = false;
+    this.wallShreddedSignalled = false;
     this.exfilBoardedSignalled = false;
     this.exfilClearSignalled = false;
     this._wallLoopPasses = 0;
     this._wallLoopHitScore = 0;
+    this.phaseClock = 0;
+    this.eventRow = 0;
+    this.sinceWave = 0;
+    this.postsStanding.clear();
+    this.stock();
+  }
 
-    // Place convoy at Approach start (0, 0, 222) heading North (yaw ≈ 0)
-    this.approachPath.sample(0, _tmp, _tan);
-    const startYaw = Math.atan2(-_tan.x, -_tan.z);
-    this.placeConvoy(_tmp, startYaw, 1, 0, true);
-
+  startApproach(): void {
+    this.prepare();
+    this._phase = 'approach';
+    this.pathDist = 0;
+    this.currentSpeed = 6;
+    this.setOffRoad(this.approachPath, 1);
     this.mountTurret(0, 0);
     this.startEngineLoop(1.05);
     this.updateHud();
+  }
+
+  /** The column on its marks on a road, at rest on its springs. */
+  private setOffRoad(path: SplinePath, spread: number): void {
+    this.placeOnRoad(path, this.pathDist, spread, 0, true);
   }
 
   startWallLoop(): void {
     this.ensureBuilt();
     this.ensureRegistered();
     this.root.visible = true;
+    // Rolling straight in off the approach, or put here by a checkpoint.
+    const rolling = this._phase === 'approach' || this._phase === 'wallLoop';
     this._phase = 'wallLoop';
     this.pathDist = 0;
-    this.currentSpeed = DESERT_CONVOY_CONSTANTS.wallLoopSpeed;
+    this.surgeStage = 0;
+    this.wallSpeed = DESERT_CONVOY_CONSTANTS.wallLoopSpeed;
+    this.currentSpeed = this.wallSpeed;
+    this.phaseClock = 0;
     this.wallLoopReadySignalled = false;
+    this.wallShreddedSignalled = false;
     this._wallLoopPasses = 0;
     this._wallLoopHitScore = 0;
+    if (!rolling) {
+      this._hull = this.maxHull;
+      this.stock();
+      this.wallLoopPath.sample(0, _tmp, _tan);
+      this.placeConvoy(_tmp, Math.atan2(-_tan.x, -_tan.z), 0.9, 0, true, DESERT_Z.wallLine + 9);
+    }
     this.patchHull(DESERT_CONVOY_CONSTANTS.phasePatchHeal);
 
     if (!this._mounted) {
@@ -979,6 +1145,21 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
     this.startEngineLoop(0.92);
     this.updateHud();
+  }
+
+  /**
+   * The wall fights back harder each time the script calls this: a truck and a quad out of both side gates and the column picks up speed,
+   * then both gates again with bikes among them.
+   */
+  surge(stage: number): void {
+    this.ensureBuilt();
+    this.surgeStage = stage;
+    this.sinceWave = 0;
+    this.wallSpeed = Math.min(11.5, DESERT_CONVOY_CONSTANTS.wallLoopSpeed + stage * 1.2);
+    const kinds: readonly BanditVehicleKind[] = stage >= 2 ? ['truck', 'bike'] : ['quad'];
+    for (const side of ['west', 'east'] as const) for (const kind of kinds) this.outOfGate(side, kind);
+    this.ctx.audio?.play?.('alarm_klaxon', { position: _tmp.set(0, 6, DESERT_Z.wallLine), volume: 0.9 });
+    this.ctx.hud?.feed?.(stage >= 2 ? 'BOTH GATES — THEY ARE SENDING EVERYTHING!' : 'QUADS OUT OF BOTH GATES!', '#ff8c42');
   }
 
   dismountAtGate(): void {
@@ -989,36 +1170,15 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this._phase = 'parkedGate';
     this.currentSpeed = 0;
 
-    // Park 3 trucks cleanly in front of the breached Main Gate (z ≈ 74)
-    const gateMid = _tmp.set(0, 0, DESERT_CONVOY_CONSTANTS.gateParkZ);
-    if (this.playerTruck) {
-      this.playerTruck.position.copy(gateMid);
-      this.playerTruck.yaw = 0;
-      this.playerTruck.pitch = 0;
-      this.playerTruck.roll = 0;
-      this.playerTruck.speed = 0;
-      this.syncTruckObject(this.playerTruck);
-    }
+    // Park the three trucks in front of the breached Main Gate (z = 74), the flankers fanned out
     for (const t of this._trucks) {
-      if (t.role === 'lead') {
-        t.position.set(-10, 0, DESERT_CONVOY_CONSTANTS.gateParkZ + 4);
-        t.yaw = 0.2;
-        t.pitch = 0;
-        t.roll = 0;
-        t.speed = 0;
-        this.syncTruckObject(t);
-      } else if (t.role === 'rear') {
-        t.position.set(10, 0, DESERT_CONVOY_CONSTANTS.gateParkZ + 4);
-        t.yaw = -0.2;
-        t.pitch = 0;
-        t.roll = 0;
-        t.speed = 0;
-        this.syncTruckObject(t);
-      }
+      const side = t.role === 'lead' ? -1 : t.role === 'rear' ? 1 : 0;
+      this.moveTruck(t, side * 10, DESERT_CONVOY_CONSTANTS.gateParkZ + Math.abs(side) * 4, side * -0.2, 0, true);
     }
 
     // Release turret seat cleanly & place player at (0, 0, 68) facing North (0 yaw)
-    this.dismountTurret(false, true);
+    // The Warthog's film still has 1.7 s to run: nobody shoots a man who cannot see.
+    this.dismountTurret(false, true, 3.5);
     this.stopEngineLoop();
     const dismount = _tmp2.set(
       DESERT_CONVOY_CONSTANTS.dismountPos[0],
@@ -1027,29 +1187,42 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     );
     this.ctx.player?.teleport?.(dismount, 0);
     this.stowGunOnParkedTruck();
+    // Whoever was still out there has seen the gate go, and leaves.
+    this.clearBanditsAndWrecks();
   }
 
   arriveForExfil(quistCaptured: boolean): void {
     this.ensureBuilt();
     this.ensureRegistered();
     this.clearExfilPrompt();
+    this.stock();
+    this.hauler.preload();
 
     this.root.visible = true;
     this.setQuistCaptured(quistCaptured);
-    this._phase = 'exfilArriving';
     this.exfilBoardedSignalled = false;
     this.exfilClearSignalled = false;
+    this.phaseClock = 0;
+
+    if (this.haulerMet) {
+      // He died in the dunes. He has done the plane and the bypass already, so he wakes on the gun with the gate in front of him.
+      this._phase = 'exfilWaiting';
+      this.pathDist = this.gateS - 6;
+      this.setOffRoad(this.chasePath, 0.3);
+      this.board();
+      return;
+    }
+
+    this._phase = 'exfilArriving';
     this.exfilArriveElapsed = 0;
-    this.exfilArriveDuration = 1.6;
     this.exfilPulseClock = 0;
     this.currentSpeed = DESERT_CONVOY_CONSTANTS.exfilArriveSpeed;
-
-    // Sweep in from the eastern bypass approach into CARGO_PLANE.forecourtExfilPos (0, 0, -206)
-    this.exfilArriveStart.set(this.exfilTargetPos.x + 20, 0, this.exfilTargetPos.z + 14);
-    this.placeConvoy(this.exfilArriveStart, 0.96, 0.65, 0, true);
+    // In through the breach in the east cliff, backwards, ready to leave.
+    this.pathDist = DESERT_CONVOY_CONSTANTS.exfilBackFrom;
+    this.setOffRoad(this.chasePath, 0.36);
     this.stowGunOnParkedTruck();
     this.startEngineLoop(1.18);
-    this.ctx.audio?.play?.('vehicle_horn', { position: this.exfilTargetPos, volume: 0.85 });
+    this.ctx.audio?.play?.('vehicle_horn', { position: this.playerTruck!.position, volume: 0.85 });
     this.ctx.hud?.feed?.('CONVOY INBOUND — GET TO THE EXFIL TRUCK!', '#ffcf6e');
   }
 
@@ -1062,23 +1235,38 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.root.visible = true;
     this.setQuistCaptured(quistCaptured);
     this._phase = 'exfilChase';
-    this.pathDist = 0;
-    this.currentSpeed = DESERT_CONVOY_CONSTANTS.exfilSpeed;
+    this.phaseClock = 0;
+    this.eventRow = 0;
+    this.sinceWave = 0;
+    this.duneWave = 6;
+    this.boardWait = 5;
+    this.haulerClock = -1;
+    this.haulerCalled = false;
+    this.needleCalled = false;
     this.exfilClearSignalled = false;
-    this.exfilAutoSpawnTimer = 1.2;
-    this.patchHull(DESERT_CONVOY_CONSTANTS.phasePatchHeal);
+    this.pathDist = this.haulerMet ? this.gateS - 6 : DESERT_CONVOY_CONSTANTS.exfilStop;
+    this.currentSpeed = this.haulerMet ? 11 : 4;
+    this.patchHull(this.haulerMet ? this.maxHull : DESERT_CONVOY_CONSTANTS.phasePatchHeal);
+    this.setOffRoad(this.chasePath, this.haulerMet ? 0.3 : 0.36);
 
-    this.exfilPath.sample(0, _tmp, _tan);
-    const startYaw = Math.atan2(-_tan.x, -_tan.z);
-    this.placeConvoy(_tmp, startYaw, 0.58, 0, true);
-
-    if (!this._mounted) {
-      // Face aft (North = yaw 0) so the gunner immediately sees pursuing Saltbloods & burning Surplus
-      this.mountTurret(0, 0);
-    }
+    // He faces aft (north is yaw 0): that is where they come from.
+    if (!this._mounted) this.mountTurret(0, 0);
     this.startEngineLoop(1.32);
     this.ctx.hud?.feed?.('EXFIL UNDERWAY — BLAST PURSUING SALTBLOODS!', '#ffcf6e');
     this.updateHud();
+  }
+
+  /** The player on the gun of the middle truck. */
+  private board(): void {
+    if (this.exfilBoardedSignalled) return;
+    this.exfilBoardedSignalled = true;
+    this.clearExfilPrompt();
+    this.clearBoardingHint();
+    for (const t of this._trucks) t.headlights?.scale.setScalar(1);
+    this.mountTurret(0, 0);
+    this.ctx.audio?.play?.('veh_board', { volume: 0.9 });
+    this.ctx.hud?.feed?.('ON THE GUN — HANG ON', '#9be88a');
+    this.runner?.signal?.('dr:exfil_boarded');
   }
 
   setQuistCaptured(captured: boolean): void {
@@ -1107,14 +1295,6 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.clearBoardingHint();
     this.clearProjectiles();
 
-    // Remove live hostile bandits so they do not interrupt the scenic ending cutscene
-    for (const bv of this._bandits) {
-      this.removeBanditCollider(bv);
-      bv.root.removeFromParent();
-    }
-    this._bandits.length = 0;
-    this.banditByCollider.clear();
-
     // Unmount turret input/HUD WITHOUT touching camera.setSeat(null), player.unpark(), or player.teleport()
     // so the ending cutscene maintains uninterrupted camera ownership.
     this._mounted = false;
@@ -1126,25 +1306,16 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
 
     this.root.visible = true;
     this._phase = 'endingCruise';
-    this.currentSpeed = DESERT_CONVOY_CONSTANTS.endingCruiseSpeed;
 
-    if (this.playerTruck) {
-      const clampedZ = clamp(
-        this.playerTruck.position.z,
-        DESERT_CONVOY_CONSTANTS.endingCruiseMinZ,
-        DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ,
-      );
-      this.endingCruiseZ = clampedZ;
-      if (this.playerTruck.position.z < DESERT_CONVOY_CONSTANTS.endingCruiseMinZ) {
-        _tmp.set(0, 0, clampedZ);
-        this.placeConvoy(_tmp, Math.PI, 1.0, 0, true);
-      } else if (this.playerTruck.position.z > DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ) {
-        _tmp.set(this.playerTruck.position.x, 0, clampedZ);
-        this.placeConvoy(_tmp, Math.PI, 1.0, 0, true);
-      }
-    } else {
-      this.endingCruiseZ = DESERT_CONVOY_CONSTANTS.endingCruiseMinZ;
-    }
+    // Side by side on the crest, tailgates to the town.
+    const [x, , z] = DESERT_CONVOY_CONSTANTS.endingCrest;
+    this.endingClock = 0;
+    this.endingS = 0;
+    this.currentSpeed = 0;
+    this.placeConvoy(_tmp.set(x, 0, z), Math.PI, 0.86, 0, true);
+    this.hauler.clear();
+    this.clearBanditsAndWrecks();
+    this.ctx.player?.carry?.(_tmp.set(x, groundY(x, z), z));
 
     this.stowGunOnParkedTruck();
     this.startEngineLoop(0.88);
@@ -1153,47 +1324,88 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   spawnSideGateTruck(side: 'west' | 'east'): void {
     this.ensureBuilt();
     this.ensureRegistered();
-    const gate = SIDE_GATES.find(g => g.id === side) ?? SIDE_GATES[0]!;
-    const spawnPos = new THREE.Vector3(gate.x, 0, gate.z + 1.5);
-    // Burst south (+Z) out of the side gate (yaw = Math.PI)
-    const truck = this.spawnBanditVehicle('truck', spawnPos, Math.PI, 'sideGate');
-    truck.preferredSide = side === 'west' ? -1 : 1;
-    this.ctx.audio?.play?.('vehicle_horn', { position: spawnPos, volume: 0.72, pitch: 0.86 });
+    this.outOfGate(side, 'truck');
     this.ctx.hud?.feed?.(
       side === 'west' ? 'SALTBLOOD TECHNICAL OUT OF WEST GATE!' : 'SALTBLOOD TECHNICAL OUT OF EAST GATE!',
       '#ff8c42',
     );
   }
 
+  /** Out from under the wall and through whatever is left of a side gate. */
+  private outOfGate(side: 'west' | 'east', kind: BanditVehicleKind): void {
+    if (this._bandits.length >= DESERT_CONVOY_CONSTANTS.maxBandits) return;
+    const gate = SIDE_GATES.find(g => g.id === side) ?? SIDE_GATES[0]!;
+    // A second one follows the first out.
+    let behind = 0;
+    for (const b of this._bandits) if (b.behavior === 'sideGate' && Math.abs(b.position.x - gate.x) < 4 && b.position.z < gate.z + 6) behind += 6.5;
+    _tmp.set(gate.x, 1.8, gate.z);
+    this.ctx.world?.objects?.destruction?.blast?.(_tmp, 4.4, 900, 'satchel');
+    this.ctx.fx?.smoke?.(_tmp, SAND, 5, 1.8);
+    const spawnPos = new THREE.Vector3(gate.x, 0, gate.z - 2 - behind);
+    const bv = this.spawnBanditVehicle(kind, spawnPos, Math.PI, 'sideGate');
+    bv.preferredSide = side === 'west' ? -1 : 1;
+    this.ctx.audio?.play?.('vehicle_horn', { position: spawnPos, volume: 0.72, pitch: 0.86 });
+  }
+
   spawnBanditWave(phase: 'approach' | 'exfil', count: number): void {
     this.ensureBuilt();
     this.ensureRegistered();
-    const n = Math.max(0, Math.round(count));
-    if (n === 0) return;
-
-    const mid = this.getTruckPosition(_tmp);
     const pattern: readonly BanditVehicleKind[] = ['bike', 'truck', 'quad', 'bike', 'quad', 'truck'];
-    for (let i = 0; i < n; i++) {
-      // Rich mix of 2-up Saltblood motos, 2-up quads, and colored armed technicals
-      const kind: BanditVehicleKind = pattern[this.waveSpawnCursor++ % pattern.length]!;
+    for (let i = 0; i < Math.round(count); i++) {
+      const kind = pattern[this.waveSpawnCursor++ % pattern.length]!;
       const side = i % 2 === 0 ? -1 : 1;
-      const spreadX = side * rand(13, 30) + rand(-3.5, 3.5);
+      if (phase === 'approach') this.raider(kind, 'approach', 'station', rand(14, 34) + i * 4, side * rand(40, 50), rand(14, 30), side * rand(15, 22));
+      else this.raider(kind, 'exfil', 'station', -30 - i * 5, side * rand(2, 4.5), rand(-24, -12), side * rand(3, 11));
+    }
+  }
 
-      if (phase === 'approach') {
-        const spawnZ = Math.max(DESERT_Z.wallLine + 14, mid.z - rand(34, 58) - i * 4.5);
-        const spawnPos = new THREE.Vector3(clamp(mid.x + spreadX, -76, 76), 0, spawnZ);
-        const bv = this.spawnBanditVehicle(kind, spawnPos, Math.PI, 'approach');
-        bv.preferredSide = side;
-        bv.preferredLead = rand(16, 34);
-      } else {
-        // Exfil pursuers emerge behind/flanking the southbound convoy (lower Z, chasing +Z)
-        const spawnZ = mid.z - rand(24, 46) - i * 5.5;
-        const spawnPos = new THREE.Vector3(clamp(mid.x + spreadX * 0.72, -62, 62), 0, spawnZ);
-        const bv = this.spawnBanditVehicle(kind, spawnPos, Math.PI, 'exfil');
-        bv.preferredSide = side;
-        bv.preferredLead = rand(-18, -8);
+  /**
+   * One raider onto the road the column is on: how far ahead of the column and to the right of the road it comes from, and where it
+   * then keeps station. Out on the dunes one that comes in from the side starts behind a crest, if there is one to hide it.
+   */
+  raider(kind: BanditVehicleKind, behavior: 'approach' | 'exfil', plan: RaiderPlan, ahead: number, right: number, lead: number, station: number): BanditVehicle | null {
+    if (this._bandits.length >= DESERT_CONVOY_CONSTANTS.maxBandits) return null;
+    const path = behavior === 'exfil' ? this.chasePath : this.approachPath;
+    const s = this.pathDist + ahead;
+    let lat = right;
+    if (Math.abs(right) > 30) {
+      for (let i = 0; i < 5; i++) {
+        const l = right + Math.sign(right) * i * 4;
+        this.roadAt(path, s, _road, _roadTan);
+        if (!this.open(_road.x - _roadTan.z * l, _road.z + _roadTan.x * l)) continue;
+        lat = l;
+        if (this.hidden(_road.x - _roadTan.z * l, _road.z + _roadTan.x * l)) break;
       }
     }
+    this.roadAt(path, s, _road, _roadTan);
+    const x = _road.x - _roadTan.z * lat, z = _road.z + _roadTan.x * lat;
+    const away = plan === 'headon' ? -1 : 1;
+    const bv = this.spawnBanditVehicle(kind, _tmp.set(x, 0, z), Math.atan2(-_roadTan.x * away, -_roadTan.z * away), behavior);
+    bv.plan = plan;
+    bv.s = s;
+    bv.lat = lat;
+    bv.lead = lead;
+    bv.station = station;
+    bv.preferredSide = Math.sign(station) || 1;
+    bv.preferredLead = lead;
+    this.ctx.fx?.smoke?.(_tmp.set(x, groundY(x, z) + 0.6, z), SAND, 2.6, 1.3);
+    return bv;
+  }
+
+  /** No rock, wreck or post stands here. */
+  private open(x: number, z: number): boolean {
+    if (typeof this.ctx.physics?.raycast !== 'function') return true;
+    const y = groundY(x, z);
+    const hit = this.ctx.physics.raycast(_tmp2.set(x, y + 14, z), _dir.set(0, -1, 0), 13, CG.World);
+    return !hit || hit.point.y < y + 0.8;
+  }
+
+  /** The gunner cannot see this spot for the sand in between. */
+  private hidden(x: number, z: number): boolean {
+    const { x: ex, z: ez, y } = this._turretPivot;
+    const ty = groundY(x, z) + 1;
+    for (let t = 0.1; t < 1; t += 0.06) if (groundY(ex + (x - ex) * t, ez + (z - ez) * t) > y + 0.5 + (ty - y - 0.5) * t) return true;
+    return false;
   }
 
   isPlayerBoarded(): boolean {
@@ -1213,7 +1425,11 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     if (dt <= 0) return;
     const step = Math.min(dt, 0.1);
 
-    if (this._phase === 'approach') {
+    this.phaseClock += step;
+    if (this._phase === 'staging') {
+      this.pathDist = Math.min(-2, this.pathDist + this.currentSpeed * step);
+      this.placeOnRoad(this.approachPath, this.pathDist, 1, step, false);
+    } else if (this._phase === 'approach') {
       this.updateApproach(step);
     } else if (this._phase === 'wallLoop') {
       this.updateWallLoop(step);
@@ -1227,9 +1443,14 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       this.updateEndingCruise(step);
     }
 
+    this.prisoner.update(step);
     if (this._phase !== 'idle') {
       this.updateTruckVisuals(step);
       this.updateAllyGunners(step);
+    }
+    if (this.hauler.state !== 'away') {
+      this.tellHauler();
+      this.hauler.update(step);
     }
 
     if (this._mounted) {
@@ -1259,6 +1480,13 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.clearBoardingHint();
     this.clearProjectiles();
     this.clearBanditsAndWrecks();
+    this.hauler.clear();
+    this.haulerClock = -1;
+    this.haulerCalled = false;
+    this.needleCalled = false;
+    this.phaseClock = 0;
+    this.eventRow = 0;
+    this.postsStanding.clear();
 
     if (this.registeredOn) {
       this.registeredOn.removeExtra(this);
@@ -1267,7 +1495,6 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
 
     this._phase = 'idle';
     this.pathDist = 0;
-    this.endingCruiseZ = DESERT_CONVOY_CONSTANTS.endingCruiseMinZ;
     this.currentSpeed = 0;
     this._hull = this.maxHull;
     this._quistCaptured = false;
@@ -1292,6 +1519,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
 
   reset(): void {
     this.clear();
+    this.haulerMet = false;
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -1338,6 +1566,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         this.damageBandit(bv, dealt, spec.source, bv.center);
         hit++;
       }
+      // The rig is too big to die of anybody's instakill.
+      hit += this.hauler.blast(center, spec.radius, Math.min(spec.damage, 900), this.skipHaulerPart);
     } finally {
       if (reuse) {
         snap.length = 0;
@@ -1357,6 +1587,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         paintRadius: bv.kind === 'truck' ? 2.6 : 1.4,
       });
     }
+    if (this.hauler.fighting) out.push({ center: this.hauler.position, alive: true, aimLift: 2, paintRadius: 5 });
   }
 
   frameBlow(at: THREE.Vector3, radius: number, damage: number): number {
@@ -1472,6 +1703,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     let hitEnemy: EnemyInstance | null = null;
     let hitCollider: RAPIER.Collider | null = null;
     let hitWorld = false;
+    let hitRig: HaulerPart | null = null;
     _hitNorm.copy(UP);
 
     // 1. World solid surfaces (ignore our own bandit static colliders so OBB hitboxes resolve riders/gunners)
@@ -1531,20 +1763,38 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       }
     }
 
-    // 4. Desert floor fallback plane (y <= 0.05)
-    if (!hitBandit && !hitEnemy && !hitWorld && _dir.y < -1e-4 && _muzzle.y > 0.05) {
-      const groundT = (0.05 - _muzzle.y) / _dir.y;
-      if (groundT > 0 && groundT < bestDist) {
-        bestDist = groundT;
-        _hitNorm.copy(UP);
-      }
+    // 4. The rig
+    const rig = this.hauler.raycast(_muzzle, _dir, bestDist);
+    if (rig) {
+      bestDist = rig.distance;
+      hitRig = rig.part;
+      hitBandit = null;
+      hitZone = null;
+      hitEnemy = null;
+      hitCollider = null;
+      hitWorld = false;
+    }
+
+    // 5. The sand
+    const sand = rayGround(_muzzle, _dir, bestDist);
+    if (sand >= 0 && sand < bestDist - 0.15) {
+      bestDist = sand;
+      hitBandit = null;
+      hitZone = null;
+      hitEnemy = null;
+      hitCollider = null;
+      hitRig = null;
+      hitWorld = false;
+      sandNormal(_muzzle.x + _dir.x * sand, _muzzle.z + _dir.z * sand, _hitNorm);
     }
 
     _hitPt.copy(_muzzle).addScaledVector(_dir, bestDist);
     this.ctx.fx?.tracer?.(_muzzle, _hitPt, 'heavy');
     this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'hmg');
 
-    if (hitBandit && hitZone) {
+    if (hitRig) {
+      this.hauler.damage(hitRig, DESERT_CONVOY_CONSTANTS.hmgDamage, _hitPt);
+    } else if (hitBandit && hitZone) {
       this.damageBanditZone(hitBandit, hitZone, DESERT_CONVOY_CONSTANTS.hmgDamage, _hitPt, 'jackal_hmg');
       if (this._phase === 'wallLoop') {
         this.recordWallLoopHit(1);
@@ -1567,8 +1817,9 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       }
     } else if (hitWorld || bestDist < maxDist) {
       this.ctx.fx?.sparks?.(_hitPt, _hitNorm, 7, 0xffc854);
-      this.ctx.fx?.dust?.(_hitPt, _hitNorm, 0.85);
+      this.ctx.fx?.smoke?.(_hitPt, SAND, 1.3, 0.45);
       this.ctx.fx?.chips?.(_hitPt, 0xc8b08a, 5);
+      this.hauler.shootArch(_hitPt, DESERT_CONVOY_CONSTANTS.hmgStructDamage);
       if (hitCollider) {
         this.ctx.world?.objects?.damageExplosive?.(hitCollider, DESERT_CONVOY_CONSTANTS.hmgStructDamage, 'jackal_hmg');
         this.ctx.world?.objects?.destruction?.damageCollider?.(
@@ -1688,6 +1939,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       let hitCollider: RAPIER.Collider | null = null;
       let hitWorld = false;
       let hitGround = false;
+      let hitRig: HaulerPart | null = null;
       _hitNorm.copy(UP);
 
       // 1. World solid surfaces (ignore our own bandit static colliders so OBB hitboxes resolve riders/gunners)
@@ -1750,26 +2002,41 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         }
       }
 
-      // 4. Desert floor fallback plane (y <= 0.05)
-      if (!hitBandit && !hitEnemy && !hitWorld && _segNext.y <= 0.05) {
-        if (_segPrev.y > 0.05) {
-          const frac = clamp((_segPrev.y - 0.05) / Math.max(1e-5, _segPrev.y - _segNext.y), 0, 1);
-          bestDist = segLen * frac;
-        } else {
-          bestDist = 0;
-        }
-        hitGround = true;
-        _hitNorm.copy(UP);
+      // 4. The rig
+      const rig = this.hauler.raycast(_segPrev, _segDir, bestDist);
+      if (rig) {
+        bestDist = rig.distance;
+        hitRig = rig.part;
+        hitBandit = null;
+        hitZone = null;
+        hitEnemy = null;
+        hitCollider = null;
+        hitWorld = false;
+        _hitNorm.copy(_segDir).negate();
       }
 
-      if (hitBandit || hitEnemy || hitWorld || hitGround || p.age >= p.maxAge) {
+      // 5. The sand
+      const sand = rayGround(_segPrev, _segDir, segLen);
+      if (sand >= 0 && sand < bestDist - 0.05 || (sand >= 0 && !hitBandit && !hitEnemy && !hitWorld && !hitRig)) {
+        bestDist = sand;
+        hitBandit = null;
+        hitZone = null;
+        hitEnemy = null;
+        hitCollider = null;
+        hitRig = null;
+        hitWorld = false;
+        hitGround = true;
+        sandNormal(_segPrev.x + _segDir.x * sand, _segPrev.z + _segDir.z * sand, _hitNorm);
+      }
+
+      if (hitBandit || hitEnemy || hitRig || hitWorld || hitGround || p.age >= p.maxAge) {
         _hitPt.copy(_segPrev).addScaledVector(_segDir, bestDist);
         if (segLen > 0.25) {
           this.ctx.fx?.tracer?.(_segPrev, _hitPt, 'heavy');
         }
         p.mesh.removeFromParent();
         this._projectiles.splice(i, 1);
-        this.detonateGrenade(_hitPt, _hitNorm, hitBandit, hitZone, hitEnemy, hitCollider);
+        this.detonateGrenade(_hitPt, _hitNorm, hitBandit, hitZone, hitEnemy, hitCollider, hitRig);
         continue;
       }
 
@@ -1799,6 +2066,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     hitZone: BanditHitZone | null,
     hitEnemy: EnemyInstance | null,
     hitCollider: RAPIER.Collider | null,
+    hitRig: HaulerPart | null = null,
   ): void {
     const blastRadius = DESERT_CONVOY_CONSTANTS.grenadeBlastRadius;
     const blastDamage = DESERT_CONVOY_CONSTANTS.turretDamage;
@@ -1818,6 +2086,11 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       if (this._phase === 'wallLoop') {
         this.recordWallLoopHit(2);
       }
+    }
+
+    if (hitRig) {
+      this.skipHaulerPart = hitRig;
+      this.hauler.damage(hitRig, DESERT_CONVOY_CONSTANTS.grenadeDirectBanditDamage * 1.3, pos);
     }
 
     // 2. Direct human enemy hit — punchy immediate gore burst before radial blast finishes pasting them
@@ -1869,12 +2142,14 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       this.blast(pos, explodeSpec);
     }
     this.skipBlastBanditId = -1;
+    this.skipHaulerPart = null;
+    this.hauler.shootArch(pos, DESERT_CONVOY_CONSTANTS.grenadeStructDamage * 2);
 
     // 4. Crisp 40mm detonation FX, sparks, dust plume & grenade_explode audio
     this.ctx.fx?.explosion?.(pos, { radius: blastRadius, kind: 'grenade', scale: 0.95, normal });
     this.ctx.fx?.sparks?.(pos, normal, 11, 0xffc854);
-    this.ctx.fx?.dust?.(pos, normal, 1.45);
-    this.ctx.fx?.smoke?.(pos, 0x3b352d, 1.15, 0.95);
+    this.ctx.fx?.smoke?.(pos, SAND, 1.6, 1);
+    this.ctx.fx?.smoke?.(pos, 0x3b352d, 1.5, 0.95);
     this.ctx.render?.lights?.flash?.(pos, 0xff9830, 18, 22, 0.22);
     this.ctx.audio?.play?.('grenade_explode', { position: pos, volume: 0.78, pitch: 1.06, pitchJitter: 0.08 });
     this.ctx.camera?.addTrauma?.(0.08);
@@ -1918,7 +2193,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.ensureBuilt();
     const id = this.nextBanditId++;
 
-    const vis = buildBanditVehicleVisual(this.materials, kind, id - 1);
+    const look = `${kind}:${id % SALTBLOOD_LIVERIES.length}`;
+    const vis = this.garage.get(look)?.pop() ?? buildBanditVehicleVisual(this.materials, kind, id % SALTBLOOD_LIVERIES.length);
     const { root, body, wheels, gunnerPivot, driverRider, gunnerRider, liveryColor } = vis;
     let maxHp: number;
     let zones: BanditHitZone[];
@@ -2040,17 +2316,19 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       halfExtents = new THREE.Vector3(1.25, 1.0, 2.5);
     }
 
-    const p = pos.clone();
-    p.y = 0;
-    root.position.copy(p);
-    root.rotation.set(0, yaw, 0);
+    const ride = new GroundRide(kind === 'truck' ? RIDE_TRUCK : kind === 'quad' ? RIDE_QUAD : RIDE_BIKE);
+    ride.snap(pos.x, pos.z, yaw);
+    const p = new THREE.Vector3(pos.x, ride.y, pos.z);
+    body.position.set(0, 0, 0);
+    body.rotation.set(0, 0, 0);
+    ride.pose(root, p.x, p.z, yaw);
     this.ctx.render.scene.add(root);
 
     let collider: RAPIER.Collider | null = null;
     if (typeof this.ctx.physics?.addStaticBox === 'function') {
       _q.setFromAxisAngle(UP, yaw);
       collider = this.ctx.physics.addStaticBox(
-        _tmp.set(p.x, halfExtents.y, p.z),
+        _tmp2.set(p.x, p.y + halfExtents.y, p.z),
         halfExtents,
         _q,
         'metal',
@@ -2070,7 +2348,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       liveryColor,
       position: p,
       velocity: new THREE.Vector3(),
-      center: new THREE.Vector3(p.x, kind === 'truck' ? 1.25 : 0.95, p.z),
+      center: new THREE.Vector3(p.x, p.y + (kind === 'truck' ? 1.25 : 0.95), p.z),
       yaw,
       roll: 0,
       pitch: 0,
@@ -2090,6 +2368,15 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       smokeTimer: 0,
       dustTimer: rand(0, 0.12),
       age: 0,
+      ride,
+      look,
+      wheelY: vis.wheelY,
+      plan: 'station',
+      planClock: 0,
+      s: 0,
+      lat: 0,
+      lead: 0,
+      station: 0,
     };
 
     if (collider) {
@@ -2215,7 +2502,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         headlights: vis.headlights,
         allyTurret: vis.allyTurret,
         allyMuzzleOffset: new THREE.Vector3(0, 0.04, -1.4),
-        quistMesh: vis.quistMesh,
+        inTheWay: vis.inTheWay,
         position: new THREE.Vector3(spec.offset[0], 0, CONVOY_PATHS.approach[0]![2] + spec.offset[2]),
         offset: spec.offset,
         yaw: 0,
@@ -2225,6 +2512,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         bumpPhase: rand(0, Math.PI * 2),
         dustTimer: rand(0, 0.14),
         allyFireCooldown: rand(0.4, 1.0),
+        ride: new GroundRide(RIDE_TRUCK),
+        wheelY: wheelHeights(vis.wheels),
       };
       this._trucks.push(truck);
       if (spec.role === 'player') this.playerTruck = truck;
@@ -2238,6 +2527,28 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.hud = createConvoyHud();
   }
 
+  /** Two of everything a chase needs, built behind the film or while the trucks roll in, and not in the middle of the fight. */
+  private stock(): void {
+    for (let i = 0; i < SALTBLOOD_LIVERIES.length; i++) for (const kind of ['bike', 'quad', 'truck'] as const) {
+      const look = `${kind}:${i}`;
+      const have = this.garage.get(look) ?? [];
+      if (have.length === 0) have.push(buildBanditVehicleVisual(this.materials, kind, i));
+      this.garage.set(look, have);
+    }
+  }
+
+  /** A wreck cleared away goes back to the garage in one piece. */
+  private park(look: string, root: THREE.Group): void {
+    root.removeFromParent();
+    const vis = root.userData.vehicle as BanditVisualResult | undefined;
+    if (!vis) return;
+    for (const rider of [vis.driverRider, vis.gunnerRider]) if (rider) rider.root.visible = true;
+    if (vis.gunnerPivot) vis.gunnerPivot.visible = true;
+    const have = this.garage.get(look) ?? [];
+    if (have.length < 3) have.push(vis);
+    this.garage.set(look, have);
+  }
+
   private ensureRegistered(): void {
     const vs = (this.ctx.enemies as { vehicles?: VehicleSystem | null } | undefined)?.vehicles ?? null;
     if (!vs || vs === this.registeredOn) return;
@@ -2247,13 +2558,14 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   }
 
   private setQuistVisible(visible: boolean): void {
-    if (this.playerTruck?.quistMesh) {
-      this.playerTruck.quistMesh.visible = visible;
-    }
+    this.quistAboard = visible;
+    if (visible && this.playerTruck) this.prisoner.board(this.playerTruck.body);
+    else this.prisoner.leave();
   }
 
   private hideHud(): void {
-    this.hud?.root.classList.remove('on');
+    // A film may have the seat's slot by now, and it is not ours to clear.
+    if (this.hud?.root.isConnected) this.ctx.hud?.seat?.(null);
   }
 
   private clearBoardingHint(): void {
@@ -2297,10 +2609,14 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     this.syncTurretTransforms(0);
 
     audio?.play?.('weapon_draw_heavy', { volume: 0.78 });
-    this.hud?.root.classList.add('on');
+    const { hud } = this;
+    if (hud) {
+      this.seatPanel ??= { el: hud.root, update: () => {} };
+      this.ctx.hud?.seat?.(this.seatPanel);
+    }
   }
 
-  private dismountTurret(lethal: boolean, keepGunStowed: boolean): void {
+  private dismountTurret(lethal: boolean, keepGunStowed: boolean, grace = 0.5): void {
     if (!this._mounted) {
       if (!keepGunStowed) {
         this.gun?.hide();
@@ -2320,7 +2636,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     player.interceptor = null;
     camera.setSeat(null);
     camera.setZoom(null);
-    player.unpark(lethal ? 0 : 0.5);
+    player.unpark(lethal ? 0 : grace);
     weapons?.setHolstered?.(false);
 
     if (!keepGunStowed) {
@@ -2364,14 +2680,24 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   // -----------------------------------------------------------------------------------------------
 
   private updateApproach(dt: number): void {
-    const speed = DESERT_CONVOY_CONSTANTS.approachSpeed;
-    this.pathDist = Math.min(this.approachPath.length, this.pathDist + speed * dt);
-    this.approachPath.sample(this.pathDist, _tmp, _tan);
-    const yaw = Math.atan2(-_tan.x, -_tan.z);
-
-    const reachedEnd = this.pathDist >= this.approachPath.length - 0.25 || _tmp.z <= 84.5;
+    const { length } = this.approachPath;
+    // Off the mark gently, flat out over the dunes, and easing up under the wall.
+    const speed = Math.min(DESERT_CONVOY_CONSTANTS.approachSpeed, 6 + this.phaseClock * 2.6, 7 + (length - this.pathDist) * 0.4);
+    this.pathDist = Math.min(length, this.pathDist + speed * dt);
+    this.placeOnRoad(this.approachPath, this.pathDist, 1, dt, false);
+    const z = this.playerTruck!.position.z;
+    const reachedEnd = this.pathDist >= length - 0.25;
     this.currentSpeed = reachedEnd ? 0 : speed;
-    this.placeConvoy(_tmp, yaw, 1, dt, false);
+
+    while (this.eventRow < APPROACH_EVENTS.length && z <= APPROACH_EVENTS[this.eventRow]!.z) this.runEvent(APPROACH_EVENTS[this.eventRow++]!, 'approach');
+    // Nobody left to shoot for a moment, with road still to go: one more over the crest.
+    this.sinceWave += dt;
+    if (this._bandits.length === 0 && this.sinceWave > 1.6 && z < 385 && z > 112) {
+      this.sinceWave = 0;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      for (let i = 0; i < 2; i++) this.raider(i ? 'quad' : 'bike', 'approach', 'station', 26 + i * 7, side * 42, 18 + i * 6, side * 17);
+    }
+    this.watchPosts();
 
     if (reachedEnd && !this.approachDoneSignalled) {
       this.approachDoneSignalled = true;
@@ -2379,17 +2705,54 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
   }
 
+  private runEvent(event: RoadEvent, behavior: 'approach' | 'exfil'): void {
+    this.sinceWave = 0;
+    if (event.say) this.ctx.hud?.feed?.(event.say, '#ff8c42');
+    if (event.signal) this.runner?.signal?.(event.signal);
+    const post = event.post === undefined ? undefined : APPROACH_POSTS[event.post];
+    if (post) {
+      // The lookouts have seen them: a flare up, a klaxon, and whoever was parked behind the post comes out.
+      _tmp.set(post.x, groundY(post.x, post.z) + 7, post.z);
+      this.ctx.fx?.sparks?.(_tmp, UP, 26, 0xff4020);
+      this.ctx.render?.lights?.flash?.(_tmp, 0xff4020, 60, 45, 0.9);
+      this.ctx.audio?.play?.('alarm_klaxon', { position: _tmp, volume: 0.9 });
+      this.postsStanding.add(post.id);
+    }
+    for (const r of event.raiders) this.raider(r[0], behavior, r[1], r[2], r[3], r[4], r[5]);
+  }
+
+  /** A lookout post brought down is worth something, once. */
+  private watchPosts(): void {
+    if (this.postsStanding.size === 0) return;
+    const d = this.ctx.world?.objects?.destruction as unknown as { isClusterAlive?(tag: string): boolean; getCluster?(tag: string): unknown } | undefined;
+    if (!d?.isClusterAlive || !d.getCluster) return;
+    for (const post of APPROACH_POSTS) {
+      if (!this.postsStanding.has(post.id) || !d.getCluster(post.id) || d.isClusterAlive(post.id)) continue;
+      this.postsStanding.delete(post.id);
+      this.ctx.hud?.feed?.('LOOKOUT POST DOWN', '#9be88a');
+      if (!isGuest(this.ctx)) this.ctx.progression?.award?.(500, 'LOOKOUT POST', _tmp.set(post.x, 3, post.z));
+    }
+  }
+
   private updateWallLoop(dt: number): void {
-    const speed = DESERT_CONVOY_CONSTANTS.wallLoopSpeed;
-    this.currentSpeed = speed;
+    this.currentSpeed = damp(this.currentSpeed, this.wallSpeed, 1.2, dt);
     const prevDist = this.pathDist;
-    this.pathDist += speed * dt;
+    this.pathDist += this.currentSpeed * dt;
     if (this.pathDist >= this.wallLoopPath.length) {
       this.pathDist -= this.wallLoopPath.length;
       if (prevDist < this.wallLoopPath.length) {
         this._wallLoopPasses++;
         this.checkWallLoopReady();
       }
+    }
+
+    // Once it has come to that, they keep coming until the gate goes: from one side, then the other.
+    this.sinceWave += dt;
+    if (this.surgeStage >= 2 && this.sinceWave > 5 && this._bandits.length < 4) {
+      this.sinceWave = 0;
+      const side = this.waveSpawnCursor++ % 2 ? 'west' : 'east';
+      this.outOfGate(side, 'bike');
+      this.outOfGate(side, this.waveSpawnCursor % 4 < 2 ? 'quad' : 'truck');
     }
 
     this.wallLoopPath.sample(this.pathDist, _tmp, _tan);
@@ -2403,6 +2766,10 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   }
 
   private checkWallLoopReady(): void {
+    if (!this.wallShreddedSignalled && this._phase === 'wallLoop' && this._wallLoopHitScore >= DESERT_CONVOY_CONSTANTS.wallShreddedHits) {
+      this.wallShreddedSignalled = true;
+      this.runner?.signal?.('dr:wall_shredded');
+    }
     if (this.wallLoopReadySignalled || this._phase !== 'wallLoop') return;
     if (this._wallLoopPasses >= 1 || this._wallLoopHitScore >= DESERT_CONVOY_CONSTANTS.wallLoopReadyHits) {
       this.wallLoopReadySignalled = true;
@@ -2413,19 +2780,18 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   private updateExfilArriving(dt: number): void {
     this.exfilArriveElapsed += dt;
     const t = clamp(this.exfilArriveElapsed / this.exfilArriveDuration, 0, 1);
-    // Ease-out sweep in from the eastern bypass into the Plane forecourt, swinging South (Math.PI)
-    const ease = 1 - (1 - t) * (1 - t);
-    _tmp.lerpVectors(this.exfilArriveStart, this.exfilTargetPos, ease);
-    const yaw = lerp(0.96, Math.PI, clamp((t - 0.35) / 0.65, 0, 1));
-    this.currentSpeed = (1 - t) * DESERT_CONVOY_CONSTANTS.exfilArriveSpeed;
-    this.placeConvoy(_tmp, yaw, 0.65, dt, false);
+    const { exfilBackFrom, exfilStop, exfilArriveSpeed } = DESERT_CONVOY_CONSTANTS;
+    this.pathDist = lerp(exfilBackFrom, exfilStop, 1 - (1 - t) * (1 - t));
+    this.currentSpeed = (1 - t) * exfilArriveSpeed;
+    this.placeOnRoad(this.chasePath, this.pathDist, 0.36, dt, false);
     this.stowGunOnParkedTruck();
 
     if (t >= 1) {
       this._phase = 'exfilWaiting';
       this.currentSpeed = 0;
       this.startEngineLoop(0.85);
-      this.exfilPromptPos.set(this.exfilTargetPos.x, 3.1, this.exfilTargetPos.z);
+      this.exfilPromptPos.copy(this.playerTruck!.position).y += 3.1;
+      this.ctx.audio?.play?.('veh_brake', { position: this.exfilPromptPos, volume: 0.8 });
       const key = this.ctx.input?.labelFor?.('interact') ?? 'E';
       this.exfilPromptUnfollow =
         this.ctx.hud?.follow?.(this.exfilPromptPos, `[${key}] BOARD EXFIL TRUCK`, '#ffcf6e') ?? null;
@@ -2455,81 +2821,137 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       dist <= DESERT_CONVOY_CONSTANTS.exfilAutoBoardRadius ||
       (dist <= DESERT_CONVOY_CONSTANTS.exfilPromptRadius && pressedInteract);
 
-    if (shouldBoard && !this.exfilBoardedSignalled) {
-      this.exfilBoardedSignalled = true;
-      this.clearExfilPrompt();
-      this.clearBoardingHint();
-      for (const t of this._trucks) {
-        if (t.headlights) t.headlights.scale.setScalar(1);
-      }
-      this.mountTurret(0, 0);
-      this.ctx.audio?.play?.('pickup_armor', { volume: 0.72 });
-      this.runner?.signal?.('dr:exfil_boarded');
-    }
+    // They have only just stopped: a man already standing there sees the tailgate come to him before he is on the gun.
+    if (shouldBoard && (pressedInteract || this.exfilPulseClock >= DESERT_CONVOY_CONSTANTS.boardPause)) this.board();
   }
 
   private updateExfilChase(dt: number): void {
-    const speed = DESERT_CONVOY_CONSTANTS.exfilSpeed;
-    this.pathDist += speed * dt;
+    const { length } = this.chasePath;
+    const { hauler } = this;
+    const at = this.playerTruck!.position;
+    // Slower where the road turns hard, slower still while the arch comes down behind them.
+    this.chasePath.sample(this.pathDist, _tmp, _tan);
+    this.chasePath.sample(this.pathDist + 11, _tmp, _tmp2);
+    const bend = 1 - clamp(_tan.dot(_tmp2), -1, 1);
+    const open = at.z > 74 ? DESERT_CONVOY_CONSTANTS.duneSpeed : at.x > 40 ? DESERT_CONVOY_CONSTANTS.exfilSpeed : 15;
+    let speed = Math.min(open - clamp(bend * 9, 0, 3.4), 4 + this.phaseClock * 4.5 + (this.haulerMet ? 8 : 0));
+    if (this.needleCalled && !hauler.dead) speed = this.pathDist < this.archS + 26 ? 9 : 2.5;
+    speed = Math.min(speed, Math.max(0, (length - this.pathDist) * 0.7));
+    this.currentSpeed = damp(this.currentSpeed, speed, 2.2, dt);
+    this.pathDist = Math.min(length, this.pathDist + this.currentSpeed * dt);
+    this.placeOnRoad(this.chasePath, this.pathDist, columnSpread(at.x, at.z), dt, false);
 
-    if (this.pathDist <= this.exfilPath.length) {
-      this.exfilPath.sample(this.pathDist, _tmp, _tan);
-    } else {
-      // Smoothly cruise south after path end, capped cleanly at endingCruiseMaxZ (185)
-      this.exfilPath.sample(this.exfilPath.length, _tmp, _tan);
-      const extra = this.pathDist - this.exfilPath.length;
-      _tmp.z = Math.min(DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ, _tmp.z + extra);
-      _tan.set(0, 0, 1);
-    }
+    this.sendRaiders(dt);
+    this.callHauler(dt);
 
-    const capped = _tmp.z >= DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ - 0.05;
-    this.currentSpeed = capped ? 0 : speed;
-
-    const yaw = Math.atan2(-_tan.x, -_tan.z);
-    // Tighten lateral formation through the Pump Yard Bypass Gateway (z < 46) and Main Gate (z < 72),
-    // then widen back into the full 3-truck desert column on the open dunes.
-    const spreadScale = _tmp.z < 46 ? 0.36 : _tmp.z < 72 ? 0.28 : 1.0;
-    this.placeConvoy(_tmp, yaw, spreadScale, dt, false);
-
-    // Raise `dr:exfil_clear` once clear of the outer wall (z >= 108)
-    if (!this.exfilClearSignalled && _tmp.z >= DESERT_CONVOY_CONSTANTS.exfilClearZ) {
+    // Over when the rig is dead and there has been a moment to look at it. The end of the road is the end of it whatever happens.
+    const over = this.haulerClock >= DESERT_CONVOY_CONSTANTS.exfilClearDelay
+      || (this.pathDist >= length - 1 && hauler.state === 'away');
+    if (over && !this.exfilClearSignalled) {
       this.exfilClearSignalled = true;
       this.runner?.signal?.('dr:exfil_clear');
     }
+  }
 
-    // Keep pursuing Saltbloods trickling in while racing south along the eastern bypass (until clear)
-    if (!this.exfilClearSignalled) {
-      this.exfilAutoSpawnTimer -= dt;
-      if (this.exfilAutoSpawnTimer <= 0) {
-        this.exfilAutoSpawnTimer = 5.5;
-        if (this._bandits.length < 3) {
-          this.spawnBanditWave('exfil', 2);
-        }
-      }
+  private sendRaiders(dt: number): void {
+    this.sinceWave += dt;
+    if (this.hauler.dead || this.exfilClearSignalled || this.needleCalled) return;
+    while (this.eventRow < CHASE_EVENTS.length && this.pathDist >= this.gateS * CHASE_EVENTS[this.eventRow]!.z) {
+      const event = CHASE_EVENTS[this.eventRow++]!;
+      if (!this.haulerMet) this.runEvent(event, 'exfil');
     }
+    if (this.pathDist < this.gateS - 20) {
+      // Never an empty mirror on the way through town.
+      if (this._bandits.length < 2 && this.sinceWave > 1.7) {
+        this.sinceWave = 0;
+        for (const side of [-1, 1]) this.raider(side < 0 ? 'bike' : 'quad', 'exfil', 'station', -34 - (side + 1) * 3, side * 3, -13 - (side + 1) * 2.5, side * 3.4);
+      }
+      return;
+    }
+    // Out on the dunes the rig is the fight. A couple of bikes keep the flanks busy.
+    this.duneWave -= dt;
+    if (this.duneWave > 0 || this._bandits.length >= 2 || this.pathDist < this.gateS + 40) return;
+    this.duneWave = 11;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.raider('bike', 'exfil', 'station', -8, side * 34, -5, side * 12);
+    this.raider(Math.random() < 0.4 ? 'truck' : 'quad', 'exfil', 'station', -26, -side * 34, -10, -side * 13);
+  }
+
+  /** The gate, the rig out of it, and the arch. */
+  private callHauler(dt: number): void {
+    const { hauler } = this;
+    if (this.haulerClock >= 0) this.haulerClock += dt;
+    if (!this.haulerCalled && this.pathDist >= this.gateS + 10) {
+      this.haulerCalled = true;
+      this.haulerMet = true;
+      hauler.start(this.gateS - 34);
+      this.patchHull(DESERT_CONVOY_CONSTANTS.phasePatchHeal);
+      this.ctx.hud?.feed?.('SOMETHING BIG IS COMING THROUGH THE GATE', '#ff5a3c');
+      this.ctx.audio?.play?.('boss_alarm', { volume: 0.8 });
+      this.ctx.camera?.addTrauma?.(0.3);
+      this.runner?.signal?.('dr:hauler_out');
+    }
+    if (this.haulerCalled && !this.needleCalled && hauler.fighting && this.pathDist >= this.archS + 9) {
+      this.needleCalled = true;
+      this.ctx.hud?.feed?.("CLEAR OF THE NEEDLE'S EYE — BRING IT DOWN ON THE RIG", '#ffcf6e');
+      hauler.needle();
+      this.runner?.signal?.('dr:hauler_needle');
+    }
+  }
+
+  private tellHauler(): void {
+    this.quarry.s = this.pathDist;
+    this.quarry.speed = this.currentSpeed;
+    if (this.playerTruck) this.quarry.position.copy(this.playerTruck.position);
+  }
+
+  /** The rig hitting the back of the truck. */
+  private shoveTruck(side: number, strength: number): void {
+    const t = this.playerTruck;
+    if (!t) return;
+    this.currentSpeed += 5 * strength;
+    t.pitch -= 0.1 * strength;
+    t.roll += side * 0.12 * strength;
+    this.cameraShake = Math.max(this.cameraShake, strength);
   }
 
   private updateEndingCruise(dt: number): void {
     const pt = this.playerTruck;
     if (!pt) return;
-    const maxZ = DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ;
-    const remaining = Math.max(0, maxZ - this.endingCruiseZ);
-    const speed =
-      remaining > 0.05
-        ? DESERT_CONVOY_CONSTANTS.endingCruiseSpeed * clamp(remaining / 14, 0.15, 1)
-        : 0;
+    this.endingClock += dt;
+    const [cx, , cz] = DESERT_CONVOY_CONSTANTS.endingCrest;
+    const room = DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ - cz - this.endingS;
+    const halt = this._quistCaptured ? DESERT_CONVOY_CONSTANTS.endingHaltQuist : DESERT_CONVOY_CONSTANTS.endingHalt;
+    const speed = this.endingClock < halt || room <= 0.05 ? 0
+      : DESERT_CONVOY_CONSTANTS.endingCruiseSpeed * clamp(Math.min(room / 14, (this.endingClock - halt) / 2 + 0.1), 0.1, 1);
     this.currentSpeed = speed;
+    this.endingS = Math.min(DESERT_CONVOY_CONSTANTS.endingCruiseMaxZ - cz, this.endingS + speed * dt);
+    // Straight off the back of the crest, and into line with the road.
+    const z = cz + this.endingS;
+    this.placeConvoy(_tmp.set(cx * (1 - clamp(this.endingS / 60) * 0.7), 0, z), Math.PI, 0.86, dt, false);
 
-    this.endingCruiseZ = Math.min(maxZ, this.endingCruiseZ + speed * dt);
-    const nextX = damp(pt.position.x, 0, 2.2, dt);
-    _tmp.set(nextX, 0, this.endingCruiseZ);
-    this.placeConvoy(_tmp, Math.PI, 1.0, dt, false);
-
-    // Keep stowed HMG+AGL turret synced on the rolling truck & carry parked player without touching camera
+    // The gun rides stowed and the player with it. The film has the camera.
     this._yaw = pt.yaw;
     this._pitch = -0.1;
     this.syncTurretTransforms(dt);
     this.ctx.player?.carry?.(pt.position);
+  }
+
+  /** The three trucks on a road, each on its own piece of it, so the column bends with the bends. */
+  private placeOnRoad(path: SplinePath, s: number, spread: number, dt: number, snap: boolean): void {
+    const aft = path === this.chasePath;
+    for (const t of this._trucks) {
+      // On the way out the player's truck runs last, with nothing of theirs between his gun and what is behind.
+      const ahead = t.role === 'player' ? 0 : aft ? (t.role === 'lead' ? 14 : 8) : -t.offset[2];
+      this.roadAt(path, s + ahead, _road, _roadTan);
+      const room = path === this.approachPath ? needleRoom(_road.z, 11) / 11 : 1;
+      const right = t.offset[0] * Math.min(spread, room);
+      _clear.x = _road.x - _roadTan.z * right;
+      _clear.z = _road.z + _roadTan.x * right;
+      if (_road.z > 96 && t.role !== 'player') steerClear(_clear.x, _clear.z, _clear);
+      this.moveTruck(t, _clear.x, _clear.z, Math.atan2(-_roadTan.x, -_roadTan.z), dt, snap);
+    }
+    if (this._mounted && this.playerTruck) this.ctx.player?.carry?.(this.playerTruck.position);
   }
 
   private placeConvoy(
@@ -2549,29 +2971,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       const wx = midPos.x + ox * cy + oz * sy;
       const wz = Math.max(minFlankerZ, midPos.z - ox * sy + oz * cy);
 
-      if (snap || dt <= 1e-5) {
-        t.position.set(wx, 0, wz);
-        t.yaw = headingYaw;
-      } else {
-        const rate = t.role === 'player' ? 14 : 6.5;
-        const prevX = t.position.x;
-        const prevZ = t.position.z;
-        t.position.x = damp(prevX, wx, rate, dt);
-        t.position.z = damp(prevZ, wz, rate, dt);
-        const dx = t.position.x - prevX;
-        const dz = t.position.z - prevZ;
-        const distMoved = Math.hypot(dx, dz);
-        t.speed = distMoved / dt;
-        const targetYaw = distMoved > 0.02 ? Math.atan2(-dx, -dz) : headingYaw;
-        const prevYaw = t.yaw;
-        t.yaw = dampAngle(t.yaw, targetYaw, 6.5, dt);
-        const yawRate = wrapAngle(t.yaw - prevYaw) / dt;
-        t.roll = damp(t.roll, clamp(-yawRate * 0.08, -0.09, 0.09), 7, dt);
-      }
-      if (snap) {
-        t.speed = this.currentSpeed;
-        t.roll = 0;
-      }
+      this.moveTruck(t, wx, wz, headingYaw, dt, snap);
     }
 
     if (this._mounted && this.playerTruck) {
@@ -2579,53 +2979,80 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
   }
 
+  /** Puts one truck at a spot, or eases it there, turning and leaning as it goes. Its height is the ground's. */
+  private moveTruck(t: RaidTruck, x: number, z: number, headingYaw: number, dt: number, snap: boolean): void {
+    if (snap || dt <= 1e-5) {
+      t.position.set(x, 0, z);
+      t.yaw = headingYaw;
+      t.speed = this.currentSpeed;
+      t.roll = t.pitch = 0;
+      t.ride.snap(x, z, headingYaw);
+      t.position.y = t.ride.y;
+      t.body.position.y = 0;
+      this.syncTruckObject(t);
+      return;
+    }
+    const rate = t.role === 'player' ? 14 : 6.5;
+    const prevX = t.position.x, prevZ = t.position.z;
+    t.position.x = damp(prevX, x, rate, dt);
+    t.position.z = damp(prevZ, z, rate, dt);
+    const dx = t.position.x - prevX, dz = t.position.z - prevZ;
+    const moved = Math.hypot(dx, dz);
+    const was = t.speed;
+    t.speed = moved / dt;
+    const prevYaw = t.yaw;
+    const backing = this._phase === 'exfilArriving';
+    t.yaw = dampAngle(t.yaw, moved > 0.02 && !backing ? Math.atan2(-dx, -dz) : headingYaw, 6.5, dt);
+    const yawRate = wrapAngle(t.yaw - prevYaw) / dt;
+    t.roll = damp(t.roll, clamp(-yawRate * 0.08, -0.09, 0.09), 7, dt);
+    t.pitch = damp(t.pitch, clamp((t.speed - was) / dt * 0.004, -0.05, 0.05), 5, dt);
+    t.ride.step(t.position.x, t.position.z, t.yaw, dt);
+    t.position.y = t.ride.y;
+  }
+
   private updateTruckVisuals(dt: number): void {
     for (const t of this._trucks) {
       const spd = t.speed;
-      // Dune suspension bounce scaled by actual motion speed
       t.bumpPhase += Math.max(0.6, spd * 0.55) * dt * 2.4;
-      const duneBounce = spd > 0.4 ? Math.sin(t.bumpPhase) * 0.075 + Math.sin(t.bumpPhase * 2.7) * 0.025 : 0;
-      const targetPitch = spd > 0.4 ? Math.cos(t.bumpPhase) * 0.028 : 0;
-      t.pitch = damp(t.pitch, targetPitch, 8, dt);
+      const backing = this._phase === 'exfilArriving';
+      this.syncTruckObject(t, (backing ? -spd : spd) / 0.54 * dt);
+      const clear = t.role === 'player' && this._mounted;
+      for (const o of t.inTheWay) o.visible = !clear;
+      // Nor in the film's.
+      t.antenna.visible = !clear && !(t.role === 'player' && this._phase === 'endingCruise');
 
-      t.root.position.set(t.position.x, duneBounce, t.position.z);
-      t.root.rotation.set(0, t.yaw, 0);
-      t.body.rotation.set(t.pitch, 0, t.roll);
-
-      // Sway whip antenna realistically with speed & bounce
-      t.antenna.rotation.x = clamp(spd * 0.024 + Math.sin(t.bumpPhase * 1.9) * 0.08, -0.25, 0.55);
+      // The whip aerial lies back with speed and flicks on the bumps.
+      t.antenna.rotation.x = clamp(spd * 0.024 + Math.sin(t.bumpPhase * 1.9) * 0.08 - t.ride.bounce * 1.6, -0.35, 0.6);
       t.antenna.rotation.z = t.roll * 1.8 + Math.cos(t.bumpPhase * 1.4) * 0.06;
 
-      // Spin all 4 wheels forward (positive rotation.x inside Math.PI-rotated real Jackal holder)
-      const wSpin = (spd / 0.54) * dt;
-      for (let i = 0; i < t.wheels.length; i++) {
-        t.wheels[i]!.rotation.x += wSpin;
+      const mine = t.role === 'player' && this._mounted;
+      if (t.ride.thump > 0 && spd > 4) {
+        const hard = clamp(t.ride.thump / 5);
+        this.ctx.audio?.play?.('veh_landing', { position: mine ? undefined : t.position, volume: 0.35 + hard * 0.5, pitchJitter: 0.08 });
+        if (mine) this.ctx.camera?.addTrauma?.(0.05 + hard * 0.12);
+        for (const side of [-1, 1]) this.ctx.fx?.smoke?.(this.fromTruck(t, side * 1.1, 0.2, -1.4, _tmp), SAND, 1.6 + hard, 0.8);
       }
 
-      // Let moving Jackal technicals smash straight through wooden shacks & Tier-0 destructible structures!
       if (spd > 5.0) {
         this.smashWeakDestructibles(t, spd);
       }
 
-      // Continuous trailing sand dust plumes while moving across dunes
       if (spd > 1.5) {
         t.dustTimer -= dt;
         if (t.dustTimer <= 0) {
-          t.dustTimer = clamp(0.22 - spd * 0.007, 0.09, 0.22);
-          const cy = Math.cos(t.yaw);
-          const sy = Math.sin(t.yaw);
-          // Rear left & right tires in world space (local z = +1.8, x = ±1.1)
-          for (const sx of [-1.05, 1.05]) {
-            const wx = t.position.x + sx * cy + 1.95 * sy;
-            const wz = t.position.z - sx * sy + 1.95 * cy;
-            _tmp.set(wx, 0.18, wz);
-            this.ctx.fx?.dust?.(_tmp, UP, clamp(spd / 10, 0.8, 1.8));
-          }
-          _tmp.set(t.position.x + 2.4 * sy, 0.45, t.position.z + 2.4 * cy);
-          this.ctx.fx?.smoke?.(_tmp, 0xc9a97c, clamp(spd * 0.12, 0.9, 1.9), 1.0);
+          t.dustTimer = clamp(0.24 - spd * 0.007, 0.11, 0.24);
+          // Off the back wheels. The gunner looks over the tailgate on the way out, so his own truck keeps it low.
+          const low = mine && this._phase === 'exfilChase';
+          for (const side of [-1, 1]) this.ctx.fx?.smoke?.(this.fromTruck(t, side * 1.05, 0.22, 2.1, _tmp), SAND, low ? 1.25 : clamp(spd * 0.13, 1.25, 1.7), low ? 0.4 : 0.8);
+          if (!low) this.ctx.fx?.smoke?.(this.fromTruck(t, 0, 0.5, 2.6, _tmp), SAND, clamp(spd * 0.15, 1.3, 2.2), 1.1);
         }
       }
     }
+  }
+
+  /** A point in a truck's own space (right, up, back), in the world. */
+  private fromTruck(t: RaidTruck, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.set(x, y, z).applyQuaternion(t.root.quaternion).add(t.root.position);
   }
 
   /**
@@ -2637,14 +3064,15 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     const physics = this.ctx.physics;
     if (typeof objects?.tryVehicleRam !== 'function' || typeof physics?.raycast !== 'function') return;
 
-    const sy = Math.sin(t.yaw);
-    const cy = Math.cos(t.yaw);
+    const heading = this._phase === 'exfilArriving' ? t.yaw + Math.PI : t.yaw;
+    const sy = Math.sin(heading);
+    const cy = Math.cos(heading);
     // Convoy forward vector in -Z convention: (-sin(yaw), 0, -cos(yaw)); right vector: (cos(yaw), 0, -sin(yaw))
     _dir.set(-sy, 0, -cy);
     const ramSpeed = Math.max(12, speed);
 
     for (const lat of [-1.0, 0, 1.0]) {
-      _tmp.set(t.position.x + lat * cy, 1.05, t.position.z - lat * sy);
+      _tmp.set(t.position.x + lat * cy, t.position.y + 1.05, t.position.z - lat * sy);
       const hit = physics.raycast(_tmp, _dir, 3.4, CG.World);
       if (!hit || !hit.collider) continue;
       if (this.banditByCollider.has(hit.collider.handle)) continue;
@@ -2668,10 +3096,11 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
   }
 
-  private syncTruckObject(t: RaidTruck): void {
-    t.root.position.copy(t.position);
-    t.root.rotation.set(0, t.yaw, 0);
+  private syncTruckObject(t: RaidTruck, spin = 0): void {
+    t.ride.pose(t.root, t.position.x, t.position.z, t.yaw);
+    t.body.position.y = t.ride.bounce;
     t.body.rotation.set(t.pitch, 0, t.roll);
+    seatWheels(t.wheels, t.wheelY, t.body, spin, true);
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -2695,6 +3124,11 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
           targetPos = bv.center;
           targetBandit = bv;
         }
+      }
+
+      if (this.hauler.fighting && (!targetPos || bestDist > 40)) {
+        targetPos = this.hauler.aim(_aim);
+        targetBandit = null;
       }
 
       if (!targetPos && this.ctx.enemies?.alive) {
@@ -2721,11 +3155,9 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       if (t.allyFireCooldown <= 0) {
         t.allyFireCooldown = rand(0.28, 0.58);
         // Compute world muzzle position of ally roof turret (Jackal turret ring at local z = +0.78)
-        const cy = Math.cos(t.yaw);
-        const sy = Math.sin(t.yaw);
-        const turretWorldX = t.position.x + 0.78 * sy;
-        const turretWorldZ = t.position.z + 0.78 * cy;
-        _tmp.set(turretWorldX - Math.sin(worldYaw) * 1.15, 2.42, turretWorldZ - Math.cos(worldYaw) * 1.15);
+        this.fromTruck(t, 0, 2.42, 0.78, _tmp);
+        _tmp.x -= Math.sin(worldYaw) * 1.15;
+        _tmp.z -= Math.cos(worldYaw) * 1.15;
         _tmp2.copy(targetPos);
         _tmp2.x += rand(-0.8, 0.8);
         _tmp2.y += rand(-0.3, 0.5);
@@ -2826,7 +3258,7 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         this.fireHmgShot();
         if (this.heat.shot()) {
           audio?.play?.('steam_burst', { position: this._turretMuzzle, volume: 0.85 });
-          this.ctx.fx?.smoke?.(this._turretMuzzle, 0xd8dce4, 0.8, 0.95);
+          this.ctx.fx?.smoke?.(this._turretMuzzle, 0xd8dce4, 1.3, 0.95);
           break;
         }
       }
@@ -2853,16 +3285,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
 
   private syncTurretTransforms(dt: number): void {
     const pt = this.playerTruck;
-    if (pt) {
-      const cy = Math.cos(pt.yaw);
-      const sy = Math.sin(pt.yaw);
-      // Real Jackal roof turret ring sits at local (0, 2.38, +0.78) in -Z convoy space
-      this._turretPivot.set(
-        pt.position.x + 0.78 * sy,
-        pt.root.position.y + 2.38,
-        pt.position.z + 0.78 * cy,
-      );
-    }
+    // The Jackal's roof ring, on a body that pitches, rolls and rides its springs.
+    if (pt) this.fromTruck(pt, 0, 2.38 + pt.ride.bounce, 0.78, this._turretPivot);
 
     if (this.gun) {
       this.gun.point(this._turretPivot, this._yaw, this._pitch, dt);
@@ -2885,12 +3309,17 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     _aim.set(-sy * cp, Math.sin(this._pitch), -cy * cp);
     _right.set(cy, 0, -sy);
     _camUp.crossVectors(_right, _aim);
-    _eye.copy(this._turretPivot).addScaledVector(_camUp, 0.34).addScaledVector(_aim, -0.78);
+    // High over the receiver, so the gun fills the foot of the picture and not the middle of the road behind.
+    _eye.copy(this._turretPivot).addScaledVector(_camUp, 0.62).addScaledVector(_aim, -0.72);
 
     this.seatView.position.copy(_eye);
     this.seatView.yaw = this._yaw;
     this.seatView.pitch = this._pitch;
-    this.seatView.roll = (this.playerTruck?.roll ?? 0) * 0.45;
+    // He leans with the truck, half as far. How much of its roll is his depends on which way he is facing.
+    const facing = pt ? wrapAngle(this._yaw - pt.yaw) : 0;
+    const tilt = pt ? (pt.roll + pt.ride.roll) * Math.cos(facing) + pt.ride.pitch * Math.sin(facing) : 0;
+    this.cameraShake = damp(this.cameraShake, 0, 3, dt);
+    this.seatView.roll = tilt * 0.45 + this.cameraShake * 0.06 * Math.sin(this.phaseClock * 31);
     this.ctx.camera?.syncSeat?.();
   }
 
@@ -2899,7 +3328,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
   // -----------------------------------------------------------------------------------------------
 
   private updateBandits(dt: number): void {
-    const mid = this.getTruckPosition(_tmp);
+    const mid = this.getTruckPosition(_eye);
+    this.boardWait -= dt;
 
     for (let i = this._bandits.length - 1; i >= 0; i--) {
       const bv = this._bandits[i]!;
@@ -2907,75 +3337,41 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       bv.age += dt;
       bv.weavePhase += bv.weaveFreq * dt;
 
-      let targetX: number;
-      let targetZ: number;
-      let cruiseSpeed = bv.kind === 'bike' ? 21 : bv.kind === 'quad' ? 19.5 : 17.5;
+      const prevX = bv.position.x, prevZ = bv.position.z;
+      const onRoad = (bv.behavior === 'approach' && this._phase === 'approach') || (bv.behavior === 'exfil' && this._phase === 'exfilChase');
+      if (onRoad) this.steerRoad(bv, dt);
+      else this.steerOpen(bv, mid, dt);
+      // A satchel going off can take the thrower with it.
+      if (!bv.alive) continue;
+      this.keepApart(bv);
 
-      if (bv.behavior === 'sideGate') {
-        cruiseSpeed = bv.kind === 'bike' ? 19 : bv.kind === 'quad' ? 17 : 13.5;
-        // Burst south out of the side gate (z=62 -> 76) then flank the convoy outside the wall!
-        if (bv.position.z < DESERT_Z.wallLine + 13) {
-          targetX = bv.position.x;
-          targetZ = DESERT_Z.wallLine + 16;
-        } else {
-          targetX = mid.x + bv.preferredSide * 20 + Math.sin(bv.weavePhase) * bv.weaveAmp;
-          targetZ = Math.max(DESERT_Z.wallLine + 12, mid.z - 2 + Math.cos(bv.weavePhase * 0.7) * 6);
-        }
-      } else if (bv.behavior === 'exfil') {
-        // High-speed pursuit chasing the southbound convoy from behind/flanks
-        cruiseSpeed = bv.kind === 'bike' ? 23 : bv.kind === 'quad' ? 21 : 19;
-        targetX = mid.x + bv.preferredSide * (10 + Math.sin(bv.weavePhase) * bv.weaveAmp);
-        targetZ = mid.z + bv.preferredLead;
-      } else {
-        // Approach raiders weaving across dunes ahead & flanking the northbound convoy
-        targetX = mid.x + bv.preferredSide * (16 + Math.sin(bv.weavePhase) * bv.weaveAmp);
-        targetZ = Math.max(DESERT_Z.wallLine + 12, mid.z - bv.preferredLead);
-      }
-
-      const toX = targetX - bv.position.x;
-      const toZ = targetZ - bv.position.z;
-      const distToTarget = Math.hypot(toX, toZ);
-      const stepSpeed = Math.min(cruiseSpeed, Math.max(4, distToTarget * 1.4));
-
-      if (distToTarget > 0.3) {
-        const nx = toX / distToTarget;
-        const nz = toZ / distToTarget;
-        bv.velocity.x = damp(bv.velocity.x, nx * stepSpeed, 3.8, dt);
-        bv.velocity.z = damp(bv.velocity.z, nz * stepSpeed, 3.8, dt);
-      } else {
-        bv.velocity.x = damp(bv.velocity.x, 0, 4, dt);
-        bv.velocity.z = damp(bv.velocity.z, 0, 4, dt);
-      }
-
-      bv.position.x += bv.velocity.x * dt;
-      bv.position.z += bv.velocity.z * dt;
+      const dx = bv.position.x - prevX, dz = bv.position.z - prevZ;
+      bv.velocity.set(dx / dt, 0, dz / dt);
       const moveSpd = Math.hypot(bv.velocity.x, bv.velocity.z);
       bv.speed = moveSpd;
 
-      const wantYaw = moveSpd > 0.6 ? Math.atan2(-bv.velocity.x, -bv.velocity.z) : bv.yaw;
+      const wantYaw = moveSpd > 1.2 ? Math.atan2(-dx, -dz) : bv.yaw;
       const prevYaw = bv.yaw;
       bv.yaw = dampAngle(bv.yaw, wantYaw, 6, dt);
       const turnRate = wrapAngle(bv.yaw - prevYaw) / Math.max(dt, 1e-4);
       const leanScale = bv.kind === 'bike' ? 0.24 : bv.kind === 'quad' ? 0.09 : 0.06;
       bv.roll = damp(bv.roll, clamp(-turnRate * leanScale, -0.42, 0.42), 8, dt);
 
-      const bounce = Math.sin(bv.age * 9 + bv.id) * (bv.kind === 'bike' ? 0.08 : bv.kind === 'quad' ? 0.065 : 0.05);
-      bv.root.position.set(bv.position.x, bounce, bv.position.z);
-      bv.root.rotation.set(0, bv.yaw, 0);
-      bv.body.rotation.set(0, 0, bv.roll);
-      bv.center.set(bv.position.x, bv.kind === 'truck' ? 1.25 : 0.95, bv.position.z);
+      bv.ride.step(bv.position.x, bv.position.z, bv.yaw, dt);
+      bv.position.y = bv.ride.y;
+      bv.ride.pose(bv.root, bv.position.x, bv.position.z, bv.yaw);
+      bv.body.position.y = bv.ride.bounce;
+      bv.body.rotation.set(bv.ride.airborne ? 0.16 : 0, 0, bv.roll);
+      bv.center.set(bv.position.x, bv.position.y + (bv.kind === 'truck' ? 1.25 : 0.95), bv.position.z);
 
-      // Update on-foot static collider transform
       if (bv.collider) {
-        _q.setFromAxisAngle(UP, bv.yaw);
-        bv.collider.setTranslation(_tmp2.set(bv.position.x, bv.kind === 'truck' ? 1.0 : 0.85, bv.position.z));
+        _q.copy(bv.root.quaternion);
+        bv.collider.setTranslation(_tmp2.set(bv.position.x, bv.position.y + (bv.kind === 'truck' ? 1.0 : 0.85), bv.position.z));
         bv.collider.setRotation(_q);
       }
 
-      // Spin wheels forward (positive rotation.x inside Math.PI-rotated real vehicle holder)
       const wheelR = bv.kind === 'bike' ? 0.38 : bv.kind === 'quad' ? 0.42 : 0.5;
-      const wSpin = (moveSpd / wheelR) * dt;
-      for (let w = 0; w < bv.wheels.length; w++) bv.wheels[w]!.rotation.x += wSpin;
+      seatWheels(bv.wheels, bv.wheelY, bv.body, (moveSpd / wheelR) * dt, bv.kind !== 'bike');
 
       // Aim roof turret on technicals OR rear pillion shooter on 2-up motos & quads toward player/convoy
       const aimTarget = this._mounted ? mid : (this.ctx.player?.position ?? mid);
@@ -3001,12 +3397,17 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         }
       }
 
-      // Desert tire dust
-      if (moveSpd > 2.5) {
+      // A plume off the back wheels, and a gout of sand where it comes down
+      if (bv.ride.thump > 0) {
+        this.ctx.fx?.smoke?.(_tmp2.copy(bv.position).addScaledVector(UP, 0.3), SAND, bv.kind === 'truck' ? 2.6 : 1.9, 0.9);
+        this.ctx.audio?.play?.('veh_landing', { position: bv.position, volume: 0.45, pitch: bv.kind === 'truck' ? 0.95 : 1.25, pitchJitter: 0.08 });
+      }
+      if (moveSpd > 2.5 && !bv.ride.airborne) {
         bv.dustTimer -= dt;
         if (bv.dustTimer <= 0) {
-          bv.dustTimer = 0.2;
-          this.ctx.fx?.dust?.(bv.position, UP, bv.kind === 'truck' ? 1.1 : bv.kind === 'quad' ? 0.85 : 0.7);
+          bv.dustTimer = 0.11;
+          _tmp2.set(0, 0.25, bv.kind === 'truck' ? 2 : 1).applyQuaternion(bv.root.quaternion).add(bv.root.position);
+          this.ctx.fx?.smoke?.(_tmp2, SAND, bv.kind === 'truck' ? 1.9 : bv.kind === 'quad' ? 1.5 : 1.3, 0.8);
         }
       }
 
@@ -3016,13 +3417,13 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
         if (bv.smokeTimer <= 0) {
           bv.smokeTimer = 0.22;
           _tmp2.copy(bv.position).addScaledVector(UP, bv.kind === 'truck' ? 1.45 : 0.9);
-          this.ctx.fx?.smoke?.(_tmp2, 0x22201e, bv.kind === 'truck' ? 1.25 : 0.85, 1.2);
+          this.ctx.fx?.smoke?.(_tmp2, 0x22201e, bv.kind === 'truck' ? 1.6 : 1.25, 1.2);
         }
       }
 
       // Fire tracer bursts at convoy / player when rear gunner / turret gunner is alive & in range
       const distToTargetPlayer = bv.position.distanceTo(aimTarget);
-      if (bv.gunnerAlive && distToTargetPlayer <= 78) {
+      if (bv.gunnerAlive && bv.plan !== 'board' && distToTargetPlayer <= 78) {
         bv.fireCooldown -= dt;
         if (bv.fireCooldown <= 0) {
           bv.fireCooldown = bv.kind === 'truck' ? rand(1.1, 1.9) : bv.kind === 'quad' ? rand(1.3, 2.2) : rand(1.5, 2.4);
@@ -3032,13 +3433,182 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     }
   }
 
+  /** On the road with the column: how far along it and how far off its middle, both of which it works towards at a speed it has. */
+  private steerRoad(bv: BanditVehicle, dt: number): void {
+    const path = bv.behavior === 'exfil' ? this.chasePath : this.approachPath;
+    const col = this.pathDist, pace = this.currentSpeed;
+    const top = bv.kind === 'bike' ? 13 : bv.kind === 'quad' ? 11 : 9.5;
+    let lead = bv.lead, right = bv.station + Math.sin(bv.weavePhase) * bv.weaveAmp * 0.35, sideways = 9;
+    let along = pace + clamp((col + lead - bv.s) * 1.3, -12, top);
+    bv.planClock += dt;
+
+    if (bv.plan === 'headon') {
+      // Straight down the road at them, and round behind once it is past.
+      along = -13;
+      right = bv.station * 0.4;
+      if (bv.s < col - 11) {
+        bv.plan = 'station';
+        bv.planClock = 0;
+      }
+    } else if (bv.plan === 'leap') {
+      // Across their bows, off the lip of the dune in the middle.
+      const over = Math.sign(bv.station);
+      right = over * 40;
+      sideways = 21;
+      along = pace + clamp((col + lead - bv.s) * 1.3, -5, 8);
+      if (bv.planClock < 60 && bv.lat * over > -15) {
+        bv.planClock = 100;
+        bv.ride.launch(7.4);
+        this.ctx.fx?.smoke?.(bv.position, SAND, 2.4, 1);
+        this.ctx.audio?.play?.('veh_boost_whoosh', { position: bv.position, volume: 0.7, pitch: 1.2 });
+      }
+      if (bv.lat * over > Math.abs(bv.station)) {
+        bv.plan = 'station';
+        bv.planClock = 0;
+      }
+    } else if (bv.plan === 'board') {
+      const side = Math.sign(bv.station) || 1;
+      lead = -0.6;
+      right = side * 4.3;
+      along = pace + clamp((col + lead - bv.s) * 1.8, -8, top);
+      const there = Math.abs(bv.s - col - lead) < 3 && Math.abs(bv.lat - right) < 1.6;
+      if (!there) {
+        if (bv.planClock > 7) this.breakOff(bv);
+      } else {
+        if (this.boardFuse < 0) {
+          this.boardFuse = DESERT_CONVOY_CONSTANTS.boardTell;
+          this.ctx.audio?.play?.('bomber_beep', { position: bv.position, volume: 1 });
+        }
+        const was = this.boardFuse;
+        this.boardFuse -= dt;
+        if (Math.floor(was * 5) !== Math.floor(this.boardFuse * 5)) this.ctx.audio?.play?.('bomber_beep', { position: bv.position, volume: 0.9, pitch: 1.5 - this.boardFuse * 0.25 });
+        this.ctx.fx?.sparks?.(_tmp2.copy(bv.center).addScaledVector(UP, 0.7), UP, 2, 0xff5030);
+        if (this.boardFuse <= 0) this.throwSatchel(bv);
+      }
+    } else if (bv.plan === 'swipe') {
+      const side = Math.sign(bv.station) || 1;
+      const near = bv.s > col - 6;
+      lead = -1.5;
+      right = side * (near && bv.planClock > 1 ? 2.5 : 5.2);
+      sideways = near ? 6 : 9;
+      if (!near) bv.planClock = Math.min(bv.planClock, 0.9);
+      if (near && Math.abs(bv.lat) < 3.1) {
+        _tmp2.copy(bv.center);
+        this.ctx.fx?.sparks?.(_tmp2, UP, 34, 0xffc060);
+        this.ctx.audio?.play?.('veh_crash_heavy', { position: _tmp2, volume: 0.9 });
+        this.damageConvoyHull(DESERT_CONVOY_CONSTANTS.swipeDamage, _tmp2, 'saltblood_technical');
+        this.shoveTruck(-side, 0.6);
+        this.damageBandit(bv, 30, 'convoy_ram', _tmp2);
+        if (!bv.alive) return;
+        bv.lat += side * 1.4;
+        this.breakOff(bv);
+      }
+    } else if (this.boardWait <= 0 && bv.planClock > 1.2 && this._mounted && bv.behavior === 'exfil' && !this.needleCalled && Math.abs(bv.s - col) < 24) {
+      this.boardWait = DESERT_CONVOY_CONSTANTS.boardGap;
+      bv.plan = bv.kind === 'truck' ? 'swipe' : 'board';
+      bv.planClock = 0;
+      if (bv.plan === 'board') {
+        this.boardFuse = -1;
+        this.boardMark?.();
+        this.boardMark = this.ctx.hud?.follow?.(bv.center, 'SATCHEL', '#ff5a3c') ?? null;
+        this.boarder = bv;
+      }
+    }
+
+    bv.s += along * dt;
+    // The wall is at the end of the way in.
+    if (bv.behavior === 'approach') bv.s = Math.min(bv.s, this.approachPath.length + 6);
+    this.roadAt(path, bv.s, _road, _roadTan);
+    const half = bv.kind === 'truck' ? 1.3 : 0.7;
+    const room = Math.max(1, (path === this.chasePath ? chaseRoom(_road.x, _road.z) : needleRoom(_road.z, 60)) - half);
+    right = clamp(right, -room, room);
+    bv.lat += clamp((right - bv.lat) * 2.2, -sideways, sideways) * dt;
+    // Whatever it wants, it does not go through rock to get there.
+    const lat = clamp(bv.lat, -room, room);
+    let x = _road.x - _roadTan.z * lat, z = _road.z + _roadTan.x * lat;
+    if (z > 96) {
+      steerClear(x, z, _clear);
+      x = _clear.x;
+      z = _clear.z;
+    }
+    const k = 1 - Math.exp(-7 * dt);
+    // The lag of easing onto the spot is put back, so nobody trails what he is keeping station on.
+    bv.position.x += (x - bv.position.x) * k;
+    bv.position.z += (z - bv.position.z) * k;
+  }
+
+  private boardFuse = -1;
+  private boarder: BanditVehicle | null = null;
+  private boardMark: (() => void) | null = null;
+
+  private breakOff(bv: BanditVehicle): void {
+    bv.plan = 'station';
+    bv.planClock = -2;
+    bv.lead = rand(-24, -14);
+    if (this.boarder === bv) this.dropBoarder();
+  }
+
+  private dropBoarder(): void {
+    this.boarder = null;
+    this.boardFuse = -1;
+    this.boardMark?.();
+    this.boardMark = null;
+  }
+
+  private throwSatchel(bv: BanditVehicle): void {
+    _tmp2.lerpVectors(bv.center, this.playerTruck!.position, 0.6).y += 0.8;
+    this.ctx.fx?.explosion?.(_tmp2, { radius: 5, kind: 'grenade', scale: 1.3 });
+    this.ctx.audio?.play?.('grenade_explode', { position: _tmp2, volume: 1 });
+    this.damageConvoyHull(DESERT_CONVOY_CONSTANTS.boardDamage, _tmp2, 'saltblood_satchel');
+    this.shoveTruck(-Math.sign(bv.station || 1), 0.5);
+    this.breakOff(bv);
+  }
+
+  /** Off the road: along the foot of the wall, where there is only the column to find. */
+  private steerOpen(bv: BanditVehicle, mid: THREE.Vector3, dt: number): void {
+    const cruise = bv.kind === 'bike' ? 19 : bv.kind === 'quad' ? 17 : 13.5;
+    let x: number, z: number;
+    if (bv.behavior === 'sideGate' && bv.position.z < DESERT_Z.wallLine + 13) {
+      // Burst south out of the side gate, then flank the convoy outside the wall
+      x = bv.position.x;
+      z = DESERT_Z.wallLine + 18;
+    } else {
+      x = mid.x + bv.preferredSide * 20 + Math.sin(bv.weavePhase) * bv.weaveAmp;
+      z = Math.max(DESERT_Z.wallLine + 13, mid.z + 7 + Math.cos(bv.weavePhase * 0.7) * 9);
+    }
+    const toX = x - bv.position.x, toZ = z - bv.position.z;
+    const d = Math.hypot(toX, toZ);
+    const v = d > 0.3 ? Math.min(cruise, Math.max(4, d * 1.4)) / d : 0;
+    const k = 1 - Math.exp(-3.8 * dt);
+    bv.velocity.x += (toX * v - bv.velocity.x) * k;
+    bv.velocity.z += (toZ * v - bv.velocity.z) * k;
+    bv.position.x += bv.velocity.x * dt;
+    bv.position.z += bv.velocity.z * dt;
+  }
+
+  /** Nobody drives through anybody. */
+  private keepApart(bv: BanditVehicle): void {
+    const own = bv.kind === 'truck' ? 1.6 : 1;
+    if (bv.plan !== 'swipe') for (const t of this._trucks) this.pushOff(bv, t.position, own + 1.9);
+    for (const o of this._bandits) if (o !== bv && o.id < bv.id) this.pushOff(bv, o.position, own + (o.kind === 'truck' ? 1.6 : 1));
+  }
+
+  private pushOff(bv: BanditVehicle, from: THREE.Vector3, room: number): void {
+    const dx = bv.position.x - from.x, dz = bv.position.z - from.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= room || d < 1e-3) return;
+    const by = (room - d) * 0.35;
+    bv.position.x += (dx / d) * by;
+    bv.position.z += (dz / d) * by;
+  }
+
   private banditFireBurst(bv: BanditVehicle, aimTarget: THREE.Vector3): void {
     const sy = Math.sin(bv.yaw);
     const cy = Math.cos(bv.yaw);
     const rearOffset = bv.kind === 'truck' ? 0.78 : 0.64;
     const muzzlePos = _tmp2.set(
       bv.position.x + rearOffset * sy,
-      bv.kind === 'truck' ? 2.35 : 1.46,
+      bv.position.y + (bv.kind === 'truck' ? 2.35 : 1.46),
       bv.position.z + rearOffset * cy,
     );
     const impactPos = _impact.set(
@@ -3086,10 +3656,19 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     const idx = this._bandits.indexOf(bv);
     if (idx >= 0) this._bandits.splice(idx, 1);
     this.removeBanditCollider(bv);
+    if (this.boarder === bv) {
+      if (this.boardFuse > 0) {
+        // Shot with the satchel lit in his hand.
+        this.ctx.fx?.explosion?.(bv.center, { radius: 6.5, kind: 'barrel', scale: 1.6 });
+        this.ctx.audio?.play?.('explosion_barrel', { position: bv.center, volume: 1 });
+        this.ctx.hud?.feed?.('HIS OWN SATCHEL!', '#9be88a');
+      }
+      this.dropBoarder();
+    }
 
     this._banditVehiclesDestroyed++;
     const pos = bv.position.clone();
-    const crewPos = _tmp2.set(pos.x, bv.kind === 'truck' ? 1.85 : 1.35, pos.z);
+    const crewPos = _tmp2.set(pos.x, pos.y + (bv.kind === 'truck' ? 1.85 : 1.35), pos.z);
 
     if (hadCrew && mode !== 'rider_flip') {
       this.ctx.fx?.gibBurst?.(crewPos, UP, bv.kind === 'truck' ? 22 : 18);
@@ -3149,19 +3728,25 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       this.recordWallLoopHit(4);
     }
 
-    // Launch tumbling flaming wreck into the desert air!
+    // Launch tumbling flaming wreck into the desert air! One doing forty into a dune goes end over end; one that is shunted rolls.
     const isLight = bv.kind !== 'truck';
+    const fast = clamp(bv.speed / 16);
     const vel = new THREE.Vector3(
-      bv.velocity.x * 0.55 + rand(-5, 5),
-      isLight ? rand(8.0, 11.2) : rand(5.5, 8.2),
-      bv.velocity.z * 0.55 + rand(-5, 5),
+      bv.velocity.x * 0.7 + rand(-4, 4),
+      isLight ? rand(6.5, 10.5) : rand(5.5, 8.2),
+      bv.velocity.z * 0.7 + rand(-4, 4),
     );
+    const over = Math.random() < 0.5 ? 1 : 0.25;
     const angVel = new THREE.Vector3(
-      isLight ? rand(-8.5, 8.5) : rand(-4.5, 4.5),
-      rand(-4, 4),
-      isLight ? rand(-9.5, 9.5) : rand(-5.5, 5.5),
+      -(isLight ? rand(5, 9.5) : rand(2.5, 5)) * over * (0.4 + fast * 0.6),
+      rand(-3, 3),
+      (Math.random() < 0.5 ? -1 : 1) * (isLight ? rand(4, 9) : rand(3, 6)) * (1.2 - over * 0.8),
     );
+    const mid = WRECK_HALF[bv.kind].y;
+    _tmp2.set(0, mid, 0).applyQuaternion(bv.root.quaternion);
+    pos.add(_tmp2);
 
+    if (this._wrecks.length >= DESERT_CONVOY_CONSTANTS.maxWrecks) this.clearWreck(0);
     this._wrecks.push({
       id: bv.id,
       kind: bv.kind,
@@ -3169,11 +3754,19 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
       position: pos,
       velocity: vel,
       angVel,
+      look: bv.look,
+      bounces: 0,
       age: 0,
-      maxAge: 4.5,
+      maxAge: 13,
       exploded: true,
       smokeTimer: 0,
     });
+  }
+
+  private clearWreck(i: number): void {
+    const w = this._wrecks[i]!;
+    this.park(w.look, w.root);
+    this._wrecks.splice(i, 1);
   }
 
   private removeBanditCollider(bv: BanditVehicle): void {
@@ -3191,56 +3784,66 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     for (let i = this._wrecks.length - 1; i >= 0; i--) {
       const w = this._wrecks[i]!;
       w.age += dt;
-      w.velocity.y -= 22 * dt;
+      w.velocity.y -= 19 * dt;
       w.position.addScaledVector(w.velocity, dt);
+      _euler.set(w.angVel.x * dt, w.angVel.y * dt, w.angVel.z * dt);
+      w.root.quaternion.multiply(_stepQ.setFromEuler(_euler));
 
-      if (w.position.y <= 0.15) {
-        w.position.y = 0.15;
+      // Which way up it lies says how far its middle is off the sand. It sinks into that for its last second.
+      const mid = WRECK_HALF[w.kind].y;
+      const lie = lyingHeight(w.root.quaternion, WRECK_HALF[w.kind]);
+      const fall = settlePitch();
+      _hitNorm.copy(UP).applyQuaternion(w.root.quaternion);
+      const floor = groundY(w.position.x, w.position.z) + lie - clamp(w.age - w.maxAge + 1.2) * mid * 2.4;
+      if (w.position.y <= floor) {
+        w.position.y = floor;
+        w.angVel.x += fall * 10 * dt;
         if (w.velocity.y < -3.0) {
-          w.velocity.y = -w.velocity.y * 0.28;
-          w.velocity.x *= 0.65;
-          w.velocity.z *= 0.65;
+          w.bounces++;
+          w.velocity.y = -w.velocity.y * 0.34;
+          w.velocity.x *= 0.7;
+          w.velocity.z *= 0.7;
+          w.angVel.multiplyScalar(0.72);
+          _tmp2.set(w.position.x, floor - lie * 0.8, w.position.z);
           this.ctx.audio?.play?.('wreck_land', { position: w.position, volume: 0.7 });
-          this.ctx.fx?.sparks?.(w.position, UP, 10, 0xffaa33);
-          this.ctx.fx?.dust?.(w.position, UP, 1.5);
+          this.ctx.fx?.sparks?.(_tmp2, UP, 14, 0xffaa33);
+          this.ctx.fx?.smoke?.(_tmp2, SAND, w.kind === 'truck' ? 3 : 2, 1.1);
+          if (w.bounces === 2) {
+            // The tank goes on the second bounce.
+            this.ctx.fx?.explosion?.(w.position, { radius: w.kind === 'truck' ? 6 : 3.6, kind: 'barrel', scale: w.kind === 'truck' ? 1.3 : 0.9 });
+            this.ctx.fx?.embers?.(w.position, 14, 2.4);
+            this.ctx.audio?.play?.('explosion_small', { position: w.position, volume: 0.8 });
+          }
         } else {
           w.velocity.y = 0;
-          w.velocity.x *= Math.max(0, 1 - 4.5 * dt);
-          w.velocity.z *= Math.max(0, 1 - 4.5 * dt);
+          const drag = Math.max(0, 1 - 3.2 * dt);
+          w.velocity.x *= drag;
+          w.velocity.z *= drag;
           w.angVel.multiplyScalar(Math.max(0, 1 - 5 * dt));
         }
       }
-
-      _euler.set(w.angVel.x * dt, w.angVel.y * dt, w.angVel.z * dt);
-      _stepQ.setFromEuler(_euler);
-      w.root.quaternion.multiply(_stepQ);
-      w.root.position.copy(w.position);
+      w.root.position.copy(w.position).addScaledVector(_hitNorm, -mid);
 
       w.smokeTimer -= dt;
       if (w.smokeTimer <= 0) {
-        w.smokeTimer = 0.16;
-        this.ctx.fx?.smoke?.(w.position, 0x1e1c1a, w.kind === 'truck' ? 1.5 : 0.9, 1.3);
+        w.smokeTimer = w.age < 5 ? 0.13 : 0.3;
+        this.ctx.fx?.smoke?.(w.position, 0x1e1c1a, w.kind === 'truck' ? 1.9 : 1.3, 1.4);
+        if (w.age < 7) this.ctx.fx?.flameLick?.(w.position, w.kind === 'truck' ? 1.5 : 0.9, 0.4);
       }
 
-      if (w.age >= w.maxAge) {
-        w.root.removeFromParent();
-        this._wrecks.splice(i, 1);
-      }
+      if (w.age >= w.maxAge) this.clearWreck(i);
     }
   }
 
   private clearBanditsAndWrecks(): void {
+    this.dropBoarder();
     for (const bv of this._bandits) {
       this.removeBanditCollider(bv);
-      bv.root.removeFromParent();
+      this.park(bv.look, bv.root);
     }
     this._bandits.length = 0;
     this.banditByCollider.clear();
-
-    for (const w of this._wrecks) {
-      w.root.removeFromParent();
-    }
-    this._wrecks.length = 0;
+    while (this._wrecks.length > 0) this.clearWreck(this._wrecks.length - 1);
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -3263,7 +3866,8 @@ export class DesertConvoy implements ConvoyController, ExtraTarget {
     } else if (this._phase === 'wallLoop') {
       stage = 'WALL BROADSIDE — SHRED SURPLUS';
     } else if (this._phase === 'exfilChase') {
-      stage = this._quistCaptured ? 'EXFIL — QUIST SECURED' : 'EXFIL — FULL THROTTLE';
+      stage = this.hauler.fighting ? (this.needleCalled ? "THE NEEDLE'S EYE" : 'BRINE HAULER ON THE TAILGATE')
+        : this._quistCaptured ? 'EXFIL — QUIST SECURED' : 'EXFIL — FULL THROTTLE';
     } else {
       stage = 'CONVOY STANDBY';
     }

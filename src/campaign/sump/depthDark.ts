@@ -348,15 +348,15 @@ export class SumpDepthDarkController {
       1.6,
     );
     this.helmetLamp.name = 'sump-helmet-lamp';
-    this.helmetLamp.visible = false;
     this.helmetLampTarget = this.helmetLamp.target;
     this.helmetLampTarget.name = 'sump-helmet-lamp-target';
     this.helmetLampTarget.position.set(0, 0, -10);
 
-    // Warm dynamic point light for Kiln / burning-tallow firelight boosts
+    // Warm dynamic point light for Kiln / burning-tallow firelight boosts.
+    // Neither light is ever hidden: Three keys every lit program on the visible light count, so showing one in
+    // the middle of a mission rebuilt every shader on screen (freezes of 2 to 14 s). Off is intensity 0.
     this.fireLight = new THREE.PointLight(KILN_FIRE_COLOR, 0, 16, 1.8);
     this.fireLight.name = 'sump-kiln-firelight';
-    this.fireLight.visible = false;
 
     if (this.scene) {
       this.scene.add(this.helmetLamp);
@@ -656,9 +656,7 @@ export class SumpDepthDarkController {
     this.blackoutActive = false;
     this.firePulses.length = 0;
     this.helmetLamp.intensity = 0;
-    this.helmetLamp.visible = false;
     this.fireLight.intensity = 0;
-    this.fireLight.visible = false;
     if (this.scene) {
       this.scene.remove(this.helmetLamp);
       this.scene.remove(this.helmetLampTarget);
@@ -706,14 +704,12 @@ export class SumpDepthDarkController {
     this.helmetLamp.intensity = intensity;
     this.helmetLamp.distance = this.curLampRange;
     this.helmetLamp.angle = this.curLampAngle;
-    this.helmetLamp.visible = intensity > 0.01;
   }
 
   private recomputeFireLight(): void {
     if (this.firePulses.length === 0) {
       this.curFireIntensity = 0;
       this.fireLight.intensity = 0;
-      this.fireLight.visible = false;
       this.curEffectiveExposure = this.curExposure;
       return;
     }
@@ -739,11 +735,9 @@ export class SumpDepthDarkController {
       this.fireLight.position.copy(strongest.position);
       this.fireLight.intensity = Math.min(totalIntensity, 240);
       this.fireLight.distance = strongest.radius;
-      this.fireLight.visible = true;
       this.fireLight.updateMatrixWorld();
     } else {
       this.fireLight.intensity = 0;
-      this.fireLight.visible = false;
     }
 
     // Subtle exposure lift in dark grades so burning tallow/Kiln flames cut cleanly through pitch black.

@@ -36,6 +36,8 @@ export class EmissiveLines {
       if ((mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) continue;
       let underStatic = false;
       for (let p = mesh.parent; p; p = p.parent) {
+        // What a strike can take away keeps its own lines, so they go with it.
+        if (p.name === 'fragile-dressing') break;
         if (p === worldStatic) { underStatic = true; break; }
       }
       if (underStatic && worldStatic) {

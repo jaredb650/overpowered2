@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
-import type { WavePhase } from '../../core/gameplay';
+import type { ExplosionSpec, WavePhase } from '../../core/gameplay';
 import { noop } from '../../core/stubs';
 import { makeRange, type Range } from '../../weapons/testkit';
 import { DROP_POD } from '../data';
@@ -123,6 +123,33 @@ describe('supply pods', () => {
     expect(pods.entries.some(e => e.active)).toBe(false);
     expect(beacons()).toBe(0);
     expect(opened).toBe(0);
+  });
+
+  it('land on people, not on the map: only a weapon cache wrecks what it hits', () => {
+    const blasts: ExplosionSpec[] = [];
+    r.ctx.combat = { explode: (_at: THREE.Vector3, spec: ExplosionSpec) => void blasts.push({ ...spec }) } as unknown as Ctx['combat'];
+    landed(true);
+    landed(false);
+    expect(blasts.map(b => b.sparesWorld)).toEqual([true, false]);
+    expect(blasts.every(b => b.damage === DROP_POD.impactDamage)).toBe(true);
+  });
+
+  it('a blast that spares the world hurts enemies and touches nothing else', () => {
+    const broke = vi.fn(), parked = vi.fn(), ally = vi.fn();
+    const ctx = r.ctx as unknown as Record<string, unknown>;
+    ctx.hud = noop('hud');
+    ctx.world = { objects: { damageExplosivesInRadius: broke } };
+    ctx.progression = { driveables: { blastParked: parked } };
+    ctx.allies = { blastReceiver: ally };
+    const blast = (sparesWorld: boolean): number => {
+      const man = r.enemies.add(0, -60, 500);
+      r.combat.explode(new THREE.Vector3(0, 1, -58), { radius: 7, damage: 160, kind: 'rocket', source: 'drop_pod', team: 'player', selfDamage: 0, sparesWorld });
+      return man.health;
+    };
+    expect(blast(true)).toBeLessThan(500);
+    expect([broke, parked, ally].map(f => f.mock.calls.length)).toEqual([0, 0, 0]);
+    blast(false);
+    expect([broke, parked, ally].map(f => f.mock.calls.length)).toEqual([1, 1, 1]);
   });
 
   it('a weapon cache, with the shop off, is still the pickup it was', () => {

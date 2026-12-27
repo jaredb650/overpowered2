@@ -7,12 +7,16 @@
 //      guard   holds the guard up and never parries      mash  swings without stopping
 //      guns    holds fire with GUN from GAP metres        rocket  a rocket every 1.2 s, at him (AT=wall: at the floor beside him)
 //      stand   does nothing                               kick    kicks him
+//      spam    taps the parry button six times a second and nothing else
+//      human   presses as a person does: EYES=glint sees the glint and reacts (REACT s, give or take), EYES=swing goes by the
+//              sword itself; the button is held for a person's length of time (HOLD=a,b), KEEP metres off him. `human` in the line: what came of each
 // SHOTS=n     that many pictures over the run, `<out>-<k>.png`. MORTAL=1: the player can be hurt. Prints one JSON line.
 const env = (k, d) => process.env[k] ?? d;
 const O = {
   who: env('WHO', 'retainer'), play: env('PLAY', 'fence'), secs: Number(env('SECS', '20')), gun: env('GUN', 'smg'), gap: Number(env('GAP', '9')),
   blade: env('BLADE', 'sword'), at: env('AT', 'him'), exec: env('EXEC', '0') === '1', mortal: env('MORTAL', '0') === '1', both: env('BOTH', '0') === '1',
   second: env('SECOND', '0') === '1',
+  eyes: env('EYES', 'glint'), react: Number(env('REACT', '0.25')), hold: env('HOLD', '0.08,0.34').split(',').map(Number), keep: Number(env('KEEP', '3.4')),
 };
 const SHOTS = Number(env('SHOTS', '6'));
 
@@ -43,6 +47,26 @@ export default async function duel(page, h) {
     const tap = {};
     const press = (a, s = 0.04) => { if (!tap[a]) { down(a, true); tap[a] = ctx.time.elapsed + s; } };
     let nextTap = 0, rocketAt = 0;
+    // A person: sees something, presses a moment later, and lets go when his finger does.
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.283 * Math.random());
+    log.human = [];
+    let due = null, pressedAt = -9, heldFor = 0;
+    if (O.play === 'human') for (const d of duels) {
+      const { tell, deliver } = d;
+      d.tell = crush => {
+        tell.call(d, crush);
+        if (O.eyes === 'glint') due = ctx.time.elapsed + Math.max(0.15, Math.min(0.45, O.react + gauss() * 0.045));
+        else {
+          const next = d.fencer.data?.strikes?.find(k => k.at > d.fencer.t);
+          if (next) due = ctx.time.elapsed + Math.max(0, next.at - d.fencer.t - 0.11 + gauss() * 0.07);
+        }
+      };
+      d.deliver = (p, id, from) => {
+        const met = deliver.call(d, p, id, from);
+        log.human.push([id.replace('duel_', ''), met, +(ctx.time.elapsed - pressedAt).toFixed(3), +heldFor.toFixed(2)]);
+        return met;
+      };
+    }
     const tick = () => {
       requestAnimationFrame(tick);
       const now = ctx.time.elapsed;
@@ -72,7 +96,17 @@ export default async function duel(page, h) {
         else if (f.kneeling && O.exec) { down('forward', dist > 1.7); if (dist < 2.4) press('melee', 0.06); }
         else if (f.open) { down('forward', dist > 2.2); if (now > nextTap) { press('fire', 0.03); nextTap = now + 0.27; } }
         else down('forward', dist > 3.4);
-      } else if (O.play === 'guard') { down('aim', true); down('forward', dist > 3); }
+      } else if (O.play === 'human') {
+        if (due !== null && now >= due) {
+          due = null;
+          pressedAt = now;
+          heldFor = O.hold[0] + Math.random() * (O.hold[1] - O.hold[0]);
+          delete tap.aim;
+          press('aim', heldFor);
+        } else if (f.open && !tap.aim) { down('forward', dist > 2.2); if (now > nextTap) { press('fire', 0.05); nextTap = now + 0.34; } }
+        else { down('forward', dist > O.keep + 1); down('back', dist < O.keep - 1.5); }
+      } else if (O.play === 'spam') { down('forward', dist > 3); if (now > nextTap) { press('aim', 0.05); nextTap = now + 0.16; } }
+      else if (O.play === 'guard') { down('aim', true); down('forward', dist > 3); }
       else if (O.play === 'mash') { down('forward', dist > 2.2); if (now > nextTap) { press('fire', 0.03); nextTap = now + 0.25; } }
       else if (O.play === 'kick') { down('forward', dist > 2); if (now > nextTap && dist < 2.6) { press('melee', 0.05); nextTap = now + 1; } }
       else if (O.play === 'guns') { if (/mattock|shotgun|deuce|sabot|sprig|judge/.test(O.gun)) { if (now > nextTap) { press('fire', 0.04); nextTap = now + 0.18; } } else down('fire', true); down('back', dist < O.gap); down('left', Math.sin(now * 0.9) > 0.3); down('right', Math.sin(now * 0.9) < -0.3); ctx.weapons.refillMagazines?.(); }
@@ -99,6 +133,10 @@ export default async function duel(page, h) {
         const flow = ctx.world.nav.flowDirection(e.position, out);
         return { him: e.position.toArray().map(x => +x.toFixed(1)), you: P.toArray().map(x => +x.toFixed(1)), mode: e.mode, face: e.face, pace: +e.pace.toFixed(2), v: +Math.hypot(e.velocity.x, e.velocity.z).toFixed(2), los: e.hasLos, path: +(e.pathDist ?? 0).toFixed(1), nav: +ctx.world.nav.pathDistance(e.position).toFixed(1), flow, dir: out.toArray().map(x => +x.toFixed(2)), stuck: e.stuck, walk: { ...d.fencer.walk }, sense: { ...d.sense }, ground: ctx.world.nav.groundHeight(P.x, P.y + 0.5, P.z) };
       })(),
+      human: l.human?.length ? {
+        n: l.human.length, share: Object.fromEntries(['parry', 'block', 'broken', 'hit', 'miss'].map(k => [k, l.human.filter(h => h[1] === k).length])),
+        each: l.human.map(h => h.join(' ')),
+      } : undefined,
       events: l.events.slice(0, 160).map(e => e.join(' ')),
     };
   });

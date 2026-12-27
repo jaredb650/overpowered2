@@ -4,7 +4,7 @@
  * test can fight him with numbers alone.
  */
 import {
-  actOf, CHARGE, DRAW, EYE, LEAP, SHEETS, TURN, type Act, type ActName, type BlowId, type Duelist, type DuelistId, type Strike,
+  actOf, CHARGE, DRAW, EYE, LEAD, LEAP, SHEETS, TURN, type Act, type ActName, type BlowId, type Duelist, type DuelistId, type Strike,
 } from './numbers';
 
 /** What he sees this frame. Angles are cosines against the way he faces. */
@@ -35,6 +35,7 @@ export interface Orders {
   gesture(clip: string): void;
   strike(s: Strike): void;
   launch(what: 'wave' | 'drag' | 'quake'): void;
+  /** The warning: a blow lands `LEAD` seconds from now. */
   tell(crush: boolean): void;
   dash(): void;
   leap(): void;
@@ -173,7 +174,11 @@ export class Fencer {
         this.runAct(s);
         break;
       case 'draw':
-        // Down over the sheath, waiting for him to breathe.
+        // Down over the sheath, waiting for him to breathe. How long he waits is anybody's guess; how long after the light is not.
+        if (!this.told && this.t >= this.hold - LEAD + DRAW.meets) {
+          this.told = true;
+          this.on.tell(true);
+        }
         if (this.t >= this.hold) {
           this.begin('iai');
           this.on.dash();
@@ -196,7 +201,7 @@ export class Fencer {
 
   private runAct(s: Sense): void {
     const a = this.data!;
-    const tellAt = Math.max(0, (a.strikes[0]?.at ?? a.launch?.at ?? 0) - (a.crush ? 0.42 : 0.26));
+    const tellAt = Math.max(0, (a.strikes[0]?.at ?? a.launch?.at ?? 0) - LEAD);
     if (!this.told && (a.strikes.length || a.launch) && this.t >= tellAt) {
       this.told = true;
       this.on.tell(!!a.crush);
@@ -224,7 +229,7 @@ export class Fencer {
       this.state = 'draw';
       this.hold = rnd(this.roll, DRAW.wait[0], DRAW.wait[1]);
       this.t = 0;
-      this.on.tell(true);
+      this.told = false;
       return;
     }
     if (this.act === 'chargeSet') {

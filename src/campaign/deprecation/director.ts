@@ -36,6 +36,7 @@ import { CivilianCrowd, type CivilianRouteDef } from './civilians';
 import { ServiceElevator, type ElevatorState } from './elevator';
 import { GrappleMarkManager } from './grappleMarks';
 import { OrionBoss, type OrionArenaConfig, type OrionHudState, type OrionStage } from './orionBoss';
+import { OrionModel } from './orionModel';
 import { ZiplineManager } from './zipline';
 
 /** Every `dp.*` mission script call supported by `DeprecationDirector`. */
@@ -202,12 +203,14 @@ export class DeprecationDirector {
   private zipPromptState: 'off' | 'ready' | 'riding' = 'off';
 
   private readonly unsubs: (() => void)[] = [];
+  private readonly orionJetLight = OrionModel.makeJetLight();
 
   constructor(
     private readonly ctx: Ctx,
     private readonly runner: MissionRunner,
     private readonly ui: CampaignHud,
   ) {
+    ctx.render?.scene?.add?.(this.orionJetLight);
     const titleEl = span('fc-title', 'ORION-0');
     const phaseEl = span('fc-phase', '');
     const pctEl = span('fc-pct', '100%');
@@ -406,6 +409,7 @@ export class DeprecationDirector {
           }
         },
       },
+      this.orionJetLight,
     );
     this.orion.hide();
   }

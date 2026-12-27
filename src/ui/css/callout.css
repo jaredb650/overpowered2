@@ -9,3 +9,9 @@
   color: var(--ink); text-shadow: 0.1rem 0.1rem 0 #000, 0 0 0.6rem rgba(57, 224, 255, 0.55);
 }
 .callout-bar { width: 70%; height: 0.14rem; background: linear-gradient(90deg, transparent, var(--cold) 25%, var(--cold) 75%, transparent); transform-origin: left; }
+/* A blade turned: the one word in a sword fight that has to be seen without being read. */
+.callout.gold { top: 55%; }
+.callout.gold .callout-name { font-size: 3.1rem; color: #ffc23a; text-shadow: 0.14rem 0.14rem 0 #000, 0 0 0.9rem rgba(255, 150, 20, 0.75); }
+.callout.gold .callout-bar { height: 0.24rem; background: linear-gradient(90deg, transparent, #ffb020 25%, #ffb020 75%, transparent); }
+.callout.bad .callout-name { color: #ff5a48; text-shadow: 0.1rem 0.1rem 0 #000, 0 0 0.6rem rgba(255, 40, 24, 0.6); }
+.callout.bad .callout-bar { background: linear-gradient(90deg, transparent, #ff3b2a 25%, #ff3b2a 75%, transparent); }
