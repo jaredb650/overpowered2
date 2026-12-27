@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import type { Ally, AllyType } from '../../allies';
-import type { Ctx, EmitterHandle, SeatView } from '../../core/contracts';
+import { CG, type Ctx, type EmitterHandle, type SeatView } from '../../core/contracts';
 import type {} from '../../core/gameplay';
 import { clamp, damp, lerp, rand, smoothstep, TAU } from '../../core/math';
 import { megaBlast, resetMegaBlasts } from '../../fx/recipes/megaBlast';
@@ -31,6 +31,7 @@ import { warthogModel } from '../../progression/callins/warthog';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import { bubble, foil, pipe } from '../../vehicles/aero';
 import { hull } from '../../vehicles/loft';
+import { groundY } from '../../world/map/desert/land';
 import { DESERT_Z, MAIN_GATE } from '../../world/map/desert/plan';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
@@ -67,11 +68,24 @@ export const DROP_ZONE = {
   lowWashAltitude: 16,
 } as const;
 
-/** Section 6 scenic town-flattening ending cutscene timing (seconds). */
+/**
+ * The ending, seen from the crest the column stops on. The film has its own clock, and the strike runs on a slower one that starts a
+ * moment in (`strikeClock`), so every wave has room. When the film is over its last picture stays up until the radio has finished and
+ * the mission is won: nobody is dropped back on his feet in the dunes to listen to the Council.
+ */
 export const ENDING_CUTSCENE = {
-  duration: 10.5,
-  capturedDuration: 11.8,
-  capturedPhase1End: 4.8,
+  duration: 17,
+  capturedDuration: 27,
+  /** Quist's face, over his shoulder as it starts, the crane, his face again while he talks, and over his shoulder at what is left. */
+  faceEnd: 3.2,
+  shoulderEnd: 8.5,
+  craneEnd: 13,
+  secondFaceEnd: 20,
+  strikeAfter: 1.6,
+  strikeRate: 0.72,
+  /** `interact` ends it from here on. */
+  skipAfter: 1.2,
+  // The strike's own seconds.
   wave1End: 3.0,
   wave2End: 7.4,
   nukeSweepAt: 6.2,
@@ -389,6 +403,10 @@ const ENDING_BOMBS: readonly BombEvent[] = [
 
 /** Smoldering ruins columns emitted across Wall, Warren, Pump Yard & High Terraces during Wave 3. */
 const RUIN_PLUMES: readonly (readonly [number, number, number])[] = [
+  [-64, 0.5, 58],
+  [64, 0.5, 58],
+  [-22, 0.5, 60],
+  [20, 0.5, 61],
   [-44, 0.5, 54],
   [44, 0.5, 54],
   [-24, 0.5, 32],
@@ -457,6 +475,10 @@ interface EndingState {
   nukeSwept: boolean;
   plumeTimer: number;
   plumeIdx: number;
+  /** The film is over and its last picture is being held. */
+  holding: boolean;
+  /** The camera has its crest. */
+  crest: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -482,6 +504,19 @@ const _navPt = new THREE.Vector3();
 // Controller Implementation
 // ---------------------------------------------------------------------------------------------
 
+/** Where the fireteam catches the player up at the start of each section: behind him, a step apart. West man first. */
+const SQUAD_ENTRY: Readonly<Record<SquadStage, readonly (readonly [number, number])[]>> = {
+  warren: [[-7, 57], [-3, 59], [3, 59], [7, 57]],
+  pumpyard: [[-9, -4], [-5, -2], [7, -2], [11, -4]],
+  terraces: [[-7, -78.5], [-4, -77], [-10, -77], [-13, -79]],
+  // They hold the gorge outside, and never go under.
+  cave: [[-16, -130], [-8, -134], [8, -128], [16, -132]],
+};
+/** A man left further behind than this, where the player cannot see him, is brought up. A shut street is not a thing he can walk through. */
+const LEFT_BEHIND = 34;
+/** Seconds to go on trying to put men on the ground while their bodies load. */
+const MUSTER_FOR = 12;
+
 export class DesertAirAndSquads implements AirAndSquadsController {
   private built = false;
   private materials: ModelMaterials | null = null;
@@ -506,6 +541,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
   private squadStage: SquadStage | null = null;
   private warrenPaceTimer = 0;
   private warrenPaceZ = 40;
+  private musterFor = 0;
 
   // Camera & letterbox override state (always cleanly restored on finish, clear, or reset).
   private readonly cutView: SeatView = {
@@ -549,6 +585,8 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     nukeSwept: false,
     plumeTimer: 0,
     plumeIdx: 0,
+    holding: false,
+    crest: false,
   };
 
   constructor(
@@ -680,26 +718,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
       const rawStage = _v3.set(bp.warrenPost[0], 0, Math.min(46, bp.warrenPost[1] + 10));
       const postPos = this.snapToNav(rawStage, _navPt).clone();
 
-      const ally = allies.spawn(bp.type, spawnPos, postPos, SQUAD_POST_RADIUS, Math.PI);
-      if (!ally) continue;
-
-      // Detached so a stray squad toggle never pulls the fireteam off their flank cover posts.
-      ally.detached = true;
-      ally.order = 'post';
-      ally.postRadius = SQUAD_POST_RADIUS;
-      // Slightly lean HP so squads contribute flank fire and suffer authentic casualties without solo-clearing.
-      if (ally.maxHealth > 0) {
-        ally.maxHealth = Math.round(ally.maxHealth * 0.85);
-        ally.health = ally.maxHealth;
-      }
-
-      this.squadMembers.push({
-        ally,
-        blueprint: bp,
-        currentPost: postPos,
-      });
-
-      this.ctx.fx?.dust?.(spawnPos, UP, 1.3);
+      if (this.field(bp, spawnPos, postPos)) this.ctx.fx?.dust?.(spawnPos, UP, 1.3);
     }
 
     this.squadStage = 'warren';
@@ -707,21 +726,59 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.warrenPaceTimer = 0;
   }
 
+  /** One man on the ground, on his post's orders. */
+  private field(bp: SquadBlueprint, spawnPos: THREE.Vector3, postPos: THREE.Vector3): boolean {
+    const ally = this.ctx.allies?.spawn(bp.type, spawnPos, postPos, SQUAD_POST_RADIUS, Math.PI);
+    if (!ally) return false;
+    // Detached so a stray squad toggle never pulls the fireteam off their flank cover posts.
+    ally.detached = true;
+    ally.order = 'post';
+    ally.postRadius = SQUAD_POST_RADIUS;
+    // Slightly lean HP so squads contribute flank fire and suffer authentic casualties without solo-clearing.
+    if (ally.maxHealth > 0) {
+      ally.maxHealth = Math.round(ally.maxHealth * 0.85);
+      ally.health = ally.maxHealth;
+    }
+    this.squadMembers.push({ ally, blueprint: bp, currentPost: postPos });
+    return true;
+  }
+
+  /**
+   * The fireteam for a run that starts at `stage`. A death took all four off the map and only the drop from the gunships ever put them on it,
+   * so the first death in the Warren left the player on his own for the rest of the mission.
+   */
+  private muster(stage: SquadStage): void {
+    for (let i = 0; i < SQUAD_BLUEPRINT.length; i++) {
+      const bp = SQUAD_BLUEPRINT[i]!;
+      if (this.squadMembers.some(m => m.blueprint === bp)) continue;
+      const [x, z] = SQUAD_ENTRY[stage][i]!;
+      const at = this.snapToNav(_v1.set(x, 0, z), _v2).clone();
+      const [px, pz] = this.postFor(bp, stage);
+      if (!this.field(bp, at, this.snapToNav(_v3.set(px, 0, pz), _navPt).clone())) return;
+    }
+    this.squadsDropped = true;
+    this.musterFor = 0;
+  }
+
+  private postFor(bp: SquadBlueprint, stage: SquadStage): readonly [number, number] {
+    return stage === 'warren' ? bp.warrenPost : stage === 'pumpyard' ? bp.pumpyardPost : stage === 'terraces' ? bp.terracesPost : bp.cavePost;
+  }
+
   /** Advance friendly fireteam across Warren, Pump Yard, High Terraces, and Salt Cave perimeter overwatch. */
   advanceSquads(stage: SquadStage): void {
     this.squadStage = stage;
     const allies = this.ctx.allies;
+    if (!this.squadsDropped) {
+      this.musterFor = MUSTER_FOR;
+      this.muster(stage);
+    }
 
     for (let i = 0; i < this.squadMembers.length; i++) {
       const m = this.squadMembers[i]!;
       if (m.ally.state === 'dead' || m.ally.body?.alive === false) continue;
 
-      let coords: readonly [number, number];
-      if (stage === 'warren') coords = m.blueprint.warrenPost;
-      else if (stage === 'pumpyard') coords = m.blueprint.pumpyardPost;
-      else if (stage === 'terraces') coords = m.blueprint.terracesPost;
-      else coords = m.blueprint.cavePost;
-
+      this.catchUp(m, stage);
+      const coords = this.postFor(m.blueprint, stage);
       const rawTarget = _v1.set(coords[0], 0, coords[1]);
       const snapped = this.snapToNav(rawTarget, _v2);
       m.currentPost.copy(snapped);
@@ -741,6 +798,24 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     }
   }
 
+  /** A man the section has left behind, out of the player's sight, is at his heels when the next one opens. */
+  private catchUp(m: SquadMember, stage: SquadStage): void {
+    const body = m.ally.body;
+    const player = this.ctx.player;
+    if (!body?.position || !player?.eye || m.ally.state !== 'up') return;
+    const [x, z] = SQUAD_ENTRY[stage][SQUAD_BLUEPRINT.indexOf(m.blueprint)]!;
+    if (Math.hypot(body.position.x - x, body.position.z - z) < LEFT_BEHIND) return;
+    _v1.copy(body.position).y += 1.2;
+    const far = _dir.subVectors(_v1, player.eye).length();
+    if (!this.ctx.physics?.raycast?.(player.eye, _dir.divideScalar(far), far - 0.6, CG.World)) return;
+    this.snapToNav(_v1.set(x, 0, z), _v2);
+    body.position.copy(_v2);
+    body.groundY = _v2.y;
+    body.groundSampleAt?.set(_v2.x, _v2.z);
+    body.lastProgress?.copy(_v2);
+    body.velocity?.set(0, 0, 0);
+  }
+
   /** Run the scenic town-flattening ending cutscene behind the retreating convoy (with cuffed Quist close-up if captured). */
   startEndingCutscene(
     getConvoyPos: (out: THREE.Vector3) => THREE.Vector3,
@@ -751,7 +826,6 @@ export class DesertAirAndSquads implements AirAndSquadsController {
   ): void {
     this.ensureBuilt();
     if (this.gateStrike.active) this.finishGateStrike(false);
-    if (this.ending.active) this.finishEndingCutscene(false);
 
     const e = this.ending;
     e.active = true;
@@ -770,6 +844,8 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     e.nukeSwept = false;
     e.plumeTimer = 0;
     e.plumeIdx = 0;
+    e.holding = false;
+    e.crest = false;
 
     // Ensure gunships are airborne and ready to join Wave 2 bombing run.
     this._gunshipMode = 'ending';
@@ -793,12 +869,12 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     if (this.warthogA) {
       this.positionEndingWarthog(0, 0, this.warthogA);
       this.warthogA.visible = true;
-      this.attachJetTrails(this.warthogA, ENDING_CUTSCENE.wave1End + 0.6);
+      this.attachJetTrails(this.warthogA, ENDING_CUTSCENE.wave1End / ENDING_CUTSCENE.strikeRate + 2);
     }
     if (this.warthogB) {
       this.positionEndingWarthog(0, 1, this.warthogB);
       this.warthogB.visible = true;
-      this.attachJetTrails(this.warthogB, ENDING_CUTSCENE.wave1End + 0.8);
+      this.attachJetTrails(this.warthogB, ENDING_CUTSCENE.wave1End / ENDING_CUTSCENE.strikeRate + 2.2);
     }
 
     this.ctx.audio?.play?.('airstrike_activate', { volume: 1.0 });
@@ -820,6 +896,11 @@ export class DesertAirAndSquads implements AirAndSquadsController {
       this.updateGunships(dt);
     }
 
+    if (this.musterFor > 0 && this.squadStage) {
+      this.musterFor -= dt;
+      this.muster(this.squadStage);
+    }
+
     if (this.squadStage === 'warren' && this.squadMembers.length > 0 && !this.ending.active) {
       this.updateWarrenSquadPacing(dt);
     }
@@ -833,6 +914,7 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.gateStrike.active = false;
     this.gateStrike.onBreached = null;
     this.ending.active = false;
+    this.ending.holding = false;
     this.ending.getConvoyPos = null;
     this.ending.getQuistBedPos = null;
     this.ending.getTruckYaw = null;
@@ -1067,8 +1149,8 @@ export class DesertAirAndSquads implements AirAndSquadsController {
 
   /** Scripted Section 6 ending strike: gunships swoop low during Wave 2 firing rockets, then peel up in Wave 3. */
   private flyEndingGunship(g: GunshipUnit, dt: number): void {
-    const t = this.ending.clock;
-    const totalDur = Math.max(ENDING_CUTSCENE.wave2End + 0.5, this.ending.duration);
+    const t = this.strikeClock(this.ending.clock);
+    const totalDur = Math.max(ENDING_CUTSCENE.wave2End + 0.5, this.strikeClock(this.ending.duration));
     if (t < ENDING_CUTSCENE.wave1End) {
       // Holding high on flanks waiting for Warthogs to clear.
       const waitK = smoothstep(0, ENDING_CUTSCENE.wave1End, t);
@@ -1201,6 +1283,10 @@ export class DesertAirAndSquads implements AirAndSquadsController {
   private updateGateStrike(dt: number): void {
     const s = this.gateStrike;
     s.clock += dt;
+    if (s.clock > 0.5 && this.ctx.input?.pressed?.('interact')) {
+      this.finishGateStrike(true);
+      return;
+    }
 
     if (this.warthogA) {
       this.positionGateWarthog(s.clock, this.warthogA);
@@ -1401,16 +1487,27 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.squadsDropped = false;
     this.squadStage = null;
     this.warrenPaceTimer = 0;
+    this.musterFor = 0;
   }
 
   // -------------------------------------------------------------------------------------------
   // Section 6: Scenic Ending Cutscene — Flattening Surplus
   // -------------------------------------------------------------------------------------------
 
+  /** Seconds of the strike at a moment of the film. */
+  private strikeClock(film: number): number {
+    return Math.max(0, film - ENDING_CUTSCENE.strikeAfter) * ENDING_CUTSCENE.strikeRate;
+  }
+
   private updateEndingCutscene(dt: number): void {
     const e = this.ending;
     e.clock += dt;
-    const t = e.clock;
+    if (!e.holding && e.clock > ENDING_CUTSCENE.skipAfter && this.ctx.input?.pressed?.('interact')) {
+      this.runner.hush?.();
+      this.finishEndingCutscene(true, false);
+      return;
+    }
+    const t = this.strikeClock(e.clock);
 
     // Wave 1 (0 -> 3 s): Twin Warthog gun runs raking Warren & outer wall left-to-right.
     if (t <= ENDING_CUTSCENE.wave1End + 0.35) {
@@ -1462,30 +1559,38 @@ export class DesertAirAndSquads implements AirAndSquadsController {
         objs?.destruction?.nukeSweep?.(_v1, ENDING_CUTSCENE.nukeSweepRadius);
       }
       objs?.damageExplosivesInRadius?.(_v1, ENDING_CUTSCENE.nukeSweepRadius, 99999, 'nuke');
+      this.levelTown();
       this.ctx.camera?.addTrauma?.(0.8);
       this.ctx.render?.post?.chromatic?.(0.55, 0.4);
     }
 
-    // Wave 3 (7.4 s -> end): Smoke columns & embers rising across levelled ruins.
-    if (t >= ENDING_CUTSCENE.wave2End - 0.4) {
+    // From the first of the big ones on, and for as long as anyone is looking: columns of smoke standing over the town, a bank of dust
+    // along the foot of the wall, fires under them. What the bombs leave standing stands in that.
+    if (t >= 2.6) {
       e.plumeTimer -= dt;
-      if (e.plumeTimer <= 0) {
-        e.plumeTimer = 0.14;
-        const p = RUIN_PLUMES[e.plumeIdx % RUIN_PLUMES.length]!;
-        e.plumeIdx++;
-        _v1.set(p[0] + rand(-5, 5), p[1] + rand(1, 5), p[2] + rand(-5, 5));
-        this.ctx.fx?.smoke?.(_v1, 0x262220, rand(6, 11), rand(2.2, 3.6));
-        this.ctx.fx?.embers?.(_v1, 14, 7);
-        this.ctx.fx?.flameLick?.(_v1, rand(2.2, 4.0), 0.75);
-        if (e.plumeIdx % 3 === 0) {
-          this.ctx.fx?.heatShimmer?.(_v1, 18, 2.0);
+      while (e.plumeTimer <= 0) {
+        e.plumeTimer += 0.036;
+        const i = e.plumeIdx++;
+        const p = RUIN_PLUMES[(i * 4) % RUIN_PLUMES.length]!;
+        const big = smoothstep(2.6, 7, t);
+        _v1.set(p[0] + rand(-6, 6), p[1] + rand(2, 16) * big, p[2] + rand(-5, 5));
+        this.ctx.fx?.smoke?.(_v1, i % 3 ? 0x2a2522 : 0x3d352e, rand(13, 24) * (0.45 + 0.55 * big), rand(4, 6.5));
+        if (i % 2 === 0) {
+          _v2.set(rand(-74, 74), rand(0.5, 3), DESERT_Z.wallLine + rand(-6, 7));
+          this.ctx.fx?.smoke?.(_v2, 0xa3937e, rand(12, 19) * (0.4 + 0.6 * big), rand(3.5, 5.5));
         }
+        if (i % 5 === 0) {
+          _v1.y = p[1] + 1;
+          this.ctx.fx?.flameLick?.(_v1, rand(7, 13), 1.2);
+          this.ctx.fx?.embers?.(_v1, 10, 9);
+        }
+        if (i % 60 === 0) this.ctx.render?.lights?.flash?.(_v1, '#ff7a28', 120, 60, 1.2);
       }
     }
 
-    this.updateEndingCamera(t);
+    this.updateEndingCamera(e.clock);
 
-    if (t >= e.duration) {
+    if (e.clock >= e.duration && !e.holding) {
       this.finishEndingCutscene(true);
     }
   }
@@ -1556,6 +1661,14 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     this.ctx.world?.objects?.damageExplosivesInRadius?.(_impact, 18, 1800, 'airstrike');
   }
 
+  /** "Leave not one wall standing": what the sweep cannot break (the gate's piers, the tanks, the stairs) goes with it, and the supply beams. */
+  private levelTown(): void {
+    const town = this.ctx.render?.scene?.getObjectByName?.('fragile-dressing');
+    if (town) town.visible = false;
+    (this.ctx.render as { refreshStaticShadows?: () => void } | undefined)?.refreshStaticShadows?.();
+    (this.ctx.progression as unknown as { pickupsManager?: { clear(): void } } | undefined)?.pickupsManager?.clear();
+  }
+
   private detonateEndingBomb(ev: BombEvent): void {
     const { audio, camera, combat, fx, render, world } = this.ctx;
     _v1.set(ev.pos[0], ev.pos[1], ev.pos[2]);
@@ -1616,76 +1729,75 @@ export class DesertAirAndSquads implements AirAndSquadsController {
 
   private updateEndingCamera(t: number): void {
     const e = this.ending;
-    const duration = Math.max(1, e.duration);
-    const u = smoothstep(0, 1, clamp(t / duration, 0, 1));
     const convoy = e.getConvoyPos
       ? e.getConvoyPos(_convoy)
-      : _convoy.set(0, 0, lerp(DESERT_Z.convoyLoop + 10, DESERT_Z.approachStart, u));
+      : _convoy.set(0, groundY(0, DESERT_Z.convoyLoop + 90), DESERT_Z.convoyLoop + 90);
+    // The trucks roll for home at the end of it. The camera stays on the crest and looks at what they are leaving.
+    if (t < 1 || !e.crest) {
+      e.crest = true;
+      this.crest.copy(convoy);
+    }
+    const { crest } = this;
 
     // Re-enforce camera seat ownership every frame so convoy/turret systems can never fight the cutscene camera.
     this.ctx.camera?.setSeat?.(this.cutView);
+    const eye = this.cutView.position;
+    let fov: number;
+    let lit = 0;
+    const wide = (k: number): void => {
+      eye.set(crest.x + lerp(9, -4, k), crest.y + lerp(4.6, 11, k), crest.z + lerp(13, 24, k));
+      _look.set(lerp(2, 0, k), lerp(7, 5, k), lerp(58, 0, k));
+    };
 
-    if (e.quistCaptured) {
-      const quistBed = this.resolveQuistBedWorld(convoy, _quistBed);
-      // Place camera on Quist's own outer side of the truck bed (never across the central Mk 19 shield)
-      // and slightly above the 2.34 m roll-cage bar so cuffed Quist + burning Surplus are 100% unobstructed.
-      const outSide = quistBed.x >= convoy.x ? 1 : -1;
-      const phase1End = ENDING_CUTSCENE.capturedPhase1End;
-      const bob = Math.sin(t * 7.2) * 0.035 + Math.cos(t * 4.1) * 0.018;
-      const p1Y = Math.max(convoy.y + 2.55, quistBed.y + 0.96);
-
-      if (t <= phase1End) {
-        // Phase 1 (0 -> 4.8 s): Close-up over-the-shoulder shot of cuffed Hadrek Quist looking north (-Z)
-        // positioned cleanly forward of the exhaust stack & above the roll-cage bar so burning Surplus & Warthogs fill the skyline.
-        const p1 = smoothstep(0, phase1End, t);
-        this.cutView.position.set(
-          quistBed.x + outSide * lerp(0.38, 0.62, p1),
-          p1Y + bob,
-          quistBed.z + lerp(1.25, 1.65, p1),
-        );
-        _look.set(quistBed.x, quistBed.y + 0.34, quistBed.z - lerp(1.4, 2.2, p1));
-        this.ctx.camera?.setZoom?.(lerp(42, 45, p1));
-
-        const fade = 1 - smoothstep(phase1End - 0.85, phase1End, t);
-        this.quistFillLight.intensity = 2.8 * fade;
-        this.quistFillLight.position.set(quistBed.x + outSide * 0.85, quistBed.y + 1.35, quistBed.z + 1.0);
+    const { faceEnd, shoulderEnd, craneEnd, secondFaceEnd } = ENDING_CUTSCENE;
+    if (e.quistCaptured && !e.holding && (t < shoulderEnd || t >= craneEnd)) {
+      const bed = this.resolveQuistBedWorld(convoy, _quistBed);
+      const out = bed.x >= convoy.x ? 1 : -1;
+      const bob = Math.sin(t * 3.1) * 0.012;
+      if (t < faceEnd || (t >= craneEnd && t < secondFaceEnd)) {
+        // His face, from the town's side of him.
+        const again = t >= craneEnd;
+        const k = again ? smoothstep(craneEnd, secondFaceEnd, t) : smoothstep(0, faceEnd, t);
+        eye.set(bed.x + out * (again ? lerp(1.7, 1.35, k) : lerp(1.15, 0.85, k)), bed.y + 0.4 + bob, bed.z - (again ? lerp(1, 1.35, k) : lerp(1.75, 1.45, k)));
+        _look.set(bed.x, bed.y + 0.24, bed.z);
+        fov = again ? 35 : 38;
+        lit = 1;
       } else {
-        // Phase 2 (4.8 -> 11.8 s): C1-smooth crane-out from the truck bed to panoramic aerial chase,
-        // framing Wall, Warren, Pump Yard, High Terraces & intact Cargo Plane on the far north ridge.
-        const p2 = smoothstep(phase1End, duration, t);
-        _p1EndPos.set(quistBed.x + outSide * 0.62, p1Y, quistBed.z + 1.65);
-        _p2EndPos.set(convoy.x + 3.5, convoy.y + 16.0, convoy.z + 27.0);
-        this.cutView.position.lerpVectors(_p1EndPos, _p2EndPos, p2);
-
-        _p1EndLook.set(quistBed.x, quistBed.y + 0.34, quistBed.z - 2.2);
-        _p2EndLook.set(0, 12.0, -80);
-        _look.lerpVectors(_p1EndLook, _p2EndLook, smoothstep(0, 0.65, p2));
-        this.ctx.camera?.setZoom?.(lerp(45, 62, p2));
-
-        this.quistFillLight.intensity = 0;
+        // And what he is looking at.
+        const k = t < shoulderEnd ? smoothstep(faceEnd, shoulderEnd, t) : smoothstep(secondFaceEnd, e.duration, t);
+        eye.set(bed.x + out * lerp(0.62, 0.8, k), bed.y + lerp(0.62, 0.78, k) + bob, bed.z + lerp(2.3, 3, k));
+        _look.set(lerp(bed.x, 4, 0.5), lerp(bed.y + 0.3, 7, 0.5), lerp(bed.z, 62, 0.5));
+        fov = lerp(34, 31, k);
       }
     } else {
-      this.quistFillLight.intensity = 0;
-
-      // Uncaptured ending (10.5 s): Smooth aerial chase behind the retreating convoy looking north over flattening Surplus.
-      this.cutView.position.set(
-        convoy.x + lerp(11, 4, u),
-        convoy.y + lerp(9.5, 16.5, u),
-        convoy.z + lerp(22, 32, u),
-      );
-      _look.set(0, lerp(7.0, 12.0, u), lerp(20, -80, u));
-      this.ctx.camera?.setZoom?.(lerp(54, 62, u));
+      const from = e.quistCaptured ? shoulderEnd : 0;
+      const to = e.quistCaptured ? craneEnd : e.duration;
+      if (!e.holding) wide(smoothstep(from, to, t));
+      else {
+        wide(1);
+        // Drifting up and back for as long as they are talking.
+        const k = 1 - Math.exp(-(t - e.duration) / 26);
+        eye.y += k * 9;
+        eye.z += k * 14;
+      }
+      fov = lerp(40, 44, smoothstep(from, to, t));
     }
 
+    // Never in the sand, whatever the crest is like under it.
+    eye.y = Math.max(eye.y, groundY(eye.x, eye.z) + 1.1);
+    this.ctx.camera?.setZoom?.(fov);
+    this.quistFillLight.intensity = 2.4 * lit;
+    if (lit) this.quistFillLight.position.set(eye.x, eye.y + 0.7, eye.z);
     this.aimCameraViewAt(_look);
   }
+  private readonly crest = new THREE.Vector3();
 
-  private finishEndingCutscene(signalDone: boolean): void {
+  private finishEndingCutscene(signalDone: boolean, strike = true): void {
     const e = this.ending;
-    if (!e.active) return;
+    if (!e.active || e.holding) return;
 
-    // If stepped in one large jump in a test, ensure remaining bombs & nuke sweep still ran.
-    if (signalDone) {
+    // If stepped in one large jump, the bombs & nuke sweep it stepped over still fall.
+    if (signalDone && strike) {
       while (e.bombIdx < ENDING_BOMBS.length) {
         this.detonateEndingBomb(ENDING_BOMBS[e.bombIdx]!);
         e.bombIdx++;
@@ -1701,15 +1813,13 @@ export class DesertAirAndSquads implements AirAndSquadsController {
         if (typeof objs?.nukeSweep === 'function') objs.nukeSweep(_v1, ENDING_CUTSCENE.nukeSweepRadius);
         else objs?.destruction?.nukeSweep?.(_v1, ENDING_CUTSCENE.nukeSweepRadius);
         objs?.damageExplosivesInRadius?.(_v1, ENDING_CUTSCENE.nukeSweepRadius, 99999, 'nuke');
+        this.levelTown();
       }
     }
 
     const done = e.onDone;
-    e.active = false;
-    e.getConvoyPos = null;
-    e.getQuistBedPos = null;
-    e.getTruckYaw = null;
     e.onDone = null;
+    e.holding = true;
     this._gunshipMode = 'overwatch';
 
     this.quistFillLight.intensity = 0;
@@ -1717,7 +1827,6 @@ export class DesertAirAndSquads implements AirAndSquadsController {
     if (this.warthogA) this.warthogA.visible = false;
     if (this.warthogB) this.warthogB.visible = false;
     this.stopTrails();
-    this.releaseCameraCut();
 
     if (signalDone) {
       done?.();

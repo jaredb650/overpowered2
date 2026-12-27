@@ -1287,3 +1287,22 @@ in one frame.
 - `retirePiece(node)` is for a piece that is gone for good: it also frees its buffers on the graphics card.
 - Glass and burning pieces are never merged.
 - `manager.wreckStats` gives the loose pieces, the merged ones and the pages.
+
+## Surplus, the Desert Raid map (rebuilt 2026-12-22)
+
+`src/world/map/desert/`; its `index.ts` lists what each file holds. What is particular to it:
+
+- **The ground outside the town is a height field** (`land.ts`): one grid (3 m where vehicles drive, 9 m to the edge of play, 60 m to
+  the horizon) that is drawn, solid and read by `groundY(x, z)`. Anything on wheels out there takes its height from it. The road rolls up
+  to 2.2 m, slope up to 0.2 (`desert.test.ts` holds it under 0.3). The town floor (x -84..84, z -291..96) is flat, with the pits.
+- **Rock** (`rock.ts`): `cliff` follows a line and never stands proud of it by more than 0.15 m, so the line is the edge of the walkable
+  ground; `both` makes a ridge, `open` stops at the rim under a terrace. `boulder`, and `bank` for blown sand. Mesas and the arch's
+  stones are the Badlands' own (`badlands/terrain.ts` `mesa`, `landmarks.ts` `stone`).
+- **Things people built** (`craft.ts`): `part(id, kind, pos, half, stuff, colour, opts, draw)` makes a destructible node of tin, rust,
+  timber, mud, cloth or bags with a modelled shell. **`skinBreaks`** (new, `StructuralNodeSpec`) lets a node with a modelled shell still
+  break with the irregular fracture: the shell is the unbroken look, and the first damaging hit breaks a plain panel of `color`.
+- **Sun:** a map may set `sun` (a direction) and `sunGain` on its `MapDef`; Surplus's stands low over the right shoulder on the way in.
+- **Life** (`life.ts`, `spec.scenery`): blowing sand near the camera, vultures that climb after a blast, flags, wind pumps, dust devils.
+- Budget: about 366,000 static triangles, 334 colliders, 57 baked lights, 75 to 90 draws in the town.
+- `tools/scripts/desert-look.mjs` (fixed views from the player's eye), `desert-break.mjs` (what breaks and how), `desert-tour.mjs`
+  (a section cold, with numbers).

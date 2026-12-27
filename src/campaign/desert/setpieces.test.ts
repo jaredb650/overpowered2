@@ -30,9 +30,13 @@ import {
   QUIST_SUICIDE_DRAW,
   QUIST_SUICIDE_TEMPLE,
   QUIST_TAIL_TRIGGER_Z,
+  TOWER_CHARGE_HP,
   TOWER_FALL_DURATION,
   TOWER_FLOOD_DURATION,
+  TOWER_LEG_HP,
+  TOWER_TEETER,
 } from './setpieces';
+import { SEWER_FILL_SECONDS } from './waterworks';
 import type { QuistHooks, QuistOutcome } from './types';
 
 function makeHumanoidCharStub() {
@@ -104,6 +108,9 @@ function makeSetpiecesEnv(opts: { realEnemyManager?: boolean } = {}) {
     launch: vi.fn((v: THREE.Vector3) => {
       playerLaunches.push(v.clone());
       player.velocity.copy(v);
+    }),
+    teleport: vi.fn((v: THREE.Vector3) => {
+      player.position.copy(v);
     }),
     push: vi.fn((v: THREE.Vector3) => {
       playerLaunches.push(v.clone());
@@ -184,8 +191,14 @@ function makeSetpiecesEnv(opts: { realEnemyManager?: boolean } = {}) {
     return enemy;
   });
 
+  const knockdowns: { uid: number; dir: THREE.Vector3 }[] = [];
+  const knockdown = vi.fn((e: Enemy, dir: THREE.Vector3) => {
+    knockdowns.push({ uid: e.uid, dir: dir.clone() });
+    return true;
+  });
   const enemiesMock = opts.realEnemyManager
     ? {
+        knockdown,
         alive: aliveEnemies,
         spawn: spawnEnemy,
         applyDamage: applyEnemyDamage,
@@ -193,6 +206,8 @@ function makeSetpiecesEnv(opts: { realEnemyManager?: boolean } = {}) {
       }
     : {
         alive: aliveEnemies,
+        knockdown,
+        applyDamage: applyEnemyDamage,
       };
 
   const ctx = {
@@ -364,6 +379,7 @@ function makeSetpiecesEnv(opts: { realEnemyManager?: boolean } = {}) {
     enemyDamageLog,
     spawnEnemy,
     applyEnemyDamage,
+    knockdowns,
     withdrawEnemy,
     step,
     setInteractDown: (v: boolean) => {
@@ -531,8 +547,134 @@ describe('DesertSetpieces (Mission 5 — Desert Raid)', () => {
     env.step(TOWER_FLOOD_DURATION, 0.05);
     expect(env.playerLaunches.length).toBeGreaterThan(0);
     expect(env.playerLaunches[0]!.z).toBeGreaterThan(5);
-    expect(saltblood.velocity.z).toBeGreaterThan(5);
+    // He goes over, southward, with it.
+    expect(env.knockdowns.some(k => k.uid === 77 && k.dir.z > 0.9)).toBe(true);
     expect(env.setpieces.isFloodActive).toBe(false);
+  });
+
+  it('comes back solid after the clear every run opens with: gate, tower legs and hooks before the breach, the wreck after the drop', () => {
+    const env = makeSetpiecesEnv();
+    env.setpieces.ensureBuilt();
+    env.setpieces.clear();
+    expect(env.setpieces.mainGateCollider).toBeNull();
+    expect(env.objects.colliderHitHandler).toBeNull();
+
+    env.setpieces.ensureBuilt();
+    expect(env.setpieces.mainGateCollider).not.toBeNull();
+    expect(env.objects.colliderHitHandler).not.toBeNull();
+
+    // A restart further on: gate gone and tower down, without a sound, and the street shut.
+    env.setpieces.reset();
+    env.setpieces.clear();
+    env.sounds.length = 0;
+    env.setpieces.settleMainGate();
+    env.setpieces.settleWaterTower();
+    expect(env.setpieces.gateBreached).toBe(true);
+    expect(env.setpieces.mainGateCollider).toBeNull();
+    expect(env.setpieces.towerDropped).toBe(true);
+    expect(env.setpieces.rubbleColliderCount).toBeGreaterThanOrEqual(3);
+    expect(env.setpieces.isFloodActive).toBe(false);
+    expect(env.setpieces.isSewerBeaconOn).toBe(false);
+    expect(env.sounds).toEqual([]);
+    expect(env.signals).not.toContain('dr:tower_dropped');
+  });
+
+  /** The colliders `armWaterTower` leaves standing: four legs, then the two charges on the north pair. */
+  const towerParts = (env: ReturnType<typeof makeSetpiecesEnv>) => {
+    const z = PUMP_YARD.towerBase[2];
+    const legs = env.createdColliders.filter(c => c.half.y > 5 && Math.abs(c.center.z - z) < 4).slice(-4);
+    const charges = env.createdColliders.filter(c => c.half.y < 0.5 && Math.abs(c.center.z - z) < 4).slice(-2);
+    return { north: legs.filter(c => c.center.z < z), south: legs.filter(c => c.center.z > z), charges };
+  };
+
+  it('lets the player drop the tower: a charge goes at once, a mined leg takes a magazine, the braced pair nothing at all, and nobody else can', () => {
+    for (const part of ['charge', 'leg'] as const) {
+      const env = makeSetpiecesEnv();
+      env.setpieces.ensureBuilt();
+      const { north, south, charges } = towerParts(env);
+      const hit = (c: { collider: RAPIER.Collider }, amount: number, source = 'flail') => env.objects.colliderHitHandler!(c.collider, amount, source);
+      // From the Warren it is only a landmark.
+      hit(charges[0]!, 500);
+      env.step(1);
+      expect(env.setpieces.towerDropped).toBe(false);
+
+      env.setpieces.armWaterTower();
+      for (let i = 0; i < 40; i++) hit(south[0]!, 100);
+      hit(charges[0]!, 500, 'trooper');
+      hit(charges[0]!, 500, 'ally_rifle');
+      env.step(1);
+      expect(env.setpieces.towerDropped).toBe(false);
+
+      const target = part === 'charge' ? charges[1]! : north[0]!;
+      const shots = Math.ceil((part === 'charge' ? TOWER_CHARGE_HP : TOWER_LEG_HP) / 40);
+      for (let i = 0; i < shots - 1; i++) hit(target, 40);
+      env.step(TOWER_TEETER + 0.1);
+      expect(env.setpieces.towerDropped).toBe(false);
+      hit(target, 40);
+      env.step(TOWER_TEETER + 0.1);
+      expect(env.setpieces.towerDropped).toBe(true);
+      env.step(TOWER_FALL_DURATION + 0.1);
+      expect(env.setpieces.isTowerImpacted).toBe(true);
+      expect(env.signals).toContain('dr:tower_dropped');
+    }
+  });
+
+  it('drops a charge to a grenade thrown at the leg', () => {
+    const env = makeSetpiecesEnv();
+    env.setpieces.ensureBuilt();
+    env.setpieces.armWaterTower();
+    env.objects.blastHandler!(new THREE.Vector3(3, 0.5, PUMP_YARD.towerBase[2] - 5), 6, 120, 'grenade');
+    env.step(TOWER_TEETER + 0.1);
+    expect(env.setpieces.towerDropped).toBe(true);
+  });
+
+  it('crushes the men it lands on, spares the ones beside it, and puts a player caught under it back on the yard side with a bruise', () => {
+    const env = makeSetpiecesEnv({ realEnemyManager: true });
+    env.setpieces.ensureBuilt();
+    env.setpieces.armWaterTower();
+    const under = env.spawnEnemy('trooper', new THREE.Vector3(1, 0, -50));
+    const beside = env.spawnEnemy('trooper', new THREE.Vector3(12, 0, -50));
+    env.player.position.set(0, 0, -51);
+    env.step(TOWER_FALL_DURATION + 0.1);
+    expect(under.alive).toBe(false);
+    expect(beside.alive).toBe(true);
+    expect(env.feeds.some(f => f.startsWith('1 UNDER THE WATER TOWER'))).toBe(true);
+    // The wreck is solid from this moment: he used to be left standing inside it.
+    expect(env.player.position.z).toBeGreaterThan(PUMP_YARD.blockedStreetCenter[2] + 3.6);
+    expect(env.player.alive).toBe(true);
+    expect(env.playerDamages.map(d => d.source)).toEqual(['structural_collapse']);
+  });
+
+  it('fills the sewer once the tower is down, kills its lamps as the player passes, and pushes him north without hurting him', () => {
+    const env = makeSetpiecesEnv();
+    env.setpieces.ensureBuilt();
+    env.setpieces.armWaterTower();
+    const sewer = env.setpieces.sewer!;
+    env.step(2);
+    expect(sewer.fill).toBe(0);
+    env.player.position.set(0, 0, -30);
+    env.step(TOWER_FALL_DURATION + 0.2);
+    expect(sewer.fill).toBeGreaterThan(0);
+
+    env.playerLaunches.length = 0;
+    const dark: number[] = [];
+    for (let z = -30; z > -72; z -= 0.6) {
+      env.player.position.set(0, PUMP_YARD.sewerFloorY, z);
+      env.step(0.5);
+      dark.push(sewer.dark);
+    }
+    expect(dark[0]).toBe(0);
+    expect(sewer.dark).toBe(5);
+    expect(env.playerLaunches.length).toBeGreaterThan(0);
+    expect(env.playerLaunches.every(v => v.z < 0)).toBe(true);
+    expect(env.playerDamages).toEqual([]);
+    env.step(SEWER_FILL_SECONDS);
+    expect(sewer.fill).toBe(1);
+    // Never over his thighs.
+    expect(sewer.level - PUMP_YARD.sewerFloorY).toBeLessThan(0.8);
+
+    env.setpieces.drySewer();
+    expect(sewer.fill).toBe(0);
   });
 
   // -----------------------------------------------------------------------------------------------
@@ -829,10 +971,17 @@ describe('DesertSetpieces (Mission 5 — Desert Raid)', () => {
   it('Outcome 5c: waits for Quist speech & final line to finish talking and animates holster -> pistol -> temple before shooting', () => {
     const env = makeSetpiecesEnv({ realEnemyManager: true });
     const uiMock = env.ui as unknown as { talking: boolean };
+    // Somebody else is on the radio as he is cornered: he waits for them, a while, and his clock waits with him.
     uiMock.talking = true;
-
     env.setpieces.startPlaneChase(env.hooks);
     env.setpieces.advanceQuistToTail();
+    env.step(3, 0.1);
+    expect(env.setpieces.speechElapsed).toBe(0);
+    expect(env.lines).toEqual([]);
+    uiMock.talking = false;
+    env.step(0.2, 0.1);
+    expect(env.lines.map(l => l.key)).toEqual(['quist.speech.1']);
+    uiMock.talking = true;
     const quist = env.aliveEnemies[0] as unknown as { anim: { postures: string[]; play: ReturnType<typeof vi.fn> } };
     expect(quist).toBeTruthy();
     env.player.position.set(0, CARGO_PLANE.floorY, CARGO_PLANE.quistCornerPos[2] + 10.5);

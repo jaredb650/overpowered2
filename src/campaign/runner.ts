@@ -270,6 +270,14 @@ export class MissionRunner implements WatchFacts {
     for (const watch of this.live) watch.signal?.(name);
   }
 
+  /**
+   * A line a set piece asks for, off its own clock and not a step's. It goes through the one queue every other line does, so two voices
+   * never talk over each other. Said every time it is asked for: a scene played again after a death is not silent.
+   */
+  voice(id: string, now = false): void {
+    if (this.state !== 'down') this.say(id, true, null, now);
+  }
+
   /** One read of everything, for bots and the lab. */
   describe(): Record<string, unknown> {
     return {
@@ -629,6 +637,11 @@ export class MissionRunner implements WatchFacts {
   // ---------------------------------------------------------------------------------------------
   // Radio
   // ---------------------------------------------------------------------------------------------
+
+  /** Nothing is being said and nothing is waiting to be. */
+  get quiet(): boolean {
+    return !this.busy;
+  }
 
   private get busy(): boolean {
     return this.onAir !== null || this.radio.length > 0;

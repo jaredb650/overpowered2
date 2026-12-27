@@ -151,6 +151,8 @@ export interface StructuralNodeSpec {
   mat: Mat;
   /** Local single-material shell for a rigid part. Return fresh geometry on each build (including reset). */
   geometry?: () => THREE.BufferGeometry;
+  /** The modelled shell is only the unbroken look: the first damaging hit breaks the part around it as a plain panel in `color`. */
+  skinBreaks?: boolean;
   /** A hollow shell or laminated span can tear into smaller physical debris when it lands. */
   breakup?: 'sheet' | 'slab';
   /** A permanent traversal surface that comes off only in the final sweep. */
@@ -1143,7 +1145,7 @@ export class DestructionManager implements DestructionManagerLike {
   private readonly dirtyBatches = new Set<SpatialBatch>();
   private readonly wrecks = new WreckBatches(this.root);
   /** Pieces drawn on their own, with the time they were last touched. */
-  private readonly loose = new Map<StructuralNodeImpl, number>();
+  private readonly looseAt = new Map<StructuralNodeImpl, number>();
   private mergeIn = WRECK_MERGE_INTERVAL;
   private readonly tilting: { cluster: StructuralCluster; node: StructuralNode }[] = [];
   private readonly buckling: BucklingEntry[] = [];
@@ -1166,6 +1168,7 @@ export class DestructionManager implements DestructionManagerLike {
   private readonly releaseListeners = new Set<(cluster: StructuralCluster, node: StructuralNode) => void>();
   private nextId = 1;
   private lastHintAt = -10;
+  private lastHint = '';
   private lastBounceFxAt = -10;
   private lastClangAt = -10;
 
@@ -1463,17 +1466,17 @@ export class DestructionManager implements DestructionManagerLike {
 
   /** A piece is about to change or move: draw it on its own again, and start its rest over. */
   private touchPiece(node: StructuralNode): void {
-    // A framed building draws its own pieces together (structuralSkin.ts), wherever they lie.
-    if (node.structuralMaterial === 'glass' || node.skin) return;
     const impl = node as StructuralNodeImpl;
+    // A framed building draws its own pieces together (structuralSkin.ts), wherever they lie.
+    if (node.structuralMaterial === 'glass' || impl.skin) return;
     if (impl._mesh) this.wrecks.release(impl._mesh);
-    this.loose.set(impl, this.time);
+    this.looseAt.set(impl, this.time);
   }
 
   /** A piece has left the world for good. Nothing draws it again before a reset builds a new one. */
   private retirePiece(node: StructuralNode): void {
     const impl = node as StructuralNodeImpl;
-    this.loose.delete(impl);
+    this.looseAt.delete(impl);
     if (!impl._mesh) return;
     this.wrecks.release(impl._mesh);
     this.root.remove(impl._mesh);
@@ -1483,16 +1486,16 @@ export class DestructionManager implements DestructionManagerLike {
   /** Hands pieces that have lain still to the shared pages, at most one group at a time. */
   private mergeLoosePieces(dt: number): void {
     this.mergeIn -= dt;
-    if (this.mergeIn > 0 || this.loose.size === 0) return;
+    if (this.mergeIn > 0 || this.looseAt.size === 0) return;
     this.mergeIn = WRECK_MERGE_INTERVAL;
     const groups = new Map<string, { nodes: StructuralNodeImpl[]; oldest: number }>();
     let best: { nodes: StructuralNodeImpl[]; oldest: number } | null = null;
     let bestKey = '';
-    for (const [node, at] of this.loose) {
+    for (const [node, at] of this.looseAt) {
       const mesh = node._mesh;
       // A piece in the air comes back when it settles.
       if (!mesh || node.batched || (node.state !== 'intact' && node.state !== 'settled')) {
-        this.loose.delete(node);
+        this.looseAt.delete(node);
         continue;
       }
       const rested = this.time - at - WRECK_REST_SECONDS;
@@ -1510,13 +1513,13 @@ export class DestructionManager implements DestructionManagerLike {
       }
     }
     if (!best) return;
-    for (const node of best.nodes) this.loose.delete(node);
+    for (const node of best.nodes) this.looseAt.delete(node);
     this.wrecks.add(bestKey, best.nodes.map(node => node._mesh!));
   }
 
   /** Broken pieces drawn on their own, drawn together, and the draws the latter cost. */
   get wreckStats(): { loose: number; merged: number; pages: number } {
-    return { loose: this.loose.size, merged: this.wrecks.size, pages: this.wrecks.pageCount };
+    return { loose: this.looseAt.size, merged: this.wrecks.size, pages: this.wrecks.pageCount };
   }
 
   /** Promotes an intact batched node to its own live Three.js mesh on first deformation/tilt/break. */
@@ -2715,8 +2718,10 @@ export class DestructionManager implements DestructionManagerLike {
     }
 
     const hint = blockedHintFor(material, source);
-    if (hint && this.time - this.lastHintAt >= 3.5) {
+    // Told once, a player knows. The same line comes back only after half a minute.
+    if (hint && this.time - this.lastHintAt >= (hint.text === this.lastHint ? 30 : 3.5)) {
       this.lastHintAt = this.time;
+      this.lastHint = hint.text;
       hud?.hitMarker?.('armor');
       hud?.feed?.(hint.text, hint.color);
     }
@@ -4176,7 +4181,7 @@ export class DestructionManager implements DestructionManagerLike {
     this.spatialBatches.clear();
     this.dirtyBatches.clear();
     this.wrecks.clear();
-    this.loose.clear();
+    this.looseAt.clear();
 
     for (const cluster of this.clusters) {
       cluster.frame?.clear();

@@ -287,6 +287,50 @@ describe('Destructible Emplaced Machine Guns (Emplacement & Emplacements)', () =
     expect(env.liquidated.some(l => l.kind === 'emplacement')).toBe(true);
   });
 
+  it('dips as far as its spec lets it, tips its shield with the barrel only then, and widens for whoever takes it until the next run', () => {
+    const env = makeMockEnv();
+    const aimed = (spec: { pitchMin?: number }) => {
+      const gun = env.emplacements.place({ pos: new THREE.Vector3(0, 3.6, 0), yaw: 0, arc: 0.6, level: 3, ...spec });
+      const man = { alive: true, position: gun.standAt.clone() };
+      gun.occupy(man, true);
+      gun.aimAt(new THREE.Vector3(0, 0, -3));
+      for (let i = 0; i < 90; i++) gun.update(1 / 60);
+      return gun;
+    };
+    const plain = aimed({});
+    expect(plain.aimPitch).toBeCloseTo(-0.15, 3);
+    const shieldOf = (g: typeof plain) => g.root.children[2]!.rotation.reorder('YXZ').x;
+    expect(shieldOf(plain)).toBeCloseTo(0, 5);
+    const roof = aimed({ pitchMin: -0.62 });
+    expect(roof.aimPitch).toBeCloseTo(-0.62, 3);
+    expect(shieldOf(roof)).toBeCloseTo(-0.62, 2);
+
+    // Round to the side: held at its arc, then not.
+    roof.aimAt(new THREE.Vector3(-30, 4.8, 0));
+    for (let i = 0; i < 120; i++) roof.update(1 / 60);
+    expect(roof.aimYaw).toBeCloseTo(0.6, 2);
+    roof.widen(2.7);
+    for (let i = 0; i < 120; i++) roof.update(1 / 60);
+    expect(roof.aimYaw).toBeCloseTo(Math.PI / 2, 1);
+    roof.clear();
+    roof.occupy({ alive: true, position: roof.standAt.clone() }, true);
+    roof.aimAt(new THREE.Vector3(-30, 4.8, 0));
+    for (let i = 0; i < 120; i++) roof.update(1 / 60);
+    expect(roof.aimYaw).toBeCloseTo(0.6, 2);
+  });
+
+  it('keeps a sheltered gun whole until the player has been on it, and shelters it again for a new run', () => {
+    const env = makeMockEnv();
+    const gun = env.emplacements.place({ pos: new THREE.Vector3(0, 0, 0), yaw: 0, arc: 1, level: 1, sheltered: true });
+    env.emplacements.blast(new THREE.Vector3(0, 1, 0), { radius: 6, damage: 900, kind: 'rocket', source: 'grenade' } as never);
+    expect(gun.damage(5000, 'trooper')).toBe(false);
+    expect(gun.hp).toBe(gun.maxHp);
+    (gun as unknown as { sheltered: boolean }).sheltered = false;
+    expect(gun.damage(5000, 'trooper')).toBe(true);
+    gun.clear();
+    expect(gun.damage(5000, 'trooper')).toBe(false);
+  });
+
   it('lets a Frame boost past off-axis mounts and plow through a direct contact once', () => {
     const env = makeMockEnv();
     const mount = env.emplacements.place({ pos: new THREE.Vector3(0, 0, 0), yaw: 0, arc: 1, level: 3 });
