@@ -5,6 +5,12 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Soldier AI 2 (branch `soldier-ai-2`, 2026-12-27): built and tested, NOT merged into `dev` and NOT pushed, not yet played by the owner.** Human soldiers fight from cover and
+  remember what failed, squads work in pairs from round 5, men haul up, slap and talk round friends who are losing their nerve, the last few of a wave stand or
+  charge instead of hiding, a spotter drone finds you instead of Command, and sixteen tables on the Office can be thrown over. 1,758 new voice clips. `docs/notes/soldier-ai.md`.
+  Waiting: taking over a dead gunner's belt gun is written but needs the gunner from `troop-variants` (`moments.guns`); both branches touch the squads and
+  `chatter/lines.json` (take that branch's file and run `tools/voice/ai2-rows.py` again). `solo-parity` will of course say the human modes changed.
+
 - **The Office overhaul (2026-12-26): pushed on the 26th.** The Office has a new look, by night and by day (a golden sun, turned down on
   2026-12-26 because it blinded), new signs, trees, parked cars and rain. Walls, doors, furniture and cars take damage by what they are
   made of, and the building really comes apart: floors, columns, the car park and the tower stand on what holds them up and fall

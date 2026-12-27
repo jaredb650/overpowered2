@@ -66,6 +66,9 @@ to send whom. Morale outranks orders: `collapse` takes a man out of the squad.
 
 ## The squad's mind (F.E.A.R.)
 
+**Changed a good deal on 2026-12-27 (`docs/notes/soldier-ai.md`):** they shoot it out from cover before they try anything, remember what failed, pull back together, fight as two
+squads, look after each other's nerve, and end a wave on a stand or a charge. Where this note and that one disagree, that one is right.
+
 A squad holds facts as bits, wants a goal, and `makePlan` searches 12 drills for the cheapest chain. Nothing is scripted, so the same drills come out differently:
 
 | What the player does | What the planner gets to |

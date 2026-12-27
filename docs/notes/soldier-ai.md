@@ -29,13 +29,14 @@ All in `src/enemies/outpost/` unless it says otherwise.
 | Nerve, and getting it back | `nerve.ts`, `morale.ts` | Slaps, shakes, hauling up, shouting at runaways, strays, a leader's word, a man healed |
 | The end of a wave | `lastMen.ts` | Stand, surrender together, charge, last radio call, or run |
 | One man's own ideas | `moments.ts` | Ducking your aim, your empty gun, tables, refusing, the dead, Elites behind them |
-| Corners, doors, blood | `scenes.ts` | Two men on one corner, the shut door, the cap, the door you left open, your blood, no mercy |
+| Corners, doors, blood | `scenes.ts` | Two men on one corner, the shut door, the cap, the door you left open or shut, your blood, no mercy |
+| Over a desk | `vault.ts` | The Advisors' vault, for anybody in a hurry whom it saves 2.5 m of walking |
 | Grenades at their feet | `danger.ts` | Run, dive, send it back, fall on it |
 | Walls | `cover.ts` (`tallFrom`, `corner`, `against`), `behaviours.ts` (`standAtWall`, `peek`) | On his feet against a tall wall, out round its end high or low |
 | Gestures | `src/characters/animation/postures.ts` (`CLIPS`) | Postures that play through by themselves, and cross to a guest by name |
 | The spotter drone | `spotter.ts`, `docs/notes/spotter.md` | The radio man's; what finds you now |
 | Tables | `src/world/flipTables.ts`, `docs/notes/world.md` | Sixteen on the Office |
-| Words | `chatter/lines.json` (ids with `.ai2`), `tools/voice/ai2-rows.py` | 535 rows in the four trooper voices |
+| Words | `chatter/lines.json` (ids with `.ai2`), `tools/voice/ai2-rows.py` | 532 rows, 1,758 clips (22 MB) in the four trooper voices |
 
 ## Smarter by the round
 
@@ -86,7 +87,13 @@ Fear still comes from what you do. What is new is the way back:
 Once the last of the wave is in and three or fewer whole soldiers are left (`LastMen`): stand 62, give up together 20, scatter 18. A stand pulls them
 together on ground with cover, nobody breaks again, and after 15 to 22 s they come for you as one. The last one alone: after a stand,
 charge 56, last call 34, fight on 10; otherwise charge 40, last call 38, run 22. A man who is burnt, crawling or bleeding out is left to it. Never with an Elite,
-a boss or a machine still up, nor for the Commander's posted men.
+a boss or a machine still up.
+
+- **A stand nobody comes to** becomes one rush, all of them together, about 35 s after it was made. So does a scattered group that still has its nerve, after 34 s.
+- **The Commander's posted men** leave their posts when the wave is down to three and has been for 11 s. Until now a man could sit at a post with the whole wave dead.
+- **A charging man under a ledge** you stand on backs off to where he can see you.
+- **Nobody is stuck for good:** a man inside something (a table thrown over on him) is let out (`unstick`, `wedged`), and a place somebody has walked against twice is
+  gone round by everybody for 70 s (`routes.ts` `Snags`).
 
 ## Things you can see them do
 
@@ -95,7 +102,11 @@ a boss or a machine still up, nor for the Commander's posted men.
 - **Tall walls:** he stands with his shoulder to it, near the end he will use, and leans out high or low; hit on one side he tries the
   other. Two men on one corner: one on a knee, one over him, out together.
 - **The cap on a rifle:** two men or more, quiet for 3 to 16 s. Fire at it and the others know where to look.
-- **A shut door** in front of a stack: one runs at it shoulder first. A door you opened is noticed for 40 s, and that is the way they go.
+- **Doors (the Office):** a stack that finds its door shut has one man run at it shoulder first. A squad pulling back shuts the door behind it once all are through. A door you
+  opened is noticed for 40 s, and that is the way they go; one you shut within 15 m of a squad that knows how (round 7) gets shot through for 2.4 s.
+- **Over, not round:** a man in a hurry goes over something waist-high (`vault.ts`, not in Overtime, where who may enter your room is the platoon leader's business).
+- **A dead radio man's set** is fetched off his body by one of his squad, who then calls in. Shoot him and they have none.
+- **A hole in the wall of a room they have sealed:** a man to spare takes a place from which he can see you through it.
 - **Your blood:** below 40% health and out of sight, they follow where you were about 2 s ago, as long as one of them is within 10 m of it.
 - **Grenades:** they run; with under a second left within 4 m they throw themselves flat; a veteran with 1.15 s to spare sends it back about
   half the time (once in 11 s a squad); and once in a long while (4 minutes apart at least) a veteran or a leader with two friends beside him falls on it.
@@ -126,11 +137,15 @@ MOMENT=slap FORCE=1 WAVE=8 node tools/sheet.mjs --port <yours> --url "/?contract
 
 @@NUMBERS@@
 
-## Not built, and why
+## Found on the way
 
-- **Holes in walls.** Nobody walks through a hole you blew in the Office or posts a man on one: the walking map does not change when a wall goes. They do see and shoot through it.
-- **Shutting a door to block you, or shooting through one they heard close.**
-- **Vaulting over cover** for ordinary soldiers: still the Advisors' alone.
-- **A downed man firing his pistol while he is dragged.**
-- Taking over a dead man's radio is as before (a word on the net); the shield and the rocket launcher stay where they fall.
-- **Anything of the Commander's** beyond the two that wear off, and new troop types: other jobs.
+- **Friends' bodies counted as walls.** The collision bit for signs and lamps (`CG.Sturdy`) was the same one gore uses for the legs of men on their muscles, so near the player any
+  question about cover could be answered by somebody's shins. It is `1 << 14` now; gore keeps 10 to 13.
+- **A runaway knocked down and patched up was put back on his old squad's roll** while he was on another's, which kept a wave open for ever.
+- Squads on different floors searched for each other's player for ever; a marksman walked back and forth for want of a better range.
+
+## Not built
+
+- **Walking through a hole you blew in a wall.** The walking map does not change when a wall goes. They see through it, shoot through it and post a man on it.
+- **The shield and the rocket launcher** stay where they fall. Belt guns wait for `troop-variants` (above).
+- **Anything of the Commander's** beyond the two that wear off and the posts that end, and new troop types: other jobs.

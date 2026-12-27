@@ -15,9 +15,12 @@ import { Dread, FEAR, throughNumb } from './morale';
 import { grit, Nerve, NERVE } from './nerve';
 import { BadGround, PlayBook } from './plays';
 import { Prisoners } from './prisoners';
+import { Snags } from './routes';
 import { overHim, SCENES, Scenes } from './scenes';
 import { OutpostSquad } from './squad';
 import type { Soldier } from './soldier';
+import { newVault } from './elite/adv/path';
+import { Vaults } from './vault';
 import { knows, WITS, type Wit } from './wits';
 
 const active = vi.hoisted(() => ({ def: { id: 'outpost', ai: 'outpost' } as { id: string; ai: string }, map: 'killhouse', ranked: true }));
@@ -280,6 +283,157 @@ describe('the end of a wave', () => {
     f.w.now += 1;
     l.update(f.w.now);
     expect(l.group).not.toBeNull();
+  });
+});
+
+describe('nobody sits out the end of a wave', () => {
+  it('lets a man the Commander posted off his post when he is one of the last', () => {
+    const f = field(2);
+    const drop = vi.fn();
+    Object.assign(f.o, { hostile: 6, commander: { units: { drop } } });
+    f.q.directed = true;
+    const tick = (seconds: number) => { for (let t = 0; t < seconds; t += 0.4) f.o.lastMen.update(f.w.now += 0.4); };
+    tick(1);
+    Object.assign(f.o, { hostile: 2 });
+    tick(6);
+    expect(f.q.directed).toBe(true);
+    expect(f.o.lastMen.group).toBeNull();
+    tick(10);
+    expect(drop).toHaveBeenCalledTimes(2);
+    expect(f.q.directed).toBe(false);
+    expect(f.o.lastMen.group).not.toBeNull();
+  });
+
+  it('turns a stand nobody comes to into one rush, all of them at once', () => {
+    const f = field(3);
+    f.o.lastMen.random = () => 0;
+    const tick = (seconds: number) => { for (let t = 0; t < seconds; t += 0.4) f.o.lastMen.update(f.w.now += 0.4); };
+    Object.assign(f.o, { hostile: 6 });
+    tick(1);
+    Object.assign(f.o, { hostile: 3 });
+    tick(2);
+    expect(f.o.lastMen.group).toBe('stand');
+    for (const s of f.men) s.e.hasLos = false;
+    tick(20);
+    expect(f.men.some(s => s.charging)).toBe(false);
+    tick(25);
+    expect(f.men.every(s => s.charging)).toBe(true);
+  });
+
+  it('goes round a place somebody has walked against twice, for a while', () => {
+    const g = new Snags();
+    expect(g.current(1)).toBeNull();
+    g.note(5, 5, 1);
+    expect(g.current(2)!.exposed(5.4, 5)).toBe(true);
+    expect(g.current(2)!.exposed(7, 5)).toBe(false);
+    expect(g.current(200)).toBeNull();
+  });
+});
+
+describe('getting about', () => {
+  it('goes over a desk and comes down on the far side on his feet, with the rest of his way to go', () => {
+    const f = field(1);
+    const s = f.men[0]!, e = s.e;
+    const vaults = new Vaults(f.o);
+    Object.assign(f.o, { vaults, routeTo: vi.fn(() => true) });
+    Object.assign(f.w.ctx, { fx: { dust: vi.fn() } });
+    Object.assign(e, { groundSampleAt: new THREE.Vector2(), lastProgress: V(), push: V(), physical: false, airborne: false });
+    s.task = 'move';
+    s.dest.set(0, 0, 9);
+    const v = newVault();
+    v.hand.set(0, 0.9, 0.6);
+    v.land.set(0, 0, 1.9);
+    v.height = 0.9;
+    vaults.start(s, f.w.now, v);
+    expect(e.pinned).toBe(true);
+    let highest = false;
+    for (let t = 0; t < 1 && s.vaulting; t += 1 / 60) { vaults.step(e, s, 1 / 60); highest ||= e.airborne; }
+    expect(highest).toBe(true);
+    expect(s.vaulting).toBeNull();
+    expect(e.position.distanceTo(v.land)).toBeLessThan(0.01);
+    expect(e.pinned || e.airborne).toBe(false);
+    expect(f.o.routeTo).toHaveBeenCalled();
+  });
+
+  it('comes down where he is if he is shot off it', () => {
+    const f = field(1);
+    const s = f.men[0]!;
+    const vaults = new Vaults(f.o);
+    Object.assign(s.e, { groundSampleAt: new THREE.Vector2(), lastProgress: V(), push: V() });
+    const v = newVault();
+    v.land.set(0, 0, 1.9);
+    vaults.start(s, f.w.now, v);
+    vaults.step(s.e, s, 0.3);
+    s.e.stagger = 1;
+    vaults.update(f.w.now);
+    expect(s.vaulting).toBeNull();
+    expect(s.e.pinned).toBe(false);
+    expect(vaults.stats.cutShort).toBe(1);
+  });
+});
+
+describe('what they leave and what they fetch', () => {
+  it('sends the nearest free man for a dead man\'s radio, and he has it once he is there', () => {
+    const f = field(3);
+    const got = vi.fn();
+    for (const s of f.men) Object.assign(s, { weapon: 'primary', reloadUntil: 0 });
+    expect(f.o.moments.fetchRadio(f.q, V(5, 0, 1), got)).toBe(true);
+    const s = f.men.find(m => m.errand)!;
+    expect(s).toBe(f.men[2]);
+    expect(got).not.toHaveBeenCalled();
+    s.e.position.copy(s.errand!.at);
+    for (let t = 0; t < 2; t += 0.1) { f.w.now += 0.1; f.o.moments.run(s.e, s, 0.1, () => true); }
+    expect(got).toHaveBeenCalledWith(s);
+    // Nobody near enough: it stays where it is.
+    expect(f.o.moments.fetchRadio(f.q, V(90, 0, 0), got)).toBe(false);
+  });
+
+  const door = (angle: number) => ({ center: V(0, 1.2, 4), normal: V(0, 0, 1), floor: 0, target: angle ? 1 : 0, make: 'wood', leaves: [{ count: 320, whole: true, angle }] });
+  const world = (f: ReturnType<typeof field>, d: ReturnType<typeof door>) => {
+    const shut = vi.fn((k: typeof d) => { k.target = 0; k.leaves[0]!.angle = 0; });
+    Object.assign((f.w.ctx.world as unknown as { objects: object }).objects, { doors: { doors: [d], force: vi.fn(), shut } });
+    return shut;
+  };
+
+  it('pulls a door to behind a squad on its way out, once they are all through and nobody else is', () => {
+    const f = field(2);
+    const d = door(1.4);
+    const shut = world(f, d);
+    f.q.goal = 'survive';
+    f.q.threat.set(0, 1, 14);
+    // Both on the far side of it from him; the last a couple of metres past.
+    f.men[0]!.e.position.set(0, 0, -3);
+    f.men[1]!.e.position.set(0, 0, 2);
+    f.o.scenes.update(f.w.now += 0.5);
+    f.o.scenes.update(f.w.now += 0.5);
+    expect(shut).toHaveBeenCalledOnce();
+    expect(f.o.scenes.stats.doorsShot).toBe(0);
+    const g = field(2);
+    const kept = world(g, door(1.4));
+    g.q.goal = 'survive';
+    g.q.threat.set(0, 1, 14);
+    // One of them has not come through yet.
+    g.men[0]!.e.position.set(0, 0, 7);
+    g.men[1]!.e.position.set(0, 0, 2);
+    g.o.scenes.update(g.w.now += 0.5);
+    g.o.scenes.update(g.w.now += 0.5);
+    expect(kept).not.toHaveBeenCalled();
+  });
+
+  it('shoots through a door you shut within their hearing', () => {
+    const f = field(2);
+    const d = door(1.4);
+    world(f, d);
+    f.men.forEach(s => s.e.position.set(0, 0, -5));
+    f.w.ctx.player.position.set(0, 0, 6);
+    f.o.scenes.update(f.w.now += 0.5);
+    d.target = 0;
+    d.leaves[0]!.angle = 0;
+    f.o.scenes.update(f.w.now += 0.5);
+    expect(f.o.scenes.stats.doorsShot).toBe(1);
+    expect(f.q.firesBlind(f.w.now)).toBe(true);
+    expect(f.q.threat.z).toBeGreaterThan(4);
+    expect(f.q.firesBlind(f.w.now + SCENES.doorShot + 0.1)).toBe(false);
   });
 });
 

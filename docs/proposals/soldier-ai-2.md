@@ -1,6 +1,9 @@
 # Human soldiers: what works, what is broken, and a smarter squad
 
-Audit of the live build `a9a8bccde`, 2026-12-27. Nothing in the game has been changed. This is a report and a plan.
+Audit of the live build `a9a8bccde`, 2026-12-27.
+
+**Built** the same day on branch `soldier-ai-2`, with the owner's changes: no Commander work, no new looks or troop types, nobody ever turns on an Elite.
+What was built, how it works and what was left out: `docs/notes/soldier-ai.md`. Below is the audit and the plan as they were written.
 
 **How it was checked.** All the soldier code was read. Then about 190 fights were run on the real Kill House and Office, with the real
 soldier brains and a scripted player, counting every squad move, rescue, surrender and spoken line. Two limits: the scripted player is

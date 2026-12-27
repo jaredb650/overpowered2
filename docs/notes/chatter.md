@@ -1070,3 +1070,16 @@ advisorKick, advisorDive, advisorSmoke, advisorLast, advisorTeamWiped (the survi
 If Elite ids are ever added to `HUMAN_VOICES` (enemies/burnt.ts), a burning Elite counts as `burnt` and his burn lines would
 be refused.
 
+## Soldier AI 2 (rows 4540 to 5071, 2026-12-27)
+
+532 rows (`tools/voice/ai2-rows.py`, ids with `.ai2`) for what the squads now do (`docs/notes/soldier-ai.md`): hauling a friend up (`snapOut`, `snapReply`, `snapFail`), talking a
+man out of giving up (`giveUpStop`, `giveUpTurn`, `giveUpStay`), the last man of another squad (`stray...`), a leader's word (`rally`), the end of a wave (`lastGroup`, `lastCharge`, `lastRadio`,
+`giveUpAll`), pulling back (`pullBack`, `peelGo`, `peelMove`), two squads as one (`needHelp`, `helpComing`, `shiftFire`, `waitHimOut`), doors, blood, grenades, prisoners shot, the drone, and
+about eight more for each of the calls a player hears most.
+
+- **A man by himself** (`criteria.alone`, the fact `alone`: the last on his feet of a squad that had others, nobody within 26 m) never says what is meant for others
+  (`TO_THE_OTHERS`, `comms.ts`). A concept with an `alone` row says that one instead.
+- **Rows for a broken man alone that no broken man may say** (68 of them, never once heard) are a panicked man's now (`DESPERATE_ONLY`, `rules.ts`).
+- **"Flanking left."** has `criteria.left`: the only old row changed, and only in when it is said (`overtimeChatter.test.ts` knows of it).
+- **`fix`** (Command has him) is said once in 55 s at most and only if some squad did not know. **Helmets** are remarked on 2.6 s after the hit, once his head is clear.
+- The rules in `chatter.test.ts` hold the new rows to the names each tier may use for the player, not to the pronoun "it", which in these is a gun or a wall.

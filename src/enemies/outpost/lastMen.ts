@@ -122,19 +122,21 @@ export class LastMen {
     }
     this.fewAt ||= now;
     const men: Soldier[] = [];
+    const posted: Soldier[] = [];
     let others = 0;
     for (const s of o.soldiers) {
       if (s.elite && s.e.alive && !s.surrendered) return;
       if (s.squad.directed) {
         // At a post of the Commander's. It ends with the wave: he is one of the last men now, like the rest of them.
         if (now - this.fewAt < OFF_POST || s.elite || !this.whole(s) || !s.fighting) return;
-        this.offPost(s);
+        posted.push(s);
       }
       if (this.whole(s)) men.push(s);
       else if (s.e.alive && !s.surrendered && !s.e.nonHostile) others++;
     }
     // Something that is not a soldier is still about.
     if (men.length + others < o.hostile) return;
+    for (const s of posted) this.offPost(s);
     if (men.length >= 2) {
       if (!this.group) this.decide(men, now);
       else if (this.group === 'stand') this.lastRush(men, now);
