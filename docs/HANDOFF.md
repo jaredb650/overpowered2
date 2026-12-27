@@ -5,6 +5,10 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **The Office works like the Kill House (2026-12-27): pushed on the 27th, not yet played by the owner.** Mortar teams work there
+  (only on players in the open), Item 9 comes at last, the swordsmen and the Provost walk in from the far side and can climb to any floor, and
+  soldiers now come up to the roof and the tower. `docs/notes/commander.md`, "The mortar on the Office"; `docs/notes/overtime.md`, "Getting about on
+  the Office". Not run in co-op.
 - **Five jobs pushed together (2026-12-27, second batch), none played by the owner in this form:** the readable parry on the two swordsmen
   (`docs/notes/duelists.md`), the Harrow kits' second pass (`docs/notes/weapons.md`), the shop pod kiosk, the Desert Raid overhaul of the 22nd
   (`docs/campaign/desert-raid-3.md`) and the performance fixes of the 22nd (mission lights that are never hidden, settled rubble drawn together:

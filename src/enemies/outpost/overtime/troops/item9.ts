@@ -38,6 +38,7 @@ import { ENEMIES, type EnemyDef } from '../../../data';
 import type { Enemy } from '../../../Enemy';
 import type { EnemyManager } from '../../../EnemyManager';
 import { leapTo } from '../../../movement';
+import { Climb } from '../climb';
 import { loanArmor } from './loanArmor';
 import { LoanMove, poseItem9 } from '../combatPose';
 import { Item9Talk } from '../item9Talk';
@@ -1647,6 +1648,8 @@ interface LiveItem9 {
   hasHuntTarget: boolean;
   soundAt: number;
   sawTargetAt: number;
+  /** His way to a player on another floor of the Office. */
+  climb: Climb;
   leapCooldown: number;
   sparkClock: number;
   huntTalkClock: number;
@@ -1726,7 +1729,7 @@ function buildItem9Behaviours(lookup: (e: Enemy) => LiveItem9 | undefined): Beha
       e.face = 'player';
       e.pace = 1;
     },
-    frame(e) {
+    frame(e, w) {
       const unit = lookup(e);
       if (!unit || !unit.state.alive) {
         e.mode = 'hold';
@@ -1745,6 +1748,7 @@ function buildItem9Behaviours(lookup: (e: Enemy) => LiveItem9 | undefined): Beha
       }
       if (!headAlive) {
         // Head destroyed -> hunts by sound only and can be led/decoyed by noise!
+        unit.climb.stop(e);
         if (unit.hasHuntTarget) {
           const d = Math.hypot(unit.huntTarget.x - e.position.x, unit.huntTarget.z - e.position.z);
           if (d > 1.4) {
@@ -1762,6 +1766,10 @@ function buildItem9Behaviours(lookup: (e: Enemy) => LiveItem9 | undefined): Beha
         return;
       }
 
+      if (unit.climb.lead(e, w, e.def.speed * (!legsAlive || cannonAlive ? e.pace : 1.52))) {
+        e.face = e.hasLos ? 'player' : 'move';
+        return;
+      }
       e.face = 'player';
       e.mode = 'flow';
       if (!legsAlive) return;
@@ -2105,6 +2113,7 @@ export class Item9System {
       hasHuntTarget: true,
       soundAt: this.elapsed,
       sawTargetAt: this.elapsed,
+      climb: new Climb(w => w.enemies.outpost?.routes ?? null),
       leapCooldown: 1.5,
       sparkClock: 0.3,
       huntTalkClock: rand(12, 18),

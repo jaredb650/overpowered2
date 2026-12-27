@@ -5,6 +5,9 @@
  * the floor. A player who moves when the line appears takes nothing. A player who stands in red smoke deserves what comes next. Kill
  * the spotter and the tubes are blind, kill the crew and they are silent, blow up the tube and it is over for the wave.
  *
+ * Under a roof none of it works, so on the Office (`Commander.roofed`) nothing is called on anyone who is not in the open, and nothing
+ * is fired until a man of the crew stands at the tube.
+ *
  * Sacrifice and danger close are the same fire mission with a different reason, and no spotter, because the men asking are the ones
  * standing in it.
  */
@@ -40,6 +43,8 @@ const MARKER_COLOR = 0xff2a12;
 /** Danger close has no marker round. The man drops smoke at his own feet, and shells are already on the way. */
 const CLOSE_LEAD = 2.4;
 const MAX_SHELLS = 8;
+/** Metres from the player the tube stands at the most, on the Office. The Kill House's furthest gate is about 45. */
+const SITE_REACH = 56;
 
 const _a = new THREE.Vector3();
 const _sky = new THREE.Vector3();
@@ -89,7 +94,10 @@ export class Mortars {
   /** The new wave's crew needs ground. As far from the player as a gate gets, because a mortar outranges everything he can see. */
   chooseSite(): void {
     const { w } = this.c;
-    if (!this.c.farGate(_a)) return;
+    const { c } = this;
+    // The Office's far street is a minute's walk from its near one: as far off as it gets within a walk, and in the open.
+    const near = c.roofed && c.farGate(_a, at => c.open(at) && c.o.playerDistance(at) < SITE_REACH);
+    if (!near && !c.farGate(_a, at => c.open(at))) return;
     this.site.copy(_a);
     this.siteReady = true;
     if (this.tube) this.c.devices.disarm(this.tube);
@@ -107,6 +115,12 @@ export class Mortars {
     return this.tube !== null && this.c.units.count('mortar') > 0;
   }
 
+  /** `manned`, and on the Office with somebody actually at it: the crew may be inside, fighting. */
+  private get served(): boolean {
+    if (!this.manned) return false;
+    return !this.c.roofed || this.c.units.list.some(u => u.kind === 'mortar' && u.arrived && u.s.fighting && u.s.e.alive);
+  }
+
   get busy(): boolean {
     return this.stage !== 'idle' && this.stage !== 'reload';
   }
@@ -116,7 +130,7 @@ export class Mortars {
    * mission's last stand: tubes somewhere in the ring yard that the player will never reach, and a man reading out his own position.
    */
   call(at: THREE.Vector3, cause: string, shells: number, crewed = true): boolean {
-    if ((crewed && !this.manned) || this.busy || (this.stage === 'reload' && this.clock > RELOAD_DESPERATE * 0.5)) return false;
+    if ((crewed && !this.served) || !this.c.open(at) || this.busy || (this.stage === 'reload' && this.clock > RELOAD_DESPERATE * 0.5)) return false;
     this.endLaser();
     this.target.copy(at);
     this.count = shells;
@@ -155,9 +169,10 @@ export class Mortars {
   }
 
   private watch(): void {
-    if (!this.manned) return;
+    if (!this.served) return;
     const u = this.c.units.first('spotter');
     if (!u || !u.s.sees || !this.c.w.player.alive) return;
+    if (this.c.roofed && (!u.s.squad.directed || !this.c.open(this.c.w.player.position))) return;
     this.spotted = u;
     this.stage = 'lasing';
     this.clock = LOCK_SECONDS;
@@ -185,6 +200,11 @@ export class Mortars {
     w.telegraphs.aimLaser(this.laser, _a, w.player.chest);
     this.clock -= dt;
     if (this.clock > 0) return;
+    // He got under a roof while the line was on him, which is the other way out of it.
+    if (!this.c.open(w.player.position)) {
+      this.abort();
+      return;
+    }
     this.endLaser();
     this.target.copy(w.player.position);
     this.count = SHELLS;
@@ -256,6 +276,8 @@ export class Mortars {
       const r = placed === 0 ? rand(0, 1) : rand(0.6, 1) * SCATTER;
       s.point.set(this.target.x + Math.sin(a) * r, this.target.y, this.target.z + Math.cos(a) * r);
       if (nav.nearest(s.point, 4, _a)) s.point.copy(_a);
+      // Beside a wall the scatter would put it in the next room, through the ceiling.
+      if (!this.c.open(s.point)) s.point.copy(this.target);
       s.live = true;
       s.at = now + WHISTLE_LEAD + placed * SHELL_GAP;
       s.ringed = s.whistled = false;

@@ -37,6 +37,7 @@ import type { CrowdPlayer, JamState, Note } from '../outpost/crowd';
 import type { Soldier } from '../outpost/soldier';
 import { soldierOf } from '../outpost/soldier';
 import type { Door } from '../outpost/squad';
+import { isUnderRoof } from '../outpost/overtime/strikes';
 import { ACCEPT_BREAK_SECONDS } from '../outpost/overtime/plan';
 import { ADAPTATIONS, FINAL_WAVE, phaseOf, TRICKS, type AdaptationId, type Phase, type TrickId } from './adaptations';
 import { Barricades } from './barricades';
@@ -89,6 +90,8 @@ const WORKS_IN_FIGHT: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['spread
 /** Answers that take something out of the game for everybody, and the rounds they last. */
 const WEARS_OFF: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['noSurrender', 'falseSurrender', 'radioSilence']);
 const HOLDS = 2;
+/** Metres of clear air over a man that count as the open sky. */
+const SKY_LOOK = 60;
 const NEEDS_A_WAVE: readonly AdaptationId[] = ADAPTATIONS.map(a => a.id).filter(id => !WORKS_IN_FIGHT.has(id));
 
 const _a = new THREE.Vector3();
@@ -146,6 +149,11 @@ export class Commander {
   private lockSlot = -1;
   /** The room the player spent the last wave in. */
   lastRoom = '';
+  /**
+   * The Office: ceilings on every floor, and a shell cannot find anybody under one. There the mortar is only for a player in the open,
+   * and its men fight like everyone else meanwhile (units.ts, `duty`). His other maps have no roofs and are as they were.
+   */
+  roofed = ACTIVE.map === 'office';
   /** Every door on the map, shut or not. What the tracker's numbers index. */
   doorList: readonly Door[] = [];
 
@@ -779,20 +787,37 @@ export class Commander {
     this.w.ctx.events.emit('commander:status', { flag, on });
   }
 
-  /** Writes a place inside the gate furthest from the player. */
-  farGate(out: THREE.Vector3): boolean {
+  /** Can a shell come down on `at`? Always, on a map with no roofs. */
+  open(at: THREE.Vector3): boolean {
+    return !this.roofed || !isUnderRoof(this.w.ctx.physics, at, at.y + SKY_LOOK);
+  }
+
+  /** Is anybody standing where a shell can land? */
+  anyoneOut(): boolean {
+    const crowd = this.o.crowd?.players();
+    if (!crowd) return this.open(this.w.player.position);
+    for (const p of crowd) if (p.player.alive && this.open(p.player.position)) return true;
+    return false;
+  }
+
+  /**
+   * Writes a place inside the gate furthest from the player. A map that marks no gates (the Office) is entered where its men walk in,
+   * as the Outpost has it (`Outpost.gates`). `fits` may turn a place down.
+   */
+  farGate(out: THREE.Vector3, fits?: (at: THREE.Vector3) => boolean): boolean {
     const { world } = this.w.ctx;
     const nav = world.nav;
+    const kind = world.spawnPoints.some(g => g.kind === 'gate') ? 'gate' : 'ground';
     let best = -Infinity;
     let found = false;
     for (const g of world.spawnPoints) {
-      if (g.kind !== 'gate') continue;
+      if (g.kind !== kind) continue;
       // Co-op: furthest from every player, which is furthest from the nearest of them.
       const d = this.o.playerDistance(g.position) + rand(0, 8);
       if (d <= best) continue;
       // A few metres in from the gate, so the crew are not standing in the road the next squad walks through.
       _a.copy(g.position).multiplyScalar(0.86);
-      if (!nav.nearest(_a, 6, _b)) continue;
+      if (!nav.nearest(_a, 6, _b) || (fits && !fits(_b))) continue;
       out.copy(_b);
       best = d;
       found = true;

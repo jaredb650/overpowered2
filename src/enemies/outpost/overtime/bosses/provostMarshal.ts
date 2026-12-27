@@ -27,6 +27,7 @@ import { Airframe } from '../../../../progression/callins/airframe';
 import { ModelBuilder, ModelMaterials } from '../../../../progression/modelkit';
 import { WEAPONS } from '../../../../weapons/data';
 import type { AiWorld } from '../../../aiWorld';
+import { Climb } from '../climb';
 import type { BossController } from '../../../bosses';
 import { ENEMIES, type EnemyDef } from '../../../data';
 import type { Enemy } from '../../../Enemy';
@@ -2283,7 +2284,16 @@ export interface ProvostNetSnapshot {
   }[];
 }
 
+/** Seconds against a wall with the player in sight before he goes round, and how long he keeps at it. */
+const AROUND_AFTER = 0.8;
+const AROUND_FOR = 4;
+
 export class ProvostMarshalManager {
+  /** The Office's stairs, when the player is on another floor. */
+  private readonly climb = new Climb(() => this.o?.routes ?? null);
+  /** Seconds he has had the player in sight and something solid in the way, and until when he takes the long way (`brain.now`). */
+  private heldFor = 0;
+  private aroundUntil = 0;
   brain: ProvostBrain | null = null;
   boss: Enemy | null = null;
   readonly detail: Enemy[] = [];
@@ -2435,6 +2445,7 @@ export class ProvostMarshalManager {
     this.ordinal = Math.max(1, ordinal);
     const brain = new ProvostBrain(this.ordinal);
     this.brain = brain;
+    this.heldFor = this.aroundUntil = 0;
 
     const e = this.manager.spawn('trooper', at);
     if (!e) return null;
@@ -2864,7 +2875,11 @@ export class ProvostMarshalManager {
 
     // Route around cover with the normal nav field. In sight the manager owns the
     // footwork and publishes velocity for the gait without moving him twice.
-    boss.mode = brain.action === 'idle' && !hasLos ? 'flow' : 'hold';
+    // The Office is full of glass: he can see the player and not walk at him. Then he goes round (`aroundUntil`).
+    // And on a stair he finishes it before he does anything about seeing him.
+    const around = brain.now < this.aroundUntil || this.climb.on;
+    boss.mode = brain.action === 'idle' && (!hasLos || around) ? 'flow' : 'hold';
+    if (boss.mode === 'flow') this.climb.lead(boss, (this.manager as unknown as { w: AiWorld }).w, boss.def.speed, _playerPos, brain.now < this.aroundUntil);
     if (boss.mode === 'hold') boss.velocity.set(0, 0, 0);
     if (
       brain.action !== 'stagger'
@@ -2879,7 +2894,7 @@ export class ProvostMarshalManager {
       boss.yaw = striking && brain.batonYaw !== null ? brain.batonYaw
         : brain.action === 'cuffTell' || brain.action === 'cuffFly' ? Math.atan2(brain.cuffDir.x, brain.cuffDir.z)
         : Math.atan2(dx, dz);
-      const canAdvance = hasLos && (brain.action === 'idle' || brain.action === 'batonTell');
+      const canAdvance = hasLos && !around && (brain.action === 'idle' || brain.action === 'batonTell');
       const desiredStop = PROVOST.baton.reach * 0.78;
       if (canAdvance && flat > desiredStop) {
         const pace = brain.action === 'batonTell' ? 0.55 : 1.0;
@@ -2890,7 +2905,17 @@ export class ProvostMarshalManager {
         const nz = Math.cos(boss.yaw + cut);
         _scratchA.set(boss.position.x, boss.position.y + 1.0, boss.position.z);
         _scratchB.set(nx, 0, nz);
-        const wall = this.ctx.physics?.raycast(_scratchA, _scratchB, step + 0.6, CG.World);
+        let wall: unknown = this.ctx.physics?.raycast(_scratchA, _scratchB, step + 0.6, CG.World);
+        if (!wall && this.climb.here) {
+          // A gallery's edge stops him as a wall does: he takes the stairs.
+          const floor = this.ctx.world?.nav?.groundHeight?.(boss.position.x + nx * 0.5, boss.position.y + 1.2, boss.position.z + nz * 0.5);
+          wall = floor === undefined || Number.isNaN(floor) || boss.position.y - floor > 0.9;
+        }
+        this.heldFor = wall ? this.heldFor + dt : Math.max(0, this.heldFor - dt);
+        if (this.heldFor > AROUND_AFTER && this.climb.here) {
+          this.heldFor = 0;
+          this.aroundUntil = brain.now + AROUND_FOR;
+        }
         if (!wall) {
           if (dt > 0) boss.velocity.set(nx * step / dt, 0, nz * step / dt);
           boss.position.x += nx * step;
