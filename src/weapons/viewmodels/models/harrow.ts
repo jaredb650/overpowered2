@@ -3,7 +3,7 @@
  * nitride steel with contrasting darker steel hardware and subtle TIG weld seams), a slimmed one-window riveted sheet-steel
  * carry handle with an open optic channel on top and a sculpted rear aperture sight with elevation & windage drums at its tail,
  * a G3-style forward cocking tube with a framed left slot and curved folding charging handle, a stout hooded circular front
- * sight, a Galil-style slab-sided walnut handguard, a steel-framed walnut stock, a ribbed walnut pistol grip, a straight
+ * sight, a Galil-style slab-sided walnut handguard, a steel-framed walnut stock, a walnut pistol grip, a straight
  * 24-round steel box magazine, stepped barrels, and a Vietnam-era open three-prong flash hider.
  *
  * The grip, stock panels and handguards share a selectable walnut or polymer finish. The SD shroud stays black. Reloading
@@ -37,6 +37,7 @@ import {
   DARK_SHELL, GUNMETAL, GUNMETAL_DARK, POLY_SHELL, STEEL_SHELL, cockingTube, type Shell,
 } from './harrowParts';
 import { slimBarrel, slimBrake, slimCan, slimCollar, slimGuard, slimProngs, slimSd, triLug } from './harrowSlim';
+import { pistolGrip } from './harrowGrip';
 import { polymerStock, skeletonStock } from './harrowStocks';
 
 // Key axes and attachment datums.
@@ -646,30 +647,10 @@ function carryHandle(m: Mesher): void {
   });
 }
 
-/** Ribbed walnut pistol grip, plus swappable steel-framed walnut stock (`stockStd`) and Swedish AK5 folding skeleton stock (`stockFold`). */
+/** The pistol grip, plus swappable steel-framed walnut stock (`stockStd`) and Swedish AK5 folding skeleton stock (`stockFold`). */
 function furniture(m: Mesher): void {
-  // Ribbed walnut pistol grip: ergonomic swept curve with crisp horizontal grip grooves and steel base cap.
-  finishVariants(m, 'gripPanel', f => {
-    m.use(f.base);
-    const gripProf = curve([
-      [0.027, -0.004], [0.065, -0.004], [0.069, -0.018], [0.079, -0.044],
-      [0.092, -0.078], [0.097, -0.098], [0.084, -0.110], [0.054, -0.106],
-      [0.046, -0.074], [0.036, -0.042], [0.028, -0.018],
-    ], 3);
-    m.side(gripProf, 0.0305, { bevel: 0.0048, smooth: 50 });
-
-    // Eleven crisp horizontal grip ribs wrapping the walnut pistol grip (`spine-v2-hero.png`).
-    m.use(f.dark);
-    for (let i = 0; i < 11; i++) {
-      const t = i / 10;
-      const y = -0.026 - t * 0.070;
-      const z = 0.050 + t * 0.023 + Math.sin(t * Math.PI) * 0.0025;
-      m.at([0, y, z], [0.31, 0, 0], () => m.box(0.0322, 0.0024, 0.036, 0.0006));
-    }
-  });
-  // Steel grip tang & bottom pommel cap.
-  m.use(COMP_NITRIDE);
-  m.at([0, -0.108, 0.070], [0.12, 0, 0], () => m.box(0.026, 0.004, 0.032, 0.001));
+  // The pistol grip: smooth walnut on a steel foot, or a stippled polymer moulding with its own lip.
+  finishVariants(m, 'gripPanel', f => pistolGrip(m, f.base, f.grip, f === FINISHES.Walnut ? COMP_NITRIDE : f.base));
 
   // Default stock: Spine v2 steel-framed walnut stock (`stockStd`, hidden when `harrowStock` is fitted).
   m.part('stockStd', [0, 0, 0], () => {

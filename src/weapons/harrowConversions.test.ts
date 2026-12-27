@@ -360,6 +360,25 @@ describe('the parts they show', () => {
     }
   });
 
+  it('the pistol grip leans back from a hollow for the hand, to a lip at its foot, in every finish', () => {
+    for (const finish of ['Walnut', 'Green', 'Black']) {
+      const grip = def.model.parts[`gripPanel${finish}`]!;
+      grip.visible = true;
+      grip.updateWorldMatrix(true, true);
+      const hit = (from: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3 => new THREE.Raycaster(from, dir).intersectObject(grip, true)[0]!.point;
+      const back = (y: number): number => hit(new THREE.Vector3(0, y, 0.3), new THREE.Vector3(0, 0, -1)).z;
+      const front = (y: number): number => hit(new THREE.Vector3(0, y, -0.3), new THREE.Vector3(0, 0, 1)).z;
+      // The tang above the hollow, the hollow, and the body below it.
+      expect(back(-0.008) - back(-0.027), finish).toBeGreaterThan(0.012);
+      expect(back(-0.080) - back(-0.027), finish).toBeGreaterThan(0.012);
+      expect(front(-0.100) - front(-0.040), finish).toBeGreaterThan(0.020);
+      // Solid from outside (an inside-out loft shows its far wall), and narrower than the receiver.
+      const side = hit(new THREE.Vector3(0.3, -0.080, 0.075), new THREE.Vector3(-1, 0, 0)).x;
+      expect(side, finish).toBeGreaterThan(0.014);
+      expect(side, finish).toBeLessThan(0.019);
+    }
+  });
+
   it('empties the clear magazine as it fires and brings up a full one', () => {
     const shown = (mag: number, reload = -1, ext = false) => {
       const a = new Anim();
