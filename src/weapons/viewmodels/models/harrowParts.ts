@@ -69,6 +69,44 @@ export function weldBead(m: Mesher, pts: readonly V3[], r = 0.00145, pulses = 12
 /** The two metals (or, on the 5.56 receiver, the two polymers) the receiver's top is made in. */
 export interface Shell { body: Finish; dark: Finish }
 export const STEEL_SHELL: Shell = { body: NITRIDE, dark: COMP_NITRIDE };
-export const POLY_BODY: Finish = { color: 0x1d1e21, rough: 0.56, metal: 0.04, wear: 0 };
-export const POLY_DARK: Finish = { color: 0x121315, rough: 0.7, metal: 0.04, wear: 0 };
+export const POLY_BODY: Finish = { color: 0x2d2f33, rough: 0.6, metal: 0.04, wear: 0 };
+export const POLY_DARK: Finish = { color: 0x17181b, rough: 0.7, metal: 0.04, wear: 0 };
 export const POLY_SHELL: Shell = { body: POLY_BODY, dark: POLY_DARK };
+/** The 9 mm's dark, near-black finish: worked steel, so its edges still catch the light. */
+export const GUNMETAL: Finish = { color: 0x2b2e33, rough: 0.38, metal: 0.84, wear: 0.07, kind: Kind.brushed };
+export const GUNMETAL_DARK: Finish = { ...GUNMETAL, color: 0x1f2125, rough: 0.46 };
+/** The conversions' slim barrels. */
+export const SLIM_BARREL: Finish = { ...GUNMETAL, color: 0x26292d, rough: 0.34, heat: 1 };
+export const DARK_SHELL: Shell = { body: GUNMETAL, dark: GUNMETAL_DARK };
+
+/** G3-style forward cocking tube with a framed left-side slot, visible inner shuttle, and upward L-shaped HK locking notch. */
+export function cockingTube(m: Mesher, zFront: number, notchZ: number, tube: Finish = TUBE_STEEL, lips: Finish = NITRIDE): void {
+  const zRear = REC_FRONT - 0.002;
+  const len = zRear - zFront;
+  const zMid = (zFront + zRear) * 0.5;
+  m.use(tube);
+  m.at([0, TUBE_Y, zMid], null, () => m.cyl(0.0108, len, 22));
+
+  // Left-side longitudinal cocking channel: deep dark track framed by crisp chamfered steel rails.
+  const slotFront = zFront + 0.022;
+  const slotRear = notchZ + 0.008;
+  const slotLen = Math.max(0.06, slotRear - slotFront);
+  const slotMid = (slotFront + slotRear) * 0.5;
+  m.use(F.black);
+  m.at([-0.0100, TUBE_Y, slotMid], null, () => m.box(0.0032, 0.0046, slotLen, 0.0003));
+  // Subtle internal machined steel guide rod/shuttle peeking inside the slot.
+  m.use(STEEL_BRIGHT);
+  m.at([-0.0088, TUBE_Y, slotMid], null, () => m.cyl(0.0016, slotLen - 0.010, 8, 0));
+  // Crisp chamfered upper & lower slot rail lips framing the cut on the left flank.
+  m.use(lips);
+  for (const dy of [-0.0032, 0.0032]) {
+    m.at([-0.0106, TUBE_Y + dy, slotMid], null, () => m.box(0.0016, 0.0018, slotLen + 0.004, 0.0004));
+  }
+  // Upward L-shaped HK locking notch cut at `notchZ`, matching where `chargePivot` flicks up.
+  m.use(F.black);
+  m.at([-0.0090, TUBE_Y + 0.0056, notchZ], [0, 0, -0.62], () => m.box(0.0034, 0.0102, 0.0066, 0.0003));
+  // Crisp chamfered steel collar framing the HK lock notch.
+  m.use(lips);
+  m.at([-0.0096, TUBE_Y + 0.0062, notchZ + 0.0052], [0, 0, -0.56], () => m.box(0.0022, 0.0084, 0.0024, 0.0004));
+  m.at([-0.0096, TUBE_Y + 0.0062, notchZ - 0.0052], [0, 0, -0.56], () => m.box(0.0020, 0.0064, 0.0020, 0.0004));
+}

@@ -2048,15 +2048,18 @@ Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/model
 
     | | Harrow | 5.56 | 9 mm |
     |---|---|---|---|
-    | Damage, rate | 60, 600 | 44, 750 | 32, 800 |
+    | Damage, rate | 60, 600 | 42, 750 | 27, 800 |
     | Magazine, extended | 24, 40 | 30, 40 | 30, 40 |
     | Range | all of it | 75 to 160 m, to 0.8 | 40 to 90 m, to 0.5 |
-    | Cover it goes through | 0.5 m | 0.3 m | none |
+    | Cover it goes through | 0.5 m | 0.15 m | none |
     | Kick | 0.0058 | 0.0036 | 0.0018 |
 
+    Set a second time the same day, on the owner's word that both hit too hard: the 9 mm "slightly more damaging than an SMG" (27 to 25), the 5.56 "around the Gimlet, if not just a touch more" (42 to 40, at 750 a minute to 800). Limb damage and plates as those two guns.
+
     Reserve up to 360. The sounds are the game's own, a step lower: `smg_shot` and `gimlet_shot`, and their suppressed ones through a can. The long barrel adds a third to their range in place of the rifle's bite on plates. The 9 mm has no short-barrel blast. A hit still counts as the Harrow for the kill, but wounds, bursts heads and marks walls as the SMG's or the Gimlet's (`WeaponDef.chamber`; the tag `cal9mm` / `cal556` rides on `shieldMode`; `gore/calibre.ts` `woundSource`). PVP has a row for each (`PVP_CONVERSIONS`).
-  - *Vented forend* (`harrowForend`, `forend` slot, 300 cr, wave 2; added 2026-12-27): a slab-sided polymer handguard, a length each for the short, standard and long barrel. The look only. The SD barrel is its own handguard, so the two take each other off.
-  - Builds the owner had in mind: compact 9 mm = 9 mm + short barrel + black polymer + polymer stock + Flat Top (SD barrel for the silenced one); 5.56 carbine = 5.56 + vented forend + black polymer + folding stock, with the short barrel and Flat Top, or the long barrel and integrated sight. Tests: `src/weapons/harrowConversions.test.ts`.
+  - *Vented forend* (`harrowForend`, `forend` slot, 300 cr, wave 2; added 2026-12-27): a tall creased polymer handguard with a row of vents, a length each for the short, standard and long barrel, slimmer on the 9 mm. The look only. The cocking handle lies folded in an opening on its left and swings out for the empty reload. The SD barrel is its own handguard, so the two take each other off.
+  - *Skeleton stock* (`harrowSkeleton`, `stock` slot, 350 cr, wave 2; added 2026-12-27): a black hollow hinged stock. The look only. It and the polymer stock bring their own end cap for the receiver.
+  - Builds the owner had in mind: compact 9 mm = 9 mm + short barrel + black polymer + polymer stock + Flat Top (SD barrel for the silenced one); 5.56 carbine = 5.56 + vented forend + black polymer + skeleton stock, with the short barrel and Flat Top, or the long barrel and integrated sight. Tests: `src/weapons/harrowConversions.test.ts`.
   - *Tuned bolt* (`harrowBolt`, `trigger` slot, 900 cr, wave 6): +15% fire rate (690 rpm solo; 793.5 rpm with `harrowShort`; stacks with `harrowShort` + `harrowBrake` to ~833 rpm).
 - **Concussive short barrel (`harrowShort` without `harrowCan`):** switches to `muzzle: 'carbineShort'` (`src/fx/recipes/muzzle.ts`: louder crack/rumble + stronger kick/shake/FOV punch) with zero aim spread or climb change. Fitting `harrowCan` overrides `muzzle` back to `'suppressed'`. 2026-12-03 (the owner: the blast hid the target): the blast now goes to the flanks, not over the sight line. Star 0.56 m to 0.26, two forward tongues of 0.6 m where there were four of 1.35, glow 2.9 to 2.5, life 1.45 to 1.2 frames' flash, wisp 0.18 to 0.07, sparks 12 to 10; the flank jets grew 0.42 to 0.46 m, the hollow ring 0.135 to 0.12 m; the light (14, 15 m), the sound and the camera kick are unchanged. Before/after burst sheets (short barrel, and with the tuned bolt) were checked at dpr 2, 1440x900.
 - **Reload foley (`data.ts`):** empty reload (1.35 s) retimed to the MP5 lock-back / mag swap / HK slap (`harrow_mag_out` 0.25, `harrow_mag_in` 0.64, `harrow_rack_bolt` 0.81); tactical reload (1.053 s) stays a clean mag swap (`harrow_mag_out` 0.08, `harrow_mag_in` 0.60).
