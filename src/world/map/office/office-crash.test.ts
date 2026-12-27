@@ -162,8 +162,10 @@ describe('the hull', () => {
       const hull = root.localToWorld(V(0, 4, 0));
       for (const tip of [V(20, 3, 0), V(-20, 3, 0), V(8, 3, -16), V(-8, 3, -16), V(0, 9.6, -16)]) {
         const to = root.localToWorld(tip).sub(hull), hit = r.physics.raycast(hull, to.clone().normalize(), to.length(), CG.World);
-        // The lift's head (12.1) is under the height `roomAt` looks at: a wing tip may lie against that.
-        expect(hit && Math.abs(hit.normal.y) < 0.5 && hit.point.y > LIFT.top + 0.2, `${where}: ${JSON.stringify(hit?.point)}`).toBeFalsy();
+        // The lift's head (12.1) is under the height `roomAt` looks at: a wing tip may lie against that. Nor does a lamp post on the car
+        // park's roof count: which of the four are left standing beside the wreck is chance.
+        const h = hit?.collider?.halfExtents(), post = !!h && Math.max(h.x, h.z) < 0.2;
+        expect(hit && !post && Math.abs(hit.normal.y) < 0.5 && hit.point.y > LIFT.top + 0.2, `${where}: ${JSON.stringify(hit?.point)}`).toBeFalsy();
       }
       crash.dispose();
       fresh();
