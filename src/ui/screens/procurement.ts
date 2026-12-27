@@ -14,7 +14,7 @@ import '../css/implants-v2.css';
 import type { Ctx } from '../../core/contracts';
 import type { ModId, WeaponId } from '../../core/gameplay';
 import { ACTIVE } from '../../contracts/select';
-import { SHOP_COPY, SHOP_FREE, SUPPLY_WARES, lockWave, priceOf, type SupplyId } from '../../contracts/shop/data';
+import { SHOP_COPY, SHOP_FREE, SUPPLY_WARES, lockWave, priceOf, type SupplyId, type Ware } from '../../contracts/shop/data';
 import { issued, type ShopAct, type ShopOffer } from '../../contracts/shop/rules';
 import { WEAPONS as DEFS } from '../../weapons/data';
 import { MODS, MOD_ORDER, moddedDef } from '../../weapons/mods';
@@ -91,6 +91,8 @@ function fold(tiles: readonly HTMLElement[]): HTMLElement {
 }
 
 const credits = (n: number): string => n.toLocaleString('en-US');
+/** A mod's price as its tile and card show it: one that costs nothing (the Flat Top) says so. */
+const modPrice = (w: Ware): string => (w.price === 0 ? 'Free' : credits(priceOf(w)));
 /** Mod names joined for the shop's "replacing" lines: "A", "A and B". */
 const names = (ids: readonly ModId[]): string => ids.map(m => MODS[m].name).join(' and ');
 
@@ -751,7 +753,7 @@ export class ProcurementScreen implements Screen {
       foot.replaceChildren(span('pc-tile-v', credits(priceOf(o.ware))), span('pc-tile-w', o.why ?? ''));
       return;
     }
-    foot.replaceChildren(span('pc-tile-v', credits(priceOf(o.ware))));
+    foot.replaceChildren(span('pc-tile-v', modPrice(o.ware)));
   }
 
   /** Updates `.leaving` dashed outline across tiles whenever hover changes. */
@@ -840,7 +842,7 @@ export class ProcurementScreen implements Screen {
     this.cat.cardLore.set(o.ware.lore);
 
     // Price & action line
-    const priceText = o.fitted ? 'Fitted' : o.owned ? 'Bought' : credits(priceOf(o.ware));
+    const priceText = o.fitted ? 'Fitted' : o.owned ? 'Bought' : modPrice(o.ware);
     let actionText: string;
     if (o.why !== null) {
       actionText = o.why;

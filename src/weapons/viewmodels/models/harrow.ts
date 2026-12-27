@@ -74,6 +74,18 @@ const MUZZLE_SHORT = TIP_SHORT - PRONG_LEN;
 const MUZZLE_LONG = TIP_LONG - PRONG_LEN;
 
 const OPTIC_AT: V3 = [0, 0.1155, -0.022];
+// The Flat Top (`harrowFlatTop`): the carry handle off, a low rail along the deck in its place. `FLAT_RAIL_Y` is the rail's foot and
+// `FLAT_OPTIC_Y` where an optic's clamp sits, a little down over the rail's teeth, so every optic drops `FLAT_OPTIC_DY` from the
+// handle. Its own flip-up irons share one low sight line, `FLAT_SIGHT_Y`, 17.5 mm under the handle's.
+const FLAT_RAIL_Y = 0.0772;
+const FLAT_RAIL_TOP = FLAT_RAIL_Y + 0.0074;
+const FLAT_OPTIC_Y = FLAT_RAIL_TOP - 0.0024;
+const FLAT_OPTIC_DY = FLAT_OPTIC_Y - OPTIC_AT[1];
+const FLAT_FRONT = -0.1405;
+const FLAT_REAR = 0.1175;
+const FLAT_SIGHT_Y = 0.107;
+/** The Flat Top's flip-up irons, inside the parts the mod shows (`flatRear`, `frontFlat*`): any optic takes them off the gun. */
+const FLAT_IRONS = ['flatRearSight', 'flatFrontStd', 'flatFrontShort', 'flatFrontSd', 'flatFrontLong'] as const;
 // The integrated sight (`harrowIsight`): a compact 3x scope in a housing at the handle's back, looking forward through a round hole
 // in the handle's front post. Its axis (`IS_Y`) runs at the height of the handle's window, so the line of sight crosses the open
 // window and the post's hole. The eyepiece's rubber rear face, glass and clear radius, the reticle's plane just ahead of the glass,
@@ -173,8 +185,10 @@ function weldBead(m: Mesher, pts: readonly V3[], r = 0.00145, pulses = 12): void
  * Hooded circular ring front sight on a stout, tapered front sight block, centered on (0, SIGHT_Y, z). The pedestal, hood, post
  * and tritium dot are their own part (`sightPart`, one per barrel) so the integrated sight (`harrowIsight`) can hide them: they
  * stand in its line of sight. The clamp block, web and tube sleeve stay, as the barrel's gas-block-looking collar.
+ * `barrel` names the parts: `frontSight<barrel>`, and the Flat Top's low flip-up in its place, `flatFront<barrel>` inside
+ * `frontFlat<barrel>` (the mod shows the outer one, an optic hides the inner one).
  */
-function frontSightAssembly(m: Mesher, z: number, sightPart: string, withBarrelCollar = true): void {
+function frontSightAssembly(m: Mesher, z: number, barrel: 'Std' | 'Short' | 'Sd' | 'Long', withBarrelCollar = true): void {
   m.at([0, 0, z], null, () => {
     // Heavy steel gas/clamp block uniting the barrel and the forward cocking tube.
     m.use(COMP_NITRIDE);
@@ -202,7 +216,8 @@ function frontSightAssembly(m: Mesher, z: number, sightPart: string, withBarrelC
       hexX(m, 0.0086, (BORE + TUBE_Y) * 0.5 - 0.003, -0.0055, 1, 0.0022, STEEL_BRIGHT);
     });
 
-    m.part(sightPart, [0, 0, 0], () => frontSightPost(m));
+    m.part(`frontSight${barrel}`, [0, 0, 0], () => frontSightPost(m));
+    m.part(`frontFlat${barrel}`, [0, 0, 0], () => m.part(`flatFront${barrel}`, [0, 0, 0], () => flatFrontSight(m)));
   });
 }
 
@@ -249,6 +264,37 @@ function frontSightPost(m: Mesher): void {
     m.front(poly([[-0.0016, -0.0098], [0.0016, -0.0098], [0.0009, -0.0003], [-0.0009, -0.0003]], 0.0003), 0.0034, { bevel: 0.0003 });
     // Tritium dot on the post's face (turns off under any carry-handle optic in `clip`).
     m.glow('sight', () => m.at([0, -0.0012, 0.0018], null, () => m.cyl(0.00088, 0.0005, 10, 0)));
+  });
+}
+
+/**
+ * The Flat Top's flip-up front sight (local to the sight's z): a saddle on the cocking tube's sleeve, a cross pin, and a low leaf
+ * of two protective wings with the post between them, its tip on `FLAT_SIGHT_Y`.
+ */
+function flatFrontSight(m: Mesher): void {
+  const lo = -0.0168;
+  m.use(COMP_NITRIDE);
+  m.at([0, 0, 0], null, () => m.front(poly([
+    [-0.0112, 0.0790, 0.0015], [0.0112, 0.0790, 0.0015], [0.0100, 0.0872, 0.0015], [0.0074, 0.0906, 0.0015], [-0.0074, 0.0906, 0.0015], [-0.0100, 0.0872, 0.0015],
+  ], 0.0012), 0.0215, { bevel: 0.0010 }));
+  // The hinge: two knuckles on the saddle, the leaf's between them, a bright pin through all three.
+  m.mirror(() => m.at([0.0076, 0.0906, 0.0052], [0, Math.PI / 2, 0], () => m.cyl(0.0040, 0.0036, 18, 0.0006)));
+  m.use(STEEL_BRIGHT);
+  m.at([0, 0.0906, 0.0052], [0, Math.PI / 2, 0], () => m.cyl(0.0017, 0.0204, 12, 0.0003));
+
+  m.at([0, FLAT_SIGHT_Y, 0], null, () => {
+    // The leaf, tipped wings flaring a little at the top so they never sit against the post.
+    m.use(NITRIDE);
+    m.at([0, 0, 0.0030], null, () => m.front(poly([
+      [-0.0056, lo], [0.0056, lo], [0.0060, -0.0125, 0.0015], [0.0100, -0.0082, 0.0020], [0.0108, 0.0030, 0.0020], [0.0098, 0.0078, 0.0012],
+      [0.0076, 0.0078, 0.0008], [0.0084, 0.0022, 0.0020], [0.0074, -0.0060, 0.0026], [0.0040, -0.0082, 0.0014],
+      [-0.0040, -0.0082, 0.0014], [-0.0074, -0.0060, 0.0026], [-0.0084, 0.0022, 0.0020], [-0.0076, 0.0078, 0.0008],
+      [-0.0098, 0.0078, 0.0012], [-0.0108, 0.0030, 0.0020], [-0.0100, -0.0082, 0.0020], [-0.0060, -0.0125, 0.0015],
+    ], 0.0006), 0.0062, { bevel: 0.0007 }));
+    // The post, its tip on the sight line, and the tritium dot on its face.
+    m.use(COMP_NITRIDE);
+    m.at([0, 0, 0.0030], null, () => m.front(poly([[-0.0016, -0.0088], [0.0016, -0.0088], [0.0009, 0], [-0.0009, 0]], 0.0003), 0.0034, { bevel: 0.0003 }));
+    m.glow('sight', () => m.at([0, -0.0012, 0.0048], null, () => m.cyl(0.00088, 0.0005, 10, 0)));
   });
 }
 
@@ -511,22 +557,25 @@ function receiver(m: Mesher): void {
  */
 function carryHandle(m: Mesher): void {
   // Beveled lower mounting feet hugging the upper receiver deck & 45-deg bevels cleanly (`spine-v2-handle-closeup.png`).
-  const footProf = poly([
-    [-0.0168, REC_DECK_Y - 0.0032], [0.0168, REC_DECK_Y - 0.0032],
-    [0.0138, REC_DECK_Y + 0.0042], [-0.0138, REC_DECK_Y + 0.0042],
-  ], 0.0008);
-  m.use(NITRIDE);
-  m.at([0, 0, -0.014], null, () => m.front(footProf, 0.242, { bevel: 0.0010 }));
+  // Their own part (`handleFeet`): the Flat Top (`harrowFlatTop`) takes them off with the rest of the handle.
+  m.part('handleFeet', [0, 0, 0], () => {
+    const footProf = poly([
+      [-0.0168, REC_DECK_Y - 0.0032], [0.0168, REC_DECK_Y - 0.0032],
+      [0.0138, REC_DECK_Y + 0.0042], [-0.0138, REC_DECK_Y + 0.0042],
+    ], 0.0008);
+    m.use(NITRIDE);
+    m.at([0, 0, -0.014], null, () => m.front(footProf, 0.242, { bevel: 0.0010 }));
 
-  // Prominent rivet line along both carry-handle mounting feet (4 domed socket rivets per side, `spine-v2-handle-closeup.png`).
-  m.mirror(() => {
-    for (const z of [-0.118, -0.064, -0.010, 0.044]) {
-      m.at([0.0156, REC_DECK_Y - 0.0004, z], [0, Math.PI / 2, 0], () => {
-        rivet(m, 0.0031, STEEL_BRIGHT);
-        m.use(F.black);
-        m.at([0, 0, 0.0016], null, () => m.cyl(0.0011, 0.0006, 8, 0));
-      });
-    }
+    // Prominent rivet line along both carry-handle mounting feet (4 domed socket rivets per side, `spine-v2-handle-closeup.png`).
+    m.mirror(() => {
+      for (const z of [-0.118, -0.064, -0.010, 0.044]) {
+        m.at([0.0156, REC_DECK_Y - 0.0004, z], [0, Math.PI / 2, 0], () => {
+          rivet(m, 0.0031, STEEL_BRIGHT);
+          m.use(F.black);
+          m.at([0, 0, 0.0016], null, () => m.cyl(0.0011, 0.0006, 8, 0));
+        });
+      }
+    });
   });
 
   // Slimmed, sleek one-window carry handle arch: angled front strut, top bridge (`y = 0.1145`), angled rear strut.
@@ -855,6 +904,60 @@ function polymerStock(m: Mesher): void {
 }
 
 /**
+ * The Flat Top (`harrowFlatTop`, part `flatTop`): where the carry handle's feet stood, a low steel plate on the receiver's deck,
+ * its shoulders chamfered into the receiver's own slopes, with a full-length rail on it. The flip-up rear sight stands on the
+ * rail's tail (`flatRear`, its sight `flatRearSight` gone under an optic).
+ */
+function flatTop(m: Mesher): void {
+  const len = FLAT_REAR - FLAT_FRONT;
+  const mid = (FLAT_REAR + FLAT_FRONT) / 2;
+  m.part('flatTop', [0, 0, 0], () => {
+    m.use(NITRIDE);
+    m.at([0, 0, mid], null, () => m.front(poly([
+      [-0.0170, REC_DECK_Y - 0.0034], [0.0170, REC_DECK_Y - 0.0034], [0.0128, FLAT_RAIL_Y + 0.0006, 0.0012], [-0.0128, FLAT_RAIL_Y + 0.0006, 0.0012],
+    ], 0.0008), len, { bevel: 0.0012 }));
+    m.at([0, FLAT_RAIL_Y, 0], null, () => rail(m, 0.1040, FLAT_FRONT + 0.003, 0.0212, COMP_NITRIDE));
+    // Four flush screws a side through the plate's shoulders into the receiver.
+    m.mirror(() => {
+      for (const z of [-0.124, -0.050, 0.024, 0.098]) screwX(m, 0.0158, REC_DECK_Y - 0.0006, z, 1, 0.0022, STEEL_BRIGHT);
+    });
+  });
+
+  m.part('flatRear', [0, 0, 0], () => m.part('flatRearSight', [0, 0, 0], () => {
+    // The base: a clamp down over the rail's teeth, raked at both ends, with a cross bolt.
+    m.use(COMP_NITRIDE);
+    m.side(poly([
+      [0.0670, 0.0795, 0.0010], [0.0670, 0.0862, 0.0016], [0.0745, 0.0902, 0.0020], [0.1000, 0.0902, 0.0020], [0.1050, 0.0868, 0.0016], [0.1050, 0.0795, 0.0010],
+    ], 0.0010), 0.0262, { bevel: 0.0012 });
+    m.use(STEEL_BRIGHT);
+    m.at([0, 0.0826, 0.0760], [0, Math.PI / 2, 0], () => m.cyl(0.0026, 0.0290, 14, 0.0006));
+    // The hinge ahead of the leaf: the base's two knuckles and the pin.
+    m.use(COMP_NITRIDE);
+    m.mirror(() => m.at([0.0094, 0.0912, REAR_SIGHT_Z], [0, Math.PI / 2, 0], () => m.cyl(0.0046, 0.0046, 20, 0.0007)));
+    m.use(STEEL_BRIGHT);
+    m.at([0, 0.0912, REAR_SIGHT_Z], [0, Math.PI / 2, 0], () => m.cyl(0.0019, 0.0252, 12, 0.0004));
+
+    // The leaf: a stem off the hinge into a round head, the aperture through it on the sight line.
+    m.at([0, FLAT_SIGHT_Y, REAR_SIGHT_Z], null, () => {
+      const R = 0.0088;
+      const head: V2[] = [];
+      for (let i = 0; i <= 20; i++) {
+        const t = THREE.MathUtils.degToRad(-48 + (276 * i) / 20);
+        head.push([Math.cos(t) * R, Math.sin(t) * R]);
+      }
+      m.use(NITRIDE);
+      m.front([[-0.0064, -0.0178], [0.0064, -0.0178], [0.0064, -0.0098], ...head, [-0.0064, -0.0098]], 0.0040, { bevel: 0.0007, smooth: 30, holes: [circle(0, 0, 0.0056, 32)] });
+      m.use(COMP_NITRIDE);
+      m.pipe(0.0068, 0.0050, 0.0052, 32);
+      // Windage: a small knurled drum on the right of the stem, its screw end on the left.
+      m.at([0.0084, -0.0098, 0], [0, Math.PI / 2, 0], () => knurl(m, 0.0040, 0.0040, COMP_NITRIDE, 18, 0.0004));
+      m.use(STEEL_BRIGHT);
+      m.at([0, -0.0098, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0021, 0.0216, 12, 0.0004));
+    });
+  }));
+}
+
+/**
  * The integrated sight (`harrowIsight`, part `isight`): a compact 3x scope housed at the carry handle's back, seen through a
  * round hole in the handle's front post (owner's references `harrow-stock-sight/ref/sight-ref-*.png`). The handle is the plain
  * arch with its front post cut and a slanted boss with the hole put in the cut (its bore runs straight along the line of sight);
@@ -1133,7 +1236,7 @@ function barrels(m: Mesher): void {
 
     // Forward G3 cocking tube + hooded ring front sight + stepped turned heavy barrel.
     cockingTube(m, FRONT_SIGHT_STD, CHARGE_REST_Z + CHARGE_TRAVEL);
-    frontSightAssembly(m, FRONT_SIGHT_STD, 'frontSightStd');
+    frontSightAssembly(m, FRONT_SIGHT_STD, 'Std');
 
     // Turned multi-step barrel profile from front sight block (-0.436) to muzzle thread shoulder (TIP_AT = -0.562).
     m.use(BARREL_STEEL);
@@ -1171,7 +1274,7 @@ function barrels(m: Mesher): void {
       m.at([0, BORE, -0.382], null, () => m.cyl(0.0130, 0.028, 20));
 
       cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
-      frontSightAssembly(m, FRONT_SIGHT_SHORT, 'frontSightShort');
+      frontSightAssembly(m, FRONT_SIGHT_SHORT, 'Short');
 
       // Chunky heavy stepped short barrel stub from gas block (-0.398) to muzzle shoulder (TIP_SHORT = -0.454).
       m.use(BARREL_STEEL);
@@ -1206,7 +1309,7 @@ function barrels(m: Mesher): void {
     m.at([0, 0.042, -0.366], null, () => m.pipe(0.0256, 0.0196, 0.014, 24));
 
     cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
-    frontSightAssembly(m, FRONT_SIGHT_SHORT, 'frontSightSd', false);
+    frontSightAssembly(m, FRONT_SIGHT_SHORT, 'Sd', false);
     // Heavy front sight bridge collar hugging the fat integral suppressor cleanly.
     m.use(COMP_NITRIDE);
     m.at([0, BORE, FRONT_SIGHT_SHORT], null, () => m.pipe(0.0226, 0.0195, 0.022, 24));
@@ -1283,7 +1386,7 @@ function barrels(m: Mesher): void {
     ], 0.002), 0.015, { bevel: 0.0014 }));
 
     cockingTube(m, FRONT_SIGHT_LONG, longNotchZ);
-    frontSightAssembly(m, FRONT_SIGHT_LONG, 'frontSightLong');
+    frontSightAssembly(m, FRONT_SIGHT_LONG, 'Long');
 
     // Turned stepped precision long barrel + 6 flutes.
     m.use(BARREL_STEEL);
@@ -1558,6 +1661,7 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   const holo = holoSight(m, OPTIC_AT);
   const scope = acog(m, OPTIC_AT);
   m.part('isight', [0, 0, 0], () => integratedSight(m));
+  flatTop(m);
 
   // Side-mounted weapon light (left) and laser aiming module (right), clamping cleanly onto every handguard.
   weaponLight(m, [-0.0365, 0.038, -0.335], -Math.PI / 2);
@@ -1566,9 +1670,9 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   // Multi-pass AO so mutually exclusive barrels, muzzles, stocks, mags, bolts, and optics never cast dark shadows onto each other.
   bakeModAo(m.tree, [
     {
-      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stdGuardWalnut', 'stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower', 'handleArch', 'handleRail', 'rearSight'],
+      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stdGuardWalnut', 'stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower', 'handleFeet', 'handleArch', 'handleRail', 'rearSight'],
       shade: [
-        ['', 'gripPanelWalnut'], ['stockStd', 'stockPanelWalnut'], ['barrelStd', 'stdGuardWalnut'], ['muzzleStd'], ['magStd', 'follower'], ['handleArch'], ['handleRail'], ['rearSight'],
+        ['', 'gripPanelWalnut'], ['stockStd', 'stockPanelWalnut'], ['barrelStd', 'stdGuardWalnut'], ['muzzleStd'], ['magStd', 'follower'], ['handleFeet'], ['handleArch'], ['handleRail'], ['rearSight'],
         ['boltStd'], ['chargeStd'], ['trigger'],
         ['brake'], ['canRegular'], ['magExt'], ['magwell'], ['stockFold'], ['stockPoly'], ['isight'],
         ['boltTuned', 'boltHardware'], ['chargeTuned'],
@@ -1576,13 +1680,15 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       ],
     },
     {
-      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
+      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleFeet', 'handleArch', 'handleRail', 'rearSight'],
       shade: [['barrelShort', 'shortNavy', 'shortGuardWalnut'], ['barrelSd']],
     },
     {
-      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
+      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleFeet', 'handleArch', 'handleRail', 'rearSight'],
       shade: [['barrelLong', 'longGuardWalnut']],
     },
+    // The Flat Top, shaded with the handle off.
+    { on: ['stockStd', 'barrelStd'], shade: [['flatTop', 'flatRearSight']] },
   ]);
 
   // Identical geometry across finishes. Reuse the walnut bake without overlapping the variants in the AO grid.
@@ -1630,9 +1736,10 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
     model,
     mods: {
       // Optics FIRST so any fitted optic overrides the barrel iron-sight overrides below.
-      reddot: dot,
-      harrowHolo: holo,
-      harrowAcog: scope,
+      // Each takes the Flat Top's flip-up irons off (they stand inside parts only that mod shows).
+      reddot: { ...dot, hides: FLAT_IRONS },
+      harrowHolo: { ...holo, hides: FLAT_IRONS },
+      harrowAcog: { ...scope, hides: FLAT_IRONS },
       // The integrated sight: it brings its own handle (the post with the hole) and stands where the rear sight stood, so the
       // plain arch, the rail and the rear sight go, and so does every barrel's front sight post and hood (they stood in its line
       // of sight; their clamp block stays). Aimed, its eyepiece frames the camera's 3x picture as the ACOG's does; the reticle
@@ -1643,6 +1750,22 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
         rear: null,
         sight: [0, IS_Y, IS_RETICLE_Z], relief: IS_RELIEF + IS_EYE_END - IS_RETICLE_Z,
         eye: { socket: 'isightEye', radius: IS_EYE_R },
+      },
+      // The Flat Top: no handle and no tall front post, whatever is fitted. An optic comes down onto the rail with its aim
+      // (`movedSight`); bare, its own flip-up irons stand up. After the optics so theirs wins, before the barrels so its low
+      // sight line wins over theirs: the eye and the line are the same with every barrel, only the front leaf's place differs.
+      harrowFlatTop: {
+        part: 'flatTop',
+        also: ['flatRear', 'frontFlatStd', 'frontFlatShort', 'frontFlatSd', 'frontFlatLong'],
+        hides: ['handleFeet', 'handleArch', 'handleRail', 'rearSight', 'frontSightStd', 'frontSightShort', 'frontSightSd', 'frontSightLong'],
+        alsoMoves: [
+          { part: 'reddot', y: FLAT_OPTIC_DY },
+          { part: 'holo', y: FLAT_OPTIC_DY },
+          { part: 'acog', y: FLAT_OPTIC_DY },
+        ],
+        sight: [0, FLAT_SIGHT_Y, FRONT_SIGHT_STD],
+        rear: [0, FLAT_SIGHT_Y, REAR_SIGHT_Z],
+        relief: RELIEF_STD,
       },
       harrowLight: { part: 'light' },
       harrowLam: { part: 'lam', laser: 'lam', laserRange: RIFLE_LAM_RANGE },

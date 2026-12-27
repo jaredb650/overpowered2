@@ -270,6 +270,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   harrowBlack: { look: 'none', sees: 'Furniture finish is local to the owner.' },
   harrowPoly: { look: 'none', sees: 'a stock: nothing a watcher sees' },
   harrowIsight: { look: 'none', sees: SIGHT },
+  harrowFlatTop: { look: 'none', sees: SIGHT },
   harrowBolt: { look: 'rate', sees: 'the faster tuned-bolt cyclic rate, stacking with the short barrel and brake' },
   harrowBrake: { look: 'rate', sees: 'the faster rate only' },
   rivetLam: { look: 'rate', sees: 'the faster rate only' }, rivetComp: { look: 'rate', sees: 'the faster rate only' },

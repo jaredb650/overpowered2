@@ -60,13 +60,13 @@ describe('Harrow integrated sight', () => {
     expect(fold.time).toBeCloseTo(HARROW_ISIGHT.time * HARROW_STOCK.ads, 6);
   });
 
-  it('excludes the red dot, holo and ACOG, and nothing else of the Harrow', () => {
+  it('excludes the red dot, holo and ACOG, the Flat Top (no handle to build it into), and nothing else of the Harrow', () => {
     for (const m of ['reddot', 'harrowHolo', 'harrowAcog'] as const) {
       expect(modsClash('harrowIsight', m)).toBe(true);
       expect(modsClash(m, 'harrowIsight')).toBe(true);
     }
     for (const m of MOD_ORDER.filter(m => MODS[m].weapon === 'harrow' && MODS[m].slot !== 'sight')) {
-      expect(modsClash('harrowIsight', m)).toBe(false);
+      expect(modsClash('harrowIsight', m), m).toBe(m === 'harrowFlatTop');
     }
     expect(replacedMods(new Set<ModId>(['harrowAcog', 'harrowLong']), 'harrowIsight')).toEqual(['harrowAcog']);
     expect([...previewMods(new Set<ModId>(['harrowAcog', 'harrowLong']), 'harrowIsight')].sort()).toEqual(['harrowIsight', 'harrowLong']);

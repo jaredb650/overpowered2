@@ -23,7 +23,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'furniture' | 'forend';
+  slot?: 'sight' | 'handle' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'furniture' | 'forend';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
   /**
@@ -310,8 +310,11 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // The ACOG (viewmodels/models/optics.ts), the Gimlet's own, for the Harrow: the view narrows to it.
   harrowAcog: { id: 'harrowAcog', weapon: 'harrow', name: 'ACOG', patch: { ads: ACOG }, slot: 'sight' },
   // A 3x sight built into the carry handle (viewmodels/models/harrow.ts `integratedSight`): takes the optic slot, so it and the
-  // red dot, holo and ACOG exclude each other.
-  harrowIsight: { id: 'harrowIsight', weapon: 'harrow', name: 'Integrated sight', patch: { ads: HARROW_ISIGHT }, slot: 'sight' },
+  // red dot, holo and ACOG exclude each other, and with no handle there is nothing to build it into: it shuts the handle slot.
+  harrowIsight: { id: 'harrowIsight', weapon: 'harrow', name: 'Integrated sight', patch: { ads: HARROW_ISIGHT }, slot: 'sight', excludes: ['handle'] },
+  // The carry handle off (free, the look only): the optics sit low on a rail on the receiver, and bare it brings its own flip-up
+  // irons. The integrated sight is part of the handle, so the two take each other off (`excludes`).
+  harrowFlatTop: { id: 'harrowFlatTop', weapon: 'harrow', name: 'Flat Top', patch: {}, slot: 'handle' },
   // Harrow 2.0 mods: short barrel (+15% rate, 600→690 rpm; unsuppressed adds concussive visual/audio blast only, no aim change),
   // long marksman barrel (600→570 rpm, 60→72 dmg scaling ammo mods, +0.4 m penetration, heavy armour class, AP/API pierce plates),
   // suppressor (deep suppressed shot; on the short barrel it sits on the short barrel's muzzle), SD barrel (the short barrel's rate
@@ -1181,7 +1184,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'furrowScope', 'furrowAp', 'furrowHp', 'furrowPlusP', 'furrowSawn', 'furrowLong', 'furrowBayonet',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong', 'gimletCarry', 'gimletHeatShield', 'gimletStock',
-  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowGreen', 'harrowBlack', 'harrowMag',
+  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowFlatTop', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowGreen', 'harrowBlack', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
