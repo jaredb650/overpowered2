@@ -84,6 +84,7 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
   to.throwTag = from.throwTag;
   to.thrower = from.thrower;
   to.trick = from.trick;
+  to.sparesWorld = from.sparesWorld;
   to.crash = from.crash;
 }
 
@@ -1758,16 +1759,16 @@ export class Combat implements CombatSystem {
     const hit = spec.playerOnly || waved ? this.noHits : this.blastEnemies(center, spec, id);
     if (!spec.playerOnly) {
       if (c.enemies.vehicles) c.enemies.vehicles.blast(center, spec);
-      else c.progression?.driveables?.blastParked(center, spec);
+      else if (!spec.sparesWorld) c.progression?.driveables?.blastParked(center, spec);
     }
-    if (!spec.playerOnly && !spec.source.startsWith('ally_tiamat_')) {
+    if (!spec.playerOnly && !spec.sparesWorld && !spec.source.startsWith('ally_tiamat_')) {
       c.allies?.blastReceiver?.(center, radius, spec.damage, spec.source);
     }
     // After the damage, so a body this blast kills is thrown by it like any other, and not only the bodies already dead.
     if (!waved) c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
     this.blastPlayer(center, spec);
     this.projectiles.caughtInBlast(center, radius);
-    if ((!spec.worldObject || spec.crash) && !spec.playerOnly) {
+    if ((!spec.worldObject || spec.crash) && !spec.playerOnly && !spec.sparesWorld) {
       if (this.salvo) this.breakage.push({ at: center.clone(), radius, damage: spec.damage, source: spec.source });
       else c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.source);
     }

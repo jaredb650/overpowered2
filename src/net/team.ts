@@ -965,7 +965,7 @@ export class Team {
       if (!back || !this.rest.on) this.rest.began(wave);
       this.rest.voted({ t: 'vote', ready: Array.isArray(value.ready) ? value.ready : [], need: int(value.need, 4), by: -1 });
       // The break's pod is shared: the world's own catch-up brings it (world/pods.ts).
-      if (!back) ctx.hud.banner(`WAVE ${wave} CLEAR`, `wave ${wave + 1} in ${int(value.left, 255)} s · find the supply pod`);
+      if (!back) ctx.hud.banner(`WAVE ${wave} CLEAR`, `wave ${wave + 1} in ${int(value.left, 255)} s · find the shop pod`);
     } else if (back) {
       if (this.rest.on) this.rest.ended();
     } else if (!overtime) ctx.hud.banner(`WAVE ${wave}`, 'in progress · you joined late');

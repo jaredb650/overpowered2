@@ -880,6 +880,11 @@ export interface ExplosionSpec {
   mirrored?: boolean;
   /** Reaches through cover (Quiver Braid charge breaching blast). */
   ignoresCover?: boolean;
+  /**
+   * It hurts enemies and shoves the player, and wrecks nothing: no wall, prop, barrel, parked vehicle or allied machine
+   * (the shop pod's landing, progression/pickups/pods.ts).
+   */
+  sparesWorld?: boolean;
   /** It is an aircraft coming down (world/framedBuilding.ts `crash`). With `radius` 0 the hull strikes and nothing blows up. */
   crash?: CrashHit;
 }
@@ -1348,7 +1353,7 @@ export type PowerupId =
 /** `health` is the stim pickup: it puts one stim in the player's kit (progression/stims.ts) and heals nothing itself. */
 /** The shape a thing has on the minimap and the compass (ui/hud/mapIcons.ts). */
 export type MapIcon =
-  | 'objective' | 'health' | 'ammo' | 'armor' | 'powerup' | 'cache' | 'supply' | 'upgrade' | 'gun' | 'gold' | 'person'
+  | 'objective' | 'health' | 'ammo' | 'armor' | 'powerup' | 'cache' | 'shop' | 'upgrade' | 'gun' | 'gold' | 'person'
   | 'sentry' | 'turret' | 'mech' | 'tiamat' | 'car' | 'tank' | 'heli' | 'jet' | 'ping' | 'repair';
 
 export type PickupKind = 'health' | 'ammo' | 'armor' | 'megaHealth' | 'heavyArmor' | 'weaponCache' | PowerupId;

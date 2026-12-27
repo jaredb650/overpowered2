@@ -319,6 +319,7 @@ paths); enemies stay red squares and wedges. A man a medic has laid down out of 
 `core/gameplay.ts`). A marker without one is the objective's diamond. A followed thing is drawn on the minimap only if it has an
 icon, held on the rim when off the map. A pickup under a marker of its own (pod, capsule) is drawn once, as the marker.
 
+- The shop pod: a gold money bag, `shop`, at `MACHINE_SIZE` like the two machines.
 - Allied TIAMAT: his own icon, green (`TIAMAT_MARK`, `allies/data.ts`), paler green for a moment when hit.
 - The player's Distraint Frame: a mech, violet (`FRAME_MARK`, `frame/data.ts`), on the maps, the marker and the boarding prompt. The
   call-in's own red (`CALLINS.frame.color`) is unchanged elsewhere. Enemy Frames (Overtime's pilots, the Ironclad) use the same

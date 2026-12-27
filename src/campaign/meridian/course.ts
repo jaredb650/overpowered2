@@ -105,7 +105,7 @@ export const COURSE = [
     'To switch between two guns on the same key, press it again. Some guns change modes when you hold {reload}. Open Field manual & trials to try each family.', undefined, field),
   drill('armour', 5, line, 'Test hollow points', 'Fire the SMG into the chest plate. Watch for the armour marker.',
     'Hollow points trade armour penetration for damage to exposed areas. Try the centre of the vest.', undefined, hp),
-  drill('shop', 5, line, 'Fit SMG armour piercing', 'Go to the supply pod. {interact} opens Procurement. Choose Mods → SMG → AP rounds and fit them.',
+  drill('shop', 5, line, 'Fit SMG armour piercing', 'Go to the shop pod. {interact} opens Procurement. Choose Mods → SMG → AP rounds and fit them.',
     'Use the buy or fit button, then close the shop. This drill restores your budget. Hardware changes movement, streaks reward chains, and chips add active abilities.', [6, 0, -213], hp),
   drill('ap', 5, line, 'Test the new rounds', 'Use {weapon1} and {fire} on the new plate. Watch the difference from hollow points.',
     'Mods sharing a mount replace each other. Try the other ammunition, sights, lights, shields and underbarrel options at a pod.', undefined, ap),
