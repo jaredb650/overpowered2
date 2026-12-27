@@ -36,14 +36,17 @@ const FIND = {
   charge: s => s.charging,
   radio: s => s.lastWords,
   beckon: s => s.posture === 'beckon' && s.fighting,
+  vault: s => s.vaulting,
+  fetch: s => s.errand?.kind === 'radio' && s.errand.stage === 'do',
+  dive: s => window.__dived === s,
 };
 
 export default async function film(page) {
   await page.waitForFunction(() => window.__op2?.game?.state === 'playing' || true, null, { timeout: 240000 });
   const until = async (js, most) => {
-    for (let i = 0; i < most; i += 4) {
+    for (let i = 0; i < most; i += 6) {
       if (await page.evaluate(js)) return i;
-      await steady.frames(page, 4);
+      await steady.frames(page, 6);
     }
     return -1;
   };
@@ -51,6 +54,9 @@ export default async function film(page) {
   await page.evaluate(({ find, wave, bot, force, what, seedAt }) => {
     const { ctx } = window.__op2, o = ctx.enemies.outpost, p = ctx.player;
     p.modifiers.invulnerable = true;
+    // Nothing is drawn while it waits: minutes of a fight go by in a fraction of the time.
+    window.__draw = ctx.render.render; let n = 0;
+    ctx.render.render = function (...a) { if (window.__shotOn || ++n % 120 === 0) window.__draw.apply(this, a); };
     document.querySelectorAll('.lab-hint, .lab-aim').forEach(e => e.remove());
     if (wave > 1) ctx.waves.jumpTo(wave);
     window.__find = new Function('s', `return (${find})(s)`);
@@ -102,9 +108,23 @@ export default async function film(page) {
         const s = men.find(m => m.state === 'steady' && !m.isLeader && steadyNear(m) && m.e.dist > 8 && m.e.dist < 24 && !o.nerve.busy(m));
         if (!s) return;
         if (what === 'slap') { s.morale = -20; s.steadyAt = 0; s.steadyTries = 0; } else { o.collapse(s, 'surrender'); s.steadyAt = 0; }
-      } else if (what === 'stand' || what === 'charge' || what === 'radio') {
-        while (men.length > 3) ctx.enemies.withdraw(men.pop().e);
-        ctx.waves.queue && (ctx.waves.queue.length = 0);
+      } else if (what === 'charge' || what === 'radio') {
+        const s = men.find(m => m.e.dist > 10 && m.e.dist < 26 && m.e.hasLos && m.def.sidearm); if (s && !window.__done) { window.__done = true; o.lastMen.end(what, s); }
+      } else if (what === 'stand') {
+        const s = men.find(m => m.e.dist > 10 && m.e.dist < 26);
+        const three = s ? men.filter(m => m.e.position.distanceTo(s.e.position) < 14).slice(0, 3) : [];
+        if (three.length === 3 && !window.__done) { window.__done = true; o.lastMen.make('stand', three); }
+      } else if (what === 'pair') {
+        for (const q of o.squads) q.pairAt = 0;
+      } else if (what === 'refuse' || what === 'shove') {
+        for (const q of o.squads) if (q.leader?.fighting && q.members.length > 2 && q.leader.e.dist < 28) { for (const m of q.members) if (m !== q.leader) { m.morale = 45; m.state = 'shaken'; } o.moments.refuse(q, now); }
+      } else if (what === 'stack' || what === 'barge') {
+        for (const q of o.squads) if (!q.directed && q.members.length > 2 && !q.inContact && q.drill !== 'breach') { q.ordered = 'breach'; q.orderedUntil = now + 9; q.stackReadyAt = 0; q.thinkAt = 0; q.planLength = 0; }
+      } else if (what === 'fetch') {
+        const q = o.squads.find(k => k.radioman?.fighting && k.members.length > 2 && k.radioman.e.dist < 28);
+        if (q && !window.__done) { window.__done = true; const r = q.radioman; q.radioman = null; o.moments.fetchRadio(q, r.e.position.clone(), m => { q.radioman = m; o.comms.say('radioGrab', m); }); ctx.enemies.withdraw(r.e); }
+      } else if (what === 'cap') {
+        o.scenes.capAt = 0;
       } else if (what === 'prop') {
         const s = men.find(m => steadyNear(m)); if (s) o.setDowned?.(s, true);
       }
@@ -113,8 +133,11 @@ export default async function film(page) {
   out.found = await until('!!(window.__man = window.__op2.ctx.enemies.outpost.soldiers.find(s => s.e.alive && s.e.dist < 28 && window.__find(s)))', Number(process.env.MOST ?? 150) * 62);
   out.stats = await page.evaluate(() => { const o = window.__op2.ctx.enemies.outpost; return { wave: o.waves.wave, nerve: o.nerve.stats, scenes: o.scenes.stats, moments: o.moments.stats, last: o.lastMen.stats, at: +window.__op2.ctx.time.elapsed.toFixed(1) }; });
   await page.evaluate(({ dist }) => {
+    document.querySelectorAll('[class*=flash], [class*=grain]').forEach(e => { e.style.opacity = 0; });
     const { ctx } = window.__op2, o = ctx.enemies.outpost, s = window.__man, cam = ctx.render.camera, V = ctx.player.position.constructor;
     window.__shotOn = true;
+    // The game stops moving men the player cannot see. This camera is not the player.
+    ctx.enemies.localView = e => ({ dist: Math.min(e.dist, 8), inView: true, lod: 0 });
     ctx.viewmodel.update = () => {}; ctx.viewmodel.root.visible = false;
     document.querySelectorAll('#hud, .hud').forEach(h => { h.style.visibility = 'hidden'; });
     if (!s) return;
@@ -144,5 +167,17 @@ export default async function film(page) {
     };
   }, { dist: Number(process.env.DIST ?? 3.4) });
   out.man = await page.evaluate(() => { const s = window.__man; return s && { id: s.e.id, posture: s.posture, dist: +s.e.dist.toFixed(1), state: s.state }; });
+  // TRACE=1: what the two of them do over the next seconds, in words.
+  if (process.env.TRACE) {
+    out.trace = [];
+    for (let i = 0; i < Number(process.env.TRACE) * 7; i++) {
+      out.trace.push(await page.evaluate(() => {
+        const o = window.__op2.ctx.enemies.outpost, s = window.__man, j = window.__pairOf ??= o.nerve.active.find(j => j.by === s || j.to === s) ?? null;
+        const say = m => m && `${m.e.uid}/${m.posture}/${m.e.char.anim.posture?.name}/${m.e.behaviour?.name}/${m.state}/${m.fate}/d${m.e.dist.toFixed(0)}/v${m.e.velocity.length().toFixed(1)}`;
+        return `${window.__op2.ctx.time.elapsed.toFixed(2)} ${j ? j.stage : '-'} ${o.nerve.active.includes(j) ? 'on' : 'off'} | ${say(j ? j.by : s)} | ${say(j ? j.to : s.corner2)}`;
+      }));
+      await steady.frames(page, 9);
+    }
+  }
   return out;
 }

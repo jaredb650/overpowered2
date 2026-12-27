@@ -5,6 +5,7 @@ import { chance } from '../../core/math';
 import { finishAttack } from '../brain';
 import { Attention } from './attention';
 import { Injuries } from '../wounds/injuries';
+import type { Vaulting } from './vault';
 import type { Enemy } from '../Enemy';
 import type { CoverSpot } from './cover';
 import type { EliteState } from './elite/module';
@@ -19,9 +20,9 @@ export type HoldStage = 'hide' | 'peek';
 export type Fate = 'none' | 'flee' | 'surrender';
 /** A short job of his own that takes him out of the fight for a moment (moments.ts). */
 export interface Errand {
-  kind: 'table' | 'gun' | 'prop' | 'mourn' | 'shove' | 'cap';
+  kind: 'table' | 'gun' | 'radio' | 'mourn';
   readonly at: THREE.Vector3;
-  /** What it is about: the table's id, the gun's owner, the man to prop up. */
+  /** What it is about: the table's id, the gun's place in the list, the dead man's name. */
   id: number;
   who: Soldier | null;
   stage: 'go' | 'do';
@@ -123,6 +124,9 @@ export class Soldier {
   corner2: Soldier | null = null;
   /** Of the two, the one who came: he waits further back along the wall and fires over the other (scenes.ts). */
   cornerBack = false;
+  /** Going over something waist-high, and when he may look for the next (vault.ts). */
+  vaulting: Vaulting | null = null;
+  vaultAt = 0;
   /** Something he has gone to fetch or do (moments.ts). */
   errand: Errand | null = null;
 
@@ -354,6 +358,8 @@ export class Soldier {
     this.corner2 = null;
     this.cornerBack = false;
     this.errand = null;
+    this.vaulting = null;
+    this.vaultAt = 0;
     this.attention.clear();
     this.sensedAt = -99;
     this.dry = this.sprintSpent = false;

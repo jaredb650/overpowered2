@@ -2279,6 +2279,8 @@ export interface SwingDoors {
   readonly doors: readonly SwingDoor[];
   /** Somebody puts his shoulder to it. Host. */
   force(door: SwingDoor, from: THREE.Vector3): void;
+  /** Somebody pulls it to behind him. One that swings loose does not shut. Host. */
+  shut(door: SwingDoor): void;
 }
 
 export interface WorldObjects {

@@ -8,6 +8,7 @@
  *   the empty gun   They hear it click and come (`empty`)
  *   the table       With nothing better to hide behind, a man throws one over and gets in behind it, and a friend with him (`tables`)
  *   the gun         A belt gun whose man is down is worth going for. If the man who goes for it dies on it, nobody else does (`takeOver`)
+ *   the radio       A radio man's set is fetched off his body by one of his squad, who then calls in. Shoot him and they have none
  *   refusing        "I'm not going in there." The leader has a word, and a hand for it
  *   the dead        When it is quiet, a man kneels by a friend, says his name and takes his magazines
  *   the cap         Now and then somebody holds something up on the end of his gun to see whether you are awake (`decoy`)
@@ -43,6 +44,7 @@ export const MOMENTS = {
   tableEvery: 9,
   /** A man this close to a dropped gun goes for it, this long after. */
   gunReach: 13,
+  radioReach: 16,
   gunDelay: [0.9, 2],
   gunShun: 24,
   mournAfter: 9,
@@ -69,7 +71,7 @@ const _at = new THREE.Vector3();
 const flat = (a: THREE.Vector3, b: THREE.Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Moments {
-  readonly stats = { ducks: 0, decoys: 0, tables: 0, guns: 0, gunsLost: 0, refusals: 0, mourned: 0, caps: 0, empties: 0, elitePush: 0 };
+  readonly stats = { ducks: 0, decoys: 0, tables: 0, guns: 0, gunsLost: 0, radios: 0, refusals: 0, mourned: 0, empties: 0, elitePush: 0 };
   /** The variants' belt gunner, once there is one (variants wiring). */
   guns: GunKeeper | null = null;
   private aimAt = 0;
@@ -334,6 +336,29 @@ export class Moments {
     }
   }
 
+  /** What to do once he has the set, by the man fetching it. */
+  private readonly sets = new WeakMap<Soldier, (s: Soldier) => void>();
+
+  /** The nearest man of the squad with nothing better to do goes for the set. False when there is none, or no way there. */
+  fetchRadio(q: OutpostSquad, at: THREE.Vector3, got: (s: Soldier) => void): boolean {
+    const now = this.o.w.now;
+    let best: Soldier | null = null;
+    let least: number = MOMENTS.radioReach;
+    for (const s of q.members) {
+      if (!this.free(s, now) || s.def.base || s.role === 'shield' || Math.abs(s.e.position.y - at.y) > 1.5 || s.e.pressure > 0.5) continue;
+      const d = flat(s.e.position, at) + (s.isLeader ? 4 : 0);
+      if (d < least) {
+        least = d;
+        best = s;
+      }
+    }
+    if (!best) return false;
+    const d = flat(best.e.position, at) || 1;
+    _at.set(at.x + ((best.e.position.x - at.x) / d) * 0.6, at.y, at.z + ((best.e.position.z - at.z) / d) * 0.6);
+    this.sets.set(best, got);
+    return this.send(best, { kind: 'radio', at: _at.clone(), id: 0, who: null, stage: 'go', since: now, began: now, done: false });
+  }
+
   // -------------------------------------------------------------------------------------------
   // "I'm not going in there."
   // -------------------------------------------------------------------------------------------
@@ -539,6 +564,15 @@ export class Moments {
         o.comms.say('gunGot', s);
       }
       if (t >= clipSeconds('pickUp')) this.drop(s);
+    } else if (job.kind === 'radio') {
+      // Off his back, and up to the ear.
+      if (!job.done && t >= clipSeconds('pickUp') - 0.2) {
+        job.done = true;
+        this.stats.radios++;
+        pose(e, 'radio');
+        this.sets.get(s)?.(s);
+      }
+      if (t >= clipSeconds('pickUp') + 1.9) this.drop(s);
     } else if (job.kind === 'mourn') {
       if (!job.done && t > 0.7) {
         job.done = true;
@@ -555,7 +589,7 @@ export class Moments {
     e.velocity.set(0, 0, 0);
     job.stage = 'do';
     job.since = now;
-    pose(e, job.kind === 'table' ? 'flipTable' : job.kind === 'gun' ? 'pickUp' : 'kneelBy');
+    pose(e, job.kind === 'table' ? 'flipTable' : job.kind === 'mourn' ? 'kneelBy' : 'pickUp');
   }
 }
 

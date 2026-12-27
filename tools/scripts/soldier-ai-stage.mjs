@@ -1,0 +1,227 @@
+// One new moment at a time on an empty field: a squad, no wave, a player who stands still (docs/notes/soldier-ai.md). For looking at how
+// it moves; soldier-ai-film.mjs catches the same things in a real round. Frozen clock, for tools/sheet.mjs:
+//
+//   SCENE=slap node tools/sheet.mjs --port <yours> --url "/?contract=outpost&map=killhouse&autostart=1&dev=1" \
+//     --script tools/scripts/soldier-ai-stage.mjs --frames 16 --every 140 --out tools/out/<you>/slap.png
+//
+// SCENE: slap, shake, knees, stray, charge, stand, radio, refuse, fetch, cap, pair, wall, vault, stack (&map=office), dive, back, body.
+// AT='{"x":-3,"z":25,"px":5,"pz":36}' where the squad and the player stand; DIST the camera's distance; SIDE turns it round them.
+import * as steady from './lib/steady.mjs';
+
+export async function before(page) {
+  await page.addInitScript(() => localStorage.setItem('op2.settings.v1', JSON.stringify({ quality: 2, autoQuality: false, music: 0, master: 0 })));
+}
+
+/** In the page: the field, the squad and what happens on it. Returns what to wait for. */
+function set({ scene, at, dist, side }) {
+  const { ctx } = window.__op2, o = ctx.enemies.outpost, p = ctx.player, V = p.position.constructor, nav = ctx.world.nav;
+  p.modifiers.invulnerable = true;
+  ctx.waves.update = () => {};
+  for (const e of [...ctx.enemies.alive]) ctx.enemies.withdraw?.(e);
+  document.querySelectorAll('.lab-hint, .lab-aim').forEach(e => e.remove());
+  const look = (x, z) => Math.atan2(p.position.x - x, p.position.z - z);
+  const put = (n, x, z, y = 0) => {
+    const c = new V(x, y, z);
+    nav.nearest(c, 4, c);
+    o.formSquad(n, c);
+    const q = o.squads[o.squads.length - 1];
+    const men = Array.from({ length: n }, (_, i) => {
+      const m = new V(c.x + (i % 2) * 1.5, c.y, c.z + Math.floor(i / 2) * 1.5);
+      nav.nearest(m, 3, m);
+      return ctx.enemies.spawn('trooper', m);
+    });
+    const list = men.map(e => o.soldiers.find(s => s.e === e)).filter(Boolean);
+    for (const s of list) { s.rank = 'regular'; s.arrivedAt = -60; s.e.attacks = []; s.flashes = s.grenades = 0; s.nextPeekAt = ctx.time.elapsed + 60; }
+    return { q, list };
+  };
+  const now = ctx.time.elapsed;
+  let pair = [];
+  const freeze = q => { q.think = () => {}; q.update = () => {}; };
+  window.__st = { ready: () => true };
+  const tell = (q, x, z) => { q.threat.set(x, 1, z); q.knownAt = q.seenAt = ctx.time.elapsed; };
+  if (!['pair', 'wall', 'vault', 'stack'].includes(scene)) {
+    p.teleport(new V(at.px, 0.1, at.pz), 0);
+    p.yaw = look(at.x, at.z);
+    const { q, list } = put(scene === 'charge' || scene === 'radio' ? 1 : scene === 'slap' || scene === 'shake' || scene === 'knees' || scene === 'stray' ? 2 : 4, at.x, at.z);
+    window.__q = q; window.__men = list;
+    pair = [list[0], list[1] ?? list[0]];
+    if (scene === 'slap' || scene === 'shake' || scene === 'knees' || scene === 'stray') {
+      const [by, to] = list;
+      freeze(q);
+      to.e.position.set(by.e.position.x + 2.6, by.e.position.y, by.e.position.z);
+      if (scene === 'stray') to.stray = true;
+      else if (scene === 'knees') o.collapse(to, 'surrender');
+      else { to.morale = -30; to.state = 'panicked'; to.panickedAt = -9; to.morale = -30; }
+      const { nerve } = o;
+      nerve.random = () => (scene === 'shake' ? 0.6 : 0);
+      window.__st.go = () => { if (scene === 'slap' || scene === 'shake') { to.state = 'panicked'; to.morale = -30; } };
+      window.__st.ready = () => { window.__st.go?.(); return nerve.active.length > 0 && nerve.active[0].stage !== 'go' && ((window.__st.go = null), true); };
+      window.__go = () => { to.steadyAt = 0; if (!nerve.active.length) nerve.start(by, to, scene === 'stray' ? 'stray' : scene === 'knees' ? 'knees' : 'curled'); };
+    } else if (scene === 'charge' || scene === 'radio') {
+      list[0].lastMan = false;
+      window.__go = () => { if (!window.__did) { window.__did = true; o.lastMen.end(scene, list[0]); } };
+      window.__st.ready = () => window.__did && (scene === 'radio' ? list[0].posture === 'radio' : list[0].charging && list[0].e.velocity.length() > 2);
+    } else if (scene === 'stand') {
+      window.__go = () => { if (!window.__did) { window.__did = true; tell(q, at.px, at.pz); o.lastMen.make('stand', list.slice(0, 3)); } };
+      window.__st.ready = () => list.slice(0, 3).filter(s => s.task === 'hold' && !s.hasOrder).length === 3;
+    } else if (scene === 'refuse') {
+      freeze(q);
+      const lead = q.leader ?? list[0], man = list.find(s => s !== lead);
+      pair = [lead, man];
+      man.e.position.set(lead.e.position.x + 1, lead.e.position.y, lead.e.position.z);
+      window.__go = () => { if (!window.__did) { for (const s of list) { s.state = 'steady'; s.morale = 90; } man.state = 'shaken'; man.morale = 40; const r = Math.random; Math.random = () => 0.1; window.__did = o.moments.refuse(q, ctx.time.elapsed); Math.random = r; } };
+      window.__st.ready = () => man.posture === 'refuse';
+    } else if (scene === 'fetch') {
+      freeze(q);
+      const dead = new V(at.x + 3.2, 0, at.z + 1); nav.nearest(dead, 3, dead);
+      window.__go = () => { if (!window.__did) window.__did = o.moments.fetchRadio(q, dead, s => { pair[0] = pair[1] = s; window.__got = s; }); const s = list.find(m => m.errand); if (s) { pair[0] = pair[1] = s; } };
+      window.__st.ready = () => list.some(s => s.errand && s.errand.stage === 'do');
+    } else if (scene === 'cap') {
+      freeze(q);
+      window.__go = () => { if (!window.__did) window.__did = o.nerve.gesture(list[0], 'capUp'); };
+      window.__st.ready = () => list[0].posture === 'capUp';
+    } else {
+      // A grenade of the player's at their feet.
+      freeze(q);
+      const s = list[0];
+      pair = [s, scene === 'body' ? list[1] : s];
+      if (scene !== 'dive') s.rank = 'veteran';
+      window.__go = () => {
+        if (window.__did) return;
+        window.__did = true;
+        const r = Math.random;
+        const from = s.e.position.clone(); from.x += 0.9; from.y += 0.3;
+        ctx.combat.spawnProjectile({ origin: from, velocity: new V(0, 0, 0), kind: 'grenade', team: 'player', damage: 0, source: 'grenade', gravity: -22, fuse: scene === 'dive' ? 1 : scene === 'body' ? 1.6 : 2.3, lifetime: 4, trail: 'none', explosion: { radius: 6.5, damage: 120, kind: 'grenade', selfDamage: 1 } });
+        const g = o.grenadeResponse, up = g.update.bind(g);
+        g.update = x => { Math.random = scene === 'body' ? () => 0.01 : () => 0.4; up(x); Math.random = r; };
+      };
+      window.__st.ready = () => { const t = o.grenadeResponse.stats; return t[scene === 'back' ? 'back' : scene === 'body' ? 'bodies' : 'dives'] > 0; };
+    }
+  } else {
+    // Somewhere the map has what this needs: a tall wall with an end that looks out on the player, something waist-high, a door.
+    const eye = new V(), a = new V(), b = new V();
+    let found = null;
+    if (scene === 'pair' || scene === 'wall') {
+      for (const spot of o.cover.spots) {
+        for (let k = 0; k < 16 && !found; k++) {
+          const t = new V(spot.position.x + Math.sin(k * 0.39) * 15, spot.position.y, spot.position.z + Math.cos(k * 0.39) * 15);
+          if (!nav.nearest(t, 1.5, t) || Math.abs(t.y - spot.position.y) > 0.5) continue;
+          eye.copy(t).setY(t.y + 1.4);
+          if (!o.cover.tallFrom(spot, eye)) continue;
+          for (const sd of [1, -1]) if (o.cover.corner(spot, eye, sd, a, b) && Math.hypot(a.x - spot.position.x, a.z - spot.position.z) < 1.2) {
+            const back = new V(a.x - (b.x - a.x) * 2, a.y, a.z - (b.z - a.z) * 2);
+            if (nav.nearest(back, 0.5, back)) found = { spot, t };
+          }
+        }
+        if (found) break;
+      }
+      const { q, list } = put(2, found.spot.position.x, found.spot.position.z, found.spot.position.y);
+      window.__q = q; window.__men = list; freeze(q);
+      p.teleport(found.t.clone().setY(found.t.y + 0.1), 0); p.yaw = look(found.spot.position.x, found.spot.position.z);
+      const [m, n] = list;
+      pair = [m, scene === 'pair' ? n : m];
+      if (scene === 'wall') ctx.enemies.withdraw(n.e);
+      o.order(m, found.spot.position, found.spot, 2, 0);
+      const keep = () => { tell(q, found.t.x, found.t.z); q.threat.y = found.t.y + 1.4; q.pairAt = 0; for (const s of list) { s.state = 'steady'; s.morale = 90; s.mag = 20; } };
+      window.__go = () => {
+        keep();
+        if (scene === 'pair' && m.spot && m.task === 'hold' && !m.corner2) { q.drill = 'firefight'; o.scenes.pairUp(q, ctx.time.elapsed); }
+        if (m.task === 'hold' && (scene === 'wall' || (m.corner2 && n.task === 'hold' && !n.hasOrder)) && !window.__out) { window.__out = ctx.time.elapsed + 1.6; }
+        if (window.__out && ctx.time.elapsed > window.__out) { window.__out = 1e9; m.nextPeekAt = 0; }
+      };
+      window.__st.ready = () => window.__out > 0;
+      window.__always = window.__go;
+    } else if (scene === 'vault') {
+      const { list, q } = put(1, at.x, at.z);
+      freeze(q);
+      const s = list[0];
+      window.__men = list; pair = [s, s];
+      const dir = new V();
+      for (const spot of o.cover.spots) {
+        if (found) break;
+        for (let k = 0; k < 12 && !found; k++) {
+          const yaw = k * 0.5236;
+          dir.set(Math.sin(yaw), 0, Math.cos(yaw));
+          const far = spot.position.clone().addScaledVector(dir, 6);
+          if (!nav.nearest(far, 1, far) || Math.abs(far.y - spot.position.y) > 0.4) continue;
+          s.e.position.copy(spot.position); s.dest.copy(far);
+          s.task = 'move'; s.urgency = 2; s.route.clear();
+          if (!o.routeTo(s, far)) continue;
+          s.task = 'move'; s.vaultAt = 0; s.hasOrder = false; s.reloadUntil = 0;
+          const n0 = o.vaults.stats.vaults;
+          o.vaults.update(ctx.time.elapsed);
+          if (o.vaults.stats.vaults > n0) found = { spot, far };
+        }
+      }
+      p.teleport(new V((found?.spot.position.x ?? 0) + 9, (found?.spot.position.y ?? 0) + 0.1, found?.spot.position.z ?? 0), 0);
+      window.__go = () => {};
+      window.__st.ready = () => !!found;
+    } else {
+      const d = ctx.world.objects.doors.doors.find(k => k.target === 0 && k.make !== 'lift' && k.make !== 'hatch' && o.doors.some(m => Math.hypot(m.x - k.center.x, m.z - k.center.z) < 1.2));
+      const door = o.doors.find(m => Math.hypot(m.x - d.center.x, m.z - d.center.z) < 1.2);
+      const { q, list } = put(4, door.x - door.dx * 4, door.z - door.dz * 4, d.floor);
+      window.__q = q; window.__men = list;
+      for (const s of list) { s.flashes = 1; }
+      const t = new V(door.x + door.dx * 6, d.floor, door.z + door.dz * 6); nav.nearest(t, 5, t);
+      p.teleport(t.setY(t.y + 0.1), 0);
+      const { attacks } = list[0].e; void attacks;
+      for (const e of list) { e.e.hasLos = false; }
+      q.door = null;
+      window.__go = () => { tell(q, t.x, t.z); if (!window.__did) { window.__did = true; q.seenAt = -99; q.goal = 'destroy'; q.enter('breach', ctx.time.elapsed); } q.seenAt = -99; };
+      window.__always = window.__go;
+      const mid = { e: { alive: true, position: new V(door.x, d.floor, door.z), yaw: 0 } };
+      pair = [mid, mid];
+      window.__st.ready = () => list.filter(s => s.posture === 'stackUp' || s.posture === 'ready').length >= 3;
+    }
+  }
+  const upd = o.update.bind(o);
+  o.update = (...a) => { upd(...a); (window.__always ?? (window.__filming ? null : window.__go))?.(); };
+  window.__camera = () => {
+    window.__filming = true;
+    const cam = ctx.render.camera;
+    ctx.enemies.localView = e => ({ dist: Math.min(e.dist, 8), inView: true, lod: 0 });
+    ctx.viewmodel.update = () => {}; ctx.viewmodel.root.visible = false;
+    document.querySelectorAll('#hud, .hud').forEach(h => { h.style.visibility = 'hidden'; });
+    const mid = () => { const [s, t] = pair, m = s.e.position.clone(); if (t !== s && t.e.alive && t.e.position.distanceTo(m) < 5) m.lerp(t.e.position, 0.5); return m; };
+    let eye = null;
+    const pick = () => {
+      const [s, t] = pair, m = mid(), from = m.clone().setY(m.y + 1.3);
+      const base = (t !== s ? Math.atan2(t.e.position.x - s.e.position.x, t.e.position.z - s.e.position.z) + Math.PI / 2 : s.e.yaw + 0.9) + side;
+      let best = null, far = 0;
+      for (const k of [0, Math.PI, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.2, -2.2]) {
+        const dir = new V(Math.sin(base + k), 0.16, Math.cos(base + k)).normalize();
+        const hit = ctx.physics.raycast(from, dir, dist + 0.3, 1);
+        const d = hit ? hit.distance - 0.3 : dist;
+        if (d > far + 0.4) { far = d; best = from.clone().addScaledVector(dir, d); }
+      }
+      return best;
+    };
+    const look2 = new V(); let first = true;
+    ctx.camera.update = () => {
+      const m = mid();
+      eye ??= pick();
+      if (eye.distanceTo(m) > dist + 3) eye.lerp(m.clone().setY(m.y + 1.6), 0.05);
+      look2.lerp(m.setY(m.y + 0.95), first ? 1 : 0.2); first = false;
+      cam.position.copy(eye); cam.lookAt(look2); cam.fov = 50; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    };
+  };
+}
+
+export default async function stage(page) {
+  const scene = process.env.SCENE ?? 'slap';
+  const until = async (js, most) => {
+    for (let i = 0; i < most; i += 3) {
+      if (await page.evaluate(js)) return i;
+      await steady.frames(page, 3);
+    }
+    return -1;
+  };
+  const out = { scene, playing: await until('window.__op2?.game?.state === "playing"', 4000) };
+  await steady.frames(page, 60);
+  await page.evaluate(set, { scene, at: JSON.parse(process.env.AT ?? '{"x":-3,"z":25,"px":5,"pz":36}'), dist: Number(process.env.DIST ?? 3.2), side: Number(process.env.SIDE ?? 0) });
+  out.ready = await until('!!window.__st.ready()', 900);
+  await page.evaluate(() => window.__camera());
+  await steady.frames(page, 1);
+  out.men = await page.evaluate(() => window.__men.map(s => `${s.e.id} ${s.posture} ${s.task} ${s.state} ${s.fate}`));
+  return out;
+}

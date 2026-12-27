@@ -7,7 +7,8 @@
  *   the shut door  A stack finds its door shut: one man runs at it, shoulder first, and it goes in ahead of the grenade
  *   the cap        It has gone quiet and he knows about where you are. He pushes something up past the edge on the end of his gun and
  *                  waits. Shoot it, and his friends know where to look (`decoy`)
- *   the door       You opened a door on your way through. Somebody who comes past later sees it, says so, and that is the way they go
+ *   the door       Men pulling back shut the door behind them, if there is one. And one you shut where they can hear it gets shot through
+ *   the open door  You opened a door on your way through. Somebody who comes past later sees it, says so, and that is the way they go
  *   the blood      Hurt you badly and lose sight of you, and they follow the trail for a while. Patch yourself up and there is none
  *   no mercy       Shoot a man on his knees where they can see it, and nobody kneels to you for a while
  *
@@ -37,6 +38,9 @@ export const SCENES = {
   /** Cosine of how near your sights must be to it when you fire. */
   capAim: 0.9965,
   /** A door you opened: how long it is news, and how near a man has to come to see it. */
+  /** A door you shut: how far off it is heard, and how long they shoot at it. */
+  doorHeard: 15,
+  doorShot: 2.4,
   doorNews: 40,
   doorSeen: 11,
   /** Blood: below this share of your health, how old the trail they follow is, how near a man has to be to it, and for how long. */
@@ -49,7 +53,7 @@ export const SCENES = {
   noMercySeen: 24,
 } as const;
 
-interface OpenDoor { was: boolean; when: number; told: boolean }
+interface OpenDoor { was: boolean; when: number; told: boolean; by: 'them' | null }
 interface Mark { x: number; y: number; z: number; t: number }
 
 const _wait = new THREE.Vector3();
@@ -60,7 +64,7 @@ const _v = new THREE.Vector3();
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Scenes {
-  readonly stats = { pairs: 0, barged: 0, caps: 0, capsShot: 0, doors: 0, blood: 0, noMercy: 0 };
+  readonly stats = { pairs: 0, barged: 0, caps: 0, capsShot: 0, doors: 0, doorsShut: 0, doorsShot: 0, blood: 0, noMercy: 0 };
   private slowAt = 0;
   private capAt = 0;
   private cap: { s: Soldier; uid: number; until: number } | null = null;
@@ -294,7 +298,7 @@ export class Scenes {
       const open = d.leaves.some(l => !l.whole || Math.abs(l.angle) > 0.6);
       let k = this.doors.get(d);
       if (!k) {
-        this.doors.set(d, k = { was: open, when: -99, told: true });
+        this.doors.set(d, k = { was: open, when: -99, told: true, by: null });
         continue;
       }
       if (open !== k.was) {
@@ -303,7 +307,10 @@ export class Scenes {
         const near = crowd ? crowd.some(c => c.player.alive && c.player.position.distanceToSquared(d.center) < 20) : o.w.ctx.player.position.distanceToSquared(d.center) < 20;
         k.told = !(open && near);
         k.when = now;
+        if (!open && near && k.by !== 'them') this.heardShut(d, now);
+        k.by = null;
       }
+      if (open) this.shutBehind(d, k);
       if (k.told || now - k.when < 2.5) continue;
       if (now - k.when > SCENES.doorNews) {
         k.told = true;
@@ -326,6 +333,51 @@ export class Scenes {
         break;
       }
     }
+  }
+
+  /** A squad on its way out, all of it through and nobody else coming: the last of them pulls it to. */
+  private shutBehind(d: SwingDoor, k: OpenDoor): void {
+    const { o } = this;
+    if (d.target === 2 || d.make === 'lift' || d.make === 'hatch') return;
+    for (const q of o.squads) {
+      if (!this.takesPart(q) || (q.goal !== 'survive' && q.goal !== 'recover')) continue;
+      const side = (p: { x: number; z: number }): number => (p.x - d.center.x) * d.normal.x + (p.z - d.center.z) * d.normal.z;
+      const his = side(q.threat);
+      if (Math.abs(his) < 1.5 || Math.abs(q.threat.y - 1 - d.floor) > 2) continue;
+      let last: Soldier | null = null;
+      let near = false;
+      for (const s of o.soldiers) {
+        if (!s.e.alive || Math.abs(s.e.position.y - d.floor) > 1.6) continue;
+        const away = side(s.e.position) * his < 0;
+        const at = flat(s.e.position, d.center);
+        // One of theirs still on his side of it, or standing in it.
+        if (at < 1.35 || (s.squad === q && s.fighting && !away && at < 14)) near = true;
+        if (s.squad === q && s.fighting && away && at >= 1.35 && at < 3.4 && s.e.maim.arms > 0) last = s;
+      }
+      if (near || !last) continue;
+      k.by = 'them';
+      this.stats.doorsShut++;
+      o.w.ctx.world.objects.doors!.shut(d);
+      return;
+    }
+  }
+
+  /** You shut a door in their hearing. They know where a man who has just shut a door is standing. */
+  private heardShut(d: SwingDoor, now: number): void {
+    const { o } = this;
+    const p = o.w.ctx.player.position;
+    let shot = false;
+    for (const q of o.squads) {
+      if (!this.takesPart(q) || q.inContact || !knows(q, 'habits')) continue;
+      const ear = q.members.filter(m => m.fighting && !m.silent && m.state !== 'panicked' && flat(m.e.position, d.center) < SCENES.doorHeard && Math.abs(m.e.position.y - d.floor) < 1.6);
+      if (ear.length === 0) continue;
+      _to.set(d.center.x + (p.x - d.center.x) * 0.6, d.floor + 1.1, d.center.z + (p.z - d.center.z) * 0.6);
+      q.adopt(_to, now);
+      q.fireThrough(now, SCENES.doorShot);
+      for (const m of ear) if (m.task === 'hold') m.nextPeekAt = Math.min(m.nextPeekAt, now + rand(0.1, 0.4));
+      shot = true;
+    }
+    if (shot) this.stats.doorsShot++;
   }
 
   // -------------------------------------------------------------------------------------------

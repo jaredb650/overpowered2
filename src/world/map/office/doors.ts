@@ -500,6 +500,12 @@ export class OfficeDoors {
     d.swing = d.target * 0.35;
   }
 
+  /** Somebody pulls it to behind him (outpost/scenes.ts). Host. */
+  shut(d: Door): void {
+    if (d.target === 0 || d.target === LOOSE || d.make === 'lift' || d.make === 'hatch') return;
+    this.swing(d, 0);
+  }
+
   /** Apply the same fracture on the host and on guests, including which cut made a whole section drop. */
   private cut(l: Leaf, next: Uint8Array, x: number, y: number, strike: number, released: boolean): void {
     const before = l.live, { door: d } = l;

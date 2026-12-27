@@ -322,6 +322,7 @@ export class OutpostSquad implements Squad {
   private drillAt = 0;
   private stepUntil = 0;
   private stage = 0;
+  private throughUntil = -1;
   /** When two of them may next share a corner (scenes.ts). */
   pairAt = 0;
   /** A man of theirs is at the shut door they are stacked on, until then. */
@@ -801,6 +802,17 @@ export class OutpostSquad implements Squad {
     for (const s of this.members) {
       if (!s.fighting) continue;
       const ex = part.exits[i++ % part.exits.length]!;
+      // A gun to spare, and he can be seen from out here some other way: through a window, or the hole somebody blew in the wall.
+      if (i > part.exits.length && !s.hasOrder && s.task === 'hold' && !s.patient && !s.errand && part.room) {
+        if (s.spot && s.canShoot && !this.isInsideRoomPadded(s.spot.position, part.room, 0.4)) { set++; continue; }
+        const hole = now - this.knownAt < 8 ? this.seek(s, 16, 5, 28, NaN, true) : null;
+        if (hole && hole !== s.spot && !this.isInsideRoomPadded(hole.position, part.room, 0.4) && this.withinReach(s, hole.position)) {
+          s.hasWatch = false;
+          this.send(s, hole, 2, i * 0.12);
+          set++;
+          continue;
+        }
+      }
       s.watch.set(ex.door.x, ex.outsidePoint.y + 1.2, ex.door.z);
       s.hasWatch = true;
       if (s.hasOrder || s.task !== 'hold' || s.patient || s.errand) continue;
@@ -1854,7 +1866,12 @@ export class OutpostSquad implements Squad {
   /** Whether a man with no view should be firing at all. A belt spent on a place nobody has looked at for a while is a belt thrown away. */
   firesBlind(now: number): boolean {
     const quiet = now - this.seenAt;
-    return quiet < LAST_SEEN_FIRE || (now < this.coverFireUntil && quiet < COVER_FIRE_STALE);
+    return quiet < LAST_SEEN_FIRE || now < this.throughUntil || (now < this.coverFireUntil && quiet < COVER_FIRE_STALE);
+  }
+
+  /** Rounds into something he is standing behind, for `seconds`, though nobody can see him (scenes.ts: a door he has just shut). */
+  fireThrough(now: number, seconds: number): void {
+    this.throughUntil = now + seconds;
   }
 
   // -------------------------------------------------------------------------------------------

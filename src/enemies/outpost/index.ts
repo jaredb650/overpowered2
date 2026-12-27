@@ -65,6 +65,7 @@ import { grit, NERVE, Nerve } from './nerve';
 import { LastMen } from './lastMen';
 import { Moments } from './moments';
 import { Scenes } from './scenes';
+import { Vaults } from './vault';
 import { BadGround } from './plays';
 import { Company } from './company';
 import { FireDrill } from './fireDrill';
@@ -264,6 +265,8 @@ export class Outpost {
   readonly moments = new Moments(this);
   /** Two men on one corner, the cap on a rifle, a door left open, the blood you leave (scenes.ts). */
   readonly scenes = new Scenes(this);
+  /** Over a desk instead of round it (vault.ts). */
+  readonly vaults = new Vaults(this);
   /** Squads that fight as one, up to round 10 (company.ts). */
   readonly company = new Company(this);
   /** Ground men have just died on (plays.ts): the routes go round it. */
@@ -715,6 +718,7 @@ export class Outpost {
     this.lastMen.reset();
     this.moments.reset();
     this.scenes.reset();
+    this.vaults.reset();
     this.company.reset();
     this.badGround.reset();
     this.platoon.reset();
@@ -1116,6 +1120,7 @@ export class Outpost {
       this.lastMen.update(now);
       this.moments.update(now);
       this.scenes.update(now);
+      this.vaults.update(now);
       this.company.update(now);
     }
     if (now >= this.crossfireAt) this.spreadSectors(now);

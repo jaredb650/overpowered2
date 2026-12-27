@@ -15,6 +15,7 @@ import { nerveBehaviours } from './nerve';
 import { lastBehaviours } from './lastMen';
 import { momentBehaviours } from './moments';
 import { overHim } from './scenes';
+import { vaultBehaviour } from './vault';
 import type { Enemy } from '../Enemy';
 import { SIDEARM_MAG, WoundTuning } from '../wounds/rules';
 import type { HumanoidAnimator, CarryPose } from '../../characters/animation/HumanoidAnimator';
@@ -1024,7 +1025,7 @@ const aid: Behaviour = {
  * Burning is the only maimed rule a soldier keeps from the swarm. Crawling is the wounds' business, and always away. Headbutts and
  * disarmed rushes are out: a man who loses his gun arm reaches for a sidearm, or runs, or gives up.
  */
-export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, cuffed, held, ...nerveBehaviours(walkRoute), surrender, flee,
+export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, vaultBehaviour(), cuffed, held, ...nerveBehaviours(walkRoute), surrender, flee,
   ...lastBehaviours(walkRoute), aid, ...momentBehaviours(walkRoute), scramble, selfAid, posted, move, hold];
 
 /** Down behind his wall, now: somebody has a gun on him (moments.ts). */
