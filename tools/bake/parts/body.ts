@@ -14,6 +14,8 @@ export type HandPose = 'fist' | 'grip' | 'claw' | 'open';
 export interface BodyOptions {
   /** Soft-tissue mass. 1 is athletic, 0.72 gaunt, 1.4 heavily muscled. */
   mass?: number;
+  /** Hips and belly against the shoulders. 1 is a straight trunk, 0.8 a strong taper. */
+  waist?: number;
   skin: Mat;
   hands?: HandPose;
   handsL?: HandPose | 'cigar';
@@ -33,18 +35,18 @@ export function muscleOn(a: V3, b: V3, t: number, off: V3, radii: V3): Shape {
 
 export const shoulderWidth = (sk: Sk) => sk.pos[B.upperArmL]![0] / 0.2;
 
-export function torso(m: Model, sk: Sk, mat: Mat, q: number): void {
+export function torso(m: Model, sk: Sk, mat: Mat, q: number, waist = 1): void {
   const W = shoulderWidth(sk);
   const qd = 0.72 + 0.28 * q;
-  m.add(ellipsoid([0, 0.975, -0.004], [0.158 * W, 0.118, 0.118 * qd]), mat, B.hips, { k: 0.05 });
-  m.add(ellipsoid([0, 1.095, 0.006], [(0.112 + 0.026 * q) * W, 0.13, 0.098 * qd]), mat, B.spine, { k: 0.07 });
+  m.add(ellipsoid([0, 0.975, -0.004], [0.158 * W * waist, 0.118, 0.118 * qd]), mat, B.hips, { k: 0.05 });
+  m.add(ellipsoid([0, 1.095, 0.006], [(0.112 + 0.026 * q) * W * waist, 0.13, 0.098 * qd]), mat, B.spine, { k: 0.07 });
   m.add(ellipsoid([0, 1.325, 0], [0.165 * W, 0.215, 0.122 * qd]), mat, B.chest, { k: 0.08 });
   for (const s of [1, -1] as Side[]) {
     m.add(at(frameY([s * 0.086 * W, 1.385, 0.078 * qd], [s * 0.3, 1, 0.18]), ellipsoid([0, 0, 0], [0.092 * W, 0.074, 0.05 * q])), mat, B.chest, { k: 0.035 });
     m.add(ellipsoid([s * 0.145 * W, 1.3, -0.04], [0.05 * q, 0.135, 0.075]), mat, B.chest, { k: 0.05 });
     m.add(ellipsoid([s * 0.075 * W, 1.34, -0.09 * qd], [0.07 * W, 0.12, 0.05]), mat, B.chest, { k: 0.05 });
     m.add(cone([s * 0.03, 1.565, -0.03], [s * 0.165 * W, 1.49, -0.012], 0.044 * q, 0.04 * q), mat, B.chest, { k: 0.05 });
-    m.add(ellipsoid([s * 0.088 * W, 0.915, -0.075], [0.09 * W, 0.098, 0.08 * qd]), mat, B.hips, { k: 0.04 });
+    m.add(ellipsoid([s * 0.088 * W * waist, 0.915, -0.075], [0.09 * W * waist, 0.098, 0.08 * qd]), mat, B.hips, { k: 0.04 });
   }
   m.add(cone([0, 1.5, 0], [0, 1.625, 0.018], 0.062 * (0.8 + 0.2 * q), 0.05), mat, B.neck, { k: 0.04 });
 }
@@ -62,12 +64,12 @@ function arm(m: Model, sk: Sk, side: Side, mat: Mat, q: number): void {
   m.add(muscleOn(F, H, 0.26, [side * 0.006, 0, 0.008], [0.042 * q, 0.082, 0.04 * q]), mat, fore, { k: 0.02 });
 }
 
-function leg(m: Model, sk: Sk, side: Side, mat: Mat, q: number): void {
+function leg(m: Model, sk: Sk, side: Side, mat: Mat, q: number, waist = 1): void {
   const { thigh, shin, foot } = sk.legBones(side);
   const T = sk.pos[thigh]!, K = sk.pos[shin]!, A = sk.pos[foot]!;
   const q1 = 0.72 + 0.28 * q;
   const W = shoulderWidth(sk);
-  m.add(cone(T, K, 0.09 * q1 * Math.sqrt(W), 0.056 * q1), mat, thigh, { k: 0.05 });
+  m.add(cone(T, K, 0.09 * q1 * Math.sqrt(W * waist), 0.056 * q1), mat, thigh, { k: 0.05 });
   const qt = Math.min(q, 1.18);
   m.add(muscleOn(T, K, 0.42, [side * 0.006, 0, 0.032 * qt], [0.066 * qt, 0.19, 0.064 * qt]), mat, thigh, { k: 0.03 });
   m.add(muscleOn(T, K, 0.46, [side * 0.008, 0, -0.036 * qt], [0.06 * qt, 0.19, 0.056 * qt]), mat, thigh, { k: 0.03 });
@@ -195,10 +197,10 @@ export function humanHead(m: Model, sk: Sk, mat: Mat, o: { gaunt?: number; eyeMa
 /** Muscled figure from the neck down, plus the head unless disabled. */
 export function buildBody(m: Model, sk: Sk, o: BodyOptions): void {
   const q = o.mass ?? 1;
-  torso(m, sk, o.skin, q);
+  torso(m, sk, o.skin, q, o.waist);
   for (const s of [1, -1] as Side[]) {
     arm(m, sk, s, o.skin, q);
-    leg(m, sk, s, o.skin, q);
+    leg(m, sk, s, o.skin, q, o.waist);
     const pose = (s > 0 ? o.handsL : undefined) ?? o.hands ?? 'open';
     hand(m, sk, s, pose, o.skin, o.nails, o.nailMat);
     if ((o.feet ?? 'bare') === 'bare') bareFoot(m, sk, s, o.skin);

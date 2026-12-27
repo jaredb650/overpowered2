@@ -15,8 +15,8 @@ import { B, type Sk } from '../parts/skeleton';
 import { bared, bloodLine, carbon, gunmetal, hitOn, knit, lensGlass, plateBox, port, redGlow, ruin, sides, stitches } from '../parts/elite';
 import { clothedBody } from './soldiers';
 
-function frame(m: Model, sk: Sk, mass: number): Record<string, Socket> {
-  const { sockets } = clothedBody(m, sk, { suit: knit(0.12), mass, folds: 0.4, glove: leather(0x0e0e11), bootMat: leather(0x0b0b0e), handsL: 'grip' });
+function frame(m: Model, sk: Sk, mass: number, waist = 1): Record<string, Socket> {
+  const { sockets } = clothedBody(m, sk, { suit: knit(0.12), mass, waist, folds: 0.4, glove: leather(0x0e0e11), bootMat: leather(0x0b0b0e), handsL: 'grip' });
   for (const s of sides) m.paint(ellipsoid(sk.p(sk.legBones(s).foot, 0, -0.015, 0.16), [0.09, 0.09, 0.08]), leather(0x0f0f12));
   const under = m.snapshot();
   const W = sk.pos[B.upperArmL]![0] / 0.2;
@@ -56,7 +56,7 @@ export function retainer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, S
 }
 
 export function incumbent(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
-  const sockets = frame(m, sk, 1.2);
+  const sockets = frame(m, sk, 1.12, 0.78);
   // Under the helm there is not much left to look at anybody: a steel brow with a bar of lamps let into it, a wired jaw.
   const P = headP(sk);
   humanHead(m, sk, ruin(0.4), { gaunt: 0.5, eyeMat: lensGlass });

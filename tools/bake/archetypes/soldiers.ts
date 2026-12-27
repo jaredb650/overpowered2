@@ -26,6 +26,7 @@ interface BaseOptions {
   glove?: Mat;
   bootMat?: Mat;
   mass?: number;
+  waist?: number;
   hands?: HandPose;
   handsL?: BodyOptions['handsL'];
   folds?: number;
@@ -33,7 +34,7 @@ interface BaseOptions {
 
 /** Skin, suit, gloves and boots. */
 export function clothedBody(m: Model, sk: Sk, o: BaseOptions): Clothed {
-  buildBody(m, sk, { mass: o.mass ?? 1, skin: skin(), hands: o.hands ?? 'grip', handsL: o.handsL, feet: 'none' });
+  buildBody(m, sk, { mass: o.mass ?? 1, waist: o.waist, skin: skin(), hands: o.hands ?? 'grip', handsL: o.handsL, feet: 'none' });
   const body = m.snapshot();
   suit(m, body, o.suit, { exclude: [...handsAndHead(sk), ...feet(sk)], folds: o.folds ?? 1 });
   const glove = o.glove ?? leather(0x1a1818);

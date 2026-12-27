@@ -7,6 +7,7 @@
  * way to the next guard. The Incumbent throws the whole of himself behind a heavy bar of steel and has to get it back.
  */
 import type { MoveClip, MoveKey, Spot } from '../../../../../characters/animation/moveClip';
+import { postureShape, type PostureShape } from '../../../../../characters/animation/postures';
 import type { SwordHold } from '../../../../../characters/animation/swordPose';
 import type { BladeId } from '../../../../../characters/blade/ids';
 import type { BladeLook } from '../../../../../characters/blade/kit';
@@ -557,6 +558,12 @@ const INCUMBENT: Record<string, MoveClip> = {
 
 export const CLIPS: Readonly<Record<BladeId, Readonly<Record<string, MoveClip>>>> = { ot_retainer: RETAINER, ot_incumbent: INCUMBENT };
 export const clipFor = (id: BladeId, name: string): MoveClip | null => CLIPS[id][name] ?? null;
+
+/** How his legs carry him between moves: low and one foot ahead, under whatever his arms are doing. */
+export const FOOTING: Readonly<Record<BladeId, PostureShape>> = {
+  ot_retainer: { ...postureShape('stand'), drop: 0.045, stagger: 0.12 },
+  ot_incumbent: { ...postureShape('stand'), drop: 0.02, stagger: 0.13 },
+};
 
 /** What the animator needs to know of the sword in his hands. */
 export const swordOpts = (look: BladeLook): SwordHold => (HOLDS.get(look) ?? HOLDS.set(look, { object: look.sword, left: SWORDS[look.id].left }).get(look)!);

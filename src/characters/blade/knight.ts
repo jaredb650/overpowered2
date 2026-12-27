@@ -48,8 +48,9 @@ const slabOn = (p: Piece, at: At, a: V2, v: V2, l: number, tone: Tone, out: V3, 
   }
 };
 
-const RX: V2[] = [[0.98, 0.232], [1.05, 0.228], [1.14, 0.236], [1.24, 0.264], [1.34, 0.29], [1.42, 0.276], [1.52, 0.196]];
-const RZ: V2[] = [[0.98, 0.186], [1.05, 0.182], [1.14, 0.19], [1.24, 0.212], [1.34, 0.218], [1.42, 0.202], [1.52, 0.158]];
+// A wedge: broad across the chest, drawn in hard to the belt, hardly wider again at the hip.
+const RX: V2[] = [[0.98, 0.178], [1.05, 0.166], [1.12, 0.172], [1.2, 0.208], [1.29, 0.268], [1.37, 0.3], [1.44, 0.288], [1.52, 0.206]];
+const RZ: V2[] = [[0.98, 0.152], [1.05, 0.142], [1.12, 0.147], [1.2, 0.176], [1.29, 0.212], [1.37, 0.22], [1.44, 0.2], [1.52, 0.158]];
 /** Round the trunk, `a` degrees from ahead, squared at the corners; the front comes to a prow. */
 const trunk = (a: number, y: number, lift: number, keel = 0): V3 => {
   const s = Math.sin(a * RAD), c = Math.cos(a * RAD);
@@ -62,14 +63,19 @@ function breast(p: Piece): void {
   const out: V3 = [0, 1.33, 2];
   const reach = (v: number) => lerp(46, 88, smooth(v / 0.45));
   const at: At = (a, y, l) => trunk(a, y, l, 0.04);
-  p.sheet((u, v) => at(lerp(-1, 1, u) * reach(v), lerp(1.522, 1.2, v), 0.012), 22, 12, SLATE, out, { ...plate, inset: 0.025 });
+  // Its lower edge is an arrowhead: high under the arms, down to a point at the belly.
+  const hem = (a: number) => 1.186 + 0.078 * smooth(Math.abs(a) / 84);
+  p.sheet((u, v) => { const a = lerp(-1, 1, u) * reach(v); return at(a, lerp(1.522, hem(a), v), 0.012); }, 22, 12, SLATE, out, { ...plate, inset: 0.025 });
   // Two great pectoral slabs over it, chined at the prow, vents under each, a bolted yoke across the collar bones.
   for (const s of [1, -1]) {
-    slabOn(p, (a, y, l) => at(a * s, y, l), [5, 60], [1.452, 1.326], 0.029, SLATE, out, { thick: 0.018, bolts: true, cut: 0.1, nu: 8, nv: 4 });
-    const c = at(s * 33, 1.268, 0.013), n = out1(at, s * 33, 1.268);
-    p.vent(frame(c, n), 0.046, 0.019, 4, FRAME, VOID, EDGE, true);
+    slabOn(p, (a, y, l) => at(a * s, y - 0.03 * (1 - a / 60), l), [5, 62], [1.462, 1.336], 0.029, SLATE, out, { thick: 0.018, bolts: true, cut: 0.1, nu: 8, nv: 4 });
+    const c = at(s * 30, 1.262, 0.013), n = out1(at, s * 30, 1.262);
+    p.vent(frame(c, n), 0.036, 0.017, 4, FRAME, VOID, EDGE, true);
     p.bolt(at(s * 74, 1.3, 0.013), out1(at, s * 74, 1.3), 0.012, BRIGHT);
-    p.piston(at(s * 58, 1.244, 0.02), at(s * 68, 1.38, 0.02), 0.0105, FRAME, BRIGHT);
+    p.piston(at(s * 52, 1.236, 0.02), at(s * 68, 1.384, 0.02), 0.0105, FRAME, BRIGHT);
+    // The taper drawn in light, from under the arm in to the belly.
+    seam(p, at, [s * 68, 1.314], [s * 45, 1.272], 0.0145, 0.0026, 8);
+    seam(p, at, [s * 17, 1.224], [s * 5, 1.206], 0.0145, 0.0026, 5);
   }
   slabOn(p, at, [-40, 40], [1.508, 1.462], 0.029, DARK, out, { thick: 0.014, nu: 14, nv: 2 });
   for (const a of [-31, -16, 16, 31]) p.bolt(at(a, 1.485, 0.0295), out1(at, a, 1.485), 0.009, BRIGHT);
@@ -88,7 +94,7 @@ function backplate(p: Piece): void {
   const out: V3 = [0, 1.33, -2];
   const reach = (v: number) => lerp(54, 90, smooth(v / 0.42));
   const at: At = (a, y, l) => trunk(180 + a, y, l);
-  p.sheet((u, v) => at(lerp(1, -1, u) * reach(v), lerp(1.53, 1.2, v), 0.012), 20, 10, SLATE, out, { ...plate, inset: 0.025 });
+  p.sheet((u, v) => { const a = lerp(1, -1, u) * reach(v); return at(a, lerp(1.53, 1.186 + 0.07 * smooth(Math.abs(a) / 86), v), 0.012); }, 20, 10, SLATE, out, { ...plate, inset: 0.025 });
   // The power plant: a finned block with a stack either side, breathing.
   const g = frame([0, 1.375, -0.268], [0, 0.04, -1]);
   p.prism([[-0.09, -0.12], [0.09, -0.12], [0.118, -0.08], [0.118, 0.082], [0.082, 0.116], [-0.082, 0.116], [-0.118, 0.082], [-0.118, -0.08]], 0.09, 0.018, g, DARK, EDGE);
@@ -98,7 +104,7 @@ function backplate(p: Piece): void {
     const n = frame(place(g, [s * 0.112, 0.05, 0.014]), norm([s * 0.2, 0.9, -0.4]), [0, 0, 1]);
     p.lathe(n, [[0.027, -0.12], [0.032, -0.09], [0.032, 0.048], [0.039, 0.062], [0.039, 0.094], [0.03, 0.094], [0.027, 0.05]], 10, k => (k > 4 ? VOID : k > 2 ? EDGE : FRAME));
     for (let i = 0; i < 3; i++) p.tube(Array.from({ length: 13 }, (_, k) => place(n, [Math.cos((k / 12) * Math.PI * 2) * 0.034, Math.sin((k / 12) * Math.PI * 2) * 0.034, -0.07 + i * 0.036])), 0.0046, EDGE, 5);
-    p.hose([place(g, [s * 0.09, -0.08, 0.02]), [s * 0.19, 1.27, -0.262], [s * 0.235, 1.24, -0.18]], 0.0155, CABLE, 12);
+    p.hose([place(g, [s * 0.09, -0.08, 0.02]), [s * 0.165, 1.25, -0.25], [s * 0.196, 1.21, -0.15]], 0.0155, CABLE, 12);
     // The bridge over each shoulder to the breastplate.
     const path = curve([[s * 0.138, 1.5, -0.162], [s * 0.144, 1.572, -0.09], [s * 0.144, 1.594, 0], [s * 0.142, 1.568, 0.092], [s * 0.135, 1.504, 0.17]], 3);
     const m = path.length - 1;
@@ -113,52 +119,54 @@ function backplate(p: Piece): void {
 }
 
 function plackart(p: Piece): void {
-  // The belly: three heavy lapped bands that climb to a blunt point under the breast; plain bands behind.
-  const at: At = (a, y, l) => trunk(a, y, l, 0.044);
-  for (let k = 2; k >= 0; k--) {
-    const y1 = 1.236 - k * 0.064, y0 = y1 - 0.086;
-    p.sheet((u, v) => { const a = lerp(-94, 94, u); return at(a, lerp(y1 + (k === 0 ? 0.05 : 0.02) * Math.max(0, 1 - Math.abs(a) / 34), y0, v), 0.026 - k * 0.004 + v * 0.006); }, 24, 3, k === 1 ? DARK : SLATE, [0, 1.12, 2], { ...plate, inset: 0.05 });
-    p.sheet((u, v) => trunk(180 + lerp(94, -94, u), lerp(y1, y0, v), 0.022 - k * 0.003 + v * 0.005), 16, 2, k === 1 ? DARK : SLATE, [0, 1.12, -2], { ...plate, inset: 0.06 });
+  // The belly: four narrow lapped bands, each dipping to a point ahead, so every line on him runs in and down to the belt.
+  const at: At = (a, y, l) => trunk(a, y, l, 0.03);
+  const dip = (a: number) => 0.034 * Math.max(0, 1 - Math.abs(a) / 70);
+  for (let k = 3; k >= 0; k--) {
+    const y1 = 1.262 - k * 0.05, y0 = y1 - 0.07;
+    p.sheet((u, v) => { const a = lerp(-94, 94, u); return at(a, lerp(y1, y0, v) - dip(a), 0.019 - k * 0.002 + v * 0.005); }, 24, 3, k % 2 ? DARK : SLATE, [0, 1.12, 2], { ...plate, inset: 0.05 });
+    p.sheet((u, v) => trunk(180 + lerp(94, -94, u), lerp(y1, y0, v), 0.016 - k * 0.002 + v * 0.004), 16, 2, k % 2 ? DARK : SLATE, [0, 1.12, -2], { ...plate, inset: 0.06 });
   }
   for (const s of [1, -1]) {
-    seam(p, at, [s * 16, 1.132], [s * 62, 1.146], 0.0285);
-    for (const a of [40, 70]) p.bolt(at(s * a, 1.2, 0.0275), out1(at, s * a, 1.2), 0.0088, BRIGHT);
+    // The rams that carry his trunk, from the hip out to the ribs.
+    p.piston(at(s * 54, 1.06, 0.032), at(s * 72, 1.232, 0.022), 0.0125, FRAME, BRIGHT);
+    p.piston(trunk(180 - s * 48, 1.06, 0.03), trunk(180 - s * 62, 1.23, 0.022), 0.0125, FRAME, BRIGHT);
   }
   // The hip ring, and the lock on it.
-  p.tube(Array.from({ length: 41 }, (_, i) => trunk((i / 40) * 360, 1.036, 0.032, 0.026)), 0.022, FRAME, 4, 1.1, [0, 1, 0]);
-  const b = frame(trunk(0, 1.036, 0.058, 0.026), [0, 0, 1]);
-  p.prism([[-0.066, 0.016], [-0.044, 0.036], [0.044, 0.036], [0.066, 0.016], [0.046, -0.034], [-0.046, -0.034]], 0.03, 0.01, b, DARK, EDGE);
-  p.line([place(b, [-0.032, 0.004, 0.0152]), place(b, [0.032, 0.004, 0.0152])], () => b.z, 0.0036);
+  p.tube(Array.from({ length: 41 }, (_, i) => trunk((i / 40) * 360, 1.036, 0.026, 0.02)), 0.0175, FRAME, 4, 1.1, [0, 1, 0]);
+  const b = frame(trunk(0, 1.036, 0.05, 0.02), [0, 0, 1]);
+  p.prism([[-0.056, 0.022], [-0.036, 0.036], [0.036, 0.036], [0.056, 0.022], [0.026, -0.044], [-0.026, -0.044]], 0.03, 0.01, b, DARK, EDGE);
+  p.line([place(b, [-0.026, 0.008, 0.0152]), place(b, [0.026, 0.008, 0.0152])], () => b.z, 0.0036);
 }
 
 function faulds(p: Piece): void {
   for (let k = 2; k >= 0; k--) {
-    const y0 = 1.052 - k * 0.062, flare = k * 0.021;
+    const y0 = 1.05 - k * 0.05, flare = k * 0.011;
     for (const half of [0, 180]) {
       p.sheet((u, v) => {
         const a = half + lerp(-95, 95, u);
-        return add(trunk(a, 1.04, 0.024 + flare + v * 0.022, half ? 0 : 0.024), [0, lerp(y0, y0 - 0.08, v) - 1.04, 0]);
+        return add(trunk(a, 1.02, 0.018 + flare + v * 0.013, half ? 0 : 0.018), [0, lerp(y0, y0 - 0.066, v) - 1.02, 0]);
       }, 18, 2, k % 2 ? DARK : SLATE, half ? [0, 0.95, -2] : [0, 0.95, 2], { ...plate, thick: 0.012, inset: 0.07 });
     }
-    for (const a of [-70, -28, 28, 70, 112, 180, 248]) p.bolt(add(trunk(a, 1.04, 0.032 + flare, 0.02), [0, y0 - 1.066, 0]), [Math.sin(a * RAD), 0, Math.cos(a * RAD)], 0.0088, EDGE);
+    for (const a of [-70, 70, 180]) p.bolt(add(trunk(a, 1.02, 0.026 + flare, 0.014), [0, y0 - 1.04, 0]), [Math.sin(a * RAD), 0, Math.cos(a * RAD)], 0.0082, EDGE);
   }
-  // A blunt centre plate where cloth would once have hung.
-  const f = frame([0, 0.83, 0.262], [0, 0.12, 1]);
-  p.prism([[-0.055, 0.07], [0.055, 0.07], [0.062, 0.0], [0.04, -0.09], [-0.04, -0.09], [-0.062, 0.0]], 0.03, 0.01, f, DARK, EDGE);
-  for (const x of [-0.022, 0, 0.022]) p.line([place(f, [x, 0.036, 0.0152]), place(f, [x, -0.05, 0.0152])], () => f.z, 0.0021);
+  // A long centre plate, narrowing: it carries the taper on down past the belt.
+  const f = frame([0, 0.872, 0.214], [0, 0.12, 1]);
+  p.prism([[-0.05, 0.085], [0.05, 0.085], [0.054, 0.03], [0.026, -0.12], [-0.026, -0.12], [-0.054, 0.03]], 0.028, 0.01, f, DARK, EDGE);
+  for (const x of [-0.018, 0, 0.018]) p.line([place(f, [x, 0.044, 0.0142]), place(f, [x * 0.7, -0.08, 0.0142])], () => f.z, 0.0021);
 }
 
 function tasset(p: Piece, s: 1 | -1): void {
-  const f = frame([s * 0.162, 0.872, 0.16], [s * 0.46, 0.1, 0.88]);
+  const f = frame([s * 0.142, 0.9, 0.118], [s * 0.5, 0.06, 0.86]);
   const at: At = (x, v, l) => {
-    const w = track([[0, 0.1], [0.55, 0.12], [1, 0.082]], v);
-    return place(f, [x * w, 0.02 - v * 0.31, l + 0.05 * Math.min(1, (1 - Math.abs(x)) * 1.9) + v * 0.012]);
+    const w = track([[0, 0.088], [0.4, 0.1], [1, 0.06]], v);
+    return place(f, [x * w, 0.02 - v * 0.3, l + 0.042 * Math.min(1, (1 - Math.abs(x)) * 1.9) + v * 0.004]);
   };
   const out = place(f, [0, -0.1, 2]);
   p.sheet((u, v) => at(lerp(-1, 1, u), v, 0), 8, 7, SLATE, out, { ...plate, inset: 0.05 });
   slabOn(p, at, [-0.66, 0.66], [0.13, 0.64], 0.013, DARK, out, { thick: 0.013, bolts: true, nu: 6 });
   seam(p, at, [-0.42, 0.79], [0.42, 0.79], 0.001);
-  for (const x of [-0.5, 0.5]) p.box(frame(at(x, -0.02, 0.004), f.z), [0.017, 0.03, 0.01], 0.005, FRAME, EDGE);
+  for (const x of [-0.5, 0.5]) p.box(frame(at(x, -0.02, 0.004), f.z), [0.015, 0.026, 0.01], 0.005, FRAME, EDGE);
 }
 
 /** Down his arm, out from it, and forward. */
@@ -183,7 +191,7 @@ function pauldron(p: Piece, s: 1 | -1): void {
   const U = J[s > 0 ? B.upperArmL : B.upperArmR]!;
   const big = s > 0;
   // The line of the shoulder seen from the front, in straight runs from beside the neck to the arm; the plate arches over it.
-  const spine = ([[-0.112, 0.07], [-0.05, 0.142], [0.07, 0.142], [0.16, 0.07], [0.176, -0.05]] as V2[]).map(([x, y]): V3 => [s * x, y, 0]);
+  const spine = ([[-0.104, 0.074], [-0.046, 0.142], [0.09, 0.156], [0.182, 0.08], [0.192, -0.05]] as V2[]).map(([x, y]): V3 => [s * x, y, 0]);
   const n = spine.length - 1;
   const at: At = (x, v, l) => {
     const t = clamp01(v) * n, i = Math.min(n - 1, Math.floor(t));
@@ -269,8 +277,8 @@ function gauntlet(p: Piece, s: 1 | -1): void {
 function cuisse(p: Piece, s: 1 | -1): void {
   const x = J[B.thighL]![0] * s;
   const at: At = (a, v, l) => {
-    const r = (lerp(0.148, 0.118, smooth(v)) + l) * square(a);
-    return [x + Math.sin((a + s * 12) * RAD) * r, lerp(0.852, 0.545, v), Math.cos((a + s * 12) * RAD) * r + 0.004];
+    const r = (lerp(0.13, 0.11, smooth(v)) + l) * square(a);
+    return [x + Math.sin((a + s * 12) * RAD) * r, lerp(0.868, 0.545, v), Math.cos((a + s * 12) * RAD) * r + 0.004];
   };
   const out: V3 = [x + s * 0.3, 0.7, 1.5];
   p.sheet((u, v) => at(lerp(-140, 140, u), v, 0), 24, 7, SLATE, out, plate);
@@ -283,19 +291,19 @@ function poleyn(p: Piece, s: 1 | -1): void {
   const x = J[B.shinL]![0] * s, y = J[B.shinL]![1];
   const out: V3 = [x, y, 1.5];
   for (const [y0, y1] of [[0.108, 0.056], [-0.056, -0.108]] as const) {
-    p.sheet((u, v) => { const a = lerp(-104, 104, u), r = 0.121 * square(a); return [x + Math.sin(a * RAD) * r, y + 0.01 + lerp(y0, y1, v), Math.cos(a * RAD) * r + 0.004]; }, 14, 1, FRAME, out, { ...plate, thick: 0.01, inset: 0.09 });
+    p.sheet((u, v) => { const a = lerp(-104, 104, u), r = 0.112 * square(a); return [x + Math.sin(a * RAD) * r, y + 0.01 + lerp(y0, y1, v), Math.cos(a * RAD) * r + 0.004]; }, 14, 1, FRAME, out, { ...plate, thick: 0.01, inset: 0.09 });
   }
   // The cap: a chiselled block, not a cup.
   p.sheet((u, v) => {
     const a = lerp(-100, 100, u), e = lerp(1, -1, v), k = Math.max(0, 1 - Math.abs(a) / 62);
-    const r = (0.124 + 0.026 * k * (1 - e * e * 0.7)) * square(a);
+    const r = (0.115 + 0.026 * k * (1 - e * e * 0.7)) * square(a);
     return [x + Math.sin(a * RAD) * r * (1 - 0.1 * e * e), y + 0.014 + e * (0.082 + 0.024 * k), Math.cos(a * RAD) * r * (1 - 0.2 * e * e) + 0.008];
   }, 12, 5, SLATE, out, { ...plate, thick: 0.015, inset: 0.05 });
-  const f = frame([x, y + 0.014, 0.166], [0, 0, 1]);
+  const f = frame([x, y + 0.014, 0.157], [0, 0, 1]);
   p.prism([[-0.03, 0.034], [0.03, 0.034], [0.036, 0], [0.018, -0.038], [-0.018, -0.038], [-0.036, 0]], 0.016, 0.006, f, DARK, EDGE);
   p.line([place(f, [-0.016, 0.008, 0.0084]), place(f, [0.016, 0.008, 0.0084])], () => f.z, 0.003, 0);
-  rotor(p, [x + s * 0.13, y + 0.012, 0.006], [s, 0, 0], 0.07);
-  rotor(p, [x - s * 0.116, y + 0.012, 0.006], [-s, 0, 0], 0.046);
+  rotor(p, [x + s * 0.12, y + 0.012, 0.006], [s, 0, 0], 0.066);
+  rotor(p, [x - s * 0.106, y + 0.012, 0.006], [-s, 0, 0], 0.04);
 }
 
 function greave(p: Piece, s: 1 | -1): void {
@@ -336,8 +344,8 @@ function sabaton(p: Piece, s: 1 | -1): void {
 /** Round the helm: a blunt prow ahead, square at the temples. */
 const helmAt = (a: number, y: number, l: number): V3 => {
   const s = Math.sin(a * RAD), c = Math.cos(a * RAD);
-  const rx = track([[-0.075, 0.106], [-0.03, 0.128], [0.06, 0.134], [0.16, 0.13], [0.215, 0.112], [0.248, 0.076]], y);
-  const rz = track([[-0.075, 0.126], [-0.03, 0.15], [0.06, 0.156], [0.16, 0.152], [0.215, 0.13], [0.248, 0.088]], y);
+  const rx = track([[-0.075, 0.094], [-0.03, 0.115], [0.06, 0.123], [0.16, 0.119], [0.215, 0.102], [0.248, 0.07]], y);
+  const rz = track([[-0.075, 0.12], [-0.03, 0.142], [0.06, 0.148], [0.16, 0.144], [0.215, 0.124], [0.248, 0.084]], y);
   const q = Math.pow(Math.pow(Math.abs(s), 3.4) + Math.pow(Math.abs(c), 3.4), -1 / 3.4);
   const prow = c > 0 ? Math.max(0, 1 - Math.abs(a) / 42) * track([[-0.075, 0.044], [0.0, 0.05], [0.1, 0.034], [0.2, 0.014], [0.248, 0]], y) : 0;
   return H(s * q * (rx * 0.97 + l), y, c * q * (rz * 0.96 + l) + prow - 0.008);
@@ -367,7 +375,7 @@ function helm(p: Piece): void {
     p.bolt(helmAt(s * 80, 0.03, 0.0265), out1(at, s * 80, 0.03), 0.0062, BRIGHT);
     // Ear housings, with the hose that keeps him cool.
     rotor(p, helmAt(s * 100, 0.062, 0.01), [s, 0, -0.12], 0.044);
-    p.hose([helmAt(s * 120, 0.03, 0.012), H(s * 0.142, -0.05, -0.11), H(s * 0.12, -0.12, -0.13)], 0.0105, CABLE, 9);
+    p.hose([helmAt(s * 120, 0.03, 0.012), H(s * 0.132, -0.05, -0.105), H(s * 0.115, -0.13, -0.125)], 0.0105, CABLE, 9);
   }
   p.sheet((u, v) => helmAt(lerp(-6, 6, u), lerp(0.182, 0.1035, v), 0.0225), 3, 4, DARK, out, { ...plate, thick: 0.014, inset: 0.09 });
   p.sheet((u, v) => helmAt(lerp(-6, 6, u), lerp(0.076, -0.09, v), 0.0205), 3, 6, DARK, out, { ...plate, thick: 0.014, inset: 0.06 });
@@ -396,7 +404,7 @@ function bevor(p: Piece): void {
   const N = J[B.neck]!;
   const at: At = (a, v, l) => {
     const y = lerp(0.112 + 0.022 * Math.max(0, 1 - Math.abs(a) / 60), -0.062, v);
-    const r = (track([[0, 0.144], [0.45, 0.14], [1, 0.172]], v) + l) * square(a);
+    const r = (track([[0, 0.134], [0.45, 0.134], [1, 0.168]], v) + l) * square(a);
     return add(N, [Math.sin(a * RAD) * r, y, Math.cos(a * RAD) * (r + 0.012) + 0.05 * Math.max(0, 1 - Math.abs(a) / 40) - 0.004]);
   };
   p.sheet((u, v) => at(180 + lerp(-62, 62, u), lerp(0.3, 1, v), 0), 10, 4, DARK, add(N, [0, 0, -2]), plate);

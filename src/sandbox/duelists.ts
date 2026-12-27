@@ -109,7 +109,8 @@ export default async function duelists(params: URLSearchParams): Promise<void> {
       const anim = c.anim as unknown as HumanoidAnimator;
       if (clip && look) {
         target.set(Math.sin(c.root.rotation.y), 1.5, Math.cos(c.root.rotation.y)).multiplyScalar(3).add(c.root.position).setY(1.5);
-        anim.playMove(clip, { target, sword: clips!.swordOpts(look) });
+        anim.scriptPosture(clips!.FOOTING[look.id], 8);
+        anim.playMove(clip, { mix: 0.1, target, sword: clips!.swordOpts(look) });
       } else anim.endMove?.(0.1);
     }
   };
@@ -131,6 +132,7 @@ export default async function duelists(params: URLSearchParams): Promise<void> {
   if (paused) for (let i = 0; i < Math.round(Number(params.get('t')) * 60); i++) step(1 / 60);
   (window as unknown as Record<string, unknown>).__duel = {
     pause: () => { paused = true; }, play: () => { paused = false; }, step, view, clip: start, chars: live, THREE,
+    length: (name: string) => { const c = clips?.clipFor(bladeLook(live[0]!)!.id, name); return c ? c.keys[c.keys.length - 1]!.t : 0; },
     bone: (i: number) => live[0]!.bones[i]!.getWorldPosition(new THREE.Vector3()), B, isBladeId,
   };
 

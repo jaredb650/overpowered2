@@ -11,7 +11,8 @@ export const isBladeId = (id: string): id is BladeId => id === 'ot_retainer' || 
 /** Both bodies' proportions, as `archetypes.ts` has them and the armour is cut to. */
 export const BLADE_BODY = {
   ot_retainer: { scale: 1.07, bulk: 1.06, reach: 1.04 },
-  ot_incumbent: { scale: 1.2, bulk: 1.3, reach: 1.04 },
+  /** Wide at the shoulder and narrow at the hip: heavy, never fat. */
+  ot_incumbent: { scale: 1.2, bulk: 1.36, reach: 1.04, neck: 1.3, hips: 0.84 },
 } as const;
 
 /**
