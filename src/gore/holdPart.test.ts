@@ -67,6 +67,27 @@ describe('a torn-off arm in the hand', () => {
   });
 });
 
+describe('a head held still and then thrown', () => {
+  it('is never put to sleep in the hand: it flies when it is let go, however long it was held', () => {
+    const char = new TestDummy(humanoidRig('human'));
+    scene.add(char.root);
+    char.root.updateMatrixWorld(true);
+    const at = char.bones[B.neck]!.getWorldPosition(new THREE.Vector3());
+    const limb = gore.sever(char, 'head', { amount: 0, type: 'melee', point: at, dir: v(0, 1, 0), force: 10, source: 'execute_headRip' })!.limb!;
+    const hand = v(0.3, 1.5, 0.4);
+    for (let i = 0; i < 150; i++) {
+      expect(gore.holdPart(limb, hand)).toBe(true);
+      step();
+    }
+    expect(gore.holdPart(limb, null, v(3, 1, 0))).toBe(true);
+    const where = v(0, 0, 0);
+    for (let i = 0; i < 45; i++) step();
+    expect(gore.centerOf(limb, where)).toBe(true);
+    expect(where.x).toBeGreaterThan(0.9);
+    expect(where.y).toBeLessThan(1.2);
+  });
+});
+
 describe('backhand neck chop', () => {
   it('rolls the crown against the throw and carries a second jet on the cut', () => {
     const char = new TestDummy(humanoidRig('human'));

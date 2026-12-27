@@ -301,6 +301,8 @@ export interface MeleeHold {
   begin(): boolean | void;
   /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
   press?(): void;
+  /** The target in focus takes a held key (a grounded Elite): `CUFF_HOLD` seconds, the time the cuffs take. */
+  slow?(): boolean;
   /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */
   locked?(): boolean;
 }

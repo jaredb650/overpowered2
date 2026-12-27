@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { KickMove } from '../../../core/gameplay';
 import type { AiWorld } from '../../aiWorld';
+import { CUFF_HOLD } from '../capture';
 import type { Outpost } from '../index';
 import { Soldier } from '../soldier';
 import { Executions } from './index';
@@ -84,6 +85,20 @@ describe('F near an execution target (Unified Tap-F)', () => {
     expect(t.begin).toHaveBeenCalledTimes(1);
     expect(t.kicks).toEqual([]);
     expect(t.ring).not.toHaveBeenCalled();
+    r.weapons.meleeHold = null;
+  });
+  it('a grounded Elite takes a held key, as long as the cuffs take; let go early it is a kick', () => {
+    const t = setup(true);
+    r.weapons.meleeHold = { offer: () => true, begin: t.begin, slow: () => true };
+    hold(CUFF_HOLD - 0.1);
+    expect(t.begin).not.toHaveBeenCalled();
+    expect(t.kicks).toEqual(['kick']);
+    r.run(2);
+    t.kicks.length = 0;
+    hold(CUFF_HOLD + 0.1);
+    expect(t.begin).toHaveBeenCalledTimes(1);
+    expect(t.kicks).toEqual([]);
+    expect(t.ring).toHaveBeenLastCalledWith(1);
     r.weapons.meleeHold = null;
   });
 });

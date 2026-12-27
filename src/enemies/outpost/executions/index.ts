@@ -53,14 +53,14 @@ import {
 } from './instinct';
 import { InstinctVisuals } from './instinctVisuals';
 import { CREATURE_FIT, standIn, type ExecHost } from './creatures';
-import { allowedScenes, bodyOffered, pickScene } from './pick';
+import { allowedScenes, bodyOffered, isGrounded, pickScene } from './pick';
 import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, diveClear, roomBehind, roomClear, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
 import { bearing, fromApproach, strokeYaw } from './approach';
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import { armsFovNow, armsRestFov } from '../../../weapons/adsZoom';
-import { bodyTypeOf } from '../elite/plan';
+import { bodyTypeOf, isEliteId } from '../elite/plan';
 import {
   GLIDE, GLIDE_AIR, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
   victimPoint,
@@ -453,6 +453,7 @@ export class Executions {
     begin: (): boolean => this.begin(),
     press: (): void => this.press(),
     locked: (): boolean => this.locked(),
+    slow: (): boolean => this.slow(),
   };
 
   /** For katana Instinct mode: set on `ctx.weapons.instinctExec` at init. */
@@ -1021,6 +1022,13 @@ export class Executions {
     this.holdState = this.focusState;
   }
 
+  /** The man in focus is an Elite on the floor: the key is held for him, not tapped. */
+  private slow(): boolean {
+    const s = this.holdOn ?? this.focus;
+    const state = this.holdOn ? this.holdState : this.focusState;
+    return s !== null && state !== null && isEliteId(s.e.id) && isGrounded(BODY_OF[state]);
+  }
+
   /** The weapon takes no input while a scene runs. Normal input comes back at release; the grace after is damage only. */
   private locked(): boolean {
     return this.run !== null;
@@ -1034,12 +1042,15 @@ export class Executions {
       this.promptKey = key;
       this.promptText = `[${key}] Execute`;
       this.takedownPromptText = `Tap [${key}] to take down`;
+      this.holdPromptText = `Hold [${key}] to execute`;
     }
+    if (this.slow()) return this.holdPromptText;
     return this.focusState === 'takedown' ? this.takedownPromptText : this.promptText;
   }
   private promptKey = '';
   private promptText = '';
   private takedownPromptText = '';
+  private holdPromptText = '';
 
   private prompt(): void {
     const s = this.focus;
@@ -1425,7 +1436,7 @@ export class Executions {
       // His left arm is at the player's right hand.
       armR: !sev.has('armL') && !sev.has('forearmL'), armL: !sev.has('armR') && !sev.has('forearmR'),
       // An Elite is the shape of the man he is built on (outpost/elite): the scenes that care are about shape.
-      lane: this.hasLane, weapon: this.w.ctx.weapons.current, type: bodyTypeOf(s.e.id),
+      lane: this.hasLane, weapon: this.w.ctx.weapons.current, type: bodyTypeOf(s.e.id), elite: isEliteId(s.e.id),
       energy: this.energyOn(), armed: s.weapon === 'primary',
       bayonet: this.w.ctx.weapons.current === 'furrow' && this.w.ctx.weapons.fitted?.has('furrowBayonet'),
       // Face down on the floor, and the player in the cone behind him (the same cone a rear takedown is taken in).
@@ -1475,7 +1486,8 @@ export class Executions {
     const down = ctx.gore.downed?.(e.char) ?? null;
     // A downed physics ragdoll (`goreDown` / `e.downed` / `body === 'downed'`) stays lying naturally on the floor where
     // he fell — NEVER call `giveBack()`, NEVER snap upright or overwrite ragdoll pose/root.
-    const ragdoll = body === 'downed' || (down !== null && !down.led) || e.downed === true;
+    if (scene.grip) this.lay(e, down !== null && !down.led);
+    const ragdoll = scene.grip === true || body === 'downed' || (down !== null && !down.led) || e.downed === true;
     this.clearInstinct();
     this.clearPrompt();
     this.focus = null;
@@ -1579,6 +1591,16 @@ export class Executions {
     if (scene.air) this.fireCues(run);
   }
 
+  /** A `grip` scene's man is on his physics body from its first frame: one crawling, or half way up, goes limp where he is. */
+  private lay(e: Enemy, already: boolean): void {
+    const { gore } = this.w.ctx;
+    if (already) return;
+    e.char.anim.cancelGetUp?.();
+    e.rising = 0;
+    if (gore.downed?.(e.char)?.led) gore.giveBack?.(e.char);
+    if (gore.knockdown?.(e.char, { velocity: _a.set(0, 0, 0), impact: { dir: _b.set(0, -1, 0), strength: 0.1 }, lie: 99 })) e.downed = true;
+  }
+
   /** One frame of a scene, before the men are animated. */
   private step(run: Run, dt: number): void {
     const { ctx } = this.w;
@@ -1647,7 +1669,7 @@ export class Executions {
     }
 
     // The player: along the glide, the eye lowered by the framing and the camera keys, turned to aim at the point on him.
-    if (run.ragdoll && !run.killed && run.e.alive) this.keepReach(run);
+    if (run.ragdoll && !sc.grip && !run.killed && run.e.alive) this.keepReach(run);
     this.carryPoint(run, t, _a);
     p.carry(_a);
     run.carried.copy(_a);
@@ -1663,7 +1685,7 @@ export class Executions {
     // On a live physics ragdoll (e.g. stomp), a blast can throw the body out from under the boot before impact.
     // Revalidate ground contact, distance from the boot spot, and line of sight before firing impact cues or the kill:
     // if moved out of reach, cancel cleanly without killing or rewarding the victim.
-    if (!run.killed && run.ragdoll && run.e.alive && !this.groundContactValid(run)) {
+    if (!run.killed && run.ragdoll && !sc.grip && run.e.alive && !this.groundContactValid(run)) {
       this.victimUids.delete(run.e.uid);
       this.finish(run, true, false);
       return;
@@ -1722,7 +1744,8 @@ export class Executions {
     const eye = p.eye as THREE.Vector3;
     // The point on him the look goes to, found before the eye is placed. A scene's `follow` trails it after him (a low-pass:
     // his shaking and the jolt of a blow do not shake the camera); a key's `level` puts the eye at its height.
-    if (!run.killed) {
+    const watching = !run.killed || (sc.aimAfter === true && t < (sc.levelOutAt ?? sc.length));
+    if (watching) {
       victimPoint(run.char, fr.aim, undefined, _b);
       if (sc.follow && run.prev > 0) run.aimPoint.lerp(_b, 1 - Math.exp(-dt / sc.follow));
       else run.aimPoint.copy(_b);
@@ -1741,7 +1764,7 @@ export class Executions {
       eye.y = run.spot.y + landingEye(run.from.y - run.spot.y + 1.62, run.char.rig, t) - _cam.z;
     }
     let aimYaw: number, aimPitch: number;
-    if (!run.killed) {
+    if (watching) {
       _b.subVectors(run.aimPoint, eye);
       run.aimYaw = Math.atan2(-_b.x, -_b.z);
       run.aimPitch = Math.atan2(_b.y, Math.hypot(_b.x, _b.z));
@@ -2979,6 +3002,7 @@ class Api implements SceneApi {
   get enemy(): EnemyInstance { return this.r.e; }
   get char(): CharacterInstance { return this.r.char; }
   get body(): Body { return this.r.body; }
+  get stand(): { readonly spot: THREE.Vector3; readonly yaw: number } { return { spot: this.r.spot, yaw: this.r.spotYaw }; }
   get approach() { return this.r.scene.approach; }
   get lane(): THREE.Vector3 | null { return this.r.hasLane ? this.r.lane : null; }
   get limb(): CorpseHit | null { return this.r.limb; }

@@ -948,6 +948,21 @@ export interface HeadSplit {
   glow(k: number): void;
 }
 
+/** One bone of a ragdoll in somebody's hands (`GoreSystem.grapple`). World space. */
+export interface GrappleGoal {
+  bone: number;
+  /** Where the bone's joint should be, and the turn it should have. */
+  at?: THREE.Vector3;
+  turn?: THREE.Quaternion;
+  /** Per second: how quickly it closes on them; and the fastest it may go, m/s. */
+  rate: number;
+  max: number;
+  /** 0..1: how firmly it is held. 0 lets it be. */
+  hold: number;
+  /** A knock, m/s, added once this frame. */
+  add?: THREE.Vector3 | null;
+}
+
 export interface GoreSystem extends GameSystem {
   owns?(char: CharacterInstance): boolean;
   /** The map was put back: blood and loose pieces go, and each body and limb `place` has another spot for (the point under it) is laid there. */
@@ -1088,6 +1103,8 @@ export interface GoreSystem extends GameSystem {
    * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
    */
   holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
+  /** One frame of a whole ragdoll in somebody's hands, bone by bone (gore/index.ts `grapple`): the ground executions. */
+  grapple?(char: CharacterInstance, goals: readonly GrappleGoal[], dt: number): boolean;
   /** Late render correction for a loose piece held rigidly between both hands. */
   poseHeldPart?(hit: CorpseHit, at: THREE.Vector3, rotation: THREE.Quaternion): void;
   /**

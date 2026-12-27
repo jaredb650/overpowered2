@@ -1377,6 +1377,18 @@ const execSamples: SoundDef[] = [
   // volumeOverride 1.05 sets net sample gain to 1.90 (beside `stomp_impact`'s 2.0) for heavy low-end weight without sub clipping.
   // loud48: neck_snap 0.1764/0.1450 (rms 0.1078/0.0529), strain 0.2471 (rms 0.1166), rip 0.4581/0.4163 (rms 0.1389/0.1087),
   // head_pop 0.1875/0.2395 (rms 0.0760/0.1142).
+  // The grounded Elites' slow executions (scenes/elite.ts): made by gpt-6.3-astra with OpenAI Sound, 2026-12-27.
+  execPack('exec_elite_slam_a', ['exec_elite_slam_a.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.03 }, 0.95),
+  execPack('exec_elite_slam_b', ['exec_elite_slam_b.mp3'], 0.3, 'bone_crack', { priority: 9, pitchJitter: 0.03 }, 1),
+  execPack('exec_elite_burst', ['exec_elite_burst.mp3'], 0.3, 'head_pop', { priority: 9, pitchJitter: 0.01 }, 1.05),
+  execPack('exec_elite_press', ['exec_elite_press.mp3'], 0.3, 'bone_crack', { priority: 9, pitchJitter: 0.01 }, 0.95),
+  execPack('exec_elite_creak', ['exec_elite_creak.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),
+  execPack('exec_elite_grind', ['exec_elite_grind.mp3'], 0.3, 'gib_squelch', { priority: 8, pitchJitter: 0.03 }, 0.8),
+  execPack('exec_elite_drag', ['exec_elite_drag.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),
+  execPack('exec_elite_lift', ['exec_elite_lift.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.7),
+  execPack('exec_elite_tear', ['exec_elite_tear.mp3'], 0.3, 'limb_sever', { priority: 9, pitchJitter: 0.01 }, 0.95),
+  execPack('exec_elite_body', ['exec_elite_body.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.15),
+  execPack('exec_elite_drop', ['exec_elite_drop.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),
   execPack('exec_neck_snap', ['exec_neck_snap_1.mp3', 'exec_neck_snap_2.mp3'], 0.36, 'bone_crack', { priority: 9, pitchJitter: 0.03 }, 1.05),
   {
     ...shot('exec_corkscrew_crack', 'exec/exec_corkscrew_crack.wav', 'gore', 0.26, 0.0493, {

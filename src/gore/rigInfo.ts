@@ -109,7 +109,7 @@ function build(rig: RigDef): RigInfo {
     }
   }
 
-  const mass = HUMAN_MASS * (rig.height / HUMAN_HEIGHT) ** 3;
+  const mass = HUMAN_MASS * (rig.height / HUMAN_HEIGHT) ** 3 * (rig.heft ?? 1);
   return { rig, count: n, caps, capBone, capCount: c, children, severBone, reach, volume, axis, mass, bind };
 }
 

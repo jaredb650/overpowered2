@@ -5,6 +5,7 @@
  * Fire rate is a time accumulator: a shot's cooldown carries its remainder into the next one, so 20
  * rps is 20 rps at any frame rate rather than rounding up to whole frames.
  */
+import { CUFF_HOLD, holdFill } from '../enemies/outpost/capture';
 import type { Blow } from '../enemies/outpost/overtime/bosses/duel/numbers';
 import type { BlowMet } from './melee/bladeGuard';
 import * as THREE from 'three';
@@ -1616,6 +1617,11 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.sword.loading || this.sword.holdingLoadPreview) this.sword.cancel();
       if (this.kneeFlurry.active || this.kneeFlurry.prompting) this.kicker.abortKneeBeat();
       if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
+      return;
+    }
+
+    if (this.meleeHeldT >= 0) {
+      this.updateMeleeHold(dt);
       return;
     }
 
@@ -4672,9 +4678,35 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.bayonetUp) this.bayonet.cancel();
     // An execution target in focus: tapping F immediately starts the finisher (Doom-style).
     if (this.meleeHold && !this.cooking && this.meleeHold.offer()) {
+      // A grounded Elite takes a held key: `updateMeleeHold` starts it, or gives a tap back as a kick.
+      if (this.meleeHold.slow?.()) {
+        this.meleeHold.press?.();
+        this.meleeHeldT = 0;
+        return;
+      }
       if (this.meleeHold.begin() !== false) return;
     }
     this.startKick();
+  }
+
+  /** F held on a grounded Elite, with the capture's ring and the capture's time. */
+  private updateMeleeHold(dt: number): void {
+    const { input, hud } = this.ctx;
+    const hold = this.meleeHold;
+    if (!hold || this.cooking || !hold.offer()) {
+      this.meleeHeldT = -1;
+      return;
+    }
+    if (!input.isDown('melee')) {
+      this.meleeHeldT = -1;
+      this.startKick();
+      return;
+    }
+    this.meleeHeldT += dt;
+    hud.hold?.(holdFill(this.meleeHeldT));
+    if (this.meleeHeldT < CUFF_HOLD) return;
+    hold.begin();
+    this.meleeHeldT = -1;
   }
 
   quickMelee(): void {

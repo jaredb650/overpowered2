@@ -2819,3 +2819,25 @@ To look: `/?sandbox=hound&exec=houndJawRip` (`&view=side`, `&hud`, `&manual`), t
 same one every time. `tools/scripts/hound-film.mjs` films them frame by frame and logs the speeds, which `hound-plot.py` draws: a
 good blow is a slow load, a spike, a dead stop, then the hips late. `hound-down.mjs` films a knockdown and the get-up, `hound-live.mjs` plays all four
 in the real first Sump level with a real F.
+
+## Grounded Elites (`scenes/elite.ts`, 2026-12-27, first draft)
+
+An Elite Troop on the floor (ragdoll, crawling or on all fours) no longer takes a stomp or any other finisher: **hold F** for
+`CUFF_HOLD` (0.4 s, the capture's own time and ring), whatever is in hand. A tap is a kick. Standing Elites are unchanged. One
+who loses his nerve while lying there is still finished on the floor.
+
+| Scene | Length, kill | What happens |
+|---|---|---|
+| `eliteSmash` | 4.86 s, 4.0 | Head driven into the floor four times (1.12, 1.98, 2.86, 4.0): helmet and cheek, jaw hanging, eyes out, skull broken open |
+| `elitePress` | 5.1 s, 3.72 | Two stomps that do nothing (0.68, 1.36), then his arm hauled up against a slow sideways boot, eight cracks, the pop, the twist |
+| `eliteHeadRip` | 4.86 s, 2.05 | Boot on his shoulders, head hauled back, the neck opens at 2.05, strings and spine draw out until 3.2, held up, tossed at 4.2 |
+| `eliteSlam` | 3.9 s, 2.52 | Bear hug, slow lift, slammed on his face: chest plates and chest burst, belly opened, face gone |
+
+- `ExecScene.grip`: the scene has his live ragdoll in its hands (`GoreSystem.grapple`: bones driven to places by velocity, the rest
+  follows by its joints). Up to `MAX_LENGTH_GRIP` (5.6 s). `aimAfter` keeps the look on him after the kill.
+- Hands are placed on his real bones every frame (`Hold.palm`), so they follow whatever physics does.
+- **Heads that hung in the air:** a piece held still counted as at rest after 0.45 s, was frozen and laid away in mid-air, and the
+  throw never reached it. `LooseLimb.heldUntil` keeps a held or just thrown piece awake (all executions).
+- Elites are heavier: `RigDef.heft` 2 (light ones 1.5, Brute and Bulwark 2.3), `EnemyDef.mass` 0.45 or 0.2, reaction profile
+  `PLATED`; one in good order takes the first plain kick on his feet.
+- Look at them: `/?sandbox=executions&type=elite_trooper&exec=eliteSmash&state=downed`; sheets: `tools/scripts/elite-ground-sheet.sh`.

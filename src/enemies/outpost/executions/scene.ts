@@ -29,7 +29,10 @@ export const FURROW_IDS = [
 
 export const FOURS_IDS = ['foursFace', 'foursStock', 'foursPistol', 'katanaFours', 'claymoreFours', 'furrowFours'] as const;
 
-export type ExecId = 'fingerGun' | 'handshake' | 'pullStart' | 'backhand' | 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+/** The slow ones on a grounded Elite Troop (scenes/elite.ts): F is held for them. */
+export const ELITE_GROUND_IDS = ['eliteSmash', 'elitePress', 'eliteHeadRip', 'eliteSlam'] as const;
+
+export type ExecId = typeof ELITE_GROUND_IDS[number] | 'fingerGun' | 'handshake' | 'pullStart' | 'backhand' | 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -48,7 +51,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownBack', 'takedownSlit', 'takedownBrute',
-  ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown', 'backhand', 'fingerGun', 'handshake', 'pullStart',
+  ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown', 'backhand', 'fingerGun', 'handshake', 'pullStart', ...ELITE_GROUND_IDS,
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
@@ -243,6 +246,8 @@ export interface PickFacts {
   readonly behind?: boolean;
   /** Both his legs are whole, hip to foot. Optional as `energy`; the core always sets it. */
   readonly legs?: boolean;
+  /** An Elite Troop: on the floor he only allows the `grip` scenes. */
+  readonly elite?: boolean;
   /** Tacker uses its two-hand pose with the stock upgrade. */
   readonly tackerStock?: boolean;
 }
@@ -305,6 +310,14 @@ export interface ExecScene {
   blade?: boolean;
   /** A bare-hand scene of several blows, or with a long aftermath (the head chop): up to MAX_LENGTH_LONG. */
   long?: boolean;
+  /**
+   * The scene has a downed man's ragdoll in its hands (`GoreSystem.grapple`) and moves him itself, off the floor and back: he is
+   * made a ragdoll if he is not one yet, and is never let go of for being lifted. For Elites on the floor; F is held to start it.
+   * Up to MAX_LENGTH_GRIP.
+   */
+  grip?: boolean;
+  /** The look stays on him after the kill too, until `levelOutAt`: it is worth seeing. */
+  aimAfter?: boolean;
   /** Carry the player down onto the target from a real dive. Framing distance is the camera lean. */
   air?: boolean;
   /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
@@ -371,9 +384,11 @@ export interface ExecScene {
 export interface SceneApi {
   readonly approach?: import('./approach').Approach;
   readonly ctx: Ctx; readonly enemy: EnemyInstance; readonly char: CharacterInstance; readonly body: Body;
+  /** Where the player stands for the scene, and the way they face there. */
+  readonly stand?: { readonly spot: THREE.Vector3; readonly yaw: number };
   point(p: VictimPoint, out: THREE.Vector3): THREE.Vector3;             // world
   toView(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;      // world to view space (the inverse of rig.toWorld)
-  hand(side: 'L' | 'R'): { position: THREE.Vector3; quaternion: THREE.Quaternion; anchorSleeve?: boolean; shoulderOffset?: THREE.Vector3; forearm?: THREE.Vector3 };  // this frame's target, view space: writable
+  hand(side: 'L' | 'R'): { position: THREE.Vector3; quaternion: THREE.Quaternion; relief?: number; anchorSleeve?: boolean; shoulderOffset?: THREE.Vector3; forearm?: THREE.Vector3 };  // this frame's target, view space: writable
   prop(id: PropId): Model;                                              // its parts and sockets (slide, muzzle, blade)
   killNow(spec?: KillSpec): void;                                       // the one kill, through the damage model
   explode(at: THREE.Vector3, radius: number, damage: number): void;     // source execute_<id>, never hurts the player
@@ -462,8 +477,10 @@ export const MAX_LENGTH = 1.6;
 export const MAX_LENGTH_BLADE = 2.1;
 /** The longest a `long` scene holds the player (owner, 2026-12-05: up to 2.4 s if its three blows need it). */
 export const MAX_LENGTH_LONG = 2.4;
+/** The longest a `grip` scene holds the player (owner, 2026-12-27: these may be slow, Elites are small bosses). */
+export const MAX_LENGTH_GRIP = 5.6;
 /** The longest a scene may run: its own limit. */
-export const maxLength = (s: Pick<ExecScene, 'blade' | 'long'>): number => (s.long ? MAX_LENGTH_LONG : s.blade ? MAX_LENGTH_BLADE : MAX_LENGTH);
+export const maxLength = (s: Pick<ExecScene, 'blade' | 'long' | 'grip'>): number => (s.grip ? MAX_LENGTH_GRIP : s.long ? MAX_LENGTH_LONG : s.blade ? MAX_LENGTH_BLADE : MAX_LENGTH);
 /** Default field of view of a scene, and the range a scene may pick in. */
 export const SCENE_FOV = 70;
 export const FOV_RANGE: readonly [number, number] = [60, 80];
@@ -489,6 +506,8 @@ export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]
 };
 /** A `behind` scene stands back at his feet: his position is near his chest, and his legs lie more than a metre behind it. */
 export const FRAMING_RANGE_BEHIND: { dist: readonly [number, number]; drop: readonly [number, number] } = { dist: [1.2, 1.9], drop: [0, 0.95] };
+/** A `grip` scene kneels over him. */
+export const FRAMING_RANGE_GRIP: { dist: readonly [number, number]; drop: readonly [number, number] } = { dist: [0.2, 0.75], drop: [0, 1] };
 /** Most extra slice planes a kill may carry. */
 export const MAX_MORE = 3;
 /**
@@ -916,7 +935,7 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
     }
   };
   planes(s.kill);
-  if (s.ground && !s.bodies.every(b => b === 'floor' || b === 'downed')) out.push(`${s.id}: ground on a body that is not lying down`);
+  if (s.ground && !s.bodies.every(b => b === 'floor' || b === 'downed' || (s.grip && b === 'fours'))) out.push(`${s.id}: ground on a body that is not lying down`);
   if (s.behind && !s.bodies.every(b => b === 'floor')) out.push(`${s.id}: behind on a body that is not lying face down`);
   if (!(s.drawAt < s.length)) out.push(`${s.id}: drawAt ${s.drawAt} not before length ${s.length}`);
   if (!(s.killAt >= 0 && s.killAt <= s.length + (s.tail ?? 0))) out.push(`${s.id}: killAt ${s.killAt} outside the scene`);
@@ -941,7 +960,7 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   for (const b of s.bodies) {
     const f = s.framing[b];
     if (!f) { out.push(`${s.id}: body ${b} has no framing`); continue; }
-    const r = s.behind ? FRAMING_RANGE_BEHIND : (s.blade ? FRAMING_RANGE_BLADE : FRAMING_RANGE)[b];
+    const r = s.grip ? FRAMING_RANGE_GRIP : s.behind ? FRAMING_RANGE_BEHIND : (s.blade ? FRAMING_RANGE_BLADE : FRAMING_RANGE)[b];
     if (f.dist < r.dist[0] - 1e-6 || f.dist > r.dist[1] + 1e-6) out.push(`${s.id}: ${b} dist ${f.dist} outside ${r.dist.join('..')}`);
     if (f.drop < r.drop[0] - 1e-6 || f.drop > r.drop[1] + 1e-6) out.push(`${s.id}: ${b} drop ${f.drop} outside ${r.drop.join('..')}`);
   }
