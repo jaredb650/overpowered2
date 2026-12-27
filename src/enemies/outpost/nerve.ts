@@ -67,7 +67,7 @@ export const NERVE = {
   healed: { own: 22, near: 13, range: 16, dread: 6, him: 30 },
 } as const;
 
-/** How much of the Dread a man shrugs off, 0 to 0.8 (`dreadOn`). */
+/** How much of the Dread a man shrugs off, 0 to 0.75 (`dreadOn`). */
 export interface GritFacts {
   /** Seconds since he walked in. */
   here: number;
@@ -76,11 +76,11 @@ export interface GritFacts {
   company: number;
   steadied: boolean;
 }
-const FRESH_FULL = 25;
-const FRESH_GONE = 70;
+const FRESH_FULL = 16;
+const FRESH_GONE = 48;
 export function grit(f: GritFacts): number {
   const fresh = 1 - clamp((f.here - FRESH_FULL) / (FRESH_GONE - FRESH_FULL));
-  return clamp(fresh * 0.6 + (f.leaderNear ? 0.12 : 0) + Math.min(f.company, 2) * 0.07 + (f.steadied ? 0.35 : 0), 0, 0.8);
+  return clamp(fresh * 0.5 + (f.leaderNear ? 0.06 : 0) + Math.min(f.company, 2) * 0.04 + (f.steadied ? 0.4 : 0), 0, 0.75);
 }
 
 type What = 'curled' | 'knees' | 'runner' | 'stray';
@@ -379,7 +379,7 @@ export class Nerve {
     if (j.stage === 'up') {
       if (t < clipSeconds('haulUp') - 0.1) return;
       if (j.what === 'knees' || o.intel.exposed(b.position.x, b.position.z)) {
-        if (o.routeToShelter(s, to, NERVE.haul)) {
+        if (o.routeToShelter(s, to, NERVE.haul, true)) {
           j.stage = 'haul';
           j.at = now;
           pose(e, 'haul');

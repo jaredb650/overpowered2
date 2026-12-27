@@ -104,8 +104,8 @@ export const RAPID_SECONDS = 7;
 export const RAPID_SHARE = 0.6;
 
 /** Morale back per second when nothing bad has happened for RECOVER_AFTER seconds. */
-const RECOVER_RATE = 2.3;
-export const RECOVER_AFTER = 4;
+const RECOVER_RATE = 1.9;
+export const RECOVER_AFTER = 4.5;
 /** With a living leader in voice range. */
 const LEADER_BONUS = 1.5;
 /** For each steady friend within a few metres, up to two of them, and behind something. */
@@ -117,10 +117,10 @@ export const recoverRate = (leaderNear: boolean, company = 0, sheltered = false)
 
 /**
  * How much of a fright gets through to a man still taking in the last few (`numb`, what they came to, wearing off by a third every
- * couple of seconds): all of it on a man who has seen nothing yet, half on one who has just watched three friends die.
+ * couple of seconds): all of it on a man who has seen nothing yet, two thirds on one who has just watched three friends die.
  */
 export const NUMB_FADE = 5;
-export const throughNumb = (numb: number): number => 1 / (1 + Math.max(0, numb) / 60);
+export const throughNumb = (numb: number): number => 1 / (1 + Math.max(0, numb) / 95);
 
 /** Morale never climbs back past this. A man who has seen what the player does stays changed for as long as Dread is up. */
 export const moraleCeiling = (base: number, dread: number): number => base - dread * 0.32;

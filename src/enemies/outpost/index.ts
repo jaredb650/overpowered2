@@ -65,6 +65,7 @@ import { grit, NERVE, Nerve } from './nerve';
 import { LastMen } from './lastMen';
 import { Moments } from './moments';
 import { BadGround } from './plays';
+import { Company } from './company';
 import { FireDrill } from './fireDrill';
 import { burnWatchScale, FIRE, fireSightFear, Hoses, isDetermined, KEEP, keepOut, sightLoss } from './fireFear';
 import { personalityOf } from './chatter/personality';
@@ -253,6 +254,8 @@ export class Outpost {
   readonly lastMen = new LastMen(this);
   /** What one man does on his own account: ducking your aim, throwing a table over, taking up a dead man's gun (moments.ts). */
   readonly moments = new Moments(this);
+  /** Squads that fight as one, up to round 10 (company.ts). */
+  readonly company = new Company(this);
   /** Ground men have just died on (plays.ts): the routes go round it. */
   readonly badGround = new BadGround();
 
@@ -528,18 +531,17 @@ export class Outpost {
     this.moments.init();
     events.on('perk:start', p => {
       this.spike(p.id);
-      if (this.overtimeActive && p.id.toLowerCase().includes('sonar')) this.platoon.onSonarPing(this.w.player.position);
+      if (p.id.toLowerCase().includes('sonar')) this.pinged(this.w.player.position);
     });
     events.on('callin:used', c => {
       this.spike(c.id);
-      if (this.overtimeActive && c.id.toLowerCase().includes('sonar')) this.platoon.onSonarPing(this.w.player.position);
+      if (c.id.toLowerCase().includes('sonar')) this.pinged(this.w.player.position);
     });
     events.on('callin:teammate', c => this.spike(c.id));
     // A bayonet's stab or charge is not a shot: it wakes no camp (weapons/bayonet.ts).
     events.on('weapon:fired', f => { if (!bladeNotShot(f)) this.onFired(f.weapon, f.origin, (f as { suppressed?: boolean }).suppressed); });
     (events as unknown as DynamicEventBus).on('sonar:ping', ev => {
-      if (!this.overtimeActive) return;
-      this.platoon.onSonarPing(ev.position ?? ev.point ?? this.w.player.position);
+      this.pinged(ev.position ?? ev.point ?? this.w.player.position);
     });
     (events as unknown as DynamicEventBus).on('weapon:impact', ev => {
       if (!this.stealthMode) return;
@@ -589,6 +591,13 @@ export class Outpost {
   /** The player's motion as the men read it: of whichever player the reader is after. */
   get track(): TargetTrack {
     return this.mindOf(this.subject()).track;
+  }
+
+  /** His sonar has just shown him where they are. */
+  private pinged(at: THREE.Vector3): void {
+    if (this.guest()) return;
+    if (this.overtimeActive) this.platoon.onSonarPing(at);
+    else this.company.onSonar(at);
   }
 
   /** Down behind what he has, now (moments.ts). */
@@ -693,6 +702,7 @@ export class Outpost {
     this.nerve.reset();
     this.lastMen.reset();
     this.moments.reset();
+    this.company.reset();
     this.badGround.reset();
     this.platoon.reset();
     this.elite.reset();
@@ -1090,6 +1100,7 @@ export class Outpost {
       this.nerve.update(now);
       this.lastMen.update(now);
       this.moments.update(now);
+      this.company.update(now);
     }
     if (now >= this.crossfireAt) this.spreadSectors(now);
     if (now >= this.noiseAt) this.listenToFeet(now);
@@ -1520,10 +1531,10 @@ export class Outpost {
     return best !== null && this.routeTo(s, best);
   }
 
-  /** The nearest hidden spot, if the casualty needs moving at all. */
-  routeToShelter(s: Soldier, patient: Soldier, reach: number): boolean {
+  /** The nearest hidden spot, if the casualty needs moving at all. `always`: he is moved unless he is behind something already. */
+  routeToShelter(s: Soldier, patient: Soldier, reach: number, always = false): boolean {
     const p = patient.e.position;
-    if (this.intel.at < 0 || !this.intel.exposed(p.x, p.z)) return false;
+    if (this.intel.at < 0 || (!this.intel.exposed(p.x, p.z) && !(always && patient.e.hasLos))) return false;
     let best: CoverSpot | null = null;
     let bestD = reach * reach;
     for (const spot of this.cover.spots) {
@@ -1809,6 +1820,7 @@ export class Outpost {
   /** A 20 round-a-second gun is one noise, not twenty. */
   private onFired(weapon: WeaponId, origin: THREE.Vector3, suppressedFlag?: boolean): void {
     if (this.overtimeActive) this.platoon.onPlayerFired(weapon);
+    else this.company.onFired(weapon);
     if (this.w.now < this.shotHeardAt) return;
     this.shotHeardAt = this.w.now + NOISE_TICK;
     const suppressed = suppressedFlag !== undefined ? suppressedFlag : isWeaponSuppressed(weapon, this.w.ctx.weapons?.fitted);
@@ -2159,6 +2171,8 @@ export class Outpost {
       }
     }
     const q = best ?? s.squad;
+    // Never on two rolls at once: a runaway knocked down and patched up was put back on his old one.
+    s.squad.leave(s);
     q.join(s);
     s.e.squad = q;
     if (this.squads.indexOf(q) < 0) this.squads.push(q);
@@ -2315,6 +2329,7 @@ export class Outpost {
       return;
     }
     if (this.overtimeActive && !this.guest()) this.platoon.onEnemyDamage(s, k.damage);
+    else if (!this.guest()) this.company.onDamage(s, k.damage);
     const { dread, w } = this;
     if (this.stealthMode && !k.damage.vaporize) {
       this.stealth.registerCorpse(k.enemy.position, snapDead(s));
@@ -2415,6 +2430,7 @@ export class Outpost {
     this.weaponsTeam.onHit(s, res.killed);
     if (res.killed) return;
     if (this.overtimeActive) this.platoon.onEnemyDamage(s, d);
+    else this.company.onDamage(s, d);
     const { w } = this;
     const e = s.e;
     s.alertUntil = w.now + 6;
@@ -2483,8 +2499,10 @@ export class Outpost {
     } else {
       s.rescuer = null;
       s.crawling = false;
-      if (s.squad.members.indexOf(s) < 0) s.squad.join(s);
-      if (this.squads.indexOf(s.squad) < 0) this.squads.push(s.squad);
+      if (s.fate === 'none') {
+        if (s.squad.members.indexOf(s) < 0) s.squad.join(s);
+        if (this.squads.indexOf(s.squad) < 0) this.squads.push(s.squad);
+      }
     }
     body.thinkAt = 0;
     body.behaviourUntil = 0;

@@ -10,6 +10,7 @@ export async function census(argv: string[]): Promise<void> {
   const map = arg('map', 'killhouse') as any, bot = arg('bot', 'strafe') as any, seed = Number(arg('seed', '1'));
   const from = Number(arg('from', '1')), to = Number(arg('to', '10')), duration = Number(arg('duration', '900')), out = arg('out', '');
   const cont = arg('cont', '1') === '1';
+  const floorDread = Number(arg('dread', '0'));
   const inc = (o: Record<string, number>, k: string, n = 1) => { o[k] = (o[k] ?? 0) + n; };
   const r: any = {
     map, bot, seed, from, to, events: {}, drills: {}, drillStarts: {}, goalTime: {}, modeTime: {}, squadTime: 0,
@@ -151,6 +152,8 @@ export async function census(argv: string[]): Promise<void> {
   const dreadSum = { n: 0, sum: 0, freshShaken: 0, fresh: 0, dealt: 0 };
   let tailAt = -1, tailWave = -1;
   const born = new Map<any, number>();
+  const minutes: any[] = [];
+  let minuteAt = 60;
   const tick1 = (globalThis as any).__census.tick;
   (globalThis as any).__census.tick = (dt: number, t: number) => {
     tick1(dt, t);
@@ -158,6 +161,14 @@ export async function census(argv: string[]): Promise<void> {
     if (waves.wave !== tailWave) { tailWave = waves.wave; tailAt = -1; }
     if (waves.phase === 'clearing' && o.hostile <= 3 && o.hostile > 0 && tailAt < 0) tailAt = now;
     if (waves.phase === 'intermission' && tailAt >= 0) { tails.push({ w: tailWave, s: +(now - tailAt).toFixed(1) }); tailAt = -1; }
+    if (now >= minuteAt) {
+      minuteAt += 60;
+      minutes.push({ t: Math.round(now), w: waves.wave, ph: waves.phase, hostile: o.hostile, plan: o.company?.plan?.kind ?? null, seen: +(now - o.intel.seenAt).toFixed(0), p: [S.player.position.x, S.player.position.y, S.player.position.z].map((v: number) => +v.toFixed(0)),
+        squads: o.squads.map((q: any) => `${q.name}${q.directed ? '*' : ''} n${q.fighters()}/${q.members.length} ${q.goal}/${q.drill ?? '-'} part:${q.part?.role ?? '-'} known${(now - q.knownAt).toFixed(0)} seen${(now - q.seenAt).toFixed(0)}`),
+        men: o.soldiers.map((s: any) => `${s.squad.name}${s.seat} ${s.role} ${s.e.behaviour?.name} ${s.task}${s.hasOrder ? '+o' : ''} ${s.fate !== 'none' ? s.fate + ':' + s.corner : s.downed ? 'DOWN' : s.state} d${s.e.dist.toFixed(0)}${s.spot ? ' spot' : ''}${s.silent ? ' silent' : ''}${s.lastMan ? ' last' : ''} @${s.e.position.x.toFixed(0)},${s.e.position.y.toFixed(0)},${s.e.position.z.toFixed(0)}`) });
+    }
+    // --dread 60: a player on a rampage, which the scripted ones never are.
+    if (floorDread > 0 && waves.phase !== 'intermission') o.dread.value = Math.max(o.dread.value, floorDread);
     if (f % 30) return;
     dreadSum.n++; dreadSum.sum += o.dread.value;
     for (const s of o.soldiers) {
@@ -176,6 +187,8 @@ export async function census(argv: string[]): Promise<void> {
   r.coverSpots = o.cover.spots.length;
   // Soldier AI 2 (absent on an older build): what men did for each other, how waves ended, what a man did on his own account.
   r.ai2 = { nerve: o.nerve && { ...o.nerve.stats }, last: o.lastMen && { ...o.lastMen.stats }, moments: o.moments && { ...o.moments.stats }, company: o.company && { ...o.company.stats } };
+  // Who was left standing about, and at what, every minute: a fight that has stopped shows here first.
+  r.minutes = minutes;
   r.tails = tails;
   r.dread = dreadSum;
   { let low = 0, tall = 0, over = 0, thin = 0; const bits = (m: number) => { let n = 0; for (; m; m &= m - 1) n++; return n; };

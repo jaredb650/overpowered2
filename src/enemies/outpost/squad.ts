@@ -42,6 +42,7 @@ import { AGAIN_AFTER } from './chatter/memory';
 import { VOICE_COUNT } from './chatter/voices';
 import { PlayBook, RISKY } from './plays';
 import { knows } from './wits';
+import type { Part } from './company';
 
 export type SquadMode = 'advance' | 'engage' | 'stack' | 'fallback' | 'regroup' | 'rush' | 'flush' | 'cutoff' | 'ambush';
 
@@ -159,6 +160,8 @@ const LAST_SEEN_FIRE = 3;
 /** Metres above the threat that count as a commanding position, and how far a gunner will go to find one. */
 const HIGH_GROUND = 2.5;
 const CLIMB_REACH = 24;
+/** Seconds without sight of anything before a gun comes down off its tower. */
+const HEIGHT_PATIENCE = 14;
 /** Seconds since anyone saw it that covering fire stops being covering anything. */
 const COVER_FIRE_STALE = 7;
 /** How wide and how fast a gun works its lane when it cannot see. */
@@ -279,9 +282,18 @@ export class OutpostSquad implements Squad {
   /** The last few of a wave: the ground they are making their stand on, and until when they stay on it (lastMen.ts). */
   private readonly standAt = new THREE.Vector3();
   private standUntil = 0;
-  /** Another squad asked for help there (`company.ts`). */
+  /** Another squad asked for help there, until when it is on its way, and when it may next ask for some itself (`company.ts`). */
   readonly helpAt = new THREE.Vector3();
   helpUntil = 0;
+  helpAsked = 0;
+  /** Its share of a plan made with other squads (`company.ts`), and when it starts on it. */
+  part: Part | null = null;
+  private partFrom = 0;
+  private partAt = 0;
+  /** Pulling back to be followed. */
+  feinting = false;
+  /** Scratch for a way somebody is thinking of sending it. */
+  readonly way = new Route();
   private readonly axis = new Route();
   private readonly rally = new THREE.Vector3();
   private bounds = 0;
@@ -571,6 +583,233 @@ export class OutpostSquad implements Squad {
       else this.outpost.order(s, at, null, 2, i++ * 0.2, 1, 3);
     }
     this.thinkAt = this.outpost.w.now + 1.5;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Its share of something bigger (company.ts)
+  // -------------------------------------------------------------------------------------------
+
+  /** Making its stand, or out hunting after one. */
+  get standing(): boolean {
+    return this.standUntil > 0 || this.restlessUntil === Infinity;
+  }
+
+  /** Somebody in charge, and nerve enough to be given something to do. */
+  get steadyEnough(): boolean {
+    return this.leader !== null && this.leader.state !== 'panicked' && this.outpost.w.now >= this.stunnedUntil && this.goal !== 'survive' && this.goal !== 'recover' && !this.pullOut;
+  }
+
+  /** It has lost men just now, or most of it, and is still in it. */
+  beaten(now: number): boolean {
+    return (this.inContact || now - this.lossAt < 12) && ((this.fightLosses >= 2 && now - this.lossAt < 20) || this.fighters() * 2 <= this.strength);
+  }
+
+  middle(out: THREE.Vector3): boolean {
+    return this.centroid(out) > 0;
+  }
+
+  wayTo(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    return this.outpost.routes.find(from, to, this.way, this.outpost.intel);
+  }
+
+  wayComesNear(p: THREE.Vector3, metres: number): boolean {
+    for (let i = 0; i < this.way.count; i++) if (Math.hypot(this.way.x[i]! - p.x, this.way.z[i]! - p.z) < metres) return true;
+    return false;
+  }
+
+  takePart(from: number): void {
+    this.partFrom = from;
+    this.partAt = 0;
+    this.thinkAt = Math.min(this.thinkAt, from);
+    if (this.part?.role !== 'pin' && this.drill) this.leaveDrill();
+    this.planLength = 0;
+    if (this.part?.role === 'pin') {
+      this.ordered = 'firefight';
+      this.orderedUntil = this.part.until;
+      this.restlessUntil = 0;
+    }
+  }
+
+  endPart(now: number): void {
+    const { part } = this;
+    this.part = null;
+    if (!part) return;
+    if (part.role === 'pin') this.orderedUntil = 0;
+    if (part.role === 'seal') for (const s of this.members) s.hasWatch = false;
+    this.thinkAt = Math.min(this.thinkAt, now + 0.15);
+    this.planLength = 0;
+  }
+
+  /** The others are going in: guns off him, for as long as that takes. */
+  shiftFire(now: number): void {
+    this.coverFireUntil = 0;
+    this.orderedUntil = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.task !== 'hold' || !s.spot) continue;
+      s.nextPeekAt = Math.max(s.nextPeekAt, now + rand(2.2, 3.4));
+      s.peekUntil = Math.min(s.peekUntil, now + 0.3);
+    }
+  }
+
+  /** Off to help. It goes as if it had seen him itself. */
+  comeTo(q: OutpostSquad, at: THREE.Vector3, now: number): void {
+    this.helpAt.copy(at);
+    this.helpUntil = now + 24;
+    this.adopt(q.threat, now);
+    if (this.goal === 'waylay' && !this.lying) {
+      this.quietOff();
+      this.goal = 'destroy';
+    }
+    this.planLength = 0;
+    this.thinkAt = now + 0.6;
+  }
+
+  /** Back they go, a shade too easily. False when there is no ground to do it on. */
+  feint(): boolean {
+    const lead = this.leader;
+    if (!lead?.fighting || this.goal !== 'destroy' || this.outpost.w.now < this.fallbackReadyAt || !this.outpost.pullBackGround(lead, this.threat, this.rally)) return false;
+    this.pullOut = this.feinting = true;
+    this.thinkAt = Math.min(this.thinkAt, this.outpost.w.now + 0.2);
+    return true;
+  }
+
+  get canStorm(): boolean {
+    return this.hasAnyGrenade();
+  }
+
+  /** In through the door with the room behind it, grenade first. */
+  storm(now: number): void {
+    const ex = this.part?.exits[0];
+    this.endPart(now);
+    if (!ex) return;
+    this.door = ex.door;
+    this.doorInto = (this.threat.x - ex.door.x) * ex.door.dx + (this.threat.z - ex.door.z) * ex.door.dz >= 0 ? 1 : -1;
+    this.stackReadyAt = 0;
+    this.goal = 'destroy';
+    this.plan[0] = actionIndex('breach');
+    this.plan[1] = actionIndex('rush');
+    this.planLength = 2;
+    this.planStep = 0;
+    this.planAt = now;
+    this.enter('breach', now);
+  }
+
+  /** Something through the door for him to think about, from whoever has a line on him or his doorway. */
+  lobIn(now: number): boolean {
+    const ex = this.part?.exits[0];
+    if (!ex) return false;
+    const direct = this.thrower('frag') ?? this.thrower('flash');
+    const s = direct ?? this.members.find(m => m.fighting && !m.throwKind && m.e.maim.arms > 0 && (m.grenades > 0 || m.flashes > 0) && m.task === 'hold'
+      && Math.hypot(m.e.position.x - ex.door.x, m.e.position.z - ex.door.z) < 16) ?? null;
+    if (!s) return false;
+    s.throwKind = s.grenades > 0 ? 'frag' : 'flash';
+    if (direct) s.throwAt.copy(this.threat);
+    else s.throwAt.set(ex.door.x - ex.outX * 3.2, this.threat.y - 0.8, ex.door.z - ex.outZ * 3.2);
+    this.grenadeReadyAt = now + GRENADE_COOLDOWN;
+    this.outpost.comms.say('flushing', s);
+    return true;
+  }
+
+  /** Whoever is behind something he shoots through finds something he does not. */
+  leaveThin(now: number): void {
+    for (const s of this.members) {
+      if (!s.fighting || !s.spot || s.elite || s.role === 'shield' || !this.outpost.cover.isCoverThinFrom(s.spot, this.threat)) continue;
+      s.leaveCover();
+      this.thinkAt = Math.min(this.thinkAt, now + 0.2);
+    }
+  }
+
+  /** Its part in a joint plan, if it has one that is not the ordinary run of drills. True while it is at it. */
+  private playPart(now: number): boolean {
+    const { part, outpost: o } = this;
+    if (!part || part.role === 'pin') return false;
+    if (now >= part.until || this.pullOut || (this.leader === null)) {
+      o.company?.leave(this);
+      return false;
+    }
+    if (now < this.partFrom) return true;
+    return part.role === 'round' ? this.goRound(part, now) : this.sealExits(part, now);
+  }
+
+  /** The whole squad, out of his sight, to ground he is not looking at. */
+  private goRound(part: Part, now: number): boolean {
+    const { outpost: o } = this;
+    this.mode = 'engage';
+    const aim = part.at.distanceToSquared(this.threat) > REAIM_METRES ** 2;
+    if (this.partAt === 0 || (aim && now - this.partAt > REAIM_SECONDS)) {
+      part.at.copy(this.threat);
+      this.partAt = now;
+      let sent = 0;
+      for (const s of this.members) {
+        if (!s.fighting || s.patient || s.errand) continue;
+        const range = lerp(s.def.near, s.def.far, 0.25);
+        _anchor.set(this.threat.x + Math.sin(part.sector) * range, s.e.position.y, this.threat.z + Math.cos(part.sector) * range);
+        if (!o.w.ctx.world.nav.nearest(_anchor, 7, _anchor)) continue;
+        const spot = s.role === 'shield' ? null : this.seek(s, 10, s.def.near * 0.6, s.def.far, part.sector, false);
+        if (spot && spot !== s.spot) this.send(s, spot, 2, sent++ * ORDER_STAGGER);
+        else o.order(s, _anchor, null, 2, sent++ * ORDER_STAGGER);
+      }
+      if (sent === 0) {
+        o.company.leave(this);
+        return false;
+      }
+      if (knows(this, 'prep') && this.leader) this.screen(this.leader, now);
+      return true;
+    }
+    let there = 0;
+    let all = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.patient) continue;
+      all++;
+      const off = Math.abs(wrapAngle(Math.atan2(s.e.position.x - this.threat.x, s.e.position.z - this.threat.z) - part.sector));
+      if (off < 0.75 && (s.task === 'hold' || s.sees)) there++;
+    }
+    if (all > 0 && there * 2 >= all) {
+      part.ready = true;
+      this.opening(OPENING_SECONDS);
+      return false;
+    }
+    // Everybody stopped, and not where they were going: it did not come off.
+    if (!this.teamBusy() && now - this.partAt > 3) {
+      o.company.leave(this);
+      return false;
+    }
+    return true;
+  }
+
+  /** A gun on every way out, from behind something, and nobody goes in. */
+  private sealExits(part: Part, now: number): boolean {
+    const { outpost: o } = this;
+    this.mode = 'engage';
+    this.coverFireUntil = 0;
+    if (now - this.partAt < 1.6) return true;
+    this.partAt = now;
+    let i = 0;
+    let set = 0;
+    for (const s of this.members) {
+      if (!s.fighting) continue;
+      const ex = part.exits[i++ % part.exits.length]!;
+      s.watch.set(ex.door.x, ex.outsidePoint.y + 1.2, ex.door.z);
+      s.hasWatch = true;
+      if (s.hasOrder || s.task !== 'hold' || s.patient || s.errand) continue;
+      const mine = s.spot !== null && (ex.blockSpots.includes(s.spot) || Math.hypot(s.e.position.x - ex.door.x, s.e.position.z - ex.door.z) < 13);
+      if (mine) {
+        set++;
+        s.alertUntil = Math.max(s.alertUntil, now + 3);
+        continue;
+      }
+      let spot: CoverSpot | null = null;
+      for (const c of ex.blockSpots) {
+        if (c.claimedBy !== 0 && c.claimedBy !== s.e.uid) continue;
+        if (Math.hypot(c.position.x - ex.door.x, c.position.z - ex.door.z) < 3.4) continue;
+        spot = c;
+        break;
+      }
+      if (spot) this.send(s, spot, 2, i * 0.12);
+      else if (s.e.position.distanceToSquared(ex.outsidePoint) > 30) o.order(s, ex.outsidePoint, null, 2, i * 0.12);
+    }
+    if (set * 3 >= this.fighters() * 2) part.ready = true;
+    return true;
   }
 
   /** On the ground they picked, and not going anywhere for now. */
@@ -977,7 +1216,7 @@ export class OutpostSquad implements Squad {
   /** Sonar counter: men holding cover shift 6-10 m laterally after a ping so the scan goes stale. */
   onSonarShift(at: THREE.Vector3, now: number): void {
     const { outpost: o } = this;
-    if (!o.overtimeActive || this.directed || this.drill === 'breach' || this.drill === 'lieInWait') return;
+    if (this.directed || this.drill === 'breach' || this.drill === 'lieInWait') return;
     let moved = 0;
     for (const s of this.members) {
       if (!s.fighting || s.task !== 'hold' || s.hasOrder || s.role === 'shield') continue;
@@ -1003,7 +1242,7 @@ export class OutpostSquad implements Squad {
     const now = o.w.now;
     this.thinkAt = now + rand(0.4, 0.6);
     if (this.directed || now < this.stunnedUntil || this.knownAt < 0 || this.fighters() === 0) return;
-    if (this.standFast(now)) return;
+    if (this.standFast(now) || this.playPart(now)) return;
     let orderActivated = false;
     if (o.overtimeActive && this.pendingPlatoonOrder && now >= this.pendingPlatoonOrder.movesAt) {
       const ord = this.pendingPlatoonOrder;
@@ -1100,7 +1339,10 @@ export class OutpostSquad implements Squad {
       if (!(facts & FORMED)) return 'recover';
       this.safe = this.formed = false;
       this.fightLosses = 0;
+      const feint = this.feinting;
+      this.feinting = false;
       if (this.outpost.overtimeActive) return 'destroy';
+      if (feint) return this.startWaylay(now);
       return Math.random() < AMBUSH_AFTER_RETREAT && this.ambushDoor(this.rally) ? this.startWaylay(now) : 'destroy';
     }
     if (now >= this.fallbackReadyAt && (this.pullOut || this.shouldFallBack())) {
@@ -1443,6 +1685,16 @@ export class OutpostSquad implements Squad {
     q.height = s.def.base ? 1 : 0;
     q.avoidThin = false;
     q.threatEye = undefined;
+    const company = this.outpost.company;
+    if (company?.on && knows(this, 'habits')) {
+      // What they have learned about him, one habit at a time.
+      if (company.habits.has('wallShooting')) {
+        q.avoidThin = true;
+        q.radius = Math.max(q.radius, 18);
+      }
+      if (company.habits.has('explosives')) q.spacing = Math.max(q.spacing, 4.2);
+      if (company.habits.has('rangeClose')) q.near = Math.max(q.near, Math.min(14, s.def.far * 0.6));
+    }
     if (this.outpost.overtimeActive) {
       q.threatEye = this.outpost.w.player.eye;
       const habits = this.outpost.platoon.habits;
@@ -1663,6 +1915,10 @@ export class OutpostSquad implements Squad {
       _p.z += (this.trail.z / speed) * LEAD_THE_TRAIL;
       if (!o.w.ctx.world.nav.nearest(_p, 5, _p)) _p.copy(this.threat);
     }
+    // From where a man of theirs is standing. The middle of a squad can be inside a wall, or half way between two floors, and a way from
+    // there leads nowhere: two men on different storeys looked for a man on a third for ten minutes.
+    const guide = this.guide();
+    if (guide) _c.copy(guide.e.position);
     if (!o.routes.find(_c, _p, this.axis)) return FAILED;
     const left = this.axis.length;
     this.filing = left > BOUND_RANGE;
@@ -1715,9 +1971,16 @@ export class OutpostSquad implements Squad {
     return this.withinReach(s, spot.position) && Math.abs(axis.y[axis.count - 1]! - spot.position.y) < 1;
   }
 
-  /** On height with a gun: he has what he came for, and nobody walks him down off it to go looking. */
+  /** On height with a gun: he has what he came for, and nobody walks him down off it to go looking, while there is something to see from it. */
   private holdsHeight(s: Soldier): boolean {
-    return s.def.base && s.e.position.y - this.threat.y >= HIGH_GROUND;
+    return s.def.base && s.e.position.y - this.threat.y >= HIGH_GROUND && this.outpost.w.now - this.seenAt < HEIGHT_PATIENCE;
+  }
+
+  /** Whoever the rest go by: the leader if he can walk, else the first man who can. */
+  private guide(): Soldier | null {
+    if (this.leader?.fighting && !this.holdsHeight(this.leader)) return this.leader;
+    for (const m of this.members) if (m.fighting && !this.holdsHeight(m)) return m;
+    return null;
   }
 
   private stepBaseOfFire(now: number): StepResult {
@@ -1991,7 +2254,9 @@ export class OutpostSquad implements Squad {
   private stepFirefight(now: number): StepResult {
     const { outpost: o } = this;
     this.coverFireUntil = now + 3;
-    if (!this.inContact && now - this.seenAt > CONTACT_MEMORY + 2.2) return DONE;
+    // Keeping his head down for somebody else: until they are there, sight of him or not.
+    if (this.part?.role === 'pin') this.stepUntil = Math.max(this.stepUntil, this.part.until);
+    else if (!this.inContact && now - this.seenAt > CONTACT_MEMORY + 2.2) return DONE;
     if (now >= this.stepUntil) {
       this.restlessUntil = now + RESTLESS;
       return DONE;
@@ -2190,6 +2455,11 @@ export class OutpostSquad implements Squad {
         ? (closestDoorDist <= 7.5 ? 1 : Math.min(2, this.fighters()))
         : Math.min(3, this.fighters());
       if (ready < needReady && now < this.stepUntil) return GOING;
+      // Trained men do not go through a door with nothing going through it first.
+      if (!o.overtimeActive && knows(this, 'prep') && !this.hasAnyGrenade()) {
+        this.stackReadyAt = now + STACK_COOLDOWN;
+        return FAILED;
+      }
       if (o.overtimeActive) {
         if (closestDoorDist > 9.5) {
           // Timed out before reaching the doorway; abort cleanly instead of throwing from across the map.
@@ -2481,7 +2751,7 @@ export class OutpostSquad implements Squad {
     this.stepUntil = now + STEP_TIMEOUT;
     // On a mark with no door, the men cover the way the threat will come.
     if (door) this.watch.set(door.x, _c.y + 1, door.z);
-    else if (this.lying && o.routes.find(_c, this.threat, this.axis)) {
+    else if (o.routes.find(_c, this.threat, this.axis)) {
       this.axis.pointAt(AMBUSH_FAR * 0.7, this.watch);
       this.watch.y += 1;
     } else this.watch.copy(this.threat);
@@ -2677,7 +2947,7 @@ export class OutpostSquad implements Squad {
     this.stage = this.peelers.length;
     this.stepUntil = now + PULL_SECONDS;
     this.coverFireUntil = now + COVER_FIRE_SECONDS;
-    o.comms.say(this.stage > 1 && this.fightLosses > 0 ? 'pullBack' : 'fallback', lead);
+    o.comms.say(this.stage > 1 && (this.fightLosses > 0 || this.feinting) ? 'pullBack' : 'fallback', lead);
     o.nerve?.gesture(lead, 'beckon', now);
     this.screen(lead, now);
   }
@@ -2715,6 +2985,11 @@ export class OutpostSquad implements Squad {
       if (!s.fighting || s.squad !== this || o.nerve?.busy(s)) continue;
       _anchor.copy(this.rally);
       const spot = s.role === 'shield' ? null : this.seek(s, 9, 0, 90, NaN, false);
+      // The last man out of a feint makes sure he is seen going.
+      if (this.feinting && this.peelers.length === 0 && s.spot && s.task === 'hold') {
+        o.comms.say('baitRun', s, null, { noQueue: true });
+        s.nextPeekAt = now;
+      }
       s.cancelOrder();
       // A man on his way to a casualty turns round; one with his hands on him already brings him along as best he can.
       const urgent = s.patient && s.aidStage === 'reach' ? 2 : 1;
@@ -2874,6 +3149,7 @@ export class OutpostSquad implements Squad {
 
   /** Returns false if `spot` is inside the player's occupied indoor room while staying outside. */
   private overtimeSpotAllowed(spot: CoverSpot): boolean {
+    if (!this.outpost.overtimeActive) return true;
     const ord = this.activePlatoonOrder;
     const stayOutside = ord ? ord.stayOutside : !this.breachEntryOpen;
     if (!stayOutside) return true;

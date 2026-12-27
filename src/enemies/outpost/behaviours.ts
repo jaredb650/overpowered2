@@ -414,6 +414,7 @@ const hold: Behaviour = {
     }
     if (s.foe?.alive && !s.blind) s.aim.copy(s.foe.center);
     else if (s.sees && !s.blind) s.aim.copy(w.player.chest);
+    else if (s.hasWatch && q.part?.role === 'seal') s.aim.copy(s.watch);
     else q.fireOnLane(s, s.aim, now);
     s.suppressing = q.firesBlind(now) || (now < s.attention.coverUntil && q.inContact);
     const o = w.enemies.outpost;

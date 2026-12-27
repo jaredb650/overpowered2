@@ -29,7 +29,7 @@ export type GroupEnd = 'stand' | 'giveUp' | 'scatter';
 export type LoneEnd = 'charge' | 'radio' | 'fightOn' | 'run';
 
 /** Out of a hundred. The two together come to a runaway to hunt in about one wave in five. */
-export const GROUP_ODDS: Readonly<Record<GroupEnd, number>> = { stand: 64, giveUp: 16, scatter: 20 };
+export const GROUP_ODDS: Readonly<Record<GroupEnd, number>> = { stand: 62, giveUp: 20, scatter: 18 };
 /** After a stand: he was never going to run. */
 export const LONE_AFTER_STAND: Readonly<Record<LoneEnd, number>> = { charge: 56, radio: 34, fightOn: 10, run: 0 };
 export const LONE_ODDS: Readonly<Record<LoneEnd, number>> = { charge: 40, radio: 38, fightOn: 0, run: 22 };
