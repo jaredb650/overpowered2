@@ -11,6 +11,8 @@ import type { Commander } from './index';
 /** Spots tried per request. Each costs a ray at most. */
 const TRIES = 36;
 const EYE = 1.6;
+/** Places tried for open ground on a map with roofs. */
+const GROUND_TRIES = 8;
 
 const _eye = new THREE.Vector3();
 const _to = new THREE.Vector3();
@@ -137,9 +139,14 @@ export class Posts {
   openGround(seat: number, out: THREE.Vector3): boolean {
     const { w } = this.c;
     const p = w.player.position;
-    const a = rand(0, TAU);
-    _d.set(p.x + Math.sin(a) * 24 + (seat - 1) * 2.4, 0.2, p.z + Math.cos(a) * 24);
-    return w.ctx.world.nav.nearest(_d, 9, out);
+    // One look on a map with no roofs, where every place will do.
+    for (let i = 0; i < GROUND_TRIES; i++) {
+      const a = rand(0, TAU);
+      _d.set(p.x + Math.sin(a) * 24 + (seat - 1) * 2.4, 0.2, p.z + Math.cos(a) * 24);
+      const found = w.ctx.world.nav.nearest(_d, 9, out);
+      if (!this.c.roofed || (found && this.c.open(out))) return found;
+    }
+    return false;
   }
 
   /** Floor under a door's centre. */

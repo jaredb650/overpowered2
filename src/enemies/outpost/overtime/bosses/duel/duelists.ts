@@ -30,6 +30,7 @@ import type { Outpost } from '../../../index';
 import { Route, RouteFinder, type NavGrid } from '../../../routes';
 import type { OvertimeHooks } from '../../loop';
 import { swapEnemyArchetype } from '../../models';
+import { Climb } from '../../climb';
 import type { OvertimeRound } from '../../plan';
 import { Fencer, SPECIAL, type Line, type Orders, type Sense, type Swing } from './brain';
 import { clipFor, FOOTING, swordOpts } from './clips';
@@ -198,6 +199,8 @@ export class Duel implements Orders, BossController, Bladework {
   private flickAt = -9;
   private stuckFor = 0;
   private readonly way = new Route();
+  /** The Office's stairs, when the player is on another floor and out of sight. */
+  private readonly climb = new Climb(() => this.m.routes());
   private readonly waypoint = new THREE.Vector3();
   private readonly goal = new THREE.Vector3();
   private readonly planned = new THREE.Vector3(1e6, 0, 0);
@@ -329,6 +332,9 @@ export class Duel implements Orders, BossController, Bladework {
       return;
     }
     const { walk } = f;
+    if (walk.run && (!s.sees || this.climb.on)) {
+      if (this.climb.lead(e, w, sheet.pace.run)) return;
+    } else this.climb.stop(e);
     if (walk.run && (!s.sees || !s.open || s.dist > 11)) {
       e.weave = 0;
       const planned = this.route(e, w);
