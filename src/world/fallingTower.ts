@@ -302,6 +302,7 @@ export class FallingTower {
     while (this.emptied < this.storeys.length) { this.clock = Infinity; this.empty(); }
     this.clock = 10;
     this.velocity.copy(this.way).setY(-1.5);
+    this.host.ctx.fx?.collapse?.(_v.copy(this.hinge).addScaledVector(this.way, -this.half.x * 0.5), 1, _w.copy(this.way).multiplyScalar(4), true);
     this.host.ctx.audio?.play?.('concrete_destroyed', { position: this.hinge, volume: 1.2, pitch: 0.6 });
     this.shake(0.5, 110);
   }
@@ -357,12 +358,8 @@ export class FallingTower {
     frame.hurt(middle, REACH + 1.5, 70);
     for (const side of [-0.6, 0, 0.6]) this.crushes.push(middle.clone().addScaledVector(this.axis, side * REACH));
     const fall = clamp(-speed.y / 16, 0.5, 1.4);
-    // A column standing over it, and the front that rolls out from under it (FramedBuilding.cloud).
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7 + noise(seed, i) * 0.4) * 6.283, r = 1 + noise(seed, i + 40) * 8;
-      _v.set(middle.x + Math.cos(a) * r, middle.y + 1.5 + noise(seed, i + 50) * (4 + fall * 5), middle.z + Math.sin(a) * r);
-      ctx.fx?.smoke?.(_v, i % 3 ? 0xa79e90 : 0x857d72, 6 + fall * 3 + noise(seed, i + 65) * 3, 5 + noise(seed, i + 60) * 4);
-    }
+    // The dust it throws up, going on the way it fell, and what goes on rolling out from under it (FramedBuilding.cloud).
+    ctx.fx?.collapse?.(middle, fall, _w.copy(speed).setY(0).clampLength(0, 14));
     frame.cloud(middle, seed);
     ctx.fx?.dust?.(middle, UP, 6);
     ctx.fx?.sparks?.(middle, UP, 16, 0xaadcff);

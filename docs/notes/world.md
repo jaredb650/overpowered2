@@ -980,7 +980,8 @@ lie there solid (a "wreck") until a blast close by breaks them up.
 supports, or so many off one side that the weight above lies outside what is left (0.21 of its width), gives way, and **everything above it goes**: from the
 street up, whichever storey was cut. About 20 rockets into one floor do it. Those storeys are lifted out of the map as they are, with what stood in them;
 they lean with the groans of the frame while the windows burst from the foot up, the foot is crushed, and they fall, bending at each floor. Each
-storey that meets something bursts there into its own columns, floors, cladding, glass and paper, and breaks what it hit. What is below the cut stands.
+storey that meets something bursts there into its own columns, floors, cladding, glass and paper, breaks what it hit, and throws up a bank of dust
+(`fx.collapse`). What is below the cut stands.
 Debris is drawn from meshes of at most 65,536 points each (`FULL` in `structuralSkin.ts`): one mesh that doubled cost 40 to 60 ms the frame it grew. In the
 film of it (day and night, headless, 1440x900) the median frame is 8 ms, the 99th percentile 30, and the worst one, the first rocket, 90.
 

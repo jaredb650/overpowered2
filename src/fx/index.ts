@@ -45,6 +45,7 @@ import { bulletHalves } from './recipes/halves';
 import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
 import { kilnHose, kilnPatch, kilnSplash } from './recipes/kilnFuel';
+import { collapse } from './recipes/collapse';
 import { fireGlow, fireSpit, flameLick, smokeWisp } from './recipes/fire';
 import { ashFlakes } from './recipes/ash';
 import { boneFlecks } from './recipes/bone';
@@ -315,6 +316,10 @@ class Fx implements FxSystem {
 
   smoke(position: THREE.Vector3, color?: THREE.ColorRepresentation, size?: number, seconds?: number): void {
     misc.smokePuff(this.core, position, color, size, seconds);
+  }
+
+  collapse(position: THREE.Vector3, weight?: number, way?: THREE.Vector3, air?: boolean): void {
+    collapse(this.core, position, weight, way, air);
   }
 
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void {

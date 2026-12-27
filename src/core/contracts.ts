@@ -1371,6 +1371,8 @@ export interface FxSystem extends GameSystem {
   dragonBreath?(position: THREE.Vector3, dir: THREE.Vector3): void;
   sparks(position: THREE.Vector3, dir: THREE.Vector3, count: number, color?: THREE.ColorRepresentation): void;
   smoke(position: THREE.Vector3, color?: THREE.ColorRepresentation, size?: number, seconds?: number): void;
+  /** The dust of a storey of a tall building landing here. `weight` about 0.5 to 1.5; `way` how it was moving, metres a second. `air`: not on a floor. */
+  collapse?(position: THREE.Vector3, weight?: number, way?: THREE.Vector3, air?: boolean): void;
 
   /** Pressurised directional blood jet. */
   bloodJet(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;

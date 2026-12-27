@@ -415,6 +415,13 @@ it; the worst frame of any run was 15.5 ms against 21.8. That is inside the spre
 `tools/scripts/heavy-missile.mjs` takes the motion sheets and videos (cockpit, chase, side, in flight).
 `tools/scripts/coop-heavy-missile.mjs` proves a teammate's missile and blast.
 
+## A falling storey (2026-12-27)
+
+`fx.collapse(at, weight, way, air)` (`recipes/collapse.ts`) is the dust of one storey of the Office's tower as it lands: 16 puffs that roll out low from under
+it, 14 that stand up over it, 5 that hang for up to 11 s, going on the way it fell. `air` leaves the front out, for the storey crushed half way up.
+It is booked in `core.heavySmoke`, the missile's own ring. In the shared one the panes, chips and paper of the same landing pushed it out within a second, and a
+fifty-metre tower came down with no dust at all. Nine storeys book about 350 of the ring's 2000. The colours are near grey: brown glowed at night.
+
 ## Craters (2026-12-02)
 
 Every blast leaves a mark sized to it, on the surface it struck, drawn from a texture atlas of pictures generated with

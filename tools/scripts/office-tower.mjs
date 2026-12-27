@@ -125,7 +125,7 @@ function install(opts) {
       only('forward'); yield* until(() => p.z > -11.8, 2); lookAt(-24, T(opts.level) + 1.2, -9, 0.6); yield* wait(1.3); only(); yield* wait(0.8);
     },
     *fall() {
-      if (opts.from === 'roof') place(46, 8.8, 14, 1.15, 0.3); else if (opts.from === 'near') place(20, 8.8, 14, 0.95, 0.5); else place(4, 0, 50, 0.3, 0.42);
+      if (opts.from === 'roof') place(46, 8.8, 14, 1.15, 0.3); else if (opts.from === 'near') place(16, 8.8, 13, 1.02, 0.42); else place(4, 0, 50, 0.3, 0.42);
       yield* wait(0.8);
       const D = world.objects.destruction, frame = D.getCluster('office').frame, lv = T(opts.level) + 1.6;
       for (let i = 0; i < 60 && !frame.toppled; i++) {
