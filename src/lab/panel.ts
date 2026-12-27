@@ -720,7 +720,7 @@ export class LabPanel {
 
     // The regular troops' subtypes, and what a trooper of each rank looks like
     const kinds = this.subSection(body, 'Troop Variants', String(SPECIAL_IDS.length));
-    for (const [family, base] of [['Troopers', 'trooper'], ['Shotgunners', 'gunner'], ['Brutes', 'brute'], ['Rocketeers', 'rocketeer']] as const) {
+    for (const [family, base] of [['Troopers', 'trooper'], ['Shotgunners', 'gunner'], ['Brutes', 'brute'], ['Rocketeers', 'rocketeer'], ['Snipers', 'sniper']] as const) {
       kinds.body.appendChild(el('div', 'lab-subhead', family));
       const row = el('div', 'lab-grid wide');
       for (const id of SPECIAL_IDS) {

@@ -445,12 +445,13 @@ export class Commander {
     if (isGuest(this.w.ctx)) return;
     if (this.has('helmets')) this.heavyHelmet(s);
     // Rank has to read at 30 m, and all a man has at 30 m is a silhouette. A visor is a man to take seriously.
-    else if (s.rank === 'elite') this.props.fit(s.e.char, 'visor');
+    // Not over a subtype's own mask or helmet: that says who he is already.
+    else if (s.rank === 'elite' && !s.variant) this.props.fit(s.e.char, 'visor');
     if (!unitOf(s)) this.traps.arm(s);
   }
 
   private heavyHelmet(s: Soldier): void {
-    if (this.thicken(s)) this.props.fit(s.e.char, 'visor');
+    if (this.thicken(s) && !s.variant) this.props.fit(s.e.char, 'visor');
   }
 
   /** His helmet becomes the heavy one: three times the plate, and a size up. False if he has none. */

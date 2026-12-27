@@ -13,8 +13,8 @@ import { cbox, ngon, prism } from './parts/elite';
 import { cloth, darkSteel, glow, hexc, leather, paintedMetal, rubber, steel } from './parts/materials';
 import { brute, gunner, rocketeer, trooper } from './archetypes/soldiers';
 import {
-  apronChest, apronHips, bombPlate, bombShoulder, bombSuit, bombThigh, beltBox, beltsWorn, blastVest, drumChest, drumShoulder, flashRig, heavyChest, heavyForearm, heavyShin, heavyShoulder,
-  heavyThigh, medicArm, medicHips, medicPack, PAINT, shellBelt, shellRack, smokeRack, vetChest, vetHips, wornOn,
+  apronChest, apronHips, bigRounds, heavySniperBody, recoilPlate, recoilShoulder, bombPlate, bombShoulder, bombSuit, bombThigh, beltBox, beltsWorn, blastVest, drumChest, drumShoulder, flashRig, heavyChest, heavyForearm, heavyShin, heavyShoulder,
+  heavyThigh, medicArm, medicHips, medicPack, PAINT, shellBelt, shellRack, smokeRack, SPOT, spotterBody, spotterChest, spotterPack, spotterShoulder, vetChest, vetHips, wornOn,
 } from './archetypes/variants';
 
 const sock = (pos: V3): Socket => ({ bone: 0, pos, rot: [0, 0, 0, 1] });
@@ -116,6 +116,104 @@ const heavyRifle: PropDef = {
     m.add(side([[-0.31, 0.096], [-0.335, 0.094], [-0.349, -0.046], [-0.322, -0.05]], 0.05, 0, 0.008), rubber, 0);
     handle(m);
     return { muzzle: sock([0, 0.074, 0.855]), foregrip: sock([0, 0.036, 0.37]) };
+  },
+};
+
+/** The Spotter's: the heavy rifle in drab, a long hooded optic, a bipod folded under it and a fat can on the end. */
+const spotterRifle: PropDef = {
+  tris: 4400, atlas: 512,
+  build(m) {
+    const out = heavyRifle.build(m) as Record<string, Socket>;
+    const drab = paintedMetal(0x5a563d, 0.6, 0.9), violet = glow(hexc(0x9a5cff), 0.6);
+    // Drab shells over the handguard and the cheek.
+    m.add(at(frameZ([0, 0.074, 0.35], [0, 0, 1]), cut(prism(ngon(8, 0.0415, 0.0415, Math.PI / 8), 0.17, 0.006), prism(ngon(8, 0.034, 0.034, Math.PI / 8), 0.3, 0.002))), drab, 0);
+    m.add(side([[-0.14, 0.094], [-0.27, 0.09], [-0.26, 0.122], [-0.16, 0.124]], 0.05, 0, 0.009), drab, 0);
+    // The optic grows a hood, a drum and a clear violet eye.
+    m.add(cut(cyl([0, 0.163, 0.165], [0, 0.163, 0.235], 0.0315, 0.004), cyl([0, 0.163, 0.2], [0, 0.163, 0.26], 0.0265, 0.001)), gun, 0);
+    m.add(cyl([0, 0.163, 0.19], [0, 0.163, 0.201], 0.0265, 0.001), violet, 0);
+    m.add(cyl([0, 0.18, 0.06], [0, 0.2, 0.06], 0.0135, 0.002), gunLight, 0);
+    m.add(cyl([0.018, 0.163, 0.06], [0.042, 0.163, 0.06], 0.0135, 0.002), gunLight, 0);
+    // The can.
+    m.add(cyl([0, 0.074, 0.84], [0, 0.074, 1.0], 0.0285, 0.005), gunLight, 0);
+    for (let i = 0; i < 4; i++) m.cut(torus([0, 0.074, 0.868 + i * 0.034], [0, 0, 1], 0.029, 0.0028), { detail: true });
+    // Bipod, shut forward under the barrel.
+    m.add(cbox([0, 0.038, 0.5], [0.026, 0.014, 0.022], 0.005), darkSteel, 0);
+    for (const s of [1, -1]) {
+      m.add(cyl([s * 0.02, 0.036, 0.5], [s * 0.026, 0.03, 0.72], 0.0075, 0.002), steel, 0);
+      m.add(cbox([s * 0.026, 0.03, 0.728], [0.0105, 0.0095, 0.014], 0.004), rubber, 0);
+    }
+    return { ...out, muzzle: sock([0, 0.074, 1.005]) };
+  },
+};
+
+/** The Deadeye's: thin and open. A skeleton stock, a long smooth can, a tall scope. The glass is 0.74 m back from the muzzle (scopeGlint.ts). */
+const deadeyeRifle: PropDef = {
+  tris: 4200, atlas: 512,
+  build(m) {
+    const plum = paintedMetal(0x43404e, 0.5, 0.9), violet = glow(hexc(0x9a5cff), 0.8);
+    m.add(side([[-0.09, 0.024], [-0.09, 0.08], [-0.03, 0.096], [0.17, 0.096], [0.2, 0.082], [0.2, 0.034], [0.06, 0.026]], 0.042), gun, 0);
+    m.add(at(frameZ([0, 0.062, 0.36], [0, 0, 1]), prism(ngon(6, 0.029, 0.029, 0), 0.34, 0.006)), plum, 0);
+    for (let i = 0; i < 6; i++) m.cut(cbox([0, 0.062, 0.24 + i * 0.05], [0.05, 0.0075, 0.016], 0.003), { mat: rubber });
+    m.add(cyl([0, 0.062, 0.5], [0, 0.062, 0.8], 0.0125, 0.002), darkSteel, 0);
+    m.add(cyl([0, 0.062, 0.78], [0, 0.062, 1.06], 0.0225, 0.004), gunLight, 0);
+    for (const z of [0.8, 1.035]) m.cut(torus([0, 0.062, z], [0, 0, 1], 0.0228, 0.0026), { detail: true });
+    m.add(side([[0.06, 0.032], [0.128, 0.032], [0.14, -0.05], [0.074, -0.058]], 0.03, 0, 0.006), gunLight, 0);
+    // Skeleton stock: two bars and a pad.
+    m.add(side([[-0.08, 0.078], [-0.29, 0.082], [-0.29, 0.062], [-0.08, 0.052]], 0.026, 0, 0.007), plum, 0);
+    m.add(side([[-0.08, 0.04], [-0.1, 0.022], [-0.29, -0.04], [-0.29, -0.02]], 0.022, 0, 0.006), plum, 0);
+    m.add(side([[-0.28, 0.09], [-0.31, 0.088], [-0.316, -0.05], [-0.286, -0.05]], 0.036, 0, 0.008), rubber, 0);
+    m.add(side([[-0.13, 0.08], [-0.24, 0.082], [-0.235, 0.11], [-0.14, 0.108]], 0.034, 0, 0.008), rubber, 0);
+    // Scope, high on two rings.
+    m.add(cyl([0, 0.14, -0.04], [0, 0.14, 0.26], 0.0195, 0.003), darkSteel, 0);
+    m.add(frustum([0, 0.14, 0.24], [0, 0.14, 0.3], 0.0195, 0.031, 0.003), gun, 0);
+    m.add(cut(cyl([0, 0.14, 0.29], [0, 0.14, 0.36], 0.0325, 0.004), cyl([0, 0.14, 0.325], [0, 0.14, 0.38], 0.0275, 0.001)), gun, 0);
+    m.add(cyl([0, 0.14, 0.315], [0, 0.14, 0.328], 0.0275, 0.001), violet, 0);
+    m.add(cyl([0, 0.14, -0.06], [0, 0.14, -0.02], 0.025, 0.004), rubber, 0);
+    for (const z of [0.03, 0.17]) m.add(cbox([0, 0.112, z], [0.011, 0.022, 0.014], 0.003), gun, 0);
+    m.add(cyl([0, 0.155, 0.1], [0, 0.176, 0.1], 0.013, 0.002), gunLight, 0);
+    handle(m);
+    return { muzzle: sock([0, 0.062, 1.065]), foregrip: sock([0, 0.03, 0.4]) };
+  },
+};
+
+/** The Heavy Sniper's: a cannon with a stock. A square brake like a mallet head, a fluted barrel, legs, a scope the size of a bottle. */
+const bigRifle: PropDef = {
+  tris: 5200, atlas: 512,
+  build(m) {
+    const slate = paintedMetal(0x43414c, 0.55, 0.9), violet = glow(hexc(0x9a5cff), 0.8);
+    m.add(side([[-0.12, 0.0], [-0.12, 0.1], [-0.05, 0.126], [0.3, 0.126], [0.34, 0.1], [0.34, 0.018], [0.08, 0.002]], 0.066), gun, 0);
+    m.add(side([[0.02, 0.05], [0.26, 0.05], [0.26, 0.086], [0.02, 0.086]], 0.074, 0, 0.005), slate, 0);
+    m.add(cyl([0, 0.074, 0.32], [0, 0.074, 0.62], 0.034, 0.004), slate, 0);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; m.cut(capsule([Math.cos(a) * 0.036, 0.074 + Math.sin(a) * 0.036, 0.37], [Math.cos(a) * 0.036, 0.074 + Math.sin(a) * 0.036, 0.59], 0.0085), { mat: rubber }); }
+    m.add(cyl([0, 0.074, 0.6], [0, 0.074, 1.08], 0.0205, 0.002), darkSteel, 0);
+    m.add(cbox([0, 0.074, 1.14], [0.05, 0.036, 0.075], 0.012), slate, 0);
+    for (const z of [1.1, 1.138, 1.176]) m.cut(cbox([0, 0.074, z], [0.07, 0.022, 0.0115], 0.003), { mat: rubber });
+    m.cut(cyl([0, 0.074, 1.18], [0, 0.074, 1.24], 0.0135, 0.001), { mat: rubber });
+    // Box, bolt and its knob.
+    m.add(side([[0.1, 0.02], [0.225, 0.02], [0.235, -0.09], [0.11, -0.096]], 0.05, 0, 0.008), gunLight, 0);
+    m.add(cyl([-0.03, 0.088, 0.0], [-0.084, 0.066, -0.012], 0.009, 0.002), steel, 0);
+    m.add(cyl([-0.08, 0.068, -0.012], [-0.1, 0.06, -0.016], 0.0165, 0.006), darkSteel, 0);
+    // Scope.
+    m.add(cbox([0, 0.134, 0.14], [0.014, 0.012, 0.15], 0.003), darkSteel, 0);
+    m.add(cyl([0, 0.184, -0.03], [0, 0.184, 0.34], 0.029, 0.004), gun, 0);
+    m.add(frustum([0, 0.184, 0.3], [0, 0.184, 0.4], 0.029, 0.046, 0.003), gun, 0);
+    m.add(cut(cyl([0, 0.184, 0.39], [0, 0.184, 0.49], 0.048, 0.005), cyl([0, 0.184, 0.445], [0, 0.184, 0.52], 0.041, 0.001)), slate, 0);
+    m.add(cyl([0, 0.184, 0.434], [0, 0.184, 0.45], 0.041, 0.001), violet, 0);
+    m.add(cyl([0, 0.184, -0.06], [0, 0.184, -0.01], 0.034, 0.005), rubber, 0);
+    m.add(cyl([0, 0.206, 0.12], [0, 0.236, 0.12], 0.019, 0.003), gunLight, 0);
+    m.add(cyl([0.024, 0.184, 0.12], [0.056, 0.184, 0.12], 0.019, 0.003), gunLight, 0);
+    for (const z of [0.05, 0.22]) m.add(cbox([0, 0.158, z], [0.016, 0.02, 0.018], 0.004), darkSteel, 0);
+    // Legs, down and forward.
+    m.add(cbox([0, 0.036, 0.58], [0.032, 0.016, 0.026], 0.005), darkSteel, 0);
+    for (const s of [1, -1]) {
+      m.add(cone([s * 0.026, 0.03, 0.58], [s * 0.085, -0.15, 0.66], 0.0105, 0.008), steel, 0);
+      m.add(cbox([s * 0.088, -0.158, 0.664], [0.014, 0.008, 0.02], 0.004), rubber, 0);
+    }
+    m.add(side([[-0.12, 0.096], [-0.3, 0.1], [-0.32, -0.05], [-0.24, -0.052], [-0.19, 0.01], [-0.12, 0.012]], 0.052, 0, 0.012), slate, 0);
+    m.add(side([[-0.3, 0.108], [-0.335, 0.104], [-0.352, -0.056], [-0.316, -0.06]], 0.06, 0, 0.01), rubber, 0);
+    m.add(side([[-0.14, 0.096], [-0.27, 0.098], [-0.262, 0.132], [-0.15, 0.13]], 0.048, 0, 0.01), rubber, 0);
+    handle(m);
+    return { muzzle: sock([0, 0.074, 1.22]), foregrip: sock([0, 0.034, 0.44]) };
   },
 };
 
@@ -433,10 +531,12 @@ const T = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDe
 const G = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('gunner', gunner, bone, build, o);
 const R = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('rocketeer', rocketeer, bone, build, o);
 
+const S = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('spotterBody', spotterBody, bone, build, o);
+const H = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('heavySniperBody', heavySniperBody, bone, build, o);
 const E = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('bombSuit', bombSuit, bone, build, o);
 
 export const VARIANT_PROPS: Record<string, PropDef> = {
-  troopRifle, troopRifleGl, heavyRifle, troopBelt, doubleBarrel, slugGun, drumGun, gunShield, bruteCannon, drumLauncher, smokeLauncher, flashGun, wardProjector,
+  troopRifle, troopRifleGl, heavyRifle, troopBelt, doubleBarrel, slugGun, drumGun, gunShield, bruteCannon, drumLauncher, smokeLauncher, flashGun, wardProjector, spotterRifle, deadeyeRifle, bigRifle,
   vetChest: T(B.chest, vetChest),
   vetHips: T(B.hips, vetHips),
   vetHipsGunner: G(B.hips, vetHips),
@@ -460,6 +560,14 @@ export const VARIANT_PROPS: Record<string, PropDef> = {
   bombPlate: E(B.chest, bombPlate, { tris: 2200, atlas: 512 }),
   bombShoulderL: E(B.upperArmL, bombShoulder(PAIR.L)), bombShoulderR: E(B.upperArmR, bombShoulder(PAIR.R)),
   bombThighL: E(B.thighL, bombThigh(PAIR.L), { tris: 1200 }), bombThighR: E(B.thighR, bombThigh(PAIR.R), { tris: 1200 }),
+  spotterChest: S(B.chest, spotterChest, { tris: 2800, atlas: 512 }),
+  spotterPack: S(B.chest, spotterPack, { tris: 4600, atlas: 512, voxelScale: 0.65 }),
+  spotterShoulderL: S(B.upperArmL, spotterShoulder(PAIR.L)), spotterShoulderR: S(B.upperArmR, spotterShoulder(PAIR.R)),
+  spotterThighL: S(B.thighL, heavyThigh(PAIR.L, SPOT.plate, SPOT.dark), { tris: 1200 }), spotterThighR: S(B.thighR, heavyThigh(PAIR.R, SPOT.plate, SPOT.dark), { tris: 1200 }),
+  spotterShinL: S(B.shinL, heavyShin(PAIR.L, SPOT.plate, SPOT.dark), { tris: 1200 }), spotterShinR: S(B.shinR, heavyShin(PAIR.R, SPOT.plate, SPOT.dark), { tris: 1200 }),
+  bigRounds: H(B.chest, bigRounds, { tris: 3600, atlas: 512, voxelScale: 0.65 }),
+  recoilPlate: H(B.chest, recoilPlate, { tris: 2800, atlas: 512 }),
+  recoilShoulder: H(B.upperArmR, recoilShoulder, { tris: 2200 }),
   medicPack: T(B.chest, medicPack, { tris: 3600, atlas: 512 }),
   medicArm: T(B.upperArmL, medicArm(PAIR.L), { tris: 900, voxelScale: 0.7 }),
   medicHips: T(B.hips, medicHips, { tris: 2200, voxelScale: 0.7 }),

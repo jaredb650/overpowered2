@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { clamp, TAU } from '../core/math';
+import type { Enemy } from './Enemy';
+import { ScopeGlints } from './scopeGlint';
 
 const MAX_LASERS = 12;
 const MAX_GLINTS = 16;
@@ -163,6 +165,8 @@ export class Telegraphs {
   private nextGlint = 0;
   private nextZone = 0;
   private nextLane = 0;
+  /** The light off the snipers' scopes. */
+  readonly scopes = new ScopeGlints(() => this.ctx.render.scene);
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -372,7 +376,8 @@ export class Telegraphs {
     w.mesh.visible = false;
   }
 
-  update(dt: number): void {
+  update(dt: number, enemies: readonly Enemy[] = []): void {
+    this.scopes.update(enemies, this.ctx.render.camera, this.ctx.time?.elapsed ?? 0);
     for (const g of this.glints) {
       if (g.life <= 0) continue;
       g.life -= dt;
@@ -415,6 +420,7 @@ export class Telegraphs {
   }
 
   clear(): void {
+    this.scopes.clear();
     for (const l of this.lasers) {
       l.active = false;
       l.mesh.visible = false;

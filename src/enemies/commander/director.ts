@@ -3,6 +3,7 @@
  * deliberately simple. It feels like being learned because it quotes the player back at themselves, not because it is clever.
  */
 import type { EnemyId } from '../../core/gameplay';
+import { isSniperPair } from '../outpost/variants/roster';
 import { ADAPTATIONS, FINAL_WAVE, phaseOf, TRICKS, type AdaptationId, type HabitId, type TrickId } from './adaptations';
 
 /** Under this a habit is noise, and the Commander falls back on standing orders. */
@@ -67,7 +68,8 @@ export interface SquadPlan {
 
 const MORTAR_TEAM: SquadPlan = { jobs: ['mortar', 'mortar'], members: ['trooper', 'trooper'] };
 const SPOTTER: SquadPlan = { jobs: ['spotter', 'guard'], members: ['trooper', 'trooper'] };
-const SNIPER: SquadPlan = { jobs: ['sniper'], members: ['sniper'] };
+/** Never one man: he and his Spotter are a team, and it finds its own post (outpost/sniperTeam.ts). */
+export const SNIPER: SquadPlan = { jobs: ['sniper', 'guard'], members: ['sniper', 'trooper'] };
 const JAMMER: SquadPlan = { jobs: ['jammer', 'guard'], members: ['trooper', 'gunner'] };
 const RADIO_OP: SquadPlan = { jobs: ['radio', 'guard'], members: ['trooper', 'trooper'] };
 const MANPADS: SquadPlan = { jobs: ['manpads', 'guard'], members: ['rocketeer', 'trooper'] };
@@ -98,6 +100,7 @@ export function refit(squads: EnemyId[][], have: ReadonlySet<AdaptationId>, wave
   if (!have.has('shotguns')) return;
   // In pairs, because one shotgun is a man and two is a door you cannot go through.
   for (const squad of squads) {
+    if (isSniperPair(squad)) continue;
     let swapped = 0;
     for (let i = 0; i < squad.length && swapped < 2; i++) {
       if (squad[i] !== 'trooper') continue;

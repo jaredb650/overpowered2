@@ -179,6 +179,8 @@ export class Soldier {
   progressAt = 0;
   readonly progressFrom = new THREE.Vector3();
   stalls = 0;
+  /** When he may next ask for a new way because he is on the wrong storey (behaviours.ts `walkRoute`). */
+  floorAt = 0;
 
   stage: HoldStage = 'hide';
   /** Where he stands to fire from this spot, and which way he leans. */
@@ -402,7 +404,7 @@ export class Soldier {
     this.orderLockUntil = 0;
     this.urgency = 1;
     this.sprintLeft = SPRINT_SECONDS;
-    this.progressAt = 0;
+    this.progressAt = this.floorAt = 0;
     this.stalls = 0;
     this.stage = 'hide';
     this.fireSide = 0;
@@ -536,6 +538,10 @@ export function pose(e: Enemy, posture: PostureName): void {
 }
 
 /** Neither afraid nor busy with his own wound: a man in either posture uses no weapon of any kind. */
+/** A sniper settled at his post: his eye is on the glass and the gun is up, whether there is anyone in it or not. */
+export const onScope = (s: Soldier): boolean =>
+  s.role === 'marksman' && !!s.squad?.sniperTeam && s.e.behaviour?.name === 'hold' && s.reloadUntil === 0 && s.weapon === 'primary' && s.fighting;
+
 export const calm = (s: Soldier): boolean => !FEAR_POSTURES.has(s.posture) && s.posture !== 'tend';
 
 /**

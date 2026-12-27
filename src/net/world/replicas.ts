@@ -15,6 +15,7 @@
  * own events, moves.ts everything else (the record's coarse animation bits are carried but no longer played). A killed uid is remembered (`dead`, bounded) so a late chunk never
  * brings it back, and something meant for an enemy not yet seen can wait for it (`whenSeen`).
  */
+import { onScope, soldierOf } from '../../enemies/outpost/soldier';
 import { showBandages } from '../../enemies/wounds';
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
@@ -578,7 +579,8 @@ export class Replicas implements WorldModule {
   private fill(e: WireEnemy, enemy: Enemy, tier: number, full: boolean, target: number): void {
     e.uid = enemy.uid; e.full = full; e.tier = tier;
     e.legs = enemy.maim.legs; e.rising = enemy.rising > 0;
-    e.aiming = enemy.attack !== null || enemy.face === 'player';
+    const man = soldierOf(enemy);
+    e.aiming = enemy.attack !== null || enemy.face === 'player' || (!!man && onScope(man));
     e.flags = (enemy.airborne ? AIRBORNE : 0) | (enemy.downed ? DOWNED : 0) | (enemy.frozen > 0 ? FROZEN : 0) | (enemy.burning > 0 ? BURNING : 0)
       | (enemy.shield ? SHIELD : 0) | (enemy.ward > 0 ? WARD : 0) | (enemy.entrance === 'boss' ? BOSS_ENTRY : 0) | (capturable(enemy) ? CAPTURABLE : 0)
       | ((enemy.burning > 0 || enemy.burnCollapseAt > 0) && enemy.burnKind === 'wp' ? PHOSPHORUS : 0);

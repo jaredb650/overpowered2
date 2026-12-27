@@ -137,6 +137,47 @@ export default async function (host, { outDir, sleep }) {
     await sleep(1500);
     [h, g] = [await men(host), await men(guest)];
     check(!h[belt] && !g[belt], 'A grenadier whose shells were hit is dead on both screens', { host: h[belt], guest: g[belt] });
+
+    progress('a sniper and his Spotter');
+    // Each screen times the beam of every aim it sees, and says when it had the glint of a scope on it.
+    await Promise.all(pages.map(p => p.evaluate(() => {
+      const { ctx } = window.__op2, log = window.__aims = [], live = new Map();
+      window.__glints = 0;
+      setInterval(() => {
+        if (ctx.enemies.telegraphs.scopes.shown > 0) window.__glints++;
+        for (const e of ctx.enemies.alive) if (e.id === 'sniper') {
+          const aim = e.attack?.name === 'snipe' && e.attackPhase === 'windup', was = live.get(e.uid), now = performance.now();
+          if (aim && !was) live.set(e.uid, { at: now, beam: 0 });
+          else if (aim && !was.beam && e.laser >= 0) was.beam = now;
+          else if (!aim && was) { live.delete(e.uid); log.push({ aim: Math.round(now - was.at), beam: was.beam ? Math.round(now - was.beam) : 0 }); }
+        }
+      }, 16);
+    })));
+    const team = await host.evaluate(() => {
+      const { ctx } = window.__op2, o = ctx.enemies.outpost;
+      for (const e of [...ctx.enemies.alive]) if (e.behaviours.length === 0) ctx.enemies.applyDamage(e, { amount: 9000, type: 'bullet', point: e.center.clone(), dir: ctx.player.forward.clone(), force: 5, source: 'harrow', region: 'head', bone: 4 });
+      o.snipers.standDown = () => {};
+      o.formSquad(2, undefined, ['sniper', 'trooper']);
+      const q = window.__pair = o.squads.at(-1);
+      o.sendIn('sniper'); o.sendIn('trooper');
+      return q.members.map(m => m.variant?.id);
+    });
+    check(team[1] === 'sniperSpotter' && (team[0] === 'deadeye' || team[0] === 'heavySniper'), 'A sniper comes in with his Spotter', team);
+    const face = () => Promise.all(pages.map(p => p.evaluate(() => {
+      const { ctx } = window.__op2, e = ctx.enemies.alive.find(m => m.id === 'sniper'), p2 = ctx.player;
+      if (!e) return;
+      const to = e.center.clone().sub(p2.eye);
+      p2.yaw = Math.atan2(-to.x, -to.z); p2.pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
+    })));
+    for (let i = 0; i < 90; i++) {
+      await face();
+      await sleep(700);
+      if (await guest.evaluate(() => window.__aims.filter(a => a.aim > 700).length) >= 2) break;
+    }
+    const aims = await Promise.all(pages.map(p => p.evaluate(() => ({ aims: window.__aims.filter(a => a.aim > 700), glints: window.__glints }))));
+    out.facts.aims = aims;
+    check(aims.every(a => a.aims.length > 0 && a.aims.every(x => x.beam > 250 && x.beam < 750 && x.beam < x.aim * 0.75)), 'With his Spotter there, his beam shows only just before the shot on both screens', aims);
+    check(aims.some(a => a.glints > 5), 'The glint of his scope is seen', aims);
     await teleport(host, line.at);
   } finally {
     await party.close?.();

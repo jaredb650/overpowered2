@@ -5,6 +5,10 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Sniper teams and the Warden's ladder (2026-12-27): on branch `sniper-teams`, not pushed, not played.** Snipers come in twos with a Spotter as
+  bodyguard, take the high windows (the Office's tower), glint, and show no beam until half a second before the shot while the Spotter lives. Two new
+  snipers replace the rag suit in the round modes. The Warden shields the gunner first, then the medic, then the lead. 29 new lines have no voice clips
+  yet (they wait for the owner's yes). `docs/notes/troop-variants.md`, "Sniper teams".
 - **Soldier AI 2 (2026-12-27): pushed on the 27th, on alone and in co-op, not yet played by the owner.** Human soldiers fight from cover and
   remember what failed, squads work in pairs from round 5, men haul up, slap and talk round friends who are losing their nerve, a rifleman takes up a
   dead machine gunner's gun, the last few of a wave stand or charge instead of hiding, a spotter drone finds you instead of Command, and sixteen

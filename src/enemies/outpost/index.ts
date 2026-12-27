@@ -87,8 +87,10 @@ import { OutpostWaves } from './waves';
 import { WoundSystem } from '../wounds';
 import { ARMOUR, endlessPlateCount, INFANTRY_KIT } from '../wounds/armour';
 import { Medics } from './medic';
+import { SniperTeams } from './sniperTeam';
 import { Wards } from './ward';
 import { Variants } from './variants';
+import { isSniperPair } from './variants/roster';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
 import { bladeNotShot } from '../../weapons/bayonet';
@@ -160,6 +162,8 @@ const BACK_ARC = 0.5;
 const PUSH_PER_METRE = 7;
 /** How far a search for a way back goes before that way is given up. */
 const PULL_BUDGET = 3600;
+/** The same for a sniper and his Spotter on their way to a post. */
+const PAIR_BUDGET = 60000;
 /** Seconds a man who has been propped up lasts. */
 const PROPPED_FOR = 26;
 /** Odds a beaten squad kneels as one when its leader does. */
@@ -303,6 +307,8 @@ export class Outpost {
   readonly medics = new Medics(this);
   /** The Wardens' bubbles (ward.ts). */
   readonly wards = new Wards(this);
+  /** Every sniper and the Spotter who stays with him (sniperTeam.ts). */
+  readonly snipers = new SniperTeams(this);
   /** A mission's rank for every squad formed from here on. Null rolls one from the threat level. */
   private fixedGrade: Rank | null = null;
   private readonly dropped: DroppedWeapons;
@@ -748,6 +754,7 @@ export class Outpost {
     this.variants.reset();
     this.medics.reset();
     this.wards.reset();
+    this.snipers.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -849,6 +856,8 @@ export class Outpost {
     const squad = new OutpostSquad(++this.squadSerial, name, this);
     squad.size = size;
     squad.roster = roster ?? null;
+    // The missions place their own snipers, and keep them as they were written.
+    if (roster && isSniperPair(roster) && !MISSION_ID && !this.stealthMode) squad.sniperTeam = squad.directed = true;
     squad.grade = this.fixedGrade ?? this.gradeRoll?.() ?? rollGrade(this.level);
     squad.thinkAt = this.w.now + 1.5;
     this.squads.push(squad);
@@ -1150,6 +1159,7 @@ export class Outpost {
     if (!this.guest()) {
       this.medics.update(now);
       this.wards.update(now);
+      this.snipers.update(now);
     }
     if (now >= this.aidAt) this.assignAid(now);
     if (!this.guest()) {
@@ -1456,7 +1466,7 @@ export class Outpost {
     s.pendingMove = false;
     s.pendingSpot = null;
     // Out of his sight if there is a way; if the search for one runs out first, any way at all beats standing where he is.
-    if (this.walkTo(s, s.dest, this.intel) || (!this.overtimeActive && this.walkTo(s, s.dest, this.roundSnags()))) {
+    if (this.walkTo(s, s.dest, this.intel) || ((!this.overtimeActive || s.squad.sniperTeam) && this.walkTo(s, s.dest, this.roundSnags()))) {
       if (delayed) {
         if (s.spot && s.spot !== pending && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
         if (s.spot !== pending) s.burstsAtSpot = s.fireSide = 0;
@@ -1479,7 +1489,8 @@ export class Outpost {
   }
 
   private walkTo(s: Soldier, to: THREE.Vector3, avoid: Exposure | null): boolean {
-    if (!this.routes.find(s.e.position, to, s.route, avoid, undefined, s.e.combatBounds)) return false;
+    // A pair goes the length of the map and up a tower: a longer search than anybody else's.
+    if (!this.routes.find(s.e.position, to, s.route, avoid, s.squad.sniperTeam ? PAIR_BUDGET : undefined, s.e.combatBounds)) return false;
     if (this.overtimeActive && s.fighting && !s.squad.breachEntryOpen) {
       const pRoom = this.platoon.graph.roomAt(this.w.player.position);
       if (pRoom && pRoom.isIndoorRoom) {

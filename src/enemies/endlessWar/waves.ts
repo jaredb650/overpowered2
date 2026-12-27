@@ -16,7 +16,7 @@
  *     pays large credit bounties, and fires 30-second Momentum Surges.
  *   - Infinite 4-second player respawn at Friendly FOB Vanguard; Lose Condition = FOB Command Core destroyed.
  */
-import { arrange } from '../outpost/variants/roster';
+import { arrange, pairSnipers } from '../outpost/variants/roster';
 import * as THREE from 'three';
 import type { AllyType } from '../../allies/data';
 import { CrossfireAirWing } from '../../campaign/crossfire/airWing';
@@ -804,12 +804,24 @@ export class EndlessWarWaves implements WaveSystem {
       ids.push(pool[Math.floor(Math.random() * pool.length)]!);
     }
 
+    // A sniper is one of a pair and not of a squad: he and one of its men go in beside it, and find their own place to shoot from.
+    const [mine, ...pairs] = pairSnipers([ids], Math.max(ids.length, 6)).sort((a, b) => b.length - a.length);
+    ids.splice(0, ids.length, ...mine!);
     // A lead and a Combat Medic in every squad, as everywhere (outpost/variants/roster.ts); 1: no Brute is swapped for a gunner.
     ids.splice(0, ids.length, ...arrange(ids, this.threatLevel, ids.length, () => 1, true));
     const base = spawnOverride ?? spawns[Math.floor(Math.random() * spawns.length)]!;
     const squad = this.o.muster(ids.length, new THREE.Vector3(base[0], 0, base[2]), ids);
     for (let i = 0; i < ids.length; i++) {
       this.o.enlistInto(squad, ids[i]!, new THREE.Vector3(base[0] + rand(-5, 5), 0, base[2] + rand(-5, 5)));
+    }
+
+    for (const pair of pairs) {
+      const at = new THREE.Vector3(base[0] + rand(-8, 8), 0, base[2] + rand(-8, 8));
+      const team = this.o.muster(pair.length, at, pair);
+      // Half a kilometre of front: they march with the lane's other squads, and stay a pair (outpost/sniperTeam.ts).
+      team.directed = false;
+      for (const id of pair) this.o.enlistInto(team, id, new THREE.Vector3(at.x + rand(-1.5, 1.5), 0, at.z + rand(-1.5, 1.5)));
+      this.commander.registerEnemySquad(team, lane, role);
     }
 
     // Register squad with WarTacticalCommander & wake it up IMMEDIATELY via adopt() so it marches right away!

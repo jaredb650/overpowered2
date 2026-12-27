@@ -13,9 +13,9 @@ import type { EnemyId } from '../../../core/gameplay';
 import type { BlastSuit } from '../../data';
 import { ROLES, type Role, type RoleDef } from '../doctrine';
 
-export type BaseId = Extract<EnemyId, 'trooper' | 'gunner' | 'brute' | 'rocketeer'>;
+export type BaseId = Extract<EnemyId, 'trooper' | 'gunner' | 'brute' | 'rocketeer' | 'sniper'>;
 /** The four ordinary men, and the twelve built on them. */
-export const PLAIN: Readonly<Record<BaseId, VariantId>> = { trooper: 'rifleman', gunner: 'pump', brute: 'minigunner', rocketeer: 'rocketMan' };
+export const PLAIN: Readonly<Record<Exclude<BaseId, 'sniper'>, VariantId>> = { trooper: 'rifleman', gunner: 'pump', brute: 'minigunner', rocketeer: 'rocketMan' };
 export type SpecialId = Exclude<VariantId, 'rifleman' | 'pump' | 'minigunner' | 'rocketMan'>;
 
 export interface VariantSheet {
@@ -139,6 +139,29 @@ export const VARIANT_SHEETS: Readonly<Record<SpecialId, VariantSheet>> = {
     role: 'medic', reloads: 'rifle', kit: kit('medic', { near: 11, far: 24, mag: 26, mags: 5, reload: 1.9, morale: 135, firesOnTheMove: true }),
     health: 1.1, speed: 1.14, turn: 1.2, score: 200, grenades: 0, flashes: 0, issue: 'full', from: 1, weight: 0, alive: [99, 99], tank: null,
   },
+  sniperSpotter: {
+    id: 'sniperSpotter', base: 'trooper', name: 'Spotter', lab: 'Spotter',
+    does: "A sniper's bodyguard: plate, a heavy rifle, and never more than a step away. With him there the sniper's beam shows only just before the shot",
+    counter: 'Look for the glint of the scope. Kill him first and the beam gives the sniper away again',
+    // He comes with a sniper and never else (index.ts `pick`): weight 0 keeps him out of the draw.
+    role: 'rifle', kit: kit('rifle', { near: 8, far: 60, mag: 20, mags: 6, reload: 2.5, morale: 125 }),
+    health: 1.2, speed: 1, turn: 1, score: 200, grenades: 0, flashes: 0, issue: 'full', from: 2, weight: 0, alive: [99, 99], tank: null,
+  },
+  // Every sniper of the round modes is one of these two (index.ts `pick`).
+  deadeye: {
+    id: 'deadeye', base: 'sniper', name: 'Deadeye', lab: 'Deadeye',
+    does: 'A light, quick sniper: a short aim, a round that hurts and does not kill, and another right behind it',
+    counter: 'He wears nothing. Any hit counts, and the second shot is the one to be behind something for',
+    role: 'marksman', kit: kit('marksman', { mag: 8, mags: 6, reload: 2.2 }),
+    health: 1, speed: 1.12, turn: 1.15, score: 175, grenades: 0, flashes: 0, issue: 'full', from: 2, weight: 0, alive: [99, 99], tank: null,
+  },
+  heavySniper: {
+    id: 'heavySniper', base: 'sniper', name: 'Heavy Sniper', lab: 'Heavy Sniper',
+    does: 'A rifle as long as he is: two seconds of aim, and most of your health',
+    counter: 'He is slow to aim and slow to work the bolt. Move while he aims, shoot while he loads',
+    role: 'marksman', kit: kit('marksman', { mag: 4, mags: 6, reload: 3.4, morale: 118 }),
+    health: 1.5, speed: 0.88, turn: 0.85, score: 225, grenades: 0, flashes: 0, issue: 'full', from: 5, weight: 0, alive: [99, 99], tank: null,
+  },
   // The same man twice, with the drum launcher and with the Brutes' cannon: they share a place in the draw and on the field.
   ultraGrenadier: {
     id: 'ultraGrenadier', base: 'rocketeer', name: 'Ultra Heavy Grenadier', lab: 'Ultra Heavy (launcher)',
@@ -173,6 +196,11 @@ export const KIND_FACT: Readonly<Record<SpecialId, { readonly own: string; reado
 /** The guns, as what a round does at wave 1 (the wave scales it as it does every soldier's). */
 export const VARIANT_GUNS = {
   heavyRifle: { shots: 2, gap: 0.17, damage: 16, speed: 104, windup: 0.38, cooldown: [1.1, 1.7] },
+  /** Snipers' rounds: `still` is what one does to somebody who has not moved for a second. `aim` includes the `lock` at its end. */
+  deadeye: { damage: 36, still: 54, aim: 1.05, lock: 0.24, cooldown: [0.9, 1.4] },
+  bigRifle: { damage: 74, still: 92, aim: 2.05, lock: 0.34, cooldown: [3, 4] },
+  /** The same rifle on single shots, for a man with a window to defend. */
+  spotterRifle: { shots: 3, gap: 0.24, damage: 13, speed: 108, windup: 0.42, cooldown: [1.2, 1.9] },
   belt: { shots: 14, gap: 0.085, damage: 4.2, speed: 96, windup: 0.42, cooldown: [0.7, 1.3] },
   runner: { shots: 7, gap: 0.066, damage: 3.6, speed: 82, windup: 0.2, cooldown: [0.5, 0.95] },
   medic: { shots: 5, gap: 0.08, damage: 3.4, speed: 82, windup: 0.3, cooldown: [1.1, 1.8] },
@@ -196,6 +224,9 @@ export const FLASH_REST = 6.5;
 /** Seconds a man has to have stayed put, or out of sight in a known place, before a Light Grenadier lobs one of his own accord. */
 export const SITS = 2.6;
 export const LOB_EVERY: readonly [number, number] = [9, 14];
+
+/** The heavy one is the rarer of the two snipers, and a round's first pair is as likely to be either once he has turned up. */
+export const HEAVY_SNIPER = 0.4;
 
 /** The share of open seats that go to a subtype on `round`, and the most of them in one squad of `size`. */
 export const seatShare = (round: number): number => Math.min(0.62, 0.16 + 0.075 * Math.max(0, round - 1));

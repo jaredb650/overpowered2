@@ -14,7 +14,7 @@ import { tiamat } from './tiamat';
 import { otItem9, otLinked, otMp, otOfficer, otProvostCoat, otProvostTunic, otRook } from './overtime';
 import { ELITE_BUILDERS } from './elites';
 import { incumbent, retainer } from './blades';
-import { bombSuit, fieldWarden, shotLight, troopLight } from './variants';
+import { bombSuit, deadeyeBody, fieldWarden, heavySniperBody, shotLight, spotterBody, troopLight } from './variants';
 
 export type Builder = (m: Model, sk: Sk, def: ArchetypeDef) => Record<string, Socket>;
 
@@ -31,7 +31,7 @@ export const BUILDERS: Record<string, Builder> = {
   // The shield technician. `creatures.ts` keeps the priest the militia's copy (`militia/warden.bin`) was baked from.
   warden: fieldWarden,
   // The regular troops' light bodies, docs/notes/troop-variants.md.
-  trooperLight: troopLight, gunnerLight: shotLight, bombSuit,
+  trooperLight: troopLight, gunnerLight: shotLight, bombSuit, spotterBody, deadeyeBody, heavySniperBody,
   // The Elite Troops, docs/notes/elite-looks.md.
   ...ELITE_BUILDERS,
 };

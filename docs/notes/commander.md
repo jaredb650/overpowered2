@@ -84,6 +84,7 @@ Answers fielded first by bots, 150 s, seeds 3, 11, 23: camper `mortars, snipers`
 - **The minimap draws every body it is handed.** It has never hidden anyone, which would have undone hiders and jammers, so `Hud.ts` swaps `s.enemies` for `jam.radar()` around that one call.
 - **The jammer shows through any wall in cyan.** He is a transmitter, and that is his tell. The thing wrecking the sonar is the one thing it can still find.
 - **Squads stop being directed when the regulars are gone.** Men with posts abandon them, so a wave never stalls on a tube in the yard.
+- **His snipers are teams of two** and find their own posts: `outpost/sniperTeam.ts`, not `units.ts` (`docs/notes/troop-variants.md`).
 - **The men still see, hear, bleed and break.** A job is only a post and a prop. A spotter is killed the way anyone is.
 - **Doors are indexed by `c.doorList`.** `outpost.doors` shrinks when a shutter drops, and the tracker's numbers point into the full list.
 - **The Commander in person is a Juggernaut with a cap**, spawned by `spawnBoss`. He is not a soldier, so the wounds rules cannot one-shot him through the heart. The boss bar is renamed from `Hud.ts`.

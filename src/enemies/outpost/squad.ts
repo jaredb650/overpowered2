@@ -251,6 +251,8 @@ export class OutpostSquad implements Squad {
   filing = false;
   /** Answers to the Commander: its men have posts, so this brain stays out of it. */
   directed = false;
+  /** A sniper and his Spotter (sniperTeam.ts): `directed` as well, for as long as they are a pair. */
+  sniperTeam = false;
   /** Set on a squad that is an Elite team (elite/index.ts). */
   eliteTeam: EliteTeam | null = null;
 

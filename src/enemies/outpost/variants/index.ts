@@ -31,7 +31,7 @@ import type { Rank } from '../rank';
 import { soldierOf, type Soldier } from '../soldier';
 import type { OutpostSquad } from '../squad';
 import {
-  FLASH_EVERY, FLASH_REST, issuedPlates, KIND_FACT, LOB_EVERY, PLAIN, SAME, seatShare, sheetFor, SITS, SMOKE_EVERY, SPECIAL_IDS, squadMost, VARIANT_SHEETS, type BaseId, type SpecialId,
+  FLASH_EVERY, FLASH_REST, HEAVY_SNIPER, issuedPlates, KIND_FACT, LOB_EVERY, PLAIN, SAME, seatShare, sheetFor, SITS, SMOKE_EVERY, SPECIAL_IDS, squadMost, VARIANT_SHEETS, type SpecialId,
   type VariantSheet,
 } from './plan';
 import { cannonFits, wantsGunner, type Coming } from './roster';
@@ -64,7 +64,7 @@ interface Wardrobe {
 const wardrobe = (ctx: Ctx): Wardrobe => ctx.characters as unknown as Wardrobe;
 
 /** Bodies the boot does not load, and props that are not a subtype's own. */
-const BODIES = ['trooperLight', 'gunnerLight', 'bombSuit'] as const;
+const BODIES = ['trooperLight', 'gunnerLight', 'bombSuit', 'spotterBody', 'deadeyeBody', 'heavySniperBody'] as const;
 const isBody = (model: string): boolean => (BODIES as readonly string[]).includes(model);
 /** What the archetypes themselves carry: in the library as soon as the body is. */
 const STANDARD: ReadonlySet<string> = new Set(['trooper', 'gunner', 'brute', 'rocketeer', 'smg', 'shotgun', 'minigun', 'launcher', 'rocketPack', 'trooperHelmet', 'gunnerHelmet', 'rocketeerHelmet']);
@@ -262,14 +262,17 @@ export class Variants {
 
   /** Who the man taking the next seat of `squad` is. Null: himself, and nothing here touches him. */
   pick(e: Enemy, squad: OutpostSquad, roll: () => number = Math.random): VariantId | null {
+    if (e.id === 'sniper') return this.pickSniper(roll);
     if (!Object.hasOwn(PLAIN, e.id)) return null;
-    const base = e.id as BaseId;
+    const base = e.id as keyof typeof PLAIN;
     const { ctx } = this.o.w;
     if (this.forced) {
       const id = this.forced;
       this.forced = null;
       return variantReady(ctx, id) ? id : null;
     }
+    // The other half of a sniper team, whoever drives it.
+    if (squad.sniperTeam && base === 'trooper') return this.on && this.plain === 0 && variantReady(ctx, 'sniperSpotter') ? 'sniperSpotter' : null;
     // Defense drives every squad it has itself (contracts/defense/director.ts): there `directed` says nothing about who they are.
     if (!this.on || this.plain > 0 || (squad.directed && ACTIVE.def.id !== 'defense') || squad.eliteTeam) return null;
     const own = PLAIN[base];
@@ -316,6 +319,19 @@ export class Variants {
       return id;
     }
     return own;
+  }
+
+  /** Which sniper he is. Neither, in the missions or while they are loading: the man in the rag suit. */
+  private pickSniper(roll: () => number): VariantId | null {
+    const { ctx } = this.o.w;
+    if (this.forced) {
+      const id = this.forced;
+      this.forced = null;
+      return variantReady(ctx, id) ? id : null;
+    }
+    if (!this.on || this.plain > 0) return null;
+    const heavy = this.o.round >= VARIANT_SHEETS.heavySniper.from && roll() < HEAVY_SNIPER && variantReady(ctx, 'heavySniper');
+    return heavy ? 'heavySniper' : variantReady(ctx, 'deadeye') ? 'deadeye' : null;
   }
 
   /** What is still to come of this squad after the man now arriving. */

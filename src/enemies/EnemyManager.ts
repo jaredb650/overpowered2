@@ -42,6 +42,7 @@ import { FloorWatch } from '../world/floorWatch';
 import { loseFooting, updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
+import { onScope } from './outpost/soldier';
 import { preloadOvertimeModels } from './outpost/overtime/models';
 import { prepareOvertimeModels } from './overtimePreload';
 import { MISSION_ID } from '../campaign/select';
@@ -880,7 +881,7 @@ export class EnemyManager implements EnemySystem {
       // Men a kick stuck to a wall: a guest holds its own copies, from the host's `wallSplat` hit (plan 3.12).
       this.model.walls.tick(dt);
       this.model.kickKills.tick(dt);
-      this.telegraphs.update(dt);
+      this.telegraphs.update(dt, this.alive);
       this.outpost?.suppression.update(dt);
       // What the villain's jammer does to this player's own sonar and minimap, from the host's word.
       this.outpost?.commander.jam.updateGuest();
@@ -938,7 +939,7 @@ export class EnemyManager implements EnemySystem {
     this.model.walls.tick(dt);
     this.model.kickKills.tick(dt);
     this.updateStrikes();
-    this.telegraphs.update(dt);
+    this.telegraphs.update(dt, this.alive);
     this.debris.update(dt);
     this.flushRecycle();
   }
@@ -1798,6 +1799,8 @@ export class EnemyManager implements EnemySystem {
     const s = soldierOf(e);
     // The locomotion input is shared by the whole cast. Clear even on a non-human.
     l.attention = undefined;
+    // A sniper at his post has the rifle up whether he can see anyone or not: he is on his scope (outpost/sniperTeam.ts).
+    if (s && !aiming && !isGuest(this.ctx) && onScope(s)) aiming = true;
     l.aiming = s ? aiming : undefined;
     if (s) {
       // The worse off he is, the more he stoops (on a guest too: his health crosses). Not a prisoner's or an execution's pose.

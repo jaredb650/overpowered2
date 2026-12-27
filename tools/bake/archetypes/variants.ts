@@ -427,30 +427,28 @@ export function heavyForearm(s: Side) {
   };
 }
 
-export function heavyThigh(s: Side) {
+export function heavyThigh(s: Side, main: () => Mat = heavyMat, second: () => Mat = PAINT.trooperDark) {
   return (f: Fit): void => {
     const { m, sk, body } = f;
     const { thigh, shin } = sk.legBones(s);
     const T = sk.pos[thigh]!, K = sk.pos[shin]!;
-    const face = plate(m, body, 0.018, 0.018, at(frameY(add(mix(T, K, 0.44), [s * 0.03, 0, 0.045]), sub(T, K)), rbox([0, 0, 0], [0.078, 0.128, 0.09], 0.028)), heavyMat(), thigh, { bevel: 0.007 });
-    plate(m, body, 0.034, 0.014, at(frameY(add(mix(T, K, 0.3), [s * 0.03, 0, 0.05]), sub(T, K)), rbox([0, 0, 0], [0.056, 0.05, 0.09], 0.018)), PAINT.trooperDark(), thigh, { bevel: 0.006 });
+    const face = plate(m, body, 0.018, 0.018, at(frameY(add(mix(T, K, 0.44), [s * 0.03, 0, 0.045]), sub(T, K)), rbox([0, 0, 0], [0.078, 0.128, 0.09], 0.028)), main(), thigh, { bevel: 0.007 });
+    plate(m, body, 0.034, 0.014, at(frameY(add(mix(T, K, 0.3), [s * 0.03, 0, 0.05]), sub(T, K)), rbox([0, 0, 0], [0.056, 0.05, 0.09], 0.018)), second(), thigh, { bevel: 0.006 });
     groove(m, face, at(frameY(mix(T, K, 0.6), sub(T, K)), rbox([0, 0, 0], [0.2, 0.0024, 0.2], 0.0006)));
-    // The strap that holds it.
-    m.add(padOn(body, 0.009, at(frameY(mix(T, K, 0.62), sub(T, K)), rbox([0, 0, 0], [0.13, 0.011, 0.13], 0.003)), 0.003), PAINT.web(), thigh, { rigid: true });
   };
 }
 
-export function heavyShin(s: Side) {
+export function heavyShin(s: Side, main: () => Mat = heavyMat, second: () => Mat = PAINT.trooperDark) {
   return (f: Fit): void => {
     const { m, sk, body } = f;
     const { shin, foot } = sk.legBones(s);
     const K = sk.pos[shin]!, A = sk.pos[foot]!;
     const c = add(mix(K, A, 0.46), [0, 0, 0.05]);
-    const face = plate(m, body, 0.02, 0.018, at(frameY(c, sub(K, A)), rbox([0, 0, 0], [0.066, 0.142, 0.075], 0.026)), heavyMat(), shin, { bevel: 0.007 });
+    const face = plate(m, body, 0.02, 0.018, at(frameY(c, sub(K, A)), rbox([0, 0, 0], [0.066, 0.142, 0.075], 0.026)), main(), shin, { bevel: 0.007 });
     groove(m, face, at(frameY(c, sub(K, A)), rbox([0, 0, 0], [0.0024, 0.12, 0.2], 0.0006)));
     // Knee cop: a dished shell with a rim.
     const knee = sk.p(shin, 0, 0.012, 0.055);
-    m.add(cut(ellipsoid(knee, [0.078, 0.086, 0.058]), ellipsoid(add(knee, [0, 0, -0.024]), [0.066, 0.076, 0.056])), PAINT.trooperDark(), shin, { rigid: true });
+    m.add(cut(ellipsoid(knee, [0.078, 0.086, 0.058]), ellipsoid(add(knee, [0, 0, -0.024]), [0.066, 0.076, 0.056])), second(), shin, { rigid: true });
     m.add(cyl(add(knee, [0, 0, 0.048]), add(knee, [0, 0, 0.064]), 0.016, 0.004), steel, shin, { rigid: true });
   };
 }
@@ -1059,3 +1057,264 @@ export const bombThigh = (s: Side) => (f: Fit): void => {
   const face = plate(m, body, 0.014, 0.022, rbox(add(c, [s * 0.012, 0, 0.12]), [0.075, 0.135, 0.12], 0.018), PAINT.rocketeer(), thigh, { bevel: 0.008 });
   groove(m, face, lineH(c[1], c[0] - 0.08, c[0] + 0.08, 0.2, 0.004, 0.2));
 };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The Spotter: a sniper's bodyguard, in the sniper's drab and not the troopers' blue
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const SPOT = {
+  plate: () => paintedMetal(0x5e5a40, 0.6, 0.9),
+  dark: () => paintedMetal(0x3b3a2c, 0.6, 0.9),
+  cloth: () => cloth(0x4d4833, 0.6),
+  mat: () => cloth(0x6d6648, 0.5),
+};
+
+/** Under the plate: heavy drab cloth, a hood with one violet slit, taped cuffs. */
+export function spotterBody(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
+  const { body, sockets } = clothedBody(m, sk, { suit: SPOT.cloth(), mass: 1.05, folds: 1.2 });
+  const torso = m.snapshot();
+  const web = PAINT.web();
+  belt(m, sk, torso, 1.03, web, web, { width: 0.026 });
+  for (const s of BOTH) {
+    pouch(m, surfaceHit(torso, [s * 0.1, 1.08, 0.3], [0, 0, -1]), SPOT.dark(), { bone: B.spine, size: [0.04, 0.05, 0.024] });
+    elbowPad(m, body, sk, s, SPOT.dark());
+    bracer(m, body, sk, s, SPOT.plate());
+  }
+  hood(m, sk, rubber);
+  visorSlit(m, sk, accentOf(def));
+  const P = headP(sk);
+  m.add(blend(0.016, ellipsoid(P(0, 0.028, 0.09), [0.066, 0.046, 0.044]), cone(P(0, 0.018, 0.1), P(0, 0.006, 0.134), 0.034, 0.026)), darkSteel, B.head, { rigid: true });
+  return sockets;
+}
+
+/** A deep shell with a pair of long field glasses pushed up on the brow. They are what tells his head from any other. */
+export function spotterHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  helmet(m, sk, { mat: SPOT.plate(), size: 1.09, ears: true, neckGuard: true });
+  // The mount, bolted over the brow, and its hinge.
+  m.add(at(frameE(P(0, 0.182, 0.112), -0.5), rbox([0, 0, 0], [0.036, 0.022, 0.012], 0.005)), darkSteel, B.head, { rigid: true });
+  m.add(cyl(P(-0.05, 0.196, 0.124), P(0.05, 0.196, 0.124), 0.01, 0.002), steel, B.head, { rigid: true });
+  for (const s of BOTH) {
+    const back = P(s * 0.035, 0.212, 0.076), mid = P(s * 0.037, 0.224, 0.142), nose = P(s * 0.04, 0.236, 0.2);
+    m.add(cyl(back, mid, 0.021, 0.004), SPOT.dark(), B.head, { rigid: true });
+    m.add(cone(mid, nose, 0.022, 0.031), SPOT.dark(), B.head, { rigid: true });
+    m.add(cyl(sub(back, scale(norm(sub(nose, back)), 0.012)), back, 0.024, 0.004), rubber, B.head, { rigid: true });
+    m.add(torus(nose, sub(nose, back), 0.031, 0.0042), steel, B.head, { rigid: true });
+    m.add(cyl(mix(back, nose, 0.96), mix(back, nose, 0.99), 0.0275, 0.001), accentOf(def, 0.55), B.head, { rigid: true });
+  }
+  m.add(rbox(P(0, 0.222, 0.125), [0.022, 0.009, 0.03], 0.004), darkSteel, B.head, { rigid: true });
+  m.paint(rbox(P(0, 0.146, 0.12), [0.034, 0.005, 0.05], 0.001), accentOf(def, 0.8), 0.001);
+}
+
+/** One broad plate with a high collar: he is meant to be what the round meets. */
+export function spotterChest(f: Fit): void {
+  const { m, sk, body, def } = f;
+  const mat = SPOT.plate(), dark = SPOT.dark();
+  const face = plate(m, body, 0.024, 0.026, rbox([0, 1.33, 0.1], [0.178, 0.15, 0.15], 0.034), mat, B.chest, { bevel: 0.008 });
+  groove(m, face, lineH(1.405, -0.17, 0.17, 0.16, 0.003, 0.2));
+  groove(m, face, lineH(1.265, -0.17, 0.17, 0.16, 0.003, 0.2));
+  plate(m, body, 0.047, 0.016, rbox([0, 1.335, 0.1], [0.082, 0.056, 0.15], 0.018), dark, B.chest, { bevel: 0.006 });
+  rivets(m, m.snapshot(), [[-0.145, 1.44, 0], [0.145, 1.44, 0], [-0.145, 1.225, 0], [0.145, 1.225, 0]], [0, 0, -1], steel, B.chest, 0.0066);
+  const N = sk.pos[B.neck]!;
+  const collar = cut(cut(frustum(add(N, [0, -0.05, -0.012]), add(N, [0, 0.084, -0.018]), 0.15, 0.137, 0.009), cyl(add(N, [0, -0.1, -0.012]), add(N, [0, 0.2, -0.018]), 0.112, 0.004)), rbox(add(N, [0, 0.085, 0.15]), [0.074, 0.05, 0.1], 0.02), 0.01);
+  m.add(collar, mat, B.chest, { rigid: true });
+  m.add(cut(torus(add(N, [0, 0.08, -0.018]), [0, 1, 0], 0.133, 0.0075), rbox(add(N, [0, 0.085, 0.15]), [0.08, 0.05, 0.1], 0.02)), darkSteel, B.chest, { rigid: true });
+  m.paint(rbox([0, 1.352, 0.26], [0.046, 0.0055, 0.08], 0.001), accentOf(def, 0.9), 0.001);
+  stencil(m, [0, 1.315, 0.26], 0.08, 0.024, 33);
+  for (const s of BOTH) magPouch(m, front(f, s * 0.118, 1.2, 0.05), dark, B.chest, 0.03, 0.05, 0.02);
+}
+
+/**
+ * On his back: the big spotting scope standing in its bracket behind the left shoulder, well over his head, its tripod folded beside
+ * it, and the sniper's shooting mat rolled across the bottom. Nothing hangs from it.
+ */
+export function spotterPack(f: Fit): void {
+  const { m, def } = f;
+  const z = -0.225;
+  m.add(rbox([0, 1.31, z + 0.03], [0.135, 0.17, 0.045], 0.022), SPOT.cloth(), B.chest, { rigid: true });
+  m.add(rbox([0, 1.31, z - 0.018], [0.1, 0.13, 0.02], 0.014), SPOT.dark(), B.chest, { rigid: true });
+  // The scope: eyepiece down, a fat hooded objective up.
+  const lo: V3 = [0.082, 1.24, z - 0.05], hi: V3 = [0.116, 1.8, z - 0.03];
+  const on = (t: number): V3 => mix(lo, hi, t);
+  m.add(cyl(on(0), on(0.7), 0.034, 0.006), SPOT.dark(), B.chest, { rigid: true });
+  m.add(cone(on(0.66), on(0.84), 0.034, 0.052), SPOT.dark(), B.chest, { rigid: true });
+  m.add(cut(cyl(on(0.82), on(1), 0.053, 0.006), cyl(on(0.95), on(1.1), 0.045, 0.002)), SPOT.plate(), B.chest, { rigid: true });
+  m.add(cyl(on(0.93), on(0.95), 0.045, 0.002), accentOf(def, 0.6), B.chest, { rigid: true });
+  for (const t of [0.12, 0.44, 0.62]) m.add(torus(on(t), sub(hi, lo), 0.0345, 0.006), darkSteel, B.chest, { rigid: true });
+  m.add(cyl(on(-0.05), on(0.02), 0.026, 0.005), rubber, B.chest, { rigid: true });
+  for (const t of [0.12, 0.44]) m.add(rbox(add(on(t), [-0.012, 0, 0.034]), [0.03, 0.014, 0.022], 0.005), steel, B.chest, { rigid: true });
+  // The tripod: three legs shut together, their feet up.
+  for (const [x, dz] of [[-0.075, 0], [-0.105, 0.012], [-0.09, -0.022]] as const) {
+    m.add(cyl([x, 1.17, z - 0.045 + dz], [x + 0.004, 1.52, z - 0.045 + dz], 0.0115, 0.002), darkSteel, B.chest, { rigid: true });
+    m.add(cyl([x + 0.004, 1.5, z - 0.045 + dz], [x + 0.005, 1.6, z - 0.045 + dz], 0.008, 0.002), steel, B.chest, { rigid: true });
+    m.add(sphere([x + 0.005, 1.602, z - 0.045 + dz], 0.0115), rubber, B.chest, { rigid: true });
+  }
+  m.add(rbox([-0.09, 1.19, z - 0.048], [0.036, 0.026, 0.034], 0.008), SPOT.dark(), B.chest, { rigid: true });
+  for (const y of [1.27, 1.43]) m.add(rbox([-0.09, y, z - 0.046], [0.034, 0.009, 0.032], 0.004), PAINT.web(), B.chest, { rigid: true });
+  // The mat.
+  m.add(cyl([-0.19, 1.115, z + 0.005], [0.19, 1.115, z + 0.005], 0.052, 0.014), SPOT.mat(), B.chest, { rigid: true });
+  for (const s of BOTH) {
+    m.cut(torus([s * 0.19, 1.115, z + 0.005], [1, 0, 0], 0.03, 0.0036), { detail: true });
+    m.add(cyl([s * 0.11 - 0.012, 1.115, z + 0.005], [s * 0.11 + 0.012, 1.115, z + 0.005], 0.0555, 0.003), PAINT.web(), B.chest, { rigid: true });
+  }
+}
+
+export function spotterShoulder(s: Side) {
+  return (f: Fit): void => {
+    const { m, sk, def } = f;
+    pauldron(m, sk, s, SPOT.plate(), { size: 1.3, tiers: 2 });
+    const U = sk.pos[sk.armBones(s).upper]!;
+    m.paint(rbox(add(U, [s * 0.09, -0.004, 0]), [0.14, 0.008, 0.2], 0.001), { albedo: [def.accent[0] * 0.6, def.accent[1] * 0.6, def.accent[2] * 0.6], rough: 0.55, metal: 0.1, detail: 2, wear: 0.9 }, 0.0012);
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The two snipers of the round modes. Violet glass, and no rags on either
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const SLATE = {
+  plate: () => paintedMetal(0x43414c, 0.55, 0.9),
+  dark: () => paintedMetal(0x26252c, 0.55, 0.9),
+  cloth: () => cloth(0x33313b, 0.5),
+  jacket: () => cloth(0x2c2933, 0.45),
+  trousers: () => cloth(0x3a3a34, 0.6),
+};
+
+/**
+ * The Deadeye: a long lean man in a dark jacket with a deep cowl up. Inside it a flat mask, a slit for one eye and a long lens for
+ * the other. Five rounds across his chest and a range card on his wrist; nothing else on him.
+ */
+export function deadeyeBody(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
+  const P = headP(sk);
+  const accent = accentOf(def), web = PAINT.web();
+  const { body, sockets } = clothedBody(m, sk, { suit: SLATE.trousers(), mass: 0.92, folds: 1.1 });
+  const legsOff = rbox([0, 0.44, 0], [0.8, 0.52, 0.6], 0.01);
+  suit(m, body, SLATE.jacket(), { off: 0.013, folds: 1.1, seed: 9, exclude: [...handsAndHead(sk), legsOff] });
+  const layer = m.snapshot();
+  const quilt = cloth(0x3f3b49, 0.4);
+  // A short shooter's vest, quilted where the stock sits, and its zip.
+  for (const s of BOTH) m.add(conform(layer, 0.006, 0.012, rbox([s * 0.088, 1.34, 0.08], [0.078, 0.15, 0.14], 0.024), 0.005), quilt, B.chest);
+  m.add(conform(layer, 0.006, 0.012, rbox([0, 1.34, -0.1], [0.166, 0.15, 0.14], 0.03), 0.005), quilt, B.chest);
+  const vest = m.snapshot();
+  for (let i = 0; i < 4; i++) groove(m, vest, lineH(1.36 + i * 0.03, -0.16, -0.03, 0.1, 0.0022, 0.2), 0.004);
+  // Five long rounds in loops, slanting down across the left breast.
+  for (let i = 0; i < 5; i++) {
+    const x = 0.036 + i * 0.026, y = 1.335 - i * 0.004;
+    const c = add(touch(vest, [x, y, 0.42], [0, 0, -1], 0.6), [0, 0, 0.008]);
+    m.add(cyl(add(c, [0, -0.04, 0]), add(c, [0, 0.022, 0]), 0.0092, 0.002), brass, B.chest, { rigid: true });
+    m.add(cone(add(c, [0, 0.022, 0]), add(c, [0, 0.056, 0]), 0.0072, 0.002), steel, B.chest, { rigid: true });
+    m.add(rbox(add(c, [0, -0.012, 0.004]), [0.0125, 0.012, 0.009], 0.004), web, B.chest, { rigid: true });
+  }
+  belt(m, sk, layer, 1.03, web, web, { width: 0.024 });
+  for (const s of BOTH) {
+    kneePad(m, body, sk, s, SLATE.dark());
+    const { fore, hand } = sk.armBones(s);
+    m.add(padOn(layer, 0.008, at(frameY(sk.on(fore, hand, 0.82), sub(sk.pos[hand]!, sk.pos[fore]!)), rbox([0, 0, 0], [0.08, 0.02, 0.08], 0.006)), 0.005), SLATE.dark(), fore);
+    const { upper } = sk.armBones(s);
+    m.paint(at(frameY(sk.on(upper, fore, 0.34), sub(sk.pos[fore]!, sk.pos[upper]!)), rbox([0, 0, 0], [0.12, 0.008, 0.12], 0.001)), { albedo: [def.accent[0] * 0.55, def.accent[1] * 0.55, def.accent[2] * 0.55], rough: 0.8, detail: DETAIL_CLOTH }, 0.0015);
+  }
+  pouch(m, surfaceHit(layer, [0.17, 0.96, 0.02], [-1, 0, 0]), SLATE.dark(), { bone: B.hips, size: [0.028, 0.06, 0.046] });
+  // The mask: a smooth shell, drawn back at the cheeks.
+  hood(m, sk, rubber, { folds: 0.4 });
+  m.add(blend(0.02, ellipsoid(P(0, 0.074, 0.03), [0.083, 0.088, 0.09]), ellipsoid(P(0, 0.012, 0.06), [0.05, 0.05, 0.058])), SLATE.dark(), B.head, { rigid: true });
+  m.add(rbox(P(0.036, 0.094, 0.112), [0.024, 0.0065, 0.012], 0.004), accent, B.head, { rigid: true });
+  const eye = P(-0.034, 0.094, 0.1), nose = P(-0.036, 0.096, 0.182);
+  m.add(cyl(eye, mix(eye, nose, 0.7), 0.026, 0.004), darkSteel, B.head, { rigid: true });
+  m.add(cone(mix(eye, nose, 0.62), nose, 0.026, 0.034), SLATE.plate(), B.head, { rigid: true });
+  m.add(torus(nose, [0, 0, 1], 0.033, 0.0042), steel, B.head, { rigid: true });
+  m.add(ellipsoid(P(-0.036, 0.096, 0.18), [0.029, 0.029, 0.009]), accent, B.head, { rigid: true });
+  // The cowl: a hood with its own point, open in front, sitting down on the shoulders.
+  const out = blend(0.05, ellipsoid(P(0, 0.112, -0.022), [0.128, 0.134, 0.142]), ellipsoid(P(0, 0.2, 0.03), [0.062, 0.05, 0.1]), cone(P(0, 0.03, -0.03), P(0, -0.1, -0.034), 0.118, 0.14));
+  const inn = blend(0.05, ellipsoid(P(0, 0.106, -0.012), [0.114, 0.122, 0.132]), ellipsoid(P(0, 0.19, 0.03), [0.048, 0.04, 0.09]), cone(P(0, 0.03, -0.024), P(0, -0.13, -0.03), 0.104, 0.127));
+  const face = blend(0.03, ellipsoid(P(0, 0.09, 0.17), [0.084, 0.108, 0.13]), ellipsoid(P(0, -0.02, 0.17), [0.06, 0.08, 0.1]));
+  m.add(cut(cut(out, inn), face, 0.008), SLATE.jacket(), B.head, { rigid: true, k: 0.004 });
+  // A stitched edge round the opening.
+  m.cut(cut(ellipsoid(P(0, 0.09, 0.17), [0.093, 0.117, 0.14]), ellipsoid(P(0, 0.09, 0.17), [0.0895, 0.1135, 0.136])), { detail: true });
+  return sockets;
+}
+
+/** Under the Heavy Sniper's plate: thick slate cloth, hooded, big knees for a man who works off them. */
+export function heavySniperBody(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
+  const { body, sockets } = clothedBody(m, sk, { suit: SLATE.cloth(), mass: 1.08, folds: 1 });
+  const torso = m.snapshot(), web = PAINT.web();
+  belt(m, sk, torso, 1.03, web, web, { width: 0.03 });
+  for (const s of BOTH) {
+    kneePad(m, body, sk, s, SLATE.plate(), 1.22);
+    shinGuard(m, body, sk, s, SLATE.dark());
+    elbowPad(m, body, sk, s, SLATE.plate());
+    bracer(m, body, sk, s, SLATE.dark());
+    pouch(m, surfaceHit(torso, [s * 0.1, 1.09, 0.3], [0, 0, -1]), SLATE.dark(), { bone: B.spine, size: [0.044, 0.05, 0.026] });
+  }
+  // His left shoulder has a light cap; the right one is `recoilShoulder`.
+  pauldron(m, sk, 1, SLATE.dark(), { size: 1.02, tiers: 1 });
+  hood(m, sk, rubber);
+  visorSlit(m, sk, accentOf(def));
+  return sockets;
+}
+
+/** One eye: a closed shell with a turret of three lenses where a face would be, the biggest lit. */
+export function cyclopsHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  const mat = SLATE.plate(), dark = SLATE.dark();
+  helmet(m, sk, { mat, size: 1.1, neckGuard: true });
+  // A blank faceplate, split down to the chin by a keel.
+  const plateOut = cut(ellipsoid(P(0, 0.074, 0.03), [0.112, 0.112, 0.112]), rbox(P(0, 0.08, -0.09), [0.22, 0.24, 0.12], 0.004));
+  m.add(cut(plateOut, rbox(P(0, 0.2, 0.1), [0.2, 0.05, 0.2], 0.01)), dark, B.head, { rigid: true });
+  m.add(capsule(P(0, 0.034, 0.138), P(0, -0.03, 0.1), 0.012), mat, B.head, { rigid: true, k: 0.008 });
+  for (const s of BOTH) for (let i = 0; i < 3; i++) m.cut(capsule(P(s * 0.05, 0.02 - i * 0.015, 0.09), P(s * 0.092, 0.028 - i * 0.015, 0.05), 0.0034), { detail: true, mat: rubber });
+  // The turret.
+  const c = P(-0.012, 0.1, 0.118);
+  m.add(cyl(c, add(c, [0, 0, 0.03]), 0.063, 0.007), darkSteel, B.head, { rigid: true });
+  for (const [x, y, r, l, lit] of [[-0.008, 0.014, 0.036, 0.062, 1], [0.034, -0.02, 0.018, 0.04, 0.45], [-0.02, -0.038, 0.016, 0.036, 0.45]] as const) {
+    const a = add(c, [x, y, 0.024]), b = add(c, [x, y, 0.024 + l]);
+    m.add(cut(cyl(a, b, r, 0.004), cyl(add(b, [0, 0, -0.012]), add(b, [0, 0, 0.02]), r * 0.84, 0.001)), dark, B.head, { rigid: true });
+    m.add(torus(b, [0, 0, 1], r * 0.94, 0.0034), steel, B.head, { rigid: true });
+    m.add(ellipsoid(add(b, [0, 0, -0.012]), [r * 0.84, r * 0.84, 0.007]), accentOf(def, lit), B.head, { rigid: true });
+  }
+  // A counterweight at the back, and the lead to it over the crown.
+  m.add(rbox(P(0, 0.1, -0.142), [0.046, 0.034, 0.02], 0.009), dark, B.head, { rigid: true });
+  m.add(tube(spline([P(-0.05, 0.15, 0.12), P(-0.052, 0.21, 0.06), P(-0.04, 0.226, -0.03), P(-0.022, 0.16, -0.132)], 18), 0.0062), rubber, B.head, { rigid: true });
+}
+
+/** A breastplate cut away at the right, where the stock goes, with a thick ribbed pad there instead. */
+export function recoilPlate(f: Fit): void {
+  const { m, sk, body, def } = f;
+  const mat = SLATE.plate();
+  const notch = rbox([-0.15, 1.46, 0.2], [0.07, 0.07, 0.2], 0.03);
+  const face = plate(m, body, 0.024, 0.024, cut(rbox([0, 1.33, 0.1], [0.174, 0.148, 0.15], 0.032), notch, 0.01), mat, B.chest, { bevel: 0.008 });
+  groove(m, face, lineH(1.28, -0.17, 0.17, 0.16, 0.003, 0.2));
+  groove(m, face, lineV(0.03, 1.19, 1.28, 0.16, 0.003, 0.2));
+  m.add(conform(body, 0.018, 0.03, rbox([-0.142, 1.452, 0.1], [0.052, 0.056, 0.15], 0.02), 0.008), rubber, B.chest, { rigid: true });
+  for (let i = 0; i < 4; i++) m.cut(rbox([-0.142, 1.415 + i * 0.024, 0.22], [0.06, 0.0036, 0.05], 0.001), { detail: true });
+  const N = sk.pos[B.neck]!;
+  m.add(cut(cut(frustum(add(N, [0, -0.05, -0.012]), add(N, [0, 0.07, -0.018]), 0.146, 0.132, 0.009), cyl(add(N, [0, -0.1, -0.012]), add(N, [0, 0.2, -0.018]), 0.108, 0.004)), rbox(add(N, [0, 0.07, 0.15]), [0.076, 0.05, 0.1], 0.02), 0.01), SLATE.dark(), B.chest, { rigid: true });
+  m.paint(rbox([0.095, 1.37, 0.24], [0.036, 0.006, 0.08], 0.001), accentOf(def, 0.9), 0.001);
+  stencil(m, [0.08, 1.33, 0.24], 0.07, 0.024, 12);
+  rivets(m, m.snapshot(), [[0.145, 1.445, 0], [0.145, 1.225, 0], [-0.145, 1.225, 0]], [0, 0, -1], steel, B.chest, 0.0062);
+}
+
+/** The gun side is twice the other: a great square-shouldered guard that takes the kick. */
+export function recoilShoulder(f: Fit): void {
+  const { m, sk, def } = f;
+  pauldron(m, sk, -1, SLATE.plate(), { size: 1.5, tiers: 2 });
+  const U = sk.pos[B.upperArmR]!;
+  m.add(at(frameE(add(U, [-0.13, 0.06, 0]), 0, 0, 0.5), rbox([0, 0, 0], [0.014, 0.062, 0.088], 0.01)), SLATE.dark(), B.upperArmR, { rigid: true });
+  for (const z of [-0.055, 0.055]) m.add(sphere(add(U, [-0.142, 0.086, z]), 0.0085), steel, B.upperArmR, { rigid: true });
+  m.paint(rbox(add(U, [-0.1, -0.01, 0]), [0.16, 0.009, 0.22], 0.001), { albedo: [def.accent[0] * 0.6, def.accent[1] * 0.6, def.accent[2] * 0.6], rough: 0.55, metal: 0.1, detail: 2, wear: 0.9 }, 0.0012);
+}
+
+/** His rounds: five of them, as long as a forearm, standing in a steel quiver on his back. */
+export function bigRounds(f: Fit): void {
+  const { m } = f;
+  const z = -0.215;
+  m.add(rbox([0, 1.27, z + 0.02], [0.128, 0.12, 0.04], 0.02), SLATE.cloth(), B.chest, { rigid: true });
+  m.add(at(frameE([0, 1.27, z - 0.03], 0, 0, 0.32), rbox([0, 0, 0], [0.128, 0.115, 0.034], 0.012)), SLATE.dark(), B.chest, { rigid: true });
+  const fr = frameE([0, 1.27, z - 0.03], 0, 0, 0.32);
+  for (let i = 0; i < 5; i++) {
+    const x = (i - 2) * 0.049;
+    m.add(at(fr, cyl([x, 0.06, 0], [x, 0.25, 0], 0.0205, 0.003)), brass, B.chest, { rigid: true });
+    m.add(at(fr, cone([x, 0.25, 0], [x, 0.275, 0], 0.0205, 0.0145)), brass, B.chest, { rigid: true });
+    m.add(at(fr, cone([x, 0.274, 0], [x, 0.36, 0], 0.0142, 0.0035)), i % 2 ? steel : darkSteel, B.chest, { rigid: true });
+  }
+  for (const y of [-0.03, 0.05]) m.add(at(fr, rbox([0, y, -0.004], [0.133, 0.012, 0.04], 0.005)), steel, B.chest, { rigid: true });
+}

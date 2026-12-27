@@ -27,11 +27,9 @@ const TICK = 0.4;
 const AT_POST = 2.2;
 /** Seconds without sight of the player before an observer finds new ground. */
 const OBSERVER_PATIENCE = 7;
-const SNIPER_PATIENCE = 11;
 /** A man with a job puts it down and picks up his rifle inside this. */
 const SELF_DEFENCE = 13;
 const SPOTTER_RANGE: readonly [number, number] = [16, 48];
-const SNIPER_RANGE: readonly [number, number] = [22, 62];
 /** The shortest line an observer will settle for, and how long before he looks for one again if there is nothing at all. */
 const CLOSEST_LINE = 10;
 const LOOK_AGAIN = 2;
@@ -128,7 +126,8 @@ export class Units {
   /** A man came through the gate. If his squad is directed he has a job. */
   onSpawn(s: Soldier): void {
     const plan = this.forming;
-    if (!plan || !s.squad.directed) return;
+    // A sniper team looks after itself (outpost/sniperTeam.ts).
+    if (!plan || !s.squad.directed || s.squad.sniperTeam) return;
     const kind = plan.jobs[this.seat++] ?? 'guard';
     this.enrol(s, kind);
   }
@@ -235,7 +234,6 @@ export class Units {
     switch (u.kind) {
       case 'mortar': this.crew(u); break;
       case 'spotter': this.observe(u, now, OBSERVER_PATIENCE, SPOTTER_RANGE); break;
-      case 'sniper': this.observe(u, now, SNIPER_PATIENCE, SNIPER_RANGE); break;
       case 'jammer':
       case 'radio':
         this.backRoom(u);

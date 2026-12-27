@@ -27,6 +27,7 @@ import type { Enemy } from '../Enemy';
 import type { Outpost } from './index';
 import { pose, soldierOf, type Soldier } from './soldier';
 import type { OutpostSquad } from './squad';
+import { variantAttacks } from './variants/weapons';
 import { soldierAttacks } from './weapons';
 
 export type GroupEnd = 'stand' | 'giveUp' | 'scatter';
@@ -221,11 +222,11 @@ export class LastMen {
   private offPost(s: Soldier): void {
     const { o } = this;
     o.commander?.units.drop(s);
-    s.squad.directed = false;
+    s.squad.directed = s.squad.sniperTeam = false;
     s.silent = false;
     s.e.thinkAt = 0;
     s.e.behaviourUntil = 0;
-    s.e.attacks = soldierAttacks(s.e.id);
+    s.e.attacks = (s.variant && variantAttacks(s.variant.id)) || soldierAttacks(s.e.id);
   }
 
   private chargeNow(s: Soldier, now: number): void {
