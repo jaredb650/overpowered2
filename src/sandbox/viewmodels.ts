@@ -197,7 +197,12 @@ export default async function viewmodelSandbox(params: URLSearchParams): Promise
     const info = show(weapon);
     aim(Number(params.get('yaw') ?? 150), Number(params.get('pitch') ?? 10), Number(params.get('dist') ?? 0.75),
       Number(params.get('fx') ?? 0), Number(params.get('fy') ?? 0.02), Number(params.get('fz') ?? -0.08));
-    (window as unknown as { __vm: unknown }).__vm = { rig, pivot, show, aim, ids: () => [...Object.keys(rig.allDefs), ...Object.keys(devices)] };
+    /** Other mods on the model already shown, so a script can walk a gun's builds on one page. */
+    const dress = (mods: ModId[]): void => {
+      params.set('mods', mods.join(','));
+      show(weapon);
+    };
+    (window as unknown as { __vm: unknown }).__vm = { rig, pivot, show, dress, aim, ids: () => [...Object.keys(rig.allDefs), ...Object.keys(devices)] };
     runLoop(ctx, () => render.render(), () => ({ calls: render.drawCalls(), tris: render.triangles(), ...info }));
     return;
   }

@@ -196,6 +196,9 @@ export interface PanelActions {
   capturedFrame(): void;
   /** Spawns Overtime Boss 2: The Provost Marshal (+ MP shield detail) at the crosshair. */
   provostMarshal(): void;
+  /** The two swordsmen of Overtime. */
+  retainer(): void;
+  incumbent(): void;
   /** One Advisor move, or a hunting team, set up on demand (enemies/outpost/elite/adv/lab.ts). */
   advisorTest(test: AdvisorTest): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
@@ -744,6 +747,8 @@ export class LabPanel {
       ['Linked Pair', () => this.on.linkedPair()],
       ['Morale Officer', () => this.on.moraleOfficer()],
       ['Provost Marshal', () => this.on.provostMarshal()],
+      ['The Retainer (samurai)', () => this.on.retainer()],
+      ['The Incumbent (knight)', () => this.on.incumbent()],
       ['Spawn Optic', () => this.on.optic()],
       ['Spawn TIAMAT', () => this.on.tiamat()],
       ['Spawn Weapons Team', () => this.on.weaponsTeam()],

@@ -168,7 +168,9 @@ export class CoopHud {
     line.age = 0;
     line.head ||= kill.head;
     const who = team.who(kill.by);
-    const name = (ENEMY_NAMES as Record<string, string>)[kill.id] ?? kill.id;
+    // "THE RETAINER" on the bar over his head is "Retainer" in a sentence.
+    const own = kill.name?.replace(/^THE /, '').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+    const name = own ?? (ENEMY_NAMES as Record<string, string>)[kill.id] ?? kill.id;
     line.who.textContent = who.me ? 'YOU' : who.name;
     line.who.style.color = who.color;
     line.what.textContent = `${name.toUpperCase()}${line.count > 1 ? ` ×${line.count}` : ''}${line.head ? ' · HEAD' : ''}`;

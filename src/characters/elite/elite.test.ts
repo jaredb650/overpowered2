@@ -164,7 +164,7 @@ describe('the Elite kit on a body', () => {
       const index = plates.findIndex(p => p.mesh === mount.mesh);
       expect(index, slot).toBeGreaterThanOrEqual(0);
       expect(kitIndex(mount.mesh, '')).toBe(index);
-      expect(plates[index]!.spec.bone, slot).toBe(slot === 'gear' ? B.chest : SHELL[slot][0]);
+      expect(plates[index]!.spec.bone, slot).toBe(slot === 'gear' ? B.chest : SHELL[slot as keyof typeof SHELL][0]);
       expect(mount.mesh.parent).toBe(bones[mount.bone]);
       expect(mount.size.every(v => v > 0 && v < c.rig.height), slot).toBe(true);
       expect(mount.mesh.geometry.attributes.position!.array.every(Number.isFinite)).toBe(true);

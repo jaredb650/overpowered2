@@ -60,6 +60,9 @@ export const STYLES: Record<string, MoveStyle> = {
   ot_provost_coat: { ...base, hunch: 0.02, gazeLift: 0.6, crouch: 0.99, stance: 1.06, armsOut: 0.5, cadence: 0.88, bounce: 0.52 },
   ot_provost_tunic: { ...base, hunch: 0.04, gazeLift: 0.7, crouch: 0.98, stance: 1.08, armsOut: 0.24, cadence: 0.96, bounce: 0.62 },
   ot_mp: { ...base, hunch: 0.14, crouch: 0.93, stance: 1.20, armsOut: 0.28, cadence: 0.90, bounce: 0.85 },
+  // The swordsmen: one glides low on quick feet and hardly bobs, the other puts his whole weight through each step.
+  ot_retainer: { ...base, hunch: 0.05, gazeLift: 0.9, crouch: 0.9, stance: 1.3, cadence: 1.2, bounce: 0.24, armsOut: 0.3 },
+  ot_incumbent: { ...base, hunch: 0.08, gazeLift: 0.9, crouch: 0.95, stance: 1.34, cadence: 0.8, bounce: 1.05, armsOut: 0.7 },
   // The Elite Troops: a lower, more deliberate gait than the militia's, each by its weight. The Advisor is the lightest on
   // his feet; the Heavy Gunner lumbers wide.
   elite_trooper: { ...base, hunch: 0.15, crouch: 0.925, stance: 1.06, cadence: 1.0, bounce: 0.82, armsOut: 0.26 },

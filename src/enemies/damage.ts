@@ -1019,6 +1019,7 @@ export class DamageModel {
     r.helmet = r.headStun = undefined;
     r.killSoon = r.doomed = undefined;
     r.sure = undefined;
+    r.cut = undefined;
     r.severed.length = 0;
     return r;
   }
@@ -1081,7 +1082,10 @@ export class DamageModel {
     // The hop's plant on a man out of the fight: nothing at all, not his health, his fate or his cuffs (plan 3.8, C4).
     if (d.source === HOP_SOURCE && hopSpares(e)) return res;
     if (this.facts) this.w.ctx.bulletCam?.beforeHit(e, d);
-    markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface, d);
+    // A swordsman's blade is asked first: what it stops leaves no mark on him (enemies/bladework.ts).
+    d.from = this.shooter ?? undefined;
+    const met = this.facts && e.blade ? e.blade.meet(d) : null;
+    if (!met || met === 'open') markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface, d);
     if (e.damageFilter && !e.damageFilter(d)) return res;
     const facts = this.facts;
     const told = this.told;
@@ -1096,6 +1100,16 @@ export class DamageModel {
     found.strength = 0;
     found.blast = null;
     d.from = this.shooter ?? undefined;
+
+    if (met && met !== 'open') {
+      found.stop = 'plate';
+      found.armour = res.armour = 'stopped';
+      res.cut = met === 'cut';
+      return this.blocked(e, d, res);
+    }
+    // Reeling or on his knees: the edge goes in between the plates, and takes one with it.
+    const bare = met === 'open';
+    const shears = bare && !e.blade!.kneeling;
 
     if (told ? told.stop === 'entrance' : e.entrance === 'boss') {
       found.stop = 'entrance';
@@ -1171,8 +1185,8 @@ export class DamageModel {
     const reaches = (!bypassArmour || told !== null) && (!body || d.type === 'explosive' || !area) && !kneeling;
     // A round that goes through armour takes the armour with it: the Sabot's dart deletes the piece it passes, a shaped
     // charge on the body strips every plate he wears (only the one it hit on a boss, so one rocket cannot skip his phases).
-    if (reaches && d.pierces && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);
-    let plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e, d) : this.plateFor(e, region, d);
+    if (reaches && (d.pierces || shears) && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);
+    let plate = !reaches || d.pierces || bare ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e, d) : this.plateFor(e, region, d);
     // A katana's edge meets only a plate its cut's plane touches (gore/armourCut.ts): the neck cut goes in under the helmet.
     if (plate && !told && d.slicePlaneNormal && routesKatana(e, d) && !bladeMeets(plate, d)) plate = null;
     // A copy may lack the host's piece, or have already sent it flying on a prediction. Its stop still counts.
@@ -1194,6 +1208,8 @@ export class DamageModel {
         const absorbed = Math.min(plate.hp / shred, amount);
         wear = absorbed * shred;
         through = (amount - absorbed) * 0.5;
+        // A blast shakes the man in the armour, whatever it does to the armour.
+        if (area && e.blade) through = Math.max(through, amount * e.blade.blastThrough);
       } else if (d.source === 'flyingKnee') {
         // A 150 m/s flying knee shatters a regular trooper's chest plate on contact and drives full force into his body.
         wear = plate.hp;

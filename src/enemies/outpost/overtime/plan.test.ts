@@ -27,31 +27,31 @@ const TABLE: Row[] = [
   [12, 34, 22, 7, 'GRP', s(1, 40, false), null, null, ['airLiaison', 'optic']], // * 40 s at round 12 (2.5)
   [13, 38, 22, 7, 'GRP', s(1, 38), null, null, ['flameTrooper']],
   [14, 25, 26, 8, 'GRP', none, H(1), null, []],
-  [15, 46, 26, 8, 'GRP', s(2, 34), null, null, ['weaponsTeam']], // Item 9 may appear from here (chance, not a debut)
+  [15, 28, 26, 8, 'GRP', s(2, 34), null, null, ['weaponsTeam']], // Item 9 may appear from here (chance, not a debut)
   [16, 50, 26, 8, 'GRP', s(3, 32), null, null, ['linkedPair']],
   [17, 32, 26, 8, 'GRP', none, J(2), null, []],
   [18, 35, 26, 8, 'GRP', none, null, FRAME(1), []], // batch 2 from here
   [19, 62, 26, 8, 'GRP', s(4, 26), null, null, ['heavySuit']], // + stick of bombs
   [20, 40, 30, 9, 'GRP', none, T(1), null, []],
-  [21, 70, 30, 9, 'GRP', s(4, 22), null, null, []], // *
+  [21, 42, 30, 9, 'GRP', s(4, 22), null, null, []], // *
   [22, 74, 30, 9, 'GRP', s(4, 21, true, true), null, null, ['beltTroopers']],
   [23, 47, 30, 9, 'GRP', none, H(2), null, []],
   [24, 49, 30, 9, 'GRP', none, null, PROVOST(1), []],
   [25, 86, 30, 9, 'GRP', s(4, 18, true, true), null, null, []], // * two may overlap
   [26, 54, 34, 10, 'GRP', none, J(3), null, []],
-  [27, 94, 34, 10, 'GRP', s(4, 16.4), null, null, []], // a Heavy Suit every round
+  [27, 56, 34, 10, 'GRP', s(4, 16.4), null, null, []], // a Heavy Suit every round
   [28, 98, 34, 10, 'GRP', s(4, 15.6, true, true), null, null, []],
   [29, 61, 34, 10, 'GRP', none, { kind: 'combined', tanks: 1, helicopters: 1, jets: 2 }, null, []],
   [30, 64, 34, 10, 'GRP', none, null, FRAME(2), []],
   [31, 110, 34, 10, 'GRP', s(4, 14, true, true), null, null, []], // * 14 s from round 30 on
   [32, 68, 34, 10, 'GRP', none, H(2), null, []],
-  [33, 118, 34, 10, 'GRP', s(4, 14), null, null, []],
+  [33, 71, 34, 10, 'GRP', s(4, 14), null, null, []],
   [34, 120, 34, 10, 'GRP', s(4, 14, true, true), null, null, []],
   [35, 72, 34, 10, 'GRP', none, J(3), null, []],
   [36, 72, 34, 10, 'GRP', none, null, PROVOST(2), []],
   [37, 120, 34, 10, 'GRP', s(4, 14, true, true), null, null, []],
   [38, 72, 34, 10, 'GRP', none, T(2), null, []],
-  [39, 120, 34, 10, 'GRP', s(4, 14), null, null, []],
+  [39, 72, 34, 10, 'GRP', s(4, 14), null, null, []],
   [40, 120, 34, 10, 'GRP', s(4, 14, true, true), null, null, []],
 ];
 
@@ -91,6 +91,28 @@ describe('overtimeRound: section 2.3, row by row', () => {
     expect(ROUND_10.men).toBe(waveStrength(FINAL_WAVE));
     expect(ROUND_10.atOnce).toBe(MAX_HOSTILE);
     expect(ROUND_10.biggestSquad).toBe(MAX_SQUAD);
+  });
+});
+
+describe('duel rounds: the two swordsmen (docs/notes/duelists.md)', () => {
+  it('15 the Retainer, 21 the Incumbent, then both every sixth, never on a machine, boss or helicopter round', () => {
+    for (let n = 11; n <= 120; n++) {
+      const r = overtimeRound(n);
+      const due = n >= 15 && (n - 15) % 6 === 0;
+      expect(r.duel, `${n}`).toEqual(!due ? null : n === 15 ? ['retainer'] : n === 21 ? ['incumbent'] : ['retainer', 'incumbent']);
+      if (!due) continue;
+      expect(r.miniBoss).toBeNull();
+      expect(r.boss).toBeNull();
+      expect(r.sky.supportHelicopter).toBe(false);
+      // The round keeps what its row says falls from the sky: it only waits (loop.ts).
+      expect(r.sky.strikes.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('is committed the first time each comes, and the first time they come together', () => {
+    const told: number[] = [];
+    for (let n = 11; n <= 80; n++) if (overtimeRound(n).commit.some(c => c.kind === 'duel')) told.push(n);
+    expect(told).toEqual([15, 21, 27]);
   });
 });
 
@@ -156,14 +178,14 @@ describe('the rules behind the table', () => {
       expect(r.atOnce).toBeLessThanOrEqual(34);
       expect(r.atOnce).toBeLessThan(r.maxAlive);
       expect(r.biggestSquad).toBeLessThanOrEqual(10);
-      expect(r.men).toBe(r.miniBoss || r.boss ? Math.round(0.6 * base) : base);
+      expect(r.men).toBe(r.miniBoss || r.boss || r.duel ? Math.round(0.6 * base) : base);
       if (r.miniBoss) {
         expect(r.miniBoss.helicopters).toBeLessThanOrEqual(2);
         expect(r.miniBoss.jets).toBeLessThanOrEqual(3);
         expect(r.miniBoss.tanks).toBeLessThanOrEqual(2);
       }
     }
-    expect(overtimeRound(33).men).toBe(118);
+    expect(overtimeRound(33).men).toBe(71);
     expect(overtimeRound(34).men).toBe(120);
     // The cycle past the table: helicopter, jets, tank, combined, each one more up to the caps.
     expect(overtimeRound(41).miniBoss).toEqual({ kind: 'combined', helicopters: 2, jets: 2, tanks: 1 });

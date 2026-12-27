@@ -3,6 +3,7 @@
  * damage decides the size, as `docs/DESIGN.md` 14.6 lays out: small arms make small channels, shotguns tear, cannons
  * remove parts, swords cut clean, fire chars. All sizes here are metres on a 1.85 m body.
  */
+import { woundSource } from './calibre';
 import * as THREE from 'three';
 import { WoundKind } from '../characters/anatomy/wounds';
 import { headImpact } from './headTrauma';
@@ -133,9 +134,9 @@ export const SHREDS: Readonly<Record<string, Shred>> = {
 export const shredOf = (source: string): Shred | undefined => (Object.hasOwn(SHREDS, source) ? SHREDS[source] : undefined);
 
 /** True for small-caliber bullets (9mm pistol, SMG, autoraffica, flechette darts) that punch clean holes rather than flaying skin. */
-export function isSmallArm(d: Pick<DamageInfo, 'type' | 'source'>): boolean {
+export function isSmallArm(d: Pick<DamageInfo, 'type' | 'source' | 'shieldMode'>): boolean {
   if (d.type !== 'bullet') return false;
-  const bite = BITES[d.source] ?? SMALL;
+  const bite = BITES[woundSource(d)] ?? SMALL;
   return bite.entry <= 0.013 && bite.exit <= 0.018;
 }
 
@@ -171,7 +172,7 @@ export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 
   if (d.bone === B.neck) return 3;
   if (d.type === 'slash' || d.type === 'explosive' || isDart(d.load) || shredOf(d.source) || openedHeavy) return 2;
   if (d.type === 'bullet') {
-    const bite = BITES[d.source] ?? SMALL;
+    const bite = BITES[woundSource(d)] ?? SMALL;
     if (bite.entry >= 0.02 || bite.exit >= 0.04) return 2;
   }
   return 1;
@@ -751,7 +752,7 @@ export class WoundPlanner {
       if (!machine) this.strain(char, info, bone, d.amount * load, size, !!d.surface);
       if (!machine) this.pelletCavity(char, info, d, bone, point, size);
     } else {
-      const bite = BITES[d.source] ?? SMALL;
+      const bite = BITES[woundSource(d)] ?? SMALL;
       // A pellet gun whose pellets arrive one round each (an ally's shotgun): its swell is the blast's, merged.
       const pelletRound = d.type === 'bullet' && CAVITY[d.source] === undefined && PELLET_CAVITY[d.source] !== undefined;
       const trauma = d.type === 'bullet' && bone === B.head && !machine && !d.vaporize && !isDart(d.load)
@@ -899,6 +900,6 @@ export class WoundPlanner {
     if (d.type === 'slash') this.gash(limb, info, d, bone, point, 0.4, size);
     else if (d.type === 'melee' || d.type === 'crush') return;
     else if (d.type === 'pellet' || isShotgunSource(d.source)) this.pellet(limb, bone, point, d.dir, size, d.from, d.surface);
-    else this.bullet(limb, info, d, BITES[d.source] ?? SMALL, bone, point, size, machine);
+    else this.bullet(limb, info, d, BITES[woundSource(d)] ?? SMALL, bone, point, size, machine);
   }
 }

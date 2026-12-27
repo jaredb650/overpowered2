@@ -5,6 +5,8 @@
  * Fire rate is a time accumulator: a shot's cooldown carries its remainder into the next one, so 20
  * rps is 20 rps at any frame rate rather than rounding up to whole frames.
  */
+import type { Blow } from '../enemies/outpost/overtime/bosses/duel/numbers';
+import type { BlowMet } from './melee/bladeGuard';
 import * as THREE from 'three';
 import { ACTIVE } from '../contracts/select';
 import { survivalLoadout } from '../contracts/loadouts';
@@ -667,6 +669,8 @@ export class Weapons implements WeaponSystem, Guard {
   private coneOf(def: WeaponDef): number {
     return def.spread * lerp(1, TUNING.ads.spread, this.aim);
   }
+
+  private readonly blowIn = new THREE.Vector3();
 
   get swordStep(): number {
     return this.sword.step;
@@ -1383,6 +1387,29 @@ export class Weapons implements WeaponSystem, Guard {
   parryMelee(from: THREE.Vector3): boolean {
     if (this.current === 'fists') return this.sword.blockPunch(from);
     return this.bayonetUp && this.bayonet.checkMelee(from);
+  }
+
+  /** A swordsman's blow (overtime/bosses/duel): on the blade, the fists, the bayonet's check or the riot shield. */
+  meetBlow(from: THREE.Vector3, blow: Blow): BlowMet | null {
+    if (this.current === 'fists' || this.bladeOut) return this.sword.meetBlow(from, blow);
+    if (this.bayonetUp) return this.bayonet.checkMelee(from) ? 'parry' : null;
+    if (!this.riotShield.active) return null;
+    // The shield stands anything; what a blade does to it is tire the arm behind it.
+    const incoming = this.blowIn.subVectors(this.ctx.player.position, from).setY(0).normalize();
+    const res = this.riotShield.tryBlock(incoming, this.ctx.player.forward, blow.damage * (blow.crush ? 3 : 1.5));
+    if (!res.blocked) return null;
+    this.ctx.viewmodel.swing('block', 0.16);
+    this.ctx.audio.play('riot_shield_hit', { volume: 0.9, pitch: 0.85 });
+    if (res.exhaustedNow) this.ctx.hud.callout?.('SHIELD FATIGUED');
+    return 'block';
+  }
+
+  bladeMet(how: 'block' | 'parry'): void {
+    if (this.current === 'fists' || this.bladeOut) this.sword.thrownOff(how);
+  }
+
+  get bladeGuard(): { readonly strain: number; readonly broken: number } {
+    return this.sword.guardState;
   }
 
   guard(incoming: THREE.Vector3, damage = 20, opts?: GuardOptions): GuardResult {

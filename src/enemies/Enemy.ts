@@ -8,6 +8,7 @@ import type { EnemyDef } from './data';
 import type { Plate } from './armor';
 import type { Squad } from './director';
 import type { BossController } from './bosses';
+import type { Bladework } from './bladework';
 import type { EliteBody } from './outpost/elite/body';
 
 export type MoveMode =
@@ -340,6 +341,8 @@ export class Enemy implements EnemyInstance {
    */
   quarry: PlayerSystem | null = null;
   boss: BossController | null = null;
+  /** A swordsman's blade (overtime/bosses/duel): it meets hits and rockets before his plates do. Null for everyone else. */
+  blade: Bladework | null = null;
   /** Bomber, burner and rocketeer tanks have blown. Stops a chain from firing twice. */
   tankBlown = false;
   /** Ignored by ally targeting and enemy aggro (e.g. cuffed/scripted NPCs). */
@@ -480,6 +483,7 @@ export class Enemy implements EnemyInstance {
     this.lod = 0;
     this.quarry = null;
     this.boss = null;
+    this.blade = null;
     this.tankBlown = false;
     this.nonHostile = this.outOfIt = false;
     this.scriptedNpc = false;

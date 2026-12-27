@@ -26,7 +26,8 @@ import { WEAPONS } from '../../weapons/data';
 import { ENEMY_IDS, validVec, type Vec } from './wire';
 
 /** An enemy died, on any screen: who killed it (`by` a slot, -1 nobody's) and what it was. */
-export interface KillNews { by: number; id: EnemyId; boss: boolean; head: boolean }
+/** `name`: his own, when he has one (a boss, a swordsman): it is news under that, not under the body he was made from. */
+export interface KillNews { by: number; id: EnemyId; boss: boolean; head: boolean; name?: string }
 
 declare module '../../core/contracts' {
   interface GameEvents {
@@ -56,7 +57,7 @@ export type CreditRule = 'player' | 'ally' | 'linger';
 /** Time and the map. `fire` is the scratch damage's first value in EnemyManager, never emitted; `''` a scratch one never filled. */
 const LINGER = /^(|bleed|burn|fire|world_fire|structure_fire|shack_fire|fell|crash|trample|hazard|coop|lava|crusher|electric|structural_collapse|chandelier|zipline_snap|elevator_breach|glass_breach|ragdoll_glass|world_explosion|jp8_pipeline|car|debris_crash)$/;
 /** Enemies' own weapons, the villain's devices, wrecks, and what a boss's death does to the field (the Bile Spitter's glob and its acid puddle among them). */
-const ENEMY_MADE = /^(titan_death|frag|flashbang|smoke|manpads|mortar|mine|tripwire|claymore|snare|tank_cannon|enemy_emplacement|vehicle_ram|wreck_fire|wreck|vehicle_blast|crawler_cutter|crawler_missile|crawler_turret|crawler_lunge|crawler_mortar|crawler_steam|crawler_casemate|rival_rotary|rival_cannon|rival_missile|rival_stomp|rival_ram|flak_gun|aa_top_attack|sapper_charge|saltblood_technical|saltblood_bike|saltblood_fire|quist_grenade|quist_suicide|highway_enemy|carrier_destroyed|enemy_rocket|enemy_jet_gun|enemy_aam|orion_beam|orion_missile|orion_charge|orion_slam|orion_cleaver|orion_spire_beam|orion_plasma_ring|commander_minigun|commander_mortar|commander_bash|commander_stomp|misprint|remainder|spitter|spitter_acid|item9_cannon|linkedPairCollapse|overtime_(shelling|strafe|rocket|bombs)|captured_frame_(rotary|cannon|missile|sweep|stomp)|provost_(baton|snatch)|overtime_jet_(rocket|gun)|tank_drop)$/;
+const ENEMY_MADE = /^(titan_death|frag|flashbang|smoke|manpads|mortar|mine|tripwire|claymore|snare|tank_cannon|enemy_emplacement|vehicle_ram|wreck_fire|wreck|vehicle_blast|crawler_cutter|crawler_missile|crawler_turret|crawler_lunge|crawler_mortar|crawler_steam|crawler_casemate|rival_rotary|rival_cannon|rival_missile|rival_stomp|rival_ram|flak_gun|aa_top_attack|sapper_charge|saltblood_technical|saltblood_bike|saltblood_fire|quist_grenade|quist_suicide|highway_enemy|carrier_destroyed|enemy_rocket|enemy_jet_gun|enemy_aam|orion_beam|orion_missile|orion_charge|orion_slam|orion_cleaver|orion_spire_beam|orion_plasma_ring|commander_minigun|commander_mortar|commander_bash|commander_stomp|misprint|remainder|spitter|spitter_acid|item9_cannon|linkedPairCollapse|overtime_(shelling|strafe|rocket|bombs)|captured_frame_(rotary|cannon|missile|sweep|stomp)|provost_(baton|snatch)|duel_[a-z_]+|overtime_jet_(rocket|gun)|tank_drop)$/;
 /**
  * Everything of a player's that is not a gun in the weapon table (authority.ts classes the same names for a claim). `scramble_`:
  * what a Scrambled unit does (contracts/scramble.ts) is the caster's doing, run on the host under `as(caster)`: the kills are theirs.
@@ -95,7 +96,7 @@ export class Credit implements WorldModule {
       w.listen('enemy:killed', event => {
         const id = this.killer(event);
         this.killedBy.set(event.enemy.uid, { id, at: performance.now() });
-        w.ctx.events.emit('coop:kill', { by: this.slotOf(id), id: event.enemy.id, boss: event.enemy.isBoss === true, head: event.headshot });
+        w.ctx.events.emit('coop:kill', { by: this.slotOf(id), id: event.enemy.id, boss: event.enemy.isBoss === true || (event.enemy as { displayName?: string }).displayName !== undefined, head: event.headshot, name: (event.enemy as { displayName?: string }).displayName });
       });
       w.listen('enemy:wounded', event => {
         const id = this.acting(event.damage.source);

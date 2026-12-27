@@ -1,8 +1,9 @@
+import { woundSource } from './calibre';
 import { Vector3 } from 'three';
 import { HumanoidBone as B } from '../characters/rig';
 import { isDart, type CharacterInstance, type DamageInfo, type FaceFit, type HeadOutcome } from '../core/contracts';
 
-type HeadRound = Pick<DamageInfo, 'type' | 'source' | 'load' | 'vaporize'>;
+type HeadRound = Pick<DamageInfo, 'type' | 'source' | 'load' | 'vaporize' | 'shieldMode'>;
 export type HeadImpact = 'rifle' | 'heavyRifle' | 'slug' | 'buck';
 
 /** Same lower bound for a fitted crossing and for the extra break on death. */
@@ -32,7 +33,7 @@ export function localHeadOutcome(char: CharacterInstance, d: DamageInfo, outcome
  * get the wide break. Darts and non-lethal loads keep their original hit. */
 export function headImpact(d: HeadRound): HeadImpact | undefined {
   if (d.vaporize || isDart(d.load) || d.load === 'flash' || d.load === 'rubber') return;
-  switch (d.source) {
+  switch (woundSource(d)) {
     case 'shotgun': case 'thresher': case 'deuce': case 'mattock': case 'billhook':
       return d.type === 'pellet' ? 'buck' : d.type === 'bullet' ? 'slug' : undefined;
     case 'harrow': case 'gimlet': case 'flail': case 'shear': case 'ally_rifle': case 'ally_carbine':

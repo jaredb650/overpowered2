@@ -51,7 +51,7 @@ const _at = new THREE.Vector3();
 const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
-const WORLD_ACTIONS = ['spawn', 'variant', 'eliteTeam', 'eliteSpecialist', 'eliteAdapt', 'eliteSurvival', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'spotterDrone', 'item9', 'capturedFrame', 'provostMarshal', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
+const WORLD_ACTIONS = ['spawn', 'variant', 'eliteTeam', 'eliteSpecialist', 'eliteAdapt', 'eliteSurvival', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'spotterDrone', 'item9', 'capturedFrame', 'provostMarshal', 'retainer', 'incumbent', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
   'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump', 'advisorTest'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -115,6 +115,8 @@ export class Lab {
       item9: () => { this.item9(); },
       capturedFrame: () => { this.spawner.capturedFrame(this.settings.ai); },
       provostMarshal: () => { this.spawner.provostMarshal(this.settings.ai); },
+      retainer: () => { this.spawner.duelist('retainer', this.settings.ai); },
+      incumbent: () => { this.spawner.duelist('incumbent', this.settings.ai); },
       advisorTest: test => { console.info('[lab] advisors:', runAdvisorTest(ctx, test)); },
       emplacement: () => this.spawner.emplacement(),
       wall: () => this.spawner.wall(),

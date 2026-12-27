@@ -464,7 +464,7 @@ describe('Harrow SD barrel (integral suppressor, shuts the muzzle slot)', () => 
 
   it('is a barrel-slot mod with a shop row (about 1100, unlocked before round 10 of Endless Humans) and a co-op row', () => {
     expect(MODS.harrowSd.slot).toBe('barrel');
-    expect(MODS.harrowSd.excludes).toEqual(['muzzle']);
+    expect(MODS.harrowSd.excludes).toEqual(['muzzle', 'forend']);
     expect(MOD_WARES.harrowSd.price).toBe(1100);
     expect(lockWave('outpost', MOD_WARES.harrowSd.wave)).toBeLessThanOrEqual(9);
     expect(REMOTE_MODS.harrowSd.look).toBe('report');

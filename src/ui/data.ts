@@ -456,6 +456,11 @@ export const MOVEMENT_GUIDE: readonly { action?: Action; keys?: string; name: st
 
 /** Readable names for damage sources that are not a weapon or an enemy. */
 const SOURCE_NAMES: Readonly<Record<string, string>> = {
+  // The swordsmen's blows (enemies/outpost/overtime/bosses/duel/numbers.ts).
+  duel_retainer_cut: 'The Retainer', duel_retainer_thrust: 'The Retainer', duel_retainer_over: 'The Retainer', duel_retainer_draw: 'The Retainer',
+  duel_retainer_leap: 'The Retainer', duel_retainer_wave: 'The Retainer', duel_incumbent_sweep: 'The Incumbent', duel_incumbent_over: 'The Incumbent',
+  duel_incumbent_thrust: 'The Incumbent', duel_incumbent_charge: 'The Incumbent', duel_incumbent_boot: 'The Incumbent',
+  duel_incumbent_pommel: 'The Incumbent', duel_incumbent_quake: 'The Incumbent', duel_turned: 'Your own rocket, returned',
   airstrike: 'Airstrike', warthog: 'Warthog', orbital: 'Orbital Lance', black_sun: 'Black Sun', nuke: 'Tactical Nuke',
   ac130_25mm: 'AC-130 25mm', ac130_40mm: 'AC-130 40mm', ac130_105mm: 'AC-130 105mm', ac130_hellfire: 'AC-130 Hellfire',
   sentry: 'AA Sentry', chain_storm: 'Chain Storm', chain_reaction: 'Chain Reaction', skyfall: 'Skyfall', slam: 'Ground slam',

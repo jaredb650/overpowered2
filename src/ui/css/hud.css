@@ -479,6 +479,9 @@
 .bs-seg-track { position: relative; height: 1.35rem; overflow: hidden; box-shadow: 0 0 0 0.09rem #000; }
 .bs-seg.active .bs-seg-track { box-shadow: 0 0 0 0.09rem #000, 0 0 0.45rem rgba(255, 80, 56, 0.45); }
 .bs-seg.broken .bs-seg-track { opacity: 0.48; }
+/* A swordsman's nerve, not his blood (overtime/bosses/duel). */
+.bs-seg.pale .bs-fill { background: linear-gradient(180deg, #f4f8ff, #a9bdd6); }
+.bs-seg.pale.active .bs-seg-track { box-shadow: 0 0 0 0.09rem #000, 0 0 0.45rem rgba(190, 215, 255, 0.45); }
 
 /* --- Banners --- */
 

@@ -30,6 +30,8 @@ import { forgetPose, prepareSkinRay, raySkin } from '../gore/surface';
 import { insideBodies } from './insideCap';
 import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
 import { ELITE_SURFACE, fitElite, refitElite } from './elite/kit';
+import { isBladeId } from './blade/ids';
+import { fitBlade, refitBlade } from './blade/kit';
 
 const BASE = 'assets/characters/';
 const VERSION_QS = BUILD && BUILD !== 'dev' ? `?v=${encodeURIComponent(BUILD)}` : '';
@@ -534,6 +536,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         this.fitProps(e, c);
         this.wireGround(e, c);
         if (isEliteId(e.id)) this.fitEliteKit(e, c);
+        else if (isBladeId(e.id)) fitBlade(this.ctx, c, e.def, e.model.meta.sockets);
         c.releaseHook = inst => {
           if (!inst.live) return;
           inst.live = false;
@@ -546,6 +549,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       }
     }
     refitElite(c);
+    refitBlade(c);
     c.live = true;
     if (role === 'player') this.players.add(c);
     e.active.add(c);

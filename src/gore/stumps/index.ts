@@ -215,6 +215,9 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   ot_provost_coat: { scale: 1.10, neck: [0.080, 0.082], head: [0.102, 0.222, 0.116], neckColor: 0x4b5563, headColor: 0xe2e8ee, rise: 0.035 },
   ot_provost_tunic: { scale: 1.10, neck: [0.078, 0.080], head: [0.102, 0.222, 0.116], neckColor: 0x212733, headColor: 0xe2e8ee, rise: 0.025 },
   ot_mp: { scale: 1.06, neck: [0.084, 0.086], head: [0.098, 0.216, 0.112], neckColor: 0x28303c, headColor: 0x191e26, rise: 0.035 },
+  // The two swordsmen (docs/notes/duelists.md), under their armour.
+  ot_retainer: { scale: 1.07, neck: [0.080, 0.082], head: [0.096, 0.206, 0.112], neckColor: 0x473738, headColor: 0x402223, rise: 0.02 },
+  ot_incumbent: { scale: 1.2, neck: [0.088, 0.090], head: [0.100, 0.214, 0.114], neckColor: 0x442f30, headColor: 0x443a40, rise: 0.03 },
   // The Elite Troops: measured off their bakes (`__stumps.measure`), the neck taken inside their collars and `rise` to clear them.
   elite_trooper: { scale: 1.02, neck: [0.084, 0.086], head: [0.096, 0.210, 0.112], neckColor: 0x180f11, headColor: 0x251b1f, rise: 0.03 },
   elite_gunner: { scale: 1.05, neck: [0.090, 0.092], head: [0.096, 0.210, 0.112], neckColor: 0x1b0406, headColor: 0x3a2625, rise: 0.03 },

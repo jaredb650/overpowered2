@@ -88,6 +88,8 @@ export interface HumanoidProportions {
   neck?: number;
   /** Optional multiplier on trunk hit capsule radii (default 1; used by Vat Bloater). */
   girth?: number;
+  /** Optional multiplier on hip width and the hip and belly capsules (default 1): under 1 is a chest that tapers to a waist. */
+  hips?: number;
 }
 
 export const HumanoidBone = {
@@ -111,10 +113,11 @@ export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): R
   const t = p.torso ?? 1;
   const n = p.neck ?? 1;
   const g = p.girth ?? 1;
+  const h = p.hips ?? 1;
   const v = (x: number, y: number, z: number): Vec3Tuple => [x * s, y * s, z * s];
   const separateEnds = DevFlags.limbRules;
   const shoulderX = 0.2 * b;
-  const hipX = 0.1 * b;
+  const hipX = 0.1 * b * h;
   const arm = (side: 1 | -1, upperName: string, foreName: string, handName: 'handL' | 'handR', upperRegion: GoreRegion, foreRegion: GoreRegion, chest: number, baseIndex: number): BoneDef[] => [
     {
       name: upperName, parent: chest, offset: v(side * shoulderX, 0.235 * t, 0), region: upperRegion, severable: true, distalJoint: baseIndex + 1, ragdoll: 'body',
@@ -163,11 +166,11 @@ export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): R
   const bones: BoneDef[] = [
     {
       name: 'hips', parent: -1, offset: v(0, 0.97, 0), region: 'abdomen', ragdoll: 'body',
-      hit: { from: v(-0.07 * b, 0.02, 0), to: v(0.07 * b, 0.02, 0), radius: 0.13 * s * b * g },
+      hit: { from: v(-0.07 * b * h, 0.02, 0), to: v(0.07 * b * h, 0.02, 0), radius: 0.13 * s * b * g * h },
     },
     {
       name: 'spine', parent: 0, offset: v(0, 0.11 * t, 0), region: 'abdomen', severable: true, ragdoll: 'merge',
-      hit: { from: v(0, 0, 0), to: v(0, 0.16 * t, 0), radius: 0.135 * s * b * g },
+      hit: { from: v(0, 0, 0), to: v(0, 0.16 * t, 0), radius: 0.135 * s * b * g * h },
     },
     {
       name: 'chest', parent: 1, offset: v(0, 0.17 * t, 0), region: 'chest', ragdoll: 'body',

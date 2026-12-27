@@ -5,6 +5,8 @@
  * As in contracts.ts, a system owner may add to its own interface. Changing an existing signature
  * means updating every caller.
  */
+import type { Blow } from '../enemies/outpost/overtime/bosses/duel/numbers';
+import type { BlowMet } from '../weapons/melee/bladeGuard';
 import type * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { GoreRegion } from '../characters/rig';
@@ -99,7 +101,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Kiln's mods (weapons/kilnMods.ts): high-pressure nozzle, gel thickener, thermite additive, backpack tank.
   | 'kilnNozzle' | 'kilnGel' | 'kilnThermite' | 'kilnTank'
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
-  | 'gimletLong' | 'gimletCarry' | 'gimletHeatShield' | 'gimletStock' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowGreen' | 'harrowBlack' | 'harrowIsight' | 'harrowFlatTop' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
+  | 'gimletLong' | 'gimletCarry' | 'gimletHeatShield' | 'gimletStock' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowGreen' | 'harrowBlack' | 'harrowIsight' | 'harrowFlatTop' | 'harrow9mm' | 'harrow556' | 'harrowForend' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
   | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'tackerMagwell' | 'bodkinMagwell'
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
@@ -424,6 +426,15 @@ export interface WeaponSystem extends GameSystem {
   readonly bayonetUp?: boolean;
   /** Timed melee interception for an attack arriving from a world position. */
   parryMelee?(from: THREE.Vector3): boolean;
+  /**
+   * A swordsman's blow (overtime/bosses/duel) coming in from `from`: turned, held on the guard, or through it with the guard
+   * broken. Null when nothing was in its way.
+   */
+  meetBlow?(from: THREE.Vector3, blow: Blow): BlowMet | null;
+  /** The player's own swing was met by another blade: held, or thrown aside with his arms after it. */
+  bladeMet?(how: 'block' | 'parry'): void;
+  /** Strain on the blade's guard, 0..1, and whether it has been knocked aside, for the HUD. */
+  readonly bladeGuard?: { readonly strain: number; readonly broken: number };
   /**
    * The SPRIG's Auto Sear (weapons/sprig.ts): `searCone` is the cone the next round uses, radians (0 unless the sear is in full
    * auto); `searLevel` is how open it is, 0 at rest to 1 at full (the viewmodel's `Anim.frenzy`).
@@ -1121,6 +1132,8 @@ export interface EnemyInstance {
 }
 
 export interface BossSegmentState {
+  /** Not a wound but his nerve: drawn pale, so it is never mistaken for his health. */
+  pale?: boolean;
   readonly label: string;
   /** 0..1 remaining fraction inside this segment. */
   readonly fill: number;
@@ -1147,6 +1160,8 @@ export interface DamageResult {
   severed: GoreRegion[];
   /** Hit armour, a shield or an immune spot; suppresses blood. */
   blocked: boolean;
+  /** A round parted in the air by a swordsman's blade: it never reached him, and goes no further. */
+  cut?: boolean;
   /** What a plate, helmet, shield or ward made of the round. Unset when no armour was in the way. */
   armour?: ArmourOutcome;
   /** The armour in the way was a helmet (only with `armour` from a plate). Chatter says helmet lines for it, not plate lines. */

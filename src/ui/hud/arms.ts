@@ -216,8 +216,16 @@ export class Arms {
     this.reloadRow.set(s.reloading);
     if (s.reloading) this.reload.set(s.reloadProgress);
 
-    this.shieldRow.set(s.shieldFitted);
-    if (s.shieldFitted) {
+    // The same row says how much more a blade's guard will take, while another sword is testing it.
+    const guard = !s.shieldFitted && (s.guardStrain > 0.02 || s.guardBroken > 0);
+    this.shieldRow.set(s.shieldFitted || guard);
+    if (guard) {
+      this.shieldBar.set(s.guardBroken > 0 ? 1 : s.guardStrain);
+      this.shieldOut.set(s.guardBroken > 0);
+      this.shieldWarn.set(s.guardBroken <= 0 && s.guardStrain >= 0.6);
+      this.shieldUp.set(s.guardBroken <= 0);
+      this.shieldLabel.set(s.guardBroken > 0 ? 'GUARD BROKEN' : `GUARD STRAIN · ${Math.round(s.guardStrain * 100)}%`);
+    } else if (s.shieldFitted) {
       this.shieldBar.set(s.shieldExhausted ? 1 : s.shieldFatigue);
       this.shieldOut.set(s.shieldExhausted);
       this.shieldWarn.set(!s.shieldExhausted && s.shieldFatigue >= 0.65);

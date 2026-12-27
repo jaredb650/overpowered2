@@ -354,6 +354,18 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 0, wave: 0,
     lore: 'The Harrow without its carry handle. Optics sit low on the receiver, and a pair of folding irons stands in when there is none. There is no charge: the Office is not adding anything, and cannot find the form for selling you less.',
   },
+  harrow9mm: {
+    price: 600, wave: 3,
+    lore: 'The Harrow, taught to eat pistol ammunition: a rounder steel receiver, a slim curved thirty-round magazine and a third more shots a minute. Each one does less, but it does it to exactly where it was sent. The Council calls this delegation.',
+  },
+  harrow556: {
+    price: 700, wave: 4,
+    lore: 'A black polymer receiver and a see-through thirty-round magazine in a smaller calibre. Quicker, lighter and politer to the shoulder. The magazine is clear so that the contractor can watch the Office\'s money leave.',
+  },
+  harrowForend: {
+    price: 300, wave: 2,
+    lore: 'A slab-sided polymer handguard with long vents, cut in three lengths to suit the short, standard and long barrels. It covers the parts that get hot, which the Office had previously covered with a warning.',
+  },
   // Extended magazines and the Gimlet's short barrel (weapons/mods.ts): a mag slot and a barrel slot, beside the optic and the round.
   // The SMG's three cheap ones (weapons/mods.ts): the starter is kitted out in the first breaks. Mag and tape stack.
   smgMag: {

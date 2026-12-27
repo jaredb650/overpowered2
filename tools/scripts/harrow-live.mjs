@@ -1,9 +1,10 @@
-// The Harrow's Flat Top in the real game, on the range: each build at the hip and aimed at a man.
+// The Harrow's builds in the real game, on the range: each at the hip and aimed at a man.
 //
-//   node tools/shot.mjs --port 5291 --url "/?map=range" --script tools/scripts/harrow-flat-top-live.mjs --dpr 2 --w 1440 --h 900 \
+//   node tools/shot.mjs --port 5291 --url "/?map=range" --script tools/scripts/harrow-live.mjs --dpr 2 --w 1440 --h 900 \
 //     --wait 500 --timeout 240 --out tools/out/flat-top/live.png
 //
-// FLAT_SETS as in harrow-flat-top.mjs. FLAT_FAR is the man's distance, metres (25; 0 for no man). FLAT_FIRE=1 also shoots a still aimed, two frames after a round.
+// FLAT_SETS as in harrow-flat-top.mjs (`-` in front of a build leaves the Flat Top off); FLAT_ONLY=hip skips the aimed still.
+// FLAT_REPEAT=12 takes that many stills of one frozen moment, to see whether anything flickers. FLAT_FAR is the man's distance, metres (25; 0 for no man). FLAT_FIRE=1 also shoots a still aimed, two frames after a round.
 const sets = (process.env.FLAT_SETS ?? '|reddot|harrowHolo|harrowAcog|-|-reddot|harrowShort').split('|');
 const far = Number(process.env.FLAT_FAR ?? 25);
 
@@ -57,6 +58,12 @@ export default async function flatTopLive(page, h) {
       return [...w.fitted].filter(m => m === 'reddot' || m.startsWith('harrow'));
     }, off ? mods : [...mods, 'harrowFlatTop']);
     await h.shot(`${name}-hip`);
+    if (process.env.FLAT_REPEAT) {
+      await page.evaluate(() => { window.__op2.ctx.time.paused = true; });
+      for (let i = 0; i < Number(process.env.FLAT_REPEAT); i++) { await h.sleep(120); await h.shot(`${name}-r${i}`); }
+      await page.evaluate(() => { window.__op2.ctx.time.paused = false; });
+    }
+    if (process.env.FLAT_ONLY === 'hip') continue;
     await page.evaluate(() => window.flat.aim(true));
     await h.shot(`${name}-ads`);
     if (process.env.FLAT_FIRE) {
