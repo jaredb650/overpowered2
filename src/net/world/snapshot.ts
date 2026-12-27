@@ -99,7 +99,12 @@ export const POSTURES = ['stand', 'crouch', 'cover', 'peek', 'leanLeft', 'leanRi
   'ready', 'guard', 'kneelFire', 'blindLeft', 'blindRight', 'blindOver', 'cowerPlead', 'cowerHuddle', 'fleeDuck', 'breather',
   'limpLeft', 'limpRight', 'limpKneelLeft', 'limpKneelRight', 'lung', 'armLeft', 'armRight', 'dazed', 'tend', 'fleeHurtLeft', 'fleeHurtRight',
   'floorFire', 'floorCrawlLeft', 'floorCrawlRight', 'floorDying',
-  'panicRun', 'panicRunLeft', 'panicRunRight'] as const;
+  'panicRun', 'panicRunLeft', 'panicRunRight',
+  // Soldier AI 2: behind a tall wall, and what men do to each other.
+  'wallLeft', 'wallRight', 'wallLeanLeft', 'wallLeanRight', 'wallLowLeft', 'wallLowRight', 'wallBlindLeft', 'wallBlindRight',
+  'slap', 'slapped', 'shake', 'shaken', 'haulUp', 'hauledUp', 'steadyHand', 'nod', 'beckon', 'haul', 'hauled',
+  'shove', 'shoved', 'refuse', 'handGo', 'handStop', 'radio', 'flipTable', 'pickUp', 'kneelBy', 'stackUp', 'barge',
+  'charge', 'propped', 'tapOut', 'capUp'] as const;
 export type PostureId = typeof POSTURES[number];
 /** Flag bits. */
 export const AIRBORNE = 1, DOWNED = 2, FROZEN = 4, BURNING = 8, SHIELD = 16, WARD = 32, BOSS_ENTRY = 64;

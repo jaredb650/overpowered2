@@ -11,9 +11,13 @@ import { bolted, panic, scorched } from '../behaviours';
 import { finishAttack, type Behaviour } from '../brain';
 import { posted } from '../commander/behaviours';
 import { fireBehaviours } from './fireDrill';
+import { nerveBehaviours } from './nerve';
+import { lastBehaviours } from './lastMen';
+import { momentBehaviours } from './moments';
 import type { Enemy } from '../Enemy';
 import { SIDEARM_MAG, WoundTuning } from '../wounds/rules';
 import type { HumanoidAnimator, CarryPose } from '../../characters/animation/HumanoidAnimator';
+import type { PostureName } from '../../characters/animation/postures';
 import type { Role } from './doctrine';
 import type { SpotReading } from './cover';
 import { BREATH, CAUGHT_RANGE, CAUGHT_SECONDS, CHASED_RANGE, corner, CORNERED, FLEE_LIMIT, plotting, REPLAN_SECONDS, selfFrame, standOff } from './flight';
@@ -54,6 +58,8 @@ const DRAG_SPEED = 1.7;
 const DRAG_OFFSET = 1.1;
 const dragTarget = new THREE.Vector3();
 const REACH_PATIENT = 1.6;
+/** How far a man behind a tall wall is turned from the threat, toward the end he fires round. */
+const WALL_TURN = 1.25;
 const TREAT_SECONDS = 4.5;
 const MEDIC_TREAT_SECONDS = 2.6;
 const REVIVE_HEALTH = 0.4;
@@ -170,18 +176,44 @@ function wouldEnterPlayerRoom(
   return true;
 }
 
+const _wait = new THREE.Vector3();
+const _edge = new THREE.Vector3();
+
+/**
+ * Behind a wall taller than he is he stands, his shoulder to it, at the end he will fire round. False when it is not that sort of cover,
+ * or he is past standing. `wallSide` keeps the end he is at, so that he does not walk from one to the other every time he looks.
+ */
+function standAtWall(e: Enemy, w: AiWorld, s: Soldier): boolean {
+  const { spot } = s;
+  s.wallSide = 0;
+  const o = w.enemies.outpost;
+  if (!spot || !o || s.role === 'shield' || s.elite || terrified(s) || !o.cover.tallFrom(spot, s.aim)) return false;
+  const first = s.fireSide || (o.cover.read(spot, s.aim, _reading).side || (spot.leanLeft ? -1 : 1));
+  const side = o.cover.corner(spot, s.aim, first, _wait, _edge) ? first : o.cover.corner(spot, s.aim, -first, _wait, _edge) ? -first : 0;
+  if (side === 0 || wouldEnterPlayerRoom(e, w, s, _wait.x, _wait.y, _wait.z, 0.9)) return false;
+  s.wallSide = side < 0 ? -1 : 1;
+  e.moveTarget.copy(_wait);
+  return true;
+}
+
+/** What a man is doing behind his wall, by its height. */
+const hiding = (s: Soldier): PostureName => (terrified(s) ? cowerPose(s) : s.wallSide < 0 ? 'wallLeft' : s.wallSide > 0 ? 'wallRight' : 'cover');
+
 function hide(e: Enemy, w: AiWorld, s: Soldier): void {
   if (e.attack && e.attack.name !== 'grenade') finishAttack(e, w, true);
   s.stage = 'hide';
   s.exposed = s.blind = false;
-  if (s.spot && !wouldEnterPlayerRoom(e, w, s, s.spot.position.x, s.spot.position.y, s.spot.position.z, 0.9)) {
+  s.gesture = null;
+  if (standAtWall(e, w, s)) {
+    // He is where he should be already.
+  } else if (s.spot && !wouldEnterPlayerRoom(e, w, s, s.spot.position.x, s.spot.position.y, s.spot.position.z, 0.9)) {
     e.moveTarget.copy(s.spot.position);
   } else {
     e.moveTarget.copy(e.position);
   }
   // A last stand is panicked too, and does not cower: he is waiting to come out of there.
   if (!terrified(s)) s.cowers = null;
-  pose(e, terrified(s) ? cowerPose(s) : 'cover');
+  pose(e, hiding(s));
   // Down with his face hidden he follows nobody with it.
   if (!calm(s)) e.face = 'lock';
   s.nextPeekAt = w.now + rand(0.7, 1.5) * PEEK_WAIT_BY_STATE[s.state] * (1 + e.pressure * 1.5) / s.rankDef.exposure;
@@ -190,6 +222,11 @@ function hide(e: Enemy, w: AiWorld, s: Soldier): void {
 /** Out from behind his wall, on whichever side he fires from. */
 function lookOut(e: Enemy, s: Soldier): void {
   const side = s.fireSide;
+  if (s.wallSide !== 0 && side !== 0) {
+    const l = side < 0;
+    pose(e, s.blind ? (l ? 'wallBlindLeft' : 'wallBlindRight') : s.wallLow ? (l ? 'wallLowLeft' : 'wallLowRight') : l ? 'wallLeanLeft' : 'wallLeanRight');
+    return;
+  }
   pose(e, s.blind ? (side < 0 ? 'blindLeft' : side > 0 ? 'blindRight' : 'blindOver') : side < 0 ? 'leanLeft' : side > 0 ? 'leanRight' : 'peek');
 }
 
@@ -216,8 +253,17 @@ function peek(e: Enemy, w: AiWorld, s: Soldier): void {
     e.face = 'lock';
     s.squad.fireOnLane(s, s.aim, w.now);
   }
+  // Round the end of a tall wall: at its edge, on his feet or on a knee, not a step out into the open. Two on one corner take a
+  // height each.
+  if (s.fireSide !== 0 && s.role !== 'shield' && !s.elite && o.cover.tallFrom(spot, s.aim) && o.cover.corner(spot, s.aim, s.fireSide, _wait, _edge)) {
+    s.wallSide = s.fireSide < 0 ? -1 : 1;
+    const mate = s.corner2;
+    s.wallLow = mate?.fighting && mate.corner2 === s && mate.wallSide === s.wallSide ? !mate.wallLow : !s.def.base && chance(0.34);
+    s.firePoint.copy(s.blind ? _wait : _edge);
+    if (mate?.fighting && mate.corner2 === s && !s.wallLow) s.firePoint.lerp(_wait, 0.55);
+  } else s.wallSide = 0;
   const fp = s.firePoint;
-  const stayAtSpot = s.blind || wouldEnterPlayerRoom(e, w, s, fp.x, fp.y, fp.z, 0.85);
+  const stayAtSpot = (s.blind && s.wallSide === 0) || wouldEnterPlayerRoom(e, w, s, fp.x, fp.y, fp.z, 0.85);
   if (stayAtSpot) {
     if (!wouldEnterPlayerRoom(e, w, s, spot.position.x, spot.position.y, spot.position.z, 0.85)) {
       e.moveTarget.copy(spot.position);
@@ -347,7 +393,11 @@ const hold: Behaviour = {
     s.nextPeekAt = w.now + rand(0.1, 0.7);
     // Straight down into it if he came here running from something.
     if (terrified(s)) hide(e, w, s);
-    else if (s.spot) pose(e, 'cover');
+    else if (s.spot) {
+      s.aim.copy(s.sees ? w.player.chest : s.squad.knownAt > 0 ? s.squad.threat : s.aim);
+      standAtWall(e, w, s);
+      pose(e, hiding(s));
+    }
   },
   think(e, w) {
     const s = soldierOf(e)!;
@@ -385,6 +435,19 @@ const hold: Behaviour = {
     if (s.stage === 'hide' ? s.spot && terrified(s) === calm(s) : s.reloadUntil > 0 && terrified(s) && calm(s)) hide(e, w, s);
     if (!calm(s)) e.face = 'lock';
     if (s.reloadUntil > 0) return;
+    // A hand signal, a nod, a word with somebody: not with rounds coming in.
+    if (s.gesture) {
+      if (now >= s.gestureUntil || s.hasOrder || e.pressure > 0.45 || now - s.hitAt < 0.5) {
+        s.gesture = null;
+        if (s.stage === 'hide' && s.spot) pose(e, hiding(s));
+        else pose(e, 'ready');
+      } else if (now >= s.gestureAt) {
+        if (e.attack) finishAttack(e, w, true);
+        s.exposed = false;
+        if (s.asked !== s.gesture) pose(e, s.gesture);
+        return;
+      }
+    }
     if (s.mag <= 0 || canTopUp(s, now)) {
       startReload(e, w, s);
       return;
@@ -477,7 +540,7 @@ const hold: Behaviour = {
       }
     }
     // His squad can put him up to it as well (an ambush sprung, everyone at once).
-    if (s.stage === 'peek' && s.posture === 'cover') lookOut(e, s);
+    if (s.stage === 'peek' && (s.posture === 'cover' || s.posture === 'wallLeft' || s.posture === 'wallRight')) lookOut(e, s);
     if (s.stage === 'hide') {
       if (now >= s.nextPeekAt || (s.sees && e.dist < 4 && s.state !== 'panicked')) peek(e, w, s);
     } else if (now >= s.peekUntil) hide(e, w, s);
@@ -485,11 +548,22 @@ const hold: Behaviour = {
   frame(e, w, dt) {
     const s = soldierOf(e)!;
     recoverSprint(s, dt);
-    if (e.face === 'lock' && calm(s)) lookAt(e, s.attention.turnTo(s, w.now) ? s.attention.point : s.aim, dt);
+    if (e.face !== 'lock' || !calm(s)) return;
+    if (s.stage === 'hide' && s.wallSide !== 0 && !s.gesture) {
+      // Along the wall, toward the end of it he comes out of, with his shoulder on it.
+      const at = Math.atan2(s.aim.x - e.position.x, s.aim.z - e.position.z) - s.wallSide * WALL_TURN;
+      e.yaw = dampAngle(e.yaw, at, e.def.turn, dt);
+      return;
+    }
+    lookAt(e, s.attention.turnTo(s, w.now) ? s.attention.point : s.aim, dt);
   },
   exit(e) {
     const s = soldierOf(e);
-    if (s) s.exposed = s.blind = s.suppressing = false;
+    if (s) {
+      s.exposed = s.blind = s.suppressing = false;
+      s.wallSide = 0;
+      s.gesture = null;
+    }
     pose(e, 'stand');
   },
 };
@@ -913,6 +987,8 @@ const aid: Behaviour = {
       o.wounds.revive(patient, patient.e.maxHealth * REVIVE_HEALTH);
       // Back up: "You're good. Up." -> "I owe you one." Or patched but he cannot stand: "You're gonna be fine." -> "Don't lie to me."
       o.comms.talk.rescue(patient.downed ? 'stable' : 'up', s, patient);
+      if (!patient.downed) o.nerve.healed(patient, s);
+      else o.propUp(patient);
       patient.rescuer = null;
       s.patient = null;
     } else lookAt(e, patient.e.position, dt);
@@ -932,4 +1008,10 @@ const aid: Behaviour = {
  * Burning is the only maimed rule a soldier keeps from the swarm. Crawling is the wounds' business, and always away. Headbutts and
  * disarmed rushes are out: a man who loses his gun arm reaches for a sidearm, or runs, or gives up.
  */
-export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, cuffed, held, surrender, flee, aid, scramble, selfAid, posted, move, hold];
+export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, cuffed, held, ...nerveBehaviours(walkRoute), surrender, flee,
+  ...lastBehaviours(walkRoute), aid, ...momentBehaviours(walkRoute), scramble, selfAid, posted, move, hold];
+
+/** Down behind his wall, now: somebody has a gun on him (moments.ts). */
+export function goToGround(e: Enemy, w: AiWorld, s: Soldier): void {
+  if (s.task === 'hold' && s.spot) hide(e, w, s);
+}

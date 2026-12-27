@@ -104,12 +104,23 @@ export const RAPID_SECONDS = 7;
 export const RAPID_SHARE = 0.6;
 
 /** Morale back per second when nothing bad has happened for RECOVER_AFTER seconds. */
-const RECOVER_RATE = 2;
-export const RECOVER_AFTER = 5;
+const RECOVER_RATE = 2.3;
+export const RECOVER_AFTER = 4;
 /** With a living leader in voice range. */
 const LEADER_BONUS = 1.5;
+/** For each steady friend within a few metres, up to two of them, and behind something. */
+const COMPANY_BONUS = 0.2;
+const SHELTER_BONUS = 0.2;
 
-export const recoverRate = (leaderNear: boolean): number => RECOVER_RATE * (leaderNear ? LEADER_BONUS : 1);
+export const recoverRate = (leaderNear: boolean, company = 0, sheltered = false): number =>
+  RECOVER_RATE * (leaderNear ? LEADER_BONUS : 1) * (1 + Math.min(company, 2) * COMPANY_BONUS + (sheltered ? SHELTER_BONUS : 0));
+
+/**
+ * How much of a fright gets through to a man still taking in the last few (`numb`, what they came to, wearing off by a third every
+ * couple of seconds): all of it on a man who has seen nothing yet, half on one who has just watched three friends die.
+ */
+export const NUMB_FADE = 5;
+export const throughNumb = (numb: number): number => 1 / (1 + Math.max(0, numb) / 60);
 
 /** Morale never climbs back past this. A man who has seen what the player does stays changed for as long as Dread is up. */
 export const moraleCeiling = (base: number, dread: number): number => base - dread * 0.32;
@@ -120,6 +131,9 @@ export const AIM_BY_STATE: Record<MoraleState, number> = { steady: 1, shaken: 1.
 export const PEEK_WAIT_BY_STATE: Record<MoraleState, number> = { steady: 1, shaken: 2, panicked: 3, broken: 3 };
 
 const DECAY = 0.7;
+/** The same once the player has killed nobody for `LULL` seconds: a rampage that has stopped is soon only a story. */
+const LULL = 7;
+const LULL_DECAY = 1.9;
 /** Kills further apart than this do not feed each other. */
 const SPREE_WINDOW = 5;
 const SPREE_GAIN = 0.35;
@@ -157,8 +171,14 @@ export class Dread {
     this.spree = 0;
   }
 
-  update(dt: number): void {
-    this.value = Math.max(0, this.value - DECAY * dt);
+  /** `now` lets it tell a lull from a rampage; without it, it only decays. */
+  update(dt: number, now = -Infinity): void {
+    this.value = Math.max(0, this.value - (now - this.lastKillAt > LULL ? LULL_DECAY : DECAY) * dt);
+  }
+
+  /** Something went their way: a friend back on his feet, a leader's word. */
+  ease(amount: number): void {
+    this.value = Math.max(0, this.value - amount);
   }
 
   add(amount: number): void {

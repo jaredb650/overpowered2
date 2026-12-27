@@ -38,7 +38,7 @@ import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
 import { TargetTrack } from './aim';
 import { isWeaponSuppressed, listenForWorldSounds, movementSoundRadius, SOUND_RADIUS, soundRadiusForShot } from './acoustics';
-import { animateReload, SOLDIER_BEHAVIOURS } from './behaviours';
+import { animateReload, goToGround, SOLDIER_BEHAVIOURS } from './behaviours';
 import { FACTION, NameRoll } from './chatter/names';
 import { listenForWounds } from './chatter/reactions';
 import { listenToEachOther } from './chatter/listeners';
@@ -60,7 +60,11 @@ import { isEliteId } from './elite/plan';
 import { ELITE_DISCIPLINE } from './elite/survivalPlan';
 import { bestRuns, type FleeCandidate } from './flight';
 import './events';
-import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTER_RANGE, PYRE_SECONDS, RECOVER_AFTER, recoverRate, WITNESS_RANGE } from './morale';
+import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTER_RANGE, NUMB_FADE, PYRE_SECONDS, RECOVER_AFTER, recoverRate, throughNumb, WITNESS_RANGE } from './morale';
+import { grit, NERVE, Nerve } from './nerve';
+import { LastMen } from './lastMen';
+import { Moments } from './moments';
+import { BadGround } from './plays';
 import { FireDrill } from './fireDrill';
 import { burnWatchScale, FIRE, fireSightFear, Hoses, isDetermined, KEEP, keepOut, sightLoss } from './fireFear';
 import { personalityOf } from './chatter/personality';
@@ -69,8 +73,8 @@ import { Prisoners } from './prisoners';
 import { Executions } from './executions';
 import { isTakedownId } from './executions/scene';
 import { atLeastRegular, promoted, RANKS, rollGrade, type Rank } from './rank';
-import { RouteFinder, type NavGrid } from './routes';
-import { discharge, enlist, Soldier, soldierOf, type Urgency } from './soldier';
+import { Route, RouteFinder, type NavGrid } from './routes';
+import { discharge, enlist, pose, Soldier, soldierOf, type Urgency } from './soldier';
 import { OutpostSquad, type Door } from './squad';
 import { STEALTH_TUNING, StealthDirector, type PatrolPoint, type PatrolRoute, type StealthArc, type StealthHudSnapshot, type StealthState } from './stealth';
 import { Suppression, soldierDaze } from './suppression';
@@ -142,8 +146,17 @@ const GATE_MIN_PATH = 24;
 const GATE_REST = 14;
 /** Cosine of the half angle behind a man that counts as in the back: 60 degrees. */
 const BACK_ARC = 0.5;
+/** Seconds a man who has been propped up lasts. */
+const PROPPED_FOR = 26;
+/** Odds a beaten squad kneels as one when its leader does. */
+const SQUAD_KNEELS = 0.6;
+/** Seconds a casualty's own squad has to free a man for him before somebody else's goes. */
+const OWN_FIRST = 7;
 /** Seconds a man's last call for help still brings people. */
 const CALLED_FOR = 7;
+/** Seconds without any word before a squad with no radio picks up Command's fix anyway, and between two said out loud. */
+const NO_RADIO_LAG = 17;
+const FIX_SAID_EVERY = 55;
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -234,6 +247,14 @@ export class Outpost {
   readonly soldierOf = soldierOf;
   /** Burning men who run for water, and mates who fetch an extinguisher off the wall. */
   readonly fireDrill: FireDrill;
+  /** Men seeing to a friend whose nerve is going, and how nerve comes back (nerve.ts). */
+  readonly nerve = new Nerve(this);
+  /** How a wave ends (lastMen.ts). */
+  readonly lastMen = new LastMen(this);
+  /** What one man does on his own account: ducking your aim, throwing a table over, taking up a dead man's gun (moments.ts). */
+  readonly moments = new Moments(this);
+  /** Ground men have just died on (plays.ts): the routes go round it. */
+  readonly badGround = new BadGround();
 
   private stealthMode = false;
   private lightQuery: ((pos: THREE.Vector3) => number) | null = null;
@@ -292,6 +313,7 @@ export class Outpost {
   private shotHeardAt = 0;
   private impactHeardAt = 0;
   private nextFixAt = 0;
+  private fixSaidAt = 0;
   /** Last time any soldier initiated or completed a fake-surrender grenade plot. */
   lastFakeAt = -Infinity;
   /**
@@ -317,6 +339,7 @@ export class Outpost {
   constructor(readonly w: AiWorld, private readonly manager: EnemyManager) {
     this.cover = new CoverMap(w.ctx.physics);
     this.intel = new Intel(w.ctx.physics);
+    this.intel.shun = (x, z) => this.badGround.at(x, z, w.now);
     this.comms = new Comms(w);
     listenForWounds(w, this.comms);
     listenToEachOther(w, this);
@@ -502,6 +525,7 @@ export class Outpost {
     events.on('enemy:hit', h => this.onHit(h.enemy, h.damage, h.result));
     events.on('enemy:severed', s => this.onSevered(s.enemy));
     this.elite.init();
+    this.moments.init();
     events.on('perk:start', p => {
       this.spike(p.id);
       if (this.overtimeActive && p.id.toLowerCase().includes('sonar')) this.platoon.onSonarPing(this.w.player.position);
@@ -565,6 +589,25 @@ export class Outpost {
   /** The player's motion as the men read it: of whichever player the reader is after. */
   get track(): TargetTrack {
     return this.mindOf(this.subject()).track;
+  }
+
+  /** Down behind what he has, now (moments.ts). */
+  hide(s: Soldier): void {
+    goToGround(s.e, this.w, s);
+  }
+
+  /** Patched, and his legs will not hold him: sat against something with a gun in his hand, he is still of some use. */
+  propUp(s: Soldier): void {
+    const b = s.injuries;
+    if (!s.downed || !b.stabilised || s.e.maim.legs < 2 || b.armless || b.armR || b.handR) return;
+    s.propped = true;
+    b.bleedsOutAt = Math.max(b.bleedsOutAt, this.w.now + PROPPED_FOR);
+    if (s.weapon === 'none' && s.def.sidearm && !s.spentSidearm) this.wounds.drawSidearm(s, b);
+    if (this.intel.at >= 0) s.e.yaw = Math.atan2(this.intel.position.x - s.e.position.x, this.intel.position.z - s.e.position.z);
+    s.e.thinkAt = 0;
+    pose(s.e, 'propped');
+    const by = s.rescuer;
+    if (by && this.comms.say('propUp', by, null, { noQueue: true }) >= 0) this.comms.after(2.2, () => { if (s.e.alive && s.propped) this.comms.say('propReply', s); });
   }
 
   /** Seconds the player has stayed in about one place: the one the reader is after. */
@@ -647,6 +690,10 @@ export class Outpost {
     this.moraleOfficers.reset();
     this.weaponsTeam.reset();
     this.fireDrill.reset();
+    this.nerve.reset();
+    this.lastMen.reset();
+    this.moments.reset();
+    this.badGround.reset();
     this.platoon.reset();
     this.elite.reset();
     this.fixedGrade = null;
@@ -686,7 +733,7 @@ export class Outpost {
     this.grenadeResponse.reset();
     this.dropped.clear();
     this.gateUsedAt.clear();
-    this.nextFixAt = 0;
+    this.nextFixAt = this.fixSaidAt = 0;
     this.impactHeardAt = 0;
     this.lastFakeAt = -Infinity;
     this.selfMissed = this.selves = 0;
@@ -831,6 +878,7 @@ export class Outpost {
     s.reserve = def.mags;
     s.grenades = this.doctrine.grenades;
     s.senseAt = this.w.now + rand(0, SENSE_INTERVAL);
+    s.arrivedAt = this.w.now;
     s.aim.copy(e.position);
     // An Elite takes his own sheet over the role's (elite/), and never shares a squad with the garrison.
     const elite = isEliteId(e.id) ? e.id : null;
@@ -908,7 +956,7 @@ export class Outpost {
     if (!this.guest()) this.overtimeNet.update(dt);
     if (!this.guest()) this.moraleOfficers.update(dt, now);
     this.vehicles.update();
-    this.dread.update(dt);
+    this.dread.update(dt, now);
     // Co-op host: every player has their own motion and their own stillness, and each man looks for the one he is after.
     const crowd = this.crowd?.players() ?? null;
     if (crowd) {
@@ -1037,7 +1085,12 @@ export class Outpost {
     this.manager.focus(null);
     if (now >= this.moraleAt) this.tickMorale(now);
     if (now >= this.aidAt) this.assignAid(now);
-    if (!this.guest()) this.fireDrill?.update(now);
+    if (!this.guest()) {
+      this.fireDrill?.update(now);
+      this.nerve.update(now);
+      this.lastMen.update(now);
+      this.moments.update(now);
+    }
     if (now >= this.crossfireAt) this.spreadSectors(now);
     if (now >= this.noiseAt) this.listenToFeet(now);
     this.updateBangs(now);
@@ -1193,6 +1246,7 @@ export class Outpost {
     this.comms.silence(e);
     if (s.patient) s.patient.rescuer = null;
     if (s.rescuer) s.rescuer.patient = null;
+    if (s.errand) this.moments.drop(s);
     this.captives.gone(s);
     this.fireDrill?.end(s);
     s.wasLeader = s.squad.leader === s;
@@ -1212,7 +1266,7 @@ export class Outpost {
 
   order(s: Soldier, dest: THREE.Vector3, spot: CoverSpot | null, urgency: Urgency, delay: number, priority = 0, lockSec = 0): void {
     // Dazed by a blast, he does not know he was told anything.
-    if (s.injuries.concussed(this.w.now) || s.downed || this.fireDrill?.busy(s) || (s.patient && priority < 2)) return;
+    if (s.injuries.concussed(this.w.now) || s.downed || this.fireDrill?.busy(s) || this.nerve?.busy(s) || s.charging || (s.errand && priority < 2) || (s.patient && priority < 2)) return;
     if (this.w.now < s.orderLockUntil && priority < s.orderPriority) return;
     if (s.patient) {
       // An emergency move takes priority over the rescue and releases the casualty for another rescuer.
@@ -1280,7 +1334,8 @@ export class Outpost {
     const delayed = s.pendingMove;
     s.pendingMove = false;
     s.pendingSpot = null;
-    if (this.walkTo(s, s.dest, this.intel)) {
+    // Out of his sight if there is a way; if the search for one runs out first, any way at all beats standing where he is.
+    if (this.walkTo(s, s.dest, this.intel) || (!this.overtimeActive && this.walkTo(s, s.dest, null))) {
       if (delayed) {
         if (s.spot && s.spot !== pending && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
         if (s.spot !== pending) s.burstsAtSpot = s.fireSide = 0;
@@ -1509,11 +1564,121 @@ export class Outpost {
     }
   }
 
+  private readonly pullTo: { p: THREE.Vector3; score: number }[] = [];
+  private readonly pullRoute = new Route();
+
+  /**
+   * Where a squad pulling back goes: ground `from` can really walk to, a good way off, further from the threat than it is now, out of its
+   * sight, and not past it. False when there is none, and then nobody shouts "Fall back!".
+   */
+  pullBackGround(from: Soldier, threat: THREE.Vector3, out: THREE.Vector3): boolean {
+    const me = from.e.position;
+    const here = Math.hypot(me.x - threat.x, me.z - threat.z);
+    const list = this.pullTo;
+    for (let pass = 0; pass < 2; pass++) {
+      list.length = 0;
+      for (const spot of this.cover.spots) {
+        if (spot.claimedBy !== 0) continue;
+        const p = spot.position;
+        const walk = Math.hypot(p.x - me.x, p.z - me.z);
+        if (walk < (pass ? 9 : 14) || walk > 42) continue;
+        const away = Math.hypot(p.x - threat.x, p.z - threat.z);
+        const hidden = !this.intel.exposed(p.x, p.z);
+        if (pass ? away < Math.min(here, 16) : !hidden || away < Math.max(17, here * 0.8)) continue;
+        // Never back through him.
+        const dx = p.x - me.x, dz = p.z - me.z;
+        const t = clamp(((threat.x - me.x) * dx + (threat.z - me.z) * dz) / (dx * dx + dz * dz || 1));
+        const by = Math.hypot(me.x + dx * t - threat.x, me.z + dz * t - threat.z);
+        if (by < Math.min(here * 0.75, 9)) continue;
+        const score = Math.min(away, 34) * 0.6 - Math.abs(walk - 22) * 0.5 + (hidden ? 8 : 0) + clamp(p.y - me.y, 0, 5) * 1.5 + rand(0, 5);
+        if (list.length === 6 && score <= list[5]!.score) continue;
+        const item = list.length < 6 ? { p, score } : list.pop()!;
+        item.p = p;
+        item.score = score;
+        let i = list.length;
+        while (i > 0 && list[i - 1]!.score < score) i--;
+        list.splice(i, 0, item);
+      }
+      for (const c of list) {
+        if (!this.routes.find(me, c.p, this.pullRoute, this.intel, undefined, from.e.combatBounds)) continue;
+        const length = this.pullRoute.length;
+        if (length < 8 || length > 68) continue;
+        // A way out that begins by walking up to him is not one.
+        let close = Infinity;
+        for (let i = 0; i < this.pullRoute.count; i++) close = Math.min(close, Math.hypot(this.pullRoute.x[i]! - threat.x, this.pullRoute.z[i]! - threat.z));
+        if (close < Math.min(here * 0.7, 7)) continue;
+        out.copy(c.p);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Where the last few make their stand: near `from`, cover for all of them close together, the threat not on top of it. */
+  standGround(q: OutpostSquad, from: THREE.Vector3, out: THREE.Vector3): void {
+    const threat = q.knownAt > 0 ? q.threat : this.w.player.position;
+    let best = -Infinity;
+    out.copy(from);
+    for (const spot of this.cover.spots) {
+      const p = spot.position;
+      const walk = p.distanceTo(from);
+      if (walk > 24 || Math.abs(p.y - from.y) > 1.5) continue;
+      const away = p.distanceTo(threat);
+      if (away < 9) continue;
+      let near = 0;
+      for (const o of this.cover.spots) if (o !== spot && o.position.distanceToSquared(p) < 25 && ++near >= 5) break;
+      const score = near * 2.2 - walk * 0.35 - Math.abs(away - 18) * 0.25 + (this.intel.exposed(p.x, p.z) ? 0 : 3);
+      if (score > best) {
+        best = score;
+        out.copy(p);
+      }
+    }
+  }
+
+  /** The one in charge says it is over, and they all go down on their knees, one after the other. */
+  giveUpTogether(men: readonly Soldier[], now = this.w.now): void {
+    let lead: Soldier | null = null;
+    for (const s of men) if (s.e.alive && (!lead || s.isLeader)) lead = s;
+    if (!lead) return;
+    this.comms.say('giveUpAll', lead, null, { force: true });
+    let i = 0;
+    for (const s of men) {
+      s.together = true;
+      s.holdout = s.lastMan = s.charging = false;
+      s.judgeAt = now + 8;
+      const uid = s.e.uid;
+      this.comms.after(0.9 + i++ * 0.3, () => {
+        if (s.e.uid !== uid || !s.e.alive || s.downed || s.surrendered || s.collared) return;
+        if (s.fighting) this.collapse(s, 'surrender');
+        else if (s.fate === 'flee') {
+          s.fate = 'surrender';
+          s.corner = 'none';
+          s.e.thinkAt = 0;
+          s.e.behaviourUntil = 0;
+        }
+      });
+    }
+  }
+
+  /** One man has had enough. If he leads what is left of a squad that feels the same, it is all of them (nerve gone, not beaten steady men). */
+  giveUp(s: Soldier): void {
+    const q = s.squad;
+    const men = q.members.filter(m => m.fighting && !m.elite);
+    let low = 0;
+    for (const m of men) if (m.state !== 'steady') low++;
+    if (s.isLeader && !s.together && men.length >= 2 && men.length <= 4 && low * 2 >= men.length && !q.directed && Math.random() < SQUAD_KNEELS) {
+      this.giveUpTogether(men);
+      return;
+    }
+    this.collapse(s, 'surrender');
+  }
+
   // -------------------------------------------------------------------------------------------
   // Knowledge
   // -------------------------------------------------------------------------------------------
 
-  private hasLiveRadio(q: OutpostSquad): boolean {
+  /** Somebody in the squad can still work the radio. */
+  hasLiveRadio(q: OutpostSquad): boolean {
     const r = q.radioman;
     return !!r && r.fighting && r.e.alive && q.members.includes(r);
   }
@@ -1593,8 +1758,18 @@ export class Outpost {
     if (!w.ctx.world.nav.nearest(_a, 12, _a)) _a.copy(at);
     _a.y += 1;
     this.intel.report(_a, now, false);
-    for (const q of this.squads) q.adopt(_a, now);
-    if (!opening) this.comms.say('fix', null);
+    // It comes over the radio. A squad whose radio man is dead gets it late, by word of mouth: nobody stands in a corridor for ever.
+    let told = 0;
+    for (const q of this.squads) {
+      if (!opening && !q.directed && !this.hasLiveRadio(q) && now - q.knownAt < NO_RADIO_LAG) continue;
+      q.adopt(_a, now);
+      told++;
+    }
+    // Said when it changes something, and not every time.
+    if (!opening && told > 0 && now >= this.fixSaidAt) {
+      this.fixSaidAt = now + FIX_SAID_EVERY;
+      this.comms.say('fix', null);
+    }
   }
 
   /** Co-op host: one living non-ghost player, at random. Null alone (and no dice are thrown). */
@@ -1728,9 +1903,37 @@ export class Outpost {
 
   scare(s: Soldier, amount: number): void {
     // Elites do not scare: no Dread, no fear of anything (elite/).
-    if (s.elite) return;
-    s.morale -= amount * s.rankDef.fear;
+    // Nor the last of a wave who has made up his mind; and a man a friend has just steadied hears less of it.
+    if (s.elite || s.lastMan) return;
+    s.morale -= amount * s.rankDef.fear * (this.w.now < s.steadiedUntil ? NERVE.through : 1);
     s.scaredAt = this.w.now;
+  }
+
+  /** A death, or as bad: it frightens a man less when he is still taking in the last three. The fire and the monster have no such mercy. */
+  shock(s: Soldier, amount: number): void {
+    const now = this.w.now;
+    const numb = s.numb * Math.exp(-(now - s.numbAt) / NUMB_FADE);
+    this.scare(s, amount * throughNumb(numb));
+    s.numb = numb + amount;
+    s.numbAt = now;
+  }
+
+  /**
+   * The Dread as this man feels it (nerve.ts `grit`): all of it on a man alone late in a bad fight, a fraction on one who has just walked
+   * in, has his leader by him, stands with friends or has just been steadied.
+   */
+  dreadOn(s: Soldier, now = this.w.now): number {
+    const dread = this.dread.value;
+    if (dread <= 0) return 0;
+    let company = 0;
+    let leaderNear = false;
+    const p = s.e.position;
+    for (const m of s.squad.members) {
+      if (m === s || !m.fighting || m.state === 'panicked' || m.e.position.distanceToSquared(p) > 100) continue;
+      if (m.state === 'steady') company++;
+      if (m === s.squad.leader) leaderNear = true;
+    }
+    return dread * (1 - grit({ here: now - s.arrivedAt, leaderNear, company, steadied: now < s.steadiedUntil }));
   }
 
   private spike(cause: string): void {
@@ -1784,7 +1987,12 @@ export class Outpost {
       const s = this.soldiers[i]!;
       // Elites have no morale to tick: no Dread, no fear, no breaking, no thought of giving up (elite/).
       if (!s.fighting || s.elite) continue;
+      if (s.lastMan) {
+        s.state = 'steady';
+        continue;
+      }
       const e = s.e;
+      const felt = this.dreadOn(s, now);
       if (shared) this.manager.focus(e.quarry);
       const fire = this.watchingBurn(s, now);
       if (fire > 0) this.scare(s, fire * MORALE_TICK);
@@ -1799,11 +2007,14 @@ export class Outpost {
       if (now - s.scaredAt > RECOVER_AFTER) {
         const lead = s.squad.leader;
         const near = lead !== null && lead !== s && lead.fighting && lead.state !== 'panicked' && lead.e.position.distanceToSquared(e.position) < 225;
-        const ceiling = moraleCeiling(s.baseMorale, dread);
-        if (s.morale < ceiling) s.morale = Math.min(ceiling, s.morale + recoverRate(near) * MORALE_TICK);
+        const ceiling = moraleCeiling(s.baseMorale, felt);
+        let company = 0;
+        for (const m of s.squad.members) if (m !== s && m.fighting && m.state === 'steady' && m.e.position.distanceToSquared(e.position) < 81) company++;
+        if (s.morale < ceiling) s.morale = Math.min(ceiling, s.morale + recoverRate(near, company, s.spot !== null && s.task === 'hold') * MORALE_TICK);
       }
       const was = s.state;
-      s.state = this.moraleOfficers ? this.moraleOfficers.moraleStateOf(s, dread) : moraleState(s.morale, dread);
+      s.state = this.moraleOfficers ? this.moraleOfficers.moraleStateOf(s, felt) : moraleState(s.morale, felt);
+      if (s.state === 'panicked' && was !== 'panicked') s.panickedAt = now;
       // A break has its own decision (including the chance to hold out). Never roll both on one tick.
       if (s.state !== 'broken') this.captives.judge(s, now);
       if (s.state === was || !s.fighting) continue;
@@ -2109,6 +2320,7 @@ export class Outpost {
       this.stealth.registerCorpse(k.enemy.position, snapDead(s));
     }
     this.names.died(s);
+    if (!this.guest()) this.moments.onDead(s, w.now);
     const severed = k.severedCount;
     // Burnt: he died on fire or of it. His body goes on burning where it fell, and frightening those who can see it.
     const burned = k.damage.type === 'fire' || k.enemy.burning > 0;
@@ -2133,15 +2345,17 @@ export class Outpost {
       if (takedown) {
         // Rear takedowns only frighten witnesses within 14 m who have clear line of sight.
         if (o.e.position.distanceToSquared(k.enemy.position) < r2 && this.hasWitnessLos(o, k.enemy.position)) {
-          this.scare(o, fear);
+          this.shock(o, fear);
           o.witnessed++;
           takedownWitnesses++;
         }
       } else if (o.squad === s.squad || o.e.position.distanceToSquared(k.enemy.position) < r2) {
-        this.scare(o, fear);
+        this.shock(o, fear);
         o.witnessed++;
       }
     }
+    // Two men dead in one doorway: the next man through it is one who has not been told.
+    if (!s.surrendered && !this.stealthMode && !this.guest()) this.badGround.note(k.enemy.position.x, k.enemy.position.y, k.enemy.position.z, w.now);
     const silentStealthTakedown = takedown && this.stealthMode && !this.stealth.lockdown && takedownWitnesses === 0;
     // His own side's rounds and grenades are not an execution, whoever he was held in front of.
     if (s.surrendered && !(source in ROLE_OF) && source !== 'frag' && !GIFT_SOURCES.test(source)) {
@@ -2180,6 +2394,12 @@ export class Outpost {
       if (q === squad || !q.absorb(last)) continue;
       squad.leave(last);
       last.e.squad = q;
+      // He goes over to them, and somebody asks him where the rest are (nerve.ts).
+      const to = q.leader && q.leader !== last ? q.leader : q.members.find(m => m !== last && m.fighting) ?? null;
+      if (!quiet && to && !last.elite && !this.stealthMode) {
+        last.stray = true;
+        if (to.e.position.distanceToSquared(last.e.position) > 36) this.order(last, to.e.position, null, 2, 0.6, 1, 3);
+      }
       if (!quiet && q.leader && q.leader !== last) this.comms.say('merge', q.leader, null, { slots: { squad: q.name } });
       return;
     }
@@ -2244,6 +2464,7 @@ export class Outpost {
     const s = soldierOf(e);
     if (!s || s.downed === down) return;
     s.downed = down;
+    if (down) s.downedAt = this.w.now;
     const body = s.e;
     if (down) {
       if (body.attack) finishAttack(body, this.w, true);
@@ -2254,8 +2475,11 @@ export class Outpost {
       s.sees = false;
       s.notice = 0;
       (body.char.anim as unknown as PostureHost).cancelReload?.();
-      if (s.squad.leader === s) s.squad.leave(s);
+      const led = s.squad.leader === s;
+      const { squad } = s;
+      if (led) squad.leave(s);
       this.comms.say('medic', s);
+      squad.hurtOne(s, led);
     } else {
       s.rescuer = null;
       s.crawling = false;
@@ -2277,18 +2501,31 @@ export class Outpost {
       if (pRoom && pRoom.isIndoorRoom && pRoom.bounds.containsPoint(hurt.e.position)) continue;
       // A man calling out is heard further than a man lying quiet, and that is the whole of the bait.
       const reach = now - hurt.calledAt < CALLED_FOR ? WoundTuning.baitRange : AID_REACH;
+      // His own squad fetches him; a medic of anybody's; and only when none of his own is left to, whoever is near.
       let best: Soldier | null = null;
+      let other: Soldier | null = null;
       let bestD = reach * reach;
+      let otherD = bestD;
+      let own = 0;
       for (const s of this.soldiers) {
+        const his = s.squad === hurt.squad;
+        if (his && s !== hurt && s.fighting && !s.elite && s.e.position.distanceToSquared(hurt.e.position) < reach * reach) own++;
         if (!this.canHelp(s)) continue;
         // A medic comes from further away than anybody else.
         // So does his buddy: he heard his name.
         const d = s.e.position.distanceToSquared(hurt.e.position) * (s.role === 'medic' || s === hurt.buddy ? 0.25 : 1);
-        if (d < bestD) {
-          bestD = d;
-          best = s;
+        if (his || s.role === 'medic') {
+          if (d < bestD) {
+            bestD = d;
+            best = s;
+          }
+        } else if (d < otherD) {
+          otherD = d;
+          other = s;
         }
       }
+      // His own are there but have their hands full: they get a few seconds to free one.
+      if (!best && (own === 0 || now - hurt.downedAt > OWN_FIRST)) best = other;
       if (!best) continue;
       best.cancelOrder();
       best.leaveCover();
@@ -2303,7 +2540,7 @@ export class Outpost {
 
   private canHelp(s: Soldier): boolean {
     // Elites rescue their own their own way (elite/survivalRescue.ts) and never run out for anybody else.
-    return !s.elite && !this.fireDrill?.busy(s) && s.e.burning <= 0 && !s.e.burnSurvivor && s.fighting && !s.silent && !s.patient && !s.scramble && !s.throwKind && s.e.maim.arms > 0 && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
+    return !s.elite && !this.fireDrill?.busy(s) && !this.nerve?.busy(s) && !s.charging && !s.errand && s.e.burning <= 0 && !s.e.burnSurvivor && s.fighting && !s.silent && !s.patient && !s.scramble && !s.throwKind && s.e.maim.arms > 0 && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
   }
 
   /** Nobody lets him go in alone. Which is how one man left alive brings a squad out of cover. Returns the first escort sent. */
@@ -2314,7 +2551,7 @@ export class Outpost {
     for (const s of rescuer.squad.members) {
       if (sent >= WoundTuning.baitEscort) return first;
       if (s === rescuer || s.squad.directed || !this.canHelp(s)) continue;
-      this.order(s, hurt.e.position, null, 2, sent * 0.4, 1);
+      s.squad.escort(s, hurt.e.position, sent * 0.4);
       first ??= s;
       sent++;
     }

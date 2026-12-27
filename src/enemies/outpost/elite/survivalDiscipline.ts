@@ -184,6 +184,12 @@ export class Discipline {
     }
   }
 
+  /** An Elite has him written down and is on his way, or has a gun on him: nobody else gets to talk him round. */
+  holds(s: Soldier): boolean {
+    const rec = this.list.get(s);
+    return !!rec && (rec.by !== null || rec.frozen);
+  }
+
   private chases(): number {
     let n = 0;
     for (const rec of this.list.values()) if (rec.by) n++;

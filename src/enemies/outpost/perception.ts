@@ -128,6 +128,8 @@ export class Intel implements Exposure {
   private fanAt = -99;
   private fanCursor = 0;
   private fanPending = false;
+  /** Ground to go round for another reason than being in his view: men have just died on it (plays.ts `BadGround`). */
+  shun: ((x: number, z: number) => boolean) | null = null;
 
   constructor(private readonly physics: PhysicsSystem) {}
 
@@ -171,6 +173,7 @@ export class Intel implements Exposure {
   }
 
   exposed(x: number, z: number): boolean {
+    if (this.shun?.(x, z)) return true;
     if (this.fanAt < 0) return false;
     const dx = x - this.origin.x, dz = z - this.origin.z;
     const a = Math.atan2(dx, dz);

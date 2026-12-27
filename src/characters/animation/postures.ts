@@ -15,7 +15,17 @@ export type PostureName =
   | 'ready' | 'guard' | 'kneelFire' | 'blindLeft' | 'blindRight' | 'blindOver' | 'cowerPlead' | 'cowerHuddle' | 'fleeDuck' | 'breather'
   | 'limpLeft' | 'limpRight' | 'limpKneelLeft' | 'limpKneelRight' | 'lung' | 'armLeft' | 'armRight' | 'dazed' | 'tend' | 'fleeHurtLeft' | 'fleeHurtRight'
   | 'floorFire' | 'floorCrawlLeft' | 'floorCrawlRight' | 'floorDying'
-  | 'panicRun' | 'panicRunLeft' | 'panicRunRight';
+  | 'panicRun' | 'panicRunLeft' | 'panicRunRight'
+  | WallPosture | MatePosture;
+
+/** Behind a wall taller than he is (outpost/walls.ts). Left and right are the side he fires from. */
+export type WallPosture =
+  | 'wallLeft' | 'wallRight' | 'wallLeanLeft' | 'wallLeanRight' | 'wallLowLeft' | 'wallLowRight' | 'wallBlindLeft' | 'wallBlindRight';
+/** What men do to and with each other (outpost/nerve.ts, moments.ts). The ones in `CLIPS` play through by themselves. */
+export type MatePosture =
+  | 'slap' | 'slapped' | 'shake' | 'shaken' | 'haulUp' | 'hauledUp' | 'steadyHand' | 'nod' | 'beckon' | 'haul' | 'hauled'
+  | 'shove' | 'shoved' | 'refuse' | 'handGo' | 'handStop' | 'radio' | 'flipTable' | 'pickUp' | 'kneelBy' | 'stackUp' | 'barge'
+  | 'charge' | 'propped' | 'tapOut' | 'capUp';
 
 /** Postures of a man too frightened to fight. Nobody fires from one (enemies/outpost/soldier.ts `pose`, weapons.ts). */
 export const FEAR_POSTURES: ReadonlySet<PostureName> = new Set<PostureName>(['cower', 'cowerPlead', 'cowerHuddle', 'flee', 'fleeDuck', 'breather', 'fleeHurtLeft', 'fleeHurtRight',
@@ -117,6 +127,8 @@ export interface PostureShape {
   prop: number;
   /** On the floor, 0..1: rolled over on his side, curled round it, his head down. */
   curl: number;
+  /** 0..1 sat on the floor with his knees up and his boots out in front of him, his back against something. */
+  seat: number;
 }
 type Shape = PostureShape;
 
@@ -124,7 +136,7 @@ const FLAT: Shape = {
   drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0, x: 0, y: 0, z: 0, flare: 0, pump: 0, tremble: 0, leftOnly: 0, droop: 0,
   claw: 0, rightOnly: 0, fours: 0, breath: 0, quake: 0, turn: 0, ax: 0, ay: 0, az: 0,
   stagger: 0, sit: 0, tuck: 0, helmL: 0, helmR: 0, knees: 0, palm: 0, panic: 0, lay: 0, dangle: 0, blind: 0, bx: 0, by: 0,
-  limp: 0, swap: 0, twist: 0, low: 0, woozy: 0, prop: 0, curl: 0,
+  limp: 0, swap: 0, twist: 0, low: 0, woozy: 0, prop: 0, curl: 0, seat: 0,
 };
 
 const SHAPES: Record<PostureName, Shape> = {
@@ -230,6 +242,202 @@ const SHAPES: Record<PostureName, Shape> = {
   // The same with a wound: that hand goes to it, and a leg fails him (`limp`).
   panicRunLeft: { ...FLAT, drop: 0.06, bend: 0.6, roll: -0.08, head: -0.02, panic: 0.55, dangle: 1, breath: 1.5, quake: 0.5, limp: 0.85 },
   panicRunRight: { ...FLAT, drop: 0.06, bend: 0.6, roll: 0.08, head: -0.02, panic: 0.55, dangle: 1, breath: 1.5, quake: 0.5, limp: -0.85 },
+
+  // Waiting behind a wall taller than he is: turned along it toward the edge he fires from, that way's far shoulder on the wall,
+  // the gun held upright against him, his head at the edge. On his feet: nobody squats at the foot of a tall wall.
+  wallLeft: { ...FLAT, drop: 0.022, shift: -0.012, bend: 0.03, roll: 0.1, stagger: 0.06, tuck: 1, turn: 0.12, breath: 0.35 },
+  wallRight: { ...FLAT, drop: 0.022, shift: -0.012, bend: 0.03, roll: -0.1, stagger: -0.06, tuck: 1, turn: -0.12, breath: 0.35 },
+  // Leaning out past the edge on his feet: hips behind the wall, the outer leg taking his weight, shoulders and gun out.
+  wallLeanLeft: { ...FLAT, drop: 0.035, sway: 0.028, bend: 0.07, roll: -0.3, stagger: 0.07 },
+  wallLeanRight: { ...FLAT, drop: 0.035, sway: -0.028, bend: 0.07, roll: 0.3, stagger: 0.07 },
+  // The same low, on one knee: the bottom man of a pair on one corner, or the next peek from another height.
+  wallLowLeft: { ...FLAT, drop: 0.28, sway: 0.03, bend: 0.1, roll: -0.26, brace: 1 },
+  wallLowRight: { ...FLAT, drop: 0.28, sway: -0.03, bend: 0.1, roll: 0.26, brace: 1, swap: 1 },
+  // Round the edge without looking, on his feet: his face turned in against the wall, the gun out at arm's length.
+  wallBlindLeft: { ...FLAT, drop: 0.03, shift: -0.02, sway: -0.02, bend: 0.1, roll: 0.06, head: 0.18, turn: -1.05, stagger: 0.05, blind: 1, bx: 0.46, by: 0.1 },
+  wallBlindRight: { ...FLAT, drop: 0.03, shift: -0.02, sway: 0.02, bend: 0.1, roll: -0.06, head: 0.18, turn: 1.05, stagger: 0.05, helmL: 1, blind: 1, bx: -0.6, by: 0.1 },
+
+  // One man and another. What moves in these is in `CLIPS`; the row here is where each one ends.
+  slap: { ...FLAT, drop: 0.016, bend: 0.06, stagger: 0.07, droop: 0.6 },
+  slapped: { ...FLAT, drop: 0.03, bend: 0.12, head: 0.2, stagger: 0.03, droop: 0.9, breath: 0.8 },
+  shake: { ...FLAT, drop: 0.02, bend: 0.14, stagger: 0.09, hands: 1, x: 0.0, y: 0.02, z: 0.72, leftOnly: 1, droop: 0.9 },
+  shaken: { ...FLAT, drop: 0.03, bend: 0.06, head: 0.1, stagger: 0.03, droop: 1, breath: 0.8 },
+  haulUp: { ...FLAT, drop: 0.02, bend: 0.12, stagger: 0.09, hands: 1, x: -0.02, y: -0.06, z: 0.62, leftOnly: 1, droop: 0.8 },
+  hauledUp: { ...FLAT, drop: 0.03, bend: 0.14, head: 0.16, stagger: 0.02, droop: 1, breath: 1 },
+  // A hand on his shoulder, and his head going: all right, all right.
+  steadyHand: { ...FLAT, drop: 0.016, bend: 0.1, head: 0.06, stagger: 0.06, hands: 1, x: 0.06, y: 0.1, z: 0.74, leftOnly: 1, droop: 0.8 },
+  nod: { ...FLAT, drop: 0.016, bend: 0.05, head: 0.1, stagger: 0.05, droop: 0.72, breath: 0.6 },
+  beckon: { ...FLAT, drop: 0.03, bend: 0.12, stagger: 0.08, hands: 1, x: 0.34, y: 0.3, z: 0.46, leftOnly: 1, droop: 0.4 },
+  // Walking backwards with a fistful of somebody's collar, and being walked by it.
+  haul: { ...FLAT, drop: 0.045, shift: -0.03, bend: 0.2, head: -0.12, hands: 1, x: -0.1, y: -0.02, z: 0.78, leftOnly: 1, droop: 0.9 },
+  hauled: { ...FLAT, drop: 0.055, shift: 0.02, bend: 0.4, head: 0.1, panic: 0.25, dangle: 0, droop: 1.2, breath: 1 },
+  shove: { ...FLAT, drop: 0.016, bend: 0.06, stagger: 0.09, droop: 0.4 },
+  shoved: { ...FLAT, drop: 0.02, bend: 0.05, stagger: 0.05, droop: 0.4 },
+  refuse: { ...FLAT, drop: 0.02, shift: -0.02, bend: -0.02, stagger: 0.04, droop: 0.8, breath: 0.8 },
+  handGo: { ...FLAT, drop: 0.022, bend: 0.06, stagger: 0.08, droop: 0.4 },
+  handStop: { ...FLAT, drop: 0.05, bend: 0.08, stagger: 0.07, hands: 1, x: 0.42, y: 0.62, z: 0.18, leftOnly: 1, droop: 0.4 },
+  // The handset at his ear.
+  radio: { ...FLAT, drop: 0.02, bend: 0.12, head: 0.16, turn: -0.15, stagger: 0.04, helmL: 1, droop: 0.95 },
+  flipTable: { ...FLAT, drop: 0.16, bend: 0.28, brace: 0.7 },
+  pickUp: { ...FLAT, drop: 0.022, bend: 0.05, stagger: 0.085 },
+  // Down on one knee beside a man who is not getting up, a hand on him.
+  kneelBy: { ...FLAT, drop: 0.28, bend: 0.36, head: 0.4, brace: 1, hands: 1, x: -0.05, y: -0.66, z: 0.5, leftOnly: 1, droop: 0.9 },
+  // On a wall by a door behind another man: a hand on his shoulder, the gun in close.
+  stackUp: { ...FLAT, drop: 0.045, bend: 0.14, stagger: 0.05, hands: 1, x: 0.04, y: 0.02, z: 0.66, leftOnly: 1, droop: 0.9 },
+  barge: { ...FLAT, drop: 0.03, bend: 0.14, stagger: 0.09 },
+  // Coming straight at you, screaming, the gun at his hip.
+  charge: { ...FLAT, drop: 0.02, bend: 0.2, head: -0.22, low: 1, panic: 0.12, breath: 1.2 },
+  // He cannot stand, so somebody sat him against a wall and gave him his gun.
+  propped: { ...FLAT, drop: 0.4, shift: -0.04, bend: -0.06, head: 0.02, seat: 1, breath: 1.4, low: 0.6 },
+  tapOut: { ...FLAT, drop: 0.022, bend: 0.05, stagger: 0.085 },
+  // Crouched behind the edge with the gun pushed up and out: something on the end of it for you to shoot at.
+  capUp: { ...FLAT, drop: 0.24, shift: -0.04, bend: 0.2, head: 0.1, brace: 1, sit: 0.4, blind: 1, bx: 0.1, by: 0.62 },
+};
+
+/** A moment in a gesture: from `at` seconds he eases toward `pose`, at `rate`. */
+interface Key { readonly at: number; readonly pose: Shape; readonly rate: number }
+const key = (at: number, from: PostureName, change: Partial<Shape>, rate = 11): Key => ({ at, pose: { ...SHAPES[from], ...change }, rate });
+/** The left hand alone, where it goes. */
+const left = (x: number, y: number, z: number, more: Partial<Shape> = {}): Partial<Shape> => ({ hands: 1, leftOnly: 1, x, y, z, ...more });
+
+/**
+ * Gestures: postures that play through by themselves from the moment they are set, each on its own clock, and hold their last pose.
+ * Being postures, they cross to a co-op guest by name like any other, and a wound or an order can end one at any point. The two sides
+ * of a pair (a slap and the man slapped) are timed to each other: `CLIP_HIT` is the moment the hand arrives.
+ */
+const CLIPS: Partial<Record<PostureName, readonly Key[]>> = {
+  // Hand back, across his face, and through.
+  slap: [
+    key(0, 'slap', left(0.8, 0.5, 0.1, { twist: 0.55, bend: -0.02, flare: 1 }), 13),
+    key(0.3, 'slap', left(-0.2, 0.42, 0.88, { twist: -0.42, bend: 0.18, flare: 0.8 }), 30),
+    key(0.46, 'slap', left(-0.62, 0.3, 0.55, { twist: -0.5, bend: 0.14, flare: 0.8 }), 18),
+    key(0.8, 'slap', {}, 7),
+  ],
+  slapped: [
+    key(0, 'slapped', { head: -0.05, bend: 0.02, quake: 0.6 }, 9),
+    key(0.36, 'slapped', { turn: -1.15, roll: 0.34, sway: -0.05, bend: 0.12, head: 0.12, twist: -0.35 }, 34),
+    key(0.62, 'slapped', { turn: -0.75, roll: 0.14, bend: 0.2, head: 0.3 }, 7),
+    key(1.15, 'slapped', { turn: 0, head: 0.02, bend: 0.06 }, 6),
+  ],
+  // A fistful of his vest: to him, away, to him, and held there.
+  shake: [
+    key(0, 'shake', left(0.02, 0.02, 0.86, { bend: 0.1 }), 14),
+    key(0.28, 'shake', left(0.0, 0.03, 0.5, { bend: 0.02, shift: -0.02 }), 24),
+    key(0.46, 'shake', left(0.0, 0.03, 0.88, { bend: 0.2, shift: 0.02 }), 24),
+    key(0.64, 'shake', left(0.0, 0.03, 0.52, { bend: 0.04, shift: -0.02 }), 24),
+    key(0.82, 'shake', left(0.0, 0.03, 0.86, { bend: 0.18, shift: 0.02 }), 22),
+    key(1.02, 'shake', left(0.0, 0.04, 0.64, { bend: 0.16 }), 12),
+    key(1.6, 'shake', { hands: 0, leftOnly: 0 }, 6),
+  ],
+  shaken: [
+    key(0, 'shaken', { bend: 0.08, quake: 0.8 }, 10),
+    key(0.3, 'shaken', { bend: 0.3, head: -0.34, shift: 0.035 }, 22),
+    key(0.48, 'shaken', { bend: -0.12, head: 0.4, shift: -0.035 }, 24),
+    key(0.66, 'shaken', { bend: 0.28, head: -0.32, shift: 0.035 }, 24),
+    key(0.84, 'shaken', { bend: -0.1, head: 0.36, shift: -0.03 }, 24),
+    key(1.06, 'shaken', { bend: 0.08, head: 0.04 }, 9),
+    key(1.6, 'shaken', { head: 0.02, bend: 0.05, breath: 0.6 }, 6),
+  ],
+  // Down for his collar and up with it.
+  haulUp: [
+    key(0, 'haulUp', left(-0.05, -0.58, 0.62, { drop: 0.1, bend: 0.62, head: -0.1 }), 11),
+    key(0.42, 'haulUp', left(-0.05, -0.2, 0.62, { drop: 0.05, bend: 0.2, shift: -0.04 }), 13),
+    key(0.75, 'haulUp', left(-0.04, -0.02, 0.6, { bend: 0.08, shift: -0.02 }), 10),
+  ],
+  hauledUp: [
+    key(0, 'hauledUp', { drop: 0.26, bend: 0.6, head: 0.2, kneel: 1, quake: 0.8, lay: 1 }, 9),
+    key(0.44, 'hauledUp', { drop: 0.12, bend: 0.46, head: -0.1, brace: 0.6, shift: 0.03 }, 11),
+    key(0.8, 'hauledUp', { quake: 0.4 }, 9),
+  ],
+  steadyHand: [
+    key(0, 'steadyHand', left(0.1, 0.2, 0.6, {}), 10),
+    key(0.3, 'steadyHand', left(0.06, 0.08, 0.76, { bend: 0.14 }), 14),
+    key(1.0, 'steadyHand', left(0.06, 0.12, 0.74, { bend: 0.09 }), 10),
+    key(1.25, 'steadyHand', left(0.06, 0.06, 0.77, { bend: 0.14, head: 0.16 }), 16),
+    key(1.6, 'steadyHand', { hands: 0, leftOnly: 0 }, 6),
+  ],
+  nod: [
+    key(0, 'nod', { head: 0.24, bend: 0.1, breath: 1 }, 7),
+    key(0.8, 'nod', { head: 0.3 }, 14),
+    key(1.0, 'nod', { head: 0.0 }, 14),
+    key(1.2, 'nod', { head: 0.26 }, 14),
+    key(1.4, 'nod', { head: 0.02 }, 12),
+  ],
+  // "Here! Come here!"
+  beckon: [
+    key(0, 'beckon', left(0.44, 0.62, 0.5, {}), 13),
+    key(0.3, 'beckon', left(0.2, 0.3, 0.26, { bend: 0.16 }), 18),
+    key(0.55, 'beckon', left(0.44, 0.6, 0.52, { bend: 0.08 }), 18),
+    key(0.8, 'beckon', left(0.2, 0.3, 0.26, { bend: 0.16 }), 18),
+    key(1.05, 'beckon', left(0.42, 0.56, 0.5, { bend: 0.08 }), 16),
+    key(1.35, 'beckon', { hands: 0, leftOnly: 0 }, 8),
+  ],
+  shove: [
+    key(0, 'shove', left(0.0, 0.0, 0.42, { twist: 0.2, bend: 0.02 }), 14),
+    key(0.24, 'shove', left(0.0, 0.04, 0.95, { twist: -0.22, bend: 0.22, shift: 0.035 }), 26),
+    key(0.5, 'shove', { bend: 0.08 }, 8),
+  ],
+  shoved: [
+    key(0, 'shoved', {}, 8),
+    key(0.3, 'shoved', { bend: -0.14, head: 0.24, shift: -0.05 }, 26),
+    key(0.55, 'shoved', { bend: 0.16, head: 0, shift: 0.02 }, 11),
+    key(0.95, 'shoved', {}, 8),
+  ],
+  // No. Not in there.
+  refuse: [
+    key(0, 'refuse', { turn: 0.34, palm: 1, hands: 1, leftOnly: 1, x: 0.05, y: -0.1, z: 0.66 }, 13),
+    key(0.24, 'refuse', { turn: -0.34, palm: 1, hands: 1, leftOnly: 1, x: 0.05, y: -0.08, z: 0.7 }, 15),
+    key(0.48, 'refuse', { turn: 0.34, palm: 1, hands: 1, leftOnly: 1, x: 0.05, y: -0.1, z: 0.66 }, 15),
+    key(0.72, 'refuse', { turn: -0.28 }, 13),
+    key(1.0, 'refuse', { turn: 0, head: 0.12 }, 8),
+  ],
+  // Two fingers at the ground he wants, and a chop toward it.
+  handGo: [
+    key(0, 'handGo', left(0.3, 0.52, 0.34, {}), 13),
+    key(0.3, 'handGo', left(0.02, 0.14, 0.97, { twist: -0.2, bend: 0.12 }), 20),
+    key(0.75, 'handGo', left(0.05, 0.3, 0.86, { twist: -0.16 }), 16),
+    key(0.92, 'handGo', left(0.02, 0.08, 0.98, { twist: -0.24, bend: 0.16 }), 22),
+    key(1.25, 'handGo', {}, 8),
+  ],
+  // Fingers under the edge, heave, and get in behind it.
+  flipTable: [
+    key(0, 'flipTable', { drop: 0.13, bend: 0.62, head: -0.2, brace: 0, hands: 1, leftOnly: 0, x: 0.05, y: -0.5, z: 0.6 }, 13),
+    key(0.34, 'flipTable', { drop: 0.03, shift: 0.03, bend: 0.12, brace: 0, stagger: 0.09, hands: 1, leftOnly: 0, x: 0.02, y: 0.1, z: 0.8 }, 17),
+    key(0.6, 'flipTable', { drop: 0.03, shift: 0.05, bend: 0.3, brace: 0, stagger: 0.1, hands: 1, leftOnly: 0, x: 0.02, y: 0.12, z: 0.98 }, 18),
+    key(0.86, 'flipTable', {}, 11),
+  ],
+  pickUp: [
+    key(0, 'pickUp', { drop: 0.2, bend: 0.72, head: 0.1, brace: 0.5, hands: 1, leftOnly: 0, x: -0.04, y: -0.82, z: 0.46 }, 11),
+    key(0.45, 'pickUp', { drop: 0.1, bend: 0.4, hands: 1, leftOnly: 0, x: -0.05, y: -0.4, z: 0.44 }, 12),
+    key(0.75, 'pickUp', {}, 10),
+  ],
+  // Shoulder first.
+  barge: [
+    key(0, 'barge', { twist: -0.5, shift: -0.03, bend: 0.1, drop: 0.04 }, 14),
+    key(0.2, 'barge', { twist: -0.9, shift: 0.08, bend: 0.4, drop: 0.06, roll: 0.14 }, 28),
+    key(0.45, 'barge', {}, 9),
+  ],
+  // On the shoulder of the man still shooting, as he goes past.
+  tapOut: [
+    key(0, 'tapOut', left(0.3, 0.12, 0.56, {}), 16),
+    key(0.18, 'tapOut', left(0.24, 0.02, 0.68, { bend: 0.1 }), 26),
+    key(0.36, 'tapOut', {}, 10),
+  ],
+  // Up, a wiggle, and wait for it.
+  capUp: [
+    key(0, 'capUp', { blind: 0.4, by: 0.4 }, 8),
+    key(0.6, 'capUp', { roll: 0.05 }, 6),
+    key(1.2, 'capUp', { roll: -0.05, by: 0.56 }, 7),
+    key(1.7, 'capUp', { roll: 0.04 }, 7),
+    key(2.3, 'capUp', { roll: -0.03, by: 0.58 }, 7),
+  ],
+};
+/** Seconds into each pair's gesture at which the hand arrives. */
+export const CLIP_HIT = { slap: 0.38, shake: 0.28, haulUp: 0.42, steadyHand: 0.3, shove: 0.3, flipTable: 0.36, pickUp: 0.4, tapOut: 0.2, barge: 0.28 } as const;
+/** Seconds until a gesture has said what it has to say, and the next thing can start. 0 for a posture that is only held. */
+export const clipSeconds = (name: PostureName): number => {
+  const keys = CLIPS[name];
+  return keys ? keys[keys.length - 1]!.at + 0.25 : 0;
 };
 
 /** A posture's numbers, for a script that lays its own over one (an execution's victim on his knees starts from `kneel`). */
@@ -291,6 +499,9 @@ export class Postures {
   private starts = false;
   /** False for anyone just standing, which on the swarm's contract is everyone, so they pay nothing for any of this. */
   private active = false;
+  /** The gesture he is in the middle of (`CLIPS`), and how far through it. */
+  private keys: readonly Key[] | null = null;
+  private at = 0;
 
   /** Crawl's prone plan fits a man lying on the floor, so `downed` asks for it rather than repeating it. */
   get prone(): boolean {
@@ -389,9 +600,19 @@ export class Postures {
       // He starts to pant or shake on a beat of his own. Not in a script: a scene is timed to its clock.
       if (SHAPES[name].breath && this.now.breath < 0.01) this.clock += this.seed;
     }
+    if (name !== this.name) {
+      this.keys = CLIPS[name] ?? null;
+      this.at = 0;
+    }
     this.name = name;
-    this.target = SHAPES[name];
+    this.target = this.keys ? this.keys[this.at]!.pose : SHAPES[name];
     this.active = true;
+  }
+
+  /** Plays the gesture he is already in from the top: two slaps are two slaps. */
+  again(): void {
+    this.since = 0;
+    this.at = 0;
   }
 
   /**
@@ -401,6 +622,7 @@ export class Postures {
   script(shape: Readonly<PostureShape>, rate = EASE, prone = false): void {
     Object.assign(this.scripted, shape);
     if (this.name !== 'scripted') this.since = 0;
+    this.keys = null;
     this.name = 'scripted';
     this.target = this.scripted;
     this.rate = rate;
@@ -411,6 +633,8 @@ export class Postures {
   reset(): void {
     this.since = 0;
     this.starts = false;
+    this.keys = null;
+    this.at = 0;
     this.name = 'stand';
     this.rate = EASE;
     this.target = FLAT;
@@ -422,6 +646,14 @@ export class Postures {
     if (!this.active) return;
     this.clock += dt;
     this.since += dt;
+    const keys = this.keys;
+    if (keys) {
+      let i = this.at;
+      while (i + 1 < keys.length && this.since >= keys[i + 1]!.at) i++;
+      this.at = i;
+      this.target = keys[i]!.pose;
+      this.rate = keys[i]!.rate;
+    }
     const k = 1 - Math.exp(-this.rate * dt);
     const { now, target } = this;
     let left = 0;
@@ -457,6 +689,11 @@ export class Postures {
     if (spare > 0.01) {
       ankle.x += side * 0.03 * height * spare;
       ankle.z += 0.13 * height * spare;
+    }
+    if (n.seat > 0.01) {
+      const k = n.seat * still;
+      ankle.x += (side * 0.075 * height - ankle.x) * k;
+      ankle.z += ((side > 0 ? 0.33 : 0.27) * height - ankle.z) * k;
     }
     if (n.kneel > 0.01) {
       const k = n.kneel * still;

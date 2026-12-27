@@ -19,6 +19,8 @@ export async function census(argv: string[]): Promise<void> {
     said: {}, contexts: {}, spotLow: 0, spotHigh: 0, buddyGap: { sum: 0, n: 0 }, squadSpread: { sum: 0, n: 0 }, kills: 0, plans: {},
   };
   let S: any, now = 0, f = 0;
+  /** Which function gave each man the order he is on. */
+  const why = new Map<any, string>();
   const sq = new Map<number, any>();
   const patient = new Map<any, any>();
   const wasDown = new Set<any>();
@@ -98,7 +100,7 @@ export async function census(argv: string[]): Promise<void> {
         const at = s.spot && Math.hypot(s.e.position.x - s.spot.position.x, s.e.position.z - s.spot.position.z) < 2.1;
         const mv = s.task === 'move';
         if (at && !mv) { r.cover.inCover++; } else if (mv) r.cover.moving++; else r.cover.noSpotHold++;
-        if (s.squad.inContact && s.e.dist < 40) { r.near.n++; if (at && !mv) { r.near.inCover++; inc(r.contexts, 'cover:' + s.stage); } else if (mv) r.near.moving++; else r.near.openHold++; }
+        if (s.squad.inContact && s.e.dist < 40 && !(mv && why.get(s) === 'Offers.step')) { r.near.n++; const how = at && !mv ? 'cover' : mv ? 'move' : 'open'; const d = s.squad.drill ?? 'none'; inc(r.how ??= {}, how + ':' + d); if (how === 'open') inc(r.openWho ??= {}, s.role + (s.spot ? ':spotFar' : ':noSpot') + (s.errand ? ':errand' : s.patient ? ':aid' : '')); if (how === 'move') inc(r.moveWhy ??= {}, d + ':' + (s.spot ? 'toSpot' : 'open') + ':' + (s.squadOrder ? 'q' : 'o')); if (at && !mv) { r.near.inCover++; inc(r.contexts, 'cover:' + s.stage); } else if (mv) r.near.moving++; else r.near.openHold++; }
       }
     },
   };
@@ -117,17 +119,51 @@ export async function census(argv: string[]): Promise<void> {
       return inner(type, p);
     };
   };
+  // Who gives the orders, by the function that gave them, and how long the walks they start take.
+  let wrapped = false;
+  const spyOrders = () => {
+    if (wrapped) return; wrapped = true;
+    const o = S.outpost, orig = o.order.bind(o);
+    o.order = (s: any, ...a: any[]) => {
+      const st = (new Error().stack ?? '').split('\n').slice(2, 5).map(l => /at (?:new )?([\w.<>]+)/.exec(l)?.[1]?.replace('OutpostSquad.', '') ?? '?');
+      const k = st[0] === 'send' ? st[1]! : st[0]!;
+      const had = s.orderAt; orig(s, ...a);
+      if (s.orderAt !== had || s.hasOrder) { why.set(s, k); inc(r.orderBy ??= {}, k); }
+    };
+  };
   const hooked = new Set<any>();
   (globalThis as any).__census.tick = (dt: number, t: number) => {
     tick0(dt, t);
+    spyOrders();
+    if (f % 6 === 0) for (const s of S.outpost.soldiers) if (s.fighting && s.task === 'move' && s.squad.inContact && s.e.dist < 40 && !s.squad.directed) inc(r.moveBy ??= {}, why.get(s) ?? '?');
     for (const q of S.outpost.squads) {
       if (hooked.has(q)) continue; hooked.add(q);
       const wrap = (name: string, f: (orig: any, a: any[]) => any) => { const orig = q[name].bind(q); q[name] = (...a: any[]) => f(orig, a); };
       wrap('enterRetreat', (o, a) => { q.__w = 0; const c = cen(q); q.__r = c && { t: now, x: c[0], z: c[1], n: c[2], away: Math.hypot(c[0] - q.threat.x, c[1] - q.threat.z), strength: q.strength }; return o(...a); });
-      wrap('stepRetreat', (o, a) => { if (q.bounds === 0 && q.__r) { const c = cen(q)!; const from = q.members[0].e.position.clone(); from.x = c[0]; from.z = c[1]; const away = Math.hypot(c[0] - q.threat.x, c[1] - q.threat.z); const ok = S.outpost.routes.find(from, q.rally, q.axis, S.outpost.intel); const w = away > 30 ? 'already 30 m away' : !ok ? 'no route from the middle of the squad' : q.axis.length < 6 ? 'better ground picked under 6 m away' : 'really went'; if (!q.__w) { inc(x2.why ??= {}, w); q.__w = 1; } } const v = o(...a); if (v !== 0 && q.__r) { const c = cen(q); if (c) x2.retreats.push({ n: q.__r.n, str: q.__r.strength, secs: +(now - q.__r.t).toFixed(1), away: +q.__r.away.toFixed(1), end: +Math.hypot(c[0] - q.threat.x, c[1] - q.threat.z).toFixed(1), moved: +Math.hypot(c[0] - q.__r.x, c[1] - q.__r.z).toFixed(1), bounds: q.bounds }); q.__r = null; } return v; });
+      wrap('stepRetreat', (o, a) => { const v = o(...a); if (v === 2) inc(x2, 'nowhereToGo'); if (v === 2) q.__r = null; if (v !== 0 && q.__r) { const c = cen(q); if (c) x2.retreats.push({ n: q.__r.n, str: q.__r.strength, secs: +(now - q.__r.t).toFixed(1), away: +q.__r.away.toFixed(1), end: +Math.hypot(c[0] - q.threat.x, c[1] - q.threat.z).toFixed(1), moved: +Math.hypot(c[0] - q.__r.x, c[1] - q.__r.z).toFixed(1), bounds: q.bounds }); q.__r = null; } return v; });
       wrap('stepCutOff', (o, a) => { const st = q.stage, contact = q.inContact, late = now >= q.stepUntil; const v = o(...a); if (v !== 0) inc(x2.cut, v === 1 ? 'done' : st === 0 ? 'nobody could go' : !contact ? 'lost sight' : late ? 'too late' : 'turned or arrived without him'); return v; });
       wrap('stepFlank', (o, a) => { const st = q.stage; const v = o(...a); if (v !== 0) inc(x2.flank, v === 1 ? 'done' : st === 0 ? 'nobody could go' : 'did not get round'); return v; });
       wrap('stepBreach', (o, a) => { const st = q.stage; const v = o(...a); if (v !== 0) inc(x2.breach, (v === 1 ? 'done at stage ' : 'failed at stage ') + st); return v; });
+    }
+  };
+  // How long the last three of a wave take, the Dread, and how a fresh squad feels on its feet.
+  const tails: { w: number; s: number }[] = [];
+  const dreadSum = { n: 0, sum: 0, freshShaken: 0, fresh: 0, dealt: 0 };
+  let tailAt = -1, tailWave = -1;
+  const born = new Map<any, number>();
+  const tick1 = (globalThis as any).__census.tick;
+  (globalThis as any).__census.tick = (dt: number, t: number) => {
+    tick1(dt, t);
+    const { waves, outpost: o } = S;
+    if (waves.wave !== tailWave) { tailWave = waves.wave; tailAt = -1; }
+    if (waves.phase === 'clearing' && o.hostile <= 3 && o.hostile > 0 && tailAt < 0) tailAt = now;
+    if (waves.phase === 'intermission' && tailAt >= 0) { tails.push({ w: tailWave, s: +(now - tailAt).toFixed(1) }); tailAt = -1; }
+    if (f % 30) return;
+    dreadSum.n++; dreadSum.sum += o.dread.value;
+    for (const s of o.soldiers) {
+      if (!born.has(s.e.uid)) born.set(s.e.uid, now);
+      if (!s.fighting || s.elite || now - born.get(s.e.uid)! > 25) continue;
+      dreadSum.fresh++; if (s.state !== 'steady') dreadSum.freshShaken++;
     }
   };
   const t0 = Date.now();
@@ -138,6 +174,10 @@ export async function census(argv: string[]): Promise<void> {
   r.selves = o.selves; r.squads = [...sq.values()]; r.elapsed = +now.toFixed(0); r.lastWave = S.waves.wave; r.wall = Date.now() - t0;
   r.metrics = res.metrics;
   r.coverSpots = o.cover.spots.length;
+  // Soldier AI 2 (absent on an older build): what men did for each other, how waves ended, what a man did on his own account.
+  r.ai2 = { nerve: o.nerve && { ...o.nerve.stats }, last: o.lastMen && { ...o.lastMen.stats }, moments: o.moments && { ...o.moments.stats }, company: o.company && { ...o.company.stats } };
+  r.tails = tails;
+  r.dread = dreadSum;
   { let low = 0, tall = 0, over = 0, thin = 0; const bits = (m: number) => { let n = 0; for (; m; m &= m - 1) n++; return n; };
     for (const c of o.cover.spots) { const l = bits(c.low), t = bits(c.low & ~c.tall); if (t > 0) low++; else tall++; over += t / l; thin += bits(c.thin) / l; }
     x2.cover = { spots: o.cover.spots.length, someLow: low, allTall: tall, lowShare: over / o.cover.spots.length, thinShare: thin / o.cover.spots.length }; }

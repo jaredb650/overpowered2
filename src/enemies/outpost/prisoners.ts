@@ -173,7 +173,7 @@ export class Prisoners {
   /** A man takes stock. Runs on the morale tick. */
   judge(s: Soldier, now: number): void {
     const { o } = this;
-    if (!s.fighting || s.holdout || s.refused || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
+    if (!s.fighting || s.holdout || s.refused || s.lastMan || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
     if (o.moraleOfficers?.isProtected(s)) return;
     s.judgeAt = now + JUDGE_EVERY;
     if (now - s.hitAt < HIT_GRACE) return;
@@ -181,7 +181,8 @@ export class Prisoners {
     if (signs < s.rankDef.signs) return;
     // If the decision is marginal, give the teammate still fighting for him a chance.
     if (signs === s.rankDef.signs && s.state === 'shaken' && this.friendsFiring(s, now)) return;
-    if (chance(this.willingness(s))) o.collapse(s, 'surrender');
+    if (now < s.steadiedUntil) return;
+    if (chance(this.willingness(s))) o.giveUp(s);
     else s.judgeAt = now + AFTER_NO;
   }
 

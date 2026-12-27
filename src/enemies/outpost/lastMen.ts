@@ -1,0 +1,309 @@
+/**
+ * The end of a wave (owner, 2026-12-27). The last men used to scatter, and the player spent a minute looking for somebody hiding behind a
+ * filing cabinet. Now a wave ends on something, once the last of it is in and two or three are left:
+ *
+ *   stand     (most often) they pull in together, back to back on ground they can hold, and fight it out. None of them breaks again.
+ *             If nobody comes for them they come for you, together
+ *   give up   the one in charge says so and they all go down on their knees at once
+ *   scatter   what they always did: one wave in five or so
+ *
+ * and once there is only one:
+ *
+ *   charge    he has nothing left to lose and comes straight at you, shouting, until one of you is dead
+ *   radio     he calls in. There is nobody left, he says what he wants said, and shoots himself. Nobody has to go and look for him
+ *   run       now and then he still just runs
+ *
+ * Only whole men: one who is down, burnt, crawling or bleeding out is left to it, as before. Elites have their own way out
+ * (elite/index.ts `watchAlone`), and a wave with anything else still in it (a boss, a machine, an Elite) is not at its end. Host only.
+ */
+import * as THREE from 'three';
+import { rand } from '../../core/math';
+import type { AiWorld } from '../aiWorld';
+import type { Behaviour } from '../brain';
+import type { Enemy } from '../Enemy';
+import type { Outpost } from './index';
+import { pose, soldierOf, type Soldier } from './soldier';
+import type { OutpostSquad } from './squad';
+
+export type GroupEnd = 'stand' | 'giveUp' | 'scatter';
+export type LoneEnd = 'charge' | 'radio' | 'fightOn' | 'run';
+
+/** Out of a hundred. The two together come to a runaway to hunt in about one wave in five. */
+export const GROUP_ODDS: Readonly<Record<GroupEnd, number>> = { stand: 64, giveUp: 16, scatter: 20 };
+/** After a stand: he was never going to run. */
+export const LONE_AFTER_STAND: Readonly<Record<LoneEnd, number>> = { charge: 56, radio: 34, fightOn: 10, run: 0 };
+export const LONE_ODDS: Readonly<Record<LoneEnd, number>> = { charge: 40, radio: 38, fightOn: 0, run: 22 };
+/** Men in the wave before its end is made anything of. */
+const ENOUGH = 5;
+export const LAST_FEW = 3;
+/** Seconds they hold their ground before they come looking. */
+const HOLD = [15, 22] as const;
+/** Seconds after the last friend falls before he does anything about it. */
+const BEAT = [1.2, 2.4] as const;
+const CHARGE_SPEED = 6.1;
+/** He stops this far off, and a man with a shotgun does not. */
+const CHARGE_STOP = 3.4;
+const SHOUT_EVERY = [3.4, 5.2] as const;
+
+export function roll<T extends string>(odds: Readonly<Record<T, number>>, r: number): T {
+  let total = 0;
+  for (const k in odds) total += odds[k];
+  let at = r * total;
+  let last: T | null = null;
+  for (const k in odds) {
+    if (odds[k] <= 0) continue;
+    last = k;
+    at -= odds[k];
+    if (at < 0) return k;
+  }
+  return last!;
+}
+
+const _at = new THREE.Vector3();
+
+export class LastMen {
+  readonly stats = { stands: 0, gaveUp: 0, scattered: 0, charges: 0, radios: 0, foughtOn: 0, ran: 0 };
+  private wave = -1;
+  private most = 0;
+  group: GroupEnd | null = null;
+  lone: LoneEnd | null = null;
+  private loneAt = 0;
+  private lookAt = 0;
+  private shoutAt = 0;
+  random: () => number = Math.random;
+
+  constructor(private readonly o: Outpost) {}
+
+  reset(): void {
+    this.wave = -1;
+    this.most = 0;
+    this.group = this.lone = null;
+    this.loneAt = this.lookAt = this.shoutAt = 0;
+    for (const k of Object.keys(this.stats) as (keyof typeof this.stats)[]) this.stats[k] = 0;
+  }
+
+  /** A man whose body will still do what he wants. */
+  private whole(s: Soldier): boolean {
+    const e = s.e;
+    return e.alive && !s.elite && !s.downed && !e.downed && !s.surrendered && !s.collared && !s.cuffed && s.executing === null && s.corner !== 'self'
+      && e.burning <= 0 && !e.burnSurvivor && e.maim.legs === 2 && e.maim.arms > 0 && s.injuries.condition !== 'mortal' && !e.nonHostile;
+  }
+
+  update(now: number): void {
+    const { o } = this;
+    const { waves } = o;
+    if (waves.wave !== this.wave) {
+      this.wave = waves.wave;
+      this.most = 0;
+      this.group = this.lone = null;
+      this.loneAt = 0;
+    }
+    if (now < this.lookAt) return;
+    this.lookAt = now + 0.3;
+    if (o.isStealthMode || waves.phase === 'intermission') return;
+    this.most = Math.max(this.most, o.hostile);
+    if (waves.phase !== 'clearing' || this.most < ENOUGH || o.hostile > LAST_FEW || o.hostile <= 0) return;
+    const men: Soldier[] = [];
+    let others = 0;
+    for (const s of o.soldiers) {
+      if (s.elite && s.e.alive && !s.surrendered) return;
+      if (s.squad.directed) return;
+      if (this.whole(s)) men.push(s);
+      else if (s.e.alive && !s.surrendered && !s.e.nonHostile) others++;
+    }
+    // Something that is not a soldier is still about.
+    if (men.length + others < o.hostile) return;
+    if (men.length >= 2) {
+      if (!this.group) this.decide(men, now);
+      this.loneAt = 0;
+      return;
+    }
+    const s = men[0];
+    if (!s || this.lone) return;
+    if (this.loneAt === 0) {
+      this.loneAt = now + rand(BEAT[0], BEAT[1]);
+      return;
+    }
+    if (now >= this.loneAt) this.alone(s, now);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Two or three
+  // -------------------------------------------------------------------------------------------
+
+  private decide(men: Soldier[], now: number): void {
+    const kneel = this.o.doctrine.surrender && !men.some(s => s.refused || s.holdout);
+    const pick = roll(kneel ? GROUP_ODDS : { ...GROUP_ODDS, giveUp: 0, stand: GROUP_ODDS.stand + GROUP_ODDS.giveUp }, this.random());
+    this.make(pick, men, now);
+  }
+
+  make(what: GroupEnd, men: Soldier[], now = this.o.w.now): void {
+    this.group = what;
+    if (what === 'scatter') {
+      this.stats.scattered++;
+      return;
+    }
+    if (what === 'giveUp') {
+      this.stats.gaveUp++;
+      this.o.giveUpTogether(men, now);
+      return;
+    }
+    this.stats.stands++;
+    this.stand(men, now);
+  }
+
+  /** Everybody in on one man, on ground they can hold. */
+  private stand(men: Soldier[], now: number): void {
+    const { o } = this;
+    let lead = men[0]!;
+    for (const s of men) if (s.isLeader && s.fighting && (!lead.isLeader || s.rankDef.fear < lead.rankDef.fear)) lead = s;
+    for (const s of men) this.resolve(s, now);
+    const q: OutpostSquad = lead.squad;
+    for (const s of men) {
+      if (s.squad === q) continue;
+      s.squad.leave(s);
+      q.join(s);
+      s.e.squad = q;
+    }
+    if (o.squads.indexOf(q) < 0) o.squads.push(q);
+    o.standGround(q, lead.e.position, _at);
+    q.makeStand(_at, now + rand(HOLD[0], HOLD[1]));
+    o.comms.say('lastGroup', lead, null, { force: true });
+  }
+
+  /** Nothing left to be afraid for. He does not break again, and does not kneel. */
+  private resolve(s: Soldier, now: number): void {
+    this.o.nerve.comeBack(s, now);
+    s.lastMan = s.holdout = true;
+    s.morale = s.baseMorale;
+    s.state = 'steady';
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // One
+  // -------------------------------------------------------------------------------------------
+
+  private alone(s: Soldier, now: number): void {
+    const odds = this.group === 'stand' || s.lastMan ? LONE_AFTER_STAND : LONE_ODDS;
+    const pistol = s.def.sidearm && !s.spentSidearm && !s.injuries.armR && !s.injuries.handR && !s.injuries.mute;
+    let pick = roll(pistol ? odds : { ...odds, radio: 0 }, this.random());
+    // One who is already on you does not sit down and call in.
+    if (pick === 'radio' && s.e.hasLos && s.e.dist < 6) pick = 'charge';
+    this.end(pick, s, now);
+  }
+
+  end(what: LoneEnd, s: Soldier, now = this.o.w.now): void {
+    const { o } = this;
+    this.lone = what;
+    if (what === 'run') {
+      this.stats.ran++;
+      return;
+    }
+    if (what === 'fightOn') {
+      this.stats.foughtOn++;
+      this.resolve(s, now);
+      return;
+    }
+    if (what === 'charge') {
+      this.stats.charges++;
+      this.resolve(s, now);
+      if (s.scramble || s.weapon === 'none') {
+        s.scramble = null;
+        o.reclaimWeapon(s);
+      }
+      s.cancelOrder();
+      s.leaveCover();
+      s.task = 'hold';
+      s.silent = false;
+      s.charging = true;
+      s.e.thinkAt = 0;
+      s.e.behaviourUntil = 0;
+      this.shoutAt = now + rand(SHOUT_EVERY[0], SHOUT_EVERY[1]);
+      o.comms.say('lastCharge', s, null, { force: true });
+      return;
+    }
+    this.stats.radios++;
+    this.radio(s, now);
+  }
+
+  /** He puts his gun down, calls in, and says it. `flight.ts selfFrame` does the rest once he has. */
+  private radio(s: Soldier, now: number): void {
+    const { o } = this;
+    s.holdout = s.lastMan = false;
+    if (s.fighting) o.collapse(s, 'flee');
+    if (s.fate !== 'flee') return;
+    const e = s.e;
+    s.lastMan = true;
+    s.corner = 'self';
+    s.selfStage = 0;
+    s.lastWords = true;
+    s.route.clear();
+    e.mode = 'hold';
+    e.thinkAt = 0;
+    e.behaviourUntil = 0;
+    pose(e, 'radio');
+    o.w.ctx.audio.play('gear_rustle', { position: e.center, volume: 0.9, pitch: 1.2 });
+    const until = o.comms.say('lastRadio', s, null, { force: true });
+    s.cornerAt = Math.max(until, now + 3.2) + 0.7;
+    o.selves++;
+    o.selfMissed = 0;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The charge
+  // -------------------------------------------------------------------------------------------
+
+  charge(e: Enemy, s: Soldier, walk: (e: Enemy, s: Soldier, w: AiWorld) => boolean): void {
+    const { o } = this;
+    const w = o.w;
+    const now = w.now;
+    const close = s.role === 'shotgun' || s.role === 'shield' ? 1.9 : CHARGE_STOP;
+    const seen = e.hasLos;
+    if (now >= this.shoutAt) {
+      this.shoutAt = now + rand(SHOUT_EVERY[0], SHOUT_EVERY[1]);
+      o.comms.say('lastCharge', s);
+    }
+    if (s.mag <= 0 && s.reloadUntil <= 0) s.mag = s.reserve > 0 ? (s.reserve--, s.def.mag) : Math.ceil(s.def.mag / 2);
+    e.face = seen ? 'player' : 'move';
+    if (seen) s.aim.copy(w.player.chest);
+    s.exposed = true;
+    s.alertUntil = now + 2;
+    e.pace = (s.def.base ? 2.6 : CHARGE_SPEED) / e.def.speed;
+    if (seen && e.dist < close) {
+      e.mode = 'hold';
+      return;
+    }
+    e.mode = 'point';
+    if (now >= s.rushAt || s.route.done) {
+      s.rushAt = now + 0.55;
+      if (!o.routeTo(s, w.player.position)) {
+        e.mode = seen ? 'point' : 'hold';
+        if (seen) e.moveTarget.copy(w.player.position);
+        return;
+      }
+    }
+    walk(e, s, w);
+  }
+}
+
+export function lastBehaviours(walk: (e: Enemy, s: Soldier, w: AiWorld) => boolean): Behaviour[] {
+  return [
+    {
+      name: 'lastCharge',
+      score: e => { const s = soldierOf(e); return s?.charging && s.fighting && !s.scramble ? 4.6 : 0; },
+      enter(e) {
+        const s = soldierOf(e)!;
+        s.rushAt = 0;
+        s.stage = 'peek';
+        s.blind = s.suppressing = false;
+        pose(e, 'charge');
+      },
+      frame(e, w) { w.enemies.outpost?.lastMen.charge(e, soldierOf(e)!, walk); },
+      exit(e) {
+        const s = soldierOf(e);
+        if (s) s.exposed = false;
+        pose(e, 'stand');
+      },
+    },
+  ];
+}

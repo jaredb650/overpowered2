@@ -180,7 +180,7 @@ export async function runTacticsSim(opts: TacticsRunOptions): Promise<TacticsRun
   const game = await createHeadlessGame(() => {});
   const ctx = game.ctx as unknown as Record<string, any>;
   ctx.render.scene = new THREE.Scene();
-  ctx.render.materials = { patch: (m: unknown) => m };
+  ctx.render.materials = { patch: (m: unknown) => m, world: () => new THREE.MeshBasicMaterial() };
   ctx.render.decals = noop('decals');
   ctx.characters = { spawn: fakeCharacter };
   ctx.hud = noop('hud');
