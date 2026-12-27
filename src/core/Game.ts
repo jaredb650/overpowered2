@@ -4,7 +4,7 @@ import { reportSolo } from './report';
 import { createFrameGuard } from './capture';
 import { loadingScreen, showLoading } from '../ui/boot';
 import type { Crawl } from '../ui/screens/loading';
-import { DEV_TOOLS, ON_RANGE } from './devflags';
+import { DEV_TOOLS, DevFlags, ON_RANGE } from './devflags';
 import { EventBus } from './events';
 import { GameTime } from './time';
 import { cheatsOn, onCheats } from './cheats';
@@ -269,6 +269,7 @@ export class Game {
   private frame(draw = true): void {
     const c = this.ctx;
     const pvp = c.pvp?.active === true;
+    DevFlags.shared = pvp || !!c.coop;
     const flight = c.bulletCam?.advance();
     if (!flight && (this.state === 'playing' || (this.state === 'paused' && (c.coop || pvp)))) {
       this.syncOrderedCache();

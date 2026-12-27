@@ -160,7 +160,8 @@ const round = (amount = 12): DamageInfo => {
 beforeEach(() => {
   told.level = 'stagger';
   told.strength = 0.6;
-  DevFlags.balancer = false;
+  // Today's body, which co-op still has.
+  DevFlags.recovery = 'today';
   DevFlags.physAi = true;
   // Stage 4a's own rules: no body is on its muscles but for a hard stagger. Stage 4b's nearest few are below.
   AlwaysOnTuning.count = 0;

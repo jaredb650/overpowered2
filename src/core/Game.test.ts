@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('./gameplay', () => ({}));
 vi.mock('../ui/boot', () => ({}));
-vi.mock('./devflags', () => ({ DEV_TOOLS: false, ON_RANGE: false }));
+vi.mock('./devflags', () => ({ DEV_TOOLS: false, ON_RANGE: false, DevFlags: { shared: false } }));
 vi.mock('../net/session', () => ({ reconnectMatch: vi.fn(), resumedLobby: null, resumedMatch: null, resumeFailed: '' }));
 import { Game } from './Game';
 import type { Ctx, GameSystem } from './contracts';
