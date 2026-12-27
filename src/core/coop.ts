@@ -17,8 +17,8 @@ export function isGuest<T extends Pick<Ctx, 'coop'>>(ctx: T): ctx is T & InMatch
 
 /**
  * Do the squads have what the owner asked for in December 2026 (docs/notes/soldier-ai.md): looking after each other, working together,
- * the scenes, the tables, the last men, the drone? Alone, yes. In co-op not yet, on any screen, until it has been proved there
- * (owner, 2026-12-27); `?squads=coop` turns it on for the proofs.
+ * the scenes, the tables, the last men, the drone? Yes, alone and in co-op (the owner turned it on there on 2026-12-27, once it was
+ * proved). `?squads=alone` on the host's address keeps it out of co-op, to tell whether a fault there is this or something else.
  */
 export function livelySquads(ctx: Pick<Ctx, 'coop'> | undefined): boolean {
   return !ctx?.coop || DevFlags.squadsInCoop;

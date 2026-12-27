@@ -111,8 +111,8 @@ export const DevFlags = {
     if (on) chosen = 'old';
     else if (chosen === 'old') chosen = 'between';
   },
-  /** `?squads=coop`: the squads' new ways in co-op too, for the proofs (core/coop.ts `livelySquads`). */
-  squadsInCoop: query?.get('squads') === 'coop',
+  /** `?squads=alone`: the squads' new ways not in co-op, to look for a fault (core/coop.ts `livelySquads`). */
+  squadsInCoop: query?.get('squads') !== 'alone',
   /** In a session with other players (`Game` says so every frame): the in-between is off there, by the owner's order. */
   shared: false,
   /**

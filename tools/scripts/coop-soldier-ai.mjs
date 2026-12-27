@@ -35,8 +35,6 @@ export default async function (host, { outDir, sleep }) {
   const { check, progress, shot } = kit(outDir, 'soldier-ai', out, sleep);
   const party = await startParty(host, { mode: 'outpost', map: process.env.COOP_MAP ?? 'office', players: 2, progress, sleep, out });
   await live(party, { enemies: 2 });
-  // Off in co-op until these pass (core/coop.ts `livelySquads`): on here.
-  await Promise.all(party.pages.map(p => p.evaluate(async () => { (await import('/src/core/devflags.ts')).DevFlags.squadsInCoop = true; })));
   const { guest } = party;
   await calm(host);
   const heard = page => page.evaluate(() => { if (window.__heard) return; window.__heard = []; window.__op2.ctx.events.on('comms:line', l => window.__heard.push([l.kind, l.row, l.text])); });

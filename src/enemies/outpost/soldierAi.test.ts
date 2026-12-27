@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLIP_HIT, clipSeconds, postureShape, POSTURE_KEYS, type PostureName } from '../../characters/animation/postures';
+import { livelySquads } from '../../core/coop';
+import { DevFlags } from '../../core/devflags';
 import { mulberry32 } from '../../core/math';
 import { POSTURES } from '../../net/world/snapshot';
 import { RULES } from './chatter/lines';
@@ -734,5 +736,19 @@ describe('gestures', () => {
     for (const k in CLIP_HIT) expect(clipSeconds(k as PostureName), k).toBeGreaterThan(CLIP_HIT[k as keyof typeof CLIP_HIT]);
     // The slap and the slapped are one moment.
     expect(Math.abs(clipSeconds('slap') - clipSeconds('slapped'))).toBeLessThan(0.6);
+  });
+});
+
+describe('with other players', () => {
+  it('has all of it in co-op too, unless the host asks for it to be left out', () => {
+    const coop = { coop: {} } as unknown as Parameters<typeof livelySquads>[0];
+    expect(livelySquads(coop)).toBe(true);
+    DevFlags.squadsInCoop = false;
+    try {
+      expect(livelySquads(coop)).toBe(false);
+      expect(livelySquads({ coop: undefined } as unknown as Parameters<typeof livelySquads>[0])).toBe(true);
+    } finally {
+      DevFlags.squadsInCoop = true;
+    }
   });
 });

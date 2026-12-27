@@ -5,11 +5,11 @@ Update this file when the state below changes.
 
 ## Live vs local
 
-- **Soldier AI 2 (2026-12-27): pushed on the 27th, on in single player only, not yet played by the owner.** Human soldiers fight from cover and
+- **Soldier AI 2 (2026-12-27): pushed on the 27th, on alone and in co-op, not yet played by the owner.** Human soldiers fight from cover and
   remember what failed, squads work in pairs from round 5, men haul up, slap and talk round friends who are losing their nerve, a rifleman takes up a
   dead machine gunner's gun, the last few of a wave stand or charge instead of hiding, a spotter drone finds you instead of Command, and sixteen
-  tables on the Office can be thrown over. 1,758 new voice clips. `docs/notes/soldier-ai.md`. The switch is `livelySquads` in `src/core/coop.ts`
-  (`?squads=coop` for the proofs). Next: the co-op proofs, then turn it on there.
+  tables on the Office can be thrown over. 1,758 new voice clips. `docs/notes/soldier-ai.md`. In co-op the host's
+  `?squads=alone` turns it off, to look for a fault (`livelySquads`, `src/core/coop.ts`).
 - **Four jobs pushed together (2026-12-27), none played by the owner yet:** the new troops (next entry), the falls and the last seconds
   (`docs/notes/gore.md`; single player only, like the rest of the in-between), the map icons (`docs/notes/ui.md`) and the short, heavy-fire-only
   suppression (`docs/notes/outpost.md`). Fitted to each other on the way: one man with one of the new submachine guns does not blur the player

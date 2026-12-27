@@ -3,12 +3,10 @@
 Built 2026-12-27 from `docs/proposals/soldier-ai-2.md`, with the owner's answers. What the soldiers did before, and
 how it was measured, is in that proposal. The older parts of the squad's mind are in `outpost.md`.
 
-## Single player only, for now
+## Alone and in co-op
 
-By the owner's order (2026-12-27) all of this is **on alone and off in co-op** until it is proved there: `livelySquads(ctx)` in `src/core/coop.ts` is the one switch, and
-`?squads=coop` turns it on in co-op for the proofs. Off means: no plays, pincers or sieges, no holding a firefight, nobody seeing to a friend, no tables, vaults, last stands, gun or radio
-fetching, grenade dives or drone. What co-op still gets is the repaired basics under it: cover that is really cover, pulling back to somewhere, whose wounded is whose, and nerve that comes back.
-Measured with the switch off (32 games): the same rounds cleared as with it on, to within a tenth, and nobody stuck.
+On in both. The host decides everything and guests see it (postures by name, drone, tables, guns, vaults). It was off in co-op for a few hours on 2026-12-27, until the proofs passed and the
+owner turned it on. `livelySquads(ctx)` in `src/core/coop.ts` is still the one switch, and `?squads=alone` on the host's address turns it off in co-op, to tell whether a fault there comes from this.
 
 ## The owner's rules for this work
 
