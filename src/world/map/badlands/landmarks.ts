@@ -9,7 +9,7 @@ import { quartersAndCover } from './quarters';
 import { yard } from './yard';
 
 /** Chamfered sandstone voussoirs. Every course has its own chipped edges and bedding plane. */
-function stone(g: Geo, w: number, h: number, d: number, seed: number): void {
+export function stone(g: Geo, w: number, h: number, d: number, seed: number): void {
   const rand = mulberry32(seed);
   const corners: Vec[] = [];
   const n = 16;

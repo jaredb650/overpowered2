@@ -42,7 +42,7 @@ const TAG = process.env.CALLINS_TAG ?? (SIM ? 'lag' : 'clean');
 const PLAN = {
   airstrike: { run: 11, shotAt: 4.8, path: 0.1, blasts: 3, fires: 'projectiles', kills: true, rounds: 'same' },
   warthog: { run: 10, shotAt: 4.3, path: 6, blasts: 2, fires: 'projectiles', kills: true, rounds: 'same' },
-  orbital: { run: 9.5, shotAt: 4, path: 4, blasts: 4, fires: 'blasts', kills: true, steer: true },
+  orbital: { run: 11.5, shotAt: 4, path: 4, blasts: 4, fires: 'blasts', kills: true, steer: true },
   blackSun: { run: 9, shotAt: 3.5, path: 0.1, blasts: 2, fires: 'blasts', kills: true },
   nuke: { run: 14, shotAt: 9.6, path: 0.1, kills: true },
   sentry: { run: 9, shotAt: 7, path: 1.5, blasts: 2, fires: 'blasts', enemy: 'drone', end: true },

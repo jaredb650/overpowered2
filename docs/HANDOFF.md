@@ -5,10 +5,19 @@ Update this file when the state below changes.
 
 ## Live vs local
 
-- **Sniper teams and the Warden's ladder (2026-12-27): on branch `sniper-teams`, not pushed, not played.** Snipers come in twos with a Spotter as
+- **Sniper teams and the Warden's ladder (2026-12-27): pushed on the 27th, not yet played by the owner.** Snipers come in twos with a Spotter as
   bodyguard, take the high windows (the Office's tower), glint, and show no beam until half a second before the shot while the Spotter lives. Two new
-  snipers replace the rag suit in the round modes. The Warden shields the gunner first, then the medic, then the lead. 29 new lines have no voice clips
-  yet (they wait for the owner's yes). `docs/notes/troop-variants.md`, "Sniper teams".
+  snipers replace the rag suit in the round modes. The Warden shields the gunner first, then the medic, then the lead. 29 new lines are being
+  voiced (owner's yes, 27th). `docs/notes/troop-variants.md`, "Sniper teams".
+- **The Office works like the Kill House (2026-12-27): pushed on the 27th, not yet played by the owner.** Mortar teams work there
+  (only on players in the open), Item 9 comes at last, the swordsmen and the Provost walk in from the far side and can climb to any floor, and
+  soldiers now come up to the roof and the tower. `docs/notes/commander.md`, "The mortar on the Office"; `docs/notes/overtime.md`, "Getting about on
+  the Office". Not run in co-op.
+- **Five jobs pushed together (2026-12-27, second batch), none played by the owner in this form:** the readable parry on the two swordsmen
+  (`docs/notes/duelists.md`), the Harrow kits' second pass (`docs/notes/weapons.md`), the shop pod kiosk, the Desert Raid overhaul of the 22nd
+  (`docs/campaign/desert-raid-3.md`) and the performance fixes of the 22nd (mission lights that are never hidden, settled rubble drawn together:
+  `docs/notes/render.md`, `docs/notes/world.md`). A framed building (the Office) keeps its own shared meshes and is left out of the rubble pages.
+
 - **Soldier AI 2 (2026-12-27): pushed on the 27th, on alone and in co-op, not yet played by the owner.** Human soldiers fight from cover and
   remember what failed, squads work in pairs from round 5, men haul up, slap and talk round friends who are losing their nerve, a rifleman takes up a
   dead machine gunner's gun, the last few of a wave stand or charge instead of hiding, a spotter drone finds you instead of Command, and sixteen

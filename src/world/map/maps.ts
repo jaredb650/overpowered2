@@ -39,6 +39,10 @@ export interface MapDef {
   readyLabel: string;
   /** Optional atmosphere preset ('night' default, 'dawn' desert sunrise, 'overcast' storm front, 'day' clear city daylight). */
   atmosphere?: Atmosphere;
+  /** Where the preset's sun or moon stands, as a direction toward it. Leave out for the preset's own. */
+  sun?: readonly [number, number, number];
+  /** Times the preset's sun and sky light. Default 1. */
+  sunGain?: number;
   /** Optional exponential fog density override applied after setAtmosphere. */
   fogDensity?: number;
   /** Optional light and air of the map's own, over the preset. */
@@ -330,7 +334,11 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
       stages: DESERT_STAGES,
       author: authorDesert,
       readyLabel: 'Raising the dust',
-      atmosphere: 'dawn',
+      atmosphere: 'canyon',
+      // Low over the right shoulder on the way in: it rakes the wall, the houses and the cliffs the player walks toward.
+      sun: [0.74, 0.4, 0.38],
+      sunGain: 1.35,
+      fogDensity: 0.0026,
       // Barren desert sand does not carry runaway grass wildfires (dryness 0.35); fuel spills & wooden shacks still burn with desert breeze.
       wind: { dirX: 0.92, dirZ: -0.39, speed: 5.5, gust: 2.5, dryness: 0.35, wetness: 0 },
     };

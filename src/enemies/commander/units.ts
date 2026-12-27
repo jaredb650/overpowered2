@@ -5,6 +5,9 @@
  *
  * When the rest of the wave is gone the posts are abandoned and they hunt the player as a normal squad, because a wave must never
  * stall on a man sitting in a far corner of the yard.
+ *
+ * The mortar's men (its crew, the spotter and his guard, the bait) have no job while everybody is under a roof, which on the Office is
+ * most of a round. Off duty they are an ordinary squad, and they go back to it when somebody has been out in the open a while (`duty`).
  */
 import * as THREE from 'three';
 import type { PostureName } from '../../characters/animation/postures';
@@ -14,6 +17,7 @@ import type { AttackDef } from '../brain';
 import type { Enemy } from '../Enemy';
 import { pose, type Soldier } from '../outpost/soldier';
 import { soldierAttacks } from '../outpost/weapons';
+import type { OutpostSquad } from '../outpost/squad';
 import type { SquadPlan, UnitKind } from './director';
 import type { Commander } from './index';
 import type { PropKind } from './props';
@@ -21,10 +25,20 @@ import { burnMuted } from '../burnt';
 
 const EMPTY_ATTACKS: AttackDef[] = [];
 
+/** Whose job is a fire mission. */
+const FIRE_JOBS: ReadonlySet<UnitKind> = new Set<UnitKind>(['mortar', 'spotter', 'bait']);
+/** Seconds everybody has been under a roof before the mortar's men join the fight, and somebody out of it before they are sent back. */
+const OFF_DUTY_AFTER = 6;
+const ON_DUTY_AFTER = 3;
+/** A man this near a player is in a fight, and is not called away from it. Just over `SELF_DEFENCE`. */
+const IN_A_FIGHT = 14;
+
 /** Seconds between looks at the job, per man. Staggered, and far slower than a frame: a post does not need a frame. */
 const TICK = 0.4;
 /** Close enough to the post to call it arrived. */
 const AT_POST = 2.2;
+/** On his way and not a metre further in this long: something is in it. */
+const STUCK_SECONDS = 5;
 /** Seconds without sight of the player before an observer finds new ground. */
 const OBSERVER_PATIENCE = 7;
 /** A man with a job puts it down and picks up his rifle inside this. */
@@ -68,6 +82,10 @@ export class Unit {
   /** A post has been chosen. */
   placed = false;
   arrived = false;
+  /** Where he was on his way to it, since when, and when he was last walking there: a man who gets nowhere is sent round. */
+  readonly from = new THREE.Vector3();
+  fromAt = 0;
+  goingAt = -99;
   /** Set while the Commander holds his body in one pose. */
   pose: PostureName | null = null;
   tickAt = 0;
@@ -96,6 +114,12 @@ export class Units {
   private seat = 0;
   private released = false;
   private feignAt = -Infinity;
+  /** The squads out there for the mortar, and how many men each came with. Kept on a map with roofs only. */
+  private readonly fireTeams: { squad: OutpostSquad; men: number }[] = [];
+  /** Is there anybody for the mortar to fire at? */
+  private duty = true;
+  private turnedAt = 0;
+  private skyAt = 0;
 
   constructor(private readonly c: Commander) {}
 
@@ -106,6 +130,9 @@ export class Units {
     this.seat = 0;
     this.released = false;
     this.feignAt = -Infinity;
+    this.fireTeams.length = 0;
+    this.duty = true;
+    this.turnedAt = this.skyAt = 0;
   }
 
   /** `plans` lines up with the wave's squads: null for a squad that thinks for itself. */
@@ -113,6 +140,9 @@ export class Units {
     this.plans = plans;
     this.forming = null;
     this.released = false;
+    this.fireTeams.length = 0;
+    // They come in knowing where everybody is, so nobody walks to a post to be called off it.
+    if (this.c.roofed) this.duty = this.c.anyoneOut();
   }
 
   /** The wave loop opened a squad at this place in its queue. */
@@ -120,7 +150,10 @@ export class Units {
     const plan = this.plans[index] ?? null;
     this.forming = plan;
     this.seat = 0;
-    if (plan) this.c.o.squads[this.c.o.squads.length - 1]!.directed = true;
+    if (!plan) return;
+    const squad = this.c.o.squads[this.c.o.squads.length - 1]!;
+    squad.directed = true;
+    if (this.c.roofed && plan.jobs.some(j => FIRE_JOBS.has(j))) this.fireTeams.push({ squad, men: plan.jobs.length });
   }
 
   /** A man came through the gate. If his squad is directed he has a job. */
@@ -187,6 +220,7 @@ export class Units {
     const { c } = this;
     const now = c.w.now;
     const shared = c.o.crowd !== null;
+    if (this.fireTeams.length > 0) this.watchSky(now);
     for (let i = this.list.length - 1; i >= 0; i--) {
       // An ambush going off takes several men off this list at once, so the slot may already be empty.
       const u = this.list[i];
@@ -198,12 +232,68 @@ export class Units {
         this.drop(u.s);
         continue;
       }
+      if (this.offDuty(u.s.squad)) continue;
       // Co-op: a man with a job does it about the player he is after (where to watch from, whose back is turned).
       if (shared) c.focus(u.s.e.quarry);
       this.tick(u, now);
     }
     if (shared) c.focus(null);
     if (!this.released && c.o.waves.phase === 'clearing' && this.list.length > 0 && this.regulars() === 0) this.abandonPosts();
+  }
+
+  /** One of the mortar's squads, thinking for itself just now. */
+  private offDuty(squad: OutpostSquad): boolean {
+    return !squad.directed && this.fireTeams.some(t => t.squad === squad);
+  }
+
+  /** The mortar's men fight while there is nobody to shell, and go back to it when there is. */
+  private watchSky(now: number): void {
+    const { c } = this;
+    if (now >= this.skyAt) {
+      this.skyAt = now + TICK;
+      const out = c.mortars.siteReady && c.anyoneOut();
+      if (out === this.duty) this.turnedAt = now;
+      else if (now - this.turnedAt >= (out ? ON_DUTY_AFTER : OFF_DUTY_AFTER)) {
+        this.duty = out;
+        this.turnedAt = now;
+      }
+    }
+    for (const t of this.fireTeams) {
+      const { squad } = t;
+      if (squad.directed === this.duty || squad.arrived < t.men || squad.members.length === 0) continue;
+      if (!this.duty) this.joinFight(squad);
+      else if (this.free(squad)) this.takeUp(squad);
+    }
+  }
+
+  private joinFight(squad: OutpostSquad): void {
+    squad.directed = false;
+    for (const s of squad.members) {
+      const u = UNITS.get(s);
+      if (!u) continue;
+      u.placed = u.arrived = false;
+      if (u.step === 1) u.step = 0;
+      s.e.attacks = soldierAttacks(s.e.id);
+      s.e.thinkAt = 0;
+      s.e.behaviourUntil = 0;
+    }
+  }
+
+  /** All of them still his, on their feet and out of the fight. A squad that took in somebody else's man stays a squad. */
+  private free(squad: OutpostSquad): boolean {
+    for (const s of squad.members) {
+      if (!UNITS.has(s) || !s.fighting || s.state === 'panicked' || s.e.dist < IN_A_FIGHT) return false;
+    }
+    return true;
+  }
+
+  private takeUp(squad: OutpostSquad): void {
+    squad.directed = true;
+    for (const s of squad.members) {
+      const u = UNITS.get(s)!;
+      u.sawAt = this.c.w.now;
+      if (u.kind === 'spotter') s.e.attacks = EMPTY_ATTACKS;
+    }
   }
 
   /** Nobody is left to hold the line for. Everyone with a post comes looking. */
@@ -256,6 +346,17 @@ export class Units {
       return;
     }
     u.arrived = false;
+    const now = this.c.w.now;
+    if (now - u.goingAt > 1 || u.from.distanceToSquared(s.e.position) > 1) {
+      u.from.copy(s.e.position);
+      u.fromAt = now;
+    } else if (now - u.fromAt > STUCK_SECONDS) {
+      u.fromAt = now;
+      this.c.o.shunAhead(s);
+      // A watcher has the whole map to watch from: somewhere he can get to.
+      if (u.kind === 'spotter' || u.kind === 'sniper') u.placed = false;
+    }
+    u.goingAt = now;
     if (s.task === 'move' || s.hasOrder) return;
     this.c.o.order(s, u.post, null, urgency, 0);
   }

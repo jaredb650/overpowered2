@@ -5,7 +5,9 @@ import { JOINTS, type FlashSurface } from './nukeSurface';
 import { HumanoidBone as H } from '../characters/rig';
 
 const d = new THREE.Vector3(),
-  down = new THREE.Vector3(0, -1, 0);
+  down = new THREE.Vector3(0, -1, 0),
+  up = new THREE.Vector3(0, 1, 0),
+  lift = new THREE.Vector3();
 const hit: RayHit = {
   point: new THREE.Vector3(),
   normal: new THREE.Vector3(),
@@ -22,11 +24,24 @@ export function dice(i: number): number {
   return ((a ^ (a >>> 16)) >>> 0) / 4294967296;
 }
 
+/**
+ * Whether something stands between a body and the burst. A burst inside a building that comes apart gets no shelter from that kind of
+ * wall: it goes with the blast, and one round the burst itself would otherwise shield the whole street.
+ */
 export function sheltered(ctx: Ctx, at: THREE.Vector3, zero: THREE.Vector3): boolean {
   d.subVectors(zero, at);
   d.y += F.fireballHeight;
   const length = d.length();
-  return length > 0.2 && ctx.physics.raycastInto(at, d.divideScalar(length), length - 0.1, CG.World, hit);
+  if (length <= 0.2 || !ctx.physics.raycastInto(at, d.divideScalar(length), length - 0.1, CG.World, hit)) return false;
+  const objects = ctx.world?.objects;
+  if (!objects?.comesApart || !buried(ctx, zero)) return true;
+  return !!ctx.physics.raycast(at, d, length - 0.1, CG.World, c => !objects.comesApart!(c));
+}
+
+/** Under a roof that comes apart. */
+export function buried(ctx: Ctx, zero: THREE.Vector3): boolean {
+  const objects = ctx.world?.objects;
+  return !!objects?.comesApart && !!ctx.physics.raycast(lift.copy(zero).setY(zero.y + 0.5), up, 90, CG.World, c => objects.comesApart!(c));
 }
 
 /** The pressure breaks the joints, leaving each piece on a separate ballistic path.

@@ -84,22 +84,25 @@ export const MATTOCK_SLICK = { draw: 0.72, ads: 0.68 } as const;
 /** The Harrow's AK5-style folding stock: lighter handling (faster draw & ADS) for a modest bump in visual kick/recoil. */
 export const HARROW_STOCK = { draw: 0.82, ads: 0.85, kick: 1.18, recoil: 1.12 } as const;
 /**
- * The Harrow's 9 mm conversion: the SMG's rate, a harder round than the SMG's (32 to 25), next to no kick, quicker to the
- * shoulder, and past 40 m it fades. Walls stop it. Reads as the SMG's round to a wound or a wall (`chamber`).
+ * The Harrow's 9 mm conversion: the SMG's rate and a touch more than its round (27 to 25; owner, 2026-12-27: "slightly more
+ * damaging than an SMG"), next to no kick, quicker to the shoulder, and past 40 m it fades. Walls stop it. Reads as the SMG's round to a wound or a wall (`chamber`).
  */
 export const HARROW_9MM = {
   chamber: '9mm', magSize: 30, maxReserve: 360, reloadTime: 1.2, drawTime: 0.18,
-  interval: 60 / 800, damage: 32, severMult: 1.2, force: 12, armour: 'light', penetration: 0,
+  interval: 60 / 800, damage: 27, severMult: 1, force: 6, armour: 'light', penetration: 0,
   falloff: { from: 40, to: 90, floor: 0.5 },
   muzzle: 'smg', tracer: 'bullet', casing: 'pistol',
   sounds: [{ id: 'smg_shot', pitch: 0.94, pitchJitter: 0.03 }],
   recoil: 0.75, kick: 0.0018, shake: 0.0048, fovPunch: 0.1, impactScale: 1,
   ads: { zoom: 0.4, time: 0.16 },
 } as const satisfies Partial<WeaponDef>;
-/** The Harrow's 5.56 conversion: 750 a minute, 44 a round, most of it out to 160 m, and still on through thin cover. */
+/**
+ * The Harrow's 5.56 conversion: the Gimlet's round and a touch more (42 to 40, at 750 a minute to 800; owner, 2026-12-27: "around
+ * the Gimlet, if not just a touch more"), most of it out to 160 m, on through the thinnest cover. Plates stop it as they stop the Gimlet's.
+ */
 export const HARROW_556 = {
   chamber: '556', magSize: 30, maxReserve: 360, reloadTime: 1.25, drawTime: 0.2,
-  interval: 60 / 750, damage: 44, severMult: 1.5, force: 17, armour: 'medium', penetration: 0.3,
+  interval: 60 / 750, damage: 42, severMult: 1.4, force: 17, armour: 'light', penetration: 0.15,
   falloff: { from: 75, to: 160, floor: 0.8 },
   muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
   sounds: [{ id: 'gimlet_shot', pitch: 0.95, pitchJitter: 0.03 }],
@@ -415,6 +418,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowGreen: { id: 'harrowGreen', weapon: 'harrow', name: 'Green polymer', slot: 'furniture', patch: {} },
   harrowBlack: { id: 'harrowBlack', weapon: 'harrow', name: 'Black polymer', slot: 'furniture', patch: {} },
   harrowPoly: { id: 'harrowPoly', weapon: 'harrow', name: 'Polymer stock', slot: 'stock', patch: {} },
+  // A black hollow stock hinged on its own end cap: the look only, as the polymer one.
+  harrowSkeleton: { id: 'harrowSkeleton', weapon: 'harrow', name: 'Skeleton stock', slot: 'stock', patch: {} },
   harrowBolt: {
     id: 'harrowBolt', weapon: 'harrow', name: 'Tuned bolt', slot: 'trigger', patch: {},
     adjust: d => ({ interval: d.interval / 1.15 }),
@@ -1229,7 +1234,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'furrowScope', 'furrowAp', 'furrowHp', 'furrowPlusP', 'furrowSawn', 'furrowLong', 'furrowBayonet',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong', 'gimletCarry', 'gimletHeatShield', 'gimletStock',
-  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowFlatTop', 'harrow9mm', 'harrow556', 'harrowForend', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowGreen', 'harrowBlack', 'harrowMag',
+  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowFlatTop', 'harrow9mm', 'harrow556', 'harrowForend', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowSkeleton', 'harrowGreen', 'harrowBlack', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',

@@ -22,10 +22,13 @@
 import type { StructuralClusterSpec } from '../../destruction';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
-import { machine, pipe, tank } from '../../kit/props';
+import { machine, pipe } from '../../kit/props';
 import type { MapSpec } from '../spec';
+import { crate, type Dye, dye, fuelDrum, hanging, levellable, part, put, sandbags, tin } from './craft';
 import { DESERT_PALETTE, SEWER_DROP_PIT, SEWER_EXIT_PIT } from './dunes';
+import { palm, tuft } from './flora';
 import { DESERT_Z, PUMP_YARD } from './plan';
+import { bank, boulder, wander } from './rock';
 
 const SEWER_Y = PUMP_YARD.sewerFloorY; // -5.5
 const SEWER_CEIL = -1.2; // vaulted dark ceiling underside (ground slab underside is -0.8)
@@ -50,8 +53,8 @@ function buildPumpControlShackCluster(): StructuralClusterSpec {
   const clearH = H - slabHalfY * 2; // 3.32
   const roofCy = H - slabHalfY; // 3.46 -> top surface exact y = 3.6!
   const wt = 0.22;
-  const concreteTint: [number, number, number] = [0.64, 0.56, 0.48];
-  const concreteDarkTint: [number, number, number] = [0.46, 0.42, 0.38];
+  const concreteTint: [number, number, number] = [0.95, 0.8, 0.62];
+  const concreteDarkTint: [number, number, number] = [0.74, 0.6, 0.46];
 
   // Exterior stair ascending south from (20, 0, -45.4) up to north roof edge (20, 3.6, -38.8)
   const stairRun = 6.6;
@@ -65,32 +68,33 @@ function buildPumpControlShackCluster(): StructuralClusterSpec {
     label: 'PUMP CONTROL STATION',
     value: 92_000,
     batched: true,
+    fracture: 'irregular',
     nodes: [
       // 4 Reinforced poured-concrete load-bearing corner columns
-      { id: 'col_sw', pos: [x - hw + 0.26, clearH / 2, z + hd - 0.26], half: [0.26, clearH / 2, 0.26], mat: 'concreteDark', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
-      { id: 'col_se', pos: [x + hw - 0.26, clearH / 2, z + hd - 0.26], half: [0.26, clearH / 2, 0.26], mat: 'concreteDark', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
-      { id: 'col_nw', pos: [x - hw + 0.26, clearH / 2, z - hd + 0.26], half: [0.26, clearH / 2, 0.26], mat: 'concreteDark', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
-      { id: 'col_ne', pos: [x + hw - 0.26, clearH / 2, z - hd + 0.26], half: [0.26, clearH / 2, 0.26], mat: 'concreteDark', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
+      { id: 'col_sw', pos: [x - hw + 0.26, clearH / 2, z + hd - 0.26], half: [0.26, clearH / 2, 0.26], mat: 'dryConcrete', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
+      { id: 'col_se', pos: [x + hw - 0.26, clearH / 2, z + hd - 0.26], half: [0.26, clearH / 2, 0.26], mat: 'dryConcrete', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
+      { id: 'col_nw', pos: [x - hw + 0.26, clearH / 2, z - hd + 0.26], half: [0.26, clearH / 2, 0.26], mat: 'dryConcrete', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
+      { id: 'col_ne', pos: [x + hw - 0.26, clearH / 2, z - hd + 0.26], half: [0.26, clearH / 2, 0.26], mat: 'dryConcrete', color: concreteDarkTint, hp: 460, tier: 2, anchored: true, kind: 'column', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', loadCapacity: 75_000, navBlock: true },
       // Solid poured-concrete north & east load-bearing walls
-      { id: 'wall_n', pos: [x, clearH / 2, z - hd + wt], half: [hw - 0.52, clearH / 2, wt], mat: 'concrete', color: concreteTint, hp: 380, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2], navBlock: true },
-      { id: 'wall_e', pos: [x + hw - wt, clearH / 2, z], half: [wt, clearH / 2, hd - 0.52], mat: 'concrete', color: concreteTint, hp: 380, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2], navBlock: true },
+      { id: 'wall_n', pos: [x, clearH / 2, z - hd + wt], half: [hw - 0.52, clearH / 2, wt], mat: 'dryConcrete', color: concreteTint, hp: 380, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2], navBlock: true },
+      { id: 'wall_e', pos: [x + hw - wt, clearH / 2, z], half: [wt, clearH / 2, hd - 0.52], mat: 'dryConcrete', color: concreteTint, hp: 380, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2], navBlock: true },
       // West yard entrance jambs flanking a wide open 2.4 m doorway (z = -37.2 .. -34.8 open!)
-      { id: 'wall_w_n', pos: [x - hw + wt, clearH / 2, z - 1.75], half: [wt, clearH / 2, 0.55], mat: 'concrete', color: concreteTint, hp: 340, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', navBlock: true },
-      { id: 'wall_w_s', pos: [x - hw + wt, clearH / 2, z + 1.75], half: [wt, clearH / 2, 0.55], mat: 'concrete', color: concreteTint, hp: 340, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', navBlock: true },
+      { id: 'wall_w_n', pos: [x - hw + wt, clearH / 2, z - 1.75], half: [wt, clearH / 2, 0.55], mat: 'dryConcrete', color: concreteTint, hp: 340, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', navBlock: true },
+      { id: 'wall_w_s', pos: [x - hw + wt, clearH / 2, z + 1.75], half: [wt, clearH / 2, 0.55], mat: 'dryConcrete', color: concreteTint, hp: 340, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', navBlock: true },
       // South observation window bay: concrete knee-wall sill + header + shatterable glass pane
-      { id: 'wall_s_sill', pos: [x, 0.52, z + hd - wt], half: [hw - 0.52, 0.52, wt], mat: 'concrete', color: concreteTint, hp: 280, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1], navBlock: true },
-      { id: 'wall_s_head', pos: [x, clearH - 0.34, z + hd - wt], half: [hw - 0.52, 0.34, wt], mat: 'concreteDark', color: concreteDarkTint, hp: 300, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing' },
+      { id: 'wall_s_sill', pos: [x, 0.52, z + hd - wt], half: [hw - 0.52, 0.52, wt], mat: 'dryConcrete', color: concreteTint, hp: 280, tier: 2, anchored: true, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1], navBlock: true },
+      { id: 'wall_s_head', pos: [x, clearH - 0.34, z + hd - wt], half: [hw - 0.52, 0.34, wt], mat: 'dryConcrete', color: concreteDarkTint, hp: 300, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing' },
       { id: 'glass_s', pos: [x, 1.84, z + hd - wt], half: [hw - 0.6, 0.78, 0.05], mat: 'glass', color: [0.48, 0.58, 0.64], hp: 18, tier: 0, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'glass', supportRole: 'infill' },
       // Interior drywall control-room partition (shreds cleanly with rifles/shotguns/breaches!)
       { id: 'drywall_mid', pos: [x + 0.5, clearH / 2, z + 1.1], half: [0.1, clearH / 2 - 0.04, 1.05], mat: 'plaster', color: [0.74, 0.70, 0.63], hp: 55, tier: 0, anchored: true, kind: 'wall', materialClass: 'wood', structuralMaterial: 'drywall', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 2], navBlock: true },
       // Walkable poured-concrete roof lookout deck (top exact y = 3.6, navWalkable: true)
-      { id: 'roof', pos: [x, roofCy, z], half: [hw + 0.2, slabHalfY, hd + 0.2], mat: 'concrete', color: [0.54, 0.49, 0.44], hp: 440, tier: 2, anchored: false, kind: 'slab', impactRadius: 8.5, materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2], navWalkable: true },
+      { id: 'roof', pos: [x, roofCy, z], half: [hw + 0.2, slabHalfY, hd + 0.2], mat: 'dryConcrete', color: [0.7, 0.6, 0.48], hp: 440, tier: 2, anchored: false, kind: 'slab', impactRadius: 8.5, materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2], navWalkable: true },
       // Low concrete rooftop firing parapets (north edge left open for stair landing!)
-      { id: 'para_w', pos: [x - hw, H + 0.5, z], half: [0.18, 0.5, hd], mat: 'concreteDark', color: concreteDarkTint, hp: 260, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1] },
-      { id: 'para_s', pos: [x, H + 0.5, z + hd], half: [hw, 0.5, 0.18], mat: 'concreteDark', color: concreteDarkTint, hp: 260, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1] },
-      { id: 'para_e', pos: [x + hw, H + 0.5, z], half: [0.18, 0.5, hd], mat: 'concreteDark', color: concreteDarkTint, hp: 260, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1] },
+      { id: 'para_w', pos: [x - hw, H + 0.5, z], half: [0.18, 0.5, hd], mat: 'dryConcrete', color: concreteDarkTint, hp: 260, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1] },
+      { id: 'para_s', pos: [x, H + 0.5, z + hd], half: [hw, 0.5, 0.18], mat: 'dryConcrete', color: concreteDarkTint, hp: 260, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1] },
+      { id: 'para_e', pos: [x + hw, H + 0.5, z], half: [0.18, 0.5, hd], mat: 'dryConcrete', color: concreteDarkTint, hp: 260, tier: 2, anchored: false, kind: 'wall', materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1] },
       // Exterior concrete access ramp climbing onto the y = 3.6 rooftop lookout from the north apron
-      { id: 'roof_stair', pos: [x, H / 2 - slabHalfY, z - hd - 0.2 - stairRun / 2], half: [stairLen / 2 + 0.15, 0.14, 1.0], mat: 'concreteDark', color: concreteDarkTint, hp: 380, tier: 2, anchored: true, kind: 'catwalk', yaw: Math.PI / 2, roll: -stairAngle, materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', navWalkable: true },
+      { id: 'roof_stair', pos: [x, H / 2 - slabHalfY, z - hd - 0.2 - stairRun / 2], half: [stairLen / 2 + 0.15, 0.14, 1.0], mat: 'dryConcrete', color: concreteDarkTint, hp: 380, tier: 2, anchored: true, kind: 'catwalk', yaw: Math.PI / 2, roll: -stairAngle, materialClass: 'concrete', structuralMaterial: 'concrete', supportRole: 'load_bearing', navWalkable: true },
       // Volatile red fuel drum tucked inside the east pump bay
       { id: 'pump_drum', pos: [x + 1.8, 0.56, z - 1.1], half: [0.42, 0.56, 0.42], mat: 'paintRed', color: 0xcc2820, hp: 38, tier: 0, anchored: true, kind: 'hazard', hazardRadius: 7.5, hazardDamage: 210, materialClass: 'metal', structuralMaterial: 'timber', supportRole: 'infill' },
     ],
@@ -126,17 +130,19 @@ function buildPumpCheckpointCluster(idx: number, x: number, z: number, yaw: numb
     ly,
     z - lx * s + lz * c,
   ];
+  const paint = dye(DESERT_PALETTE.tins[idx % 6]!);
   const nodes: StructuralClusterSpec['nodes'] = [
-    { id: 'bags_main', pos: pt(0, 0.62, 0), half: [2.2, 0.62, 0.42], mat: 'dirt', color: 0x9b8660, hp: 140, tier: 0, anchored: true, kind: 'wall', yaw, materialClass: 'stone', structuralMaterial: 'timber', supportRole: 'infill', navBlock: true },
-    { id: 'shield_side', pos: pt(-2.1, 0.85, -0.7), half: [0.32, 0.85, 0.85], mat: 'rust', color: 0x82543c, hp: 145, tier: 0, anchored: true, kind: 'wall', yaw, materialClass: 'metal', structuralMaterial: 'timber', supportRole: 'infill', navBlock: true },
-    ...(withDrum
-      ? [{ id: 'drum', pos: pt(1.9, 0.56, -0.45), half: [0.4, 0.56, 0.4] as readonly [number, number, number], mat: 'paintRed' as const, color: 0xcc2820, hp: 38, tier: 0 as const, anchored: true, kind: 'hazard' as const, yaw, hazardRadius: 7.5, hazardDamage: 200, materialClass: 'metal' as const, structuralMaterial: 'timber' as const, supportRole: 'infill' as const }]
-      : [{ id: 'crate_side', pos: pt(1.8, 0.54, -0.45), half: [0.55, 0.54, 0.55] as readonly [number, number, number], mat: 'plywood' as const, color: 0x8a6640, hp: 115, tier: 0 as const, anchored: true, kind: 'wall' as const, yaw, materialClass: 'wood' as const, structuralMaterial: 'timber' as const, supportRole: 'infill' as const, navBlock: true }]),
+    part('bags_main', 'wall', pt(0, 0.62, 0), [2.2, 0.62, 0.42], 'bags', [0.6, 0.47, 0.3], { hp: 140, anchored: true, yaw, supportRole: 'infill', navBlock: true }, g => sandbags(g, 2.2, 0.62, 0.42)),
+    part('shield_side', 'wall', pt(-2.1, 0.95, -0.7), [0.16, 0.95, 0.95], 'tin', paint, { hp: 145, anchored: true, yaw, supportRole: 'infill', navBlock: true }, g => { g.push(0, 0, 0, Math.PI / 2); tin(g, 0.95, 0.95, 0.12, paint, idx); g.pop(); }),
+    withDrum
+      ? part('drum', 'hazard', pt(1.9, 0.56, -0.45), [0.4, 0.56, 0.4], 'tin', [0.6, 0.06, 0.03], { hp: 38, anchored: true, yaw, hazardRadius: 7.5, hazardDamage: 200, fuelSpill: 2.4, supportRole: 'infill' }, g => fuelDrum(g, 0.38, 1.12))
+      : part('crate_side', 'wall', pt(1.8, 0.54, -0.45), [0.55, 0.54, 0.55], 'timber', DESERT_PALETTE.wood, { hp: 115, anchored: true, yaw, supportRole: 'infill', navBlock: true }, g => crate(g, 0.55, 0.54, 0.55, DESERT_PALETTE.wood, idx)),
   ];
   return {
     id: `pumpyard.checkpoint.${idx}`,
     tag: `pumpyard.checkpoint.${idx}`,
     kind: 'pumpCheckpoint',
+    fracture: 'irregular',
     label: 'PUMP YARD CHECKPOINT',
     value: 26_000,
     nodes,
@@ -166,6 +172,62 @@ function wallLadder(k: Kit, x: number, y0: number, y1: number, z: number, facing
   }
 }
 
+/** A riveted water cistern: sun-faded paint, rust weeping from every seam, a hooped roof, a gauge, and green where it leaks. */
+function cistern(k: Kit, x: number, z: number, r: number, h: number): void {
+  const g = k.geo, seg = 28, at = wander(Math.round(x + z)), paint: Dye = z > -30 ? [0.5, 0.66, 0.6] : [0.78, 0.6, 0.38];
+  g.use('dryConcrete').tint(0.84, 0.72, 0.56).lathe([r + 0.5, 0, r + 0.5, 0.5, r + 0.1, 0.62], x, 0, z, seg);
+  // Courses of plate, each its own shade, with streaks run down from the seam above.
+  const courses = 5;
+  for (let j = 0; j < courses; j++) {
+    const y0 = 0.5 + ((h - 0.5) * j) / courses, y1 = 0.5 + ((h - 0.5) * (j + 1)) / courses;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, v = 0.78 + 0.16 * at(i * 0.9 + j * 7), old = at(i * 1.3 + j * 3.1) > 0.35 || j === 0;
+      g.use(old ? 'rust' : 'paintWhite');
+      if (old) g.tint(v * 0.95, v * 0.78, v * 0.66); else g.tint(paint[0] * v, paint[1] * v, paint[2] * v);
+      g.quad(x + Math.cos(a1) * r, y0, z + Math.sin(a1) * r, x + Math.cos(a0) * r, y0, z + Math.sin(a0) * r, x + Math.cos(a0) * r, y1, z + Math.sin(a0) * r, x + Math.cos(a1) * r, y1, z + Math.sin(a1) * r);
+    }
+    g.use('rust').tint(0.62, 0.5, 0.42).lathe([r, y1 - 0.1, r + 0.07, y1 - 0.07, r + 0.07, y1 + 0.07, r, y1 + 0.1], x, 0, z, seg);
+  }
+  g.use('rust').tint(0.72, 0.6, 0.5).lathe([r + 0.16, h - 0.05, r + 0.16, h + 0.1, r * 0.55, h + r * 0.2, 0.7, h + r * 0.27, 0.7, h + r * 0.27 + 0.4, 0.001, h + r * 0.27 + 0.42], x, 0, z, seg);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    k.beam(x + Math.cos(a) * (r + 0.1), h + 0.12, z + Math.sin(a) * (r + 0.1), x + Math.cos(a) * 0.8, h + r * 0.28, z + Math.sin(a) * 0.8, 0.05, 0.05, 'steelDark');
+  }
+  // Ladder and gauge on the side that faces the yard.
+  const s = x < 0 ? 1 : -1, lx = x + s * (r + 0.14);
+  g.use('steelDark').tint(0.8);
+  for (const d of [-0.24, 0.24]) g.cyl(lx, 0.4, z + d, lx, h + 0.7, z + d, 0.03, 0.03, 5);
+  for (let y = 0.7; y < h + 0.6; y += 0.36) g.box(lx, y, z, 0.02, 0.018, 0.24);
+  g.use('plaster').tint(0.9, 0.86, 0.72).box(x + s * (r + 0.03), h * 0.52, z + 1.5, 0.05, h * 0.34, 0.16);
+  g.tint(0.7, 0.1, 0.07).box(x + s * (r + 0.09), h * 0.3, z + 1.5, 0.02, h * 0.11, 0.07);
+  g.tint(1);
+  k.collidePrism(x, z, 0, h + 0.1, r + 0.08, 16, 'metal');
+  for (let i = 0; i < 6; i++) { const a = at(i * 5.1) * 3.1; tuft(k, x + Math.cos(a) * (r + 0.7), z + Math.sin(a) * (r + 0.7), 0.5 + 0.3 * at(i), i + Math.round(h), 0, 0.9); }
+}
+
+/** A nodding pump, stopped at the top of its stroke. */
+function pumpJack(k: Kit, x: number, z: number, yaw: number, tilt: number): void {
+  const g = k.geo;
+  k.push(x, 0, z, yaw);
+  g.use('dryConcrete').tint(0.85, 0.72, 0.56).bevel(0, 0.14, 0, 3.1, 0.14, 0.95, 0.05);
+  g.use('rust').tint(0.9, 0.72, 0.6);
+  for (const s of [-1, 1]) { k.beam(-0.9, 0.25, s * 0.75, 0.1, 3.3, s * 0.12, 0.1, 0.1, 'rust'); k.beam(1.1, 0.25, s * 0.75, 0.1, 3.3, s * 0.12, 0.1, 0.1, 'rust'); }
+  k.push(0.1, 3.4, 0, 0, tilt);
+  g.use('paintYellow').tint(0.7, 0.56, 0.42).bevel(0.1, 0, 0, 2.7, 0.22, 0.17, 0.05);
+  g.use('rust').tint(0.8).lathe([0.001, -0.2, 0.3, -0.2, 0.3, 0.2, 0.001, 0.2], 0, 0, 0, 10);
+  g.use('paintYellow').tint(0.66, 0.5, 0.36);
+  for (let i = -3; i <= 3; i++) g.bevel(2.75 + 0.16 * (9 - i * i) / 9, i * 0.22, 0, 0.16, 0.13, 0.2, 0.03);
+  g.use('steelDark').tint(0.7).bevel(-2.3, -0.35, 0, 0.5, 0.42, 0.34, 0.08);
+  k.pop();
+  g.use('steelDark').tint(0.8).cyl(3.02, 0.2, 0, 3.02, 3.1 + tilt * 2.7, 0, 0.035, 0.035, 6);
+  g.use('rust').tint(0.85).cyl(3.02, 0, 0, 3.02, 0.9, 0, 0.2, 0.17, 10);
+  g.use('panel').tint(0.62, 0.56, 0.42).bevel(-2.2, 0.75, 0, 0.7, 0.5, 0.55, 0.06);
+  g.use('steelDark').cyl(-1.3, 1, -0.5, -1.3, 1, -0.38, 0.62, 0.62, 14);
+  g.tint(1);
+  k.collide(0, 1.2, 0, 2.9, 1.2, 0.9, 'metal');
+  k.pop();
+}
+
 /** Builds the surface Industrial Pump Yard: 4 giant cistern tanks, overhead pipes, tower pad & north dividing arch wall. */
 function buildSurfacePumpYard(k: Kit, spec: MapSpec): void {
   const g = k.geo;
@@ -178,7 +240,7 @@ function buildSurfacePumpYard(k: Kit, spec: MapSpec): void {
     [32, -44, 5.0, 10.5],
   ];
   for (const [cx, cz, r, h] of cisterns) {
-    tank(k, cx, cz, 0, r, h, 'panel', { ladder: true, bands: 3, seg: 16 });
+    cistern(k, cx, cz, r, h);
     spec.plan?.blocks.push({ x0: cx - r, z0: cz - r, x1: cx + r, z1: cz + r });
   }
 
@@ -216,30 +278,30 @@ function buildSurfacePumpYard(k: Kit, spec: MapSpec): void {
   // 4. North Dividing Wall at z = -56 with Central Street Arch (x = -8..+8, h = 6.2 m — OPEN for nav, blocked by fallen tower!)
   //    and Eastern Convoy Bypass Road Gateway (x = +41..+62 — open canyon exit so exfil technicals never clip concrete).
   k.wall(-76, WALL_NORTH_Z, -8, WALL_NORTH_Z, 0, 7.6, {
-    mat: 'concrete',
-    backing: 'concreteDark',
+    mat: 'dryConcrete',
+    backing: 'dryConcrete',
     thick: 1.6,
     bay: 10,
     back: true,
     pilasters: true,
   });
   k.wall(8, WALL_NORTH_Z, 41, WALL_NORTH_Z, 0, 7.6, {
-    mat: 'concrete',
-    backing: 'concreteDark',
+    mat: 'dryConcrete',
+    backing: 'dryConcrete',
     thick: 1.6,
     bay: 10,
     back: true,
     pilasters: true,
   });
   k.wall(62, WALL_NORTH_Z, 76, WALL_NORTH_Z, 0, 7.6, {
-    mat: 'concrete',
-    backing: 'concreteDark',
+    mat: 'dryConcrete',
+    backing: 'dryConcrete',
     thick: 1.6,
     bay: 7,
     back: true,
     pilasters: true,
   });
-  k.block('concreteDark', -8.6, 6.2, WALL_NORTH_Z - 1.0, 8.6, 8.0, WALL_NORTH_Z + 1.0, 0.12);
+  k.block('dryConcrete', -8.6, 6.2, WALL_NORTH_Z - 1.0, 8.6, 8.0, WALL_NORTH_Z + 1.0, 0.12);
   g.use('hazard').box(0, 6.42, WALL_NORTH_Z + 1.04, 7.8, 0.22, 0.02, FACE.pz);
   g.use('hazard').box(0, 6.42, WALL_NORTH_Z - 1.04, 7.8, 0.22, 0.02, FACE.nz);
   for (const side of [-1, 1] as const) {
@@ -272,6 +334,23 @@ function buildSurfacePumpYard(k: Kit, spec: MapSpec): void {
 
   // Single isolated explosive drum near south-east yard flank
   spec.barrels(14, 0, -24, 1);
+
+  // Pump jacks, and what the leaks grow.
+  pumpJack(k, -21, -33.5, 1.35, 0.3);
+  pumpJack(k, 25.4, -28.6, -1.75, -0.24);
+  for (const [x, z, h] of [[-27.6, -28.6, 7.4], [-29, -36.6, 6], [25.6, -51.6, 6.8], [40.6, -33, 7.8], [-42.6, -33.4, 7], [-22.8, -52.6, 5.4]] as const) {
+    palm(k, x, z, h, Math.round(x * 3 + z), 0);
+    for (let i = 0; i < 4; i++) tuft(k, x + Math.cos(i * 1.7) * 1.1, z + Math.sin(i * 1.7) * 1.1, 0.6, i + Math.round(x), 0, 0.9);
+  }
+  for (const [x, z] of [[-28.4, -26], [27, -40.4]] as const) {
+    k.geo.use('steelDark').tint(0.16, 0.2, 0.2).cyl(x, 0.02, z, x, 0.034, z, 1.9, 1.9, 20, false, true);
+    k.geo.use('sand').tint(0.42, 0.3, 0.2).cyl(x, 0.012, z, x, 0.028, z, 2.6, 2.6, 20, false, true);
+  }
+  for (const [i, x] of [-66, -52, -38, -24, 16, 30].entries()) {
+    put(k.geo, 'plaster', x, 4.6, WALL_NORTH_Z + 1.04, 0, g => hanging(g, 0.9, 1.7, DESERT_PALETTE.dyes[i % 3]!, DESERT_PALETTE.dyes[3]!, i));
+    bank(k, x + 5, WALL_NORTH_Z + 0.8, 0, 1, 4.6, 2.2, 0.8);
+  }
+  for (const [x, z, r] of [[-46, -18, 1.4], [44, -52, 1.7], [-47.5, -26, 0.9], [45.5, -20, 1.2]] as const) boulder(k, x, z, r, 500 + Math.round(x), { y: 0 });
 
   // Industrial overhead floodlight masts illuminating the Pump Yard (3 baked lights)
   k.mast(-24, -16, 0, 9.5, -0.5, 'orange', 52, 28);
@@ -455,6 +534,6 @@ function buildDarkStormSewer(k: Kit, spec: MapSpec): void {
 }
 
 export function authorDesertPumpYard(k: Kit, spec: MapSpec): void {
-  buildSurfacePumpYard(k, spec);
+  levellable(k, spec, () => buildSurfacePumpYard(k, spec));
   buildDarkStormSewer(k, spec);
 }

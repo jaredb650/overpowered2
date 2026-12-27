@@ -35,6 +35,7 @@ import {
   MAX_DYNAMIC_BODIES,
   MAX_SPLINTERS,
   NUKE_SWEEP_SPEED,
+  WRECK_REST_SECONDS,
   type StructuralClusterSpec,
 } from './destruction';
 import { canDamageMaterial, canVehicleRamMaterial } from './destructionMaterials';
@@ -1036,6 +1037,68 @@ describe('timber combustion, upward spread, and burn-through collapse', () => {
     manager.extinguishRadius(V(20, 1.2, 0), 5.0);
     for (let i = 0; i < 120; i++) manager.update(0.1);
     expect(post.state).toBe('intact');
+    manager.clear();
+  });
+});
+
+describe('broken pieces drawn together', () => {
+  const wrecked = () => {
+    const env = makeEnv();
+    const cluster = env.manager.addCluster(buildShantyHouseCluster(V(0, 0, 0), { w: 8, d: 8 }));
+    env.manager.flushBatches();
+    for (const at of [V(0, 1.5, 0), V(2, 1.5, 2), V(-2, 1.5, -2)]) env.manager.blast(at, 5, 900, 'satchel');
+    stepPhysics(env.manager, 60 * 14);
+    return { ...env, cluster };
+  };
+  const drawn = (manager: DestructionManager, mesh: THREE.Mesh) =>
+    mesh.parent === manager.root || manager.root.children.some(o => o.name.startsWith('wreck-batch'));
+
+  it('merges what has settled, and a second blast throws the pieces again from where they lay', () => {
+    const { manager, cluster } = wrecked();
+    const settled = cluster.nodes.filter(n => n.state === 'settled');
+    expect(settled.length).toBeGreaterThan(4);
+    const { loose, merged, pages } = manager.wreckStats;
+    expect(loose).toBe(0);
+    expect(merged).toBeGreaterThan(4);
+    expect(pages).toBeLessThan(merged);
+    // Nothing on its own is left beside the page that draws it.
+    for (const n of settled) {
+      expect(n.mesh!.parent).toBeNull();
+      expect(n.mesh!.visible).toBe(true);
+      expect(drawn(manager, n.mesh!)).toBe(true);
+    }
+
+    const at = settled[0]!.mesh!.position.clone();
+    manager.nukeSweep(V(at.x + 3, 0, at.z), 60, { liftWreckage: true, speed: 115 });
+    stepPhysics(manager, 20);
+    expect(settled.every(n => n.state !== 'settled')).toBe(true);
+    for (const n of settled) if (n.state === 'falling') expect(n.mesh!.parent).toBe(manager.root);
+    manager.clear();
+    expect(manager.wreckStats).toEqual({ loose: 0, merged: 0, pages: 0 });
+    expect(manager.root.children.filter(o => o !== manager.splinters.root)).toHaveLength(0);
+  });
+
+  it('draws a cracked wall panel on its own while it is being shot, and with the rest once it is left alone', () => {
+    const { manager } = makeEnv();
+    const cluster = manager.addCluster({
+      id: 'panel', kind: 'wall', nodes: Array.from({ length: 10 }, (_, i) => ({
+        id: `w${i}`, pos: [i * 2, 1, 40] as const, half: [0.9, 1, 0.2] as const, mat: 'concrete' as const, hp: 1000, tier: 1 as const,
+        anchored: true, kind: 'wall' as const,
+      })),
+    });
+    manager.flushBatches();
+    for (const n of cluster.nodes) manager.damageCollider(n.staticCollider!, 300, 'rocket', n.basePos.clone());
+    const live = cluster.nodes.filter(n => n.state === 'intact' && !n.batched);
+    expect(live.length).toBeGreaterThan(7);
+    expect(live.every(n => n.mesh!.parent === manager.root)).toBe(true);
+
+    stepPhysics(manager, Math.ceil(60 * (WRECK_REST_SECONDS + 4)));
+    expect(live.every(n => n.mesh!.parent === null)).toBe(true);
+
+    const hit = live[0]!;
+    manager.damageCollider(hit.staticCollider!, 50, 'rocket', hit.basePos.clone());
+    expect(hit.mesh!.parent).toBe(manager.root);
+    expect(live.slice(1).every(n => n.mesh!.parent === null)).toBe(true);
     manager.clear();
   });
 });

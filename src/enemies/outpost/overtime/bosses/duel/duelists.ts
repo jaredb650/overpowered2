@@ -18,6 +18,7 @@ import { BLADE_SLOTS, bladeSlots, type BladeSlot } from '../../../../../characte
 import { BLADE_PAINT, bladeLook, swordMesh, type BladeLook } from '../../../../../characters/blade/kit';
 import { SWORDS } from '../../../../../characters/blade/swords';
 import { BladeTrail } from '../../../../../characters/blade/trail';
+import { BladeWarn, GLINT, tellColor } from '../../../../../characters/blade/warn';
 import type { HumanoidAnimator } from '../../../../../characters/animation/HumanoidAnimator';
 import { CG, type Ctx, type DamageInfo, type PlayerSystem, type RayHit } from '../../../../../core/contracts';
 import type { BossSegmentState } from '../../../../../core/gameplay';
@@ -30,11 +31,12 @@ import type { Outpost } from '../../../index';
 import { Route, RouteFinder, type NavGrid } from '../../../routes';
 import type { OvertimeHooks } from '../../loop';
 import { swapEnemyArchetype } from '../../models';
+import { Climb } from '../../climb';
 import type { OvertimeRound } from '../../plan';
 import { Fencer, SPECIAL, type Line, type Orders, type Sense, type Swing } from './brain';
 import { clipFor, FOOTING, swordOpts } from './clips';
 import {
-  blowOf, BLOWS, BODY, CHARGE, DRAG, DRAW, DUELISTS, HOP, LEAP, QUAKE, SHEETS, WAVE, type BlowId, type DuelistId, type Strike,
+  blowOf, BLOWS, BODY, CHARGE, DRAG, DRAW, DUELISTS, GUARD, HOP, LEAD, LEAP, QUAKE, SHEETS, WAVE, type BlowId, type DuelistId, type Strike,
 } from './numbers';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -79,10 +81,16 @@ const LINES: Readonly<Record<DuelistId, Readonly<Record<Line, readonly string[]>
     kill: ['Vacancy filled.'],
   },
 };
-export const TRAIL: Readonly<Record<DuelistId, { cold: number; hot: number; glint: number; gain: number; hotGain: number }>> = {
-  retainer: { cold: 0xb9c4d6, hot: 0xff2a22, glint: 0xdfe9ff, gain: 0.75, hotGain: 1.4 },
-  incumbent: { cold: 0x9fd0ff, hot: 0x9fd0ff, glint: 0xaadcff, gain: 0.6, hotGain: 1 },
+/**
+ * The ribbon of a blade that is not coming at anybody: dim, dark steel, or the dull red and blue of a second wind. A blow's own is
+ * the colour of its warning (`tellColor`) and far brighter, so whatever is bright is dangerous.
+ */
+export const TRAIL: Readonly<Record<DuelistId, { cold: number; hot: number; gain: number; hotGain: number }>> = {
+  retainer: { cold: 0x33507c, hot: 0xb3120c, gain: 0.45, hotGain: 0.5 },
+  incumbent: { cold: 0x2f6fc0, hot: 0x2f6fc0, gain: 0.35, hotGain: 0.6 },
 };
+/** How bright the ribbon of a blow is. */
+export const TELL_GAIN = 1.5;
 /** Where along the blade its ribbon runs, metres from the hilt. */
 export const trailSpan = (id: DuelistId): readonly [number, number] => {
   const { tip } = SWORDS[BODY[id]];
@@ -173,6 +181,7 @@ interface Flying {
 export class Duel implements Orders, BossController, Bladework {
   readonly fencer: Fencer;
   readonly trail: BladeTrail;
+  readonly warn: BladeWarn;
   phase = 0;
   readonly deathSeconds = 0.05;
   readonly blastThrough: number;
@@ -198,6 +207,8 @@ export class Duel implements Orders, BossController, Bladework {
   private flickAt = -9;
   private stuckFor = 0;
   private readonly way = new Route();
+  /** The Office's stairs, when the player is on another floor and out of sight. */
+  private readonly climb = new Climb(() => this.m.routes());
   private readonly waypoint = new THREE.Vector3();
   private readonly goal = new THREE.Vector3();
   private readonly planned = new THREE.Vector3(1e6, 0, 0);
@@ -210,6 +221,10 @@ export class Duel implements Orders, BossController, Bladework {
   private readonly jammed = new THREE.Vector3(1e6, 0, 0);
   private hops = 0;
   private bootAt = 0;
+  /** The charge has been shown to whoever it is coming at. */
+  private rushTold = false;
+  /** A blow already on this machine's player, held back the moment in which a late press still turns it. */
+  private owed: { p: PlayerSystem; blow: BlowId; left: number } | null = null;
   dead = false;
   /** In an execution's hands. */
   held = false;
@@ -219,6 +234,7 @@ export class Duel implements Orders, BossController, Bladework {
     this.fencer = new Fencer(id, this, roll);
     this.trail = new BladeTrail(TRAIL[id].cold);
     this.trail.gain = TRAIL[id].gain;
+    this.warn = new BladeWarn(look.sword, SWORDS[look.id].tip);
     this.blastThrough = SHEETS[id].shaken[0];
     this.target = m.ctx.player;
     this.point.position.set(0, SWORDS[look.id].tip * 0.96, 0);
@@ -248,6 +264,7 @@ export class Duel implements Orders, BossController, Bladework {
     this.clipT += dt;
     e.stagger = 0;
     e.poise = 0;
+    if (this.owed) this.settle(dt);
     this.see(e, w);
     // In the air on his way over something he decides nothing; in a leap at somebody the blow is part of it.
     if (f.act === 'leap' && e.airborne) {
@@ -329,6 +346,9 @@ export class Duel implements Orders, BossController, Bladework {
       return;
     }
     const { walk } = f;
+    if (walk.run && (!s.sees || this.climb.on)) {
+      if (this.climb.lead(e, w, sheet.pace.run)) return;
+    } else this.climb.stop(e);
     if (walk.run && (!s.sees || !s.open || s.dist > 11)) {
       e.weave = 0;
       const planned = this.route(e, w);
@@ -479,6 +499,8 @@ export class Duel implements Orders, BossController, Bladework {
     this.clip = clip;
     this.clipT = 0;
     this.clipN++;
+    // The dash out of the sheath and the charge are the blow their warning was for. Anything else is something new.
+    if (clip !== 'iai') this.calm();
     this.anim.playMove(k, { mix: o.mix ?? 0.09, mirror: o.mirror, target: this.m.eye, sword: swordOpts(this.look) });
     const a = this.fencer.data;
     if (clip === 'charge') this.sound('juggernaut_step', 0.9, 0.8);
@@ -509,14 +531,38 @@ export class Duel implements Orders, BossController, Bladework {
     this.stance = this.clip = want;
     this.clipT = 0;
     this.clipN++;
+    this.calm();
     this.anim.playMove(k, { mix: 0.2, target: this.m.eye, sword: swordOpts(this.look) });
   }
 
   tell(crush: boolean): void {
-    const { w } = this.m;
-    // Red: no guard will hold this one. Turn it, or be somewhere else.
-    w.telegraphs.glint(this.tip(_at), crush ? 0xff2018 : TRAIL[this.id].glint, crush ? 0.62 : 0.24, crush ? 0.3 : 0.2, this.point);
-    this.sound(crush ? 'katana_heavy_ready' : 'sword_deflect', crush ? 0.85 : 0.2, crush ? (this.id === 'retainer' ? 0.8 : 0.6) : 1.7);
+    // Amber: turn it or hold it. Red: no guard will hold this one, so turn it or be somewhere else. `LEAD` seconds, always.
+    this.m.w.telegraphs.glint(this.tip(_at), GLINT[crush ? 'crush' : 'hold'], crush ? 0.6 : 0.5, LEAD, this.point);
+    this.m.note(crush ? 'warnCrush' : 'warn', this, 0, _at);
+    warnFx(this.m.ctx, _at, crush, this.e.center);
+    this.warn.start(crush, LEAD);
+    this.trail.setColor(tellColor(crush), TELL_GAIN);
+    this.sound(crush ? 'katana_heavy_ready' : 'sword_deflect', crush ? 0.95 : 0.6, crush ? (this.id === 'retainer' ? 0.8 : 0.6) : 1.7);
+  }
+
+  /** Nothing is on its way: the blade goes dark. */
+  private calm(): void {
+    this.warn.off();
+    const T = TRAIL[this.id];
+    this.trail.setColor(this.hot ? T.hot : T.cold, this.hot ? T.hotGain : T.gain);
+  }
+
+  /** The blow that was held back: turned after all, dodged after all, or it lands. */
+  private settle(dt: number): void {
+    const o = this.owed!;
+    o.left -= dt;
+    if (o.left > 0 && !this.m.turning()) return;
+    this.owed = null;
+    if (!o.p.alive) return;
+    if (o.p.state === 'dash') {
+      this.fencer.met('miss', BLOWS[o.blow]);
+      this.m.stats.dodged++;
+    } else this.deliver(o.p, o.blow, this.e.position);
   }
 
   strike(s: Strike): void {
@@ -541,6 +587,11 @@ export class Duel implements Orders, BossController, Bladework {
         if (this.m.ray(_at, _dir.subVectors(_to, _at).normalize(), d + 0.2)) this.wreck(this.id === 'retainer' ? 160 : 400);
         continue;
       }
+      if (this.m.waits(p)) {
+        // A thumb a breath behind the steel is a parry too: the blow waits that long to find out.
+        this.owed = { p, blow: s.blow, left: GUARD.late };
+        continue;
+      }
       this.deliver(p, s.blow, e.position);
       if (this.fencer.state === 'dead' || this.dead) return;
     }
@@ -563,7 +614,17 @@ export class Duel implements Orders, BossController, Bladework {
       if (!p.alive) this.said('kill');
     }
     this.fencer.met(met, blow);
+    if (met === 'parry') this.beaten(true);
     return met;
+  }
+
+  /** His blade has been thrown back at him, and he goes back with it. `here`: by the player at this machine. */
+  beaten(here: boolean): void {
+    const { e, m } = this;
+    this.warn.off();
+    this.owed = null;
+    if (here) m.breath();
+    if (this.fencer.state === 'reel' && !e.airborne) this.shove(e, m.w, this.id === 'retainer' ? -3 : -2.4, 0, this.lastDt);
   }
 
   launch(what: 'wave' | 'drag' | 'quake'): void {
@@ -804,6 +865,11 @@ export class Duel implements Orders, BossController, Bladework {
     if (f.t < dt * 1.5) {
       this.rushed.clear();
       this.blockedFor = 0;
+      this.rushTold = false;
+    }
+    if (!this.rushTold && this.sense.dist - 1.9 <= CHARGE.speed * LEAD) {
+      this.rushTold = true;
+      this.tell(true);
     }
     const k = clamp(f.t / 0.22, 0.35, 1);
     e.push.set(fx, 0, fz).multiplyScalar(CHARGE.speed * k * Math.exp(7 * dt));
@@ -978,7 +1044,8 @@ export class Duel implements Orders, BossController, Bladework {
     e.isBoss = false;
     e.blade = null;
     e.damageFilter = null;
-    this.dashing = null;
+    this.dashing = this.owed = null;
+    this.warn.off();
     this.trail.clear();
     e.bossSegments = undefined;
     this.anim.endMove(0.08);
@@ -995,6 +1062,8 @@ export class Duel implements Orders, BossController, Bladework {
     const { e } = this;
     e.boss = null;
     e.isBoss = false;
+    this.owed = null;
+    this.warn.off();
     this.trail.clear();
     this.anim.endMove(0.06);
     this.m.dropSword(this);
@@ -1019,7 +1088,7 @@ export class Duel implements Orders, BossController, Bladework {
   kindled(): void {
     this.hot = this.look.hot.visible = true;
     this.phase = 1;
-    this.trail.setColor(TRAIL[this.id].hot, TRAIL[this.id].hotGain);
+    this.calm();
     const { fx, render } = this.m.ctx;
     fx.ring(this.e.center, UP, TRAIL[this.id].hot, 3.2);
     render.lights?.flash?.(this.e.center, TRAIL[this.id].hot, 12, 9, 0.4);
@@ -1068,6 +1137,7 @@ export class Duel implements Orders, BossController, Bladework {
 
   gone(): void {
     this.trail.dispose();
+    this.warn.dispose();
     this.point.removeFromParent();
   }
 
@@ -1075,7 +1145,26 @@ export class Duel implements Orders, BossController, Bladework {
     if (this.dead || this.held || !this.e.alive) return this.trail.clear();
     const [from, to] = trailSpan(this.id);
     this.trail.update(this.look.sword, from, to, dt);
+    this.warn.update(dt);
   }
+}
+
+/** Cosine of how far off his chest, on the screen, the flash may be. */
+const NEAR_HIM = Math.cos(0.3);
+/**
+ * The flash that starts a warning, on any screen. It is at the point of the sword, unless that is down by the floor or out past the
+ * edge of the view, as it is in a clinch: then as far along the way from his chest to it as a player looking at him cannot miss, and
+ * in front of him, never in him. As big on the screen from any distance.
+ */
+export function warnFx(ctx: Ctx, at: THREE.Vector3, crush: boolean, chest: THREE.Vector3): void {
+  const eye = ctx.render.camera.position;
+  const him = _dir.subVectors(chest, eye).normalize();
+  for (let i = 0; i < 6 && _n.subVectors(at, eye).normalize().dot(him) < NEAR_HIM; i++) at.lerp(chest, 0.3);
+  _n.subVectors(eye, at);
+  const far = _n.length();
+  const near = Math.min(1.2, far * 0.6);
+  at.addScaledVector(_n, near / Math.max(far, 0.01));
+  ctx.fx.star?.(at, clamp((far - near) * 0.55, 0.35, 3.2) * (crush ? 1.2 : 1), 0.13, tellColor(crush), 2);
 }
 
 /** What the co-op host's side of the wire does for a duel. */
@@ -1091,7 +1180,7 @@ export const liveDuels: { m: DuelistManager | null } = { m: null };
 export interface DuelStats { hit: number; block: number; broken: number; parry: number; dodged: number; cut: number; turned: number }
 
 /** What a teammate's screen is told of besides the pose (net/world/overtimeBosses.ts). */
-export type DuelNote = 'crash' | 'cut' | 'block' | 'parry' | 'turn' | 'kindle' | 'broken' | 'open';
+export type DuelNote = 'crash' | 'cut' | 'block' | 'parry' | 'turn' | 'kindle' | 'broken' | 'open' | 'warn' | 'warnCrush';
 
 export class DuelistManager {
   readonly duels: Duel[] = [];
@@ -1238,7 +1327,34 @@ export class DuelistManager {
   answered(blow: BlowId, met: 'parry' | 'block' | 'broken' | 'hit'): void {
     this.stats[met]++;
     const id: DuelistId = blow.startsWith('duel_retainer') ? 'retainer' : 'incumbent';
-    this.duels.find(d => d.id === id && d.e.alive && !d.dead)?.fencer.met(met, BLOWS[blow]);
+    const d = this.duels.find(o => o.id === id && o.e.alive && !o.dead);
+    d?.fencer.met(met, BLOWS[blow]);
+    if (met === 'parry') d?.beaten(false);
+  }
+
+  /** The player at this machine has just pressed: a blow landing on them now is turned. */
+  turning(): boolean {
+    return this.ctx.weapons?.turning ?? false;
+  }
+
+  /** Is it worth holding a blow back for a late press? Not with a guard already up, nor for anyone hammering the button. */
+  waits(p: PlayerSystem): boolean {
+    const w = this.ctx.weapons;
+    return p === this.me && !w?.turning && !w?.guarding && (w?.turnsLate ?? false);
+  }
+
+  /** A breath of slow motion for a parry, so that the opening is seen before it has to be used. Alone only, as `fell`. */
+  breath(): void {
+    if (this.ctx.coop?.world || this.ctx.time.scaleLock || this.slowLeft > 0) return;
+    this.slow('duelParry', 0.3, 0.34, 0.25);
+  }
+
+  private slowing = '';
+  private slow(id: string, scale: number, seconds: number, out: number): void {
+    if (this.slowing && this.slowing !== id) this.ctx.time.popScale(this.slowing);
+    this.slowing = id;
+    this.slowLeft = seconds;
+    this.ctx.time.pushScale(id, scale, 0.03, out);
   }
 
   /** The round or the swing was fired by the player at this machine. */
@@ -1282,10 +1398,7 @@ export class DuelistManager {
     const { ctx } = this;
     ctx.audio.play('boss_death', { position: d.e.center, volume: 0.7 });
     // A breath of slow motion for the last cut. In co-op the slow motion is the team's and is not started here.
-    if (!ctx.coop?.world && !ctx.time.scaleLock) {
-      ctx.time.pushScale('duelFell', 0.35, 0.03, 0.4);
-      this.slowLeft = 0.55;
-    }
+    if (!ctx.coop?.world && !ctx.time.scaleLock) this.slow('duelFell', 0.35, 0.55, 0.4);
     for (let i = this.flying.length - 1; i >= 0; i--) if (this.flying[i]!.owner === d) this.flying.splice(i, 1);
   }
 
@@ -1293,7 +1406,7 @@ export class DuelistManager {
 
   update(dt: number): void {
     const { ctx } = this;
-    if (this.slowLeft > 0 && (this.slowLeft -= ctx.time.realDt) <= 0) ctx.time.popScale('duelFell');
+    if (this.slowLeft > 0 && (this.slowLeft -= ctx.time.realDt) <= 0) ctx.time.popScale(this.slowing);
     if (!this.duels.length && !this.pending.length && !this.flying.length) {
       duelHush.who.clear();
       return this.falling(dt);
@@ -1460,7 +1573,7 @@ export class DuelistManager {
     this.pending = [];
     this.roundOn = false;
     duelHush.who.clear();
-    if (this.slowLeft > 0) this.ctx.time.popScale('duelFell');
+    if (this.slowLeft > 0) this.ctx.time.popScale(this.slowing);
     this.slowLeft = 0;
   }
 

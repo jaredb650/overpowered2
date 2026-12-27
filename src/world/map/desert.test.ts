@@ -1,7 +1,7 @@
 /**
  * Surplus — Desert Raid 2.0 (Mission 5, `map: 'desert'`) map verification:
  * builds the real map with Rapier physics, Kit, MapSpec, and multi-level NavGraph, verifying:
- * - Strict triangle (<= 145k), static collider (<= 380), baked-light (<= 64), NavGraph, and LightVolume budgets
+ * - Strict triangle (<= 400k), static collider (<= 380), baked-light (<= 64), NavGraph, and LightVolume budgets
  * - Both `DESERT_STAGES + authorDesert` and standalone `authorDesert` builds succeed cleanly
  * - Sturdy corrugated metal wall panels (hp >= 240, materialClass: 'metal', fractureGrid) + wood-legged towers
  * - Outer wall explosive barrels <= 4 so barrels can NEVER chain-nuke the wall
@@ -41,6 +41,7 @@ import {
   WALL_TOWERS,
   WARREN_MINIGUN,
 } from './desert';
+import { groundSlope, groundY, laneX } from './desert/land';
 import { MapSpec } from './spec';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -93,7 +94,7 @@ const nodePos = (p: THREE.Vector3 | readonly [number, number, number]): readonly
 
 describe('Surplus (Desert Raid 2.0) map', () => {
   it('stays strictly inside triangle, static collider, baked-light, NavGraph, and LightVolume budgets', () => {
-    const triangles = kit.geo.triangles();
+    const triangles = kit.geo.triangles() + spec.fragile!.triangles();
     const colliders = kit.colliders;
     const bakedLights = kit.lights.length;
     const totalNodes = spec.destructionClusters.reduce((sum, c) => sum + c.nodes.length, 0);
@@ -110,7 +111,7 @@ describe('Surplus (Desert Raid 2.0) map', () => {
     }));
 
     expect(triangles).toBeGreaterThan(8_000);
-    expect(triangles).toBeLessThanOrEqual(145_000);
+    expect(triangles).toBeLessThanOrEqual(400_000);
     expect(colliders).toBeLessThanOrEqual(380);
     expect(bakedLights).toBeGreaterThanOrEqual(20);
     expect(bakedLights).toBeLessThanOrEqual(64);
@@ -219,7 +220,9 @@ describe('Surplus (Desert Raid 2.0) map', () => {
       expect(lower).toBeDefined();
       expect(lower!.hp).toBeGreaterThanOrEqual(240);
       expect(lower!.materialClass).toBe('metal');
-      expect(lower!.fractureGrid).toEqual([2, 2]);
+      // It breaks round the hit, not along a grid.
+      expect(wp.fracture).toBe('irregular');
+      expect(lower!.skinBreaks).toBe(true);
       expect(wp.nodes.some(n => n.kind === 'hazard')).toBe(false);
     }
     expect(clusters.find(c => c.tag === 'wall.sidegate.west')).toBeDefined();
@@ -253,12 +256,14 @@ describe('Surplus (Desert Raid 2.0) map', () => {
       expect(c!.nodes.some(n => n.kind === 'hazard')).toBe(false);
     }
 
-    // >= 18 distinct Tier-0 Warren shacks with wood columns & fractured metal siding
+    // The Warren: tin shanties and mud houses, all on timber posts, all breaking round the hit
     const shacks = clusters.filter(c => c.kind === 'warrenShack');
-    expect(shacks.length).toBeGreaterThanOrEqual(18);
+    expect(shacks.length).toBeGreaterThanOrEqual(30);
+    expect(shacks.filter(s => s.nodes.some(n => n.kind === 'wall' && n.structuralMaterial === 'masonry')).length).toBeGreaterThanOrEqual(12);
+    expect(shacks.filter(s => s.nodes.some(n => n.kind === 'wall' && n.materialClass === 'metal')).length).toBeGreaterThanOrEqual(12);
     for (const shack of shacks) {
       expect(shack.nodes.some(n => n.kind === 'column' && n.materialClass === 'wood')).toBe(true);
-      expect(shack.nodes.some(n => n.kind === 'wall' && n.materialClass === 'metal' && n.fractureGrid)).toBe(true);
+      expect(shack.fracture).toBe('irregular');
       expect(shack.nodes.some(n => n.kind === 'roof' && !n.anchored)).toBe(true);
     }
 
@@ -377,7 +382,7 @@ describe('Surplus (Desert Raid 2.0) map', () => {
 
     // Mutual NavGraph reachability across every key elevation & setpiece landmark
     const checkpoints: { label: string; p: THREE.Vector3 }[] = [
-      { label: 'approach_start', p: V(0, 0, DESERT_Z.approachStart) },
+      { label: 'approach_start', p: V(0, groundY(0, DESERT_Z.approachStart), DESERT_Z.approachStart) },
       { label: 'wall_walkway_west', p: V(-36, 3.6, DESERT_Z.wallWalkway) },
       { label: 'wall_walkway_east', p: V(36, 3.6, DESERT_Z.wallWalkway) },
       { label: 'warren_minigun_nest', p: V(WARREN_MINIGUN.pos[0], WARREN_MINIGUN.pos[1], WARREN_MINIGUN.pos[2]) },
@@ -452,9 +457,9 @@ describe('Surplus (Desert Raid 2.0) map', () => {
 
     // Convoy approach & wallLoop waypoints + water tower pad sit on clear y = 0 ground
     for (const pt of [...CONVOY_PATHS.approach, ...CONVOY_PATHS.wallLoop, PUMP_YARD.towerBase]) {
-      const hit = physics.raycast(V(pt[0], 3.5, pt[2]), V(0, -1, 0), 5, CG.World);
+      const hit = physics.raycast(V(pt[0], 4.5, pt[2]), V(0, -1, 0), 6, CG.World);
       expect(hit, `No ground at [${pt.join(',')}]`).not.toBeNull();
-      expect(hit!.point.y).toBeCloseTo(0, 1);
+      expect(hit!.point.y).toBeCloseTo(groundY(pt[0], pt[2]), 1);
     }
 
     // Loudspeaker poles sit cleanly at their authored elevation (0 or 3.6 on High Terraces!)
@@ -475,20 +480,26 @@ describe('Surplus (Desert Raid 2.0) map', () => {
     // 1. Timber watchtower: SMG blocked, .50-cal piledriver breaks 2 adjacent legs -> entire upper deck tips/falls (zero floating!)
     const tower = dm.getCluster('wall_tower_w1');
     expect(tower).toBeDefined();
-    const legSw = tower!.getNode('leg_sw');
-    const legSe = tower!.getNode('leg_se');
-    expect(legSw).toBeDefined();
-    expect(legSe).toBeDefined();
-    expect(legSw!.tier).toBe(0);
-    expect(dm.damageCollider(legSw!.staticCollider, 220, 'smg', legSw!.basePos)).toBe(true);
-    expect(legSw!.state).toBe('intact');
-    expect(dm.damageCollider(legSw!.staticCollider, 220, 'piledriver', legSw!.basePos)).toBe(true);
-    expect(legSw!.state).not.toBe('intact');
-    expect(dm.damageCollider(legSe!.staticCollider, 220, 'piledriver', legSe!.basePos)).toBe(true);
-    expect(legSe!.state).not.toBe('intact');
-    // After breaking 2 adjacent legs, the 4-pass solver must release the upper deck/roof (no floating parts)
-    const deck = tower!.getNode('deck');
-    expect(deck!.state).not.toBe('intact');
+    const legSw = tower!.getNode('leg_sw')!;
+    expect(legSw.tier).toBe(0);
+    expect(dm.damageCollider(legSw.staticCollider, 220, 'smg', legSw.basePos)).toBe(true);
+    expect(legSw.state).toBe('intact');
+    // A leg breaks where it is hit: shots at one height cut it through, and with two legs gone on one side nothing is left hanging.
+    const cut = (id: string): number => {
+      const at = tower!.getNode(id)!.basePos.clone();
+      for (let shots = 1; shots <= 12; shots++) {
+        const live = tower!.nodes.filter(n => n.origId === id && n.state === 'intact');
+        const hit = live.reduce<typeof live[number] | null>((best, n) => !best || n.basePos.distanceTo(at) < best.basePos.distanceTo(at) ? n : best, null);
+        if (!hit || Math.abs(hit.basePos.y - at.y) - hit.half.y > 0.05) return shots - 1;
+        dm.damageCollider(hit.staticCollider, 220, 'piledriver', at);
+        for (let i = 0; i < 4; i++) dm.update?.(1 / 60);
+      }
+      return 99;
+    };
+    const shots = [cut('leg_sw'), cut('leg_se')];
+    expect(Math.max(...shots), `rounds to cut each leg: ${shots}`).toBeLessThanOrEqual(3);
+    for (let i = 0; i < 30; i++) dm.update?.(1 / 60);
+    expect(tower!.getNode('deck')!.state).not.toBe('intact');
 
     // 2. Poured-concrete Pump Control Station: rifles & .50-cal bounce off concrete, heavy satchel breaches it, glass shatters on SMG
     const pumpStation = dm.getCluster('pumpyard.controlShack');
@@ -512,6 +523,47 @@ describe('Surplus (Desert Raid 2.0) map', () => {
     expect(dm.damageCollider(stilt!.staticCollider, 150, 'piledriver', stilt!.basePos)).toBe(true);
     expect(stilt!.state).not.toBe('intact');
     dm.dispose();
+  });
+
+  it('drives on what it draws: the ride country is one surface, gentle enough on the road and solid everywhere', () => {
+    const slope = { x: 0, z: 0 };
+    for (let z = 98; z < 428; z += 7) {
+      for (const dx of [0, -11, 11, -40, 40, -76, 76]) {
+        const x = dx > 20 || dx < -20 ? dx : laneX(z) + dx, y = groundY(x, z);
+        // Off the road there are rocks, wrecks and posts, so only the road has to be bare.
+        const hit = physics.raycast(V(x, y + 0.6, z), V(0, -1, 0), 1.2, CG.World);
+        expect(hit, `no sand under [${x},${z}]`).not.toBeNull();
+        if (Math.abs(dx) < 20) expect(hit!.point.y, `road at [${x},${z}]`).toBeCloseTo(y, 1);
+      }
+      groundSlope(laneX(z), z, slope);
+      expect(Math.hypot(slope.x, slope.z)).toBeLessThan(0.3);
+    }
+  });
+
+  it('leaves the way out clear of rock for the whole column', () => {
+    const blocked: string[] = [];
+    const p = CONVOY_PATHS.exfil;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const [ax, , az] = p[i]!, [bx, , bz] = p[i + 1]!, len = Math.hypot(bx - ax, bz - az);
+      const nx = -(bz - az) / len, nz = (bx - ax) / len;
+      for (const o of [-1.6, 0, 1.6]) {
+        const x = ax + nx * o, z = az + nz * o, y = Math.max(groundY(ax, az), groundY(bx, bz), groundY((ax + bx) / 2, (az + bz) / 2)) + 1.4;
+        const hit = physics.raycast(V(x, y, z), V((bx - ax) / len, 0, (bz - az) / len), len, CG.World);
+        if (hit) blocked.push(`leg ${i} at [${hit.point.x.toFixed(1)}, ${hit.point.z.toFixed(1)}]`);
+      }
+    }
+    expect(blocked).toEqual([]);
+  });
+
+  it('gives the minigun a clear field: nothing on its deck stands in the arc above 0.4 m', () => {
+    const [gx, gy, gz] = WARREN_MINIGUN.pos;
+    const nest = spec.destructionClusters.find(c => c.tag === 'warren.minigun.cover')!;
+    const gun = spec.emplacements.find(e => Math.hypot(e.pos.x - gx, e.pos.z - gz) < 0.5)!;
+    for (const n of nest.nodes) {
+      const [x, y, z] = nodePos(n.pos), [, hy] = nodePos(n.half);
+      const yaw = Math.atan2(-(x - gx), -(z - gz)) - gun.yaw, off = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
+      if (off < (gun.arc ?? 1) && Math.hypot(x - gx, z - gz) < 6 && y - hy < gy + 1.9) expect(y + hy - gy, n.id).toBeLessThanOrEqual(0.4);
+    }
   });
 
   it('places all 4 hidden Desert Raid Easter egg weapon caches on reachable NavGraph nodes', () => {

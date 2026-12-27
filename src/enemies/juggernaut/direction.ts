@@ -1,5 +1,6 @@
 import { Vector3, type Quaternion } from 'three';
 import { smoothstep as ease, wrapAngle } from '../../core/math';
+import { armsRestFov } from '../../weapons/adsZoom';
 import type { AiWorld } from '../aiWorld';
 import { smoothAt } from '../outpost/executions/scene';
 
@@ -146,7 +147,7 @@ export class FirstPerson {
     this.yaw = player.yaw;
     this.pitch = player.pitch;
     this.fov = render.camera?.fov;
-    this.armsFov = render.viewCamera.fov;
+    this.armsFov = armsRestFov(render.viewCamera);
     const facing = new Vector3(0, 0, 1).applyQuaternion(rotation);
     this.rear = front ? 0 : ease(0, 1.2, this.start.clone().sub(base).dot(facing) * -1);
     this.into = front ? 0.34 : 0.39 + 0.30 * this.rear;

@@ -3,6 +3,16 @@
 Owned files: `src/audio/**`, `src/sandbox/audio.ts`, `public/audio/sfx/**`, `public/audio/ost/**`, `tools/music/**`, `docs/CREDITS.md`. The ids below are stable. `src/audio/audio.test.ts` fails if this list
 falls behind the catalogue, or if any call site in `src/` uses an id that does not resolve.
 
+## Surplus (Desert Raid)
+
+`src/audio/desertAmbience.ts` does for the desert map what the Sump's does: the zone the listener stands in picks the reverb and two
+loops, and a small sound happens somewhere near every 7 to 16 seconds. All synthesis, in `src/audio/synth/recipes/desertAir.ts`; other
+maps skip these buffers. Speech lowers the loops to 65 % and holds the small sounds.
+
+- Stereo air: `dune_open`, `dune_town`, `dune_hollow` (sewer, cave), `dune_hull` (inside the plane).
+- The second layer: `dune_cloth`, `dune_windpump`, `dune_drain`.
+- Small sounds, two renders each: `dune_gust`, `dune_tin`, `dune_creak`, `dune_chime`, `dune_sandfall`, `dune_drip`, `dune_hullgroan`.
+
 ## The Sump environment
 
 On the four Sump maps, the listener's room sets the reverb and two independent loops replace the normal zone ambience.
@@ -1235,7 +1245,7 @@ recipe names and variant counts for fallback playback. The game uses the recordi
 ### Perks, call-ins, powerups
 
 - **Perk stingers:** `perk_bloodthirst` (= `perk_bloodthirsty`), `perk_chainStorm`, `perk_butcher`, `perk_skyfall`, `perk_chainReaction`, `perk_overdrive`, `perk_warthog`, `perk_end`
-- **Call-ins:** `callin_ready`, `callin_target_loop`, `callin_confirm`, `callin_cancel`, `callin_denied`, `aa_lock`, `aa_launch`, `missile_incoming` x3, `orbital_charge`, `orbital_beam_loop`, `orbital_strike`, `blacksun_open`, `blacksun_loop`, `blacksun_implode`, `nuke_siren`, `nuke_incoming`, `nuke_blast`, `nuke_tail`, `siren_loop`
+- **Call-ins:** `callin_ready`, `callin_target_loop`, `callin_confirm`, `callin_cancel`, `callin_denied`, `aa_lock`, `aa_launch`, `missile_incoming` x3, `orbital_charge`, `orbital_beam_loop`, `orbital_strike`, `orbital_focus`, `orbital_blast`, `blacksun_open`, `blacksun_loop`, `blacksun_implode`, `nuke_siren`, `nuke_incoming`, `nuke_blast`, `nuke_tail`, `siren_loop`
 - **Chain Storm:** `lightning_arc` x4, `lightning_strike` x3, `electric_buzz_loop`
 - **Powerups:** `powerup_quad`, `powerup_haste`, `powerup_vampire`, `powerup_ricochet`, `powerup_shock`, `powerup_ghost`, `powerup_magnet`, `powerup_regen`, `powerup_frostNova`, `powerup_timeWarp`, `powerup_end`, `powerup_spawn`, `powerup_idle_loop`, `vampire_drain`, `magnet_pull`, `frost_nova_blast`, `time_warp_in`, `time_warp_out`
 - **Pickups:** `pickup_health`, `pickup_ammo`, `pickup_armor`, `pickup_megaHealth`, `pickup_heavyArmor`, `pickup_weaponCache`, `pickup_grenade`, `pickup_generic` (the first game's 400/800/1200 Hz steps). `pickup_quad` and the other powerup kinds alias to `powerup_*`

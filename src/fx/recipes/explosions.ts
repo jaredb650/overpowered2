@@ -29,6 +29,9 @@ const COMBO_ARC_SPARK = hot(0x78f4ff, 1.5);
 const COMBO_IMPLOSION_FIRE: FirePalette = { outer: hot(0x5a18cc, 1.4), mid: hot(0xc46eff, 1.75), inner: hot(0xfff0ff, 4.0), glow: hot(0xb86eff, 0.65) };
 const COMBO_IMPLOSION_SPARK = hot(0xd078ff, 1.5);
 
+/** The Orbital Lance's: pink and magenta fire with a white heart. */
+const LANCE_FIRE: FirePalette = { outer: hot(0xd0186c, 1.5), mid: hot(0xff4fb4, 2.2), inner: hot(0xffe6f6, 4.4), glow: hot(0xff50b0, 0.8) };
+
 export type ExplosionRecipeKind = ExplosionKind | 'howitzer' | 'thermobaric';
 export const HOWITZER_EXPLOSION_KIND = 'howitzer' as const;
 export const THERMOBARIC_EXPLOSION_KIND = 'thermobaric' as const;
@@ -327,6 +330,26 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     light: 0xc46eff,
     lightGain: 2.6,
     flash: hot(0xf8e8ff, 38),
+  },
+  // The Orbital Lance going off, and the bursts that roll out of it. All fire: its body of light and its shock are lanceNova.ts's.
+  orbital: {
+    ...ROCKET,
+    base: 10,
+    chips: [],
+    shockReach: 0,
+    sparks: 36,
+    sparkColor: hot(0xff9ad8, 1.6),
+    fire: LANCE_FIRE,
+    fireScale: 0.95,
+    fireLife: 2.1,
+    lingerFlames: 6,
+    smoke: 2,
+    debris: 4,
+    scorch: 0.4,
+    embers: 8,
+    light: 0xff60b8,
+    lightGain: 1.1,
+    flash: hot(0xffe0f4, 22),
   },
   enemy: {
     ...ROCKET,

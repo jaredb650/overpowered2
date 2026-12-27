@@ -222,7 +222,7 @@ const RANGE: Readonly<Record<ClaimClass, number>> = {
 /** How long after calling one in a guest's call-in may still land its instakills (the AC-130 circles, a nuke takes its time). */
 const CALLIN_WINDOW_MS = 600_000;
 /** The call-ins whose hit is a kill whatever it touches, by source, with the blast kind (the nuke's: its damage type) it comes as. */
-const CALLIN_KILLS: Readonly<Record<string, string>> = { airstrike: 'hellfire', black_sun: 'finisher', nuke: 'true', ac130_bomb: 'finisher' };
+const CALLIN_KILLS: Readonly<Record<string, string>> = { airstrike: 'hellfire', black_sun: 'finisher', orbital: 'plasma', nuke: 'true', ac130_bomb: 'finisher' };
 /** How far the shooter's clock may run ahead of where it stood when first heard, in ms: the lag of that first message, and drift. */
 const CLOCK_SLACK_MS = 4000;
 /** Shots remembered per guest: a round in flight lands seconds after its shot, and several guns' shots overlap. */

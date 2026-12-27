@@ -9,7 +9,8 @@
  *   - Mission script & places (`src/campaign/missions/desertRaid*.ts`)
  *
  * Orientation:
- *   +Z (South) = Dawn open desert approach dunes (z = +222 -> +84)
+ *   +Z (South) = The ride in: rolling dunes from the Needle's Eye arch (z = +400 -> +84). Its ground is NOT flat: vehicles, wheels,
+ *                dust and anything else that stands on it south of z = 96 takes its height from `groundY(x, z)` in `land.ts`.
  *    Z = +62   = The Wall (150 m Tier-0 destructible perimeter + solid Bulldozer Main Gate at x = 0)
  *    Z = +50 -> -10   = The Warren (cut-your-own-way Tier-0 shantytown + rooftop minigun nest)
  *    Z = -14 -> -56   = The Pump Yard (water tanks, pipes, 18 m Water Tower at (0,0,-40))
@@ -27,7 +28,7 @@ export const DESERT_BOUNDS = {
   y0: -12,
   y1: 95,
   z0: -285,
-  z1: 240,
+  z1: 432,
 } as const;
 
 /**
@@ -57,8 +58,10 @@ export const DESERT_LEVELS = [-5.5, -2.5, 0, 1.5, 3.6, 7.2] as const;
 export const DESERT_HUB_PT: Pt3 = [0, 0, 44];
 
 export const DESERT_Z = {
-  approachStart: 222,
-  approachMid: 150,
+  approachStart: 400,
+  approachMid: 236,
+  /** The Needle's Eye: the sandstone arch the convoy drives through on the way in, and drops on its pursuer on the way out. */
+  needle: 338,
   convoyLoop: 82,
   wallLine: 62,
   wallWalkway: 57.5,
@@ -112,13 +115,16 @@ export const WALL_TOWERS: readonly { id: string; x: number; z: number; yaw: numb
   { id: 'wall_tower_e3', x: 68, z: 60.5, yaw: 0, height: 6.2 },
 ];
 
-/** Four desert lookout posts along the Section 1 approach dunes. */
+/** Four desert lookout posts along the Section 1 approach dunes. The land is level (y = 0) for a few metres round each. */
 export const APPROACH_POSTS: readonly { id: string; x: number; z: number; yaw: number }[] = [
-  { id: 'approach_post_1', x: -28, z: 172, yaw: 0.35 },
-  { id: 'approach_post_2', x: 30, z: 152, yaw: -0.4 },
-  { id: 'approach_post_3', x: -34, z: 124, yaw: 0.25 },
-  { id: 'approach_post_4', x: 32, z: 108, yaw: -0.3 },
+  { id: 'approach_post_1', x: -34, z: 276, yaw: 0.35 },
+  { id: 'approach_post_2', x: 40, z: 222, yaw: -0.4 },
+  { id: 'approach_post_3', x: -36, z: 168, yaw: 0.25 },
+  { id: 'approach_post_4', x: 36, z: 122, yaw: -0.3 },
 ];
+
+/** The Needle's Eye arch: its opening is `span` wide at the ground and the lane runs through the middle of it. */
+export const NEEDLE_ARCH = { x: 6, z: DESERT_Z.needle, span: 22, yaw: 0 } as const;
 
 /** Optional mounted minigun nest on a central Warren rooftop (not required to progress). */
 export const WARREN_MINIGUN = {
@@ -204,11 +210,16 @@ export const LOUDSPEAKER_POLES: readonly Pt3[] = [
 export const CONVOY_PATHS = {
   /** Section 1: open desert dawn approach from south dunes to outer wall. */
   approach: [
-    [0, 0, 222],
-    [-10, 0, 194],
-    [8, 0, 162],
-    [-12, 0, 132],
-    [4, 0, 106],
+    [0, 0, 400],
+    [-6, 0, 372],
+    [6, 0, 338],
+    [2, 0, 308],
+    [-14, 0, 274],
+    [10, 0, 238],
+    [16, 0, 204],
+    [-12, 0, 168],
+    [8, 0, 134],
+    [-4, 0, 106],
     [0, 0, 84],
   ] as readonly Pt3[],
 
@@ -229,12 +240,15 @@ export const CONVOY_PATHS = {
   /**
    * Section 8: exfil pickup at plane forecourt, sweeping south down the open Eastern Bypass Road (x ≈ 51,
    * cleanly clearing Pump Yard cisterns & concrete walls), smashing through wooden Tier-0 Warren shacks,
-   * avoiding solid rock/cistern landmarks, and punching dead-center through the Main Gate into the dunes.
+   * avoiding solid rock/cistern landmarks, punching dead-center through the Main Gate, and out over the dunes by the
+   * road it came in on, under the Needle's Eye.
    */
   exfil: [
-    [0, 0, -204],
-    [26, 0, -196],
-    [50, 0, -172],
+    [0, 0, -206],
+    [17, 0, -207],
+    [33, 0, -203],
+    [45, 0, -190],
+    [51, 0, -170],
     [51, 0, -126],
     [51, 0, -78],
     [51, 0, -34],
@@ -244,7 +258,14 @@ export const CONVOY_PATHS = {
     [2, 0, 44],
     [0, 0, 62],
     [0, 0, 96],
-    [-8, 0, 132],
-    [0, 0, 168],
+    [8, 0, 134],
+    [-12, 0, 168],
+    [16, 0, 204],
+    [10, 0, 238],
+    [-14, 0, 274],
+    [2, 0, 308],
+    [6, 0, 338],
+    [-6, 0, 372],
+    [0, 0, 400],
   ] as readonly Pt3[],
 } as const;

@@ -14,6 +14,8 @@ const SLOPE_STEP = 1.08;
 const MAX_POINTS = 40;
 /** Hard stop on one search, so no query can take a frame. */
 const MAX_EXPANSIONS = 7000;
+/** And one that is allowed to go on (`RouteFinder.long`): from the street to the top of the Office's tower. */
+const LONG_EXPANSIONS = 60000;
 /** Cost of a metre of open ground in view of the threat, against 1 for a metre out of it. */
 const EXPOSED_COST = 5;
 /** Walls cost a little, so a route runs down the middle of a corridor. */
@@ -162,6 +164,11 @@ export class RouteFinder {
   /** The same barricades by place, for when the graph under them is sampled again. */
   private readonly shut = new Map<string, Parameters<RouteFinder['setClosed']>>();
   private revision: number | undefined = 0;
+  /**
+   * Searches left that may go on past the usual limit. The limit is a building of a floor or two: in the Office it ends on the ground,
+   * so nobody found a way to the roof or up the tower, and a player up there was left alone. The Outpost deals them out, a few a second.
+   */
+  long = 0;
 
   get ready(): boolean {
     return this.nav !== null;
@@ -347,7 +354,7 @@ export class RouteFinder {
    * Writes a route into `out`. False when there is none. With `avoid`, ground it can see costs EXPOSED_COST times more. `budget` is the
    * most nodes it opens: enough for a building, not for the way round a fort's walls, which asks for more (contracts/defense/siege.ts).
    */
-  find(from: THREE.Vector3, to: THREE.Vector3, out: Route, avoid: Exposure | null = null, budget = MAX_EXPANSIONS, bounds?: THREE.Box3 | null): boolean {
+  find(from: THREE.Vector3, to: THREE.Vector3, out: Route, avoid: Exposure | null = null, budget?: number, bounds?: THREE.Box3 | null): boolean {
     out.clear();
     if (bounds && !bounds.containsPoint(to)) return false;
     const nav = this.grid;
@@ -366,7 +373,14 @@ export class RouteFinder {
     this.push(a, 0, 0);
     let found = false;
     let expansions = 0;
-    while (this.heapSize > 0 && expansions < budget) {
+    let limit = budget ?? MAX_EXPANSIONS;
+    while (this.heapSize > 0) {
+      if (expansions >= limit) {
+        // A caller with a budget of his own means it.
+        if (budget !== undefined || this.long <= 0 || limit === LONG_EXPANSIONS) break;
+        this.long--;
+        limit = LONG_EXPANSIONS;
+      }
       const popG = this.heapG[0]!;
       const u = this.pop();
       if (popG > g[u]!) continue;

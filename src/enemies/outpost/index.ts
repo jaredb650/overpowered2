@@ -117,6 +117,8 @@ const byRunScoreDesc = (a: { score: number }, b: { score: number }) => b.score -
 
 /** Routes worked out per frame. An order waits its turn, which is invisible at this scale. */
 const ROUTES_PER_FRAME = 3;
+/** Seconds between searches that may go right through a tall building (routes.ts `long`). One is 2 to 8 ms. */
+const LONG_ROUTE_EVERY = 0.15;
 const MORALE_TICK = 0.25;
 const AID_TICK = 0.5;
 const CROSSFIRE_TICK = 2;
@@ -334,6 +336,9 @@ export class Outpost {
   }
   private mapReady = false;
   private routesLeft = 0;
+  /** The Office: thirteen storeys, and the only map a route can be too long to find on. When the next long search may start. */
+  private readonly tall = ACTIVE.map === 'office';
+  private longAt = 0;
   private moraleAt = 0;
   /** True while a squad plans (`OutpostSquad.think`): its orders are the ones the flamethrower's line may stop. */
   private squadPlanning = false;
@@ -440,7 +445,8 @@ export class Outpost {
   blocksRoomEntry(e: Enemy, nx: number, nz: number): boolean {
     const bounds = e.combatBounds;
     if (bounds && (nx < bounds.min.x || nx > bounds.max.x || nz < bounds.min.z || nz > bounds.max.z)) return true;
-    if (!this.overtimeActive || !this.platoon.graph.built) return false;
+    // The Provost Marshal has a soldier's body and no squad to wait for: his detail holds the door, he comes through it.
+    if (!this.overtimeActive || !this.platoon.graph.built || e.isBoss) return false;
     const s = soldierOf(e);
     // A twin in his frenzy (elite/specialists.ts) waits at no door.
     if (!s || !s.fighting || s.squad.breachEntryOpen || (s.elite?.special === 'twins' && s.elite.busy)) return false;
@@ -1058,6 +1064,10 @@ export class Outpost {
     this.executions.update();
     this.captives.update(dt);
     this.routesLeft = ROUTES_PER_FRAME;
+    if (this.tall && this.routes.long === 0 && this.w.now >= this.longAt) {
+      this.routes.long = 1;
+      this.longAt = this.w.now + LONG_ROUTE_EVERY;
+    }
     if (this.mapReady && this.cover.keepUp(w.ctx.world.nav as unknown as NavGrid)) {
       for (const s of this.soldiers) {
         if (s.spot && !this.cover.spots.includes(s.spot)) s.leaveCover();
@@ -1594,6 +1604,23 @@ export class Outpost {
     if (d > 1) this.snags.note(e.position.x + (dx / d) * 1.25, e.position.z + (dz / d) * 1.25, this.w.now);
     // Not even the first step of it: he is wedged where he stands, or up on something the way does not come down from.
     if (d <= 1 || e.position.y - r.y[r.next]! > 0.5) this.stepAside(e);
+  }
+
+  /**
+   * A man with a post who keeps being sent the same way and never gets past the same place: a gap that is a few centimetres too narrow,
+   * and so near that `snagged` will not mark it. A squad's own man is soon given somewhere else to be; he is not. It is marked, and he
+   * goes round.
+   */
+  shunAhead(s: Soldier): void {
+    const { e, route: r } = s;
+    if (this.guest()) return;
+    if (!r.done) {
+      const dx = r.x[r.next]! - e.position.x, dz = r.z[r.next]! - e.position.z;
+      const d = Math.hypot(dx, dz) || 1;
+      this.snags.note(e.position.x + (dx / d) * 1.25, e.position.z + (dz / d) * 1.25, this.w.now);
+    }
+    this.stepAside(e);
+    if (s.task === 'move') this.walkTo(s, s.dest, this.roundSnags());
   }
 
   routeTo(s: Soldier, to: THREE.Vector3): boolean {

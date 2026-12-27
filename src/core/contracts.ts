@@ -1279,7 +1279,7 @@ export type TracerKind = 'piledriver' | 'piledriverRaufoss' | 'scout' | 'bullet'
 export const THERMOBARIC_SPEED = 343;
 /** Cause of a blast that is only the wave racing out from one: it breaks glass and props, never a framed building. */
 export const PRESSURE_WAVE = 'pressure_wave';
-export type ExplosionKind = 'rocket' | 'siege' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
+export type ExplosionKind = 'rocket' | 'siege' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'orbital' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
 export type SlashKind = 'light' | 'heavy' | 'heavyCharged' | 'sweep' | 'finisher' | 'wave' | 'boost';
@@ -1341,6 +1341,8 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, options?: boolean | MuzzleOptions): void;
   /** Extra bloom for large distant flashes, without a second light or smoke emitter. */
   muzzleBloom?(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void;
+  /** A hard, thin star in one colour for an instant: a glint big enough to be a signal, and gone before it hides anything. */
+  star?(at: THREE.Vector3, size: number, seconds: number, color: THREE.ColorRepresentation, gain?: number, points?: number): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number, face?: PenetrationFace): void;
   /** Local fibres, grit or embers. The hit is temporary. The optional attachment follows recoil. */
@@ -2302,6 +2304,8 @@ export interface WorldObjects {
   readonly tables?: FlipTables;
   /** A solid world collider that can move or disappear during play. */
   unstableSupport?(collider: RAPIER.Collider): boolean;
+  /** A nuke goes through this to reach the ground: anything that moves, breaks or comes down, and rubble. */
+  comesApart?(collider: RAPIER.Collider): boolean;
   /** Local cosmetic response only. Never applies damage or moves gameplay colliders. */
   scatterLoose?(at: THREE.Vector3, radius: number, speed: number): void;
   /** Facing that chips off walls, columns and ceilings: world/facing.ts. `bare` is true where it is already gone. */

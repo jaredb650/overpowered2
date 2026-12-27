@@ -94,6 +94,27 @@ Answers fielded first by bots, 150 s, seeds 3, 11, 23: camper `mortars, snipers`
 - **A weapon is said by a word, never by its id.** `WEAPON_WORDS` has the word for each, and `weaponWord` says a gun with no entry by its name with a capital. The Harrow, the Rivet and the Sabot have words and no takes: the box prints their lines and plays nothing, because `voice.ts` only queues clips the manifest lists. `voice-script.ts` will ask for their takes the next time it is run; `docs/voice` has not been regenerated for them.
 - **A renamed gun's old takes are not played.** Key 8's gun (id `buzzsaw`) is the Trommel now and its eight takes say "Buzzsaw", so `UNVOICED_WEAPONS` in `lines.ts` lists it and `spoken` in `ui/commander/pick.ts` gives any line that names it no clip: the box says "Trommel" and nothing plays. Record new takes under the same `~buzzsaw` names and empty the set to give him his voice back. `?slot8=old` brings the word "Buzzsaw" and the old takes back together.
 
+## The mortar on the Office (2026-12-27)
+
+The Office marks no gates, and `farGate` only looked at gates. So the tube was never put down there, its crew stood where they came in
+(`crew` waits for `siteReady`), and the spotter watched for nobody. The owner had never seen one there; a forced round 6 fired 8 missions
+in 75 s on the Kill House and none on the Office.
+
+- **`farGate`** falls back on the `ground` spawns of a map with no `gate`, as `Outpost.gates` always did. It also brings in Item 9, the
+  swordsmen and the Provost Marshal (`docs/notes/overtime.md`, "Getting about on the Office").
+- **`Commander.roofed`** is the Office. There a shell cannot find anybody under a roof (`open`, the Overtime strikes' `isUnderRoof`): no
+  painting, no danger close, no shells of his own on round 10, and a shell whose scatter would take it indoors lands on the smoke instead.
+  Going under a roof while the red line is on you breaks it. The bait stands on open ground. The tube stands in the open within 56 m.
+- **Nothing is fired until a man of the crew is at the tube** (`served`), since on the Office he may be inside, fighting. The Kill
+  House still fires while the crew walk to it. That is old, and was left alone.
+- **Off duty** (`units.ts`, `watchSky`): 6 s with everybody under a roof and the crew, the spotter with his guard and the bait are ordinary
+  squads, guns and all. 3 s with somebody in the open and they go back, unless one of them is within 14 m of a player or the squad has taken
+  in somebody else's man.
+- **A man who gets nowhere on the way to his post for 5 s** marks the place and goes round (`Outpost.shunAhead`); a spotter picks
+  another post. The lobby's broken storefront has mullions a body does not fit between.
+
+Test: `office.test.ts`. In the real game: `tools/scripts/office-mortar.mjs`.
+
 ## Orders on the radio
 
 Section 22: in endless he is always there, directing the men, and they obey. Every 12 to 18 s `RadioOrders` picks the squad doing least, chooses from what the player is doing (still: frag, flash; running: cut-off; holding a prisoner: flank; few men left: rush), and asks `squad.obey`. That prices the drill at nothing and replans. If the plan does not contain the drill he tries his next choice, so **he is never heard ordering something his men cannot do.** The line goes through `commander:bark`, the squad's leader answers on the feed when it starts, and `commander:order` and `commander:obeyed` say so. `{squad}` is a new slot, and `cmd.order.<drill>.<key>` the new lines. A mission writes his words itself, so none of this runs under `MISSION_ID`. Radio silence stops it too.

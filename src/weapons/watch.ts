@@ -273,6 +273,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   harrowFlatTop: { look: 'none', sees: SIGHT },
   harrow9mm: { look: 'report', sees: 'the 9 mm\'s own report, small flash and thin tracer at 800 a minute, and its small holes' },
   harrow556: { look: 'report', sees: 'the 5.56\'s own report and flash at 750 a minute' },
+  harrowSkeleton: { look: 'none', sees: 'a stock: nothing a watcher sees' },
   harrowForend: { look: 'none', sees: 'a handguard: nothing a watcher sees' },
   harrowBolt: { look: 'rate', sees: 'the faster tuned-bolt cyclic rate, stacking with the short barrel and brake' },
   harrowBrake: { look: 'rate', sees: 'the faster rate only' },
@@ -970,7 +971,7 @@ export class Watcher {
         deflectFx(this.ctx, e.a, e.b, e.x > 0, e.y === 0);
         this.muzzleAt.copy(e.a);
         if (lookup(e.look)) this.say(e.look, 1, 1, 0, 0.05);
-        if (e.y > 0) this.say(KATANA_RICOCHET.ricochetSound, KATANA_RICOCHET.ricochetVolume, 1, 0, 0.12);
+        if (e.y > 0 && e.x >= 0) this.say(KATANA_RICOCHET.ricochetSound, KATANA_RICOCHET.ricochetVolume, 1, 0, 0.12);
         break;
       case 'ricochet':
         // Their katana guard bounced or parried a round: draw the heavy tracer from the cut point to its impact point.

@@ -24,6 +24,11 @@ export interface Mark {
   travel?: number;
   /** On a ride: the aircraft takes a hit here, and flies the rest of the way on fire. */
   hit?: boolean;
+  /**
+   * Other places the same squad may arrive. As its first man comes on, the squad takes the first of `at` and these that no player can see
+   * into and none is near; failing all of them, `at`. For a mark that is hidden from the way in and not from everywhere.
+   */
+  or?: readonly Vec3[];
 }
 
 /** A box the player can be in. */

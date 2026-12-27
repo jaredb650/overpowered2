@@ -12,6 +12,7 @@ import { FramePuppet, MECH_POSE, MECH_POSE_KIT } from '../../frame/puppet';
 import { defaultLoadout, fitPart, kitIds } from '../../frame/loadout';
 import { MECH_FIRING, MECH_FIRING_RIGHT, MECH_PARKED } from '../../frame/seat';
 import { ROUND_KINDS } from './ac130Rounds';
+import type { Physics } from '../../physics/Physics';
 import { makeRange, type Range } from '../../weapons/testkit';
 import { AIRSTRIKE, CALLINS, FRAME_DROP, ORBITAL, WARTHOG } from '../data';
 import { ModelMaterials } from '../modelkit';
@@ -20,7 +21,7 @@ import { ghostCtx, type GhostStats } from './ghost';
 import { GroundProbe } from './ground';
 import { uplinkJammed, type CallOrder, type NewsKind } from './link';
 import { BEHIND_S, CallinMirror, MAX_COPIES, QUIET_S } from './mirror';
-import type { NukeAftermath } from './nuke';
+import { trueGround, type NukeAftermath } from './nuke';
 import { Orbital } from './orbital';
 import { Ordnance } from './ordnance';
 import { rngOf, TELL_EVERY, type StrikeKit, type StrikeOrder } from './shared';
@@ -228,6 +229,73 @@ describe('the Orbital Lance, steered', () => {
     fly(new Orbital(own, order(1), { solve: () => false }), own, ORBITAL.chargeTime + 2);
     expect(target.hits.length).toBeGreaterThan(0);
     expect(target.burning).toBeGreaterThan(0);
+  });
+});
+
+describe('the Orbital Lance, going off', () => {
+  const beam = (kit: StrikeKit) => new Orbital(kit, order(1), { solve: () => false });
+
+  it('burns men while it is wide and vaporizes them once it has drawn in', () => {
+    const target = r.enemies.add(0, -30, 1e6);
+    const kit = kitOn(r.ctx), mine = beam(kit);
+    fly(mine, kit, ORBITAL.chargeTime + ORBITAL.focusFrom - 0.2);
+    expect(target.burning).toBeGreaterThan(0);
+    expect(target.hits.some(h => h.vaporize)).toBe(false);
+    const before = target.hits.length;
+    fly(mine, kit, ORBITAL.focusBy - ORBITAL.focusFrom);
+    expect(target.hits.slice(before).some(h => h.vaporize)).toBe(true);
+    mine.dispose();
+  });
+
+  it('vaporizes everyone in its blast, behind cover too, spares the rest, and is over', () => {
+    const near = r.enemies.add(0, -30 + ORBITAL.blastRadius - 3, 100), far = r.enemies.add(0, -30 - ORBITAL.blastRadius * 1.6, 100);
+    r.wall(-25, 1);
+    const kit = kitOn(r.ctx), mine = beam(kit);
+    fly(mine, kit, ORBITAL.chargeTime + ORBITAL.burnTime - 0.2);
+    expect(near.alive).toBe(true);
+    expect(mine.spent).toBe(false);
+    fly(mine, kit, 0.4);
+    expect(mine.spent).toBe(true);
+    expect(near.alive).toBe(false);
+    expect(near.hits.at(-1)!.vaporize).toBe(true);
+    expect(far.alive).toBe(true);
+    expect(fly(mine, kit, ORBITAL.flareTime + 0.1)).toBe(true);
+    mine.dispose();
+  });
+
+  it("a copy's blast hurts nobody", () => {
+    const target = r.enemies.add(0, -30, 100);
+    const ghost = kitOn(ghostCtx(r.ctx, stats()), true), copy = beam(ghost);
+    fly(copy, ghost, ORBITAL.chargeTime + ORBITAL.burnTime + 0.5);
+    expect(copy.spent).toBe(true);
+    expect(target.hits).toHaveLength(0);
+    copy.dispose();
+  });
+});
+
+describe('the nuke under a roof', () => {
+  it('goes through what comes apart and bursts on the true ground', () => {
+    const roof = r.ctx.physics.addStaticBox(new THREE.Vector3(0, 12, -30), new THREE.Vector3(10, 0.3, 10), null, 'concrete');
+    const holes: number[] = [];
+    (r.ctx.world as { objects?: unknown }).objects = {
+      comesApart: (c: { handle: number }) => c.handle === roof.handle, blastFrame: (at: THREE.Vector3) => void holes.push(at.y),
+    };
+    (r.ctx.physics as Physics).flushQueries();
+    const mark = new THREE.Vector3(0, 12.3, -30);
+    expect(trueGround(r.ctx, mark, new THREE.Vector3()).y).toBeCloseTo(0, 1);
+    const kit = kitOn(r.ctx), hit: THREE.Vector3[] = [];
+    kit.ordnance.launch('nuke', new THREE.Vector3(0, 200, -30), new THREE.Vector3(0, -170, 0), p => void hit.push(p), null, { floor: 0, through: p => void holes.push(p.y) });
+    for (let i = 0; i < 90; i++) kit.ordnance.update(1 / 60);
+    expect(holes[0]).toBeCloseTo(12.3, 1);
+    expect(hit).toHaveLength(1);
+    expect(hit[0]!.y).toBeCloseTo(0, 5);
+  });
+
+  it('bursts where it was marked on a roof that never breaks', () => {
+    r.ctx.physics.addStaticBox(new THREE.Vector3(0, 12, -30), new THREE.Vector3(10, 0.3, 10), null, 'concrete');
+    (r.ctx.world as { objects?: unknown }).objects = { comesApart: () => false };
+    (r.ctx.physics as Physics).flushQueries();
+    expect(trueGround(r.ctx, new THREE.Vector3(0, 12.3, -30), new THREE.Vector3()).y).toBeCloseTo(12.3, 1);
   });
 });
 

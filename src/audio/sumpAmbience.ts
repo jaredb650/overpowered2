@@ -86,17 +86,20 @@ function select(map: SumpMapId, zone: string | null, story?: Story | null): Scen
 }
 
 /** A layer survives adjacent rooms with the same source. A dead handle retries on the next zone check. */
-class Layer {
+export class Layer {
   private handle?: LoopHandle;
   private source?: string;
   private gain = 0;
   private pitch = 1;
 
+  /** `family` starts every name this layer plays: 'pit_' or 'dune_'. */
+  constructor(private readonly family = 'pit_') {}
+
   mix(audio: AudioSystem, source: string | null, gain: number, pitch: number, seconds: number): void {
     if (!source) { this.stop(seconds); return; }
     if (source !== this.source || !this.handle?.alive) {
       this.stop(seconds);
-      this.handle = audio.startLoop('pit_' + source, { volume: gain, pitch, fadeIn: seconds, localVariation: true });
+      this.handle = audio.startLoop(this.family + source, { volume: gain, pitch, fadeIn: seconds, localVariation: true });
       this.source = source;
     } else {
       if (this.gain !== gain) this.handle.setVolume(gain, seconds);
