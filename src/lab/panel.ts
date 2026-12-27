@@ -168,6 +168,8 @@ export interface PanelActions {
   tiamat(): void;
   /** Places an Overtime Optic spotter at the crosshair (with visuals, eye glow, and Outpost enlistment when active). */
   optic(): void;
+  /** Sends up a spotter drone from a radio man on the field (a humans map only). */
+  spotterDrone(): void;
   /** Spawns a whole Elite team at the crosshair. */
   eliteTeam(type: EliteTeamId): void;
   /** Spawns one Elite specialist (or both men of a crew or pair) at the crosshair. */
@@ -721,6 +723,7 @@ export class LabPanel {
       ['Spawn Optic', () => this.on.optic()],
       ['Spawn TIAMAT', () => this.on.tiamat()],
       ['Spawn Weapons Team', () => this.on.weaponsTeam()],
+      ['Spotter drone', () => this.on.spotterDrone()],
     ] as const, x => x[0]);
     const overtime = this.subSection(body, 'Overtime & Bosses', String(specials.length));
     const overtimeGrid = el('div', 'lab-grid wide');

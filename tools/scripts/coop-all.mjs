@@ -93,6 +93,7 @@ export const PROOFS = [
   P('overtime-bosses', 'world-b', 'coop-overtime-bosses', { mode: 'outpost', sim: null, t: 400 }),
   P('overtime-machines', 'world-b', 'coop-overtime-machines', { mode: 'outpost', sim: null, t: 400 }),
   P('overtime-tankdrop', 'world-b', 'coop-overtime-tankdrop', { mode: 'outpost', sim: null, t: 400 }),
+  P('spotter', 'world-b', 'coop-spotter', { mode: 'outpost', sim: null, t: 500 }),
   // Elite Troops on a guest's screen, and the guest's own actions counted (docs/notes/elite-coop.md).
   P('overtime-elites', 'world-b', 'coop-elites', { mode: 'outpost', sim: null, t: 600, ...look }),
   // The five Elite specialists on a guest's screen (docs/notes/elite-specialists.md).
