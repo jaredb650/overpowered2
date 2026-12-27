@@ -15,16 +15,18 @@ export default async function (page, tools) {
   await page.evaluate(plain => {
     const { ctx } = window.__op2, o = ctx.enemies.outpost;
     if (plain) Object.defineProperty(o.variants, 'on', { get: () => false });
-    const t = window.__tp = { squads: [], smoke: 0, flashes: 0, casts: 0, kinds: {}, said: {}, conscriptLeads: 0, badLeads: 0, noLead: 0, frames: [], errands: [], medic: {}, ward: 0, fielded: {} };
+    const t = window.__tp = { squads: [], smoke: 0, flashes: 0, casts: 0, kinds: {}, said: {}, conscriptLeads: 0, badLeads: 0, noLead: 0, frames: [], slow: [], errands: [], medic: {}, ward: 0, fielded: {} };
     ctx.events.on('comms:line', l => { if (l.enemy) t.said[l.kind] = (t.said[l.kind] ?? 0) + 1; });
     ctx.events.on('flashbang:bang', () => { t.flashes++; });
     const pop = o.commander?.smoke?.pop?.bind(o.commander.smoke);
     if (pop) o.commander.smoke.pop = at => { t.smoke++; return pop(at); };
     const seen = new WeakSet(), errands = new Map();
     let last = performance.now();
+    const began = last;
     const tick = () => {
       const now = performance.now();
       t.frames.push(Math.round((now - last) * 10) / 10);
+      if (now - last > 250) t.slow.push({ ms: Math.round(now - last), at: Math.round((now - began) / 100) / 10, wave: ctx.waves.wave, phase: ctx.waves.phase, state: window.__op2.game.state, men: ctx.enemies.alive.length, fielded: [...o.variants.fielded.values()].reduce((a, b) => a + b, 0) });
       if (t.frames.length > 60000) t.frames.splice(0, 30000);
       last = now;
       for (const q of o.squads) {
@@ -90,6 +92,7 @@ export default async function (page, tools) {
   console.error(`[troops] fielded ${JSON.stringify(tp.fielded)}`);
   console.error(`[troops] medics ${JSON.stringify(tp.medic)} bubbles ${tp.ward} smoke ${tp.smoke} flashes ${tp.flashes} frames ${JSON.stringify(tp.frames)}`);
   console.error(`[troops] said ${JSON.stringify(Object.fromEntries(Object.entries(tp.said).filter(([k]) => /patch|tie|medic|ward|kind|gunDown|tube|smoke|cannon|runner|double|rescue|revived/.test(k))))}`);
+  for (const r of tp.slow.slice(0, 20)) console.error(`[slow] ${JSON.stringify(r)}`);
   for (const r of tp.errands.slice(0, 60)) console.error(`[errand] ${JSON.stringify(r)}`);
   for (const q of tp.squads.slice(0, 40)) console.error(`[squad] w${q.wave}${q.directed ? ' (his)' : ''} ${q.men.join(' ')} | lead ${q.lead}`);
   return out;
