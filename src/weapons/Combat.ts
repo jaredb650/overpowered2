@@ -1519,6 +1519,39 @@ export class Combat implements CombatSystem {
   }
 
   /**
+   * Another sword turned aside (docs/notes/duelists.md). Steel on steel throws pale sparks all fight long, off his plates, off a
+   * block, off a wall: this is the one thing that is gold, big and rings, so that nobody has to ask whether it was a parry.
+   */
+  bladeTurned(point: THREE.Vector3, incoming: THREE.Vector3, out: THREE.Vector3): void {
+    const c = this.ctx;
+    const cut = this.guardCut(point, incoming, out) ?? out.copy(point);
+    this.show.deflect(cut, incoming, true, true);
+    this.bladeSnap(cut, true);
+    const back = this.vA.copy(incoming).negate();
+    c.fx.sparks(cut, back, 46, 0xffa820);
+    c.fx.star?.(cut, 0.5, 0.06, 0xffa000, 2.2, 6);
+    c.render.lights?.flash?.(cut, 0xffa030, 18, 9, 0.24);
+    c.audio.play(KATANA_PARRY.sound, { pitch: 1, pitchJitter: 0, volume: 1 });
+    this.show.sound(KATANA_PARRY.sound, 1, cut);
+    c.render.post.chromatic(0.35, 0.2);
+  }
+
+  /** ...and one only held: a dull knock and a few cold sparks. */
+  bladeHeld(point: THREE.Vector3, incoming: THREE.Vector3, out: THREE.Vector3): void {
+    const c = this.ctx;
+    const cut = this.guardCut(point, incoming, out) ?? out.copy(point);
+    this.show.knock(cut, incoming);
+    this.bladeSnap(cut, false);
+  }
+
+  private bladeSnap(cut: THREE.Vector3, parry: boolean): void {
+    const c = this.ctx;
+    const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
+    if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, parry);
+    else c.viewmodel.swing('block', 0.16);
+  }
+
+  /**
    * Katana guard: an active click-in-guard parry sends every shot straight back at the shooter that fired it
    * (`sword_parry`), falling back to the nearest live enemy in front within 40 m or the crosshair. An ordinary block
    * rolls 50/50 between slicing the bullet in half (sparks + halves, stops dead) and ricocheting it either at a live

@@ -12,7 +12,8 @@ with bullets, hits like a door). Both bat rockets and grenades away.
 | Runs at | 11.5 m/s (the player runs 12.5) | 6.4 m/s, charges at 15.5 |
 | A cut / his worst | 17 / 34 | 38 / 58 |
 | Composure | 115 | 165 |
-| Parries to break him | about 4 | about 5 |
+| Parries to break him, with cuts in between | 5 or 6 | 6 or 7 |
+| Reels from each | 1.5 s | 1.85 s |
 
 ## Rounds
 
@@ -24,10 +25,17 @@ dead (`loop.ts`). With both on the field only one starts an attack at a time.
 
 ## Fighting him with a sword
 
-- **Every blow is shown first** by a glint on the point of his sword: pale, a guard will hold it; **red, it will not**. A parry
-  turns anything.
-- **Parry him** (tap right click, or click in the guard) and he reels for about a second: hits land in full, go between the plates
-  and take a plate with them. Each parry takes a bite out of his **composure** (the pale half of his bar).
+- **Every blow is shown first, always 0.42 s ahead** (`LEAD`): a star flashes at the point of his sword, the whole blade lights and
+  the ribbon it leaves is the same colour. **Amber: hold it or turn it. Red: a guard will not hold it.** A parry turns anything. While
+  nothing is coming his blade and its ribbon are dark: whatever is bright is dangerous, and nothing about it is ever white.
+- **Parry him** (press right click, or click in the guard) and he is thrown back with his arms wide and doubles over: hits land in
+  full, go between the plates and take a plate with them. Each parry takes a bite out of his **composure** (the pale half of his bar).
+- **It is the press that parries** (`BladeGuard.press`): any blow that lands within 0.3 s of the button going down is turned, whether it
+  was tapped, held on into a guard, pressed in the middle of a swing or with the katana still in its sheath. 0.07 s late still counts. A
+  press soon after one that met nothing is good for half as long, down to 0.05 s, and never late, so hammering the button gets hit more
+  often than not. Bullets keep their own rules (`parry.ts`): nothing about them changed.
+- **A parry looks like nothing else** (`Combat.bladeTurned`): a gold star and sparks, the katana's own perfect-parry sound, a big
+  gold PARRY, a freeze and a breath of slow motion (alone only). A block is a dull knock, a few cold sparks and a small BLOCKED.
 - **Composure gone, he goes down on a knee** for 4 s: **[F] executes him**, whatever is in the player's hands and however healthy he
   was. Left alone he gets up with it all back. Under a quarter of his health one parry is enough.
 - **He guards.** A light swing at a man on his guard is held or, more likely the more you mash, **turned aside**, and his answer
@@ -55,8 +63,16 @@ dead (`loop.ts`). With both on the field only one starts an attack at a time.
 - Against a player with a gun he closes: the Retainer slips aside when aimed at, draws across the gap or leaps; the Incumbent charges,
   or splits the floor.
 - Measured on the Test Range, a bot that never misses or runs dry, no mods: SMG 13 to 25 s (Retainer) and 40 to 45 s (Incumbent), LMG 13 s
-  and 26 s, a pump gun as fast as it cycles 11 s (Retainer at 5 m). With a sword and perfect timing, executed after 3 or 4 parries (11 s)
-  and 4 or 5 (15 s). These are a bot's numbers: nobody had played it when this was written.
+  and 26 s, a pump gun as fast as it cycles 11 s (Retainer at 5 m). With a sword, a bot that presses as a person does
+  (`duel-live.mjs` `PLAY=human`: sees the star, reacts in 0.25 s give or take, holds the button 0.08 to 0.34 s): on his knees after about
+  13 s and 19 s, dead without an execution after 36 s and about a minute.
+
+## What the owner's first fight changed (2026-12-27)
+
+"I don't notice parries. The glow is white sometimes so it's hard to read. When I felt like I should have parried there's no stagger."
+He was right on all three. Measured with the same bot on what he played: 53 of 96 blows parried, and against the Retainer, going by the
+glint, 9 of 32. Why: a button held longer than 0.14 s became a plain block; with the katana in its sheath a press drew it and took the hit,
+in a shower of gold sparks; the glint was a pale dot that came 0.26 s ahead; and a parry looked like any other clash. Now 67 of 68.
 
 ## High ground and long ways round
 
@@ -70,7 +86,7 @@ every one at floor level. **Known gaps**, all in the Office: the roof of a lift 
 ## Code
 
 - `src/characters/blade/`: `ids.ts` (bodies, plates and their strengths), `samurai.ts`, `knight.ts`, `swords.ts` (the armour, built in code with
-  `mesher.ts`), `kit.ts` (dresses a body; the plates go through the Elites' armour pipeline), `trail.ts` (the ribbon behind a blade).
+  `mesher.ts`), `kit.ts` (dresses a body; the plates go through the Elites' armour pipeline), `trail.ts` (the ribbon behind a blade), `warn.ts` (the lit blade before a blow, and the two colours).
   Bodies under the armour: `tools/bake/archetypes/blades.ts` (`npx tsx tools/bake/bake.ts ot_retainer ot_incumbent`).
 - `src/enemies/outpost/overtime/bosses/duel/`: `numbers.ts` (every number), `brain.ts` (`Fencer`: what he does and what he makes of what is done to
   him; no engine in it), `clips.ts` (every move as keys), `duelists.ts` (`Duel` carries it out in the world; `DuelistManager`).
@@ -83,7 +99,7 @@ every one at floor level. **Known gaps**, all in the Office: the roof of a lift 
 ## Co-op
 
 `src/net/world/duelists.ts` (`otduel`). The host fights him. A blow on a guest is an ordinary `hurt`; the guest's machine answers what
-became of it (`met`), so a parry on their screen staggers him on every screen. A guest whose swing he meets is told (`arms`). Not
+became of it (`met`), so a parry on their screen staggers him on every screen. The warning goes to every screen as a note (`warn`, `warnCrush`). A guest whose swing he meets is told (`arms`). Not
 offered in co-op: executions (as everywhere) and his death's slow motion. **Not done:** a guest's own rockets are not turned (they go off on
 his plates), and a guest sees a cut round spark on his armour for the length of the ping.
 

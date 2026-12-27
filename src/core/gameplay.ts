@@ -435,6 +435,9 @@ export interface WeaponSystem extends GameSystem {
   bladeMet?(how: 'block' | 'parry'): void;
   /** Strain on the blade's guard, 0..1, and whether it has been knocked aside, for the HUD. */
   readonly bladeGuard?: { readonly strain: number; readonly broken: number };
+  /** A parry against another sword is open, and one pressed a moment late would still count (melee/bladeGuard.ts). */
+  readonly turning?: boolean;
+  readonly turnsLate?: boolean;
   /**
    * The SPRIG's Auto Sear (weapons/sprig.ts): `searCone` is the cone the next round uses, radians (0 unless the sear is in full
    * auto); `searLevel` is how open it is, 0 at rest to 1 at full (the viewmodel's `Anim.frenzy`).
@@ -1497,7 +1500,8 @@ export interface HudSystem extends GameSystem {
   /** Crosshair hit marker. */
   hitMarker(kind: 'body' | 'head' | 'kill' | 'armor' | 'armorThrough' | 'armorBroken'): void;
   /** The name of a move just done, called out small under the crosshair, as a fighting game does. Optional for stand-ins. */
-  callout?(text: string): void;
+  /** `gold`: a parry, big and unmistakable. `bad`: something was done to the player. */
+  callout?(text: string, tone?: 'gold' | 'bad'): void;
   /** A hold under way (a capture, a revive): the ring round the crosshair at `fill`, 0 to 1, this frame; 1 is done. Optional for stand-ins. */
   hold?(fill: number): void;
   /** Score text that floats up from a world position. */

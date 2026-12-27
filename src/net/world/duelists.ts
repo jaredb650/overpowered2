@@ -9,14 +9,16 @@
  */
 import * as THREE from 'three';
 import { BladeTrail } from '../../characters/blade/trail';
+import { BladeWarn, tellColor } from '../../characters/blade/warn';
+import { SWORDS } from '../../characters/blade/swords';
 import { bladeLook, type BladeLook } from '../../characters/blade/kit';
 import type { HumanoidAnimator } from '../../characters/animation/HumanoidAnimator';
 import type { PlayerSystem } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
-import { blowOf, BLOWS, DUELISTS, type BlowId, type DuelistId } from '../../enemies/outpost/overtime/bosses/duel/numbers';
+import { blowOf, BLOWS, DUELISTS, LEAD, type BlowId, type DuelistId } from '../../enemies/outpost/overtime/bosses/duel/numbers';
 import { clipFor, FOOTING, swordOpts } from '../../enemies/outpost/overtime/bosses/duel/clips';
 import {
-  duelSegments, dressDuelist, Flight, liveDuels, TRAIL, trailSpan, type Duel, type DuelNet, type DuelNote,
+  duelSegments, dressDuelist, Flight, liveDuels, TELL_GAIN, TRAIL, trailSpan, warnFx, type Duel, type DuelNet, type DuelNote,
 } from '../../enemies/outpost/overtime/bosses/duel/duelists';
 import { deflectFx } from '../../weapons/melee/show';
 import { blowLanded, type BlowMet } from '../../weapons/melee/bladeGuard';
@@ -27,7 +29,7 @@ import { validVec, type Vec } from './wire';
 
 /** One swordsman on the wire: who, his move and its count (so the same move twice is two), seconds in, turned about, alight, nerve gone 0..1, on his knees. */
 export interface DuelWire { u: number; d: 0 | 1; c: string; n: number; t: number; m?: 1; h?: 1; s: number; k?: 1 }
-const NOTES: readonly DuelNote[] = ['crash', 'cut', 'block', 'parry', 'turn', 'kindle', 'broken'];
+const NOTES: readonly DuelNote[] = ['crash', 'cut', 'block', 'parry', 'turn', 'kindle', 'broken', 'warn', 'warnCrush'];
 const RESULTS: readonly (BlowMet | 'hit')[] = ['parry', 'block', 'broken', 'hit'];
 
 export type DuelistsEvent =
@@ -47,7 +49,7 @@ const _n = new THREE.Vector3();
 const _launch = new THREE.Vector3();
 const vec = (v: THREE.Vector3): Vec => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100];
 
-interface Copy { uid: number; id: DuelistId; enemy: Enemy; look: BladeLook; trail: BladeTrail; n: number; hot: boolean }
+interface Copy { uid: number; id: DuelistId; enemy: Enemy; look: BladeLook; trail: BladeTrail; warn: BladeWarn; n: number; hot: boolean }
 
 export class DuelistsNet implements WorldModule, DuelNet {
   readonly stats = { sent: 0, recv: 0, answers: 0, dressed: 0 };
@@ -183,15 +185,22 @@ export class DuelistsNet implements WorldModule, DuelNet {
     if (d.n !== c.n) {
       const clip = clipFor(c.look.id, d.c);
       c.n = d.n;
+      if (d.c !== 'iai') this.calm(c);
       if (clip) anim.playMove(clip, { mix: 0.08, mirror: d.m === 1, target: this.eye, sword: swordOpts(c.look) });
     }
     // He is as far into it as the host's was when this left: a move is never restarted, only nudged.
     if (!clipFor(c.look.id, d.c)?.loop && anim.move && Math.abs(anim.move.t - d.t) > 0.12) anim.syncMove(d.t);
     if (d.h === 1 && !c.hot) {
       c.hot = c.look.hot.visible = true;
-      c.trail.setColor(TRAIL[c.id].hot, TRAIL[c.id].hotGain);
+      if (!c.warn.lit) this.calm(c);
     }
     c.enemy.bossSegments = duelSegments(c.enemy.health / Math.max(1, c.enemy.maxHealth), 1 - d.s, d.k === 1);
+  }
+
+  private calm(c: Copy): void {
+    c.warn.off();
+    const T = TRAIL[c.id];
+    c.trail.setColor(c.hot ? T.hot : T.cold, c.hot ? T.hotGain : T.gain);
   }
 
   /** Guest, every frame, before the copies are drawn. */
@@ -209,7 +218,7 @@ export class DuelistsNet implements WorldModule, DuelNet {
       const trail = new BladeTrail(TRAIL[id].cold);
       trail.gain = TRAIL[id].gain;
       ctx.render.scene.add(trail.mesh);
-      const c: Copy = { uid: d.u, id, enemy, look, trail, n: -1, hot: false };
+      const c: Copy = { uid: d.u, id, enemy, look, trail, warn: new BladeWarn(look.sword, SWORDS[look.id].tip), n: -1, hot: false };
       this.copies.set(d.u, c);
       this.stats.dressed++;
       (enemy.char.anim as unknown as HumanoidAnimator).scriptPosture(FOOTING[look.id], 8);
@@ -219,11 +228,13 @@ export class DuelistsNet implements WorldModule, DuelNet {
       if (!c.enemy.alive || c.enemy.uid !== uid || !this.replicas.map.has(uid)) {
         (c.enemy.char?.anim as unknown as HumanoidAnimator | undefined)?.endMove?.(0.08);
         c.trail.dispose();
+        c.warn.dispose();
         this.copies.delete(uid);
         continue;
       }
       const [from, to] = trailSpan(c.id);
       c.trail.update(c.look.sword, from, to, dt);
+      c.warn.update(dt);
     }
     for (let i = this.flights.length - 1; i >= 0; i--) if (this.flights[i]!.step(ctx, dt)) this.flights.splice(i, 1);
   }
@@ -235,7 +246,11 @@ export class DuelistsNet implements WorldModule, DuelNet {
     const c = this.copies.get(value.u);
     _at.set(...value.p);
     _n.copy(ctx.player.eye).sub(_at).normalize();
-    if (what === 'cut') deflectFx(ctx, _at, _n.negate(), false, true);
+    if (what === 'warn' || what === 'warnCrush') {
+      if (c) warnFx(ctx, _at, what === 'warnCrush', c.enemy.center);
+      c?.warn.start(what === 'warnCrush', LEAD);
+      c?.trail.setColor(tellColor(what === 'warnCrush'), TELL_GAIN);
+    } else if (what === 'cut') deflectFx(ctx, _at, _n.negate(), false, true);
     else if (what === 'block' || what === 'parry') ctx.fx.sparks(_at, _n, what === 'parry' ? 30 : 16, 0xdfeaff);
     else if (what === 'turn') {
       ctx.fx.sparks(_at, _n, 34, 0xffe0b0);
@@ -263,7 +278,10 @@ export class DuelistsNet implements WorldModule, DuelNet {
   }
 
   dispose(): void {
-    for (const c of this.copies.values()) c.trail.dispose();
+    for (const c of this.copies.values()) {
+      c.trail.dispose();
+      c.warn.dispose();
+    }
     this.copies.clear();
     this.flights.length = 0;
     if (liveDuels.m?.net === this) {
