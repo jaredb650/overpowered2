@@ -101,6 +101,9 @@ export function squadSizes(men: number, biggest: number, roll: () => number): nu
   return out;
 }
 
+/** Troopers a squad cannot do without: its lead and its medic, and from five men a third to carry the radio. */
+const riflesIn = (size: number): number => (size >= 5 ? 3 : 2);
+
 /** A squad of exactly `size`: a template, cut or grown with extra seats under the role caps. */
 export function buildSquad(size: number, round: number, roll: () => number): EnemyId[] {
   const open = SQUAD_TEMPLATES.filter(t => t.from <= round);
@@ -115,7 +118,7 @@ export function buildSquad(size: number, round: number, roll: () => number): Ene
     out.push(id);
   }
   // A lead and a medic in every squad; the round's men are counted, so seats change hands and none is added (variants/roster.ts).
-  return arrange(out, round, size, roll, true);
+  return arrange(out, round, size, roll, true, riflesIn(size));
 }
 
 /** Shotgun pairs: what the Commander's men learned of a player who closes in (`refit` without the burner). */
@@ -123,8 +126,8 @@ function shotgunPairs(squad: EnemyId[]): void {
   let swapped = 0;
   let rifles = squad.filter(m => m === 'trooper').length;
   for (let i = 1; i < squad.length && swapped < 2; i++) {
-    // Never the last two: one leads and one is the medic (variants/roster.ts).
-    if (squad[i] !== 'trooper' || rifles <= 2) continue;
+    // Never the lead's, the medic's or the radio's (variants/roster.ts).
+    if (squad[i] !== 'trooper' || rifles <= riflesIn(squad.length)) continue;
     rifles--;
     squad[i] = 'gunner';
     swapped++;

@@ -18,15 +18,15 @@ const SPARE: readonly EnemyId[] = ['riot', 'gunner', 'sniper', 'rocketeer', 'war
 
 /**
  * The squad with room for its lead and its medic. `fixed`: the round's men are counted already, so a seat changes hands and none is
- * added. Squads of one or two are crews and strays, and stay as they are.
+ * added. `troopers`: how many it needs at the least; Overtime's bigger squads want a third, for the radio. Squads of one or two are crews and strays, and stay as they are.
  */
-export function arrange(ids: readonly EnemyId[], round: number, most: number, roll: () => number = Math.random, fixed = false): EnemyId[] {
+export function arrange(ids: readonly EnemyId[], round: number, most: number, roll: () => number = Math.random, fixed = false, troopers = 2): EnemyId[] {
   const out = [...ids];
   if (out.length < 3) return out;
   const brute = out.indexOf('brute');
   if (brute >= 0 && round >= GUN_INSTEAD_FROM && roll() < GUN_INSTEAD) out[brute] = 'trooper';
   const count = (id: EnemyId): number => out.filter(m => m === id).length;
-  while (count('trooper') < 2) {
+  while (count('trooper') < Math.min(troopers, out.length)) {
     if (!fixed && out.length < most) {
       out.push('trooper');
       continue;

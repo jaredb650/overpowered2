@@ -633,6 +633,15 @@ export class OvertimeLoop {
     return a && !a.sq.elite && !a.sq.plan ? a.sq.seats[a.entered] ?? 'member' : null;
   }
 
+  /** Ordinary troopers' seats still to come in `os` after the man now arriving: not the troops', nor the radio's. */
+  rifleSeatsLeft(os: OutpostSquad): number {
+    const a = this.bySquad.get(os);
+    if (!a) return 0;
+    let n = 0;
+    for (let i = a.entered + 1; i < a.sq.members.length; i++) if (a.sq.members[i] === 'trooper' && a.sq.seats[i] === 'member') n++;
+    return n;
+  }
+
   /** Every soldier spawned while Overtime runs: which arrival he is, his seat, and his troop seat if he sits in one. */
   private onSpawned(e: Enemy): void {
     if (!this.entered || !this.round || this.capturedFrames.spawningRook) return;

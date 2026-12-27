@@ -318,6 +318,10 @@ export class Variants {
   /** What is still to come of this squad after the man now arriving. */
   private coming(squad: OutpostSquad, size: number): Coming {
     const list = squad.roster;
+    if (this.o.overtimeActive) {
+      const loop = this.o.waves.overtimeLoop;
+      return { troopers: loop.rifleSeatsLeft(squad), brute: !!list?.includes('brute') || squad.members.some(m => m.e.id === 'brute'), size };
+    }
     if (!list) return { troopers: 0, brute: squad.members.some(m => m.e.id === 'brute'), size };
     let troopers = 0;
     for (let i = squad.arrived + 1; i < list.length; i++) if (list[i] === 'trooper') troopers++;

@@ -12,7 +12,7 @@ import type { Socket } from '../../../src/characters/format';
 import { DETAIL_CLOTH, Model, type Edit, type Mat } from '../model';
 import type { PropDef } from '../props';
 import {
-  add, at, blend, capsule, cone, cut, cyl, ellipsoid, fbm, frameE, frameY, frameZ, frustum, mix, norm, rbox, rows, scale, sphere, spline, strap, sub, torus, tube,
+  add, at, blend, capsule, cone, cut, cyl, ellipsoid, fbm, frameE, frameY, frameZ, frustum, mix, norm, rbox, rows, scale, sphere, spline, sub, torus, tube,
   type Shape, type V3,
 } from '../sdf';
 import {
