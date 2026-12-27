@@ -26,7 +26,12 @@ import type { Vehicle as EnemyVehicle } from '../../enemies/vehicles/vehicle';
 import { ModelMaterials } from '../../progression/modelkit';
 import { DRIVE_VEHICLES } from './data';
 import { buildVehicleModel, type VehicleModelRig } from './models';
-import type { DriveVehicleDef } from './types';
+import type { DriveVehicleDef, VehicleCategory } from './types';
+import type { MapIcon } from '../../core/gameplay';
+
+const MAP_ICON: Readonly<Record<VehicleCategory, MapIcon>> = {
+  wheeled: 'car', moto: 'car', hover: 'car', tracked: 'tank', helicopter: 'heli', jet: 'jet',
+};
 
 export type AiFriendlyVehicleKind = 'aegis' | 'bastion' | 'jackal' | 'valkyrie' | 'kestrel';
 export type AiGroundVehicleKind = 'aegis' | 'bastion' | 'jackal';
@@ -282,7 +287,7 @@ export class AiFriendlyVehicle implements FriendlyGroundTarget {
 
     this.markerPos.copy(this.position).setY(this.position.y + this.def.halfHeight * 2 + 1.2);
     const label = opts.label ?? `ALLY · ${this.def.shortName}`;
-    this.unmark = ctx.hud?.follow?.(this.markerPos, label, '#38e8ff') ?? null;
+    this.unmark = ctx.hud?.follow?.(this.markerPos, label, '#38e8ff', false, false, MAP_ICON[this.def.category]) ?? null;
   }
 
   /** Configures ground waypoint lane and gate stop index(es). */

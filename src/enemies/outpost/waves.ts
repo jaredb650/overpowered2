@@ -155,7 +155,7 @@ export class OutpostWaves implements WaveSystem {
     if (this.seat === 0) {
       // The rest of the wave waits outside the wire until there is room in the fight.
       if (this.o.hostile + squad.length > MAX_HOSTILE) return;
-      this.o.formSquad(squad.length);
+      this.o.formSquad(squad.length, undefined, squad);
       this.o.commander.onSquadFormed(this.cursor);
     }
     this.o.sendIn(squad[this.seat]!);

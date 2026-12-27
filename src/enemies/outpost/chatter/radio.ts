@@ -93,17 +93,36 @@ function radioCheck(o: Outpost, squad: OutpostSquad, dead: Soldier): void {
     const r = listener(o, squad);
     if (r) o.comms.say('radioCheck', r, null, { slots });
   });
+  // Somebody goes and gets it off him (moments.ts), if anyone can be spared: a few seconds with his back to the fight.
+  const where = dead.e?.position?.clone?.() ?? null;
+  const fetch = (tries: number): void => {
+    if (squad.wipeReported || squad.radioman) return;
+    if (where && o.moments.fetchRadio(squad, where, s => {
+      squad.radioman = s;
+      o.comms.say('radioGrab', s, deadSnap, { slots });
+    })) return;
+    if (tries > 0) o.comms.after(4, () => fetch(tries - 1));
+    else lost();
+  };
+  const lost = (): void => {
+    const r = listener(o, squad);
+    if (!r) return;
+    o.comms.say('radioLost', r, null, { slots });
+    for (const m of r.squad.members) if (m.fighting) o.scare(m, FEAR.allyDown * 0.5);
+  };
   o.comms.after(7, () => {
     if (squad.wipeReported) return;
+    if (o.moments && !o.isStealthMode && !squad.directed && !squad.eliteTeam) {
+      if (Math.random() < GRAB) fetch(2);
+      else lost();
+      return;
+    }
     const survivor = squad.members.find(m => m.e?.alive !== false && m.fighting && !m.injuries.mute) ?? null;
     if (survivor && !squad.radioman && Math.random() < GRAB) {
       squad.radioman = survivor;
       o.comms.say('radioGrab', survivor, deadSnap, { slots });
       return;
     }
-    const r = listener(o, squad);
-    if (!r) return;
-    o.comms.say('radioLost', r, null, { slots });
-    for (const m of r.squad.members) if (m.fighting) o.scare(m, FEAR.allyDown * 0.5);
+    lost();
   });
 }

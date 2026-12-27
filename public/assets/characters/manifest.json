@@ -51,8 +51,8 @@
   },
   "warden": {
    "file": "warden.bin",
-   "bytes": 681300,
-   "triangles": 13964,
+   "bytes": 789756,
+   "triangles": 13948,
    "kind": "character"
   },
   "stalker": {
@@ -635,6 +635,384 @@
    "file": "eliteHelmetAdvisor.bin",
    "bytes": 80848,
    "triangles": 3198,
+   "kind": "prop"
+  },
+  "patrolCap": {
+   "file": "patrolCap.bin",
+   "bytes": 36820,
+   "triangles": 1400,
+   "kind": "prop"
+  },
+  "vetBeret": {
+   "file": "vetBeret.bin",
+   "bytes": 38716,
+   "triangles": 1400,
+   "kind": "prop"
+  },
+  "troopRifle": {
+   "file": "troopRifle.bin",
+   "bytes": 76584,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "plainHelmet": {
+   "file": "plainHelmet.bin",
+   "bytes": 62192,
+   "triangles": 2400,
+   "kind": "prop"
+  },
+  "coveredHelmet": {
+   "file": "coveredHelmet.bin",
+   "bytes": 63780,
+   "triangles": 2398,
+   "kind": "prop"
+  },
+  "heavyHelmet": {
+   "file": "heavyHelmet.bin",
+   "bytes": 70068,
+   "triangles": 2388,
+   "kind": "prop"
+  },
+  "drumHelmet": {
+   "file": "drumHelmet.bin",
+   "bytes": 62672,
+   "triangles": 2400,
+   "kind": "prop"
+  },
+  "blastHelmet": {
+   "file": "blastHelmet.bin",
+   "bytes": 67756,
+   "triangles": 2398,
+   "kind": "prop"
+  },
+  "flashHelmet": {
+   "file": "flashHelmet.bin",
+   "bytes": 66108,
+   "triangles": 2398,
+   "kind": "prop"
+  },
+  "smokeHood": {
+   "file": "smokeHood.bin",
+   "bytes": 75516,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "runnerGoggles": {
+   "file": "runnerGoggles.bin",
+   "bytes": 40684,
+   "triangles": 1400,
+   "kind": "prop"
+  },
+  "troopRifleGl": {
+   "file": "troopRifleGl.bin",
+   "bytes": 92948,
+   "triangles": 3400,
+   "kind": "prop"
+  },
+  "heavyRifle": {
+   "file": "heavyRifle.bin",
+   "bytes": 95072,
+   "triangles": 3400,
+   "kind": "prop"
+  },
+  "troopBelt": {
+   "file": "troopBelt.bin",
+   "bytes": 126908,
+   "triangles": 4200,
+   "kind": "prop"
+  },
+  "doubleBarrel": {
+   "file": "doubleBarrel.bin",
+   "bytes": 72388,
+   "triangles": 2598,
+   "kind": "prop"
+  },
+  "slugGun": {
+   "file": "slugGun.bin",
+   "bytes": 84068,
+   "triangles": 3000,
+   "kind": "prop"
+  },
+  "drumGun": {
+   "file": "drumGun.bin",
+   "bytes": 106284,
+   "triangles": 3394,
+   "kind": "prop"
+  },
+  "gunShield": {
+   "file": "gunShield.bin",
+   "bytes": 132908,
+   "triangles": 5200,
+   "kind": "prop"
+  },
+  "bruteCannon": {
+   "file": "bruteCannon.bin",
+   "bytes": 138464,
+   "triangles": 4800,
+   "kind": "prop"
+  },
+  "drumLauncher": {
+   "file": "drumLauncher.bin",
+   "bytes": 115412,
+   "triangles": 3972,
+   "kind": "prop"
+  },
+  "smokeLauncher": {
+   "file": "smokeLauncher.bin",
+   "bytes": 115416,
+   "triangles": 3972,
+   "kind": "prop"
+  },
+  "flashGun": {
+   "file": "flashGun.bin",
+   "bytes": 90220,
+   "triangles": 3196,
+   "kind": "prop"
+  },
+  "vetChest": {
+   "file": "vetChest.bin",
+   "bytes": 49484,
+   "triangles": 1800,
+   "kind": "prop"
+  },
+  "vetHips": {
+   "file": "vetHips.bin",
+   "bytes": 49564,
+   "triangles": 1800,
+   "kind": "prop"
+  },
+  "vetHipsGunner": {
+   "file": "vetHipsGunner.bin",
+   "bytes": 48156,
+   "triangles": 1800,
+   "kind": "prop"
+  },
+  "heavyChest": {
+   "file": "heavyChest.bin",
+   "bytes": 73120,
+   "triangles": 2600,
+   "kind": "prop"
+  },
+  "heavyShoulderL": {
+   "file": "heavyShoulderL.bin",
+   "bytes": 52908,
+   "triangles": 1784,
+   "kind": "prop"
+  },
+  "heavyShoulderR": {
+   "file": "heavyShoulderR.bin",
+   "bytes": 51096,
+   "triangles": 1776,
+   "kind": "prop"
+  },
+  "heavyForearmL": {
+   "file": "heavyForearmL.bin",
+   "bytes": 34476,
+   "triangles": 1193,
+   "kind": "prop"
+  },
+  "heavyForearmR": {
+   "file": "heavyForearmR.bin",
+   "bytes": 34160,
+   "triangles": 1194,
+   "kind": "prop"
+  },
+  "heavyThighL": {
+   "file": "heavyThighL.bin",
+   "bytes": 34788,
+   "triangles": 1200,
+   "kind": "prop"
+  },
+  "heavyThighR": {
+   "file": "heavyThighR.bin",
+   "bytes": 35128,
+   "triangles": 1200,
+   "kind": "prop"
+  },
+  "heavyShinL": {
+   "file": "heavyShinL.bin",
+   "bytes": 36076,
+   "triangles": 1200,
+   "kind": "prop"
+  },
+  "heavyShinR": {
+   "file": "heavyShinR.bin",
+   "bytes": 36396,
+   "triangles": 1188,
+   "kind": "prop"
+  },
+  "beltsWorn": {
+   "file": "beltsWorn.bin",
+   "bytes": 134100,
+   "triangles": 4186,
+   "kind": "prop"
+  },
+  "beltBox": {
+   "file": "beltBox.bin",
+   "bytes": 36584,
+   "triangles": 1400,
+   "kind": "prop"
+  },
+  "shellBelt": {
+   "file": "shellBelt.bin",
+   "bytes": 96532,
+   "triangles": 2971,
+   "kind": "prop"
+  },
+  "shellBeltHeavy": {
+   "file": "shellBeltHeavy.bin",
+   "bytes": 74896,
+   "triangles": 2587,
+   "kind": "prop"
+  },
+  "shellCross": {
+   "file": "shellCross.bin",
+   "bytes": 150804,
+   "triangles": 4999,
+   "kind": "prop"
+  },
+  "apronChest": {
+   "file": "apronChest.bin",
+   "bytes": 99688,
+   "triangles": 3194,
+   "kind": "prop"
+  },
+  "apronHips": {
+   "file": "apronHips.bin",
+   "bytes": 45492,
+   "triangles": 1598,
+   "kind": "prop"
+  },
+  "drumChest": {
+   "file": "drumChest.bin",
+   "bytes": 76748,
+   "triangles": 2600,
+   "kind": "prop"
+  },
+  "drumShoulderL": {
+   "file": "drumShoulderL.bin",
+   "bytes": 52764,
+   "triangles": 1798,
+   "kind": "prop"
+  },
+  "drumShoulderR": {
+   "file": "drumShoulderR.bin",
+   "bytes": 54232,
+   "triangles": 1800,
+   "kind": "prop"
+  },
+  "shellRack": {
+   "file": "shellRack.bin",
+   "bytes": 100220,
+   "triangles": 3400,
+   "kind": "prop"
+  },
+  "smokeRack": {
+   "file": "smokeRack.bin",
+   "bytes": 95796,
+   "triangles": 3200,
+   "kind": "prop"
+  },
+  "flashRig": {
+   "file": "flashRig.bin",
+   "bytes": 88192,
+   "triangles": 3000,
+   "kind": "prop"
+  },
+  "facePlate": {
+   "file": "facePlate.bin",
+   "bytes": 54368,
+   "triangles": 1800,
+   "kind": "prop"
+  },
+  "trooperLight": {
+   "file": "trooperLight.bin",
+   "bytes": 674936,
+   "triangles": 11872,
+   "kind": "character"
+  },
+  "gunnerLight": {
+   "file": "gunnerLight.bin",
+   "bytes": 723896,
+   "triangles": 11738,
+   "kind": "character"
+  },
+  "medicHelmet": {
+   "file": "medicHelmet.bin",
+   "bytes": 77532,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "leadCap": {
+   "file": "leadCap.bin",
+   "bytes": 68152,
+   "triangles": 2396,
+   "kind": "prop"
+  },
+  "leadHelmet": {
+   "file": "leadHelmet.bin",
+   "bytes": 79616,
+   "triangles": 2988,
+   "kind": "prop"
+  },
+  "medicPack": {
+   "file": "medicPack.bin",
+   "bytes": 95644,
+   "triangles": 3600,
+   "kind": "prop"
+  },
+  "medicArm": {
+   "file": "medicArm.bin",
+   "bytes": 27824,
+   "triangles": 896,
+   "kind": "prop"
+  },
+  "medicHips": {
+   "file": "medicHips.bin",
+   "bytes": 62436,
+   "triangles": 2200,
+   "kind": "prop"
+  },
+  "wardProjector": {
+   "file": "wardProjector.bin",
+   "bytes": 119096,
+   "triangles": 3570,
+   "kind": "prop"
+  },
+  "bombSuit": {
+   "file": "bombSuit.bin",
+   "bytes": 768592,
+   "triangles": 13988,
+   "kind": "character"
+  },
+  "bombPlate": {
+   "file": "bombPlate.bin",
+   "bytes": 54200,
+   "triangles": 2200,
+   "kind": "prop"
+  },
+  "bombShoulderL": {
+   "file": "bombShoulderL.bin",
+   "bytes": 54492,
+   "triangles": 1792,
+   "kind": "prop"
+  },
+  "bombShoulderR": {
+   "file": "bombShoulderR.bin",
+   "bytes": 53936,
+   "triangles": 1792,
+   "kind": "prop"
+  },
+  "bombThighL": {
+   "file": "bombThighL.bin",
+   "bytes": 32236,
+   "triangles": 1200,
+   "kind": "prop"
+  },
+  "bombThighR": {
+   "file": "bombThighR.bin",
+   "bytes": 33328,
+   "triangles": 1200,
    "kind": "prop"
   }
  }

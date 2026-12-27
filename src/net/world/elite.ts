@@ -8,7 +8,7 @@
  * - `edes`: a warning begins (who at whom), he turned back, or the player stopped it;
  * - `emercy`: the mercy shot landed;
  * - `efrag`: an Elite picked up a player's frag: it is gone from every screen;
- * - `emove`: an Advisor starts, ends or lands (or misses) a move;
+ * - `emove`: an Advisor starts, ends or lands (or misses) a move, or an ordinary soldier goes over a desk (outpost/vault.ts);
  * - `ewipe`: a whole Advisor team is dead (the banner).
  * Guest to host:
  * - `eflash`: my flash shell went off here (it counts against their shutters and stops an execution).
@@ -189,11 +189,11 @@ export class EliteNet implements WorldModule {
 
   private sendMoves(outpost: Outpost): void {
     const now = outpost.elite.w.now;
-    const list = outpost.elite.soldiers;
+    const list = outpost.soldiers;
     this.seenMoves.clear();
     for (let i = 0; i < list.length; i++) {
       const s = list[i]!;
-      if (!readMove(s, _move)) continue;
+      if ((!s.elite && !s.vaulting) || !readMove(s, _move)) continue;
       const id = s.e.uid;
       this.seenMoves.add(id);
       const start = now - _move.t;
@@ -372,7 +372,7 @@ export class EliteNet implements WorldModule {
     }
     const late = this.clock.late(value.ht, now);
     this.replicas.whenSeen(value.uid, enemy => {
-      if (enemy.id !== 'elite_advisor') return;
+      if (enemy.id !== 'elite_advisor' && MOVE_KINDS[value.k] !== 'vault') return;
       this.took('emove');
       const view = freshMove();
       view.k = MOVE_KINDS[value.k]!;

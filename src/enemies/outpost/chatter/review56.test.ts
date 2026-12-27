@@ -270,7 +270,7 @@ describe('3. small talk cut short: once it started, and for a leader too', () =>
     const f = chatting();
     const dead = f.c.a!;
     const friend = f.c.b!;
-    Object.assign(f.o, { w: f.w, comms: f.comms, scare: () => {}, squadShattered: () => {} });
+    Object.assign(f.o, { w: f.w, comms: f.comms, scare: () => {}, shock: () => {}, cover: { pick: () => null }, squadShattered: () => {} });
     f.alpha.leader = dead;
     dead.e.alive = false;
     dead.e.health = 0;
@@ -286,7 +286,8 @@ describe('3. small talk cut short: once it started, and for a leader too', () =>
     expect(f.heard.some(l => l.kind === 'leaderDown')).toBe(false);
     // The new leader takes command all the same.
     expect((f.alpha as unknown as { stunnedUntil: number }).stunnedUntil).toBeGreaterThan(f.w.now);
-    f.run(3, f.w.now);
+    // A regular squad is without orders for some seconds before he does (squad.ts `LEADERLESS_SECONDS`).
+    f.run(9, f.w.now);
     expect(f.heard.some(l => l.kind === 'takingCommand')).toBe(true);
   });
 

@@ -30,7 +30,7 @@ import {
   ADAPTATIONS, ELITE_BOUNTY, ELITE_RANK, ELITE_TEAMS, ELITES, type EliteAdaptationId, type EliteId, type EliteLine, type EliteTeamId,
 } from './plan';
 import { ELITE_SPECIALISTS } from './specialistPlan';
-import { freshSurvival, survival } from './survival';
+import { freshSurvival, survival, survivalOf } from './survival';
 import { freshTactics, tactics } from './tactics';
 import { eliteAttacks } from './weapons';
 
@@ -323,6 +323,11 @@ export class EliteSystem implements EliteHost {
       }
     }
     return best;
+  }
+
+  /** An Elite is on his way to this man, or has a gun on him: the garrison leaves him to it (outpost/nerve.ts). */
+  holdsToAccount(s: Soldier): boolean {
+    return survivalOf(this.modules)?.discipline.holds(s) ?? false;
   }
 
   /** The round's teams, as the modules would have them (adaptations change who comes). */

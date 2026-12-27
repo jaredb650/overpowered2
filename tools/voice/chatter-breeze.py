@@ -130,7 +130,7 @@ def target_lufs(row):
 
 # --- The take check ---
 INTERJ = re.compile(r'^(heh+|a+h*|ah+|a+r*g+h*|o+h*|oh+|u+h*|uh+|ugh+|ng+h*|gah|agh|hn+g*|mm+|hm+|ha+|he+|argh+|aah+|ooh+|ow+|eh+|er+|um+)$')
-SPELL = {'metres': 'meters', 'metre': 'meter', 'armour': 'armor', 'grey': 'gray', 'ok': 'okay', 'alright': 'all right', 'kay': 'okay',
+SPELL = {'icefront': 'eyes front', 'metres': 'meters', 'metre': 'meter', 'armour': 'armor', 'grey': 'gray', 'ok': 'okay', 'alright': 'all right', 'kay': 'okay',
          'cheers': 'cheers', 'yeah': 'yeah', 'yep': 'yeah', 'nope': 'no', 'gonna': 'going to', 'gotta': 'got to', 'wanna': 'want to',
          'cause': 'because', 'r6': 'our six', 'rsix': 'our six', 'til': 'until', 'till': 'until', 'mister': 'mr', 'sergeant': 'sarge', 'tick': 'tick'}
 

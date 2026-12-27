@@ -11,7 +11,7 @@ type Collider = RAPIER.Collider;
 interface Mover { c: Collider; radius: number; inert: boolean }
 export const propContacts = new WeakMap<PhysicsSystem, RestProps>();
 
-// Bits 0–9 belong to CG, 10 and 11 to living muscles. Pair the two
+// Bits 0–9 and 14 belong to CG, 10 and 11 to living muscles. Pair the two
 // short-lived sets without changing what any gameplay query can see.
 const SHARD = 1 << 12, WOKEN = 1 << 13;
 const coupled = new WeakSet<Rag>();

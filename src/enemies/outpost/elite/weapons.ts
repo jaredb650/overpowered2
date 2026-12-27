@@ -123,7 +123,7 @@ function bullet(e: Enemy, w: AiWorld, damage: number, speed: number, flash: Muzz
     w.ctx.combat.spawnProjectile({
       origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: damage * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 1.6, shooter: e,
     });
-    s?.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
+    s?.squad.outpost.suppression.round(_muzzle, _dir);
   }
   if (flash) w.ctx.combat.enemyMuzzle(_muzzle, _dir, flash, muzzleSocket(e));
 }
@@ -308,7 +308,7 @@ const shotgun: AttackDef = {
         });
       }
       w.ctx.combat.enemyMuzzle(_muzzle, _target, 'shotgun', muzzleSocket(e));
-      s?.squad.outpost.suppression.round(_muzzle, _target, e.hasLos);
+      s?.squad.outpost.suppression.round(_muzzle, _target);
     }
     w.ctx.audio.play('enemy_shotgun', { position: _muzzle, pitch: 1.08, pitchJitter: 0.08 });
     e.char.anim.play('shoot', 0.8);
@@ -415,7 +415,7 @@ const marksman: AttackDef = {
       damage: (still ? G.marksman.still : G.marksman.damage) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e,
     });
     w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
-    s?.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
+    s?.squad.outpost.suppression.round(_muzzle, _dir);
     w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
     e.char.anim.play('shoot', 0.8);
     e.shotsFired++;

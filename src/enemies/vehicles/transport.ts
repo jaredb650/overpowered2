@@ -236,7 +236,7 @@ export class FastRopeHeli extends Vehicle {
       sayAir(this.sys.ctx, 'airStrike', this.speaker, { ropes: true });
       const o = this.sys.manager.outpost;
       if (o && this.onboard.length > 0) {
-        this.squad = o.muster(this.onboard.length, this.lz);
+        this.squad = o.muster(this.onboard.length, this.lz, [...this.onboard]);
       }
       return;
     }
@@ -418,7 +418,7 @@ export class FastRopeHeli extends Vehicle {
     const { sys, onboard, rappelling } = this;
     const { manager } = sys;
     const o = manager.outpost;
-    if (o && !this.squad && onboard.length) this.squad = o.muster(onboard.length, this.lz);
+    if (o && !this.squad && onboard.length) this.squad = o.muster(onboard.length, this.lz, [...onboard]);
     const men: Enemy[] = [];
     for (const r of rappelling) {
       r.enemy.pinned = false;

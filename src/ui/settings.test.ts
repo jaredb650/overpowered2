@@ -229,7 +229,7 @@ describe('suppression and HUD visibility toggles', () => {
       const sup = new Suppression({
         ctx, now: 1, player: { alive: true, chest: new THREE.Vector3(0, 1.2, 0) },
       } as never);
-      sup.round(new THREE.Vector3(0, 1.2, -10), new THREE.Vector3(0, 0, 1), true);
+      sup.round(new THREE.Vector3(0, 1.2, -10), new THREE.Vector3(0, 0, 1));
       expect(sup.level).toBe(0);
       expect(sup.cracks).toBe(0);
       expect(kick).not.toHaveBeenCalled();

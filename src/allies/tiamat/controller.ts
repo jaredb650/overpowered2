@@ -81,6 +81,7 @@ import { raycastTiamatChassis, type ChassisHit } from './hitShape';
 import { TiamatModel, type TiamatClawAction, type TiamatPoseInput } from './model';
 import { POSE_FLAG, POSE_ANGLES, POSE_UNITS, TiamatTap, tiamatBuilt, tiamatActionId, tiamatClawId, type TiamatKick, type TiamatPoseState, type TiamatPresenter } from './presentation';
 import { TiamatRadio } from './radio';
+import { TIAMAT_HURT_MARK, TIAMAT_MARK } from '../data';
 import { TiamatRageState } from './rage';
 import { isIncomingBlockedByShield } from './shield';
 import { tiamatSubjectOfEnemy, tiamatSubjectOfVehicleKind } from './subjects';
@@ -7937,8 +7938,8 @@ export class TiamatAlly {
     if (label === this.markerLabel && this.unmark) return;
     this.clearMarker();
     this.markerLabel = label;
-    const color = this.lastHitTimer > 0 ? '#ff9a3c' : '#ff5a26';
-    this.unmark = this.ctx.hud?.follow?.(this.markerPos, label, color) ?? null;
+    const color = this.lastHitTimer > 0 ? TIAMAT_HURT_MARK : TIAMAT_MARK;
+    this.unmark = this.ctx.hud?.follow?.(this.markerPos, label, color, false, false, 'tiamat') ?? null;
   }
 
   private clearMarker(): void {

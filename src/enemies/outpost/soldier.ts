@@ -5,6 +5,7 @@ import { chance } from '../../core/math';
 import { finishAttack } from '../brain';
 import { Attention } from './attention';
 import { Injuries } from '../wounds/injuries';
+import type { Vaulting } from './vault';
 import type { Enemy } from '../Enemy';
 import type { CoverSpot } from './cover';
 import type { EliteState } from './elite/module';
@@ -13,11 +14,24 @@ import type { MoraleState } from './morale';
 import { RANKS, type Rank, type RankDef } from './rank';
 import { Route } from './routes';
 import type { OutpostSquad } from './squad';
+import type { VariantSheet } from './variants/plan';
 
 export type Task = 'hold' | 'move';
 export type HoldStage = 'hide' | 'peek';
 export type Fate = 'none' | 'flee' | 'surrender';
-export type AidStage = 'none' | 'reach' | 'drag' | 'treat';
+/** A short job of his own that takes him out of the fight for a moment (moments.ts). */
+export interface Errand {
+  kind: 'table' | 'gun' | 'radio' | 'mourn';
+  readonly at: THREE.Vector3;
+  /** What it is about: the table's id, the gun's place in the list, the dead man's name. */
+  id: number;
+  who: Soldier | null;
+  stage: 'go' | 'do';
+  since: number;
+  began: number;
+  done: boolean;
+}
+export type AidStage = 'none' | 'reach' | 'tie' | 'drag' | 'treat';
 export type Grenade = 'frag' | 'flash';
 /** What is in his hands. */
 export type Weapon = 'primary' | 'sidearm' | 'none';
@@ -77,6 +91,45 @@ export class Soldier {
   state: MoraleState = 'steady';
   /** Last time something frightened him. Morale only comes back after a quiet spell. */
   scaredAt = -99;
+  /** When he walked in, and since when his nerve has been gone (nerve.ts). */
+  arrivedAt = -99;
+  panickedAt = -99;
+  /** Deaths he has just seen, wearing off: the fifth in ten seconds frightens him less than the first did (`Outpost.shock`). */
+  numb = 0;
+  numbAt = -99;
+  /** A friend got hold of him: until then little gets through. When he may be tried again, how often he has been, when he may help. */
+  steadiedUntil = -99;
+  steadyAt = 0;
+  steadyTries = 0;
+  helpAt = 0;
+  /** The last of another squad, taken in by this one and not yet asked about it. */
+  stray = false;
+  /** Knelt with the rest of his squad on the leader's word. */
+  together = false;
+  /** One of the last men of the wave, and what he is doing about it (lastMen.ts). */
+  lastMan = false;
+  charging = false;
+  /** He has said his last words on the radio already (flight.ts `selfFrame`). */
+  lastWords = false;
+  /** A short gesture to make where he stands, from when until when (`Nerve.gesture`, played by `hold`). */
+  gesture: PostureName | null = null;
+  gestureAt = 0;
+  gestureUntil = 0;
+  /** The player's gun has been on him since then (-1: it is not), and when he may next duck for it. */
+  aimedSince = -1;
+  duckReadyAt = 0;
+  /** Behind a wall taller than he is, on his feet: which side he waits at (walls.ts), and whether he comes out low. */
+  wallSide: -1 | 0 | 1 = 0;
+  wallLow = false;
+  /** The man he shares a corner with, him over or under. */
+  corner2: Soldier | null = null;
+  /** Of the two, the one who came: he waits further back along the wall and fires over the other (scenes.ts). */
+  cornerBack = false;
+  /** Going over something waist-high, and when he may look for the next (vault.ts). */
+  vaulting: Vaulting | null = null;
+  vaultAt = 0;
+  /** Something he has gone to fetch or do (moments.ts). */
+  errand: Errand | null = null;
 
   /** 0..1 how sure he is he saw something. Reaching 1 is a sighting. */
   notice = 0;
@@ -262,15 +315,36 @@ export class Soldier {
   /** An ally he has turned his gun on instead of the player. See `Foe`. */
   foe: Foe | null = null;
 
-  /** On the ground, unable to act. Set through Outpost.setDowned. */
+  /** On the ground, unable to act, and since when. Set through Outpost.setDowned. */
   downed = false;
+  downedAt = -99;
+  /** Patched up and sat against a wall with a gun, because his legs will not hold him (`Outpost.propUp`). */
+  propped = false;
   rescuer: Soldier | null = null;
   patient: Soldier | null = null;
   aidStage: AidStage = 'none';
   aidUntil = 0;
   aidStalls = 0;
+  /** Never to fight again, and tied off (medic.ts): 1 waiting to be moved, 2 laid down out of the way. Not in the round's count. */
+  evacuee: 0 | 1 | 2 = 0;
+  /** No player has been able to see him since then, once he is out of it. */
+  unseenSince = -1;
   /** Custom capture bounty (credits) overriding `BOUNTY[rank]` when set (e.g. Overtime's Morale Officer). */
   bounty: number | null = null;
+  /** The subtype he is (variants/), or null for a man of his type as issued. */
+  variant: VariantSheet | null = null;
+  /** A Smoke Man's order: a round is wanted, and where. */
+  smokeWanted = false;
+  readonly smokeAt = new THREE.Vector3();
+  /** How much faster than other men he sprints: the Runner and the Double-Barrel. */
+  hustle = 1;
+  /** When he next acts on his own judgement: a lob, a flash, a run round the side (variants/index.ts). */
+  ownAt = 0;
+  /** How long the last thing he decided for himself still stands, 0 for nothing. */
+  ownUntil = 0;
+  /** A Warden's (ward.ts): the friend his next bubble is for, and how many of his are up. */
+  wardFor: Soldier | null = null;
+  wardsUp = 0;
   /** Set on an Elite (elite/index.ts): his unit, team and each builder's own state. Null for everyone else. */
   elite: EliteState | null = null;
 
@@ -291,7 +365,20 @@ export class Soldier {
     this.team = 0;
     this.morale = this.baseMorale = 100;
     this.state = 'steady';
-    this.scaredAt = -99;
+    this.scaredAt = this.arrivedAt = this.panickedAt = this.numbAt = this.steadiedUntil = -99;
+    this.numb = this.steadyAt = this.steadyTries = this.helpAt = 0;
+    this.stray = this.together = this.lastMan = this.charging = this.lastWords = false;
+    this.gesture = null;
+    this.gestureAt = this.gestureUntil = 0;
+    this.aimedSince = -1;
+    this.duckReadyAt = 0;
+    this.wallSide = 0;
+    this.wallLow = false;
+    this.corner2 = null;
+    this.cornerBack = false;
+    this.errand = null;
+    this.vaulting = null;
+    this.vaultAt = 0;
     this.attention.clear();
     this.sensedAt = -99;
     this.dry = this.sprintSpent = false;
@@ -357,10 +444,14 @@ export class Soldier {
     this.judgeAt = this.rearmCheckAt = this.watchedAt = 0;
     this.wasLeader = false;
     this.downed = false;
+    this.downedAt = -99;
+    this.propped = false;
     this.rescuer = this.patient = null;
     this.aidStage = 'none';
     this.aidUntil = 0;
     this.aidStalls = 0;
+    this.evacuee = 0;
+    this.unseenSince = -1;
     this.injuries.clear();
     this.baseSpeed = 1;
     this.weapon = 'primary';
@@ -374,6 +465,13 @@ export class Soldier {
     this.foe = null;
     this.bounty = null;
     this.elite = null;
+    this.variant = null;
+    this.smokeWanted = false;
+    this.smokeAt.set(0, 0, 0);
+    this.hustle = 1;
+    this.ownAt = this.ownUntil = 0;
+    this.wardFor = null;
+    this.wardsUp = 0;
   }
 
   get callsign(): string {
@@ -407,7 +505,7 @@ interface Posed {
 }
 
 /** Postures a man holds a pistol out in, when the hand with the grip is gone. */
-const AIMING: ReadonlySet<PostureName> = new Set<PostureName>(['stand', 'ready', 'guard', 'kneelFire', 'peek', 'leanLeft', 'leanRight']);
+const AIMING: ReadonlySet<PostureName> = new Set<PostureName>(['stand', 'ready', 'guard', 'kneelFire', 'peek', 'leanLeft', 'leanRight', 'wallLeanLeft', 'wallLeanRight', 'wallLowLeft', 'wallLowRight', 'charge']);
 /** Postures a gut wound will not let him straighten up into. */
 const UPRIGHT: ReadonlySet<PostureName> = new Set<PostureName>(['stand', 'ready', 'guard', 'kneelFire', 'crouch', 'peek']);
 /** Seconds between a man's last moment of cowering and the first thing he can do with his hands: he has to pick the gun up. */
@@ -453,6 +551,7 @@ export function worn(s: Soldier, posture: PostureName): PostureName {
     // Gore has him: he gets back to the floor postures when it hands him over.
     if (e.downed) return 'downed';
     const still = e.mode !== 'point';
+    if (s.propped && still) return 'propped';
     if (s.weapon === 'sidearm' && (e.attack !== null || still)) return 'floorFire';
     if (still) return 'floorDying';
     return b.limp < 0 ? 'floorCrawlRight' : 'floorCrawlLeft';

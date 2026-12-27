@@ -15,6 +15,7 @@
  * own events, moves.ts everything else (the record's coarse animation bits are carried but no longer played). A killed uid is remembered (`dead`, bounded) so a late chunk never
  * brings it back, and something meant for an enemy not yet seen can wait for it (`whenSeen`).
  */
+import { showBandages } from '../../enemies/wounds';
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import type { DamageInfo } from '../../core/contracts';
@@ -27,7 +28,7 @@ import { capturable } from './capture';
 import type { WorldContext, WorldModule } from './context';
 import { HostClock, MotionBuffer, SendClock, motionSample, type MotionSample } from './motion';
 import { AIRBORNE, BOSS_ENTRY, BURNING, CAPTURABLE, PHOSPHORUS, CEILING_BYTES, ChunkReader, ChunkWriter, DOWNED, FALL_BACK_TICKS, FAR_EVERY, FAR_EVERY_TIGHT, FROZEN, FULL_TICKS, NEAR_HOLD_TICKS,
-  POSTURES, ROSTER_EVERY, SHIELD, TICK_MS, WARD, WAVE_PHASES, dueOn, intervalOf, keyOn, tierOf, unwrap, wireEnemy, type PostureId, type WireEnemy } from './snapshot';
+  POSTURES, ROSTER_EVERY, SHIELD, TICK_MS, WARD, WAVE_PHASES, dueOn, intervalOf, keyOn, patchesOf, tierOf, unwrap, wireEnemy, type PostureId, type WireEnemy } from './snapshot';
 import type { Targeting } from './targeting';
 import { ENEMY_IDS, REGIONS } from './wire';
 
@@ -105,6 +106,9 @@ const PENDING_MAX = 64;
 const DEAD_MAX = 1024;
 
 /** Host: what was last sent in an enemy's full record, to know when it changed. */
+/** What a guest takes a bubble to have in it, for how bright it is. */
+const GUEST_WARD = 50;
+
 interface Sent { first: number; fullUntil: number; health: number; maxHealth: number; armor: number; rest: number; target: number }
 /** Host: one guest's lane. `near`: the tick each enemy was last near this guest (it is held near a while after, `NEAR_HOLD_TICKS`). */
 interface Guest { windowAt: number; bytes: number; farEvery: number; near: Map<number, number> }
@@ -267,6 +271,8 @@ export class Replicas implements WorldModule {
       replica.heard = performance.now();
       replica.missing = 0;
       replica.to.flags = e.flags;
+      // A Warden's bubble (EnemyManager draws it for whoever has one). How much is left of it is the host's to know.
+      enemy.ward = e.flags & WARD ? Math.max(enemy.ward, GUEST_WARD) : 0;
       replica.to.target = e.target;
       replica.motion.interval = intervalOf(e.tier, tickMs);
       const hadShield = enemy.shield;
@@ -288,6 +294,16 @@ export class Replicas implements WorldModule {
         // would count a hit twice against the enemy (`Enemy.owed`): the guess at a kill would run ahead of the truth.
         if (enemy.owed <= 0) enemy.health = e.health;
         enemy.maxHealth = e.maxHealth;
+        // One of the subtypes, or a man dressed for his rank: he is put together before his plates are read (outpost/variants).
+        if (e.variant) (manager as { outpost?: { variants?: { adopt(enemy: Enemy, code: number, look: number): void } } | null }).outpost?.variants?.adopt(enemy, e.variant, e.look);
+        // What a medic has put on him, and on his stumps once this screen has cut them too.
+        if ((e.bandages || e.patches.length) && (e.bandages !== enemy.bandages || e.soaks !== enemy.soaks || e.patches.length !== enemy.patches.length || e.severed)) {
+          enemy.bandages = e.bandages;
+          enemy.soaks = e.soaks;
+          enemy.patches.length = 0;
+          for (const p of e.patches) enemy.patches.push(p);
+          showBandages(enemy, this.w.ctx);
+        }
         if (e.plates && enemy.plates.length === 0) manager.fitPlates(enemy, [HELMET]);
         enemy.armor = e.armor;
         for (let index = 0; index < enemy.plates.length; index++) {
@@ -540,7 +556,7 @@ export class Replicas implements WorldModule {
       // A new enemy goes to everyone on its first two ticks, wherever it is, so it appears on time.
       if (!held && !dueOn(enemy.uid, tick, tier, guest.farEvery) && tick > sent.first + 1) continue;
       this.fill(e, enemy, sentTier, tick <= sent.fullUntil || keyOn(enemy.uid, tick), sent.target);
-      if (open && !writer.fits(e.full, e.plates)) { this.flush(id, guest); open = false; }
+      if (open && !writer.fits(e.full, e.plates, e.variant, patchesOf(e))) { this.flush(id, guest); open = false; }
       if (!open) { writer.begin(0, now, tick, waves.wave, waves.phase, waves.nextWaveIn, alive.length, tickMs); open = true; }
       writer.add(e);
     }
@@ -579,6 +595,9 @@ export class Replicas implements WorldModule {
     for (let index = 0; index < enemy.plates.length; index++) if (enemy.plates[index]!.hp > 0) plates |= 1 << index;
     for (let index = 0; index < REGIONS.length; index++) if (enemy.char.severed.has(REGIONS[index]!)) severed |= 1 << index;
     e.plates = plates; e.severed = severed;
+    e.variant = enemy.variantCode; e.look = enemy.variantLook; e.bandages = enemy.bandages; e.soaks = enemy.soaks;
+    e.patches.length = 0;
+    for (const p of enemy.patches) e.patches.push(p);
   }
 
   /** Host, twice a second: per-enemy state of enemies no longer alive is dropped, here and in the modules that asked. */

@@ -1108,7 +1108,7 @@ export class CapturedFrame implements ExtraTarget {
     this.warningRing.group.visible = true;
 
     this.hudUnmark?.();
-    this.hudUnmark = this.ctx.hud.follow(this.paintCenter, this.variant.callsign, '#ff7828');
+    this.hudUnmark = this.ctx.hud.follow(this.paintCenter, this.variant.callsign, '#ff7828', false, false, 'mech');
     this.ctx.hud.feed('CAPTURED FRAME INBOUND — CLEAR THE LANDING ZONE', '#ff8a28');
     this.ctx.audio.play('missile_incoming', { position: this.arrivalEnd, pitch: 0.78, volume: 0.9 });
     this.jetLoop = this.ctx.audio.startLoop('flame_loop', { fadeIn: 0.08, pitch: 0.65, volume: 0.85, position: this.position });
@@ -1129,7 +1129,7 @@ export class CapturedFrame implements ExtraTarget {
     this.phase = 'active';
     this.warningRing.group.visible = false;
     this.hudUnmark?.();
-    this.hudUnmark = this.ctx.hud.follow(this.paintCenter, this.variant.callsign, '#ff7828');
+    this.hudUnmark = this.ctx.hud.follow(this.paintCenter, this.variant.callsign, '#ff7828', false, false, 'mech');
     this.syncVisuals(0);
     this.syncColliders();
     this.onBossEvent?.('arrived', null);
@@ -2491,7 +2491,7 @@ export class CapturedFrame implements ExtraTarget {
 
     // Mirror HUD follow marker while Frame is active/arriving
     if ((this.phase === 'arriving' || this.phase === 'active') && !this.hudUnmark) {
-      this.hudUnmark = this.ctx.hud.follow(this.paintCenter, this.variant.callsign, '#ff7828');
+      this.hudUnmark = this.ctx.hud.follow(this.paintCenter, this.variant.callsign, '#ff7828', false, false, 'mech');
     } else if (this.phase !== 'arriving' && this.phase !== 'active' && this.hudUnmark) {
       this.hudUnmark();
       this.hudUnmark = null;

@@ -80,6 +80,15 @@ export class DroppedWeapons {
     return true;
   }
 
+  /** Somebody else has picked up the one at `at`. */
+  take(at: THREE.Vector3): boolean {
+    const d = this.drops.find(x => x.mesh.position === at);
+    if (!d) return false;
+    d.mesh.visible = false;
+    d.owner = d.prop = null;
+    return true;
+  }
+
   private release(from: THREE.Mesh, e: Enemy): THREE.Vector3 {
     const d = this.slot(from);
     from.getWorldPosition(_p);

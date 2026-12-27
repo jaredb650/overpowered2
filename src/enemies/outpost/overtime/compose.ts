@@ -9,6 +9,7 @@
  * retired (the anti-air team, snipers, the crossfire lane, hiders). Those teams take their posts by walking, so they come in by
  * gate, and they are counted inside the round's men. No burner: the Flame Trooper is the Overtime flamer.
  */
+import { arrange } from '../variants/roster';
 import type { EnemyId } from '../../../core/gameplay';
 import type { AdaptationId, TrickId } from '../../commander/adaptations';
 import { plansFor, type SquadPlan } from '../../commander/director';
@@ -100,6 +101,9 @@ export function squadSizes(men: number, biggest: number, roll: () => number): nu
   return out;
 }
 
+/** Troopers a squad cannot do without: its lead and its medic, and from five men a third to carry the radio. */
+const riflesIn = (size: number): number => (size >= 5 ? 3 : 2);
+
 /** A squad of exactly `size`: a template, cut or grown with extra seats under the role caps. */
 export function buildSquad(size: number, round: number, roll: () => number): EnemyId[] {
   const open = SQUAD_TEMPLATES.filter(t => t.from <= round);
@@ -113,14 +117,18 @@ export function buildSquad(size: number, round: number, roll: () => number): Ene
     // Seat order: a rifle at the front leads, so extra rifles go behind the first man and heavies at the back.
     out.push(id);
   }
-  return out;
+  // A lead and a medic in every squad; the round's men are counted, so seats change hands and none is added (variants/roster.ts).
+  return arrange(out, round, size, roll, true, riflesIn(size));
 }
 
 /** Shotgun pairs: what the Commander's men learned of a player who closes in (`refit` without the burner). */
 function shotgunPairs(squad: EnemyId[]): void {
   let swapped = 0;
+  let rifles = squad.filter(m => m === 'trooper').length;
   for (let i = 1; i < squad.length && swapped < 2; i++) {
-    if (squad[i] !== 'trooper') continue;
+    // Never the lead's, the medic's or the radio's (variants/roster.ts).
+    if (squad[i] !== 'trooper' || rifles <= riflesIn(squad.length)) continue;
+    rifles--;
     squad[i] = 'gunner';
     swapped++;
   }
@@ -225,7 +233,11 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
     if ((i + 1) % every === 0 && t < squads.length) out.push(squads[t++]!);
   }
   while (t < squads.length) out.push(squads[t++]!);
-  if (opts.seat) for (const s of out) if (!s.plan) s.troop = opts.seat(s);
+  if (opts.seat) for (const s of out) {
+    if (s.plan || !(s.troop = opts.seat(s))) continue;
+    // A troop sits in riflemen's seats. The lead and the medic keep theirs, so another man's seat goes to a rifle if they are short.
+    s.members = arrange(s.members, r.round, s.members.length, () => 1, true, 2 + (sheetOf(s.troop)?.men ?? 1));
+  }
   // Elite teams spread through the round: the first comes second, so the fight opens on the garrison and the shield is seen early.
   const gap = elite.length > 0 ? Math.max(1, Math.floor(out.length / elite.length)) : 0;
   for (let i = 0; i < elite.length; i++) {

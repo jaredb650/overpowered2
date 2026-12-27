@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import { clamp, wrapAngle } from '../../core/math';
 import { Flag, Label, Meter, Shown, div, h, span } from '../dom';
+import { drawMapIcon } from './mapIcons';
 import type { MapMarker, WorldLayer } from './worldlayer';
 
 /** Half of the horizontal angle spanned across the compass tape (radians): ±90° = 180° visible arc. */
@@ -349,6 +350,7 @@ export class Compass {
     const markers = this.world.markers;
     const pipY = height * 0.7;
     const pipR = Math.min(4.4 * dpr, height * 0.16);
+    const iconSize = Math.min(14 * dpr, height * 0.44);
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i]!;
       if (!m.live || m.alwaysWorld) continue;
@@ -393,19 +395,24 @@ export class Compass {
         g.fill();
         g.restore();
       } else {
-        // Crisp diamond pip on the bearing tape.
-        const r = pipR;
-        g.fillStyle = m.color;
-        g.strokeStyle = '#000000';
-        g.lineWidth = 1.3 * dpr;
-        g.beginPath();
-        g.moveTo(x, pipY - r);
-        g.lineTo(x + r, pipY);
-        g.lineTo(x, pipY + r);
-        g.lineTo(x - r, pipY);
-        g.closePath();
-        g.stroke();
-        g.fill();
+        // Its shape, or a crisp diamond pip, on the bearing tape.
+        const r = m.icon ? iconSize / 2 : pipR;
+        if (m.icon) {
+          drawMapIcon(g, m.icon, x, pipY, iconSize, m.color, 1 * dpr);
+          g.fillStyle = m.color;
+        } else {
+          g.fillStyle = m.color;
+          g.strokeStyle = '#000000';
+          g.lineWidth = 1.3 * dpr;
+          g.beginPath();
+          g.moveTo(x, pipY - r);
+          g.lineTo(x + r, pipY);
+          g.lineTo(x, pipY + r);
+          g.lineTo(x - r, pipY);
+          g.closePath();
+          g.stroke();
+          g.fill();
+        }
 
         // Subtle elevation caret for targets well above or below.
         if (Math.abs(dy) > ELEVATION_THRESHOLD) {

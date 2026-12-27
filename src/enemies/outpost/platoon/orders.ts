@@ -18,6 +18,12 @@ import type { RoomGraph } from './exits';
 /** Small safety margin above `TACTICS.orderLead` (1.0 s) to avoid float rounding slips. */
 export const ORDER_LEAD_S = TACTICS.orderLead + 0.05;
 
+/** Seconds an order stands. */
+export const HOLD_S = 14;
+
+/** Orders about a room's ways out, about ground round him, and lying in wait: one of a kind does not replace another in a hurry. */
+const kindOf = (task: SquadTask): 'doors' | 'field' => (isZoneAnchoredTask(task) ? 'doors' : 'field');
+
 const _centroid = new THREE.Vector3();
 
 export interface PlatoonOrder {
@@ -162,10 +168,16 @@ export class OrderBook {
     }
   }
 
-  /** True when the squad already holds an equivalent fresh order (avoids spamming radio). */
+  /**
+   * True when the squad already holds an equivalent fresh order, or has only just been given another one. An order stands for `HOLD_S`
+   * unless what it was about has changed: he is in another room, or he has picked up something that calls for another kind of fight.
+   * (Until 2026-12-27 the plan was drawn up afresh every two seconds and nine orders in ten were replaced before anyone could carry
+   * them out.)
+   */
   isRedundant(req: OrderRequest, now: number): boolean {
     const prev = this.orders.get(req.squad.id);
     if (!prev) return false;
+    if (now - prev.issuedAt < HOLD_S && prev.roomId === (req.roomId ?? null) && req.task !== 'clear' && prev.task !== 'clear' && kindOf(prev.task) === kindOf(req.task)) return true;
     if (prev.task !== req.task || prev.scheme !== req.scheme) return false;
     if (prev.exitIndex !== (req.exitIndex ?? -1)) return false;
     if (prev.exitIndex2 !== (req.exitIndex2 ?? -1)) return false;
@@ -193,6 +205,8 @@ export class OrderBook {
     if (!force && this.isRedundant(req, now)) {
       // Keep live anchor/openExit updated subtly without breaking honesty or re-spamming the radio
       const prev = this.orders.get(squad.id)!;
+      // The same job against a man who has moved on: the place moves with him, and nothing is said about it.
+      if (kindOf(prev.task) === 'field' && prev.task === req.task) prev.anchor.copy(req.anchor);
       prev.openExitIndex = req.openExitIndex ?? prev.openExitIndex;
       if (req.goAt && req.goAt > prev.goAt) prev.goAt = req.goAt;
       return false;

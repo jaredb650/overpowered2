@@ -21,6 +21,10 @@ const STAND_Y = 1.55;
 const SPOT_SPACING = 1.7;
 /** Sidestep out from behind tall cover. */
 const LEAN = 1.2;
+/** How close a man stands to the wall he is behind, middle to face, and the steps he tries along it for its end. */
+const WALL_GAP = 0.44;
+const STEP_HEIGHTS = [0.3, CROUCH_Y] as const;
+const EDGE_STEPS = [0.25, 0.45, 0.65, 0.85, 1.05, 1.2] as const;
 /** Clearance is hops from the nearest edge: 0 is hard against something, 1 is a step off it. */
 const MAX_CLEARANCE = 1;
 const GRID = 4;
@@ -283,6 +287,10 @@ export class CoverMap {
       for (const s of this.spots) if (s.claimedBy) for (const n of next.cell(s.position.x, s.position.z) ?? []) if (n.position.distanceToSquared(s.position) < 1) n.claimedBy = s.claimedBy;
       this.spots = next.spots;
       this.grid = next.grid;
+      for (const s of this.added) {
+        this.spots.push(s);
+        this.cell(s.position.x, s.position.z)?.push(s);
+      }
     }
     return false;
   }
@@ -390,8 +398,9 @@ export class CoverMap {
     }
     const len = Math.hypot(sx, sz);
     if (len < 0.01) return null;
-    // Right of the direction facing the blocker.
-    const p = new THREE.Vector3(at.x + (sz / len) * LEAN * side, at.y, at.z - (sx / len) * LEAN * side);
+    // Right of the direction facing the blocker: facing +z that is -x (until 2026-12-27 the two were the wrong way round, and a man
+    // stepped out to his left and leaned back to his right, into the wall he had just left).
+    const p = new THREE.Vector3(at.x - (sz / len) * LEAN * side, at.y, at.z + (sx / len) * LEAN * side);
     const n = nav.locate(p, 1);
     if (n < 0 || Math.abs(nav.py[n]! - at.y) > 0.3 || Math.hypot(nav.px[n]! - p.x, nav.pz[n]! - p.z) > 1) return null;
     p.set(nav.px[n]!, nav.py[n]!, nav.pz[n]!);
@@ -413,6 +422,68 @@ export class CoverMap {
     if (d < 0.05) return true;
     _dir.multiplyScalar(1 / d);
     return !this.physics.raycastInto(_from, _dir, d - 0.1, SHELTER, _hit);
+  }
+
+  /** Is what stands between this spot and the threat taller than a man? Then he stands behind it, and does not squat at its foot. */
+  tallFrom(spot: CoverSpot, threat: THREE.Vector3): boolean {
+    const bit = 1 << sectorOf(Math.atan2(threat.x - spot.position.x, threat.z - spot.position.z));
+    return (spot.low & bit) !== 0 && (spot.tall & bit) !== 0;
+  }
+
+  /**
+   * Where a man stands at the end of a tall wall: `wait`, up against its face just short of the edge, and `fire`, his feet at the edge
+   * with his shoulders past it. `side` -1 is its left end as he faces the threat. False when there is no edge there to use.
+   */
+  corner(spot: CoverSpot, threat: THREE.Vector3, side: number, wait: THREE.Vector3, fire: THREE.Vector3): boolean {
+    const lean = side < 0 ? spot.leanLeft : spot.leanRight;
+    if (!lean) return false;
+    const p = spot.position;
+    _dir.set(threat.x - p.x, 0, threat.z - p.z).normalize();
+    _from.set(p.x, p.y + STAND_Y, p.z);
+    if (!this.physics.raycastInto(_from, _dir, REACH, SHELTER, _hit)) return false;
+    const nl = Math.hypot(_hit.normal.x, _hit.normal.z) || 1;
+    const nx = _hit.normal.x / nl, nz = _hit.normal.z / nl;
+    const gap = Math.max(0, _hit.distance * Math.abs(_dir.x * nx + _dir.z * nz) - WALL_GAP);
+    const lx = (lean.x - p.x) / LEAN, lz = (lean.z - p.z) / LEAN;
+    let edge = 0;
+    for (const off of EDGE_STEPS) {
+      if (!this.clear(p.x + lx * off, p.y + STAND_Y, p.z + lz * off, threat)) continue;
+      edge = off;
+      break;
+    }
+    if (edge === 0) return false;
+    const back = Math.max(0, edge - 0.5), out = Math.max(0.1, edge - 0.04);
+    wait.set(p.x + lx * back - nx * gap, p.y, p.z + lz * back - nz * gap);
+    fire.set(p.x + lx * out - nx * gap * 0.5, p.y, p.z + lz * out - nz * gap * 0.5);
+    // Both have to be places he can simply step to from the floor he stands on, and back: nothing at his knees or his chest on the way,
+    // and room for his shoulders. A man wedged in beside a pillar stays there.
+    for (const to of [wait, fire]) for (const h of STEP_HEIGHTS) {
+      _to.set(to.x, to.y + h, to.z);
+      if (!this.clear(p.x, p.y + h, p.z, _to)) return false;
+    }
+    _from.set(wait.x, wait.y + 0.9, wait.z);
+    _dir.set(-lx, 0, -lz);
+    return !this.physics.raycastInto(_from, _dir, 0.34, SHELTER, _hit);
+  }
+
+  /**
+   * Up against the face of a tall wall that has no end he can use from there (he is behind it, and what he waits for is two rooms away):
+   * where he stands. False when there is no wall within reach that way.
+   */
+  against(spot: CoverSpot, threat: THREE.Vector3, out: THREE.Vector3): boolean {
+    const p = spot.position;
+    _dir.set(threat.x - p.x, 0, threat.z - p.z).normalize();
+    _from.set(p.x, p.y + STAND_Y, p.z);
+    if (!this.physics.raycastInto(_from, _dir, REACH, SHELTER, _hit)) return false;
+    const nl = Math.hypot(_hit.normal.x, _hit.normal.z) || 1;
+    const nx = _hit.normal.x / nl, nz = _hit.normal.z / nl;
+    const gap = Math.max(0, _hit.distance * Math.abs(_dir.x * nx + _dir.z * nz) - WALL_GAP);
+    out.set(p.x - nx * gap, p.y, p.z - nz * gap);
+    for (const h of STEP_HEIGHTS) {
+      _to.set(out.x, out.y + h, out.z);
+      if (gap > 0.02 && !this.clear(p.x, p.y + h, p.z, _to)) return false;
+    }
+    return true;
   }
 
   /** Recheck movable or destructible cover against the latest known bearing. */
@@ -683,5 +754,29 @@ export class CoverMap {
   /** Lets every spot go, for a new run. */
   release(): void {
     for (const s of this.spots) s.claimedBy = 0;
+    for (const s of [...this.added]) this.drop(s);
+  }
+
+  /** Spots that came with something men put there themselves (a table on its side), kept through a new survey. */
+  private readonly added: CoverSpot[] = [];
+  private serial = 1e6;
+
+  /** A new place to hide at `p`, behind something waist high that `facing` points away from him past. */
+  add(p: THREE.Vector3, facing: THREE.Vector3): CoverSpot {
+    const ahead = sectorOf(Math.atan2(facing.x, facing.z));
+    let low = this.ring(p.x, p.y, p.z, CROUCH_Y);
+    for (let i = -2; i <= 2; i++) low |= 1 << ((ahead + i + SECTORS) % SECTORS);
+    const spot: CoverSpot = { id: this.serial++, position: p.clone(), low, tall: this.ring(p.x, p.y, p.z, STAND_Y), thin: low, thick: 0, leanLeft: null, leanRight: null, claimedBy: 0 };
+    this.added.push(spot);
+    this.spots.push(spot);
+    this.cell(p.x, p.z)?.push(spot);
+    return spot;
+  }
+
+  drop(spot: CoverSpot): void {
+    for (const list of [this.added, this.spots, this.cell(spot.position.x, spot.position.z)]) {
+      const i = list ? list.indexOf(spot) : -1;
+      if (i >= 0) list!.splice(i, 1);
+    }
   }
 }

@@ -87,6 +87,8 @@ const LIE_COLOR = '#ffc14a';
 /** Seconds what he said stays on the map. */
 const REVEAL_SECONDS = 9;
 const MAX_MARKS = 4;
+/** Shooting one on his knees is noticed too: what is left of the odds that the next man kneels, for a while (scenes.ts `noMercy`). */
+const AFTER_MURDER = 0.3;
 /** Letting one go is noticed. Each man freed moves the odds for the next, up to this. */
 const MERCY_STEP = 0.06;
 const MERCY_MAX = 0.24;
@@ -167,13 +169,13 @@ export class Prisoners {
 
   /** The odds he takes it, once he has seen enough. */
   private willingness(s: Soldier): number {
-    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1) + fireGives(s.fireLevel));
+    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1) + fireGives(s.fireLevel)) * (this.o.scenes?.merciless ? AFTER_MURDER : 1);
   }
 
   /** A man takes stock. Runs on the morale tick. */
   judge(s: Soldier, now: number): void {
     const { o } = this;
-    if (!s.fighting || s.holdout || s.refused || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
+    if (!s.fighting || s.holdout || s.refused || s.lastMan || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
     if (o.moraleOfficers?.isProtected(s)) return;
     s.judgeAt = now + JUDGE_EVERY;
     if (now - s.hitAt < HIT_GRACE) return;
@@ -181,7 +183,8 @@ export class Prisoners {
     if (signs < s.rankDef.signs) return;
     // If the decision is marginal, give the teammate still fighting for him a chance.
     if (signs === s.rankDef.signs && s.state === 'shaken' && this.friendsFiring(s, now)) return;
-    if (chance(this.willingness(s))) o.collapse(s, 'surrender');
+    if (now < s.steadiedUntil) return;
+    if (chance(this.willingness(s))) o.giveUp(s);
     else s.judgeAt = now + AFTER_NO;
   }
 

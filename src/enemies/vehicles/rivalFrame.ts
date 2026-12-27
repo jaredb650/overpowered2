@@ -391,7 +391,7 @@ export class RivalFrame implements ExtraTarget {
     if (phase !== 'idle') {
       this.strafeDir = Math.random() < 0.5 ? 1 : -1;
       this.strafeFlipIn = rand(3.5, 6.0);
-      this.hudUnmark = this.ctx.hud.follow(this.marker, 'IRONCLAD', '#ff735d', false, true);
+      this.hudUnmark = this.ctx.hud.follow(this.marker, 'IRONCLAD', '#ff735d', false, true, 'mech');
     }
   }
 

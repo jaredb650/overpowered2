@@ -19,6 +19,8 @@ import { soldierOf, type Soldier } from '../soldier';
 
 /** How far a shot's origin may be from a man's chest and still be his. */
 const TAGGED_REACH = 2.5;
+/** Seconds after a round has rung his helmet before he has anything to say about it. */
+const HELMET_LATER = 2.6;
 const ARTERY = new Set(['carotid', 'innerThigh']);
 const GUT = new Set(['gut', 'pelvis']);
 const ARM: ReadonlySet<GoreRegion> = new Set<GoreRegion>(['armL', 'forearmL', 'armR', 'forearmR', 'handL', 'handR']);
@@ -38,8 +40,12 @@ export function listenForWounds(w: AiWorld, comms: Comms): void {
     // A helmet is not a plate (squad chatter 2, part A): the same hit rings his bell, so its lines are dazed ones. A round
     // through the helmet is the head wound's to voice.
     if (result.helmet) {
-      if (result.armour === 'stopped') comms.say('helmetHeld', s);
-      else if (result.armour === 'broken') comms.say('helmetGone', s);
+      const kind = result.armour === 'stopped' ? 'helmetHeld' : result.armour === 'broken' ? 'helmetGone' : null;
+      if (!kind) return;
+      if (!result.headStun) return void comms.say(kind, s);
+      // It rang his bell: a groan is all there is for now. He says it when his head has cleared, if he is still there to.
+      const uid = s.e.uid;
+      comms.after(HELMET_LATER, () => { if (s.e.uid === uid && s.e.alive && s.fighting && !s.e.downed) comms.say(kind, s); });
       return;
     }
     if (result.armour === 'stopped') comms.say('plateHeld', s);

@@ -36,7 +36,7 @@ export interface Temper {
 
 export const newTemper = (): Temper => ({
   seconds: 1, rest: 0, brittle: 1, grit: 1, knee: 0, lie: 0.15,
-  gait: { late: 0, swing: 0.3, reach: 0.6, ankle: 0.1, legs: 2, miss: 0, sway: 0, lift: 0.1, pause: 0.2, search: 0, roll: 0, tall: 0.95, wide: 0.19, vary: 0 },
+  gait: { late: 0, swing: 0.3, reach: 0.6, ankle: 0.1, legs: 2, miss: 0, sway: 0, lift: 0.1, pause: 0.2, search: 0, roll: 0, tall: 0.95, wide: 0.19, jar: 0.3, vary: 0 },
 });
 
 export const BetweenTuning = {
@@ -99,6 +99,7 @@ export function temper({ hurt, woozy }: Condition, out: Temper, pace = 1): Tempe
   g.search = 0.13 * smoothstep(0.35, 0.8, hurt);
   g.tall = 0.955 - 0.055 * hurt;
   g.wide = 0.19 + 0.03 * woozy;
+  g.jar = 0.35 + 1.2 * hurt + 0.35 * woozy;
   g.vary = clamp(0.2 + 0.35 * hurt + 0.8 * woozy);
   return out;
 }

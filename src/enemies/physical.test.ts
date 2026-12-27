@@ -295,7 +295,8 @@ describe('what its strength lets it do', () => {
     };
     const full = speedAt(1);
     expect(full).toBeGreaterThan(1.5);
-    expect(speedAt(StandTuning.moveFull)).toBeCloseTo(full, 1);
+    // Within a twentieth: each body's gait has its own small luck in it.
+    expect(Math.abs(speedAt(StandTuning.moveFull) - full)).toBeLessThan(full * 0.05);
     expect(speedAt(StandTuning.moveFrom - 0.02)).toBeLessThan(0.05);
     const half = speedAt((StandTuning.moveFrom + StandTuning.moveFull) / 2);
     expect(half).toBeGreaterThan(full * 0.35);

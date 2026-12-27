@@ -73,7 +73,8 @@ describe('the new rows', () => {
       if (r.faction === 'elite') continue;
       const mask = ALLOW[i]!;
       if (r.joke === true || (r.personality === 'wiseguy' && r.joke !== false)) expect(mask, r.id).toBe(BIT.fine);
-      if (r.emotion === 'cocky' || r.emotion === 'defiant') expect(mask & (BIT.hurt | BIT.dazed | BIT.down | BIT.dying), r.id).toBe(0);
+      // The last men of a wave defy him with a hole in them (outpost/lastMen.ts).
+      if (r.emotion === 'cocky' || (r.emotion === 'defiant' && !r.concept.startsWith('last'))) expect(mask & (BIT.hurt | BIT.dazed | BIT.down | BIT.dying), r.id).toBe(0);
     }
     // The answers a frightened man gives are his to give: a man who has broken can say them.
     for (const k of ['waitUp', 'keepUp', 'refuseBack', 'steadyReply'] as CommsKind[]) expect(conceptMask(k) & BIT.broken).toBeTruthy();

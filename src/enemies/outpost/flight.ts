@@ -20,7 +20,7 @@ import type { Enemy } from '../Enemy';
 import type { Outpost } from './index';
 import type { Rank } from './rank';
 import { SELF_DRAW_AT, SELF_LINE_AT, SELF_SHOT_AT } from '../../characters/animation/selfShot';
-import { pose, type Soldier } from './soldier';
+import { pose, soldierOf, type Soldier } from './soldier';
 import { dropGrenade, soldierAttacks } from './weapons';
 
 export type Reaction = 'surrender' | 'fight' | 'fake' | 'cower' | 'taunt' | 'self';
@@ -353,6 +353,12 @@ export function selfFrame(o: Outpost, s: Soldier, now: number): void {
   if (s.corner !== 'self' || !s.e.alive) return;
   const e = s.e;
   const since = now - s.cornerAt;
+  // The last man of a wave says his piece on the radio first (lastMen.ts), and has nothing to add after it.
+  if (since < 0) {
+    // Whatever he was at when he made up his mind puts him on his feet as it ends: the handset goes back to his ear.
+    if (s.lastWords && s.asked !== 'radio') pose(e, 'radio');
+    return;
+  }
   if (s.selfStage === 0) {
     s.selfStage = 1;
     pose(e, 'selfShot');
@@ -362,6 +368,7 @@ export function selfFrame(o: Outpost, s: Soldier, now: number): void {
     o.w.ctx.audio.play('weapon_draw', { position: e.center, volume: 0.9 });
   } else if (s.selfStage === 2 && since >= SELF_LINE_AT) {
     s.selfStage = 3;
+    if (s.lastWords) return;
     o.comms.silence(e);
     o.comms.say('selfEnd', s, null, { force: true });
   } else if (s.selfStage === 3 && since >= SELF_SHOT_AT) {
@@ -396,6 +403,8 @@ function shootSelf(o: Outpost, e: Enemy): void {
   SHOT.source = e.id;
   const ctx = o.w.ctx;
   ctx.audio.play('enemy_pistol', { position: _head, volume: 1.2 });
+  // His radio is still open: that is how you know, wherever you are.
+  if (soldierOf(e)?.lastWords) ctx.audio.play('enemy_pistol', { volume: 0.22, pitch: 0.82 });
   _muzzle.copy(SHOT.point).addScaledVector(_left, -0.04);
   ctx.fx.muzzleFlash(_muzzle, _back.copy(_left), 'enemy');
   o.w.telegraphs.glint(_muzzle, 0xffd27a, 0.35, 0.08);

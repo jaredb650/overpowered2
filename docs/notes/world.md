@@ -759,6 +759,42 @@ for a thing of one part standing on something (`props.ts`). A part has a `Stuff`
 - **Dark rooms.** When all the fittings of a lamp are out its baked light drops to 18 % and the light volume is baked again in the
   workers, 0.25 s after the last one (a burst is one bake): about 0.6 s from shot to dark, 5 ms on the main thread.
 
+### Tables thrown over
+
+`src/world/flipTables.ts` (`Tables`, at `world.objects.tables` as the contract's `FlipTables`). A soldier heaves a table over its far long
+edge and crouches behind the top. It is a furniture item like any other, turned whole on its own bones: no second mesh, no draw.
+
+- **For whoever sends the men.** `grip(table, threat, out)` gives the floor point to throw it from (0.45 m off the middle of the side away
+  from the threat), or false: gone already, the threat within 25 degrees of the line of its long side, no nav there, no clear floor for
+  the top, or no room for even one man behind it. `flip(table, from)` checks the floor again. Then `facing` and `shelter` (two points 0.6 m behind the
+  top's face, 1 m apart, fewer if one is not on open nav) are set at once, `table:flipped` goes out, and `state` is `falling` for 0.45 s,
+  then `down`.
+- **The fall** is reckoned, not simulated: about its far feet to a quarter turn, faster all the way, lowest point always on the floor, then two small rocks on
+  its edge. What stands on it flies off ahead, chairs it would land on are knocked clear, and they never count as "no room".
+- **Two boxes**, there from the start and one switched on: the whole table, and the top on its side (`thick` 0.08 m of `metal`, 1.05 m high). The legs
+  block nobody. The second box holds nobody until nobody is in its way: the player is shouldered out at up to 4.5 m/s, along the floor,
+  forwards from in front and back from behind, and other enemies are moved the same way.
+- **Rounds.** Standing, it breaks like any table, and one that has lost a part cannot be thrown. On its side it takes `FlipTuning.hp`
+  (420) in all. Pistols, SMGs and pellets stop in it; Harrow, Shear, Awl and Flail rounds go on with 73 to 93 % of their damage. A
+  board goes after 50 on it and shows the steel, which stops rounds to the last. Any blast that brings 45 to it breaks it at once. Then: `table:broken`,
+  one `world:coverGone`, pieces on the floor, no box.
+- **Nav.** Its boxes go up after the nav sample, so its floor is on the graph and only counted as blocked. A flip moves the block
+  from its footprint to the line of its top (always one row of cells). Nothing is sampled again and `nav.revision` stays.
+- **Cost** (`tools/scripts/flip-tables-live.mjs`, Endless Humans, 8 men): the call 0.2 to 0.5 ms, the world's worst frame in the 1.3 s round
+  a flip 0.8 to 2.3 ms (3.4 for the crowded one in records, whose monitor and lamp smash), 2.9 to 4.1 for the first of a session (cold code).
+- **Co-op.** The host decides. `table` rows `[id, way, lying or gone]` go out as it happens and in the late guest's `state`, before the furniture's
+  own parts, which carry the boards already shot off. A guest's rounds are told to the host and wear down only his copy.
+- **Reset** puts every one back standing (`Tables.reset`, before `Breakables.reset`), so a new run and "Reset destruction" both do.
+
+The Office has sixteen, all 2.1 by 1.05 m: lobby 2, break room 2, records, cubicles, executive, meeting A and B 2 each (one long table made of two),
+open office 2 and 1, and the tower's post room and canteen.
+
+**Another map:** call `flipTable(b, x, y, z, yaw, 'meeting' | 'folding', tint?)` (`map/office/props.ts`) while it furnishes, with
+1.3 m of floor clear of everything but chairs from the table's middle on both long sides. That is all: `Objects` finds them in `spec.furniture.tables`. A map
+whose furniture is not written this way needs `World.build` as it is (it calls `parts.finish` and both `attach`es). Put it square to the
+nav grid, best with its middle on whole metres. Copy `office-tables.test.ts`, which throws every table both ways and walks round it.
+Pictures: `tools/scripts/flip-tables.mjs`.
+
 ### The cars
 
 Every parked and street car can be shot to pieces and blown up: `src/world/cars.ts` (rules) and `src/world/carSkin.ts` (what is drawn).

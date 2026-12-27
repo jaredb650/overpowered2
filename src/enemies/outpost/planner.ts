@@ -28,7 +28,7 @@ export const PLATOON_TASK = 1 << 16; // Overtime platoon leader issued a coordin
 
 export type ActionId =
   | 'search' | 'baseOfFire' | 'flank' | 'cutOff' | 'frag' | 'flash' | 'breach' | 'rush' | 'standOff' | 'setAmbush' | 'lieInWait' | 'retreat' | 'regroup'
-  | 'block' | 'bait' | 'flush' | 'holdAngle';
+  | 'block' | 'bait' | 'flush' | 'holdAngle' | 'firefight';
 export type GoalId = 'destroy' | 'survive' | 'recover' | 'waylay';
 
 export interface PlanAction {
@@ -61,6 +61,9 @@ export const ACTIONS: readonly PlanAction[] = [
   { id: 'bait', needs: LOCATED | PLATOON_TASK, forbids: AIRBORNE | HEAVY_ARMOR, gives: KILLED, clears: 0, cost: 2.8 },
   { id: 'flush', needs: LOCATED | HAS_FRAG | PLATOON_TASK, forbids: SHIELDED | AIRBORNE, gives: OPENING, clears: CAMPING, cost: 2.6 },
   { id: 'holdAngle', needs: LOCATED | PLATOON_TASK, forbids: 0, gives: KILLED, clears: 0, cost: 2.4 },
+  // Shoot it out from behind something for a while. Until 2026-12-27 there was no such thing: every plan a squad could make ended with
+  // everybody running to within nine metres of the player. What it costs says when a squad has had enough of it (squad.ts `buildPrices`).
+  { id: 'firefight', needs: LOCATED | CONTACT, forbids: AIRBORNE | HEAVY_ARMOR, gives: KILLED, clears: 0, cost: 1.7 },
 ];
 
 /** Number of base (rounds 1-10) actions, preserved for Round 1-10 PRNG invariance. */

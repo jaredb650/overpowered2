@@ -1586,6 +1586,14 @@ export class Character implements CharacterInstance {
     return true;
   }
 
+  /** A medic's splint (outpost/medic.ts): the limb answers again, and its skin loses the kink. */
+  mendFracture(bone: number): void {
+    if (!this.isFractured(bone)) return;
+    this.data[this.extras + EXTRA_INFO * 4 + 2] -= 2 ** bone;
+    this.skeletonDirty = true;
+    this.breaks.mend(bone);
+  }
+
   isFractured(bone: number): boolean {
     return (this.data[this.extras + EXTRA_INFO * 4 + 2]! / 2 ** bone) % 2 >= 1;
   }
@@ -2084,6 +2092,20 @@ export class Character implements CharacterInstance {
 
   hasStandIn(boneIndex: number): boolean {
     return this.standInBones.has(boneIndex);
+  }
+
+  /** Set by `CharacterLibrary.outfit`: gives back the grip, muzzle and stance the body was made with. */
+  onUndress: (() => void) | null = null;
+  /** See `CharacterInstance.brace`. Taken off with the outfit. */
+  brace: (() => number) | null = null;
+
+  /** Takes an outfit off: what it hid is the archetype's again. The pool does it on reset, a second outfit before it goes on. */
+  undress(): void {
+    this.brace = null;
+    const undo = this.onUndress;
+    if (!undo) return;
+    this.onUndress = null;
+    undo();
   }
 
   attachProp(boneIndex: number, prop: THREE.Object3D, untilReset = false): void {
@@ -2848,6 +2870,7 @@ export class Character implements CharacterInstance {
     this.mesh.visible = true;
     this.lod = 0;
     this.anim.reset();
+    this.undress();
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
     this.root.scale.set(1, 1, 1);

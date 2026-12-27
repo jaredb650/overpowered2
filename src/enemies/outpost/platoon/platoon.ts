@@ -44,6 +44,10 @@ const _losHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(
 
 /** Minimum gap between platoon-ordered smoke screens (seconds). */
 const SMOKE_COOLDOWN_S = 9.0;
+/** Seconds the ground a plan is drawn on stays put. */
+const BASE_HOLD_S = 16;
+/** Seconds in a room before he counts as being in it. */
+const SETTLED_S = 2.2;
 
 export class PlatoonController implements HabitEmitter {
   readonly graph = new RoomGraph();
@@ -99,6 +103,13 @@ export class PlatoonController implements HabitEmitter {
   private openExitHasHerd = false;
   private roomEnteredAt = 0;
 
+  /** The squad that has his attention, and the bearing every other squad's ground is measured from (`baseFor`). */
+  private fixSquad = -1;
+  private baseSquad = -1;
+  private baseAt = -99;
+  private baseBearing = 0;
+  private readonly baseThreat = new THREE.Vector3();
+
   // Boss / external coordination hooks (section 2.4 / 2.8)
   private readonly herdTarget = new THREE.Vector3();
   private herdTargetUntil = -99;
@@ -131,6 +142,8 @@ export class PlatoonController implements HabitEmitter {
     this.sergeantInCommand = false;
     this.leaderlessUntil = -999;
     this.leaderAssignedThisRound = false;
+    this.fixSquad = this.baseSquad = -1;
+    this.baseAt = -99;
     this.activeScheme = null;
     this.hasActiveFlanker = false;
     this.hasFlankingShooter = false;
@@ -467,8 +480,8 @@ export class PlatoonController implements HabitEmitter {
       const changed = roomId !== this.openExitRoomId;
       if (changed) {
         this.roomEnteredAt = now;
-        // React immediately on tick 1 when player enters a multi-exit room so exits shut fast!
-        if (roomId !== null) this.thinkAt = Math.min(this.thinkAt, now + 0.05);
+        // The moment he has stopped in a room with several ways out, they see to them.
+        if (roomId !== null) this.thinkAt = Math.min(this.thinkAt, now + SETTLED_S + 0.05);
       }
       if (changed || (roomId !== null && now >= this.exitSyncAt)) {
         this.exitSyncAt = now + 0.10;
@@ -578,7 +591,8 @@ export class PlatoonController implements HabitEmitter {
     const isLong = this.habits.has('rangeLong');
     const inRoomFor = now - this.roomEnteredAt;
     const isCamp = this.habits.has('camping') || o.stillFor >= 4.0 || inRoomFor >= 10.0;
-    const isMultiExitRoom = room !== null && room.isIndoorRoom && room.exits.length >= 2;
+    // A man running through is not in a room yet, and nobody rushes to shut its doors behind him.
+    const isMultiExitRoom = room !== null && room.isIndoorRoom && room.exits.length >= 2 && inRoomFor >= SETTLED_S;
 
     // 5. Scheme & task selection
     if (isSword) {
@@ -621,10 +635,7 @@ export class PlatoonController implements HabitEmitter {
     const scheme: SchemeId = n >= 3 ? 'envelop' : 'fixAndFlank';
     this.setScheme(scheme, 'wallShooting');
     const by = this.orderBy;
-    const fwd = this.activeQuarry().forward;
-    const baseBearing = Math.hypot(fwd.x, fwd.z) > 0.1
-      ? Math.atan2(fwd.x, fwd.z)
-      : this.squadBearing(this.activeSquads[0]!, playerPos);
+    const baseBearing = this.baseFor(this.activeSquads[0]!, playerPos, now);
     const offsets = [135, -135, 180, 95, -95, 0];
 
     for (let i = 0; i < n; i++) {
@@ -756,10 +767,7 @@ export class PlatoonController implements HabitEmitter {
     const scheme: SchemeId = n >= 3 ? 'envelop' : 'fixAndFlank';
     this.setScheme(scheme, 'flamethrower');
     const by = this.orderBy;
-    const fwd = this.outpost.w.player.forward;
-    const baseBearing = Math.hypot(fwd.x, fwd.z) > 0.1
-      ? Math.atan2(fwd.x, fwd.z)
-      : this.squadBearing(this.activeSquads[0]!, playerPos);
+    const baseBearing = this.baseFor(this.activeSquads[0]!, playerPos, now);
 
     // Against an indoor flamer, issue `block` so squads snap to the FARTHEST LOS-verified blockSpots (13.8-15.5 m):
     // stays safely past the 12 m flamer keepout while keeping ALL room exits shut (<= 16 m LOS to doorway).
@@ -1313,10 +1321,12 @@ export class PlatoonController implements HabitEmitter {
       }
     }
 
-    const fwd = this.outpost.w.player.forward;
-    const baseBearing = Math.hypot(fwd.x, fwd.z) > 0.1
-      ? Math.atan2(fwd.x, fwd.z)
-      : this.squadBearing(this.activeSquads[fixIdx]!, threatPos);
+    // The squad holding his attention keeps the job while it can, and everybody else's ground is measured from where that squad is.
+    // (It was measured from where his camera pointed, so turning round moved the whole platoon.)
+    const held = this.activeSquads.findIndex(q => q.id === this.fixSquad);
+    if (held >= 0 && this.squadCentroid(this.activeSquads[held]!, _c) && _c.distanceTo(threatPos) < Math.max(bestD * 1.8, bestD + 12)) fixIdx = held;
+    this.fixSquad = this.activeSquads[fixIdx]!.id;
+    const baseBearing = this.baseFor(this.activeSquads[fixIdx]!, threatPos, now);
     const desiredRange = isLong ? 22 : 17;
 
     // Optional proactive doorway ambush ahead of a fast-moving target when 4+ squads are active
@@ -1416,6 +1426,17 @@ export class PlatoonController implements HabitEmitter {
         this.outpost.w.ctx,
       );
     }
+  }
+
+  /** The bearing the plan is drawn from: the holding squad's own, settled for as long as an order stands or until he has moved on. */
+  private baseFor(q: OutpostSquad, threat: THREE.Vector3, now: number): number {
+    if (this.baseSquad !== q.id || now - this.baseAt > BASE_HOLD_S || this.baseThreat.distanceToSquared(threat) > 14 * 14) {
+      this.baseSquad = q.id;
+      this.baseAt = now;
+      this.baseThreat.copy(threat);
+      this.baseBearing = this.squadBearing(q, threat);
+    }
+    return this.baseBearing;
   }
 
   private setScheme(scheme: SchemeId | null, habit: HabitRead | null): void {

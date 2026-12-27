@@ -13,7 +13,7 @@ import { Builder, paneSplit } from './build';
 import { beamSeats, coatStand, credenza, picture, rug } from './comforts';
 import { acUnit, dish, duct, vent } from './fixtures';
 import { securityLine } from './gates';
-import { blind, cabinets, ceiling, clock, counter, loose, panel, pod, reception, roundTable, shelves, sofa, sprinkler, table, tall } from './props';
+import { blind, cabinets, ceiling, clock, counter, flipTable, loose, panel, pod, reception, roundTable, shelves, sofa, sprinkler, table, tall } from './props';
 import { indoorSigns, plate, poster, print } from './signage';
 import { furnishTower } from './towerRooms';
 import { cartons, guillotine, pedalBin, reams, recycling, sorter, stock } from './stationery';
@@ -213,10 +213,13 @@ function breakRoom(b: Builder, s: MapSpec): void {
   for (const z of [6.6, 9.4]) b.k.light(-15.6, 0.9, z, 0xff5a4a, 6, 3.5);
   s.breakable('cooler', -26.8, 0, 17.3, S);
   for (const [x, z] of [[-23.5, 5], [-18.5, 5], [-23.5, 12], [-18.5, 12]] as const) {
-    roundTable(b, x, 0, z);
+    // One of each row can be thrown over (world/flipTables.ts), and seats three all the same.
+    const folds = x < -20 ? z > 8 : z < 8, u = folds ? x + 0.5 : x;
+    if (folds) flipTable(b, u, 0, z, N, 'folding'); else roundTable(b, x, 0, z);
     for (let i = 0; i < 3; i++) {
-      const a = i * 2.1 + b.k.rand(0, 0.5);
-      s.breakable('chair', x + Math.sin(a) * 0.9, 0, z + Math.cos(a) * 0.9, a + Math.PI);
+      const a = i * 2.1 + b.k.rand(0, 0.5), far = i === 1 ? -1 : 1;
+      if (folds) s.breakable('chair', u + (i - 1) * 0.55, 0, z + far * 0.98, (far > 0 ? S : N) + a - i * 2.1 - 0.25);
+      else s.breakable('chair', x + Math.sin(a) * 0.9, 0, z + Math.cos(a) * 0.9, a + Math.PI);
     }
   }
   sofa(b, -27.68, 0, 14.5, E, 2.4, [0.6, 0.3, 0.2]);
@@ -232,8 +235,8 @@ function records(b: Builder, s: MapSpec): void {
   cabinets(b, -12, 0, -1.82, N, 5);
   cabinets(b, -6, 0, -1.82, N, 4);
   for (const x of [-12.5, -9, -5.5]) shelves(b, x, 0, 7.82, S, 2.6, 2.2);
-  table(b, -9, 0, 3, N, 2.2, 1);
-  s.breakable('chair', -9.6, 0, 3.9, S);
+  flipTable(b, -9, 0, 3, N, 'meeting');
+  s.breakable('chair', -9.6, 0, 3.95, S);
   s.breakable('monitor', -9, 0.77, 2.8, N);
   binders(b, -8.2, 0.77, 2.8, N, 4);
   deskLamp(b, -9.75, 0.77, 2.75, 0.4);
@@ -271,6 +274,12 @@ function lobby(b: Builder, s: MapSpec): void {
   sofa(b, 13.8, 0, 10, W, 2.6, [0.2, 0.36, 0.42]);
   for (const [x, z] of [[-3.3, 15.3], [13.3, 17.3], [-3.3, -1.3], [13.3, -1.3]] as const) s.breakable('plant', x, 0, z, N);
   s.breakable('cooler', 13.4, 0, 2.3, W);
+  // Where visitors fill in the forms they were not told about, either side of the way in.
+  for (const x of [0, 10]) {
+    flipTable(b, x, 0, 15, N, 'folding');
+    reams(b, x - 0.7, 0.77, 14.95, 0.15, 3);
+    paperStack(b, x + 0.55, 0.75, 15.05, -0.2, 0.16);
+  }
 }
 
 /** What four clerks keep on a pod's desks: binders by the divider, a lamp, more forms. Never the same twice in a row. */
@@ -294,6 +303,9 @@ function cubicles(b: Builder, s: MapSpec): void {
   for (const [x, z] of [[14.8, -17.2], [27.2, 17.2], [14.8, 17.2]] as const) s.breakable('plant', x, 0, z, N);
   whiteboard(b, 14.18, 1.8, -14.2, E);
   s.breakable('extinguisher', 27.65, 1, -6.5, W);
+  flipTable(b, 21, 0, -4, N, 'folding');
+  binders(b, 20.4, 0.77, -4.1, N, 4);
+  reams(b, 21.6, 0.77, -3.9, 0.25, 2);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -314,7 +326,7 @@ function it(b: Builder, s: MapSpec): void {
 
 function exec(b: Builder, s: MapSpec): void {
   const y = LV.f2;
-  table(b, -21, y, 3.6, N, 2.2, 1, [0.2, 0.1, 0.06]);
+  flipTable(b, -21, y, 3.6, N, 'meeting', [0.2, 0.1, 0.06]);
   s.breakable('monitor', -21, y + 0.77, 3.4, S);
   s.breakable('chair', -21, y, 2.5, N);
   s.breakable('chair', -21.5, y, 5, S);
@@ -346,7 +358,8 @@ function exec(b: Builder, s: MapSpec): void {
 
 function meeting(b: Builder, s: MapSpec, z: number): void {
   const y = LV.f2;
-  table(b, -9, y, z, N, 4.4, 1.4, [0.82, 0.82, 0.8]);
+  // Two tables pushed together, each of them one man's to throw over.
+  for (const x of [-10.06, -7.94]) flipTable(b, x, y, z, N, 'meeting', [0.82, 0.82, 0.8]);
   for (const x of [-10.6, -9, -7.4]) for (const side of [-1, 1]) s.breakable('chair', x, y, z + side * 1.15, side > 0 ? S : N);
   const screenZ = z + (z < 8 ? 2.95 : -2.95);
   panel(b, -13.82, y + 1.8, screenZ, E, 2.4, 1.3, [0.04, 0.05, 0.07], true, on => screen(b, on, () => {
@@ -361,7 +374,7 @@ function meeting(b: Builder, s: MapSpec, z: number): void {
     b.g.use('emissiveDim').tint(1).box(1.1, -0.64, 0.075, 0.02, 0.006, 0.003, FACE.pz);
     print(b, 'slide', 0.043, { lit: true });
   }));
-  for (const x of [-10.6, -9, -7.4]) for (const side of [-1, 1]) loose(b, x, y + 0.77, z + side * 0.42, 0, { stuff: 'paper', paper: 4, light: true }, () => {
+  for (const x of [-10.6, -9, -7.4]) for (const side of [-1, 1]) loose(b, x === -9 ? -8.7 : x, y + 0.77, z + side * 0.36, 0, { stuff: 'paper', paper: 4, light: true }, () => {
     b.g.use('paintWhite').tint(0.9).box(0, 0.006, 0, 0.15, 0.005, 0.11);
     b.g.use('steelDark').box(0.21, 0.01, 0, 0.009, 0.009, 0.08);
   });
@@ -372,6 +385,12 @@ function meeting(b: Builder, s: MapSpec, z: number): void {
 function openOffice(b: Builder, s: MapSpec): void {
   const y = LV.f2;
   for (const x of [1, 8, 15, 22]) for (const z of [3.5, 12.5]) { pod(b, x, y, z); clutter(b, x, y, z); }
+  // Between the rows, for whatever is being sorted this week.
+  for (const [x, z] of [[5, 8], [19, 8], [20, -5]] as const) {
+    flipTable(b, x, y, z, N, 'folding');
+    reams(b, x - 0.6, y + 0.77, z + 0.1, 0.2, 2);
+    binders(b, x + 0.35, y + 0.77, z - 0.05, N, 3, [0.3, 0.06, 0.05]);
+  }
   pod(b, 20.5, y, -10);
   clutter(b, 20.5, y, -10);
   s.breakable('copier', 27.05, y, -6.9, W);

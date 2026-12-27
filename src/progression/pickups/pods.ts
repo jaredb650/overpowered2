@@ -290,7 +290,7 @@ export class DropPods {
     pod.group.position.z = at.z;
     this.beacons[this.pods.indexOf(pod)]?.position.copy(at).setY(at.y + SUPPLY.beaconHeight / 2 + 1);
     pod.marker?.();
-    pod.marker = this.ctx.hud.marker(_p.copy(at).setY(at.y + 3), this.supply ? SUPPLY.label : PICKUP_LOOK.weaponCache.label, this.supply ? SUPPLY.color : COLOR);
+    pod.marker = this.ctx.hud.marker(_p.copy(at).setY(at.y + 3), this.supply ? SUPPLY.label : PICKUP_LOOK.weaponCache.label, this.supply ? SUPPLY.color : COLOR, false, this.supply ? 'supply' : 'cache');
   }
 
   /** Puts a pod just called where it would be `age` seconds on, without the landing: what a late guest missed has happened. */
