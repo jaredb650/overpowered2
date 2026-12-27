@@ -13,6 +13,7 @@ import {
   assaultInfantry, assaultVehicles, ASSAULT_VEHICLE_CAP, bossRushBosses, cleanRules, crewFor, crucibleRulesFor, gateChoices, humansWave,
   lastWave, presetRules, PRESET_NAMES, type AssaultVehicle, type WaveControlRules,
 } from '../proving/waves/rules';
+import type { Enemy } from './Enemy';
 import type { EnemyManager } from './EnemyManager';
 import type { CrucibleRules } from './rules';
 import type { GroundVehicle } from './vehicles/ground';
@@ -217,6 +218,7 @@ export class ProvingGroundWaves extends Waves {
     const nav = this.boundCtx!.world.nav;
     const bearing = Math.atan2(point.position.x - player.position.x, point.position.z - player.position.z);
     const group = director.makeSquad(squad.length, bearing);
+    let last: Enemy | null = null;
     for (let i = 0; i < squad.length; i++) {
       _p.copy(point.position);
       if (i > 0) {
@@ -226,7 +228,8 @@ export class ProvingGroundWaves extends Waves {
         _p.z += Math.cos(a) * r;
         if (!nav.nearest(_p, 4, _p)) _p.copy(point.position);
       }
-      const e = m.spawn(squad[i]!, _p);
+      const e: Enemy | null = m.pairUp(last, squad[i]!, _p, () => m.spawn(squad[i]!, _p));
+      last = e;
       if (!e) continue;
       m.spawner.enter(e, point);
       director.joinSquad(e, group, i);

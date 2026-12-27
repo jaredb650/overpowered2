@@ -101,6 +101,7 @@ export const PROOFS = [
   P('overtime-elites', 'world-b', 'coop-elites', { mode: 'outpost', sim: null, t: 600, ...look }),
   // The regular troops' subtypes, a medic's dressings and a Warden's bubble on a guest's screen (docs/notes/troop-variants.md).
   P('regular-troops', 'world-b', 'coop-troops', { mode: 'outpost', sim: null, t: 500 }),
+  P('sniper-pairs', 'world-b', 'coop-sniper-pairs', { mode: 'crucible', sim: null, t: 300 }),
   // The five Elite specialists on a guest's screen (docs/notes/elite-specialists.md).
   P('overtime-specialists', 'world-b', 'coop-elite-specialists', { mode: 'outpost', sim: null, t: 500 }),
 

@@ -364,7 +364,7 @@ export function marksman(t: MarksmanGun): AttackDef {
       snipe.begin(e, w);
       if (!covered(e)) return;
       const s = soldierOf(e)!;
-      const spotter = s.squad.sniperTeam ? s.squad.members.find(m => m !== s && m.fighting) : null;
+      const spotter = s.squad.members.find(m => m !== s && m.fighting && (s.squad.sniperTeam || m.variant?.id === 'sniperSpotter'));
       if (spotter) s.squad.outpost.comms.say('spotCall', spotter);
       w.telegraphs.releaseLaser(e.laser);
       e.laser = -1;

@@ -37,6 +37,7 @@ function harness() {
       spawned.push(e);
       return e;
     },
+    pairUp: (_last: unknown, _id: EnemyId, _at: THREE.Vector3, spawn: () => unknown) => spawn(),
     spawnBoss: (id: EnemyId) => {
       bosses.push(id);
       alive.push({ id, at: new THREE.Vector3(), alive: true });

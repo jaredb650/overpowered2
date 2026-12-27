@@ -3,6 +3,7 @@
  * that promises less than the player has been handed by then. Returns what is wrong, as sentences. Empty is good.
  */
 import { MAX_HOSTILE } from '../enemies/outpost/doctrine';
+import { withSpotters } from '../enemies/outpost/variants/roster';
 import { WEAPONS } from '../weapons/data';
 import type { Mission, RadioReplies, Script, Step, Subject, Trigger } from './types';
 
@@ -82,7 +83,7 @@ export function validateMission(m: Mission): string[] {
       case 'until': checkTrigger(where, step.when); break;
       default: break;
     }
-    if (step.do === 'squad' && step.men.length > MAX_HOSTILE) problems.push(`${where}: squad ${step.tag} is over the cap on its own`);
+    if (step.do === 'squad' && withSpotters(step.men).length > MAX_HOSTILE) problems.push(`${where}: squad ${step.tag} is over the cap on its own`);
     if (step.do === 'battle' && step.militia.length > MAX_HOSTILE) problems.push(`${where}: battle ${step.id} is over the cap on its own`);
   };
 

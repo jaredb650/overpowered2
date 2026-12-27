@@ -543,6 +543,8 @@ export interface SniperTuning {
   /** The laser stops tracking this long before the shot. That gap is the dodge. */
   lock: number;
   cooldown: readonly [number, number];
+  /** No laser until this long before the shot, while `by` says somebody is covering him (swarmPair.ts). */
+  hidden?: { until: number; by(e: Enemy, w: AiWorld): boolean };
 }
 
 /** A visible laser walks onto you, turns solid, and the shot follows it exactly. Move and it misses. */
@@ -561,13 +563,14 @@ export function sniperShot(t: SniperTuning): AttackDef {
     requires: hasGun,
     begin(e, w) {
       e.face = 'player';
-      e.laser = w.telegraphs.acquireLaser(0xff1040, 0.35);
+      if (!t.hidden?.by(e, w)) e.laser = w.telegraphs.acquireLaser(0xff1040, 0.35);
       e.aimPoint.copy(w.player.chest);
       w.ctx.audio.play('sniper_charge', { position: e.center });
       e.attackLoop = w.ctx.audio.startLoop('sniper_laser_loop', { position: e.center });
     },
     windupTick(e, w, dt) {
       const left = e.attackWindup - e.attackClock;
+      if (t.hidden && e.laser < 0 && (left <= t.hidden.until || !t.hidden.by(e, w))) e.laser = w.telegraphs.acquireLaser(0xff1040, left <= t.hidden.until ? 0.7 : 0.35);
       if (left > t.lock) {
         // Lagging pursuit: the dot chases a moving player and settles on a still one.
         const rate = 1 - Math.exp(-6 * dt);

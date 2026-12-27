@@ -296,7 +296,11 @@ export class Replicas implements WorldModule {
         if (enemy.owed <= 0) enemy.health = e.health;
         enemy.maxHealth = e.maxHealth;
         // One of the subtypes, or a man dressed for his rank: he is put together before his plates are read (outpost/variants).
-        if (e.variant) (manager as { outpost?: { variants?: { adopt(enemy: Enemy, code: number, look: number): void } } | null }).outpost?.variants?.adopt(enemy, e.variant, e.look);
+        if (e.variant) {
+          type Tailor = { adopt(enemy: Enemy, code: number, look: number): void };
+          const m = manager as { outpost?: { variants?: Tailor } | null; pairs?: Tailor };
+          (m.outpost ? m.outpost.variants : m.pairs)?.adopt(enemy, e.variant, e.look);
+        }
         // What a medic has put on him, and on his stumps once this screen has cut them too.
         if ((e.bandages || e.patches.length) && (e.bandages !== enemy.bandages || e.soaks !== enemy.soaks || e.patches.length !== enemy.patches.length || e.severed)) {
           enemy.bandages = e.bandages;

@@ -58,7 +58,7 @@ or sent back. The squad's frag and flash drills find the man with the tube becau
 The owner's order (2026-12-27): snipers always come in twos, never alone, and never as one man in a squad. A sniper and his **Spotter**
 are a squad of two (`SNIPER_PAIR`, `isSniperPair`). `pairSnipers` takes any sniper out of a mode's squads and pairs him with one of its
 men, so the head count holds. Endless Humans, Overtime, Rooftop, Proving Ground, Defense and Endless War all send pairs; the Commander's
-`snipers` and `smoke` answers are pairs too. **The missions, the Crucible and the Elites' own sniper are as they were written.**
+`snipers` and `smoke` answers are pairs too. The missions and The Crucible have pairs too (below). **Only the Elites' own sniper is as he was written.**
 
 - **The two snipers** (`Variants.pickSniper`): the Deadeye, and from round 5 the Heavy Sniper 40 % of the time. The rag suit is only seen in
   the missions and the Crucible (owner: "the ghillie look is meh").
@@ -78,6 +78,18 @@ men, so the head count holds. Endless Humans, Overtime, Rooftop, Proving Ground,
 
 Found on the way, and better for every soldier: a man on a stair now goes all the way to the turn (he used to cut it and slide back down), notices he is on the
 wrong storey, and boots a chair out of his way (`walkRoute`, `bootAside`).
+
+- **The missions** (owner, 2026-12-27). The runner passes every squad through `withSpotters` (`variants/roster.ts`): a trooper right behind each
+  sniper, one of the squad's own if it has one, else one man more. So a mission is written with just `'sniper'`. The man behind him is dressed as
+  the Spotter, and the sniper is a Heavy Sniper 40 % of the time, whatever the mission. They hold where the mission posts them (`sniperTeam` but not
+  `directed`): no walking off to a window. `SNIPER_MISSIONS` (`EnemyManager.ts`) wait at boot for the models (11 MB); a mission that gets its first
+  sniper goes in that list, and a test says so. Desert Raid's "SNIPER DOWN" counts snipers, not Spotters.
+- **The Crucible** (`enemies/swarmPair.ts`). The swarm has no soldiers or routes, so this is a small version of the same: `withSpotters` on top of the
+  wave's count (`Waves.begin`), `SwarmPairs` for who is with whom, the same bodies and plates, the swarm's own guns (`PAIR_GUNS`), and an `escort` that
+  walks in on the same road and then stays 1.5 m off. A guarded sniper does not jump away; alone he does, as before. If the game rescues one of
+  them from a place he is stuck in, the other comes along. The Sandbox's waves get the soldiers' kind of pair (`EnemyManager.pairUp`).
+
+Proof for those: `tools/scripts/sniper-pairs-live.mjs`; co-op `coop-sniper-pairs.mjs`; `enemies/swarmPair.test.ts`.
 
 Proof: `tools/scripts/sniper-team-live.mjs`; co-op in `coop-troops.mjs`; `outpost/sniperTeam.test.ts`.
 

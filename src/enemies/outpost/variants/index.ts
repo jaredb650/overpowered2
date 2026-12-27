@@ -41,6 +41,9 @@ import { canLob, crowded, variantAttacks } from './weapons';
 /** Fights made of rounds or endless waves. The campaign keeps the men its missions were built around. */
 const MODES: ReadonlySet<ContractId> = new Set<ContractId>(['outpost', 'rooftop', 'badlands', 'endless_war', 'defense', 'proving_ground']);
 
+/** The models of a sniper team, for the fights that have no other subtypes. */
+export const PAIR_KINDS = ['deadeye', 'sniperSpotter', 'heavySniper'] as const satisfies readonly VariantId[];
+
 /** What a man's rank and issue look like, as one byte: rank, helmet, carrier. Crosses to co-op guests with his subtype. */
 const LOOKS: readonly RankLook[] = ['conscript', 'regular', 'veteran'];
 export interface Issue { rank: RankLook; helmet: boolean; carrier: boolean; lead?: boolean }
@@ -77,6 +80,7 @@ export function loadOrder(): string[] {
 }
 
 const loading = new WeakMap<object, Promise<void>>();
+const loadingPair = new WeakMap<object, Promise<void>>();
 /** Loads them one at a time, so no frame takes more than one upload. Safe to call twice; one that fails leaves its man an ordinary one. */
 export function preloadVariants(ctx: Ctx): Promise<void> {
   const lib = wardrobe(ctx);
@@ -84,16 +88,32 @@ export function preloadVariants(ctx: Ctx): Promise<void> {
   let p = loading.get(lib);
   if (!p) {
     p = (async () => {
-      for (const model of loadOrder()) {
-        try {
-          if (isBody(model)) await ctx.characters.load([model]);
-          else await lib.loadProps!([model]);
-        } catch (err) {
-          console.warn('[variants] model did not load', model, err);
-        }
-      }
+      for (const model of loadOrder()) await loadOne(ctx, model);
     })();
     loading.set(lib, p);
+  }
+  return p;
+}
+
+async function loadOne(ctx: Ctx, model: string): Promise<void> {
+  try {
+    if (isBody(model)) await ctx.characters.load([model]);
+    else await wardrobe(ctx).loadProps!([model]);
+  } catch (err) {
+    console.warn('[variants] model did not load', model, err);
+  }
+}
+
+/** Only what a sniper and his Spotter wear: all the campaign and The Crucible need. */
+export function preloadPairs(ctx: Ctx): Promise<void> {
+  const lib = wardrobe(ctx);
+  if (!lib?.loadProps || !ctx.characters?.load) return Promise.resolve();
+  let p = loadingPair.get(lib);
+  if (!p) {
+    p = (async () => {
+      for (const model of new Set(PAIR_KINDS.flatMap(id => modelsOf(id)))) if (!STANDARD.has(model)) await loadOne(ctx, model);
+    })();
+    loadingPair.set(lib, p);
   }
   return p;
 }
@@ -226,8 +246,14 @@ export class Variants {
     return MODES.has(ACTIVE.def.id) && !MISSION_ID && !this.o.isStealthMode && !this.o.w.ctx.pvp?.active;
   }
 
+  /** Whether its snipers and their Spotters are dressed as such: everywhere but where a plate would spoil a quiet kill. */
+  private get pairs(): boolean {
+    return this.on || (!!MISSION_ID && !this.o.isStealthMode && !this.o.w.ctx.pvp?.active);
+  }
+
   init(): void {
     if (this.on) void preloadVariants(this.o.w.ctx);
+    else if (this.pairs) void preloadPairs(this.o.w.ctx);
   }
 
   reset(): void {
@@ -272,7 +298,9 @@ export class Variants {
       return variantReady(ctx, id) ? id : null;
     }
     // The other half of a sniper team, whoever drives it.
-    if (squad.sniperTeam && base === 'trooper') return this.on && this.plain === 0 && variantReady(ctx, 'sniperSpotter') ? 'sniperSpotter' : null;
+    if (squad.sniperTeam && base === 'trooper') return this.pairs && this.plain === 0 && variantReady(ctx, 'sniperSpotter') ? 'sniperSpotter' : null;
+    // A mission's squad with a sniper in it: the trooper who comes in right behind him (roster.ts `withSpotters`).
+    if (MISSION_ID && base === 'trooper' && this.pairs && this.plain === 0 && squad.members.at(-1)?.role === 'marksman' && variantReady(ctx, 'sniperSpotter')) return 'sniperSpotter';
     // Defense drives every squad it has itself (contracts/defense/director.ts): there `directed` says nothing about who they are.
     if (!this.on || this.plain > 0 || (squad.directed && ACTIVE.def.id !== 'defense') || squad.eliteTeam) return null;
     const own = PLAIN[base];
@@ -321,7 +349,7 @@ export class Variants {
     return own;
   }
 
-  /** Which sniper he is. Neither, in the missions or while they are loading: the man in the rag suit. */
+  /** Which sniper he is. Neither, on a quiet job or while they are loading: the man in the rag suit. */
   private pickSniper(roll: () => number): VariantId | null {
     const { ctx } = this.o.w;
     if (this.forced) {
@@ -329,8 +357,8 @@ export class Variants {
       this.forced = null;
       return variantReady(ctx, id) ? id : null;
     }
-    if (!this.on || this.plain > 0) return null;
-    const heavy = this.o.round >= VARIANT_SHEETS.heavySniper.from && roll() < HEAVY_SNIPER && variantReady(ctx, 'heavySniper');
+    if (!this.pairs || this.plain > 0) return null;
+    const heavy = (MISSION_ID ? variantReady(ctx, 'heavySniper') : this.o.round >= VARIANT_SHEETS.heavySniper.from) && roll() < HEAVY_SNIPER && variantReady(ctx, 'heavySniper');
     return heavy ? 'heavySniper' : variantReady(ctx, 'deadeye') ? 'deadeye' : null;
   }
 
@@ -470,7 +498,7 @@ export class Variants {
       return;
     }
     this.waiting.set(e, code | look << 8);
-    void preloadVariants(this.o.w.ctx);
+    void (this.on ? preloadVariants : preloadPairs)(this.o.w.ctx);
   }
 
   /** A smoke round will come down at `at` in `seconds`. */

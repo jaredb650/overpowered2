@@ -43,6 +43,22 @@ export const SNIPER_PAIR: readonly EnemyId[] = ['sniper', 'trooper'];
 export const isSniperPair = (ids: readonly EnemyId[]): boolean => ids.length === 2 && ids[0] === 'sniper' && ids[1] === 'trooper';
 
 /**
+ * A squad as somebody wrote it (a mission, a Crucible pack), with a Spotter right behind each sniper: one of its own troopers if it has
+ * one, and else one man more. Everyone else comes first, in the order they were in. The same list back if there is no sniper in it.
+ */
+export function withSpotters(ids: readonly EnemyId[]): readonly EnemyId[] {
+  const snipers = ids.filter(id => id === 'sniper').length;
+  if (snipers === 0) return ids;
+  const rest: EnemyId[] = ids.filter(id => id !== 'sniper');
+  for (let i = 0; i < snipers; i++) {
+    const at = rest.lastIndexOf('trooper');
+    if (at >= 0) rest.splice(at, 1);
+  }
+  for (let i = 0; i < snipers; i++) rest.push(...SNIPER_PAIR);
+  return rest;
+}
+
+/**
  * Takes the snipers out of their squads and pairs each with one of its other men, so a list of squads keeps its head count. A squad
  * left with one or two goes into others with room for them; with no room anywhere they come as they are.
  */

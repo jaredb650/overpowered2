@@ -862,8 +862,11 @@ export class Outpost {
     const squad = new OutpostSquad(++this.squadSerial, name, this);
     squad.size = size;
     squad.roster = roster ?? null;
-    // The missions place their own snipers, and keep them as they were written.
-    if (roster && isSniperPair(roster) && !MISSION_ID && !this.stealthMode) squad.sniperTeam = squad.directed = true;
+    // A mission says where its pairs stand: they keep together there, and do not go looking for a window (sniperTeam.ts).
+    if (roster && isSniperPair(roster) && !this.stealthMode) {
+      squad.sniperTeam = true;
+      squad.directed = !MISSION_ID;
+    }
     squad.grade = this.fixedGrade ?? this.gradeRoll?.() ?? rollGrade(this.level);
     squad.thinkAt = this.w.now + 1.5;
     this.squads.push(squad);
@@ -933,6 +936,20 @@ export class Outpost {
     const e = this.manager.spawn(id, at);
     this.forming = waiting;
     return e;
+  }
+
+  /** Whoever `spawn` brings on joins `squad` (null: whichever is forming). */
+  withSquad<T>(squad: OutpostSquad | null, spawn: () => T): T {
+    const waiting = this.forming;
+    if (squad) {
+      this.forming = squad;
+      if (!this.squads.includes(squad)) this.squads.push(squad);
+    }
+    try {
+      return spawn();
+    } finally {
+      this.forming = waiting;
+    }
   }
 
   /** One man through the gate. */
@@ -1500,7 +1517,7 @@ export class Outpost {
 
   private walkTo(s: Soldier, to: THREE.Vector3, avoid: Exposure | null): boolean {
     // A pair goes the length of the map and up a tower: a longer search than anybody else's.
-    if (!this.routes.find(s.e.position, to, s.route, avoid, s.squad.sniperTeam ? PAIR_BUDGET : undefined, s.e.combatBounds)) return false;
+    if (!this.routes.find(s.e.position, to, s.route, avoid, s.squad.sniperTeam && !MISSION_ID ? PAIR_BUDGET : undefined, s.e.combatBounds)) return false;
     if (this.overtimeActive && s.fighting && !s.squad.breachEntryOpen) {
       const pRoom = this.platoon.graph.roomAt(this.w.player.position);
       if (pRoom && pRoom.isIndoorRoom) {

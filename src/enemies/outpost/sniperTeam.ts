@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { CG, type RayHit } from '../../core/contracts';
+import { MISSION_ID } from '../../campaign/select';
 import { clamp, rand, TAU } from '../../core/math';
 import type { AiWorld } from '../aiWorld';
 import type { Behaviour } from '../brain';
@@ -327,8 +328,8 @@ export class SniperTeams {
       if (q.arrived >= q.size) this.standDown(q);
       return;
     }
-    // A pair somebody else marches (Endless War's lanes): the two keep together, and where they go is not decided here.
-    if (!q.directed) return;
+    // A pair somebody else marches (Endless War's lanes, a mission): the two keep together, and where they go is not decided here.
+    if (!q.directed || MISSION_ID) return;
     if (o.waves.phase === 'clearing' && this.others() === 0) return this.standDown(q);
     // Down, giving up or running: his Spotter stays by him, and nobody is sent anywhere.
     if (!s.fighting || !calm(s) || s.injuries.concussed(now)) return;
@@ -532,7 +533,7 @@ interface Steps {
 
 /** The sniper a Spotter is with, while there is one to be with. */
 export function charge(s: Soldier): Soldier | null {
-  if (!s.squad.sniperTeam || s.role === 'marksman') return null;
+  if (s.role === 'marksman' || (!s.squad.sniperTeam && s.variant?.id !== 'sniperSpotter')) return null;
   return s.squad.members.find(m => m.role === 'marksman' && m.e.alive && !m.surrendered && m.fate === 'none') ?? null;
 }
 
