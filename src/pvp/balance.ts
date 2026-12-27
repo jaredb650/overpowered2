@@ -21,7 +21,7 @@ import type { ArmKind, ShoulderKind } from '../frame/loadout';
 import type { ImplantClass } from '../progression/implants';
 import type { VehicleWeaponKind } from '../vehicles/drive/types';
 import { WEAPONS } from '../weapons/data';
-import { moddedDef } from '../weapons/mods';
+import { CHAMBERINGS, MODS, moddedDef } from '../weapons/mods';
 import type {
   PvpBrainChipId, PvpCapsuleKind, PvpFrameWeaponId, PvpHitZone, PvpImplantId, PvpPickupTier, PvpPickupWeaponId, PvpStarterWeaponId,
   PvpStreakId, PvpStreakTier, PvpTier1WeaponId, PvpTier2WeaponId, PvpTier3WeaponId, PvpVehicleWeaponId, PvpWeaponStatId,
@@ -371,16 +371,24 @@ export function pvpTimeToKill(weaponId: PvpWeaponStatId, hitZone: PvpHitZone = '
   return (pvpShotsToKill(weaponId, hitZone, distance, hp, s) - 1) * (60 / s.rpm);
 }
 
+/** The Harrow's calibre conversions in PVP: between the SMG and the GIMLET, and beside the GIMLET with a longer reach. */
+export const PVP_CONVERSIONS: Partial<Record<ModId, PvpWeaponStats>> = {
+  harrow9mm: gun({ damage: 20, rpm: 800, headshotMult: 1.8, ...fall(30, 65, 0.5), magSize: 30, reserveAmmo: 120 }),
+  harrow556: gun({ damage: 21, rpm: 750, headshotMult: 1.8, ...fall(75, 160, 0.8), magSize: 30, reserveAmmo: 120 }),
+};
+
 /**
  * A gun's PVP row with mods fitted. A mod changes the PVP row by the same share it changes the game's own row
  * (src/weapons/mods.ts `moddedDef`): +P rounds are a fifth more damage here as there, an extended magazine holds as many
  * more. Akimbo doubles the rate. AP and API rounds pierce armor. Nothing here limits how many mods a gun takes.
  */
 export function pvpModdedStats(weaponId: PvpStarterWeaponId | PvpPickupWeaponId, mods: Iterable<ModId>): PvpWeaponStats {
-  const base = PVP_WEAPON_STATS[weaponId];
   const fitted = new Set(mods);
-  if (fitted.size === 0) return base;
-  const stock = WEAPONS[weaponId];
+  if (fitted.size === 0) return PVP_WEAPON_STATS[weaponId];
+  // A calibre conversion is another gun: a PVP row of its own, and the other mods' shares are taken off the converted gun.
+  const cal = CHAMBERINGS.find(m => MODS[m].weapon === weaponId && fitted.has(m));
+  const base = (cal && PVP_CONVERSIONS[cal]) ?? PVP_WEAPON_STATS[weaponId];
+  const stock = cal ? moddedDef(weaponId, new Set([cal])) : WEAPONS[weaponId];
   const fit = moddedDef(weaponId, fitted);
   const share = (now: number, was: number): number => (was > 0 && now > 0 && Number.isFinite(now / was) ? now / was : 1);
   const reach = stock.falloff && fit.falloff ? { from: share(fit.falloff.from, stock.falloff.from), to: share(fit.falloff.to, stock.falloff.to) } : { from: 1, to: 1 };

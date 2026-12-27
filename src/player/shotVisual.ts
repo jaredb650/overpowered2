@@ -55,7 +55,7 @@ export function shapeOf(def: WeaponDef): Shape {
       return def.casing === 'cannon' ? 'hyper' : 'magnum';
     case 'gimlet': case 'flail': return 'carbine';
     case 'shear': return 'hyperburst';
-    case 'harrow': return 'rifle';
+    case 'harrow': return def.chamber === '9mm' ? 'pistol' : def.chamber === '556' ? 'carbine' : 'rifle';
     case 'furrow': return 'service';
     case 'metalstorm': return 'stacked';
     case 'buzzsaw': return def.muzzlePattern === 'trommel12' ? 'heavy' : 'rotary';

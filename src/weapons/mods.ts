@@ -7,7 +7,7 @@
 import type { AmmoLoad } from '../core/contracts';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { ADS_ZOOM } from './adsZoom';
-import { AMMO, TUNING, WEAPONS, breakLoad, quiverFoley, type WeaponDef } from './data';
+import { AMMO, TUNING, WEAPONS, breakLoad, quiverFoley, type SoundLayer, type WeaponDef } from './data';
 import { KILN_MODS, type KilnFit } from './kilnMods';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
@@ -23,7 +23,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'handle' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'furniture' | 'forend';
+  slot?: 'sight' | 'handle' | 'chamber' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'furniture' | 'forend';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
   /**
@@ -31,6 +31,12 @@ export interface ModDef {
    * takes off whatever sits there, and fitting a mod there takes it off, as two mods of one slot do. See `modsClash`.
    */
   excludes?: readonly NonNullable<ModDef['slot']>[];
+  /**
+   * A calibre conversion: `row` is laid over the gun's own before anything else, and every other mod works on that. A mod's
+   * damage, penetration and rate, written against the gun as it left the factory, keep their share of the new round's
+   * (`moddedDef`). `quiet` is the report through a can.
+   */
+  chambering?: { readonly row: Partial<WeaponDef>; readonly quiet: readonly SoundLayer[] };
 }
 
 const smg = WEAPONS.smg;
@@ -77,6 +83,29 @@ export const MATTOCK_RIBBED = { shake: 0.72, kick: 0.88, ads: 0.07 } as const;
 export const MATTOCK_SLICK = { draw: 0.72, ads: 0.68 } as const;
 /** The Harrow's AK5-style folding stock: lighter handling (faster draw & ADS) for a modest bump in visual kick/recoil. */
 export const HARROW_STOCK = { draw: 0.82, ads: 0.85, kick: 1.18, recoil: 1.12 } as const;
+/**
+ * The Harrow's 9 mm conversion: the SMG's rate, a harder round than the SMG's (32 to 25), next to no kick, quicker to the
+ * shoulder, and past 40 m it fades. Walls stop it. Reads as the SMG's round to a wound or a wall (`chamber`).
+ */
+export const HARROW_9MM = {
+  chamber: '9mm', magSize: 30, maxReserve: 360, reloadTime: 1.2, drawTime: 0.18,
+  interval: 60 / 800, damage: 32, severMult: 1.2, force: 12, armour: 'light', penetration: 0,
+  falloff: { from: 40, to: 90, floor: 0.5 },
+  muzzle: 'smg', tracer: 'bullet', casing: 'pistol',
+  sounds: [{ id: 'smg_shot', pitch: 0.94, pitchJitter: 0.03 }],
+  recoil: 0.75, kick: 0.0018, shake: 0.0048, fovPunch: 0.1, impactScale: 1,
+  ads: { zoom: 0.4, time: 0.16 },
+} as const satisfies Partial<WeaponDef>;
+/** The Harrow's 5.56 conversion: 750 a minute, 44 a round, most of it out to 160 m, and still on through thin cover. */
+export const HARROW_556 = {
+  chamber: '556', magSize: 30, maxReserve: 360, reloadTime: 1.25, drawTime: 0.2,
+  interval: 60 / 750, damage: 44, severMult: 1.5, force: 17, armour: 'medium', penetration: 0.3,
+  falloff: { from: 75, to: 160, floor: 0.8 },
+  muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
+  sounds: [{ id: 'gimlet_shot', pitch: 0.95, pitchJitter: 0.03 }],
+  recoil: 0.85, kick: 0.0036, shake: 0.0075, fovPunch: 0.32, impactScale: 1.15,
+  ads: { zoom: 0.4, time: 0.18 },
+} as const satisfies Partial<WeaponDef>;
 /** An ACOG's view: four times the hip view's magnification (90 to 28 degrees), twice the red dot's. See docs/notes/weapons.md. */
 const ACOG = { zoom: 0.69, time: 0.24 } as const;
 const DOT = { zoom: 0.4, time: 0.2 } as const;
@@ -315,6 +344,13 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // The carry handle off (free, the look only): the optics sit low on a rail on the receiver, and bare it brings its own flip-up
   // irons. The integrated sight is part of the handle, so the two take each other off (`excludes`).
   harrowFlatTop: { id: 'harrowFlatTop', weapon: 'harrow', name: 'Flat Top', patch: {}, slot: 'handle' },
+  // The calibre conversions (owner, 2026-12-27): attachments that turn the Harrow into other guns. A slot of their own, so one or
+  // neither; each brings its receiver, its magazines (30 and, extended, 40) and its round.
+  harrow9mm: { id: 'harrow9mm', weapon: 'harrow', name: '9 mm conversion', slot: 'chamber', patch: {}, chambering: { row: HARROW_9MM, quiet: [{ id: 'smg_suppressed_shot', pitch: 0.95, pitchJitter: 0.03 }] } },
+  harrow556: { id: 'harrow556', weapon: 'harrow', name: '5.56 conversion', slot: 'chamber', patch: {}, chambering: { row: HARROW_556, quiet: [{ id: 'gimlet_suppressed_shot', pitch: 0.96, pitchJitter: 0.03 }] } },
+  // A slab-sided vented polymer handguard over the barrel and cocking tube, a length for the short, standard and long barrel. The
+  // look only. The SD barrel is its own handguard, so the two take each other off.
+  harrowForend: { id: 'harrowForend', weapon: 'harrow', name: 'Vented forend', slot: 'forend', patch: {} },
   // Harrow 2.0 mods: short barrel (+15% rate, 600→690 rpm; unsuppressed adds concussive visual/audio blast only, no aim change),
   // long marksman barrel (600→570 rpm, 60→72 dmg scaling ammo mods, +0.4 m penetration, heavy armour class, AP/API pierce plates),
   // suppressor (deep suppressed shot; on the short barrel it sits on the short barrel's muzzle), SD barrel (the short barrel's rate
@@ -325,6 +361,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     patch: { interval: WEAPONS.harrow.interval / 1.15 },
     adjust: d => (d.muzzle === 'suppressed'
       ? { recoil: d.recoil * 1.12 }
+      // A 9 mm burns its powder in a short barrel: no blast, a touch sharper.
+      : d.chamber === '9mm' ? { recoil: d.recoil * 1.12, sounds: [{ ...d.sounds[0]!, pitch: 1.02 }] }
+      : d.chamber === '556' ? {
+          muzzle: 'carbineShort', recoil: d.recoil * 1.3, kick: d.kick * 1.3, shake: d.shake * 1.5, fovPunch: d.fovPunch * 1.7,
+          sounds: [{ ...d.sounds[0]!, pitch: 1.04, volume: 1.1 }],
+        }
       : {
           muzzle: 'carbineShort',
           recoil: d.recoil * 1.48,
@@ -337,7 +379,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // The SD barrel: what short barrel + suppressor give, in one part (690 rpm, the suppressed shot and flash, recoil x1.12), and it
   // shuts the muzzle slot. `harrow2.test.ts` holds it equal to that pair with every other Harrow mod.
   harrowSd: {
-    id: 'harrowSd', weapon: 'harrow', name: 'SD barrel', slot: 'barrel', excludes: ['muzzle'],
+    id: 'harrowSd', weapon: 'harrow', name: 'SD barrel', slot: 'barrel', excludes: ['muzzle', 'forend'],
     patch: { interval: WEAPONS.harrow.interval / 1.15, muzzle: 'suppressed', sounds: [{ id: 'harrow2_suppressed_shot', pitchJitter: 0.03 }] },
     adjust: d => ({ recoil: d.recoil * 1.12 }),
   },
@@ -347,7 +389,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => ({
       damage: d.damage * (72 / WEAPONS.harrow.damage),
       penetration: d.load === 'hp' ? 0 : d.penetration + AWL_BARREL.penetration,
-      ...(d.load === 'ap' || d.load === 'api' ? { armorPiercing: true } : {}),
+      ...((d.load === 'ap' || d.load === 'api') && d.chamber !== '9mm' ? { armorPiercing: true } : {}),
+      // A lighter round gains reach from the barrel; a heavy rifle's bite on plates it never has.
+      ...(d.chamber ? { armour: 'medium' } : {}),
+      ...(d.falloff ? { falloff: { ...d.falloff, from: d.falloff.from * 1.3, to: d.falloff.to * 1.3 } } : {}),
       ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}),
     }),
   },
@@ -1184,7 +1229,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'furrowScope', 'furrowAp', 'furrowHp', 'furrowPlusP', 'furrowSawn', 'furrowLong', 'furrowBayonet',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong', 'gimletCarry', 'gimletHeatShield', 'gimletStock',
-  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowFlatTop', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowGreen', 'harrowBlack', 'harrowMag',
+  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowFlatTop', 'harrow9mm', 'harrow556', 'harrowForend', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowGreen', 'harrowBlack', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
@@ -1223,6 +1268,9 @@ export const MOD_ORDER: readonly ModId[] = [
 /** The mods that shut another slot (`ModDef.excludes`). */
 const EXCLUDERS: readonly ModId[] = MOD_ORDER.filter(m => MODS[m].excludes?.length);
 
+/** The calibre conversions (`ModDef.chambering`). */
+export const CHAMBERINGS: readonly ModId[] = MOD_ORDER.filter(m => MODS[m].chambering);
+
 /** Held and fitted at the start of every run: the Gimlet's ACOG and suppressor, the SMG's light. The shop takes them off and puts them back. */
 export const ISSUED: readonly ModId[] = ['gimletAcog', 'gimletCan', 'smgLight'];
 
@@ -1252,13 +1300,24 @@ export function modShutOut(m: ModId, fitted: ReadonlySet<ModId>): boolean {
 
 /** `id`'s row with every fitted mod of its own patched over it, or the row itself when none is. */
 export function moddedDef(id: WeaponId, fitted: ReadonlySet<ModId>): WeaponDef {
-  let def = WEAPONS[id];
+  const own = WEAPONS[id];
+  const cal = CHAMBERINGS.find(m => MODS[m].weapon === id && fitted.has(m));
+  const ch = cal ? MODS[cal].chambering! : null;
+  const row: WeaponDef = ch ? { ...own, ...ch.row } : own;
+  let def = row;
   for (const m of MOD_ORDER) if (fitted.has(m) && MODS[m].weapon === id && !modShutOut(m, fitted)) {
-    const patch = MODS[m].patch;
+    let patch = MODS[m].patch;
+    if (ch) {
+      patch = { ...patch };
+      if (patch.damage !== undefined) patch.damage *= row.damage / own.damage;
+      if (patch.interval !== undefined) patch.interval *= row.interval / own.interval;
+      if (patch.penetration) patch.penetration = Math.max(0, patch.penetration + row.penetration - own.penetration);
+    }
     // +P multiplies the fitted gun's damage, including the SMG suppressor's boost in its separate slot.
     const damage = patch.load === 'plusP' ? def.damage * AMMO.plusP.flesh : patch.damage ?? def.damage;
     def = { ...def, ...patch, damage };
   }
   for (const m of MOD_ORDER) if (fitted.has(m) && MODS[m].weapon === id && MODS[m].adjust && !modShutOut(m, fitted)) def = { ...def, ...MODS[m].adjust!(def) };
+  if (ch && def.muzzle === 'suppressed') def = { ...def, sounds: ch.quiet };
   return def;
 }

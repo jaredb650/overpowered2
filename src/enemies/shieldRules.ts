@@ -31,10 +31,13 @@ export type ShieldMode =
   /** Lance full-charge sustained beam or giant plasma ball: vaporizes shield in 1 hit and passes through. */
   | 'lanceFull'
   /** Direct projectile impact from rocket / quiver / howitzer / mgl / satchel / 40mm / 20mm (never set on splash!). */
-  | 'directBlast';
+  | 'directBlast'
+  /** The Harrow's 9 mm and 5.56 conversions. Nothing to a shield, as its own round is; the gore reads them (`woundSource`, gore/calibre.ts). */
+  | 'cal9mm' | 'cal556';
 
 export const SHIELD_MODES: ReadonlySet<ShieldMode> = new Set<ShieldMode>([
   'awl50', 'slug', 'poundFlechette', 'quadBlast', 'msFast', 'lanceTap', 'lanceFull', 'directBlast',
+  'cal9mm', 'cal556',
 ]);
 
 // ---------------------------------------------------------------------------------------------

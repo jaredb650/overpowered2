@@ -14,6 +14,7 @@ import '../css/starter.css';
 const SLOT_LABEL: Record<string, string> = {
   sight: 'SIGHT',
   handle: 'HANDLE',
+  chamber: 'CALIBRE',
   ammo: 'AMMO',
   barrel: 'BARREL',
   muzzle: 'MUZZLE',

@@ -465,6 +465,10 @@ const CASES = [
   { id: 'harrow-isight', weapon: 'harrow', mods: ['harrowIsight', 'harrowPoly'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   // So does the Flat Top.
   { id: 'harrow-flat-top', weapon: 'harrow', mods: ['harrowFlatTop', 'reddot'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
+  // The calibre conversions: heard and seen as the SMG's and the Gimlet's rounds, loud and through a can.
+  { id: 'harrow-9mm', weapon: 'harrow', mods: ['harrow9mm', 'harrowShort'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ sounds: ['smg_shot'] }) },
+  { id: 'harrow-556', weapon: 'harrow', mods: ['harrow556', 'harrowForend'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ sounds: ['gimlet_shot'] }) },
+  { id: 'harrow-556-can', weapon: 'harrow', mods: ['harrow556', 'harrowCan'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ sounds: ['gimlet_suppressed_shot'] }) },
   { id: 'harrow-isight-long', weapon: 'harrow', mods: ['harrowIsight', 'harrowLong', 'harrowStock'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ more(s, w, ok) { ok((w.log.tracers.scoutLong ?? 0) >= 1, 'long-barrel tracer on watcher', w.log.tracers); } }) },
   { id: 'shear', weapon: 'shear', fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   { id: 'bodkin-oicw', weapon: 'bodkin', mods: ['bodkinOicw'], set: { launcher: true }, fire: { pump: 700, ms: 1800 }, settle: 2400, shotAt: 1000, expect: launcher({ sounds: ['bodkin_oicw_shot'] }) },
