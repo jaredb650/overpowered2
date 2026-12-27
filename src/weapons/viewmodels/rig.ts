@@ -1212,7 +1212,8 @@ export class Rig implements ViewmodelRig {
   private updateBlood(dt: number): void {
     this.bloodClock += dt;
     const b = this.mats.blood;
-    const wetness = this.ctx.world?.objects?.water?.wetness;
+    const world = this.ctx.world?.objects;
+    const wetness = Math.max(world?.water?.wetness ?? 0, world?.wet?.wetness ?? 0);
     b.gun.uWater.value = b.handR.uWater.value = b.handL.uWater.value = typeof wetness === 'number' ? wetness : 0;
     const now = this.bloodClock;
     const on = DevFlags.vmBlood;

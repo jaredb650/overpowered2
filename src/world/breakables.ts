@@ -31,6 +31,9 @@ import { fitsPane, PiercedGlass, punctureAt, type GlassMark, type GlassUpdate } 
 import { FACE, isEmissive, Geo, type Mat } from './kit/geo';
 import type { BreakableSpec, BreakKind } from './map/spec';
 import type { NavGraph } from './nav';
+import { Burning, PROP_FUELS } from './flammable';
+import { classifyDamageSource } from './destructionMaterials';
+import { WaterTuning, type WaterField } from './water';
 
 type Rgb = readonly [number, number, number];
 
@@ -47,7 +50,16 @@ export const BreakTuning = {
   chainDelay: 0.14,
   /** Share of a blast that reaches a prop behind a wall. */
   throughWall: 0.15,
+  /** A water cooler: the height its bottle starts at, the hits a pistol round's hole may be followed by before the plastic goes, and the seconds a hole runs. */
+  bottle: 0.95, holes: 3, runs: 5,
+  /** A flame's damage on something that burns. */
+  flame: 0.15,
 };
+
+/** What `broke` says of a prop besides that it broke, on the wire: alight, put out, the bottle gone off a cooler, and an extinguisher off its hook. */
+const NEWS = { lit: 'lit', out: 'doused', bottle: 'bottle', taken: 'taken' } as const;
+/** In `PropState.parts`, past every furniture code: a cooler whose bottle is gone. */
+const BOTTLES = 900_000;
 
 interface Boom { radius: number; damage: number; sound: string; flash: number; fire: boolean; scale: number }
 
@@ -98,8 +110,8 @@ const KINDS: Record<BreakKind, KindDef> = {
     boom: { radius: 2, damage: 20, sound: 'explosion_small', flash: 18, fire: true, scale: 0.35 },
   },
   cooler: {
-    hp: 20, blast: 1, half: [0.18, 0.65, 0.18], cy: 0.65, surface: 'metal', blocks: false, loose: true, keep: false, wreck: true, sound: 'steam_burst',
-    boom: { radius: 2.5, damage: 25, sound: 'steam_burst', flash: 0, fire: false, scale: 0 },
+    // It stands where it is: the bottle bursts, then the cabinet comes apart (`strikeCooler`).
+    hp: 34, blast: 1, half: [0.18, 0.65, 0.18], cy: 0.65, surface: 'metal', blocks: false, keep: false, wreck: true, sound: 'metal_clang', pitch: 1.25,
   },
   extinguisher: {
     hp: 15, blast: 1, half: [0.1, 0.3, 0.1], cy: 0, surface: 'metal', blocks: false, loose: true, keep: false, wreck: false, sound: 'steam_burst',
@@ -124,6 +136,14 @@ const KINDS: Record<BreakKind, KindDef> = {
   gasline: GAS,
   gaspost: GAS,
 };
+
+/** A cooler's cabinet in pieces: where each sits, its half size, its turn and its grey. */
+const CABINET: readonly (readonly [number, number, number, number, number, number, number, number])[] = [
+  [0, 0.3, 0.15, 0.15, 0.23, 0.012, 0, 0.8], [0, 0.69, 0.14, 0.13, 0.12, 0.014, 0, 0.17],
+  [-0.16, 0.47, 0, 0.16, 0.44, 0.011, Math.PI / 2, 0.88], [0.16, 0.47, 0, 0.16, 0.44, 0.011, Math.PI / 2, 0.88],
+  [0, 0.47, -0.16, 0.16, 0.44, 0.011, 0, 0.84], [0, 0.93, 0, 0.16, 0.014, 0.15, 0, 0.88],
+  [0, 0.575, 0.18, 0.11, 0.01, 0.035, 0, 0.34], [0, 0.14, -0.03, 0.075, 0.07, 0.085, 0.3, 0.14],
+];
 
 // -------------------------------------------------------------------------------------------------
 // Models. Front is local +z, the foot at the origin (a pane's and an extinguisher's middle). Built from a few materials so a
@@ -519,6 +539,11 @@ interface Prop {
   hp: number;
   alive: boolean;
   sparking: boolean;
+  /** 0..1, how burnt. */
+  char: number;
+  /** A cooler: its bottle has burst (it stands on as its wreck), and the holes in it that run. */
+  burst: boolean;
+  holes: number;
   burnUntil: number;
   collider: RAPIER.Collider | null;
   blocked: boolean;
@@ -641,7 +666,10 @@ class Look {
   private activeCount = 0;
   private dirtyMin = Infinity;
   private dirtyMax = -1;
-  constructor(root: THREE.Group, model: Model, wreck: boolean, count: number, material: (m: Mat) => THREE.Material, name: string, shaded: boolean) {
+  /** One grey a slot for a kind that burns. Null for the rest. */
+  private readonly tones: Float32Array | null;
+  constructor(root: THREE.Group, model: Model, wreck: boolean, count: number, material: (m: Mat) => THREE.Material, name: string, shaded: boolean, burns = false) {
+    this.tones = burns ? new Float32Array(count).fill(1) : null;
     this.index = new Int32Array(count).fill(-1);
     this.slots = new Int32Array(count);
     const geo = new Geo();
@@ -655,8 +683,22 @@ class Look {
       mesh.visible = false;
       mesh.receiveShadow = shaded && !isEmissive(p.mat);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      if (burns) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
       root.add(mesh);
       this.meshes.push(mesh);
+    }
+  }
+  /** How black a slot is, 0 as made. Shown at its next `set`. */
+  tone(slot: number, char: number): void {
+    if (this.tones) this.tones[slot] = 1 - Math.min(1, char) * 0.93;
+  }
+  private paint(i: number): void {
+    const k = this.tones![this.slots[i]!]!;
+    for (const mesh of this.meshes) {
+      const c = mesh.instanceColor!;
+      if (c.getX(i) === Math.fround(k)) continue;
+      c.setXYZ(i, k, k * (0.8 + 0.2 * k), k * (0.7 + 0.3 * k));
+      c.needsUpdate = true;
     }
   }
   set(slot: number, m: THREE.Matrix4 | null): void {
@@ -681,6 +723,7 @@ class Look {
       else if (i < mesh.count) mesh.instanceMatrix.array.copyWithin(i * 16, mesh.count * 16, mesh.count * 16 + 16);
     }
     if (i >= this.activeCount) return;
+    if (this.tones) this.paint(i);
     if (i < this.dirtyMin) this.dirtyMin = i;
     if (i > this.dirtyMax) this.dirtyMax = i;
   }
@@ -726,6 +769,10 @@ export class Breakables {
   private readonly pending: Pending[] = [];
   private readonly burning: Prop[] = [];
   readonly debris: Debris;
+  /** Props alight (world/flammable.ts). */
+  readonly fires: Burning<Prop>;
+  /** Water running out of a cooler's bottle. */
+  private readonly spurts: { p: Prop; at: THREE.Vector3; dir: THREE.Vector3; until: number; due: number }[] = [];
   /** The fixed furniture that comes apart. */
   readonly parts: Furniture;
   readonly trees: Trees;
@@ -751,6 +798,17 @@ export class Breakables {
     furniture?: FurnitureSet,
     lights: readonly BakedLight[] = [],
   ) {
+    this.fires = new Burning<Prop>(ctx, {
+      box: (p, at, half) => {
+        const { half: h, cy } = p.def;
+        half.set(h[0] * p.s.x, h[1] * p.s.y, h[2]);
+        at.set(0, cy * p.s.y, 0).applyQuaternion(p.q).add(p.p);
+        return p.alive;
+      },
+      char: (p, k) => this.blacken(p, k),
+      lit: (p, on) => { if (this.net && !this.net.guest) this.net.broke('b', this.props.indexOf(p), on ? NEWS.lit : NEWS.out); },
+      spent: p => { this.blacken(p, 1); this.hurt(p, p.hp, 'burnt'); },
+    });
     this.root.name = 'breakables';
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();
@@ -768,7 +826,7 @@ export class Breakables {
       const q = new THREE.Quaternion().setFromEuler(_e.set(s.flat ? -Math.PI / 2 : 0, s.yaw, 0, 'YXZ'));
       const sc = new THREE.Vector3(s.w ?? 1, s.h ?? 1, 1);
       this.props.push({
-        kind: s.kind, def, spec: s, slot, hp: def.hp, alive: true, sparking: false, burnUntil: 0, collider: null, blocked: false,
+        kind: s.kind, def, spec: s, slot, hp: def.hp, alive: true, sparking: false, char: 0, burst: false, holes: 0, burnUntil: 0, collider: null, blocked: false,
         p: new THREE.Vector3(s.x, s.y, s.z), q, s: sc, body: null, still: 0, thrownAt: 0, drop: 0,
       });
     }
@@ -776,7 +834,7 @@ export class Breakables {
     const shaded = !!furniture?.parts.length;
     for (const [kind, n] of counts) {
       const def = KINDS[kind];
-      const whole = new Look(this.root, MODELS[kind], false, n, material, kind, shaded);
+      const whole = new Look(this.root, MODELS[kind], false, n, material, kind, shaded, !!PROP_FUELS[kind]);
       const wreck = def.wreck ? new Look(this.root, MODELS[kind], true, n, material, kind, shaded) : null;
       this.looks.set(kind, { whole, wreck });
     }
@@ -843,7 +901,7 @@ export class Breakables {
   private recheck(): void {
     for (const p of this.props) {
       if (this.moving.length >= BreakTuning.chairs) return;
-      if (p.body || (!p.alive && !p.def.wreck) || !this.thrown.has(p)) continue;
+      if (p.body || (!p.alive && (!p.def.wreck || p.kind === 'cooler')) || !this.thrown.has(p)) continue;
       const { half, cy } = p.def;
       _v.set(0, cy, 0).applyQuaternion(p.q).add(p.p);
       let h = 0;
@@ -854,7 +912,7 @@ export class Breakables {
 
   /** Nothing holds it: it drops as it is, standing or wrecked, and smashes where it lands. Glass and thin panels just go. */
   private fall(p: Prop, vel: THREE.Vector3 = _w.set(0, -0.4, 0)): void {
-    if (p.body || this.net?.guest || (!p.alive && !p.def.wreck)) return;
+    if (p.body || this.net?.guest || (!p.alive && (!p.def.wreck || p.kind === 'cooler'))) return;
     if (p.kind === 'pane' || p.kind === 'divider') return this.hurt(p, p.hp, 'collapse');
     this.unstand(p, true);
     this.knock(p, vel);
@@ -864,8 +922,10 @@ export class Breakables {
     this.looksDirty = true;
     const l = this.looks.get(p.kind)!;
     _m.compose(p.p, p.q, p.s);
-    l.whole.set(p.slot, p.alive && !p.pierced ? _m : null);
-    l.wreck?.set(p.slot, p.alive ? null : _m);
+    l.whole.tone(p.slot, p.char);
+    l.whole.set(p.slot, p.alive && !p.pierced && !p.burst ? _m : null);
+    // A cooler stands on without its bottle, and once the cabinet has gone too there is nothing left standing.
+    l.wreck?.set(p.slot, p.kind === 'cooler' ? (p.alive && p.burst ? _m : null) : p.alive ? null : _m);
   }
 
   /** The prop's collider where it stands now, and its nav block. */
@@ -950,7 +1010,7 @@ export class Breakables {
     const p = collider ? this.byCollider.get(collider.handle) : undefined;
     if (!p) return this.trees.hit(collider, amount, source, at) || this.parts.hit(collider, amount, source, at);
     // Co-op guest: the host is told, and decides. What this hit breaks here is broken at once, as a guess.
-    if (this.net?.guest) this.net.hit('b', this.props.indexOf(p), amount, source, p.kind === 'pane' ? at : undefined);
+    if (this.net?.guest) this.net.hit('b', this.props.indexOf(p), amount, source, p.kind === 'pane' || p.kind === 'cooler' ? at : undefined);
     this.strike(p, amount, source, this.ctx.player?.position, at);
     return true;
   }
@@ -1024,7 +1084,96 @@ export class Breakables {
       _w.normalize().multiplyScalar(Math.min(9, 2 + amount * 0.18)).setY(1.5 + Math.min(4, amount * 0.06));
       this.knock(p, _w);
     }
+    const fuel = PROP_FUELS[p.kind];
+    if (fuel && classifyDamageSource(source) === 'fire') {
+      this.fires.heat(p, fuel, amount * 0.05);
+      amount *= BreakTuning.flame;
+    }
+    if (p.kind === 'cooler') return this.strikeCooler(p, amount, source, from, at);
     this.hurt(p, amount, source, at);
+  }
+
+  /** Blacker, on every mesh it has. */
+  private blacken(p: Prop, k: number): void {
+    p.char = Math.max(p.char, k);
+    this.show(p);
+  }
+
+  /**
+   * A water cooler. Above the cabinet it is the bottle that is hit: a pistol or a rifle round holes it and it spurts from there, until
+   * a few of them, or anything bigger, burst it. Below, the cabinet takes the hits until it comes apart, bottle and all.
+   */
+  private strikeCooler(p: Prop, amount: number, source: string, from: THREE.Vector3 | undefined, at?: THREE.Vector3): void {
+    const high = at ? _w.copy(at).sub(p.p).applyQuaternion(_qInv.copy(p.q).invert()).y > BreakTuning.bottle : false;
+    if (!high || p.burst) return this.hurt(p, amount, source, at);
+    const small = classifyDamageSource(source) === 'small_arms' && amount < 90;
+    _kick.subVectors(at!, from ?? at!).setY(0);
+    if (_kick.lengthSq() < 1e-4) _kick.set(0, 0, 1);
+    _kick.normalize();
+    if (!small || ++p.holes > BreakTuning.holes) return this.burstBottle(p, _kick.multiplyScalar(small ? 1.4 : 3.2));
+    // Out of the side it was hit on.
+    this.spurts.push({ p, at: at!.clone().addScaledVector(_kick, -0.02), dir: _kick.clone().negate().setY(0.12).normalize(), until: this.time + BreakTuning.runs, due: 0 });
+    this.ctx.audio.play('water_burst', { position: at!, volume: 0.35, pitch: 1.6, pitchJitter: 0.1 });
+    if (this.net?.guest) return;
+    // One that has run dry is empty: the next round only cracks it.
+    if (p.holes === 1) this.ctx.world?.objects?.wet?.add('splash', at!, 0.9, BreakTuning.runs, at!.x - _kick.x * 0.6, at!.z - _kick.z * 0.6);
+  }
+
+  /** All of it at once. The cabinet stands there with the neck in it. */
+  private burstBottle(p: Prop, push: THREE.Vector3): void {
+    if (p.burst) return;
+    p.burst = true;
+    this.dryUp(p);
+    const { fx, audio } = this.ctx, c = _v.set(0, 1.14, 0).applyQuaternion(p.q).add(p.p).clone(), way = push.clone();
+    fx.splash?.(c, way, 19);
+    audio.play('water_burst', { position: c, pitchJitter: 0.08 });
+    this.ctx.world?.objects?.wet?.add('splash', c, 2.3, 1.4);
+    // The bottle in curved blue shards, and its cap.
+    this.pieces('glass', c, 7, 0.085, [0.62, 0.82, 1], 3.6 + way.length() * 0.6);
+    this.pieces('plaster', c, 1, 0.04, [0.16, 0.32, 0.7], 3);
+    this.show(p);
+    if (this.net && !this.net.guest) this.net.broke('b', this.props.indexOf(p), NEWS.bottle);
+  }
+
+  private dryUp(p: Prop): void {
+    for (let i = this.spurts.length - 1; i >= 0; i--) if (this.spurts[i]!.p === p) this.spurts.splice(i, 1);
+  }
+
+  /** What runs out of holed bottles: hard at first, then a dribble. */
+  private spurt(dt: number): void {
+    for (let i = this.spurts.length - 1; i >= 0; i--) {
+      const s = this.spurts[i]!, left = (s.until - this.time) / BreakTuning.runs;
+      if (left <= 0 || !s.p.alive || s.p.burst) { this.spurts.splice(i, 1); continue; }
+      s.due += dt * (40 + 120 * left);
+      const n = Math.floor(s.due);
+      s.due -= n;
+      this.ctx.fx.water?.(s.at, s.dir, n, 0.7 + 2.5 * left);
+    }
+  }
+
+  /** The nearest extinguisher still on its hook within `reach` metres of a man on this floor, or -1. */
+  extinguisherNear(at: THREE.Vector3, reach: number, taken?: (id: number) => boolean): number {
+    let best = -1, least = reach * reach;
+    this.props.forEach((p, id) => {
+      if (p.kind !== 'extinguisher' || !p.alive || p.body || Math.abs(p.p.y - at.y - 1) > 1.2 || taken?.(id)) return;
+      const d = (p.p.x - at.x) ** 2 + (p.p.z - at.z) ** 2;
+      if (d < least) { least = d; best = id; }
+    });
+    return best;
+  }
+
+  /** A man takes an extinguisher off the wall. False if somebody shot it first. */
+  take(id: number): boolean {
+    const p = this.props[id];
+    if (!p?.alive || p.kind !== 'extinguisher') return false;
+    p.alive = false;
+    p.hp = 0;
+    if (p.body) this.settle(p);
+    this.unstand(p, true);
+    this.show(p);
+    this.ctx.audio.play('metal_clang', { position: p.p, volume: 0.4, pitch: 1.6 });
+    if (this.net && !this.net.guest) this.net.broke('b', id, NEWS.taken);
+    return true;
   }
 
   /**
@@ -1052,6 +1201,7 @@ export class Breakables {
   addThermalHeat(center: THREE.Vector3, radius: number, energy: number): void {
     if (this.net?.guest || energy <= 0 || radius <= 0) return;
     this.trees.heat(center, radius, energy);
+    this.parts.heat(center, radius, energy);
     const r2 = (radius + 0.6) * (radius + 0.6);
     for (const p of this.props) {
       if (!p.alive) continue;
@@ -1059,6 +1209,8 @@ export class Breakables {
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > r2) continue;
       const falloff = Math.max(0.15, 1 - Math.sqrt(d2) / (radius + 0.6));
+      const fuel = PROP_FUELS[p.kind];
+      if (fuel) { this.fires.heat(p, fuel, energy * falloff * falloff); continue; }
       let mul = 0;
       switch (p.kind) {
         case 'gasline':
@@ -1071,11 +1223,6 @@ export class Breakables {
         case 'vending':
         case 'microwave':
           mul = 13;
-          break;
-        case 'carton':
-        case 'plant':
-        case 'divider':
-          mul = 16;
           break;
         case 'pane':
           mul = 7;
@@ -1156,10 +1303,13 @@ export class Breakables {
     const fell = source === 'collapse';
     if (!d.keep || fell) this.unstand(p, true);
     if (d.blocks && !d.keep && p.kind !== 'pane') this.ctx.events?.emit('world:coverGone', { position: p.p });
+    this.fires.forget(p);
+    this.dryUp(p);
     this.show(p);
     const c = _v.set(0, d.cy * p.s.y, 0).applyQuaternion(p.q).add(p.p).clone();
     ctx.audio.play(d.sound, { position: c, pitch: d.pitch, pitchJitter: 0.08 });
     if (p.kind === 'pane') ctx.events?.emit?.('world:glassBreak', { position: c });
+    if (p.kind === 'cooler' && !p.burst) { p.alive = true; this.burstBottle(p, _w.set(0, 0, 0)); p.alive = false; this.show(p); }
     this.shatter(p, c, at);
     p.pierced?.dispose();
     p.pierced = undefined;
@@ -1183,8 +1333,13 @@ export class Breakables {
 
   /** Guest: the host says prop `id` broke. It breaks here with the same pieces, unless this game's own hit already broke it. */
   breakById(id: number, source: string): void {
-    const p = this.props[id];
-    if (p?.alive) this.breakProp(p, source);
+    const p = this.props[id], fuel = p && PROP_FUELS[p.kind];
+    if (!p?.alive) return;
+    if (source === NEWS.lit) { if (fuel) this.fires.ignite(p, fuel, p.char); }
+    else if (source === NEWS.out) this.fires.out(p, true);
+    else if (source === NEWS.bottle) { if (p.kind === 'cooler') this.burstBottle(p, _w.set(0, 0, 0)); }
+    else if (source === NEWS.taken) this.take(id);
+    else this.breakProp(p, source);
   }
 
   /** Guest: the host threw prop `id`, or it fell. */
@@ -1213,6 +1368,7 @@ export class Breakables {
   state(): PropState {
     const out: PropState = { dead: [], chairs: [], moving: [], parts: this.parts.state() };
     this.props.forEach((p, id) => {
+      if (p.alive && p.burst) out.parts!.push(BOTTLES + id);
       if (!p.alive) out.dead.push(id);
       else if (p.body) out.moving!.push(id);
       else if (p.def.loose && (Math.abs(p.p.x - p.spec.x) > 0.01 || Math.abs(p.p.y - p.spec.y) > 0.01 || Math.abs(p.p.z - p.spec.z) > 0.01)) {
@@ -1227,7 +1383,9 @@ export class Breakables {
    * never confirmed is put right (a prop this game broke that still stands on the host stands again).
    */
   adopt(state: PropState, holes: ReadonlyMap<number | string, GlassMark> = new Map()): void {
-    this.parts.adopt(state.parts ?? []);
+    const parts = state.parts ?? [], dry = new Set(parts.filter(c => c >= BOTTLES).map(c => c - BOTTLES));
+    this.parts.adopt(parts.filter(c => c < BOTTLES));
+    this.props.forEach((p, id) => { if (p.kind === 'cooler' && p.burst !== dry.has(id)) { p.burst = dry.has(id); this.dryUp(p); this.show(p); } });
     const dead = new Set(state.dead);
     this.props.forEach((p, id) => {
       if (p.pierced && (dead.has(id) || !holes.has(id))) this.adoptHole(id, undefined, false);
@@ -1267,6 +1425,8 @@ export class Breakables {
   /** What each kind throws when it goes. */
   private shatter(p: Prop, c: THREE.Vector3, at?: THREE.Vector3): void {
     const fx = this.ctx.fx;
+    this.sooty = 1 - p.char * 0.93;
+    if (p.char > 0.6) { fx.ashFlakes?.(c, 0.7, 0.8); fx.smokeWisp?.(c, 1.4, 0.8); }
     switch (p.kind) {
       case 'carton':
         fx.chips(c, 0xc6985f, 16);
@@ -1332,11 +1492,14 @@ export class Breakables {
         break;
       }
       case 'cooler':
-        fx.smoke(c, 0xdfe8ee, 1.1, 1.2);
-        fx.chips(c, 0x9fd4ff, 30);
-        fx.water?.(_w.copy(c).setY(c.y + 0.6), UP, 110, 1.9, true);
-        this.pieces('glass', c.clone().setY(c.y + 0.6), 5, 0.08, [0.7, 0.85, 1], 4);
-        this.ctx.world?.objects?.fire?.extinguishRadius(c, 4.5);
+        // The cabinet folds where it stood: front, sides, back and top, the tap block, the drip tray and its little pump.
+        for (const [x, y, z, hx, hy, hz, yaw, tone] of CABINET) {
+          _w.set(x, y, z).applyQuaternion(p.q).add(p.p);
+          _q.setFromAxisAngle(UP, yaw).premultiply(p.q);
+          _pVel.set(x, 0, z).applyQuaternion(p.q).normalize().multiplyScalar(1 + Math.random() * 1.1).setY(0.3 + Math.random() * 1.1);
+          this.debris.throw(hy < 0.03 || tone < 0.3 ? 'steelDark' : 'plaster', _w, _q, _h.set(hx, hy, hz), _pVel, 12, [lin(tone), lin(tone), lin(tone * 1.02)]);
+        }
+        fx.splash?.(_w.copy(c).setY(p.p.y + 0.6), _kick.set(0, 0, 0), 4);
         break;
       case 'extinguisher':
         // A white cloud that hangs: cover for a few seconds, from whoever shot it, and snuffs nearby fire.
@@ -1345,7 +1508,10 @@ export class Breakables {
           fx.smoke(_w, 0xeef2f4, 2.6 + Math.random(), 6 + Math.random() * 2);
         }
         this.pieces('plaster', c, 3, 0.07, [0.7, 0.08, 0.08], 6);
-        this.ctx.world?.objects?.fire?.extinguishRadius(c, 6.0);
+        // What burns inside the cloud goes out now, and nothing catches in there while it hangs.
+        this.ctx.audio.play('elite_extinguisher', { position: c, volume: 0.9, pitch: 0.85 });
+        this.ctx.world?.objects?.wet?.add('foam', c, WaterTuning.cloud, WaterTuning.cloudFor);
+        this.ctx.world?.objects?.fire?.extinguishRadius(c, WaterTuning.cloud);
         break;
       case 'copier':
         fx.chips(c, 0xf4f4ee, 50);
@@ -1419,8 +1585,10 @@ export class Breakables {
 
   private piece(mat: DebrisMat, at: THREE.Vector3, q: THREE.Quaternion, half: THREE.Vector3, speed: number, tint: Rgb): void {
     _pVel.set((Math.random() - 0.5) * 2, 0.6 + Math.random(), (Math.random() - 0.5) * 2).normalize().multiplyScalar(speed * (0.5 + Math.random() * 0.7));
-    this.debris.throw(mat, at, q, half, _pVel, 8, [lin(tint[0]), lin(tint[1]), lin(tint[2])]);
+    this.debris.throw(mat, at, q, half, _pVel, 8, [lin(tint[0]) * this.sooty, lin(tint[1]) * this.sooty, lin(tint[2]) * this.sooty]);
   }
+  /** What the pieces being thrown keep of their colour: a burnt thing's are black. */
+  private sooty = 1;
 
   /** A chair takes a hit: it becomes a body, and tumbles until it settles. */
   private knock(p: Prop, vel: THREE.Vector3): void {
@@ -1478,6 +1646,9 @@ export class Breakables {
   update(dt: number): void {
     this.time += dt;
     this.debris.update(dt);
+    this.fires.remote = !!this.net?.guest;
+    this.fires.update(dt);
+    this.spurt(dt);
     // First, since their bones go up with the furniture's.
     this.trees.update(dt);
     this.gates.update(dt);
@@ -1510,7 +1681,10 @@ export class Breakables {
       this.nextSpark = this.time + BreakTuning.sparkEvery;
       for (let i = this.burning.length - 1; i >= 0; i--) if (this.time > this.burning[i]!.burnUntil) this.burning.splice(i, 1);
       const p = this.burning[Math.floor(Math.random() * this.burning.length)];
-      if (p) {
+      const wet = p && (this.ctx.world?.objects as { wet?: WaterField } | undefined)?.wet;
+      // Water on it shorts it out for good.
+      if (p && wet?.at(p.p)) { p.burnUntil = 0; wet.hiss(p.p, 0.7); }
+      else if (p) {
         this.sparks(p, 6);
         if (Math.random() < 0.3) this.ctx.audio.play('electric_zap', { position: p.p, volume: 0.35, pitchJitter: 0.2 });
       }
@@ -1529,6 +1703,8 @@ export class Breakables {
 
   reset(): void {
     this.pending.length = 0;
+    this.fires.reset();
+    this.spurts.length = 0;
     this.burning.length = 0;
     this.unsettled = -1;
     for (const p of [...this.moving]) this.settle(p);
@@ -1539,7 +1715,8 @@ export class Breakables {
       this.unstand(p, true);
       p.hp = p.def.hp;
       p.alive = true;
-      p.sparking = false;
+      p.sparking = p.burst = false;
+      p.char = p.holes = 0;
       p.p.set(p.spec.x, p.spec.y, p.spec.z);
       p.q.setFromEuler(_e.set(p.spec.flat ? -Math.PI / 2 : 0, p.spec.yaw, 0, 'YXZ'));
       this.show(p);

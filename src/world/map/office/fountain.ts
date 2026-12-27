@@ -60,6 +60,9 @@ const sprayPath = Array.from({ length: F.jets * 60 }, (_, i) => {
   };
 });
 
+/** For the list of wet places (world/water.ts). */
+export const POOL = F;
+
 export class Fountain {
   readonly root = new THREE.Group();
   washing = false;

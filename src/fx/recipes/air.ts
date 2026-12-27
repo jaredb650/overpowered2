@@ -63,10 +63,10 @@ export function water(core: FxCore, at: THREE.Vector3, dir: THREE.Vector3, count
   const floor = core.floorAt(x + dir.x * 0.5, y - 0.05, z + dir.z * 0.5);
   const s = core.streaks.begin(WATER, core.birth, 1.15, -12, floor, 0.032, 0.34, 0.25, 0, 0.16, 0.5);
   for (let i = 0; i < count; i++) {
-    const a = rand(0, 6.2832), side = wide ? rand(0.55, 1.3) : rand(0, 0.09), k = speed * rand(0.8, 1.1);
+    const a = rand(0, 6.2832), side = wide ? rand(0.3, 1.45) : rand(0, 0.09), k = speed * rand(0.8, 1.1);
     const c = Math.cos(a) * side, d = Math.sin(a) * side;
     s.setLife(rand(0.8, 1.2));
-    s.add(x, y, z, (dir.x + u.x * c + v.x * d) * k, (dir.y + u.y * c + v.y * d) * k, (dir.z + u.z * c + v.z * d) * k, rand(0.006, 0.014));
+    s.add(x, y, z, (dir.x + u.x * c + v.x * d) * k, (dir.y + u.y * c + v.y * d) * k, (dir.z + u.z * c + v.z * d) * k, wide ? rand(0.009, 0.02) : rand(0.006, 0.014));
   }
   if (Math.random() < 0.2) {
     const g = core.chips.begin('gem', SPLASH, core.birth, 0.6, -12, floor, 0.1, 0.4);
@@ -76,4 +76,42 @@ export function water(core: FxCore, at: THREE.Vector3, dir: THREE.Vector3, count
     core.smoke.begin(MIST, 0.07, core.birth, rand(0.7, 1.1), 0.12, wide ? 0.9 : 0.5, 3, -0.3, 0.6, SmokeMode.Lit);
     core.smoke.add(x, y, z, dir.x * speed * 0.5, dir.y * speed * 0.5, dir.z * speed * 0.5, rand(-0.4, 0.4));
   }
+}
+
+const STEAM = hot(0xe6edf2, 0.95), STEAM_THIN = hot(0xcfd8de, 0.9), SHEET = hot(0xa9cbdc, 0.62);
+
+/** Water on fire: a white burst that leaps up off it, then a slower column that climbs, leans and thins out. */
+export function steam(core: FxCore, at: THREE.Vector3, size = 1): void {
+  const s = core.smoke, { x, y, z } = at;
+  s.begin(STEAM, 0.3, core.birth, rand(0.5, 0.8), 0.3 * size, 1.25 * size, 2.6, 1.6, 0.08, SmokeMode.Soot);
+  for (let i = 0; i < 3; i++) s.add(x + rand(-0.2, 0.2) * size, y + 0.1, z + rand(-0.2, 0.2) * size, rand(-1.1, 1.1) * size, rand(1.1, 2.4), rand(-1.1, 1.1) * size, rand(-1.4, 1.4));
+  s.begin(STEAM_THIN, 0.2, core.birth, rand(1.6, 2.4), 0.45 * size, 1.9 * size, 0.9, 0.9, 0.2, SmokeMode.Soot);
+  for (let i = 0; i < 2; i++) s.add(x + rand(-0.15, 0.15), y + 0.25, z + rand(-0.15, 0.15), rand(-0.25, 0.25), rand(0.7, 1.2), rand(-0.25, 0.25), rand(-0.5, 0.5));
+}
+
+/** A tank let go: see `FxSystem.splash`. */
+export function splash(core: FxCore, at: THREE.Vector3, push: THREE.Vector3, litres: number): void {
+  const { x, y, z } = at, k = Math.min(1.6, Math.sqrt(litres / 15));
+  const floor = core.floorAt(x, y - 0.05, z);
+  // The water keeps the tank's shape for an instant and then tears: long ropes out and down, most of them the way it was hit.
+  const st = core.streaks.begin(SHEET, core.birth, 1.2, -13, floor, 0.05, 0.42, 0.3, 0, 0.2, 0.55);
+  const n = Math.round(150 * k);
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, 6.2832), out = rand(0.5, 3.6) * k, h = rand(-0.17, 0.17);
+    st.setLife(rand(0.7, 1.3));
+    st.add(x + Math.cos(a) * 0.13, y + h, z + Math.sin(a) * 0.13, Math.cos(a) * out + push.x * rand(0.2, 1), rand(-1, 2.6) + push.y * 0.4, Math.sin(a) * out + push.z * rand(0.2, 1), rand(0.009, 0.026));
+  }
+  const g = core.chips.begin('gem', SPLASH, core.birth, 0.8, -13, floor, 0.12, 0.4);
+  for (let i = 0; i < 26 * k; i++) {
+    const a = rand(0, 6.2832), out = rand(0.6, 3) * k;
+    g.add(x, y + rand(-0.15, 0.15), z, Math.cos(a) * out + push.x * 0.6, rand(0, 3), Math.sin(a) * out + push.z * 0.6, rand(0.01, 0.024), rand(-9, 9), rand(-9, 9), rand(-9, 9));
+  }
+  // Where it hits the floor: a low crown running outward, and the mist that hangs.
+  const crown = core.streaks.begin(WATER, core.birth, 0.75, -11, floor, 0.035, 0.36, 0.2, 0, 0.12, 0.6);
+  for (let i = 0; i < 60 * k; i++) {
+    const a = rand(0, 6.2832), out = rand(1.6, 3.6) * k;
+    crown.add(x + Math.cos(a) * 0.3, floor + 0.04, z + Math.sin(a) * 0.3, Math.cos(a) * out, rand(1, 2.6), Math.sin(a) * out, rand(0.007, 0.016));
+  }
+  core.smoke.begin(MIST, 0.16, core.birth, rand(0.8, 1.2), 0.25, 1.1 * k, 2.6, -0.2, 0.3, SmokeMode.Lit);
+  for (let i = 0; i < 5; i++) core.smoke.add(x + rand(-0.2, 0.2), y + rand(-0.4, 0.2), z + rand(-0.2, 0.2), rand(-1.2, 1.2) + push.x * 0.3, rand(-0.2, 0.8), rand(-1.2, 1.2) + push.z * 0.3, rand(-0.5, 0.5));
 }

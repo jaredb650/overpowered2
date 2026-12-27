@@ -28,7 +28,7 @@ import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion, kneeBoom, thermoPulse } from './recipes/explosions';
 import { heavyBlast, heavyTrail } from './recipes/heavyBlast';
 import { glassBreak, impact } from './recipes/impacts';
-import { haze, water } from './recipes/air';
+import { haze, splash, steam, water } from './recipes/air';
 import { paper } from './recipes/paper';
 import { slugImpact } from './recipes/slugImpact';
 import { kickBurst } from './recipes/kickBurst';
@@ -183,6 +183,14 @@ class Fx implements FxSystem {
 
   water(position: THREE.Vector3, dir: THREE.Vector3, count: number, speed: number, wide?: boolean): void {
     water(this.core, position, dir, count, speed, wide);
+  }
+
+  steam(position: THREE.Vector3, size = 1): void {
+    steam(this.core, position, size);
+  }
+
+  splash(position: THREE.Vector3, push: THREE.Vector3, litres: number): void {
+    splash(this.core, position, push, litres);
   }
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number, dust = true): boolean {

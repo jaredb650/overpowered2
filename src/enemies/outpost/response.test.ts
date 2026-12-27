@@ -308,7 +308,7 @@ describe('attention and memory', () => {
     listenForWorldSounds(o);
     const heard = vi.spyOn(o, 'reportSound');
     const glass = Object.assign(Object.create(Breakables.prototype), {
-      ctx: w.ctx, stats: { broken: 0 }, unstand: vi.fn(), show: vi.fn(), shatter: vi.fn(),
+      ctx: w.ctx, stats: { broken: 0 }, unstand: vi.fn(), show: vi.fn(), shatter: vi.fn(), dryUp: vi.fn(), fires: { forget: vi.fn() },
     });
     const at = point(-6, 2);
     for (const p of [at, point(-6, 3)]) {

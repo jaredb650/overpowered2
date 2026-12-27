@@ -209,6 +209,8 @@ class Fire {
   nextGlow = 0;
   nextSpit = 0;
   scorched = false;
+  /** Seconds water has been on it. */
+  soaked = 0;
   scorchTries = 0;
   nextScorch = 0;
   dist2 = 0;
@@ -795,6 +797,7 @@ export class FireField {
     f.flesh = !!body && !!rig && rig.bones[6]?.name === 'foreArmL' && !MACHINES.has(body.archetype);
     f.scorched = false;
     f.scorchTries = 0;
+    f.soaked = 0;
     f.nextScorch = now + 0.7;
     f.ember = -1;
     f.kind = 'fire';
@@ -1057,6 +1060,20 @@ export class FireField {
       } else {
         const first = skin!.bones[f.info!.capBone[f.caps[0]!]!]!.matrixWorld.elements;
         f.at.set(first[12]!, first[13]!, first[14]!);
+      }
+      // A burning body or limb under water goes out, black as it is, and smokes. The living are their owner's (EnemyManager `douse`).
+      if (f.phase === Phase.Corpse && !f.phos && f.rate <= 1 && dt > 0) {
+        const wet = this.ctx.world?.objects?.wet;
+        f.soaked = wet?.at(f.at) ? f.soaked + dt : 0;
+        if (f.soaked > 0.6) {
+          f.soaked = 0;
+          wet!.hiss(f.at, Math.min(1.2, 0.4 + f.amount));
+          f.phase = Phase.Smoulder;
+          f.since = now;
+          f.lasts = t.putOut;
+          f.heat = 0;
+          f.curling = false;
+        }
       }
       const dx = f.at.x - cam[12]!, dy = f.at.y - cam[13]!, dz = f.at.z - cam[14]!;
       f.dist2 = dx * dx + dy * dy + dz * dz;

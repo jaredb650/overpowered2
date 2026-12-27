@@ -77,6 +77,17 @@ export function slowBurnSeconds(build: number): number {
   return SLOW_BURN_SECONDS * Math.min(Math.max(1, build), SLOW_BURN_BUILD_CAP);
 }
 
+/**
+ * Water or powder puts this fire out (world/water.ts, EnemyManager `douse`): any fire but white phosphorus and thermite, and not once
+ * he has burnt through.
+ */
+export function quenchable(e: { burnKind?: string; burnRate?: number; burnCollapseAt?: number }): boolean {
+  return e.burnKind !== 'wp' && (e.burnRate ?? 1) <= 1 && !((e.burnCollapseAt ?? 0) > 0);
+}
+/** Seconds of water that put a man out, and burnt this far through he is out of the fight all the same: about 13 s alight. */
+export const DOUSE_MAN = 0.45;
+export const FIGHTS_ON = 0.42;
+
 /** Health a burn tick of `tick` seconds takes off a slow-burning man with `maxHealth`, burnt through in `seconds`. */
 export function slowBurnBite(maxHealth: number, tick: number, seconds: number): number {
   return (maxHealth * SLOW_BURN_HEALTH * tick) / seconds;

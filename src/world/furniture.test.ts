@@ -241,7 +241,17 @@ describe('furniture that comes apart', () => {
     expect(guest.states().every(v => v === WHOLE)).toBe(true);
   });
 
-  it('a holed pipe runs where it was hit, four at once, then runs dry', async () => {
+  it('has a cap on leaks', async () => {
+    const most = FurnitureTuning.leaks;
+    FurnitureTuning.leaks = 4;
+    s = await room([], 3, plumbing);
+    for (let i = 0; i < 6; i++) s.f.hitById(i, 30, V(3, 1.6, 4));
+    for (let i = 0; i < 6; i++) s.b.update(1 / 60);
+    expect(new Set(s.water.mock.calls.map(c => c[0])).size).toBe(4);
+    FurnitureTuning.leaks = most;
+  });
+
+  it('a holed pipe runs where it was hit, so many at once, then runs dry', async () => {
     s = await room([], 3, plumbing);
     s.f.hitById(1, 30, V(3, 1.6, 4), V(3.4, 3, 0.07));
     s.run(0.5);
@@ -252,9 +262,8 @@ describe('furniture that comes apart', () => {
     expect(s.states()[1]).toBe(OPEN);
     for (const i of [0, 2, 3, 4, 5]) s.f.hitById(i, 30, V(3, 1.6, 4));
     s.water.mockClear();
-    s.b.update(1 / 60);
-    s.b.update(1 / 60);
-    expect(new Set(s.water.mock.calls.map(c => c[0])).size).toBe(FurnitureTuning.leaks);
+    for (let i = 0; i < 6; i++) s.b.update(1 / 60);
+    expect(new Set(s.water.mock.calls.map(c => c[0])).size).toBe(6);
     s.run(FurnitureTuning.leakFor + 0.5);
     s.water.mockClear();
     s.run(0.2);

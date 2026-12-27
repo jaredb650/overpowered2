@@ -26,6 +26,9 @@ import { foliageShadow } from './kit/foliage';
 import type { Kit } from './kit/kit';
 import type { TreeSpec } from './trees';
 import type { GateSpec } from './gates';
+import { Burning, FUELS } from './flammable';
+import { classifyDamageSource } from './destructionMaterials';
+import { WaterTuning, type WaterField, type WaterSource } from './water';
 
 export const FurnitureTuning = {
   /** Parts moving as real bodies at once, by graphics level. */
@@ -45,9 +48,19 @@ export const FurnitureTuning = {
   ember: 0.18,
   gravity: 16,
   /** Holed pipes and sprinklers running at once (the oldest stops), and the seconds one runs: full, then down to nothing. */
-  leaks: 4,
+  leaks: 10,
   leakFull: 9,
   leakFor: 14,
+  /** The same for a sprinkler the fire set off itself. */
+  rainFull: 24,
+  rainFor: 30,
+  /** Heat under a head that sets it off (a patch of napalm is about 0.9 a second), how fast it cools, the most it takes in a second, and seconds before a dry one may go again. */
+  trip: 4.5,
+  tripCool: 0.45,
+  tripRate: 1.9,
+  tripRest: 40,
+  /** What a flame's damage counts for on something that burns: it is there to light it, not to knock it down. */
+  flame: 0.12,
   /** Seconds a blind clatters after it is touched. */
   clatter: 2.6,
 };
@@ -210,6 +223,8 @@ export interface Part {
   readonly above: Part[];
   readonly on: Part[];
   hp: number;
+  /** 0..1, how burnt it is. */
+  char: number;
   state: S;
   /** Middle and half size at home, in the item's axes. */
   readonly c: THREE.Vector3;
@@ -240,7 +255,9 @@ interface Item {
   split: boolean;
 }
 
-const MODES = 4;
+/** A part's code on the wire: open, hung, loose, gone, then alight and put out. */
+export const MODES = 6;
+const LIT = 4, OUT = 5;
 const ROW = 256;
 const WHOLE = groups(CG.World, 0xffff), SLIGHT = groups(CG.World, CG.Sturdy);
 const solidity = (item: { thin: boolean }): number => (item.thin ? SLIGHT : WHOLE);
@@ -302,7 +319,13 @@ export class Furniture {
   private readonly shrubs: Part[] = [];
   private readonly swinging: Part[] = [];
   private readonly swaying: { p: Part; since: number; hard: number }[] = [];
-  private readonly leaks: { p: Part; at: THREE.Vector3; dir: THREE.Vector3; since: number; due: number; loop: LoopHandle | null }[] = [];
+  private readonly leaks: { p: Part; at: THREE.Vector3; dir: THREE.Vector3; since: number; due: number; loop: LoopHandle | null; long: boolean; wet: WaterSource | null }[] = [];
+  /** The sprinkler heads, with how hot it is under each and when it last ran. */
+  readonly heads: { p: Part; heat: number; at: number; ran: number; room: number }[] = [];
+  /** What is alight (world/flammable.ts). */
+  readonly fires: Burning<Part>;
+  /** For each part its runs of vertices, and their colours before the first burn. */
+  private readonly runs = new Map<number, { colour: THREE.BufferAttribute; from: number; to: number; clean: Uint8Array | null }[]>();
   private bones: Bones | null = null;
   private moved = false;
   private unrest = -1;
@@ -325,6 +348,12 @@ export class Furniture {
   constructor(private readonly ctx: Ctx, private readonly set: FurnitureSet | undefined, private readonly debris: Debris,
     private readonly material: (m: Mat) => THREE.Material, private readonly lights: readonly BakedLight[] = []) {
     this.root.name = 'furniture';
+    this.fires = new Burning<Part>(ctx, {
+      box: (p, at, half) => { at.copy(p.p); half.copy(p.half); return p.state !== S.Gone; },
+      char: (p, k) => this.blacken(p, k),
+      lit: (p, on) => { if (this.net && !this.net.guest) this.net.parted?.(p.id * MODES + (on ? LIT : OUT)); },
+      spent: p => this.burntOut(p),
+    });
     this.root.matrixAutoUpdate = false;
     if (!set) return;
     const lo = set.parts.map(() => new THREE.Vector3(Infinity, Infinity, Infinity)), hi = set.parts.map(() => new THREE.Vector3(-Infinity, -Infinity, -Infinity));
@@ -360,12 +389,13 @@ export class Furniture {
         const c = world(new THREE.Vector3().addVectors(lo[i]!, hi[i]!).multiplyScalar(0.5));
         const def = STUFF[w.spec.stuff];
         const part: Part = {
-          id: i, spec: w.spec, def, item, above: [], on: [], hp: health({ spec: w.spec, def }), state: S.Whole, c, half: new THREE.Vector3().subVectors(hi[i]!, lo[i]!).multiplyScalar(0.5),
+          id: i, spec: w.spec, def, item, above: [], on: [], hp: health({ spec: w.spec, def }), char: 0, state: S.Whole, c, half: new THREE.Vector3().subVectors(hi[i]!, lo[i]!).multiplyScalar(0.5),
           tint: [tint[i]![0]! / n, tint[i]![1]! / n, tint[i]![2]! / n], lit: lit[i]!, p: c.clone(), q: q.clone(), collider: null, body: null, still: 0, since: 0, fallSpeed: 0, arc: null,
         };
         this.parts.push(part);
         item.parts.push(part);
         if (part.spec.stuff === 'shrub') this.shrubs.push(part);
+        if (part.spec.leak === 'sprinkler') this.heads.push({ p: part, heat: 0, at: 0, ran: -Infinity, room: 0 });
       }
       this.items.push(item);
       for (const c of item.whole) this.byCollider.set(c.handle, item);
@@ -384,8 +414,13 @@ export class Furniture {
     [...group.children].forEach((child, i) => {
       const mesh = child as THREE.Mesh, g = mesh.geometry, b = buckets[i]!;
       const index = new Uint16Array(b.nv), weight = new Uint8Array(b.nv * 4);
+      const colour = g.getAttribute('color') as THREE.BufferAttribute;
       let v = 0;
       for (const [end, id] of set.runs.get(b)!) {
+        if (id >= 0 && FUELS[this.parts[id]!.spec.stuff]) {
+          const run = { colour, from: v, to: end, clean: null }, known = this.runs.get(id);
+          if (known) known.push(run); else this.runs.set(id, [run]);
+        }
         if (id < 0) this.spans[-1 - id]!.push({ mat: b.mat, geometry: g, from: v, to: end });
         for (; v < end; v++) { index[v] = id < 0 ? this.parts.length - 1 - id : id; weight[v * 4] = 255; }
       }
@@ -566,7 +601,7 @@ export class Furniture {
     const part = this.partAt(collider, at, from);
     if (!part) return true;
     if (this.net?.guest) this.net.hit('f', part.id, amount, source, at ?? part.p);
-    this.strike(part, amount, at ?? part.p, from);
+    this.strike(part, this.flamed(part, amount, source), at ?? part.p, from);
     return true;
   }
 
@@ -582,9 +617,92 @@ export class Furniture {
   }
 
   /** Co-op host: a guest's hit on part `id`. */
-  hitById(id: number, amount: number, from: THREE.Vector3, at?: THREE.Vector3): void {
+  hitById(id: number, amount: number, from: THREE.Vector3, at?: THREE.Vector3, source = ''): void {
     const part = this.parts[id];
-    if (part) this.strike(part, amount, at ?? part.p, from);
+    if (part) this.strike(part, this.flamed(part, amount, source), at ?? part.p, from);
+  }
+
+  /** A flame on something that burns lights it, and does little else. Returns what is left of it as a blow. */
+  private flamed(p: Part, amount: number, source: string): number {
+    const fuel = FUELS[p.spec.stuff];
+    if (!fuel || !source || classifyDamageSource(source) !== 'fire') return amount;
+    if (p.state !== S.Gone) this.fires.heat(p, fuel, amount * 0.05);
+    return amount * FurnitureTuning.flame;
+  }
+
+  /** Radiant heat: what burns warms until it catches, and a sprinkler above it goes off by itself. */
+  heat(center: THREE.Vector3, radius: number, energy: number): void {
+    if (this.net?.guest || energy <= 0 || radius <= 0) return;
+    for (const h of this.heads) {
+      const up = h.p.c.y - center.y;
+      if (up < 0 || up > 4.6 || (h.p.c.x - center.x) ** 2 + (h.p.c.z - center.z) ** 2 > WaterTuning.rain ** 2) continue;
+      const since = this.time - h.at;
+      h.at = this.time;
+      // It takes heat only so fast: a flamethrower held under it needs three seconds, like any big fire.
+      h.room = Math.min(0.8, h.room + since * FurnitureTuning.tripRate);
+      const gain = Math.min(h.room, energy);
+      h.room -= gain;
+      h.heat = Math.max(0, h.heat - since * FurnitureTuning.tripCool) + gain;
+      if (h.heat < FurnitureTuning.trip || this.time - h.ran < FurnitureTuning.tripRest) continue;
+      h.heat = 0;
+      this.leak(h.p, undefined, undefined, true);
+    }
+    for (const item of this.items) {
+      if (item.mid.distanceToSquared(center) > (radius + item.reach) ** 2) continue;
+      for (const p of item.parts) {
+        const fuel = FUELS[p.spec.stuff];
+        if (!fuel || p.state === S.Gone || p.char >= 1) continue;
+        _v.subVectors(center, p.p).applyQuaternion(_q.copy(p.q).invert());
+        const d = Math.hypot(Math.max(0, Math.abs(_v.x) - p.half.x), Math.max(0, Math.abs(_v.y) - p.half.y), Math.max(0, Math.abs(_v.z) - p.half.z));
+        if (d < radius) this.fires.heat(p, fuel, energy * (1 - d / radius) ** 2);
+      }
+    }
+  }
+
+  /** Its own colours, burnt `k` of the way: in patches, brown first and then black. */
+  private blacken(p: Part, k: number): void {
+    p.char = Math.max(p.char, k);
+    for (const run of this.runs.get(p.id) ?? []) {
+      const c = run.colour.array as Uint8Array;
+      run.clean ??= c.slice(run.from * 4, run.to * 4);
+      for (let v = run.from; v < run.to; v++) {
+        const far = Math.min(1, Math.max(0, p.char * 1.7 - 0.7 * chance(p.id, v)));
+        const o = (v - run.from) * 4, keep = 1 - far * 0.94;
+        c[v * 4] = run.clean[o]! * keep;
+        c[v * 4 + 1] = run.clean[o + 1]! * keep * (1 - far * 0.2);
+        c[v * 4 + 2] = run.clean[o + 2]! * keep * (1 - far * 0.3);
+      }
+      run.colour.addUpdateRange(run.from * 4, (run.to - run.from) * 4);
+      run.colour.needsUpdate = true;
+    }
+  }
+
+  /** As it was made. */
+  private clean(p: Part): void {
+    if (!p.char) return;
+    p.char = 0;
+    for (const run of this.runs.get(p.id) ?? []) {
+      if (!run.clean) continue;
+      (run.colour.array as Uint8Array).set(run.clean, run.from * 4);
+      run.colour.addUpdateRange(run.from * 4, (run.to - run.from) * 4);
+      run.colour.needsUpdate = true;
+    }
+  }
+
+  /** Burnt through: paper, cloth and leaves are ash, a board drops in black pieces. */
+  private burntOut(p: Part): void {
+    this.blacken(p, 1);
+    const ash = p.spec.stuff === 'paper' || p.spec.stuff === 'cloth' || p.spec.stuff === 'shrub';
+    if (ash) this.ctx.fx.ashFlakes?.(p.p, 0.6, 0.8);
+    this.ctx.fx.smokeWisp?.(p.p, 1.1, 0.7);
+    if (p.state <= S.Hung) this.off(p, _w.set(0, 0.2, 0).clone(), S.Gone);
+    else if (ash) {
+      // Already on the floor.
+      if (p.state === S.Loose) this.lie(p);
+      p.state = S.Gone;
+      this.pose(p);
+      this.tell(p);
+    }
   }
 
   private strike(part: Part, amount: number, at: THREE.Vector3, from?: THREE.Vector3): void {
@@ -623,13 +741,14 @@ export class Furniture {
   }
 
   /** Water runs out of `p`, at the hole if this game knows where. */
-  private leak(p: Part, at?: THREE.Vector3, push?: THREE.Vector3): void {
+  private leak(p: Part, at?: THREE.Vector3, push?: THREE.Vector3, long = false): void {
     if (p.state > S.Open) return;
     const head = p.spec.leak === 'sprinkler';
     let l = this.leaks.find(o => o.p === p);
+    const fresh = !l;
     if (!l) {
       if (this.leaks.length >= FurnitureTuning.leaks) this.dry(0);
-      l = { p, at: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), since: 0, due: 0, loop: null };
+      l = { p, at: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), since: 0, due: 0, loop: null, long, wet: null };
       this.leaks.push(l);
       this.ctx.audio.play('steam_burst', { position: p.p, pitch: 1.7, volume: 0.35, pitchJitter: 0.1 });
     }
@@ -641,27 +760,44 @@ export class Furniture {
       l.dir.copy(push!).setY(0).negate().normalize().setY(0.25).normalize();
     }
     l.since = this.time;
+    l.long ||= long;
+    const seconds = (l.long ? FurnitureTuning.rainFor : FurnitureTuning.leakFor) - 1, wet = this.wet;
+    if (l.wet) wet?.extend(l.wet, 0);
+    l.wet = (head ? wet?.add('rain', l.at, WaterTuning.rain, seconds)
+      : wet?.add('jet', l.at, WaterTuning.jet, seconds, l.at.x + l.dir.x * WaterTuning.throw, l.at.z + l.dir.z * WaterTuning.throw)) ?? null;
+    if (head) for (const h of this.heads) if (h.p === p) h.ran = this.time;
     // `WP`'s sizzle, pitched up, is water under pressure.
     l.loop ??= this.ctx.audio.startLoop?.('wp_sizzle_loop', { position: l.at, pitch: head ? 1.25 : 1.5, volume: 0.8, fadeIn: 0.08 }) ?? null;
-    if (p.state !== S.Whole) return;
-    this.mark(p, S.Open);
-    this.tell(p);
+    const first = p.state === S.Whole;
+    if (first) this.mark(p, S.Open);
+    // One that ran dry and goes again is news too.
+    if (first || fresh) this.tell(p);
+  }
+
+  private get wet(): WaterField | undefined {
+    return (this.ctx.world?.objects as { wet?: WaterField } | undefined)?.wet;
   }
 
   private dry(i: number): void {
-    this.leaks[i]!.loop?.stop(0.6);
+    const { loop, wet } = this.leaks[i]!;
+    loop?.stop(0.6);
+    if (wet) this.wet?.extend(wet, 0);
     this.leaks.splice(i, 1);
   }
 
   private pour(dt: number): void {
+    // Many at once thin out alike, and the far ones more.
+    const thin = Math.min(1, 5 / Math.max(1, this.leaks.length)), cam = this.ctx.render?.camera?.position;
     for (let i = this.leaks.length - 1; i >= 0; i--) {
       const l = this.leaks[i]!, age = this.time - l.since, head = l.p.spec.leak === 'sprinkler';
-      const k = Math.min(1, (FurnitureTuning.leakFor - age) / (FurnitureTuning.leakFor - FurnitureTuning.leakFull));
+      const all = l.long ? FurnitureTuning.rainFor : FurnitureTuning.leakFor, full = l.long ? FurnitureTuning.rainFull : FurnitureTuning.leakFull;
+      const k = Math.min(1, (all - age) / (all - full));
       if (k <= 0 || l.p.state > S.Open) { this.dry(i); continue; }
-      l.due += dt * (head ? 270 : 230) * (0.25 + 0.75 * k);
+      const far = cam ? l.at.distanceToSquared(cam) : 0;
+      l.due += dt * (head ? 300 : 230) * (0.25 + 0.75 * k) * thin * (far > 2500 ? 0 : far > 400 ? 0.4 : 1);
       const n = Math.min(26, Math.floor(l.due));
       l.due -= Math.floor(l.due);
-      this.ctx.fx.water?.(l.at, l.dir, n, (head ? 2.6 : 5.2) * (0.35 + 0.65 * k), head);
+      this.ctx.fx.water?.(l.at, l.dir, n, (head ? 2.8 : 5.2) * (0.35 + 0.65 * k), head);
       if (k < 1) l.loop?.setVolume(0.8 * k, 0.1);
     }
   }
@@ -803,7 +939,8 @@ export class Furniture {
   private break(p: Part, push: THREE.Vector3): void {
     const { fx } = this.ctx, d = p.def;
     this.voice(p);
-    fx.chips(p.p, d.chip, 8);
+    // Burnt through it crumbles: no bright chips.
+    if (p.char < 0.5) fx.chips(p.p, d.chip, 8);
     if (p.lit || p.spec.stuff === 'electronics') {
       fx.sparks(p.p, _w.set(push.x, p.lit ? -0.6 : 0.2, push.z).normalize(), 12, 0xffd9a0);
       if (!this.quiet || p.spec.stuff === 'electronics') this.ctx.render?.lights?.flash(p.p, 0xcfe6ff, 16, 5, 0.16);
@@ -823,7 +960,7 @@ export class Furniture {
       _w.x += (chance(p.id, i + 40) - 0.5) * 2.4;
       _w.y += 0.6 + chance(p.id, i + 50) * 1.6;
       _w.z += (chance(p.id, i + 60) - 0.5) * 2.4;
-      this.debris.throw(d.debris, _v, _q2, _h, _w, 9, p.tint);
+      this.debris.throw(d.debris, _v, _q2, _h, _w, 9, p.char ? [p.tint[0] * (1 - p.char * 0.93), p.tint[1] * (1 - p.char * 0.94), p.tint[2] * (1 - p.char * 0.95)] : p.tint);
     }
   }
 
@@ -910,6 +1047,7 @@ export class Furniture {
   /** Writes a part's bone: from where it was written to where it is. Gone parts shrink to a point. */
   private pose(p: Part): void {
     if (!this.bones) return;
+    if (p.state === S.Gone) this.fires.forget(p);
     if (p.state === S.Gone) _m.makeScale(0, 0, 0).setPosition(p.c);
     else {
       _q.copy(p.q).multiply(_q2.copy(p.item.q).invert());
@@ -999,8 +1137,10 @@ export class Furniture {
   }
 
   update(dt: number): void {
-    if (!this.moved) return;
     this.time += dt;
+    this.fires.remote = !!this.net?.guest;
+    this.fires.update(dt);
+    if (!this.moved) return;
     if (this.dimAt >= 0 && this.time >= this.dimAt) this.dim();
     for (let i = this.swinging.length - 1; i >= 0; i--) this.swing(this.swinging[i]!, i);
     for (let i = this.swaying.length - 1; i >= 0; i--) this.sway(i);
@@ -1063,15 +1203,24 @@ export class Furniture {
 
   /** Host: every part that is not whole. */
   state(): number[] {
-    return this.parts.filter(p => p.state !== S.Whole).map(p => this.code(p));
+    return [...this.parts.filter(p => p.state !== S.Whole).map(p => this.code(p)), ...this.fires.lit.map(l => l.thing.id * MODES + LIT)];
   }
 
   /** Guest: the host says this part went, seen now. */
   partById(code: number): void {
     const p = this.parts[Math.floor(code / MODES)], mode = code % MODES;
     if (!p) return;
+    if (mode >= LIT) {
+      const fuel = FUELS[p.spec.stuff];
+      if (mode === OUT) this.fires.out(p, true);
+      else if (fuel && p.state !== S.Gone) this.fires.ignite(p, fuel, p.char);
+      return;
+    }
     this.quiet = true;
-    if (mode === 0) { if (p.state === S.Whole) p.spec.leak ? this.leak(p) : this.spring(p); }
+    if (mode === 0) {
+      if (p.spec.leak) { if (p.state <= S.Open && !this.leaks.some(l => l.p === p)) this.leak(p); }
+      else if (p.state === S.Whole) this.spring(p);
+    }
     else if (p.state <= S.Open || (p.state === S.Hung && mode > 1)) {
       // The host has rolled whether it hangs: past that it is off.
       if (mode > 1 && p.spec.hang) p.state = S.Hung;
@@ -1081,7 +1230,10 @@ export class Furniture {
   }
 
   /** Guest: the furniture as the host has it, without a sound. What this game broke alone stands again. */
-  adopt(codes: readonly number[]): void {
+  adopt(all: readonly number[]): void {
+    const codes = all.filter(c => c % MODES < LIT), lit = new Set(all.filter(c => c % MODES === LIT).map(c => Math.floor(c / MODES)));
+    for (const l of [...this.fires.lit]) if (!lit.has(l.thing.id)) this.fires.forget(l.thing);
+    for (const id of lit) this.partById(id * MODES + LIT);
     const want = new Map(codes.map(c => [Math.floor(c / MODES), c % MODES]));
     for (const p of this.parts) {
       const mode = want.get(p.id);
@@ -1122,6 +1274,8 @@ export class Furniture {
     const s = this.swaying.findIndex(o => o.p === p), l = this.leaks.findIndex(o => o.p === p);
     if (s >= 0) this.swaying.splice(s, 1);
     if (l >= 0) this.dry(l);
+    this.fires.forget(p);
+    this.clean(p);
     p.state = S.Whole;
     if (p.spec.stuff === 'lamp' && this.dimAt < 0) this.dimAt = this.time;
     p.hp = health(p);
@@ -1140,7 +1294,10 @@ export class Furniture {
   }
 
   reset(): void {
+    this.fires.reset();
+    for (const h of this.heads) { h.heat = 0; h.ran = -Infinity; }
     for (const p of this.parts) {
+      this.clean(p);
       // A jolted panel is whole and crooked.
       if (p.state !== S.Whole || p.hp < health(p)) this.restore(p);
     }

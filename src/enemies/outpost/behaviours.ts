@@ -10,6 +10,7 @@ import type { AiWorld } from '../aiWorld';
 import { bolted, panic, scorched } from '../behaviours';
 import { finishAttack, type Behaviour } from '../brain';
 import { posted } from '../commander/behaviours';
+import { fireBehaviours } from './fireDrill';
 import type { Enemy } from '../Enemy';
 import { SIDEARM_MAG, WoundTuning } from '../wounds/rules';
 import type { HumanoidAnimator, CarryPose } from '../../characters/animation/HumanoidAnimator';
@@ -845,4 +846,4 @@ const aid: Behaviour = {
  * Burning is the only maimed rule a soldier keeps from the swarm. Crawling is the wounds' business, and always away. Headbutts and
  * disarmed rushes are out: a man who loses his gun arm reaches for a sidearm, or runs, or gives up.
  */
-export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), bolted(), downed, cuffed, held, surrender, flee, aid, scramble, selfAid, posted, move, hold];
+export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, cuffed, held, surrender, flee, aid, scramble, selfAid, posted, move, hold];

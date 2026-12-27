@@ -70,6 +70,20 @@ export const world = [
     s.noise('white', 1.4).bp([[0, 3000], [1.3, 6500]], 0.8).env(perc(1.3, 1, 0.012)).out(0.8);
     s.noise('pink', 1.3).bp(1200, 1).env(perc(1, 0.42, 0.02)).out();
   }),
+  // Water on fire: the crack as it lands, a hiss that boils down through the mids, and a few last spits.
+  r('fire_douse', { dur: 1.3, n: 3, mix: 'enemyFx', over: { volume: 0.42, near: 6, far: 48, send: 0.12, maxVoices: 4 } }, s => {
+    s.noise('white', 0.08).bp(1700, 0.8).env(perc(0.06, 0.9, 0.002)).out(0.7);
+    s.noise('white', 1.2).bp([[0, 6200], [0.25, 4600], [1.15, 2300]], 0.6).am(s.wander(18, 0.35)).env(perc(1.1, 1, 0.01)).out(0.85);
+    s.noise('pink', 0.8).bp(900, 0.9).env(perc(0.7, 0.45, 0.015)).out(0.6);
+    s.grains(1.1, t => 60 * (1 - t), 0.003).bp(3200, 1.8).out(0.7);
+  }),
+  // A water bottle or a tank let go: the slap of the sheet on the floor, then it runs.
+  r('water_burst', { dur: 1.1, n: 3, mix: 'enemyFx', over: { volume: 0.6, near: 7, far: 60, send: 0.16 } }, s => {
+    s.noise('brown', 0.3).lp(700).env(perc(0.22, 1, 0.004)).out(1.5);
+    s.noise('pink', 0.7).bp([[0, 2600], [0.6, 900]], 0.7).env(perc(0.55, 1, 0.008)).out(1.1);
+    for (let i = 0; i < 9; i++) s.at(s.r(0.06, 0.8), () => wetBurst(s, 3, 0.12, s.r(180, 420), 0.5));
+    s.grains(0.9, t => 70 * (1 - t), 0.004).bp(2100, 1.6).out(0.6);
+  }),
   // A fire extinguisher (the Elite carriers): the valve's cough, then a second of pressurised hiss running down.
   r('elite_extinguisher', { dur: 1.2, n: 2, mix: 'enemyFx', over: { volume: 0.55, near: 9, far: 65, send: 0.14, priority: 4 } }, s => {
     s.noise('white', 0.07).bp(900, 1.1).env(perc(0.05, 1, 0.003)).out(0.9);

@@ -90,7 +90,7 @@ export function validFireCellWire(entry: unknown): entry is FireCellWire {
     && Math.abs(gy!) <= 1000
     && Math.abs(gz!) <= 4000
     && phase! >= 0 && phase! <= 5
-    && fuel! >= 0 && fuel! <= 5
+    && fuel! >= 0 && fuel! <= 7
     && intensityQ! >= 0 && intensityQ! <= 150
     && Math.abs(x!) <= 20000
     && Math.abs(y!) <= 5000

@@ -18,6 +18,7 @@
  *    the state the host's waves put it in (`clock`, every `CLOCK_MS` and at once when the reactor changes).
  */
 import * as THREE from 'three';
+import { MODES } from '../../world/furniture';
 import type { GlassMark, GlassUpdate } from '../../world/glassPane';
 import type { PropLink, PropSet, PropState } from '../../world/breakables';
 import type { DoorState } from '../../world/map/office/doors';
@@ -72,6 +73,8 @@ const CLOCK_SNAP = 0.75;
 const FACES = 48;
 const FACE_MS = 120;
 const REACTOR = ['stable', 'unstable', 'critical'];
+/** A `break` of set 'b' from here up is about fire on an office door leaf, by its slot, not a prop. */
+const DOOR_FIRES = 500_000;
 /** Entries in a `state` list, at most. */
 const LIST = 4096;
 
@@ -162,6 +165,7 @@ export class Props implements WorldModule, PropLink {
       guest: this.guest,
       remotes: this.w.session.remotes,
       change: state => this.tell({ t: 'prop', op: 'door', doors: [state] }),
+      burn: (slot, on) => this.broke('b', DOOR_FIRES + slot, on ? 'lit' : 'doused'),
       request: (id, side, at, amount, source) => this.tell({ t: 'prop', op: 'door', id, side, at: at.toArray() as Vec, amount, source }),
     };
   }
@@ -457,7 +461,7 @@ export class Props implements WorldModule, PropLink {
       case 'break': {
         for (const code of ints(value.f) ?? []) {
           this.stats.got++;
-          this.guesses.delete('f' + Math.floor(code / 4));
+          this.guesses.delete('f' + Math.floor(code / MODES));
           o.props.parts.partById(code);
         }
         if (id < 0 || (value.set !== 'x' && value.set !== 'b')) return;
@@ -465,6 +469,7 @@ export class Props implements WorldModule, PropLink {
         this.guesses.delete(value.set + id);
         if (value.set === 'b') this.guesses.delete('chair' + id);
         const source = typeof value.source === 'string' ? value.source.slice(0, 32) : '';
+        if (id >= DOOR_FIRES) { if (value.set === 'b') o.doors?.burnById(id - DOOR_FIRES, source === 'lit'); return; }
         if (value.set === 'x') o.detonateById(id, source);
         else o.props.breakById(id, source);
         return;

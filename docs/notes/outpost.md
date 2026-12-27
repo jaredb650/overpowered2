@@ -534,3 +534,11 @@ themselves; alone it is null and nothing below runs. `docs/notes/coop.md`, "The 
 A guest's key on a kneeling man is the same key (tap to question, tap again to release, hold 0.4 s to capture), carried out by the
 host through `Prisoners.questionFor`, `releaseFor`, `cuffFor` (and `grabFor`, `dropFor`, `shieldHit` for the shield, which stays off
 with `HOSTAGES.on`). What a questioned man gives up is shown to the whole team. `docs/notes/coop.md`, "Prisoners for every player".
+
+## The fire drill
+
+`fireDrill.ts`. A burning man near water (26 m) may run for it: 35 % at his first look, 12 % at each of three more, so a little over half do.
+He stands under a sprinkler, or throws himself into the fountain. A mate may (70 %, when one is near enough) take an extinguisher off the wall,
+run to him and spray him; the burning man stops for it. A can holds three sprays, and two men at most do this at once. Put out before about 13 s
+alight (`FIGHTS_ON`) a man goes back to the fight. Later than that he is a burn survivor, out of it. None of this happens for white phosphorus
+or thermite. Elites keep their own drill, though water puts them out too. Co-op guests see the spray as the Elites' `spray` motion.

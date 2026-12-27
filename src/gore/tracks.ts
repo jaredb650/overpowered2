@@ -186,7 +186,7 @@ export class Tracks {
     if (!p?.position) return;
     const me = this.me;
     if (me.until !== undefined && this.ctx.time.elapsed >= me.until) me.left = 0;
-    if (this.ctx.world?.objects?.water?.washing === true) {
+    if (this.ctx.world?.objects?.water?.washing === true || this.ctx.world?.objects?.wet?.washing === true) {
       me.left = 0;
       this.wasSliding = false;
       this.inWetSlide = false;

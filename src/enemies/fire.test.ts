@@ -568,3 +568,46 @@ describe('the slow burn (slowBurn.ts)', () => {
     expect(burnUntil(manager, e, 0, 10)).toBeLessThan(5);
   });
 });
+
+describe('water on a burning man (EnemyManager `douse`)', () => {
+  const wetWorld = () => {
+    const g = world();
+    vi.spyOn(Math, 'random').mockReturnValue(0.99); // Nobody rolls.
+    const hiss = vi.fn(), wet = { at: vi.fn((): { kind: string } | null => null), hiss };
+    (g.ctx as { world: unknown }).world = { ...g.ctx.world, objects: { wet } };
+    return { ...g, wet };
+  };
+
+  it('caught in time, he is put out and goes back to the fight', () => {
+    const { manager, spawn, wet } = wetWorld(), e = spawn('trooper');
+    manager.afflict(e, 'burn', 2.5);
+    burnUntil(manager, e, 0, 5);
+    expect(e.burning).toBeGreaterThan(0);
+    wet.at.mockReturnValue({ kind: 'rain' });
+    burnUntil(manager, e, 5, 6);
+    expect(e.burning).toBe(0);
+    expect(wet.hiss).toHaveBeenCalled();
+    expect([e.alive, e.burnSurvivor, e.burnt]).toEqual([true, false, false]);
+    expect(panic().score(e, {} as AiWorld)).toBe(0);
+  });
+
+  it('put out late, he lives and is done', () => {
+    const { manager, spawn, wet } = wetWorld(), e = spawn('trooper');
+    manager.afflict(e, 'burn', 2.5);
+    burnUntil(manager, e, 0, 18);
+    wet.at.mockReturnValue({ kind: 'foam' });
+    burnUntil(manager, e, 18, 19);
+    expect([e.burning, e.alive, e.burnSurvivor]).toEqual([0, true, true]);
+    expect(e.health).toBeLessThanOrEqual(e.maxHealth * SURVIVOR_HEALTH);
+  });
+
+  it.each(['wp', 'thermite'])('%s burns on under water', what => {
+    const { manager, spawn, wet } = wetWorld(), e = spawn('trooper');
+    wet.at.mockReturnValue({ kind: 'pool' });
+    manager.afflict(e, 'burn', 6);
+    if (what === 'wp') e.burnKind = 'wp'; else brand(e, KILN_MODS.thermite.burnRate);
+    burnUntil(manager, e, 0, 1.2);
+    expect(e.burning).toBeGreaterThan(0);
+    expect(wet.hiss).not.toHaveBeenCalled();
+  });
+});

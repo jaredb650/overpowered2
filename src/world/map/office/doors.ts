@@ -5,6 +5,8 @@ import { recordPanel } from '../../../gore/panelMotion';
 import { wetFields } from '../../../gore/wetBindings';
 import { KICK_SOURCE_OF } from '../../../weapons/melee/kickData';
 import type { Debris } from '../../debris';
+import { classifyDamageSource } from '../../destructionMaterials';
+import { Burning, type Fuel } from '../../flammable';
 import { BRIDGE, LV, INNER, LIFT_WALLS, OUTER } from './plan';
 import { DoorFx } from './doorFx';
 import { HINGES, noise, THICKNESS, Timber, veneer, type WoodState } from './timber';
@@ -20,6 +22,8 @@ const STOP = Math.PI / 2, LOOSE = 2;
 // The optional last number on a hit row carries the impulse direction in its sign.
 const HIT = 1, BLAST = 2, KICK = 3;
 const layouts = new Map<string, Timber>();
+/** Solid timber: slow to catch, and a big fire once it has (world/flammable.ts). */
+const WOOD: Fuel = { ignite: 1.4, seconds: 26, heat: 0.65, flame: 1.15 };
 
 interface Part { x: number; y: number; w: number; h: number; d: number; color: number }
 
@@ -31,6 +35,8 @@ export interface DoorLink {
   remotes: ReadonlyMap<string, { char: { root: THREE.Object3D } }>;
   change(state: DoorState): void;
   request(id: number, side: number, at: THREE.Vector3, damage: number, source: string): void;
+  /** Host: this leaf caught fire, or was put out. */
+  burn?(slot: number, on: boolean): void;
 }
 
 class Leaf {
@@ -39,6 +45,9 @@ class Leaf {
   readonly parts: Part[] = [];
   readonly timber: Timber;
   readonly stain: THREE.Color;
+  /** The stain it was given, before any fire. */
+  readonly fresh: THREE.Color;
+  char = 0;
   readonly slot: number;
   readonly collider: RAPIER.Collider;
   panel?: THREE.Mesh;
@@ -63,6 +72,7 @@ class Leaf {
     this.pivot.y -= 1.25;
     this.slot = id * 2 + Number(side > 0);
     this.stain = new THREE.Color(door.color).multiplyScalar(0.92 + 0.13 * noise(this.slot));
+    this.fresh = this.stain.clone();
     const key = [width, height, side].join('/');
     if (!layouts.has(key)) layouts.set(key, new Timber(width, height, side > 0 ? 3041 : 1297));
     this.timber = layouts.get(key)!;
@@ -74,6 +84,8 @@ class Leaf {
   }
 
   readonly solid = (x: number, y: number): boolean => this.whole || !!this.live[this.timber.at(x, y)];
+  get p(): THREE.Vector3 { return this.pivot; }
+  get q(): THREE.Quaternion { return this.rotation; }
   get whole(): boolean { return this.count === this.live.length; }
   get yaw(): number { return this.door.yaw + this.side * this.angle + (this.side > 0 ? Math.PI : 0); }
 
@@ -149,10 +161,22 @@ export class OfficeDoors {
   private readonly panels: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
   private readonly wood = new THREE.MeshStandardMaterial({ map: veneer(), vertexColors: true, roughness: 0.63 });
   private readonly fx: DoorFx;
+  readonly fires: Burning<Leaf>;
   private prompt = '';
   private hide?: () => void;
 
   constructor(private ctx: Ctx, private debris: Debris) {
+    this.fires = new Burning<Leaf>(ctx, {
+      box: (l, at, size) => {
+        size.set(l.door.width / 2, l.door.height / 2, THICKNESS / 2);
+        at.set(size.x, size.y, 0).applyQuaternion(l.rotation).add(l.pivot);
+        return l.count > 0;
+      },
+      char: (l, k) => this.blacken(l, k),
+      lit: (l, on) => { if (!this.link?.guest) this.link?.burn?.(l.slot, on); },
+      // Nothing holds it any more: all of it comes down at once.
+      spent: l => { this.blacken(l, 1); this.damage(l, l.door.width / 2, l.door.height / 2, l.angle < 0 ? -1 : 1, l.door.height * 2, true); },
+    });
     for (const w of [...INNER, ...OUTER, ...LIFT_WALLS]) for (const h of w.holes) {
       const y = h.y0 ?? w.y0;
       if (h.kind !== 'door' || h.y1 - y < 2) continue; // open parapet at the fire escape
@@ -187,6 +211,36 @@ export class OfficeDoors {
   }
 
   owns(c: RAPIER.Collider): boolean { return this.owners.has(c.handle); }
+
+  private blacken(l: Leaf, k: number): void {
+    l.char = k;
+    l.stain.copy(l.fresh).multiplyScalar(1 - k * 0.93);
+    this.panels.setColorAt(l.slot, l.stain);
+    this.panels.instanceColor!.needsUpdate = true;
+    // A torn leaf carries its colour in its own mesh.
+    if (l.panel) this.dirty.add(l);
+  }
+
+  /** Heat from a fire near a leaf (world/flammable.ts). */
+  heat(center: THREE.Vector3, radius: number, energy: number): void {
+    if (this.link?.guest) return;
+    for (const d of this.doors) {
+      if (d.center.distanceToSquared(center) > (radius + d.width + 1.6) ** 2) continue;
+      for (const l of d.leaves) {
+        if (!l.count || l.char >= 1) continue;
+        local.subVectors(center, l.pivot).applyQuaternion(inverse.copy(l.rotation).invert());
+        const far = Math.hypot(local.x - clamp(local.x, 0, d.width), local.y - clamp(local.y, 0, d.height), local.z);
+        if (far < radius) this.fires.heat(l, WOOD, energy * (1 - far / radius) ** 2);
+      }
+    }
+  }
+
+  /** Guest: the host says leaf `slot` burns, or was put out. */
+  burnById(slot: number, on: boolean): void {
+    const l = this.doors[slot >> 1]?.leaves[slot & 1];
+    if (!l) return;
+    if (on) this.fires.ignite(l, WOOD, l.char); else this.fires.out(l, true);
+  }
 
   /** Keep the same collider handle for a leaf's lifetime. Only the solid wood stops a ray, never a fine surface fibre. */
   private build(l: Leaf): void {
@@ -358,6 +412,8 @@ export class OfficeDoors {
 
   private strike(l: Leaf, at: THREE.Vector3, from: THREE.Vector3, amount: number, source: string): void {
     const d = l.door;
+    // A flame lights it. It does not chop it up.
+    if (classifyDamageSource(source) === 'fire') { this.fires.heat(l, WOOD, amount * 0.05); return; }
     local.subVectors(at, l.pivot).applyQuaternion(inverse.copy(l.rotation).invert());
     const x = clamp(local.x, 0, d.width), y = clamp(local.y, 0, d.height);
     const direction = Math.abs(local.z) >= THICKNESS / 2 - 0.002 ? Math.sign(l.side * local.z) : l.sideOf(from);
@@ -606,6 +662,8 @@ export class OfficeDoors {
     this.interact();
     this.letGo();
     this.fx.update(dt);
+    this.fires.remote = !!this.link?.guest;
+    this.fires.update(dt);
     // Defer reshaping until the hit's penetration and exit queries have finished.
     if (this.dirty.size) this.repack();
     for (const d of this.doors) {
@@ -645,6 +703,7 @@ export class OfficeDoors {
     this.prompt = '';
     this.unhung.clear();
     this.torn.length = 0;
+    this.fires.reset();
     this.fx.reset();
     for (const d of this.doors) {
       d.swing = d.target = d.initial;
@@ -657,6 +716,7 @@ export class OfficeDoors {
       for (const l of d.leaves) {
         l.angle = d.swing * STOP;
         l.speed = 0;
+        if (l.char) this.blacken(l, 0);
         l.live.fill(1);
         l.count = l.live.length;
         this.dirty.add(l);

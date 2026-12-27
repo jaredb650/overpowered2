@@ -477,7 +477,7 @@ export class Flames {
       // The player's own napalm on a friend's patch makes it one that burns.
       if (!cosmetic) {
         best.cosmetic = false;
-        this.ctx.world?.objects?.fire?.spillFuel(point, normal, Math.min(2.4, best.radius), 'napalm', 0.65);
+        this.ctx.world?.objects?.fire?.spillFuel(point, normal, Math.min(2.4, best.radius), mix.fuel === FUEL.thermite ? 'thermite' : 'napalm', 0.65);
       }
       return best;
     }
@@ -496,9 +496,17 @@ export class Flames {
     this.patchCount++;
     this.ctx.render.decals.add('scorch', point, normal, rand(1.3, 1.8), rand(0, 6.28));
     if (!cosmetic) {
-      this.ctx.world?.objects?.fire?.spillFuel(point, normal, t.radius, 'napalm', 0.75);
+      this.ctx.world?.objects?.fire?.spillFuel(point, normal, t.radius, mix.fuel === FUEL.thermite ? 'thermite' : 'napalm', 0.75);
     }
     return p;
+  }
+
+  /** Water where it lies puts a pool of napalm out. Never thermite. */
+  private soaked(p: Patch): boolean {
+    const wet = p.mix.fuel === FUEL.thermite ? undefined : this.ctx.world?.objects?.wet;
+    if (!wet?.at(p.position)) return false;
+    wet.hiss(p.position, 0.7);
+    return true;
   }
 
   private updatePatches(dt: number): void {
@@ -509,7 +517,7 @@ export class Flames {
     for (const p of this.patches) {
       if (!p.live) continue;
       p.age += dt * (t.life / p.mix.patch.life);
-      if (p.age >= t.life) {
+      if (p.age >= t.life || (tick && this.soaked(p))) {
         p.live = false;
         this.patchCount--;
         continue;

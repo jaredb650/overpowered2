@@ -96,7 +96,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `player:damaged` | `armor_hit`, `armor_break` when it runs out |
 | `player:healed`, small steps | `heal_tick` |
 | `game:state` | `ui_open` and `ui_close` around pause, `game_over` |
-| Every 14 to 32 s, 22 to 45 m away | `metal_groan` in the Core, Foundry and Transit, `steam_burst` in the Refinery |
+| Every 14 to 32 s, 22 to 45 m away | `metal_groan` in the Core, Foundry and Transit, `steam_burst`, `fire_douse` x3, `water_burst` x3 in the Refinery |
 
 ## The katana
 

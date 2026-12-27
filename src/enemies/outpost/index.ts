@@ -61,6 +61,7 @@ import { ELITE_DISCIPLINE } from './elite/survivalPlan';
 import { bestRuns, type FleeCandidate } from './flight';
 import './events';
 import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTER_RANGE, PYRE_SECONDS, RECOVER_AFTER, recoverRate, WITNESS_RANGE } from './morale';
+import { FireDrill } from './fireDrill';
 import { burnWatchScale, FIRE, fireSightFear, Hoses, isDetermined, KEEP, keepOut, sightLoss } from './fireFear';
 import { personalityOf } from './chatter/personality';
 import { hear, Intel, sense, SENSE_INTERVAL, type PerceptionOptions } from './perception';
@@ -231,6 +232,8 @@ export class Outpost {
   peakHostile = 0;
   /** For anyone holding `ctx.enemies.outpost`: the soldier on a body, if it has one. */
   readonly soldierOf = soldierOf;
+  /** Burning men who run for water, and mates who fetch an extinguisher off the wall. */
+  readonly fireDrill: FireDrill;
 
   private stealthMode = false;
   private lightQuery: ((pos: THREE.Vector3) => number) | null = null;
@@ -348,6 +351,10 @@ export class Outpost {
     this.elite = new EliteSystem(this);
     // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
     w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
+    this.fireDrill = new FireDrill({
+      w, soldiers: this.soldiers, routeTo: (s, to) => this.routeTo(s, to), mayHelp: s => this.canHelp(s) && !s.squad.directed && !s.hasWatch,
+      dive: e => manager.model.drop(e, 1.1, B.chest, rand(1.8, 2.6)),
+    });
     this.captives = new Prisoners(w, this);
     this.executions = new Executions(w, this);
     this.suppression = new Suppression(w);
@@ -639,6 +646,7 @@ export class Outpost {
     this.optic.reset();
     this.moraleOfficers.reset();
     this.weaponsTeam.reset();
+    this.fireDrill.reset();
     this.platoon.reset();
     this.elite.reset();
     this.fixedGrade = null;
@@ -1029,6 +1037,7 @@ export class Outpost {
     this.manager.focus(null);
     if (now >= this.moraleAt) this.tickMorale(now);
     if (now >= this.aidAt) this.assignAid(now);
+    if (!this.guest()) this.fireDrill?.update(now);
     if (now >= this.crossfireAt) this.spreadSectors(now);
     if (now >= this.noiseAt) this.listenToFeet(now);
     this.updateBangs(now);
@@ -1185,6 +1194,7 @@ export class Outpost {
     if (s.patient) s.patient.rescuer = null;
     if (s.rescuer) s.rescuer.patient = null;
     this.captives.gone(s);
+    this.fireDrill?.end(s);
     s.wasLeader = s.squad.leader === s;
     s.squad.leave(s);
     if (!s.elite) (e.char?.anim as unknown as PostureHost | undefined)?.setCarry?.(null);
@@ -1202,7 +1212,7 @@ export class Outpost {
 
   order(s: Soldier, dest: THREE.Vector3, spot: CoverSpot | null, urgency: Urgency, delay: number, priority = 0, lockSec = 0): void {
     // Dazed by a blast, he does not know he was told anything.
-    if (s.injuries.concussed(this.w.now) || s.downed || (s.patient && priority < 2)) return;
+    if (s.injuries.concussed(this.w.now) || s.downed || this.fireDrill?.busy(s) || (s.patient && priority < 2)) return;
     if (this.w.now < s.orderLockUntil && priority < s.orderPriority) return;
     if (s.patient) {
       // An emergency move takes priority over the rescue and releases the casualty for another rescuer.
@@ -2293,7 +2303,7 @@ export class Outpost {
 
   private canHelp(s: Soldier): boolean {
     // Elites rescue their own their own way (elite/survivalRescue.ts) and never run out for anybody else.
-    return !s.elite && s.fighting && !s.silent && !s.patient && !s.scramble && !s.throwKind && s.e.maim.arms > 0 && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
+    return !s.elite && !this.fireDrill?.busy(s) && s.e.burning <= 0 && !s.e.burnSurvivor && s.fighting && !s.silent && !s.patient && !s.scramble && !s.throwKind && s.e.maim.arms > 0 && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
   }
 
   /** Nobody lets him go in alone. Which is how one man left alive brings a squad out of cover. Returns the first escort sent. */

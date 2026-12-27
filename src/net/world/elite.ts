@@ -166,7 +166,7 @@ export class EliteNet implements WorldModule {
   private sendPoses(outpost: Outpost): void {
     const now = outpost.elite.w.now;
     this.seenPoses.clear();
-    eachPose(outpost.elite, (s: Soldier, view: PoseView) => {
+    const take = (s: Soldier, view: PoseView): void => {
       const id = s.e.uid;
       this.seenPoses.add(id);
       const start = now - view.t;
@@ -176,7 +176,10 @@ export class EliteNet implements WorldModule {
       if (!sent && this.poses.size >= MOST) return;
       this.poses.set(id, { p: view.p, other: view.other, start });
       this.say({ t: 'epose', uid: id, p: POSES.indexOf(view.p), s: round(view.t), ...(view.other ? { o: view.other } : {}), ht: hostStamp() });
-    });
+    };
+    eachPose(outpost.elite, take);
+    // A garrison man with an extinguisher off the wall (outpost/fireDrill.ts) is in the same motion as an Elite's carrier.
+    outpost.fireDrill?.eachSpray((s, victim, t) => take(s, { p: 'spray', t, other: victim.e.uid }));
     for (const id of this.poses.keys()) {
       if (this.seenPoses.has(id)) continue;
       this.poses.delete(id);

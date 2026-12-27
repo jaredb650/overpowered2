@@ -21,6 +21,7 @@ import { Facing } from './facing';
 import type { FloorFinish } from './map/spec';
 import { colliderFinishes } from './wallFinish';
 import { FireSim } from './fire';
+import { WaterField } from './water';
 import { Structures } from './structures';
 import { ballistic, type CrusherSpec, type ElectricSpec, type GantrySpec, type LaunchRampSpec, type MapSpec, type PadSpec, type ReactorSpec } from './map/spec';
 
@@ -179,6 +180,8 @@ export class Objects implements WorldObjects {
   private carriers: Carriers | null = null;
   /** Systemic wind- and slope-driven world fire simulation. */
   readonly fire: FireSim;
+  /** Where it is wet: sprinklers, jets, the fountain, burst coolers, extinguisher clouds. */
+  readonly wet: WaterField;
   private link: PropLink | null = null;
   /**
    * Co-op guest: seconds added to this game's clock for the machinery that runs on it (crushers, live plates, gantries, pads),
@@ -231,6 +234,8 @@ export class Objects implements WorldObjects {
       shadows: every => this.destruction.recastShadows(every),
       coverGone: position => this.ctx.events?.emit('world:coverGone', { position }),
     });
+    this.wet = new WaterField(ctx);
+    this.root.add(this.wet.root);
     this.fire = new FireSim(ctx, spec.wind, {
       heatStructures: (pos, radius, energy, source) => {
         this.walls.addThermalHeat(pos, radius, energy);
@@ -238,6 +243,7 @@ export class Objects implements WorldObjects {
       },
       heatProps: (pos, radius, energy) => {
         this.props.addThermalHeat(pos, radius, energy);
+        this.doors?.heat(pos, radius, energy);
         this.heatExplosives(pos, radius, energy);
         this.cars.heat(pos, radius, energy);
       },
@@ -247,6 +253,7 @@ export class Objects implements WorldObjects {
         this.coolExplosives(pos, radius);
       },
     });
+    this.fire.carpeted = at => this.floors.some(f => f.finish === 'carpet' && Math.abs(at.y - f.y) < 0.08 && at.x > f.x0 && at.x < f.x1 && at.z > f.z0 && at.z < f.z1);
     // Fire goes out with the floor it burns on.
     this.destruction.onRelease((cluster, node) => {
       if (cluster.frame && node.navWalkable && this.fire.activeCount) this.fire.extinguishRadius(node.basePos, Math.hypot(node.half.x, node.half.z) + 0.3);
@@ -255,6 +262,33 @@ export class Objects implements WorldObjects {
     if (this.scenery) this.root.add(this.scenery.root);
     this.root.add(this.walls.root, this.walls.debris.root, this.props.root, this.destruction.root, this.facing.root, this.cars.root, this.cradles.root);
   }
+
+  /** Heat off something burning, on everything near it but the ground: the building's timber, props, furniture, barrels, cars. */
+  radiate(at: THREE.Vector3, radius: number, energy: number): void {
+    this.walls.addThermalHeat(at, radius, energy);
+    this.destruction.addThermalHeat(at, radius, energy, 'world_fire');
+    this.props.addThermalHeat(at, radius, energy);
+    this.doors?.heat(at, radius, energy);
+    this.heatExplosives(at, radius, energy);
+    this.cars.heat(at, radius, energy * 0.6);
+  }
+
+  /** Burning walls, timber and hot barrels under the water. A look twice a second is plenty. */
+  private soak(dt: number): void {
+    this.nextSoak -= dt;
+    if (this.nextSoak > 0) return;
+    this.nextSoak = 0.5;
+    for (const s of this.wet.sources) {
+      if (s.kind === 'pool') continue;
+      for (let y = s.at.y + 0.5; y < s.top + 0.5; y += s.radius) {
+        _v.set(s.at.x, y, s.at.z);
+        if (this.walls.burningCount) this.walls.extinguishRadius(_v, s.radius);
+        if (this.destruction.burningNodeCount) this.destruction.extinguishRadius(_v, s.radius);
+        this.coolExplosives(_v, s.radius);
+      }
+    }
+  }
+  private nextSoak = 0;
 
   /** Once the map's clusters stand (World, and again on every reset): what each of them holds up. */
   bindCarriers(): void {
@@ -635,7 +669,7 @@ export class Objects implements WorldObjects {
   /** Host: a guest's round, blade or flame on explosive or prop `id`, from where that guest stands. */
   hostHit(set: PropSet, id: number, amount: number, source: string, from: THREE.Vector3, at?: THREE.Vector3): void {
     if (set === 't') return this.props.trees.hitById(id, amount, source, from, at);
-    if (set === 'f') return this.props.parts.hitById(id, amount, from, at);
+    if (set === 'f') return this.props.parts.hitById(id, amount, from, at, source);
     if (set === 'c') return this.cars.hitById(id, amount, source, from, at);
     if (set === 'g') return this.cradles.hitById(id, amount, source, at);
     if (set === 'b') return this.props.hitById(id, amount, source, from, at);
@@ -1151,6 +1185,8 @@ export class Objects implements WorldObjects {
     this.tickReactor(dt, machine);
     this.doors?.update(dt);
     this.water?.update(dt);
+    this.wet.update(dt);
+    this.soak(dt);
     this.walls.update(dt);
     this.props.update(dt);
     this.cars.update(dt);
@@ -1180,6 +1216,7 @@ export class Objects implements WorldObjects {
     }
     this.doors?.reset();
     this.water?.reset();
+    this.wet.reset();
     this.scenery?.reset();
     this.walls.reset();
     this.props.reset();
@@ -1200,6 +1237,7 @@ export class Objects implements WorldObjects {
   dispose(): void {
     this.doors?.dispose();
     this.water?.dispose();
+    this.wet.dispose();
     this.scenery?.dispose();
     this.walls.debris.dispose();
     this.props.dispose();

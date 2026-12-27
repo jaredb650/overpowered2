@@ -71,7 +71,9 @@ import { DevFlags } from '../core/devflags';
 import { HOP_OVER } from '../weapons/melee/kickData';
 import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
 import { burnHuman, markBurnt } from './burnt';
-import { ROLL_AFTER, ROLL_CHANCE, ROLL_SECONDS, ROLL_SMOTHER, SLOW_CHAR_SECONDS, slowBurnBite, slowBurns, slowBurnSeconds, SURVIVOR_HEALTH, SURVIVOR_LIVES } from './slowBurn';
+import { survivalOf } from './outpost/elite/survival';
+import type { EliteSoldier } from './outpost/elite/module';
+import { DOUSE_MAN, FIGHTS_ON, quenchable, ROLL_AFTER, ROLL_CHANCE, ROLL_SECONDS, ROLL_SMOTHER, SLOW_CHAR_SECONDS, slowBurnBite, slowBurns, slowBurnSeconds, SURVIVOR_HEALTH, SURVIVOR_LIVES } from './slowBurn';
 import { report } from '../core/report';
 import { classifyError } from '../core/errors';
 import { ACTIVE } from '../contracts/select';
@@ -1370,6 +1372,51 @@ export class EnemyManager implements EnemySystem {
     this.model.drop(e, 0.6, B.chest, rand(ROLL_SECONDS[0], ROLL_SECONDS[1]));
   }
 
+  /** Under a sprinkler, in the fountain, in an extinguisher's cloud: a moment of it puts him out. True once it has. */
+  private douse(e: Enemy, dt: number): boolean {
+    const wet = this.ctx.world?.objects?.wet;
+    if (!wet || e.burning <= 0 || !quenchable(e)) return false;
+    const at = e.downed ? _a.copy(e.char.bones[0]?.getWorldPosition(_a) ?? e.position) : _a.copy(e.position).setY(e.position.y + 0.7);
+    const source = wet.at(at);
+    if (!source) {
+      e.soaked = Math.max(0, e.soaked - dt);
+      return false;
+    }
+    e.soaked += dt;
+    if (e.soaked < DOUSE_MAN) return false;
+    wet.hiss(e.center, 1.1);
+    this.putOut(e, source.kind === 'foam');
+    return true;
+  }
+
+  /**
+   * His fire is out and he did not have to burn it out or roll. Caught in time he is only singed, and goes back to the fight. Burnt
+   * past `FIGHTS_ON` he lives, and is done, like a man who rolled it out (enemies/slowBurn.ts).
+   */
+  putOut(e: Enemy, foamed = false): void {
+    e.soaked = 0;
+    if (e.burning <= 0) return;
+    const s = soldierOf(e), fire = s?.elite && this.outpost ? survivalOf(this.outpost.elite.modules)?.fire : undefined;
+    if (fire && s!.elite!.survival.alight) return fire.fireOut(s as EliteSoldier, true);
+    const now = this.w.now;
+    e.burning = e.stickyBurn = 0;
+    e.directBurn = false;
+    if (slowBurns(e) && e.burnCooked > FIGHTS_ON && !e.burnSurvivor) {
+      e.burnt = e.burnSurvivor = true;
+      e.burnSurvivorUntil = now + rand(SURVIVOR_LIVES[0], SURVIVOR_LIVES[1]);
+      e.health = Math.min(e.health, e.maxHealth * SURVIVOR_HEALTH);
+      finishAttack(e, this.w, true);
+      this.outpost?.wounds.burnSurvived(e, e.burnSurvivorUntil);
+    } else if (!e.downed && e.alive) {
+      // He stands there a second, dripping, before he remembers the war.
+      e.char.anim.daze?.(foamed ? 0.7 : 1);
+      e.stagger = Math.max(e.stagger, foamed ? 0.5 : 0.8);
+    }
+    this.burnOut(e);
+    e.thinkAt = 0;
+    e.behaviourUntil = 0;
+  }
+
   private updateBurn(e: Enemy, dt: number, skin: Skin): void {
     const { ctx } = this;
     // Thermite on him (weapons/kilnMods.ts `brand`): his whole fire runs `burnRate` times as fast, the char, the burn damage
@@ -1380,6 +1427,7 @@ export class EnemyManager implements EnemySystem {
       this.burnLook(e, dt, skin);
       return;
     }
+    if (this.douse(e, dt / Math.max(1, e.burnRate))) return;
     if (e.burning > 0) e.burnHeld += Math.min(dt, e.burning);
     // A man on ordinary fire burns slowly, and may roll it out (enemies/slowBurn.ts).
     const slow = slowBurns(e);

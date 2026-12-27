@@ -11,6 +11,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import type { WaterField } from './water';
 import { CG, type Ctx, type LoopHandle } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { groups } from '../physics/Physics';
@@ -898,7 +899,11 @@ export class Trees {
         t.q.copy(q);
         t.p.copy(p);
       }
-      if (t.burning >= 0) this.burn(t, dt);
+      if (t.burning >= 0) {
+        const wet = this.net?.guest ? undefined : (this.ctx.world?.objects as { wet?: WaterField } | undefined)?.wet;
+        if (wet?.at(_a.set(t.spec.x, 1, t.spec.z))) { wet.hiss(_a.setY(2.2), 1.6); this.douse(t); t.dirty = true; }
+        else this.burn(t, dt);
+      }
       for (const b of t.boughs) {
         if (b.state !== 1) continue;
         const age = this.time - b.since, y = b.from.y - 4.9 * age * age, k = Math.min(1, age / Math.sqrt(Math.max(0.05, b.from.y - b.floor) / 4.9));
@@ -971,6 +976,8 @@ export class Trees {
     if (row[5]! >= 100) this.douse(t);
     this.blacken(t, Math.min(1, row[5]! / 100));
     if (fire) this.ignite(t);
+    // Water put it out.
+    else if (t.burning >= 0 && row[5]! < 100) this.douse(t);
     t.dirty = false;
   }
 

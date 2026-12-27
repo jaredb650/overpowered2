@@ -96,6 +96,8 @@ export class Enemy implements EnemyInstance {
    * for this fire yet, Infinity he will not), and the world time the roll has the fire out (0: not rolling).
    */
   burnRollAt = 0;
+  /** Seconds water has been on his fire (EnemyManager `douse`). */
+  soaked = 0;
   burnRolling = 0;
   /** He rolled the fire out and lived: burnt for good, out of the fight for good, until his burns take him (`burnSurvivorUntil`). */
   burnSurvivor = false;
@@ -376,6 +378,7 @@ export class Enemy implements EnemyInstance {
     this.burnContactUid = this.burnContactSince = 0;
     this.burnSpreadSpent = false;
     this.searedAt = this.searedLurch = 0;
+    this.soaked = 0;
     this.burnRollAt = this.burnRolling = this.burnSurvivorUntil = 0;
     this.burnSurvivor = false;
     this.damageMul = this.speedMul = 1;

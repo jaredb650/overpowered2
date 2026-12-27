@@ -16,6 +16,7 @@ import { STALK } from './adv/hunt';
 import { PATIENT } from './adv/moves';
 import { HELD, POSES, type PoseName } from './coop';
 import { dragScrape, foamAim, foamCloud, foamHiss, kitClunk, rollPuff, rollThud, tourniquetHiss, treatHiss } from './survivalFx';
+import { wearCan } from '../fireDrill';
 import { holdNozzle, stowNozzle } from './survivalKit';
 import { FOAM, RESCUE, ROLL } from './survivalPlan';
 import {
@@ -186,6 +187,7 @@ export class ElitePuppets {
         }
         foamAim(target.center, t, _to);
         holdNozzle(ctx, e.char, _to, _mouth);
+        if (!e.eliteBody) wearCan(ctx, e.char, true);
         if (t >= FOAM.jet) {
           ctx.fx.foam?.(_mouth, _to);
           if (this.once(u, 1)) foamHiss(ctx, _mouth);
@@ -231,6 +233,7 @@ export class ElitePuppets {
     if (e.uid !== u.uid || !e.char) return;
     endStunt(e);
     stowNozzle(e.char);
+    if (!e.eliteBody) wearCan(this.ctx, e.char, false);
     if (e.eliteBody && !this.moving(u.uid)) e.eliteBody.scripted = false;
     // A move that has taken him over keeps the body: only a swagger left running is put away.
     if (u.p === 'swagger' && !this.moving(u.uid)) (e.char.anim as unknown as { endMove?(seconds?: number): void }).endMove?.(0.14);

@@ -11,6 +11,7 @@
  * Co-op (`net`): the host decides. A guest marks its own hits at once and tells the host; stage, parts and place come as rows (`state`).
  */
 import * as THREE from 'three';
+import type { WaterField } from './water';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
@@ -102,6 +103,8 @@ export interface Car {
   dents: { p: THREE.Vector3; d: THREE.Vector3; r: number; crush: number }[];
   dirty: boolean; busy: boolean; told: boolean;
   puff: number; lick: number; lit: number;
+  /** Seconds water has been on its fire. */
+  soaked: number;
   owner: string | null; source: string;
   hurtAt: number;
   /** Guest: where the host has it. */
@@ -161,7 +164,7 @@ export class Cars {
     const car: Car = {
       id, spec, plan: BODIES[spec.body], pos: new THREE.Vector3(), q: new THREE.Quaternion(), hp: 0, stage: Stage.Whole, clock: 0, live: null, restore: null, colliders: [], nav: null,
       glass: [], panes: [], lamps: 0, tyreHp: [], tyres: 0, panels: [], drop: [], dropV: [], rests: [], crush: 0, alarm: 0, body: null, age: 0, still: 0, fast: 0, corners: 3,
-      dents: [], dirty: false, busy: false, told: true, puff: 0, lick: 0, lit: 0, owner: null, source: '', hurtAt: -1, goal: null,
+      dents: [], dirty: false, busy: false, told: true, puff: 0, lick: 0, lit: 0, soaked: 0, owner: null, source: '', hurtAt: -1, goal: null,
     };
     this.whole(car);
     return car;
@@ -861,6 +864,19 @@ export class Cars {
       else fx.smoke(_a, car.hp < CarTuning.hp * 0.25 ? 0x3a3a3c : 0x8b9094, 0.65 + rand(0, 0.35), 1.7);
     }
     if (!fire) return false;
+    // Water on it puts out the engine before it goes up, and a burnt-out shell too. Its word is the host's.
+    const wet = this.net?.guest ? undefined : (this.ctx.world?.objects as { wet?: WaterField } | undefined)?.wet;
+    if (wet?.at(this.world(car, wreck ? 0 : ex, ey, 0, _a)) && (car.soaked += dt) > 0.8) {
+      car.soaked = 0;
+      wet.hiss(_a, 1.6);
+      if (wreck) car.clock = CarTuning.burn;
+      else {
+        car.stage = Stage.Smoking;
+        car.hp = Math.max(car.hp, CarTuning.hp * 0.2);
+      }
+      this.changed(car);
+      return false;
+    }
     this.world(car, wreck ? 0.2 : ex - 0.2, ey + 0.1, 0, _a);
     audio.fireBed?.('fire', car, _a, wreck ? 0.4 + left * 0.5 : 0.9);
     if (draw && (car.lick -= dt) <= 0) {
@@ -991,6 +1007,8 @@ export class Cars {
       if (!quiet) this.ctx.audio.play('metal_plate_destroyed', { position: car.pos, volume: 0.7 });
     }
     if (stage === Stage.Wreck && car.stage < Stage.Wreck) { if (quiet) this.gut(car, true); else this.explode(car, 'car'); }
+    // Water put its engine out.
+    else if (stage === Stage.Smoking && car.stage === Stage.Burning) car.stage = Stage.Smoking;
     else if (stage! > car.stage) { if (quiet) car.stage = stage!; else this.enter(car, stage!); }
     for (let i = 0; i < PANES; i++) if (gone! & (1 << i)) this.smash(car, i, undefined, quiet);
     for (let i = 0; i < 4; i++) {

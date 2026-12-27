@@ -1162,3 +1162,26 @@ stage that dresses them. The dressing adds one collider (the crew's fuel tank, d
 - **The Kettle's roof.** Eight great mains hang between the return bells, over the top of the hologram's band (`HOLOGRAM.y1`) and 32 degrees
   or more off both brakes, with bodies stored under them. Keep new roof work out of that band: the 48 cities are drawn in it.
 - **Words** in `Stencil` are free text, drawn once to a 2048 px sheet when the map loads.
+
+## Fire and water
+
+`src/world/water.ts` (`objects.wet`) is the one list of places that are wet now: `rain` under a running sprinkler (2.9 m), `jet` where a
+holed pipe lands, `pool` (the fountain), `splash` (a burst cooler), `foam` (an extinguisher's cloud, 3.6 m for 6 s). Whatever burns asks it
+about the spot it burns on and goes out there with `fx.steam` and `fire_douse`: ground fire (`fire.ts`), the Kiln's pools (`Flames.ts`),
+furniture, props and office doors (`flammable.ts`), cars, trees, burning structure, men (`EnemyManager.douse`) and burning bodies
+(`gore/fire.ts`). **White phosphorus and thermite never go out** (thermite on the ground is its own `FuelKind`). Falling water washes the
+player as the fountain does: blood off, gun wet, wet footprints for 14 s.
+
+- **What burns** is marked by material in `flammable.ts`: `FUELS` for furniture (wood, board, cloth, paper, plastic, electronics and shrub burn;
+  metal, stone, glass, ceramic, soil do not) and `PROP_FUELS` for props (carton, plant, chair, divider, monitor). A new map's furniture needs
+  nothing written on it. A thing warms, catches, flames, blackens (its own vertex or instance colours), warms its neighbours, lights men who
+  lean on it, and falls apart. It never hurts the player. Carpet (`MapSpec.floors`) burns where it is lit and does not spread. Plaster does not
+  burn. The Office's building frame does not either (`DestructionManager.addThermalHeat` skips it).
+- **A flame's damage** on something that burns is cut to 12 to 15 %: it lights it instead of chopping it up.
+- **Sprinklers go off by themselves** after about 3 s of big fire below (`FurnitureTuning.trip`), run 30 s, then rest 40 s. Shot, they run 14 s.
+- **Water cooler:** a pistol or rifle round in the bottle makes it spurt for 5 s. The fourth, or any bigger round, bursts it (`fx.splash`) and
+  the cabinet stands on. The cabinet shot out falls into panels. It no longer explodes, hurts anyone or flies.
+- Caps: 56 things alight in each set, 170 flames a second, 3 lights; 10 leaks.
+- Co-op: the host decides. Furniture codes 4 and 5 are "alight" and "put out"; props and doors use `break` with `lit`, `doused`, `bottle`,
+  `taken`. A late joiner is told of burning furniture and burst bottles, not of burning props, doors or how black a thing already is.
+- Proof: `tools/scripts/fire-water.mjs`. Tests: `water.test.ts`.

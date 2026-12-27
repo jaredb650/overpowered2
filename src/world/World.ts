@@ -278,6 +278,7 @@ export class World implements WorldSystem {
       const [doors, water] = await Promise.all([import('./map/office/doors'), import('./map/office/fountain')]);
       this.objects.doors = new doors.OfficeDoors(ctx, this.objects.walls.debris);
       this.objects.water = new water.Fountain(ctx);
+      this.objects.wet.pool(water.POOL.x, 0, water.POOL.z, water.POOL.radius, water.POOL.water);
       this.objects.root.add(this.objects.doors.mesh, this.objects.water.root);
       const { doors: hung, destruction } = this.objects;
       const office = destruction.getCluster('office')!;

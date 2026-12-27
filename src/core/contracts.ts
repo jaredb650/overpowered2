@@ -1461,6 +1461,10 @@ export interface FxSystem extends GameSystem {
   haze?(position: THREE.Vector3, normal: THREE.Vector3, size?: number): void;
   /** `count` drops of a leak along `dir`; `wide` for a sprinkler's umbrella. The caller paces it. */
   water?(position: THREE.Vector3, dir: THREE.Vector3, count: number, speed: number, wide?: boolean): void;
+  /** Fire put out by water: a white puff that climbs off it, `size` 1 for a desk's worth. */
+  steam?(position: THREE.Vector3, size?: number): void;
+  /** `litres` of water let go at once: a ragged sheet thrown out along `push`, ropes and drops of it, a crown on the floor and mist. */
+  splash?(position: THREE.Vector3, push: THREE.Vector3, litres: number): void;
   /** Ground slam shockwave. `impact` is about 0..1. */
   slam(position: THREE.Vector3, impact: number): void;
   dashStreaks(position: THREE.Vector3, dir: THREE.Vector3): void;
@@ -2112,7 +2116,8 @@ export interface StructuralClusterLike {
 
 export type FirePhase = 'unlit' | 'preheat' | 'igniting' | 'raging' | 'ember' | 'ash';
 
-export type FuelKind = 'grass' | 'wood' | 'oil' | 'napalm' | 'fabric' | 'concrete';
+/** `thermite` is the one ground fire water does not put out. `carpet` burns where it is lit and hardly creeps. */
+export type FuelKind = 'grass' | 'wood' | 'oil' | 'napalm' | 'fabric' | 'concrete' | 'thermite' | 'carpet';
 
 export interface FireWindSpec {
   /** Normalized horizontal wind vector X. */
@@ -2133,7 +2138,7 @@ export interface WorldFireSystem {
   /** Injects thermal heat (and optional ignition energy) into the fire field. */
   addHeat(pos: THREE.Vector3, radius: number, energy: number, source?: string): void;
   /** Spills liquid accelerant (napalm / barrel oil) that burns hot even on concrete/metal. */
-  spillFuel(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, fuel: 'napalm' | 'oil', amount?: number): void;
+  spillFuel(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, fuel: 'napalm' | 'oil' | 'thermite', amount?: number): void;
   /** Snuffs active fire cells, cools props/structures, and suppresses reignition in radius. */
   extinguishRadius(pos: THREE.Vector3, radius: number): void;
   /** High-explosive blast shockwave: snuffs weak flame cells at the core and flings embers outward. */
@@ -2202,7 +2207,10 @@ export interface WorldObjects {
   isWoodenDoor?(collider: RAPIER.Collider | null): boolean;
   /** Timber panels, shacks and stalls share collision surfaces with dirt and masonry. */
   isWoodenStructure?(collider: RAPIER.Collider | null): boolean;
+  /** The fountain (map/office/fountain.ts): the player stands in it, and how wet they still are. */
   readonly water?: { readonly washing: boolean; readonly wetness: number };
+  /** Every place that is wet now, sprinklers to extinguisher clouds, and whether the player is under one (world/water.ts). */
+  readonly wet?: import('../world/water').WaterField;
   /** Optional lethal fall plane Y; below this elevation players and falling enemies die immediately. */
   readonly killY?: number | null;
   /** True when `collider` belongs to an explosive barrel or tank. */

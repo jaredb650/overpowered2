@@ -26,6 +26,7 @@ import {
 import type { EnemyInstance } from '../core/gameplay';
 import { samplePuddleWetness } from '../render/materials/worldSurface';
 import type { NavGraph } from './nav';
+import type { WaterField } from './water';
 
 export const FIRE_CELL_XZ = 1.4;
 export const FIRE_CELL_Y = 0.6;
@@ -39,6 +40,8 @@ const PARTICLE_BUDGET_PER_SEC = 360;
 const FIRE_VIS_DIST_SQ = 68 * 68;
 const LIGHT_REFRESH_INTERVAL = 0.14;
 const CRACKLE_MIN_INTERVAL = 0.45;
+/** Seconds of water that put a patch of ground out. */
+const DOUSE_SECONDS = 0.35;
 const UP = new THREE.Vector3(0, 1, 0);
 
 const NEIGHBOR_DIRS: readonly (readonly [number, number, number])[] = [
@@ -68,6 +71,8 @@ const FUEL_SPECS: Record<FuelKind, FuelSpec> = {
   oil: { baseFuel: 10.5, burnRate: 1.15, heatOut: 1.15, ignThresh: 0.22, dps: 36, spreadMul: 0.8, windSens: 0.6 },
   napalm: { baseFuel: 11.5, burnRate: 1.1, heatOut: 1.4, ignThresh: 0.12, dps: 46, spreadMul: 0.88, windSens: 0.45 },
   fabric: { baseFuel: 8.5, burnRate: 1.08, heatOut: 0.9, ignThresh: 0.35, dps: 26, spreadMul: 0.8, windSens: 0.75 },
+  thermite: { baseFuel: 12.5, burnRate: 1.05, heatOut: 1.6, ignThresh: 0.12, dps: 54, spreadMul: 0.5, windSens: 0.2 },
+  carpet: { baseFuel: 6.5, burnRate: 1.0, heatOut: 0.6, ignThresh: 0.5, dps: 22, spreadMul: 0.3, windSens: 0.2 },
   concrete: { baseFuel: 1.2, burnRate: 1.5, heatOut: 0.25, ignThresh: 0.95, dps: 16, spreadMul: 0.0, windSens: 0.15 },
 };
 
@@ -89,9 +94,14 @@ const FUEL_CODE: Record<FuelKind, number> = {
   napalm: 3,
   fabric: 4,
   concrete: 5,
+  thermite: 6,
+  carpet: 7,
 };
 
-const CODE_TO_FUEL: readonly FuelKind[] = ['grass', 'wood', 'oil', 'napalm', 'fabric', 'concrete'];
+/** Liquid fuel that clings, burns on anything and is not slowed by a damp floor. */
+const clings = (f: FuelKind): boolean => f === 'napalm' || f === 'thermite';
+
+const CODE_TO_FUEL: readonly FuelKind[] = ['grass', 'wood', 'oil', 'napalm', 'fabric', 'concrete', 'thermite', 'carpet'];
 
 export function encodeFirePhase(phase: FirePhase): number {
   return PHASE_CODE[phase];
@@ -136,6 +146,8 @@ export interface FireCell {
   phaseAge: number;
   suppress: number;
   wetness: number;
+  /** Seconds it has been under water (world/water.ts). */
+  doused: number;
   scorched: boolean;
   ashStamped: boolean;
   navMarked: boolean;
@@ -229,6 +241,8 @@ export class FireSim implements WorldFireSystem {
   private _activeCount = 0;
   /** When true, remote co-op guests run visuals/audio without running authoritative spread/enemy damage. */
   remoteControlled = false;
+  /** The map laid carpet here (`MapSpec.floors`). */
+  carpeted: ((at: THREE.Vector3) => boolean) | null = null;
 
   constructor(
     private readonly ctx: Ctx,
@@ -255,6 +269,7 @@ export class FireSim implements WorldFireSystem {
         phaseAge: 0,
         suppress: 0,
         wetness: 0,
+        doused: 0,
         scorched: false,
         ashStamped: false,
         navMarked: false,
@@ -270,6 +285,10 @@ export class FireSim implements WorldFireSystem {
         fuelKind: 'grass',
       });
     }
+  }
+
+  private get wet(): WaterField | undefined {
+    return (this.ctx.world?.objects as { wet?: WaterField } | undefined)?.wet;
   }
 
   get activeCount(): number {
@@ -354,7 +373,7 @@ export class FireSim implements WorldFireSystem {
     pos: THREE.Vector3,
     normal: THREE.Vector3,
     radius: number,
-    fuel: 'napalm' | 'oil',
+    fuel: 'napalm' | 'oil' | 'thermite',
     amount = 1.0,
   ): void {
     const r = Math.max(0.7, Math.min(radius, 6.0));
@@ -372,7 +391,8 @@ export class FireSim implements WorldFireSystem {
         const falloff = clamp(1 - dist / (r + 0.35), 0.3, 1);
         const cell = this.probeAndHeatCell(wx, pos.y, wz, spec.ignThresh + 0.65 * amount * falloff, fuel, true, normal);
         if (cell) {
-          cell.fuelKind = fuel;
+          // Plain fuel poured on burning thermite does not make it any easier to put out.
+          if (cell.fuelKind !== 'thermite') cell.fuelKind = fuel;
           cell.maxFuel = Math.max(cell.maxFuel, spec.baseFuel * amount);
           cell.fuel = Math.min(spec.baseFuel * 1.6, cell.fuel + spec.baseFuel * amount * falloff);
           if (cell.phase === 'unlit' || cell.phase === 'preheat' || cell.phase === 'ash') {
@@ -391,15 +411,16 @@ export class FireSim implements WorldFireSystem {
     }
   }
 
-  /** Snuffs active fire cells, suppresses reignition for 8 seconds, and cools nearby structures/props. */
+  /** Snuffs active fire cells in a hiss of steam and cools nearby structures/props. Thermite burns on. */
   extinguishRadius(pos: THREE.Vector3, radius: number): void {
     const rSq = radius * radius;
     for (let i = this.activeList.length - 1; i >= 0; i--) {
       const c = this.activeList[i]!;
       if (c.pos.distanceToSquared(pos) > rSq) continue;
+      if (c.fuelKind === 'thermite') continue;
+      if (c.phase !== 'preheat') this.wet?.hiss(c.pos, 0.8);
       c.heat = 0;
       c.intensity = 0;
-      c.suppress = Math.max(c.suppress, 8.0);
       this.ctx.fx.smokeWisp?.(c.pos, 1.4, 0.55);
       if (c.phase === 'raging' || c.phase === 'igniting' || c.phase === 'ember') {
         this.transitionPhase(c, 'ash');
@@ -425,7 +446,7 @@ export class FireSim implements WorldFireSystem {
       const c = this.activeList[i]!;
       const dSq = c.pos.distanceToSquared(pos);
       if (dSq > outerSq) continue;
-      if (!incendiary && dSq <= coreSq && c.fuelKind !== 'napalm') {
+      if (!incendiary && dSq <= coreSq && !clings(c.fuelKind)) {
         this.ctx.fx.smokeWisp?.(c.pos, 1.3, 0.45);
         this.recycleCell(c);
         continue;
@@ -573,8 +594,18 @@ export class FireSim implements WorldFireSystem {
         continue;
       }
 
+      // Under a sprinkler, a jet or an extinguisher's cloud: a moment, and it is out.
+      if (c.fuelKind !== 'thermite' && this.wet?.at(c.pos)) {
+        c.doused += dt;
+        if (c.phase === 'preheat' || c.doused >= DOUSE_SECONDS + (c.serial % 4) * 0.12) {
+          if (c.phase !== 'preheat') this.wet.hiss(c.pos, 0.55 + c.intensity * 0.5);
+          this.recycleCell(c);
+        }
+        continue;
+      }
+
       const spec = FUEL_SPECS[c.fuelKind];
-      const wet = c.fuelKind === 'napalm' ? 0 : c.wetness;
+      const wet = clings(c.fuelKind) ? 0 : c.wetness;
 
       if (c.phase === 'preheat') {
         c.heat -= dt * (0.28 + wet * 0.8);
@@ -587,7 +618,7 @@ export class FireSim implements WorldFireSystem {
       }
 
       if (c.phase === 'igniting') {
-        const ignDur = c.fuelKind === 'napalm' ? 0.35 : 0.75;
+        const ignDur = clings(c.fuelKind) ? 0.35 : 0.75;
         c.intensity = clamp(0.32 + (c.phaseAge / ignDur) * 0.68, 0.3, 1.0);
         c.fuel -= dt * spec.burnRate * 0.55;
         if (c.phaseAge >= ignDur) {
@@ -631,11 +662,11 @@ export class FireSim implements WorldFireSystem {
             wind.x * rand(0.5, 0.85) + rand(-0.9, 0.9),
             rand(2.6, 4.8),
             wind.z * rand(0.5, 0.85) + rand(-0.9, 0.9),
-            c.fuelKind === 'napalm' ? 'oil' : c.fuelKind,
+            clings(c.fuelKind) ? 'oil' : c.fuelKind,
           );
         }
 
-        if (c.fuel <= c.maxFuel * 0.18 || (wet > 0.72 && c.fuelKind !== 'napalm')) {
+        if (c.fuel <= c.maxFuel * 0.18 || (wet > 0.72 && !clings(c.fuelKind))) {
           this.transitionPhase(c, 'ember');
         }
         continue;
@@ -667,7 +698,7 @@ export class FireSim implements WorldFireSystem {
         const c = this.activeList[(startIdx + k) % spreadCount]!;
         if (!c.active || c.serial >= cutoff || c.phase !== 'raging') continue;
         const spec = FUEL_SPECS[c.fuelKind];
-        const wet = c.fuelKind === 'napalm' ? 0 : c.wetness;
+        const wet = clings(c.fuelKind) ? 0 : c.wetness;
         if (spec.spreadMul > 0 && wet < 0.65) {
           rayBudget = this.spreadFromCell(c, spec, dt, windSpeed, windNx, windNz, dryness, rayBudget);
         }
@@ -769,9 +800,9 @@ export class FireSim implements WorldFireSystem {
       _dmg.amount = spec.dps * clamp(c.intensity, 0.5, 1.15) * dt;
       _dmg.point.copy(e.position).setY(e.position.y + 0.9);
       _dmg.dir.set(0, 1, 0);
-      _dmg.source = c.fuelKind === 'napalm' ? 'napalm' : 'world_fire';
+      _dmg.source = clings(c.fuelKind) ? 'napalm' : 'world_fire';
       enemies.applyDamage(e, _dmg);
-      enemies.afflict?.(e, 'burn', 4.2, c.fuelKind === 'napalm' ? 'sticky' : undefined);
+      enemies.afflict?.(e, 'burn', 4.2, clings(c.fuelKind) ? 'sticky' : undefined);
     }
   }
 
@@ -862,7 +893,7 @@ export class FireSim implements WorldFireSystem {
         nx = _rayHit.normal.x;
         ny = _rayHit.normal.y;
         nz = _rayHit.normal.z;
-        if (!forcedFuel) detectedFuel = this.surfaceToFuel(_rayHit.surface);
+        if (!forcedFuel) detectedFuel = this.carpeted?.(_rayHit.point) ? 'carpet' : this.surfaceToFuel(_rayHit.surface);
       } else if (this.nav) {
         const nh = this.nav.groundHeight(wx, refY + 1.0, wz);
         if (Number.isFinite(nh)) gyPos = nh;
@@ -974,6 +1005,7 @@ export class FireSim implements WorldFireSystem {
     slot.phaseAge = 0;
     slot.suppress = 0;
     slot.wetness = samplePuddleWetness(x, z, this.windSpec.wetness ?? 0.3);
+    slot.doused = 0;
     slot.scorched = false;
     slot.ashStamped = false;
     slot.navMarked = false;
@@ -1065,7 +1097,7 @@ export class FireSim implements WorldFireSystem {
       if (cell.scorched) return;
       cell.scorched = true;
     }
-    const radius = cell.fuelKind === 'napalm' || cell.fuelKind === 'oil' ? 1.55 : 1.25;
+    const radius = clings(cell.fuelKind) || cell.fuelKind === 'oil' ? 1.55 : 1.25;
     if (decals.stampScorchFloor && cell.normal.y > 0.7) {
       decals.stampScorchFloor(cell.pos.x, cell.pos.y, cell.pos.z, radius, ash ? 0.6 : 0.85, ash);
     } else if (!ash) {
@@ -1102,7 +1134,7 @@ export class FireSim implements WorldFireSystem {
       _tmp.set(c.pos.x + ox, c.pos.y + 0.14, c.pos.z + oz);
 
       if (c.phase === 'raging' || c.phase === 'igniting') {
-        const size = (c.fuelKind === 'napalm' || c.fuelKind === 'oil' ? 1.15 : 0.9) * clamp(c.intensity, 0.4, 1.15);
+        const size = (clings(c.fuelKind) || c.fuelKind === 'oil' ? 1.15 : 0.9) * clamp(c.intensity, 0.4, 1.15);
         fx.flameLick?.(_tmp, size, c.intensity);
         this.particleTokens -= 1;
 
@@ -1176,7 +1208,7 @@ export class FireSim implements WorldFireSystem {
           cl.y += c.pos.y * w;
           cl.z += c.pos.z * w;
           cl.weight += w;
-          if (c.fuelKind === 'napalm') cl.napalm += w;
+          if (clings(c.fuelKind)) cl.napalm += w;
           cl.count++;
           if (c.intensity > cl.maxIntensity) cl.maxIntensity = c.intensity;
           assigned = true;
@@ -1190,7 +1222,7 @@ export class FireSim implements WorldFireSystem {
         cl.y = c.pos.y * w;
         cl.z = c.pos.z * w;
         cl.weight = w;
-        cl.napalm = c.fuelKind === 'napalm' ? w : 0;
+        cl.napalm = clings(c.fuelKind) ? w : 0;
         cl.count = 1;
         cl.maxIntensity = c.intensity;
       }
