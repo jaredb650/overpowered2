@@ -17,7 +17,14 @@ Update this file when the state below changes.
   for triangles and lights, so new dressing must first save some. On other maps the Heavy Missile's damage name (`wireBomb`) is on no list in
   `destructionMaterials.ts`, so it counts as a small gun against their walls; that was so before and is not fixed.
 
-- **Parkour overhaul (branch `parkour-flow`, 2026-12-26): NOT pushed, not yet played by the owner.** Climbs start only on real walls,
+- **The Office's tower (branch `office-tower`, 2026-12-27): NOT pushed, not yet played by the owner.** The skyscraper over the Office is a real building of
+  eleven floors with stairs, a lift shaft and a way up the outside; both lifts are out of service behind tape, with a hatch out of the car; steel doors dent and tear,
+  the front doors are toughened glass; drainpipes on the office and the car park; the tower breaks floor by floor and falls as storeys of its own pieces.
+  `docs/notes/world.md`, "The Office's tower" and "What a door is made of". Also in the player: wall runs go round columns that stand out of a wall
+  (`docs/notes/player.md`, "Ribs"), on every map. Known limits: like the rest of the building the tower breaks only on the host's screen in co-op; a late joiner sees
+  holes in doors but not dents; frame cost on a Mac has not been measured.
+
+- **Parkour overhaul (2026-12-26): live since `7c34b6bfe`;** the owner played it first ("It's perfect"). Climbs start only on real walls,
   heads go round lips, wall runs dodge trim and cross doorways and corners, a tap of the slide key on landing rolls, posts are
   climbed over and perched on, hands and boots stay on the real wall. `docs/notes/player.md`, "The parkour overhaul". Every number
   is a first guess from bots. Not in it, by the owner's order: mag boots and the other movement implants, which are to be things

@@ -507,7 +507,8 @@ It runs in a worker alongside nav, so total load is about 7-8 s idle.
 # The Office
 
 Regional Processing Office 9, a branch of the Office of Societal Compliance, at `/?map=office`: a two-floor office, its plaza and street,
-the service yard, the alley, a three-level car park joined to the first floor by a skybridge, and a tower over the roof. Both survival
+the service yard, the alley, a three-level car park joined to the first floor by a skybridge, and over the office an eleven-floor tower
+you can go all the way up, inside and out ("The Office's tower"). Both survival
 modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Survival / Office / The Crucible or Endless Humans.
 `docs/proposals/office-map.md` is the plan and draws the layout. Files: `src/world/map/office/`.
 
@@ -517,14 +518,19 @@ modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Surviv
 | `build.ts` | `Builder`: walls cut into strips at every hole on any floor, slabs with holes, finishes, frames, the plan's walls and doors |
 | `stairwell.ts` | The main stairs, the cleaner's store under them and the den behind its screen |
 | `comforts.ts`, `stationery.ts` | What furnishes the rooms: seats, sideboards, pictures, rugs; paper racks, collators, bins, cartons |
-| `shell.ts` | Slabs, walls, glass partitions, the roof stair, the lift shaft, the roof, the tower, the fire escape, every glass pane |
+| `shell.ts` | Slabs, walls, glass partitions, the roof stair, the roof, the fire escape, every glass pane |
+| `planKit.ts`, `towerPlan.ts` | What a plan is written with (walls, holes, what each door is made of); every number of the tower |
+| `tower.ts`, `towerRooms.ts` | The tower's columns, cladding, floors, stairs and roof; what stands on each floor |
+| `liftShaft.ts`, `tape.ts` | Both lift shafts with their cars, sills, beams, counterweight and ladder; the caution tape |
+| `climbs.ts` | Drainpipes, and the way up the outside of the tower |
 | `outside.ts` | Ground, boundary facades and containment, skyline, plaza, yard, alley, car park, skybridge |
 | `garage.ts` | The columns round the car park's edge (`EDGE`), marked parking bays, level colours, overhead services, ramp lights, rooftop charging canopy and deck lamps |
 | `streetscape.ts`, `../../kit/foliage.ts` | Shopfronts, street trees, plaza seating, pedestrian crossings, loading gates and lights |
 | `approaches.ts` | Ticket booth and service enclosures, pallet stack and freight container, parcel dock |
 | `cars.ts`, `finishes.ts` | Saloon, estate and panel van bodies, glazing and wheels, reception finishes, lighting and stair signs. What happens to a car is `src/world/cars.ts` and `carSkin.ts` (see "The cars") |
-| `doors.ts` | Paired swing doors, latch, hinge motion, interaction and collision |
-| `timber.ts`, `doorFx.ts` | Procedural veneer, grain fractures, falling timber, splinters and sawdust |
+| `doors.ts` | Every door: pairs on hinges, sliding lift doors, hatches; latch, motion, interaction, collision, co-op |
+| `cells.ts`, `timber.ts`, `sheetmetal.ts`, `tempered.ts` | What a leaf breaks into, whatever it is; then wood, steel and toughened glass |
+| `doorFx.ts`, `doorFittings.ts` | Falling pieces, splinters, sparks and dice; handles, push bars, closers and plates |
 | `fountain.ts` | Plaza water, jets, splash sounds, washing, wetness and footprints |
 | `fixtures.ts` | What stands about outside and on the roofs: skips, bins, benches, lamp posts and masts, bollards, wall lights, the freight container, crates and cases, cooling units, ducts, vents, the dish, the generator, skylights ("The Office's outdoor furniture") |
 | `props.ts`, `rooms.ts` | Furniture, ceilings, lamps, signs, blinds and pipes, all written as parts that come off, and where every breakable stands |
@@ -536,6 +542,33 @@ modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Surviv
 | `weather.ts` | Night rain and its rings on the ground, street steam, the server room's mist (`kit/plume.ts` draws them) |
 | `frame.ts` | Which walls, floors, columns and the tower are members of the building that comes down, and how strong each is |
 | `office-map.test.ts` | Budget, spawn clearance, lighting, nav, pods, floors, breakables and seven parkour routes with the real Player |
+| `office-tower.test.ts` | The way up the tower's outside, both shafts, hatches, tape, drainpipes and doors, with the real Player |
+
+### The Office's tower
+
+The owner's request (2026-12-26): the tower was a prop; make it a real building to explore, climb and bring down. `docs/proposals/office-tower.md` has it in
+full. It stands on x -28 to -4, z -18 to -6, over the first floor's TOWER LOBBY and TOWER CORE (where the Director's office and the print
+room were), eleven storeys of 4.4 m from the roof (8.8) to its own roof (57.2). The two lifts are out of service, as the owner asked: nothing rides.
+
+- **Ways up.** The emergency stairs (a steel fire door on every floor); the lift shaft; the outside. Enemies use the stairs: every floor is on the nav.
+- **Floors:** 1 the post, and the doors out onto the roof; 2 open from end to end; 3 small offices; 4 paper to the ceiling; 5 glass walls and long tables; 6 staff
+  welfare; 7 gutted, a refurbishment in its eleventh year (stud walls and two windows out, which the outside route goes through); 8 machines; 9 the canteen;
+  10 the thick carpets; 11 the Director. Heavy armour is in the Director's office and mega health on the roof.
+- **The office's own lift** (x 4): a steel door behind caution tape on the ground floor, opened with E; the car; its hatch; 8.8 m of shaft. The first floor and
+  roof doors stand open behind tape. **The tower's** starts in the lobby upstairs: 50 m from wall to wall. To save your progress it has a sill at
+  every floor, bracket beams between, a counterweight parked half way, two runs of ladder, and open doors on 3, 6, 9, 11 and the roof.
+- **Tape** (`tape.ts`) is a chain of points that hangs, sways when somebody passes and stretches over whoever runs into it, then snaps with a crack. It stops
+  nobody, and each screen in co-op tears its own.
+- **Drainpipes:** six on the office, four on the car park, street to roof. Copper with gold collars; on this map gold and copper mean "you can hold this".
+- **The way up the outside** (`ROUTE` in `climbs.ts`, drawn in words at its top) starts over the window cleaner's gondola and takes about 20 s: a pipe, a wall run
+  round the south-west corner, a pipe, in and out through floor 7, a pipe, a wall run round the south-east corner, a pipe, three rails, the parapet.
+  A ledge lies under both runs for whoever falls off or will not run them.
+- **Rules for its geometry,** each learnt from a fall: a deck's edge is 1 m or more from a pipe's axis on every side the body can be on, and under 1.75 m away; a pipe is
+  strapped 0.39 m off the columns, or there is no room to stand on its head; glass is 0.16 m off the wall line, or the sills can be stood on;
+  a louvred screen (4.1 m, `noClimb` and `markRunStop`) stands across the far end of a landing deck, or a wall run carries on past it.
+- **Films:** `tools/scripts/office-tower.mjs` (`OT_DO=lift|shaft|climb|steel|glass|stairs|fall`). Pictures from anywhere: `OP2_AT` in `office-views.mjs`.
+- **Cost** (2026-12-27): 621,000 triangles in the map (was 429,000), 2,336 colliders (1,277), 282 baked lights (184), 19,350 nav nodes, 2.4 s to build (1.7). A frame draws 5 more
+  calls and half as many triangles again with its shadows; on the RTX 4090 the GPU time did not move (1.1 to 1.9 ms). Not measured on a Mac.
 
 ### The Office's outdoor furniture
 
@@ -562,9 +595,20 @@ several hits in quick succession or a blast breaks the latch. The two leaves the
 rebound at the stops and slow to rest. Interact gives them a push. Walking into them also pushes them, and the latch stays
 broken until the run resets.
 
-A hit tears through elongated Voronoi cells along the grain. A flood from the brass hinges finds which wood can still hang.
+**What a door is made of** (`DoorMake`; the plan says which with `door`, `steel`, `glazed`, `liftDoor` and `HATCHES`):
+
+| | Where | How it breaks |
+|---|---|---|
+| Wood (43) | Rooms and offices | As below |
+| Steel (32 pairs) | Every way outside but the front, the pair beside the front doors, the cleaner's store, the stores and machine rooms, the tower's stairs on every floor | Each hit leaves a real dent in the sheet, deeper the harder, and a bright pock. A spot that has taken about 92 damage is torn out in a chunk, its edges curled the way the shot went. Shots by the handle, or two kicks, throw it open. A rocket takes the leaf |
+| Toughened glass (3) | The two pairs at the front, and the tower's lobby upstairs | Two rounds craze a panel white, the third brings all of it down as dice; the next panel stands. The steel frame stays on its hinges |
+| Lift (16) | The two shafts | Slides. Dents and holes as steel does, never comes off its catch |
+| Hatch (2) | The ceiling of each lift car | Steel. E from below throws it up and over onto the car's roof; a round anywhere on it jolts the catch, five or so open it |
+
+A hit on wood tears through elongated Voronoi cells along the grain. A flood from the brass hinges finds which wood can still hang.
 A damaged leaf gets a triangle collider matching its solid outline. The finish and grain stay in place on falling sections,
-which tumble on Rapier bodies. Each Office world can have up to 32 loose timber pieces, 520 splinters and 96 dust puffs.
+which tumble on Rapier bodies. In co-op the host's door rows carry holes, crazed panes, dents as they are made and hatches; someone who
+joins late gets the holes and not the dents. Each Office world can have up to 32 loose timber pieces, 520 splinters and 96 dust puffs.
 The host sends compact fibre masks, impact points and hinge motion. Late arrivals get the shape and motion without replaying
 old impacts.
 
@@ -871,7 +915,7 @@ stands on the map's own merged meshes and colliders, so the building looks and p
 | `navKeeper.ts`, `floorWatch.ts` | The walking graph after a collapse; tells what rests on a floor to look down again |
 
 **What carries what.** Outer walls, the core round the stairs and lift, and the columns carry the floors and roof. Partitions stand
-between them and carry nothing: losing one drops only itself. The tower stands on the walls, columns and roof below it. What hangs
+between them and carry nothing: losing one drops only itself. The tower is made of the same kinds of member, floor by floor. What hangs
 outside (canopy, scaffold, fire escape, gondolas, sign, skybridge) stands while more than half of its hold points do. A blast at the feet of
 the scaffold counts for the bay above, and a bay that loses its legs goes over outwards and lies in the yard. Ground, street, boundary facades and skyline never break.
 
@@ -882,7 +926,7 @@ column carrying too much buckles, so a side that lost its columns falls and the 
 
 **Strength**, in hundredths of a rocket at the point of the hit:
 
-| Outer wall 84 | Core wall 132 | Partition 36 | Floor 285 | Column 360 | Parapet 80 | Stair 420 | Tower 2,700 |
+| Outer wall 84 | Core wall 132 | Partition 36 | Floor 285 | Column 360 | Parapet 80 | Stair 420 | Tower column 260, cladding 60 |
 |---|---|---|---|---|---|---|---|
 | Car park ramp 150 | Deck, landing 85 | Post, lamp post 80 | Booth, container 110 | Plywood 26 | Stone fin, dock 95 | Sign 75 | Sheet steel box 70 |
 
@@ -930,8 +974,15 @@ lost its support sags with a groan, one piece every 0.22 s, then falls. When 30 
 collapse: 0.8 s of groaning, then it rolls outwards from the charge at 24 m/s, whole bays falling together with what stands on them ("rafts"), dust
 clouds rolling out ahead and the camera shaking by distance. Loose cells are given play along the wall's face, or they wedge in
 their own hole like a jigsaw. Concrete shatters where it lands and leaves a pile; steel decks, posts and ramp lengths fall in one piece and
-lie there solid (a "wreck") until a blast close by breaks them up. When too little is left under the tower it leans, its foot is
-crushed, and it falls across the building.
+lie there solid (a "wreck") until a blast close by breaks them up.
+
+**The tower** (`towerBreak` in `structuralFrame.ts`, `fallingTower.ts`). A rocket opens a room on the ninth floor like anywhere else. A storey that has lost half its
+supports, or so many off one side that the weight above lies outside what is left (0.21 of its width), gives way, and **everything above it goes**: from the
+street up, whichever storey was cut. About 20 rockets into one floor do it. Those storeys are lifted out of the map as they are, with what stood in them;
+they lean with the groans of the frame while the windows burst from the foot up, the foot is crushed, and they fall, bending at each floor. Each
+storey that meets something bursts there into its own columns, floors, cladding, glass and paper, and breaks what it hit. What is below the cut stands.
+Debris is drawn from meshes of at most 65,536 points each (`FULL` in `structuralSkin.ts`): one mesh that doubled cost 40 to 60 ms the frame it grew. In the
+film of it (day and night, headless, 1440x900) the median frame is 8 ms, the 99th percentile 30, and the worst one, the first rocket, 90.
 
 **What it takes** (percent of the building's pieces lost once it has settled; `office-demolition.test.ts` holds the limits):
 

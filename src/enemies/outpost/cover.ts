@@ -289,7 +289,7 @@ export class CoverMap {
 
   /** `build` in short steps. */
   private *survey(nav: NavGrid): Generator<void, void> {
-    interface Candidate { node: number; low: number; tall: number; quality: number }
+    interface Candidate { node: number; low: number; quality: number }
     const found: Candidate[] = [];
     for (let i = 0; i < nav.nodeCount; i++) {
       if ((i & 255) === 255) yield;
@@ -297,9 +297,8 @@ export class CoverMap {
       if (Math.abs(nav.slopeX[i]!) + Math.abs(nav.slopeZ[i]!) > 0.05) continue;
       const low = this.ring(nav.px[i]!, nav.py[i]!, nav.pz[i]!, CROUCH_Y);
       if (low === 0) continue;
-      const tall = this.ring(nav.px[i]!, nav.py[i]!, nav.pz[i]!, STAND_Y);
       // Corners first: a spot that shelters on more bearings is worth more than the same wall a metre along.
-      found.push({ node: i, low, tall, quality: bits(low) });
+      found.push({ node: i, low, quality: bits(low) });
     }
     found.sort((a, b) => b.quality - a.quality);
 
@@ -317,7 +316,8 @@ export class CoverMap {
       at.set(nav.px[c.node]!, nav.py[c.node]!, nav.pz[c.node]!);
       if (this.crowded(at)) continue;
       const spot: CoverSpot = {
-        id: this.spots.length, position: at.clone(), low: c.low, tall: c.tall, thin: 0, thick: 0,
+        // Looked at a second time, standing, only for the spots that are kept: most are crowded out.
+        id: this.spots.length, position: at.clone(), low: c.low, tall: this.ring(at.x, at.y, at.z, STAND_Y), thin: 0, thick: 0,
         leanLeft: this.leanPoint(nav, at, c.low, -1), leanRight: this.leanPoint(nav, at, c.low, 1), claimedBy: 0,
       };
       this.spots.push(spot);

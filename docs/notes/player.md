@@ -270,7 +270,7 @@ back; it does free the building's walls for a new run or climb (`hasLastWall` cl
 **Pipes and narrow columns.** A jump at a face with W into it (wish at least 0.5 into it, `pipeMinAir` 0.08 s off the ground)
 asks, after the mantle and the wall run and before the wall climb, whether it is a column: rays measure its depth from behind and
 its width from both sides through its middle (`pipeExtent`, which steps in when a start is inside something else, such as a deck
-right behind a post). 0.1 to 0.95 m both ways and there at the knees and `pipeMinHeight` (1.6 m) above them, and not "no climb".
+right behind a post, or the wall a drainpipe is strapped to). 0.1 to 0.95 m both ways and there at the knees and `pipeMinHeight` (1.6 m) above them, and not "no climb".
 So the Office car park's 0.6 and 0.8 m columns, the 0.3 m canopy post and lamp posts are pipes; walls, crates and `noClimb`
 colliders are not. The body orbits the centre at the swept contact distance, so square columns keep their corners clear.
 W climbs at `pipeClimbSpeed` (5 m/s) with both hands (`occupy` 0.15 s refreshed each tick, given back the tick the pull stops), S
@@ -313,6 +313,16 @@ out, a hop, a duck: `probe.lane`, cheapest first) and the body is moved over bef
 (`platformAhead`): it is where the run is going. The run holds its line past a recess instead of being drawn into it, and goes on
 across a doorway up to `wallRunGap` (2.8 m) wide. A duct or a ledge just under the feet is skipped off, not landed on (`skipOff`). Two old faults went with this: an edge met side on was taken for the wall, which
 turned the run into it and stopped it dead, and the capsule slid round every outside corner by itself.
+
+**Ribs** (2026-12-27, for the Office's tower: columns stand 0.2 m proud of its windows). A shoulder that meets the side of a column while skimming a
+wall used to be thrown off the building by the edge, with half its speed gone. `ribRun` looks at the column's own front: in the air with the keys held
+into it, the run starts there and goes round it by its lane; otherwise, on foot too, the body steps out past it (`ribSlip`, up to 0.25 m) and keeps
+its speed. A run that meets one its look ahead missed takes the lane as well (`ribLane`) instead of turning onto it as an inside corner.
+
+**With the strafe key held into a wall** a run starts however far look and keys add up to, as long as the view is turned to the wall by less than 37 degrees
+(`wallRunLookIn`). It used to need the two together under 58, so W + D with the look 15 degrees in did nothing.
+
+**Run stops.** `physics.markRunStop(collider)` marks a screen that ends a wall run: the body drops beside it and does not turn onto it.
 
 **Corners and slopes.** With the strafe key held into the wall a run follows it round an outside corner or an inside one, the view
 after it over `wallCornerTurn`. Without the key it leaves an outside corner straight, and an inside one is climbed. The run goes
@@ -482,7 +492,7 @@ works live in the sandbox.
 | Springboard | `spring`, `springReach`, `springUp`, `springMinSpeed`, `springBelow`, `springAbove`, `springCooldown` |
 | Air assassination | `airAssassinate`. Who: `dropKillMinAbove`, `dropKillMaxDrop`, `dropKillRadius*`, `dropKillLookDown`. Dive: `dropKillSpeed`, `dropKillGravityScale`, `dropKillMaxSpeed`, `dropKillHoming`, `dropKillSteer`, `dropKillMaxTime`. Hit: `dropKillHitDist`, `dropKillHitHeight`, `dropKillImpact*`, `dropKillDamage`, `dropKillBladeForce`, `dropKillSlamForce`, `dropKillShock*`, `dropKillHitStop`. After: `dropKillRecover`, `dropKillEye`. Poses: `ANIM.diveRoll`, `plungeTime`, `driveTime` |
 | Climb start, lips | `climbIntent`, `climbGrace`, `lips`, `lipOutWall`, `lipOutAir`, `lipRise`, `lipAhead`, `lipPull`, `tuckTime` |
-| Wall run lanes | `wallLanes`, `wallLaneAhead`, `wallLaneRate`, `wallRunGap`, `wallRunRise`, `wallRunDive`, `wallRunLook*`, `wallCornerTurn`, `skimKeep`, `wallSoon`, `VIEW.wallSoonRoll` |
+| Wall run lanes | `wallLanes`, `wallLaneAhead`, `wallLaneRate`, `ribSlip`, `wallRunLookIn`, `wallRunGap`, `wallRunRise`, `wallRunDive`, `wallRunLook*`, `wallCornerTurn`, `skimKeep`, `wallSoon`, `VIEW.wallSoonRoll` |
 | Landing roll | `roll`, `rollBefore`, `rollAfter`, `rollTap`, `rollTime`, `rollBoost`, `rollBoostHard`, `rollCap`, `rollCapHard`, `rollSteer`, `rollJumpFrom`. After it: `flowDecel`, `flowTime`. The head: `ANIM.tumble`, `ANIM.tumbleLean` |
 | Perch, spin | `perch`, `perchWidth`, `perchMinDrop`, `perchCatch`, `perchEye`, `perchTime`, `perchLeap`, `perchLeapUp`, `pipeSpinMax`, `pipeSpinBuild`, `pipeSpinFling` |
 | Vault | `vault`, `vaultAuto`, `vaultHold`, `vaultMinSpeed`, `vaultAutoSpeed`, `vaultReach`, `vaultFacing`, `vaultMinRise`, `vaultMaxRise`, `vaultMaxDepth`, `vaultMaxDrop`, `vaultStepDown`. Shortest vault where there is room: `vaultMinTime`. Head path: `vaultEyeOver`, `vaultEyeLand` |
