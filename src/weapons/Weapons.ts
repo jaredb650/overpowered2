@@ -872,8 +872,10 @@ export class Weapons implements WeaponSystem, Guard {
       return planted > 0 ? `RMB DETONATE · ${planted}` : 'TOSS';
     }
     if (this.current === 'gaff') {
-      if (this.harpoon.ropeOut) return this.harpoon.reeling ? 'REELING · RELEASE CUT' : 'HOLD RMB TO REEL';
-      return 'RMB GRAPPLE';
+      const aim = this.ctx.input.labelFor?.('aim') || 'RMB';
+      if (!this.harpoon.ropeOut) return `${aim} GRAPPLE`;
+      const fire = this.ctx.input.labelFor?.('fire') || 'LMB';
+      return `${this.harpoon.reeling ? 'REELING' : aim + ' REEL'} · ${fire} CUT`;
     }
     if (this.current === 'rocket') {
       let label = def.wp ? 'WP'
@@ -1367,6 +1369,9 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.cooking) this.throwGrenade(this.cookLeft, 1);
     this.stopEverything(true);
     this.occupied = seconds;
+    // A climb takes the hands (and cuts the line) before the weapon frame. Feed the empty
+    // Gaff when parkour gives them back, even if the player never presses fire again.
+    if (seconds <= 0 && this.current === 'gaff' && this.held.ammo.mag === 0) this.autoReload = 0;
     if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
   }
 
@@ -1456,26 +1461,15 @@ export class Weapons implements WeaponSystem, Guard {
     this.rigPitch = p.pitch;
   }
 
-  /** Ticks the Gaff harpoon flight (free & tethered), 3D steel rope, and RMB hold-to-reel / release-to-cut handoff. */
   private updateHarpoon(dt: number): void {
     const h = this.harpoon;
     if (!h.active && !h.reloading && h.embeddedCount === 0 && this.current !== 'gaff') return;
     const c = this.ctx;
     const wasRopeOut = h.ropeOut;
-    let reelHeld = false;
-    let cutTapped = false;
     const active = this.current === 'gaff' && c.player.alive !== false && !this.holstered && !this.reloading
       && this.drawLeft <= 0 && this.occupied <= 0;
-    if (active && h.ropeOut) {
-      const aimDown = c.input.isDown('aim');
-      if (!aimDown || c.input.pressed('reload')) {
-        cutTapped = true;
-      } else {
-        reelHeld = true;
-      }
-    } else if (h.ropeOut) {
-      cutTapped = true;
-    }
+    const cutTapped = wasRopeOut && (!active || c.input.pressed('fire') || c.input.pressed('reload'));
+    const reelHeld = active && c.input.isDown('aim');
     const muzzle = this.current === 'gaff' ? this.muzzle(false) : this.muzzleAt;
     h.update(dt, reelHeld, cutTapped, muzzle, c.player.eye, c.player.forward);
     if (this.current === 'gaff') {
@@ -2328,7 +2322,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     s.ammo.mag = Math.max(0, s.ammo.mag - rounds);
     if (s.ammo.mag > 0) return;
-    // Keep the Gaff in hand while its steel tether is out so RMB can reel until released before reloading.
+    // Keep the Gaff in hand until the tether is cut or the player reaches the anchor.
     if (holdReload) return;
     if (s.ammo.reserve > 0) {
       if (!this.shouldHoldBolt(s.def)) this.autoReload = Math.max(TUNING.autoReloadDelay, s.def.cycleTime ?? 0);

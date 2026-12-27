@@ -250,6 +250,8 @@ export class Player implements PlayerSystem {
   private landWeight = 0;
   /** Thrown by something other than the player's legs. Pads are aimed, so air drag must leave them alone. */
   private flung = false;
+  /** A winch landing supplies the forward intent through the climb and its final mantle. */
+  private grappleClimb = false;
   private hasDoubleJump = true;
   /** The jet is lit until jump is let go or the tank runs dry. */
   private jetLit = false;
@@ -1092,6 +1094,10 @@ export class Player implements PlayerSystem {
       if (this.hanging || this.mantling) return;
     }
 
+    const line = this.ctx.weapons?.harpoon?.grapple;
+    // The weapon consumes the cut after movement. Let this tick fly free immediately.
+    const tethered = line && !line.arrived && !this.ctx.input.pressed('fire') && !this.ctx.input.pressed('reload');
+    if (line && (!tethered || !this.ctx.input.isDown('aim'))) line.reeling = false;
     if (this.dashT > 0) this.dashForces();
     else if (this.recoverT > 0) this.recoverForces(h);
     else if (this.climbing || this.clinging) this.onWallForces(h);
@@ -1105,8 +1111,19 @@ export class Player implements PlayerSystem {
     else if (this.boostT > 0) {
       // The boost kick's drive: Kick.ts steers the velocity; the jet holds the body up.
     } else if (this.jetting) this.jetForces(h);
+    else if (tethered) this.v.y -= T.gravity * h;
     else this.airForces(h);
 
+    if (tethered) {
+      const pump = !this.grounded && !this.dashing;
+      if (line.step(h, this.pos, this.v, pump ? this.wishX : 0, pump ? this.wishZ : 0)) {
+        this.flung = true;
+        if (line.reeling || (this.grounded && this.v.y > 0.5)) {
+          this.leaveGround();
+          this.noGroundT = 0.05;
+        }
+      }
+    }
     this.applySoftCap(h);
     this.rideGround(h);
     this.planSlip();
@@ -2832,7 +2849,7 @@ export class Player implements PlayerSystem {
     this.v.z = -n.z * press;
   }
 
-  /** After the move: the wall must still be there at the waist, or there is nothing to climb or hold. */
+  /** After moving, verify that the wall is still in reach. */
   private wallHold(): void {
     if (this.grounded) {
       this.leaveWall();
@@ -2864,6 +2881,7 @@ export class Player implements PlayerSystem {
   private leaveWall(): void {
     if (!this.climbing && !this.clinging) return;
     if (this.climbing) this.arms(0);
+    this.grappleClimb = false;
     this.climbing = this.clinging = false;
     this.climbCarry = 0;
     this.slipLeft = this.slipHoldT = 0;
@@ -2902,8 +2920,9 @@ export class Player implements PlayerSystem {
    *
    * `mode`: 'contact' is a face run into, judged by the keys. 'hang' is a climb in from a hang, which is never a hang
    * again. 'grab' is a face found ahead by `grabAhead`, already reached: the keys are not asked, and `deliberate` hangs.
+   * 'grapple' carries the feet over a clear lip even with no forward key.
    */
-  private tryMantle(n: THREE.Vector3, mode: 'contact' | 'hang' | 'grab' = 'contact', deliberate = false, minTop = -Infinity): boolean {
+  private tryMantle(n: THREE.Vector3, mode: 'contact' | 'hang' | 'grab' | 'grapple' = 'contact', deliberate = false, minTop = -Infinity): boolean {
     if (this.grounded || this.slamming) return false;
     if (mode === 'contact' && this.fwd <= 0) return false;
     const fl = Math.hypot(n.x, n.z);
@@ -2972,7 +2991,7 @@ export class Player implements PlayerSystem {
     // With `mantleCarry` set, the last part of the climb goes in over the lip. Ending beside the ledge leaves the body in
     // the air for six ticks, dropping a centimetre before the step logic bumps it up, and a jump pressed in that time
     // spends the double jump. It is off by default: see the tuning table.
-    const carry = Math.max(0, Math.min(T.mantleCarry, room - 0.05));
+    const carry = Math.max(0, Math.min(mode === 'grapple' ? offset : T.mantleCarry, room - 0.05));
     this.beginMantle(top, fx, fz, carry, T.mantleCarryFrom);
     if (low) {
       // In crouched, and kept crouched until the body is under the header, or it would stand up into it on the sill.
@@ -4562,7 +4581,24 @@ export class Player implements PlayerSystem {
     if (!walkable && n.y > -0.3 && !this.dropAssassinating) {
       // Space held down from before is asking for it as much as a press on the spot is.
       if ((T.vaultAuto || (T.vaultHold && this.jumpHeld)) && this.grounded && this.tryVault(true)) return true;
-      if (this.tryMantle(n)) return true;
+      const line = this.ctx.weapons?.harpoon?.grapple;
+      if (line && !line.arrived) {
+        // A swing brushing a pole or a wall en route must not spend the line. Let the
+        // normal capsule sweep find the destination face before committing either hand.
+        if (!line.reeling || line.vehicle || Math.abs(n.y) > T.wallMaxNormalY
+          || this.tmp.set(this.pos.x, this.pos.y + T.eyeStand, this.pos.z).distanceToSquared(line.anchor) > 1.35 ** 2) return false;
+        line.arrived = true;
+        // Convert zip speed into a controlled top-out instead of carrying 62 m/s over the roof.
+        this.v.clampLength(0, T.runSpeed);
+        if (this.tryMantle(n, 'grapple')) return true;
+        if (!this.grounded && !this.slamming && !this.wallSpent(n, CLIMBED) && this.ctx.physics.climbable(hit.collider)) {
+          this.startClimb(n);
+          this.grappleClimb = true;
+          return true;
+        }
+        return false;
+      }
+      if (this.tryMantle(n, this.grappleClimb ? 'grapple' : 'contact')) return true;
       if (this.tryTuck(n)) return true;
       // On a wall already, the contact only holds the body to it. A ledge in reach was the mantle above.
       if (this.climbing || this.clinging) return false;
@@ -4931,6 +4967,7 @@ export class Player implements PlayerSystem {
     this.dropAssassinating = this.dropArms = this.dropRecover = false;
     this.dropTarget = null;
     this.dropT = 0;
+    this.grappleClimb = false;
     this.climbing = this.clinging = false;
     this.hanging = this.pipeClimbing = this.pipeArms = false;
     this.peekAmount = this.peekWant = this.hangShimmy = this.pipeVy = 0;

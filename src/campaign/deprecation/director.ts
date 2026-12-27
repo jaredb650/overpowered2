@@ -64,10 +64,6 @@ const CLUSTER_DESTROY_FRAC = 0.6;
 /** Maximum concurrent Stage 2 boss drones alive at once to keep downtown combat brisk and capped. */
 const MAX_ACTIVE_BOSS_DRONES = 8;
 
-interface HarpoonProbe {
-  harpoon?: { state?: string };
-}
-
 type HudMode = 'none' | 'elevator' | 'vault' | 'orion';
 
 function buildOrionArena(): OrionArenaConfig {
@@ -266,7 +262,7 @@ export class DeprecationDirector {
   }
 
   private get harpoonState(): string | null {
-    return (this.ctx.weapons as unknown as HarpoonProbe | undefined)?.harpoon?.state ?? null;
+    return this.ctx.weapons?.harpoon?.state ?? null;
   }
 
   // -----------------------------------------------------------------------------------------------

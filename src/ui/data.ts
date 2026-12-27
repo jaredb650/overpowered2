@@ -250,7 +250,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   gaff: {
     name: 'Gaff', key: '0',
     role: `Shoulder-fired harpoon cannon. ${def.gaff.damage} damage, steel tether winch`,
-    note: 'Press 0 again to swap with the Stakegun. Skewers a whole line of enemies to the far wall on one shaft. Hold right click to reel yourself in or pull a skewered target; tap to cut the rope.',
+    note: 'Press 0 again to swap with the Stakegun. Skewers a whole line of enemies to the far wall on one shaft. Tap right click to latch, hold to reel in or pull a target, and release to swing. Steer with movement keys. Left click cuts the cable or fires a free harpoon. Reel all the way in to climb a ledge or hijack a vehicle.',
   },
 };
 
