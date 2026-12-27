@@ -274,8 +274,9 @@ export class LastMen {
       return;
     }
     e.mode = 'point';
-    if (now >= s.rushAt || s.route.done) {
-      s.rushAt = now + 0.55;
+    // A new way only when he has moved off the end of this one, or it is walked: one begun again twice a second never gets past its first step.
+    if (s.route.done || (now >= s.rushAt && s.dest.distanceToSquared(w.player.position) > 9)) {
+      s.rushAt = now + 0.8;
       if (!o.routeTo(s, w.player.position)) {
         e.mode = seen ? 'point' : 'hold';
         if (seen) e.moveTarget.copy(w.player.position);

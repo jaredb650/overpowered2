@@ -351,7 +351,7 @@ export class Nerve {
         e.moveTarget.copy(b.position);
         return;
       }
-      if (walk(e, s, w) || now - j.routed > 0.7) {
+      if (walk(e, s, w) || (now - j.routed > 0.7 && flat(s.dest, b.position) > NERVE.stand + 1.2)) {
         j.routed = now;
         if (!o.routeTo(s, this.beside(to, e.position))) this.end(j, false);
       }

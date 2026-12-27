@@ -290,6 +290,10 @@ export class OutpostSquad implements Squad {
   part: Part | null = null;
   private partFrom = 0;
   private partAt = 0;
+  /** The next room to go through while nobody knows where he is, until when, and what they knew when they started (`Outpost.nextRoom`). */
+  private readonly sweepAt = new THREE.Vector3();
+  private sweepUntil = 0;
+  private sweepFrom = 0;
   /** Pulling back to be followed. */
   feinting = false;
   /** Scratch for a way somebody is thinking of sending it. */
@@ -1727,7 +1731,10 @@ export class OutpostSquad implements Squad {
 
   /** Near `_anchor`, or at it when no cover is to be had: nobody stays where he was just because there is no wall. */
   private moveUp(s: Soldier, urgency: Urgency, delay: number, radius: number): boolean {
-    const spot = s.role === 'shield' ? null : this.seek(s, radius, s.def.near, s.def.far, NaN, false);
+    // Looking for him, a man with a long rifle comes in as close as the rest: the distance he likes to shoot from sent him back the way he
+    // had come, for ever.
+    const near = this.outpost.w.now - this.seenAt > 10 ? Math.min(s.def.near, 5) : s.def.near;
+    const spot = s.role === 'shield' ? null : this.seek(s, radius, near, s.def.far, NaN, false);
     if (spot === s.spot && spot !== null) return false;
     if (spot) this.send(s, spot, urgency, delay);
     else this.outpost.order(s, _anchor, null, urgency, delay);
@@ -1915,6 +1922,9 @@ export class OutpostSquad implements Squad {
       _p.z += (this.trail.z / speed) * LEAD_THE_TRAIL;
       if (!o.w.ctx.world.nav.nearest(_p, 5, _p)) _p.copy(this.threat);
     }
+    // Nothing where he was, and nobody can say where he is now: they go through the rooms about, each squad its own.
+    if (this.sweepUntil > 0 && this.knownAt > this.sweepFrom) this.sweepUntil = 0;
+    if (now < this.sweepUntil) _p.copy(this.sweepAt);
     // From where a man of theirs is standing. The middle of a squad can be inside a wall, or half way between two floors, and a way from
     // there leads nowhere: two men on different storeys looked for a man on a third for ten minutes.
     const guide = this.guide();
@@ -1926,6 +1936,10 @@ export class OutpostSquad implements Squad {
       // A fresh trail ends here. Two people check opposite exits while the rest watch the last contact.
       if (fresh && this.checkedAt < this.seenAt && this.checkExits(now)) return GOING;
       o.lostTheTrail();
+      if (this.knownAt < now - 1 && o.nextRoom(this, this.sweepAt)) {
+        this.sweepFrom = this.knownAt;
+        this.sweepUntil = now + 22;
+      }
       this.stepUntil = now + 1;
       return GOING;
     }

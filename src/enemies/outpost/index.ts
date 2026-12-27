@@ -158,6 +158,10 @@ const OWN_FIRST = 7;
 const CALLED_FOR = 7;
 /** Seconds without any word before a squad with no radio picks up Command's fix anyway, and between two said out loud. */
 const NO_RADIO_LAG = 17;
+/** Seconds before a room is worth going through again. */
+const SWEPT_FOR = 45;
+/** Seconds Command leaves the finding to the drone. */
+const DRONE_FIX_AFTER = 34;
 const FIX_SAID_EVERY = 55;
 
 const _a = new THREE.Vector3();
@@ -750,6 +754,7 @@ export class Outpost {
     this.dropped.clear();
     this.gateUsedAt.clear();
     this.nextFixAt = this.fixSaidAt = 0;
+    this.swept.clear();
     this.impactHeardAt = 0;
     this.lastFakeAt = -Infinity;
     this.selfMissed = this.selves = 0;
@@ -1073,7 +1078,7 @@ export class Outpost {
     this.updateRadio(now);
     if (this.intel.at >= 0) {
       this.intel.refreshFan(now);
-      if ((!this.stealthMode || this.stealth.lockdown) && this.hostile > 0 && now - this.intel.at > this.doctrine.fixAfter) {
+      if ((!this.stealthMode || this.stealth.lockdown) && this.hostile > 0 && now - this.intel.at > this.fixDue()) {
         this.fix(false);
       }
     }
@@ -1760,6 +1765,14 @@ export class Outpost {
     this.radioFrom = null;
   }
 
+  /**
+   * Seconds without word of him before Command steps in. While a radio man can fly his drone (spotter.ts) that is how they find him, and
+   * Command only makes sure that no round stalls; shoot the drone down, or its man, and they are blind for that long.
+   */
+  private fixDue(): number {
+    return this.spotter?.active || this.spotter?.canFind ? Math.max(this.doctrine.fixAfter, DRONE_FIX_AFTER) : this.doctrine.fixAfter;
+  }
+
   /** Command's thermal pass: a rough position, so that nobody can win by hiding. */
   private fix(opening: boolean): void {
     if (this.stealthMode && !this.stealth.lockdown) return;
@@ -1810,10 +1823,38 @@ export class Outpost {
     return null;
   }
 
+  /** Rooms somebody has been through lately, and when. */
+  private readonly swept = new Map<string, number>();
+
+  /** Nobody knows where he is: the nearest room to where he was last seen that no squad has been through in the last while. */
+  nextRoom(q: OutpostSquad, out: THREE.Vector3): boolean {
+    const { graph } = this.platoon;
+    if (!graph.built || this.stealthMode || !q.middle(_a)) return false;
+    const now = this.w.now;
+    let best: string | null = null;
+    let least = Infinity;
+    for (const r of graph.rooms) {
+      if (now - (this.swept.get(r.id) ?? -99) < SWEPT_FOR) continue;
+      const d = r.center.distanceTo(_a) + r.center.distanceTo(q.threat) * 0.7 + Math.abs(r.bounds.min.y + 0.5 - _a.y) * 4;
+      if (d >= least || r.center.distanceTo(_a) < 5) continue;
+      _b.set(r.center.x, r.bounds.min.y + 0.3, r.center.z);
+      if (!this.w.ctx.world.nav.nearest(_b, 6, _b)) continue;
+      least = d;
+      best = r.id;
+      out.copy(_b);
+    }
+    if (best === null) {
+      this.swept.clear();
+      return false;
+    }
+    this.swept.set(best, now);
+    return true;
+  }
+
   /** A squad got where it was going and found nobody. */
   lostTheTrail(): void {
     if (this.stealthMode && !this.stealth.lockdown) return;
-    if (this.w.now - this.intel.at > 3) this.fix(false);
+    if (this.w.now - this.intel.at > (this.spotter?.active || this.spotter?.canFind ? DRONE_FIX_AFTER : 3)) this.fix(false);
   }
 
   noise(at: THREE.Vector3, radius: number): void {
