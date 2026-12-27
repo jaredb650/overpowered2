@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { humanoidRig, type GoreRegion } from '../characters/rig';
 import { DEFAULT_FORCE, type CharacterInstance, type DamageInfo, type DamageType } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import type { EnemyId } from '../core/gameplay';
 import { ENEMIES, LIMB_SIZE } from './data';
 import { Enemy } from './Enemy';
@@ -35,11 +36,14 @@ function hits(e: Enemy, n: number, region: GoreRegion, amount: number, force: nu
   return r!;
 }
 
+// Today's rules, which co-op plays by: in between his legs decide (gore/between.test.ts).
 beforeEach(() => {
+  DevFlags.recovery = 'today';
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  DevFlags.recovery = 'between';
 });
 
 describe('reactions', () => {
