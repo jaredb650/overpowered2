@@ -130,5 +130,14 @@ export default async function (host, { outDir, sleep }) {
   await wait(guest, uid => !window.__op2.ctx.enemies.alive.some(e => e.uid === uid), f.uids[0], 25000).then(() => check(true, 'and sees him end it'), () => check(false, 'and sees him end it'));
   const [h, g] = await Promise.all([host, guest].map(p => p.evaluate(() => window.__heard.filter(l => l[0] === 'lastRadio'))));
   check(h.length === 1 && g.length === 1 && h[0][1] === g[0][1] && h[0][2] === g[0][2], 'his last words are the same on both screens', { h, g });
+  // 5. A dead gunner's gun in another man's hands (variants/index.ts `issue`).
+  f = await field(host, 2, [3, 9]);
+  await seenBy(guest, f.uids);
+  await teleport(guest, [f.at[0], 0.1, f.at[2] + 9], 0);
+  await sleep(600);
+  const armed = await host.evaluate(() => { const o = window.__op2.ctx.enemies.outpost, s = window.__men.find(m => !m.variant) ?? window.__men[0]; o.variants.issue(s); return s.role === 'machinegun' ? s.e.uid : null; });
+  check(armed !== null, 'the host has a man who took up the gun');
+  await wait(guest, uid => window.__op2.ctx.enemies.alive.find(e => e.uid === uid)?.char.props?.some(p => p.object.name === 'troopBelt' && p.object.visible), armed, 15000)
+    .then(() => check(true, 'and the guest sees it in his hands'), () => check(false, 'and the guest sees it in his hands'));
   return out;
 }

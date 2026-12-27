@@ -323,7 +323,7 @@ export class Moments {
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const g = this.loose[i]!;
       // Its own man got back to it, or it has lain there long enough.
-      if (now - g.when > 40 || (!g.taker && o.soldiers.some(s => this.guns!.carries(s) && s.fighting && s.weapon === 'primary' && s.squad === g.squad))) {
+      if (now - g.when > 40 || (!g.taker && o.soldiers.some(s => s.e.alive && this.guns!.carries(s) && s.fighting && s.weapon === 'primary' && s.squad === g.squad))) {
         this.loose.splice(i, 1);
         continue;
       }

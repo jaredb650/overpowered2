@@ -5,6 +5,8 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Both soldier jobs of 2026-12-27 are together on branch `soldiers-together`**: `soldier-ai-2` and `troop-variants` merged, one table of lines, one voice manifest, and riflemen who
+  take up a dead machine gunner's gun. That branch is the one to push; either of the two alone still works. NOT pushed.
 - **Soldier AI 2 (branch `soldier-ai-2`, 2026-12-27): built and tested, NOT merged into `dev` and NOT pushed, not yet played by the owner.** Human soldiers fight from cover and
   remember what failed, squads work in pairs from round 5, men haul up, slap and talk round friends who are losing their nerve, the last few of a wave stand or
   charge instead of hiding, a spotter drone finds you instead of Command, and sixteen tables on the Office can be thrown over. 1,758 new voice clips. `docs/notes/soldier-ai.md`.
@@ -12,9 +14,8 @@ Update this file when the state below changes.
 - **New regular troops, medics, team leads, the Warden (2026-12-27): on branch `troop-variants`, push-ready, NOT pushed.** Fifteen subtypes of the
   four ordinary men, from round 1 to round 8 and all through Overtime; a Combat Medic and a visible team lead in every squad; patches,
   bandages and tied stumps that stay on; the Warden is a shield technician who throws bubbles on his squad and is no longer a medic; an Ultra
-  Heavy Grenadier in a bomb suit. `docs/notes/troop-variants.md`. Not yet played by the owner: every number is a first guess from bots. Branch
-  `soldier-ai-2` works on the same squads and appends to the same `chatter/lines.json` and voice manifest: whichever goes second has to put its rows
-  after the other's and rebuild the manifest (`tools/voice/chatter-breeze.py --manifest`).
+  Heavy Grenadier in a bomb suit. `docs/notes/troop-variants.md`. Not yet played by the owner: every number is a first guess from bots.
+  Merged with `soldier-ai-2` on `soldiers-together`.
 
 - **The Office overhaul (2026-12-26): pushed on the 26th.** The Office has a new look, by night and by day (a golden sun, turned down on
   2026-12-26 because it blinded), new signs, trees, parked cars and rain. Walls, doors, furniture and cars take damage by what they are

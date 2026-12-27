@@ -388,6 +388,44 @@ describe('what they leave and what they fetch', () => {
     expect(f.o.moments.fetchRadio(f.q, V(90, 0, 0), got)).toBe(false);
   });
 
+  it('sends a rifleman for a fallen gunner\'s gun, and nobody for a while if he dies for it', () => {
+    const f = field(4);
+    const g = f.men[0]!;
+    const issued: Soldier[] = [];
+    const floor = V(1, 0, 1);
+    for (const s of f.men) {
+      Object.assign(s, { weapon: 'primary', reloadUntil: 0 });
+      Object.assign(s.e, { id: 'trooper' });
+    }
+    f.o.moments.guns = { carries: s => s === g, letGo: () => floor, issue: s => { issued.push(s); } };
+    Object.assign(f.o, { offTheFloor: vi.fn() });
+    const tick = (seconds: number) => { for (let t = 0; t < seconds; t += 0.5) f.o.moments.update(f.w.now += 0.5); };
+    const dies = (s: Soldier) => {
+      s.e.alive = false;
+      f.q.leave(s);
+      f.o.moments.onDead(s, f.w.now);
+      f.soldiers.splice(f.soldiers.indexOf(s), 1);
+    };
+    const going = () => f.soldiers.find(s => s.errand?.kind === 'gun');
+    g.role = 'machinegun';
+    dies(g);
+    tick(3);
+    const first = going()!;
+    expect(first).toBeTruthy();
+    // Shot on the way.
+    dies(first);
+    tick(6);
+    expect(f.o.moments.stats.gunsLost).toBe(1);
+    expect(going()).toBeUndefined();
+    tick(MOMENTS.gunShun);
+    const next = going()!;
+    expect(next).toBeTruthy();
+    next.e.position.copy(next.errand!.at);
+    for (let t = 0; t < 1.5; t += 0.1) { f.w.now += 0.1; f.o.moments.run(next.e, next, 0.1, () => true); }
+    expect(issued).toEqual([next]);
+    expect(f.o.offTheFloor).toHaveBeenCalledWith(floor);
+  });
+
   const door = (angle: number) => ({ center: V(0, 1.2, 4), normal: V(0, 0, 1), floor: 0, target: angle ? 1 : 0, make: 'wood', leaves: [{ count: 320, whole: true, angle }] });
   const world = (f: ReturnType<typeof field>, d: ReturnType<typeof door>) => {
     const shut = vi.fn((k: typeof d) => { k.target = 0; k.leaves[0]!.angle = 0; });

@@ -283,6 +283,9 @@ function release(m: Soldier): void {
   m.aidStalls = 0;
 }
 
+/** What a dressing does for a man's nerve. */
+const PATCHED_NERVE = 14;
+
 /**
  * What the medic does (`mend`), and how a man on his feet holds still for it (`tended`). A factory, as fireDrill.ts is: the walking
  * is behaviours.ts's own and that file imports this one.
@@ -360,6 +363,9 @@ export function medicBehaviours(step: Step): Behaviour[] {
       const saved = s.injuries.condition === 'mortal';
       o.wounds.mend(s, Math.min(MEDIC.patchedTo, s.e.health / s.e.maxHealth + MEDIC.patched));
       tally.patched++;
+      // Everybody who saw him nearly go feels better for it, and he does whatever it was (outpost/nerve.ts).
+      if (saved) o.nerve.healed(s, m);
+      else o.nerve.steady(s, PATCHED_NERVE, 8);
       if (saved || Math.random() < 0.6) o.comms.say('patchDone', m);
       release(m);
       return;
@@ -367,6 +373,7 @@ export function medicBehaviours(step: Step): Behaviour[] {
     if (Math.random() < MEDIC.heal) {
       o.wounds.mend(s, MEDIC.risen);
       tally.risen++;
+      o.nerve.healed(s, m);
       o.comms.talk.rescue('up', m, s);
       release(m);
       return;

@@ -1,6 +1,6 @@
 # Soldier AI 2: squads that decide together
 
-Built on branch `soldier-ai-2` (2026-12-27) from `docs/proposals/soldier-ai-2.md`, with the owner's answers. What the soldiers did before, and
+Built on branch `soldier-ai-2` (2026-12-27; with the new troop types on `soldiers-together`) from `docs/proposals/soldier-ai-2.md`, with the owner's answers. What the soldiers did before, and
 how it was measured, is in that proposal. The older parts of the squad's mind are in `outpost.md`.
 
 ## The owner's rules for this work
@@ -78,7 +78,7 @@ Fear still comes from what you do. What is new is the way back:
 - **A runaway** is shouted at, and stopped by hand if he passes within 6 m.
 - **The last man of another squad** walks over to the one that takes him in; somebody asks him where the rest are, and calms him.
 - A man helped keeps hold of himself for 14 s: 40% of the fear gets through, and he does not give up in that time.
-- A leader goes round shaken men when it has been quiet for 4.5 s. A man brought back lifts his squad by 22 and everybody near by 13.
+- A leader goes round shaken men when it has been quiet for 4.5 s. A man brought back (by a medic too, `medic.ts`) lifts his squad by 22 and everybody near by 13.
 - **Shoot a man on his knees where others see it** and for 45 s the odds of anybody kneeling to you are 30% of what they were.
 - "Nobody surrenders" and "radio silence" (the Commander's) wear off after two rounds (`Commander.holds`).
 
@@ -116,8 +116,12 @@ a boss or a machine still up.
 
 ## Taking over a belt gun
 
-`moments.ts` has the whole of it (who goes, the way there, the pick-up, "Leave the gun!" when the second man dies on it) behind one hook, `moments.guns`
-(`GunKeeper`). Nothing sets it on this branch: the trooper with the belt gun belongs to `troop-variants`. Never a brute's arm gun.
+A trooper with the belt gun (`machineGunner`, `docs/notes/troop-variants.md`) who dies, goes down or has it shot out of his hands leaves it on the floor. About a second later (round 4
+on) the nearest ordinary rifleman within 13 m goes for it, the leader calling for it: he crouches, takes it, and is the squad's gunner from then on, with half a belt or so. Shoot him on the
+way and "Leave the gun!": nobody tries again for 24 s. If its own man gets back to it first, or the squad has another gunner, it stays where it is. Never a Brute's gun: that is part of his arm.
+
+`moments.ts` has who goes and when; `Variants` (`variants/index.ts`: `carries`, `letGo`, `issue`) has the gun. Only his gun changes, not his looks (`CharacterLibrary.takeUp`). A guest is told by
+bit 32 of `Enemy.variantLook`, beside the subtype's number.
 
 ## Words
 
@@ -147,5 +151,5 @@ MOMENT=slap FORCE=1 WAVE=8 node tools/sheet.mjs --port <yours> --url "/?contract
 ## Not built
 
 - **Walking through a hole you blew in a wall.** The walking map does not change when a wall goes. They see through it, shoot through it and post a man on it.
-- **The shield and the rocket launcher** stay where they fall. Belt guns wait for `troop-variants` (above).
+- **The shield and the rocket launcher** stay where they fall.
 - **Anything of the Commander's** beyond the two that wear off and the posts that end, and new troop types: other jobs.

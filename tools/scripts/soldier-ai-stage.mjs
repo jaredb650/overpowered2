@@ -4,7 +4,7 @@
 //   SCENE=slap node tools/sheet.mjs --port <yours> --url "/?contract=outpost&map=killhouse&autostart=1&dev=1" \
 //     --script tools/scripts/soldier-ai-stage.mjs --frames 16 --every 140 --out tools/out/<you>/slap.png
 //
-// SCENE: slap, shake, knees, stray, charge, stand, radio, refuse, fetch, cap, pair, wall, vault, stack (&map=office), dive, back, body.
+// SCENE: gun (a gunner shot, a rifleman takes his gun: only with the troop variants), slap, shake, knees, stray, charge, stand, radio, refuse, fetch, cap, pair, wall, vault, stack (&map=office), dive, back, body.
 // AT='{"x":-3,"z":25,"px":5,"pz":36}' where the squad and the player stand; DIST the camera's distance; SIDE turns it round them.
 import * as steady from './lib/steady.mjs';
 
@@ -78,6 +78,21 @@ function set({ scene, at, dist, side }) {
       const dead = new V(at.x + 3.2, 0, at.z + 1); nav.nearest(dead, 3, dead);
       window.__go = () => { if (!window.__did) window.__did = o.moments.fetchRadio(q, dead, s => { pair[0] = pair[1] = s; window.__got = s; }); const s = list.find(m => m.errand); if (s) { pair[0] = pair[1] = s; } };
       window.__st.ready = () => list.some(s => s.errand && s.errand.stage === 'do');
+    } else if (scene === 'gun') {
+      freeze(q);
+      const v = o.variants, plain = list.filter(s => !s.variant && s.role === 'rifle');
+      const g = list.find(s => s.variant?.id === 'machineGunner') ?? plain.pop(), by = plain[0];
+      pair = [by, by];
+      window.__go = () => {
+        if (window.__did === 2) return;
+        if (!window.__did) {
+          if (g.variant?.id !== 'machineGunner') { v.enroll(g, 'machineGunner'); if (!v.fit(g, 'machineGunner', 0)) return void v.unmake?.(g); }
+          window.__did = 1; g.e.attacks = []; window.__when = ctx.time.elapsed + 0.7; g.e.position.set(by.e.position.x + 3.4, by.e.position.y, by.e.position.z + 0.6);
+          return;
+        }
+        if (ctx.time.elapsed > window.__when) { window.__did = 2; for (const s of list) { s.state = 'steady'; s.reloadUntil = 0; } o.manager.model.kill(g.e, { amount: 200, type: 'bullet', source: 'smg', point: g.e.center.clone(), dir: new V(0, 0, 1), force: 60 }, 'chest', null); }
+      };
+      window.__st.ready = () => { const s = list.find(m => m.errand?.kind === 'gun'); if (s) { pair[0] = pair[1] = s; } return !!s && s.errand.stage === 'do'; };
     } else if (scene === 'cap') {
       freeze(q);
       window.__go = () => { if (!window.__did) window.__did = o.nerve.gesture(list[0], 'capUp'); };
@@ -243,6 +258,13 @@ export default async function stage(page) {
       await steady.frames(page, 8);
     }
   }
+  if (process.env.HANDS) {
+    out.hands = [];
+    for (let i = 0; i < 8; i++) {
+      out.hands.push(await page.evaluate(() => window.__men.map(s => `${s.variant?.id ?? 'man'}:${s.role}:${s.posture}:${s.e.char.props?.filter(p => (p.bone === 10 || p.bone === 7) && p.object.visible).map(p => p.object.name).join('+')}:${s.e.attacks.map(a => a.name).join(',')}:mag${s.mag}:look${s.e.variantLook}`).join(' | ')));
+      await steady.frames(page, 20);
+    }
+  }
   if (process.env.TRACE) {
     out.trace = [];
     for (let i = 0; i < Number(process.env.TRACE) * 5; i++) {
@@ -258,6 +280,7 @@ export default async function stage(page) {
     for (const off of [0.25, 0.45, 0.65, 0.85, 1.05, 1.2]) res.push(`${off}: threat ${o.cover.clear(p.x + lx * off, p.y + 1.35, p.z + lz * off, m.squad.threat)} chest ${o.cover.clear(p.x + lx * off, p.y + 1.35, p.z + lz * off, o.w.player.chest)}`);
     return [...(globalThis.__pk ?? []), ...res];
   });
+  out.info = await page.evaluate(() => { const o = window.__op2.ctx.enemies.outpost, m = o.moments; return { did: window.__did, loose: m.loose?.map(g => ({ at: g.at.toArray(), when: g.when, taker: !!g.taker, died: g.died })), stats: m.stats, now: window.__op2.ctx.time.elapsed, free: window.__men.map(s => [m.free(s, 1e9), s.variant?.id, s.role, s.weapon, s.e.alive, s.e.pressure, s.squad.directed, s.e.position.toArray().map(v => +v.toFixed(1))]) }; });
   out.men = await page.evaluate(() => window.__men.map(s => `${s.e.id} ${s.posture} ${s.task} ${s.state} ${s.fate}`));
   return out;
 }
