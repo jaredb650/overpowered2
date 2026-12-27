@@ -79,7 +79,8 @@ export class Discipline {
   readonly list = new Map<Soldier, Deserter>();
   /** Garrison men standing steadier, with the rank card they had before. */
   private readonly lifted = new Map<Soldier, { base: RankDef; lifted: RankDef }>();
-  private readonly bumped = new WeakSet<Soldier>();
+  /** Who has had it, by the man he was then: a Soldier is used again for the next recruit, and he has not. */
+  private readonly bumped = new WeakMap<Soldier, number>();
   private readonly cards = new Map<RankDef, RankDef>();
   /** Men who will not break until then (just back, or just watched one shot). */
   private readonly held = new Map<Soldier, number>();
@@ -487,14 +488,14 @@ export class Discipline {
         }
         continue;
       }
-      const ceiling = moraleCeiling(s.baseMorale, dread) + LIFT.ceiling;
+      const ceiling = moraleCeiling(s.baseMorale, o.dreadOn?.(s, now) ?? dread) + LIFT.ceiling;
       if (!entry || s.rankDef !== entry.lifted) {
         const base = s.rankDef;
         const lifted = this.card(base);
         this.lifted.set(s, { base, lifted });
         s.rankDef = lifted;
-        if (!this.bumped.has(s)) {
-          this.bumped.add(s);
+        if (this.bumped.get(s) !== s.e.uid) {
+          this.bumped.set(s, s.e.uid);
           s.morale = Math.min(ceiling, s.morale + LIFT.bump);
         }
       }

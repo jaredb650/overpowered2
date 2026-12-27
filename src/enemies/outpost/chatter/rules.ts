@@ -136,7 +136,7 @@ export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
   // never said in a fight: the probe found every one dropped at the line gap); a grenade coming back.
   'fireWatch', 'fireBeg', 'grenadeBack',
   // Soldier AI 2: said at the moment they are about, or not worth saying.
-  'giveUpStop', 'giveUpTurn', 'giveUpAll', 'snapOut', 'snapReply', 'haulBack', 'shiftFire', 'lastGroup', 'lastCharge', 'lastRadio', 'peelGo', 'peelMove', 'pullBack',
+  'giveUpStop', 'giveUpTurn', 'giveUpAll', 'snapOut', 'snapReply', 'haulBack', 'shiftFire', 'lastGroup', 'lastCharge', 'lastRadio', 'onGrenade', 'gaveLife', 'prisonerShot', 'peelGo', 'peelMove', 'pullBack',
   // Executions (stage D): a victim's cut-off words and a witness reacting right after the kill.
   EXEC_VICTIM, EXEC_WITNESS,
 ]);

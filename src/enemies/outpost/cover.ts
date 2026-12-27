@@ -466,6 +466,26 @@ export class CoverMap {
     return !this.physics.raycastInto(_from, _dir, 0.34, SHELTER, _hit);
   }
 
+  /**
+   * Up against the face of a tall wall that has no end he can use from there (he is behind it, and what he waits for is two rooms away):
+   * where he stands. False when there is no wall within reach that way.
+   */
+  against(spot: CoverSpot, threat: THREE.Vector3, out: THREE.Vector3): boolean {
+    const p = spot.position;
+    _dir.set(threat.x - p.x, 0, threat.z - p.z).normalize();
+    _from.set(p.x, p.y + STAND_Y, p.z);
+    if (!this.physics.raycastInto(_from, _dir, REACH, SHELTER, _hit)) return false;
+    const nl = Math.hypot(_hit.normal.x, _hit.normal.z) || 1;
+    const nx = _hit.normal.x / nl, nz = _hit.normal.z / nl;
+    const gap = Math.max(0, _hit.distance * Math.abs(_dir.x * nx + _dir.z * nz) - WALL_GAP);
+    out.set(p.x - nx * gap, p.y, p.z - nz * gap);
+    for (const h of STEP_HEIGHTS) {
+      _to.set(out.x, out.y + h, out.z);
+      if (gap > 0.02 && !this.clear(p.x, p.y + h, p.z, _to)) return false;
+    }
+    return true;
+  }
+
   /** Recheck movable or destructible cover against the latest known bearing. */
   protectedFrom(spot: CoverSpot, threat: THREE.Vector3): boolean {
     const p = spot.position;

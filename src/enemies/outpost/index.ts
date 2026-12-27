@@ -64,6 +64,7 @@ import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTE
 import { grit, NERVE, Nerve } from './nerve';
 import { LastMen } from './lastMen';
 import { Moments } from './moments';
+import { Scenes } from './scenes';
 import { BadGround } from './plays';
 import { Company } from './company';
 import { FireDrill } from './fireDrill';
@@ -261,6 +262,8 @@ export class Outpost {
   readonly lastMen = new LastMen(this);
   /** What one man does on his own account: ducking your aim, throwing a table over, taking up a dead man's gun (moments.ts). */
   readonly moments = new Moments(this);
+  /** Two men on one corner, the cap on a rifle, a door left open, the blood you leave (scenes.ts). */
+  readonly scenes = new Scenes(this);
   /** Squads that fight as one, up to round 10 (company.ts). */
   readonly company = new Company(this);
   /** Ground men have just died on (plays.ts): the routes go round it. */
@@ -711,6 +714,7 @@ export class Outpost {
     this.nerve.reset();
     this.lastMen.reset();
     this.moments.reset();
+    this.scenes.reset();
     this.company.reset();
     this.badGround.reset();
     this.platoon.reset();
@@ -1111,6 +1115,7 @@ export class Outpost {
       this.nerve.update(now);
       this.lastMen.update(now);
       this.moments.update(now);
+      this.scenes.update(now);
       this.company.update(now);
     }
     if (now >= this.crossfireAt) this.spreadSectors(now);
@@ -1880,6 +1885,7 @@ export class Outpost {
   private onFired(weapon: WeaponId, origin: THREE.Vector3, suppressedFlag?: boolean): void {
     if (this.overtimeActive) this.platoon.onPlayerFired(weapon);
     else this.company.onFired(weapon);
+    if (!this.guest()) this.scenes.onFired();
     if (this.w.now < this.shotHeardAt) return;
     this.shotHeardAt = this.w.now + NOISE_TICK;
     const suppressed = suppressedFlag !== undefined ? suppressedFlag : isWeaponSuppressed(weapon, this.w.ctx.weapons?.fitted);
@@ -2434,6 +2440,7 @@ export class Outpost {
     // His own side's rounds and grenades are not an execution, whoever he was held in front of.
     if (s.surrendered && !(source in ROLE_OF) && source !== 'frag' && !GIFT_SOURCES.test(source)) {
       this.captives.executed++;
+      if (!this.guest()) this.scenes.onSurrenderedKilled(s.e);
       w.ctx.events.emit('enemy:executed', { kill: k });
     } else if (!s.surrendered && !silentStealthTakedown) {
       s.squad.onLoss(k, s.wasLeader);

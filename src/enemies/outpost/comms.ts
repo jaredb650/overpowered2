@@ -52,7 +52,7 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   // Soldier AI 2.
   snapOut: 3, giveUpStop: 3, giveUpStay: 4, haulBack: 5, strayAsk: 10, rally: 10, healedCheer: 14, lastCharge: 2.8, badGround: 10, holdHere: 16, pullBack: 5, peelGo: 0.9, peelMove: 0.9,
   shiftFire: 6, heEmpty: 9, needHelp: 9, helpHere: 9, waitHimOut: 5, baitRun: 8, bloodTrail: 24, aimedAt: 13, aimedMate: 9, gunUp: 8, tableOver: 6, friendFound: 14,
-  elitePush: 14, deserterSeen: 9, deserterAfter: 9, droneUp: 9, droneFound: 9, droneLost: 12, droneDown: 6,
+  elitePush: 14, capBait: 20, doorWas: 14, prisonerShot: 2.5, gaveLife: 6, deserterSeen: 9, deserterAfter: 9, droneUp: 9, droneFound: 9, droneLost: 12, droneDown: 6,
   // Executions (stage D): at most one witness reaction every 20 s.
   [EXEC_WITNESS]: 20,
 };

@@ -305,8 +305,8 @@ describe('8. jokes are for men who are Fine', () => {
     // or watching a man burn is not joking ("They should not be excited to get incinerated to death").
     // And 14 from Overtime's script (tools/voice/overtime-rows.py): under the General, at a death, or about the next round, he is not
     // joking ("...Right. No more jokes on the net. I mean it."). Plus 1 execution witness reaction (`execWitness`).
-    // And 29 from Soldier AI 2 (tools/voice/ai2-rows.py): hauling a friend up, giving up, a last stand, a last call. He is not joking.
-    expect(straight).toHaveLength(78);
+    // And 31 from Soldier AI 2 (tools/voice/ai2-rows.py): hauling a friend up, giving up, a last stand, a last call. He is not joking.
+    expect(straight).toHaveLength(80);
   });
 
   it('"Sorry. Mostly sorry." and "Does the turret take requests?" are not said hurt; the plain answers still are', () => {

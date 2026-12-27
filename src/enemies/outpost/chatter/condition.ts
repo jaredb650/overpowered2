@@ -49,7 +49,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   panic: ['panic', 'flee', 'surrender', 'refused', 'waitUp', 'keepUp', 'refuseBack', 'steadyReply', 'fireBeg', 'fireRefuse', 'throwAngry',
     // Soldier AI 2: a man who has lost it, or is only just getting it back.
     'snapReply', 'snapFail', 'giveUpTurn', 'giveUpStay', 'turnBack', 'strayTell', 'refuseGo', 'refuseGoes', 'baitRun', 'pullBack', 'peelGo', 'peelMove', 'needHelp', 'giveUpAllReply'],
-  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck', 'friendFound', 'deserterSeen', 'deserterAfter', 'otTroopDown', 'otTroopDownAnswer', 'otTroopBurst', 'otPlatoonLeaderDown', EXEC_WITNESS],
+  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck', 'friendFound', 'deserterSeen', 'deserterAfter', 'prisonerShot', 'gaveLife', 'otTroopDown', 'otTroopDownAnswer', 'otTroopBurst', 'otPlatoonLeaderDown', EXEC_WITNESS],
   hands: ['reloading', 'covering', 'rocketOut', 'set', 'dry', 'backUp', 'spareMag'],
   /** The call for a grenade leaving his hand: whoever really throws one says so, dazed or shaken too (outpost/weapons.ts). */
   throw: ['frag'],
@@ -80,7 +80,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'otHabitCall', 'otFlamerOwn', 'otFlamerSquad', 'otMoraleSquad', 'otOpticCall', 'otOpticSquad',
     'otLinkedCall', 'otLinkedSquad', 'otGunTeamCall', 'otGunTeamSquad', 'otFrameBoss', 'otLiaisonCall', 'otMachineCall',
   ],
-  warn: ['ordnance', 'rescueBait', 'hazardWarn', 'grenadeBack', 'otStrikeWarn', 'otTankDropCall'],
+  warn: ['onGrenade', 'ordnance', 'rescueBait', 'hazardWarn', 'grenadeBack', 'otStrikeWarn', 'otTankDropCall'],
   /** The rescuer's own words, and what a man said to his rescuer. */
   aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo', 'pressure', 'dazedReply'],
   patient: ['rescueReply', 'dragYelp', 'dontLie', 'propReply'],

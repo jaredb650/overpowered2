@@ -87,6 +87,8 @@ const LIE_COLOR = '#ffc14a';
 /** Seconds what he said stays on the map. */
 const REVEAL_SECONDS = 9;
 const MAX_MARKS = 4;
+/** Shooting one on his knees is noticed too: what is left of the odds that the next man kneels, for a while (scenes.ts `noMercy`). */
+const AFTER_MURDER = 0.3;
 /** Letting one go is noticed. Each man freed moves the odds for the next, up to this. */
 const MERCY_STEP = 0.06;
 const MERCY_MAX = 0.24;
@@ -167,7 +169,7 @@ export class Prisoners {
 
   /** The odds he takes it, once he has seen enough. */
   private willingness(s: Soldier): number {
-    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1) + fireGives(s.fireLevel));
+    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1) + fireGives(s.fireLevel)) * (this.o.scenes?.merciless ? AFTER_MURDER : 1);
   }
 
   /** A man takes stock. Runs on the morale tick. */

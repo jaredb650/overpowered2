@@ -14,6 +14,7 @@ import { fireBehaviours } from './fireDrill';
 import { nerveBehaviours } from './nerve';
 import { lastBehaviours } from './lastMen';
 import { momentBehaviours } from './moments';
+import { overHim } from './scenes';
 import type { Enemy } from '../Enemy';
 import { SIDEARM_MAG, WoundTuning } from '../wounds/rules';
 import type { HumanoidAnimator, CarryPose } from '../../characters/animation/HumanoidAnimator';
@@ -190,8 +191,11 @@ function standAtWall(e: Enemy, w: AiWorld, s: Soldier): boolean {
   if (!spot || !o || s.role === 'shield' || s.elite || terrified(s) || !o.cover.tallFrom(spot, s.aim)) return false;
   const first = s.fireSide || (o.cover.read(spot, s.aim, _reading).side || (spot.leanLeft ? -1 : 1));
   const side = o.cover.corner(spot, s.aim, first, _wait, _edge) ? first : o.cover.corner(spot, s.aim, -first, _wait, _edge) ? -first : 0;
-  if (side === 0 || wouldEnterPlayerRoom(e, w, s, _wait.x, _wait.y, _wait.z, 0.9)) return false;
-  s.wallSide = side < 0 ? -1 : 1;
+  // Behind it, and nowhere near an end of it he could fire round: he stands against it all the same. Nobody squats at the foot of a wall.
+  if (side === 0 && !o.cover.against(spot, s.aim, _wait)) return false;
+  if (wouldEnterPlayerRoom(e, w, s, _wait.x, _wait.y, _wait.z, 0.9)) return false;
+  s.wallSide = (side || first) < 0 ? -1 : 1;
+  if (side !== 0) overHim(s, _wait, _edge, false);
   e.moveTarget.copy(_wait);
   return true;
 }
@@ -258,9 +262,14 @@ function peek(e: Enemy, w: AiWorld, s: Soldier): void {
   if (s.fireSide !== 0 && s.role !== 'shield' && !s.elite && o.cover.tallFrom(spot, s.aim) && o.cover.corner(spot, s.aim, s.fireSide, _wait, _edge)) {
     s.wallSide = s.fireSide < 0 ? -1 : 1;
     const mate = s.corner2;
-    s.wallLow = mate?.fighting && mate.corner2 === s && mate.wallSide === s.wallSide ? !mate.wallLow : !s.def.base && chance(0.34);
+    const two = !!mate?.fighting && mate.corner2 === s && mate.wallSide === s.wallSide;
+    s.wallLow = two ? !s.cornerBack : !s.def.base && chance(0.34);
+    if (two && !s.blind) {
+      overHim(s, _wait, _edge, true);
+      // They come out together.
+      if (mate.stage === 'hide' && mate.task === 'hold' && !mate.reloadUntil && mate.e.pressure < mate.rankDef.pinnedAt) mate.nextPeekAt = Math.min(mate.nextPeekAt, w.now + 0.12);
+    }
     s.firePoint.copy(s.blind ? _wait : _edge);
-    if (mate?.fighting && mate.corner2 === s && !s.wallLow) s.firePoint.lerp(_wait, 0.55);
   } else s.wallSide = 0;
   const fp = s.firePoint;
   const stayAtSpot = (s.blind && s.wallSide === 0) || wouldEnterPlayerRoom(e, w, s, fp.x, fp.y, fp.z, 0.85);
@@ -438,7 +447,7 @@ const hold: Behaviour = {
     if (s.reloadUntil > 0) return;
     // A hand signal, a nod, a word with somebody: not with rounds coming in.
     if (s.gesture) {
-      if (now >= s.gestureUntil || s.hasOrder || e.pressure > 0.45 || now - s.hitAt < 0.5) {
+      if (now >= s.gestureUntil || (s.hasOrder && now >= s.orderAt) || e.pressure > 0.45 || now - s.hitAt < 0.5) {
         s.gesture = null;
         if (s.stage === 'hide' && s.spot) pose(e, hiding(s));
         else pose(e, 'ready');
@@ -480,6 +489,12 @@ const hold: Behaviour = {
             s.exposed = false;
           }
         }
+      }
+      // On the wall by a door with the rest of them, a hand on the man in front.
+      const stacked = s.sees ? null : q.stackStance(s, s.aim);
+      if (stacked) {
+        s.exposed = false;
+        return void pose(e, stacked);
       }
       openStance(e, s, now);
       return;

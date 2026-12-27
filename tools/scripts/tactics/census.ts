@@ -186,7 +186,7 @@ export async function census(argv: string[]): Promise<void> {
   r.metrics = res.metrics;
   r.coverSpots = o.cover.spots.length;
   // Soldier AI 2 (absent on an older build): what men did for each other, how waves ended, what a man did on his own account.
-  r.ai2 = { nerve: o.nerve && { ...o.nerve.stats }, last: o.lastMen && { ...o.lastMen.stats }, moments: o.moments && { ...o.moments.stats }, company: o.company && { ...o.company.stats } };
+  r.ai2 = { nerve: o.nerve && { ...o.nerve.stats }, last: o.lastMen && { ...o.lastMen.stats }, moments: o.moments && { ...o.moments.stats }, company: o.company && { ...o.company.stats }, scenes: o.scenes && { ...o.scenes.stats }, frags: (o as unknown as { grenadeResponse?: { stats?: object } }).grenadeResponse?.stats };
   // Who was left standing about, and at what, every minute: a fight that has stopped shows here first.
   r.minutes = minutes;
   r.tails = tails;

@@ -107,7 +107,7 @@ export type CommsKind =
   | 'badGround' | 'holdHere' | 'pullBack' | 'peelGo' | 'peelMove' | 'shiftFire' | 'heEmpty' | 'needHelp' | 'helpComing' | 'helpHere'
   | 'refuseGo' | 'refuseShove' | 'refuseGoes' | 'waitHimOut' | 'baitRun' | 'bloodTrail'
   // One man and his mate (outpost/moments.ts).
-  | 'aimedAt' | 'aimedMate' | 'gunUp' | 'gunGot' | 'gunLeave' | 'tableOver' | 'propUp' | 'propReply' | 'capBait' | 'friendFound' | 'doorWas'
+  | 'aimedAt' | 'aimedMate' | 'gunUp' | 'gunGot' | 'gunLeave' | 'tableOver' | 'propUp' | 'propReply' | 'capBait' | 'friendFound' | 'doorWas' | 'prisonerShot' | 'onGrenade' | 'gaveLife'
   // Regulars with Elites behind them.
   | 'elitePush' | 'deserterSeen' | 'deserterAfter'
   // The spotter drone the radio man flies (outpost/spotter.ts).

@@ -2263,7 +2263,27 @@ export interface FlipTables {
   flip(table: FlipTable, from: THREE.Vector3): boolean;
 }
 
+/** A door with leaves that swing, are kicked in and shot through (world/map/office/doors.ts), as far as anybody else needs to know it. */
+export interface SwingDoor {
+  readonly center: THREE.Vector3;
+  /** Across the opening, flat. */
+  readonly normal: THREE.Vector3;
+  readonly floor: number;
+  /** 0 shut, 1 or -1 open that way, 2 swinging loose. */
+  readonly target: number;
+  readonly make: string;
+  /** What is left of each leaf, and how far it stands open in radians. */
+  readonly leaves: readonly { readonly count: number; readonly whole: boolean; readonly angle: number }[];
+}
+export interface SwingDoors {
+  readonly doors: readonly SwingDoor[];
+  /** Somebody puts his shoulder to it. Host. */
+  force(door: SwingDoor, from: THREE.Vector3): void;
+}
+
 export interface WorldObjects {
+  /** The doors of a map whose doors open (the Office). */
+  readonly doors?: SwingDoors;
   /** Tables men can throw over (world/flipTables.ts), on a map that has them. */
   readonly tables?: FlipTables;
   /** A solid world collider that can move or disappear during play. */

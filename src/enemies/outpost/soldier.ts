@@ -121,6 +121,8 @@ export class Soldier {
   wallLow = false;
   /** The man he shares a corner with, him over or under. */
   corner2: Soldier | null = null;
+  /** Of the two, the one who came: he waits further back along the wall and fires over the other (scenes.ts). */
+  cornerBack = false;
   /** Something he has gone to fetch or do (moments.ts). */
   errand: Errand | null = null;
 
@@ -350,6 +352,7 @@ export class Soldier {
     this.wallSide = 0;
     this.wallLow = false;
     this.corner2 = null;
+    this.cornerBack = false;
     this.errand = null;
     this.attention.clear();
     this.sensedAt = -99;

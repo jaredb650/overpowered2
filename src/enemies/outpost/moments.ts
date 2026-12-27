@@ -58,6 +58,9 @@ export interface GunKeeper {
   issue(s: Soldier, from: Soldier | null): void;
 }
 
+/** He still has his nerve, and has seen what happened to the last one who went in. */
+const NOT_KEEN = 74;
+
 interface Fallen { at: THREE.Vector3; when: number; squad: OutpostSquad; name: number; nick: number; seen: boolean }
 interface LooseGun { at: THREE.Vector3; when: number; squad: OutpostSquad; taker: Soldier | null; takerUid: number; died: number; mesh: THREE.Object3D | null }
 
@@ -335,33 +338,49 @@ export class Moments {
   // "I'm not going in there."
   // -------------------------------------------------------------------------------------------
 
+  /** His nerve is going, or he has it and has just seen what happened to the last man who went in. Veterans go. */
+  private reluctant(q: OutpostSquad, s: Soldier): boolean {
+    if (s.state === 'shaken') return true;
+    if (s.state !== 'steady' || q.lossesLately === 0 || s.rank === 'veteran' || s.rank === 'elite') return false;
+    return s.morale < NOT_KEEN || chance(0.25);
+  }
+
   /** The leader has just ordered them in. A shaken man may say no, and be shown that it was not a question. True when it is played. */
   refuse(q: OutpostSquad, now: number): boolean {
     const lead = q.leader;
     if (!lead?.fighting || lead.state === 'panicked' || this.o.nerve.busy(lead)) return false;
     for (const s of q.members) {
-      if (s === lead || !s.fighting || s.state !== 'shaken' || s.errand || this.o.nerve.busy(s) || s.e.position.distanceToSquared(lead.e.position) > 49 || !chance(0.3)) continue;
-      if (this.o.comms.say('refuseGo', s, null, { noQueue: true }) < 0) return false;
-      this.stats.refusals++;
-      this.o.nerve.gesture(s, 'refuse', now);
-      s.orderLockUntil = now + 2.6;
+      if (s === lead || !s.fighting || !this.reluctant(q, s) || s.errand || this.o.nerve.busy(s) || s.e.position.distanceToSquared(lead.e.position) > 49 || !chance(0.3)) continue;
+      // He stays where he is while the others get ready, and says so once the leader has finished.
+      s.cancelOrder();
+      s.orderLockUntil = now + 4.6;
       s.orderPriority = 1;
       const uid = s.e.uid;
-      const close = s.e.position.distanceToSquared(lead.e.position) < 9;
-      this.o.comms.after(1.3, () => {
-        if (s.e.uid !== uid || !s.fighting || !lead.fighting) return;
-        this.o.comms.say('refuseShove', lead, null, { noQueue: true });
-        if (close) {
-          this.o.nerve.gesture(lead, 'shove');
-          this.o.nerve.gesture(s, 'shoved', this.o.w.now, 0.05);
-        } else this.o.nerve.gesture(lead, 'handGo');
-      });
-      this.o.comms.after(2.7, () => {
-        if (s.e.uid !== uid || !s.fighting) return;
+      const here = (): boolean => s.e.uid === uid && s.fighting && s.e.alive && !this.o.nerve.busy(s);
+      const go = (): void => {
         s.orderLockUntil = 0;
         s.rushAt = 0;
-        this.o.nerve.steady(s, 8, 5);
-        this.o.comms.say('refuseGoes', s, null, { noQueue: true });
+      };
+      const { comms, nerve } = this.o;
+      comms.after(1.5, () => {
+        if (!here()) return;
+        if (comms.say('refuseGo', s, null, { force: true }) < 0) return go();
+        this.stats.refusals++;
+        nerve.gesture(s, 'refuse');
+        comms.after(1.4, () => {
+          if (!here() || !lead.fighting) return go();
+          comms.say('refuseShove', lead, null, { force: true });
+          if (s.e.position.distanceToSquared(lead.e.position) < 9) {
+            nerve.gesture(lead, 'shove');
+            nerve.gesture(s, 'shoved', this.o.w.now, 0.05);
+          } else nerve.gesture(lead, 'handGo');
+          comms.after(1.4, () => {
+            if (!here()) return;
+            go();
+            nerve.steady(s, 8, 5);
+            comms.say('refuseGoes', s, null, { noQueue: true });
+          });
+        });
       });
       return true;
     }

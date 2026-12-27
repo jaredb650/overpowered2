@@ -267,6 +267,10 @@ export class OutpostSquad implements Squad {
   readonly book = new PlayBook();
   /** Men lost in this fight, when the last was, and whether that was the moment to go. */
   private fightLosses = 0;
+  /** Men it has lost in this fight. */
+  get lossesLately(): number {
+    return this.outpost.w.now - this.lossAt < SAME_FIGHT ? this.fightLosses : 0;
+  }
   private lossAt = -99;
   private pullOut = false;
   /** Who still has to break contact, nearest the threat first. */
@@ -318,6 +322,10 @@ export class OutpostSquad implements Squad {
   private drillAt = 0;
   private stepUntil = 0;
   private stage = 0;
+  /** When two of them may next share a corner (scenes.ts). */
+  pairAt = 0;
+  /** A man of theirs is at the shut door they are stacked on, until then. */
+  private bargeUntil = -1;
   private openUntil = 0;
   private pinnedUntil = 0;
   private safe = false;
@@ -2474,6 +2482,13 @@ export class OutpostSquad implements Squad {
         ? (closestDoorDist <= 7.5 ? 1 : Math.min(2, this.fighters()))
         : Math.min(3, this.fighters());
       if (ready < needReady && now < this.stepUntil) return GOING;
+      // A door that is shut is opened first, by a man who runs at it.
+      if (now < this.bargeUntil) return GOING;
+      if (this.bargeUntil < this.drillAt && ready > 0 && o.scenes?.barge(this, door, this.doorInto)) {
+        this.bargeUntil = now + 1.7;
+        this.stepUntil = Math.max(this.stepUntil, now + 2.2);
+        return GOING;
+      }
       // Trained men do not go through a door with nothing going through it first.
       if (!o.overtimeActive && knows(this, 'prep') && !this.hasAnyGrenade()) {
         this.stackReadyAt = now + STACK_COOLDOWN;
@@ -2591,6 +2606,32 @@ export class OutpostSquad implements Squad {
     s.throwKind = kind;
     s.throwAt.set(door.x + door.dx * this.doorInto * 4, s.e.position.y + 0.3, door.z + door.dz * this.doorInto * 4);
     return true;
+  }
+
+  /**
+   * How he stands while the squad waits by the door: the first man on either side with his gun up at it, the ones behind with a hand on
+   * the man in front. `aim` is set to what he faces. Null when they are not waiting by one.
+   */
+  stackStance(s: Soldier, aim: THREE.Vector3): 'ready' | 'stackUp' | null {
+    const { door } = this;
+    if (this.drill !== 'breach' || !door || this.stage > 1 || s.role === 'shield') return null;
+    const p = s.e.position;
+    const mine = Math.hypot(p.x - door.x, p.z - door.z);
+    if (mine > 6.5) return null;
+    aim.set(door.x, p.y + 1.3, door.z);
+    let ahead: Soldier | null = null;
+    let least = 1.9;
+    for (const m of this.members) {
+      if (m === s || !m.fighting || m.task !== 'hold') continue;
+      const q = m.e.position;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d >= least || Math.hypot(q.x - door.x, q.z - door.z) > mine - 0.35) continue;
+      least = d;
+      ahead = m;
+    }
+    if (!ahead) return 'ready';
+    aim.set(ahead.e.position.x, p.y + 1.3, ahead.e.position.z);
+    return 'stackUp';
   }
 
   /** Its rounds are going onto the threat right now, so that another squad can use them. */
@@ -3010,15 +3051,19 @@ export class OutpostSquad implements Squad {
         s.nextPeekAt = now;
       }
       s.cancelOrder();
+      // On his way past, a hand on the shoulder of the man who goes after him.
+      const mate = peel && !this.feinting ? this.peelers.find(m => m.fighting && m.task === 'hold' && m.e.position.distanceToSquared(s.e.position) < 9) : undefined;
+      const tap = mate !== undefined && !s.sees && (o.nerve?.gesture(s, 'tapOut', now) ?? false);
+      if (tap) s.attention.attend('voice', mate.e.center, now);
+      const wait = tap ? 0.4 : 0;
       // A man on his way to a casualty turns round; one with his hands on him already brings him along as best he can.
       const urgent = s.patient && s.aidStage === 'reach' ? 2 : 1;
-      if (spot) this.send(s, spot, 2, 0, urgent, 6);
-      else o.order(s, this.rally, null, 2, 0, urgent, 6);
+      if (spot) this.send(s, spot, 2, wait, urgent, 6);
+      else o.order(s, this.rally, null, 2, wait, urgent, 6);
       this.peelAt = now + (peel ? PEEL_GAP : ROUT_GAP);
       const next = this.peelers[0];
       if (peel && next && next.fighting) {
         o.comms.say(this.peelers.length % 2 ? 'peelGo' : 'peelMove', this.peelers.length % 2 ? next : s, null, { noQueue: true });
-        // On his way past, a hand on the shoulder of the man who goes after him.
         if (s.e.position.distanceToSquared(next.e.position) < 9) next.attention.attend('voice', s.e.center, now);
       }
       for (const m of this.peelers) {
