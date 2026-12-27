@@ -64,11 +64,24 @@ function trunnion(m: Mesher, collar: Finish): void {
   m.at([0, BORE, REC_FRONT - 0.014], null, () => m.cyl(0.0218, 0.011, 24));
 }
 
-/** The upper's end drawn in to the stock's neck. `ring(k)` is the outline at `k` = 0 (full) to 1 (the neck). */
-function rearCap(m: Mesher, body: Finish, ring: (k: number) => V2[]): void {
+/**
+ * A conversion's end cap: the receiver's own outline `full` drawn down in one curve to the neck every stock starts from, a rounded
+ * upright just proud of it. The underside comes down first, inside the trigger housing, so what shows behind it is a closed collar.
+ */
+function rearCap(m: Mesher, body: Finish, full: readonly V2[]): void {
   m.use(body);
-  const at = (k: number, z: number): V3[] => ring(k).map(([x, y]): V3 => [x, y, z]);
-  m.loft([at(0, REC_REAR - 0.004), at(0.04, REC_REAR + 0.006), at(0.24, REC_REAR + 0.016), at(0.66, REC_REAR + 0.027), at(1, REC_REAR + 0.035)], { capStart: true, capEnd: true });
+  const lo = Math.min(...full.map(p => p[1]));
+  const hi = Math.max(...full.map(p => p[1]));
+  const ring = (k: number, z: number): V3[] => full.map(([x, y]): V3 => {
+    const h = (y - lo) / (hi - lo);
+    const half = 0.0193 * (0.70 + 0.30 * (1 - Math.abs(2 * h - 1) ** 6));
+    const ky = Math.max(k, (1 - h) ** 0.5 * Math.min(1, k * 5));
+    return [x + (Math.sign(x) * half - x) * ky, y + (-0.0034 + 0.0668 * h - y) * ky, z];
+  });
+  m.loft([ring(0, REC_REAR - 0.004), ...Array.from({ length: 12 }, (_, i) => {
+    const t = i / 11;
+    return ring(t * t * (3 - 2 * t), REC_REAR + 0.002 + 0.030 * t);
+  }), ring(1, REC_REAR + 0.036)], { capStart: true, capEnd: true });
 }
 
 const pin = (m: Mesher, x: number, y: number, z: number, r: number, f: Finish = STEEL_BRIGHT): void => {
@@ -101,7 +114,7 @@ export function receiver9(m: Mesher): void {
     upper(m, GUNMETAL, right, 40, 0.0009);
     const full = whole(right);
     m.part('cap9', [0, 0, 0], () => {
-      rearCap(m, GUNMETAL_DARK, k => full.map(([x, y]): V2 => [x * (1 - 0.13 * k), y > 0.046 ? y - (y - 0.046) * 0.46 * k : y - (0.046 - y) * 0.50 * k]));
+      rearCap(m, GUNMETAL_DARK, full);
       m.mirror(() => pin(m, 0.0196, 0.0230, REC_REAR + 0.014, 0.0030));
     });
 
@@ -168,7 +181,7 @@ export function receiver556(m: Mesher): void {
     const right = outline.filter(p => p[0] > 0).sort((a, b) => a[1] - b[1] || b[0] - a[0]);
     upper(m, POLY_BODY, right, 45, 0.0012);
     const full = whole(right);
-    m.part('cap556', [0, 0, 0], () => rearCap(m, POLY_BODY, k => full.map(([x, y]): V2 => [x * (1 - 0.19 * k), y > 0.048 ? y - (y - 0.048) * 0.5 * k : y - 0.022 * k * (1 - (y - 0.020) / 0.028)])));
+    m.part('cap556', [0, 0, 0], () => rearCap(m, POLY_BODY, full));
     trunnion(m, POLY_DARK);
 
     // Raised panels: the whole left flank, and the right one either side of the port; three shallow ribs along each.

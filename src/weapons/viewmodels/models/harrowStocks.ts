@@ -1,6 +1,6 @@
 /**
- * The Harrow's stocks that bring their own end cap: the polymer stock (`harrowPoly`) and the skeleton stock (`harrowSkeleton`).
- * On a gun of this family the stock IS the back of the receiver: a cap slides up over the rear of it and two pins go through. So
+ * The Harrow's fixed stocks: the walnut one it comes with (`stockStd`), which stands behind the receiver's own end cap, and the two
+ * that bring a cap of their own, the polymer stock (`harrowPoly`) and the skeleton stock (`harrowSkeleton`). On a gun of this family the stock IS the back of the receiver: a cap slides up over the rear of it and two pins go through. So
  * each draws the cap as part of itself, a sleeve over the receiver's end, and the receiver's own (`cap762`, `cap9`, `cap556`)
  * comes off (`dressHarrow`, harrow.ts). The sleeve goes over all three receivers.
  */
@@ -205,4 +205,68 @@ export function skeletonStock(m: Mesher): void {
     const u = (y + 0.0150) / 0.0610;
     m.at([0, y, 0.4068 + 0.0028 * Math.min(1, u * u)], null, () => m.box(0.0264, 0.0012, 0.0016, 0.0002));
   }
+}
+
+/** The walnut stock's side view: `[z, top, bottom, half width]`, front to butt. It starts inside the end caps, whichever is on. */
+const WOOD: readonly (readonly [z: number, top: number, bottom: number, half: number])[] = [
+  [0.1440, 0.0600, -0.0020, 0.0180], [0.1580, 0.0616, -0.0022, 0.0181], [0.1720, 0.0608, -0.0026, 0.0176], [0.1980, 0.0592, -0.0052, 0.0172], [0.2300, 0.0573, -0.0140, 0.0178],
+  [0.2700, 0.0551, -0.0310, 0.0190], [0.3150, 0.0528, -0.0510, 0.0200], [0.3550, 0.0508, -0.0665, 0.0205], [0.3920, 0.0490, -0.0770, 0.0206],
+];
+/** The butt's rake, z gained per y up. */
+const WOOD_RAKE = 0.05;
+/** The walnut stock's outline at `t` (0 the neck, 1 the butt), `out` metres proud of the wood and `back` metres further on. */
+function woodRing(t: number, out = 0, back = 0): V3[] {
+  const f = Math.min(WOOD.length - 1.000001, t * (WOOD.length - 1));
+  const i = Math.floor(f);
+  const u = f - i;
+  const get = (k: number): number => {
+    const at = (j: number): number => WOOD[Math.min(WOOD.length - 1, Math.max(0, j))]![k]!;
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    return 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u);
+  };
+  const mid = (get(1) + get(2)) / 2;
+  const tall = (get(1) - get(2)) / 2 + out;
+  return Array.from({ length: 36 }, (_, n): V3 => {
+    const a = n / 36 * Math.PI * 2;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const up = Math.sign(s) * Math.abs(s) ** 0.72;
+    // A little slimmer at the comb, where the cheek lies, than at the belly.
+    const x = Math.sign(c) * Math.abs(c) ** 0.62 * (get(3) + out) * (1 - 0.10 * Math.max(0, up));
+    return [x, mid + tall * up, get(0) + back + WOOD_RAKE * t ** 3 * tall * up];
+  });
+}
+
+/**
+ * The stock the rifle comes with: one piece of walnut (or the Furniture slot's polymer), no metal round it (owner, 2026-12-27: the
+ * steel frame it had read as half a folding stock). A classic rifle's profile, unlike the polymer stock's: a high comb in line
+ * with the end cap that falls gently to the heel, a slim wrist, a belly that sweeps down to a deep toe, rounded all over.
+ */
+export function walnutStock(m: Mesher, wood: Finish): void {
+  m.use(wood);
+  m.loft(Array.from({ length: 37 }, (_, i) => woodRing(i / 36)), { capStart: true, capEnd: true });
+}
+
+/** Its metal: a thin grooved butt plate with two screws, and a sling loop under the toe. */
+export function walnutStockMetal(m: Mesher, plate: Finish, dark: Finish): void {
+  m.use(plate);
+  m.loft([woodRing(1, 0.0002, -0.0004), woodRing(1, 0.0009, 0.0004), woodRing(1, 0.0009, 0.0046), woodRing(1, -0.0010, 0.0062)], { capStart: true, capEnd: true });
+  const tilt = -Math.atan(WOOD_RAKE);
+  const face = (y: number): V3 => [0, y, 0.3920 + 0.0062 + WOOD_RAKE * (y + 0.0140)];
+  m.use(dark);
+  for (let i = 0; i < 15; i++) m.at(face(0.0280 - i * 0.0060), [tilt, 0, 0], () => m.box(0.0300, 0.0016, 0.0012, 0.0003));
+  for (const y of [0.0390, -0.0670]) m.at(face(y), [tilt, 0, 0], () => {
+    m.use(STEEL_BRIGHT);
+    m.cyl(0.0036, 0.0014, 20, 0.0004);
+    m.use(F.black);
+    m.at([0, 0, 0.0007], null, () => m.box(0.0050, 0.0009, 0.0006, 0));
+  });
+  // The sling loop: its plate let into the belly, the loop hanging from it.
+  m.at([0, -0.0590, 0.3380], [0.40, 0, 0], () => {
+    m.use(plate);
+    m.top(poly([[-0.0050, -0.0130], [0.0050, -0.0130], [0.0050, 0.0130], [-0.0050, 0.0130]], 0.0045), 0.0044, { bevel: 0.0008 });
+    m.use(STEEL_BRIGHT);
+    m.tube([[-0.0070, -0.0020, 0], [-0.0090, -0.0120, 0], [-0.0060, -0.0170, 0], [0.0060, -0.0170, 0], [0.0090, -0.0120, 0], [0.0070, -0.0020, 0]], 0.0014, { seg: 8 });
+    m.at([0, -0.0030, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0022, 0.0150, 12, 0.0004));
+  });
 }

@@ -3,7 +3,7 @@
  * nitride steel with contrasting darker steel hardware and subtle TIG weld seams), a slimmed one-window riveted sheet-steel
  * carry handle with an open optic channel on top and a sculpted rear aperture sight with elevation & windage drums at its tail,
  * a G3-style forward cocking tube with a framed left slot and curved folding charging handle, a stout hooded circular front
- * sight, a Galil-style slab-sided walnut handguard, a steel-framed walnut stock, a walnut pistol grip, a straight
+ * sight, a Galil-style slab-sided walnut handguard, a one-piece walnut stock, a walnut pistol grip, a straight
  * 24-round steel box magazine, stepped barrels, and a Vietnam-era open three-prong flash hider.
  *
  * The grip, stock panels and handguards share a selectable walnut or polymer finish. The SD shroud stays black. Reloading
@@ -38,7 +38,7 @@ import {
 } from './harrowParts';
 import { slimBarrel, slimBrake, slimCan, slimCollar, slimGuard, slimProngs, slimSd, triLug } from './harrowSlim';
 import { pistolGrip } from './harrowGrip';
-import { polymerStock, skeletonStock } from './harrowStocks';
+import { polymerStock, skeletonStock, walnutStock, walnutStockMetal } from './harrowStocks';
 
 // Key axes and attachment datums.
 const GRIP_CONTACT: V3 = [0.017, -0.054, 0.068];
@@ -375,6 +375,9 @@ function receiver(m: Mesher): void {
       .face(capRing0, [0, 0, -1])
       .face(capRing2, [0, 0, 1])
       .build(m, NITRIDE, 0.0012);
+    // The same shape a hair smaller inside it: the chamfers leave pinholes where three facets meet, and this is what shows through.
+    m.use(NITRIDE);
+    m.loft([capRing0, capRing1, capRing2].map(r => r.map(([x, y, z]): V3 => [x - Math.sign(x) * 0.0008, y + (y > 0.05 ? -0.0008 : y < 0 ? 0.0008 : 0), z])));
 
     // Sculpted cylindrical/chamfered rear buffer/sling boss right behind the carry handle tail (`spine-v2-rear.png`).
     m.use(COMP_NITRIDE);
@@ -647,56 +650,16 @@ function carryHandle(m: Mesher): void {
   });
 }
 
-/** The pistol grip, plus swappable steel-framed walnut stock (`stockStd`) and Swedish AK5 folding skeleton stock (`stockFold`). */
+/** The pistol grip, plus swappable walnut stock (`stockStd`) and Swedish AK5 folding skeleton stock (`stockFold`). */
 function furniture(m: Mesher): void {
   // The pistol grip: smooth walnut on a steel foot, or a stippled polymer moulding with its own lip.
   finishVariants(m, 'gripPanel', f => pistolGrip(m, f.base, f.grip, f === FINISHES.Walnut ? COMP_NITRIDE : f.base));
 
-  // Default stock: Spine v2 steel-framed walnut stock (`stockStd`, hidden when `harrowStock` is fitted).
+  // Default stock: one piece of walnut (`stockStd`, any stock mod takes it off).
   m.part('stockStd', [0, 0, 0], () => {
-    const outerFrame = poly([
-      [0.156, 0.062, 0.004], [0.386, 0.058, 0.005], [0.394, 0.048, 0.004],
-      [0.390, -0.078, 0.006], [0.376, -0.084, 0.005], [0.184, -0.002, 0.010],
-      [0.156, -0.002, 0.004],
-    ], 0.003);
-    const woodCutout = poly([
-      [0.174, 0.049, 0.004], [0.372, 0.046, 0.004], [0.370, -0.066, 0.005],
-      [0.188, 0.010, 0.006], [0.172, 0.018, 0.004],
-    ], 0.003);
-
-    // Inset sculpted walnut stock panels filling the steel frame cleanly.
-    finishVariants(m, 'stockPanel', f => {
-      m.use(f.base);
-      m.side(woodCutout, 0.0315, { bevel: 0.0036, smooth: 45 });
-    });
-
-    // The steel perimeter frame round it, its collar, butt plate and sling loop: bright, or dark on the conversions.
-    bright(m, 'stockStdMetal', s => {
-      m.use(s.body);
-      m.side(outerFrame, 0.0355, { bevel: 0.0030, holes: [woodCutout] });
-
-      // Subtle collar where stock neck joins the faceted rear receiver shoulder.
-      m.use(s.dark);
-      m.at([0, 0.030, 0.162], null, () => m.box(0.0365, 0.064, 0.010, 0.0014));
-
-      // Ribbed steel/rubber buttplate at the rear of the stock.
-      m.use(F.rubber);
-      m.side(poly([
-        [0.386, 0.060], [0.402, 0.058, 0.003], [0.398, -0.082, 0.004], [0.384, -0.084],
-      ], 0.002), 0.0365, { bevel: 0.0024 });
-      m.use(s.dark);
-      for (let i = 0; i < 8; i++) {
-        m.at([0, 0.044 - i * 0.016, 0.402], null, () => m.box(0.030, 0.0034, 0.0024, 0.0005));
-      }
-
-      // Hanging rear steel sling swivel loop beneath the stock toe.
-      m.use(STEEL_BRIGHT);
-      m.at([0, -0.072, 0.340], null, () => m.box(0.010, 0.010, 0.016, 0.0012));
-      m.tube([
-        [-0.006, -0.076, 0.340], [-0.006, -0.092, 0.344], [0, -0.095, 0.344],
-        [0.006, -0.092, 0.344], [0.006, -0.076, 0.340],
-      ], 0.0020, { seg: 6 });
-    });
+    finishVariants(m, 'stockPanel', f => walnutStock(m, f.base));
+    // The butt plate and sling loop: bright, or dark on the conversions.
+    bright(m, 'stockStdMetal', s => walnutStockMetal(m, s.body, s.dark));
   });
 
   // Mod stock (`harrowStock`): Swedish AK5 folding steel skeleton stock (shown unfolded).
@@ -1376,7 +1339,7 @@ function magwellMod(m: Mesher): void {
   });
 }
 
-/** Straight 24-round battle rifle box mag (`magStd`) and curved 40-round extended mag (`magExt`), both animated inside `mag`. */
+/** Straight 24-round battle rifle box mag (`magStd`) and 40-round extended mag, bent toward its foot (`magExt`), both animated inside `mag`. */
 function magazine(m: Mesher): void {
   m.part('mag', [0, -0.012, MAG_Z], () => {
     // 24-round straight steel box magazine (`magStd`, hidden by `harrowMag`).
@@ -1400,33 +1363,29 @@ function magazine(m: Mesher): void {
       conversionMagazines(m, false);
     });
 
-    // 40-round extended curved steel box magazine (`magExt`, `harrowMag`): ~55% longer with a smooth gentle forward curve.
+    // 40-round extended steel box magazine (`magExt`, `harrowMag`): straight like the 24-round one for its upper half, then a slight
+    // forward bend toward the floorplate (owner, 2026-12-27: "more like a stanag mag with a curve towards the bottom").
     m.part('magExt', [0, 0, 0], () => {
       m.part('magExt762', [0, 0, 0], () => {
-      const backWall = curve([[0.036, 0.034], [0.036, -0.060], [0.028, -0.140], [0.008, -0.214]], 6);
-      const frontWall = curve([[-0.064, -0.222], [-0.044, -0.142], [-0.036, -0.060], [-0.036, 0.034]], 6);
-      m.use(COMP_NITRIDE);
-      m.side([...backWall, ...frontWall], 0.0275, { bevel: 0.0016, smooth: 30 });
-
-      m.use(NITRIDE);
-      m.mirror(() => {
-        for (const dz of [-0.014, 0.014]) {
-          m.tube([
-            [0.0142, 0.020, dz],
-            [0.0142, -0.062, dz],
-            [0.0142, -0.138, dz - 0.008],
-            [0.0142, -0.208, dz - 0.028],
-          ], 0.0026, { seg: 8 });
-        }
-        m.use(F.brass);
-        for (let i = 0; i < 4; i++) {
-          const t = i / 3;
-          m.at([0.0142, -0.065 - t * 0.120, 0.026 - t * t * 0.022], [0, Math.PI / 2, 0], () => m.cyl(0.0016, 0.001, 8, 0));
-        }
+        const STRAIGHT = -0.088;
+        const BEND = 0.27;
+        const R = 0.124 / BEND;
+        /** The point `off` behind the magazine's middle line, at angle `a` round the bend. */
+        const at = (a: number, off: number): V2 => [-R + (R + off) * Math.cos(a), STRAIGHT - (R + off) * Math.sin(a)];
+        /** A strip of the magazine between two offsets from its middle, from height `top` to `end` of the bend. */
+        const strip = (z0: number, z1: number, top: number, end: number): V2[] => {
+          const bend = Array.from({ length: 13 }, (_, i) => BEND * end * i / 12);
+          return [[z1, top], ...bend.map(a => at(a, z1)), ...bend.reverse().map(a => at(a, z0)), [z0, top]];
+        };
+        m.use(COMP_NITRIDE);
+        m.side(strip(-0.036, 0.036, 0.034, 1), 0.0275, { bevel: 0.0016, smooth: 30 });
+        // The same two pressed ribs a side as the 24-round one's, following the bend.
         m.use(NITRIDE);
-      });
-      m.use(NITRIDE);
-      m.at([0, -0.220, -0.028], [-0.26, 0, 0], () => m.box(0.0315, 0.0085, 0.079, 0.0014));
+        m.mirror(() => {
+          for (const z of [-0.014, 0.014]) m.at([0.0144, 0, 0], null, () => m.side(strip(z - 0.0055, z + 0.0055, 0.018, 0.93), 0.0024, { bevel: 0.0008, smooth: 30 }));
+        });
+        const [fz, fy] = at(BEND, 0);
+        m.at([0, fy, fz], [BEND, 0, 0], () => m.box(0.031, 0.007, 0.078, 0.0012));
       });
       conversionMagazines(m, true);
     });

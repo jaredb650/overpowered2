@@ -379,6 +379,33 @@ describe('the parts they show', () => {
     }
   });
 
+  it('comes with a stock that is wood from the end cap to the butt plate, unlike the polymer stock in profile', () => {
+    const wood = def.model.parts.stockPanelWalnut!;
+    const metal = new THREE.Box3().setFromObject(def.model.parts.stockStdMetalBright!);
+    const box = new THREE.Box3().setFromObject(wood);
+    expect(box.min.z).toBeLessThan(0.150);
+    expect(box.max.z).toBeGreaterThan(0.385);
+    // The only metal is at the butt end: the plate and the sling loop.
+    expect(metal.min.z).toBeGreaterThan(0.32);
+    for (const p of ['stockPanelWalnut', 'stockPoly']) { def.model.parts[p]!.visible = true; def.model.parts[p]!.updateWorldMatrix(true, true); }
+    const top = (part: string, z: number): number => new THREE.Raycaster(new THREE.Vector3(0, 0.2, z), new THREE.Vector3(0, -1, 0)).intersectObject(def.model.parts[part]!, true)[0]!.point.y;
+    for (let z = 0.170; z < 0.380; z += 0.010) expect(top('stockPanelWalnut', z), `${z}`).toBeGreaterThan(top('stockPanelWalnut', z + 0.010));
+    expect(top('stockPanelWalnut', 0.230) - top('stockPoly', 0.230)).toBeGreaterThan(0.010);
+  });
+
+  it('keeps the extended 7.62 magazine straight for its upper half and bends it a little toward the foot', () => {
+    const mag = def.model.parts.magExt762!;
+    mag.visible = true;
+    mag.updateWorldMatrix(true, true);
+    const foot = new THREE.Box3().setFromObject(mag).min.y;
+    const origin = mag.getWorldPosition(new THREE.Vector3());
+    const front = (y: number): number => new THREE.Raycaster(new THREE.Vector3(0, y, -0.6), new THREE.Vector3(0, 0, 1)).intersectObject(mag, true)[0]!.point.z;
+    expect(front(origin.y - 0.080)).toBeCloseTo(front(origin.y), 4);
+    const bend = front(origin.y) - front(foot + 0.020);
+    expect(bend).toBeGreaterThan(0.006);
+    expect(bend).toBeLessThan(0.018);
+  });
+
   it('empties the clear magazine as it fires and brings up a full one', () => {
     const shown = (mag: number, reload = -1, ext = false) => {
       const a = new Anim();
