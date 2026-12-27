@@ -6,12 +6,14 @@
  * whole map once it rotates.
  */
 import { ALLY_DOWN_COLOR, ALLY_TEXT } from '../../allies/data';
-import { SHOPS, SHOP_ORDER } from '../../contracts/defense/data';
+import { SHOPS, SHOP_ORDER, type ShopId } from '../../contracts/defense/data';
 import type { Ctx } from '../../core/contracts';
+import type { MapIcon } from '../../core/gameplay';
 import { clamp, damp } from '../../core/math';
 import { MOVE } from '../../player/tuning';
 import { div, h } from '../dom';
 import type { HudState } from '../state';
+import { drawMapIcon } from './mapIcons';
 import { REVEAL_AT, REVEALS } from './stragglers';
 import type { WorldLayer } from './worldlayer';
 
@@ -36,6 +38,12 @@ const NORTH = '#eef4f7';
 const ALLY = ALLY_TEXT;
 const ALLY_DOWN = `#${ALLY_DOWN_COLOR.toString(16)}`;
 const SHOP_LOST = '#6b737c';
+const SHOP_ICON: Readonly<Record<ShopId, MapIcon>> = { barracks: 'person', armoury: 'gun', infirmary: 'health' };
+/** Icon sizes, in the map's 240ths. The two machines are the biggest things on it. */
+const PICKUP_SIZE = 13;
+const MARKER_SIZE = 16;
+const MACHINE_SIZE = 23;
+const PERSON_SIZE = 12;
 /** A co-op teammate who is down: the red of their tag (net/team.ts). */
 const MATE_DOWN = '#ff3b3b';
 
@@ -44,6 +52,7 @@ export interface MinimapPoint {
   y: number;
   z: number;
   color: string;
+  icon: MapIcon;
 }
 
 export class Minimap {
@@ -51,7 +60,6 @@ export class Minimap {
   private canvas: HTMLCanvasElement;
   private g: CanvasRenderingContext2D;
   private size = 240;
-  private shopFont = '800 10px ui-monospace, Menlo, monospace';
   private northFont = '800 12px ui-monospace, Menlo, monospace';
   private clock = 0;
   private trailClock = 0;
@@ -76,7 +84,6 @@ export class Minimap {
     this.size = Math.max(64, Math.round(cssSize * dpr));
     this.canvas.width = this.canvas.height = this.size;
     const u = this.size / 240;
-    this.shopFont = `800 ${Math.round(10 * u)}px ui-monospace, Menlo, monospace`;
     this.northFont = `800 ${Math.round(12 * u)}px ui-monospace, Menlo, monospace`;
   }
 
@@ -149,37 +156,30 @@ export class Minimap {
     const u = size / 240;
 
     for (const p of pickups) {
+      if (this.marked(p)) continue;
       const rx = p.x - px;
       const rz = p.z - pz;
       const x = half + (rx * cos - rz * sin) * scale;
       const y = half + (rx * sin + rz * cos) * scale;
       if (x < 0 || y < 0 || x > size || y > size) continue;
-      g.fillStyle = p.color;
-      g.fillRect(x - 3 * u, y - 3 * u, 6 * u, 6 * u);
+      drawMapIcon(g, p.icon, x, y, PICKUP_SIZE * u, p.color, u);
     }
 
     for (const m of this.world.markers) {
-      if (!m.live || m.target) continue;
+      if (!m.live || (m.target && !m.icon)) continue;
       const rx = m.pos.x - px;
       const rz = m.pos.z - pz;
-      const x = clamp(half + (rx * cos - rz * sin) * scale, 8 * u, size - 8 * u);
-      const y = clamp(half + (rx * sin + rz * cos) * scale, 8 * u, size - 8 * u);
-      g.fillStyle = m.color;
-      g.beginPath();
-      g.moveTo(x, y - 7 * u);
-      g.lineTo(x + 7 * u, y);
-      g.lineTo(x, y + 7 * u);
-      g.lineTo(x - 7 * u, y);
-      g.closePath();
-      g.fill();
+      const icon = m.icon ?? 'objective';
+      const across = (icon === 'mech' || icon === 'tiamat' ? MACHINE_SIZE : MARKER_SIZE) * u;
+      const rim = across / 2 + 2 * u;
+      const x = clamp(half + (rx * cos - rz * sin) * scale, rim, size - rim);
+      const y = clamp(half + (rx * sin + rz * cos) * scale, rim, size - rim);
+      drawMapIcon(g, icon, x, y, across, m.color, 1.2 * u);
     }
 
-    // Shops: a lettered tile in the shop's colour, grey while lost, held on the rim when off the map so it still points the way.
+    // Shops: a tile with the shop's sign in its colour, grey while lost, held on the rim when off the map so it still points the way.
     const defense = this.ctx.contracts?.defense;
     if (defense) {
-      g.font = this.shopFont;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
       for (const id of SHOP_ORDER) {
         const p = defense.anchors[id].position;
         const rx = p.x - px;
@@ -192,8 +192,7 @@ export class Minimap {
         g.strokeStyle = color;
         g.lineWidth = 2 * u;
         g.strokeRect(x - 7 * u, y - 7 * u, 14 * u, 14 * u);
-        g.fillStyle = color;
-        g.fillText(SHOPS[id].name[0]!, x, y + u);
+        drawMapIcon(g, SHOP_ICON[id], x, y, 10 * u, color, 0.5 * u);
       }
     }
 
@@ -205,6 +204,7 @@ export class Minimap {
         g.globalAlpha = 0.42 - k * 0.14;
         const slot = (this.trailHead - k + TRAIL_LEN) % TRAIL_LEN;
         for (let i = 0; i < n; i++) {
+          if (s.enemies[i]!.outOfIt) continue;
           const o = (i * TRAIL_LEN + slot) * 2;
           const rx = this.trail[o]! - px;
           const rz = this.trail[o + 1]! - pz;
@@ -219,6 +219,8 @@ export class Minimap {
     const carriers = defense?.carriers;
     for (let i = 0; i < s.enemies.length; i++) {
       const e = s.enemies[i]!;
+      // Alive and out of the fight for good, and out of the count (enemies/outpost/medic.ts): red is for men who are still in it.
+      if (e.outOfIt) continue;
       const rx = e.position.x - px;
       const rz = e.position.z - pz;
       const x = half + (rx * cos - rz * sin) * scale;
@@ -255,11 +257,9 @@ export class Minimap {
       }
     }
 
-    // Friendlies: round, where enemies are square. The dead are off the roster already.
+    // Friendlies: head and shoulders, where enemies are square. The dead are off the roster already.
     const allies = this.ctx.allies?.allies;
     if (allies) {
-      g.strokeStyle = '#000000';
-      g.lineWidth = 1.5 * u;
       for (const a of allies) {
         const p = a.body.position;
         const rx = p.x - px;
@@ -268,12 +268,8 @@ export class Minimap {
         const y = half + (rx * sin + rz * cos) * scale;
         if (x < 0 || y < 0 || x > size || y > size) continue;
         const down = a.state === 'down';
-        g.fillStyle = down ? ALLY_DOWN : ALLY;
         g.globalAlpha = down ? 0.55 + 0.45 * (1 - this.ping) : 1;
-        g.beginPath();
-        g.arc(x, y, (down ? 4.5 : 3.6) * u, 0, Math.PI * 2);
-        g.fill();
-        g.stroke();
+        drawMapIcon(g, 'person', x, y, (down ? PERSON_SIZE + 2 : PERSON_SIZE) * u, down ? ALLY_DOWN : ALLY, u);
       }
       g.globalAlpha = 1;
     }
@@ -346,6 +342,14 @@ export class Minimap {
     g.closePath();
     g.stroke();
     g.fill();
+  }
+
+  /** A pickup with a marker of its own (a pod, a capsule) is drawn once, as the marker. */
+  private marked(p: MinimapPoint): boolean {
+    for (const m of this.world.markers) {
+      if (m.live && !m.target && Math.abs(m.pos.x - p.x) < 1 && Math.abs(m.pos.z - p.z) < 1) return true;
+    }
+    return false;
   }
 
   private bomb(x: number, y: number, u: number): void {

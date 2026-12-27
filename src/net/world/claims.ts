@@ -181,6 +181,8 @@ export class Claims implements WorldModule {
   onStatus: (uid: number, from: string) => void = () => {};
   /** Host: the guest whose claim is being applied right now (lobby id), or null. */
   get applying(): string | null { return this.current; }
+  /** Host: the guest whose blast on the machines is being applied right now, or null (spotter.ts pays whoever brought a drone down). */
+  blasting: string | null = null;
   /** Host: the shot id of the claim being applied right now (that guest's own count), 0 when none is. */
   get applyingShot(): number { return this.current === null ? 0 : this.currentShot; }
   /** Host: the last guest to land a claim on this enemy (lobby id). */
@@ -421,7 +423,9 @@ export class Claims implements WorldModule {
     if (value.radius !== undefined) {
       if (!kind) { this.refusal(from, value, 'kind'); return; }
       stats.accepted++;
-      vehicles.blast(point, { radius: value.radius, damage: Math.min(value.amount, 20000), kind, source: value.source, team: 'player', instakill: value.inst === 1 || undefined });
+      this.blasting = from;
+      try { vehicles.blast(point, { radius: value.radius, damage: Math.min(value.amount, 20000), kind, source: value.source, team: 'player', instakill: value.inst === 1 || undefined }); }
+      finally { this.blasting = null; }
       return;
     }
     if (value.part === 'parked') {

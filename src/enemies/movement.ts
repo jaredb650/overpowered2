@@ -258,6 +258,15 @@ export function moveToPose(e: Enemy, w: AiWorld, target: THREE.Vector3, prone = 
 }
 
 /** A nearby nav cell can still be on the far side of a wall. */
+/** Would his body be inside something solid, stood here? Something may have been put down on top of him. */
+export function wedged(e: Enemy, w: AiWorld, at: THREE.Vector3 = e.position): boolean {
+  const h = heightOf(e);
+  const step = Math.min(h * 0.42, STEP_UP);
+  const half = (h - step) * 0.5;
+  const radius = Math.min(h * 0.15, half);
+  return w.ctx.physics.overlapCapsule?.(travel.set(at.x, at.y + step + half, at.z), radius, half - radius, CG.World) ?? false;
+}
+
 export function reachableStep(e: Enemy, w: AiWorld, to: THREE.Vector3): boolean {
   if (e.combatBounds && !e.combatBounds.containsPoint(to)) return false;
   if (Math.abs(to.y - e.position.y) > STEP_UP) return false;

@@ -318,7 +318,7 @@ export class RooftopWaves implements WaveSystem {
     this.doorUsedAt.set(door.id, this.ctx.time.elapsed);
     const threshold = new THREE.Vector3(door.x + door.nx * 0.65, door.y, door.z + door.nz * 0.65);
     this.ctx.world.nav.nearest(threshold, 3, threshold);
-    this.o.formSquad(squad.length, threshold);
+    this.o.formSquad(squad.length, threshold, squad);
     this.doorStream = { door, ids: squad, seat: 0, nextIn: 0 };
   }
 

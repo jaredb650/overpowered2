@@ -491,6 +491,21 @@ export class OfficeDoors {
     if (!this.link?.guest) this.link?.change(d.state());
   }
 
+  /** Somebody puts his shoulder to it: it flies open away from him (a stack going in, outpost/scenes.ts). Host. */
+  force(d: Door, from: THREE.Vector3): void {
+    if (d.target || !d.leaves.some(l => l.count) || d.make === 'lift' || d.make === 'hatch') return;
+    this.sound(d.leaves[0]!, 'door_kick', d.center);
+    this.swing(d, Math.sign(d.swing) || d.away(from));
+    // Most of the way already: it was not opened, it was hit.
+    d.swing = d.target * 0.35;
+  }
+
+  /** Somebody pulls it to behind him (outpost/scenes.ts). Host. */
+  shut(d: Door): void {
+    if (d.target === 0 || d.target === LOOSE || d.make === 'lift' || d.make === 'hatch') return;
+    this.swing(d, 0);
+  }
+
   /** Apply the same fracture on the host and on guests, including which cut made a whole section drop. */
   private cut(l: Leaf, next: Uint8Array, x: number, y: number, strike: number, released: boolean): void {
     const before = l.live, { door: d } = l;

@@ -37,7 +37,9 @@ const facts = (flags: Record<string, boolean>, personality: Personality | null =
 
 describe('1. append-only integrity of chatter/lines.json', () => {
   it('preserves every pre-existing row 0..3386 byte-for-byte against commit 9a8a10211', () => {
-    const current = JSON.parse(readFileSync('src/enemies/outpost/chatter/lines.json', 'utf8')) as unknown[];
+    const current = JSON.parse(readFileSync('src/enemies/outpost/chatter/lines.json', 'utf8')) as { concept: string; text: string; criteria: object }[];
+    // One change since, and it is not to the words or their place: a squad going right no longer calls "Flanking left." (soldier AI 2).
+    for (const r of current.slice(0, BASE_COUNT)) if (r.concept === 'flanking' && r.text === 'Flanking left.') r.criteria = {};
     expect(current.length).toBeGreaterThan(BASE_COUNT + 500);
     const prefix = JSON.stringify(current.slice(0, BASE_COUNT));
     expect(createHash('sha256').update(prefix).digest('hex')).toBe(BASE_HASH);

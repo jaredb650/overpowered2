@@ -24,7 +24,7 @@ import { propContacts } from '../gore/restProps';
 import { groups } from '../physics/Physics';
 import { Debris, type DebrisMat } from './debris';
 import type { Carried } from './carriers';
-import { Furniture, UNREST, type FurnitureSet, type Part } from './furniture';
+import { Furniture, UNREST, type FurnitureSet, type Item, type Part } from './furniture';
 import { Trees } from './trees';
 import { Gates } from './gates';
 import { fitsPane, PiercedGlass, punctureAt, type GlassMark, type GlassUpdate } from './glassPane';
@@ -580,6 +580,8 @@ export interface PropLink {
   cars?(rows: number[][]): void;
   /** Host: these cradles have changed (world/cradles.ts). */
   cradles?(rows: number[][]): void;
+  /** Host: these tables went over or were shot to bits (world/flipTables.ts). */
+  tables?(rows: number[][]): void;
   pierced?(id: number | string, mark: GlassMark): void;
   /** Request a contact on a light prop. Predict only when the host can receive it. */
   requestBump(id: number, velocity: THREE.Vector3, rush: boolean): boolean;
@@ -882,10 +884,29 @@ export class Breakables {
 
   /** The desk went from under these. A screen slides off after it; a divider comes down in pieces. */
   private unrest(part: Part): void {
+    // A table on its side: its keeper says when it is no cover any more, and nothing stands on it.
+    if (part.item.oneBox) return;
     if (part.spec.solid && !part.item.thin) this.ctx.events?.emit('world:coverGone', { position: part.c });
     for (const p of this.resting.get(part) ?? []) {
       this.fall(p, _w.set((Math.random() - 0.5) * 1.6, 0.4, (Math.random() - 0.5) * 1.6));
     }
+  }
+
+  /** A table goes over: what stood on it flies off with `push`. */
+  shed(item: Item, push: THREE.Vector3): void {
+    this.parts.shed(item, push);
+    for (const part of item.parts) for (const p of this.resting.get(part) ?? []) if (!this.thrown.has(p)) this.fall(p, push.clone());
+  }
+
+  /** Knocks the light props `there` says are in the way: chairs under a table that comes down. */
+  sweep(there: (at: THREE.Vector3) => boolean, push: THREE.Vector3): void {
+    if (this.net?.guest) return;
+    for (const p of this.light) if (p.alive && !p.body && there(p.p)) this.knock(p, push);
+  }
+
+  /** A chair, a plant or a monitor: nothing that would hold anything up. */
+  isLight(collider: RAPIER.Collider): boolean {
+    return this.byCollider.get(collider.handle)?.def.loose === true;
   }
 
   /** Every prop, for what holds it up (world/carriers.ts): it falls and breaks when the floor or wall under it goes. */
@@ -1346,7 +1367,9 @@ export class Breakables {
   private ground(p: Prop, deep = 20): void {
     const yaw = _e.setFromQuaternion(p.q, 'YXZ').y;
     _v.copy(p.p).setY(p.p.y + 0.3);
-    if (this.ctx.physics.raycastInto?.(_v, _h.set(0, -1, 0), deep, CG.World, _bRayHit)) p.p.y = _bRayHit.point.y;
+    // A table on its side is no floor: what smashed against it lies at its foot.
+    const under = this.ctx.physics.raycast?.(_v, _h.set(0, -1, 0), deep, CG.World, c => !this.parts.tipped(c));
+    if (under) p.p.y = under.point.y;
     p.q.setFromEuler(_e.set(0, yaw, 0, 'YXZ'));
   }
 

@@ -21,6 +21,7 @@ import { Facing } from './facing';
 import type { FloorFinish } from './map/spec';
 import { colliderFinishes } from './wallFinish';
 import { FireSim } from './fire';
+import { Tables } from './flipTables';
 import { WaterField } from './water';
 import { Structures } from './structures';
 import { ballistic, type CrusherSpec, type ElectricSpec, type GantrySpec, type LaunchRampSpec, type MapSpec, type PadSpec, type ReactorSpec } from './map/spec';
@@ -175,6 +176,8 @@ export class Objects implements WorldObjects {
   readonly facing: Facing;
   /** The parked cars (MapSpec.cars). Attached after the nav sample too. */
   readonly cars: Cars;
+  /** Tables men can throw over (MapSpec.furniture.tables). None on most maps. Attached after the props. */
+  readonly tables?: Tables;
   /** The window cleaners' platforms (MapSpec.cradles). As the cars. */
   readonly cradles: Cradles;
   private readonly floors: readonly FloorFinish[];
@@ -210,6 +213,7 @@ export class Objects implements WorldObjects {
     if (spec.reactor) this.buildReactor(spec.reactor);
     this.walls = new Structures(ctx, spec.structures, material);
     this.props = new Breakables(ctx, spec.breakables, material, (c, r, d, s) => this.damageExplosivesInRadius(c, r, d, s, 'barrel'), spec.furniture, kit.lights);
+    if (spec.furniture?.tables.length) this.tables = new Tables(ctx, spec.furniture.tables, this.props);
     this.walls.debris.profiles = this.props.debris.profiles = spec.debrisProfiles;
     this.props.debris.profiles ??= flakes;
     this.destruction = new DestructionManager(ctx, material, (c, r, d, s, crush) => {
@@ -320,6 +324,7 @@ export class Objects implements WorldObjects {
   set net(link: PropLink | null) {
     this.link = link;
     this.props.net = this.props.parts.net = this.props.trees.net = this.props.gates.net = this.cars.net = this.cradles.net = link;
+    if (this.tables) this.tables.net = link;
   }
 
   // ---- jump pads ---------------------------------------------------------------------------------------------
@@ -1192,6 +1197,8 @@ export class Objects implements WorldObjects {
     this.wet.update(dt);
     this.soak(dt);
     this.walls.update(dt);
+    // First, since their bones go up with the furniture's.
+    this.tables?.update(dt);
     this.props.update(dt);
     this.cars.update(dt);
     this.cradles.update(dt);
@@ -1224,6 +1231,7 @@ export class Objects implements WorldObjects {
     this.wet.reset();
     this.scenery?.reset();
     this.walls.reset();
+    this.tables?.reset();
     this.props.reset();
     this.cars.reset();
     this.cradles.reset();

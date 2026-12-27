@@ -463,6 +463,8 @@ const CASES = [
   { id: 'harrow-bolt', weapon: 'harrow', mods: ['harrowBolt'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   // The integrated sight and the polymer stock change nothing a watcher sees: the Harrow fires and lands as the bare gun.
   { id: 'harrow-isight', weapon: 'harrow', mods: ['harrowIsight', 'harrowPoly'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
+  // So does the Flat Top.
+  { id: 'harrow-flat-top', weapon: 'harrow', mods: ['harrowFlatTop', 'reddot'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   { id: 'harrow-isight-long', weapon: 'harrow', mods: ['harrowIsight', 'harrowLong', 'harrowStock'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ more(s, w, ok) { ok((w.log.tracers.scoutLong ?? 0) >= 1, 'long-barrel tracer on watcher', w.log.tracers); } }) },
   { id: 'shear', weapon: 'shear', fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   { id: 'bodkin-oicw', weapon: 'bodkin', mods: ['bodkinOicw'], set: { launcher: true }, fire: { pump: 700, ms: 1800 }, settle: 2400, shotAt: 1000, expect: launcher({ sounds: ['bodkin_oicw_shot'] }) },

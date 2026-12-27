@@ -112,9 +112,8 @@ describe('composing an Overtime round', () => {
       for (let i = 0; i < w.squads.length; i++) {
         const before = plain.squads[i]!.members;
         if (plain.squads[i]!.plan) continue;
-        const rifles = before.slice(1).filter(m => m === 'trooper').length;
         const count = (xs: readonly string[]): number => xs.filter(m => m === 'gunner').length;
-        expect(count(w.squads[i]!.members)).toBe(count(before) + Math.min(2, rifles));
+        expect(count(w.squads[i]!.members)).toBe(count(before) + Math.min(2, Math.max(0, before.filter(m => m === 'trooper').length - (before.length >= 5 ? 3 : 2))));
       }
     }
   });
@@ -202,6 +201,29 @@ describe('troop slots', () => {
       unregisterTroop('moraleOfficer');
       unregisterTroop('optic');
       unregisterTroop('linkedPair');
+    }
+  });
+
+  it('leaves the medic a seat beside the lead and the troop in every squad of three or more', () => {
+    const ids = ['flameTrooper', 'airLiaison', 'weaponsTeam', 'moraleOfficer', 'optic', 'linkedPair'] as const;
+    for (const id of ids) registerTroop({ id, enlist: () => {} });
+    try {
+      let seated = 0;
+      for (let k = 0; k < 400; k++) {
+        const r = overtimeRound(11 + (k % 20)), ledger = new TroopLedger();
+        ledger.begin(r);
+        const w = composeOvertimeRound(r, { roll: mulberry32(k + 1), have: new Set(k % 2 ? ['shotguns' as const] : []), seat: s => ledger.seat(s) });
+        expect(w.men).toBe(w.squads.reduce((n, s) => n + s.members.length, 0));
+        for (const s of w.squads) {
+          if (s.troop) seated++;
+          if (s.plan || s.members.length < 3) continue;
+          const free = s.members.filter((m, i) => i > 0 && m === 'trooper' && (s.seats[i] === 'member' || s.seats[i] === 'radio')).length;
+          expect(free, `${s.members.join(' ')} | ${s.seats.join(' ')}`).toBeGreaterThan(0);
+        }
+      }
+      expect(seated).toBeGreaterThan(400);
+    } finally {
+      for (const id of ids) unregisterTroop(id);
     }
   });
 });
@@ -340,7 +362,7 @@ describe('retireCommander', () => {
     const orders = { ...part('orders'), nextAt: 0 };
     const c = {
       have, tricks, units, orders, devices: part('devices'), traps: part('traps'), barricades: part('barricades'), mortars: part('mortars'), jam: part('jam'),
-      has: (id: string) => have.has(id), hasTrick: (id: string) => tricks.has(id),
+      has: (id: string) => have.has(id), holds: (id: string) => have.has(id), hasTrick: (id: string) => tricks.has(id),
     };
     const o = { doctrine: { radioSilence: fielded.includes('radioSilence'), surrender: !(fielded.includes('noSurrender') || fielded.includes('falseSurrender')) } };
     return { c, o, cleared, orders, units };

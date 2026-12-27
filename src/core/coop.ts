@@ -5,6 +5,7 @@
  * Six systems each had their own copy of this line; they all ask here now.
  */
 import type { Ctx } from './contracts';
+import { DevFlags } from './devflags';
 
 type Session = NonNullable<Ctx['coop']>;
 /** A game whose co-op world is up, as the type checker should read it after `isGuest` says yes. */
@@ -12,4 +13,13 @@ type InMatch = { coop: Session & { world: NonNullable<Session['world']> } };
 
 export function isGuest<T extends Pick<Ctx, 'coop'>>(ctx: T): ctx is T & InMatch {
   return !!ctx.coop?.world && !ctx.coop.hosting;
+}
+
+/**
+ * Do the squads have what the owner asked for in December 2026 (docs/notes/soldier-ai.md): looking after each other, working together,
+ * the scenes, the tables, the last men, the drone? Alone, yes. In co-op not yet, on any screen, until it has been proved there
+ * (owner, 2026-12-27); `?squads=coop` turns it on for the proofs.
+ */
+export function livelySquads(ctx: Pick<Ctx, 'coop'> | undefined): boolean {
+  return !ctx?.coop || DevFlags.squadsInCoop;
 }

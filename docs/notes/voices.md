@@ -684,3 +684,15 @@ highest, brightest, loudest of seven takes. Mono 24 kHz 32 kbit/s. Four lines th
 
 (Pitch is without the screams, which run 300 to 440 Hz.) Peaks at or under -1.0 dBFS, loudness within 0.6 LU of the target.
 Listening files for the owner: `tools/out/review/elite-build/voices/` in the main checkout.
+
+## Soldier AI 2 lines (2026-12-27)
+
+1,758 clips (22 MB) for 532 rows, all four trooper voices, made with `chatter-breeze.py` like the rest:
+
+```sh
+OP2_WHISPER=<folder with faster-whisper large-v3> PYTHONPATH=tools/voice:<folder with scipy> /opt/wyoming-whisper/bin/python tools/voice/chatter-breeze.py \
+  --port <breeze port> --workers 3 --rows-from <ids.json> --no-relay --work tools/out/<you>/voice
+```
+
+`OP2_WHISPER` is new: `/opt/wyoming-whisper` no longer has the large-v3 model, and the smaller ones mishear shouts. The graphics card was full (two Breeze servers, two
+speech-to-text runs and browsers): a Breeze server with `--parallel 3` fits where one with 8 does not. "Eyes front" is always heard as "Icefront", which `SPELL` now forgives.

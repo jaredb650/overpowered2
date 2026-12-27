@@ -101,7 +101,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Kiln's mods (weapons/kilnMods.ts): high-pressure nozzle, gel thickener, thermite additive, backpack tank.
   | 'kilnNozzle' | 'kilnGel' | 'kilnThermite' | 'kilnTank'
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
-  | 'gimletLong' | 'gimletCarry' | 'gimletHeatShield' | 'gimletStock' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowGreen' | 'harrowBlack' | 'harrowIsight' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
+  | 'gimletLong' | 'gimletCarry' | 'gimletHeatShield' | 'gimletStock' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowGreen' | 'harrowBlack' | 'harrowIsight' | 'harrowFlatTop' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
   | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'tackerMagwell' | 'bodkinMagwell'
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
@@ -1125,6 +1125,8 @@ export interface EnemyInstance {
   displayName?: string;
   /** True for scripted story NPCs that manage their own HUD markers and skip normal AI ticks. */
   scriptedNpc?: boolean;
+  /** Alive, and out of the fight for good (enemies/outpost/medic.ts): the HUD does not point at him. */
+  outOfIt?: boolean;
   /** Optional named health segments for multi-segment bosses (e.g. Provost Marshal: CAUTION / ARREST / SENTENCE). */
   bossSegments?: readonly BossSegmentState[];
 }
@@ -1341,6 +1343,11 @@ export type PowerupId =
   | 'quad' | 'haste' | 'vampire' | 'ricochet' | 'shock' | 'ghost' | 'magnet' | 'regen' | 'frostNova' | 'timeWarp';
 
 /** `health` is the stim pickup: it puts one stim in the player's kit (progression/stims.ts) and heals nothing itself. */
+/** The shape a thing has on the minimap and the compass (ui/hud/mapIcons.ts). */
+export type MapIcon =
+  | 'objective' | 'health' | 'ammo' | 'armor' | 'powerup' | 'cache' | 'supply' | 'upgrade' | 'gun' | 'gold' | 'person'
+  | 'sentry' | 'turret' | 'mech' | 'tiamat' | 'car' | 'tank' | 'heli' | 'jet' | 'ping' | 'repair';
+
 export type PickupKind = 'health' | 'ammo' | 'armor' | 'megaHealth' | 'heavyArmor' | 'weaponCache' | PowerupId;
 
 export interface ActiveEffect {
@@ -1495,11 +1502,12 @@ export interface HudSystem extends GameSystem {
   hold?(fill: number): void;
   /** Score text that floats up from a world position. */
   floatText(position: THREE.Vector3, text: string, color?: string): void;
-  /** A world position marker, e.g. a weapon cache or powerup. Returns a remover. */
-  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean): () => void;
+  /** A world position marker, e.g. a weapon cache or powerup. Returns a remover. `icon`: its shape on the maps, the objective's unless said. */
+  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean, icon?: MapIcon): () => void;
   /** The same, on something that moves. `target` must stay valid until the remover is called. */
   /** `tag`: a co-op friend's name tag. Tags that would be printed over each other are stacked, one line under the other. */
-  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean, persistent?: boolean): () => void;
+  /** `icon`: also puts it on the minimap, as that shape. Without one the minimap leaves it out, as most of these are drawn there already. */
+  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean, persistent?: boolean, icon?: MapIcon): () => void;
   /** Start backdrop downloads and return the draw to run after world warm-up, if this menu has one. */
   prefetchMenu?(): (() => Promise<void>) | undefined;
   /** Loading screen progress. */

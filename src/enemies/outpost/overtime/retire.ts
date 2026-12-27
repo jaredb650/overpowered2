@@ -45,7 +45,7 @@ export function retireCommander(c: Commander, o: Outpost): readonly RetiredId[] 
   // Radio silence was his; the squads talk again. His ordered false surrender goes, so surrender comes back on, unless he had
   // turned it off for good (`noSurrender` stays). A cornered man's own fake surrender (flight.ts) is not his and is untouched.
   o.doctrine.radioSilence = false;
-  o.doctrine.surrender = !c.has('noSurrender');
+  o.doctrine.surrender = !c.holds('noSurrender');
   return RETIRED;
 }
 

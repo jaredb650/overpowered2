@@ -72,7 +72,7 @@ export class Marks {
     const color = `#${(COLORS[slot] ?? COLORS[0]!).toString(16).padStart(6, '0')}`;
     const position = new THREE.Vector3(...at);
     // Not the bare name: that is the tag over the player's own head.
-    const off = this.ctx.hud.marker(position, player.id === lobby.you ? 'YOUR PING' : `PING · ${player.name}`, color);
+    const off = this.ctx.hud.marker(position, player.id === lobby.you ? 'YOUR PING' : `PING · ${player.name}`, color, false, 'ping');
     this.live.push({ slot, until: performance.now() + MARK_SECONDS * 1000, at: position, off });
     this.ctx.audio.play?.('ui_hover');
   }

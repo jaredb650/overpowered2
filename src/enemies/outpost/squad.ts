@@ -16,23 +16,24 @@
  *
  * A squad says what it is doing, out loud, because a player gives credit only for what he hears announced.
  */
+import { livelySquads } from '../../core/coop';
 import * as THREE from 'three';
-import type { KillEvent } from '../../core/gameplay';
+import type { EnemyId, KillEvent } from '../../core/gameplay';
 import { FIRE } from './fireFear';
 import { lerp, rand, wrapAngle } from '../../core/math';
 import type { Squad } from '../director';
 import type { CoverSpot, SpotQuery, SpotReading } from './cover';
 import type { EliteTeam } from './elite/module';
-import { MAX_SQUAD, SUCCESSION, type Role } from './doctrine';
+import { MAX_SQUAD, NEVER_LEADS, SUCCESSION, type Role } from './doctrine';
 import { FEAR, RAPID_SECONDS, RAPID_SHARE } from './morale';
-import type { Outpost } from './index';
+import type { Outpost, PullSearch } from './index';
 import {
   ACTION_COUNT, actionBit, ACTIONS, actionIndex, AIRBORNE, BASE_ACTION_COUNT, basePrices, CAMPING, CONTACT, DOOR, FORMED, GOALS, HAS_FLASH, HAS_FRAG, HEAVY_ARMOR, LOCATED, makePlan, MAX_PLAN, OPENING, PINNED, PLATOON_TASK, RUNNING, SAFE, SHIELDED, WAITING,
   type ActionId, type GoalId,
 } from './planner';
 import { TACTICS } from './overtime/plan';
 import type { PlatoonOrder, PrecomputedExit, PrecomputedRoom } from './platoon';
-import type { Rank } from './rank';
+import { RANKS, type Rank } from './rank';
 import { Route } from './routes';
 import { soldierOf, type Grenade, type Soldier, type Urgency } from './soldier';
 import { snapDead } from './comms';
@@ -40,6 +41,10 @@ import { contactReport, radioLoss } from './chatter/radio';
 import { revenge } from './chatter/outcomes';
 import { AGAIN_AFTER } from './chatter/memory';
 import { VOICE_COUNT } from './chatter/voices';
+import { PlayBook, RISKY } from './plays';
+import { knows } from './wits';
+import type { Part } from './company';
+import { KIND_FACT } from './variants/plan';
 
 export type SquadMode = 'advance' | 'engage' | 'stack' | 'fallback' | 'regroup' | 'rush' | 'flush' | 'cutoff' | 'ambush';
 
@@ -79,15 +84,31 @@ const COLUMN_LEG = 22;
 const BOUND_LENGTH = 15;
 /** Reached the place and found nothing. */
 const ARRIVED = 7;
-const FALLBACK_LENGTH = 13;
-const FALLBACK_BOUNDS = 4;
-/** Far enough away to stop and think. */
-const CLEAR_OF_THREAT = 30;
 const REGROUP_SECONDS = 7;
 const REGROUP_RADIUS = 8;
-const REGROUP_NERVE = 15;
-/** Seconds a squad stands stunned after its leader goes down. */
-const LEADERLESS_SECONDS = 1.4;
+const REGROUP_NERVE = 20;
+/** Seconds a squad does nothing together after its leader goes down, by its training, and how long after that it keeps to simple things. */
+const LEADERLESS_SECONDS: Record<Rank, number> = { conscript: 5.5, regular: 4.2, veteran: 2.6, elite: 1.6 };
+const SIMPLE_SECONDS = 20;
+/** Losses this far apart belong to different fights. */
+const SAME_FIGHT = 45;
+/** Odds a squad pulls out together: when its leader falls, on its second man, on its first. Times its training's. */
+const PULL_OUT = { leader: 0.72, second: 0.9, first: 0.16 } as const;
+const STAYS: Record<Rank, number> = { conscript: 1.1, regular: 0.95, veteran: 0.7, elite: 0.4 };
+/** Seconds between men breaking contact: one at a time past the others, or all as fast as they can turn round. */
+const PEEL_GAP = 1.15;
+const ROUT_GAP = 0.28;
+const PULL_SECONDS = 15;
+const RALLIED = 9;
+/** Seconds of shooting it out before a squad gets restless, and how long it then wants to do something else. */
+const FIREFIGHT = [9, 16] as const;
+const RESTLESS = 15;
+/** Seconds between one man at a time shifting to another place in a firefight. */
+const SHIFT_EVERY = [3.2, 5.4] as const;
+/** What a man sent to cut somebody off is taken to run at, and how much later than him he may get there. */
+const CUT_RUN = 5.4;
+const CUT_LATE = 1.3;
+const CUT_WAIT = 6.8;
 const ORDER_STAGGER = 0.22;
 /** A team that has not arrived by now is not going to. */
 const STEP_TIMEOUT = 7;
@@ -114,6 +135,10 @@ const THROW_PATIENCE = 2.6;
 const MAX_MANOEUVRE = 56;
 /** A firing line lost for this long is not coming back. */
 const NO_SHOT_PATIENCE = 1.6;
+/** The same while they shoot it out: somebody always has a poor view, and a man who keeps getting up to find a better one gets shot. */
+const FIGHT_PATIENCE = 4.5;
+/** Seconds a man stays in a place he has just run to before he thinks it was the wrong one. */
+const SETTLE = 5;
 const PANIC_RETREAT = 12;
 const PANIC_COOLDOWN = 6;
 /** The threat moved this far and flankers re-aim, no more often than this. */
@@ -137,6 +162,8 @@ const LAST_SEEN_FIRE = 3;
 /** Metres above the threat that count as a commanding position, and how far a gunner will go to find one. */
 const HIGH_GROUND = 2.5;
 const CLIMB_REACH = 24;
+/** Seconds without sight of anything before a gun comes down off its tower. */
+const HEIGHT_PATIENCE = 14;
 /** Seconds since anyone saw it that covering fire stops being covering anything. */
 const COVER_FIRE_STALE = 7;
 /** How wide and how fast a gun works its lane when it cannot see. */
@@ -198,6 +225,11 @@ export class OutpostSquad implements Squad {
   bearing = 0;
   readonly members: Soldier[] = [];
   leader: Soldier | null = null;
+  /** Who was sent, in the order they come, when whoever sent them said (variants/roster.ts); and how many have come so far. */
+  roster: readonly EnemyId[] | null = null;
+  arrived = 0;
+  /** A machine gun is owed to this squad: its Brute has a cannon, or it came with no Brute at all. */
+  owedGunner = false;
   mode: SquadMode = 'advance';
   /** Men it set out with. */
   strength = 0;
@@ -236,6 +268,50 @@ export class OutpostSquad implements Squad {
   /** True once this squad has been reported wiped on the radio net, preventing duplicate announcements as downed men bleed out. */
   wipeReported = false;
   private stunnedUntil = 0;
+  /** Fought by the book until then: nothing clever, the man in charge has only just got the job. */
+  private simpleUntil = 0;
+  /** What it has tried here and how that went (plays.ts). */
+  readonly book = new PlayBook();
+  /** Men lost in this fight, when the last was, and whether that was the moment to go. */
+  private fightLosses = 0;
+  /** Men it has lost in this fight. */
+  get lossesLately(): number {
+    return this.outpost.w.now - this.lossAt < SAME_FIGHT ? this.fightLosses : 0;
+  }
+  private lossAt = -99;
+  private pullOut = false;
+  /** Who still has to break contact, nearest the threat first. */
+  private readonly peelers: Soldier[] = [];
+  private peelAt = 0;
+  private canPull = false;
+  /** Still looking for a way out (`lookBack`). */
+  private looking = false;
+  private readonly pull: PullSearch = { pass: 0, next: -1, places: [] };
+  private smokeAt = -99;
+  private restlessUntil = 0;
+  private shiftAt = 0;
+  private readonly cutters: Soldier[] = [];
+  /** When its leader may next go round his men (nerve.ts). */
+  rallyAt = 0;
+  /** The last few of a wave: the ground they are making their stand on, and until when they stay on it (lastMen.ts). */
+  private readonly standAt = new THREE.Vector3();
+  private standUntil = 0;
+  /** Another squad asked for help there, until when it is on its way, and when it may next ask for some itself (`company.ts`). */
+  readonly helpAt = new THREE.Vector3();
+  helpUntil = 0;
+  helpAsked = 0;
+  /** Its share of a plan made with other squads (`company.ts`), and when it starts on it. */
+  part: Part | null = null;
+  private partFrom = 0;
+  private partAt = 0;
+  /** The next room to go through while nobody knows where he is, until when, and what they knew when they started (`Outpost.nextRoom`). */
+  private readonly sweepAt = new THREE.Vector3();
+  private sweepUntil = 0;
+  private sweepFrom = 0;
+  /** Pulling back to be followed. */
+  feinting = false;
+  /** Scratch for a way somebody is thinking of sending it. */
+  readonly way = new Route();
   private readonly axis = new Route();
   private readonly rally = new THREE.Vector3();
   private bounds = 0;
@@ -256,6 +332,11 @@ export class OutpostSquad implements Squad {
   private drillAt = 0;
   private stepUntil = 0;
   private stage = 0;
+  private throughUntil = -1;
+  /** When two of them may next share a corner (scenes.ts). */
+  pairAt = 0;
+  /** A man of theirs is at the shut door they are stacked on, until then. */
+  private bargeUntil = -1;
   private openUntil = 0;
   private pinnedUntil = 0;
   private safe = false;
@@ -322,7 +403,7 @@ export class OutpostSquad implements Squad {
     while (this.members.some(m => m !== s && m.seat === s.seat)) s.seat++;
     s.silent = this.lying;
     this.strength = Math.max(this.strength, this.members.length);
-    if (!this.leader || this.outranks(s.role, this.leader.role)) this.leader = s;
+    if (this.mayLead(s) && (!this.leader || this.outranks(s.role, this.leader.role))) this.leader = s;
     this.pair(s);
     // His voice, once and for life: the next one from his buddy's, or dealt in turn from a place that moves with the squad's id
     // (so a leader is not always the same voice, and a squad of three still meets the fourth voice elsewhere), so a squad sounds
@@ -368,6 +449,11 @@ export class OutpostSquad implements Squad {
     return n;
   }
 
+  /** An Elite team's lead is its own business (elite/). */
+  private mayLead(s: Soldier): boolean {
+    return !NEVER_LEADS.has(s.e?.id);
+  }
+
   private outranks(a: Role, b: Role): boolean {
     return SUCCESSION.indexOf(a) < SUCCESSION.indexOf(b);
   }
@@ -386,10 +472,16 @@ export class OutpostSquad implements Squad {
     let best = Infinity;
     for (const m of this.members) {
       const rank = SUCCESSION.indexOf(m.role);
-      if (m.fighting && rank < best) {
+      if (m.fighting && this.mayLead(m) && rank < best) {
         best = rank;
         this.leader = m;
       }
+    }
+    // A squad of conscripts has nobody better: the man who takes it over is made up on the spot. No conscript leads.
+    const lead = this.leader as Soldier | null;
+    if (lead?.rank === 'conscript') {
+      lead.rank = 'regular';
+      lead.rankDef = RANKS.regular;
     }
   }
 
@@ -402,24 +494,30 @@ export class OutpostSquad implements Squad {
     // Killed mid-chat (squad chatter 2, stage 5): the man he was talking to reacts ("Hale? ...Hale!") in place of the grief line,
     // whoever he was; who leads now is decided as always.
     const cut = o.comms.talk?.quiet.cutShort(dead) ?? false;
+    // Knocked down first and dead of it after: that was one man lost, not two.
+    if (!dead || dead.downedAt < 0) this.loseOne(now, wasLeader);
     if (wasLeader && this.leader) {
-      this.stunnedUntil = now + LEADERLESS_SECONDS;
       if (!cut) o.comms.say('leaderDown', this.leader, dead);
-      for (const m of this.members) o.scare(m, FEAR.leaderDown);
+      for (const m of this.members) o.shock(m, FEAR.leaderDown);
       this.leader.morale += 12;
-      const newLeader = this.leader;
-      const uid = newLeader.e.uid;
-      o.comms.after(1.5, () => {
-        if (newLeader.e.uid === uid && newLeader.fighting && newLeader.e.alive && this.leader === newLeader) o.comms.say('takingCommand', newLeader);
-      });
+      this.leaderFell(now);
     } else if (this.members.length > 0) {
       // His pair says it if he can. Who speaks changes, never what anyone does.
       const buddy = dead?.buddy;
       const voice = buddy && buddy.squad === this && buddy.fighting && !buddy.injuries.mute && this.members.includes(buddy) ? buddy : this.members[0]!;
       // How he died, if a man saw it (squad chatter 2, part D: "Where's his head?"); otherwise a body taken apart is said as one.
-      if (!cut && !o.comms.talk?.witness.grief(kill, dead, voice)) o.comms.say('manDown', voice, dead, { flags: { brutal: kill.gibbed || kill.headshot || kill.severedCount > 0 } });
+      if (!cut && !o.comms.talk?.witness.grief(kill, dead, voice)) o.comms.say('manDown', voice, dead, { flags: { brutal: kill.gibbed || kill.sliced || kill.severedCount > 0 } });
       // The squad's anchor: losing him is said, and the men hear it (chatter/listeners.ts).
-      if (dead?.role === 'machinegun') {
+      // Whoever carried the machine gun, a Brute or a trooper: "Gun's down!". A Cannon Brute was never the gunner, and he and the
+      // other subtypes are called by what they were.
+      if (dead?.variant && dead.role !== 'machinegun') {
+        const uid = voice.e.uid;
+        const fallen = snapDead(dead, voice);
+        const flags = { [KIND_FACT[dead.variant.id].him]: true };
+        o.comms.after(1.5, () => {
+          if (voice.e.uid === uid && voice.squad === this && voice.fighting && voice.e.alive) o.comms.say('kindDown', voice, fallen, { flags });
+        });
+      } else if (dead?.role === 'machinegun') {
         const uid = voice.e.uid;
         const fallen = snapDead(dead, voice);
         o.comms.after(1.5, () => {
@@ -443,9 +541,349 @@ export class OutpostSquad implements Squad {
     if (this.lossTimes.length >= Math.ceil(this.strength * RAPID_SHARE) && this.members.length > 0) {
       // A squad cut down this fast leaves survivors who have just watched it happen.
       this.lossTimes.length = 0;
-      for (const m of this.members) o.scare(m, FEAR.rapidLosses);
+      for (const m of this.members) o.shock(m, FEAR.rapidLosses);
       o.squadShattered(this, kill);
     }
+  }
+
+  /** A man is on the floor, not dead: it counts, and his own squad stops what it is doing for him. */
+  hurtOne(_s: Soldier, wasLeader: boolean): void {
+    const now = this.outpost.w.now;
+    this.loseOne(now, wasLeader);
+    if (wasLeader) this.leaderFell(now);
+  }
+
+  /**
+   * One of them is down. Heads go down first, whatever they were doing, and then the squad may decide that this place is not worth it:
+   * seldom for the first man, nearly always for the second, or when it was the leader. They go together, while there is still a squad to
+   * go (until 2026-12-27 a squad waited for half of it to be dead, and then one or two men "fell back").
+   */
+  private loseOne(now: number, wasLeader: boolean): void {
+    const { outpost: o } = this;
+    if (this.directed || this.eliteTeam || o.isStealthMode) return;
+    this.book.loss();
+    if (now - this.lossAt > SAME_FIGHT) this.fightLosses = 0;
+    this.lossAt = now;
+    this.fightLosses++;
+    for (const m of this.members) {
+      if (!m.fighting || m.lastMan || m.silent || m.elite) continue;
+      if (m.task === 'hold' && m.spot && m.stage === 'peek' && !m.suppressing) o.hide(m);
+      m.nextPeekAt = Math.max(m.nextPeekAt, now + rand(0.6, 1.5));
+    }
+    this.thinkAt = Math.min(this.thinkAt, now + 0.25);
+    if (this.standUntil > 0 || this.pullOut || this.goal === 'survive' || this.goal === 'recover' || now < this.fallbackReadyAt || this.fighters() < 2) return;
+    let odds = (wasLeader ? PULL_OUT.leader : this.fightLosses >= 2 ? PULL_OUT.second : PULL_OUT.first) * STAYS[this.grade];
+    // He is nearly done for: this is no time to leave. And nobody walks away with Elites watching.
+    if (this.inContact && this.lastHurt) odds *= 0.35;
+    if (o.soldiers.some(m => m.elite && m.fighting && this.leader && m.e.position.distanceToSquared(this.leader.e.position) < 400)) odds *= 0.25;
+    if (Math.random() < odds) this.pullOut = true;
+  }
+
+  /** The play falls apart, everybody gets behind something, and it is a while before anybody says anything worth doing. */
+  private leaderFell(now: number): void {
+    const { outpost: o } = this;
+    if (this.directed || this.eliteTeam) return;
+    const gap = LEADERLESS_SECONDS[this.grade];
+    if (this.drill && this.goal !== 'survive') this.leaveDrill();
+    this.planLength = 0;
+    this.stunnedUntil = Math.max(this.stunnedUntil, now + gap);
+    this.simpleUntil = now + gap + SIMPLE_SECONDS;
+    this.openUntil = 0;
+    for (const m of this.members) {
+      if (!m.fighting || m.elite || m.silent) continue;
+      if (m.task === 'hold' && !m.spot && m.role !== 'shield' && !m.hasOrder) {
+        _anchor.copy(m.e.position);
+        const spot = this.seek(m, 10, m.def.near * 0.6, m.def.far * 1.3, NaN, false);
+        if (spot) this.send(m, spot, 2, rand(0, 0.5));
+      }
+    }
+    const lead = this.leader;
+    if (!lead) return;
+    const uid = lead.e.uid;
+    o.comms.after(gap * 0.75, () => {
+      if (lead.e.uid !== uid || !lead.fighting || !lead.e.alive || this.leader !== lead) return;
+      o.comms.say('takingCommand', lead);
+      o.nerve?.gesture(lead, 'handGo');
+    });
+  }
+
+  /** The last few make their stand here (lastMen.ts): on this ground until `until`, and then out after him together. */
+  makeStand(at: THREE.Vector3, until: number): void {
+    this.standAt.copy(at);
+    this.standUntil = until;
+    this.pullOut = false;
+    this.safe = this.formed = false;
+    this.goal = 'destroy';
+    if (this.drill) this.leaveDrill();
+    this.planLength = 0;
+    this.stunnedUntil = 0;
+    let i = 0;
+    for (const s of this.members) {
+      if (!s.fighting) continue;
+      _anchor.copy(at);
+      const spot = s.role === 'shield' ? null : this.seek(s, 6, 0, 80, NaN, false);
+      if (spot) this.send(s, spot, 2, i++ * 0.2, 1, 3);
+      else this.outpost.order(s, at, null, 2, i++ * 0.2, 1, 3);
+    }
+    this.thinkAt = this.outpost.w.now + 1.5;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Its share of something bigger (company.ts)
+  // -------------------------------------------------------------------------------------------
+
+  /** Making its stand, or out hunting after one. */
+  get standing(): boolean {
+    return this.standUntil > 0 || this.restlessUntil === Infinity;
+  }
+
+  /** Somebody in charge, and nerve enough to be given something to do. */
+  get steadyEnough(): boolean {
+    return this.leader !== null && this.leader.state !== 'panicked' && this.outpost.w.now >= this.stunnedUntil && this.goal !== 'survive' && this.goal !== 'recover' && !this.pullOut;
+  }
+
+  /** It has lost men just now, or most of it, and is still in it. */
+  beaten(now: number): boolean {
+    return (this.inContact || now - this.lossAt < 12) && ((this.fightLosses >= 2 && now - this.lossAt < 20) || this.fighters() * 2 <= this.strength);
+  }
+
+  middle(out: THREE.Vector3): boolean {
+    return this.centroid(out) > 0;
+  }
+
+  wayTo(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    return this.outpost.routes.find(from, to, this.way, this.outpost.intel);
+  }
+
+  wayComesNear(p: THREE.Vector3, metres: number): boolean {
+    for (let i = 0; i < this.way.count; i++) if (Math.hypot(this.way.x[i]! - p.x, this.way.z[i]! - p.z) < metres) return true;
+    return false;
+  }
+
+  takePart(from: number): void {
+    this.partFrom = from;
+    this.partAt = 0;
+    this.thinkAt = Math.min(this.thinkAt, from);
+    if (this.part?.role !== 'pin' && this.drill) this.leaveDrill();
+    this.planLength = 0;
+    if (this.part?.role === 'pin') {
+      this.ordered = 'firefight';
+      this.orderedUntil = this.part.until;
+      this.restlessUntil = 0;
+    }
+  }
+
+  endPart(now: number): void {
+    const { part } = this;
+    this.part = null;
+    if (!part) return;
+    if (part.role === 'pin') this.orderedUntil = 0;
+    if (part.role === 'seal') for (const s of this.members) s.hasWatch = false;
+    this.thinkAt = Math.min(this.thinkAt, now + 0.15);
+    this.planLength = 0;
+  }
+
+  /** The others are going in: guns off him, for as long as that takes. */
+  shiftFire(now: number): void {
+    this.coverFireUntil = 0;
+    this.orderedUntil = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.task !== 'hold' || !s.spot) continue;
+      s.nextPeekAt = Math.max(s.nextPeekAt, now + rand(2.2, 3.4));
+      s.peekUntil = Math.min(s.peekUntil, now + 0.3);
+    }
+  }
+
+  /** Off to help. It goes as if it had seen him itself. */
+  comeTo(q: OutpostSquad, at: THREE.Vector3, now: number): void {
+    this.helpAt.copy(at);
+    this.helpUntil = now + 24;
+    this.adopt(q.threat, now);
+    if (this.goal === 'waylay' && !this.lying) {
+      this.quietOff();
+      this.goal = 'destroy';
+    }
+    this.planLength = 0;
+    this.thinkAt = now + 0.6;
+  }
+
+  /** Back they go, a shade too easily. False when there is no ground to do it on. */
+  feint(): boolean {
+    const lead = this.leader;
+    if (!lead?.fighting || this.goal !== 'destroy' || this.outpost.w.now < this.fallbackReadyAt || !this.outpost.pullBackGround(lead, this.threat, this.rally, { pass: 0, next: -1, places: [] })) return false;
+    this.pullOut = this.feinting = true;
+    this.thinkAt = Math.min(this.thinkAt, this.outpost.w.now + 0.2);
+    return true;
+  }
+
+  get canStorm(): boolean {
+    return this.hasAnyGrenade();
+  }
+
+  /** In through the door with the room behind it, grenade first. */
+  storm(now: number): void {
+    const ex = this.part?.exits[0];
+    this.endPart(now);
+    if (!ex) return;
+    this.door = ex.door;
+    this.doorInto = (this.threat.x - ex.door.x) * ex.door.dx + (this.threat.z - ex.door.z) * ex.door.dz >= 0 ? 1 : -1;
+    this.stackReadyAt = 0;
+    this.goal = 'destroy';
+    this.plan[0] = actionIndex('breach');
+    this.plan[1] = actionIndex('rush');
+    this.planLength = 2;
+    this.planStep = 0;
+    this.planAt = now;
+    this.enter('breach', now);
+  }
+
+  /** Something through the door for him to think about, from whoever has a line on him or his doorway. */
+  lobIn(now: number): boolean {
+    const ex = this.part?.exits[0];
+    if (!ex) return false;
+    const direct = this.thrower('frag') ?? this.thrower('flash');
+    const s = direct ?? this.members.find(m => m.fighting && !m.throwKind && m.e.maim.arms > 0 && (m.grenades > 0 || m.flashes > 0) && m.task === 'hold'
+      && Math.hypot(m.e.position.x - ex.door.x, m.e.position.z - ex.door.z) < 16) ?? null;
+    if (!s) return false;
+    s.throwKind = s.grenades > 0 ? 'frag' : 'flash';
+    if (direct) s.throwAt.copy(this.threat);
+    else s.throwAt.set(ex.door.x - ex.outX * 3.2, this.threat.y - 0.8, ex.door.z - ex.outZ * 3.2);
+    this.grenadeReadyAt = now + GRENADE_COOLDOWN;
+    this.outpost.comms.say('flushing', s);
+    return true;
+  }
+
+  /** Whoever is behind something he shoots through finds something he does not. */
+  leaveThin(now: number): void {
+    for (const s of this.members) {
+      if (!s.fighting || !s.spot || s.elite || s.role === 'shield' || !this.outpost.cover.isCoverThinFrom(s.spot, this.threat)) continue;
+      s.leaveCover();
+      this.thinkAt = Math.min(this.thinkAt, now + 0.2);
+    }
+  }
+
+  /** Its part in a joint plan, if it has one that is not the ordinary run of drills. True while it is at it. */
+  private playPart(now: number): boolean {
+    const { part, outpost: o } = this;
+    if (!part || part.role === 'pin') return false;
+    if (now >= part.until || this.pullOut || (this.leader === null)) {
+      o.company?.leave(this);
+      return false;
+    }
+    if (now < this.partFrom) return true;
+    return part.role === 'round' ? this.goRound(part, now) : this.sealExits(part, now);
+  }
+
+  /** The whole squad, out of his sight, to ground he is not looking at. */
+  private goRound(part: Part, now: number): boolean {
+    const { outpost: o } = this;
+    this.mode = 'engage';
+    const aim = part.at.distanceToSquared(this.threat) > REAIM_METRES ** 2;
+    if (this.partAt === 0 || (aim && now - this.partAt > REAIM_SECONDS)) {
+      part.at.copy(this.threat);
+      this.partAt = now;
+      let sent = 0;
+      for (const s of this.members) {
+        if (!s.fighting || s.patient || s.errand) continue;
+        const range = lerp(s.def.near, s.def.far, 0.25);
+        _anchor.set(this.threat.x + Math.sin(part.sector) * range, s.e.position.y, this.threat.z + Math.cos(part.sector) * range);
+        if (!o.w.ctx.world.nav.nearest(_anchor, 7, _anchor)) continue;
+        const spot = s.role === 'shield' ? null : this.seek(s, 10, s.def.near * 0.6, s.def.far, part.sector, false);
+        if (spot && spot !== s.spot) this.send(s, spot, 2, sent++ * ORDER_STAGGER);
+        else o.order(s, _anchor, null, 2, sent++ * ORDER_STAGGER);
+      }
+      if (sent === 0) {
+        o.company.leave(this);
+        return false;
+      }
+      if (knows(this, 'prep') && this.leader) this.screen(this.leader, now);
+      return true;
+    }
+    let there = 0;
+    let all = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.patient) continue;
+      all++;
+      const off = Math.abs(wrapAngle(Math.atan2(s.e.position.x - this.threat.x, s.e.position.z - this.threat.z) - part.sector));
+      if (off < 0.75 && (s.task === 'hold' || s.sees)) there++;
+    }
+    if (all > 0 && there * 2 >= all) {
+      part.ready = true;
+      this.opening(OPENING_SECONDS);
+      return false;
+    }
+    // Everybody stopped, and not where they were going: it did not come off.
+    if (!this.teamBusy() && now - this.partAt > 3) {
+      o.company.leave(this);
+      return false;
+    }
+    return true;
+  }
+
+  /** A gun on every way out, from behind something, and nobody goes in. */
+  private sealExits(part: Part, now: number): boolean {
+    const { outpost: o } = this;
+    this.mode = 'engage';
+    this.coverFireUntil = 0;
+    if (now - this.partAt < 1.6) return true;
+    this.partAt = now;
+    let i = 0;
+    let set = 0;
+    for (const s of this.members) {
+      if (!s.fighting) continue;
+      const ex = part.exits[i++ % part.exits.length]!;
+      // A gun to spare, and he can be seen from out here some other way: through a window, or the hole somebody blew in the wall.
+      if (i > part.exits.length && !s.hasOrder && s.task === 'hold' && !s.patient && !s.errand && part.room) {
+        if (s.spot && s.canShoot && !this.isInsideRoomPadded(s.spot.position, part.room, 0.4)) { set++; continue; }
+        const hole = now - this.knownAt < 8 ? this.seek(s, 16, 5, 28, NaN, true) : null;
+        if (hole && hole !== s.spot && !this.isInsideRoomPadded(hole.position, part.room, 0.4) && this.withinReach(s, hole.position)) {
+          s.hasWatch = false;
+          this.send(s, hole, 2, i * 0.12);
+          set++;
+          continue;
+        }
+      }
+      s.watch.set(ex.door.x, ex.outsidePoint.y + 1.2, ex.door.z);
+      s.hasWatch = true;
+      if (s.hasOrder || s.task !== 'hold' || s.patient || s.errand) continue;
+      const mine = s.spot !== null && (ex.blockSpots.includes(s.spot) || Math.hypot(s.e.position.x - ex.door.x, s.e.position.z - ex.door.z) < 13);
+      if (mine) {
+        set++;
+        s.alertUntil = Math.max(s.alertUntil, now + 3);
+        continue;
+      }
+      let spot: CoverSpot | null = null;
+      for (const c of ex.blockSpots) {
+        if (c.claimedBy !== 0 && c.claimedBy !== s.e.uid) continue;
+        if (Math.hypot(c.position.x - ex.door.x, c.position.z - ex.door.z) < 3.4) continue;
+        spot = c;
+        break;
+      }
+      if (spot) this.send(s, spot, 2, i * 0.12);
+      else if (s.e.position.distanceToSquared(ex.outsidePoint) > 30) o.order(s, ex.outsidePoint, null, 2, i * 0.12);
+    }
+    if (set * 3 >= this.fighters() * 2) part.ready = true;
+    return true;
+  }
+
+  /** On the ground they picked, and not going anywhere for now. */
+  private standFast(now: number): boolean {
+    if (this.standUntil <= 0) return false;
+    if (now >= this.standUntil) {
+      // Nobody came. They go and find him, and they do not stop.
+      this.standUntil = 0;
+      this.restlessUntil = Infinity;
+      return false;
+    }
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    for (const s of this.members) {
+      if (!s.fighting || s.task !== 'hold' || s.hasOrder || (s.spot && s.spot.position.distanceToSquared(this.standAt) < 64)) continue;
+      _anchor.copy(this.standAt);
+      const spot = this.seek(s, 7, 0, 80, NaN, false);
+      if (spot && spot !== s.spot) this.send(s, spot, 2, 0);
+    }
+    this.fixFiringLines(now);
+    return true;
   }
 
   fighters(): number {
@@ -569,11 +1007,20 @@ export class OutpostSquad implements Squad {
       if (!m.fighting || m.silent || m.elite || m.injuries.concussed(now)) continue;
       m.alertUntil = Math.max(m.alertUntil, now + 2);
       if (m.patient || m.scramble || m.throwKind || m.orderLockUntil > now) continue;
-      if (this.drill === 'search' && m.squadOrder && !this.outpost.overtimeActive && !this.outpost.isStealthMode) {
+      if ((this.drill === 'search' || this.drill === null) && m.squadOrder && !this.outpost.overtimeActive && !this.outpost.isStealthMode) {
         // A delayed departure would carry the rear guard away just as the front makes contact.
         if ((m.hasOrder && m.task === 'hold') || (m.task === 'move' && (m === spotter || m.team === 0) && m.sees && m.e.dist <= m.def.far)) this.stopMove(m);
         // Keep a sightline while the others find cover. Release it if he comes under pressure.
         if (m === spotter && m.sees && m.mag > 0 && m.state !== 'panicked') m.attention.coverUntil = Math.max(m.attention.coverUntil, now + 1.35);
+        // Whoever was on his way somewhere gets behind the nearest thing instead of finishing the walk.
+        else if ((m.task === 'move' || m.hasOrder) && m.role !== 'shield' && !m.patient && !m.errand && m.e.position.distanceToSquared(m.dest) > 30) {
+          _anchor.copy(m.e.position);
+          const spot = this.seek(m, 9, m.def.near * 0.5, m.def.far * 1.4, NaN, true);
+          if (spot && spot !== m.spot && spot.position.distanceToSquared(m.e.position) < m.e.position.distanceToSquared(m.dest)) {
+            m.cancelOrder();
+            this.send(m, spot, 2, 0.05 * m.seat);
+          }
+        }
       }
       if (m.task === 'hold' && m.stage === 'hide' && m.state !== 'panicked' && m.e.pressure < m.rankDef.pinnedAt) {
         m.nextPeekAt = Math.min(m.nextPeekAt, now + 0.15 + 0.08 * m.seat);
@@ -823,7 +1270,7 @@ export class OutpostSquad implements Squad {
   /** Sonar counter: men holding cover shift 6-10 m laterally after a ping so the scan goes stale. */
   onSonarShift(at: THREE.Vector3, now: number): void {
     const { outpost: o } = this;
-    if (!o.overtimeActive || this.directed || this.drill === 'breach' || this.drill === 'lieInWait') return;
+    if (this.directed || this.drill === 'breach' || this.drill === 'lieInWait') return;
     let moved = 0;
     for (const s of this.members) {
       if (!s.fighting || s.task !== 'hold' || s.hasOrder || s.role === 'shield') continue;
@@ -849,6 +1296,7 @@ export class OutpostSquad implements Squad {
     const now = o.w.now;
     this.thinkAt = now + rand(0.4, 0.6);
     if (this.directed || now < this.stunnedUntil || this.knownAt < 0 || this.fighters() === 0) return;
+    if (this.standFast(now) || this.playPart(now)) return;
     let orderActivated = false;
     if (o.overtimeActive && this.pendingPlatoonOrder && now >= this.pendingPlatoonOrder.movesAt) {
       const ord = this.pendingPlatoonOrder;
@@ -940,14 +1388,22 @@ export class OutpostSquad implements Squad {
 
   private chooseGoal(now: number, facts: number): GoalId {
     if (this.lying) return 'waylay';
-    if (this.goal === 'survive') return facts & SAFE ? 'recover' : 'survive';
+    if (this.goal === 'survive' && this.canPull) return facts & SAFE ? 'recover' : 'survive';
     if (this.goal === 'recover') {
       if (!(facts & FORMED)) return 'recover';
       this.safe = this.formed = false;
+      this.fightLosses = 0;
+      const feint = this.feinting;
+      this.feinting = false;
       if (this.outpost.overtimeActive) return 'destroy';
+      if (feint) return this.startWaylay(now);
       return Math.random() < AMBUSH_AFTER_RETREAT && this.ambushDoor(this.rally) ? this.startWaylay(now) : 'destroy';
     }
-    if (now >= this.fallbackReadyAt && this.shouldFallBack()) return 'survive';
+    if (now >= this.fallbackReadyAt && (this.pullOut || this.shouldFallBack())) {
+      this.pullOut = false;
+      this.canPull = true;
+      return 'survive';
+    }
     if (this.outpost.overtimeActive && this.activePlatoonOrder) {
       const task = this.activePlatoonOrder.task;
       if (task === 'ambushLong' || task === 'ambushShort') {
@@ -1003,6 +1459,7 @@ export class OutpostSquad implements Squad {
   }
 
   private shouldFallBack(): boolean {
+    if (this.fighters() < 2) return false;
     const dread = this.outpost.dread.value;
     const morale = this.meanMorale();
     const lost = this.strength - this.members.length;
@@ -1044,6 +1501,22 @@ export class OutpostSquad implements Squad {
       prices[actionIndex('standOff')] = 1.4;
       prices[actionIndex('flank')] = 1.5;
       prices[actionIndex('cutOff')] = NEVER;
+    }
+    // Shooting it out is what a squad does when nothing better offers, and it does not do it for ever.
+    const fight = actionIndex('firefight');
+    prices[fight]! *= rand(0.88, 1.12);
+    if (now < this.restlessUntil) prices[fight] = 7;
+    else if (facts & (CAMPING | RUNNING)) prices[fight] = 2.7;
+    if (facts & OPENING) prices[fight]! *= 1.6;
+    if (facts & HEAVY_ARMOR || !livelySquads(this.outpost.w?.ctx)) prices[fight] = NEVER;
+    // Green men do not go round the side much.
+    if (this.grade === 'conscript') prices[actionIndex('flank')]! *= 1.35;
+    // What has cost them men here is off the table, and what came to nothing costs more.
+    for (const a of ACTIONS) {
+      if (!RISKY.has(a.id) || a.id === ordered) continue;
+      const mul = this.book.price(a.id, this.threat.x, this.threat.z, now);
+      if (mul === Infinity) prices[actionIndex(a.id)] = knows(this, 'learn') || this.outpost.overtimeActive ? NEVER : prices[actionIndex(a.id)]! * 1.5;
+      else prices[actionIndex(a.id)]! *= mul;
     }
     this.centroid(_c);
     if (_c.distanceTo(this.threat) > CUT_REACH) prices[actionIndex('cutOff')] = NEVER;
@@ -1111,6 +1584,11 @@ export class OutpostSquad implements Squad {
     }
     mask |= actionBit('setAmbush') | actionBit('lieInWait');
     if (goal === 'destroy') mask |= actionBit('retreat') | actionBit('regroup');
+    // Nothing anybody would choose costs this much.
+    for (let i = 0; i < ACTION_COUNT; i++) if (this.prices[i]! >= NEVER) mask |= 1 << i;
+    if (now < this.simpleUntil && !this.outpost.overtimeActive) mask |= actionBit('flank') | actionBit('cutOff') | actionBit('breach') | actionBit('flash');
+    // Under a platoon order the squad's own firefight is not on offer: the order says where it stands.
+    if (this.outpost.overtimeActive && this.activePlatoonOrder) mask |= actionBit('firefight');
     if (this.outpost.overtimeActive) {
       const habits = this.outpost.platoon.habits;
       if (habits.has('flamethrower') || habits.has('swordRush')) {
@@ -1137,7 +1615,10 @@ export class OutpostSquad implements Squad {
     }
     const result = this.step(action.id, now);
     if (result === GOING) return;
+    const how = this.book.end(result === DONE, now);
     this.leaveDrill();
+    // The rest of the side hears about a door that cost somebody.
+    if (how === 'cost') for (const q of this.outpost.squads) if (q !== this && !q.directed) q.book.learnFrom(this.book);
     this.outpost.w.ctx.events.emit('squad:drill', { squad: this.name, drill: action.id, done: result === DONE, seconds: now - this.drillAt });
     if (result === DONE) this.planStep++;
     else {
@@ -1149,6 +1630,7 @@ export class OutpostSquad implements Squad {
   private enter(id: ActionId, now: number): void {
     this.drill = this.lastDrill = id;
     this.drillAt = this.lastDrillAt = now;
+    this.book.begin(id, this.threat.x, this.threat.z);
     this.stage = 0;
     this.stepUntil = 0;
     switch (id) {
@@ -1163,12 +1645,13 @@ export class OutpostSquad implements Squad {
       case 'standOff': this.enterStandOff(now); break;
       case 'setAmbush': this.enterSetAmbush(now); break;
       case 'lieInWait': this.mode = 'ambush'; break;
-      case 'retreat': this.enterRetreat(); break;
+      case 'retreat': this.enterRetreat(now); break;
       case 'regroup': this.enterRegroup(now); break;
       case 'block': this.enterBlock(now); break;
       case 'bait': this.enterBait(now); break;
       case 'flush': this.enterFlush(now); break;
       case 'holdAngle': this.enterHoldAngle(now); break;
+      case 'firefight': this.enterFirefight(now); break;
     }
   }
 
@@ -1191,6 +1674,7 @@ export class OutpostSquad implements Squad {
       case 'bait': return this.stepBait(now);
       case 'flush': return this.stepThrow(now);
       case 'holdAngle': return this.stepHoldAngle(now);
+      case 'firefight': return this.stepFirefight(now);
     }
   }
 
@@ -1203,6 +1687,8 @@ export class OutpostSquad implements Squad {
     const s = this.pendingThrow;
     if (s && s.e.uid === this.throwerUid && s.squad === this && s.e.attack?.name !== 'grenade') s.throwKind = null;
     this.pendingThrow = null;
+    // Pulled out of it half way: what it cost them still counts.
+    this.book.end(false, this.outpost.w.now);
     this.drill = null;
   }
 
@@ -1236,6 +1722,12 @@ export class OutpostSquad implements Squad {
     return this.outpost.cover.pick(q, _reading);
   }
 
+  /** Cover for this man near `at`, in his own ranges: for a man acting on his own judgement (variants/index.ts). */
+  coverNear(s: Soldier, at: THREE.Vector3, radius: number): CoverSpot | null {
+    _anchor.copy(at);
+    return this.seek(s, radius, s.def.near * 0.7, Math.max(s.def.far, 24), NaN, false);
+  }
+
   private queryFor(s: Soldier, radius: number, near: number, far: number, target: THREE.Vector3 = this.threat): SpotQuery {
     const q = _query;
     q.radius = radius;
@@ -1253,6 +1745,16 @@ export class OutpostSquad implements Squad {
     q.height = s.def.base ? 1 : 0;
     q.avoidThin = false;
     q.threatEye = undefined;
+    const company = this.outpost.company;
+    if (company?.on && knows(this, 'habits')) {
+      // What they have learned about him, one habit at a time.
+      if (company.habits.has('wallShooting')) {
+        q.avoidThin = true;
+        q.radius = Math.max(q.radius, 18);
+      }
+      if (company.habits.has('explosives')) q.spacing = Math.max(q.spacing, 4.2);
+      if (company.habits.has('rangeClose')) q.near = Math.max(q.near, Math.min(14, s.def.far * 0.6));
+    }
     if (this.outpost.overtimeActive) {
       q.threatEye = this.outpost.w.player.eye;
       const habits = this.outpost.platoon.habits;
@@ -1278,14 +1780,17 @@ export class OutpostSquad implements Squad {
     return q;
   }
 
-  private send(s: Soldier, spot: CoverSpot, urgency: Urgency, delay: number): void {
-    this.outpost.order(s, spot.position, spot, urgency, delay);
+  private send(s: Soldier, spot: CoverSpot, urgency: Urgency, delay: number, priority = 0, lock = 0): void {
+    this.outpost.order(s, spot.position, spot, urgency, delay, priority, lock);
     if (s.spot === spot) this.outpost.fireFrom(s, spot, _reading);
   }
 
   /** Near `_anchor`, or at it when no cover is to be had: nobody stays where he was just because there is no wall. */
   private moveUp(s: Soldier, urgency: Urgency, delay: number, radius: number): boolean {
-    const spot = s.role === 'shield' ? null : this.seek(s, radius, s.def.near, s.def.far, NaN, false);
+    // Looking for him, a man with a long rifle comes in as close as the rest: the distance he likes to shoot from sent him back the way he
+    // had come, for ever.
+    const near = this.outpost.w.now - this.seenAt > 10 ? Math.min(s.def.near, 5) : s.def.near;
+    const spot = s.role === 'shield' ? null : this.seek(s, radius, near, s.def.far, NaN, false);
     if (spot === s.spot && spot !== null) return false;
     if (spot) this.send(s, spot, urgency, delay);
     else this.outpost.order(s, _anchor, null, urgency, delay);
@@ -1312,9 +1817,10 @@ export class OutpostSquad implements Squad {
     const ot = this.outpost.overtimeActive;
     for (const s of this.members) {
       if (!s.fighting || s.task !== 'hold' || s.hasOrder || s.spot || s.role === 'shield') continue;
-      if (!ot && (s.throwKind || s.patient || s.scramble || this.covering(s, this.outpost.w.now))) continue;
+      if (!ot && (s.throwKind || s.patient || s.scramble || s.errand || this.covering(s, this.outpost.w.now))) continue;
       _anchor.copy(s.e.position);
-      const spot = this.seek(s, ot ? 13 : 9, s.def.near * 0.6, s.def.far, NaN, !ot);
+      // Somewhere he can shoot from; failing that somewhere he cannot be shot; and a long way to either beats standing there.
+      const spot = this.seek(s, ot ? 13 : 9, s.def.near * 0.6, s.def.far, NaN, !ot) ?? (ot ? null : this.seek(s, 17, s.def.near * 0.5, s.def.far * 1.3, NaN, true) ?? this.seek(s, 13, 2, 80, NaN, false));
       if (spot && (!ot || this.overtimeSpotAllowed(spot))) this.send(s, spot, 2, 0);
     }
   }
@@ -1329,16 +1835,34 @@ export class OutpostSquad implements Squad {
     for (const s of this.members) if (s.spot && s.spot.position.distanceToSquared(at) < 2.4 ** 2) s.coverGone = true;
   }
 
+  /**
+   * One of theirs is being fetched. This man sees it done: from where he is if he can shoot from there, from behind something nearer if he
+   * cannot. (They used to run out and stand round him.)
+   */
+  escort(s: Soldier, at: THREE.Vector3, delay: number): void {
+    const now = this.outpost.w.now;
+    s.attention.coverUntil = Math.max(s.attention.coverUntil, now + 5);
+    s.nextPeekAt = Math.min(s.nextPeekAt, now + 0.2 + delay);
+    this.coverFireUntil = Math.max(this.coverFireUntil, now + COVER_FIRE_SECONDS);
+    if (s.spot && s.canShoot && s.e.position.distanceToSquared(at) < 18 ** 2) return;
+    _anchor.copy(at);
+    const spot = s.role === 'shield' ? null : this.seek(s, 9, 0, 80, NaN, true) ?? this.seek(s, 7, 0, 80, NaN, false);
+    if (spot && spot !== s.spot) this.send(s, spot, 2, delay, 1);
+    else if (!spot && s.role === 'shield') this.outpost.order(s, at, null, 2, delay, 1);
+  }
+
   /** Between manoeuvres: a man who cannot see the fight from where he is should go somewhere he can. */
   private fixFiringLines(now: number): void {
     const { outpost: o } = this;
     const ot = o.overtimeActive;
     for (const s of this.members) {
       if (!s.fighting || !s.spot || s.task !== 'hold' || s.hasOrder || s.patient || s.scramble || s.throwKind || s.silent || s.orderLockUntil > now) continue;
-      const blocked = !s.canShoot && s.noShotSince > 0 && now - s.noShotSince >= NO_SHOT_PATIENCE;
+      const blocked = !s.canShoot && s.noShotSince > 0 && now - s.noShotSince >= (this.drill === 'firefight' ? FIGHT_PATIENCE : NO_SHOT_PATIENCE);
       if (!blocked) {
         // Flanked, or the wall has come down. Move only for a verified improvement.
         if (s.elite || (!s.coverGone && (ot || now - this.seenAt > 1.25 || now < s.checkCoverAt || this.covering(s, now) || s.reloadUntil > now))) continue;
+        // One who has only just got here gives it a chance, unless it is getting him shot.
+        if (!s.coverGone && !ot && now - s.orderAt < SETTLE && s.e.pressure < 0.4 && now - s.hitAt > 1.5) continue;
         s.coverGone = false;
         s.checkCoverAt = now + 1.25;
         if (o.cover.protectedFrom(s.spot, this.threat)) continue;
@@ -1378,7 +1902,12 @@ export class OutpostSquad implements Squad {
   /** Whether a man with no view should be firing at all. A belt spent on a place nobody has looked at for a while is a belt thrown away. */
   firesBlind(now: number): boolean {
     const quiet = now - this.seenAt;
-    return quiet < LAST_SEEN_FIRE || (now < this.coverFireUntil && quiet < COVER_FIRE_STALE);
+    return quiet < LAST_SEEN_FIRE || now < this.throughUntil || (now < this.coverFireUntil && quiet < COVER_FIRE_STALE);
+  }
+
+  /** Rounds into something he is standing behind, for `seconds`, though nobody can see him (scenes.ts: a door he has just shut). */
+  fireThrough(now: number, seconds: number): void {
+    this.throughUntil = now + seconds;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1454,6 +1983,13 @@ export class OutpostSquad implements Squad {
       _p.z += (this.trail.z / speed) * LEAD_THE_TRAIL;
       if (!o.w.ctx.world.nav.nearest(_p, 5, _p)) _p.copy(this.threat);
     }
+    // Nothing where he was, and nobody can say where he is now: they go through the rooms about, each squad its own.
+    if (this.sweepUntil > 0 && this.knownAt > this.sweepFrom) this.sweepUntil = 0;
+    if (now < this.sweepUntil) _p.copy(this.sweepAt);
+    // From where a man of theirs is standing. The middle of a squad can be inside a wall, or half way between two floors, and a way from
+    // there leads nowhere: two men on different storeys looked for a man on a third for ten minutes.
+    const guide = this.guide();
+    if (guide) _c.copy(guide.e.position);
     if (!o.routes.find(_c, _p, this.axis)) return FAILED;
     const left = this.axis.length;
     this.filing = left > BOUND_RANGE;
@@ -1461,6 +1997,10 @@ export class OutpostSquad implements Squad {
       // A fresh trail ends here. Two people check opposite exits while the rest watch the last contact.
       if (fresh && this.checkedAt < this.seenAt && this.checkExits(now)) return GOING;
       o.lostTheTrail();
+      if (this.knownAt < now - 1 && o.nextRoom(this, this.sweepAt)) {
+        this.sweepFrom = this.knownAt;
+        this.sweepUntil = now + 22;
+      }
       this.stepUntil = now + 1;
       return GOING;
     }
@@ -1506,9 +2046,16 @@ export class OutpostSquad implements Squad {
     return this.withinReach(s, spot.position) && Math.abs(axis.y[axis.count - 1]! - spot.position.y) < 1;
   }
 
-  /** On height with a gun: he has what he came for, and nobody walks him down off it to go looking. */
+  /** On height with a gun: he has what he came for, and nobody walks him down off it to go looking, while there is something to see from it. */
   private holdsHeight(s: Soldier): boolean {
-    return s.def.base && s.e.position.y - this.threat.y >= HIGH_GROUND;
+    return s.def.base && s.e.position.y - this.threat.y >= HIGH_GROUND && this.outpost.w.now - this.seenAt < HEIGHT_PATIENCE;
+  }
+
+  /** Whoever the rest go by: the leader if he can walk, else the first man who can. */
+  private guide(): Soldier | null {
+    if (this.leader?.fighting && !this.holdsHeight(this.leader)) return this.leader;
+    for (const m of this.members) if (m.fighting && !this.holdsHeight(m)) return m;
+    return null;
   }
 
   private stepBaseOfFire(now: number): StepResult {
@@ -1547,12 +2094,17 @@ export class OutpostSquad implements Squad {
     this.reaimAt = now + REAIM_SECONDS;
     if (moved === 0) return;
     const mover = this.pick(1);
-    if (mover) o.comms.say('flanking', mover);
+    if (mover) o.comms.say('flanking', mover, null, { flags: this.sideWords() });
     const cover = this.pick(0);
     if (cover) {
       if (mover) o.comms.after(1.5, () => { if (cover.fighting && cover.e.alive) o.comms.say('covering', cover); });
       else o.comms.say('covering', cover);
     }
+  }
+
+  /** Left or right, as he who says it sees it: round toward a growing bearing is to the right of a man facing the threat. */
+  private sideWords(side: number = this.flankSide): Record<string, boolean> {
+    return { left: side < 0, right: side > 0 };
   }
 
   /** The side whose ground the threat cannot see, because a flank is worth nothing once it has been watched coming. */
@@ -1650,60 +2202,175 @@ export class OutpostSquad implements Squad {
   // Cut-off
   // -------------------------------------------------------------------------------------------
 
+  /** A man who can be sent to be somewhere before somebody else. */
+  private canCut(s: Soldier, now: number): boolean {
+    return s.fighting && !s.def.base && !s.patient && !s.throwKind && !s.errand && !s.scramble && s.state !== 'panicked' && s.orderLockUntil <= now && s.role !== 'shield' && !s.injuries.concussed(now) && s.e.maim.legs === 2;
+  }
+
+  /**
+   * Whoever can be there first. Every way out ahead of him is looked at with a watch in hand: his way to it against each man's, and the one
+   * most men can beat him to is where they go. Nobody is sent who would arrive to look at his back (which is what 19 in 20 did).
+   */
   private enterCutOff(now: number): void {
     const { outpost: o } = this;
     this.mode = 'cutoff';
     this.movingTeam = 1;
-    _p.copy(this.threat);
-    if (this.knownAt === this.seenAt) {
-      _p.x += this.trail.x * CUT_SECONDS;
-      _p.z += this.trail.z * CUT_SECONDS;
-    }
-    // It is going through a door, if there is one anywhere near where it is going.
-    let best = CUT_DOOR_REACH;
-    let exit: Door | null = null;
+    this.cutters.length = 0;
+    this.stage = 0;
+    const speed = Math.max(5, Math.hypot(this.trail.x, this.trail.z));
+    const vx = this.trail.x / speed, vz = this.trail.z / speed;
+    let bestMen = 0;
+    let bestTime = Infinity;
+    const nav = o.w.ctx.world.nav;
+    const most = Math.max(1, Math.min(3, this.fighters() - 1));
+    const consider = (x: number, z: number, taken: boolean): void => {
+      const dx = x - this.threat.x, dz = z - this.threat.z;
+      const way = Math.hypot(dx, dz);
+      if (taken || way < 5 || way > 30 || dx * vx + dz * vz < way * 0.35) return;
+      const his = way / speed;
+      _p.set(x, this.threat.y - 1, z);
+      if (!nav.nearest(_p, 3, _p)) return;
+      let men = 0;
+      for (const s of this.members) {
+        if (men >= most || !this.canCut(s, now)) continue;
+        // As the crow flies first: it is free, and rules most of them out.
+        const crow = s.e.position.distanceTo(_p);
+        if (crow / CUT_RUN > his + CUT_LATE || crow > MAX_MANOEUVRE) continue;
+        if (!o.routes.find(s.e.position, _p, this.axis, null, undefined, s.e.combatBounds) || this.axis.length / CUT_RUN > his + CUT_LATE) continue;
+        men++;
+      }
+      if (men > bestMen || (men > 0 && men === bestMen && his < bestTime)) {
+        bestMen = men;
+        bestTime = his;
+        this.watch.copy(_p);
+      }
+    };
+    let looked = 0;
     for (const d of o.doors) {
-      const reach = Math.hypot(d.x - _p.x, d.z - _p.z);
-      if (reach >= best || o.doorTaken(d, this)) continue;
-      best = reach;
-      exit = d;
+      if (looked >= 5) break;
+      const reach = Math.hypot(d.x - (this.threat.x + this.trail.x * CUT_SECONDS), d.z - (this.threat.z + this.trail.z * CUT_SECONDS));
+      if (reach > CUT_DOOR_REACH + 3) continue;
+      looked++;
+      consider(d.x, d.z, o.doorTaken(d, this));
     }
-    if (exit) _p.set(exit.x, _p.y, exit.z);
-    let moved = 0;
-    this.watch.copy(_p);
+    // No door about: across his path, a couple of seconds ahead of him.
+    if (bestMen === 0) consider(this.threat.x + vx * speed * 2.4, this.threat.z + vz * speed * 2.4, false);
+    if (bestMen === 0) return;
+    const at = _q.copy(this.watch);
+    let i = 0;
     for (const s of this.members) {
-      if (!s.fighting || s.team !== 1 || s.patient || s.throwKind || s.orderLockUntil > now) continue;
-      _anchor.copy(_p);
-      if (!o.w.ctx.world.nav.nearest(_anchor, 7, _anchor)) continue;
-      const spot = this.seek(s, 11, 3, 16, NaN, false, _p);
-      if (spot && this.withinReach(s, spot.position)) this.send(s, spot, 2, moved++ * ORDER_STAGGER);
-      else if (this.withinReach(s, _anchor)) o.order(s, _anchor, null, 2, moved++ * ORDER_STAGGER);
+      if (i >= most || !this.canCut(s, now)) continue;
+      if (!o.routes.find(s.e.position, at, this.axis, null, undefined, s.e.combatBounds) || this.axis.length / CUT_RUN > bestTime + CUT_LATE) continue;
+      _anchor.copy(at);
+      const spot = this.seek(s, 8, 2.5, 13, NaN, true, at);
+      if (spot && this.withinReach(s, spot.position) && this.axis.length / CUT_RUN < bestTime + CUT_LATE + 0.8) this.send(s, spot, 2, i * 0.1, 1, 3);
+      else o.order(s, at, null, 2, i * 0.1, 1, 3);
+      this.cutters.push(s);
+      i++;
     }
-    this.stage = moved;
+    this.watch.copy(at);
+    this.stage = i;
     this.coverFireUntil = now + COVER_FIRE_SECONDS;
-    this.stepUntil = now + CUT_SECONDS + CONTACT_MEMORY;
-    if (moved > 0 && this.leader) o.comms.say('cutoff', this.leader);
+    this.stepUntil = now + CUT_WAIT;
+    if (i > 0 && this.leader) o.comms.say('cutoff', this.leader);
   }
 
   private stepCutOff(now: number): StepResult {
     if (this.stage === 0) return FAILED;
     this.coverFireUntil = now + 2;
-    // Seeing the runner from the starting line isn't an interception. Get ahead of them first.
-    const dx = this.watch.x - this.threat.x, dz = this.watch.z - this.threat.z;
-    const reversed = this.seenAt > this.drillAt && this.knownAt === this.seenAt && dx * this.trail.x + dz * this.trail.z < -4 * RUN_SPEED;
-    if (reversed || now >= this.stepUntil || !this.inContact) {
-      for (const m of this.members) {
-        if (m.fighting && m.team === 1 && m.squadOrder && m.orderLockUntil <= now && !m.patient && !m.scramble &&
-            (m.task === 'move' || m.hasOrder)) this.stopMove(m);
+    const { watch, threat } = this;
+    // Turned round in front of somebody's eyes: they are running to an empty door.
+    const dx = watch.x - threat.x, dz = watch.z - threat.z;
+    const reversed = this.seenAt > this.drillAt + 0.8 && now - this.seenAt < 0.6 && dx * this.trail.x + dz * this.trail.z < -5 * RUN_SPEED;
+    let there = 0;
+    let coming = 0;
+    for (const m of this.cutters) {
+      if (!m.fighting || m.squad !== this) continue;
+      const d2 = m.e.position.distanceToSquared(watch);
+      if (m.task === 'move' || m.hasOrder) coming++;
+      if (d2 > 14 ** 2) continue;
+      there++;
+      // Ahead of him, and he is in front of the gun.
+      if (m.sees || (m.task === 'hold' && threat.distanceToSquared(watch) < 100 && now - this.knownAt < 2)) {
+        this.opening(OPENING_SECONDS * 0.6);
+        return DONE;
       }
+      // At the door before him, gun on it, waiting. He is not told where it is: he can see it.
+      if (m.task === 'hold') m.alertUntil = Math.max(m.alertUntil, now + 2);
+    }
+    if (reversed || (coming === 0 && there === 0)) {
+      for (const m of this.cutters) if (m.fighting && m.squad === this && !m.patient && !m.scramble && (m.task === 'move' || m.hasOrder)) this.stopMove(m);
       return FAILED;
     }
-    for (const m of this.members) {
-      if (!m.fighting || m.team !== 1 || !m.sees || m.e.position.distanceToSquared(this.watch) > 12 ** 2) continue;
-      this.opening(OPENING_SECONDS * 0.6);
+    if (now < this.stepUntil) return GOING;
+    return there > 0 ? DONE : FAILED;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Shooting it out
+  // -------------------------------------------------------------------------------------------
+
+  private enterFirefight(now: number): void {
+    this.mode = 'engage';
+    this.stepUntil = now + rand(FIREFIGHT[0], FIREFIGHT[1]);
+    this.shiftAt = now + rand(SHIFT_EVERY[0], SHIFT_EVERY[1]);
+    this.sector = this.bearingFromThreat();
+    this.climb();
+    let i = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.task !== 'hold' || s.hasOrder || s.role === 'shield' || s.throwKind || s.patient || s.errand) continue;
+      if (s.spot && s.canShoot && this.outpost.cover.protectedFrom(s.spot, this.threat)) continue;
+      _anchor.copy(s.e.position);
+      const query = this.queryFor(s, 14, s.def.near * 0.8, s.def.far);
+      query.needShelter = true;
+      const spot = this.outpost.cover.pick(query, _reading);
+      if (spot && spot !== s.spot && this.withinReach(s, spot.position)) this.send(s, spot, 2, i++ * 0.35);
+    }
+    const lead = this.leader;
+    if (lead && this.fighters() > 1) this.outpost.comms.say('holdHere', lead);
+  }
+
+  /** From behind something, taking turns, one man at a time finding a better place, until it has gone on long enough. */
+  private stepFirefight(now: number): StepResult {
+    const { outpost: o } = this;
+    this.coverFireUntil = now + 3;
+    // Keeping his head down for somebody else: until they are there, sight of him or not.
+    if (this.part?.role === 'pin') this.stepUntil = Math.max(this.stepUntil, this.part.until);
+    else if (!this.inContact && now - this.seenAt > CONTACT_MEMORY + 2.2) return DONE;
+    if (now >= this.stepUntil) {
+      this.restlessUntil = now + RESTLESS;
       return DONE;
     }
-    return this.moverBusy() ? GOING : FAILED;
+    if (now < this.shiftAt || this.teamBusy()) return GOING;
+    this.shiftAt = now + rand(SHIFT_EVERY[0], SHIFT_EVERY[1]);
+    // Whoever has been in one place longest, or has nothing to shoot at from it.
+    let who: Soldier | null = null;
+    let most = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.def.base || s.role === 'shield' || s.task !== 'hold' || s.throwKind || s.patient || s.errand || s.reloadUntil > now || s.state === 'panicked' || s.e.pressure > s.rankDef.pinnedAt * 0.8) continue;
+      const due = now - s.orderAt + (s.canShoot ? 0 : 6) + (s.spot ? 0 : 9);
+      if (due > most && due > 6) {
+        most = due;
+        who = s;
+      }
+    }
+    if (!who) return GOING;
+    // A little nearer, or a little round: never back the way they came, never far.
+    const side = Math.random() < 0.5 ? 1 : -1;
+    const from = who.e.position;
+    const b = Math.atan2(from.x - this.threat.x, from.z - this.threat.z) + side * rand(0.25, 0.6);
+    const d = Math.max(who.def.near, Math.hypot(from.x - this.threat.x, from.z - this.threat.z) - rand(0, 4));
+    _anchor.set(this.threat.x + Math.sin(b) * d, from.y, this.threat.z + Math.cos(b) * d);
+    if (!o.w.ctx.world.nav.nearest(_anchor, 6, _anchor)) return GOING;
+    const query = this.queryFor(who, 7, who.def.near * 0.7, who.def.far);
+    query.exclude = who.spot;
+    query.needShelter = true;
+    const spot = o.cover.pick(query, _reading);
+    if (!spot || !this.withinReach(who, spot.position) || this.axis.length > 15) return GOING;
+    this.send(who, spot, 2, 0);
+    // The rest see him across.
+    for (const m of this.members) if (m !== who && m.fighting && m.task === 'hold' && m.stage === 'hide' && m.e.pressure < m.rankDef.pinnedAt) m.nextPeekAt = Math.min(m.nextPeekAt, now + 0.1 + 0.15 * m.seat);
+    return GOING;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1868,6 +2535,18 @@ export class OutpostSquad implements Squad {
         ? (closestDoorDist <= 7.5 ? 1 : Math.min(2, this.fighters()))
         : Math.min(3, this.fighters());
       if (ready < needReady && now < this.stepUntil) return GOING;
+      // A door that is shut is opened first, by a man who runs at it.
+      if (now < this.bargeUntil) return GOING;
+      if (this.bargeUntil < this.drillAt && ready > 0 && o.scenes?.barge(this, door, this.doorInto)) {
+        this.bargeUntil = now + 1.7;
+        this.stepUntil = Math.max(this.stepUntil, now + 2.2);
+        return GOING;
+      }
+      // Trained men do not go through a door with nothing going through it first.
+      if (!o.overtimeActive && knows(this, 'prep') && !this.hasAnyGrenade()) {
+        this.stackReadyAt = now + STACK_COOLDOWN;
+        return FAILED;
+      }
       if (o.overtimeActive) {
         if (closestDoorDist > 9.5) {
           // Timed out before reaching the doorway; abort cleanly instead of throwing from across the map.
@@ -1982,6 +2661,32 @@ export class OutpostSquad implements Squad {
     return true;
   }
 
+  /**
+   * How he stands while the squad waits by the door: the first man on either side with his gun up at it, the ones behind with a hand on
+   * the man in front. `aim` is set to what he faces. Null when they are not waiting by one.
+   */
+  stackStance(s: Soldier, aim: THREE.Vector3): 'ready' | 'stackUp' | null {
+    const { door } = this;
+    if (this.drill !== 'breach' || !door || this.stage > 1 || s.role === 'shield') return null;
+    const p = s.e.position;
+    const mine = Math.hypot(p.x - door.x, p.z - door.z);
+    if (mine > 6.5) return null;
+    aim.set(door.x, p.y + 1.3, door.z);
+    let ahead: Soldier | null = null;
+    let least = 1.9;
+    for (const m of this.members) {
+      if (m === s || !m.fighting || m.task !== 'hold') continue;
+      const q = m.e.position;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d >= least || Math.hypot(q.x - door.x, q.z - door.z) > mine - 0.35) continue;
+      least = d;
+      ahead = m;
+    }
+    if (!ahead) return 'ready';
+    aim.set(ahead.e.position.x, p.y + 1.3, ahead.e.position.z);
+    return 'stackUp';
+  }
+
   /** Its rounds are going onto the threat right now, so that another squad can use them. */
   layingFire(now: number): boolean {
     return now < this.pinnedUntil && this.inContact && this.members.some(m => m.fighting && now - m.firedAt < 1.5);
@@ -2014,9 +2719,14 @@ export class OutpostSquad implements Squad {
     this.mode = 'rush';
     this.stepUntil = now + RUSH_SECONDS;
     this.movingTeam = 1;
-    for (const m of this.members) m.rushAt = 0;
+    // Half of them, then the other half, so somebody is always shooting. All at once at the flamethrower.
+    for (const m of this.members) m.rushAt = now > this.fireOrderUntil && m.team === 0 && this.fighters() > 2 ? now + 1.3 : 0;
     // A rush at the flamethrower has its own words (chatter/fire.ts), said when it was ordered.
-    if (this.leader && now > this.fireOrderUntil) o.comms.say('rushing', this.leader);
+    if (this.leader && now > this.fireOrderUntil) {
+      o.comms.say('rushing', this.leader);
+      o.nerve?.gesture(this.leader, 'handGo');
+      o.moments?.refuse(this, now);
+    }
   }
 
   private stepRush(now: number): StepResult {
@@ -2042,7 +2752,19 @@ export class OutpostSquad implements Squad {
       if (s.e.position.distanceTo(this.threat) < stand + 1) continue;
       const a = Math.atan2(s.e.position.x - this.threat.x, s.e.position.z - this.threat.z) + rand(-0.6, 0.6);
       _anchor.set(this.threat.x + Math.sin(a) * stand, s.e.position.y, this.threat.z + Math.cos(a) * stand);
-      if (nav.nearest(_anchor, 5, _anchor)) o.order(s, _anchor, null, 2, i++ * 0.15);
+      if (!nav.nearest(_anchor, 5, _anchor)) continue;
+      // From cover to cover, closing. Only a man with a shotgun or a shield, or nothing to get behind, stops in the open.
+      const gap = Math.hypot(s.e.position.x - this.threat.x, s.e.position.z - this.threat.z);
+      if (!close && now > this.fireOrderUntil) {
+        const spot = this.seek(s, 7, stand * 0.45, stand + 5, NaN, true);
+        if (spot && spot !== s.spot && Math.hypot(spot.position.x - this.threat.x, spot.position.z - this.threat.z) < gap - 1.5 && this.withinReach(s, spot.position)) {
+          this.send(s, spot, 2, i++ * 0.15);
+          s.rushAt = now + 2.6;
+          continue;
+        }
+        if (s.spot && s.canShoot && gap < stand + 6) continue;
+      }
+      o.order(s, _anchor, null, 2, i++ * 0.15);
     }
     return GOING;
   }
@@ -2142,7 +2864,7 @@ export class OutpostSquad implements Squad {
     this.stepUntil = now + STEP_TIMEOUT;
     // On a mark with no door, the men cover the way the threat will come.
     if (door) this.watch.set(door.x, _c.y + 1, door.z);
-    else if (this.lying && o.routes.find(_c, this.threat, this.axis)) {
+    else if (o.routes.find(_c, this.threat, this.axis)) {
       this.axis.pointAt(AMBUSH_FAR * 0.7, this.watch);
       this.watch.y += 1;
     } else this.watch.copy(this.threat);
@@ -2318,46 +3040,117 @@ export class OutpostSquad implements Squad {
   // Falling back
   // -------------------------------------------------------------------------------------------
 
-  private enterRetreat(): void {
-    const { outpost: o } = this;
+  /**
+   * Out, together, to ground somebody has actually looked at: a real way there, a good distance off, out of his sight. The man nearest
+   * him goes first, past the others, who shoot until it is their turn. With no such ground nobody shouts anything, and they stay.
+   */
+  private enterRetreat(now: number): void {
     this.mode = 'fallback';
-    this.bounds = 0;
-    this.stepUntil = 0;
     this.door = null;
-    this.centroid(_c);
-    o.betterGround(_c, this.threat, this.rally);
-    if (this.leader) o.comms.say('fallback', this.leader);
+    this.peelers.length = 0;
+    this.peelAt = now + 0.35;
+    this.pull.pass = 0;
+    this.pull.next = -1;
+    this.lookBack(now);
+  }
+
+  /** A couple of ways out looked at each time it thinks, until one is good. They are on their way the moment there is one. */
+  private lookBack(now: number): void {
+    const { outpost: o } = this;
+    let lead = this.leader?.fighting ? this.leader : null;
+    for (const m of this.members) if (!lead && m.fighting) lead = m;
+    const way = lead ? o.pullBackGround(lead, this.threat, this.rally, this.pull) : false;
+    this.looking = way === null;
+    this.canPull = way !== false;
+    if (this.looking) this.thinkAt = Math.min(this.thinkAt, now + 0.05);
+    if (!lead || !way) return;
+    this.peelAt = now + 0.35;
+    for (const s of this.members) if (s.fighting) this.peelers.push(s);
+    const t = this.threat;
+    this.peelers.sort((a, b) => a.e.position.distanceToSquared(t) - b.e.position.distanceToSquared(t));
+    this.stage = this.peelers.length;
+    this.stepUntil = now + PULL_SECONDS;
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    o.comms.say(this.stage > 1 && (this.fightLosses > 0 || this.feinting) ? 'pullBack' : 'fallback', lead);
+    o.nerve?.gesture(lead, 'beckon', now);
+    this.screen(lead, now);
+  }
+
+  /** Something between them and him while they go: whoever has a hand free throws it. */
+  private screen(lead: Soldier, now: number): void {
+    const { outpost: o } = this;
+    const smoke = o.commander?.smoke;
+    if (!smoke || now - this.smokeAt < 22 || this.grade === 'conscript' || Math.random() > (knows(this, 'prep') ? 0.75 : 0.35)) return;
+    const d = lead.e.position.distanceTo(this.threat);
+    if (d < 9 || d > 45) return;
+    const by = this.members.find(m => m.fighting && !m.throwKind && m.e.maim.arms > 0 && m.task === 'hold' && !m.e.attack) ?? null;
+    if (!by) return;
+    this.smokeAt = now;
+    _p.lerpVectors(by.e.position, this.threat, Math.min(0.45, 6.5 / d));
+    if (!o.w.ctx.world.nav.nearest(_p, 4, _p)) return;
+    by.e.char.anim.play('throw', 1);
+    o.w.ctx.audio.play('grenade_throw', { position: by.e.center, volume: 0.7 });
+    const at = _p.clone();
+    o.comms.after(0.7, () => smoke.pop(at));
   }
 
   private stepRetreat(now: number): StepResult {
     const { outpost: o } = this;
-    if (now < this.stepUntil && this.teamBusy()) return GOING;
-    this.centroid(_c);
-    const clear = Math.hypot(_c.x - this.threat.x, _c.z - this.threat.z) > CLEAR_OF_THREAT;
-    if (this.bounds >= FALLBACK_BOUNDS || clear || !o.routes.find(_c, this.rally, this.axis, o.intel) || this.axis.length < 6) {
-      this.safe = true;
-      return DONE;
+    if (this.looking) {
+      this.lookBack(now);
+      if (this.looking) return GOING;
     }
-    this.movingTeam = this.movingTeam === 0 ? 1 : 0;
-    this.axis.pointAt(FALLBACK_LENGTH, _anchor);
-    const ot = o.overtimeActive;
-    let moved = 0;
-    for (const s of this.members) {
-      if (!s.fighting || s.team !== this.movingTeam) continue;
-      if (ot) {
-        if (this.overtimeBoundMember(s, _anchor, 2, moved * ORDER_STAGGER, true, now)) moved++;
-        continue;
-      }
-      const spot = this.seek(s, 8, 0, 80, NaN, false);
-      if (spot && spot !== s.spot) this.send(s, spot, 2, moved * ORDER_STAGGER);
-      else o.order(s, _anchor, null, 2, moved * ORDER_STAGGER);
-      moved++;
+    if (!this.canPull) {
+      this.fallbackReadyAt = now + 9;
+      return FAILED;
     }
-    // Whoever is not moving keeps the threat's head down: this is the difference between a withdrawal and a rout.
+    // Whoever has not gone yet keeps his head down: this is the difference between a withdrawal and a rout.
     this.coverFireUntil = now + COVER_FIRE_SECONDS;
-    this.bounds++;
-    this.stepUntil = now + STEP_TIMEOUT;
-    return GOING;
+    this.thinkAt = Math.min(this.thinkAt, now + 0.2);
+    const peel = knows(this, 'peel') || o.overtimeActive;
+    while (this.peelers.length > 0 && now >= this.peelAt) {
+      const s = this.peelers.shift()!;
+      if (!s.fighting || s.squad !== this || o.nerve?.busy(s)) continue;
+      _anchor.copy(this.rally);
+      const spot = s.role === 'shield' ? null : this.seek(s, 9, 0, 90, NaN, false);
+      // The last man out of a feint makes sure he is seen going.
+      if (this.feinting && this.peelers.length === 0 && s.spot && s.task === 'hold') {
+        o.comms.say('baitRun', s, null, { noQueue: true });
+        s.nextPeekAt = now;
+      }
+      s.cancelOrder();
+      // On his way past, a hand on the shoulder of the man who goes after him.
+      const mate = peel && !this.feinting ? this.peelers.find(m => m.fighting && m.task === 'hold' && m.e.position.distanceToSquared(s.e.position) < 9) : undefined;
+      const tap = mate !== undefined && !s.sees && (o.nerve?.gesture(s, 'tapOut', now) ?? false);
+      if (tap) s.attention.attend('voice', mate.e.center, now);
+      const wait = tap ? 0.4 : 0;
+      // A man on his way to a casualty turns round; one with his hands on him already brings him along as best he can.
+      const urgent = s.patient && s.aidStage === 'reach' ? 2 : 1;
+      if (spot) this.send(s, spot, 2, wait, urgent, 6);
+      else o.order(s, this.rally, null, 2, wait, urgent, 6);
+      this.peelAt = now + (peel ? PEEL_GAP : ROUT_GAP);
+      const next = this.peelers[0];
+      if (peel && next && next.fighting) {
+        o.comms.say(this.peelers.length % 2 ? 'peelGo' : 'peelMove', this.peelers.length % 2 ? next : s, null, { noQueue: true });
+        if (s.e.position.distanceToSquared(next.e.position) < 9) next.attention.attend('voice', s.e.center, now);
+      }
+      for (const m of this.peelers) {
+        if (!m.fighting || m.task !== 'hold' || m.e.pressure > m.rankDef.pinnedAt) continue;
+        m.nextPeekAt = Math.min(m.nextPeekAt, now + 0.1);
+        if (m.stage === 'peek') m.peekUntil = Math.max(m.peekUntil, this.peelAt + 0.3);
+      }
+    }
+    if (this.peelers.length > 0 && now < this.stepUntil) return GOING;
+    let out = 0;
+    let left = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.patient || o.nerve?.busy(s)) continue;
+      left++;
+      if (s.e.position.distanceToSquared(this.rally) < RALLIED * RALLIED) out++;
+    }
+    if (out < left && now < this.stepUntil && this.teamBusy()) return GOING;
+    this.safe = true;
+    return DONE;
   }
 
   private enterRegroup(now: number): void {
@@ -2371,22 +3164,38 @@ export class OutpostSquad implements Squad {
     for (const s of this.members) {
       if (!s.fighting || s === lead) continue;
       _anchor.copy(this.rally);
+      if (s.spot && s.e.position.distanceToSquared(this.rally) < 36) continue;
       const spot = this.seek(s, 7, 0, 80, NaN, false);
       if (spot && spot !== s.spot && (!o.overtimeActive || this.overtimeSpotAllowed(spot))) this.send(s, spot, 1, i++ * ORDER_STAGGER);
     }
     o.comms.say('regroup', lead);
+    o.nerve?.gesture(lead, 'handStop', now, 0.4);
   }
 
   private stepRegroup(now: number): StepResult {
+    const { outpost: o } = this;
     let scattered = 0;
     for (const s of this.members) {
       if (s.fighting && s.e.position.distanceToSquared(this.rally) > REGROUP_RADIUS * REGROUP_RADIUS) scattered++;
     }
-    if (scattered > 0 && now < this.stepUntil) return GOING;
-    for (const s of this.members) s.morale += REGROUP_NERVE;
+    if ((scattered > 0 || now - this.drillAt < 2.8) && now < this.stepUntil && !(this.inContact && now - this.drillAt > 1)) return GOING;
+    for (const s of this.members) {
+      if (!s.fighting) continue;
+      if (o.nerve) o.nerve.steady(s, REGROUP_NERVE, 8, now);
+      else s.morale += REGROUP_NERVE;
+      if (s !== this.leader && s.task === 'hold' && !s.sees) o.nerve?.gesture(s, 'nod', now, rand(0.4, 1.2));
+    }
     this.fallbackReadyAt = now + FALLBACK_REST;
     this.formed = true;
     this.sector = NaN;
+    // Not the same way again. He says which way that was.
+    const { lesson } = this.book;
+    this.book.lesson = null;
+    this.flankSide = this.flankSide === 1 ? -1 : 1;
+    if (lesson && this.leader?.fighting && knows(this, 'learn')) {
+      o.comms.say('badGround', this.leader, null, { flags: { door: lesson === 'breach' || lesson === 'rush', side: lesson === 'flank' || lesson === 'cutOff' } });
+      o.nerve?.gesture(this.leader, 'handGo', now, 0.2);
+    }
     return DONE;
   }
 
@@ -2472,6 +3281,7 @@ export class OutpostSquad implements Squad {
 
   /** Returns false if `spot` is inside the player's occupied indoor room while staying outside. */
   private overtimeSpotAllowed(spot: CoverSpot): boolean {
+    if (!this.outpost.overtimeActive) return true;
     const ord = this.activePlatoonOrder;
     const stayOutside = ord ? ord.stayOutside : !this.breachEntryOpen;
     if (!stayOutside) return true;

@@ -70,6 +70,17 @@ export class FracturePose {
     this.count = 0;
   }
 
+  /** Splinted: the bone, and the joint below it that hung with it, follow the pose again. */
+  mend(bone: number): void {
+    for (let i = this.count - 1; i >= 0; i--) {
+      const b = this.breaks[i]!;
+      if (b.bone !== bone && this.rig.bones[b.bone]!.parent !== bone) continue;
+      this.breaks.splice(i, 1);
+      this.breaks.push(b);
+      this.count--;
+    }
+  }
+
   add(bone: number, style: FractureStyle, skew: number): void {
     if (this.has(bone) || this.count >= MAX_BREAKS) return;
     const def = this.rig.bones[bone]!;

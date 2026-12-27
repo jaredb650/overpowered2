@@ -20,6 +20,9 @@ import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
 import { soldierOf } from '../enemies/outpost/soldier';
+import { preloadVariants, putTogether } from '../enemies/outpost/variants';
+import { PLAIN, sheetFor, type BaseId } from '../enemies/outpost/variants/plan';
+import type { RankLook, VariantId } from '../characters/variants/looks';
 import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
 import { dressWeaponsTeamMember } from '../enemies/outpost/overtime/troops/weaponsTeam';
 import { equipAirLiaison } from '../enemies/outpost/overtime/troops/airLiaison';
@@ -95,6 +98,7 @@ export class LabSpawner {
     void this.enemies.preloadTallow?.();
     void this.enemies.preloadOvertime?.();
     void this.enemies.preloadElite?.();
+    void preloadVariants(ctx);
   }
 
   /** Writes where the crosshair lands on the floor, kept clear of walls and of the player, into `out`. */
@@ -229,7 +233,7 @@ export class LabSpawner {
   /** Spawns an Overtime Flame Trooper at the crosshair (built on a `trooper` body). */
   flameTrooper(ai: AiMode, at?: THREE.Vector3): Enemy | null {
     const pos = at ?? this.aimPoint(ENEMIES.trooper.radius, _at);
-    const e = this.place('trooper', pos, ai);
+    const e = this.asTrooper(pos, ai);
     if (!e) return null;
     return equipFlameTrooper(e, this.ctx, ai);
   }
@@ -237,7 +241,7 @@ export class LabSpawner {
   /** Spawns an Overtime Air Liaison observer at the crosshair (built on a `trooper` body). */
   airLiaison(ai: AiMode, at?: THREE.Vector3): Enemy | null {
     const pos = at ?? this.aimPoint(ENEMIES.trooper.radius, _at);
-    const e = this.place('trooper', pos, ai);
+    const e = this.asTrooper(pos, ai);
     if (!e) return null;
     return equipAirLiaison(e, this.ctx, ai);
   }
@@ -262,8 +266,8 @@ export class LabSpawner {
       if (!Number.isNaN(ground)) p.y = ground;
       positions.push(p);
     }
-    const a = this.place('trooper', positions[0]!, ai);
-    const b = this.place('trooper', positions[1]!, ai);
+    const a = this.asTrooper(positions[0]!, ai);
+    const b = this.asTrooper(positions[1]!, ai);
     if (!a || !b) {
       if (a) this.enemies.withdraw(a);
       if (b) this.enemies.withdraw(b);
@@ -347,6 +351,34 @@ export class LabSpawner {
       placed++;
     }
     return placed;
+  }
+
+  /** A trooper who is about to be dressed as something else: never one of the subtypes. */
+  private asTrooper(at: THREE.Vector3, ai: AiMode): Enemy | null {
+    const variants = this.enemies.outpost?.variants;
+    return variants ? variants.asIssued(() => this.place('trooper', at, ai)) : this.place('trooper', at, ai);
+  }
+
+  /**
+   * One of the regular troops' subtypes (enemies/outpost/variants), or an ordinary man of a given rank, at the crosshair (or `at`).
+   * With the Outpost's rules he comes as a squad of one and thinks for himself; on the Test Range he stands and fights.
+   */
+  variant(id: VariantId, ai: AiMode, at?: THREE.Vector3, rank: RankLook = 'regular', lead?: 'cap' | 'helmet'): Enemy | null {
+    const sheet = sheetFor(id);
+    const base = sheet?.base ?? (Object.keys(PLAIN) as BaseId[]).find(b => PLAIN[b] === id)!;
+    const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES[base].radius, _at);
+    const variants = this.enemies.outpost?.variants;
+    // A rank is a look here and nothing more, so it is put on by hand.
+    if (variants && sheet) {
+      variants.force(id);
+      return this.place(base, pos, ai);
+    }
+    const e = variants ? variants.asIssued(() => this.place(base, pos, ai)) : this.place(base, pos, ai);
+    if (!e) return null;
+    const bare = lead ? lead === 'cap' : rank === 'conscript' || (rank === 'veteran' && e.uid % 2 === 0);
+    putTogether(e, id, { rank, helmet: !bare, carrier: rank !== 'conscript' && lead !== 'cap', lead: !!lead }, this.ctx, this.enemies);
+    if (ai !== 'on') this.still(e, ai);
+    return e;
   }
 
   place(id: EnemyId, at: THREE.Vector3, ai: AiMode): Enemy | null {
@@ -453,7 +485,7 @@ export class LabSpawner {
   /** Places an Overtime Optic spotter at the crosshair (or `at`), dressed and enlisted when Outpost is active. */
   optic(ai: AiMode, at?: THREE.Vector3): Enemy | null {
     const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES.trooper.radius, _at);
-    const e = this.place('trooper', pos, ai);
+    const e = this.asTrooper(pos, ai);
     if (!e) return null;
     const outpost = this.enemies.outpost;
     const s = outpost ? soldierOf(e) : null;
@@ -468,7 +500,7 @@ export class LabSpawner {
   /** Spawns an Overtime Morale Officer at the crosshair (dresses him on Test Range, and enlists his aura/speeches in Outpost). */
   moraleOfficer(ai: AiMode): Enemy | null {
     this.aimPoint(ENEMIES.trooper.radius, _at);
-    const e = this.place('trooper', _at, ai);
+    const e = this.asTrooper(_at, ai);
     if (!e) return null;
     const outpost = this.enemies.outpost;
     if (outpost) {
@@ -496,8 +528,8 @@ export class LabSpawner {
     const lGround = world.nav.groundHeight(lPos.x, lPos.y + 1.5, lPos.z);
     if (!Number.isNaN(lGround)) lPos.y = lGround;
 
-    const gunner = this.place('trooper', gPos, ai);
-    const loader = this.place('trooper', lPos, ai);
+    const gunner = this.asTrooper(gPos, ai);
+    const loader = this.asTrooper(lPos, ai);
     if (!gunner || !loader) return null;
 
     const outpost = this.enemies.outpost;

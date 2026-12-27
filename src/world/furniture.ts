@@ -26,6 +26,7 @@ import { foliageShadow } from './kit/foliage';
 import type { Kit } from './kit/kit';
 import type { TreeSpec } from './trees';
 import type { GateSpec } from './gates';
+import type { FlipSpec } from './flipTables';
 import { Burning, FUELS } from './flammable';
 import { classifyDamageSource } from './destructionMaterials';
 import { WaterTuning, type WaterField, type WaterSource } from './water';
@@ -158,6 +159,8 @@ export class FurnitureSet {
   readonly trees: TreeSpec[] = [];
   /** Security gates, whose wings are parts here (world/gates.ts). */
   readonly gates: GateSpec[] = [];
+  /** Tables men can throw over, each an item here (world/flipTables.ts). */
+  readonly tables: FlipSpec[] = [];
 
   constructor() {
     // One bucket a material, however many chunks it is cut into elsewhere: a part must not straddle two buffers.
@@ -226,8 +229,9 @@ export interface Part {
   /** 0..1, how burnt it is. */
   char: number;
   state: S;
-  /** Middle and half size at home, in the item's axes. */
-  readonly c: THREE.Vector3;
+  /** Middle and half size at home, in the item's axes. `w` is the middle as it was written: the same, unless the item was thrown over. */
+  c: THREE.Vector3;
+  readonly w: THREE.Vector3;
   readonly half: THREE.Vector3;
   readonly tint: [number, number, number];
   readonly lit: boolean;
@@ -242,9 +246,23 @@ export interface Part {
   arc: { a: THREE.Vector3; b: THREE.Vector3; qa: THREE.Quaternion; qb: THREE.Quaternion; time: number } | null;
 }
 
-interface Item {
+/** Whoever can throw a whole item over (world/flipTables.ts) hears what happens to it. */
+export interface ItemKeeper {
+  /** A blow on it. True: the keeper took it, and the part is not hurt. */
+  struck(part: Part, amount: number, at: THREE.Vector3, push: THREE.Vector3, blast: boolean): boolean;
+  /** That part has gone, or with null all of it, without a sound. */
+  lost(part: Part | null): void;
+}
+
+export interface Item {
   readonly id: number;
   readonly q: THREE.Quaternion;
+  /** `q` and `mid` as written. The very same objects, unless it has a keeper. */
+  readonly wq: THREE.Quaternion;
+  readonly wm: THREE.Vector3;
+  keeper: ItemKeeper | null;
+  /** Its keeper looks after what it collides with: it is never split into parts. */
+  oneBox: boolean;
   readonly anchor: THREE.Vector3;
   readonly thin: boolean;
   readonly skin: number;
@@ -380,8 +398,9 @@ export class Furniture {
       const world = (v: THREE.Vector3): THREE.Vector3 => v.applyQuaternion(q).add(_d.set(m[3]!, m[7]!, m[11]!));
       const box = new THREE.Box3();
       for (let i = s.first; i < s.end; i++) box.expandByPoint(lo[i]!).expandByPoint(hi[i]!);
+      const mid = world(box.getCenter(new THREE.Vector3()));
       const item: Item = {
-        id, q, anchor: world(new THREE.Vector3(...s.anchor)), thin: s.thin, skin: s.skin, mid: world(box.getCenter(new THREE.Vector3())), reach: box.getSize(_v).length() / 2,
+        id, q, wq: q, wm: mid, keeper: null, oneBox: false, anchor: world(new THREE.Vector3(...s.anchor)), thin: s.thin, skin: s.skin, mid, reach: box.getSize(_v).length() / 2,
         whole: s.colliders, parts: [], split: false,
       };
       for (let i = s.first; i < s.end; i++) {
@@ -389,7 +408,7 @@ export class Furniture {
         const c = world(new THREE.Vector3().addVectors(lo[i]!, hi[i]!).multiplyScalar(0.5));
         const def = STUFF[w.spec.stuff];
         const part: Part = {
-          id: i, spec: w.spec, def, item, above: [], on: [], hp: health({ spec: w.spec, def }), char: 0, state: S.Whole, c, half: new THREE.Vector3().subVectors(hi[i]!, lo[i]!).multiplyScalar(0.5),
+          id: i, spec: w.spec, def, item, above: [], on: [], hp: health({ spec: w.spec, def }), char: 0, state: S.Whole, c, w: c, half: new THREE.Vector3().subVectors(hi[i]!, lo[i]!).multiplyScalar(0.5),
           tint: [tint[i]![0]! / n, tint[i]![1]! / n, tint[i]![2]! / n], lit: lit[i]!, p: c.clone(), q: q.clone(), collider: null, body: null, still: 0, since: 0, fallSpeed: 0, arc: null,
         };
         this.parts.push(part);
@@ -459,6 +478,60 @@ export class Furniture {
   /** Where one of `FurnitureSet.bone`'s bones is, from where it was written. */
   poseBone(i: number, m: THREE.Matrix4): void {
     this.bones?.set(this.parts.length + i, m);
+  }
+
+  /** Item `i` can be thrown over whole, by `keeper`. */
+  keep(i: number, keeper: ItemKeeper): Item {
+    const item = this.items[i]!;
+    item.keeper = keeper;
+    Object.assign(item, { wq: item.q.clone(), wm: item.mid.clone() });
+    for (const p of item.parts) p.c = p.w.clone();
+    return item;
+  }
+
+  /** What `collider` meets is item `item`. */
+  own(collider: RAPIER.Collider, item: Item): void {
+    this.byCollider.set(collider.handle, item);
+  }
+
+  /** All that is still on an item, turned by `turn` about `base` and moved by `shift` from where it was written. */
+  place(item: Item, base: THREE.Vector3, turn: THREE.Quaternion, shift: THREE.Vector3): void {
+    this.awaken();
+    item.q.copy(turn).multiply(item.wq);
+    item.mid.subVectors(item.wm, base).applyQuaternion(turn).add(base).add(shift);
+    for (const p of item.parts) {
+      p.c.subVectors(p.w, base).applyQuaternion(turn).add(base).add(shift);
+      if (p.state > S.Open) continue;
+      p.p.copy(p.c);
+      p.q.copy(item.q);
+      this.pose(p);
+    }
+    item.anchor.copy(item.mid).setY(base.y + 0.02);
+  }
+
+  /** What stands on an item goes flying: it is being thrown over. */
+  shed(item: Item, push: THREE.Vector3): void {
+    for (const p of item.parts) for (const on of this.resting.get(p) ?? []) this.fall(on, push);
+  }
+
+  /** Takes a part off: in pieces, or whole and flying, turning about `spin`. */
+  takeOff(p: Part, push: THREE.Vector3, gone: boolean, spin?: THREE.Vector3): void {
+    const was = this.quiet;
+    this.quiet = true;
+    this.off(p, push, gone ? S.Gone : S.Loose);
+    if (spin) p.body?.setAngvel(spin, true);
+    this.quiet = was;
+  }
+
+  /** `collider` is of an item its keeper has thrown over. */
+  tipped(collider: RAPIER.Collider): boolean {
+    const o = this.byCollider.get(collider.handle);
+    return !!o && 'parts' in o && o.oneBox;
+  }
+
+  /** That part is still on its item. */
+  on(p: Part): boolean {
+    return p.state <= S.Open;
   }
 
   whole(id: number): boolean {
@@ -727,7 +800,7 @@ export class Furniture {
   }
 
   private hurt(p: Part, amount: number, at: THREE.Vector3, push: THREE.Vector3, blast = false): void {
-    if (p.state > S.Hung || amount <= 0) return;
+    if (p.state > S.Hung || amount <= 0 || p.item.keeper?.struck(p, amount, at, push, blast)) return;
     if (p.spec.leak) this.leak(p, blast ? undefined : at, blast ? undefined : push);
     if (p.spec.sway) this.clatter(p, amount);
     p.hp -= amount;
@@ -905,6 +978,7 @@ export class Furniture {
     if (p.spec.stuff === 'stone' && p.item.parts.some(o => o.spec.stuff === 'soil')) this.earth(p, push);
     this.tell(p);
     this.onGone?.(p);
+    p.item.keeper?.lost(p);
     for (const item of this.resting.get(p) ?? []) this.fall(item);
     for (const a of p.above) {
       if (a.state > S.Hung || a.on.reduce((n, o) => n + (o.state <= S.Open ? 1 : 0), 0) >= (a.spec.need ?? 1)) continue;
@@ -966,7 +1040,7 @@ export class Furniture {
 
   /** The item's one box gives way to a collider on each big part still standing. */
   private split(item: Item): void {
-    if (item.split) return;
+    if (item.split || item.oneBox) return;
     item.split = true;
     this.stats.items++;
     for (const c of item.whole) c.setCollisionGroups(0);
@@ -1050,8 +1124,8 @@ export class Furniture {
     if (p.state === S.Gone) this.fires.forget(p);
     if (p.state === S.Gone) _m.makeScale(0, 0, 0).setPosition(p.c);
     else {
-      _q.copy(p.q).multiply(_q2.copy(p.item.q).invert());
-      _v.copy(p.c).applyQuaternion(_q);
+      _q.copy(p.q).multiply(_q2.copy(p.item.wq).invert());
+      _v.copy(p.w).applyQuaternion(_q);
       _m.makeRotationFromQuaternion(_q).setPosition(p.p.x - _v.x, p.p.y - _v.y, p.p.z - _v.z);
     }
     this.bones.set(p.id, _m);
@@ -1074,6 +1148,7 @@ export class Furniture {
           continue;
         }
         const dealt = amount * (0.4 + 0.6 * k) * share * (p.spec.blast ?? 1);
+        if (item.keeper?.struck(p, dealt, center, push, true)) continue;
         // Close in, wood goes to splinters. Farther out it is torn off whole.
         if (p.state <= S.Hung && dealt >= p.hp) this.off(p, push, k > 0.6 && p.def.shatter && chance(p.id, 8) < 0.6 ? S.Gone : S.Loose);
         else this.hurt(p, dealt, center, push, true);
@@ -1086,13 +1161,15 @@ export class Furniture {
     return this.items.map(item => ({ point: item.anchor.clone(), fall: () => this.fall(item) }));
   }
 
-  private fall(item: Item): void {
+  private fall(item: Item, push?: THREE.Vector3): void {
     const was = this.quiet;
     this.quiet = true;
     for (const p of item.parts) {
       // Nothing is left to hang from.
       if (p.spec.hang && p.state < S.Hung) p.state = S.Hung;
-      this.off(p, _v.set((chance(p.id, 1) - 0.5) * 0.8, -0.4, (chance(p.id, 2) - 0.5) * 0.8).clone(), S.Loose);
+      _v.set((chance(p.id, 1) - 0.5) * 0.8, -0.4, (chance(p.id, 2) - 0.5) * 0.8);
+      if (push) _v.add(push);
+      this.off(p, _v.clone(), S.Loose);
     }
     this.quiet = was;
   }
@@ -1112,6 +1189,7 @@ export class Furniture {
         this.fires.forget(p);
         this.pose(p);
       }
+      item.keeper?.lost(null);
     }
     this.bones?.flush();
   }

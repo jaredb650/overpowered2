@@ -224,6 +224,7 @@ are a compositor animation and survive a blocked main thread. `performance.mark(
 | Stims | `.vit-stim`, `.st-*` in `css/hud.css`, built in `hud/vitals.ts`: the key, one pip per stim (`STIM.max`), and INJECT blinking under 35% health with a stim ready and none going. Pips dim while one goes in |
 | Contract notice | Copy in `contracts/data.ts`, layout `.mm-brief` and `.nt-*` in `css/screens.css`. It has to end above the wordmark |
 | Minimap | `NEAR_RANGE`, `FAR_RANGE`, `FAR_SPEED`, `REDRAW` in `hud/minimap.ts` |
+| Map icons | `MAP_ICONS` (shapes) in `hud/mapIcons.ts`; sizes `PICKUP_SIZE`, `MARKER_SIZE`, `MACHINE_SIZE`, `PERSON_SIZE` in `hud/minimap.ts` |
 | Gore levels | `GORE_TABLE` in `settings.ts` |
 | What stays on the floor ("Mess": Low, Clear at wave break, Standard, Everything) | `MESS` in `gore/mess.ts`, written by `applyMess` in `settings.ts`; `docs/notes/gore.md`, "The mess that stays" |
 | Guide copy | `data.ts`. Numbers come from `MOVE`, `WEAPONS`, `TUNING`, `EFFECTS`, `WINDOWS`, `STACK`, `SCORE`, so a retune updates the guide. Enemy first waves are copied from `ROSTER`, which is not exported |
@@ -310,3 +311,15 @@ meaningful here. The scripts lived in the session scratchpad, not in the repo.
 | Contract select, Sonar brain chip, comms feed | See `docs/notes/contracts.md` | |
 | Menu background | `tools/scripts/menu-backdrop.mjs`, dpr 2, at 1440x900, 2100x900 and 1280x720, and `?menubg=map` and `?menubg=still` | Subject between the list and the notice at all three, and above the wordmark on the splash. With the helmet, cloud heads and fittings (2026-11-10): `render()` with the GPU's work 2.7 to 2.8 ms against 7.2 to 7.3 for the flythrough measured back to back, CPU per render 0.5 ms (p50) against 2.6, 28 draws and 18.5k triangles against 188 and 536k. Three round trips: menu 291/99/121 then 292/99/122 twice (geometries/textures/programs), run 275/95/110 each time, so nothing grows. Guide and settings keep the helicopter, the rules show the map. Only aborted mp3 requests in the console |
 | Track name | `tools/scripts/music-live.mjs` at 1440x900, dpr 2: a real click on the splash, then the DOM and a screenshot | `OST Clerical Violence` top centre over the menu, opacity 1 two seconds after the track started. In a run (`?autostart=1`) it shows top centre at opacity 1, clear of the wave counter and minimap. Not looked at beside the boss bar |
+
+## Map icons
+
+Everything on the minimap and the compass that is not an enemy has its own shape (`src/ui/hud/mapIcons.ts`, 24x24 straight-segment
+paths); enemies stay red squares and wedges. A man a medic has laid down out of the fight (`outOfIt`) is not drawn: he is off the count too. `hud.marker(...)` and `hud.follow(...)` take a last `icon` (`MapIcon`,
+`core/gameplay.ts`). A marker without one is the objective's diamond. A followed thing is drawn on the minimap only if it has an
+icon, held on the rim when off the map. A pickup under a marker of its own (pod, capsule) is drawn once, as the marker.
+
+- Allied TIAMAT: his own icon, green (`TIAMAT_MARK`, `allies/data.ts`), paler green for a moment when hit.
+- The player's Distraint Frame: a mech, violet (`FRAME_MARK`, `frame/data.ts`), on the maps, the marker and the boarding prompt. The
+  call-in's own red (`CALLINS.frame.color`) is unchanged elsewhere. Enemy Frames (Overtime's pilots, the Ironclad) use the same
+  shape in their orange and red-orange.

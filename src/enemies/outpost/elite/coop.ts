@@ -90,6 +90,18 @@ export const freshMove = (): MoveView => ({
 
 /** Host: the move this Advisor is in, into `out`. False when he is in none. */
 export function readMove(s: Soldier, out: MoveView): boolean {
+  // An ordinary soldier has one: over a desk (outpost/vault.ts).
+  const over = s.elite ? null : s.vaulting;
+  if (over && s.e.alive) {
+    out.k = 'vault';
+    out.t = over.t;
+    out.to.copy(over.to);
+    out.hand.copy(over.hand);
+    out.lift = over.height;
+    out.flight = out.other = 0;
+    out.mirror = out.hit = out.whiff = false;
+    return true;
+  }
   const adv = s.elite?.id === 'elite_advisor' ? s.elite.advisor : null;
   const m = adv?.move;
   if (!m || !m.kind || !s.e.alive) return false;

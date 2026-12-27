@@ -424,7 +424,7 @@ export const ENEMY_GUIDE: readonly { id: EnemyId; wave: number; role: string; ti
   { id: 'drone', wave: 13, role: 'Flyer', tip: 'Hovering gun. It falls and crashes when shot.' },
   { id: 'burner', wave: 14, role: 'Zone', tip: 'Flamethrower inside 10 m. Its tank explodes.' },
   { id: 'butcher', wave: 14, role: 'Heavy', tip: 'Hook and cleaver. Lunges in from 16 m and knocks you back. Its chest bursts.' },
-  { id: 'warden', wave: 15, role: 'Support', tip: 'Shields and buffs its neighbours. Kill it first.' },
+  { id: 'warden', wave: 15, role: 'Support', tip: 'A shield technician. Throws bubbles over whoever stands beside him. Kill him first and they all go down.' },
 ];
 
 export const ENEMY_NOTE = 'Bumping a body costs nothing: every hit you take is a telegraphed attack. Maimed enemies keep coming, so finish them. With three left in a wave they all show on your HUD. ' +

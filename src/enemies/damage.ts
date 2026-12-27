@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { DroneBone, HumanoidBone as B, isArmRegion, isLegRegion, type GoreRegion } from '../characters/rig';
-import { CG, DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type RayHit, type SlicePlate } from '../core/contracts';
+import { CG, DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type RagdollOptions, type RayHit, type SlicePlate } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import { countsAsHeadshot, type ArmourOutcome, type DamageResult, type KillEvent } from '../core/gameplay';
@@ -23,6 +23,7 @@ import {
 } from '../gore/seize';
 import { standBudget, StandTuning } from '../gore/stand';
 import { STRUGGLE_PASS } from '../gore/reflex';
+import { throesOf } from '../gore/throes';
 import { bursts, HEAVY_ROUND } from './wounds/rules';
 import { resolveZone, type ZoneHit } from './wounds/zones';
 import { blowsOut } from '../gore/torso';
@@ -43,7 +44,7 @@ import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
 import { AUGER, augerThrow, isAugerHit } from '../weapons/auger';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
-import { ENEMIES, REGION_DAMAGE } from './data';
+import { ENEMIES, REGION_DAMAGE, type BlastSuit } from './data';
 import { LIMB_SIZE, limbPoolSize, usesJointLimbPools } from './limbPools';
 import { wearKindOf } from '../characters/anatomy/wear';
 import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
@@ -362,6 +363,8 @@ const BLEED_COLLAPSE_MAX = 2.6;
 /** How hard a body with anatomy twitches after a death that took it all at once, and one that came as a relief. */
 const SUDDEN_TWITCH = 1;
 const SLOW_TWITCH = 0.45;
+/** A round over this many newton-seconds throws a man off his feet: he does not go over in his own time. */
+const DYING_FORCE = 130;
 /** A lethal headshot drops him like a sack, and he lies still. A sudden death's twitch with `?weight=0`. */
 const HEADSHOT_TWITCH = WEIGHT_PASS ? 0 : SUDDEN_TWITCH;
 /**
@@ -564,6 +567,33 @@ export function armourHit(
     out.wear = round * shred;
     out.through = amount * 0.5;
   }
+  return out;
+}
+
+/** What of a hit gets through a bomb suit to the man in it. Blades, fire and boots are not what it is for. */
+export const suitShare = (suit: BlastSuit, d: Pick<DamageInfo, 'type'>): number =>
+  d.type === 'explosive' ? suit.blast : d.type === 'bullet' || d.type === 'pellet' ? suit.rounds : 1;
+/** What is left of a blast's shove on a man whose suit is holding. */
+const SUIT_SHOVE = 0.12;
+/** The share of a blast's shove his body takes on live muscles: next to none while the suit would hold one more, all of it after. */
+export const suitBrace = (e: Enemy, now: number): number => {
+  const suit = e.def.suit;
+  return suit && Math.max(0, e.rocked - (now - e.rockedAt) / suit.forgets) + 1 < suit.rocks ? SUIT_SHOVE : 1;
+};
+/** How hard it rocks him on his feet, of a stagger's 0 to 1. */
+const SUIT_ROCK = 0.34;
+
+/**
+ * One round on a wall (`PlateSpec.tough`: the Gun-Shield Brute's). Light wears it by half the round as any plate; a medium
+ * round only wears it, where it would wreck a breastplate; a heavy or armour-piercing one goes through with a third of its worth.
+ */
+export function wallHit(
+  cls: ArmourClass, round: number, amount: number, shred = 1, load?: AmmoLoad,
+  out: { wear: number; through: number } = { wear: 0, through: 0 },
+): { wear: number; through: number } {
+  const heavy = cls === 'heavy' || load === 'ap' || load === 'api';
+  out.wear = round * (cls === 'light' && !heavy ? LIGHT_WEAR : 1) * shred;
+  out.through = heavy ? amount * 0.35 : 0;
   return out;
 }
 
@@ -1139,6 +1169,9 @@ export class DamageModel {
       const scale = Math.min(1.06, Math.max(0.5, amount / FLYING_KNEE.damage));
       amount = e.maxHealth * FLYING_KNEE.bruteKneeShare * scale;
     }
+    if (e.def.suit && d.amount < BLAST.certain) amount *= suitShare(e.def.suit, d);
+    // Counted once a blast, and before his plates: whichever of them takes it, it is the suit that keeps him on his feet.
+    this.suitHolds = facts && !!e.def.suit && d.type === 'explosive' && d.amount < BLAST.certain && !this.rock(e, d, amount);
     if (gaffShieldKill) amount = Math.max(amount, e.health + 1);
     res.headshot = region === 'head' && !area && (isStompSource(d.source) || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
@@ -1153,7 +1186,7 @@ export class DamageModel {
     // A round that goes through armour takes the armour with it: the Sabot's dart deletes the piece it passes, a shaped
     // charge on the body strips every plate he wears (only the one it hit on a boss, so one rocket cannot skip his phases).
     if (reaches && (d.pierces || shears) && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);
-    let plate = !reaches || d.pierces || bare ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e) : this.plateFor(e, region, d);
+    let plate = !reaches || d.pierces || bare ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e, d) : this.plateFor(e, region, d);
     // A katana's edge meets only a plate its cut's plane touches (gore/armourCut.ts): the neck cut goes in under the helmet.
     if (plate && !told && d.slicePlaneNormal && routesKatana(e, d) && !bladeMeets(plate, d)) plate = null;
     // A copy may lack the host's piece, or have already sent it flying on a prediction. Its stop still counts.
@@ -1183,7 +1216,9 @@ export class DamageModel {
         through = amount;
       } else {
         // One rule in every mode, by the class of the round (docs/proposals/armour-and-headshots-plan.md, section 2).
-        ({ wear, through } = armourHit(this.armourClass(plate, d), plate.hp, d.amount, amount, shred, d.load, _armourResult));
+        const cls = this.armourClass(plate, d);
+        ({ wear, through } = plate.spec.tough ? wallHit(cls, d.amount, amount, shred, d.load, _armourResult)
+          : armourHit(cls, plate.hp, d.amount, amount, shred, d.load, _armourResult));
       }
       if (through > 0 && !area) {
         if (!told) found.transfer = { plate: plateIndex, broke: wear >= plate.hp, share: through / amount };
@@ -1194,8 +1229,11 @@ export class DamageModel {
       // A guest wears its own copy of the plate, as its best guess at the host's.
       plate.hp -= wear;
       const broken = told ? told.broke : plate.hp <= 0;
-      if (broken) this.shootOff(e, plate, d);
-      else {
+      if (broken) {
+        this.shootOff(e, plate, d);
+        // His ammunition was behind that hit (outpost/variants). The guests hear of it as the blast, and as the kill.
+        if (facts && plate.spec.cookOff && this.cookOff(e, plate, d)) return this.lethal(e, d, res, region, false);
+      } else {
         const full = plate.spec.hp * e.maxHealth;
         bucklePlate(plate, full, localPt);
         if (DevFlags.plateMotion && !isHelmetPlate(plate.spec) && d.type === 'bullet' && !d.source?.startsWith('execute_') && !e.scriptedNpc &&
@@ -1479,6 +1517,20 @@ export class DamageModel {
     }
   }
 
+  /** This hit is a blast his bomb suit is holding: it rocks him and no more. Set per hit, read by the reaction. */
+  private suitHolds = false;
+
+  /** One more blast on a bomb suit. True when it is one too many: he goes over, and starts again from nothing. */
+  private rock(e: Enemy, d: DamageInfo, amount: number): boolean {
+    const suit = e.def.suit!;
+    const { now } = this.w;
+    e.rocked = Math.max(0, e.rocked - (now - e.rockedAt) / suit.forgets) + (d.reach !== undefined && d.reach > 0.55 ? 0.6 : 1);
+    e.rockedAt = now;
+    if (e.rocked < suit.rocks && amount < e.health + e.armor) return false;
+    e.rocked = 0;
+    return true;
+  }
+
   /** The ring this body stood in has its say, or null for anything but a blast's splash. Bosses only take the damage. */
   private rolled(e: Enemy, d: DamageInfo, amount: number): BlastRoll | null {
     if (d.reach === undefined || d.blastKind === undefined || e.isBoss) return null;
@@ -1486,6 +1538,14 @@ export class DamageModel {
       this.seenIn = d.explosionId ?? -1;
       this.seen.fill(0);
       this.cuts = 0;
+    }
+    if (e.def.suit && amount < BLAST.certain) {
+      // The suit keeps him in one piece: he stands there dazed, or this was the one too many and over he goes.
+      const roll = this.blastRoll;
+      roll.amount = amount;
+      roll.fatal = amount >= e.health;
+      roll.outcome = roll.fatal || !this.suitHolds ? 'thrown' : 'dazed';
+      return roll;
     }
     const body = this.blastBody;
     body.health = e.health;
@@ -2130,12 +2190,32 @@ export class DamageModel {
   }
 
   /** A blast chips whichever plate is left. */
-  private blastPlate(e: Enemy): Plate | null {
+  private blastPlate(e: Enemy, d?: DamageInfo): Plate | null {
+    // A wall takes the blast in front of it, and none of one behind.
+    const wall = d && Math.sin(e.yaw) * d.dir.x + Math.cos(e.yaw) * d.dir.z < -0.2 ? e.plates.find(p => p.spec.tough && p.hp > 0) : undefined;
+    if (wall) return wall;
     for (let i = 0; i < e.plates.length; i++) {
       const p = e.plates[i]!;
-      if (p.hp > 0) return p;
+      if (p.hp > 0 && !p.spec.tough) return p;
     }
     return null;
+  }
+
+  /** What was in the pouch, the belt or the rack that was just shot off. True if it killed him. */
+  private cookOff(e: Enemy, plate: Plate, d: DamageInfo): boolean {
+    const o = this.m.outpost;
+    if (plate.spec.cookOff === 'smoke') {
+      o?.commander?.smoke?.pop(e.position);
+      return false;
+    }
+    if (plate.spec.cookOff === 'flash') {
+      // Sent back, as far as anyone near him is concerned: it blinds his own side as well.
+      this.w.ctx.events.emit('flashbang:bang', { position: _v.copy(e.center), by: e.uid, returned: true });
+      return false;
+    }
+    if (!e.def.tank || e.tankBlown) return false;
+    this.blowTank(e, d);
+    return true;
   }
 
   /** A plate broken off him. `shatter` the chance it bursts (else from the round), `dir` the way it goes (else back up the round). */
@@ -2664,6 +2744,7 @@ export class DamageModel {
       }
       // Section 14.1: what kills a man all at once drops him where he is. Only a clock gives him time to go.
       if (seize) this.ragdoll(e, d, force, twitch, true, seize);
+      else if (!blownUp && !blast && this.takesTime(e, d, force, slowly)) this.ragdoll(e, d, force, twitch, false, undefined, this.lastSeconds(e, d, region, slowly));
       else if (!blownUp && !e.shieldPinned && this.diesOnFeet(e, d, force) && (!body || slowly)) this.collapse(e, d, region, force, slowly, twitch);
       else this.ragdoll(e, d, force, twitch);
       // The Mattock slug throws what it kills whole, further than buckshot (weapons/mattock.ts `slugThrow`), on every screen.
@@ -2959,7 +3040,36 @@ export class DamageModel {
     this.w.ctx.gore.collapse(e.char, o);
   }
 
-  ragdoll(e: Enemy, d: DamageInfo | null, force: number, twitch?: number, limp = false, seize?: SeizeOptions): void {
+  /** In between: a man killed by rounds or by bleeding goes over his own way and is not done the moment he is dead (`throes.ts`). */
+  private takesTime(e: Enemy, d: DamageInfo, force: number, slowly: boolean): boolean {
+    if (DevFlags.recovery !== 'between' || e.def.machine || e.boss || e.isBoss || e.shieldPinned || e.pinned || (profileOf(e)?.pain ?? 0) <= 0) return false;
+    if (slowly && e.burning <= 0) return !e.airborne || this.w.ctx.gore.downed(e.char) !== null;
+    if (AREA_TYPES.has(d.type) || d.type === 'melee' || d.type === 'slash' || d.vaporize || d.ragdollTorque || d.headBurst || d.source?.startsWith('execute_')) return false;
+    const held = this.w.ctx.gore.downed(e.char) !== null;
+    return force <= DYING_FORCE && e.maim.legs !== 1 && !e.char.severed.has('abdomen') && (held || !e.airborne);
+  }
+
+  private lastSeconds(e: Enemy, d: DamageInfo, region: GoreRegion, slowly: boolean): NonNullable<RagdollOptions['dying']> {
+    const o = this.dyingOptions;
+    o.dir.copy(d.dir);
+    // Whatever his body still does, nobody may take it for a man in the fight: his gun goes the moment he does.
+    const outpost = this.m.outpost, s = outpost ? soldierOf(e) : null;
+    if (s && s.weapon !== 'none') outpost!.dropWeapon(s, false);
+    if (slowly) {
+      o.kind = 'faint';
+      o.point = null;
+      return o;
+    }
+    o.bone = d.bone ?? REGION_BONE[region] ?? 0;
+    o.point = this.dyingAt.copy(d.point);
+    const { zone } = resolveZone(e.char.bones[o.bone], o.bone, region, d.point, d.dir, e.char.rig.height / 1.85, _seizeZone);
+    o.kind = throesOf(zone, this.m.outpost?.wounds.bodyOf(e)?.count ?? 1, Math.random);
+    return o;
+  }
+  private readonly dyingAt = new THREE.Vector3();
+  private readonly dyingOptions: NonNullable<RagdollOptions['dying']> = { kind: null, bone: 0, point: null, dir: new THREE.Vector3() };
+
+  ragdoll(e: Enemy, d: DamageInfo | null, force: number, twitch?: number, limp = false, seize?: SeizeOptions, dying?: RagdollOptions['dying']): void {
     const { ctx } = this.w;
     if (d) {
       const bone = d.bone ?? REGION_BONE[d.region ?? 'chest'] ?? 0;
@@ -2991,6 +3101,7 @@ export class DamageModel {
     this.m.ragdollOptions.twitch = twitch;
     this.m.ragdollOptions.limp = limp;
     this.m.ragdollOptions.seize = seize;
+    this.m.ragdollOptions.dying = dying;
     ctx.gore.ragdoll(e.char, this.m.ragdollOptions);
     if (d?.source === 'kickAxe' && cap > 0 && _kickThrow.y < 0) ctx.gore.rebound?.(e.char, AXE_KICK.rebound);
     if (cap > 0 && d?.source === 'flyingKnee') ctx.fx.kneeTrail?.(e.char);
@@ -3041,6 +3152,8 @@ export class DamageModel {
     }
 
     let pushForce = d.force || DEFAULT_FORCE[d.type];
+    // Held by the suit: a shove, whatever it was. A guest goes by the host's word on it (`throws`).
+    if (e.def.suit && d.type === 'explosive' && (this.facts ? this.suitHolds : !throws)) pushForce *= SUIT_SHOVE;
     // The firehose (weapons/hose.ts): a hosing gun's push builds on a body it keeps hitting, and its hits rock harder.
     const hose = armoured ? undefined : hoseOf(d.source);
     const hoseLevel = hose ? HOSE.hit(e.char, hose, this.w.now) : 0;
@@ -3258,6 +3371,11 @@ export class DamageModel {
     else if (d.source === 'fists' && d.force <= WEAPONS.fists.force) {
       // A lead jab snaps the head back and leaves room for another punch. Heavy blows use the normal knockdown roll.
       r.level = 'flinch';
+      r.knockout = r.tripped = false;
+    } else if (this.suitHolds && d.type === 'explosive') {
+      // A bomb suit that is holding: he rocks on his feet, however near it was. Never thrown, never on the floor.
+      r.level = 'stagger';
+      r.strength = Math.min(r.strength, SUIT_ROCK);
       r.knockout = r.tripped = false;
     }
     const told = this.told;
@@ -4102,7 +4220,22 @@ export class DamageModel {
    * gore has him, before anything reads how long he takes. A floored man (his wounds keep him down) and today's are left be.
    */
   feelFall(e: Enemy): void {
-    if (DevFlags.recovery !== 'between' || e.maim.legs === 0 || this.m.outpost?.wounds.bodyOf(e)?.floored) return;
+    if (DevFlags.recovery !== 'between') return;
+    if (!e.def.machine && !e.boss && (profileOf(e)?.pain ?? 0) > 0) {
+      // A man whose wounds are the end of him lies there the way they have him lie, alive as he still is.
+      const wounds = this.m.outpost?.wounds.bodyOf(e);
+      const badly = wounds && (wounds.floored || wounds.condition === 'mortal' || wounds.condition === 'downed');
+      let worst = badly ? wounds.held?.zone : undefined;
+      if (badly && !worst) {
+        let most = 0;
+        for (let i = 0; i < wounds.count; i++) if (wounds.wounds[i]!.severity > most) {
+          most = wounds.wounds[i]!.severity;
+          worst = wounds.wounds[i]!.zone;
+        }
+      }
+      this.w.ctx.gore.goOver?.(e.char, worst ? throesOf(worst, wounds!.count, Math.random) : null);
+    }
+    if (e.maim.legs === 0 || this.m.outpost?.wounds.bodyOf(e)?.floored) return;
     const profile = profileOf(e);
     const c = profile && conditionOf(e);
     if (!c) return;

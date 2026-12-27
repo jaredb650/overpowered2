@@ -1,5 +1,5 @@
 /**
- * The enemy snapshot lane's bytes, version 4: what the host sends of its enemies, and how both ends read it (replicas.ts).
+ * The enemy snapshot lane's bytes, version 5: what the host sends of its enemies, and how both ends read it (replicas.ts).
  *
  * The lane is unreliable and unordered: a packet arrives once or never, in any order. So the host never sends "the snapshot".
  * It sends **chunks**, each one whole on its own and small enough for one packet (`CHUNK_BYTES`): a header with the host's
@@ -19,13 +19,13 @@
  * | 15 | u8 | ms between the host's ticks as they really run (50 at 20 fps or better; more on a slow host) |
  *
  * A states chunk then carries its records. Every record has the 27 motion bytes; a **full** record (bit 0 of `bits`) has 17
- * more for slow-changing state and optionally three more for armor. A guest can only make an enemy from a full record: the host sends one when an enemy is new,
+ * more for slow-changing state, optionally three more for armor, two for a subtype and seven or more for dressings. A guest can only make an enemy from a full record: the host sends one when an enemy is new,
  * for `FULL_TICKS` after anything in it changes, and at least every `KEY_EVERY` ticks.
  *
  * | 0 | u32 | uid |
  * | 4 | u8 | bits: 1 full, 2|4 tier (0 near, 1 far, 2 far and thinned), 8|16 legs it can stand on (0-2), 32 getting up, 64 aiming at its target, 128 burning with white phosphorus (`PHOSPHORUS`) |
  * | 5 | u8 | flags: 1 airborne, 2 downed, 4 frozen, 8 burning, 16 shield, 32 ward, 64 boss entry, 128 can be cuffed |
- * | 6 | u8 | state: 1|2 coarse animation (0 move, 1 windup, 2 attack, 3 stagger), 4|8 the slot of the player it is after, 16 extended plate mask |
+ * | 6 | u8 | state: 1|2 coarse animation (0 move, 1 windup, 2 attack, 3 stagger), 4|8 the slot of the player it is after, 16 extended plate mask, 32 a subtype follows, 64 dressings follow |
  * | 7 | 3 x f32 | feet position |
  * | 19 | i16 | yaw, radians x 10000 |
  * | 21 | 3 x i16 | velocity, cm/s |
@@ -37,6 +37,8 @@
  * | 36 | f32 | max health |
  * | 40 | f32 | armour |
  * | 44 | optional u24 | intact plates 8–31, when bit 4 of byte 6 is set |
+ * | then | optional 2 x u8 | which subtype he is and how he was issued (outpost/variants), when bit 5 of byte 6 is set |
+ * | then | optional u8, u16, u32, n x u24 | his dressings (characters/bandages.ts), when bit 6 of byte 6 is set: how many patches, the bones wrapped, their stains, the patches |
  *
  * A roster chunk carries the uid (u32) of every living enemy: a guest withdraws a copy the roster no longer names.
  */
@@ -44,7 +46,7 @@ import type { EnemyId, WavePhase } from '../../core/gameplay';
 import { UNRELIABLE_SAFE_BYTES } from '../room';
 import { ENEMY_IDS, REGIONS, type Vec } from './wire';
 
-export const SNAPSHOT_MAGIC = 0xc206; // 0xc205 is reserved for side packets (context.ts).
+export const SNAPSHOT_MAGIC = 0xc207; // 0xc205 is reserved for side packets (context.ts).
 /** The host's send tick, ms: near enemies go every tick (20 a second). */
 export const TICK_MS = 50;
 /** A far enemy goes every this many ticks (5 a second); over the byte ceiling, every `FAR_EVERY_TIGHT` (2 a second). */
@@ -82,7 +84,12 @@ export const HEADER_BYTES = 16;
 export const MOTION_BYTES = 27;
 export const FULL_BYTES = 44;
 const EXTENDED_PLATES = 16;
-const fullBytes = (extended: boolean) => FULL_BYTES + (extended ? 3 : 0);
+const SUBTYPE = 32;
+const DRESSED = 64;
+/** Patches one enemy's record carries at most (wounds/index.ts `MAX_PATCHES`). */
+export const MAX_PATCHES = 6;
+/** `patches`: how many, or -1 for an enemy with nothing on him. */
+const fullBytes = (extended: boolean, subtype: boolean, patches: number) => FULL_BYTES + (extended ? 3 : 0) + (subtype ? 2 : 0) + (patches < 0 ? 0 : 7 + patches * 3);
 /**
  * The most a chunk weighs: it then crosses in one packet (WebRTC cuts anything larger into packets of about 1,200 bytes, and
  * with no resend one lost packet would lose the lot).
@@ -99,7 +106,12 @@ export const POSTURES = ['stand', 'crouch', 'cover', 'peek', 'leanLeft', 'leanRi
   'ready', 'guard', 'kneelFire', 'blindLeft', 'blindRight', 'blindOver', 'cowerPlead', 'cowerHuddle', 'fleeDuck', 'breather',
   'limpLeft', 'limpRight', 'limpKneelLeft', 'limpKneelRight', 'lung', 'armLeft', 'armRight', 'dazed', 'tend', 'fleeHurtLeft', 'fleeHurtRight',
   'floorFire', 'floorCrawlLeft', 'floorCrawlRight', 'floorDying',
-  'panicRun', 'panicRunLeft', 'panicRunRight'] as const;
+  'panicRun', 'panicRunLeft', 'panicRunRight',
+  // Soldier AI 2: behind a tall wall, and what men do to each other.
+  'wallLeft', 'wallRight', 'wallLeanLeft', 'wallLeanRight', 'wallLowLeft', 'wallLowRight', 'wallBlindLeft', 'wallBlindRight',
+  'slap', 'slapped', 'shake', 'shaken', 'haulUp', 'hauledUp', 'steadyHand', 'nod', 'beckon', 'haul', 'hauled',
+  'shove', 'shoved', 'refuse', 'handGo', 'handStop', 'radio', 'flipTable', 'pickUp', 'kneelBy', 'stackUp', 'barge',
+  'charge', 'propped', 'tapOut', 'capUp'] as const;
 export type PostureId = typeof POSTURES[number];
 /** Flag bits. */
 export const AIRBORNE = 1, DOWNED = 2, FROZEN = 4, BURNING = 8, SHIELD = 16, WARD = 32, BOSS_ENTRY = 64;
@@ -128,10 +140,19 @@ export interface WireEnemy {
   x: number; y: number; z: number; yaw: number; vx: number; vy: number; vz: number;
   /** Full records only. */
   id: number; plates: number; posture: number; severed: number; health: number; maxHealth: number; armor: number;
+  /** The subtype he is and how he was issued (`Enemy.variantCode`, `variantLook`); 0 and 0 for an ordinary enemy. */
+  variant: number; look: number;
+  /** The dressings on him (`Enemy.bandages`), 0 for none. */
+  bandages: number;
+  /** The stains on them (`Enemy.soaks`), and his patches (`Enemy.patches`). */
+  soaks: number;
+  patches: number[];
 }
+/** Patches in this record, or -1 when he has no dressings of any kind. */
+export const patchesOf = (e: Pick<WireEnemy, 'bandages' | 'patches'>): number => (e.bandages || e.patches.length ? Math.min(MAX_PATCHES, e.patches.length) : -1);
 
 export const wireEnemy = (): WireEnemy => ({ uid: 0, full: false, tier: 0, legs: 2, rising: false, aiming: false, flags: 0, animation: 0, target: 0,
-  x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, id: 0, plates: 0, posture: 0, severed: 0, health: 0, maxHealth: 0, armor: 0 });
+  x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, id: 0, plates: 0, posture: 0, severed: 0, health: 0, maxHealth: 0, armor: 0, variant: 0, look: 0, bandages: 0, soaks: 0, patches: [] });
 
 /** A chunk's header. `time` and `tick` are as sent (wrapped); replicas.ts unwraps them. */
 export interface ChunkHeader {
@@ -147,6 +168,12 @@ export interface ChunkHeader {
 }
 
 export const chunkHeader = (): ChunkHeader => ({ kind: 0, count: 0, time: 0, tick: 0, wave: 0, phase: 0, nextWaveIn: 0, alive: 0, tickMs: TICK_MS });
+
+/** The patch count of the full record at `at`, or -1 for one with no dressings. */
+const worn = (v: DataView, at: number): number => {
+  const state = v.getUint8(at + 6);
+  return state & DRESSED ? v.getUint8(at + fullBytes(!!(state & EXTENDED_PLATES), !!(state & SUBTYPE), -1)) : -1;
+};
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 const wrapAngle = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -180,8 +207,8 @@ export class ChunkWriter {
   get count(): number { return this.records; }
 
   /** Room for one more record of this kind (a uid, in a roster)? */
-  fits(full: boolean, plates = 0): boolean {
-    return this.records < 255 && this.at + (this.view.getUint8(2) === 1 ? 4 : full ? fullBytes(!!(plates >>> 8)) : MOTION_BYTES) <= CHUNK_BYTES;
+  fits(full: boolean, plates = 0, variant = 0, patches = -1): boolean {
+    return this.records < 255 && this.at + (this.view.getUint8(2) === 1 ? 4 : full ? fullBytes(!!(plates >>> 8), variant > 0, patches) : MOTION_BYTES) <= CHUNK_BYTES;
   }
 
   add(e: WireEnemy): void {
@@ -190,7 +217,9 @@ export class ChunkWriter {
     v.setUint8(o + 4, (e.full ? 1 : 0) | (e.tier & 3) << 1 | (e.legs & 3) << 3 | (e.rising ? 32 : 0) | (e.aiming ? 64 : 0) | (e.flags & PHOSPHORUS ? 128 : 0));
     v.setUint8(o + 5, e.flags & 255);
     const extended = e.full && !!(e.plates >>> 8);
-    v.setUint8(o + 6, (e.animation & 3) | (e.target & 3) << 2 | (extended ? EXTENDED_PLATES : 0));
+    const subtype = e.full && e.variant > 0;
+    const patches = e.full ? patchesOf(e) : -1;
+    v.setUint8(o + 6, (e.animation & 3) | (e.target & 3) << 2 | (extended ? EXTENDED_PLATES : 0) | (subtype ? SUBTYPE : 0) | (patches >= 0 ? DRESSED : 0));
     // Whatever the game holds, what goes out can be read: one enemy with a broken number (a `NaN` health, a fall past the
     // edge of the world) must not cost every enemy that shares its chunk their state on every guest.
     v.setFloat32(o + 7, sane(e.x, -PLACE_MOST, PLACE_MOST), true); v.setFloat32(o + 11, sane(e.y, -PLACE_MOST, PLACE_MOST), true); v.setFloat32(o + 15, sane(e.z, -PLACE_MOST, PLACE_MOST), true);
@@ -205,11 +234,26 @@ export class ChunkWriter {
         v.setUint16(o + 44, e.plates >>> 8, true);
         v.setUint8(o + 46, e.plates >>> 24);
       }
+      if (subtype) {
+        const at = o + fullBytes(extended, false, -1);
+        v.setUint8(at, e.variant);
+        v.setUint8(at + 1, e.look);
+      }
+      if (patches >= 0) {
+        const at = o + fullBytes(extended, subtype, -1);
+        v.setUint8(at, patches);
+        v.setUint16(at + 1, e.bandages, true);
+        v.setUint32(at + 3, e.soaks >>> 0, true);
+        for (let i = 0; i < patches; i++) {
+          v.setUint16(at + 7 + i * 3, e.patches[i]! & 0xffff, true);
+          v.setUint8(at + 9 + i * 3, e.patches[i]! >>> 16);
+        }
+      }
       v.setUint8(o + 29, e.posture);
       v.setUint16(o + 30, e.severed & 0xffff, true);
       v.setFloat32(o + 32, sane(e.health, 0, HEALTH_MOST), true); v.setFloat32(o + 36, sane(e.maxHealth, 0, HEALTH_MOST), true); v.setFloat32(o + 40, sane(e.armor, 0, HEALTH_MOST), true);
     }
-    this.at = o + (e.full ? fullBytes(extended) : MOTION_BYTES);
+    this.at = o + (e.full ? fullBytes(extended, subtype, patches) : MOTION_BYTES);
     this.records++;
   }
 
@@ -273,7 +317,9 @@ export class ChunkReader {
       if (at + MOTION_BYTES > bytes.byteLength) return null;
       const full = (v.getUint8(at + 4) & 1) !== 0;
       const extended = !!(v.getUint8(at + 6) & EXTENDED_PLATES);
-      if (full && at + fullBytes(extended) > bytes.byteLength) return null;
+      const subtype = !!(v.getUint8(at + 6) & SUBTYPE);
+      const patches = full && at + fullBytes(extended, subtype, -1) < bytes.byteLength ? worn(v, at) : -1;
+      if (patches > MAX_PATCHES || (full && at + fullBytes(extended, subtype, patches) > bytes.byteLength)) return null;
       let usable = true;
       for (let axis = 0; axis < 3; axis++) {
         const p = v.getFloat32(at + 7 + axis * 4, true);
@@ -287,7 +333,7 @@ export class ChunkReader {
         }
       }
       if (!usable) bad[index] = true;
-      at += full ? fullBytes(extended) : MOTION_BYTES;
+      at += full ? fullBytes(extended, subtype, patches) : MOTION_BYTES;
     }
     if (at !== bytes.byteLength) return null;
     this.index = 0;
@@ -307,7 +353,7 @@ export class ChunkReader {
     if (!v || this.header.kind !== 0) return null;
     // Past any record `open` found unusable.
     while (this.left > 0 && this.bad[this.index] === true) {
-      this.at += (v.getUint8(this.at + 4) & 1) !== 0 ? fullBytes(!!(v.getUint8(this.at + 6) & EXTENDED_PLATES)) : MOTION_BYTES;
+      this.at += (v.getUint8(this.at + 4) & 1) !== 0 ? fullBytes(!!(v.getUint8(this.at + 6) & EXTENDED_PLATES), !!(v.getUint8(this.at + 6) & SUBTYPE), worn(v, this.at)) : MOTION_BYTES;
       this.left--;
       this.index++;
       this.skipped++;
@@ -321,7 +367,7 @@ export class ChunkReader {
     e.full = (bits & 1) !== 0; e.tier = bits >> 1 & 3; e.legs = Math.min(2, bits >> 3 & 3); e.rising = (bits & 32) !== 0; e.aiming = (bits & 64) !== 0;
     e.flags = v.getUint8(o + 5) | (bits & 128 ? PHOSPHORUS : 0);
     const state = v.getUint8(o + 6);
-    const extended = !!(state & EXTENDED_PLATES);
+    const extended = !!(state & EXTENDED_PLATES), subtype = !!(state & SUBTYPE), patches = e.full ? worn(v, o) : -1;
     e.animation = state & 3; e.target = state >> 2 & 3;
     e.x = v.getFloat32(o + 7, true); e.y = v.getFloat32(o + 11, true); e.z = v.getFloat32(o + 15, true);
     e.yaw = v.getInt16(o + 19, true) / 10000;
@@ -329,11 +375,19 @@ export class ChunkReader {
     if (e.full) {
       e.id = v.getUint8(o + 27); e.plates = v.getUint8(o + 28);
       if (extended) e.plates += v.getUint16(o + 44, true) * 256 + v.getUint8(o + 46) * 0x1000000;
+      const own = o + fullBytes(extended, false, -1);
+      e.variant = subtype ? v.getUint8(own) : 0;
+      e.look = subtype ? v.getUint8(own + 1) : 0;
+      const at = o + fullBytes(extended, subtype, -1);
+      e.bandages = patches >= 0 ? v.getUint16(at + 1, true) : 0;
+      e.soaks = patches >= 0 ? v.getUint32(at + 3, true) | 0 : 0;
+      e.patches.length = Math.max(0, patches);
+      for (let i = 0; i < patches; i++) e.patches[i] = v.getUint16(at + 7 + i * 3, true) | (v.getUint8(at + 9 + i * 3) & 3) << 16;
       e.posture = Math.min(POSTURES.length - 1, v.getUint8(o + 29));
       e.severed = v.getUint16(o + 30, true) & ((1 << REGIONS.length) - 1);
       e.health = v.getFloat32(o + 32, true); e.maxHealth = v.getFloat32(o + 36, true); e.armor = v.getFloat32(o + 40, true);
     }
-    this.at = o + (e.full ? fullBytes(extended) : MOTION_BYTES);
+    this.at = o + (e.full ? fullBytes(extended, subtype, patches) : MOTION_BYTES);
     return e;
   }
 
@@ -385,6 +439,10 @@ export interface EnemyFrame {
   flags: number; animation: number; severed: number; plates: number; posture?: PostureId;
   /** Absent: a full record, near, both legs, not rising, not aiming, after slot 0. */
   full?: boolean; tier?: number; legs?: number; rising?: boolean; aiming?: boolean; target?: number;
+  /** Absent: an ordinary enemy. */
+  variant?: number; look?: number;
+  /** Absent: no dressings. */
+  bandages?: number; soaks?: number; patches?: readonly number[];
 }
 export interface WorldChunk { time: number; tick: number; wave: number; phase?: WavePhase; nextWaveIn?: number; alive?: number; tickMs?: number; enemies: EnemyFrame[] }
 
@@ -399,7 +457,8 @@ export function encodeChunk(chunk: WorldChunk): ArrayBuffer {
     [e.x, e.y, e.z] = enemy.position; [e.vx, e.vy, e.vz] = enemy.velocity; e.yaw = enemy.yaw;
     e.id = Math.max(0, ENEMY_IDS.indexOf(enemy.id)); e.plates = enemy.plates; e.posture = Math.max(0, POSTURES.indexOf(enemy.posture ?? 'stand'));
     e.severed = enemy.severed; e.health = enemy.health; e.maxHealth = enemy.maxHealth; e.armor = enemy.armor;
-    if (!writer.fits(e.full, e.plates)) throw new Error('Too many enemies for one chunk');
+    e.variant = enemy.variant ?? 0; e.look = enemy.look ?? 0; e.bandages = enemy.bandages ?? 0; e.soaks = enemy.soaks ?? 0; e.patches = [...enemy.patches ?? []];
+    if (!writer.fits(e.full, e.plates, e.variant, patchesOf(e))) throw new Error('Too many enemies for one chunk');
     writer.add(e);
   }
   return writer.end();
@@ -427,7 +486,7 @@ export function decodeChunk(data: unknown): (WorldChunk & { roster?: number[] })
     out.enemies.push({ uid: e.uid, id: ENEMY_IDS[e.full ? e.id : 0]!, position: [e.x, e.y, e.z], velocity: [e.vx, e.vy, e.vz], yaw: e.yaw,
       health: e.full ? e.health : 0, maxHealth: e.full ? e.maxHealth : 0, armor: e.full ? e.armor : 0, flags: e.flags, animation: e.animation,
       severed: e.full ? e.severed : 0, plates: e.full ? e.plates : 0, posture: POSTURES[e.full ? e.posture : 0], full: e.full, tier: e.tier, legs: e.legs,
-      rising: e.rising, aiming: e.aiming, target: e.target });
+      rising: e.rising, aiming: e.aiming, target: e.target, ...(e.full && e.variant ? { variant: e.variant, look: e.look } : {}), ...(e.full && patchesOf(e) >= 0 ? { bandages: e.bandages, soaks: e.soaks, patches: [...e.patches] } : {}) });
   }
   return out;
 }

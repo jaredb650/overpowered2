@@ -13,6 +13,7 @@ import { kit, live, startParty } from './coop-kit.mjs';
 const prefix = 'chatter-talk2';
 /** Rows before talking to each other 2: the new ones are appended after these. */
 const BASE_ROWS = 2579;
+const LAST_ANSWER = 2838;
 
 async function listen() {
   const { ctx } = window.__op2;
@@ -57,7 +58,8 @@ export default async function (host, { sleep, outDir }) {
     });
     check(at !== null, 'The host has a squad of two or more', { at });
     await guest.evaluate(p => { const { ctx } = window.__op2; ctx.player.teleport(new ctx.player.position.constructor(p[0] + 1.5, p[1], p[2]), 0); }, at);
-    const calls = [['hit'], ['reloading'], ['panic', 'panicked'], ['dying', 'mortal'], ['fix']];
+    // Command's fix three times: the fight goes on round it, and a squad with something of its own to say may take the air first.
+    const calls = [['hit'], ['reloading'], ['panic', 'panicked'], ['dying', 'mortal'], ['fix'], ['fix'], ['fix']];
     for (const [kind, state] of calls) {
       progress(kind);
       await host.evaluate(([kind, state]) => {
@@ -92,11 +94,12 @@ export default async function (host, { sleep, outDir }) {
     const missing = said.filter(l => !guestKeys.includes(key(l)));
     const order = said.map(key).filter(k => guestKeys.includes(k));
     const guestOrder = guestKeys.filter(k => order.includes(k));
-    // Each answer against the line before it on the host: never the same voice.
+    // Each answer against the line before it on the host: never another man in the same voice. (The same man saying two things in a
+    // row is not answering himself, and the rows added after these, for the squads and the new troops, are not answers.)
     const same = [];
     for (let i = 1; i < logs.host.lines.length; i++) {
       const l = logs.host.lines[i];
-      if (fresh(l) && logs.host.lines[i - 1].voice === l.voice && l.t - logs.host.lines[i - 1].t < 6) same.push([logs.host.lines[i - 1].text, l.text]);
+      if (fresh(l) && l.row <= LAST_ANSWER && logs.host.lines[i - 1].uid !== l.uid && logs.host.lines[i - 1].voice === l.voice && l.t - logs.host.lines[i - 1].t < 6) same.push([logs.host.lines[i - 1].text, l.text]);
     }
     out.summary = { hostNew: said.length, guestNew: heard.length, missing: missing.length, kinds: said.map(l => l.kind), texts: said.map(l => l.text) };
     check(said.length >= 5, `The host's men answer in new rows (${said.map(l => `${l.kind}: ${l.text}`).join(' | ')})`, { said });

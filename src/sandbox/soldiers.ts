@@ -4,6 +4,8 @@
  *   /?sandbox=soldiers&who=trooper,brute&shot=advance,kneelFire&view=front,side,three
  *       one man per who x shot x view, side by side, each on his own treadmill. Views: front, side, right, three, rthree, back
  *       `who` is any soldier's model, or a trooper in a specialist's kit: flameTrooper, optic
+ *   /?sandbox=soldiers&duo=slap:slapped,shake:shaken,haulUp:hauledUp&view=side
+ *       two men a pair, face to face, `apart` metres between them (0.92), each gesture played from the top every 3 s
  *   &labels=0  no captions    &fov=26    &gap=1.7  metres between men
  *
  * `window.__soldiers`: step(dt), t (the shots' clock), men. Every shot runs on its own clock from the start (`SHOTS`).
@@ -154,6 +156,20 @@ const SHOTS: Record<string, Shot> = {
   selfAid: { at: (t, m) => { hold(m, B.thighL, 0.02, -0.18, 0.08, t); return { pose: has('tend', 'kneel') }; } },
   woundedFlee: { at: (t, m) => { disarm(m); limpNudge(m, 1, t, 2.6); hold(m, B.spine, 0.04, 0.03, 0.14, t); return { pose: has('fleeHurtLeft', 'flee'), v: 2.6, z: 1 }; } },
 
+  // Behind a tall wall, and what men do to each other (postures.ts `WallPosture`, `MatePosture`).
+  wallLeft: { at: t => ({ pose: t % 3.6 > 0.8 ? 'wallLeanLeft' : 'wallLeft', aim: t % 3.6 > 0.8, fire: bursts(t % 3.6, 1.4) }), wall: 'right' },
+  wallRight: { at: t => ({ pose: t % 3.6 > 0.8 ? 'wallLeanRight' : 'wallRight', aim: t % 3.6 > 0.8, fire: bursts(t % 3.6, 1.4) }), wall: 'left' },
+  wallLowLeft: { at: t => ({ pose: t % 3.6 > 0.8 ? 'wallLowLeft' : 'wallLeft', aim: t % 3.6 > 0.8, fire: bursts(t % 3.6, 1.4) }), wall: 'right' },
+  wallLowRight: { at: t => ({ pose: t % 3.6 > 0.8 ? 'wallLowRight' : 'wallRight', aim: t % 3.6 > 0.8, fire: bursts(t % 3.6, 1.4) }), wall: 'left' },
+  wallBlindLeft: { at: t => ({ pose: t % 3.2 > 0.6 ? 'wallBlindLeft' : 'wallLeft', aim: t % 3.2 > 0.6, fire: bursts(t % 3.2, 1.1, 1.4, 9) }), wall: 'right' },
+  wallBlindRight: { at: t => ({ pose: t % 3.2 > 0.6 ? 'wallBlindRight' : 'wallRight', aim: t % 3.2 > 0.6, fire: bursts(t % 3.2, 1.1, 1.4, 9) }), wall: 'left' },
+  haul: { at: () => ({ pose: 'haul', v: 1.4, z: -1 }) },
+  hauled: { at: () => ({ pose: 'hauled', v: 1.4, z: 1 }) },
+  charge: { at: t => ({ pose: 'charge', aim: true, v: 5, z: 1, fire: bursts(t, 0.4, 0.5, 0.9) }) },
+  propped: { at: t => ({ pose: 'propped', aim: t > 1, fire: bursts(t, 1.6, 0.3, 1.1) }), wall: 'low' },
+  ...Object.fromEntries((['slap', 'slapped', 'shake', 'shaken', 'haulUp', 'hauledUp', 'steadyHand', 'nod', 'beckon', 'shove', 'shoved', 'refuse', 'handGo', 'handStop',
+    'radio', 'flipTable', 'pickUp', 'kneelBy', 'stackUp', 'barge', 'tapOut', 'capUp'] as const).map((pose): [string, Shot] => [pose, { at: () => ({ pose }) }])),
+
   handsUp: { at: (t, m) => { disarm(m); return { pose: 'handsUp' }; } },
   kneel: { at: (t, m) => { disarm(m); return { pose: 'kneel' }; } },
 };
@@ -202,13 +218,23 @@ export default async function soldiers(params: URLSearchParams): Promise<void> {
   const gap = Number(params.get('gap') ?? 1.7);
   const men: Man[] = [];
   const labels: { at: THREE.Vector3; el: HTMLDivElement }[] = [];
-  const cast = ids.flatMap(id => list('shot', 'advance').flatMap(shot => list('view', 'front,side,three').map(view => ({ id, shot, view }))));
+  const duo = list('duo', '').map(d => d.split(':'));
+  const apart = Number(params.get('apart') ?? 0.92);
+  const cast: { id: string; shot: string; view: string; duo?: 0 | 1 }[] = duo.length
+    ? duo.flatMap(([a, b]) => list('view', 'side').flatMap(view => [{ id: ids[0]!, shot: a!, view, duo: 0 as const }, { id: ids[1] ?? ids[0]!, shot: b!, view, duo: 1 as const }]))
+    : ids.flatMap(id => list('shot', 'advance').flatMap(shot => list('view', 'front,side,three').map(view => ({ id, shot, view }))));
   const wall = new THREE.MeshBasicMaterial({ color: 0x59626e, transparent: true, opacity: 0.45, depthWrite: false });
-  cast.forEach(({ id, shot, view }, i) => {
+  cast.forEach(({ id, shot, view, duo: side }, i) => {
     const c = lib.spawn(model(id)) as unknown as Character;
     DRESSED[id]?.(c, ctx);
     c.root.position.set((i - (cast.length - 1) / 2) * gap, 0, 0);
     c.root.rotation.y = TURN[view] ?? 0;
+    if (side !== undefined) {
+      // The pair stands about the middle of its two places, turned together, and looks at each other.
+      const turn = TURN[view] ?? 0, mid = ((i - side) + 0.5 - (cast.length - 1) / 2) * gap;
+      c.root.position.set(mid - Math.sin(turn) * (apart / 2) * (side ? -1 : 1), 0, -Math.cos(turn) * (apart / 2) * (side ? -1 : 1));
+      c.root.rotation.y = turn + (side ? Math.PI : 0);
+    }
     render.scene.add(c.root);
     const anim = c.anim as unknown as HumanoidAnimator;
     anim.treadmill = true;
@@ -254,7 +280,8 @@ export default async function soldiers(params: URLSearchParams): Promise<void> {
     men.forEach((m, i) => {
       const d = m.shot.at(t, m);
       const l = m.loco as LocomotionInput & { aiming?: boolean };
-      m.anim.setPosture(d.pose);
+      // Pairs play their gesture over and over: something else for a moment, then from the top.
+      m.anim.setPosture(duo.length && t % 3 > 2.8 ? 'guard' : d.pose);
       const len = Math.hypot(d.x ?? 0, d.z ?? 0) || 1;
       l.speed = d.v ?? 0;
       l.moveX = l.speed ? (d.x ?? 0) / len : 0;

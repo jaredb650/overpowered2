@@ -17,7 +17,7 @@ as if the form had been accepted (any `cmdwave` of 11 or more with `ot=1`).
 **A round.** `overtimeRound(n)` gives the men, "at once", the biggest squad and the share of each way in. `compose.ts`:
 - squad sizes from three short of the biggest up to the biggest (never under 3), summing exactly to the men;
 - each squad is one of the Outpost's eight templates grown with extra seats (mostly rifles; at most two machine guns, two
-  rockets, two shields, one medic, one marksman), so a section of 10 still has a base of fire;
+  rockets, two shields, one Warden, one marksman, and since 2026-12-27 always a lead and a Combat Medic: `docs/notes/troop-variants.md`), so a section of 10 still has a base of fire;
 - ways by quota (largest remainder), dealt through the round so no way comes all at once; round 14 opens on ropes;
 - the Commander's kept teams (anti-air, snipers, the crossfire lane, hiders) come inside the men, by gate, at most the gate's
   share of squads; kept `shotguns` swaps two rifles a squad for shotguns; no burner (the Flame Trooper replaces it).
@@ -47,7 +47,8 @@ it).
 
 **Troop slots** (`troops.ts`). Stage 3 troops register a builder (`registerTroop`). Composing a round, the ledger seats at most one
 troop a squad, in its last rifle seats, under the sheet's per-round, alive and elite caps; when the man arrives `claim` checks the
-caps on the field and calls the builder's `enlist`. With no builder registered, every seat is an ordinary man. Item 9: each
+caps on the field and calls the builder's `enlist`. The lead and the Combat Medic keep
+their seats: if a troop leaves the squad short of rifles, another man's seat becomes one (`compose.ts`, 2026-12-27). With no builder registered, every seat is an ordinary man. Item 9: each
 ordinary round from 15 rolls its chance (30 %, plus 10 % each round without him, to 60 %; `nextItem9Chance`), never on a machine or
 boss round and never while one is out (`item9Roll`). Nothing is rolled and the pity does not move until his builder exists. He
 walks in after the round's first squad (`bringItem9`) and is recorded in the ledger (`loose`), so his alive cap holds.

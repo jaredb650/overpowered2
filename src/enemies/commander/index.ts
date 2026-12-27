@@ -19,6 +19,7 @@
  *
  * The Outpost owns this and calls it at a handful of points. Off the contract none of it exists.
  */
+import { arrange } from '../outpost/variants/roster';
 import * as THREE from 'three';
 import { ACTIVE } from '../../contracts/select';
 import type { PlayerSystem } from '../../core/contracts';
@@ -85,6 +86,9 @@ const HELMET_MULT = 3;
 const HEAVY_HELMET_SCALE = 1.1;
 /** Answers that change how men already in the fight behave. Everything else arrives with a wave built round it. */
 const WORKS_IN_FIGHT: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['spread', 'shotguns', 'smoke', 'helmets', 'noSurrender', 'falseSurrender', 'radioSilence']);
+/** Answers that take something out of the game for everybody, and the rounds they last. */
+const WEARS_OFF: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['noSurrender', 'falseSurrender', 'radioSilence']);
+const HOLDS = 2;
 const NEEDS_A_WAVE: readonly AdaptationId[] = ADAPTATIONS.map(a => a.id).filter(id => !WORKS_IN_FIGHT.has(id));
 
 const _a = new THREE.Vector3();
@@ -228,6 +232,8 @@ export class Commander {
     this.person.reset();
     this.orders.reset();
     this.have.clear();
+    this.until.clear();
+    this.lapsed.clear();
     this.tricks.clear();
     this.fielded.length = 0;
     this.flags.clear();
@@ -279,6 +285,8 @@ export class Commander {
     this.applyForced();
     for (const t of TRICKS) if (t.from <= wave) this.tricks.add(t.id);
     refit(base, this.have, wave);
+    // His refit may have given away the medic's seat (outpost/variants/roster.ts): 1 rolls no second chance of a gunner for a Brute.
+    base = base.map(s => arrange(s, wave, MAX_SQUAD, () => 1, true));
     const plans = plansFor(wave, this.have, this.tricks);
     let men = 0;
     for (const p of plans) men += p.members.length;
@@ -314,7 +322,28 @@ export class Commander {
     const phases: Phase[] = ['contact', 'adaptation', 'desperation', 'lastStand'];
     this.traps.layout(phases.indexOf(this.phase));
     if (isFinal(this.wave)) this.person.arm();
-    if (this.has('radioSilence')) o.doctrine.radioSilence = true;
+    if (this.has('radioSilence') && !this.lapsed.has('radioSilence')) o.doctrine.radioSilence = true;
+  }
+
+  /** Answers that switch something off for everybody. They hold for `HOLDS` rounds and then wear off (owner, 2026-12-27). */
+  private readonly until = new Map<AdaptationId, number>();
+  private readonly lapsed = new Set<AdaptationId>();
+
+  /** Is this answer of his still in force? One that wore off stays on his list (he does not give it twice) and does nothing. */
+  holds(id: AdaptationId): boolean {
+    return this.have.has(id) && !this.lapsed.has(id);
+  }
+
+  /** The round is over: what he had switched off comes back on when its time is up. */
+  private wearOff(wave: number): void {
+    for (const [id, last] of this.until) {
+      if (wave < last) continue;
+      this.until.delete(id);
+      this.lapsed.add(id);
+    }
+    const { doctrine } = this.o;
+    if (this.lapsed.has('radioSilence')) doctrine.radioSilence = false;
+    if (!this.holds('noSurrender') && !this.holds('falseSurrender') && (this.lapsed.has('noSurrender') || this.lapsed.has('falseSurrender'))) doctrine.surrender = true;
   }
 
   /**
@@ -331,6 +360,7 @@ export class Commander {
     if (crowd) this.books.keep(new Set(crowd.map(p => p.id)));
     let report = this.books.closeRound(wave);
     const next = wave + 1;
+    if (!inFight) this.wearOff(wave);
     let adaptation: AdaptationId | null = null;
     const tricks = inFight ? [] : tricksFrom(next);
     for (const t of tricks) this.tricks.add(t);
@@ -356,6 +386,7 @@ export class Commander {
     if (this.have.has(id)) return;
     this.have.add(id);
     this.fielded.push(id);
+    if (WEARS_OFF.has(id)) this.until.set(id, this.wave + HOLDS);
     const { doctrine } = this.o;
     switch (id) {
       case 'spread':

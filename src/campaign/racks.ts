@@ -109,7 +109,7 @@ export class Racks {
     rack.pinned = pinned;
     const point = rack.mesh.position.clone();
     if (rack.focus) point.y += 1.1;
-    rack.unmark = this.ctx.hud.marker(point, rack.label ?? WEAPONS[rack.weapon].name, rack.focus ? '#53f1fe' : undefined, pinned);
+    rack.unmark = this.ctx.hud.marker(point, rack.label ?? WEAPONS[rack.weapon].name, rack.focus ? '#53f1fe' : undefined, pinned, 'gun');
   }
 
   add(weapon: WeaponId, at: Mark, took: () => void, mods?: readonly ModId[], label?: string, hidden?: boolean): void {

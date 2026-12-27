@@ -214,6 +214,19 @@ function makeHit(): EnemyRayHit {
   return { enemy: null as unknown as EnemyInstance, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: 0, region: 'chest' };
 }
 
+/** Where an outfit's piece sits on its bone, kept while the plates are refitted. */
+const _seat = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
+function seatOf(mesh: THREE.Mesh): void {
+  _seat.position.copy(mesh.position);
+  _seat.quaternion.copy(mesh.quaternion);
+  _seat.scale.copy(mesh.scale);
+}
+function reseat(mesh: THREE.Mesh): void {
+  mesh.position.copy(_seat.position);
+  mesh.quaternion.copy(_seat.quaternion);
+  mesh.scale.copy(_seat.scale);
+}
+
 export class EnemyManager implements EnemySystem {
   readonly alive: Enemy[] = [];
   /** Enemies waiting in the wave queue. */
@@ -234,7 +247,7 @@ export class EnemyManager implements EnemySystem {
     // Co-op guest: the men still to come are in the host's queue, not this page's. What the host counts beyond the enemies
     // alive (its queue, less its prisoners) is added to the copies alive here, so the HUD's count is the host's.
     if (this.hostMore !== null) return Math.max(0, this.alive.length + this.hostMore);
-    return this.standing + this.queued - (this.outpost?.prisoners ?? 0);
+    return Math.max(0, this.standing + this.queued - (this.outpost?.prisoners ?? 0) - (this.outpost?.casualties ?? 0));
   }
 
   readonly debris: PlateDebris;
@@ -289,7 +302,8 @@ export class EnemyManager implements EnemySystem {
   private readonly recycle: Enemy[] = [];
   private readonly frameList: Enemy[] = [];
   private readonly strikes: Strike[] = [];
-  private readonly plateMeshes = new WeakMap<object, THREE.Mesh[]>();
+  /** Per pooled body, the mesh of every plate it was ever fitted with: one body is one kind of man in one life and another in the next. */
+  private readonly plateMeshes = new WeakMap<object, Map<PlateSpec, THREE.Mesh>>();
   private readonly footfalls = new WeakSet<object>();
   private readonly hitRing: EnemyRayHit[] = Array.from({ length: 16 }, makeHit);
   private hitHead = 0;
@@ -613,23 +627,16 @@ export class EnemyManager implements EnemySystem {
       return;
     }
     if (isEliteId(e.id)) specs = specs.filter(s => s.size[0] > 0);
-    let meshes = this.plateMeshes.get(e.char);
-    if (!meshes) {
-      const def = archetypeById(e.char.archetype);
-      meshes = specs.map(spec => {
-        // His helmet is already on his head as a baked prop: that is the plate, so shooting it off bares his head.
-        const model = spec.worn && def.props.find(p => p.socket === spec.worn)?.model;
-        const prop = model && e.char.bones[spec.bone]!.getObjectByName(model);
-        if (prop instanceof THREE.Mesh) return prop;
-        const mesh = new THREE.Mesh(plateGeometry(spec), plateMaterial(this.ctx));
-        // Blood from wounds under its face is painted on it (gore/gearBlood.ts), so it does not run hidden beneath.
-        if (spec.shape !== 'sleeve') mesh.userData.bloodGear = { w: spec.size[0], h: spec.size[1], depth: spec.size[2] };
-        mesh.castShadow = true;
-        this.ctx.render.registerBatchedProp?.(mesh);
-        e.char.attachProp(spec.bone, mesh);
-        return mesh;
-      });
-      this.plateMeshes.set(e.char, meshes);
+    let closet = this.plateMeshes.get(e.char);
+    if (!closet) this.plateMeshes.set(e.char, (closet = new Map()));
+    const kept = closet;
+    const meshes = specs.map(spec => this.plateMesh(e, kept, spec));
+    // What this body wore as someone else comes off, unless it is a piece he wears still: two men may share a helmet by its model.
+    for (const [spec, mesh] of closet) {
+      if (specs.includes(spec) || meshes.includes(mesh)) continue;
+      this.debris.release(mesh);
+      mesh.removeFromParent();
+      mesh.visible = false;
     }
     const plates: Plate[] = [];
     let total = 0;
@@ -640,7 +647,10 @@ export class EnemyManager implements EnemySystem {
       // blood is dropped): that is still a plate of ours, and it gets its own material back here.
       const bloodied = (mesh.material as THREE.Material).name === 'gear-blood';
       if (bloodied) mesh.material = plateMaterial(this.ctx);
-      const worn = mesh.material !== plateMaterial(this.ctx);
+      const outfit = spec.prop !== undefined && mesh.name === spec.prop;
+      const worn = outfit || mesh.material !== plateMaterial(this.ctx);
+      // Loose debris hands a mesh back at scale 1 and the origin; an outfit's piece goes back to where it was seated.
+      if (outfit) seatOf(mesh);
       this.debris.release(mesh);
       resetPlateDeform(mesh);
       clearDecalAnchor(mesh);
@@ -651,7 +661,8 @@ export class EnemyManager implements EnemySystem {
         continue;
       }
       e.char.bones[spec.bone]!.add(mesh);
-      if (worn) {
+      if (outfit) reseat(mesh);
+      else if (worn) {
         // Where the head socket mounts it, at the body's scale, as `fitProps` first put it.
         mesh.position.set(0, 0, 0);
         mesh.rotation.set(0, 0, 0);
@@ -672,6 +683,30 @@ export class EnemyManager implements EnemySystem {
     // An Elite wears his own carrier, helmet and heavy plates there, not slabs (outpost/elite/dress.ts).
     bindElitePlates(e);
     this.attachCorpsePlates(e);
+  }
+
+  /** The mesh a plate is: a piece of his outfit, the helmet baked onto his head, or a slab made for this body and kept. */
+  private plateMesh(e: Enemy, closet: Map<PlateSpec, THREE.Mesh>, spec: PlateSpec): THREE.Mesh {
+    if (spec.prop) {
+      const piece = e.char.bones[spec.bone]!.children.find(o => o.name === spec.prop);
+      if (piece instanceof THREE.Mesh) return piece;
+    }
+    let mesh = closet.get(spec);
+    if (mesh) return mesh;
+    // His helmet is already on his head as a baked prop: that is the plate, so shooting it off bares his head.
+    const model = spec.worn && archetypeById(e.char.archetype).props.find(p => p.socket === spec.worn)?.model;
+    const prop = model && e.char.bones[spec.bone]!.getObjectByName(model);
+    if (prop instanceof THREE.Mesh) mesh = prop;
+    else {
+      mesh = new THREE.Mesh(plateGeometry(spec), plateMaterial(this.ctx));
+      // Blood from wounds under its face is painted on it (gore/gearBlood.ts), so it does not run hidden beneath.
+      if (spec.shape !== 'sleeve') mesh.userData.bloodGear = { w: spec.size[0], h: spec.size[1], depth: spec.size[2] };
+      mesh.castShadow = true;
+      this.ctx.render.registerBatchedProp?.(mesh);
+      e.char.attachProp(spec.bone, mesh);
+    }
+    closet.set(spec, mesh);
+    return mesh;
   }
 
   /**
@@ -1737,7 +1772,11 @@ export class EnemyManager implements EnemySystem {
     }
     e.center.copy(e.position);
     e.center.y += e.maim.legs === 0 ? e.def.chest * 0.4 : e.def.chest;
-    if (e.ward > 0) this.telegraphs.placeWard(e.wardVisual, e.center, e.def.radius + 0.9, e.ward / 70);
+    if (e.ward > 0) {
+      // A co-op guest is told only that he has one (net/world/hits.ts): it is drawn here for them, and put away below.
+      if (e.wardVisual < 0) e.wardVisual = this.telegraphs.acquireWard();
+      this.telegraphs.placeWard(e.wardVisual, e.center, e.def.radius + 0.9, e.ward / 70);
+    } else if (e.wardVisual >= 0) this.dropWard(e);
   }
 
   /** `aiming`, `feet` and `eye` are the player's unless a co-op guest's copy says who it is after (`placeReplica`). */
@@ -2394,19 +2433,25 @@ export class EnemyManager implements EnemySystem {
         if (o.wardBy === e) given++;
         continue;
       }
-      const visual = this.telegraphs.acquireWard();
-      if (visual < 0) break;
-      o.ward = hp;
-      o.wardBy = e;
-      o.wardVisual = visual;
+      if (!this.wardOne(o, e, hp, e.id === 'howler')) break;
       given++;
-      this.ctx.fx.ring(o.center, UP, 0xffe9a0, 1.4);
       if (e.id === 'howler') renewed = true;
-      else this.ctx.audio.play('warden_shield_up', { position: o.center });
     }
     // One pulse at the caster, even when it shields four bodies. Sustaining an existing ward is silent.
     if (renewed) shout(e, this.w, 'sump_howler_ward', 1);
     _gridScratch.length = 0;
+  }
+
+  /** One bubble round `o`, from `by`. False when no more can be drawn. */
+  wardOne(o: Enemy, by: Enemy, hp: number, quiet = false): boolean {
+    const visual = this.telegraphs.acquireWard();
+    if (visual < 0) return false;
+    o.ward = hp;
+    o.wardBy = by;
+    o.wardVisual = visual;
+    this.ctx.fx.ring(o.center, UP, 0xffe9a0, 1.4);
+    if (!quiet) this.ctx.audio.play('warden_shield_up', { position: o.center });
+    return true;
   }
 
   dropWard(e: Enemy): void {

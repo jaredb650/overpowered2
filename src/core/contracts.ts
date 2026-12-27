@@ -237,8 +237,11 @@ export const CG = {
   /**
    * Nothing is made of it either. Signs, lamps and what stands on a desk stop rounds and sight lines only (world/furniture.ts): bodies
    * pass them, and so does a query that carries this, for cover that shelters a man.
+   *
+   * Not 1 << 10 to 1 << 13: gore has those for itself (rag.ts `LIVING_LEG` and `LIVING_UPPER`, restProps.ts). While this was 1 << 10 a
+   * man's own legs and his friends' counted as a wall to every question about cover asked near the player.
    */
-  Sturdy: 1 << 10,
+  Sturdy: 1 << 14,
 } as const;
 
 /** Lifecycle shared by all systems. `update` is called by Game once per frame. */
@@ -564,6 +567,8 @@ export interface BalancePlant {
 
 export interface CharacterAnimation {
   canPlantHand?(side: 1 | -1): boolean;
+  /** False with a shield on the left arm, or that hand busy with a reload or a throw. */
+  readonly freeHand?: boolean;
   /** Only set during the physical stumble's animation sample. */
   balancePlant?: BalancePlant | null;
   setLocomotion(input: LocomotionInput): void;
@@ -667,6 +672,13 @@ export interface CharacterInstance {
   tearHead?(bone: number, point: THREE.Vector3, headRadius: number): boolean;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
+  /**
+   * What share of a blast's shove a living body takes, asked as each one arrives: a bomb suit that is holding (enemies/damage.ts
+   * `suitBrace`) takes next to none. Null for everybody else.
+   */
+  brace?: (() => number) | null;
+  /** Undoes one: a splint. */
+  mendFracture?(boneIndex: number): void;
   isFractured(boneIndex: number): boolean;
   /** What a world-space copy of this body should be drawn with. */
   readonly skinMaterial: THREE.Material;
@@ -2236,7 +2248,58 @@ export interface DestructionManagerLike {
  * use this interface: they poll hazards and pads, and they report damage to explosives. Explosives never apply
  * damage on their own; they raise 'world:explosion' and the combat system resolves it.
  */
+/**
+ * A table men can throw over for cover (world/flipTables.ts). It stands as ordinary furniture until somebody does; on its side its
+ * top is a wall about waist high between `shelter` and whatever `facing` points at.
+ */
+export interface FlipTable {
+  readonly id: number;
+  /** The middle of it, on the floor, and the yaw its long side runs across (local x is the long side). */
+  readonly position: THREE.Vector3;
+  readonly yaw: number;
+  readonly width: number;
+  readonly depth: number;
+  readonly state: 'standing' | 'falling' | 'down' | 'broken';
+  /** Once `falling` or `down`: the flat direction its top faces, away from the men behind it. */
+  readonly facing: THREE.Vector3;
+  /** Once `falling` or `down`: the floor points a man crouches at behind it, one or two of them. */
+  readonly shelter: readonly THREE.Vector3[];
+}
+
+/** Every table on the map that can go over. Absent on a map that has none. */
+export interface FlipTables {
+  readonly list: readonly FlipTable[];
+  /** The floor point a man stands at to throw it over against a threat at `threat`, or false: gone, over already, or no room. */
+  grip(table: FlipTable, threat: THREE.Vector3, out: THREE.Vector3): boolean;
+  /** Over it goes, away from a man standing at `from`. False when it cannot. Emits `table:flipped`, and `table:broken` when it is shot to bits. */
+  flip(table: FlipTable, from: THREE.Vector3): boolean;
+}
+
+/** A door with leaves that swing, are kicked in and shot through (world/map/office/doors.ts), as far as anybody else needs to know it. */
+export interface SwingDoor {
+  readonly center: THREE.Vector3;
+  /** Across the opening, flat. */
+  readonly normal: THREE.Vector3;
+  readonly floor: number;
+  /** 0 shut, 1 or -1 open that way, 2 swinging loose. */
+  readonly target: number;
+  readonly make: string;
+  /** What is left of each leaf, and how far it stands open in radians. */
+  readonly leaves: readonly { readonly count: number; readonly whole: boolean; readonly angle: number }[];
+}
+export interface SwingDoors {
+  readonly doors: readonly SwingDoor[];
+  /** Somebody puts his shoulder to it. Host. */
+  force(door: SwingDoor, from: THREE.Vector3): void;
+  /** Somebody pulls it to behind him. One that swings loose does not shut. Host. */
+  shut(door: SwingDoor): void;
+}
+
 export interface WorldObjects {
+  /** The doors of a map whose doors open (the Office). */
+  readonly doors?: SwingDoors;
+  /** Tables men can throw over (world/flipTables.ts), on a map that has them. */
+  readonly tables?: FlipTables;
   /** A solid world collider that can move or disappear during play. */
   unstableSupport?(collider: RAPIER.Collider): boolean;
   /** Local cosmetic response only. Never applies damage or moves gameplay colliders. */
@@ -2354,6 +2417,9 @@ export interface GameEvents {
   'world:hazard': { kind: string; position: THREE.Vector3 };
   /** Something that sheltered a man there (a desk top, a cabinet, a divider) has just gone. */
   'world:coverGone': { position: THREE.Vector3 };
+  /** A table went over (`state` is 'falling'), and later a table on its side was shot to bits. Shared object: read it now. */
+  'table:flipped': { table: FlipTable };
+  'table:broken': { table: FlipTable };
   /** A window pane or structural glass panel actually shattered. */
   'world:glassBreak': { position: THREE.Vector3 };
   /** An explosive went off. The combat system applies `damage` with falloff over `radius` to enemies and the player. */

@@ -47,6 +47,23 @@ const FORBID: Record<Tier, RegExp> = {
   low: /\b(tango|hostile|subject|target)\b/i,
   desperate: /\b(it|its|thing|monster|freak|tango|hostile|subject|target)\b/i,
 };
+/**
+ * Soldier AI 2's rows (tools/voice/ai2-rows.py): what men say to each other while they fight and hold together. Their "it" is a gun, a
+ * wall or the end of it all, never the player, so the pronoun is not held against them; the swearing and the names for him are.
+ */
+const AI2 = (r: { id: string }): boolean => r.id.includes('.ai2');
+const NAMES: Record<Tier, RegExp> = {
+  high: /\b(that thing|monster|freak|piece of shit|fuck\w*|shit|hell|bloody|christ|damn|god)\b/i,
+  medium: /\b(that thing|monster|freak|piece of shit|fuck\w*|shit)\b/i,
+  low: FORBID.low,
+  desperate: /\b(that thing|monster|freak|tango|hostile|subject|target)\b/i,
+};
+const forbids = (r: { id: string }, t: Tier): RegExp => (AI2(r) ? NAMES : FORBID)[t];
+/** Words only a man who has hold of himself says: a panicked or broken one is the man they are said to. */
+const STEADY_WORDS: ReadonlySet<CommsKind> = new Set<CommsKind>([
+  'snapOut', 'giveUpStop', 'haulBack', 'strayAsk', 'strayCalm', 'rally', 'healedCheer', 'badGround', 'holdHere', 'shiftFire', 'heEmpty', 'helpComing', 'helpHere', 'refuseShove', 'waitHimOut',
+  'bloodTrail', 'aimedMate', 'gunUp', 'gunLeave', 'propUp', 'elitePush', 'droneUp', 'capBait', 'doorWas',
+]);
 
 const facts = (tier: Tier, flags: Record<string, boolean> = {}): ChatterFacts => ({ faction: 'garrison', tier, role: 'rifle', flags });
 
@@ -65,7 +82,7 @@ describe('the rule table', () => {
   it('holds each tier to what it calls the player and how it talks', () => {
     // A burnt man's words (`burnt: true`), Overtime lines, and execution victim/witness reactions are exempt from tier forbid words;
     // so are the Elite Troops (elite.test.ts): they have no morale tiers, and what they call him is their own.
-    for (const r of RULES) if (r.faction !== 'elite' && !r.criteria.burnt && !OVERTIME(r) && r.concept !== EXEC_VICTIM && r.concept !== EXEC_WITNESS) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
+    for (const r of RULES) if (r.faction !== 'elite' && !r.criteria.burnt && !OVERTIME(r) && r.concept !== EXEC_VICTIM && r.concept !== EXEC_WITNESS) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(forbids(r, t));
   });
 
   it('has something for every man to say, whatever his tier', () => {
@@ -97,7 +114,7 @@ describe('the rule table', () => {
         }
         continue;
       }
-      for (const tier of TIERS) {
+      for (const tier of STEADY_WORDS.has(concept) ? (['high', 'medium'] as const) : TIERS) {
         // A concept only one role says (the rocketeer's "Rocket out!") is checked as that role.
         const rows = rowsFor(concept, 'garrison');
         const role = rows.every(i => RULES[i]!.unit) ? RULES[rows[0]!]!.unit![0]! : 'rifle';
@@ -131,7 +148,7 @@ describe('the rule table', () => {
       const concept = CONCEPTS[Math.floor(random() * CONCEPTS.length)]!;
       if (OT_CONCEPTS.has(concept)) continue;
       const row = m.pick(concept, facts(tier), t, random);
-      if (row >= 0 && RULES[row]!.concept !== EXEC_VICTIM && RULES[row]!.concept !== EXEC_WITNESS) expect(RULES[row]!.text).not.toMatch(FORBID[tier]);
+      if (row >= 0 && RULES[row]!.concept !== EXEC_VICTIM && RULES[row]!.concept !== EXEC_WITNESS) expect(RULES[row]!.text).not.toMatch(forbids(RULES[row]!, tier));
     }
   });
 });

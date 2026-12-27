@@ -15,6 +15,7 @@ import type { Enemy } from '../Enemy';
 import type { AiWorld } from '../aiWorld';
 import { aimRound, interceptPoint, missRadius } from './aim';
 import { AIM_BY_STATE } from './morale';
+import { wardCast } from './ward';
 import { calm, soldierOf, type Soldier } from './soldier';
 
 /** Metres of scatter per metre of range when firing on a position, not a target. */
@@ -98,7 +99,7 @@ export function nerveOf(s: Soldier, w: AiWorld): number {
   return AIM_BY_STATE[s.state] * s.injuries.aimNow(w.now) * (1 + (SPOIL.wide - 1) * s.e.shaken);
 }
 
-interface GunSpec {
+export interface GunSpec {
   name: string;
   range: readonly [number, number];
   shots: number;
@@ -117,6 +118,8 @@ interface GunSpec {
   pitch?: number;
   /** Who may fire it. Every long gun is `canFire`. */
   requires?: (e: Enemy) => boolean;
+  /** What one of its rounds counts for towards heavy fire (suppression.ts), a rifle's being 1. */
+  press?: number;
   /** Radians per second a belt-fed gun can swing. Set, the stream walks across the ground, and getting out of the lane is the answer to it. */
   traverse?: number;
 }
@@ -129,7 +132,7 @@ function wanted(e: Enemy, w: AiWorld, s: Soldier, speed: number): void {
   _dir.subVectors(_want, _muzzle).normalize();
 }
 
-function soldierGun(t: GunSpec): AttackDef {
+export function soldierGun(t: GunSpec): AttackDef {
   return {
     name: t.name,
     range: t.range,
@@ -195,7 +198,7 @@ function soldierGun(t: GunSpec): AttackDef {
         origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: t.damage * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 1.6, shooter: e,
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle, muzzleSocket(e));
-      o.suppression.round(_muzzle, _dir, e.hasLos);
+      o.suppression.round(_muzzle, _dir, t.press);
       w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
       e.char.anim.play('shoot', 1.4);
     },
@@ -211,7 +214,7 @@ const rifle = soldierGun({
  * The lane. A belt on a bipod fires for three seconds at a time and has to swing to follow, so at range it owns a line across the map. It
  * does not stop when the player breaks sight: the squad's `laneAt` keeps it working the ground, and that is what denies the space.
  */
-const machineGun = soldierGun({
+export const machineGun = soldierGun({
   name: 'machinegun', range: [2, 132], shots: 34, gap: 0.085, damage: 4.2, speed: 96, windup: 0.55, cooldown: [0.6, 1.2], miss: 1.15,
   sound: 'elite_flail_shot', muzzle: 'minigun', moveMul: 0.12, token: null, traverse: 1.15,
   requires: e => canFire(e) && withinFootRange(e, 84),
@@ -228,9 +231,10 @@ export const backup = soldierGun({
   sound: 'enemy_pistol', muzzle: 'enemy', moveMul: 0.5, token: null, requires: canFireSidearm,
 });
 
-const carbine = soldierGun({
-  name: 'carbine', range: [2, 36], shots: 2, gap: 0.15, damage: 7, speed: 74, windup: 0.36, cooldown: [1, 1.8], miss: 1.1,
-  sound: 'enemy_rifle', pitch: 1.09, muzzle: 'enemy', moveMul: 0.6, token: 'ranged',
+/** The Warden's projector turned on the player: one slow bright bolt at a time. */
+const wardBolt = soldierGun({
+  name: 'wardBolt', range: [2, 40], shots: 1, gap: 0.1, damage: 12, speed: 46, windup: 0.5, cooldown: [1.7, 2.6], miss: 1.1,
+  sound: 'enemy_pistol', pitch: 0.6, muzzle: 'plasma', moveMul: 0.6, token: 'ranged',
 });
 
 /** Pump, pause, boom. Close in it is the worst thing in the building, and the pause is the only way out of it. */
@@ -278,7 +282,7 @@ const shotgunBlast: AttackDef = {
       w.ctx.combat.spawnProjectile({ origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: 5.5 * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 0.6, shooter: e });
     }
     w.ctx.combat.enemyMuzzle(_muzzle, _want, 'shotgun', muzzleSocket(e));
-    s.squad.outpost.suppression.round(_muzzle, _want, e.hasLos);
+    s.squad.outpost.suppression.round(_muzzle, _want);
     w.ctx.audio.play('enemy_shotgun', { position: _muzzle, pitchJitter: 0.08 });
     e.char.anim.play('shoot', 0.8);
   },
@@ -372,7 +376,7 @@ const marksmanShot: AttackDef = {
     const still = s.squad.outpost.stillFor >= SNIPE_STILL_SECONDS;
     w.ctx.combat.fireRay(_muzzle, _dir, { damage: (still ? SNIPE_STILL_DAMAGE : SNIPE_DAMAGE) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e });
     w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
-    s.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
+    s.squad.outpost.suppression.round(_muzzle, _dir);
     w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
     e.char.anim.play('shoot', 0.8);
     e.shotsFired++;
@@ -481,7 +485,7 @@ const LOADOUT: Partial<Record<EnemyId, readonly AttackDef[]>> = {
   rocketeer: [rocketShot],
   sniper: [marksmanShot],
   riot: [sidearm, shieldBash],
-  warden: [carbine, buttStroke],
+  warden: [wardCast, wardBolt, buttStroke],
 };
 
 /** One shared list per type: attacks hold no per-enemy state. */

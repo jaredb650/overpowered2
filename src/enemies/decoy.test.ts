@@ -59,7 +59,8 @@ async function rig(search = '') {
       flowDirection: (p: THREE.Vector3, out: THREE.Vector3) => { out.set(-p.x, 0, -p.z).normalize(); return true; } }, objects: undefined, bounds: new THREE.Box3(new THREE.Vector3(-90, -5, -90), new THREE.Vector3(90, 30, 90)) } as unknown as Ctx['world'],
     physics: { raycast: () => null, raycastInto: () => false } as unknown as Ctx['physics'],
     combat: {
-      spawnProjectile: (s: { origin: THREE.Vector3; velocity: THREE.Vector3; team: string }) => { shots.push({ origin: s.origin.clone(), velocity: s.velocity.clone(), team: s.team }); },
+      // Rounds, not grenades: a lob goes up before it goes anywhere.
+      spawnProjectile: (s: { origin: THREE.Vector3; velocity: THREE.Vector3; team: string; kind?: string }) => { if (s.kind !== 'grenade') shots.push({ origin: s.origin.clone(), velocity: s.velocity.clone(), team: s.team }); },
       enemyMuzzle: () => {}, fireRay: () => {}, explode: () => {},
     } as unknown as Ctx['combat'],
   });

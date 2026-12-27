@@ -180,14 +180,14 @@ export async function runTacticsSim(opts: TacticsRunOptions): Promise<TacticsRun
   const game = await createHeadlessGame(() => {});
   const ctx = game.ctx as unknown as Record<string, any>;
   ctx.render.scene = new THREE.Scene();
-  ctx.render.materials = { patch: (m: unknown) => m };
+  ctx.render.materials = { patch: (m: unknown) => m, world: () => new THREE.MeshBasicMaterial() };
   ctx.render.decals = noop('decals');
   ctx.characters = { spawn: fakeCharacter };
   ctx.hud = noop('hud');
   // Ensure `driveables` and `frame` read as undefined so soldiers never read NaN vehicle velocity.
   const prog = noop('progression') as Record<string, unknown>;
   ctx.progression = new Proxy(prog, {
-    get: (t, k) => (k === 'driveables' || k === 'frame' ? undefined : t[k as string]),
+    get: (t, k) => (k === 'driveables' || k === 'frame' || k === 'frameOccupied' ? undefined : t[k as string]),
   });
   const baseWeapons = noop('weapons') as Record<string, unknown>;
   const weaponState = {
@@ -457,6 +457,8 @@ export async function runTacticsSim(opts: TacticsRunOptions): Promise<TacticsRun
       waves.jumpTo(opts.round);
     }
 
+    const census = (globalThis as any).__census;
+    census?.attach({ ctx, world, player, manager, outpost, waves, soldierOf: (await import('../../../src/enemies/outpost')).soldierOf });
     const totalFrames = Math.max(1, Math.round(opts.duration / FIXED_DT));
     const lastValidPlayer = player.position.clone();
     let emptyAfterCombatS = 0;
@@ -497,6 +499,8 @@ export async function runTacticsSim(opts: TacticsRunOptions): Promise<TacticsRun
       }
 
       collector.tick(FIXED_DT, ctx.time.elapsed);
+      census?.tick(FIXED_DT, ctx.time.elapsed);
+      if (census?.continuous) { if (waves.wave > census.lastRound || (waves.wave >= census.lastRound && waves.phase === 'intermission')) break; continue; }
 
       // End cleanly once all soldiers in this round have spawned and been neutralized (plus 2 s grace).
       const hostile = outpost.hostile;

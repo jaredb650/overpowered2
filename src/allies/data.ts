@@ -192,4 +192,8 @@ export const ALLY_FRAME = 0x4a4e55;
 export const ALLY_BEACON = 0xdfefff;
 export const ALLY_DOWN_COLOR = 0xffb030;
 export const ALLY_TEXT = '#39e0ff';
+/** TIAMAT on the player's side: green on the minimap, the compass and over his head (the owner's order). */
+export const TIAMAT_MARK = '#3dff6e';
+/** He has just been hit: paler, never orange or red, which are the enemy's. */
+export const TIAMAT_HURT_MARK = '#c4ff8a';
 export const CHECK_FIRE_TEXT = '#3dff7a';

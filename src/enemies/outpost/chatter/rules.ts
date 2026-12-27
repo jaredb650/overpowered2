@@ -126,7 +126,7 @@ export const airtime = (text: string): number => 0.9 + 0.06 * text.length;
 
 /** Kinds that cut in over the side-wide line gap. A bubble of one of these is not the one a fourth line replaces. */
 export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
-  'manDown', 'leaderDown', 'takingCommand', 'squadGone', 'frag', 'flash', 'surrender', 'lastStand', 'spring', 'refused', 'hostage', 'rocketOut', 'fakeOut', 'shieldUp', 'shieldDown', 'breakOut',
+  'manDown', 'leaderDown', 'takingCommand', 'squadGone', 'frag', 'flash', 'surrender', 'lastStand', 'spring', 'refused', 'hostage', 'rocketOut', 'tubeOut', 'smokeOut', 'cannonOut', 'fakeOut', 'shieldUp', 'shieldDown', 'breakOut',
   'ordnance', 'vehHijack', 'airInbound', 'airDown', 'airEvade', 'groundAirCall',
   // Squad chatter 2, part D: a friend killed in front of him, and a hazard at his feet. Warnings never wait for the gap.
   'deathSeen', 'hazardWarn',
@@ -135,6 +135,8 @@ export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
   // The flamethrower: a friend catching fire in front of him, a frightened man refusing to go near it (said at once, or it is
   // never said in a fight: the probe found every one dropped at the line gap); a grenade coming back.
   'fireWatch', 'fireBeg', 'grenadeBack',
+  // Soldier AI 2: said at the moment they are about, or not worth saying.
+  'giveUpStop', 'giveUpTurn', 'giveUpAll', 'snapOut', 'snapReply', 'haulBack', 'shiftFire', 'lastGroup', 'lastCharge', 'lastRadio', 'onGrenade', 'gaveLife', 'prisonerShot', 'peelGo', 'peelMove', 'pullBack',
   // Executions (stage D): a victim's cut-off words and a witness reacting right after the kill.
   EXEC_VICTIM, EXEC_WITNESS,
 ]);
@@ -188,10 +190,15 @@ export const rowsFor = (concept: CommsKind, faction: Faction): readonly number[]
 /** Each row's condition mask (chatter/condition.ts `ALLOW`), by the row itself, so `score` can take a bare rule. */
 const MASK = new Map<ChatterRule, number>();
 RULES.forEach((r, i) => MASK.set(r, ALLOW[i]!));
+/**
+ * Rows written for a broken man alone that no broken man can say: his condition shuts the concept (nobody with a broken nerve calls
+ * "He's reloading! Somebody do something!"). Sixty-eight recorded lines were never heard. A panicked man says them.
+ */
+const DESPERATE_ONLY: ReadonlySet<ChatterRule> = new Set(RULES.filter((r, i) => r.faction !== 'elite' && r.morale_tier.length === 1 && r.morale_tier[0] === 'desperate' && (ALLOW[i]! & BIT.broken) === 0));
 
 /** How many criteria the row has, or -1 if one fails, or the speaker's condition, personality or channel rules it out. */
 export function score(r: ChatterRule, f: ChatterFacts): number {
-  if (r.retired || !r.morale_tier.includes(f.tier)) return -1;
+  if (r.retired || !(r.morale_tier.includes(f.tier) || (f.tier === 'low' && DESPERATE_ONLY.has(r)))) return -1;
   if (((MASK.get(r) ?? BIT.fine) & BIT[f.cond ?? 'fine']) === 0) return -1;
   if (r.personality !== null && r.personality !== undefined && r.personality !== f.personality) return -1;
   if (f.channel !== undefined && r.radio !== (f.channel === 'radio')) return -1;

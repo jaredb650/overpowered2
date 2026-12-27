@@ -24,6 +24,8 @@ describe('could he say that? (the condition gate)', () => {
       fakeOut: BIT.fine | BIT.captive,
       holdout: BIT.fine | BIT.hurt | BIT.armless | BIT.broken,
       taunt: BIT.fine | BIT.hurt | BIT.broken,
+      // The end of a wave (outpost/lastMen.ts): the last men stand, charge or call it in, whatever shape they are in.
+      ...Object.fromEntries((['lastGroup', 'lastGroupReply', 'lastCharge', 'lastRadio', 'giveUpAll'] as CommsKind[]).map(k => [k, BIT.fine | BIT.hurt | BIT.armless | BIT.dazed | BIT.broken])),
     };
     let cocky = 0;
     RULES.forEach((r, i) => {

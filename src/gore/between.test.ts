@@ -202,6 +202,8 @@ describe('getting up in between', () => {
     gore.knockdown(c, { velocity: v(0, 0, -2), topple: v(0, 0, -3), hurt: 0.5, lie: 0.3, rise: 1 });
     if (condition) gore.feel(c, condition, 0.5, 1);
     const reflex = (gore as unknown as { owned: Map<unknown, { rag: { muscle: { reflex: Reflex } } }> }).owned.get(c)!.rag.muscle.reflex;
+    // Flat on his back, whichever way he would have chosen to go over.
+    reflex.nextFall = 'timber';
     const kinds = new Set<string>();
     for (let f = 0; f < 900; f++) {
       ctx.time.tick(DT);

@@ -186,7 +186,7 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   leaper: { scale: 0.96, neck: [0.068, 0.070], head: [0.086, 0.195, 0.104], neckColor: 0x8b5a64, headColor: 0x8f7578 },
   bomber: { scale: 0.98, neck: [0.075, 0.078], head: [0.097, 0.210, 0.114], neckColor: 0x928977, headColor: 0x8c8271 },
   burner: { scale: 1.04, neck: [0.088, 0.091], head: [0.102, 0.222, 0.116], neckColor: 0x927f72, headColor: 0x746457, rise: 0.015 },
-  warden: { scale: 1.18, neck: [0.062, 0.064], head: [0.096, 0.222, 0.112], neckColor: 0x2e2a2e, headColor: 0x675a44, rise: 0.025 },
+  warden: { scale: 1.08, neck: [0.062, 0.064], head: [0.096, 0.222, 0.112], neckColor: 0x2e2a2e, headColor: 0x675a44, rise: 0.025 },
   juggernaut: { scale: 1.72, neck: [0.088, 0.090], head: [0.090, 0.198, 0.106], neckColor: 0x212022, headColor: 0x453832, rise: 0.05 },
   contractor: { scale: 1, neck: [0.070, 0.072], head: [0.102, 0.222, 0.116], neckColor: 0x645752, headColor: 0x554a48 },
   bailiff: { scale: 1.04, neck: [0.078, 0.080], head: [0.102, 0.222, 0.116], neckColor: 0x141517, headColor: 0x181718, rise: 0.02 },
@@ -203,6 +203,10 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   howler: { scale: 1.05, neck: [0.090, 0.092], head: [0.093, 0.203, 0.101], neckColor: 0xaab7b5, headColor: 0x64686e },
   lurker: { scale: 1.15, neck: [0.060, 0.062], head: [0.086, 0.213, 0.109], neckColor: 0xe6e9df, headColor: 0xe2e5db },
   turned_bailiff: { scale: 1.04, neck: [0.070, 0.072], head: [0.104, 0.229, 0.115], neckColor: 0x7b7e7e, headColor: 0x474947 },
+  // The regular troops' light bodies (docs/notes/troop-variants.md). The Trooper's own hood, and his neck with nothing over it.
+  trooperLight: { scale: 1, neck: [0.074, 0.076], head: [0.094, 0.206, 0.110], neckColor: 0x1e2125, headColor: 0x1a2528 },
+  bombSuit: { scale: 1.08, neck: [0.09, 0.092], head: [0.105, 0.236, 0.123], neckColor: 0x232c26, headColor: 0x394a42 },
+  gunnerLight: { scale: 1.04, neck: [0.082, 0.084], head: [0.095, 0.208, 0.112], neckColor: 0x292622, headColor: 0x1a1916 },
   // Endless Humans: Overtime flesh humanoids (ot_item9 is `stumps: 'machine'` and sparks instead).
   outpost_commander: { scale: 1.01, neck: [0.072, 0.074], head: [0.088, 0.214, 0.106], neckColor: 0xa68066, headColor: 0x9b765c },
   ot_officer: { scale: 1.01, neck: [0.072, 0.074], head: [0.088, 0.214, 0.106], neckColor: 0xa68066, headColor: 0x9b765c },

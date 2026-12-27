@@ -35,11 +35,13 @@ import { heardRows } from './chatter/heard';
 import { eliteLineRows } from './chatter/elite';
 import { ELITE_FOR } from './elite/chatter';
 import { ELITE_LINE_GAPS, type EliteLine } from './elite/plan';
+import { KIND_FACT } from './variants/plan';
 
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
   fix: 24, behindUs: 8, contact: 4, lost: 8, noise: 10, moving: 5, covering: 6, reloading: 4, flanking: 8, fear: 7, panic: 5, surrender: 6, regroup: 6, fallback: 6,
   set: 6, playerHit: 10, rocketOut: 2.5, gunDown: 4, hold: 6,
+  patchGo: 9, patchDone: 8, tieOff: 5, medicLost: 4, wardUp: 7, wardGone: 8, tubeOut: 5, smokeOut: 4, cannonOut: 6, runnerGo: 9, doubleGo: 6, kindNear: 26, kindDown: 5, kindNet: 45,
   shieldUp: 8, stackOn: 4, shieldPush: 10, breakOut: 4, shieldFlanked: 6, shieldDown: 3, merge: 4,
   habit: 3, flee: 4, holdout: 2, fakeOut: 1, revenge: 4, taunt: 12,
   contactReport: 22, copy: 4, status: 20, squadWiped: 14, sayAgain: 14, radioCheck: 14, radioLost: 14, radioGrab: 14, hit: 3, dying: 6, plateHeld: 15, plateGone: 4, pierced: 10, artery: 5, gut: 5, limbLost: 1, downed: 6, beg: 5, scream: 4, rescue: 6, lastStand: 5, pinning: 7, flushing: 6, rushing: 5, cutoff: 6, opening: 8, wounded: 7, dry: 5, hostage: 5, clearShot: 5,
@@ -49,6 +51,10 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   holdStill: 30, hazardWarn: 5, momentSeen: 12, bodiesSeen: 20,
   // Stage 5: the stealth ladder's search running out, a body found, the Office.
   allClear: 20, bodyFound: 3, heardThat: 6,
+  // Soldier AI 2.
+  snapOut: 3, giveUpStop: 3, giveUpStay: 4, haulBack: 5, strayAsk: 10, rally: 10, healedCheer: 14, lastCharge: 2.8, badGround: 10, holdHere: 16, pullBack: 5, peelGo: 0.9, peelMove: 0.9,
+  shiftFire: 6, heEmpty: 9, needHelp: 9, helpHere: 9, waitHimOut: 5, baitRun: 8, bloodTrail: 24, aimedAt: 13, aimedMate: 9, gunUp: 8, tableOver: 6, friendFound: 14,
+  elitePush: 14, capBait: 20, doorWas: 14, prisonerShot: 2.5, gaveLife: 6, deserterSeen: 9, deserterAfter: 9, droneUp: 9, droneFound: 9, droneLost: 12, droneDown: 6,
   // Executions (stage D): at most one witness reaction every 20 s.
   [EXEC_WITNESS]: 20,
 };
@@ -78,7 +84,18 @@ const DISCIPLINED: ReadonlySet<CommsKind> = new Set<CommsKind>([
   'pinning', 'flushing', 'rushing', 'cutoff', 'ambushSet', 'opening', 'wounded', 'dry', 'obey', 'behindUs', 'ack',
   'set', 'playerHit', 'rocketOut', 'hold',
   'contactReport', 'copy', 'status',
+  'holdHere', 'needHelp', 'helpComing', 'droneUp', 'droneFound', 'droneLost', 'droneDown',
 ]);
+/**
+ * Said to somebody. The last man of his squad, with nobody of his in earshot, has nobody to say them to: he says his own version (a row
+ * with `alone`) or keeps his mouth shut. He used to shout "Form on me!" to an empty corridor, and 85 "Moving!"s in a hundred were his.
+ */
+const TO_THE_OTHERS: ReadonlySet<CommsKind> = new Set<CommsKind>([
+  'moving', 'covering', 'flanking', 'pinning', 'rushing', 'fallback', 'regroup', 'cutoff', 'takingCommand', 'hold', 'set', 'breach', 'flushing', 'opening', 'obey', 'stackOn', 'shieldUp', 'shieldPush',
+  'holdHere', 'pullBack', 'peelGo', 'peelMove', 'badGround', 'rally', 'waitHimOut', 'reloading', 'lost', 'dry', 'gunUp', 'heEmpty', 'shiftFire',
+]);
+/** Metres within which somebody else's soldiers count as company. */
+const COMPANY = 26;
 /**
  * Gore overhaul 2, stage 3d: a man on fire or badly burnt (enemies/burnt.ts) says none of his normal lines, ever again:
  * no reload calls, no callouts, no snide remarks, on the radio or off it. He screams and sobs instead (audio/burnVoices.ts),
@@ -105,7 +122,7 @@ const burnSpeaker = (s: Soldier): BurnSpeaker => ({
 /** A man's own pain cuts whatever he was saying. */
 const PAIN: ReadonlySet<CommsKind> = new Set<CommsKind>(['hit', 'scream', 'dying', 'limbLost', 'artery', 'gut', 'downed', 'plateGone']);
 /** Radio calls that another squad's operator answers. */
-export const NET_CHAIN: Partial<Record<CommsKind, CommsKind>> = { contactReport: 'copy', status: 'copy' };
+export const NET_CHAIN: Partial<Record<CommsKind, CommsKind>> = { contactReport: 'copy', status: 'copy', kindNet: 'kindNetReply' };
 /**
  * A call another man of the squad answers, after it has been said: the answer's concept, how often, and who answers first.
  * `lead`: the squad's leader if he is in earshot (he steadies the man); `prefer`: these personalities first (CAST); else his
@@ -157,7 +174,22 @@ export const CHAIN: Partial<Record<CommsKind, Answers>> = {
   frag: { kind: 'ack', chance: 1 },
   flash: { kind: 'ack', chance: 1 },
   rocketOut: { kind: 'ack', chance: 1 },
-  merge: { kind: 'ack', chance: 1 },
+  merge: { kind: 'obey', chance: 0.7 },
+  // Soldier AI 2.
+  lastGroup: { kind: 'lastGroupReply', chance: 1 },
+  giveUpAll: { kind: 'giveUpAllReply', chance: 0.8 },
+  rally: { kind: 'rallyReply', chance: 0.85 },
+  holdHere: { kind: 'obey', chance: 0.35 },
+  pullBack: { kind: 'obey', chance: 0.3 },
+  badGround: { kind: 'obey', chance: 0.6 },
+  gunUp: { kind: 'obey', chance: 0.6 },
+  elitePush: { kind: 'obey', chance: 0.5 },
+  tubeOut: { kind: 'ack', chance: 0.7 },
+  smokeOut: { kind: 'ack', chance: 0.7 },
+  cannonOut: { kind: 'ack', chance: 0.6 },
+  runnerGo: { kind: 'covering', chance: 0.6 },
+  doubleGo: { kind: 'covering', chance: 0.5 },
+  kindNear: { kind: 'kindNearReply', chance: 0.55 },
   reloading: { kind: 'covering', chance: 1, then: 'backUp', thenChance: 0.35 },
   gunDown: { kind: 'hold', chance: 1 },
   dry: [
@@ -166,7 +198,9 @@ export const CHAIN: Partial<Record<CommsKind, Answers>> = {
   ],
   pinning: { kind: 'covering', chance: 0.6 },
   flanking: { kind: 'covering', chance: 0.4 },
-  opening: { kind: 'ack', chance: 0.6 },
+  // Not `ack`: those were written for a grenade, and "Shit! Down!" is no answer to "He's reloading, push!".
+  opening: { kind: 'obey', chance: 0.6 },
+  heEmpty: { kind: 'obey', chance: 0.4 },
   moving: { kind: 'stackOn', chance: 0.6 },
   rushing: { kind: 'obey', chance: 0.7 },
   breach: { kind: 'obey', chance: 0.7 },
@@ -257,6 +291,10 @@ const CHARGE = 4;
 const FAST = 8;
 /** A line waiting for its squad's turn is dropped if the turn is this late. */
 const STALE = 4;
+
+/** Concepts with words of their own for a man by himself. */
+const ALONE_KINDS: ReadonlySet<CommsKind> = new Set(RULES.filter(r => r.criteria.alone === true).map(r => r.concept));
+const hasAlone = (kind: CommsKind): boolean => ALONE_KINDS.has(kind);
 
 /** What a call site knows that the rows may ask about: blanks to fill and facts of the moment. */
 export interface SayWith {
@@ -596,7 +634,8 @@ export class Comms {
       } else if (now - p.wanted > STALE || gone) {
         this.trace?.(p.reply ? 'answerDrop' : 'waitDrop', p.kind, now - p.wanted > STALE ? 'stale' : 'gone', 0);
         continue;
-      } else if (p.reply && p.s.spokeAt > p.queued) {
+      } else if (p.reply && p.s.spokeAt > p.queued && p.kind !== 'fixAck') {
+        // (A radio man answers Command whatever else he has said meanwhile: a leader in a fight has always just said something.)
         this.trace?.('answerDrop', p.kind, 'spokeSince', 0);
         continue;
       }
@@ -672,6 +711,9 @@ export class Comms {
     if (now < (this.kindAt.get(kind) ?? 0) && !force && !reply) return this.refuse('kindGap');
     const manGap = PER_MAN_GAP[kind];
     if (s && manGap !== undefined && !force && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return this.refuse('manGap');
+    // Nobody left to say it to?
+    const alone = !!s && !s.elite && this.byHimself(s);
+    if (alone && TO_THE_OTHERS.has(kind) && !hasAlone(kind)) return this.refuse('alone');
     const deadSnap = dead ? snapDead(dead, s) : null;
     const buddies = !!s && !!deadSnap && (
       (deadSnap.buddyOf >= 0 && s.e?.uid === deadSnap.buddyOf)
@@ -705,8 +747,11 @@ export class Comms {
     facts.tier = TIER_OF[s?.state ?? 'steady'];
     facts.role = s?.role ?? null;
     facts.flags.leader = s?.isLeader ?? false;
+    facts.flags.alone = alone;
     facts.flags.buddy = buddies;
     facts.flags.burnt = burnt;
+    // One of the subtypes: his own words for it, where he has any (variants/, `asRunner` and the rest).
+    if (s?.variant) facts.flags[KIND_FACT[s.variant.id].own] = true;
     // A man nobody learned the name of goes down as "man down", unless it is his buddy or the leader saying it.
     const canNameDead = !!deadSnap && deadSnap.name >= 0 && (deadSnap.known || buddies || facts.flags.leader || deadSnap.wasLeader) && (!voiced || deadSnap.nick >= 0);
     facts.flags.dead = canNameDead;
@@ -743,6 +788,7 @@ export class Comms {
     const row = this.memory.pick(kind, facts, now, Math.random, force);
     if (row < 0) return this.refuse('noRow');
     const rule = RULES[row]!;
+    if (alone && TO_THE_OTHERS.has(kind) && rule.criteria.alone !== true) return this.refuse('alone');
     const nameId = s ? (rule.radio && s.desig >= 0 ? s.desig : s.name) : -1;
     const deadId = canNameDead ? (voiced && deadSnap!.nick >= 0 ? deadSnap!.nick : callName(deadSnap!, rule.radio, buddies)) : -1;
     if (extra?.slots) Object.assign(this.slots, extra.slots);
@@ -928,6 +974,14 @@ export class Comms {
       return;
     }
     if (missed) this.trace?.('answerDrop', missed.kind, 'nobody', 0);
+  }
+
+  /** The last on his feet of a squad that had others, and nobody else's within `COMPANY` metres. */
+  private byHimself(s: Soldier): boolean {
+    if (!s.squad || s.squad.strength < 2) return false;
+    for (const m of s.squad.members) if (m !== s && m.fighting && m.e?.position && m.e.position.distanceToSquared(s.e.position) < 60 * 60) return false;
+    for (const m of this.w.enemies.outpost?.soldiers ?? []) if (m !== s && m.fighting && !m.elite && m.e.position.distanceToSquared(s.e.position) < COMPANY * COMPANY) return false;
+    return true;
   }
 
   /** Nothing said, and why (`refusal`, for a probe). */

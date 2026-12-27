@@ -1,6 +1,7 @@
 /** Things anchored to world positions: floating score text, and caches or powerups with an off-screen arrow. */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
+import type { MapIcon } from '../../core/gameplay';
 import { clamp } from '../../core/math';
 import { Num, div, span } from '../dom';
 
@@ -166,8 +167,10 @@ export interface MapMarker {
   pos: THREE.Vector3;
   color: string;
   live: boolean;
-  /** Set on a marker riding something that moves. The minimap already draws those. */
+  /** Set on a marker riding something that moves. The minimap draws one of these only if it has an `icon`. */
   target: THREE.Vector3 | null;
+  /** Its shape on the minimap and the compass, if it was given one. */
+  icon?: MapIcon;
   /** Raw text label, read by the top compass without touching the DOM. */
   labelText: string;
   /** True for teammate name tags, co-op pings and close-range interact prompts that always stay in 3D space. */
@@ -278,16 +281,16 @@ export class WorldLayer {
     f.el.style.display = '';
   }
 
-  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean): () => void {
-    return this.place(position, null, label, color, false, persistent);
+  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean, icon?: MapIcon): () => void {
+    return this.place(position, null, label, color, false, persistent, icon);
   }
 
   /** A marker that tracks `target`, which must stay valid until the returned remover is called. */
-  follow(target: THREE.Vector3, label: string, color?: string, tag = false, persistent = false): () => void {
-    return this.place(target, target, label, color, tag, persistent);
+  follow(target: THREE.Vector3, label: string, color?: string, tag = false, persistent = false, icon?: MapIcon): () => void {
+    return this.place(target, target, label, color, tag, persistent, icon);
   }
 
-  private place(position: THREE.Vector3, target: THREE.Vector3 | null, label: string, color?: string, tag = false, persistent = false): () => void {
+  private place(position: THREE.Vector3, target: THREE.Vector3 | null, label: string, color?: string, tag = false, persistent = false, icon?: MapIcon): () => void {
     const m = this.markers.find(x => !x.live) ?? this.markers[0]!;
     const use = ++m.use;
     if (!m.live) this.activeMarkers++;
@@ -297,6 +300,7 @@ export class WorldLayer {
       || isInteractivePrompt(label, target, this.ctx.input?.labelFor?.('melee') || 'F');
     m.pos.copy(position);
     m.target = target;
+    m.icon = icon;
     m.color = color ?? '#39e0ff';
     m.live = true;
     m.labelText = label;

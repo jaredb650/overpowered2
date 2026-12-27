@@ -32,6 +32,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'Spawn Optic': 'Places an Overtime Optic cybernetic spotter at the crosshair: half-shaved head, jar-lid steel lens, telemetry pack, and 40 m through-wall white eye glow.',
   'Linked Pair': 'Spawns two matching troopers linked on one nerve circuit at the crosshair: hit one to stagger both, kill both within 3 s for Clean Disconnect.',
   'Spawn Weapons Team': 'Places an Overtime two-man Weapons Team at the crosshair: Gunner carrying a heavy .50 barrel/receiver across his shoulders and Loader with folded steel tripod, shield plate, and ammo boxes.',
+  'Spotter drone': 'Sends up the garrison\'s small search drone from a radio man on the field, whatever the round. It finds you and tells the squads; shoot it, or him, and they are blind. Humans maps only.',
   'Air Liaison': 'Overtime observer (round 12+): carries a radio pack, 2 m whip aerial with red pennant, and laser designator; kill him to make incoming strikes scatter wide and cancel every third.',
   'Item 9': 'Spawns Item 9, the Overtime cyborg: five independent parts with body-mounted status lights, frontal pulse shield, arm cannon, 12 m leap, and armoured back core.',
   'Captured Frame': 'Spawns an Overtime Captured Frame boss (6.2 m army-grey Distraint Frame with Warrant Officer Rook inside, 6 breakable parts, and on-foot pilot phase) at the crosshair.',

@@ -48,7 +48,7 @@ function soldier(e: Enemy, job: Job = 'none', jobAt = 0): EliteSoldier {
 function match(...soldiers: EliteSoldier[]) {
   const t = party(1, [undefined, { combat: { dropGrenade: vi.fn(() => true), fireRay: vi.fn() }, gore: { giveBack: vi.fn() } }], 'outpost');
   const elite = { w: { now: 10 }, soldiers, modules: [], playerDown: vi.fn() };
-  (t.host.manager as unknown as { outpost: unknown }).outpost = { elite };
+  (t.host.manager as unknown as { outpost: unknown }).outpost = { elite, get soldiers() { return elite.soldiers; } };
   const guest = t.gws[0]!;
   const copies = soldiers.map(s => {
     const copy = man(s.e.uid, s.e.id);
