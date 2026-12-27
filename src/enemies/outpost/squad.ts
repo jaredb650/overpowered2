@@ -16,6 +16,7 @@
  *
  * A squad says what it is doing, out loud, because a player gives credit only for what he hears announced.
  */
+import { livelySquads } from '../../core/coop';
 import * as THREE from 'three';
 import type { EnemyId, KillEvent } from '../../core/gameplay';
 import { FIRE } from './fireFear';
@@ -1507,7 +1508,7 @@ export class OutpostSquad implements Squad {
     if (now < this.restlessUntil) prices[fight] = 7;
     else if (facts & (CAMPING | RUNNING)) prices[fight] = 2.7;
     if (facts & OPENING) prices[fight]! *= 1.6;
-    if (facts & HEAVY_ARMOR) prices[fight] = NEVER;
+    if (facts & HEAVY_ARMOR || !livelySquads(this.outpost.w?.ctx)) prices[fight] = NEVER;
     // Green men do not go round the side much.
     if (this.grade === 'conscript') prices[actionIndex('flank')]! *= 1.35;
     // What has cost them men here is off the table, and what came to nothing costs more.

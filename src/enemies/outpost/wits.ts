@@ -7,6 +7,7 @@
  * after a friend whose nerve is going.
  */
 import { ACTIVE } from '../../contracts/select';
+import { livelySquads } from '../../core/coop';
 import { MISSION_ID } from '../../campaign/select';
 import type { Rank } from './rank';
 import type { OutpostSquad } from './squad';
@@ -54,6 +55,7 @@ function stage(o: Outpost, rank: Rank): number {
 
 /** Does this squad know the trick? */
 export function knows(q: OutpostSquad, wit: Wit): boolean {
+  if (!livelySquads(q.outpost.w?.ctx)) return false;
   const need = WITS[wit];
   return SCHOOLED[q.grade] >= need && stage(q.outpost, q.grade) >= need;
 }

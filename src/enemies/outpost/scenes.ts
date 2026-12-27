@@ -14,6 +14,7 @@
  *
  * Host only, never in stealth mode, never Elites or the Commander's posted men.
  */
+import { livelySquads } from '../../core/coop';
 import * as THREE from 'three';
 import { CLIP_HIT } from '../../characters/animation/postures';
 import type { SwingDoor } from '../../core/contracts';
@@ -210,7 +211,7 @@ export class Scenes {
   barge(q: OutpostSquad, door: Door, into: number): boolean {
     const { o } = this;
     const list = o.w.ctx.world?.objects?.doors?.doors;
-    if (!list?.length || this.ram) return false;
+    if (!list?.length || this.ram || !livelySquads(o.w.ctx)) return false;
     let first: Soldier | null = null;
     let least = 6;
     for (const s of q.members) {

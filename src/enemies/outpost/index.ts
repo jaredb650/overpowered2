@@ -92,7 +92,7 @@ import { Variants } from './variants';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
 import { bladeNotShot } from '../../weapons/bayonet';
-import { isGuest } from '../../core/coop';
+import { isGuest, livelySquads } from '../../core/coop';
 import { MISSION_ID } from '../../campaign/select';
 import { OvertimeNet, type NetBus } from './overtime/netTalk';
 import { OutpostNetVoice } from './overtime/netVoice';
@@ -631,7 +631,7 @@ export class Outpost {
   private pinged(at: THREE.Vector3): void {
     if (this.guest()) return;
     if (this.overtimeActive) this.platoon.onSonarPing(at);
-    else this.company.onSonar(at);
+    else if (this.lively()) this.company.onSonar(at);
   }
 
   /** Down behind what he has, now (moments.ts). */
@@ -1154,6 +1154,8 @@ export class Outpost {
     if (now >= this.aidAt) this.assignAid(now);
     if (!this.guest()) {
       this.fireDrill?.update(now);
+    }
+    if (this.lively()) {
       this.nerve.update(now);
       this.lastMen.update(now);
       this.moments.update(now);
@@ -1996,8 +1998,8 @@ export class Outpost {
   /** A 20 round-a-second gun is one noise, not twenty. */
   private onFired(weapon: WeaponId, origin: THREE.Vector3, suppressedFlag?: boolean): void {
     if (this.overtimeActive) this.platoon.onPlayerFired(weapon);
-    else this.company.onFired(weapon);
-    if (!this.guest()) this.scenes.onFired();
+    else if (this.lively()) this.company.onFired(weapon);
+    if (this.lively()) this.scenes.onFired();
     if (this.w.now < this.shotHeardAt) return;
     this.shotHeardAt = this.w.now + NOISE_TICK;
     const suppressed = suppressedFlag !== undefined ? suppressedFlag : isWeaponSuppressed(weapon, this.w.ctx.weapons?.fitted);
@@ -2387,7 +2389,7 @@ export class Outpost {
     s.weapon = 'none';
     s.reloadUntil = 0;
     s.droppedAt = gun;
-    if (gun && !this.guest()) this.moments.gunDown(s, gun, this.w.now);
+    if (gun && this.lively()) this.moments.gunDown(s, gun, this.w.now);
     s.scramble = goBack ? gun : null;
     s.sidearmLeft = false;
     e.thinkAt = 0;
@@ -2524,13 +2526,13 @@ export class Outpost {
       return;
     }
     if (this.overtimeActive && !this.guest()) this.platoon.onEnemyDamage(s, k.damage);
-    else if (!this.guest()) this.company.onDamage(s, k.damage);
+    else if (this.lively()) this.company.onDamage(s, k.damage);
     const { dread, w } = this;
     if (this.stealthMode && !k.damage.vaporize) {
       this.stealth.registerCorpse(k.enemy.position, snapDead(s));
     }
     this.names.died(s);
-    if (!this.guest()) this.moments.onDead(s, w.now);
+    if (this.lively()) this.moments.onDead(s, w.now);
     const severed = k.severedCount;
     // Burnt: he died on fire or of it. His body goes on burning where it fell, and frightening those who can see it.
     const burned = k.damage.type === 'fire' || k.enemy.burning > 0;
@@ -2570,7 +2572,7 @@ export class Outpost {
     // His own side's rounds and grenades are not an execution, whoever he was held in front of.
     if (s.surrendered && !(source in ROLE_OF) && source !== 'frag' && !GIFT_SOURCES.test(source)) {
       this.captives.executed++;
-      if (!this.guest()) this.scenes.onSurrenderedKilled(s.e);
+      if (this.lively()) this.scenes.onSurrenderedKilled(s.e);
       w.ctx.events.emit('enemy:executed', { kill: k });
     } else if (!s.surrendered && !silentStealthTakedown) {
       s.squad.onLoss(k, s.wasLeader);
@@ -2626,7 +2628,7 @@ export class Outpost {
     this.weaponsTeam.onHit(s, res.killed);
     if (res.killed) return;
     if (this.overtimeActive) this.platoon.onEnemyDamage(s, d);
-    else this.company.onDamage(s, d);
+    else if (this.lively()) this.company.onDamage(s, d);
     const { w } = this;
     const e = s.e;
     s.alertUntil = w.now + 6;
@@ -2665,6 +2667,11 @@ export class Outpost {
 
   private guest(): boolean {
     return isGuest(this.w.ctx);
+  }
+
+  /** The squads' new ways run here: alone for now, and never on a guest's screen, where the host decides. */
+  private lively(): boolean {
+    return !this.guest() && livelySquads(this.w.ctx);
   }
 
   private onSevered(enemy: EnemyInstance): void {

@@ -3,6 +3,13 @@
 Built on branch `soldier-ai-2` (2026-12-27; with the new troop types on `soldiers-together`) from `docs/proposals/soldier-ai-2.md`, with the owner's answers. What the soldiers did before, and
 how it was measured, is in that proposal. The older parts of the squad's mind are in `outpost.md`.
 
+## Single player only, for now
+
+By the owner's order (2026-12-27) all of this is **on alone and off in co-op** until it is proved there: `livelySquads(ctx)` in `src/core/coop.ts` is the one switch, and
+`?squads=coop` turns it on in co-op for the proofs. Off means: no plays, pincers or sieges, no holding a firefight, nobody seeing to a friend, no tables, vaults, last stands, gun or radio
+fetching, grenade dives or drone. What co-op still gets is the repaired basics under it: cover that is really cover, pulling back to somewhere, whose wounded is whose, and nerve that comes back.
+Measured with the switch off (32 games): the same rounds cleared as with it on, to within a tenth, and nobody stuck.
+
 ## The owner's rules for this work
 
 - On-the-ground AI only. **No Commander changes** (that system gets its own redesign), except that "nobody surrenders" and "radio
@@ -139,7 +146,23 @@ MOMENT=slap FORCE=1 WAVE=8 node tools/sheet.mjs --port <yours> --url "/?contract
   --script tools/scripts/soldier-ai-film.mjs --frames 16 --every 140 --out tools/out/<you>/slap.png                             # any moment, caught in a real round
 ```
 
-@@NUMBERS@@
+Old build against this one, 32 fifteen-minute games each (Killhouse and Office, four bots, four seeds, rounds 3 to 8 played on):
+
+| | Before | Now |
+|---|---:|---:|
+| Of the time near the player, in cover | 13.7 % | 30.3 % |
+| Pulling back really went 10 m or more | 8.7 % | 45.7 % |
+| Pulling back went nowhere (under 3 m) | 70.5 % | 11.8 % |
+| Men caught in a cut-off that worked | 36 | 159 |
+| Wounded fetched by their own squad | 45.6 % | 65.1 % |
+| Of all soldiers' time, steady / broken | 81.4 / 9.0 % | 94.5 / 2.1 % |
+| Surrenders | 165 | 81 |
+| Middle time from three men left to none | 54 s | 24 s |
+| Damage to the player, per man near him per minute | 32.6 | 27.3 |
+| Rounds cleared in fifteen minutes | 2.2 | 3.6 |
+
+The end of a wave, over the same games: 41 stands, 41 charges, 17 gave up, 10 last radio calls, 18 scattered, 12 ran. Mean AI time a frame went from 0.06 to 0.10 ms; the worst frame did not change.
+The bench has no models, so no machine gunner ever walks in there: the gun being taken over was checked in the browser (2 in 8 rounds, from about five gunners).
 
 ## Found on the way
 

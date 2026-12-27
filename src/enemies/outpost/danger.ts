@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { livelySquads } from '../../core/coop';
 import { chance, rand } from '../../core/math';
 import { finishAttack } from '../brain';
 import type { Outpost } from './index';
@@ -69,7 +70,7 @@ export class GrenadeResponse {
       }
       if (danger < 0) continue;
       const g = this.frags[danger]!;
-      if (this.fallOnIt(o, s, g, now) || this.sendBack(o, s, g, now) || this.dive(o, s, g)) continue;
+      if (livelySquads(o.w.ctx) && (this.fallOnIt(o, s, g, now) || this.sendBack(o, s, g, now) || this.dive(o, s, g))) continue;
       this.scatter(o, s, g.position, n);
     }
   }

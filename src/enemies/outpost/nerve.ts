@@ -18,6 +18,7 @@
  * Never over anything the player is doing to a man (a collar, cuffs, an execution), never an Elite's business or theirs with a deserter
  * (elite/survivalDiscipline.ts), never in stealth mode, never the Commander's posted men. Host only.
  */
+import { livelySquads } from '../../core/coop';
 import * as THREE from 'three';
 import { CLIP_HIT, clipSeconds, type PostureName } from '../../characters/animation/postures';
 import { clamp, dampAngle, rand } from '../../core/math';
@@ -181,7 +182,8 @@ export class Nerve {
       return;
     }
     if (s.fate === 'surrender') {
-      if (!s.surrendered || s.released || s.fake || s.together || now - s.surrenderedAt < 0.7 || e.dist < NERVE.danger) return;
+      // A shout costs nobody anything, so it does not matter how near the player stands. Hands are another thing (`answer`).
+      if (!s.surrendered || s.released || s.fake || now - s.surrenderedAt < 0.7) return;
       this.shout(s, 'knees', now);
     } else if (s.fate === 'flee' && !s.released && s.corner !== 'self' && s.fledAt >= 0 && now - s.fledAt > 0.5) {
       const near = this.helper(s, NERVE.grab, now);
@@ -229,7 +231,8 @@ export class Nerve {
     let by: Soldier | null = null;
     let least: number = NERVE.shout;
     for (const m of this.o.soldiers) {
-      if (m === s || m.elite || !m.fighting || m.silent || m.squad.directed || this.busy(m) || (m.state !== 'steady' && !(m.isLeader && m.state === 'shaken'))) continue;
+      // A squad that gave up together has nobody of its own left to say it: that takes men of another.
+      if (m === s || m.elite || !m.fighting || m.silent || m.squad.directed || (s.together && m.squad === s.squad) || this.busy(m) || (m.state !== 'steady' && !(m.isLeader && m.state === 'shaken'))) continue;
       const d = flat(m.e.position, s.e.position) - (m.isLeader ? 6 : 0) - (m.squad === s.squad ? 4 : 0);
       if (d < least && this.o.comms.canSay(what === 'knees' ? 'giveUpStop' : 'getBack', m)) {
         least = d;
@@ -262,7 +265,7 @@ export class Nerve {
       if (!s.scramble && t.by.fighting) this.o.order(s, t.by.e.position, null, 2, 0.15);
       return;
     }
-    const by = knees ? this.helper(s, NERVE.reach, now) : null;
+    const by = knees && s.e.dist >= NERVE.danger ? this.helper(s, NERVE.reach, now) : null;
     if (by) {
       this.start(by, s, 'knees', now);
       return;
@@ -381,18 +384,7 @@ export class Nerve {
     face(e, b.position, dt);
     if (j.stage === 'up') {
       if (t < clipSeconds('haulUp') - 0.1) return;
-      if (j.what === 'knees' || o.intel.exposed(b.position.x, b.position.z)) {
-        if (o.routeToShelter(s, to, NERVE.haul, true)) {
-          j.stage = 'haul';
-          j.at = now;
-          pose(e, 'haul');
-          pose(b, 'hauled');
-          this.stats.hauled++;
-          o.comms.say('haulBack', s, null, { noQueue: true });
-          return;
-        }
-      }
-      this.talk(j, now);
+      if (!this.drag(j, now)) this.talk(j, now);
     } else if (j.stage === 'talk') {
       if (!j.struck && t >= CLIP_HIT[j.hand]) {
         j.struck = true;
@@ -436,7 +428,21 @@ export class Nerve {
       j.at = now;
       pose(by.e, 'haulUp');
       pose(to.e, 'hauledUp');
-    } else this.talk(j, now);
+    } else if (j.what === 'stray' || !this.drag(j, now)) this.talk(j, now);
+  }
+
+  /** Out of the player's sight first, if he is in it and there is somewhere near. The talking-to can wait until they are there. */
+  private drag(j: Job, now: number): boolean {
+    const { o } = this;
+    const { by, to } = j;
+    if (!o.routeToShelter(by, to, NERVE.haul, true)) return false;
+    j.stage = 'haul';
+    j.at = now;
+    pose(by.e, 'haul');
+    pose(to.e, 'hauled');
+    this.stats.hauled++;
+    o.comms.say('haulBack', by, null, { noQueue: true });
+    return true;
   }
 
   private talk(j: Job, now: number): void {
@@ -591,7 +597,7 @@ export class Nerve {
 
   /** A short gesture by a man standing where he is, if he has nothing better to do with his hands. `outpost/behaviours.ts` plays it. */
   gesture(s: Soldier, name: PostureName, now = this.o.w.now, delay = 0): boolean {
-    if (s.elite || !s.fighting || s.task !== 'hold' || s.hasOrder || s.reloadUntil > now || s.e.attack || s.throwKind || s.patient || s.e.stagger > 0 || s.injuries.concussed(now)) return false;
+    if (!livelySquads(this.o.w.ctx) || s.elite || !s.fighting || s.task !== 'hold' || s.hasOrder || s.reloadUntil > now || s.e.attack || s.throwKind || s.patient || s.e.stagger > 0 || s.injuries.concussed(now)) return false;
     s.gesture = name;
     s.gestureAt = now + delay;
     s.gestureUntil = now + delay + clipSeconds(name);

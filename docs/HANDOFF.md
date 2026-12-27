@@ -5,6 +5,7 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Soldier AI 2 is on in single player only** (owner, 2026-12-27): `livelySquads` in `src/core/coop.ts`, `?squads=coop` for the proofs. Next: the co-op proofs, then turn it on there.
 - **Both soldier jobs of 2026-12-27 are together on branch `soldiers-together`**: `soldier-ai-2` and `troop-variants` merged, one table of lines, one voice manifest, and riflemen who
   take up a dead machine gunner's gun. That branch is the one to push; either of the two alone still works. NOT pushed.
 - **Soldier AI 2 (branch `soldier-ai-2`, 2026-12-27): built and tested, NOT merged into `dev` and NOT pushed, not yet played by the owner.** Human soldiers fight from cover and

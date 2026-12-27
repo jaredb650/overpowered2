@@ -17,6 +17,7 @@
  *
  * Co-op: the host flies it. Guests draw copies from `rows()` ten times a second and send their hits (net/world/spotter.ts).
  */
+import { livelySquads } from '../../core/coop';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { ALLY_SOURCE } from '../../allies/data';
@@ -1188,7 +1189,7 @@ export class SpotterDrones implements ExtraTarget {
 
   private get allowed(): boolean {
     const o = this.outpost;
-    return this.enabled && !o.isStealthMode && (!!MISSION_ID || this.wave >= SPOTTER.fromWave);
+    return this.enabled && !o.isStealthMode && livelySquads(o.w?.ctx) && (!!MISSION_ID || this.wave >= SPOTTER.fromWave);
   }
 
   /** The man on the radio keeps it in the air: alive, on his feet, his nerve whole. */

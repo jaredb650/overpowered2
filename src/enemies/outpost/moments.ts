@@ -16,6 +16,7 @@
  *
  * Host only. None of it in stealth mode, none by Elites, none by the Commander's posted men.
  */
+import { livelySquads } from '../../core/coop';
 import * as THREE from 'three';
 import { CLIP_HIT, clipSeconds } from '../../characters/animation/postures';
 import type { FlipTable, PlayerSystem } from '../../core/contracts';
@@ -351,6 +352,7 @@ export class Moments {
 
   /** The nearest man of the squad with nothing better to do goes for the set. False when there is none, or no way there. */
   fetchRadio(q: OutpostSquad, at: THREE.Vector3, got: (s: Soldier) => void): boolean {
+    if (!livelySquads(this.o.w.ctx)) return false;
     const now = this.o.w.now;
     let best: Soldier | null = null;
     let least: number = MOMENTS.radioReach;
@@ -382,6 +384,7 @@ export class Moments {
 
   /** The leader has just ordered them in. A shaken man may say no, and be shown that it was not a question. True when it is played. */
   refuse(q: OutpostSquad, now: number): boolean {
+    if (!livelySquads(this.o.w.ctx)) return false;
     const lead = q.leader;
     if (!lead?.fighting || lead.state === 'panicked' || this.o.nerve.busy(lead)) return false;
     for (const s of q.members) {

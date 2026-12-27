@@ -13,6 +13,7 @@
  * Which squads know which is in wits.ts. Nothing here says where you are: it goes by what the squads know, and it is called out loud before
  * it happens. Host only.
  */
+import { livelySquads } from '../../core/coop';
 import * as THREE from 'three';
 import type { DamageInfo } from '../../core/contracts';
 import type { WeaponId } from '../../core/gameplay';
@@ -89,7 +90,7 @@ export class Company {
 
   /** From round 11 the platoon leader does all this. */
   get on(): boolean {
-    return !this.o.overtimeActive && !this.o.isStealthMode;
+    return !this.o.overtimeActive && !this.o.isStealthMode && livelySquads(this.o.w?.ctx);
   }
 
   // -------------------------------------------------------------------------------------------

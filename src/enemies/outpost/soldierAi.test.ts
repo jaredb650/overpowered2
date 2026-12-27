@@ -194,6 +194,44 @@ describe('looking after each other', () => {
     expect(f.o.prisoners).toBe(0);
   });
 
+  it('pulls him out of sight before the talking-to, if he is standing where the player sees him', () => {
+    const f = field();
+    const n = f.o.nerve;
+    let shelters = 0;
+    Object.assign(f.o, { routeToShelter: () => { shelters++; return true; } });
+    n.random = () => 0;
+    panicked(f.men[1]!);
+    f.men[1]!.e.position.set(0.8, 0, 0);
+    run(f, 0.6);
+    expect(shelters).toBe(1);
+    expect(n.stats.hauled).toBe(1);
+    run(f, 6);
+    expect(n.stats.cameRound).toBe(1);
+  });
+
+  it('shouts at a man on his knees even with the player beside him, but nobody walks up', () => {
+    const f = field();
+    const s = f.men[1]!;
+    Object.assign(s, { fate: 'surrender', surrendered: true, surrenderedAt: 0, state: 'broken' });
+    s.e.dist = 2;
+    f.o.nerve.random = () => 0.99;
+    run(f, 3);
+    expect(f.o.nerve.stats.shouts).toBe(1);
+    expect(f.o.nerve.stats.turned).toBe(0);
+    expect(f.o.nerve.stats.hands).toBe(0);
+  });
+
+  it('leaves the shouting at a squad that gave up together to another squad', () => {
+    const f = field();
+    const s = f.men[1]!;
+    Object.assign(s, { fate: 'surrender', surrendered: true, surrenderedAt: 0, state: 'broken', together: true });
+    run(f, 1);
+    expect(f.o.nerve.stats.shouts).toBe(0);
+    s.squad = Object.assign(Object.create(Object.getPrototypeOf(s.squad)), s.squad);
+    run(f, 1);
+    expect(f.o.nerve.stats.shouts).toBe(1);
+  });
+
   it('never touches a man you have by the collar, or one an Elite is dealing with', () => {
     const f = field();
     const s = f.men[1]!;
