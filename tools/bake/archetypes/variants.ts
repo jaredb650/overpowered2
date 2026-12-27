@@ -743,7 +743,7 @@ export function leadCap(m: Model, sk: Sk): void {
   m.add(ellipsoid(P(-0.032, 0.011, 0.127), [0.011, 0.008, 0.008]), rubber, B.head, { rigid: true });
 }
 
-/** The team lead's helmet: the trooper's shell under a brass-edged crest that runs from ear to ear, two bars on the brow and a pair of aerials. */
+/** The team lead's helmet: the trooper's shell under a brass-edged crest that runs from ear to ear, and two bars on the brow. */
 export function leadHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
   const P = headP(sk);
   const mat = PAINT.trooper(), dark = PAINT.trooperDark();
@@ -763,10 +763,6 @@ export function leadHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
     m.cut(capsule([C[0] + Math.sin(a) * 0.134, C[1] + Math.cos(a) * 0.134, C[2] - 0.03], [C[0] + Math.sin(a) * 0.134, C[1] + Math.cos(a) * 0.134, C[2] + 0.04], 0.0052), { detail: true });
   }
   for (const y of [0.158, 0.174]) m.add(at(frameE(P(0, y, 0.117 - (y - 0.158) * 0.7), -0.42), rbox([0, 0, 0], [0.027, 0.0048, 0.009], 0.002)), brass, B.head, { rigid: true });
-  for (const [dz, h] of [[-0.05, 0.17], [-0.074, 0.12]] as const) {
-    m.add(cyl(P(-0.108, 0.108, dz), P(-0.108, 0.14, dz), 0.0068, 0.002), darkSteel, B.head, { rigid: true });
-    m.add(cyl(P(-0.108, 0.13, dz), P(-0.112, 0.14 + h, dz - 0.014), 0.0024, 0.001), rubber, B.head, { rigid: true });
-  }
   m.paint(rbox(P(0, 0.14, 0.12), [0.05, 0.0045, 0.05], 0.001), accentOf(def, 0.9), 0.001);
 }
 

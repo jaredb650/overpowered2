@@ -376,7 +376,7 @@ export class OutpostSquad implements Squad {
 
   /** An Elite team's lead is its own business (elite/). */
   private mayLead(s: Soldier): boolean {
-    return !NEVER_LEADS.has(s.e.id);
+    return !NEVER_LEADS.has(s.e?.id);
   }
 
   private outranks(a: Role, b: Role): boolean {

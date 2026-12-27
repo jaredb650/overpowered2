@@ -6984,6 +6984,8 @@ export class Gore implements GoreSystem {
   private throwFromBlast(target: PinTarget, rag: Rag, center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     const distance = rag.center.distanceTo(center);
     if (distance > radius || (target instanceof DeadBody && target.down?.held)) return;
+    // A bomb suit that is holding: a push, and he keeps his feet.
+    if (target instanceof DeadBody && target.down) strength *= target.char.brace?.() ?? 1;
     // A travelling wave (Physics.radialBand) throws a body when its front gets there, and once: thrown, it flies on into
     // the wave's next band.
     if (band) {

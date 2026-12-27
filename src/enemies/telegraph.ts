@@ -106,7 +106,7 @@ const additive = (color: THREE.ColorRepresentation, opacity: number): THREE.Mesh
  * The Warden's bubble: a ball of six-sided panes (twelve have five) with thin lit frames and gaps between them, a projected field and
  * not a wire cage. One mesh: every pane is a lit frame round a faint face, bright and dim on its vertices.
  */
-export function wardShell(detail = 2): THREE.BufferGeometry {
+export function wardShell(detail = 1): THREE.BufferGeometry {
   const ico = new THREE.IcosahedronGeometry(1, detail);
   const at = ico.getAttribute('position');
   // The panes are the ball's own points turned inside out: each point is a pane, and the faces round it are its corners.
@@ -130,7 +130,7 @@ export function wardShell(detail = 2): THREE.BufferGeometry {
     v.crossVectors(centre, u);
     corners.sort((x, y) => Math.atan2(q.subVectors(x, centre).dot(v), q.dot(u)) - Math.atan2(q.subVectors(y, centre).dot(v), q.dot(u)));
     // No two panes quite alike, so the ball shimmers as it turns.
-    const face = 0.05 + 0.09 * (((n++ * 0.618) % 1));
+    const face = 0.015 + 0.05 * (((n++ * 0.618) % 1));
     const ring = (inner: number, outer: number, inLight: number, outLight: number): void => {
       for (let i = 0; i < corners.length; i++) {
         const c0 = corners[i]!, c1 = corners[(i + 1) % corners.length]!;
@@ -143,8 +143,8 @@ export function wardShell(detail = 2): THREE.BufferGeometry {
         if (inner > 0) { put(c0, inner, inLight); put(c1, outer, outLight); put(c1, inner, inLight); }
       }
     };
-    ring(0, 0.8, face * 0.5, face);
-    ring(0.8, 0.93, face, 1);
+    ring(0, 0.84, face * 0.4, face);
+    ring(0.84, 0.955, face, 0.85);
   }
   ico.dispose();
   const g = new THREE.BufferGeometry();

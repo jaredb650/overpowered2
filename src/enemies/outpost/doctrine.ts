@@ -119,7 +119,8 @@ export function composeOutpostWave(wave: number, roll: () => number = Math.rando
     left -= squad.length;
   }
   // Every squad has a trooper to lead it and one to be its medic (variants/roster.ts).
-  return out.map(s => arrange(s, wave, MAX_SQUAD, roll));
+  // The wave's men are the wave's men: a seat changes hands, and nobody is added.
+  return out.map(s => arrange(s, wave, MAX_SQUAD, roll, true));
 }
 
 export interface Doctrine {

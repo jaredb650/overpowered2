@@ -951,8 +951,8 @@
   },
   "leadHelmet": {
    "file": "leadHelmet.bin",
-   "bytes": 83380,
-   "triangles": 3000,
+   "bytes": 79616,
+   "triangles": 2988,
    "kind": "prop"
   },
   "medicPack": {

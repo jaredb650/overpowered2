@@ -2096,9 +2096,12 @@ export class Character implements CharacterInstance {
 
   /** Set by `CharacterLibrary.outfit`: gives back the grip, muzzle and stance the body was made with. */
   onUndress: (() => void) | null = null;
+  /** See `CharacterInstance.brace`. Taken off with the outfit. */
+  brace: (() => number) | null = null;
 
   /** Takes an outfit off: what it hid is the archetype's again. The pool does it on reset, a second outfit before it goes on. */
   undress(): void {
+    this.brace = null;
     const undo = this.onUndress;
     if (!undo) return;
     this.onUndress = null;

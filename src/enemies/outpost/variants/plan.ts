@@ -50,8 +50,8 @@ export interface VariantSheet {
   readonly tank: { readonly radius: number; readonly damage: number; readonly onDeath: number } | null;
 }
 
-/** Under a third of a blast, three quarters of a round, and a fourth explosion on top of three is the one that puts him on his back. */
-const BOMB_SUIT: BlastSuit = { blast: 0.3, rounds: 0.74, rocks: 3.4, forgets: 4 };
+/** Under a third of a blast, three quarters of a round, and the third explosion in a row puts him on his back (the fourth, if they come a second apart). */
+const BOMB_SUIT: BlastSuit = { blast: 0.3, rounds: 0.74, rocks: 2.9, forgets: 4 };
 
 const kit = (role: Role, over: Partial<RoleDef>): RoleDef => ({ ...ROLES[role], ...over });
 

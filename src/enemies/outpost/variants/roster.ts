@@ -14,7 +14,7 @@ export const GUN_INSTEAD = 0.35;
 export const GUN_ANYWAY = 0.6;
 
 /** Seats a squad would sooner give up than its last trooper, first to go first: two of a kind, never the only one. */
-const SPARE: readonly EnemyId[] = ['riot', 'gunner', 'trooper', 'sniper', 'rocketeer'];
+const SPARE: readonly EnemyId[] = ['riot', 'gunner', 'sniper', 'rocketeer', 'warden', 'brute'];
 
 /**
  * The squad with room for its lead and its medic. `fixed`: the round's men are counted already, so a seat changes hands and none is
@@ -31,7 +31,7 @@ export function arrange(ids: readonly EnemyId[], round: number, most: number, ro
       out.push('trooper');
       continue;
     }
-    const spare = SPARE.find(id => id !== 'trooper' && count(id) >= 2) ?? SPARE.find(id => id !== 'trooper' && count(id) >= 1);
+    const spare = SPARE.find(id => count(id) >= 2) ?? SPARE.find(id => count(id) >= 1);
     if (!spare) break;
     out[out.lastIndexOf(spare)] = 'trooper';
   }

@@ -572,6 +572,13 @@ export const suitShare = (suit: BlastSuit, d: Pick<DamageInfo, 'type'>): number 
   d.type === 'explosive' ? suit.blast : d.type === 'bullet' || d.type === 'pellet' ? suit.rounds : 1;
 /** What is left of a blast's shove on a man whose suit is holding. */
 const SUIT_SHOVE = 0.12;
+/** The share of a blast's shove his body takes on live muscles: next to none while the suit would hold one more, all of it after. */
+export const suitBrace = (e: Enemy, now: number): number => {
+  const suit = e.def.suit;
+  return suit && Math.max(0, e.rocked - (now - e.rockedAt) / suit.forgets) + 1 < suit.rocks ? SUIT_SHOVE : 1;
+};
+/** How hard it rocks him on his feet, of a stagger's 0 to 1. */
+const SUIT_ROCK = 0.34;
 
 /**
  * One round on a wall (`PlateSpec.tough`: the Gun-Shield Brute's). Light wears it by half the round as any plate; a medium
@@ -1146,6 +1153,8 @@ export class DamageModel {
       amount = e.maxHealth * FLYING_KNEE.bruteKneeShare * scale;
     }
     if (e.def.suit && d.amount < BLAST.certain) amount *= suitShare(e.def.suit, d);
+    // Counted once a blast, and before his plates: whichever of them takes it, it is the suit that keeps him on his feet.
+    this.suitHolds = facts && !!e.def.suit && d.type === 'explosive' && d.amount < BLAST.certain && !this.rock(e, d, amount);
     if (gaffShieldKill) amount = Math.max(amount, e.health + 1);
     res.headshot = region === 'head' && !area && (isStompSource(d.source) || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
@@ -1244,7 +1253,6 @@ export class DamageModel {
     }
 
     // A blast's ring is rolled once, by whoever decides: a guest's own blast shows as a plain hit until the host says.
-    this.suitHolds = facts && !!e.def.suit && d.type === 'explosive' && d.amount < BLAST.certain && !this.rock(e, d, amount);
     const blast = told ? this.blastTold(told) : facts ? this.rolled(e, d, amount) : null;
     if (blast && !told) amount = blast.amount;
 
@@ -1499,7 +1507,7 @@ export class DamageModel {
     const { now } = this.w;
     e.rocked = Math.max(0, e.rocked - (now - e.rockedAt) / suit.forgets) + (d.reach !== undefined && d.reach > 0.55 ? 0.6 : 1);
     e.rockedAt = now;
-    if (e.rocked < suit.rocks && amount < e.health) return false;
+    if (e.rocked < suit.rocks && amount < e.health + e.armor) return false;
     e.rocked = 0;
     return true;
   }
@@ -3313,6 +3321,11 @@ export class DamageModel {
     else if (d.source === 'fists' && d.force <= WEAPONS.fists.force) {
       // A lead jab snaps the head back and leaves room for another punch. Heavy blows use the normal knockdown roll.
       r.level = 'flinch';
+      r.knockout = r.tripped = false;
+    } else if (this.suitHolds && d.type === 'explosive') {
+      // A bomb suit that is holding: he rocks on his feet, however near it was. Never thrown, never on the floor.
+      r.level = 'stagger';
+      r.strength = Math.min(r.strength, SUIT_ROCK);
       r.knockout = r.tripped = false;
     }
     const told = this.told;

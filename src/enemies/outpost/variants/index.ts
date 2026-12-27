@@ -21,6 +21,7 @@ import type { Ctx } from '../../../core/contracts';
 import { rand, TAU } from '../../../core/math';
 import type { PlateSpec } from '../../armor';
 import { ENEMIES, type EnemyDef } from '../../data';
+import { suitBrace } from '../../damage';
 import { assignBalanceTraits } from '../../../gore/balanceTraits';
 import type { Enemy } from '../../Enemy';
 import type { EnemyManager } from '../../EnemyManager';
@@ -176,6 +177,7 @@ export function putTogether(e: Enemy, id: VariantId, issue: Issue, ctx: Ctx, man
     e.displayName = sheet.name;
     e.score = sheet.score;
   }
+  if (sheet?.suit) e.char.brace = () => suitBrace(e, ctx.time.elapsed);
   const attacks = variantAttacks(id);
   if (attacks) e.attacks = attacks;
   e.variantCode = VARIANT_IDS.indexOf(id) + 1;

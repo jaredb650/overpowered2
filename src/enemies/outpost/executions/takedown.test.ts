@@ -5,6 +5,7 @@
  * `turns`, stealth / witness 14 m LOS fear & quiet squad loss, `STYLE.takedown` (+150) & reward, and `knife.ts`
  * `gripRrev` + `ExecHands.own()` socket reset.
  */
+import { RANKS } from '../rank';
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
@@ -681,6 +682,9 @@ describe('8. stealth, witness 14 m LOS fear & quiet squad loss', () => {
     vE.yaw = Math.PI;
     const victim = g.o.soldierOf(vE)!;
     const clearWitness = g.o.soldierOf(wE)!;
+    // A regular, whatever the dice said: a man's rank decides how much of it frightens him, which this is not about.
+    clearWitness.rank = 'regular';
+    clearWitness.rankDef = RANKS.regular;
     const morale0 = clearWitness.morale;
 
     g.run(0.15);
@@ -688,7 +692,8 @@ describe('8. stealth, witness 14 m LOS fear & quiet squad loss', () => {
     g.run(1.0);
 
     expect(clearWitness.witnessed).toBe(1);
-    expect(morale0 - clearWitness.morale).toBeGreaterThanOrEqual(FEAR.execution);
+    // The squad is his now, and that steadies him by 12 (squad.ts `onLoss`).
+    expect(morale0 - clearWitness.morale + 12).toBeGreaterThanOrEqual(FEAR.execution);
   });
 });
 
