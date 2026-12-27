@@ -73,6 +73,9 @@ interface GoreGroundQuery {
 }
 
 const STOMP_DOWN = new THREE.Vector3(0, -1, 0);
+/** Half the width of a boot's sole, metres. */
+const SOLE = 0.14;
+const BOOT_WAY = new THREE.Vector3();
 const STOMP_FLOOR_ORIGIN = new THREE.Vector3();
 const STOMP_FLOOR_HIT: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
@@ -2566,11 +2569,21 @@ export class Kick {
     if (q.shake !== undefined) this.combat.feel.shake(q.shake);
   }
 
+  /** What the boot lands on straight ahead. It is wider than a look: one through a hole shot in a door still meets the door round it. */
+  private bootOn(reach: number): RayHit | null {
+    const { physics, player } = this.ctx, look = physics.raycast(player.eye, player.forward, reach, CG.World);
+    const sole = physics.sweepCapsule?.(player.eye, SOLE, 0, BOOT_WAY.copy(player.forward).multiplyScalar(reach), CG.World, false);
+    if (!sole || sole.normal.dot(player.forward) > -0.35) return look;
+    const distance = sole.fraction * reach + SOLE;
+    if (look && look.distance < distance + 0.2) return look;
+    return { point: sole.point, normal: sole.normal, distance, surface: physics.surfaceOf(sole.collider), collider: sole.collider };
+  }
+
   /** Boot meeting a wall, door, or explosive barrel when nothing live stood in front. */
   private kickWall(spec: StrikeSpec): void {
     const c = this.ctx;
-    const wall = c.physics.raycast(c.player.eye, c.player.forward, spec.reach - 0.3, CG.World);
-    if (!wall) return;
+    const wall = this.bootOn(spec.reach - 0.3);
+    if (!wall?.collider) return;
     c.world.objects?.damageExplosive(wall.collider, spec.damage * this.modifiers.damage, spec.source, wall.point);
     c.fx.impact(wall.point, wall.normal, wall.surface);
     // Office doors supply their own boot impact together with the wood and latch.

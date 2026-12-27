@@ -567,7 +567,7 @@ room were), eleven storeys of 4.4 m from the roof (8.8) to its own roof (57.2). 
   strapped 0.39 m off the columns, or there is no room to stand on its head; glass is 0.16 m off the wall line, or the sills can be stood on;
   a louvred screen (4.1 m, `noClimb` and `markRunStop`) stands across the far end of a landing deck, or a wall run carries on past it.
 - **Films:** `tools/scripts/office-tower.mjs` (`OT_DO=lift|shaft|climb|steel|glass|stairs|fall`). Pictures from anywhere: `OP2_AT` in `office-views.mjs`.
-- **Cost** (2026-12-27): 621,000 triangles in the map (was 429,000), 2,336 colliders (1,277), 282 baked lights (184), 19,350 nav nodes, 2.4 s to build (1.7). A frame draws 5 more
+- **Cost** (2026-12-27): 621,000 triangles in the map (was 429,000), 2,336 colliders (1,277), 288 baked lights (184), 19,350 nav nodes, 2.4 s to build (1.7). A frame draws 5 more
   calls and half as many triangles again with its shadows; on the RTX 4090 the GPU time did not move (1.1 to 1.9 ms). Not measured on a Mac.
 
 ### The Office's outdoor furniture
@@ -600,8 +600,8 @@ broken until the run resets.
 | | Where | How it breaks |
 |---|---|---|
 | Wood (43) | Rooms and offices | As below |
-| Steel (32 pairs) | Every way outside but the front, the pair beside the front doors, the cleaner's store, the stores and machine rooms, the tower's stairs on every floor | Each hit leaves a real dent in the sheet, deeper the harder, and a bright pock. A spot that has taken about 92 damage is torn out in a chunk, its edges curled the way the shot went. Shots by the handle, or two kicks, throw it open. A rocket takes the leaf |
-| Toughened glass (3) | The two pairs at the front, and the tower's lobby upstairs | Two rounds craze a panel white, the third brings all of it down as dice; the next panel stands. The steel frame stays on its hinges |
+| Steel (32 pairs) | Every way outside but the front, the pair beside the front doors, the cleaner's store, the stores and machine rooms, the tower's stairs on every floor | Each hit leaves a real dent in the sheet, deeper the harder, and a bright pock. A spot that has taken about 92 damage is torn out in a chunk, its edges curled the way the shot went. Shots by the handle, or two kicks, throw it open (a boot is 0.28 m wide now, so one at a hole still meets the door: `bootOn` in `Kick.ts`). A rocket takes the leaf |
+| Toughened glass (3) | The two pairs at the front, and the tower's lobby upstairs | Two rounds craze a panel white, the third brings all of it down as dice; the next panel stands. The steel frame stays on its hinges. What a pane gives back is capped (`dimmed`), or the gun's lamp made a crazed one a blank white sheet |
 | Lift (16) | The two shafts | Slides. Dents and holes as steel does, never comes off its catch |
 | Hatch (2) | The ceiling of each lift car | Steel. E from below throws it up and over onto the car's roof; a round anywhere on it jolts the catch, five or so open it |
 

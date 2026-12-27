@@ -25,7 +25,7 @@ export function crazing(w: number, h: number, hits: readonly Craze[]): THREE.Buf
     p.push(x, y, 0);
     uv.push(x / 0.62, y / 0.62);
     let a = 0;
-    for (const v of hits) { const d = Math.hypot(x - v.x, y - v.y); a += v.k * 1.7 * Math.exp(-((d / (0.34 + v.k * 1.1)) ** 2)); }
+    for (const v of hits) { const d = Math.hypot(x - v.x, y - v.y); a += v.k * (1.7 * Math.exp(-((d / (0.34 + v.k * 1.1)) ** 2)) + 1.5 * Math.exp(-((d / 0.17) ** 2))); }
     c.push(1, 1, 1, Math.min(1, a + all * all * 0.75 * (0.8 + 0.4 * noise(i * 31 + j * 7))));
   }
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
@@ -39,6 +39,19 @@ export function crazing(w: number, h: number, hits: readonly Craze[]): THREE.Buf
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * Keeps a pane from going solid white in the beam of the gun's lamp, which is thirty times the light of the room and fills a whole
+ * door: what it gives back levels off at `most`, so the cracks in it still show. Call it before the engine's own patch.
+ */
+export function dimmed<T extends THREE.MeshStandardMaterial>(material: T, most: number): T {
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+      `outgoingLight /= 1.0 + max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) / ${most.toFixed(3)};\n#include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => `pane:${most}`;
+  return material;
 }
 
 /** A square of toughened glass gone to dice: small blunt cells with bright edges, a little milk in each. It tiles. */

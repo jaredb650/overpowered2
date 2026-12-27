@@ -124,16 +124,16 @@ function shaft(b: Builder, s: Shaft): void {
     g.use('paintWhite').tint(0.2, 0.34, 0.36).cyl(cx + 0.5, m + 0.42, z0 + 0.41, cx + 1.1, m + 0.42, z0 + 0.41, 0.26, 0.26, 14);
     g.tint(1);
   });
-  // Bulkhead lamps in the corner: every landing in the short one, every other in the tall.
-  s.landings.forEach((y, i) => {
-    if (y <= foot || (s.tall && i % 2)) return;
+  // A bulkhead lamp in the corner of every landing.
+  s.landings.forEach(y => {
+    if (y <= foot) return;
     const ly = y + 1.4;
     item(b, x0 + 0.02, ly, z1 - 0.35, Math.PI / 2, () => {
       const box = P(b, { stuff: 'metal', hp: 40 }, () => { g.use('steelDark').tint(0.4).bevel(0, 0, 0.03, 0.09, 0.13, 0.03, 0.01); g.tint(1); });
       P(b, { stuff: 'lamp', hp: 8, on: [box], solid: true }, () => { g.use('lampWarm').tint(1).bevel(0, 0, 0.085, 0.06, 0.1, 0.03, 0.015); });
       P(b, { stuff: 'metal', hp: 20, on: [box], light: true }, () => { g.use('steelDark').tint(0.3); for (const v of [-0.05, 0.05]) g.box(0, v, 0.122, 0.075, 0.005, 0.005); g.box(0, 0, 0.122, 0.005, 0.11, 0.005); g.tint(1); });
     }, { thin: true, anchor: [0, 0, -0.05] });
-    k.light(x0 + 0.5, ly - 0.15, z1 - 0.6, s.tall ? 0xffdcae : 0xffc27a, s.tall ? 24 : 14, s.tall ? 9 : 6);
+    k.light(x0 + 0.5, ly - 0.15, z1 - 0.6, s.tall ? 0xffdcae : 0xffc27a, s.tall ? 26 : 14, s.tall ? 8 : 6);
   });
 }
 

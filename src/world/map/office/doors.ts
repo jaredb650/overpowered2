@@ -13,7 +13,7 @@ import { Cells, HINGES, type LeafState, noise } from './cells';
 import { fittings, frame, type Part } from './doorFittings';
 import { DoorFx } from './doorFx';
 import { addDent, type Dent, dentOf, enamel, pock, Sheet, SHEET } from './sheetmetal';
-import { type Craze, crazing, dice, FRAME, GLASS, PANE } from './tempered';
+import { type Craze, crazing, dice, dimmed, FRAME, GLASS, PANE } from './tempered';
 import { THICKNESS, Timber, veneer } from './timber';
 
 const V = THREE.Vector3;
@@ -236,7 +236,7 @@ export class OfficeDoors {
   private nextMark = 0;
   private readonly wood = new THREE.MeshStandardMaterial({ map: veneer(), vertexColors: true, roughness: 0.63 });
   private readonly steel = new THREE.MeshStandardMaterial({ map: enamel(), vertexColors: true, roughness: 0.46, metalness: 0.42, side: THREE.DoubleSide });
-  private readonly crazed = new THREE.MeshStandardMaterial({ map: dice(), vertexColors: true, roughness: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  private readonly crazed = dimmed(new THREE.MeshStandardMaterial({ map: dice(), vertexColors: true, roughness: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 1.5);
   private readonly fx: DoorFx;
   readonly fires: Burning<Leaf>;
   private prompt = '';
@@ -280,7 +280,7 @@ export class OfficeDoors {
     this.stocks = {
       wood: stock(['wood'], new THREE.MeshStandardMaterial({ map: this.wood.map, roughness: 0.63 }), THICKNESS),
       plate: stock(['steel', 'lift', 'hatch'], new THREE.MeshStandardMaterial({ map: this.steel.map, roughness: 0.46, metalness: 0.42 }), SHEET),
-      glass: stock(['glass'], new THREE.MeshStandardMaterial({ color: 0x9fc0c4, roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false }), GLASS),
+      glass: stock(['glass'], dimmed(new THREE.MeshStandardMaterial({ color: 0x9fc0c4, roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false }), 0.5), GLASS),
     };
     const { map, normal } = pock();
     this.pocks = new THREE.InstancedMesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial({

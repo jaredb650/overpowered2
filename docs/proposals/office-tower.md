@@ -39,7 +39,7 @@ works as built goes into `docs/notes/world.md`. This page is what was asked for,
 
 ## Budgets
 
-Before: 429,000 triangles, 1,277 colliders, 184 baked lights, 18,000 nav nodes, light volume 148 x 32 x 106 m. After: 621,000, 2,336, 282
+Before: 429,000 triangles, 1,277 colliders, 184 baked lights, 18,000 nav nodes, light volume 148 x 32 x 106 m. After: 621,000, 2,336, 288
 and 19,350, and a light volume twice as tall (64 cells).
 
 ## Progress

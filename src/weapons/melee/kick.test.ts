@@ -751,6 +751,23 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     }
   });
 
+  it('kicks the door round a hole shot in it, and nothing through a gap a boot goes through', () => {
+    for (const [half, met] of [[0.09, true], [0.4, false]] as const) {
+      setup('smg');
+      r.player.position.set(60, 0, 0); r.player.eye.set(60, 1.6, 0);
+      const box = (x: number, y: number, hx: number, hy: number) => r.physics.addStaticBox(new THREE.Vector3(60 + x, y, -1.4), new THREE.Vector3(hx, hy, 0.03), null, 'metal');
+      const boxes = [box(-1 - half, 1.5, 1, 1.5), box(1 + half, 1.5, 1, 1.5), box(0, 0.8 - half / 2, half, 0.8 - half / 2), box(0, 2.3 + half / 2, half, 0.7 - half / 2)];
+      r.physics.flushQueries();
+      const ctx = r.ctx as unknown as { world: unknown }, old = ctx.world, struck: unknown[] = [];
+      ctx.world = new Proxy(old as object, { get: (t, k) => (k === 'objects' ? { damageExplosive: (c: unknown) => { struck.push(c); } } : Reflect.get(t, k)) });
+      press('melee');
+      r.run(0.8);
+      ctx.world = old;
+      for (const c of boxes) r.physics.world.removeCollider(c, false);
+      expect(struck.length > 0, `a hole ${half * 2} m wide`).toBe(met);
+    }
+  });
+
   it('Wall Kick homes onto someone on the open side of the wall, never one behind it, and never kicks the wall', () => {
     setup('smg');
     const callout = vi.fn();
