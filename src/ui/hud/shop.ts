@@ -34,7 +34,7 @@ export class ShopHud {
       // Co-op: the key is a vote, and the co-op HUD shows the count (net/coopHud.ts).
       const early = this.ctx.coop?.world ? '' : this.ctx.waves.nextWaveIn > 3 ? `  ·  ${this.ctx.input.labelFor?.('nextWave') ?? 'L'}: START NOW` : '';
       // The Sandbox has no supply pod: its shop is a terminal at the hub (src/proving).
-      const where = SHOP_FREE ? 'terminal 1 at the hub' : 'the supply pod';
+      const where = SHOP_FREE ? 'terminal 1 at the hub' : 'the shop pod';
       this.hint.set(`Shop: ${where}, ${this.ctx.input.labelFor?.('interact') ?? 'E'} at it${early}`);
     }
   }

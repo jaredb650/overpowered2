@@ -17,8 +17,8 @@ export const MAP_ICONS: Readonly<Record<MapIcon, string>> = {
   powerup: 'M15 0L3 14H10L8 24L21 9H13Z',
   // A chest with its lid shut on a latch.
   cache: 'M2 3H22L24 10H15V8H9V10H0Z M0 12H9V15H15V12H24V22H0Z',
-  // A crate under a parachute.
-  supply: 'M12 0L20 3L24 10H0L4 3Z M2 11H5L9 15H15L19 11H22L17 16V24H7V16Z',
+  // A tied money bag with a dollar sign cut out of it: the shop pod.
+  shop: 'M7 0H17L14.5 5H9.5Z M9 6H15L21 13L23 19L20 24H4L1 19L3 13Z M11 9H13V10.5H16V12.5H10.5V14.5H16V20H13V21.5H11V20H8V18H13.5V16.5H8V10.5H11Z',
   // Two chevrons.
   upgrade: 'M12 0L24 11H17L12 6L7 11H0Z M12 11L24 22H17L12 17L7 22H0Z',
   gun: 'M0 5H24V12H14L12 15H9L7 23H1L4 12H0Z',

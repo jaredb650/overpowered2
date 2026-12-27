@@ -3,7 +3,8 @@
  * flatten whatever is under it, then opens and waits. The map is big and this is what pulls the player across it.
  *
  * Supply pods (`supply`, where the Crucible sells its guns: contracts/shop): the same pod at the start of every break, but it is
- * not a pickup. It carries no gun and lands nearer (`SUPPLY`), with a beacon of light over its spot from the call; once open, E within reach opens
+ * not a pickup. It has a model of its own, a kiosk (`shopPod.ts`), and its landing hurts whoever is under it but breaks nothing. It
+ * carries no gun and lands nearer (`SUPPLY`), with a beacon of light over its spot from the call; once open, E within reach opens
  * the shop (`shop:open`), and it is gone when the break ends, whoever reached it.
  *
  * Co-op: one pod for everyone. The host calls it (the spot, the turn it lands with, a number) and tells every guest (`pod`,
@@ -21,6 +22,7 @@ import { aboveFloor } from '../callins/shared';
 import { SHOP_ANYTIME, SHOP_FREE } from '../../contracts/shop/data';
 import { CACHE_ORDER, DROP_POD as D, PICKUP, PICKUP_LOOK } from '../data';
 import { ModelBuilder, type ModelMaterials } from '../modelkit';
+import { SHOP_DOOR_OPEN, ShopPodModel } from './shopPod';
 import type { PodEvent } from '../../net/world/pods';
 import { isGuest } from '../../core/coop';
 
@@ -37,14 +39,20 @@ const GUEST_GRACE = 10;
 /** The supply pod: its colour, and the spots it prefers, near enough to run to in a break (12.5 m/s on foot). */
 export const SUPPLY = {
   color: '#ffb400',
-  label: 'SUPPLY POD',
+  label: 'SHOP',
   /** Metres from the player to the spot it would rather land on. */
   near: 25,
   far: 110,
   /** Metres from the pod at which E opens the shop. */
   reach: COLLECT_RADIUS + 1,
+  /** Metres of clear floor round its middle: it breaks nothing, so it cannot make room for itself. */
+  room: 1.5,
+  /** Height of the E prompt, over the counter, clear of the screens and the sign. */
+  promptAt: 1.0,
   beaconHeight: 70,
 } as const;
+
+const ROOM_HEIGHTS = [0.5, 1.7] as const;
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _p = new THREE.Vector3();
@@ -96,6 +104,8 @@ interface Pod {
   markedAt: THREE.Vector3;
   group: THREE.Group;
   doors: THREE.Group[];
+  /** A shop pod's own model; null for a weapon cache. */
+  shop: ShopPodModel | null;
   ring: GroundRing;
   timer: number;
   trail: EmitterHandle | null;
@@ -131,18 +141,21 @@ export class DropPods {
   constructor(private readonly ctx: Ctx, materials: ModelMaterials, readonly supply = false) {
     this.probe = new GroundProbe(ctx);
     for (let i = 0; i < 2; i++) {
-      const group = materials.group(hull());
-      const doors: THREE.Group[] = [];
-      for (const a of this.nextDoorAngles) {
-        const pivot = new THREE.Group();
-        pivot.rotation.y = a;
-        const hinge = new THREE.Group();
-        hinge.position.z = 0.82;
-        hinge.position.y = 0.46;
-        hinge.add(materials.group(door()));
-        pivot.add(hinge);
-        group.add(pivot);
-        doors.push(hinge);
+      const shop = supply ? new ShopPodModel(materials) : null;
+      const group = shop?.group ?? materials.group(hull());
+      const doors: THREE.Group[] = shop?.doors ?? [];
+      if (!shop) {
+        for (const a of this.nextDoorAngles) {
+          const pivot = new THREE.Group();
+          pivot.rotation.y = a;
+          const hinge = new THREE.Group();
+          hinge.position.z = 0.82;
+          hinge.position.y = 0.46;
+          hinge.add(materials.group(door()));
+          pivot.add(hinge);
+          group.add(pivot);
+          doors.push(hinge);
+        }
       }
       if (supply) {
         // A column of light over its landing spot from the moment it is called, seen across the map: where to run.
@@ -161,7 +174,7 @@ export class DropPods {
       ctx.render.scene.add(group);
       const entry = { kind: 'weaponCache' as const, position: new THREE.Vector3(), active: false };
       this.pods.push({
-        phase: 'spent', weapon: null, entry, markedAt: new THREE.Vector3(), group, doors, ring: new GroundRing(ctx), timer: 0, trail: null, marker: null,
+        phase: 'spent', weapon: null, entry, markedAt: new THREE.Vector3(), group, doors, shop, ring: new GroundRing(ctx), timer: 0, trail: null, marker: null,
         id: 0, yaw: 0, age: 0, born: 0, taken: false, takers: new Set(), stale: 0,
       });
       this.entries.push(entry);
@@ -219,11 +232,26 @@ export class DropPods {
         fallback ??= spot;
         continue;
       }
+      if (this.supply && !this.roomAt(spot)) {
+        fallback ??= spot;
+        continue;
+      }
       const d = spot.distanceTo(me);
       if (this.supply ? d >= SUPPLY.near && d <= SUPPLY.far : d >= MIN_SPOT_DISTANCE) return spot;
       fallback = spot;
     }
     return fallback;
+  }
+
+  /** Nothing standing within `SUPPLY.room` of a spot, at knee and at head height. */
+  private roomAt(spot: THREE.Vector3): boolean {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      for (const up of ROOM_HEIGHTS) {
+        if (this.probe.clearance(spot.x, spot.y + up, spot.z, Math.cos(a), 0, Math.sin(a), SUPPLY.room) < SUPPLY.room) return false;
+      }
+    }
+    return true;
   }
 
   /** Where the pod is measured from: the player, or in co-op the middle of everyone in the world, so it is a fair run for all. */
@@ -278,7 +306,7 @@ export class DropPods {
     if (age < 1) audio.play('cache_incoming');
     // A guest who arrives with it already standing is told so, not that it is on its way.
     const down = age >= D.warnSeconds + D.height / D.speed;
-    hud.feed(this.supply ? `SUPPLY POD ${down ? 'DOWN' : 'INBOUND'}: THE SHOP IS IN IT UNTIL THE BREAK ENDS` : `WEAPON CACHE ${down ? 'DOWN' : 'INBOUND'}`, color);
+    hud.feed(this.supply ? `SHOP POD ${down ? 'DOWN' : 'INBOUND'}: OPEN UNTIL THE BREAK ENDS` : `WEAPON CACHE ${down ? 'DOWN' : 'INBOUND'}`, color);
     if (age > 0) this.skipTo(pod, age);
   }
 
@@ -290,7 +318,7 @@ export class DropPods {
     pod.group.position.z = at.z;
     this.beacons[this.pods.indexOf(pod)]?.position.copy(at).setY(at.y + SUPPLY.beaconHeight / 2 + 1);
     pod.marker?.();
-    pod.marker = this.ctx.hud.marker(_p.copy(at).setY(at.y + 3), this.supply ? SUPPLY.label : PICKUP_LOOK.weaponCache.label, this.supply ? SUPPLY.color : COLOR, false, this.supply ? 'supply' : 'cache');
+    pod.marker = this.ctx.hud.marker(_p.copy(at).setY(at.y + (this.supply ? 6.2 : 3)), this.supply ? SUPPLY.label : PICKUP_LOOK.weaponCache.label, this.supply ? SUPPLY.color : COLOR, false, this.supply ? 'shop' : 'cache');
   }
 
   /** Puts a pod just called where it would be `age` seconds on, without the landing: what a late guest missed has happened. */
@@ -312,7 +340,8 @@ export class DropPods {
     pod.phase = 'landed';
     pod.timer -= fall;
     if (pod.timer < OPENING) return;
-    for (const d of pod.doors) d.rotation.x = DOOR_OPEN;
+    this.swing(pod, 1);
+    pod.shop?.pose(1, 0);
     pod.phase = 'open';
     pod.timer -= OPENING;
   }
@@ -399,7 +428,7 @@ export class DropPods {
       this.near = near;
       if (near) {
         const key = input.labelFor?.('interact') ?? 'E';
-        this.unprompt = hud.follow(_p.copy(near.entry.position).setY(near.entry.position.y + 1.4).clone(), `${key} SHOP`, SUPPLY.color);
+        this.unprompt = hud.follow(_p.copy(near.entry.position).setY(near.entry.position.y + SUPPLY.promptAt).clone(), `${key} SHOP`, SUPPLY.color);
       }
     }
     if (near && input.pressed('interact')) events.emit('shop:open', {});
@@ -444,8 +473,8 @@ export class DropPods {
       case 'landed': {
         const open = smoothstep(0.7, OPENING, pod.timer);
         // Peak on the first frame of the fall, then a small bounce: heavy doors dropping onto concrete.
-        const swing = open * DOOR_OPEN + Math.sin(open * Math.PI) * 0.12;
-        for (const d of pod.doors) d.rotation.x = swing;
+        this.swing(pod, open);
+        pod.shop?.pose(open, 0);
         if (pod.timer >= 0.7 && pod.timer - dt < 0.7) this.ctx.audio.play('cache_open', { position: target });
         if (pod.timer >= OPENING) {
           pod.phase = 'open';
@@ -455,6 +484,7 @@ export class DropPods {
       }
       case 'open': {
         this.ctx.render.lights.flash(_p.copy(target).setY(target.y + 2), this.supply ? SUPPLY.color : COLOR, 6, 12, 0.09);
+        pod.shop?.pose(1, pod.timer);
         // A supply pod waits for E (readSupply) and the break's end, not for the player to walk in.
         if (this.supply) break;
         if (!pod.taken && this.ctx.player.alive && this.ctx.player.position.distanceTo(_p.copy(target).setY(target.y + 0.5)) < COLLECT_RADIUS + 1) this.collect(pod);
@@ -465,12 +495,19 @@ export class DropPods {
     }
   }
 
+  /** The doors, `open` 0 to 1, with a small bounce on the way. */
+  private swing(pod: Pod, open: number): void {
+    const angle = open * (pod.shop ? SHOP_DOOR_OPEN : DOOR_OPEN) + Math.sin(open * Math.PI) * 0.12;
+    for (const d of pod.doors) d.rotation.x = angle;
+  }
+
   private startFall(pod: Pod, loud = true): void {
     const { audio, fx } = this.ctx;
     pod.phase = 'falling';
     pod.timer = 0;
     pod.group.visible = true;
-    for (const d of pod.doors) d.rotation.x = 0;
+    this.swing(pod, 0);
+    pod.shop?.pose(0, 0);
     if (!pod.id) pod.yaw = rand(0, TAU);
     pod.group.rotation.y = pod.yaw;
     pod.group.position.copy(pod.entry.position).setY(pod.entry.position.y + D.height);
@@ -492,6 +529,8 @@ export class DropPods {
     if (!this.guest) {
       combat.explode(aboveFloor(p), {
         radius: D.impactRadius, damage: D.impactDamage, kind: 'rocket', source: 'drop_pod', team: 'player', selfDamage: 0, playerPush: 10,
+        // The shop is not a bomb: it lands on people, not through roofs, cars and cover.
+        sparesWorld: this.supply,
       });
     }
     audio.play('cache_land', { position: p });

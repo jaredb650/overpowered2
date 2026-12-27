@@ -39,7 +39,7 @@ const ALLY = ALLY_TEXT;
 const ALLY_DOWN = `#${ALLY_DOWN_COLOR.toString(16)}`;
 const SHOP_LOST = '#6b737c';
 const SHOP_ICON: Readonly<Record<ShopId, MapIcon>> = { barracks: 'person', armoury: 'gun', infirmary: 'health' };
-/** Icon sizes, in the map's 240ths. The two machines are the biggest things on it. */
+/** Icon sizes, in the map's 240ths. The two machines and the shop are the biggest things on it. */
 const PICKUP_SIZE = 13;
 const MARKER_SIZE = 16;
 const MACHINE_SIZE = 23;
@@ -170,7 +170,7 @@ export class Minimap {
       const rx = m.pos.x - px;
       const rz = m.pos.z - pz;
       const icon = m.icon ?? 'objective';
-      const across = (icon === 'mech' || icon === 'tiamat' ? MACHINE_SIZE : MARKER_SIZE) * u;
+      const across = (icon === 'mech' || icon === 'tiamat' || icon === 'shop' ? MACHINE_SIZE : MARKER_SIZE) * u;
       const rim = across / 2 + 2 * u;
       const x = clamp(half + (rx * cos - rz * sin) * scale, rim, size - rim);
       const y = clamp(half + (rx * sin + rz * cos) * scale, rim, size - rim);

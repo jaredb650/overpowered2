@@ -44,7 +44,7 @@ const MODES: readonly { label: string; mode: CoopMode; map?: CoopMap }[] = [
 ];
 /** What each mode is like together, under the picker. */
 const MODE_NOTE: Record<CoopMode, string> = {
-  crucible: 'Crucible mode together: the host runs the waves, each of you earns and spends your own credits at your own supply pod, and a downed friend can be revived with E. Everyone down ends the run.',
+  crucible: 'Crucible mode together: the host runs the waves, each of you earns and spends your own credits at the shop pod, and a downed friend can be revived with E. Everyone down ends the run.',
   outpost: 'Endless Humans together: squads, surrender and capture. Whoever takes a prisoner gets the bounty.',
   rooftop: 'Rooftop Skyline together: seven skyscrapers, stairwell breaches, fast-roping SWAT choppers, overhead paratroopers, and gunship bosses. Everyone down ends the run.',
   badlands: 'Badlands combined-arms together: everyone gets a Distraint Frame plus a staging-pad terminal to requisition any ground vehicle, tank, gunship, jet, or fresh Frame loadout on demand against armoured convoys and gunships.',

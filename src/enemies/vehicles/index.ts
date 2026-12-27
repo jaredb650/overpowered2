@@ -1002,7 +1002,7 @@ export class VehicleSystem implements VehicleTargets {
     const def = EXPLOSIONS[spec.kind];
     const sear = spec.source === 'kiln_thermite';
     const now = this.ctx.time.elapsed;
-    let caught = fleet?.blastParked(center, spec) ?? 0;
+    let caught = spec.sparesWorld ? 0 : fleet?.blastParked(center, spec) ?? 0;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const v = this.live[i]!;
       if (!v.alive) continue;
