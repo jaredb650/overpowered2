@@ -194,8 +194,8 @@ Real Chrome, 1440x900 at dpr 2, Test Range, `contract=outpost`, on the shared ma
 
 ## On the minimap
 
-Every ally is a dot on the minimap in every mode that has them (`&allies=`, the fort): cyan (`ALLY_TEXT`, the plan's question 8: the
-minimap keeps its ally colour, the bodies went black and red), round where
+Every ally is a small head and shoulders on the minimap in every mode that has them (`&allies=`, the fort): cyan (`ALLY_TEXT`, the plan's question 8: the
+minimap keeps its ally colour, the bodies went black and red), a person where
 enemies are square; amber and pulsing while down, like his beacon; gone once dead (he leaves `allies`). Only those inside the map are
 drawn. `ui/hud/minimap.ts` reads `ctx.allies.allies` directly.
 

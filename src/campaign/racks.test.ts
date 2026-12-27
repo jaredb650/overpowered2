@@ -81,10 +81,10 @@ describe('Holdfast field kit', () => {
     const took = vi.fn();
     racks.add(weapon, { at: [0, 0, 0] }, took);
     racks.guide(objective);
-    expect(h.marker).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), expect.any(String), '#53f1fe', true);
+    expect(h.marker).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), expect.any(String), '#53f1fe', true, 'gun');
     expect(h.scene.getObjectByName('field-kit:' + weapon)).toBeDefined();
     racks.guide('square');
-    expect(h.marker).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), expect.any(String), '#53f1fe', false);
+    expect(h.marker).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), expect.any(String), '#53f1fe', false, 'gun');
     h.playerPos.set(0, 0, 0);
     racks.update(0.016);
     expect(h.scene.children).toHaveLength(0);

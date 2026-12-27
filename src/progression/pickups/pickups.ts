@@ -350,7 +350,7 @@ export class Pickups {
     _p.y += P.hover;
     fx.spawnIn(_p, look.color, 3);
     audio.play('powerup_spawn', { position: _p });
-    p.marker = hud.marker(_p, look.label, look.color);
+    p.marker = hud.marker(_p, look.label, look.color, false, 'powerup');
     hud.feed(`${look.label} SPAWNED`, look.color);
   }
 

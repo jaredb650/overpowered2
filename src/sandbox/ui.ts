@@ -201,10 +201,10 @@ export default async function ui(params: URLSearchParams): Promise<void> {
   const seedWorld = () => {
     hud.floatText(new THREE.Vector3(3, 2, -9), '+700 HEADSHOT', '#ffe500');
     hud.floatText(new THREE.Vector3(-4, 1.5, -10), '+350');
-    hud.marker(new THREE.Vector3(60, 4, -120), 'CACHE', '#ff5a14');
-    hud.marker(new THREE.Vector3(-90, 2, 20), 'QUAD', '#4a7dff');
-    hud.marker(new THREE.Vector3(30, 0, 100), 'MEGA', '#ffffff');
-    hud.marker(new THREE.Vector3(-8, 0, -30), 'HASTE', '#ffe14a');
+    hud.marker(new THREE.Vector3(60, 4, -120), 'CACHE', '#39e0ff', false, 'cache');
+    hud.marker(new THREE.Vector3(-90, 2, 20), 'QUAD', '#4a7dff', false, 'powerup');
+    hud.marker(new THREE.Vector3(30, 0, 100), 'MEGA', '#ffffff', false, 'health');
+    hud.marker(new THREE.Vector3(-8, 0, -30), 'HASTE', '#ffe14a', false, 'powerup');
   };
 
   switch (state) {

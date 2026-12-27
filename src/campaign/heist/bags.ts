@@ -501,6 +501,8 @@ export class LootBags {
           new THREE.Vector3(p.position.x, p.position.y + 1.25, p.position.z),
           p.bonus ? 'BONUS GOLD' : 'GOLD BULLION',
           p.bonus ? '#7ee787' : '#ffd447',
+          false,
+          'gold',
         );
       }
     }
@@ -510,6 +512,8 @@ export class LootBags {
         new THREE.Vector3(_bedPos.x, _bedPos.y + 1.4, _bedPos.z),
         'HUMVEE CARGO',
         '#ffb400',
+        false,
+        'car',
       );
     }
 
@@ -587,7 +591,7 @@ export class LootBags {
       body,
       collider,
       unmark: this.ctx.hud?.follow
-        ? this.ctx.hud.follow(livePos, 'GOLD DUFFEL', '#ffd447')
+        ? this.ctx.hud.follow(livePos, 'GOLD DUFFEL', '#ffd447', false, false, 'gold')
         : null,
       age: 0,
     };
@@ -1088,6 +1092,8 @@ export class LootBags {
       new THREE.Vector3(_turretPos.x, _turretPos.y + 1.2, _turretPos.z),
       'MOUNT .50 CAL',
       '#7ee787',
+      false,
+      'turret',
     );
   }
 

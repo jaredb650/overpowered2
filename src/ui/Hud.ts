@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx, GameState } from '../core/contracts';
-import type { HudSystem, InstinctHudState, PickupKind, SeatPanel } from '../core/gameplay';
+import type { HudSystem, InstinctHudState, MapIcon, PickupKind, SeatPanel } from '../core/gameplay';
 import { cheatsOn, onCheats } from '../core/cheats';
 import { IS_DEMO, PUBLIC_VERSION } from './demo';
 import { div, span } from './dom';
@@ -33,6 +33,7 @@ import { Banner } from './hud/banner';
 import { LowFrame, Scope, Targeting } from './hud/overlays';
 import { DebugOverlays } from './hud/debug';
 import { Minimap, type MinimapPoint } from './hud/minimap';
+import { pickupIcon } from './hud/mapIcons';
 import { Compass } from './hud/compass';
 import { Scoreboard } from './hud/scoreboard';
 import { SonarChip } from './hud/sonar';
@@ -1079,11 +1080,12 @@ export class Hud implements HudSystem {
     let n = 0;
     for (const p of source) {
       if (p.active === false || p.source === 'stash') continue;
-      const point = out[n] ?? (out[n] = { x: 0, y: 0, z: 0, color: '' });
+      const point = out[n] ?? (out[n] = { x: 0, y: 0, z: 0, color: '', icon: 'powerup' });
       point.x = p.position.x;
       point.y = p.position.y;
       point.z = p.position.z;
       point.color = pickupColor(p.kind);
+      point.icon = pickupIcon(p.kind);
       n++;
     }
     out.length = n;
@@ -1126,12 +1128,12 @@ export class Hud implements HudSystem {
     this.worldLayer.float(position, text, color);
   }
 
-  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean): () => void {
-    return this.worldLayer.marker(position, label, color, persistent);
+  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean, icon?: MapIcon): () => void {
+    return this.worldLayer.marker(position, label, color, persistent, icon);
   }
 
-  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean, persistent?: boolean): () => void {
-    return this.worldLayer.follow(target, label, color, tag, persistent);
+  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean, persistent?: boolean, icon?: MapIcon): () => void {
+    return this.worldLayer.follow(target, label, color, tag, persistent, icon);
   }
 
   loading(fraction: number, label: string): void {

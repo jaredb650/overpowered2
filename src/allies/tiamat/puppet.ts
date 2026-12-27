@@ -33,6 +33,7 @@ import { raycastTiamatChassis, type ChassisHit } from './hitShape';
 import { TiamatModel, type TiamatPoseInput } from './model';
 import { POSE_ANGLES, POSE_FLAG, POSE_UNITS, TIAMAT_CLAW_ACTIONS, TiamatOpPlayer, type TiamatKick, type TiamatPoseState } from './presentation';
 import { TiamatRadio } from './radio';
+import { TIAMAT_HURT_MARK, TIAMAT_MARK } from '../data';
 import { isIncomingBlockedByShield } from './shield';
 
 const ORB_POOL = 6;
@@ -423,8 +424,8 @@ export class TiamatPuppet {
     if (label === this.markerLabel && this.unmark) return;
     this.clearMarker();
     this.markerLabel = label;
-    const color = this.hitTimer > 0 ? '#ff9a3c' : '#ff5a26';
-    this.unmark = this.ctx.hud?.follow?.(this.markerPos, label, color) ?? null;
+    const color = this.hitTimer > 0 ? TIAMAT_HURT_MARK : TIAMAT_MARK;
+    this.unmark = this.ctx.hud?.follow?.(this.markerPos, label, color, false, false, 'tiamat') ?? null;
   }
 
   private clearMarker(): void {

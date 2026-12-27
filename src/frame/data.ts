@@ -6,6 +6,9 @@ import type { SeatPlan } from '../vehicles/seat';
 
 const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
 
+/** The player's own Frame on the minimap, the compass and its boarding prompt. Violet: red is the enemy, cyan the squad, green TIAMAT, amber the pods. */
+export const FRAME_MARK = '#b48cff';
+
 export const FRAME_DUEL = query?.get('map') === 'range' && query?.get('duel') === '1';
 /** Start aboard a Frame on request or for the range duel. */
 export const FRAME_ASKED = FRAME_DUEL || query?.get('frame') === '1';

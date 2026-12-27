@@ -192,7 +192,7 @@ export class Sentry implements Strike {
     this.ring = new GroundRing(ctx);
     this.ring.setColor(COLOR, 2);
     this.yawNow = rngOf(order)() * TAU;
-    this.unmark = ctx.hud.marker(_p.copy(this.feet).setY(this.feet.y + 3), CALLINS.sentry.name, COLOR);
+    this.unmark = ctx.hud.marker(_p.copy(this.feet).setY(this.feet.y + 3), CALLINS.sentry.name, COLOR, false, 'sentry');
     ctx.audio.play('cache_incoming');
   }
 
