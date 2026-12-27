@@ -316,9 +316,15 @@ export class DropPods {
     pod.markedAt.copy(at);
     pod.group.position.x = at.x;
     pod.group.position.z = at.z;
-    this.beacons[this.pods.indexOf(pod)]?.position.copy(at).setY(at.y + SUPPLY.beaconHeight / 2 + 1);
+    this.lightOver(pod);
     pod.marker?.();
     pod.marker = this.ctx.hud.marker(_p.copy(at).setY(at.y + (this.supply ? 6.2 : 3)), this.supply ? SUPPLY.label : PICKUP_LOOK.weaponCache.label, this.supply ? SUPPLY.color : COLOR, false, this.supply ? 'shop' : 'cache');
+  }
+
+  /** The beacon stands on the ground until the pod is down, then on its roof, so it does not shine through the counters. */
+  private lightOver(pod: Pod): void {
+    const at = pod.entry.position, foot = pod.phase === 'landed' || pod.phase === 'open' ? 5.6 : 1;
+    this.beacons[this.pods.indexOf(pod)]?.position.copy(at).setY(at.y + SUPPLY.beaconHeight / 2 + foot);
   }
 
   /** Puts a pod just called where it would be `age` seconds on, without the landing: what a late guest missed has happened. */
@@ -338,6 +344,7 @@ export class DropPods {
     pod.ring.hide();
     pod.group.position.copy(pod.entry.position);
     pod.phase = 'landed';
+    this.lightOver(pod);
     pod.timer -= fall;
     if (pod.timer < OPENING) return;
     this.swing(pod, 1);
@@ -519,6 +526,7 @@ export class DropPods {
     const { audio, camera, combat, fx, player, render } = this.ctx;
     const p = pod.entry.position;
     pod.phase = 'landed';
+    this.lightOver(pod);
     pod.timer = 0;
     pod.group.position.copy(p);
     pod.ring.hide();

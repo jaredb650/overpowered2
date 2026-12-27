@@ -2,6 +2,7 @@
 // landing breaks nothing: `broke` lists every blast that reached the map's objects and must stay empty. `tight` lists the spots it avoids.
 //   node tools/shot.mjs --port 5262 --url "/?autostart=1&contract=outpost" --script tools/scripts/shop-pod.mjs --wait 500 --timeout 240 --dpr 2 --w 1440 --h 900 --out tools/out/shop-pod/pod.png
 export default async function shopPod(page, h) {
+
   for (let i = 0; i < 240; i++) {
     if (await page.evaluate(() => window.__op2?.game?.state === 'playing' && !!window.__op2.ctx.contracts.shop)) break;
     await h.sleep(250);
@@ -70,6 +71,19 @@ export default async function shopPod(page, h) {
   await look(2.7, yaw, 0);
   await h.sleep(300);
   await h.shot('counter');
+  // Without the gun: each of the three counters, each pier, and the whole of it.
+  await page.evaluate(() => { document.querySelectorAll('.hud, #hud').forEach(e => { e.style.opacity = 0; }); window.__op2.ctx.render.viewScene.visible = false; });
+  for (const [name, dist, turn, up] of [['bay-0', 2.5, 0, -0.06], ['bay-1', 2.5, 2.0944, -0.06], ['bay-2', 2.5, 4.1888, -0.06],
+    ['pier-0', 3.1, 1.0472, 0], ['pier-1', 3.1, 3.1416, 0], ['pier-2', 3.1, 5.236, 0], ['whole', 6.2, 0.45, 0.2]]) {
+    await look(dist, yaw + turn, up);
+    await h.sleep(250);
+    await h.shot(name);
+  }
+  out.tris = await page.evaluate(() => {
+    let n = 0, draws = 0;
+    window.__op2.ctx.progression.pods.pods.find(p => p.phase === 'open').group.traverse(o => { if (o.isMesh) { draws++; n += (o.geometry.index ?? o.geometry.attributes.position).count / 3; } });
+    return { n, draws };
+  });
   await look(26, 0.5, 0.05);
   await h.sleep(300);
   await h.shot('far');

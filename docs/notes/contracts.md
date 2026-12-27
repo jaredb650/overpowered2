@@ -335,7 +335,8 @@ bag (`shop` in `ui/hud/mapIcons.ts`, as big as the mech's icon) on the minimap a
 7 m) but breaks nothing: `ExplosionSpec.sparesWorld` skips walls, props, barrels, parked vehicles and allied TIAMAT. It passes over spots with less than
 1.5 m of clear floor (`SUPPLY.room`) while there is another. A weapon cache still flattens what is under it. The model is its own (`pickups/shopPod.ts`): a kiosk whose
 three doors fall as ramps, a counter with a screen behind each (four pages, changing every 2.6 s), goods on the shelf, and a turning SHOP
-and money bag sign that rises out of the top. Proof: `tools/scripts/shop-pod.mjs`. It comes down with a column of amber light 70 m tall over its spot from the moment it is
+and money bag sign that rises out of the top. Its worn paint, stencils and stickers are `pickups/shopPodArt.ts`: one 2048x1024 colour sheet and one
+of height, roughness and metal, both drawn in code; the hardware wears the Frame's rolled steel. 17 meshes, about 43,000 triangles. Proof: `tools/scripts/shop-pod.mjs`. It comes down with a column of amber light 70 m tall over its spot from the moment it is
 called, so the run starts before it lands. It prefers a spot
 25 to 110 m from the player (`SUPPLY`), else any. It carries no gun and is not a pickup: once its doors are open, within 4 m, the prompt
 `E SHOP` hangs over it and **E** (interact) opens the menu; walking into it does nothing. The break with the shop on is at least

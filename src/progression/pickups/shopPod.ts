@@ -1,23 +1,31 @@
 /**
  * The shop pod's model (`pods.ts`, supply mode): a six-sided armoured kiosk. Three of its sides are doors that fall outward as
- * ramps; behind each is a counter with a lit screen, a keypad, a card slot, a receipt hanging out and goods on the shelf below.
+ * ramps; behind each is a counter with a lit screen, a keypad, a card reader, a bell, a receipt nobody took and goods on a
+ * pegboard below. Between them are three armoured piers, each with a landing leg and hardware of its own.
  * As the doors go down the nose rides up on its mast and uncovers a lit drum that turns: SHOP and a money bag, by turns.
  *
- * All the lettering and the screens' pages are one canvas. The three screens show different pages and change every few seconds.
+ * Three materials: the painted livery and the signs (both `shopPodArt.ts`), and the Frame's rolled steel for all the hardware.
+ * The three screens show different pages and change every few seconds.
  */
 import * as THREE from 'three';
 import { smoothstep, TAU } from '../../core/math';
-import { MAP_ICONS } from '../../ui/hud/mapIcons';
+import { finishPlate, frameMaterials } from '../../frame/models/finish';
 import { ModelBuilder, type ModelMaterials } from '../modelkit';
+import { CARBINE, FACE_BAG, FACE_SHOP, LIVERY, liveryMaterial, page, PAGES, quads, setCell, signMaterial, STRIP, type Cell } from './shopPodArt';
 
 const AMBER = '#ffb400';
 const WARM = '#ffd98a';
-const STEEL = '#5b6672';
-const PALE = '#98a3ad';
-const DARK = '#23282e';
-const INNER = '#343c45';
-const BURNT = '#1a1715';
-const BRASS = '#a87b2a';
+const GREEN = '#5dff8a';
+const STEEL = '#6d7882';
+const PALE = '#a5afb7';
+const DARK = '#2b3138';
+const BLACK = '#14171a';
+const SLATE = '#465360';
+const BURNT = '#211c19';
+const BRASS = '#b98a38';
+const OCHRE = '#bd8412';
+
+type Vec = readonly [number, number, number];
 
 const BAYS = [0, TAU / 3, (2 * TAU) / 3] as const;
 /** Where a door is hinged, and how far it falls: past flat, until its far edge is on the ground. */
@@ -32,22 +40,11 @@ const DRUM_R = 0.96;
 const DRUM_H = 0.8;
 const LIFT = 0.94;
 const SPIN = 0.55;
+/** Middle of a hexagon's side, for its corner radius. */
+const FLAT = Math.cos(Math.PI / 6);
 
-const SCREEN_W = 1.02;
-const SCREEN_H = 0.765;
 const SCREEN_TILT = -0.16;
 const PAGE_SECONDS = 2.6;
-const PAGES = 4;
-
-/** The canvas: four pages, then the drum's two faces, then the strip over each screen. Pixels. */
-const ATLAS = { w: 1024, h: 1152 } as const;
-const PAGE_W = 512;
-const PAGE_H = 384;
-type Cell = readonly [x: number, y: number, w: number, h: number];
-const page = (i: number): Cell => [(i % 2) * PAGE_W, Math.floor(i / 2) * PAGE_H, PAGE_W, PAGE_H];
-const FACE_SHOP: Cell = [0, 768, 307, 256];
-const FACE_BAG: Cell = [320, 768, 307, 256];
-const STRIP: Cell = [0, 1032, 832, 112];
 
 /** A plate with its corners cut and its edges bevelled, centred on the origin. */
 function plate(w: number, h: number, d: number, cut = 0.05, bevel = 0.02): THREE.BufferGeometry {
@@ -62,250 +59,340 @@ function plate(w: number, h: number, d: number, cut = 0.05, bevel = 0.02): THREE
     .translate(0, 0, -depth / 2);
 }
 
-function profile(points: readonly (readonly [number, number])[], depth: number, hole?: readonly (readonly [number, number])[]): THREE.BufferGeometry {
+function profile(points: readonly (readonly [number, number])[], depth: number): THREE.BufferGeometry {
   const s = new THREE.Shape(points.map(p => new THREE.Vector2(p[0], p[1])));
-  if (hole) s.holes.push(new THREE.Path(hole.map(p => new THREE.Vector2(p[0], p[1]))));
   return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1, steps: 1 })
     .translate(0, 0, -depth / 2);
 }
 
-/** Puts a part in a bay: tilted, moved to (x, y, z) as seen from in front of that side, then turned round to it. */
-function inBay(geo: THREE.BufferGeometry, turn: number, x: number, y: number, z: number, tilt = 0): THREE.BufferGeometry {
+const tube = (r: number, l: number, seg = 10, top = r): THREE.BufferGeometry => new THREE.CylinderGeometry(top, r, l, seg);
+
+/** A rod from one point to another. */
+function rod(a: Vec, b: Vec, r: number, seg = 8): THREE.BufferGeometry {
+  const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from), l = way.length();
+  return tube(r, l, seg).translate(0, l / 2, 0)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize())).translate(...a);
+}
+
+/** A hose or cable through some points. */
+const hose = (points: readonly Vec[], r: number): THREE.BufferGeometry =>
+  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), points.length * 5, r, 6);
+
+/** Puts a part on one side of the pod: tilted, moved to (x, y, z) as seen from in front of that side, then turned round to it. */
+function onSide(geo: THREE.BufferGeometry, turn: number, x: number, y: number, z: number, tilt = 0): THREE.BufferGeometry {
   return geo.rotateX(tilt).translate(x, y, z).rotateY(turn);
 }
 
-/** A carbine from the side, muzzle right, about 0.86 m long. */
-const CARBINE: readonly (readonly [number, number])[] = [
-  [-0.43, 0.05], [-0.43, -0.08], [-0.38, -0.09], [-0.24, -0.01], [-0.17, -0.02], [-0.2, -0.14], [-0.14, -0.15], [-0.1, -0.03], [-0.02, -0.03],
-  [-0.01, -0.17], [0.06, -0.18], [0.07, -0.02], [0.27, -0.01], [0.27, 0.015], [0.43, 0.02], [0.43, 0.045], [0.27, 0.05], [0.27, 0.07],
-  [0.1, 0.075], [0.09, 0.11], [-0.05, 0.11], [-0.06, 0.075], [-0.2, 0.07],
-];
-
-function body(): ModelBuilder {
-  const b = new ModelBuilder();
-  // The burnt thruster skirt, a nozzle ring and the deck the counters stand on.
-  b.cyl(1.32, 1.5, 0.2, 12, BURNT, { at: [0, 0.1, 0] });
-  b.cyl(1.2, 1.32, 0.12, 12, DARK, { at: [0, 0.26, 0] });
-  b.cyl(0.62, 0.62, 2.7, 6, DARK, { at: [0, 1.65, 0], rot: [0, Math.PI / 6, 0] });
-  // The collar the drum sits down into, with a brass lip.
-  b.cyl(1.2, 1.24, 0.72, 6, STEEL, { at: [0, 3.36, 0] });
-  b.cyl(1.24, 1.24, 0.08, 6, BRASS, { at: [0, 3.0, 0] });
-  b.cyl(1.12, 1.2, 0.08, 6, BRASS, { at: [0, 3.76, 0] });
-  b.cyl(0.16, 0.2, 1.4, 10, PALE, { at: [0, 3.5, 0] });
-  for (const [bay, turn] of BAYS.entries()) {
-    // Between the doors: an armoured pier, with a landing fin and foot on it.
-    const pier = turn + Math.PI / 3;
-    // Wedge-shaped, so its sides run straight back along the bays and hide none of a screen.
-    b.solid(profile([[0, 0.68], [0.59, 1.01], [0.55, 1.03], [-0.55, 1.03], [-0.59, 1.01]], 2.72).rotateX(Math.PI / 2).translate(0, 1.66, 0).rotateY(pier), STEEL);
-    b.solid(inBay(plate(0.8, 0.9, 0.05, 0.1), pier, 0, 2.38, 1.04), PALE);
-    b.solid(inBay(plate(0.8, 0.06, 0.06, 0.01, 0.01), pier, 0, 1.84, 1.04), BRASS);
-    const fin = profile([[0, 0], [0.5, 0], [0.5, 0.22], [0.42, 0.5], [0.3, 1.5], [0, 1.86]], 0.12, [[0.1, 0.42], [0.3, 0.42], [0.21, 1.2], [0.1, 1.34]]);
-    b.solid(fin.rotateY(-Math.PI / 2).translate(0, 0, 1.0).rotateY(pier), STEEL);
-    b.solid(inBay(plate(0.42, 0.1, 0.36, 0.06), pier, 0, 0.06, 1.4), BURNT);
-    for (const x of [-0.42, 0.42]) b.glow(inBay(new THREE.BoxGeometry(0.03, 1.1, 0.02), pier, x, 1.1, 1.04), AMBER, 2.4);
-    counter(b, turn, bay);
+/** Hardware on one side of the pod. */
+class Side {
+  constructor(private readonly b: ModelBuilder, private readonly turn: number) {}
+  solid(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, tilt = 0): void {
+    this.b.solid(onSide(g, this.turn, x, y, z, tilt), color);
   }
-  return b;
+  glow(g: THREE.BufferGeometry, color: string, boost: number, x = 0, y = 0, z = 0, tilt = 0): void {
+    this.b.glow(onSide(g, this.turn, x, y, z, tilt), color, boost);
+  }
+  /** A hex bolt head standing off the face. */
+  bolt(x: number, y: number, z: number, r = 0.022): void {
+    this.solid(tube(r, 0.022, 6).rotateX(Math.PI / 2), PALE, x, y, z);
+  }
+}
+
+/** Painted plates, gathered for one mesh. */
+class Paint {
+  private readonly planes: THREE.BufferGeometry[] = [];
+  private readonly cells: Cell[] = [];
+  add(cell: Cell, w: number, h: number, turn: number, x: number, y: number, z: number, tilt = 0): void {
+    this.planes.push(onSide(new THREE.PlaneGeometry(w, h), turn, x, y, z, tilt));
+    this.cells.push(cell);
+  }
+  /** A side of a six-sided cone standing on `y`: corner radii below and above. */
+  facet(cell: Cell, turn: number, below: number, above: number, y: number, h: number, trim = 0.98): void {
+    const g = new THREE.PlaneGeometry(1, 1), p = g.getAttribute('position');
+    for (let i = 0; i < 4; i++) {
+      const r = i < 2 ? above : below;
+      p.setXYZ(i, (i % 2 ? 0.5 : -0.5) * r * trim, i < 2 ? y + h : y, r * FLAT + 0.006);
+    }
+    this.planes.push(g.rotateY(turn));
+    this.cells.push(cell);
+  }
+  mesh(material: THREE.Material): THREE.Mesh {
+    return new THREE.Mesh(quads(this.planes, this.cells, true), material);
+  }
+}
+
+/** A six-sided drum with its sides, not its corners, over the doors and the piers. */
+const hex = (below: number, above: number, h: number, y: number): THREE.BufferGeometry =>
+  new THREE.CylinderGeometry(above, below, h, 6).rotateY(Math.PI / 6).translate(0, y, 0);
+
+function body(b: ModelBuilder, paint: Paint): void {
+  // The thruster skirt: a burnt ring of nozzles, a bolted flange, and the deck the counters stand on.
+  b.cyl(1.3, 1.42, 0.16, 24, BURNT, { at: [0, 0.12, 0] });
+  b.cyl(1.36, 1.36, 0.05, 24, STEEL, { at: [0, 0.22, 0] });
+  b.cyl(1.2, 1.3, 0.1, 12, DARK, { at: [0, 0.28, 0] });
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * TAU + 0.13;
+    b.solid(onSide(tube(0.018, 0.03, 6), a, 0, 0.255, 1.33), PALE);
+    if (i % 2) continue;
+    b.solid(onSide(tube(0.085, 0.14, 10, 0.055), a, 0, 0.07, 1.4, -0.5), '#3a2a20');
+    b.solid(onSide(tube(0.06, 0.02, 10), a, 0, 0.005, 1.435, -0.5), BLACK);
+  }
+  b.solid(hex(0.62, 0.62, 2.7, 1.65), BLACK);
+  // The collar the drum sits down into: painted sides between corner posts, a brass lip and a ring of clamps.
+  b.solid(hex(1.3, 1.24, 0.72, 3.36), DARK);
+  b.solid(hex(1.34, 1.34, 0.07, 2.99), STEEL);
+  b.solid(hex(1.28, 1.28, 0.07, 3.75), BRASS);
+  b.solid(hex(1.18, 1.14, 0.05, 3.8), DARK);
+  for (let i = 0; i < 6; i++) {
+    const turn = (i * TAU) / 6, side = new Side(b, turn);
+    paint.facet(LIVERY.collar[i % 2]!, turn, 1.3, 1.24, 3.03, 0.68, 0.97);
+    for (const x of [-0.3, 0.3]) {
+      side.solid(plate(0.09, 0.16, 0.05, 0.02, 0.01), PALE, x, 3.76, 1.13);
+      side.solid(tube(0.02, 0.12, 8).rotateZ(Math.PI / 2), BLACK, x, 3.72, 1.165);
+    }
+    const post = new Side(b, turn + TAU / 12);
+    post.solid(plate(0.11, 0.72, 0.09, 0.03, 0.012), SLATE, 0, 3.36, 1.27, -0.06);
+    post.bolt(0, 3.6, 1.31);
+    post.bolt(0, 3.12, 1.335);
+  }
+  b.solid(tube(0.17, 1.4, 16).translate(0, 3.5, 0), PALE);
+  for (let i = 0; i < 3; i++) {
+    const a = i * TAU / 3;
+    b.solid(rod([Math.sin(a) * 0.4, 3.3, Math.cos(a) * 0.4], [Math.sin(a) * 0.4, 4.0, Math.cos(a) * 0.4], 0.05, 10), PALE);
+  }
+  for (const [i, turn] of BAYS.entries()) {
+    pier(b, paint, turn + Math.PI / 3, i);
+    counter(b, paint, turn, i);
+  }
+}
+
+/** Between two doors: armour, a landing leg, and something bolted on that the other two do not have. */
+function pier(b: ModelBuilder, paint: Paint, turn: number, which: number): void {
+  const s = new Side(b, turn);
+  // Wedge-shaped, so its sides run straight back along the bays and hide none of a screen.
+  s.solid(profile([[0, 0.68], [0.59, 1.01], [0.55, 1.03], [-0.55, 1.03], [-0.59, 1.01]], 2.72).rotateX(Math.PI / 2), DARK, 0, 1.66, 0);
+  paint.add(LIVERY.piers[which]!, 1.08, 2.7, turn, 0, 1.665, 1.046);
+  // A pipe up each corner, held by clamps.
+  for (const x of [-0.575, 0.575]) {
+    s.solid(tube(0.034, 2.62, 10), STEEL, x, 1.66, 1.03);
+    for (const y of [0.5, 1.2, 2.0, 2.8]) s.solid(plate(0.1, 0.07, 0.1, 0.02, 0.01), BLACK, x, y, 1.03);
+    s.glow(tube(0.036, 0.34, 10), AMBER, 2.2, x, 1.6, 1.03);
+  }
+  // The landing leg: a sleeve on a bracket, the bright ram out of it, two braces and a foot dug in.
+  s.solid(plate(0.3, 0.24, 0.12, 0.05), STEEL, 0, 1.12, 1.09);
+  for (const x of [-0.1, 0.1]) s.bolt(x, 1.12, 1.16);
+  s.solid(rod([0, 1.12, 1.13], [0, 0.55, 1.36], 0.07, 12), SLATE);
+  s.solid(rod([0, 0.6, 1.34], [0, 0.52, 1.373], 0.085, 12), BRASS);
+  s.solid(rod([0, 0.55, 1.36], [0, 0.1, 1.54], 0.042, 12), '#d5dce1');
+  for (const x of [-0.3, 0.3]) s.solid(rod([x, 0.5, 1.06], [x * 0.15, 0.17, 1.5], 0.026), STEEL);
+  s.solid(tube(0.2, 0.05, 14, 0.15), STEEL, 0, 0.045, 1.54);
+  s.solid(tube(0.075, 0.09, 10), DARK, 0, 0.1, 1.54);
+  s.solid(hose([[0.12, 1.3, 1.07], [0.13, 1.05, 1.24], [0.1, 0.72, 1.37], [0.05, 0.6, 1.36]], 0.016), BLACK);
+
+  // A grab rail over the lettering, on all three.
+  for (const x of [-0.34, 0.34]) s.solid(rod([x, 2.98, 1.04], [x, 2.98, 1.13], 0.018), PALE);
+  s.solid(rod([-0.36, 2.98, 1.13], [0.36, 2.98, 1.13], 0.02, 10), PALE);
+
+  if (which === 0) {
+    // An air vent, its slats down.
+    s.solid(plate(0.78, 0.44, 0.06, 0.05), BLACK, 0, 2.63, 1.06);
+    for (let i = 0; i < 7; i++) s.solid(plate(0.68, 0.045, 0.02, 0.005, 0.005), PALE, 0, 2.47 + i * 0.054, 1.1, 0.7);
+    for (const x of [-0.355, 0.355]) for (const y of [2.46, 2.8]) s.bolt(x, y, 1.095, 0.016);
+  } else if (which === 1) {
+    // A fuse box with its lamps, and conduits up into the collar.
+    s.solid(plate(0.42, 0.34, 0.14, 0.03), SLATE, -0.12, 2.62, 1.1);
+    s.solid(plate(0.34, 0.26, 0.02, 0.03, 0.008), OCHRE, -0.12, 2.62, 1.175);
+    s.solid(plate(0.03, 0.1, 0.03, 0.005, 0.008), BLACK, 0.02, 2.62, 1.195);
+    for (const [i, x] of [-0.23, -0.17, -0.11].entries()) s.glow(new THREE.SphereGeometry(0.014, 8, 6), i === 1 ? '#ff5a3c' : GREEN, 2.4, x, 2.7, 1.187);
+    for (const x of [-0.24, -0.16, -0.08]) s.solid(hose([[x, 2.78, 1.1], [x, 2.88, 1.1], [x * 1.2, 2.96, 1.08], [x * 1.3, 3.04, 1.1]], 0.02), BLACK);
+    // A speaker behind a grille.
+    s.solid(tube(0.13, 0.08, 18).rotateX(Math.PI / 2), BLACK, 0.3, 2.62, 1.08);
+    s.solid(new THREE.TorusGeometry(0.13, 0.016, 6, 20), PALE, 0.3, 2.62, 1.12);
+    for (const y of [-0.08, -0.04, 0, 0.04, 0.08]) s.solid(tube(0.007, 0.24, 5).rotateZ(Math.PI / 2), STEEL, 0.3, 2.62 + y, 1.125);
+  } else {
+    // Complaints: a slot, and the shredder's teeth just inside it. A basket below for what is left.
+    s.solid(plate(0.62, 0.32, 0.12, 0.05), STEEL, 0, 2.62, 1.09);
+    s.solid(plate(0.46, 0.1, 0.03, 0.02, 0.01), BLACK, 0, 2.66, 1.15);
+    for (let i = 0; i < 11; i++) s.solid(new THREE.ConeGeometry(0.016, 0.05, 4), PALE, -0.2 + i * 0.04, 2.645, 1.168);
+    s.solid(plate(0.2, 0.13, 0.004, 0.005, 0.001), '#e8e4d6', 0.03, 2.72, 1.18, -0.2);
+    s.glow(new THREE.BoxGeometry(0.4, 0.014, 0.01), '#ff5a3c', 2.6, 0, 2.535, 1.155);
+    for (let i = 0; i < 9; i++) s.solid(new THREE.BoxGeometry(0.012, 0.16 + (i % 3) * 0.05, 0.003), '#d8d4c6', -0.18 + i * 0.045, 2.39, 1.09, (i % 4) * 0.12);
+  }
 }
 
 /** One side of the shop, behind its door. */
-function counter(b: ModelBuilder, turn: number, bay: number): void {
-  const solid = (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number, tilt = 0) => void b.solid(inBay(g, turn, x, y, z, tilt), color);
-  const glow = (g: THREE.BufferGeometry, color: string, boost: number, x: number, y: number, z: number, tilt = 0) => void b.glow(inBay(g, turn, x, y, z, tilt), color, boost);
-  solid(plate(1.12, 2.6, 0.06, 0.02, 0.01), INNER, 0, 1.64, 0.56);
-  // The counter and what is on it: a keypad, a card reader and a receipt nobody took.
-  solid(plate(1.12, 0.08, 0.44, 0.02), PALE, 0, 1.08, 0.78);
-  solid(plate(1.12, 0.05, 0.03, 0.01, 0.008), BRASS, 0, 1.08, 1.0);
-  solid(plate(0.3, 0.2, 0.05, 0.02, 0.01), DARK, -0.34, 1.17, 0.88, -0.9);
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-    glow(new THREE.BoxGeometry(0.05, 0.035, 0.01), r === 2 && c === 2 ? '#5dff8a' : WARM, 1.3, -0.41 + c * 0.07, 1.225 - r * 0.033, 0.862 + r * 0.042, -0.9);
+function counter(b: ModelBuilder, paint: Paint, turn: number, bay: number): void {
+  const s = new Side(b, turn);
+  s.solid(plate(1.12, 2.6, 0.06, 0.02, 0.01), DARK, 0, 1.64, 0.56);
+  // The rubber seal the door shuts on, and its latches.
+  for (const x of [-0.545, 0.545]) {
+    s.solid(plate(0.03, 2.56, 0.05, 0.005, 0.008), BLACK, x, 1.64, 0.99);
+    for (const y of [0.62, 2.12]) s.solid(plate(0.06, 0.11, 0.05, 0.015, 0.008), BRASS, x * 0.94, y, 0.98);
   }
-  solid(plate(0.2, 0.14, 0.16, 0.02), DARK, 0.36, 1.18, 0.84);
-  glow(new THREE.BoxGeometry(0.13, 0.016, 0.01), '#5dff8a', 2.6, 0.36, 1.2, 0.925);
-  solid(new THREE.BoxGeometry(0.1, 0.2, 0.004), '#e8e6dc', 0.12, 1.0, 1.02);
-  solid(new THREE.BoxGeometry(0.1, 0.12, 0.004), '#e8e6dc', 0.12, 0.85, 1.045, -0.4);
-  // The screen's housing, a hood over it and two speaker posts.
-  solid(plate(1.12, 0.9, 0.1, 0.05), DARK, 0, 1.78, 0.68, SCREEN_TILT);
-  solid(plate(1.12, 0.05, 0.4, 0.02, 0.012), PALE, 0, 2.33, 0.78, 0.12);
-  glow(new THREE.BoxGeometry(0.96, 0.02, 0.05), WARM, 2.6, 0, 2.295, 0.88);
-  solid(plate(1.12, 0.36, 0.12, 0.03), DARK, 0, 2.58, 0.78);
-  // The shelf below, lit, with this side's goods.
-  solid(plate(1.12, 0.06, 0.4, 0.02), INNER, 0, 0.42, 0.78);
-  glow(new THREE.BoxGeometry(0.96, 0.02, 0.03), WARM, 3, 0, 1.015, 0.9);
+  // The counter: brushed top, hazard edge, a drawer.
+  s.solid(plate(1.12, 0.06, 0.44, 0.02), PALE, 0, 1.09, 0.78);
+  s.solid(plate(1.12, 0.12, 0.05, 0.01, 0.008), DARK, 0, 1.03, 0.985);
+  paint.add(LIVERY.tape, 1.08, 0.1, turn, 0, 1.03, 1.013);
+  // Keypad, card reader with a card left in it, a bell, some change, and a receipt over the edge.
+  s.solid(plate(0.3, 0.2, 0.05, 0.02, 0.01), BLACK, -0.34, 1.17, 0.88, -0.9);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    s.glow(plate(0.052, 0.04, 0.014, 0.008, 0.004), r === 2 && c === 2 ? GREEN : r === 2 && c === 0 ? '#ff5a3c' : WARM, 0.9, -0.41 + c * 0.07, 1.225 - r * 0.033, 0.862 + r * 0.042, -0.9);
+  }
+  s.solid(plate(0.18, 0.15, 0.16, 0.02), BLACK, 0.4, 1.19, 0.82);
+  s.solid(plate(0.12, 0.004, 0.1, 0.001, 0.001), '#2f8fb8', 0.4, 1.17, 0.93);
+  s.glow(new THREE.BoxGeometry(0.13, 0.014, 0.01), GREEN, 2.6, 0.4, 1.225, 0.905);
+  s.solid(tube(0.055, 0.015, 16), BLACK, -0.08, 1.128, 0.88);
+  s.solid(new THREE.SphereGeometry(0.048, 14, 8, 0, TAU, 0, Math.PI / 2), BRASS, -0.08, 1.135, 0.88);
+  s.solid(tube(0.008, 0.02, 6), PALE, -0.08, 1.19, 0.88);
+  for (const [x, z, n] of [[0.06, 0.9, 5], [0.115, 0.87, 3], [0.09, 0.94, 1], [0.15, 0.93, 2]] as const) {
+    for (let i = 0; i < n; i++) s.solid(tube(0.022, 0.007, 12), '#e0ab3c', x + (i % 2) * 0.003, 1.124 + i * 0.008, z);
+  }
+  for (const [y, z, tilt] of [[1.0, 1.022, 0], [0.88, 1.03, -0.16], [0.78, 1.06, -0.45], [0.71, 1.11, -0.9]] as const) {
+    s.solid(new THREE.BoxGeometry(0.085, 0.125, 0.003), '#e8e6dc', 0.25, y, z, tilt);
+  }
+  // The screen in its housing: bolts, side vents, a status lamp, and the cables that feed it.
+  s.solid(plate(1.12, 0.92, 0.12, 0.06, 0.03), BLACK, 0, 1.78, 0.67, SCREEN_TILT);
+  for (const x of [-0.525, 0.525]) {
+    s.bolt(x, 1.4, 0.8, 0.016);
+    s.bolt(x, 2.17, 0.675, 0.016);
+    for (let i = 0; i < 5; i++) s.solid(plate(0.035, 0.012, 0.02, 0.003, 0.003), STEEL, x, 1.7 + i * 0.04, 0.752 - i * 0.0065, SCREEN_TILT);
+  }
+  s.glow(new THREE.SphereGeometry(0.012, 8, 6), GREEN, 3, 0.525, 1.5, 0.79);
+  for (const x of [-0.12, 0, 0.12]) s.solid(hose([[x, 1.36, 0.72], [x * 1.3, 1.26, 0.74], [x * 0.8, 1.18, 0.68], [x, 1.1, 0.66]], 0.016), x ? BLACK : '#8c2f1d');
+  // The hood, corrugated, with three caged bulbs under it and a camera watching the till.
+  s.solid(plate(1.12, 0.04, 0.4, 0.02, 0.012), SLATE, 0, 2.33, 0.8, 0.12);
+  for (let i = 0; i < 9; i++) s.solid(tube(0.014, 0.38, 6).rotateX(Math.PI / 2), STEEL, -0.48 + i * 0.12, 2.355, 0.8, 0.12);
+  for (const x of [-0.34, 0, 0.34]) {
+    s.solid(tube(0.035, 0.04, 10), BRASS, x, 2.295, 0.9);
+    s.glow(new THREE.SphereGeometry(0.028, 10, 8), WARM, 3.2, x, 2.262, 0.9);
+  }
+  s.solid(new THREE.SphereGeometry(0.05, 12, 8, 0, TAU, Math.PI / 2, Math.PI / 2), BLACK, 0.48, 2.3, 0.88);
+  s.glow(new THREE.SphereGeometry(0.01, 6, 5), '#ff3b2a', 3, 0.48, 2.262, 0.918);
+  // The marquee: bulbs all round the SHOP strip.
+  s.solid(plate(1.12, 0.4, 0.12, 0.03), BLACK, 0, 2.6, 0.78);
+  for (let i = 0; i < 13; i++) for (const y of [2.44, 2.76]) s.glow(new THREE.SphereGeometry(0.013, 6, 5), WARM, 2.6, -0.51 + i * 0.085, y, 0.85);
+  for (const x of [-0.53, 0.53]) for (const y of [2.52, 2.6, 2.68]) s.glow(new THREE.SphereGeometry(0.013, 6, 5), WARM, 2.6, x, y, 0.85);
+
+  // The pegboard and the shelf, with this side's goods and what is written on them.
+  paint.add(LIVERY.back, 1.06, 0.54, turn, 0, 0.72, 0.602);
+  s.solid(plate(1.12, 0.05, 0.4, 0.02, 0.012), STEEL, 0, 0.41, 0.8);
+  s.solid(rod([-0.54, 0.5, 0.985], [0.54, 0.5, 0.985], 0.01), BRASS);
+  s.glow(new THREE.BoxGeometry(0.96, 0.02, 0.03), WARM, 3, 0, 0.985, 0.93);
+  paint.add(LIVERY.tags[bay]!, 0.17, 0.09, turn, -0.4, 0.44, 1.01);
   if (bay === 0) {
-    solid(profile(CARBINE, 0.05), '#11151a', 0, 0.83, 0.74, -0.1);
-    solid(profile(CARBINE, 0.05).scale(0.8, 0.8, 1), '#6a5a3c', 0.02, 0.6, 0.84, -0.1);
+    for (const [y, z, k, wood] of [[0.84, 0.68, 1, '#4a525a'], [0.6, 0.76, 0.86, '#6a4a2a']] as const) {
+      s.solid(profile(CARBINE, 0.045).scale(k, k, 1), wood, 0, y, z);
+      s.solid(tube(0.013, 0.3 * k, 8).rotateZ(Math.PI / 2), STEEL, 0.4 * k, y + 0.033 * k, z);
+      s.solid(plate(0.24 * k, 0.05 * k, 0.062, 0.01, 0.006), DARK, 0.17 * k, y + 0.03 * k, z);
+      s.solid(tube(0.024 * k, 0.16 * k, 10).rotateZ(Math.PI / 2), PALE, 0.02, y + 0.145 * k, z);
+      for (const x of [-0.26, 0.24]) s.solid(rod([x * k, y - 0.035, 0.6], [x * k, y - 0.035, z + 0.06], 0.012), BRASS);
+    }
   } else if (bay === 1) {
-    for (const [x, y] of [[-0.32, 0.56], [0, 0.56], [0.32, 0.56], [-0.16, 0.78], [0.16, 0.78]] as const) {
-      solid(plate(0.27, 0.2, 0.3, 0.03), '#4c5a3a', x, y, 0.78);
-      solid(plate(0.12, 0.03, 0.05, 0.005, 0.005), PALE, x, y + 0.105, 0.78);
-      solid(plate(0.18, 0.05, 0.02, 0.005, 0.005), AMBER, x, y, 0.935);
+    for (const [x, y] of [[-0.35, 0.54], [0, 0.54], [0.35, 0.54], [-0.18, 0.76], [0.17, 0.76]] as const) {
+      s.solid(plate(0.29, 0.19, 0.3, 0.02), '#55633c', x, y, 0.78);
+      s.solid(plate(0.3, 0.035, 0.31, 0.01, 0.008), '#46532f', x, y + 0.085, 0.78);
+      s.solid(plate(0.05, 0.09, 0.02, 0.01, 0.006), STEEL, x, y + 0.05, 0.94);
+      s.solid(rod([x - 0.06, y + 0.115, 0.78], [x + 0.06, y + 0.115, 0.78], 0.011), PALE);
+      s.solid(plate(0.2, 0.035, 0.008, 0.004, 0.003), AMBER, x, y - 0.045, 0.932);
+    }
+    for (let i = 0; i < 9; i++) {
+      s.solid(tube(0.013, 0.09, 8), BRASS, 0.4 + (i % 3) * 0.03, 0.7, 0.74 + Math.floor(i / 3) * 0.03);
+      s.solid(new THREE.ConeGeometry(0.012, 0.035, 8), '#a5552a', 0.4 + (i % 3) * 0.03, 0.762, 0.74 + Math.floor(i / 3) * 0.03);
     }
   } else {
-    // An armour plate, a medical case and a row of stims.
-    solid(profile([[-0.17, -0.2], [0.17, -0.2], [0.2, 0.05], [0.12, 0.2], [-0.12, 0.2], [-0.2, 0.05]], 0.05), '#3d6d8f', -0.32, 0.68, 0.78, -0.15);
-    solid(plate(0.36, 0.28, 0.24, 0.04), '#d8dcdf', 0.12, 0.6, 0.76);
-    glow(new THREE.BoxGeometry(0.16, 0.05, 0.01), '#54ff7a', 1.6, 0.12, 0.6, 0.885);
-    glow(new THREE.BoxGeometry(0.05, 0.16, 0.01), '#54ff7a', 1.6, 0.12, 0.6, 0.885);
-    for (const x of [0.38, 0.46]) {
-      solid(new THREE.CylinderGeometry(0.025, 0.025, 0.22, 8), PALE, x, 0.56, 0.84);
-      glow(new THREE.CylinderGeometry(0.027, 0.027, 0.07, 8), '#54ff7a', 1.6, x, 0.56, 0.84);
+    // An armour vest with its pouches, a medical case, and stims in a rack.
+    s.solid(profile([[-0.17, -0.2], [0.17, -0.2], [0.2, 0.05], [0.12, 0.2], [0.07, 0.2], [0.05, 0.12], [-0.05, 0.12], [-0.07, 0.2], [-0.12, 0.2], [-0.2, 0.05]], 0.07), '#335c78', -0.33, 0.68, 0.72, -0.12);
+    for (const x of [-0.44, -0.33, -0.22]) s.solid(plate(0.09, 0.12, 0.05, 0.015, 0.01), '#27465c', x, 0.58, 0.79, -0.12);
+    s.solid(plate(0.24, 0.02, 0.02, 0.004, 0.004), AMBER, -0.33, 0.72, 0.762);
+    s.solid(plate(0.36, 0.27, 0.2, 0.04), '#d8dcdf', 0.08, 0.58, 0.8);
+    s.solid(plate(0.37, 0.012, 0.21, 0.004, 0.004), DARK, 0.08, 0.62, 0.8);
+    s.solid(rod([0.02, 0.74, 0.8], [0.14, 0.74, 0.8], 0.013), DARK);
+    for (const x of [-0.05, 0.21]) s.solid(plate(0.035, 0.05, 0.02, 0.008, 0.005), BRASS, x, 0.62, 0.908);
+    s.glow(plate(0.12, 0.04, 0.008, 0.005, 0.003), GREEN, 1.4, 0.08, 0.54, 0.905);
+    s.glow(plate(0.04, 0.12, 0.008, 0.005, 0.003), GREEN, 1.4, 0.08, 0.54, 0.905);
+    s.solid(plate(0.18, 0.05, 0.14, 0.01), BLACK, 0.42, 0.46, 0.84);
+    for (const x of [0.37, 0.42, 0.47]) {
+      s.solid(tube(0.019, 0.2, 10), PALE, x, 0.57, 0.84);
+      s.glow(tube(0.02, 0.07, 10), GREEN, 1.6, x, 0.56, 0.84);
+      s.solid(tube(0.012, 0.03, 8), BLACK, x, 0.685, 0.84);
     }
   }
 }
 
-/** Hinged at its foot. Its outer side (+z) is armour; the inner side ends up on top, as the way in. */
-function door(): ModelBuilder {
-  const b = new ModelBuilder();
-  const mid = DOOR_H / 2;
-  b.solid(plate(1.12, DOOR_H, 0.1, 0.08), STEEL, { at: [0, mid, 0] });
-  b.solid(plate(0.86, 1.5, 0.04, 0.12), PALE, { at: [0, 1.5, 0.06] });
-  b.solid(plate(0.86, 0.07, 0.05, 0.01, 0.01), BRASS, { at: [0, 0.62, 0.06] });
-  b.solid(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 8), BRASS, { rot: [0, 0, Math.PI / 2] });
-  // The ramp: a dark tread, ribs, lit edges and arrows to the counter.
-  b.solid(plate(0.94, DOOR_H - 0.2, 0.03, 0.06, 0.01), DARK, { at: [0, mid, -0.055] });
-  for (let i = 0; i < 9; i++) b.solid(plate(0.78, 0.03, 0.02, 0.005, 0.005), INNER, { at: [0, 0.32 + i * 0.26, -0.075] });
-  for (const x of [-0.5, 0.5]) b.glow(new THREE.BoxGeometry(0.025, DOOR_H - 0.4, 0.012), AMBER, 2.2, { at: [x, mid, -0.056] });
-  for (let i = 0; i < 3; i++) {
-    const y = 0.55 + i * 0.62;
-    b.glow(profile([[0, y - 0.14], [0.26, y + 0.1], [0.26, y + 0.2], [0, y - 0.04], [-0.26, y + 0.2], [-0.26, y + 0.1]], 0.004), AMBER, 1.5, { at: [0, 0, -0.085] });
+/** Hinged at its foot. Its outer side (+z) is ribbed armour; the inner side ends up on top, as the way in. */
+function door(b: ModelBuilder, paint: Paint): void {
+  const mid = DOOR_H / 2, s = new Side(b, 0);
+  s.solid(plate(1.12, DOOR_H, 0.08, 0.08), SLATE, 0, mid, 0);
+  s.solid(plate(0.9, 1.0, 0.04, 0.12), OCHRE, 0, 1.86, 0.05);
+  s.solid(plate(0.9, 0.9, 0.04, 0.12), DARK, 0, 0.78, 0.05);
+  for (const x of [-0.5, 0.5]) s.solid(plate(0.07, DOOR_H - 0.16, 0.07, 0.02, 0.012), STEEL, x, mid, 0.05);
+  for (const y of [0.24, 1.3, 2.46]) s.solid(plate(0.96, 0.07, 0.07, 0.02, 0.012), STEEL, 0, y, 0.055);
+  for (const x of [-0.5, 0.5]) for (const y of [0.24, 0.77, 1.3, 1.88, 2.46]) s.bolt(x, y, 0.098);
+  // Hinge knuckles on a brass pin, and a rubber lip at the far edge.
+  s.solid(tube(0.035, 1.14, 10).rotateZ(Math.PI / 2), BRASS);
+  for (const x of [-0.42, 0, 0.42]) s.solid(tube(0.06, 0.18, 12).rotateZ(Math.PI / 2), STEEL, x);
+  s.solid(plate(1.06, 0.07, 0.1, 0.02, 0.01), BLACK, 0, DOOR_H - 0.01, 0);
+  // The ramp: painted tread, a kerb each side with a lamp set in it, and cleats across.
+  paint.add(LIVERY.ramp, 0.94, DOOR_H - 0.12, Math.PI, 0, mid, 0.046);
+  for (const x of [-0.51, 0.51]) {
+    s.solid(plate(0.075, DOOR_H - 0.12, 0.07, 0.02, 0.012), STEEL, x, mid, -0.06);
+    for (let i = 0; i < 6; i++) s.glow(plate(0.022, 0.24, 0.012, 0.008, 0.004), AMBER, 2.4, x, 0.34 + i * 0.4, -0.097);
   }
-  return b;
+  for (let i = 0; i < 6; i++) s.solid(plate(0.78, 0.03, 0.026, 0.008, 0.006), PALE, 0, 0.46 + i * 0.38, -0.055);
 }
 
-function nose(): ModelBuilder {
-  const b = new ModelBuilder();
+function nose(b: ModelBuilder, paint: Paint): void {
   const top = DRUM_H / 2;
-  b.cyl(DRUM_R - 0.03, DRUM_R - 0.03, DRUM_H, 6, DARK);
-  b.cyl(DRUM_R + 0.05, DRUM_R + 0.05, 0.06, 6, BRASS, { at: [0, -top + 0.02, 0] });
-  b.cyl(1.12, 1.18, 0.12, 6, BRASS, { at: [0, top + 0.05, 0] });
-  b.cyl(0.62, 1.12, 0.5, 6, STEEL, { at: [0, top + 0.36, 0] });
-  b.cyl(0.2, 0.62, 0.46, 6, PALE, { at: [0, top + 0.84, 0] });
-  b.cyl(0.05, 0.08, 0.4, 6, DARK, { at: [0, top + 1.2, 0] });
-  b.glow(new THREE.CylinderGeometry(0.64, 0.64, 0.05, 6), AMBER, 3, { at: [0, top + 0.61, 0] });
-  b.glow(new THREE.OctahedronGeometry(0.09), AMBER, 4, { at: [0, top + 1.44, 0] });
-  return b;
-}
-
-/** Lays `cell` of the canvas on the four corners of a plane (three.js order: top left, top right, bottom left, bottom right). */
-function setCell(uv: THREE.BufferAttribute, quad: number, [x, y, w, h]: Cell): void {
-  const l = x / ATLAS.w, r = (x + w) / ATLAS.w, t = 1 - y / ATLAS.h, b = 1 - (y + h) / ATLAS.h;
-  const o = quad * 4;
-  uv.setXY(o, l, t);
-  uv.setXY(o + 1, r, t);
-  uv.setXY(o + 2, l, b);
-  uv.setXY(o + 3, r, b);
-}
-
-/** Planes joined into one geometry, four corners each, in the order given. */
-function quads(planes: readonly THREE.BufferGeometry[], cells: readonly Cell[]): THREE.BufferGeometry {
-  const pos = new Float32Array(planes.length * 12);
-  const index: number[] = [];
-  planes.forEach((p, i) => {
-    pos.set(p.getAttribute('position').array, i * 12);
-    const o = i * 4;
-    index.push(o, o + 2, o + 1, o + 2, o + 3, o + 1);
-    p.dispose();
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const uv = new THREE.BufferAttribute(new Float32Array(planes.length * 8), 2);
-  cells.forEach((c, i) => setCell(uv, i, c));
-  g.setAttribute('uv', uv);
-  g.setIndex(index);
-  return g;
-}
-
-let printed: THREE.MeshBasicMaterial | null = null;
-
-/** The canvas, drawn once a page for every pod. Without a document (tests) the signs are plain amber. */
-function print(): THREE.MeshBasicMaterial {
-  if (printed) return printed;
-  printed = new THREE.MeshBasicMaterial({ color: typeof document === 'undefined' ? AMBER : '#ffffff', fog: false, toneMapped: false });
-  if (typeof document === 'undefined') return printed;
-  const canvas = document.createElement('canvas');
-  canvas.width = ATLAS.w;
-  canvas.height = ATLAS.h;
-  const g = canvas.getContext('2d')!;
-  draw(g);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  printed.map = map;
-  // A little over white, so the letters bloom like the other lamps.
-  printed.color.setScalar(1.5);
-  return printed;
-}
-
-const FONT = '"Arial Narrow", "Helvetica Neue", Arial, sans-serif';
-
-function draw(g: CanvasRenderingContext2D): void {
-  const icon = (path: string, x: number, y: number, size: number, color: string) => {
-    g.save();
-    g.translate(x - size / 2, y - size / 2);
-    g.scale(size / 24, size / 24);
-    g.fillStyle = color;
-    g.fill(new Path2D(path), 'evenodd');
-    g.restore();
-  };
-  const text = (s: string, x: number, y: number, px: number, color: string, width: number, align: CanvasTextAlign = 'center') => {
-    g.font = `800 ${px}px ${FONT}`;
-    g.textAlign = align;
-    g.textBaseline = 'middle';
-    g.fillStyle = color;
-    g.fillText(s, x, y, width);
-  };
-  g.fillStyle = '#000000';
-  g.fillRect(0, 0, ATLAS.w, ATLAS.h);
-  for (let i = 0; i < PAGES; i++) {
-    const [x, y, w, h] = page(i);
-    g.fillStyle = '#0a1a26';
-    g.fillRect(x, y, w, h);
-    g.fillStyle = AMBER;
-    g.fillRect(x, y, w, 58);
-    text('PROCUREMENT', x + 20, y + 31, 36, '#0a1a26', 300, 'left');
-    text('OPEN', x + w - 20, y + 31, 36, '#0a1a26', 120, 'right');
-    g.fillStyle = '#12303f';
-    g.fillRect(x, y + h - 50, w, 50);
-    const mid = x + w / 2;
-    if (i === 0) {
-      icon(MAP_ICONS.shop, x + 120, y + 196, 190, AMBER);
-      text('SHOP', x + 350, y + 160, 118, '#ffffff', 270);
-      text('SPEND IT WHILE YOU CAN', x + 350, y + 250, 30, WARM, 270);
-      text('CREDITS ACCEPTED. EXCUSES ARE NOT.', mid, y + h - 24, 26, '#9fd2e6', w - 40);
-    } else if (i === 1) {
-      icon(MAP_ICONS.gun, mid, y + 160, 190, '#ffffff');
-      text('WEAPONS + MODS', mid, y + 282, 56, AMBER, w - 40);
-      text('NO RETURNS. NO WITNESSES.', mid, y + h - 24, 26, '#9fd2e6', w - 40);
-    } else if (i === 2) {
-      for (const [k, name, color] of [['health', 'HEALTH', '#54ff7a'], ['armor', 'ARMOUR', '#5cc8ff'], ['ammo', 'AMMO', AMBER]] as const) {
-        const cx = x + (k === 'health' ? 92 : k === 'armor' ? 256 : 420);
-        icon(MAP_ICONS[k], cx, y + 165, 112, color);
-        text(name, cx, y + 268, 38, '#ffffff', 150);
-      }
-      text('RESUPPLY BEFORE THE NEXT WAVE', mid, y + h - 24, 26, '#9fd2e6', w - 40);
-    } else {
-      text('ALL SALES FINAL', mid, y + 140, 68, '#ffffff', w - 40);
-      text('SO ARE MOST CUSTOMERS', mid, y + 214, 40, AMBER, w - 40);
-      text('OFFICE OF SOCIETAL COMPLIANCE', mid, y + h - 24, 26, '#9fd2e6', w - 40);
-    }
-    // Scan lines.
-    g.fillStyle = 'rgba(0,0,0,0.16)';
-    for (let k = 0; k < h; k += 6) g.fillRect(x, y + k, w, 2);
+  b.solid(hex(DRUM_R - 0.03, DRUM_R - 0.03, DRUM_H, 0), BLACK);
+  b.solid(hex(DRUM_R + 0.05, DRUM_R + 0.05, 0.05, -top), BRASS);
+  b.solid(hex(1.2, 1.24, 0.08, top + 0.03), BRASS);
+  b.solid(hex(1.22, 1.16, 0.06, top + 0.1), DARK);
+  // The cone in two steps of heat tiles, with ribs down the corners.
+  b.solid(hex(1.14, 0.66, 0.46, top + 0.36), DARK);
+  b.solid(hex(0.6, 0.24, 0.44, top + 0.86), DARK);
+  b.solid(hex(0.7, 0.7, 0.05, top + 0.6), STEEL);
+  b.glow(hex(0.64, 0.64, 0.05, top + 0.645), AMBER, 3);
+  for (let i = 0; i < 6; i++) {
+    const turn = (i * TAU) / 6;
+    paint.facet(LIVERY.nose, turn, 1.14, 0.66, top + 0.13, 0.46, 0.97);
+    paint.facet(LIVERY.nose, turn, 0.6, 0.24, top + 0.64, 0.44, 0.96);
+    const s = new Side(b, turn + TAU / 12);
+    // Drum corner posts, bulbs top and bottom, and the cone's ribs.
+    s.solid(plate(0.07, DRUM_H, 0.06, 0.02, 0.01), BRASS, 0, 0, DRUM_R - 0.02);
+    s.glow(new THREE.SphereGeometry(0.026, 8, 6), WARM, 3, 0, top - 0.06, DRUM_R + 0.025);
+    s.glow(new THREE.SphereGeometry(0.026, 8, 6), WARM, 3, 0, -top + 0.08, DRUM_R + 0.025);
+    s.solid(rod([0, top + 0.12, 1.15], [0, top + 0.6, 0.67], 0.028), STEEL);
+    s.solid(rod([0, top + 0.64, 0.61], [0, top + 1.08, 0.25], 0.02), STEEL);
+    s.solid(tube(0.03, 0.03, 6), PALE, 0, top + 0.145, 1.15);
   }
-  for (const face of [FACE_SHOP, FACE_BAG]) {
-    const [x, y, w, h] = face;
-    g.fillStyle = AMBER;
-    g.fillRect(x, y, w, h);
-    g.fillStyle = '#17120a';
-    g.fillRect(x + 10, y + 10, w - 20, h - 20);
-    if (face === FACE_SHOP) text('SHOP', x + w / 2, y + h / 2 + 6, 138, AMBER, w - 44);
-    else icon(MAP_ICONS.shop, x + w / 2, y + h / 2, 196, AMBER);
-  }
-  const [sx, sy, sw, sh] = STRIP;
-  g.fillStyle = '#17120a';
-  g.fillRect(sx, sy, sw, sh);
-  text('$  SHOP  $', sx + sw / 2, sy + sh / 2 + 4, 100, AMBER, sw - 60);
+  // On the very top: a lifting eye, a whip aerial, a small dish and the lamp aircraft are meant to see.
+  b.solid(tube(0.13, 0.08, 12, 0.1).translate(0, top + 1.11, 0), STEEL);
+  b.solid(new THREE.TorusGeometry(0.075, 0.018, 8, 16).translate(0, top + 1.22, 0), PALE);
+  b.solid(rod([0.1, top + 1.0, 0.1], [0.13, top + 1.75, 0.13], 0.008, 5), BLACK);
+  b.solid(new THREE.SphereGeometry(0.13, 14, 6, 0, TAU, 0, 1.1).rotateX(-2.2).translate(-0.24, top + 1.12, 0.1), PALE);
+  b.solid(rod([-0.2, top + 0.9, 0.06], [-0.24, top + 1.02, 0.1], 0.02), STEEL);
+  b.glow(new THREE.SphereGeometry(0.045, 10, 8).translate(0, top + 1.34, 0), '#ff4a2a', 4);
+}
+
+/** What two pods can share: everything but the screens, whose pages turn. */
+const built = new WeakMap<ModelMaterials, Record<'body' | 'door' | 'nose', THREE.Group>>();
+
+function parts(materials: ModelMaterials): Record<'body' | 'door' | 'nose', THREE.Group> {
+  const ready = built.get(materials);
+  if (ready) return ready;
+  const livery = liveryMaterial(m => materials.ctx.render.materials.patch(m));
+  const steel = frameMaterials(materials);
+  const make = (draw: (b: ModelBuilder, paint: Paint) => void): THREE.Group => {
+    const b = new ModelBuilder(), paint = new Paint();
+    draw(b, paint);
+    const g = steel.group(b, steel.nearby);
+    finishPlate((g.children[0] as THREE.Mesh).geometry);
+    g.add(paint.mesh(livery));
+    return g;
+  };
+  const made = { body: make(body), door: make(door), nose: make(nose) };
+  built.set(materials, made);
+  return made;
 }
 
 /** One pod: `group` goes into the scene, `doors` are turned by the pod, and `pose` runs the rest. */
@@ -318,30 +405,30 @@ export class ShopPodModel {
   private shown = -1;
 
   constructor(materials: ModelMaterials) {
-    this.group = materials.group(body(), materials.nearby);
+    const made = parts(materials);
+    this.group = made.body.clone();
     for (const turn of BAYS) {
       const pivot = new THREE.Group();
       pivot.rotation.y = turn;
       const hinge = new THREE.Group();
       hinge.position.set(0, HINGE_Y, HINGE_Z);
-      hinge.add(materials.group(door(), materials.nearby));
+      hinge.add(made.door.clone());
       pivot.add(hinge);
       this.group.add(pivot);
       this.doors.push(hinge);
     }
     this.screens = new THREE.Mesh(quads([
-      ...BAYS.map(turn => inBay(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), turn, 0, 1.79, 0.74, SCREEN_TILT)),
-      ...BAYS.map(turn => inBay(new THREE.PlaneGeometry(1.04, 0.24), turn, 0, 2.58, 0.846)),
-    ], [page(0), page(1), page(2), STRIP, STRIP, STRIP]), print());
+      ...BAYS.map(turn => onSide(new THREE.PlaneGeometry(1.0, 0.75), turn, 0, 1.79, 0.74, SCREEN_TILT)),
+      ...BAYS.map(turn => onSide(new THREE.PlaneGeometry(0.98, 0.24), turn, 0, 2.6, 0.846)),
+    ], [page(0), page(1), page(2), STRIP, STRIP, STRIP]), signMaterial());
     this.group.add(this.screens);
 
-    this.head = materials.group(nose(), materials.nearby);
-    const apothem = DRUM_R * Math.cos(Math.PI / 6);
+    this.head = made.nose.clone();
     const sides = [0, 1, 2, 3, 4, 5];
     this.drum = new THREE.Mesh(quads(
-      sides.map(i => new THREE.PlaneGeometry(DRUM_R * 0.94, DRUM_H * 0.9).translate(0, 0, apothem + 0.005).rotateY((i + 0.5) * TAU / 6)),
+      sides.map(i => new THREE.PlaneGeometry(DRUM_R * 0.92, DRUM_H * 0.88).translate(0, 0, DRUM_R * FLAT + 0.005).rotateY((i * TAU) / 6)),
       sides.map(i => i % 2 ? FACE_BAG : FACE_SHOP),
-    ), print());
+    ), signMaterial());
     this.head.add(this.drum);
     this.group.add(this.head);
     this.pose(0, 0);
