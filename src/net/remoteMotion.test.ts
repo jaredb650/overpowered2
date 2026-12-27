@@ -224,8 +224,24 @@ describe('the co-op Bailiff', () => {
     for (const move of MOVES) {
       p.move = move;
       tick(12);
-      expect(models()[0]!.visible).toBe(!['revive', 'downed', 'hang', 'pipe', 'mantle'].includes(move));
+      expect(models()[0]!.visible).toBe(!['revive', 'downed', 'hang', 'pipe', 'mantle', 'roll'].includes(move));
     }
+    // A landing roll: the hips go right over, low, with the boots off the floor and never through it, and he stands up out of it.
+    p.velocity = [0, 0, 14];
+    p.move = 'roll';
+    const up = new THREE.Vector3();
+    let over = 1, low = 9;
+    for (let i = 0; i < 28; i++) {
+      tick();
+      over = Math.min(over, up.set(0, 1, 0).applyQuaternion(bones[H.hips]!.quaternion).y);
+      if (i > 5) low = Math.min(low, foot().y, foot(true).y);
+    }
+    expect(over).toBeLessThan(-0.9);
+    expect(low).toBeGreaterThan(-0.02);
+    p.move = 'sprint';
+    tick(24);
+    expect(up.set(0, 1, 0).applyQuaternion(bones[H.hips]!.quaternion).y).toBeGreaterThan(0.9);
+    expect(bones[H.hips]!.position.y).toBeGreaterThan(0.7);
     for (const move of Object.keys(KICK_RULES.corpse.throws)) {
       player.gesture('kick', { move });
       tick(7);

@@ -51,7 +51,7 @@ export const COURSE = [
   drill('chimney', 2, [0, 2.8, -100], 'Climb and kick off', 'Jump straight into the end wall. Hold {forward} to climb. Press {jump} again on the wall to kick off.',
     'Turn toward the next wall and climb again. You keep your air jump. Steer sideways after the first pull to start a wall run instead.', [0, 9, -112]),
   drill('slam', 2, [0, 9, -113], 'Slam the landing pad', 'Jump off the high deck. Tap {slide} in open air above the rings.',
-    'Six metres makes a big slam. Dash to recover early, or jump as a short slam lands to bounce.', [0, 0, -122]),
+    'Six metres makes a big slam. Tap {slide} just before you touch down instead and you roll out of the fall at speed.', [0, 0, -122]),
   drill('rocket', 2, [0, 0, -128], 'Rocket jump', 'Look straight down. Press {jump} and {fire} together, then steer forward onto the shelf.',
     'Use {weapon3} for the loan launcher. Double jump near the top of the blast. Ammunition is replaced here.', [0, 6, -136], rocket),
   drill('jet', 2, [0, 6, -137], 'Burn the Jump Jet', 'Hold {jump} to lift onto the upper deck. This hardware replaces the double jump.',
@@ -59,7 +59,7 @@ export const COURSE = [
   drill('hang', 2, [-30, 0, -65], 'Catch the ledge', 'Hold {slide} before you move. Jump at the orange lip while still crouching to hang.',
     'Shimmy with {left} or {right} and look up to peek. Release crouch and push forward to climb. Jump up, sideways or away to leap.', [-30, 2.9, -70]),
   drill('pipe', 2, [-30, 0, -88], 'Scale the mast', 'Jump at the yellow post. Keep holding {forward} to climb above the band.',
-    'Strafe to swing around the pipe, hold {slide} to slide down and use {jump} to kick away.', [-30, 3, -94]),
+    'Keep going to climb over onto the top. Hold a strafe to spin and {jump} to fling off. {slide} slides down.', [-30, 3, -94]),
 
   drill('grapple', 2, [-26, 0, -81], 'Ride the Gaff cable', 'Aim at the orange ring. Hold {aim} to fire the tether and reel yourself in.',
     'Release to cut loose and carry your momentum. {fire} launches an untethered harpoon. A tether can also pull a subject to you.', [-26, 6, -103], { ...standard, weapons: ['gaff', 'smg', 'sword'] }),

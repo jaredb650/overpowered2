@@ -435,7 +435,7 @@ describe('pipes and narrow columns', () => {
     expect(Math.max(0, ...seen.landings)).toBeLessThan(3);
   });
 
-  it('goes round it with A and D, and clamps at the top of a pole with nothing beyond it', () => {
+  it('goes round it with A and D, and climbs over onto the top of a pole with nothing beyond it', () => {
     jumpAt(LANE.pipe8);
     const p = game.player;
     expect(stepUntil(() => p.pipeClimbing, 1)).toBe(true);
@@ -457,12 +457,12 @@ describe('pipes and narrow columns', () => {
     expect(Math.abs(THREE.MathUtils.euclideanModulo(angle() - a0 + Math.PI, Math.PI * 2) - Math.PI)).toBeGreaterThan(1.1);
     expect(near).toBeGreaterThan(0.4 + MOVE.radius - 0.01);
     expect(far).toBeLessThan(Math.SQRT2 * 0.4 + MOVE.radius + 0.05);
-    // Up to the top of the 6 m column, and no further.
+    // Up to the top of the 6 m column, and over onto it: only a ceiling stops that.
     game.input.simulate('forward', true);
     step(240);
-    expect(p.pipeClimbing).toBe(true);
-    expect(p.position.y).toBeLessThan(6 - 1.55 + 0.05);
-    expect(p.position.y).toBeGreaterThan(6 - 1.55 - 0.1);
+    expect(p.perching).toBe(true);
+    expect(p.position.y).toBeCloseTo(6.02, 1);
+    expect(Math.hypot(p.position.x - LANE.pipe8, p.position.z + 10)).toBeLessThan(0.05);
   });
 
   it('completes an uninterrupted orbit without reversing at the far side', () => {
@@ -473,7 +473,8 @@ describe('pipes and narrow columns', () => {
     game.input.simulate('right', true);
     const start = p.pipeNormal.clone();
     let total = 0;
-    for (let i = 0; i < Math.ceil(2 * Math.PI / (DT * MOVE.pipeOrbitSpeed)); i++) {
+    const yaw = p.yaw;
+    while (total < 2 * Math.PI) {
       const a = p.pipeNormal.clone();
       step();
       const b = p.pipeNormal;
@@ -482,8 +483,10 @@ describe('pipes and narrow columns', () => {
       total += turn;
       expect(p.isPenetrating()).toBe(false);
     }
-    expect(total).toBeGreaterThanOrEqual(2 * Math.PI);
-    expect(start.dot(p.pipeNormal)).toBeGreaterThan(0.999);
+    expect(start.dot(p.pipeNormal)).toBeGreaterThan(0.99);
+    // The way round picks up into a spin, and the view goes round with the body: the post stays where it was in it.
+    expect(p.pipeTurn).toBeCloseTo(-MOVE.pipeSpinMax, 5);
+    expect(Math.abs(Math.abs(p.yaw - yaw) - total)).toBeLessThan(0.01);
   });
 
   it('climbs over onto a deck at the top of a post, looking at it', () => {
@@ -687,10 +690,10 @@ describe('body layer for the new moves', () => {
 });
 
 describe('co-op pose', () => {
-  it('adds hang, peek and pipe at the end, every older move keeping its number', () => {
+  it('adds hang, peek, pipe, roll and perch at the end, every older move keeping its number', () => {
     expect(MOVES.slice(0, 11)).toEqual(['walk', 'sprint', 'crouch', 'slide', 'airborne', 'wallrun', 'downed', 'mantle', 'wallrunR', 'revive', 'jet']);
-    expect(MOVES.slice(11)).toEqual(['hang', 'peek', 'pipe']);
-    for (const move of ['hang', 'peek', 'pipe'] as const) {
+    expect(MOVES.slice(11)).toEqual(['hang', 'peek', 'pipe', 'roll', 'perch']);
+    for (const move of ['hang', 'peek', 'pipe', 'roll', 'perch'] as const) {
       const pose = { seq: 7, position: [1, 5.2, -3] as [number, number, number], velocity: [0, 0, 0] as [number, number, number], yaw: 0.5, pitch: 0.1, move, weapon: 'smg' };
       const back = decodePose(encodePose(pose, 2));
       expect(back?.pose.move).toBe(move);

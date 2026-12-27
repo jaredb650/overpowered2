@@ -35,6 +35,8 @@ export const MOVE = {
   snapMaxSeparation: 2.5,
   /** Eye smoothing after step-ups and snaps. */
   stepSmoothRate: 18,
+  /** The same for the eye after a move that puts the body somewhere at once: over the edge of a post and onto its side. */
+  eyeGlideRate: 13,
   /** CG.World and CG.Barrier. */
   collisionMask: 1 | (1 << 8),
   /** Meters under the world's bounds at which a falling player is brought back to a spawn. */
@@ -60,6 +62,12 @@ export const MOVE = {
   landWeightSlow: 0.3,
   /** Landing speed that earns the whole stumble. A plain jump lands at 9.5. */
   landWeightImpact: 16,
+  /**
+   * After a move that ends at speed (a roll, a vault, a fast climb, a run off a wall) the feet scrub speed off this gently for
+   * `flowTime`, so one move carries into the next. Plain running keeps `overspeedDecel`: planted feet are not touched.
+   */
+  flowDecel: 14,
+  flowTime: 0.6,
 
   // Jump
   /** Clears 1.41 m. Air time 0.59 s. */
@@ -155,6 +163,33 @@ export const MOVE = {
   /** The slide ends here. High enough to read as a clear stop rather than a slow fade. */
   slideEndSpeed: 6.5,
 
+  // Landing roll. A tap of the slide key as the feet come down: over the shoulder and up running, with a little of the fall
+  // turned into speed. The key held is a slide, as it always was.
+  /** Off with `?roll=0`: a tap on landing is a very short slide again. */
+  roll: query?.get('roll') !== '0',
+  /** A press this long before touchdown is for the landing: a roll or a slide, never a slam. */
+  rollBefore: 0.26,
+  /** A press this long after touchdown still catches the landing. */
+  rollAfter: 0.16,
+  /** Let go of within this long, a press is a tap. */
+  rollTap: 0.19,
+  /** Landing speed (m/s down) a roll can come out of. A step off a kerb is not a landing; a plain jump lands at 9.5. */
+  rollMinImpact: 5,
+  rollTime: 0.52,
+  /** Speed a roll adds, at a plain jump's landing and from a fall of `rollFullImpact`, and what it can never lift speed past. */
+  rollBoost: 2,
+  rollBoostHard: 6.5,
+  rollFullImpact: 26,
+  rollCap: 20,
+  rollCapHard: 23,
+  /** The least speed a roll leaves with, out of a straight drop. */
+  rollMinSpeed: 13,
+  /** How fast it can be steered, radians a second. */
+  rollSteer: 2.6,
+  /** From this share of the roll on, a jump comes out of it. A press before that waits for it. */
+  rollJumpFrom: 0.5,
+  rollEye: 0.46,
+
   // Ground slam
   slamSpeed: 34,
   slamGravityScale: 2.2,
@@ -204,11 +239,11 @@ export const MOVE = {
   wallRunMinHeight: 0.8,
   /** Time off the ground before a wall can catch the player, so a jump beside a wall stays a jump. */
   wallRunMinAir: 0.12,
-  /** Sine of the steepest approach of the body that still attaches. Steeper hits are head-on. */
-  wallRunMaxInto: 0.6,
-  /** Sine of how far the keys must steer into the wall, least and most: about 9 to 53 degrees. */
+  /** Sine of the steepest approach of the body that still attaches: 50 degrees. From there on it is a climb (`climbFacing`). */
+  wallRunMaxInto: 0.77,
+  /** Sine of how far the keys must steer into the wall, least and most: about 9 to 58 degrees. */
   wallRunWishMin: 0.15,
-  wallRunWishMax: 0.8,
+  wallRunWishMax: 0.85,
   /** Cosine of the widest angle between the keys and the body's direction: about 50 degrees. */
   wallRunWishAlong: 0.64,
   /** The wall must carry on this far ahead. Door jambs, pillars and crate ends are not walls. */
@@ -218,6 +253,27 @@ export const MOVE = {
   wallPull: 9,
   /** A wall missing under the run for less than this is a seam, not the end of the wall. 0 ends the run on the first miss, as it used to. */
   wallRunGrace: fixes ? 0.05 : 0,
+  /** Off with `?lanes=0`: a wall run goes straight into trim, sills and headers again, and drops at every doorway. */
+  wallLanes: query?.get('lanes') !== '0',
+  /** How far ahead a wall run looks for something in its way, in seconds of running, and at least this many metres. */
+  wallLaneAhead: 0.2,
+  wallLaneMin: 1.3,
+  /** The fastest the body is moved over into another lane, m/s. */
+  wallLaneRate: 9,
+  /** A gap in the wall (a doorway, a broken window) up to this wide is run across. */
+  wallRunGap: 2.8,
+  /** The run goes where the view goes: up at this much looking up `wallRunLookFull` radians, and down at the most looking down. */
+  wallRunRise: 3.4,
+  wallRunDive: 5,
+  /** Radians up and down of level that change nothing, and where the rise is whole. */
+  wallRunLookFree: 0.12,
+  wallRunLookFull: 0.6,
+  /** Seconds ahead a wall is seen coming, for the lean into it. */
+  wallSoon: 0.18,
+  /** Skimming a wall in the air at up to about 40 degrees keeps all the speed: this is the least share of it left along the wall. */
+  skimKeep: 0.76,
+  /** With the strafe key held into the wall, a run goes on round an outside corner, over this many seconds of view turn. */
+  wallCornerTurn: 0.2,
 
   // Wall kick
   /** Gap to the wall a press in the air can kick from. */
@@ -234,8 +290,12 @@ export const MOVE = {
 
   // Wall climb. A jump at a wall, looking straight at it with W held, goes up it hand over hand. Along the wall is still a
   // wall run. The gun is away for the climb.
-  /** Cosine of the widest angle between the view and straight into the wall: about 30 degrees. */
-  climbFacing: 0.866,
+  /** Cosine of the widest angle between the view and straight into the wall: 40 degrees, where a wall run stops being one. */
+  climbFacing: 0.766,
+  /** Seconds after a jump press in which meeting a wall is a jump at it. A fall or a stumble against one never climbs. */
+  climbIntent: 1.5,
+  /** The wall may be missing under the hands this long on the way up: a gap between two panels is reached across. */
+  climbGrace: 0.07,
   climbSteps: 3,
   /** Height the steps add, on top of whatever the jump was still carrying, and the time they take. */
   climbHeight: 2.4,
@@ -250,6 +310,24 @@ export const MOVE = {
   climbMinVy: -6,
   /** Speed the body is held into the wall while on it, so contact is made every tick. */
   wallPress: 2,
+
+  // The way round a lip. Something over a rising head that a short step sideways would clear, a window's header, the edge of
+  // a balcony, a sign, is stepped round before it is hit, and the way up carries on.
+  /** Off with `?lips=0`: heads meet lips again. */
+  lips: query?.get('lips') !== '0',
+  /** The furthest that step may be: on a wall by the hands, and in free air. */
+  lipOutWall: 0.95,
+  lipOutAir: 0.42,
+  /** Open air past the lip that makes it worth it, metres, and how far ahead of the head it is looked for, seconds. */
+  lipRise: 0.4,
+  lipAhead: 0.12,
+  lipRateMin: 3.5,
+  lipRateMax: 10,
+  /** Pulls a climb gets back for swinging round a lip, and how many times one climb may. */
+  lipPull: 1,
+  lipPulls: 2,
+  /** A header at head height in the air: the knees come up and the body goes under it, tucked this long. */
+  tuckTime: 0.32,
   /** Still holding W at the top of the climb: the body sticks and slides down, this fast at first, building to the most. */
   clingSlideStart: 1.5,
   clingSlideMax: 4,
@@ -349,6 +427,23 @@ export const MOVE = {
   pipeJumpUp: 9.2,
   /** Seconds the column just left cannot be caught again. */
   pipeCooldown: 0.28,
+  /** Held A or D builds the way round it from `pipeOrbitSpeed` to this, over `pipeSpinBuild` seconds, and the view goes round with the body. */
+  pipeSpinMax: 7.2,
+  pipeSpinBuild: 0.55,
+  /** Speed a full spin adds to the leap off it, along the look. */
+  pipeSpinFling: 6,
+  /** W at the top goes over onto it: this wide and more is stood on, less is a perch. Off with `?perch=0`. */
+  perch: query?.get('perch') !== '0',
+  perchWidth: 0.62,
+  /** Coming down on a post this much taller than what is round it, within this of its middle, is a landing on it. */
+  perchMinDrop: 1.4,
+  perchCatch: 0.42,
+  perchEye: 1.12,
+  /** Least time over the end of the post and onto it. */
+  perchTime: 0.42,
+  /** Space on a perch: a leap along the look. */
+  perchLeap: 13.5,
+  perchLeapUp: 10.2,
 
   // Springboard: Space at or over a living enemy goes up and over their shoulders. Never spends the double jump.
   /** Off with `?spring=0`. */
@@ -420,6 +515,8 @@ export const MOVE = {
   vaultAuto: vaultFlag === 'auto',
   /** Speed toward the cover a press needs, and the speed the vault never drops below. */
   vaultMinSpeed: 7,
+  /** Space still held from before, running into cover, vaults it as `vaultAuto` does. */
+  vaultHold: vaultFlag !== 'press',
   /** Speed the no-key version needs: a run, not a walk up to the cover. */
   vaultAutoSpeed: 10.5,
   /** Body centre to the face of the cover at the press. */
@@ -484,6 +581,7 @@ export const VIEW = {
   /** FOV punches, degrees. Slam is the base plus the part scaled by how hard it hit. */
   dashPunch: 3,
   slidePunch: 2,
+  rollPunch: 2.6,
   slamPunch: -3,
   slamPunchHard: -3,
 
@@ -525,6 +623,8 @@ export const VIEW = {
   slideRoll: 1.2,
   slideRollRef: 12,
   wallRoll: 6.5,
+  /** Share of that leaned into on the way to a wall, before the feet are on it. */
+  wallSoonRoll: 0.45,
   rollRate: 11,
   wallRollRate: 9,
   deathRoll: 28,

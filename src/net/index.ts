@@ -366,7 +366,7 @@ export class CoopSession implements GameSystem {
     // Never catch up by bursting a backlog after a stalled/background tab. A raise sent early keeps the tick where it was.
     if (now >= this.nextPose) this.nextPose = now >= this.nextPose + POSE_MS ? now + POSE_MS : this.nextPose + POSE_MS;
     const p = this.ctx.player as Ctx['player'] & { downed?: boolean; mantling?: boolean; vaulting?: boolean; jetting?: boolean };
-    const hold: Move | null = p.hanging ? (p.peeking ? 'peek' : 'hang') : p.pipeClimbing ? 'pipe' : null;
+    const hold: Move | null = p.hanging ? (p.peeking ? 'peek' : 'hang') : p.pipeClimbing ? 'pipe' : p.rolling ? 'roll' : p.perching ? 'perch' : null;
     const team = this.world?.team;
     const move: Move = p.downed ? 'downed' : team?.reviving ? 'revive'
       : this.localPaused ? (p.crouched ? 'crouch' : p.grounded ? 'walk' : 'airborne')

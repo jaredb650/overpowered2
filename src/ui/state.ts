@@ -156,6 +156,9 @@ export class HudState {
       case 'pipe':
         this.traversal = num(p.pipeVy, 0) < -0.5 ? 'slide' : 'pipe';
         break;
+      case 'roll': case 'perch':
+        this.traversal = p.state;
+        break;
       default:
         this.traversal = bool(p.dropAssassinating) ? 'dive' : '';
     }

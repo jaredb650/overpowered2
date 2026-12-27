@@ -1790,12 +1790,38 @@ export interface PlayerDamage {
 }
 
 /** One word for what the player is doing, for HUD, animation and style scoring. */
-export type PlayerMoveState = 'ground' | 'crouch' | 'air' | 'slide' | 'dash' | 'wallrun' | 'mantle' | 'vault' | 'slam' | 'climb' | 'cling' | 'hang' | 'pipe' | 'dead';
+export type PlayerMoveState = 'ground' | 'crouch' | 'air' | 'slide' | 'dash' | 'wallrun' | 'mantle' | 'vault' | 'slam' | 'climb' | 'cling' | 'hang' | 'pipe' | 'roll' | 'perch' | 'dead';
 
 /**
  * What a move does to the player's own body in first person, from `src/player/moveAnim.ts`. Radians and meters in view
  * space. There is no pitch or yaw on the camera here, because shots leave along the look.
  */
+/** Where a hand or a boot is in the world while it is on something: the middle of the palm or the sole. */
+export interface LimbHold {
+  /** False when nothing holds it. The rest is then stale. */
+  readonly on: boolean;
+  readonly p: THREE.Vector3;
+  /** Out of the surface: the way the back of the hand, or the instep, faces. */
+  readonly back: THREE.Vector3;
+  /** The way the fingers, or the toes, run. */
+  readonly along: THREE.Vector3;
+  /** 0 flat, 1 closed round it. */
+  readonly curl: number;
+  /** A hand just under the edge of the picture is kept at it: on a low ledge the pull is what is seen, not the empty stone. */
+  readonly keep: boolean;
+}
+
+/** The body on a wall, a lip or a pole, from `src/player/holds.ts`. World space, for the frame's `player.position`. */
+export interface BodyHolds {
+  readonly handL: LimbHold;
+  readonly handR: LimbHold;
+  readonly footL: LimbHold;
+  readonly footR: LimbHold;
+  readonly hip: THREE.Vector3;
+  /** The body's own right, which is not the view's. */
+  readonly side: THREE.Vector3;
+}
+
 export interface MovePose {
   readonly camRoll: number;
   readonly camX: number;
@@ -1823,7 +1849,13 @@ export interface MovePose {
   readonly handSide: number;
   /** 0..1: how far the gun has passed to the left hand, for a wall on the right. */
   readonly swap: number;
-  /** 0 none, 1 slide, 2 vault. */
+  /** The real places the hands and boots are on, and how much of `hand*` they are in place of (0..1). */
+  readonly holds?: BodyHolds | null;
+  readonly holdW?: number;
+  /** Over the shoulder: pitch and roll of the head on top of the look, radians. Nothing can be fired while it is not 0. */
+  readonly tumble?: number;
+  readonly tumbleRoll?: number;
+  /** 0 none, 1 slide, 2 vault, 3 on `holds`, 4 a landing roll. */
   readonly legsMode: number;
   readonly legsW: number;
   readonly legsPhase: number;
@@ -1926,6 +1958,11 @@ export interface PlayerSystem extends GameSystem {
   readonly peeking?: boolean;
   /** On a pipe or a narrow column. */
   readonly pipeClimbing?: boolean;
+  /** Going over the shoulder on a landing, and 0 to 1 through it. */
+  readonly rolling?: boolean;
+  readonly rollProgress?: number;
+  /** Crouched on top of a post. It counts as ground. */
+  readonly perching?: boolean;
   /** True from a springboard off an enemy until the player's next update. */
   readonly sprung?: boolean;
   /** Diving onto a man below to finish him (air assassination, parkour phase 2). Optional so stand-in players need not carry it. */
@@ -1938,6 +1975,8 @@ export interface PlayerSystem extends GameSystem {
   readonly groundSurface: SurfaceKind;
   /** -1 running on a wall to the left of the view, +1 to the right, 0 not wall running. */
   readonly wallSide: number;
+  /** The same for a wall about to be run on: the camera leans into it before the feet are there. */
+  readonly wallSoon?: number;
   /** Footstep clock. Whole numbers are foot plants; it only advances with real distance on the ground or a wall. */
   readonly stridePhase: number;
   /** Radians of look per pixel. A player setting. */
@@ -2274,8 +2313,9 @@ export interface GameEvents {
   'player:healed': { amount: number };
   'player:died': { source: string };
   /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head, `ledge` a leap off a ledge hang, `pipe` a kick-off from a pipe/column. */
-  'player:jumped': { double: boolean; wall?: boolean; slide?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean; ledge?: 'up' | 'side' | 'out'; pipe?: boolean };
-  'player:landed': { impact: number; slam?: boolean };
+  'player:jumped': { double: boolean; wall?: boolean; slide?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean; ledge?: 'up' | 'side' | 'out'; pipe?: boolean; perch?: boolean };
+  /** `roll`: it is rolled out of, so the thud and the stumble are the roll's. */
+  'player:landed': { impact: number; slam?: boolean; roll?: boolean };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };
   /** A planted boot or the leading edge of a slide. Load follows the print, 0 (dry) to 1. */
@@ -2294,6 +2334,14 @@ export interface GameEvents {
   /** `height` is the climb in meters. */
   'player:mantle': { height: number };
   'player:vault': { height: number; seconds: number };
+  /** Over the shoulder out of a landing: how hard it was, and the speed it comes up at. */
+  'player:roll': { impact: number; speed: number; seconds: number };
+  /** Up onto, or off, the top of a post. */
+  'player:perch': { active: boolean };
+  /** Swinging out round something overhead: how far, and whether it is by the hands off a wall or a twist in the air. */
+  'player:lip': { out: number; wall: boolean };
+  /** A wall run carried on round an outside corner, the wall on that side of the view. */
+  'player:wallcorner': { side: number };
   'world:hazard': { kind: string; position: THREE.Vector3 };
   /** Something that sheltered a man there (a desk top, a cabinet, a divider) has just gone. */
   'world:coverGone': { position: THREE.Vector3 };

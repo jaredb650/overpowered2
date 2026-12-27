@@ -122,7 +122,7 @@ or during a vault or mantle queues a slide while the key stays down. A running a
 along the wall, keys steering 9 to 53 degrees into it, and `wallRunAhead` meters of wall still in front. A wall kick needs
 `wallKickMinInto` toward the wall, so a press beside a wall stays a double jump. Mantling only happens in the air, so the
 player must jump to climb. The old beside-the-velocity wall scan is gone: a wall run starts from real contact. A wall climb
-needs all of: `climbMinAir` off the ground, W held, the view within about 30 degrees of straight at the wall (`climbFacing`),
+needs all of: `climbMinAir` off the ground, W held, the view within 40 degrees of straight at the wall (`climbFacing`),
 not falling faster than `climbMinVy`, not crouching or slamming, a wall not already climbed since the last landing, and a
 collider the map has not marked "no climb" (`kit.noClimb`, `physics.markNoClimb`: see `world.md`). A big
 slam needs `bigSlamHeight` of real fall under the slam.
@@ -275,9 +275,9 @@ So the Office car park's 0.6 and 0.8 m columns, the 0.3 m canopy post and lamp p
 colliders are not. The body orbits the centre at the swept contact distance, so square columns keep their corners clear.
 W climbs at `pipeClimbSpeed` (5 m/s) with both hands (`occupy` 0.15 s refreshed each tick, given back the tick the pull stops), S
 slides at 4.5, Crouch is the fireman's slide at 11.5 and lets go standing at the bottom (no slam, landing impact 1). Still, one hand
-holds and the gun is out. A and D orbit at 2.6 rad/s. The direction is fixed until the strafe is released
+holds and the gun is out. A and D orbit from 2.6 rad/s, building to 7.2. The direction is fixed until the strafe is released
 so a full turn is possible. An adjacent wall still blocks the orbit. At the top (the column gone from the hands at
-1.55 m) W climbs over onto a deck or roof in the look's direction within 1.75 m, else the body holds at the top. Space kicks off
+1.55 m) W climbs over onto a deck or roof in the look's direction within 1.75 m, else over onto the post itself (a perch, below). Space kicks off
 along the look at `pipeJumpSpeed` 10.5 m/s (9.2 up), reflected out with the view turned when looking into the pole: enough to
 start a wall run. `pipeCooldown` 0.28 s before the same column is caught again.
 
@@ -287,6 +287,72 @@ Up at `springUp` 11.2 m/s, along the keys (or the view) at least `springMinSpeed
 carries `spring: true`; `Player.sprung` is true until the next update, and the kick gives back its free air kick on it, as it does
 on a hang or a pipe. Each man has a 0.5 s cooldown (an 8-slot ring, cleared on reset); a crowd can be crossed man by man. With no
 enemy system (tests, sandboxes) it does nothing. Not done: a shove on the man underneath (no safe enemy call for it without a hit).
+
+### The parkour overhaul (2026-12-26): one move carries into the next
+
+The owner's words for what was wrong: climbs that start on things that are obviously not walls, a head stopped by the upper lip of
+a window, a wall run killed by a tiny lip, hands that follow the camera off the wall, a pole climbed with flat palms and nothing
+at the top of it. All in `Player.ts`; questions asked of the map in `probe.ts` (rays and sweeps, no state, no map marks); numbers
+in `MOVE`; tests in `flow.test.ts`. Off-switches: `?lips=0`, `?lanes=0`, `?roll=0`, `?perch=0`, `?vault=press`, `?tumble=0`, `?holds=0`.
+
+**What is a wall.** A climb needs a jump at it (`climbIntent`, 1.5 s from the press, or Space held, or thrown at it), and
+`probe.isWall`: a face at the knees, the chest and over the head, two of three rays across a body's width at each. A pane set back
+under its header is one face (0.34 m). There is no dead angle left between a run and a climb: a run takes up to 50 degrees
+(`wallRunMaxInto`), a climb the rest (`climbFacing`). The same wall gives one run **and** one climb before the ground or another
+wall (`lastWallUse`); a kick or a wall jump spends all of it. A run looked into the wall with W alone turns into its climb.
+
+**Round a lip.** `planSlip` looks a tenth of a second ahead of a rising head. Something there that a short step sideways clears
+(0.95 m out from a wall by the hands, 0.42 m any way in free air) is stepped round before it is hit, the upward speed is kept, and
+a climb gets a pull back for it (`lipPull`, twice at most). A real ceiling ends the climb in a cling. Up the front of the Office
+that is: ground floor window, out round its header, a hang on the sill above, Space looking up, round the next header, roof. A
+header met head first is gone under tucked (`tryTuck`) when the way through is open, and is a wall like any other when it is not.
+A ledge under a low ceiling is climbed in tucked. A dyne never stops on the ledge it left.
+
+**Lanes.** `wallLane` sweeps 0.2 s ahead of a wall run. Trim, pipes, brackets, plinths and headers have a lane past them (a little
+out, a hop, a duck: `probe.lane`, cheapest first) and the body is moved over before it gets there. A platform is never dodged
+(`platformAhead`): it is where the run is going. The run holds its line past a recess instead of being drawn into it, and goes on
+across a doorway up to `wallRunGap` (2.8 m) wide. A duct or a ledge just under the feet is skipped off, not landed on (`skipOff`). Two old faults went with this: an edge met side on was taken for the wall, which
+turned the run into it and stopped it dead, and the capsule slid round every outside corner by itself.
+
+**Corners and slopes.** With the strafe key held into the wall a run follows it round an outside corner or an inside one, the view
+after it over `wallCornerTurn`. Without the key it leaves an outside corner straight, and an inside one is climbed. The run goes
+where the view goes: up to `wallRunRise` (3.4 m/s) looking up, `wallRunDive` down. A wall skimmed in the air at up to 40 degrees
+takes no speed (and gives none). The camera starts leaning into a wall `wallSoon` (0.18 s) before the feet are on it.
+
+**Landing roll.** A **tap** of the slide key round touchdown (`rollBefore` 0.26 s before to `rollAfter` 0.16 s after, let go of
+within `rollTap`) goes over the shoulder: 0.52 s, 2 m/s faster from a plain jump and up to 6.5 from high up, capped at 20 to 23.
+**Held**, the key is the slide it always was. That close to the floor the key is never a slam any more. A jump comes out of it
+from half way (an earlier press waits), a dash cuts it, the key held slides out of it. It takes the hands (a reload runs on).
+`flowTime`: after a roll, a vault or a mantle, speed over a run fades at 14 m/s^2 for 0.6 s instead of 75. Plain running is as
+planted as it was.
+
+**Posts.** At the top, W goes over onto the end of it (`pipeOver`, `probe.poleTop`), out round a lamp's head if it has one. Only a
+ceiling stops that. `perch`: feet fixed, gun free, eye at 1.12 m, counts as ground. The key that climbed has to be let go of; then
+a step is a step off, Space a leap of 13.5 m/s, the slide key back down the post. Coming down on a post with 1.4 m of drop all
+round it is a perch too. A or D held builds the way round a post into a spin (`pipeSpinMax`), the view going round with the body,
+and Space flings off along it, up to 6 m/s faster.
+
+**Hands and boots are in the world** (`holds.ts`, `viewmodels/bodyView.ts`). They used to be poses on the screen, which is why
+they came along when the view turned. Now each is a point on the real surface with the way its back faces. A climbing hand holds
+one place while the body goes up past it, then reaches for the next. The rig puts it on the pixel the world draws that place on,
+at any field of view, and folds the arm away when the place is out of the picture. A thin pole is held in fists, a fat pillar with
+a palm on the front of it, a lip with the fingers over it. With a sheathed katana the left hand does all the climbing. The boots
+are on the wall under it for whoever looks down. `moveAnim.ts` still owns when and how much; its screen poses are what a hand
+comes from and goes back to, and all there is for a vault, which is over too fast for the real place to be seen.
+
+**The roll turns the head right over** (`MoveAnim.tumble`), the one pitch in the body layer: the hands are off the gun until it is
+level. *Parkour camera motion* under 50, or the cheat panel's "Head goes right over in a landing roll", leaves only the nod.
+
+Measured, this build against the one before it, same bots, same seeds (`tools/scripts/parkour-snags.mjs`; 3,000 attempts a map on
+the Office, Kill House, Outpost and Bank):
+
+| | Before | After |
+|---|---|---|
+| Climbs started on something that is no wall | 369 | 42 |
+| Heads stopped by a lip with a way round it | 357 | 109 |
+| Wall runs stopped dead | 63 | 14 |
+| Getting onto the Office's roof from outside, W and Space only (`--roof`, 600 tries) | 5%, 4.2 s | 42%, 2.3 s |
+| The controller's cost on the Office, mean and 99% | 0.016, 0.13 ms | 0.027, 0.34 ms |
 
 ### Parkour expansion, phase 2: air assassination
 
@@ -415,7 +481,11 @@ works live in the sandbox.
 | Pipe | `pipe`, `pipeMinWidth`, `pipeMaxWidth`, `pipeMinHeight`, `pipeMinAir`, `pipeClimbSpeed`, `pipeSlideSpeed`, `pipeFastSlide`, `pipeOrbitSpeed`, `pipeJumpSpeed`, `pipeJumpUp`, `pipeCooldown` |
 | Springboard | `spring`, `springReach`, `springUp`, `springMinSpeed`, `springBelow`, `springAbove`, `springCooldown` |
 | Air assassination | `airAssassinate`. Who: `dropKillMinAbove`, `dropKillMaxDrop`, `dropKillRadius*`, `dropKillLookDown`. Dive: `dropKillSpeed`, `dropKillGravityScale`, `dropKillMaxSpeed`, `dropKillHoming`, `dropKillSteer`, `dropKillMaxTime`. Hit: `dropKillHitDist`, `dropKillHitHeight`, `dropKillImpact*`, `dropKillDamage`, `dropKillBladeForce`, `dropKillSlamForce`, `dropKillShock*`, `dropKillHitStop`. After: `dropKillRecover`, `dropKillEye`. Poses: `ANIM.diveRoll`, `plungeTime`, `driveTime` |
-| Vault | `vault`, `vaultAuto`, `vaultMinSpeed`, `vaultAutoSpeed`, `vaultReach`, `vaultFacing`, `vaultMinRise`, `vaultMaxRise`, `vaultMaxDepth`, `vaultMaxDrop`, `vaultStepDown`. Shortest vault where there is room: `vaultMinTime`. Head path: `vaultEyeOver`, `vaultEyeLand` |
+| Climb start, lips | `climbIntent`, `climbGrace`, `lips`, `lipOutWall`, `lipOutAir`, `lipRise`, `lipAhead`, `lipPull`, `tuckTime` |
+| Wall run lanes | `wallLanes`, `wallLaneAhead`, `wallLaneRate`, `wallRunGap`, `wallRunRise`, `wallRunDive`, `wallRunLook*`, `wallCornerTurn`, `skimKeep`, `wallSoon`, `VIEW.wallSoonRoll` |
+| Landing roll | `roll`, `rollBefore`, `rollAfter`, `rollTap`, `rollTime`, `rollBoost`, `rollBoostHard`, `rollCap`, `rollCapHard`, `rollSteer`, `rollJumpFrom`. After it: `flowDecel`, `flowTime`. The head: `ANIM.tumble`, `ANIM.tumbleLean` |
+| Perch, spin | `perch`, `perchWidth`, `perchMinDrop`, `perchCatch`, `perchEye`, `perchTime`, `perchLeap`, `perchLeapUp`, `pipeSpinMax`, `pipeSpinBuild`, `pipeSpinFling` |
+| Vault | `vault`, `vaultAuto`, `vaultHold`, `vaultMinSpeed`, `vaultAutoSpeed`, `vaultReach`, `vaultFacing`, `vaultMinRise`, `vaultMaxRise`, `vaultMaxDepth`, `vaultMaxDrop`, `vaultStepDown`. Shortest vault where there is room: `vaultMinTime`. Head path: `vaultEyeOver`, `vaultEyeLand` |
 | Body animation | `ANIM` in `moveAnim.ts`. `ANIM.camera` is the comfort knob. Hand and leg placement: the targets in `MoveAnim.update` and `LEG_POSES` in `viewmodels/legs.ts` |
 | Hands and boots, volume | `FEEDBACK.bodyVolume` |
 | Ramp stickiness | `snapMaxSeparation`, `snapDown` |
@@ -443,7 +513,7 @@ reads the hand). The climb still hides the gun with both hands on the wall.
 
 Rules that must stay true, each held by a test:
 
-- **No pitch and no yaw, for any move.** Shots leave from the eye along the look, not from the camera, so a pitched camera
+- **No pitch and no yaw, for any move that leaves the gun in hand** (a landing roll turns the head over with the hands off it). Shots leave from the eye along the look, not from the camera, so a pitched camera
   is a crosshair that lies. The layer has roll and offsets only, and the offsets are clamped to `ANIM.maxOffset` (9 cm of
   parallel shift, less than the landing dip already there). The old pitch kick on a mantle is gone while the layer is on.
 - **Every channel returns to exactly 0.** Weights fade with a snap at 0.001 and springs rest at 1e-4, so the level-view
@@ -585,6 +655,10 @@ All additive, in `src/core/contracts.ts`:
 - `PlayerMoveState` adds `hang` and `pipe`. `PlayerSystem` adds optional `hanging`, `peeking`, `pipeClimbing`, `sprung`.
   `player:jumped` adds `spring`. The co-op pose's `MOVES` gains `hang`, `peek`, `pipe` on the end (`src/net/pose.ts`); the remote body
   draws them standing, off the ground, and the host's targeting and attacks treat them as off the ground.
+- The overhaul: `PlayerMoveState` adds `roll` and `perch`; `PlayerSystem` adds optional `rolling`, `rollProgress`, `perching`,
+  `wallSoon`; `GameEvents` adds `player:roll`, `player:perch`, `player:lip`, `player:wallcorner`, and `roll` on `player:landed`.
+  `MovePose` adds `holds`, `holdW`, `tumble`, `tumbleRoll`. The co-op pose's `MOVES` gains `roll` and `perch` on the end: a friend is
+  seen going over (`remoteLegs.ts`), with the gun put away, and crouched on the post with it out.
 - Phase 2: `PlayerSystem` adds optional `dropAssassinating`; `GameEvents` adds `player:dropkill`. `MoveSource` (`moveAnim.ts`) adds
   optional `dropAssassinating` and `dropKind`.
 
@@ -617,7 +691,7 @@ All additive, in `src/core/contracts.ts`:
 - **A vault from close in lands further out.** The path is never shorter than `vaultMinTime` of running where there is
   room: 2.5 m at a run, 4 m at 20 m/s. That is where running would have put the body anyway, but the player has no
   steering for that fifth of a second. `vaultMinTime` 0 ends every vault as soon as the body is clear of the cover.
-- **Vaulting is still on a key, not automatic.** Running into cover with no key stops, as before. The no-key version is
+- **Vaulting is still on a key, not automatic.** Running into cover with no key stops, as before. Space held from before counts as the key (`vaultHold`). The no-key version is
   `?vault=auto` or the lab box. See DESIGN section 13 and "Movement inputs" above.
 - **Two-handed pulls** use the standard first-person rig when both hands are available. A mantle stays one-handed.
   Custom rigs and active hand actions can keep a hand on the carried item.
@@ -648,6 +722,10 @@ All additive, in `src/core/contracts.ts`:
 ## Testing
 
 ```
+node tools/scripts/parkour-snags.mjs office 3000                    # where a real map takes a run away from the player: counts, before against after
+node tools/scripts/parkour-snags.mjs --roof 600                     # how often a plain try at the Office's roof makes it
+PF_DO=lamp node tools/sheet.mjs --port 5284 --url "/?autostart=1&map=office" --script tools/scripts/parkour-flow.mjs --out tools/out/x/lamp.png
+                                                                    # the new moves flown by a pilot: window, cling, lamp, spin, roll, sign, corner, pillar
 npx vitest run src/player/movement.test.ts                         # one file at a time on this machine. Also moveMath, park, vault, moveAnim, climb
 node tools/shot.mjs --url "/?map=range" --script tools/scripts/parkour-live.mjs --dpr 2 --w 1440 --h 900 --wait 500 --timeout 280 --out tools/out/parkour/pk.png
                                                                     # every move on the range's strip, frozen mid-move. PK_WEAPON, PK_ONLY, PK_SHOTS=0

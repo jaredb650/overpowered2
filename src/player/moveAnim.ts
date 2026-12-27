@@ -6,12 +6,14 @@
  * `gun*` to the weapon, gives the left arm to `hand*` and poses the legs from `legs*`.
  *
  * Three rules, each held by a test:
- *   - There is no pitch or yaw here, for any move. Shots leave along the look, so only roll and small offsets are safe.
+ *   - There is no pitch or yaw here, for any move that leaves the gun in hand. Shots leave along the look, so only roll and
+ *     small offsets are safe. A landing roll is the one exception (`tumble`): both hands are off the gun until it is level.
  *   - Every channel returns to exactly 0, so a level view is level and a resting gun is where its ViewDef put it.
  *   - A move can end at any moment. Targets are shaped by curves and followed by springs, so a cut never shows as a jump.
  *
  * Off with `?moveanim=0`. `?movecam=0` keeps the hands and the weapon and drops the camera part.
  */
+import type { BodyHolds } from '../core/contracts';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
 import { springStep, type SpringState } from './moveMath';
 import { MOVE } from './tuning';
@@ -66,6 +68,12 @@ export const ANIM = {
   diveRoll: 0.02,
   plungeTime: 0.36,
   driveTime: 0.42,
+  /** Hands and boots stay on the real wall, lip or pole whatever the view does. Off with `?holds=0`: screen poses again. */
+  holds: query?.get('holds') !== '0',
+  /** A landing roll turns the head right over. Off with `?tumble=0`: it goes down and nods. */
+  tumble: query?.get('tumble') !== '0',
+  /** How far the head leans over the shoulder it goes over, radians. */
+  tumbleLean: 0.3,
 };
 
 /** What the layer reads. Player satisfies it; tests pass a plain object. */
@@ -109,11 +117,21 @@ export interface MoveSource {
   /** Diving onto a man below (air assassination), and which finisher it ends in. */
   dropAssassinating?: boolean;
   dropKind?: 'blade' | 'slam';
+  /** Going over the shoulder on a landing, 0..1 through it, and which way against the view: ahead and across, each -1..1. */
+  rolling?: boolean;
+  rollProgress?: number;
+  rollAhead?: number;
+  rollAcross?: number;
+  /** Crouched on the end of a post. */
+  perching?: boolean;
 }
 
-export type LegsMode = 0 | 1 | 2;
+export type LegsMode = 0 | 1 | 2 | 3 | 4;
 export const LEGS_SLIDE = 1;
 export const LEGS_VAULT = 2;
+/** On the body's real holds, and a landing roll. */
+export const LEGS_HOLDS = 3;
+export const LEGS_ROLL = 4;
 
 interface Clip {
   /** Seconds in, or negative when idle. */
@@ -196,6 +214,12 @@ export class MoveAnim {
   legsMode: LegsMode = 0;
   legsW = 0;
   legsPhase = 0;
+  // --- Output: the real holds, given by the Player, and how much the hands are on them instead of the screen's poses.
+  holds: BodyHolds | null = null;
+  holdW = 0;
+  // --- Output: a landing roll's turn of the head. The one pitch in this layer: the hands are off the gun all through it.
+  tumble = 0;
+  tumbleRoll = 0;
 
   private readonly roll = spring();
   private readonly cx = spring();
@@ -243,6 +267,14 @@ export class MoveAnim {
   /** Air assassination dives: blade held point down, or the free hand reaching to grab. */
   private bladeW = 0;
   private grabW = 0;
+  /** Rolling, and how far through it was when it was last on. A roll cut short finishes its turn fast. */
+  private rollW = 0;
+  private rollP = 0;
+  private rollAhead = 1;
+  private rollAcross = 0;
+  private footW = 0;
+  /** The touch of a hand on the end of a post as the weight comes on. */
+  private readonly touch = clip();
   /** 0..1, linear: the hand-off's clock. */
   private swapT = 0;
   private sinceSlide = 9;
@@ -261,11 +293,11 @@ export class MoveAnim {
   private readonly plunge = clip();
   private readonly drive = clip();
 
-  private was = { hanging: false, piping: false, grounded: true, sliding: false, mantling: false, vaulting: false };
+  private was = { hanging: false, piping: false, grounded: true, sliding: false, mantling: false, vaulting: false, rolling: false, perching: false };
   private readonly springs = [
     this.roll, this.cx, this.cy, this.gx, this.gy, this.gz, this.gp, this.gyaw, this.gr, this.hx, this.hy, this.hz, this.hp, this.hyaw, this.hr,
   ];
-  private readonly clips = [this.takeoff, this.reach, this.brace, this.kick, this.tuck, this.crunch, this.plant, this.fists, this.plunge, this.drive];
+  private readonly clips = [this.takeoff, this.reach, this.brace, this.kick, this.tuck, this.crunch, this.plant, this.fists, this.plunge, this.drive, this.touch];
   /** False while anything may be off its rest, so a layer that is switched off is cleared once and not every frame. */
   private clean = true;
 
@@ -425,6 +457,21 @@ export class MoveAnim {
       this.cy.v -= 0.45 * this.vaultW;
     }
 
+    const rolling = s.alive && !!s.rolling;
+    if (rolling && !was.rolling) {
+      // Into it with the landing: the knees go, and the arms are thrown down ahead of the head.
+      this.crunch.t = this.brace.t = -1;
+      this.cy.v -= 0.5;
+      this.rollAhead = s.rollAhead ?? 1;
+      this.rollAcross = s.rollAcross ?? 0;
+    }
+    if (!rolling && was.rolling) this.gy.v += 0.7;
+    if (s.perching && !was.perching) {
+      start(this.touch, 0.5);
+      this.cy.v -= 0.9;
+    }
+    this.rollW = fade(this.rollW, rolling ? 1 : 0, rolling ? 34 : 15, dt);
+    this.turnHead(dt, rolling, clamp(s.rollProgress ?? 0));
     // Weights of the held states.
     this.slideW = fade(this.slideW, s.sliding ? 1 : 0, 12, dt);
     this.wallW = fade(this.wallW, s.wallRunning ? 1 : 0, s.wallRunning ? 9 : 12, dt);
@@ -465,7 +512,7 @@ export class MoveAnim {
 
     // Release from the pose actually reached, even if the move was cut short.
     // Clear the planted hand sooner when the next move needs it.
-    const chaining = s.sliding || s.wallRunning || s.climbing || hanging || piping || s.slamming || this.sinceJump < 0.1;
+    const chaining = s.sliding || !!s.rolling || s.wallRunning || s.climbing || hanging || piping || s.slamming || this.sinceJump < 0.1;
     const releaseDt = chaining ? dt * 2.5 : dt;
     if (s.mantling) {
       this.mantleW = Math.min(1, this.mantleW + dt / 0.07);
@@ -507,6 +554,7 @@ export class MoveAnim {
     const fistsP = advance(this.fists, dt);
     const plungeP = advance(this.plunge, dt);
     const driveP = advance(this.drive, dt);
+    const touchP = advance(this.touch, dt);
     // One pull per step, and which hand leads it.
     const climbU = clamp(s.climbProgress ?? 0) * MOVE.climbSteps;
     const stepP = climbU - Math.floor(climbU);
@@ -599,6 +647,12 @@ export class MoveAnim {
       gp -= 0.6 * b;
       gr -= 0.12 * b;
     }
+    // Over the shoulder: the gun is hugged in, out of the picture.
+    gx += 0.04 * this.rollW;
+    gy -= 0.36 * this.rollW;
+    gz += 0.06 * this.rollW;
+    gp -= 0.9 * this.rollW;
+    gr += 0.35 * this.rollW;
     // Hanging: the gun a touch low in the free hand, coming up ready as the body peeks over the lip.
     gy -= 0.015 * this.hangW * (1 - this.peekW);
     gp -= 0.06 * this.hangW * (1 - this.peekW);
@@ -670,7 +724,12 @@ export class MoveAnim {
     let bx = 0;
     let by = 0;
     let bz = 0;
+    // On something real, where `holds` says. The poses here are then only what a hand comes from and goes back to.
+    let placed = false;
+    // The view pitches about the eye, so a planted hand moves on the screen. In a roll the hands turn with the head.
+    let level = true;
     if (this.swapT > 0) {
+      placed = true;
       // The right hand on a wall to the right, once the left hand has the gun. Posed as the left hand on a wall to the left.
       const ph = s.stridePhase * Math.PI;
       const run = s.wallRunning ? 1 : 0;
@@ -682,7 +741,21 @@ export class MoveAnim {
       hyaw = 0.12;
       hroll = -1.35;
       hw = smoothstep(0.5, 1, this.swapT);
+    } else if (this.rollW > 0.02) {
+      // Both hands to the floor ahead, then in against the chest as the back goes over, and out again to push up off it.
+      const u = rolling ? this.rollP : 1;
+      const tuck = hold(u, 0.16, 0.34, 0.62, 0.86);
+      bx = lerp(-0.17, -0.13, tuck);
+      by = lerp(-0.1, -0.23, tuck) - 0.1 * smoothstep(0.8, 1, u);
+      bz = lerp(-0.47, -0.27, tuck);
+      hpitch = lerp(0.35, 0.95, tuck);
+      hyaw = lerp(-0.25, -0.75, tuck);
+      hroll = 0;
+      curl = 0.55 * tuck;
+      hw = this.rollW * (1 - inOut(seg(u, 0.88, 1)) * 0.5);
+      level = false;
     } else if (mw > 0) {
+      placed = true;
       // On the ledge. The ledge holds still in the world, so the hand comes down the screen as the body goes up.
       const rel = clamp(this.mantleTop - s.eye.y, -1.2, 0.8);
       const out = this.mantleOut >= 0 ? clamp(this.mantleOut / ANIM.mantleOut) : 0;
@@ -697,6 +770,7 @@ export class MoveAnim {
       hroll = 0;
       hw = mw;
     } else if (vw > 0) {
+      // Over cover at a run the real place is under the picture and gone in a tenth of a second: this one is played to be seen.
       // On top of the cover, sweeping back along the bottom of the view as the body passes over it.
       const out = this.vaultOut >= 0 ? clamp(this.vaultOut / ANIM.vaultOut) : 0;
       const back = inOut(clamp(vp));
@@ -763,6 +837,7 @@ export class MoveAnim {
       hroll = -0.15 * this.reach.side;
       hw = 1 - inOut(seg(reachP, 0.38, 1));
     } else if (this.pullW > 0.02 || this.climbW > 0.02) {
+      placed = true;
       bx = -0.2 + 0.08 * this.pipeGrip - 0.04 * recoverL;
       by = -0.038 + 0.145 * high;
       bz = -0.4 + 0.09 * recoverL;
@@ -772,6 +847,7 @@ export class MoveAnim {
       hw = Math.max(this.pullW, this.climbW);
       curl = this.pipeGrip * 0.9 * (1 - recoverL);
     } else if (this.hangW > 0.02 && n) {
+      placed = true;
       // On the lip. Facing it, the hand grips it ahead, high and coming down the screen as the body peeks over it. Turned
       // with the ledge on the left the hand trails on it; on the right the hand-off above has it; behind, it is out of view.
       const step = this.shimmyW * Math.sin(Math.PI * this.shimmyPh) * Math.sign(s.hangShimmy ?? 0);
@@ -794,6 +870,7 @@ export class MoveAnim {
         hw = this.hangW * smoothstep(0.3, 0.6, -right);
       }
     } else if (this.pipeW > 0.02 && n) {
+      placed = true;
       curl = 0.86;
       // Holding on to a pipe one-handed, the gun out: ahead of the view facing it, trailing on it to the left.
       if (into > 0.5) {
@@ -814,6 +891,7 @@ export class MoveAnim {
         hw = this.pipeW * smoothstep(0.3, 0.6, -right);
       }
     } else if (this.clingW > 0.02 && n) {
+      placed = true;
       // On the wall while the gun is out. Where the hand can be seen depends on where the view is, against the wall.
       // Turned with the wall on the right, the hand-off above has it.
       if (into > 0.5) {
@@ -854,7 +932,19 @@ export class MoveAnim {
       hyaw = 0.15;
       hroll = -1.35;
       hw = 1 - inOut(seg(kickP, 0.5, 1));
+    } else if (touchP >= 0) {
+      // Down on the end of the post: a hand on it between the boots, and back to the gun.
+      placed = true;
+      bx = -0.14;
+      by = -0.24;
+      bz = -0.38;
+      hpitch = -0.5;
+      hyaw = -0.1;
+      hroll = 0;
+      curl = 0.5;
+      hw = hold(touchP, 0, 0.16, 0.5, 1);
     } else if (this.wallW > 0.02 && this.wallSide < 0) {
+      placed = true;
       // Trailing on a wall to the left. It rides the stride, so the hand slides rather than hovers.
       const ph = s.stridePhase * Math.PI;
       bx = -0.36;
@@ -874,7 +964,11 @@ export class MoveAnim {
       hroll = 0;
       hw = hold(braceP, 0, 0.22, 0.6, 1);
     }
-    if (hw > 0) {
+    if (hw > 0 && !level) {
+      hx = bx;
+      hy = by;
+      hz = bz;
+    } else if (hw > 0) {
       // Targets are in the body's frame. The view pitches about the eye, so looking down brings a planted hand up the screen.
       const p = clamp(s.pitch, -0.7, 0.7) * 0.6;
       const c = Math.cos(p);
@@ -886,9 +980,16 @@ export class MoveAnim {
 
     // Bring the right hand up only once the carried item has dipped out of the way.
     const r = this.pullHand;
-    const pullWeight = Math.max(this.pullW, this.climbW) * smoothstep(0.08, 0.24, -this.gy.x);
+    const pullWeight = Math.max(this.pullW, this.climbW, this.rollW) * smoothstep(0.08, 0.24, -this.gy.x);
     r.weight = fade(r.weight, this.swapT > 0 ? 0 : pullWeight, 30, dt);
-    if (r.weight > 0) {
+    if (r.weight > 0 && this.rollW > 0.02) {
+      r.x = -bx + 0.02;
+      r.y = by - 0.015;
+      r.z = bz + 0.02;
+      r.pitch = hpitch;
+      r.yaw = -hyaw;
+      r.curl = curl;
+    } else if (r.weight > 0) {
       const pitch = clamp(s.pitch, -0.7, 0.7) * 0.6;
       const y = -0.038 - 0.145 * high;
       const z = -0.4 + 0.09 * recoverR;
@@ -900,6 +1001,12 @@ export class MoveAnim {
       r.curl = this.pipeGrip * 0.9 * (1 - recoverR);
     }
     this.handCurl = fade(this.handCurl, curl, 32, dt);
+    // Straight on to a hold from the gun, and off it with the hand still where it was: the weight does the travelling.
+    const onHold = ANIM.holds && placed && this.holds !== null && hw > 0;
+    this.holdW = this.handW < 0.02 && r.weight < 0.02 ? (onHold ? 1 : 0) : hw === 0 ? this.holdW : fade(this.holdW, onHold ? 1 : 0, 30, dt);
+    const footed = ANIM.holds && this.holds !== null && s.alive
+      && (s.wallRunning || !!s.climbing || !!s.clinging || hanging || piping || s.mantling || !!s.perching);
+    this.footW = fade(this.footW, footed ? 1 : 0, footed ? 14 : 20, dt);
 
     // --- Step.
     const { camOmega: co, camZeta: cz, gunOmega: go, gunZeta: gzeta, handOmega: ho, handZeta: hzeta } = ANIM;
@@ -970,11 +1077,21 @@ export class MoveAnim {
       this.legsMode = LEGS_SLIDE;
       this.legsW = Math.min(this.slideW, previous + dt * 12);
       this.legsPhase = this.bank;
+    } else if (this.rollW > 0.02) {
+      this.legsMode = LEGS_ROLL;
+      this.legsW = this.rollW;
+      this.legsPhase = rolling ? this.rollP : 1;
+    } else if (this.footW > 0.01) {
+      this.legsMode = LEGS_HOLDS;
+      this.legsW = this.footW;
+      this.legsPhase = 0;
     } else {
       this.legsMode = 0;
       this.legsW = 0;
     }
 
+    was.rolling = rolling;
+    was.perching = !!s.perching;
     was.hanging = hanging;
     was.piping = piping;
     was.grounded = s.grounded;
@@ -983,9 +1100,33 @@ export class MoveAnim {
     was.vaulting = s.vaulting;
   }
 
+  /**
+   * The head goes over with the body: once right round for a roll ahead or back, a lean and a nod for one off to the side. It is
+   * in step with the roll, and one cut short by a jump or a dash comes round the shorter way at once.
+   */
+  private turnHead(dt: number, rolling: boolean, p: number): void {
+    if (rolling) {
+      this.rollP = p;
+      const over = ANIM.tumble && Math.abs(this.rollAhead) >= 0.5;
+      const u = seg(p, 0.03, 0.9);
+      const way = this.rollAhead >= 0 ? -1 : 1;
+      const bump = Math.sin(Math.PI * clamp(p / 0.95));
+      // Fast over the top, where there is nothing to see, slower as the floor and then the way ahead come round.
+      this.tumble = over ? way * Math.PI * 2 * (0.35 * u + 0.65 * inOut(u)) : -0.42 * bump;
+      this.tumbleRoll = (over ? (this.rollAcross >= 0 ? -1 : 1) : -Math.sign(this.rollAcross) * 1.5) * ANIM.tumbleLean * bump;
+      return;
+    }
+    if (this.tumble === 0 && this.tumbleRoll === 0) return;
+    // Past half way over, on round to level. Before it, back.
+    if (this.tumble < -Math.PI) this.tumble += Math.PI * 2;
+    else if (this.tumble > Math.PI) this.tumble -= Math.PI * 2;
+    this.tumble = fade(this.tumble, 0, 20, dt);
+    this.tumbleRoll = fade(this.tumbleRoll, 0, 20, dt);
+  }
+
   /** True when nothing is playing and every output is at rest. */
   get idle(): boolean {
-    return this.pullHand.weight === 0 && this.camRoll === 0 && this.camX === 0 && this.camY === 0 && this.handW === 0 && this.legsW === 0 && this.swap === 0
+    return this.tumble === 0 && this.tumbleRoll === 0 && this.pullHand.weight === 0 && this.camRoll === 0 && this.camX === 0 && this.camY === 0 && this.handW === 0 && this.legsW === 0 && this.swap === 0
       && this.gunX === 0 && this.gunY === 0 && this.gunZ === 0 && this.gunPitch === 0 && this.gunYaw === 0 && this.gunRoll === 0;
   }
 
@@ -996,6 +1137,8 @@ export class MoveAnim {
     this.slideW = this.wallW = this.slamW = this.fallW = this.mantleW = this.vaultW = this.climbW = this.clingW = 0;
     this.hangW = this.peekW = this.shimmyW = this.shimmyPh = this.pipeW = this.pullW = this.pullPh = 0;
     this.bladeW = this.grabW = 0;
+    this.rollW = this.rollP = this.footW = this.holdW = this.tumble = this.tumbleRoll = 0;
+    this.was.rolling = this.was.perching = false;
     this.swapT = this.swap = 0;
     this.handSide = -1;
     this.mantleOut = this.vaultOut = -1;

@@ -3,6 +3,7 @@
  * their body's pose and turns damage into a `hurt` event for them. Also the path a chaser takes to a remote player.
  * Guest: takes the `hurt` the host sends.
  */
+import { isLow } from '../pose';
 import * as THREE from 'three';
 import type { PlayerDamage, PlayerSystem } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
@@ -179,7 +180,7 @@ export class Targeting implements WorldModule {
       }
       if (remote && pose) {
         adapter.player.position.copy(remote.char.root.position);
-        const eyeH = adapter.life.down || pose.move === 'downed' ? 0.4 : pose.move === 'slide' ? MOVE.eyeSlide : pose.move === 'crouch' ? MOVE.eyeCrouch : MOVE.eyeStand;
+        const eyeH = adapter.life.down || pose.move === 'downed' ? 0.4 : pose.move === 'slide' ? MOVE.eyeSlide : isLow(pose.move) ? MOVE.eyeCrouch : MOVE.eyeStand;
         adapter.player.eye.copy(remote.char.root.position).y += eyeH;
         adapter.player.velocity.fromArray(pose.velocity);
         adapter.player.forward.set(-Math.sin(pose.yaw), 0, -Math.cos(pose.yaw));

@@ -50,6 +50,13 @@ export interface KatanaIaidoView {
  * Snapshot of the rig's living motion, parkour `MoveAnim`, and `Offhand` state for this frame.
  * Populated into a single reused struct by `Rig` so `applyKatanaIaido` allocates nothing per frame.
  */
+/** A wrist a move has taken: in the view, with how far the fingers are closed. */
+export interface MoveHand {
+  readonly p: THREE.Vector3;
+  readonly q: THREE.Quaternion;
+  curl: number;
+}
+
 export interface KatanaMotion {
   dt: number;
   time: number;
@@ -79,6 +86,9 @@ export interface KatanaMotion {
   swapFree: number;
   swapW: number;
   move: MovePose | null;
+  /** Where the move wants each wrist, holds in the world already brought into the view. Without them, `move`'s own poses. */
+  moveL?: MoveHand;
+  moveR?: MoveHand;
   offhandW: number;
   readonly offhandPos: THREE.Vector3;
   readonly offhandQuat: THREE.Quaternion;
@@ -510,12 +520,17 @@ export function applyKatanaIaido(hands: ExecHands, v: KatanaIaidoView, motion?: 
         blendPoseInto(hands.R.pose, HANDS.hilt, HANDS.relaxed, easeOpen);
       }
       if (mv && ww > 0.001) {
-        _tp.set(-mv.handX, mv.handY, mv.handZ);
-        _tq.setFromEuler(_handEuler.set(mv.handPitch, -mv.handYaw, -mv.handRoll));
+        if (motion.moveR) {
+          _tp.copy(motion.moveR.p);
+          _tq.copy(motion.moveR.q);
+        } else {
+          _tp.set(-mv.handX, mv.handY, mv.handZ);
+          _tq.setFromEuler(_handEuler.set(mv.handPitch, -mv.handYaw, -mv.handRoll));
+        }
         _rp.lerp(_tp, ww);
         _rq.slerp(_tq, ww);
         lerpPoseInPlace(hands.R.pose, HANDS.open, mv.handOpen * ww);
-        lerpPoseInPlace(hands.R.pose, HANDS.foregrip, (mv.handCurl ?? 0) * ww);
+        lerpPoseInPlace(hands.R.pose, HANDS.foregrip, (motion.moveR?.curl ?? mv.handCurl ?? 0) * ww);
       }
       hands.R.position.copy(_rp);
       hands.R.quaternion.copy(_rq);
@@ -545,12 +560,17 @@ export function applyKatanaIaido(hands: ExecHands, v: KatanaIaidoView, motion?: 
         hands.L.trigger = 0;
       }
       if (mv && mw > 0.001) {
-        _tp.set(mv.handX, mv.handY, mv.handZ);
-        _tq.setFromEuler(_handEuler.set(mv.handPitch, mv.handYaw, mv.handRoll));
+        if (motion.moveL) {
+          _tp.copy(motion.moveL.p);
+          _tq.copy(motion.moveL.q);
+        } else {
+          _tp.set(mv.handX, mv.handY, mv.handZ);
+          _tq.setFromEuler(_handEuler.set(mv.handPitch, mv.handYaw, mv.handRoll));
+        }
         _lp.lerp(_tp, mw);
         _lq.slerp(_tq, mw);
         lerpPoseInPlace(hands.L.pose, HANDS.open, mv.handOpen * mw);
-        lerpPoseInPlace(hands.L.pose, HANDS.foregrip, (mv.handCurl ?? 0) * mw);
+        lerpPoseInPlace(hands.L.pose, HANDS.foregrip, (motion.moveL?.curl ?? mv.handCurl ?? 0) * mw);
       }
       hands.L.position.copy(_lp);
       hands.L.quaternion.copy(_lq);

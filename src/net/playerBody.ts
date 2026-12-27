@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { HumanoidAnimator } from '../characters/animation/HumanoidAnimator';
 import type { CharacterInstance } from '../core/contracts';
-import type { Pose } from './pose';
+import { isLow, type Pose } from './pose';
 import type { RemoteMotion } from './remoteMotion';
 
 export const PLAYER_BODY = 'bailiff';
@@ -26,7 +26,7 @@ export function animatePlayer(c: CharacterInstance, motion: RemoteMotion | undef
   const speed = Math.hypot(p.velocity[0], p.velocity[2]);
   const cos = Math.cos(c.root.rotation.y), sin = Math.sin(c.root.rotation.y);
   const anim = c.anim as HumanoidAnimator;
-  anim.setPosture(down ? 'downed' : p.move === 'revive' ? 'revive' : p.move === 'slide' || p.move === 'crouch' || p.move === 'mantle' ? 'crouch'
+  anim.setPosture(down ? 'downed' : p.move === 'revive' ? 'revive' : p.move === 'slide' || isLow(p.move) || p.move === 'mantle' ? 'crouch'
     : p.move === 'wallrun' ? 'leanLeft' : p.move === 'wallrunR' ? 'leanRight' : 'stand');
   anim.setLocomotion({ speed, moveX: speed > 0.1 ? (p.velocity[0] * cos - p.velocity[2] * sin) / speed : 0,
     moveZ: speed > 0.1 ? (p.velocity[0] * sin + p.velocity[2] * cos) / speed : 0,

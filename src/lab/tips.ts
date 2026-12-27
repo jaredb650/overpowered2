@@ -62,7 +62,8 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   // Movement
   'Move animations': 'Body animation for dashes, slides, vaults and wall runs.',
   'Camera roll and settle on moves': 'The camera tilt and settle during those moves.',
-  'Legs in a slide and a vault': 'Shows your own legs in first person during a slide or vault.',
+  'Head goes right over in a landing roll': 'Turns the view all the way round in a roll. Off, it only dips and nods.',
+  'Your own legs on moves': 'Shows your own legs in first person: slides, vaults, rolls, and your boots on the wall when you look down.',
   'Vault cover without a key, from a run': 'Running into low cover vaults over it on its own, with no key press.',
   'Parkour strip: stand me at the start': 'Range only: moves you to the start of the parkour course.',
   // Time

@@ -144,8 +144,9 @@ export class RemoteMotion {
     const r = this.right, l = this.left;
     const climb = p.move === 'hang' || p.move === 'pipe' || p.move === 'mantle';
     const busy = down || p.move === 'revive';
-    if (r.held) r.held.root.visible = !busy && !climb;
-    if (l.held) l.held.root.visible = !busy && !climb;
+    const roll = p.move === 'roll';
+    if (r.held) r.held.root.visible = !busy && !climb && !roll;
+    if (l.held) l.held.root.visible = !busy && !climb && !roll;
     if (busy) { this.reset(); return; }
     this.legs.pose(body, p, dt);
     if (!this.id) return;
@@ -175,7 +176,12 @@ export class RemoteMotion {
     r.shoulder.copy(r.arm.a.position).applyQuaternion(chestQ).add(chest);
     l.shoulder.copy(l.arm.a.position).applyQuaternion(chestQ).add(chest);
     const pitch = clamp(p.pitch, -Math.PI / 2, Math.PI / 2);
-    if (climb) {
+    if (this.legs.rolling > 0.3) {
+      // Arms round the knees, turning with the chest.
+      l.target.set(0.13, -0.16, 0.34).applyQuaternion(chestQ).add(chest);
+      r.target.set(-0.13, -0.1, 0.36).applyQuaternion(chestQ).add(chest);
+      bore.identity();
+    } else if (climb) {
       const y = p.move === 'mantle' ? 0.1 : p.move === 'pipe' ? 0.41 : 0.72;
       l.target.set(0.23, y, 0.32).add(chest);
       r.target.set(-0.23, y, 0.32).add(chest);

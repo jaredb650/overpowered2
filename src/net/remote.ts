@@ -14,7 +14,7 @@ import { FRIEND_TORCH, Watcher, type Doing, type Gesture, type GestureDetails, t
 import { PLAYER_BODY, animatePlayer, playerSkin } from './playerBody';
 import { RemoteMotion } from './remoteMotion';
 import type { LobbyPlayer } from './lobby';
-import { DOING, PoseBuffer, type Pose } from './pose';
+import { DOING, isLow, PoseBuffer, type Pose } from './pose';
 
 export const COLORS = [0x39e0ff, 0xffb33d, 0xc69bff, 0x79f1ad];
 type Stance = 'rifle' | 'pistol' | 'shoulder' | 'heavy' | 'blades';
@@ -253,13 +253,13 @@ export class RemotePlayer implements Shooter {
     } else this.fallingSpeed = 0;
     animatePlayer(c, this.motion, p, dt, down);
     // Above the head and clear of the HUD's own markers, which sit at chest height on what they mark.
-    if (!this.inVehicle) this.tag.copy(c.root.position).y += down ? 1.0 : p.move === 'crouch' || p.move === 'slide' ? 2.0 : 2.6;
+    if (!this.inVehicle) this.tag.copy(c.root.position).y += down ? 1.0 : isLow(p.move) || p.move === 'slide' ? 2.0 : 2.6;
     if (p.move === 'jet') this.jet(dt);
     // Their eye and aim now, for whatever of theirs follows the aim (a beam, a stream, a laser).
     const cp = Math.cos(p.pitch);
     this.forward.set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
     this.eye.copy(c.root.position);
-    this.eye.y += down ? 0.4 : p.move === 'slide' ? MOVE.eyeSlide : p.move === 'crouch' ? MOVE.eyeCrouch : MOVE.eyeStand;
+    this.eye.y += down ? 0.4 : p.move === 'slide' ? MOVE.eyeSlide : isLow(p.move) ? MOVE.eyeCrouch : MOVE.eyeStand;
     this.velocity.fromArray(p.velocity);
     const flags = p.flags ?? 0, d = this.doing;
     d.stim = (flags & DOING.stim) !== 0;

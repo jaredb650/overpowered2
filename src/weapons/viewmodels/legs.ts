@@ -8,9 +8,10 @@
  * builds each kick's frame, asks `KICK_DEFS[move].anim` for both legs and the gun's dip, and places the meshes.
  */
 import * as THREE from 'three';
-import type { MovePose } from '../../core/contracts';
+import type { BodyHolds, LimbHold, MovePose } from '../../core/contracts';
 import type { KickMove } from '../../core/gameplay';
-import { clamp } from '../../core/math';
+import { clamp, lerp, smoothstep } from '../../core/math';
+import type { BodyView } from './bodyView';
 import { KICK_DEFS } from './kicks';
 import { SHIN, THIGH, along, hipOf, kneeOf } from './kicks/solve';
 import type { KickFrame, KickOut, LegPose } from './kicks/types';
@@ -24,6 +25,8 @@ const STOW = 0.7;
 /** How many times its own length the thigh is drawn for an execution's knee (`poseExecKnee`). */
 const EXEC_THIGH = 1.35;
 const LEGS_SLIDE = 1;
+const LEGS_HOLDS = 3;
+const LEGS_ROLL = 4;
 const HALF_HEIGHT = Math.tan(29 * Math.PI / 180);
 
 const _z = new THREE.Vector3();
@@ -202,6 +205,14 @@ export const LEG_POSES = {
     from: [0.62, -0.52, 0.3], mid: [0.5, -0.27, -0.7], to: [0.14, -0.74, -0.58],
     /** The second foot follows this far behind, and this far to the side. */
     lag: 0.16, spread: 0.13,
+  },
+  /**
+   * A landing roll, in the view and not the body: the head goes over with the knees, so they stay in front of it. Tucked they
+   * fill the bottom of the picture, shins crossed low. They come up from under it and go down again to the floor.
+   */
+  roll: {
+    hip: [0.13, -0.47, 0.0],
+    away: [0.16, -1.05, -0.2], tuck: [0.14, -0.41, -0.6], land: [0.17, -0.98, -0.46],
   },
 };
 
@@ -423,7 +434,7 @@ export class Legs {
     return this.dip;
   }
 
-  update(pose: MovePose | null, pitch: number, dt: number): void {
+  update(pose: MovePose | null, pitch: number, dt: number, view?: BodyView): void {
     if (this.execOverride) {
       this.root.visible = true;
       return;
@@ -448,6 +459,15 @@ export class Legs {
     setLegVisible(this.legs[0]!, true);
     setLegVisible(this.legs[1]!, true);
     this.time += dt;
+    if (pose.legsMode === LEGS_HOLDS) {
+      if (pose.holds && view) this.onHolds(pose.holds, w, view);
+      else this.root.visible = false;
+      return;
+    }
+    if (pose.legsMode === LEGS_ROLL) {
+      this.roll(pose.legsPhase, w);
+      return;
+    }
     // Legs belong to the body, so they turn against the look. They rise from below the view rather than fading in.
     this.root.rotation.x = -clamp(pitch, -1.2, 1.2);
     const stow = (1 - w) * (1 - w) * STOW;
@@ -483,6 +503,55 @@ export class Legs {
       // Toes lead the swing and drop for the landing.
       _toe.set(-0.35, 0.35 - 0.9 * t, -0.85);
       this.place(this.legs[i]!, _h, _a, _pole.set(0.5, 1, -0.1), _toe);
+    }
+  }
+
+  /**
+   * Boots on the wall, the pole or the post they are really on, and the knees bent to them from the hips. Level eyes see none
+   * of it. Looking down does.
+   */
+  private onHolds(holds: BodyHolds, w: number, view: BodyView): void {
+    this.root.rotation.set(0, 0, 0);
+    this.root.position.set(0, -(1 - w) * (1 - w) * STOW, 0);
+    for (let i = 0; i < 2; i++) {
+      const foot = i === 0 ? holds.footL : holds.footR;
+      const leg = this.legs[i]!;
+      setLegVisible(leg, foot.on);
+      if (!foot.on) continue;
+      this.onHold(leg, foot, holds, i === 0 ? -1 : 1, view);
+    }
+  }
+
+  private onHold(leg: Leg, foot: LimbHold, holds: BodyHolds, side: number, view: BodyView): void {
+    view.point(_ep.copy(holds.hip).addScaledVector(holds.side, side * 0.17), _h);
+    view.point(foot.p, _a);
+    view.dir(foot.back, _up);
+    view.dir(foot.along, _toe);
+    // The tread is on the surface: the ankle is a boot's height off it and behind the ball of the foot.
+    _a.addScaledVector(_up, 0.112).addScaledVector(_toe, -0.05);
+    // Knees out from the wall and up, and a little apart.
+    view.dir(_ep.copy(foot.back).multiplyScalar(0.7).addScaledVector(holds.side, side * 0.45).setY(foot.back.y * 0.4 + 0.8), _pole);
+    _es.copy(_up);
+    this.place(leg, _h, _a, _pole, _toe, _es);
+  }
+
+  /** Over the shoulder: knees up to the chest while the head is going round, and out from under it to stand on. */
+  private roll(p: number, w: number): void {
+    const P = LEG_POSES.roll;
+    this.root.rotation.set(0, 0, 0);
+    this.root.position.set(0, -(1 - w) * (1 - w) * STOW, 0);
+    for (let i = 0; i < 2; i++) {
+      const s = i === 0 ? -1 : 1;
+      // One leg a touch behind the other, so they read as two.
+      const u = clamp(p - i * 0.05);
+      const into = smoothstep(0.08, 0.36, u);
+      const out = smoothstep(0.66, 0.96, u);
+      const at = (k: number) => lerp(lerp(P.away[k]!, P.tuck[k]!, into), P.land[k]!, out);
+      _h.set(s * P.hip[0]!, P.hip[1]!, P.hip[2]!);
+      _a.set(s * at(0), at(1), at(2) - i * 0.05 * (1 - out));
+      _pole.set(s * 0.35, 1, -0.5);
+      _toe.set(s * 0.12, -0.15 - 0.45 * into * (1 - out), -1);
+      this.place(this.legs[i]!, _h, _a, _pole, _toe);
     }
   }
 

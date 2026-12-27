@@ -7,10 +7,13 @@ export const POSE_MS = 1000 / POSE_HZ;
 export const INTERPOLATION_MS = 100;
 /**
  * `wallrun` is a wall on the left, `wallrunR` on the right. `downed` is co-op's crawl, `revive` kneeling over a friend. `jet` is
- * airborne with Jump Jet burning. `hang` is on a ledge by the hands, `peek` popped up over it, `pipe` on a pipe or column. New moves go on the end, so the old ones keep their numbers.
+ * airborne with Jump Jet burning. `hang` is on a ledge by the hands, `peek` popped up over it, `pipe` on a pipe or column. `roll` is over the shoulder out of
+ * a landing, `perch` crouched on the end of a post. New moves go on the end, so the old ones keep their numbers.
  */
-export const MOVES = ['walk', 'sprint', 'crouch', 'slide', 'airborne', 'wallrun', 'downed', 'mantle', 'wallrunR', 'revive', 'jet', 'hang', 'peek', 'pipe'] as const;
+export const MOVES = ['walk', 'sprint', 'crouch', 'slide', 'airborne', 'wallrun', 'downed', 'mantle', 'wallrunR', 'revive', 'jet', 'hang', 'peek', 'pipe', 'roll', 'perch'] as const;
 export type Move = typeof MOVES[number];
+/** Down on the haunches, feet on something: crouched, over the shoulder, or on the end of a post. */
+export const isLow = (move: Move): boolean => move === 'crouch' || move === 'roll' || move === 'perch';
 export interface Pose {
   seq: number;
   position: [number, number, number];
@@ -168,7 +171,7 @@ export class PoseBuffer {
     const last = this.frames.at(-1);
     if (last && now - last.at > STALL_MS) {
       const move = last.pose.move;
-      const resting = move === 'downed' || move === 'crouch' || move === 'hang' || move === 'pipe';
+      const resting = move === 'downed' || move === 'crouch' || move === 'hang' || move === 'pipe' || move === 'perch';
       return this.stopped ??= { ...last.pose, velocity: [0, 0, 0], move: resting ? move : 'walk', flags: 0 };
     }
     const target = now - INTERPOLATION_MS;

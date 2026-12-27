@@ -121,6 +121,8 @@ export class MovementFeedback {
         } else if (e.ledge) {
           const pitch = e.ledge === 'up' ? 1.06 : e.ledge === 'side' ? 1 : 0.94;
           audio.play('parkour_ledge_leap', { volume: FEEDBACK.jumpVolume, pitch, pitchJitter: 0.05 });
+        } else if (e.perch) {
+          audio.play('parkour_ledge_leap', { volume: FEEDBACK.jumpVolume, pitch: 1.02, pitchJitter: 0.05 });
         } else if (e.pipe) {
           audio.play('parkour_pipe_kickoff', { volume: FEEDBACK.jumpVolume, pitchJitter: 0.05 });
         } else if (e.wall) {
@@ -136,15 +138,16 @@ export class MovementFeedback {
       events.on('player:landed', e => {
         // A slam has already sounded its own impact on this tick.
         if (e.slam) return;
-        const k = clamp(e.impact / FEEDBACK.landLoudAt, 0.2, 1);
-        audio.play(e.impact > FEEDBACK.hardLanding ? 'land_hard' : 'player_land', {
+        const k = clamp(e.impact / FEEDBACK.landLoudAt, 0.2, 1) * (e.roll ? 0.45 : 1);
+        // Rolled out of, there is no thud: the shoulder takes it, and the roll has sounds of its own.
+        audio.play(e.impact > FEEDBACK.hardLanding && !e.roll ? 'land_hard' : 'player_land', {
           volume: FEEDBACK.landVolume * k, pitch: 1.08 - 0.25 * k, pitchJitter: 0.05,
         });
         if (e.impact > FEEDBACK.landDust) {
           fx.dust(p.position, UP, 0.5 + k);
           scatterLanding(this.ctx, p.position, e.impact);
         }
-        if (e.impact > FEEDBACK.hardLanding) this.body('gear_rustle', { volume: FEEDBACK.bodyVolume * k, pitch: 0.9, pitchJitter: 0.1 });
+        if (e.impact > FEEDBACK.hardLanding && !e.roll) this.body('gear_rustle', { volume: FEEDBACK.bodyVolume * k, pitch: 0.9, pitchJitter: 0.1 });
       }),
       events.on('player:dashed', e => {
         audio.play('dash');
@@ -206,6 +209,31 @@ export class MovementFeedback {
         // The vault is a move of its own with its own switch, so its sound stays when the body layer is off.
         audio.play('vault_over', { volume: FEEDBACK.bodyVolume, pitchJitter: 0.05 });
         this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.92, pitchJitter: 0.08, delay: Math.min(0.07, e.seconds * 0.28) });
+      }),
+      events.on('player:roll', e => {
+        // Gloves down, the kit over the shoulder, and the boots under him again.
+        const v = FEEDBACK.bodyVolume;
+        const k = clamp(e.impact / 22, 0.45, 1);
+        audio.play('gear_rustle', { volume: v * (0.7 + 0.3 * k), pitch: 0.86, pitchJitter: 0.06 });
+        this.body('hand_plant', { volume: v * k, pitch: 0.9, pitchJitter: 0.08, delay: 0.02 });
+        this.body('hand_plant', { volume: v * 0.7 * k, pitch: 0.74, pitchJitter: 0.08, delay: e.seconds * 0.34 });
+        this.body('boot_scuff', { volume: v, pitch: 0.94, pitchJitter: 0.08, delay: e.seconds * 0.82 });
+        render.post.radialBlur(0.16 + 0.14 * k, e.seconds * 0.8);
+        fx.dust(p.position, UP, 0.7 + k);
+        scatterLanding(this.ctx, p.position, Math.min(e.impact, 14));
+      }),
+      events.on('player:lip', e => {
+        // Swinging out round something overhead by the hands: a glove shifts on the edge of it.
+        if (e.wall && e.out > 0.12) this.body('parkour_ledge_shimmy', { volume: FEEDBACK.bodyVolume, pitch: 1.08, pitchJitter: 0.06 });
+      }),
+      events.on('player:perch', e => {
+        if (e.active) {
+          audio.play('player_land', { volume: 0.35, pitch: 1.2, pitchJitter: 0.05 });
+          this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.7, pitch: 1.12, pitchJitter: 0.06, delay: 0.05 });
+        }
+      }),
+      events.on('player:wallcorner', () => {
+        audio.play('boot_scuff_synth', { volume: FEEDBACK.bodyVolume, pitch: 1.05, pitchJitter: 0.08 });
       }),
       events.on('player:slamstart', () => {
         // Air assassination plays its own dive tip-in (`parkour_drop_dive`) instead of the ground-slam start whoosh.

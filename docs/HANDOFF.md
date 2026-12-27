@@ -17,6 +17,12 @@ Update this file when the state below changes.
   for triangles and lights, so new dressing must first save some. On other maps the Heavy Missile's damage name (`wireBomb`) is on no list in
   `destructionMaterials.ts`, so it counts as a small gun against their walls; that was so before and is not fixed.
 
+- **Parkour overhaul (branch `parkour-flow`, 2026-12-26): NOT pushed, not yet played by the owner.** Climbs start only on real walls,
+  heads go round lips, wall runs dodge trim and cross doorways and corners, a tap of the slide key on landing rolls, posts are
+  climbed over and perched on, hands and boots stay on the real wall. `docs/notes/player.md`, "The parkour overhaul". Every number
+  is a first guess from bots. Not in it, by the owner's order: mag boots and the other movement implants, which are to be things
+  you feel and not stat boosts (a job of its own). The roll, the perch and the corner use the game's own sounds, re-pitched.
+
 - **Quiver mods 2 (branch `feat/quiver-mods-2`, 2026-12-22): on `dev` and live, not yet played by the owner.** Seventeen new mods, an
   ending of its own for every warhead on a right click, the SAM as the jumbo of each. `docs/notes/weapons.md`, "The Quiver's second
   batch". Nobody has played it: every number is a first guess. All its sounds are the game's own, re-pitched.

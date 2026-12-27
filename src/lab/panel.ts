@@ -29,9 +29,10 @@ import { LabTip, TIP_CSS } from './tip';
 import { CHIP_FIT_TIP, COMBO_TIP, FIT_TIP, IMPLANT_FIT_TIP, MK_TIP, PHYSICAL_TIP, SPEED_TIP, callInTip, chipTip, vehicleTip, enemyTip, fixedTip, implantTip, missionBeatTip, modTip, perkTip, weaponTip } from './tips';
 
 /** Body animation for moves, its camera part, first-person legs, and vaulting cover with no key. */
-export type MoveSwitch = 'anim' | 'camera' | 'legs' | 'autoVault';
+export type MoveSwitch = 'anim' | 'camera' | 'tumble' | 'legs' | 'autoVault';
 const MOVE_SWITCHES: readonly (readonly [MoveSwitch, string])[] = [
-  ['anim', 'Move animations'], ['camera', 'Camera roll and settle on moves'], ['legs', 'Legs in a slide and a vault'], ['autoVault', 'Vault cover without a key, from a run'],
+  ['anim', 'Move animations'], ['camera', 'Camera roll and settle on moves'], ['tumble', 'Head goes right over in a landing roll'],
+  ['legs', 'Your own legs on moves'], ['autoVault', 'Vault cover without a key, from a run'],
 ];
 
 const VEHICLE_ORDER: readonly VehicleKind[] = ['humvee', 'truck', 'tank', 'chopper'];

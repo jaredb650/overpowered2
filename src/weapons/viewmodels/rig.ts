@@ -34,7 +34,8 @@ import { claymoreFlipCues } from '../melee/claymoreFlip';
 import { Legs } from './legs';
 import { Offhand, leftGunAway } from './offhand';
 import { ExecHands } from './execution';
-import { applyKatanaIaido, resetKatanaIaido, type KatanaIaidoView, type KatanaMotion } from './katanaIaido';
+import { applyKatanaIaido, resetKatanaIaido, type KatanaIaidoView, type KatanaMotion, type MoveHand } from './katanaIaido';
+import { BodyView } from './bodyView';
 import { restScreens } from './rest';
 import { HANDS } from './poses';
 import { Spring, Spring3 } from './spring';
@@ -326,6 +327,10 @@ export class Rig implements ViewmodelRig {
   private gunSide = 1;
   private readonly swapHand = new HandCtl();
   private readonly wallHand = new HandCtl();
+  /** The body's holds in the world, as the arms' camera sees them, and the wrists a move wants this frame. */
+  private readonly bodyView = new BodyView();
+  private readonly onL: MoveHand = { p: new THREE.Vector3(), q: new THREE.Quaternion(), curl: 0 };
+  private readonly onR: MoveHand = { p: new THREE.Vector3(), q: new THREE.Quaternion(), curl: 0 };
   private legs!: Legs;
   /** Each gun's rotation as composed this frame, which `settleMuzzle` needs to take a move back out of it. */
   private readonly gunRot = new THREE.Vector3();
@@ -1236,6 +1241,7 @@ export class Rig implements ViewmodelRig {
     a.dt = dt;
     a.time += dt;
     this.sampleMotion(dt);
+    this.placeMoveHands();
     this.stepTimers(dt);
     this.stepSprings(dt);
     // Akimbo has no reload clip: the hands stay on the grips and both guns drop off the screen and come back (`akDrop`).
@@ -1336,7 +1342,7 @@ export class Rig implements ViewmodelRig {
       this.execHands.solve(flurryDt !== undefined ? this.flurryClock : this.ctx.time.playerElapsed);
     }
     if (akReload >= 0) a.reload = akReload;
-    this.legs.update((this.gun.visible || this.execHands?.iaidoActive) ? this.move : null, this.ctx.player.pitch, playerDt);
+    this.legs.update((this.gun.visible || this.execHands?.iaidoActive) ? this.move : null, this.ctx.player.pitch, playerDt, this.bodyView);
     this.updateLooks(dt);
     this.updateBlood(dt);
     if (this.response) {
@@ -1393,6 +1399,8 @@ export class Rig implements ViewmodelRig {
     m.swapFree = this.swapFree;
     m.swapW = this.swapW;
     m.move = this.move;
+    m.moveL = this.onL;
+    m.moveR = this.onR;
     m.offhandW = off.leftWeight;
     if (off.leftWeight > 0.001) {
       off.hand.matrixWorld.decompose(m.offhandPos, m.offhandQuat, _s);
@@ -1519,6 +1527,45 @@ export class Rig implements ViewmodelRig {
     }
     this.lastYaw = yaw;
     this.lastPitch = pitch;
+  }
+
+  /**
+   * Where the move under way wants each wrist, in the view. On a wall, a lip or a pole that is the real place in the world the
+   * hand is on (`bodyView.ts`), so looking about leaves the hand where it is. Everything else is a pose on the screen.
+   */
+  private placeMoveHands(): void {
+    const mv = this.move;
+    if (!mv) return;
+    const holds = mv.holds;
+    this.bodyView.frame(this.ctx, mv.tumble ?? 0, mv.tumbleRoll ?? 0);
+    const { onL: l, onR: r } = this;
+    const right = mv.handSide > 0;
+    l.p.set(mv.handX, mv.handY, mv.handZ);
+    l.q.setFromEuler(_eu.set(mv.handPitch, mv.handYaw, mv.handRoll));
+    l.curl = r.curl = mv.handCurl ?? 0;
+    const pull = right ? undefined : mv.pullHand;
+    if (pull) {
+      r.p.set(pull.x, pull.y, pull.z);
+      r.q.setFromEuler(_eu.set(pull.pitch, pull.yaw, 0));
+      r.curl = pull.curl;
+    } else {
+      r.p.set(-mv.handX, mv.handY, mv.handZ);
+      r.q.setFromEuler(_eu.set(mv.handPitch, -mv.handYaw, -mv.handRoll));
+    }
+    const w = holds ? mv.holdW ?? 0 : 0;
+    if (!holds || w <= 0) return;
+    if (holds.handL.on) {
+      this.bodyView.hand(holds.handL, -1, _p, _q);
+      l.p.lerp(_p, w);
+      l.q.slerp(_q, w);
+      l.curl += (holds.handL.curl - l.curl) * w;
+    }
+    if (holds.handR.on) {
+      this.bodyView.hand(holds.handR, 1, _p, _q);
+      r.p.lerp(_p, w);
+      r.q.slerp(_q, w);
+      r.curl += (holds.handR.curl - r.curl) * w;
+    }
   }
 
   private stepTimers(dt: number): void {
@@ -1902,18 +1949,11 @@ export class Rig implements ViewmodelRig {
       const pull = mv?.handSide === -1 ? mv.pullHand : undefined;
       const ww = (mv && mv.handSide > 0 ? mv.handW : pull?.weight ?? 0) * this.swapFree;
       if (mv && ww > 0.001) {
-        if (pull) {
-          _p.set(pull.x, pull.y, pull.z);
-          _q.setFromEuler(_eu.set(pull.pitch, pull.yaw, 0));
-        } else {
-          _p.set(-mv.handX, mv.handY, mv.handZ);
-          _q.setFromEuler(_eu.set(mv.handPitch, -mv.handYaw, -mv.handRoll));
-        }
-        _a.lerp(_p, ww);
-        _qa.slerp(_q, ww);
+        _a.lerp(this.onR.p, ww);
+        _qa.slerp(this.onR.q, ww);
         const out = this.wallHand.pose;
         const open = (pull ? 1 : mv.handOpen) * ww;
-        const curl = pull?.curl ?? mv.handCurl ?? 0;
+        const curl = this.onR.curl;
         for (let i = 0; i < out.length; i++) {
           const finger = HANDS.open[i]! + (HANDS.foregrip[i]! - HANDS.open[i]!) * curl;
           out[i] = hand.pose[i]! + (finger - hand.pose[i]!) * open;
@@ -1983,14 +2023,12 @@ export class Rig implements ViewmodelRig {
         leftOk = true;
         heldL = 0;
       }
-      _p.set(mv.handX, mv.handY, mv.handZ);
-      _q.setFromEuler(_eu.set(mv.handPitch, mv.handYaw, mv.handRoll));
-      _b.lerp(_p, mw);
-      _qb.slerp(_q, mw);
+      _b.lerp(this.onL.p, mw);
+      _qb.slerp(this.onL.q, mw);
       const open = mv.handOpen * mw;
       const out = this.moveHand.pose;
       for (let i = 0; i < out.length; i++) {
-        const finger = HANDS.open[i]! + (HANDS.foregrip[i]! - HANDS.open[i]!) * (mv.handCurl ?? 0);
+        const finger = HANDS.open[i]! + (HANDS.foregrip[i]! - HANDS.open[i]!) * this.onL.curl;
         out[i] = hand.pose[i]! + (finger - hand.pose[i]!) * open;
       }
       this.moveHand.fingerRate = 22;

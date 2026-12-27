@@ -243,9 +243,10 @@ describe('wall run, the cable gallery', () => {
     return across(gap);
   }
 
-  it('is crossed by a wall run alone only from the very lip', () => {
+  it('is crossed by a wall run alone only from close to the lip', () => {
     for (const turn of [0.22, 0.3, 0.4]) expect(run(0.5, turn, null)).toBe(true);
-    expect(run(4, 0.3, null)).toBe(false);
+    // A run that comes in with its shins at the far deck steps up over the edge of it, so a few metres early is forgiven.
+    for (const turn of [0.22, 0.3, 0.4]) expect(run(7, turn, null)).toBe(false);
   });
 
   it('is crossed by leaving the wall with a jump and jumping again, from anywhere in the last 8 m', () => {

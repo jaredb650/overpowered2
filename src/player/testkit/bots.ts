@@ -845,6 +845,8 @@ export const edgeBot: Bot = function* (b) {
   yield* tap(b, 'jump');
   yield* waitUntil(b, () => p.wallRunning, 1.5);
   look(b, -0.3);
+  // The strafe key held into the wall takes the run round the corner. W alone, looking straight at the next wall, goes up it.
+  b.input.simulate(p.wallSide > 0 ? 'right' : 'left', true);
   b.metric('corner_wr_started', p.wallRunning);
   const inSpeed = p.speed;
   yield* waitUntil(b, () => p.position.z < -79 || !p.wallRunning, 3);
@@ -852,11 +854,14 @@ export const edgeBot: Bot = function* (b) {
   b.metric('corner_wr_in', round(inSpeed));
   b.metric('corner_wr_after', round(p.speed));
   b.metric('corner_wr_state', p.state);
+  b.input.simulate('left', false);
+  b.input.simulate('right', false);
   releaseAll(b);
 
   // Round column: run around the curve.
   const rx = LANES.round;
-  yield* place(b, rx + 14.5, 0.1, -40, 0);
+  // Met at 45 degrees: a run. Any squarer and it is a climb.
+  yield* place(b, rx + 18, 0.1, -45, 0);
   b.input.simulate('forward', true);
   yield* wait(b, 0.2);
   look(b, 0.25);

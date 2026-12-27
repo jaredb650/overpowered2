@@ -91,7 +91,9 @@ export class CameraRigSystem implements CameraRig {
   init(): void {
     const { events } = this.ctx;
     this.unsub.push(
-      events.on('player:landed', e => { if (!e.slam) this.onLanded(e.impact); }),
+      // Rolled out of, a landing has no thud in it: the roll takes it, and only the start of it is felt.
+      events.on('player:landed', e => { if (!e.slam) this.onLanded(e.roll ? Math.min(e.impact, 9) * 0.5 : e.impact); }),
+      events.on('player:roll', e => this.movePunch(VIEW.rollPunch * clamp(e.impact / 18, 0.6, 1.3), e.seconds)),
       events.on('player:slam', e => {
         const k = clamp(e.impact / FEEDBACK.slamFullAt, 0.3, 1);
         this.addTrauma((0.24 + 0.22 * k) * this.movementMotion);
@@ -296,7 +298,9 @@ export class CameraRigSystem implements CameraRig {
     }
     this.roll = settle(damp(this.roll, rollTarget, VIEW.rollRate, dt), rollTarget);
     // Feet go to the wall and the head tips away from it, so the wall rolls under the player, as in Titanfall.
-    const wallTarget = player.wallSide * VIEW.wallRoll * DEG;
+    // It starts on the way to the wall, so the run is felt coming.
+    const soon = typeof player.wallSoon === 'number' ? player.wallSoon * VIEW.wallSoonRoll : 0;
+    const wallTarget = (player.wallSide || soon) * VIEW.wallRoll * DEG;
     this.wallRoll = settle(damp(this.wallRoll, wallTarget, VIEW.wallRollRate, dt), wallTarget);
 
     const onFoot = player.grounded && !player.sliding;
@@ -322,17 +326,26 @@ export class CameraRigSystem implements CameraRig {
       // The body layer: roll and small offsets only. It has no pitch or yaw to give, so the crosshair stays on the shot.
       const pose = player.moveAnim;
       let bodyRoll = 0;
+      let tumble = 0;
+      let tumbleRoll = 0;
       // Sandboxes stand a proxy in for the player, and a proxy answers every read with another proxy.
       if (pose && typeof pose.camRoll === 'number') {
         cam.position.x += cosY * pose.camX * motion;
         cam.position.z -= sinY * pose.camX * motion;
         cam.position.y += pose.camY * motion;
         bodyRoll = pose.camRoll;
+        // A landing roll. Right over is right over: it cannot be done by halves, so turned down low it is only the nod of it.
+        if (typeof pose.tumble === 'number' && (pose.tumble !== 0 || pose.tumbleRoll !== 0)) {
+          if (motion >= 0.5) {
+            tumble = pose.tumble;
+            tumbleRoll = pose.tumbleRoll ?? 0;
+          } else tumble = -0.3 * motion * Math.sin(Math.min(Math.PI, Math.abs(pose.tumble) / 2));
+        }
       }
       cam.rotation.set(
-        player.pitch + this.kickP.x + this.turnP + this.shakeP,
+        player.pitch + this.kickP.x + this.turnP + this.shakeP + tumble,
         yaw + this.kickY.x + this.turnY + this.shakeY,
-        this.roll * (player.alive ? motion : 1) + (this.wallRoll + bodyRoll) * motion + this.kickR.x + this.shakeR,
+        this.roll * (player.alive ? motion : 1) + (this.wallRoll + bodyRoll) * motion + this.kickR.x + this.shakeR + tumbleRoll,
       );
     }
     if (Math.abs(this.fov - cam.fov) > 0.01) {

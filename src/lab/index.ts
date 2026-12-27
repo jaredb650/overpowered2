@@ -352,7 +352,7 @@ export class Lab {
       if (on !== undefined) ANIM.camera = on ? 1 : 0;
       return ANIM.camera > 0;
     }
-    const field = key === 'anim' ? 'enabled' : 'legs';
+    const field = key === 'anim' ? 'enabled' : key === 'tumble' ? 'tumble' : 'legs';
     if (on !== undefined) ANIM[field] = on;
     return ANIM[field];
   }

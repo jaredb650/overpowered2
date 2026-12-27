@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { MoveBody } from '../characters/animation/moveClip';
 import { HumanoidBone as H } from '../characters/rig';
 import type { KickMove } from '../core/gameplay';
+import { MOVE } from '../player/tuning';
 import { KICK_RULES, timesOf } from '../weapons/melee/kickData';
 import type { Pose } from './pose';
 
@@ -16,6 +17,9 @@ export class RemoteLegs {
   private air = 0;
   private strike: KickMove = 'kick';
   private clock = Infinity;
+  /** Seconds into a landing roll, and how much of the body is in it. */
+  private rollT = 0;
+  private tuck = 0;
 
   kick(move: string): void {
     if (!Object.hasOwn(KICK_RULES.corpse.throws, move)) return;
@@ -25,7 +29,12 @@ export class RemoteLegs {
 
   reset(): void {
     this.clock = Infinity;
-    this.slide = this.air = 0;
+    this.slide = this.air = this.tuck = this.rollT = 0;
+  }
+
+  /** How far the body is curled up in a roll, 0..1: the arms fold in with it. */
+  get rolling(): number {
+    return this.tuck;
   }
 
   pose(body: MoveBody, p: Pose, dt: number): void {
@@ -43,6 +52,12 @@ export class RemoteLegs {
     const kick = smoothstep(t, 0, impact * 0.65) * (1 - smoothstep(t, end * 0.64, end));
     const extension = smoothstep(t, impact * 0.48, impact) * (1 - smoothstep(t, end * 0.52, end * 0.86));
     const slide = Math.max(this.slide, k === 'slideTackle' ? kick : 0);
+    this.rollT = m === 'roll' ? this.rollT + dt : 0;
+    this.tuck = damp(this.tuck, m === 'roll' ? 1 : 0, m === 'roll' ? 26 : 16, dt);
+    if (this.tuck > 0.01) {
+      this.roll(body);
+      return;
+    }
     if (slide + this.air + kick < 0.001) return;
 
     const s = body.height / 1.85, bones = body.bones, hips = bones[H.hips]!;
@@ -57,6 +72,36 @@ export class RemoteLegs {
     bones[H.spine]!.quaternion.premultiply(q.setFromEuler(angles.set(lean, side * kick * 0.32, side * kick * -0.22)));
     bones[H.neck]!.quaternion.premultiply(q.setFromEuler(angles.set(-lean * 0.8, -side * kick * 0.25, 0)));
 
+    this.limbs(body, p, slide, kick, extension, climbing, wall, round, sweep, knee, back, side);
+  }
+
+  /** Over the shoulder: the hips go round low over the floor with the knees held in against the chest. */
+  private roll(body: MoveBody): void {
+    const s = body.height / 1.85, bones = body.bones, hips = bones[H.hips]!, w = this.tuck;
+    const u = Math.min(1, this.rollT / (MOVE.rollTime * 0.92));
+    const turn = this.rollT > 0 ? u * u * (3 - 2 * u) * Math.PI * 2 : 0;
+    hips.position.lerp(target.set(0, 0.42, 0).multiplyScalar(s), w);
+    // Forward is +Z, so over the head is +X round. A little off square: it goes over one shoulder.
+    hips.quaternion.slerp(q.setFromEuler(angles.set(turn + 0.35, 0.22 * Math.sin(turn / 2), 0.3 * Math.sin(turn / 2))), w);
+    bones[H.spine]!.quaternion.premultiply(q.setFromEuler(angles.set(0.75 * w, 0, 0)));
+    bones[H.neck]!.quaternion.premultiply(q.setFromEuler(angles.set(0.55 * w, 0, 0)));
+    for (const f of body.feet) {
+      const leg = f.limb;
+      if (!leg) continue;
+      target.set(f.side * 0.13, -0.3, 0.2 + f.side * 0.04).multiplyScalar(s).applyQuaternion(hips.quaternion).add(hips.position);
+      pivot.copy(f.hipOffset).applyQuaternion(hips.quaternion).add(hips.position);
+      pole.set(f.side * 0.25, 0.4, 1).applyQuaternion(hips.quaternion);
+      leg.solve(pivot, hips.quaternion, target, pole);
+      leg.setEnd(boot.copy(hips.quaternion).multiply(q.setFromEuler(angles.set(0.4, f.side * 0.1, 0))));
+    }
+  }
+
+  private limbs(
+    body: MoveBody, p: Pose, slide: number, kick: number, extension: number, climbing: boolean, wall: boolean, round: boolean,
+    sweep: boolean, knee: boolean, back: boolean, side: number,
+  ): void {
+    const m = p.move, k = this.strike;
+    const s = body.height / 1.85, hips = body.bones[H.hips]!;
     for (const f of body.feet) {
       const leg = f.limb;
       if (!leg) continue;

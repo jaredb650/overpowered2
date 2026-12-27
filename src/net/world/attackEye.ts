@@ -1,4 +1,5 @@
 import { MOVE } from '../../player/tuning';
+import { isLow } from '../pose';
 import type { RemotePlayer } from '../remote';
 import type { Vec } from './wire';
 
@@ -9,7 +10,7 @@ export function attackEye(remote: RemotePlayer): Vec {
   if (pose) {
     const [x, y, z] = pose.position;
     const height = pose.move === 'downed' ? 0.4 : pose.move === 'slide' ? MOVE.eyeSlide
-      : pose.move === 'crouch' ? MOVE.eyeCrouch : MOVE.eyeStand;
+      : isLow(pose.move) ? MOVE.eyeCrouch : MOVE.eyeStand;
     return [x, y + height, z];
   }
   const p = remote.char.root.position, eye = remote.eye;
