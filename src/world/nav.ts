@@ -641,6 +641,19 @@ export class NavGraph implements NavQuery {
     this.lastLocX = NaN;
   }
 
+  /** The nearest open node within `reach` of a floor point that `fits`, or -1. Where `own` says so, one blocker is the asker's and does not count. */
+  openNear(p: THREE.Vector3, reach: number, fits?: (x: number, z: number) => boolean, own?: (x: number, z: number) => boolean): number {
+    let best = -1, least = reach * reach;
+    this.over(p.x, p.z, p.y, 1, 0, reach, reach, 0, i => {
+      const d = (this.px[i]! - p.x) ** 2 + (this.pz[i]! - p.z) ** 2;
+      if (d > least || Math.abs(this.py[i]! - p.y) > 0.3 || (fits && !fits(this.px[i]!, this.pz[i]!))) return;
+      if (this.blocked[i]! > (own?.(this.px[i]!, this.pz[i]!) ? 1 : 0)) return;
+      least = d;
+      best = i;
+    });
+    return best;
+  }
+
   /** Every node in a box that lies along (ux, uz), within a metre of its height. */
   private over(x: number, z: number, y: number, ux: number, uz: number, halfLength: number, halfDepth: number, slope: number, each: (node: number) => void): void {
     const cell = this.cell;

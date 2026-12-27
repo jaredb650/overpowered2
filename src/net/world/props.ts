@@ -33,14 +33,16 @@ import { validVec, type Vec } from './wire';
  * The host sends structural glass breaks by cluster and node key, grouped in `panes`.
  * Host to guests: `break` (`f`: parts of the furniture that came away, a number and a mode in one, world/furniture.ts), `restore` (explosive `id` is back), `knock` (chair `id` thrown at `v`), `rest` (chair `id` lies at
  * `p`, turned `q`), `state` (`x`: explosives gone, `b`: props broken, `chairs`: moved chairs), `clock` (`now`: the host's world
- * clock in seconds, `reactor`: its state), `car` (`cars`: parked cars as they are now), `cradle` (`cradles`: the same for the cradles), `tree` (`trees`: street trees as they are now), `rebuild` (restore all Badlands structures).
+ * clock in seconds, `reactor`: its state), `car` (`cars`: parked cars as they are now), `cradle` (`cradles`: the same for the cradles), `tree` (`trees`: street trees as they are now), `table` (`tables`: tables that went over or broke), `rebuild` (restore all Badlands structures).
  */
 export type PropEvent = {
-  t: 'prop'; op: 'door' | 'face' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild' | 'car' | 'tree' | 'cradle';
+  t: 'prop'; op: 'door' | 'face' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild' | 'car' | 'tree' | 'cradle' | 'table';
   /** Parked cars that changed, or in a `state` all that have (world/cars.ts `row`). */
   cars?: number[][];
   /** Window cleaners' cradles, as the cars (world/cradles.ts `row`). */
   cradles?: number[][];
+  /** Tables thrown over or shot to bits (world/flipTables.ts `row`). */
+  tables?: number[][];
   face?: [number, string][];
   pane?: string; panes?: string[]; holes?: GlassUpdate[];
   side?: number; doors?: DoorState[]; rush?: boolean; moving?: number[];
@@ -235,6 +237,8 @@ export class Props implements WorldModule, PropLink {
 
   cradles(rows: number[][]): void { this.tell({ t: 'prop', op: 'cradle', cradles: rows }); }
 
+  tables(rows: number[][]): void { this.tell({ t: 'prop', op: 'table', tables: rows }); }
+
   parted(code: number): void {
     this.stats.breaks++;
     this.parts.push(code);
@@ -350,7 +354,7 @@ export class Props implements WorldModule, PropLink {
     const props: PropState = o.props.state();
     this.stats.states++;
     const holes = [...o.props.glassHoles(), ...(o.destruction?.glassHoles() ?? [])];
-    this.tell({ t: 'prop', op: 'state', holes, x: o.deadExplosives(), b: props.dead, f: props.parts, trees: o.props.trees.state(), chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()), cars: o.cars?.state(), cradles: o.cradles?.state() }, id);
+    this.tell({ t: 'prop', op: 'state', holes, x: o.deadExplosives(), b: props.dead, f: props.parts, tables: o.tables?.state(), trees: o.props.trees.state(), chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()), cars: o.cars?.state(), cradles: o.cradles?.state() }, id);
     // The first of these clears what the guest had, the rest add to it.
     const face = o.facing.state();
     for (let i = 0; i === 0 || i < face.length; i += FACES) this.tell({ t: 'prop', op: 'face', face: face.slice(i, i + FACES), now: i }, id);
@@ -480,6 +484,7 @@ export class Props implements WorldModule, PropLink {
       case 'cradle':
         for (const row of cradles(value.cradles)) o.cradles.adopt(row);
         return;
+      case 'table': for (const row of rows(value.tables)) o.tables?.adopt(row); return;
       case 'tree': for (const row of rows(value.trees)) o.props.trees.adopt(row, false); return;
       case 'restore': if (id >= 0) o.restoreById(id); return;
       case 'knock': {
@@ -513,6 +518,8 @@ export class Props implements WorldModule, PropLink {
         o.cradles?.adoptAll(cradles(value.cradles));
         const holes = new Map(glassUpdates(value.holes));
         if (validPanes(value.panes)) o.destruction?.adoptPanes(value.panes, true, holes);
+        // Before the furniture: what came off a table lies about where the table is.
+        o.tables?.adoptAll(rows(value.tables));
         o.props.adopt({ dead: b, chairs, moving: ints(value.moving) ?? [], parts: ints(value.f) ?? [] }, holes);
         for (const row of rows(value.trees)) o.props.trees.adopt(row, true);
         for (const [key, mark] of holes) {

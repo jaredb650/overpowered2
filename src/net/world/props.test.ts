@@ -8,7 +8,9 @@ import type { Ctx, PlayerDamage } from '../../core/contracts';
 import { makeRange, type Range } from '../../weapons/testkit';
 import { Kit } from '../../world/kit/kit';
 import { MapSpec } from '../../world/map/spec';
+import type { Builder } from '../../world/map/office/build';
 import { OfficeDoors } from '../../world/map/office/doors';
+import { flipTable } from '../../world/map/office/props';
 import { Objects } from '../../world/objects';
 import { party, type Seat } from './sharedkit';
 import { batchOf } from './pack';
@@ -30,6 +32,8 @@ function layout(physics: Range['physics']): MapSpec {
     kit.collide(0, 0.37, 0, 0.8, 0.37, 0.4);
   });
   kit.pop();
+  // One to throw over, a quarter turned.
+  flipTable({ k: kit, get g() { return kit.geo; }, spec } as unknown as Builder, 40, 0, 40, Math.PI / 2, 'folding');
   spec.breakable('pane', 10, 1.5, -5, 0, 2, 2);
   spec.breakable('copier', -20, 0, -20);
   spec.breakable('chair', 10, 0, 5);
@@ -46,6 +50,9 @@ async function side(): Promise<Omit<Side, 'seat'>> {
   const objects = new Objects(ctx, layout(r.physics), { rng: Math.random } as unknown as Kit, () => new THREE.MeshBasicMaterial());
   objects.walls.attach(null);
   objects.props.attach(null);
+  objects.tables!.attach(null);
+  // The floor it stands on.
+  r.physics.addStaticBox(V(40, -0.25, 40), V(6, 0.25, 6), null, 'concrete');
   r.physics.flushQueries();
   (ctx as unknown as { world: unknown }).world = { objects, playerSpawns: [{ position: V(0, 0, 0), yaw: 0 }] };
   (ctx as unknown as { hud: unknown }).hud = { hitMarker() {}, feed() {}, follow: () => () => {}, callout() {}, marker: () => () => {} };
@@ -134,6 +141,70 @@ describe('barrels and props are one world in co-op', () => {
     (host.seat.world as unknown as { props: { catchUp(id: string): void } }).props.catchUp(b.seat.lobby.you);
     run(0.2);
     expect(states(b)).toEqual(states(host));
+    game.dispose();
+  });
+
+  it('throws the same table over on every screen, wears it down by everybody\'s rounds, and hands a late guest what is left', async () => {
+    const { game, all, run, a, b, host } = await table();
+    const flips: string[] = [];
+    for (const [i, s] of all.entries()) for (const what of ['table:flipped', 'table:broken'] as const) s.ctx.events.on(what, e => flips.push(`${i} ${what} ${e.table.state}`));
+    // A look along the floor from the west, at the boxes as they are now.
+    const look = (s: Side) => { s.r.physics.flushQueries(); return s.r.physics.raycast(V(36, 0.5, 40.2), V(1, 0, 0), 9); };
+    const t = (s: Side) => s.objects.tables!.list[0]!, off = (s: Side) => t(s).item.parts.map(p => p.state > 1);
+    // Only the host's men throw one over.
+    expect(a.objects.tables!.flip(t(a), V(41, 0, 40))).toBe(false);
+    run(0.1);
+    expect(all.map(s => t(s).state)).toEqual(['standing', 'standing', 'standing']);
+    expect(host.objects.tables!.flip(t(host), V(41, 0, 40))).toBe(true);
+    run(1.4);
+    for (const s of all) {
+      expect(t(s).state).toBe('down');
+      expect(t(s).facing.x).toBeCloseTo(-1);
+      expect(t(s).wallAt.distanceTo(t(host).wallAt)).toBeLessThan(1e-4);
+      expect(t(s).shelter.length).toBe(2);
+      // The same wall on every screen, 1.2 m west of where it stood.
+      const hit = look(s)!;
+      expect(hit.collider!.handle).toBe(t(s).wall.handle);
+      expect(hit.point.x).toBeCloseTo(40 - t(s).reach, 1);
+    }
+    expect(flips.sort()).toEqual(['0 table:flipped falling', '1 table:flipped falling', '2 table:flipped falling']);
+    // A guest's rounds: his own screen waits for the host, whose boards go; the count is the host's.
+    stand(a, 36, 40);
+    const shoot1 = (s: Side) => { const hit = look(s)!; s.objects.damageExplosive(hit.collider, 60, 'smg', hit.point); };
+    shoot1(a);
+    expect(off(a).some(Boolean)).toBe(false);
+    run(0.4);
+    expect(off(host).filter(Boolean).length).toBe(1);
+    for (const s of all) expect(off(s)).toEqual(off(host));
+    // A guest who comes now finds it lying there, short of that board, and says nothing about it.
+    flips.length = 0;
+    b.objects.tables!.reset(); b.objects.props.reset();
+    expect(t(b).state).toBe('standing');
+    (host.seat.world as unknown as { props: { catchUp(id: string): void } }).props.catchUp(b.seat.lobby.you);
+    run(0.3);
+    expect([t(b).state, t(b).side, off(b)]).toEqual(['down', t(host).side, off(host)]);
+    expect(look(b)!.collider!.handle).toBe(t(b).wall.handle);
+    expect(flips).toEqual([]);
+    for (let i = 0; i < 7; i++) shoot1(a);
+    run(0.6);
+    for (const s of all) {
+      expect(t(s).state).toBe('broken');
+      expect(off(s).every(Boolean)).toBe(true);
+      expect(look(s)).toBeNull();
+    }
+    expect(flips.sort()).toEqual(['0 table:broken broken', '1 table:broken broken', '2 table:broken broken']);
+    // Late again: in pieces, and nothing to hide behind. A row of nonsense changes nothing.
+    b.objects.tables!.reset(); b.objects.props.reset();
+    (host.seat.world as unknown as { props: { catchUp(id: string): void } }).props.catchUp(b.seat.lobby.you);
+    run(0.3);
+    expect([t(b).state, off(b).every(Boolean)]).toEqual(['broken', true]);
+    for (const row of [[], [9, 1, 1], [0, 1]]) b.objects.tables!.adopt(row);
+    // The host's map is put back: so is a guest's, on the host's next word.
+    host.objects.resetProps();
+    (host.seat.world as unknown as { props: { catchUp(id: string): void } }).props.catchUp(b.seat.lobby.you);
+    run(0.3);
+    expect([t(b).state, off(b).some(Boolean)]).toEqual(['standing', false]);
+    expect(look(b)!.collider!.handle).toBe(t(b).box.handle);
     game.dispose();
   });
 

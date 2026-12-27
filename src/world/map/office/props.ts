@@ -60,10 +60,10 @@ export const rag = (a: number, c: number): number => { const n = Math.sin(a * 12
 
 /**
  * A board lying from (x0, z0) to (x1, z1), y0 to y1, already cracked across into `n` ragged pieces, each a part. Whole, the joints do
- * not show. `half` gives the half width at each z for a round board, cut closer together at its two ends. Returns the pieces' numbers.
+ * not show. `half` gives the half width at each z for a round board, cut closer together at its two ends; `step` is how fine a crack is. Returns the pieces' numbers.
  */
-function boards(b: Builder, spec: PartSpec, mat: Mat, tint: Rgb, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, n: number, half?: (z: number) => number): number[] {
-  const g = b.g, d = z1 - z0, rows = Math.max(2, Math.round(d / 0.16)), c = half ? 0 : Math.min(0.007, (y1 - y0) / 3), salt = 99 * rag(b.k.geo.m[3]! + x0, b.k.geo.m[11]! + y0);
+function boards(b: Builder, spec: PartSpec, mat: Mat, tint: Rgb, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, n: number, half?: (z: number) => number, step = 0.16): number[] {
+  const g = b.g, d = z1 - z0, rows = Math.max(2, Math.round(d / step)), c = half ? 0 : Math.min(0.007, (y1 - y0) / 3), salt = 99 * rag(b.k.geo.m[3]! + x0, b.k.geo.m[11]! + y0);
   const zs = [z0, ...(c ? [z0 + c] : []), ...Array.from({ length: rows - 1 }, (_, i) => (half ? (z0 + z1 - d * Math.cos((Math.PI * (i + 1)) / rows)) / 2 : z0 + (d * (i + 1)) / rows)), ...(c ? [z1 - c] : []), z1];
   const cutAt = (i: number, z: number, j: number): number => {
     const reach = half ? half(z) : Infinity, mid = (x0 + x1) / 2;
@@ -346,6 +346,77 @@ export function table(b: Builder, x: number, y: number, z: number, yaw: number, 
     P(b, { stuff: 'metal', hp: 60, on: legs, need: 2 }, () => part(b, 'steelDark', DARK, -w / 2 + 0.33, 0.6, -0.02, w / 2 - 0.33, 0.65, 0.02, false, 0.006));
     boards(b, { stuff: 'wood', on: legs, need: 2, solid: true }, TABLE, top, -w / 2, -d / 2, w / 2, d / 2, 0.72, 0.77, Math.max(3, Math.round(w / 0.62)));
     b.k.collide(0, 0.385, 0, w / 2, 0.385, d / 2, 'metal');
+  });
+}
+
+/**
+ * A table men throw over for cover (world/flipTables.ts): boards on a sheet of steel in an angle iron frame, which is what stops a round
+ * once it lies on its side. Two looks: a meeting table on welded trestles with a rail between them, and a folding one on bent tube. Give
+ * it 1.3 m of clear floor from its middle on both long sides, or nobody can.
+ */
+export function flipTable(b: Builder, x: number, y: number, z: number, yaw: number, look: 'meeting' | 'folding', top: Rgb = look === 'meeting' ? WOOD : LAMINATE, w = 2.1, d = 1.05): void {
+  const h = 0.77, set = b.spec.furniture, meeting = look === 'meeting', board = meeting ? 0.038 : 0.03, under = h - board, foot = d / 2 - (meeting ? 0.06 : 0.1);
+  item(b, x, y, z, yaw, () => {
+    const g = b.g, iron = (): void => { g.use(meeting ? 'steelDark' : 'steel').tint(...(meeting ? DARK : METAL)); };
+    const legs = [-1, 1].map(s => P(b, { stuff: 'metal', hp: 95, solid: true }, () => {
+      const u = s * (w / 2 - (meeting ? 0.13 : 0.16));
+      if (meeting) {
+        // A closed frame: two posts, a foot and a head, plates in the corners, and the feet it stands on.
+        for (const v of [-1, 1]) {
+          iron();
+          g.bevel(u, under / 2, v * (foot - 0.065), 0.028, under / 2 - 0.05, 0.028, 0.009, 1);
+          part(b, 'rubber', [0.12, 0.12, 0.13], u - 0.034, 0, v * (foot - 0.045) - 0.045, u + 0.034, 0.016, v * (foot - 0.045) + 0.045, false, 0);
+          iron();
+          const c = v * (foot - 0.095), e = v * (foot - 0.225);
+          g.tri(u + 0.004, under - 0.05, v > 0 ? e : c, u + 0.004, under - 0.05, v > 0 ? c : e, u + 0.004, under - 0.18, c);
+          g.tri(u - 0.004, under - 0.05, v > 0 ? c : e, u - 0.004, under - 0.05, v > 0 ? e : c, u - 0.004, under - 0.18, c);
+        }
+        part(b, 'steelDark', DARK, u - 0.03, 0.016, -foot, u + 0.03, 0.056, foot, false, 0.0101);
+        part(b, 'steelDark', DARK, u - 0.03, under - 0.056, -foot + 0.03, u + 0.03, under - 0.01, foot - 0.03, false, 0);
+      } else {
+        // One bent tube, a bar across it, the hinge it folds on and the stay that keeps it from folding.
+        const e = foot - 0.02, r = 0.016;
+        iron();
+        g.tube([u, under - 0.02, -e, u, 0.09, -e, u, 0.035, -e + 0.02, u, 0.018, -e + 0.075, u, 0.018, e - 0.075, u, 0.035, e - 0.02, u, 0.09, e, u, under - 0.02, e], r, 5);
+        g.cyl(u, 0.3, -e, u, 0.3, e, 0.011, 0.011, 6, false, false);
+        for (const v of [-1, 1]) {
+          part(b, 'rubber', [0.1, 0.1, 0.11], u - 0.024, 0, v * (e - 0.09) - 0.035, u + 0.024, 0.03, v * (e - 0.09) + 0.035, false, 0);
+          part(b, 'steel', METAL, u - 0.03, under - 0.05, v * e - 0.026, u + 0.03, under - 0.008, v * e + 0.026, false, 0);
+        }
+        iron();
+        g.cyl(u, 0.3, 0, u - s * 0.3, under - 0.03, 0, 0.009, 0.009, 6, false, false);
+      }
+    }));
+    // The steel under the boards, in three with its frame: a turned down lip all round and a pressed rib across each.
+    const sheet = [0, 1, 2].map(i => P(b, { stuff: 'metal', hp: 95, on: legs, need: 2, solid: true }, () => {
+      const x0 = -w / 2 + 0.02 + ((w - 0.04) * i) / 3, x1 = x0 + (w - 0.04) / 3, e = d / 2 - 0.02, m = under - 0.003;
+      const paint: Rgb = meeting ? [0.27, 0.28, 0.31] : [0.52, 0.54, 0.58];
+      part(b, 'steel', paint, x0, under - 0.006, -e, x1, under - 0.001, e, false, 0, FACE.ny | FACE.py);
+      for (const v of [-1, 1]) part(b, 'steel', paint, x0, under - 0.036, v * e - (v > 0 ? 0.006 : 0), x1, m, v * e + (v > 0 ? 0 : 0.006), false, 0, FACE.pz | FACE.nz | FACE.ny | (i ? 0 : FACE.nx) | (i < 2 ? 0 : FACE.px));
+      if (i !== 1) part(b, 'steel', paint, i ? x1 - 0.006 : x0, under - 0.036, -e, i ? x1 : x0 + 0.006, m, e, false, 0, FACE.px | FACE.nx | FACE.ny);
+      g.use('steel').tint(...paint);
+      g.bevel((x0 + x1) / 2, under - 0.014, 0, 0.07, 0.016, e - 0.004, 0.014, 2);
+    }));
+    // A folding table is edged in bright metal that laps over its top: four lengths, each its own, or a round would meet their box first.
+    if (!meeting) {
+      const lip = d / 2 + 0.003, end = w / 2 + 0.003, bright: Rgb = [0.78, 0.8, 0.83];
+      const edge = (x0: number, z0: number, x1: number, z1: number, faces: number): void => { P(b, { stuff: 'metal', hp: 40, on: sheet, need: 2 }, () => part(b, 'steel', bright, x0, under + 0.004, z0, x1, h + 0.003, z1, false, 0, FACE.py | faces)); };
+      for (const v of [-1, 1]) {
+        edge(-end, v > 0 ? lip - 0.017 : -lip, end, v > 0 ? lip : 0.017 - lip, FACE.sides);
+        edge(v > 0 ? end - 0.017 : -end, 0.017 - lip, v > 0 ? end : 0.017 - end, lip - 0.017, FACE.px | FACE.nx);
+      }
+    }
+    if (meeting) P(b, { stuff: 'metal', hp: 70, on: legs, need: 2 }, () => {
+      // The rail that keeps knees in and the trestles upright, with a rolled lip, and a brace to each of them.
+      const u = w / 2 - 0.16;
+      part(b, 'steelDark', DARK, -u, under - 0.19, -0.007, u, under - 0.05, 0.007, false, 0);
+      iron();
+      for (const v of [under - 0.195, under - 0.05]) g.bevel(0, v, 0, u, 0.009, 0.016, 0.006, 0);
+      for (const s of [-1, 1]) g.cyl(s * u, under - 0.36, 0, s * (u - 0.2), under - 0.18, 0, 0.011, 0.011, 6, false, false);
+    });
+    const tops = boards(b, { stuff: meeting ? 'wood' : 'board', on: sheet, need: 2, solid: true }, meeting ? TABLE : 'plaster', top, -w / 2, -d / 2, w / 2, d / 2, under, h, 4, undefined, 0.21);
+    g.tint(1);
+    set.tables.push({ item: set.items.length - 1, x, y, z, yaw, w, d, h, foot, boards: tops });
   });
 }
 

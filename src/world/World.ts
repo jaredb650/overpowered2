@@ -245,6 +245,7 @@ export class World implements WorldSystem {
     this.report.navCell = this.navGraph.cell;
     this.objects.walls.attach(this.navGraph);
     this.objects.props.attach(this.navGraph);
+    this.objects.tables?.attach(this.navGraph);
     this.objects.cars.attach(this.navGraph);
     this.objects.cradles.attach(this.navGraph);
     this.objects.destruction.attachNav(this.navGraph);

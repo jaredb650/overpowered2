@@ -12,7 +12,7 @@ import { binders, bookcase, bottle, deskLamp, paperStack, pigeonholes, tube } fr
 import { acUnit, dish, duct, vent } from './fixtures';
 import { LV, SKIN, T_OUT, type Rgb } from './plan';
 import { towerY } from './planKit';
-import { cabinets, clock, counter, desk, item, loose, P, panel, part, pod, reception, roundTable, shelves, sofa, table, tall, waterMain } from './props';
+import { cabinets, clock, counter, desk, flipTable, item, loose, P, panel, part, pod, reception, roundTable, shelves, sofa, table, tall, waterMain } from './props';
 import { clutter, screen, whiteboard } from './rooms';
 import { letters, lightbox, pinboard, plate, poster, print } from './signage';
 import { cartons, pedalBin, reams, recycling, sorter, stock, tub } from './stationery';
@@ -47,7 +47,7 @@ function post(b: Builder, s: MapSpec, x: number, y: number, z: number, yaw: numb
 
 const POST: Floor = (b, s, y) => {
   sorter(b, -16.6, y, HALL_S, N); sorter(b, -14.2, y, HALL_S, N); sorter(b, -6.2, y, HALL_S, N);
-  table(b, -15.2, y, -8.1, N, 3, 1.1, TIMBER); table(b, -6.2, y, -8.1, N, 2.4, 1.1, TIMBER);
+  table(b, -15.2, y, -8.1, N, 3, 1.1, TIMBER); flipTable(b, -6.2, y, -8.1, N, 'folding', TIMBER);
   cartons(b, -15.9, y + 0.77, -8.1, 0.2, 2); reams(b, -14.4, y + 0.77, -8, 0.2, 3); paperStack(b, -6.6, y + 0.75, -8.2, 0.3, 0.3); paperStack(b, -5.8, y + 0.75, -8, -0.2, 0.2);
   cartons(b, -17.2, y, -6.75, S, 3); cartons(b, -4.8, y, -10.2, W, 3); recycling(b, -12.9, y, SOUTH - 0.02, S, ['paper', 'other']);
   pigeonholes(b, -17.83, y + 1.6, -8.9, E);
@@ -202,6 +202,11 @@ const CANTEEN: Floor = (b, s, y) => {
   for (const x of [-27, -26]) s.breakable('vending', x, y, NORTH + 0.45, N);
   counter(b, -21.6, y, NORTH, N, 4.4, false); pedalBin(b, -24.2, y, NORTH + 0.3, N);
   for (const [i, [x, z]] of ([[-25.4, -8.6], [-21.2, -8.8], [-16, -8.6], [-12, -8.7], [-7, -8.5]] as const).entries()) {
+    if (i === 3) {
+      flipTable(b, x, y, z, N, 'folding');
+      for (const [u, v] of [[-0.5, 1], [0.5, 1], [0.1, -1]] as const) s.breakable('chair', x + u, y, z + v * 0.98, v > 0 ? S : N);
+      continue;
+    }
     roundTable(b, x, y, z);
     for (let k = 0; k < 3; k++) { const a = i + k * 2.1; s.breakable('chair', x + Math.sin(a) * 0.95, y, z + Math.cos(a) * 0.95, a + Math.PI); }
   }
