@@ -57,7 +57,8 @@ export default async function (host, { sleep, outDir }) {
     });
     check(at !== null, 'The host has a squad of two or more', { at });
     await guest.evaluate(p => { const { ctx } = window.__op2; ctx.player.teleport(new ctx.player.position.constructor(p[0] + 1.5, p[1], p[2]), 0); }, at);
-    const calls = [['hit'], ['reloading'], ['panic', 'panicked'], ['dying', 'mortal'], ['fix']];
+    // Command's fix three times: the fight goes on round it, and a squad with something of its own to say may take the air first.
+    const calls = [['hit'], ['reloading'], ['panic', 'panicked'], ['dying', 'mortal'], ['fix'], ['fix'], ['fix']];
     for (const [kind, state] of calls) {
       progress(kind);
       await host.evaluate(([kind, state]) => {

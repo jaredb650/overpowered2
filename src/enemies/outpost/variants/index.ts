@@ -44,6 +44,8 @@ const MODES: ReadonlySet<ContractId> = new Set<ContractId>(['outpost', 'rooftop'
 /** What a man's rank and issue look like, as one byte: rank, helmet, carrier. Crosses to co-op guests with his subtype. */
 const LOOKS: readonly RankLook[] = ['conscript', 'regular', 'veteran'];
 export interface Issue { rank: RankLook; helmet: boolean; carrier: boolean; lead?: boolean }
+/** Added to a look: he took his gun off a dead man (`takeOver`), and is dressed as he always was. */
+const TOOK = 32;
 export const packIssue = (i: Issue): number => LOOKS.indexOf(i.rank) | (i.helmet ? 4 : 0) | (i.carrier ? 8 : 0) | (i.lead ? 16 : 0);
 export const readIssue = (n: number): Issue => ({ rank: LOOKS[Math.min(n & 3, 2)]!, helmet: (n & 4) !== 0, carrier: (n & 8) !== 0, lead: (n & 16) !== 0 });
 const lookOf = (rank: Rank): RankLook => (rank === 'conscript' ? 'conscript' : rank === 'regular' ? 'regular' : 'veteran');
@@ -57,6 +59,7 @@ interface Wardrobe {
   propsReady?(models: readonly string[]): boolean;
   loadProps?(models: readonly string[]): Promise<void>;
   outfit?(char: Character, o: Outfit): boolean;
+  takeUp?(char: Character, gun: string, stance: Outfit['stance']): boolean;
 }
 const wardrobe = (ctx: Ctx): Wardrobe => ctx.characters as unknown as Wardrobe;
 
@@ -375,10 +378,66 @@ export class Variants {
     s.hustle = 1;
   }
 
+  // -------------------------------------------------------------------------------------------
+  // A dead gunner's gun (outpost/moments.ts)
+  // -------------------------------------------------------------------------------------------
+
+  /** He carries the troopers' belt gun. Never a Brute's: that one is part of his arm. */
+  carries(s: Soldier): boolean {
+    return s.variant?.id === 'machineGunner' && s.role === 'machinegun';
+  }
+
+  /** It is out of his dead hands and on the floor. Where it lies, kept up to date while it falls. */
+  letGo(s: Soldier): THREE.Vector3 | null {
+    return this.o.putDown(s.e);
+  }
+
+  /** `s` has it now, with what was left on the belt, and is the squad's gunner. His own rifle he leaves. */
+  issue(s: Soldier): void {
+    const sheet = sheetFor('machineGunner')!;
+    if (!this.arm(s.e)) return;
+    s.variant = sheet;
+    s.role = sheet.role;
+    s.def = sheet.kit;
+    s.mag = Math.ceil(sheet.kit.mag * rand(0.45, 0.8));
+    s.reserve = 2;
+    s.weapon = 'primary';
+    s.dry = false;
+    s.reloadUntil = 0;
+    s.team = 0;
+    s.ownAt = Infinity;
+    s.e.variantCode = VARIANT_IDS.indexOf('machineGunner') + 1;
+    s.e.variantLook = (s.e.variantLook & 31) | TOOK;
+    s.squad.owedGunner = false;
+    s.squad.thinkAt = Math.min(s.squad.thinkAt, this.o.w.now + 0.2);
+  }
+
+  /** The gun in his hands and its rules, and nothing else about him changed. */
+  private arm(e: Enemy): boolean {
+    const lib = wardrobe(this.o.w.ctx);
+    const v = VARIANTS.machineGunner;
+    if (!lib?.takeUp?.(e.char as unknown as Character, v.gun, v.stance)) return false;
+    e.attacks = variantAttacks('machineGunner') ?? e.attacks;
+    return true;
+  }
+
   /** Co-op guest: the host's word on who this copy is (`Enemy.variantCode`, `variantLook`). Kept until his models are in. */
   adopt(e: Enemy, code: number, look: number): void {
     const id = VARIANT_IDS[code - 1];
     if (!id || (e.variantCode === code && e.variantLook === look)) return;
+    if (look & TOOK) {
+      if (!this.arm(e)) return void this.waiting.set(e, code | look << 8);
+      this.waiting.delete(e);
+      e.variantCode = code;
+      e.variantLook = look;
+      const man = soldierOf(e), kit = sheetFor(id);
+      if (man && kit) {
+        man.variant = kit;
+        man.role = kit.role;
+        man.def = kit.kit;
+      }
+      return;
+    }
     const s = soldierOf(e);
     const sheet = sheetFor(id);
     if (s && sheet) {

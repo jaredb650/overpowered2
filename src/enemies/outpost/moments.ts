@@ -56,15 +56,17 @@ export const MOMENTS = {
 export interface GunKeeper {
   /** This man carries one that somebody else could pick up. */
   carries(s: Soldier): boolean;
-  /** `s` has it in his hands now, and his own on the floor. */
-  issue(s: Soldier, from: Soldier | null): void;
+  /** It is on the floor, and where; null when it cannot be told from the body. */
+  letGo(s: Soldier): THREE.Vector3 | null;
+  /** `s` has it in his hands now, and his own is left where he stands. */
+  issue(s: Soldier): void;
 }
 
 /** He still has his nerve, and has seen what happened to the last one who went in. */
 const NOT_KEEN = 74;
 
 interface Fallen { at: THREE.Vector3; when: number; squad: OutpostSquad; name: number; nick: number; seen: boolean }
-interface LooseGun { at: THREE.Vector3; when: number; squad: OutpostSquad; taker: Soldier | null; takerUid: number; died: number; mesh: THREE.Object3D | null }
+interface LooseGun { at: THREE.Vector3; when: number; squad: OutpostSquad; taker: Soldier | null; takerUid: number; died: number }
 
 const _v = new THREE.Vector3();
 const _at = new THREE.Vector3();
@@ -303,9 +305,16 @@ export class Moments {
       const m = g.squad.members.find(k => k.fighting && !k.silent);
       if (m) this.o.comms.after(0.8, () => { if (m.fighting && m.e.alive) this.o.comms.say('gunLeave', m); });
     }
-    if (!this.guns?.carries(s)) return;
+    // Shot out of his hands, or let go of as he went down, it is on the floor already.
+    if (!this.guns?.carries(s) || s.weapon !== 'primary') return;
+    this.gunDown(s, this.guns.letGo(s) ?? s.e.position.clone(), now);
+  }
+
+  /** The belt gun is on the floor at `at`: its man is dead, down, or has lost it. */
+  gunDown(s: Soldier, at: THREE.Vector3, now: number): void {
+    if (s.elite || this.o.isStealthMode || !this.guns?.carries(s) || this.loose.some(g => g.at === at)) return;
     if (this.loose.length >= 4) this.loose.shift();
-    this.loose.push({ at: s.e.position.clone(), when: now + rand(MOMENTS.gunDelay[0], MOMENTS.gunDelay[1]), squad: s.squad, taker: null, takerUid: 0, died: 0, mesh: null });
+    this.loose.push({ at, when: now + rand(MOMENTS.gunDelay[0], MOMENTS.gunDelay[1]), squad: s.squad, taker: null, takerUid: 0, died: 0 });
   }
 
   private gunsOnTheFloor(now: number): void {
@@ -313,7 +322,8 @@ export class Moments {
     const { o } = this;
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const g = this.loose[i]!;
-      if (now - g.when > 40) {
+      // Its own man got back to it, or it has lain there long enough.
+      if (now - g.when > 40 || (!g.taker && o.soldiers.some(s => this.guns!.carries(s) && s.fighting && s.weapon === 'primary' && s.squad === g.squad))) {
         this.loose.splice(i, 1);
         continue;
       }
@@ -321,7 +331,7 @@ export class Moments {
       let best: Soldier | null = null;
       let least: number = MOMENTS.gunReach;
       for (const s of o.soldiers) {
-        if (!this.free(s, now) || s.def.base || s.role !== 'rifle' || s.squad.directed || (s.squad !== g.squad && g.squad.fighters() > 0) || Math.abs(s.e.position.y - g.at.y) > 1.5 || s.e.pressure > 0.45) continue;
+        if (!this.free(s, now) || s.def.base || s.role !== 'rifle' || s.variant || s.e.id !== 'trooper' || s.squad.directed || (s.squad !== g.squad && g.squad.fighters() > 0) || Math.abs(s.e.position.y - g.at.y) > 1.5 || s.e.pressure > 0.45) continue;
         const d = flat(s.e.position, g.at) + (s.state === 'steady' ? 0 : 5) + (s.isLeader ? 4 : 0);
         if (d < least) {
           least = d;
@@ -560,8 +570,8 @@ export class Moments {
       if (!job.done && t >= CLIP_HIT.pickUp) {
         job.done = true;
         this.stats.guns++;
-        this.guns?.issue(s, null);
-        for (let i = this.loose.length - 1; i >= 0; i--) if (this.loose[i]!.taker === s) this.loose.splice(i, 1);
+        for (let i = this.loose.length - 1; i >= 0; i--) if (this.loose[i]!.taker === s) o.offTheFloor(this.loose.splice(i, 1)[0]!.at);
+        this.guns?.issue(s);
         o.comms.say('gunGot', s);
       }
       if (t >= clipSeconds('pickUp')) this.drop(s);

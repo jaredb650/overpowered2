@@ -557,6 +557,7 @@ export class Outpost {
     events.on('enemy:severed', s => this.onSevered(s.enemy));
     this.elite.init();
     this.moments.init();
+    this.moments.guns = this.variants;
     events.on('perk:start', p => {
       this.spike(p.id);
       if (p.id.toLowerCase().includes('sonar')) this.pinged(this.w.player.position);
@@ -1312,6 +1313,16 @@ export class Outpost {
       e.push.set((_a.x - e.position.x) * PUSH_PER_METRE, 0, (_a.z - e.position.z) * PUSH_PER_METRE);
       return;
     }
+    // Up on something with no way down that a man would take: he takes it.
+    if (nav.nearest(e.position, 3.5, _a) && e.position.y - _a.y > 0.5) {
+      const dx = _a.x - e.position.x, dz = _a.z - e.position.z;
+      const d = Math.hypot(dx, dz) || 1;
+      e.airborne = e.ballistic = true;
+      e.velocity.set((dx / d) * 2.6, 0, (dz / d) * 2.6);
+      e.verticalSpeed = 1.8;
+      e.flightLeft = 0;
+      return;
+    }
     this.unstick(e);
   }
 
@@ -1563,8 +1574,8 @@ export class Outpost {
     const d = Math.hypot(dx, dz);
     // Far enough ahead that he is not standing in it himself: from inside it any way on would be as bad as this one.
     if (d > 1) this.snags.note(e.position.x + (dx / d) * 1.25, e.position.z + (dz / d) * 1.25, this.w.now);
-    // Not even the first step of it: he is wedged where he stands.
-    else this.stepAside(e);
+    // Not even the first step of it: he is wedged where he stands, or up on something the way does not come down from.
+    if (d <= 1 || e.position.y - r.y[r.next]! > 0.5) this.stepAside(e);
   }
 
   routeTo(s: Soldier, to: THREE.Vector3): boolean {
@@ -2355,6 +2366,7 @@ export class Outpost {
     s.weapon = 'none';
     s.reloadUntil = 0;
     s.droppedAt = gun;
+    if (gun && !this.guest()) this.moments.gunDown(s, gun, this.w.now);
     s.scramble = goBack ? gun : null;
     s.sidearmLeft = false;
     e.thinkAt = 0;
@@ -2378,6 +2390,21 @@ export class Outpost {
     s.mag = Math.max(s.mag, s.def.mag);
     s.injuries.handL = s.injuries.handR = false;
     this.manager.model.updateMaim(s.e);
+  }
+
+  /** What a dead man had in his hands, on the floor beside him. Where it lies (it falls there), or null if his hands were empty. */
+  putDown(e: Enemy): THREE.Vector3 | null {
+    return this.dropped.drop(e, B.handR);
+  }
+
+  /** Somebody has taken it up. */
+  offTheFloor(at: THREE.Vector3): void {
+    if (!this.dropped.take(at)) return;
+    // Whoever dropped it has nothing to go back for.
+    for (const s of this.soldiers) {
+      if (s.droppedAt === at) s.droppedAt = null;
+      if (s.scramble === at) s.scramble = null;
+    }
   }
 
   /** His own gun back from the floor wherever it is: a cornered man out of time fights with something (flight.ts). */

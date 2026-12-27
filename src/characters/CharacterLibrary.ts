@@ -654,44 +654,9 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       p.object.removeFromParent();
       c.props.splice(i, 1);
     }
-    const take = (bone: number, model: string): THREE.Mesh => {
-      const key = `${bone}:${model}`;
-      let mesh = closet.get(key);
-      if (!mesh) closet.set(key, (mesh = this.makeProp(model, model)!));
-      charKit(mesh, false);
-      mesh.visible = true;
-      mesh.layers.set(0);
-      mesh.position.set(0, 0, 0);
-      mesh.quaternion.identity();
-      mesh.scale.setScalar(e.def.proportions.scale);
-      const lods = propLodsMap.get(mesh);
-      if (lods && lods.length > 0) mesh.geometry = lods[0]!;
-      return mesh;
-    };
+    const take = (bone: number, model: string): THREE.Mesh => this.wornMesh(c, e, bone, model);
     const anim = c.anim as unknown as HumanoidAnimator;
-    if (!own(o.gun)) {
-      const sock = e.model.meta.sockets.handR, meta = this.propCache.get(o.gun)!.model.meta;
-      if (sock) {
-        const gun = take(sock.bone, o.gun);
-        gun.position.set(sock.pos[0], sock.pos[1], sock.pos[2]);
-        gun.quaternion.set(sock.rot[0], sock.rot[1], sock.rot[2], sock.rot[3]);
-        c.attachProp(sock.bone, gun, true);
-        const scale = e.def.proportions.scale, fg = meta.sockets.foregrip, mz = meta.sockets.muzzle;
-        let muzzle = gun.userData.muzzle as THREE.Object3D | undefined;
-        if (!muzzle && mz) {
-          muzzle = new THREE.Object3D();
-          muzzle.position.set(mz.pos[0], mz.pos[1], mz.pos[2]);
-          gun.add(muzzle);
-          gun.userData.muzzle = muzzle;
-        }
-        c.muzzle = muzzle ?? null;
-        anim.setGrip({
-          socketPos: gun.position.clone(), socketRot: gun.quaternion.clone(),
-          foregrip: fg ? new THREE.Vector3(fg.pos[0], fg.pos[1], fg.pos[2]).multiplyScalar(scale) : null,
-          stock: Math.max(0, -meta.bounds.min[2]) * scale, reach: meta.bounds.max[2] * scale, prop: gun,
-        });
-      }
-    }
+    if (!own(o.gun)) this.gunInHand(c, e, o.gun);
     if (o.head && !own(o.head)) c.attachProp(HB.head, take(HB.head, o.head), true);
     for (const w of o.worn) c.attachProp(w.bone, take(w.bone, w.model), true);
     if (o.onGun) {
@@ -705,7 +670,32 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       }
     }
     anim.setStance(o.stance);
+    this.undone(c, e);
+    return true;
+  }
+
+  /**
+   * Another gun in his hands, and nothing else about him changed: what he had goes away (it is on the floor, or was never his). Until he
+   * goes back to the pool, like an outfit. False, and nothing touched, while the model is not loaded.
+   */
+  takeUp(char: CharacterInstance, gun: string, stance: ArchetypeDef['stance']): boolean {
+    const c = char as Character;
+    const e = this.entries.get(c.archetype);
+    if (!e || e.def.rig !== 'humanoid' || e.def.props.some(p => p.model === gun) || !this.propsReady([gun])) return false;
+    for (const p of c.props) if (p.bone === HB.handR || p.bone === HB.handL) p.object.visible = false;
+    if (!this.wardrobe.get(c)) this.wardrobe.set(c, new Map());
+    this.gunInHand(c, e, gun);
+    const anim = c.anim as unknown as HumanoidAnimator;
+    anim.setStance(stance);
+    // An outfit already knows how to give back what the body was made with.
+    if (!c.onUndress) this.undone(c, e);
+    return true;
+  }
+
+  /** What going back to the pool puts back. */
+  private undone(c: Character, e: Entry): void {
     const was = this.issued.get(c);
+    const anim = c.anim as unknown as HumanoidAnimator;
     c.onUndress = () => {
       if (was) {
         anim.setGrip(was.grip);
@@ -713,7 +703,47 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       }
       anim.setStance(stanceOf(e.def));
     };
-    return true;
+  }
+
+  /** One of the meshes this body has worn, or a new one, clean and in place on nothing. */
+  private wornMesh(c: Character, e: Entry, bone: number, model: string): THREE.Mesh {
+    const closet = this.wardrobe.get(c)!;
+    const key = `${bone}:${model}`;
+    let mesh = closet.get(key);
+    if (!mesh) closet.set(key, (mesh = this.makeProp(model, model)!));
+    charKit(mesh, false);
+    mesh.visible = true;
+    mesh.layers.set(0);
+    mesh.position.set(0, 0, 0);
+    mesh.quaternion.identity();
+    mesh.scale.setScalar(e.def.proportions.scale);
+    const lods = propLodsMap.get(mesh);
+    if (lods && lods.length > 0) mesh.geometry = lods[0]!;
+    return mesh;
+  }
+
+  /** A gun that is not his archetype's own, in his right hand, with its muzzle and where his left hand goes. */
+  private gunInHand(c: Character, e: Entry, model: string): void {
+    const sock = e.model.meta.sockets.handR, meta = this.propCache.get(model)!.model.meta;
+    if (!sock) return;
+    const gun = this.wornMesh(c, e, sock.bone, model);
+    gun.position.set(sock.pos[0], sock.pos[1], sock.pos[2]);
+    gun.quaternion.set(sock.rot[0], sock.rot[1], sock.rot[2], sock.rot[3]);
+    c.attachProp(sock.bone, gun, true);
+    const scale = e.def.proportions.scale, fg = meta.sockets.foregrip, mz = meta.sockets.muzzle;
+    let muzzle = gun.userData.muzzle as THREE.Object3D | undefined;
+    if (!muzzle && mz) {
+      muzzle = new THREE.Object3D();
+      muzzle.position.set(mz.pos[0], mz.pos[1], mz.pos[2]);
+      gun.add(muzzle);
+      gun.userData.muzzle = muzzle;
+    }
+    c.muzzle = muzzle ?? null;
+    (c.anim as unknown as HumanoidAnimator).setGrip({
+      socketPos: gun.position.clone(), socketRot: gun.quaternion.clone(),
+      foregrip: fg ? new THREE.Vector3(fg.pos[0], fg.pos[1], fg.pos[2]).multiplyScalar(scale) : null,
+      stock: Math.max(0, -meta.bounds.min[2]) * scale, reach: meta.bounds.max[2] * scale, prop: gun,
+    });
   }
 
   private mount(e: Entry, c: Character, p: { model: string; socket: string }, stance: ArchetypeDef['stance'], armed: boolean): void {

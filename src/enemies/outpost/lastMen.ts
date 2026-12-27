@@ -145,7 +145,10 @@ export class LastMen {
       return;
     }
     const s = men[0];
-    if (!s || this.lone) return;
+    if (!s) return;
+    // He was going to fight on from where he is. Nobody waits for ever.
+    if (this.lone === 'fightOn' && !s.charging && s.fighting && now - this.loneAt > LONG_ENOUGH) this.rush([s], now);
+    if (this.lone) return;
     if (this.loneAt === 0) {
       this.loneAt = now + rand(BEAT[0], BEAT[1]);
       return;
