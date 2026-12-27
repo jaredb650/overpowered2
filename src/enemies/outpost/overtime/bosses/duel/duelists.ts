@@ -20,6 +20,7 @@ import { SWORDS } from '../../../../../characters/blade/swords';
 import { BladeTrail } from '../../../../../characters/blade/trail';
 import type { HumanoidAnimator } from '../../../../../characters/animation/HumanoidAnimator';
 import { CG, type Ctx, type DamageInfo, type PlayerSystem, type RayHit } from '../../../../../core/contracts';
+import type { BossSegmentState } from '../../../../../core/gameplay';
 import type { GoreRegion } from '../../../../../characters/rig';
 import { DEV_TOOLS } from '../../../../../core/devflags';
 import { WEAPONS } from '../../../../../weapons/data';
@@ -77,10 +78,20 @@ const LINES: Readonly<Record<DuelistId, Readonly<Record<Line, readonly string[]>
     kill: ['Vacancy filled.'],
   },
 };
-const COLOR: Readonly<Record<DuelistId, { trail: number; hot: number; glint: number }>> = {
-  retainer: { trail: 0xb9c4d6, hot: 0xff2a22, glint: 0xdfe9ff },
-  incumbent: { trail: 0x9fd0ff, hot: 0x9fd0ff, glint: 0xaadcff },
+export const TRAIL: Readonly<Record<DuelistId, { cold: number; hot: number; glint: number; gain: number; hotGain: number }>> = {
+  retainer: { cold: 0xb9c4d6, hot: 0xff2a22, glint: 0xdfe9ff, gain: 0.75, hotGain: 1.4 },
+  incumbent: { cold: 0x9fd0ff, hot: 0x9fd0ff, glint: 0xaadcff, gain: 0.6, hotGain: 1 },
 };
+/** Where along the blade its ribbon runs, metres from the hilt. */
+export const trailSpan = (id: DuelistId): readonly [number, number] => {
+  const { tip } = SWORDS[BODY[id]];
+  return [tip * (id === 'retainer' ? 0.42 : 0.6), tip * 0.98];
+};
+/** The bar over his head: his health, and his nerve beside it in a colour of its own. */
+export const duelSegments = (condition: number, nerve: number, kneeling: boolean): BossSegmentState[] => [
+  { label: 'CONDITION', fill: clamp(condition, 0, 1), active: !kneeling, broken: false },
+  { label: kneeling ? 'COMPOSURE · BROKEN' : 'COMPOSURE', fill: clamp(nerve, 0, 1), active: kneeling || nerve < 1, broken: false, pale: true },
+];
 
 const BLADE_SOURCES = /^(sword|greatsword|knife|katana|claymore|bayonet|furrow)/;
 /** What kind of swing a hit of the player's is, or null if it is not one at all. */
@@ -93,13 +104,66 @@ export function swingOf(d: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'tric
   return d.amount >= (/^(greatsword|claymore)/.test(d.source) ? 190 : 110) ? 'heavy' : 'light';
 }
 
+/** A cut let fly, or a furrow running through the floor: where it is and what it looks like, on any screen. */
+export class Flight {
+  gone = 0;
+  private drawn = 1;
+  constructor(readonly kind: 'wave' | 'drag', readonly pos: THREE.Vector3, readonly dir: THREE.Vector3, public pace = 1) {}
+
+  /** What it covers in `dt`, and whether a wall ends it there. */
+  reach(ctx: Ctx, dt: number): { step: number; over: boolean } {
+    const T = this.kind === 'wave' ? WAVE : DRAG;
+    let step = T.speed * dt * this.pace;
+    let over = this.gone + step >= T.range;
+    _at.copy(this.pos);
+    if (this.kind === 'drag') _at.y += 0.5;
+    const wall = ctx.physics.raycast(_at, this.dir, step + 0.15, CG.World);
+    if (wall) {
+      step = wall.distance;
+      over = true;
+      ctx.fx.sparks(wall.point, wall.normal, 18, 0xffd0c0);
+      ctx.render.decals.add('slash', wall.point, wall.normal, 1.5, Math.random() * 6.28);
+    }
+    return { step, over };
+  }
+
+  /** On by `step`, drawing itself as it goes. True when it has run out of floor. */
+  advance(ctx: Ctx, step: number): boolean {
+    this.pos.addScaledVector(this.dir, step);
+    this.gone += step;
+    this.drawn += step;
+    if (this.kind === 'wave') {
+      if (this.drawn < 0.75) return false;
+      this.drawn = 0;
+      // A flat crescent, lying across the way it goes.
+      _left.crossVectors(UP, this.dir).normalize();
+      _n.crossVectors(this.dir, _left).normalize();
+      _v.copy(this.dir).multiplyScalar(Math.cos(1)).addScaledVector(_left, -Math.sin(1));
+      ctx.fx.slash(_to.copy(this.pos).addScaledVector(this.dir, -1.55), _n, _v, 2, 1.7, 'wave');
+      return false;
+    }
+    const g = ctx.world.nav.groundHeight(this.pos.x, this.pos.y + 0.9, this.pos.z);
+    if (Number.isNaN(g) || Math.abs(g - this.pos.y) > 0.9) return true;
+    this.pos.y = g;
+    if (this.drawn < 0.55) return false;
+    this.drawn = 0;
+    ctx.fx.sparks(_to.copy(this.pos).setY(this.pos.y + 0.1), UP, 9, 0xbfe2ff);
+    ctx.fx.dust?.(this.pos, UP, 1.1);
+    ctx.render.lights?.flash?.(_to.setY(this.pos.y + 0.3), 0x9fd0ff, 5, 5, 0.16);
+    ctx.render.decals.add('slash', _to.setY(this.pos.y + 0.02), UP, 0.9, Math.atan2(this.dir.x, this.dir.z));
+    return false;
+  }
+
+  /** A teammate's copy: it hurts nobody. True when it is spent. */
+  step(ctx: Ctx, dt: number): boolean {
+    const { step, over } = this.reach(ctx, dt);
+    return this.advance(ctx, step) || over;
+  }
+}
+
 interface Flying {
-  kind: 'wave' | 'drag';
+  readonly flight: Flight;
   owner: Duel;
-  readonly pos: THREE.Vector3;
-  readonly dir: THREE.Vector3;
-  gone: number;
-  drawn: number;
   /** Turned round by a parry: it is the player's now. */
   back: boolean;
   readonly hit: Set<PlayerSystem>;
@@ -117,6 +181,8 @@ export class Duel implements Orders, BossController, Bladework {
   /** What his arms are at, for a teammate's screen: the clip, and its clock. */
   clip = '';
   clipT = 0;
+  /** Moves begun so far: the same one twice is two. */
+  clipN = 0;
   hot = false;
   private stance = '';
   private lastDt = 1 / 60;
@@ -138,8 +204,8 @@ export class Duel implements Orders, BossController, Bladework {
   constructor(readonly id: DuelistId, readonly e: Enemy, private readonly m: DuelistManager, look: BladeLook, roll?: () => number) {
     this.look = look;
     this.fencer = new Fencer(id, this, roll);
-    this.trail = new BladeTrail(COLOR[id].trail);
-    this.trail.gain = id === 'incumbent' ? 1.3 : 0.75;
+    this.trail = new BladeTrail(TRAIL[id].cold);
+    this.trail.gain = TRAIL[id].gain;
     this.blastThrough = SHEETS[id].shaken[0];
     this.target = m.ctx.player;
     this.point.position.set(0, SWORDS[look.id].tip * 0.96, 0);
@@ -196,7 +262,7 @@ export class Duel implements Orders, BossController, Bladework {
     s.open = Math.abs(s.rise) <= 1.7 && (p.decoy || !(e.pathDist < 900) || e.pathDist < s.dist * 1.7 + 4);
     s.alive = p.alive;
     s.aimed = e.aimedAt;
-    const local = this.target === w.ctx.player;
+    const local = this.target === this.m.me;
     const weapons = w.ctx.weapons;
     s.guarding = local && (weapons?.guarding ?? false);
     const held = local ? weapons?.current : undefined;
@@ -303,6 +369,7 @@ export class Duel implements Orders, BossController, Bladework {
     this.stance = '';
     this.clip = clip;
     this.clipT = 0;
+    this.clipN++;
     this.anim.playMove(k, { mix: o.mix ?? 0.09, mirror: o.mirror, target: this.m.eye, sword: swordOpts(this.look) });
     const a = this.fencer.data;
     if (clip === 'charge') this.sound('juggernaut_step', 0.9, 0.8);
@@ -332,13 +399,14 @@ export class Duel implements Orders, BossController, Bladework {
     if (!k) return;
     this.stance = this.clip = want;
     this.clipT = 0;
+    this.clipN++;
     this.anim.playMove(k, { mix: 0.2, target: this.m.eye, sword: swordOpts(this.look) });
   }
 
   tell(crush: boolean): void {
     const { w } = this.m;
     // Red: no guard will hold this one. Turn it, or be somewhere else.
-    w.telegraphs.glint(this.tip(_at), crush ? 0xff2018 : COLOR[this.id].glint, crush ? 1.5 : 0.7, crush ? 0.42 : 0.22, this.point);
+    w.telegraphs.glint(this.tip(_at), crush ? 0xff2018 : TRAIL[this.id].glint, crush ? 0.62 : 0.24, crush ? 0.3 : 0.2, this.point);
     this.sound(crush ? 'katana_heavy_ready' : 'sword_deflect', crush ? 0.85 : 0.2, crush ? (this.id === 'retainer' ? 0.8 : 0.6) : 1.7);
   }
 
@@ -358,17 +426,19 @@ export class Duel implements Orders, BossController, Bladework {
         this.m.stats.dodged++;
         continue;
       }
-      if (!this.m.clear(e.center, _to.copy(p.position).setY(p.position.y + 1))) continue;
+      // Shoulder to shoulder: a sword comes over a low wall, never through a high one.
+      if (!this.m.clear(_at.copy(e.position).setY(e.position.y + 1.55), _to.copy(p.position).setY(p.position.y + 1.45))) continue;
       this.deliver(p, s.blow, e.position);
       if (this.fencer.state === 'dead' || this.dead) return;
     }
   }
 
   /** One blow on one player, and what he made of it. */
-  deliver(p: PlayerSystem, id: BlowId, from: THREE.Vector3): 'parry' | 'block' | 'broken' | 'hit' | 'miss' {
+  deliver(p: PlayerSystem, id: BlowId, from: THREE.Vector3): 'parry' | 'block' | 'broken' | 'hit' | 'miss' | 'sent' {
     const blow = BLOWS[id];
     const met = this.m.hurt(p, id, from);
-    if (met === 'miss') return met;
+    // A teammate's own machine says what he made of it, and throws him (net/world/duelists.ts).
+    if (met === 'miss' || met === 'sent') return met;
     this.m.stats[met]++;
     if (met === 'hit' || met === 'broken') {
       _launch.set(p.position.x - from.x, 0, p.position.z - from.z);
@@ -403,7 +473,8 @@ export class Duel implements Orders, BossController, Bladework {
       _at.copy(e.position).addScaledVector(_dir, 1.4);
       this.sound('claymore_hit_wall', 1, 0.7);
     }
-    m.fly({ kind: what, owner: this, pos: _at.clone(), dir: _dir.clone(), gone: 0, drawn: 1, back: false, hit: new Set() });
+    m.fly({ flight: new Flight(what, _at.clone(), _dir.clone()), owner: this, back: false, hit: new Set() });
+    m.net?.fly(what, _at, _dir);
   }
 
   leap(): void {
@@ -561,6 +632,7 @@ export class Duel implements Orders, BossController, Bladework {
     m.note(met, this, 0, _at);
     // The player's own arms feel it, and after a parry his answer is already on the way.
     if (m.byLocal(d)) m.ctx.weapons?.bladeMet?.(parry ? 'parry' : 'block');
+    else m.net?.arms(parry ? 'parry' : 'block');
     if (parry) this.fencer.riposte();
     return met;
   }
@@ -589,6 +661,7 @@ export class Duel implements Orders, BossController, Bladework {
     this.stance = '';
     this.clip = want;
     this.clipT = 0;
+    this.clipN++;
     this.flickAt = m.w.now + 0.26;
     this.anim.playMove(k, { mix: 0.03, target: m.eye, sword: swordOpts(this.look) });
     void e;
@@ -637,7 +710,7 @@ export class Duel implements Orders, BossController, Bladework {
   }
 
   onPlateLost(_e: Enemy, w: AiWorld): void {
-    this.fencer.unsettle(4);
+    this.fencer.unsettle(1);
     w.ctx.audio.play('metal_clang', { position: this.e.center, volume: 0.7, pitchJitter: 0.1 });
   }
 
@@ -696,10 +769,10 @@ export class Duel implements Orders, BossController, Bladework {
   kindled(): void {
     this.hot = this.look.hot.visible = true;
     this.phase = 1;
-    this.trail.setColor(COLOR[this.id].hot, this.id === 'retainer' ? 1.5 : 1.8);
+    this.trail.setColor(TRAIL[this.id].hot, TRAIL[this.id].hotGain);
     const { fx, render } = this.m.ctx;
-    fx.ring(this.e.center, UP, COLOR[this.id].hot, 3.2);
-    render.lights?.flash?.(this.e.center, COLOR[this.id].hot, 12, 9, 0.4);
+    fx.ring(this.e.center, UP, TRAIL[this.id].hot, 3.2);
+    render.lights?.flash?.(this.e.center, TRAIL[this.id].hot, 12, 9, 0.4);
     this.m.note('kindle', this, 0);
   }
 
@@ -722,7 +795,9 @@ export class Duel implements Orders, BossController, Bladework {
   }
 
   sound(id: string, volume = 1, pitch = 1): void {
-    this.m.ctx.audio.play(id, { position: this.e.center, volume, pitch, pitchJitter: 0.05 });
+    const { ctx } = this.m;
+    ctx.audio.play(id, { position: this.e.center, volume, pitch, pitchJitter: 0.05 });
+    if (ctx.coop?.hosting) ctx.coop.world?.enemySound?.(id, this.e.center, volume, pitch);
   }
 
   /** The point of the sword, in the world. */
@@ -736,12 +811,9 @@ export class Duel implements Orders, BossController, Bladework {
     return out.copy(to).addScaledVector(_v.set(Math.sin(e.yaw), 0, Math.cos(e.yaw)), 0.55);
   }
 
-  segments(): Enemy['bossSegments'] {
+  segments(): BossSegmentState[] {
     const f = this.fencer;
-    return [
-      { label: 'CONDITION', fill: clamp(this.e.health / Math.max(1, this.e.maxHealth), 0, 1), active: !f.kneeling, broken: false },
-      { label: f.kneeling ? 'COMPOSURE · BROKEN' : 'COMPOSURE', fill: clamp(1 - f.composure / f.sheet.composure.most, 0, 1), active: f.kneeling || f.composure > 0, broken: false, pale: true },
-    ];
+    return duelSegments(this.e.health / Math.max(1, this.e.maxHealth), 1 - f.composure / f.sheet.composure.most, f.kneeling);
   }
 
   gone(): void {
@@ -751,10 +823,20 @@ export class Duel implements Orders, BossController, Bladework {
 
   late(dt: number): void {
     if (this.dead || this.held || !this.e.alive) return this.trail.clear();
-    const s = SWORDS[this.look.id];
-    this.trail.update(this.look.sword, s.half * 0.75, s.tip * 0.98, dt);
+    const [from, to] = trailSpan(this.id);
+    this.trail.update(this.look.sword, from, to, dt);
   }
 }
+
+/** What the co-op host's side of the wire does for a duel. */
+export interface DuelNet {
+  dealt(p: PlayerSystem, blow: BlowId): void;
+  arms(how: 'block' | 'parry'): void;
+  fly(kind: 'wave' | 'drag', pos: THREE.Vector3, dir: THREE.Vector3): void;
+  weaponOf(p: PlayerSystem): string | undefined;
+}
+/** The manager with somebody on the floor, for the co-op world to read. */
+export const liveDuels: { m: DuelistManager | null } = { m: null };
 
 export interface DuelStats { hit: number; block: number; broken: number; parry: number; dodged: number; cut: number; turned: number }
 
@@ -767,18 +849,17 @@ export class DuelistManager {
   readonly stats: DuelStats = { hit: 0, block: 0, broken: 0, parry: 0, dodged: 0, cut: 0, turned: 0 };
   /** Co-op host: sends what `note` hears. */
   onNote: ((what: DuelNote, d: Duel, k: number, at?: THREE.Vector3) => void) | null = null;
-  /** Co-op host: a blow on a teammate, whose own machine says what became of it. */
-  onRemoteBlow: ((p: PlayerSystem, d: DuelistId, blow: BlowId, from: THREE.Vector3) => void) | null = null;
+  /** Co-op host: the teammates' side of it (net/world/duelists.ts). */
+  net: DuelNet | null = null;
   private readonly flying: Flying[] = [];
   private pending: DuelistId[] = [];
   private pendingIn = 0;
   private roundOn = false;
   private ordered = false;
-  private solo: PlayerSystem[] = [];
+  private readonly solo: PlayerSystem[] = [];
   private lastWave = 0;
 
   constructor(readonly ctx: Ctx, private readonly o: Outpost | null, private readonly manager: EnemyManager) {
-    this.solo = [ctx.player];
     if (DEV_TOOLS && typeof window !== 'undefined') (window as unknown as { __duels?: DuelistManager }).__duels = this;
   }
 
@@ -836,24 +917,16 @@ export class DuelistManager {
     const e = manager.spawn('husk', at);
     if (!e) return null;
     const sheet = SHEETS[id];
-    e.def = sheetDef(id);
-    swapEnemyArchetype(e, ctx, archetype, { clearPlates: true });
-    const look = bladeLook(e.char);
-    if (!look) {
+    if (!dressDuelist(e, id, ctx, manager)) {
       manager.despawn(e);
       return null;
     }
-    e.maxHealth = e.health = sheet.health;
+    const look = bladeLook(e.char)!;
+    e.health = e.maxHealth;
     e.damageMul = e.speedMul = 1;
     e.score = sheet.score;
-    e.isBoss = true;
-    e.attacks = [];
-    e.behaviours = [];
-    e.behaviour = null;
     e.footbound = true;
     for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9);
-    manager.fitPlates(e, platesOf(id));
-    e.displayName = sheet.name;
     const p = ctx.player.position;
     e.yaw = Math.atan2(p.x - at.x, p.z - at.z);
     const duel = new Duel(id, e, this, look);
@@ -861,6 +934,7 @@ export class DuelistManager {
     e.blade = duel;
     e.dummy = !aiOn;
     e.bossSegments = duel.segments();
+    liveDuels.m = this;
     this.duels.push(duel);
     bladesOut.n = this.duels.length;
     ctx.audio.play('boss_intro', { position: at, volume: 0.8 });
@@ -874,16 +948,34 @@ export class DuelistManager {
     return this.duels.some(o => o !== d && o.e.alive && !o.dead && (o.fencer.busy || o.fencer.kneeling) && o.e.position.distanceToSquared(this.w.player.position) < 14 * 14);
   }
 
+  /** The player at this machine. In co-op the enemies' own `ctx.player` is whoever is being fought. */
+  get me(): PlayerSystem {
+    return this.ctx.coop?.world?.me ?? this.ctx.player;
+  }
+
   players(): readonly PlayerSystem[] {
-    return everyPlayer(this.w) ?? this.solo;
+    const all = everyPlayer(this.w);
+    if (all) return all;
+    // Alone, or on a hologram's turn, the one he is fighting.
+    this.solo[0] = this.w.ctx.player;
+    return this.solo;
   }
 
   /** Deals a blow and reads back what the player's own guard made of it. */
-  hurt(p: PlayerSystem, id: BlowId, from: THREE.Vector3): 'parry' | 'block' | 'broken' | 'hit' | 'miss' {
+  hurt(p: PlayerSystem, id: BlowId, from: THREE.Vector3): 'parry' | 'block' | 'broken' | 'hit' | 'miss' | 'sent' {
     blowLanded.result = null;
+    const mine = p === this.me;
+    if (!mine) this.net?.dealt(p, id);
     p.takeDamage({ amount: BLOWS[id].damage, from: _w.copy(from), type: 'melee', source: id });
-    if (p !== this.ctx.player) return 'hit';
+    if (!mine) return 'sent';
     return blowLanded.result ?? 'miss';
+  }
+
+  /** A teammate's machine has answered for a blow he was dealt. */
+  answered(blow: BlowId, met: 'parry' | 'block' | 'broken' | 'hit'): void {
+    this.stats[met]++;
+    const id: DuelistId = blow.startsWith('duel_retainer') ? 'retainer' : 'incumbent';
+    this.duels.find(d => d.id === id && d.e.alive && !d.dead)?.fencer.met(met, BLOWS[blow]);
   }
 
   /** The round or the swing was fired by the player at this machine. */
@@ -938,10 +1030,10 @@ export class DuelistManager {
     const { ctx } = this;
     if (this.slowLeft > 0 && (this.slowLeft -= ctx.time.realDt) <= 0) ctx.time.popScale('duelFell');
     if (!this.duels.length && !this.pending.length && !this.flying.length) {
-      duelHush.on = false;
+      duelHush.who.clear();
       return this.falling(dt);
     }
-    this.eye.copy(ctx.player.eye);
+    this.eye.copy(this.me.eye);
     if (this.pending.length && (this.pendingIn -= dt) <= 0) {
       if (!this.ordered) {
         this.ordered = true;
@@ -976,97 +1068,66 @@ export class DuelistManager {
 
   /** The Garrison gives a sword fight room: nobody shoots a man who has put his gun away for it. */
   private hush(): void {
-    let on = false;
-    const id = this.ctx.weapons?.current;
-    if (this.duels.length && !this.ctx.coop?.world && id && WEAPONS[id]?.mode === 'melee') {
-      const p = this.ctx.player.position;
-      for (const d of this.duels) if (d.e.alive && d.e.position.distanceToSquared(p) < 11 * 11) on = true;
+    const { who } = duelHush;
+    who.clear();
+    if (!this.duels.length) return;
+    for (const p of this.players()) {
+      const id = p === this.me ? this.ctx.weapons?.current : this.net?.weaponOf(p);
+      if (!id || WEAPONS[id as keyof typeof WEAPONS]?.mode !== 'melee') continue;
+      if (this.duels.some(d => d.e.alive && d.e.position.distanceToSquared(p.position) < 11 * 11)) who.add(p);
     }
-    duelHush.on = on;
   }
 
   private fliers(dt: number): void {
-    const { ctx } = this;
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const f = this.flying[i]!;
-      const T = f.kind === 'wave' ? WAVE : DRAG;
-      let step = T.speed * dt * (f.back ? 1.5 : 1);
-      let over = f.gone + step >= T.range;
-      _at.copy(f.pos);
-      if (f.kind === 'drag') _at.y += 0.5;
-      if (this.ray(_at, f.dir, step + 0.15)) {
-        step = _hit.distance;
-        over = true;
-        ctx.fx.sparks(_hit.point, _hit.normal, 18, 0xffd0c0);
-        ctx.render.decals.add('slash', _hit.point, _hit.normal, 1.5, Math.random() * 6.28);
-      }
-      this.meetFlier(f, step);
-      f.pos.addScaledVector(f.dir, step);
-      f.gone += step;
-      f.drawn += step;
-      if (f.kind === 'drag') {
-        const g = ctx.world.nav.groundHeight(f.pos.x, f.pos.y + 0.9, f.pos.z);
-        if (Number.isNaN(g) || Math.abs(g - f.pos.y) > 0.9) over = true;
-        else f.pos.y = g;
-        if (f.drawn >= 0.55) {
-          f.drawn = 0;
-          ctx.fx.sparks(_to.copy(f.pos).setY(f.pos.y + 0.1), UP, 9, 0xbfe2ff);
-          ctx.fx.dust?.(f.pos, UP, 1.1);
-          ctx.render.lights?.flash?.(_to.setY(f.pos.y + 0.3), 0x9fd0ff, 5, 5, 0.16);
-          ctx.render.decals.add('slash', _to.setY(f.pos.y + 0.02), UP, 0.9, Math.atan2(f.dir.x, f.dir.z));
-        }
-      } else if (f.drawn >= 0.75) {
-        f.drawn = 0;
-        // A flat crescent, lying across the way it goes.
-        _left.crossVectors(UP, f.dir).normalize();
-        _n.crossVectors(f.dir, _left).normalize();
-        _v.copy(f.dir).multiplyScalar(Math.cos(1)).addScaledVector(_left, -Math.sin(1));
-        ctx.fx.slash(_to.copy(f.pos).addScaledVector(f.dir, -1.55), _n, _v, 2, 1.7, 'wave');
-      }
-      if (over) this.flying.splice(i, 1);
+      const { step, over } = f.flight.reach(this.ctx, dt);
+      const spent = this.meetFlier(f, step);
+      if (f.flight.advance(this.ctx, step) || over || spent) this.flying.splice(i, 1);
     }
   }
 
-  private meetFlier(f: Flying, step: number): void {
-    const T = f.kind === 'wave' ? WAVE : DRAG;
+  /** Whoever it crosses this frame. True when it is done. */
+  private meetFlier(f: Flying, step: number): boolean {
+    const { pos, dir, kind } = f.flight;
     if (f.back) {
       const { e } = f.owner;
-      if (!e.alive || f.owner.dead || f.pos.distanceTo(e.center) > 1.5 + step) return;
+      if (!e.alive || f.owner.dead || pos.distanceTo(e.center) > 1.5 + step) return false;
       // His own cut, home again.
-      f.gone = 1e9;
       f.owner.fencer.returned();
-      this.ctx.fx.sparks(e.center, _n.copy(f.dir).negate(), 34, 0xffd0c0);
+      this.ctx.fx.sparks(e.center, _n.copy(dir).negate(), 34, 0xffd0c0);
       f.owner.sound('katana_deflect_parry', 1, 0.7);
-      return;
+      return true;
     }
+    const half = (kind === 'wave' ? WAVE : DRAG).half;
+    const flat = Math.hypot(dir.x, dir.z) || 1;
+    const ux = dir.x / flat, uz = dir.z / flat;
     for (const p of this.players()) {
       if (!p.alive || f.hit.has(p)) continue;
-      const dx = p.position.x - f.pos.x, dz = p.position.z - f.pos.z;
-      const flat = Math.hypot(f.dir.x, f.dir.z) || 1;
-      const ux = f.dir.x / flat, uz = f.dir.z / flat;
+      const dx = p.position.x - pos.x, dz = p.position.z - pos.z;
       const along = dx * ux + dz * uz;
-      if (along < -0.3 || along > step + 0.45 || Math.abs(dx * uz - dz * ux) > T.half) continue;
-      if (f.kind === 'drag') {
-        if (p.position.y > f.pos.y + DRAG.hop || p.state === 'dash') continue;
+      if (along < -0.3 || along > step + 0.45 || Math.abs(dx * uz - dz * ux) > half) continue;
+      if (kind === 'drag') {
+        if (p.position.y > pos.y + DRAG.hop || p.state === 'dash') continue;
         f.hit.add(p);
         this.stats.hit++;
-        p.takeDamage({ amount: BLOWS[QUAKED].damage, from: _w.copy(f.pos), type: 'crush', source: QUAKED });
+        p.takeDamage({ amount: BLOWS[QUAKED].damage, from: _w.copy(pos), type: 'crush', source: QUAKED });
         p.launch(_launch.set(ux * 3, 7, uz * 3));
         continue;
       }
-      const y = f.pos.y;
       const low = p.state === 'slide' || p.state === 'crouch';
-      if (y < p.position.y - 0.1 || y > p.position.y + (low ? 1 : 1.9) || p.state === 'dash') continue;
+      if (pos.y < p.position.y - 0.1 || pos.y > p.position.y + (low ? 1 : 1.9) || p.state === 'dash') continue;
       f.hit.add(p);
-      _to.copy(p.position).addScaledVector(f.dir, -3);
-      const met = f.owner.deliver(p, SPECIAL.wave, _to);
-      if (met === 'parry') {
-        f.back = true;
-        f.gone = 0;
-        f.dir.subVectors(f.owner.e.center, f.pos).normalize();
-      } else f.gone = 1e9;
-      return;
+      _to.copy(p.position).addScaledVector(dir, -3);
+      if (f.owner.deliver(p, SPECIAL.wave, _to) !== 'parry') return true;
+      // Turned: it goes home, faster than it came.
+      f.back = true;
+      f.flight.gone = 0;
+      f.flight.pace = 1.5;
+      dir.subVectors(f.owner.e.center, pos).normalize();
+      return false;
     }
+    return false;
   }
 
   // -------------------------------------------------------------------------------------------------------------------------
@@ -1133,7 +1194,7 @@ export class DuelistManager {
     this.duels.length = this.flying.length = bladesOut.n = 0;
     this.pending = [];
     this.roundOn = false;
-    duelHush.on = false;
+    duelHush.who.clear();
     if (this.slowLeft > 0) this.ctx.time.popScale('duelFell');
     this.slowLeft = 0;
   }
@@ -1143,6 +1204,26 @@ export class DuelistManager {
     for (const d of this.duels) if (d.e.alive) this.manager.despawn(d.e);
     this.reset();
   }
+}
+
+/**
+ * Turns a bare body into him: model, armour, name and bar. The host's man and a guest's copy of him are dressed by the same
+ * hands. False while his model is still on its way in.
+ */
+export function dressDuelist(e: Enemy, id: DuelistId, ctx: Ctx, manager: EnemyManager): boolean {
+  const body = BODY[id];
+  if (!ctx.characters.has?.(body)) return false;
+  e.def = sheetDef(id);
+  swapEnemyArchetype(e, ctx, body, { clearPlates: true });
+  if (!bladeLook(e.char)) return false;
+  e.maxHealth = SHEETS[id].health;
+  e.isBoss = true;
+  e.attacks = [];
+  e.behaviours = [];
+  e.behaviour = null;
+  e.displayName = SHEETS[id].name;
+  manager.fitPlates(e, platesOf(id));
+  return true;
 }
 
 /** His plates as the armour system wants them: strengths as shares of his health. */

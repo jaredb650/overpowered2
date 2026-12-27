@@ -54,6 +54,7 @@ import { OvertimeAir } from './world/overtime';
 import { OvertimeTroops } from './world/overtimeTroops';
 import { OvertimeStrikesNet } from './world/overtimeStrikes';
 import { OvertimeBosses } from './world/overtimeBosses';
+import { DuelistsNet } from './world/duelists';
 import { OvertimeMachinesNet } from './world/overtimeMachines';
 import { OvertimeTankDropNet } from './world/overtimeTankDrop';
 import { TiamatNet } from './world/tiamat';
@@ -78,6 +79,7 @@ export class CoopWorld {
   readonly overtimeStrikes: OvertimeStrikesNet;
   /** Stage 4N: Overtime bosses (Captured Frame + W.O. Rook, Provost Marshal + Cuffs/Snatch). */
   readonly overtimeBosses: OvertimeBosses;
+  readonly duelists: DuelistsNet;
   /** Stage 6N: Overtime machine rounds (Strike Jets & Helicopter tail-loss / egress). */
   readonly overtimeMachines: OvertimeMachinesNet;
   /** Stage 7N: Overtime Tank Drop by Parachute replication & guest canopy hits. */
@@ -143,6 +145,7 @@ export class CoopWorld {
     this.overtimeTroops = new OvertimeTroops(w, this.enemies, this.targeting);
     this.overtimeStrikes = new OvertimeStrikesNet(w);
     this.overtimeBosses = new OvertimeBosses(w, this.enemies);
+    this.duelists = new DuelistsNet(w, this.enemies, this.targeting, () => this.claims.applying);
     this.overtimeTankDrop = new OvertimeTankDropNet(w);
     // Before Claims, which lets a guest's rounds hurt them; after Replicas, whose clock their copies are drawn by.
     this.vehicles = new Vehicles(w, this.enemies);
@@ -186,7 +189,7 @@ export class CoopWorld {
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
     this.eliteNet = new EliteNet(w, this.enemies, this.credit);
     this.enemies.override = enemy => this.eliteNet.posture(enemy);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop, w.later, this.time, moves, identity, this.eliteNet, implants, this.enemies];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.duelists, this.overtimeMachines, this.overtimeTankDrop, w.later, this.time, moves, identity, this.eliteNet, implants, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -310,7 +313,7 @@ export class CoopWorld {
   /** Host: what lies in the shared world now, for a guest who was loading, joined late or came back: pods, dropped guns, what is broken. */
   private catchUp(id: string): void {
     // Each on its own: one that fails must not cost the guest the others.
-    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop, this.eliteNet]) {
+    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.duelists, this.overtimeMachines, this.overtimeTankDrop, this.eliteNet]) {
       try { part.catchUp(id); } catch (error) { console.warn('[coop] A catch-up for an arriving guest failed', error); }
     }
   }
@@ -390,6 +393,7 @@ export class CoopWorld {
     this.overtimeTroops.animate(dt);
     this.overtimeStrikes.animate(dt);
     this.overtimeBosses.animate(dt);
+    this.duelists.animate(dt);
     this.overtimeMachines.animate(dt);
     this.overtimeTankDrop.animate(dt);
     // After the copies are posed, so a muzzle is where its gun is.

@@ -9,7 +9,7 @@ import * as THREE from 'three';
 /** Places kept, the most put in between two frames, and points across the ribbon (dark, dim, bright). */
 const ROWS = 48, BETWEEN = 6;
 const ACROSS = [0, 0.62, 1] as const;
-const LIGHT = [0, 0.16, 1] as const;
+const LIGHT = [0, 0.1, 1] as const;
 /** Seconds a place stays lit, and the tip speed (m/s) at which the ribbon starts and at which it is full. */
 const LIFE = 0.12, SPEED = [8, 18] as const;
 /** Radians a step between two places may turn. */

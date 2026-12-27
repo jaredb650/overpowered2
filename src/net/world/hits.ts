@@ -667,7 +667,7 @@ export class Hits implements WorldModule {
       else if (enemy) manager.withdraw(enemy);
     } finally {
       // Whose kill it was, for the kill feed (credit.ts).
-      ctx.events.emit('coop:kill', { by: Number.isInteger(value.by) ? value.by! : -1, id: value.id, boss: enemy?.isBoss === true, head: value.head === true });
+      ctx.events.emit('coop:kill', { by: Number.isInteger(value.by) ? value.by! : -1, id: value.id, boss: enemy?.isBoss === true || enemy?.displayName !== undefined, head: value.head === true, name: enemy?.displayName });
       this.toldKill.delete(value.uid);
       this.onKill.delete(value.uid);
       this.replicas.keepBody(value.uid);
@@ -691,7 +691,7 @@ export class Hits implements WorldModule {
         this.ownKill(standIn(foretold, value), damage, value);
       }
     } finally {
-      ctx.events.emit('coop:kill', { by: Number.isInteger(value.by) ? value.by! : -1, id: value.id, boss: foretold.boss === true, head: value.head === true });
+      ctx.events.emit('coop:kill', { by: Number.isInteger(value.by) ? value.by! : -1, id: value.id, boss: foretold.boss === true, head: value.head === true, name: (this.replicas.map.get(value.uid)?.enemy as { displayName?: string } | undefined)?.displayName });
       this.toldKill.delete(value.uid);
       this.onKill.delete(value.uid);
     }

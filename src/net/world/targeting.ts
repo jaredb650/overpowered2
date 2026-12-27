@@ -347,7 +347,17 @@ export class Targeting implements WorldModule {
       this.receivingDamage = true;
       try { ctx.player.takeDamage({ amount: value.amount, from, type: value.type as PlayerDamage['type'], source: value.source }); }
       finally { this.receivingDamage = false; }
+      this.afterHurt?.(value.source, from);
     }
+  }
+
+  /** Guest: told of each hurt after the player has taken it (a swordsman's blow is answered: duelists.ts). */
+  afterHurt: ((source: string, from: THREE.Vector3) => void) | null = null;
+
+  /** Host: whose stand-in this is, or null for the player at this machine. */
+  peerOf(player: PlayerSystem): string | null {
+    for (const [id, adapter] of this.adapters) if (adapter.player === player) return player === this.w.ctx.player ? null : id;
+    return null;
   }
 
   /** Host: this guest as the game's player type, if they have ever stood in the world (kept while their connection is down). */

@@ -213,6 +213,10 @@ All 6 first-batch troops + Air Liaison register in `src/enemies/outpost/overtime
 - **4A Captured Frame & Warrant Officer Rook** (`bosses/capturedFrame.ts`, `docs/notes/overtime-4a.md`): Rounds `18, 30, 42...` (2 Frames from ordinal 3); 6.2 m pad-bound Distraint Frame (zero wall clipping, jet descent onto `marks.ts` `MechPad` `>= 25 m` from players), 4 announced weapons (`<= 80` single hit), 6 breakable parts + 4,500 hull (`<= 5%` hit cap) with HUD part pips, blown canopy -> W.O. Rook on-foot/capture finale (slow-mo on Rook end only).
 - **4B The Provost Marshal** (`bosses/provostMarshal.ts`, `docs/notes/overtime-4b.md`): Rounds `24, 36, 48...`; 1.95 m MP commander arriving on foot with 6-man shield detail; 3 named 2,000 HP segments (`CAUTION` / `ARREST` / `SENTENCE`, `<= 4%` hit cap, 2 s break stagger), baton combo, cuff shot + reel (2 melee frees; friend tether-cut frees in co-op), single-weapon confiscation (`>= 3 s` spacing), 2 segment-2 strafing drones, and 25 m aerial snatch lift.
 
+## Duel rounds: the two swordsmen (2026-12-27)
+The Retainer (samurai, round 15), the Incumbent (knight, round 21), both together from 27 and every sixth round after. All of it, numbers and
+code: `duelists.md`.
+
 ## Stage 5: Enemy Sky Strikes & Air Liaison (5A, 5N)
 
 - `src/enemies/outpost/overtime/strikes.ts` & `troops/airLiaison.ts` (`docs/notes/overtime-5a.md`): Four strikes (`shelling`, `strafe`, `rocket`, `bombs`) with strict warning floors, zero damage under roofs (`isUnderRoof`), Air Liaison (back radio + 2.0 m aerial + red laser designator) whose death scatters strikes `>= 12 m` and cancels 1/3, shootable Strafe Jet, and HUD warning chip. Never fires on machine or boss rounds.

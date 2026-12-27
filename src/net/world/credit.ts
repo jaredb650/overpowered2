@@ -26,7 +26,8 @@ import { WEAPONS } from '../../weapons/data';
 import { ENEMY_IDS, validVec, type Vec } from './wire';
 
 /** An enemy died, on any screen: who killed it (`by` a slot, -1 nobody's) and what it was. */
-export interface KillNews { by: number; id: EnemyId; boss: boolean; head: boolean }
+/** `name`: his own, when he has one (a boss, a swordsman): it is news under that, not under the body he was made from. */
+export interface KillNews { by: number; id: EnemyId; boss: boolean; head: boolean; name?: string }
 
 declare module '../../core/contracts' {
   interface GameEvents {
@@ -95,7 +96,7 @@ export class Credit implements WorldModule {
       w.listen('enemy:killed', event => {
         const id = this.killer(event);
         this.killedBy.set(event.enemy.uid, { id, at: performance.now() });
-        w.ctx.events.emit('coop:kill', { by: this.slotOf(id), id: event.enemy.id, boss: event.enemy.isBoss === true, head: event.headshot });
+        w.ctx.events.emit('coop:kill', { by: this.slotOf(id), id: event.enemy.id, boss: event.enemy.isBoss === true || (event.enemy as { displayName?: string }).displayName !== undefined, head: event.headshot, name: (event.enemy as { displayName?: string }).displayName });
       });
       w.listen('enemy:wounded', event => {
         const id = this.acting(event.damage.source);

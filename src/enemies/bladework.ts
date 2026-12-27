@@ -10,10 +10,10 @@ import type { DamageInfo } from '../core/contracts';
 export type BladeMeet = 'cut' | 'block' | 'parry' | 'open';
 
 /**
- * While a duel is on, the Garrison holds its fire on a player who has put his gun away for it (outpost/weapons.ts asks, the
- * duel's manager answers).
+ * While a duel is on, the Garrison holds its fire on a player who has put his gun away for it: those players (outpost/weapons.ts
+ * asks, the duel's manager answers).
  */
-export const duelHush = { on: false };
+export const duelHush = { who: new Set<object>() };
 /** How many swordsmen stand on this machine: with none, a projectile asks nobody anything. */
 export const bladesOut = { n: 0 };
 

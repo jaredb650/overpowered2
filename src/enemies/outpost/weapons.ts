@@ -89,7 +89,8 @@ const canFireSidearm = (e: Enemy): boolean => {
 };
 
 /** One of his own is in the way. Whether that stops him depends on who he is. */
-const heldBack = (s: Soldier): boolean => duelHush.on || s.squad.outpost.captives.stopsFire(s);
+const heldBack = (s: Soldier): boolean =>
+  (duelHush.who.size > 0 && duelHush.who.has(s.e.quarry ?? s.squad.outpost.w.ctx.player)) || s.squad.outpost.captives.stopsFire(s);
 
 /** Everything a shot needs that does not depend on the gun. */
 export function nerveOf(s: Soldier, w: AiWorld): number {
