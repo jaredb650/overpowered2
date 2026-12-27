@@ -15,6 +15,8 @@ import { mpHelmet } from './archetypes/overtime';
 import { ELITE_HELMETS } from './archetypes/elites';
 import { ELITE_PROPS } from './eliteProps';
 import { husk } from './archetypes/creatures';
+import { blastHelmet, coveredHelmet, drumHelmet, facePlate, flashHelmet, heavyHelmet, patrolCap, plainHelmet, runnerGoggles, smokeHood, vetBeret } from './archetypes/variants';
+import { VARIANT_PROPS } from './variantProps';
 import { buildBloaterCyst, buildButcherHook, CYST_AMBER } from './archetypes/sumpCreaturesA';
 import { buildTitanHoistShackle, buildTitanStumpCables } from './archetypes/sumpCreaturesB';
 import { headOnly, sideBlown, toHead, topBlown } from './parts/headWreck';
@@ -619,6 +621,19 @@ export const PROPS: Record<string, PropDef> = {
   huskHeadPartialTop: partialHead('husk', husk, topBlown),
   bruteHeadPartialSide: partialHead('brute', brute, sideBlown),
   bruteHeadPartialTop: partialHead('brute', brute, topBlown),
+  // The regular troops' subtypes (variantProps.ts, archetypes/variants.ts). Anything named `...Helmet` gets its own shards.
+  ...VARIANT_PROPS,
+  patrolCap: { ...wornOnHead('trooper', patrolCap), tris: 1400, atlas: 256, voxelScale: 0.75 },
+  vetBeret: { ...wornOnHead('trooper', vetBeret), tris: 1400, atlas: 256, voxelScale: 0.75 },
+  runnerGoggles: { ...wornOnHead('trooper', runnerGoggles), tris: 1400, atlas: 256, voxelScale: 0.75 },
+  plainHelmet: wornOnHead('trooper', plainHelmet),
+  coveredHelmet: wornOnHead('trooper', coveredHelmet),
+  heavyHelmet: wornOnHead('trooper', heavyHelmet),
+  drumHelmet: wornOnHead('gunner', drumHelmet),
+  facePlate: { ...wornOnHead('gunnerLight', facePlate), tris: 1800, voxelScale: 0.8 },
+  blastHelmet: wornOnHead('rocketeer', blastHelmet),
+  flashHelmet: wornOnHead('rocketeer', flashHelmet),
+  smokeHood: { ...wornOnHead('rocketeer', smokeHood), tris: 2800 },
   // The Elite Troops (eliteProps.ts, archetypes/elites.ts).
   ...ELITE_PROPS,
   ...Object.fromEntries(Object.entries(ELITE_HELMETS).map(([id, [archetype, build]]) => [id, { ...wornOnHead(archetype, build), tris: 3200, atlas: 384 }])),

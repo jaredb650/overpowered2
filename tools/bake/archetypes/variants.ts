@@ -1,0 +1,693 @@
+/**
+ * The regular troops' subtypes (docs/notes/troop-variants.md): the two light bodies, the headgear and everything worn on a bone.
+ *
+ * Colour is the family (blue troopers, brown and amber shotgunners, dark red Brutes, green rocketeers) and one big shape is the
+ * subtype. Worn pieces are built on the body they are for and then moved so their bone is the origin, one model a bone: a
+ * piece can be shot off, and it leaves with a severed limb. The guns are in `../variantProps.ts`.
+ *
+ * The paint is the garrison's, not the Foreclosure militia's (`soldiers.ts`).
+ */
+import { archetypeById, unitRigFor, type ArchetypeDef } from '../../../src/characters/archetypes';
+import type { Socket } from '../../../src/characters/format';
+import { DETAIL_CLOTH, Model, type Edit, type Mat } from '../model';
+import type { PropDef } from '../props';
+import {
+  add, at, blend, capsule, cone, cut, cyl, ellipsoid, fbm, frameE, frameY, frustum, mix, rbox, sphere, spline, strap, sub, torus,
+  type Shape, type V3,
+} from '../sdf';
+import {
+  belt, conform, groove, handsAndHead, headP, helmet, hood, hosePath, kneePad, lineH, lineV, padOn, pauldron, plate, pouch, respirator, rivets,
+  stencil, suit, surfaceHit, visorSlit,
+} from '../parts/gear';
+import { cloth, darkSteel, glow, hexc, leather, paintedMetal, rubber, steel } from '../parts/materials';
+import { B, Sk, type Side } from '../parts/skeleton';
+import { clothedBody } from './soldiers';
+
+const BOTH: readonly Side[] = [1, -1];
+const accentOf = (def: ArchetypeDef, s = 1) => glow([def.accent[0], def.accent[1], def.accent[2]], s);
+
+/** The garrison's paint: what the soldiers wear everywhere but in Foreclosure. */
+export const PAINT = {
+  trooper: () => paintedMetal(0x3c4a5c, 0.5, 1),
+  trooperDark: () => paintedMetal(0x27313f, 0.5, 1),
+  trooperCloth: () => cloth(0x2a3442, 0.6),
+  web: () => cloth(0x14171c, 0.2),
+  /** A shade lighter than the webbing, so a veteran's pouches show against it without shouting. */
+  pouch: () => cloth(0x39424c, 0.35),
+  gunner: () => paintedMetal(0x2e2a26, 0.55, 1),
+  gunnerCoat: () => cloth(0x3a3026, 0.8),
+  gunnerHide: () => leather(0x2a2018),
+  brute: () => paintedMetal(0x4a2420, 0.5, 1),
+  bruteIron: () => paintedMetal(0x24262a, 0.55, 1),
+  rocketeer: () => paintedMetal(0x394a42, 0.5, 1),
+  rocketeerWeb: () => cloth(0x2a3128, 0.3),
+};
+const brass: Mat = { albedo: [0.62, 0.45, 0.17], rough: 0.36, metal: 0.95, detail: 2, wear: 0.4 };
+
+/** The bare trooper under his plate. Same mask, same visor, nothing on the shoulders, arms or shins: conscripts and Runners. */
+export function troopLight(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
+  const web = PAINT.web();
+  const { body, sockets } = clothedBody(m, sk, { suit: PAINT.trooperCloth(), mass: 0.95, folds: 1.25 });
+  const torso = m.snapshot();
+  // A plain cloth vest where the plate would be, open at the sides, with a flat front pocket.
+  const vest = cloth(0x343d4a, 0.5);
+  m.add(conform(torso, 0.011, 0.016, rbox([0, 1.33, 0.08], [0.15, 0.15, 0.14], 0.03), 0.005), vest, B.chest);
+  m.add(conform(torso, 0.011, 0.016, rbox([0, 1.33, -0.1], [0.15, 0.15, 0.14], 0.03), 0.005), vest, B.chest);
+  const front = m.snapshot();
+  groove(m, front, lineV(0, 1.18, 1.47, 0.1));
+  for (const s of BOTH) {
+    const hit = surfaceHit(front, [s * 0.075, 1.29, 0.3], [0, 0, -1]);
+    m.add(rbox(add(hit, [0, 0, 0.002]), [0.044, 0.04, 0.009], 0.007), vest, B.chest, { rigid: true });
+    m.add(rbox(add(hit, [0, 0.03, 0.006]), [0.046, 0.014, 0.009], 0.005), vest, B.chest, { rigid: true });
+  }
+  belt(m, sk, torso, 1.03, web, steel);
+  for (const s of BOTH) {
+    pouch(m, surfaceHit(torso, [s * 0.1, 1.085, 0.3], [0, 0, -1]), web, { bone: B.spine, size: [0.036, 0.044, 0.02] });
+    // Rolled cuffs, and a thin stripe in the family's blue where the shoulder plate's would be.
+    const { upper, fore, hand } = sk.armBones(s);
+    const cuff = sk.on(fore, hand, 0.34);
+    m.add(padOn(body, 0.013, at(frameY(cuff, sub(sk.pos[hand]!, sk.pos[fore]!)), rbox([0, 0, 0], [0.09, 0.022, 0.09], 0.01)), 0.006), PAINT.trooperCloth(), fore);
+    const mark = sk.on(upper, fore, 0.3);
+    m.paint(at(frameY(mark, sub(sk.pos[fore]!, sk.pos[upper]!)), rbox([0, 0, 0], [0.1, 0.009, 0.1], 0.001)), { albedo: [def.accent[0] * 0.5, def.accent[1] * 0.5, def.accent[2] * 0.5], rough: 0.8, detail: DETAIL_CLOTH }, 0.0015);
+    // One soft knee patch, no plate.
+    const { shin } = sk.legBones(s);
+    m.add(padOn(body, 0.014, ellipsoid(sk.p(shin, 0, 0.005, 0.05), [0.056, 0.07, 0.06]), 0.006), web, shin);
+  }
+  m.add(rbox(sk.on(B.thighR, B.shinR, 0.34, -0.086, 0, 0.012), [0.016, 0.075, 0.032], 0.012), web, B.thighR, { rigid: true });
+  trooperMask(m, sk, def);
+  return sockets;
+}
+
+function trooperMask(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  hood(m, sk, rubber);
+  visorSlit(m, sk, accentOf(def));
+  m.add(blend(0.016, ellipsoid(P(0, 0.028, 0.09), [0.066, 0.046, 0.044]), cone(P(0, 0.018, 0.1), P(0, 0.006, 0.136), 0.032, 0.024)), darkSteel, B.head, { rigid: true });
+  for (const s of BOTH) m.add(cyl(P(s * 0.046, 0.012, 0.098), P(s * 0.074, 0.0, 0.112), 0.02, 0.004), rubber, B.head, { rigid: true });
+}
+
+/** The shotgunner without his coat: shirt sleeves, braces, a shell belt and bare forearms. The Double-Barrel. */
+export function shotLight(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
+  const hide = PAINT.gunnerHide();
+  const shirt = cloth(0x4a4034, 0.75);
+  const { body, sockets } = clothedBody(m, sk, { suit: cloth(0x2b2722, 0.6), mass: 1.02, folds: 1.2 });
+  const legsOff = rbox([0, 0.5, 0], [0.8, 0.52, 0.6], 0.01);
+  suit(m, body, shirt, { off: 0.012, folds: 1.3, seed: 5, exclude: [...handsAndHead(sk), legsOff] });
+  const layer = m.snapshot();
+  // Leather waistcoat, short, worn open over the shirt.
+  const waist = leather(0x33261b);
+  for (const s of BOTH) m.add(conform(layer, 0.008, 0.013, rbox([s * 0.105, 1.32, 0.08], [0.062, 0.175, 0.14], 0.02), 0.005), waist, B.chest);
+  m.add(conform(layer, 0.008, 0.013, rbox([0, 1.32, -0.1], [0.165, 0.175, 0.14], 0.03), 0.005), waist, B.chest);
+  const vest = m.snapshot();
+  // Cartridge loops across both breasts: the reload he is always reaching for.
+  for (const s of BOTH) {
+    for (let i = 0; i < 4; i++) {
+      const h = surfaceHit(vest, [s * (0.07 + i * 0.023), 1.37, 0.3], [0, 0, -1]);
+      m.add(cyl(add(h, [0, -0.03, 0.007]), add(h, [0, 0.026, 0.007]), 0.0098, 0.003), paintedMetal(0x7a2a16, 0.6, 0.4), B.chest, { rigid: true });
+      m.add(cyl(add(h, [0, -0.034, 0.007]), add(h, [0, -0.024, 0.007]), 0.0108, 0.002), brass, B.chest, { rigid: true });
+    }
+    const loop = surfaceHit(vest, [s * 0.105, 1.37, 0.3], [0, 0, -1]);
+    m.add(rbox(add(loop, [0, -0.004, 0.011]), [0.05, 0.009, 0.01], 0.004), hide, B.chest, { rigid: true });
+  }
+  belt(m, sk, layer, 1.03, hide, steel, { width: 0.03, off: 0.018 });
+  for (const s of BOTH) {
+    kneePad(m, body, sk, s, PAINT.gunner());
+    pouch(m, surfaceHit(layer, [s * 0.14, 1.01, 0.3], [0, 0, -1]), hide, { bone: B.hips, size: [0.046, 0.046, 0.028] });
+    const { fore, hand } = sk.armBones(s);
+    // Wrist wraps.
+    for (let i = 0; i < 3; i++) {
+      const c = sk.on(fore, hand, 0.62 + i * 0.1);
+      m.add(padOn(body, 0.01, at(frameY(c, sub(sk.pos[hand]!, sk.pos[fore]!)), rbox([0, 0, 0], [0.08, 0.011, 0.08], 0.005)), 0.004), hide, fore);
+    }
+  }
+  // One small iron shoulder cap, on the gun side only.
+  pauldron(m, sk, -1, PAINT.gunner(), { size: 0.96, tiers: 1 });
+  hood(m, sk, rubber);
+  // Under the bucket he has two round amber goggles, so a bare head still has eyes.
+  const P = headP(sk);
+  for (const s of BOTH) {
+    m.add(cyl(P(s * 0.034, 0.09, 0.07), P(s * 0.036, 0.09, 0.106), 0.027, 0.004), darkSteel, B.head, { rigid: true });
+    m.add(ellipsoid(P(s * 0.036, 0.09, 0.105), [0.02, 0.02, 0.006]), accentOf(def, 0.8), B.head, { rigid: true });
+  }
+  return sockets;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Headgear
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Stretches a shape along Z about `z0`: a head is longer than it is wide. */
+function longer(s: Shape, z0: number, k: number): Shape {
+  return { f: (x, y, z) => s.f(x, y, z0 + (z - z0) / k), lo: [s.lo[0], s.lo[1], z0 + (s.lo[2] - z0) * k], hi: [s.hi[0], s.hi[1], z0 + (s.hi[2] - z0) * k] };
+}
+
+/** The flat-topped field cap: low and level, soft at the top edge, with a short curved peak. Never a tall crown: that is a bellhop. */
+export function patrolCap(m: Model, sk: Sk): void {
+  const P = headP(sk);
+  const drill = cloth(0x36424f, 0.45), dark = cloth(0x2b3540, 0.4);
+  const O = P(0, 0, -0.008);
+  // Everything is measured round the head's own oval: `r` is 1 on the mask at the brow, so cloth is a few millimetres past it.
+  const oval = (x: number, z: number): number => Math.hypot(x - O[0], (z - O[2]) / 1.13);
+  const box = (y0: number, y1: number, reach = 0.13): Pick<Shape, 'lo' | 'hi'> => ({ lo: [O[0] - 0.12, O[1] + y0, O[2] - 0.13], hi: [O[0] + 0.12, O[1] + y1, O[2] + reach] });
+  const skull = longer(ellipsoid(P(0, 0.108, -0.008), [0.0885, 0.1, 0.092]), O[2], 1.13);
+  // Crown: straight for a finger's width, then drawing in to a soft flat top that is a little lower at the back.
+  const crown: Shape = {
+    ...box(0.12, 0.225),
+    f: (x, y, z) => {
+      const h = y - O[1], back = (z - O[2]) * 0.07;
+      const top = 0.2145 + back;
+      const wall = 0.1 - Math.max(0, h - 0.15) * 0.24;
+      const side = oval(x, z) - wall, lid = h - top, under = 0.128 - h;
+      // A 14 mm round where the wall turns into the lid.
+      const r = 0.014, u = Math.max(side + r, 0), v = Math.max(lid + r, 0);
+      return Math.max(Math.min(Math.max(side, lid), 0) || Math.max(side, lid), Math.hypot(u, v) - r, under);
+    },
+  };
+  m.add(cut(crown, skull), drill, B.head, { rigid: true });
+  const band: Shape = { ...box(0.115, 0.155), f: (x, y, z) => Math.max(Math.abs(oval(x, z) - 0.0965) - 0.0065, Math.abs(y - O[1] - 0.136) - 0.0125) };
+  m.add(band, dark, B.head, { rigid: true });
+  for (const s of BOTH) m.cut(capsule(P(s * 0.034, 0.156, 0.106), P(s * 0.03, 0.204, 0.09), 0.0022), { detail: true });
+  // Peak: a stiff tongue that starts under the band, runs forward over the visor and curls down at its sides.
+  const peak: Shape = {
+    ...box(0.07, 0.15, 0.2),
+    f: (x, y, z) => {
+      const dx = x - O[0], dz = z - O[2];
+      const sheet = Math.abs(y - (O[1] + 0.131 - (dz - 0.1) * 0.2 - dx * dx * 3.4)) - 0.0052;
+      const outline = (Math.hypot(dx / 0.083, (dz - 0.082) / 0.094) - 1) * 0.08;
+      return Math.max(sheet * 0.85, outline, 0.094 - oval(x, z), 0.055 - dz);
+    },
+  };
+  m.add(peak, dark, B.head, { rigid: true });
+}
+
+/** The beret: a leather band, the crown pulled down over his right ear, a small dull badge over the left eye. */
+export function vetBeret(m: Model, sk: Sk): void {
+  const P = headP(sk);
+  const felt = cloth(0x2c3a36, 0.25);
+  const z0 = P(0, 0, -0.008)[2];
+  const inside = longer(ellipsoid(P(0, 0.104, -0.008), [0.091, 0.1, 0.095]), z0, 1.12);
+  m.add(longer(cut(cyl(P(0, 0.134, -0.008), P(0, 0.158, -0.008), 0.1, 0.005), cyl(P(0, 0.05, -0.008), P(0, 0.2, -0.008), 0.088, 0.003)), z0, 1.13), leather(0x17181b), B.head, { rigid: true });
+  const pull = blend(0.03,
+    at(frameE(P(-0.012, 0.187, -0.014), -0.05, 0, 0.2), ellipsoid([0, 0, 0], [0.12, 0.036, 0.128])),
+    at(frameE(P(-0.088, 0.158, -0.012), 0, 0, 0.72), ellipsoid([0, 0, 0], [0.052, 0.024, 0.084])));
+  m.add(cut(pull, inside), felt, B.head, { rigid: true, k: 0.004 });
+  // Folds where the felt gathers toward the ear.
+  for (let i = -1; i <= 1; i++) m.cut(capsule(P(-0.05, 0.222, i * 0.034), P(-0.124, 0.172, i * 0.046), 0.003), { detail: true, k: 0.003 });
+  m.add(cyl(P(0.04, 0.18, 0.07), P(0.045, 0.181, 0.1), 0.0125, 0.003), darkSteel, B.head, { rigid: true });
+  m.add(ellipsoid(P(0.045, 0.181, 0.1), [0.008, 0.009, 0.004]), brass, B.head, { rigid: true });
+}
+
+/** The Heavy Rifleman's: the trooper's shell with a stepped brow, cheek plates and no fin. */
+export function heavyHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  const mat = PAINT.trooper(), dark = PAINT.trooperDark();
+  helmet(m, sk, { mat, size: 1.08, ears: true, neckGuard: true });
+  const over = ellipsoid(P(0, 0.115, -0.006), [0.125, 0.122, 0.141]);
+  const under = ellipsoid(P(0, 0.115, -0.006), [0.113, 0.11, 0.13]);
+  m.add(cut(cut(cut(over, under), rbox(P(0, 0.06, 0), [0.2, 0.066, 0.3], 0.004)), rbox(P(0, 0.17, -0.12), [0.2, 0.2, 0.12], 0.004)), dark, B.head, { rigid: true });
+  for (const s of BOTH) {
+    m.add(at(frameE(P(s * 0.088, 0.03, 0.062), 0, s * 0.5, s * -0.08), rbox([0, 0, 0], [0.011, 0.05, 0.036], 0.009)), mat, B.head, { rigid: true });
+    m.add(cyl(P(s * 0.094, 0.052, 0.062), P(s * 0.108, 0.052, 0.066), 0.009, 0.002), steel, B.head, { rigid: true });
+  }
+  m.paint(rbox(P(0, 0.148, 0.12), [0.034, 0.0055, 0.05], 0.001), accentOf(def, 0.8), 0.001);
+}
+
+/** The Drum Gunner's bucket: the shotgunner's, a size up, with a second plate riveted over the face. */
+export function drumHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  const iron = PAINT.gunner();
+  const bucket = cut(rbox(P(0, 0.1, 0.004), [0.112, 0.122, 0.124], 0.03), rbox(P(0, 0.09, 0.14), [0.07, 0.011, 0.05], 0.003));
+  m.add(bucket, iron, B.head, { rigid: true });
+  const face = cut(blend(0.012, rbox(P(0, 0.146, 0.124), [0.094, 0.04, 0.014], 0.009), rbox(P(0, 0.034, 0.126), [0.074, 0.044, 0.014], 0.009)), rbox(P(0, 0.09, 0.14), [0.07, 0.013, 0.05], 0.003));
+  m.add(face, paintedMetal(0x3b352e, 0.5, 1), B.head, { rigid: true });
+  m.add(rbox(P(0, 0.09, 0.108), [0.066, 0.0085, 0.012], 0.003), accentOf(def), B.head, { rigid: true });
+  rivets(m, m.snapshot(), [[-0.08, 0.166, 0], [0.08, 0.166, 0], [-0.08, 0.126, 0], [0.08, 0.126, 0], [-0.06, 0.0, 0], [0.06, 0.0, 0]].map(([x, y]) => P(x!, y!, 0.16)), [0, 0, -1], steel, B.head, 0.0062);
+  m.add(rbox(P(0, 0.228, -0.004), [0.052, 0.013, 0.094], 0.01), darkSteel, B.head, { rigid: true });
+}
+
+/** The Double-Barrel's: the front wall of a bucket and nothing else, strapped on. The family's square face and slit, light. */
+export function facePlate(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  const iron = PAINT.gunner();
+  const curve = cut(rbox(P(0, 0.094, 0.05), [0.099, 0.104, 0.086], 0.028), rbox(P(0, 0.094, 0.02), [0.089, 0.13, 0.1], 0.02));
+  const face = cut(cut(curve, rbox(P(0, 0.09, 0.14), [0.07, 0.0115, 0.05], 0.003)), rbox(P(0, 0.09, -0.05), [0.2, 0.2, 0.06], 0.004));
+  m.add(face, iron, B.head, { rigid: true });
+  m.add(rbox(P(0, 0.09, 0.121), [0.066, 0.0085, 0.008], 0.003), accentOf(def), B.head, { rigid: true });
+  // Breathing holes punched by hand under the slit, and a weld up one corner.
+  for (let r = 0; r < 2; r++) for (let i = -1; i <= 1; i++) m.cut(cyl(P(i * 0.024 + r * 0.012, 0.036 - r * 0.022, 0.12), P(i * 0.024 + r * 0.012, 0.036 - r * 0.022, 0.16), 0.0055, 0.001), { mat: rubber });
+  for (const s of BOTH) m.add(cyl(P(s * 0.094, 0.104, 0.03), P(s * 0.108, 0.104, 0.03), 0.013, 0.003), steel, B.head, { rigid: true });
+  const z0 = P(0, 0, -0.008)[2];
+  for (const y of [0.104, 0.16]) m.add(longer(cut(cyl(P(0, y - 0.011, -0.008), P(0, y + 0.011, -0.008), 0.1, 0.003), cyl(P(0, y - 0.05, -0.008), P(0, y + 0.05, -0.008), 0.09 - (y > 0.12 ? 0.008 : 0), 0.002)), z0, 1.1), PAINT.gunnerHide(), B.head, { rigid: true });
+}
+
+/** The Heavy Grenadier's: the rocketeer's shell set in a tall blast collar, one wide plate of green glass. */
+export function blastHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  const mat = PAINT.rocketeer();
+  helmet(m, sk, { mat, size: 1.14, neckGuard: true });
+  const visor = cut(ellipsoid(P(0, 0.074, 0.034), [0.106, 0.092, 0.108]), rbox(P(0, 0.08, -0.1), [0.22, 0.22, 0.142], 0.003));
+  m.add(visor, { albedo: [0.02, 0.055, 0.042], rough: 0.1, metal: 0.6, detail: 2 }, B.head, { rigid: true });
+  m.add(capsule(P(-0.106, 0.13, 0.026), P(0.106, 0.13, 0.026), 0.013), mat, B.head, { rigid: true });
+  m.add(cut(ellipsoid(P(0, 0.09, 0.046), [0.082, 0.0095, 0.1]), rbox(P(0, 0.09, 0), [0.2, 0.05, 0.09], 0.001)), accentOf(def, 0.75), B.head, { rigid: true });
+}
+
+/** The Flasher's: a welder's shade flipped down over the rocketeer's shell. He is dressed for his own grenades. */
+export function flashHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  helmet(m, sk, { mat: PAINT.rocketeer(), ears: true });
+  const shade = cut(cut(ellipsoid(P(0, 0.07, 0.04), [0.108, 0.108, 0.118]), ellipsoid(P(0, 0.07, 0.03), [0.097, 0.1, 0.108])), rbox(P(0, 0.08, -0.08), [0.22, 0.22, 0.13], 0.003));
+  const pale = paintedMetal(0x8f9a92, 0.5, 0.9);
+  m.add(shade, pale, B.head, { rigid: true });
+  m.add(rbox(P(0, 0.09, 0.146), [0.056, 0.024, 0.016], 0.006), darkSteel, B.head, { rigid: true });
+  m.add(rbox(P(0, 0.09, 0.158), [0.046, 0.0145, 0.008], 0.003), accentOf(def, 0.85), B.head, { rigid: true });
+  for (const s of BOTH) m.add(cyl(P(s * 0.1, 0.12, 0.012), P(s * 0.122, 0.12, 0.012), 0.02, 0.004), steel, B.head, { rigid: true });
+}
+
+/** The Smoke Man's: a soft hood drawn over the respirator, twin side filters. */
+export function smokeHood(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  // One even colour: the usual cloth's stains came out as camouflage on something this round.
+  const canvas: Mat = { albedo: hexc(0x33403a), rough: 0.92, detail: DETAIL_CLOTH };
+  hood(m, sk, canvas, { size: 1.07, folds: 0.7 });
+  // The seam over the crown and a drawstring round the face, so it is sewn and not poured.
+  m.add(cut(torus(P(0, 0.104, -0.008), [1, 0, 0], 0.113, 0.0045), rbox(P(0, 0.0, 0.02), [0.05, 0.11, 0.2], 0.002)), canvas, B.head, { rigid: true });
+  m.cut(ellipsoid(P(0, 0.066, 0.13), [0.064, 0.066, 0.075]), { k: 0.012 });
+  m.add(torus(P(0, 0.066, 0.092), [0, 0.12, 1], 0.062, 0.0065), PAINT.rocketeerWeb(), B.head, { rigid: true });
+  respirator(m, sk, darkSteel, { filter: PAINT.rocketeer(), side: true });
+  for (const s of BOTH) {
+    m.add(cyl(P(s * 0.036, 0.092, 0.07), P(s * 0.038, 0.092, 0.107), 0.026, 0.004), darkSteel, B.head, { rigid: true });
+    m.add(ellipsoid(P(s * 0.038, 0.092, 0.106), [0.019, 0.019, 0.006]), accentOf(def, 0.7), B.head, { rigid: true });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Worn on the body
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface Fit { m: Model; sk: Sk; def: ArchetypeDef; body: Shape }
+
+/** Moves edits so `bone` is the origin, as `toHead` does for the head. */
+function toBone(edits: readonly Edit[], at0: V3, m: Model): void {
+  const [hx, hy, hz] = at0;
+  const back = (v: V3): V3 => [v[0] - hx, v[1] - hy, v[2] - hz];
+  for (const e of edits) {
+    const { f, lo, hi } = e.shape;
+    const paint = e.mat?.paint;
+    m.edits.push({
+      ...e, bone: 0,
+      shape: { f: (x, y, z) => f(x + hx, y + hy, z + hz), lo: back(lo), hi: back(hi) },
+      mat: e.mat && paint ? { ...e.mat, paint: (x, y, z, o) => paint(x + hx, y + hy, z + hz, o) } : e.mat,
+      lo: back(e.lo), hi: back(e.hi),
+    });
+  }
+}
+
+type BodyBuilder = (m: Model, sk: Sk, def: ArchetypeDef) => unknown;
+
+/** A piece worn on one bone of `archetype`, built against that body so it lies on it. */
+export function wornOn(archetype: string, body: BodyBuilder, bone: number, build: (f: Fit) => void, o: Partial<PropDef> = {}): PropDef {
+  return {
+    tris: 1800, atlas: 256, voxelScale: 0.8, ...o,
+    build(m) {
+      const def = archetypeById(archetype);
+      const sk = new Sk(unitRigFor(def));
+      const whole = new Model();
+      body(whole, sk, def);
+      const on = new Model();
+      build({ m: on, sk, def, body: whole.snapshot() });
+      toBone(on.edits, sk.pos[bone]!, m);
+      return {};
+    },
+  };
+}
+
+/**
+ * The first point of the body along `dir`. A body's field reads a flat 1 outside its own box, so a free march jumps clean
+ * through him: the step is capped, then the crossing is halved down.
+ */
+function touch(base: Shape, from: V3, dir: V3, reach: number): V3 {
+  let last = 0;
+  for (let t = 0; t <= reach;) {
+    const v = base.f(from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t);
+    if (v <= 0.0006) {
+      let lo = last, hi = t;
+      for (let i = 0; i < 9; i++) {
+        const mid = (lo + hi) / 2;
+        if (base.f(from[0] + dir[0] * mid, from[1] + dir[1] * mid, from[2] + dir[2] * mid) <= 0) hi = mid;
+        else lo = mid;
+      }
+      return add(from, [dir[0] * hi, dir[1] * hi, dir[2] * hi]);
+    }
+    last = t;
+    t += Math.min(0.01, Math.max(0.0015, v * 0.6));
+  }
+  throw new Error(`nothing to stand on at ${from.map(v => v.toFixed(2)).join(', ')}`);
+}
+
+const front = (f: Fit, x: number, y: number, out = 0): V3 => add(touch(f.body, [x, y, 0.42], [0, 0, -1], 0.6), [0, 0, out]);
+const rear = (f: Fit, x: number, y: number, out = 0): V3 => add(touch(f.body, [x, y, -0.46], [0, 0, 1], 0.6), [0, 0, -out]);
+/** From just outside the hip: any further out and the ray meets the hand hanging beside it. */
+const flank = (f: Fit, s: Side, y: number, z: number, out = 0): V3 => add(touch(f.body, [s * 0.225, y, z], [-s, 0, 0], 0.22), [s * out, 0, 0]);
+
+/** A rifle magazine pouch: tall, a flap with a tab, and the top of the magazine showing under it. */
+function magPouch(m: Model, c: V3, mat: Mat, bone: number, w = 0.026, h = 0.056, d = 0.02): void {
+  m.add(rbox(c, [w, h, d], 0.008), mat, bone, { rigid: true });
+  m.add(rbox(add(c, [0, h * 0.62, 0.003]), [w * 1.07, h * 0.42, d * 1.12], 0.008), mat, bone, { rigid: true, k: 0.002 });
+  m.add(rbox(add(c, [0, h * 0.1, d * 1.16]), [w * 0.28, h * 0.3, 0.003], 0.0025), PAINT.web(), bone, { rigid: true });
+  m.add(cyl(add(c, [0, -h * 0.06, d * 1.1]), add(c, [0, -h * 0.06, d * 1.34]), 0.005), steel, bone, { rigid: true });
+}
+
+/** The veteran's chest: three magazines low on the plate and a small one on the strap. Quiet, but his front is busy. */
+export function vetChest(f: Fit): void {
+  const mat = PAINT.pouch();
+  for (const x of [-0.066, 0, 0.066]) magPouch(f.m, front(f, x, 1.215, 0.016), mat, B.chest);
+  const strapAt = front(f, 0.108, 1.405, 0.014);
+  f.m.add(rbox(strapAt, [0.024, 0.036, 0.016], 0.008), mat, B.chest, { rigid: true });
+  f.m.add(rbox(add(strapAt, [0, 0.024, 0.003]), [0.026, 0.014, 0.017], 0.006), mat, B.chest, { rigid: true });
+  // A field dressing taped to the other strap.
+  f.m.add(capsule(front(f, -0.13, 1.4, 0.012), front(f, -0.085, 1.408, 0.012), 0.015), cloth(0x6b6a5c, 0.5), B.chest, { rigid: true });
+}
+
+/** The veteran's belt: a pair of magazines on one hip, an open dump bag on the other. */
+export function vetHips(f: Fit): void {
+  const { m } = f;
+  const mat = PAINT.pouch();
+  for (const z of [-0.03, 0.036]) {
+    const c = flank(f, -1, 0.985, z + 0.02, 0.016);
+    m.add(rbox(c, [0.02, 0.054, 0.027], 0.008), mat, B.hips, { rigid: true });
+    m.add(rbox(add(c, [-0.002, 0.034, 0]), [0.022, 0.022, 0.029], 0.007), mat, B.hips, { rigid: true });
+  }
+  const bag = flank(f, 1, 0.945, -0.03, 0.02);
+  m.add(cut(blend(0.02, ellipsoid(bag, [0.036, 0.074, 0.062]), rbox(add(bag, [0, 0.034, 0]), [0.028, 0.04, 0.054], 0.014)), ellipsoid(add(bag, [0.002, 0.084, 0]), [0.022, 0.034, 0.045])), mat, B.hips, { rigid: true });
+  m.add(torus(add(bag, [0, 0.07, 0]), [0, 1, 0], 0.036, 0.005), PAINT.web(), B.hips, { rigid: true });
+}
+
+// The Heavy Rifleman's plates, one model each so each one can be knocked off.
+const heavyMat = () => PAINT.trooper();
+
+export function heavyChest(f: Fit): void {
+  const { m, sk, body, def } = f;
+  const mat = heavyMat(), dark = PAINT.trooperDark();
+  const face = plate(m, body, 0.022, 0.024, rbox([0, 1.33, 0.1], [0.172, 0.142, 0.15], 0.03), mat, B.chest, { bevel: 0.007 });
+  groove(m, face, lineV(0, 1.19, 1.42, 0.16, 0.003, 0.2));
+  // The upper breast in two raised leaves, a stiff collar standing off the neck.
+  for (const s of BOTH) {
+    plate(m, body, 0.043, 0.02, at(frameE([s * 0.082, 1.375, 0.1], 0, 0, s * -0.16), rbox([0, 0, 0], [0.068, 0.062, 0.14], 0.016)), dark, B.chest, { bevel: 0.007 });
+    rivets(m, m.snapshot(), [[s * 0.13, 1.34, 0], [s * 0.045, 1.24, 0]], [0, 0, -1], steel, B.chest, 0.006);
+  }
+  const N = sk.pos[B.neck]!;
+  const collar = cut(cut(frustum(add(N, [0, -0.045, -0.012]), add(N, [0, 0.074, -0.018]), 0.142, 0.128, 0.008), cyl(add(N, [0, -0.1, -0.012]), add(N, [0, 0.2, -0.018]), 0.106, 0.004)), rbox(add(N, [0, 0.07, 0.15]), [0.07, 0.05, 0.1], 0.02), 0.01);
+  m.add(collar, mat, B.chest, { rigid: true });
+  m.add(cut(torus(add(N, [0, 0.07, -0.018]), [0, 1, 0], 0.125, 0.0075), rbox(add(N, [0, 0.07, 0.15]), [0.076, 0.05, 0.1], 0.02)), darkSteel, B.chest, { rigid: true });
+  m.paint(rbox([0.095, 1.29, 0.24], [0.034, 0.006, 0.08], 0.001), accentOf(def, 0.9), 0.001);
+  stencil(m, [-0.085, 1.28, 0.24], 0.075, 0.026, 21);
+}
+
+export function heavyShoulder(s: Side) {
+  return (f: Fit): void => {
+    const { m, sk, def } = f;
+    pauldron(m, sk, s, heavyMat(), { size: 1.28, tiers: 2 });
+    const U = sk.pos[sk.armBones(s).upper]!;
+    m.paint(rbox(add(U, [s * 0.09, -0.004, 0]), [0.14, 0.008, 0.2], 0.001), { albedo: [def.accent[0] * 0.62, def.accent[1] * 0.62, def.accent[2] * 0.62], rough: 0.5, metal: 0.1, detail: 2, wear: 0.9 }, 0.0012);
+  };
+}
+
+export function heavyForearm(s: Side) {
+  return (f: Fit): void => {
+    const { m, sk, body } = f;
+    const { fore, hand } = sk.armBones(s);
+    const F = sk.pos[fore]!, H = sk.pos[hand]!;
+    const axis = sub(H, F);
+    // A closed sleeve in two lames with a ridge down the outside, wider at the elbow.
+    m.add(padOn(body, 0.021, at(frameY(mix(F, H, 0.38), axis), rbox([0, 0, 0], [0.12, 0.066, 0.12], 0.008)), 0.007), heavyMat(), fore, { rigid: true });
+    m.add(padOn(body, 0.015, at(frameY(mix(F, H, 0.72), axis), rbox([0, 0, 0], [0.12, 0.058, 0.12], 0.008)), 0.006), PAINT.trooperDark(), fore, { rigid: true });
+    m.add(capsule(add(mix(F, H, 0.16), [s * 0.058, 0, 0]), add(mix(F, H, 0.62), [s * 0.05, 0, 0]), 0.013), heavyMat(), fore, { rigid: true, k: 0.008 });
+    for (const t of [0.24, 0.56]) m.add(cyl(add(mix(F, H, t), [s * 0.06, 0, 0]), add(mix(F, H, t), [s * 0.077, 0, 0]), 0.0075, 0.002), steel, fore, { rigid: true });
+  };
+}
+
+export function heavyThigh(s: Side) {
+  return (f: Fit): void => {
+    const { m, sk, body } = f;
+    const { thigh, shin } = sk.legBones(s);
+    const T = sk.pos[thigh]!, K = sk.pos[shin]!;
+    const face = plate(m, body, 0.018, 0.018, at(frameY(add(mix(T, K, 0.44), [s * 0.03, 0, 0.045]), sub(T, K)), rbox([0, 0, 0], [0.078, 0.128, 0.09], 0.028)), heavyMat(), thigh, { bevel: 0.007 });
+    plate(m, body, 0.034, 0.014, at(frameY(add(mix(T, K, 0.3), [s * 0.03, 0, 0.05]), sub(T, K)), rbox([0, 0, 0], [0.056, 0.05, 0.09], 0.018)), PAINT.trooperDark(), thigh, { bevel: 0.006 });
+    groove(m, face, at(frameY(mix(T, K, 0.6), sub(T, K)), rbox([0, 0, 0], [0.2, 0.0024, 0.2], 0.0006)));
+    // The strap that holds it.
+    m.add(padOn(body, 0.009, at(frameY(mix(T, K, 0.62), sub(T, K)), rbox([0, 0, 0], [0.13, 0.011, 0.13], 0.003)), 0.003), PAINT.web(), thigh, { rigid: true });
+  };
+}
+
+export function heavyShin(s: Side) {
+  return (f: Fit): void => {
+    const { m, sk, body } = f;
+    const { shin, foot } = sk.legBones(s);
+    const K = sk.pos[shin]!, A = sk.pos[foot]!;
+    const c = add(mix(K, A, 0.46), [0, 0, 0.05]);
+    const face = plate(m, body, 0.02, 0.018, at(frameY(c, sub(K, A)), rbox([0, 0, 0], [0.066, 0.142, 0.075], 0.026)), heavyMat(), shin, { bevel: 0.007 });
+    groove(m, face, at(frameY(c, sub(K, A)), rbox([0, 0, 0], [0.0024, 0.12, 0.2], 0.0006)));
+    // Knee cop: a dished shell with a rim.
+    const knee = sk.p(shin, 0, 0.012, 0.055);
+    m.add(cut(ellipsoid(knee, [0.078, 0.086, 0.058]), ellipsoid(add(knee, [0, 0, -0.024]), [0.066, 0.076, 0.056])), PAINT.trooperDark(), shin, { rigid: true });
+    m.add(cyl(add(knee, [0, 0, 0.048]), add(knee, [0, 0, 0.064]), 0.016, 0.004), steel, shin, { rigid: true });
+  };
+}
+
+/** The Machine Gunner: linked rounds wound over the left shoulder and round to the right hip. His outline is the belt. */
+export function beltsWorn(f: Fit): void {
+  const { m } = f;
+  const path = spline([
+    rear(f, -0.12, 1.2, 0.014), rear(f, -0.02, 1.36, 0.016), rear(f, 0.075, 1.5, 0.014), [0.112, 1.592, -0.02],
+    front(f, 0.085, 1.5, 0.018), front(f, 0.02, 1.36, 0.02), front(f, -0.07, 1.22, 0.02), front(f, -0.135, 1.12, 0.016),
+  ], 46);
+  const hull = paintedMetal(0x4a3a20, 0.5, 0.7);
+  for (let i = 1; i < path.length - 1; i++) {
+    const p = path[i]!, run = sub(path[i + 1]!, path[i - 1]!);
+    // Each round lies across the belt, in the plane of the chest.
+    const l = Math.hypot(run[0], run[1], run[2]) || 1;
+    const u: V3 = [run[0] / l, run[1] / l, run[2] / l];
+    const n: V3 = Math.abs(u[2]) > 0.75 ? [0, 1, 0] : [0, 0, p[2] < -0.02 ? -1 : 1];
+    const x: V3 = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
+    const along = (t: number): V3 => add(p, [x[0] * t, x[1] * t, x[2] * t]);
+    m.add(cyl(along(-0.031), along(0.014), 0.0088, 0.002), brass, B.chest, { rigid: true });
+    m.add(cone(along(0.014), along(0.036), 0.007, 0.002), hull, B.chest, { rigid: true });
+    m.add(cyl(along(-0.016), along(-0.006), 0.0108, 0.001), darkSteel, B.chest, { rigid: true });
+  }
+}
+
+/** The Machine Gunner's spare box, square and heavy on the left hip, and its strap. */
+export function beltBox(f: Fit): void {
+  const { m, def } = f;
+  const c = flank(f, 1, 0.95, 0.0, 0.058);
+  const paint = PAINT.trooperDark();
+  m.add(rbox(c, [0.05, 0.088, 0.094], 0.014), paint, B.hips, { rigid: true });
+  m.add(rbox(add(c, [0, 0.086, 0]), [0.054, 0.014, 0.099], 0.007), PAINT.trooper(), B.hips, { rigid: true });
+  for (const z of [-0.05, 0.05]) m.cut(rbox(add(c, [0.05, -0.006, z]), [0.006, 0.066, 0.005], 0.002), { detail: true });
+  m.add(at(frameE(add(c, [0, 0.112, 0])), cut(torus([0, 0, 0], [1, 0, 0], 0.036, 0.007), rbox([0, -0.04, 0], [0.05, 0.034, 0.06], 0.002))), darkSteel, B.hips, { rigid: true });
+  m.add(rbox(add(c, [0.052, 0.058, 0]), [0.007, 0.022, 0.014], 0.004), steel, B.hips, { rigid: true });
+  m.paint(rbox(add(c, [0.05, -0.052, 0]), [0.014, 0.0065, 0.05], 0.001), accentOf(def, 0.7), 0.001);
+}
+
+/** One fat 40 mm round: a short drawn case, a coloured driving band and a long blunt nose. `up` is the nose. */
+function shell40(m: Model, c: V3, up: V3, nose: Mat, bone: number, r = 0.021, tip: Mat = paintedMetal(0x43462f, 0.6, 0.7)): void {
+  const pt = (t: number): V3 => add(c, [up[0] * t, up[1] * t, up[2] * t]);
+  m.add(cyl(pt(-0.048), pt(-0.004), r, 0.002), brass, bone, { rigid: true });
+  m.add(cyl(pt(-0.05), pt(-0.044), r * 1.12, 0.0015), brass, bone, { rigid: true });
+  m.add(cyl(pt(-0.006), pt(0.004), r * 1.05, 0.0015), nose, bone, { rigid: true });
+  m.add(blend(0.01, cyl(pt(0.002), pt(0.026), r * 0.97, 0.003), cone(pt(0.026), pt(0.047), r * 0.9, r * 0.45)), tip, bone, { rigid: true });
+}
+
+/** Everything that is not the trunk: a sash built on the whole body would also lie on the arms hanging beside it. */
+const OFF_ARMS: Shape = (() => {
+  const trunk = rbox([0, 1.35, 0], [0.172, 0.235, 0.36], 0.01);
+  return { f: (x, y, z) => -trunk.f(x, y, z), lo: [-1, 0, -1], hi: [1, 2.4, 1] };
+})();
+
+/**
+ * Fat shells slung across the chest: the Light Grenadier wears one row, the Heavy two that cross. The sash is a slanted slab cut
+ * out of a layer over the body, so it lies flat front and back and goes over the shoulder by itself. `proud` clears a vest.
+ */
+export function shellBelt(rowsOf: number, nose: () => Mat, hide: () => Mat, proud = 0) {
+  return (f: Fit): void => {
+    const { m, body } = f;
+    const n = nose(), h = hide();
+    for (let r = 0; r < rowsOf; r++) {
+      const s = r === 0 ? -1 : 1;
+      const lean = 0.546;
+      const mid: V3 = [s * 0.002, 1.337, 0];
+      const lift = proud + r * 0.007;
+      m.add(conform(body, 0.012 + lift, 0.011, cut(at(frameE(mid, 0, 0, s * -lean), rbox([0, 0, 0], [0.029, 0.255, 0.34], 0.004)), OFF_ARMS), 0.004), h, B.chest, { rigid: true });
+      const u: V3 = [s * Math.sin(lean), Math.cos(lean), 0];
+      const count = rowsOf > 1 ? 6 : 5;
+      for (let i = 0; i < count; i++) {
+        // Across the sash, nose to the outside and up, a little gap between neighbours.
+        const t = (i - (count - 1) / 2) * 0.055;
+        if (r === 1 && Math.abs(t) < 0.03) continue;
+        const x = mid[0] + u[0] * t, y = mid[1] + u[1] * t;
+        const c = front(f, x, y, 0.034 + lift);
+        const across: V3 = [s * Math.cos(lean), -Math.sin(lean), 0];
+        const up: V3 = [-across[0], -across[1], 0];
+        shell40(m, add(c, [across[0] * 0.012, across[1] * 0.012, 0]), up, n, B.chest);
+        m.add(at(frameY(c, up), cut(cyl([0, -0.034, 0], [0, -0.016, 0], 0.0258, 0.003), cyl([0, -0.06, 0], [0, 0.03, 0], 0.0212, 0.001))), h, B.chest, { rigid: true });
+      }
+    }
+  };
+}
+
+/** The Heavy Grenadier's padded blast vest: a quilted bib with a thigh-length tongue and a deep collar. */
+export function blastVest(f: Fit): void {
+  const { m, sk, body } = f;
+  const quilt = cloth(0x37443a, 0.5);
+  m.add(conform(body, 0.022, 0.032, rbox([0, 1.31, 0.1], [0.19, 0.2, 0.15], 0.05), 0.012), quilt, B.chest, { rigid: true });
+  const face = m.snapshot();
+  for (let i = 0; i < 5; i++) groove(m, face, lineH(1.17 + i * 0.066, -0.18, 0.18, 0.14, 0.0042, 0.2), 0.008);
+  const N = sk.pos[B.neck]!;
+  const ring = cut(frustum(add(N, [0, -0.06, -0.008]), add(N, [0, 0.088, -0.014]), 0.168, 0.15, 0.018), cyl(add(N, [0, -0.12, -0.01]), add(N, [0, 0.2, -0.014]), 0.112, 0.006));
+  m.add(cut(ring, rbox(add(N, [0, 0.092, 0.16]), [0.066, 0.05, 0.1], 0.02), 0.012), quilt, B.chest, { rigid: true });
+  m.add(cut(torus(add(N, [0, 0.082, -0.014]), [0, 1, 0], 0.142, 0.013), rbox(add(N, [0, 0.092, 0.16]), [0.074, 0.05, 0.1], 0.02), 0.008), PAINT.rocketeer(), B.chest, { rigid: true });
+}
+
+/** The front of a chest as one smooth barrel. Plate built on the coat itself copies every strap and cartridge under it. */
+const BARREL = { c: [0, 1.3, 0.0] as V3, r: [0.232, 0.33, 0.212] as V3 };
+const barrelZ = (x: number, y: number): number => {
+  const u = (x - BARREL.c[0]) / BARREL.r[0], v = (y - BARREL.c[1]) / BARREL.r[1];
+  return BARREL.c[2] + BARREL.r[2] * Math.sqrt(Math.max(0, 1 - u * u - v * v));
+};
+function barrelPlate(off: number, thick: number, mask: Shape): Shape {
+  const [rx, ry, rz] = BARREL.r;
+  const out = ellipsoid(BARREL.c, [rx + off, ry + off, rz + off]), inn = ellipsoid(BARREL.c, [rx + off - thick, ry + off - thick, rz + off - thick]);
+  return { f: (x, y, z) => Math.max(out.f(x, y, z), -inn.f(x, y, z), mask.f(x, y, z)), lo: mask.lo, hi: mask.hi };
+}
+const scaleIron = () => paintedMetal(0x4a4238, 0.5, 1);
+
+/** One iron scale, hung from its rivet a little off true. */
+function scaleAt(m: Model, c: V3, rx: number, ry: number, tilt: number, bone: number, w = 0.031, h = 0.046): void {
+  m.add(at(frameE(c, rx, ry, tilt), rbox([0, 0, 0], [w, h, 0.0085], 0.008)), scaleIron(), bone, { rigid: true });
+  m.add(at(frameE(c, rx, ry, tilt), sphere([0, h * 0.58, 0.009], 0.006)), steel, bone, { rigid: true });
+}
+
+/** The Slug Gunner's apron: iron scales on a hide backing, chest to knee, in four pieces so it bends with him. */
+export function apronChest(f: Fit): void {
+  const { m } = f;
+  const mask = rbox([0, 1.3, 0.2], [0.168, 0.175, 0.17], 0.02);
+  m.add(barrelPlate(0.0, 0.016, mask), PAINT.gunnerHide(), B.chest, { rigid: true });
+  for (let r = 0; r < 4; r++) {
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 0.066, y = 1.42 - r * 0.079;
+      scaleAt(m, [x, y, barrelZ(x, y) + 0.007], (1.3 - y) * 0.9 + 0.06, Math.asin(x / 0.25) * 0.95, Math.sin(i * 5.1 + r * 2.7) * 0.05, B.chest);
+    }
+  }
+  for (const s of BOTH) m.add(conform(f.body, 0.012, 0.012, at(frameE([s * 0.105, 1.5, 0], 0, 0, s * 0.1), rbox([0, 0, 0], [0.021, 0.12, 0.3], 0.004)), 0.004), PAINT.gunnerHide(), B.chest, { rigid: true });
+}
+
+/** Short enough that a lifted thigh clears it: any longer and his leg comes through, and a flap on the thigh stuck out like a board. */
+export function apronHips(f: Fit): void {
+  const { m } = f;
+  m.add(at(frameE([0, 0.9, 0.2], -0.1), rbox([0, 0, 0], [0.178, 0.135, 0.0085], 0.008)), PAINT.gunnerHide(), B.hips, { rigid: true });
+  for (let r = 0; r < 3; r++) for (let i = -2; i <= 2; i++) scaleAt(m, [i * 0.07, 0.982 - r * 0.079, 0.205 + r * 0.0078], 0.05, i * 0.06, Math.sin(i * 4.3 + r * 3.1) * 0.05, B.hips, 0.033, 0.047);
+}
+
+/** The Drum Gunner's iron: a deep breastplate over the coat in three bands, and shoulders like coal scuttles. */
+export function drumChest(f: Fit): void {
+  const { m, sk } = f;
+  const iron = paintedMetal(0x3b352e, 0.5, 1), pale = paintedMetal(0x4c453b, 0.5, 1);
+  for (let i = 0; i < 3; i++) {
+    const y = 1.425 - i * 0.112;
+    m.add(barrelPlate(0.013 - i * 0.0035, 0.02, cut(rbox([0, y, 0.2], [0.186 - i * 0.012, 0.061, 0.19], 0.014), rbox([0, 1.52, 0.2], [0.066, 0.035, 0.2], 0.02))), i === 1 ? pale : iron, B.chest, { rigid: true });
+    for (const x of [-0.145, -0.05, 0.05, 0.145]) if (i > 0 || Math.abs(x) > 0.1) m.add(sphere([x, y - 0.036, barrelZ(x, y - 0.036) + 0.0125 - i * 0.0035], 0.0085), steel, B.chest, { rigid: true });
+  }
+  m.paint(rbox([0, 1.33, 0.24], [0.05, 0.0105, 0.1], 0.001), { albedo: hexc(0xb97a18), rough: 0.6, metal: 0.1, detail: 2, wear: 1 }, 0.0015);
+  for (const s of BOTH) m.add(conform(f.body, 0.012, 0.014, at(frameE([s * 0.12, 1.5, 0], 0, 0, s * 0.12), rbox([0, 0, 0], [0.024, 0.12, 0.3], 0.004)), 0.004), PAINT.gunnerHide(), B.chest, { rigid: true });
+  const N = sk.pos[B.neck]!;
+  m.add(cut(cut(frustum(add(N, [0, -0.07, -0.006]), add(N, [0, 0.08, -0.012]), 0.176, 0.162, 0.01), cyl(add(N, [0, -0.2, 0]), add(N, [0, 0.2, 0]), 0.142, 0.004)), rbox(add(N, [0, 0.1, 0.17]), [0.085, 0.07, 0.1], 0.02), 0.01), iron, B.chest, { rigid: true });
+}
+
+export function drumShoulder(s: Side) {
+  return (f: Fit): void => pauldron(f.m, f.sk, s, paintedMetal(0x3b352e, 0.5, 1), { size: 1.44, tiers: 2 });
+}
+
+/** The Cannon Brute's back: four big shells standing nose up in a rack that clears his shoulders. */
+export function shellRack(f: Fit): void {
+  const { m } = f;
+  const iron = PAINT.bruteIron(), red = PAINT.brute();
+  const z = -0.36;
+  m.add(rbox([0, 1.3, z], [0.2, 0.034, 0.07], 0.012), iron, B.chest, { rigid: true });
+  m.add(rbox([0, 1.5, z], [0.205, 0.02, 0.066], 0.01), iron, B.chest, { rigid: true });
+  for (const s of BOTH) {
+    m.add(capsule([s * 0.205, 1.24, z], [s * 0.205, 1.56, z], 0.016), darkSteel, B.chest, { rigid: true });
+    hosePath(m, [[s * 0.2, 1.52, z + 0.03], [s * 0.19, 1.57, -0.2], [s * 0.15, 1.56, -0.08]], B.chest, { r: 0.012, mat: steel });
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 0.098, up = i % 2 ? 0.03 : 0;
+    m.add(cyl([x, 1.31, z], [x, 1.6 + up, z], 0.041, 0.004), brass, B.chest, { rigid: true });
+    m.add(cyl([x, 1.6 + up, z], [x, 1.617 + up, z], 0.044, 0.002), darkSteel, B.chest, { rigid: true });
+    m.add(blend(0.01, cone([x, 1.614 + up, z], [x, 1.71 + up, z], 0.039, 0.018), sphere([x, 1.712 + up, z], 0.017)), red, B.chest, { rigid: true });
+    m.add(cyl([x, 1.722 + up, z], [x, 1.742 + up, z], 0.0105, 0.003), steel, B.chest, { rigid: true });
+  }
+}
+
+/** Six smoke pots in a wooden-handled frame on the Smoke Man's back: short, grey, capped, side by side. */
+export function smokeRack(f: Fit): void {
+  const { m } = f;
+  const frame = PAINT.rocketeer(), pot = paintedMetal(0x7c8478, 0.65, 0.8);
+  const z = -0.235;
+  m.add(rbox([0, 1.33, z + 0.05], [0.15, 0.2, 0.012], 0.01), frame, B.chest, { rigid: true });
+  for (const y of [1.22, 1.44]) {
+    for (let i = -1; i <= 1; i++) {
+      const c: V3 = [i * 0.096, y, z];
+      m.add(cyl(add(c, [0, -0.082, 0]), add(c, [0, 0.07, 0]), 0.042, 0.007), pot, B.chest, { rigid: true });
+      m.add(cyl(add(c, [0, 0.066, 0]), add(c, [0, 0.088, 0]), 0.03, 0.004), darkSteel, B.chest, { rigid: true });
+      m.add(cyl(add(c, [0, -0.012, 0]), add(c, [0, 0.016, 0]), 0.0435, 0.001), cloth(0xd6d2c2, 0.3), B.chest, { rigid: true });
+      m.add(torus(add(c, [0.02, 0.094, 0]), [0, 0.4, 1], 0.012, 0.0035), steel, B.chest, { rigid: true });
+    }
+    m.add(rbox([0, y - 0.05, z - 0.03], [0.152, 0.0095, 0.02], 0.004), PAINT.rocketeerWeb(), B.chest, { rigid: true });
+  }
+}
+
+/** The Flasher's chest: six white-capped flash rounds in two short rows. The only pale thing on him, so it reads. */
+export function flashRig(f: Fit): void {
+  const { m, body } = f;
+  const web = PAINT.rocketeerWeb();
+  m.add(conform(body, 0.012, 0.014, rbox([0, 1.3, 0.12], [0.15, 0.12, 0.15], 0.02), 0.005), web, B.chest, { rigid: true });
+  const pale: Mat = { albedo: [0.78, 0.8, 0.76], rough: 0.5, metal: 0.1, detail: 2, wear: 0.7 };
+  for (const y of [1.25, 1.37]) {
+    for (const x of [-0.088, 0, 0.088]) {
+      const c = front(f, x, y, 0.028);
+      shell40(m, c, [0, 1, 0], pale, B.chest, 0.023, pale);
+      m.add(rbox(add(c, [0, -0.016, 0.008]), [0.032, 0.011, 0.02], 0.006), web, B.chest, { rigid: true });
+    }
+  }
+}
+
+/** A slightly different trooper shell: bare crown, no fin or aerial, a cloth band. Two shells in a squad stop them being clones. */
+export function plainHelmet(m: Model, sk: Sk, def: ArchetypeDef): void {
+  const P = headP(sk);
+  helmet(m, sk, { mat: PAINT.trooper(), size: 1.02, ears: false, brim: true });
+  const band = cut(ellipsoid(P(0, 0.115, -0.006), [0.1135, 0.111, 0.13]), blend(0, rbox(P(0, 0.03, 0), [0.2, 0.09, 0.3], 0.001), rbox(P(0, 0.27, 0), [0.2, 0.13, 0.3], 0.001)));
+  m.add(cut(band, ellipsoid(P(0, 0.115, -0.006), [0.104, 0.101, 0.12])), PAINT.web(), B.head, { rigid: true });
+  m.add(rbox(P(-0.1, 0.13, -0.03), [0.012, 0.016, 0.026], 0.005), PAINT.pouch(), B.head, { rigid: true });
+  m.paint(rbox(P(0.05, 0.19, 0.08), [0.012, 0.005, 0.08], 0.001), accentOf(def, 0.5), 0.001);
+}
+
+/** Cloth over a trooper helmet, with scrim that breaks its outline. */
+export function coveredHelmet(m: Model, sk: Sk): void {
+  const P = headP(sk);
+  const cover = cloth(0x3b4753, 0.75);
+  const lumps = (s: Shape): Shape => ({ ...s, f: (x, y, z) => s.f(x, y, z) - fbm(x * 26, y * 26, z * 26, 2) * 0.004 });
+  const dome = cut(ellipsoid(P(0, 0.115, -0.006), [0.112, 0.108, 0.128]), rbox(P(0, 0.05, -0.02), [0.2, 0.054, 0.3], 0.002), 0.008);
+  m.add(lumps(cut(dome, rbox(P(0, 0.07, 0.12), [0.07, 0.03, 0.06], 0.01), 0.008)), cover, B.head, { rigid: true });
+  m.add(cut(torus(P(0, 0.118, -0.006), [0, 1, 0], 0.119, 0.006), rbox(P(0, 0.05, 0), [0.2, 0.05, 0.3], 0.001)), PAINT.web(), B.head, { rigid: true });
+  for (const s of BOTH) m.add(cyl(P(s * 0.09, 0.086, 0), P(s * 0.114, 0.086, 0), 0.04, 0.008), darkSteel, B.head, { rigid: true });
+}
+
+/** The Runner's head: his bare mask, a strap, and a pair of dust goggles shoved up on the brow. No time for a helmet. */
+export function runnerGoggles(m: Model, sk: Sk): void {
+  const P = headP(sk);
+  const z0 = P(0, 0, -0.008)[2];
+  m.add(longer(cut(cyl(P(0, 0.146, -0.008), P(0, 0.17, -0.008), 0.0965, 0.004), cyl(P(0, 0.05, -0.008), P(0, 0.24, -0.008), 0.078, 0.003)), z0, 1.13), cloth(0x55606a, 0.5), B.head, { rigid: true });
+  const face = frameE(P(0, 0.163, 0.088), -0.42);
+  m.add(at(face, blend(0.012, ellipsoid([-0.034, 0, 0], [0.036, 0.026, 0.024]), ellipsoid([0.034, 0, 0], [0.036, 0.026, 0.024]), rbox([0, 0.002, 0], [0.024, 0.012, 0.016], 0.008))), rubber, B.head, { rigid: true });
+  for (const s of BOTH) m.add(at(face, ellipsoid([s * 0.034, 0, 0.014], [0.027, 0.0185, 0.0135])), { albedo: [0.05, 0.13, 0.16], rough: 0.08, metal: 0.6, detail: 2 }, B.head, { rigid: true });
+  for (const s of BOTH) m.add(at(face, cyl([s * 0.066, 0, -0.012], [s * 0.078, 0, -0.018], 0.011, 0.003)), steel, B.head, { rigid: true });
+}
