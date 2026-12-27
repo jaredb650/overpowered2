@@ -434,13 +434,14 @@ export class OrionBoss implements ExtraTarget {
     private readonly vehicles: VehicleSystem | null,
     arena: Partial<OrionArenaConfig> = {},
     callbacks: OrionBossCallbacks = {},
+    jetLight?: THREE.PointLight,
   ) {
     this.arena = { ...DEFAULT_ORION_ARENA, ...arena };
     this.callbacks = callbacks;
     this.materials = new ModelMaterials(ctx);
     this.wreckage = new FrameWreckage(ctx, this.materials);
     this.impact = new FrameImpact(ctx, this.byHandle, 0.56, 2.9);
-    this.model = new OrionModel(this.materials, ctx.render.scene);
+    this.model = new OrionModel(this.materials, ctx.render.scene, jetLight);
     this.root = this.model.root;
     this.model.setVisible(false);
 

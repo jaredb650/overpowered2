@@ -130,7 +130,8 @@ describe('campaign/sump/depthDark', () => {
 
     // Surface: helmet lamp starts off
     expect(ctrl.getState().helmetLampMode).toBe('off');
-    expect(ctrl.helmetLamp.visible).toBe(false);
+    // Off is intensity 0. The light count must never change, or every lit shader is rebuilt mid-mission.
+    expect(ctrl.helmetLamp.visible).toBe(true);
     expect(ctrl.helmetLamp.intensity).toBe(0);
 
     // Entering 'deep' auto-engages helmet lamp
@@ -151,7 +152,8 @@ describe('campaign/sump/depthDark', () => {
 
     // Manual toggle turns lamp off and stays off across darkness transitions
     expect(ctrl.toggleHelmetLamp()).toBe('off');
-    expect(ctrl.helmetLamp.visible).toBe(false);
+    expect(ctrl.helmetLamp.visible).toBe(true);
+    expect(ctrl.helmetLamp.intensity).toBe(0);
     ctrl.setDarkness('pitch', true);
     expect(ctrl.getState().helmetLampMode).toBe('off');
 
@@ -287,7 +289,7 @@ describe('campaign/sump/depthDark', () => {
     });
 
     const basePitchExposure = ctrl.getState().effectiveExposureScale;
-    expect(ctrl.fireLight.visible).toBe(false);
+    expect(ctrl.fireLight.visible).toBe(true);
     expect(ctrl.fireLight.intensity).toBe(0);
 
     const flamePos = new THREE.Vector3(4, 1.2, -9);
@@ -310,7 +312,7 @@ describe('campaign/sump/depthDark', () => {
     ctrl.update(0.5);
     expect(ctrl.getState().activeFireLightCount).toBe(0);
     expect(ctrl.getState().activeFireLightIntensity).toBe(0);
-    expect(ctrl.fireLight.visible).toBe(false);
+    expect(ctrl.fireLight.visible).toBe(true);
     expect(ctrl.fireLight.intensity).toBe(0);
     expect(ctrl.getState().effectiveExposureScale).toBeCloseTo(basePitchExposure, 5);
   });

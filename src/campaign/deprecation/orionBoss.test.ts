@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Ctx, DestructionManagerLike, RayHit } from '../../core/contracts';
 import type { MissileTarget, ProjectileSpec } from '../../core/gameplay';
 import { DEFAULT_ORION_ARENA, ORION_CONFIG, OrionBoss, type OrionBossCallbacks, type OrionStage } from './orionBoss';
+import type { OrionModel } from './orionModel';
 
 interface BlastCall {
   center: THREE.Vector3;
@@ -177,6 +178,27 @@ function stepBoss(boss: OrionBoss, ctx: Ctx, seconds: number, step = 0.05): void
 }
 
 describe('OrionBoss (ORION-0 / AEGIS-0 Multi-Stage 12 m Mech Boss)', () => {
+  it('keeps one jet light in the scene from the start, dark until he burns, and lights the ground where he is', () => {
+    const m = makeMockCtx();
+    const lit = () => {
+      const out: THREE.PointLight[] = [];
+      m.ctx.render.scene.traverseVisible(o => { if (o instanceof THREE.PointLight) out.push(o); });
+      return out;
+    };
+    const boss = new OrionBoss(m.ctx, null);
+    expect(lit().map(l => l.intensity)).toEqual([0]);
+    const { model } = boss as unknown as { model: OrionModel };
+    boss.root.position.set(5, 0, 20);
+    model.setVisible(true);
+    model.setThrusters(true, 1.3, 0);
+    expect(lit()).toHaveLength(1);
+    expect(lit()[0]!.intensity).toBeGreaterThan(20);
+    expect(Math.hypot(lit()[0]!.position.x - 5, lit()[0]!.position.z - 20)).toBeLessThan(6);
+    model.setThrusters(false);
+    expect(lit().map(l => l.intensity)).toEqual([0]);
+    boss.dispose();
+  });
+
   it('takes a low stake on the 12 m hull, stays inside the boulevard and resets at a checkpoint', () => {
     const m = makeMockCtx();
     const boss = new OrionBoss(m.ctx, null, { boulevardStart: [0, 0, 81] });

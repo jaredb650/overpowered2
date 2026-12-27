@@ -1273,3 +1273,17 @@ player as the fountain does: blood off, gun wet, wet footprints for 14 s.
 - Co-op: the host decides. Furniture codes 4 and 5 are "alight" and "put out"; props and doors use `break` with `lit`, `doused`, `bottle`,
   `taken`. A late joiner is told of burning furniture and burst bottles, not of burning props, doors or how black a thing already is.
 - Proof: `tools/scripts/fire-water.mjs`. Tests: `water.test.ts`.
+
+## Broken buildings: what they cost to draw
+
+Standing walls are drawn in batches (`destruction.ts`, one mesh per 256 m chunk and material). A wall that cracks or falls gets
+meshes of its own, and a demolished Badlands leaves over 1,000 of them. Pieces that have been left alone for 1.5 s
+(`WRECK_REST_SECONDS`) go back into shared pages (`wreckBatch.ts`): 64 m chunks, one list per material and shadow setting, at
+most 24,000 vertices to a page, and at most one group of 48 pieces merged every quarter second, so a collapse never pays for it
+in one frame.
+
+- `touchPiece(node)` must be called before a piece changes shape, colour or place. It takes the piece out of its page at once and
+  starts the 1.5 s again. `promoteNodeFromBatch` does it for every hit.
+- `retirePiece(node)` is for a piece that is gone for good: it also frees its buffers on the graphics card.
+- Glass and burning pieces are never merged.
+- `manager.wreckStats` gives the loose pieces, the merged ones and the pages.

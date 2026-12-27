@@ -690,7 +690,7 @@ describe('DesertAirAndSquads', () => {
       expect(env.emitterStops.length).toBeGreaterThanOrEqual(1);
 
       const fillLights = env.scene.children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight);
-      expect(fillLights.every(l => !l.visible && l.intensity === 0)).toBe(true);
+      expect(fillLights.length > 0 && fillLights.every(l => l.visible && l.intensity === 0)).toBe(true);
 
       env.step(air, 10.0, 0.05);
       expect(onDone).not.toHaveBeenCalled();

@@ -752,7 +752,8 @@ export class DesertSetpieces implements SetpiecesController {
   private readonly floodKnockedEnemies = new Set<number>();
 
   private sewerBeaconGroup: THREE.Group | null = null;
-  private sewerFlareLight: THREE.PointLight | null = null;
+  /** In the scene from the start and dark until the beacon burns: a change in the light count rebuilds every lit shader. */
+  private readonly sewerFlareLight = new THREE.PointLight(0xff521b, 0, 26, 1.5);
   private sewerRingMesh: THREE.Mesh | null = null;
   private sewerBeaconOn = false;
   private sewerBeaconSuppressed = false;
@@ -795,7 +796,12 @@ export class DesertSetpieces implements SetpiecesController {
     private readonly ctx: Ctx,
     private readonly runner: MissionRunner,
     private readonly ui: CampaignHud,
-  ) {}
+  ) {
+    const [sx, sy, sz] = PUMP_YARD.sewerDropPos;
+    this.sewerFlareLight.name = 'desert.sewerFlareLight';
+    this.sewerFlareLight.position.set(sx, sy + 1.6, sz);
+    ctx.render?.scene?.add?.(this.sewerFlareLight);
+  }
 
   // -----------------------------------------------------------------------------------------------
   // Read-only observability accessors (for diagnostics & unit tests)
@@ -1079,11 +1085,6 @@ export class DesertSetpieces implements SetpiecesController {
     ring.position.set(0, 0.12, 0);
     group.add(ring);
     this.sewerRingMesh = ring;
-
-    const light = new THREE.PointLight(0xff521b, 0, 26, 1.5);
-    light.position.set(0, 1.6, 0);
-    group.add(light);
-    this.sewerFlareLight = light;
 
     group.visible = false;
     scene.add(group);
@@ -1619,7 +1620,7 @@ export class DesertSetpieces implements SetpiecesController {
     if (pz !== undefined && py !== undefined && pz <= -76 && py >= -1.5) return;
     this.sewerBeaconOn = true;
     if (this.sewerBeaconGroup) this.sewerBeaconGroup.visible = true;
-    if (this.sewerFlareLight) this.sewerFlareLight.intensity = 5.0;
+    this.sewerFlareLight.intensity = 5.0;
     if (!this.sewerUnmark && this.ctx.hud?.marker) {
       const [sx, sy, sz] = PUMP_YARD.sewerDropPos;
       this.sewerUnmark = this.ctx.hud.marker(
@@ -1634,7 +1635,7 @@ export class DesertSetpieces implements SetpiecesController {
   private deactivateSewerBeacon(): void {
     this.sewerBeaconOn = false;
     if (this.sewerBeaconGroup) this.sewerBeaconGroup.visible = false;
-    if (this.sewerFlareLight) this.sewerFlareLight.intensity = 0;
+    this.sewerFlareLight.intensity = 0;
     this.sewerUnmark?.();
     this.sewerUnmark = null;
   }
@@ -1647,9 +1648,7 @@ export class DesertSetpieces implements SetpiecesController {
     }
     const t = this.ctx.time?.elapsed ?? 0;
     const pulse = 0.65 + 0.35 * Math.sin(t * 7.5 + dt);
-    if (this.sewerFlareLight) {
-      this.sewerFlareLight.intensity = 3.2 + pulse * 3.4;
-    }
+    this.sewerFlareLight.intensity = 3.2 + pulse * 3.4;
     if (this.sewerRingMesh) {
       const s = 0.92 + 0.24 * Math.sin(t * 4.2);
       this.sewerRingMesh.scale.setScalar(s);
@@ -2960,7 +2959,7 @@ export class DesertSetpieces implements SetpiecesController {
     }
     if (this.floodWaveGroup) this.floodWaveGroup.visible = false;
     if (this.sewerBeaconGroup) this.sewerBeaconGroup.visible = false;
-    if (this.sewerFlareLight) this.sewerFlareLight.intensity = 0;
+    this.sewerFlareLight.intensity = 0;
     if (this.quistRig) this.quistRig.root.visible = false;
 
     this.floodActive = false;
@@ -2996,7 +2995,7 @@ export class DesertSetpieces implements SetpiecesController {
     this.sewerBeaconOn = false;
     this.sewerBeaconSuppressed = false;
     if (this.sewerBeaconGroup) this.sewerBeaconGroup.visible = false;
-    if (this.sewerFlareLight) this.sewerFlareLight.intensity = 0;
+    this.sewerFlareLight.intensity = 0;
     this.sewerUnmark?.();
     this.sewerUnmark = null;
 
