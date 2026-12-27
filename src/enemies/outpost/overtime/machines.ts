@@ -68,6 +68,7 @@ const HELI_WRECK_HALF_W = CHOPPER.halfWidth;
 const HELI_WRECK_HALF_L = CHOPPER.halfLength;
 
 const _v = new THREE.Vector3();
+const DOWN = new THREE.Vector3(0, -1, 0);
 const _v2 = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _pos = new THREE.Vector3();
@@ -1229,7 +1230,9 @@ export class OvertimeMachines implements OvertimeHooks {
       const { x, y, z } = at;
       const safe = this.resolveCrashPoint(at, out);
       // Over a building that can break, a hull that may come down where it is falls there by itself (wreck.ts).
-      if (vehicles.framed) safe.y = safe.x === x && safe.z === z ? y : safe.y + CHOPPER.wreck.belly!;
+      // Anywhere else it lies on its belly: put down by its middle it is half buried.
+      if (vehicles.framed && safe.x === x && safe.z === z) safe.y = y;
+      else safe.y += CHOPPER.wreck.belly!;
       this.stats.crashSites.push(safe.clone());
     };
 
@@ -1393,7 +1396,13 @@ export class OvertimeMachines implements OvertimeHooks {
       gates,
       center,
       groundAt: (x, z) => {
-        if (vehicles) return vehicles.groundUnder(_v.set(x, vehicles.framed ? bounds.max.y - 1 : 12, z));
+        if (vehicles) {
+          const from = vehicles.framed ? bounds.max.y - 1 : 12;
+          const y = vehicles.groundUnder(_v.set(x, from, z));
+          if (vehicles.framed || y > bounds.min.y + 1) return y;
+          // The walk map knows of no floor there (a wall top, a tight corner): whatever is solid will do.
+          return this.ctx.physics.raycast(_v.set(x, from, z), DOWN, 60, CG.World)?.point.y ?? Math.max(0, bounds.min.y);
+        }
         return Math.max(0, bounds.min.y);
       },
       routes: this.o?.routes ?? null,

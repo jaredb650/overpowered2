@@ -2042,8 +2042,8 @@ export interface NavQuery {
   setTarget(position: THREE.Vector3): void;
   /** Nearest walkable point, or null when none is within `maxDist`. */
   nearest(position: THREE.Vector3, maxDist: number, out: THREE.Vector3): boolean;
-  /** Ground height below a point, or NaN. `ignore`: colliders that are not ground, such as the asker's own hull. */
-  groundHeight(x: number, y: number, z: number, ignore?: readonly RAPIER.Collider[]): number;
+  /** Ground height below a point, or NaN. `solid`: which colliders are ground; an asker leaves its own hull out. */
+  groundHeight(x: number, y: number, z: number, solid?: (collider: RAPIER.Collider) => boolean): number;
   /**
    * First non-walk link within `hops` steps along the flow. Writes its landing point to `out`.
    * 'drop' needs nothing, a walker just runs off the edge. 'jump' and 'pad' need a leap toward `out`.

@@ -1493,7 +1493,8 @@ export class VehicleSystem implements VehicleTargets {
 
   /** Probe from the previous belly height so even a long frame can't step through a deck.
    * Nav ignores some solid roofs, so also sweep the last vertical step against the world.
-   * `ignore`: a wreck's own colliders. Without them it stands on itself and climbs into the sky a step a frame. */
+   * `ignore`: a wreck's own colliders; a live craft's never count. Without this a hull stands on itself and climbs into the sky a step
+   * a frame, or hides the floor from the sweep and falls through it. */
   groundUnder(at: THREE.Vector3, previousY = at.y, belly = 0, ignore?: readonly RAPIER.Collider[]): number {
     const top = previousY - belly;
     // Where floors come and go, only what is there this moment counts: the nav graph hears of a lost one later.
@@ -1501,15 +1502,13 @@ export class VehicleSystem implements VehicleTargets {
       const y = solidBelow(this.ctx, _a.set(at.x, top + 0.5, at.z), c => !!this.part(c) || !!ignore?.includes(c));
       return Number.isNaN(y) ? this.ctx.world.bounds.min.y + 1 : y;
     }
-    const y = this.ctx.world.nav.groundHeight(at.x, top - 0.4, at.z, ignore);
+    const solid = (c: RAPIER.Collider): boolean => !this.part(c) && !ignore?.includes(c);
+    const y = this.ctx.world.nav.groundHeight(at.x, top - 0.4, at.z, solid);
     let ground = Number.isFinite(y) ? y : this.ctx.world.bounds.min.y + 1;
-    if (belly > 0 && ignore?.length) {
+    if (belly > 0) {
       const hit = this.ctx.physics.raycast(_a.set(at.x, top + 0.08, at.z), _dir.set(0, -1, 0),
-        Math.max(0.1, previousY - at.y + 0.1), CG.World | CG.Sturdy, c => !this.part(c) && !ignore.includes(c));
+        Math.max(0.1, previousY - at.y + 0.1), CG.World | CG.Sturdy, solid);
       if (hit && hit.normal.y > 0.3) ground = Math.max(ground, hit.point.y);
-    } else if (belly > 0 && this.ctx.physics.raycastInto(_a.set(at.x, top + 0.08, at.z), _dir.set(0, -1, 0),
-      Math.max(0.1, previousY - at.y + 0.1), CG.World | CG.Sturdy, _hit) && !this.part(_hit.collider) && _hit.normal.y > 0.3) {
-      ground = Math.max(ground, _hit.point.y);
     }
     return ground;
   }

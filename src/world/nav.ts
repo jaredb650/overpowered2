@@ -862,7 +862,7 @@ export class NavGraph implements NavQuery {
     return true;
   }
 
-  groundHeight(x: number, y: number, z: number, ignore?: readonly RAPIER.Collider[]): number {
+  groundHeight(x: number, y: number, z: number, solid?: (collider: RAPIER.Collider) => boolean): number {
     const ix = Math.floor((x - this.minX) / this.cell), iz = Math.floor((z - this.minZ) / this.cell);
     if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) return NaN;
     const c = iz * this.nx + ix;
@@ -875,8 +875,8 @@ export class NavGraph implements NavQuery {
     }
     // Off the graph (a wall top, a tight corner): ask physics without allocating a RayHit.
     _dir.set(x, y + 0.5, z);
-    if (ignore?.length) {
-      const hit = this.physics.raycast(_dir, DOWN, 200, CG.World, c => !ignore.includes(c));
+    if (solid) {
+      const hit = this.physics.raycast(_dir, DOWN, 200, CG.World, solid);
       if (!hit) return NaN;
       return hit.normal.y > 0.999 && !this.onLevel(hit.point.y) ? NaN : hit.point.y;
     }

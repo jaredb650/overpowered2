@@ -44,7 +44,14 @@ export default async function (page, { sleep }) {
         for (const f of wreck.flung) piece = Math.max(piece, f.mesh.position.y);
         const t = (performance.now() - w0) / 1000; if (t > path.length * 0.5) path.push(+y.toFixed(1));
       }
-      rows.push({ case: kinds[n % kinds.length], hitY: +from.y.toFixed(1), live: +live.toFixed(1), landed, peak: +peak.toFixed(1), piece: +piece.toFixed(1), end: wreck ? +wreck.root.position.y.toFixed(1) : null, bad: peak > from.y + 8 || (wreck?.root.position.y ?? 0) > from.y, path: path.join(' ') });
+      // How far the hull rests over the first solid thing under it: about its belly's height, or it hangs in the air.
+      let gap = null;
+      if (wreck) {
+        const r = wreck.root.position, own = new Set(wreck.colliders.map(c => c.handle));
+        const hit = ctx.physics.raycast(new V(r.x, r.y + 0.2, r.z), new V(0, -1, 0), 80, undefined, c => !own.has(c.handle));
+        gap = hit ? +(r.y - hit.point.y).toFixed(1) : null;
+      }
+      rows.push({ gap, case: kinds[n % kinds.length], hitY: +from.y.toFixed(1), live: +live.toFixed(1), landed, peak: +peak.toFixed(1), piece: +piece.toFixed(1), end: wreck ? +wreck.root.position.y.toFixed(1) : null, bad: peak > from.y + 8 || (wreck?.root.position.y ?? 0) > from.y, path: path.join(' ') });
       if (craft.alive) craft.remove();
     }
     return { framed: veh.framed, bounds: [ctx.world.bounds.min, ctx.world.bounds.max], rows };

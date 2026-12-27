@@ -74,8 +74,8 @@ the pintle; parked and unmanned, it needed a stand.
 - **The roof gunner is a real soldier**, pinned to the seat with no brain, so he can be shot off it and gore works. If his legs go he falls off, and the gun stops.
 - **The tank's gun is a rhythm.** Traverse, lay with the laser up, a window to move, fire. It remembers for 8 s, so hiding from it does not stop the shell.
 - **Wrecks are shut doors to the soldiers.** `closeGround` takes the ground off the route graph. They are not in the cover map, which is built at load, so men do not choose to use one.
-- **A wreck is never its own ground.** Every `groundUnder` a wreck asks passes its own colliders as `ignore`, down to
-  `nav.groundHeight`: without that a helicopter shot down in the air stood on its own hull and climbed 40 to 140 m, a step a frame.
+- **A wreck is never its own ground.** `groundUnder` leaves out live craft and what a wreck passes as `ignore`, down to
+  `nav.groundHeight` (`solid`): without that a helicopter shot down in the air stood on its own hull and climbed 40 to 140 m, a step a frame.
   A drifting hull that meets a wall (`WALL_STEP`, `inSolid`) drops down its face. Live check: `tools/scripts/heli-wreck-rise.mjs`.
 - **Men have no bodies.** `shoveFrom` moves them out of vehicles and wrecks.
 
