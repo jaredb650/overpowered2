@@ -16,8 +16,18 @@ import type { AiWorld } from '../aiWorld';
 
 /** Metres from a round to the player at which it starts to tell. */
 const CRACK_RANGE = 3.4;
-/** What one round adds at the closest. A round from a gun that cannot see the player's eyes adds nothing. */
-const PER_ROUND = 0.05;
+/** What one round adds at the closest. A round from a gun that cannot see the player's eyes adds nothing.
+ * It is quick once it starts: a machine gun's stream has to frighten at once (owner, 2026-12-27). */
+const PER_ROUND = 0.18;
+/**
+ * Only heavy fire builds it (owner, 2026-12-27: "only if several riflemen firing at u at once accurately or a gunner"). Close
+ * rounds fill `stream`, each by how close it came, and it drains at `STREAM_DRAIN` a second. Nothing builds until it is past
+ * `STREAM_HEAVY`: one rifleman's burst of three tops out under that however close, and has drained before his next.
+ */
+const STREAM_HEAVY = 2.5;
+const STREAM_DRAIN = 3;
+/** The most it holds, so that a long burst does not leave the next stray shot counting as heavy fire. */
+const STREAM_MAX = 4;
 /** Seconds of quiet before it starts to lift in the open (longer than a machine gun's gap), and how fast it lifts per second. */
 const LINGER = 0.2;
 const FADE = 1.6;
@@ -113,6 +123,8 @@ export class Suppression {
   /** Rounds that cracked past, for anyone measuring. */
   cracks = 0;
   private quietAt = 0;
+  /** How thick the close fire is right now (`STREAM_HEAVY`). */
+  private stream = 0;
   /** Where the last round that told was fired from, and whether the player has since got out of its sight. */
   private readonly gun = new THREE.Vector3();
   private covered = false;
@@ -133,7 +145,7 @@ export class Suppression {
   }
 
   reset(): void {
-    this.level = this.daze = this.blind = this.cracks = 0;
+    this.level = this.stream = this.daze = this.blind = this.cracks = 0;
     this.quietAt = this.dazeUntil = this.coverCheckAt = this.pulseAt = this.blindUntil = 0;
     this.covered = false;
     this.ctx.render.post.setSuppression?.(0);
@@ -161,11 +173,14 @@ export class Suppression {
     this.cracks++;
     if (!this.w.director.clearLine(muzzle, player.eye)) return;
     const close = 1 - miss / CRACK_RANGE;
-    this.level = clamp(this.level + PER_ROUND * close);
-    this.quietAt = this.w.now + LINGER;
-    this.gun.copy(muzzle);
-    this.covered = false;
-    this.coverCheckAt = this.w.now + COVER_CHECK;
+    this.stream = Math.min(this.stream + close, STREAM_MAX);
+    if (this.stream > STREAM_HEAVY) {
+      this.level = clamp(this.level + PER_ROUND * close);
+      this.quietAt = this.w.now + LINGER;
+      this.gun.copy(muzzle);
+      this.covered = false;
+      this.coverCheckAt = this.w.now + COVER_CHECK;
+    }
     const kick = JOLT * close * (0.4 + this.level);
     this.ctx.camera.kick(rand(-kick, kick), rand(-kick, kick), rand(-kick, kick) * 0.6);
   }
@@ -226,7 +241,8 @@ export class Suppression {
       return;
     }
     if (w.now >= this.dazeUntil) this.daze = Math.max(0, this.daze - DAZE_FADE * dt);
-    if (!this.onFoot) this.level = 0;
+    this.stream = Math.max(0, this.stream - STREAM_DRAIN * dt);
+    if (!this.onFoot) this.level = this.stream = 0;
     else if (this.level > 0) {
       if (w.now >= this.coverCheckAt) {
         this.coverCheckAt = w.now + COVER_CHECK;

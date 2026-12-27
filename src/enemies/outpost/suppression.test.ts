@@ -50,6 +50,41 @@ describe('Suppression: gunfire', () => {
     expect(blur()).toBe(0);
   });
 
+  it('a machine gun frightens at once: half blurred in 0.8 s, full in 1.1', () => {
+    const { run, blur } = scene();
+    run(0.8, true);
+    expect(blur()).toBeGreaterThan(0.5);
+    run(0.3, true);
+    expect(blur()).toBe(1);
+  });
+
+  /** Riflemen on the game's rifle: three rounds 0.1 s apart, then 0.76 to 1.31 s. Returns the most blur in ten seconds. */
+  function riflemen(men: number, miss: number): number {
+    const { w, sup, blur } = scene();
+    const gun = GUN.clone().setX(miss);
+    const next = Array.from({ length: men }, () => Math.random());
+    const shot = next.map(() => 0);
+    let peak = 0;
+    for (let t = 0; t < 10; t += DT) {
+      w.now += DT;
+      for (let i = 0; i < men; i++) {
+        if (w.now < next[i]!) continue;
+        sup.round(gun, AT_PLAYER);
+        next[i] = w.now + (++shot[i]! % 3 ? 0.1 : 0.76 + Math.random() * 0.55);
+      }
+      sup.update(DT);
+      peak = Math.max(peak, blur());
+    }
+    return peak;
+  }
+
+  it('one rifleman never builds it, however close; several at once do, if they are accurate', () => {
+    const mean = (men: number, miss: number) => Array.from({ length: 20 }, () => riflemen(men, miss)).reduce((a, b) => a + b) / 20;
+    for (let i = 0; i < 20; i++) expect(riflemen(1, 0)).toBe(0);
+    expect(mean(4, 0.6)).toBeGreaterThan(0.5);
+    expect(mean(4, 2.6)).toBeLessThan(0.05);
+  });
+
   it('dropping behind cover clears it within half a second, with the gun still firing over the top', () => {
     const { state, sup, run, blur } = scene();
     run(3, true);
