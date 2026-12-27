@@ -742,6 +742,8 @@ export interface CharacterInstance {
   readonly woundCells?: readonly Readonly<import('../characters/anatomy/damageMemory').DamageCell>[];
   /** Set a persistent facial state on this body. Detached parts also stay hidden when baked for a cut. */
   markFacePart?(id: number): void;
+  /** His own head pressed out of shape against flat faces (characters/headPress.ts), until he is given back. */
+  pressHead?(presses: readonly import('../characters/headPress').HeadPress[]): boolean;
   /** Newly broken parts of a visor or breathing mask baked into the skin. */
   breakFaceGear?(bits: number): number;
   visorAt?(point: THREE.Vector3, radius: number): boolean;
@@ -948,6 +950,22 @@ export interface HeadSplit {
   glow(k: number): void;
 }
 
+/** What one blow does to a man's own head (`GoreSystem.maulHead`). Each is as well as whatever came before. */
+export interface HeadBlow {
+  /** The way it came from, out of the head (world). */
+  from: THREE.Vector3;
+  source: string;
+  teeth?: boolean;
+  /** The jaw broken off one hinge and hanging by the other. */
+  jaw?: boolean;
+  /** Out of their sockets, on their strings. `out`: torn free. */
+  eyes?: 'one' | 'both' | 'out';
+  /** The skull broken open there, a plate of it off and the brain out. */
+  crack?: boolean;
+  /** Every face his head has been pressed against by now, head axes. */
+  press?: readonly import('../characters/headPress').HeadPress[];
+}
+
 /** One bone of a ragdoll in somebody's hands (`GoreSystem.grapple`). World space. */
 export interface GrappleGoal {
   bone: number;
@@ -1103,6 +1121,10 @@ export interface GoreSystem extends GameSystem {
    * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
    */
   holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
+  /** A floor or a boot against his own head: gear, teeth, jaw, eyes, skull and shape, whichever the blow names. No stand-in. */
+  maulHead?(char: CharacterInstance, blow: HeadBlow): boolean;
+  /** What was in an opened skull, loose on the floor: `dir` the way it goes, `scale` his size. */
+  spillBrain?(at: THREE.Vector3, dir: THREE.Vector3, scale: number): void;
   /** One frame of a whole ragdoll in somebody's hands, bone by bone (gore/index.ts `grapple`): the ground executions. */
   grapple?(char: CharacterInstance, goals: readonly GrappleGoal[], dt: number): boolean;
   /** Late render correction for a loose piece held rigidly between both hands. */

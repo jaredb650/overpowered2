@@ -16,7 +16,7 @@ import { ARCHETYPES } from '../characters/archetypes';
 import { ELITE_IDS } from '../characters/elite/ids';
 import { HoundBone, HumanoidBone, isLegRegion, type GoreRegion } from '../characters/rig';
 import { fallPose } from '../characters/animation/fall';
-import { type GrappleGoal,
+import { type GrappleGoal, type HeadBlow,
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type CorpsePlate, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeadSplit, type HeadSplitOptions, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
   type RadialBand, type SlicePlate, type SurfaceKind, type TornPiece,
@@ -2173,6 +2173,21 @@ export class Gore implements GoreSystem {
     // Straight there on the next step, no faster than a thrown arm: the joints bring the rest of the piece along.
     v.subVectors(this.holdAt, p).divideScalar(dt).clampLength(0, 40);
   };
+
+  spillBrain(at: THREE.Vector3, dir: THREE.Vector3, scale: number): void {
+    for (const [kind, size] of [['brain', 0.062], ['brain', 0.05], ['brain', 0.04], ['brain', 0.03], ['cranium', 0.07], ['cranium', 0.05], ['meat', 0.03], ['meat', 0.026]] as const) {
+      scatter(dir, 1.4, 1.1, 1, _v);
+      randomUnit(_v2);
+      _q.setFromUnitVectors(_up, _v2);
+      this.chunks.spawn(kind, at.x, at.y, at.z, _v.x, _v.y, _v.z, size * scale, _q, 10);
+    }
+  }
+
+  maulHead(char: CharacterInstance, blow: HeadBlow): boolean {
+    if (isMachine(char) || this.fire.sooted(char)) return false;
+    const body = this.owned.get(char);
+    return this.faces.maul(char, blow, body !== undefined && body.down === null);
+  }
 
   /**
    * One frame of a whole body in somebody's hands (the ground executions): each named bone is driven toward a place, and a

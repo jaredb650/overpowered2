@@ -478,7 +478,7 @@ export const MAX_LENGTH_BLADE = 2.1;
 /** The longest a `long` scene holds the player (owner, 2026-12-05: up to 2.4 s if its three blows need it). */
 export const MAX_LENGTH_LONG = 2.4;
 /** The longest a `grip` scene holds the player (owner, 2026-12-27: these may be slow, Elites are small bosses). */
-export const MAX_LENGTH_GRIP = 5.6;
+export const MAX_LENGTH_GRIP = 6.6;
 /** The longest a scene may run: its own limit. */
 export const maxLength = (s: Pick<ExecScene, 'blade' | 'long' | 'grip'>): number => (s.grip ? MAX_LENGTH_GRIP : s.long ? MAX_LENGTH_LONG : s.blade ? MAX_LENGTH_BLADE : MAX_LENGTH);
 /** Default field of view of a scene, and the range a scene may pick in. */

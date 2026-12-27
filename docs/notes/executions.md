@@ -2820,21 +2820,26 @@ same one every time. `tools/scripts/hound-film.mjs` films them frame by frame an
 good blow is a slow load, a spike, a dead stop, then the hips late. `hound-down.mjs` films a knockdown and the get-up, `hound-live.mjs` plays all four
 in the real first Sump level with a real F.
 
-## Grounded Elites (`scenes/elite.ts`, 2026-12-27, first draft)
+## Grounded Elites (`scenes/elite.ts`, 2026-12-27)
 
 An Elite Troop on the floor (ragdoll, crawling or on all fours) no longer takes a stomp or any other finisher: **hold F** for
 `CUFF_HOLD` (0.4 s, the capture's own time and ring), whatever is in hand. A tap is a kick. Standing Elites are unchanged. One
 who loses his nerve while lying there is still finished on the floor.
 
+Second draft, from the owner's notes on the first:
+
 | Scene | Length, kill | What happens |
 |---|---|---|
-| `eliteSmash` | 4.86 s, 4.0 | Head driven into the floor four times (1.12, 1.98, 2.86, 4.0): helmet and cheek, jaw hanging, eyes out, skull broken open |
-| `elitePress` | 5.1 s, 3.72 | Two stomps that do nothing (0.68, 1.36), then his arm hauled up against a slow sideways boot, eight cracks, the pop, the twist |
-| `eliteHeadRip` | 4.86 s, 2.05 | Boot on his shoulders, head hauled back, the neck opens at 2.05, strings and spine draw out until 3.2, held up, tossed at 4.2 |
-| `eliteSlam` | 3.9 s, 2.52 | Bear hug, slow lift, slammed on his face: chest plates and chest burst, belly opened, face gone |
+| `eliteSmash` | 5.6 s, 4.0 | Face driven into the floor four times (1.12, 1.98, 2.86, 4.0), each leaving less of it: gear and teeth, jaw off one hinge, eyes out, skull open. Lifted once more at 4.64 and dropped |
+| `elitePress` | 6.58 s, 4.3 | A stomp that does nothing (0.66), one wound right back that cracks the helmet (1.72), then his arm hauled in eight heaves against the boot. At 4.3 the head pops and the arm comes off; a stumble back, it is dropped, the boot goes back and twists. Needs his right arm on |
+| `eliteHeadRip` | 6.05 s, 2.3 | Stomp (0.7), hands clapped to his head (1.22), forward (1.46), back (1.66), five heaves with strings, spine and blood, off (3.62), tossed up spinning (4.28), caught right-handed facing the player (4.86), thrown aside (5.52) |
+| `eliteSlam` | 4.5 s, 3.14 | Bear hug, two lifts that fail (0.98, 1.5), up, leaned back, whipped down in 0.24 s. Keeps its ready-made head |
 
+- **His own head, no stand-in** (smash and press): `GoreSystem.maulHead` breaks the parts a round breaks (gear, teeth, jaw, eyes, skull;
+  `FacialTrauma.maul`) and `CharacterInstance.pressHead` (`characters/headPress.ts`) reshapes the skin and what is under it against
+  flat faces. It lasts until the body is given back. Close-ups: `tools/scripts/elite-head-lab.mjs`; stills: `elite-ground-stills.mjs`.
 - `ExecScene.grip`: the scene has his live ragdoll in its hands (`GoreSystem.grapple`: bones driven to places by velocity, the rest
-  follows by its joints). Up to `MAX_LENGTH_GRIP` (5.6 s). `aimAfter` keeps the look on him after the kill.
+  follows by its joints). Up to `MAX_LENGTH_GRIP` (6.6 s). `aimAfter` keeps the look on him after the kill.
 - Hands are placed on his real bones every frame (`Hold.palm`), so they follow whatever physics does.
 - **Heads that hung in the air:** a piece held still counted as at rest after 0.45 s, was frozen and laid away in mid-air, and the
   throw never reached it. `LooseLimb.heldUntil` keeps a held or just thrown piece awake (all executions).
