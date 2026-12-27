@@ -16,20 +16,49 @@ const CAP: Finish = { color: 0x2c2f34, rough: 0.42, metal: 0.78, wear: 0.06 };
 
 /** Where the sleeve meets the receiver, and where it stops being a sleeve. */
 const SLEEVE_FRONT = 0.1165;
-const SLEEVE_BACK = 0.1400;
+const SLEEVE_BACK = 0.1300;
 /** Half the sleeve's outline, bottom to top: a millimetre proud of the widest receiver all the way round. */
 const SLEEVE: readonly V2[] = [[0.0208, -0.0086], [0.0232, -0.0040], [0.0238, 0.0200], [0.0238, 0.0560], [0.0158, 0.0778]];
+/** Where the top line leaves the receiver's level. */
+const DROP_FROM = 0.1320;
 
-/** A half outline made whole, its corners rounded. The same number of points for every half outline, so any two can be lofted. */
-const outline = (half: readonly V2[]): V2[] => poly([...half, ...[...half].reverse().map(([x, y]): V2 => [-x, y])].map(([x, y]) => [x, y, 0.0026] as const), 0.0026, 4);
+/**
+ * A half outline made whole, its corners rounded, the upper ones more. Always the same number of points, so any two can be lofted
+ * (`poly` gives a corner that is nearly straight one point only).
+ */
+const outline = (half: readonly V2[]): V2[] => {
+  const all = [...half, ...[...half].reverse().map(([x, y]): V2 => [-x, y])];
+  return all.flatMap((p, i): V2[] => {
+    const cut = p[1] > 0.030 ? 0.0042 : 0.0024;
+    const end = (q: V2): V2 => {
+      const k = Math.min(0.45, cut / Math.hypot(q[0] - p[0], q[1] - p[1]));
+      return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+    };
+    const a = end(all[(i + all.length - 1) % all.length]!);
+    const b = end(all[(i + 1) % all.length]!);
+    return [0, 0.25, 0.5, 0.75, 1].map((t): V2 => [0, 1].map(c => a[c]! * (1 - t) ** 2 + p[c]! * 2 * t * (1 - t) + b[c]! * t * t) as unknown as V2);
+  });
+};
 
-/** The end cap: the sleeve, then a skin drawn in to each `[z, half outline]` of `back` in turn. Every half outline has five corners. */
-function endCap(m: Mesher, finish: Finish, back: readonly (readonly [z: number, half: readonly V2[]])[]): void {
+/**
+ * How far a stock's section has gone from the sleeve's to its own at `z`: 0 at the receiver, 1 at the comb. ONE smooth curve, over
+ * the shoulder and into the comb with no level neck in between: on the real thing the top line falls once and then runs flat
+ * (owner, 2026-12-27: a cap and a neck that each fell made "a double hump").
+ */
+const fall = (z: number, to: number): number => {
+  const t = Math.min(1, Math.max(0, (z - DROP_FROM) / (to - DROP_FROM)));
+  return t * t * (3 - 2 * t);
+};
+const between = (a: readonly V2[], b: readonly V2[], k: number): V2[] => a.map(([x, y], i): V2 => [x + (b[i]![0] - x) * k, y + (b[i]![1] - y) * k]);
+/** `n` steps from `a` to `b`, both included. */
+const steps = (a: number, b: number, n: number): number[] => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
+const ringAt = (half: readonly V2[], z: number): V3[] => outline(half).map(([x, y]): V3 => [x, y, z]);
+
+/** The end cap: the sleeve, and the skin that follows `section` from its back to `to`. */
+function endCap(m: Mesher, finish: Finish, section: (z: number) => readonly V2[], to: number): void {
   m.use(finish);
-  m.at([0, 0, (SLEEVE_FRONT + SLEEVE_BACK) / 2], null, () => m.front(outline(SLEEVE), SLEEVE_BACK - SLEEVE_FRONT, { bevel: 0.0012, smooth: 45 }));
-  const ring = (half: readonly V2[], z: number): V3[] => outline(half).map(([x, y]): V3 => [x, y, z]);
-  const first = SLEEVE.map(([x, y]): V2 => [x - 0.0010, y]);
-  m.loft([ring(first, SLEEVE_BACK - 0.002), ...back.map(([z, half]) => ring(half, z))], { capStart: true, capEnd: true });
+  m.at([0, 0, (SLEEVE_FRONT + SLEEVE_BACK) / 2], null, () => m.front(outline(SLEEVE), SLEEVE_BACK - SLEEVE_FRONT, { bevel: 0.0010, smooth: 45 }));
+  m.loft(steps(SLEEVE_BACK - 0.0010, to, 14).map(z => ringAt(section(z), z)), { capStart: true, capEnd: true });
 }
 
 /** A cross pin through the cap, its head and slot, both sides. */
@@ -47,30 +76,40 @@ function pins(m: Mesher, x: number, at: readonly V2[], r = 0.0036): void {
 }
 
 /**
- * The polymer stock: a dark steel end cap over the back of the receiver, its top falling steeply to the neck, two pins low
- * through it; the moulded body straight on from it, its neck dipping into a long flat comb, the underside running down at an
- * angle to a deep butt; a separate wider rubber butt pad with a grooved face, two recessed bolt heads and a sling loop.
+ * The polymer stock: a dark steel end cap over the back of the receiver, two pins low through it and a tongue running back along
+ * each lower flank; the moulded body carries the cap's shoulder on down in the same curve to a long flat comb; the underside runs
+ * level under the tongue, then down at an angle to a deep butt; a separate wider rubber butt pad with a grooved face, two recessed
+ * bolt heads and a sling loop.
  */
 export function polymerStock(m: Mesher): void {
-  const neck: readonly V2[] = [[0.0168, -0.0070], [0.0184, -0.0040], [0.0188, 0.0180], [0.0186, 0.0480], [0.0108, 0.0590]];
-const between = (a: readonly V2[], b: readonly V2[], k: number): V2[] => a.map(([x, y], i): V2 => [x + (b[i]![0] - x) * k, y + (b[i]![1] - y) * k]);
-  endCap(m, CAP, [[0.1430, between(SLEEVE, neck, 0.10)], [0.1500, between(SLEEVE, neck, 0.34)], [0.1700, between(SLEEVE, neck, 0.92)], [0.1760, neck], [0.2065, neck]]);
-  // The lip where the sleeve ends, and a pressed rib along each flank.
-  m.use(CAP);
-  m.mirror(() => m.at([0.0190, 0.0310, 0.1890], null, () => m.box(0.0018, 0.0060, 0.0270, 0.0008)));
-  pins(m, 0.0238, [[0.1290, 0.0030]]);
-  pins(m, 0.0190, [[0.1880, 0.0060]]);
-
-  // The polymer body: the neck's top dips from the adapter into the comb, the comb runs flat to the butt, the underside runs
-  // down at an angle from the adapter to the butt's toe.
-  m.use(POLY_STOCK);
-  m.side(poly([
-    [0.204, 0.0565], [0.219, 0.0555, 0.010], [0.244, 0.0435, 0.016], [0.397, 0.0435, 0.003],
-    [0.398, -0.0585, 0.003], [0.204, -0.002, 0.003],
-  ], 0.002), 0.0348, { bevel: 0.0042, smooth: 45 });
-  // A thin parting line where the neck meets the adapter.
+  const COMB = 0.2060; // where the comb starts to run level
+  const BUTT = 0.3970;
+  const comb: readonly V2[] = [[0.0138, -0.0086], [0.0176, -0.0046], [0.0178, 0.0120], [0.0174, 0.0310], [0.0098, 0.0435]];
+  const section = (z: number): V2[] => {
+    const half = between(SLEEVE, comb, fall(z, COMB));
+    // The underside: level to the end of the tongue, then a straight line down to the toe, eased where it turns.
+    const run = z - 0.1960;
+    const down = -(run + Math.hypot(run, 0.012)) / 2 * (0.0500 / (BUTT - 0.1960));
+    return half.map(([x, y], i): V2 => [x, i < 2 ? y + down : i === 2 ? y + down * 0.5 : y]);
+  };
+  const flank = (z: number): number => section(z)[2]![0];
+  const JOIN = 0.1540;
+  endCap(m, CAP, section, JOIN);
+  // The seam where the moulding takes over from the steel, half way down the shoulder.
+  const inset = (half: readonly V2[], d: number): V2[] => half.map(([x, y], i): V2 => [x - d, i === 0 ? y + d : i === 4 ? y - d : y]);
   m.use(F.black);
-  m.at([0, 0.026, 0.2085], null, () => m.box(0.0352, 0.058, 0.0012, 0.0003));
+  m.loft([JOIN - 0.0010, JOIN + 0.0014].map(z => ringAt(inset(section(z), 0.0009), z)));
+  m.use(POLY_STOCK);
+  m.loft([...steps(JOIN + 0.0009, COMB + 0.006, 18), ...steps(COMB + 0.006, BUTT, 8).slice(1)].map(z => ringAt(section(z), z)), { capStart: true, capEnd: true });
+  // The cap's tongues: steel along the lower flanks, just proud of the moulding.
+  m.use(CAP);
+  const tongue = (z: number, d: number): V2[] => {
+    const s = section(z);
+    return [[s[0]![0] + d * 0.6, s[0]![1] - d], [s[1]![0] + d, s[1]![1]], [flank(z) + d, 0.0060], [flank(z) + d, 0.0130], [flank(z) - 0.0016, 0.0148]];
+  };
+  m.loft([...steps(JOIN - 0.002, 0.1965, 10).map(z => ringAt(tongue(z, 0.0009), z)), ringAt(tongue(0.1978, 0.0002), 0.1978)], { capStart: true, capEnd: true });
+  pins(m, 0.0238, [[0.1245, 0.0040]]);
+  pins(m, flank(0.1480), [[0.1480, 0.0040]]);
 
   // The butt pad, a separate wider rubber piece, its rear face a little raked and finely grooved.
   m.use(F.rubber);
@@ -116,13 +155,15 @@ const between = (a: readonly V2[], b: readonly V2[], k: number): V2[] => a.map((
  * in a curve to a deep toe, and a grooved butt pad.
  */
 export function skeletonStock(m: Mesher): void {
-  const block: readonly V2[] = [[0.0160, -0.0062], [0.0176, -0.0030], [0.0180, 0.0190], [0.0180, 0.0520], [0.0112, 0.0632]];
-  const mid = SLEEVE.map(([x, y], i): V2 => [(x + block[i]![0]) / 2, (y + block[i]![1]) / 2]);
-  endCap(m, POLY_BODY, [[0.1470, mid], [0.1540, block], [0.1660, block]]);
-  pins(m, 0.0238, [[0.1290, 0.0030]]);
+  const COMB = 0.1960;
+  const comb: readonly V2[] = [[0.0118, -0.0050], [0.0145, -0.0020], [0.0145, 0.0190], [0.0145, 0.0420], [0.0092, 0.0535]];
+  const section = (z: number): V2[] => between(SLEEVE, comb, fall(z, COMB));
+  const HINGE = 0.1680;
+  endCap(m, POLY_BODY, section, HINGE - 0.0010);
+  pins(m, 0.0238, [[0.1245, 0.0040]]);
   // The hinge: three knuckles on a steel pin down the right, the catch on the left, the dark seam it folds on.
   m.use(F.black);
-  m.at([0, 0.0285, 0.1672], null, () => m.box(0.0330, 0.0640, 0.0020, 0.0003));
+  m.loft([HINGE - 0.0014, HINGE + 0.0010].map(z => ringAt(section(z).map(([x, y], i): V2 => [x - 0.0010, i === 4 ? y - 0.0010 : i === 0 ? y + 0.0010 : y]), z)));
   for (const [y, h] of [[0.0070, 0.0170], [0.0275, 0.0200], [0.0490, 0.0180]] as const) {
     m.use(y === 0.0275 ? POLY_BODY : POLY_DARK);
     m.at([0.0186, y, 0.1680], [Math.PI / 2, 0, 0], () => m.cyl(0.0066, h, 20, 0.0010));
@@ -132,11 +173,13 @@ export function skeletonStock(m: Mesher): void {
   m.use(POLY_DARK);
   m.at([-0.0178, 0.0300, 0.1630], null, () => m.box(0.0036, 0.0170, 0.0100, 0.0012));
 
-  // The frame, its two windows through it.
+  // The frame, its two windows through it. Its front follows the cap's curve down to the comb: first a lofted neck, then the flat frame.
+  m.use(POLY_BODY);
+  m.loft(steps(HINGE + 0.0006, COMB + 0.004, 10).map(z => ringAt(section(z), z)), { capStart: true, capEnd: true });
   const frame = poly([
-    [0.1680, 0.0628, 0.002], [0.1860, 0.0606, 0.012], [0.2160, 0.0535, 0.016], [0.3860, 0.0535, 0.004], [0.3985, 0.0562, 0.004], [0.4030, 0.0480, 0.004],
+    [0.1920, 0.0535, 0.002], [0.3860, 0.0535, 0.004], [0.3985, 0.0562, 0.004], [0.4030, 0.0480, 0.004],
     [0.4000, -0.0150, 0.030], [0.4045, -0.0745, 0.004], [0.3830, -0.0790, 0.005], [0.3765, -0.0540, 0.020], [0.3600, -0.0285, 0.024], [0.3320, -0.0130, 0.026], [0.2900, -0.0065, 0.020],
-    [0.2150, -0.0010, 0.010], [0.1680, -0.0062, 0.002],
+    [0.2150, -0.0050, 0.010], [0.1920, -0.0050, 0.002],
   ], 0.002, 6);
   const big = poly([[0.2650, 0.0425, 0.005], [0.3790, 0.0425, 0.006], [0.3790, -0.0100, 0.012], [0.3560, -0.0040, 0.024], [0.3250, 0.0045, 0.020], [0.2650, 0.0085, 0.006]], 0.002, 6);
   const small = poly([[0.2060, 0.0405, 0.004], [0.2490, 0.0405, 0.004], [0.2490, 0.0125, 0.004], [0.2060, 0.0125, 0.004]], 0.002, 5);

@@ -341,6 +341,25 @@ describe('the parts they show', () => {
     }
   });
 
+  it('the polymer and skeleton stocks fall from the receiver to the comb once, in one curve', () => {
+    for (const part of ['stockPoly', 'stockSkeleton']) {
+      const stock = def.model.parts[part]!;
+      stock.visible = true;
+      stock.updateWorldMatrix(true, true);
+      const top = (z: number): number => new THREE.Raycaster(new THREE.Vector3(0, 0.2, z), new THREE.Vector3(0, -1, 0)).intersectObject(stock, true)[0]!.point.y;
+      let falls = 0;
+      let falling = false;
+      for (let z = 0.120; z < 0.375; z += 0.005) {
+        const drop = top(z) - top(z + 0.005);
+        expect(drop, `${part} rises at ${z}`).toBeGreaterThan(-0.0004);
+        if (drop > 0.0004 && !falling) falls++;
+        falling = drop > 0.0004;
+      }
+      expect(falls, part).toBe(1);
+      expect(top(0.120) - top(0.300), part).toBeGreaterThan(0.02);
+    }
+  });
+
   it('empties the clear magazine as it fires and brings up a full one', () => {
     const shown = (mag: number, reload = -1, ext = false) => {
       const a = new Anim();
