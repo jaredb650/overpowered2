@@ -797,7 +797,7 @@ Proof (git-ignored, `tools/out/ragpile/`): `before-knockdown.png` / `after-knock
 RP_REGION=<chest|head> RP_MEN=<n> node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script
 tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a big map on real time).
 
-### The in-between: how a man gets over a hit (`gore/between.ts`, `footwork.ts`, `legs.ts`, `carriage.ts`, 2026-12-27, parts 1 and 2)
+### The in-between: how a man gets over a hit (`gore/between.ts`, `footwork.ts`, `legs.ts`, `carriage.ts`, `brace.ts`, 2026-12-27)
 
 The owner: hit men "snap back, almost rubber-banding to their original position". Measured, a fresh man's head is back within
 6 cm of its animation 0.4 s after a round in the arm. The in-between lets go of the animation at a hit and takes it up again
@@ -921,8 +921,26 @@ last tuning), most of it because more men are down at once. Runs differ by more 
 Seen by a second pair of eyes and still open: men keep their gun up at an angle while they lie still; the roll meets little
 resistance from the floor; the rifle has little weight as it swings; a fresh man goes from sitting to a squat quickly.
 
-Not yet (part 2c): reaching for a wall or cover, a true hop on one leg, and the co-op proofs. Tests: `gore/between.test.ts`,
-`footwork.test.ts`, `carriage.test.ts`, `gunFloor.test.ts`.
+**Walls and cover** (`gore/brace.ts`, part 2c, 2026-12-27; `Legs.steady` feeds it, `Footwork.prop` is what it does to his weight).
+Every 0.09 s that his legs are his own it casts eight rays at hip height round him, 0.95 m, and one at the chest to tell a wall from
+cover (a top 0.68 to 1.22 m up). Only what is fixed to the world counts.
+
+- **By where it is he takes it on his hand** (ahead, or on his free side), **his shoulder** (the gun's side), **his back** (behind) or
+  **with a hand on top** (cover ahead or beside). Without that arm, or with a shield on it, there is no hand.
+- **It takes weight.** Within 0.37 m (a hand 0.46) the wall pushes back like a damped spring, a hand up to 7 m/s², a back 28. What of
+  his fall is into the wall needs no step, it rubs off speed along it, and it carries up to 0.75 of his weight for his legs.
+- His place in the game stops 0.32 m off a wall, so his body does the rest (`press`): hips go on over to 0.15 to 0.2 m and the trunk
+  leans on, his feet where they are.
+- **His hand stays where he put it**, drawn there after the ragdoll like his boots (`Legs.reachOut`, `bendArm`, `layPalm`), until his arm
+  no longer reaches: then it lifts off and takes a new hold (0.2 s).
+- **Badly hurt or concussed** (over 0.4 hurt, 0.45 woozy) with a wall within 1.5 m he goes to it by himself at 0.42 m/s, rests on it 3.5
+  to 8 s, his head rolling less and his feet not searching, and leaves it for 2.5 to 6 s. A round knocks him off it, an order takes
+  him away. On his shoulder the free hand is left to his wound.
+- `handSupport.ts` (a hand on a wall ahead for 0.3 s, in a stagger) is today's, and is off while he has legs of his own.
+- Costs about 0.1 ms a frame with eight bodies. The fight table did not move by more than it does from run to run.
+
+Not yet: a true hop on one leg, and the co-op proofs (it is off there). Tests: `gore/between.test.ts`, `footwork.test.ts`,
+`carriage.test.ts`, `brace.test.ts`, `gunFloor.test.ts`.
 
 **Why the old balancer loses hard staggers** (measured for part 2, in node: strength 0.85, reeling at 3.3 m/s, 12 headings three
 times over). As it is it catches 14 of 36. Its first step starts at once but comes down about 0.3 m on, some 0.5 m short of the

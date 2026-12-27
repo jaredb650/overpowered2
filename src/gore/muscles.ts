@@ -2517,7 +2517,8 @@ export class MuscleState {
       if (weak.side !== 0) drive.anim.buckleLeg?.(weak.side, give);
       else if (b && give > 0.02) drive.anim.buckleLeg?.(b.side, give);
     }
-    if (Gore4.balance && drive.stand && drive.anim.canPlantHand && (drive.stand.reeling || drive.handSupport)) {
+    // In between, his hands on the world are his legs' to see to (`brace.ts`).
+    if (Gore4.balance && drive.stand && !drive.legs && drive.anim.canPlantHand && (drive.stand.reeling || drive.handSupport)) {
       const stand = drive.stand;
       if (stand.reeling && (!drive.handSupport || (drive.handSupport.phase === 'done' && stand.since <= dt + 1e-6))) {
         drive.handSupport = new HandSupport();

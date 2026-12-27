@@ -52,7 +52,26 @@ export interface Ground {
   way(x0: number, z0: number, x1: number, z1: number, y: number): number;
 }
 
+/** A wall or cover that takes some of him (`brace.ts`): its plane n·p = c, n toward him. */
+export interface Prop {
+  nx: number;
+  nz: number;
+  c: number;
+  /** How near it his weight comes before it pushes back, metres, and the most it can, m/s². 0: there is none. */
+  stand: number;
+  force: number;
+  /** How far over onto it he lets his weight go, metres. */
+  lean: number;
+  /** How much of him it has, 0..1. */
+  load: number;
+}
+
 export const FootworkTuning = {
+  /** How a wall gives under him: rate, 1/s, and damping; how much of what slides along it goes, 1/s; and what it takes off his legs, in his weight. */
+  propRate: 9,
+  propDamping: 0.9,
+  propRub: 2.6,
+  propLegs: 0.75,
   /** How fast a man tips over his feet, 1/s: a grown one's under real gravity, not the ragdoll's heavier one. */
   tip: 3.1,
   /** A shove takes this many seconds to go from where it struck to all of him. */
@@ -210,6 +229,14 @@ export class Footwork {
   wantX = 0;
   wantZ = 0;
 
+  /** What he is braced on, or null. */
+  prop: Prop | null = null;
+  /** He is resting on it: he does not go looking for a better place for his feet, and his head carries him off less. */
+  resting = false;
+  /** Where he means to go to reach it, m/s. */
+  seekX = 0;
+  seekZ = 0;
+
   /** How fast the last shove sent him, m/s: his own stumbling never counts as being thrown. */
   hurled = 0;
 
@@ -317,15 +344,24 @@ export class Footwork {
     this.vz += this.pendZ * k;
     this.pendX *= 1 - k;
     this.pendZ *= 1 - k;
-    this.misjudge(gait.sway * s, gait.roll);
-    const goX = this.goX = this.wantX + this.rollX;
-    const goZ = this.goZ = this.wantZ + this.rollZ;
+    this.misjudge(gait.sway * s, gait.roll * (this.resting ? 0.12 : 1));
+    this.lean(dt);
+    const goX = this.goX = this.wantX + this.rollX + this.seekX;
+    const goZ = this.goZ = this.wantZ + this.rollZ + this.seekZ;
 
     const [L, R] = this.feet;
     const up = L.air ? 0 : R.air ? 1 : -1;
     // Where his weight is heading, as he feels it.
-    const ex = this.x + this.vx / w + this.balX;
-    const ez = this.z + this.vz / w + this.balZ;
+    let ex = this.x + this.vx / w + this.balX;
+    let ez = this.z + this.vz / w + this.balZ;
+    const prop = this.prop;
+    if (prop && prop.load > 0.02) {
+      // What of that is into the wall is the wall's to stop, and no foot has to go there for it.
+      const over = Math.min(0, ex * prop.nx + ez * prop.nz - prop.c - prop.stand);
+      const k = Math.min(1, prop.load * 3);
+      ex -= prop.nx * over * k;
+      ez -= prop.nz * over * k;
+    }
     // The middle of what he stands on, off a leg that hurts.
     const share = clamp(0.5 + 0.42 * (L.leg - R.leg), 0.1, 0.9);
     let cx = up === 0 ? R.x : up === 1 ? L.x : lerp(R.x, L.x, share);
@@ -334,6 +370,11 @@ export class Footwork {
       const stand = this.feet[1 - this.shift]!;
       cx = stand.x;
       cz = stand.z;
+    }
+    if (prop && prop.lean > 0) {
+      // Resting, he lets his weight go over onto it.
+      cx -= prop.nx * prop.lean;
+      cz -= prop.nz * prop.lean;
     }
     const mx = (L.x + R.x) / 2;
     const mz = (L.z + R.z) / 2;
@@ -371,6 +412,23 @@ export class Footwork {
       else this.shift = -1;
     }
     this.carry(dt, gait, vigour, legLength, hipHeight);
+  }
+
+  /** The wall pushes back, as far as what he has on it can: his weight comes to rest against it and does not bounce. */
+  private lean(dt: number): void {
+    const p = this.prop;
+    if (!p) return;
+    const t = FootworkTuning;
+    const deep = p.stand - (this.x * p.nx + this.z * p.nz - p.c);
+    const vn = this.vx * p.nx + this.vz * p.nz;
+    const push = p.force > 0 && deep > 0 ? clamp(t.propRate * t.propRate * deep - 2 * t.propDamping * t.propRate * vn, 0, p.force) : 0;
+    this.vx += p.nx * push * dt;
+    this.vz += p.nz * push * dt;
+    p.load = damp(p.load, clamp(push / 3.2), push > 0 ? 18 : 7, dt);
+    const rub = 1 - Math.exp(-t.propRub * p.load * dt);
+    const along = this.vx * -p.nz + this.vz * p.nx;
+    this.vx -= -p.nz * along * rub;
+    this.vz -= p.nx * along * rub;
   }
 
   /** Nearest place on what he stands on that can push, `ankle` around each foot, a bad leg taking only what it can. */
@@ -660,7 +718,7 @@ export class Footwork {
   private settle(gait: Gait, ground: Ground, floorY: number, w: number, ex: number, ez: number): void {
     if (this.shift < 0) {
       if (this.rest < gait.pause || this.since < gait.pause) return;
-      if (gait.search > 0 && this.rest > this.seek) {
+      if (gait.search > 0 && !this.resting && this.rest > this.seek) {
         const f = this.feet[this.last === 0 ? 1 : 0]!;
         f.seekX = (this.rand() - 0.5) * 2 * gait.search * this.scale;
         f.seekZ = (this.rand() - 0.5) * 2 * gait.search * this.scale;
@@ -748,7 +806,7 @@ export class Footwork {
     }
     this.drop = damp(this.drop, clamp(Math.max(need, Math.min(both, t.both * s)), 0, t.drop * s), 14, dt);
     const load = 1 + t.brake * (this.vx * this.vx + this.vz * this.vz);
-    const hold = gait.legs * holds * (0.6 + 0.4 * clamp(vigour));
+    const hold = gait.legs * holds * (0.6 + 0.4 * clamp(vigour)) + (this.prop ? t.propLegs * this.prop.load : 0);
     this.sinkV = Math.max(this.sinkV + (load - hold) * t.fold * s * dt, -0.55 * s);
     this.sink += this.sinkV * dt;
     if (this.sink <= 0) this.sink = this.sinkV = 0;

@@ -1121,6 +1121,10 @@ export class HumanoidAnimator implements CharacterAnimation {
     return true;
   }
 
+  get freeHand(): boolean {
+    return !this.machine && !this.shieldRot && !this.armGoneL && !this.reloading && (!this.action || this.action.kind === 'stagger');
+  }
+
   /** A stagger can let go with the support hand. Leave authored motion, occupied hands and primary grips alone. */
   canPlantHand(side: 1 | -1): boolean {
     if (this.machine || this.airborne || this.plan !== 'biped' || this.planBlend > 0.01 ||

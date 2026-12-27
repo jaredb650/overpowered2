@@ -1807,6 +1807,9 @@ export class Gore implements GoreSystem {
       const reflex = rag.muscle!.reflex;
       if (reflex) reflex.lie = Math.max(reflex.lie, stand.between.temper.lie);
       if (!drive.legs && humanChain(char.rig) && rag.muscle!.footCount === 2) {
+        // His hands are his legs' to see to now (`brace.ts`).
+        drive.handSupport?.offFeet();
+        drive.handSupport = undefined;
         drive.legs = new Legs(drive, rag, stand, Math.floor(Math.random() * 1e9), char.rig.height / HUMAN_HEIGHT);
       }
       // Just up off the floor, he has not got his balance yet: it comes back on steps of his own, not in one frame.
