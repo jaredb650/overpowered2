@@ -25,7 +25,7 @@ import type { CoverSpot, SpotQuery, SpotReading } from './cover';
 import type { EliteTeam } from './elite/module';
 import { MAX_SQUAD, NEVER_LEADS, SUCCESSION, type Role } from './doctrine';
 import { FEAR, RAPID_SECONDS, RAPID_SHARE } from './morale';
-import type { Outpost } from './index';
+import type { Outpost, PullSearch } from './index';
 import {
   ACTION_COUNT, actionBit, ACTIONS, actionIndex, AIRBORNE, BASE_ACTION_COUNT, basePrices, CAMPING, CONTACT, DOOR, FORMED, GOALS, HAS_FLASH, HAS_FRAG, HEAVY_ARMOR, LOCATED, makePlan, MAX_PLAN, OPENING, PINNED, PLATOON_TASK, RUNNING, SAFE, SHIELDED, WAITING,
   type ActionId, type GoalId,
@@ -283,6 +283,9 @@ export class OutpostSquad implements Squad {
   private readonly peelers: Soldier[] = [];
   private peelAt = 0;
   private canPull = false;
+  /** Still looking for a way out (`lookBack`). */
+  private looking = false;
+  private readonly pull: PullSearch = { pass: 0, next: -1, places: [] };
   private smokeAt = -99;
   private restlessUntil = 0;
   private shiftAt = 0;
@@ -706,7 +709,7 @@ export class OutpostSquad implements Squad {
   /** Back they go, a shade too easily. False when there is no ground to do it on. */
   feint(): boolean {
     const lead = this.leader;
-    if (!lead?.fighting || this.goal !== 'destroy' || this.outpost.w.now < this.fallbackReadyAt || !this.outpost.pullBackGround(lead, this.threat, this.rally)) return false;
+    if (!lead?.fighting || this.goal !== 'destroy' || this.outpost.w.now < this.fallbackReadyAt || !this.outpost.pullBackGround(lead, this.threat, this.rally, { pass: 0, next: -1, places: [] })) return false;
     this.pullOut = this.feinting = true;
     this.thinkAt = Math.min(this.thinkAt, this.outpost.w.now + 0.2);
     return true;
@@ -3041,15 +3044,26 @@ export class OutpostSquad implements Squad {
    * him goes first, past the others, who shoot until it is their turn. With no such ground nobody shouts anything, and they stay.
    */
   private enterRetreat(now: number): void {
-    const { outpost: o } = this;
     this.mode = 'fallback';
     this.door = null;
     this.peelers.length = 0;
     this.peelAt = now + 0.35;
+    this.pull.pass = 0;
+    this.pull.next = -1;
+    this.lookBack(now);
+  }
+
+  /** A couple of ways out looked at each time it thinks, until one is good. They are on their way the moment there is one. */
+  private lookBack(now: number): void {
+    const { outpost: o } = this;
     let lead = this.leader?.fighting ? this.leader : null;
     for (const m of this.members) if (!lead && m.fighting) lead = m;
-    this.canPull = !!lead && o.pullBackGround(lead, this.threat, this.rally);
-    if (!lead || !this.canPull) return;
+    const way = lead ? o.pullBackGround(lead, this.threat, this.rally, this.pull) : false;
+    this.looking = way === null;
+    this.canPull = way !== false;
+    if (this.looking) this.thinkAt = Math.min(this.thinkAt, now + 0.05);
+    if (!lead || !way) return;
+    this.peelAt = now + 0.35;
     for (const s of this.members) if (s.fighting) this.peelers.push(s);
     const t = this.threat;
     this.peelers.sort((a, b) => a.e.position.distanceToSquared(t) - b.e.position.distanceToSquared(t));
@@ -3081,6 +3095,10 @@ export class OutpostSquad implements Squad {
 
   private stepRetreat(now: number): StepResult {
     const { outpost: o } = this;
+    if (this.looking) {
+      this.lookBack(now);
+      if (this.looking) return GOING;
+    }
     if (!this.canPull) {
       this.fallbackReadyAt = now + 9;
       return FAILED;

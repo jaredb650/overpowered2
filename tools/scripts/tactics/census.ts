@@ -149,6 +149,15 @@ export async function census(argv: string[]): Promise<void> {
   };
   // How long the last three of a wave take, the Dread, and how a fresh squad feels on its feet.
   const tails: { w: number; s: number }[] = [];
+  // What the soldiers' whole think costs a frame, milliseconds.
+  const cost: number[] = [];
+  const perfOf = (): void => {
+    const o = S.outpost as { update: (...a: unknown[]) => unknown; __timed?: boolean };
+    if (o.__timed) return;
+    o.__timed = true;
+    const upd = o.update.bind(o);
+    o.update = (...a: unknown[]) => { const t = performance.now(); const v = upd(...a); cost.push(performance.now() - t); return v; };
+  };
   const dreadSum = { n: 0, sum: 0, freshShaken: 0, fresh: 0, dealt: 0 };
   let tailAt = -1, tailWave = -1;
   const late = new Set<string>();
@@ -166,6 +175,7 @@ export async function census(argv: string[]): Promise<void> {
   (globalThis as any).__census.tick = (dt: number, t: number) => {
     tick1(dt, t);
     const { waves, outpost: o } = S;
+    perfOf();
     if (waves.wave !== tailWave) { tailWave = waves.wave; tailAt = -1; }
     if (waves.phase === 'clearing' && o.hostile <= 3 && o.hostile > 0 && tailAt < 0) tailAt = now;
     // Who is still about when a wave will not end: once at 60, 100, 160 and 240 seconds.
@@ -203,6 +213,8 @@ export async function census(argv: string[]): Promise<void> {
   // Who was left standing about, and at what, every minute: a fight that has stopped shows here first.
   r.minutes = minutes;
   r.tails = tails;
+  cost.sort((a, b) => a - b);
+  r.cost = { mean: +(cost.reduce((a, b) => a + b, 0) / Math.max(1, cost.length)).toFixed(3), p99: +(cost[Math.floor(cost.length * 0.99)] ?? 0).toFixed(2), p999: +(cost[Math.floor(cost.length * 0.999)] ?? 0).toFixed(2), worst: cost.slice(-5).map(v => +v.toFixed(1)) };
   r.dread = dreadSum;
   { let low = 0, tall = 0, over = 0, thin = 0; const bits = (m: number) => { let n = 0; for (; m; m &= m - 1) n++; return n; };
     for (const c of o.cover.spots) { const l = bits(c.low), t = bits(c.low & ~c.tall); if (t > 0) low++; else tall++; over += t / l; thin += bits(c.thin) / l; }

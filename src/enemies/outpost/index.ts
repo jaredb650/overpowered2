@@ -105,6 +105,9 @@ import { PlatoonController } from './platoon';
 export { soldierOf } from './soldier';
 export type { PatrolPoint, PatrolRoute, StealthArc, StealthHudSnapshot, StealthState } from './stealth';
 
+/** A squad's look for somewhere to pull back to, over as many looks as it takes (`Outpost.pullBackGround`). */
+export interface PullSearch { pass: number; next: number; places: readonly THREE.Vector3[] }
+
 /** True when this page runs the Outpost's rules. */
 export const outpostActive = (): boolean => ACTIVE.def.ai === 'outpost';
 
@@ -155,6 +158,8 @@ const GATE_REST = 14;
 const BACK_ARC = 0.5;
 /** A push of this many m/s carries a body one metre before it dies away. */
 const PUSH_PER_METRE = 7;
+/** How far a search for a way back goes before that way is given up. */
+const PULL_BUDGET = 3600;
 /** Seconds a man who has been propped up lasts. */
 const PROPPED_FOR = 26;
 /** Odds a beaten squad kneels as one when its leader does. */
@@ -1699,49 +1704,65 @@ export class Outpost {
 
   /**
    * Where a squad pulling back goes: ground `from` can really walk to, a good way off, further from the threat than it is now, out of its
-   * sight, and not past it. False when there is none, and then nobody shouts "Fall back!".
+   * sight, and not past it. False when there is none, and then nobody shouts "Fall back!". Null when it has not finished looking: a way
+   * that turns out not to be there costs a couple of milliseconds to find out, so `search` keeps its place and only `finds` are tried a call.
    */
-  pullBackGround(from: Soldier, threat: THREE.Vector3, out: THREE.Vector3): boolean {
+  pullBackGround(from: Soldier, threat: THREE.Vector3, out: THREE.Vector3, search: PullSearch, finds = 2): boolean | null {
     const me = from.e.position;
     const here = Math.hypot(me.x - threat.x, me.z - threat.z);
-    const list = this.pullTo;
-    for (let pass = 0; pass < 2; pass++) {
-      list.length = 0;
-      for (const spot of this.cover.spots) {
-        if (spot.claimedBy !== 0) continue;
-        const p = spot.position;
-        const walk = Math.hypot(p.x - me.x, p.z - me.z);
-        if (walk < (pass ? 9 : 14) || walk > 42) continue;
-        const away = Math.hypot(p.x - threat.x, p.z - threat.z);
-        const hidden = !this.intel.exposed(p.x, p.z);
-        if (pass ? away < Math.min(here, 16) : !hidden || away < Math.max(17, here * 0.8)) continue;
-        // Never back through him.
-        const dx = p.x - me.x, dz = p.z - me.z;
-        const t = clamp(((threat.x - me.x) * dx + (threat.z - me.z) * dz) / (dx * dx + dz * dz || 1));
-        const by = Math.hypot(me.x + dx * t - threat.x, me.z + dz * t - threat.z);
-        if (by < Math.min(here * 0.75, 9)) continue;
-        const score = Math.min(away, 34) * 0.6 - Math.abs(walk - 22) * 0.5 + (hidden ? 8 : 0) + clamp(p.y - me.y, 0, 5) * 1.5 + rand(0, 5);
-        if (list.length === 6 && score <= list[5]!.score) continue;
-        const item = list.length < 6 ? { p, score } : list.pop()!;
-        item.p = p;
-        item.score = score;
-        let i = list.length;
-        while (i > 0 && list[i - 1]!.score < score) i--;
-        list.splice(i, 0, item);
-      }
-      for (const c of list) {
-        if (!this.routes.find(me, c.p, this.pullRoute, this.intel, undefined, from.e.combatBounds)) continue;
-        const length = this.pullRoute.length;
+    while (search.pass < 2) {
+      if (search.next < 0) this.pullPlaces(from, threat, search);
+      while (search.next < search.places.length) {
+        if (finds-- <= 0) return null;
+        const p = search.places[search.next++]!;
+        if (!this.routes.find(me, p, this.pullRoute, this.intel, PULL_BUDGET, from.e.combatBounds)) continue;
+        const { length } = this.pullRoute;
         if (length < 8 || length > 68) continue;
         // A way out that begins by walking up to him is not one.
         let close = Infinity;
         for (let i = 0; i < this.pullRoute.count; i++) close = Math.min(close, Math.hypot(this.pullRoute.x[i]! - threat.x, this.pullRoute.z[i]! - threat.z));
         if (close < Math.min(here * 0.7, 7)) continue;
-        out.copy(c.p);
+        out.copy(p);
         return true;
       }
+      search.pass++;
+      search.next = -1;
     }
     return false;
+  }
+
+  /** The half dozen likeliest places, best first: hidden ones a good way off, and on the second pass anything further from him than here. */
+  private pullPlaces(from: Soldier, threat: THREE.Vector3, search: PullSearch): void {
+    const me = from.e.position;
+    const here = Math.hypot(me.x - threat.x, me.z - threat.z);
+    const { pass } = search;
+    const list = this.pullTo;
+    list.length = 0;
+    for (const spot of this.cover.spots) {
+      if (spot.claimedBy !== 0) continue;
+      const p = spot.position;
+      const walk = Math.hypot(p.x - me.x, p.z - me.z);
+      if (walk < (pass ? 9 : 14) || walk > 42) continue;
+      const away = Math.hypot(p.x - threat.x, p.z - threat.z);
+      if (away < (pass ? Math.min(here, 16) : Math.max(17, here * 0.8))) continue;
+      const hidden = !this.intel.exposed(p.x, p.z);
+      if (!pass && !hidden) continue;
+      // Never back through him.
+      const dx = p.x - me.x, dz = p.z - me.z;
+      const t = clamp(((threat.x - me.x) * dx + (threat.z - me.z) * dz) / (dx * dx + dz * dz || 1));
+      const by = Math.hypot(me.x + dx * t - threat.x, me.z + dz * t - threat.z);
+      if (by < Math.min(here * 0.75, 9)) continue;
+      const score = Math.min(away, 34) * 0.6 - Math.abs(walk - 22) * 0.5 + (hidden ? 8 : 0) + clamp(p.y - me.y, 0, 5) * 1.5 + rand(0, 5);
+      if (list.length === 6 && score <= list[5]!.score) continue;
+      const item = list.length < 6 ? { p, score } : list.pop()!;
+      item.p = p;
+      item.score = score;
+      let k = list.length;
+      while (k > 0 && list[k - 1]!.score < score) k--;
+      list.splice(k, 0, item);
+    }
+    search.places = list.map(c => c.p);
+    search.next = 0;
   }
 
   /** Where the last few make their stand: near `from`, cover for all of them close together, the threat not on top of it. */
