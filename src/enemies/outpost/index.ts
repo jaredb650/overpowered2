@@ -73,6 +73,7 @@ import { RouteFinder, type NavGrid } from './routes';
 import { discharge, enlist, Soldier, soldierOf, type Urgency } from './soldier';
 import { OutpostSquad, type Door } from './squad';
 import { STEALTH_TUNING, StealthDirector, type PatrolPoint, type PatrolRoute, type StealthArc, type StealthHudSnapshot, type StealthState } from './stealth';
+import { SpotterDrones } from './spotter';
 import { Suppression, soldierDaze } from './suppression';
 import { dropGrenade, soldierAttacks } from './weapons';
 import { OutpostWaves } from './waves';
@@ -212,6 +213,8 @@ export class Outpost {
   readonly platoon: PlatoonController;
   /** Elite Troops (elite/): enlisting, teams, what every Elite does, and the builders' modules. */
   readonly elite: EliteSystem;
+  /** The radio men's small drones, which find a player nobody has seen for a while (spotter.ts). */
+  readonly spotter: SpotterDrones;
   /** Men kneeling. They stay in `alive`, because they can still be shot, but they no longer count. */
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
@@ -349,6 +352,7 @@ export class Outpost {
     this.weaponsTeam = new WeaponsTeamSystem(this);
     this.platoon = new PlatoonController(this);
     this.elite = new EliteSystem(this);
+    this.spotter = new SpotterDrones(this);
     // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
     w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
     this.fireDrill = new FireDrill({
@@ -636,6 +640,7 @@ export class Outpost {
     this.cover.build(nav);
     this.doors = (world as unknown as Planned).spec?.plan?.doors ?? [];
     this.platoon.buildMap();
+    this.spotter.prepare();
     const points = world.spawnPoints;
     const gates = points.filter(p => p.kind === 'gate');
     this.gates = (gates.length > 0 ? gates : points.filter(p => p.kind === 'ground')).map(p => p.position);
@@ -649,6 +654,7 @@ export class Outpost {
     this.fireDrill.reset();
     this.platoon.reset();
     this.elite.reset();
+    this.spotter.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -1044,6 +1050,7 @@ export class Outpost {
     this.dropped.update(dt);
     if (!this.commanderDisabled) this.commander.update(dt);
     this.elite.update(dt, now);
+    this.spotter.update(dt, now);
   }
 
   private updateStealth(dt: number, now: number): void {
@@ -1199,6 +1206,7 @@ export class Outpost {
     s.squad.leave(s);
     if (!s.elite) (e.char?.anim as unknown as PostureHost | undefined)?.setCarry?.(null);
     this.elite.detach(s);
+    this.spotter.onDetach(s);
     this.optic.onDetach(s);
     this.weaponsTeam.onDetach(s);
     if (this.overtimeActive) this.platoon.onSoldierRemoved(s);

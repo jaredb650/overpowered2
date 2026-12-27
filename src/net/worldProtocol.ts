@@ -21,6 +21,7 @@ import type { ChatterEvent } from './world/chatter';
 import type { ClaimEvent, NackEvent } from './world/claims';
 import type { CrowdEvent } from './world/crowd';
 import type { EliteEvent } from './world/elite';
+import { SPOTTER_WIRE, type SpotterEvent } from './world/spotter';
 import type { SlowEvent } from './world/clock';
 import type { DogfightEvent } from './world/dogfight';
 import type { DriveablesEvent } from './world/driveables';
@@ -127,6 +128,7 @@ export type WorldEvent =
   | AlliesEvent     // world/allies.ts: allies, ashot, aorder, arefund
   | CrowdEvent      // world/crowd.ts: note, jam
   | EliteEvent      // world/elite.ts: egear, epose, erel, edes, emercy, efrag, eflash
+  | SpotterEvent    // world/spotter.ts: spothit, spotpay
   | OvertimeAirEvent // world/overtime.ts: otair
   | OvertimeTroopsEvent // world/overtimeTroops.ts: ottroop, otgun
   | OvertimeStrikesEvent // world/overtimeStrikes.ts: otstrike
@@ -184,6 +186,7 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...MISSION_WIRE,
   ...CROWD_WIRE,
   ...ELITE_WIRE,
+  ...SPOTTER_WIRE,
   ...TIAMAT_WIRE,
   worldsync: 'fact',
   hidden: 'fact',
