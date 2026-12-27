@@ -665,7 +665,7 @@ export class Moves {
     });
     w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'enemy');
     w.ctx.audio.play(left ? 'enemy_pistol' : 'enemy_smg', { position: _muzzle, volume: 0.6, pitch: left ? 1.2 : 1.35, pitchJitter: 0.05 });
-    s.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
+    s.squad.outpost.suppression.round(_muzzle, _dir);
     s.firedAt = w.now;
     animOf(e).play('shoot', 1.6);
   }

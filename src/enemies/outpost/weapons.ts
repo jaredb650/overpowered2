@@ -193,7 +193,7 @@ function soldierGun(t: GunSpec): AttackDef {
         origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: t.damage * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 1.6, shooter: e,
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle, muzzleSocket(e));
-      o.suppression.round(_muzzle, _dir, e.hasLos);
+      o.suppression.round(_muzzle, _dir);
       w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
       e.char.anim.play('shoot', 1.4);
     },
@@ -276,7 +276,7 @@ const shotgunBlast: AttackDef = {
       w.ctx.combat.spawnProjectile({ origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: 5.5 * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 0.6, shooter: e });
     }
     w.ctx.combat.enemyMuzzle(_muzzle, _want, 'shotgun', muzzleSocket(e));
-    s.squad.outpost.suppression.round(_muzzle, _want, e.hasLos);
+    s.squad.outpost.suppression.round(_muzzle, _want);
     w.ctx.audio.play('enemy_shotgun', { position: _muzzle, pitchJitter: 0.08 });
     e.char.anim.play('shoot', 0.8);
   },
@@ -370,7 +370,7 @@ const marksmanShot: AttackDef = {
     const still = s.squad.outpost.stillFor >= SNIPE_STILL_SECONDS;
     w.ctx.combat.fireRay(_muzzle, _dir, { damage: (still ? SNIPE_STILL_DAMAGE : SNIPE_DAMAGE) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e });
     w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
-    s.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
+    s.squad.outpost.suppression.round(_muzzle, _dir);
     w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
     e.char.anim.play('shoot', 0.8);
     e.shotsFired++;

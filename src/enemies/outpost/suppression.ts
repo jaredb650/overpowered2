@@ -3,6 +3,10 @@
  * jumps, the image softens and the aim goes with it. That is why a machine gun on a lane works on a player who never gets hit, and why
  * dropping behind cover and moving on is a decision and not a habit.
  *
+ * It is short, and cover ends it (owner, 2026-12-27): only a gun with a clear run at the player's eyes suppresses, so rounds going
+ * over the top of his cover do nothing, and dropping out of that gun's sight clears it at once. On foot only: never in the Frame, a
+ * vehicle, a gunner's seat or at an emplacement.
+ *
  * Nothing here takes health. All of it decays on the player's own clock, so a hit-stop cannot strand it.
  */
 import * as THREE from 'three';
@@ -12,12 +16,17 @@ import type { AiWorld } from '../aiWorld';
 
 /** Metres from a round to the player at which it starts to tell. */
 const CRACK_RANGE = 3.4;
-/** What one round adds at the closest and what a round on the far side of a wall adds. */
+/** What one round adds at the closest. A round from a gun that cannot see the player's eyes adds nothing. */
 const PER_ROUND = 0.05;
-const THROUGH_COVER = 0.4;
-/** Seconds of quiet before it starts to lift, and how fast it lifts per second. */
-const LINGER = 0.35;
-const FADE = 0.42;
+/** Seconds of quiet before it starts to lift in the open (longer than a machine gun's gap), and how fast it lifts per second. */
+const LINGER = 0.2;
+const FADE = 1.6;
+/** Out of sight of the gun that did it: no wait, and it lifts this fast. */
+const COVER_FADE = 4;
+/** Seconds between looks at whether that gun still has a clear run. */
+const COVER_CHECK = 0.1;
+/** How fast a flashbang's own daze lifts. That is not gunfire, so neither cover nor a seat shortens it. */
+const DAZE_FADE = 0.42;
 /** Radians one close round jolts the view by. It is a real shove on the aim, at full suppression. */
 const JOLT = 0.02;
 /** Trauma per second at full suppression. */
@@ -97,13 +106,20 @@ const _head = new THREE.Vector3();
 export const SuppressionSetting = { enabled: true };
 
 export class Suppression {
-  /** 0 calm, 1 cannot think. */
+  /** From gunfire: 0 calm, 1 cannot think. */
   level = 0;
   /** How much of a bang the player is still inside. */
   blind = 0;
   /** Rounds that cracked past, for anyone measuring. */
   cracks = 0;
   private quietAt = 0;
+  /** Where the last round that told was fired from, and whether the player has since got out of its sight. */
+  private readonly gun = new THREE.Vector3();
+  private covered = false;
+  private coverCheckAt = 0;
+  /** A flashbang's blur, apart from `level`, and when it starts to lift. */
+  private daze = 0;
+  private dazeUntil = 0;
   private pulseAt = 0;
   private blindUntil = 0;
   private blindSeconds = 1;
@@ -117,31 +133,39 @@ export class Suppression {
   }
 
   reset(): void {
-    this.level = this.blind = this.cracks = 0;
-    this.quietAt = this.pulseAt = this.blindUntil = 0;
+    this.level = this.daze = this.blind = this.cracks = 0;
+    this.quietAt = this.dazeUntil = this.coverCheckAt = this.pulseAt = this.blindUntil = 0;
+    this.covered = false;
     this.ctx.render.post.setSuppression?.(0);
     this.ctx.hud.dazzle?.(0);
   }
 
-  /** One round went somewhere near. `line` is whether it had a clear run at the player. */
-  round(muzzle: THREE.Vector3, dir: THREE.Vector3, line: boolean): void {
+  /** Suppression is for a player on his own feet: not in the Frame, a vehicle, a gunner's seat or at an emplacement. */
+  private get onFoot(): boolean {
+    return this.w.player.mount === 'foot' && !this.ctx.player.parked;
+  }
+
+  /** One round went somewhere near. It only tells if the gun has a clear run at the player's eyes, looked at now. */
+  round(muzzle: THREE.Vector3, dir: THREE.Vector3): void {
     if (!SuppressionSetting.enabled) return;
     const world = this.ctx.coop?.world;
     if (world?.targetPlayer && world.targetPlayer !== world.me) return;
     const { player } = this.w;
     // Rounds fired at a hologram decoy suppress nobody: the player is somewhere else.
-    if (!player.alive || player.decoy) return;
+    if (!player.alive || player.decoy || !this.onFoot) return;
     _to.subVectors(player.chest, muzzle);
     const along = _to.dot(dir);
     if (along <= 0) return;
     const miss = Math.sqrt(Math.max(_to.lengthSq() - along * along, 0));
     if (miss > CRACK_RANGE) return;
-    const close = 1 - miss / CRACK_RANGE;
-    const add = PER_ROUND * close * (line ? 1 : THROUGH_COVER);
-    this.level = clamp(this.level + add);
-    this.quietAt = this.w.now + LINGER;
     this.cracks++;
-    if (!line) return;
+    if (!this.w.director.clearLine(muzzle, player.eye)) return;
+    const close = 1 - miss / CRACK_RANGE;
+    this.level = clamp(this.level + PER_ROUND * close);
+    this.quietAt = this.w.now + LINGER;
+    this.gun.copy(muzzle);
+    this.covered = false;
+    this.coverCheckAt = this.w.now + COVER_CHECK;
     const kick = JOLT * close * (0.4 + this.level);
     this.ctx.camera.kick(rand(-kick, kick), rand(-kick, kick), rand(-kick, kick) * 0.6);
   }
@@ -178,8 +202,8 @@ export class Suppression {
     }
     this.blind = Math.max(this.blind, strength);
     if (SuppressionSetting.enabled) {
-      this.level = Math.max(this.level, strength);
-      this.quietAt = w.now + seconds * 0.6;
+      this.daze = Math.max(this.daze, strength);
+      this.dazeUntil = w.now + seconds * 0.6;
     }
     return true;
   }
@@ -197,12 +221,21 @@ export class Suppression {
       ctx.hud.dazzle?.(left <= 0 ? 0 : clamp(left * 2.2) * this.blind);
     }
     if (!SuppressionSetting.enabled) {
-      this.level = 0;
+      this.level = this.daze = 0;
       ctx.render.post.setSuppression?.(0);
       return;
     }
-    if (w.now >= this.quietAt) this.level = Math.max(0, this.level - FADE * dt);
-    const { level } = this;
+    if (w.now >= this.dazeUntil) this.daze = Math.max(0, this.daze - DAZE_FADE * dt);
+    if (!this.onFoot) this.level = 0;
+    else if (this.level > 0) {
+      if (w.now >= this.coverCheckAt) {
+        this.coverCheckAt = w.now + COVER_CHECK;
+        this.covered = !w.director.clearLine(this.gun, w.player.eye);
+      }
+      if (this.covered) this.level = Math.max(0, this.level - COVER_FADE * dt);
+      else if (w.now >= this.quietAt) this.level = Math.max(0, this.level - FADE * dt);
+    }
+    const level = Math.max(this.level, this.daze);
     ctx.render.post.setSuppression?.(level * level * BLUR);
     if (level < 0.05) return;
     ctx.camera.addTrauma(level * level * SHAKE * dt);
