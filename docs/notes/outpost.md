@@ -203,7 +203,8 @@ the conversations (the rescue and its turns, own goals, where is he...): `docs/n
 ## Hooks for later work
 
 **Wounds.** Built: see `docs/notes/wounds.md`. `outpost.setDowned` is now the wounds' own call. Calling it from outside puts a man on the floor with no clock, so go through
-damage or `wounds` instead. `assignAid` still sends the nearest medic or squadmate, who drags him out of the threat's view if he is exposed.
+damage or `wounds` instead. **The Combat Medic comes first** (`medic.ts`, `docs/notes/troop-variants.md`): one in every squad since 2026-12-27.
+`assignAid` sends the nearest squadmate only when no medic can be there in time; he drags him out of the threat's view if he is exposed.
 
 **The Commander.** `outpost.doctrine` is the lever: `surrender` for "nobody surrenders any more", `spacing` against explosives,
 `grenades`, `flankAngle`, `fixAfter`, `fixError`. It resets each run. Add a field where an answer needs a new rule. `SQUAD_TEMPLATES` is
@@ -223,7 +224,7 @@ Hit rate at 25 m, one aimed round, from `aim.test.ts`'s model:
 
 A machine gun fires 34-round bursts and swings at 1.15 rad/s, so it walks across the ground and getting out of the lane is the answer. Snipers lead with the laser, and a target still for 1 s takes 85 and not 58. Grenades are cooked by rank: an elite's lands with 0.45 s left.
 
-**Suppression.** Every round calls `suppression.round`. Closeness adds level, and a round with no clear run at the player adds 40%. It shakes the camera, jolts the real aim, tears the image, ducks the music and blurs the whole picture, the crosshair area included (`post.setSuppression`, `uSoft` in `Composite.ts`). It never takes health.
+**Suppression.** Every round calls `suppression.round`. Closeness adds level (up to 0.18 a round inside 3.4 m; it was 0.05) **only while the fire is heavy**: close rounds fill a counter (`stream`) that drains by 3 a second, and nothing builds until it is past 2.5. A machine gun gets there in about 0.3 s and fills the blur in about a second; several riflemen hitting close at once build it too; one rifleman, a sniper or a single shot never does (it still jolts the view). The Runner's, Flasher's and Combat Medic's submachine guns count for 0.45 of a rifle round each (`SMG_PRESS`, `variants/weapons.ts`), so one of them alone never blurs either and three do. A round tells, but only if the gun has a clear run at the player's eyes at that moment: rounds going over the top of his cover add nothing. It is short (owner, 2026-12-27: it should push the player out of heavy fire and behind cover). In the open it holds 0.2 s after the last round and a full dose is gone 0.63 s later (it was 0.35 s and 2.4 s). Out of sight of the gun that last told, looked at ten times a second, it does not wait and a full dose is gone in 0.25 s. **On foot only:** nothing builds, and what there was clears, in the Frame, a vehicle, a gunner's seat or at an emplacement. A flashbang's blur is kept apart (`daze`) with its old length. Suppression shakes the camera, jolts the real aim, tears the image, ducks the music and blurs the whole picture, the crosshair area included (`post.setSuppression`, `uSoft` in `Composite.ts`). It never takes health.
 
 **Flashbang** (reworked 2026-12-04, owner: "if you kick a grenade, or throw a flashbang back, I still get flashed"). The bang
 goes off **where and when the grenade itself explodes**: `Projectiles.explode` emits `flashbang:bang` for a `flashbang` or a
@@ -427,7 +428,7 @@ orders and the kneeling prompt skip him, and `MAX_PRISONERS` never lets him go. 
 | `rank.ts` `RANKS` | Everything that makes a veteran a veteran |
 | `aim.ts` | `MISS_*`, `SPEED_TAX`, `EYE_RATE` |
 | `planner.ts` `ACTIONS` | What each drill needs, gives and costs |
-| `suppression.ts` | `PER_ROUND`, `FADE`, `JOLT`, `BLUR`, `BLIND_*` |
+| `suppression.ts` | `PER_ROUND`, `STREAM_*`, `LINGER`, `FADE`, `COVER_FADE`, `JOLT`, `BLUR`, `BLIND_*` |
 | `prisoners.ts` | The signs, `HIT_GRACE`, `HOLD_*`, `RESCUE_RANGE`, `SAFE_*`, `HOSTAGES` |
 | `capture.ts` | `CUFF_HOLD`, `CLICKS`, `CUFFING_SECONDS`, `SNATCH_AT` |
 | `airlift.ts` | `MAX_DRONES`, `SPEED`, `SWOOP`, `CLIMB`, `LEAD`, `AFTER`, `TRAIL`, `DROP`, `PULL`, `LIE`, `SKY_CHECKS`, `PASS_CHECKS` |

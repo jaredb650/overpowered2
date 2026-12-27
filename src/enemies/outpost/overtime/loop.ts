@@ -593,7 +593,7 @@ export class OvertimeLoop {
     const id: EnemyId = a.sq.members[st.seat]!;
     if (st.seat === 0) {
       // A later stage's own entrance (`place` with a point), or a gate out of sight.
-      o.formSquad(a.sq.members.length, st.chosen ? st.at : undefined);
+      o.formSquad(a.sq.members.length, st.chosen ? st.at : undefined, a.sq.members);
       const os = o.squads[o.squads.length - 1]!;
       this.bind(os, a);
       o.commander.units.onSquadFormed(a.sq.plan ? a.index : -1);
@@ -623,6 +623,23 @@ export class OvertimeLoop {
   /** A transport that has come to the hover has mustered its squad: bound now, before its first man is on the rope. */
   private bindMusters(): void {
     for (const a of this.air) if (a.heli && !a.os && a.heli.mustered) this.bind(a.heli.mustered, a);
+  }
+
+  /** The seat the next man of `os` takes, or null for a squad that is no arrival of the round's (outpost/variants asks as he spawns). */
+  seatOf(os: OutpostSquad): Seat | null {
+    if (!this.entered || !this.round) return null;
+    if (!this.bySquad.has(os)) this.bindMusters();
+    const a = this.bySquad.get(os);
+    return a && !a.sq.elite && !a.sq.plan ? a.sq.seats[a.entered] ?? 'member' : null;
+  }
+
+  /** Ordinary troopers' seats still to come in `os` after the man now arriving: not the troops', nor the radio's. */
+  rifleSeatsLeft(os: OutpostSquad): number {
+    const a = this.bySquad.get(os);
+    if (!a) return 0;
+    let n = 0;
+    for (let i = a.entered + 1; i < a.sq.members.length; i++) if (a.sq.members[i] === 'trooper' && a.sq.seats[i] === 'member') n++;
+    return n;
   }
 
   /** Every soldier spawned while Overtime runs: which arrival he is, his seat, and his troop seat if he sits in one. */

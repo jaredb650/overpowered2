@@ -564,6 +564,8 @@ export interface BalancePlant {
 
 export interface CharacterAnimation {
   canPlantHand?(side: 1 | -1): boolean;
+  /** False with a shield on the left arm, or that hand busy with a reload or a throw. */
+  readonly freeHand?: boolean;
   /** Only set during the physical stumble's animation sample. */
   balancePlant?: BalancePlant | null;
   setLocomotion(input: LocomotionInput): void;
@@ -667,6 +669,13 @@ export interface CharacterInstance {
   tearHead?(bone: number, point: THREE.Vector3, headRadius: number): boolean;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
+  /**
+   * What share of a blast's shove a living body takes, asked as each one arrives: a bomb suit that is holding (enemies/damage.ts
+   * `suitBrace`) takes next to none. Null for everybody else.
+   */
+  brace?: (() => number) | null;
+  /** Undoes one: a splint. */
+  mendFracture?(boneIndex: number): void;
   isFractured(boneIndex: number): boolean;
   /** What a world-space copy of this body should be drawn with. */
   readonly skinMaterial: THREE.Material;

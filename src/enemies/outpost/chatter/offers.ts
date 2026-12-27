@@ -12,10 +12,13 @@
  *   5  a player who gets round the wall is called ("He's going around the shield!"); the shield already turns to face him
  *   6  the shield gone (arm, body or nerve): "Shield's down, scatter!", the followers are let go and lose some nerve
  *
+ * A Gun-Shield Brute (variants/) is a wall too, and a wider one: the same offer, by his own words.
+ *
  * The followers' squads keep thinking: a claimed man is re-placed every half second, so the wall holds while it lasts and dissolves
  * the moment the offer does.
  */
 import * as THREE from 'three';
+import { wallUp } from '../variants';
 import type { Outpost } from '../index';
 import { FEAR } from '../morale';
 import type { Soldier } from '../soldier';
@@ -45,6 +48,9 @@ interface Offer {
 
 const _p = new THREE.Vector3();
 
+/** A riot shield, or the steel on a Gun-Shield Brute's gun (variants/): something to walk behind. */
+const isWall = (s: Soldier): boolean => (s.role === 'shield' ? s.e.shield : s.variant?.id === 'gunShieldBrute' && wallUp(s.e));
+
 export class Offers {
   readonly cover: Offer[] = [];
   /** Who already stands in a wall: nobody claims two. */
@@ -59,7 +65,7 @@ export class Offers {
     const antiShield = o.w.player.airborne || o.w.player.heavyArmor;
     if (!antiShield) {
       for (const s of o.soldiers) {
-        if (s.role !== 'shield' || !s.fighting || !s.e.shield || !s.squad.inContact || s.e.dist > OFFER_RANGE) continue;
+        if (!s.fighting || !isWall(s) || !s.squad.inContact || s.e.dist > OFFER_RANGE) continue;
         if (this.cover.some(c => c.by === s)) continue;
         this.cover.push({ by: s, until: now + OFFER_SECONDS, claims: [], had: new Set(), placeAt: 0, flankedAt: 0 });
         o.comms.say('shieldUp', s);
@@ -76,7 +82,7 @@ export class Offers {
   /** False when the wall is over. */
   private step(o: Outpost, c: Offer, now: number): boolean {
     const s = c.by;
-    const up = s.fighting && s.e.alive && s.e.shield && o.soldiers.includes(s);
+    const up = s.fighting && s.e.alive && isWall(s) && o.soldiers.includes(s);
     if (!up || now > c.until) {
       const voice = c.claims.find(m => m.fighting) ?? null;
       if (!up && voice) {

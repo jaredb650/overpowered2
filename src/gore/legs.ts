@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { HumanoidBone as H } from '../characters/rig';
 import { CG, type RayHit } from '../core/contracts';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
+import { bendArm, Brace, layPalm } from './brace';
 import { Carriage } from './carriage';
 import { bendLeg, Footwork, FootworkTuning, type Ground } from './footwork';
 import type { CollapseDrive } from './muscles';
@@ -62,11 +63,12 @@ export const LegsTuning = {
 };
 
 const LEGS = [[H.thighL, H.shinL, H.footL], [H.thighR, H.shinR, H.footR]] as const;
-const WRITES = [H.hips, H.spine, H.chest, H.neck, H.head, H.upperArmL, H.foreArmL, H.upperArmR, H.foreArmR, ...LEGS[0], ...LEGS[1]];
+const WRITES = [H.hips, H.spine, H.chest, H.neck, H.head, H.upperArmL, H.foreArmL, H.handL, H.upperArmR, H.foreArmR, ...LEGS[0], ...LEGS[1]];
 
 export class Legs implements Ground {
   readonly walk: Footwork;
   readonly carriage: Carriage;
+  readonly brace: Brace;
   /** What the animation had where this wrote, for its next frame to go on from. */
   private readonly own = WRITES.map(() => new THREE.Quaternion());
   private readonly ownHips = new THREE.Vector3();
@@ -98,6 +100,7 @@ export class Legs implements Ground {
   constructor(private readonly drive: CollapseDrive, private readonly rag: Rag, private readonly stand: Stand, seed: number, private readonly scale: number) {
     this.walk = new Footwork(seed, scale);
     this.carriage = new Carriage(seed);
+    this.brace = new Brace(rag.physics, seed, scale);
     const bind = rag.info.bind;
     for (let i = 0; i < 2; i++) this.flat[i]!.identity();
     this.ankle = 0.11 * scale;
@@ -125,6 +128,7 @@ export class Legs implements Ground {
     this.hitZ += dz;
     this.walk.shove(dx, dz);
     this.carriage.hit(this.stand.between?.condition.hurt ?? 0);
+    this.brace.hit();
   }
 
   /** A round struck one of his legs. */
@@ -229,6 +233,7 @@ export class Legs implements Ground {
       walk.release();
     }
     walk.on = clamp(walk.on + (walk.active ? dt / LegsTuning.take : -dt / LegsTuning.give));
+    if (!walk.active || !able) this.letGo(dt);
     this.keep();
     if (able) this.carry(dt);
     if (walk.on <= 0) {
@@ -247,6 +252,7 @@ export class Legs implements Ground {
       walk.wantZ = damp(walk.wantZ, this.goZ * go, 4, dt);
       const { upper, lower } = this.lengths();
       this.tall = this.tall > 0 ? damp(this.tall, gait.tall, 4, dt) : gait.tall;
+      this.steady(dt, owner);
       walk.update(dt, gait, stand.budget, this, drive.ghost.y, (upper + lower) * 0.995, (upper + lower) * this.tall);
       if (stand.told) walk.lost = null;
     } else {
@@ -258,6 +264,29 @@ export class Legs implements Ground {
     }
     this.asked = false;
     this.write(dt, rag);
+  }
+
+  /** A wall, a corner or cover near him: a hand out to it, his shoulder or his back on it (`brace.ts`). */
+  private steady(dt: number, owner: number): void {
+    const { brace, walk, rag, drive } = this;
+    const upper = rag.partFor(H.upperArmL);
+    const fore = rag.partFor(H.foreArmL);
+    const whole = upper.bone === H.upperArmL && fore.bone === H.foreArmL && !upper.muscle!.broken && !fore.muscle!.broken && rag.mask[H.handL];
+    const arm = whole && drive.anim.freeHand !== false ? Math.min(upper.muscle!.strength, fore.muscle!.strength) : 0;
+    const bind = rag.info.bind;
+    const long = offset(bind, H.foreArmL, H.upperArmL, _o).length() + offset(bind, H.handL, H.foreArmL, _o).length();
+    brace.update(dt, walk.x, drive.ghost.y, walk.z, walk.vx, walk.vz, walk.yaw, Math.hypot(walk.offX, walk.offZ), owner > 0.35, this.stand.between!.condition, arm, upper.p, long);
+    walk.prop = brace.kind ? brace.prop : null;
+    walk.resting = brace.resting && brace.on > 0.5;
+    walk.seekX = brace.goX;
+    walk.seekZ = brace.goZ;
+  }
+
+  private letGo(dt: number): void {
+    this.brace.clear(dt);
+    this.walk.prop = null;
+    this.walk.resting = false;
+    this.walk.seekX = this.walk.seekZ = 0;
   }
 
   /** What his body and his owner did with the last frame's answer. */
@@ -439,9 +468,26 @@ export class Legs implements Ground {
       local[H.spine]!.premultiply(_q);
       local[H.hips]!.premultiply(_tilt);
     }
+    this.over = damp(this.over, this.brace.kind ? this.brace.tilt(this.hunch()) * w : 0, 7, dt);
+    const over = this.over;
+    if (this.brace.kind) this.toward.set(-this.brace.prop.nx, 0, -this.brace.prop.nz);
+    if (over > 1e-3) {
+      // Onto the wall with his trunk, the way it is from him.
+      _o.copy(this.toward).applyQuaternion(_q.copy(facing).conjugate());
+      _q3.copy(local[H.hips]!);
+      this.turn(H.spine, _o.z * over * 0.5, _o.x * over * 0.5);
+      this.turn(H.chest, _o.z * over * 0.5, _o.x * over * 0.5);
+      _q3.multiply(local[H.neck]!);
+      // His head stays where it was, and hangs if it hung.
+      this.turn(H.head, -_o.z * over * 0.6, -_o.x * over * 0.5);
+    }
     this.fling(dt, off, w);
 
     _v.copy(this.hips).applyQuaternion(facing);
+    const { prop } = this.brace;
+    this.press = damp(this.press, this.brace.kind ? this.brace.press(walk.x * prop.nx + walk.z * prop.nz - prop.c) : 0, 8, dt);
+    _v.x += this.toward.x * this.press;
+    _v.z += this.toward.z * this.press;
     _hip.set(walk.x + _v.x - ghost.x, 0, walk.z + _v.z - ghost.z).applyQuaternion(_q.copy(facing).conjugate());
     hipsLocal.x = lerp(hipsLocal.x, _hip.x, w);
     hipsLocal.z = lerp(hipsLocal.z, _hip.z, w);
@@ -452,6 +498,17 @@ export class Legs implements Ground {
     _hipsQ.copy(facing).multiply(local[H.hips]!);
     _hipsAt.copy(hipsLocal).applyQuaternion(facing).add(ghost);
     this.plant(w, (bone, q, k) => local[bone]!.slerp(q, k));
+    if (this.brace.grab > 0) {
+      _hipsQ.copy(facing).multiply(local[H.hips]!);
+      _chestAt.copy(hipsLocal).applyQuaternion(facing).add(ghost);
+      _chestQ.copy(_hipsQ);
+      _chestAt.add(offset(bind, H.spine, H.hips, _o).applyQuaternion(_chestQ));
+      _chestQ.multiply(local[H.spine]!);
+      _chestAt.add(offset(bind, H.chest, H.spine, _o).applyQuaternion(_chestQ));
+      _chestQ.multiply(local[H.chest]!);
+      this.reachOut(w, (bone, q, k) => local[bone]!.slerp(q, k));
+      bones[H.handL]!.quaternion.copy(local[H.handL]!);
+    }
     // No part of the ragdoll is a foot: the bone keeps what it is given here.
     for (let i = 0; i < 2; i++) bones[LEGS[i]![2]]!.quaternion.copy(local[LEGS[i]![2]]!);
   }
@@ -467,6 +524,37 @@ export class Legs implements Ground {
     this.plant(smoothstep(0, 1, this.walk.on), (bone, q, k) => bones[bone]!.quaternion.slerp(q, k));
     bones[H.thighL]!.updateMatrixWorld(true);
     bones[H.thighR]!.updateMatrixWorld(true);
+    if (this.brace.grab <= 0) return;
+    // And his hand is on the wall where he put it, wherever the ragdoll's shoulder has got to.
+    bones[H.chest]!.matrixWorld.decompose(_chestAt, _chestQ, _to);
+    this.reachOut(smoothstep(0, 1, this.walk.on), (bone, q, k) => bones[bone]!.quaternion.slerp(q, k));
+    bones[H.upperArmL]!.updateMatrixWorld(true);
+  }
+
+  /** The free arm from the chest at `_chestAt`, `_chestQ` to its hold: gives each bone's turn on the one above. */
+  private reachOut(w: number, give: (bone: number, q: THREE.Quaternion, w: number) => void): void {
+    const { brace } = this;
+    const bind = this.rag.info.bind;
+    const s = this.scale;
+    const k = w * smoothstep(0, 1, brace.grab);
+    const n = brace.normal;
+    // Fingers up a wall ahead or beside him, down one at his back, and over the top of cover.
+    if (n.y > 0.5) _fingers.set(-brace.prop.nx, 0, -brace.prop.nz);
+    else if (brace.kind === 'back') _fingers.set(n.z * 0.75, -0.66, -n.x * 0.75);
+    else _fingers.set(0, 1, 0);
+    // The wrist: off the face by a palm's thickness, and the length of a palm behind the fingers.
+    _to.copy(brace.palm).addScaledVector(n, 0.035 * s).addScaledVector(_fingers, -0.07 * s);
+    _qInv.copy(_chestQ).conjugate();
+    // The animation shrugs his shoulder: from where the joint is, not from where it rests.
+    _to.sub(_v.copy(this.drive.bones[H.upperArmL]!.position).applyQuaternion(_chestQ).add(_chestAt)).applyQuaternion(_qInv);
+    // Elbow down and out, and back.
+    _pole.set(0.7, -0.75, -0.35);
+    bendArm(offset(bind, H.foreArmL, H.upperArmL, _v), offset(bind, H.handL, H.foreArmL, _hip), _to, _pole, _thigh, _shin);
+    give(H.upperArmL, _thigh, k);
+    give(H.foreArmL, _shin, k);
+    _q2.copy(_chestQ).multiply(_thigh).multiply(_shin).conjugate();
+    layPalm(_q3, _hip, 1, _fingers, _v.copy(n).negate());
+    give(H.handL, _q2.multiply(_q3), k);
   }
 
   /** Both legs from the hips in `_hipsAt` and `_hipsQ` to their boots: gives each bone's turn on the one above. */
@@ -523,6 +611,19 @@ export class Legs implements Ground {
     }
   }
 
+  /** How far his trunk is over onto a wall, and which way that is. */
+  private over = 0;
+  /** And how far his hips have gone over to it, metres. */
+  private press = 0;
+  private readonly toward = new THREE.Vector3(0, 0, 1);
+
+  /** How far forward his trunk is bent as the pose has it, radians. */
+  private hunch(): number {
+    const { local } = this.drive;
+    _o.copy(UP).applyQuaternion(_q3.copy(local[H.hips]!).multiply(local[H.spine]!).multiply(local[H.chest]!));
+    return Math.atan2(_o.z, _o.y);
+  }
+
   private leanX = 0;
   private leanZ = 0;
 
@@ -530,8 +631,10 @@ export class Legs implements Ground {
   private fling(dt: number, off: number, w: number): void {
     const t = LegsTuning;
     const { hurt = 0, woozy = 0 } = this.stand.between?.condition ?? {};
-    const want = Math.max(smoothstep(t.armsFrom * this.scale, t.armsFull * this.scale, off), t.woozy * woozy);
-    this.arms = damp(this.arms, want, want > this.arms ? 11 : 2.6, dt);
+    let want = Math.max(smoothstep(t.armsFrom * this.scale, t.armsFull * this.scale, off), t.woozy * woozy);
+    // Leaning on something he lets them hang.
+    if (this.brace.resting) want *= 1 - 0.85 * this.brace.on;
+    this.arms = damp(this.arms, want, want > this.arms ? lerp(3.5, 11, smoothstep(0.05, 0.25, off)) : 2.6, dt);
     // Quicker the further gone his balance is.
     this.reachClock += dt * lerp(1.4, 6.5, smoothstep(0, t.armsFull * this.scale, off));
     const reach = this.drive.handSupport?.phase;
@@ -571,7 +674,7 @@ export class Legs implements Ground {
 
   /** How much his arms are his own to throw about, 0..1: they are not loose then. */
   get flung(): number {
-    return this.arms * this.walk.on;
+    return Math.max(this.arms, this.brace.grab) * this.walk.on;
   }
 
   floor(x: number, y: number, z: number): number {
@@ -608,6 +711,10 @@ const _off = new THREE.Vector3();
 const _mid = new THREE.Vector3();
 const _hip = new THREE.Vector3();
 const _hipsAt = new THREE.Vector3();
+const _chestAt = new THREE.Vector3();
+const _chestQ = new THREE.Quaternion();
+const _qInv = new THREE.Quaternion();
+const _fingers = new THREE.Vector3();
 const _pole = new THREE.Vector3();
 const _from = new THREE.Vector3();
 const _dir = new THREE.Vector3();

@@ -14,6 +14,7 @@ import { CALLINS, FRAME_DROP as D } from '../data';
 import { GroundRing } from './ground';
 import type { NewsKind } from './link';
 import { aboveFloor, type Strike, type StrikeKit } from './shared';
+import { FRAME_MARK } from '../../frame/data';
 import { loadFrameLoadout, type FrameLoadout } from '../../frame/loadout';
 
 const COLOR = CALLINS.frame.color;
@@ -73,7 +74,7 @@ export class FrameDrop implements Strike {
     if (this.loadout && !frame.occupied) frame.wear?.(this.loadout);
     this.ring = new GroundRing(ctx);
     this.ring.setColor(COLOR, 2);
-    this.unmark = ctx.hud.marker(_p.copy(this.feet).setY(this.feet.y + 7), CALLINS.frame.name, COLOR);
+    this.unmark = ctx.hud.marker(_p.copy(this.feet).setY(this.feet.y + 7), CALLINS.frame.name, FRAME_MARK, false, 'mech');
     ctx.audio.play('cache_incoming');
   }
 
@@ -204,7 +205,7 @@ export class FrameDrop implements Strike {
     const near = player.alive && Math.hypot(player.position.x - this.feet.x, player.position.z - this.feet.z) < D.reach
       && Math.abs(player.position.y - this.feet.y) < 3;
     if (near && !this.unprompt) {
-      this.unprompt = hud.follow(_p.copy(this.feet).setY(this.feet.y + 2.4).clone(), `${input.labelFor?.('interact') ?? 'E'} BOARD`, COLOR);
+      this.unprompt = hud.follow(_p.copy(this.feet).setY(this.feet.y + 2.4).clone(), `${input.labelFor?.('interact') ?? 'E'} BOARD`, FRAME_MARK);
     } else if (!near && this.unprompt) {
       this.unprompt();
       this.unprompt = null;

@@ -895,6 +895,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stance = stance;
   }
 
+  /** How the weapon in hand is held, or null with empty hands. */
+  get held(): WeaponGrip | null {
+    return this.grip;
+  }
+
   setGrip(grip: WeaponGrip | null): void {
     this.grip = grip;
     if (grip?.foregrip) this.support.bind(grip.socketPos, grip.socketRot);
@@ -1119,6 +1124,10 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.posture.selfClock >= 0 || this.clipKind || this.mover?.clip || this.plan !== 'biped') return false;
     this.action.fall = pose;
     return true;
+  }
+
+  get freeHand(): boolean {
+    return !this.machine && !this.shieldRot && !this.armGoneL && !this.reloading && (!this.action || this.action.kind === 'stagger');
   }
 
   /** A stagger can let go with the support hand. Leave authored motion, occupied hands and primary grips alone. */

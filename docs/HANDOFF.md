@@ -5,6 +5,17 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Four jobs pushed together (2026-12-27), none played by the owner yet:** the new troops (next entry), the falls and the last seconds
+  (`docs/notes/gore.md`; single player only, like the rest of the in-between), the map icons (`docs/notes/ui.md`) and the short, heavy-fire-only
+  suppression (`docs/notes/outpost.md`). Fitted to each other on the way: one man with one of the new submachine guns does not blur the player
+  (`SMG_PRESS`), and a casualty who is out of the fight is not a red dot on the minimap.
+- **New regular troops, medics, team leads, the Warden (2026-12-27): pushed on the 27th.** Fifteen subtypes of the
+  four ordinary men, from round 1 to round 8 and all through Overtime; a Combat Medic and a visible team lead in every squad; patches,
+  bandages and tied stumps that stay on; the Warden is a shield technician who throws bubbles on his squad and is no longer a medic; an Ultra
+  Heavy Grenadier in a bomb suit. `docs/notes/troop-variants.md`. Not yet played by the owner: every number is a first guess from bots. Branch
+  `soldier-ai-2` works on the same squads and appends to the same `chatter/lines.json` and voice manifest: whichever goes second has to put its rows
+  after the other's and rebuild the manifest (`tools/voice/chatter-breeze.py --manifest`).
+
 - **The Office overhaul (2026-12-26): pushed on the 26th.** The Office has a new look, by night and by day (a golden sun, turned down on
   2026-12-26 because it blinded), new signs, trees, parked cars and rain. Walls, doors, furniture and cars take damage by what they are
   made of, and the building really comes apart: floors, columns, the car park and the tower stand on what holds them up and fall

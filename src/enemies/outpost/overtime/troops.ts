@@ -97,8 +97,8 @@ export class TroopLedger {
       const sheet = sheetOf(t.troop);
       if (!b || !sheet || sheet.ration.perSquad < 1) continue;
       if (b.ways && !b.ways.includes(squad.way)) continue;
-      // A two-man unit needs two rifle seats to take.
-      if (sheet.men > rifles(squad.members)) continue;
+      // A two-man unit needs two rifle seats to take, and a squad with a lead and a medic besides.
+      if (sheet.men > rifles(squad.members) || sheet.men + 2 > Math.max(3, squad.members.length)) continue;
       const placed = this.planned.get(t.troop) ?? 0;
       if (t.perRound !== null && placed >= t.perRound) continue;
       // On paper: never plan more units than may stand at once, counting those already out.

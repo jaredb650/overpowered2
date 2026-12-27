@@ -4,6 +4,7 @@
  * happened to him.
  */
 import * as THREE from 'three';
+import { medicBehaviours } from './medic';
 import { moveToPose } from '../movement';
 import { chance, dampAngle, rand } from '../../core/math';
 import type { AiWorld } from '../aiWorld';
@@ -55,7 +56,6 @@ const DRAG_OFFSET = 1.1;
 const dragTarget = new THREE.Vector3();
 const REACH_PATIENT = 1.6;
 const TREAT_SECONDS = 4.5;
-const MEDIC_TREAT_SECONDS = 2.6;
 const REVIVE_HEALTH = 0.4;
 /** Close enough to get a hand on a gun on the floor. */
 const REACH_GUN = 0.9;
@@ -243,7 +243,7 @@ function openStance(e: Enemy, s: Soldier, now: number): void {
   const target = s.sees || s.suppressing || s.blind || !!s.foe?.alive || e.attack !== null;
   const dist = s.sees && !s.foe?.alive ? e.dist : s.aim.distanceTo(e.position);
   // A shield is a wall already, and a man with a belt-fed gun that size does not get up and down with it.
-  s.kneeling = s.role !== 'shield' && s.role !== 'machinegun' && kneels(s.kneeling, dist, now - s.stillSince);
+  s.kneeling = s.role !== 'shield' && s.role !== 'machinegun' && e.id !== 'brute' && kneels(s.kneeling, dist, now - s.stillSince);
   pose(e, s.kneeling ? 'kneelFire' : target ? 'ready' : 'guard');
 }
 
@@ -287,12 +287,13 @@ const RELOAD: Record<Role, CarryPose> = {
   rocket: { reload: { kind: 'rocket', at: [0, 0.1, 0.58] } },
   medic: { reload: { kind: 'pistol', at: [0, -0.08, 0] } },
   shield: { reload: { kind: 'pistol', at: [0, -0.08, 0] } },
+  ward: { reload: { kind: 'mag', at: [0, -0.06, 0.09], charge: [0.05, 0.06, 0.06] } },
 };
 
 export function animateReload(s: Soldier): void {
   if (s.elite || s.weapon === 'none') return;
   const anim = s.e.char.anim as Partial<HumanoidAnimator>;
-  anim.setCarry?.(s.weapon === 'sidearm' ? RELOAD.medic : RELOAD[s.role]);
+  anim.setCarry?.(s.weapon === 'sidearm' ? RELOAD.medic : RELOAD[s.variant?.reloads ?? s.role]);
   anim.reload?.(s.def.reload);
 }
 
@@ -575,7 +576,7 @@ const move: Behaviour = {
       s.sprintLeft = Math.max(0, s.sprintLeft - dt);
       if (!s.sprintLeft) s.sprintSpent = true;
     } else recoverSprint(s, dt);
-    e.pace = sprinting ? paceFor(e, SPRINT_SPEED) : s.urgency === 0 ? WALK_SHARE : s.backing && s.urgency === 2 ? Math.min(1, paceFor(e, BACK_SPEED)) : 1;
+    e.pace = sprinting ? paceFor(e, SPRINT_SPEED * s.hustle) : s.urgency === 0 ? WALK_SHARE : s.backing && s.urgency === 2 ? Math.min(1, paceFor(e, BACK_SPEED)) : 1;
     if (walkRoute(e, s, w)) {
       s.task = 'hold';
       s.orderLockUntil = 0;
@@ -650,7 +651,10 @@ const selfAid: Behaviour = {
       b.aidUntil = 0;
       b.aidReadyAt = w.now + WoundTuning.selfAidRest;
       const dressed = b.worst();
-      if (b.dressWorst() && dressed) w.ctx.gore.stopBleed?.(e.char, `${dressed.zone}:${dressed.side}`);
+      if (b.dressWorst() && dressed) {
+        w.ctx.gore.stopBleed?.(e.char, `${dressed.zone}:${dressed.side}`);
+        w.enemies.outpost!.wounds.bandage(s);
+      }
     }
   },
   exit(e, w) {
@@ -842,7 +846,7 @@ const flee: Behaviour = {
 function beginTreatment(e: Enemy, w: AiWorld, s: Soldier): void {
   s.aidStage = 'treat';
   if (s.patient) w.enemies.outpost?.comms.talk.rescue('treat', s, s.patient);
-  s.aidUntil = w.now + (s.role === 'medic' ? MEDIC_TREAT_SECONDS : TREAT_SECONDS);
+  s.aidUntil = w.now + TREAT_SECONDS;
   e.mode = 'hold';
   e.face = 'lock';
   pose(e, 'revive');
@@ -860,7 +864,8 @@ function haul(e: Enemy, patient: Enemy, w: AiWorld): void {
 /** Reach him, get him behind something if he is lying in the open, then bring him back. */
 const aid: Behaviour = {
   name: 'aid',
-  score: e => (soldierOf(e)?.patient ? 3 : 0),
+  // The Combat Medic has a way of his own (medic.ts).
+  score: e => (soldierOf(e)?.patient && soldierOf(e)!.role !== 'medic' ? 3 : 0),
   enter(e, w) {
     const s = soldierOf(e)!;
     s.aidStage = 'reach';
@@ -932,4 +937,4 @@ const aid: Behaviour = {
  * Burning is the only maimed rule a soldier keeps from the swarm. Crawling is the wounds' business, and always away. Headbutts and
  * disarmed rushes are out: a man who loses his gun arm reaches for a sidearm, or runs, or gives up.
  */
-export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, cuffed, held, surrender, flee, aid, scramble, selfAid, posted, move, hold];
+export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, cuffed, held, surrender, flee, ...medicBehaviours({ walkRoute, haul, lookAt }), aid, scramble, selfAid, posted, move, hold];

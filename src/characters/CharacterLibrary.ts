@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import type { CapsuleHit, CharacterInstance, CharacterLibrary, Ctx } from '../core/contracts';
 import { CAST, archetypeById, rigFor, type ArchetypeDef } from './archetypes';
-import { Character, FAR_LOD, propLodsMap, SeveredPart, type ArchetypeData } from './Character';
+import { Character, charKit, FAR_LOD, propLodsMap, SeveredPart, type ArchetypeData } from './Character';
+import { HumanoidBone as HB } from './rig';
+import type { WeaponGrip } from './animation/HumanoidAnimator';
 import { buildInterior, measureBody } from './anatomy/build';
 import { buildInterior as buildInteriorLegacy } from './anatomy/legacy/build';
 import { createInteriorMaterial as createInteriorMaterialLegacy } from './anatomy/legacy/interior';
@@ -40,7 +42,10 @@ const MILITIA: ReadonlySet<string> = new Set(ACTIVE.def.id !== 'foreclosure' ? [
   'trooperHeadPartialSide', 'trooperHeadPartialTop', 'gunnerHeadPartialSide', 'gunnerHeadPartialTop', 'bruteHeadPartialSide', 'bruteHeadPartialTop',
   'minigun', 'sniperRifle', 'militiaShield',
 ]);
-const kitOf = (def: ArchetypeDef) => (MILITIA.has(def.id) ? def.props.map(p => (p.model === 'riotShield' ? { ...p, model: 'militiaShield' } : p)) : def.props);
+/** What the militia carries instead: its own shield, and its priest's staff for the Warden's projector. */
+const MILITIA_KIT: Readonly<Record<string, string>> = { riotShield: 'militiaShield', wardProjector: 'wardenStaff' };
+const kitOf = (def: ArchetypeDef) => (MILITIA.has(def.id) ? def.props.map(p => ({ ...p, model: MILITIA_KIT[p.model] ?? p.model })) : def.props);
+const stanceOf = (def: ArchetypeDef): ArchetypeDef['stance'] => (MILITIA.has(def.id) && def.id === 'warden' ? 'staff' : def.stance);
 /** Enough for the 48 live enemies with room for corpses held by gore. */
 const MAX_INSTANCES_PER_ARCHETYPE = 96;
 const MAX_LIMBS_PER_ARCHETYPE = 24;
@@ -83,6 +88,15 @@ async function loadTexture(url: string, srgb: boolean): Promise<THREE.Texture> {
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** What `CharacterLibrary.outfit` puts on a body: a gun, perhaps headgear, pieces on bones, a wall that rides with the gun. */
+export interface Outfit {
+  gun: string;
+  head: string | null;
+  worn: readonly { readonly model: string; readonly bone: number }[];
+  onGun?: string;
+  stance: ArchetypeDef['stance'];
 }
 
 export class CharacterLibraryImpl implements CharacterLibrary {
@@ -571,7 +585,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   /** Mounts the archetype's baked props and tells the animator how they are held. */
   private fitProps(e: Entry, c: Character): void {
-    for (const p of kitOf(e.def)) this.mount(e, c, p, e.def.stance, false);
+    for (const p of kitOf(e.def)) this.mount(e, c, p, stanceOf(e.def), false);
+    if (e.def.rig === 'humanoid') this.issued.set(c, { grip: (c.anim as unknown as HumanoidAnimator).held, muzzle: c.muzzle });
   }
 
   /**
@@ -595,6 +610,110 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     anim.setShield(null);
     anim.setStance(stance);
     for (const p of kit) this.mount(e, c, p, stance, true);
+  }
+
+  /** Loads props that no archetype carries by itself: an outfit's (`outfit`). */
+  async loadProps(models: readonly string[]): Promise<void> {
+    await Promise.all(models.map(async m => { this.propCache.set(m, await this.loadModel(m)); }));
+  }
+
+  /** Whether every one of these props is loaded: an outfit is put on in one go or not at all. */
+  propsReady(models: readonly string[]): boolean {
+    for (const m of models) if (!this.propCache.has(m)) return false;
+    return true;
+  }
+
+  /** What each body carried when it was made, for an outfit to give back. */
+  private readonly issued = new WeakMap<Character, { grip: WeaponGrip | null; muzzle: THREE.Object3D | null }>();
+  /** The meshes a body has worn, by bone and model: a pooled body dressed the same way again makes nothing new. */
+  private readonly wardrobe = new WeakMap<Character, Map<string, THREE.Mesh>>();
+
+  /**
+   * Dresses one pooled humanoid as something other than its archetype carries, until it goes back to the pool (characters/variants):
+   * its own gun, helmet and pack are hidden, and the reset puts the archetype's grip, muzzle and stance back. `head` or `gun` that
+   * the archetype already carries stays the baked one. False, and nothing touched, while a model is not loaded.
+   */
+  outfit(char: CharacterInstance, o: Outfit): boolean {
+    const c = char as Character;
+    const e = this.entries.get(c.archetype);
+    if (!e || e.def.rig !== 'humanoid') return false;
+    const own = (model: string) => e.def.props.some(p => p.model === model);
+    const need = [o.gun, o.head, o.onGun, ...o.worn.map(w => w.model)].filter((m): m is string => !!m && !own(m));
+    if (!this.propsReady(need)) return false;
+    c.undress();
+    for (const p of c.props) {
+      if (p.bone !== HB.handR && p.bone !== HB.handL && p.bone !== HB.head && p.bone !== HB.chest) continue;
+      p.object.visible = p.object.name === o.gun || p.object.name === o.head;
+    }
+    let closet = this.wardrobe.get(c);
+    if (!closet) this.wardrobe.set(c, (closet = new Map()));
+    // Dressed a second time in one life (a co-op copy told more about its man): the first outfit comes off.
+    for (let i = c.props.length - 1; i >= 0; i--) {
+      const p = c.props[i]!;
+      if (!p.untilReset || closet.get(`${p.bone}:${p.object.name}`) !== p.object) continue;
+      p.object.removeFromParent();
+      c.props.splice(i, 1);
+    }
+    const take = (bone: number, model: string): THREE.Mesh => {
+      const key = `${bone}:${model}`;
+      let mesh = closet.get(key);
+      if (!mesh) closet.set(key, (mesh = this.makeProp(model, model)!));
+      charKit(mesh, false);
+      mesh.visible = true;
+      mesh.layers.set(0);
+      mesh.position.set(0, 0, 0);
+      mesh.quaternion.identity();
+      mesh.scale.setScalar(e.def.proportions.scale);
+      const lods = propLodsMap.get(mesh);
+      if (lods && lods.length > 0) mesh.geometry = lods[0]!;
+      return mesh;
+    };
+    const anim = c.anim as unknown as HumanoidAnimator;
+    if (!own(o.gun)) {
+      const sock = e.model.meta.sockets.handR, meta = this.propCache.get(o.gun)!.model.meta;
+      if (sock) {
+        const gun = take(sock.bone, o.gun);
+        gun.position.set(sock.pos[0], sock.pos[1], sock.pos[2]);
+        gun.quaternion.set(sock.rot[0], sock.rot[1], sock.rot[2], sock.rot[3]);
+        c.attachProp(sock.bone, gun, true);
+        const scale = e.def.proportions.scale, fg = meta.sockets.foregrip, mz = meta.sockets.muzzle;
+        let muzzle = gun.userData.muzzle as THREE.Object3D | undefined;
+        if (!muzzle && mz) {
+          muzzle = new THREE.Object3D();
+          muzzle.position.set(mz.pos[0], mz.pos[1], mz.pos[2]);
+          gun.add(muzzle);
+          gun.userData.muzzle = muzzle;
+        }
+        c.muzzle = muzzle ?? null;
+        anim.setGrip({
+          socketPos: gun.position.clone(), socketRot: gun.quaternion.clone(),
+          foregrip: fg ? new THREE.Vector3(fg.pos[0], fg.pos[1], fg.pos[2]).multiplyScalar(scale) : null,
+          stock: Math.max(0, -meta.bounds.min[2]) * scale, reach: meta.bounds.max[2] * scale, prop: gun,
+        });
+      }
+    }
+    if (o.head && !own(o.head)) c.attachProp(HB.head, take(HB.head, o.head), true);
+    for (const w of o.worn) c.attachProp(w.bone, take(w.bone, w.model), true);
+    if (o.onGun) {
+      // On the hand and not on the gun, so a round meets it as it meets any plate. It sits where the gun does.
+      const sock = e.model.meta.sockets.handR;
+      if (sock) {
+        const wall = take(sock.bone, o.onGun);
+        wall.position.set(sock.pos[0], sock.pos[1], sock.pos[2]);
+        wall.quaternion.set(sock.rot[0], sock.rot[1], sock.rot[2], sock.rot[3]);
+        c.attachProp(sock.bone, wall, true);
+      }
+    }
+    anim.setStance(o.stance);
+    const was = this.issued.get(c);
+    c.onUndress = () => {
+      if (was) {
+        anim.setGrip(was.grip);
+        c.muzzle = was.muzzle;
+      }
+      anim.setStance(stanceOf(e.def));
+    };
+    return true;
   }
 
   private mount(e: Entry, c: Character, p: { model: string; socket: string }, stance: ArchetypeDef['stance'], armed: boolean): void {

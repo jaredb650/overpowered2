@@ -13,6 +13,10 @@ const ease = (a: number, b: number, x: number): number => {
 };
 
 const MAX_WOUNDS = 8;
+/** A leg worn this far keeps its limp after a medic; what a mended leg has on it; and the pace of a man on one. */
+const LIMPS_FROM = 0.42;
+const MENDED_LEG = 0.22;
+const KEPT_LIMP = 0.76;
 
 export interface Wound {
   zone: ZoneId;
@@ -24,12 +28,22 @@ export interface Wound {
   z: number;
   /** Share of his health per second, before pressure. */
   bleed: number;
+  /** The most it ever bled: closing it does not change what is on the dressing. */
+  bled: number;
   /** Share of his health it has taken. */
   severity: number;
   dressed: boolean;
+  /** A medic has seen to it (outpost/medic.ts): it costs him nothing any more, except a limp if the leg was bad enough. */
+  treated: boolean;
+  /** Holes in that place since it was last seen to, whether one went right through, and whether they are holes at all (not a cut or a blast). */
+  holes: number;
+  /** The share of his health it has taken since then, for how much blood comes through the dressing. */
+  cost: number;
+  through: boolean;
+  clean: boolean;
 }
 
-const blank = (): Wound => ({ zone: 'thigh', side: 0, bone: 0, x: 0, y: 0, z: 0, bleed: 0, severity: 0, dressed: false });
+const blank = (): Wound => ({ zone: 'thigh', side: 0, bone: 0, x: 0, y: 0, z: 0, bleed: 0, bled: 0, severity: 0, dressed: false, treated: false, holes: 0, cost: 0, through: false, clean: true });
 
 export class Injuries {
   condition: Condition = 'healthy';
@@ -76,6 +90,17 @@ export class Injuries {
   bleedsOutAt = Infinity;
   /** A medic has been and cannot do more. Nobody is sent a second time. */
   stabilised = false;
+  /** His stumps are tied off: they bleed no more. */
+  tied = false;
+  /** A medic's hands are on him until then: no clock of his runs, and nothing of his bleeds. */
+  handsUntil = 0;
+  /** Off for good: what no medic gives back. */
+  goneArmL = false;
+  goneArmR = false;
+  goneHandL = false;
+  goneHandR = false;
+  /** The leg he will always favour, after a medic. */
+  limpKept: 1 | -1 | 0 = 0;
   /** Who did this, so a man who bleeds out still counts as someone's kill. */
   source = 'bleed';
 
@@ -124,7 +149,10 @@ export class Injuries {
     this.mortalFrom = 0;
     this.dyingFrom = Infinity;
     this.mortalUntil = this.bleedsOutAt = Infinity;
-    this.stabilised = false;
+    this.stabilised = this.tied = false;
+    this.handsUntil = 0;
+    this.goneArmL = this.goneArmR = this.goneHandL = this.goneHandR = false;
+    this.limpKept = 0;
     this.source = 'bleed';
     this.rapid = this.rapidAt = 0;
     this.concussedUntil = this.ringingUntil = 0;
@@ -139,6 +167,16 @@ export class Injuries {
   /** Nothing to run for him this frame. */
   get whole(): boolean {
     return this.condition === 'healthy' && this.concussedUntil === 0 && this.ringingUntil === 0;
+  }
+
+  inHands(now: number): boolean {
+    return now < this.handsUntil;
+  }
+
+  /** An arm or a hand that will not answer but is still on him. */
+  get canMendArm(): boolean {
+    return (this.armL && !this.goneArmL) || (this.armR && !this.goneArmR) || (this.handL && !this.goneHandL && !this.goneArmL) ||
+      (this.handR && !this.goneHandR && !this.goneArmR);
   }
 
   get canStand(): boolean {
@@ -167,13 +205,27 @@ export class Injuries {
       w.side = side;
       w.bleed = 0;
       w.severity = 0;
-      w.dressed = false;
+      w.dressed = w.treated = false;
+      w.holes = w.cost = 0;
+      w.through = false;
+      w.clean = true;
     }
+    // Hit again where he was patched: the dressing is through, and it is a new wound.
+    if (w.treated) {
+      w.treated = w.dressed = false;
+      w.bleed = 0;
+      w.holes = w.cost = 0;
+      w.through = false;
+      w.clean = true;
+    }
+    w.holes++;
+    w.cost += severity;
     w.bone = bone;
     w.x = x;
     w.y = y;
     w.z = z;
     w.bleed += rule.bleed * c.bleed * heavy;
+    w.bled = w.bleed;
     w.severity += severity;
     if (rule.limps) {
       const wear = severity * c.tear * heavy;
@@ -206,6 +258,7 @@ export class Injuries {
     let limpL = false, limpR = false;
     for (let i = 0; i < this.count; i++) {
       const w = this.wounds[i]!;
+      if (w.treated) continue;
       const rule = ZONES[w.zone];
       speed = Math.min(speed, rule.speed);
       aim *= rule.aim;
@@ -220,6 +273,11 @@ export class Injuries {
         if (w.side < 0) limpR = true;
         else limpL = true;
       }
+    }
+    if (this.limpKept !== 0) {
+      if (this.limpKept > 0) limpL = true;
+      else limpR = true;
+      speed = Math.min(speed, KEPT_LIMP);
     }
     if (this.held) aim *= WoundTuning.holdAim;
     const bilateral = limpL && limpR;
@@ -240,7 +298,7 @@ export class Injuries {
     let best: Wound | null = null;
     for (let i = 0; i < this.count; i++) {
       const w = this.wounds[i]!;
-      if (w.dressed || !w.bleed) continue;
+      if (w.dressed || w.treated || !w.bleed) continue;
       if (w.zone === 'arm' || w.zone === 'hand' || w.zone === 'shoulder') {
         if (clutchHand !== undefined && w.side === clutchHand) continue;
         if (w.side > 0 && (this.armR || this.handR)) continue;
@@ -304,6 +362,35 @@ export class Injuries {
   dressAll(): void {
     for (let i = 0; i < this.count; i++) this.wounds[i]!.dressed = true;
     this.held = null;
+    this.refresh();
+  }
+
+  /**
+   * A medic's whole job on him: every wound closed, the arms that are still there answering again, and his legs under him. A leg
+   * that was shot out from under him he will limp on; one that only stung he will not. Nothing here grows back.
+   */
+  mend(): void {
+    const bad = LIMPS_FROM;
+    const side: 1 | -1 | 0 = this.legL >= this.legR ? (this.legL >= bad ? 1 : 0) : this.legR >= bad ? -1 : 0;
+    if (side !== 0) this.limpKept = side;
+    for (let i = 0; i < this.count; i++) {
+      const w = this.wounds[i]!;
+      w.treated = w.dressed = true;
+      w.bleed = 0;
+      w.severity = Math.min(w.severity, 0.2);
+    }
+    this.legL = Math.min(this.legL, MENDED_LEG);
+    this.legR = Math.min(this.legR, MENDED_LEG);
+    if (!this.goneArmL) this.armL = false;
+    if (!this.goneArmR) this.armR = false;
+    if (!this.goneHandL) this.handL = false;
+    if (!this.goneHandR) this.handR = false;
+    this.concussedUntil = this.ringingUntil = 0;
+    this.held = null;
+    this.tied = true;
+    this.mortalUntil = Infinity;
+    this.dyingFrom = Infinity;
+    this.lastStand = 'none';
     this.refresh();
   }
 

@@ -797,7 +797,7 @@ Proof (git-ignored, `tools/out/ragpile/`): `before-knockdown.png` / `after-knock
 RP_REGION=<chest|head> RP_MEN=<n> node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script
 tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a big map on real time).
 
-### The in-between: how a man gets over a hit (`gore/between.ts`, `footwork.ts`, `legs.ts`, `carriage.ts`, 2026-12-27, parts 1 and 2)
+### The in-between: how a man gets over a hit (`gore/between.ts`, `footwork.ts`, `legs.ts`, `carriage.ts`, `brace.ts`, 2026-12-27)
 
 The owner: hit men "snap back, almost rubber-banding to their original position". Measured, a fresh man's head is back within
 6 cm of its animation 0.4 s after a round in the arm. The in-between lets go of the animation at a hit and takes it up again
@@ -921,8 +921,67 @@ last tuning), most of it because more men are down at once. Runs differ by more 
 Seen by a second pair of eyes and still open: men keep their gun up at an angle while they lie still; the roll meets little
 resistance from the floor; the rifle has little weight as it swings; a fresh man goes from sitting to a squat quickly.
 
-Not yet (part 2c): reaching for a wall or cover, a true hop on one leg, and the co-op proofs. Tests: `gore/between.test.ts`,
-`footwork.test.ts`, `carriage.test.ts`, `gunFloor.test.ts`.
+**Walls and cover** (`gore/brace.ts`, part 2c, 2026-12-27; `Legs.steady` feeds it, `Footwork.prop` is what it does to his weight).
+Every 0.09 s that his legs are his own it casts eight rays at hip height round him, 0.95 m, and one at the chest to tell a wall from
+cover (a top 0.68 to 1.22 m up). Only what is fixed to the world counts.
+
+- **By where it is he takes it on his hand** (ahead, or on his free side), **his shoulder** (the gun's side), **his back** (behind) or
+  **with a hand on top** (cover ahead or beside). Without that arm, or with a shield on it, there is no hand.
+- **It takes weight.** Within 0.37 m (a hand 0.46) the wall pushes back like a damped spring, a hand up to 7 m/s², a back 28, and past
+  a hand that gives, all of him 28. What of his fall is into the wall needs no step, it rubs off speed along it, and it carries up to
+  0.4 of his weight. In the model, shoved at 0.8 to 2.4 m/s from four sides, a fresh man stays up 92 times of 96 at a wall and 42
+  in the open.
+- **Meeting it jars his knees** (`Gait.jar`): nothing much fresh, but a badly hurt man slides down it 4 times in 10.
+- His place in the game stops 0.32 m off a wall, so his body does the rest (`press`): hips go on over to 0.17 to 0.25 m and the trunk
+  leans on, his feet where they are. On his back he slumps there with his head hanging (`straighten`), he does not arch.
+- **His hand stays where he put it**, drawn there after the ragdoll like his boots (`Legs.reachOut`, `bendArm`, `layPalm`), until his arm
+  no longer reaches: then it lifts off and takes a new hold (0.2 s).
+- **Badly hurt or concussed** (over 0.4 hurt, 0.45 woozy) with a wall within 1.5 m he goes to it by himself at 0.42 m/s, rests on it 3.5
+  to 8 s, his head rolling less and his feet not searching, and leaves it for 2.5 to 6 s. A round knocks him off it, an order takes
+  him away. On his shoulder the free hand is left to his wound.
+- `handSupport.ts` (a hand on a wall ahead for 0.3 s, in a stagger) is today's, and is off while he has legs of his own.
+- Costs about 0.1 ms a frame with eight bodies. The fight table did not move by more than it does from run to run.
+
+**Falls** (`gore/falls.ts`, 2026-12-27). Every fall used to be one: knees drawn up, chest down, floor in 0.4 s. In between a man goes over
+in one of twelve ways, 1 to 2.4 s long: `spin` (the struck shoulder thrown back, he comes round after it), `reel` (sideways, feet
+crossing), `knees`, `sit`, `timber` (backwards in one piece), `leg` (that knee goes, the other leg shoots out), `corkscrew`, `pitch` (hit in
+the back), `roll` (on the run, over his shoulder onto his back), `sway` (he stands there first), `fold` (round the belly), `trip`.
+
+- **Which** (`fallOdds`): the part struck, how far across him, the way he is going in his own frame, and his speed. The last four
+  falls anybody had count against themselves (`again`), so a squad under the same gun does not go down alike. Seconds, size and
+  heading vary by a fifth. Who: the soldiers who feel pain, living or dead, in between only. Not a man thrown by a blast or a kick,
+  knocked cold, seizing, or with a leg gone.
+- **How loosely**: four or five shapes, interpolated, that his joints are driven to at 0.5 to 0.7 of their strength (`Reflex.poseTumble`),
+  a dead man's down to 0.3 of that by the floor. `MuscleState.guideFall` turns the trunk and carries part of him on the way down: up only,
+  never over 1.2 of his weight, on everything above the legs alike, soft, and gone over the last quarter. A wall, the floor, another man
+  or a round still win. Feet over 0.35 m off the floor and nothing carries him. The fall waits for a trunk that is behind it (`wait`).
+- A living man's hands still go for the floor as it comes up, and he gets up as before. A round on the way down hurries him.
+- The curl of a resting body (`tone`) is at 0.15 meanwhile: it was what drew every knee up.
+
+**The last seconds** (`gore/throes.ts`, 2026-12-27). A soldier killed by rounds or by bleeding is dead for the game on that frame
+(score, wave, AI) and drops his gun; his body goes over as above and then takes its time: `RagdollOptions.dying`, a `Reflex` that never
+gets up (`Gore.lastSeconds`).
+
+| | When | Seconds | What |
+|---|---|---|---|
+| `gut` | belly, pelvis | 5 to 8.5 | Both hands on it, curled on his side, legs pushing in turn, rocking |
+| `chest` | lung | 4 to 7 | A hand on it, back arching for each breath, breaths further apart, a heel sliding |
+| `neck` | throat | 3 to 4.8 | Hands at the throat, heels scraping, head turning |
+| `leg` | thigh | 4.5 to 7.5 | Hands on it, that knee drawn up, the other leg pushing |
+| `slump` | three wounds or more, an arm | 2.6 to 4.6 | Small pulls in one arm and leg, the head rolls over |
+| `faint` | bled out | 1.8 to 3.4 | A few breaths. 0.55 of the time if he was already on the floor |
+| none | heart | 0 | Goes over and is limp |
+
+- Strength is all there for the first third and then runs out. Seven in ten turn over off their face if they have the strength (`throeTurn`). `driveThroes` alone
+  sets his strength while he lies: under it a lying man's own (`setStrengths`) kept his arms half braced, which propped him up.
+- **Nobody may take him for a man in the fight**: no gun, no crawling, and with chest or head off the floor his arms and trunk lose their
+  strength (`flat`), so he never props himself up. Another round jolts him and costs him up to 2.5 s; one in the head ends it.
+- The nearest 8 (`most`); a body is simulated for at most 14 s for it, 7 as before otherwise.
+- As before: headshots (limp or seizing), spine and shock (seizing), blasts, kicks, blades, fire, rounds over 130 N·s.
+- A living man whose wounds are the end of him lies the same way until he crawls or dies (`Reflex.agony`).
+
+Not yet: a true hop on one leg, and the co-op proofs (it is off there). Tests: `gore/between.test.ts`, `footwork.test.ts`,
+`carriage.test.ts`, `brace.test.ts`, `gunFloor.test.ts`, `falls.test.ts` (falls and the last seconds).
 
 **Why the old balancer loses hard staggers** (measured for part 2, in node: strength 0.85, reeling at 3.3 m/s, 12 headings three
 times over). As it is it catches 14 of 36. Its first step starts at once but comes down about 0.3 m on, some 0.5 m short of the

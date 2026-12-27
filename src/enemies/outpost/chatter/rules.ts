@@ -126,7 +126,7 @@ export const airtime = (text: string): number => 0.9 + 0.06 * text.length;
 
 /** Kinds that cut in over the side-wide line gap. A bubble of one of these is not the one a fourth line replaces. */
 export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
-  'manDown', 'leaderDown', 'takingCommand', 'squadGone', 'frag', 'flash', 'surrender', 'lastStand', 'spring', 'refused', 'hostage', 'rocketOut', 'fakeOut', 'shieldUp', 'shieldDown', 'breakOut',
+  'manDown', 'leaderDown', 'takingCommand', 'squadGone', 'frag', 'flash', 'surrender', 'lastStand', 'spring', 'refused', 'hostage', 'rocketOut', 'tubeOut', 'smokeOut', 'cannonOut', 'fakeOut', 'shieldUp', 'shieldDown', 'breakOut',
   'ordnance', 'vehHijack', 'airInbound', 'airDown', 'airEvade', 'groundAirCall',
   // Squad chatter 2, part D: a friend killed in front of him, and a hazard at his feet. Warnings never wait for the gap.
   'deathSeen', 'hazardWarn',

@@ -13,11 +13,12 @@ import type { MoraleState } from './morale';
 import { RANKS, type Rank, type RankDef } from './rank';
 import { Route } from './routes';
 import type { OutpostSquad } from './squad';
+import type { VariantSheet } from './variants/plan';
 
 export type Task = 'hold' | 'move';
 export type HoldStage = 'hide' | 'peek';
 export type Fate = 'none' | 'flee' | 'surrender';
-export type AidStage = 'none' | 'reach' | 'drag' | 'treat';
+export type AidStage = 'none' | 'reach' | 'tie' | 'drag' | 'treat';
 export type Grenade = 'frag' | 'flash';
 /** What is in his hands. */
 export type Weapon = 'primary' | 'sidearm' | 'none';
@@ -269,8 +270,26 @@ export class Soldier {
   aidStage: AidStage = 'none';
   aidUntil = 0;
   aidStalls = 0;
+  /** Never to fight again, and tied off (medic.ts): 1 waiting to be moved, 2 laid down out of the way. Not in the round's count. */
+  evacuee: 0 | 1 | 2 = 0;
+  /** No player has been able to see him since then, once he is out of it. */
+  unseenSince = -1;
   /** Custom capture bounty (credits) overriding `BOUNTY[rank]` when set (e.g. Overtime's Morale Officer). */
   bounty: number | null = null;
+  /** The subtype he is (variants/), or null for a man of his type as issued. */
+  variant: VariantSheet | null = null;
+  /** A Smoke Man's order: a round is wanted, and where. */
+  smokeWanted = false;
+  readonly smokeAt = new THREE.Vector3();
+  /** How much faster than other men he sprints: the Runner and the Double-Barrel. */
+  hustle = 1;
+  /** When he next acts on his own judgement: a lob, a flash, a run round the side (variants/index.ts). */
+  ownAt = 0;
+  /** How long the last thing he decided for himself still stands, 0 for nothing. */
+  ownUntil = 0;
+  /** A Warden's (ward.ts): the friend his next bubble is for, and how many of his are up. */
+  wardFor: Soldier | null = null;
+  wardsUp = 0;
   /** Set on an Elite (elite/index.ts): his unit, team and each builder's own state. Null for everyone else. */
   elite: EliteState | null = null;
 
@@ -361,6 +380,8 @@ export class Soldier {
     this.aidStage = 'none';
     this.aidUntil = 0;
     this.aidStalls = 0;
+    this.evacuee = 0;
+    this.unseenSince = -1;
     this.injuries.clear();
     this.baseSpeed = 1;
     this.weapon = 'primary';
@@ -374,6 +395,13 @@ export class Soldier {
     this.foe = null;
     this.bounty = null;
     this.elite = null;
+    this.variant = null;
+    this.smokeWanted = false;
+    this.smokeAt.set(0, 0, 0);
+    this.hustle = 1;
+    this.ownAt = this.ownUntil = 0;
+    this.wardFor = null;
+    this.wardsUp = 0;
   }
 
   get callsign(): string {

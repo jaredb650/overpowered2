@@ -208,7 +208,7 @@ export class DefenseDirector implements DefenseWaves {
     if (this.seat === 0) {
       if (this.o.hostile + arrival.ids.length > DIRECTOR.aliveCap) return;
       this.spawnAt(arrival.side, arrival.at);
-      this.o.formSquad(arrival.ids.length, arrival.at.clone());
+      this.o.formSquad(arrival.ids.length, arrival.at.clone(), arrival.ids);
       this.o.squads[this.o.squads.length - 1]!.directed = true;
     }
     const crew = arrival.jobs[this.seat] === 'crew';

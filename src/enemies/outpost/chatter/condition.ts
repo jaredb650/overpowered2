@@ -48,7 +48,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   /** Blind fear: a dazed man can still run, beg and give up. */
   panic: ['panic', 'flee', 'surrender', 'refused', 'waitUp', 'keepUp', 'refuseBack', 'steadyReply', 'fireBeg', 'fireRefuse', 'throwAngry'],
   grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck', 'otTroopDown', 'otTroopDownAnswer', 'otTroopBurst', 'otPlatoonLeaderDown', EXEC_WITNESS],
-  hands: ['reloading', 'covering', 'rocketOut', 'set', 'dry', 'backUp', 'spareMag'],
+  hands: ['reloading', 'covering', 'rocketOut', 'tubeOut', 'smokeOut', 'cannonOut', 'runnerGo', 'doubleGo', 'patchGo', 'patchDone', 'tieOff', 'medicLost', 'wardUp', 'wardGone', 'set', 'dry', 'backUp', 'spareMag'],
   /** The call for a grenade leaving his hand: whoever really throws one says so, dazed or shaken too (outpost/weapons.ts). */
   throw: ['frag'],
   /** The flashbang's call: one-armed too (there is no one-handed variant of it). */
@@ -60,7 +60,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'otTroopNet', 'otBossNet', 'otStrikeNet', 'otMachineNet', 'otTankDropNet'],
   callout: [
     'contact', 'contactReport', 'lost', 'noise', 'behindUs', 'clearShot', 'fix', 'status', 'wounded', 'playerHit', 'vehSpotted', 'vehAir', 'vehArmor', 'groundAirCall',
-    'vehHijack', 'vehRoadkill', 'habit', 'hostage', 'shieldFlanked', 'shieldDown', 'copy', 'sayAgain', 'radioCheck', 'radioLost', 'radioGrab', 'squadWiped', 'ack', 'gunDown',
+    'vehHijack', 'vehRoadkill', 'habit', 'hostage', 'shieldFlanked', 'shieldDown', 'copy', 'sayAgain', 'radioCheck', 'radioLost', 'radioGrab', 'squadWiped', 'ack', 'gunDown', 'kindNear', 'kindNearReply', 'kindDown', 'kindNet', 'kindNetReply',
     'whereIsHe', 'hereHeIs', 'anyoneSee', 'negative', 'habitHint',
     'notice', 'gearSwitch', 'gearBack', 'radioNotice', 'radioNoticeReply', 'radioNoticeMore', 'gearCount', 'holdStill',
     'coopCount', 'coopCountReply', 'coopSame', 'callinSeen', 'callinRadio', 'callinRadioReply', 'prisonerSeen', 'momentSeen', 'stuckOnYou', 'stuckWhat',

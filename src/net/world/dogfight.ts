@@ -189,6 +189,9 @@ class GuestAiJet implements ExtraTarget, MissileTarget {
       this.position,
       this.name,
       team === 'ally' ? '#56f0ff' : kind === 'raptor' ? '#ff3864' : '#ff5a3a',
+      false,
+      false,
+      team === 'ally' ? 'jet' : undefined,
     ) ?? null;
   }
 

@@ -34,6 +34,8 @@ import { StandTuning, type Stand } from './stand';
 import { HUMAN_HEIGHT } from './rigInfo';
 import type { DynamicBalancer } from './balancer';
 import { HandSupport } from './handSupport';
+import { FallTuning, type Tumble } from './falls';
+import type { ThroesKind } from './throes';
 import { canSeizeRig, SeizeState, type KoPosture, type SeizeOptions } from './seize';
 export type { KoPosture, SeizeKind, KoPostureKind, SeizeOptions } from './seize';
 
@@ -177,6 +179,11 @@ declare module '../core/contracts' {
     twitch?: number;
     /** Neurological tonic-clonic seize/twitch curve for fatal non-decapitating/partial headshots, spine or shock kills. */
     seize?: SeizeOptions;
+    /**
+     * In between, a man killed on his feet or lying hurt: he goes over in a way of his own (`falls.ts`) and his body takes
+     * `kind`'s last seconds (`throes.ts`), or none (null). Nothing with `limp` or a `throw`.
+     */
+    dying?: { kind: ThroesKind | null; bone: number; point: THREE.Vector3 | null; dir: THREE.Vector3 };
     /** False runs this one body on hard limits, for comparison. Defaults to `MuscleTuning.enabled`. */
     muscles?: boolean;
     /** Every muscle gone on this frame: no tone arrives and nothing eases the fall. A lethal headshot. */
@@ -245,6 +252,9 @@ declare module '../core/contracts' {
      * In between, of a body on its way to the floor: the shape its owner says it is in, which has it turn over, give out and
      * rest as a man that hurt does, and how badly hurt it counts as and how many seconds the end of its get-up takes.
      */
+    /** In between: when this body loses its feet it goes over in a way of its own (`falls.ts`). Told once it is down or
+     * on its muscles; `agony` is how a man his wounds keep on the floor lies there (`throes.ts`). */
+    goOver?(char: CharacterInstance, agony: ThroesKind | null): void;
     feel?(char: CharacterInstance, condition: Condition, hurt: number, rise: number): void;
     /**
      * For an owner's own calls on the animator of a led body that read the root (`stumble`, `flinch`): the ragdoll has the
@@ -1011,6 +1021,8 @@ export class MuscleState {
   twitch = 0;
   /** It has come to rest once, so it may twitch. Twitching throws it about too, and that must not stop it. */
   private onFloor = false;
+  /** His last seconds are over (`throes.ts`): no tone draws him up. */
+  private finished = false;
   /** The last frame's step (`sampleCollapse`), for what eases over time where no step is passed. */
   private frameDt = 0;
   collapse: CollapseDrive | null = null;
@@ -1314,9 +1326,10 @@ export class MuscleState {
    * frame it pushes, it tops the trunk's roll up to `spin`, never down. Momentum, like `tip`, put on every part as the turn of a
    * rigid body rolling on the floor at `groundY`, so each part gets its share by its own mass and inertia, and the side it lies
    * on does not slide: turned about the trunk's own line, the floor stopped it dead in two frames. One kick a roll was not
-   * enough either: the arm on the floor stops it. Signed: the sign is which way.
+   * enough either: the arm on the floor stops it. Signed: the sign is which way. `legs`: how much of it legs that are drawn up
+   * take, which would swing over him.
    */
-  roll(spin: number, groundY: number): void {
+  roll(spin: number, groundY: number, legs = 1): void {
     const parts = this.rag.parts;
     const hips = parts[0]!;
     const chest = this.firstJoint();
@@ -1342,12 +1355,13 @@ export class MuscleState {
       body.linvel(part.v);
       _a.copy(part.com).applyQuaternion(part.q).add(part.p).sub(_b);
       _a.y = clamp(_a.y, 0, 0.45);
-      _d.crossVectors(_axis, _a).add(part.v);
+      const share = part.muscle!.role === 'leg' ? legs : 1;
+      _d.crossVectors(_axis, _a).multiplyScalar(share).add(part.v);
       body.setLinvel(_d, true);
       body.angvel(part.w);
-      _vec.x = part.w.x + _axis.x;
-      _vec.y = part.w.y + _axis.y;
-      _vec.z = part.w.z + _axis.z;
+      _vec.x = part.w.x + _axis.x * share;
+      _vec.y = part.w.y + _axis.y * share;
+      _vec.z = part.w.z + _axis.z * share;
       body.setAngvel(_vec, true);
     }
     this.rag.pushed = true;
@@ -1405,7 +1419,9 @@ export class MuscleState {
   step(dt: number): void {
     const { rag } = this;
     const parts = rag.parts;
-    const { tone, ligament } = this;
+    const { ligament } = this;
+    // A fall of his own, or his last seconds, not the curl every resting body has.
+    const tone = this.tone * (this.reflex?.throes || (this.reflex?.agony && this.reflex.phase === 'lying') || (this.reflex?.tumble && this.reflex.phase === 'fall') ? FallTuning.tone : 1);
     const drive = this.collapse;
     const seizing = this.seize !== null || this.reflex?.seize != null;
     for (let i = 0; i < parts.length; i++) {
@@ -1441,6 +1457,7 @@ export class MuscleState {
       }
     } else if (this.reflex) {
       if (this.reflex.lift.force > 0) this.lift(this.reflex.lift, dt);
+      if (this.reflex.tumble && this.reflex.phase === 'fall') this.guideFall(this.reflex, this.reflex.tumble, dt);
       this.reflex.guideHands(dt);
     }
   }
@@ -1535,6 +1552,60 @@ export class MuscleState {
     _vec.y = top * k;
     if (chest && _vec.y > 0) chest.body.applyImpulseAtPoint(_vec, _d, true);
     MuscleState.onLift?.((sum * k) / dt / (this.totalMass * WEIGHT * this.rag.gravity));
+  }
+
+  /**
+   * A man going over his own way (`falls.ts`): what his legs would still carry of him, on everything over them alike so that no
+   * joint feels it, never pulling him down; the turn of his trunk as one piece about his hips; and his travel. All of it soft,
+   * and gone by the time he is down. Pins with no reaction, as the hold on the hips is.
+   */
+  private guideFall(reflex: Reflex, t: Tumble, dt: number): void {
+    const w = t.weight * reflex.footing;
+    if (w <= 0 || t.done) return;
+    const s = FallTuning;
+    const { rag } = this;
+    const parts = rag.parts;
+    const hips = parts[0]!;
+    const chest = this.chest?.part ?? hips;
+    const scale = rag.throwScale;
+    const g = WEIGHT * rag.gravity;
+    hips.body.translation(hips.p);
+    hips.body.linvel(hips.v);
+    const want = reflex.groundY + t.hips * reflex.stood;
+    const up = clamp(s.hipRate * s.hipRate * (want - hips.p.y) - 2 * s.hipRate * (hips.v.y - t.sink * reflex.stood) + g, 0, s.liftMost * g) * w * dt;
+    const go = (1 - Math.exp(-s.goRate * dt)) * w;
+    const gx = (t.way.x * t.go * scale - (hips.v.x + chest.v.x) * 0.5) * go;
+    const gz = (t.way.z * t.go * scale - (hips.v.z + chest.v.z) * 0.5) * go;
+    // Critically damped toward where the trunk should be turned, at the speed the fall turns it.
+    const e = rotationBetween(hips.q, t.aim, _e);
+    t.behind = e.length();
+    _w.set(hips.w.x + chest.w.x, hips.w.y + chest.w.y, hips.w.z + chest.w.z).multiplyScalar(-0.5).add(t.spin).multiplyScalar(2 * s.turnRate).addScaledVector(e, s.turnRate * s.turnRate);
+    _w.clampLength(0, s.turnMost).multiplyScalar(w * dt);
+    _b.copy(hips.p);
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      const leg = part.muscle!.role === 'leg';
+      const role = part.muscle!.role;
+      const share = leg ? t.legs : 1;
+      // An arm comes along on its joint: turned with the trunk, what holds the trunk against its weight lifts it instead.
+      const turn = role === 'arm' ? s.armTurn : share;
+      const body = part.body;
+      body.translation(part.p);
+      body.linvel(part.v);
+      _a.copy(part.com).applyQuaternion(part.q).add(part.p).sub(_b);
+      _d.crossVectors(_w, _a).multiplyScalar(turn).add(part.v);
+      _d.x += gx * share;
+      _d.z += gz * share;
+      // Head over heels his legs are over him, and have nothing to stand on either.
+      if (!leg || t.legs >= 1) _d.y += up;
+      body.setLinvel(_d, true);
+      _vec.x = part.w.x + _w.x * turn;
+      _vec.y = part.w.y + _w.y * turn;
+      _vec.z = part.w.z + _w.z * turn;
+      body.setAngvel(_vec, true);
+      part.w.set(_vec.x, _vec.y, _vec.z);
+    }
+    rag.pushed = true;
   }
 
   private hinge(c: RagPart, p: RagPart, m: JointMuscle, q: THREE.Quaternion, rel: THREE.Vector3, ligament: number, tone: number, dt: number): void {
@@ -1681,7 +1752,8 @@ export class MuscleState {
     this.hold = Math.min(1, rag.age / t.limitRise);
     this.ligament = 1 - smoothstep(t.limitLetGoStart, t.limitLetGoEnd, rag.quiet);
     this.elastic = smoothstep(t.limitElasticLow, t.limitElasticHigh, rag.speed);
-    if (this.collapse || this.reflex?.dying === -1) return;
+    if (this.collapse || (this.reflex?.dying === -1 && !this.reflex.throes)) return;
+    if (this.reflex?.throes) return;
     if (!this.weightless || this.limp < t.toneHold) this.limp += dt;
     const fade = smoothstep(0, t.toneRise, this.limp) * (1 - smoothstep(t.toneHold, t.toneHold + t.toneFade, this.limp));
     this.tone = rag.slack ? 0 : fade;
@@ -1946,11 +2018,13 @@ export class MuscleState {
       if (!lost) return;
       this.fallOver(drive, lost);
     }
+    const spent = r.throes !== null;
     r.sample(dt);
+    if (spent) this.finished = true;
     if (r.dying !== 0) return;
     this.letGo();
-    // Already at full tone: it must not dip and rise again as the drive lets go.
-    this.limp = MuscleTuning.toneRise;
+    // Already at full tone: it must not dip and rise again as the drive lets go. After his last seconds there is none.
+    this.limp = this.finished ? MuscleTuning.toneHold + MuscleTuning.toneFade : MuscleTuning.toneRise;
   }
 
   /**
@@ -2286,6 +2360,7 @@ export class MuscleState {
    * lets twenty rounds a second make it dance without throwing it across the room.
    */
   jolt(bone: number, point: THREE.Vector3, dir: THREE.Vector3, strength: number, burst = false): void {
+    if (this.reflex?.throes && this.reflex.throes.time > 0) this.reflex.throes.hit(strength);
     const { rag, rng } = this;
     const t = MuscleTuning;
     const parts = rag.parts;
@@ -2517,7 +2592,8 @@ export class MuscleState {
       if (weak.side !== 0) drive.anim.buckleLeg?.(weak.side, give);
       else if (b && give > 0.02) drive.anim.buckleLeg?.(b.side, give);
     }
-    if (Gore4.balance && drive.stand && drive.anim.canPlantHand && (drive.stand.reeling || drive.handSupport)) {
+    // In between, his hands on the world are his legs' to see to (`brace.ts`).
+    if (Gore4.balance && drive.stand && !drive.legs && drive.anim.canPlantHand && (drive.stand.reeling || drive.handSupport)) {
       const stand = drive.stand;
       if (stand.reeling && (!drive.handSupport || (drive.handSupport.phase === 'done' && stand.since <= dt + 1e-6))) {
         drive.handSupport = new HandSupport();

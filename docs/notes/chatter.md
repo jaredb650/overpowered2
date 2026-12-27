@@ -86,7 +86,7 @@ The conversations:
 
 | Id | Trigger | Steps |
 |---|---|---|
-| rescueGo | `index.ts assignAid` (with the first escort `sendEscort` sent) | rescuer `rescue` (buddy: his name; medic: calm rows) → patient `rescueReply`, or `rescueBait` when the player is within `BAIT_WARN` 14 m of him → escort `escortGo` |
+| rescueGo | `index.ts assignAid` (with the first escort `sendEscort` sent) | rescuer `rescue` (buddy: his name; the Combat Medic, `medic.ts`: calm rows) → patient `rescueReply`, or `rescueBait` when the player is within `BAIT_WARN` 14 m of him → escort `escortGo` |
 | rescueDrag | `behaviours.ts aid`, the drag starts | `dragStart` → `dragYelp` |
 | rescueTreat | `beginTreatment` (70 %) | `treating` |
 | rescueUp | after `wounds.revive`, on his feet | `revived` → `thanks`; remembered in `saved` (uid → uid) for the match |
