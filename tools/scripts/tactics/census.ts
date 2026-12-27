@@ -1,0 +1,148 @@
+import { writeFileSync } from 'node:fs';
+import { runTacticsSim } from './runner';
+
+/**
+ * Counts what the human AI does in a run: drills, cover, rescues, retreats, orders and every line spoken
+ * (docs/proposals/soldier-ai-2.md). Started by tools/scripts/census.ts.
+ */
+export async function census(argv: string[]): Promise<void> {
+  const arg = (k: string, d: string) => { const i = argv.indexOf('--' + k); return i < 0 ? d : argv[i + 1]!; };
+  const map = arg('map', 'killhouse') as any, bot = arg('bot', 'strafe') as any, seed = Number(arg('seed', '1'));
+  const from = Number(arg('from', '1')), to = Number(arg('to', '10')), duration = Number(arg('duration', '900')), out = arg('out', '');
+  const cont = arg('cont', '1') === '1';
+  const inc = (o: Record<string, number>, k: string, n = 1) => { o[k] = (o[k] ?? 0) + n; };
+  const r: any = {
+    map, bot, seed, from, to, events: {}, drills: {}, drillStarts: {}, goalTime: {}, modeTime: {}, squadTime: 0,
+    manTime: 0, behaviour: {}, state: {}, posture: {}, cover: { inCover: 0, spotFar: 0, noSpotHold: 0, moving: 0 }, near: { n: 0, inCover: 0, openHold: 0, moving: 0 },
+    orders: { issued: 0, obeyed: 0 }, aid: { starts: 0, sameSquad: 0, medic: 0, revived: 0, dropped: 0, downs: 0, downedDied: 0, sameSquadCloser: 0 },
+    comms: {}, texts: {}, rows: {}, lines: [], squads: [], leaderDeaths: 0, leaderSwaps: 0, radioDeaths: 0, fielded: [], waves: [], stats: {}, exposedTogether: 0,
+    said: {}, contexts: {}, spotLow: 0, spotHigh: 0, buddyGap: { sum: 0, n: 0 }, squadSpread: { sum: 0, n: 0 }, kills: 0, plans: {},
+  };
+  let S: any, now = 0, f = 0;
+  const sq = new Map<number, any>();
+  const patient = new Map<any, any>();
+  const wasDown = new Set<any>();
+  const said: { kind: string; t: number; squad: string; uid: number; settled: boolean }[] = [];
+  const lastDrill = new Map<number, string | null>();
+  const behaviourSeen = new Map<number, string>();
+  (globalThis as any).__census = {
+    continuous: cont, lastRound: to,
+    attach(s: any) {
+      S = s;
+      const emit = s.ctx.events.emit.bind(s.ctx.events);
+      s.ctx.events.emit = (type: string, p: any) => {
+        inc(r.events, type);
+        if (type === 'comms:line') {
+          inc(r.comms, p.kind);
+          inc(r.texts, p.text);
+          const m = p.enemy ? s.soldierOf(p.enemy) : null;
+          const d = p.position && s.player ? Math.hypot(p.position.x - s.player.position.x, p.position.z - s.player.position.z) : -1;
+          r.lines.push({ t: +now.toFixed(1), w: s.waves.wave, k: p.kind, x: p.text, s: p.squad, u: p.enemy?.uid ?? -1, v: p.voice, row: p.row, d: +d.toFixed(0), sees: m?.sees ?? null, st: m?.state ?? null, n: m ? m.squad.fighters() : -1, dr: m?.squad.drill ?? null, r: p.radio ? 1 : 0 });
+        } else if (type === 'squad:drill') {
+          const k = (r.drills[p.drill] ??= { done: 0, failed: 0, seconds: 0 });
+          if (p.done) k.done++; else k.failed++;
+          k.seconds += p.seconds;
+        } else if (type === 'enemy:killed') {
+          r.kills++;
+          const m = s.soldierOf(p.enemy);
+          if (m?.downed) r.aid.downedDied++;
+          if (m?.wasLeader) r.leaderDeaths++;
+          if (m && m.squad.radioman === m) r.radioDeaths++;
+        } else if (type === 'wave:start') r.waves.push({ w: p.wave, t: +now.toFixed(1), n: p.total });
+        else if (type === 'wave:clear') { const w = r.waves[r.waves.length - 1]; if (w) w.clear = +now.toFixed(1); }
+        return emit(type, p);
+      };
+    },
+    tick(_dt: number, t: number) {
+      now = t; f++;
+      const o = S.outpost;
+      for (const q of o.squads) {
+        if (q.drill && q.drill !== lastDrill.get(q.id)) inc(r.drillStarts, q.drill);
+        lastDrill.set(q.id, q.drill);
+      }
+      for (const s of o.soldiers) {
+        // aid
+        if (s.patient && patient.get(s) !== s.patient) {
+          patient.set(s, s.patient); r.aid.starts++;
+          if (s.patient.squad === s.squad) r.aid.sameSquad++;
+          else if (o.soldiers.some((m: any) => m !== s && m.squad === s.patient.squad && m.fighting && !m.patient)) r.aid.sameSquadCloser++;
+          if (s.role === 'medic') r.aid.medic++;
+        } else if (!s.patient && patient.has(s)) {
+          const p = patient.get(s); patient.delete(s);
+          if (p.e?.alive && !p.downed) r.aid.revived++; else if (p.e?.alive && p.injuries.stabilised) inc(r.aid, 'stabilised'); else r.aid.dropped++;
+        }
+        if (s.downed && !wasDown.has(s)) { wasDown.add(s); r.aid.downs++; } else if (!s.downed) wasDown.delete(s);
+        const b = s.e.behaviour?.name ?? 'none';
+        if (behaviourSeen.get(s.e.uid) !== b) { behaviourSeen.set(s.e.uid, b); inc(r.stats, 'enter:' + b); }
+      }
+      if (f % 6) return;
+      for (const q of o.squads) {
+        let z = sq.get(q.id);
+        if (!z) sq.set(q.id, z = { id: q.id, w: S.waves.wave, t0: now, size: 0, grade: q.grade, directed: false, drills: [], survive: 0, goal: '', max: 0, end: 0, lead: 0 });
+        z.max = Math.max(z.max, q.members.length); z.end = now; z.directed ||= q.directed;
+        const n = q.fighters();
+        if (n > 0) { inc(r.goalTime, q.directed ? 'directed' : q.goal); inc(r.modeTime, q.directed ? 'directed' : (q.drill ?? 'thinking')); r.squadTime++; }
+        if (z.goal !== q.goal) { if (q.goal === 'survive') { z.survive++; z.surviveAt = n; } z.goal = q.goal; }
+        const dn = z.drills.length;
+        if (q.drill && (dn === 0 || z.drills[dn - 1][0] !== q.drill)) z.drills.push([q.drill, +(now - z.t0).toFixed(0), n]);
+        if (n >= 2) {
+          let cx = 0, cz = 0, k = 0; for (const m of q.members) if (m.fighting) { cx += m.e.position.x; cz += m.e.position.z; k++; }
+          cx /= k; cz /= k; let sp = 0; for (const m of q.members) if (m.fighting) sp += Math.hypot(m.e.position.x - cx, m.e.position.z - cz);
+          r.squadSpread.sum += sp / k; r.squadSpread.n++;
+        }
+      }
+      for (const s of o.soldiers) {
+        r.manTime++;
+        inc(r.behaviour, s.e.behaviour?.name ?? 'none'); inc(r.state, s.state); inc(r.posture, s.posture);
+        if (!s.fighting || s.squad.directed) continue;
+        const at = s.spot && Math.hypot(s.e.position.x - s.spot.position.x, s.e.position.z - s.spot.position.z) < 2.1;
+        const mv = s.task === 'move';
+        if (at && !mv) { r.cover.inCover++; } else if (mv) r.cover.moving++; else r.cover.noSpotHold++;
+        if (s.squad.inContact && s.e.dist < 40) { r.near.n++; if (at && !mv) { r.near.inCover++; inc(r.contexts, 'cover:' + s.stage); } else if (mv) r.near.moving++; else r.near.openHold++; }
+      }
+    },
+  };
+  // Why retreats, cut-offs and platoon orders end the way they do.
+  const x2: any = r.x2 = { retreats: [], cut: {}, flank: {}, orders: [], said: {}, cover: null, breach: {} };
+  const attach0 = (globalThis as any).__census.attach, tick0 = (globalThis as any).__census.tick;
+  const cen = (q: any) => { let x = 0, z = 0, n = 0; for (const m of q.members) if (m.fighting) { x += m.e.position.x; z += m.e.position.z; n++; } return n ? [x / n, z / n, n] : null; };
+  const lastOrder = new Map<string, any>();
+  const ANN: Record<string, string> = { pinning: 'baseOfFire', flanking: 'flank', cutoff: 'cutOff', rushing: 'rush', fallback: 'retreat', regroup: 'regroup', breach: 'breach', flushing: 'throw' };
+  (globalThis as any).__census.attach = (s: any) => {
+    attach0(s);
+    const inner = s.ctx.events.emit;
+    s.ctx.events.emit = (type: string, p: any) => {
+      if (type === 'overtime:order') { const l = lastOrder.get(p.squad); if (l) x2.orders.push([p.task, l.task, +(now - l.t).toFixed(1)]); lastOrder.set(p.squad, { task: p.task, t: now }); }
+      if (type === 'comms:line' && ANN[p.kind] && p.enemy) { const m = s.soldierOf(p.enemy); const k = (x2.said[p.kind] ??= { n: 0, alone: 0, firing: 0, unseen: 0 }); k.n++; if (m.squad.fighters() < 2) k.alone++; if (m.squad.members.some((q: any) => q.fighting && now - q.firedAt < 1.5)) k.firing++; if (now - m.squad.seenAt > 4) k.unseen++; }
+      return inner(type, p);
+    };
+  };
+  const hooked = new Set<any>();
+  (globalThis as any).__census.tick = (dt: number, t: number) => {
+    tick0(dt, t);
+    for (const q of S.outpost.squads) {
+      if (hooked.has(q)) continue; hooked.add(q);
+      const wrap = (name: string, f: (orig: any, a: any[]) => any) => { const orig = q[name].bind(q); q[name] = (...a: any[]) => f(orig, a); };
+      wrap('enterRetreat', (o, a) => { q.__w = 0; const c = cen(q); q.__r = c && { t: now, x: c[0], z: c[1], n: c[2], away: Math.hypot(c[0] - q.threat.x, c[1] - q.threat.z), strength: q.strength }; return o(...a); });
+      wrap('stepRetreat', (o, a) => { if (q.bounds === 0 && q.__r) { const c = cen(q)!; const from = q.members[0].e.position.clone(); from.x = c[0]; from.z = c[1]; const away = Math.hypot(c[0] - q.threat.x, c[1] - q.threat.z); const ok = S.outpost.routes.find(from, q.rally, q.axis, S.outpost.intel); const w = away > 30 ? 'already 30 m away' : !ok ? 'no route from the middle of the squad' : q.axis.length < 6 ? 'better ground picked under 6 m away' : 'really went'; if (!q.__w) { inc(x2.why ??= {}, w); q.__w = 1; } } const v = o(...a); if (v !== 0 && q.__r) { const c = cen(q); if (c) x2.retreats.push({ n: q.__r.n, str: q.__r.strength, secs: +(now - q.__r.t).toFixed(1), away: +q.__r.away.toFixed(1), end: +Math.hypot(c[0] - q.threat.x, c[1] - q.threat.z).toFixed(1), moved: +Math.hypot(c[0] - q.__r.x, c[1] - q.__r.z).toFixed(1), bounds: q.bounds }); q.__r = null; } return v; });
+      wrap('stepCutOff', (o, a) => { const st = q.stage, contact = q.inContact, late = now >= q.stepUntil; const v = o(...a); if (v !== 0) inc(x2.cut, v === 1 ? 'done' : st === 0 ? 'nobody could go' : !contact ? 'lost sight' : late ? 'too late' : 'turned or arrived without him'); return v; });
+      wrap('stepFlank', (o, a) => { const st = q.stage; const v = o(...a); if (v !== 0) inc(x2.flank, v === 1 ? 'done' : st === 0 ? 'nobody could go' : 'did not get round'); return v; });
+      wrap('stepBreach', (o, a) => { const st = q.stage; const v = o(...a); if (v !== 0) inc(x2.breach, (v === 1 ? 'done at stage ' : 'failed at stage ') + st); return v; });
+    }
+  };
+  const t0 = Date.now();
+  const res = await runTacticsSim({ map, round: from, bot, seed, duration });
+  const o = S.outpost;
+  r.orders = { issued: o.commander.orders.issued, obeyed: o.commander.orders.obeyed };
+  r.fielded = [...o.commander.fielded];
+  r.selves = o.selves; r.squads = [...sq.values()]; r.elapsed = +now.toFixed(0); r.lastWave = S.waves.wave; r.wall = Date.now() - t0;
+  r.metrics = res.metrics;
+  r.coverSpots = o.cover.spots.length;
+  { let low = 0, tall = 0, over = 0, thin = 0; const bits = (m: number) => { let n = 0; for (; m; m &= m - 1) n++; return n; };
+    for (const c of o.cover.spots) { const l = bits(c.low), t = bits(c.low & ~c.tall); if (t > 0) low++; else tall++; over += t / l; thin += bits(c.thin) / l; }
+    x2.cover = { spots: o.cover.spots.length, someLow: low, allTall: tall, lowShare: over / o.cover.spots.length, thinShare: thin / o.cover.spots.length }; }
+  const spot0 = o.cover.spots[0]; r.spotKeys = spot0 ? Object.keys(spot0) : [];
+  if (out) writeFileSync(out, JSON.stringify(r));
+  const { lines, texts, squads, metrics, ...brief } = r;
+  console.log(JSON.stringify(brief));
+}
