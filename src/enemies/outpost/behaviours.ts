@@ -260,10 +260,14 @@ function peek(e: Enemy, w: AiWorld, s: Soldier): void {
   }
   // Round the end of a tall wall: at its edge, on his feet or on a knee, not a step out into the open. Two on one corner take a
   // height each.
-  if (s.fireSide !== 0 && s.role !== 'shield' && !s.elite && o.cover.tallFrom(spot, s.aim) && o.cover.corner(spot, s.aim, s.fireSide, _wait, _edge)) {
+  const mate = s.corner2;
+  const shares = !!mate?.fighting && mate.corner2 === s;
+  // The one behind goes by what the one in front looks at: a foot either way must not send him round the corner past his friend.
+  if (shares && s.cornerBack && mate.wallSide !== 0) s.fireSide = mate.wallSide;
+  if (s.fireSide !== 0 && s.role !== 'shield' && !s.elite && (o.cover.tallFrom(spot, s.aim) || shares)
+      && (o.cover.corner(spot, s.aim, s.fireSide, _wait, _edge) || (shares && o.cover.corner(spot, mate.aim, s.fireSide, _wait, _edge)))) {
     s.wallSide = s.fireSide < 0 ? -1 : 1;
-    const mate = s.corner2;
-    const two = !!mate?.fighting && mate.corner2 === s && mate.wallSide === s.wallSide;
+    const two = shares && mate.wallSide === s.wallSide;
     s.wallLow = two ? !s.cornerBack : !s.def.base && chance(0.34);
     if (two && !s.blind) {
       overHim(s, _wait, _edge, true);
@@ -451,6 +455,7 @@ const hold: Behaviour = {
       if (now >= s.gestureUntil || (s.hasOrder && now >= s.orderAt) || e.pressure > 0.45 || now - s.hitAt < 0.5) {
         s.gesture = null;
         if (s.stage === 'hide' && s.spot) pose(e, hiding(s));
+        else if (s.spot && s.task === 'hold') lookOut(e, s);
         else pose(e, 'ready');
       } else if (now >= s.gestureAt) {
         if (e.attack) finishAttack(e, w, true);

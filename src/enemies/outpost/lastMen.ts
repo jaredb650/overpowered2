@@ -13,6 +13,9 @@
  *   radio     he calls in. There is nobody left, he says what he wants said, and shoots himself. Nobody has to go and look for him
  *   run       now and then he still just runs
  *
+ * A stand that nobody comes to turns into one last rush, all of them at once. A man the Commander posted somewhere is let off his post
+ * when he is one of the last: until then he would sit at it with the whole wave dead, waiting for you to find him.
+ *
  * Only whole men: one who is down, burnt, crawling or bleeding out is left to it, as before. Elites have their own way out
  * (elite/index.ts `watchAlone`), and a wave with anything else still in it (a boss, a machine, an Elite) is not at its end. Host only.
  */
@@ -24,6 +27,7 @@ import type { Enemy } from '../Enemy';
 import type { Outpost } from './index';
 import { pose, soldierOf, type Soldier } from './soldier';
 import type { OutpostSquad } from './squad';
+import { soldierAttacks } from './weapons';
 
 export type GroupEnd = 'stand' | 'giveUp' | 'scatter';
 export type LoneEnd = 'charge' | 'radio' | 'fightOn' | 'run';
@@ -38,9 +42,14 @@ const ENOUGH = 5;
 export const LAST_FEW = 3;
 /** Seconds they hold their ground before they come looking. */
 const HOLD = [15, 22] as const;
+/** Seconds after they have come out to look for you before they simply run at you, and before a posted man counts as one of the last. */
+const RUSH_AFTER = 13;
+const OFF_POST = 11;
 /** Seconds after the last friend falls before he does anything about it. */
 const BEAT = [1.2, 2.4] as const;
 const CHARGE_SPEED = 6.1;
+/** A brute with his gun: slower, but nobody walks away from him for two minutes. */
+const HEAVY_CHARGE = 3.9;
 /** He stops this far off, and a man with a shotgun does not. */
 const CHARGE_STOP = 3.4;
 const SHOUT_EVERY = [3.4, 5.2] as const;
@@ -70,6 +79,9 @@ export class LastMen {
   private loneAt = 0;
   private lookAt = 0;
   private shoutAt = 0;
+  /** When there were first this few. */
+  private fewAt = 0;
+  private rushAt = 0;
   random: () => number = Math.random;
 
   constructor(private readonly o: Outpost) {}
@@ -78,7 +90,7 @@ export class LastMen {
     this.wave = -1;
     this.most = 0;
     this.group = this.lone = null;
-    this.loneAt = this.lookAt = this.shoutAt = 0;
+    this.loneAt = this.lookAt = this.shoutAt = this.fewAt = this.rushAt = 0;
     for (const k of Object.keys(this.stats) as (keyof typeof this.stats)[]) this.stats[k] = 0;
   }
 
@@ -96,18 +108,26 @@ export class LastMen {
       this.wave = waves.wave;
       this.most = 0;
       this.group = this.lone = null;
-      this.loneAt = 0;
+      this.loneAt = this.fewAt = this.rushAt = 0;
     }
     if (now < this.lookAt) return;
     this.lookAt = now + 0.3;
     if (o.isStealthMode || waves.phase === 'intermission') return;
     this.most = Math.max(this.most, o.hostile);
-    if (waves.phase !== 'clearing' || this.most < ENOUGH || o.hostile > LAST_FEW || o.hostile <= 0) return;
+    if (waves.phase !== 'clearing' || this.most < ENOUGH || o.hostile > LAST_FEW || o.hostile <= 0) {
+      this.fewAt = 0;
+      return;
+    }
+    this.fewAt ||= now;
     const men: Soldier[] = [];
     let others = 0;
     for (const s of o.soldiers) {
       if (s.elite && s.e.alive && !s.surrendered) return;
-      if (s.squad.directed) return;
+      if (s.squad.directed) {
+        // At a post of the Commander's. It ends with the wave: he is one of the last men now, like the rest of them.
+        if (now - this.fewAt < OFF_POST || s.elite || !this.whole(s) || !s.fighting) return;
+        this.offPost(s);
+      }
       if (this.whole(s)) men.push(s);
       else if (s.e.alive && !s.surrendered && !s.e.nonHostile) others++;
     }
@@ -115,6 +135,7 @@ export class LastMen {
     if (men.length + others < o.hostile) return;
     if (men.length >= 2) {
       if (!this.group) this.decide(men, now);
+      else if (this.group === 'stand') this.lastRush(men, now);
       this.loneAt = 0;
       return;
     }
@@ -171,6 +192,45 @@ export class LastMen {
     o.comms.say('lastGroup', lead, null, { force: true });
   }
 
+  /** They stood, nobody came, they went to look, and it is still not over. */
+  private lastRush(men: Soldier[], now: number): void {
+    if (men.some(s => s.charging)) return;
+    if (this.rushAt === 0 || men[0]!.squad.standing !== true) {
+      this.rushAt = now + HOLD[1] + RUSH_AFTER;
+      return;
+    }
+    // In sight of you and near enough to matter: it is a fight already.
+    if (now < this.rushAt || men.some(s => s.e.hasLos && s.e.dist < 16 && now - s.firedAt < 3)) return;
+    for (const s of men) this.chargeNow(s, now);
+    this.shoutAt = now + rand(SHOUT_EVERY[0], SHOUT_EVERY[1]);
+    this.o.comms.say('lastCharge', men[0]!, null, { force: true });
+  }
+
+  private offPost(s: Soldier): void {
+    const { o } = this;
+    o.commander?.units.drop(s);
+    s.squad.directed = false;
+    s.silent = false;
+    s.e.thinkAt = 0;
+    s.e.behaviourUntil = 0;
+    s.e.attacks = soldierAttacks(s.e.id);
+  }
+
+  private chargeNow(s: Soldier, now: number): void {
+    this.resolve(s, now);
+    if (s.scramble || s.weapon === 'none') {
+      s.scramble = null;
+      this.o.reclaimWeapon(s);
+    }
+    s.cancelOrder();
+    s.leaveCover();
+    s.task = 'hold';
+    s.silent = false;
+    s.charging = true;
+    s.e.thinkAt = 0;
+    s.e.behaviourUntil = 0;
+  }
+
   /** Nothing left to be afraid for. He does not break again, and does not kneel. */
   private resolve(s: Soldier, now: number): void {
     this.o.nerve.comeBack(s, now);
@@ -206,18 +266,7 @@ export class LastMen {
     }
     if (what === 'charge') {
       this.stats.charges++;
-      this.resolve(s, now);
-      if (s.scramble || s.weapon === 'none') {
-        s.scramble = null;
-        o.reclaimWeapon(s);
-      }
-      s.cancelOrder();
-      s.leaveCover();
-      s.task = 'hold';
-      s.silent = false;
-      s.charging = true;
-      s.e.thinkAt = 0;
-      s.e.behaviourUntil = 0;
+      this.chargeNow(s, now);
       this.shoutAt = now + rand(SHOUT_EVERY[0], SHOUT_EVERY[1]);
       o.comms.say('lastCharge', s, null, { force: true });
       return;
@@ -249,6 +298,19 @@ export class LastMen {
     o.selfMissed = 0;
   }
 
+  /** Floor a few metres off from which he could see you. */
+  private view(e: Enemy, w: AiWorld, out: THREE.Vector3): boolean {
+    const p = w.player.position;
+    const start = Math.atan2(e.position.x - p.x, e.position.z - p.z);
+    for (const r of [5, 8, 12]) for (let i = 0; i < 9; i++) {
+      const a = start + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.7;
+      out.set(p.x + Math.sin(a) * r, e.position.y, p.z + Math.cos(a) * r);
+      if (!w.ctx.world.nav.nearest(out, 1.2, out)) continue;
+      if (w.director.clearLine(_eye.copy(out).setY(out.y + 1.6), w.player.chest)) return true;
+    }
+    return false;
+  }
+
   // -------------------------------------------------------------------------------------------
   // The charge
   // -------------------------------------------------------------------------------------------
@@ -268,12 +330,20 @@ export class LastMen {
     if (seen) s.aim.copy(w.player.chest);
     s.exposed = true;
     s.alertUntil = now + 2;
-    e.pace = (s.def.base ? 2.6 : CHARGE_SPEED) / e.def.speed;
+    e.pace = (s.def.base ? HEAVY_CHARGE : CHARGE_SPEED) / e.def.speed;
     if (seen && e.dist < close) {
       e.mode = 'hold';
       return;
     }
     e.mode = 'point';
+    if (seen) s.caughtSince = -1;
+    // Right under you, or against whatever you are on, with nothing to shoot at: back off to where you can be seen from.
+    if (!seen && e.dist < BENEATH && s.caughtSince < 0) s.caughtSince = now;
+    if (!seen && s.caughtSince >= 0 && now - s.caughtSince > 1.1 && now >= s.rushAt) {
+      s.rushAt = now + 2.6;
+      if (this.view(e, w, _at) && o.routeTo(s, _at)) return void walk(e, s, w);
+    }
+    if (!seen && s.caughtSince >= 0 && !s.route.done) return void walk(e, s, w);
     // A new way only when he has moved off the end of this one, or it is walked: one begun again twice a second never gets past its first step.
     if (s.route.done || (now >= s.rushAt && s.dest.distanceToSquared(w.player.position) > 9)) {
       s.rushAt = now + 0.8;
@@ -286,6 +356,9 @@ export class LastMen {
     walk(e, s, w);
   }
 }
+
+const BENEATH = 5.5;
+const _eye = new THREE.Vector3();
 
 export function lastBehaviours(walk: (e: Enemy, s: Soldier, w: AiWorld) => boolean): Behaviour[] {
   return [

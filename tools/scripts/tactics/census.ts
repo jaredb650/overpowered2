@@ -151,6 +151,14 @@ export async function census(argv: string[]): Promise<void> {
   const tails: { w: number; s: number }[] = [];
   const dreadSum = { n: 0, sum: 0, freshShaken: 0, fresh: 0, dealt: 0 };
   let tailAt = -1, tailWave = -1;
+  const late = new Set<string>();
+  const hitOf = (s: any): string => {
+    const V = s.e.position.constructor, w = S.ctx.world, out: string[] = [];
+    const d = new V(s.e.moveTarget.x - s.e.position.x, 0, s.e.moveTarget.z - s.e.position.z).normalize();
+    for (const side of [-0.3, 0, 0.3]) for (const h of [0.15, 0.5, 1, 1.6]) { const f = new V(s.e.position.x - d.z * side, s.e.position.y + h, s.e.position.z + d.x * side); const r = S.ctx.physics.raycast(f, d, 3, 1); if (r) out.push(`${side}/${h}:${r.distance.toFixed(2)}${r.collider ? (w.objects.doors?.owns(r.collider) ? 'DOOR' : w.objects.tables && w.objects.tables.list.some((t: any) => t.position.distanceTo(r.point) < 1.4) ? 'TABLE' : 'x') : ''}`); }
+    const near = w.objects.doors?.doors.filter((k: any) => Math.hypot(k.center.x - s.e.position.x, k.center.z - s.e.position.z) < 4).map((k: any) => `${k.id}:${k.make}:t${k.target}:${k.leaves.map((l: any) => l.count + '@' + l.angle.toFixed(2)).join('/')}:c${k.center.x.toFixed(1)},${k.center.z.toFixed(1)}`);
+    return out.join(' ') + ' doors ' + near?.join(' ');
+  };
   const born = new Map<any, number>();
   const minutes: any[] = [];
   let minuteAt = 60;
@@ -160,6 +168,11 @@ export async function census(argv: string[]): Promise<void> {
     const { waves, outpost: o } = S;
     if (waves.wave !== tailWave) { tailWave = waves.wave; tailAt = -1; }
     if (waves.phase === 'clearing' && o.hostile <= 3 && o.hostile > 0 && tailAt < 0) tailAt = now;
+    // Who is still about when a wave will not end: once at 60, 100, 160 and 240 seconds.
+    if (tailAt >= 0 && waves.phase === 'clearing') for (const at of [60, 100, 160, 240]) if (now - tailAt >= at && !late.has(`${tailWave}:${at}`)) {
+      late.add(`${tailWave}:${at}`);
+      (r.late ??= []).push({ w: tailWave, at, hostile: o.hostile, group: o.lastMen?.group, lone: o.lastMen?.lone, men: o.soldiers.filter((s: any) => s.e.alive && !s.surrendered).map((s: any) => `${s.e.id} ${s.e.behaviour?.name} ${s.state} ${s.fate} ${s.task} ${s.squad.drill}/${s.squad.directed ? 'posted' : ''} d${s.e.dist.toFixed(0)} y${(s.e.position.y - S.player.position.y).toFixed(1)} los${+s.e.hasLos} last${+s.lastMan} down${+s.downed} cor:${s.corner} known${(now - s.squad.knownAt).toFixed(0)} at${s.e.position.x.toFixed(1)},${s.e.position.y.toFixed(1)},${s.e.position.z.toFixed(1)} v${Math.hypot(s.e.velocity.x, s.e.velocity.z).toFixed(1)} ${s.e.mode} pin${+s.e.pinned} rt${s.route.next}/${s.route.count}${s.route.done ? "done" : ""} to${s.dest.x.toFixed(1)},${s.dest.z.toFixed(1)} mt${s.e.moveTarget.x.toFixed(1)},${s.e.moveTarget.z.toFixed(1)} me${S.player.position.x.toFixed(1)},${S.player.position.y.toFixed(1)},${S.player.position.z.toFixed(1)} arms${s.e.maim.arms} legs${s.e.maim.legs} mag${s.mag} hp${s.e.health.toFixed(0)} stag${s.e.stagger.toFixed(1)} pace${s.e.pace.toFixed(1)} ${hitOf(s)}`) });
+    }
     if (waves.phase === 'intermission' && tailAt >= 0) { tails.push({ w: tailWave, s: +(now - tailAt).toFixed(1) }); tailAt = -1; }
     if (now >= minuteAt) {
       minuteAt += 60;
@@ -186,7 +199,7 @@ export async function census(argv: string[]): Promise<void> {
   r.metrics = res.metrics;
   r.coverSpots = o.cover.spots.length;
   // Soldier AI 2 (absent on an older build): what men did for each other, how waves ended, what a man did on his own account.
-  r.ai2 = { nerve: o.nerve && { ...o.nerve.stats }, last: o.lastMen && { ...o.lastMen.stats }, moments: o.moments && { ...o.moments.stats }, company: o.company && { ...o.company.stats }, scenes: o.scenes && { ...o.scenes.stats }, frags: (o as unknown as { grenadeResponse?: { stats?: object } }).grenadeResponse?.stats };
+  r.ai2 = { nerve: o.nerve && { ...o.nerve.stats }, last: o.lastMen && { ...o.lastMen.stats }, moments: o.moments && { ...o.moments.stats }, company: o.company && { ...o.company.stats }, scenes: o.scenes && { ...o.scenes.stats }, vaults: o.vaults && { ...o.vaults.stats }, frags: (o as unknown as { grenadeResponse?: { stats?: object } }).grenadeResponse?.stats };
   // Who was left standing about, and at what, every minute: a fight that has stopped shows here first.
   r.minutes = minutes;
   r.tails = tails;

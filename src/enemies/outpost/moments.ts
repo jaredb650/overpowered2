@@ -530,6 +530,7 @@ export class Moments {
       if (now - job.began > 7 || e.pressure > s.rankDef.pinnedAt * 1.2 || (now - s.hitAt < 0.1 && chance(0.4))) return this.drop(s);
       e.mode = 'point';
       e.face = 'move';
+      e.pace = (flat(e.position, job.at) < 2 ? 2.8 : 6) / e.def.speed;
       if (walk(e, s, o.w) || flat(e.position, job.at) < 0.4) {
         if (flat(e.position, job.at) > 1) return this.drop(s);
         this.reach(e, s, job, now);
@@ -586,7 +587,6 @@ export class Moments {
 
   private reach(e: Enemy, s: Soldier, job: Errand, now: number): void {
     s.route.clear();
-    e.velocity.set(0, 0, 0);
     job.stage = 'do';
     job.since = now;
     pose(e, job.kind === 'table' ? 'flipTable' : job.kind === 'mourn' ? 'kneelBy' : 'pickUp');

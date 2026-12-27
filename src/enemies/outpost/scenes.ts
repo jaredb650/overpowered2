@@ -121,7 +121,22 @@ export class Scenes {
       const on = s.fighting && m.fighting && m.corner2 === s && s.squad === m.squad && s.spot && m.spot && !s.hasOrder && !m.hasOrder && s.state !== 'panicked' && m.state !== 'panicked'
         && (s.task === 'move' || m.task === 'move' || flat(s.e.position, m.e.position) < 3.2);
       if (!on) this.part(s);
+      else if (s.cornerBack && s.task === 'hold' && m.task === 'hold' && m.wallSide !== 0) this.settle(s, m);
     }
+  }
+
+  /** Whoever stands nearer the edge is the one in front: pushed past each other on the way in, they would otherwise walk through one another. */
+  private settle(back: Soldier, front: Soldier): void {
+    if (!this.o.cover.corner(front.spot!, front.aim, front.wallSide, _wait, _edge)) return;
+    if (flat(back.e.position, _edge) + 0.2 > flat(front.e.position, _edge)) return;
+    back.cornerBack = false;
+    front.cornerBack = true;
+    // The place itself goes with the man in front.
+    const { spot } = back;
+    back.spot = front.spot;
+    front.spot = spot;
+    if (back.spot) back.spot.claimedBy = back.e.uid;
+    if (front.spot) front.spot.claimedBy = front.e.uid;
   }
 
   /** They are not a pair any more. The one who came keeps nothing of the first man's place. */

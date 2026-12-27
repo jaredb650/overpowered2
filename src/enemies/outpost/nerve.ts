@@ -50,6 +50,8 @@ export const NERVE = {
   /** Seconds a man has to get there before he drops it, and where he stands to do it. */
   walk: 5.5,
   stand: 0.86,
+  /** Metres short of him at which he stops running. */
+  slowFrom: 2.3,
   /** Metres a man is hauled to get him behind something. */
   haul: 12,
   haulSpeed: 2.1,
@@ -346,7 +348,8 @@ export class Nerve {
       if (now - j.began > NERVE.walk) return void this.end(j, false);
       e.mode = 'point';
       e.face = 'move';
-      e.pace = 6 / e.def.speed;
+      // The last couple of metres at a walk: a man who stops dead from a run leaves a leg behind him.
+      e.pace = (d < NERVE.slowFrom && j.what !== 'runner' ? 2.6 : 6) / e.def.speed;
       if (j.what === 'runner' && d < 3.2) {
         e.moveTarget.copy(b.position);
         return;
@@ -425,7 +428,6 @@ export class Nerve {
   private hands(j: Job, now: number): void {
     const { by, to } = j;
     by.route.clear();
-    by.e.velocity.set(0, 0, 0);
     to.e.velocity.set(0, 0, 0);
     to.route.clear();
     const low = j.what === 'knees' || (j.what === 'curled' && (to.posture === 'cower' || to.posture === 'cowerHuddle' || to.posture === 'cowerPlead'));

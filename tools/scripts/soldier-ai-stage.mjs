@@ -17,6 +17,8 @@ function set({ scene, at, dist, side }) {
   const { ctx } = window.__op2, o = ctx.enemies.outpost, p = ctx.player, V = p.position.constructor, nav = ctx.world.nav;
   p.modifiers.invulnerable = true;
   ctx.waves.update = () => {};
+  // Late enough that they know every trick there is before Overtime.
+  Object.defineProperty(o.waves, 'wave', { configurable: true, get: () => 9, set: () => {} });
   for (const e of [...ctx.enemies.alive]) ctx.enemies.withdraw?.(e);
   document.querySelectorAll('.lab-hint, .lab-aim').forEach(e => e.remove());
   const look = (x, z) => Math.atan2(p.position.x - x, p.position.z - z);
@@ -222,6 +224,40 @@ export default async function stage(page) {
   out.ready = await until('!!window.__st.ready()', 900);
   await page.evaluate(() => window.__camera());
   await steady.frames(page, 1);
+  if (process.env.PROBE) {
+    out.probe = [];
+    for (let i = 0; i < 16; i++) {
+      out.probe.push(await page.evaluate(() => {
+        const { ctx } = window.__op2, o = ctx.enemies.outpost, [A, B] = window.__men, V = ctx.player.position.constructor, a = new V(), b = new V(), sp = A.spot, res = [];
+        if (!sp) return 'none';
+        const at = new V(8.5, 1.4, -16.5);
+        res.push(ctx.time.elapsed.toFixed(2), 'corner', +o.cover.corner(sp, at, 1, a, b), 'A', A.e.position.toArray().map(v => v.toFixed(2)).join(), 'B', B.e.position.toArray().map(v => v.toFixed(2)).join());
+        for (const h of [0.35, 0.9, 1.3]) for (const [n, x, z] of [['w', -5.44, -22.04], ['f', -5.47, -21.66]]) {
+          const f = new V(-5.5, h, -22.5), t = new V(x, h, z), d = t.clone().sub(f), L = d.length(); d.normalize();
+          const r = ctx.physics.raycast(f, d, L, 1 | (1 << 10) | (1 << 11) | (1 << 12)); if (r) res.push(`${n}${h}:${r.distance.toFixed(2)}:g${(r.collider?.collisionGroups?.() >>> 16).toString(2)}:${r.collider?.parent?.()?.bodyType?.()}:${r.surface}`);
+        }
+        const r = ctx.physics.raycast(new V(-5.44, 0.9, -22.04), new V(0, 0, -1), 0.34, 1 | (1 << 10) | (1 << 11) | (1 << 12)); if (r) res.push('back:' + r.distance.toFixed(2));
+        const r2 = ctx.physics.raycast(new V(-5.5, 1.35, -22.5), at.clone().sub(new V(-5.5, 1.4, -22.5)).normalize(), 1.6, 1 | (1 << 10) | (1 << 11) | (1 << 12)); res.push('wall:' + r2?.distance.toFixed(2));
+        return res.join(' ');
+      }));
+      await steady.frames(page, 8);
+    }
+  }
+  if (process.env.TRACE) {
+    out.trace = [];
+    for (let i = 0; i < Number(process.env.TRACE) * 5; i++) {
+      out.trace.push(await page.evaluate(() => window.__op2.ctx.time.elapsed.toFixed(2) + ' ' + window.__men.map(s => `${s.posture}/${s.stage}/f${s.fireSide}/w${s.wallSide}/shoot${+s.canShoot}/np${(s.nextPeekAt - window.__op2.ctx.time.elapsed).toFixed(1)}/c${+!!s.corner2}${+s.cornerBack}/${s.state}/p${s.e.pressure.toFixed(1)}/r${+(s.reloadUntil > 0)}/v${Math.hypot(s.e.velocity.x, s.e.velocity.z).toFixed(1)}`).join(' | ')));
+      await steady.frames(page, 12);
+    }
+  }
+  if (process.env.CORNER) out.corner = await page.evaluate(() => {
+    const { ctx } = window.__op2, o = ctx.enemies.outpost, m = window.__men[Number(window.__who ?? 1)], V = ctx.player.position.constructor, a = new V(), b = new V(), sp = m.spot, res = [];
+    const t = (at, n) => res.push(`${n} tall${+o.cover.tallFrom(sp, at)} corner${+o.cover.corner(sp, at, 1, a, b)} wait${a.toArray().map(v => v.toFixed(2))} fire${b.toArray().map(v => v.toFixed(2))} spot${sp.position.toArray().map(v => v.toFixed(2))} lean${sp.leanRight?.toArray().map(v => v.toFixed(2))} at${at.toArray().map(v => v.toFixed(2))}`);
+    t(m.aim, 'aim'); t(m.squad.threat, 'threat'); t(ctx.enemies.outpost.w.player.chest, 'chest');
+    const LEAN = 1.2, p = sp.position, lx = (sp.leanRight.x - p.x) / LEAN, lz = (sp.leanRight.z - p.z) / LEAN;
+    for (const off of [0.25, 0.45, 0.65, 0.85, 1.05, 1.2]) res.push(`${off}: threat ${o.cover.clear(p.x + lx * off, p.y + 1.35, p.z + lz * off, m.squad.threat)} chest ${o.cover.clear(p.x + lx * off, p.y + 1.35, p.z + lz * off, o.w.player.chest)}`);
+    return [...(globalThis.__pk ?? []), ...res];
+  });
   out.men = await page.evaluate(() => window.__men.map(s => `${s.e.id} ${s.posture} ${s.task} ${s.state} ${s.fate}`));
   return out;
 }

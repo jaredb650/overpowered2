@@ -23,7 +23,7 @@
  * What a hit does to one of them is ../wounds, which this owns and calls ahead of every man's frame.
  */
 import * as THREE from 'three';
-import { reachableStep } from '../movement';
+import { reachableStep, wedged } from '../movement';
 import { HumanoidBone as B } from '../../characters/rig';
 import { CG, type DamageInfo, type PlayerSystem, type RayHit } from '../../core/contracts';
 import type { DamageResult, EnemyId, EnemyInstance, KillEvent, WeaponId } from '../../core/gameplay';
@@ -1250,6 +1250,15 @@ export class Outpost {
         const a = (i / 8) * TAU;
         _b.set(e.position.x + Math.sin(a) * 0.9, e.position.y, e.position.z + Math.cos(a) * 0.9);
         found = this.w.ctx.world.nav.nearest(_b, 0.8, _a) && reachableStep(e, this.w, _a);
+      }
+      // Inside something (a table thrown over on him, a desk that slid): no step out of it is ever clear, because the first inch is not.
+      // Out to the nearest place where he fits, as long as there is no wall between.
+      if (!found && wedged(e, this.w)) {
+        for (const r of [0.6, 1, 1.5, 2.1]) for (let i = 0; i < 10 && !found; i++) {
+          const a = (i / 10) * TAU;
+          _b.set(e.position.x + Math.sin(a) * r, e.position.y, e.position.z + Math.cos(a) * r);
+          found = this.w.ctx.world.nav.nearest(_b, 0.6, _a) && Math.abs(_a.y - e.position.y) < 0.6 && !wedged(e, this.w, _a) && this.w.director.clearLine(e.center, _b.set(_a.x, e.center.y, _a.z));
+        }
       }
       if (!found) return;
     }

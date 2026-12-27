@@ -237,8 +237,11 @@ export const CG = {
   /**
    * Nothing is made of it either. Signs, lamps and what stands on a desk stop rounds and sight lines only (world/furniture.ts): bodies
    * pass them, and so does a query that carries this, for cover that shelters a man.
+   *
+   * Not 1 << 10 to 1 << 13: gore has those for itself (rag.ts `LIVING_LEG` and `LIVING_UPPER`, restProps.ts). While this was 1 << 10 a
+   * man's own legs and his friends' counted as a wall to every question about cover asked near the player.
    */
-  Sturdy: 1 << 10,
+  Sturdy: 1 << 14,
 } as const;
 
 /** Lifecycle shared by all systems. `update` is called by Game once per frame. */
