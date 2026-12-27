@@ -1232,7 +1232,17 @@ export class Outpost {
    * the flow field. Soldiers do not use it, so this does the same job: back to the nearest floor.
    */
   private unstick(e: Enemy): void {
-    if (!this.w.ctx.world.nav.nearest(e.position, 3, _a) || !reachableStep(e, this.w, _a)) return;
+    if (!this.w.ctx.world.nav.nearest(e.position, 3, _a)) return;
+    // The nearest floor may be round a corner of whatever he is wedged against: any floor a clear step away will do.
+    if (!reachableStep(e, this.w, _a)) {
+      let found = false;
+      for (let i = 0; i < 8 && !found; i++) {
+        const a = (i / 8) * TAU;
+        _b.set(e.position.x + Math.sin(a) * 0.9, e.position.y, e.position.z + Math.cos(a) * 0.9);
+        found = this.w.ctx.world.nav.nearest(_b, 0.8, _a) && reachableStep(e, this.w, _a);
+      }
+      if (!found) return;
+    }
     e.position.copy(_a);
     e.groundY = _a.y;
     e.groundSampleAt.set(_a.x, _a.z);

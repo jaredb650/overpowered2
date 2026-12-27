@@ -23,6 +23,7 @@ const SPOT_SPACING = 1.7;
 const LEAN = 1.2;
 /** How close a man stands to the wall he is behind, middle to face, and the steps he tries along it for its end. */
 const WALL_GAP = 0.44;
+const STEP_HEIGHTS = [0.3, CROUCH_Y] as const;
 const EDGE_STEPS = [0.25, 0.45, 0.65, 0.85, 1.05, 1.2] as const;
 /** Clearance is hops from the nearest edge: 0 is hard against something, 1 is a step off it. */
 const MAX_CLEARANCE = 1;
@@ -454,7 +455,15 @@ export class CoverMap {
     const back = Math.max(0, edge - 0.5), out = Math.max(0.1, edge - 0.04);
     wait.set(p.x + lx * back - nx * gap, p.y, p.z + lz * back - nz * gap);
     fire.set(p.x + lx * out - nx * gap * 0.5, p.y, p.z + lz * out - nz * gap * 0.5);
-    return true;
+    // Both have to be places he can simply step to from the floor he stands on, and back: nothing at his knees or his chest on the way,
+    // and room for his shoulders. A man wedged in beside a pillar stays there.
+    for (const to of [wait, fire]) for (const h of STEP_HEIGHTS) {
+      _to.set(to.x, to.y + h, to.z);
+      if (!this.clear(p.x, p.y + h, p.z, _to)) return false;
+    }
+    _from.set(wait.x, wait.y + 0.9, wait.z);
+    _dir.set(-lx, 0, -lz);
+    return !this.physics.raycastInto(_from, _dir, 0.34, SHELTER, _hit);
   }
 
   /** Recheck movable or destructible cover against the latest known bearing. */
