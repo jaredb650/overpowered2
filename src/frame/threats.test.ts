@@ -6,6 +6,8 @@ import { AntiAir, type Sky } from '../progression/callins/antiAir';
 import type { Aircraft } from '../progression/callins/shared';
 import type { Combat } from '../weapons/Combat';
 import { Projectiles } from '../weapons/Projectiles';
+import { PointDefShoulder } from './shoulders/pointdef';
+import type { ShoulderUpdateContext } from './shoulders/types';
 import { FrameThreats, MAX_THREATS, bearingOf, type Bearing } from './threats';
 
 const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -88,7 +90,7 @@ describe('who has the Frame', () => {
     expect(heard()).toEqual([]);
   });
 
-  it('follows a hunter through its lock, its missile and the smoke that draws it off, and ignores one after another aircraft', () => {
+  function hunterScenario() {
     const { events, play, ctx } = harness();
     Object.assign(ctx, {
       enemies: { alive: [], vehicles: null }, time: { dt: 0.1 }, camera: { addTrauma: vi.fn() },
@@ -102,6 +104,33 @@ describe('who has the Frame', () => {
     }) as unknown as Aircraft;
     const frame = plane('frame_', 0), gunship = plane('ac130_', 90);
     const hunter = { alive: true, isBoss: false, uid: 4, id: 'rocketeer', center: at(0, 1, 120) };
+    return { ctx, play, antiAir, frame, gunship, hunter };
+  }
+
+  it('lets passive Point Defence stop a rocketeer top attack before it hits the Frame', () => {
+    const { ctx, antiAir, frame, hunter } = hunterScenario();
+    Object.assign(ctx, { combat: { interceptEnemyProjectiles: () => 0 } });
+    const turret = new PointDefShoulder(ctx);
+    const update = {
+      online: true, feet: at(0, 0, 0), mountPos: (out: THREE.Vector3) => out.set(1, 6, 0),
+    } as ShoulderUpdateContext;
+    antiAir.hunts.push({ enemy: hunter as never, target: frame, boss: false, lock: 0, lockFor: 1, beepIn: 9, missile: null });
+    antiAir.update(0.1, [frame]);
+    const body = antiAir.missiles[0]!.body;
+    turret.update(0.1, update);
+    expect(turret.charges).toBe(6);
+    for (let i = 0; i < 60 && antiAir.hunts.length; i++) {
+      antiAir.update(0.1, [frame]);
+      turret.update(0.1, update);
+    }
+    expect(frame.hit).not.toHaveBeenCalled();
+    expect(turret.charges).toBe(5);
+    expect(body.parent).toBeNull();
+    expect(antiAir.hunts).toHaveLength(0);
+  });
+
+  it('follows a hunter through its lock, its missile and the smoke that draws it off, and ignores one after another aircraft', () => {
+    const { ctx, play, antiAir, frame, gunship, hunter } = hunterScenario();
     const other = { ...hunter, uid: 5 };
     for (const [enemy, target] of [[hunter, frame], [other, gunship]] as const) {
       antiAir.hunts.push({ enemy: enemy as never, target, boss: false, lock: 0.3, lockFor: 0.3, beepIn: 9, missile: null });

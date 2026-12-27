@@ -657,6 +657,22 @@ export class BaseDefenseSystem implements ExtraTarget {
         ctx.events.on('dogfight:player_flares', () => {
           this.notifyPlayerFlares();
         }),
+        ctx.events.on('frame:intercept', accept => {
+          for (let i = 0; i < this.sams.length; i++) {
+            const m = this.sams[i]!;
+            if (!m.targetPlayer || m.decoyed || !accept(m.pos)) continue;
+            this.ctx.render?.scene?.remove(m.mesh);
+            this.sams.splice(i, 1);
+            return;
+          }
+          for (let i = 0; i < this.mortars.length; i++) {
+            const m = this.mortars[i]!;
+            if (!accept(m.pos)) continue;
+            this.ctx.render?.scene?.remove(m.mesh);
+            this.mortars.splice(i, 1);
+            return;
+          }
+        }),
         // Only over the height the sites shoot at: a Frame high on its jets.
         ctx.events.on('frame:threats', sink => {
           for (const s of this.sites) if (s.lockingPlayer && s.lockProgress > 0.08) sink.add(s.position, false);

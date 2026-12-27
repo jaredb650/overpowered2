@@ -1,7 +1,8 @@
 /** Tests for the Point Defence active protection turret plug-in and its 3D model. */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { Ctx, DamageInfo } from '../../core/contracts';
+import type { Ctx, DamageInfo, GameEvents } from '../../core/contracts';
+import { EventBus } from '../../core/events';
 import type { EnemyInstance } from '../../core/gameplay';
 import type { MechKind } from '../../progression/callins/link';
 import { ModelBuilder } from '../../progression/modelkit';
@@ -193,6 +194,26 @@ describe('Point Defence active protection plug-in', () => {
     // Refill 1 charge every 3.0 s (also works via idleUpdate).
     for (let t = 0; t < POINTDEF_REFILL_SECONDS + 0.05; t += DT) pd.idleUpdate(DT);
     expect(pd.charges).toBe(1);
+  });
+
+  it('shares one intercept and cooldown across combat rounds and independently simulated missiles', () => {
+    const h = makeHarness([], [{ pos: new THREE.Vector3(0, 2, -8), vel: new THREE.Vector3(), live: true }]);
+    const events = new EventBus<GameEvents>();
+    Object.assign(h.ctx, { events });
+    const hits: number[] = [];
+    for (const z of [30, 10, 8]) {
+      events.on('frame:intercept', accept => {
+        if (accept(new THREE.Vector3(0, 2, z))) hits.push(z);
+      });
+    }
+    const pd = new PointDefShoulder(h.ctx);
+    pd.update(DT, h.makeUpdate());
+    expect(pd.charges).toBe(5);
+    pd.update(DT, h.makeUpdate());
+    expect(hits).toEqual([]);
+    pd.update(POINTDEF_COOLDOWN, h.makeUpdate());
+    expect(hits).toEqual([10]);
+    expect(pd.charges).toBe(4);
   });
 
   it('zaps alive infantry within 6 m for 12 damage 3 times per second and spares distant enemies', () => {

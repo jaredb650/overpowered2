@@ -79,6 +79,19 @@ export class PointDefShoulder implements FrameShoulderWeapon {
   private interceptCooldown = 0;
   private refillIn = 0;
   private zapCooldown = 0;
+  private readonly center = new THREE.Vector3();
+  private intercepted = false;
+
+  private readonly recordHit = (at: THREE.Vector3): void => {
+    _hit.copy(at);
+    this.intercepted = true;
+  };
+
+  private readonly tryIntercept = (at: THREE.Vector3): boolean => {
+    if (this.intercepted || at.distanceToSquared(this.center) > POINTDEF_INTERCEPT_RADIUS ** 2) return false;
+    this.recordHit(at);
+    return true;
+  };
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -100,18 +113,12 @@ export class PointDefShoulder implements FrameShoulderWeapon {
 
     // 1. Passive hard-kill projectile interception (15 m radius, 6 charges, 0.6 s cooldown).
     if (this.charges > 0 && this.interceptCooldown <= 1e-6) {
-      let intercepted = false;
-      const count = this.ctx.combat.interceptEnemyProjectiles?.(
-        u.feet,
-        POINTDEF_INTERCEPT_RADIUS,
-        1,
-        at => {
-          _hit.copy(at);
-          intercepted = true;
-        },
-      ) ?? 0;
+      this.intercepted = false;
+      this.center.copy(u.feet);
+      this.ctx.combat.interceptEnemyProjectiles?.(u.feet, POINTDEF_INTERCEPT_RADIUS, 1, this.recordHit);
+      if (!this.intercepted) this.ctx.events?.emit?.('frame:intercept', this.tryIntercept);
 
-      if (count > 0 && intercepted) {
+      if (this.intercepted) {
         const wasFull = this.charges === POINTDEF_MAX_CHARGES;
         this.charges--;
         this.interceptCooldown = POINTDEF_COOLDOWN;

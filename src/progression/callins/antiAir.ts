@@ -154,6 +154,15 @@ export class AntiAir {
         else if (h.missile.target) sink.add(h.missile.body.position, true, true);
       }
     });
+    ctx.events.on('frame:intercept', accept => {
+      for (const h of this.hunts) {
+        const m = h.missile;
+        if (h.sure || !m?.target || m.target.sources !== 'frame_' || !m.target.flown) continue;
+        if (!accept(m.body.position)) continue;
+        this.burst(h, m);
+        break;
+      }
+    });
     ctx.events.on('enemy:hit', e => this.pounded(e.enemy, e.damage.source));
   }
 

@@ -111,6 +111,15 @@ export class BadlandsJetController {
     const offThreats = ctx.events?.on?.('frame:threats', sink => {
       for (const p of this.projectiles) if (p.homing && !p.decoyed) sink.add(p.pos, true);
     });
+    const offIntercept = ctx.events?.on?.('frame:intercept', accept => {
+      for (let i = 0; i < this.projectiles.length; i++) {
+        const p = this.projectiles[i]!;
+        if ((!p.homing && !p.rocket) || p.decoyed || !accept(p.pos)) continue;
+        this.projectiles.splice(i, 1);
+        break;
+      }
+    });
+    if (typeof offIntercept === 'function') this.offs.push(offIntercept);
     if (typeof offThreats === 'function') this.offs.push(offThreats);
   }
 

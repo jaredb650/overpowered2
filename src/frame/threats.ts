@@ -16,6 +16,8 @@ declare module '../core/contracts' {
   interface GameEvents {
     /** The pilot of a Frame asks who has a guided weapon on it. Emitted each frame while seated; answer at once, on this screen only. */
     'frame:threats': ThreatSink;
+    /** Offer ordnance simulated outside Combat. If accepted, retire it immediately without damage. */
+    'frame:intercept': (at: THREE.Vector3) => boolean;
   }
 }
 
