@@ -20,6 +20,8 @@ import { Recovery } from '../core/recovery';
 import { humanChain } from './selfContact';
 import { balanceTraits } from './balanceTraits';
 import { FallIntent, HandIntent, prepareRise } from './fallIntent';
+import { chooseFall, FallTuning, Tumble, type FallStyle } from './falls';
+import type { Throes } from './throes';
 import { GroundLoad, stepWeight } from './supportLoad';
 import { DevFlags } from '../core/devflags';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
@@ -90,6 +92,8 @@ export const ReflexTuning = {
   shapeGiveAt: [0.3, 0.98] as readonly [number, number],
   shapeSlump: [0.14, 0.5] as readonly [number, number],
   turnFrom: 0.25,
+  /** Seconds a man in his last ones tries to turn over for. */
+  throeTurn: 1.5,
   turnSpin: 4.2,
   turnSeconds: 1.1,
   turnRest: [0.15, 0.5] as readonly [number, number],
@@ -337,6 +341,7 @@ const _qKeepA = new THREE.Quaternion();
 const _qKeepB = new THREE.Quaternion();
 const _origin = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _euler = new THREE.Euler();
 const _path = new Int32Array(8);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -375,6 +380,21 @@ export class Reflex {
   private stage?: GroundLoad;
   /** In between: what shape he is in, which has him turn over, give out and rest the way a man that hurt does. Null is today. */
   shape: Condition | null = null;
+  /** In between: the way he goes over (`falls.ts`), from the frame he loses his feet to the floor. Null is a plain fall. */
+  tumble: Tumble | null = null;
+  /** He falls in ways of his own (`goOver`). */
+  ways = false;
+  /** He has lost his feet and not yet been given a way to fall: that waits for his owner to say what shape he is in. */
+  private toFall = false;
+  /** Dead, and what his body still does (`throes.ts`). It lies here instead of getting up, and goes limp when they are over. */
+  throes: Throes | null = null;
+  /** Seconds he has spent turning over since he landed. */
+  private turnedFor = 0;
+  /** The same of a man still alive whom his wounds keep on the floor, for as long as he lies. */
+  agony: Throes | null = null;
+  /** The last round he took: which way it went, and his age in frames of the ragdoll when it did. */
+  private readonly shotDir = new THREE.Vector3();
+  private shotAt = -Infinity;
   /** Seconds left of turning over, which way, and that he has tried it since he last lay down. */
   private turnLeft = 0;
   private turnWay = 1;
@@ -408,6 +428,10 @@ export class Reflex {
   private readonly fallDir = new THREE.Vector3();
   private readonly seed: number;
   private readonly standHips: number;
+  /** Height of his hips over the floor, standing, m. */
+  get stood(): number {
+    return this.standHips;
+  }
   private readonly keep: THREE.Quaternion[];
   /** A leg's pose where an attempt began and in the frame it pushes for, by bone. The legs come with the body, not before it. */
   private readonly legFrom: THREE.Quaternion[];
@@ -470,6 +494,14 @@ export class Reflex {
     this.bind();
     if (this.plank) this.lockTrunk();
     if (options.posture) this.applyPosture(options.posture);
+    this.mayTumble = !this.knockout && !options.posture;
+    this.toFall = this.plank && this.mayTumble;
+  }
+  private readonly mayTumble: boolean;
+
+  /** Knocked off his feet with no push of its own to tip him over (a wound, a run of rounds): he goes over his own way as well. */
+  loseFeet(velocity: THREE.Vector3 | undefined): void {
+    if (this.mayTumble && (!velocity || (velocity.y < 1 && Math.hypot(velocity.x, velocity.z) < 5))) this.toFall = true;
   }
 
   /** Locks this downed living body into a neurological posture (fencing, decorticate, decerebrate, spine, shock). */
@@ -590,7 +622,11 @@ export class Reflex {
   }
 
   /** Remembers a wound for a hand to find. */
-  wound(bone: number, point: THREE.Vector3): void {
+  wound(bone: number, point: THREE.Vector3, dir?: THREE.Vector3): void {
+    if (dir && dir.lengthSq() > 1e-6) {
+      this.shotDir.copy(dir);
+      this.shotAt = this.rag.age;
+    }
     const part = this.rag.partFor(bone);
     part.body.translation(part.p);
     part.body.rotation(part.q);
@@ -610,6 +646,7 @@ export class Reflex {
   struck(strength: number): void {
     if (this.dying >= 0) return;
     this.ready = false;
+    this.tumble?.hit(strength);
     if (this.seize && this.seize.kind !== 'shock' && strength >= 0.45) this.seize.cancel(0.18);
     // Fighting up, what it takes adds up, and `sample` puts it back down past `struggleKnock`.
     if (this.phase === 'struggle' || this.pushed) {
@@ -622,6 +659,8 @@ export class Reflex {
 
   /** A blast has it in the air again. */
   thrown(): void {
+    this.toFall = false;
+    this.tumble?.cut();
     if (this.dying >= 0) return;
     this.ready = false;
     this.lift.force = 0;
@@ -654,6 +693,8 @@ export class Reflex {
     this.enter('fall');
     this.landed = 0;
     this.fallDir.set(dir.x, 0, dir.z);
+    this.tumble = null;
+    this.toFall = !thrown;
     this.age = Math.max(this.age, t.reaction * 3, t.guardFade);
     if (!thrown && this.guardEnd < 0) this.guardEnd = 0;
     for (const arm of this.arms) arm.yieldAt = arm.ledgeAt = -1;
@@ -682,6 +723,10 @@ export class Reflex {
    * and the push with it: what is left is muscle fading, and the body drops under its own weight.
    */
   die(): void {
+    this.toFall = false;
+    // Time to come to rest in, however long that took.
+    if (this.throes) this.rag.age = Math.min(this.rag.age, 4);
+    this.throes = null;
     if (this.dying < 0) {
       this.dying = ReflexTuning.dieSeconds;
       if (Recovery.contact && (this.phase === 'struggle' || this.pushed)) {
@@ -710,7 +755,7 @@ export class Reflex {
     this.phase = phase;
     this.time = 0;
     if (phase !== 'gather') this.pushed = false;
-    if (phase !== 'lying') this.turnLeft = 0;
+    if (phase !== 'lying') this.turnLeft = this.turnedFor = 0;
     if (phase === 'fall') {
       this.turned = false;
       this.stage = undefined;
@@ -930,6 +975,7 @@ export class Reflex {
     this.stun = Math.max(0, this.stun - ReflexTuning.stunFade * dt);
     // Under less gravity a body lands slower from the same height, by the same share as it is thrown.
     if (rag.thud / rag.mass > ReflexTuning.stunThud * rag.throwScale) this.stun = 1;
+    if (this.phase === 'fall' && (this.ways || this.shape) && !this.seize) this.goOver(hips, chest, dt);
     if (this.blow >= ReflexTuning.struggleKnock * (this.shape ? 1 + ReflexTuning.stubborn * this.knocks : 1) && (this.phase === 'struggle' || this.pushed) && this.slump < 0) this.giveIn(true);
     this.blow *= Math.exp(-ReflexTuning.knockFade * dt);
     this.support(hips, dt);
@@ -971,8 +1017,12 @@ export class Reflex {
       if (!seize.active) this.seize = null;
       return;
     }
-    if (this.phase === 'fall') this.poseFall(hips, chest, dt);
-    else if (this.phase === 'lying') {
+    if (this.phase === 'fall') {
+      this.poseFall(hips, chest, dt);
+      if (this.tumble) this.poseTumble(this.tumble, chest);
+    } else if (this.phase === 'lying' && this.lastly) {
+      this.poseThroes(this.lastly, chest, dt);
+    } else if (this.phase === 'lying') {
       this.poseLying(chest);
       if (this.rollLeft > 0 && this.dying < 0) this.rolling(dt);
       else if (this.turnLeft > 0 && this.dying < 0) this.turning(chest, dt);
@@ -983,6 +1033,208 @@ export class Reflex {
     }
     this.easeOff(dt);
     this.setStrengths(dt);
+    if (this.tumble && this.phase === 'fall') this.driveTumble(this.tumble);
+    else if (this.phase === 'lying' && this.lastly) this.driveThroes(this.lastly, dt);
+  }
+
+  /** What moves him where he lies, dead or not, or null for a man who only lies there. */
+  private get lastly(): Throes | null {
+    if (this.dying >= 0) return null;
+    return this.throes ?? (this.agony?.done || this.rollLeft > 0 ? null : this.agony);
+  }
+
+  /** Picks his way of falling the first frame he can be asked, and plays it on. */
+  private goOver(hips: RagPart, chest: RagPart, dt: number): void {
+    if (this.toFall) {
+      this.toFall = false;
+      const low = (hips.p.y - this.groundY) / this.standHips;
+      _up.set(0, 1, 0).applyQuaternion(chest.q);
+      // On the floor already, or as good as, or with a leg gone: there is no way left to go over.
+      if (this.legs.length === 2 && this.spine && humanChain(this.rag.source.rig) && low > 0.32 && low < 1.25 && _up.y > 0.1) this.tumble = this.pickTumble(hips, chest, low, Math.acos(clamp(_up.y)));
+    }
+    const t = this.tumble;
+    if (!t || t.done || dt <= 0) return;
+    t.advance(dt);
+    let feet = Infinity;
+    for (const leg of this.legs) {
+      const shin = leg.knee ?? leg.hip;
+      _a.copy(shin.com).multiplyScalar(2).applyQuaternion(shin.q).add(shin.p);
+      feet = Math.min(feet, _a.y);
+    }
+    // Over an edge, or thrown up off it, nothing carries him.
+    this.footing = 1 - smoothstep(FallTuning.air * 0.6, FallTuning.air, Math.min(feet, hips.p.y - 0.1) - this.groundY);
+  }
+
+  /** How much there is under him to hold him up on the way down, 0..1. */
+  footing = 1;
+
+  private pickTumble(hips: RagPart, chest: RagPart, low: number, lean: number): Tumble {
+    const rng = () => this.muscle.random();
+    _front.set(0, 0, 1).applyQuaternion(chest.q).setY(0);
+    if (_front.lengthSq() < 1e-4) _front.set(0, 0, 1).applyQuaternion(hips.q).setY(0);
+    _front.normalize();
+    _left.set(_front.z, 0, -_front.x);
+    const shot = this.rag.age - this.shotAt < 0.7;
+    // The way he is already going, and the round that put him there as well.
+    _fall.set(hips.v.x + chest.v.x, 0, hips.v.z + chest.v.z).multiplyScalar(0.5);
+    const speed = _fall.length();
+    if (this.fallDir.lengthSq() > 1e-6) _fall.addScaledVector(_dir.copy(this.fallDir).normalize(), speed < 1 ? 0.6 : 0.2);
+    if (shot) _fall.addScaledVector(_dir.copy(this.shotDir).setY(0), 0.9);
+    if (_fall.lengthSq() < 0.04) _fall.copy(_front).multiplyScalar(rng() < 0.5 ? 1 : -1).addScaledVector(_left, rng() * 2 - 1);
+    _fall.normalize();
+    const x = _fall.dot(_left), z = _fall.dot(_front);
+    let across = 0;
+    if (shot && this.woundPart) {
+      _b.copy(this.woundAt).applyQuaternion(this.woundPart.q).add(this.woundPart.p).sub(chest.p);
+      across = clamp(_b.dot(_left) / 0.2, -1, 1);
+    }
+    const region = shot ? this.woundRegion : '';
+    const hurt = this.shape?.hurt ?? 0;
+    const style = this.nextFall ?? chooseFall({ region, x, z, speed, across, hurt, dead: this.throes !== null }, rng);
+    const legL = this.legs.find(l => l.side > 0)?.hip.muscle!.strengthTo ?? 1, legR = this.legs.find(l => l.side < 0)?.hip.muscle!.strengthTo ?? 1;
+    // His side: the one struck, or the weaker leg's, or the one he is going to, or either.
+    const side = region.endsWith('L') ? 1 : region.endsWith('R') ? -1 : Math.abs(across) > 0.35 ? Math.sign(across)
+      : Math.abs(legL - legR) > 0.15 ? (legL < legR ? 1 : -1) : Math.abs(x) > 0.3 ? Math.sign(x) : rng() < 0.5 ? 1 : -1;
+    // Faster the faster he goes: the shapes have to keep up with him.
+    const pace = lerp(1, 0.8, smoothstep(1.5, 4, speed)) * (1 + 0.12 * hurt);
+    this.falling = style;
+    return new Tumble(style, side as 1 | -1, Math.atan2(_front.x, _front.z), _fall, this.throes ? 1 : 0.35 * hurt, low, lean, rng, pace);
+  }
+
+  /** For tests and films: the way he must go, and the way he went. */
+  nextFall: FallStyle | null = null;
+  falling: FallStyle | null = null;
+
+  /** The fall's shapes over the plain fall's: the hands of a man who is awake still go for the floor as it comes up. */
+  private poseTumble(t: Tumble, chest: RagPart): void {
+    // The shape stays with him to the floor: the plain fall's drawn-up knees must not come through as the rest lets go.
+    const w = t.taken;
+    if (w <= 0) return;
+    const near = 1 - smoothstep(0.35, 0.8, chest.p.y - this.groundY);
+    const arms = w * (1 - near * (this.throes ? 0 : 0.9));
+    const put = (part: RagPart | null, name: 'spine' | 'head' | 'arm' | 'leg', side: number, weight: number, below: RagPart | null = null, sign = 1) => {
+      if (!part) return;
+      const bend = t.shape(name, side, _q);
+      part.muscle!.pose.slerp(_q, weight);
+      const e = below?.muscle;
+      if (e) e.pose.slerp(_q.setFromAxisAngle(e.hingeAxis, clamp(sign * bend, e.lo, e.hi)), weight);
+    };
+    put(this.spine, 'spine', 0, w);
+    put(this.head, 'head', 0, w);
+    for (const arm of this.arms) {
+      const own = arm.yieldAt >= 0 ? arms * 0.3 : arms;
+      put(arm.shoulder, 'arm', arm.side, own, arm.elbow, -1);
+      // Nor is the hand taken to his face or his wound meanwhile.
+      arm.reachWeight *= 1 - own;
+      // A hand to where it hurts, if it is one he can still lift and reach it with.
+      const wound = this.woundPart;
+      if (wound && arm.elbow && wound !== arm.shoulder && wound !== arm.elbow && arm.shoulder.muscle!.strengthTo >= ReflexTuning.reachFrom) {
+        const hold = t.clutch(arm.side) * own;
+        if (hold > 0.01) {
+          _b.copy(this.woundAt).applyQuaternion(wound.q).add(wound.p).addScaledVector(_left, arm.side * 0.04);
+          this.blendReach(arm, _b, hold);
+        }
+      }
+    }
+    for (const leg of this.legs) put(leg.hip, 'leg', leg.side, w, leg.knee);
+  }
+
+  private driveTumble(t: Tumble): void {
+    const w = t.weight;
+    // Dead, what the plain fall has him do goes out with him as well.
+    const left = this.throes ? lerp(1, FallTuning.spent, smoothstep(0.2, 0.9, t.time / t.seconds)) : 1;
+    for (const part of this.rag.parts) {
+      const m = part.muscle!;
+      if (!part.parent || m.role === null) continue;
+      const drive = t.firm * m.strength * (m.role === 'arm' ? 0.8 : 1);
+      m.drive = lerp(m.drive * left, m.role === 'leg' && m.strength < 0.5 ? drive * 0.6 : drive, w);
+      m.gain = lerp(m.gain, m.role === 'arm' ? FallTuning.gainArm : FallTuning.gain, w);
+    }
+  }
+
+  /** Dead on the floor, not finished: hands to the wound, a breath, a heel that pushes, less of each. */
+  private poseThroes(t: Throes, chest: RagPart, dt: number): void {
+    const settled = this.time > 0.12;
+    t.advance(dt, settled);
+    if (t.done) {
+      if (t === this.throes) this.die();
+      return;
+    }
+    const n = t.now;
+    const wound = this.woundPart;
+    const onBack = _front.y;
+    const side = wound && this.woundRegion.endsWith('R') ? -1 : wound && this.woundRegion.endsWith('L') ? 1 : Math.sin(this.seed) > 0 ? 1 : -1;
+    const reach = smoothstep(0, 0.45, this.time);
+    let used = 0;
+    for (const arm of this.arms) {
+      const able = arm.shoulder.muscle!.strengthTo >= ReflexTuning.reachFrom && arm.elbow !== null && wound !== arm.shoulder && wound !== arm.elbow;
+      arm.clutch = able && used < n.hands;
+      if (arm.clutch) {
+        used++;
+        if (t.kind === 'neck' && this.head) _b.set(arm.side * 0.045, -0.03, 0.1).applyQuaternion(this.head.q).add(this.head.p);
+        else if (wound) _b.copy(this.woundAt).applyQuaternion(wound.q).add(wound.p).addScaledVector(_left, arm.side * 0.045);
+        else _b.copy(chest.p).addScaledVector(_up, t.kind === 'gut' ? -0.12 : 0.12).addScaledVector(_front, 0.17).addScaledVector(_left, arm.side * 0.05);
+        this.guide(arm, _b, reach * n.arm);
+        this.reach(arm, _b);
+      } else {
+        // Where it fell, or nearly: it drags in a little when it pulls.
+        _dir.copy(DOWN).addScaledVector(_left, arm.side * (t.kind === 'chest' ? 1.3 : 0.9)).addScaledVector(_up, -0.4);
+        this.aim(arm, _dir.normalize(), 0.5 + 0.5 * n.fist);
+      }
+    }
+    // With his legs drawn up he would go over them, not over his shoulder.
+    const tuck = this.turnedFor > 0 && this.turnedFor < ReflexTuning.throeTurn && onBack < 0.3 ? 0.45 : 1;
+    for (const leg of this.legs) {
+      const lead = leg.side === side;
+      this.pose(leg, (lead ? n.hipA : n.hipB) * tuck, (lead ? n.kneeA : n.kneeB) * tuck);
+    }
+    this.spine?.muscle!.pose.setFromAxisAngle(X_AXIS, n.spine);
+    // Face down the head lies on its cheek.
+    this.head?.muscle!.pose.setFromEuler(_euler.set(onBack > 0 ? n.chin : -0.1, n.look * side + (onBack < -0.3 ? 0.6 * side : 0), 0));
+    const low = this.flat(chest);
+    if (settled) {
+      // Off his face first, if there is much left in him: nothing he does would show, and nobody chooses to lie on it. One shot
+      // in the belly or the leg goes from his back onto his side, round it. Then he rocks.
+      const over = onBack < (t.kind === 'gut' || t.kind === 'leg' ? -0.15 : 0.45);
+      if (this.turnedFor < ReflexTuning.throeTurn && t.level > 0.35 && ((n.turns && over) || (n.curls && onBack > 0.55))) {
+        this.turnedFor += dt;
+        this.muscle.roll(side * (over ? 1 : -1) * 3 * Math.max(0.6, low), this.groundY, 0.25);
+      } else if (n.roll !== 0) this.muscle.roll(n.roll * side * low, this.groundY, 0.25);
+    }
+    this.fingers(n.fist, n.toe, dt);
+  }
+
+  /** How flat he lies, 1 with chest and head on the floor to 0 with either well off it. */
+  private flat(chest: RagPart): number {
+    return 1 - smoothstep(0.19, 0.31, Math.max(chest.p.y, (this.head?.p.y ?? 0) - 0.07) - this.groundY);
+  }
+
+  private driveThroes(t: Throes, dt: number): void {
+    const n = t.now;
+    const g = this.rag.gravity;
+    // An elbow under him must not prop him up: he does not sit, he does not raise his head to look at anybody.
+    const low = this.flat(this.spine ?? this.rag.parts[0]!);
+    for (const part of this.rag.parts) {
+      const m = part.muscle!;
+      if (!part.parent || m.role === null) continue;
+      const want = m.role === 'leg' ? n.leg : m.role === 'spine' ? n.trunk : m.role === 'head' ? n.neck : this.clutches(part) ? n.arm : Math.min(n.arm, 0.3);
+      m.drive = damp(m.drive, clamp(want) * m.strength * (m.role === 'leg' ? lerp(0.5, 1, low) : lerp(m.role === 'spine' ? 0 : 0.12, 1, low)), 9, dt);
+      m.gain = m.role === 'leg' ? 2.4 : m.role === 'spine' ? 1.8 : 1.2;
+      part.body.setGravityScale(g * (1 - (m.role === 'spine' ? 0 : m.role === 'leg' && this.turnedFor > 0 && _front.y < 0.3 ? 0.4 : 0.9) * m.drive), false);
+    }
+  }
+
+  /** Hands and boots are bones no physics turns: a fist that closes and opens, toes that pull. */
+  private fingers(fist: number, toe: number, dt: number): void {
+    const { rig, bones } = this.rag.source;
+    const k = 1 - Math.exp(-10 * dt);
+    for (let i = 0; i < rig.bones.length; i++) {
+      const name = rig.bones[i]!.name;
+      const hand = name.startsWith('hand');
+      if (!hand && !name.startsWith('foot')) continue;
+      _q.setFromAxisAngle(X_AXIS, hand ? -0.7 * fist : toe);
+      bones[i]?.quaternion.slerp(_q, k);
+    }
   }
 
   private rolling(dt: number): void {
@@ -1110,7 +1362,10 @@ export class Reflex {
 
   private advance(hips: RagPart, dt: number): void {
     const t = ReflexTuning;
-    if (this.phase === 'fall') {
+    if (this.phase === 'fall' && this.tumble && !this.tumble.done) {
+      // Kneeling, sitting: on his way down still, however slow.
+      this.landed = 0;
+    } else if (this.phase === 'fall') {
       const low = hips.p.y - this.groundY < this.standHips * t.landHeight && hips.v.length() < t.landSpeed * this.rag.throwScale;
       this.landed = low ? this.landed + dt : 0;
       if (this.landed > t.landHold || this.time > t.maxFall) this.enter('lying');
