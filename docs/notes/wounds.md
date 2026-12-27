@@ -517,3 +517,12 @@ node tools/shot.mjs --url "/?autostart=1" --script tools/scripts/wounds-swarm.mj
 - **`stragglers.ts` marks prisoners too.** The reveal now works, but with three or more prisoners the markers can all go to them and miss the last hostile.
 - **Some downed men barely crawl**, because a hidden cover spot is often within a metre. In one run two moved under half a metre.
 - **Wave pacing has not been retuned.** Plates and mortal time make men last longer, and nobody has compared that to section 14.2.
+
+## What a medic undoes (2026-12-27)
+
+`WoundSystem.mend` is the Combat Medic's finished work and `tieOff` a stump's (`outpost/medic.ts`, `docs/notes/troop-variants.md`). A wound he
+has seen to is `treated`: it bleeds nothing and costs nothing. An arm or a hand still on the man answers again (`Injuries.goneArmL` and the like
+are the ones that are not), a splint takes the limp out of a broken arm (`Character.mendFracture`), and a leg shot out from under him
+is a leg again that limps for good (`limpKept`) if it was worn past 0.42. A new hit in the same place starts a new wound. While hands are on
+a man (`inHands`) no clock of his runs and he does not bleed. What he wears afterwards is `Enemy.bandages`, `soaks` and `patches`
+(`characters/bandages.ts`), and a man's own tourniquet or a squadmate's work shows the same dressings.

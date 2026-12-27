@@ -19,6 +19,7 @@
  *
  * The Outpost owns this and calls it at a handful of points. Off the contract none of it exists.
  */
+import { arrange } from '../outpost/variants/roster';
 import * as THREE from 'three';
 import { ACTIVE } from '../../contracts/select';
 import type { PlayerSystem } from '../../core/contracts';
@@ -284,6 +285,8 @@ export class Commander {
     this.applyForced();
     for (const t of TRICKS) if (t.from <= wave) this.tricks.add(t.id);
     refit(base, this.have, wave);
+    // His refit may have given away the medic's seat (outpost/variants/roster.ts): 1 rolls no second chance of a gunner for a Brute.
+    base = base.map(s => arrange(s, wave, MAX_SQUAD, () => 1, true));
     const plans = plansFor(wave, this.have, this.tricks);
     let men = 0;
     for (const p of plans) men += p.members.length;

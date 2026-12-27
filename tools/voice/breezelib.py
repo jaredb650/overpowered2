@@ -9,6 +9,7 @@
 Run it with the speech-to-text venv: `PYTHONPATH=<dir with scipy and praat-parselmouth> /opt/wyoming-whisper/bin/python ...`. Only
 numpy is needed here; scipy and parselmouth are for `voiceprint.py`.
 """
+import glob
 import os
 import random
 import re
@@ -23,6 +24,13 @@ import numpy as np
 
 SR = 24000
 WHISPER_DIR = os.environ.get('OP2_WHISPER') or '/opt/wyoming-whisper/data/faster-whisper-large-v3'
+if not os.path.isdir(WHISPER_DIR):
+    # The same model as Hugging Face keeps it, or the medium one beside it: good enough to tell a wrong word from a right one.
+    for _p in ('~/.cache/huggingface/hub/models--Systran--faster-whisper-large-v3', '/opt/wyoming-whisper/data/models--Systran--faster-whisper-medium'):
+        _found = sorted(glob.glob(os.path.expanduser(_p) + '/snapshots/*/model.bin'))
+        if _found:
+            WHISPER_DIR = os.path.dirname(_found[-1])
+            break
 
 
 def speak(text, port=8080, voice_id=None, instruction=None, cfg=None, seed=None, temperature=None, timeout=180, wait=900):

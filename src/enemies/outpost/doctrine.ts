@@ -6,8 +6,9 @@
  */
 import type { EnemyId } from '../../core/gameplay';
 import { ELITE_IDS, ELITES } from './elite/plan';
+import { arrange } from './variants/roster';
 
-export type Role = 'rifle' | 'shotgun' | 'machinegun' | 'rocket' | 'marksman' | 'shield' | 'medic';
+export type Role = 'rifle' | 'shotgun' | 'machinegun' | 'rocket' | 'marksman' | 'shield' | 'medic' | 'ward';
 
 export interface RoleDef {
   /** Metres from the threat it wants to fight at. */
@@ -38,16 +39,20 @@ export const ROLES: Record<Role, RoleDef> = {
   marksman: { near: 20, far: 46, mag: 5, mags: 5, reload: 2.6, morale: 105, firesOnTheMove: false, base: true, twoHanded: true, sidearm: true },
   shield: { near: 4, far: 14, mag: 12, mags: 4, reload: 2, morale: 120, firesOnTheMove: true, base: false, twoHanded: false, sidearm: false },
   medic: { near: 12, far: 26, mag: 12, mags: 3, reload: 2.2, morale: 110, firesOnTheMove: false, base: true, twoHanded: true, sidearm: true },
+  /** The Warden: behind his squad, keeping them under his bubbles (ward.ts). */
+  ward: { near: 12, far: 26, mag: 12, mags: 4, reload: 2.2, morale: 115, firesOnTheMove: true, base: true, twoHanded: true, sidearm: true },
 };
 
 export const ROLE_OF: Partial<Record<EnemyId, Role>> = {
-  trooper: 'rifle', gunner: 'shotgun', brute: 'machinegun', rocketeer: 'rocket', sniper: 'marksman', riot: 'shield', warden: 'medic',
+  trooper: 'rifle', gunner: 'shotgun', brute: 'machinegun', rocketeer: 'rocket', sniper: 'marksman', riot: 'shield', warden: 'ward',
   // Elite Troops (elite/plan.ts): a soldier like any other, with a sheet of his own over the role.
   ...Object.fromEntries(ELITE_IDS.map(id => [id, ELITES[id].role])),
 };
 
 /** Who takes over when the leader falls, best first. A medic or a sniper will run a squad only if nobody else is left. */
-export const SUCCESSION: readonly Role[] = ['rifle', 'shield', 'shotgun', 'machinegun', 'rocket', 'medic', 'marksman'];
+export const SUCCESSION: readonly Role[] = ['rifle', 'shield', 'shotgun', 'machinegun', 'rocket', 'ward', 'medic', 'marksman'];
+/** Men who never lead a squad, whoever is left (owner, 2026-12-27): the Brutes, and the green troops with the explosives. */
+export const NEVER_LEADS: ReadonlySet<EnemyId> = new Set<EnemyId>(['brute', 'rocketeer']);
 
 export const CALLSIGNS = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'] as const;
 
@@ -75,7 +80,7 @@ export const SQUAD_TEMPLATES: readonly SquadTemplate[] = [
   { from: 3, weight: 2, members: ['trooper', 'brute', 'warden', 'trooper', 'trooper'] },
   { from: 3, weight: 1.5, members: ['trooper', 'rocketeer', 'trooper'] },
   { from: 4, weight: 1.5, members: ['sniper', 'trooper', 'trooper'] },
-  { from: 5, weight: 1.5, members: ['riot', 'riot', 'gunner', 'warden', 'trooper'] },
+  { from: 5, weight: 1.5, members: ['riot', 'trooper', 'gunner', 'warden', 'trooper'] },
   { from: 6, weight: 1.5, members: ['trooper', 'brute', 'rocketeer', 'warden', 'riot', 'trooper'] },
 ];
 
@@ -113,7 +118,9 @@ export function composeOutpostWave(wave: number, roll: () => number = Math.rando
     out.push(squad);
     left -= squad.length;
   }
-  return out;
+  // Every squad has a trooper to lead it and one to be its medic (variants/roster.ts).
+  // The wave's men are the wave's men: a seat changes hands, and nobody is added.
+  return out.map(s => arrange(s, wave, MAX_SQUAD, roll, true));
 }
 
 export interface Doctrine {

@@ -222,7 +222,7 @@ export class ParatrooperSystem {
     const seed = net?.active ? Math.floor(Math.random() * 2 ** 32) : 0;
     const flight = net?.active ? net.launch(_pos, _look.copy(origin).addScaledVector(dir, JET_EXIT_DIST), seed, squadIds.length) : 0;
     if (flight) jet.name = 'overtime-drop-plane';
-    const squad = this.outpost.muster(squadIds.length, _target.set(zone.x, zone.y, zone.z));
+    const squad = this.outpost.muster(squadIds.length, _target.set(zone.x, zone.y, zone.z), squadIds);
     this.drops.push({
       jet, frame,
       origin,

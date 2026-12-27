@@ -49,6 +49,11 @@ name and then its own, so all of one gun's mods sit together.
 
 Settings live in localStorage, one copy for the range, one for `?dev=1` and one for the dev server's other pages, so a test never leaks into a run. God mode and every weapon hold through a restart, a mission's loadout and a checkpoint redeploy. A hotkey the player has bound to a game action is the game's, and with the panel open over a menu the menu does not hear the keys.
 
+## Troop Variants
+
+The panel's "Troop Variants" block has a button for each of the regular troops' subtypes, the Combat Medic and the two Ultra Heavies among
+them, and two for a Team Lead (cap, helmet). They spawn at the crosshair like any other enemy. `docs/notes/troop-variants.md`.
+
 ## Elite Troops
 
 The panel's "ELITE TROOPS" block: a button for each of the eleven units (picks it for Spawn one and Spawn row) and one for
