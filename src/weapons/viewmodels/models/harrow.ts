@@ -38,6 +38,7 @@ import {
 } from './harrowParts';
 import { slimBarrel, slimBrake, slimCan, slimCollar, slimGuard, slimProngs, slimSd, triLug } from './harrowSlim';
 import { pistolGrip } from './harrowGrip';
+import { drumRear, hoodedFront } from './harrowSights';
 import { polymerStock, skeletonStock, walnutStock, walnutStockMetal } from './harrowStocks';
 
 // Key axes and attachment datums.
@@ -63,7 +64,7 @@ const MUZZLE_LONG = TIP_LONG - PRONG_LEN;
 const OPTIC_AT: V3 = [0, 0.1155, -0.022];
 // The Flat Top (`harrowFlatTop`): the carry handle off, a low rail along the deck in its place. `FLAT_RAIL_Y` is the rail's foot and
 // `FLAT_OPTIC_Y` where an optic's clamp sits, a little down over the rail's teeth, so every optic drops `FLAT_OPTIC_DY` from the
-// handle. Its own flip-up irons share one low sight line, `FLAT_SIGHT_Y`, 17.5 mm under the handle's.
+// handle. Its own flip-up irons, and the 9 mm's drum and hood (`harrowSights.ts`), share one low sight line, `FLAT_SIGHT_Y`, 17.5 mm under the handle's.
 const FLAT_RAIL_Y = 0.0772;
 const FLAT_RAIL_TOP = FLAT_RAIL_Y + 0.0074;
 const FLAT_OPTIC_Y = FLAT_RAIL_TOP - 0.0024;
@@ -71,7 +72,7 @@ const FLAT_OPTIC_DY = FLAT_OPTIC_Y - OPTIC_AT[1];
 const FLAT_FRONT = -0.1405;
 const FLAT_REAR = 0.1175;
 const FLAT_SIGHT_Y = 0.107;
-/** The Flat Top's flip-up irons, inside the parts the mod shows (`flatRear`, `frontFlat*`): any optic takes them off the gun. */
+/** The Flat Top's irons, inside the parts the mod shows (`flatRear`, `frontFlat*`): any optic takes them off the gun. */
 const FLAT_IRONS = ['flatRearSight', 'flatFrontStd', 'flatFrontShort', 'flatFrontSd', 'flatFrontLong'] as const;
 // The integrated sight (`harrowIsight`): a compact 3x scope in a housing at the handle's back, looking forward through a round hole
 // in the handle's front post. Its axis (`IS_Y`) runs at the height of the handle's window, so the line of sight crosses the open
@@ -148,7 +149,7 @@ const IS_LENS_RED: Finish = { color: 0x40100a, rough: 0.12, metal: 0.35, wear: 0
  * Hooded circular ring front sight on a stout, tapered front sight block, centered on (0, SIGHT_Y, z). The pedestal, hood, post
  * and tritium dot are their own part (`sightPart`, one per barrel) so the integrated sight (`harrowIsight`) can hide them: they
  * stand in its line of sight. The clamp block, web and tube sleeve stay, as the barrel's gas-block-looking collar.
- * `barrel` names the parts: `frontSight<barrel>`, and the Flat Top's low flip-up in its place, `flatFront<barrel>` inside
+ * `barrel` names the parts: `frontSight<barrel>`, and the Flat Top's low hooded post in its place, `flatFront<barrel>` inside
  * `frontFlat<barrel>` (the mod shows the outer one, an optic hides the inner one).
  */
 function frontSightAssembly(m: Mesher, z: number, barrel: 'Std' | 'Short' | 'Sd' | 'Long', withBarrelCollar = true): void {
@@ -186,7 +187,10 @@ function frontSightAssembly(m: Mesher, z: number, barrel: 'Std' | 'Short' | 'Sd'
     });
 
     m.part(`frontSight${barrel}`, [0, 0, 0], () => bright(m, `frontSight${barrel}`, f => frontSightPost(m, f)));
-    m.part(`frontFlat${barrel}`, [0, 0, 0], () => m.part(`flatFront${barrel}`, [0, 0, 0], () => bright(m, `flatFront${barrel}`, f => flatFrontSight(m, f))));
+    m.part(`frontFlat${barrel}`, [0, 0, 0], () => m.part(`flatFront${barrel}`, [0, 0, 0], () => {
+      bright(m, `flatFront${barrel}`, f => flatFrontSight(m, f));
+      m.part(`flatFront${barrel}Drum`, [0, 0, 0], () => hoodedFront(m, DARK_SHELL, FLAT_SIGHT_Y, TUBE_Y));
+    }));
   });
 }
 
@@ -726,7 +730,9 @@ function flatTop(m: Mesher): void {
     });
   });
 
-  m.part('flatRear', [0, 0, 0], () => m.part('flatRearSight', [0, 0, 0], () => bright(m, 'flatRearSight', f => {
+  m.part('flatRear', [0, 0, 0], () => m.part('flatRearSight', [0, 0, 0], () => {
+    m.part('flatRearSightDrum', [0, 0, 0], () => drumRear(m, DARK_SHELL, FLAT_SIGHT_Y, REAR_SIGHT_Z, 0.0795));
+    bright(m, 'flatRearSight', f => {
     // The base: a clamp down over the rail's teeth, raked at both ends, with a cross bolt.
     m.use(f.dark);
     m.side(poly([
@@ -757,7 +763,8 @@ function flatTop(m: Mesher): void {
       m.use(STEEL_BRIGHT);
       m.at([0, -0.0098, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0021, 0.0216, 12, 0.0004));
     });
-  })));
+    });
+  }));
 }
 
 /**
@@ -1643,7 +1650,7 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
         eye: { socket: 'isightEye', radius: IS_EYE_R },
       },
       // The Flat Top: no handle and no tall front post, whatever is fitted. An optic comes down onto the rail with its aim
-      // (`movedSight`); bare, its own flip-up irons stand up. After the optics so theirs wins, before the barrels so its low
+      // (`movedSight`); bare, its own irons stand there. After the optics so theirs wins, before the barrels so its low
       // sight line wins over theirs: the eye and the line are the same with every barrel, only the front leaf's place differs.
       harrowFlatTop: {
         part: 'flatTop',
@@ -1738,7 +1745,9 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
 const DRESS: readonly [names: readonly string[], on: (m: ReadonlySet<ModId> | null | undefined) => boolean][] = (() => {
   const nine = (m: ReadonlySet<ModId> | null | undefined): boolean => m?.has('harrow9mm') === true;
   const five = (m: ReadonlySet<ModId> | null | undefined): boolean => m?.has('harrow556') === true;
-  const sights = ['frontSightStd', 'frontSightShort', 'frontSightSd', 'frontSightLong', 'flatFrontStd', 'flatFrontShort', 'flatFrontSd', 'flatFrontLong', 'flatRearSight', 'stockStdMetal', 'stockFoldMetal'];
+  const sights = ['frontSightStd', 'frontSightShort', 'frontSightSd', 'frontSightLong', 'stockStdMetal', 'stockFoldMetal'];
+  // The Flat Top's irons: flip-up, but the 9 mm's own drum and hood (owner, 2026-12-27: with the 9 mm and nothing else).
+  const flat = FLAT_IRONS;
   const metal = ['collarStd', 'collarShort', 'collarSd', 'collarLong', 'stdBore', 'shortBore', 'longBore', 'brake', 'can'];
   const guards = ['stdOwn', 'shortOwn', 'longOwn', 'sd', 'forendStd', 'forendShort', 'forendLong'];
   return [
@@ -1747,6 +1756,9 @@ const DRESS: readonly [names: readonly string[], on: (m: ReadonlySet<ModId> | nu
     [SHELLED.map(p => p + 'Poly'), five],
     [sights.map(p => p + 'Bright'), m => !nine(m) && !five(m)],
     [sights.map(p => p + 'Dark'), m => nine(m) || five(m)],
+    [flat.map(p => p + 'Bright'), m => !nine(m) && !five(m)],
+    [flat.map(p => p + 'Dark'), five],
+    [flat.map(p => p + 'Drum'), nine],
     [[...metal.map(p => p + 'Big'), 'muzzleStdBig', 'shortJournal'], m => !nine(m) && !five(m)],
     [metal.map(p => p + 'Slim'), m => nine(m) || five(m)],
     [['muzzleStdSlim'], five],
