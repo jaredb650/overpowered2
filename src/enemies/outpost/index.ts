@@ -733,11 +733,16 @@ export class Outpost {
     this.fixedGrade = grade;
   }
 
+  /** Men tied off and out of it for good (medic.ts): alive, and nobody's fight any more. */
+  get casualties(): number {
+    let n = 0;
+    for (const s of this.soldiers) if (s.evacuee > 0 && s.e.alive) n++;
+    return n;
+  }
+
   /** Enemies still in the fight. */
   get hostile(): number {
-    let out = 0;
-    for (const s of this.soldiers) if (s.evacuee > 0 && s.e.alive) out++;
-    return this.manager.alive.length - this.prisoners - out;
+    return this.manager.alive.length - this.prisoners - this.casualties;
   }
 
   // -------------------------------------------------------------------------------------------

@@ -247,7 +247,7 @@ export class EnemyManager implements EnemySystem {
     // Co-op guest: the men still to come are in the host's queue, not this page's. What the host counts beyond the enemies
     // alive (its queue, less its prisoners) is added to the copies alive here, so the HUD's count is the host's.
     if (this.hostMore !== null) return Math.max(0, this.alive.length + this.hostMore);
-    return this.standing + this.queued - (this.outpost?.prisoners ?? 0);
+    return Math.max(0, this.standing + this.queued - (this.outpost?.prisoners ?? 0) - (this.outpost?.casualties ?? 0));
   }
 
   readonly debris: PlateDebris;

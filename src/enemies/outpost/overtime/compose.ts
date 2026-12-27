@@ -121,8 +121,11 @@ export function buildSquad(size: number, round: number, roll: () => number): Ene
 /** Shotgun pairs: what the Commander's men learned of a player who closes in (`refit` without the burner). */
 function shotgunPairs(squad: EnemyId[]): void {
   let swapped = 0;
+  let rifles = squad.filter(m => m === 'trooper').length;
   for (let i = 1; i < squad.length && swapped < 2; i++) {
-    if (squad[i] !== 'trooper') continue;
+    // Never the last two: one leads and one is the medic (variants/roster.ts).
+    if (squad[i] !== 'trooper' || rifles <= 2) continue;
+    rifles--;
     squad[i] = 'gunner';
     swapped++;
   }
@@ -214,11 +217,8 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
   for (let i = 0; i < plans.length; i++) squads.push({ members: [...plans[i]!.members], seats: [], way: 'gate', plan: plans[i]!, troop: null });
   const regular: OtSquad[] = [];
   for (let i = 0; i < rest.length; i++) {
-    let members = buildSquad(rest[i]!, r.round, roll);
-    if (have.has('shotguns')) {
-      shotgunPairs(members);
-      members = arrange(members, r.round, members.length, () => 1, true);
-    }
+    const members = buildSquad(rest[i]!, r.round, roll);
+    if (have.has('shotguns')) shotgunPairs(members);
     regular.push({ members, seats: [], way: order[i]!, plan: null, troop: null });
   }
   // Regular squads come first (the round opens on a fight, and on its first way), then a kept team every few squads.

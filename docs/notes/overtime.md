@@ -17,7 +17,7 @@ as if the form had been accepted (any `cmdwave` of 11 or more with `ot=1`).
 **A round.** `overtimeRound(n)` gives the men, "at once", the biggest squad and the share of each way in. `compose.ts`:
 - squad sizes from three short of the biggest up to the biggest (never under 3), summing exactly to the men;
 - each squad is one of the Outpost's eight templates grown with extra seats (mostly rifles; at most two machine guns, two
-  rockets, two shields, one medic, one marksman), so a section of 10 still has a base of fire;
+  rockets, two shields, one Warden, one marksman, and since 2026-12-27 always a lead and a Combat Medic: `docs/notes/troop-variants.md`), so a section of 10 still has a base of fire;
 - ways by quota (largest remainder), dealt through the round so no way comes all at once; round 14 opens on ropes;
 - the Commander's kept teams (anti-air, snipers, the crossfire lane, hiders) come inside the men, by gate, at most the gate's
   share of squads; kept `shotguns` swaps two rifles a squad for shotguns; no burner (the Flame Trooper replaces it).

@@ -1114,6 +1114,8 @@ export interface EnemyInstance {
   displayName?: string;
   /** True for scripted story NPCs that manage their own HUD markers and skip normal AI ticks. */
   scriptedNpc?: boolean;
+  /** Alive, and out of the fight for good (enemies/outpost/medic.ts): the HUD does not point at him. */
+  outOfIt?: boolean;
   /** Optional named health segments for multi-segment bosses (e.g. Provost Marshal: CAUTION / ARREST / SENTENCE). */
   bossSegments?: readonly BossSegmentState[];
 }

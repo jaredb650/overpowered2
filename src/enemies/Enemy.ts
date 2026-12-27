@@ -344,6 +344,7 @@ export class Enemy implements EnemyInstance {
   tankBlown = false;
   /** Ignored by ally targeting and enemy aggro (e.g. cuffed/scripted NPCs). */
   nonHostile = false;
+  outOfIt = false;
   /** Skips normal AI think/behaviour/attack ticks while keeping locomotion, hitboxes, wounds, gore, and ragdoll. */
   scriptedNpc = false;
   /** Optional per-hit filter; returning false drops the hit before any damage, wounds, or reactions. */
@@ -480,7 +481,7 @@ export class Enemy implements EnemyInstance {
     this.quarry = null;
     this.boss = null;
     this.tankBlown = false;
-    this.nonHostile = false;
+    this.nonHostile = this.outOfIt = false;
     this.scriptedNpc = false;
     this.damageFilter = null;
     this.displayName = undefined;

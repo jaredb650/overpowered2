@@ -123,7 +123,7 @@ chipped, faded and rusting through, its rust brown). **No red on them**: red is 
 | Rocketeer | Mint `#10ffb0` | Green plate and helmet, patched olive overalls, an orange check headscarf; a canvas pack with three olive launcher rounds strapped in it (`tools/bake/parts/ordnance.ts`) |
 | Sniper | Violet `#9a5cff` (was red-pink) | Sand suit, ghillie rags in six colours, a violet check hood |
 | Riot | Blue `#2a6cff` | Cobalt plate with a yellow chevron, a yellow stripe over the helmet, patched sand under it, and `militiaShield`: the riot shield painted cobalt with a yellow band. `riotShield` stays dark for the Bailiffs |
-| Warden | Cream `#ffe9a0` | A teal robe, a cream vestment, a plum mantle and mitre |
+| Warden | Cream `#ffe9a0` | A shield technician since 2026-12-27: pale grey plate, a generator and two hexagonal emitters on his back, a four-lens optic, a field projector (`variants.ts` `fieldWarden`, `wardProjector`). Foreclosure's militia keeps the priest: teal robe, cream vestment, plum mitre |
 
 - **The guns are shared** with the Bailiffs, so they keep their paint. Their lit marks moved off red with the types: the minigun's drum
   is the Brute's magenta and the sniper rifle's lens the Sniper's violet, which the Bailiff heavy and sniper now carry too.

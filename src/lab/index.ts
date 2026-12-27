@@ -89,7 +89,7 @@ export class Lab {
       spawn: n => this.spawn(n),
       eliteTeam: type => { this.spawner.eliteTeam(type, this.settings.ai); },
       eliteSpecialist: kind => { this.spawner.eliteSpecialist(kind, this.settings.ai); },
-      variant: (id, rank) => { this.spawner.variant(id, this.settings.ai, undefined, rank); },
+      variant: (id, rank, lead) => { this.spawner.variant(id, this.settings.ai, undefined, rank, lead); },
       eliteAdapt: id => {
         const elite = (this.ctx.enemies as unknown as EnemyManager).outpost?.elite;
         if (!elite) return false;

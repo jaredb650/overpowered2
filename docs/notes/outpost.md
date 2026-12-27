@@ -203,7 +203,8 @@ the conversations (the rescue and its turns, own goals, where is he...): `docs/n
 ## Hooks for later work
 
 **Wounds.** Built: see `docs/notes/wounds.md`. `outpost.setDowned` is now the wounds' own call. Calling it from outside puts a man on the floor with no clock, so go through
-damage or `wounds` instead. `assignAid` still sends the nearest medic or squadmate, who drags him out of the threat's view if he is exposed.
+damage or `wounds` instead. **The Combat Medic comes first** (`medic.ts`, `docs/notes/troop-variants.md`): one in every squad since 2026-12-27.
+`assignAid` sends the nearest squadmate only when no medic can be there in time; he drags him out of the threat's view if he is exposed.
 
 **The Commander.** `outpost.doctrine` is the lever: `surrender` for "nobody surrenders any more", `spacing` against explosives,
 `grenades`, `flankAngle`, `fixAfter`, `fixError`. It resets each run. Add a field where an answer needs a new rule. `SQUAD_TEMPLATES` is

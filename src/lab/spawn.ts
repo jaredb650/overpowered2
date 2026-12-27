@@ -361,7 +361,7 @@ export class LabSpawner {
    * One of the regular troops' subtypes (enemies/outpost/variants), or an ordinary man of a given rank, at the crosshair (or `at`).
    * With the Outpost's rules he comes as a squad of one and thinks for himself; on the Test Range he stands and fights.
    */
-  variant(id: VariantId, ai: AiMode, at?: THREE.Vector3, rank: RankLook = 'regular'): Enemy | null {
+  variant(id: VariantId, ai: AiMode, at?: THREE.Vector3, rank: RankLook = 'regular', lead?: 'cap' | 'helmet'): Enemy | null {
     const sheet = sheetFor(id);
     const base = sheet?.base ?? (Object.keys(PLAIN) as BaseId[]).find(b => PLAIN[b] === id)!;
     const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES[base].radius, _at);
@@ -373,8 +373,8 @@ export class LabSpawner {
     }
     const e = variants ? variants.asIssued(() => this.place(base, pos, ai)) : this.place(base, pos, ai);
     if (!e) return null;
-    const bare = rank === 'conscript' || (rank === 'veteran' && e.uid % 2 === 0);
-    putTogether(e, id, { rank, helmet: !bare, carrier: rank !== 'conscript' }, this.ctx, this.enemies);
+    const bare = lead ? lead === 'cap' : rank === 'conscript' || (rank === 'veteran' && e.uid % 2 === 0);
+    putTogether(e, id, { rank, helmet: !bare, carrier: rank !== 'conscript' && lead !== 'cap', lead: !!lead }, this.ctx, this.enemies);
     if (ai !== 'on') this.still(e, ai);
     return e;
   }

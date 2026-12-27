@@ -586,6 +586,7 @@ export class WoundSystem {
     const { e, injuries: b } = s;
     b.dressAll();
     b.tied = b.stabilised = true;
+    e.outOfIt = true;
     b.bleedsOutAt = b.mortalUntil = b.dyingFrom = Infinity;
     b.lastStand = 'none';
     b.nextScream = this.w.now + groanEvery();

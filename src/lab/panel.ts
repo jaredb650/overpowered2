@@ -173,7 +173,7 @@ export interface PanelActions {
   /** Spawns a whole Elite team at the crosshair. */
   eliteTeam(type: EliteTeamId): void;
   /** Spawns one of the regular troops' subtypes, or an ordinary trooper of a rank, at the crosshair. */
-  variant(id: VariantId, rank?: RankLook): void;
+  variant(id: VariantId, rank?: RankLook, lead?: 'cap' | 'helmet'): void;
   /** Spawns one Elite specialist (or both men of a crew or pair) at the crosshair. */
   eliteSpecialist(kind: EliteSpecialtyId): void;
   /** Switches one of the Elites' learned habits on or off; returns whether it is now on. */
@@ -728,6 +728,8 @@ export class LabPanel {
     const ranks = el('div', 'lab-grid wide');
     this.button(ranks, 'Conscript', () => this.on.variant('rifleman', 'conscript'), 'Short of plate, in a field cap or bareheaded.');
     this.button(ranks, 'Regular', () => this.on.variant('rifleman', 'regular'), 'As issued, in one of three helmets.');
+    this.button(ranks, 'Team Lead (cap)', () => this.on.variant('rifleman', 'regular', 'cap'), 'The man the squad follows, without armour.');
+    this.button(ranks, 'Team Lead (helmet)', () => this.on.variant('rifleman', 'veteran', 'helmet'), 'The man the squad follows, in armour.');
     this.button(ranks, 'Veteran', () => this.on.variant('rifleman', 'veteran'), 'Pouches over his plate. The beret only when he has no helmet.');
     kinds.body.appendChild(ranks);
 

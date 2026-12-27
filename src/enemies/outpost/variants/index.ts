@@ -25,7 +25,7 @@ import { suitBrace } from '../../damage';
 import { assignBalanceTraits } from '../../../gore/balanceTraits';
 import type { Enemy } from '../../Enemy';
 import type { EnemyManager } from '../../EnemyManager';
-import { CARRIER, endlessPlateCount } from '../../wounds/armour';
+import { CARRIER } from '../../wounds/armour';
 import type { Outpost } from '../index';
 import type { Rank } from '../rank';
 import { soldierOf, type Soldier } from '../soldier';
@@ -588,6 +588,3 @@ export class Variants {
     if (this.o.w.ctx.world.nav.nearest(_p, 3, _p)) this.o.order(s, _p, null, urgency, 0);
   }
 }
-
-/** What the round's own luck gives an ordinary man of the two pieces of kit (wounds/armour.ts). */
-export const roundLuck = (wave: number, roll: number): number => endlessPlateCount(wave, roll);

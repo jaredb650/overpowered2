@@ -5,7 +5,7 @@
 import { HumanoidBone as B, type GoreRegion } from '../../../characters/rig';
 import type { VariantId } from '../../../characters/variants/looks';
 import type { PlatePaint, PlateSpec } from '../../armor';
-import { CARRIER, HELMET } from '../../wounds/armour';
+import { HELMET } from '../../wounds/armour';
 
 const BLUE: PlatePaint = { body: 0x3c4a5c, rib: 0x27313f, edge: 0x5b6d82, bolt: 0x9aa4ae, stripe: 0x22d6c4 };
 const IRON: PlatePaint = { body: 0x4a4238, rib: 0x3b352e, edge: 0x6b6154, bolt: 0xa09a90, stripe: 0xffb020 };
@@ -93,11 +93,3 @@ export const VARIANT_PLATES: Partial<Record<VariantId, readonly PlateSpec[]>> = 
   ultraGrenadier: BOMB,
   ultraCannon: BOMB,
 };
-
-/** A rifleman's: the carrier every soldier wears, and whichever helmet he drew. The carrier comes first, as in `INFANTRY_KIT`. */
-export const RIFLE_KIT = (model: string): readonly PlateSpec[] => {
-  let kit = KITS.get(model);
-  if (!kit) KITS.set(model, (kit = [CARRIER, trooperHelmet(model)]));
-  return kit;
-};
-const KITS = new Map<string, readonly PlateSpec[]>();

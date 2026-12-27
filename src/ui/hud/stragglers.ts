@@ -32,11 +32,11 @@ export class Stragglers {
   update(s: HudState): void {
     const reveal = REVEALS && s.phase !== 'intermission' && s.remaining <= REVEAL_AT && s.enemies.length >= s.remaining;
     for (const slot of this.slots) {
-      if (slot.enemy && (!reveal || !slot.enemy.alive || slot.enemy.scriptedNpc)) this.clear(slot);
+      if (slot.enemy && (!reveal || !slot.enemy.alive || slot.enemy.scriptedNpc || slot.enemy.outOfIt)) this.clear(slot);
     }
     if (!reveal) return;
     for (const e of s.enemies) {
-      if (!e.alive || e.scriptedNpc || this.slots.some(slot => slot.enemy === e)) continue;
+      if (!e.alive || e.scriptedNpc || e.outOfIt || this.slots.some(slot => slot.enemy === e)) continue;
       const slot = this.slots.find(x => x.enemy === null);
       if (!slot) break;
       slot.enemy = e;

@@ -112,9 +112,8 @@ describe('composing an Overtime round', () => {
       for (let i = 0; i < w.squads.length; i++) {
         const before = plain.squads[i]!.members;
         if (plain.squads[i]!.plan) continue;
-        const rifles = before.slice(1).filter(m => m === 'trooper').length;
         const count = (xs: readonly string[]): number => xs.filter(m => m === 'gunner').length;
-        expect(count(w.squads[i]!.members)).toBe(count(before) + Math.min(2, rifles));
+        expect(count(w.squads[i]!.members)).toBe(count(before) + Math.min(2, Math.max(0, before.filter(m => m === 'trooper').length - 2)));
       }
     }
   });
