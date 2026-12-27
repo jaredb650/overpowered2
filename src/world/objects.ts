@@ -138,6 +138,7 @@ interface Gantry extends GantrySpec {
 export class Objects implements WorldObjects {
   doors?: import('./map/office/doors').OfficeDoors;
   water?: import('./map/office/fountain').Fountain;
+  tape?: import('./map/office/tape').CautionTape;
   readonly root = new THREE.Group();
   private readonly scenery?: import('./map/spec').Scenery;
   readonly pads: Pad[] = [];
@@ -216,6 +217,7 @@ export class Objects implements WorldObjects {
       // A door goes with its wall, one a frame. Splitting several under one falling slab costs a frame.
       this.blastOwn(c, r, d, s, !crush);
     }, this.walls.debris);
+    this.destruction.onClearOut = box => { this.props.clearOut(box); this.doors?.clearOut(box); };
     this.facing = new Facing(ctx, spec.facings, this.props.debris);
     this.cars = new Cars(ctx, spec.cars, material, {
       // Not `destruction.blast`: a car takes the glass and the finishes off the building, never the frame.
@@ -645,6 +647,7 @@ export class Objects implements WorldObjects {
   /** A blast on the props and the explosives (not the walls). */
   private blastOwn(center: THREE.Vector3, radius: number, amount: number, source: string, doors = true): void {
     if (doors) this.doors?.blast(center, radius, amount);
+    this.tape?.blast(center, radius * 0.7);
     this.props.blast(center, radius, amount, source);
     this.facing.blast(center, radius, amount);
     this.cars.blast(center, radius, amount, source, !doors);
@@ -1185,6 +1188,7 @@ export class Objects implements WorldObjects {
     this.tickReactor(dt, machine);
     this.doors?.update(dt);
     this.water?.update(dt);
+    this.tape?.update(dt);
     this.wet.update(dt);
     this.soak(dt);
     this.walls.update(dt);
@@ -1216,6 +1220,7 @@ export class Objects implements WorldObjects {
     }
     this.doors?.reset();
     this.water?.reset();
+    this.tape?.reset();
     this.wet.reset();
     this.scenery?.reset();
     this.walls.reset();
@@ -1237,6 +1242,7 @@ export class Objects implements WorldObjects {
   dispose(): void {
     this.doors?.dispose();
     this.water?.dispose();
+    this.tape?.dispose();
     this.wet.dispose();
     this.scenery?.dispose();
     this.walls.debris.dispose();

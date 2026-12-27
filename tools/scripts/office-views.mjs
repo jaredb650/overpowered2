@@ -3,7 +3,8 @@
 //   for t in night day; do OP2_SHOT_SLOTS=3 node tools/shot.mjs --port <yours> --url "/?sandbox=map&map=office&time=$t" \
 //     --dpr 2 --w 1440 --h 810 --wait 0 --timeout 280 --script tools/scripts/office-views.mjs --out tools/out/<you>/x.png & done; wait
 //
-// Writes <view>.png beside --out. OP2_VIEWS=06-garage,07-alley shoots only those; OP2_QUALITY=0..3 picks the preset (default 2,
+// Writes <view>.png beside --out. OP2_VIEWS=06-garage,07-alley shoots only those; OP2_AT="name:x,y,z,tx,ty,tz,fov;..." shoots from
+// anywhere instead; OP2_QUALITY=0..3 picks the preset (default 2,
 // High); OP2_JPG=1 writes small JPEGs; OP2_EVAL=<js> runs in the page first (`r` is the renderer); OP2_BENCH=1 also times each view.
 //
 // The bench draws one still frame over and over with a GPU sync at each end. It takes the best of several rounds, so load from
@@ -104,7 +105,8 @@ export default async function views(page, { sleep, outDir }) {
   const out = { report: await page.evaluate(() => { window.__op2.ctx.render.dynamicResolution.enabled = false; return window.__op2.world.report; }), views: {} };
   if (process.env.OP2_EVAL) await page.evaluate(`(r => { ${process.env.OP2_EVAL} })(window.__op2.ctx.render)`);
   if (process.env.OP2_BENCH) out.memory = await (await import('./lib/glmem.mjs')).sample(page);
-  for (const [name, x, y, z, tx, ty, tz, fov] of day ? DAY : NIGHT) {
+  const own = process.env.OP2_AT?.split(';').filter(Boolean).map(v => { const [name, at] = v.split(':'); return [name, ...at.split(',').map(Number)]; });
+  for (const [name, x, y, z, tx, ty, tz, fov = 60] of own ?? (day ? DAY : NIGHT)) {
     if (only && !only.includes(name)) continue;
     await page.evaluate(([x, y, z, tx, ty, tz, fov]) => {
       const c = window.__op2.ctx.render.camera;

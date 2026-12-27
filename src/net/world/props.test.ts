@@ -139,17 +139,17 @@ describe('barrels and props are one world in co-op', () => {
 
   it('shares door motion and missing sections between a host and two guests', async () => {
     const { game, all, run, a, host } = await table(2, true, true);
-    const state = (s: Side) => s.objects.doors!.doors[0]!.state();
-    stand(a, -18, -4.8);
+    const state = (s: Side) => s.objects.doors!.doors[1]!.state();
+    stand(a, -9, -4.8);
     run(0.1);
     const hit = a.r.physics.raycast(a.r.player.eye, V(0, 0, -1), 2)!;
     a.objects.damageExplosive(hit.collider, 28, 'smg', hit.point);
     run(0.15);
     expect(state(host).slice(2, 4)).not.toEqual([-1, -1]);
     for (const s of all) expect(state(s)).toEqual(state(host));
-    host.objects.doors!.hostRequest(0, 0, hit.point, a.r.player.position, 1, 'use');
+    host.objects.doors!.hostRequest(1, 0, hit.point, a.r.player.position, 1, 'use');
     run(0.4);
-    for (const s of all) expect(s.objects.doors!.doors[0]!.swing).toBe(-1);
+    for (const s of all) expect(s.objects.doors!.doors[1]!.swing).toBe(-1);
     host.objects.damageExplosivesInRadius(hit.point, 3, 200, 'rocket');
     run(0.2);
     for (const s of all) expect(state(s).slice(2, 4)).toEqual([0, 0]);
@@ -158,12 +158,12 @@ describe('barrels and props are one world in co-op', () => {
 
   it('replicates the broken latch, rebound and grain cuts, including a silent catch-up', async () => {
     const { game, all, run, a, host, b } = await table(2, true, true);
-    stand(a, -18.2, -4.6);
+    stand(a, -9.2, -4.6);
     run(0.1);
     const hit = a.r.physics.raycast(a.r.player.eye, V(0, 0, -1), 2)!;
     a.objects.damageExplosive(hit.collider, 25, 'kick', hit.point);
     run(0.18);
-    const door = (s: Side) => s.objects.doors!.doors[0]!;
+    const door = (s: Side) => s.objects.doors!.doors[1]!;
     expect(door(host).leaves[0]!.speed).toBeGreaterThan(0);
     for (const s of all) {
       const l = door(s).leaves[0]!;
@@ -182,6 +182,41 @@ describe('barrels and props are one world in co-op', () => {
     expect((b.objects.doors!.mesh.getObjectByName('Door • splinters') as THREE.InstancedMesh).count).toBe(0);
     run(2);
     for (const s of all) expect(door(s).leaves[0]!.angle).toBeCloseTo(door(host).leaves[0]!.angle, 2);
+    game.dispose();
+  });
+
+  it('shares a dent, a torn hole, a crazed pane and a hatch thrown open, and a late joiner finds the holes', async () => {
+    const { game, all, run, a, host, b } = await table(2, true, true);
+    const doors = (s: Side) => s.objects.doors!, by = (make: string) => doors(host).doors.find(d => d.make === make)!.id;
+    const shoot = (id: number, leaf: number, x: number, y: number, amount: number, n: number, source = 'smg') => {
+      const l = doors(a).doors[id]!.leaves[leaf]!, at = V(x, y, 0.03).applyQuaternion(l.rotation).add(l.pivot);
+      a.r.player.position.copy(at).add(V(0, -1.2, 1.5));
+      for (let i = 0; i < n; i++) { a.objects.damageExplosive(l.collider, amount, source, at); run(0.05); }
+    };
+    const steel = by('steel'), pane = by('glass'), hatch = by('hatch');
+    shoot(steel, 0, 0.5, 1.6, 25, 2);
+    for (const s of all) {
+      const l = doors(s).doors[steel]!.leaves[0]!;
+      expect(l.whole, 'two rounds only dent it').toBe(true);
+      expect(l.dents.length).toBe(1);
+      expect(l.dents[0]!.depth).toBeCloseTo(doors(host).doors[steel]!.leaves[0]!.dents[0]!.depth, 5);
+    }
+    shoot(steel, 0, 0.5, 1.6, 25, 5);
+    for (const s of all) { const l = doors(s).doors[steel]!.leaves[0]!; expect(l.count).toBeLessThan(l.live.length); expect([...l.live]).toEqual([...doors(host).doors[steel]!.leaves[0]!.live]); }
+    shoot(pane, 0, 0.7, 1.4, 25, 2);
+    for (const s of all) { const l = doors(s).doors[pane]!.leaves[0]!; expect(l.glazed).toBe(true); expect(l.crazes.length).toBe(2); }
+    shoot(pane, 0, 0.7, 1.4, 25, 2);
+    for (const s of all) { const l = doors(s).doors[pane]!.leaves[0]!; expect(l.glazed).toBe(false); expect(l.count).toBeGreaterThan(0); }
+    const lid = doors(host).doors[hatch]!;
+    a.r.player.position.copy(lid.center).add(V(0, -2.5, 0.3));
+    doors(host).hostRequest(hatch, 0, lid.center, a.r.player.position, 1, 'use');
+    run(1.6);
+    for (const s of all) expect(doors(s).doors[hatch]!.leaves[0]!.angle, 'thrown over onto the car').toBeGreaterThan(2);
+    doors(b).reset();
+    for (const d of doors(host).doors) doors(b).adopt(d.state(), true);
+    expect(doors(b).doors[steel]!.leaves[0]!.count).toBe(doors(host).doors[steel]!.leaves[0]!.count);
+    expect(doors(b).doors[pane]!.leaves[0]!.glazed).toBe(false);
+    expect(doors(b).doors[hatch]!.leaves[0]!.angle).toBeGreaterThan(2);
     game.dispose();
   });
 

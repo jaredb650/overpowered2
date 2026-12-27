@@ -96,7 +96,7 @@ export function wayfinding(b: Builder): void {
       g.use(floor ? 'emissiveDim' : 'paintWhite').tint(0.5, 0.36, 0.13).box(-6.9, floor + 3.74, z, 20.8, 0.02, 0.031);
     }
     // Accent portals frame the public-facing side of each corridor door.
-    for (const [x, r] of [[-18, 1.2], [-9, 1.2], [floor ? 0.6 : -2.1, floor ? 1.1 : 1.2], [4, 1.5], [10, 1.2]] as const) {
+    for (const [x, r] of [[-18, floor ? 1.5 : 1.2], [-9, 1.2], [floor ? 0.6 : -2.1, floor ? 1.1 : 1.2], [4, 1.5], [10, 1.2]] as const) {
       for (const s of [-1, 1]) {
         g.use('plaster').tint(...accent).box(x + s * (r + 0.105), floor + 1.96, -5.817, 0.095, 1.96, 0.029);
         g.use('brass').tint(...GOLD).box(x + s * (r + 0.215), floor + 1.96, -5.813, 0.012, 1.96, 0.018);

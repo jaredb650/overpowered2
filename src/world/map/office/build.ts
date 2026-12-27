@@ -8,7 +8,7 @@ import { FACE, type Mat } from '../../kit/geo';
 import { wallFinishes } from '../../wallFinish';
 import type { Kit } from '../../kit/kit';
 import type { MapPlan, MapSpec } from '../spec';
-import { B, type Hole, LV, type Rect, type Rgb, SKIN, T_IN, type WallLine } from './plan';
+import { B, type Hole, LEVELS, LV, type Rect, type Rgb, SKIN, T_IN, type WallLine } from './plan';
 import type { Stuff } from './frame';
 import { faceLooks, type Paint } from './wallLook';
 
@@ -18,9 +18,9 @@ export const CLAD: Rgb = [0.9, 0.93, 1];
 export const CLAD_DAY: Rgb = [0.06, 0.08, 0.12];
 export const CEILING: Rgb = [0.36, 0.37, 0.37];
 const DADO = 1.05;
-const FLOORS = [0, 4.4] as const;
+const FLOORS = LEVELS;
 /** A wall standing through a floor is a piece on each side of it. */
-const STOREYS = [LV.f2, LV.roof] as const;
+const STOREYS = LEVELS.slice(1);
 
 /** Pane widths a window hole is cut into, mullion to mullion. Breakable panes and the frames both use it. */
 export function paneSplit(h: Hole, most = 2.4): [number, number][] {
@@ -57,6 +57,8 @@ const TILE = 4.8;
 
 export class Builder {
   readonly day: boolean;
+  /** False while what is built is over the roof: the minimap is the street and the first floor. */
+  charted = true;
   constructor(readonly k: Kit, readonly spec: MapSpec, day = isOfficeDay()) {
     this.day = day;
   }
@@ -95,12 +97,12 @@ export class Builder {
   }
 
   /** A slab from y0 to y1 over `r` with holes, one collider per bay. Its top is drawn only with `top`. */
-  slab(r: Rect, y0: number, y1: number, holes: readonly Rect[], under: Rgb, top?: { mat: Mat; tint: Rgb }, side: Mat = 'concreteDark', ceil: Mat = 'ceilTile', stuff: Stuff = 'floor'): void {
+  slab(r: Rect, y0: number, y1: number, holes: readonly Rect[], under: Rgb, top?: { mat: Mat; tint: Rgb }, side: Mat = 'concreteDark', ceil: Mat = 'ceilTile', stuff: Stuff = 'floor', tile = TILE): void {
     const g = this.g;
     for (const p of cut(r, holes)) {
       const cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2, hx = (p.x1 - p.x0) / 2, hz = (p.z1 - p.z0) / 2, cy = (y0 + y1) / 2, hy = (y1 - y0) / 2;
       this.k.structure(stuff, () => {
-        for (const [a, c] of bays(p.x0, p.x1, TILE)) for (const [d, e] of bays(p.z0, p.z1, TILE)) this.solid(a, y0, d, c, y1, e);
+        for (const [a, c] of bays(p.x0, p.x1, tile)) for (const [d, e] of bays(p.z0, p.z1, tile)) this.solid(a, y0, d, c, y1, e);
       });
       g.use(ceil).tint(under[0], under[1], under[2]).slab(cx, cy, cz, hx, hy, hz, 3, FACE.ny);
       g.use(side).tint(0.7).slab(cx, cy, cz, hx, hy, hz, 3, FACE.sides);
@@ -124,10 +126,10 @@ export class Builder {
     // On the plan a wall is drawn where it is solid at foot height on its lowest floor, so every doorway shows. One that only
     // stands upstairs is a thin line: the minimap is one picture of two floors.
     const foot = w.y0 + 0.5;
-    const half = w.y0 >= FLOORS[1] - 0.01 ? 0.07 : t + SKIN;
+    const half = w.y0 >= LV.f2 - 0.01 ? 0.07 : t + SKIN, charted = w.y0 < LV.roof - 0.01;
     let run: number | null = null;
     const endRun = (u: number) => {
-      if (run === null) return;
+      if (run === null || !charted) return;
       this.plan.walls.push({ ax: alongX ? run : w.at, az: alongX ? w.at : run, bx: alongX ? u : w.at, bz: alongX ? w.at : u, half });
       run = null;
     };
@@ -205,6 +207,7 @@ export class Builder {
           else g.slab(w.at, cy, um, t + d, hy, hu, 2.4, dir | extra);
         };
         const top = a <= f + 0.01 ? Math.min(b, f + DADO) : a;
+        if (l.bare) { put(a, b, 0, l.wall); continue; }
         put(top, b, 0, l.wall);
         if (top - a < 0.05) continue;
         put(a, top, 0.004, l.dado);
@@ -245,13 +248,14 @@ export class Builder {
       put(h.at, y0 + 0.02, h.w / 2, 0.02, d, 'steelDark', [0.2, 0.2, 0.22]);
       return;
     }
-    if (y0 > w.y0 + 0.5 && h.y0 !== undefined && y0 >= 8) return; // the parapet's gap needs no threshold
+    if (y1 - y0 < 1.5) return; // the parapet's gap needs no threshold
     // A threshold plate, and the doorway on the plan for the squads' room clearing.
     this.g.use('steelDark').tint(0.5);
     if (alongX) this.g.box(h.at, y0 + 0.012, w.at, h.w / 2, 0.012, d + 0.1, FACE.py);
     else this.g.box(w.at, y0 + 0.012, h.at, d + 0.1, 0.012, h.w / 2, FACE.py);
     this.g.tint(1);
-    this.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w });
+    // The chart is one picture of the street and the first floor.
+    if (y0 < LV.roof - 0.01) this.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w });
     if (out && y0 === 0) {
       // A bulkhead lamp over an outside door, so the ways in read from the street.
       const g = this.g, off = w.at + out * (t + 0.07);
@@ -271,11 +275,13 @@ export class Builder {
 
   /** A room's place on the minimap. */
   fill(r: Rect, rgb: Rgb, label = ''): void {
+    if (!this.charted) return;
     this.plan.fills.push({ x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, rgb, label });
   }
 
   /** Cover or a solid block on the minimap. */
   block(x0: number, z0: number, x1: number, z1: number): void {
+    if (!this.charted) return;
     this.plan.blocks.push({ x0, z0, x1, z1 });
   }
 }

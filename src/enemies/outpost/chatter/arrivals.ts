@@ -22,7 +22,7 @@ import { soldierOf, type Soldier } from '../soldier';
 import { isGuest } from '../../../core/coop';
 import { ACTIVE } from '../../../contracts/select';
 import { FINAL_WAVE } from '../../commander/adaptations';
-import { ROOMS, LV } from '../../../world/map/office/plan';
+import { ROOMS, floorY } from '../../../world/map/office/plan';
 import type { Conversations } from './conversations';
 import { SHOUT_RANGE } from './conversations';
 import { CALLIN_FACT, countWord, type Subject } from './kit';
@@ -74,7 +74,7 @@ const CONTACT = 3;
 export const ROOM_FACT: Readonly<Record<string, string>> = {
   'SERVER ROOM': 'serverRoom', 'COPY ROOM': 'copyRoom', SUPPLY: 'supplyRoom', 'BREAK ROOM': 'breakRoom', RECORDS: 'records',
   WAITING: 'waitingRoom', LOBBY: 'lobby', CUBICLES: 'cubicles', DIRECTOR: 'director', 'PRINT ROOM': 'printRoom', IT: 'itRoom',
-  EXECUTIVE: 'executive', 'MEETING A': 'meeting', 'MEETING B': 'meeting', 'OPEN OFFICE': 'openOffice',
+  EXECUTIVE: 'executive', 'MEETING A': 'meeting', 'MEETING B': 'meeting', 'MEETING C': 'meeting', 'MEETING D': 'meeting', 'OPEN OFFICE': 'openOffice',
 };
 
 /** Gear worth a word at the briefing, in order of how much it is worth mentioning. */
@@ -84,10 +84,9 @@ const BRIEF_GEAR: readonly Subject[] = [
 
 /** The player's room on the Office map at this spot, or null outside the named rooms. */
 export function officeRoom(x: number, y: number, z: number): string | null {
-  const floor = y > LV.f2 - 0.6 ? 'f2' : 'g';
-  if (y > LV.roof - 0.6) return null;
   for (const r of ROOMS) {
-    if (r.floor !== floor || x < r.x0 || x > r.x1 || z < r.z0 || z > r.z1) continue;
+    const over = y - floorY(r.floor);
+    if (over < -0.6 || over >= 3.8 || x < r.x0 || x > r.x1 || z < r.z0 || z > r.z1) continue;
     return ROOM_FACT[r.name] ?? null;
   }
   return null;

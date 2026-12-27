@@ -3402,12 +3402,12 @@ export class Player implements PlayerSystem {
   }
 
   /**
-   * How far the solid at (`x`, `z`) reaches along (`dx`, `dz`): a ray from out that way back toward it. A start inside
-   * something else, a deck right behind a post, tries again closer in; inside all the way in, it is no column: NaN.
+   * How far the solid at (`x`, `z`) reaches along (`dx`, `dz`): from the first open air that way, a ray back toward it. So
+   * the wall a pipe is strapped to, a hand's width behind it, is not counted in. No air as far as `far`: no column, NaN.
    */
   private pipeExtent(x: number, y: number, z: number, dx: number, dz: number, far: number): number {
     this.dir.set(-dx, 0, -dz);
-    for (let d = far; d > 0.05; d -= 0.1) {
+    for (let d = 0.06; d <= far + 1e-6; d += 0.07) {
       this.tmp2.set(x + dx * d, y, z + dz * d);
       if (!this.body.castRay(this.tmp2, this.dir, d + 0.02, this.hit3)) return NaN;
       if (this.hit3.toi >= 0.02) return d - this.hit3.toi;

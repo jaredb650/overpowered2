@@ -57,17 +57,18 @@ describe('The Office', () => {
     const r = world.report;
     expect(world.def.id).toBe('office');
     console.info('office', JSON.stringify({ triangles: r.triangles, colliders: r.colliders, lights: r.lights, meshes: r.meshes, nav: nav().nodeCount, links: r.navLinks }));
-    // The furniture is built of the parts it breaks into (world/furniture.ts), about 140,000 of these; the signs are 25,000 more.
-    expect(r.triangles as number).toBeLessThan(430000);
-    expect(r.colliders as number).toBeLessThan(1300); // walls and floors stand in bays that can come down one by one
+    // The furniture is built of the parts it breaks into (world/furniture.ts), about 240,000 of these; the signs are 25,000 more, and
+    // the tower's eleven floors 190,000 with what is on them. A third of all this is behind walls from anywhere.
+    expect(r.triangles as number).toBeLessThan(630000);
+    expect(r.colliders as number).toBeLessThan(2400); // walls and floors stand in bays that can come down one by one
     // Baked into the light volume: they cost map load (about a millisecond each), nothing a frame.
-    expect(r.lights as number).toBeLessThan(185);
+    expect(r.lights as number).toBeLessThan(290);
   });
 
   it('keeps the ways through the furnished rooms clear', () => {
     // The nav charges for cells beside furniture, so straight is up to 1.6 times the distance; round through the corridors is far more.
-    // Between the doors of the copy and print rooms, down the middle of the waiting room and from its one door to the other.
-    const ways = [0, 4.4].flatMap(y => [[V(-9, y, -7.5), V(-12.5, y, -12)], [V(-12.5, y, -12), V(-10.5, y, -16)]] as const);
+    // Between the doors of the copy room, from the tower's lift to both ways into its lobby, down the middle of the waiting room and from its one door to the other.
+    const ways = [[V(-9, 0, -7.5), V(-12.5, 0, -12)], [V(-12.5, 0, -12), V(-10.5, 0, -16)], [V(-16, 4.4, -12.5), V(-18, 4.4, -7.5)], [V(-12.5, 4.4, -12.5), V(-9, 4.4, -7.5)]] as const;
     for (const [a, c] of [...ways, [V(-9, 0, 9.8), V(-9, 0, 17)], [V(-12.8, 0, 13), V(-5.2, 0, 13)]] as const) expect(route(a, c), `${a.toArray()} to ${c.toArray()}`).toBeLessThan(a.distanceTo(c) * 1.6 + 0.6);
   });
 
@@ -111,7 +112,8 @@ describe('The Office', () => {
       else if (!(route(hub, s.position) < 400)) lost.push(`the lobby cannot reach entrance ${s.position.toArray()}`);
     }
     for (const r of plan.ROOMS) {
-      const c = V((r.x0 + r.x1) / 2, plan.floorY(r.floor), (r.z0 + r.z1) / 2);
+      // The tower's stairs have only a landing at their door.
+      const landing = /stair-t/.test(r.id), c = V(landing ? r.x0 + 1.5 : (r.x0 + r.x1) / 2, plan.floorY(r.floor), landing ? r.z0 + 2.5 : (r.z0 + r.z1) / 2);
       const out = V(0, 0, 0);
       // The room's middle may hold furniture: any node in the room will do.
       if (!nav().nearest(V(c.x, c.y + 0.1, c.z), Math.min(r.x1 - r.x0, r.z1 - r.z0) / 2, out) || Math.abs(out.y - c.y) > 0.5) { lost.push(`${r.id} has no nav`); continue; }
@@ -218,7 +220,8 @@ describe('The Office', () => {
       doors.reset();
       for (const d of doors.doors) doors.adopt([d.id, 1, -1, -1], true);
       tick();
-      expect(doors.doors.length).toBe(44);
+      // Every doorway in the plan, the bridge's far end, and the two lift hatches.
+      expect(doors.doors.length).toBe(plan.DOOR_WALLS.reduce((n, w) => n + w.holes.filter(h => h.kind === 'door' && h.y1 - (h.y0 ?? w.y0) > 2).length, 0) + 1 + plan.HATCHES.length);
       for (const d of doors.doors) {
         for (const y of [-0.78, 0.26]) for (const offset of [-0.38, 0, 0.38]) {
           const a = d.center.clone().addScaledVector(d.normal, -1.1).addScaledVector(d.across, offset);
@@ -654,7 +657,7 @@ describe('The Office', () => {
     });
 
     it('reaches the perch on the tower from the AC unit', () => {
-      place(-17, 11, -4.2, -17, -9);
+      place(-17, 11, -2.6, -17, -7);
       climbAhead();
       expect(on(parkour.PERCH.y), `perch, at ${body().position.toArray().map(v => v.toFixed(2))}`).toBe(true);
     });

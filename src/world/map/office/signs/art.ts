@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../../../core/contracts';
-import { INNER, LIFT_WALLS, LV, OUTER, type WallLine } from '../plan';
+import { INNER, LIFT_WALLS, LV, OUTER, TOWER_CORE, type WallLine } from '../plan';
 import {
   arrow, box, crest, disc, FIRE, FIRST, GREY, GROUND, INK, leaving, line, ORDER, PAPER, para, pictogram, PLANT, poly, SAFE, text, WARN, wear, WHITE,
   type C2D, type Pictogram,
@@ -70,8 +70,8 @@ room('G07', 'Stairs', 'Up to first floor', GROUND);
 room('G08', 'Cleaner’s store', 'Mops by appointment', GROUND);
 room('G09', 'Supply', 'Key holder: vacant', GROUND);
 room('G10', 'Cubicles', 'Desks 1 to 24', GROUND);
-room('101', 'Director', 'By appointment only', FIRST, { brass: true });
-room('102', 'Print room', 'Copies of the copy room', FIRST);
+room('101', 'Tower lobby', 'Visitors: levels 1 to 11', FIRST, { brass: true });
+room('102', 'Emergency stairs', 'Emergencies by appointment', FIRST);
 room('103', 'IT', 'Have you filed a ticket?', FIRST);
 room('104', 'Executive suite', 'In a meeting', FIRST);
 room('106', 'Meeting A', '', FIRST, { slider: true });
@@ -79,6 +79,15 @@ room('107', 'Meeting B', '', FIRST, { slider: true });
 room('100', 'Stairs', 'Down to ground floor', FIRST);
 /** The slide of a meeting room's sign, over the half that is not so. */
 art('slider', 119, 36, 700, (c, w, h) => { box(c, '#dedbd0', 0, 0, w, h); for (let i = 0; i < 5; i++) line(c, '#9d9b92', 2, 44 + i * 8, 9, 44 + i * 8, 27); });
+
+/** Beside the lift on every floor of the tower: the number, and what is kept there. */
+export const LEVELS: readonly string[] = ['Post room', 'Typing pool', 'Appeals', 'Archive', 'Meetings C and D', 'Personnel', 'Refurbishment', 'Computer operations', 'Canteen', 'Deputies', 'Director'];
+for (const [i, words] of LEVELS.entries()) art(`tower-${i + 1}`, 260, 330, 300, (c, w, h) => {
+  box(c, FIRST, 0, 0, w, h);
+  box(c, '#ebe7da', 10, 10, w - 20, h - 86);
+  text(c, FIRST, String(i + 1), w / 2, 196, 168, { align: 'center', weight: 0.17, fit: w - 50 });
+  text(c, WHITE, words, w / 2, h - 28, 30, { align: 'center', fit: w - 26 });
+});
 
 type Way = readonly [dir: number, picture: Pictogram | 'out' | null, words: string];
 /** Hangs across a corridor. White on the floor's colour, so it reads from the far end. */
@@ -100,7 +109,7 @@ way('way-west', GROUND, [0, null, 'Records · Copy room'], [0, null, 'Break room
 way('way-east', GROUND, [0, 'stairs', 'Stairs'], [1, 'out', 'Reception · Way out']);
 way('way-cubicles-north', GROUND, [1, 'car', 'Car park'], [3, null, 'Supply']);
 way('way-cubicles-south', GROUND, [0, 'out', 'Way out'], [1, null, 'Reception']);
-way('way-first-west', FIRST, [0, null, 'Print room · Meeting A'], [0, null, 'Director · Executive suite']);
+way('way-first-west', FIRST, [0, 'stairs', 'Tower · Meeting A'], [0, null, 'Executive suite']);
 way('way-first-east', FIRST, [0, 'stairs', 'Stairs'], [0, 'out', 'Open office · Fire escape']);
 way('way-open-north', FIRST, [0, 'stairs', 'Stairs · Way out'], [1, 'car', 'Skybridge to car park']);
 way('way-open-south', FIRST, [1, null, 'Meeting A · Meeting B'], [0, null, 'Open office']);
@@ -162,7 +171,7 @@ const floorPlan = (floor: 0 | 1): void => art(`evacuation-${floor}`, 620, 520, 8
     }
     run(u, l.to);
   };
-  for (const l of INNER) wall(l, false);
+  for (const l of [...INNER, ...(floor ? TOWER_CORE : [])]) wall(l, false);
   for (const l of [...OUTER, ...LIFT_WALLS]) wall(l, l.t !== undefined);
   // The lift, crossed out.
   line(c, FIRE, 3, X(2.3), Z(-17.5), X(5.7), Z(-14.4)); line(c, FIRE, 3, X(5.7), Z(-17.5), X(2.3), Z(-14.4));
@@ -206,8 +215,8 @@ art('directory', 760, 1000, 700, (c, w, h) => {
     }
     y += 12;
   };
-  floor('R', 'Roof', PLANT, [['R01', 'Plant. Access by fire escape']]);
-  floor('1', 'First floor', FIRST, [['101', 'Director'], ['102', 'Print room'], ['103', 'IT'], ['104', 'Executive suite'], ['106', 'Meeting A, Meeting B'], ['108', 'Open office, skybridge to car park']]);
+  floor('R', 'Roof', PLANT, [['T1', 'Tower, levels 1 to 11']]);
+  floor('1', 'First floor', FIRST, [['101', 'Tower lobby, lift to levels 1 to 11'], ['102', 'Emergency stairs'], ['103', 'IT'], ['104', 'Executive suite'], ['106', 'Meeting A, Meeting B'], ['108', 'Open office, skybridge to car park']]);
   floor('G', 'Ground floor', GROUND, [['G01', 'Reception, public counter'], ['G02', 'Waiting area'], ['G03', 'Records'], ['G04', 'Break room (staff)'], ['G05', 'Server room (staff)'], ['G06', 'Copy room'], ['G09', 'Supply (staff)'], ['G10', 'Cubicles, car park']]);
   text(c, '#aeb8b8', 'The lift is under review. Please use the stairs.', 26, h - 18, 14, { fit: 560 });
   text(c, '#aeb8b8', 'ES/9-14', w - 26, h - 18, 14, { align: 'right' });

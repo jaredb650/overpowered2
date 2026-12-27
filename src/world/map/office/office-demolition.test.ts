@@ -13,6 +13,7 @@ import { AIRSTRIKE, WARTHOG } from '../../../progression/data';
 import { TUNING } from '../../../weapons/data';
 import type { Range } from '../../../weapons/testkit';
 import type { StructuralNode } from '../../destruction';
+import { ofTower } from '../../structuralFrame';
 
 // The map is chosen when the modules load.
 vi.hoisted(() => { vi.stubGlobal('location', { search: '?map=office' }); });
@@ -42,7 +43,7 @@ function lost(part: 'park' | 'tower' | 'office' | 'outside'): number {
   for (const [id, a] of members) if (a === part) { all++; gone += 1 - Math.min(1, left.get(id) ?? 0); }
   return (100 * gone) / all;
 }
-const towerStands = () => office().nodes.some(n => n.kind === 'tower' && n.state === 'intact');
+const towerStands = () => !office().frame!.toppled;
 const boom = (at: THREE.Vector3, radius: number, damage: number, source: string) => world.objects.damageExplosivesInRadius(at, radius, damage, source);
 /** Where something flying from `from` to `to` meets the map. */
 const meets = (from: THREE.Vector3, to: THREE.Vector3) => {
@@ -97,7 +98,7 @@ beforeAll(async () => {
   r.physics.step(1 / 60);
   for (const n of office().nodes) {
     const { x, z } = n.basePos;
-    members.set(n.origId, x > 39.5 && Math.abs(z) < 27 ? 'park' : n.kind === 'tower' ? 'tower' : Math.abs(x) < 28.6 && Math.abs(z) < 18.6 ? 'office' : 'outside');
+    members.set(n.origId, x > 39.5 && Math.abs(z) < 27 ? 'park' : ofTower(office().spec.tower!, n, 2) ? 'tower' : Math.abs(x) < 28.6 && Math.abs(z) < 18.6 ? 'office' : 'outside');
   }
 }, 180000);
 

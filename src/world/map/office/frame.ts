@@ -31,7 +31,9 @@ export const FABRIC = {
   floor: { kind: 'slab', material: 'concrete', role: 'infill', hp: 285, mat: 'concrete', color: [0.62, 0.62, 0.63] },
   column: { kind: 'column', material: 'concrete', role: 'load_bearing', hp: 360, mat: 'concrete', color: [0.68, 0.68, 0.7] },
   parapet: { kind: 'wall', material: 'concrete', role: 'infill', hp: 80, mat: 'concrete', color: [0.62, 0.62, 0.64] },
-  tower: { kind: 'tower', material: 'masonry', role: 'infill', hp: 2700, mat: 'concrete', color: [0.6, 0.6, 0.62] },
+  // The tower's outside: a column every 4 m, and the bands of cladding between them at each floor's edge.
+  mullion: { kind: 'column', material: 'concrete', role: 'load_bearing', hp: 260, mat: 'concrete', color: [0.6, 0.62, 0.66] },
+  band: { kind: 'wall', material: 'masonry', role: 'infill', hp: 60, mat: 'concrete', color: [0.6, 0.62, 0.66] },
   stair: { kind: 'catwalk', material: 'concrete', role: 'infill', hp: 420, mat: 'concrete', color: [0.66, 0.66, 0.68] },
   // The tiled wall under the main stairs' open side.
   spandrel: { kind: 'wall', material: 'masonry', role: 'infill', hp: 90, mat: 'concrete', color: [0.74, 0.71, 0.66] },
@@ -39,6 +41,12 @@ export const FABRIC = {
   // What hangs on the outside: landings and flights, scaffold and canopy bays; posts; plywood sheets; the stone fin; the sign.
   deck: { kind: 'catwalk', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 85, mat: 'steelDark', color: [0.4, 0.42, 0.46] },
   post: { kind: 'column', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 80, mat: 'steelDark', color: [0.5, 0.52, 0.56] },
+  // What is bolted to a shaft's walls: landing sills, bracket beams, a counterweight, a ladder.
+  sill: { kind: 'wall', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 90, mat: 'steelDark', color: [0.4, 0.42, 0.46] },
+  // A lift's car, whole.
+  liftcar: { kind: 'wall', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 130, mat: 'steelDark', color: [0.5, 0.52, 0.54] },
+  // Pipes down the outside walls.
+  downpipe: { kind: 'wall', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 60, mat: 'steelDark', color: [0.2, 0.26, 0.27] },
   // The ticket booth and the louvred plant beside it: a steel box that goes over in one piece.
   cabin: { kind: 'wall', material: 'heavy_steel', made: 'metal', role: 'infill', hp: 110, mat: 'steelDark', color: [0.3, 0.38, 0.4] },
   // Sheet steel you could lift a corner of: crates, dumpsters, condensers, ticket readers.

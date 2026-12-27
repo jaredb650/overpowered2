@@ -5,7 +5,7 @@ import { partitionSkyDirs, resampleVoxelGrid, type BakeJob, type BakeResult } fr
 import type { BakeWorkerIn, BakeWorkerOut } from './bake.worker';
 
 const DEFAULT_CELL = 1.5;
-const MAX_DIMS = [200, 48, 200] as const;
+const MAX_DIMS = [200, 64, 200] as const;
 /** Per-frame budget for the isSolid sweep, which has to run on the main thread. */
 const SLICE_MS = 10;
 /** Keep the fine occupancy sweep inside this many seconds, by dropping to one sample per voxel if needed. */

@@ -12,6 +12,7 @@ import type { MapSpec } from '../spec';
 import { bays, Builder } from './build';
 import { outdoorClimbs } from './approaches';
 import { apart } from './cars';
+import { authorClimbs } from './climbs';
 import { hoarding } from './hoarding';
 import { B, LV, PARAPET, PARK, T_OUT, TOWER } from './plan';
 
@@ -36,7 +37,7 @@ export const SCAFFOLD = {
 /** The gondola under the plaza face's broken window: a step up off the canopy, a window in, a climb to the parapet. It hangs clear of the ribs. */
 export const GONDOLA = { x0: 13, x1: 22.5, z0: B.z1 + T_OUT / 2 + 0.36, z1: B.z1 + T_OUT / 2 + 1.66, y: 5.35 } as const;
 /** The gondola on the tower's face, over the roof's AC unit: a perch over the roof and the plaza. */
-export const PERCH = { x0: -20, x1: -14, z0: TOWER.z1 + 0.3, z1: TOWER.z1 + 1.5, y: 13 } as const;
+export const PERCH = { x0: -20, x1: -14, z0: TOWER.z1 + T_OUT / 2 + 0.36, z1: TOWER.z1 + T_OUT / 2 + 1.66, y: 13 } as const;
 /** The sign across the gap between the roof and the car park's roof: its south face is the wall run. It hangs over both copings (9.9) without touching them, between a post on each roof. */
 export const SIGN = { x0: B.x1 - 0.7, x1: PARK.x0 + 0.5, z: -13.6, t: 0.3, y0: PARAPET + 0.3, y1: PARAPET + 6.7, posts: [B.x1 - 0.95, PARK.x0 + 0.75], girder: { x0: B.x1 + T_OUT / 2 + 0.25, x1: PARK.x0 - 0.45, y0: PARAPET - 0.3 } } as const;
 
@@ -184,7 +185,7 @@ function davit(b: Builder, x: number, z: number): Omit<CradleArm, 'lug' | 'cable
 
 /** An arm bolted to the tower's face: a plate, a beam and the strut under it. */
 function bracket(b: Builder, x: number, z: number): Omit<CradleArm, 'lug' | 'cable'> {
-  const { g, k } = b, wall = TOWER.z1, y = PERCH.y + 6, head = new THREE.Vector3(x, y - 0.17, z);
+  const { g, k } = b, wall = TOWER.z1 + T_OUT / 2, y = PERCH.y + 6, head = new THREE.Vector3(x, y - 0.17, z);
   const runs = apart(b, 0, 0, 0, 0, () => {
     g.use('steelDark').tint(0.5).box(x, y - 0.4, wall + 0.02, 0.17, 0.56, 0.02);
     for (const u of [-1, 1]) for (const v of [-0.86, 0.06]) g.use('steel').tint(0.6).box(x + u * 0.12, y + v, wall + 0.05, 0.022, 0.022, 0.015);
@@ -253,6 +254,7 @@ export function authorParkour(k: Kit, spec: MapSpec): void {
   outdoorClimbs(b);
   scaffold(b);
   cradle(b, GONDOLA, B.z1 + T_OUT / 2, (x, z) => davit(b, x, z));
-  cradle(b, PERCH, TOWER.z1, (x, z) => bracket(b, x, z));
+  cradle(b, PERCH, TOWER.z1 + T_OUT / 2, (x, z) => bracket(b, x, z));
   sign(b);
+  authorClimbs(b);
 }

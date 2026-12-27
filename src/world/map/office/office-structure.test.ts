@@ -8,6 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CG, type Ctx } from '../../../core/contracts';
 import type { StructuralNode } from '../../destruction';
 import type { NavKeeper } from '../../navKeeper';
+import { ofTower } from '../../structuralFrame';
 
 let world: import('../../World').World;
 let plan: typeof import('./plan');
@@ -166,15 +167,18 @@ describe('the Office comes apart', () => {
   });
 
   it('keeps its tower while the east wing goes, and loses it with the west', () => {
-    const tower = nodes('tower')[0]!, carriers = () => ['facade', 'core', 'column'].flatMap(standing);
+    const { frame } = office(), carriers = () => ['facade', 'core', 'column'].flatMap(standing).filter(n => n.basePos.y < 9), high = () => office().nodes.filter(n => n.state === 'intact' && ofTower(office().spec.tower!, n, 2));
+    const all = high().length;
+    expect(all).toBeGreaterThan(700);
     remove(carriers().filter(n => n.basePos.x > 4));
     run(12);
-    expect(tower.state).toBe('intact');
+    expect(frame!.toppled).toBe(false);
+    expect(high().length).toBe(all);
     remove(carriers().filter(n => n.basePos.x < -4));
-    run(20);
-    expect(tower.state).toBe('gone');
-    const { frame } = office(), { up } = (frame as unknown as { tower: { up: boolean } }).tower;
-    expect(up).toBe(false);
+    run(24);
+    expect(frame!.toppled).toBe(true);
+    expect(frame!.idle).toBe(true);
+    expect(high().map(n => n.id)).toEqual([]);
     // It lies inside the map, out over the open plaza, and none of it hangs in the air.
     const { min, max } = world.bounds, rubble = frame!.breaks().rubble;
     expect(rubble.every(([x, , z]) => x > min.x && x < max.x && z > min.z && z < max.z)).toBe(true);
@@ -183,7 +187,34 @@ describe('the Office comes apart', () => {
     expect(destruction().activeDynamicBodies).toBe(0);
     world.reset();
     physics.step(1 / 60);
-    expect(nodes('tower')[0]!.state).toBe('intact');
+    expect(high().length).toBe(all);
+    expect(frame!.toppled).toBe(false);
+    expect(colliders()).toBe(whole.colliders);
+  }, 60000);
+
+  it('breaks its tower at the storey that loses its supports: everything above it goes, a room blown open is only a hole', () => {
+    const t = office().spec.tower!, storey = (n: number) => office().nodes.filter(m => m.state === 'intact' && m.supportRole === 'load_bearing' && ofTower(t, m, n) && !ofTower(t, m, n + 1));
+    // Two rockets on the ninth floor open it to the sky and leave the tower standing.
+    for (const x of [-14, -10]) destruction().blast(V(x, plan.towerY(8) + 1.6, -5.4), 8, 100, 'rocket');
+    run(6);
+    expect(office().frame!.toppled).toBe(false);
+    expect(office().nodes.filter(n => n.state !== 'intact' && ofTower(t, n, 9)).length).toBeGreaterThan(1);
+    world.reset();
+    physics.step(1 / 60);
+    // Four in ten of a storey's supports gone: it holds. Then the rest of them.
+    const level = 6, list = storey(level), some = list.filter((_, i) => i % 5 < 2);
+    remove(some);
+    run(6);
+    expect(office().frame!.toppled).toBe(false);
+    remove(storey(level).filter((_, i) => i % 3 < 2));
+    run(24);
+    expect(office().frame!.toppled).toBe(true);
+    expect(office().nodes.filter(n => n.state === 'intact' && ofTower(t, n, level + 1)).map(n => n.id)).toEqual([]);
+    // Nothing that stood on those floors was left behind in the air.
+    expect(world.objects.props.props.filter(p => p.swept).length).toBeGreaterThan(100);
+    world.reset();
+    physics.step(1 / 60);
+    expect(world.objects.props.props.every(p => p.alive && !p.swept)).toBe(true);
     expect(colliders()).toBe(whole.colliders);
   }, 60000);
 
@@ -207,7 +238,7 @@ describe('the Office comes apart', () => {
       remove(standing('facade').filter(n => n.basePos.distanceTo(at) > 24 && n.basePos.y > 5).slice(0, 3));
       run(1);
       expect(part.state, part.id).toBe('intact');
-      remove(office().nodes.filter(n => n !== part && n.state === 'intact' && n.kind !== 'tower' && where(n.basePos)));
+      remove(office().nodes.filter(n => n !== part && n.state === 'intact' && where(n.basePos)));
       run(8);
       expect(office().byId.get(part.id)?.state ?? 'gone', part.id).not.toBe('intact');
       world.reset();

@@ -1695,6 +1695,28 @@ function stack(id: string, layers: readonly SoundLayer[]): SoundDef {
 }
 
 const stacks: SoundDef[] = [
+  // The Office's steel doors, hatches and lift doors, its toughened glass, and tape across a doorway (world/map/office/doors.ts):
+  // sheet metal and clangs under the doors' own latches and hinges.
+  stack('steel_door_open', [{ id: 'door_open', pitch: 0.84 }, { id: 'metal_clang', pitch: 1.75, duration: 0.09, volume: 0.2 }]),
+  stack('steel_door_close', [{ id: 'door_close', pitch: 0.72 }, { id: 'metal_clang', pitch: 0.6, duration: 0.4, volume: 0.42 }]),
+  stack('steel_door_hinge', [{ id: 'door_hinge', pitch: 0.74 }, { id: 'metal_groan', pitch: 2.1, duration: 0.35, volume: 0.09 }]),
+  stack('steel_door_stop', [{ id: 'metal_clang', pitch: 0.68, duration: 0.35, volume: 0.55 }, { id: 'door_stop', pitch: 0.8 }]),
+  stack('steel_door_kick', [{ id: 'door_kick', pitch: 0.86 }, { id: 'metal_clang', pitch: 0.48, duration: 0.7, volume: 0.95 }, { id: 'sheet_metal_destroyed', pitch: 1.4, duration: 0.22, volume: 0.25 }]),
+  stack('steel_door_latch', [{ id: 'metal_clang', pitch: 1.35, duration: 0.16, volume: 0.6 }, { id: 'door_latch', pitch: 0.82 }]),
+  stack('steel_door_hit', [{ id: 'impact_metal', pitch: 0.94, volume: 0.85 }, { id: 'metal_clang', pitch: 0.82, duration: 0.14, volume: 0.22 }]),
+  stack('steel_door_split', [{ id: 'sheet_metal_destroyed', pitch: 0.95, volume: 0.85 }, { id: 'metal_clang', pitch: 0.56, duration: 0.6, volume: 0.6 }]),
+  stack('steel_door_land', [{ id: 'metal_clang', pitch: 0.86, duration: 0.45, volume: 0.5 }, { id: 'sheet_metal_destroyed', pitch: 1.25, duration: 0.2, volume: 0.2 }]),
+  stack('tempered_door_open', [{ id: 'door_open', pitch: 1.2 }]),
+  stack('tempered_door_close', [{ id: 'door_close', pitch: 1.2 }, { id: 'impact_glass', pitch: 0.6, duration: 0.08, volume: 0.12 }]),
+  stack('tempered_door_hinge', [{ id: 'door_hinge', pitch: 1.15, volume: 0.7 }]),
+  stack('tempered_door_stop', [{ id: 'door_stop', pitch: 1.1 }, { id: 'impact_glass', pitch: 0.5, duration: 0.12, volume: 0.3 }]),
+  stack('tempered_door_kick', [{ id: 'door_kick', pitch: 1.05, volume: 0.8 }, { id: 'impact_glass', pitch: 0.62, volume: 0.7 }]),
+  stack('tempered_door_latch', [{ id: 'door_latch', pitch: 1.2, volume: 0.6 }]),
+  stack('tempered_door_hit', [{ id: 'impact_glass', pitch: 0.9, volume: 0.9 }, { id: 'glass_break', pitch: 1.9, duration: 0.14, volume: 0.28 }]),
+  stack('tempered_door_split', [{ id: 'glass_break', pitch: 0.8 }, { id: 'glass_break', pitch: 1.35, delay: 0.05, volume: 0.7 }]),
+  stack('lift_open', [{ id: 'metal_clang', pitch: 0.5, duration: 0.12, volume: 0.3 }, { id: 'door_hinge', pitch: 0.5, delay: 0.06 }, { id: 'metal_groan', pitch: 1.6, duration: 0.8, volume: 0.22, delay: 0.05 }]),
+  stack('lift_close', [{ id: 'metal_groan', pitch: 1.75, duration: 0.75, volume: 0.18 }, { id: 'door_close', pitch: 0.62, delay: 0.8, volume: 0.8 }]),
+  stack('tape_snap', [{ id: 'gear_rustle', pitch: 1.9, duration: 0.12, volume: 0.9 }, { id: 'bullet_snap', pitch: 1.5, duration: 0.05, volume: 0.12 }]),
   // Levels are in the sample table: 0.75 / 0.5625 / 0.75. See enemy_headshot3 there for its silence.
   stack('bastion_crash', [
     { id: 'mech_ragdoll_impact', pitch: 0.67, volume: 1.35 },

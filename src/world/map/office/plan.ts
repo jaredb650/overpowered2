@@ -7,13 +7,18 @@
  */
 import type { MechPad, OvertimeMarks } from '../../../enemies/outpost/overtime/plan';
 import type { Mat } from '../../kit/geo';
+import {
+  bay, door, type Hole, liftDoor, PAINT, pane, rect, type Rect, type Rgb, room, type Room, steel, glazed, TOWER_FLOORS, towerY, type WallLine, wx, wz,
+} from './planKit';
+import { hatches, LIFT2, LOBBY_DOORS, LOBBY_ROOMS, ROOF_DOOR, TOWER, TOWER_CORE, TOWER_ROOMS, TOWER_WALLS } from './towerPlan';
 
-export type Rgb = readonly [number, number, number];
-export interface Rect { x0: number; z0: number; x1: number; z1: number }
-export const rect = (x0: number, z0: number, x1: number, z1: number): Rect => ({ x0, z0, x1, z1 });
+export * from './planKit';
+export { LIFT2, TOWER, TOWER_CORE, TOWER_WALLS };
 
-/** The three floors, and so the nav's levels. A desk, a planter, a scaffold tier or an AC unit is never floor. */
+/** The street, the first floor and the roof. */
 export const LV = { g: 0, f2: 4.4, roof: 8.8 } as const;
+/** Every height there is a floor at, and so the nav's levels: those, the tower's floors and its roof. A desk, a planter, a scaffold tier or an AC unit is never floor. */
+export const LEVELS: readonly number[] = [LV.g, LV.f2, ...Array.from({ length: TOWER_FLOORS + 1 }, (_, i) => towerY(i + 1))];
 export const CEIL = { g: 4.0, f2: 8.4 } as const;
 export const PARAPET = 9.8;
 export const SKIN = 0.06;
@@ -27,14 +32,12 @@ export const B = rect(-28, -18, 28, 18);
 export const SITE = rect(-70, -42, 74, 60);
 /** Nav, minimap and the light bake stop a little past it. Whole metres, so nav cell centres sit on the half metre. */
 export const BOUNDS = rect(-72, -44, 76, 62);
-export const SKY = 34;
+export const SKY = 78;
 
 /** The car park: ground, deck and open roof, a ramp up each side. */
 export const PARK = { ...rect(40, -18, 70, 20), ramp1: { x: 65, w: 6, z0: 16, z1: -10 }, ramp2: { x: 53, w: 6, z0: -13, z1: 13 } } as const;
 /** The skybridge from the open office to the car park's deck. */
 export const BRIDGE = { x0: B.x1, x1: PARK.x0, z0: -12, z1: -8, roof: 8.0 } as const;
-/** The tower over the west half of the roof: out of bounds, a face to look at and a gondola to stand on. */
-export const TOWER = { ...rect(-27.4, -17.7, -6, -8), top: 60 } as const;
 /** The lift shaft, open from the ground to its machine room on the roof. */
 export const LIFT = { ...rect(2, -18, 6, -14), top: 12 } as const;
 /** Stair A, ground to upstairs: a flight on the west side of the core and a gallery on the east. */
@@ -52,32 +55,16 @@ export const CANOPY = { ...rect(-1, 18, 11, 23), top: 3.9 } as const;
 export const STREET_Z = 46;
 export const CROSSINGS = [-31, 5, 57] as const;
 
+/** The turns of the tower's stairs, half way up each storey: floor to the nav, and to nothing else. */
+export const NAV_LEVELS: readonly number[] = [...LEVELS, ...LEVELS.slice(1, -1).map(y => y + 2.3)];
+
 // -------------------------------------------------------------------------------------------------
 // Rooms
 // -------------------------------------------------------------------------------------------------
 
-export type Floor = 'g' | 'f2';
-
-export interface Room extends Rect {
-  /** Zone id. Starts with an audio room name: roomForZone matches by substring. */
-  id: string;
-  name: string;
-  floor: Floor;
-  /** Floor finish. */
-  mat: Mat;
-  tint: Rgb;
-  /** Wall paint and the minimap's fill. */
-  paint: Rgb;
-  /** Light colour, and how bright. 0 is dark (the server room is lit by its racks). */
-  light: number;
-  lux: number;
-}
-
 const CARPET: Mat = 'weave';
 // Dim, warm and uneven on purpose: a room is a few pools of light with darkness between them, not one white ceiling.
 const PALE: Rgb = [0.92, 0.94, 0.92];
-const room = (floor: Floor, id: string, name: string, r: Rect, mat: Mat, tint: Rgb, paint: Rgb, light = 0xf2f8f4, lux = 20): Room =>
-  ({ ...r, floor, id, name, mat, tint, paint, light, lux });
 
 export const ROOMS: readonly Room[] = [
   room('g', 'refinery-server', 'SERVER ROOM', rect(-28, -18, -14, -6), 'gridMetal', [0.8, 0.84, 0.86], [0.1, 0.5, 0.9], 0x3fb4ff, 0),
@@ -91,8 +78,7 @@ export const ROOMS: readonly Room[] = [
   room('g', 'refinery-waiting', 'WAITING', rect(-14, 8, -4, 18), CARPET, [0.25, 0.3, 0.29], [0.3, 0.7, 0.66]),
   room('g', 'refinery-lobby', 'LOBBY', rect(-4, -2, 14, 18), 'terrazzo', [1, 1, 1], [0.2, 0.8, 1], 0xfff4e8, 19),
   room('g', 'refinery-cubicles', 'CUBICLES', rect(14, -18, 28, 18), CARPET, [0.3, 0.355, 0.36], [0.5, 0.62, 0.9]),
-  room('f2', 'refinery-director', 'DIRECTOR', rect(-28, -18, -14, -6), CARPET, [0.33, 0.36, 0.32], [0.8, 0.2, 0.3], 0xfff0dc, 13),
-  room('f2', 'refinery-print', 'PRINT ROOM', rect(-14, -18, -4, -6), 'glazed', PALE, [0.86, 0.62, 0.2]),
+  ...LOBBY_ROOMS,
   room('f2', 'refinery-stair2', 'STAIRS', rect(-4, -18, 2, -6), 'concrete', [0.8, 0.8, 0.82], [0.7, 0.72, 0.76], 0xfff4e6, 15),
   room('f2', 'refinery-lift2', 'LIFT LOBBY', rect(2, -14, 6, -6), 'glazed', PALE, [0.7, 0.72, 0.76], 0xffecd2, 9),
   room('f2', 'refinery-it', 'IT', rect(6, -18, 14, -6), 'grate', [0.6, 0.64, 0.7], [0.2, 0.9, 0.6], 0xc8ffe8, 9),
@@ -103,42 +89,12 @@ export const ROOMS: readonly Room[] = [
   room('f2', 'refinery-meeting2', 'MEETING B', rect(-14, 8, -4, 18), CARPET, [0.2, 0.22, 0.27], [0.4, 0.86, 1], 0xfff0d8, 25),
   room('f2', 'refinery-open', 'OPEN OFFICE', rect(-4, -2, 28, 18), CARPET, [0.3, 0.355, 0.36], [0.5, 0.62, 0.9]),
   room('f2', 'refinery-open2', 'OPEN OFFICE', rect(14, -18, 28, -2), CARPET, [0.3, 0.355, 0.36], [0.5, 0.62, 0.9]),
+  ...TOWER_ROOMS,
 ];
-
-export const floorY = (f: Floor): number => (f === 'g' ? LV.g : LV.f2);
-export const ceilY = (f: Floor): number => (f === 'g' ? CEIL.g : CEIL.f2);
 
 // -------------------------------------------------------------------------------------------------
 // Walls
 // -------------------------------------------------------------------------------------------------
-
-/**
- * A hole in a wall. `kind` decides what fills it: full doorways get paired swing doors, a pane gets breakable glass, a bay is a full
- * height hole with no glass (the broken ones the parkour comes in through).
- */
-export interface Hole { at: number; w: number; y0?: number; y1: number; kind: 'door' | 'pane' | 'bay' }
-
-/** A straight wall. `axis` 'x' runs along x at z = `at`; 'z' runs along z at x = `at`. */
-export interface WallLine {
-  axis: 'x' | 'z';
-  at: number;
-  from: number;
-  to: number;
-  y0: number;
-  y1: number;
-  holes: readonly Hole[];
-  /** A glass partition: a low base, a head and mullions, and panes in between. */
-  glass?: boolean;
-  t?: number;
-}
-
-const door = (at: number, w = 2.4, y0 = 0, h = 2.8): Hole => ({ at, w, y0, y1: y0 + h, kind: 'door' });
-const pane = (at: number, w: number, y0: number, y1: number): Hole => ({ at, w, y0, y1, kind: 'pane' });
-const bay = (at: number, w: number, y0: number, y1: number): Hole => ({ at, w, y0, y1, kind: 'bay' });
-const wx = (at: number, from: number, to: number, y0: number, y1: number, holes: Hole[] = [], glass = false): WallLine =>
-  ({ axis: 'x', at, from, to, y0, y1, holes, glass });
-const wz = (at: number, from: number, to: number, y0: number, y1: number, holes: Hole[] = [], glass = false): WallLine =>
-  ({ axis: 'z', at, from, to, y0, y1, holes, glass });
 
 const G0 = LV.g, G1 = CEIL.g, F0 = LV.f2, F1 = CEIL.f2;
 const F2DOOR = (at: number, w = 2.4) => door(at, w, F0);
@@ -148,7 +104,7 @@ const WIN_F: [number, number] = [5.3, 7.8];
 
 export const INNER: readonly WallLine[] = [
   // Ground.
-  wx(-6, -28, 14, G0, G1, [door(-18), door(-9), door(-2.1), door(4, 3, 0, 3), door(10)]),
+  wx(-6, -28, 14, G0, G1, [steel(-18, 2.4, 0, 2.8, PAINT.store), door(-9), door(-2.1), door(4, 3, 0, 3), steel(10, 2.4, 0, 2.8, PAINT.store)]),
   wz(-14, -18, -6, G0, G1, [door(-12, 2)]),
   wz(-4, -18, -6, G0, G1),
   wz(2, -14, -6, G0, G1),
@@ -160,8 +116,7 @@ export const INNER: readonly WallLine[] = [
   wz(-4, -2, 18, G0, G1, [door(3), door(13)]),
   wz(14, -2, 18, G0, G1, [door(6, 3, 0, 3), door(14)]),
   // Upstairs.
-  wx(-6, -28, 14, F0, F1, [F2DOOR(-18), F2DOOR(-9), F2DOOR(0.6, 2.2), door(4, 3, F0, 3), F2DOOR(10)]),
-  wz(-14, -18, -6, F0, F1, [F2DOOR(-12, 2)]),
+  wx(-6, -28, 14, F0, F1, [...LOBBY_DOORS, F2DOOR(0.6, 2.2), door(4, 3, F0, 3), steel(10, 2.4, F0, 2.8, PAINT.store)]),
   wz(-4, -18, -6, F0, F1),
   wz(2, -14, -6, F0, F1),
   wz(6, -14, -6, F0, F1),
@@ -173,7 +128,7 @@ export const INNER: readonly WallLine[] = [
   wx(8, -14, -4, F0, F1, [], true),
   wz(-4, -2, 18, F0, F1, [F2DOOR(3, 2), F2DOOR(13, 2)], true),
   // The front of the cleaner's store, under the tall end of the main stairs (stairwell.ts).
-  wx(STAIR_A.z1, -4, STAIR_A.x + STAIR_A.w / 2, G0, G1, [door(-2, 1.9, 0, 2.3)]),
+  wx(STAIR_A.z1, -4, STAIR_A.x + STAIR_A.w / 2, G0, G1, [steel(-2, 1.9, 0, 2.3, PAINT.store, -1)]),
 ];
 
 /** The lift shaft, one piece from the ground to its machine room on the roof, with a door on every floor. */
@@ -181,7 +136,7 @@ export const LIFT_WALLS: readonly WallLine[] = [
   wz(LIFT.x0, LIFT.z0, LIFT.z1, G0, LIFT.top),
   wz(LIFT.x1, LIFT.z0, LIFT.z1, G0, LIFT.top),
   wx(LIFT.z0, LIFT.x0, LIFT.x1, PARAPET, LIFT.top),
-  wx(LIFT.z1, LIFT.x0, LIFT.x1, G0, LIFT.top, [door(4), door(4, 2.4, F0, 2.6), door(4, 2.4, LV.roof, 2.6)]),
+  wx(LIFT.z1, LIFT.x0, LIFT.x1, G0, LIFT.top, [liftDoor(4, G0, false), liftDoor(4, F0, true), liftDoor(4, LV.roof, true)]),
 ];
 
 /** The outside walls, ground to the top of the parapet, with every hole on both floors. */
@@ -189,29 +144,34 @@ export const OUTER: readonly WallLine[] = [
   // South: break room, waiting, the lobby's storefront and doors, cubicles; upstairs a ribbon of windows and the gondola's.
   { ...wx(B.z1, B.x0, B.x1, G0, PARAPET, [
     pane(-21, 9, ...WIN_G), pane(-9, 7, ...WIN_G),
-    door(-1.6, 3.6, 0, 3.4), pane(1.1, 1.8, 0.15, 3.4), door(5, 6, 0, 3.4), pane(10.7, 5.4, 0.15, 3.4),
-    pane(17.5, 4, ...WIN_G), door(21), pane(25, 4, ...WIN_G),
+    steel(-2, 2.6), pane(0.55, 2.1, 0.15, 3.4), glazed(3.4, 3.1, 0, 2.95, true), glazed(6.6, 3.1, 0, 2.95, true), pane(5, 6.3, 2.95, 3.5), pane(10.85, 5.1, 0.15, 3.4),
+    pane(17.5, 4, ...WIN_G), steel(21), pane(25, 4, ...WIN_G),
     pane(-21, 11, ...WIN_F), pane(-9, 8, ...WIN_F), pane(-0.5, 5, ...WIN_F), pane(5.5, 5, ...WIN_F), pane(11.5, 5, ...WIN_F),
     bay(20, 5, WIN_F[0], WIN_F[1]), pane(25.5, 3.8, ...WIN_F),
   ]), t: T_OUT },
   // North: the alley doors; upstairs windows and the fire escape's door; the parapet's gap at its top landing.
   { ...wx(B.z0, B.x0, B.x1, G0, PARAPET, [
-    door(-9), door(10),
-    pane(-21, 8, ...WIN_F), pane(-9, 6, ...WIN_F), door(12, 2, F0, 2.6), pane(18, 5, ...WIN_F), pane(24, 3, ...WIN_F),
+    steel(-9), steel(10),
+    pane(-23, 8, ...WIN_F), steel(12, 2, F0, 2.6), pane(18, 5, ...WIN_F), pane(24, 3, ...WIN_F),
     { at: (ESCAPE.gap[0] + ESCAPE.gap[1]) / 2, w: ESCAPE.gap[1] - ESCAPE.gap[0], y0: LV.roof, y1: PARAPET + 0.1, kind: 'door' },
   ]), t: T_OUT },
   // West: the break room's yard door; upstairs the scaffold's two broken bays.
   { ...wz(B.x0, B.z0, B.z1, G0, PARAPET, [
-    pane(1, 4, ...WIN_G), door(8), pane(14, 4, ...WIN_G),
+    pane(1, 4, ...WIN_G), steel(8), pane(14, 4, ...WIN_G),
     bay(-12, 3, F0, WIN_F[1]), pane(3, 6, ...WIN_F), bay(13, 3, F0, WIN_F[1]),
   ]), t: T_OUT },
   // East: two doors to the car park; upstairs the skybridge.
   { ...wz(B.x1, B.z0, B.z1, G0, PARAPET, [
-    pane(-15, 4, ...WIN_G), door(-10), pane(-1, 8, ...WIN_G), door(8), pane(14, 4, ...WIN_G),
-    pane(-15.5, 3, ...WIN_F), { at: (BRIDGE.z0 + BRIDGE.z1) / 2, w: BRIDGE.z1 - BRIDGE.z0, y0: F0, y1: 7.4, kind: 'door' },
+    pane(-15, 4, ...WIN_G), steel(-10), pane(-1, 8, ...WIN_G), steel(8), pane(14, 4, ...WIN_G),
+    pane(-15.5, 3, ...WIN_F), { at: (BRIDGE.z0 + BRIDGE.z1) / 2, w: BRIDGE.z1 - BRIDGE.z0, y0: F0, y1: 7.4, kind: 'door', make: 'steel', paint: PAINT.outside },
     pane(-2, 8, ...WIN_F), pane(6, 5, ...WIN_F), pane(13.5, 6, ...WIN_F),
   ]), t: T_OUT },
 ];
+
+/** Every wall with a door in it, in one order for everybody: a door's place in it is its number over the wire. */
+export const DOOR_WALLS: readonly WallLine[] = [...INNER, ...OUTER, ...LIFT_WALLS, ...TOWER_CORE, ...TOWER_WALLS, ROOF_DOOR];
+/** The trapdoors in the ceilings of both lift cars. */
+export const HATCHES = hatches(LIFT);
 
 // -------------------------------------------------------------------------------------------------
 // Marks

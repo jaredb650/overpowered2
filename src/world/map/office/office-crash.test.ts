@@ -15,6 +15,7 @@ import { Crash, throwAt } from '../../../progression/callins/crash';
 import { CRASH } from '../../../progression/callins/gunnerStrike';
 import type { Range } from '../../../weapons/testkit';
 import { roomAt } from '../../comingDown';
+import { ofTower } from '../../structuralFrame';
 import { LIFT, TOWER } from './plan';
 
 // The map is chosen when the modules load.
@@ -44,7 +45,7 @@ function lost(part: 'park' | 'office'): number {
   for (const [id, a] of members) if (a === part) { all++; gone += 1 - Math.min(1, left.get(id) ?? 0); }
   return (100 * gone) / all;
 }
-const towerStands = () => office().nodes.some(n => n.kind === 'tower' && n.state === 'intact');
+const towerStands = () => !office().frame!.toppled;
 /** Height of what is under a place now. */
 const floor = (x: number, z: number, from = 39) => from - r.physics.raycast(V(x, from, z), V(0, -1, 0), 100, CG.World)!.distance;
 
@@ -63,7 +64,7 @@ beforeAll(async () => {
   for (const n of office().nodes) {
     const { x, z } = n.basePos;
     if (x > 39.5 && Math.abs(z) < 27) members.set(n.origId, 'park');
-    else if (n.kind !== 'tower' && Math.abs(x) < 28.6 && Math.abs(z) < 18.6) members.set(n.origId, 'office');
+    else if (!ofTower(office().spec.tower!, n, 2) && Math.abs(x) < 28.6 && Math.abs(z) < 18.6) members.set(n.origId, 'office');
   }
 }, 180000);
 
@@ -174,7 +175,7 @@ describe('the hull', () => {
     let struck: THREE.Vector3 | null = null;
     run(8, dt => { crash.update(dt); if (crash.landed) struck ??= root.position.clone(); });
     expect(struck!.y).toBeGreaterThan(12);
-    expect(struck!.x).toBeLessThan(-3);
+    expect(struck!.x).toBeLessThan(TOWER.x1 + 2);
     expect(root.position.y).toBeLessThan(11);
     expect(towerStands()).toBe(true);
   });

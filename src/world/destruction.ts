@@ -32,7 +32,7 @@ import { fitsPane, PiercedGlass, punctureAt, type GlassMark, type GlassUpdate } 
 import { brokenMasonry, fractureSurface } from './fractureSurface';
 import { shifted, type Placed, type SkinPart, type StructuralSkin } from './structuralSkin';
 import { type Cut, FramedBuilding, type StructuralBreaks } from './framedBuilding';
-import { touching } from './structuralFrame';
+import { touching, type TowerSpec } from './structuralFrame';
 import { wallFinishes } from './wallFinish';
 import { noise, pieceDistance, stressFracture, stressPlan, type FracturePiece } from './structuralFracture';
 import {
@@ -215,6 +215,8 @@ export interface StructuralClusterSpec {
   /** A building that stands as the map's own meshes and colliders. Its nodes are the skin's members, in the same order. */
   skin?: StructuralSkin;
   onCollapse?: (cluster: StructuralCluster) => void;
+  /** The tower over part of it, if it has one: it comes down from the storey that gave way up (structuralFrame.ts). */
+  tower?: TowerSpec;
 }
 
 export interface StructuralNode {
@@ -1933,6 +1935,24 @@ export class DestructionManager implements DestructionManagerLike {
     this.removeStaticCollider(node);
     this.onNodeLostNavSync(node);
     this.release(cluster, node, 'falling');
+  }
+
+  /** Hears the room of a tower whose storey is about to fall with nothing in it: furniture, glass, doors and lamps go quietly. */
+  onClearOut: ((box: THREE.Box3) => void) | null = null;
+  clearOut(box: THREE.Box3): void { this.onClearOut?.(box); }
+
+  /**
+   * What a member is drawn with, about its own centre, and it is no longer drawn where it stood. It no longer counts as standing
+   * either, but its collider stays until `free`: for something that goes over in one piece with people still on it.
+   */
+  lift(node: StructuralNode): SkinPart[] {
+    const n = node as StructuralNodeImpl;
+    n.parts ??= n.skin?.take(n.id) ?? [];
+    n.batched = false;
+    const { parts } = n;
+    n.shed();
+    n.state = 'falling';
+    return parts;
   }
 
   launch(cluster: StructuralCluster, node: StructuralNode, from: THREE.Vector3 | null, fromTilt: boolean): void {

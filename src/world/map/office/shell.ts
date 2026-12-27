@@ -1,13 +1,16 @@
 /** The building: slabs, walls, the stairs, the lift shaft, the roof and the tower over it. */
 import * as THREE from 'three';
 import { mainStairs } from './stairwell';
+import { authorLifts } from './liftShaft';
+import { authorTower, TOWER_HOLES } from './tower';
+import { TOWER_WALLS } from './towerPlan';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { Builder, CEILING, cut, paneSplit } from './build';
-import { clean, skylight } from './fixtures';
+import { skylight } from './fixtures';
 import {
-  B, BRIDGE, CEIL, CURB, ESCAPE, INNER, LIFT, LIFT_WALLS, LV, OUTER, PARAPET, rect, ROOMS, type Rect, SKYLIGHTS, STAIR_A, STAIR_R, T_OUT, TOWER,
+  B, BRIDGE, CEIL, CURB, ESCAPE, INNER, LIFT, LIFT_WALLS, LV, OUTER, PARAPET, rect, ROOMS, type Rect, SKYLIGHTS, STAIR_A, STAIR_R, T_OUT,
   floorY,
 } from './plan';
 
@@ -20,7 +23,7 @@ export const F2_HOLES: readonly Rect[] = [
 export const ROOF_HOLES: readonly Rect[] = [
   rect(LIFT.x0, LIFT.z0, LIFT.x1, LIFT.z1),
   rect(STAIR_R.x0 - 0.2, STAIR_R.z - STAIR_R.w / 2 - 0.1, STAIR_R.x1 + 0.1, STAIR_R.z + STAIR_R.w / 2 + 0.3),
-  ...SKYLIGHTS,
+  ...SKYLIGHTS, ...TOWER_HOLES,
 ];
 
 function floors(b: Builder): void {
@@ -28,7 +31,7 @@ function floors(b: Builder): void {
     const tint = b.day && r.mat === 'weave'
       ? [Math.min(0.9, r.tint[0] + 0.14), Math.min(0.9, r.tint[1] + 0.14), Math.min(0.9, r.tint[2] + 0.15)] as const
       : r.tint;
-    for (const p of r.floor === 'g' ? [r] : cut(r, F2_HOLES)) b.finish(r.mat, tint, p, floorY(r.floor) + 0.006, 2);
+    for (const p of r.floor === 'g' ? [r] : cut(r, r.floor === 'f2' ? F2_HOLES : TOWER_HOLES)) b.finish(r.mat, tint, p, floorY(r.floor) + 0.006, 2);
     if (r.floor === 'g') b.fill(r, r.paint);
   }
   b.finish('concreteDark', b.day ? [0.64, 0.64, 0.66] : [0.5, 0.5, 0.52], LIFT, LV.g + 0.006);
@@ -38,12 +41,12 @@ function floors(b: Builder): void {
   b.slab(B, CEIL.f2, LV.roof, ROOF_HOLES, CEILING, { mat: 'concreteDark', tint: b.day ? [0.60, 0.62, 0.65] : [0.42, 0.44, 0.46] });
 }
 
-/** The corridor's north wall and the walls round the stairs and the lift carry the floors above; the other rooms are divided by drywall. */
+/** The corridor's north wall and the walls round the stairs and the lift carry the floors above and the tower; the other rooms are divided by drywall. */
 const CORE = (w: (typeof INNER)[number]) => (w.axis === 'x' ? w.at === -6 : w.to === -6 && w.at >= -4 && w.at <= 6);
 
 function walls(b: Builder): void {
   for (const w of OUTER) b.wall(w, true);
-  for (const w of INNER) {
+  for (const w of [...INNER, ...TOWER_WALLS.filter(t => t.glass)]) {
     if (w.glass) glassWall(b, w);
     else b.wall(w, false, undefined, CORE(w) ? 'core' : 'partition');
   }
@@ -96,9 +99,9 @@ function glassWall(b: Builder, w: (typeof INNER)[number]): void {
     put(h.at - h.w / 2 - 0.05, h.at - h.w / 2 + 0.03, w.y0, w.y1, 0.07);
     put(h.at + h.w / 2 - 0.03, h.at + h.w / 2 + 0.05, w.y0, w.y1, 0.07);
     put(h.at - h.w / 2, h.at + h.w / 2, h.y1, h.y1 + 0.08, 0.07);
-    b.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w });
+    if (w.y0 < LV.roof) b.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w });
   }
-  b.plan.walls.push({ ax: alongX ? w.from : w.at, az: alongX ? w.at : w.from, bx: alongX ? w.to : w.at, bz: alongX ? w.at : w.to, half: 0.05 });
+  if (w.y0 < LV.roof) b.plan.walls.push({ ax: alongX ? w.from : w.at, az: alongX ? w.at : w.from, bx: alongX ? w.to : w.at, bz: alongX ? w.at : w.to, half: 0.05 });
 }
 
 function stairs(b: Builder): void {
@@ -121,56 +124,7 @@ function roof(b: Builder): void {
     b.block(r.x0 - t, r.z0 - t, r.x1 + t, r.z1 + t);
     skylight(b, r, LV.roof + CURB, CEIL.f2, LV.roof);
   }
-  tower(b.k, b);
-}
-
-/** A glass tower over the west of the roof: dark and lit at night, sky-reflecting steel-blue in daytime. Out of bounds: one collider, no climb. */
-function tower(k: Kit, b: Builder): void {
-  const T = TOWER, g = k.geo;
-  k.noClimb(() => k.unit('tower', () => b.solid(T.x0, LV.roof, T.z0, T.x1, T.top, T.z1, 'glass')));
-  const w = T.x1 - T.x0, d = T.z1 - T.z0, h = T.top - LV.roof, cx = (T.x0 + T.x1) / 2, cz = (T.z0 + T.z1) / 2, cy = (LV.roof + T.top) / 2;
-  if (b.day) g.use('steelDark').tint(0.46, 0.58, 0.72).slab(cx, cy, cz, w / 2, h / 2, d / 2, 4, FACE.sides | FACE.py);
-  else g.use('steelDark').tint(0.32, 0.38, 0.48).slab(cx, cy, cz, w / 2, h / 2, d / 2, 4, FACE.sides | FACE.py);
-  // Its underside, for whoever looks up through a hole in the roof.
-  g.use('concreteDark').tint(0.4).box(cx, LV.roof + 0.05, cz, w / 2, 0.03, d / 2, FACE.ny);
-  g.tint(1);
-  // Spandrels and mullions: a grid of lines proud of the glass, and a scatter of lit (or sky-lit) windows.
-  const floors = Math.floor(h / 3.6);
-  if (b.day) g.use('steel').tint(0.68, 0.72, 0.77);
-  else g.use('steel').tint(0.36, 0.4, 0.46);
-  for (let i = 1; i < floors; i++) {
-    const y = LV.roof + i * 3.6;
-    g.box(cx, y, T.z1 + 0.04, w / 2, 0.12, 0.04, FACE.pz | FACE.py | FACE.ny);
-    g.box(T.x1 + 0.04, y, cz, 0.04, 0.12, d / 2, FACE.px | FACE.py | FACE.ny);
-  }
-  for (let x = T.x0 + 1.5; x < T.x1; x += 1.5) g.box(x, cy, T.z1 + 0.05, 0.04, h / 2, 0.05, FACE.pz | FACE.px | FACE.nx);
-  for (let z = T.z0 + 1.5; z < T.z1; z += 1.5) g.box(T.x1 + 0.05, cy, z, 0.05, h / 2, 0.04, FACE.px | FACE.pz | FACE.nz);
-  g.tint(1);
-  for (let i = 2; i < floors; i++) {
-    for (let x = T.x0 + 0.75; x < T.x1 - 0.5; x += 1.5) {
-      if (k.rng() > 0.22) continue;
-      if (b.day) {
-        const bright = k.rng() > 0.45;
-        clean(g, bright ? [0.68, 0.8, 0.92] : [0.54, 0.66, 0.8]);
-      } else {
-        g.use(k.rng() > 0.4 ? 'emissiveDim' : 'screen').tint(1);
-      }
-      g.box(x, LV.roof + i * 3.6 + 1.7, T.z1 + 0.01, 0.66, 1.3, 0.01, FACE.pz);
-    }
-    for (let z = T.z0 + 0.75; z < T.z1 - 0.5; z += 1.5) {
-      if (k.rng() > 0.18) continue;
-      if (b.day) clean(g, [0.62, 0.74, 0.86]);
-      else g.use('emissiveDim').tint(1);
-      g.box(T.x1 + 0.01, LV.roof + i * 3.6 + 1.7, z, 0.01, 1.3, 0.66, FACE.px);
-    }
-  }
-  g.tint(1);
-  // Its name, high on the south face, where the whole plaza reads it.
-  if (b.day) g.use('paintWhite').tint(0.74, 0.24, 0.46);
-  else g.use('emissiveMagenta');
-  g.box(cx, T.top - 4, T.z1 + 0.08, w * 0.36, 0.08, 0.02, FACE.pz);
-  g.box(cx, T.top - 6.4, T.z1 + 0.08, w * 0.36, 0.08, 0.02, FACE.pz);
-  g.tint(1);
+  authorTower(b);
 }
 
 /** The fire escape on the north face: steel flights and grated landings, rails on the open side. */
@@ -213,7 +167,7 @@ function glass(spec: MapSpec): void {
     if (h.kind !== 'pane') continue;
     for (const [u0, u1] of paneSplit(h)) put(w.axis === 'x', w.at, u0, u1, h.y0 ?? w.y0, h.y1);
   }
-  for (const w of INNER) {
+  for (const w of [...INNER, ...TOWER_WALLS]) {
     if (!w.glass) continue;
     const n = Math.round((w.to - w.from) / 1.6);
     for (let i = 0; i < n; i++) {
@@ -242,4 +196,5 @@ export function authorShell(k: Kit, spec: MapSpec): void {
   stairs(b);
   roof(b);
   fireEscape(b);
+  authorLifts(b);
 }

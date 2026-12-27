@@ -10,7 +10,7 @@ import { members } from './frame';
 import { authorOutside } from './outside';
 import { authorParkour } from './parkour';
 import { authorRooms } from './rooms';
-import { BOUNDS, ENTRANCES, FLYERS, LV, PICKUPS_IN, PICKUPS_OUT, ROOMS, SKY, floorY } from './plan';
+import { BOUNDS, ENTRANCES, FLYERS, LEVELS, LIFT2, LV, PICKUPS_IN, PICKUPS_OUT, ROOMS, SKY, TOWER, floorY, towerY } from './plan';
 import { authorShell } from './shell';
 import { createWeather } from './weather';
 import { isOfficeDay } from '../../../contracts/officeTime';
@@ -33,9 +33,11 @@ function start(k: Kit, spec: MapSpec): void {
 function zones(spec: MapSpec): void {
   for (const r of ROOMS) {
     const y0 = floorY(r.floor) - (r.floor === 'g' ? 1 : 0.2);
-    spec.zone(r.id, r.name, r.x0, y0, r.z0, r.x1, (r.floor === 'g' ? LV.f2 : LV.roof) - 0.2, r.z1);
+    spec.zone(r.id, r.name, r.x0, y0, r.z0, r.x1, floorY(r.floor) + LV.f2 - 0.2, r.z1);
   }
   spec.zone('refinery-shaft', 'LIFT SHAFT', 2, -1, -18, 6, 12, -14);
+  spec.zone('refinery-shaft-tower', 'TOWER LIFT SHAFT', LIFT2.x0, LIFT2.foot - 0.2, LIFT2.z0, LIFT2.x1, LIFT2.top, LIFT2.z1);
+  spec.zone('ring-tower-roof', 'TOWER ROOF', TOWER.x0 - 2, TOWER.top - 0.2, TOWER.z0 - 2, TOWER.x1 + 2, SKY, TOWER.z1 + 2);
   spec.zone('transit-bridge', 'SKYBRIDGE', 28, 3, -12, 40, 8, -8);
   spec.zone('transit-carpark', 'CAR PARK', 40, -1, -18, 70, LV.roof - 0.2, 20);
   spec.zone('ring-carparkroof', 'CAR PARK ROOF', 40, LV.roof - 0.2, -18, 70, SKY, 20);
@@ -80,7 +82,12 @@ function views(spec: MapSpec): void {
   look('open2', 26, LV.f2, -3, 16, LV.f2 + 1, -16);
   look('meeting', -5, LV.f2, 3, -13, LV.f2 + 1, 3);
   look('exec', -15, LV.f2, 7, -27, LV.f2 + 1, -1);
-  look('director', -15, LV.f2, -7, -27, LV.f2 + 1, -17);
+  look('towerLobby', -5, LV.f2, -7, -22, LV.f2 + 1, -13);
+  look('director', -19, towerY(11), -7.4, -25.5, towerY(11) + 1, -14);
+  look('towerRoof', -5.5, TOWER.top, -7, -18, TOWER.top + 1, -14);
+  look('refurbishment', -4.8, towerY(7), -13.2, -22, towerY(7) + 1, -9);
+  look('canteen', -4.8, towerY(9), -12.8, -22, towerY(9) + 1, -9);
+  look('towerShaft', -16, towerY(1), -15, -16, 40, -16.2);
   look('it', 13, LV.f2, -7, 7, LV.f2 + 1, -17);
   look('bridge', 29, LV.f2, -10, 40, LV.f2 + 1, -10);
   look('roof', -4, LV.roof, 16, 24, LV.roof + 1, -14);
@@ -104,7 +111,8 @@ function views(spec: MapSpec): void {
 
 export function authorOffice(k: Kit, spec: MapSpec): void {
   spec.frame = {
-    cluster: { id: 'office', tag: 'office', kind: 'office', label: 'REGIONAL OFFICE 9', value: 2_400_000, fracture: 'irregular', collapseThreshold: 0.7 },
+    cluster: { id: 'office', tag: 'office', kind: 'office', label: 'REGIONAL OFFICE 9', value: 2_400_000, fracture: 'irregular', collapseThreshold: 0.7,
+      tower: { x0: TOWER.x0, x1: TOWER.x1, z0: TOWER.z0, z1: TOWER.z1, levels: LEVELS, base: LEVELS.indexOf(LV.roof) } },
     ...members(k),
   };
   zones(spec);

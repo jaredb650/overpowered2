@@ -122,7 +122,9 @@ describe("the cleaner's store and the den", () => {
     const own = { ...ctx, render: { scene: new THREE.Scene(), lights: anything(), post: anything() }, hud: anything(), fx: anything(), audio: { play: vi.fn() },
       player: { position: V(0, 0, 30), health: 100, maxHealth: 100, heal, addArmor: vi.fn() } } as unknown as Ctx;
     const drops: Pickups = new Pickups(own, anything(), { full: true } as never);
-    const hidden = () => drops.live.filter(p => p.source === 'stash');
+    // The tower has two of its own, on its roof and in the Director's office.
+    const hidden = () => drops.live.filter(p => p.source === 'stash' && p.position.y < 5);
+    expect(world.spec.stashes.length).toBe(3);
     drops.layout();
     expect(hidden().map(p => [p.kind, p.position.distanceTo(DEN) < 0.1])).toEqual([['megaHealth', true]]);
     const beams = own.render.scene.getObjectByName('pickup-columns') as THREE.InstancedMesh;

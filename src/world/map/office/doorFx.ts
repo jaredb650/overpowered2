@@ -2,12 +2,18 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx } from '../../../core/contracts';
 import { GRAVITY, groups } from '../../../physics/Physics';
-import { noise, type Timber } from './timber';
+import { type Cells, noise } from './cells';
 
 const V = THREE.Vector3;
 const scale = new V(), spin = new THREE.Quaternion(), matrix = new THREE.Matrix4();
 const colour = new THREE.Color(), axis = new V();
-const chipColors = [0xd79d5d, 0x95552d, 0xffda91, 0x754122, 0xf8bc75];
+/** What flies off a leaf, by what it is made of: splinters, flakes of enamel and bright metal, dice of glass. */
+export type Bits = 'wood' | 'steel' | 'glass';
+const CHIPS: Record<Bits, { colors: readonly number[]; count: number; puffs: number; long: number; wide: number; life: number; speed: number }> = {
+  wood: { colors: [0xd79d5d, 0x95552d, 0xffda91, 0x754122, 0xf8bc75], count: 26, puffs: 6, long: 1, wide: 1, life: 1, speed: 1 },
+  steel: { colors: [0x5d6d70, 0xc6ccd2, 0x8d949b, 0x3a4246, 0xe4e8ec], count: 15, puffs: 0, long: 0.42, wide: 1.5, life: 1.3, speed: 1.15 },
+  glass: { colors: [0xd8f2ec, 0xa9d3cc, 0xf4fffc, 0x86b8b2, 0xe6f7f4], count: 44, puffs: 0, long: 0.16, wide: 1.5, life: 3.4, speed: 0.55 },
+};
 
 interface Offcut {
   mesh: THREE.Mesh;
@@ -15,6 +21,7 @@ interface Offcut {
   age: number;
   speed: number;
   weight: number;
+  of: 'wood' | 'steel';
 }
 
 function shard(): THREE.BufferGeometry {
@@ -75,18 +82,20 @@ export class DoorFx {
   private landingCooldown = 0;
   private seed = 731;
 
-  constructor(private ctx: Ctx, private root: THREE.Group, private wood: THREE.Material) {
+  constructor(private ctx: Ctx, private root: THREE.Group, private wood: THREE.Material, private steel: THREE.Material) {
     this.chips.name = 'Door • splinters';
     (this.chips.material as THREE.Material).defines!.OP_WORLD = ''; // scenery: the walls' least light, not the people's
     this.dust.name = 'Door • sawdust';
     // Allocate instanceColor before shader warmup so the first hit uses the same program.
-    this.chips.setColorAt(0, colour.setHex(chipColors[0]!));
+    this.chips.setColorAt(0, colour.setHex(CHIPS.wood.colors[0]!));
     this.chips.instanceColor!.setUsage(THREE.DynamicDrawUsage);
     // Loose boards only exist after a breach. Compile their material on the
     // shared shard geometry, which already has position and normal attributes.
-    const board = new THREE.Mesh(this.chips.geometry, wood);
-    board.visible = false;
-    root.add(board);
+    for (const m of [wood, steel]) {
+      const board = new THREE.Mesh(this.chips.geometry, m);
+      board.visible = false;
+      root.add(board);
+    }
     for (const m of [this.chips, this.dust]) {
       m.count = 0;
       m.frustumCulled = false;
@@ -97,9 +106,9 @@ export class DoorFx {
 
   private rand(): number { return noise(++this.seed); }
 
-  burst(at: THREE.Vector3, normal: THREE.Vector3, floor: number, force: number, blast: boolean): void {
+  burst(at: THREE.Vector3, normal: THREE.Vector3, floor: number, force: number, blast: boolean, of: Bits = 'wood'): void {
     this.live = true;
-    const n = Math.round((blast ? 74 : 26) * force), puffs = blast ? 15 : 6;
+    const bits = CHIPS[of], n = Math.round((blast ? 2.85 : 1) * bits.count * force), puffs = Math.round(bits.puffs * (blast ? 2.5 : 1));
     for (let i = 0; i < n + puffs; i++) {
       const dust = i >= n, fleck = this.particles[dust ? MAX_CHIPS + this.puff++ % MAX_DUST : this.chip++ % MAX_CHIPS]!;
       const sign = this.rand() < 0.42 ? -1 : 1, spread = blast ? 0.68 : 0.085;
@@ -110,30 +119,30 @@ export class DoorFx {
       fleck.p.z += (this.rand() - 0.5) * spread;
       fleck.v.set(this.rand() - 0.5, this.rand() - 0.24, this.rand() - 0.5)
         .addScaledVector(normal, sign * (0.28 + this.rand() * 0.64))
-        .multiplyScalar(dust ? 2.4 : (3.2 + this.rand() * 6.2) * (blast ? 1.32 : 1));
+        .multiplyScalar(dust ? 2.4 : (3.2 + this.rand() * 6.2) * (blast ? 1.32 : 1) * bits.speed);
       fleck.age = 0;
-      fleck.life = (dust ? 0.32 : 0.74) + this.rand() * (dust ? 0.39 : 1.25);
+      fleck.life = ((dust ? 0.32 : 0.74) + this.rand() * (dust ? 0.39 : 1.25)) * (dust ? 1 : bits.life);
       fleck.floor = floor + 0.012;
-      fleck.length = dust ? (0.5 + this.rand() * 0.5) * (blast ? 1.9 : 1) : (0.025 + size * 0.17) * (blast ? 1.62 : 1);
-      fleck.width = 0.006 + size * 0.022;
+      fleck.length = dust ? (0.5 + this.rand() * 0.5) * (blast ? 1.9 : 1) : of === 'glass' ? 0.009 + size * 0.016 : (0.025 + size * 0.17) * (blast ? 1.62 : 1) * bits.long;
+      fleck.width = of === 'glass' ? 0.009 + this.rand() * 0.01 : (0.006 + size * 0.022) * bits.wide;
       fleck.axis.set(this.rand() - 0.5, this.rand() - 0.5, this.rand() - 0.5).normalize();
       fleck.speed = 8 + this.rand() * 27;
       fleck.q.setFromAxisAngle(fleck.axis, this.rand() * 0.88);
-      fleck.tint = chipColors[Math.floor(this.rand() * chipColors.length)]!;
+      fleck.tint = bits.colors[Math.floor(this.rand() * bits.colors.length)]!;
     }
   }
 
-  fall(timber: Timber, pieces: Uint8Array, stain: THREE.Color, pivot: THREE.Vector3, q: THREE.Quaternion,
-       impulse: THREE.Vector3, impact: THREE.Vector3, blast: boolean): void {
+  fall(timber: Cells, pieces: Uint8Array, shape: (piece: Uint8Array) => THREE.BufferGeometry, pivot: THREE.Vector3, q: THREE.Quaternion,
+       impulse: THREE.Vector3, impact: THREE.Vector3, blast: boolean, of: 'wood' | 'steel'): void {
     // Start a separate rigid piece at every disconnected island. Blasts also rend long strips along the grain.
     const bins = new Map<number, Uint8Array>();
-    const seeds = blast ? Array.from({ length: Math.min(18, Math.ceil(timber.w * timber.h / 0.18)) },
+    const seeds = blast ? Array.from({ length: of === 'steel' ? 1 + Math.round(timber.w * timber.h / 1.1) : Math.min(18, Math.ceil(timber.w * timber.h / 0.18)) },
       () => ({ x: this.rand() * timber.w, y: this.rand() * timber.h })) : [];
     for (let i = 0; i < pieces.length; i++) if (pieces[i]) {
       const f = timber.fibres[i]!;
       let nearest = Infinity, bin = 0;
       for (let k = 0; k < seeds.length; k++) {
-        const s = seeds[k]!, r2 = ((s.x - f.x) * 3.4) ** 2 + (s.y - f.y) ** 2;
+        const s = seeds[k]!, r2 = ((s.x - f.x) * (of === 'steel' ? 1.2 : 3.4)) ** 2 + (s.y - f.y) ** 2;
         if (r2 < nearest) { nearest = r2; bin = k; }
       }
       if (!bins.has(bin)) bins.set(bin, new Uint8Array(pieces.length));
@@ -145,8 +154,8 @@ export class DoorFx {
         const piece = timber.connected(bin, [i]);
         let count = 0;
         for (let j = 0; j < piece.length; j++) if (piece[j]) { bin[j] = 0; count++; }
-        if (count < 3) continue;
-        const geometry = timber.geometry(piece, stain);
+        if (count < (of === 'steel' ? 1 : 3)) continue;
+        const geometry = shape(piece);
         geometry.computeBoundingBox();
         const bounds = geometry.boundingBox!;
         const p = bounds.getCenter(new V()), half = bounds.getSize(new V()).multiplyScalar(0.5);
@@ -173,16 +182,16 @@ export class DoorFx {
         const hull = R.ColliderDesc.convexHull(points)
           ?? R.ColliderDesc.cuboid(half.x * 0.86, half.y * 0.94, 0.04);
         world.createCollider(hull
-          .setDensity(460).setRestitution(0.23).setFriction(0.8).setCollisionGroups(groups(CG.Debris, CG.World | CG.Debris)), body);
-        const mesh = new THREE.Mesh(geometry, this.wood);
-        mesh.name = 'Door • broken timber';
+          .setDensity(of === 'steel' ? 900 : 460).setRestitution(0.23).setFriction(0.8).setCollisionGroups(groups(CG.Debris, CG.World | CG.Debris)), body);
+        const mesh = new THREE.Mesh(geometry, of === 'steel' ? this.steel : this.wood);
+        mesh.name = of === 'steel' ? 'Door • torn plate' : 'Door • broken timber';
         mesh.position.copy(p);
         mesh.quaternion.copy(q);
         mesh.castShadow = mesh.receiveShadow = mesh.userData.dynamicShadow = true;
         this.root.add(mesh);
         if (this.boards.length >= MAX_BOARDS) this.retire(0);
-        const weight = count < 5 ? 0 : Math.min(1, Math.sqrt(count / 45));
-        this.boards.push({ mesh, body, speed: v.length(), age: 0, weight });
+        const weight = of === 'steel' ? Math.min(1, 0.35 + count / 60) : count < 5 ? 0 : Math.min(1, Math.sqrt(count / 45));
+        this.boards.push({ mesh, body, speed: v.length(), age: 0, weight, of });
         if (++made >= 18) return;
       }
     }
@@ -217,7 +226,7 @@ export class DoorFx {
       if (board.age > 11) mesh.scale.setScalar(12 - board.age);
     }
     if (landing && this.landingCooldown <= 0) {
-      this.ctx.audio?.play?.('door_land', { position: landing.mesh.position, volume: loudest, pitch: 1.17 - 0.34 * loudest });
+      this.ctx.audio?.play?.(landing.of === 'steel' ? 'steel_door_land' : 'door_land', { position: landing.mesh.position, volume: loudest, pitch: 1.17 - 0.34 * loudest });
       this.landingCooldown = 0.11;
     }
     if (!this.live) return;

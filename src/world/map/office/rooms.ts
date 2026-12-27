@@ -15,11 +15,12 @@ import { acUnit, dish, duct, vent } from './fixtures';
 import { securityLine } from './gates';
 import { blind, cabinets, ceiling, clock, counter, loose, panel, pod, reception, roundTable, shelves, sofa, sprinkler, table, tall } from './props';
 import { indoorSigns, plate, poster, print } from './signage';
+import { furnishTower } from './towerRooms';
 import { cartons, guillotine, pedalBin, reams, recycling, sorter, stock } from './stationery';
-import { B, CEIL, LV, OUTER, ROOMS, SKIN, T_OUT, TOWER, type Rgb, type Room } from './plan';
+import { B, CEIL, ceilY, LV, OUTER, ROOMS, SKIN, T_OUT, TOWER, type Rgb, type Room } from './plan';
 
 const N = 0, S = Math.PI, E = Math.PI / 2, W = -Math.PI / 2;
-const NO_CEILING = /stair|lift|server/;
+const NO_CEILING = /stair|lift|server|refurb|plant/;
 
 /** The room's lamps: a grid well clear of the walls, so nothing burns a hot spot into the drywall. */
 export function lampsOf(r: Room): [number, number][] {
@@ -32,7 +33,7 @@ export function lampsOf(r: Room): [number, number][] {
 
 function lights(b: Builder): void {
   for (const r of ROOMS) {
-    const ceil = r.floor === 'g' ? CEIL.g : CEIL.f2;
+    const ceil = ceilY(r.floor);
     if (r.lux <= 0) continue;
     const lamps = lampsOf(r);
     // By day the windows do some of the work, and what is on is warmer.
@@ -60,8 +61,8 @@ function blinds(b: Builder): void {
 /** Sprinkler heads between the ceiling lamps of the big rooms and the corridors. */
 function sprinklers(b: Builder): void {
   for (const r of ROOMS) {
-    if (!/open|lobby|corridor|cubicles|break|exec|meeting|records/.test(r.id)) continue;
-    const y = r.floor === 'g' ? CEIL.g : CEIL.f2, w = r.x1 - r.x0, d = r.z1 - r.z0, nx = Math.max(1, Math.floor(w / 7.5)), nz = Math.max(1, Math.floor(d / 7.5));
+    if (!/open|lobby|corridor|cubicles|break|exec|meeting|records|director|waiting-/.test(r.id)) continue;
+    const y = ceilY(r.floor), w = r.x1 - r.x0, d = r.z1 - r.z0, nx = Math.max(1, Math.floor(w / 7.5)), nz = Math.max(1, Math.floor(d / 7.5));
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
       // The middle of a tile that has no lamp: lamps sit on every other row.
       const x = 0.6 + 1.2 * Math.round((r.x0 + ((i + 0.5) / nx) * w - 0.6) / 1.2), z = 0.6 + 1.2 * Math.round((r.z0 + ((j + 0.5) / nz) * d - 0.6) / 1.2);
@@ -74,7 +75,7 @@ function sprinklers(b: Builder): void {
 // Ground floor
 // -------------------------------------------------------------------------------------------------
 
-function whiteboard(b: Builder, x: number, y: number, z: number, yaw: number): void {
+export function whiteboard(b: Builder, x: number, y: number, z: number, yaw: number): void {
   panel(b, x, y, z, yaw, 2.2, 1.18, [0.96, 0.98, 0.98], true, board => {
     const g = b.g, part = b.spec.furniture;
     part.part({ stuff: 'metal', hp: 30, on: board, need: 2, light: true }, () => {
@@ -94,7 +95,7 @@ function whiteboard(b: Builder, x: number, y: number, z: number, yaw: number): v
 }
 
 /** A lit screen on a wall panel, given the panel's pieces. */
-function screen(b: Builder, on: number[], fn: () => void): void {
+export function screen(b: Builder, on: number[], fn: () => void): void {
   b.spec.furniture.part({ stuff: 'lamp', hp: 16, on, need: 2 }, fn);
   b.g.tint(1);
 }
@@ -273,7 +274,7 @@ function lobby(b: Builder, s: MapSpec): void {
 }
 
 /** What four clerks keep on a pod's desks: binders by the divider, a lamp, more forms. Never the same twice in a row. */
-function clutter(b: Builder, x: number, y: number, z: number): void {
+export function clutter(b: Builder, x: number, y: number, z: number): void {
   // One for all the lamps on the pod: the light volume's cells are a metre wide.
   b.k.light(x, y + 1.3, z, 0xffc070, 16, 3.6);
   for (const s of [-1, 1]) for (const e of [-1, 1]) {
@@ -298,31 +299,6 @@ function cubicles(b: Builder, s: MapSpec): void {
 // -------------------------------------------------------------------------------------------------
 // First floor
 // -------------------------------------------------------------------------------------------------
-
-function director(b: Builder, s: MapSpec): void {
-  const y = LV.f2;
-  rug(b, -24, -15.5, -18, -10.5, y, [0.07, 0.17, 0.12]);
-  deskLamp(b, -22.05, y + 0.77, -13.65, 0.5);
-  deskLamp(b, -19.95, y + 0.77, -13.65, -0.5);
-  binders(b, -20.45, y + 0.77, -13.75, N, 3, [0.3, 0.05, 0.045]);
-  paperStack(b, -22.05, y + 0.75, -13.15, 0.2, 0.2);
-  for (const x of [-22, -20]) b.k.light(x, y + 1.05, -13.1, 0xffbe74, 28, 4.2);
-  table(b, -21, y, -13.4, N, 2.6, 1.1, [0.36, 0.19, 0.1]);
-  // The wall he looks at has the charter on it, over a sideboard; a corner to be told things in.
-  credenza(b, -14.18, y, -15.05, W, [0.2, 0.1, 0.055]);
-  picture(b, -14.16, y + 1.85, -15.05, W, 'charter', 1.25);
-  picture(b, -27.68, y + 1.95, -8.4, E, 'picture-office', 1.5);
-  roundTable(b, -25.4, y, -8.6);
-  for (const [x, z, a] of [[-26.3, -8.6, E], [-24.6, -8.3, W]] as const) s.breakable('chair', x, y, z, a);
-  coatStand(b, -14.75, y, -6.7);
-  s.breakable('monitor', -21.4, y + 0.77, -13.6, S);
-  s.breakable('chair', -21, y, -14.5, N);
-  for (const x of [-22, -20]) s.breakable('chair', x, y, -12, S);
-  for (const x of [-25.6, -23.4, -18.6, -16.4]) bookcase(b, x, y, -17.68, N, 2.1, 2.4);
-  sofa(b, -14.4, y, -8.5, W, 2.6, [0.3, 0.12, 0.12]);
-  for (const [x, z] of [[-27.2, -7], [-15, -17], [-27.2, -16.8]] as const) s.breakable('plant', x, y, z, N);
-  clock(b, -21, y + 3, -17.7, N);
-}
 
 function it(b: Builder, s: MapSpec): void {
   const y = LV.f2;
@@ -414,9 +390,9 @@ function openOffice(b: Builder, s: MapSpec): void {
 function roof(b: Builder, s: MapSpec): void {
   const y = LV.roof;
   // AC units: ledges and cover. The one under the tower's gondola is the first step up to it.
-  acUnit(b, -17, y, -4.4, N);
+  acUnit(b, -17, y, -2.9, N);
   for (const [x, z, yaw] of [[-2, 12, N], [12, 13, N], [24, 4, E], [-22, 8, E], [-10, 2, N]] as const) acUnit(b, x, y, z, yaw);
-  for (const [x, z, w, d] of [[-17, -4.4, 2.2, 1.8], [-2, 12, 2.2, 1.8], [12, 13, 2.2, 1.8], [24, 4, 1.8, 2.2], [-22, 8, 1.8, 2.2], [-10, 2, 2.2, 1.8]] as const) {
+  for (const [x, z, w, d] of [[-17, -2.9, 2.2, 1.8], [-2, 12, 2.2, 1.8], [12, 13, 2.2, 1.8], [24, 4, 1.8, 2.2], [-22, 8, 1.8, 2.2], [-10, 2, 2.2, 1.8]] as const) {
     b.block(x - w / 2, z - d / 2, x + w / 2, z + d / 2);
   }
   // Vents and a run of duct.
@@ -430,7 +406,7 @@ function roof(b: Builder, s: MapSpec): void {
   g.tint(1);
   dish(b, 26, y, 14, 0.5);
   // The tower's gas comes up through the roof and in at its east wall.
-  for (const z of [-14.6, -10.2]) gasRiser(b, s, TOWER.x1, y, z, E);
+  for (const z of [-14.6, -10.2]) gasRiser(b, s, TOWER.x1 + T_OUT / 2, y, z, E);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -452,7 +428,7 @@ function outsideBreakables(b: Builder, s: MapSpec): void {
   for (const x of [-14, -6, 18, 24]) gasRiser(b, s, x, 0, B.z0 - T_OUT / 2, S);
   // A vending machine and planters by the plaza doors.
   s.breakable('vending', 27, 0, 19, N);
-  for (const [x, z] of [[-4.6, 19.6], [13.3, 19.9]] as const) s.breakable('plant', x, x > 0 ? 0.9 : 0, z, N);
+  for (const [x, z] of [[-5.9, 19.6], [13.3, 19.9]] as const) s.breakable('plant', x, x > 0 ? 0.9 : 0, z, N);
 }
 
 export function authorRooms(k: Kit, spec: MapSpec): void {
@@ -463,7 +439,6 @@ export function authorRooms(k: Kit, spec: MapSpec): void {
   wayfinding(b);
   server(b, spec);
   copy(b, spec, 0);
-  copy(b, spec, LV.f2);
   supply(b);
   corridor(b, spec, 0);
   corridor(b, spec, LV.f2);
@@ -474,7 +449,6 @@ export function authorRooms(k: Kit, spec: MapSpec): void {
   waiting(b, spec);
   lobby(b, spec);
   cubicles(b, spec);
-  director(b, spec);
   it(b, spec);
   exec(b, spec);
   meeting(b, spec, 3);
@@ -483,5 +457,6 @@ export function authorRooms(k: Kit, spec: MapSpec): void {
   roof(b, spec);
   outsideBreakables(b, spec);
   indoorSigns(b);
+  furnishTower(b, spec);
   authorFacings(spec);
 }

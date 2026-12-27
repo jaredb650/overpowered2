@@ -17,7 +17,7 @@ const DROPS = 5200, SHARE = [0, 0.4, 1, 1];
 
 /** Every roof over the map and its height, tallest first: a point under several takes the first. */
 export const ROOFS: readonly (Rect & { y: number })[] = [
-  { ...TOWER, y: TOWER.top },
+  { x0: TOWER.x0 - 0.3, x1: TOWER.x1 + 0.3, z0: TOWER.z0 - 0.3, z1: TOWER.z1 + 0.3, y: TOWER.top },
   { x0: B.x0 - 0.4, x1: B.x1 + 0.4, z0: B.z0 - 0.4, z1: B.z1 + 0.4, y: LV.roof },
   { x0: PARK.x0 - 0.3, x1: PARK.x1 + 0.3, z0: PARK.z0 - 0.3, z1: PARK.z1 + 0.3, y: LV.roof },
   { x0: BRIDGE.x0, x1: BRIDGE.x1, z0: BRIDGE.z0 - 0.4, z1: BRIDGE.z1 + 0.4, y: BRIDGE.roof },

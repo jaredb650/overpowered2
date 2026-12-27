@@ -18,7 +18,7 @@ import type { DestructionManager, NukeSweepState, StructuralCluster, StructuralN
 import { classifyDamageSource, damageMultiplierForMaterial, isSmallBoreSource, type DamageClass } from './destructionMaterials';
 import { FallingTower } from './fallingTower';
 import { brokenMasonry } from './fractureSurface';
-import { asBuilt, findHolds, linkFrame, solveFrame, towerFooting } from './structuralFrame';
+import { asBuilt, findHolds, linkFrame, ofTower, solveFrame, towerBreak, towerFootings } from './structuralFrame';
 import { noise } from './structuralFracture';
 import { slabAt, slabStock, type Slab } from './rubbleSlabs';
 import type { Placed, SkinPart, StructuralSkin } from './structuralSkin';
@@ -154,10 +154,12 @@ export class FramedBuilding {
   private readonly cuts: Cut[] = [];
   private swept: NukeSweepState | null = null;
   private tower: FallingTower | null = null;
+  /** The tower, or what was above one of its storeys, has come down since the map was whole. */
+  toppled = false;
   private readonly stock: Slab[];
   private standing = 0;
-  /** How the tower's weight lies on the building as built. */
-  private readonly trim: { x: number; z: number };
+  /** What carried each storey under and in the tower, as built. */
+  private readonly footings: ReturnType<typeof towerFootings>;
   private dirty = false;
   /** Seconds since a big loss began to fall, below 0 while it still groans. Null when nothing big is coming down. */
   private wave: number | null = null;
@@ -192,7 +194,7 @@ export class FramedBuilding {
     findHolds(cluster, this.built, host);
     for (const n of cluster.nodes) if (whole(n) && n.kind === 'catwalk' && !n.piece) { const y = skin.footOf(n.id); if (y < n.basePos.y - 1.5) this.legs.set(n.id, y); }
     solveFrame(cluster, this.built, host);
-    this.trim = towerFooting(cluster).lean;
+    this.footings = cluster.spec.tower ? towerFootings(cluster, cluster.spec.tower) : [];
     const { detached } = solveFrame(cluster, this.built, host);
     if (detached.length) console.warn('structure: not carried as built', detached.slice(0, 12).map(d => d.nodeId), detached.length);
   }
@@ -237,7 +239,7 @@ export class FramedBuilding {
     if (!hits.length) return;
     hits.sort((a, b) => a.d - b.d || (a.node.id < b.node.id ? -1 : 1));
     this.origin.copy(at);
-    const held = charge ? hits.find(h => h.d < STUCK && h.node.kind !== 'tower' && this.host.distanceTo(h.node, at) < STUCK)?.node.origId : undefined;
+    const held = charge ? hits.find(h => h.d < STUCK && this.host.distanceTo(h.node, at) < STUCK)?.node.origId : undefined;
     this.strikes.push({ at: at.clone(), reach, power, hits, next: 0, held });
     this.work(now);
     this.host.refresh();
@@ -382,7 +384,6 @@ export class FramedBuilding {
   /** Out of the wall and away from the blow. */
   private knock(node: StructuralNode, from: THREE.Vector3): void {
     if (node.state !== 'intact') return;
-    if (node.kind === 'tower') return this.topple(node, from);
     this.dirty = true;
     if (whole(node)) return this.tip(node, from);
     this.host.free(this.cluster, node);
@@ -433,7 +434,8 @@ export class FramedBuilding {
     this.host.weaken(this.cluster);
     const { detached, overloaded } = solveFrame(this.cluster, this.built, this.host);
     const before = this.waiting.length, key = (n: StructuralNode) => this.order(n);
-    this.waiting = detached.map(d => ({ node: this.cluster.byId.get(d.nodeId)!, x: d.tipDirX, z: d.tipDirZ }));
+    this.topple(new Set(detached.map(d => d.nodeId)));
+    this.waiting = detached.map(d => ({ node: this.cluster.byId.get(d.nodeId)!, x: d.tipDirX, z: d.tipDirZ })).filter(w => w.node.state === 'intact');
     // Walls that carry too much give way a few at a time, so there is a moment to hear it and run. More of them, more at a time.
     if (this.waiting.length < (this.wave === null ? 1 : BIG)) for (const node of overloaded.map(id => this.cluster.byId.get(id)!).sort((a, b) => key(a) - key(b)).slice(0, Math.max(BUCKLE, overloaded.length >> 2))) this.waiting.push({ node, x: 0, z: 0 });
     this.buckling = overloaded.length > 0;
@@ -455,7 +457,7 @@ export class FramedBuilding {
 
   /** What falls with a member as one slab in a big loss: the floor of a patch of its storey and what stands on it. */
   private patch(n: StructuralNode): string | null {
-    if (whole(n) || n.kind === 'tower' || Math.abs(n.baseQuat.w) < 0.9999) return null;
+    if (whole(n) || Math.abs(n.baseQuat.w) < 0.9999) return null;
     const y = (deck(n) ? n.basePos.y + n.half.y : n.basePos.y - n.half.y) + 0.3;
     let level = -1;
     while (level + 1 < this.levels.length && this.levels[level + 1]! <= y) level++;
@@ -509,7 +511,6 @@ export class FramedBuilding {
   private drop(w: { node: StructuralNode; x: number; z: number }): number {
     const { node } = w;
     if (node.state !== 'intact') return 0;
-    if (node.kind === 'tower') { this.topple(node, null); return 1; }
     if (this.wave !== null && this.raft(w)) return CUT;
     const crowd = this.waiting.length;
     if (crowd > 70 && node.structuralMaterial === 'drywall') { this.shed(node, null); return 1; }
@@ -538,7 +539,6 @@ export class FramedBuilding {
 
   /** Gone in a cloud, without a body of its own: for the hundredth wall in the same second. */
   private shed(node: StructuralNode, from: THREE.Vector3 | null): void {
-    if (node.kind === 'tower') return this.topple(node, from);
     this.dirty = true;
     this.host.free(this.cluster, node);
     if (from && this.host.airborne < AIRBORNE && noise(Math.round(node.basePos.x * 53 + node.basePos.z * 97), 8) < 0.4) {
@@ -548,15 +548,25 @@ export class FramedBuilding {
     this.crumble(node, node.basePos);
   }
 
-  /** The block over the roof goes: to the side with the least left under it, over its long edge sooner than its short one. */
-  private topple(node: StructuralNode, from: THREE.Vector3 | null): void {
-    if (this.tower) return;
-    const { lean } = towerFooting(this.cluster), { half, basePos: p } = node, c = this.cluster.center;
+  /**
+   * The tower goes, if one of its storeys, or of those under it, no longer carries what stands on it: everything above that, to the
+   * side with the least left, over its long edge sooner than its short one. `loose` are the members nothing holds any more.
+   */
+  private topple(loose: ReadonlySet<string>): void {
+    const { tower: t } = this.cluster.spec;
+    if (!t || this.tower) return;
+    const cut = towerBreak(t, this.footings, towerFootings(this.cluster, t, n => !loose.has(n.id)));
+    if (!cut) return;
+    const level = Math.max(cut.level, t.base);
+    // Its top floor or its roof alone is no tower: it falls in as any floor does.
+    if (level > t.levels.length - 2 || !this.cluster.nodes.some(n => n.state === 'intact' && n.supportRole === 'load_bearing' && ofTower(t, n, level))) return;
+    const x = (t.x0 + t.x1) / 2, z = (t.z0 + t.z1) / 2, c = this.cluster.center;
     // Where there is room it goes more readily: across the building, not over the near edge of the map. A blow adds a little.
-    const way = _b.set(c.x - p.x, 0, c.z - p.z).normalize().multiplyScalar(0.8);
-    way.x += lean.x - this.trim.x; way.z += lean.z - this.trim.z;
-    if (from) way.addScaledVector(_a.set(p.x - from.x, 0, p.z - from.z).normalize(), 0.3);
-    this.tower = new FallingTower(this.host, this, this.cluster, this.skin, node, { x: way.x / half.x, z: way.z / half.z }, from ? 0.12 : 0);
+    const way = _b.set(c.x - x, 0, c.z - z).normalize().multiplyScalar(0.35);
+    way.x += cut.x * 3; way.z += cut.z * 3;
+    way.addScaledVector(_a.set(x - this.origin.x, 0, z - this.origin.z).normalize(), 0.12);
+    this.toppled = true;
+    this.tower = new FallingTower(this.host, this, this.cluster, this.skin, t, level, { x: way.x / (t.x1 - t.x0), z: way.z / (t.z1 - t.z0) }, 0.05);
   }
 
   /** Bodies there is still room for in the air. */
@@ -629,7 +639,7 @@ export class FramedBuilding {
     if (whole(node)) return false;
     if (!node.piece || this.lying.length >= LYING) return true;
     // A slab of the tower may lie whole: there is nothing smaller to see it by.
-    return (node.piece.area > 3.4 && !node.origId.startsWith('tower')) || noise(node.piece.seed, 700 + node.piece.cellIndex) < 0.42;
+    return (node.piece.area > 3.4 && !node.origId.endsWith('/f')) || noise(node.piece.seed, 700 + node.piece.cellIndex) < 0.42;
   }
 
   /** At rest: into the still scenery, or into the rubble when it has nothing under it or there is no more room. */
@@ -788,6 +798,7 @@ export class FramedBuilding {
     this.sounds = this.puffs = this.crushes = 0;
     if (this.clouds.length) this.roll(dt);
     this.tower?.update(dt);
+    if (this.tower && !this.tower.up) { this.tower = null; this.dirty = true; }
     if (this.idle && this.quiet > 2) return;
     this.quiet += dt;
     let budget = this.work(PER_FRAME);
@@ -910,6 +921,7 @@ export class FramedBuilding {
     for (const l of this.lying) this.clearWreck(l);
     this.tower?.clear();
     this.tower = null;
+    this.toppled = false;
     for (const p of this.piles.values()) for (const c of [p.collider, ...p.slabs.map(s => s.collider)]) if (c) this.host.ctx.physics.world.removeCollider(c, false);
     this.standing = 0;
     this.piles.clear();

@@ -96,7 +96,7 @@ export function flag(b: Builder, x: number, y: number, z: number, yaw: number, i
 }
 
 /** A shallow steel box with a lit face, over a door. */
-function lightbox(b: Builder, x: number, y: number, z: number, yaw: number, id: string): void {
+export function lightbox(b: Builder, x: number, y: number, z: number, yaw: number, id: string): void {
   item(b, x, y, z, yaw, () => {
     const a = ART[id]!;
     P(b, { stuff: 'electronics', hp: 18, solid: true, hang: swing(b, a.w, a.h) }, () => {
@@ -266,7 +266,7 @@ function corridorSigns(b: Builder, y: number): void {
 }
 
 /** A felt board on a wall and what is pinned to it, five sheets. */
-function pinboard(b: Builder, x: number, y: number, z: number, yaw: number, sheets: readonly string[]): void {
+export function pinboard(b: Builder, x: number, y: number, z: number, yaw: number, sheets: readonly string[]): void {
   panel(b, x, y, z, yaw, 1.5, 0.95, [0.72, 0.5, 0.3], true, board => {
     // Felt over the board, a strip to each piece of it.
     board.forEach((on, i) => P(b, { stuff: 'cloth', hp: 26, on: [on] }, () => box(b, 'weave', [0.2, 0.34, 0.3], (i - 1) * 0.5, 0, 0.026, 0.25, 0.475, 0.001, FACE.pz)));
@@ -282,7 +282,7 @@ function groundSigns(b: Builder): void {
   // Break room: what the staff tell each other. The copy rooms and IT have a board each too.
   pinboard(b, -14.155, 1.75, 8, W, ['sheet-drill', 'sheet-mug', 'sheet-rota', 'sheet-leaving', 'sheet-suggest']);
   pinboard(b, -12.05, 1.85, -17.695, N, ['sheet-toner', 'sheet-drill', 'sheet-copies', 'sheet-jam', 'sheet-leaving']);
-  pinboard(b, -13.845, LV.f2 + 1.8, -8.6, E, ['sheet-copies', 'sheet-jam', 'sheet-suggest', 'sheet-toner', 'sheet-rota']);
+  pinboard(b, -4.155, LV.f2 + 1.8, -9.6, W, ['sheet-copies', 'sheet-jam', 'sheet-suggest', 'sheet-toner', 'sheet-rota']);
   pinboard(b, 13.845, LV.f2 + 1.75, -8.45, W, ['sheet-ticket', 'sheet-password', 'sheet-off', 'sheet-drill', 'sheet-ticket']);
   poster(b, -14.155, 1.75, 4.75, W, 'poster-breakages');
   extinguisherPlate(b, -14.155, 0, 1.4, W);

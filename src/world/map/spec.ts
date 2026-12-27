@@ -190,6 +190,8 @@ export class MapSpec {
   readonly cars: CarSpec[] = [];
   /** Window cleaners' platforms whose cables and arms can go (world/cradles.ts). */
   readonly cradles: CradleSpec[] = [];
+  /** Strands of tape across a way, from one end to the other (map/office/tape.ts). */
+  readonly tapes: { a: readonly [number, number, number]; b: readonly [number, number, number] }[] = [];
   /** Fixed things that come apart (world/furniture.ts). */
   readonly furniture = new FurnitureSet();
   /** Optional fragile set-piece dressing kept in its own scene group so scripted events (like the Annex nuke) can vaporize it cleanly. */

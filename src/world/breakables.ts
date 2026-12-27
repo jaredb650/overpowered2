@@ -556,6 +556,8 @@ interface Prop {
   thrownAt: number;
   /** Its vertical speed last frame, so a landing shows. */
   drop: number;
+  /** Gone with the floor it stood on: not even its wreck is left (`clearOut`). */
+  swept?: boolean;
 }
 
 interface Pending { at: number; c: THREE.Vector3; radius: number; damage: number; source: string; owner: string | null }
@@ -891,6 +893,25 @@ export class Breakables {
     return [...this.props.map(p => ({ point: p.p.clone(), fall: () => this.fall(p) })), ...this.parts.carried()];
   }
 
+  /** Everything in this box is gone without a trace or a sound: the floor it stood on is falling out of sight behind dust. */
+  clearOut(box: THREE.Box3): void {
+    if (this.net?.guest) return;
+    for (const p of this.props) {
+      if (p.swept || !box.containsPoint(p.p)) continue;
+      p.swept = true;
+      if (p.body) this.settle(p);
+      this.unstand(p, true);
+      p.alive = false;
+      p.hp = 0;
+      this.fires.forget(p);
+      this.dryUp(p);
+      p.pierced?.dispose();
+      p.pierced = undefined;
+      this.show(p);
+    }
+    this.parts.clearOut(box);
+  }
+
   /** A piece of the building went in this box. */
   drop(box: THREE.Box3): void {
     this.unsettled = this.time + UNREST;
@@ -925,7 +946,7 @@ export class Breakables {
     l.whole.tone(p.slot, p.char);
     l.whole.set(p.slot, p.alive && !p.pierced && !p.burst ? _m : null);
     // A cooler stands on without its bottle, and once the cabinet has gone too there is nothing left standing.
-    l.wreck?.set(p.slot, p.kind === 'cooler' ? (p.alive && p.burst ? _m : null) : p.alive ? null : _m);
+    l.wreck?.set(p.slot, p.swept ? null : p.kind === 'cooler' ? (p.alive && p.burst ? _m : null) : p.alive ? null : _m);
   }
 
   /** The prop's collider where it stands now, and its nav block. */
@@ -1322,10 +1343,10 @@ export class Breakables {
   }
 
   /** A wreck lies on something, the right way up, wherever the thing was when it broke. */
-  private ground(p: Prop): void {
+  private ground(p: Prop, deep = 20): void {
     const yaw = _e.setFromQuaternion(p.q, 'YXZ').y;
     _v.copy(p.p).setY(p.p.y + 0.3);
-    if (this.ctx.physics.raycastInto?.(_v, _h.set(0, -1, 0), 20, CG.World, _bRayHit)) p.p.y = _bRayHit.point.y;
+    if (this.ctx.physics.raycastInto?.(_v, _h.set(0, -1, 0), deep, CG.World, _bRayHit)) p.p.y = _bRayHit.point.y;
     p.q.setFromEuler(_e.set(0, yaw, 0, 'YXZ'));
   }
 
@@ -1396,7 +1417,7 @@ export class Breakables {
         if (p.body) this.settle(p);
         if (!p.def.keep) this.unstand(p, true);
       } else {
-        p.alive = true;
+        p.alive = true; p.swept = false;
         p.hp = p.def.hp;
         p.sparking = false;
         p.burnUntil = 0;
@@ -1596,7 +1617,7 @@ export class Breakables {
     // Settling another chair reuses the shared scratch vectors.
     _kick.copy(vel);
     if (!p.body) {
-      if (this.moving.length >= BreakTuning.chairs) this.settle(this.moving[0]!);
+      if (this.moving.length >= BreakTuning.chairs) this.settle(this.moving[0]!, true);
       const previous = p.collider;
       this.unstand(p, false);
       _v.set(0, p.def.cy, 0).applyQuaternion(p.q).add(p.p);
@@ -1625,8 +1646,8 @@ export class Breakables {
     if (this.net && !this.net.guest) this.net.knocked(this.props.indexOf(p), _kick);
   }
 
-  /** A tumbling chair stops where it is: its body goes, a static collider stands in its place. */
-  private settle(p: Prop): void {
+  /** A tumbling chair stops where it is: its body goes, a static collider stands in its place. One cut short in the air is put on the floor under it. */
+  private settle(p: Prop, short = false): void {
     if (!p.body) return;
     const t = p.body.translation(_bt), r = p.body.rotation(_br);
     p.q.set(r.x, r.y, r.z, r.w);
@@ -1635,6 +1656,7 @@ export class Breakables {
     const previous = wet && p.body.collider(0);
     this.ctx.physics.world.removeRigidBody(p.body);
     p.body = null;
+    if (short) this.ground(p, 90);
     const at = this.moving.indexOf(p);
     if (at >= 0) this.moving.splice(at, 1);
     this.show(p);
@@ -1714,7 +1736,7 @@ export class Breakables {
       p.pierced = undefined;
       this.unstand(p, true);
       p.hp = p.def.hp;
-      p.alive = true;
+      p.alive = true; p.swept = false;
       p.sparking = p.burst = false;
       p.char = p.holes = 0;
       p.p.set(p.spec.x, p.spec.y, p.spec.z);

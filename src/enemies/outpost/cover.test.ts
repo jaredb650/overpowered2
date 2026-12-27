@@ -80,14 +80,14 @@ const OFFICE_GROUND_TRUTH: readonly GroundTruthSpot[] = [
   // 10 thin spots (cubicle dividers, glass, interior plasterboard/drywall)
   { label: 'Office CUBICLES breakable cubicle divider east (0.07 m)', pos: [25.5, 0, 10.5], sector: 0, expected: 'thin' },
   { label: 'Office CUBICLES breakable cubicle divider center (0.07 m)', pos: [19.5, 0, 10.5], sector: 0, expected: 'thin' },
-  { label: 'Office LOBBY front glass curtain wall west (0.04 m glass)', pos: [-2.5, 0, 17.5], sector: 0, expected: 'thin' },
+  { label: 'Office LOBBY front glass curtain wall west (0.04 m glass)', pos: [1.5, 0, 16.5], sector: 0, expected: 'thin' },
   { label: 'Office LOBBY front glass curtain wall east (0.04 m glass)', pos: [12.5, 0, 16.5], sector: 0, expected: 'thin' },
   { label: 'Office MEETING A north glass partition (0.04 m glass)', pos: [-12.5, 4.4, -1.5], sector: 6, expected: 'thin' },
   { label: 'Office MEETING B east glass partition (0.04 m glass)', pos: [-4.5, 4.4, 16.5], sector: 3, expected: 'thin' },
   { label: 'Office CUBICLES interior drywall wall (0.42 m plasterboard)', pos: [15.5, 0, 16.5], sector: 9, expected: 'thin' },
   { label: 'Office COPY ROOM interior drywall wall (0.42 m plasterboard)', pos: [-12.5, 0, -16.5], sector: 9, expected: 'thin' },
-  { label: 'Office DIRECTOR interior drywall wall (0.42 m plasterboard)', pos: [-15.5, 4.4, -16.5], sector: 3, expected: 'thin' },
-  { label: 'Office STAIRS interior drywall wall (0.42 m plasterboard)', pos: [0.5, 0, -16.5], sector: 3, expected: 'thin' },
+  { label: 'Office EXECUTIVE interior drywall wall (0.42 m plasterboard)', pos: [-15.5, 4.4, 16.5], sector: 3, expected: 'thin' },
+  { label: 'Office WAITING interior drywall wall (0.42 m plasterboard)', pos: [-12.5, 0, 16.5], sector: 9, expected: 'thin' },
 
   // 10 thick spots (concrete exterior shell, plaza planters, heavy reception desk)
   { label: 'Office PLAZA concrete planter box', pos: [11.5, 0, 18.5], sector: 0, expected: 'thick' },

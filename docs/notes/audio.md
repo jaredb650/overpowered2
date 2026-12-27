@@ -1261,6 +1261,13 @@ After a breach, a hard rebound plays `door_stop` scaled by speed. The impact is 
 through three takes. Only the strongest falling board in a frame gets a landing sound, with at least 110 ms between
 landings. These sounds share a six-voice limit.
 
+Those are the timber pairs. Steel doors, lift doors and hatches play the same nine under `steel_`: `steel_door_open`, `steel_door_close`,
+`steel_door_hinge`, `steel_door_stop`, `steel_door_kick`, `steel_door_latch`, `steel_door_hit`, `steel_door_split`, `steel_door_land`, stacks of
+the wooden takes with `metal_clang`, `impact_metal` and `sheet_metal_destroyed`. Toughened glass plays them under `tempered_`:
+`tempered_door_open`, `tempered_door_close`, `tempered_door_hinge`, `tempered_door_stop`, `tempered_door_kick`, `tempered_door_latch`,
+`tempered_door_hit` (it crazes), `tempered_door_split` (the pane goes). A lift's doors slide on `lift_open` and `lift_close`, and caution
+tape parts with `tape_snap`.
+
 The Office plaza fountain plays `fountain_loop` at the basin and `fountain_step` (three splash variations) as you wade through it.
 
 ### Stealth (`synth/recipes/stealth.ts`)

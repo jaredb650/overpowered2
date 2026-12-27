@@ -279,7 +279,9 @@ export class World implements WorldSystem {
       this.objects.doors = new doors.OfficeDoors(ctx, this.objects.walls.debris);
       this.objects.water = new water.Fountain(ctx);
       this.objects.wet.pool(water.POOL.x, 0, water.POOL.z, water.POOL.radius, water.POOL.water);
-      this.objects.root.add(this.objects.doors.mesh, this.objects.water.root);
+      const tape = await import('./map/office/tape'), { objects } = this;
+      objects.tape = new tape.CautionTape(ctx, spec.tapes, () => passers(ctx, objects.doors!));
+      objects.root.add(objects.doors!.mesh, objects.water!.root, objects.tape.mesh);
       const { doors: hung, destruction } = this.objects;
       const office = destruction.getCluster('office')!;
       hung.hang(p => office.nodes.reduce((d, n) => Math.min(d, destruction.distanceTo(n, p)), Infinity));
@@ -368,4 +370,17 @@ export class World implements WorldSystem {
 
   /** `reset()` under a run that goes on. */
   restore(): void { restoreMap(this.ctx, this); }
+}
+
+const _passers: { position: THREE.Vector3; speed: THREE.Vector3 | null }[] = [];
+/** Whoever may walk through a strand of tape: you, your friends and every enemy. */
+function passers(ctx: Ctx, doors: { link: { remotes: ReadonlyMap<string, { char: { root: THREE.Object3D } }> } | null }): typeof _passers {
+  let n = 0;
+  const add = (position: THREE.Vector3, speed: THREE.Vector3 | null) => { const o = (_passers[n++] ??= { position, speed }); o.position = position; o.speed = speed; };
+  if (ctx.player?.alive && ctx.player.position instanceof THREE.Vector3) add(ctx.player.position, ctx.player.velocity ?? null);
+  for (const r of doors.link?.remotes.values() ?? []) if (r.char.root.visible) add(r.char.root.position, null);
+  const alive = ctx.enemies?.alive;
+  for (let i = 0; alive && i < alive.length; i++) add(alive[i]!.position, null);
+  _passers.length = n;
+  return _passers;
 }

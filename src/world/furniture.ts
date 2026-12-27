@@ -1097,6 +1097,25 @@ export class Furniture {
     this.quiet = was;
   }
 
+  /** Every item that stands in this box is gone, with no sound and nothing left of it. */
+  clearOut(box: THREE.Box3): void {
+    for (const item of this.items) {
+      if (!box.containsPoint(item.anchor)) continue;
+      this.split(item);
+      for (const p of item.parts) {
+        if (p.state === S.Gone) continue;
+        if (p.body || p.arc || this.loose.includes(p)) this.lie(p);
+        this.mark(p, S.Gone);
+        p.hp = 0;
+        this.unswing(p);
+        this.uncollide(p);
+        this.fires.forget(p);
+        this.pose(p);
+      }
+    }
+    this.bones?.flush();
+  }
+
   /** What came down on a floor that has gone since, or on rubble that sank, falls on to what is there now. */
   private recheck(): void {
     for (let looked = 0, rays = 0; looked < 400 && rays < 32; looked++) {

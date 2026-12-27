@@ -33,8 +33,9 @@ const SHARE = 0.46;
 const HOOD = 25;
 const TIED = 0.5;
 const TIES = 14;
-/** Below this share of its supports a tall block over a roof comes down. */
+/** Below this share of a storey's supports, or with their middle this far off (in widths of the tower), what stands on it comes down. */
 const FOOTING = 0.5;
+const OFF_CENTRE = 0.21;
 
 const flat = (n: StructuralNode) => n.kind === 'slab' || n.kind === 'roof' || n.kind === 'catwalk';
 
@@ -125,11 +126,11 @@ export function solveFrame(cluster: StructuralCluster, built: AsBuilt, near: Nea
   const N = nodes.length;
   const stands = new Uint8Array(N), hang = new Float32Array(N).fill(Infinity), held = new Uint8Array(N);
   const reach = DIRS.map(() => new Float32Array(N).fill(Infinity));
-  const slabs: number[] = [], uprights: number[] = [], blocks: number[] = [];
+  const slabs: number[] = [], uprights: number[] = [];
   /** Metres of ramp from each length down to what holds its foot, and up to what holds its top. */
   const foothold = new Float32Array(N).fill(Infinity), headhold = new Float32Array(N).fill(Infinity);
   const hanging: number[] = [];
-  nodes.forEach((n, i) => (built.holds.has(n.origId) && !n.isFractureCell ? hanging : n.kind === 'tower' ? blocks : flat(n) ? slabs : uprights).push(i));
+  nodes.forEach((n, i) => (built.holds.has(n.origId) && !n.isFractureCell ? hanging : flat(n) ? slabs : uprights).push(i));
   // What hangs from a point stands with whatever piece of that member is still there.
   const holders = new Map<string, number[]>();
   for (const list of built.holds.values()) for (const h of list) holders.set(h.id, []);
@@ -159,14 +160,14 @@ export function solveFrame(cluster: StructuralCluster, built: AsBuilt, near: Nea
       const n = nodes[i]!;
       if (hang[i] === 0) { queue.push(i); continue; }
       const own = built.holds.get(n.origId);
-      const based = own ? own.some(h => near.distanceTo(n, h.at) < 0.7 && alive(h)) : n.anchored || links[i]!.some(j => stands[j] === 1 && nodes[j]!.kind !== 'tower' && !flimsy(nodes[j]!, n) && nodes[j]!.basePos.y < n.basePos.y - 0.2 && top(nodes[j]!) < foot(n) + 0.45 && top(nodes[j]!) > foot(n) - 0.3);
+      const based = own ? own.some(h => near.distanceTo(n, h.at) < 0.7 && alive(h)) : n.anchored || links[i]!.some(j => stands[j] === 1 && !flimsy(nodes[j]!, n) && nodes[j]!.basePos.y < n.basePos.y - 0.2 && top(nodes[j]!) < foot(n) + 0.45 && top(nodes[j]!) > foot(n) - 0.3);
       if (based) { hang[i] = 0; queue.push(i); }
     }
     for (let q = 0; q < queue.length; q++) {
       const i = queue[q]!, n = nodes[i]!;
       for (const j of links[i]!) {
         const m = nodes[j]!;
-        if (flat(m) || m.kind === 'tower' || flimsy(n, m)) continue;
+        if (flat(m) || flimsy(n, m)) continue;
         const d = hang[i]! + (m.basePos.y <= n.basePos.y + 0.3 || m.isFractureCell || n.isFractureCell ? Math.hypot(m.basePos.x - n.basePos.x, m.basePos.z - n.basePos.z) + Math.max(0, n.basePos.y - m.basePos.y) : 0);
         if (d < hang[j]! - 1e-4 && d <= (m.supportRole === 'infill' && m.materialClass === 'concrete' && m.structuralMaterial !== 'drywall' ? KERB : LINTEL)) { hang[j] = d; queue.push(j); }
       }
@@ -203,7 +204,7 @@ export function solveFrame(cluster: StructuralCluster, built: AsBuilt, near: Nea
         if (stands[j] !== 1) return false;
         // A flight on its solid wedge carries the landing it meets. A ramp or a steel deck leans on the floor, not the floor on it.
         if (n.kind !== 'catwalk' && m.kind === 'catwalk' && (!tilted(m) || m.half.y < 0.3)) return false;
-        if (n.kind === 'catwalk' || m.kind === 'catwalk') { if (m.basePos.y >= n.basePos.y + 0.6 || m.kind === 'tower') return false; hang[i] = 0; return true; }
+        if (n.kind === 'catwalk' || m.kind === 'catwalk') { if (m.basePos.y >= n.basePos.y + 0.6) return false; hang[i] = 0; return true; }
         return !flat(m) && m.supportRole === 'load_bearing' && foot(m) < foot(n) - 0.5 && top(m) > foot(n) - 0.2;
       }));
       if (ok) { held[i] = 1; fresh = true; DIRS.forEach((_, d) => { reach[d]![i] = 0; }); }
@@ -233,8 +234,6 @@ export function solveFrame(cluster: StructuralCluster, built: AsBuilt, near: Nea
       }
     }
   }
-  // The block over the roof: enough of what is under it, and its weight inside that. Nothing else stands on it.
-  if (blocks.length && towerStands(cluster, nodes, stands)) for (const i of blocks) stands[i] = 1;
 
   const detached: DetachedNodeDecision[] = [];
   for (let i = 0; i < N; i++) {
@@ -294,44 +293,47 @@ export function solveFrame(cluster: StructuralCluster, built: AsBuilt, near: Nea
   return { detached, overloaded };
 }
 
-/** The share of a tall block's footprint still carried, and the way its weight lies off the middle of what carries it. */
-export function towerFooting(cluster: StructuralCluster, stands?: (n: StructuralNode) => boolean): { share: number; lean: { x: number; z: number } } {
-  const base = cluster.nodes.filter(n => n.kind === 'tower' && n.state === 'intact');
-  const low = Math.min(...base.map(n => n.basePos.y - n.half.y));
-  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (const n of base) {
-    if (n.basePos.y - n.half.y > low + 0.1) continue;
-    x0 = Math.min(x0, n.basePos.x - n.half.x); x1 = Math.max(x1, n.basePos.x + n.half.x);
-    z0 = Math.min(z0, n.basePos.z - n.half.z); z1 = Math.max(z1, n.basePos.z + n.half.z);
-  }
-  // Bearing walls and columns of the storey under it, by the length that runs beneath the footprint, right down to the street.
-  let whole = 0, left = 0, x = 0, z = 0;
-  let roof = 0, sound = 0;
-  for (const group of cluster.cellGroups.values()) {
-    const s = group[0]!.spec, pos = s.pos as { x: number; y: number; z: number }, half = s.half as { x: number; y: number; z: number };
-    if (s.kind === 'slab' && Math.abs(pos.y + half.y - low) < 0.1 && pos.x > x0 && pos.x < x1 && pos.z > z0 && pos.z < z1) {
-      roof += half.x * half.z;
-      for (const n of group) if (n.state === 'intact') sound += half.x * half.z * (n.piece?.fraction ?? 1);
-    }
-    if (s.supportRole !== 'load_bearing') continue;
-    if (pos.y > low || pos.x + half.x < x0 - 1 || pos.x - half.x > x1 + 1 || pos.z + half.z < z0 - 2.4 || pos.z - half.z > z1 + 2.4) continue;
-    const size = Math.max(half.x, half.z) * half.y;
-    whole += size;
-    for (const n of group) {
-      if (n.state !== 'intact' || (stands && !stands(n))) continue;
-      const part = size * (n.piece?.fraction ?? 1);
-      left += part; x += n.basePos.x * part; z += n.basePos.z * part;
-    }
-  }
-  if (whole === 0) return { share: 0, lean: { x: 0, z: 1 } };
-  // It leans away from the middle of what is left under it.
-  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-  return { share: Math.min(left / whole, roof ? sound / roof : 1), lean: left > 0 ? { x: (cx - x / left) / (x1 - x0), z: (cz - z / left) / (z1 - z0) } : { x: 0, z: 1 } };
+/**
+ * A tower that stands over part of the building (`StructuralClusterSpec.tower`): its outline and the height of every floor from the
+ * street to its roof. `base` is the first floor that is the tower's own.
+ */
+export interface TowerSpec { x0: number; x1: number; z0: number; z1: number; levels: readonly number[]; base: number }
+
+/** What of the building is part of the tower from floor `level` up, with what is bolted to its outside. */
+export function ofTower(t: TowerSpec, n: StructuralNode, level: number): boolean {
+  const p = n.basePos;
+  return p.y > t.levels[level]! - 0.5 && p.x > t.x0 - 2.4 && p.x < t.x1 + 2.4 && p.z > t.z0 - 2.4 && p.z < t.z1 + 3.2;
 }
 
-function towerStands(cluster: StructuralCluster, nodes: StructuralNode[], stands: Uint8Array): boolean {
-  const ok = new Set<StructuralNode>();
-  nodes.forEach((n, i) => { if (stands[i]) ok.add(n); });
-  const { share, lean } = towerFooting(cluster, n => ok.has(n));
-  return share >= FOOTING && Math.hypot(lean.x, lean.z) < 0.4;
+interface Footing { share: number; x: number; z: number }
+/** Each storey's supports under the tower: the share of them left, and the middle of what is. A column counts for its bay. */
+export function towerFootings(cluster: StructuralCluster, t: TowerSpec, stands?: (n: StructuralNode) => boolean): Footing[] {
+  const n = t.levels.length - 1, whole = new Float64Array(n), left = new Float64Array(n), x = new Float64Array(n), z = new Float64Array(n);
+  for (const group of cluster.cellGroups.values()) {
+    const s = group[0]!.spec, pos = s.pos as { x: number; y: number; z: number }, half = s.half as { x: number; y: number; z: number };
+    if (s.supportRole !== 'load_bearing' || half.y < 0.9 || pos.x + half.x < t.x0 - 0.8 || pos.x - half.x > t.x1 + 0.8 || pos.z + half.z < t.z0 - 0.8 || pos.z - half.z > t.z1 + 0.8) continue;
+    let k = 0;
+    while (k + 1 < n && t.levels[k + 1]! < pos.y) k++;
+    const size = Math.max(half.x, half.z, 0.9) * half.y;
+    whole[k]! += size;
+    for (const c of group) {
+      if (c.state !== 'intact' || (stands && !stands(c))) continue;
+      const part = size * (c.piece?.fraction ?? 1);
+      left[k]! += part; x[k]! += c.basePos.x * part; z[k]! += c.basePos.z * part;
+    }
+  }
+  return Array.from({ length: n }, (_, k) => ({ share: whole[k]! ? left[k]! / whole[k]! : 1, x: left[k]! ? x[k]! / left[k]! : 0, z: left[k]! ? z[k]! / left[k]! : 0 }));
+}
+
+/**
+ * The lowest storey that no longer carries what is on it: half its supports gone, or so many off one side that the weight above lies
+ * outside what is left. Null while it all stands. `built` is what `towerFootings` said of the untouched building.
+ */
+export function towerBreak(t: TowerSpec, built: readonly Footing[], now: readonly Footing[]): { level: number; x: number; z: number } | null {
+  const w = t.x1 - t.x0, d = t.z1 - t.z0;
+  for (const [k, f] of now.entries()) {
+    const b = built[k]!, x = f.share ? (b.x - f.x) / w : 0, z = f.share ? (b.z - f.z) / d : 0;
+    if (f.share < FOOTING || Math.hypot(x, z) > OFF_CENTRE) return { level: k + 1, x, z };
+  }
+  return null;
 }

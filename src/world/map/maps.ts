@@ -181,7 +181,7 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
   },
 
   async office() {
-    const [{ authorOffice, OFFICE_BOUNDS, OFFICE_HUB, OFFICE_STAGES }, { LV: OFFICE_LEVEL }, { officeLook }, { officePrint }, { hoardingPaper }] = await Promise.all([
+    const [{ authorOffice, OFFICE_BOUNDS, OFFICE_HUB, OFFICE_STAGES }, { NAV_LEVELS: OFFICE_LEVELS, TOWER: OFFICE_TOWER }, { officeLook }, { officePrint }, { hoardingPaper }] = await Promise.all([
       importRetry(() => import('./office')),
       importRetry(() => import('./office/plan')),
       importRetry(() => import('./office/look')),
@@ -190,9 +190,9 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
     const OF = OFFICE_BOUNDS, day = isOfficeDay();
     return {
       id: 'office',
-      bounds: box(OF.x0, -4, OF.z0, OF.x1, 40, OF.z1),
-      // 148 m at 1 m is under the volume's 200 cells; 32 m tall is under its 48.
-      lightBounds: box(OF.x0, -2, OF.z0, OF.x1, 30, OF.z1),
+      bounds: box(OF.x0, -4, OF.z0, OF.x1, 84, OF.z1),
+      // 148 m at 1 m is under the volume's 200 cells. Up to the tower's roof is 64 of them, all there are.
+      lightBounds: box(OF.x0, -2, OF.z0, OF.x1, OFFICE_TOWER.top + 4.8, OF.z1),
       lightCell: 1,
       minimapExtent: Math.max(-OF.x0, OF.x1, -OF.z0, OF.z1),
       atmosphere: day ? 'day' : 'night',
@@ -201,8 +201,8 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
       look: officeLook(day),
       materials: ctx => ({ ...officePrint(ctx), hoarding: () => hoardingPaper(ctx) }),
       navHub: OFFICE_HUB,
-      // The ground, the first floor and both roofs. Desks, planters, cover, the canopy and the scaffold are no floor.
-      nav: { mutual: true, levels: Object.values(OFFICE_LEVEL) },
+      // The ground, the first floor, the roofs, the tower's floors and the turns of its stairs. Desks, planters, cover, the canopy and the scaffold are no floor.
+      nav: { mutual: true, levels: OFFICE_LEVELS },
       stages: OFFICE_STAGES,
       author: authorOffice,
       readyLabel: 'Filing the paperwork',

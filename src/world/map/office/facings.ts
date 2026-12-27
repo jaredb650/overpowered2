@@ -6,11 +6,11 @@ import type { Backing, FaceKind, FacingSpec } from '../../facing';
 import type { MapSpec } from '../spec';
 import { CEILING } from './build';
 import { faceLooks } from './wallLook';
-import { INNER, LIFT_WALLS, LV, OUTER, ROOMS, type Rgb, type Room, T_IN, type WallLine, ceilY, floorY } from './plan';
+import { INNER, LIFT_WALLS, LV, OUTER, ROOMS, TOWER_CORE, TOWER_WALLS, type Rgb, type Room, T_IN, type WallLine, ceilY, floorY } from './plan';
 
 /** Board on studs unless a room says otherwise. The core and the public rooms are masonry. */
 const BACKINGS: readonly (readonly [RegExp, Backing])[] = [[/lobby|stair|lift|corridor/, 'block'], [/server/, 'concrete']];
-const NO_CEILING = /stair|lift|server/;
+const NO_CEILING = /stair|lift|server|refurb|plant/;
 const DADO = 1.05;
 
 /** One room's side of a wall, a face for every stretch with a finish of its own (`wallLook.ts`). */
@@ -41,9 +41,12 @@ function column(spec: MapSpec, x: number, z: number, half: number, y0: number, y
 
 export function authorFacings(spec: MapSpec): void {
   for (const r of ROOMS) if (r.mat === 'weave') spec.floors.push({ x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, y: floorY(r.floor), finish: 'carpet' });
-  const lines = [...INNER.filter(w => !w.glass), ...LIFT_WALLS, ...OUTER];
+  const lines = [...INNER.filter(w => !w.glass), ...LIFT_WALLS, ...OUTER], high = [...TOWER_CORE, ...TOWER_WALLS.filter(w => !w.glass)];
   for (const r of ROOMS) {
-    for (const w of lines) {
+    // The tower's walls are looked through for its own rooms and the lobby under it only.
+    const upper = r.floor !== 'g' && r.floor !== 'f2';
+    for (const w of upper ? high : [...lines, ...TOWER_CORE]) {
+      if (w.y1 <= floorY(r.floor) || w.y0 >= ceilY(r.floor)) continue;
       const [lo, hi] = w.axis === 'x' ? [r.z0, r.z1] : [r.x0, r.x1];
       if (w.at !== lo && w.at !== hi) continue;
       spec.facings.push(...faces(r, w, w.at === lo ? 1 : -1));

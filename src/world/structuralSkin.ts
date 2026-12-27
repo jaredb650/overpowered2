@@ -27,8 +27,6 @@ export interface StructuralMember {
 /** Loose geometry of one material, in the frame of whatever carries it. */
 export interface SkinPart extends GeometryArrays { mat: Mat }
 
-/** Metres of a tall block that burst as one when it falls: two of its storeys. */
-export const STOREYS = 7.2;
 /** Anything longer than this across the floor is a surface to be cut, anything shorter an object that stays in one piece. */
 const WHOLE = 4.2;
 /** A surface this close to a member belongs to it. */
@@ -186,7 +184,7 @@ export class StructuralSkin implements GeometryClaim {
       } else if (!turn && kind === 'wall') {
         const axis = half.x > half.z ? 0 : 2, c = axis ? pos.x : pos.z, t = (axis ? half.x : half.z) + 0.4;
         for (const s of [-1, 1]) this.lines.push({ axis, at: (axis ? pos.z : pos.x) + s * (axis ? half.z : half.x), from: c - t, to: c + t, y0: pos.y - half.y, y1: pos.y + half.y });
-      } else if (kind === 'tower') for (let y = pos.y - half.y + STOREYS; y < pos.y + half.y - STOREYS * 0.6; y += STOREYS) levels.add(y);
+      }
       for (let x = Math.floor((_box.min.x - FAR) / CELL); x <= Math.floor((_box.max.x + FAR) / CELL); x++) {
         for (let z = Math.floor((_box.min.z - FAR) / CELL); z <= Math.floor((_box.max.z + FAR) / CELL); z++) {
           const key = x * 4096 + z, list = this.grid.get(key);
