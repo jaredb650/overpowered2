@@ -629,15 +629,15 @@ export class EnemyManager implements EnemySystem {
     if (isEliteId(e.id)) specs = specs.filter(s => s.size[0] > 0);
     let closet = this.plateMeshes.get(e.char);
     if (!closet) this.plateMeshes.set(e.char, (closet = new Map()));
-    // What this body wore as someone else comes off.
+    const kept = closet;
+    const meshes = specs.map(spec => this.plateMesh(e, kept, spec));
+    // What this body wore as someone else comes off, unless it is a piece he wears still: two men may share a helmet by its model.
     for (const [spec, mesh] of closet) {
-      if (specs.includes(spec)) continue;
+      if (specs.includes(spec) || meshes.includes(mesh)) continue;
       this.debris.release(mesh);
       mesh.removeFromParent();
       mesh.visible = false;
     }
-    const kept = closet;
-    const meshes = specs.map(spec => this.plateMesh(e, kept, spec));
     const plates: Plate[] = [];
     let total = 0;
     for (let i = 0; i < specs.length; i++) {

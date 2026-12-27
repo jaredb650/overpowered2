@@ -95,6 +95,8 @@ export const PROOFS = [
   P('overtime-tankdrop', 'world-b', 'coop-overtime-tankdrop', { mode: 'outpost', sim: null, t: 400 }),
   // Elite Troops on a guest's screen, and the guest's own actions counted (docs/notes/elite-coop.md).
   P('overtime-elites', 'world-b', 'coop-elites', { mode: 'outpost', sim: null, t: 600, ...look }),
+  // The regular troops' subtypes, a medic's dressings and a Warden's bubble on a guest's screen (docs/notes/troop-variants.md).
+  P('regular-troops', 'world-b', 'coop-troops', { mode: 'outpost', sim: null, t: 500 }),
   // The five Elite specialists on a guest's screen (docs/notes/elite-specialists.md).
   P('overtime-specialists', 'world-b', 'coop-elite-specialists', { mode: 'outpost', sim: null, t: 500 }),
 

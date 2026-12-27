@@ -1,0 +1,61 @@
+// Real rounds played by the fighting bot (elite-play.mjs), with the new regular troops written down beside it: who is in every squad
+// as it forms (its lead, his hat, its medic, its gunner), who was fielded, what the medics and Wardens did, and the frame times.
+//
+//   PLAY_ROUNDS=3 TP_OUT=tools/out/<you>/troops.json node tools/shot.mjs --port <yours> \
+//     --url "/?contract=outpost&map=killhouse&dev=1&cmdwave=5&autostart=1" --timeout 1800 \
+//     --script tools/scripts/troops-play.mjs --out tools/out/<you>/r5.png
+//
+// Everything elite-play.mjs takes, TP_OUT (a JSON file), and TP_PLAIN=1 (the ordinary four men only, to compare frame times).
+import { writeFileSync } from 'node:fs';
+import play from './elite-play.mjs';
+
+export default async function (page, tools) {
+  await page.waitForFunction(() => window.__op2?.ctx?.enemies?.outpost, null, { timeout: 240000 });
+  await page.evaluate(plain => {
+    const { ctx } = window.__op2, o = ctx.enemies.outpost;
+    if (plain) Object.defineProperty(o.variants, 'on', { get: () => false });
+    const t = window.__tp = { squads: [], smoke: 0, flashes: 0, casts: 0, kinds: {}, said: {}, conscriptLeads: 0, badLeads: 0, noLead: 0, frames: [], medic: {}, ward: 0, fielded: {} };
+    ctx.events.on('comms:line', l => { if (l.enemy) t.said[l.kind] = (t.said[l.kind] ?? 0) + 1; });
+    ctx.events.on('flashbang:bang', () => { t.flashes++; });
+    const pop = o.commander?.smoke?.pop?.bind(o.commander.smoke);
+    if (pop) o.commander.smoke.pop = at => { t.smoke++; return pop(at); };
+    const seen = new WeakSet();
+    let last = performance.now();
+    const tick = () => {
+      const now = performance.now();
+      t.frames.push(Math.round((now - last) * 10) / 10);
+      if (t.frames.length > 60000) t.frames.splice(0, 30000);
+      last = now;
+      for (const q of o.squads) {
+        if (seen.has(q) || q.eliteTeam || q.members.length < q.size || (q.roster && q.arrived < q.roster.length)) continue;
+        seen.add(q);
+        t.squads.push({
+          wave: ctx.waves.wave, directed: !!q.directed, men: q.members.map(m => `${m.variant?.id ?? m.e.id}${m === q.leader ? '*' : ''}:${m.rank[0]}`),
+          lead: q.leader ? `${q.leader.e.id} ${q.leader.rank} ${q.leader.e.char.props.filter(p => p.bone === 4 && p.object.visible).map(p => p.object.name).join('+')}` : null,
+          medic: q.members.some(m => m.role === 'medic'), gun: q.members.some(m => m.role === 'machinegun'), cannon: q.members.some(m => m.variant?.id === 'cannonBrute'),
+        });
+      }
+      for (const q of o.squads) if (q.leader && !q.eliteTeam) {
+        if (q.leader.rank === 'conscript') t.conscriptLeads++;
+        if (q.leader.e.id === 'brute' || q.leader.e.id === 'rocketeer') t.badLeads++;
+      }
+      t.medic = { ...o.medics.tally }; t.ward = o.wards.cast; t.fielded = Object.fromEntries(o.variants.fielded);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, process.env.TP_PLAIN === '1');
+  const out = await play(page, tools);
+  const tp = await page.evaluate(() => {
+    const t = window.__tp, f = [...t.frames].sort((a, b) => a - b), at = p => f[Math.floor((f.length - 1) * p)];
+    return { ...t, frames: { n: f.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), p999: at(0.999), most: at(1) } };
+  });
+  if (process.env.TP_OUT) writeFileSync(process.env.TP_OUT, JSON.stringify({ play: out, troops: tp }, null, 1));
+  const big = tp.squads.filter(q => q.men.length >= 3 && !q.directed);
+  console.error(`[troops] squads ${tp.squads.length}, of three or more ${big.length}: with a medic ${big.filter(q => q.medic).length}, with a lead ${big.filter(q => q.lead).length}, with a gun ${big.filter(q => q.gun).length}, cannon without a gun ${big.filter(q => q.cannon && !q.gun).length}`);
+  console.error(`[troops] conscript leads ${tp.conscriptLeads}, brute or green leads ${tp.badLeads}`);
+  console.error(`[troops] fielded ${JSON.stringify(tp.fielded)}`);
+  console.error(`[troops] medics ${JSON.stringify(tp.medic)} bubbles ${tp.ward} smoke ${tp.smoke} flashes ${tp.flashes} frames ${JSON.stringify(tp.frames)}`);
+  console.error(`[troops] said ${JSON.stringify(Object.fromEntries(Object.entries(tp.said).filter(([k]) => /patch|tie|medic|ward|kind|gunDown|tube|smoke|cannon|runner|double|rescue|revived/.test(k))))}`);
+  for (const q of tp.squads.slice(0, 40)) console.error(`[squad] w${q.wave}${q.directed ? ' (his)' : ''} ${q.men.join(' ')} | lead ${q.lead}`);
+  return out;
+}

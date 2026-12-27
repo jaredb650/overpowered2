@@ -106,6 +106,9 @@ const PENDING_MAX = 64;
 const DEAD_MAX = 1024;
 
 /** Host: what was last sent in an enemy's full record, to know when it changed. */
+/** What a guest takes a bubble to have in it, for how bright it is. */
+const GUEST_WARD = 50;
+
 interface Sent { first: number; fullUntil: number; health: number; maxHealth: number; armor: number; rest: number; target: number }
 /** Host: one guest's lane. `near`: the tick each enemy was last near this guest (it is held near a while after, `NEAR_HOLD_TICKS`). */
 interface Guest { windowAt: number; bytes: number; farEvery: number; near: Map<number, number> }
@@ -268,6 +271,8 @@ export class Replicas implements WorldModule {
       replica.heard = performance.now();
       replica.missing = 0;
       replica.to.flags = e.flags;
+      // A Warden's bubble (EnemyManager draws it for whoever has one). How much is left of it is the host's to know.
+      enemy.ward = e.flags & WARD ? Math.max(enemy.ward, GUEST_WARD) : 0;
       replica.to.target = e.target;
       replica.motion.interval = intervalOf(e.tier, tickMs);
       const hadShield = enemy.shield;

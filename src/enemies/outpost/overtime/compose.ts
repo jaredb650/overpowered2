@@ -214,8 +214,11 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
   for (let i = 0; i < plans.length; i++) squads.push({ members: [...plans[i]!.members], seats: [], way: 'gate', plan: plans[i]!, troop: null });
   const regular: OtSquad[] = [];
   for (let i = 0; i < rest.length; i++) {
-    const members = buildSquad(rest[i]!, r.round, roll);
-    if (have.has('shotguns')) shotgunPairs(members);
+    let members = buildSquad(rest[i]!, r.round, roll);
+    if (have.has('shotguns')) {
+      shotgunPairs(members);
+      members = arrange(members, r.round, members.length, () => 1, true);
+    }
     regular.push({ members, seats: [], way: order[i]!, plan: null, troop: null });
   }
   // Regular squads come first (the round opens on a fight, and on its first way), then a kept team every few squads.
