@@ -46,6 +46,7 @@ import { ProvostMarshalManager } from './bosses/provostMarshal';
 import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
 import { resetAirLiaisons } from './troops/airLiaison';
 import { CapturedFrameController } from './bosses/capturedFrame';
+import { DuelistManager } from './bosses/duel/duelists';
 import './troops/flameTrooper';
 import './troops/linkedPair';
 import './troops/moraleOfficer';
@@ -172,6 +173,8 @@ export class OvertimeLoop {
   readonly capturedFrames: CapturedFrameController;
   /** Stage 4B: Boss 2 — The Provost Marshal (rounds 24, 36, 48...). */
   readonly provost: ProvostMarshalManager;
+  /** The two swordsmen (rounds 15, 21, 27...). */
+  readonly duelists: DuelistManager;
   /** Living Elites allowed this round (outpost/elite/arrival.ts `eliteCap`). */
   eliteCap = 0;
   /** Elite specialists still to come before any comes twice (outpost/elite/specialistPlan.ts). */
@@ -207,6 +210,8 @@ export class OvertimeLoop {
       this.o.platoon?.requestHoldDoors(this.o.w.now + 3.0);
     });
     this.addHooks(this.provost.hooks());
+    this.duelists = new DuelistManager(ctx, o, manager);
+    this.addHooks(this.duelists.hooks());
     if (DEV_TOOLS && typeof window !== 'undefined') {
       (window as unknown as { __otStrikes?: OvertimeStrikes }).__otStrikes = this.strikes;
     }
@@ -252,6 +257,7 @@ export class OvertimeLoop {
     this.paratroopers.reset();
     this.strikes.reset();
     this.provost.reset();
+    this.duelists.reset();
     resetAirLiaisons();
     this.tankDrops.reset();
     this.machines.reset();
@@ -369,7 +375,8 @@ export class OvertimeLoop {
     this.tankDrops.update(dt);
     this.bindMusters();
     this.pruneAir();
-    this.strikes.update(dt, spawning && this.round !== null);
+    // Nothing falls out of the sky on a sword fight: the round's strikes wait for the end of it.
+    this.strikes.update(dt, spawning && this.round !== null && !this.duelists.active);
     if (spawning && this.round) {
       this.feed(dt);
       const s = this.stats;
@@ -392,7 +399,7 @@ export class OvertimeLoop {
     if (!r) return;
     this.strikes.clearActive();
     this.o.commander.books.closeRound(n);
-    this.ctx.events.emit('overtime:cleared', { round: n, special: r.miniBoss !== null || r.boss !== null, score: this.clearScore, credits: r.clearCredits });
+    this.ctx.events.emit('overtime:cleared', { round: n, special: r.miniBoss !== null || r.boss !== null || r.duel !== null, score: this.clearScore, credits: r.clearCredits });
     for (const h of this.hooks) h.cleared?.(r);
     this.announce(n + 1);
   }

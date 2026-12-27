@@ -5,6 +5,7 @@
 import { piercesShields } from '../enemies/outpost/elite/shield';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { bladesOut, type Bladework } from '../enemies/bladework';
 import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SeveredLimb, type SurfaceImpact } from '../core/contracts';
 import { toldKill, type DamageResult, type EnemyInstance, type ExplosionSpec, type GrenadeReturn, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
@@ -64,6 +65,9 @@ const COPY_LEAD = 0.2;
 const SHOOTABLE_RADIUS = 0.42;
 /** Rockets go off this close to a body, so a skimming hit still reads as a hit. */
 const PROXIMITY = 0.75;
+/** Metres from the middle of a swordsman at which his blade can reach a rocket, and what one he has turned is worth. */
+const BLADE_REACH = 1.15;
+const TURNED = { damage: 42, radius: 3.6 } as const;
 /** Metres past this frame's move a rocket looks for a body it is on course to hit. Past anything the fuse can reach from. */
 const ON_COURSE = PROXIMITY + 1;
 /** Rings and puffs hold this spacing during a hit-stop, when the clock runs but the shell barely moves. */
@@ -161,6 +165,8 @@ export interface Projectile {
   blink: number;
   /** Direct damage already spent on this enemy, so a stake does not hit one body twice. */
   lastHit: number;
+  /** The swordsman who has had his one chance to turn this (`bladeTurn`), by uid. */
+  metBlade: number;
   /** Penetration it has left. `full` 0 on everything that stops where it lands. */
   budget: Budget;
   /** True once this projectile has penetrated at least one wall/cover collider. */
@@ -299,7 +305,7 @@ function createProjectile(): Projectile {
     stuckEnemy: null, stuckEnemyUid: 0, stuckOnShield: false, beeps: 0, blink: 0,
     vehicleSticky: false, popPending: false, goesIn: 0,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
-    blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
+    blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1, metBlade: -1,
     budget: makeBudget(), throughWall: false, baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
     blastScale: undefined, blastLook: undefined, drag: 0, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
@@ -513,7 +519,7 @@ export class Projectiles {
     p.headshotMult = spec.headshotMult ?? 2;
     p.killStop = spec.killStop ?? 0;
     p.pinned = false;
-    p.lastHit = -1;
+    p.lastHit = p.metBlade = -1;
     loadBudget(p.budget, kind === 'grenade' ? 0 : spec.penetrate, spec.bodyCost);
     p.throughWall = false;
     p.baseDamage = spec.damage;
@@ -873,6 +879,7 @@ export class Projectiles {
     if (limit > 0) {
       if (p.team === 'player') {
         // A stake that punched through stops short for this frame, so the next enemy on the line still gets swept.
+        if (bladesOut.n > 0 && this.bladeTurn(p, dir, limit)) return;
         if (this.sweepEnemies(p, dir, limit, wall !== null)) return;
         if (p.kind === 'stake' && !p.cosmetic) this.sweepCorpses(p, dir, limit);
       } else if (this.shieldStop(p, dir, limit) || this.sweepPlayer(p, dir, limit)) {
@@ -1091,6 +1098,60 @@ export class Projectiles {
     }
     return false;
   }
+
+  /**
+   * A swordsman's blade meets a rocket, a shell or a grenade before it meets him (enemies/bladework.ts): it goes wide, or back
+   * at whoever sent it, where a guard or a parry can send it home again. One chance each; a blast beside him he cannot turn,
+   * and a charge that sticks still sticks. True when this one is no longer going where it was.
+   */
+  private bladeTurn(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
+    const c = this.ctx;
+    if (p.cosmetic || p.ghost || p.sticky || p.tripwire || p.resting || p.kind === 'bullet' || p.kind === 'plasma' || p.kind === 'acid') return false;
+    if (!p.explosive && p.kind !== 'grenade') return false;
+    const end = this.end.copy(p.position).addScaledVector(dir, limit);
+    const n = c.enemies.query(end, BLADE_REACH + limit + 1, this.nearby) || 0;
+    for (let i = 0; i < n; i++) {
+      const e = this.nearby[i] as EnemyInstance & { blade?: Bladework | null };
+      const blade = e.blade;
+      if (!blade || !e.alive || p.metBlade === e.uid) continue;
+      // Nearest place on this step to the middle of him: is it coming in under his hands?
+      const along = clamp(this.w.subVectors(e.center, p.position).dot(dir), 0, limit);
+      const at = this.w.copy(p.position).addScaledVector(dir, along);
+      if (Math.hypot(at.x - e.center.x, at.z - e.center.z) > BLADE_REACH || Math.abs(at.y - e.center.y) > 1.35) continue;
+      p.metBlade = e.uid;
+      const way = blade.turn(at, dir);
+      if (!way) continue;
+      p.position.copy(at);
+      const speed = p.velocity.length();
+      if (p.kind === 'grenade') {
+        // Batted off with the fuse running: back over the player's head, or away to one side.
+        const to = this.bladeWay.subVectors(c.player.position, at).setY(0);
+        const far = Math.max(1, to.length());
+        to.divideScalar(far);
+        if (way === 'wide') to.applyAxisAngle(UP, (Math.random() < 0.5 ? -1 : 1) * rand(0.8, 1.5));
+        p.velocity.copy(to).multiplyScalar(clamp(far * 0.95, 7, 17)).setY(rand(3.2, 5));
+        p.fuse = Math.max(p.fuse, 0.7);
+        return true;
+      }
+      p.live = false;
+      const out = this.bladeWay.copy(c.player.eye).setY(c.player.eye.y - 0.35).sub(at).normalize();
+      if (way === 'wide') {
+        out.applyAxisAngle(UP, (Math.random() < 0.5 ? -1 : 1) * rand(0.6, 1.3));
+        out.y = rand(0.15, 0.55);
+        out.normalize();
+      }
+      const go = clamp(speed * 0.85, 22, 40);
+      this.spawn({
+        origin: at.clone().addScaledVector(out, 0.7), velocity: out.clone().multiplyScalar(go), kind: p.kind === 'shell' ? 'shell' : 'rocket', team: 'enemy',
+        damage: TURNED.damage, source: 'duel_turned', lifetime: 5, gravity: 0, shooter: e, trail: 'smoke', size: Math.min(p.size, 1.4),
+        explosion: { radius: TURNED.radius, damage: TURNED.damage, kind: 'enemy', selfDamage: 1 },
+      });
+      return true;
+    }
+    return false;
+  }
+
+  private readonly bladeWay = new THREE.Vector3();
 
   private sweepEnemies(p: Projectile, dir: THREE.Vector3, limit: number, hasWall = false): boolean {
     const c = this.ctx;
@@ -2372,6 +2433,7 @@ export class Projectiles {
       const len = speed * left;
       const reach = len + GRENADE_RADIUS;
       if (p.team === 'player' && !p.awaiting) {
+        if (bladesOut.n > 0 && this.bladeTurn(p, dir, len)) return;
         const hit = c.enemies.raycast(p.position, dir, len);
         if (hit) {
           const shielded = hit.enemy as EnemyInstance & { shield?: boolean; shieldBroken?: number; downed?: boolean };

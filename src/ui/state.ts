@@ -98,6 +98,9 @@ export class HudState {
   shieldFatigue = 0;
   shieldExhausted = false;
   shieldCooldown = 0;
+  /** Strain another sword has put on the player's guard, 0..1, and seconds it stays knocked aside. */
+  guardStrain = 0;
+  guardBroken = 0;
 
   score = 0;
   kills = 0;
@@ -200,6 +203,9 @@ export class HudState {
     this.swordStep = num(w.swordStep, 0);
     this.ammoMode = str<string>(w.ammoMode, '');
     const sh = (w.shield ?? null) as Record<string, unknown> | null;
+    const bg = (w.bladeGuard ?? null) as Record<string, unknown> | null;
+    this.guardStrain = num(bg?.strain, 0);
+    this.guardBroken = num(bg?.broken, 0);
     this.shieldFitted = bool(sh?.fitted);
     this.shieldActive = bool(sh?.active);
     this.shieldFatigue = num(sh?.fatigue, 0);

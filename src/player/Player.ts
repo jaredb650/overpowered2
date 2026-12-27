@@ -6,6 +6,8 @@
  * two ticks for display. Input edges are latched per frame and spent by the next tick, because at 144 fps some
  * frames run no tick at all.
  */
+import { blowOf, GUARD } from '../enemies/outpost/overtime/bosses/duel/numbers';
+import { blowLanded } from '../weapons/melee/bladeGuard';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type {
@@ -4811,8 +4813,16 @@ export class Player implements PlayerSystem {
     if (this.shotBlocker?.(damage)) return;
     const closeHit = damage.type === 'melee'
       || (this.ctx.weapons?.current === 'fists' && (damage.type === 'slash' || damage.type === 'contact'));
-    if (closeHit && damage.from && this.ctx.weapons?.parryMelee?.(damage.from)) return;
-    const amount = damage.amount * this.modifiers.damageTaken;
+    // A swordsman's blow is met blade to blade: turned, held at a price, or through a guard that has had enough.
+    const blow = damage.type === 'melee' ? blowOf(damage.source) : null;
+    let share = 1;
+    if (blow) {
+      const met = damage.from ? this.ctx.weapons?.meetBlow?.(damage.from, blow) ?? null : null;
+      blowLanded.result = met ?? 'hit';
+      if (met === 'parry' || met === 'block') return;
+      if (met === 'broken') share = GUARD.through;
+    } else if (closeHit && damage.from && this.ctx.weapons?.parryMelee?.(damage.from)) return;
+    const amount = damage.amount * share * this.modifiers.damageTaken;
     if (amount <= 0) return;
     this.lastDamageT = 0;
     let toHealth = amount;

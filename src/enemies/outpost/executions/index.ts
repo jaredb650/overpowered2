@@ -20,6 +20,7 @@
  * builds and runs before either exists. The blade's own numbers (`bladeRoll`, `edgeLead`, ...) are measured each frame
  * into a history and worked out per cut in `readMetrics` (cutMetrics.ts).
  */
+import { bladesOut } from '../../bladework';
 import * as THREE from 'three';
 import { FoursPlayback } from './fours/playback';
 import { moveToPose } from '../../movement';
@@ -51,7 +52,7 @@ import {
   shouldUseShortInstinctScene, type InstinctCandidate,
 } from './instinct';
 import { InstinctVisuals } from './instinctVisuals';
-import { CREATURE_FIT, type ExecHost } from './creatures';
+import { CREATURE_FIT, standIn, type ExecHost } from './creatures';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
 import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, diveClear, roomBehind, roomClear, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
@@ -555,6 +556,8 @@ export class Executions {
 
   /** The scenes this body may be given: all of them for a man, a creature's own list (creatures.ts). */
   private scenesOf(s: Soldier): readonly ExecScene[] {
+    // A swordsman is a man, whatever body he was spawned from.
+    if ((s.e as Enemy).blade || this.run?.s === s) return this.scenes;
     return this.o.scenesFor?.(s.e.id, this.scenes) ?? this.scenes;
   }
 
@@ -562,6 +565,18 @@ export class Executions {
   private fitOf(e: EnemyInstance, body: Body): { ahead: number; up: number } {
     return (this.o.scenesFor && (body === 'stand' || body === 'back') && CREATURE_FIT[e.id]) || NO_FIT;
   }
+
+  /** Everyone who might be taken: the soldiers, and a swordsman on his knees (overtime/bosses/duel). */
+  private candidates(): readonly Soldier[] {
+    const own = this.o.soldiers;
+    if (bladesOut.n === 0) return own;
+    const all = this.withBlades;
+    all.length = 0;
+    for (const s of own) all.push(s);
+    for (const e of this.w.enemies.alive) if (e.blade?.kneeling && e.alive) all.push(standIn(e));
+    return all;
+  }
+  private readonly withBlades: Soldier[] = [];
 
   /** Safely reads the live head bone world position, or null on minimal test stubs without bones. */
   private headWorldOf(e: EnemyInstance, out: THREE.Vector3): THREE.Vector3 | null {
@@ -730,7 +745,9 @@ export class Executions {
     const gore = this.w.ctx.gore;
     out.alive = e.alive;
     out.id = e.id;
-    out.isBoss = e.isBoss;
+    // Out of composure he is a boss no longer, only a man on one knee.
+    const beaten = e.blade?.kneeling === true;
+    out.isBoss = e.isBoss && !beaten;
     out.machine = e.machine;
     out.scriptedNpc = e.scriptedNpc === true;
     out.pinned = e.pinned;
@@ -777,7 +794,7 @@ export class Executions {
     out.cuffed = s.cuffed;
     out.collared = s.collared;
     // Down and covering his head he is cowering wherever he does it: behind his wall too, where his nerve has only gone for now.
-    out.corner = COWERS.includes(s.posture) ? 'cower' : s.corner;
+    out.corner = beaten || COWERS.includes(s.posture) ? 'cower' : s.corner;
     out.fake = s.fake;
     out.mortal = s.injuries.condition === 'mortal';
     // Never let an airborne gore-owned ragdoll fall through to scripted `floor`.
@@ -853,7 +870,7 @@ export class Executions {
     let lastTried: Soldier | null = null;
     let bestScore = -Infinity;
     const takedownOffered = canStealthTakedown && bodyOffered(this.scenes, 'back', ctx.weapons.current);
-    for (const s of this.o.soldiers) {
+    for (const s of this.candidates()) {
       const e = s.e;
       const dx = e.position.x - p.position.x;
       const dz = e.position.z - p.position.z;
@@ -1186,7 +1203,7 @@ export class Executions {
     let count = 0;
     this.instinctCands.length = 0;
 
-    for (const s of this.o.soldiers) {
+    for (const s of this.candidates()) {
       const e = s.e;
       if (!e.alive) continue;
       const dx = e.position.x - p.position.x;
@@ -1483,6 +1500,7 @@ export class Executions {
     e.stagger = 0;
     if ((ragdoll || scene.fours) && e.rising > 0) e.rising = 0;
     e.damageFilter = d => d.source.startsWith('execute_');
+    e.blade?.taken();
     this.victimUids.add(e.uid);
     s.executing = scene.id;
     // Fumbling for a pin, he is taken before it is out: that ends his plot.

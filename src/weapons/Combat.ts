@@ -552,6 +552,11 @@ export class Combat implements CombatSystem {
 
     const augerRound = d.source === 'auger' && d.type === 'bullet';
     if (result.blocked) {
+      // Cut out of the air: the swordsman shows it himself (overtime/bosses/duel). The shooter is told it was stopped.
+      if (result.cut) {
+        if (!quiet) c.hud.hitMarker('armor');
+        return result;
+      }
       if (!quiet) {
         c.fx.impact(point, normal, 'armor');
         this.play(augerRound ? 'auger_impact_armor' : 'impact_armor', point, 0.9, 0.05);
@@ -879,6 +884,12 @@ export class Combat implements CombatSystem {
         const res = this.strike(h.enemy, h.point, h.normal, st.dir, h.bone, h.region, dealt, o, h.surface);
         replayHit?.record(res);
         r.hitEnemy = true;
+        if (res.cut) {
+          // Two halves of a round go nowhere, and nothing in it goes off.
+          st.end.copy(h.point);
+          if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
+          return;
+        }
         // For a weapon that does something at every body its round struck: the Lance sets a plasma burst off at each.
         const list = spec.struck;
         if (list && list.count < list.points.length) {

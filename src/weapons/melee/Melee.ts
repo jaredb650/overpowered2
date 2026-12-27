@@ -35,6 +35,8 @@ import { MeleeShow } from './show';
 import { FLURRY_STABS } from '../viewmodels/models/swordClip';
 import { guardCovers } from './deflect';
 import { KatanaParry } from './parry';
+import { BladeGuard, type BlowMet } from './bladeGuard';
+import { GUARD, type Blow } from '../../enemies/outpost/overtime/bosses/duel/numbers';
 import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabLivingAt, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
@@ -49,6 +51,9 @@ import type { KatanaIaidoView } from '../viewmodels/katanaIaido';
 import { KneeFlurryTuning, type KneeFlurry } from './kneeFlurry';
 
 type State = 'idle' | 'swing' | 'load' | 'guard';
+/** A blow is met from anywhere in the front of him: a sword arrives from beside, not down a line like a bullet. */
+const BLOW_CONE = 0.2;
+const BLOW_STOP = { parry: 0.11, broken: 0.09 } as const;
 /** What the katana's swing in progress is, past a plain slash. */
 type Special = 'stab' | 'heavy' | KatanaMove | null;
 
@@ -342,6 +347,10 @@ export class Melee {
   private readonly show: MeleeShow;
   /** Click-in-guard parry window & anti-mash cooldown state (parry.ts). */
   private readonly parry = new KatanaParry();
+  /** What enemy blades have done to the guard (bladeGuard.ts). */
+  private readonly edge = new BladeGuard();
+  /** Seconds the arms are not his own: his blade was turned, or knocked aside. He may still raise a guard after a turned one. */
+  private thrown = 0;
   /** Co-op: what each swing's `weapon:fired` adds for the other players' screens. */
   private readonly note: FireNote = {
     kind: 'swing', left: false, barrel: 0, rays: 0, cone: 0, seed: 0, alt: false, aimed: false, to: new THREE.Vector3(),
@@ -630,6 +639,8 @@ export class Melee {
     this.heavyReleaseCharge = 0;
     this.sheath.reset();
     this.parry.reset();
+    this.edge.reset();
+    this.thrown = 0;
     this.hum?.stop(0.1);
     this.hum = null;
     this.wave.on = false;
@@ -643,6 +654,8 @@ export class Melee {
     if (this.fistParry > 0) this.fistParry = Math.max(0, this.fistParry - dt);
     const holdingAim = this.greatBlade && this.aimHeld && this.ctx.input.isDown('aim');
     this.parry.update(dt, holdingAim);
+    this.edge.tick(dt);
+    if (this.thrown > 0) this.thrown = Math.max(0, this.thrown - dt);
     if (this.parryChargeLeft > 0) this.parryChargeLeft = Math.max(0, this.parryChargeLeft - dt);
     if (this.heavyRhythmGrace > 0) this.heavyRhythmGrace = Math.max(0, this.heavyRhythmGrace - dt);
     this.holdLunge(dt);
@@ -702,6 +715,7 @@ export class Melee {
 
   /** Fresh RMB press outside guard: opens quick-parry window and snaps into CHECK immediately when lookahead finds no hit. */
   private startQuickParry(): void {
+    if (this.edge.broken > 0) return;
     this.heavyRhythmGrace = 0;
     const opened = this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
     if (opened && this.parry.parriedCount === 0) {
@@ -756,7 +770,13 @@ export class Melee {
 
   update(dt: number): void {
     const input = this.ctx.input;
-    const firePressed = input.pressed('fire');
+    // Arms still ringing off another blade: no swing yet. A press is kept for when they are his again.
+    if (this.thrown > 0 && this.state !== 'guard') {
+      if (input.pressed('fire')) this.lateFire = true;
+      if (this.edge.broken > 0 || !input.pressed('aim')) return;
+    }
+    const firePressed = input.pressed('fire') || (this.lateFire && input.isDown('fire'));
+    this.lateFire = false;
     const aimPressed = input.pressed('aim');
 
     if (this.id === 'fists') return this.updateFists(dt, firePressed, aimPressed);
@@ -879,6 +899,89 @@ export class Melee {
       if (blow === 'tap') this.startLight();
       else this.startHeavy(PUNCHES[blow]);
     }
+  }
+
+  get guardState(): { readonly strain: number; readonly broken: number } {
+    this.told.strain = this.edge.strain / GUARD.most;
+    this.told.broken = this.edge.broken;
+    return this.told;
+  }
+
+  private readonly told = { strain: 0, broken: 0 };
+  private lateFire = false;
+
+  /**
+   * Another sword on this one (docs/notes/duelists.md). The guard and the parry are the ones bullets meet; what is new is the
+   * weight: each blow held strains the guard, and a guard with no more in it is knocked aside.
+   */
+  meetBlow(from: THREE.Vector3, blow: Blow): BlowMet | null {
+    const c = this.ctx;
+    const fists = this.id === 'fists';
+    if (!fists && !this.isBladeReady) return null;
+    const parrying = fists ? this.fistParry > 0 : this.parry.active;
+    if (this.edge.broken > 0 || (this.state !== 'guard' && !parrying)) return null;
+    // Bare arms turn a blade by the flat of it, at the right moment, or not at all.
+    if (fists && !parrying) return null;
+    const incoming = this.vA.subVectors(c.player.position, from).setY(0);
+    if (incoming.lengthSq() < 1e-6) incoming.copy(c.player.forward).setY(0).negate();
+    incoming.normalize();
+    const flat = this.vB.copy(c.player.forward).setY(0).normalize();
+    if (-incoming.dot(flat) < BLOW_CONE) return null;
+    const met = this.edge.take(blow, parrying, this.claymore ? 0.7 : 1);
+    const at = this.vC.copy(c.player.eye).addScaledVector(c.player.forward, 0.6);
+    if (fists) {
+      this.fistParry = 0;
+      c.viewmodel.swing('block', 0.16);
+      c.audio.play('fist_crack', { pitch: 1.34 });
+      c.fx.sparks(at, flat, 18, 0xfff2cc);
+      this.combat.feel.stop(0.07, true);
+    } else this.combat.katanaDeflectVisual(at, incoming, met === 'parry' ? 'parry' : 'block', true, this.vD);
+    if (met === 'parry') {
+      c.hud.callout?.('PARRY');
+      this.combat.feel.stop(BLOW_STOP.parry, true);
+      c.camera.fovPunch?.(4, 0.18);
+      return met;
+    }
+    const weight = Math.min(1, blow.guard / 60);
+    c.player.push(this.vD.copy(incoming).multiplyScalar(blow.guard * GUARD.shove).setY(0));
+    c.camera.kick(0.02 + 0.05 * weight, (Math.random() - 0.5) * 0.05 * weight, 0);
+    this.combat.feel.shake(0.03 + 0.07 * weight);
+    c.audio.play('claymore_hit_armor', { volume: 0.55 + 0.4 * weight, pitch: 1.15 - 0.3 * weight, pitchJitter: 0.05 });
+    if (met === 'broken') {
+      this.finishSwingState();
+      this.parry.dropGuard();
+      this.clearFireHold(true);
+      this.aimHeld = false;
+      this.aimHoldTime = 0;
+      this.bufferedTap = null;
+      this.state = 'idle';
+      this.thrown = 0.5;
+      c.viewmodel.setCharge(0);
+      c.viewmodel.swing('parryWhiff', 0.45);
+      c.camera.kick(0.09, 0.05, 0.06);
+      c.hud.callout?.('GUARD BROKEN');
+      c.audio.play('claymore_hit_wall', { volume: 0.9, pitch: 1.2 });
+      this.combat.feel.stop(BLOW_STOP.broken, true);
+    }
+    return met;
+  }
+
+  /** His swing was met: held on another blade, or beaten off it, which leaves him open for what comes back. */
+  thrownOff(how: 'block' | 'parry'): void {
+    const c = this.ctx;
+    const hard = how === 'parry';
+    this.thrown = hard ? 0.36 : 0.1;
+    this.combat.feel.stop(hard ? 0.06 : 0.03, true);
+    this.combat.feel.shake(hard ? 0.09 : 0.035);
+    c.camera.kick(hard ? 0.05 : 0.018, hard ? -0.05 : 0, hard ? 0.04 : 0);
+    if (!hard) return;
+    this.finishSwingState();
+    this.clearFireHold(true);
+    this.bufferedTap = null;
+    this.state = 'idle';
+    c.viewmodel.setCharge(0);
+    c.viewmodel.swing('parryWhiff', 0.3);
+    c.hud.callout?.('TURNED ASIDE');
   }
 
   /** Melee damage only. Never open the blades' projectile lookahead or bullet guard. */
@@ -1832,6 +1935,10 @@ export class Melee {
 
   /** Right click held past `GUARD_HOLD_THRESHOLD`: full defensive guard + Instinct mode (closes any pending quick parry without whiff). */
   private startGuard(): void {
+    if (this.edge.broken > 0) {
+      this.state = 'idle';
+      return;
+    }
     this.heavyRhythmGrace = 0;
     this.parry.endQuickParryToGuard();
     this.beginAttack('guard', 0);

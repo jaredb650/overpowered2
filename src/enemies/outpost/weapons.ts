@@ -4,6 +4,7 @@
  * a sniper round, a ring under a grenade. What changed is that the warning is now worth heeding.
  */
 import { SPOIL } from '../reactions';
+import { duelHush } from '../bladework';
 import * as THREE from 'three';
 import type { MuzzleKind } from '../../core/contracts';
 import type { EnemyId } from '../../core/gameplay';
@@ -88,7 +89,7 @@ const canFireSidearm = (e: Enemy): boolean => {
 };
 
 /** One of his own is in the way. Whether that stops him depends on who he is. */
-const heldBack = (s: Soldier): boolean => s.squad.outpost.captives.stopsFire(s);
+const heldBack = (s: Soldier): boolean => duelHush.on || s.squad.outpost.captives.stopsFire(s);
 
 /** Everything a shot needs that does not depend on the gun. */
 export function nerveOf(s: Soldier, w: AiWorld): number {

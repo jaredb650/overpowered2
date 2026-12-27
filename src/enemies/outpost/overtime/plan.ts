@@ -63,11 +63,14 @@
  *     the plan's. The bot targets are kept as data (`TACTICS_TARGETS`) for the 2A kit to print and Sol to judge.
  * 23. Boss `ordinal` counts per kind from 1 (Frame 18 = 1, 30 = 2, 42 = 3; Provost 24 = 1, 36 = 2). Two Frames from the third.
  *     Each later Provost brings one more drone and two more men.
+ * 24. Duel rounds (docs/notes/duelists.md, 2026-12-27): the two swordsmen, 15, 21, 27... They bring 60 % of the men and pay the clear
+ *     bonus. Item 9 keeps his chance, and the round its strikes, which wait until the swordsmen are dead (the wave loop).
  */
 import type { MapId } from '../../../world/map/maps';
 import type { EnemyId } from '../../../core/gameplay';
 import type { AdaptationId, TrickId } from '../../commander/adaptations';
 import { FINAL_WAVE } from '../../commander/adaptations';
+import { DUEL_EVERY, DUEL_FROM, duelAt, type DuelistId } from './bosses/duel/numbers';
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Limits and fixed numbers
@@ -174,7 +177,9 @@ export type Commitment =
   | { kind: 'supportHelicopter' }
   | { kind: 'miniBoss'; boss: MiniBossKind }
   | { kind: 'capturedFrame' }
-  | { kind: 'provost' };
+  | { kind: 'provost' }
+  /** The swordsmen (docs/notes/duelists.md): the first of each, and the first time they come together. */
+  | { kind: 'duel'; who: readonly DuelistId[] };
 
 /** One troop sheet open this round, with this round's caps resolved. */
 export interface TroopOpen {
@@ -208,6 +213,8 @@ export interface OvertimeRound {
   miniBoss: MiniBoss | null;
   /** A boss this round (18, 24, 30...). Never on a machine round. */
   boss: BossSlot | null;
+  /** The swordsmen who come this round, or null (15, 21, 27...). Never on a machine or boss round. */
+  duel: readonly DuelistId[] | null;
   /** Base chance this wave brings one Item 9: 0 before `ITEM9_FROM` and on machine and boss rounds. Pity: `nextItem9Chance`. */
   item9Chance: number;
   /** Always false (section 2.10). */
@@ -378,6 +385,10 @@ function commitOf(n: number): Commitment[] {
   for (const b of CYCLE) if (BOSS_FROM[b] === n) out.push({ kind: 'miniBoss', boss: b });
   if (n === FIRST_BOSS_ROUND) out.push({ kind: 'capturedFrame' });
   if (n === FIRST_BOSS_ROUND + BOSS_EVERY) out.push({ kind: 'provost' });
+  if (n >= DUEL_FROM && n <= DUEL_FROM + 2 * DUEL_EVERY) {
+    const who = duelAt(n);
+    if (who) out.push({ kind: 'duel', who });
+  }
   for (const t of ROSTER) if (t.debut === n) out.push({ kind: 'troop', troop: t.id });
   return out;
 }
@@ -404,7 +415,8 @@ export function overtimeRound(n: number): OvertimeRound {
   if (!Number.isInteger(n) || n < FIRST_OT_ROUND) throw new RangeError(`overtimeRound: ${n} is not an Overtime round`);
   const machine = miniBossAt(n);
   const boss = bossAt(n);
-  const special = machine !== null || boss !== null;
+  const duel = duelAt(n);
+  const special = machine !== null || boss !== null || duel !== null;
   const base = baseMen(n);
   const shares = sharesOf(n);
   const ways = WAYS.filter(w => shares[w] > 0);
@@ -427,10 +439,11 @@ export function overtimeRound(n: number): OvertimeRound {
     ways,
     shares,
     firstWay: n === 14 ? 'rope' : null,
-    sky: skyOf(n, special),
+    sky: skyOf(n, machine !== null || boss !== null),
     miniBoss: machine,
     boss,
-    item9Chance: n >= ITEM9_FROM && !special ? ITEM9_CHANCE : 0,
+    duel,
+    item9Chance: n >= ITEM9_FROM && machine === null && boss === null ? ITEM9_CHANCE : 0,
     callInsOnSale: CALL_INS_ON_SALE,
     newTroops: ROSTER.filter(t => t.debut === n).map(t => t.id),
     scheduled: ROSTER.filter(t => scheduledBy(t, n)).map(t => t.id),

@@ -94,7 +94,6 @@ export class Fencer {
   private told = false;
   private rest = 0.8;
   private circle = 1;
-  private turnSide = 0;
   private hold = 0;
   private quiet = 0;
   private shotAgo = 9;
@@ -261,6 +260,7 @@ export class Fencer {
     this.walk.ahead = this.walk.side = 0;
     this.mirror = o.mirror ?? false;
     this.on.play(name, { mix: o.mix ?? 0.09, mirror: this.mirror });
+    if (name === 'leap') this.on.leap();
   }
 
   private kindle(): void {
@@ -362,8 +362,8 @@ export class Fencer {
     if (!s.sees) return null;
     if ((high || !s.open) && s.dist < 18 && this.can('drag') && s.rise < 2.2) return [this.use('drag', rnd(r, 4, 6))];
     if (high || !s.open) return null;
-    if (s.dist >= CHARGE.from[0] && s.dist <= CHARGE.from[1] && this.can('chargeSet') && r() < (s.gun ? 0.8 : 0.4)) return [this.use('chargeSet', rnd(r, 7, 11) * (this.second ? 0.65 : 1))];
-    if (s.dist > 7 && s.dist < 15 && this.can('drag') && r() < 0.6) return [this.use('drag', rnd(r, 6, 9))];
+    if (s.dist >= CHARGE.from[0] && s.dist <= CHARGE.from[1] && this.can('chargeSet') && r() < (s.gun ? 0.8 : 0.4)) return [this.use('chargeSet', rnd(r, 5.5, 8.5) * (this.second ? 0.65 : 1))];
+    if (s.dist > 7 && s.dist < 18 && this.can('drag') && r() < 0.6) return [this.use('drag', rnd(r, 6, 9))];
     if (s.dist > 5.2) return null;
     // A man behind his own blade gets a boot in it.
     if (s.dist < 2.5 && s.guarding && this.can('boot') && r() < 0.6) return [this.use('boot', rnd(r, 3, 5)), ...(this.second && r() < 0.5 ? ['overhead' as const] : [])];
@@ -375,7 +375,7 @@ export class Fencer {
   private combo(s: Sense): ActName[] {
     const list = COMBOS[this.id].filter(c => !c.second || this.second);
     // Against a guard he goes for the one a guard will not hold.
-    const weigh = (c: (typeof list)[number]) => c.weight * (s.guarding && actOf(this.id, c.acts[c.acts.length - 1]!).crush ? 2.4 : 1);
+    const weigh = (c: (typeof list)[number]) => c.weight * (s.guarding && actOf(this.id, c.acts[c.acts.length - 1]!).crush ? 4 : 1);
     let at = this.roll() * list.reduce((n, c) => n + weigh(c), 0);
     for (const c of list) if ((at -= weigh(c)) <= 0) return [...c.acts];
     return [...list[0]!.acts];
@@ -558,6 +558,35 @@ export class Fencer {
     this.wear(24);
     if (this.kneeling) return;
     this.on.play('crash', { mix: 0.05 });
+  }
+
+  /** An execution let go of him. */
+  freed(): void {
+    if (this.state === 'dead') return;
+    this.getUp();
+  }
+
+  /** The charge ran out of floor. */
+  halt(): void {
+    if (this.state === 'charge') this.settle(0.4);
+  }
+
+  /** The way round him he was going is a wall or a drop. */
+  turnAbout(): void {
+    this.circle = -this.circle;
+  }
+
+  /** Something short of a hit: a plate gone off him. */
+  unsettle(amount: number): void {
+    this.quiet = 0;
+    this.wear(amount);
+  }
+
+  /** The cut he let fly came back. */
+  returned(): void {
+    this.quiet = 0;
+    this.wear(30);
+    if (!this.kneeling && this.state !== 'dead') this.stagger(this.sheet.reel);
   }
 
   /** His flesh took `amount`: the manager's word, after the plates. */

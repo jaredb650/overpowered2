@@ -28,18 +28,18 @@ export interface Blow {
 }
 
 export const BLOWS = {
-  duel_retainer_cut: { damage: 17, guard: 21, knock: 2.5, parried: 26 },
-  duel_retainer_thrust: { damage: 26, guard: 34, knock: 5, parried: 30 },
-  duel_retainer_over: { damage: 32, guard: 60, crush: true, knock: 5, parried: 34 },
-  duel_retainer_draw: { damage: 34, guard: 60, crush: true, knock: 3, parried: 42 },
-  duel_retainer_leap: { damage: 30, guard: 60, crush: true, knock: 8, parried: 34 },
+  duel_retainer_cut: { damage: 17, guard: 27, knock: 2.5, parried: 20 },
+  duel_retainer_thrust: { damage: 26, guard: 38, knock: 5, parried: 23 },
+  duel_retainer_over: { damage: 32, guard: 60, crush: true, knock: 5, parried: 27 },
+  duel_retainer_draw: { damage: 34, guard: 60, crush: true, knock: 3, parried: 34 },
+  duel_retainer_leap: { damage: 30, guard: 60, crush: true, knock: 8, parried: 27 },
   duel_retainer_wave: { damage: 22, guard: 30, knock: 4, parried: 12 },
-  duel_incumbent_sweep: { damage: 38, guard: 46, knock: 9, parried: 30 },
-  duel_incumbent_over: { damage: 58, guard: 100, crush: true, knock: 9, parried: 40 },
-  duel_incumbent_thrust: { damage: 44, guard: 52, knock: 8, parried: 34 },
+  duel_incumbent_sweep: { damage: 38, guard: 46, knock: 9, parried: 25 },
+  duel_incumbent_over: { damage: 58, guard: 100, crush: true, knock: 9, parried: 34 },
+  duel_incumbent_thrust: { damage: 44, guard: 52, knock: 8, parried: 28 },
   duel_incumbent_charge: { damage: 36, guard: 100, crush: true, knock: 15, parried: 0 },
   duel_incumbent_boot: { damage: 10, guard: 100, crush: true, knock: 9, parried: 16 },
-  duel_incumbent_pommel: { damage: 18, guard: 24, knock: 4, parried: 22 },
+  duel_incumbent_pommel: { damage: 18, guard: 24, knock: 4, parried: 18 },
   duel_incumbent_quake: { damage: 22, guard: 0, knock: 8, parried: 0 },
 } as const satisfies Record<string, Blow>;
 export type BlowId = keyof typeof BLOWS;
@@ -159,20 +159,22 @@ export interface Duelist {
   cap: { shot: number; blast: number; blade: number };
   /** A blade on an open man goes between the plates, for this many times its damage. */
   openBlade: number;
+  /** Share of a blast that shakes the man inside however much plate he has on, and how much worse than its fire it is. */
+  shaken: readonly [through: number, times: number];
 }
 
 export const SHEETS: Readonly<Record<DuelistId, Duelist>> = {
   retainer: {
-    name: 'THE RETAINER', health: 1250, mass: 1.6, score: 1500,
-    pace: { circle: 2.5, close: 4.6, run: 8.8 }, measure: [2.9, 4.6], tempo: [1.25, 0.8], second: 0.55,
-    composure: { most: 100, recover: 7, calm: 2.4, block: 3, heavy: 11, open: 9, blast: 0.24, blastMost: 34 },
-    reel: 0.95, broken: 4.2, parry: [0.2, 0.15, 0.72], cap: { shot: 0.1, blast: 0.2, blade: 0.24 }, openBlade: 1.6,
+    name: 'THE RETAINER', health: 1500, mass: 1.6, score: 1500,
+    pace: { circle: 2.7, close: 5.4, run: 11.5 }, measure: [2.9, 4.6], tempo: [1.25, 0.8], second: 0.55,
+    composure: { most: 100, recover: 7, calm: 2.4, block: 2, heavy: 9, open: 3, blast: 0.4, blastMost: 34 },
+    reel: 0.95, broken: 4.2, parry: [0.2, 0.15, 0.72], cap: { shot: 0.1, blast: 0.2, blade: 0.24 }, openBlade: 1.2, shaken: [0.9, 1.6],
   },
   incumbent: {
-    name: 'THE INCUMBENT', health: 2200, mass: 3.2, score: 2200,
-    pace: { circle: 1.7, close: 3.3, run: 4.6 }, measure: [3.2, 4.8], tempo: [1.6, 1.05], second: 0.5,
-    composure: { most: 135, recover: 6, calm: 2.8, block: 2, heavy: 12, open: 9, blast: 0.16, blastMost: 28 },
-    reel: 1.1, broken: 4.6, parry: [0.1, 0.08, 0.4], cap: { shot: 0.07, blast: 0.14, blade: 0.18 }, openBlade: 1.6,
+    name: 'THE INCUMBENT', health: 4000, mass: 3.2, score: 2200,
+    pace: { circle: 1.8, close: 3.7, run: 6.4 }, measure: [3.2, 4.8], tempo: [1.6, 1.05], second: 0.5,
+    composure: { most: 140, recover: 6, calm: 2.8, block: 2, heavy: 10, open: 3, blast: 0.5, blastMost: 30 },
+    reel: 1.1, broken: 4.6, parry: [0.1, 0.08, 0.4], cap: { shot: 0.07, blast: 0.14, blade: 0.18 }, openBlade: 1.25, shaken: [0.6, 1.4],
   },
 };
 
@@ -180,15 +182,15 @@ export const SHEETS: Readonly<Record<DuelistId, Duelist>> = {
 export const EYE = {
   most: 100,
   /** Comes back a second while he is busy cutting, and once he has had this many seconds' peace. */
-  busy: 15,
-  rested: 46,
+  busy: 32,
+  rested: 60,
   peace: 0.35,
   /** What a round costs him: a floor, a share of its damage, a ceiling. A pellet costs little, but they come nine at a time. */
-  cost: { base: 4, share: 0.24, most: 46, pellet: 2.6 },
+  cost: { base: 1.6, share: 0.1, most: 40, pellet: 5 },
   /** Chance of the cut with nothing left and with everything left. */
-  chance: [0.2, 0.93],
+  chance: [0.34, 0.93],
   /** Times that while he is in the middle of an attack, or in the air. */
-  attacking: 0.35,
+  attacking: 0.45,
   /** Only from in front: cos of the cone. */
   cos: 0.2,
   /** Over this a round is a shell, not a bullet: he cannot part it, only be knocked back by it. */
@@ -210,8 +212,8 @@ export const TURN = {
 export const GUARD = {
   most: 100,
   /** Drains this fast a second once nothing has landed on it for `calm` seconds. */
-  recover: 30,
-  calm: 1.1,
+  recover: 24,
+  calm: 1.2,
   /** Broken: no guard and no parry for this long, and this share of the blow comes through. */
   brokenFor: 1.35,
   through: 0.55,
@@ -219,16 +221,19 @@ export const GUARD = {
   shove: 0.075,
 } as const;
 
-export const WAVE = { speed: 21, range: 26, half: 1.6, tall: 0.75 } as const;
-export const DRAG = { speed: 15, range: 16, half: 0.85, hop: 0.55 } as const;
+export const WAVE = { speed: 25, range: 28, half: 1.6, tall: 0.75 } as const;
+export const DRAG = { speed: 19, range: 20, half: 0.85, hop: 0.55 } as const;
 export const QUAKE = { radius: 4.8 } as const;
 /** The sheathed dash: how far it will come from, how far past it ends, and how wide it cuts. */
-export const DRAW = { from: [5, 13], past: 3.4, seconds: 0.15, half: 1.5, wait: [0.12, 0.6] } as const;
-export const CHARGE = { from: [5.5, 17], speed: 11.5, turn: 0.95, half: 1.35, most: 1.7, crash: 1.55 } as const;
+export const DRAW = { from: [5, 14], past: 3.4, seconds: 0.15, half: 1.5, wait: [0.12, 0.6] } as const;
+export const CHARGE = { from: [5.5, 20], speed: 15.5, turn: 1.25, half: 1.35, most: 1.6, crash: 1.55 } as const;
 export const LEAP = { from: [4.6, 9.5], seconds: 0.5, apex: 1.5 } as const;
 
-/** Rounds: the first, the second, and both together every one after. Every sixth from sixteen: never a machine's or a boss's. */
-export const DUEL_FROM = 16;
+/**
+ * Rounds: 15 the Retainer, 21 the Incumbent, and both together every sixth after (27, 33...). Never a machine's round or a
+ * boss's, and never one an attack helicopter flies on: nobody fences under a gunship.
+ */
+export const DUEL_FROM = 15;
 export const DUEL_EVERY = 6;
 export function duelAt(round: number): readonly DuelistId[] | null {
   if (round < DUEL_FROM || (round - DUEL_FROM) % DUEL_EVERY !== 0) return null;

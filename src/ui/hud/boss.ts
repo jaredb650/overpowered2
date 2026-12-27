@@ -27,6 +27,7 @@ interface SegView {
   lag: Meter;
   active: Flag;
   broken: Flag;
+  pale: Flag;
   lagValue: number;
 }
 
@@ -100,6 +101,7 @@ export class BossBar {
         lag: new Meter(segLag),
         active: new Flag(root, 'active'),
         broken: new Flag(root, 'broken'),
+        pale: new Flag(root, 'pale'),
         lagValue: 1,
       });
     }
@@ -120,6 +122,7 @@ export class BossBar {
       v.lag.set(v.lagValue);
       v.active.set(s.active);
       v.broken.set(s.broken);
+      v.pale.set(s.pale === true);
     }
   }
 

@@ -25,6 +25,8 @@ import { dressWeaponsTeamMember } from '../enemies/outpost/overtime/troops/weapo
 import { equipAirLiaison } from '../enemies/outpost/overtime/troops/airLiaison';
 import { getStandaloneFrameController, type CapturedFrame } from '../enemies/outpost/overtime/bosses/capturedFrame';
 import { ProvostMarshalManager } from '../enemies/outpost/overtime/bosses/provostMarshal';
+import { DuelistManager, type Duel } from '../enemies/outpost/overtime/bosses/duel/duelists';
+import { BODY, type DuelistId } from '../enemies/outpost/overtime/bosses/duel/numbers';
 import type { AiMode } from './settings';
 import type { EmplacementKind } from '../vehicles/emplacement';
 
@@ -569,8 +571,25 @@ export class LabSpawner {
     return this.provostMgr.spawnAt(pos, 1, withDetail, ai === 'on');
   }
 
+  private duelMgr: DuelistManager | null = null;
+
+  /** One of Overtime's two swordsmen (docs/notes/duelists.md) at the crosshair (or `at`). */
+  duelist(id: DuelistId, ai: AiMode, at?: THREE.Vector3): Duel | null {
+    const pos = at ? _at.copy(at) : this.aimPoint(0.75, _at);
+    const waves = this.enemies.outpost?.waves;
+    if (waves?.overtime) return waves.overtimeLoop.duelists.spawnAt(id, pos, ai === 'on');
+    const mgr = (this.duelMgr ??= new DuelistManager(this.ctx, this.enemies.outpost, this.enemies));
+    const duel = mgr.spawnAt(id, pos, ai === 'on');
+    if (duel || at) return duel;
+    // His body is still on its way in from the disk: he comes when it has.
+    const spot = pos.clone();
+    void this.ctx.characters.load?.([BODY[id]]).then(() => mgr.spawnAt(id, spot, ai === 'on'));
+    return null;
+  }
+
   /** Ticks standalone Test Range bosses (when Outpost OvertimeLoop is not running). */
   update(dt: number): void {
+    this.duelMgr?.update(dt);
     if (this.provostMgr && !this.enemies.outpost) {
       this.provostMgr.update(dt);
     }
