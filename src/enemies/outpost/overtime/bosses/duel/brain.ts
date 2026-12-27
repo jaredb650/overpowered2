@@ -309,6 +309,12 @@ export class Fencer {
     const { measure } = this.sheet;
     const w = this.walk;
     w.run = false;
+    if (this.id === 'retainer' && s.sees && s.rise > 1.7 && s.dist < LEAP.from[1]) {
+      // Up on something, and he can be jumped at from here: not from right under him.
+      w.ahead = s.dist < 4 ? -0.8 : 0;
+      w.side = this.circle * 0.8;
+      return;
+    }
     if (!s.sees || !s.open || s.dist > 9) {
       w.ahead = 1;
       w.side = 0;
@@ -343,10 +349,12 @@ export class Fencer {
 
   private retainer(s: Sense): ActName[] | null {
     const high = Math.abs(s.rise) > 1.7, r = this.roll;
-    if (!s.sees) return null;
+    // Hiding on a roof over his head is no hiding.
+    if (!s.sees) return high && s.rise > 0 && s.rise < 5.2 && s.dist < 4.5 && this.can('leap') ? [this.use('leap', rnd(r, 2, 3.4))] : null;
     // Out of his reach altogether: the cut goes instead of him, once he has it.
-    if ((high || !s.open || s.dist > 9) && this.second && s.dist > 4 && s.dist < 24 && this.can('wave')) return [this.use('wave', rnd(r, 3.2, 5))];
-    if (high && s.rise > 0 && s.rise < 5 && s.dist > 2.2 && s.dist < LEAP.from[1] && this.can('leap')) return [this.use('leap', rnd(r, 3, 5))];
+    // On top of something, he is not safe: the samurai goes up after him, or sends the cut.
+    if (high && s.rise < 5.2 && s.dist < LEAP.from[1] && this.can('leap')) return [this.use('leap', rnd(r, 2, 3.4))];
+    if ((high || !s.open || s.dist > 9) && (this.second || high) && s.dist > 2.5 && s.dist < 24 && this.can('wave')) return [this.use('wave', this.second ? rnd(r, 3.2, 5) : rnd(r, 4.5, 7))];
     if (high || !s.open) return null;
     if (s.dist >= DRAW.from[0] && s.dist <= DRAW.from[1] && this.can('iaiSet') && r() < (s.gun ? 0.75 : 0.45)) return [this.use('iaiSet', rnd(r, 6, 9.5) * (this.second ? 0.7 : 1))];
     if (s.dist >= LEAP.from[0] && s.dist <= LEAP.from[1] && this.can('leap') && r() < 0.5) return [this.use('leap', rnd(r, 5, 8))];
@@ -359,8 +367,10 @@ export class Fencer {
 
   private incumbent(s: Sense): ActName[] | null {
     const high = Math.abs(s.rise) > 1.7, r = this.roll;
-    if (!s.sees) return null;
-    if ((high || !s.open) && s.dist < 18 && this.can('drag') && s.rise < 2.2) return [this.use('drag', rnd(r, 4, 6))];
+    if (!s.sees) return high && s.rise > 0 && s.dist < 3.7 && this.can('overhead') ? [this.use('overhead', rnd(r, 1.6, 2.8))] : null;
+    // Up on something within reach of the sword he is simply hit; higher, what he is standing on is.
+    if (high && s.rise > 0 && s.dist < 3.7) return s.rise < this.sheet.above && r() < 0.5 ? ['sweepR'] : this.can('overhead') ? [this.use('overhead', rnd(r, 1.6, 2.8))] : null;
+    if (!high && !s.open && s.dist < 18 && this.can('drag')) return [this.use('drag', rnd(r, 4, 6))];
     if (high || !s.open) return null;
     if (s.dist >= CHARGE.from[0] && s.dist <= CHARGE.from[1] && this.can('chargeSet') && r() < (s.gun ? 0.8 : 0.4)) return [this.use('chargeSet', rnd(r, 5.5, 8.5) * (this.second ? 0.65 : 1))];
     if (s.dist > 7 && s.dist < 18 && this.can('drag') && r() < 0.6) return [this.use('drag', rnd(r, 6, 9))];

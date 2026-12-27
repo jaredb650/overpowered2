@@ -94,6 +94,11 @@ export default async function duel(page, h) {
     return {
       done: l.done, stats: l.stats, hurt: Math.round(l.hurt), hp: d ? Math.round(d.e.health) : 0, comp: d ? Math.round(d.fencer.composure) : 0,
       plates: d ? d.e.plates.filter(p => p.hp > 0).length : 0, ms: { p50: +(f[f.length >> 1] * 1000).toFixed(1), p99: +(f[Math.floor(f.length * 0.99)] * 1000).toFixed(1) },
+      where: d && (() => {
+        const { ctx } = window.__op2, P = ctx.player.position, e = d.e, V = P.constructor, out = new V();
+        const flow = ctx.world.nav.flowDirection(e.position, out);
+        return { him: e.position.toArray().map(x => +x.toFixed(1)), you: P.toArray().map(x => +x.toFixed(1)), mode: e.mode, face: e.face, pace: +e.pace.toFixed(2), v: +Math.hypot(e.velocity.x, e.velocity.z).toFixed(2), los: e.hasLos, path: +(e.pathDist ?? 0).toFixed(1), nav: +ctx.world.nav.pathDistance(e.position).toFixed(1), flow, dir: out.toArray().map(x => +x.toFixed(2)), stuck: e.stuck, walk: { ...d.fencer.walk }, sense: { ...d.sense }, ground: ctx.world.nav.groundHeight(P.x, P.y + 0.5, P.z) };
+      })(),
       events: l.events.slice(0, 160).map(e => e.join(' ')),
     };
   });

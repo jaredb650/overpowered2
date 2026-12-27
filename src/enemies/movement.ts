@@ -14,7 +14,7 @@ import type { Enemy } from './Enemy';
 import { conditionOf } from './reactions';
 import type { AiWorld } from './aiWorld';
 
-const GRAVITY = -28;
+export const GRAVITY = -28;
 /** Tallest rise walked up without a jump. */
 const STEP_UP = 0.75;
 /** A drop bigger than this is a fall, not a step. */
@@ -241,7 +241,7 @@ function separate(e: Enemy, w: AiWorld, alive: readonly Enemy[]): void {
 const travel = new THREE.Vector3();
 
 function heightOf(e: Enemy): number {
-  return (e.char.rig?.height ?? e.def.eyeHeight + 0.2) * (e.maim?.legs === 0 || e.char.anim?.prone ? 0.36 : 1);
+  return Math.min(e.def?.ducks ?? Infinity, e.char.rig?.height ?? e.def.eyeHeight + 0.2) * (e.maim?.legs === 0 || e.char.anim?.prone ? 0.36 : 1);
 }
 
 /** Scripted poses, rescues and carries can move the root outside the steering update. */

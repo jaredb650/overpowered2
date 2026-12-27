@@ -78,6 +78,8 @@ export interface EnemyDef {
   score: number;
   /** Fraction of max health in one window that staggers. */
   poise: number;
+  /** What he can get under, metres, where a man taller than the building was made for has to duck. Unset: his own height. */
+  ducks?: number;
   /** Fraction of max health in each limb pool. */
   limbFrac: number;
   /** Head pool as a fraction of health, or a fixed amount that wave scaling leaves alone. */

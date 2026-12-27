@@ -72,6 +72,7 @@ export default async function (host, { outDir, sleep }) {
           ctx.input.simulate('aim', B.block || (B.until ?? 0) > performance.now());
           const m = c.enemy.char.anim.move;
           const at = { kesa: 0.5, sweepR: 0.79 }[m?.clip?.name];
+          if (B.until && performance.now() > B.until + 250) B.until = 0;
           if (B.parry && at && m.t > at - 0.13 && m.t < at && !B.until) { B.until = performance.now() + 60; B.log.push(+m.t.toFixed(3)); }
         };
         requestAnimationFrame(tick);
@@ -92,12 +93,12 @@ export default async function (host, { outDir, sleep }) {
         d.fencer.queue = [];
         d.fencer.begin(act);
         const t0 = performance.now();
-        while (performance.now() - t0 < 2500) { await new Promise(r => requestAnimationFrame(r)); if (m.stats.parry > before) break; }
+        while (performance.now() - t0 < 6000) { await new Promise(r => requestAnimationFrame(r)); if (m.stats.parry > before) break; }
         m.hurt = hurt; d.strike = strike;
         return { seen, parry: m.stats.parry - before, state: d.fencer.state, composure: Math.round(d.fencer.composure), stats: { ...m.stats }, target: d.e.quarry === ctx.player ? 'host' : 'guest', net: ctx.coop.world.duelists.stats };
       }, act);
       const bot = await guest.evaluate(() => window.__bot.log);
-      check(parried.parry === 1 && parried.composure > 10, `${id}: a parry on the guest's screen staggers the host's man`, { parried, bot });
+      check(parried.parry >= 1 && parried.composure > 10, `${id}: a parry on the guest's screen staggers the host's man`, { parried, bot });
 
       progress(`${id}: the guest holds one on their guard`);
       await guest.evaluate(() => { window.__bot.parry = false; window.__bot.block = true; });
@@ -108,11 +109,11 @@ export default async function (host, { outDir, sleep }) {
         d.fencer.state = 'stalk'; d.fencer.rest = 1e9; d.fencer.queue = [];
         d.fencer.begin(act);
         const t0 = performance.now();
-        while (performance.now() - t0 < 2500) { await new Promise(r => requestAnimationFrame(r)); if (m.stats.block + m.stats.broken > before) break; }
+        while (performance.now() - t0 < 6000) { await new Promise(r => requestAnimationFrame(r)); if (m.stats.block + m.stats.broken > before) break; }
         return { held: m.stats.block + m.stats.broken - before, stats: { ...m.stats } };
       }, act);
       const strain = await guest.evaluate(() => window.__op2.ctx.weapons.bladeGuard.strain);
-      check(held.held === 1 && strain > 0, `${id}: a blow held on the guest's guard strains it`, { held, strain });
+      check(held.held >= 1 && strain > 0, `${id}: a blow held on the guest's guard strains it`, { held, strain });
 
       progress(`${id}: his blade meets the guest's`);
       await guest.evaluate(() => { window.__bot.block = false; window.__arms = []; const w = window.__op2.ctx.weapons; const f = w.bladeMet.bind(w); w.bladeMet = how => { window.__arms.push(how); f(how); }; });

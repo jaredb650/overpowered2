@@ -13,7 +13,7 @@ import type { Enemy } from '../../../../Enemy';
 import type { EnemyManager } from '../../../../EnemyManager';
 import { ENEMIES, type EnemyDef } from '../../../../data';
 import type { PlateSpec } from '../../../../armor';
-import { canWalk, leapTo, updateMovement } from '../../../../movement';
+import { canWalk, GRAVITY, leapTo, updateMovement } from '../../../../movement';
 import { BLADE_SLOTS, bladeSlots, type BladeSlot } from '../../../../../characters/blade/ids';
 import { BLADE_PAINT, bladeLook, swordMesh, type BladeLook } from '../../../../../characters/blade/kit';
 import { SWORDS } from '../../../../../characters/blade/swords';
@@ -27,13 +27,14 @@ import { WEAPONS } from '../../../../../weapons/data';
 import { blowLanded } from '../../../../../weapons/melee/bladeGuard';
 import { deflectFx } from '../../../../../weapons/melee/show';
 import type { Outpost } from '../../../index';
+import { Route, RouteFinder, type NavGrid } from '../../../routes';
 import type { OvertimeHooks } from '../../loop';
 import { swapEnemyArchetype } from '../../models';
 import type { OvertimeRound } from '../../plan';
 import { Fencer, SPECIAL, type Line, type Orders, type Sense, type Swing } from './brain';
 import { clipFor, FOOTING, swordOpts } from './clips';
 import {
-  blowOf, BLOWS, BODY, CHARGE, DRAG, DRAW, DUELISTS, LEAP, QUAKE, SHEETS, WAVE, type BlowId, type DuelistId, type Strike,
+  blowOf, BLOWS, BODY, CHARGE, DRAG, DRAW, DUELISTS, HOP, LEAP, QUAKE, SHEETS, WAVE, type BlowId, type DuelistId, type Strike,
 } from './numbers';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -196,6 +197,18 @@ export class Duel implements Orders, BossController, Bladework {
   private flick = false;
   private flickAt = -9;
   private stuckFor = 0;
+  private readonly way = new Route();
+  private readonly waypoint = new THREE.Vector3();
+  private readonly goal = new THREE.Vector3();
+  private readonly planned = new THREE.Vector3(1e6, 0, 0);
+  private planAt = 0;
+  /** How fast a leap's own clock runs against the world's. */
+  private air = 1;
+  private readonly stood = new THREE.Vector3();
+  private still = 0;
+  /** Where he has been held up, and the jumps tried there. */
+  private readonly jammed = new THREE.Vector3(1e6, 0, 0);
+  private hops = 0;
   private bootAt = 0;
   dead = false;
   /** In an execution's hands. */
@@ -236,7 +249,13 @@ export class Duel implements Orders, BossController, Bladework {
     e.stagger = 0;
     e.poise = 0;
     this.see(e, w);
-    if (!e.airborne) f.step(dt, this.sense);
+    // In the air on his way over something he decides nothing; in a leap at somebody the blow is part of it.
+    if (f.act === 'leap' && e.airborne) {
+      // A higher leap is a longer one: the blow falls where the flight ends, whatever it took to get there.
+      f.step(dt * this.air, this.sense);
+      this.clipT = f.t;
+      this.anim.syncMove(f.t);
+    } else if (!e.airborne) f.step(dt, this.sense);
     else f.t += dt;
     if (this.dead || !e.alive) return;
     this.face(e, dt);
@@ -244,6 +263,7 @@ export class Duel implements Orders, BossController, Bladework {
     else {
       this.feet(e, w, dt);
       if (f.state === 'charge') this.rush(e, w, dt);
+      this.going(e, w, dt);
       updateMovement(e, w, dt, w.enemies.alive);
     }
     this.pose();
@@ -257,7 +277,8 @@ export class Duel implements Orders, BossController, Bladework {
     s.dist = Math.hypot(dx, dz);
     s.rise = p.position.y - e.position.y;
     s.ahead = s.dist > 0.05 ? (Math.sin(e.yaw) * dx + Math.cos(e.yaw) * dz) / s.dist : 1;
-    s.sees = e.hasLos;
+    // Within arm's reach a door leaf or a curtain between them hides nobody.
+    s.sees = e.hasLos || (s.dist < 2.6 && Math.abs(s.rise) < 1.2);
     // A gap, a wall round a corner or a ledge: the way round is far longer than the line.
     s.open = Math.abs(s.rise) <= 1.7 && (p.decoy || !(e.pathDist < 900) || e.pathDist < s.dist * 1.7 + 4);
     s.alive = p.alive;
@@ -309,9 +330,13 @@ export class Duel implements Orders, BossController, Bladework {
     }
     const { walk } = f;
     if (walk.run && (!s.sees || !s.open || s.dist > 11)) {
-      e.mode = 'flow';
       e.weave = 0;
-      e.pace = sheet.pace.run / e.def.speed;
+      const planned = this.route(e, w);
+      // No walking there, but there he is: straight at him, over what is in the way.
+      e.mode = planned || s.sees ? 'point' : 'flow';
+      if (planned) e.moveTarget.copy(this.waypoint);
+      else if (s.sees) e.moveTarget.copy(w.player.position);
+      e.pace = (this.footing(e, w) ? sheet.pace.run : Math.min(4.6, sheet.pace.run)) / e.def.speed;
       return;
     }
     const len = Math.max(s.dist, 0.05);
@@ -343,6 +368,90 @@ export class Duel implements Orders, BossController, Bladework {
       this.stuckFor = 0;
       e.flowUntil = w.now + 1.2;
     }
+  }
+
+  /**
+   * The way to the player as the soldiers plan theirs (outpost/routes.ts), a leg at a time: the common flow cuts corners a man
+   * at his pace does not make, and knows no stair's side for a ledge. False when there is no walking there.
+   */
+  private route(e: Enemy, w: AiWorld): boolean {
+    const p = w.player.position, { way } = this;
+    if (w.now >= this.planAt || way.done || this.planned.distanceToSquared(p) > 9) {
+      this.planAt = w.now + 0.8;
+      this.planned.copy(p);
+      if (!this.m.routes().find(e.position, (this.id === 'retainer' && p.y - e.position.y > 1.7 && this.vantage(e, w, p)) || this.below(w, p), way)) way.clear();
+      else way.next = Math.min(1, way.count - 1);
+    }
+    while (!way.done) {
+      const i = way.next;
+      this.waypoint.set(way.x[i]!, way.y[i]!, way.z[i]!);
+      if (Math.hypot(this.waypoint.x - e.position.x, this.waypoint.z - e.position.z) > 0.75 || Math.abs(this.waypoint.y - e.position.y) > 1.4) return true;
+      way.next++;
+    }
+    return false;
+  }
+
+  /** For the samurai, somewhere to jump at him from: the nearest floor a few metres off that he can be seen from. */
+  private vantage(e: Enemy, w: AiWorld, p: THREE.Vector3): THREE.Vector3 | null {
+    const nav = w.ctx.world.nav;
+    let best = Infinity;
+    for (const r of [5, 7.5]) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2, x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r;
+        const y = nav.groundHeight(x, p.y + 0.3, z);
+        const far = Math.hypot(x - e.position.x, z - e.position.z);
+        if (Number.isNaN(y) || p.y - y > 5 || far >= best) continue;
+        if (!this.m.clear(_at.set(x, y + 1.6, z), _to.copy(p).setY(p.y + 1.2))) continue;
+        best = far;
+        this.goal.set(x, y, z);
+      }
+    }
+    return best < Infinity ? this.goal : null;
+  }
+
+  /** The floor to walk to for a player who is up on something: beneath him, or beside him on his own side of the wall. */
+  private below(w: AiWorld, p: THREE.Vector3): THREE.Vector3 {
+    const nav = w.ctx.world.nav, out = this.goal;
+    const g = nav.groundHeight(p.x, p.y + 0.3, p.z);
+    if (!Number.isNaN(g)) return out.set(p.x, g, p.z);
+    for (const r of [0.8, 1.5, 2.3]) {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        _dir.set(Math.sin(a), 0, Math.cos(a));
+        const y = nav.groundHeight(p.x + _dir.x * r, p.y + 0.3, p.z + _dir.z * r);
+        if (Number.isNaN(y) || this.m.ray(_at.copy(p).setY(p.y + 1), _dir, r)) continue;
+        return out.set(p.x + _dir.x * r, y, p.z + _dir.z * r);
+      }
+    }
+    return out.copy(p);
+  }
+
+  /** The way he is going, level: along his route, or down the flow. */
+  private heading(e: Enemy, w: AiWorld, out: THREE.Vector3): boolean {
+    if (!this.way.done) out.subVectors(this.waypoint, e.position);
+    else if (!w.ctx.world.nav.flowDirection(e.position, out)) return false;
+    out.setY(0);
+    if (out.lengthSq() < 1e-4) return false;
+    out.normalize();
+    return true;
+  }
+
+  /** May he run flat out here? Not round a corner, on a stair or toward an edge: at his speed he would be over it. */
+  private footing(e: Enemy, w: AiWorld): boolean {
+    const nav = w.ctx.world.nav, { way } = this;
+    if (!this.heading(e, w, _dir)) return true;
+    const speed = Math.hypot(e.velocity.x, e.velocity.z);
+    if (speed > 2 && (e.velocity.x * _dir.x + e.velocity.z * _dir.z) / speed < 0.7) return false;
+    if (way.next + 1 < way.count && e.position.distanceToSquared(this.waypoint) < 2.6 * 2.6) {
+      // The next leg turns away: into the corner at a walk.
+      const ax = way.x[way.next + 1]! - this.waypoint.x, az = way.z[way.next + 1]! - this.waypoint.z;
+      if ((ax * _dir.x + az * _dir.z) / (Math.hypot(ax, az) || 1) < 0.75) return false;
+    }
+    for (const far of [1.2, 2.6]) {
+      const g = nav.groundHeight(e.position.x + _dir.x * far, e.position.y + 0.9, e.position.z + _dir.z * far);
+      if (Number.isNaN(g) || Math.abs(g - e.position.y) > 0.35) return false;
+    }
+    return true;
   }
 
   /** Metres a second along his facing and to his left, for this frame, without walking him off anything. */
@@ -418,7 +527,7 @@ export class Duel implements Orders, BossController, Bladework {
       const dx = p.position.x - e.position.x, dz = p.position.z - e.position.z;
       const d = Math.hypot(dx, dz);
       const rise = p.position.y - e.position.y;
-      if (d > s.reach + 0.35 || rise > 2 || rise < -1.6) continue;
+      if (d > s.reach + 0.35 || rise > this.fencer.sheet.above || rise < -1.8) continue;
       if (d > 0.4 && (Math.sin(e.yaw) * dx + Math.cos(e.yaw) * dz) / d < s.cos) continue;
       // Under a waist-high cut on a slide; through any of them on a dash.
       if ((s.high && p.state === 'slide') || p.state === 'dash') {
@@ -427,7 +536,11 @@ export class Duel implements Orders, BossController, Bladework {
         continue;
       }
       // Shoulder to shoulder: a sword comes over a low wall, never through a high one.
-      if (!this.m.clear(_at.copy(e.position).setY(e.position.y + 1.55), _to.copy(p.position).setY(p.position.y + 1.45))) continue;
+      if (!this.m.clear(_at.copy(e.position).setY(e.position.y + 1.55), _to.copy(p.position).setY(p.position.y + 1.45))) {
+        // What is in the way takes it instead, and is not in the way for long.
+        if (this.m.ray(_at, _dir.subVectors(_to, _at).normalize(), d + 0.2)) this.wreck(this.id === 'retainer' ? 160 : 400);
+        continue;
+      }
       this.deliver(p, s.blow, e.position);
       if (this.fencer.state === 'dead' || this.dead) return;
     }
@@ -458,6 +571,7 @@ export class Duel implements Orders, BossController, Bladework {
     if (what === 'quake') {
       this.tip(_at).setY(e.position.y);
       shockwave(m.w, _at, QUAKE.radius, BLOWS[QUAKED].damage, QUAKED, BLOWS[QUAKED].knock);
+      this.shakeOff();
       m.ctx.render.decals.add('crack', _at.setY(e.position.y + 0.02), UP, 2.4, Math.random() * 6.28);
       return;
     }
@@ -477,6 +591,127 @@ export class Duel implements Orders, BossController, Bladework {
     m.net?.fly(what, _at, _dir);
   }
 
+  /** What he struck is what somebody is standing on: down they come. */
+  private shakeOff(): void {
+    const { e, m } = this;
+    for (const p of m.players()) {
+      const rise = p.position.y - e.position.y;
+      if (!p.alive || !p.grounded || rise < 0.9 || rise > QUAKE.high) continue;
+      const dx = e.position.x - p.position.x, dz = e.position.z - p.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > QUAKE.shake || p.state === 'dash') continue;
+      m.stats.hit++;
+      p.takeDamage({ amount: BLOWS[QUAKED].damage, from: _w.copy(e.position), type: 'crush', source: QUAKED });
+      // Off the near side, on to the floor in front of him.
+      p.launch(_launch.set((dx / (d || 1)) * 7, 4.5, (dz / (d || 1)) * 7));
+      m.ctx.fx.dust?.(p.position, UP, 1.4);
+    }
+  }
+
+  /** How high the thing in front of him stands, metres over his feet: the first height with nothing in it for `reach`. */
+  private obstacle(e: Enemy, dir: THREE.Vector3, reach: number): number {
+    for (let h = 0.7; h <= HOP.most; h += 0.7) {
+      _at.copy(e.position).setY(e.position.y + h);
+      if (!this.m.ray(_at, dir, reach)) return h;
+    }
+    return HOP.most;
+  }
+
+  /**
+   * Over whatever has stopped him, in one jump made to its height: along the way round if there is one, at the player next, then
+   * off to either side. Each try that gets him nowhere takes the next.
+   */
+  private hop(e: Enemy, w: AiWorld): void {
+    const nav = w.ctx.world.nav;
+    const p = w.player.position;
+    const { dist } = this.sense;
+    const at = Math.abs(p.y - e.position.y) > 1.7 && dist < 7;
+    if (this.sense.rise < -1.7 && dist < 7) {
+      // Over his head: down on the floor in front of him.
+      _dir.set(e.position.x - p.x, 0, e.position.z - p.z);
+      const off = _dir.length();
+      // From straight above, over him and down behind; and the next try is off to a side.
+      if (off < 1.1) _dir.set(-Math.sin(e.yaw + this.hops * 1.7), 0, -Math.cos(e.yaw + this.hops * 1.7));
+      else _dir.divideScalar(off);
+      this.hops++;
+      _to.copy(p).addScaledVector(_dir, off < 1.1 ? 2 : Math.min(1.3, off));
+      const g = -GRAVITY;
+      return leapTo(e, _to, (Math.sqrt(2 * g * 0.9) + Math.sqrt(2 * g * (0.9 - this.sense.rise))) / g, 0);
+    }
+    const flows = this.heading(e, w, _dir);
+    const turn = this.hops % 4;
+    if (!flows || turn === 1 || (at && turn === 0)) _dir.set(p.x - e.position.x, 0, p.z - e.position.z);
+    _dir.setY(0);
+    if (_dir.lengthSq() < 1e-4) return;
+    _dir.normalize();
+    if (turn >= 2) _dir.applyAxisAngle(UP, (turn === 2 ? 1.3 : -1.3) * (this.hops >= 4 ? 1.8 : 1));
+    if (++this.hops > HOP.tries && !(e.inView && e.hasLos)) {
+      // Truly stuck, and nobody looking: what the game does for anyone stranded (EnemyManager.rescue).
+      this.hops = 0;
+      w.enemies.rescue(e);
+      return;
+    }
+    // The second try is straight to the floor the player is on, if there is one in reach.
+    for (const far of turn === 1 && dist < 13 ? [0, HOP.far, HOP.far * 1.6] : [HOP.far, HOP.far * 1.6, HOP.far * 0.5]) {
+      if (far === 0) _at.copy(p).addScaledVector(_dir, -1.4);
+      else _at.copy(e.position).addScaledVector(_dir, turn < 2 ? Math.min(far, Math.max(2, dist)) : far);
+      if (!nav.nearest(_at, 2.6, _to)) {
+        // Nothing at this height: he is up on a sill or a ledge, and the way on is down.
+        const g = nav.groundHeight(_at.x, e.position.y + 0.3, _at.z);
+        if (Number.isNaN(g)) continue;
+        _to.set(_at.x, g, _at.z);
+      }
+      const flat = Math.hypot(_to.x - e.position.x, _to.z - e.position.z), rise = _to.y - e.position.y;
+      if (flat < 1.2 || Math.abs(rise) > 6) continue;
+      const top = Math.max(1, rise + 0.8, this.obstacle(e, _v.subVectors(_to, e.position).setY(0).normalize(), flat) + 0.5);
+      // Up to `top` and down to where he lands: how long that takes is how long he has to get there.
+      const g = -GRAVITY;
+      leapTo(e, _to, (Math.sqrt(2 * g * top) + Math.sqrt(2 * g * Math.max(0.05, top - rise))) / g, 0);
+      this.sound(this.id === 'retainer' ? 'katana_swing_light' : 'juggernaut_step', 0.5, 0.8);
+      w.ctx.fx.dust?.(e.position, UP, this.id === 'retainer' ? 1 : 1.6);
+      return;
+    }
+  }
+
+  /** A window, a shut door or a thin wall in his way does not stay there. */
+  private through(e: Enemy, w: AiWorld): void {
+    if (!this.heading(e, w, _dir)) return;
+    for (const h of [0.9, 1.5]) {
+      _at.copy(e.position).setY(e.position.y + h);
+      // Steel opens for him as it does for everyone; what he puts his shoulder to is glass and board.
+      if (this.m.ray(_at, _dir, 1.8) && _hit.surface !== 'metal') this.wreck(this.id === 'retainer' ? 220 : 480);
+    }
+  }
+
+  /** The last thing a ray of his met takes the blow. */
+  private wreck(amount: number): void {
+    const { ctx } = this.m;
+    ctx.world.objects?.damageExplosive?.(_hit.collider, amount, this.id === 'retainer' ? SPECIAL.draw : SPECIAL.charge, _hit.point);
+    ctx.fx.sparks(_hit.point, _hit.normal, 10, 0xdfeaff);
+  }
+
+  /** Has he got anywhere lately? Standing still on purpose does not count. */
+  private going(e: Enemy, w: AiWorld, dt: number): void {
+    const s = this.sense;
+    // Where he can already get at a man up on something he only waits for his arm.
+    const there = Math.abs(s.rise) > 1.7 && (this.id === 'retainer' ? s.sees && s.dist < LEAP.from[1] : s.rise > 0 && s.dist < 3.7);
+    const wants = !there && this.fencer.state === 'stalk' && !e.airborne && this.fencer.gesturing <= 0 && this.fencer.walk.ahead > 0.6 && (this.sense.dist > 3 || !this.sense.open);
+    if (!wants || e.position.distanceToSquared(this.stood) > 0.3 * 0.3) {
+      this.stood.copy(e.position);
+      this.still = 0;
+      return;
+    }
+    if (e.position.distanceToSquared(this.jammed) > 4 * 4) {
+      this.jammed.copy(e.position);
+      this.hops = 0;
+    }
+    const was = this.still;
+    if ((this.still += dt) > HOP.after * 0.4 && was <= HOP.after * 0.4) this.through(e, w);
+    if (this.still < HOP.after) return;
+    this.still = 0;
+    this.hop(e, w);
+  }
+
   leap(): void {
     const { e } = this;
     const { w } = this.m;
@@ -486,8 +721,20 @@ export class Duel implements Orders, BossController, Bladework {
     _v.subVectors(e.position, _to).setY(0);
     const d = _v.length() || 1;
     _to.addScaledVector(_v, Math.min(1.5, d) / d);
-    if (!w.ctx.world.nav.nearest(_to, 2.5, _to)) _to.copy(p.position);
-    leapTo(e, _to, LEAP.seconds, LEAP.apex);
+    const rise = p.position.y - e.position.y;
+    // At somebody up on a thing there may be no floor to land on: he goes through the place itself, and comes down after.
+    if (Math.abs(rise) > 1.2) _to.copy(p.position).addScaledVector(_v, Math.min(0.9, d) / d).setY(p.position.y);
+    else if (!w.ctx.world.nav.nearest(_to, 2.5, _to)) _to.copy(p.position);
+    if (Math.abs(rise) > 1.2) {
+      // Up over the edge of it and down on him, not into the side.
+      const g = -GRAVITY, top = Math.max(0, rise) + 1.3;
+      const t = (Math.sqrt(2 * g * top) + Math.sqrt(2 * g * (top - rise))) / g;
+      this.air = LEAP.seconds / t;
+      leapTo(e, _to, t, 0);
+    } else {
+      this.air = 1;
+      leapTo(e, _to, LEAP.seconds, LEAP.apex);
+    }
     w.ctx.fx.dust?.(e.position, UP, 1);
   }
 
@@ -585,6 +832,8 @@ export class Duel implements Orders, BossController, Bladework {
     _at.copy(e.position).setY(e.position.y + 1);
     _dir.set(fx, 0, fz);
     const wall = this.m.ray(_at, _dir, 1.25 + CHARGE.speed * dt) && Math.abs(_hit.normal.y) < 0.5;
+    // Glass is not a wall.
+    if (wall && _hit.surface === 'glass') return this.wreck(480);
     const ledge = !canWalk(e, w, fx, fz, 0.9);
     this.blockedFor = wall || ledge ? this.blockedFor + dt : 0;
     if (!wall && !(ledge && this.blockedFor > 0.05)) return;
@@ -594,6 +843,7 @@ export class Duel implements Orders, BossController, Bladework {
       f.halt();
       return;
     }
+    this.wreck(480);
     f.impact('wall');
     const { fx: dust, camera, render } = w.ctx;
     this.sound('juggernaut_slam', 0.9, 1.15);
@@ -897,6 +1147,18 @@ export class DuelistManager {
         : 'All units. The Incumbent is coming through the gate. Give him room, and hold your fire on anyone who meets him with a blade.');
   }
 
+  private finder: RouteFinder | null = null;
+  /** The Garrison's own planner, or one of his own where there is no Garrison. */
+  routes(): RouteFinder {
+    const theirs = this.o?.routes ?? this.manager.outpost?.routes;
+    if (theirs?.ready) return theirs;
+    if (!this.finder) {
+      this.finder = new RouteFinder();
+      this.finder.build(this.ctx.world.nav as unknown as NavGrid);
+    }
+    return this.finder;
+  }
+
   /** The gate furthest from the player, on foot, like everybody. */
   private arrive(id: DuelistId): boolean {
     const gate = new THREE.Vector3();
@@ -925,7 +1187,8 @@ export class DuelistManager {
     e.health = e.maxHealth;
     e.damageMul = e.speedMul = 1;
     e.score = sheet.score;
-    e.footbound = true;
+    // Jump pads and ledges are nothing to either of them.
+    e.footbound = false;
     for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9);
     const p = ctx.player.position;
     e.yaw = Math.atan2(p.x - at.x, p.z - at.z);
@@ -991,6 +1254,8 @@ export class DuelistManager {
     _hit.point.copy(h.point);
     _hit.normal.copy(h.normal);
     _hit.distance = h.distance;
+    _hit.surface = h.surface;
+    _hit.collider = h.collider;
     return true;
   }
 
@@ -1249,7 +1514,7 @@ function sheetDef(id: DuelistId): EnemyDef {
     ...ENEMIES.husk,
     name: s.name, hp: s.health, score: s.score, speed: s.pace.run, accel: 11, turn: 8,
     radius: big ? 0.75 : 0.55, contactRadius: big ? 0.55 : 0.42, eyeHeight: big ? 2.05 : 1.75, chest: big ? 1.6 : 1.35,
-    mass: s.mass, poise: 9999, limbFrac: 1e6, headPool: 1e6, headPoolFixed: true, fixedStats: true, mindless: false,
+    mass: s.mass, poise: 9999, ducks: 1.85, limbFrac: 1e6, headPool: 1e6, headPoolFixed: true, fixedStats: true, mindless: false,
     behaviours: [], attacks: [], voice: ENEMIES.trooper.voice, plates: undefined, loop: undefined,
     footfall: big ? { sound: 'juggernaut_step', pitch: 1.25, volume: 0.55, impulse: 0.8 } : undefined,
   };

@@ -134,6 +134,8 @@ export interface Duelist {
   score: number;
   /** He would like to stand this far off between attacks. */
   measure: readonly [number, number];
+  /** How far over his own feet he can still put a blade in somebody. */
+  above: number;
   /** Seconds between attacks, calm and in his second wind. */
   tempo: readonly [number, number];
   /** Below this share of health he has his second wind. */
@@ -166,14 +168,14 @@ export interface Duelist {
 export const SHEETS: Readonly<Record<DuelistId, Duelist>> = {
   retainer: {
     name: 'THE RETAINER', health: 1500, mass: 1.6, score: 1500,
-    pace: { circle: 2.7, close: 5.4, run: 11.5 }, measure: [2.9, 4.6], tempo: [1.25, 0.8], second: 0.55,
-    composure: { most: 100, recover: 7, calm: 2.4, block: 2, heavy: 9, open: 3, blast: 0.4, blastMost: 34 },
+    pace: { circle: 2.7, close: 5.4, run: 11.5 }, measure: [2.9, 4.6], above: 2.1, tempo: [1.25, 0.8], second: 0.55,
+    composure: { most: 115, recover: 7, calm: 2.4, block: 2, heavy: 9, open: 3, blast: 0.4, blastMost: 34 },
     reel: 0.95, broken: 4.2, parry: [0.2, 0.15, 0.72], cap: { shot: 0.1, blast: 0.2, blade: 0.24 }, openBlade: 1.2, shaken: [0.9, 1.6],
   },
   incumbent: {
-    name: 'THE INCUMBENT', health: 4000, mass: 3.2, score: 2200,
-    pace: { circle: 1.8, close: 3.7, run: 6.4 }, measure: [3.2, 4.8], tempo: [1.6, 1.05], second: 0.5,
-    composure: { most: 140, recover: 6, calm: 2.8, block: 2, heavy: 10, open: 3, blast: 0.5, blastMost: 30 },
+    name: 'THE INCUMBENT', health: 5600, mass: 3.2, score: 2200,
+    pace: { circle: 1.8, close: 3.7, run: 6.4 }, measure: [3.2, 4.8], above: 2.8, tempo: [1.6, 1.05], second: 0.5,
+    composure: { most: 165, recover: 6, calm: 2.8, block: 2, heavy: 10, open: 3, blast: 0.6, blastMost: 34 },
     reel: 1.1, broken: 4.6, parry: [0.1, 0.08, 0.4], cap: { shot: 0.07, blast: 0.14, blade: 0.18 }, openBlade: 1.25, shaken: [0.6, 1.4],
   },
 };
@@ -223,10 +225,13 @@ export const GUARD = {
 
 export const WAVE = { speed: 25, range: 28, half: 1.6, tall: 0.75 } as const;
 export const DRAG = { speed: 19, range: 20, half: 0.85, hop: 0.55 } as const;
-export const QUAKE = { radius: 4.8 } as const;
+/** `shake`: how far off, and how high up on what he hits, a player is thrown down from it. */
+export const QUAKE = { radius: 4.8, shake: 3.9, high: 5.5 } as const;
 /** The sheathed dash: how far it will come from, how far past it ends, and how wide it cuts. */
 export const DRAW = { from: [5, 14], past: 3.4, seconds: 0.15, half: 1.5, wait: [0.12, 0.6] } as const;
 export const CHARGE = { from: [5.5, 20], speed: 15.5, turn: 1.25, half: 1.35, most: 1.6, crash: 1.55 } as const;
+/** Over whatever has stopped him: after this long without getting anywhere, about this far, and nothing higher than `most`. After so many `tries` in one place he is stranded. */
+export const HOP = { after: 0.7, far: 5, most: 6.3, tries: 9 } as const;
 export const LEAP = { from: [4.6, 9.5], seconds: 0.5, apex: 1.5 } as const;
 
 /**

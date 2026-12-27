@@ -47,11 +47,11 @@ const RETAINER = {
 } as const satisfies Record<string, Row>;
 
 const INCUMBENT = {
-  helm: [B.head, 'head', 800],
+  helm: [B.head, 'head', 1000],
   bevor: [B.neck, 'head', 380, 'front'],
-  breast: [B.chest, 'chest', 1200, 'front'],
-  backplate: [B.chest, 'chest', 800, 'back'],
-  plackart: [B.spine, 'abdomen', 850],
+  breast: [B.chest, 'chest', 1700, 'front'],
+  backplate: [B.chest, 'chest', 1100, 'back'],
+  plackart: [B.spine, 'abdomen', 1100],
   faulds: [B.hips, 'abdomen', 480],
   tassetL: [B.hips, 'abdomen', 210],
   tassetR: [B.hips, 'abdomen', 210],

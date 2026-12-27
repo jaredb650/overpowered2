@@ -8,10 +8,10 @@ with bullets, hits like a door). Both bat rockets and grenades away.
 | | The Retainer | The Incumbent |
 |---|---|---|
 | Body, scale | `ot_retainer`, 1.07 | `ot_incumbent`, 1.2, broad at the shoulder and narrow at the belt (`BLADE_BODY.hips` 0.84) |
-| Flesh / plates | 1500 / 21 pieces | 4000 / 26 pieces, worth over three times his |
+| Flesh / plates | 1500 / 21 pieces | 5600 / 26 pieces, worth over three times his |
 | Runs at | 11.5 m/s (the player runs 12.5) | 6.4 m/s, charges at 15.5 |
 | A cut / his worst | 17 / 34 | 38 / 58 |
-| Composure | 100 | 140 |
+| Composure | 115 | 165 |
 | Parries to break him | about 4 | about 5 |
 
 ## Rounds
@@ -54,8 +54,18 @@ dead (`loop.ts`). With both on the field only one starts an attack at a time.
   rockets into the floor next to the Retainer put him on his knees.
 - Against a player with a gun he closes: the Retainer slips aside when aimed at, draws across the gap or leaps; the Incumbent charges,
   or splits the floor.
-- Measured on the Test Range, a bot that never misses or runs dry, no mods: SMG 37 s (Retainer) and 34 to 40 s (Incumbent), LMG 18 s
-  (Incumbent), a pump gun as fast as it cycles 11 s (Retainer at 5 m).
+- Measured on the Test Range, a bot that never misses or runs dry, no mods: SMG 13 to 25 s (Retainer) and 40 to 45 s (Incumbent), LMG 13 s
+  and 26 s, a pump gun as fast as it cycles 11 s (Retainer at 5 m). With a sword and perfect timing, executed after 3 or 4 parries (11 s)
+  and 4 or 5 (15 s). These are a bot's numbers: nobody had played it when this was written.
+
+## High ground and long ways round
+
+Standing on something is no answer to either. The Retainer finds a spot he can be seen from and leaps, or sends the cut; the Incumbent's
+sword reaches 2.8 m up, and above that he strikes what the player stands on and throws them off it (`Duel.shakeOff`). They walk by the
+soldiers' route planner (`outpost/routes.ts`), slow down for corners, stairs and edges, break glass and board that is in the way, and
+jump what stops them, measured to its height (`Duel.hop`). After nine tries in one place, out of sight, the game's own rescue takes them.
+`tools/scripts/duel-reach.mjs` puts the player at random spots, half of them up on something: 100 of 105 were dealt with inside 20 s, and
+every one at floor level. **Known gaps**, all in the Office: the roof of a lift car inside its shaft, and sometimes the entrance canopy.
 
 ## Code
 
@@ -83,7 +93,7 @@ his plates), and a guest sees a cut round spark on his armour for the length of 
 - `/?contract=outpost&map=killhouse&dev=1&cmdwave=15&ot=1&autostart=1` (or 21, 27).
 - `/?sandbox=duelists` shows them standing, and any clip: `&only=ot_incumbent&clip=overhead`.
 - Scripts: `duel-live.mjs` (a bot fences, guards, mashes or shoots), `duel-act.mjs` (one move, for `tools/sheet.mjs`), `duel-exec.mjs` (executions),
-  `duel-round.mjs` (a round as played), `duel-strip.mjs` (clips on the sandbox), `coop-duelists.mjs` (two players).
+  `duel-round.mjs` (a round as played), `duel-reach.mjs` (does he always come), `duel-strip.mjs` (clips on the sandbox), `coop-duelists.mjs` (two players).
 
 ## Voices
 
