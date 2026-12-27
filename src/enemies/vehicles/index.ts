@@ -1448,7 +1448,7 @@ export class VehicleSystem implements VehicleTargets {
   /** Shatters an overkilled airborne helicopter into flaming tumbling hull chunks that rain onto the desert floor. */
   shatterAirborne(wreck: Wreck, at: THREE.Vector3, baseVel: THREE.Vector3, kind: 'utility' | 'gunship' = 'gunship'): void {
     const { fx, render } = this.ctx;
-    const groundY = this.groundUnder(at);
+    const groundY = this.groundUnder(at, at.y, 0, wreck.colliders);
     // Drop main scorched fuselage onto the desert floor from altitude with tumbling momentum.
     wreck.toss(_a.set(baseVel.x * 0.45 + rand(-6, 6), rand(2, 6), baseVel.z * 0.45 + rand(-6, 6)));
     for (const mesh of this.fleet.airborneFragments(kind)) {
@@ -1492,7 +1492,8 @@ export class VehicleSystem implements VehicleTargets {
   }
 
   /** Probe from the previous belly height so even a long frame can't step through a deck.
-   * Nav ignores some solid roofs, so also sweep the last vertical step against the world. */
+   * Nav ignores some solid roofs, so also sweep the last vertical step against the world.
+   * `ignore`: a wreck's own colliders. Without them it stands on itself and climbs into the sky a step a frame. */
   groundUnder(at: THREE.Vector3, previousY = at.y, belly = 0, ignore?: readonly RAPIER.Collider[]): number {
     const top = previousY - belly;
     // Where floors come and go, only what is there this moment counts: the nav graph hears of a lost one later.
@@ -1500,14 +1501,24 @@ export class VehicleSystem implements VehicleTargets {
       const y = solidBelow(this.ctx, _a.set(at.x, top + 0.5, at.z), c => !!this.part(c) || !!ignore?.includes(c));
       return Number.isNaN(y) ? this.ctx.world.bounds.min.y + 1 : y;
     }
-    const y = this.ctx.world.nav.groundHeight(at.x, top - 0.4, at.z);
+    const y = this.ctx.world.nav.groundHeight(at.x, top - 0.4, at.z, ignore);
     let ground = Number.isFinite(y) ? y : this.ctx.world.bounds.min.y + 1;
-    if (belly > 0 && this.ctx.physics.raycastInto(_a.set(at.x, top + 0.08, at.z), _dir.set(0, -1, 0),
-      Math.max(0.1, previousY - at.y + 0.1), CG.World | CG.Sturdy, _hit) && !this.part(_hit.collider)
-      && !(_hit.collider && ignore?.includes(_hit.collider)) && _hit.normal.y > 0.3) {
+    if (belly > 0 && ignore?.length) {
+      const hit = this.ctx.physics.raycast(_a.set(at.x, top + 0.08, at.z), _dir.set(0, -1, 0),
+        Math.max(0.1, previousY - at.y + 0.1), CG.World | CG.Sturdy, c => !this.part(c) && !ignore.includes(c));
+      if (hit && hit.normal.y > 0.3) ground = Math.max(ground, hit.point.y);
+    } else if (belly > 0 && this.ctx.physics.raycastInto(_a.set(at.x, top + 0.08, at.z), _dir.set(0, -1, 0),
+      Math.max(0.1, previousY - at.y + 0.1), CG.World | CG.Sturdy, _hit) && !this.part(_hit.collider) && _hit.normal.y > 0.3) {
       ground = Math.max(ground, _hit.point.y);
     }
     return ground;
+  }
+
+  /** Whether a hull's belly at `at` is inside something solid that is not its own (`ignore`). */
+  inSolid(at: THREE.Vector3, belly: number, ignore: readonly RAPIER.Collider[]): boolean {
+    const hit = this.ctx.physics.raycast(_a.set(at.x, at.y - belly + 0.3, at.z), _dir.set(0, -1, 0), 0.05, CG.World | CG.Sturdy,
+      c => !this.part(c) && !ignore.includes(c));
+    return !!hit && hit.distance < 1e-4;
   }
 
   /** The map's building can go from under a wreck. */

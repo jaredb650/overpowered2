@@ -862,7 +862,7 @@ export class NavGraph implements NavQuery {
     return true;
   }
 
-  groundHeight(x: number, y: number, z: number): number {
+  groundHeight(x: number, y: number, z: number, ignore?: readonly RAPIER.Collider[]): number {
     const ix = Math.floor((x - this.minX) / this.cell), iz = Math.floor((z - this.minZ) / this.cell);
     if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) return NaN;
     const c = iz * this.nx + ix;
@@ -875,6 +875,11 @@ export class NavGraph implements NavQuery {
     }
     // Off the graph (a wall top, a tight corner): ask physics without allocating a RayHit.
     _dir.set(x, y + 0.5, z);
+    if (ignore?.length) {
+      const hit = this.physics.raycast(_dir, DOWN, 200, CG.World, c => !ignore.includes(c));
+      if (!hit) return NaN;
+      return hit.normal.y > 0.999 && !this.onLevel(hit.point.y) ? NaN : hit.point.y;
+    }
     if (!this.physics.raycastInto(_dir, DOWN, 200, CG.World, _navRayHit)) return NaN;
     // On a map that lists its floors a wall top is not ground, or anything blocked by a wall would leap up and stand on it.
     return _navRayHit.normal.y > 0.999 && !this.onLevel(_navRayHit.point.y) ? NaN : _navRayHit.point.y;

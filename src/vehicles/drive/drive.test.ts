@@ -600,7 +600,7 @@ describe('vehicle handoff and hull damage', () => {
     const nav = vi.fn(() => Number.NaN);
     Object.assign(ctx.world.nav, { groundHeight: nav });
     expect(fleet.groundUnder(new THREE.Vector3(0, -2, 0), 3, 1.4)).toBe(0);
-    expect(nav.mock.calls[0]).toEqual([0, expect.closeTo(1.2), 0]);
+    expect(nav.mock.calls[0]!.slice(0, 3)).toEqual([0, expect.closeTo(1.2), 0]);
     mgr.clear();
   });
 });

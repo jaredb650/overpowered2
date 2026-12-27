@@ -22,6 +22,8 @@ const BOUNCE = 0.22;
 /** An aircraft's hull that falls on through what it broke strikes again with this share of its blow, down to `SPENT` of the first. */
 export const FALLS_ON = 0.55;
 const SPENT = 0.25;
+/** Ground that rises more than this (m) in one frame of drift is a wall. Less than the 0.5 m the ground probe starts above the belly. */
+const WALL_STEP = 0.45;
 /** Seconds between two looks at what a wreck lies on, on a map whose floors can go. */
 const LOOK_EVERY = 0.2;
 const SMOKE_EVERY = 0.45;
@@ -257,7 +259,19 @@ export class Wreck {
     if (movingXZ) {
       root.position.x += this.velXZ.x * dt;
       root.position.z += this.velXZ.y * dt;
-      this.restY = this.sys.groundUnder(root.position) + (this.def.belly ?? 0);
+      const belly = this.def.belly ?? 0;
+      // The walk map from the hull's middle, for a slope it slides up, and the real floor under its belly, for ground men never walk:
+      // without that one it has no friction outside the wall and slides off the edge of the map.
+      const at = root.position, own = this.colliders;
+      const under = (): number => Math.max(this.sys.framed ? -Infinity : this.sys.groundUnder(at, at.y, 0, own), this.sys.groundUnder(at, at.y, belly, own)) + belly;
+      this.restY = under();
+      // An aircraft's hull that drifts into a wall drops down the face of it. Taken for a step, the wall would carry it to the roof.
+      if (belly && (this.restY > root.position.y + WALL_STEP || this.sys.inSolid(root.position, belly, this.colliders))) {
+        root.position.x -= this.velXZ.x * dt;
+        root.position.z -= this.velXZ.y * dt;
+        this.velXZ.multiplyScalar(-BOUNCE);
+        this.restY = under();
+      }
       if (root.position.y <= this.restY + 0.12) {
         const drag = Math.exp(-3.4 * dt);
         this.velXZ.multiplyScalar(drag);
