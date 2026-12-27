@@ -13,7 +13,7 @@ export type VariantId =
   | 'pump' | 'doubleBarrel' | 'slugGunner' | 'drumGunner'
   | 'minigunner' | 'gunShieldBrute' | 'cannonBrute'
   | 'rocketMan' | 'heavyGrenadier' | 'smokeMan' | 'flasher'
-  | 'combatMedic';
+  | 'combatMedic' | 'ultraGrenadier' | 'ultraCannon';
 
 export interface Worn { readonly model: string; readonly bone: number }
 
@@ -39,6 +39,10 @@ const HEAVY: readonly Worn[] = [
   on(B.foreArmL, 'heavyForearmL'), on(B.foreArmR, 'heavyForearmR'),
   on(B.thighL, 'heavyThighL'), on(B.thighR, 'heavyThighR'),
   on(B.shinL, 'heavyShinL'), on(B.shinR, 'heavyShinR'),
+];
+
+const BOMB: readonly Worn[] = [
+  on(B.chest, 'bombPlate'), on(B.upperArmL, 'bombShoulderL'), on(B.upperArmR, 'bombShoulderR'), on(B.thighL, 'bombThighL'), on(B.thighR, 'bombThighR'),
 ];
 
 export const VARIANTS: Record<VariantId, VariantLook> = {
@@ -69,6 +73,9 @@ export const VARIANTS: Record<VariantId, VariantLook> = {
     name: 'Combat Medic', family: 'trooper', body: 'trooper', gun: 'smg', head: 'medicHelmet', stance: 'rifle',
     worn: [on(B.chest, 'medicPack'), on(B.upperArmL, 'medicArm'), on(B.hips, 'medicHips')],
   },
+  // One man with either of two guns. His suit is his body; the plates over it are his armour.
+  ultraGrenadier: { name: 'Ultra Heavy Grenadier', family: 'rocketeer', body: 'bombSuit', gun: 'drumLauncher', head: null, stance: 'rifle', worn: BOMB },
+  ultraCannon: { name: 'Ultra Heavy Grenadier', family: 'rocketeer', body: 'bombSuit', gun: 'bruteCannon', head: null, stance: 'heavy', worn: BOMB },
 };
 
 /** In a fixed order: a co-op guest is told a place in this list. Append, never insert. */

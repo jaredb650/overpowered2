@@ -361,6 +361,13 @@ export class Enemy implements EnemyInstance {
   variantLook = 0;
   /** The dressings on him, a bit a bone (characters/bandages.ts). Crosses to co-op guests. */
   bandages = 0;
+  /** How much blood has come through each of them, two bits a bone. */
+  soaks = 0;
+  /** And the patches over single holes, a number each (`packPatch`). */
+  readonly patches: number[] = [];
+  /** Blasts his bomb suit has soaked up lately, and when the last one came (`EnemyDef.suit`). */
+  rocked = 0;
+  rockedAt = 0;
   /** Share of a flash's daze he takes (shuttered visors, outpost/elite/survivalAdapt.ts). */
   flashScale = 1;
 
@@ -481,6 +488,7 @@ export class Enemy implements EnemyInstance {
     this.eliteBody = null;
     this.burnRules = null;
     this.flashScale = 1;
-    this.variantCode = this.variantLook = this.bandages = 0;
+    this.variantCode = this.variantLook = this.bandages = this.soaks = this.rocked = this.rockedAt = 0;
+    this.patches.length = 0;
   }
 }

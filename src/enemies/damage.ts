@@ -43,7 +43,7 @@ import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
 import { AUGER, augerThrow, isAugerHit } from '../weapons/auger';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
-import { ENEMIES, REGION_DAMAGE } from './data';
+import { ENEMIES, REGION_DAMAGE, type BlastSuit } from './data';
 import { LIMB_SIZE, limbPoolSize, usesJointLimbPools } from './limbPools';
 import { wearKindOf } from '../characters/anatomy/wear';
 import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
@@ -566,6 +566,12 @@ export function armourHit(
   }
   return out;
 }
+
+/** What of a hit gets through a bomb suit to the man in it. Blades, fire and boots are not what it is for. */
+export const suitShare = (suit: BlastSuit, d: Pick<DamageInfo, 'type'>): number =>
+  d.type === 'explosive' ? suit.blast : d.type === 'bullet' || d.type === 'pellet' ? suit.rounds : 1;
+/** What is left of a blast's shove on a man whose suit is holding. */
+const SUIT_SHOVE = 0.12;
 
 /**
  * One round on a wall (`PlateSpec.tough`: the Gun-Shield Brute's). Light wears it by half the round as any plate; a medium
@@ -1139,6 +1145,7 @@ export class DamageModel {
       const scale = Math.min(1.06, Math.max(0.5, amount / FLYING_KNEE.damage));
       amount = e.maxHealth * FLYING_KNEE.bruteKneeShare * scale;
     }
+    if (e.def.suit && d.amount < BLAST.certain) amount *= suitShare(e.def.suit, d);
     if (gaffShieldKill) amount = Math.max(amount, e.health + 1);
     res.headshot = region === 'head' && !area && (isStompSource(d.source) || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
@@ -1237,6 +1244,7 @@ export class DamageModel {
     }
 
     // A blast's ring is rolled once, by whoever decides: a guest's own blast shows as a plain hit until the host says.
+    this.suitHolds = facts && !!e.def.suit && d.type === 'explosive' && d.amount < BLAST.certain && !this.rock(e, d, amount);
     const blast = told ? this.blastTold(told) : facts ? this.rolled(e, d, amount) : null;
     if (blast && !told) amount = blast.amount;
 
@@ -1482,6 +1490,20 @@ export class DamageModel {
     }
   }
 
+  /** This hit is a blast his bomb suit is holding: it rocks him and no more. Set per hit, read by the reaction. */
+  private suitHolds = false;
+
+  /** One more blast on a bomb suit. True when it is one too many: he goes over, and starts again from nothing. */
+  private rock(e: Enemy, d: DamageInfo, amount: number): boolean {
+    const suit = e.def.suit!;
+    const { now } = this.w;
+    e.rocked = Math.max(0, e.rocked - (now - e.rockedAt) / suit.forgets) + (d.reach !== undefined && d.reach > 0.55 ? 0.6 : 1);
+    e.rockedAt = now;
+    if (e.rocked < suit.rocks && amount < e.health) return false;
+    e.rocked = 0;
+    return true;
+  }
+
   /** The ring this body stood in has its say, or null for anything but a blast's splash. Bosses only take the damage. */
   private rolled(e: Enemy, d: DamageInfo, amount: number): BlastRoll | null {
     if (d.reach === undefined || d.blastKind === undefined || e.isBoss) return null;
@@ -1489,6 +1511,14 @@ export class DamageModel {
       this.seenIn = d.explosionId ?? -1;
       this.seen.fill(0);
       this.cuts = 0;
+    }
+    if (e.def.suit && amount < BLAST.certain) {
+      // The suit keeps him in one piece: he stands there dazed, or this was the one too many and over he goes.
+      const roll = this.blastRoll;
+      roll.amount = amount;
+      roll.fatal = amount >= e.health;
+      roll.outcome = roll.fatal || !this.suitHolds ? 'thrown' : 'dazed';
+      return roll;
     }
     const body = this.blastBody;
     body.health = e.health;
@@ -3064,6 +3094,8 @@ export class DamageModel {
     }
 
     let pushForce = d.force || DEFAULT_FORCE[d.type];
+    // Held by the suit: a shove, whatever it was. A guest goes by the host's word on it (`throws`).
+    if (e.def.suit && d.type === 'explosive' && (this.facts ? this.suitHolds : !throws)) pushForce *= SUIT_SHOVE;
     // The firehose (weapons/hose.ts): a hosing gun's push builds on a body it keeps hitting, and its hits rock harder.
     const hose = armoured ? undefined : hoseOf(d.source);
     const hoseLevel = hose ? HOSE.hit(e.char, hose, this.w.now) : 0;

@@ -43,6 +43,13 @@ const HEAVY: readonly PlateSpec[] = [
   ...sides(s => piece(`heavyShin${s}`, LIMB.shin[s], [`shin${s}`], 0.16, BLUE, [0.14, 0.32, 0.06], [0, -0.14, 0.07], { facing: 'front' })),
 ];
 
+/** Steel strapped on over the bomb suit. The suit itself is no plate: it is `EnemyDef.suit`, and it stays. */
+const BOMB: readonly PlateSpec[] = [
+  piece('bombPlate', B.chest, ['chest'], 0.62, GREEN, [0.34, 0.34, 0.09], [0, 0.06, 0.22], { facing: 'front' }),
+  ...sides(s => piece(`bombShoulder${s}`, LIMB.upper[s], [`arm${s}`], 0.24, GREEN, [0.26, 0.24, 0.07], [0, -0.02, 0])),
+  ...sides(s => piece(`bombThigh${s}`, LIMB.thigh[s], [`leg${s}`], 0.24, GREEN, [0.18, 0.3, 0.06], [0, -0.2, 0.12], { facing: 'front' })),
+];
+
 /**
  * The wall on the Gun-Shield Brute's gun. A round meets it where it really is, so what shows past it can be shot; a blade or a
  * boot from his front meets it as well.
@@ -83,6 +90,8 @@ export const VARIANT_PLATES: Partial<Record<VariantId, readonly PlateSpec[]>> = 
     helmet('flashHelmet', GREEN),
   ],
   combatMedic: [helmet('medicHelmet', PALE)],
+  ultraGrenadier: BOMB,
+  ultraCannon: BOMB,
 };
 
 /** A rifleman's: the carrier every soldier wears, and whichever helmet he drew. The carrier comes first, as in `INFANTRY_KIT`. */

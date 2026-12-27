@@ -60,6 +60,15 @@ export interface Footfall {
   impulse: number;
 }
 
+/** Shares of a blast and of a round that reach the man, and how many blasts close together it takes to put him down (`DamageModel.rock`). */
+export interface BlastSuit {
+  readonly blast: number;
+  readonly rounds: number;
+  readonly rocks: number;
+  /** Seconds it takes him to shake one off. */
+  readonly forgets: number;
+}
+
 export interface EnemyDef {
   id: EnemyId;
   name: string;
@@ -102,6 +111,8 @@ export interface EnemyDef {
   loop?: string;
   plates?: readonly PlateSpec[];
   tank?: TankSpec;
+  /** A bomb suit under whatever plates he has on (outpost/variants): soft, so it never comes off. */
+  suit?: BlastSuit;
   /** Not flesh: no maimed behaviour, sparks instead of blood reactions. */
   machine?: boolean;
   /** Takes no damage from burning. */

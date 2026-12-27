@@ -205,6 +205,7 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   turned_bailiff: { scale: 1.04, neck: [0.070, 0.072], head: [0.104, 0.229, 0.115], neckColor: 0x7b7e7e, headColor: 0x474947 },
   // The regular troops' light bodies (docs/notes/troop-variants.md). The Trooper's own hood, and his neck with nothing over it.
   trooperLight: { scale: 1, neck: [0.074, 0.076], head: [0.094, 0.206, 0.110], neckColor: 0x1e2125, headColor: 0x1a2528 },
+  bombSuit: { scale: 1.08, neck: [0.09, 0.092], head: [0.13, 0.24, 0.145], neckColor: 0x232c26, headColor: 0x394a42 },
   gunnerLight: { scale: 1.04, neck: [0.082, 0.084], head: [0.095, 0.208, 0.112], neckColor: 0x292622, headColor: 0x1a1916 },
   // Endless Humans: Overtime flesh humanoids (ot_item9 is `stumps: 'machine'` and sparks instead).
   outpost_commander: { scale: 1.01, neck: [0.072, 0.074], head: [0.088, 0.214, 0.106], neckColor: 0xa68066, headColor: 0x9b765c },

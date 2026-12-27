@@ -399,6 +399,8 @@ const OWN: Partial<Record<VariantId, readonly AttackDef[]>> = {
   smokeMan: [smokeTube, smokeLive, buttStroke],
   flasher: [flasherSmg, buttStroke, flashTube],
   combatMedic: [medicSmg, buttStroke],
+  ultraGrenadier: [heavyTube, buttStroke],
+  ultraCannon: [cannon, buttStroke],
 };
 
 const lists = new Map<VariantId, AttackDef[]>();

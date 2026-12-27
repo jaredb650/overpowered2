@@ -962,3 +962,104 @@ export function fieldWarden(m: Model, sk: Sk, def: ArchetypeDef): Record<string,
   for (let i = 0; i < 3; i++) m.add(torus(add(coil, [i * -0.012, 0, 0]), [1, 0, 0], 0.056 - (i % 2) * 0.004, 0.0085), i === 1 ? brass : rubber, B.hips, { rigid: true });
   return sockets;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The Ultra Heavy Grenadier: a bomb disposal suit, a body of its own under the rocketeer's colour
+// ---------------------------------------------------------------------------------------------------------------------
+
+const quilt = (color: number): Mat => ({ albedo: hexc(color), rough: 0.94, metal: 0, detail: DETAIL_CLOTH, wear: 0.35 });
+
+/**
+ * A bomb technician's suit in the green troops' colour: padded rolls down the arms and legs, a slab over the chest and another hanging
+ * over the groin, a collar that stands to his nose and a helmet like a diving bell with one thick curved window. All of it is his
+ * body: none of it is a plate, and none of it comes off.
+ */
+export function bombSuit(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
+  const P = headP(sk);
+  const cloth0 = quilt(0x2c392f), pad = quilt(0x3a493e), dark = quilt(0x1c241f), web = PAINT.rocketeerWeb();
+  const { body, sockets } = clothedBody(m, sk, { suit: cloth0, mass: 1.2, folds: 0.7, glove: leather(0x1c211d), bootMat: rubber });
+  // Rolls round each limb, each one a separate stuffed ring, so he creases where he bends.
+  const rolls = (a: V3, b: V3, bone: number, from: number, till: number, n: number, off: number, mat: Mat): void => {
+    const d = norm(sub(b, a)), L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const step = ((till - from) * L) / n;
+    for (let i = 0; i < n; i++) {
+      const c = add(a, scale(d, from * L + step * (i + 0.5)));
+      m.add(conform(body, off * 0.62, off, cyl(add(c, scale(d, -step * 0.47)), add(c, scale(d, step * 0.47)), 0.17, 0.004), 0.012), i % 2 ? pad : cloth0, bone);
+    }
+    // What shows in the creases is more suit, and not a hole.
+    m.add(conform(body, off * 0.3, off * 0.62, cyl(add(a, scale(d, from * L)), add(a, scale(d, till * L)), 0.17, 0.004), 0.004), dark, bone);
+  };
+  for (const s of BOTH) {
+    const A = sk.armBones(s);
+    const leg = s > 0 ? [B.thighL, B.shinL, B.footL] : [B.thighR, B.shinR, B.footR];
+    rolls(sk.pos[A.upper]!, sk.pos[A.fore]!, A.upper, 0.2, 0.92, 3, 0.03, pad);
+    rolls(sk.pos[A.fore]!, sk.pos[A.hand]!, A.fore, 0.1, 0.82, 3, 0.022, pad);
+    rolls(sk.pos[leg[0]!]!, sk.pos[leg[1]!]!, leg[0]!, 0.2, 0.9, 3, 0.036, pad);
+    rolls(sk.pos[leg[1]!]!, sk.pos[leg[2]!]!, leg[1]!, 0.1, 0.78, 3, 0.028, pad);
+    m.add(ellipsoid(add(sk.pos[A.upper]!, [s * 0.022, 0.012, 0]), [0.1, 0.092, 0.105]), pad, A.upper, { k: 0.02 });
+    // A hard cap sewn on each knee.
+    const K = sk.pos[leg[1]!]!;
+    m.add(ellipsoid(add(K, [0, 0.01, 0.088]), [0.062, 0.075, 0.036]), dark, leg[1]!, { rigid: true, k: 0.008 });
+  }
+  // The trunk: one stuffed barrel in four rolls, a slab over the breast, and the apron over the groin in two pieces.
+  m.add(conform(body, 0.012, 0.03, rbox([0, 1.19, 0], [0.25, 0.27, 0.3], 0.02), 0.006), dark, -1);
+  for (const [i, y] of [1.42, 1.31, 1.2, 1.09].entries()) {
+    m.add(conform(body, 0.026, 0.05, rbox([0, y, 0], [0.25, 0.052, 0.3], 0.02), 0.02), i % 2 ? pad : cloth0, i < 3 ? B.chest : B.spine);
+  }
+  m.add(conform(body, 0.02, 0.042, rbox([0, 0.95, 0], [0.26, 0.062, 0.3], 0.02), 0.018), cloth0, B.hips);
+  const breast = conform(body, 0.066, 0.034, rbox([0, 1.32, 0.16], [0.165, 0.15, 0.16], 0.03), 0.012);
+  m.add(breast, pad, B.chest);
+  for (const x of [-0.075, 0.075]) m.cut(capsule([x, 1.19, 0.36], [x, 1.45, 0.36], 0.0055), { detail: true, k: 0.004 });
+  belt(m, sk, m.snapshot(), 1.01, web, darkSteel, { width: 0.032, off: 0.012 });
+  m.add(at(frameE([0, 0.86, 0.176], 0.1), rbox([0, 0, 0], [0.108, 0.125, 0.026], 0.022)), pad, B.hips, { rigid: true });
+  m.add(at(frameE([0, 0.71, 0.196], 0.1), rbox([0, 0, 0], [0.088, 0.05, 0.022], 0.018)), cloth0, B.hips, { rigid: true });
+  for (const s of BOTH) m.add(at(frameE([s * 0.192, 0.89, 0.02], 0, 0, s * 0.1), rbox([0, 0, 0], [0.024, 0.115, 0.1], 0.02)), pad, B.hips, { rigid: true });
+  // The spine: overlapping scutes down his back, and the blower that keeps him breathing.
+  for (let i = 0; i < 5; i++) m.add(at(frameE([0, 1.44 - i * 0.078, -0.196 - (i < 2 ? 0 : 0.004)], -0.14), rbox([0, 0, 0], [0.085, 0.05, 0.016], 0.013)), i % 2 ? dark : pad, B.chest, { rigid: true });
+  m.add(cbox([0.115, 1.2, -0.215], [0.05, 0.07, 0.036], 0.012), darkSteel, B.chest, { rigid: true });
+  m.cut(rows(cbox([0.115, 1.2, -0.255], [0.036, 0.0045, 0.012], 0.002), 1, 0.017, 6), { detail: true, mat: rubber });
+  hosePath(m, [[0.115, 1.27, -0.215], [0.15, 1.42, -0.2], [0.115, 1.56, -0.15], P(0.075, 0.1, -0.12)], B.chest, { r: 0.0135 });
+
+  // The collar: a funnel of the same padding, open only as far as he needs to see.
+  const N = sk.pos[B.neck]!;
+  const funnel = cut(cut(frustum(add(N, [0, -0.07, 0.004]), add(N, [0, 0.13, 0.014]), 0.19, 0.206, 0.02), cyl(add(N, [0, -0.1, 0.004]), add(N, [0, 0.24, 0.014]), 0.153, 0.01)), rbox(add(N, [0, 0.165, 0.18]), [0.12, 0.075, 0.12], 0.03), 0.02);
+  m.add(funnel, pad, B.chest, { rigid: true });
+  m.add(cut(torus(add(N, [0, 0.13, 0.014]), [0, 1, 0], 0.181, 0.03), rbox(add(N, [0, 0.165, 0.18]), [0.13, 0.08, 0.12], 0.03), 0.01), cloth0, B.chest, { rigid: true });
+
+  // The helmet: a bell of padded steel, its window as wide as his face and as thick as a hand, a lamp each side.
+  hood(m, sk, dark, { size: 0.94 });
+  const bell = blend(0.03, ellipsoid(P(0, 0.106, -0.004), [0.136, 0.14, 0.15]), cyl(P(0, 0.0, -0.002), P(0, 0.09, -0.002), 0.132, 0.02));
+  const face = rbox(P(0, 0.08, 0.16), [0.088, 0.062, 0.08], 0.03);
+  m.add(cut(bell, face, 0.008), PAINT.rocketeer(), B.head, { rigid: true });
+  m.add(cut(at(frameE(P(0, 0.08, 0.02), 0), cut(cyl([0, -0.074, 0], [0, 0.074, 0], 0.142, 0.01), cyl([0, -0.1, 0], [0, 0.1, 0], 0.118, 0.004))), rbox(P(0, 0.08, -0.1), [0.3, 0.3, 0.17], 0.004)), { albedo: [0.02, 0.06, 0.045], rough: 0.08, metal: 0.55, detail: 2 }, B.head, { rigid: true });
+  const frame = cut(rbox(P(0, 0.08, 0.112), [0.106, 0.079, 0.052], 0.028), rbox(P(0, 0.08, 0.12), [0.088, 0.061, 0.12], 0.022));
+  m.add(frame, darkSteel, B.head, { rigid: true });
+  m.add(rbox(P(0, 0.076, 0.15), [0.062, 0.0065, 0.01], 0.003), accentOf(def, 0.85), B.head, { rigid: true });
+  m.add(capsule(P(0, 0.226, -0.08), P(0, 0.244, 0.05), 0.021), pad, B.head, { rigid: true, k: 0.014 });
+  for (const s of BOTH) {
+    m.add(cyl(P(s * 0.124, 0.158, 0.03), P(s * 0.128, 0.158, 0.092), 0.022, 0.004), darkSteel, B.head, { rigid: true });
+    m.add(cyl(P(s * 0.128, 0.158, 0.088), P(s * 0.1283, 0.158, 0.096), 0.0185, 0.002), accentOf(def, 0.55), B.head, { rigid: true });
+  }
+  return sockets;
+}
+
+/** The plates he straps over it, each one bolted steel that can be shot off: a breast slab, two shoulder boards, two thigh boards. */
+export function bombPlate(f: Fit): void {
+  const { m, body, def } = f;
+  const steelGreen = PAINT.rocketeer();
+  const face = plate(m, body, 0.016, 0.024, rbox([0, 1.315, 0.2], [0.14, 0.125, 0.2], 0.02), steelGreen, B.chest, { bevel: 0.008 });
+  groove(m, face, lineH(1.315, -0.14, 0.14, 0.3, 0.004, 0.2));
+  rivets(m, m.snapshot(), [[-0.115, 1.42, 0], [0.115, 1.42, 0], [-0.115, 1.21, 0], [0.115, 1.21, 0]], [0, 0, -1], steel, B.chest, 0.0085);
+  m.paint(rbox([0.07, 1.375, 0.4], [0.032, 0.0062, 0.2], 0.001), accentOf(def, 0.8), 0.001);
+  stencil(m, [-0.062, 1.265, 0.36], 0.09, 0.03, 33);
+}
+export const bombShoulder = (s: Side) => (f: Fit): void => {
+  pauldron(f.m, f.sk, s, PAINT.rocketeer(), { size: 1.5, tiers: 2 });
+};
+export const bombThigh = (s: Side) => (f: Fit): void => {
+  const { m, sk, body } = f;
+  const [thigh, shin] = s > 0 ? [B.thighL, B.shinL] : [B.thighR, B.shinR];
+  const c = add(sk.pos[thigh]!, scale(sub(sk.pos[shin]!, sk.pos[thigh]!), 0.52));
+  const face = plate(m, body, 0.014, 0.022, rbox(add(c, [s * 0.012, 0, 0.12]), [0.075, 0.135, 0.12], 0.018), PAINT.rocketeer(), thigh, { bevel: 0.008 });
+  groove(m, face, lineH(c[1], c[0] - 0.08, c[0] + 0.08, 0.2, 0.004, 0.2));
+};

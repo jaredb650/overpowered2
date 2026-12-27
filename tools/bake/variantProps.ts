@@ -13,7 +13,7 @@ import { cbox, ngon, prism } from './parts/elite';
 import { cloth, darkSteel, glow, hexc, leather, paintedMetal, rubber, steel } from './parts/materials';
 import { brute, gunner, rocketeer, trooper } from './archetypes/soldiers';
 import {
-  apronChest, apronHips, beltBox, beltsWorn, blastVest, drumChest, drumShoulder, flashRig, heavyChest, heavyForearm, heavyShin, heavyShoulder,
+  apronChest, apronHips, bombPlate, bombShoulder, bombSuit, bombThigh, beltBox, beltsWorn, blastVest, drumChest, drumShoulder, flashRig, heavyChest, heavyForearm, heavyShin, heavyShoulder,
   heavyThigh, medicArm, medicHips, medicPack, PAINT, shellBelt, shellRack, smokeRack, vetChest, vetHips, wornOn,
 } from './archetypes/variants';
 
@@ -433,6 +433,8 @@ const T = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDe
 const G = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('gunner', gunner, bone, build, o);
 const R = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('rocketeer', rocketeer, bone, build, o);
 
+const E = (bone: number, build: Parameters<typeof wornOn>[3], o?: Partial<PropDef>) => wornOn('bombSuit', bombSuit, bone, build, o);
+
 export const VARIANT_PROPS: Record<string, PropDef> = {
   troopRifle, troopRifleGl, heavyRifle, troopBelt, doubleBarrel, slugGun, drumGun, gunShield, bruteCannon, drumLauncher, smokeLauncher, flashGun, wardProjector,
   vetChest: T(B.chest, vetChest),
@@ -455,6 +457,9 @@ export const VARIANT_PROPS: Record<string, PropDef> = {
   shellRack: wornOn('brute', brute, B.chest, shellRack, { tris: 3400, atlas: 512 }),
   smokeRack: R(B.chest, smokeRack, { tris: 3200, atlas: 512 }),
   flashRig: R(B.chest, flashRig, { tris: 3000, atlas: 512, voxelScale: 0.65 }),
+  bombPlate: E(B.chest, bombPlate, { tris: 2200, atlas: 512 }),
+  bombShoulderL: E(B.upperArmL, bombShoulder(PAIR.L)), bombShoulderR: E(B.upperArmR, bombShoulder(PAIR.R)),
+  bombThighL: E(B.thighL, bombThigh(PAIR.L), { tris: 1200 }), bombThighR: E(B.thighR, bombThigh(PAIR.R), { tris: 1200 }),
   medicPack: T(B.chest, medicPack, { tris: 3600, atlas: 512 }),
   medicArm: T(B.upperArmL, medicArm(PAIR.L), { tris: 900, voxelScale: 0.7 }),
   medicHips: T(B.hips, medicHips, { tris: 2200, voxelScale: 0.7 }),

@@ -70,6 +70,8 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
   { ...def('titan', 'Titan', h(3.8, 1.4, 1.18), 0xff5a1e, 30000, 'heavy', 1), stumps: 'machine' },
   // The regular troops' two light bodies (docs/notes/troop-variants.md). What each subtype carries is fitted by src/characters/variants.
   { ...def('trooperLight', 'Trooper (light)', h(1, 1, 1), 0x22d6c4, 12000, 'rifle', 0.2), onRequest: true },
+  // The Ultra Heavy Grenadier's bomb suit: green, and the widest man under a Brute.
+  { ...def('bombSuit', 'Bomb suit', h(1.08, 1.24, 1), 0x10ffb0, 14000, 'rifle', 0.6), onRequest: true },
   { ...def('gunnerLight', 'Shotgunner (light)', h(1.04, 1.06, 1), 0xffb020, 12000, 'rifle', 0.28), onRequest: true },
   // The player, for the main menu's background. Nothing fights it, so it is never loaded with the cast.
   { ...def('contractor', 'Contractor', h(1, 1.04, 1), 0xff2a22, 14000, 'unarmed', 0.3), onRequest: true },

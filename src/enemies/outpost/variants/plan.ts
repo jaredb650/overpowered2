@@ -10,6 +10,7 @@
  */
 import type { VariantId } from '../../../characters/variants/looks';
 import type { EnemyId } from '../../../core/gameplay';
+import type { BlastSuit } from '../../data';
 import { ROLES, type Role, type RoleDef } from '../doctrine';
 
 export type BaseId = Extract<EnemyId, 'trooper' | 'gunner' | 'brute' | 'rocketeer'>;
@@ -29,6 +30,8 @@ export interface VariantSheet {
   readonly kit: RoleDef;
   /** Changes a magazine the way this role does, when his gun is not his role's. */
   readonly reloads?: Role;
+  /** A bomb suit (enemies/data.ts `BlastSuit`). */
+  readonly suit?: BlastSuit;
   /** Shares of his base man's health, walking speed and turning speed. */
   readonly health: number;
   readonly speed: number;
@@ -46,6 +49,9 @@ export interface VariantSheet {
   /** What goes up when his ammunition is shot off him (`PlateSpec.cookOff`). `null` takes the base man's rocket pack away. */
   readonly tank: { readonly radius: number; readonly damage: number; readonly onDeath: number } | null;
 }
+
+/** Under a third of a blast, three quarters of a round, and a fourth explosion on top of three is the one that puts him on his back. */
+const BOMB_SUIT: BlastSuit = { blast: 0.3, rounds: 0.74, rocks: 3.4, forgets: 4 };
 
 const kit = (role: Role, over: Partial<RoleDef>): RoleDef => ({ ...ROLES[role], ...over });
 
@@ -133,15 +139,33 @@ export const VARIANT_SHEETS: Readonly<Record<SpecialId, VariantSheet>> = {
     role: 'medic', reloads: 'rifle', kit: kit('medic', { near: 11, far: 24, mag: 26, mags: 5, reload: 1.9, morale: 135, firesOnTheMove: true }),
     health: 1.1, speed: 1.14, turn: 1.2, score: 200, grenades: 0, flashes: 0, issue: 'full', from: 1, weight: 0, alive: [99, 99], tank: null,
   },
+  // The same man twice, with the drum launcher and with the Brutes' cannon: they share a place in the draw and on the field.
+  ultraGrenadier: {
+    id: 'ultraGrenadier', base: 'rocketeer', name: 'Ultra Heavy Grenadier', lab: 'Ultra Heavy (launcher)',
+    does: 'A walking bomb suit with a six-shot launcher', counter: 'Explosives barely touch him: it takes several to put him down. Use bullets, and go for the plates first',
+    role: 'rocket', kit: kit('rocket', { near: 13, far: 34, mag: 6, mags: 5, reload: 4.2, morale: 140 }), suit: BOMB_SUIT,
+    health: 1.7, speed: 0.68, turn: 0.72, score: 400, grenades: 0, flashes: 0, issue: 'full', from: 8, weight: 0.45, alive: [1, 2], tank: null,
+  },
+  ultraCannon: {
+    id: 'ultraCannon', base: 'rocketeer', name: 'Ultra Heavy Grenadier', lab: 'Ultra Heavy (cannon)',
+    does: "A walking bomb suit with a Brute's cannon", counter: 'Explosives barely touch him: it takes several to put him down. Use bullets, and go for the plates first',
+    role: 'rocket', reloads: 'machinegun', kit: kit('rocket', { near: 15, far: 38, mag: 9, mags: 4, reload: 4.6, morale: 140, sidearm: false }), suit: BOMB_SUIT,
+    health: 1.7, speed: 0.66, turn: 0.7, score: 400, grenades: 0, flashes: 0, issue: 'full', from: 8, weight: 0.45, alive: [1, 2], tank: null,
+  },
 };
 
 export const SPECIAL_IDS = Object.keys(VARIANT_SHEETS) as SpecialId[];
 export const sheetFor = (id: VariantId | null): VariantSheet | null => (id && Object.hasOwn(VARIANT_SHEETS, id) ? VARIANT_SHEETS[id as SpecialId] : null);
 
+/** Subtypes that are one man to a squad and to the field: only one of them in a squad, and they are counted together. */
+export const SAME: Partial<Record<SpecialId, SpecialId>> = { ultraGrenadier: 'ultraCannon', ultraCannon: 'ultraGrenadier' };
+
 /** The facts chatter rows ask for (chatter/lines.json): `own` while he is the one talking, `him` while he is talked about. */
 export const KIND_FACT: Readonly<Record<SpecialId, { readonly own: string; readonly him: string }>> = Object.fromEntries(
   (Object.keys(VARIANT_SHEETS) as SpecialId[]).map(id => {
-    const name = id[0]!.toUpperCase() + id.slice(1);
+    // One man, whichever gun he drew: the talk does not care.
+    const who = id === 'ultraCannon' ? 'ultraGrenadier' : id;
+    const name = who[0]!.toUpperCase() + who.slice(1);
     return [id, { own: `as${name}`, him: `kind${name}` }];
   }),
 ) as Record<SpecialId, { own: string; him: string }>;

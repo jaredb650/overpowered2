@@ -36,7 +36,7 @@ import { bursts, RINGING, SIDEARM_MAG, WoundTuning as T, ZONES, type Condition, 
 import { Sidearms } from './sidearm';
 import { dripTrail } from './trail';
 import { DevFlags } from '../../core/devflags';
-import { dress, stumpBones, TIED, wrapFor, type StumpPlace } from '../../characters/bandages';
+import { dress, packPatch, soakAt, stainOf, stumpBones, TIED, wrapFor, type StumpPlace } from '../../characters/bandages';
 import { limbFitFor, placeLimbStump } from '../../gore/stumps/limbs';
 import { groanEvery } from '../outpost/medic';
 import { legsDecide } from '../reactions';
@@ -92,6 +92,8 @@ const STUMP_BLEED = 0.022;
 const _v = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+/** Patches one man wears; past that he is wrapped. The snapshot carries this many (net/world/snapshot.ts). */
+export const MAX_PATCHES = 6;
 /** Bit for each zone, so a man pays each one once. */
 const ZONE_BIT: Record<ZoneId, number> = { thigh: 0, innerThigh: 1, hand: 2, arm: 3, shoulder: 3, lung: 4, heart: 5, gut: 6, carotid: 7, spine: 8, pelvis: 9, head: 10 };
 const RINGING_BIT = 11;
@@ -332,6 +334,8 @@ export class WoundSystem {
     else _v.set(0, 0, 0);
     const before = b.condition;
     const w = b.add(zone, side, bone, _v.x, _v.y, _v.z, share, d.type, amount);
+    if (d.throughBody) w.through = true;
+    if ((d.type !== 'bullet' && d.type !== 'pellet') || d.bone === undefined) w.clean = false;
     const tier: 1 | 2 | 3 = zone === 'carotid' || zone === 'innerThigh' || w.bleed >= 0.08
       ? 3
       : (zone === 'lung' || zone === 'gut' || zone === 'pelvis' || w.bleed >= 0.03 ? 2 : 1);
@@ -552,14 +556,28 @@ export class WoundSystem {
   /** Puts a dressing on every wound that has been seen to, and a tie on his stumps if they have been. Co-op guests are sent the mask. */
   bandage(s: Soldier): void {
     const { e, injuries: b } = s;
-    let mask = e.bandages;
+    let mask = e.bandages, { soaks } = e;
+    const had = e.patches.length;
     for (let i = 0; i < b.count; i++) {
       const w = b.wounds[i]!;
-      if (w.dressed || w.treated) mask |= wrapFor(w.zone, w.side);
+      if (!(w.dressed || w.treated) || w.holes === 0) continue;
+      const wrap = wrapFor(w.zone, w.side);
+      // One clean hole gets a patch, and so does any neck; a round that went through, a second hole, a cut or a blast is wrapped.
+      const neck = w.zone === 'carotid', stain = stainOf(w.cost, w.bled);
+      if (neck || (w.clean && w.holes === 1 && !w.through && !(mask & wrap) && e.patches.length < MAX_PATCHES)) {
+        const patch = packPatch(e.char.rig, neck ? B.neck : w.bone, w.x, w.y, w.z, stain);
+        if (e.patches.length < MAX_PATCHES && !e.patches.includes(patch)) e.patches.push(patch);
+      } else {
+        mask |= wrap;
+        const bone = 31 - Math.clz32(wrap);
+        if (stain > soakAt(soaks, bone)) soaks = (soaks & ~(3 << (bone * 2))) | (stain << (bone * 2));
+      }
+      w.holes = w.cost = 0;
     }
     if (b.tied && e.char.severed.size > 0) mask |= TIED;
-    if (mask === e.bandages && !(mask & TIED)) return;
+    if (mask === e.bandages && soaks === e.soaks && e.patches.length === had && !(mask & TIED)) return;
     e.bandages = mask;
+    e.soaks = soaks;
     showBandages(e, this.w.ctx);
   }
 
@@ -909,7 +927,7 @@ export class WoundSystem {
 /** Whatever `Enemy.bandages` says he wears, on his body: the host's own word, or on a guest what the host sent. */
 export function showBandages(e: Enemy, ctx: Ctx): void {
   STUMPS.patch ??= m => ctx.render?.materials?.patch?.(m) ?? m;
-  dress(e.char, e.bandages, e.bandages & TIED ? stumpBones(e.char.severed) : NO_STUMPS, STUMPS);
+  dress(e.char, e, e.bandages & TIED ? stumpBones(e.char.severed) : NO_STUMPS, STUMPS);
 }
 const NO_STUMPS: readonly number[] = [];
 const STUMPS: StumpPlace = { fit: limbFitFor, place: placeLimbStump };

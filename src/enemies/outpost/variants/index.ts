@@ -30,7 +30,7 @@ import type { Rank } from '../rank';
 import { soldierOf, type Soldier } from '../soldier';
 import type { OutpostSquad } from '../squad';
 import {
-  FLASH_EVERY, FLASH_REST, issuedPlates, KIND_FACT, LOB_EVERY, PLAIN, seatShare, sheetFor, SITS, SMOKE_EVERY, SPECIAL_IDS, squadMost, VARIANT_SHEETS, type BaseId, type SpecialId,
+  FLASH_EVERY, FLASH_REST, issuedPlates, KIND_FACT, LOB_EVERY, PLAIN, SAME, seatShare, sheetFor, SITS, SMOKE_EVERY, SPECIAL_IDS, squadMost, VARIANT_SHEETS, type BaseId, type SpecialId,
   type VariantSheet,
 } from './plan';
 import { cannonFits, wantsGunner, type Coming } from './roster';
@@ -60,7 +60,7 @@ interface Wardrobe {
 const wardrobe = (ctx: Ctx): Wardrobe => ctx.characters as unknown as Wardrobe;
 
 /** Bodies the boot does not load, and props that are not a subtype's own. */
-const BODIES = ['trooperLight', 'gunnerLight'] as const;
+const BODIES = ['trooperLight', 'gunnerLight', 'bombSuit'] as const;
 const isBody = (model: string): boolean => (BODIES as readonly string[]).includes(model);
 /** What the archetypes themselves carry: in the library as soon as the body is. */
 const STANDARD: ReadonlySet<string> = new Set(['trooper', 'gunner', 'brute', 'rocketeer', 'smg', 'shotgun', 'minigun', 'launcher', 'rocketPack', 'trooperHelmet', 'gunnerHelmet', 'rocketeerHelmet']);
@@ -109,7 +109,7 @@ export function variantDef(sheet: VariantSheet): EnemyDef {
   if (!def) {
     const base = ENEMIES[sheet.base];
     def = {
-      ...base, name: sheet.name, speed: base.speed * sheet.speed, turn: base.turn * sheet.turn, score: sheet.score, sidearm: sheet.kit.sidearm,
+      ...base, suit: sheet.suit, name: sheet.name, speed: base.speed * sheet.speed, turn: base.turn * sheet.turn, score: sheet.score, sidearm: sheet.kit.sidearm,
       // Only a hit on the ammunition itself sets it off (`PlateSpec.cookOff`), so no region of the body does.
       tank: sheet.tank ? { ...sheet.tank, regions: [], rearOnly: false } : sheet.base === 'rocketeer' ? undefined : base.tank,
     };
@@ -294,9 +294,9 @@ export class Variants {
     const open: [SpecialId, number][] = [];
     for (const id of SPECIAL_IDS) {
       const sheet = VARIANT_SHEETS[id];
-      if (sheet.base !== base || sheet.weight === 0 || sheet.from > round || squad.members.some(m => m.variant === sheet)) continue;
+      if (sheet.base !== base || sheet.weight === 0 || sheet.from > round || squad.members.some(m => m.variant && (m.variant === sheet || m.variant.id === SAME[id]))) continue;
       if (id === 'cannonBrute' && !cannonFits(coming, hasGunner(squad), squad.members.some(m => m.role === 'medic'))) continue;
-      if (this.alive(id) >= sheet.alive[cap]! || !variantReady(ctx, id)) continue;
+      if (this.alive(id) + (SAME[id] ? this.alive(SAME[id]!) : 0) >= sheet.alive[cap]! || !variantReady(ctx, id)) continue;
       // The round he may first come, he usually does: a new man is met, not stumbled on three rounds later.
       const weight = sheet.weight * (sheet.from === round ? 2.5 : 1);
       total += weight;

@@ -28,14 +28,22 @@ export interface Wound {
   z: number;
   /** Share of his health per second, before pressure. */
   bleed: number;
+  /** The most it ever bled: closing it does not change what is on the dressing. */
+  bled: number;
   /** Share of his health it has taken. */
   severity: number;
   dressed: boolean;
   /** A medic has seen to it (outpost/medic.ts): it costs him nothing any more, except a limp if the leg was bad enough. */
   treated: boolean;
+  /** Holes in that place since it was last seen to, whether one went right through, and whether they are holes at all (not a cut or a blast). */
+  holes: number;
+  /** The share of his health it has taken since then, for how much blood comes through the dressing. */
+  cost: number;
+  through: boolean;
+  clean: boolean;
 }
 
-const blank = (): Wound => ({ zone: 'thigh', side: 0, bone: 0, x: 0, y: 0, z: 0, bleed: 0, severity: 0, dressed: false, treated: false });
+const blank = (): Wound => ({ zone: 'thigh', side: 0, bone: 0, x: 0, y: 0, z: 0, bleed: 0, bled: 0, severity: 0, dressed: false, treated: false, holes: 0, cost: 0, through: false, clean: true });
 
 export class Injuries {
   condition: Condition = 'healthy';
@@ -198,17 +206,26 @@ export class Injuries {
       w.bleed = 0;
       w.severity = 0;
       w.dressed = w.treated = false;
+      w.holes = w.cost = 0;
+      w.through = false;
+      w.clean = true;
     }
     // Hit again where he was patched: the dressing is through, and it is a new wound.
     if (w.treated) {
       w.treated = w.dressed = false;
       w.bleed = 0;
+      w.holes = w.cost = 0;
+      w.through = false;
+      w.clean = true;
     }
+    w.holes++;
+    w.cost += severity;
     w.bone = bone;
     w.x = x;
     w.y = y;
     w.z = z;
     w.bleed += rule.bleed * c.bleed * heavy;
+    w.bled = w.bleed;
     w.severity += severity;
     if (rule.limps) {
       const wear = severity * c.tear * heavy;

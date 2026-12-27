@@ -978,6 +978,42 @@
    "bytes": 119096,
    "triangles": 3570,
    "kind": "prop"
+  },
+  "bombSuit": {
+   "file": "bombSuit.bin",
+   "bytes": 768592,
+   "triangles": 13988,
+   "kind": "character"
+  },
+  "bombPlate": {
+   "file": "bombPlate.bin",
+   "bytes": 54200,
+   "triangles": 2200,
+   "kind": "prop"
+  },
+  "bombShoulderL": {
+   "file": "bombShoulderL.bin",
+   "bytes": 54492,
+   "triangles": 1792,
+   "kind": "prop"
+  },
+  "bombShoulderR": {
+   "file": "bombShoulderR.bin",
+   "bytes": 53936,
+   "triangles": 1792,
+   "kind": "prop"
+  },
+  "bombThighL": {
+   "file": "bombThighL.bin",
+   "bytes": 32236,
+   "triangles": 1200,
+   "kind": "prop"
+  },
+  "bombThighR": {
+   "file": "bombThighR.bin",
+   "bytes": 33328,
+   "triangles": 1200,
+   "kind": "prop"
   }
  }
 }
