@@ -44,6 +44,8 @@ export const LAST_FEW = 3;
 const HOLD = [15, 22] as const;
 /** Seconds after they have come out to look for you before they simply run at you, and before a posted man counts as one of the last. */
 const RUSH_AFTER = 13;
+/** The same when they never agreed on anything: whoever still has his nerve comes for you in the end. */
+const LONG_ENOUGH = 34;
 const OFF_POST = 11;
 /** Seconds after the last friend falls before he does anything about it. */
 const BEAT = [1.2, 2.4] as const;
@@ -136,6 +138,7 @@ export class LastMen {
     if (men.length >= 2) {
       if (!this.group) this.decide(men, now);
       else if (this.group === 'stand') this.lastRush(men, now);
+      else if (this.group === 'scatter' && now - this.fewAt > LONG_ENOUGH) this.rush(men.filter(s => s.fighting), now);
       this.loneAt = 0;
       return;
     }
@@ -200,7 +203,11 @@ export class LastMen {
       return;
     }
     // In sight of you and near enough to matter: it is a fight already.
-    if (now < this.rushAt || men.some(s => s.e.hasLos && s.e.dist < 16 && now - s.firedAt < 3)) return;
+    if (now >= this.rushAt) this.rush(men, now);
+  }
+
+  private rush(men: Soldier[], now: number): void {
+    if (men.length === 0 || men.some(s => s.charging || (s.e.hasLos && s.e.dist < 16 && now - s.firedAt < 3))) return;
     for (const s of men) this.chargeNow(s, now);
     this.shoutAt = now + rand(SHOUT_EVERY[0], SHOUT_EVERY[1]);
     this.o.comms.say('lastCharge', men[0]!, null, { force: true });
@@ -353,7 +360,8 @@ export class LastMen {
         return;
       }
     }
-    walk(e, s, w);
+    // He got there, or gave up on that way of getting there: another, from where he is.
+    if (walk(e, s, w)) s.route.clear();
   }
 }
 

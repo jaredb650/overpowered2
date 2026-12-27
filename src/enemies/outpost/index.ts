@@ -76,7 +76,7 @@ import { Prisoners } from './prisoners';
 import { Executions } from './executions';
 import { isTakedownId } from './executions/scene';
 import { atLeastRegular, promoted, RANKS, rollGrade, type Rank } from './rank';
-import { Route, RouteFinder, type NavGrid } from './routes';
+import { Route, RouteFinder, Snags, type Exposure, type NavGrid } from './routes';
 import { discharge, enlist, pose, Soldier, soldierOf, type Urgency } from './soldier';
 import { OutpostSquad, type Door } from './squad';
 import { STEALTH_TUNING, StealthDirector, type PatrolPoint, type PatrolRoute, type StealthArc, type StealthHudSnapshot, type StealthState } from './stealth';
@@ -271,6 +271,8 @@ export class Outpost {
   readonly company = new Company(this);
   /** Ground men have just died on (plays.ts): the routes go round it. */
   readonly badGround = new BadGround();
+  /** Places the floor plan is wrong about (routes.ts). */
+  readonly snags = new Snags();
 
   private stealthMode = false;
   private lightQuery: ((pos: THREE.Vector3) => number) | null = null;
@@ -355,7 +357,7 @@ export class Outpost {
   constructor(readonly w: AiWorld, private readonly manager: EnemyManager) {
     this.cover = new CoverMap(w.ctx.physics);
     this.intel = new Intel(w.ctx.physics);
-    this.intel.shun = (x, z) => this.badGround.at(x, z, w.now);
+    this.intel.shun = (x, z) => this.badGround.at(x, z, w.now) || (this.snags.current(w.now)?.exposed(x, z) ?? false);
     this.comms = new Comms(w);
     listenForWounds(w, this.comms);
     listenToEachOther(w, this);
@@ -721,6 +723,7 @@ export class Outpost {
     this.vaults.reset();
     this.company.reset();
     this.badGround.reset();
+    this.snags.reset();
     this.platoon.reset();
     this.elite.reset();
     this.spotter.reset();
@@ -1388,7 +1391,7 @@ export class Outpost {
     s.pendingMove = false;
     s.pendingSpot = null;
     // Out of his sight if there is a way; if the search for one runs out first, any way at all beats standing where he is.
-    if (this.walkTo(s, s.dest, this.intel) || (!this.overtimeActive && this.walkTo(s, s.dest, null))) {
+    if (this.walkTo(s, s.dest, this.intel) || (!this.overtimeActive && this.walkTo(s, s.dest, this.roundSnags()))) {
       if (delayed) {
         if (s.spot && s.spot !== pending && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
         if (s.spot !== pending) s.burstsAtSpot = s.fireSide = 0;
@@ -1410,7 +1413,7 @@ export class Outpost {
     }
   }
 
-  private walkTo(s: Soldier, to: THREE.Vector3, avoid: Intel | null): boolean {
+  private walkTo(s: Soldier, to: THREE.Vector3, avoid: Exposure | null): boolean {
     if (!this.routes.find(s.e.position, to, s.route, avoid, undefined, s.e.combatBounds)) return false;
     if (this.overtimeActive && s.fighting && !s.squad.breachEntryOpen) {
       const pRoom = this.platoon.graph.roomAt(this.w.player.position);
@@ -1498,13 +1501,27 @@ export class Outpost {
   /** Stuck on something. Same destination, fresh route from where he actually is. `stalls` carries on counting. */
   reroute(s: Soldier): void {
     this.unstick(s.e);
-    this.walkTo(s, s.dest, null);
+    this.walkTo(s, s.dest, this.roundSnags());
+  }
+
+  private roundSnags(): Snags | null {
+    return this.snags?.current(this.w.now) ?? null;
+  }
+
+  /** He gives up on this way: twice he has walked at something the floor plan says is not there. Nobody else tries it for a while. */
+  snagged(s: Soldier): void {
+    const { e, route: r } = s;
+    if (r.done || this.guest()) return;
+    const dx = r.x[r.next]! - e.position.x, dz = r.z[r.next]! - e.position.z;
+    const d = Math.hypot(dx, dz);
+    // Far enough ahead that he is not standing in it himself: from inside it any way on would be as bad as this one.
+    if (d > 0.6) this.snags.note(e.position.x + (dx / d) * 1.25, e.position.z + (dz / d) * 1.25, this.w.now);
   }
 
   routeTo(s: Soldier, to: THREE.Vector3): boolean {
     s.dest.copy(to);
     s.stalls = 0;
-    return this.walkTo(s, to, null);
+    return this.walkTo(s, to, this.roundSnags());
   }
 
   private readonly singleEye: THREE.Vector3[] = [];

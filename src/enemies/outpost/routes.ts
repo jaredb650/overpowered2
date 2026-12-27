@@ -100,6 +100,48 @@ export class Route {
   }
 }
 
+/** Metres round a place somebody could not get through, how long it is kept, and how many. */
+const SNAG = 1;
+const SNAG_FOR = 70;
+const SNAGS = 10;
+
+/**
+ * Places a man has walked against and not got past, whatever the floor plan says: a board a few centimetres thick between two cells, a
+ * wreck, something thrown down in a passage. Routes go round them for a while, if there is a way round. Without it he walks at the
+ * same wall until the wave is over, and the wave is never over.
+ */
+export class Snags implements Exposure {
+  private readonly at: { x: number; z: number; until: number }[] = [];
+  private now = 0;
+
+  reset(): void {
+    this.at.length = 0;
+  }
+
+  note(x: number, z: number, now: number): void {
+    this.now = now;
+    const old = this.at.find(p => Math.hypot(p.x - x, p.z - z) < SNAG * 0.6);
+    if (old) {
+      old.until = now + SNAG_FOR;
+      return;
+    }
+    if (this.at.length >= SNAGS) this.at.shift();
+    this.at.push({ x, z, until: now + SNAG_FOR });
+  }
+
+  /** Itself while there is anything to go round, else null: what a route is asked with. */
+  current(now: number): Snags | null {
+    this.now = now;
+    while (this.at.length > 0 && this.at[0]!.until <= now) this.at.shift();
+    return this.at.length > 0 ? this : null;
+  }
+
+  exposed(x: number, z: number): boolean {
+    for (const p of this.at) if (p.until > this.now && Math.hypot(p.x - x, p.z - z) < SNAG) return true;
+    return false;
+  }
+}
+
 export class RouteFinder {
   private nav: NavGrid | null = null;
   private start = new Int32Array(1);

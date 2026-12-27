@@ -112,7 +112,10 @@ function walkRoute(e: Enemy, s: Soldier, w: AiWorld): boolean {
     s.progressFrom.copy(e.position);
     s.progressAt = w.now + STALL_SECONDS;
     if (moved < STALL_METRES && e.attack === null && e.stagger <= 0) {
-      if (++s.stalls >= MAX_STALLS) return true;
+      if (++s.stalls >= MAX_STALLS) {
+        w.enemies.outpost!.snagged(s);
+        return true;
+      }
       w.enemies.outpost!.reroute(s);
     } else s.stalls = 0;
   }
