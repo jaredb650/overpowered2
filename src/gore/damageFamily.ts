@@ -1,4 +1,5 @@
 import type { DamageInfo } from '../core/contracts';
+import { woundSource } from './calibre';
 
 /** Kept separate from damage, break and armour rules. These are visual responses. */
 export const Family = {
@@ -13,7 +14,7 @@ const heavy = new Set([
 ]);
 
 /** The same source can send pellets and a slug, or a direct hit and a blast. */
-export function damageFamily(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 'vaporize' | 'armour'>): DamageFamily {
+export function damageFamily(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 'vaporize' | 'armour' | 'shieldMode'>): DamageFamily {
   if (d.type === 'true' || d.load === 'rubber' || d.load === 'flash') return Family.none;
   if (d.type === 'shock' || d.vaporize || d.source === 'lance' || d.source === 'viper_lance') return Family.energy;
   switch (d.type) {
@@ -28,6 +29,6 @@ export function damageFamily(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 'v
     case 'bullet':
       if (d.source === 'ally_shotgun' || d.source === 'frame_shotgun' || d.source === 'shotgun'
         || d.source === 'deuce' || d.source === 'thresher' || d.source === 'quiver_flechette') return Family.spread;
-      return heavy.has(d.source) || d.armour === 'heavy' ? Family.heavy : Family.rapid;
+      return heavy.has(woundSource(d)) || d.armour === 'heavy' ? Family.heavy : Family.rapid;
   }
 }

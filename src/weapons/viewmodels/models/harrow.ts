@@ -30,38 +30,21 @@ import { holdoverReticle } from './reticle';
 import { TORCH, weaponLight } from './light';
 import { LASER_GLOW, RIFLE_LAM_RANGE, lamSocket, weaponLam } from './laser';
 import { bakeModAo } from './modAo';
+import { conversionMagazines, magRounds9, magRounds556, magwell9, receiver556, receiver9, showClearRounds, ventedForend } from './harrowKits';
+import {
+  BORE, TUBE_Y, REC_DECK_Y, SIGHT_Y, REAR_SIGHT_Z, EYE_TO_REAR, REC_FRONT, REC_REAR, PORT_FRONT, PORT_REAR, FRONT_SIGHT_STD, FRONT_SIGHT_SHORT, FRONT_SIGHT_LONG, TIP_AT, TIP_SHORT, TIP_LONG, SHORT_SHIFT, LONG_SHIFT, MAG_Z, CHARGE_REST_Z, CHARGE_TRAVEL, BOLT_TRAVEL, SHORT_CHARGE_SHIFT, LONG_CHARGE_SHIFT, NITRIDE, COMP_NITRIDE, BARREL_STEEL, TUBE_STEEL, WELD, STEEL_BRIGHT, CHROME_BOLT, WALNUT, WALNUT_DARK, SAGE, SAGE_GRIP, SAGE_DARK, SD_POLY, SD_GRIP, SD_DARK, weldBead,
+  POLY_SHELL, STEEL_SHELL, type Shell,
+} from './harrowParts';
 
 // Key axes and attachment datums.
-const BORE = 0.046;
 const GRIP_CONTACT: V3 = [0.017, -0.054, 0.068];
 const grip = new THREE.Vector3(...GRIP_CONTACT);
 const rotatedGrip = new THREE.Vector3();
 const reloadRotation = new THREE.Euler();
 const RELOAD_ROLL = THREE.MathUtils.degToRad(16);
-const TUBE_Y = 0.0725;
-const REC_DECK_Y = 0.0755;
-const SIGHT_Y = 0.1245;
-const REAR_SIGHT_Z = 0.088;
-const EYE_TO_REAR = 0.105;
-
-const REC_FRONT = -0.145;
-const REC_REAR = 0.130;
-const PORT_FRONT = -0.098;
-const PORT_REAR = -0.018;
-
-const FRONT_SIGHT_STD = -0.436;
-const FRONT_SIGHT_SHORT = -0.398;
-const FRONT_SIGHT_LONG = -0.576;
-
 const RELIEF_STD = REAR_SIGHT_Z - FRONT_SIGHT_STD + EYE_TO_REAR;
 const RELIEF_SHORT = REAR_SIGHT_Z - FRONT_SIGHT_SHORT + EYE_TO_REAR;
 const RELIEF_LONG = REAR_SIGHT_Z - FRONT_SIGHT_LONG + EYE_TO_REAR;
-
-const TIP_AT = -0.562;
-const TIP_SHORT = -0.454;
-const TIP_LONG = -0.734;
-const SHORT_SHIFT = TIP_SHORT - TIP_AT;
-const LONG_SHIFT = TIP_LONG - TIP_AT;
 
 const PRONG_LEN = 0.062;
 const BRAKE_LEN = 0.076;
@@ -111,39 +94,6 @@ const WIN_FRONT_HI: V2 = [-0.095, 0.1045];
 /** The post's outer and window faces at height `y`. */
 const postOuterZ = (y: number): number => ARCH_FRONT_LO[0] + ((y - ARCH_FRONT_LO[1]) * (ARCH_FRONT_HI[0] - ARCH_FRONT_LO[0])) / (ARCH_FRONT_HI[1] - ARCH_FRONT_LO[1]);
 const postInnerZ = (y: number): number => WIN_FRONT_LO[0] + ((y - WIN_FRONT_LO[1]) * (WIN_FRONT_HI[0] - WIN_FRONT_LO[0])) / (WIN_FRONT_HI[1] - WIN_FRONT_LO[1]);
-const MAG_Z = -0.086;
-
-const CHARGE_REST_Z = -0.290;
-const CHARGE_TRAVEL = 0.078;
-const BOLT_TRAVEL = 0.062;
-const SHORT_CHARGE_SHIFT = 0.030;
-const LONG_CHARGE_SHIFT = -0.075;
-
-// Finishes: shiny brushed Ultramag-style nitride steel (`NITRIDE`), contrasting darker brushed steel (`COMP_NITRIDE` /
-// `BARREL_STEEL`) for hardware, lower receiver and barrels, subtle TIG weld steel (`WELD`), walnut furniture, and Awl sage green
-// polymer (zero edge wear so polymer never picks up bare-metal edge chips).
-const NITRIDE: Finish = { color: 0x737b85, rough: 0.32, metal: 0.9, wear: 0.18, kind: Kind.brushed };
-const COMP_NITRIDE: Finish = { ...NITRIDE, color: 0x5d646d, rough: 0.36, wear: 0.08 };
-const BARREL_STEEL: Finish = { ...NITRIDE, color: 0x565d66, rough: 0.34, metal: 0.92, wear: 0.08, heat: 1 };
-// The forward cocking tube: the barrel's steel without the heat tag. On a roller-delayed gun no hot gas runs through it, so it
-// never glows with the barrel under sustained fire.
-const TUBE_STEEL: Finish = { ...BARREL_STEEL, heat: 0 };
-const WELD: Finish = { color: 0x8c95a0, rough: 0.44, metal: 0.88, wear: 0.04, kind: Kind.brushed };
-const STEEL_BRIGHT: Finish = { color: 0xa4acb6, rough: 0.25, metal: 0.96, wear: 0.04, kind: Kind.brushed };
-// Satin-bright, not mirror: at rough 0.11 it only reflected the dark surroundings and looked black in the port.
-const CHROME_BOLT: Finish = { color: 0xe2e6ec, rough: 0.2, metal: 1, wear: 0.04, kind: Kind.brushed };
-
-// The shared walnut colours, with wear cut from 0.15 so the wood never shows bright white chips.
-const WALNUT: Finish = { ...F.walnut, wear: 0.04 };
-const WALNUT_DARK: Finish = { ...F.walnutDark, wear: 0.04 };
-
-const SAGE: Finish = { color: 0x5a604e, rough: 0.66, metal: 0.03, wear: 0 };
-const SAGE_GRIP: Finish = { color: 0x5a604e, rough: 0.82, metal: 0.02, wear: 0, kind: Kind.stipple };
-const SAGE_DARK: Finish = { color: 0x454a3c, rough: 0.72, metal: 0.04, wear: 0 };
-// The SD barrel's black polymer shroud.
-const SD_POLY: Finish = { color: 0x1f2124, rough: 0.6, metal: 0.04, wear: 0 };
-const SD_GRIP: Finish = { ...SD_POLY, rough: 0.82, metal: 0.02, kind: Kind.stipple };
-const SD_DARK: Finish = { color: 0x0e0f11, rough: 0.74, metal: 0.04, wear: 0 };
 const FINISHES = {
   Walnut: { base: WALNUT, dark: WALNUT_DARK, grip: WALNUT },
   Green: { base: SAGE, dark: SAGE_DARK, grip: SAGE_GRIP },
@@ -158,6 +108,15 @@ function finishVariants(m: Mesher, panel: typeof PANELS[number], draw: (finish: 
     m.part(panel + name, [0, 0, 0], () => draw(finish));
   }
 }
+
+/** A part of the receiver's top, drawn in steel and, for the 5.56 receiver, in black polymer: `<name>Steel` and `<name>Poly` in `name`. */
+function shells(m: Mesher, name: string, draw: (f: Shell) => void): void {
+  m.part(name, [0, 0, 0], () => {
+    m.part(`${name}Steel`, [0, 0, 0], () => draw(STEEL_SHELL));
+    m.part(`${name}Poly`, [0, 0, 0], () => draw(POLY_SHELL));
+  });
+}
+const SHELLED = ['handleFeet', 'handleArch', 'handleRail', 'rearSight', 'flatTop', 'isight'] as const;
 
 function furnitureLook(finish: 'Green' | 'Black') {
   return {
@@ -174,12 +133,6 @@ const POLY_ADAPTER: Finish = { color: 0x41464d, rough: 0.46, metal: 0.72, wear: 
 // COMP_NITRIDE (owner's call, 2026-12-03: steel like the rest of the gun, not black), a blue-tinted objective, a dark red window.
 const IS_LENS_BLUE: Finish = { color: 0x1f4a78, rough: 0.1, metal: 0.55, wear: 0 };
 const IS_LENS_RED: Finish = { color: 0x40100a, rough: 0.12, metal: 0.35, wear: 0 };
-
-/** Stitched TIG/MIG weld bead along a 3D path, giving the stamped receiver its industrial Spine v2 seams. */
-function weldBead(m: Mesher, pts: readonly V3[], r = 0.00145, pulses = 12): void {
-  m.use(WELD);
-  m.tube(pts, t => r * (0.80 + 0.25 * Math.sin(t * pulses * Math.PI * 2)), { seg: 5, samples: pulses * 2 });
-}
 
 /**
  * Hooded circular ring front sight on a stout, tapered front sight block, centered on (0, SIGHT_Y, z). The pedestal, hood, post
@@ -558,12 +511,12 @@ function receiver(m: Mesher): void {
 function carryHandle(m: Mesher): void {
   // Beveled lower mounting feet hugging the upper receiver deck & 45-deg bevels cleanly (`spine-v2-handle-closeup.png`).
   // Their own part (`handleFeet`): the Flat Top (`harrowFlatTop`) takes them off with the rest of the handle.
-  m.part('handleFeet', [0, 0, 0], () => {
+  shells(m, 'handleFeet', f => {
     const footProf = poly([
       [-0.0168, REC_DECK_Y - 0.0032], [0.0168, REC_DECK_Y - 0.0032],
       [0.0138, REC_DECK_Y + 0.0042], [-0.0138, REC_DECK_Y + 0.0042],
     ], 0.0008);
-    m.use(NITRIDE);
+    m.use(f.body);
     m.at([0, 0, -0.014], null, () => m.front(footProf, 0.242, { bevel: 0.0010 }));
 
     // Prominent rivet line along both carry-handle mounting feet (4 domed socket rivets per side, `spine-v2-handle-closeup.png`).
@@ -580,7 +533,7 @@ function carryHandle(m: Mesher): void {
 
   // Slimmed, sleek one-window carry handle arch: angled front strut, top bridge (`y = 0.1145`), angled rear strut.
   // Its own part (`handleArch`): the integrated sight (`harrowIsight`) brings the same arch with a hole through its front post.
-  m.part('handleArch', [0, 0, 0], () => {
+  shells(m, 'handleArch', f => {
     const arch = poly([
       ARCH_FRONT_LO, [ARCH_FRONT_HI[0], ARCH_FRONT_HI[1], 0.004], [0.064, 0.1145, 0.003],
       [0.064, 0.094], [0.058, REC_DECK_Y + 0.002],
@@ -588,16 +541,16 @@ function carryHandle(m: Mesher): void {
     const windowHole = poly([
       [WIN_FRONT_LO[0], WIN_FRONT_LO[1], 0.003], [WIN_FRONT_HI[0], WIN_FRONT_HI[1], 0.003], [0.042, 0.1045, 0.003], [0.049, 0.0835, 0.003],
     ], 0.002);
-    m.use(NITRIDE);
+    m.use(f.body);
     m.side(arch, 0.023, { bevel: 0.0013, holes: [windowHole] });
   });
 
   // Milled U-channel optic trench along the carry-handle top: twin stepped raised rail lips framing the dark channel floor (`y = 0.1132`).
   // Its own part (`handleRail`): the integrated sight (`harrowIsight`) is the handle's top instead.
-  m.part('handleRail', [0, 0, 0], () => {
-    m.use(COMP_NITRIDE);
+  shells(m, 'handleRail', f => {
+    m.use(f.dark);
     m.at([0, 0.1130, -0.024], null, () => m.box(0.0168, 0.0022, 0.168, 0.0004));
-    m.use(NITRIDE);
+    m.use(f.body);
     m.mirror(() => {
       m.at([0.0102, 0.1154, -0.024], null, () => m.front(poly([
         [-0.0018, -0.0022], [0.0018, -0.0022], [0.0016, 0.0020], [-0.0018, 0.0020],
@@ -613,7 +566,7 @@ function carryHandle(m: Mesher): void {
 
   // The whole rear sight is its own part (`rearSight`): the tower, its drums, the ears and the peep. The integrated sight's housing
   // stands where it stands.
-  m.part('rearSight', [0, 0, 0], () => {
+  shells(m, 'rearSight', f => {
     // Sculpted trapezoidal rear sight tower (`z = +0.056..+0.108`), solid-backed with clean side & rear window for the
     // horizontal double-knurled elevation drum (`spine-v2-rear.png` & `spine-v2-handle-closeup.png`) — ZERO open hollow pole in ADS!
     const y0 = REC_DECK_Y + 0.002;
@@ -635,7 +588,7 @@ function carryHandle(m: Mesher): void {
     sBase.face([baseLo[3]!, baseLo[0]!, baseHi[0]!, baseHi[3]!], [-1, 0, 0]);
     sBase.face([baseLo[0]!, baseLo[3]!, baseLo[2]!, baseLo[1]!], [0, -1, 0]);
     sBase.face([baseHi[0]!, baseHi[1]!, baseHi[2]!, baseHi[3]!], [0, 1, 0]);
-    sBase.build(m, NITRIDE, 0.0010);
+    sBase.build(m, f.body, 0.0010);
 
     // Front & rear tapered pillars flanking the elevation drum window (`yWin0..yDeck`), leaving a crisp horizontal window
     // on both sides AND a narrow centered horizontal drum-sighting slot on the back face!
@@ -649,7 +602,7 @@ function carryHandle(m: Mesher): void {
       s.face([pLo[3]!, pLo[0]!, pHi[0]!, pHi[3]!], [-1, 0, 0]);
       s.face([pLo[0]!, pLo[3]!, pLo[2]!, pLo[1]!], [0, -1, 0]);
       s.face([pHi[0]!, pHi[1]!, pHi[2]!, pHi[3]!], [0, 1, 0]);
-      s.build(m, NITRIDE, 0.0009);
+      s.build(m, f.body, 0.0009);
     };
     // Front pillar (joins smoothly to carry handle rear arch).
     buildPillar(0.060, 0.072, 0.062, 0.073);
@@ -664,19 +617,19 @@ function carryHandle(m: Mesher): void {
       s.face([cLo[3]!, cLo[0]!, cHi[0]!, cHi[3]!], [-1, 0, 0]);
       s.face([cLo[0]!, cLo[3]!, cLo[2]!, cLo[1]!], [0, -1, 0]);
       s.face([cHi[0]!, cHi[1]!, cHi[2]!, cHi[3]!], [0, 1, 0]);
-      s.build(m, NITRIDE, 0.0007);
+      s.build(m, f.body, 0.0007);
     });
 
     // Solid upper bridge deck separating the elevation drum window from the rear peep sight (`yWin1..yDeck`).
-    m.use(COMP_NITRIDE);
+    m.use(f.dark);
     m.at([0, (yWin1 + yDeck) * 0.5, 0.083], null, () => m.box(0.0226, yDeck - yWin1 + 0.001, 0.032, 0.0008));
 
     // Double-tier horizontal knurled elevation wheel tucked inside the cutout window (`spine-v2-handle-closeup.png`).
     m.at([0, (yWin0 + yWin1) * 0.5 + 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
-      knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
+      knurl(m, 0.0108, 0.0046, f.dark, 22, 0.0005);
     });
     m.at([0, (yWin0 + yWin1) * 0.5 - 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
-      knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
+      knurl(m, 0.0108, 0.0046, f.dark, 22, 0.0005);
     });
     m.use(STEEL_BRIGHT);
     m.at([0, (yWin0 + yWin1) * 0.5, 0.083], [Math.PI / 2, 0, 0], () => m.cyl(0.0102, 0.0014, 18, 0.0003));
@@ -685,7 +638,7 @@ function carryHandle(m: Mesher): void {
     const earSide = poly([
       [0.066, yDeck - 0.001], [0.070, 0.1312, 0.0024], [0.095, 0.1312, 0.0024], [0.099, yDeck - 0.001],
     ], 0.0012);
-    m.use(NITRIDE);
+    m.use(f.body);
     m.mirror(() => {
       m.at([0.0096, 0, 0], null, () => m.side(earSide, 0.0042, { bevel: 0.0008 }));
     });
@@ -693,14 +646,14 @@ function carryHandle(m: Mesher): void {
     // Slotted pivot cross-screw on the left ear (`spine-v2-handle-closeup.png`) & prominent knurled windage drum on the right ear (`spine-v2-rear.png`).
     screwX(m, -0.0120, 0.1235, REAR_SIGHT_Z - 0.003, -1, 0.0035, STEEL_BRIGHT);
     m.at([0.0152, 0.1235, REAR_SIGHT_Z - 0.003], [0, Math.PI / 2, 0], () => {
-      knurl(m, 0.0064, 0.0062, COMP_NITRIDE, 20, 0.0005);
+      knurl(m, 0.0064, 0.0062, f.dark, 20, 0.0005);
     });
     m.use(STEEL_BRIGHT);
     m.at([0.0185, 0.1235, REAR_SIGHT_Z - 0.003], [0, Math.PI / 2, 0], () => m.cyl(0.0030, 0.0010, 12, 0.0003));
 
     // Circular rear peep aperture centered strictly on [0, SIGHT_Y = 0.1245, REAR_SIGHT_Z = 0.088].
     m.at([0, SIGHT_Y, REAR_SIGHT_Z], null, () => {
-      m.use(COMP_NITRIDE);
+      m.use(f.dark);
       m.pipe(0.0069, 0.0050, 0.0038, 24);
       m.at([0, -0.0078, 0], null, () => m.box(0.0076, 0.0055, 0.0048, 0.0005));
     });
@@ -911,8 +864,8 @@ function polymerStock(m: Mesher): void {
 function flatTop(m: Mesher): void {
   const len = FLAT_REAR - FLAT_FRONT;
   const mid = (FLAT_REAR + FLAT_FRONT) / 2;
-  m.part('flatTop', [0, 0, 0], () => {
-    m.use(NITRIDE);
+  shells(m, 'flatTop', f => {
+    m.use(f.body);
     m.at([0, 0, mid], null, () => m.front(poly([
       [-0.0170, REC_DECK_Y - 0.0034], [0.0170, REC_DECK_Y - 0.0034], [0.0128, FLAT_RAIL_Y + 0.0006, 0.0012], [-0.0128, FLAT_RAIL_Y + 0.0006, 0.0012],
     ], 0.0008), len, { bevel: 0.0012 }));
@@ -968,11 +921,11 @@ function flatTop(m: Mesher): void {
  * The reticle (`reticle.ts`) and the eyepiece's dark rim are added after the Model is made (`isightLens`). Aimed, the gun behind
  * the eyepiece's circle is masked (VmUniforms.uScope).
  */
-function integratedSight(m: Mesher): void {
+function integratedSight(m: Mesher, f: Shell): void {
   // The handle: the plain arch, its front post cut between `cutLo` and `cutHi` around the line of sight.
   const cutLo = IS_Y - 0.0105;
   const cutHi = IS_Y + 0.0065;
-  m.use(NITRIDE);
+  m.use(f.body);
   m.side(poly([
     ARCH_FRONT_LO, [0.058, REC_DECK_Y + 0.002], [0.064, 0.094], [0.064, 0.1145, 0.003], [ARCH_FRONT_HI[0], ARCH_FRONT_HI[1], 0.004],
     [postOuterZ(cutHi), cutHi, 0], [postInnerZ(cutHi), cutHi, 0], [WIN_FRONT_HI[0], WIN_FRONT_HI[1], 0],
@@ -993,14 +946,14 @@ function integratedSight(m: Mesher): void {
   const yB = REC_DECK_Y - 0.001;
   const yT = 0.1235;
   const yC = 0.111;
-  m.use(NITRIDE);
+  m.use(f.body);
   m.side(poly([[zF, yB, 0.002], [zF, yC, 0.003], [zF + 0.0125, yT, 0.004], [zB, yT, 0.004], [zB, yB, 0.002]], 0.002), 0.042, { bevel: 0.0032, smooth: 40 });
   // The cradle behind it in the darker steel, the scope tube lying in it.
-  m.use(COMP_NITRIDE);
+  m.use(f.dark);
   m.side(poly([[zB - 0.004, yB, 0], [zB - 0.004, IS_Y + 0.0035, 0], [0.1065, IS_Y + 0.0035, 0.003], [0.1065, yB, 0.002]], 0.002), 0.040, { bevel: 0.0026, smooth: 40 });
   // A raised moulded panel and screws on each flank, a small vent hole on top.
   m.mirror(() => {
-    m.use(COMP_NITRIDE);
+    m.use(f.dark);
     m.at([0.0212, 0.1005, (zF + zB) / 2 + 0.002], null, () => m.box(0.0016, 0.0150, 0.036, 0.0006, 0.002));
     screwX(m, 0.0209, 0.0835, zF + 0.010, 1, 0.0021, F.steelDark);
     screwX(m, 0.0209, 0.0835, zB - 0.012, 1, 0.0021, F.steelDark);
@@ -1017,7 +970,7 @@ function integratedSight(m: Mesher): void {
       const z = 0.1165 - i * 0.0026;
       ribs.push([0.0188, z], [0.0188, z - 0.0016], [0.0179, z - 0.0019], [0.0179, z - 0.0023], [0.0188, z - 0.0026]);
     }
-    m.use(COMP_NITRIDE);
+    m.use(f.dark);
     m.lathe([[bore, 0.1165], ...ribs, [0.0174, 0.1035], [0.0174, zB - 0.006], [bore, zB - 0.006], [bore, 0.1165]], 40);
     // Two raised flats along its top.
     for (const s of [-1, 1]) {
@@ -1202,40 +1155,43 @@ function barrels(m: Mesher): void {
       [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.021, 0.0025], [0.0222, 0.055, 0.0025],
       [0.0148, 0.063, 0.0022], [-0.0148, 0.063, 0.0022], [-0.0222, 0.055, 0.0025], [-0.0222, 0.021, 0.0025],
     ], 0.0018);
-    finishVariants(m, 'stdGuard', f => {
-      m.use(f.base);
-      m.at([0, 0, -0.278], null, () => m.front(galilProf, 0.246, { bevel: 0.0022 }));
+    m.part('stdFurniture', [0, 0, 0], () => {
+      finishVariants(m, 'stdGuard', f => {
+        m.use(f.base);
+        m.at([0, 0, -0.278], null, () => m.front(galilProf, 0.246, { bevel: 0.0022 }));
 
-      // Subtle longitudinal finger relief groove carved into both flat walnut slab flanks.
-      m.use(f.dark);
-      m.mirror(() => {
-        m.at([0.0218, 0.034, -0.278], null, () => m.box(0.0014, 0.008, 0.210, 0.0005));
+        // Subtle longitudinal finger relief groove carved into both flat walnut slab flanks.
+        m.use(f.dark);
+        m.mirror(() => {
+          m.at([0.0218, 0.034, -0.278], null, () => m.box(0.0014, 0.008, 0.210, 0.0005));
+        });
       });
-    });
 
-    // Three crisp dark elongated cooling vent slots along the upper side of the walnut handguard (`spine-v2-hero.png`).
-    m.use(F.black);
-    m.mirror(() => {
-      for (const z of [-0.245, -0.295, -0.345]) {
-        m.at([0.0214, 0.049, z], null, () => m.box(0.0028, 0.0070, 0.034, 0.0012));
-      }
-      // Flush steel accessory rail pad at z = -0.335 for clean weapon light / laser clamping.
-      m.use(COMP_NITRIDE);
-      m.at([0.0224, 0.038, -0.335], null, () => m.box(0.0024, 0.011, 0.038, 0.0005));
+      // Three crisp dark elongated cooling vent slots along the upper side of the walnut handguard (`spine-v2-hero.png`).
       m.use(F.black);
+      m.mirror(() => {
+        for (const z of [-0.245, -0.295, -0.345]) {
+          m.at([0.0214, 0.049, z], null, () => m.box(0.0028, 0.0070, 0.034, 0.0012));
+        }
+        // Flush steel accessory rail pad at z = -0.335 for clean weapon light / laser clamping.
+        m.use(COMP_NITRIDE);
+        m.at([0.0224, 0.038, -0.335], null, () => m.box(0.0024, 0.011, 0.038, 0.0005));
+        m.use(F.black);
+      });
+
+      // Heavy steel rear handguard ferrule collar and front retainer band (`spine-v2-hero.png`).
+      m.use(NITRIDE);
+      m.at([0, 0.038, -0.152], null, () => m.front(poly([
+        [-0.0232, -0.027], [0.0232, -0.027], [0.0232, 0.025], [0.0152, 0.037], [-0.0152, 0.037], [-0.0232, 0.025],
+      ], 0.002), 0.014, { bevel: 0.0014 }));
+      m.at([0, 0.038, -0.402], null, () => m.front(poly([
+        [-0.0226, -0.027], [0.0226, -0.027], [0.0226, 0.025], [0.0146, 0.035], [-0.0146, 0.035], [-0.0226, 0.025],
+      ], 0.002), 0.014, { bevel: 0.0014 }));
+      cockingTube(m, FRONT_SIGHT_STD, CHARGE_REST_Z + CHARGE_TRAVEL);
     });
 
-    // Heavy steel rear handguard ferrule collar and front retainer band (`spine-v2-hero.png`).
-    m.use(NITRIDE);
-    m.at([0, 0.038, -0.152], null, () => m.front(poly([
-      [-0.0232, -0.027], [0.0232, -0.027], [0.0232, 0.025], [0.0152, 0.037], [-0.0152, 0.037], [-0.0232, 0.025],
-    ], 0.002), 0.014, { bevel: 0.0014 }));
-    m.at([0, 0.038, -0.402], null, () => m.front(poly([
-      [-0.0226, -0.027], [0.0226, -0.027], [0.0226, 0.025], [0.0146, 0.035], [-0.0146, 0.035], [-0.0226, 0.025],
-    ], 0.002), 0.014, { bevel: 0.0014 }));
-
-    // Forward G3 cocking tube + hooded ring front sight + stepped turned heavy barrel.
-    cockingTube(m, FRONT_SIGHT_STD, CHARGE_REST_Z + CHARGE_TRAVEL);
+    // The vented forend in place of all that, then the front sight's collar and the stepped, turned heavy barrel.
+    ventedForend(m, 'Std');
     frontSightAssembly(m, FRONT_SIGHT_STD, 'Std');
 
     // Turned multi-step barrel profile from front sight block (-0.436) to muzzle thread shoulder (TIP_AT = -0.562).
@@ -1256,24 +1212,27 @@ function barrels(m: Mesher): void {
 
     // 2a. Sculpted MP5 Navy wide handguard + chunky stepped short battle-rifle barrel (`shortNavy`).
     m.part('shortNavy', [0, 0, 0], () => {
-      finishVariants(m, 'shortGuard', f => {
-        mp5NavyHandguard(m, f);
-      });
+      m.part('shortFurniture', [0, 0, 0], () => {
+        finishVariants(m, 'shortGuard', f => {
+          mp5NavyHandguard(m, f);
+        });
 
-      // Heavy steel trunnion collar & front retainer band around the chunky short barrel.
-      m.use(NITRIDE);
-      m.at([0, 0.038, -0.152], null, () => m.front(poly([
-        [-0.0245, -0.026], [0.0245, -0.026], [0.0245, 0.024], [0.0152, 0.037], [-0.0152, 0.037], [-0.0245, 0.024],
-      ], 0.0025), 0.014, { bevel: 0.0015 }));
-      m.use(COMP_NITRIDE);
-      m.at([0, 0.038, -0.372], null, () => m.front(poly([
-        [-0.0215, -0.022], [0.0215, -0.022], [0.0215, 0.020], [0.0142, 0.034], [-0.0142, 0.034], [-0.0215, 0.020],
-      ], 0.0022), 0.013, { bevel: 0.0014 }));
+        // Heavy steel trunnion collar & front retainer band around the chunky short barrel.
+        m.use(NITRIDE);
+        m.at([0, 0.038, -0.152], null, () => m.front(poly([
+          [-0.0245, -0.026], [0.0245, -0.026], [0.0245, 0.024], [0.0152, 0.037], [-0.0152, 0.037], [-0.0245, 0.024],
+        ], 0.0025), 0.014, { bevel: 0.0015 }));
+        m.use(COMP_NITRIDE);
+        m.at([0, 0.038, -0.372], null, () => m.front(poly([
+          [-0.0215, -0.022], [0.0215, -0.022], [0.0215, 0.020], [0.0142, 0.034], [-0.0142, 0.034], [-0.0215, 0.020],
+        ], 0.0022), 0.013, { bevel: 0.0014 }));
+        cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
+      });
+      ventedForend(m, 'Short');
       // Inner chunky barrel journal visible between handguard front and gas block.
       m.use(BARREL_STEEL);
       m.at([0, BORE, -0.382], null, () => m.cyl(0.0130, 0.028, 20));
 
-      cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
       frontSightAssembly(m, FRONT_SIGHT_SHORT, 'Short');
 
       // Chunky heavy stepped short barrel stub from gas block (-0.398) to muzzle shoulder (TIP_SHORT = -0.454).
@@ -1330,62 +1289,65 @@ function barrels(m: Mesher): void {
   //    Matches `spine-v2-blueprint.png` long barrel.
   m.part('barrelLong', [0, 0, 0], () => {
     const longNotchZ = CHARGE_REST_Z + LONG_CHARGE_SHIFT + CHARGE_TRAVEL;
-    m.use(F.black);
-    m.at([0, BORE + 0.004, -0.350], null, () => m.cyl(0.0155, 0.390, 16));
+    m.part('longFurniture', [0, 0, 0], () => {
+      m.use(F.black);
+      m.at([0, BORE + 0.004, -0.350], null, () => m.cyl(0.0155, 0.390, 16));
 
-    // Upper slotted shroud (4 elongated horizontal vents + 4 angled front cooling gills per side).
-    const upperSide = poly([
-      [-0.154, 0.041], [-0.542, 0.041], [-0.542, 0.064], [-0.154, 0.064],
-    ], 0.0015);
-    const upperHoles: V2[][] = [
-      slot(-0.220, 0.054, -0.264, 0.054, 0.0038, 3),
-      slot(-0.280, 0.054, -0.324, 0.054, 0.0038, 3),
-      slot(-0.340, 0.054, -0.384, 0.054, 0.0038, 3),
-      slot(-0.400, 0.054, -0.436, 0.054, 0.0038, 3),
-      slot(-0.456, 0.046, -0.464, 0.059, 0.0032, 3),
-      slot(-0.474, 0.046, -0.482, 0.059, 0.0032, 3),
-      slot(-0.492, 0.046, -0.500, 0.059, 0.0032, 3),
-      slot(-0.510, 0.046, -0.518, 0.059, 0.0032, 3),
-    ];
-    finishVariants(m, 'longGuard', f => {
-      m.use(f.base);
-      m.mirror(() => {
-        m.at([0.0195, 0, 0], null, () => m.side(upperSide, 0.0055, { bevel: 0.001, holes: upperHoles }));
+      // Upper slotted shroud (4 elongated horizontal vents + 4 angled front cooling gills per side).
+      const upperSide = poly([
+        [-0.154, 0.041], [-0.542, 0.041], [-0.542, 0.064], [-0.154, 0.064],
+      ], 0.0015);
+      const upperHoles: V2[][] = [
+        slot(-0.220, 0.054, -0.264, 0.054, 0.0038, 3),
+        slot(-0.280, 0.054, -0.324, 0.054, 0.0038, 3),
+        slot(-0.340, 0.054, -0.384, 0.054, 0.0038, 3),
+        slot(-0.400, 0.054, -0.436, 0.054, 0.0038, 3),
+        slot(-0.456, 0.046, -0.464, 0.059, 0.0032, 3),
+        slot(-0.474, 0.046, -0.482, 0.059, 0.0032, 3),
+        slot(-0.492, 0.046, -0.500, 0.059, 0.0032, 3),
+        slot(-0.510, 0.046, -0.518, 0.059, 0.0032, 3),
+      ];
+      finishVariants(m, 'longGuard', f => {
+        m.use(f.base);
+        m.mirror(() => {
+          m.at([0.0195, 0, 0], null, () => m.side(upperSide, 0.0055, { bevel: 0.001, holes: upperHoles }));
+        });
+        m.at([0, 0.0625, -0.348], null, () => m.box(0.036, 0.006, 0.388, 0.0014));
+
+        // Lower ribbed forearm.
+        const lowerProf = poly([
+          [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.022, 0.0025], [0.0222, 0.042],
+          [-0.0222, 0.042], [-0.0222, 0.022, 0.0025],
+        ], 0.0016);
+        m.use(f.dark);
+        m.at([0, 0, -0.348], null, () => m.front(lowerProf, 0.388, { bevel: 0.002 }));
+
+        for (let i = 0; i < 16; i++) {
+          const z = -0.174 - i * 0.0228;
+          m.use(f.grip);
+          m.at([0, 0.026, z], null, () => m.box(0.0458, 0.025, 0.0115, 0.0014));
+        }
       });
-      m.at([0, 0.0625, -0.348], null, () => m.box(0.036, 0.006, 0.388, 0.0014));
 
-      // Lower ribbed forearm.
-      const lowerProf = poly([
-        [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.022, 0.0025], [0.0222, 0.042],
-        [-0.0222, 0.042], [-0.0222, 0.022, 0.0025],
-      ], 0.0016);
-      m.use(f.dark);
-      m.at([0, 0, -0.348], null, () => m.front(lowerProf, 0.388, { bevel: 0.002 }));
+      // Short forward Picatinny under-rail + flush side accessory pads.
+      m.at([0, 0.0125, 0], [0, 0, Math.PI], () => rail(m, -0.388, -0.532, 0.021, COMP_NITRIDE));
+      m.mirror(() => {
+        m.use(COMP_NITRIDE);
+        m.at([0.0226, 0.038, -0.475], null, () => m.box(0.0024, 0.011, 0.044, 0.0005));
+      });
 
-      for (let i = 0; i < 16; i++) {
-        const z = -0.174 - i * 0.0228;
-        m.use(f.grip);
-        m.at([0, 0.026, z], null, () => m.box(0.0458, 0.025, 0.0115, 0.0014));
-      }
+      // Heavy steel rear trunnion ferrule and front retainer collar.
+      m.use(NITRIDE);
+      m.at([0, 0.038, -0.152], null, () => m.front(poly([
+        [-0.0235, -0.027], [0.0235, -0.027], [0.0235, 0.025], [0.0152, 0.037], [-0.0152, 0.037], [-0.0235, 0.025],
+      ], 0.002), 0.014, { bevel: 0.0014 }));
+      m.at([0, 0.038, -0.545], null, () => m.front(poly([
+        [-0.0230, -0.027], [0.0230, -0.027], [0.0230, 0.025], [0.0148, 0.035], [-0.0148, 0.035], [-0.0230, 0.025],
+      ], 0.002), 0.015, { bevel: 0.0014 }));
+
+      cockingTube(m, FRONT_SIGHT_LONG, longNotchZ);
     });
-
-    // Short forward Picatinny under-rail + flush side accessory pads.
-    m.at([0, 0.0125, 0], [0, 0, Math.PI], () => rail(m, -0.388, -0.532, 0.021, COMP_NITRIDE));
-    m.mirror(() => {
-      m.use(COMP_NITRIDE);
-      m.at([0.0226, 0.038, -0.475], null, () => m.box(0.0024, 0.011, 0.044, 0.0005));
-    });
-
-    // Heavy steel rear trunnion ferrule and front retainer collar.
-    m.use(NITRIDE);
-    m.at([0, 0.038, -0.152], null, () => m.front(poly([
-      [-0.0235, -0.027], [0.0235, -0.027], [0.0235, 0.025], [0.0152, 0.037], [-0.0152, 0.037], [-0.0235, 0.025],
-    ], 0.002), 0.014, { bevel: 0.0014 }));
-    m.at([0, 0.038, -0.545], null, () => m.front(poly([
-      [-0.0230, -0.027], [0.0230, -0.027], [0.0230, 0.025], [0.0148, 0.035], [-0.0148, 0.035], [-0.0230, 0.025],
-    ], 0.002), 0.015, { bevel: 0.0014 }));
-
-    cockingTube(m, FRONT_SIGHT_LONG, longNotchZ);
+    ventedForend(m, 'Long');
     frontSightAssembly(m, FRONT_SIGHT_LONG, 'Long');
 
     // Turned stepped precision long barrel + 6 flutes.
@@ -1473,6 +1435,8 @@ function barrels(m: Mesher): void {
 /** Flared competition magwell funnel (`harrowMagwell`). */
 function magwellMod(m: Mesher): void {
   m.part('magwell', [0, -0.042, MAG_Z], () => {
+    magwell9(m);
+    m.part('magwellStd', [0, 0, 0], () => {
     m.use(COMP_NITRIDE);
     m.at([0, 0, 0], [-0.06, 0, 0], () => {
       m.side(poly([
@@ -1485,6 +1449,7 @@ function magwellMod(m: Mesher): void {
         hexX(m, 0.0268, 0.001, -0.028, 1, 0.0024, STEEL_BRIGHT);
       });
     });
+    });
   });
 }
 
@@ -1493,6 +1458,7 @@ function magazine(m: Mesher): void {
   m.part('mag', [0, -0.012, MAG_Z], () => {
     // 24-round straight steel box magazine (`magStd`, hidden by `harrowMag`).
     m.part('magStd', [0, 0, 0], () => {
+      m.part('magStd762', [0, 0, 0], () => {
       m.use(COMP_NITRIDE);
       m.side(poly([
         [0.036, 0.034], [0.036, -0.118], [-0.036, -0.124], [-0.036, 0.034],
@@ -1507,10 +1473,13 @@ function magazine(m: Mesher): void {
       // Flanged steel floorplate.
       m.use(NITRIDE);
       m.at([0, -0.123, 0], [-0.08, 0, 0], () => m.box(0.031, 0.007, 0.078, 0.0012));
+      });
+      conversionMagazines(m, false);
     });
 
     // 40-round extended curved steel box magazine (`magExt`, `harrowMag`): ~55% longer with a smooth gentle forward curve.
     m.part('magExt', [0, 0, 0], () => {
+      m.part('magExt762', [0, 0, 0], () => {
       const backWall = curve([[0.036, 0.034], [0.036, -0.060], [0.028, -0.140], [0.008, -0.214]], 6);
       const frontWall = curve([[-0.064, -0.222], [-0.044, -0.142], [-0.036, -0.060], [-0.036, 0.034]], 6);
       m.use(COMP_NITRIDE);
@@ -1535,21 +1504,29 @@ function magazine(m: Mesher): void {
       });
       m.use(NITRIDE);
       m.at([0, -0.220, -0.028], [-0.26, 0, 0], () => m.box(0.0315, 0.0085, 0.079, 0.0014));
+      });
+      conversionMagazines(m, true);
     });
 
     // Feed lips, visible top brass 7.62 cartridge, and animated follower inside the mag mouth.
-    m.use(F.black);
-    m.at([0, 0.034, 0], null, () => m.box(0.023, 0.004, 0.066, 0.0004));
-    m.part('magRound', [0, 0, 0], () => {
-      m.use(F.brass);
-      m.at([0, 0.032, 0.002], null, () => m.cyl(0.0048, 0.048, 12));
-      m.use(F.copper);
-      m.at([0, 0.032, -0.029], null, () => m.lathe([[0.0038, 0.001, 0], [0.0032, -0.006], [0.0012, -0.015], [0, -0.0165, 0]], 12, { chamfer: 0 }));
+    m.part('lips762', [0, 0, 0], () => {
+      m.use(F.black);
+      m.at([0, 0.034, 0], null, () => m.box(0.023, 0.004, 0.066, 0.0004));
     });
-    m.part('follower', [0, 0.025, 0], () => {
+    m.part('magRound', [0, 0, 0], () => {
+      m.part('round762', [0, 0, 0], () => {
+        m.use(F.brass);
+        m.at([0, 0.032, 0.002], null, () => m.cyl(0.0048, 0.048, 12));
+        m.use(F.copper);
+        m.at([0, 0.032, -0.029], null, () => m.lathe([[0.0038, 0.001, 0], [0.0032, -0.006], [0.0012, -0.015], [0, -0.0165, 0]], 12, { chamfer: 0 }));
+      });
+      magRounds9(m);
+      magRounds556(m);
+    });
+    m.part('follower', [0, 0.025, 0], () => m.part('follower762', [0, 0, 0], () => {
       m.use(F.polymerGrey);
       m.box(0.020, 0.004, 0.060, 0.0008);
-    });
+    }));
   });
 }
 
@@ -1593,10 +1570,10 @@ function action(m: Mesher): void {
     m.at([0.0235, 0.0515, PORT_REAR + 0.007], null, () => m.side(poly([
       [0.0075, -0.0082], [0.0075, 0.0082], [-0.0055, 0.0062], [-0.0055, -0.0062],
     ], 0.0012), 0.0065, { bevel: 0.0012 }));
-    m.mirror(() => {
+    m.part('boltPins', [0, 0, 0], () => m.mirror(() => {
       hexX(m, 0.0210, 0.014, -0.136, 1, 0.0036, CHROME_BOLT);
       hexX(m, 0.0205, 0.006, 0.112, 1, 0.0036, CHROME_BOLT);
-    });
+    }));
   });
 
   // Forward left-side charging handle on `chargeTrack` -> `charge` (slides back) -> `chargePivot` (flicks UP into notch).
@@ -1648,7 +1625,9 @@ function action(m: Mesher): void {
 function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   const m = kit.mesher();
   m.bevel = 0.0014;
-  receiver(m);
+  m.part('recvStd', [0, 0, 0], () => receiver(m));
+  receiver9(m);
+  receiver556(m);
   carryHandle(m);
   furniture(m);
   barrels(m);
@@ -1660,7 +1639,7 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   const dot = redDot(m, OPTIC_AT);
   const holo = holoSight(m, OPTIC_AT);
   const scope = acog(m, OPTIC_AT);
-  m.part('isight', [0, 0, 0], () => integratedSight(m));
+  shells(m, 'isight', f => integratedSight(m, f));
   flatTop(m);
 
   // Side-mounted weapon light (left) and laser aiming module (right), clamping cleanly onto every handguard.
@@ -1668,42 +1647,51 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   weaponLam(m, [0.0365, 0.038, -0.335], Math.PI / 2);
 
   // Multi-pass AO so mutually exclusive barrels, muzzles, stocks, mags, bolts, and optics never cast dark shadows onto each other.
+  const handle = ['handleFeetSteel', 'handleArchSteel', 'handleRailSteel', 'rearSightSteel'];
+  const frame = ['recvStd', 'gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'boltStd', 'chargeStd', 'trigger', ...handle];
+  const std = ['barrelStd', 'stdFurniture', 'stdGuardWalnut'];
+  const mag = ['magStd762'];
   bakeModAo(m.tree, [
     {
-      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stdGuardWalnut', 'stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower', 'handleFeet', 'handleArch', 'handleRail', 'rearSight'],
+      on: [...frame, ...std, ...mag, 'muzzleStd', 'follower762'],
       shade: [
-        ['', 'gripPanelWalnut'], ['stockStd', 'stockPanelWalnut'], ['barrelStd', 'stdGuardWalnut'], ['muzzleStd'], ['magStd', 'follower'], ['handleFeet'], ['handleArch'], ['handleRail'], ['rearSight'],
+        ['', 'recvStd', 'gripPanelWalnut'], ['stockStd', 'stockPanelWalnut'], std, ['muzzleStd'], [...mag, 'follower762'], ...handle.map(h => [h]),
         ['boltStd'], ['chargeStd'], ['trigger'],
-        ['brake'], ['canRegular'], ['magExt'], ['magwell'], ['stockFold'], ['stockPoly'], ['isight'],
+        ['brake'], ['canRegular'], ['magExt762'], ['magwellStd'], ['stockFold'], ['stockPoly'], ['isightSteel'],
         ['boltTuned', 'boltHardware'], ['chargeTuned'],
         ['reddot'], ['holo'], ['acog', 'acogFront'], ['light'], ['lam'],
       ],
     },
-    {
-      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleFeet', 'handleArch', 'handleRail', 'rearSight'],
-      shade: [['barrelShort', 'shortNavy', 'shortGuardWalnut'], ['barrelSd']],
-    },
-    {
-      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleFeet', 'handleArch', 'handleRail', 'rearSight'],
-      shade: [['barrelLong', 'longGuardWalnut']],
-    },
+    { on: [...frame, ...mag], shade: [['barrelShort', 'shortNavy', 'shortFurniture', 'shortGuardWalnut'], ['barrelSd'], ['barrelLong', 'longFurniture', 'longGuardWalnut']] },
     // The Flat Top, shaded with the handle off.
-    { on: ['stockStd', 'barrelStd'], shade: [['flatTop', 'flatRearSight']] },
+    { on: ['recvStd', 'stockStd', ...std], shade: [['flatTopSteel', 'flatRearSight']] },
+    // The conversions, each with its own magazines, under the handle and against the standard barrel and stock.
+    { on: [...frame.filter(p => p !== 'recvStd'), ...std], shade: [['recv9', 'magStd9'], ['recv9', 'magExt9'], ['recv556', 'magStd556'], ['recv556', 'magExt556']] },
+    { on: ['recv9', 'magStd9', ...std], shade: [['magwell9']] },
+    // The vented forends, each on its barrel.
+    { on: [...frame, ...mag, 'barrelStd'], shade: [['forendStd', 'forendStdDark']] },
+    { on: [...frame, ...mag, 'barrelShort', 'shortNavy'], shade: [['forendShort', 'forendShortDark']] },
+    { on: [...frame, ...mag, 'barrelLong'], shade: [['forendLong', 'forendLongDark']] },
   ]);
 
-  // Identical geometry across finishes. Reuse the walnut bake without overlapping the variants in the AO grid.
-  function copyPanelAo(node: typeof m.tree): void {
-    for (const panel of PANELS) {
-      const wood = node.children.find(c => c.name === panel + 'Walnut')?.layers.get('hard');
-      if (!wood) continue;
-      for (const finish of ['Green', 'Black']) {
-        const layer = node.children.find(c => c.name === panel + finish)!.layers.get('hard')!;
-        for (let i = 3; i < wood.a.length; i += 4) layer.a[i] = wood.a[i]!;
+  // Identical geometry in another finish: reuse the first one's bake rather than overlap the two in the AO grid.
+  const twins: [string, readonly string[]][] = [
+    ...PANELS.map((panel): [string, readonly string[]] => [panel + 'Walnut', [panel + 'Green', panel + 'Black']]),
+    ...SHELLED.map((part): [string, readonly string[]] => [part + 'Steel', [part + 'Poly']]),
+    ...['Std', 'Short', 'Long'].map((b): [string, readonly string[]] => [`forend${b}Dark`, [`forend${b}Green`]]),
+  ];
+  function copyAo(node: typeof m.tree): void {
+    for (const [first, others] of twins) {
+      const from = node.children.find(c => c.name === first)?.layers.get('hard');
+      if (!from) continue;
+      for (const other of others) {
+        const layer = node.children.find(c => c.name === other)!.layers.get('hard')!;
+        for (let i = 3; i < from.a.length; i += 4) layer.a[i] = from.a[i]!;
       }
     }
-    node.children.forEach(copyPanelAo);
+    node.children.forEach(copyAo);
   }
-  copyPanelAo(m.tree);
+  copyAo(m.tree);
 
   const model = new Model(m, kit.mats, {
     ao: false,
@@ -1732,6 +1720,9 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   model.socket('chargeSlapHit', [-0.069, 0.058, CHARGE_TRAVEL + 0.065], [0.16, -0.40, 1.8], 'chargeTrack');
   model.socket('chargeSlapThrough', [-0.069, -0.039, CHARGE_TRAVEL + 0.029], [0.16, 0, 1.8], 'chargeTrack');
 
+  const green = furnitureLook('Green');
+  green.also.push('forendStdGreen', 'forendShortGreen', 'forendLongGreen');
+  green.hides.push('forendStdDark', 'forendShortDark', 'forendLongDark');
   return {
     model,
     mods: {
@@ -1767,6 +1758,19 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
         rear: [0, FLAT_SIGHT_Y, REAR_SIGHT_Z],
         relief: RELIEF_STD,
       },
+      // The calibre conversions: a receiver, the magazines of both lengths and the round at the lips. The parts of a magazine sit
+      // inside `magStd` and `magExt`, which the extended magazine picks between, so the two never have to know of each other.
+      harrow9mm: {
+        part: 'recv9',
+        also: ['magStd9', 'magExt9', 'round9', 'magwell9'],
+        hides: ['recvStd', 'magStd762', 'magExt762', 'round762', 'follower762', 'lips762', 'magwellStd', 'boltPins'],
+      },
+      harrow556: {
+        part: 'recv556',
+        also: ['magStd556', 'magExt556', 'round556', ...SHELLED.map(p => p + 'Poly')],
+        hides: ['recvStd', 'magStd762', 'magExt762', 'round762', 'follower762', 'lips762', ...SHELLED.map(p => p + 'Steel')],
+      },
+      harrowForend: { part: 'forendStd', also: ['forendShort', 'forendLong'], hides: ['stdFurniture', 'shortFurniture', 'longFurniture'] },
       harrowLight: { part: 'light' },
       harrowLam: { part: 'lam', laser: 'lam', laserRange: RIFLE_LAM_RANGE },
       // The SD barrel FIRST: it takes the whole muzzle mount away (nothing fits its front), so its own muzzle wins even over a
@@ -1818,7 +1822,8 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       harrowMag: { part: 'magExt', hides: 'magStd' },
       harrowMagwell: { part: 'magwell' },
       harrowStock: { part: 'stockFold', hides: 'stockStd' },
-      harrowGreen: furnitureLook('Green'),
+      // The green furniture turns the vented forend green with it; it is black otherwise.
+      harrowGreen: green,
       harrowBlack: furnitureLook('Black'),
       harrowPoly: { part: 'stockPoly', hides: 'stockStd' },
       harrowBolt: { part: 'boltTuned', also: ['chargeTuned', 'boltHardware'], hides: ['boltStd', 'chargeStd'] },
@@ -1837,6 +1842,7 @@ function clip(a: Anim): void {
   pullTrigger(a, 0.08, 0.3);
   P.magRound!.visible = a.mag > 0;
   P.follower!.position.y -= fill(a) * 0.1;
+  const loaded = fill(a);
 
   // Under any carry-handle optic the front tritium dot goes dark so the reticle picture stays completely clean.
   const hasOptic = Boolean(a.mods?.has('reddot') || a.mods?.has('harrowHolo') || a.mods?.has('harrowAcog') || a.mods?.has('harrowIsight'));
@@ -1846,8 +1852,9 @@ function clip(a: Anim): void {
   a.glow('isightGlint', a.aim > 0.6 ? 0 : 1);
 
   // Unsuppressed short barrel (`harrowShort` without `harrowCan`; the SD barrel is suppressed and never jolts): extra concussive blast jolt straight back & up (no roll/yaw).
-  if (a.mods?.has('harrowShort') && !a.mods?.has('harrowCan') && a.sinceFire < 0.095) {
-    const k = 1 - outQuart(a.sinceFire / 0.095);
+  // The 5.56 jolts half as hard and the 9 mm not at all.
+  if (a.mods?.has('harrowShort') && !a.mods?.has('harrowCan') && !a.mods?.has('harrow9mm') && a.sinceFire < 0.095) {
+    const k = (1 - outQuart(a.sinceFire / 0.095)) * (a.mods.has('harrow556') ? 0.5 : 1);
     a.gunP.z += k * 0.022;
     a.gunP.y += k * 0.005;
     a.gunR.x += k * 0.028;
@@ -1862,6 +1869,8 @@ function clip(a: Anim): void {
   }
 
   const p = a.reload;
+  // The clear 5.56 magazine: what is left in it, and a full one once the hand is back with the new one.
+  showClearRounds(P, loaded, p > 0.4);
   if (p < 0) return;
   const fromEmpty = a.reloadFromEmpty || a.mag <= 0;
   const h = a.left;

@@ -21,12 +21,15 @@ function impactCaliber(def: WeaponDef): ShotSpec['impactCaliber'] {
   return 'rifle';
 }
 
+/** The gun whose rounds a conversion fires, to a wall. */
+const CHAMBER_GUN = { '9mm': 'smg', '556': 'gimlet' } as const;
+
 /** Fills `s`, the caller's scratch, for one round of `def` drawn from `muzzle`. `damage` is the round's, perks included. */
 export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponModifiers, muzzle: THREE.Vector3): ShotSpec {
   const explosive = m.explosiveRounds;
   s.damage = explosive ? damage * TUNING.hellfireRounds.damageMult : damage;
   s.source = def.id;
-  s.wallSource = def.bigBore ? '50cal' : undefined;
+  s.wallSource = def.bigBore ? '50cal' : def.chamber ? CHAMBER_GUN[def.chamber] : undefined;
   s.team = 'player';
   s.maxDistance = undefined;
   s.tracer = m.tracer ?? def.tracer;
@@ -56,7 +59,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.penetrateKeep = undefined;
   s.penetrateWalls = undefined;
   s.armorPiercing = m.deadeyePierce || (def.armorPiercing ?? false);
-  s.shieldMode = undefined;
+  s.shieldMode = def.chamber ? (def.chamber === '9mm' ? 'cal9mm' : 'cal556') : undefined;
   s.load = def.load;
   s.armour = def.armour;
   s.falloff = REACH_ON ? def.falloff : undefined;

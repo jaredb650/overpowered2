@@ -227,6 +227,11 @@ export interface WeaponDef {
   shell?: { readonly speed: number; readonly bossDamage?: number };
   /** Optional damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
+  /**
+   * A gun rechambered by a calibre conversion (the Harrow's, mods.ts `HARROW_9MM`, `HARROW_556`): its round wounds, breaks and
+   * sounds as that calibre's gun, not as the gun it left the factory as.
+   */
+  chamber?: '9mm' | '556';
   /** Rechambered to 12 mm or more, so its rounds break walls like a .50's (world/destructionMaterials.ts). */
   bigBore?: boolean;
   /** White phosphorus rockets fitted: every rocket is a WP cloud round while it is (`rocketWp`). */

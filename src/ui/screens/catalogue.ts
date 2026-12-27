@@ -10,13 +10,14 @@ import { standing } from './order';
 
 /** Canonical display order for known mod slots. Unknown future slots sort alphabetically after these; Always on is last. */
 const SLOT_ORDER: readonly string[] = [
-  'sight', 'handle', 'ammo', 'barrel', 'length', 'muzzle', 'mag', 'loader',
+  'sight', 'handle', 'chamber', 'ammo', 'barrel', 'length', 'muzzle', 'mag', 'loader',
   'trigger', 'choke', 'hammer', 'grip', 'stock', 'furniture', 'forend', 'motor', 'bus', 'helix', 'capacitor', 'ball',
 ];
 
 const SLOT_TITLES: Readonly<Record<string, string>> = {
   sight: 'Sight',
   handle: 'Carry handle',
+  chamber: 'Calibre',
   ammo: 'Ammo',
   barrel: 'Barrel',
   length: 'Length',
@@ -77,6 +78,7 @@ export function clashNote(mod: ModId, replaced: readonly ModId[]): string | null
   if (!other) return null;
   const shut = MODS[mod].excludes?.includes(MODS[other].slot!) ? mod : other;
   const device = shut === mod ? other : mod;
+  if (MODS[device].slot === 'forend') return `The ${MODS[shut].name} brings its own shroud, so no ${MODS[device].name.toLowerCase()} goes over it.`;
   if (MODS[device].slot === 'handle') return `The ${MODS[shut].name.toLowerCase()} is built into the carry handle the ${MODS[device].name} removes.`;
   return `The ${MODS[shut].name} is its own suppressor and leaves no muzzle to attach a ${MODS[device].name.toLowerCase()} to. `
     + 'Procurement does not fit accessories to accessories.';
@@ -545,6 +547,9 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   trommelPack: 'Feeds directly from one combined reserve pool (up to 480) with no reloading; 8% slower movement while the Trommel is held.',
   trommelMotor: 'Spins the barrels faster: 32 rounds/s (up from 25) and 0.45 s spin-up (down from 0.7 s).',
   trommelSight: 'Wire-ring anti-aircraft sight that adds ADS to the Trommel; right click raises the sight and spins the barrels.',
+  harrow9mm: 'Rebuilds the rifle in 9 mm: faster, almost no kick, 30 rounds (40 extended). Weaker, and fades past 40 m.',
+  harrow556: 'Rebuilds the rifle in 5.56: a black polymer receiver, faster and steadier, 30 rounds (40 extended). A lighter hit.',
+  harrowForend: 'Swaps the handguard for a vented polymer one, cut to whichever barrel is fitted.',
   harrowFlatTop: 'Removes the carry handle: optics sit low on the rifle, and flip-up backup sights take over without one.',
   gimletCarry: 'Adds a carry handle and front sight post; mounts optics on top for faster draw and aim.',
   gimletHeatShield: 'Perforated heat shield fitted to any barrel length; cuts recoil and muzzle climb.',
@@ -560,6 +565,8 @@ export interface GunPose {
 const SLOT_ANGLES: Readonly<Record<string, GunPose>> = {
   sight: { yaw: -0.26, pitch: 0.34 },
   handle: { yaw: -0.26, pitch: 0.34 },
+  chamber: { yaw: 0.02, pitch: 0.10 },
+  forend: { yaw: 0.16, pitch: 0.10 },
   muzzle: { yaw: 0.24, pitch: 0.08 },
   barrel: { yaw: 0.06, pitch: 0.10 },
   length: { yaw: 0.06, pitch: 0.10 },
