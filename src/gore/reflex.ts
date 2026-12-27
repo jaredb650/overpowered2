@@ -390,6 +390,8 @@ export class Reflex {
   throes: Throes | null = null;
   /** Seconds he has spent turning over since he landed. */
   private turnedFor = 0;
+  /** How far his hands are his own again after it, 0..1. */
+  private freed = 1;
   /** The same of a man still alive whom his wounds keep on the floor, for as long as he lies. */
   agony: Throes | null = null;
   /** The last round he took: which way it went, and his age in frames of the ragdoll when it did. */
@@ -1032,9 +1034,11 @@ export class Reflex {
       else this.poseSlump();
     }
     this.easeOff(dt);
-    this.setStrengths(dt);
+    // One hand on the strings: a lying man's own strengths under these would keep his arms half braced.
+    const lastly = this.phase === 'lying' ? this.lastly : null;
+    if (lastly) this.driveThroes(lastly, dt);
+    else this.setStrengths(dt);
     if (this.tumble && this.phase === 'fall') this.driveTumble(this.tumble);
-    else if (this.phase === 'lying' && this.lastly) this.driveThroes(this.lastly, dt);
   }
 
   /** What moves him where he lies, dead or not, or null for a man who only lies there. */
@@ -1164,11 +1168,16 @@ export class Reflex {
     const wound = this.woundPart;
     const onBack = _front.y;
     const side = wound && this.woundRegion.endsWith('R') ? -1 : wound && this.woundRegion.endsWith('L') ? 1 : Math.sin(this.seed) > 0 ? 1 : -1;
-    const reach = smoothstep(0, 0.45, this.time);
+    const flat = this.flat(chest);
+    // Turning over he has no hand to spare: an elbow under him would lever him up onto it instead.
+    const over = n.turns && onBack < (t.kind === 'gut' || t.kind === 'leg' ? -0.15 : 0.45);
+    const turning = settled && this.turnedFor < ReflexTuning.throeTurn && t.level > 0.35 && (over || (n.curls && onBack > 0.55));
+    this.freed = turning ? 0 : Math.min(1, this.freed + dt / 0.4);
+    const reach = smoothstep(0, 0.45, this.time) * this.freed * flat;
     let used = 0;
     for (const arm of this.arms) {
       const able = arm.shoulder.muscle!.strengthTo >= ReflexTuning.reachFrom && arm.elbow !== null && wound !== arm.shoulder && wound !== arm.elbow;
-      arm.clutch = able && used < n.hands;
+      arm.clutch = able && used < n.hands && !(turning && over);
       if (arm.clutch) {
         used++;
         if (t.kind === 'neck' && this.head) _b.set(arm.side * 0.045, -0.03, 0.1).applyQuaternion(this.head.q).add(this.head.p);
@@ -1178,28 +1187,31 @@ export class Reflex {
         this.reach(arm, _b);
       } else {
         // Where it fell, or nearly: it drags in a little when it pulls.
-        _dir.copy(DOWN).addScaledVector(_left, arm.side * (t.kind === 'chest' ? 1.3 : 0.9)).addScaledVector(_up, -0.4);
+        if (turning && over) _dir.copy(_up).multiplyScalar(arm.side === side ? 1 : -1).addScaledVector(_left, arm.side * 0.5);
+        else _dir.copy(DOWN).addScaledVector(_left, arm.side * (t.kind === 'chest' ? 1.3 : 0.9)).addScaledVector(_up, -0.4);
         this.aim(arm, _dir.normalize(), 0.5 + 0.5 * n.fist);
       }
     }
     // With his legs drawn up he would go over them, not over his shoulder.
     const tuck = this.turnedFor > 0 && this.turnedFor < ReflexTuning.throeTurn && onBack < 0.3 ? 0.45 : 1;
+    // Drawing his knees up over heavy legs is what sits a man up.
+    const draw = tuck * lerp(0.1, 1, flat);
+    // On his face a bent knee is a boot in the air.
+    const face = lerp(0.4, 1, smoothstep(-0.7, -0.1, onBack));
     for (const leg of this.legs) {
       const lead = leg.side === side;
-      this.pose(leg, (lead ? n.hipA : n.hipB) * tuck, (lead ? n.kneeA : n.kneeB) * tuck);
+      this.pose(leg, (lead ? n.hipA : n.hipB) * draw, (lead ? n.kneeA : n.kneeB) * tuck * face);
     }
     this.spine?.muscle!.pose.setFromAxisAngle(X_AXIS, n.spine);
     // Face down the head lies on its cheek.
     this.head?.muscle!.pose.setFromEuler(_euler.set(onBack > 0 ? n.chin : -0.1, n.look * side + (onBack < -0.3 ? 0.6 * side : 0), 0));
-    const low = this.flat(chest);
     if (settled) {
       // Off his face first, if there is much left in him: nothing he does would show, and nobody chooses to lie on it. One shot
       // in the belly or the leg goes from his back onto his side, round it. Then he rocks.
-      const over = onBack < (t.kind === 'gut' || t.kind === 'leg' ? -0.15 : 0.45);
-      if (this.turnedFor < ReflexTuning.throeTurn && t.level > 0.35 && ((n.turns && over) || (n.curls && onBack > 0.55))) {
+      if (turning) {
         this.turnedFor += dt;
-        this.muscle.roll(side * (over ? 1 : -1) * 3 * Math.max(0.6, low), this.groundY, 0.25);
-      } else if (n.roll !== 0) this.muscle.roll(n.roll * side * low, this.groundY, 0.25);
+        this.muscle.roll(side * (over ? 1 : -1) * 2.4 * (1 - smoothstep(0.3, 0.42, chest.p.y - this.groundY)), this.groundY, 0.25);
+      } else if (n.roll !== 0) this.muscle.roll(n.roll * side * flat, this.groundY, 0.25);
     }
     this.fingers(n.fist, n.toe, dt);
   }
@@ -1212,15 +1224,16 @@ export class Reflex {
   private driveThroes(t: Throes, dt: number): void {
     const n = t.now;
     const g = this.rag.gravity;
+    this.lift.force = 0;
     // An elbow under him must not prop him up: he does not sit, he does not raise his head to look at anybody.
     const low = this.flat(this.spine ?? this.rag.parts[0]!);
     for (const part of this.rag.parts) {
       const m = part.muscle!;
       if (!part.parent || m.role === null) continue;
       const want = m.role === 'leg' ? n.leg : m.role === 'spine' ? n.trunk : m.role === 'head' ? n.neck : this.clutches(part) ? n.arm : Math.min(n.arm, 0.3);
-      m.drive = damp(m.drive, clamp(want) * m.strength * (m.role === 'leg' ? lerp(0.5, 1, low) : lerp(m.role === 'spine' ? 0 : 0.12, 1, low)), 9, dt);
+      m.drive = damp(m.drive, clamp(want) * m.strength * (m.role === 'leg' ? lerp(0.25, 1, low) : lerp(m.role === 'spine' ? 0 : 0.12, 1, low)), 9, dt);
       m.gain = m.role === 'leg' ? 2.4 : m.role === 'spine' ? 1.8 : 1.2;
-      part.body.setGravityScale(g * (1 - (m.role === 'spine' ? 0 : m.role === 'leg' && this.turnedFor > 0 && _front.y < 0.3 ? 0.4 : 0.9) * m.drive), false);
+      part.body.setGravityScale(g * (1 - (m.role === 'spine' ? 0 : m.role === 'leg' && this.turnedFor > 0 && _front.y < 0.3 ? 0.4 : m.role === 'arm' && !this.clutches(part) ? 0.3 : 0.9) * m.drive), false);
     }
   }
 

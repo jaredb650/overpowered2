@@ -73,6 +73,9 @@ export class Throes {
   private next: number;
   private tug = -1;
 
+  /** Whether he is one who turns off his face: most, not all. */
+  private readonly turns: boolean;
+
   constructor(readonly kind: ThroesKind, private readonly rng: () => number, share = 1) {
     const [least, most] = ThroesTuning.seconds[kind];
     this.seconds = lerp(least, most, rng()) * share;
@@ -80,6 +83,7 @@ export class Throes {
     this.breath = rng();
     this.push = rng();
     this.next = lerp(0.1, 0.5, rng());
+    this.turns = kind !== 'slump' && kind !== 'faint' && rng() < 0.7;
   }
 
   get done(): boolean {
@@ -122,7 +126,7 @@ export class Throes {
     n.fist = lerp(0.35, 0.9, left) + 0.5 * pull;
     n.toe = 0.25 + 0.3 * pull;
     n.roll = 0;
-    n.turns = this.kind !== 'slump' && this.kind !== 'faint';
+    n.turns = this.turns;
     n.curls = this.kind === 'gut' || this.kind === 'leg';
     switch (this.kind) {
       case 'gut':
@@ -138,7 +142,7 @@ export class Throes {
         n.kneeA = (1.8 - 1.45 * heel) * lerp(0.5, 1, left);
         n.hipB = (1.05 - 0.9 * other) * lerp(0.4, 1, left);
         n.kneeB = (1.55 - 1.3 * other) * lerp(0.4, 1, left);
-        n.roll = 1.1 * Math.sin(this.push * Math.PI * 2) * left;
+        n.roll = 0.6 * Math.sin(this.push * Math.PI * 2) * left;
         break;
       case 'chest':
         n.hands = 1;
@@ -181,7 +185,7 @@ export class Throes {
         n.kneeA = 1.35 * lerp(0.5, 1, left);
         n.hipB = 0.2 + 0.6 * heel * left;
         n.kneeB = 0.25 + 1.1 * heel * left;
-        n.roll = 0.9 * Math.sin(this.push * Math.PI * 2) * left;
+        n.roll = 0.5 * Math.sin(this.push * Math.PI * 2) * left;
         break;
       case 'slump':
         n.hands = 0;

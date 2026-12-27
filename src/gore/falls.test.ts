@@ -30,7 +30,8 @@ describe('which way he goes over', () => {
     expect(likeliest({ region: 'abdomen' })).toBe('fold');
     expect(likeliest({ z: 1 })).toBe('pitch');
     expect(likeliest({ x: 1, z: 0 })).toBe('reel');
-    expect(likeliest({ z: 1, speed: 4.5, region: '' })).toBe('roll');
+    expect(likeliest({ z: 1, speed: 4.5, region: '' })).toBe('trip');
+    expect(fallOdds(cause({ z: 1, speed: 4.5 })).roll).toBeGreaterThan(1);
     // Nobody rolls or trips forward standing still, or sits down going forward.
     for (const s of ['roll', 'trip'] as const) expect(fallOdds(cause({}))[s] ?? 0).toBe(0);
     expect(fallOdds(cause({ z: 1 })).sit ?? 0).toBe(0);
@@ -185,7 +186,7 @@ describe('on a real body', () => {
     for (let f = 0; f < 60 * 16; f++) {
       step();
       for (const [i, c] of men.entries()) {
-        if (f > 240) expect(at(c, B.head).y, kinds[i]).toBeLessThan(0.75);
+        if (f > 240) expect(at(c, B.head).y, kinds[i]).toBeLessThan(0.65);
         if (f > 200 && f < 320) moved += at(c, B.footL).distanceTo(last[i]!);
         last[i]!.copy(at(c, B.footL));
         expect(gore.downed(c)).toBeNull();

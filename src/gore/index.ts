@@ -437,6 +437,8 @@ class DeadBody {
   sinkFrom = 0;
   smearLeft = 7;
   readonly smearAt = new THREE.Vector3();
+  /** Took up what he lay in while he was still moving (`startBodyDeathPool`). */
+  soaked = false;
   pooled = false;
   nextPoolProbe = 0;
   sealedAtBake = false;
@@ -2801,7 +2803,11 @@ export class Gore implements GoreSystem {
     // Through wounds already paint both ends. Keep pool transfer on the
     // floor-facing fabric instead of tinting the entire character at death.
     const holes = this.stabBooks.get(b.char);
-    if (holes && holes.epoch === epochOf(b.char) && holes.count > 0) {
+    // Still moving in it he turns every side of him to it: once, and a little, or he ends up red from head to foot.
+    if (b.rag?.muscle?.reflex?.throes) {
+      if (!b.soaked && this.blood.wetAt(_v.x, _v.y, _v.z)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.4, 0.1);
+      b.soaked = true;
+    } else if (holes && holes.epoch === epochOf(b.char) && holes.count > 0) {
       if (this.blood.wetAt(_v.x, _v.y, _v.z)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.48, 0.10);
     } else if (this.blood.soakBody(b.char, _v)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.85, 0.28);
     if (!this.pours.startDeathPool(b.char.root, _v, alongX, alongZ, b.bleedKind, b.rag?.active ? 0.58 : 1.45)) return false;

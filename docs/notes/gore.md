@@ -945,7 +945,7 @@ cover (a top 0.68 to 1.22 m up). Only what is fixed to the world counts.
 **Falls** (`gore/falls.ts`, 2026-12-27). Every fall used to be one: knees drawn up, chest down, floor in 0.4 s. In between a man goes over
 in one of twelve ways, 1 to 2.4 s long: `spin` (the struck shoulder thrown back, he comes round after it), `reel` (sideways, feet
 crossing), `knees`, `sit`, `timber` (backwards in one piece), `leg` (that knee goes, the other leg shoots out), `corkscrew`, `pitch` (hit in
-the back), `roll` (on the run, once over along the floor), `sway` (he stands there first), `fold` (round the belly), `trip`.
+the back), `roll` (on the run, over his shoulder onto his back), `sway` (he stands there first), `fold` (round the belly), `trip`.
 
 - **Which** (`fallOdds`): the part struck, how far across him, the way he is going in his own frame, and his speed. The last four
   falls anybody had count against themselves (`again`), so a squad under the same gun does not go down alike. Seconds, size and
@@ -972,7 +972,8 @@ gets up (`Gore.lastSeconds`).
 | `faint` | bled out | 1.8 to 3.4 | A few breaths. 0.55 of the time if he was already on the floor |
 | none | heart | 0 | Goes over and is limp |
 
-- Strength is all there for the first third and then runs out. Off his face he turns over if he has the strength (`throeTurn`).
+- Strength is all there for the first third and then runs out. Seven in ten turn over off their face if they have the strength (`throeTurn`). `driveThroes` alone
+  sets his strength while he lies: under it a lying man's own (`setStrengths`) kept his arms half braced, which propped him up.
 - **Nobody may take him for a man in the fight**: no gun, no crawling, and with chest or head off the floor his arms and trunk lose their
   strength (`flat`), so he never props himself up. Another round jolts him and costs him up to 2.5 s; one in the head ends it.
 - The nearest 8 (`most`); a body is simulated for at most 14 s for it, 7 as before otherwise.
